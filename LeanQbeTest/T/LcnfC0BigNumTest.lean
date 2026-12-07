@@ -2,16 +2,12 @@ module
 
 import LeanQbe.T.LeanLCNF.LcnfC0Rt
 import LeanQbe.T.LeanLCNF.LcnfC0BigNum
-import LeanQbe.T.LeanLCNF.LcnfC0BigNumMath
-import LeanQbe.T.LeanLCNF.LcnfC0BigNumSpec
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.FastInterp.Compile
 import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.LeanLCNF.LcnfC0Rt
 meta import LeanQbe.T.LeanLCNF.LcnfC0BigNum
-meta import LeanQbe.T.LeanLCNF.LcnfC0BigNumMath
-meta import LeanQbe.T.LeanLCNF.LcnfC0BigNumSpec
 meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.FastInterp.Compile
@@ -39,6 +35,8 @@ namespace LeanQbeTest.T.LcnfC0BigNumTest
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF.Runtime.Ref Runtime.Spec Runtime.Spec.Rt Runtime.Spec.BigNum
+open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum Runtime.Proofs.Lib
 
 /-- Closed 39-function C0 runtime module combining R0 slab/RC (`rtR0_fns`) and R1 BigNum
 (`rtR1_fns`), leaving only the panic exit `lcnf_panic`. -/

@@ -25,7 +25,7 @@ namespace LeanQbeTest.T.CertFlatDecodeFixture
 open LeanQbe.T
 
 /-- Leaf helper (`size = 3`), eligible for inlining. -/
-def fnLeaf : Fn where
+@[expose] def fnLeaf : Fn where
   name := "leaf"
   as := [i64]
   rs := [i64]
@@ -33,7 +33,7 @@ def fnLeaf : Fn where
     .let_ ⟨OpCode.add i64, (.var x, .imm 1#64, ())⟩ fun (r, ()) => .ret (.var r, ())
 
 /-- Candidate 1 calling `leaf`. -/
-def fnStep1 : Fn where
+@[expose] def fnStep1 : Fn where
   name := "step1"
   as := [i64]
   rs := [i64]
@@ -41,7 +41,7 @@ def fnStep1 : Fn where
     .call (as := [i64]) (bs := [i64]) "leaf" (.var x, ()) fun (r, ()) => .ret (.var r, ())
 
 /-- Candidate 2 calling `step1` (tests intra-chunk wavefront ordering). -/
-def fnStep2 : Fn where
+@[expose] def fnStep2 : Fn where
   name := "step2"
   as := [i64]
   rs := [i64]
@@ -49,27 +49,28 @@ def fnStep2 : Fn where
     .call (as := [i64]) (bs := [i64]) "step1" (.var x, ()) fun (r, ()) => .ret (.var r, ())
 
 /-- Candidate 3 calling `leaf` (shares wave 0 with `fnStep1` via `MetaM.par'`). -/
-def fnStep3 : Fn where
+@[expose] def fnStep3 : Fn where
   name := "step3"
   as := [i64]
   rs := [i64]
   body := fun _ _ (x, ()) =>
     .call (as := [i64]) (bs := [i64]) "leaf" (.var x, ()) fun (r, ()) => .ret (.var r, ())
 
-private def bigChain (V : Ty → Type) (L : List Ty → Type) (x : V i64) : Nat → Expr V L [i64]
+/-- Helper building a chain of 12 additions to exceed the inlining budget. -/
+@[expose] def bigChain (V : Ty → Type) (L : List Ty → Type) (x : V i64) : Nat → Expr V L [i64]
   | 0 => .ret (.var x, ())
   | n + 1 =>
     .let_ ⟨OpCode.add i64, (.var x, .imm 1#64, ())⟩ fun (y, ()) => bigChain V L y n
 
 /-- Non-candidate 1 (`size > budget`), exercising zero-candidate chunk fast skip. -/
-def fnBig : Fn where
+@[expose] def fnBig : Fn where
   name := "big"
   as := [i64]
   rs := [i64]
   body := fun V L (x, ()) => bigChain V L x 12
 
 /-- Entry function calling `step2`, `step3`, and `big`. -/
-def fnEntry : Fn where
+@[expose] def fnEntry : Fn where
   name := "entry"
   as := [i64]
   rs := [i64]
@@ -81,11 +82,11 @@ def fnEntry : Fn where
             .let_ ⟨OpCode.add i64, (.var s, .var c, ())⟩ fun (d, ()) => .ret (.var d, ())
 
 /-- Source module (`6` functions). -/
-def fixSrcMod : Module :=
+@[expose] def fixSrcMod : Module :=
   { fns := [fnLeaf, fnStep1, fnStep2, fnStep3, fnBig, fnEntry], externs := [], exits := [] }
 
 /-- Policy accepting `leaf`, `step1`, `step2`, `step3` and rejecting `big`/`entry`. -/
-def fixPol : InlinePolicy :=
+@[expose] def fixPol : InlinePolicy :=
   { budget := fun _ => 8, maxCallerSize := 200, maxCallerCalls := 8 }
 
 inline_mod! fixMod fixSrcMod fixPol

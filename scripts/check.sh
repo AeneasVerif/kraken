@@ -20,11 +20,11 @@
 #   CHECK_RDEPS_MAX=<N>
 #       Maximum reverse-dependency closure size allowed for `rdeps` before failing closed
 #       (default: `250`).
-#   LAKE_JOBS=<N>
+#   LAKE_JOBS=<N|auto>
 #       Sets `LEAN_NUM_THREADS=$LAKE_JOBS` for Step 1 `lake build` (defaults to
-#       `${LEAN_NUM_THREADS:-6}` so uncapped runs never spawn `nproc` `lean` workers;
-#       Lake 5.0 controls build concurrency via `LEAN_NUM_THREADS`, as `lake build -j`
-#       does not exist).
+#       `${LEAN_NUM_THREADS:-auto}`: adaptive from idle cores & MemAvailable keeping
+#       >= 32 GiB free; explicit integer `LAKE_JOBS` or `LEAN_NUM_THREADS` is always
+#       respected). Lake 5.0 controls build concurrency via `LEAN_NUM_THREADS`.
 #   CHECK_LOCK_FILE=<path>
 #       Advisory `flock` lockfile serializing heavy Step 1 `lake build` (`full|x64|arm64`)
 #       (default: `/tmp/leanqbe_check_build.lock`). Fast-lane `rdeps` builds use a 2-slot
@@ -63,17 +63,25 @@ cd "$ROOT"
 
 # shellcheck source=scripts/common.sh
 source "$ROOT/scripts/common.sh"
-leanqbe_export_lake_cache
+leanqbe_export_lake_cache "$ROOT"
 
 classify_stdin() {
   python3 -B "$ROOT/scripts/lean_imports.py" classify-stdin
 }
 
 MODE="run"
+CLI_JOBS=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --classify-stdin) MODE="classify_stdin"; shift ;;
     --print-scope) MODE="print_scope"; shift ;;
+    -j|--jobs)
+      [ $# -ge 2 ] && [ -n "$2" ] || { echo "check.sh: $1 requires a non-empty argument" >&2; exit 2; }
+      CLI_JOBS="$2"; shift 2 ;;
+    --jobs=*)
+      CLI_JOBS="${1#--jobs=}"
+      [ -n "$CLI_JOBS" ] || { echo "check.sh: --jobs requires a non-empty argument" >&2; exit 2; }
+      shift ;;
     -h|--help)
       sed -n '2,51p' "${BASH_SOURCE[0]}"
       exit 0 ;;
@@ -90,7 +98,7 @@ fi
 
 BUILD_TIMEOUT="${BUILD_TIMEOUT:-3600}"
 LEAN_TIMEOUT="${LEAN_TIMEOUT:-600}"
-LAKE_JOBS="${LAKE_JOBS:-${LEAN_NUM_THREADS:-6}}"
+LAKE_JOBS="${CLI_JOBS:-${LAKE_JOBS:-${LEAN_NUM_THREADS:-auto}}}"
 USER_CHECK_LOCK_FILE="${CHECK_LOCK_FILE+set}"
 USER_CHECK_MEM_MAX="${CHECK_MEM_MAX+set}"
 CHECK_LOCK_FILE="${CHECK_LOCK_FILE:-/tmp/leanqbe_check_build.lock}"
@@ -221,6 +229,10 @@ if [ "$RESOLVED_SCOPE" = "class0" ]; then
     python3 -B -m unittest discover -s "$ROOT/scripts" -p 'test_*.py' \
     >"$TMP/scripts_unittest.log" 2>&1 \
     || { tail -n 30 "$TMP/scripts_unittest.log"; err "scripts unit tests failed (unittest discover)"; }
+  timeout 180 env PYTHONDONTWRITEBYTECODE=1 CHECK_NO_LAKE_TESTS=1 \
+    python3 -B -m unittest discover -s "$ROOT/scripts/perf" -p 'test_*.py' \
+    >"$TMP/scripts_perf_unittest.log" 2>&1 \
+    || { tail -n 30 "$TMP/scripts_perf_unittest.log"; err "scripts/perf unit tests failed (unittest discover)"; }
   timeout 180 env PYTHONDONTWRITEBYTECODE=1 \
     python3 -B -m unittest discover -s "$ROOT/bench/kissat" -p 'test_*.py' \
     >"$TMP/bench_kissat_unittest.log" 2>&1 \
@@ -229,6 +241,10 @@ if [ "$RESOLVED_SCOPE" = "class0" ]; then
     python3 -B -m unittest discover -s "$ROOT/bv_decide_qbe/scripts" -p 'test_*.py' \
     >"$TMP/bvdq_unittest.log" 2>&1 \
     || { tail -n 30 "$TMP/bvdq_unittest.log"; err "bv_decide_qbe/scripts unit tests failed (unittest discover)"; }
+  timeout 60 env PYTHONDONTWRITEBYTECODE=1 \
+    python3 -B -m unittest discover -s "$ROOT/tools/cec" -p 'test_*.py' \
+    >"$TMP/tools_cec_unittest.log" 2>&1 \
+    || { tail -n 30 "$TMP/tools_cec_unittest.log"; err "tools/cec unit tests failed (unittest discover)"; }
   timeout 60 python3 -B "$ROOT/scripts/check_firewall.py" --root "$ROOT" --require-isa --data-proof --purity-ref \
     || err "incrementality firewall check failed (check_firewall.py)"
   timeout 60 python3 -B "$ROOT/scripts/sync_hubs.py" --root "$ROOT" --check --strict \
@@ -240,6 +256,10 @@ if [ "$RESOLVED_SCOPE" = "class0" ]; then
   if [ -f "$ROOT/native/check.sh" ]; then
     timeout 30 bash "$ROOT/native/check.sh" --static-only \
       || err "native/ static TCB guard failed (native/check.sh --static-only)"
+  fi
+  if [ -f "$ROOT/scripts/check_pack64_vm.py" ]; then
+    timeout 30 python3 -B "$ROOT/scripts/check_pack64_vm.py" --root "$ROOT" \
+      || err "Pack64VM primary switch-cliff / disasm guard failed (check_pack64_vm.py)"
   fi
   check_e1_g5_hygiene
   while IFS= read -r cf; do
@@ -262,7 +282,7 @@ fi
 
 # Determine scoped Step 1 build targets
 if [ "$RESOLVED_SCOPE" = "full" ]; then
-  TARGETS=(LeanQbe LeanQbeAmd64 LeanQbeArm64 LeanQbeClaimsCore LeanQbeClaimsX64 LeanQbeClaimsArm64 LeanQbeTest LeanQbeBootstrap0 LeanQbeBootstrap0Test leanqbe leanqbe-arm64)
+  TARGETS=(LeanQbe LeanQbeAmd64 LeanQbeArm64 LeanQbeClaimsCore LeanQbeClaimsX64 LeanQbeClaimsArm64 LeanQbeTest LeanQbeBootstrap0 LeanQbeBootstrap0Test LeanQbeXed leanqbe leanqbe-arm64)
 elif [ "$RESOLVED_SCOPE" = "rdeps" ]; then
   printf '%s\n' "$CHANGED_FILES" >"$TMP/changed_files.txt"
   if mapfile -t TARGETS < <(
@@ -276,10 +296,10 @@ elif [ "$RESOLVED_SCOPE" = "rdeps" ]; then
   else
     echo "   rdeps exceeded cap or hit core/deleted file; failing closed to full"
     RESOLVED_SCOPE="full"
-    TARGETS=(LeanQbe LeanQbeAmd64 LeanQbeArm64 LeanQbeClaimsCore LeanQbeClaimsX64 LeanQbeClaimsArm64 LeanQbeTest LeanQbeBootstrap0 LeanQbeBootstrap0Test leanqbe leanqbe-arm64)
+    TARGETS=(LeanQbe LeanQbeAmd64 LeanQbeArm64 LeanQbeClaimsCore LeanQbeClaimsX64 LeanQbeClaimsArm64 LeanQbeTest LeanQbeBootstrap0 LeanQbeBootstrap0Test LeanQbeXed leanqbe leanqbe-arm64)
   fi
 else
-  TARGETS=(LeanQbe LeanQbeClaimsCore)
+  TARGETS=(LeanQbe LeanQbeClaimsCore LeanQbeXed)
   if [ "$RESOLVED_SCOPE" = "x64" ]; then
     TARGETS+=(LeanQbeAmd64 LeanQbeClaimsX64 LeanQbeBootstrap0 LeanQbeBootstrap0Test leanqbe)
   else
@@ -293,12 +313,34 @@ else
   TARGETS+=("${SCOPED_TESTS[@]}")
 fi
 
+LAKE_JOBS_WAS_AUTO=0
+if [ "$LAKE_JOBS" = "auto" ]; then
+  LAKE_JOBS_WAS_AUTO=1
+  if [ "$RESOLVED_SCOPE" = "rdeps" ]; then
+    LAKE_JOBS="$(leanqbe_adaptive_jobs 8)"
+  else
+    LAKE_JOBS="$(leanqbe_adaptive_jobs 16)"
+  fi
+fi
+
 ACTIVE_MEM_MAX="$CHECK_MEM_MAX"
 if [ "$RESOLVED_SCOPE" = "rdeps" ] && [ -z "$USER_CHECK_MEM_MAX" ]; then
   ACTIVE_MEM_MAX="$CHECK_FAST_MEM_MAX"
+elif [ -z "$USER_CHECK_MEM_MAX" ] && [ "$LAKE_JOBS_WAS_AUTO" -eq 1 ]; then
+  ACTIVE_MEM_MAX="$(leanqbe_adaptive_mem_gib "$LAKE_JOBS" 48 64)G"
 fi
 
 echo "== 1. build (warnings as errors, LAKE_JOBS=$LAKE_JOBS, MemoryMax=$ACTIVE_MEM_MAX): ${TARGETS[*]}"
+if [ "${LEANQBE_NO_SINGLEFLIGHT:-0}" != "1" ] && leanqbe_targets_need_singleflight "${TARGETS[@]}"; then
+  echo "   single-flight check for heavy cert roots (LAKE_CACHE_DIR=${LAKE_CACHE_DIR:-<default>})"
+  sf_rc=0
+  leanqbe_maybe_singleflight "$ROOT" "$LAKE_JOBS" "$ACTIVE_MEM_MAX" "$BUILD_TIMEOUT" 1 -- "${TARGETS[@]}" \
+    >"$TMP/singleflight.log" 2>&1 || sf_rc=$?
+  [ -s "$TMP/singleflight.log" ] && tail -n 40 "$TMP/singleflight.log"
+  if [ "$sf_rc" -ne 0 ]; then
+    echo "   single-flight holder exited with $sf_rc; running scoped lake build for full diagnostics"
+  fi
+fi
 cgroup_lock_args=()
 if [ "$RESOLVED_SCOPE" = "rdeps" ] && [ -z "$USER_CHECK_LOCK_FILE" ]; then
   cgroup_lock_args=(--fast-lock "$CHECK_FAST_LOCK_PREFIX")
@@ -311,6 +353,14 @@ run_cgroup --mem "$ACTIVE_MEM_MAX" --unit-prefix leanqbe-check \
   env "LEAN_NUM_THREADS=$LAKE_JOBS" lake build --wfail "${TARGETS[@]}" || rc=$?
 leanqbe_print_build_summary "$TMP/build.log"
 [ $rc -eq 0 ] || err "lake build exited with $rc (124 = timeout); full log: rerun 'lake build --wfail ${TARGETS[*]}'"
+
+if [ "$RESOLVED_SCOPE" = "full" ] || printf '%s\n' "$CHANGED_FILES" | grep -qx 'scripts/GenKissatNvCdcl\.lean'; then
+  if [ -f "$ROOT/scripts/GenKissatNvCdcl.lean" ]; then
+    echo "== 1b. standalone script typecheck (scripts/GenKissatNvCdcl.lean)"
+    timeout "$LEAN_TIMEOUT" lake env lean -DwarningAsError=true "$ROOT/scripts/GenKissatNvCdcl.lean" \
+      || err "scripts/GenKissatNvCdcl.lean failed typecheck (--wfail)"
+  fi
+fi
 
 echo "== 2. sorry"
 if leanqbe_has_sorry_in_log "$TMP/build.log"; then
@@ -352,6 +402,13 @@ if [ "$RESOLVED_SCOPE" = "full" ] || printf '%s\n' "$CHANGED_FILES" | grep -q '^
     >"$TMP/scripts_unittest.log" 2>&1 \
     || { tail -n 30 "$TMP/scripts_unittest.log"; err "scripts unit tests failed (unittest discover)"; }
 fi
+if [ "$RESOLVED_SCOPE" = "full" ] || printf '%s\n' "$CHANGED_FILES" | grep -qE '^(scripts/perf/|bench/kissat/)'; then
+  echo "== 3c1. scripts/perf unit tests (unittest discover)"
+  timeout 180 env PYTHONDONTWRITEBYTECODE=1 \
+    python3 -B -m unittest discover -s "$ROOT/scripts/perf" -p 'test_*.py' \
+    >"$TMP/scripts_perf_unittest.log" 2>&1 \
+    || { tail -n 30 "$TMP/scripts_perf_unittest.log"; err "scripts/perf unit tests failed (unittest discover)"; }
+fi
 if [ "$RESOLVED_SCOPE" = "full" ] || printf '%s\n' "$CHANGED_FILES" | grep -q '^bench/kissat/'; then
   echo "== 3c2. bench/kissat unit tests (unittest discover)"
   timeout 180 env PYTHONDONTWRITEBYTECODE=1 \
@@ -366,11 +423,22 @@ if [ "$RESOLVED_SCOPE" = "full" ] || printf '%s\n' "$CHANGED_FILES" | grep -q '^
     >"$TMP/bvdq_unittest.log" 2>&1 \
     || { tail -n 30 "$TMP/bvdq_unittest.log"; err "bv_decide_qbe/scripts unit tests failed (unittest discover)"; }
 fi
+if [ "$RESOLVED_SCOPE" = "full" ] || printf '%s\n' "$CHANGED_FILES" | grep -q '^tools/cec/'; then
+  echo "== 3c4. tools/cec unit tests (unittest discover)"
+  timeout 60 env PYTHONDONTWRITEBYTECODE=1 \
+    python3 -B -m unittest discover -s "$ROOT/tools/cec" -p 'test_*.py' \
+    >"$TMP/tools_cec_unittest.log" 2>&1 \
+    || { tail -n 30 "$TMP/tools_cec_unittest.log"; err "tools/cec unit tests failed (unittest discover)"; }
+fi
 
 echo "== 4. axiom & isUnsafe audit"
 if [ -f "$ROOT/scripts/check_readme_claims.py" ]; then
   timeout 15 python3 -B "$ROOT/scripts/check_readme_claims.py" --root "$ROOT" --verify-headlines \
     || err "README claims manifest headlines verification failed"
+fi
+if [ -f "$ROOT/scripts/check_pack64_vm.py" ]; then
+  timeout 30 python3 -B "$ROOT/scripts/check_pack64_vm.py" --root "$ROOT" \
+    || err "Pack64VM primary switch-cliff / disasm guard failed (check_pack64_vm.py)"
 fi
 # Build log: every `#print axioms` that the build printed.
 grep -E "depends on axioms|does not depend on any axioms" "$TMP/build.log" >"$TMP/axioms.txt" || true

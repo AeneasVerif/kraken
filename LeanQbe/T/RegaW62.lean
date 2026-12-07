@@ -261,6 +261,176 @@ def elideRegOp? (I : Isa) (st : SymState I) (lazyT : Bool := false) :
       some (rd, isZ, isZ)
   | _, _, _, _, _ => none
 
+/-- Lower cross-register `.zext m n` (`m < 32`), `.ofBool n`, or `.copy .bool` from a canonical
+`.gprZ rs` operand into `.gpr rd` via flag-free register move `I.gpr.mov rd rs` (0-cycle rename
+on x86-64 / Arm64 instead of `movzbl`/`movzwl`/`uxtb`/`uxth`), preserving `.gprZ rd`. -/
+def tryMoveZextOp? (I : Isa) (st : SymState I) :
+    {sig ts : List Ty} → OpCode sig ts → Tup (Arg VNat) sig →
+    Tup (PDst I.Reg I.VReg I.Cond) ts → Option (List I.Directive × FlagMask × Bool × Bool)
+  | _, _, .zext m n, (.var x, ()), (.gpr rd, ()) =>
+    if Nat.blt m 32 && Nat.ble n 64 && I.gpr.elideZext32 then
+      (findGprZFor I st.regs x).map fun rs =>
+        (I.gpr.mov rd rs, FlagMask.none, true, Nat.beq n 32)
+    else none
+  | _, _, .ofBool n, (.var x, ()), (.gpr rd, ()) =>
+    if Nat.blt 0 n && Nat.ble n 64 && I.gpr.elideZext32 then
+      (findGprZFor I st.regs x).map fun rs =>
+        (I.gpr.mov rd rs, FlagMask.none, true, Nat.beq n 32)
+    else none
+  | _, _, .copy .bool, (.var x, ()), (.gpr rd, ()) =>
+    if I.gpr.elideZext32 then
+      (findGprZFor I st.regs x).map fun rs =>
+        (I.gpr.mov rd rs, FlagMask.none, true, false)
+    else none
+  | _, _, _, _, _ => none
+
+/-- Single-`lea` scale for 32-bit `x * {3, 5, 9}` (`1 + 2^sc = c`). -/
+def mulLea1Scale32? (c : BitVec 32) : Option AddrScale :=
+  if c == 3#32 then some .s2
+  else if c == 5#32 then some .s4
+  else if c == 9#32 then some .s8
+  else none
+
+/-- Two-`lea` scale pair `(sc1, sc2)` for `x * {6, 10, 12}` (`(1 + 2^sc1) * 2^sc2 = c`). -/
+def mulLea2Scales? (w : Nat) (c64 : BitVec 64) : Option (AddrScale × AddrScale) :=
+  if Nat.beq w 32 then
+    let c := c64.setWidth 32
+    if c == 6#32 then some (.s2, .s2)
+    else if c == 10#32 then some (.s4, .s2)
+    else if c == 12#32 then some (.s2, .s4)
+    else none
+  else if Nat.beq w 64 then
+    if c64 == 6#64 then some (.s2, .s2)
+    else if c64 == 10#64 then some (.s4, .s2)
+    else if c64 == 12#64 then some (.s2, .s4)
+    else none
+  else none
+
+/-- Extract `(baseVar, disp64)` when `yVar` is a deferred `baseVar ± imm` (`w ∈ {32, 64}`). -/
+def asAddImmDisp? (defs : Trie DefFact) (w yVar : Nat) : Option (Nat × Int64) :=
+  if Nat.beq w 64 then
+    match defs.find? yVar with
+    | some (.addImm64 b d) => some (b, Int64.ofBitVec d)
+    | _ => none
+  else if Nat.beq w 32 then
+    match defs.find? yVar with
+    | some (.binVarImm 32 .add b c) => some (b, Int64.ofBitVec ((c.setWidth 32).signExtend 64))
+    | some (.binVarImm 32 .sub b c) => some (b, Int64.ofBitVec ((-(c.setWidth 32)).signExtend 64))
+    | _ => none
+  else none
+
+/-- Emit two single-instruction `I.gpr.leaArith` steps computing
+`rd := (if rb?.isSome then rb else 0) + (rx * c) + disp` when `(sc1, sc2)` decomposes `c`. -/
+def emitLea2Mul (I : Isa) (w : Nat) (rx : I.Reg) (sc1 sc2 : AddrScale)
+    (rb? : Option I.Reg) (disp : Int64) (rd : I.Reg) :
+    Option (List I.Directive × FlagMask × Bool) :=
+  let okAlias := match rb? with | some rb => rd != rb | none => true
+  if !okAlias then none
+  else
+    (I.gpr.leaArith w (some rx) rx sc1 0 rd).bind fun (c1, cl1) =>
+      if !Nat.beq c1.length 1 then none
+      else
+        let step2 := match rb? with
+          | some rb => I.gpr.leaArith w (some rb) rd sc2 disp rd
+          | none =>
+            if sc2 == AddrScale.s2 then I.gpr.leaArith w (some rd) rd .s1 disp rd
+            else I.gpr.leaArith w none rd sc2 disp rd
+        step2.bind fun (c2, cl2) =>
+          if !Nat.beq c2.length 1 then none
+          else
+            let z32 := Nat.beq w 32 && I.gpr.zeroUpper32LeaArith
+            some (c1 ++ c2, cl1 ||| cl2, z32)
+
+/-- Lower `x * {6, 10, 12} + y`, `x * {6, 10, 12} + (y ± d)`, and `x * {6, 10, 12} ± d` at
+`32`/`64` bits via two `I.gpr.leaArith` instructions, plus 32-bit `x * {3, 5, 9} ± d` via one. -/
+def tryMulLea (I : Isa) (st : SymState I) (w : Nat) {sig : List Ty}
+    (code : OpCode sig [.bits w]) (args : Tup (Arg VNat) sig) (rd : I.Reg) :
+    Option (List I.Directive × FlagMask × Bool) :=
+  let goVarVar (mVar yVar : Nat) : Option (List I.Directive × FlagMask × Bool) :=
+    match st.defs.find? mVar with
+    | some (.mulVarImm w' x c64) =>
+      if !Nat.beq w' w then none
+      else if (findGprFor I true st.regs (.var mVar)).isSome then none
+      else
+        (mulLea2Scales? w c64).bind fun (sc1, sc2) =>
+          (findGprFor I true st.regs (.var x)).bind fun rx =>
+            ((findGprFor I true st.regs (.var yVar)).bind fun ry =>
+              emitLea2Mul I w rx sc1 sc2 (some ry) 0 rd) <|>
+            ((asAddImmDisp? st.defs w yVar).bind fun (bVar, disp) =>
+              (findGprFor I true st.regs (.var bVar)).bind fun rb =>
+                emitLea2Mul I w rx sc1 sc2 (some rb) disp rd)
+    | _ => none
+  let goVarImm (mVar : Nat) (disp : Int64) : Option (List I.Directive × FlagMask × Bool) :=
+    match st.defs.find? mVar with
+    | some (.mulVarImm w' x c64) =>
+      if !Nat.beq w' w then none
+      else if (findGprFor I true st.regs (.var mVar)).isSome then none
+      else
+        (findGprFor I true st.regs (.var x)).bind fun rx =>
+          (if Nat.beq w 32 then
+            (mulLea1Scale32? (c64.setWidth 32)).bind fun sc =>
+              (I.gpr.leaArith 32 (some rx) rx sc disp rd).bind fun (c, cl) =>
+                if Nat.beq c.length 1 then some (c, cl, I.gpr.zeroUpper32LeaArith) else none
+           else none) <|>
+          ((mulLea2Scales? w c64).bind fun (sc1, sc2) =>
+            emitLea2Mul I w rx sc1 sc2 none disp rd)
+    | _ => none
+  match code, args with
+  | .add (.bits _), (.var a, .var b, ()) => goVarVar a b <|> goVarVar b a
+  | .add (.bits _), (.var a, .imm cb, ()) =>
+    goVarImm a (Int64.ofBitVec (cb.signExtend 64))
+  | .add (.bits _), (.imm ca, .var b, ()) =>
+    goVarImm b (Int64.ofBitVec (ca.signExtend 64))
+  | .sub (.bits _), (.var a, .imm cb, ()) =>
+    goVarImm a (Int64.ofBitVec ((-cb).signExtend 64))
+  | _, _ => none
+
+/-- Lower `add (mul x y) z`, `add z (mul x y)`, or `sub z (mul x y)` at width `32`/`64` via
+`I.gpr.mulAdd?` (`MADD` / `MSUB`), or constant-multiply `lea` fusion via `tryMulLea`,
+returning `(code, clob, zeroUpper32)`. -/
+def tryMulAdd (I : Isa) (st : SymState I) {sig ts : List Ty}
+    (code : OpCode sig ts) (args : Tup (Arg VNat) sig)
+    (dsts : Tup (PDst I.Reg I.VReg I.Cond) ts) :
+    Option (List I.Directive × FlagMask × Bool) :=
+  match sig, ts, code, dsts with
+  | _, _, .add (.bits w), (.gpr rd, ()) =>
+    if !(Nat.beq w 32 || Nat.beq w 64) then none
+    else
+      let regRes := match I.gpr.mulAdd?, args with
+        | some mulAddFn, (.var a, .var b, ()) =>
+          let go (mVar accVar : Nat) : Option (List I.Directive × FlagMask × Bool) :=
+            match st.defs.find? mVar with
+            | some (.mulVarVar w' x y) =>
+              if Nat.beq w' w then
+                (findGprFor I true st.regs (.var x)).bind fun rx =>
+                  (findGprFor I true st.regs (.var y)).bind fun ry =>
+                    (findGprFor I true st.regs (.var accVar)).bind fun ra =>
+                      (mulAddFn w false rx ry ra rd).map fun (c, cl) =>
+                        (c, cl, Nat.beq w 32 && I.gpr.zeroUpper32MulAdd)
+              else none
+            | _ => none
+          go a b <|> go b a
+        | _, _ => none
+      regRes <|> tryMulLea I st w (.add (.bits w)) args rd
+  | _, _, .sub (.bits w), (.gpr rd, ()) =>
+    if !(Nat.beq w 32 || Nat.beq w 64) then none
+    else
+      let regRes := match I.gpr.mulAdd?, args with
+        | some mulAddFn, (.var a, .var b, ()) =>
+          match st.defs.find? b with
+          | some (.mulVarVar w' x y) =>
+            if Nat.beq w' w then
+              (findGprFor I true st.regs (.var x)).bind fun rx =>
+                (findGprFor I true st.regs (.var y)).bind fun ry =>
+                  (findGprFor I true st.regs (.var a)).bind fun ra =>
+                    (mulAddFn w true rx ry ra rd).map fun (c, cl) =>
+                      (c, cl, Nat.beq w 32 && I.gpr.zeroUpper32MulAdd)
+            else none
+          | _ => none
+        | _, _ => none
+      regRes <|> tryMulLea I st w (.sub (.bits w)) args rd
+  | _, _, _, _ => none
+
 /-! ## GPR-Preferred Immediate Operands (`OPT-7c`) -/
 
 def tryFlag (I : Isa) (R : List (SymArg × RegLoc I.Reg I.VReg I.Cond)) (pref : List I.Cond)
@@ -333,18 +503,10 @@ def restoreCsList (I : Isa) (base : Nat) : List I.Reg → List I.Directive
   | [] => [] | r :: rs => I.frame.slotLd r base ++ restoreCsList I (base + 1) rs
 
 def saveCs (I : Isa) (base : Nat) (rs : List I.Reg) : List I.Directive :=
-  match rs with
-  | [] => []
-  | _ => match I.frame.saveRegs? with
-    | some fn => fn base rs
-    | none => saveCsList I base rs
+  saveCsList I base rs
 
 def restoreCs (I : Isa) (base : Nat) (rs : List I.Reg) : List I.Directive :=
-  match rs with
-  | [] => []
-  | _ => match I.frame.restoreRegs? with
-    | some fn => fn base rs
-    | none => restoreCsList I base rs
+  restoreCsList I base rs
 
 def recordAddVarImm (defs : Trie DefFact) (x : Nat) (c : BitVec 64) : DefFact :=
   match defs.find? x with
@@ -398,6 +560,21 @@ def recordRmwBin (w : Nat) (op : RmwOp) (a b : Arg VNat (.bits w)) : Option DefF
     | .imm c, .var y => if op.isComm then some (.binVarImm w op y (c.setWidth 64)) else none
     | _, _ => none
 
+def recordMulVarImm (n x : Nat) (c : BitVec 64) : Option DefFact :=
+  if Nat.beq n 64 then
+    if c == 3#64 then some (.addrSum x x 1 0)
+    else if c == 5#64 then some (.addrSum x x 2 0)
+    else if c == 9#64 then some (.addrSum x x 3 0)
+    else if c == 6#64 || c == 10#64 || c == 12#64 then some (.mulVarImm 64 x c)
+    else none
+  else if Nat.beq n 32 then
+    let c32 := c.setWidth 32
+    if c32 == 3#32 || c32 == 5#32 || c32 == 9#32 ||
+        c32 == 6#32 || c32 == 10#32 || c32 == 12#32 then
+      some (.mulVarImm 32 x c)
+    else none
+  else none
+
 def recordDef (defs : Trie DefFact) :
     {sig rs : List Ty} → OpCode sig rs → Tup (Arg VNat) sig → Option DefFact
   | _, _, .add (.bits n), (a, b, ()) =>
@@ -448,6 +625,13 @@ def recordDef (defs : Trie DefFact) :
     if Nat.blt 0 m && Nat.blt m n && Nat.ble n 64 then some (.zextVar m n x) else none
   | _, _, .trunc m n, (.var x, ()) =>
     if Nat.blt 0 n && Nat.blt n m && Nat.ble m 64 then some (.truncVar m n x) else none
+  | _, _, .mul (.bits n), (a, b, ()) =>
+    match a, b with
+    | .var x, .var y =>
+      if Nat.beq n 32 || Nat.beq n 64 then some (.mulVarVar n x y) else none
+    | .var x, .imm c | .imm c, .var x =>
+      recordMulVarImm n x (c.setWidth 64)
+    | _, _ => none
   | _, _, .neg (.bits n), (.var x, ()) =>
     if Nat.ble n 64 then some (.negVar n x) else none
   | _, _, _, _ => none
@@ -765,6 +949,23 @@ def tryTestMemVar (I : Isa) (st : SymState I) (neg : Bool) (n x : Nat)
           else none
         | _ => none
       else none
+    | some (.sextVar m n' u) =>
+      if Nat.beq n' n && Nat.blt 0 m && Nat.blt m n then
+        match other with
+        | .imm c =>
+          if (c.truncate m).zeroExtend n == c then
+            match st.memDefs.find? u with
+            | some (.bits m', addr) =>
+              if Nat.beq m' m then
+                let pb : PArg I.Reg I.VReg I.Cond (.bits m) := .imm (c.truncate m)
+                tryAddr I st .default addr (fun aa => I.gpr.testMem m neg aa pb pd) <|>
+                (I.gpr.testMemZextIdx?.bind fun fn =>
+                  tryAddrZext I st addr (fun rb ri sc d => fn m neg rb ri sc d pb pd))
+              else none
+            | _ => none
+          else none
+        | _ => none
+      else none
     | _ => none
 
 def tryTestGprZext (I : Isa) (st : SymState I) (neg : Bool) (n x : Nat)
@@ -776,6 +977,16 @@ def tryTestGprZext (I : Isa) (st : SymState I) (neg : Bool) (n x : Nat)
       tryArg I st [] (.bits m) (.var u) fun pa =>
         tryArg I st [] (.bits m) (truncArgBits m other) fun pb =>
           I.gpr.testOp m neg pa pb pd
+    else none
+  | some (.sextVar m n' u) =>
+    if Nat.beq n' n && Nat.blt 0 m && Nat.blt m n && I.supportsTestMem (.bits m) then
+      match other with
+      | .imm c =>
+        if (c.truncate m).zeroExtend n == c then
+          tryArg I st [] (.bits m) (.var u) fun pa =>
+            I.gpr.testOp m neg pa (.imm (c.truncate m)) pd
+        else none
+      | _ => none
     else none
   | _ => none
 

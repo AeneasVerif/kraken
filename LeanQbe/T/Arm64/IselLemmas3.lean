@@ -2099,4 +2099,80 @@ theorem armLeaArithZext_noLab {base? : Option Reg} {idx : Reg} {shift : Nat}
     Kraken.Directive.label l ∉ c :=
   emitCleanPair_noLab hc l
 
+/-! ## `PureB` Bounds for `armMulHi` and `armLeaArith*` -/
+
+theorem armMulHi_pureB {isSigned n pa pb rd c cl}
+    (h : armMulHi isSigned n pa pb rd = some (c, cl)) : PureB c :=
+  PureB.of_emitCleanPair h (n := 6) fun _ _ h1 => by
+    dsimp only [armMulHiIns] at h1; split at h1; · cases h1
+    cases rd <;> cases isSigned <;> pure_ins h1
+
+private theorem armSubsR_pure (w : RegWidth) (s1 s2 : XReg) :
+    isPureInstr (armIselInsI (Operation.SUBS_s (xzr w) (zr s1 w) (sh s2))) = true := by
+  cases w <;> rfl
+
+private theorem armAddSLsl_pure (w : RegWidth) (d rb ri : XReg) (amt : Int64) :
+    isPureInstr (armIselInsI (Operation.ADD_s (zr d w) (zr rb w)
+      { reg := zr ri w, amount := amt, shift := ShiftType.LSL })) = true := by
+  cases w <;> rfl
+
+private theorem armOrrR_pure (w : RegWidth) (d ri : XReg) :
+    isPureInstr (armIselInsI (Operation.ORR_s (zr d w) (xzr w) (sh ri))) = true := by
+  cases w <;> rfl
+
+private theorem armUbfm_pure (w : RegWidth) (d ri : XReg) (immr imms : Nat) :
+    isPureInstr (armIselInsI (Operation.UBFM (zr d w) (zr ri w) immr imms)) = true := by
+  cases w <;> rfl
+
+private theorem armAddUxtwI_pure (d rb : Reg) (ri : XReg) (amt : ExtendAmount) :
+    isPureInstr (armAddUxtwI d rb ri amt) = true := by
+  cases d <;> cases rb <;> rfl
+
+macro_rules
+  | `(tactic| pure_instr) => `(tactic| (
+      first
+      | exact armSubsR_pure _ _ _
+      | exact armAddSLsl_pure _ _ _ _
+      | exact armOrrR_pure _ _ _
+      | exact armUbfm_pure _ _ _ _
+      | exact armAddUxtwI_pure _ _ _ _))
+
+private theorem armLeaArithScrIns_pure {sa w base? idx sc disp rd ci cl sa'}
+    (h : armLeaArithScrIns sa w base? idx sc disp rd = some (ci, cl, sa')) :
+    PureIns 2 ci := by
+  dsimp only [armLeaArithScrIns] at h; split at h; · cases h
+  cases rd <;> cases idx <;> cases base? <;> try cases ‹Reg›
+  all_goals pure_ins h
+
+theorem armLeaArithScr_pureB {sa w base? idx sc disp rd ci cl sa'}
+    (h : armLeaArithScr sa w base? idx sc disp rd = some (ci, cl, sa')) :
+    PureB ci :=
+  PureB.of_map3 h fun _ _ _ => armLeaArithScrIns_pure
+
+theorem armLeaArith_pureB {w base? idx sc disp rd ci cl}
+    (h : armLeaArith w base? idx sc disp rd = some (ci, cl)) :
+    PureB ci :=
+  PureB.of_emitCleanPair h fun _ _ hc => by
+    rcases Option.map_eq_some_iff.mp hc with ⟨⟨_, _, _⟩, h1, h2⟩
+    cases h2; exact armLeaArithScrIns_pure h1
+
+private theorem armLeaArithZextScrIns_pure {sa base? idx shift disp rd ci cl sa'}
+    (h : armLeaArithZextScrIns sa base? idx shift disp rd = some (ci, cl, sa')) :
+    PureIns 2 ci := by
+  dsimp only [armLeaArithZextScrIns] at h
+  cases rd <;> cases idx <;> cases base? <;> try cases ‹Reg›
+  all_goals pure_ins h
+
+theorem armLeaArithZextScr_pureB {sa base? idx shift disp rd ci cl sa'}
+    (h : armLeaArithZextScr sa base? idx shift disp rd = some (ci, cl, sa')) :
+    PureB ci :=
+  PureB.of_map3 h fun _ _ _ => armLeaArithZextScrIns_pure
+
+theorem armLeaArithZext_pureB {base? idx shift disp rd ci cl}
+    (h : armLeaArithZext base? idx shift disp rd = some (ci, cl)) :
+    PureB ci :=
+  PureB.of_emitCleanPair h fun _ _ hc => by
+    rcases Option.map_eq_some_iff.mp hc with ⟨⟨_, _, _⟩, h1, h2⟩
+    cases h2; exact armLeaArithZextScrIns_pure h1
+
 end LeanQbe.T.Arm64

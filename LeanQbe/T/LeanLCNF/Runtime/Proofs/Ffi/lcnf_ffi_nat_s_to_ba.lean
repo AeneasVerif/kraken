@@ -13,6 +13,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.Basic
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Ffi
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -94,14 +95,7 @@ public theorem lcnf_ffi_nat_s_to_ba_wp (Γ : Env)
       · have hle7 : bs.length ≤ 7 := (natOfBytesS_lt_2p63_iff bs).mp (by rwa [hnatEq])
         rw [RtNatRep, ite_eq_left hsmall] at hrep
         have hand1 : (a &&& 1#64) = 1#64 := by
-          rw [hrep]
-          apply BitVec.eq_of_toNat_eq
-          rw [BitVec.toNat_and, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-            show (1 : Nat) % 2 ^ 64 = 1 from rfl,
-            Nat.mod_eq_of_lt (by omega : 2 * val + 1 < 2 ^ 64)]
-          change (2 * val + 1) &&& (2 ^ 1 - 1) = 1
-          rw [Nat.and_two_pow_sub_one_eq_mod, Nat.pow_one]
-          omega
+          rw [hrep]; apply BitVec.eq_of_toNat_eq; simp [Nat.and_one_is_mod]
         have hodd : (a &&& 1#64) ≠ 0#64 := by rw [hand1]; decide
         have hshr1 : (a >>> 1) = BitVec.ofNat 64 (natOfBytesS bs) := by
           rw [hrep, hnatEq]

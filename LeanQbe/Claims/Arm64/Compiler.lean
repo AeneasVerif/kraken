@@ -90,6 +90,24 @@ public theorem armFnSpec_def (h : Host) (sym : Sym) {as bs : List Ty} (spec : Sp
           (armTarget.mach.mkState s (armTarget.mach.labelAddr h sym)) :=
   Iff.rfl
 
+/-- `Env.ofModule M Γ`: restricts specification environment `Γ` to symbols in `M.sigs`. -/
+public theorem Env_ofModule_def (M : Module) (Γ : Env) :
+    Env.ofModule M Γ = Env.restrict Γ M.sigs := rfl
+
+/-- `legalEnv target Γ`: lifts caller-side source contracts into legalized target signatures. -/
+public theorem legalEnv_def (target : LegalTarget) (Γ : Env) :
+    legalEnv target Γ = fun f as' bs' xs' m' Q' X' =>
+      ∃ (as bs : List Ty) (has : target.legalSig as = as') (hbs : target.legalSig bs = bs')
+        (xs : Tup Val as) (P : Post bs) (E : XPost),
+        cast (congrArg (Tup Val) has) (encodeTup target as xs) = xs' ∧
+        (∀ r m, legalPost target P r m → Q' (cast (congrArg (Tup Val) hbs) r) m) ∧
+        (∀ g cs ys m, legalXPost target E g cs ys m → X' g cs ys m) ∧
+        Γ f as bs xs m' P E := rfl
+
+/-- Label-cleanliness predicate (`Rega.NoLab`): no target directive in `c` defines a label. -/
+public theorem Rega_NoLab_def (I : Isa) (c : List I.Directive) :
+    Rega.NoLab I c ↔ ∀ l, I.frame.label l ∉ c := Iff.rfl
+
 /-- Mathematical predicate computed by compiled `isEven`: `1#64` iff `n` is even. -/
 public theorem isEvenVal_def (n : BitVec 64) :
     isEvenVal n = if n.toNat % 2 = 0 then 1#64 else 0#64 :=
@@ -141,7 +159,7 @@ theorem armTarget_toIsa :
         supportsTestFuse := true, supportsCmpMem := armSupportsCmpMem,
         supportsAddrZextIdx := armSupportsAddrIdx,
         supportsCmpMemZextIdx := armSupportsCmpMem,
-        postPair? := some pairDirs } :=
+        postPair? := some (fun ds => pairDirs (armLayoutDirs ds)) } :=
   LeanQbe.T.Arm64.armTarget_toIsa
 
 /-- Verified AArch64 GPR instruction selection contract. -/

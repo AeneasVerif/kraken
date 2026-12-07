@@ -2,7 +2,7 @@ module
 
 public import LeanQbe.T.FastInterp.Compile
 public import LeanQbe.T.FastInterp.Descr
-public import LeanQbe.T.FastInterp.CodeLemmas
+public import LeanQbe.T.FastInterp.CodeAtLemmas
 public import LeanQbe.T.FastInterp.EnvRelLemmas
 public import LeanQbe.T.FastInterp.Word
 public import LeanQbe.T.FlatInterp

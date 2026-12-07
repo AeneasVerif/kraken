@@ -99,6 +99,10 @@ open LeanQbe.T
   prog h := @Host.prog h
   addrOf h k := @Host.addrOf h k
   labelAddr := hostLabel
+  addrBits a := a.toBitVec
+  ofBits bv := Int64.ofBitVec bv
+  addrBits_ofBits bv := Int64.toBitVec_ofBitVec bv
+  ofBits_addrBits _ := Int64.ofBitVec_toBitVec _
   step := hostStep
 
 /-- True iff scalar `x64Load`/`x64Store` encodes `[base + disp]` in one displacement operand. -/
@@ -242,6 +246,7 @@ theorem x64Scalar_gprSpec : GprTarget x64ScalarMach x64ScalarGpr x64Scratch wher
   spEntry := x64FramePreds.spEntry
   spOk := x64FramePreds.spOk
   Saved := x64FramePreds.Saved
+  CsFrame := x64FramePreds.CsFrame
 
 /-- Private-import firewall theorem exporting `FrameSpec` over `x64ScalarFramePreds` without
 leaking `Amd64.FrameLemmas`. -/
@@ -262,10 +267,10 @@ theorem x64Scalar_frameSpec :
   label_spec := x64FrameSpec.spec.label_spec
   prologue_spec h1 h2 h3 h4 := fallsTo_scalar_of_x64 (x64FrameSpec.spec.prologue_spec h1 h2 h3 h4)
   epilogue_spec h1 h2 h3 := fallsTo_scalar_of_x64 (x64FrameSpec.spec.epilogue_spec h1 h2 h3)
-  pushPrologue_spec h1 h2 h3 h4 h5 h6 h7 :=
-    fallsTo_scalar_of_x64 (x64FrameSpec.spec.pushPrologue_spec h1 h2 h3 h4 h5 h6 h7)
-  popEpilogue_spec h1 h2 h3 h4 h5 h6 :=
-    fallsTo_scalar_of_x64 (x64FrameSpec.spec.popEpilogue_spec h1 h2 h3 h4 h5 h6)
+  enterFn_spec h1 h2 h3 h4 h5 h6 h7 :=
+    fallsTo_scalar_of_x64 (x64FrameSpec.spec.enterFn_spec h1 h2 h3 h4 h5 h6 h7)
+  leaveFn_spec h1 h2 h3 h4 h5 h6 :=
+    fallsTo_scalar_of_x64 (x64FrameSpec.spec.leaveFn_spec h1 h2 h3 h4 h5 h6)
   slotSt_spec h1 h2 h3 := fallsTo_scalar_of_x64 (x64FrameSpec.spec.slotSt_spec h1 h2 h3)
   slotLd_spec h1 h2 h3 := fallsTo_scalar_of_x64 (x64FrameSpec.spec.slotLd_spec h1 h2 h3)
   canonAbi_spec h1 h2 h3 := fallsTo_scalar_of_x64 (x64FrameSpec.spec.canonAbi_spec h1 h2 h3)
@@ -322,8 +327,8 @@ theorem x64ScalarLabelClean : Rega.LabelClean x64ScalarTarget.toIsa where
   vstore _ s := s.elim
   prologue := x64Prologue_noLab
   epilogue := x64Epilogue_noLab
-  pushPrologue _ nslots saved h l := by cases h; exact x64PushPrologue_noLab nslots saved l
-  popEpilogue _ nslots saved h l := by cases h; exact x64PopEpilogue_noLab nslots saved l
+  enterFn _ nslots saved h l := by cases h; exact x64PushPrologue_noLab nslots saved l
+  leaveFn _ nslots saved h l := by cases h; exact x64PopEpilogue_noLab nslots saved l
   slotSt := x64SlotSt_noLab
   slotLd := x64SlotLd_noLab
   canonAbi := x64CanonAbi_noLab

@@ -5,11 +5,13 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Vibesat.DetReloc.Check
+public import LeanQbe.T.Examples.Vibesat.DetReloc.SolverSpec
 public import LeanQbe.T.Examples.Kissat.DetReloc.PlacementHelpers
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_parse_header
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_fixed_bytes
 import Kraken.Mem
 import Kraken.Separation
+import LeanQbe.T.Det.Frame
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
@@ -221,11 +223,11 @@ theorem vibesatPlacementOfBuffers_valid {carve : Bool} {inPtr workPtr : BitVec 6
     (hdj : DisjointBytes inPtr inLen workPtr wlen) (hsh : VibesatCarveShape carve wlen) :
     ValidPlacement vibesatRelocCfg (vibesatPlacementOfBuffers carve inPtr workPtr inLen wlen) := by
   let ρ := vibesatPlacementOfBuffers carve inPtr workPtr inLen wlen
-  have hfit_in := hbuf.2.2.2.1
-  have hfit_w := hbuf.2.2.2.2.1
-  have h56 := hbuf.2.2.2.2.2
+  have hfit_in := hbuf.inHeadroom
+  have hfit_w := hbuf.workHeadroom
+  have h56 := hbuf.tot56
   have hw3456 := hsh.1
-  have hwp64 := hbuf.2.2.1
+  have hwp64 := hbuf.workAlign64
   have hbase2_nat : (workPtr + 3456#64).toNat = workPtr.toNat + 3456 := by
     rw [BitVec.toNat_add, BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt (by decide : 3456 < 2 ^ 64), Nat.mod_eq_of_lt (by omega)]
@@ -252,8 +254,8 @@ theorem vibesatPlacementOfBuffers_valid {carve : Bool} {inPtr workPtr : BitVec 6
     { nonnull := fun r hr => by
         rw [vibesatRelocCfg_numRegions] at hr
         match r with
-        | 0 => exact hbuf.1
-        | 1 => exact hbuf.2.1
+        | 0 => exact hbuf.inNe0
+        | 1 => exact hbuf.workNe0
         | 2 =>
           change workPtr + 3456#64 ≠ 0#64; intro h0
           have := congrArg BitVec.toNat h0; rw [hbase2_nat] at this
@@ -483,7 +485,7 @@ theorem vibesatPlacementOfBuffers_relocMidFit {carve : Bool} {inPtr workPtr : Bi
   have hA : 2 ^ vibesatRelocCfg.maxAlignLog2 = 64 := by decide
   have hN : vibesatRelocCfg.numRegions = 5 := rfl
   have hrs : relocSlack = 2 ^ 40 := rfl
-  have h56 := hbuf.2.2.2.2.2
+  have h56 := hbuf.tot56
   dsimp only [RelocMidFit]
   rw [hsum, hA, hN, hrs]
   cases carve <;> simp only [↓reduceIte, Bool.false_eq_true] <;> constructor <;> omega
@@ -495,7 +497,7 @@ theorem vibesatPlacementOfBuffers_scalRel_regCap {carve : Bool}
       (vibesatPlacementOfBuffers carve inPtr₁ workPtr₁ inLen wlen)
       (vibesatPlacementOfBuffers carve inPtr₂ workPtr₂ inLen wlen)
       (.regCap 0 0) i64 (BitVec.ofNat 64 inLen) := by
-  have hilt : inLen < 2 ^ 64 := by have := hbuf.2.2.2.2.2; omega
+  have hilt : inLen < 2 ^ 64 := by have := hbuf.tot56; omega
   have hvn : (BitVec.ofNat 64 inLen).toNat = inLen := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hilt]
   simp only [ScalRel, hvn]
@@ -510,11 +512,11 @@ theorem vibesatPlacementOfBuffers_scalRel_baseCap1 {carve : Bool}
       (vibesatPlacementOfBuffers carve inPtr₁ workPtr₁ inLen wlen)
       (vibesatPlacementOfBuffers carve inPtr₂ workPtr₂ inLen wlen)
       (.baseCap 1 0) i64 (BitVec.ofNat 64 kissatAvail) := by
-  have hlt : kissatAvail < 2 ^ 56 := by have := hbuf₁.2.2.2.2.2; omega
+  have hlt : kissatAvail < 2 ^ 56 := by have := hbuf₁.tot56; omega
   have hvn : (BitVec.ofNat 64 kissatAvail).toNat = kissatAvail := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   have hsum := vibesat_totalRegionSize (inLen := inLen) inPtr₁ workPtr₁ hsh
-  have hfit1 := hbuf₁.2.2.2.2.1; have hfit2 := hbuf₂.2.2.2.2.1
+  have hfit1 := hbuf₁.workHeadroom; have hfit2 := hbuf₂.workHeadroom
   simp only [ScalRel, hvn, hsum]
   refine ⟨by decide, Nat.zero_le _, ?_, ?_, ?_⟩
   · cases carve <;> simp only [↓reduceIte, Bool.false_eq_true] <;> omega
@@ -522,25 +524,6 @@ theorem vibesatPlacementOfBuffers_scalRel_baseCap1 {carve : Bool}
   · change workPtr₂.toNat + kissatAvail + 1 < 2 ^ 64; omega
 
 /-! ## 3. Canonical Read-Back (`vibesatScalarBytesEq`, `extractSolverModel`) -/
-
-private theorem bv64_add_ofNat_assoc'' (b : BitVec 64) (m n : Nat) :
-    (b + BitVec.ofNat 64 m) + BitVec.ofNat 64 n = b + BitVec.ofNat 64 (m + n) := by
-  rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-
-private theorem bytesAt_get?_of_sep' {p : BitVec 64} {bs : List UInt8}
-    {R : Mem 64 → Prop} {m : Mem 64} (hlen : bs.length ≤ 2 ^ 64)
-    (hm : (bytes p bs ⋆ R) m) {i : Nat} (hi : i < bs.length) :
-    m.get? (p + BitVec.ofNat 64 i) = some bs[i] := by
-  rw [sep_iff] at hm; rcases hm with ⟨_, rf, hu, hdj, rfl, _⟩
-  have hnot : p + BitVec.ofNat 64 i ∉ rf := by
-    intro hmr
-    have hbot := eq_empty_iff_forall_not_mem.mp hdj (p + BitVec.ofNat 64 i)
-    rw [inter_eq, mem_inter_iff] at hbot
-    exact hbot ⟨(mem_At_iff bs p _).mpr ⟨i, hi, rfl⟩, hmr⟩
-  rw [← hu]; change ((bs.At p).union rf)[p + BitVec.ofNat 64 i]? = _
-  rw [union_eq, getElem?_union, Std.ExtHashMap.getElem?_eq_none hnot, Option.none_or,
-    ← Std.ExtHashMap.get?_eq_getElem?, get?_At_idx bs p i (by omega) hlen,
-    List.getElem?_eq_getElem hi]
 
 private theorem vibesat_isScalarByte_1_iff {off : Nat} (h3456 : off < 3456) :
     vibesatRelocCfg.isScalarByte 1 off = true ↔ isKissatScalarOff off = true := by
@@ -578,15 +561,17 @@ theorem vibesatScalarBytesEq_of_memRel {carve : Bool}
       (vibesatPlacementOfBuffers carve inPtr₂ workPtr₂ inLen wlen) m₁ m₂)
     (hw1 : (bytes workPtr₁ wOut₁ ⋆ R₁) m₁) (hw2 : (bytes workPtr₂ wOut₂ ⋆ R₂) m₂) :
     vibesatScalarBytesEq wOut₁ wOut₂ := by
-  have hfit : wlen ≤ 2 ^ 64 := by have := hbuf₁.2.2.2.2.1; omega
+  have hfit : wlen ≤ 2 ^ 64 := by have := hbuf₁.workHeadroom; omega
   have hw3456 := hsh.1
   let ρ₁ := vibesatPlacementOfBuffers carve inPtr₁ workPtr₁ inLen wlen
   let ρ₂ := vibesatPlacementOfBuffers carve inPtr₂ workPtr₂ inLen wlen
   refine ⟨hl1.trans hl2.symm, fun off hoff hsc => ?_⟩
   have h1_eq : m₁.get? (workPtr₁ + BitVec.ofNat 64 off) = wOut₁[off]? := by
-    rw [bytesAt_get?_of_sep' (hl1 ▸ hfit) hw1 hoff, List.getElem?_eq_getElem hoff]
+    rw [LeanQbe.T.DetGrind.bytesAt_get?_of_sep (hl1 ▸ hfit) hw1 hoff,
+      List.getElem?_eq_getElem hoff]
   have h2_eq : m₂.get? (workPtr₂ + BitVec.ofNat 64 off) = wOut₂[off]? := by
-    rw [bytesAt_get?_of_sep' (hl2 ▸ hfit) hw2 (by omega), List.getElem?_eq_getElem (by omega)]
+    rw [LeanQbe.T.DetGrind.bytesAt_get?_of_sep (hl2 ▸ hfit) hw2 (by omega),
+      List.getElem?_eq_getElem (by omega)]
   rw [← h1_eq, ← h2_eq]
   have hk_sc : isKissatScalarOff off = true := by
     unfold isVibesatScalarOff at hsc
@@ -601,10 +586,10 @@ theorem vibesatScalarBytesEq_of_memRel {carve : Bool}
       by_cases h_wasm : off < vibesatWasmMemOff wlen
       · have ha1 : ρ₁.base 2 + BitVec.ofNat 64 (off - 3456) = workPtr₁ + BitVec.ofNat 64 off := by
           change (workPtr₁ + 3456#64) + BitVec.ofNat 64 (off - 3456) = _
-          rw [bv64_add_ofNat_assoc'', show 3456 + (off - 3456) = off by omega]
+          rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, show 3456 + (off - 3456) = off by omega]
         have ha2 : ρ₂.base 2 + BitVec.ofNat 64 (off - 3456) = workPtr₂ + BitVec.ofNat 64 off := by
           change (workPtr₂ + 3456#64) + BitVec.ofNat 64 (off - 3456) = _
-          rw [bv64_add_ofNat_assoc'', show 3456 + (off - 3456) = off by omega]
+          rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, show 3456 + (off - 3456) = off by omega]
         rw [← ha1, ← ha2]
         exact hm.scalarBytes 2 (by decide) (off - 3456)
           (by change off - 3456 < vibesatWasmMemOff wlen - 3456; omega) rfl
@@ -613,13 +598,13 @@ theorem vibesatScalarBytesEq_of_memRel {carve : Bool}
               workPtr₁ + BitVec.ofNat 64 off := by
             change (workPtr₁ + BitVec.ofNat 64 (vibesatWasmMemOff wlen)) +
               BitVec.ofNat 64 (off - vibesatWasmMemOff wlen) = _
-            rw [bv64_add_ofNat_assoc'', show vibesatWasmMemOff wlen +
+            rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, show vibesatWasmMemOff wlen +
               (off - vibesatWasmMemOff wlen) = off by omega]
           have ha2 : ρ₂.base 3 + BitVec.ofNat 64 (off - vibesatWasmMemOff wlen) =
               workPtr₂ + BitVec.ofNat 64 off := by
             change (workPtr₂ + BitVec.ofNat 64 (vibesatWasmMemOff wlen)) +
               BitVec.ofNat 64 (off - vibesatWasmMemOff wlen) = _
-            rw [bv64_add_ofNat_assoc'', show vibesatWasmMemOff wlen +
+            rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, show vibesatWasmMemOff wlen +
               (off - vibesatWasmMemOff wlen) = off by omega]
           rw [← ha1, ← ha2]
           exact hm.scalarBytes 3 (by decide) (off - vibesatWasmMemOff wlen)
@@ -638,13 +623,13 @@ theorem vibesatScalarBytesEq_of_memRel {carve : Bool}
               workPtr₁ + BitVec.ofNat 64 off := by
             change (workPtr₁ + BitVec.ofNat 64 (vibesatVmBaseOff wlen)) +
               BitVec.ofNat 64 (off - vibesatVmBaseOff wlen) = _
-            rw [bv64_add_ofNat_assoc'', show vibesatVmBaseOff wlen +
+            rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, show vibesatVmBaseOff wlen +
               (off - vibesatVmBaseOff wlen) = off by omega]
           have ha2 : ρ₂.base 4 + BitVec.ofNat 64 (off - vibesatVmBaseOff wlen) =
               workPtr₂ + BitVec.ofNat 64 off := by
             change (workPtr₂ + BitVec.ofNat 64 (vibesatVmBaseOff wlen)) +
               BitVec.ofNat 64 (off - vibesatVmBaseOff wlen) = _
-            rw [bv64_add_ofNat_assoc'', show vibesatVmBaseOff wlen +
+            rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, show vibesatVmBaseOff wlen +
               (off - vibesatVmBaseOff wlen) = off by omega]
           rw [← ha1, ← ha2]
           exact hm.scalarBytes 4 (by decide) (off - vibesatVmBaseOff wlen)
@@ -654,10 +639,10 @@ theorem vibesatScalarBytesEq_of_memRel {carve : Bool}
       subst hcf
       have ha1 : ρ₁.base 2 + BitVec.ofNat 64 (off - 3456) = workPtr₁ + BitVec.ofNat 64 off := by
         change (workPtr₁ + 3456#64) + BitVec.ofNat 64 (off - 3456) = _
-        rw [bv64_add_ofNat_assoc'', show 3456 + (off - 3456) = off by omega]
+        rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, show 3456 + (off - 3456) = off by omega]
       have ha2 : ρ₂.base 2 + BitVec.ofNat 64 (off - 3456) = workPtr₂ + BitVec.ofNat 64 off := by
         change (workPtr₂ + 3456#64) + BitVec.ofNat 64 (off - 3456) = _
-        rw [bv64_add_ofNat_assoc'', show 3456 + (off - 3456) = off by omega]
+        rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, show 3456 + (off - 3456) = off by omega]
       rw [← ha1, ← ha2]
       exact hm.scalarBytes 2 (by decide) (off - 3456)
         (by change off - 3456 < wlen - 3456; omega) rfl
@@ -685,16 +670,16 @@ theorem vibesat_extractSolverModel_eq_of_memRel {carve : Bool}
       have hs := hsh.2 hcarve
       have hvm := vibesatVmBaseOff_bounds hs.1
       omega
-  have hfit1 : wOut₁.length ≤ 2 ^ 64 := by have := hbuf₁.2.2.2.2.1; omega
-  have hfit2 : wOut₂.length ≤ 2 ^ 64 := by have := hbuf₂.2.2.2.2.1; omega
+  have hfit1 : wOut₁.length ≤ 2 ^ 64 := by have := hbuf₁.workHeadroom; omega
+  have hfit2 : wOut₂.length ≤ 2 ^ 64 := by have := hbuf₂.workHeadroom; omega
   have hmv : readU64LE wOut₁ 2304 = readU64LE wOut₂ 2304 := by
     apply readU64LE_congr; intro k hk
     have h1 : m₁.get? (workPtr₁ + BitVec.ofNat 64 (2304 + k)) =
         some (wOut₁[2304 + k]'(by omega)) :=
-      bytesAt_get?_of_sep' hfit1 hw1 (by omega)
+      LeanQbe.T.DetGrind.bytesAt_get?_of_sep hfit1 hw1 (by omega)
     have h2 : m₂.get? (workPtr₂ + BitVec.ofNat 64 (2304 + k)) =
         some (wOut₂[2304 + k]'(by omega)) :=
-      bytesAt_get?_of_sep' hfit2 hw2 (by omega)
+      LeanQbe.T.DetGrind.bytesAt_get?_of_sep hfit2 hw2 (by omega)
     have hsc1 : vibesatRelocCfg.isScalarByte 1 (2304 + k) = true := by
       rw [vibesat_isScalarByte_1_iff (by omega)]
       unfold isKissatScalarOff
@@ -736,21 +721,21 @@ theorem vibesat_extractSolverModel_eq_of_memRel {carve : Bool}
       simp only [List.extract, List.length_take, List.length_drop] at hk; omega
     have h1 : m₁.get? (workPtr₁ + BitVec.ofNat 64 ((vp1 - workPtr₁).toNat + k)) =
         some (wOut₁[(vp1 - workPtr₁).toNat + k]'hoff_lt) :=
-      bytesAt_get?_of_sep' hfit1 hw1 hoff_lt
+      LeanQbe.T.DetGrind.bytesAt_get?_of_sep hfit1 hw1 hoff_lt
     have h2 : m₂.get? (workPtr₂ + BitVec.ofNat 64 ((vp1 - workPtr₁).toNat + k)) =
         some (wOut₂[(vp1 - workPtr₁).toNat + k]'(by omega)) :=
-      bytesAt_get?_of_sep' hfit2 hw2 (by omega)
+      LeanQbe.T.DetGrind.bytesAt_get?_of_sep hfit2 hw2 (by omega)
     have ha1 : (vibesatPlacementOfBuffers carve inPtr₁ workPtr₁ inLen wlen).base 2 +
         BitVec.ofNat 64 ((vp1 - workPtr₁).toNat + k - 3456) =
         workPtr₁ + BitVec.ofNat 64 ((vp1 - workPtr₁).toNat + k) := by
       change (workPtr₁ + 3456#64) + BitVec.ofNat 64 ((vp1 - workPtr₁).toNat + k - 3456) = _
-      rw [bv64_add_ofNat_assoc'', show 3456 + ((vp1 - workPtr₁).toNat + k - 3456) =
+      rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, show 3456 + ((vp1 - workPtr₁).toNat + k - 3456) =
         (vp1 - workPtr₁).toNat + k by omega]
     have ha2 : (vibesatPlacementOfBuffers carve inPtr₂ workPtr₂ inLen wlen).base 2 +
         BitVec.ofNat 64 ((vp1 - workPtr₁).toNat + k - 3456) =
         workPtr₂ + BitVec.ofNat 64 ((vp1 - workPtr₁).toNat + k) := by
       change (workPtr₂ + 3456#64) + BitVec.ofNat 64 ((vp1 - workPtr₁).toNat + k - 3456) = _
-      rw [bv64_add_ofNat_assoc'', show 3456 + ((vp1 - workPtr₁).toNat + k - 3456) =
+      rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, show 3456 + ((vp1 - workPtr₁).toNat + k - 3456) =
         (vp1 - workPtr₁).toNat + k by omega]
     have hsub2 : (vp1 - workPtr₁).toNat + k - 3456 <
         (vibesatPlacementOfBuffers carve inPtr₁ workPtr₁ inLen wlen).size 2 := by

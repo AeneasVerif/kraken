@@ -8,9 +8,8 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Internal.Basic
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_arenas
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_ptrs
 public import LeanQbe.T.Examples.Kissat.Src.Internal
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Internal.Tactics
 
 /-!
 # WP Soundness Proof for `kissat_init_arenas` (`Proofs.Internal.kissat_init_arenas`)
@@ -96,8 +95,8 @@ public theorem kissat_init_arenas_wp_gen (Γ : Env) (hd0 : FullHdr)
               rw [Blocks.get_here]; dsimp only
               sym =>
                 fsteps_nogrp
+                fcall! hPtrsCall
                 ftactic =>
-                  c0_hcall (fun Q0 => hPtrsCall mw Q0 X (hws0 ▸ hm))
                   intro hd1 m0 hp1 hdel1 hext1 hm0
                   have hshl (k n : Nat) (hn : 2 ^ k * n < 2 ^ 64) (hn0 : n < 2 ^ 64) :
                       (BitVec.ofNat 64 n <<< k : BitVec 64) = BitVec.ofNat 64 (2 ^ k * n) := by
@@ -150,18 +149,22 @@ public theorem kissat_init_arenas_wp (Γ : Env)
   · refine hPtrs (hp, hdr_addr, max_v, ()) m0 Q0 X0
       ⟨hd, R, hmx, by rw [hdrAt_eq_dimacs_array64]; framecalc, fun m1 hm1 => ?_⟩
     have hd1d : (initPtrsUpd hd hdr_addr max_v.toNat).d = hd.d := by
-      set_option maxRecDepth 4096 in rfl
+      unfold initPtrsUpd; dsimp only
     rw [hdrAt_eq_dimacs_array64, hd1d] at hm1
     exact hQ0 (initPtrsUpd hd hdr_addr max_v.toNat) m1 rfl
-      (by set_option maxRecDepth 4096 in rfl) (by set_option maxRecDepth 4096 in rfl)
+      (by unfold initPtrsUpd; dsimp only) (by unfold initPtrsUpd; dsimp only)
       (by framecalc)
   · subst hp1
     refine hQ m' ?_
+    have hdc : (initPtrsUpd hd hdr_addr max_v.toNat).delayed_cap = hd.delayed_cap := by
+      unfold initPtrsUpd; dsimp only
+    have hec : (initPtrsUpd hd hdr_addr max_v.toNat).extend_cap = hd.extend_cap := by
+      unfold initPtrsUpd; dsimp only
     have hinit : arenasTailUpd (initPtrsUpd hd hdr_addr max_v.toNat) adyn.toNat =
         initArenasUpd hd hdr_addr max_v.toNat adyn.toNat := by
-      set_option maxRecDepth 4096 in rfl
+      unfold arenasTailUpd initArenasUpd; dsimp only; rw [hdc, hec]
     have hd2d : (initArenasUpd hd hdr_addr max_v.toNat adyn.toNat).d = hd.d := by
-      set_option maxRecDepth 4096 in rfl
+      unfold initArenasUpd initPtrsUpd; dsimp only
     rw [hinit] at hm'
     rw [hdrAt_eq_dimacs_array64, hd2d]
     framecalc

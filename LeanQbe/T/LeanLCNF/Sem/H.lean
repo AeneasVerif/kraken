@@ -27,6 +27,12 @@ namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF.Runtime.Ref
+open LeanQbe.T.LeanLCNF.Runtime.Spec
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
+open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 open Std.ExtHashMap
 
 /-! ## 1. `HVal.wp` and `HWp` (Total, Structurally Recursive Tier-H WP) -/
@@ -38,17 +44,36 @@ open Std.ExtHashMap
   | .lit (.nat n) =>
     if n < 2 ^ 63 then K (Word.i64 (BitVec.ofNat 64 (2 * n + 1))) σ
     else
+      let limbs := natToLimbs n
+      let bytes := 16 + 8 * max 1 limbs.length
+      limbs.length ≤ mpzMaxLimbs ∧
+      canAllocBytes σ.st bytes ∧ σ.objs.length + 1 ≤ σ.st.workCap ∧
+      (∀ o ∈ σ.objs, o.Wf) ∧ lcnfHeapClosed σ.objs ∧
       ∀ p st' objs',
-        st'.PreservesMetaExceptBaEmpty σ.st → st'.rem ≤ σ.st.rem →
-        natRep p n objs' → (∀ o ∈ σ.objs, o ∈ objs') →
+        st'.PreservesCallMeta σ.st → st'.workCap = σ.st.workCap →
+        st'.rem ≤ σ.st.rem → σ.st.rem - bytes ≤ st'.rem →
+        natRep p n objs' → (∃ o ∈ objs', o.addr = p ∧ o.Wf ∧ o.rc = 0#32) →
+        (objs' = σ.objs ∧ st' = σ.st ∨
+          ∃ newObj : LcnfObj, objs' = newObj :: σ.objs ∧ newObj.addr = p ∧
+            newObj.Wf ∧ newObj.rc = 0#32 ∧ newObj.childFields = [] ∧
+            (∀ o ∈ σ.objs, o.addr ≠ p)) →
         K (Word.i64 p) { σ with st := st', objs := objs' }
   | .lit (.scalar n) => K ⟨ty.toTTy, BitVec.ofNat ty.width n⟩ σ
   | .lit (.str s) =>
+    let bs := s.toUTF8.toList
+    let bytes := strAllocBytes (bs.length + 1)
+    bs.length < strMaxCap ∧ s.length < 2 ^ 64 ∧
+    canAllocBytes σ.st bytes ∧ σ.objs.length + 1 ≤ σ.st.workCap ∧
+    (∀ o ∈ σ.objs, o.Wf) ∧ lcnfHeapClosed σ.objs ∧
     ∀ p st' objs',
-      st'.PreservesMetaExceptBaEmpty σ.st → st'.rem ≤ σ.st.rem →
-      (∃ o ∈ objs', o.addr = p ∧ StrCanon o ∧ o.rc = 0#32 ∧
-        strPayload o = s.toUTF8.toList ∧ o.strLen = s.length) →
-      (∀ o ∈ σ.objs, o ∈ objs') →
+      st'.PreservesCallMeta σ.st → st'.workCap = σ.st.workCap →
+      st'.rem ≤ σ.st.rem → σ.st.rem - bytes ≤ st'.rem →
+      (∃ o ∈ objs', o.addr = p ∧ o.Wf ∧ StrCanon o ∧ o.rc = 0#32 ∧
+        strPayload o = bs ∧ o.strLen = s.length) →
+      (objs' = σ.objs ∧ st' = σ.st ∨
+        ∃ newObj : LcnfObj, objs' = newObj :: σ.objs ∧ newObj.addr = p ∧
+          newObj.Wf ∧ newObj.rc = 0#32 ∧ newObj.childFields = [] ∧
+          (∀ o ∈ σ.objs, o.addr ≠ p)) →
       K (Word.i64 p) { σ with st := st', objs := objs' }
   | .erased => K ⟨ty.toTTy, BitVec.ofNat ty.width (if ty.isScalar then 0 else 1)⟩ σ
   | .ap f as =>
@@ -102,11 +127,19 @@ open Std.ExtHashMap
     | none => False
     | some ws =>
       if isPrimName f then HPrim.wp rt f ws K X σ
-      else
+      else if as.length ≤ regArgs then
         ∃ (P : HPost) (E : HXPost),
           Δ f ws σ P E ∧
           (∀ r σ', P r σ' → ∃ r', r.toWidth ty.width = some r' ∧ K r' σ') ∧
           (∀ c σ', E c σ' → X c σ')
+      else
+        ∀ (extraArgs' : List (BitVec 64)) (hlen : extraArgs'.length = rtExtraSlots),
+          let σ_call : HState :=
+            { σ with st := { σ.st with extraArgs := extraArgs', extraLen := hlen } }
+          ∃ (P : HPost) (E : HXPost),
+            Δ f ws σ_call P E ∧
+            (∀ r σ', P r σ' → ∃ r', r.toWidth ty.width = some r' ∧ K r' σ') ∧
+            (∀ c σ', E c σ' → X c σ')
   | .pap _ _ => False
   | .reset n x =>
     match ρ.getBV64? x with
@@ -369,9 +402,15 @@ theorem HVal.wp_conseq {Δ₁ Δ₂ : HEnv} {rt : BitVec 64} {ρ : HValEnv} {ty 
       by_cases hlt : n < 2 ^ 63
       · rw [ite_eq_left hlt] at h ⊢; exact hK _ _ h
       · rw [ite_eq_right hlt] at h ⊢
-        exact fun p st' objs' h1 h2 h3 h4 => hK _ _ (h p st' objs' h1 h2 h3 h4)
+        rcases h with ⟨h1, h2, h3, h4, h5, hk⟩
+        exact ⟨h1, h2, h3, h4, h5, fun p st' objs' a1 a2 a3 a4 a5 a6 a7 =>
+          hK _ _ (hk p st' objs' a1 a2 a3 a4 a5 a6 a7)⟩
     | scalar _ => exact hK _ _ h
-    | str _ => exact fun p st' objs' h1 h2 h3 h4 => hK _ _ (h p st' objs' h1 h2 h3 h4)
+    | str _ =>
+      dsimp only [HVal.wp] at h ⊢
+      rcases h with ⟨h1, h2, h3, h4, h5, h6, hk⟩
+      exact ⟨h1, h2, h3, h4, h5, h6, fun p st' objs' a1 a2 a3 a4 a5 a6 =>
+        hK _ _ (hk p st' objs' a1 a2 a3 a4 a5 a6)⟩
   | erased => exact hK _ _ h
   | ap f as =>
     dsimp only [HVal.wp] at h ⊢
@@ -428,11 +467,20 @@ theorem HVal.wp_conseq {Δ₁ Δ₂ : HEnv} {rt : BitVec 64} {ρ : HValEnv} {ty 
       by_cases hp : isPrimName f = true
       · rw [ite_eq_left hp] at h ⊢; exact HPrim.wp_mono hK hX h
       · rw [ite_eq_right hp] at h ⊢
-        rcases h with ⟨P, E, hcall, hP, hE⟩
-        refine ⟨P, E, hΔ _ _ _ _ _ hcall, fun r σ' hp' => ?_,
-          fun c σ' he => hX _ _ (hE c σ' he)⟩
-        rcases hP r σ' hp' with ⟨r', hr', hk⟩
-        exact ⟨r', hr', hK _ _ hk⟩
+        by_cases hle : as.length ≤ regArgs
+        · rw [ite_eq_left hle] at h ⊢
+          rcases h with ⟨P, E, hcall, hP, hE⟩
+          refine ⟨P, E, hΔ _ _ _ _ _ hcall, fun r σ' hp' => ?_,
+            fun c σ' he => hX _ _ (hE c σ' he)⟩
+          rcases hP r σ' hp' with ⟨r', hr', hk⟩
+          exact ⟨r', hr', hK _ _ hk⟩
+        · rw [ite_eq_right hle] at h ⊢
+          intro extraArgs' hlen
+          rcases h extraArgs' hlen with ⟨P, E, hcall, hP, hE⟩
+          refine ⟨P, E, hΔ _ _ _ _ _ hcall, fun r σ' hp' => ?_,
+            fun c σ' he => hX _ _ (hE c σ' he)⟩
+          rcases hP r σ' hp' with ⟨r', hr', hk⟩
+          exact ⟨r', hr', hK _ _ hk⟩
   | pap _ _ => exact False.elim h
   | reset n x =>
     dsimp only [HVal.wp] at h ⊢
@@ -796,5 +844,19 @@ theorem liftDeclSpec_iff_liftSpec_of_le (S : HSpec) (params : List LcParam) (ret
   rcases xs with ⟨rt, args⟩
   simp only [liftDeclSpec, liftSpec, hdrop, spilledWords, List.append_nil, List.length_nil,
     Nat.zero_le, true_and]
+
+theorem HInv.of_preservesCallMeta {rt : BitVec 64} {σ : HState} {st' : RtC0State}
+    (hinv : HInv rt σ) (hp : st'.PreservesCallMeta σ.st) :
+    HInv rt { σ with st := st' } := by
+  rcases hinv with ⟨h1, h2, h3, h4, h5, h6⟩
+  refine ⟨?_, h2, h3, h4, h5, h6⟩
+  dsimp only [RtC0State.Bounded48] at h1 ⊢
+  rw [← hp.1]
+  exact h1
+
+theorem HInv.withExtraArgs {rt : BitVec 64} {σ : HState} (hinv : HInv rt σ)
+    (extraArgs' : List (BitVec 64)) (hlen : extraArgs'.length = rtExtraSlots) :
+    HInv rt { σ with st := { σ.st with extraArgs := extraArgs', extraLen := hlen } } :=
+  ⟨hinv.1, hinv.2⟩
 
 end LeanQbe.T.LeanLCNF.Sem

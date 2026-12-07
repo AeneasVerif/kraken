@@ -32,17 +32,18 @@ kissat_c0! heap "
 #include \"kissat_internal.h\"
 
 void kissat_bubble_up(FullHdr *h, u32 v) {
-  if ((u64)v >= h->cur_vars) { return; }
+  u64 nvars = h->cur_vars;
+  if ((u64)v >= nvars) { return; }
   u32 *hp = (u32 *)h->heap;
   u32 *ps = (u32 *)h->pos;
   u64 *sc = (u64 *)h->score;
   u32 p = ps[v];
-  if ((u64)p >= h->heap_len || h->heap_len > h->cur_vars || hp[p] != v) { return; }
+  if ((u64)p >= h->heap_len || h->heap_len > nvars || hp[p] != v) { return; }
   u64 vsc = sc[v];
   while (p > 0u) {
     u32 pp = (p - 1u) >> 1;
     u32 pv = hp[pp];
-    if ((u64)pv >= h->cur_vars || sc[pv] >= vsc) { break; }
+    if ((u64)pv >= nvars || sc[pv] >= vsc) { break; }
     hp[p] = pv; ps[pv] = p; p = pp;
   }
   hp[p] = v; ps[v] = p;

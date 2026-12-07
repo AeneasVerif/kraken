@@ -4,7 +4,7 @@ import LeanQbe.T.ZeroPeel
 import LeanQbe.T.ZeroPeelLemmas
 import LeanQbe.T.MainFlat
 import LeanQbe.T.MainFlatLemmas
-import LeanQbe.T.MainCertCore
+import LeanQbe.T.MainCertSeg
 import LeanQbe.T.MainCertProof
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertInline
@@ -17,9 +17,8 @@ import LeanQbe.T.Examples.Kissat.Plain1
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.PassFlatKit
 import LeanQbe.T.WPLemmas
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-import LeanQbe.T.MainCertElab
-import LeanQbe.T.MainCertFlatElab
 import LeanQbe.T.MainHints
 meta import LeanQbe.T.MainCertInline
 meta import LeanQbe.T.Arm64.Targ
@@ -174,11 +173,12 @@ theorem widenArm64SrcMod_wf : ∀ f ∈ widenArm64SrcMod.fns, f.Wf := by
   simp only [widenArm64SrcMod, List.mem_cons, List.not_mem_nil, or_false] at hf
   rcases hf with rfl | rfl <;> t_wf_reify
 
-compile_linked_chunks! widenArm64Leg
-  armTarget armLayout armLegalTarget armLabelClean widenArm64Mod 2 (flat := false)
+linked_seg_cert! widenArm64Leg
+  armTarget armLayout armLegalTarget armLabelClean
+  (widenArm64SrcMod.optInlinePolicy {}) (hints := live) (chunkSize := 2)
 
-compile_linked_chunks! widenArm64Flat
-  armTarget armLayout armLegalTarget armLabelClean widenArm64Mod 2 (flat := true)
+linked_seg_cert! widenArm64Flat
+  armTarget armLayout armLegalTarget armLabelClean widenArm64Mod (hints := live) (chunkSize := 2)
 
 theorem arm64_widen_code_eq : widenArm64Leg.code = widenArm64Flat.code := rfl
 theorem arm64_widen_bounds_eq : widenArm64Leg.bounds = widenArm64Flat.bounds := rfl

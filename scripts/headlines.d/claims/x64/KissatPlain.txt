@@ -1,0 +1,10 @@
+# Headline claims for LeanQbe.Claims.X64.KissatPlain
+LeanQbe.Claims.X64.KissatPlain LeanQbe.Claims.X64.KissatPlain.x64Target_Defined_def
+LeanQbe.Claims.X64.KissatPlain LeanQbe.Claims.X64.KissatPlain.x64Target_FnSpec_def
+LeanQbe.Claims.X64.KissatPlain LeanQbe.Claims.X64.KissatPlain.plainSolveBytesSpec_def
+LeanQbe.Claims.X64.KissatPlain LeanQbe.Claims.X64.KissatPlain.plainEnv_def
+LeanQbe.Claims.X64.KissatPlain LeanQbe.Claims.X64.KissatPlain.module_fnspec
+LeanQbe.Claims.X64.KissatPlain LeanQbe.Claims.X64.KissatPlain.solve_x64_correct
+LeanQbe.Claims.X64.KissatPlain LeanQbe.Claims.X64.KissatPlain.solve_x64_sound
+LeanQbe.Claims.X64.KissatPlain LeanQbe.Claims.X64.KissatPlain.x64_unsat_nonvacuous
+LeanQbe.Claims.X64.KissatPlain LeanQbe.Claims.X64.KissatPlain.x64_sat_nonvacuous

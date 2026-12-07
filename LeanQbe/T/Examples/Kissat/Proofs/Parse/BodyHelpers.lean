@@ -6,6 +6,8 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Parse.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Parse.TumbleHelpers
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Logic.MemLemmas
 
 /-!

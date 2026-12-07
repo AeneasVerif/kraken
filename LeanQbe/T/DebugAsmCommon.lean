@@ -32,18 +32,17 @@ structure FnFrameInfo (Reg : Type) where
   nslots : Nat
   saved : List Reg
 
-/-- Target-specific hooks for ELF/DWARF CFI assembly emission. -/
+/-- Target-specific declarative hooks for ELF/DWARF CFI assembly emission (`E3`).
+`enterSteps` and `leaveSteps` enumerate matched instruction chunks together with the exact
+`.cfi_*` directives emitted immediately after each chunk. -/
 structure DebugAsmCfg (D Reg : Type) where
   commentPfx : String
   p2align? : Option String
   emitLtorg : Bool
   cfaDesc : Nat → String
   frameSize : Nat → Nat
-  cfaBase : Nat → Nat
-  proSteps : Sym → Nat → Nat → List (List D × List String × String)
-  nextSave : Nat → List Reg → Option (List Reg × List D × List Reg)
-  mkRestoreChunks : Nat → List Reg → List (List Reg × List D)
-  epiSections : Nat → Nat → List (List D × List String)
+  enterSteps : Sym → FnFrameInfo Reg → Nat → List (List D × List String × String)
+  leaveSteps : FnFrameInfo Reg → Nat → List (List D × List String)
   isTailDir : D → Option String
   printDir : D → String
   cfiReg : Reg → String
@@ -156,32 +155,26 @@ private def pushPreDir {D Reg : Type} (cfg : DebugAsmCfg D Reg) (a : Array Strin
     Array String := (cfg.preBodyDir d |>.elim a a.push).push (cfg.printDir d)
 
 private def emitBodyTails {D Reg : Type} [BEq D] (cfg : DebugAsmCfg D Reg) (comments : Bool)
-    (restoreChunks : List (List Reg × List D)) (restoreFlat : List D)
-    (epiSections : List (List D × List String)) (epiFlat : List D) :
+    (leaveSteps : List (List D × List String)) (leaveFlat : List D) :
     Nat → List D → Array String → Array String
   | 0, rem, out => rem.foldl (pushPreDir cfg) out
   | _ + 1, [], out => out
   | fuel + 1, rem@(d :: ds), out =>
-    let step := match dropPrefix? restoreFlat rem with
-      | some afterRest => match dropPrefix? epiFlat afterRest with
-        | some (tailD :: afterTail) => (cfg.isTailDir tailD).map (·, tailD, afterTail)
-        | _ => none
-      | none => none
+    let step := match dropPrefix? leaveFlat rem with
+      | some (tailD :: afterTail) => (cfg.isTailDir tailD).map (·, tailD, afterTail)
+      | _ => none
     match step with
     | some (kind, tailD, afterTail) =>
       let needState := !afterTail.isEmpty
       let out := if comments then out.push s!"\t{cfg.commentPfx} epilogue ({kind})" else out
       let out := if needState then out.push "\t.cfi_remember_state" else out
-      let out := restoreChunks.foldl (fun acc (rs, lds) =>
-        rs.foldl (fun a r => a.push s!"\t.cfi_restore {cfg.cfiReg r}") (pushRaw cfg lds acc)) out
-      let out := epiSections.foldl (fun acc (eds, cfis) =>
+      let out := leaveSteps.foldl (fun acc (eds, cfis) =>
         cfis.foldl (·.push ·) (pushRaw cfg eds acc)) out
       let out := out.push (cfg.printDir tailD)
       let out := if needState then out.push "\t.cfi_restore_state" else out
-      emitBodyTails cfg comments restoreChunks restoreFlat epiSections epiFlat fuel afterTail out
+      emitBodyTails cfg comments leaveSteps leaveFlat fuel afterTail out
     | none =>
-      emitBodyTails cfg comments restoreChunks restoreFlat epiSections epiFlat fuel ds
-        (pushPreDir cfg out d)
+      emitBodyTails cfg comments leaveSteps leaveFlat fuel ds (pushPreDir cfg out d)
 
 def emitFnWithCfi {D Reg : Type} [BEq D] (cfg : DebugAsmCfg D Reg)
     (fn : Sym) (info : FnFrameInfo Reg) (comments : Bool) (body : List D)
@@ -199,38 +192,19 @@ def emitFnWithCfi {D Reg : Type} [BEq D] (cfg : DebugAsmCfg D Reg)
   if info.zeroFrame then .ok (emitFtr (body.foldl (pushPreDir cfg) (emitHdr 0 "")))
   else
     let ns := info.nslots + info.saved.length; let sz := cfg.frameSize ns
-    let cbase := cfg.cfaBase sz
     let rec matchPro (ds : List D) (acc : Array String) :
         List (List D × List String × String) → Except String (Array String × List D)
       | [] => .ok (acc, ds)
       | (pds, cfis, err) :: rest => match dropPrefix? pds ds with
         | none => .error err
         | some rem => matchPro rem (cfis.foldl (·.push ·) (pushRaw cfg pds acc)) rest
-    let rec consumeSaves : Nat → Nat → List D → Array String → List Reg →
-        Except String (Array String × List D)
-      | 0, _, ds, acc, _ => .ok (acc, ds)
-      | fuel + 1, idx, ds, acc, rs => match cfg.nextSave idx rs with
-        | none => .ok (acc, ds)
-        | some (chunkRegs, st, restRegs) => match dropPrefix? st ds with
-          | none =>
-            let r0 := chunkRegs.head?.map cfg.cfiReg |>.getD "?"
-            .error s!"function '{fn}': saveCs mismatch for {r0} at slot {idx}"
-          | some rest =>
-            let acc := (List.range chunkRegs.length).zip chunkRegs |>.foldl (fun a (k, r) =>
-              a.push s!"\t.cfi_offset {cfg.cfiReg r}, -{cbase - 8 * (idx + k)}")
-              (pushRaw cfg st acc)
-            consumeSaves fuel (idx + chunkRegs.length) rest acc restRegs
     match matchPro body (emitHdr sz (String.intercalate "," (info.saved.map cfg.cfiReg)))
-        (cfg.proSteps fn ns sz) with
+        (cfg.enterSteps fn info sz) with
     | .error e => .error e
-    | .ok (out, afterPro) =>
-      match consumeSaves info.saved.length info.nslots afterPro out info.saved with
-      | .error e => .error e
-      | .ok (out, restBody) =>
-        let restoreChunks := cfg.mkRestoreChunks info.nslots info.saved
-        let epis := cfg.epiSections ns sz
-        .ok (emitFtr (emitBodyTails cfg comments restoreChunks (restoreChunks.flatMap Prod.snd)
-          epis (epis.flatMap Prod.fst) restBody.length restBody out))
+    | .ok (out, restBody) =>
+      let leave := cfg.leaveSteps info sz
+      .ok (emitFtr (emitBodyTails cfg comments leave (leave.flatMap Prod.fst)
+        restBody.length restBody out))
 
 def fnInfoOfHints {D Reg : Type} [BEq D] (leafZero : Bool) (pro0 : List D) (isNonLeaf : D → Bool)
     (errMsg : String) (nslots : Nat) (saved : List Reg) (body : List D) :

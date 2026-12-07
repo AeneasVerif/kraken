@@ -136,7 +136,9 @@ u64 kissat_search(FullHdr *h) {
   if (h->cur_level == 0ULL && (h->unflushed > 0ULL || h->propagated < h->trail_end)) {
     if (kissat_flush_trail(h) == 20ULL) { return 20ULL; }
   }
+  u64 saved_lk_ticks = h->search_ticks;
   u64 lkr = kissat_lucky(h);
+  h->search_ticks = saved_lk_ticks;
   if (lkr == 10ULL || lkr == 20ULL) { return lkr; }
   h->mode_saved_ticks = h->search_ticks;
   kissat_classify(h);

@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.Amd64.Isel
 public import LeanQbe.T.Amd64.IselVec
 public import LeanQbe.T.Amd64.Frame
+public import LeanQbe.T.Amd64.BlockLayout
 public import LeanQbe.T.Legal
 
 /-!
@@ -57,6 +58,7 @@ def x64SupportsCmpMem : Ty → Bool
   supportsAddrZextIdx := x64SupportsAddrIdx
   supportsCmpMemZextIdx := x64SupportsCmpMem
   addrZextGprZOnly := true
+  postPair? := some x64LayoutDirs
 
 /-- SysV x64 legalization capability record aligned with `x64Isa` (`[8, 16, 32, 64]` scalar,
 `[128, 256, 512]` packed `[i32, f32]` SIMD, 128-bit SSE shuffle/float ops, no SHA-NI). -/

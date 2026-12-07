@@ -6,6 +6,8 @@ module
 
 import LeanQbe.T.Frontend.C0
 import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.Driver
@@ -15,11 +17,13 @@ import LeanQbeTest.T.Common.C0TestKit
 meta import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.Logic.C0StepAttr
 meta import LeanQbe.T.Logic.C0HeadStep
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.PrintATTAlign
 meta import LeanQbeTest.T.Common.C0TestKit
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Verification Suite for C0 Constant Tables & Large `c0_rodata_blob!` (`C0ProtoConstTablesTest`)
@@ -35,8 +39,8 @@ Verifies both halves of Extension 5:
    - `Func.Wf`, `PrintCpp`, x86-64 asm compilation, WP proofs via `*_get_wp` & `*_packed_get`
 2. Large `c0_rodata_blob!`:
    - 4096-byte `ByteArray` table (`Blob4K`) and hex-literal tables (`U16Blob`, `U32Blob`, `U64Blob`)
-   - `O(1)` `TableWf` & `bytes_wf`, typed `.read` accessors, `@[c0_load]` `load_*` lemmas
-   - End-to-end `c0_hsteps!` WP proofs over `(bytes p bs ⋆ R) m`
+   - `O(1)` `TableWf` & `bytes_wf`, typed `.read` accessors, FrameCalc `read_of_slice` lemmas
+   - End-to-end FrameCalc `fsteps` WP proofs over `(bytes p bs ⋆ R) m`
 3. Negative tests for disallowed mutable globals, `N > 16`, `&tbl`/`&tbl[i]`, decay, OOB, writes.
 4. `#print axioms` strictly `⊆ [propext, Classical.choice, Quot.sound]`.
 -/
@@ -228,6 +232,7 @@ end PackedTables
 /-! ## 3. Large `c0_rodata_blob!` (`Blob4K`, `U16Blob`, `U32Blob`, `U64Blob`) -/
 
 section LargeBlobs
+open scoped LeanQbe.T.FC
 
 private def mkBa4k : ByteArray :=
   ByteArray.mk (Array.ofFn fun i : Fin 4096 => UInt8.ofNat ((i.1 * 17 + 5) % 256))
@@ -280,14 +285,19 @@ theorem blob4k_u8_sum2_wp (Γ : Env) (p : BitVec 64) (i : BitVec 32)
     (hQ : Q (Blob4K.read 0 + Blob4K.read i.toNat, ()) m) :
     Func.wp Γ blob_u8_sum2_body (p, i, ()) m Q X := by
   dsimp only [Func.wp, blob_u8_sum2_body]
-  c0_hsteps
-  have hsum : ((Blob4K.read 0).setWidth 32 +
-      (Blob4K.read (i.setWidth 64).toNat).setWidth 32).setWidth 8 =
-      Blob4K.read 0 + Blob4K.read i.toNat := by
-    apply BitVec.eq_of_toNat_eq
-    simp [BitVec.toNat_setWidth, BitVec.toNat_add, Nat.mod_eq_of_lt (by omega : i.toNat < 2 ^ 64)]
-  rw [hsum]
-  exact hQ
+  have hlen : bs.length = 4096 := hwf.length_eq
+  have hlenBound : bs.length ≤ 2 ^ 64 := by omega
+  have hiLen : i.toNat < 4096 := hi
+  sym =>
+    fsteps
+    tactic =>
+      simp +zetaDelta only [Blob4K.read_of_slice_zero hwf, Blob4K.read_of_slice hwf i.toNat hi]
+      have hsum : ((Blob4K.read 0).setWidth 32 + (Blob4K.read i.toNat).setWidth 32).setWidth 8 =
+          Blob4K.read 0 + Blob4K.read i.toNat := by
+        apply BitVec.eq_of_toNat_eq
+        simp [BitVec.toNat_setWidth, BitVec.toNat_add]
+      rw [hsum]
+      exact hQ
 
 theorem blob32_read_wp (Γ : Env) (p : BitVec 64) (i : BitVec 32)
     (hi : i.toNat < U32Blob.len) (bs : List UInt8) (hwf : U32Blob.TableWf bs)
@@ -296,8 +306,14 @@ theorem blob32_read_wp (Γ : Env) (p : BitVec 64) (i : BitVec 32)
     (hQ : Q (U32Blob.read i.toNat, ()) m) :
     Func.wp Γ blob_u32_read_body (p, i, ()) m Q X := by
   dsimp only [Func.wp, blob_u32_read_body]
-  c0_hsteps
-  exact hQ
+  have hlen : bs.length = 16 := hwf.length_eq
+  have hlenBound : bs.length ≤ 2 ^ 64 := by omega
+  have hiLen : i.toNat < 4 := hi
+  sym =>
+    fsteps
+    tactic =>
+      simp +zetaDelta only [U32Blob.read_of_slice hwf i.toNat hi]
+      exact hQ
 
 theorem blob32_read_off_wp (Γ : Env) (p : BitVec 64) (off k : BitVec 32)
     (hoff : off.toNat + k.toNat < U32Blob.len)
@@ -308,13 +324,18 @@ theorem blob32_read_off_wp (Γ : Env) (p : BitVec 64) (off k : BitVec 32)
     (hQ : Q (U32Blob.read (off.toNat + k.toNat), ()) m) :
     Func.wp Γ blob_u32_read_off_body (p, off, k, ()) m Q X := by
   dsimp only [Func.wp, blob_u32_read_off_body]
-  have hlt : (off + k).toNat < U32Blob.len := by
-    rw [BitVec.toNat_add, Nat.mod_eq_of_lt hsum]; exact hoff
-  c0_hsteps
-  have hlt2 : ((off + k).setWidth 64).toNat = off.toNat + k.toNat := by
-    rw [BitVec.toNat_setWidth, BitVec.toNat_add, Nat.mod_eq_of_lt hsum,
-      Nat.mod_eq_of_lt (by omega)]
-  simpa [hlt2] using hQ
+  have hlen : bs.length = 16 := hwf.length_eq
+  have hlenBound : bs.length ≤ 2 ^ 64 := by omega
+  have hoffLen : off.toNat + k.toNat < 4 := hoff
+  have hlt : (off + k).toNat < 4 := by
+    rw [BitVec.toNat_add, Nat.mod_eq_of_lt hsum]; exact hoffLen
+  sym =>
+    fsteps
+    tactic =>
+      have hadd : (off + k).toNat = off.toNat + k.toNat := by
+        rw [BitVec.toNat_add, Nat.mod_eq_of_lt hsum]
+      simp +zetaDelta only [hadd, U32Blob.read_of_slice hwf (off.toNat + k.toNat) hoff]
+      exact hQ
 
 end LargeBlobs
 
@@ -388,14 +409,23 @@ end NegativeTests
 
 /-! ## 5. Axiom Cleanliness Checks -/
 
-#print axioms pow10_lookup_c_wf
-#print axioms pow10_const_c_wp
-#print axioms pow10_lookup_c_wp
-#print axioms pow10_add1_c_wp
-#print axioms tbl8_get_wp
-#print axioms flag_get_wp
-#print axioms blob4k_u8_sum2_wp
-#print axioms blob32_read_wp
-#print axioms blob32_read_off_wp
+meta section
+
+open Lean LeanQbeTest.T.Common.AxiomAudit
+
+#eval show MetaM Unit from do
+  checkAllowedAxioms
+    [ ``pow10_lookup_c_wf
+    , ``pow10_const_c_wp
+    , ``pow10_lookup_c_wp
+    , ``pow10_add1_c_wp
+    , ``tbl8_get_wp
+    , ``flag_get_wp
+    , ``blob4k_u8_sum2_wp
+    , ``blob32_read_wp
+    , ``blob32_read_off_wp
+    ]
+
+end
 
 end LeanQbeTest.T.C0ProtoConstTablesTest

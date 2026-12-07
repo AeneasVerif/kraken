@@ -12,12 +12,12 @@ Section 3a (part 2): `twoLimb_divLimb_wp`, `twoLimb_divJoin_wp`,
 set_option autoImplicit false
 
 public section
-
 namespace LeanQbe.T.LeanLCNF
-
-open LeanQbe.T LeanQbe.T.Frontend.C0 LeanQbe.T.C0HeadStep LeanQbe.T.ProofUtil
-open Std Std.ExtHashMap
+open LeanQbe.T LeanQbe.T.Frontend.C0 LeanQbe.T.C0HeadStep LeanQbe.T.ProofUtil Std Std.ExtHashMap
 open scoped LeanQbe.T.ProofUtil
+open Runtime.Spec Runtime.Spec.Rt Runtime.Spec.BigNum Runtime.Spec.Containers Runtime.Spec.Strings
+open Runtime.Proofs.Full Runtime.Proofs.Lib
+open Runtime.Proofs.Strings (rtR2bEnv_sat)
 
 private theorem wp_let_udiv10 {Γ : Env} {Q : Post [i64]} {X : XPost} {x : BitVec 64}
     {k : Tup Val [i64] → Expr Val Cont [i64]} {m : Mem 64} :
@@ -98,14 +98,7 @@ private theorem twoLimb_divLimb_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 → 
       (array64 (tmp + 16#64) ([w0, w1].set i (div10Limb remNat wOld).2) ⋆ R) m' →
       wp loopRtEnv Q X (after (BitVec.ofNat 64 (div10Limb remNat wOld).1, j - 1#64, ())) m') :
     wp loopRtEnv Q X (divLimbStepExpr tmp remBv j after) m := by
-  have hjSub : j - 1#64 = BitVec.ofNat 64 i := by
-    rw [hj]
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by
-      rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega)),
-      BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by decide), Nat.add_sub_cancel]
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hjSub : j - 1#64 = BitVec.ofNat 64 i := by rw [hj]; bv_omega
   have hi8Eq : BitVec.ofNat 64 (8 * i) = 8#64 * BitVec.ofNat 64 i := by
     cases i with
     | zero => decide
@@ -209,19 +202,19 @@ private theorem twoLimb_divJoin_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 → 
     wp loopRtEnv Q X
       (divJoinExpr tmp rev dlen curCn (20 * 2#64) (BitVec.ofNat 64 d0_1) after) m := by
   unfold divJoinExpr
-  refine wp_join_group (Γ := loopRtEnv)
-    (fun (dl', cn', ()) ms => dl' = dlen + 1#64 ∧ cn' = curCn ∧
+  fjoin_state (proj := fun p : BitVec 64 × BitVec 64 => (p.1, p.2, ()))
+    (inv := fun p ms => p.1 = dlen + 1#64 ∧ p.2 = curCn ∧
       (array64 (tmp + 16#64) [d0_2, d1_2] ⋆
         (bytes (rev + 24#64) (revBs.set dlen.toNat (UInt8.ofNat (48 + d0_1))) ⋆
-          twoLimbTail rt rev tmp st3 objs' 0#64 R)) ms) ?_ ?_
-  · rintro Jt ⟨dl', cn', ⟨⟩⟩ ms ⟨rfl, hcnEq, hms⟩
+          twoLimbTail rt rev tmp st3 objs' 0#64 R)) ms)
+  · next p ms h =>
+    rcases p with ⟨dl', cn'⟩
+    obtain ⟨rfl, hcnEq, hms⟩ := h
     rw [hcnEq]
     t_wp_unfold
     refine twoLimb_trim_wp (a0 := d0_2) (a1 := d1_2) (cnInit := curCn) hcn hms
       fun cn'' _ hcn'' => ?_
-    have hdl1 : (dlen + 1#64).toNat = dlen.toNat + 1 := by
-      rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-        Nat.mod_eq_of_lt (by omega)]
+    have hdl1 : (dlen + 1#64).toNat = dlen.toNat + 1 := by bv_omega
     have htake1 :
         (revBs.set dlen.toNat (UInt8.ofNat (48 + d0_1))).take (dlen + 1#64).toNat =
           revBs.take dlen.toNat ++ [UInt8.ofNat (48 + d0_1)] := by
@@ -240,7 +233,7 @@ private theorem twoLimb_divJoin_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 → 
     · exact hk 2#64 _ _ (by simp [hrevL]) hsum' hpref' (Or.inl ⟨rfl, hd1nz⟩) hms
     · exact hk 1#64 _ _ (by simp [hrevL]) hsum' hpref' (Or.inr (Or.inl ⟨rfl, hd1z, hd0nz⟩)) hms
     · exact hk 0#64 _ _ (by simp [hrevL]) hsum' hpref' (Or.inr (Or.inr ⟨rfl, hd0z, hd1z⟩)) hms
-  · intro Jt hJt
+  · next Jt hJt =>
     t_wp_unfold
     have hdlen_ult : BitVec.ult dlen (20 * 2#64) = true := by
       simp only [BitVec.ult, decide_eq_true_eq]
@@ -248,10 +241,7 @@ private theorem twoLimb_divJoin_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 → 
       exact hdlenLt
     refine ⟨fun _ => ?_, fun hf => absurd hdlen_ult (by rw [hf]; decide)⟩
     have htrunc : BitVec.truncate 8 (48#64 + BitVec.ofNat 64 d0_1) =
-        BitVec.ofNat 8 (48 + d0_1) := by
-      apply BitVec.eq_of_toNat_eq
-      simp only [BitVec.truncate, BitVec.toNat_setWidth, BitVec.toNat_add, BitVec.toNat_ofNat]
-      omega
+        BitVec.ofNat 8 (48 + d0_1) := by bv_omega
     have hm_r :
         (bytes (rev + 24#64) revBs ⋆
           (array64 (tmp + 16#64) [d0_2, d1_2] ⋆
@@ -265,7 +255,7 @@ private theorem twoLimb_divJoin_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 → 
         UInt8.ofNat (48 + d0_1) := by
       rw [htrunc, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     rw [hset_eq] at hst
-    exact hJt (dlen + 1#64, curCn, ()) _ ⟨rfl, rfl, sep_cast hst.2 (by ac_rfl)⟩
+    exact hJt (dlen + 1#64, curCn) _ ⟨rfl, rfl, sep_cast hst.2 (by ac_rfl)⟩
 private def divStepExpr2 (tmp rev lim dlen curCn : BitVec 64)
     (after : Tup Val [i64, i64] → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.group (sig := [[i64, i64]])
@@ -500,9 +490,7 @@ private theorem twoLimb_outerDiv_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 →
       have hdlen_lt : dlen.toNat < 40 := by
         have hp := bvDiv10Rev_len_pos hne_cw
         omega
-      have hdl1 : (dlen + 1#64).toNat = dlen.toNat + 1 := by
-        rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-          Nat.mod_eq_of_lt (by omega)]
+      have hdl1 : (dlen + 1#64).toNat = dlen.toNat + 1 := by bv_omega
       refine twoLimb_divStep_wp hrevL hdlSum hdlPref hfullRevLen hstep hmk
         fun cw0' cw1' cn'' revBs' mk' hrl hs' hp' hc' hm' => ?_
       refine hRec (dlen + 1#64) cn'' mk' (by rw [hdl1]; omega)
@@ -624,7 +612,7 @@ theorem lcnf_nat_to_str_two_limb_wp (xs : Tup Val [i64, i64]) (m : Mem 64)
     dsimp only [vals, Arg.val]
     apply rtC0CoreEnv_le_loopRtEnv
     apply rtR2bEnv_le_rtC0CoreEnv
-    apply rtR2bEnv_r2b_alloc_mpz
+    apply Runtime.Spec.Strings.has_r2b_alloc_mpz rtR2bEnv_sat
     dsimp only [r2bAllocMpzSpec, vals, Arg.val]
     rw [ite_eq_left (by decide : (2#64 : BitVec 64).toNat ≤ (2#64 : BitVec 64).toNat ∧
       (2#64 : BitVec 64).toNat ≤ 33554429)]
@@ -716,7 +704,7 @@ theorem lcnf_nat_to_str_two_limb_wp (xs : Tup Val [i64, i64]) (m : Mem 64)
         dsimp only [vals, Arg.val]
         apply rtC0CoreEnv_le_loopRtEnv
         apply rtR2bEnv_le_rtC0CoreEnv
-        apply rtR2bEnv_r2_dec_obj
+        apply Runtime.Spec.Strings.has_r2_dec_obj Runtime.Proofs.Strings.rtR2bEnv_sat_extern
         dsimp only [r2DecObjSpec, vals, Arg.val]
         have hnoNull : ¬ (n = 0#64 ∨ n &&& 1#64 ≠ 0#64) := by
           intro h
@@ -740,7 +728,7 @@ theorem lcnf_nat_to_str_two_limb_wp (xs : Tup Val [i64, i64]) (m : Mem 64)
         dsimp only [vals, Arg.val]
         apply rtC0CoreEnv_le_loopRtEnv
         apply rtR2bEnv_le_rtC0CoreEnv
-        apply rtR2bEnv_r2_alloc_sarray
+        apply Runtime.Spec.Strings.has_r2_alloc_sarray Runtime.Proofs.Strings.rtR2bEnv_sat_extern
         dsimp only [r2AllocSarraySpec, vals, Arg.val]
         have h40le : (0 : BitVec 64).toNat ≤ (20 * 2#64 : BitVec 64).toNat ∧
             (20 * 2#64 : BitVec 64).toNat ≤ baMaxCap := by dsimp only [baMaxCap]; decide

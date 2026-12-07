@@ -10,9 +10,9 @@ public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_match_
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 
 /-!
 # WP Soundness of `kissat_congruence_match_binary`
@@ -30,7 +30,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open scoped LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -75,7 +75,7 @@ public theorem kissat_congruence_match_binary_wp (Γ : Env)
           sym =>
             fsteps_nogrp
             · ftactic =>
-                c0_hcall (hHasBin _ _ _ _)
+                refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply (hHasBin _ _ _ _)
                 refine ⟨h, F_cur, alen, ar, vs, _, hwb,
                   arrLensOk_mono watchBaseArrs_sub_countBins hlen, hwt, hm_wb,
                   fun ok1 hok1 => ?_⟩
@@ -87,7 +87,8 @@ public theorem kissat_congruence_match_binary_wp (Γ : Env)
                       rwa [show (x ^^^ (1 : BitVec 32)) = x ^^^ 1#32 from rfl,
                         cg_bv32_xor1_eq_litNeg x] at he
                   · ftactic =>
-                      c0_hcall (hHasBin _ _ _ _)
+                      refine wp_call_of_spec _ _ ?_
+                      dsimp only [vals, Arg.val]; apply (hHasBin _ _ _ _)
                       refine ⟨h, F_cur, alen, ar, vs, _, hwb,
                         arrLensOk_mono watchBaseArrs_sub_countBins hlen, hwt, hm_wb,
                         fun ok2 hok2 => ?_⟩

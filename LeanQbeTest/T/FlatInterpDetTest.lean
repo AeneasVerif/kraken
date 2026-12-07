@@ -9,7 +9,8 @@ import LeanQbe.T.Det.FlatInterpDet
 import LeanQbe.T.Det.TargetLift
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Amd64.TargLemmas
-import LeanQbe.T.MainCertElab
+import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegElab
 import LeanQbeTest.T.Common.Fixtures
 import LeanQbe.T.Examples.Cec.Src.Module
 import LeanQbe.T.Examples.Bitblast.Src.Full
@@ -213,8 +214,8 @@ theorem certMod_noExit :
 theorem certMod_x64_legalSig : LegalSigAll x64LegalTarget certMod.fns :=
   legalSigAll_of_check (by t_kernel_rfl)
 
-compile_linked_chunks! x64DetCert
-  x64Target x64Layout x64LegalTarget x64LabelClean certMod 2
+linked_seg_cert! x64DetCert
+  x64Target x64Layout x64LegalTarget x64LabelClean certMod (hints := live) (chunkSize := 2)
 
 private theorem x64DetCert_calls :
     checkChunksCalls [] [] (x64DetCert.chunks.map Chunk.acyc) = true := by rfl
@@ -284,8 +285,8 @@ theorem x64DetSccCert_det_eventually :
     fnMain_mem_certMod (certMod_x64_legalSig fnMain fnMain_mem_certMod).1
     (certMod_x64_legalSig fnMain fnMain_mem_certMod).2
 
-compile_linked_chunks! x64DetMono
-  x64Target x64Layout x64LegalTarget x64LabelClean certMod 6
+linked_seg_cert! x64DetMono
+  x64Target x64Layout x64LegalTarget x64LabelClean certMod (hints := live) (chunkSize := 6)
 
 /-- Direct `compile_sound_det` instantiation on single-chunk `certMod` (`x64DetMono.compiled`). -/
 theorem x64_compile_sound_det_certMod :

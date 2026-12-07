@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Target
+public import LeanQbe.T.RegaDefs
 
 /-!
 # Target-Side Label Hygiene Side Conditions (`Rega.NoLab`, `Rega.LabelClean`)
@@ -110,6 +111,9 @@ structure LabelClean (I : Isa) : Prop where
   selectNeg : ∀ fn n pc rx negFirst rd c cl,
     I.gpr.selectNeg? = some fn → fn n pc rx negFirst rd = some (c, cl) → NoLab I c :=
     by intros; contradiction
+  mulAdd : ∀ fn w isSub rn rm ra rd c cl,
+    I.gpr.mulAdd? = some fn → fn w isSub rn rm ra rd = some (c, cl) → NoLab I c :=
+    by intros; contradiction
   cmpMemZextIdx : ∀ co w rb ri sc disp pb pd c cl,
     I.gpr.cmpMemZextIdx co w rb ri sc disp pb pd = some (c, cl) → NoLab I c :=
     by intros; contradiction
@@ -162,21 +166,19 @@ structure LabelClean (I : Isa) : Prop where
   (prologue : ∀ n, NoLab I (I.frame.prologue n).1)
   (epilogue : ∀ n, NoLab I (I.frame.epilogue n).1)
   (slotSt : ∀ i r, NoLab I (I.frame.slotSt i r)) (slotLd : ∀ r i, NoLab I (I.frame.slotLd r i))
-  saveRegs : ∀ fn base rs, I.frame.saveRegs? = some fn → NoLab I (fn base rs) :=
+  enterFn : ∀ fn nslots saved,
+    I.frame.enterFn? = some fn → NoLab I (fn nslots saved).1 :=
     by intro _ _ _ h; cases h
-  restoreRegs : ∀ fn base rs, I.frame.restoreRegs? = some fn → NoLab I (fn base rs) :=
-    by intro _ _ _ h; cases h
-  pushPrologue : ∀ fn nslots saved,
-    I.frame.pushPrologue? = some fn → NoLab I (fn nslots saved).1 :=
-    by intro _ _ _ h; cases h
-  popEpilogue : ∀ fn nslots saved,
-    I.frame.popEpilogue? = some fn → NoLab I (fn nslots saved).1 :=
+  leaveFn : ∀ fn nslots saved,
+    I.frame.leaveFn? = some fn → NoLab I (fn nslots saved).1 :=
     by intro _ _ _ h; cases h
   (canonAbi : ∀ t r, NoLab I (I.frame.canonAbi t r).1) (call : ∀ f, NoLab I (I.frame.call f))
   (exitJmp : ∀ f, NoLab I (I.frame.exitJmp f)) (ret : NoLab I I.frame.ret)
-  postPair_label_mem : ∀ (ds : List I.Directive) (l : Sym),
-    I.frame.label l ∈ I.postPair ds ↔ I.frame.label l ∈ ds :=
-    by intro _ _; exact Iff.rfl
+  postPair_label_mem : ∀ (ds : List I.Directive) (fn l : Sym),
+    ds.head? = some (I.frame.label fn) →
+    I.frame.label l ∈ I.postPair ds →
+    I.frame.label l ∈ ds ∨ ∃ a : Nat, l = Rega.lname fn a :=
+    by intro _ _ _ _ h; exact Or.inl h
   postPair_labelsUnique : ∀ (ds : List I.Directive),
     (∀ (i j : Nat) (l : Sym), ds[i]? = some (I.frame.label l) →
       ds[j]? = some (I.frame.label l) → i = j) →

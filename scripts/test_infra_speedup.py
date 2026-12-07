@@ -26,7 +26,7 @@ import sync_hubs as sh  # noqa: E402
 
 class TestHubIsolationAndNoLegacy(unittest.TestCase):
     def test_no_legacy_libs_or_imports(self) -> None:
-        self.assertEqual(len(sh.ALL_HUBS), 11)
+        self.assertEqual(len(sh.ALL_HUBS), 12)
         for hub in sh.ALL_HUBS:
             self.assertNotIn("Legacy", hub)
         self.assertFalse((REPO_ROOT / "LeanQbeLegacyTest").exists())
@@ -79,6 +79,8 @@ class TestRdepsScope(unittest.TestCase):
         self.assertIsNone(rs.compute_rdeps(REPO_ROOT, ["LeanQbe.lean"]))
         # Widely imported core file exceeds max_rdeps
         self.assertIsNone(rs.compute_rdeps(REPO_ROOT, ["LeanQbe/T/IL.lean"], max_rdeps=250))
+        # Standalone native/ & attest/ packages must fail closed so full/bridge tests run
+        self.assertIsNone(rs.compute_rdeps(REPO_ROOT, ["native/Test/VerifiedKernelTest.lean"]))
 
     def test_exe_root_mapping(self) -> None:
         tgts = rs.modules_to_lake_targets(["Main", "MainArm64", "LeanQbeTest.T.Smoke"])
@@ -98,6 +100,7 @@ class TestSelectTests(unittest.TestCase):
                     "LeanQbe.lean",
                     "LeanQbeAmd64.lean",
                     "LeanQbe/T/Examples/Kissat/Proof/Dimacs/Cert.lean",
+                    "LeanQbe/T/Examples/Kissat/Proofs/Watch/wp.lean",
                     "LeanQbe/T/OptLemmas.lean",
                     "LeanQbe/T/Amd64/KissatPlainCert1.lean",
                     "LeanQbeTest/T/Smoke.lean",
@@ -138,7 +141,69 @@ class TestSelectTests(unittest.TestCase):
         )
         self.assertEqual(
             st.select_suites(["LeanQbe/T/Examples/LratBytes.lean"]),
-            ["./test/t_lrat/run.sh", "./tool/test_lrat_check.sh"],
+            ["./test/t_lrat/run.sh", "./tools/lrat/test_lrat_check.sh"],
+        )
+        self.assertEqual(
+            st.select_suites(["tools/lrat/lrat_check.rs"]),
+            ["./test/t_lrat/run.sh", "./tools/lrat/test_lrat_check.sh"],
+        )
+        self.assertEqual(
+            st.select_suites(["LeanQbe/T/Examples/Cec/Src/Driver.lean"]),
+            ["./test/cec/run_smoke.sh"],
+        )
+        self.assertEqual(
+            st.select_suites(["LeanQbe/T/Wasm/Lower.lean"]),
+            ["python3 -B ./test/wasm_spec/run_wast_diff.py"],
+        )
+        self.assertEqual(
+            st.select_suites(["test/wasm_spec/run_wast_diff.py"]),
+            ["python3 -B ./test/wasm_spec/run_wast_diff.py"],
+        )
+        self.assertEqual(
+            st.select_suites(["test/binary_layout/run_arisca_full.sh"]),
+            ["./test/binary_layout/run_arisca_full.sh"],
+        )
+        self.assertEqual(
+            st.select_suites(["test/asm_elf64/verify_x64_m0.py"]),
+            ["python3 -B ./test/asm_elf64/verify_x64_m0.py"],
+        )
+        self.assertEqual(
+            st.select_suites(["test/asm_elf64/verify_arm64_m0.py"]),
+            ["python3 -B ./test/asm_elf64/verify_arm64_m0.py"],
+        )
+        self.assertEqual(
+            st.select_suites(["native/LeanQbeNative.lean"]),
+            ["./native/check.sh"],
+        )
+        self.assertEqual(
+            st.select_suites(["bv_decide_qbe/BvDecideQbe/Prover.lean"]),
+            ["./bv_decide_qbe/scripts/check.sh"],
+        )
+        self.assertEqual(
+            st.select_suites(["tools/cec/test_cec_pair_tools.sh"]),
+            ["./tools/cec/test_cec_pair_tools.sh"],
+        )
+        self.assertEqual(
+            st.select_suites(["examples/native_cec/Main.lean"]),
+            ["./examples/native_cec/check.sh"],
+        )
+        self.assertEqual(
+            st.select_suites(["examples/native_collatz/Demo.lean"]),
+            ["./scripts/native_ci.sh"],
+        )
+        # Runtime test generators in LeanQbeTest/ must not be silently skipped.
+        self.assertEqual(
+            st.select_suites(["LeanQbeTest/T/C0Test.lean"]),
+            ["./test/c0/run.sh"],
+        )
+        # /Build/ and *Bridge0.lean must not be treated as proof-only.
+        self.assertEqual(
+            st.select_suites(["LeanQbe/T/Examples/Cec/Build/Amd64/Core.lean"]),
+            ["./test/cec/run_smoke.sh"],
+        )
+        self.assertEqual(
+            st.select_suites(["LeanQbe/T/Examples/Cec/Src/ArtBridge.lean"]),
+            ["./test/cec/run_smoke.sh"],
         )
         self.assertEqual(
             st.select_suites(["LeanQbe/T/Amd64/Bignum.lean"]),
@@ -438,14 +503,27 @@ class TestP1DecouplingAndHubs(unittest.TestCase):
 
     def test_trimmed_hub_classification_and_corehub_separation(self) -> None:
         self.assertEqual(sh.classify_module("LeanQbe.T.Wasm.Ast"), "LeanQbe.T.Wasm.Hub")
+        self.assertEqual(
+            sh.classify_module("LeanQbe.T.FastInterp.ByteArrayLE"),
+            "LeanQbe.T.FastInterp.Hub",
+        )
+        self.assertEqual(
+            sh.classify_module("LeanQbe.T.FastInterp.BenchMain"),
+            "LeanQbe.T.Examples.Hub",
+        )
         for mod in ("LeanQbe.T.Logic.CanonicalEnv",):
             self.assertEqual(sh.classify_module(mod), "LeanQbe.T.Logic.ExtraHub")
-        for hub in ("LeanQbe.T.Wasm.Hub", "LeanQbe.T.Logic.ExtraHub"):
+        for hub in (
+            "LeanQbe.T.Wasm.Hub",
+            "LeanQbe.T.Logic.ExtraHub",
+            "LeanQbe.T.FastInterp.Hub",
+        ):
             self.assertIn(hub, sh.ALL_HUBS)
             self.assertIn(hub, rs.BARRELS)
         core_cl = li.compute_import_closure(["LeanQbe.T.CoreHub"], REPO_ROOT)
         for mod in core_cl:
             self.assertFalse(mod.startswith("LeanQbe.T.Wasm."), mod)
+            self.assertFalse(mod.startswith("LeanQbe.T.FastInterp."), mod)
             self.assertNotIn(
                 mod,
                 {
@@ -460,8 +538,9 @@ class TestP1DecouplingAndHubs(unittest.TestCase):
             ["LeanQbe", "LeanQbeAmd64", "LeanQbeArm64", "leanqbe", "leanqbe-arm64"],
         )
         libs = {entry["name"] for entry in data.get("lean_lib", [])}
-        for name in ("LeanQbeCore", "LeanQbeAmd64Core", "LeanQbeArm64Core"):
+        for name in ("LeanQbeCore", "LeanQbeAmd64Core", "LeanQbeArm64Core", "LeanQbeXed"):
             self.assertIn(name, libs)
+        self.assertNotIn("LeanQbeXed", data["defaultTargets"])
         for retired in (
             "LeanQbeCoreTest",
             "LeanQbeLegacyAmd64",
@@ -472,6 +551,33 @@ class TestP1DecouplingAndHubs(unittest.TestCase):
         exes = {entry["name"]: entry for entry in data.get("lean_exe", [])}
         self.assertIn("audit_axioms", exes)
         self.assertEqual(exes["audit_axioms"]["root"], "scripts.AuditAxioms")
+
+    def test_xed_detached_from_examples_hub(self) -> None:
+        self.assertIsNone(sh.classify_module("LeanQbe.T.Examples.Xed.Summary"))
+        _, imps = li.parse_imports(REPO_ROOT / "LeanQbe/T/Examples/Hub.lean")
+        xed_imps = [i.module for i in imps if "Examples.Xed" in i.module]
+        self.assertEqual(xed_imps, [])
+        hub_cl = li.compute_import_closure(["LeanQbe.T.Examples.Hub"], REPO_ROOT)
+        self.assertEqual([m for m in hub_cl if "Examples.Xed" in m], [])
+
+    def test_core_libs_zero_kissat_closure(self) -> None:
+        data = tomllib.loads((REPO_ROOT / "lakefile.toml").read_text(encoding="utf-8"))
+        by_name = {entry["name"]: entry for entry in data.get("lean_lib", [])}
+        self.assertNotIn("LeanQbe.T.Examples.Hub", by_name["LeanQbeCore"].get("globs", []))
+        for arch_lib, pfx in (
+            ("LeanQbeAmd64Core", "LeanQbe.T.Amd64."),
+            ("LeanQbeArm64Core", "LeanQbe.T.Arm64."),
+        ):
+            self.assertNotIn(f"{pfx}Determinism", by_name[arch_lib].get("globs", []))
+
+        cache: dict[str, list[li.ImportStmt]] = {}
+        tracked = sh.list_tracked_lean_modules(REPO_ROOT)
+        self.assertEqual(sh.check_core_lib_isolation(REPO_ROOT, tracked, cache), [])
+        for lib_name in ("LeanQbeCore", "LeanQbeAmd64Core", "LeanQbeArm64Core"):
+            seeds = sh._expand_lib_seeds(by_name[lib_name], tracked)
+            cl = li.compute_import_closure(seeds, REPO_ROOT, import_cache=cache)
+            kissat = [m for m in cl if "kissat" in m.lower()]
+            self.assertEqual(kissat, [], f"{lib_name} leaked Kissat: {kissat[:5]}")
 
     def test_framecalc_precompile_closure_self_contained(self) -> None:
         data = tomllib.loads((REPO_ROOT / "lakefile.toml").read_text(encoding="utf-8"))
@@ -533,6 +639,110 @@ class TestP1DecouplingAndHubs(unittest.TestCase):
             f"FrameCalc transitive dep(s) missing from *FrameCalcDeps (would link LeanQbe/Kraken:shared): {missing}",
         )
 
+    def test_framecalc_globs_split_without_wildcards(self) -> None:
+        data = tomllib.loads((REPO_ROOT / "lakefile.toml").read_text(encoding="utf-8"))
+        lib_list = data.get("lean_lib", [])
+        idx_by_name = {entry["name"]: i for i, entry in enumerate(lib_list)}
+        by_name = {entry["name"]: entry for entry in lib_list}
+
+        for entry in lib_list:
+            for g in entry.get("globs", []):
+                self.assertNotIn(
+                    "FrameCalc.+",
+                    g,
+                    f"{entry['name']} retains monolithic wildcard glob {g}",
+                )
+                self.assertNotIn(
+                    "FrameCalcExt.+",
+                    g,
+                    f"{entry['name']} retains monolithic wildcard glob {g}",
+                )
+
+        fc_libs = [name for name in by_name if name.startswith("LeanQbeFrameCalc") and not name.endswith("Deps")]
+        for name in (
+            "LeanQbeFrameCalcJoinLoop",
+            "LeanQbeFrameCalcEngine",
+            "LeanQbeFrameCalcWnf",
+            "LeanQbeFrameCalcStd",
+            "LeanQbeFrameCalcStdC0",
+            "LeanQbeFrameCalcKStep",
+            "LeanQbeFrameCalcHead",
+            "LeanQbeFrameCalcStepper",
+            "LeanQbeFrameCalc",
+            "LeanQbeFrameCalcExtListSimp",
+            "LeanQbeFrameCalcExtLoop",
+            "LeanQbeFrameCalcExtSubExpr",
+            "LeanQbeFrameCalcExt",
+        ):
+            self.assertIn(name, by_name)
+            self.assertGreater(idx_by_name[name], idx_by_name["LeanQbe"])
+            self.assertGreater(idx_by_name[name], idx_by_name["Kraken"])
+            self.assertEqual(
+                by_name[name].get("roots"),
+                [],
+                f"{name} must set roots = [] so Lake does not swallow sibling submodules",
+            )
+
+        owned: dict[str, str] = {}
+        for name in fc_libs:
+            for g in by_name[name].get("globs", []):
+                self.assertNotIn(g, owned, f"duplicate FrameCalc ownership for {g}: {owned.get(g)} and {name}")
+                owned[g] = name
+
+        all_fc_mods = (
+            ["LeanQbe.T.Logic.FrameCalc"]
+            + [
+                li.rel_path_to_mod(p.relative_to(REPO_ROOT))
+                for p in sorted((REPO_ROOT / "LeanQbe/T/Logic/FrameCalc").rglob("*.lean"))
+            ]
+            + [
+                li.rel_path_to_mod(p.relative_to(REPO_ROOT))
+                for p in sorted((REPO_ROOT / "LeanQbe/T/Logic/FrameCalcExt").rglob("*.lean"))
+            ]
+        )
+        self.assertEqual(sorted(owned), sorted(all_fc_mods))
+        # Leaf isolation checks: editing KStep or any FrameCalcExt module does not taint sibling leaves.
+        self.assertEqual(by_name["LeanQbeFrameCalcKStep"]["globs"], ["LeanQbe.T.Logic.FrameCalc.KStep"])
+        self.assertEqual(by_name["LeanQbeFrameCalcExtListSimp"]["globs"], ["LeanQbe.T.Logic.FrameCalcExt.ListSimp"])
+        self.assertEqual(by_name["LeanQbeFrameCalcExtLoop"]["globs"], ["LeanQbe.T.Logic.FrameCalcExt.LoopTactic"])
+        self.assertEqual(by_name["LeanQbeFrameCalcExtSubExpr"]["globs"], ["LeanQbe.T.Logic.FrameCalcExt.SubExpr"])
+
+    def test_core_and_claims_zero_bytearrayle(self) -> None:
+        data = tomllib.loads((REPO_ROOT / "lakefile.toml").read_text(encoding="utf-8"))
+        by_name = {entry["name"]: entry for entry in data.get("lean_lib", [])}
+        self.assertNotIn("LeanQbe.T.Examples.Hub", by_name["LeanQbeCore"].get("globs", []))
+
+        tracked = sh.list_tracked_lean_modules(REPO_ROOT)
+        cache: dict[str, list[li.ImportStmt]] = {}
+
+        def expand_seeds(entry: dict[str, object]) -> list[str]:
+            items = entry.get("globs")
+            if items is None:
+                items = entry.get("roots", [entry["name"]])
+            seeds: list[str] = []
+            for item in items:
+                s = str(item)
+                if s.endswith(".+"):
+                    pfx = s[:-1]
+                    seeds.extend(m for m in tracked if m.startswith(pfx))
+                else:
+                    seeds.append(s)
+            return seeds
+
+        for lib_name in (
+            "LeanQbeCore",
+            "LeanQbeAmd64Core",
+            "LeanQbeArm64Core",
+            "LeanQbeAmd64",
+            "LeanQbeArm64",
+            "LeanQbeClaimsCore",
+            "LeanQbeClaimsX64",
+            "LeanQbeClaimsArm64",
+        ):
+            cl = li.compute_import_closure(expand_seeds(by_name[lib_name]), REPO_ROOT, import_cache=cache)
+            leaks = sorted(m for m in cl if m.startswith("LeanQbe.T.FastInterp."))
+            self.assertEqual(leaks, [], f"{lib_name} transitively imports FastInterp/ByteArrayLE: {leaks[:5]}")
+
 
 class TestPreflightAndGateParity(unittest.TestCase):
     """Covers P0-1 + P0-5 preflight hygiene, swap/slice flags, and unittest wiring."""
@@ -554,9 +764,10 @@ class TestPreflightAndGateParity(unittest.TestCase):
                 "preflight.sh",
                 "lean_imports.py",
                 "c0_layout.py",
-                "c0_legacy_baseline.json",
             ):
                 shutil.copy2(SCRIPTS_DIR / name, scripts / name)
+            for dname in ("c0_scopes.d", "c0_legacy_baseline.d"):
+                shutil.copytree(SCRIPTS_DIR / dname, scripts / dname)
             (scripts / "check_firewall.py").write_text(
                 "import sys\nsys.exit(0)\n", encoding="utf-8"
             )
@@ -1010,9 +1221,10 @@ class TestPreflightAndGateParity(unittest.TestCase):
                 "preflight.sh",
                 "lean_imports.py",
                 "c0_layout.py",
-                "c0_legacy_baseline.json",
             ):
                 shutil.copy2(SCRIPTS_DIR / name, scripts / name)
+            for dname in ("c0_scopes.d", "c0_legacy_baseline.d"):
+                shutil.copytree(SCRIPTS_DIR / dname, scripts / dname)
             (scripts / "check_firewall.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
             (scripts / "sync_hubs.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
             (root / "README.md").write_text("ok\n", encoding="utf-8")

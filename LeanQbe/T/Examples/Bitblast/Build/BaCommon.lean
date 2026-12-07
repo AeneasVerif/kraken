@@ -52,6 +52,7 @@ theorem ba_linked_certScc_fnSpec_gen {T : Target} [PostPairOk T]
     {hcl : Rega.LabelClean T.toIsa} {maxBG maxBH guestBound : Nat}
     {cfg : Wasm.WNormConfig} {bs : ByteArray} {wm : Wasm.WModule} {qm topoMod : Module}
     (hdec : Wasm.decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
+    (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     {wf : Wasm.WFunc} (hwf : wf ∈ wm.funcs)
     (hname : wf.name = "arisca_wasm_solve_aig") (hmem : wm.memory.isSome = true)
@@ -74,8 +75,41 @@ theorem ba_linked_certScc_fnSpec_gen {T : Target} [PostPairOk T]
     T.Defined h "bv_solve_bytes_arisca" ∧
       T.FnSpec h "bv_solve_bytes_arisca" bvSolveBytesAriscaSpec
         (hostCert.bound "bv_solve_bytes_arisca") 0 :=
-  linked_certScc_bv_arisca_fnSpec hdec hsub hwf hname hmem hft hmemTopo guestCert hacyc
+  linked_certScc_bv_arisca_fnSpec hdec haux hsub hwf hname hmem hft hmemTopo guestCert hacyc
     hbound hbound64 hostCert h k_g k_h hc_g hc_h hu h8 h32 h64
+
+/-- Target-generic `bv_solve_bytes_arisca` `FnSpec` over a `validateModule`-checked,
+`Fn.renorm`-materialized Wasm guest (`0` `decodeNormalizeAndLowerWasm` and `0` `ModuleOk`
+hypotheses). -/
+theorem ba_linked_certScc_fnSpec_of_validate_renorm {T : Target} [PostPairOk T]
+    {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa} {maxBG maxBH guestBound : Nat}
+    {wm : Wasm.WModule} {topoMod : Module}
+    (hval : Wasm.validateModule wm = true) (haux : wm.auxBytes = 0)
+    (hsub : ∀ f ∈ topoMod.fns, ∃ g ∈ (Wasm.lowerModule wm).fns, f = Fn.renorm g)
+    {wf : Wasm.WFunc} (hwf : wf ∈ wm.funcs)
+    (hname : wf.name = "arisca_wasm_solve_aig") (hmem : wm.memory.isSome = true)
+    (hft : wm.types[wf.typeIdx]?.getD {} =
+      { params := [Wasm.WValTy.i32, Wasm.WValTy.i32, Wasm.WValTy.i32],
+        results := [Wasm.WValTy.i32] })
+    (hmemTopo : Fn.renorm (Wasm.lowerFn wm wf) ∈ topoMod.fns)
+    (guestCert : LinkedCertScc T L lt hcl topoMod [] [] 0 maxBG [])
+    (hacyc : ∀ c ∈ guestCert.chunks, ∃ cc, c = Chunk.acyc cc)
+    (hbound : guestCert.bound "arisca_wasm_solve_aig" ≤ guestBound)
+    (hbound64 : guestBound + T.frame.raBytes ≤ 2 ^ 64)
+    (hostCert : LinkedCert T L lt hcl baHostMod [(wasmGuestExtern.sig, guestBound)] [] 0 maxBH)
+    (h : T.mach.Host) (k_g k_h : Nat)
+    (hc_g : guestCert.code.IsInfixAt (T.mach.prog h) k_g)
+    (hc_h : hostCert.code.IsInfixAt (T.mach.prog h) k_h)
+    (hu : T.LabelsUnique h)
+    (h8 : lt.legalTys i8 = [i8])
+    (h32 : lt.legalTys i32 = [i32])
+    (h64 : lt.legalTys i64 = [i64]) :
+    T.Defined h "bv_solve_bytes_arisca" ∧
+      T.FnSpec h "bv_solve_bytes_arisca" bvSolveBytesAriscaSpec
+        (hostCert.bound "bv_solve_bytes_arisca") 0 :=
+  linked_certScc_bv_arisca_fnSpec_of_validate_renorm hval haux hsub hwf hname hmem hft hmemTopo
+    guestCert hacyc hbound hbound64 hostCert h k_g k_h hc_g hc_h hu h8 h32 h64
 
 /-- Target-generic `BenchAbi` lift of `linked_bv_arisca_unsat_of_fnSpec` projecting directly to
 `A.retGpr`, `A.calleeSavedOk`, `A.spRestored`, and `A.exitFrame`. -/

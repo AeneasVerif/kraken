@@ -18,8 +18,8 @@ meta import LeanQbe.T.Examples.Arisca.Src.Module
 Kept separate from `AriscaCertArm64Test.lean` so `Kraken.X64.Syntax` and
 `Kraken.AArch64.Syntax` remain strictly isolated in separate Lean modules.
 
-Verifies `44`-fn module invariants, executable AT&T assembly emission (`Driver.emitAsm`) covering
-key ARiSCA entry/core labels, kernel `bounds.length = 44`, exact stack bound `656` for
+Verifies `45`-fn module invariants, executable AT&T assembly emission (`Driver.emitAsm`) covering
+key ARiSCA entry/core labels, kernel `bounds.length = 45`, exact stack bound `832` for
 `arisca_check_bytes`, and strict `<= std3` `#print axioms`.
 -/
 
@@ -32,7 +32,7 @@ open LeanQbe.T.Examples.Arisca.Src.Module
 open LeanQbe.T.Examples.Arisca.Build
 open LeanQbe.T.Examples.Arisca.Build.CertCommon
 
-#guard ariscaModule.fns.length == 44
+#guard ariscaModule.fns.length == 45
 #guard ariscaModule.externs.isEmpty
 #guard ariscaModule.exits.isEmpty
 #guard ariscaModule.checkAcyclic == true
@@ -53,10 +53,10 @@ section
 theorem audit_flat_eq : ariscaFlatMod = ariscaModule :=
   ariscaFlatMod_eq
 
-theorem audit_bounds_len : ariscaX64Cert.bounds.length = 44 :=
+theorem audit_bounds_len : ariscaX64Cert.bounds.length = 45 :=
   ariscaX64_bounds_len
 
-theorem audit_entry_bound : ariscaX64Cert.bound "arisca_check_bytes" = 656 :=
+theorem audit_entry_bound : ariscaX64Cert.bound "arisca_check_bytes" = 832 :=
   ariscaX64_entry_bound
 
 theorem audit_maxBound_le : ariscaX64Cert.bound "arisca_check_bytes" ≤ 2048 :=

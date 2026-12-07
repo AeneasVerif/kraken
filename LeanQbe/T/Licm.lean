@@ -58,6 +58,7 @@ hoisting it before a `.group` is unconditionally sound in `wp` and preserves `su
   | _, _, .trunc m n => Nat.ble n m
   | _, _, .ofBool _ => true
   | _, _, .addc _ | _, _, .subb _ | _, _, .umulw _ | _, _, .smulw _ => true
+  | _, _, .udiv0 _ | _, _, .sdiv0 _ | _, _, .urem0 _ | _, _, .srem0 _ => true
   | _, _, .bitcast t u _ => !t.hasFloat && !u.hasFloat
   | _, _, .shufd t _ | _, _, .shufb t | _, _, .alignr t _ | _, _, .blendw t _ =>
     !t.hasFloat && t.size != 0 && t.size % 128 == 0
@@ -870,14 +871,6 @@ end
     fun V L xs =>
       licmSweep as.length (envInsertTup .empty 0 xs) .empty plan
         (f (GVal V) L (freshGVals as xs 0))
-  else
-    f
-
-/-- Read-only loop load hoisting and dominating load forwarding on a closed function `Func`. -/
-@[expose] def Func.licmRoLoad {as rs : List Ty} (f : Func as rs) : Func as rs :=
-  let plan := Licm.buildRoPlan as.length (reifyFunc f)
-  if plan.hasChanges then
-    fun V L xs => roSweep as.length (envInsertTup .empty 0 xs) plan (f V L xs)
   else
     f
 

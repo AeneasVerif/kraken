@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.LeanLCNF.Sem.Perceus4
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.Logic.ProofKit
 
 /-!
@@ -13,6 +14,13 @@ object updates in the LCNF P-tier → H-tier Perceus soundness proof (`L4b`).
 namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF.Runtime.Ref
+open LeanQbe.T.LeanLCNF.Runtime.Spec
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
+open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
+open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
 section IncDelHelpers
 
@@ -66,36 +74,6 @@ public theorem nat_le_sum_of_mem {a : Nat} {xs : List Nat} (hm : a ∈ xs) : a �
     · simp
     · have := ih hrest; simp; omega
 
-/-- Distinctness of mapped keys implies `getElem` injectivity. -/
-public theorem nodup_map_getElem_inj {α β : Type} {xs : List α} {f : α → β}
-    (hn : (xs.map f).Nodup) {i j : Nat} (hi : i < xs.length) (hj : j < xs.length)
-    (heq : f xs[i] = f xs[j]) : i = j := by
-  induction xs generalizing i j with
-  | nil => simp at hi
-  | cons x rest ih =>
-    simp only [List.map_cons, List.nodup_cons] at hn
-    cases i with
-    | zero =>
-      cases j with
-      | zero => rfl
-      | succ j' =>
-        exfalso
-        have hj' : j' < rest.length := by simp at hj; omega
-        simp only [List.getElem_cons_zero, List.getElem_cons_succ] at heq
-        exact hn.1 (List.mem_map.mpr ⟨rest[j'], List.getElem_mem hj', heq.symm⟩)
-    | succ i' =>
-      cases j with
-      | zero =>
-        exfalso
-        have hi' : i' < rest.length := by simp at hi; omega
-        simp only [List.getElem_cons_succ, List.getElem_cons_zero] at heq
-        exact hn.1 (List.mem_map.mpr ⟨rest[i'], List.getElem_mem hi', heq⟩)
-      | succ j' =>
-        simp only [List.getElem_cons_succ] at heq
-        have hi' : i' < rest.length := by simp at hi; omega
-        have hj' : j' < rest.length := by simp at hj; omega
-        exact congrArg Nat.succ (ih hn.2 hi' hj' heq)
-
 /-- `nonPersistRefs` is strictly positive when a non-persistent heap object points to `a`. -/
 public theorem nonPersistRefs_pos_of_mem_cf {objs : List LcnfObj} {o : LcnfObj} {a : BitVec 64}
     (ho : o ∈ objs) (hrc : o.rc ≠ 0#32) (hcf : a ∈ o.childFields) :
@@ -123,50 +101,6 @@ public theorem nonPersistRefs_set_withRc {objs : List LcnfObj}
     simp [LcnfObj.withRc, h0, h0']
   · have h0' : rc' ≠ 0#32 := fun hc => h0 (hflag.mpr hc)
     simp [LcnfObj.withRc, h0, h0']
-
-/-- Any object in `objs` with `o.addr ≠ objs[idx].addr` survives in `objs.eraseIdx idx`. -/
-public theorem mem_eraseIdx_of_addr_ne {objs : List LcnfObj} {idx : Nat} (hidx : idx < objs.length)
-    {o : LcnfObj} (ho : o ∈ objs) (hne : o.addr ≠ objs[idx].addr) :
-    o ∈ objs.eraseIdx idx := by
-  induction objs generalizing idx with
-  | nil => simp at hidx
-  | cons q rest ih =>
-    cases idx with
-    | zero =>
-      simp only [List.mem_cons] at ho
-      rcases ho with rfl | hrest
-      · exfalso; exact hne rfl
-      · simpa [List.eraseIdx_zero] using hrest
-    | succ idx' =>
-      simp only [List.eraseIdx_cons_succ, List.mem_cons] at ho ⊢
-      rcases ho with rfl | hrest
-      · exact Or.inl rfl
-      · exact Or.inr (ih (by simp at hidx; omega) hrest hne)
-
-/-- Every member of `objs.eraseIdx idx` belongs to `objs` and has `addr ≠ objs[idx].addr`. -/
-public theorem mem_of_mem_eraseIdx_nodup {objs : List LcnfObj}
-    (hnodup : (objs.map LcnfObj.addr).Nodup) {idx : Nat} (hidx : idx < objs.length)
-    {o : LcnfObj} (ho : o ∈ objs.eraseIdx idx) :
-    o ∈ objs ∧ o.addr ≠ objs[idx].addr := by
-  induction objs generalizing idx with
-  | nil => simp at hidx
-  | cons q rest ih =>
-    simp only [List.map_cons, List.nodup_cons] at hnodup
-    cases idx with
-    | zero =>
-      simp only [List.eraseIdx_zero, List.tail_cons] at ho
-      refine ⟨List.mem_cons_of_mem q ho, ?_⟩
-      intro heq
-      exact hnodup.1 (List.mem_map.mpr ⟨o, ho, heq⟩)
-    | succ idx' =>
-      have hidx' : idx' < rest.length := by simp at hidx; omega
-      simp only [List.eraseIdx_cons_succ, List.mem_cons] at ho
-      rcases ho with rfl | hrest
-      · refine ⟨List.mem_cons_self, ?_⟩
-        intro heq
-        exact hnodup.1 (List.mem_map.mpr ⟨rest[idx'], List.getElem_mem hidx', heq.symm⟩)
-      · obtain ⟨hm, hne⟩ := ih hnodup.2 hidx' hrest
-        exact ⟨List.mem_cons_of_mem q hm, hne⟩
 
 /-- `LcnfObj.Wf` is preserved by `withRc rc'` when `0 ≤ rc'.toInt`. -/
 public theorem lcnfObj_wf_withRc {o : LcnfObj} (hwf : o.Wf)
@@ -1058,7 +992,7 @@ public theorem inc_heap_rcInv {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 : HSta
   have hepres' : EntryPres rf0 σ0 rf' σ' := by
     obtain ⟨hhs0, hiso0, hext0, hgh0⟩ := hepres
     have hhs_step : HeapStepRel (rf0.extH ++ rf0.ghostH) σ σ' := by
-      refine ⟨by dsimp only [σ']; simp [RtC0State.PreservesMeta], rfl, rfl,
+      refine ⟨by dsimp only [σ']; simp [RtC0State.PreservesCallMeta], rfl, rfl,
         fun q hq hqwf _ => ?_, fun a hb => ?_⟩
       · obtain ⟨q', hq', hdeq, h0, hpos, _⟩ := hmap q hq hqwf
         exact ⟨q', hq', hdeq, h0, hpos⟩

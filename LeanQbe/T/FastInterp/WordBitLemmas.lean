@@ -288,56 +288,7 @@ private theorem swar_step4_alg (a0 a1 a2 a3 a4 a5 a6 a7 : Nat) :
         256 * (a2 + a3 + a4 + a5 + a6 + a7) + 65536 * (a3 + a4 + a5 + a6 + a7) +
         16777216 * (a4 + a5 + a6 + a7) + 4294967296 * (a5 + a6 + a7) +
         1099511627776 * (a6 + a7) + 281474976710656 * a7) := by
-  have k0 : (72340172838076673 : Nat) = 1 + 256 + 65536 + 16777216 + 4294967296 +
-      1099511627776 + 281474976710656 + 72057594037927936 := by decide
-  have k1 : (256 : Nat) * 72340172838076673 = 256 + 65536 + 16777216 + 4294967296 +
-      1099511627776 + 281474976710656 + 72057594037927936 + 18446744073709551616 := by decide
-  have k2 : (65536 : Nat) * 72340172838076673 = 65536 + 16777216 + 4294967296 + 1099511627776 +
-      281474976710656 + 72057594037927936 + 18446744073709551616 +
-      18446744073709551616 * 256 := by decide
-  have k3 : (16777216 : Nat) * 72340172838076673 = 16777216 + 4294967296 + 1099511627776 +
-      281474976710656 + 72057594037927936 + 18446744073709551616 +
-      18446744073709551616 * 256 + 18446744073709551616 * 65536 := by decide
-  have k4 : (4294967296 : Nat) * 72340172838076673 = 4294967296 + 1099511627776 +
-      281474976710656 + 72057594037927936 + 18446744073709551616 +
-      18446744073709551616 * 256 + 18446744073709551616 * 65536 +
-      18446744073709551616 * 16777216 := by decide
-  have k5 : (1099511627776 : Nat) * 72340172838076673 = 1099511627776 + 281474976710656 +
-      72057594037927936 + 18446744073709551616 + 18446744073709551616 * 256 +
-      18446744073709551616 * 65536 + 18446744073709551616 * 16777216 +
-      18446744073709551616 * 4294967296 := by decide
-  have k6 : (281474976710656 : Nat) * 72340172838076673 = 281474976710656 + 72057594037927936 +
-      18446744073709551616 + 18446744073709551616 * 256 + 18446744073709551616 * 65536 +
-      18446744073709551616 * 16777216 + 18446744073709551616 * 4294967296 +
-      18446744073709551616 * 1099511627776 := by decide
-  have k7 : (72057594037927936 : Nat) * 72340172838076673 = 72057594037927936 +
-      18446744073709551616 + 18446744073709551616 * 256 + 18446744073709551616 * 65536 +
-      18446744073709551616 * 16777216 + 18446744073709551616 * 4294967296 +
-      18446744073709551616 * 1099511627776 + 18446744073709551616 * 281474976710656 := by decide
-  have lhs1 : (256 * a1) * 72340172838076673 = ((256 : Nat) * 72340172838076673) * a1 := by
-    rw [Nat.mul_right_comm]
-  have lhs2 : (65536 * a2) * 72340172838076673 = ((65536 : Nat) * 72340172838076673) * a2 := by
-    rw [Nat.mul_right_comm]
-  have lhs3 : (16777216 * a3) * 72340172838076673 =
-      ((16777216 : Nat) * 72340172838076673) * a3 := by
-    rw [Nat.mul_right_comm]
-  have lhs4 : (4294967296 * a4) * 72340172838076673 =
-      ((4294967296 : Nat) * 72340172838076673) * a4 := by
-    rw [Nat.mul_right_comm]
-  have lhs5 : (1099511627776 * a5) * 72340172838076673 =
-      ((1099511627776 : Nat) * 72340172838076673) * a5 := by
-    rw [Nat.mul_right_comm]
-  have lhs6 : (281474976710656 * a6) * 72340172838076673 =
-      ((281474976710656 : Nat) * 72340172838076673) * a6 := by
-    rw [Nat.mul_right_comm]
-  have lhs7 : (72057594037927936 * a7) * 72340172838076673 =
-      ((72057594037927936 : Nat) * 72340172838076673) * a7 := by
-    rw [Nat.mul_right_comm]
-  simp only [Nat.add_mul]
-  rw [lhs1, lhs2, lhs3, lhs4, lhs5, lhs6, lhs7, k1, k2, k3, k4, k5, k6, k7]
-  conv => lhs; rw [k0, Nat.mul_comm a0 _]
-  simp only [Nat.add_mul, Nat.one_mul, Nat.mul_add, ← Nat.mul_assoc]
-  ac_rfl
+  omega
 
 private theorem swar_step4 (w : Nat) (hw_lt : w < 2 ^ 64)
     (hc : ∀ j < 8, (w / 256 ^ j) % 256 ≤ 8) :
@@ -763,48 +714,26 @@ private theorem bswap64_testBit (x : UInt64) {i : Nat} (hi : i < 64) :
       · simp [h1, show ¬ (j < 8 * b + 8) by omega]
       · simp [h1]
   simp only [hband]
-  have hband0 : (decide (56 ≤ i) &&
-      (x.toNat.testBit (i - 56) && decide ((i - 56) / 8 = 0))) =
-      (decide (i / 8 = 7) && x.toNat.testBit (i - 56)) := by
-    by_cases h : i / 8 = 7
-    · simp [h, show 56 ≤ i by omega, show (i - 56) / 8 = 0 by omega]
-    · simp [h, show ¬ (56 ≤ i) by omega]
-  have hband1 : (decide (40 ≤ i) &&
-      (x.toNat.testBit (i - 40) && decide ((i - 40) / 8 = 1))) =
-      (decide (i / 8 = 6) && x.toNat.testBit (i - 40)) := by
-    by_cases h : i / 8 = 6
-    · simp [h, show 40 ≤ i by omega, show (i - 40) / 8 = 1 by omega]
-    · by_cases h1 : 40 ≤ i
-      · simp [h, h1, show (i - 40) / 8 ≠ 1 by omega]
-      · simp [h, h1]
-  have hband2 : (decide (24 ≤ i) &&
-      (x.toNat.testBit (i - 24) && decide ((i - 24) / 8 = 2))) =
-      (decide (i / 8 = 5) && x.toNat.testBit (i - 24)) := by
-    by_cases h : i / 8 = 5
-    · simp [h, show 24 ≤ i by omega, show (i - 24) / 8 = 2 by omega]
-    · by_cases h1 : 24 ≤ i
-      · simp [h, h1, show (i - 24) / 8 ≠ 2 by omega]
-      · simp [h, h1]
-  have hband3 : (decide (8 ≤ i) &&
-      (x.toNat.testBit (i - 8) && decide ((i - 8) / 8 = 3))) =
-      (decide (i / 8 = 4) && x.toNat.testBit (i - 8)) := by
-    by_cases h : i / 8 = 4
-    · simp [h, show 8 ≤ i by omega, show (i - 8) / 8 = 3 by omega]
-    · by_cases h1 : 8 ≤ i
-      · simp [h, h1, show (i - 8) / 8 ≠ 3 by omega]
-      · simp [h, h1]
-  have hband4 : decide ((i + 8) / 8 = 4) = decide (i / 8 = 3) :=
-    decide_eq_decide.mpr (by omega)
-  have hband5 : decide ((i + 24) / 8 = 5) = decide (i / 8 = 2) :=
-    decide_eq_decide.mpr (by omega)
-  have hband6 : decide ((i + 40) / 8 = 6) = decide (i / 8 = 1) :=
-    decide_eq_decide.mpr (by omega)
-  have hband7 : decide ((i + 56) / 8 = 7) = decide (i / 8 = 0) :=
-    decide_eq_decide.mpr (by omega)
-  rw [hband0, hband1, hband2, hband3, hband4, hband5, hband6, hband7]
-  have hq : i / 8 = 0 ∨ i / 8 = 1 ∨ i / 8 = 2 ∨ i / 8 = 3 ∨
-      i / 8 = 4 ∨ i / 8 = 5 ∨ i / 8 = 6 ∨ i / 8 = 7 := by omega
-  rcases hq with h | h | h | h | h | h | h | h <;>
+  have hsub_band : ∀ (s q target : Nat),
+      (s ≤ i ∧ (i - s) / 8 = q ↔ i / 8 = target) →
+      (decide (s ≤ i) && (x.toNat.testBit (i - s) && decide ((i - s) / 8 = q))) =
+        (decide (i / 8 = target) && x.toNat.testBit (i - s)) := by
+    intro s q target hiff
+    by_cases ht : i / 8 = target
+    · have ⟨h1, h2⟩ := hiff.mpr ht; simp [ht, h1, h2]
+    · by_cases h1 : s ≤ i
+      · have h2 : (i - s) / 8 ≠ q := fun hq => ht (hiff.mp ⟨h1, hq⟩)
+        simp [ht, h1, h2]
+      · simp [ht, h1]
+  rw [hsub_band 56 0 7 (by omega), hsub_band 40 1 6 (by omega),
+    hsub_band 24 2 5 (by omega), hsub_band 8 3 4 (by omega),
+    show decide ((i + 8) / 8 = 4) = decide (i / 8 = 3) from decide_eq_decide.mpr (by omega),
+    show decide ((i + 24) / 8 = 5) = decide (i / 8 = 2) from decide_eq_decide.mpr (by omega),
+    show decide ((i + 40) / 8 = 6) = decide (i / 8 = 1) from decide_eq_decide.mpr (by omega),
+    show decide ((i + 56) / 8 = 7) = decide (i / 8 = 0) from decide_eq_decide.mpr (by omega)]
+  rcases (show i / 8 = 0 ∨ i / 8 = 1 ∨ i / 8 = 2 ∨ i / 8 = 3 ∨
+      i / 8 = 4 ∨ i / 8 = 5 ∨ i / 8 = 6 ∨ i / 8 = 7 by omega) with
+    h | h | h | h | h | h | h | h <;>
     simp [h] <;> congr 1 <;> omega
 
 private theorem bswapBytes_testBit :

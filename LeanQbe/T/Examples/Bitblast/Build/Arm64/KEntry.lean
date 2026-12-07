@@ -5,11 +5,11 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.MainCertSeg
-public import LeanQbe.T.MainCertFlat
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.Examples.Bitblast.Build.Flat
 public import LeanQbe.T.Examples.Bitblast.Src.Split
 public import LeanQbe.T.Examples.Bitblast.Build.Oracle.Arm64.KEntry
+import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertSegElab
 import LeanQbe.T.FlatLemmas
 meta import Lean

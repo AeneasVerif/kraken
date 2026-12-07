@@ -8,11 +8,9 @@ public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compact_assign_map
 public import LeanQbe.T.Examples.Kissat.Src.Compact
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.Basic
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc WP Proof for `kissat_compact_assign_map` (`Proofs.Compact.kissat_compact_assign_map`)
@@ -26,10 +24,11 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Compact
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Compact
 open LeanQbe.T.Examples.Kissat.Src.Compact
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private structure AssignMapSt (h : FullHdr) (vals : List (BitVec 8))
     (lvl ws1₀ ws2₀ : List (BitVec 32)) where

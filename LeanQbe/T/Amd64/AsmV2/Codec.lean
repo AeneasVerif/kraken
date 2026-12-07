@@ -42,6 +42,21 @@ open LeanQbe.T.Asm
 @[expose] def encReg64 (r : Reg64) : BitVec 4 :=
   BitVec.ofNat 4 (reg64Index r)
 
+/-- Encode VEX-addressable `XMM0..XMM15` register into `(hi1, lo3, vvvv4)` (prep for `.avx`/`f64`
+emission lanes; rejects EVEX-only `mm16..mm31`). -/
+@[expose] def encXmmVex? (r : RegMm) : Option (Bool × BitVec 3 × BitVec 4) :=
+  let i := regMmIndex r
+  if i < 16 then some (i >= 8, BitVec.ofNat 3 (i % 8), BitVec.ofNat 4 i) else none
+
+/-- Map `XMM0..XMM15` to the `Reg64` sharing the same 4-bit architectural register index
+(`0..15`, for legacy ModRM/REX encoding; rejects EVEX-only `mm16..mm31`). -/
+@[expose] def xmmToReg64? : RegMm → Option Reg64
+  | .mm0  => some .rax | .mm1  => some .rcx | .mm2  => some .rdx | .mm3  => some .rbx
+  | .mm4  => some .rsp | .mm5  => some .rbp | .mm6  => some .rsi | .mm7  => some .rdi
+  | .mm8  => some .r8  | .mm9  => some .r9  | .mm10 => some .r10 | .mm11 => some .r11
+  | .mm12 => some .r12 | .mm13 => some .r13 | .mm14 => some .r14 | .mm15 => some .r15
+  | _ => none
+
 @[expose] def encCond : CondCode → BitVec 4
   | .o => 0#4 | .no => 1#4 | .c => 2#4 | .nc => 3#4
   | .z => 4#4 | .nz => 5#4 | .be => 6#4 | .a => 7#4
@@ -541,6 +556,33 @@ inductive AluKind where | add | or | adc | sbb | and | sub | xor | cmp
   | _ => throw s!"nop requires length in 1..9, got {len}"
 
 /-- Resolve and encode any non-branch `Kraken.X64.Instr` into an `EncPacket`. -/
+@[expose] def encodeMovups (resRip : Nat → ConstExpr → Except String (BitVec 32))
+    (d s : AvxRegOrMem .W128) : Except String EncPacket :=
+  match d, s with
+  | .avx (.xmm rd), .avx (.xmm rs) => do
+    let some r64d := xmmToReg64? rd | throw "movups requires XMM0..XMM15"
+    let some r64s := xmmToReg64? rs | throw "movups requires XMM0..XMM15"
+    .ok { iclass := "MOVUPS",
+          spine := .legacy false false (mkRex? false (regHi1 r64d) false (regHi1 r64s) false),
+          opcodes := [0x0F, 0x10], modrm? := some (regLo3 r64d, .reg r64s) }
+  | .avx (.xmm rd), .mem a => do
+    let some r64d := xmmToReg64? rd | throw "movups requires XMM0..XMM15"
+    withRipEst (fun rr => do
+      let ma ← resolveMemAddr rr 0 a
+      let (x, b) := addrRexXB ma
+      .ok { iclass := "MOVUPS",
+            spine := .legacy false false (mkRex? false (regHi1 r64d) x b false),
+            opcodes := [0x0F, 0x10], modrm? := some (regLo3 r64d, .mem ma) }) resRip
+  | .mem a, .avx (.xmm rs) => do
+    let some r64s := xmmToReg64? rs | throw "movups requires XMM0..XMM15"
+    withRipEst (fun rr => do
+      let ma ← resolveMemAddr rr 0 a
+      let (x, b) := addrRexXB ma
+      .ok { iclass := "MOVUPS",
+            spine := .legacy false false (mkRex? false (regHi1 r64s) x b false),
+            opcodes := [0x0F, 0x11], modrm? := some (regLo3 r64s, .mem ma) }) resRip
+  | .mem _, .mem _ => throw "movups does not support mem-to-mem"
+
 @[expose] def encodeNonBranchPacket (resRip : Nat → ConstExpr → Except String (BitVec 32)) :
     Instr → Except String EncPacket
   | .regular .W64 w op =>
@@ -703,6 +745,7 @@ inductive AluKind where | add | or | adc | sbb | and | sub | xor | cmp
       if w != .W64 then throw "nop requires W64"
       encodeNopPacket len
     | _ => throw "unsupported Kraken.X64 operation"
+  | .avx .W64 .W128 (.movups d s) => encodeMovups resRip d s
   | _ => throw "unsupported Kraken.X64 instruction"
 
 /-! ## 4. 2-Pass Parameterized `CodeBlob` Assembler (`assembleX64With`) -/
@@ -713,6 +756,29 @@ inductive AluKind where | add | or | adc | sbb | and | sub | xor | cmp
     match evalConstInt e with
     | .ok v => some (Int.toBytes n v)
     | .error _ => none
+
+/-- Evaluate a `ConstExpr` allowing symbolic label differences (e.g. `.sub (.label a) (.label b)`
+for jump tables and relative `.word` entries) against resolved label offsets `lookup`. -/
+@[expose] def evalConstIntWithLabels (lookup : String → Option Nat) :
+    ConstExpr → Except String Int
+  | .int64 i => .ok i.toInt
+  | .label sym =>
+    match lookup sym with
+    | some off => .ok (Int.ofNat off)
+    | none => .error s!"undefined label '{sym}' in .word expression"
+  | .add a b => do .ok ((← evalConstIntWithLabels lookup a) + (← evalConstIntWithLabels lookup b))
+  | .sub a b => do .ok ((← evalConstIntWithLabels lookup a) - (← evalConstIntWithLabels lookup b))
+  | _ => .error "unsupported ConstExpr in symbolic .word"
+
+/-- Encode an `n`-byte little-endian `.word` directive (`n ∈ {1, 2, 4, 8}`) supporting symbolic
+label-difference expressions via `lookup`. -/
+@[expose] def evalWordWithLabelsX64 (lookup : String → Option Nat) (n : Nat)
+    (e : ConstExpr) : Except String (List UInt8) :=
+  if n != 1 && n != 2 && n != 4 && n != 8 then
+    .error s!"invalid .word width={n}"
+  else do
+    let v ← evalConstIntWithLabels lookup e
+    .ok (Int.toBytes n v)
 
 @[expose] def isRelBranchInstr : Instr → Option (Bool × CondCode × Except String (Sum String Int))
   | .regular .W64 .W64 (.jcc cc l) =>
@@ -949,5 +1015,77 @@ theorem insertPadNops_dirsNopPadded (padNopsBeforeLabel : String → List Nat)
 @[expose] def assembleX64 (prog : Program) (entry? : Option String := none) :
     Except String CodeBlob :=
   assembleX64With .allRel32 prog entry?
+
+/-! ## 6. Pure `ByteArray` & `CodeBlob` Readback Lemmas -/
+
+theorem pushBytes_data_toList (buf : ByteArray) (bs : List UInt8) :
+    (pushBytes buf bs).data.toList = buf.data.toList ++ bs := by
+  induction bs generalizing buf with
+  | nil => simp [pushBytes]
+  | cons b bs ih =>
+    simp only [pushBytes, List.foldl_cons] at ih ⊢
+    rw [ih]
+    have hp : (buf.push b).data.toList = buf.data.toList ++ [b] := by
+      simp [ByteArray.push, Array.toList_push]
+    rw [hp, List.append_assoc]
+    rfl
+
+theorem pushBytes_size (buf : ByteArray) (bs : List UInt8) :
+    (pushBytes buf bs).size = buf.size + bs.length := by
+  have hlen : ∀ a : ByteArray, a.size = a.data.toList.length := by
+    intro a; rw [Array.length_toList]; rfl
+  rw [hlen, hlen, pushBytes_data_toList, List.length_append]
+
+theorem pushBytes_append (buf : ByteArray) (bs₁ bs₂ : List UInt8) :
+    pushBytes (pushBytes buf bs₁) bs₂ = pushBytes buf (bs₁ ++ bs₂) := by
+  simp only [pushBytes, List.foldl_append]
+
+theorem byteArray_toList_extract (bs : ByteArray) (lo hi : Nat) :
+    (bs.extract lo hi).data.toList = (bs.data.toList.drop lo).take (hi - lo) := by
+  apply List.ext_getElem
+  · have h1 : (bs.extract lo hi).data.toList.length = (bs.extract lo hi).size :=
+      Array.length_toList
+    have h2 : bs.data.toList.length = bs.size := Array.length_toList
+    rw [h1, ByteArray.size_extract, List.length_take, List.length_drop, h2]
+    omega
+  · intro i h1 _
+    have h1' : i < (bs.extract lo hi).size := by
+      change i < (bs.extract lo hi).data.size
+      rwa [← Array.length_toList]
+    have hget := ByteArray.getElem_extract h1'
+    change (bs.extract lo hi)[i] = ((bs.data.toList.drop lo).take (hi - lo))[i]
+    rw [hget, List.getElem_take, List.getElem_drop]
+    rfl
+
+theorem pushBytes_extract_exact (acc : ByteArray) (bs tailBytes : List UInt8)
+    {off : Nat} (hoff : acc.size = off) :
+    ((pushBytes acc (bs ++ tailBytes)).extract off (off + bs.length)).data.toList = bs := by
+  have hlen : acc.data.toList.length = off := by
+    rw [Array.length_toList]; exact hoff
+  rw [byteArray_toList_extract, pushBytes_data_toList, ← hlen, List.drop_left,
+    Nat.add_sub_cancel_left, List.take_left]
+
+theorem assembleX64With_mkChecked {rc : RelaxChoices} {prog : Program}
+    {entry? : Option String} {blob : CodeBlob}
+    (h : assembleX64With rc prog entry? = .ok blob) :
+    blob.arch = .x86_64 ∧ blob.verifyDigest = true ∧
+    CodeBlob.mkChecked .x86_64 blob.bytes = blob := by
+  unfold assembleX64With at h
+  simp only [bind, Except.bind, pure, Except.pure] at h
+  split at h
+  · contradiction
+  · split at h
+    · contradiction
+    · split at h
+      · contradiction
+      · split at h
+        · contradiction
+        · split at h
+          · contradiction
+          · simp only [Except.ok.injEq] at h
+            subst h
+            exact ⟨rfl, CodeBlob.verifyDigest_mkChecked .x86_64 _,
+              CodeBlob.eq_of_parts (CodeBlob.verifyDigest_mkChecked .x86_64 _)
+                (CodeBlob.verifyDigest_mkChecked .x86_64 _) rfl rfl⟩
 
 end LeanQbe.T.Amd64.AsmV2

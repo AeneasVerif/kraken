@@ -19,6 +19,76 @@ public section
 namespace LeanQbe.T
 namespace Rega
 
+private theorem denote_miss_const {rs : List Ty} {α : Type} (mJump mLet mJnz : Bool)
+    (f : Expr VNat LNat rs → α) (v : α)
+    (hf : ∀ e, (match e with
+      | .jump _ _ => mJump = true | .let_ _ _ => mLet = true
+      | .jnz _ _ _ => mJnz = true | _ => True) → f e = v)
+    {tf : TFlat rs} {vs : List ((t : Ty) × VNat t)} {ls : List ((ts : List Ty) × LNat ts)}
+    (htf : match tf with
+      | .jump _ _ => mJump = true | .let_ _ _ => mLet = true
+      | .jnz _ _ _ => mJnz = true | _ => True) :
+    v = f (denote VNat LNat tf vs ls) := by
+  symm
+  cases tf with
+  | let_ op _ => dsimp only [denote]; cases denoteArgs vs op.args <;> exact hf _ (by simp [htf])
+  | load _ a _ => dsimp only [denote]; cases denoteArg vs a <;> exact hf _ trivial
+  | store a₁ a₂ _ =>
+    dsimp only [denote]; cases denoteArg vs a₁ <;> cases denoteArg vs a₂ <;> exact hf _ trivial
+  | call _ _ args _ => dsimp only [denote]; cases denoteArgs vs args <;> exact hf _ trivial
+  | jnz c _ _ => dsimp only [denote]; cases denoteArg vs c <;> exact hf _ (by simp [htf])
+  | jump j args =>
+    dsimp only [denote]; cases lookupL ls _ j <;> cases denoteArgs vs args <;>
+      exact hf _ (by simp [htf])
+  | ret vs' => dsimp only [denote]; cases denoteArgs vs vs' <;> exact hf _ trivial
+  | exit _ args => dsimp only [denote]; cases denoteArgs vs args <;> exact hf _ trivial
+  | hlt => exact hf _ trivial
+  | group _ _ => exact hf _ trivial
+
+/-- Close non-matching `TFlat` constructors via `denote_miss_const`. -/
+local macro "flat_miss" mj:term "," ml:term "," mz:term "," f:term "," v:term : tactic =>
+  `(tactic| (
+    refine denote_miss_const $mj $ml $mz $f $v
+      (fun e he => by cases e <;> first | rfl | cases he) ?_
+    first | rfl | trivial))
+
+private theorem denote_miss_branch {rs : List Ty} (mJump mLet mJnz : Bool)
+    (tf : TFlat rs) (vs : List ((t : Ty) × VNat t)) (ls : List ((ts : List Ty) × LNat ts))
+    (htf : match tf with
+      | .jump _ _ => mJump = true | .let_ _ _ => mLet = true
+      | .jnz _ _ _ => mJnz = true | _ => True) :
+    ∃ e : Expr VNat LNat rs, denote VNat LNat tf vs ls = e ∧
+      (match e with
+        | .jump _ _ => mJump = true | .let_ _ _ => mLet = true
+        | .jnz _ _ _ => mJnz = true | _ => True) := by
+  refine ⟨denote VNat LNat tf vs ls, rfl, ?_⟩
+  cases tf with
+  | let_ op _ => dsimp only [denote]; cases denoteArgs vs op.args <;> simp [htf]
+  | load _ a _ => dsimp only [denote]; cases denoteArg vs a <;> trivial
+  | store a₁ a₂ _ =>
+    dsimp only [denote]; cases denoteArg vs a₁ <;> cases denoteArg vs a₂ <;> trivial
+  | call _ _ args _ => dsimp only [denote]; cases denoteArgs vs args <;> trivial
+  | jnz c _ _ => dsimp only [denote]; cases denoteArg vs c <;> simp [htf]
+  | jump j args =>
+    dsimp only [denote]; cases lookupL ls _ j <;> cases denoteArgs vs args <;> simp [htf]
+  | ret vs' => dsimp only [denote]; cases denoteArgs vs vs' <;> trivial
+  | exit _ args => dsimp only [denote]; cases denoteArgs vs args <;> trivial
+  | hlt | group _ _ => trivial
+
+/-- Replace `denote` on a non-matching `cases hvar : tvar` branch with a constrained `Expr`. -/
+local macro "flat_miss_var" mj:term "," ml:term "," mz:term ","
+    hvar:term "," tvar:term "," vs:term "," ls:term : tactic =>
+  `(tactic| (
+    try dsimp only
+    first
+    | rfl
+    | (have h_eq_ := $hvar
+       obtain ⟨e_, he_, hm_⟩ := denote_miss_branch $mj $ml $mz $tvar $vs $ls
+         (by rw [h_eq_]; try trivial)
+       rw [h_eq_] at he_
+       rw [he_]
+       cases e_ <;> first | rfl | cases hm_)))
+
 /-! ## 1. Variable & Label Environment Lookup Simulation -/
 
 /-- Projecting `insertVLevels` across `pushTup (Tup.levels ts nv) vs` preserves `TrieProjMatch`. -/
@@ -208,14 +278,7 @@ private theorem jnzIpTFlat_eq {rs : List Ty} {Γ : List Ty} {Δ : List (List Ty)
     obtain ⟨args', ha⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwt.2)
     dsimp only [denote]; rw [hj, ha]; dsimp only [jnzIpT]
     rw [exprIpCountFlat_eq e hΓ hΔ hwe nv (nl + 1)]
-  | let_ op _ => dsimp only [denote]; cases denoteArgs vs op.args <;> rfl
-  | load _ a _ => dsimp only [denote]; cases denoteArg vs a <;> rfl
-  | store v a _ => dsimp only [denote]; cases denoteArg vs v <;> cases denoteArg vs a <;> rfl
-  | call _ _ args _ => dsimp only [denote]; cases denoteArgs vs args <;> rfl
-  | jnz c _ _ => dsimp only [denote]; cases denoteArg vs c <;> rfl
-  | ret vs' => dsimp only [denote]; cases denoteArgs vs vs' <;> rfl
-  | exit _ args => dsimp only [denote]; cases denoteArgs vs args <;> rfl
-  | hlt | group _ _ => rfl
+  | _ => flat_miss false, true, true, (jnzIpT nv nl ip · (denote VNat LNat e vs ls)), (ip + 1)
 
 private theorem firstNonFwdFlat_eq {rs : List Ty} (fwd : Trie Nat) :
     {sig : List (List Ty)} → (tb : TBlocks rs sig) →
@@ -245,14 +308,9 @@ private theorem zeroMoveJump?Flat_eq {rs : List Ty} (I : Isa) (h : I.Hints) (ip 
     dsimp only [zeroMoveJump?Flat, denote]
     rw [flatLabel_lookupL_eq hΔ hlm hj, denoteArgs_eq_flatArgs hΓ hvm args hwf.2]
     rfl
-  | let_ op _ => dsimp only [denote]; cases denoteArgs vs op.args <;> rfl
-  | load _ a _ => dsimp only [denote]; cases denoteArg vs a <;> rfl
-  | store v a _ => dsimp only [denote]; cases denoteArg vs v <;> cases denoteArg vs a <;> rfl
-  | call _ _ args _ => dsimp only [denote]; cases denoteArgs vs args <;> rfl
-  | jnz c _ _ => dsimp only [denote]; cases denoteArg vs c <;> rfl
-  | ret vs' => dsimp only [denote]; cases denoteArgs vs vs' <;> rfl
-  | exit _ args => dsimp only [denote]; cases denoteArgs vs args <;> rfl
-  | hlt | group _ _ => rfl
+  | _ =>
+    dsimp only [zeroMoveJump?Flat]
+    flat_miss false, true, true, (zeroMoveJump? I h ip st), none
 
 private theorem jnzModeFlat_eq {rs : List Ty} (I : Isa) (h : I.Hints) (ipT ipE : Nat)
     (st : SymState I) (canInv : Bool) {Γ : List Ty} {Δ : List (List Ty)}
@@ -297,14 +355,9 @@ private theorem gprThread?Flat_eq {rs : List Ty} (I : Isa) (h : I.Hints) (fn : S
       rw [flatLabel_lookupL_eq hΔ hlm hj, denoteArgs_eq_flatArgs hΓ hvm args hwf.2] at h0
       exact h0
     exact hz _
-  | let_ op _ => dsimp only [denote]; cases denoteArgs vs op.args <;> rfl
-  | load _ a _ => dsimp only [denote]; cases denoteArg vs a <;> rfl
-  | store v a _ => dsimp only [denote]; cases denoteArg vs v <;> cases denoteArg vs a <;> rfl
-  | call _ _ args _ => dsimp only [denote]; cases denoteArgs vs args <;> rfl
-  | jnz c _ _ => dsimp only [denote]; cases denoteArg vs c <;> rfl
-  | ret vs' => dsimp only [denote]; cases denoteArgs vs vs' <;> rfl
-  | exit _ args => dsimp only [denote]; cases denoteArgs vs args <;> rfl
-  | hlt | group _ _ => rfl
+  | _ =>
+    dsimp only [gprThread?Flat]
+    flat_miss false, true, true, (gprThread? I h fn ipT st1 r · fwd), none
 
 private theorem threadFusedArmFlat_eq {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym) (ipA : Nat)
     (st1 : SymState I) (emit : Sym → Option (List I.Directive × FlagMask))
@@ -336,14 +389,9 @@ private theorem threadFusedArmFlat_eq {rs : List Ty} (I : Isa) (h : I.Hints) (fn
     cases emit (lname fn (tgtLab fwd (flatLabel lEnv j))) with
     | none => rfl
     | some p => dsimp only [Option.bind]; rw [hzm _]
-  | let_ op _ => dsimp only [denote]; cases denoteArgs vs op.args <;> rfl
-  | load _ a _ => dsimp only [denote]; cases denoteArg vs a <;> rfl
-  | store v a _ => dsimp only [denote]; cases denoteArg vs v <;> cases denoteArg vs a <;> rfl
-  | call _ _ args _ => dsimp only [denote]; cases denoteArgs vs args <;> rfl
-  | jnz c _ _ => dsimp only [denote]; cases denoteArg vs c <;> rfl
-  | ret vs' => dsimp only [denote]; cases denoteArgs vs vs' <;> rfl
-  | exit _ args => dsimp only [denote]; cases denoteArgs vs args <;> rfl
-  | hlt | group _ _ => rfl
+  | _ =>
+    dsimp only [threadFusedArmFlat]
+    flat_miss false, true, true, (threadFusedArm I h fn ipA st1 emit · fwd), none
 
 private theorem fuseJnzChoiceFlat_eq {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym)
     (nl ipT ipE : Nat) (st1 : SymState I) {Γ : List Ty} {Δ : List (List Ty)}
@@ -457,14 +505,11 @@ private theorem finishJnzBranchFlat_eq {rs : List Ty} (I : Isa) (fn : Sym)
       dsimp only [finishJnzBranchFlat, denote]
       rw [flatLabel_lookupL_eq hΔ hlm hj, denoteArgs_eq_flatArgs hΓ hvm args' hwf.2]
       rfl
-    | let_ op _ => dsimp only [denote]; cases denoteArgs vs op.args <;> rfl
-    | load _ a _ => dsimp only [denote]; cases denoteArg vs a <;> rfl
-    | store v a _ => dsimp only [denote]; cases denoteArg vs v <;> cases denoteArg vs a <;> rfl
-    | call _ _ args _ => dsimp only [denote]; cases denoteArgs vs args <;> rfl
-    | jnz c _ _ => dsimp only [denote]; cases denoteArg vs c <;> rfl
-    | ret vs' => dsimp only [denote]; cases denoteArgs vs vs' <;> rfl
-    | exit _ args => dsimp only [denote]; cases denoteArgs vs args <;> rfl
-    | hlt | group _ _ => rfl
+    | _ =>
+      dsimp only [finishJnzBranchFlat]
+      flat_miss false, true, true,
+        (finishJnzBranch I fn nl (some j) · br c_ft c_taken nv2 nl2 ip2),
+        (.error "jnz: not jump")
 
 private theorem jumpAvoidsFlat_eq {rs : List Ty} {I : Isa} (h : I.Hints) (x : Nat)
     {Γ : List Ty} {Δ : List (List Ty)}
@@ -482,14 +527,9 @@ private theorem jumpAvoidsFlat_eq {rs : List Ty} {I : Isa} (h : I.Hints) (x : Na
     dsimp only [jumpAvoidsFlat, denote]
     rw [flatLabel_lookupL_eq hΔ hlm hj, denoteArgs_eq_flatArgs hΓ hvm args hwf.2]
     rfl
-  | let_ op _ => dsimp only [denote]; cases denoteArgs vs op.args <;> rfl
-  | load _ a _ => dsimp only [denote]; cases denoteArg vs a <;> rfl
-  | store v a _ => dsimp only [denote]; cases denoteArg vs v <;> cases denoteArg vs a <;> rfl
-  | call _ _ args _ => dsimp only [denote]; cases denoteArgs vs args <;> rfl
-  | jnz c _ _ => dsimp only [denote]; cases denoteArg vs c <;> rfl
-  | ret vs' => dsimp only [denote]; cases denoteArgs vs vs' <;> rfl
-  | exit _ args => dsimp only [denote]; cases denoteArgs vs args <;> rfl
-  | hlt | group _ _ => rfl
+  | _ =>
+    dsimp only [jumpAvoidsFlat]
+    flat_miss false, true, true, (jumpAvoids (I := I) h x), false
 
 private theorem loadSextNextFlat_eq {rs : List Ty} (I : Isa) (h : I.Hints)
     {Γ : List Ty} {Δ : List (List Ty)}
@@ -505,91 +545,61 @@ private theorem loadSextNextFlat_eq {rs : List Ty} (I : Isa) (h : I.Hints)
   have hΓ1 : CtxTypes (t :: Γ) vs1 := CtxTypes.cons (a := t) (v := (nv : VNat t)) hΓ
   have hvm1 : TrieProjMatch (fun _ x => x) (vDepth + 1) (vEnv.insert vDepth nv) vs1 :=
     hvm.cons t (nv : VNat t)
-  dsimp only [loadSextNextFlat, loadSextNext]
+  dsimp only [loadSextNextFlat]
   cases k with
   | let_ op k2 =>
     rename_i ts
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
-    dsimp only [denote]
+    dsimp only [loadSextNext, denote]
     rw [denoteArgs_eq_flatArgs hΓ1 hvm1 op.args hwf.1]
     dsimp only [flatOp]
     have hΓ2 := CtxTypes.push (Tup.levels ts (nv + 1)) hΓ1
     have hvm2 := trieProjMatch_insertVLevels (ts := ts) (nv := nv + 1) hvm1
-    cases k2 with
+    let vs2 := pushTup (Tup.levels ts (nv + 1)) vs1
+    apply congrArg (isGprTy I t && ·)
+    apply congrArg (_ || ·)
+    apply congrArg (_ && ·)
+    cases hk2 : k2 with
     | jnz c tt ee =>
       have hwf2 := hwf.2
+      rw [hk2] at hwf2
       dsimp only [TFlat.wfCheck] at hwf2; simp only [Bool.and_eq_true] at hwf2
       cases c with
-      | imm _ => dsimp only [denote, denoteArg]; rfl
+      | imm _ => dsimp only [denote, denoteArg]; try rfl
       | var cx =>
         dsimp only [denote]
         rw [denoteArg_eq_flatArg hΓ2 hvm2 (.var cx) hwf2.1.1]
         dsimp only [flatArg]
-        apply congrArg (isGprTy I t && ·)
-        apply congrArg (_ || ·)
-        apply congrArg (_ && ·)
         apply congrArg (_ && ·)
         refine congr (congrArg (· || ·) ?_) ?_
         · rw [jumpAvoidsFlat_eq h nv hΓ2 hΔ hvm2 hlm tt hwf2.1.2]
           apply congrArg (_ && ·)
           have hwe := hwf2.2
-          cases ee with
+          cases hee : ee with
           | let_ op3 _ =>
+            rw [hee] at hwe
             dsimp only [TFlat.wfCheck] at hwe; simp only [Bool.and_eq_true] at hwe
             dsimp only [denote]
             rw [denoteArgs_eq_flatArgs hΓ2 hvm2 op3.args hwe.1]
             rfl
-          | load _ a3 _ => dsimp only [denote]; cases denoteArg _ a3 <;> rfl
-          | store v3 a3 _ =>
-            dsimp only [denote]; cases denoteArg _ v3 <;> cases denoteArg _ a3 <;> rfl
-          | call _ _ args3 _ => dsimp only [denote]; cases denoteArgs _ args3 <;> rfl
-          | jnz c3 _ _ => dsimp only [denote]; cases denoteArg _ c3 <;> rfl
-          | jump j3 args3 =>
-            rename_i ts3
-            dsimp only [denote]; cases lookupL ls ts3 j3 <;> cases denoteArgs _ args3 <;> rfl
-          | ret vs3 => dsimp only [denote]; cases denoteArgs _ vs3 <;> rfl
-          | exit _ args3 => dsimp only [denote]; cases denoteArgs _ args3 <;> rfl
-          | hlt | group _ _ => rfl
+          | _ => flat_miss_var true, false, true, hee, ee, vs2, ls
         · rw [jumpAvoidsFlat_eq h nv hΓ2 hΔ hvm2 hlm ee hwf2.2]
           apply congrArg (_ && ·)
           have hwt := hwf2.1.2
-          cases tt with
+          cases htt : tt with
           | let_ op3 _ =>
+            rw [htt] at hwt
             dsimp only [TFlat.wfCheck] at hwt; simp only [Bool.and_eq_true] at hwt
             dsimp only [denote]
             rw [denoteArgs_eq_flatArgs hΓ2 hvm2 op3.args hwt.1]
             rfl
-          | load _ a3 _ => dsimp only [denote]; cases denoteArg _ a3 <;> rfl
-          | store v3 a3 _ =>
-            dsimp only [denote]; cases denoteArg _ v3 <;> cases denoteArg _ a3 <;> rfl
-          | call _ _ args3 _ => dsimp only [denote]; cases denoteArgs _ args3 <;> rfl
-          | jnz c3 _ _ => dsimp only [denote]; cases denoteArg _ c3 <;> rfl
-          | jump j3 args3 =>
-            rename_i ts3
-            dsimp only [denote]; cases lookupL ls ts3 j3 <;> cases denoteArgs _ args3 <;> rfl
-          | ret vs3 => dsimp only [denote]; cases denoteArgs _ vs3 <;> rfl
-          | exit _ args3 => dsimp only [denote]; cases denoteArgs _ args3 <;> rfl
-          | hlt | group _ _ => rfl
-    | let_ op2 _ => dsimp only [denote]; cases denoteArgs _ op2.args <;> rfl
-    | load _ a2 _ => dsimp only [denote]; cases denoteArg _ a2 <;> rfl
-    | store v2 a2 _ => dsimp only [denote]; cases denoteArg _ v2 <;> cases denoteArg _ a2 <;> rfl
-    | call _ _ args2 _ => dsimp only [denote]; cases denoteArgs _ args2 <;> rfl
-    | jump j2 args2 =>
-      rename_i ts2; dsimp only [denote]
-      cases lookupL ls ts2 j2 <;> cases denoteArgs _ args2 <;> rfl
-    | ret vs2 => dsimp only [denote]; cases denoteArgs _ vs2 <;> rfl
-    | exit _ args2 => dsimp only [denote]; cases denoteArgs _ args2 <;> rfl
-    | hlt | group _ _ => rfl
-  | load _ a2 _ => dsimp only [denote]; cases denoteArg vs1 a2 <;> rfl
-  | store v2 a2 _ => dsimp only [denote]; cases denoteArg vs1 v2 <;> cases denoteArg vs1 a2 <;> rfl
-  | call _ _ args2 _ => dsimp only [denote]; cases denoteArgs vs1 args2 <;> rfl
-  | jnz c2 _ _ => dsimp only [denote]; cases denoteArg vs1 c2 <;> rfl
-  | jump j2 args2 =>
-    rename_i ts2; dsimp only [denote]
-    cases lookupL ls ts2 j2 <;> cases denoteArgs vs1 args2 <;> rfl
-  | ret vs2 => dsimp only [denote]; cases denoteArgs vs1 vs2 <;> rfl
-  | exit _ args2 => dsimp only [denote]; cases denoteArgs vs1 args2 <;> rfl
-  | hlt | group _ _ => rfl
+          | _ => flat_miss_var true, false, true, htt, tt, vs2, ls
+    | _ => flat_miss_var true, true, false, hk2, k2, vs2, ls
+  | _ =>
+    simp only [Bool.or_self, Bool.and_false]
+    refine denote_miss_const true false true (loadSextNext I h nv ip st t a) false
+      (fun e he => by cases e <;> first | (simp [loadSextNext]; done) | cases he) ?_
+    first | rfl | trivial
 
 private theorem deferJnzNextFlat_eq {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym)
     {Γ : List Ty} {Δ : List (List Ty)}
@@ -614,18 +624,9 @@ private theorem deferJnzNextFlat_eq {rs : List Ty} (I : Isa) (h : I.Hints) (fn :
           dsimp only [deferJnzNextFlat, denote]
           rw [denoteArg_eq_flatArg hΓ hvm (.var cx) hwf.1.1]
           rfl
-      | let_ op2 _ => dsimp only [deferJnzNextFlat, denote]; cases denoteArgs vs op2.args <;> rfl
-      | load _ a _ => dsimp only [deferJnzNextFlat, denote]; cases denoteArg vs a <;> rfl
-      | store v a _ =>
-        dsimp only [deferJnzNextFlat, denote]; cases denoteArg vs v <;> cases denoteArg vs a <;> rfl
-      | call _ _ args _ => dsimp only [deferJnzNextFlat, denote]; cases denoteArgs vs args <;> rfl
-      | jump j args =>
-        rename_i tsj
-        dsimp only [deferJnzNextFlat, denote]
-        cases lookupL ls tsj j <;> cases denoteArgs vs args <;> rfl
-      | ret vs' => dsimp only [deferJnzNextFlat, denote]; cases denoteArgs vs vs' <;> rfl
-      | exit _ args => dsimp only [deferJnzNextFlat, denote]; cases denoteArgs vs args <;> rfl
-      | hlt | group _ _ => rfl
+      | _ =>
+        dsimp only [deferJnzNextFlat]
+        flat_miss true, true, false, (deferJnzNext I h fn nv nl ip st1 op), false
     all_goals rfl
 
 private theorem deferLeaNextFlat_eq {rs : List Ty} (I : Isa) (h : I.Hints)
@@ -637,31 +638,27 @@ private theorem deferLeaNextFlat_eq {rs : List Ty} (I : Isa) (h : I.Hints)
     (k : TFlat rs) (hwf : k.wfCheck Γ Δ = true) :
     deferLeaNextFlat I h vd' ve' nv ip st1 op k =
       deferLeaNext I h nv ip st1 op (denote VNat LNat k vs ls) := by
-  by_cases hcand : isLeaDeferCand I.gpr.deferShiftAlu I.gpr.selectNeg?.isSome op.code = true
-  · dsimp only [deferLeaNextFlat, deferLeaNext]
+  by_cases hcand : isLeaDeferCand I.gpr.deferShiftAlu I.gpr.selectNeg?.isSome
+      I.gpr.mulAdd?.isSome op.code = true
+  · dsimp only [deferLeaNextFlat]
     simp only [hcand, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
     cases ts with
-    | nil => rfl
+    | nil => simp [deferLeaNext, hcand]
     | cons _ ts' =>
       cases ts' with
-      | cons _ _ => rfl
+      | cons _ _ => simp [deferLeaNext, hcand]
       | nil =>
         cases k with
         | let_ op2 k2 =>
           dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
-          dsimp only [denote]
+          dsimp only [deferLeaNext, denote]
+          simp only [hcand, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
           rw [denoteArgs_eq_flatArgs hΓ hvm op2.args hwf.1]
           rfl
-        | load _ a _ => dsimp only [denote]; cases denoteArg vs a <;> rfl
-        | store v a _ => dsimp only [denote]; cases denoteArg vs v <;> cases denoteArg vs a <;> rfl
-        | call _ _ args _ => dsimp only [denote]; cases denoteArgs vs args <;> rfl
-        | jnz c _ _ => dsimp only [denote]; cases denoteArg vs c <;> rfl
-        | jump j args =>
-          rename_i tsj; dsimp only [denote]
-          cases lookupL ls tsj j <;> cases denoteArgs vs args <;> rfl
-        | ret vs' => dsimp only [denote]; cases denoteArgs vs vs' <;> rfl
-        | exit _ args => dsimp only [denote]; cases denoteArgs vs args <;> rfl
-        | hlt | group _ _ => rfl
+        | _ =>
+          refine denote_miss_const true false true (deferLeaNext I h nv ip st1 op) false
+            (fun e he => by cases e <;> first | (simp [deferLeaNext, hcand]; done) | cases he) ?_
+          first | rfl | trivial
   · simp [deferLeaNextFlat, deferLeaNext, hcand]
 
 private theorem blockTrampoline?Flat_eq {rs : List Ty} (I : Isa) (h : I.Hints)
@@ -693,21 +690,15 @@ private theorem blockTrampoline?Flat_eq {rs : List Ty} (I : Isa) (h : I.Hints)
           dsimp only
           have hΓ' := CtxTypes.push (Tup.levels ts nv) hΓ
           have hvm' := trieProjMatch_insertVLevels (ts := ts) (nv := nv) hvm
-          cases b with
+          cases hb : b with
           | jump j' args' =>
+            rw [hb] at hwf
             dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
             have hj := checkJump_eq_true_iff.mp hwf.1
             dsimp only [denote]
             rw [flatLabel_lookupL_eq hΔ hlm hj, denoteArgs_eq_flatArgs hΓ' hvm' args' hwf.2]
             rfl
-          | let_ op _ => dsimp only [denote]; cases denoteArgs _ op.args <;> rfl
-          | load _ a _ => dsimp only [denote]; cases denoteArg _ a <;> rfl
-          | store v a _ => dsimp only [denote]; cases denoteArg _ v <;> cases denoteArg _ a <;> rfl
-          | call _ _ args _ => dsimp only [denote]; cases denoteArgs _ args <;> rfl
-          | jnz c _ _ => dsimp only [denote]; cases denoteArg _ c <;> rfl
-          | ret vs' => dsimp only [denote]; cases denoteArgs _ vs' <;> rfl
-          | exit _ args => dsimp only [denote]; cases denoteArgs _ args <;> rfl
-          | hlt | group _ _ => rfl
+          | _ => flat_miss_var false, true, true, hb, b, (pushTup (Tup.levels ts nv) vs), ls
 
 private theorem collectRawFwdsFlat_eq {rs : List Ty} (I : Isa) (h : I.Hints)
     (defs : Trie DefFact) (vw : Trie SlotWidth) (fwd : Trie Nat) (fwdTgts : Trie Bool)
@@ -822,9 +813,10 @@ private theorem ccmpCanStep?Flat_eq {rs : List Ty} (I : Isa) (h : I.Hints) (nv n
         have hvm' := trieProjMatch_insertVLevels (ts := [.bool]) (nv := nv) hvm
         dsimp only [List.length_cons, List.length_nil, Nat.zero_add, insertVLevels,
           Tup.levels, pushTup] at hΓ' hvm'
-        cases k with
+        cases hk : k with
         | jnz c t e =>
           have hwf2 := hwf.2
+          rw [hk] at hwf2
           dsimp only [TFlat.wfCheck] at hwf2; simp only [Bool.and_eq_true] at hwf2
           cases c with
           | imm _ =>
@@ -840,29 +832,9 @@ private theorem ccmpCanStep?Flat_eq {rs : List Ty} (I : Isa) (h : I.Hints) (nv n
               rw [ccmpPickArms?Flat_eq I h (nv + 1) nl (ip + 1) st targetJ brCond p.2.1
                 p.2.2.1 p.2.2.2 hΓ' hΔ hvm' hlm t e hwf2.1.2 hwf2.2]
               rfl
-        | let_ op2 _ =>
-          dsimp only [ccmpCanStep?Flat, ccmpCanStep?, denote, Tup.levels, pushTup]
-          cases denoteArgs (⟨.bool, nv⟩ :: vs) op2.args <;> rfl
-        | load _ a _ =>
-          dsimp only [ccmpCanStep?Flat, ccmpCanStep?, denote, Tup.levels, pushTup]
-          cases denoteArg (⟨.bool, nv⟩ :: vs) a <;> rfl
-        | store v a _ =>
-          dsimp only [ccmpCanStep?Flat, ccmpCanStep?, denote, Tup.levels, pushTup]
-          cases denoteArg (⟨.bool, nv⟩ :: vs) v <;> cases denoteArg (⟨.bool, nv⟩ :: vs) a <;> rfl
-        | call _ _ args _ =>
-          dsimp only [ccmpCanStep?Flat, ccmpCanStep?, denote, Tup.levels, pushTup]
-          cases denoteArgs (⟨.bool, nv⟩ :: vs) args <;> rfl
-        | jump j args =>
-          rename_i tsj
-          dsimp only [ccmpCanStep?Flat, ccmpCanStep?, denote, Tup.levels, pushTup]
-          cases lookupL ls tsj j <;> cases denoteArgs (⟨.bool, nv⟩ :: vs) args <;> rfl
-        | ret vs' =>
-          dsimp only [ccmpCanStep?Flat, ccmpCanStep?, denote, Tup.levels, pushTup]
-          cases denoteArgs (⟨.bool, nv⟩ :: vs) vs' <;> rfl
-        | exit _ args =>
-          dsimp only [ccmpCanStep?Flat, ccmpCanStep?, denote, Tup.levels, pushTup]
-          cases denoteArgs (⟨.bool, nv⟩ :: vs) args <;> rfl
-        | hlt | group _ _ => rfl
+        | _ =>
+          dsimp only [ccmpCanStep?Flat, ccmpCanStep?, Tup.levels, pushTup]
+          flat_miss_var true, true, false, hk, k, (⟨.bool, nv⟩ :: vs), ls
   | jnz c t e =>
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     cases c with
@@ -881,15 +853,9 @@ private theorem ccmpCanStep?Flat_eq {rs : List Ty} (I : Isa) (h : I.Hints) (nv n
             hΓ hΔ hvm hlm t e hwf.1.2 hwf.2]
           rfl
         | _ => rfl
-  | load _ a _ => dsimp only [denote]; cases denoteArg vs a <;> rfl
-  | store v a _ => dsimp only [denote]; cases denoteArg vs v <;> cases denoteArg vs a <;> rfl
-  | call _ _ args _ => dsimp only [denote]; cases denoteArgs vs args <;> rfl
-  | jump j args =>
-    rename_i tsj; dsimp only [denote]
-    cases lookupL ls tsj j <;> cases denoteArgs vs args <;> rfl
-  | ret vs' => dsimp only [denote]; cases denoteArgs vs vs' <;> rfl
-  | exit _ args => dsimp only [denote]; cases denoteArgs vs args <;> rfl
-  | hlt | group _ _ => rfl
+  | _ =>
+    dsimp only [ccmpCanStep?Flat]
+    flat_miss true, false, false, (ccmpCanStep? I h nv nl ip st targetJ brCond reqNonCb), false
 
 private theorem ccmpStart?Flat_eq {rs : List Ty} (I : Isa) (h : I.Hints) (nv nl ip : Nat)
     (st1 : SymState I) (cond : JnzCond I)
@@ -1246,20 +1212,16 @@ theorem lowerCcmpChainFlat_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs :
           Tup.levels, pushTup] at hΓ' hvm'
         exact lowerCcmpJnzFlat_eq I h E fn k hΓ' hΔ hvm' hlm hwf.2 (nv + 1) nl (ip + 1) st
           brCond targetJ ipExtra ft fwd fwdTgts nv co a b
-  | .let_ (ts := []) op _, _, _, vs, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => by
-    dsimp only [lowerCcmpChainFlat, denote]; cases denoteArgs vs op.args <;> rfl
-  | .let_ (ts := .bits _ :: _) op _, _, _, vs, _, _, _, _, _, _, _, _, _,
+  | .let_ (ts := []) .., _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .let_ (ts := .bits _ :: _) .., _, _, _, _, _, _, _, _, _, _, _, _,
+      _, _, _, _, _, _, _, _, _, _
+  | .let_ (ts := .float _ :: _) .., _, _, _, _, _, _, _, _, _, _, _, _,
+      _, _, _, _, _, _, _, _, _, _
+  | .let_ (ts := .pair _ _ :: _) .., _, _, _, _, _, _, _, _, _, _, _, _,
+      _, _, _, _, _, _, _, _, _, _
+  | .let_ (ts := .bool :: _ :: _) .., _, _, _, _, _, _, _, _, _, _, _, _,
       _, _, _, _, _, _, _, _, _, _ => by
-    dsimp only [lowerCcmpChainFlat, denote]; cases denoteArgs vs op.args <;> rfl
-  | .let_ (ts := .float _ :: _) op _, _, _, vs, _, _, _, _, _, _, _, _, _,
-      _, _, _, _, _, _, _, _, _, _ => by
-    dsimp only [lowerCcmpChainFlat, denote]; cases denoteArgs vs op.args <;> rfl
-  | .let_ (ts := .pair _ _ :: _) op _, _, _, vs, _, _, _, _, _, _, _, _, _,
-      _, _, _, _, _, _, _, _, _, _ => by
-    dsimp only [lowerCcmpChainFlat, denote]; cases denoteArgs vs op.args <;> rfl
-  | .let_ (ts := .bool :: _ :: _) op _, _, _, vs, _, _, _, _, _, _, _, _, _,
-      _, _, _, _, _, _, _, _, _, _ => by
-    dsimp only [lowerCcmpChainFlat, denote]; cases denoteArgs vs op.args <;> rfl
+    dsimp only [lowerCcmpChainFlat, lowerCcmpChain, denote]; split <;> rfl
   | .jnz (.var cx) t eArm, Γ, Δ, vs, ls, vDepth, vEnv, lEnv, hΓ, hΔ, hvm, hlm, hwf,
       nv, nl, ip, st, brCond, targetJ, ipExtra, ft, fwd, fwdTgts => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
@@ -1323,23 +1285,19 @@ theorem lowerCcmpChainFlat_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs :
                     ft fwd fwdTgts]
         | _ => rfl
   | .jnz (.imm _) _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => rfl
-  | .load _ a _, _, _, vs, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => by
-    dsimp only [lowerCcmpChainFlat, denote]; cases denoteArg vs a <;> rfl
-  | .store v a _, _, _, vs, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => by
-    dsimp only [lowerCcmpChainFlat, denote]
-    cases denoteArg vs v <;> cases denoteArg vs a <;> rfl
-  | .call _ _ args _, _, _, vs, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => by
-    dsimp only [lowerCcmpChainFlat, denote]; cases denoteArgs vs args <;> rfl
-  | .jump (ts := tsj) j args, _, _, vs, ls, _, _, _, _, _, _, _, _,
-      _, _, _, _, _, _, _, _, _, _ => by
-    dsimp only [lowerCcmpChainFlat, denote]
-    cases lookupL ls tsj j <;> cases denoteArgs vs args <;> rfl
-  | .ret vs', _, _, vs, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => by
-    dsimp only [lowerCcmpChainFlat, denote]; cases denoteArgs vs vs' <;> rfl
-  | .exit _ args, _, _, vs, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => by
-    dsimp only [lowerCcmpChainFlat, denote]; cases denoteArgs vs args <;> rfl
-  | .hlt, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => rfl
-  | .group _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => rfl
+  | .load _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .store _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .call _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .jump _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .ret _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .exit _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .hlt, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .group _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => by
+    dsimp only [lowerCcmpChainFlat]
+    rename_i nv nl ip st brCond targetJ ipExtra ft fwd fwdTgts
+    flat_miss true, false, false,
+      (lowerCcmpChain I h E fn · nv nl ip st brCond targetJ ipExtra ft fwd fwdTgts),
+      (.error "ccmp: step")
 
 theorem lowerCcmpJnzFlat_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty} :
     (tf : TFlat rs) → {Γ : List Ty} → {Δ : List (List Ty)} →
@@ -1411,36 +1369,21 @@ theorem lowerCcmpJnzFlat_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : L
                 ft fwd fwdTgts]
   | .jnz (.imm _) _ _, _, _, _, _, _, _, _, _, _, _, _, _,
       _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => rfl
-  | .let_ (ts := []) op _, _, _, vs, _, _, _, _, _, _, _, _, _,
-      _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => by
-    dsimp only [lowerCcmpJnzFlat, denote]; cases denoteArgs vs op.args <;> rfl
-  | .let_ (ts := _ :: _) op _, _, _, vs, _, _, _, _, _, _, _, _, _,
-      _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => by
-    dsimp only [lowerCcmpJnzFlat, denote]; cases denoteArgs vs op.args <;> rfl
-  | .load _ a _, _, _, vs, _, _, _, _, _, _, _, _, _,
-      _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => by
-    dsimp only [lowerCcmpJnzFlat, denote]; cases denoteArg vs a <;> rfl
-  | .store v a _, _, _, vs, _, _, _, _, _, _, _, _, _,
-      _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => by
-    dsimp only [lowerCcmpJnzFlat, denote]
-    cases denoteArg vs v <;> cases denoteArg vs a <;> rfl
-  | .call _ _ args _, _, _, vs, _, _, _, _, _, _, _, _, _,
-      _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => by
-    dsimp only [lowerCcmpJnzFlat, denote]; cases denoteArgs vs args <;> rfl
-  | .jump (ts := tsj) j args, _, _, vs, ls, _, _, _, _, _, _, _, _,
-      _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => by
-    dsimp only [lowerCcmpJnzFlat, denote]
-    cases lookupL ls tsj j <;> cases denoteArgs vs args <;> rfl
-  | .ret vs', _, _, vs, _, _, _, _, _, _, _, _, _,
-      _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => by
-    dsimp only [lowerCcmpJnzFlat, denote]; cases denoteArgs vs vs' <;> rfl
-  | .exit _ args, _, _, vs, _, _, _, _, _, _, _, _, _,
-      _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => by
-    dsimp only [lowerCcmpJnzFlat, denote]; cases denoteArgs vs args <;> rfl
-  | .hlt, _, _, _, _, _, _, _, _, _, _, _, _,
-      _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => rfl
-  | .group _ _, _, _, _, _, _, _, _, _, _, _, _, _,
-      _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => rfl
+  | .let_ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .load _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .store _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .call _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .jump _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .ret _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .exit _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .hlt, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _
+  | .group _ _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+      _, _, _, _, _, _, _, _, _, _, _, _, _, _ => by
+    dsimp only [lowerCcmpJnzFlat]
+    rename_i nv nl ipJnz st brCond targetJ ipExtra ft fwd fwdTgts reqCx co w a b
+    flat_miss true, true, false,
+      (lowerCcmpJnz I h E fn · nv nl ipJnz st brCond targetJ ipExtra ft fwd fwdTgts reqCx co a b),
+      (.error "ccmp: step")
 end
 
 /-- `Rega.lowerFlatFn` produces the exact same machine code (or error) as `Rega.lowerFn f.toFn`

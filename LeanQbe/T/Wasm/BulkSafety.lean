@@ -8,13 +8,14 @@ public import LeanQbe.T.LinkLfp
 public import LeanQbe.T.Module
 public import LeanQbe.T.InlineLemmas
 import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Wasm.WasmTactics
+meta import LeanQbe.T.Wasm.WasmTactics
 
 /-!
 # Bulk-Memory & VM-Context Separation Invariants & WP Proofs (`LeanQbe.T.Wasm.BulkSafety`)
 
-Defines the VM-context SFI separation invariant (`WasmMemInv`), monotone growth postcondition
-(`WasmPost`), control/callee invariants (`LabsSafe`, `WasmCalleeEnvOk`, `WasmSandboxEnv`), and
-weakest-precondition (`wp`) + `callsOk` proofs for every VM-context and bulk-memory emitter in
+Defines control/callee invariants (`LabsSafe`, `WasmCalleeEnvOk`, over `LeanQbe.T.Wasm.Contract`)
+and weakest-precondition (`wp`) + `callsOk` proofs for every VM-context and bulk-memory emitter in
 `LeanQbe.T.Wasm.BulkLower`:
 * `emitLoadMemLen_wp`
 * `emitMemBounds_wp`
@@ -32,6 +33,7 @@ public section
 namespace LeanQbe.T.Wasm
 
 open LeanQbe.T LeanQbe.T.LinkScc LeanQbe.T.ProofKit
+open scoped LeanQbe.T.FC
 
 /-! ## Equational `wp` & `Closed` Helpers -/
 
@@ -81,60 +83,7 @@ theorem closed_cons_ {Γ : Env} {rs : List Ty} {ts : List Ty} {sig : List (List 
       ((∀ xs m, wp Γ Q X (b xs) m → Js.1 xs m) ∧ Closed Γ Q X bs Js.2) := by
   simp only [Closed]
 
-/-! ## Sandbox Invariant, Postcondition & Control/Callee Contracts -/
-
-/-- Host-guest VM-context separation invariant: when linear memory is enabled (`hasMem = true`),
-`vmCtx` holds `[memBase, memLen, memCap]` (`cell64` at `+0`, `+8`, `+16`), `memLen ≤ memCap`,
-and the pre-allocated guest backing region `region memBase memCap.toNat` is separated (`⋆`)
-from the arbitrary host frame `R`. When `hasMem = false`, all memory belongs to `R`. -/
-@[expose] def WasmMemInv (hasMem : Bool) (vmCtx memBase memLen memCap : BitVec 64)
-    (R : Mem 64 → Prop) (mem : Mem 64) : Prop :=
-  if hasMem then
-    memLen.toNat ≤ memCap.toNat ∧
-      (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
-       cell64 (vmCtx + 16#64) memCap ⋆ region memBase memCap.toNat ⋆ R) mem
-  else R mem
-
-/-- Universal WebAssembly sandbox return postcondition: status is in `{0#32, 1#32, 2#32}`,
-remaining fuel never exceeds entry `fuel`, live memory length never shrinks (`memLen ≤ memLen'`),
-and `WasmMemInv` (including host frame `R`) is preserved. -/
-@[expose] def WasmPost (hasMem : Bool) (vmCtx memBase memLen memCap fuel : BitVec 64)
-    (retTys : List WValTy) (R : Mem 64 → Prop) : Post (wasmRetSig retTys) :=
-  fun ys mem' =>
-    (ys.1 = 0#32 ∨ ys.1 = 1#32 ∨ ys.1 = 2#32) ∧ ys.2.1.toNat ≤ fuel.toNat ∧
-    ∃ memLen', memLen.toNat ≤ memLen'.toNat ∧ WasmMemInv hasMem vmCtx memBase memLen' memCap R mem'
-
-theorem WasmPost.mono {hasMem : Bool} {vmCtx memBase l₁ l₂ memCap f₁ f₂ : BitVec 64}
-    (hleLen : l₁.toNat ≤ l₂.toNat) (hleFuel : f₁.toNat ≤ f₂.toNat)
-    {retTys : List WValTy} {R : Mem 64 → Prop} {ys mem'}
-    (h : WasmPost hasMem vmCtx memBase l₂ memCap f₁ retTys R ys mem') :
-    WasmPost hasMem vmCtx memBase l₁ memCap f₂ retTys R ys mem' :=
-  let ⟨m', hm', hinv⟩ := h.2.2
-  ⟨h.1, Nat.le_trans h.2.1 hleFuel, m', Nat.le_trans hleLen hm', hinv⟩
-
-/-- Function-level sandbox specification at recursion bound `i` (fuel cap). -/
-@[expose] def WasmFnSpec (hasMem : Bool) (ft : WFuncTy) (i : Nat) :
-    Spec (wasmAbiParams ft) (wasmAbiResults ft) :=
-  fun xs mem Q _ =>
-    xs.2.1.toNat ≤ i ∧
-    ∃ (memBase memLen memCap : BitVec 64) (R : Mem 64 → Prop),
-      WasmMemInv hasMem xs.1 memBase memLen memCap R mem ∧
-      ∀ ys mem', WasmPost hasMem xs.1 memBase memLen memCap xs.2.1 ft.results R ys mem' → Q ys mem'
-
-/-- Parameterized sandbox environment mapping each lowered Wasm function at fuel bound `i` to
-`WasmFnSpec`. -/
-@[expose] def WasmSandboxEnv (m : WModule) (i : Nat) : Env :=
-  fun f as bs xs mem Q X =>
-    ∃ fn ∈ m.funcs,
-      ∃ (ha : as = wasmAbiParams ((m.types[fn.typeIdx]?).getD {}))
-        (hb : bs = wasmAbiResults ((m.types[fn.typeIdx]?).getD {})),
-        f = fn.name ∧
-        WasmFnSpec m.memory.isSome ((m.types[fn.typeIdx]?).getD {}) i
-          (ha ▸ xs) mem (hb ▸ Q) X
-
-/-- Existential fuel-quantified sandbox environment for acyclic `ModuleOk` modules. -/
-@[expose] def WasmSandboxEnvAny (m : WModule) : Env :=
-  fun f as bs xs mem Q X => ∃ i, WasmSandboxEnv m i f as bs xs mem Q X
+/-! ## Control & Callee Contracts -/
 
 /-- Control-label safety invariant: every label `l ∈ labs` accepts any monotone live length
 `curLen ≥ minLen`, fuel bound `≤ fuel`, and valid `WasmMemInv`. -/
@@ -172,6 +121,11 @@ theorem WasmCalleeEnvOk.mono_fuel {Γ : Env} {funcs : List WFunc} {types : List 
     WasmCalleeEnvOk Γ funcs types hasMem vmCtx memBase memCap f₁ R :=
   fun idx c ft hc hft curLen f' args m' hlt hm =>
     h idx c ft hc hft curLen f' args m' (Nat.lt_of_lt_of_le hlt hle) hm
+
+/-- Canonical lexicographic `(depth, fuel)` recursion index decoupling call-stack depth
+(`Prod.fst`) from loop/execution fuel (`Prod.snd`). -/
+@[expose] def wasmLexRecIdx : RecIdx (Nat × Nat) :=
+  lexNatRecIdx Prod.fst
 
 /-! ## Region Separation & BitVec Arithmetic Helpers -/
 
@@ -271,17 +225,83 @@ theorem WasmMemInv.store_len {vmCtx memBase curLen memCap : BitVec 64} {R : Mem 
   rcases store_cell64 newLen hm.focus_len with ⟨hsok, h8⟩
   exact ⟨hsok, hle, sep_cast h8 (by ac_rfl)⟩
 
+theorem WasmStateMemInv.focus_auxPtr {hasMem : Bool}
+    {vmCtx memBase curLen memCap auxBase : BitVec 64} {auxBytes : Nat}
+    {R : Mem 64 → Prop} {mem : Mem 64}
+    (hm : WasmStateMemInv hasMem true vmCtx memBase curLen memCap auxBase auxBytes R mem) :
+    (cell64 (vmCtx + 24#64) auxBase ⋆
+      (if hasMem then
+        cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) curLen ⋆
+        cell64 (vmCtx + 16#64) memCap ⋆ region memBase memCap.toNat ⋆
+        region auxBase auxBytes ⋆ R
+      else region auxBase auxBytes ⋆ R)) mem := by
+  cases hasMem <;> simp only [WasmStateMemInv, WasmMemInv, wasmStateFrame, ↓reduceIte,
+      Bool.false_eq_true] at hm ⊢
+  · exact sep_cast hm (by ac_rfl)
+  · exact sep_cast hm.2 (by ac_rfl)
+
+theorem WasmStateMemInv.focus_auxRegion {hasMem : Bool}
+    {vmCtx memBase curLen memCap auxBase : BitVec 64} {auxBytes : Nat}
+    {R : Mem 64 → Prop} {mem : Mem 64}
+    (hm : WasmStateMemInv hasMem true vmCtx memBase curLen memCap auxBase auxBytes R mem) :
+    (region auxBase auxBytes ⋆
+      (if hasMem then
+        cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) curLen ⋆
+        cell64 (vmCtx + 16#64) memCap ⋆ region memBase memCap.toNat ⋆
+        cell64 (vmCtx + 24#64) auxBase ⋆ R
+      else cell64 (vmCtx + 24#64) auxBase ⋆ R)) mem := by
+  cases hasMem <;> simp only [WasmStateMemInv, WasmMemInv, wasmStateFrame, ↓reduceIte,
+      Bool.false_eq_true] at hm ⊢
+  · exact sep_cast hm (by ac_rfl)
+  · exact sep_cast hm.2 (by ac_rfl)
+
+theorem WasmStateMemInv.load_valTy {hasMem : Bool}
+    {vmCtx memBase curLen memCap auxBase : BitVec 64} {auxBytes : Nat}
+    (haux : auxBytes ≤ 2 ^ 32) {R : Mem 64 → Prop} {mem : Mem 64}
+    (hm : WasmStateMemInv hasMem true vmCtx memBase curLen memCap auxBase auxBytes R mem)
+    (w : WValTy) {ea : Nat} (hbnd : ea + w.bytes ≤ auxBytes) :
+    ∃ v : Val w.toTy, loadVal mem w.toTy (auxBase + BitVec.ofNat 64 ea) = some v := by
+  have hle : auxBytes ≤ 2 ^ 64 := Nat.le_trans haux (by decide)
+  cases w
+  · exact region_load_w .w32 hle hbnd hm.focus_auxRegion
+  · exact region_load_w .w64 hle hbnd hm.focus_auxRegion
+
+theorem WasmStateMemInv.store_valTy {hasMem : Bool}
+    {vmCtx memBase curLen memCap auxBase : BitVec 64} {auxBytes : Nat}
+    (haux : auxBytes ≤ 2 ^ 32) {R : Mem 64 → Prop} {mem : Mem 64}
+    (hm : WasmStateMemInv hasMem true vmCtx memBase curLen memCap auxBase auxBytes R mem)
+    (w : WValTy) {ea : Nat} (hbnd : ea + w.bytes ≤ auxBytes) (v : Val w.toTy) :
+    storeOk mem w.toTy (auxBase + BitVec.ofNat 64 ea) ∧
+      WasmStateMemInv hasMem true vmCtx memBase curLen memCap auxBase auxBytes R
+        (storeMem mem w.toTy (auxBase + BitVec.ofNat 64 ea) v) := by
+  have hle : auxBytes ≤ 2 ^ 64 := Nat.le_trans haux (by decide)
+  cases w
+  · rcases region_store_w .w32 hle hbnd v hm.focus_auxRegion with ⟨hsok, hreg⟩
+    refine ⟨hsok, ?_⟩
+    cases hasMem <;> simp only [WasmStateMemInv, WasmMemInv, wasmStateFrame, ↓reduceIte,
+        Bool.false_eq_true] at hm hreg ⊢
+    · exact sep_cast hreg (by ac_rfl)
+    · exact ⟨hm.1, sep_cast hreg (by ac_rfl)⟩
+  · rcases region_store_w .w64 hle hbnd v hm.focus_auxRegion with ⟨hsok, hreg⟩
+    refine ⟨hsok, ?_⟩
+    cases hasMem <;> simp only [WasmStateMemInv, WasmMemInv, wasmStateFrame, ↓reduceIte,
+        Bool.false_eq_true] at hm hreg ⊢
+    · exact sep_cast hreg (by ac_rfl)
+    · exact ⟨hm.1, sep_cast hreg (by ac_rfl)⟩
+
+theorem auxBounds_toNat {idx32 : BitVec 32} {off32 : UInt32} {bytes auxBytes : Nat}
+    (hb : bytes ≤ 8) (haux : auxBytes ≤ 2 ^ 32)
+    (hule : ((idx32.setWidth 64 + BitVec.ofNat 64 (off32.toNat + bytes)).ule
+      (BitVec.ofNat 64 auxBytes)) = true) :
+    idx32.toNat + off32.toNat + bytes ≤ auxBytes := by
+  have hoff : off32.toNat < 2 ^ 32 := off32.toBitVec.isLt
+  c0_bv_omega
+
 theorem bv32_toNat_setWidth64 (x : BitVec 32) : (x.setWidth 64).toNat = x.toNat := by c0_bv_omega
 theorem bv32_setWidth64_eq_ofNat (x : BitVec 32) :
     x.setWidth 64 = BitVec.ofNat 64 x.toNat := by c0_bv_omega
 theorem bv64_add_noWrap_toNat {a b : BitVec 64} (hle : a.toNat ≤ (a + b).toNat) :
     (a + b).toNat = a.toNat + b.toNat := by c0_bv_omega
-
-theorem memBounds_toNat {idx32 off32 : BitVec 32} {bytes : Nat} {memLen : BitVec 64}
-    (hb : bytes ≤ 8)
-    (hule : (((idx32.setWidth 64 + BitVec.ofNat 64 off32.toNat) +
-      BitVec.ofNat 64 bytes).ule memLen) = true) :
-    (idx32.setWidth 64 + BitVec.ofNat 64 off32.toNat).toNat + bytes ≤ memLen.toNat := by c0_bv_omega
 
 theorem memBounds_end_toNat {idx32 : BitVec 32} {checkEnd : Nat} {memLen : BitVec 64}
     (hEnd : checkEnd ≤ 2 ^ 32 + 8)
@@ -305,8 +325,6 @@ theorem bv64_sub_one_eq {x : BitVec 64} (hne : x ≠ 0#64) : (x - 1#64).toNat = 
   c0_bv_omega
 theorem bv64_sub_one_lt {x : BitVec 64} (hne : x ≠ 0#64) : (x - 1#64).toNat < x.toNat := by
   c0_bv_omega
-theorem bv64_sub_ne_zero {d n : Nat} (hd : d < n) (hn : n < 2 ^ 64) :
-    BitVec.ofNat 64 (n - d) ≠ 0#64 := by c0_bv_omega
 theorem vals_wasmAbi (ft : WFuncTy) (vc f : Arg Val T.i64)
     (ca : Tup (Arg Val) (ft.params.map WValTy.toTy)) :
     vals (ts := wasmAbiParams ft) (vc, f, ca) = (vc.val, f.val, vals ca) := rfl
@@ -557,6 +575,78 @@ theorem emitLoadMemLen_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   simp only [emitLoadMemLen]; wasm_wp_let; rw [wp_load_]
   exact ⟨curLen, hvc ▸ loadVal_cell64 hm.focus_len, hk⟩
 
+theorem emitLoadAuxBase_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {hasMem : Bool}
+    {vmCtx memBase curLen memCap auxBase : BitVec 64} {auxBytes : Nat}
+    {R : Mem 64 → Prop} {mem : Mem 64}
+    (vc : Arg Val T.i64) (hvc : vc.val = vmCtx)
+    (hm : WasmStateMemInv hasMem true vmCtx memBase curLen memCap auxBase auxBytes R mem)
+    (k : Arg Val T.i64 → Expr Val Cont rs)
+    (hk : wp Γ Q X (k (.var auxBase)) mem) :
+    wp Γ Q X (emitLoadAuxBase vc k) mem := by
+  simp only [emitLoadAuxBase]; wasm_wp_let; rw [wp_load_]
+  exact ⟨auxBase, hvc ▸ loadVal_cell64 hm.focus_auxPtr, hk⟩
+
+theorem withAuxBase_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {hasMem : Bool}
+    {vmCtx memBase curLen memCap auxBase : BitVec 64} (ctx : WLowerCtx)
+    {R : Mem 64 → Prop} {mem : Mem 64}
+    (vc : Arg Val T.i64) (hvc : vc.val = vmCtx)
+    (hm : WasmStateMemInv hasMem (decide (0 < ctx.auxBytes)) vmCtx memBase curLen memCap
+      auxBase ctx.auxBytes R mem)
+    (k : Arg Val T.i64 → Expr Val Cont rs)
+    (hk : ∀ ab : Arg Val T.i64, (0 < ctx.auxBytes → ab.val = auxBase) → wp Γ Q X (k ab) mem) :
+    wp Γ Q X (withAuxBase ctx vc k) mem := by
+  by_cases h0 : ctx.auxBytes = 0
+  · simp only [withAuxBase, beq_iff_eq, h0, ↓reduceIte]
+    exact hk (.imm 0#64) (fun h => by omega)
+  · have hpos : 0 < ctx.auxBytes := Nat.pos_of_ne_zero h0
+    have hb : (ctx.auxBytes == 0) = false := beq_false_of_ne h0
+    have hdec : decide (0 < ctx.auxBytes) = true := decide_eq_true hpos
+    simp only [withAuxBase, hb, Bool.false_eq_true, ↓reduceIte]
+    exact emitLoadAuxBase_wp vc hvc (hdec ▸ hm) k (hk (.var auxBase) (fun _ => rfl))
+
+theorem emitAuxBounds_wp {Γ : Env} {X : XPost} {hasMem : Bool}
+    {vmCtx memBase memLen0 curLen memCap auxBase fuel0 : BitVec 64}
+    {auxBytes : Nat} (haux : auxBytes ≤ 2 ^ 32) {retTys : List WValTy}
+    (ab f : Arg Val T.i64) (hab : ab.val = auxBase) (hf : f.val.toNat ≤ fuel0.toNat)
+    (hlen0 : memLen0.toNat ≤ curLen.toNat) {R : Mem 64 → Prop} {mem : Mem 64}
+    (hm : WasmStateMemInv hasMem true vmCtx memBase curLen memCap auxBase auxBytes R mem)
+    (idx : Arg Val T.i32) (arg : WMemArg) (bytes : Nat) (hb : bytes ≤ 8)
+    (k : Arg Val T.i64 → Expr Val Cont (wasmRetSig retTys))
+    (hk : idx.val.toNat + arg.offset.toNat + bytes ≤ auxBytes →
+      wp Γ (WasmStatePost hasMem true vmCtx memBase memLen0 memCap auxBase fuel0 auxBytes
+        retTys R) X
+        (k (.var (auxBase + BitVec.ofNat 64 (idx.val.toNat + arg.offset.toNat)))) mem) :
+    wp Γ (WasmStatePost hasMem true vmCtx memBase memLen0 memCap auxBase fuel0 auxBytes
+      retTys R) X
+      (emitAuxBounds retTys ab f auxBytes idx arg bytes k) mem := by
+  simp only [emitAuxBounds]; wasm_wp_lets; rw [wp_jnz_]
+  refine ⟨fun hin => ?_, fun _ => wp_mkTrapExpr retTys 1#32 (Or.inr (Or.inl rfl)) hf hlen0 hm⟩
+  wasm_wp_lets
+  rw [hab, show auxBase + (idx.val.setWidth 64 + BitVec.ofNat 64 arg.offset.toNat) =
+    auxBase + BitVec.ofNat 64 (idx.val.toNat + arg.offset.toNat) by c0_bv_omega]
+  exact hk (auxBounds_toNat hb haux hin)
+
+theorem wp_wasm_aux_load {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {hasMem : Bool}
+    {vmCtx memBase curLen memCap auxBase : BitVec 64} {auxBytes : Nat}
+    (haux : auxBytes ≤ 2 ^ 32) {R : Mem 64 → Prop} {mem : Mem 64}
+    (hm : WasmStateMemInv hasMem true vmCtx memBase curLen memCap auxBase auxBytes R mem)
+    (w : WValTy) {ea : Nat} (hbnd : ea + w.bytes ≤ auxBytes)
+    {k : Val w.toTy → Expr Val Cont rs} (hk : ∀ raw : Val w.toTy, wp Γ Q X (k raw) mem) :
+    wp Γ Q X (.load w.toTy (.var (auxBase + BitVec.ofNat 64 ea)) k) mem := by
+  rcases hm.load_valTy haux w hbnd with ⟨raw, hraw⟩; rw [wp_load_]; exact ⟨raw, hraw, hk raw⟩
+
+theorem wp_wasm_aux_store {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {hasMem : Bool}
+    {vmCtx memBase curLen memCap auxBase : BitVec 64} {auxBytes : Nat}
+    (haux : auxBytes ≤ 2 ^ 32) {R : Mem 64 → Prop} {mem : Mem 64}
+    (hm : WasmStateMemInv hasMem true vmCtx memBase curLen memCap auxBase auxBytes R mem)
+    (w : WValTy) {ea : Nat} (hbnd : ea + w.bytes ≤ auxBytes) (v : Arg Val w.toTy)
+    {k : Expr Val Cont rs}
+    (hk : ∀ m', WasmStateMemInv hasMem true vmCtx memBase curLen memCap auxBase auxBytes R m' →
+      wp Γ Q X k m') :
+    wp Γ Q X (.store (t := w.toTy) v (.var (auxBase + BitVec.ofNat 64 ea)) k) mem := by
+  rcases hm.store_valTy haux w hbnd v.val with ⟨hsok, hm'⟩
+  rw [wp_store_]; exact ⟨hsok, hk _ hm'⟩
+
 theorem emitMemAddrUnchecked_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {memBase : BitVec 64} (mb : Arg Val T.i64) (hmb : mb.val = memBase)
     (idx : Arg Val T.i32) (arg : WMemArg) (k : Arg Val T.i64 → Expr Val Cont rs) {mem : Mem 64}
@@ -630,14 +720,13 @@ theorem emitMemZeroPage_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     dsimp only at hRemLe hMod8 hDiv8 hzPtr; dsimp only [Blocks.get_here]; wasm_wp_let; rw [wp_jnz_]
     refine ⟨fun _ => by rw [wp_jump_]; exact hjDone () m' hm', fun hnz => ?_⟩
     have hRemPos := bv64_pos_of_ne (decide_eq_false_iff_not.mp hnz)
-    have hSub : (zRem - 8#64).toNat = zRem.toNat - 8 := bv64_sub_ofNat_eq (by omega) (by decide)
     rw [hzPtr]
     refine wp_wasm_store_w hm' .w64 (ea := off + (65536 - zRem.toNat))
       (by dsimp [WMemWidth.bytes]; omega) (.imm 0#64) fun m'' hm'' => ?_
     wasm_wp_lets; rw [wp_jump_]
     refine hlZero (n - 1) (zRem - 8#64, _, ()) m'' (by omega)
-      ⟨by dsimp only; rw [hSub]; omega, by dsimp only; rw [hSub]; omega,
-        by dsimp only; rw [hSub]; omega, ptr_add_nat (k := 8) (by dsimp only; rw [hSub]; omega),
+      ⟨by dsimp only; wnf_omega, by dsimp only; wnf_omega,
+        by dsimp only; wnf_omega, ptr_add_nat (k := 8) (by dsimp only; wnf_omega),
         hm''⟩)
     fun lZero hlZero => by
       rw [wp_jump_]; refine hlZero 8192 (65536#64, pagePtr.val, ()) mem
@@ -659,6 +748,9 @@ theorem emitMemGrowLoop_wp {Γ : Env} {X : XPost} {retTys : List WValTy}
     wp Γ (WasmPost true vmCtx memBase memLen0 memCap fuel0 retTys R) X
       (emitMemGrowLoop retTys jDone pLen newLen oldPages32 f delta64 startPtr) mem := by
   simp only [emitMemGrowLoop]
+  wasm_wp_lets; rw [wp_jnz_]
+  refine ⟨fun _ => ?_, fun _ =>
+    wp_mkTrapExpr retTys 2#32 (Or.inr (Or.inr rfl)) (Nat.zero_le _) hlen0 hm⟩
   let Inv : BitVec 64 → BitVec 64 → Tup Val [T.i64] → Mem 64 → Prop := fun fHdr pRem st m' =>
     fHdr.toNat ≤ f.val.toNat ∧ pRem.toNat ≤ delta64.val.toNat ∧
       st.1 = memBase + BitVec.ofNat 64 (newLen.val.toNat - pRem.toNat * 65536) ∧
@@ -717,14 +809,8 @@ theorem emitMemGrow_wp {Γ : Env} {X : XPost} {retTys : List WValTy}
   simp only [arg_var_val, Bool.and_eq_true, BitVec.ule_eq_decide, decide_eq_true_eq] at hok
   wasm_wp_lets
   have hNoWrap : curLen.toNat ≤ (curLen + (delta32.val.setWidth 64 <<< 16)).toNat := hok.1.1
-  have hGrowEq :
-      (delta32.val.setWidth 64 <<< 16).toNat = (delta32.val.setWidth 64).toNat * 65536 := by
-    rw [BitVec.toNat_shiftLeft, bv32_toNat_setWidth64, Nat.shiftLeft_eq,
-      show 2 ^ 16 = 65536 by decide]
-    have := delta32.val.isLt; exact Nat.mod_eq_of_lt (by omega)
   have hNewEq : (curLen + (delta32.val.setWidth 64 <<< 16)).toNat =
-      curLen.toNat + (delta32.val.setWidth 64).toNat * 65536 := by
-    rw [bv64_add_noWrap_toNat hNoWrap, hGrowEq]
+      curLen.toNat + (delta32.val.setWidth 64).toNat * 65536 := by wnf_omega
   have hStart : mb.val + curLen = memBase + BitVec.ofNat 64
       ((curLen + (delta32.val.setWidth 64 <<< 16)).toNat -
         (delta32.val.setWidth 64).toNat * 65536) := by
@@ -1027,6 +1113,29 @@ theorem emitLoadMemLen_callsOk (allowed : List SigEntry) (exits : List Sym) {rs 
     (hk : ∀ ml, (k ml).callsOk allowed exits) :
     (emitLoadMemLen vc k).callsOk allowed exits := hk _
 
+theorem emitLoadAuxBase_callsOk (allowed : List SigEntry) (exits : List Sym) {rs : List Ty}
+    (vc : Arg (fun _ => Unit) T.i64)
+    (k : Arg (fun _ => Unit) T.i64 → Expr (fun _ => Unit) (fun _ => Unit) rs)
+    (hk : ∀ ab, (k ab).callsOk allowed exits) :
+    (emitLoadAuxBase vc k).callsOk allowed exits := hk _
+
+theorem withAuxBase_callsOk (ctx : WLowerCtx) (allowed : List SigEntry) (exits : List Sym)
+    {rs : List Ty} (vc : Arg (fun _ => Unit) T.i64)
+    (k : Arg (fun _ => Unit) T.i64 → Expr (fun _ => Unit) (fun _ => Unit) rs)
+    (hk : ∀ ab, (k ab).callsOk allowed exits) :
+    (withAuxBase ctx vc k).callsOk allowed exits := by
+  by_cases h0 : ctx.auxBytes == 0
+  · simp only [withAuxBase, h0, ↓reduceIte]; exact hk _
+  · simp only [withAuxBase, h0, Bool.false_eq_true, ↓reduceIte]; exact hk _
+
+theorem emitAuxBounds_callsOk (allowed : List SigEntry) (exits : List Sym) (retTys : List WValTy)
+    (ab f : Arg (fun _ => Unit) T.i64) (auxBytes : Nat) (idx : Arg (fun _ => Unit) T.i32)
+    (arg : WMemArg) (bytes : Nat)
+    (k : Arg (fun _ => Unit) T.i64 → Expr (fun _ => Unit) (fun _ => Unit) (wasmRetSig retTys))
+    (hk : ∀ p, (k p).callsOk allowed exits) :
+    (emitAuxBounds retTys ab f auxBytes idx arg bytes k).callsOk allowed exits := by
+  simp only [emitAuxBounds, mkTrapExpr, Expr.callsOk]; exact ⟨hk _, trivial⟩
+
 theorem emitMemAddrUnchecked_callsOk (allowed : List SigEntry) (exits : List Sym) {rs : List Ty}
     (mb : Arg (fun _ => Unit) T.i64) (idx : Arg (fun _ => Unit) T.i32) (arg : WMemArg)
     (k : Arg (fun _ => Unit) T.i64 → Expr (fun _ => Unit) (fun _ => Unit) rs)
@@ -1047,13 +1156,6 @@ theorem emitMemSize_callsOk (allowed : List SigEntry) (exits : List Sym) {rs : L
     (hk : ∀ p, (k p).callsOk allowed exits) :
     (emitMemSize vc k).callsOk allowed exits := hk _
 
-theorem emitMemZeroPage_callsOk (allowed : List SigEntry) (exits : List Sym) {rs : List Ty}
-    (pPtr : Arg (fun _ => Unit) T.i64) (kDone : Expr (fun _ => Unit) (fun _ => Unit) rs)
-    (hk : kDone.callsOk allowed exits) :
-    (emitMemZeroPage pPtr kDone).callsOk allowed exits := by
-  simp only [emitMemZeroPage, Expr.callsOk, Blocks.callsOk]
-  repeat (first | exact trivial | exact hk | apply And.intro)
-
 theorem emitMemGrowLoop_callsOk (allowed : List SigEntry) (exits : List Sym)
     (retTys : List WValTy) (jDone : Unit) (pLen newLen : Arg (fun _ => Unit) T.i64)
     (op32 : Arg (fun _ => Unit) T.i32) (f d64 sp : Arg (fun _ => Unit) T.i64) :
@@ -1072,13 +1174,6 @@ theorem emitMemGrow_callsOk (allowed : List SigEntry) (exits : List Sym) (retTys
   repeat (first | exact trivial | exact hk _ _ |
     exact emitMemGrowLoop_callsOk allowed exits _ _ _ _ _ _ _ _ | apply And.intro)
 
-theorem emitMemFillTail_callsOk (allowed : List SigEntry) (exits : List Sym)
-    (retTys : List WValTy) (jAfter : Unit) (bv : Arg (fun _ => Unit) T.i8)
-    (f rem0 dp0 : Arg (fun _ => Unit) T.i64) :
-    (emitMemFillTail retTys jAfter bv f rem0 dp0).callsOk allowed exits := by
-  simp only [emitMemFillTail, mkTrapExpr, Expr.callsOk, Blocks.callsOk]
-  repeat (first | exact trivial | apply And.intro)
-
 theorem emitMemFillLoop_callsOk (allowed : List SigEntry) (exits : List Sym)
     (retTys : List WValTy) (jAfter : Unit) (bv : Arg (fun _ => Unit) T.i8)
     (f n64 dp0 : Arg (fun _ => Unit) T.i64) :
@@ -1095,12 +1190,6 @@ theorem emitMemFill_callsOk (allowed : List SigEntry) (exits : List Sym) (retTys
     Blocks.callsOk]
   repeat (first | exact trivial | exact hk _ |
     exact emitMemFillLoop_callsOk allowed exits _ _ _ _ _ _ | apply And.intro)
-
-theorem emitMemCopyTail_callsOk (allowed : List SigEntry) (exits : List Sym) (fwd : Bool)
-    (retTys : List WValTy) (jAfter : Unit) (f rem0 dp0 sp0 : Arg (fun _ => Unit) T.i64) :
-    (emitMemCopyTail fwd retTys jAfter f rem0 dp0 sp0).callsOk allowed exits := by
-  cases fwd <;> simp only [emitMemCopyTail, mkTrapExpr, Expr.callsOk, Blocks.callsOk,
-    Bool.false_eq_true, ↓reduceIte] <;> repeat (first | exact trivial | apply And.intro)
 
 theorem emitMemCopyLoop_callsOk (allowed : List SigEntry) (exits : List Sym) (fwd : Bool)
     (retTys : List WValTy) (jAfter : Unit) (f n64 dp0 sp0 : Arg (fun _ => Unit) T.i64) :

@@ -13,12 +13,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_set_watermark
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.InvHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.CallHelpers
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.Join
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.C0HeadStep
 
 /-!
 # Modular Phase Proofs for `kissat_reduce` (`Proofs.Reduce.ReducePhases`)
@@ -41,7 +37,7 @@ open Std.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Collect
@@ -479,7 +475,7 @@ private theorem red_mark_garb_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List N
                           ArrSet hG (reduceArrays.filter (· ∉ [.arena, .red_refs])) vsL ⋆ R))
                           mG' := by
                         rw [← har_ptr, ← hrr_ptr, ArrSet.congr_hdr hcfgG] at hmG
-                        framecalc
+                        framecalc using hmG
                       refine wp_join_state0 (fun st : FullHdr × ArrVals => fun mN =>
                         RedSt F0 F_cur hp h0 vs0 R st.1 ext st.2 mN ∧
                         ReasonsMarked st.1 st.2 ∧ RedRefsOk st.1 st.2 rc.toNat ∧
@@ -657,10 +653,10 @@ private abbrev RedSweepInv (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec
     (h0.oom = 0#64 → hL.oom = 0#64) ∧
     (0 < hL.cur_level.toNat → ReasonsMarked hL vsL)
 
-/-- Phase AST for `if (force || do_compact || marked > 0) { sweep loop } else { unmark }`. -/
+/-- Phase AST for `if (force || do_compact || rc > 0) { sweep loop } else { unmark }`. -/
 @[expose] public def redSweepTailExpr (hp : BitVec 64)
     (Js_ret : Cont [i64]) (force do_compact : Bool)
-    (marked r_unfl : BitVec 64) : Expr Val Cont [i64] :=
+    (rc r_unfl : BitVec 64) : Expr Val Cont [i64] :=
   Expr.group
     (fun _Js_4 => Blocks.cons (fun (_ : Tup Val []) =>
       Expr.group
@@ -712,7 +708,7 @@ private abbrev RedSweepInv (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec
         (Expr.jnz (Arg.var do_compact) (Expr.jump Js_4.fst ())
           (Expr.let_ {
               sig := [i64, i64], code := OpCode.cmp CmpOp.ugt i64,
-              args := (Arg.var marked, Arg.imm 0, ()) } fun p_m =>
+              args := (Arg.var rc, Arg.imm 0, ()) } fun p_m =>
             Expr.jnz (Arg.var p_m.fst) (Expr.jump Js_4.fst ())
               (Expr.call (as := [i64, .bool]) (bs := []) "kissat_mark_reason_clauses"
                 (Arg.var hp, Arg.imm false, ()) fun _ =>
@@ -720,7 +716,7 @@ private abbrev RedSweepInv (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec
 
 /-- Phase helper: conditional sparse-collect sweep loop or unmark-reasons fallback. -/
 public theorem red_sweep_tail_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {hp marked r_unfl : BitVec 64} {h0 h4 : FullHdr} {ext4 : List (BitVec 64)} {vs0 vs4 : ArrVals}
+    {hp rc r_unfl : BitVec 64} {h0 h4 : FullHdr} {ext4 : List (BitVec 64)} {vs0 vs4 : ArrVals}
     {R : Mem 64 → Prop} {m4 : Mem 64} {force do_compact : Bool}
     {Js_ret : Cont [i64]} {Q : Post [i64]} {X : XPost}
     (hSweep : Γ.Has "kissat_sparse_collect_reduce" sparseCollectReduceSpec)
@@ -732,7 +728,7 @@ public theorem red_sweep_tail_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List N
       RedSt F0 F_cur hp h0 vs0 R h5 ext5 vs5 m5 →
       (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       (r = 1#64 → h0.oom = 0#64 → h5.oom = 0#64) → Js_ret (r, ()) m5) :
-    wp Γ Q X (redSweepTailExpr hp Js_ret force do_compact marked r_unfl) m4 := by
+    wp Γ Q X (redSweepTailExpr hp Js_ret force do_compact rc r_unfl) m4 := by
   unfold redSweepTailExpr
   refine wp_join0 (fun mJ => mJ = m4) ?_ ?_
   · intro _ mJ hmJ; rcases hmJ with rfl

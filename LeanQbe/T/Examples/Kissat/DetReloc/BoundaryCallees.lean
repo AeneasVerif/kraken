@@ -4,10 +4,11 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Det.ClaimTypes
+public import LeanQbe.T.Examples.Kissat.DetReloc.SolverSpec
 public import LeanQbe.T.Examples.Kissat.DetReloc.InitCarve
 public import LeanQbe.T.Examples.Kissat.DetReloc.PlacementHelpers
 public import LeanQbe.T.Examples.Kissat.DetReloc.DetEnv
+import LeanQbe.T.Det.DetTactics
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 
@@ -116,42 +117,6 @@ public theorem bnd_solve_bytes_chk :
 
 /-! ## 2. Environment Extraction, Memory & Transfer Helpers -/
 
-private theorem detNewSpecs_nodup' (ρ₁ : Placement) :
-    ((detNewSpecs ρ₁).map SpecEntry.name).Nodup := by
-  change overridden12Names.Nodup
-  decide
-
-private theorem fullEnv_sat : fullEnv.Sat Proofs.Full.fullSpecs :=
-  Env.Sat.ofTable Proofs.Full.fullSpecs_nodup (fun _ h => h)
-
-private theorem fullEnv_sat_parse : fullEnv.Sat Spec.Parse.specs := by
-  have h := fullEnv_sat.left.right
-  unfold Proofs.FullLeaf.postPropLeafSpecs at h
-  exact h.left.left.left.left.left.left.left.left.left.left.left.left.left.left.left.left.left
-    |>.left.left.left.left.left.left.left.left.left.left
-
-private theorem fullEnv_sat_extend : fullEnv.Sat Spec.Extend.specs := by
-  have h := fullEnv_sat.left.right
-  unfold Proofs.FullLeaf.postPropLeafSpecs at h
-  exact h.left.left.left.left.left.left.left.left.left.left.left.left.left.left.left.left.left
-    |>.right
-
-private theorem fullEnv_has_parse_header :
-    fullEnv.Has "kissat_parse_header" kissatParseHeaderSpec :=
-  Spec.Dimacs.has_kissat_parse_header fullEnv_sat_dimacs
-
-private theorem fullEnv_has_zt1 :
-    fullEnv.Has "kissat_zero_tables_part1" kissatZeroTables1Spec :=
-  Env.Sat.has fullEnv_sat_internal List.mem_cons_self kissatZeroTables1Spec_xfree
-
-private theorem fullEnv_has_zt2 :
-    fullEnv.Has "kissat_zero_tables_part2" kissatZeroTables2Spec :=
-  Env.Sat.has fullEnv_sat_internal (.tail _ List.mem_cons_self) kissatZeroTables2Spec_xfree
-
-private theorem fullEnv_has_tiers_init :
-    fullEnv.Has "kissat_tiers_init" tiersInitSpec :=
-  Env.Sat.has fullEnv_sat_tiers List.mem_cons_self tiersInitSpec_xfree
-
 private theorem fullEnv_has_parse_dimacs_body :
     fullEnv.Has "kissat_parse_dimacs_body" parseDimacsBodySpec :=
   Env.Sat.has fullEnv_sat_parse (e := ⟨"kissat_parse_dimacs_body", [i64, i64], [i64],
@@ -188,10 +153,6 @@ private theorem fullSpecs_mem_tiers {e : SpecEntry} (he : e ∈ Spec.Tiers.specs
     e ∈ Proofs.Full.fullSpecs := by
   unfold Proofs.Full.fullSpecs Proofs.Full.fullLeafSpecs Proofs.FullLeaf.prePropLeafSpecs
   simp [he]
-
-private theorem bv64_add_ofNat_assoc_b (b : BitVec 64) (m n : Nat) :
-    (b + BitVec.ofNat 64 m) + BitVec.ofNat 64 n = b + BitVec.ofNat 64 (m + n) := by
-  rw [BitVec.add_assoc, ← BitVec.ofNat_add]
 
 private theorem kHdr_eq {ρ₁ ρ₂ : Placement} {x₁ x₂ : BitVec 64}
     (h : ValRel kissatRelocCfg ρ₁ ρ₂ kHdr i64 x₁ x₂) :
@@ -233,7 +194,7 @@ private theorem kInPtr_rel {ρ₁ ρ₂ : Placement} (hV₁ : ValidPlacement kis
     rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
       Nat.mod_eq_of_lt (by omega)]
   refine ⟨⟨by omega, by omega⟩, hshift, ?_, by omega⟩
-  rw [he2, ho2_eq, bv64_add_ofNat_assoc_b]
+  rw [he2, ho2_eq, LeanQbe.T.DetGrind.bv64_add_ofNat_assoc]
 
 private theorem memRel_bytes_rdata_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
     {m₁ m₂ : Mem 64} (hm : MemRel kissatRelocCfg ρ₁ ρ₂ m₁ m₂)
@@ -344,11 +305,6 @@ private theorem fnMem_internal (i : Nat) (hi : i < Src.Internal.fns.length) :
   rw [kissatModule_fns]; unfold kissatFns
   refine List.mem_append_left _ (List.mem_append_left _ ?_)
   simp [List.getElem_mem hi]
-
-private theorem fnMem_tiers0 : Src.Tiers.fns[0] ∈ kissatModule.fns := by
-  rw [kissatModule_fns]; unfold kissatFns
-  refine List.mem_append_left _ (List.mem_append_left _ ?_)
-  simp [List.getElem_mem]
 
 private theorem fnMem_parse4 : Src.Parse.fns[4] ∈ kissatModule.fns := by
   rw [kissatModule_fns]; unfold kissatFns
@@ -512,7 +468,7 @@ private theorem cal_zt1 {ρ₁ ρ₂ : Placement}
     (by t_kernel_rfl) (by decide) (by decide) fun xs₁ m₁ Q₁ hΓ ρ xs m hV hsz' hargs hm => ?_
   have hdet := ofTable_extract
     (e := ⟨"kissat_zero_tables_part1", [i64], [], detZeroTables1Spec ρ₁, true⟩)
-    (by simp [detNewSpecs]) (detNewSpecs_nodup' ρ₁) rfl
+    (by simp [detNewSpecs]) (detNewSpecs_nodup ρ₁) rfl
     (by unfold detZeroTables1Spec; xfree)
     ((Env.override_pos (f := "kissat_zero_tables_part1") (by decide)).mp hΓ)
   rcases xs₁ with ⟨hp₁, ⟨⟩⟩; rcases xs with ⟨hp, ⟨⟩⟩
@@ -585,7 +541,7 @@ private theorem cal_zt2 {ρ₁ ρ₂ : Placement}
     (by t_kernel_rfl) (by decide) (by decide) fun xs₁ m₁ Q₁ hΓ ρ xs m hV hsz' hargs hm => ?_
   have hdet := ofTable_extract
     (e := ⟨"kissat_zero_tables_part2", [i64], [], detZeroTables2Spec ρ₁, true⟩)
-    (by simp [detNewSpecs]) (detNewSpecs_nodup' ρ₁) rfl
+    (by simp [detNewSpecs]) (detNewSpecs_nodup ρ₁) rfl
     (by unfold detZeroTables2Spec; xfree)
     ((Env.override_pos (f := "kissat_zero_tables_part2") (by decide)).mp hΓ)
   rcases xs₁ with ⟨hp₁, ⟨⟩⟩; rcases xs with ⟨hp, ⟨⟩⟩
@@ -690,7 +646,7 @@ private theorem cal_parse_dimacs_body {ρ₁ ρ₂ : Placement}
     (by decide) (by decide) fun xs₁ m₁ Q₁ hΓ ρ xs m hV hsz' hargs hm => ?_
   have hdet := ofTable_extract
     (e := ⟨"kissat_parse_dimacs_body", [i64, i64], [i64], detParseDimacsBodySpec ρ₁, true⟩)
-    (by simp [detNewSpecs]) (detNewSpecs_nodup' ρ₁) rfl
+    (by simp [detNewSpecs]) (detNewSpecs_nodup ρ₁) rfl
     (by unfold detParseDimacsBodySpec; xfree)
     ((Env.override_pos (f := "kissat_parse_dimacs_body") (by decide)).mp hΓ)
   rcases xs₁ with ⟨hp₁, ce₁, ⟨⟩⟩; rcases xs with ⟨hp, ce, ⟨⟩⟩
@@ -771,7 +727,7 @@ private theorem cal_preprocess {ρ₁ ρ₂ : Placement}
     (by decide) (by decide) fun xs₁ m₁ Q₁ hΓ ρ xs m hV hsz' hargs hm => ?_
   have hdet := ofTable_extract
     (e := ⟨"kissat_preprocess", [i64], [i64], detPreprocessSpec ρ₁, true⟩)
-    (by simp [detNewSpecs]) (detNewSpecs_nodup' ρ₁) rfl
+    (by simp [detNewSpecs]) (detNewSpecs_nodup ρ₁) rfl
     (by unfold detPreprocessSpec; xfree)
     ((Env.override_pos (f := "kissat_preprocess") (by decide)).mp hΓ)
   rcases xs₁ with ⟨hp₁, ⟨⟩⟩; rcases xs with ⟨hp, ⟨⟩⟩
@@ -799,7 +755,7 @@ private theorem cal_search {ρ₁ ρ₂ : Placement}
     (by decide) (by decide) fun xs₁ m₁ Q₁ hΓ ρ xs m hV hsz' hargs hm => ?_
   have hdet := ofTable_extract
     (e := ⟨"kissat_search", [i64], [i64], detSearchSpec ρ₁, true⟩)
-    (by simp [detNewSpecs]) (detNewSpecs_nodup' ρ₁) rfl
+    (by simp [detNewSpecs]) (detNewSpecs_nodup ρ₁) rfl
     (by unfold detSearchSpec; xfree)
     ((Env.override_pos (f := "kissat_search") (by decide)).mp hΓ)
   rcases xs₁ with ⟨hp₁, ⟨⟩⟩; rcases xs with ⟨hp, ⟨⟩⟩
@@ -826,7 +782,7 @@ private theorem cal_extend {ρ₁ ρ₂ : Placement}
     (by t_kernel_rfl) (by decide) (by decide) fun xs₁ m₁ Q₁ hΓ ρ xs m hV hsz' hargs hm => ?_
   have hdet := ofTable_extract
     (e := ⟨"kissat_extend", [i64], [], detExtendSpec ρ₁, true⟩)
-    (by simp [detNewSpecs]) (detNewSpecs_nodup' ρ₁) rfl
+    (by simp [detNewSpecs]) (detNewSpecs_nodup ρ₁) rfl
     (by unfold detExtendSpec; xfree)
     ((Env.override_pos (f := "kissat_extend") (by decide)).mp hΓ)
   rcases xs₁ with ⟨hp₁, ⟨⟩⟩; rcases xs with ⟨hp, ⟨⟩⟩
@@ -875,7 +831,7 @@ private theorem cal_check_model {ρ₁ ρ₂ : Placement}
     (by decide) (by decide) fun xs₁ m₁ Q₁ hΓ ρ xs m hV hsz' hargs hm => ?_
   have hdet := ofTable_extract
     (e := ⟨"kissat_check_model", [i64, i64, i64, i64, i64], [i64], detCheckModelSpec ρ₁, true⟩)
-    (by simp [detNewSpecs]) (detNewSpecs_nodup' ρ₁) rfl
+    (by simp [detNewSpecs]) (detNewSpecs_nodup ρ₁) rfl
     (by unfold detCheckModelSpec; xfree)
     ((Env.override_pos (f := "kissat_check_model") (by decide)).mp hΓ)
   rcases xs₁ with ⟨c₁, e₁, d₁, v₁, mv₁, ⟨⟩⟩

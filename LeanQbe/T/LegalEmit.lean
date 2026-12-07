@@ -442,12 +442,6 @@ def ternlogEmit (t : Ty) (zeroVal onesVal : Val t) (imm : BitVec 8) : Emit [t, t
     .letE (.op1 (.not t) (.arg (.there (.there (.there (.there .here)))))) <|
       ternlogGo t zeroVal imm 8 none
 
-/-- Structural AST builder for `emitTernlogBool` (context order `[nc, nb, na, a, b, c]`). -/
-def ternlogBoolGo (imm : BitVec 8) :
-    Nat → Option (Emit [.bool, .bool, .bool, .bool, .bool, .bool] .bool) →
-    Emit [.bool, .bool, .bool, .bool, .bool, .bool] .bool :=
-  ternlogGo .bool false imm
-
 /-- `Emit` compilation of `LeanQbe.T.emitTernlogBool`. -/
 @[expose] def ternlogBoolEmit (imm : BitVec 8) : Emit [.bool, .bool, .bool] .bool :=
   ternlogEmit .bool false true imm

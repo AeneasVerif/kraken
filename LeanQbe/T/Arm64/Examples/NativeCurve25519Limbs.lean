@@ -2,12 +2,13 @@ module
 
 public import LeanQbe.T.Arm64.Native.Realize
 public import LeanQbe.T.Arm64.AsmV2.ImageCheck
-public import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
+import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 public import LeanQbe.T.Examples.Native.Curve25519Limbs
 public import LeanQbe.T.Native.ExecConfig
+public import LeanQbe.T.MainCertSeg
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertElab
 meta import LeanQbe.T.Arm64.Targ
 meta import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Examples.Native.Curve25519Limbs
@@ -35,8 +36,9 @@ open LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.ImageCheck
 open LeanQbe.T.Arm64.Native
 
 open scoped LeanQbe.T in
-compile_linked_chunks! curve25519Cert
-  armTarget armLayout armLegalTarget armLabelClean curve25519Unit.mod 1
+linked_seg_cert! curve25519Cert
+  armTarget armLayout armLegalTarget armLabelClean curve25519Unit.mod
+  (hints := live) (chunkSize := 1)
 
 open LeanQbe.T.Arm64.AsmV2.ImageCheck in
 arm64_image_check curve25519Img := curve25519Cert.code

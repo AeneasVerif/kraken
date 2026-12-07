@@ -25,9 +25,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_commit
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_deduce
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_instantiate
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_finish
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_has_root_lit
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_root_simplify
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_reuse_prefix
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_tier
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify

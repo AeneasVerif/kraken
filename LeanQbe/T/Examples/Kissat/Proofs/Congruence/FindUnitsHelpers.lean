@@ -12,12 +12,8 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.CoreHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Clause.Basic
-public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # Helpers for `kissat_congruence_find_units_equivs` (`Proofs.Congruence.FindUnitsHelpers`)
@@ -36,7 +32,7 @@ open Std.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -44,8 +40,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Clause
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Spec.Congruence
 open LeanQbe.T.Examples.Kissat.Proofs.Clause
-open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Watch
+open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 /-! ## 1. Pure BitVec, Slice, Resolution & Mark-Prefix Helpers -/
 
@@ -785,7 +781,7 @@ public theorem fue_call_assignUnit {Γ : Env}
   have hm_au : (Eq (h.At hp) ⋆ ArrSet h assignUnitArrs vs ⋆
       (ArrSet h (congFindUnitsArrs.filter (· ∉ assignUnitArrs)) vs ⋆ R)) m := by
     rw [fue_carve_assignUnit] at hm; exact sep_cast hm (by ac_rfl)
-  c0_hcall hAddUnit
+  refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hAddUnit
   refine ⟨F0, F_cur, h, vs, _,
     cg_assignUnitOk_of_core hst.coreSt.core.bounds
       (fun a ha => hst.coreSt.arr_lens a (assignUnitArrs_sub_findUnits ha))
@@ -823,7 +819,7 @@ public theorem fue_call_unitFold {Γ : Env}
   have hm_uf : (Eq (h.At hp) ⋆ ArrSet h congUnitFoldArrs vs ⋆
       (ArrSet h (congFindUnitsArrs.filter (· ∉ congUnitFoldArrs)) vs ⋆ R)) m := by
     rw [fue_carve_unitFold] at hm; exact sep_cast hm (by ac_rfl)
-  c0_hcall hUnit
+  refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hUnit
   refine ⟨F0, F_cur, h, vs, _,
     fun a ha => hst.coreSt.arr_lens a (congUnitFoldArrs_sub_findUnits ha),
     hst.coreSt.core, hst.coreSt.repr_inv, Or.inl rfl, hm_uf, ?_⟩
@@ -865,7 +861,7 @@ public theorem fue_call_evalEquiv {Γ : Env}
   have hq_h : CongQueueCtx h vs.scratch_buf g_len ctrl_off.toNat ht_off ht_sz :=
     fue_queueCtx_congr_hdr (congrArg FullHdrCfg.scratch_cap hst.coreSt.hdr.cfg)
       hst.coreSt.hdr.cur_vars hst.queue.1
-  c0_hcall hEval
+  refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hEval
   refine ⟨F0, F_cur, h, vs, g_len, ht_off, ht_sz, _,
     fun t ht => hst.coreSt.arr_lens t (congEvalEquivArrs_sub_findUnits ht),
     hst.coreSt.core, hst.coreSt.repr_inv, ha_lt, hb_lt, heqv, hq_h, hm_ef, ?_⟩

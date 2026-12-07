@@ -1,13 +1,10 @@
 module
 
 public import LeanQbe.T.LeanLCNF.Sem.PerceusLet1
-public import LeanQbe.T.LeanLCNF.Sem.PerceusLet2
 public import LeanQbe.T.LeanLCNF.Sem.PerceusCall
-public import LeanQbe.T.LeanLCNF.Sem.PerceusPrims
-public import LeanQbe.T.LeanLCNF.Sem.PerceusJp1
-public import LeanQbe.T.LeanLCNF.Sem.PerceusJp3
-public import LeanQbe.T.LeanLCNF.Sem.PerceusJp5
-public import LeanQbe.T.Logic.ProofKit
+public import LeanQbe.T.LeanLCNF.Sem.PerceusJp4
+public import LeanQbe.T.LeanLCNF.Sem.PerceusPrims1
+import LeanQbe.T.Logic.ProofKit
 
 /-!
 # Perceus `let_` Step Simulation (`PerceusLet`)
@@ -24,6 +21,12 @@ namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF.Runtime.Ref
+open LeanQbe.T.LeanLCNF.Runtime.Spec
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
+open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 
 public section
 
@@ -96,11 +99,8 @@ theorem find?_filter_ne {α : Type} (l : List (Nat × α)) {x y : Nat} (hne : y 
       cases (hd.1 == y) <;> simp [ih]
 
 theorem bv_and_one_eq_zero_of_wf {o : LcnfObj} (hwf : o.Wf) :
-    o.addr &&& 1#64 = 0#64 := by
-  have hmod : o.addr.toNat % 8 = 0 := hwf.2.1
-  apply BitVec.eq_of_toNat_eq
-  simp [BitVec.toNat_and]
-  omega
+    o.addr &&& 1#64 = 0#64 :=
+  bv64_and1_eq_zero_of_mod8 hwf.2.1
 
 theorem word_toWidth_eq_self {ty : LcTy} {pv : PVal} {w : Word} {objs : List LcnfObj}
     (hvr : ValRep ty pv w objs) : Word.toWidth ty.width w = some w := by
@@ -955,90 +955,113 @@ theorem fap_decl_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
       rcases hfok with ⟨hpvs_len, hws_len, hrc_c, hcl_c, hpo_c, hhih_c, hrc1, hcl1, hpo1⟩
       let calleeExtH := localHandles ctx1 rf.envH ++ rf.extH
       let calleeRf := entryRcFrame d pvs ws calleeExtH rf.ghostH
-      obtain ⟨Ph, Eh, hcall_spec, hPh, hEh⟩ := hcompat rt d calleeRf σ pvs ws rem wr rcr P E
-        hd rfl hpvs_len hws_len hrc_c hcl_c hpo_c hhih_c hres hspec
       have hprim_f : isPrimName d.name = false := by
         cases h : isPrimName d.name <;> simp_all
-      simp only [HVal.wp, hevh_var, hprim_f]
-      refine ⟨Ph, Eh, hcall_spec, fun rw σ' hph => ?_, fun c σ' heh => ?_⟩
-      · obtain ⟨pv, rem', wr', rcr', hP, hcln', hvr_d, hnrc_d, hhrs', hcpres, hres'⟩ :=
-          hPh rw σ' hph
-        have hns_disj : ∀ a, a &&& 1#64 = 0#64 →
-            (∀ v ∈ rf.ctx.vars, v.isLive = true → !v.ty.isScalar = true →
-              ∀ w, rf.envH v.id = some (v.ty, w) → w.toBV64? ≠ some a) →
-            ∀ w ∈ nonScalarWords d.params ws, w.toBV64? ≠ some a := by
-          intro a heven hall w hw
-          refine nonScalarWords_disjoint_aux hrc.2.2.2.1 hpts.symm hlive_as
-            (by simpa [hpts] using hmt) hevh heven ?_ w hw
-          intro v hv hlv hns w0 hhw0
-          exact hall v hv hlv (by simpa using hns) w0 hhw0
-        have hsh_p : ∀ p ∈ rf.ctx.sharedPreds, match rf.ctx.get? p.1, rf.ctx.get? p.2 with
-            | some vb, some vt =>
-              (!vb.isLive || vt.noRc || vt.persistent || vt.owned == 0 ||
-                vt.excl && as.all fun x => x != .var p.2) = true
-            | _, _ => true = true := by
-          intro p hp
-          have hm := List.all_eq_true.mp hshpreds p hp
-          cases hb : rf.ctx.get? p.1 <;> cases ht : rf.ctx.get? p.2 <;> simp_all
-        have hex_u : ∀ u ∈ ctx1.vars, u.excl = true → ∀ a ∈ as, match a with
-            | .erased => True
-            | .var z => match rf.ctx.get? z with
-              | some vz => vz.parent? ≠ some u.id ∧ ¬(vz.ty.isScalar = true ∧ vz.ty.width = 64)
-              | none => True := by
-          intro u hu huex a ha
-          have hu_b := List.all_eq_true.mp hex_excl u hu
-          simp [huex] at hu_b
-          have ha_b := hu_b a ha
-          cases a with
-          | erased => trivial
-          | var z =>
-            dsimp only at ha_b ⊢
-            cases hgz : rf.ctx.get? z with
-            | none => simp
-            | some vz =>
-              simp only [hgz, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true',
-                bne_iff_ne] at ha_b
-              refine ⟨ha_b.1, ?_⟩
-              rcases ha_b.2 with hns | hnw
-              · intro ⟨hsc, _⟩; simp [hns] at hsc
-              · intro ⟨_, hw⟩; simp [hw] at hnw
-        have hty_compat : ty.isScalar = d.retTy.isScalar ∧ ty.width = d.retTy.width ∧
-            (ty.needsRc = d.retTy.needsRc ∨ ty = .tobject ∧ d.retTy = .tagged) ∧
-            (ty = .object → d.retTy = .object) ∧ (ty = .tagged → d.retTy = .tagged) := by
-          rw [← hrty] at hnr_eq hobj_imp htag_imp hw_eq hsc_eq
-          simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, lcTy_beq_iff]
-            at hnr_eq hobj_imp htag_imp
-          exact ⟨hsc_eq, hw_eq, hnr_eq, hobj_imp, htag_imp⟩
-        have hpost := rcInv_after_call (rty := d.retTy) hrc hcl hpo hhih happ hfr
-          (by simpa [hbrs] using hnost) (by simpa [hbrs] using hnoex) hsh_p hex_u hty_compat
-          hevh (nonScalarWords_subset (ps := d.params) (ws := ws)) hns_disj hcln' hvr_d hnrc_d
-          (by simpa [calleeRf, calleeExtH, entryRcFrame, List.append_assoc] using hhrs')
-          (by simpa [calleeRf, calleeExtH, entryRcFrame, List.append_assoc] using hcpres)
-        rcases hpost with ⟨hrc_p, hcl_p, hpo_p, hhih_p, hisol_p, hvr_p⟩
-        have hep_p := entryPres_afterCall (rty := d.retTy) (pv := pv) (rw := rw)
-          hrc.2.1 hcl hrc.1.1.2.1 hcln'.1.2.1 happ hfr hty_compat.1 hnrc_d
-          (by simpa [calleeRf, calleeExtH, entryRcFrame, List.append_assoc] using hhrs')
-          (by simpa [calleeRf, calleeExtH, entryRcFrame, List.append_assoc] using hcpres.1)
-          hisol_p hep
-        let rf_p : RcFrame :=
-          ⟨ctx1.bindOwned x ty, rf.envP.set x pv, rf.envH.set x ty rw, rf.extH, rf.ghostH⟩
-        have hpcb_p := parentChildBacked_after_call (ty := ty) (pv := pv) (rw := rw)
-          hrc.2.1 hcl hpcb happ hpo1 hcl1 hfr hrc.1
-          (by simpa [calleeRf, calleeExtH, entryRcFrame, List.append_assoc] using hcpres.1)
-        have hno_p := noRcCorrect_bindOwned (applyArgs_nodup hrc.2.1 happ)
-          (noRcCorrect_applyArgs hrc.2.1 hno as borrows happ) x ty false false false
-        have hsb_p := sharedBool_applyArgs_bindOwned hrc.2.1 hsbv hsbp happ hfr ty
-        have hex_p := exclCtorHeap_applyArgs_bindOwned (x := x) (ty := ty) (pv := pv) (w := rw)
-          hrc.2.1 hex happ
-        have hsth_p := sharedTargetsHeap_applyArgs_bindOwned (ty := ty) (pv := pv) (w := rw)
-          hrc.2.1 hcl hsth happ hfr
-        have hsh_p' := shadowOk_applyArgs_bindOwned (x := x) (ty := ty) (pv := pv)
-          hrc.2.1 hsh happ
-        have hj_rw : Word.toWidth ty.width rw = some rw := word_toWidth_eq_self hvr_p
-        refine ⟨rw, hj_rw, hk (rf' := rf_p) (ρP' := ρP.set x pv) (pv := pv) (rw := rw)
-          (hPK pv rem' wr' rcr' hP) rfl rfl rfl rfl
-          (fun z hz => by simp [rf_p, PValEnv.set, HValEnv.set, hz])
-          hrc_p hcl_p hpo_p hno_p hpcb_p hsth_p hhih_p hep_p
-          hsb_p.1 hsb_p.2 hex_p hsh_p' hres'⟩
-      · obtain ⟨cn, rem', wr', rcr', hE, rfl⟩ := hEh c σ' heh
-        exact hx (hEX cn rem' wr' rcr' hE)
+      have hbody : ∀ (σ_call : HState),
+          RcInv rt calleeRf σ_call →
+          HandlesInHeap (calleeRf.extH ++ calleeRf.ghostH) σ_call.objs →
+          ResStateInv σ_call rem wr rcr →
+          (∀ σ', CallPreserve (nonScalarWords d.params ws) (calleeExtH ++ rf.ghostH) σ_call σ' →
+            CallPreserve (nonScalarWords d.params ws) (calleeExtH ++ rf.ghostH) σ σ') →
+          ∃ (Ph : HPost) (Eh : HXPost),
+            Δh d.name ws σ_call Ph Eh ∧
+            (∀ r σ', Ph r σ' → ∃ r', r.toWidth ty.width = some r' ∧ Kh r' σ') ∧
+            (∀ c σ', Eh c σ' → Xh c σ') := by
+        intro σ_call hrc_call hhih_call hres_call hcpres_to
+        obtain ⟨Ph, Eh, hcall_spec, hPh, hEh⟩ := hcompat rt d calleeRf σ_call pvs ws rem wr rcr
+          P E hd rfl hpvs_len hws_len hrc_call hcl_c hpo_c hhih_call hres_call hspec
+        refine ⟨Ph, Eh, hcall_spec, fun rw σ' hph => ?_, fun c σ' heh => ?_⟩
+        · obtain ⟨pv, rem', wr', rcr', hP, hcln', hvr_d, hnrc_d, hhrs', hcpres, hres'⟩ :=
+            hPh rw σ' hph
+          have hcpres0 := hcpres_to σ' hcpres
+          have hns_disj : ∀ a, a &&& 1#64 = 0#64 →
+              (∀ v ∈ rf.ctx.vars, v.isLive = true → !v.ty.isScalar = true →
+                ∀ w, rf.envH v.id = some (v.ty, w) → w.toBV64? ≠ some a) →
+              ∀ w ∈ nonScalarWords d.params ws, w.toBV64? ≠ some a := by
+            intro a heven hall w hw
+            refine nonScalarWords_disjoint_aux hrc.2.2.2.1 hpts.symm hlive_as
+              (by simpa [hpts] using hmt) hevh heven ?_ w hw
+            intro v hv hlv hns w0 hhw0
+            exact hall v hv hlv (by simpa using hns) w0 hhw0
+          have hsh_p : ∀ p ∈ rf.ctx.sharedPreds, match rf.ctx.get? p.1, rf.ctx.get? p.2 with
+              | some vb, some vt =>
+                (!vb.isLive || vt.noRc || vt.persistent || vt.owned == 0 ||
+                  vt.excl && as.all fun x => x != .var p.2) = true
+              | _, _ => true = true := by
+            intro p hp
+            have hm := List.all_eq_true.mp hshpreds p hp
+            cases hb : rf.ctx.get? p.1 <;> cases ht : rf.ctx.get? p.2 <;> simp_all
+          have hex_u : ∀ u ∈ ctx1.vars, u.excl = true → ∀ a ∈ as, match a with
+              | .erased => True
+              | .var z => match rf.ctx.get? z with
+                | some vz => vz.parent? ≠ some u.id ∧ ¬(vz.ty.isScalar = true ∧ vz.ty.width = 64)
+                | none => True := by
+            intro u hu huex a ha
+            have hu_b := List.all_eq_true.mp hex_excl u hu
+            simp [huex] at hu_b
+            have ha_b := hu_b a ha
+            cases a with
+            | erased => trivial
+            | var z =>
+              dsimp only at ha_b ⊢
+              cases hgz : rf.ctx.get? z with
+              | none => simp
+              | some vz =>
+                simp only [hgz, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true',
+                  bne_iff_ne] at ha_b
+                refine ⟨ha_b.1, ?_⟩
+                rcases ha_b.2 with hns | hnw
+                · intro ⟨hsc, _⟩; simp [hns] at hsc
+                · intro ⟨_, hw⟩; simp [hw] at hnw
+          have hty_compat : ty.isScalar = d.retTy.isScalar ∧ ty.width = d.retTy.width ∧
+              (ty.needsRc = d.retTy.needsRc ∨ ty = .tobject ∧ d.retTy = .tagged) ∧
+              (ty = .object → d.retTy = .object) ∧ (ty = .tagged → d.retTy = .tagged) := by
+            rw [← hrty] at hnr_eq hobj_imp htag_imp hw_eq hsc_eq
+            simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, lcTy_beq_iff]
+              at hnr_eq hobj_imp htag_imp
+            exact ⟨hsc_eq, hw_eq, hnr_eq, hobj_imp, htag_imp⟩
+          have hpost := rcInv_after_call (rty := d.retTy) hrc hcl hpo hhih happ hfr
+            (by simpa [hbrs] using hnost) (by simpa [hbrs] using hnoex) hsh_p hex_u hty_compat
+            hevh (nonScalarWords_subset (ps := d.params) (ws := ws)) hns_disj hcln' hvr_d hnrc_d
+            (by simpa [calleeRf, calleeExtH, entryRcFrame, List.append_assoc] using hhrs')
+            (by simpa [calleeRf, calleeExtH, entryRcFrame, List.append_assoc] using hcpres0)
+          rcases hpost with ⟨hrc_p, hcl_p, hpo_p, hhih_p, hisol_p, hvr_p⟩
+          have hep_p := entryPres_afterCall (rty := d.retTy) (pv := pv) (rw := rw)
+            hrc.2.1 hcl hrc.1.1.2.1 hcln'.1.2.1 happ hfr hty_compat.1 hnrc_d
+            (by simpa [calleeRf, calleeExtH, entryRcFrame, List.append_assoc] using hhrs')
+            (by simpa [calleeRf, calleeExtH, entryRcFrame, List.append_assoc] using hcpres0.1)
+            hisol_p hep
+          let rf_p : RcFrame :=
+            ⟨ctx1.bindOwned x ty, rf.envP.set x pv, rf.envH.set x ty rw, rf.extH, rf.ghostH⟩
+          have hpcb_p := parentChildBacked_after_call (ty := ty) (pv := pv) (rw := rw)
+            hrc.2.1 hcl hpcb happ hpo1 hcl1 hfr hrc.1
+            (by simpa [calleeRf, calleeExtH, entryRcFrame, List.append_assoc] using hcpres0.1)
+          have hno_p := noRcCorrect_bindOwned (applyArgs_nodup hrc.2.1 happ)
+            (noRcCorrect_applyArgs hrc.2.1 hno as borrows happ) x ty false false false
+          have hsb_p := sharedBool_applyArgs_bindOwned hrc.2.1 hsbv hsbp happ hfr ty
+          have hex_p := exclCtorHeap_applyArgs_bindOwned (x := x) (ty := ty) (pv := pv) (w := rw)
+            hrc.2.1 hex happ
+          have hsth_p := sharedTargetsHeap_applyArgs_bindOwned (ty := ty) (pv := pv) (w := rw)
+            hrc.2.1 hcl hsth happ hfr
+          have hsh_p' := shadowOk_applyArgs_bindOwned (x := x) (ty := ty) (pv := pv)
+            hrc.2.1 hsh happ
+          have hj_rw : Word.toWidth ty.width rw = some rw := word_toWidth_eq_self hvr_p
+          refine ⟨rw, hj_rw, hk (rf' := rf_p) (ρP' := ρP.set x pv) (pv := pv) (rw := rw)
+            (hPK pv rem' wr' rcr' hP) rfl rfl rfl rfl
+            (fun z hz => by simp [rf_p, PValEnv.set, HValEnv.set, hz])
+            hrc_p hcl_p hpo_p hno_p hpcb_p hsth_p hhih_p hep_p
+            hsb_p.1 hsb_p.2 hex_p hsh_p' hres'⟩
+        · obtain ⟨cn, rem', wr', rcr', hE, rfl⟩ := hEh c σ' heh
+          exact hx (hEX cn rem' wr' rcr' hE)
+      by_cases hle : as.length ≤ regArgs
+      · simp only [HVal.wp, hevh_var, hprim_f, Bool.false_eq_true, ↓reduceIte, hle]
+        exact hbody σ hrc_c hhih_c hres (fun _ h => h)
+      · simp only [HVal.wp, hevh_var, hprim_f, Bool.false_eq_true, ↓reduceIte, hle]
+        intro extraArgs' hlen
+        let σ_call : HState :=
+          { σ with st := { σ.st with extraArgs := extraArgs', extraLen := hlen } }
+        have hrc_call : RcInv rt calleeRf σ_call :=
+          ⟨⟨⟨HInv.withExtraArgs hrc_c.1.1.1 extraArgs' hlen, hrc_c.1.1.2⟩, hrc_c.1.2⟩, hrc_c.2⟩
+        exact hbody σ_call hrc_call hhih_c hres fun σ' hc =>
+          ⟨⟨RtC0State.PreservesCallMeta.trans (RtC0State.PreservesCallMeta.refl σ.st) hc.1.1,
+            hc.1.2⟩, hc.2⟩

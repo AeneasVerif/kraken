@@ -39,7 +39,8 @@ section
 namespace LeanQbeTest.T.LcnfC0FullTest
 
 open LeanQbe.T hiding TFlatFn
-open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF Runtime.Spec Runtime.Spec.Strings
+open LeanQbe.T.LeanLCNF.Runtime.Proofs.Full Runtime.Proofs.Lib
 open LeanQbe.T.Frontend.C0 (TFlatFn)
 
 /-! ## 1. Structural & Linked-Module Checks -/

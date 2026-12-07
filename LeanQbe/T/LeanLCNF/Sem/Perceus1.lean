@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.LeanLCNF.Sem.ValRep
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 public import LeanQbe.T.Logic.ProofKit
 
 /-!
@@ -22,6 +23,13 @@ namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF.Runtime.Ref
+open LeanQbe.T.LeanLCNF.Runtime.Spec
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
+open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
+open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
 public section
 
@@ -211,9 +219,12 @@ scalar/non-scalar representations. -/
     (v : LcVal) : Bool :=
   binderFreshOwned ctx x &&
   match v with
-  | .lit (.nat n) => decide (n < 2 ^ 63) && !ty.isScalar && ty != .object
+  | .lit (.nat n) =>
+    (decide (n < 2 ^ 63) || (decide ((natToLimbs n).length ≤ mpzMaxLimbs) && ty == .tobject)) &&
+      !ty.isScalar && ty != .object
   | .lit (.scalar _) => ty.isScalar
-  | .lit (.str _) => false
+  | .lit (.str s) =>
+    decide (s.toUTF8.size < strMaxCap) && decide (s.length < 2 ^ 64) && ty == .tobject
   | .erased => !ty.isScalar && ty != .object
   | .ctor ci as =>
     if ci.isScalar then
@@ -533,8 +544,21 @@ abbrev PResJEnv := Nat → List PVal → Nat → Nat → Nat → Prop
 @[expose] def PRValWp (env : RcModEnv) (Δr : PResEnv) (ρ : PValEnv)
     (ty : LcTy) (v : LcVal) (rem wr rcr : Nat) (K : PResPost) (X : PResXPost) : Prop :=
   match v with
-  | .lit (.nat n) => n < 2 ^ 63 ∧ K (.nat n) rem wr rcr
+  | .lit (.nat n) =>
+    if n < 2 ^ 63 then K (.nat n) rem wr rcr
+    else
+      let limbs := natToLimbs n
+      let bytes := 16 + 8 * max 1 limbs.length
+      limbs.length ≤ mpzMaxLimbs ∧ bytes ≤ rem ∧ 1 ≤ wr ∧
+      ∀ rem' wr', rem - bytes ≤ rem' → rem' ≤ rem → wr - 1 ≤ wr' → wr' ≤ wr →
+        K (.nat n) rem' wr' rcr
   | .lit (.scalar n) => K (.bits ty.width (BitVec.ofNat ty.width n)) rem wr rcr
+  | .lit (.str s) =>
+    let bs := s.toUTF8.toList
+    let bytes := strAllocBytes (bs.length + 1)
+    bs.length < strMaxCap ∧ s.length < 2 ^ 64 ∧ bytes ≤ rem ∧ 1 ≤ wr ∧
+    ∀ rem' wr', rem - bytes ≤ rem' → rem' ≤ rem → wr - 1 ≤ wr' → wr' ≤ wr →
+      K (.str s) rem' wr' rcr
   | .erased => K .erased rem wr rcr
   | .ctor ci as =>
     match ρ.evalArgs as with
@@ -790,7 +814,7 @@ theorem le_maxObjRc_of_mem {objs : List LcnfObj} {o : LcnfObj} (ho : o ∈ objs)
 
 /-- Preservation of runtime metadata and backed heap objects across execution steps. -/
 @[expose] def HeapStepRel (ext : List (BitVec 64)) (σ σ' : HState) : Prop :=
-  σ'.st.PreservesMeta σ.st ∧ σ'.scr = σ.scr ∧ σ'.scrLimbs = σ.scrLimbs ∧
+  σ'.st.PreservesCallMeta σ.st ∧ σ'.scr = σ.scr ∧ σ'.scrLimbs = σ.scrLimbs ∧
   (∀ o ∈ σ.objs, o.Wf → Backed σ.objs ext o.addr →
     ∃ o' ∈ σ'.objs, ObjDataEq o o' ∧ (o.rc = 0#32 → o'.rc = 0#32) ∧
       (0 < o.rc.toInt → 0 < o'.rc.toInt)) ∧
@@ -1038,6 +1062,16 @@ theorem bigNumRtWf_of_preservesMeta {rt : BitVec 64} {st st' : RtC0State}
   rw [← hp.2.2.2.1]
   exact h1
 
+theorem bigNumRtWf_of_preservesCallMeta {rt : BitVec 64} {st st' : RtC0State}
+    {scr : BitVec 64} {scrLimbs : List (BitVec 64)}
+    (hwf : BigNumRtWf rt st scr scrLimbs) (hp : st'.PreservesCallMeta st) :
+    BigNumRtWf rt st' scr scrLimbs := by
+  rcases hwf with ⟨h1, h2, h3, h4, h5, h6⟩
+  refine ⟨?_, h2, h3, h4, h5, h6⟩
+  unfold RtC0State.Bounded48 at h1 ⊢
+  rw [← hp.1]
+  exact h1
+
 theorem rc_toInt_pos_of_ne_zero {rc : BitVec 32} (h0 : 0 ≤ rc.toInt) (hne : rc ≠ 0#32) :
     0 < rc.toInt := by
   have hne0 : rc.toNat ≠ 0 := fun h => hne (BitVec.eq_of_toNat_eq h)
@@ -1080,14 +1114,14 @@ theorem backed_of_objPres {ext : List (BitVec 64)} {objs objs' : List LcnfObj}
         hv0 ⟨ov', hov', hdv.1.trans hova, hov'nz⟩
 
 theorem heapStepRel_refl (ext : List (BitVec 64)) (σ : HState) : HeapStepRel ext σ σ :=
-  ⟨RtC0State.PreservesMeta.refl σ.st, rfl, rfl,
+  ⟨RtC0State.PreservesCallMeta.refl σ.st, rfl, rfl,
     fun o ho hwf _ => ⟨o, ho, objDataEq_refl o hwf, fun h => h, fun h => h⟩, fun _ h => h⟩
 
 theorem heapStepRel_trans {ext : List (BitVec 64)} {σ₁ σ₂ σ₃ : HState}
     (h12 : HeapStepRel ext σ₁ σ₂) (h23 : HeapStepRel ext σ₂ σ₃) : HeapStepRel ext σ₁ σ₃ := by
   rcases h12 with ⟨pm12, sc12, sl12, op12, bp12⟩
   rcases h23 with ⟨pm23, sc23, sl23, op23, bp23⟩
-  refine ⟨RtC0State.PreservesMeta.trans pm12 pm23, sc23.trans sc12, sl23.trans sl12, ?_, ?_⟩
+  refine ⟨RtC0State.PreservesCallMeta.trans pm12 pm23, sc23.trans sc12, sl23.trans sl12, ?_, ?_⟩
   · intro o ho hwf hb
     obtain ⟨o2, ho2, hd12, h012, hp12⟩ := op12 o ho hwf hb
     have hb2 : Backed σ₂.objs ext o2.addr := hd12.1.symm ▸ bp12 o.addr hb

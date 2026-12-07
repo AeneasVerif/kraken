@@ -11,9 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Internal
 import LeanQbe.T.Examples.Kissat.Proofs.Internal.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Internal.InitHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Tiers.Basic
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 
@@ -188,7 +186,7 @@ private theorem init_ws_tiers_ok {Γ : Env} (hTiers : Γ.Has "kissat_tiers_init"
   have hm'_wm : (bytes cnf_ptr cnfBytes ⋆ Eq (hd.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
       region (hp + 1152#64) (avail - 3456) ⋆ R) m' := by
     rw [heq_base]; exact hm'_ext
-  c0_hcall hTiers
+  apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hTiers
   let rf := (bytes hp ((FullHdr.toBytes hd).take 560) ⋆
     bytes (hp + 568#64) ((FullHdr.toBytes hd).drop 568) ⋆
     (bytes cnf_ptr cnfBytes ⋆ region (hp + 1152#64) (avail - 3456) ⋆ R))
@@ -207,7 +205,6 @@ private theorem init_ws_tiers_ok {Γ : Env} (hTiers : Γ.Has "kissat_tiers_init"
     exact sep_ws_from_hdr hm2
   have hext'_len : (m6InitExt hd.switched).length = 288 := by
     simpa [m6ExtWords] using Proofs.Tiers.m6InitExt_len hd.switched
-  c0_hfast_nogrp
   exact hOk hd (m6InitExt hd.switched) j rest m'' hav3456 hext'_len
     (initWorkspaceHdrOk_of_state hsOk) hm''_hdr
 
@@ -247,7 +244,7 @@ private theorem init_ws_tiers_full {Γ : Env} (hTiers : Γ.Has "kissat_tiers_ini
   have hm'_wm : (bytes cnf_ptr cnfBytes ⋆ Eq (hd.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
       initStateArrsMem hd (avail - 2304) a ⋆ R) m' := by
     rw [heq_base]; exact hm'_ext
-  c0_hcall hTiers
+  apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hTiers
   let rf := (bytes hp ((FullHdr.toBytes hd).take 560) ⋆
     bytes (hp + 568#64) ((FullHdr.toBytes hd).drop 568) ⋆
     (bytes cnf_ptr cnfBytes ⋆ initStateArrsMem hd (avail - 2304) a ⋆ R))
@@ -266,7 +263,6 @@ private theorem init_ws_tiers_full {Γ : Env} (hTiers : Γ.Has "kissat_tiers_ini
     exact sep_ws_from_hdr hm2
   have hext'_len : (m6InitExt hd.switched).length = 288 := by
     simpa [m6ExtWords] using Proofs.Tiers.m6InitExt_len hd.switched
-  c0_hfast_nogrp
   exact hOk hd (m6InitExt hd.switched) a j rest m'' hav3456 hext'_len hsOk hm''_hdr
 
 /-- Generic WP soundness proof for `kissat_init_workspace` parameterized over the
@@ -296,16 +292,16 @@ public theorem kissat_init_workspace_wp_gen (Γ : Env)
               (@Expr.ret Val Cont [i64] ((Arg.imm 0 : Arg Val i64), PUnit.unit))) m) :
     Func.wp Γ kissat_init_workspace_body (cnf_ptr, cend, work_base, avail, fuel, ()) m Q X := by
   unfold Func.wp kissat_init_workspace_body
-  run_tac LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, splitJnz := false } 10000
+  c0_hstraight
   rw [show (avail.ult (3456 : BitVec 64)) = decide (avail.toNat < 3456) by grind [BitVec.ult]]
   refine wp_jnz_of (fun hlt => ?_) (fun hnot_lt => ?_)
   · exact hTooSmall (of_decide_eq_true hlt)
   · have hav3456 : 3456 ≤ avail.toNat := Nat.le_of_not_lt (of_decide_eq_false hnot_lt)
-    run_tac LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, splitJnz := false } 10000
+    c0_hstraight
     rw [show (((18446744073709551615 : BitVec 64) - avail).ult work_base) = false by
       grind [BitVec.ult]]
     refine wp_jnz_of (fun h => Bool.noConfusion h) (fun _ => ?_)
-    run_tac LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, splitJnz := false } 10000
+    c0_hstraight
     let hp := work_base + 2304
     have hhp_to : hp.toNat = work_base.toNat + 2304 := by grind
     have hrem_to : (avail - 2304).toNat = avail.toNat - 2304 := by grind
@@ -330,24 +326,22 @@ public theorem kissat_init_workspace_wp (Γ : Env)
     ⟨cnfBytes, R, hcend, hcfit, hwfit, hm, hFail, hOk⟩
   refine kissat_init_workspace_wp_gen Γ hwfit hm (fun hlt => hFail m hm (Or.inl hlt))
     fun hav3456 hhp_to hrem_to hreg hsp => ?_
-  c0_hcall hInit
+  apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hInit
   refine ⟨cnfBytes, (region work_base 2304 ⋆ R), hcend, hcfit,
     by rw [hhp_to, hrem_to]; omega, by rw [hrem_to]; omega, hsp, ?_, ?_⟩
   · intro m' hm' hNoHdr
-    c0_hfast_nogrp
-    · exact Bool.noConfusion hc
-    · have hm_merged : (bytes cnf_ptr cnfBytes ⋆ region work_base avail.toNat ⋆ R) m' := by
-        rw [hreg]
-        exact sep_ws_merge hm'
-      exact hFail m' hm_merged (Or.inr fun mv nc rest hp_ => by
-        have hlt := hNoHdr mv nc rest hp_
-        rw [hrem_to] at hlt
-        exact hlt)
+    refine wp_jnz_of (fun h => Bool.noConfusion h) (fun _ => ?_)
+    have hm_merged : (bytes cnf_ptr cnfBytes ⋆ region work_base avail.toNat ⋆ R) m' := by
+      rw [hreg]
+      exact sep_ws_merge hm'
+    exact hFail m' hm_merged (Or.inr fun mv nc rest hp_ => by
+      have hlt := hNoHdr mv nc rest hp_
+      rw [hrem_to] at hlt
+      exact hlt)
   · intro hd dynArr j rest m' hsOk hm'
     rw [hrem_to] at hsOk hm'
-    c0_hfast_nogrp
-    · exact init_ws_tiers_ok hTiers hav3456 dynArr hsOk hm' hOk
-    · exact Bool.noConfusion hc
+    refine wp_jnz_of (fun _ => init_ws_tiers_ok hTiers hav3456 dynArr hsOk hm' hOk)
+      (fun h => Bool.noConfusion h)
 
 /-- Full-array WP soundness proof for `kissat_init_workspace` against
 `kissatInitWorkspaceFullSpec`. -/
@@ -360,23 +354,21 @@ public theorem kissat_init_workspace_full_wp (Γ : Env)
     ⟨cnfBytes, R, hcend, hcfit, hwfit, hm, hFail, hOk⟩
   refine kissat_init_workspace_wp_gen Γ hwfit hm (fun hlt => hFail m hm (Or.inl hlt))
     fun hav3456 hhp_to hrem_to hreg hsp => ?_
-  c0_hcall hInit
+  apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hInit
   refine ⟨cnfBytes, (region work_base 2304 ⋆ R), hcend, hcfit,
     by rw [hhp_to, hrem_to]; omega, by rw [hrem_to]; omega, hsp, ?_, ?_⟩
   · intro m' hm' hNoHdr
-    c0_hfast_nogrp
-    · exact Bool.noConfusion hc
-    · have hm_merged : (bytes cnf_ptr cnfBytes ⋆ region work_base avail.toNat ⋆ R) m' := by
-        rw [hreg]
-        exact sep_ws_merge hm'
-      exact hFail m' hm_merged (Or.inr fun mv nc rest hp_ => by
-        have hlt := hNoHdr mv nc rest hp_
-        rw [hrem_to] at hlt
-        exact hlt)
+    refine wp_jnz_of (fun h => Bool.noConfusion h) (fun _ => ?_)
+    have hm_merged : (bytes cnf_ptr cnfBytes ⋆ region work_base avail.toNat ⋆ R) m' := by
+      rw [hreg]
+      exact sep_ws_merge hm'
+    exact hFail m' hm_merged (Or.inr fun mv nc rest hp_ => by
+      have hlt := hNoHdr mv nc rest hp_
+      rw [hrem_to] at hlt
+      exact hlt)
   · intro hd dynArr j rest m' hsOk hm'
     rw [hrem_to] at hsOk hm'
-    c0_hfast_nogrp
-    · exact init_ws_tiers_full hTiers hav3456 dynArr hsOk hm' hOk
-    · exact Bool.noConfusion hc
+    refine wp_jnz_of (fun _ => init_ws_tiers_full hTiers hav3456 dynArr hsOk hm' hOk)
+      (fun h => Bool.noConfusion h)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Internal

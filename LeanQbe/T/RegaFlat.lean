@@ -351,7 +351,8 @@ def deferJnzNextFlat {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym)
 
 def deferLeaNextFlat {rs : List Ty} (I : Isa) (h : I.Hints) (vd' : Nat) (ve' : Trie Nat)
     (nv ip : Nat) (st1 : SymState I) {ts : List Ty} (op : Op VNat ts) (k : TFlat rs) : Bool :=
-  if !isLeaDeferCand I.gpr.deferShiftAlu I.gpr.selectNeg?.isSome op.code then false
+  if !isLeaDeferCand I.gpr.deferShiftAlu I.gpr.selectNeg?.isSome I.gpr.mulAdd?.isSome op.code
+  then false
   else
     match ts, k with
     | [_], .let_ (ts := ts2) op2 _ =>
@@ -364,7 +365,8 @@ def deferLeaNextFlat {rs : List Ty} (I : Isa) (h : I.Hints) (vd' : Nat) (ve' : T
           | some dsts2 =>
             ((tryLeaArith I stAfter op2'.code op2'.args dsts2).isSome ||
               (tryShiftCmpFuse I stAfter op2'.code op2'.args dsts2).isSome ||
-              (trySelectNeg I stAfter op2'.code op2'.args dsts2).isSome) &&
+              (trySelectNeg I stAfter op2'.code op2'.args dsts2).isSome ||
+              (tryMulAdd I stAfter op2'.code op2'.args dsts2).isSome) &&
               h.deferLea.getD ip false
           | none => false
         | none => false

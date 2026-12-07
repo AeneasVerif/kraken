@@ -8,12 +8,14 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Deps
 public import LeanQbe.T.Examples.Kissat.Spec.Substitute.kissat_substitute_eliminate_vars
 public import LeanQbe.T.Examples.Kissat.Src.Substitute
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_substitute_eliminate_vars`
@@ -38,6 +40,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Substitute
 open LeanQbe.T.Examples.Kissat.Src.Substitute
+open LeanQbe.T.Examples.Kissat.Proofs.Common hiding bv64_mul4_div4
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 private abbrev ElimRestShrink : List ArrayFieldTag :=

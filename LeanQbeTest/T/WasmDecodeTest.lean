@@ -1,11 +1,13 @@
 module
 
 import LeanQbe.T.Wasm.Decode
+import LeanQbe.T.Wasm.Pipeline
 import LeanQbe.T.Wasm.Safety
 import LeanQbe.T.Main
 import LeanQbe.T.MainLinkScc
 import LeanQbeTest.T.WasmCertKit
 meta import LeanQbe.T.Wasm.Decode
+meta import LeanQbe.T.Wasm.Pipeline
 meta import LeanQbe.T.Main
 meta import LeanQbe.T.MainLinkScc
 meta import LeanQbe.T.Module

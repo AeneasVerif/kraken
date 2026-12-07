@@ -55,6 +55,11 @@ meta initialize c0HeaderExt :
 meta def getC0Headers (env : Lean.Environment) : Std.HashMap String String :=
   c0HeaderExt.getState env
 
+/-- Transient per-module `LFn` cache mapping `<fn>_body` names to lowered `LFn` ASTs so
+`ProjectElab` can emit `c0_wf_of_denote` without kernel `toTFlat` reification (`0` `.olean` B). -/
+meta initialize c0LFnExt : EnvExtension (NameMap LFn) ←
+  registerEnvExtension (pure {})
+
 /-- Upstream provenance metadata captured from `#pragma c0_upstream`. -/
 meta structure Provenance : Type where
   loc : String
@@ -341,44 +346,38 @@ private meta structure LoopRecord where
   body : Stmt
 
 private meta partial def collectLoopRecords (body : Stmt) : List LoopRecord :=
-  let rec go (s : Stmt) (idx : Nat) : List LoopRecord × Nat :=
+  let rec go (s : Stmt) (acc : Array LoopRecord) (idx : Nat) : Array LoopRecord × Nat :=
     match s with
     | .whileStmt cond b =>
       let rec0 : LoopRecord :=
         { index := idx, kind := "while", cond := some cond, step := none, body := b }
-      let (inner, nextIdx) := go b (idx + 1)
-      (rec0 :: inner, nextIdx)
+      go b (acc.push rec0) (idx + 1)
     | .doWhileStmt b cond =>
       let rec0 : LoopRecord :=
         { index := idx, kind := "do-while", cond := some cond, step := none, body := b }
-      let (inner, nextIdx) := go b (idx + 1)
-      (rec0 :: inner, nextIdx)
+      go b (acc.push rec0) (idx + 1)
     | .forStmt _ cond? step? b =>
       let rec0 : LoopRecord :=
         { index := idx, kind := "for", cond := cond?, step := step?, body := b }
-      let (stepLoops, idx2) := match step? with | some st => go st (idx + 1) | none => ([], idx + 1)
-      let (bodyLoops, idx3) := go b idx2
-      (rec0 :: stepLoops ++ bodyLoops, idx3)
+      let acc1 := acc.push rec0
+      let (acc2, idx2) := match step? with
+        | some st => go st acc1 (idx + 1)
+        | none => (acc1, idx + 1)
+      go b acc2 idx2
     | .block stmts =>
-      stmts.foldl (fun (acc, curIdx) st =>
-        let (sub, nextIdx) := go st curIdx
-        (acc ++ sub, nextIdx)
-      ) ([], idx)
+      stmts.foldl (fun (curAcc, curIdx) st => go st curAcc curIdx) (acc, idx)
     | .ifStmt _ thn els? =>
-      let (thnLoops, idx2) := go thn idx
-      let (elsLoops, idx3) := match els? with | some els => go els idx2 | none => ([], idx2)
-      (thnLoops ++ elsLoops, idx3)
-    | .labelStmt _ st => go st idx
+      let (acc1, idx2) := go thn acc idx
+      match els? with
+      | some els => go els acc1 idx2
+      | none => (acc1, idx2)
+    | .labelStmt _ st => go st acc idx
     | .switchStmt _ arms =>
-      arms.foldl (fun (acc, curIdx) arm =>
-        let (sub, nextIdx) := arm.body.foldl (fun (aAcc, aIdx) st =>
-          let (subSt, nextIdxSt) := go st aIdx
-          (aAcc ++ subSt, nextIdxSt)
-        ) ([], curIdx)
-        (acc ++ sub, nextIdx)
-      ) ([], idx)
-    | _ => ([], idx)
-  (go body 0).1
+      arms.foldl (fun (curAcc, curIdx) arm =>
+        arm.body.foldl (fun (aAcc, aIdx) st => go st aAcc aIdx) (curAcc, curIdx)
+      ) (acc, idx)
+    | _ => (acc, idx)
+  (go body #[] 0).1.toList
 
 private meta def auditLoopRecord (lr : LoopRecord) (fd : FnDef) : LoopAudit :=
   let loopReason? := fd.boundedLoops.lookup lr.index
@@ -415,59 +414,60 @@ private meta def auditLoopRecord (lr : LoopRecord) (fd : FnDef) : LoopAudit :=
         s!"non-trivial loop lacking tick update, limit guard, or #pragma c0_bounded: '{condStr}'"
   { loopIndex := lr.index, loopKind := lr.kind, condStr, verdict }
 
-private meta partial def exprCallees : Expr → List String
-  | .call fn args => fn :: args.flatMap exprCallees
-  | .unary _ e | .cast _ e | .sizeofExpr e | .field e _ | .arrow e _ => exprCallees e
-  | .binary _ l r => exprCallees l ++ exprCallees r
-  | .ternary c t e => exprCallees c ++ exprCallees t ++ exprCallees e
-  | .index a i => exprCallees a ++ exprCallees i
-  | _ => []
+private meta partial def collectExprCallees (acc : Array String) : Expr → Array String
+  | .call fn args => args.foldl collectExprCallees (acc.push fn)
+  | .unary _ e | .cast _ e | .sizeofExpr e | .field e _ | .arrow e _ => collectExprCallees acc e
+  | .binary _ l r => collectExprCallees (collectExprCallees acc l) r
+  | .ternary c t e => collectExprCallees (collectExprCallees (collectExprCallees acc c) t) e
+  | .index a i => collectExprCallees (collectExprCallees acc a) i
+  | _ => acc
 
-private meta partial def stmtCallees : Stmt → List String
-  | .callStmt _ fn args => fn :: args.flatMap exprCallees
-  | .assign _ _ rhs => exprCallees rhs
-  | .ifStmt c thn els? => exprCallees c ++ stmtCallees thn ++ (els?.map stmtCallees |>.getD [])
-  | .whileStmt c b => exprCallees c ++ stmtCallees b
-  | .doWhileStmt b c => stmtCallees b ++ exprCallees c
+private meta partial def collectStmtCallees (acc : Array String) : Stmt → Array String
+  | .callStmt _ fn args => args.foldl collectExprCallees (acc.push fn)
+  | .assign _ _ rhs => collectExprCallees acc rhs
+  | .ifStmt c thn els? =>
+    let a1 := collectStmtCallees (collectExprCallees acc c) thn
+    match els? with | some els => collectStmtCallees a1 els | none => a1
+  | .whileStmt c b => collectStmtCallees (collectExprCallees acc c) b
+  | .doWhileStmt b c => collectExprCallees (collectStmtCallees acc b) c
   | .forStmt init? cond? step? b =>
-    (init?.map stmtCallees |>.getD []) ++
-    (cond?.map exprCallees |>.getD []) ++
-    (step?.map stmtCallees |>.getD []) ++
-    stmtCallees b
+    let a1 := match init? with | some s => collectStmtCallees acc s | none => acc
+    let a2 := match cond? with | some c => collectExprCallees a1 c | none => a1
+    let a3 := match step? with | some s => collectStmtCallees a2 s | none => a2
+    collectStmtCallees a3 b
   | .switchStmt c arms =>
-    exprCallees c ++ arms.flatMap (fun a => a.body.flatMap stmtCallees)
-  | .block stmts => stmts.flatMap stmtCallees
-  | .labelStmt _ s => stmtCallees s
-  | .retStmt es => es.flatMap exprCallees
-  | .assumeStmt c | .checkStmt c _ | .assertStmt c _ => exprCallees c
-  | _ => []
+    arms.foldl (fun a arm => arm.body.foldl collectStmtCallees a) (collectExprCallees acc c)
+  | .block stmts => stmts.foldl collectStmtCallees acc
+  | .labelStmt _ s => collectStmtCallees acc s
+  | .retStmt es => es.foldl collectExprCallees acc
+  | .assumeStmt c | .checkStmt c _ | .assertStmt c _ => collectExprCallees acc c
+  | _ => acc
 
 private meta def fnCallees (fd : FnDef) : List String := Id.run do
-  let raw := fd.body.flatMap stmtCallees
+  let raw := fd.body.foldl collectStmtCallees #[]
   let mut seen : Std.HashSet String := {}
-  let mut out : List String := []
+  let mut out : Array String := #[]
   for c in raw do
     if !seen.contains c then
       seen := seen.insert c
-      out := out ++ [c]
-  return out
+      out := out.push c
+  return out.toList
 
-private meta partial def computeReachable (start : String)
-    (callMap : Std.HashMap String (List String)) : List String :=
-  let rec bfs (work : List String) (visited : Std.HashSet String) (acc : List String) :
-      List String :=
-    match work with
-    | [] => acc
-    | cur :: rest =>
-      let callees := callMap.get? cur |>.getD []
-      let (nextWork, newVisited, newAcc) :=
-        callees.foldl (fun (w, v, a) callee =>
-          if !v.contains callee then
-            (w ++ [callee], v.insert callee, a ++ [callee])
-          else (w, v, a)
-        ) (rest, visited, acc)
-      bfs nextWork newVisited newAcc
-  bfs [start] (Std.HashSet.emptyWithCapacity.insert start) []
+private meta def computeReachable (start : String)
+    (callMap : Std.HashMap String (List String)) : List String := Id.run do
+  let mut queue : Array String := #[start]
+  let mut head : Nat := 0
+  let mut visited : Std.HashSet String := Std.HashSet.emptyWithCapacity.insert start
+  let mut out : Array String := #[]
+  while h : head < queue.size do
+    let cur := queue[head]
+    head := head + 1
+    for callee in callMap.get? cur |>.getD [] do
+      if !visited.contains callee then
+        visited := visited.insert callee
+        queue := queue.push callee
+        out := out.push callee
+  return out.toList
 
 /-- Audit a single parsed C0 function definition against a whole-module context. -/
 meta def auditFunction (fd : FnDef) (callMap : Std.HashMap String (List String))
@@ -505,18 +505,18 @@ meta def auditTranslationUnit (tu : TranslationUnit) (modName : String := "c0_mo
     if hasModExt && !hasModFid then .extension
     else if hasModFid && !hasModExt then .fidelity
     else .unannotated
-  let mut fnDefs : List FnDef := []
+  let mut fnDefs : Array FnDef := #[]
   let mut callMap : Std.HashMap String (List String) := {}
   let mut tagMap : Std.HashMap String FnTag := {}
   for d in tu.decls do
     if let .fnDef fd := d then
-      fnDefs := fnDefs ++ [fd]
+      fnDefs := fnDefs.push fd
       callMap := callMap.insert fd.name (fnCallees fd)
       let tag := if fd.isExtension then .extension
         else if fd.isFidelity then .fidelity
         else defaultTag
       tagMap := tagMap.insert fd.name tag
-  let fnReports := fnDefs.map (fun fd => auditFunction fd callMap tagMap defaultTag)
+  let fnReports := (fnDefs.map (fun fd => auditFunction fd callMap tagMap defaultTag)).toList
   let passedFns := (fnReports.filter (fun r => r.isFidelityClean && !r.hasLoopViolations)).length
   let hasViolations := passedFns < fnReports.length
   return {
@@ -819,13 +819,16 @@ meta def lFnToLeanExprM (lfn : LFn) : MetaM (Lean.Expr × Lean.Expr × Lean.Expr
 
 /-! ## Acyclicity Check for Lowered Modules -/
 
-meta partial def lExprCalls : LExpr → List Sym
-  | .let_ _ _ k | .load _ _ _ k | .store _ _ _ k => lExprCalls k
-  | .call f _ _ _ _ k => f :: lExprCalls k
-  | .jnz _ t e => lExprCalls t ++ lExprCalls e
-  | .jump _ _ _ | .ret _ _ | .exit _ _ _ | .hlt => []
+private meta partial def collectLExprCalls (acc : Array Sym) : LExpr → Array Sym
+  | .let_ _ _ k | .load _ _ _ k | .store _ _ _ k => collectLExprCalls acc k
+  | .call f _ _ _ _ k => collectLExprCalls (acc.push f) k
+  | .jnz _ t e => collectLExprCalls (collectLExprCalls acc t) e
+  | .jump _ _ _ | .ret _ _ | .exit _ _ _ | .hlt => acc
   | .group blocks k =>
-    (blocks.foldl (fun acc (_, _, b) => acc ++ lExprCalls b) []) ++ lExprCalls k
+    collectLExprCalls (blocks.foldl (fun a (_, _, b) => collectLExprCalls a b) acc) k
+
+meta def lExprCalls (e : LExpr) : List Sym :=
+  (collectLExprCalls #[] e).toList
 
 meta def checkLModuleAcyclic (m : LModule) : Except String Unit := do
   let mut definedSoFar : Std.HashSet String := {}
@@ -888,10 +891,12 @@ meta def elabC0Module (modPrefix? : Option Name) (src : String) (exits : List Sy
   for tbl in tblList do
     elabConstTableDecls ns tbl forceExpose hasWp
   let modAudit := auditTranslationUnit tu (modPrefix?.map (·.toString) |>.getD "anon_module")
+  let fnAuditMap : Std.HashMap String FnAuditReport :=
+    modAudit.fnReports.foldl (fun m r => m.insert r.fnName r) {}
   if emitWf && !env.contains `LeanQbe.T.Func.wf_of_reify then
     throwError
       "elabC0Module (emitWf := true): import LeanQbe.T.FlatLemmas (or LeanQbe.T.Frontend.C0)"
-  let mut fnConstNames : List Name := []
+  let mut fnConstNames : Array Name := #[]
   for lfn in lmod.fns do
     let leanName := ns ++ Name.mkSimple lfn.name
     let bodyName := ns ++ Name.mkSimple (lfn.name ++ "_body")
@@ -899,6 +904,7 @@ meta def elabC0Module (modPrefix? : Option Name) (src : String) (exits : List Sy
     -- Define `<lfn.name>_body : Func as rs` first so `<lfn.name> : Fn` references it cleanly
     let funcTy := mkApp2 (Lean.mkConst ``LeanQbe.T.Func) asExpr rsExpr
     liftCoreM <| addExposedDecl bodyName funcTy funcExpr forceExpose
+    modifyEnv fun env => c0LFnExt.modifyState env (·.insert bodyName lfn)
     let fnExpr := mkApp4 (Lean.mkConst ``LeanQbe.T.Fn.mk)
       (mkStrLit lfn.name) asExpr rsExpr (Lean.mkConst bodyName)
     liftCoreM <| addExposedDecl leanName (Lean.mkConst ``LeanQbe.T.Fn) fnExpr forceExpose
@@ -916,18 +922,18 @@ meta def elabC0Module (modPrefix? : Option Name) (src : String) (exits : List Sy
       modifyEnv fun env =>
         let env := c0ShapeExt.addEntry env (leanName, lfn.shape)
         c0ShapeExt.addEntry env (bodyName, lfn.shape)
-    if let some fnRep := modAudit.fnReports.find? (·.fnName == lfn.name) then
+    if let some fnRep := fnAuditMap.get? lfn.name then
       modifyEnv fun env =>
         let env := c0AuditExt.addEntry env (leanName, .fn fnRep)
         c0AuditExt.addEntry env (bodyName, .fn fnRep)
-    fnConstNames := fnConstNames ++ [leanName]
+    fnConstNames := fnConstNames.push leanName
   if let some pfx := modPrefix? then
     let modLeanName := ns ++ pfx
     modifyEnv fun env => c0AuditExt.addEntry env (modLeanName, .mod modAudit)
     let fnType := Lean.mkConst ``LeanQbe.T.Fn
     let fnsName := ns ++ Name.mkSimple (pfx.toString ++ "_fns")
     let fnsTy := mkApp (Lean.mkConst ``List [.one]) fnType
-    let fnsVal := listLit fnType (fnConstNames.map Lean.mkConst) .one
+    let fnsVal := listLit fnType (fnConstNames.toList.map Lean.mkConst) .one
     liftCoreM <| addExposedDecl fnsName fnsTy fnsVal forceExpose
     if emitModule then
       let modName := ns ++ Name.mkSimple (pfx.toString ++ "_module")
@@ -960,7 +966,7 @@ meta def elabC0ExportConsts (srcOrHdr : String) (forceExpose : Bool := false) :
     | .ok lenv => pure lenv
     | .error err => throwError err
   let mut enumConsts : Std.HashMap String Int := {}
-  let mut enumOrder : List (String × Int) := []
+  let mut enumOrder : Array (String × Int) := #[]
   let mut tuTypedefs : Std.HashSet String := {}
   let mut tuStructs : Std.HashSet String := {}
   let mut tuUnions : Std.HashSet String := {}
@@ -969,7 +975,7 @@ meta def elabC0ExportConsts (srcOrHdr : String) (forceExpose : Bool := false) :
     | .enumConsts items =>
       for (nm, v) in items do
         enumConsts := enumConsts.insert nm v
-        enumOrder := enumOrder ++ [(nm, v)]
+        enumOrder := enumOrder.push (nm, v)
     | .typedef nm _ => tuTypedefs := tuTypedefs.insert nm
     | .structDef sd =>
       if sd.isUnion then tuUnions := tuUnions.insert sd.name
@@ -1011,13 +1017,13 @@ meta def elabC0ExportConsts (srcOrHdr : String) (forceExpose : Bool := false) :
 syntax c0DeclOpt := ident " := " ident
 syntax c0DeclOpts := "(" sepBy1(c0DeclOpt, ",") ")"
 
-private structure C0DeclOptsCfg where
+meta structure C0DeclOptsCfg where
   emitWf : Bool := false
   pruneInline : Bool := false
   flattenElseIf : Bool := false
   balancedSwitch : Bool := true
 
-private meta def parseC0DeclOpts (opts? : Option (TSyntax ``c0DeclOpts)) :
+meta def parseC0DeclOpts (opts? : Option (TSyntax ``c0DeclOpts)) :
     CommandElabM C0DeclOptsCfg := do
   let some opts := opts? | return {}
   let mut cfg : C0DeclOptsCfg := {}

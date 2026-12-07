@@ -8,19 +8,14 @@ public import LeanQbe.T.Examples.Kissat.Src.Sweep
 public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_simulate
 public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_solve
 public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_refine_signatures
-public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_flip_round
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Mem
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.SimHelpers
-import LeanQbe.T.Logic.C0HeadStep
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.ControlComb
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_sweep_simulate`
@@ -35,9 +30,8 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Sweep
 
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0HeadStep
-open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open LeanQbe.T.FC LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.FC LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -77,8 +71,7 @@ private theorem sim_tailEq_trans {L : KittenLayout} {ks0 ks1 ks2 : KittenState}
 public theorem kissat_sweep_simulate_wp (Γ : Env)
     (hMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec)
     (hSolve : Γ.Has "kissat_sweep_solve" sweepSolveSpec)
-    (hSig : Γ.Has "kissat_sweep_refine_signatures" sweepRefineSigSpec)
-    (_hFlip : Γ.Has "kissat_sweep_flip_round" sweepFlipRoundSpec) :
+    (hSig : Γ.Has "kissat_sweep_refine_signatures" sweepRefineSigSpec) :
     ∀ args m Q X, sweepSimSpec args m Q X →
       Func.wp Γ kissat_sweep_simulate_body args m Q X := by
   rintro ⟨hp, nv, tick_lim, ⟨⟩⟩ m Q X
@@ -103,7 +96,7 @@ public theorem kissat_sweep_simulate_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hMaxV
+      apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hMaxV
       dsimp only [kittenMaxVarsSpec]
       sym =>
         fsteps_nogrp
@@ -236,7 +229,7 @@ public theorem kissat_sweep_simulate_wp (Γ : Env)
                             dsimp only at hj1
                             rcases hj1 with ⟨hscr1_len, hpre1, hof1, hm1_arr⟩
                             let scr1 := vs.scratch_buf.take L.k6Base ++ kittenToSlab ks1
-                            c0_hcall hSolve
+                            apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hSolve
                             refine ⟨h, vs.glue_used, scr1, P,
                               array (t := i32) h.work_stk1 vs.work_stk1 ⋆
                                 array (t := i64) h.sim_sig sig ⋆ R,
@@ -322,7 +315,7 @@ public theorem kissat_sweep_simulate_wp (Γ : Env)
                                     Nat.le_trans hcone2.nv_le_cv
                                       (Nat.le_trans hcv_le
                                         (Nat.le_mul_of_pos_left _ (by decide)))
-                                  c0_hcall hSig
+                                  apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hSig
                                   refine ⟨h.set_fuel fuel',
                                     { vs with
                                       sim_sig := sig

@@ -10,6 +10,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.Arith
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Shared FrameCalc Helpers for `Proofs.Gates` (`Proofs.Gates.Basic`)
@@ -29,6 +30,7 @@ open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Gates
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Pure BitVec, Nat, and List Helpers -/
 
@@ -37,17 +39,6 @@ public theorem getElem_congr {α : Type} {xs : List α} {i j : Nat} (h : i = j)
   subst h; rfl
 
 public theorem zext32_toNat (x : BitVec 32) : (x.setWidth 64).toNat = x.toNat := by grind
-
-public theorem bv64_mul4_div4 {k : BitVec 64} (hk : k.toNat < 2 ^ 62) :
-    (k * 4#64).toNat / 4 = k.toNat := by grind
-
-public theorem nat_xor1_div2 (l : Nat) : (l ^^^ 1) / 2 = l / 2 := by
-  apply Nat.eq_of_testBit_eq
-  intro i
-  rw [show (2 : Nat) = 2 ^ 1 from rfl, Nat.testBit_div_two_pow, Nat.testBit_div_two_pow,
-    Nat.testBit_xor]
-  have h1 : Nat.testBit 1 (i + 1) = false := by rw [Nat.testBit_succ]; simp
-  rw [h1, Bool.xor_false]
 
 public theorem bv32_xor1_lt {nv : Nat} (l : BitVec 32) (hl : l.toNat < 2 * nv) :
     (l ^^^ 1#32).toNat = l.toNat ^^^ 1 ∧ (l ^^^ 1#32).toNat < 2 * nv := by

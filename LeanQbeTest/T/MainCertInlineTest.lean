@@ -8,8 +8,8 @@ import LeanQbe.T.BenchmarkCertKit
 import LeanQbeTest.T.Common.Fixtures
 import Std.Sat.CNF
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.MainCertElab
-import LeanQbe.T.MainCertFlatElab
+import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.MainCertInline
 meta import LeanQbe.T.Amd64.Targ
@@ -69,13 +69,13 @@ theorem inlSrcMod_legalSig : LegalSigAll x64LegalTarget inlSrcMod.fns :=
 def slice1Mod : Module := { fns := inlModB5.fns.take 2 }
 def slice2Mod : Module := { fns := inlModB5.fns.drop 2 }
 
-compile_linked_chunks! certB5Slice1
-  x64Target x64Layout x64LegalTarget x64LabelClean slice1Mod 1 (flat := true)
+linked_seg_cert! certB5Slice1
+  x64Target x64Layout x64LegalTarget x64LabelClean slice1Mod
+  (hints := live) (chunkSize := 1) (compileExt := true)
 
-eval_prefix_ext! extB5Slice1 x64Target x64LegalTarget (inlModB5.fns.take 2) (flat := true)
-
-compile_linked_chunks! certB5Slice2
-  x64Target x64Layout x64LegalTarget x64LabelClean slice2Mod 1 (ext := extB5Slice1) (flat := true)
+linked_seg_cert! certB5Slice2
+  x64Target x64Layout x64LegalTarget x64LabelClean slice2Mod
+  (hints := live) (ext := certB5Slice1.exportedExt) (chunkSize := 1)
 
 noncomputable def certB5Mat :
     LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean inlModB5 [] [] 0 2048 :=
@@ -88,8 +88,8 @@ noncomputable def certB5 :
       (inlSrcMod.optInlinePolicy InlinePolicy.b5) [] [] 0 2048 :=
   certB5Mat.castModule inlModB5.eq
 
-compile_linked_chunks! cert40Mat
-  x64Target x64Layout x64LegalTarget x64LabelClean inlMod40 2 (flat := true)
+linked_seg_cert! cert40Mat
+  x64Target x64Layout x64LegalTarget x64LabelClean inlMod40 (hints := live) (chunkSize := 2)
 
 noncomputable def cert40 :
     LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean

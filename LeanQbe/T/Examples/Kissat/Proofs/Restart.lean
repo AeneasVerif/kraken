@@ -145,7 +145,7 @@ public theorem cert : SegCert deps Src.Restart.fns Spec.Restart.specs := by
     hBt.has (e := ⟨"kissat_backtrack", [i64, i64], [], backtrackSpec, true⟩)
       (by simp) backtrackSpec_xfree
   exact
-    ⟨ SpecEntry.Impl.of (kissat_restarting_wp Γ hSub hMul hLog hTo)
+    ⟨ SpecEntry.Impl.of (kissat_restarting_wp Γ hSub hMul hIlog)
     , SpecEntry.Impl.of (kissat_restart_wp Γ hRandLvl hNextDec hBack)
     , SpecEntry.Impl.of (kissat_switch_search_mode_wp Γ hWm4Get hWm4Set hHeapUp hHeapDown
         hHeapPush hNlog hTo hSync hEmaSwap hDrInit hIlog hGet64 hSet64 hLog hMul)

@@ -108,7 +108,7 @@ def x64NegCond : CondCode → CondCode
   | .l => .ge | .ge => .l
   | .le => .g | .g => .le
 
-theorem x64NegCond_interp (cc : CondCode) (st : StatusFlags) :
+@[grind =] theorem x64NegCond_interp (cc : CondCode) (st : StatusFlags) :
     (x64NegCond cc).interp st = !cc.interp st := by
   rcases st with ⟨cf, pf, af, zf, sf, of⟩
   cases cc <;> cases cf <;> cases pf <;> cases zf <;> cases sf <;> cases of <;> rfl
@@ -154,6 +154,10 @@ def hostLabel (h : Host) (l : Label) : Int64 :=
   prog h := @Host.prog h
   addrOf h k := @Host.addrOf h k
   labelAddr := hostLabel
+  addrBits a := a.toBitVec
+  ofBits bv := Int64.ofBitVec bv
+  addrBits_ofBits bv := Int64.toBitVec_ofBitVec bv
+  ofBits_addrBits _ := Int64.ofBitVec_toBitVec _
   step := hostStep
 
 private theorem flag_bit_clear {m clob : FlagMask} {b : Nat}
@@ -230,23 +234,24 @@ attribute [t_step_simp] Directive.interp Instr.interp Operation.interp Operand.i
   ShiftCountExpr.interpMasked Effects.All MachineData.set MachineData.setReg
   Reg64s.get_low32 Reg64s.set_low32
 
-attribute [grind =] Reg64s.get64_set64
+attribute [grind =] Reg64s.get64_set64 Reg64s.get64_set64_same Reg64s.get64_set64_of_ne
+  Reg64s.get_low32 Reg64s.set_low32 Reg64s.set64_set64_same
 
-@[t_step_simp]
+@[t_step_simp, grind =]
 theorem get_q (regs : Reg64s) (r : Reg64) : regs.get (q r) = regs.get64 r :=
   Reg64s.get_low64 ..
 
-@[t_step_simp]
+@[t_step_simp, grind =]
 theorem set_q (regs : Reg64s) (r : Reg64) (v : BitVec 64) : regs.set (q r) v = regs.set64 r v :=
   rfl
 
-@[t_step_simp]
+@[t_step_simp, grind =]
 theorem get_b8 (regs : Reg64s) (r : Reg64) : regs.get (b8 r) = (regs.get64 r).setWidth 8 := by
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
   simp [Reg64s.get, BitVec.take, BitVec.drop, Reg.base, Reg.offset, hi]
 
-@[t_step_simp]
+@[t_step_simp, grind =]
 theorem get_h16 (regs : Reg64s) (r : Reg64) : regs.get (h16 r) = (regs.get64 r).setWidth 16 := by
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
@@ -269,11 +274,7 @@ theorem atSIB_interp [Labels] (regs : Reg64s) (rb ri : Reg64) (sc : AddrScale)
     BitVec.setWidth_eq, Width.bits]
   rw [BitVec.ofInt_add, BitVec.ofInt_add, BitVec.ofInt_mul]
   simp only [BitVec.ofInt_toInt, BitVec.ofInt_natCast]
-  congr 1
-  · congr 1
-    cases sc <;> apply BitVec.eq_of_toNat_eq <;>
-      simp [scaleWidth, AddrScale.shift, Width.bytes, BitVec.toNat_mul,
-        BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
-  · rw [← Int64.toInt_toBitVec, BitVec.ofInt_toInt]
+  rw [← Int64.toInt_toBitVec, BitVec.ofInt_toInt]
+  cases sc <;> simp [scaleWidth, AddrScale.shift, Width.bytes] <;> bv_omega
 
 end LeanQbe.T.Amd64

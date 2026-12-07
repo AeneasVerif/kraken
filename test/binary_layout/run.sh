@@ -3,35 +3,39 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
+# shellcheck source=scripts/common.sh
+source "$ROOT/scripts/common.sh"
 
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/leanqbe-binlayout.XXXXXX")"
 ARISC_SO="/tmp/libarisca_scale.so"
 trap 'rm -rf "$TMP_DIR" "$ARISC_SO"' EXIT
 
-RUN_SCOPE=(
-  systemd-run --user --scope --slice=leanqbe-builds.slice
-  -p MemoryMax=24G -p OOMPolicy=kill
-  env LAKE_JOBS=4 LEAN_NUM_THREADS=4
+RUN_SCOPE=()
+build_cgroup_cmd RUN_SCOPE 24G "" leanqbe-builds.slice -- \
+  env LAKE_JOBS=4 LEAN_NUM_THREADS=4 \
   LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true
-)
 
 echo "[1/6] Building BinaryLayout, MainCertBinaryHost, UnionFind, and AriscaCert..."
-timeout 300 "${RUN_SCOPE[@]}" lake build --wfail \
-  LeanQbe.T.BinaryLayout \
-  LeanQbe.T.BinaryLayoutElab \
-  LeanQbe.T.Amd64.BinaryLayout \
-  LeanQbe.T.Arm64.BinaryLayout \
-  LeanQbe.T.MainCertBinaryHost \
-  LeanQbe.T.Driver \
-  LeanQbe.T.Amd64.UnionFind \
-  LeanQbe.T.Arm64.UnionFind \
-  LeanQbe.T.Amd64.PrintATTAlign \
-  LeanQbe.T.Amd64.Isa \
-  LeanQbe.T.Amd64.AriscaCert \
-  LeanQbe.T.Examples.Arisca.Src.Module \
-  Kraken.X64.PrintATT \
-  Kraken.AArch64.Print \
-  LeanQbeTest.T.BinaryLayoutTest
+if [ "${SKIP_BUILD:-0}" != "1" ]; then
+  timeout 300 "${RUN_SCOPE[@]}" lake build --wfail \
+    LeanQbe.T.BinaryLayout \
+    LeanQbe.T.BinaryLayoutElab \
+    LeanQbe.T.Amd64.BinaryLayout \
+    LeanQbe.T.Arm64.BinaryLayout \
+    LeanQbe.T.MainCertBinaryHost \
+    LeanQbe.T.Driver \
+    LeanQbe.T.Amd64.UnionFind \
+    LeanQbe.T.Arm64.UnionFind \
+    LeanQbe.T.Amd64.PrintATTAlign \
+    LeanQbe.T.Amd64.Isa \
+    LeanQbe.T.Amd64.AriscaCert \
+    LeanQbe.T.Examples.Arisca.Src.Module \
+    Kraken.X64.PrintATT \
+    Kraken.AArch64.Print \
+    LeanQbeTest.T.BinaryLayoutTest
+else
+  echo "SKIP_BUILD=1: skipping lake build BinaryLayout targets"
+fi
 
 echo "[2/6] Emitting x86-64 (plain + toATTAligned), AArch64, and ARiSCA assembly..."
 cat > "$TMP_DIR/emit.lean" <<EOF
@@ -119,7 +123,12 @@ bad_call_fn:
 EOF
 cc -shared -fPIC -o "$TMP_DIR/libcall_pad_neg.so" "$TMP_DIR/call_pad_neg.s"
 
-if ! llvm-objdump -d -j .text "$TMP_DIR/libuf_x64_aligned.so" | \
+OBJDUMP_BIN="$(command -v llvm-objdump || command -v objdump || true)"
+if [ -z "$OBJDUMP_BIN" ]; then
+  echo "FAIL: neither llvm-objdump nor objdump found" >&2
+  exit 1
+fi
+if ! "$OBJDUMP_BIN" -d -j .text "$TMP_DIR/libuf_x64_aligned.so" | \
     grep -A 40 '<find>:' | grep -qE 'nop|int3'; then
   echo "FAIL: expected interior padding nop inside toATTAligned UnionFind.find" >&2
   exit 1

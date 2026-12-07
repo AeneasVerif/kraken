@@ -515,4 +515,61 @@ public theorem trimAscii_of_no_ws {s : String} (h : ∀ c ∈ s.toList, isAsciiW
       have hr : isAsciiWs r = false := h r (hcs ▸ hr_mem)
       rw [dropLeadingWs_of_hd hr, ← hrev, List.reverse_reverse, ← hcs, String.ofList_toList]
 
+public theorem splitOnChar_joinWith (sep : Char) :
+    ∀ (parts : List String), parts ≠ [] → (∀ p ∈ parts, sep ∉ p.toList) →
+      splitOnChar sep (joinWith (String.ofList [sep]) parts) = parts
+  | [], hne, _ => False.elim (hne rfl)
+  | [p], _, hp => by
+    unfold joinWith splitOnChar
+    rw [splitOnChar_go_nil sep p.toList (hp p List.mem_cons_self), String.ofList_toList]
+  | p :: q :: rest, _, hp => by
+    have hp0 : sep ∉ p.toList := hp p List.mem_cons_self
+    have hrest : ∀ x ∈ q :: rest, sep ∉ x.toList :=
+      fun x hx => hp x (List.mem_cons_of_mem p hx)
+    have ih := splitOnChar_joinWith sep (q :: rest) (by simp) hrest
+    unfold joinWith
+    unfold splitOnChar at ih ⊢
+    rw [String.toList_append, String.toList_append, String.toList_ofList,
+        List.append_assoc, List.singleton_append]
+    rw [splitOnChar_go_cons_sep sep p.toList _ hp0, String.ofList_toList]
+    exact congrArg (p :: ·) ih
+
+@[expose] public def FirstNotWs : List Char → Prop
+  | [] => True
+  | c :: _ => isAsciiWs c = false
+
+@[expose] public def FirstNotWsNe : List Char → Prop
+  | [] => False
+  | c :: _ => isAsciiWs c = false
+
+public theorem firstNotWs_of_ne {xs : List Char} (h : FirstNotWsNe xs) : FirstNotWs xs := by
+  cases xs with
+  | nil => exact False.elim h
+  | cons _ _ => exact h
+
+public theorem trimAscii_of_ends {s : String}
+    (hhead : FirstNotWs s.toList) (hlast : FirstNotWs s.toList.reverse) :
+    trimAscii s = s := by
+  unfold trimAscii dropTrailingWs
+  have h1 : dropLeadingWs s.toList = s.toList := by
+    cases hl : s.toList with
+    | nil => rfl
+    | cons c cs =>
+      rw [hl] at hhead
+      exact dropLeadingWs_of_hd hhead
+  rw [h1]
+  cases hr : s.toList.reverse with
+  | nil => simp [dropLeadingWs, ← hr, List.reverse_reverse, String.ofList_toList]
+  | cons c cs =>
+    rw [hr] at hlast
+    rw [dropLeadingWs_of_hd hlast, ← hr, List.reverse_reverse, String.ofList_toList]
+
+public theorem trimAscii_space_prepend (s : String) :
+    trimAscii (" " ++ s) = trimAscii s := by
+  unfold trimAscii dropTrailingWs
+  rw [String.toList_append]
+  have hsp : (" " : String).toList = [' '] := by decide
+  rw [hsp, List.singleton_append]
+  simp [dropLeadingWs, isAsciiWs]
+
 end LeanQbe.T.Examples.Xed.Spec.Lex

@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Vibesat.DetReloc.Placement
 public import LeanQbe.T.Examples.Kissat.DetReloc.BoundaryHelpers
-public import LeanQbe.T.Wasm.BulkSafety
+public import LeanQbe.T.Wasm.Contract
 import Kraken.Mem
 import Kraken.Separation
 import LeanQbe.T.FlatLemmas
@@ -42,10 +42,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Internal
 open LeanQbe.T.Examples.Kissat.DetReloc
 
 @[expose] public section
-
-private theorem bv64_add_ofNat_assoc_bl (b : BitVec 64) (m n : Nat) :
-    (b + BitVec.ofNat 64 m) + BitVec.ofNat 64 n = b + BitVec.ofNat 64 (m + n) := by
-  rw [BitVec.add_assoc, ← BitVec.ofNat_add]
 
 private theorem vibesat_totalRegionSize_ge (ρ : Placement) :
     totalRegionSize kissatRelocCfg ρ ≤ totalRegionSize vibesatRelocCfg ρ := by
@@ -274,13 +270,13 @@ theorem memRel_vibesat_project012 {ρ₁ ρ₂ : Placement}
       have hsz_bd := hvp.valid₁.structSize 1 (by decide) fullM6HdrDesc rfl
       have hl1' : loadVal m₁ i64 (ρ₁.base 1 + BitVec.ofNat 64 (8 * q)) = some v₁ :=
         loadVal_of_filter_agree (fun k hk => by
-          rw [bv64_add_ofNat_assoc_bl, get?_filter_eq,
+          rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, get?_filter_eq,
             inDom012B_of_inRegion012 hvp.valid₁ (by decide)
               (by dsimp [fullM6HdrDesc] at hbd hsz_bd; omega)]
           simp) hl1
       have hl2' : loadVal m₂ i64 (ρ₂.base 1 + BitVec.ofNat 64 (8 * q)) = some v₂ :=
         loadVal_of_filter_agree (fun k hk => by
-          rw [bv64_add_ofNat_assoc_bl, get?_filter_eq,
+          rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, get?_filter_eq,
             inDom012B_of_inRegion012 hvp.valid₂ (by decide)
               (by dsimp [fullM6HdrDesc] at hbd hsz_bd; omega)]
           simp) hl2
@@ -448,13 +444,13 @@ theorem memRel_vibesat_unproject {ρ₁ ρ₂ : Placement}
           have hsz_bd := hvp.valid₁.structSize 1 (by decide) fullM6HdrDesc rfl
           have hl1' : loadVal rf1_0 i64 (ρ₁.base 1 + BitVec.ofNat 64 (8 * q)) = some v₁ :=
             loadVal_of_filter_agree (fun k hk => by
-              rw [bv64_add_ofNat_assoc_bl, hu_get,
+              rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, hu_get,
                 h1_out _ (inDom012B_of_inRegion012 hvp.valid₁ (by decide)
                   (by dsimp [fullM6HdrDesc] at hbd hsz_bd; omega)),
                 Option.none_or]) hl1
           have hl2' : loadVal rf2_0 i64 (ρ₂.base 1 + BitVec.ofNat 64 (8 * q)) = some v₂ :=
             loadVal_of_filter_agree (fun k hk => by
-              rw [bv64_add_ofNat_assoc_bl, hu_get,
+              rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, hu_get,
                 h2_out _ (inDom012B_of_inRegion012 hvp.valid₂ (by decide)
                   (by dsimp [fullM6HdrDesc] at hbd hsz_bd; omega)),
                 Option.none_or]) hl2
@@ -483,14 +479,14 @@ theorem memRel_vibesat_unproject {ρ₁ ρ₂ : Placement}
               have hlt4 : 8 * q + k < ρ₁.size 4 := by omega
               have hfa := inDom012B_false_of_inRegion34 hvp.valid₁ (r := 4) (by decide)
                 (by decide) hlt4
-              rw [bv64_add_ofNat_assoc_bl, hu_get, h1_in _ hfa, Option.or_none]
+              rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, hu_get, h1_in _ hfa, Option.or_none]
               dsimp only [m1_34]; rw [get?_filter_eq, hfa]; simp) hl1
           have hl2' : loadVal m₂ i64 (ρ₂.base 4 + BitVec.ofNat 64 (8 * q)) = some v₂ :=
             loadVal_of_filter_agree (fun k hk => by
               have hlt4 : 8 * q + k < ρ₂.size 4 := by omega
               have hfa := inDom012B_false_of_inRegion34 hvp.valid₂ (r := 4) (by decide)
                 (by decide) hlt4
-              rw [bv64_add_ofNat_assoc_bl, hu_get, h2_in _ hfa, Option.or_none]
+              rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, hu_get, h2_in _ hfa, Option.or_none]
               dsimp only [m2_34]; rw [get?_filter_eq, hfa]; simp) hl2
           exact hm.ptrSlots 4 hr vmCtxDesc rfl q hq v₁ v₂ hl1' hl2'
       fieldRanges₁ := fun r hr sd hsd fr hfr => by
@@ -1114,7 +1110,7 @@ private theorem memRel_erase_vibesat34 {ρ₁ ρ₂ : Placement}
         (r' = r ∧ off ≤ off' ∧ off' < off + bs.length) := by
     intro ρ hV bs hsz_r r' hr' off' hoff'
     rw [mem_At_iff]; constructor
-    · rintro ⟨i, hi, heq⟩; rw [bv64_add_ofNat_assoc_bl] at heq
+    · rintro ⟨i, hi, heq⟩; rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc] at heq
       by_cases hreq : r' = r
       · subst hreq; have hinj := hV.add_ofNat_inj hr' (by omega) (by omega) heq
         exact ⟨rfl, by omega, by omega⟩
@@ -1122,7 +1118,7 @@ private theorem memRel_erase_vibesat34 {ρ₁ ρ₂ : Placement}
           ⟨off', hoff', rfl⟩ ⟨off + i, by omega, heq⟩)
     · rintro ⟨rfl, hlo, hhi⟩
       exact ⟨off' - off, by omega, by
-        rw [bv64_add_ofNat_assoc_bl, show off + (off' - off) = off' by omega]⟩
+        rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, show off + (off' - off) = off' by omega]⟩
   have hmem_rel : MemRel vibesatRelocCfg ρ₁ ρ₂ rf₁ rf₂ :=
     { dom₁ := fun p hp => by
         by_cases h : p ∈ bs₁.At p₁
@@ -1170,13 +1166,13 @@ private theorem memRel_erase_vibesat34 {ρ₁ ρ₂ : Placement}
           have hl1' : loadVal m₁ i64 (ρ₁.base r' + BitVec.ofNat 64 (8 * q)) = some v₁ :=
             (loadVal_congr fun k hk => by
               refine hr1_out _ fun hmem => ?_
-              rw [bv64_add_ofNat_assoc_bl] at hmem
+              rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc] at hmem
               have hlt' : 8 * q + k < ρ₁.size r' := by omega
               exact hne ((hin_at_iff ρ₁ hvp.valid₁ bs₁ hoff hr' hlt').mp hmem).1).symm.trans hl1
           have hl2' : loadVal m₂ i64 (ρ₂.base r' + BitVec.ofNat 64 (8 * q)) = some v₂ :=
             (loadVal_congr fun k hk => by
               refine hr2_out _ fun hmem => ?_
-              rw [bv64_add_ofNat_assoc_bl] at hmem
+              rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc] at hmem
               have hlt' : 8 * q + k < ρ₂.size r' := by omega
               exact hne ((hin_at_iff ρ₂ hvp.valid₂ bs₂ hsz2r hr' hlt').mp hmem).1).symm.trans hl2
           exact hm.ptrSlots r' hr' sd hsd q hq v₁ v₂ hl1' hl2'
@@ -1228,14 +1224,14 @@ private theorem memRel_erase_vibesat34 {ρ₁ ρ₂ : Placement}
               have hl1' : loadVal m₁ i64 (ρ₁.base 4 + BitVec.ofNat 64 (8 * 0)) = some v₁ :=
                 (loadVal_congr fun k hk => by
                   refine hr1_out _ fun hmem => ?_
-                  rw [bv64_add_ofNat_assoc_bl] at hmem
+                  rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc] at hmem
                   have hm' := (hin_at_iff ρ₁ hvp.valid₁ bs₁ hoff (by decide)
                     (off' := 8 * 0 + k) (by omega)).mp hmem
                   omega).symm.trans hl1
               have hl2' : loadVal m₂ i64 (ρ₂.base 4 + BitVec.ofNat 64 (8 * 0)) = some v₂ :=
                 (loadVal_congr fun k hk => by
                   refine hr2_out _ fun hmem => ?_
-                  rw [bv64_add_ofNat_assoc_bl] at hmem
+                  rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc] at hmem
                   have hm' := (hin_at_iff ρ₂ hvp.valid₂ bs₂ hsz2r (by decide)
                     (off' := 8 * 0 + k) (by omega)).mp hmem
                   rw [← hlen] at hm'; omega).symm.trans hl2
@@ -1365,7 +1361,8 @@ private theorem memRel_cell64_vibesat4 {ρ₁ ρ₂ : Placement}
       have hsc := vmCtxDesc_isScalarByte_ge8 (off := off + i) (by omega) (by omega)
       have hm_eq := hm.scalarBytes 4 (by decide) (off + i)
         (by dsimp [vmCtxDesc] at hsz4₁; omega) hsc
-      rw [← bv64_add_ofNat_assoc_bl, ← bv64_add_ofNat_assoc_bl] at hm_eq
+      rw [← LeanQbe.T.DetGrind.bv64_add_ofNat_assoc,
+        ← LeanQbe.T.DetGrind.bv64_add_ofNat_assoc] at hm_eq
       rw [← hm_eq, hm1_get i hi8]
       rfl
   refine memRel_erase_vibesat34 hvp hm (by decide) (by decide)

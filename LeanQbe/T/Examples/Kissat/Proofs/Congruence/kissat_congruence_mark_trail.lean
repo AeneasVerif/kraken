@@ -9,9 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_mark_t
 public import LeanQbe.T.Examples.Kissat.Src.Congruence
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -32,7 +30,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -122,7 +120,7 @@ public theorem kissat_congruence_mark_trail_wp (Γ : Env)
                     · ftactic =>
                         rename_i hc m1 tmk1 htmk1_eq htmk1_len hm1
                         have hlit_lt : vs.trail[i.toNat].toNat < 2 * h.cur_vars.toNat := by omega
-                        c0_hcall hFind
+                        refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hFind
                         refine ⟨F_cur, 2 * h.cur_vars.toNat, repr_i,
                           Eq (h.At hp) ⋆ array (t := i32) h.trail vs.trail ⋆
                             array (t := i32) h.tarjan_mark tmk1 ⋆ R,

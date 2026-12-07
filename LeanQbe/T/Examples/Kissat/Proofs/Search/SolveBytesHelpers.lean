@@ -11,11 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.ModelSound
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
-import LeanQbe.T.Logic.FrameCalc.Std.Join
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # Shared Alignment, Region-Restore & SAT Extension Helpers (`Proofs.Search.SolveBytesHelpers`)
@@ -34,7 +30,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Search
 open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -533,7 +529,9 @@ public theorem solve_bytes_l30_dual_wp {Γ : Env}
           rw [ArrSet.cons, ArrSet.cons, ArrSet.cons, ArrSet.nil, sep_emp] at hm
           simp only [arrAtom] at hm
           framecalc using hm
-        c0_hcall hExtend
+        refine wp_call_of_spec _ _ ?_
+        dsimp only [vals, Arg.val]
+        apply hExtend
         refine ⟨h1, vs1.values, vs1.flags, vs1.extend_stk,
           bytes cnf_ptr cnfBytes ⋆ array64 (hp - 2304#64) ext1 ⋆
             ArrSet h1 (ArrayFieldTag.all.filter (· ∉ [.values, .flags, .extend_stk])) vs1 ⋆
@@ -588,7 +586,9 @@ public theorem solve_bytes_l30_dual_wp {Γ : Env}
                 omega
               have hvals_le : (vs2.values.map UInt8.ofBitVec).length ≤ 2 ^ 64 := by
                 rw [List.length_map]; exact hvals_raw_le
-              c0_hcall hCheck
+              refine wp_call_of_spec _ _ ?_
+              dsimp only [vals, Arg.val]
+              apply hCheck
               refine ⟨h_mv.d, cnfBytes, vs2.values.map UInt8.ofBitVec,
                 region (hp + 32#64) 1120 ⋆ array64 (hp - 2304#64) ext1 ⋆
                   ArrSet h1 (ArrayFieldTag.all.filter (· ≠ .values)) vs2 ⋆

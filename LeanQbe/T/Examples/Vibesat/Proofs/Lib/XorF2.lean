@@ -56,7 +56,7 @@ public theorem xorEvalVars_perm {α : Nat → Bool} {vs1 vs2 : List Nat} (h : vs
   | cons _ _ ih => simp [ih]
   | swap x y l =>
     simp only [xorEvalVars_cons]
-    cases α x <;> cases α y <;> cases xorEvalVars α l <;> rfl
+    exact (by decide : ∀ a b c : Bool, (a != (b != c)) = (b != (a != c))) _ _ _
   | trans _ _ ih1 ih2 => exact ih1.trans ih2
 
 public theorem xorVarsSound_perm {F : CNF Nat} {vs1 vs2 : List Nat} {rhs : Bool}
@@ -68,40 +68,19 @@ public theorem xorEvalVars_symDiffSorted (α : Nat → Bool) (xs ys : List Nat) 
   fun_induction symDiffSorted xs ys with
   | case1 ys => simp
   | case2 x xs => simp
-  | case3 x xs y ys _ ih =>
-    simp only [xorEvalVars_cons, ih, Bool.bne_assoc]
+  | case3 x xs y ys _ ih => simp [ih, Bool.bne_assoc]
   | case4 x xs y ys _ _ ih =>
     simp only [xorEvalVars_cons, ih]
-    cases α x <;> cases α y <;> cases xorEvalVars α xs <;> cases xorEvalVars α ys <;> rfl
+    exact (by decide : ∀ a b c : Bool, (a != (b != c)) = (b != (a != c))) _ _ _
   | case5 x xs y ys _ _ ih =>
     have hxy : x = y := by omega
     subst hxy
     simp only [xorEvalVars_cons, ih]
-    cases α x <;> cases xorEvalVars α xs <;> cases xorEvalVars α ys <;> rfl
+    exact (by decide : ∀ a b c : Bool, (b != c) = ((a != b) != (a != c))) _ _ _
 
 private theorem mem_symDiffSorted {xs ys : List Nat} {u : Nat}
     (hu : u ∈ symDiffSorted xs ys) : u ∈ xs ∨ u ∈ ys := by
-  fun_induction symDiffSorted xs ys with
-  | case1 ys => exact Or.inr hu
-  | case2 x xs => exact Or.inl hu
-  | case3 x xs y ys _ ih =>
-    simp only [List.mem_cons] at hu
-    rcases hu with rfl | hu
-    · exact Or.inl (by simp)
-    · rcases ih hu with h1 | h2
-      · exact Or.inl (by simp [h1])
-      · exact Or.inr h2
-  | case4 x xs y ys _ _ ih =>
-    simp only [List.mem_cons] at hu
-    rcases hu with rfl | hu
-    · exact Or.inr (by simp)
-    · rcases ih hu with h1 | h2
-      · exact Or.inl h1
-      · exact Or.inr (by simp [h2])
-  | case5 x xs y ys _ _ ih =>
-    rcases ih hu with h1 | h2
-    · exact Or.inl (by simp [h1])
-    · exact Or.inr (by simp [h2])
+  fun_induction symDiffSorted xs ys <;> grind
 
 public theorem symDiffSorted_strictSorted {xs ys : List Nat}
     (hx : xs.Pairwise (· < ·)) (hy : ys.Pairwise (· < ·)) :
@@ -163,7 +142,7 @@ public theorem xorEvalVars_eq_maskParity_of_clause_unsat {α : Nat → Bool} {vs
     · simp only [xorMaskClause, List.mem_map, List.mem_range]
       exact ⟨i, hi, by simp [List.getElem?_eq_getElem hi]⟩
     · rw [litVar_mkLit, litSign_mkLit]
-      cases hv : α vs[i] <;> cases hm : ((mask >>> i) % 2 == 1) <;> simp_all
+      by_cases h1 : α vs[i] <;> by_cases h2 : ((mask >>> i) % 2 == 1) <;> simp_all
   clear hunsat
   suffices ∀ (k : Nat) (hk : k ≤ vs.length),
       xorEvalVars α (vs.take k) = maskParity k mask by
@@ -211,20 +190,14 @@ public theorem entails_bins_of_xorVarsSound {F : CNF Nat} {v0 v1 : Nat} {rhs : B
     F.EntailsClause (cnfClause [mkLit v0 rhs, mkLit v1 true]) := by
   have hlen2 : ([v0, v1] : List Nat).length = 2 := rfl
   cases rhs
-  · constructor
-    · have h1 := entails_xorMaskClause_of_xorVarsSound hx (mask := 2)
-        (by rw [hlen2]; exact by decide)
-      simpa [xorMaskClause, List.range_succ] using h1
-    · have h2 := entails_xorMaskClause_of_xorVarsSound hx (mask := 1)
-        (by rw [hlen2]; exact by decide)
-      simpa [xorMaskClause, List.range_succ] using h2
-  · constructor
-    · have h1 := entails_xorMaskClause_of_xorVarsSound hx (mask := 3)
-        (by rw [hlen2]; exact by decide)
-      simpa [xorMaskClause, List.range_succ] using h1
-    · have h2 := entails_xorMaskClause_of_xorVarsSound hx (mask := 0)
-        (by rw [hlen2]; exact by decide)
-      simpa [xorMaskClause, List.range_succ] using h2
+  · exact ⟨by simpa [xorMaskClause, List.range_succ] using
+        entails_xorMaskClause_of_xorVarsSound hx (mask := 2) (by rw [hlen2]; decide),
+      by simpa [xorMaskClause, List.range_succ] using
+        entails_xorMaskClause_of_xorVarsSound hx (mask := 1) (by rw [hlen2]; decide)⟩
+  · exact ⟨by simpa [xorMaskClause, List.range_succ] using
+        entails_xorMaskClause_of_xorVarsSound hx (mask := 3) (by rw [hlen2]; decide),
+      by simpa [xorMaskClause, List.range_succ] using
+        entails_xorMaskClause_of_xorVarsSound hx (mask := 0) (by rw [hlen2]; decide)⟩
 
 /-- Binary pair `(a ∨ b) ∧ (¬a ∨ ¬b)` (same/opposite polarity) witnesses `2`-XOR soundness. -/
 public theorem xorVarsSound_of_binPair {F : CNF Nat} {a b : Nat}
@@ -239,27 +212,15 @@ public theorem xorVarsSound_of_binPair {F : CNF Nat} {a b : Nat}
   rcases s1 with ⟨x, hx, hsx⟩
   rcases s2 with ⟨y, hy, hsy⟩
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hx hy
-  rcases hx with hxa | hxb <;> rcases hy with hya | hyb
-  · rw [hxa] at hsx; rw [hya, litVar_litNeg, litSign_litNeg] at hsy
-    cases hs : litSign a <;> simp_all
-  · rw [hxa] at hsx; rw [hyb, litVar_litNeg, litSign_litNeg] at hsy
-    cases hsa : litSign a <;> cases hsb : litSign b <;> simp_all
-  · rw [hxb] at hsx; rw [hya, litVar_litNeg, litSign_litNeg] at hsy
-    cases hsa : litSign a <;> cases hsb : litSign b <;> simp_all
-  · rw [hxb] at hsx; rw [hyb, litVar_litNeg, litSign_litNeg] at hsy
-    cases hs : litSign b <;> simp_all
+  rcases hx with hxa | hxb <;> rcases hy with hya | hyb <;>
+    simp_all [litVar_litNeg, litSign_litNeg] <;>
+    cases litSign a <;> cases litSign b <;> simp_all
 
 public theorem parityMask_getLsbD_iff {k : Nat} {p : Bool} (hk3 : 3 ≤ k) (hk5 : k ≤ 5)
     {m : Nat} (hm : m < 2 ^ k) :
     (parityMask k p).getLsbD m = true ↔ maskParity k m = p := by
   have hk : k = 3 ∨ k = 4 ∨ k = 5 := by omega
-  rcases hk with rfl | rfl | rfl <;> cases p
-  · revert m; decide
-  · revert m; decide
-  · revert m; decide
-  · revert m; decide
-  · revert m; decide
-  · revert m; decide
+  rcases hk with rfl | rfl | rfl <;> cases p <;> (revert m; decide)
 
 public theorem eval_alpha_mask_match {α : Nat → Bool} {vs : List Nat} :
     ∃ m < 2 ^ vs.length, ∀ i (hi : i < vs.length),
@@ -291,8 +252,9 @@ public theorem xorEvalVars_eq_maskParity_of_match {α : Nat → Bool} {vs : List
     rintro ⟨l, hl, hsl⟩
     simp only [xorMaskClause, List.mem_map, List.mem_range] at hl
     rcases hl with ⟨i, hi, rfl⟩
-    rw [List.getElem?_eq_getElem hi, Option.getD_some, litVar_mkLit, litSign_mkLit, hm i hi] at hsl
-    cases hb : ((m >>> i) % 2 == 1) <;> simp_all
+    rw [List.getElem?_eq_getElem hi, Option.getD_some, litVar_mkLit, litSign_mkLit, hm i hi]
+      at hsl
+    cases ((m >>> i) % 2 == 1) <;> simp_all
   exact hne (xorEvalVars_eq_maskParity_of_clause_unsat hns)
 
 /-- A `u32` seen-bitmask matching `parityMask vs.length p` across `k ∈ 3..5` entails
@@ -322,7 +284,7 @@ public theorem xorVarsSound_of_parityMask {F : CNF Nat} {vs : List Nat} {seen : 
   rcases hl with ⟨i, hi, rfl⟩
   rw [List.getElem?_eq_getElem hi, Option.getD_some, litVar_mkLit, litSign_mkLit,
     hmatch i hi] at hsl
-  cases hb : ((m >>> i) % 2 == 1) <;> simp_all
+  cases ((m >>> i) % 2 == 1) <;> simp_all
 
 /-! ## 3. Packed `u64`-word row semantics (stored as `u32` pairs in `scratch_buf`) -/
 
@@ -330,20 +292,13 @@ public theorem rowU64_lo_hi {lo hi : BitVec 32} {i : Nat} :
     (lo.setWidth 64 ||| (hi.setWidth 64 <<< 32)).getLsbD i =
       if i < 32 then lo.getLsbD i else hi.getLsbD (i - 32) := by
   by_cases h64 : i < 64
-  · rw [BitVec.getLsbD_or, BitVec.getLsbD_setWidth, BitVec.getLsbD_shiftLeft,
-      BitVec.getLsbD_setWidth]
-    by_cases h32 : i < 32
+  · by_cases h32 : i < 32
     · simp [h64, h32]
-    · have h32le : 32 ≤ i := by omega
-      have him32 : i - 32 < 64 := by omega
-      simp [h64, h32, h32le, him32]
-  · have hge64 : 64 ≤ i := by omega
-    have h1 : (lo.setWidth 64 ||| (hi.setWidth 64 <<< 32)).getLsbD i = false :=
-      BitVec.getLsbD_of_ge _ _ hge64
-    by_cases h32 : i < 32
+    · simp [h64, h32, show 32 ≤ i by omega]
+  · by_cases h32 : i < 32
     · omega
-    · have h2 : hi.getLsbD (i - 32) = false := BitVec.getLsbD_of_ge _ _ (by omega)
-      simp [h1, h2, h32]
+    · simp [BitVec.getLsbD_of_ge _ i (by omega : 64 ≤ i),
+        BitVec.getLsbD_of_ge hi (i - 32) (by omega), h32]
 
 public theorem rowBit_xor_eq {scr1 scr2 scr' : List (BitVec 32)} {b1 b2 b' ncols words64 c : Nat}
     (hw : words64 = (ncols + 64) / 64) (hc : c ≤ ncols)
@@ -376,30 +331,17 @@ public theorem xorPackedRowSound_xor {F : CNF Nat} {c2v scr1 scr2 scr' : List (B
         false)) by
     unfold xorEvalPacked at h1α h2α ⊢
     rw [hsum ncols (Nat.le_refl _), rowBit_xor_eq hw (Nat.le_refl _) hxor]
-    cases hs1 : (List.range ncols).foldl
-      (fun acc c => if rowBit scr1 b1 c then acc != α (c2v[c]?.getD 0#32).toNat else acc) false <;>
-      cases hr1 : rowBit scr1 b1 ncols <;>
-      cases hs2 : (List.range ncols).foldl
-        (fun acc c => if rowBit scr2 b2 c then acc != α (c2v[c]?.getD 0#32).toNat else acc)
-        false <;>
-      cases hr2 : rowBit scr2 b2 ncols <;> simp_all
+    exact (by decide : ∀ a b c d : Bool,
+      (a != c) = false → (b != d) = false → ((a != b) != (c != d)) = false) _ _ _ _ h1α h2α
   intro k hk
   induction k with
   | zero => rfl
   | succ k ih =>
-    rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil,
-      List.foldl_append, List.foldl_cons, List.foldl_nil,
-      List.foldl_append, List.foldl_cons, List.foldl_nil,
+    simp only [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil,
       ih (Nat.le_of_lt hk), rowBit_xor_eq hw (Nat.le_of_lt hk) hxor]
-    cases rowBit scr1 b1 k <;> cases rowBit scr2 b2 k <;>
-      cases α (c2v[k]?.getD 0#32).toNat <;> simp <;>
-      cases (List.range k).foldl
-        (fun acc c => if rowBit scr1 b1 c then acc != α (c2v[c]?.getD 0#32).toNat else acc)
-        false <;>
-      cases (List.range k).foldl
-        (fun acc c => if rowBit scr2 b2 c then acc != α (c2v[c]?.getD 0#32).toNat else acc)
-        false <;>
-      rfl
+    cases rowBit scr1 b1 k <;> cases rowBit scr2 b2 k <;> simp
+    · exact (by decide : ∀ b c : Bool, (b != c) = (c != b)) _ _
+    · exact (by decide : ∀ b c : Bool, b = (c != (b != c))) _ _
 
 /-- Weight-0 row with RHS = `true` (`0 = 1`) yields `F.Unsat`. -/
 public theorem unsat_of_zero_packed_row {F : CNF Nat} {c2v scr : List (BitVec 32)}
@@ -441,26 +383,20 @@ private theorem filter_lt_succ_perm_mem {cols : List Nat} {k : Nat}
     rcases hk with rfl | hmem
     · have hk_not : ¬k ∈ xs := hnx.1
       have hfilt_eq :
-          xs.filter (fun y => decide (y < k + 1)) = xs.filter (fun y => decide (y < k)) := by
-        refine List.filter_congr fun y hy => ?_
-        have hyk : y ≠ k := fun h => hk_not (h ▸ hy)
-        by_cases hy1 : y < k + 1 <;> by_cases hy2 : y < k <;> simp_all <;> omega
+          xs.filter (fun y => decide (y < k + 1)) = xs.filter (fun y => decide (y < k)) :=
+        List.filter_congr fun y hy => by grind
       simp [hfilt_eq]
     · have hxk : x ≠ k := fun h => hnx.1 (h ▸ hmem)
       have ih' := ih hnx.2 hmem
       by_cases hlt : x < k
-      · have hlt1 : x < k + 1 := Nat.lt_succ_of_lt hlt
-        simp only [hlt1, hlt, decide_true, ↓reduceIte]
+      · simp [hlt, Nat.lt_succ_of_lt hlt]
         exact (ih'.cons x).trans (List.Perm.swap k x _)
       · have hn1 : ¬ (x < k + 1) := by omega
-        simp only [hn1, hlt, decide_false, Bool.false_eq_true, ↓reduceIte]
-        exact ih'
+        simp [hn1, hlt, ih']
 
 private theorem filter_lt_succ_eq_of_nmem {cols : List Nat} {k : Nat} (hk : k ∉ cols) :
-    cols.filter (· < k + 1) = cols.filter (· < k) := by
-  refine List.filter_congr fun x hx => ?_
-  have hxk : x ≠ k := fun h => hk (h ▸ hx)
-  by_cases h1 : x < k + 1 <;> by_cases h2 : x < k <;> simp_all <;> omega
+    cols.filter (· < k + 1) = cols.filter (· < k) :=
+  List.filter_congr fun x hx => by grind
 
 /-- Reading a packed row via set column bits yields `XorVarsSound` over `c2v`. -/
 public theorem xorVarsSound_of_packedRow {F : CNF Nat} {c2v scr : List (BitVec 32)}
@@ -475,12 +411,8 @@ public theorem xorVarsSound_of_packedRow {F : CNF Nat} {c2v scr : List (BitVec 3
   unfold xorEvalPacked at hp
   have hrhs : (List.range ncols).foldl
       (fun acc c => if rowBit scr rbase c then acc != α (c2v[c]?.getD 0#32).toNat else acc)
-      false = rowBit scr rbase ncols := by
-    cases h1 : rowBit scr rbase ncols <;>
-      cases h2 : (List.range ncols).foldl
-        (fun acc c => if rowBit scr rbase c then acc != α (c2v[c]?.getD 0#32).toNat else acc)
-        false <;> simp_all
-  clear hp
+      false = rowBit scr rbase ncols :=
+    (by decide : ∀ a b : Bool, (a != b) = false → a = b) _ _ hp
   rw [← hrhs]
   suffices hstep : ∀ (k : Nat) (hk : k ≤ ncols),
       (List.range k).foldl
@@ -499,17 +431,13 @@ public theorem xorVarsSound_of_packedRow {F : CNF Nat} {c2v scr : List (BitVec 3
       ih (Nat.le_of_lt hk_lt)]
     by_cases hrb : rowBit scr rbase k = true
     · have hk_mem : k ∈ cols := (hbits k hk_lt).mp hrb
-      have hperm := filter_lt_succ_perm_mem hnodup hk_mem
       have hxperm := xorEvalVars_perm (α := α)
-        (hperm.map fun c => (c2v[c]?.getD 0#32).toNat)
+        ((filter_lt_succ_perm_mem hnodup hk_mem).map fun c => (c2v[c]?.getD 0#32).toNat)
       rw [hrb, ite_eq_left rfl, hxperm, List.map_cons, xorEvalVars_cons]
-      cases α (c2v[k]?.getD 0#32).toNat <;>
-        cases xorEvalVars α ((cols.filter (· < k)).map fun c => (c2v[c]?.getD 0#32).toNat) <;>
-        rfl
+      exact (by decide : ∀ a b : Bool, (a != b) = (b != a)) _ _
     · have hk_nmem : k ∉ cols := fun h => hrb ((hbits k hk_lt).mpr h)
-      have hfilt_eq := filter_lt_succ_eq_of_nmem hk_nmem
-      have hrb_f : rowBit scr rbase k = false := by cases h : rowBit scr rbase k <;> simp_all
-      rw [hrb_f, ite_eq_right Bool.false_ne_true, hfilt_eq]
+      have hrb_f : rowBit scr rbase k = false := by grind
+      rw [hrb_f, ite_eq_right Bool.false_ne_true, filter_lt_succ_eq_of_nmem hk_nmem]
 
 /-- Low bit properties for `c0_ctz64` (`w.reverse.clz = w.ctz`) and Kernighan bit-stripping
 `w &&& (w - 1#64)`. -/

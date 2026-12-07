@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Vibesat.DetReloc.DetWasmStages
 import LeanQbe.T.Examples.Vibesat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.ModelSound
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 import LeanQbe.T.Examples.Kissat.Proofs.Internal.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Search.SolveBytesHelpers
@@ -938,6 +938,7 @@ private theorem tail_det_calls_none :
 
 /-- Closed `ModuleOk (vibesatDetEnv topoMod ρ₁) (vibesatLinkedMod topoMod)`. -/
 public theorem vibesatDetModuleOk {wm : WModule} (hv : validateModule wm = true)
+    (haux : wm.auxBytes = 0)
     {topoMod : Module} (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = [])
@@ -948,7 +949,7 @@ public theorem vibesatDetModuleOk {wm : WModule} (hv : validateModule wm = true)
     (hfEntry : lowerFn wm wf ∈ topoMod.fns)
     (hnd : ((topoMod.fns ++ vibesatHostFns).map Fn.name).Nodup) (ρ₁ : Placement) :
     ModuleOk (vibesatDetEnv topoMod ρ₁) (vibesatLinkedMod topoMod) := by
-  have hFullOk := vibesatFullModuleOk hv hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
+  have hFullOk := vibesatFullModuleOk hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
   have hKissatOk := kissatDetModuleOk ρ₁
   have hnd_full := vibesatLinkedMod_namesNodup hnd
   have hnd_app := List.nodup_append.mp (by rwa [List.map_append] at hnd)

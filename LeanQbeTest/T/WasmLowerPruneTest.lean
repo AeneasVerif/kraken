@@ -333,11 +333,11 @@ theorem pruneQbe_wf : ∀ fn ∈ pruneQbe.fns, fn.Wf :=
   lowerModule_wf pruneMod
 
 theorem pruneQbe_moduleOk : ModuleOk (WasmSandboxEnvAny pruneMod) pruneQbe :=
-  lowerModule_moduleOk pruneMod_valid pruneQbe_acyclic
+  lowerModule_moduleOk pruneMod_valid rfl pruneQbe_acyclic
 
 theorem pruneQbe_moduleSccOk (Γext : Env) :
-    ModuleSccOk natRecIdx (WasmSandboxEnv pruneMod) Γext false pruneQbe :=
-  lowerModule_moduleSccOk pruneMod_valid Γext
+    ModuleSccOk wasmLexRecIdx (WasmSandboxLexEnv pruneMod) Γext false pruneQbe :=
+  lowerModule_moduleSccOk pruneMod_valid rfl Γext
 
 theorem pruneQbe_preserves_host (Γext : Env) {f : WFunc} (hf : f ∈ pruneMod.funcs)
     (vmCtx memBase memLen memCap fuel : BitVec 64)
@@ -351,7 +351,7 @@ theorem pruneQbe_preserves_host (Γext : Env) {f : WFunc} (hf : f ∈ pruneMod.f
       (wasmAbiParams ((pruneMod.types[f.typeIdx]?).getD {}))
       (wasmAbiResults ((pruneMod.types[f.typeIdx]?).getD {}))
       (vmCtx, fuel, args) mem Q X :=
-  wasm_preserves_host_mem pruneMod_valid Γext hf vmCtx memBase memLen memCap fuel args
+  wasm_preserves_host_mem pruneMod_valid rfl Γext hf vmCtx memBase memLen memCap fuel args
     hmem Q X hpost
 
 theorem cmpFuseMod_valid : validateModule cmpFuseMod = true := by decide
@@ -368,7 +368,7 @@ theorem cmpFuseQbe_preserves_host (Γext : Env) {f : WFunc} (hf : f ∈ cmpFuseM
       (wasmAbiParams ((cmpFuseMod.types[f.typeIdx]?).getD {}))
       (wasmAbiResults ((cmpFuseMod.types[f.typeIdx]?).getD {}))
       (vmCtx, fuel, args) mem Q X :=
-  wasm_preserves_host_mem cmpFuseMod_valid Γext hf vmCtx memBase memLen memCap fuel args
+  wasm_preserves_host_mem cmpFuseMod_valid rfl Γext hf vmCtx memBase memLen memCap fuel args
     hmem Q X hpost
 
 theorem memBaseHoistMod_valid : validateModule memBaseHoistMod = true := by decide
@@ -385,7 +385,7 @@ theorem memBaseHoistQbe_preserves_host (Γext : Env) {f : WFunc} (hf : f ∈ mem
       (wasmAbiParams ((memBaseHoistMod.types[f.typeIdx]?).getD {}))
       (wasmAbiResults ((memBaseHoistMod.types[f.typeIdx]?).getD {}))
       (vmCtx, fuel, args) mem Q X :=
-  wasm_preserves_host_mem memBaseHoistMod_valid Γext hf vmCtx memBase memLen memCap fuel args
+  wasm_preserves_host_mem memBaseHoistMod_valid rfl Γext hf vmCtx memBase memLen memCap fuel args
     hmem Q X hpost
 
 #print axioms pruneMod_valid

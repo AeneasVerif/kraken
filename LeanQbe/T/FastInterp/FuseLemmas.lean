@@ -29,6 +29,15 @@ namespace LeanQbe.T.FastInterp
 
 open LeanQbe.T
 
+private theorem evalCmpBool_9_56_1 (x : UInt64) : evalCmpBool 9 56 x 1 = isSgt8 x := by
+  rw [← evalCmpBool_8_56 x]
+  simp only [evalCmpBool]
+  apply decide_eq_decide.mpr
+  have h0 : (sext64 56 0).toInt = 0 := by decide
+  have h1 : (sext64 56 1).toInt = 1 := by decide
+  rw [Int64.le_iff_toInt_le, Int64.lt_iff_toInt_lt, h0, h1]
+  omega
+
 /-! ## 1. 3-Instruction Peephole Dispatcher (`tryMatch3_sim`) -/
 
 public theorem tryMatch3_sim {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
@@ -305,7 +314,8 @@ private theorem sim2_ld1x {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
       AVM.step P s = .next { s with pc := P.fns[idx].entry.toNat + (k + 1), frame := f1 } := by
     simp [AVM.step, hs_pc, hc0, AVM.dstep, Instr.sem, hb_eq, hi_eq, u64_and_fullMask, vp, f1]; omega
   obtain ⟨n1, rfl, _, hrun1⟩ := run_step_next hs0 n rs m' hrun
-  have h1_p : AVM.frameGet f1 p = vp := frameGet_set_eq (by rw [hfa.1]; exact hwf0.1.1) vp
+  have h1_p : AVM.frameGet f1 p = vp :=
+    frameGet_frameSet_self vp (by rw [hfa.f_len]; exact hwf0.1.1)
   cases hld : AVM.memLoad s'.mem 1 false (AVM.frameGet s'.frame b + AVM.frameGet s'.frame i) m with
   | none =>
     have htrap :
@@ -325,13 +335,13 @@ private theorem sim2_ld1x {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
       simp [AVM.dstep, Instr.sem, hld]
     refine ⟨_, _, n2, by omega, hrun2, hs', idx, hidx, k + 2, hk2, hbr_next.1, rfl,
       by dsimp only; rw [hbr_next.2]; omega, hs_rc, hs'_rc, hmem, ?_, hstk⟩
-    refine ⟨by simp [f1, AVM.frameSet, hfa.1], by simp [AVM.frameSet, hfa.2.1],
+    refine ⟨by simp [f1, AVM.frameSet, hfa.f_len], by simp [AVM.frameSet, hfa.f'_len],
       ctx.liveRow_sz hidx hk2, ?_⟩
     intro w hw hlive2
     by_cases hwd : w = d.toNat
     · subst hwd
-      rw [frameSet_getD_eq (by simp [f1, AVM.frameSet, hfa.1]; exact hwf1.1) v,
-        frameSet_getD_eq (by rw [hfa.2.1]; exact hwf1.1) v]
+      rw [frameSet_getD_eq (by simp [f1, AVM.frameSet, hfa.f_len]; exact hwf1.1) v,
+        frameSet_getD_eq (by rw [hfa.f'_len]; exact hwf1.1) v]
     · have hwp : w ≠ p.toNat := by
         rcases hd_p with rfl | hd_p
         · exact hwd
@@ -341,7 +351,7 @@ private theorem sim2_ld1x {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
         (by rw [hk1]; simp [isDefSlot, beq_false_of_ne hwd])
       have hl0 := live_back_fall ctx hidx (r := k) (by omega) (by omega) (by rw [hk0]; rfl) hw
         hl1 (by rw [hk0]; simp [isDefSlot, beq_false_of_ne hwp])
-      exact hfa.2.2.2 w hw hl0
+      exact hfa.agree w hw hl0
 
 private theorem sim2_st1x {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
     {idx : Nat} (hidx : idx < P.fns.size) {k : Nat} (hk2 : k + 2 < (ctx.b hidx).slice.size)
@@ -385,7 +395,8 @@ private theorem sim2_st1x {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
       AVM.step P s = .next { s with pc := P.fns[idx].entry.toNat + (k + 1), frame := f1 } := by
     simp [AVM.step, hs_pc, hc0, AVM.dstep, Instr.sem, hb_eq, hi_eq, u64_and_fullMask, vp, f1]; omega
   obtain ⟨n1, rfl, _, hrun1⟩ := run_step_next hs0 n rs m' hrun
-  have h1_p : AVM.frameGet f1 p = vp := frameGet_set_eq (by rw [hfa.1]; exact hwf0.1.1) vp
+  have h1_p : AVM.frameGet f1 p = vp :=
+    frameGet_frameSet_self vp (by rw [hfa.f_len]; exact hwf0.1.1)
   have h1_v : AVM.frameGet f1 v = AVM.frameGet s'.frame v := by
     dsimp only [f1]; rw [frameGet_set_ne _ hne_pv.symm, hv_eq]
   cases hst : AVM.memStore s'.mem 1 (AVM.frameGet s'.frame b + AVM.frameGet s'.frame i)
@@ -407,7 +418,7 @@ private theorem sim2_st1x {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
       simp [AVM.dstep, Instr.sem, hst]
     refine ⟨_, _, n2, by omega, hrun2, hs', idx, hidx, k + 2, hk2, hbr_next.1, rfl,
       by dsimp only; rw [hbr_next.2]; omega, hs_rc, hs'_rc, rfl, ?_, hstk⟩
-    refine ⟨by simp [f1, AVM.frameSet, hfa.1], hfa.2.1, ctx.liveRow_sz hidx hk2, ?_⟩
+    refine ⟨by simp [f1, AVM.frameSet, hfa.f_len], hfa.f'_len, ctx.liveRow_sz hidx hk2, ?_⟩
     intro w hw hlive2
     have hwp := deadAt_ne hd_p hlive2
     rw [frameSet_getD_ne _ p vp hwp]
@@ -415,7 +426,7 @@ private theorem sim2_st1x {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
       (by rw [hk1]; rfl)
     have hl0 := live_back_fall ctx hidx (r := k) (by omega) (by omega) (by rw [hk0]; rfl) hw
       hl1 (by rw [hk0]; simp [isDefSlot, beq_false_of_ne hwp])
-    exact hfa.2.2.2 w hw hl0
+    exact hfa.agree w hw hl0
 
 private theorem sim2_ld8d {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
     {idx : Nat} (hidx : idx < P.fns.size) {k : Nat} (hk2 : k + 2 < (ctx.b hidx).slice.size)
@@ -452,7 +463,7 @@ private theorem sim2_ld8d {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
       AVM.step P s = .next { s with pc := P.fns[idx].entry.toNat + (k + 1), frame := f1 } := by
     simp [AVM.step, hs_pc, hc0, AVM.dstep, Instr.sem, hb_eq, u64_and_fullMask, vp, f1]; omega
   obtain ⟨n1, rfl, _, hrun1⟩ := run_step_next hs0 n rs m' hrun
-  have h1_p : AVM.frameGet f1 p = vp := frameGet_set_eq (by rw [hfa.1]; exact hwf0.1) vp
+  have h1_p : AVM.frameGet f1 p = vp := frameGet_frameSet_self vp (by rw [hfa.f_len]; exact hwf0.1)
   cases hld : AVM.memLoad s'.mem 8 false (AVM.frameGet s'.frame b + disp) m with
   | none =>
     have htrap :
@@ -472,13 +483,13 @@ private theorem sim2_ld8d {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
       simp [AVM.dstep, Instr.sem, hld]
     refine ⟨_, _, n2, by omega, hrun2, hs', idx, hidx, k + 2, hk2, hbr_next.1, rfl,
       by dsimp only; rw [hbr_next.2]; omega, hs_rc, hs'_rc, hmem, ?_, hstk⟩
-    refine ⟨by simp [f1, AVM.frameSet, hfa.1], by simp [AVM.frameSet, hfa.2.1],
+    refine ⟨by simp [f1, AVM.frameSet, hfa.f_len], by simp [AVM.frameSet, hfa.f'_len],
       ctx.liveRow_sz hidx hk2, ?_⟩
     intro w hw hlive2
     by_cases hwd : w = d.toNat
     · subst hwd
-      rw [frameSet_getD_eq (by simp [f1, AVM.frameSet, hfa.1]; exact hwf1.1) v,
-        frameSet_getD_eq (by rw [hfa.2.1]; exact hwf1.1) v]
+      rw [frameSet_getD_eq (by simp [f1, AVM.frameSet, hfa.f_len]; exact hwf1.1) v,
+        frameSet_getD_eq (by rw [hfa.f'_len]; exact hwf1.1) v]
     · have hwp : w ≠ p.toNat := by
         rcases hd_p with rfl | hd_p
         · exact hwd
@@ -488,7 +499,7 @@ private theorem sim2_ld8d {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
         (by rw [hk1]; simp [isDefSlot, beq_false_of_ne hwd])
       have hl0 := live_back_fall ctx hidx (r := k) (by omega) (by omega) (by rw [hk0]; rfl) hw
         hl1 (by rw [hk0]; simp [isDefSlot, beq_false_of_ne hwp])
-      exact hfa.2.2.2 w hw hl0
+      exact hfa.agree w hw hl0
 
 private theorem sim2_st8d {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
     {idx : Nat} (hidx : idx < P.fns.size) {k : Nat} (hk2 : k + 2 < (ctx.b hidx).slice.size)
@@ -531,7 +542,7 @@ private theorem sim2_st8d {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
       AVM.step P s = .next { s with pc := P.fns[idx].entry.toNat + (k + 1), frame := f1 } := by
     simp [AVM.step, hs_pc, hc0, AVM.dstep, Instr.sem, hb_eq, u64_and_fullMask, vp, f1]; omega
   obtain ⟨n1, rfl, _, hrun1⟩ := run_step_next hs0 n rs m' hrun
-  have h1_p : AVM.frameGet f1 p = vp := frameGet_set_eq (by rw [hfa.1]; exact hwf0.1) vp
+  have h1_p : AVM.frameGet f1 p = vp := frameGet_frameSet_self vp (by rw [hfa.f_len]; exact hwf0.1)
   have h1_v : AVM.frameGet f1 v = AVM.frameGet s'.frame v := by
     dsimp only [f1]; rw [frameGet_set_ne _ hne_pv.symm, hv_eq]
   cases hst : AVM.memStore s'.mem 8 (AVM.frameGet s'.frame b + disp)
@@ -553,7 +564,7 @@ private theorem sim2_st8d {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
       simp [AVM.dstep, Instr.sem, hst]
     refine ⟨_, _, n2, by omega, hrun2, hs', idx, hidx, k + 2, hk2, hbr_next.1, rfl,
       by dsimp only; rw [hbr_next.2]; omega, hs_rc, hs'_rc, rfl, ?_, hstk⟩
-    refine ⟨by simp [f1, AVM.frameSet, hfa.1], hfa.2.1, ctx.liveRow_sz hidx hk2, ?_⟩
+    refine ⟨by simp [f1, AVM.frameSet, hfa.f_len], hfa.f'_len, ctx.liveRow_sz hidx hk2, ?_⟩
     intro w hw hlive2
     have hwp := deadAt_ne hd_p hlive2
     rw [frameSet_getD_ne _ p vp hwp]
@@ -561,7 +572,7 @@ private theorem sim2_st8d {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
       (by rw [hk1]; rfl)
     have hl0 := live_back_fall ctx hidx (r := k) (by omega) (by omega) (by rw [hk0]; rfl) hw
       hl1 (by rw [hk0]; simp [isDefSlot, beq_false_of_ne hwp])
-    exact hfa.2.2.2 w hw hl0
+    exact hfa.agree w hw hl0
 
 private theorem sim2_jtst {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
     {idx : Nat} (hidx : idx < P.fns.size) {k : Nat} (hk2 : k + 2 < (ctx.b hidx).slice.size)
@@ -603,7 +614,7 @@ private theorem sim2_jtst {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
       AVM.step P s = .next { s with pc := P.fns[idx].entry.toNat + (k + 1), frame := f1 } := by
     simp [AVM.step, hs_pc, hc0, AVM.dstep, Instr.sem, ha_eq, vt, f1]; omega
   obtain ⟨n1, rfl, _, hrun1⟩ := run_step_next hs0 n rs m' hrun
-  have h1_t : AVM.frameGet f1 t = vt := frameGet_set_eq (by rw [hfa.1]; exact hwf0.1) vt
+  have h1_t : AVM.frameGet f1 t = vt := frameGet_frameSet_self vt (by rw [hfa.f_len]; exact hwf0.1)
   have htgt32 := tgt_new_u32 ctx hidx htgt_ok.2.1 htgt_ok.2.2
   have hd_off : ∀ w, w < P.fns[idx].numSlots.toNat →
       (((ctx.b hidx).liveIn.getD (k + 2) #[]).getD w false = true →
@@ -620,7 +631,7 @@ private theorem sim2_jtst {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
         (by rw [hk1]; exact matchZeroBr_isDefSlot hbr _ _)
       have hl0 := live_back_fall ctx hidx (r := k) (by omega) (by omega) (by rw [hk0]; rfl) hw
         hl1 (by rw [hk0]; simp [isDefSlot, beq_false_of_ne (hwt.1 hl2)])
-      exact hfa.2.2.2 w hw hl0
+      exact hfa.agree w hw hl0
     · intro hlt_live
       rw [frameSet_getD_ne _ t vt (hwt.2 hlt_live)]
       have hl1 := live_back_tgt ctx hidx (r := k + 1) (by omega)
@@ -628,7 +639,7 @@ private theorem sim2_jtst {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
         (by rw [hk1]; exact matchZeroBr_isDefSlot hbr _ _)
       have hl0 := live_back_fall ctx hidx (r := k) (by omega) (by omega) (by rw [hk0]; rfl) hw
         hl1 (by rw [hk0]; simp [isDefSlot, beq_false_of_ne (hwt.2 hlt_live)])
-      exact hfa.2.2.2 w hw hl0
+      exact hfa.agree w hw hl0
   by_cases hcond : ((vt != 0) == pos) = true
   · have hs1 : AVM.step P { s with pc := P.fns[idx].entry.toNat + (k + 1), frame := f1 } =
         .next { s with pc := tgt.toNat, frame := f1 } := by
@@ -647,7 +658,7 @@ private theorem sim2_jtst {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
       cases pos <;> simp [remapInstr, AVM.dstep, Instr.sem] <;> simp_all [vt]
     refine ⟨_, _, n2, by omega, hrun2, hs', idx, hidx, tgt.toNat - P.fns[idx].entry.toNat,
       htgt_ok.2.1, htgt_ok.2.2, by dsimp only; omega, htgt32, hs_rc, hs'_rc, hmem, ?_, hstk⟩
-    refine ⟨by simp [f1, AVM.frameSet, hfa.1], hfa.2.1,
+    refine ⟨by simp [f1, AVM.frameSet, hfa.f_len], hfa.f'_len,
       ctx.liveRow_sz hidx htgt_ok.2.1, fun w hw hlt_l => (hd_off w hw).2 hlt_l⟩
   · have hcf : ((vt != 0) == pos) = false := Bool.eq_false_iff.mpr hcond
     have hs1 : AVM.step P { s with pc := P.fns[idx].entry.toNat + (k + 1), frame := f1 } =
@@ -665,7 +676,7 @@ private theorem sim2_jtst {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
       cases pos <;> simp [remapInstr, AVM.dstep, Instr.sem] <;> simp_all [vt]
     refine ⟨_, _, n2, by omega, hrun2, hs', idx, hidx, k + 2, hk2, hbr_next.1, rfl,
       by dsimp only; rw [hs'_pc, hbr_next.2]; omega, hs_rc, hs'_rc, hmem, ?_, hstk⟩
-    refine ⟨by simp [f1, AVM.frameSet, hfa.1], hfa.2.1,
+    refine ⟨by simp [f1, AVM.frameSet, hfa.f_len], hfa.f'_len,
       ctx.liveRow_sz hidx hk2, fun w hw hl2 => (hd_off w hw).1 hl2⟩
 
 private theorem sim2_brc {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
@@ -713,7 +724,8 @@ private theorem sim2_brc {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
       AVM.step P s = .next { s with pc := P.fns[idx].entry.toNat + (k + 1), frame := f1 } := by
     simp [AVM.step, hs_pc, hc0, AVM.dstep, Instr.sem, ha_eq, hb_eq, vc, f1]; omega
   obtain ⟨n1, rfl, _, hrun1⟩ := run_step_next hs0 n rs m' hrun
-  have h1_c : AVM.frameGet f1 c = vc := frameGet_set_eq (by rw [hfa.1]; exact hwf0.1.1.1.1) vc
+  have h1_c : AVM.frameGet f1 c = vc :=
+    frameGet_frameSet_self vc (by rw [hfa.f_len]; exact hwf0.1.1.1.1)
   have hpred : ((vc != 0) == pos) = p (AVM.frameGet s'.frame x) (AVM.frameGet s'.frame y) := by
     dsimp only [vc, evalCmp]; rw [cmpBool_nz, hpred_eq]
   have htgt32 := tgt_new_u32 ctx hidx htgt_ok.2.1 htgt_ok.2.2
@@ -732,7 +744,7 @@ private theorem sim2_brc {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
         (by rw [hk1]; exact matchZeroBr_isDefSlot hbr _ _)
       have hl0 := live_back_fall ctx hidx (r := k) (by omega) (by omega) (by rw [hk0]; rfl) hw
         hl1 (by rw [hk0]; simp [isDefSlot, beq_false_of_ne (hwc.1 hl2)])
-      exact hfa.2.2.2 w hw hl0
+      exact hfa.agree w hw hl0
     · intro hlt_live
       rw [frameSet_getD_ne _ c vc (hwc.2 hlt_live)]
       have hl1 := live_back_tgt ctx hidx (r := k + 1) (by omega)
@@ -740,7 +752,7 @@ private theorem sim2_brc {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
         (by rw [hk1]; exact matchZeroBr_isDefSlot hbr _ _)
       have hl0 := live_back_fall ctx hidx (r := k) (by omega) (by omega) (by rw [hk0]; rfl) hw
         hl1 (by rw [hk0]; simp [isDefSlot, beq_false_of_ne (hwc.2 hlt_live)])
-      exact hfa.2.2.2 w hw hl0
+      exact hfa.agree w hw hl0
   by_cases hcond : p (AVM.frameGet s'.frame x) (AVM.frameGet s'.frame y) = true
   · have hvc : ((vc != 0) == pos) = true := by rw [hpred, hcond]
     have hs1 : AVM.step P { s with pc := P.fns[idx].entry.toNat + (k + 1), frame := f1 } =
@@ -760,7 +772,7 @@ private theorem sim2_brc {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
       simp [descrRemap, AVM.dstep, hcond]
     refine ⟨_, _, n2, by omega, hrun2, hs', idx, hidx, tgt.toNat - P.fns[idx].entry.toNat,
       htgt_ok.2.1, htgt_ok.2.2, by dsimp only; omega, htgt32, hs_rc, hs'_rc, hmem, ?_, hstk⟩
-    refine ⟨by simp [f1, AVM.frameSet, hfa.1], hfa.2.1,
+    refine ⟨by simp [f1, AVM.frameSet, hfa.f_len], hfa.f'_len,
       ctx.liveRow_sz hidx htgt_ok.2.1, fun w hw hlt_l => (hd_off w hw).2 hlt_l⟩
   · have hcf : p (AVM.frameGet s'.frame x) (AVM.frameGet s'.frame y) = false :=
       Bool.eq_false_iff.mpr hcond
@@ -780,7 +792,7 @@ private theorem sim2_brc {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
       simp [descrRemap, AVM.dstep, hcf]
     refine ⟨_, _, n2, by omega, hrun2, hs', idx, hidx, k + 2, hk2, hbr_next.1, rfl,
       by dsimp only; rw [hs'_pc, hbr_next.2]; omega, hs_rc, hs'_rc, hmem, ?_, hstk⟩
-    refine ⟨by simp [f1, AVM.frameSet, hfa.1], hfa.2.1,
+    refine ⟨by simp [f1, AVM.frameSet, hfa.f_len], hfa.f'_len,
       ctx.liveRow_sz hidx hk2, fun w hw hl2 => (hd_off w hw).1 hl2⟩
 
 private theorem sim2_brcI {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
@@ -827,7 +839,8 @@ private theorem sim2_brcI {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
       AVM.step P s = .next { s with pc := P.fns[idx].entry.toNat + (k + 1), frame := f1 } := by
     simp [AVM.step, hs_pc, hc0, AVM.dstep, Instr.sem, ha_eq, vc, f1]; omega
   obtain ⟨n1, rfl, _, hrun1⟩ := run_step_next hs0 n rs m' hrun
-  have h1_c : AVM.frameGet f1 c = vc := frameGet_set_eq (by rw [hfa.1]; exact hwf0.1.1.1) vc
+  have h1_c : AVM.frameGet f1 c = vc :=
+    frameGet_frameSet_self vc (by rw [hfa.f_len]; exact hwf0.1.1.1)
   have hpred : ((vc != 0) == pos) = p (AVM.frameGet s'.frame a) imm' := by
     dsimp only [vc, evalCmp]; rw [cmpBool_nz, hpred_eq]
   have htgt32 := tgt_new_u32 ctx hidx htgt_ok.2.1 htgt_ok.2.2
@@ -846,7 +859,7 @@ private theorem sim2_brcI {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
         (by rw [hk1]; exact matchZeroBr_isDefSlot hbr _ _)
       have hl0 := live_back_fall ctx hidx (r := k) (by omega) (by omega) (by rw [hk0]; rfl) hw
         hl1 (by rw [hk0]; simp [isDefSlot, beq_false_of_ne (hwc.1 hl2)])
-      exact hfa.2.2.2 w hw hl0
+      exact hfa.agree w hw hl0
     · intro hlt_live
       rw [frameSet_getD_ne _ c vc (hwc.2 hlt_live)]
       have hl1 := live_back_tgt ctx hidx (r := k + 1) (by omega)
@@ -854,7 +867,7 @@ private theorem sim2_brcI {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
         (by rw [hk1]; exact matchZeroBr_isDefSlot hbr _ _)
       have hl0 := live_back_fall ctx hidx (r := k) (by omega) (by omega) (by rw [hk0]; rfl) hw
         hl1 (by rw [hk0]; simp [isDefSlot, beq_false_of_ne (hwc.2 hlt_live)])
-      exact hfa.2.2.2 w hw hl0
+      exact hfa.agree w hw hl0
   by_cases hcond : p (AVM.frameGet s'.frame a) imm' = true
   · have hvc : ((vc != 0) == pos) = true := by rw [hpred, hcond]
     have hs1 : AVM.step P { s with pc := P.fns[idx].entry.toNat + (k + 1), frame := f1 } =
@@ -874,7 +887,7 @@ private theorem sim2_brcI {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
       simp [descrRemap, AVM.dstep, hcond]
     refine ⟨_, _, n2, by omega, hrun2, hs', idx, hidx, tgt.toNat - P.fns[idx].entry.toNat,
       htgt_ok.2.1, htgt_ok.2.2, by dsimp only; omega, htgt32, hs_rc, hs'_rc, hmem, ?_, hstk⟩
-    refine ⟨by simp [f1, AVM.frameSet, hfa.1], hfa.2.1,
+    refine ⟨by simp [f1, AVM.frameSet, hfa.f_len], hfa.f'_len,
       ctx.liveRow_sz hidx htgt_ok.2.1, fun w hw hlt_l => (hd_off w hw).2 hlt_l⟩
   · have hcf : p (AVM.frameGet s'.frame a) imm' = false := Bool.eq_false_iff.mpr hcond
     have hvc : ((vc != 0) == pos) = false := by rw [hpred, hcf]
@@ -893,53 +906,30 @@ private theorem sim2_brcI {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
       simp [descrRemap, AVM.dstep, hcf]
     refine ⟨_, _, n2, by omega, hrun2, hs', idx, hidx, k + 2, hk2, hbr_next.1, rfl,
       by dsimp only; rw [hs'_pc, hbr_next.2]; omega, hs_rc, hs'_rc, hmem, ?_, hstk⟩
-    refine ⟨by simp [f1, AVM.frameSet, hfa.1], hfa.2.1,
+    refine ⟨by simp [f1, AVM.frameSet, hfa.f_len], hfa.f'_len,
       ctx.liveRow_sz hidx hk2, fun w hw hl2 => (hd_off w hw).1 hl2⟩
 
 private theorem u64_lt_false_eq (x y : UInt64) : (decide (x < y) == false) = decide (y ≤ x) := by
-  by_cases h : x.toNat < y.toNat
-  · have h1 : x < y := UInt64.lt_iff_toNat_lt.mpr h
-    have h2 : ¬ (y ≤ x) := by rw [UInt64.le_iff_toNat_le]; omega
-    simp [h1, h2]
-  · have h1 : ¬ (x < y) := by rw [UInt64.lt_iff_toNat_lt]; omega
-    have h2 : y ≤ x := UInt64.le_iff_toNat_le.mpr (by omega)
-    simp [h1, h2]
+  apply Bool.eq_iff_iff.mpr
+  simp [UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le]
 
 private theorem u64_le_false_eq (x y : UInt64) : (decide (x ≤ y) == false) = decide (y < x) := by
-  by_cases h : x.toNat ≤ y.toNat
-  · have h1 : x ≤ y := UInt64.le_iff_toNat_le.mpr h
-    have h2 : ¬ (y < x) := by rw [UInt64.lt_iff_toNat_lt]; omega
-    simp [h1, h2]
-  · have h1 : ¬ (x ≤ y) := by rw [UInt64.le_iff_toNat_le]; omega
-    have h2 : y < x := UInt64.lt_iff_toNat_lt.mpr (by omega)
-    simp [h1, h2]
+  apply Bool.eq_iff_iff.mpr
+  simp [UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le]
 
 private theorem beq_true_eq (b : Bool) : (b == true) = b := by
   cases b <;> rfl
 
 private theorem u64_le_zero_eq (x : UInt64) : decide (x ≤ 0) = (x == 0) := by
-  cases hx : (x == 0)
-  · have hne : ¬ (x ≤ 0) := by
-      rw [UInt64.le_iff_toNat_le]
-      intro hle
-      have hnat : x.toNat = 0 := Nat.le_zero.mp hle
-      have hx0 : x = 0 := UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq (by simpa using hnat))
-      simp [hx0] at hx
-    rw [decide_eq_false hne]
-  · have heq : x = 0 := beq_iff_eq.mp hx
-    subst heq; rfl
+  apply Bool.eq_iff_iff.mpr
+  simp only [decide_eq_true_eq, UInt64.le_iff_toNat_le, UInt64.toNat_zero, beq_iff_eq]
+  exact ⟨fun h => UInt64.toNat_inj.mp (by simp; omega), fun h => by subst h; simp⟩
 
 private theorem u64_zero_lt_eq (x : UInt64) : decide ((0 : UInt64) < x) = (x != 0) := by
-  cases hx : (x == 0)
-  · have h0 : (0 : UInt64) < x := by
-      rw [UInt64.lt_iff_toNat_lt, UInt64.toNat_zero]
-      by_cases hnat : x.toNat = 0
-      · have hx0 : x = 0 := UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq (by simpa using hnat))
-        simp [hx0] at hx
-      · omega
-    simp only [h0, decide_true, bne, hx, Bool.not_false]
-  · have heq : x = 0 := beq_iff_eq.mp hx
-    subst heq; rfl
+  apply Bool.eq_iff_iff.mpr
+  simp only [decide_eq_true_eq, UInt64.lt_iff_toNat_lt, UInt64.toNat_zero, bne_iff_ne, ne_eq]
+  exact ⟨fun h => fun h0 => by subst h0; simp at h,
+    fun h => Nat.pos_of_ne_zero fun hz => h (UInt64.toNat_inj.mp (by simp [hz]))⟩
 
 public theorem tryMatch2_sim {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
     {idx : Nat} (hidx : idx < P.fns.size) {k len : Nat} {ins : Instr}
@@ -1203,15 +1193,20 @@ public theorem tryMatch2_sim {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
                       (by simp only [evalCmpBool, beq_true_eq, u64_zero_lt_eq]) hc'_fused
                   · have hc4f : (o == 4 && imm == 0) = false := Bool.eq_false_iff.mpr hc4
                     simp only [hc4f, Bool.false_eq_true, ↓reduceIte] at hf
-                    by_cases hc8 : (o == 8 && imm == 0 && sh == 56) = true
+                    by_cases hc8 :
+                        (((o == 8 && imm == 0) || (o == 9 && imm == 1)) && sh == 56) = true
                     · simp only [hc8, ↓reduceIte] at hf; cases hf
-                      simp only [Bool.and_eq_true, beq_iff_eq] at hc8
-                      obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hc8
+                      have hev : evalCmpBool o sh (AVM.frameGet s'.frame a) imm =
+                          isSgt8 (AVM.frameGet s'.frame a) := by
+                        simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hc8
+                        rcases hc8 with ⟨⟨rfl, rfl⟩ | ⟨rfl, rfl⟩, rfl⟩
+                        · exact evalCmpBool_8_56 (AVM.frameGet s'.frame a)
+                        · exact evalCmpBool_9_56_1 (AVM.frameGet s'.frame a)
                       exact sim2_brcI ctx hidx hk2 hs_pc hs'_pc hs_rc hs'_rc hmem hfa hstk hbr_next
                         hk0 hk1 hmbr hd (htgt_ok tgt (by simp [instrTgt?]))
-                        (p := fun x _ => isSgt8 x) rfl
-                        (by simpa using evalCmpBool_8_56 (AVM.frameGet s'.frame a)) hc'_fused
-                    · have hc8f : (o == 8 && imm == 0 && sh == 56) = false :=
+                        (p := fun x _ => isSgt8 x) rfl (by simpa using hev) hc'_fused
+                    · have hc8f :
+                          (((o == 8 && imm == 0) || (o == 9 && imm == 1)) && sh == 56) = false :=
                         Bool.eq_false_iff.mpr hc8
                       simp only [hc8f, Bool.false_eq_true, ↓reduceIte] at hf
                       by_cases hc6 : (o == 6 && imm == 0 && sh == 56) = true

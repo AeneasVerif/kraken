@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.LeanLCNF.Sem.PerceusPrims1
+public import LeanQbe.T.LeanLCNF.Sem.Perceus3
 
 /-!
 # Perceus Tier-P → Tier-H Soundness: Read-Only & Unified Primitives (`PerceusPrims`)
@@ -18,6 +19,12 @@ namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF.Runtime.Ref
+open LeanQbe.T.LeanLCNF.Runtime.Spec
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
+open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 
 private def argNonScFlag (ctx : RcCtx) : LcArg → Bool
   | .erased => true
@@ -211,6 +218,7 @@ private theorem primByteArrayReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : 
         have htag : BitVec.ofNat 64 baObj.arrSize <<< 1 ||| 1#64 =
             BitVec.ofNat 64 (2 * bs.length + 1) := by
           rw [bv64_tagged_ofNat64, hlen_ba]; simp [BitVec.toNat_ofNat]
+        unfold HPrim.wp; rw [hsp]; left
         change (∃ baObj ∈ σ.objs, baObj.addr = ba ∧ BaCanon baObj ∧
             K (Word.i64 ((BitVec.ofNat 64 baObj.arrSize <<< 1) ||| 1#64)) σ)
         refine ⟨baObj, hba, haddr, hcan, ?_⟩
@@ -238,6 +246,7 @@ private theorem primByteArrayReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : 
         rw [ObjRep.eq_7] at hobj
         rcases hobj with ⟨baObj, hba, haddr, _, hcan, hsc⟩
         have hlen_ba : baObj.arrSize = bs.length := hsc ▸ hcan.2.2.2.2.2.2.1
+        unfold HPrim.wp; rw [hsp]; left
         change (∃ baObj ∈ σ.objs, baObj.addr = ba ∧ BaCanon baObj ∧
             K (Word.i64 (BitVec.ofNat 64 baObj.arrSize)) σ)
         refine ⟨baObj, hba, haddr, hcan, ?_⟩
@@ -273,6 +282,7 @@ private theorem primByteArrayReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : 
           rcases hrep0 with ⟨ba, rfl, hobj, _, _⟩
           rw [ObjRep.eq_7] at hobj
           rcases hobj with ⟨baObj, hba, haddr, _, hcan, hsc⟩
+          unfold HPrim.wp; rw [hsp]; left
           change (∃ baObj ∈ σ.objs, baObj.addr = ba ∧ BaCanon baObj ∧
               K (Word.i8 ((baGetVal baObj.scalarData
                 (BitVec.ofNat 64 (2 * idx + 1)) 0#64).setWidth 8)) σ)
@@ -313,6 +323,7 @@ private theorem primByteArrayReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : 
           rcases hrep0 with ⟨ba, rfl, hobj, _, _⟩
           rw [ObjRep.eq_7] at hobj
           rcases hobj with ⟨baObj, hba, haddr, _, hcan, hsc⟩
+          unfold HPrim.wp; rw [hsp]; left
           change (∃ baObj ∈ σ.objs, baObj.addr = ba ∧ BaCanon baObj ∧
               K (Word.i8 ((baGetVal baObj.scalarData
                 (BitVec.ofNat 64 (2 * idx + 1)) 0#64).setWidth 8)) σ)
@@ -336,6 +347,7 @@ private theorem primByteArrayReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : 
     rcases as with _ | ⟨a0, _ | ⟨a1, _ | _⟩⟩ <;> simp at hlen
     obtain ⟨p0, p1, w0, w1, rfl, rfl, _, h1p, _, h1h⟩ := evalArgs_len_two hpvs hws
     cases hprim
+    unfold HPrim.wp; rw [hsp]; left
     change w1.1 = i64 ∧ K w1 σ
     change retTy.needsRc = true at hretwf
     have hrep_r := propagateMark_valRep hvar (aLast := a1) rfl
@@ -400,6 +412,7 @@ private theorem primStringReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HSt
         have htag : BitVec.ofNat 64 sObj.strLen <<< 1 ||| 1#64 =
             BitVec.ofNat 64 (2 * s.length + 1) := by
           rw [bv64_tagged_ofNat64, hsl]; simp [BitVec.toNat_ofNat]
+        unfold HPrim.wp; rw [hsp]; left
         change (∃ sObj ∈ σ.objs, sObj.addr = sp ∧ StrCanon sObj ∧
             K (Word.i64 ((BitVec.ofNat 64 sObj.strLen <<< 1) ||| 1#64)) σ)
         refine ⟨sObj, hs_m, haddr, hcan, ?_⟩
@@ -430,6 +443,7 @@ private theorem primStringReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HSt
         have htag : BitVec.ofNat 64 sObj.strLen <<< 1 ||| 1#64 =
             BitVec.ofNat 64 (2 * s.length + 1) := by
           rw [bv64_tagged_ofNat64, hsl]; simp [BitVec.toNat_ofNat]
+        unfold HPrim.wp; rw [hsp]; left
         change (∃ sObj ∈ σ.objs, sObj.addr = sp ∧ StrCanon sObj ∧
             K (Word.i64 ((BitVec.ofNat 64 sObj.strLen <<< 1) ||| 1#64)) σ)
         refine ⟨sObj, hs_m, haddr, hcan, ?_⟩
@@ -464,6 +478,7 @@ private theorem primStringReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HSt
         have htag : BitVec.ofNat 64 (sObj.arrSize - 1) <<< 1 ||| 1#64 =
             BitVec.ofNat 64 (2 * s.utf8ByteSize + 1) := by
           rw [bv64_tagged_ofNat64, hsz]; simp [BitVec.toNat_ofNat]
+        unfold HPrim.wp; rw [hsp]; left
         change (∃ sObj ∈ σ.objs, sObj.addr = sp ∧ StrCanon sObj ∧
             K (Word.i64 ((BitVec.ofNat 64 (sObj.arrSize - 1) <<< 1) ||| 1#64)) σ)
         refine ⟨sObj, hs_m, haddr, hcan, ?_⟩
@@ -480,6 +495,7 @@ private theorem primStringReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HSt
     rcases as with _ | ⟨a0, _ | ⟨a1, _ | _⟩⟩ <;> simp at hlen
     obtain ⟨p0, p1, w0, w1, rfl, rfl, _, h1p, _, h1h⟩ := evalArgs_len_two hpvs hws
     cases hprim
+    unfold HPrim.wp; rw [hsp]; left
     change w1.1 = i64 ∧ K w1 σ
     change retTy.needsRc = true at hretwf
     have hrep_r := propagateMark_valRep hvar (aLast := a1) rfl
@@ -623,6 +639,7 @@ public theorem primReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
           have htag : BitVec.ofNat 64 arrObj.fields.length <<< 1 ||| 1#64 =
               BitVec.ofNat 64 (2 * xs.length + 1) := by
             rw [bv64_tagged_ofNat64, hfl]; simp [BitVec.toNat_ofNat]
+          unfold HPrim.wp; rw [hsp]; left
           change (∃ arrObj ∈ σ.objs, arrObj.addr = arr ∧ ArrCanon arrObj ∧
               K (Word.i64 ((BitVec.ofNat 64 arrObj.fields.length <<< 1) ||| 1#64)) σ)
           refine ⟨arrObj, harr, haddr, hcan, ?_⟩
@@ -650,6 +667,7 @@ public theorem primReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
           rw [ObjRep.eq_6] at hobj
           rcases hobj with ⟨arrObj, harr, haddr, _, hcan, hfrep⟩
           have hfl := objFieldsRep_length hfrep
+          unfold HPrim.wp; rw [hsp]; left
           change (∃ arrObj ∈ σ.objs, arrObj.addr = arr ∧ ArrCanon arrObj ∧
               K (Word.i64 (BitVec.ofNat 64 arrObj.fields.length)) σ)
           refine ⟨arrObj, harr, haddr, hcan, ?_⟩
@@ -696,6 +714,7 @@ public theorem primReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
             unfold ValRep at hrep1
             simp only [Bool.eq_false_iff.mpr hns1, Bool.false_eq_true, ↓reduceIte] at hrep1
             rcases hrep1 with ⟨bvd, rfl, _⟩
+            unfold HPrim.wp; rw [hsp]; left
             change (∃ arrObj ∈ σ.objs, arrObj.addr = arr ∧ ArrCanon arrObj ∧
                 (∀ o ∈ σ.objs, o.Wf) ∧
                 let ret :=
@@ -738,6 +757,7 @@ public theorem primReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
       obtain ⟨p0, p1, p2, p3, w0, w1, w2, w3, rfl, rfl, _, _, _, h3p, _, _, _, h3h⟩ :=
         evalArgs_len_four hpvs hws
       cases hprim
+      unfold HPrim.wp; rw [hsp]; left
       change w3.1 = i64 ∧ K w3 σ
       change retTy.needsRc = true at hretwf
       have hrep_r := propagateMark_valRep hvar (aLast := a3) rfl
@@ -915,11 +935,21 @@ public theorem primP_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
               rcases hs0_cases with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
                   ⟨rfl, rfl⟩ <;>
                 exact hp
+            have hne_repr : (r1 == "repr") = false := by
+              have hwf' := hwf
+              unfold perceusPrimWf at hwf'
+              rw [hsp] at hwf'
+              rcases hs0_cases with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+                | ⟨rfl, rfl⟩ <;>
+                · revert hwf'
+                  by_cases hr : r1 = "repr"
+                  · subst hr; simp [uintWidth?]
+                  · intro _; exact beq_false_of_ne hr
             have huwp : HUintPrimWp rt w r1 ws K σ → HPrim.wp rt name ws K X σ := by
               intro h; unfold HPrim.wp; rw [hsp]
               rcases hs0_cases with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
                   ⟨rfl, rfl⟩ <;>
-                exact h
+                · simpa [uintWidth?, hne_repr] using h
             have harr : s0 ≠ "Array" := by
               rcases hs0_cases with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ <;>
                 decide

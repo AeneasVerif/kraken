@@ -151,6 +151,21 @@ Because alignment gaps and trailing padding are explicitly modeled as `_pad<k>` 
 - **`List.set` equations:** Array stores introduce `pk✝ = xs.set i v`, which enters Grind's E-graph automatically so subsequent reads/postconditions discharge without manual `rw`.
 - **1-byte raw `bytes` decoding:** Always put `open scoped LeanQbe.T.FC` in proof files. It enables `[scoped grind hom]` rules so loading a `u8`/`char` from `bytes buf bs` decodes automatically to `(bs.getD i 0).toBitVec` inside `framecalc` (and `bs[i].toBitVec` in user `grind`).
 
+### 2.7 Fixed arrays (`C0Arr`), unions, bitfields, `f64`, and `c0_switch_dispatch`
+
+- **Fixed-size struct arrays (`T arr[N]`, multidimensional `T mat[M][N]`, arrays of structs):** Represented as `C0Arr Elem N` (`LeanQbe.T.FC.C0Arr`, carrying `toList : List Elem` and `[scoped grind hom] toList_length : xs.toList.length = N`). Arrays with `N ≤ 16` automatically emit per-index `@[fc_bytes]` rules (`S.slice_<arr>_<i>`, `S.set_<arr>_<i>_toBytes`) so constant-index reads/writes (`p->xs[2]`) step in `O(1)` inside `sym => fsteps`. Dynamic `i < N` accesses and pointer-decay calls bridge cleanly between `bytes` and `array`/`array64` via `bytes_c0Arr_i{8,16,32,64}_eq_array*`. Trailing flexible array markers (`T arr[]`) contribute `0` bytes to `S.sizeof`.
+- **Unions (top-level `union U` and inline `union { ... } u`):** Modeled as bijective byte-overlay slots with typed member accessors `U.<m>` / `U.set_<m>`, `[simp, grind =] U.<m>_set_<m>` read-over-write laws, and canonical sub-width `@[fc_bytes]` slice/replace rules so both full-width and narrower union arm accesses (`p->u.lo32 = v`) step automatically in `sym => fsteps`.
+- **Packed bitfields:** Grouped per SysV LP64 storage unit into `_bf_<off>` slots (preserving exact `S.toBytes`/`S.fromBytes` bijection) with typed `BitVec width` projections `S.<f>` / `S.set_<f>` (`c0BfGet` / `c0BfSet`), automatic `[simp, grind =]` read-over-write & disjoint-field laws (`c0BfGet_c0BfSet_same_decide`, `c0BfGet_c0BfSet_of_disjoint`), and C0 shift/mask lowering bridges (`c0Bf_extract_zero`, `c0Bf_extract_shr`).
+- **`f64` (`double`) fields:** Modeled as `BitVec 64` (matching `Val f64`) and stepped natively by `C0Stepper` (`fstep` / `fsteps`) on `.float` loads and stores.
+- **OPT-12 `.ult`-bisected `switch` proofs (`c0_switch_dispatch`):** Import `LeanQbe.T.Logic.C0Switch` and invoke `c0_switch_dispatch` (works in both `by` and `sym =>` modes after `fsteps_nogrp`) to discharge dense, shifted-`.sub`, sparse `.ult`+`.eq`, and linear `.eq` switch trees in `O(K)` kernel steps without cloning Grind E-graphs, leaving one clean per-arm `wp` subgoal with case hypothesis `hsw`.
+
+### 2.8 Single-instance vs. re-entrant global state rules
+
+C0 enforces **explicit state-pointer passing** with **zero mutable globals**:
+- Top-level mutable or scalar global variables (`static u32 counter = 0;`, `u64 g_ctx;`, `extern u64 g;`) and function-local `static` / block-scoped `extern` variables (`static u32 seen = 0;`) are **rejected at parse time** (`Parser.lean`).
+- **Mutable subsystem/application state** must live in caller-passed heap structs (`Ctx *ctx`, owned as `Eq (ctx.At ctx_ptr)` in separation logic). Passing distinct disjoint `Eq (c₁.At p₁) ⋆ Eq (c₂.At p₂)` footprints gives **multi-instance re-entrancy** automatically via the frame rule; single-instance callers simply own one `Eq (ctx.At p)`.
+- **Read-only compile-time constants and `.rodata` tables** use `enum` / `#define` (`c0_export_consts!`), inline `static const T tbl[N] = {...};` (`total_bits ≤ 64` or `N ≤ 16`, lowered without global memory), or `c0_rodata_blob! Name <hex|ByteArray>` passed via an explicit `const T *` base pointer (`bytes p bs` + `Name.TableWf bs`).
+
 ---
 
 ## 3. Target Specification Design (Final State)
@@ -355,9 +370,8 @@ import MyProj.Src.MyFile
 import MyProj.Spec.OtherFile.callee_fn         -- ONLY direct callees!
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0        -- C0 cell/array slicing & bridges
-import LeanQbe.T.Logic.FrameCalc.C0Stepper     -- fstep, fsteps, fsteps_nogrp, ftactic =>
-import LeanQbe.T.Logic.C0HeadStep              -- c0_hcall
-import LeanQbe.T.Logic.ControlComb             -- wp_join_group, wp_while_record
+import LeanQbe.T.Logic.FrameCalc.C0Stepper     -- fstep, fsteps, fsteps_nogrp, fcall, ftactic =>
+import LeanQbe.T.Logic.FrameCalcExt            -- optional: c0_subexpr, fwhile, fjoin, flist
 
 set_option autoImplicit false
 -- Enable during development & tests to kernel-check every proof term immediately:

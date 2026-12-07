@@ -8,11 +8,9 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Transitive.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Transitive.kissat_transitive_reduce_literal
 public import LeanQbe.T.Examples.Kissat.Spec.Transitive.kissat_transitive_reduction
 public import LeanQbe.T.Examples.Kissat.Src.Transitive
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.Join
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 
 /-!
 # Reduction Loop Helpers (`Proofs.Transitive.ReductionHelpers`)
@@ -30,7 +28,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Transitive
 open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense

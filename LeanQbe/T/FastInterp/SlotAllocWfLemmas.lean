@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.FastInterp.SlotAlloc
 public import LeanQbe.T.FastInterp.Descr
-public import LeanQbe.T.FastInterp.VMSuperLemmas
+public import LeanQbe.T.FastInterp.ProgClosed
 import LeanQbe.T.FastInterp.FuseLiveLemmas
 
 /-!

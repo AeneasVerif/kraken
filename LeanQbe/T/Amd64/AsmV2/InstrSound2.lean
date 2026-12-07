@@ -172,10 +172,7 @@ theorem hasFormSpec_rmGrp {ic : String} {grp : Nat} {op8 opV : UInt8} (w8 mem : 
   have h1 := List.all_eq_true.mp rmGrpDescs_ok (ic, grp, op8, opV) hmem
   have h2 := List.all_eq_true.mp h1 w8 (by cases w8 <;> simp)
   have h3 := List.all_eq_true.mp h2 mem (by cases mem <;> simp)
-  exact hasFormSpec_of_chunks [ruleChunk11, ruleChunk12, ruleChunk13, ruleChunk14]
-    (fun c hc => by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
-      rcases hc with rfl | rfl | rfl | rfl <;> simp [ruleChunksList]) h3
+  has_form_spec_mem [ruleChunk11, ruleChunk12, ruleChunk13, ruleChunk14]
 
 theorem hasFormSpec_shift {ic : String} {grp : Nat} (w8 mem isCl isOne : Bool)
     (hmem : (ic, grp) ∈ [("ROL", 0), ("ROR", 1), ("SHL", 4), ("SHR", 5), ("SAR", 7)]) :
@@ -185,10 +182,7 @@ theorem hasFormSpec_shift {ic : String} {grp : Nat} (w8 mem isCl isOne : Bool)
   have h3 := List.all_eq_true.mp h2 mem (by cases mem <;> simp)
   have h4 := List.all_eq_true.mp h3 isCl (by cases isCl <;> simp)
   have h5 := List.all_eq_true.mp h4 isOne (by cases isOne <;> simp)
-  exact hasFormSpec_of_chunks [ruleChunk10, ruleChunk11]
-    (fun c hc => by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
-      rcases hc with rfl | rfl <;> simp [ruleChunksList]) h5
+  has_form_spec_mem [ruleChunk10, ruleChunk11]
 
 theorem hasFormSpec_doubleShift {ic : String} {opCl opImm : UInt8} (mem isCl : Bool)
     (hmem : (ic, opCl, opImm) ∈ [("SHLD", (0xA5 : UInt8), (0xA4 : UInt8)), ("SHRD", 0xAD, 0xAC)]) :
@@ -196,10 +190,7 @@ theorem hasFormSpec_doubleShift {ic : String} {opCl opImm : UInt8} (mem isCl : B
   have h1 := List.all_eq_true.mp doubleShiftDescs_ok (ic, opCl, opImm) hmem
   have h2 := List.all_eq_true.mp h1 mem (by cases mem <;> simp)
   have h3 := List.all_eq_true.mp h2 isCl (by cases isCl <;> simp)
-  exact hasFormSpec_of_chunks [ruleChunk16]
-    (fun c hc => by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
-      subst hc; simp [ruleChunksList]) h3
+  has_form_spec_mem [ruleChunk16]
 
 theorem hasFormSpec_bmi2 {ic : String} {pp : Nat} (w64 mem : Bool)
     (hmem : (ic, pp) ∈ [("SHLX", 1), ("SARX", 3), ("SHRX", 2)]) :
@@ -207,10 +198,7 @@ theorem hasFormSpec_bmi2 {ic : String} {pp : Nat} (w64 mem : Bool)
   have h1 := List.all_eq_true.mp bmi2Descs_ok (ic, pp) hmem
   have h2 := List.all_eq_true.mp h1 w64 (by cases w64 <;> simp)
   have h3 := List.all_eq_true.mp h2 mem (by cases mem <;> simp)
-  exact hasFormSpec_of_chunks [ruleChunk16]
-    (fun c hc => by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
-      subst hc; simp [ruleChunksList]) h3
+  has_form_spec_mem [ruleChunk16]
 
 theorem hasFormSpec_bitcnt {ic : String} {op2 : UInt8} (mem : Bool)
     (hmem : (ic, op2) ∈ [("POPCNT", (0xB8 : UInt8)), ("TZCNT", 0xBC), ("LZCNT", 0xBD)]) :
@@ -218,10 +206,7 @@ theorem hasFormSpec_bitcnt {ic : String} {op2 : UInt8} (mem : Bool)
   have h1 := (Bool.and_eq_true _ _ |>.mp bitcntAdxDescs_ok).1
   have h2 := List.all_eq_true.mp h1 (ic, op2) hmem
   have h3 := List.all_eq_true.mp h2 mem (by cases mem <;> simp)
-  exact hasFormSpec_of_chunks [ruleChunk16, ruleChunk17]
-    (fun c hc => by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
-      rcases hc with rfl | rfl <;> simp [ruleChunksList]) h3
+  has_form_spec_mem [ruleChunk16, ruleChunk17]
 
 theorem hasFormSpec_adx (isO w64 mem : Bool) :
     hasFormSpec (adxDesc isO w64 mem) = true := by
@@ -229,14 +214,11 @@ theorem hasFormSpec_adx (isO w64 mem : Bool) :
   have h2 := List.all_eq_true.mp h1 isO (by cases isO <;> simp)
   have h3 := List.all_eq_true.mp h2 w64 (by cases w64 <;> simp)
   have h4 := List.all_eq_true.mp h3 mem (by cases mem <;> simp)
-  exact hasFormSpec_of_chunks [ruleChunk17]
-    (fun c hc => by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
-      subst hc; simp [ruleChunksList]) h4
+  has_form_spec_mem [ruleChunk17]
 
 private theorem descExpectedMemWidth_std {d : XedFormDesc}
-    (hic : d.key.iclass ∉ ["LEA", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
-      "MOVSXD", "MOVSX", "MOVZX"]) :
+    (hic : d.key.iclass ∉ ["LEA", "MOVUPS", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX",
+      "MULX", "MOVSXD", "MOVSX", "MOVZX"]) :
     descExpectedMemWidth d = match d.key.opcodes with
       | [0x0F, b] =>
         if b == 0x18 && d.key.regFixed?.isSome then "mprefetch"
@@ -248,15 +230,16 @@ private theorem descExpectedMemWidth_std {d : XedFormDesc}
         if b.toNat < 0x40 && (b.toNat % 8 == 0 || b.toNat % 8 == 2) then "b" else "v"
       | _ => "v" := by
   simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hic
-  rcases hic with ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩
+  rcases hic with ⟨h1, hm, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩
   unfold descExpectedMemWidth
   rw [beq_false_of_ne h1, ite_eq_right Bool.false_ne_true,
+    beq_false_of_ne hm, ite_eq_right Bool.false_ne_true,
     ite_eq_right (by simp [h2, h3, h4, h5, h6, h7, h8]),
     beq_false_of_ne h9, ite_eq_right Bool.false_ne_true,
     beq_false_of_ne h10, beq_false_of_ne h11]; rfl
 
 private theorem rmGrpDesc_memWidth {ic : String} {grp : Nat} {op8 opV : UInt8}
-    (hic : ic ∉ ["LEA", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
+    (hic : ic ∉ ["LEA", "MOVUPS", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
       "MOVSXD", "MOVSX", "MOVZX"])
     (hop8 : op8 = 0xF6 ∨ op8 = 0xFE) (hopV : opV = 0xF7 ∨ opV = 0xFF) (w8 isMem : Bool) :
     descExpectedMemWidth (rmGrpDesc ic grp op8 opV w8 isMem) = (if w8 then "b" else "v") := by
@@ -264,7 +247,7 @@ private theorem rmGrpDesc_memWidth {ic : String} {grp : Nat} {op8 opV : UInt8}
   rcases hop8 with rfl | rfl <;> rcases hopV with rfl | rfl <;> cases w8 <;> rfl
 
 private theorem shiftDesc_memWidth {ic : String} (grp : Nat) (w8 isMem isCl isOne : Bool)
-    (hic : ic ∉ ["LEA", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
+    (hic : ic ∉ ["LEA", "MOVUPS", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
       "MOVSXD", "MOVSX", "MOVZX"]) :
     descExpectedMemWidth (shiftDesc ic grp w8 isMem isCl isOne) = (if w8 then "b" else "v") := by
   rw [descExpectedMemWidth_std hic]
@@ -272,7 +255,7 @@ private theorem shiftDesc_memWidth {ic : String} (grp : Nat) (w8 isMem isCl isOn
 
 private theorem doubleShiftDesc_memWidth {ic : String} {opCl opImm : UInt8}
     (isMem isCl : Bool)
-    (hic : ic ∉ ["LEA", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
+    (hic : ic ∉ ["LEA", "MOVUPS", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
       "MOVSXD", "MOVSX", "MOVZX"])
     (hopCl : ¬(0x90 ≤ opCl.toNat ∧ opCl.toNat ≤ 0x9F))
     (hopImm : ¬(0x90 ≤ opImm.toNat ∧ opImm.toNat ≤ 0x9F)) :
@@ -294,7 +277,7 @@ private theorem bmi2Desc_memWidth {ic : String} {pp : Nat} {w64 isMem : Bool}
   rcases hic with rfl | rfl | rfl <;> cases w64 <;> rfl
 
 private theorem bitcntDesc_memWidth {ic : String} {op2 : UInt8} (isMem : Bool)
-    (hic : ic ∉ ["LEA", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
+    (hic : ic ∉ ["LEA", "MOVUPS", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
       "MOVSXD", "MOVSX", "MOVZX"])
     (hop2 : ¬(0x90 ≤ op2.toNat ∧ op2.toNat ≤ 0x9F)) :
     descExpectedMemWidth (bitcntDesc ic op2 isMem) = "v" := by
@@ -335,13 +318,6 @@ theorem memMatches_of_vex3_roleOp {p : EncPacket} {d : XedFormDesc} {isOne isRel
     exact hspInv.2.2.2.2.2.2.2.1
   · exact ⟨hmw mem hm, by simpa [hwBit, width_beq_refl .W64] using hvf.1⟩
 
-private theorem encodeSpine_legacy_length_le_3 (h66 hF3 : Bool)
-    (rx : Option (Bool × Bool × Bool × Bool)) :
-    (encodeSpine (.legacy h66 hF3 rx)).length ≤ 3 := by
-  rcases rx with _ | ⟨a, b, c, d⟩
-  · cases h66 <;> cases hF3 <;> decide
-  · cases h66 <;> cases hF3 <;> cases a <;> cases b <;> cases c <;> cases d <;> decide
-
 private theorem expectedLegacyMap_0f (b : UInt8) (hb : b ≠ 0x38 ∧ b ≠ 0x3A) :
     expectedLegacyMap [0x0F, b] = 1 := by
   simp only [expectedLegacyMap]
@@ -350,27 +326,6 @@ private theorem expectedLegacyMap_0f (b : UInt8) (hb : b ≠ 0x38 ∧ b ≠ 0x3A
   · exact absurd (List.cons.inj (List.cons.inj ‹_›).2).1 hb.2
   · rfl
   · next h => exact absurd rfl (h [b])
-
-theorem rexr_of_legacy_mkRex {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
-    {env : FieldEnv} {h66 hF3 wBit rBit xBit bBit n8 : Bool}
-    (hfin : FinalEnvAt p d isOne isRel env)
-    (hsp : p.spine = .legacy h66 hF3 (mkRex? wBit rBit xBit bBit n8)) :
-    env.get "REXR" = (if rBit then 1 else 0) ∧
-    env.get "REXX" = (if xBit then 1 else 0) ∧
-    env.get "REXB" = (if bBit then 1 else 0) := by
-  by_cases hc : (wBit || rBit || xBit || bBit || n8) = true
-  · have hsp' : p.spine = .legacy h66 hF3 (some (wBit, rBit, xBit, bBit)) := by
-      rw [hsp, mkRex?]; simp only [hc, ↓reduceIte]
-    have hspF := legacySpine_fields_of_final hfin hsp'
-    exact ⟨hspF.2.2.1, hspF.2.2.2.1, hspF.2.2.2.2⟩
-  · have hsp' : p.spine = .legacy h66 hF3 none := by
-      rw [hsp, mkRex?]; simp only [Bool.eq_false_iff.mpr hc, Bool.false_eq_true, ↓reduceIte]
-    have hspF := legacySpine_fields_of_final hfin hsp'
-    simp only [Bool.or_eq_true, not_or] at hc
-    have hrF : rBit = false := Bool.eq_false_iff.mpr fun h => hc.1.1.1.2 h
-    have hxF : xBit = false := Bool.eq_false_iff.mpr fun h => hc.1.1.2 h
-    have hbF : bBit = false := Bool.eq_false_iff.mpr fun h => hc.1.2 h
-    simp [hspF, hrF, hxF, hbF]
 
 theorem rexw_of_legacy_mkRex {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
     {env : FieldEnv} {h66 hF3 wBit rBit xBit bBit n8 : Bool}
@@ -523,7 +478,7 @@ theorem rmGrp_body_len_eq (ic : String) (grp : BitVec 3) (op8 opV : UInt8) (w : 
 theorem encodeRmGrp_sound {ic : String} {grp : BitVec 3} {op8 opV : UInt8}
     {w : Width} {rm : RegOrMem w} {resRip : Nat → ConstExpr → Except String (BitVec 32)}
     {p : EncPacket} {pc : Int64} {labels : Kraken.Label → Int64} (tail : List UInt8)
-    (hic : ic ∉ ["LEA", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
+    (hic : ic ∉ ["LEA", "MOVUPS", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
       "MOVSXD", "MOVSX", "MOVZX"])
     (hhas : ∀ isMem, hasFormSpec (rmGrpDesc ic grp.toNat op8 opV (w == .W8) isMem) = true)
     (hop8 : isOpcodeHeadByte op8 = true ∧ op8 ≠ 0x0F ∧ (op8 = 0xF6 ∨ op8 = 0xFE))
@@ -551,34 +506,11 @@ theorem encodeRmGrp_sound {ic : String} {grp : BitVec 3} {op8 opV : UInt8}
       { iclass := ic, spine := mkLegacySpine w false false pRm,
         opcodes := [if w == .W8 then op8 else opV], modrm? := some (grp, pRm) }
     have hlen : 1 ≤ (encodePacket pkt).length ∧ (encodePacket pkt).length ≤ 15 :=
-      encodePacket_len_bounds (by simp [pkt])
-        (by
-          have h1 := encodeSpine_legacy_length_le_2 (h66 := w == .W16) (hF3 := false)
-            (rex? := mkRex? (w == .W64) false (rmRexXB pRm).1 (rmRexXB pRm).2
-              (rmNeed8 w pRm || false))
-            (by cases (w == .W16) <;> decide)
-          simp only [pkt, mkLegacySpine, List.length_singleton, Option.isSome_none,
-            Bool.false_eq_true, ↓reduceIte] at h1 ⊢
-          omega)
-        (by simp [pkt, encodeImm])
-        (fun _ => by
-          have h1 := encodeSpine_legacy_length_le_2 (h66 := w == .W16) (hF3 := false)
-            (rex? := mkRex? (w == .W64) false (rmRexXB pRm).1 (rmRexXB pRm).2
-              (rmNeed8 w pRm || false))
-            (by cases (w == .W16) <;> decide)
-          simp only [pkt, mkLegacySpine, encodeImm, List.length_singleton, List.length_nil,
-            Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at h1 ⊢
-          omega)
-    have hval : validPacket pkt = true :=
-      validPacket_legacy_std ⟨_, _, _, rfl⟩
-        (fun b0 br h0 => by
-          simp only [pkt, List.cons.injEq] at h0; rcases h0 with ⟨rfl, rfl⟩
-          cases (w == .W8) <;> simp only [↓reduceIte, Bool.false_eq_true]
-          · exact ⟨hopV.1, fun hc => absurd hc hopV.2.1⟩
-          · exact ⟨hop8.1, fun hc => absurd hc hop8.2.1⟩)
-        (fun h0 => by simp [pkt] at h0) (fun _ _ _ hs => by simp [pkt] at hs)
-        (fun g rm0 hm => by
-          simp only [pkt, Option.some.injEq, Prod.mk.injEq] at hm; rw [← hm.2]; exact hvr) hlen
+      encodePacket_len_bounds_legacy_2 rfl (by simp [pkt]) (by simp [pkt]) (fun _ h => by cases h)
+    have hval : validPacket pkt = true := by
+      exact validPacket_legacy_1op_rm ⟨_, _, _, rfl⟩ rfl rfl rfl
+        (by cases (w == .W8) with | false => exact hopV.1 | true => exact hop8.1)
+        (by cases (w == .W8) with | false => exact hopV.2.1 | true => exact hop8.2.1) hvr hlen
     have hmap : d.mapNo = expectedLegacyMap pkt.opcodes := by
       simp only [d, rmGrpDesc, pkt]
       cases (w == .W8) <;> simp only [↓reduceIte, Bool.false_eq_true]
@@ -667,7 +599,7 @@ theorem shift_body_len_eq (ic : String) (grp : BitVec 3) (w : Width) (dst : Dst 
 theorem encodeShiftOp_sound {ic : String} {grp : BitVec 3} {w : Width} {dst : Dst w}
     {cnt : ShiftCountExpr} {resRip : Nat → ConstExpr → Except String (BitVec 32)}
     {p : EncPacket} {pc : Int64} {labels : Kraken.Label → Int64} (tail : List UInt8)
-    (hic : ic ∉ ["LEA", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
+    (hic : ic ∉ ["LEA", "MOVUPS", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
       "MOVSXD", "MOVSX", "MOVZX"])
     (hhas : ∀ w8 isMem isCl isOne, hasFormSpec (shiftDesc ic grp.toNat w8 isMem isCl isOne) = true)
     (h : encodeShiftOp ic grp w dst cnt resRip = .ok p)
@@ -696,35 +628,11 @@ theorem encodeShiftOp_sound {ic : String} {grp : BitVec 3} {w : Width} {dst : Ds
           opcodes := [if w == .W8 then (0xD2 : UInt8) else 0xD3],
           modrm? := some (grp, pRm), imm := .none }
       have hlen : 1 ≤ (encodePacket pkt).length ∧ (encodePacket pkt).length ≤ 15 :=
-        encodePacket_len_bounds (by simp [pkt])
-          (by
-            have h1 := encodeSpine_legacy_length_le_2 (h66 := w == .W16) (hF3 := false)
-              (rex? := mkRex? (w == .W64) false (rmRexXB pRm).1 (rmRexXB pRm).2
-                (rmNeed8 w pRm || false))
-              (by cases (w == .W16) <;> decide)
-            simp only [pkt, mkLegacySpine, List.length_singleton, Option.isSome_none,
-              Bool.false_eq_true, ↓reduceIte] at h1 ⊢
-            omega)
-          (by simp [pkt, encodeImm])
-          (fun _ => by
-            have h1 := encodeSpine_legacy_length_le_2 (h66 := w == .W16) (hF3 := false)
-              (rex? := mkRex? (w == .W64) false (rmRexXB pRm).1 (rmRexXB pRm).2
-                (rmNeed8 w pRm || false))
-              (by cases (w == .W16) <;> decide)
-            simp only [pkt, mkLegacySpine, encodeImm, List.length_singleton, List.length_nil,
-              Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at h1 ⊢
-            omega)
-      have hval : validPacket pkt = true :=
-        validPacket_legacy_std ⟨_, _, _, rfl⟩
-          (fun b0 br h0 => by
-            simp only [pkt, List.cons.injEq] at h0; rcases h0 with ⟨rfl, rfl⟩
-            cases hw8 : (w == .W8) <;> simp only [↓reduceIte, Bool.false_eq_true]
-            · exact ⟨by decide, fun hc => by cases hc⟩
-            · exact ⟨by decide, fun hc => by cases hc⟩)
-          (fun h0 => by simp [pkt] at h0) (fun _ _ _ hs => by simp [pkt] at hs)
-          (fun g rm0 hm => by
-            simp only [pkt, Option.some.injEq, Prod.mk.injEq] at hm
-            rw [← hm.2]; exact hvd) hlen
+        encodePacket_len_bounds_legacy_2 rfl (by simp [pkt]) (by simp [pkt])
+          (fun _ h => by cases h)
+      have hval : validPacket pkt = true := by
+        exact validPacket_legacy_1op_rm ⟨_, _, _, rfl⟩ rfl rfl rfl
+          (by cases (w == .W8) <;> decide) (by cases (w == .W8) <;> decide) hvd hlen
       have hmat : PacketMatchesDesc pkt false false d = true := by
         apply packetMatchesDesc_legacy rfl rfl rfl rfl rfl rfl
         · cases hw8 : (w == .W8) <;>
@@ -769,35 +677,11 @@ theorem encodeShiftOp_sound {ic : String} {grp : BitVec 3} {w : Width} {dst : Ds
               opcodes := [if w == .W8 then (0xD0 : UInt8) else 0xD1], modrm? := some (grp, pRm),
               imm := .none }
           have hlen : 1 ≤ (encodePacket pkt).length ∧ (encodePacket pkt).length ≤ 15 :=
-            encodePacket_len_bounds (by simp [pkt])
-              (by
-                have hsp := encodeSpine_legacy_length_le_2 (h66 := w == .W16) (hF3 := false)
-                  (rex? := mkRex? (w == .W64) false (rmRexXB pRm).1 (rmRexXB pRm).2
-                    (rmNeed8 w pRm || false))
-                  (by cases (w == .W16) <;> decide)
-                simp only [pkt, mkLegacySpine, List.length_singleton, Option.isSome_none,
-                  Bool.false_eq_true, ↓reduceIte] at hsp ⊢
-                omega)
-              (by simp [pkt, encodeImm])
-              (fun _ => by
-                have hsp := encodeSpine_legacy_length_le_2 (h66 := w == .W16) (hF3 := false)
-                  (rex? := mkRex? (w == .W64) false (rmRexXB pRm).1 (rmRexXB pRm).2
-                    (rmNeed8 w pRm || false))
-                  (by cases (w == .W16) <;> decide)
-                simp only [pkt, mkLegacySpine, encodeImm, List.length_singleton, List.length_nil,
-                  Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at hsp ⊢
-                omega)
-          have hval : validPacket pkt = true :=
-            validPacket_legacy_std ⟨_, _, _, rfl⟩
-              (fun b0 br h0 => by
-                simp only [pkt, List.cons.injEq] at h0; rcases h0 with ⟨rfl, rfl⟩
-                cases hw8 : (w == .W8) <;> simp only [↓reduceIte, Bool.false_eq_true]
-                · exact ⟨by decide, fun hc => by cases hc⟩
-                · exact ⟨by decide, fun hc => by cases hc⟩)
-              (fun h0 => by simp [pkt] at h0) (fun _ _ _ hs => by simp [pkt] at hs)
-              (fun g rm0 hm => by
-                simp only [pkt, Option.some.injEq, Prod.mk.injEq] at hm
-                rw [← hm.2]; exact hvd) hlen
+            encodePacket_len_bounds_legacy_2 rfl (by simp [pkt]) (by simp [pkt])
+              (fun _ h => by cases h)
+          have hval : validPacket pkt = true := by
+            exact validPacket_legacy_1op_rm ⟨_, _, _, rfl⟩ rfl rfl rfl
+              (by cases (w == .W8) <;> decide) (by cases (w == .W8) <;> decide) hvd hlen
           have hmat : PacketMatchesDesc pkt true false d = true := by
             apply packetMatchesDesc_legacy rfl rfl rfl rfl rfl rfl
             · cases hw8 : (w == .W8) <;>
@@ -836,35 +720,11 @@ theorem encodeShiftOp_sound {ic : String} {grp : BitVec 3} {w : Width} {dst : Ds
               opcodes := [if w == .W8 then (0xC0 : UInt8) else 0xC1], modrm? := some (grp, pRm),
               imm := .u8 v }
           have hlen : 1 ≤ (encodePacket pkt).length ∧ (encodePacket pkt).length ≤ 15 :=
-            encodePacket_len_bounds (by simp [pkt])
-              (by
-                have hsp := encodeSpine_legacy_length_le_2 (h66 := w == .W16) (hF3 := false)
-                  (rex? := mkRex? (w == .W64) false (rmRexXB pRm).1 (rmRexXB pRm).2
-                    (rmNeed8 w pRm || false))
-                  (by cases (w == .W16) <;> decide)
-                simp only [pkt, mkLegacySpine, List.length_singleton, Option.isSome_none,
-                  Bool.false_eq_true, ↓reduceIte] at hsp ⊢
-                omega)
-              (by simp [pkt, encodeImm])
-              (fun _ => by
-                have hsp := encodeSpine_legacy_length_le_2 (h66 := w == .W16) (hF3 := false)
-                  (rex? := mkRex? (w == .W64) false (rmRexXB pRm).1 (rmRexXB pRm).2
-                    (rmNeed8 w pRm || false))
-                  (by cases (w == .W16) <;> decide)
-                simp only [pkt, mkLegacySpine, encodeImm, List.length_singleton,
-                  Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at hsp ⊢
-                omega)
-          have hval : validPacket pkt = true :=
-            validPacket_legacy_std ⟨_, _, _, rfl⟩
-              (fun b0 br h0 => by
-                simp only [pkt, List.cons.injEq] at h0; rcases h0 with ⟨rfl, rfl⟩
-                cases hw8 : (w == .W8) <;> simp only [↓reduceIte, Bool.false_eq_true]
-                · exact ⟨by decide, fun hc => by cases hc⟩
-                · exact ⟨by decide, fun hc => by cases hc⟩)
-              (fun h0 => by simp [pkt] at h0) (fun _ _ _ hs => by simp [pkt] at hs)
-              (fun g rm0 hm => by
-                simp only [pkt, Option.some.injEq, Prod.mk.injEq] at hm
-                rw [← hm.2]; exact hvd) hlen
+            encodePacket_len_bounds_legacy_2 rfl (by simp [pkt]) (by simp [pkt])
+              (fun _ h => by cases h)
+          have hval : validPacket pkt = true := by
+            exact validPacket_legacy_1op_rm ⟨_, _, _, rfl⟩ rfl rfl rfl
+              (by cases (w == .W8) <;> decide) (by cases (w == .W8) <;> decide) hvd hlen
           have hmat : PacketMatchesDesc pkt false false d = true := by
             apply packetMatchesDesc_legacy rfl rfl rfl rfl rfl rfl
             · cases hw8 : (w == .W8) <;>
@@ -950,7 +810,7 @@ theorem encodeDoubleShiftOp_sound {ic : String} {opCl opImm : UInt8}
     {w : Width} {dst : Dst w} {src : Reg w} {cnt : ShiftCountExpr}
     {resRip : Nat → ConstExpr → Except String (BitVec 32)} {p : EncPacket}
     {pc : Int64} {labels : Kraken.Label → Int64} (tail : List UInt8)
-    (hic : ic ∉ ["LEA", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
+    (hic : ic ∉ ["LEA", "MOVUPS", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
       "MOVSXD", "MOVSX", "MOVZX"])
     (hhas : ∀ isMem isCl, hasFormSpec (doubleShiftDesc ic opCl opImm isMem isCl) = true)
     (hopCl : opCl ≠ 0x38 ∧ opCl ≠ 0x3A ∧ ¬(0x90 ≤ opCl.toNat ∧ opCl.toNat ≤ 0x9F))
@@ -992,33 +852,10 @@ theorem encodeDoubleShiftOp_sound {ic : String} {opCl opImm : UInt8}
             { iclass := ic, spine := mkLegacySpine w false (regHi1 rs) pRm,
               opcodes := [0x0F, opCl], modrm? := some (regLo3 rs, pRm), imm := .none }
           have hlen : 1 ≤ (encodePacket pkt).length ∧ (encodePacket pkt).length ≤ 15 :=
-            encodePacket_len_bounds (by simp [pkt])
-              (by
-                have hsp := encodeSpine_legacy_length_le_2 (h66 := w == .W16) (hF3 := false)
-                  (rex? := mkRex? (w == .W64) (regHi1 rs) (rmRexXB pRm).1 (rmRexXB pRm).2
-                    (rmNeed8 w pRm || false))
-                  (by cases (w == .W16) <;> decide)
-                simp only [pkt, mkLegacySpine, List.length_cons, List.length_nil,
-                  Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at hsp ⊢
-                omega)
-              (by simp [pkt, encodeImm])
-              (fun _ => by
-                have hsp := encodeSpine_legacy_length_le_2 (h66 := w == .W16) (hF3 := false)
-                  (rex? := mkRex? (w == .W64) (regHi1 rs) (rmRexXB pRm).1 (rmRexXB pRm).2
-                    (rmNeed8 w pRm || false))
-                  (by cases (w == .W16) <;> decide)
-                simp only [pkt, mkLegacySpine, encodeImm, List.length_cons, List.length_nil,
-                  Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at hsp ⊢
-                omega)
-          have hval : validPacket pkt = true :=
-            validPacket_legacy_std ⟨_, _, _, rfl⟩
-              (fun b0 br h0 => by
-                simp only [pkt, List.cons.injEq] at h0; rcases h0 with ⟨rfl, rfl⟩
-                exact ⟨by decide, fun _ => by simp⟩)
-              (fun h0 => by simp [pkt] at h0) (fun _ _ _ hs => by simp [pkt] at hs)
-              (fun g rm0 hm => by
-                simp only [pkt, Option.some.injEq, Prod.mk.injEq] at hm
-                rw [← hm.2]; exact hvd) hlen
+            encodePacket_len_bounds_legacy_2 rfl (by simp [pkt]) (by simp [pkt])
+              (fun _ h => by cases h)
+          have hval : validPacket pkt = true := by
+            exact validPacket_legacy_2op_rm ⟨_, _, _, rfl⟩ rfl rfl rfl hvd hlen
           have hmap : d.mapNo = expectedLegacyMap pkt.opcodes := by
             simp only [d, doubleShiftDesc, pkt]
             exact (expectedLegacyMap_0f _ ⟨hopCl.1, hopCl.2.1⟩).symm
@@ -1057,33 +894,10 @@ theorem encodeDoubleShiftOp_sound {ic : String} {opCl opImm : UInt8}
               { iclass := ic, spine := mkLegacySpine w false (regHi1 rs) pRm,
                 opcodes := [0x0F, opImm], modrm? := some (regLo3 rs, pRm), imm := .u8 v }
             have hlen : 1 ≤ (encodePacket pkt).length ∧ (encodePacket pkt).length ≤ 15 :=
-              encodePacket_len_bounds (by simp [pkt])
-                (by
-                  have hsp := encodeSpine_legacy_length_le_2 (h66 := w == .W16) (hF3 := false)
-                    (rex? := mkRex? (w == .W64) (regHi1 rs) (rmRexXB pRm).1 (rmRexXB pRm).2
-                      (rmNeed8 w pRm || false))
-                    (by cases (w == .W16) <;> decide)
-                  simp only [pkt, mkLegacySpine, List.length_cons, List.length_nil,
-                    Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at hsp ⊢
-                  omega)
-                (by simp [pkt, encodeImm])
-                (fun _ => by
-                  have hsp := encodeSpine_legacy_length_le_2 (h66 := w == .W16) (hF3 := false)
-                    (rex? := mkRex? (w == .W64) (regHi1 rs) (rmRexXB pRm).1 (rmRexXB pRm).2
-                      (rmNeed8 w pRm || false))
-                    (by cases (w == .W16) <;> decide)
-                  simp only [pkt, mkLegacySpine, encodeImm, List.length_cons, List.length_nil,
-                    Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at hsp ⊢
-                  omega)
-            have hval : validPacket pkt = true :=
-              validPacket_legacy_std ⟨_, _, _, rfl⟩
-                (fun b0 br h0 => by
-                  simp only [pkt, List.cons.injEq] at h0; rcases h0 with ⟨rfl, rfl⟩
-                  exact ⟨by decide, fun _ => by simp⟩)
-                (fun h0 => by simp [pkt] at h0) (fun _ _ _ hs => by simp [pkt] at hs)
-                (fun g rm0 hm => by
-                  simp only [pkt, Option.some.injEq, Prod.mk.injEq] at hm
-                  rw [← hm.2]; exact hvd) hlen
+              encodePacket_len_bounds_legacy_2 rfl (by simp [pkt]) (by simp [pkt])
+                (fun _ h => by cases h)
+            have hval : validPacket pkt = true := by
+              exact validPacket_legacy_2op_rm ⟨_, _, _, rfl⟩ rfl rfl rfl hvd hlen
             have hmap : d.mapNo = expectedLegacyMap pkt.opcodes := by
               simp only [d, doubleShiftDesc, pkt]
               exact (expectedLegacyMap_0f _ ⟨hopImm.1, hopImm.2.1⟩).symm
@@ -1273,7 +1087,7 @@ theorem encodeBitcntOp_sound {ic : String} {op2 : UInt8} {w : Width}
     {dst : Reg w} {src : RegOrMem w} {rd : Reg64}
     {resRip : Nat → ConstExpr → Except String (BitVec 32)} {p : EncPacket}
     {pc : Int64} {labels : Kraken.Label → Int64} (tail : List UInt8)
-    (hic : ic ∉ ["LEA", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
+    (hic : ic ∉ ["LEA", "MOVUPS", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
       "MOVSXD", "MOVSX", "MOVZX"])
     (hhas : ∀ isMem, hasFormSpec (bitcntDesc ic op2 isMem) = true)
     (hop2 : op2 ≠ 0x38 ∧ op2 ≠ 0x3A ∧ ¬(0x90 ≤ op2.toNat ∧ op2.toNat ≤ 0x9F))
@@ -1304,23 +1118,10 @@ theorem encodeBitcntOp_sound {ic : String} {op2 : UInt8} {w : Width}
     let pkt : EncPacket :=
       { iclass := ic, spine := mkLegacySpine w true (regHi1 rd) pS,
         opcodes := [0x0F, op2], modrm? := some (regLo3 rd, pS) }
-    have hspLen : (encodeSpine (mkLegacySpine w true (regHi1 rd) pS)).length ≤ 3 :=
-      encodeSpine_legacy_length_le_3 _ _ _
     have hlen : 1 ≤ (encodePacket pkt).length ∧ (encodePacket pkt).length ≤ 15 :=
-      encodePacket_len_bounds (by simp [pkt])
-        (by simp only [pkt, List.length_cons, List.length_nil, Option.isSome_none,
-          Bool.false_eq_true, ↓reduceIte]; omega)
-        (by simp [pkt, encodeImm])
-        (fun _ => by simp only [pkt, encodeImm, List.length_cons, List.length_nil,
-          Option.isSome_none, Bool.false_eq_true, ↓reduceIte]; omega)
-    have hval : validPacket pkt = true :=
-      validPacket_legacy_std ⟨_, _, _, rfl⟩
-        (fun b0 br h0 => by
-          simp only [pkt, List.cons.injEq] at h0; rcases h0 with ⟨rfl, rfl⟩
-          exact ⟨by decide, fun _ => by simp⟩)
-        (fun h0 => by simp [pkt] at h0) (fun _ _ _ hs => by simp [pkt] at hs)
-        (fun g rm0 hm => by
-          simp only [pkt, Option.some.injEq, Prod.mk.injEq] at hm; rw [← hm.2]; exact hvs) hlen
+      encodePacket_len_bounds_legacy_2 rfl (by simp [pkt]) (by simp [pkt]) (fun _ h => by cases h)
+    have hval : validPacket pkt = true := by
+      exact validPacket_legacy_2op_rm ⟨_, _, _, rfl⟩ rfl rfl rfl hvs hlen
     have hmap : d.mapNo = expectedLegacyMap pkt.opcodes := by
       simp only [d, bitcntDesc, pkt]
       exact (expectedLegacyMap_0f _ ⟨hop2.1, hop2.2.1⟩).symm
@@ -1417,22 +1218,8 @@ theorem encodeAdxOp_sound {isO : Bool} {w : Width} {dst : Reg w} {src : RegOrMem
           (mkRex? (w == .W64) (regHi1 rd) (rmRexXB pS).1 (rmRexXB pS).2 false),
         opcodes := [0x0F, 0x38, 0xF6], modrm? := some (regLo3 rd, pS) }
     have hlen : 1 ≤ (encodePacket pkt).length ∧ (encodePacket pkt).length ≤ 15 :=
-      encodePacket_len_bounds (by simp [pkt])
-        (by
-          have hsp := encodeSpine_legacy_length_le_2 (h66 := !isO) (hF3 := isO)
-            (rex? := mkRex? (w == .W64) (regHi1 rd) (rmRexXB pS).1 (rmRexXB pS).2 false)
-            (by cases isO <;> decide)
-          simp only [pkt, List.length_cons, List.length_nil, Option.isSome_none,
-            Bool.false_eq_true, ↓reduceIte] at hsp ⊢
-          omega)
-        (by simp [pkt, encodeImm])
-        (fun _ => by
-          have hsp := encodeSpine_legacy_length_le_2 (h66 := !isO) (hF3 := isO)
-            (rex? := mkRex? (w == .W64) (regHi1 rd) (rmRexXB pS).1 (rmRexXB pS).2 false)
-            (by cases isO <;> decide)
-          simp only [pkt, encodeImm, List.length_cons, List.length_nil, Option.isSome_none,
-            Bool.false_eq_true, ↓reduceIte] at hsp ⊢
-          omega)
+      encodePacket_len_bounds_legacy rfl (by cases isO <;> decide)
+        (by simp [pkt]) (by simp [pkt]) (fun _ h => by cases h)
     have hval : validPacket pkt = true :=
       validPacket_legacy_std ⟨_, _, _, rfl⟩
         (fun b0 br h0 => by

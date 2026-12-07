@@ -17,10 +17,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.FwdSubsumeHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.FwdSubsumePhases
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.FwdSubsumePhases2
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
 
@@ -44,7 +41,7 @@ open Std.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
@@ -217,8 +214,8 @@ public theorem fs_size_cv_le {F0 : CNF Nat} {F_cur : List (List Nat)} {h : FullH
                                .let_ ⟨.mul i64, (.var pl1.1, (.imm 4, ()))⟩ fun pl2 =>
                                .let_ ⟨.add i64, (.var pTmp, (.var pl2.1, ()))⟩ fun pl3 =>
                                .load i32 (.var pl3.1) fun lr0 =>
-                               fs_subsumption_expr pRepr pArena pVals pLitMark pW2 pWvec
-                                 wstkC tl p57.1 p63.2.2.2.1 csz cref lr0 p62.1 fun p72 =>
+                               fs_subsumption_expr pRepr pArena pVals pLitMark pTmp pW2 pWvec
+                                 wstkC tl p57.1 p63.2.2.2.1 cref lr0 p62.1 fun p72 =>
                                fs_clear_lm_expr pLitMark pTmp p63.2.2.2.1
                                  (.group (sig := [[i64, .bool, .bool]]) (fun _Jfin => .cons
                                     (fun pfin =>
@@ -313,7 +310,7 @@ private theorem fs_pass2_push_wp (Γ : Env) (hWatchPush : Γ.Has "kissat_push_wa
                     have hmc_wp : (Eq (h.At hp) ⋆ ArrSet h watchPushArrs vs ⋆
                         (ArrSet h (congFwdSubsumeArrs.filter (· ∉ watchPushArrs)) vs ⋆ R)) mc := by
                       rw [fs_carve_watchPush] at hmc; framecalc
-                    c0_hcall hWatchPush
+                    refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hWatchPush
                     refine ⟨h, vs, _, cg_watchHdrBounds_of_denseHdr hst.core.bounds,
                       fun a ha => hst.arr_lens a (watchPushArrs_sub_fwdSubsume ha), hdw.layout,
                       (fun h1 => absurd h1 (by decide)),
@@ -561,7 +558,7 @@ private theorem fs_pass2_unit_wp (Γ : Env) (hAddUnit : Γ.Has "kissat_assign_un
         fsteps_nogrp
         ftactic =>
           clear hm_d_tmp
-          c0_hcall hAddUnit
+          refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hAddUnit
           refine ⟨F0, F_cur, h_d, vs_mg,
             ArrSet h_d (congFwdSubsumeArrs.filter (· ∉ assignUnitArrs)) vs_mg ⋆ R,
             cg_assignUnitOk_of_core hst_d.core.bounds
@@ -921,8 +918,7 @@ private theorem fs_pass2_body_wp (Γ : Env)
                      fsteps_nogrp
                      ftactic =>
                       clear hm_tw
-                      refine fs_subsumption_wp Γ hFind hstk hcr_ref_k
-                        (by rw [har_k]; exact hng_c) (by rw [har_k]; exact hcsz_eq)
+                      refine fs_subsumption_wp Γ hFind hstk
                         (tl := tl) (by rw [htk21]; omega)
                         hlr0_lt hmsz_cv hmk_ok hmk ?_
                       intro tk_k _ lr _ sub_k vs_cl m_cl htkk_le hlr_lt hst_cl hne_cl hm_cl

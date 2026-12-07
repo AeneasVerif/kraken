@@ -2,13 +2,6 @@ module
 
 public import LeanQbe.T.LeanLCNF.Basic
 public import LeanQbe.T.LeanLCNF.Lower
-meta import LeanQbe.T.LeanLCNF.Coverage
-meta import LeanQbe.T.LeanLCNF.LcnfC0Demo
-meta import LeanQbe.T.LeanLCNF.LcnfC0LoopDemo
-meta import LeanQbe.T.LeanLCNF.LcnfC0RecDemo
-meta import LeanQbe.T.LeanLCNF.LcnfC0TreeDemo
-meta import LeanQbe.T.LeanLCNF.LcnfC0ArrayDemo
-meta import LeanQbe.T.LeanLCNF.LcnfC0MutRecDemo
 
 /-!
 # Executable λRC Ownership Checker (`RcCheck`) for Impure `LeanLCNF`
@@ -592,17 +585,5 @@ end LeanQbe.T.LeanLCNF.Sem
 
 end
 
-/-! ## 6. `#guard` Verification on All 6 `LcnfC0*Demo` Modules and `Coverage.covMod` -/
-
-section RcCheckGuards
-open LeanQbe.T.LeanLCNF LeanQbe.T.LeanLCNF.Sem
-
-#guard RcCheck demoNatStrLcMod = true
-#guard RcCheck factLoopLcMod = true
-#guard RcCheck recDemoLcMod = true
-#guard RcCheck treeDemoLcMod = true
-#guard RcCheck arrayDemoLcMod = true
-#guard RcCheck mutRecDemoLcMod = true
-#guard RcCheck Coverage.covMod = true
-
-end RcCheckGuards
+-- Note: executable `#guard RcCheck` checks on `LcnfC0*Demo` and `Coverage.covMod` live in
+-- `LeanQbeTest/T/LcnfSemPTest.lean`.

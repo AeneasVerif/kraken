@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Per-function C0 Spec/Proofs layout & legacy-debt guard across all 7 C0 scopes.
+"""Per-function C0 Spec/Proofs layout & legacy-debt guard across all C0 scopes.
 
 Implements:
-  - 7-scope registry (`KISSAT`, `ARISCA`, `BITBLAST`, `LCNF_RUNTIME`,
-    `LRATBYTES`, `CEC`, `VIBESAT`) with lazy per-subsystem C-fn extraction.
+  - Scope registry loaded from `scripts/c0_scopes.d/*.json` (`KISSAT`, `ARISCA`,
+    `BITBLAST`, `LCNF_RUNTIME`, `LRATBYTES`, `CEC`, `VIBESAT`, plus any added
+    scope configs) with lazy per-subsystem C-fn extraction.
   - Rules R1-R9 for `<root>/Spec/` and `<root>/Proofs/` modules.
-  - Rules R10-R11 for legacy-LOC ratchet (`scripts/c0_legacy_baseline.json`)
+  - Rules R10-R11 for legacy-LOC ratchet (`scripts/c0_legacy_baseline.d/`)
     and ported-function WP lock.
   - CLI subcommands: `audit` (`--all` / `--scope`), `baseline` (`--write`,
-    `--prune`, `--allow-growth`), and `preflight` (`--base`).
+    `--prune`, `--allow-growth`).
 """
 
 from __future__ import annotations
@@ -32,12 +33,17 @@ from lean_imports import (  # noqa: E402
     NS_OPEN_RE,
     SEC_OPEN_RE,
     TOP_DECL_RE,
+    _pop_scope,
     is_kraken_path,
     parse_imports_text,
+    run_git as _git_output,
     strip_lean_code,
 )
 
-BASELINE_REL_PATH = "scripts/c0_legacy_baseline.json"
+BASELINE_DIR_REL_PATH = "scripts/c0_legacy_baseline.d"
+LEGACY_BASELINE_JSON_REL_PATH = "scripts/c0_legacy_baseline.json"
+BASELINE_REL_PATH = BASELINE_DIR_REL_PATH
+SCOPES_DIR_REL_PATH = "scripts/c0_scopes.d"
 LEGACY_GROWTH_TRAILER_RE = re.compile(r"^C0-Legacy-Growth:\s*\S+", re.MULTILINE)
 
 PUBLIC_SECTION_RE = re.compile(r"^(?:@\[[^\]]*\]\s+)*public\s+section(?:\s|$)")
@@ -108,200 +114,178 @@ class C0Scope:
     gf_ported_lock: Mapping[str, frozenset[str]] = field(default_factory=dict)
 
 
-# TODO: remove grandfathered Proofs/ files once refactored from `public section` to `public theorem`.
-KISSAT_GF_PUBLIC_SECTION: frozenset[str] = frozenset({
-    "LeanQbe/T/Examples/Kissat/Proofs/Config.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/Basic.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_flag.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_get.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_has_id.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_masks.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_presets.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_restartint.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_stable.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_target.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_set_configuration.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Lib/ContractLemmas.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/Basic.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_check_model.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_is_digit.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_is_ws.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_next_lit.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_parse_header.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_read_nat.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_skip_clause.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_skip_ws1.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_skip_ws_comments.lean",
-})
+def _as_str_frozenset_map(
+    raw: Mapping[str, object] | None, *, field_name: str, source: Path
+) -> dict[str, frozenset[str]]:
+    if raw is None:
+        return {}
+    if not isinstance(raw, Mapping):
+        raise ValueError(f"{source}: expected object for '{field_name}'")
+    out: dict[str, frozenset[str]] = {}
+    for k, v in raw.items():
+        if not isinstance(v, list) or not all(isinstance(item, str) for item in v):
+            raise ValueError(f"{source}: '{field_name}.{k}' must be a list of strings")
+        out[str(k)] = frozenset(v)
+    return out
 
-KISSAT_GF_SPEC_BASE_DEFS: dict[str, frozenset[str]] = {}
 
-KISSAT_GF_FC_CHECK_OFF: frozenset[str] = frozenset()
+def _as_str_tuple_map(
+    raw: Mapping[str, object] | None, *, field_name: str, source: Path
+) -> dict[str, tuple[str, ...]]:
+    if raw is None:
+        return {}
+    if not isinstance(raw, Mapping):
+        raise ValueError(f"{source}: expected object for '{field_name}'")
+    out: dict[str, tuple[str, ...]] = {}
+    for k, v in raw.items():
+        if not isinstance(v, list) or not all(isinstance(item, str) for item in v):
+            raise ValueError(f"{source}: '{field_name}.{k}' must be a list of strings")
+        out[str(k)] = tuple(v)
+    return out
 
-# Wave 0 Config grouped the 5 mask/preset accessors before per-fn enforcement.
-KISSAT_GF_SPEC_FN_UNIVERSE: frozenset[str] = frozenset({
-    "LeanQbe/T/Examples/Kissat/Spec/Config/kissat_config_masks.lean",
-    "LeanQbe/T/Examples/Kissat/Spec/Config/kissat_config_presets.lean",
-})
-KISSAT_GF_PROOFS_FN_HOME: frozenset[str] = frozenset({
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_masks.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_presets.lean",
-})
 
-# Landed in fc-w5-lucky (28b34ff3) before R9 one-way hub check existed.
-KISSAT_GF_HUB_IMPORTS: dict[str, frozenset[str]] = {
-    "LeanQbe/T/Examples/Kissat/Proofs/Lucky/Basic.lean": frozenset({
-        "LeanQbe.T.Examples.Kissat.Spec.Lucky",
-        "LeanQbe.T.Examples.Kissat.Spec.Analyze",
-    }),
-}
+def _as_str_frozenset(
+    raw: object, *, default: frozenset[str], field_name: str, source: Path
+) -> frozenset[str]:
+    if raw is None:
+        return default
+    if not isinstance(raw, list) or not all(isinstance(item, str) for item in raw):
+        raise ValueError(f"{source}: '{field_name}' must be a list of strings")
+    return frozenset(raw)
 
-KISSAT_GF_PORTED_LOCK: dict[str, frozenset[str]] = {}
 
-KISSAT = C0Scope(
-    name="Kissat",
-    root="LeanQbe/T/Examples/Kissat/",
-    mod_prefix="LeanQbe.T.Examples.Kissat",
-    src_map={},
-    src_dir="LeanQbe/T/Examples/Kissat/Src",
-    legacy_globs=(),
-    legacy_import_re=re.compile(r"(?:^|\.)Kissat\.Proof(?:\.|$)"),
-    legacy_label="Kissat.Proof.*",
-    exempt_spec_top=frozenset({"HdrRecord", "HdrFrame", "Ref", "UnsatPkg", "ArrSet"}),
-    exempt_spec_grab_bag=frozenset({
-        "LeanQbe/T/Examples/Kissat/Spec/Lib/Contracts.lean",
-    }),
-    gf_public_section=KISSAT_GF_PUBLIC_SECTION,
-    gf_spec_base_defs=KISSAT_GF_SPEC_BASE_DEFS,
-    gf_fc_check_off=KISSAT_GF_FC_CHECK_OFF,
-    gf_spec_fn_universe=KISSAT_GF_SPEC_FN_UNIVERSE,
-    gf_proofs_fn_home=KISSAT_GF_PROOFS_FN_HOME,
-    gf_hub_imports=KISSAT_GF_HUB_IMPORTS,
-    gf_ported_lock=KISSAT_GF_PORTED_LOCK,
-)
+def _as_str_tuple(
+    raw: object, *, default: tuple[str, ...], field_name: str, source: Path
+) -> tuple[str, ...]:
+    if raw is None:
+        return default
+    if not isinstance(raw, list) or not all(isinstance(item, str) for item in raw):
+        raise ValueError(f"{source}: '{field_name}' must be a list of strings")
+    return tuple(raw)
 
-ARISCA = C0Scope(
-    name="Arisca",
-    root="LeanQbe/T/Examples/Arisca/",
-    mod_prefix="LeanQbe.T.Examples.Arisca",
-    src_map={
-        "Header": ("LeanQbe/T/Examples/Arisca/Src/Header.lean",),
-        "Parse": ("LeanQbe/T/Examples/Arisca/Src/Parse.lean",),
-        "Poly": ("LeanQbe/T/Examples/Arisca/Src/Poly.lean",),
-        "Driver": ("LeanQbe/T/Examples/Arisca/Src/Driver.lean",),
-        "Module": ("LeanQbe/T/Examples/Arisca/WasmFull/Module.lean",),
-    },
-    legacy_globs=(
-        "LeanQbe/T/Examples/Arisca/Proof/*.lean",
-        "LeanQbe/T/Examples/Arisca/WasmFull/Proof*.lean",
-    ),
-    legacy_import_re=re.compile(r"(?:^|\.)Arisca\.(?:Proof|WasmFull\.Proof[A-Za-z]*)(?:\.|$)"),
-    legacy_label="Arisca.Proof.*",
-    exempt_spec_top=frozenset({"HdrRecord", "HdrFrame", "Ref", "Ctx", "Sem"}),
-)
 
-BITBLAST = C0Scope(
-    name="Bitblast",
-    root="LeanQbe/T/Examples/Bitblast/",
-    mod_prefix="LeanQbe.T.Examples.Bitblast",
-    src_map={
-        "Aig": ("LeanQbe/T/Examples/Bitblast/Src/Aig.lean",),
-        "ArtSolver": ("LeanQbe/T/Examples/Bitblast/Src/ArtSolver.lean",),
-        "Driver": ("LeanQbe/T/Examples/Bitblast/Src/Driver.lean",),
-        "OpsCore": ("LeanQbe/T/Examples/Bitblast/Src/OpsCore.lean",),
-        "OpsDivCpop": ("LeanQbe/T/Examples/Bitblast/Src/OpsDivCpop.lean",),
-        "OpsShiftMul": ("LeanQbe/T/Examples/Bitblast/Src/OpsShiftMul.lean",),
-        "Tseitin": ("LeanQbe/T/Examples/Bitblast/Src/Tseitin.lean",),
-        "Validate": ("LeanQbe/T/Examples/Bitblast/Src/Validate.lean",),
-    },
-    legacy_globs=(
-        "LeanQbe/T/Examples/Bitblast/Proof/*.lean",
-        "LeanQbe/T/Examples/Bitblast/Fidelity*.lean",
-    ),
-    legacy_import_re=re.compile(r"(?:^|\.)Bitblast\.Proof(?:\.|$)"),
-    legacy_label="Bitblast.Proof.*",
-    exempt_spec_top=frozenset({"HdrRecord", "HdrFrame", "Ref", "Hdr"}),
-)
+def load_scope_file(path: Path) -> C0Scope:
+    """Parse one `scripts/c0_scopes.d/<scope>.json` file into a `C0Scope`."""
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise ValueError(f"{path}: expected JSON object for C0 scope")
+    for req in ("name", "root", "mod_prefix", "legacy_import_re", "legacy_label"):
+        if not isinstance(raw.get(req), str) or not raw.get(req):
+            raise ValueError(f"{path}: missing or non-string required field '{req}'")
+    src_dir_raw = raw.get("src_dir")
+    if src_dir_raw is not None and not isinstance(src_dir_raw, str):
+        raise ValueError(f"{path}: 'src_dir' must be a string or null")
+    return C0Scope(
+        name=raw["name"],
+        root=raw["root"],
+        mod_prefix=raw["mod_prefix"],
+        src_map=_as_str_tuple_map(raw.get("src_map"), field_name="src_map", source=path),
+        legacy_globs=_as_str_tuple(
+            raw.get("legacy_globs"), default=(), field_name="legacy_globs", source=path
+        ),
+        legacy_import_re=re.compile(raw["legacy_import_re"]),
+        legacy_label=raw["legacy_label"],
+        src_dir=src_dir_raw,
+        exempt_spec_top=_as_str_frozenset(
+            raw.get("exempt_spec_top"),
+            default=frozenset({"HdrRecord", "HdrFrame", "Ref"}),
+            field_name="exempt_spec_top",
+            source=path,
+        ),
+        exempt_spec_grab_bag=_as_str_frozenset(
+            raw.get("exempt_spec_grab_bag"),
+            default=frozenset(),
+            field_name="exempt_spec_grab_bag",
+            source=path,
+        ),
+        lib_subsys=_as_str_frozenset(
+            raw.get("lib_subsys"),
+            default=frozenset({"Lib", "Ref"}),
+            field_name="lib_subsys",
+            source=path,
+        ),
+        gf_public_section=_as_str_frozenset(
+            raw.get("gf_public_section"),
+            default=frozenset(),
+            field_name="gf_public_section",
+            source=path,
+        ),
+        gf_spec_base_defs=_as_str_frozenset_map(
+            raw.get("gf_spec_base_defs"), field_name="gf_spec_base_defs", source=path
+        ),
+        gf_fc_check_off=_as_str_frozenset(
+            raw.get("gf_fc_check_off"),
+            default=frozenset(),
+            field_name="gf_fc_check_off",
+            source=path,
+        ),
+        gf_spec_fn_universe=_as_str_frozenset(
+            raw.get("gf_spec_fn_universe"),
+            default=frozenset(),
+            field_name="gf_spec_fn_universe",
+            source=path,
+        ),
+        gf_proofs_fn_home=_as_str_frozenset(
+            raw.get("gf_proofs_fn_home"),
+            default=frozenset(),
+            field_name="gf_proofs_fn_home",
+            source=path,
+        ),
+        gf_hub_imports=_as_str_frozenset_map(
+            raw.get("gf_hub_imports"), field_name="gf_hub_imports", source=path
+        ),
+        gf_ported_lock=_as_str_frozenset_map(
+            raw.get("gf_ported_lock"), field_name="gf_ported_lock", source=path
+        ),
+    )
 
-LCNF_RUNTIME = C0Scope(
-    name="LeanLCNF/Runtime",
-    root="LeanQbe/T/LeanLCNF/Runtime/",
-    mod_prefix="LeanQbe.T.LeanLCNF.Runtime",
-    src_map={
-        "Rt": ("LeanQbe/T/LeanLCNF/LcnfC0Rt.lean",),
-        "BigNum": ("LeanQbe/T/LeanLCNF/LcnfC0BigNum.lean",),
-        "Containers": ("LeanQbe/T/LeanLCNF/c0/lcnf_c0_containers.c",),
-        "Strings": ("LeanQbe/T/LeanLCNF/c0/lcnf_c0_strings.c",),
-        "Ffi": ("LeanQbe/T/LeanLCNF/LcnfC0Ffi.lean",),
-    },
-    legacy_globs=(
-        "LeanQbe/T/LeanLCNF/LcnfC0*Proof*.lean",
-        "LeanQbe/T/LeanLCNF/LcnfC0*Spec.lean",
-    ),
-    legacy_import_re=re.compile(
-        r"(?:^|\.)LeanLCNF\.LcnfC0[A-Za-z0-9]*(?:Proof|Spec)[A-Za-z0-9]*(?:\.|$)"
-    ),
-    legacy_label="LeanLCNF.LcnfC0*Proof/Spec",
-    exempt_spec_top=frozenset({"HdrRecord", "HdrFrame", "Ref", "RtState"}),
-)
 
-LRATBYTES = C0Scope(
-    name="LratBytes",
-    root="LeanQbe/T/Examples/LratBytes/",
-    mod_prefix="LeanQbe.T.Examples.LratBytes",
-    src_map={
-        "Prog": ("LeanQbe/T/Examples/LratBytesProg.lean",),
-    },
-    legacy_globs=(
-        "LeanQbe/T/Examples/LratBytes.lean",
-        "LeanQbe/T/Examples/LratBytesC0Rules.lean",
-        "LeanQbe/T/Examples/LratBytes*Lemmas.lean",
-        "LeanQbe/T/Examples/LratBytesSpec.lean",
-    ),
-    legacy_import_re=re.compile(r"(?:^|\.)Examples\.LratBytes(?:C0Rules|.*Lemmas|Spec)?$"),
-    legacy_label="Examples.LratBytes*",
-)
+def load_scopes(scopes_dir: Path | None = None) -> tuple[C0Scope, ...]:
+    """Load all `C0Scope` definitions in sorted filename order from `c0_scopes.d/`."""
+    sdir = scopes_dir if scopes_dir is not None else (_SCRIPTS_DIR / "c0_scopes.d")
+    if not sdir.is_dir():
+        raise FileNotFoundError(f"missing C0 scopes directory: {sdir}")
+    files = sorted(p for p in sdir.glob("*.json") if not p.name.startswith("."))
+    if not files:
+        raise FileNotFoundError(f"no *.json files found in C0 scopes directory: {sdir}")
+    scopes: list[C0Scope] = []
+    seen_names: dict[str, Path] = {}
+    seen_roots: dict[str, Path] = {}
+    for fp in files:
+        scope = load_scope_file(fp)
+        if scope.name in seen_names:
+            raise ValueError(
+                f"{fp}: duplicate C0 scope name '{scope.name}' (already defined in {seen_names[scope.name]})"
+            )
+        if scope.root in seen_roots:
+            raise ValueError(
+                f"{fp}: duplicate C0 scope root '{scope.root}' (already defined in {seen_roots[scope.root]})"
+            )
+        seen_names[scope.name] = fp
+        seen_roots[scope.root] = fp
+        scopes.append(scope)
+    return tuple(scopes)
 
-CEC = C0Scope(
-    name="Cec",
-    root="LeanQbe/T/Examples/Cec/",
-    mod_prefix="LeanQbe.T.Examples.Cec",
-    src_map={
-        "Header": ("LeanQbe/T/Examples/Cec/Src/Header.lean",),
-        "AigStrash": ("LeanQbe/T/Examples/Cec/Src/AigStrash.lean",),
-        "ConeSat": ("LeanQbe/T/Examples/Cec/Src/ConeSat.lean",),
-        "Driver": ("LeanQbe/T/Examples/Cec/Src/Driver.lean",),
-        "ArtBridge": ("LeanQbe/T/Examples/Cec/Src/ArtBridge.lean",),
-        "Module": ("LeanQbe/T/Examples/Cec/Src/Module.lean",),
-        "HybModule": ("LeanQbe/T/Examples/Cec/Src/HybModule.lean",),
-    },
-    src_dir="LeanQbe/T/Examples/Cec/Src",
-    legacy_globs=(
-        "LeanQbe/T/Examples/Cec/Proof/*.lean",
-        "LeanQbe/T/Examples/Cec/Proof/**/*.lean",
-    ),
-    legacy_import_re=re.compile(r"(?:^|\.)Cec\.Proof(?:\.|$)"),
-    legacy_label="Cec.Proof.*",
-    exempt_spec_top=frozenset({"HdrRecord", "HdrFrame", "Ref", "Core"}),
-)
 
-VIBESAT = C0Scope(
-    name="Vibesat",
-    root="LeanQbe/T/Examples/Vibesat/",
-    mod_prefix="LeanQbe.T.Examples.Vibesat",
-    src_map={
-        "Search": ("LeanQbe/T/Examples/Vibesat/Src/Search.lean",),
-        "XorGaussWasm": ("LeanQbe/T/Examples/Vibesat/Src/XorGaussWasm.lean",),
-    },
-    legacy_globs=(),
-    legacy_import_re=re.compile(r"(?:^|\.)Vibesat\.Proof(?:\.|$)"),
-    legacy_label="Vibesat.Proof.*",
-)
+SCOPES: tuple[C0Scope, ...] = load_scopes()
+C0_SCOPES: tuple[C0Scope, ...] = SCOPES
+_SCOPES_BY_NAME: dict[str, C0Scope] = {s.name: s for s in SCOPES}
 
-SCOPES: tuple[C0Scope, ...] = (
-    KISSAT, ARISCA, BITBLAST, LCNF_RUNTIME, LRATBYTES, CEC, VIBESAT
-)
+KISSAT = _SCOPES_BY_NAME["Kissat"]
+ARISCA = _SCOPES_BY_NAME["Arisca"]
+BITBLAST = _SCOPES_BY_NAME["Bitblast"]
+LCNF_RUNTIME = _SCOPES_BY_NAME["LeanLCNF/Runtime"]
+LRATBYTES = _SCOPES_BY_NAME["LratBytes"]
+CEC = _SCOPES_BY_NAME["Cec"]
+VIBESAT = _SCOPES_BY_NAME["Vibesat"]
+
+KISSAT_GF_PUBLIC_SECTION: frozenset[str] = KISSAT.gf_public_section
+KISSAT_GF_SPEC_BASE_DEFS: Mapping[str, frozenset[str]] = KISSAT.gf_spec_base_defs
+KISSAT_GF_FC_CHECK_OFF: frozenset[str] = KISSAT.gf_fc_check_off
+KISSAT_GF_SPEC_FN_UNIVERSE: frozenset[str] = KISSAT.gf_spec_fn_universe
+KISSAT_GF_PROOFS_FN_HOME: frozenset[str] = KISSAT.gf_proofs_fn_home
+KISSAT_GF_HUB_IMPORTS: Mapping[str, frozenset[str]] = KISSAT.gf_hub_imports
+KISSAT_GF_PORTED_LOCK: Mapping[str, frozenset[str]] = KISSAT.gf_ported_lock
 
 
 @dataclass
@@ -445,17 +429,6 @@ def _is_thin_spec_pair(
     ):
         return True
     return False
-
-
-def _pop_scope(scopes: list[tuple[str, str | None, bool]], end_name: str | None) -> None:
-    if not scopes:
-        return
-    if end_name is not None:
-        for pos in range(len(scopes) - 1, -1, -1):
-            if scopes[pos][1] == end_name:
-                del scopes[pos:]
-                return
-    scopes.pop()
 
 
 def _count_body_lines(cleaned_slice: list[str]) -> int:
@@ -939,15 +912,6 @@ def check_changed_file(
     return errs
 
 
-def _git_output(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["git", "-C", str(root), *args],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-
 def _tracked_set(root: Path) -> set[str] | None:
     res = _git_output(root, "ls-files", "-z")
     if res.returncode != 0:
@@ -980,14 +944,121 @@ def collect_all_legacy_loc(root: Path) -> dict[str, int]:
     return dict(sorted(out.items()))
 
 
-def load_legacy_baseline(path: Path) -> dict[str, int]:
-    """Load `{path: loc}` from `scripts/c0_legacy_baseline.json`."""
-    if not path.is_file():
-        return {}
-    data = json.loads(path.read_text(encoding="utf-8"))
+def sanitize_baseline_path(rel_path: str) -> str:
+    """Encode a repo-relative `.lean` path into a flat `.txt` filename under `c0_legacy_baseline.d/`."""
+    norm = rel_path.strip().lstrip("./")
+    if not norm or "__" in norm or norm.startswith("/") or ".." in Path(norm).parts:
+        raise ValueError(f"cannot safely encode baseline path: {rel_path!r}")
+    return norm.replace("/", "__") + ".txt"
+
+
+def unsanitize_baseline_filename(filename: str) -> str:
+    """Decode a `c0_legacy_baseline.d/*.txt` filename back into its repo-relative path."""
+    if not filename.endswith(".txt"):
+        raise ValueError(f"expected .txt baseline filename, got {filename!r}")
+    return filename[:-4].replace("__", "/")
+
+
+def _parse_baseline_loc_text(text: str, source_label: str) -> int:
+    vals: list[str] = []
+    for raw in text.splitlines():
+        s = raw.strip()
+        if not s or s.startswith("#"):
+            continue
+        vals.append(s)
+    if len(vals) != 1 or not vals[0].isdigit():
+        raise ValueError(f"{source_label}: expected single non-negative integer LOC, got {vals!r}")
+    return int(vals[0])
+
+
+def _parse_legacy_baseline_json_text(text: str) -> dict[str, int]:
+    data = json.loads(text)
     if isinstance(data, dict) and "files" in data and isinstance(data["files"], dict):
         data = data["files"]
     return {str(k): int(v) for k, v in data.items()}
+
+
+def load_legacy_baseline(path: Path) -> dict[str, int]:
+    """Load `{path: loc}` from `scripts/c0_legacy_baseline.d/` (or legacy JSON file)."""
+    if path.is_dir():
+        out: dict[str, int] = {}
+        for fp in sorted(path.glob("*.txt")):
+            if fp.name.startswith("."):
+                continue
+            key = unsanitize_baseline_filename(fp.name)
+            if key in out:
+                raise ValueError(f"duplicate baseline key '{key}' in {fp}")
+            out[key] = _parse_baseline_loc_text(fp.read_text(encoding="utf-8"), str(fp))
+        return dict(sorted(out.items()))
+    if path.is_file():
+        return _parse_legacy_baseline_json_text(path.read_text(encoding="utf-8"))
+    if path.name == "c0_legacy_baseline.d":
+        legacy_json = path.parent / "c0_legacy_baseline.json"
+        if legacy_json.is_file():
+            return _parse_legacy_baseline_json_text(legacy_json.read_text(encoding="utf-8"))
+    return {}
+
+
+def write_legacy_baseline(dir_path: Path, entries: Mapping[str, int]) -> None:
+    """Write `{path: loc}` as one `<sanitized>.txt` file per entry under `dir_path`."""
+    dir_path.mkdir(parents=True, exist_ok=True)
+    want_files: dict[str, int] = {}
+    for rel_path, loc in sorted(entries.items()):
+        fname = sanitize_baseline_path(rel_path)
+        want_files[fname] = int(loc)
+    for existing in dir_path.glob("*.txt"):
+        if existing.name.startswith("."):
+            continue
+        if existing.name not in want_files:
+            existing.unlink()
+    for fname, loc in want_files.items():
+        (dir_path / fname).write_text(f"{loc}\n", encoding="utf-8")
+
+
+def _load_legacy_baseline_at_rev(root: Path, base_ref: str) -> dict[str, int]:
+    """Load `{path: loc}` from git revision `base_ref` (`.d/` directory or legacy `.json`)."""
+    tree_res = _git_output(
+        root, "ls-tree", "-r", "--name-only", base_ref, "--", BASELINE_DIR_REL_PATH
+    )
+    if tree_res.returncode == 0:
+        rel_files = sorted(
+            ln.strip()
+            for ln in tree_res.stdout.splitlines()
+            if ln.strip().endswith(".txt") and not Path(ln.strip()).name.startswith(".")
+        )
+        if rel_files:
+            payload = "".join(f"{base_ref}:{rel}\n" for rel in rel_files).encode("utf-8")
+            proc = subprocess.run(
+                ["git", "-C", str(root), "cat-file", "--batch"],
+                input=payload,
+                capture_output=True,
+                check=False,
+            )
+            if proc.returncode == 0:
+                raw = proc.stdout
+                pos = 0
+                out: dict[str, int] = {}
+                ok_batch = True
+                for rel in rel_files:
+                    nl = raw.find(b"\n", pos)
+                    if nl == -1:
+                        ok_batch = False
+                        break
+                    hdr = raw[pos:nl].decode("utf-8", errors="replace").split()
+                    if len(hdr) < 3 or hdr[1] != "blob" or not hdr[2].isdigit():
+                        ok_batch = False
+                        break
+                    sz = int(hdr[2])
+                    body = raw[nl + 1 : nl + 1 + sz].decode("utf-8", errors="replace")
+                    pos = nl + 1 + sz + 1  # trailing '\n'
+                    key = unsanitize_baseline_filename(Path(rel).name)
+                    out[key] = _parse_baseline_loc_text(body, f"{base_ref}:{rel}")
+                if ok_batch:
+                    return dict(sorted(out.items()))
+    old_res = _git_output(root, "show", f"{base_ref}:{LEGACY_BASELINE_JSON_REL_PATH}")
+    if old_res.returncode == 0:
+        return _parse_legacy_baseline_json_text(old_res.stdout)
+    return {}
 
 
 def _find_legacy_scope(rel: str) -> C0Scope | None:
@@ -1079,33 +1150,31 @@ def check_legacy_ratchet(
     baseline = load_legacy_baseline(baseline_path)
     errs: list[str] = []
 
-    # R10 baseline-growth guard: updating scripts/c0_legacy_baseline.json to higher LOC
+    # R10 baseline-growth guard: growing scripts/c0_legacy_baseline.d/ (or legacy JSON)
     # requires a `C0-Legacy-Growth: <reason>` trailer in base_ref..HEAD.
-    if base_ref is not None and baseline_path.is_file():
-        diff_res = _git_output(
-            root, "diff", "--name-only", base_ref, "--", BASELINE_REL_PATH
-        )
-        if diff_res.returncode == 0 and diff_res.stdout.strip():
-            old_res = _git_output(root, "show", f"{base_ref}:{BASELINE_REL_PATH}")
-            if old_res.returncode == 0:
-                old_raw = json.loads(old_res.stdout)
-                if isinstance(old_raw, dict) and "files" in old_raw:
-                    old_raw = old_raw["files"]
-                old_base = {str(k): int(v) for k, v in old_raw.items()}
-                grew = [
-                    (k, old_base.get(k, 0), v)
-                    for k, v in baseline.items()
-                    if v > old_base.get(k, 0)
-                ]
-                if grew:
-                    log_res = _git_output(root, "log", "--format=%B", f"{base_ref}..HEAD")
-                    if not LEGACY_GROWTH_TRAILER_RE.search(log_res.stdout):
-                        k0, o0, n0 = grew[0]
-                        errs.append(
-                            f"{BASELINE_REL_PATH}:1: legacy baseline grew for `{k0}` "
-                            f"({o0} -> {n0} LOC) without `C0-Legacy-Growth: <reason>` "
-                            "commit trailer"
-                        )
+    if base_ref is not None and baseline:
+        old_base = _load_legacy_baseline_at_rev(root, base_ref)
+        grew = [
+            (k, old_base.get(k, 0), v)
+            for k, v in baseline.items()
+            if v > old_base.get(k, 0)
+        ]
+        if grew:
+            log_res = _git_output(root, "log", "--format=%B", f"{base_ref}..HEAD")
+            if not LEGACY_GROWTH_TRAILER_RE.search(log_res.stdout):
+                k0, o0, n0 = grew[0]
+                rel_entry = (
+                    f"{BASELINE_DIR_REL_PATH}/{sanitize_baseline_path(k0)}"
+                    if baseline_path.is_dir()
+                    else str(baseline_path.relative_to(root))
+                    if baseline_path.is_relative_to(root)
+                    else BASELINE_REL_PATH
+                )
+                errs.append(
+                    f"{rel_entry}:1: legacy baseline grew for `{k0}` "
+                    f"({o0} -> {n0} LOC) without `C0-Legacy-Growth: <reason>` "
+                    "commit trailer"
+                )
 
     # R10(a)/(b) on changed legacy files + track scopes needing R11
     changed_legacy_by_scope: dict[str, list[str]] = {}
@@ -1271,7 +1340,7 @@ def cmd_baseline(
     if prune and not write:
         pruned = {k: v for k, v in old_base.items() if (root / k).is_file()}
         removed = sorted(set(old_base) - set(pruned))
-        bpath.write_text(json.dumps(pruned, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        write_legacy_baseline(bpath, pruned)
         print(f"baseline --prune: kept {len(pruned)} entries, removed {len(removed)}")
         return 0
 
@@ -1306,7 +1375,7 @@ def cmd_baseline(
             if k not in merged:
                 merged[k] = v
     merged = dict(sorted(merged.items()))
-    bpath.write_text(json.dumps(merged, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    write_legacy_baseline(bpath, merged)
     total_loc = sum(merged.values())
     extra = f" (allow-growth: {allow_growth.strip()})" if allow_growth else ""
     print(f"baseline --write: wrote {len(merged)} legacy files ({total_loc} LOC) to {BASELINE_REL_PATH}{extra}")
@@ -1319,14 +1388,14 @@ def main(argv: list[str] | None = None) -> int:
 
     p_audit = sub.add_parser("audit", help="Audit full Spec/, Proofs/, and legacy trees")
     p_audit.add_argument("--root", type=Path, default=Path("."), help="Repository root")
-    p_audit.add_argument("--all", action="store_true", help="Audit all 7 scopes (default)")
+    p_audit.add_argument("--all", action="store_true", help="Audit all C0 scopes (default)")
     p_audit.add_argument("--scope", action="append", default=None, help="Audit specific scope name(s)")
     p_audit.add_argument("--json", action="store_true", help="Emit JSON report")
 
-    p_base = sub.add_parser("baseline", help="Manage scripts/c0_legacy_baseline.json")
+    p_base = sub.add_parser("baseline", help="Manage scripts/c0_legacy_baseline.d/")
     p_base.add_argument("--root", type=Path, default=Path("."), help="Repository root")
-    p_base.add_argument("--write", action="store_true", help="Regenerate baseline JSON (shrink-only)")
-    p_base.add_argument("--prune", action="store_true", help="Prune deleted files from baseline JSON")
+    p_base.add_argument("--write", action="store_true", help="Regenerate baseline entries (shrink-only)")
+    p_base.add_argument("--prune", action="store_true", help="Prune deleted files from baseline directory")
     p_base.add_argument("--allow-growth", default=None, help="Allow growth with non-empty reason")
 
     args = parser.parse_args(argv)

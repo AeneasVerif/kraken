@@ -74,7 +74,7 @@ variable [hh : Host]
 `HybLinked.cecHybCert`. -/
 theorem cecHyb_arm64_fnSpec {maxBG : Nat}
     {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm)) (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     {wf : WFunc} (hwf : wf ∈ wm.funcs)
     (hname : wf.name = "arisca_wasm_solve_aig") (hmem : wm.memory.isSome = true)
@@ -91,7 +91,7 @@ theorem cecHyb_arm64_fnSpec {maxBG : Nat}
     armTarget.Defined hh "cec_check_bytes_hybrid" ∧
       armTarget.FnSpec hh "cec_check_bytes_hybrid" cecCheckBytesHybridSpec
         (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid") 0 :=
-  cec_check_bytes_hybrid_fnSpec_of_plan_cert hdec hsub hwf hname hmem hft hmemTopo guestCert
+  cec_check_bytes_hybrid_fnSpec_of_plan_cert hdec haux hsub hwf hname hmem hft hmemTopo guestCert
     hacyc hbound (by decide) HybLinked.cecHybCert hh k_g k_h hc_g hc_h hu rfl rfl rfl
 
 /-- Arbitrary-host AAPCS64 Arm64 combined accept + counterexample soundness + framing for
@@ -99,7 +99,7 @@ theorem cecHyb_arm64_fnSpec {maxBG : Nat}
 `20 → MiterEquiv`, `10 → MiterNonEquiv`). -/
 theorem cecHyb_arm64_sound_of_host {maxBG : Nat}
     {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm)) (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     {wf : WFunc} (hwf : wf ∈ wm.funcs)
     (hname : wf.name = "arisca_wasm_solve_aig") (hmemW : wm.memory.isSome = true)
@@ -156,7 +156,7 @@ theorem cecHyb_arm64_sound_of_host {maxBG : Nat}
                 BitVec.ofNat 64 (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid"))
               (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid") ⋆ R))
       ⟨s, Labels.label "cec_check_bytes_hybrid"⟩ :=
-  cec_check_bytes_hybrid_sound_of_plan_cert arm64BenchAbi hdec hsub hwf hname hmemW hft
+  cec_check_bytes_hybrid_sound_of_plan_cert arm64BenchAbi hdec haux hsub hwf hname hmemW hft
     hmemTopo guestCert hacyc hbound (by decide) HybLinked.cecHybCert hh k_g k_h hc_g hc_h hu
     rfl rfl probPtr probLen hintsPtr hintsLen vmCtx hdPtr d probBs hintsBs workBs memBase memCap
     m Rm R s ra hplen hhlen hwlen hm hx0 hx1 hx2 hx3 hx4 hx5 ⟨hra, hsp⟩ hmem
@@ -165,7 +165,7 @@ theorem cecHyb_arm64_sound_of_host {maxBG : Nat}
 `HybLinked.cecHybCert` + validated Wasm32 guest. -/
 theorem cecHyb_arm64_accept_sound {maxBG : Nat}
     {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm)) (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     {wf : WFunc} (hwf : wf ∈ wm.funcs)
     (hname : wf.name = "arisca_wasm_solve_aig") (hmemW : wm.memory.isSome = true)
@@ -217,7 +217,7 @@ theorem cecHyb_arm64_accept_sound {maxBG : Nat}
                 BitVec.ofNat 64 (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid"))
               (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid") ⋆ R))
       ⟨s, Labels.label "cec_check_bytes_hybrid"⟩ :=
-  cec_check_bytes_hybrid_accept_sound_of_plan_cert arm64BenchAbi hdec hsub hwf hname hmemW hft
+  cec_check_bytes_hybrid_accept_sound_of_plan_cert arm64BenchAbi hdec haux hsub hwf hname hmemW hft
     hmemTopo guestCert hacyc hbound (by decide) HybLinked.cecHybCert hh k_g k_h hc_g hc_h hu
     rfl rfl probPtr probLen hintsPtr hintsLen vmCtx hdPtr d probBs hintsBs workBs memBase memCap
     m Rm R s ra hplen hhlen hwlen hm hx0 hx1 hx2 hx3 hx4 hx5 ⟨hra, hsp⟩ hmem
@@ -226,7 +226,7 @@ theorem cecHyb_arm64_accept_sound {maxBG : Nat}
 framing for `HybLinked.cecHybCert` + validated Wasm32 guest. -/
 theorem cecHyb_arm64_cex_sound {maxBG : Nat}
     {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm)) (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     {wf : WFunc} (hwf : wf ∈ wm.funcs)
     (hname : wf.name = "arisca_wasm_solve_aig") (hmemW : wm.memory.isSome = true)
@@ -278,7 +278,7 @@ theorem cecHyb_arm64_cex_sound {maxBG : Nat}
                 BitVec.ofNat 64 (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid"))
               (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid") ⋆ R))
       ⟨s, Labels.label "cec_check_bytes_hybrid"⟩ :=
-  cec_check_bytes_hybrid_cex_sound_of_plan_cert arm64BenchAbi hdec hsub hwf hname hmemW hft
+  cec_check_bytes_hybrid_cex_sound_of_plan_cert arm64BenchAbi hdec haux hsub hwf hname hmemW hft
     hmemTopo guestCert hacyc hbound (by decide) HybLinked.cecHybCert hh k_g k_h hc_g hc_h hu
     rfl rfl probPtr probLen hintsPtr hintsLen vmCtx hdPtr d probBs hintsBs workBs memBase memCap
     m Rm R s ra hplen hhlen hwlen hm hx0 hx1 hx2 hx3 hx4 hx5 ⟨hra, hsp⟩ hmem

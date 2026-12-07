@@ -5,7 +5,7 @@
 # KissatFidelity certs land) on both x64 and arm64 (qemu-aarch64), verifying SAT/UNSAT/UNKNOWN
 # exit codes, DIMACS `v ... 0` models on sat_unit/sat_chain/multi-clause SAT canary,
 # `-n`/`--no-model`, stdin `-`, and guard-page safety. Also smoke-tests the certified
-# `--emit obj-certified` `.o` path (`fid_{x64,arm64}_obj_sound`) on the same canary corpus.
+# `--emit obj-certified` `.o` path (`fid_{x64,arm64}_obj_sound_aligned`) on the same canary corpus.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -124,8 +124,8 @@ run_build_wave \
   "fidobj-arm64" --module KissatFidelity --arch arm64 --emit obj-certified \
     -o "$TMP/kissat-fidobj-arm64"
 for arch in x64 arm64; do
-  grep -q "certified bytes: fid_${arch}_obj_sound" "$TMP/build_fidobj-${arch}.log" || {
-    echo "FAIL: obj-certified ($arch) banner missing 'certified bytes: fid_${arch}_obj_sound'" >&2
+  grep -q "certified bytes: fid_${arch}_obj_sound_aligned" "$TMP/build_fidobj-${arch}.log" || {
+    echo "FAIL: obj-certified ($arch) banner missing 'certified bytes: fid_${arch}_obj_sound_aligned'" >&2
     exit 1
   }
   grep -Eq '^[0-9a-f]{64}  \.text ' "$TMP/kissat-fidobj-${arch}.text.sha256" || {
@@ -156,6 +156,7 @@ w("unsat_php3.cnf",
 w("bad_hdr.cnf", "p sat 1 1\n")
 w("empty.cnf", "")
 w("oversize_work.cnf", "p cnf 1000000 1\n1 0\n")
+w("oom_retry_sat.cnf", "p cnf 80000 1\n1 0\n")
 
 # Multi-clause SAT canary (32 vars, 128 clauses) exercising propagation, decisions,
 # conflict backtracking, and multi-line DIMACS `v ...` wrapping.
@@ -300,6 +301,16 @@ for label, cmd in targets:
     r_w1_unsat = run_bin(cmd, ["--work-mb", "1", p_php])
     assert r_w1_unsat.returncode == 20, f"{label} work1 UNSAT: rc={r_w1_unsat.returncode}"
     assert r_w1_unsat.stdout.decode("ascii") == "s UNSATISFIABLE\n"
+
+    # Adaptive 4 MiB -> 16 MiB OOM retry + strict --work-mb 4 cap on oom_retry_sat.cnf.
+    p_retry = os.path.join(cdir, "oom_retry_sat.cnf")
+    r_cap4 = run_bin(cmd, ["--work-mb", "4", p_retry])
+    assert r_cap4.returncode == 0, f"{label} cap4 OOM: rc={r_cap4.returncode} stderr={r_cap4.stderr!r}"
+    assert r_cap4.stdout.decode("ascii") == "s UNKNOWN\n", f"{label} cap4 OOM: {r_cap4.stdout!r}"
+
+    r_retry = run_bin(cmd, [p_retry])
+    assert r_retry.returncode == 10, f"{label} retry SAT: rc={r_retry.returncode} stderr={r_retry.stderr!r}"
+    check_model_output(r_retry.stdout.decode("ascii"), p_retry)
 
     print(f"PASS: {label}")
 PY

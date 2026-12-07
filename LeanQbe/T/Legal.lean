@@ -249,7 +249,7 @@ def LegalTarget.isLegalOp (target : LegalTarget) :
   | _, _, .clz n, _ | _, _, .cls n, _ | _, _, .rbit n, _ | _, _, .ctz n, _ | _, _, .popcnt n, _
   | _, _, .addc n, _ | _, _, .subb n, _ | _, _, .umulw n, _ | _, _, .smulw n, _
   | _, _, .udiv n, _ | _, _, .sdiv n, _ | _, _, .urem n, _ | _, _, .srem n, _
-  | _, _, .udiv0 n, _ | _, _, .sdiv0 n, _
+  | _, _, .udiv0 n, _ | _, _, .sdiv0 n, _ | _, _, .urem0 n, _ | _, _, .srem0 n, _
   | _, _, .ofBool n, _ => n ∈ target.bitWidths && 0 < n
   | _, _, .bswap t, _ =>
     match t with
@@ -452,7 +452,8 @@ def LegalTarget.supportsOpCode (target : LegalTarget) : {as rs : List Ty} → Op
   | _, _, .ctz n | _, _, .popcnt n | _, _, .ofBool n
   | _, _, .addc n | _, _, .subb n | _, _, .umulw n | _, _, .smulw n
   | _, _, .udiv n | _, _, .sdiv n | _, _, .urem n | _, _, .srem n
-  | _, _, .udiv0 n | _, _, .sdiv0 n => target.supportsTy (.bits n)
+  | _, _, .udiv0 n | _, _, .sdiv0 n | _, _, .urem0 n | _, _, .srem0 n =>
+    target.supportsTy (.bits n)
   | _, _, .zext m n | _, _, .sext m n | _, _, .trunc m n =>
     target.supportsTy (.bits m) && target.supportsTy (.bits n)
   | _, _, .mkpair a b | _, _, .unpair a b => target.supportsTy a && target.supportsTy b

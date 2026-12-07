@@ -11,7 +11,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.IteHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.U64Helpers
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 import LeanQbe.T.Logic.FrameCalc
@@ -45,7 +45,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Spec.Congruence
 open LeanQbe.T.Examples.Kissat.Src.Congruence
-open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Watch
 
 private abbrev qC32 {rs : List Ty} (o : CmpOp) (a b : Arg Val i32)
@@ -931,13 +930,13 @@ public theorem kissat_congruence_copy_condbin_wp (Γ : Env)
       have hwb := hwlay.bounds lit.toNat hlit
       have hwoff_eq : (BitVec.setWidth 64 (vs.watch_vec[2 * lit.toNat]'(by omega))).toNat =
           watchOff vs.watch_vec lit.toNat := by
-        rw [Dense.bv32_setWidth64_toNat]
+        rw [Common.bv32_setWidth64_toNat]
         simp only [watchOff,
           List.getElem?_eq_getElem (by omega : 2 * lit.toNat < vs.watch_vec.length),
           Option.getD_some]
       have hwsz_eq : (BitVec.setWidth 64 (vs.watch_vec[2 * lit.toNat + 1]'(by omega))).toNat =
           watchSize vs.watch_vec lit.toNat := by
-        rw [Dense.bv32_setWidth64_toNat]
+        rw [Common.bv32_setWidth64_toNat]
         simp only [watchSize,
           List.getElem?_eq_getElem (by omega : 2 * lit.toNat + 1 < vs.watch_vec.length),
           Option.getD_some]
@@ -957,7 +956,7 @@ public theorem kissat_congruence_copy_condbin_wp (Γ : Env)
           (vs.watch_vec[2 * lit.toNat]'(by omega)).toNat +
           (vs.watch_vec[2 * lit.toNat + 1]'(by omega)).toNat := by
         dsimp only [end0, ofs0]
-        rw [BitVec.toNat_add, Dense.bv32_setWidth64_toNat, Dense.bv32_setWidth64_toNat,
+        rw [BitVec.toNat_add, Common.bv32_setWidth64_toNat, Common.bv32_setWidth64_toNat,
           Nat.mod_eq_of_lt (by omega)]
       have hend0_eq : end0.toNat =
           watchOff vs.watch_vec lit.toNat + watchSize vs.watch_vec lit.toNat := by

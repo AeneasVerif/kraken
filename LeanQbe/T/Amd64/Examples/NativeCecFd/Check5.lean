@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Amd64.AsmV2.ImageCheck
-public import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
+import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 public import LeanQbe.T.Amd64.Native.AbiClean
 public import LeanQbe.T.Amd64.Native.ByteSemDecode
 public import LeanQbe.T.Amd64.Examples.NativeCec.Chunks
@@ -21,7 +21,7 @@ meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc5
 meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Lit
 
 /-!
-# Pass-3 Kernel Validation Shard 5/16 for Amd64 `NativeCecFd`
+# Pass-3 Kernel Validation Shard 5/28 for Amd64 `NativeCecFd`
 -/
 
 set_option autoImplicit false
@@ -30,24 +30,14 @@ namespace LeanQbe.T.Amd64.Examples.NativeCecFd
 
 open LeanQbe.T.Amd64.AsmV2.ImageCheck LeanQbe.T.Amd64.Native
 
-x64_check_shard chk20 := NativeCec.ds20 with enc20 on cecFdImg using cecFdMeta at 20
-public theorem abiClean_ds20 : abiClean NativeCec.ds20 = true := by t_kernel_rfl
-public theorem noBareRel_ds20 : noBareRelLabelProg NativeCec.ds20 = true := by
+x64_check_shard chk10 := NativeCec.ds10 with enc10 on cecFdImg using cecFdMeta at 10
+public theorem abiClean_ds10 : abiClean NativeCec.ds10 = true := by t_kernel_rfl
+public theorem noBareRel_ds10 : noBareRelLabelProg NativeCec.ds10 = true := by
   t_kernel_rfl
 
-x64_check_shard chk21 := NativeCec.ds21 with enc21 on cecFdImg using cecFdMeta at 21
-public theorem abiClean_ds21 : abiClean NativeCec.ds21 = true := by t_kernel_rfl
-public theorem noBareRel_ds21 : noBareRelLabelProg NativeCec.ds21 = true := by
-  t_kernel_rfl
-
-x64_check_shard chk22 := NativeCec.ds22 with enc22 on cecFdImg using cecFdMeta at 22
-public theorem abiClean_ds22 : abiClean NativeCec.ds22 = true := by t_kernel_rfl
-public theorem noBareRel_ds22 : noBareRelLabelProg NativeCec.ds22 = true := by
-  t_kernel_rfl
-
-x64_check_shard chk23 := NativeCec.ds23 with enc23 on cecFdImg using cecFdMeta at 23
-public theorem abiClean_ds23 : abiClean NativeCec.ds23 = true := by t_kernel_rfl
-public theorem noBareRel_ds23 : noBareRelLabelProg NativeCec.ds23 = true := by
+x64_check_shard chk11 := NativeCec.ds11 with enc11 on cecFdImg using cecFdMeta at 11
+public theorem abiClean_ds11 : abiClean NativeCec.ds11 = true := by t_kernel_rfl
+public theorem noBareRel_ds11 : noBareRelLabelProg NativeCec.ds11 = true := by
   t_kernel_rfl
 
 end LeanQbe.T.Amd64.Examples.NativeCecFd

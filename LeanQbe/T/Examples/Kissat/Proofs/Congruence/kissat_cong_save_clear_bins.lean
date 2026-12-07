@@ -7,8 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Src.Congruence
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_cong_save_clear_bins
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -27,7 +26,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 open Std.Sat
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -334,8 +333,10 @@ private theorem scb_clear_marks_loop_wp {Γ : Env} {F_cur : List (List Nat)}
     (fun Jw2 (wp2, ()) m2
       ⟨hwp2_lo, hwp2_hi, rem2, lm3, hrem2_eq, hslice2, hlm3l, hlm3_cov, hm2⟩ ihw2 => ?_)
   rw [Blocks.get_here]; dsimp only
-  c0_hstep; c0_hsplit
-  · have hwp2_lt : wp2.toNat < (woff + wsz).toNat := by assumption
+  sym =>
+    fstep; fstep
+    · ftactic => {
+    have hwp2_lt : wp2.toNat < (woff + wsz).toNat := by assumption
     have hrem2_pos : 0 < rem2 := by omega
     obtain ⟨w0', hw0'_get, hpop'⟩ := cg_slice_pop_step hslice2 hrem2_pos
     have hwp2_arr : wp2.toNat < vs.watch_stk.length := by omega
@@ -441,12 +442,15 @@ private theorem scb_clear_marks_loop_wp {Γ : Env} {F_cur : List (List Nat)}
                             simp only [hwp2_2]
                             exact scb_lm_clear_large hw0'_get hcr'_get hf0' hcr'_lt hlm3_cov,
                           hm2⟩
-  · have hwp2_eq : wp2.toNat = (woff + wsz).toNat := by omega
+      }
+    · ftactic => {
+    have hwp2_eq : wp2.toNat = (woff + wsz).toNat := by omega
     have hmk3 : CongLitMarksClear h.max_vars.toNat lm3 := fun q hq => by
       rcases hlm3_cov q hq with h0 | ⟨p, hp1, hp2, _⟩
       · exact h0
       · omega
     exact hcont lm3 m2 hlm3l hmk3 hm2
+      }
 
 private theorem scb_buf_ok_set2 {F_cur : List (List Nat)} {cv nb : Nat}
     {l64 : BitVec 64} {ot : BitVec 32} {buf2 : List (BitVec 32)}
@@ -639,13 +643,17 @@ private theorem scb_mark_bins_emit_wp {Γ : Env} {F_cur : List (List Nat)}
   · rintro _ ⟨nb'', ⟨⟩⟩ m3 ⟨hnb3_le, hnb3_even, oom3, buf3, hbuf3l, hbuf3_ok, hm3⟩
     exact hcont nb'' oom3 buf3 m3 hnb3_le hnb3_even hbuf3l hbuf3_ok hm3
   · rintro _Js hJs
-    c0_hstep; c0_hsplit
-    · refine wp_join_group (ts := [i64]) P_emit ?_ ?_
+    sym =>
+      fstep; fstep; fstep
+      · ftactic => {
+      refine wp_join_group (ts := [i64]) P_emit ?_ ?_
       · rintro _ ⟨nb'', ⟨⟩⟩ m3 hP
         exact hJs (nb'', ()) m3 hP
       · rintro _Js2 hJs2
-        c0_hstep; c0_hsplit
-        · have hnb_2 : (nb' + 2 : BitVec 64).toNat = nb'.toNat + 2 := by bv_omega
+        sym =>
+          fstep; fstep; fstep
+          · ftactic => {
+          have hnb_2 : (nb' + 2 : BitVec 64).toNat = nb'.toNat + 2 := by bv_omega
           have hfits : nb'.toNat + 2 ≤ cap.toNat := by
             have hc : (nb' + 2#64).toNat ≤ cap.toNat := by assumption
             rw [← hnb_2]; exact hc
@@ -671,13 +679,16 @@ private theorem scb_mark_bins_emit_wp {Γ : Env} {F_cur : List (List Nat)}
                 exact scb_buf_ok_set2 hl_lt hot_lt hcv_bd hent hnb'_even (by omega) hbuf2_ok
               exact ⟨by rw [hnb_2]; omega, by rw [hnb_2]; omega, oom2, _,
                 by simp only [List.length_set], hbuf3_ok, sep_cast hm3 (by ac_rfl)⟩
-        · sym =>
+            }
+          · ftactic => {
+          sym =>
             fsteps
             ftactic =>
               rename_i hm3
               exact ⟨hnb'_le, hnb'_even, 1#64, buf2, rfl, hbuf2_ok, sep_cast hm3 (by ac_rfl)⟩
-    · sym =>
-        fsteps
+            }
+        }
+      · fsteps
         ftactic => exact ⟨hnb'_le, hnb'_even, oom2, buf2, rfl, hbuf2_ok, hm2⟩
 
 @[reducible] private def scb_mark_bins_step_expr
@@ -985,15 +996,15 @@ private theorem scb_mark_bins_step_wp {Γ : Env} {F_cur : List (List Nat)}
                             hlm2l, hlm2_cov, rfl, hbuf2_ok, hm3⟩)
                       · rintro Js_dec hJs_dec
                         dsimp only
-                        c0_hstep; c0_hsplit
-                        · sym =>
-                            fsteps
+                        sym =>
+                          fstep; fstep
+                          · fsteps
                             ftactic => rfl
-                        · c0_hstep; c0_hsplit
-                          · sym =>
-                              fsteps
+                          · fstep; fstep
+                            · fsteps
                               ftactic => rfl
-                          · refine wp_join_group (ts := [i64]) (fun (nb'', ()) m3 =>
+                            · ftactic => {
+                            refine wp_join_group (ts := [i64]) (fun (nb'', ()) m3 =>
                               nb''.toNat ≤ cap.toNat ∧ nb''.toNat % 2 = 0 ∧
                               ∃ (lm3 : List (BitVec 8)) (buf3 : List (BitVec 32))
                                 (nb_bin3 oom3 : BitVec 64),
@@ -1073,6 +1084,7 @@ private theorem scb_mark_bins_step_wp {Γ : Env} {F_cur : List (List Nat)}
                                           ⟨hnb'_le, hnb'_even, lm2, buf2, nb_bin3, oom2,
                                            hlm2l, hlm2_cov, rfl, hbuf2_ok, hm3⟩)
                                   · ftactic => rfl
+                            }
                   · rintro Js_of hJs_of
                     sym =>
                       fsteps_nogrp <;> ftactic => rfl
@@ -1134,10 +1146,10 @@ public theorem kissat_cong_save_clear_bins_wp (Γ : Env) :
               ftactic => exact ⟨Nat.zero_le _, vs.lit_mark, hlml, hlm_clr, hm_arr⟩)
           (fun Jzi (zi, ()) m0 ⟨hzi_le, lm0, hlm0l, hmk0, hm0⟩ ihzi => ?_)
         rw [Blocks.get_here]; dsimp only
-        c0_hstep; c0_hsplit
-        · have hzi_lt : zi.toNat < 2 * h.cur_vars.toNat := by
-            have : zi.toNat < (h.cur_vars <<< 1#64).toNat := by assumption
-            omega
+        sym =>
+          fstep; fstep
+          · ftactic => {
+          have hzi_lt : zi.toNat < 2 * h.cur_vars.toNat := by assumption
           have hzi_lm : zi.toNat < lm0.length := by omega
           have hzi_1 : (zi + 1 : BitVec 64).toNat = zi.toNat + 1 := by bv_omega
           sym =>
@@ -1150,7 +1162,9 @@ public theorem kissat_cong_save_clear_bins_wp (Γ : Env) :
                   scb_lm_zero_step hmk0
                     (Nat.lt_of_lt_of_le hzi_lt (Nat.mul_le_mul_left 2 hcv_le)) hlm0l,
                   sep_cast hm' (by ac_rfl)⟩
-        · have h_self : (h.set_num_binary h.num_binary).set_oom h.oom = h := by
+            }
+          · ftactic => {
+          have h_self : (h.set_num_binary h.num_binary).set_oom h.oom = h := by
             cases h; rfl
           refine wp_loop_inv (ts := [i64, i64])
             (fun (nb, l, ()) m1 => l.toNat ≤ 2 * h.cur_vars.toNat ∧
@@ -1191,10 +1205,10 @@ public theorem kissat_cong_save_clear_bins_wp (Γ : Env) :
               ⟨hl_le, hnb_le, hnb_even, wv1, buf1, lm1, nb_bin1, oom1,
                 hwv1l, hcleared, hpreserved, hlm1l, hmk1, hbuf1l, hbuf_ok, hm1⟩ ihl => ?_)
           rw [Blocks.get_here]; dsimp only
-          c0_hstep; c0_hsplit
-          · have hl_lt : l.toNat < 2 * h.cur_vars.toNat := by
-              have : l.toNat < (h.cur_vars <<< 1#64).toNat := by assumption
-              omega
+          sym =>
+            fstep; fstep
+            · ftactic => {
+            have hl_lt : l.toNat < 2 * h.cur_vars.toNat := by assumption
             have hl_max : l.toNat < 2 * h.max_vars.toNat := by omega
             have hl2_0 : (l <<< 1#64).toNat = 2 * l.toNat := by
               change (l <<< (1 : Nat)).toNat = 2 * l.toNat
@@ -1293,8 +1307,10 @@ public theorem kissat_cong_save_clear_bins_wp (Γ : Env) :
                             List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
                           exact hpreserved q (by omega) hq2
                 · rintro J hJ
-                  c0_hstep; c0_hsplit
-                  · sym =>
+                  sym =>
+                    fstep; fstep
+                    · ftactic => {
+                    sym =>
                       fsteps_nogrp
                       · ftactic =>
                           refine wp_loop_inv (ts := [i64, i64])
@@ -1341,9 +1357,13 @@ public theorem kissat_cong_save_clear_bins_wp (Γ : Env) :
                               ⟨hwp_lo, hwp_hi, hnb'_le, hnb'_even, rem, lm2, buf2, nb_bin2, oom2,
                                 hrem_eq, hslice, hlm2l, hlm2_cov, hbuf2l, hbuf2_ok, hm2⟩ ihw1 => ?_)
                           rw [Blocks.get_here]; dsimp only
-                          c0_hstep; c0_hsplit
-                          · have hwp_lt : wp.toNat < (woff + wsz).toNat := by
-                              rw [← hwend_wv]; exact hc
+                          sym =>
+                            fstep; fstep
+                            · ftactic => {
+                            have hwp_lt : wp.toNat < (woff + wsz).toNat := by
+                              rename_i hc
+                              rw [← hwend_wv, Nat.mod_eq_of_lt (by omega)]
+                              exact hc
                             exact scb_mark_bins_step_wp hcv_le hmx hwc hwl_le hvll hwstl hlm2l
                               (by omega) (by omega) hl_lt hoff_n hwsz_n hwbd0 hwend_n hwp_lo
                               hwp_lt hrem_eq hslice hlm2_cov hnb'_le hnb'_even hbuf2_ok hm2
@@ -1353,25 +1373,28 @@ public theorem kissat_cong_save_clear_bins_wp (Γ : Env) :
                                   ⟨hlo3, hhi3, hnb3, hnev3, rem', lm3, buf3, nb_bin3, oom3,
                                     hrem3, hslice3, hlm3l, hlm3_cov, by rw [hbuf3l, hbuf2l],
                                     hbuf3_ok, hm3⟩)
-                          · have hwp_eq : wp.toNat = (woff + wsz).toNat := by
-                              have hneg : ¬ wp.toNat <
-                                  (wv1[2 * l.toNat].toNat +
-                                    wv1[2 * l.toNat + 1].toNat) % 2 ^ 64 := by
-                                assumption
-                              rw [hwend_wv] at hneg; omega
+                              }
+                            · ftactic => {
+                            have hwp_eq : wp.toNat = (woff + wsz).toNat := by
+                              rw [← hwend_wv, Nat.mod_eq_of_lt (by omega)] at hwp_hi
+                              omega
                             exact scb_clear_marks_loop_wp hcv_le hmx hwc hwl_le hwstl hlm2l
                               hoff_n hwsz_n hwbd0 hwend_n hslice0 hlm2_cov hm2
                               (fun lm3 m3 hlm3l hmk3 hm3 =>
                                 hJ (nb', ()) m3 ⟨hnb'_le, hnb'_even, buf2, lm3, nb_bin2, oom2,
                                   hlm3l, hmk3, hbuf2l, hbuf2_ok, hm3⟩)
-                  · sym =>
+                              }
+                      }
+                    · ftactic => {
+                    sym =>
                       fsteps
                       ftactic =>
                         exact ⟨hnb_le, hnb_even, buf1, lm1, nb_bin1, oom1,
                           hlm1l, hmk1, hbuf1l, hbuf_ok, hm1⟩
-          · have hl_eq : l.toNat = 2 * h.cur_vars.toNat := by
-              have : ¬ (l.toNat < (h.cur_vars <<< 1#64).toNat) := by assumption
-              omega
+                      }
+              }
+            · ftactic => {
+            have hl_eq : l.toNat = 2 * h.cur_vars.toNat := by omega
             let wlen' : BitVec 64 := if 0 < h.wcap.toNat then 1#64 else 0#64
             let h' := (((h.set_wlen wlen').set_wusable 0#64).set_num_binary nb_bin1).set_oom oom1
             have hcfg : h.CfgEq h' := rfl
@@ -1412,5 +1435,7 @@ public theorem kissat_cong_save_clear_bins_wp (Γ : Env) :
                 fsteps
                 ftactic =>
                   apply hfin; rw [hwlen'_eq]; assumption
+            }
+          }
 
 end LeanQbe.T.Examples.Kissat.Proofs.Congruence

@@ -1,21 +1,20 @@
 module
 
-public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
-public import LeanQbe.T.LeanLCNF.LcnfC0BigNumSpec
-public import LeanQbe.T.LeanLCNF.LcnfC0ContainersSpec
-public import LeanQbe.T.LeanLCNF.LcnfC0StringsSpec
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 public import LeanQbe.T.Logic.MemLemmas
 
 /-!
-# Runtime Spec Normalization (`G-R1` & `G-R2`) for `LeanLCNF` Tier-H Semantics
+# Runtime Spec Normalization (`G-R2`) for `LeanLCNF` Tier-H Semantics
 
-R1 (`LcnfC0BigNumSpec`) states its contracts directly over `LcnfC0RtSpec`'s `RtC0State` /
-`LcnfObj`, so Tier-H semantics (`Sem/H`) uses R1's `natRep`, `intRep`, `bigNumRtInv`, and Specs
-verbatim. This module provides:
+Provides coercions between R1's canonical `natRep` and R2b's `NatInHeap` (`G-R2`) using only
+`Runtime.Spec.*` and `Runtime.Proofs.Lib.BigNumMath` (zero `Runtime.Proofs.{Full,Containers}`
+imports), so `Sem/HBase..Perceus*` elaborate in parallel with `Runtime/Proofs/*`.
 
-1. **`G-R1`**: every R1 `Nat`/`Int` contract lifts into the unified `rtC0CoreEnv`
-   (`*Spec_le_rtC0CoreEnv`).
-2. **`G-R2`**: coercions between R1's canonical `natRep` and R2b's `NatInHeap`.
+The `rtC0CoreEnv` lifting lemmas (`G-R1`, `*Spec_le_rtC0CoreEnv`) live in `Sem/SpecNormEnv.lean`.
 -/
 
 set_option autoImplicit false
@@ -26,6 +25,12 @@ namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF.Runtime.Ref
+open LeanQbe.T.LeanLCNF.Runtime.Spec
+open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
+open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 open Std.ExtHashMap
 
 theorem mpzLimbsVal_eq_limbsVal : ∀ xs : List (BitVec 64), mpzLimbsVal xs = limbsVal xs
@@ -36,68 +41,7 @@ theorem mpzLimbsVal_eq_limbsVal : ∀ xs : List (BitVec 64), mpzLimbsVal xs = li
     congr 2
     exact mpzLimbsVal_eq_limbsVal xs
 
-/-! ## 1. R1 `Spec`s inside `rtC0CoreEnv` (`G-R1`) -/
-
-theorem lcnfNatAllocSpec_le_rtC0CoreEnv {xs : Tup Val [i64, i64]} {m : Mem 64}
-    {Q : Post [i64]} {X : XPost}
-    (h : lcnfNatAllocSpec xs m Q X) : rtC0CoreEnv "lcnf_nat_alloc" [i64, i64] [i64] xs m Q X :=
-  Runtime.Spec.BigNum.has_lcnf_nat_alloc rtC0CoreEnv_sat_bignum xs m Q X h
-
-theorem bnDecNatSpec_le_rtC0CoreEnv {xs : Tup Val [i64, i64]} {m : Mem 64} {Q : Post []} {X : XPost}
-    (h : bnDecNatSpec xs m Q X) : rtC0CoreEnv "bn_dec_nat" [i64, i64] [] xs m Q X :=
-  Runtime.Spec.BigNum.has_bn_dec_nat rtC0CoreEnv_sat_bignum xs m Q X h
-
-theorem bnNatPowSpec_le_rtC0CoreEnv {xs : Tup Val [i64, i64, i64]} {m : Mem 64}
-    {Q : Post [i64]} {X : XPost}
-    (h : bnNatPowSpec xs m Q X) : rtC0CoreEnv "bn_nat_pow" [i64, i64, i64] [i64] xs m Q X :=
-  Runtime.Spec.BigNum.has_bn_nat_pow rtC0CoreEnv_sat_bignum xs m Q X h
-
-theorem bnNatGcdSpec_le_rtC0CoreEnv {xs : Tup Val [i64, i64, i64]} {m : Mem 64}
-    {Q : Post [i64]} {X : XPost}
-    (h : bnNatGcdSpec xs m Q X) : rtC0CoreEnv "bn_nat_gcd" [i64, i64, i64] [i64] xs m Q X :=
-  Runtime.Spec.BigNum.has_bn_nat_gcd rtC0CoreEnv_sat_bignum xs m Q X h
-
-theorem lcnfNatArithSpec_le_rtC0CoreEnv {xs : Tup Val [i64, i64, i64, i64]} {m : Mem 64}
-    {Q : Post [i64]} {X : XPost}
-    (h : lcnfNatArithSpec xs m Q X) :
-    rtC0CoreEnv "lcnf_nat_arith" [i64, i64, i64, i64] [i64] xs m Q X :=
-  Runtime.Spec.BigNum.has_lcnf_nat_arith rtC0CoreEnv_sat_bignum xs m Q X h
-
-theorem lcnfNatBitsSpec_le_rtC0CoreEnv {xs : Tup Val [i64, i64, i64, i64]} {m : Mem 64}
-    {Q : Post [i64]} {X : XPost}
-    (h : lcnfNatBitsSpec xs m Q X) :
-    rtC0CoreEnv "lcnf_nat_bits" [i64, i64, i64, i64] [i64] xs m Q X :=
-  Runtime.Spec.BigNum.has_lcnf_nat_bits rtC0CoreEnv_sat_bignum xs m Q X h
-
-theorem lcnfNatSlowSpec_le_rtC0CoreEnv {xs : Tup Val [i64, i64, i64, i64]} {m : Mem 64}
-    {Q : Post [i64]} {X : XPost}
-    (h : lcnfNatSlowSpec xs m Q X) :
-    rtC0CoreEnv "lcnf_nat_slow" [i64, i64, i64, i64] [i64] xs m Q X :=
-  Runtime.Spec.BigNum.has_lcnf_nat_slow rtC0CoreEnv_sat_bignum xs m Q X h
-
-theorem lcnfIntConvSpec_le_rtC0CoreEnv {xs : Tup Val [i64, i64, i64]} {m : Mem 64}
-    {Q : Post [i64]} {X : XPost}
-    (h : lcnfIntConvSpec xs m Q X) : rtC0CoreEnv "lcnf_int_conv" [i64, i64, i64] [i64] xs m Q X :=
-  Runtime.Spec.BigNum.has_lcnf_int_conv rtC0CoreEnv_sat_bignum xs m Q X h
-
-theorem lcnfIntAddSubCmpSpec_le_rtC0CoreEnv {xs : Tup Val [i64, i64, i64, i64]} {m : Mem 64}
-    {Q : Post [i64]} {X : XPost}
-    (h : lcnfIntAddSubCmpSpec xs m Q X) :
-    rtC0CoreEnv "lcnf_int_addsub_cmp" [i64, i64, i64, i64] [i64] xs m Q X :=
-  Runtime.Spec.BigNum.has_lcnf_int_addsub_cmp rtC0CoreEnv_sat_bignum xs m Q X h
-
-theorem lcnfIntMulDivSpec_le_rtC0CoreEnv {xs : Tup Val [i64, i64, i64, i64]} {m : Mem 64}
-    {Q : Post [i64]} {X : XPost}
-    (h : lcnfIntMulDivSpec xs m Q X) :
-    rtC0CoreEnv "lcnf_int_muldiv" [i64, i64, i64, i64] [i64] xs m Q X :=
-  Runtime.Spec.BigNum.has_lcnf_int_muldiv rtC0CoreEnv_sat_bignum xs m Q X h
-
-theorem lcnfIntOpSpec_le_rtC0CoreEnv {xs : Tup Val [i64, i64, i64, i64]} {m : Mem 64}
-    {Q : Post [i64]} {X : XPost}
-    (h : lcnfIntOpSpec xs m Q X) : rtC0CoreEnv "lcnf_int_op" [i64, i64, i64, i64] [i64] xs m Q X :=
-  Runtime.Spec.BigNum.has_lcnf_int_op rtC0CoreEnv_sat_bignum xs m Q X h
-
-/-! ## 2. Unified `Nat` Coercions (`natRep ↔ NatInHeap`, `G-R2`) -/
+/-! ## Unified `Nat` Coercions (`natRep ↔ NatInHeap`, `G-R2`) -/
 
 private theorem ofNat64_box_and1_ne {n : Nat} (hn : n < 2 ^ 63) :
     (BitVec.ofNat 64 (2 * n + 1) &&& 1#64) ≠ 0#64 := by
@@ -196,7 +140,17 @@ theorem natInHeap_to_natRep {w : BitVec 64} {n : Nat} {objs : List LcnfObj}
       have := hmc.2.2.2.2.2.2.2.2
       unfold mpzMaxLimbs
       omega
-    refine ⟨hw0, obj, hmem, had, hmc.wf, hmc.2.2.2.2.2.1, hmc.2.2.2.2.1,
+    have hwf : obj.Wf := by
+      rcases hmc with ⟨h0, h8, hrc, hcs, ho, htag, hl, hac, hcap⟩
+      have htb : obj.totalBytes = 16 + 8 * obj.cap := by
+        unfold LcnfObj.totalBytes; simp [htag, arrayTag, sarrayTag, stringTag, mpzTag]
+      refine ⟨h0, h8, hrc, by omega, by omega, by rw [htag]; decide, ?_, ?_, ?_, ?_⟩
+      · rw [htb]; unfold rtMinObjBytes; omega
+      · rw [htb]; unfold rtMaxObjBytes; omega
+      · rw [htb]; omega
+      · simp [htag, closureTag, arrayTag, sarrayTag, stringTag, mpzTag]
+        exact ⟨hl, hcap, by omega⟩
+    refine ⟨hw0, obj, hmem, had, hwf, hmc.2.2.2.2.2.1, hmc.2.2.2.2.1,
       harr, hlen, hcapMax, hlast, ?_, hge⟩
     rw [← mpzLimbsVal_eq_limbsVal, hval]
 

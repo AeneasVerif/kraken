@@ -15,6 +15,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc WP Proof of `kissat_sort_bump_queue` (`Proofs.Bump.kissat_sort_bump_queue`)
@@ -29,11 +30,12 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Bump
 
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC hiding bv32_setWidth64_toNat
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Src.Bump
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Bump
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private theorem sort_ana_ins_wp {Γ : Env} {Q : Post []} {X : XPost} {hp n : BitVec 64}
     {h : FullHdr} {qs ana rp ws sb : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}

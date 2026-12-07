@@ -45,6 +45,11 @@ section KeyDefinitions
 /-- `plainEnv` binds the `59` functions of `plainModule` to `plainSolveBytesSpec`. -/
 public theorem plainEnv_def : plainEnv = mkPlainEnv plainSolveBytesSpec := rfl
 
+/-- `armTarget.Defined h l`: label `l` occurs in `h.prog`. -/
+public theorem armTarget_Defined_def (h : Host) (l : Sym) :
+    armTarget.Defined h l ↔
+      ∃ k : Nat, (armTarget.mach.prog h)[k]? = some (armTarget.frame.label l) := Iff.rfl
+
 /-- Unfolding `plainSolveBytesSpec`: preserves `(bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen
 ⋆ R)`, returns `r ∈ {0, 10, 20}`, `20#64 → Unsat`, `10#64 → ¬Unsat ∧ ∃ α, Sat α`. -/
 public theorem plainSolveBytesSpec_def (cnf_ptr cnf_len work_ptr work_len fuel : BitVec 64)

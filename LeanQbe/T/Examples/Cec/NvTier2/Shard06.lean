@@ -372,10 +372,8 @@ private theorem shard13_eval :
 
 theorem shard13_run :
     USlabRun cecRawMod "kissat_parse_clause" [i64, i64] [i64]
-      shard13Args shard13In shard13Rets shard13Out := by
-  refine USlabRun.of_interpUMemo cecTier2UTbl_compiles (cache := [])
-    (fnId := 127) ?_ (by t_kernel_rfl) rfl shard13_eval
-  intro _ h; cases h
+      shard13Args shard13In shard13Rets shard13Out :=
+  USlabRun.of_interpUMemo_nil cecTier2UTbl_compiles (fnId := 127) (by t_kernel_rfl) rfl shard13_eval
 
 /-- Checkpointed shard 14: `kissat_parse_clause` (fn 127, 1344 steps). -/
 @[expose] def shard14Args : List Nat :=
@@ -402,10 +400,8 @@ private theorem shard14_eval :
 
 theorem shard14_run :
     USlabRun cecRawMod "kissat_parse_clause" [i64, i64] [i64]
-      shard14Args shard14In shard14Rets shard14Out := by
-  refine USlabRun.of_interpUMemo cecTier2UTbl_compiles (cache := [])
-    (fnId := 127) ?_ (by t_kernel_rfl) rfl shard14_eval
-  intro _ h; cases h
+      shard14Args shard14In shard14Rets shard14Out :=
+  USlabRun.of_interpUMemo_nil cecTier2UTbl_compiles (fnId := 127) (by t_kernel_rfl) rfl shard14_eval
 
 /-- Checkpointed shard 15: `kissat_parse_clause` (fn 127, 1364 steps). -/
 @[expose] def shard15Args : List Nat :=
@@ -431,10 +427,8 @@ private theorem shard15_eval :
 
 theorem shard15_run :
     USlabRun cecRawMod "kissat_parse_clause" [i64, i64] [i64]
-      shard15Args shard15In shard15Rets shard15Out := by
-  refine USlabRun.of_interpUMemo cecTier2UTbl_compiles (cache := [])
-    (fnId := 127) ?_ (by t_kernel_rfl) rfl shard15_eval
-  intro _ h; cases h
+      shard15Args shard15In shard15Rets shard15Out :=
+  USlabRun.of_interpUMemo_nil cecTier2UTbl_compiles (fnId := 127) (by t_kernel_rfl) rfl shard15_eval
 
 /-- Checkpointed shard 16: `kissat_parse_clause` (fn 127, 1192 steps). -/
 @[expose] def shard16Args : List Nat :=
@@ -460,10 +454,8 @@ private theorem shard16_eval :
 
 theorem shard16_run :
     USlabRun cecRawMod "kissat_parse_clause" [i64, i64] [i64]
-      shard16Args shard16In shard16Rets shard16Out := by
-  refine USlabRun.of_interpUMemo cecTier2UTbl_compiles (cache := [])
-    (fnId := 127) ?_ (by t_kernel_rfl) rfl shard16_eval
-  intro _ h; cases h
+      shard16Args shard16In shard16Rets shard16Out :=
+  USlabRun.of_interpUMemo_nil cecTier2UTbl_compiles (fnId := 127) (by t_kernel_rfl) rfl shard16_eval
 
 /-- Checkpointed shard 17: `kissat_parse_clause` (fn 127, 1397 steps). -/
 @[expose] def shard17Args : List Nat :=
@@ -490,10 +482,8 @@ private theorem shard17_eval :
 
 theorem shard17_run :
     USlabRun cecRawMod "kissat_parse_clause" [i64, i64] [i64]
-      shard17Args shard17In shard17Rets shard17Out := by
-  refine USlabRun.of_interpUMemo cecTier2UTbl_compiles (cache := [])
-    (fnId := 127) ?_ (by t_kernel_rfl) rfl shard17_eval
-  intro _ h; cases h
+      shard17Args shard17In shard17Rets shard17Out :=
+  USlabRun.of_interpUMemo_nil cecTier2UTbl_compiles (fnId := 127) (by t_kernel_rfl) rfl shard17_eval
 
 /-- Checkpointed shard 18: `kissat_parse_clause` (fn 127, 1312 steps). -/
 @[expose] def shard18Args : List Nat :=
@@ -521,10 +511,8 @@ private theorem shard18_eval :
 
 theorem shard18_run :
     USlabRun cecRawMod "kissat_parse_clause" [i64, i64] [i64]
-      shard18Args shard18In shard18Rets shard18Out := by
-  refine USlabRun.of_interpUMemo cecTier2UTbl_compiles (cache := [])
-    (fnId := 127) ?_ (by t_kernel_rfl) rfl shard18_eval
-  intro _ h; cases h
+      shard18Args shard18In shard18Rets shard18Out :=
+  USlabRun.of_interpUMemo_nil cecTier2UTbl_compiles (fnId := 127) (by t_kernel_rfl) rfl shard18_eval
 
 end
 

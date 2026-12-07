@@ -175,10 +175,8 @@ private theorem shard2_eval :
 
 theorem shard2_run :
     USlabRun cecRawMod "kissat_zero_tables_part1" [i64] []
-      shard2Args shard2In shard2Rets shard2Out := by
-  refine USlabRun.of_interpUMemo cecTier2UTbl_compiles (cache := [])
-    (fnId := 104) ?_ (by t_kernel_rfl) rfl shard2_eval
-  intro _ h; cases h
+      shard2Args shard2In shard2Rets shard2Out :=
+  USlabRun.of_interpUMemo_nil cecTier2UTbl_compiles (fnId := 104) (by t_kernel_rfl) rfl shard2_eval
 
 end
 

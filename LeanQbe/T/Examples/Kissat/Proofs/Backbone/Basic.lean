@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Backbone.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Shared Pure Helpers & Invariants for `Proofs.Backbone` (`Proofs.Backbone.Basic`)
@@ -32,40 +33,15 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Backbone
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Pure `BitVec`, Arithmetic & List Helpers -/
-
-public theorem nat_xor1_div2 (l : Nat) : (l ^^^ 1) / 2 = l / 2 :=
-  litVar_litNeg l
-
-public theorem nat_xor1_xor1 (l : Nat) : (l ^^^ 1) ^^^ 1 = l :=
-  litNeg_litNeg l
-
-public theorem litNeg_lt_two_mul {l n : Nat} (h : l < 2 * n) : l ^^^ 1 < 2 * n := by
-  change litNeg l < 2 * n
-  rw [litNeg_eq]
-  split <;> omega
 
 public theorem var_ne_xor {x y : Nat} (h : x / 2 ≠ y / 2) :
     x ≠ y ∧ x ≠ y ^^^ 1 ∧ x ^^^ 1 ≠ y ∧ x ^^^ 1 ≠ y ^^^ 1 :=
   ⟨fun e => h (by rw [e]), fun e => h (by rw [e, nat_xor1_div2]),
    fun e => h (by rw [← e, nat_xor1_div2]),
    fun e => h (by have := congrArg (· / 2) e; simpa only [nat_xor1_div2] using this)⟩
-
-public theorem bv32_setWidth64_toNat (x : BitVec 32) :
-    (x.setWidth 64).toNat = x.toNat := by grind
-
-public theorem bv64_setWidth32_toNat {x : BitVec 64} (hx : x.toNat < 2 ^ 32) :
-    (x.setWidth 32).toNat = x.toNat := by grind
-
-public theorem bv32_ofNat_toNat {n : Nat} (hn : n < 2 ^ 32) :
-    (BitVec.ofNat 32 n).toNat = n := by grind
-
-public theorem bv32_lshr1_toNat (x : BitVec 32) : (x >>> 1#32).toNat = x.toNat / 2 := by
-  grind
-
-public theorem bv32_xor1_toNat (x : BitVec 32) : (x ^^^ 1#32).toNat = x.toNat ^^^ 1 := by
-  grind
 
 public theorem bv64_shl1_nat {x : BitVec 64} (hx : x.toNat < 2 ^ 63) :
     (x <<< (1 : Nat)).toNat = 2 * x.toNat := by grind

@@ -1,7 +1,7 @@
 module
 
 public import LeanQbe.T.LegalBaseLemmas
-public import LeanQbe.T.LegalLemmas
+public import LeanQbe.T.LegalWfOpsLemmas
 
 /-!
 # Target legality proofs for `LeanQbe.T.Legal` (Part 1: Invariants, Bridges, Memory & Scalar

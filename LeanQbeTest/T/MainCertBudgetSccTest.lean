@@ -1,6 +1,8 @@
 module
 
 import LeanQbe.T.MainCertScc
+import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegElab
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Notation
 import LeanQbe.T.Logic.Rules
@@ -369,8 +371,8 @@ theorem minEntryIsoCert_ext32_bound : minEntryIsoCert.bound "ext32" = 32 := by r
 
 def acycBudgetMod : Module := { fns := [fnInc1B, fnExt32] }
 -- Notice `fnExt32` calls `fnInc1B` inside an acyclic module; exact bound `32 < 2048`.
-compile_linked_chunks! acycPreserveCert litmusTarget litmusLayout LegalTarget.aarch64
-  litmusLabelClean acycBudgetMod 2 (maxBound := 2048)
+linked_seg_cert! acycPreserveCert litmusTarget litmusLayout LegalTarget.aarch64
+  litmusLabelClean acycBudgetMod (hints := live) (chunkSize := 2) (maxBound := 2048)
 
 private theorem acycPreserve_calls :
     checkChunksCalls [] [] (acycPreserveCert.chunks.map Chunk.acyc) = true := by rfl

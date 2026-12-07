@@ -51,8 +51,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.Src.Congruence
 
-open LeanQbe.T
-open LeanQbe.T.Examples.Kissat.Src
+open LeanQbe.T LeanQbe.T.Examples.Kissat.Src
 
 @[expose] public section
 
@@ -83,7 +82,8 @@ bool kissat_congruence_merge(FullHdr *h, u32 a, u32 b) {
   if (ra == rb) { return false; }
   if (ra == (rb ^ 1u)) { h->inconsistent = 1ULL; return true; }
   if (ra > rb) { u32 t = ra; ra = rb; rb = t; }
-  repr[rb] = ra; repr[rb ^ 1u] = ra ^ 1u; u64 st1 = kissat_new_binary_clause(h, ra ^ 1u, rb);
+  repr[rb] = ra; repr[rb ^ 1u] = ra ^ 1u; h->cong_cnt = h->cong_cnt + 1ULL;
+  u64 st1 = kissat_new_binary_clause(h, ra ^ 1u, rb);
   if (st1 == 20ULL) { h->inconsistent = 1ULL; return true; }
   if (st1 == 2ULL) {
     h->oom = 0ULL; h->ant_sz = 1ULL;
@@ -712,12 +712,11 @@ u64 kissat_congruence_extract_gates(FullHdr *h, u64 g_start, u64 g_cap, u64 tick
     if ((hdr & (PH_GARB | PH_RED)) == 0u && sz >= 3u) {
       u32 c0 = 0xFFFFFFFFu; u32 c1 = 0xFFFFFFFFu; u32 c2 = 0xFFFFFFFFu;
       u32 c3 = 0xFFFFFFFFu; u32 c4 = 0xFFFFFFFFu;
-      u32 usz = 0u; bool sat = false; bool has_false = false; u32 k = 0u;
+      u32 usz = 0u; bool sat = false; u32 k = 0u;
       while (k < sz) {
         u32 l = ar[p + 3ULL + (u64)k];
         i8 lv = vals[l];
         if (lv > (i8)0) { sat = true; break; }
-        if (lv < (i8)0) { has_false = true; break; }
         if (lv == (i8)0) {
           if (usz == 0u) { c0 = l; }
           else if (usz == 1u) { c1 = l; }
@@ -729,7 +728,7 @@ u64 kissat_congruence_extract_gates(FullHdr *h, u64 g_start, u64 g_cap, u64 tick
         }
         k = k + 1u;
       }
-      if (!sat && !has_false && usz >= 3u && usz <= 5u && (u64)usz <= cv) {
+      if (!sat && usz >= 3u && usz <= 5u && (u64)usz <= cv) {
         u32 sw = 0u;
         if (c0 > c1) { sw = c0; c0 = c1; c1 = sw; }
         if (c3 > c4) { sw = c3; c3 = c4; c4 = sw; }
@@ -831,12 +830,11 @@ u64 kissat_congruence_extract_gates(FullHdr *h, u64 g_start, u64 g_cap, u64 tick
     u32 hdr = ar[p]; u32 sz = ar[p + 2ULL]; u64 np = (u64)kissat_arena_next(h, (u32)p);
     ticks = ticks + 1ULL;
     if ((hdr & (PH_GARB | PH_RED)) == 0u && sz >= 3u) {
-      u32 usz = 0u; u32 neg_p = 0u; bool sat = false; bool has_false = false; u32 k = 0u;
+      u32 usz = 0u; u32 neg_p = 0u; bool sat = false; u32 k = 0u;
       while (k < sz) {
         u32 l = ar[p + 3ULL + (u64)k];
         i8 lv = vals[l];
         if (lv > (i8)0) { sat = true; break; }
-        if (lv < (i8)0) { has_false = true; break; }
         if (lv == (i8)0) {
           if (usz >= 5u || (u64)usz >= cv) { usz = 6u; break; }
           base[usz] = l; usz = usz + 1u;
@@ -844,12 +842,11 @@ u64 kissat_congruence_extract_gates(FullHdr *h, u64 g_start, u64 g_cap, u64 tick
         }
         k = k + 1u;
       }
-      if (!sat && !has_false && usz == 3u && g_len + 12ULL <= g_cap) {
+      if (!sat && usz == 3u && g_len + 12ULL <= g_cap) {
         u64 ab = ((u64)base[0]) | (((u64)base[1]) << 32);
         g_len = kissat_congruence_try_xor_ite(h, ab, base[2], g_len | (g_cap << 32), ht_off, ht_sz);
         ticks = ticks + 4ULL;
-      } else if (!sat &&
-          !has_false && usz >= 4u && usz <= 5u && g_len + (u64)usz * (u64)(usz + 1u) <= g_cap) {
+      } else if (!sat && usz >= 4u && usz <= 5u && g_len + (u64)usz * (u64)(usz + 1u) <= g_cap) {
         u64 k_neg = ((u64)usz) | (((u64)neg_p) << 32);
         g_len = kissat_congruence_extract_xor_k(h, k_neg, g_len, g_cap, ht_off, ht_sz);
         ticks = ticks + 8ULL;
@@ -1039,7 +1036,10 @@ u64 kissat_congruence_eval_gate(FullHdr *h, u64 g, u64 ht_off, u64 ht_sz, u32 ne
         return 0ULL;
       }
       bool has_src = false; u32 si = 0u;
-      while (si < arity) { if (tmp[si] == src_lit) { has_src = true; break; } si = si + 1u; }
+      while (si < arity) {
+        if (tmp[si] == src_lit || tmp[si] == (src_lit ^ 1u)) { has_src = true; break; }
+        si = si + 1u;
+      }
       if (!has_src) { return 4ULL; }
     } else {
       bool any_val = false; u32 si = 0u;
@@ -1052,7 +1052,9 @@ u64 kissat_congruence_eval_gate(FullHdr *h, u64 g, u64 ht_off, u64 ht_sz, u32 ne
       bool has_false = false; bool clash = false; u32 na = 0u; u32 i = 0u;
       while (i < arity) {
         u32 r = tmp[i];
-        if (!is_simp && r == src_lit) { r = dst_lit; }
+        if (!is_simp) {
+          if (r == src_lit) { r = dst_lit; } else if (r == (src_lit ^ 1u)) { r = dst_lit ^ 1u; }
+        }
         if (!is_simp && r == (lhs ^ 1u)) { clash = true; break; }
         i8 rv = vals[r];
         if (rv < (i8)0) { has_false = true; break; }
@@ -1102,7 +1104,9 @@ u64 kissat_congruence_eval_gate(FullHdr *h, u64 g, u64 ht_off, u64 ht_sz, u32 ne
       u32 flip = 0u; u32 na = 0u; u32 i = 0u;
       while (i < arity) {
         u32 r = tmp[i];
-        if (!is_simp && r == src_lit) { r = dst_lit; }
+        if (!is_simp) {
+          if (r == src_lit) { r = dst_lit; } else if (r == (src_lit ^ 1u)) { r = dst_lit ^ 1u; }
+        }
         i8 rv = vals[r];
         if (rv != (i8)0) {
           if (rv > (i8)0) { flip = flip ^ 1u; }
@@ -1139,9 +1143,9 @@ u64 kissat_congruence_eval_gate(FullHdr *h, u64 g, u64 ht_off, u64 ht_sz, u32 ne
     } else if (gtype == 2u && arity == 3u) {
       u32 c = tmp[0]; u32 t = tmp[1]; u32 e = tmp[2];
       if (!is_simp) {
-        if (c == src_lit) { c = dst_lit; }
-        if (t == src_lit) { t = dst_lit; }
-        if (e == src_lit) { e = dst_lit; }
+        if (c == src_lit) { c = dst_lit; } else if (c == (src_lit ^ 1u)) { c = dst_lit ^ 1u; }
+        if (t == src_lit) { t = dst_lit; } else if (t == (src_lit ^ 1u)) { t = dst_lit ^ 1u; }
+        if (e == src_lit) { e = dst_lit; } else if (e == (src_lit ^ 1u)) { e = dst_lit ^ 1u; }
       }
       i8 vc = vals[c]; i8 vt = vals[t]; i8 ve = vals[e];
       if (vc != (i8)0) {
@@ -1453,6 +1457,7 @@ u64 kissat_congruence_worklist_merge(FullHdr *h, u64 g_len, u64 ctrl_off, u64 ti
             u32 xl = scr[gn + 2ULL + (u64)ki];
             if (xl == 0xFFFFFFFFu) { break; }
             if (xl == nraw) { contains_nraw = true; break; }
+            if (tg2 != 1u && xl == (nraw ^ 1u)) { nraw = nraw ^ 1u; contains_nraw = true; break; }
             ki = ki + 1u;
           }
           if (contains_nraw && vals[nraw] == (i8)0) {
@@ -1759,11 +1764,8 @@ u64 kissat_congruence_forward_subsume(FullHdr *h, u64 tick_lim) {
     u32 least_r = tmp[0]; u32 least_cnt = 0xFFFFFFFFu;
     bool subsumed = false;
     k = 0u;
-    // -- suspected bug: (upstream congruence.c:4373 C02) scans raw csz literals without skipping
-    // root-falsified literals when choosing least_r and probing subsuming watches.
-    while (k < csz && !subsumed && ticks < tick_lim) {
-      u32 lk = ar[(u64)cref + 3ULL + (u64)k];
-      u32 rk = (repr[lk] == lk) ? lk : kissat_congruence_find(repr, lk);
+    while (k < msz && !subsumed && ticks < tick_lim) {
+      u32 rk = tmp[k];
       u32 cnt = occ_cnt[rk];
       if (cnt < least_cnt) { least_cnt = cnt; least_r = rk; }
       if (cnt > 0u) {
@@ -2482,7 +2484,6 @@ u64 kissat_congruence(FullHdr *h, u64 tick_lim) {
       if (vals[elit] == (i8)0 && repr[elit] != elit) { eq_cnt = eq_cnt + 1ULL; }
       ev = ev + 1ULL;
     }
-    h->cong_cnt = h->cong_cnt + eq_cnt;
     if (eq_cnt > 0ULL && !do_bin_rebuild) { kissat_flush_binary_watches(h); }
   }
   i = 0ULL;

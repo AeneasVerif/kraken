@@ -129,24 +129,6 @@ public theorem ariscaRcEnv_noExit :
 
 /-! ## 3. Core WP Proof for `arisca_check_fi` & `ModuleOk` via `ModuleOk.link` -/
 
-private theorem bv64_sub16_ofNat {n : Nat} (h16 : 16 ≤ n) (hlt : n < 2 ^ 64) :
-    BitVec.ofNat 64 n - 16#64 = BitVec.ofNat 64 (n - 16) := by
-  apply BitVec.eq_of_toNat_eq
-  have hn : (BitVec.ofNat 64 n).toNat = n := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
-  have hle : (16#64 : BitVec 64) ≤ BitVec.ofNat 64 n :=
-    BitVec.le_def.mpr (by rw [hn]; exact h16)
-  rw [BitVec.toNat_sub_of_le hle, hn, show (16#64 : BitVec 64).toNat = 16 from rfl,
-    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-
-private theorem bv64_sub_pad_of_le {po n : BitVec 64}
-    (hfit : po.toNat + n.toNat < 2 ^ 64) (hle : (fiAlign64Bv po - po).toNat ≤ n.toNat) :
-    n - (fiAlign64Bv po - po) = BitVec.ofNat 64 (n.toNat - fiAlign64PadNat po.toNat) := by
-  have hsub := fiAlign64Bv_sub_toNat_of_le hfit hle
-  have hle_bv : fiAlign64Bv po - po ≤ n := BitVec.le_def.mpr hle
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_sub_of_le hle_bv, hsub, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by have := n.isLt; omega)]
-
 /-- WP soundness for `arisca_check_fi` against any environment providing
 `ariscaCheckBytesRcSpec` on `"arisca_check_bytes"`. -/
 public theorem arisca_check_fi_wp (Γ : Env)
@@ -227,11 +209,8 @@ private theorem arisca_check_fi_fresh_bool :
     !ariscaModule.names.elem "arisca_check_fi" = true := by
   t_kernel_rfl
 
-private theorem arisca_check_fi_fresh : "arisca_check_fi" ∉ ariscaModule.names := by
-  intro hmem
-  have h := arisca_check_fi_fresh_bool
-  rw [List.elem_eq_true_of_mem hmem] at h
-  cases h
+private theorem arisca_check_fi_fresh : "arisca_check_fi" ∉ ariscaModule.names :=
+  not_mem_of_elem_false arisca_check_fi_fresh_bool
 
 private theorem ariscaCheckBytesExtern_mem_sigs :
     ariscaCheckBytesExtern.sig ∈ ariscaModule.sigs :=
@@ -264,13 +243,6 @@ public theorem ariscaFiEnv_noExit :
   · exact absurd (by simpa [Fn.sig] using (congrArg Prod.fst hsig).symm.trans hnm) hne
 
 /-! ## 4. Canonical `FI6`-Ready Base-0 `Func.wp` & Level-A `detOutcome` Corollaries -/
-
-private theorem fiCanon_po_n_fit {len1 len2 n : Nat} (hfit : len1 + len2 + n < 2 ^ 64) :
-    (fiPtrOut len1 len2).toNat + (BitVec.ofNat 64 n).toNat < 2 ^ 64 := by
-  unfold fiPtrOut
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega)]
-  exact hfit
 
 private theorem ariscaFiSpec_of_base0 (bs1 bs2 : List UInt8) (n : Nat)
     (hfit : bs1.length + bs2.length + n < 2 ^ 64) :

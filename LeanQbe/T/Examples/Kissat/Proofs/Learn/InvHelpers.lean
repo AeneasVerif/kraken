@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Learn.Basic
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Witness Invariant Preservation Helpers for `Proofs.Learn` (`Proofs.Learn.InvHelpers`)
@@ -32,6 +33,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Learn
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. `vals_zero_iff` & `trail_end_lt_of_unassigned` -/
 

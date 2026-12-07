@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Det.FlatInterpDet
 public import Kraken.Mem
 public import Kraken.Separation
+import LeanQbe.T.Det.DetTactics
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -40,37 +41,29 @@ public theorem interpFlat_frame {M : Module} :
     cases tf with
     | let_ op _ =>
       dsimp only [interpFlat] at hrun ⊢
-      cases hev : evalOp vs op <;> rw [hev] at hrun; · cases hrun
+      peel1 hrun => _ hev
       exact interpFlat_frame hdj hrun
     | load t a _ =>
       dsimp only [interpFlat] at hrun ⊢
-      cases ha : evalArg vs a <;> rw [ha] at hrun; · cases hrun
-      dsimp only at hrun ⊢
-      cases hl : loadVal m t _ <;> rw [hl] at hrun; · cases hrun
-      dsimp only at hrun ⊢
+      peel1 hrun => _ ha
+      peel1 hrun => _ hl
       have hsep : (Eq m ⋆ Eq F) (m.union F) := sep_iff.mpr ⟨m, F, rfl, hdj, rfl, rfl⟩
       rw [loadVal_frame hsep hl]; exact interpFlat_frame hdj hrun
     | store v a _ =>
       dsimp only [interpFlat] at hrun ⊢
-      cases hv : evalArg vs v <;> rw [hv] at hrun; · cases hrun
-      cases ha : evalArg vs a <;> rw [ha] at hrun; · cases hrun
-      next vv av =>
-        dsimp only at hrun ⊢
-        cases hl : m.loadInt av _ <;> rw [hl] at hrun; · cases hrun
-        next iv =>
-          dsimp only at hrun ⊢
-          have hsep : (Eq m ⋆ Eq F) (m.union F) := sep_iff.mpr ⟨m, F, rfl, hdj, rfl, rfl⟩
-          have hst_ok : storeOk m _ av := ⟨iv, hl⟩
-          obtain ⟨_, hl'⟩ := storeOk_frame hsep hst_ok
-          rw [hl']; dsimp only
-          obtain ⟨_, _, hu1, hdj1, rfl, rfl⟩ := sep_iff.mp (storeMem_frame hsep hst_ok vv)
-          rw [← hu1]; exact interpFlat_frame hdj1 hrun
+      peel1 hrun => vv hv
+      peel1 hrun => av ha
+      peel1 hrun => iv hl
+      have hsep : (Eq m ⋆ Eq F) (m.union F) := sep_iff.mpr ⟨m, F, rfl, hdj, rfl, rfl⟩
+      have hst_ok : storeOk m _ av := ⟨iv, hl⟩
+      obtain ⟨_, hl'⟩ := storeOk_frame hsep hst_ok
+      rw [hl']; dsimp only
+      obtain ⟨_, _, hu1, hdj1, rfl, rfl⟩ := sep_iff.mp (storeMem_frame hsep hst_ok vv)
+      rw [← hu1]; exact interpFlat_frame hdj1 hrun
     | call f bs args _ =>
       dsimp only [interpFlat] at hrun ⊢
-      cases ha : evalArgs vs args <;> rw [ha] at hrun; · cases hrun
-      dsimp only at hrun ⊢
-      cases hlook : lookupFn M f _ bs <;> rw [hlook] at hrun; · cases hrun
-      dsimp only at hrun ⊢
+      peel1 hrun => _ ha
+      peel1 hrun => _ hlook
       cases hc : interpFlat M fuel [] (pushTup _ []) (reifyFunc _) m with
       | outOfFuel | ub | exit _ _ _ => rw [hc] at hrun; cases hrun
       | ok _ _ =>
@@ -79,20 +72,18 @@ public theorem interpFlat_frame {M : Module} :
         rw [hc']; exact interpFlat_frame hdj_mid hrun
     | jnz c _ _ =>
       dsimp only [interpFlat] at hrun ⊢
-      cases hc : evalArg vs c <;> rw [hc] at hrun; · cases hrun
-      next b => cases b <;> exact interpFlat_frame hdj hrun
+      peel1 hrun => b hc
+      cases b <;> exact interpFlat_frame hdj hrun
     | jump j args =>
       dsimp only [interpFlat] at hrun ⊢
-      cases ha : evalArgs vs args <;> rw [ha] at hrun; · cases hrun
-      dsimp only at hrun ⊢
-      cases hl : lookupLabel ls j <;> rw [hl] at hrun; · cases hrun
-      next entry =>
-        rcases entry with ⟨ts', _, _, _⟩; dsimp only at hrun ⊢
-        cases hdec : listTyDecEq ts' _ <;> rw [hdec] at hrun; · cases hrun
-        exact interpFlat_frame hdj hrun
+      peel1 hrun => _ ha
+      peel1 hrun => entry hl
+      rcases entry with ⟨ts', _, _, _⟩; dsimp only at hrun ⊢
+      cases hdec : listTyDecEq ts' _ <;> rw [hdec] at hrun; · cases hrun
+      exact interpFlat_frame hdj hrun
     | ret vs' =>
       dsimp only [interpFlat] at hrun ⊢
-      cases ha : evalArgs vs vs' <;> rw [ha] at hrun; · cases hrun
+      peel1 hrun => _ ha
       cases hrun; exact ⟨hdj, rfl⟩
     | exit _ _ => dsimp only [interpFlat] at hrun; split at hrun <;> cases hrun
     | hlt => dsimp only [interpFlat] at hrun; cases hrun
@@ -188,38 +179,28 @@ public theorem interpFlat_mono_mod {M₁ M₂ : Module}
   | fuel + 1, _, ls, vs, tf, m, m', r, hrun => by
     cases tf with
     | let_ op _ =>
-      dsimp only [interpFlat] at hrun ⊢
-      cases hev : evalOp vs op <;> rw [hev] at hrun; · cases hrun
-      exact interpFlat_mono_mod hsub hrun
+      dsimp only [interpFlat] at hrun ⊢; peel1 hrun => _ hev; exact interpFlat_mono_mod hsub hrun
     | load t a _ =>
-      dsimp only [interpFlat] at hrun ⊢; cases ha : evalArg vs a <;> rw [ha] at hrun; · cases hrun
-      dsimp only at hrun ⊢; cases hl : loadVal m t _ <;> rw [hl] at hrun; · cases hrun
+      dsimp only [interpFlat] at hrun ⊢; peel1 hrun => _ ha; peel1 hrun => _ hl
       exact interpFlat_mono_mod hsub hrun
     | store v a _ =>
-      dsimp only [interpFlat] at hrun ⊢; cases hv : evalArg vs v <;> rw [hv] at hrun; · cases hrun
-      cases ha : evalArg vs a <;> rw [ha] at hrun; · cases hrun
-      dsimp only at hrun ⊢; cases hl : m.loadInt _ _ <;> rw [hl] at hrun; · cases hrun
-      exact interpFlat_mono_mod hsub hrun
+      dsimp only [interpFlat] at hrun ⊢; peel1 hrun => _ hv; peel1 hrun => _ ha
+      peel1 hrun => _ hl; exact interpFlat_mono_mod hsub hrun
     | call f bs args _ =>
-      dsimp only [interpFlat] at hrun ⊢
-      cases ha : evalArgs vs args <;> rw [ha] at hrun; · cases hrun
-      dsimp only at hrun ⊢; cases hlook : lookupFn M₁ f _ bs <;> rw [hlook] at hrun; · cases hrun
+      dsimp only [interpFlat] at hrun ⊢; peel1 hrun => _ ha; peel1 hrun => _ hlook
       rw [hsub _ _ _ _ hlook]; dsimp only at hrun ⊢
       cases hc : interpFlat M₁ fuel [] (pushTup _ []) (reifyFunc _) m with
       | outOfFuel | ub | exit _ _ _ => rw [hc] at hrun; cases hrun
       | ok _ _ =>
         rw [hc] at hrun; rw [interpFlat_mono_mod hsub hc]; exact interpFlat_mono_mod hsub hrun
     | jnz c _ _ =>
-      dsimp only [interpFlat] at hrun ⊢; cases hc : evalArg vs c <;> rw [hc] at hrun; · cases hrun
-      next b => cases b <;> exact interpFlat_mono_mod hsub hrun
+      dsimp only [interpFlat] at hrun ⊢; peel1 hrun => b hc
+      cases b <;> exact interpFlat_mono_mod hsub hrun
     | jump j args =>
-      dsimp only [interpFlat] at hrun ⊢
-      cases ha : evalArgs vs args <;> rw [ha] at hrun; · cases hrun
-      dsimp only at hrun ⊢; cases hl : lookupLabel ls j <;> rw [hl] at hrun; · cases hrun
-      next entry =>
-        rcases entry with ⟨ts', _, _, _⟩; dsimp only at hrun ⊢
-        cases hdec : listTyDecEq ts' _ <;> rw [hdec] at hrun; · cases hrun
-        exact interpFlat_mono_mod hsub hrun
+      dsimp only [interpFlat] at hrun ⊢; peel1 hrun => _ ha; peel1 hrun => entry hl
+      rcases entry with ⟨ts', _, _, _⟩; dsimp only at hrun ⊢
+      cases hdec : listTyDecEq ts' _ <;> rw [hdec] at hrun; · cases hrun
+      exact interpFlat_mono_mod hsub hrun
     | ret _ => exact hrun
     | exit _ _ => dsimp only [interpFlat] at hrun; split at hrun <;> cases hrun
     | hlt => dsimp only [interpFlat] at hrun; cases hrun

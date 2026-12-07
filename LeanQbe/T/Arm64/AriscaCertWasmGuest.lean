@@ -283,7 +283,8 @@ theorem ariscaArm64WasmGuest_linked_fnSpec [hh : Host]
       armTarget.FnSpec hh "arisca_full_solve_and_check_bytes"
         ariscaFullSolveAndCheckBytesSpec
         (ariscaArm64WasmFullCert.bound "arisca_full_solve_and_check_bytes") 0) :=
-  linked_certScc_full_fnSpec_of_validate_renorm guestWm_valid guestTopoFlatMod_renorm_ok
+  linked_certScc_full_fnSpec_of_validate_renorm guestWm_valid guestWm_auxBytes
+    guestTopoFlatMod_renorm_ok
     guestWmEntryWf_mem guestWmEntryWf_name guestWm_mem_isSome guestWmEntryWf_type
     guestTopoFlatMod_entry_mem guestArm64CertScc guestArm64_acyc
     guestArm64_entry_bound_le (by decide) ariscaArm64WasmFullCert hh k_g k_h

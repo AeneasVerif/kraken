@@ -9,6 +9,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_substitute_arena
 public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_substitute_literal
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Witness
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Shared Helpers & Callee Wrappers for Equivalent-Literal Substitution (`Proofs.Sweep.SubstHelpers`)
@@ -41,6 +43,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Clause
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Spec.Sweep
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Forward
 

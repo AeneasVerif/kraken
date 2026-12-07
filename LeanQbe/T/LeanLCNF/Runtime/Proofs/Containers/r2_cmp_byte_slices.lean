@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 
 /-!
 # WP Soundness Proof for `r2_cmp_byte_slices` (`Runtime.Proofs.Containers.r2_cmp_byte_slices`)
@@ -146,14 +147,14 @@ public theorem r2_cmp_byte_slices_wp (Γ : Env) :
           · tactic =>
               have hlt : bsB.length < bsA.length := by omega
               have heq : lb = BitVec.ofNat 64 minLen := by
-                apply BitVec.eq_of_toNat_eq
-                simp [minLen, Nat.min_eq_right (Nat.le_of_lt hlt), hlb]
+                have := Nat.min_eq_right (Nat.le_of_lt hlt)
+                bv_omega
               exact ⟨heq, rfl⟩
           · tactic =>
               have hge : bsA.length ≤ bsB.length := by omega
               have heq : la = BitVec.ofNat 64 minLen := by
-                apply BitVec.eq_of_toNat_eq
-                simp [minLen, Nat.min_eq_left hge, hla]
+                have := Nat.min_eq_left hge
+                bv_omega
               exact ⟨heq, rfl⟩
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers

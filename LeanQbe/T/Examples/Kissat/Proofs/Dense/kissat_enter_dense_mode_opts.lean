@@ -14,6 +14,9 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Witness
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_enter_dense_mode_opts`
@@ -27,7 +30,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC hiding bv32_setWidth64_toNat
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -36,6 +39,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Collect
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Src.Dense
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private abbrev EdScanRest : List ArrayFieldTag :=
   [.flags, .level, .reason, .trail, .trail_pos, .watch_vec, .watch_stk, .phases, .q_prev,

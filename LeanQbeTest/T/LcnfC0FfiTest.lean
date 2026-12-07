@@ -2,13 +2,11 @@ module
 
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.LeanLCNF.LcnfC0Ffi
-import LeanQbe.T.LeanLCNF.LcnfC0FfiSpec
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.PrintQbe
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.LeanLCNF.LcnfC0Ffi
-meta import LeanQbe.T.LeanLCNF.LcnfC0FfiSpec
 meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.PrintQbe
@@ -32,6 +30,9 @@ namespace LeanQbeTest.T.LcnfC0FfiTest
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF.Runtime.Spec Runtime.Spec.Rt Runtime.Spec.Containers
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings Runtime.Spec.Ffi
+open LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi Runtime.Proofs.Full Runtime.Proofs.Lib
 
 /-! ## 1. Structural & Codegen Checks (`ffiMod`, `rtC0WithFfiMod`) -/
 

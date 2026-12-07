@@ -1433,35 +1433,98 @@ private theorem armBinOpScr_mulImm_wp_core [Host] {scr : List (Reg × BitVec 64)
             rw [show (armWidthOf 32).bits = 32 from rfl, hr, hmul]
         | none =>
           simp only
-          generalize hmov : armMovImmScr scr .X17 (imm.setWidth 64) = ms
-          rcases ms with ⟨cim, scr''⟩
-          have ha : armArgInScr scr .X16 (.gpr (.reg r) : PArg Reg Empty ArmCond (.bits n)) =
-              some ([], r, scr) := rfl
-          have hb : armArgInScr scr .X17 (.imm imm : PArg Reg Empty ArmCond (.bits n)) =
-              some (cim, .X17, scr'') := by simp [armArgInScr, hmov]
-          have hpa' : armMach.PArgHolds s (.bits n) (.gpr (.reg r)) vr := ⟨hn64, hr⟩
-          have hpb' : armMach.PArgHolds s (.bits n) (.imm imm) imm := rfl
-          have hga' : ∀ r' ∈ (PArg.gpr (.reg r) : PArg Reg Empty ArmCond (.bits n)).gprs,
-              r' ∉ armScratch := by simpa [PArg.gprs] using hrS
-          rw [emitClean_append, emitClean_cons, emitClean_nil]
-          refine armWp_append
-            (armArgs2Scr_wp hn64 hn64 ha hb hpa' hpb' hga' (by simp [PArg.gprs]) hscr) ?_
-          rintro s₂ ⟨hra, hrb, _, _, hd₂, _, hfr₂, hscr₂, hx16_2⟩
-          refine armWp_mono
-            (armWrDstScr_wp_core hn64 (armBinDir_wp .mul (armWidthOf n) d r .X17 s₂)
-              hd₂ hfr₂ hscr₂ ?_ ?_)
-            fun s' ⟨hg, hm, hf, hsc16⟩ =>
-              ⟨hg, hm, hf, fun hd => ⟨(hsc16 hd).1, (hsc16 hd).2.trans (hx16_2 ⟨r, rfl⟩)⟩⟩
-          · rw [BitVec.setWidth_setWidth_of_le _ hn64]
-            have h1 :=
-              BitVec.setWidth_setWidth_of_le (s₂.regs.getXReg r).toBitVec hnw |>.trans hra
-            have h2 :=
-              BitVec.setWidth_setWidth_of_le (s₂.regs.getXReg .X17).toBitVec hnw |>.trans hrb
-            rw [← h1, ← h2]
-            apply BitVec.eq_of_toNat_eq
-            simp [armBinEval, BitVec.toNat_mul, Nat.mod_mod_of_dvd _ (Nat.pow_dvd_pow 2 hnw)]
-          · intro hn32; subst hn32
-            rw [show (armWidthOf 32).bits = 32 from rfl, hra, hrb]; rfl
+          cases hmsa : armMulShiftAdd? imm with
+          | some p =>
+            rcases p with ⟨kAdd, kShl⟩
+            simp only [emitClean_cons, emitClean_nil]
+            have hcases : (kAdd = 1 ∧ kShl = 1 ∧ imm = 6#n) ∨
+                (kAdd = 2 ∧ kShl = 1 ∧ imm = 10#n) ∨
+                (kAdd = 1 ∧ kShl = 2 ∧ imm = 12#n) := by
+              dsimp only [armMulShiftAdd?] at hmsa
+              split at hmsa; · cases hmsa
+              split at hmsa
+              · cases hmsa; exact Or.inl ⟨rfl, rfl, beq_iff_eq.mp ‹_›⟩
+              · split at hmsa
+                · cases hmsa; exact Or.inr (Or.inl ⟨rfl, rfl, beq_iff_eq.mp ‹_›⟩)
+                · split at hmsa
+                  · cases hmsa; exact Or.inr (Or.inr ⟨rfl, rfl, beq_iff_eq.mp ‹_›⟩)
+                  · cases hmsa
+            have hklts : kAdd < (armWidthOf n).bits ∧ kShl < (armWidthOf n).bits := by
+              have h32 : 32 ≤ (armWidthOf n).bits := by cases armWidthOf n <;> decide
+              rcases hcases with ⟨rfl, rfl, _⟩ | ⟨rfl, rfl, _⟩ | ⟨rfl, rfl, _⟩ <;> omega
+            have hmulW : ∀ (x : BitVec (armWidthOf n).bits),
+                (x + (x <<< kAdd)) <<< kShl = x * (imm.setWidth (armWidthOf n).bits) := by
+              intro x
+              have h4 : 4 ≤ n := by rcases mem_armWidths hn with rfl | rfl | rfl | rfl <;> decide
+              have hbv : (x + (x <<< kAdd)) <<< kShl =
+                  x * (((1#(armWidthOf n).bits <<< kAdd) + 1#(armWidthOf n).bits) <<< kShl) := by
+                have h1 : x + (x <<< kAdd) =
+                    x * ((1#(armWidthOf n).bits <<< kAdd) + 1#(armWidthOf n).bits) := by
+                  rw [BitVec.mul_add, BitVec.mul_one, bv_mul_pow2 x hklts.1, BitVec.add_comm]
+                rw [h1, ← bv_mul_pow2 _ hklts.2, BitVec.mul_assoc, bv_mul_pow2 _ hklts.2]
+              rw [hbv]; congr 1
+              rcases hcases with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ <;>
+                (rcases mem_armWidths hn with rfl | rfl | rfl | rfl <;> decide)
+            refine armWp_cons (armAddShiftLslDir_wp (armWidthOf n) d r r kAdd hklts.1 s) ?_
+            rintro s₁ rfl
+            refine armWp_mono (armShiftImmDir_wp .shl (armWidthOf n) d d kShl hklts.2 _) ?_
+            rintro s₂ rfl
+            have hle64 : (armWidthOf n).bits ≤ 64 := by cases armWidthOf n <;> decide
+            have h1w : ((wr s d (((s.regs.getXReg r).toBitVec.setWidth (armWidthOf n).bits +
+                ((s.regs.getXReg r).toBitVec.setWidth (armWidthOf n).bits <<< kAdd)).setWidth
+                  64)).regs.getXReg d).toBitVec.setWidth (armWidthOf n).bits =
+                (s.regs.getXReg r).toBitVec.setWidth (armWidthOf n).bits +
+                ((s.regs.getXReg r).toBitVec.setWidth (armWidthOf n).bits <<< kAdd) := by
+              simp only [Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec,
+                BitVec.setWidth_setWidth_of_le _ hle64, BitVec.setWidth_eq]
+            rw [wr_wr_same, h1w, hmulW]
+            refine ⟨⟨⟨hn64, ?_⟩, ?_⟩, rfl,
+              frame_wr d _ List.mem_cons_self maskNone, fun hd =>
+                ⟨scrOk_wr_nonScr hscr hd,
+                 Reg64s.getXReg_setXReg_of_ne _ _ _ _ (xreg_ne_scratch_of_not_mem hd).1⟩⟩
+            · rw [get_wr_same, BitVec.setWidth_setWidth_of_le _ hn64]
+              apply BitVec.eq_of_toNat_eq
+              have hrx :
+                  ((s.regs.getXReg r).toBitVec.setWidth (armWidthOf n).bits).setWidth n = vr := by
+                rw [BitVec.setWidth_setWidth_of_le _ hnw, hr]
+              have himx : (imm.setWidth (armWidthOf n).bits).setWidth n = imm := by
+                rw [BitVec.setWidth_setWidth_of_le _ hnw, BitVec.setWidth_eq]
+              rw [← hrx, ← himx]
+              simp [BitVec.toNat_mul, Nat.mod_mod_of_dvd _ (Nat.pow_dvd_pow 2 hnw)]
+            · intro hn32; subst hn32
+              rw [get_wr_same, show armWidthOf 32 = .W32 from rfl, RegWidth.bits, hr,
+                BitVec.setWidth_eq]
+          | none =>
+            simp only
+            generalize hmov : armMovImmScr scr .X17 (imm.setWidth 64) = ms
+            rcases ms with ⟨cim, scr''⟩
+            have ha : armArgInScr scr .X16 (.gpr (.reg r) : PArg Reg Empty ArmCond (.bits n)) =
+                some ([], r, scr) := rfl
+            have hb : armArgInScr scr .X17 (.imm imm : PArg Reg Empty ArmCond (.bits n)) =
+                some (cim, .X17, scr'') := by simp [armArgInScr, hmov]
+            have hpa' : armMach.PArgHolds s (.bits n) (.gpr (.reg r)) vr := ⟨hn64, hr⟩
+            have hpb' : armMach.PArgHolds s (.bits n) (.imm imm) imm := rfl
+            have hga' : ∀ r' ∈ (PArg.gpr (.reg r) : PArg Reg Empty ArmCond (.bits n)).gprs,
+                r' ∉ armScratch := by simpa [PArg.gprs] using hrS
+            rw [emitClean_append, emitClean_cons, emitClean_nil]
+            refine armWp_append
+              (armArgs2Scr_wp hn64 hn64 ha hb hpa' hpb' hga' (by simp [PArg.gprs]) hscr) ?_
+            rintro s₂ ⟨hra, hrb, _, _, hd₂, _, hfr₂, hscr₂, hx16_2⟩
+            refine armWp_mono
+              (armWrDstScr_wp_core hn64 (armBinDir_wp .mul (armWidthOf n) d r .X17 s₂)
+                hd₂ hfr₂ hscr₂ ?_ ?_)
+              fun s' ⟨hg, hm, hf, hsc16⟩ =>
+                ⟨hg, hm, hf, fun hd => ⟨(hsc16 hd).1, (hsc16 hd).2.trans (hx16_2 ⟨r, rfl⟩)⟩⟩
+            · rw [BitVec.setWidth_setWidth_of_le _ hn64]
+              have h1 :=
+                BitVec.setWidth_setWidth_of_le (s₂.regs.getXReg r).toBitVec hnw |>.trans hra
+              have h2 :=
+                BitVec.setWidth_setWidth_of_le (s₂.regs.getXReg .X17).toBitVec hnw |>.trans hrb
+              rw [← h1, ← h2]
+              apply BitVec.eq_of_toNat_eq
+              simp [armBinEval, BitVec.toNat_mul, Nat.mod_mod_of_dvd _ (Nat.pow_dvd_pow 2 hnw)]
+            · intro hn32; subst hn32
+              rw [show (armWidthOf 32).bits = 32 from rfl, hra, hrb]; rfl
 
 theorem armBinOpScr_wp_core [Host] {scr : List (Reg × BitVec 64)} (k : ArmBinK) {n : Nat}
     (pa pb : PArg Reg Empty ArmCond (.bits n)) (d : XReg)

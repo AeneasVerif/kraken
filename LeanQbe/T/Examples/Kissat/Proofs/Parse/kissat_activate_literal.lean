@@ -12,12 +12,9 @@ public import LeanQbe.T.Examples.Kissat.Spec.Parse.kissat_activate_literal
 public import LeanQbe.T.Examples.Kissat.Proofs.Parse.Basic
 public import LeanQbe.T.Examples.Kissat.Src.Parse
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_activate_literal`
@@ -33,8 +30,8 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Parse
 
 open LeanQbe.T
-open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open LeanQbe.T.FC hiding bv32_setWidth64_toNat
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Src.Parse
 open LeanQbe.T.Examples.Kissat.Spec
@@ -43,6 +40,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Float64
 open LeanQbe.T.Examples.Kissat.Spec.Heap
 open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Spec.Parse
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private theorem activateHdr_self (h : FullHdr) :
     activateHdr h h.unassigned h.q_last h.q_first h.q_cur_stamp
@@ -225,7 +223,9 @@ private theorem act_stable_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     · ftactic =>
-        c0_hcall hPush
+        refine wp_call_of_spec _ _ ?_
+        dsimp only [LeanQbe.T.vals, Arg.val]
+        apply hPush
         refine ⟨h3, vs.heap, vs.pos, sc1,
           array (t := i32) h.flags fl1 ⋆ array (t := i32) h.glue_used gu1 ⋆
           array (t := i32) h.q_prev qp1 ⋆ array (t := i32) h.q_next qn1 ⋆
@@ -320,7 +320,9 @@ public theorem kissat_activate_literal_wp (Γ : Env)
           rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one, Nat.mod_eq_of_lt (by omega)]
           omega
         have hpk1_len : pk1.length = h.max_vars.toNat := hpk1.trans hfl0
-        c0_hcall hMark
+        refine wp_call_of_spec _ _ ?_
+        dsimp only [LeanQbe.T.vals, Arg.val]
+        apply hMark
         refine ⟨h, pk1, vs.glue_used,
           array (t := i32) h.q_prev vs.q_prev ⋆ array (t := i32) h.q_next vs.q_next ⋆
             array (t := i32) h.q_stamp vs.q_stamp ⋆ array64 h.score vs.score ⋆
@@ -432,21 +434,13 @@ public theorem kissat_activate_literal_wp (Γ : Env)
                       rw [hv_d8]; exact Nat.lt_of_lt_of_le hv_lt (hsc0 ▸ hcv_le)
                     sym =>
                       fsteps_nogrp
+                      fcall! hInv
+                      fsteps_nogrp
+                      fcall! hSub
+                      fsteps_nogrp
                       ftactic =>
-                        c0_hcall hInv
-                        dsimp only [f64uInvU64Spec]
-                        intro r_inv
-                        sym =>
-                          fsteps_nogrp
-                          ftactic =>
-                            c0_hcall hSub
-                            dsimp only [f64uSubSpec]
-                            intro r_sub
-                            sym =>
-                              fsteps_nogrp
-                              ftactic =>
-                                rename_i m_qcs hm_qcs m_qs qs1 _ hqs1 hm_qs
-                                  m_qsi hm_qsi m_qss hm_qss m_sc sc1 _ hsc1 hm_sc
+                                rename_i m_qs qs1 _ hqs1 hm_qs m_qsi hm_qsi
+                                  m_qss hm_qss r_inv r_sub m_sc sc1 _ hsc1 hm_sc
                                 refine wp_join_group (ts := []) (fun _ mf => Q () mf) ?_ ?_
                                 · rintro _ ⟨⟩ mf hmf
                                   rw [Blocks.get_here]
@@ -454,7 +448,7 @@ public theorem kissat_activate_literal_wp (Γ : Env)
                                 · intro _ _
                                   rw [h2_qcs] at hm_sc
                                   clear_value m_sc
-                                  clear m_qcs hm_qcs m_qs hm_qs m_qsi hm_qsi m_qss hm_qss
+                                  clear hm_qs hm_qsi hm_qss m_qss m_qsi m_qs
                                   refine act_stable_wp Γ hPush hp v h h2 vs R fl1 gu1 qp1 qn1 qs1
                                     sc1 qf1 (BitVec.setWidth 64
                                       (qs1[v.toNat]'(by

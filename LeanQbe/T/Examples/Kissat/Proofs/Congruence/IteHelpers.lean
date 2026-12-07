@@ -8,7 +8,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Congruence.Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.GateTheory
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.U64Helpers
-public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
 
 /-!
@@ -29,7 +28,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Spec.Congruence
-open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Watch
 
 public theorem litNeg_lt {x n : Nat} (hx : x < 2 * n) : litNeg x < 2 * n := by

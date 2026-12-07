@@ -12,9 +12,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Watch.SortHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Watch.PushDefragHelpers
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -35,7 +33,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Watch
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Watch
@@ -966,9 +964,11 @@ public theorem kissat_defrag_vectors_impl_wp (Γ : Env)
                           · ftactic =>
                               have h2n_le : 2 * n.toNat + 256 ≤ 2 * h.max_vars.toNat := by
                                 bv_omega
-                              c0_hcall hRadix
+                              refine wp_call_of_spec _ _ ?_
+                              dsimp only [LeanQbe.T.vals, Arg.val]
+                              apply hRadix
                               exact defrag_radix1_call hb hl hwv1 hws1 hoff1 hcov1 hmax_le
-                                (fun j hj => hmax_elt j hj) h2n_le (by dsimp only; omega) hm1
+                                (fun j hj => hmax_elt j hj) h2n_le (by omega) hm1
                                 (hJS2 ())
                           · ftactic =>
                               refine wp_join_group (ts := [])
@@ -983,9 +983,11 @@ public theorem kissat_defrag_vectors_impl_wp (Γ : Env)
                                       have hcap_le :
                                           h.wlen.toNat + n.toNat + 256 ≤ h.wcap.toNat := by
                                         bv_omega
-                                      c0_hcall hRadix
+                                      refine wp_call_of_spec _ _ ?_
+                                      dsimp only [LeanQbe.T.vals, Arg.val]
+                                      apply hRadix
                                       exact defrag_radix2_call hb hl hwv1 hws1 hoff1 hcov1 hmax_le
-                                        (fun j hj => hmax_elt j hj) (by dsimp only; omega)
+                                        (fun j hj => hmax_elt j hj) (by omega)
                                         hcap_le hm1 (hJS3 ())
                                   · ftactic =>
                                       clear hl hmax_le hmax_elt hsrt1
@@ -1013,7 +1015,9 @@ public theorem kissat_defrag_vectors_impl_wp (Γ : Env)
                                             have hst_pos : 0 < st.toNat := by bv_omega
                                             have hstm1 : (st - 1#64).toNat = st.toNat - 1 := by
                                               bv_omega
-                                            c0_hcall hSift
+                                            refine wp_call_of_spec _ _ ?_
+                                            dsimp only [LeanQbe.T.vals, Arg.val]
+                                            apply hSift
                                             exact defrag_heap_sift_call hb hwv1 hwsB hst_le
                                               hst_pos hn_le_nlits hcovB hmaxB hmB fun m' hinv =>
                                               ihB (st - 1#64) m' (by rw [hstm1]; omega) hinv
@@ -1045,7 +1049,9 @@ public theorem kissat_defrag_vectors_impl_wp (Γ : Env)
                                                   have hem1 : (e - 1#64).toNat = e.toNat - 1 := by
                                                     bv_omega
                                                   try subst_vars
-                                                  c0_hcall hSift
+                                                  refine wp_call_of_spec _ _ ?_
+                                                  dsimp only [LeanQbe.T.vals, Arg.val]
+                                                  apply hSift
                                                   exact defrag_extract_sift_call hb hwv1 hwsE
                                                     he_pos he_lt hn_le_nlits hcovE hmaxE hspE
                                                     hsrtE ‹_› fun m' hinv =>

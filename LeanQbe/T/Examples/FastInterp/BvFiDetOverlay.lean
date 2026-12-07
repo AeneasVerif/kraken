@@ -580,8 +580,8 @@ private theorem overlay_detBuffersOk
     have := congrArg BitVec.toNat h
     rw [hd_nat, BitVec.toNat_zero] at this
     omega
-  refine ⟨⟨hd_ne, hw_ne, Nat.mod_eq_zero_of_dvd halign,
-      by rw [hd_nat]; omega, by omega, by omega⟩,
+  refine ⟨DetBuffersOk.ofFields hd_ne hw_ne (Nat.mod_eq_zero_of_dvd halign)
+      (by rw [hd_nat]; omega) (by omega) (by omega),
     Or.inr (Or.inr (Or.inr (by rw [hd_nat]; exact Nat.le_refl _)))⟩
 
 /-- Strong `BvKissatOverlayHyp` discharge for `kbPlanLinkedMod kissatUnsatPkg`, also delivering

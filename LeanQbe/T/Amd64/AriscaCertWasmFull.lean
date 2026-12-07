@@ -141,7 +141,7 @@ guest (`cEntry.bound "arisca_wasm_solve_aig" ≤ 30720`) with `ariscaX64WasmFull
 x64 host `[hh : Host]` (`IsInfixAt` + `Host.LabelsUnique`). -/
 theorem ariscaX64WasmFull_linked_scc_chunks_fnSpec
     {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm : Module}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm)) (haux : wm.auxBytes = 0)
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hname : wf.name = "arisca_wasm_solve_aig")
     (hmem : wm.memory.isSome = true)
     (hft : ((wm.types[wf.typeIdx]?).getD {}) = ⟨[.i32, .i32, .i32], [.i32]⟩)
@@ -164,15 +164,16 @@ theorem ariscaX64WasmFull_linked_scc_chunks_fnSpec
     (x64Target.Defined hh "arisca_full_solve_and_check_bytes" ∧
       x64Target.FnSpec hh "arisca_full_solve_and_check_bytes" ariscaFullSolveAndCheckBytesSpec
         (ariscaX64WasmFullCert.bound "arisca_full_solve_and_check_bytes") 0) :=
-  linked_scc_chunks_full_fnSpec hdec hwf hname hmem hft guestChunks hacyc hsub hchkExt hcalls hnd
-    hcEntry hfEntry hbound (by decide) ariscaX64WasmFullCert hh k_g k_h hc_g hc_h hu rfl rfl rfl
+  linked_scc_chunks_full_fnSpec hdec haux hwf hname hmem hft guestChunks hacyc hsub hchkExt
+    hcalls hnd hcEntry hfEntry hbound (by decide) ariscaX64WasmFullCert hh k_g k_h hc_g hc_h hu
+    rfl rfl rfl
 
 /-- `LinkedCertScc` SysV x86-64 `FnSpec` composition linking ANY `.acyc` `LinkedCertScc` guest
 (`guestCert.bound "arisca_wasm_solve_aig" ≤ 30720`) with `ariscaX64WasmFullCert` on any shared
 x64 host `[hh : Host]` (e.g. a live `.so` host bridged by `LinkedCertScc.code_infix_of_prog`). -/
 theorem ariscaX64WasmFull_linked_certScc_fnSpec
     {maxBG : Nat} {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm)) (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hname : wf.name = "arisca_wasm_solve_aig")
     (hmem : wm.memory.isSome = true)
@@ -192,7 +193,7 @@ theorem ariscaX64WasmFull_linked_certScc_fnSpec
     (x64Target.Defined hh "arisca_full_solve_and_check_bytes" ∧
       x64Target.FnSpec hh "arisca_full_solve_and_check_bytes" ariscaFullSolveAndCheckBytesSpec
         (ariscaX64WasmFullCert.bound "arisca_full_solve_and_check_bytes") 0) :=
-  linked_certScc_full_fnSpec hdec hsub hwf hname hmem hft hmemTopo guestCert hacyc hbound
+  linked_certScc_full_fnSpec hdec haux hsub hwf hname hmem hft hmemTopo guestCert hacyc hbound
     (by decide) ariscaX64WasmFullCert hh k_g k_h hc_g hc_h hu rfl rfl rfl
 
 /-- Closed concrete SysV x86-64 Kraken `Eventually` soundness theorem for
@@ -201,7 +202,7 @@ theorem ariscaX64WasmFull_linked_certScc_fnSpec
 `rax = 20#64 → spec.toNat ≤ 2 ∧ ∃ g, parseAig ... = some g ∧ ariscaCircuitProp ... g`. -/
 theorem ariscaX64WasmFull_bytes_eventually
     {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm : Module}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm)) (haux : wm.auxBytes = 0)
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hname : wf.name = "arisca_wasm_solve_aig")
     (hmem : wm.memory.isSome = true)
     (hft : ((wm.types[wf.typeIdx]?).getD {}) = ⟨[.i32, .i32, .i32], [.i32]⟩)
@@ -254,9 +255,9 @@ theorem ariscaX64WasmFull_bytes_eventually
                 BitVec.ofNat 64 (ariscaX64WasmFullCert.bound "arisca_full_solve_and_check_bytes"))
               (ariscaX64WasmFullCert.bound "arisca_full_solve_and_check_bytes" + 8) ⋆ Rext))
       ⟨s, Labels.label "arisca_full_solve_and_check_bytes"⟩ := by
-  have hEv := linked_full_bytes_sound hdec hwf hname hmem hft guestChunks hacyc hsub hchkExt hcalls
-    hnd hcEntry hfEntry hbound (by decide) ariscaX64WasmFullCert hh k_g k_h hc_g hc_h hu
-    rfl rfl rfl bytesDescPtr vmCtx fuel workPtr workLen aigPtr aigLen spec aigBytes
+  have hEv := linked_full_bytes_sound hdec haux hwf hname hmem hft guestChunks hacyc hsub
+    hchkExt hcalls hnd hcEntry hfEntry hbound (by decide) ariscaX64WasmFullCert hh k_g k_h hc_g
+    hc_h hu rfl rfl rfl bytesDescPtr vmCtx fuel workPtr workLen aigPtr aigLen spec aigBytes
     memBase memLen memCap R haigLen hmemPre s ra Rext
     (x64BenchAbi.argsIn_5 hrdi hrsi hrdx hrcx hr8) trivial hsp hmemS
   refine eventually_weaken _ _ _ _ ?_ hEv

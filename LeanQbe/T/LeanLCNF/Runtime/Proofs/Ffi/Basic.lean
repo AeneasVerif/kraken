@@ -9,6 +9,7 @@ public import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Ffi
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtAccessors
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.Logic.C0StepAttr
 meta import LeanQbe.T.Logic.C0StepAttr
 import LeanQbe.T.Logic.FrameCalc
@@ -83,9 +84,7 @@ open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
     rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; exact hpos)]
     rfl
   have hmul : ((n - 1 : BitVec 64) * 8) = BitVec.ofNat 64 (8 * (n.toNat - 1)) := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_mul, hsub, show (8 : BitVec 64).toNat = 8 from rfl, BitVec.toNat_ofNat,
-      Nat.mul_comm]
+    bv_omega
   rw [hmul]
   exact loadVal_array64 (by omega) hm
 
@@ -179,17 +178,12 @@ public theorem ffi_nat_sz_bv (len : BitVec 64) (hmax : len.toNat ≤ ffiNatMaxBy
     (16 + 8 * ((len >>> 3) + 1) : BitVec 64) = BitVec.ofNat 64 (natSAllocBytes len.toNat) := by
   have hszEq : natSAllocBytes len.toNat = 16 + 8 * natSLimbCount len.toNat := by
     unfold natSAllocBytes; rw [ite_eq_right (by omega)]
-  apply BitVec.eq_of_toNat_eq
-  rw [ffi_nat_nlimbs_bv, hszEq, BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat,
-    BitVec.toNat_ofNat]
-  change (16 + 8 * (natSLimbCount len.toNat % 2 ^ 64) % 2 ^ 64) % 2 ^ 64 =
-    (16 + 8 * natSLimbCount len.toNat) % 2 ^ 64
-  have hnl : natSLimbCount len.toNat < 2 ^ 64 := by unfold natSLimbCount; omega
-  have hmul : 8 * natSLimbCount len.toNat < 2 ^ 64 := by
-    unfold natSLimbCount ffiNatMaxBytes at *; omega
+  rw [ffi_nat_nlimbs_bv, hszEq]
   have hsz64 : 16 + 8 * natSLimbCount len.toNat < 2 ^ 64 := by
     unfold natSLimbCount ffiNatMaxBytes at *; omega
-  rw [Nat.mod_eq_of_lt hnl, Nat.mod_eq_of_lt hmul, Nat.mod_eq_of_lt hsz64]
+  change (16#64 : BitVec 64) + 8#64 * BitVec.ofNat 64 (natSLimbCount len.toNat) =
+    BitVec.ofNat 64 (16 + 8 * natSLimbCount len.toNat)
+  bv_omega
 
 public theorem ffi_nat_sz_rhs_eq (len : BitVec 64)
     (hmax : len.toNat ≤ ffiNatMaxBytes) (hgt : 7 < len.toNat) :

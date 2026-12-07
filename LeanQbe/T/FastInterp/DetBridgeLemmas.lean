@@ -474,4 +474,102 @@ public theorem runFastInterp_eq_interpFlatCallBA_of_func (np : NativeProc) (n : 
     hFunc #[bs1.data.toList, bs2.data.toList] obs hpostBA rfl
   exact ⟨fuel, obs, hcall, hret, heqBA.trans heqFI.symm⟩
 
+/-! ## 4. `Pack64` Determinism & `detOutcome` Agreement Corollaries -/
+
+/-- `Pack64` `detOutcome` agreement for `runFastInterpPackedWith`. -/
+public theorem runFastInterpPackedWith_eq_detOutcome {α : Type} (V : Verified6)
+    (pp : PackedProg := V.pack64) (bs1 bs2 : ByteArray) (n : Nat)
+    (hPre : V.Pre bs1.data.toList bs2.data.toList n)
+    (hFit : bs1.size + bs2.size + n < USize.size)
+    (k : UInt64 → ByteArray → α)
+    (hTerm : ∃ fuel res m',
+      interpFn V.M fuel V.fn (V.hSig.1 ▸ canonArgs bs1.size bs2.size n)
+        ((bs1.data.toList ++ bs2.data.toList ++ List.replicate n 0).At 0#64) = .ok res m') :
+    let args0 := V.hSig.1 ▸ canonArgs bs1.size bs2.size n
+    let m0 := (bs1.data.toList ++ bs2.data.toList ++ List.replicate n 0).At 0#64
+    let out := detOutcome V.M V.fn args0 m0
+    ∃ mem' : ByteArray,
+      runFastInterpPackedWith V pp bs1 bs2 n hPre hFit k =
+        k (UInt64.ofBitVec (V.hSig.2 ▸ out.1).1) mem' ∧
+      mem'.size = bs1.size + bs2.size + n ∧
+      MemRefines mem' out.2 := by
+  rw [runFastInterpPackedWith_eq]
+  exact runFastInterpWith_eq_detOutcome V bs1 bs2 n hPre hFit k hTerm
+
+/-- `Pack64` return-code agreement with `detOutcome` for `runFastInterpPackedRc`. -/
+public theorem runFastInterpPackedRc_eq_detOutcome (V : Verified6)
+    (pp : PackedProg := V.pack64) (bs1 bs2 : ByteArray) (n : Nat)
+    (hPre : V.Pre bs1.data.toList bs2.data.toList n)
+    (hFit : bs1.size + bs2.size + n < USize.size)
+    (hTerm : ∃ fuel res m',
+      interpFn V.M fuel V.fn (V.hSig.1 ▸ canonArgs bs1.size bs2.size n)
+        ((bs1.data.toList ++ bs2.data.toList ++ List.replicate n 0).At 0#64) = .ok res m') :
+    (runFastInterpPackedRc V pp bs1 bs2 n hPre hFit).toBitVec =
+      (V.hSig.2 ▸ (detOutcome V.M V.fn (V.hSig.1 ▸ canonArgs bs1.size bs2.size n)
+        ((bs1.data.toList ++ bs2.data.toList ++ List.replicate n 0).At 0#64)).1).1 := by
+  rw [runFastInterpPackedRc_eq]
+  exact runFastInterp_eq_detOutcome V bs1 bs2 n hPre hFit hTerm
+
+/-- `Pack64` slice-returning `(rc, out)` agreement with `detOutcome` for `runFastInterpPacked`. -/
+public theorem runFastInterpPacked_out_eq_detOutcome (V : Verified6)
+    (pp : PackedProg := V.pack64) (bs1 bs2 : ByteArray) (n : Nat)
+    (hPre : V.Pre bs1.data.toList bs2.data.toList n)
+    (hFit : bs1.size + bs2.size + n < USize.size)
+    (hTerm : ∃ fuel res m',
+      interpFn V.M fuel V.fn (V.hSig.1 ▸ canonArgs bs1.size bs2.size n)
+        ((bs1.data.toList ++ bs2.data.toList ++ List.replicate n 0).At 0#64) = .ok res m')
+    {outBytes : List UInt8}
+    (hOut : (detOutcome V.M V.fn (V.hSig.1 ▸ canonArgs bs1.size bs2.size n)
+        ((bs1.data.toList ++ bs2.data.toList ++ List.replicate n 0).At 0#64)).2.loadBytes
+        (po bs1.size bs2.size) n = some outBytes) :
+    runFastInterpPacked V pp bs1 bs2 n hPre hFit =
+      (UInt64.ofBitVec (V.hSig.2 ▸ (detOutcome V.M V.fn
+          (V.hSig.1 ▸ canonArgs bs1.size bs2.size n)
+          ((bs1.data.toList ++ bs2.data.toList ++ List.replicate n 0).At 0#64)).1).1,
+        ⟨outBytes.toArray⟩) := by
+  rw [runFastInterpPacked_eq]
+  exact runFastInterp_out_eq_detOutcome V bs1 bs2 n hPre hFit hTerm hOut
+
+/-- `Pack64` singleton determinism: `runFastInterpPackedWith` satisfies any sound `Func.wp`
+postcondition `Q` on the canonical base-0 initial memory. -/
+public theorem runFastInterpPackedWith_wp_unique {α : Type} {Γ' : Env} (V : Verified6)
+    (pp : PackedProg := V.pack64)
+    (hM' : ModuleOk Γ' V.M) (hext' : V.M.externs = [])
+    (bs1 bs2 : ByteArray) (n : Nat)
+    (hPre : V.Pre bs1.data.toList bs2.data.toList n)
+    (hFit : bs1.size + bs2.size + n < USize.size)
+    (k : UInt64 → ByteArray → α)
+    {Q : Post V.fn.rs}
+    (hwp : Func.wp (Env.ofModule V.M Γ') V.fn.body
+      (V.hSig.1 ▸ canonArgs bs1.size bs2.size n)
+      ((bs1.data.toList ++ bs2.data.toList ++ List.replicate n 0).At 0#64)
+      Q (fun _ _ _ _ => False)) :
+    ∃ (rc : UInt64) (mem' : ByteArray) (m' : Mem 64) (r : Tup Val V.fn.rs),
+      runFastInterpPackedWith V pp bs1 bs2 n hPre hFit k = k rc mem' ∧
+      mem'.size = bs1.size + bs2.size + n ∧
+      MemRefines mem' m' ∧
+      (V.hSig.2 ▸ r).1 = rc.toBitVec ∧
+      Q r m' := by
+  rw [runFastInterpPackedWith_eq]
+  exact runFastInterpWith_wp_unique V hM' hext' bs1 bs2 n hPre hFit k hwp
+
+/-- `Pack64` `QbeCallSpec` postcondition soundness for `runFastInterpPacked`. -/
+public theorem runFastInterpPacked_qbeCallSpec_post {U : QbeUnit} {fnNm : Sym} {n : Nat}
+    {dom : Array (List UInt8) → Bool} {post : Array (List UInt8) → NativeObs → Prop}
+    (hext : U.mod.externs = [])
+    (hspec : QbeCallSpec U fnNm (canon3BufAbi n) dom post)
+    {P : Prog} (hc : compile U.mod = .ok P)
+    (bs1 bs2 : ByteArray)
+    (hdom : dom #[bs1.data.toList, bs2.data.toList] = true)
+    (hFit : bs1.size + bs2.size + n < USize.size) :
+    let h := Spec6At.ofQbeCallSpec hspec
+    let V := Verified6.ofSpec U.modOk hext h.choose_spec.1 h.choose_spec.2 hc
+    let res := runFastInterpPacked V V.pack64 bs1 bs2 n ⟨rfl, hdom⟩ hFit
+    post #[bs1.data.toList, bs2.data.toList] ⟨res.1.toBitVec, #[res.2.data.toList]⟩ := by
+  intro h V res
+  have heq : res = runFastInterp V bs1 bs2 n ⟨rfl, hdom⟩ hFit :=
+    runFastInterpPacked_eq V V.pack64 bs1 bs2 n ⟨rfl, hdom⟩ hFit
+  rw [heq]
+  exact runFastInterp_qbeCallSpec_post hext hspec hc bs1 bs2 hdom hFit
+
 end LeanQbe.T.FastInterp

@@ -7,11 +7,9 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.Analyze.kissat_analyze_core
 public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_shrink_and_minimize_impl
 public import LeanQbe.T.Examples.Kissat.Proofs.Analyze.CoreDeps
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Factored Post-Deduce Step Lemmas for `kissat_analyze_core` (`Proofs.Analyze.AnalyzeCoreSteps`)
@@ -36,6 +34,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Learn
 open LeanQbe.T.Examples.Kissat.Spec.Minimize
 open LeanQbe.T.Examples.Kissat.Spec.Analyze
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Focus Footprint & Pure Invariant Helpers -/
 
@@ -869,7 +868,8 @@ public theorem ac_post_deduce2_wp (Γ : Env)
                                       have hcr3_m4 : ((h3t.confl_ref + 3#64) * 4#64).toNat % 4 =
                                           0 := ac_bv64_mul4_mod4 (by omega)
                                       have hcr3_d4 : ((h3t.confl_ref + 3#64) * 4#64).toNat / 4 =
-                                          (h3t.confl_ref + 3#64).toNat := bv64_mul4_div4 (by omega)
+                                          (h3t.confl_ref + 3#64).toNat :=
+                                        bv64_mul4_div4_mul (by omega)
                                       dsimp only
                                       sym =>
                                         fsteps_nogrp

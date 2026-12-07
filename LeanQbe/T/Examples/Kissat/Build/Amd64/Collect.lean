@@ -1,9 +1,9 @@
 module
 
 public import LeanQbe.T.MainCertSeg
-public import LeanQbe.T.MainCertFlat
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Collect
+import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Amd64.Isa
@@ -29,5 +29,15 @@ seg_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean
   (hints := LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Collect.hints)
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Collect.ext) (chunkSize := 1)
   (maxDirs := 600) (maxBound := 2048) (pruneExt := true)
+  (exclude := [
+    "kissat_flush_binary_watches_range",
+    "kissat_rewatch_clauses_range",
+    "kissat_watch_large_clauses",
+    "kissat_flush_large_watches_dedup",
+    "kissat_flush_binary_watches_impl",
+    "kissat_sparse_sweep_clause",
+    "kissat_move_redundant_buffered",
+    "kissat_sparse_collect_impl",
+    "kissat_dense_collect"])
 
 end LeanQbe.T.Examples.Kissat.Build.Amd64.Collect

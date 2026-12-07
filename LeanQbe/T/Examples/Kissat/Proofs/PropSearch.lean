@@ -120,7 +120,7 @@ public theorem cert : SegCert deps Src.PropSearch.fns Spec.PropSearch.specs := b
   · exact ⟨⟨rfl, rfl, rfl⟩,
       kissat_propagate_ignore_hot_wp Γ hWm hAddTicks hFlushSlow hFlushWatches hPushOvf hDeact⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
-      kissat_propagate_ignore_wp Γ hWm hAddTicks hFlushSlow hFlushWatches hPushOvf hDeact⟩
+      kissat_propagate_ignore_wp Γ hIgnoreHot⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
       kissat_search_propagate_wp Γ hIgnoreHot hWm hFlushSlow hFlushWatches hPushOvf hDeact
         hExtGet hExtSet⟩

@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_forward_mark_removed_clause
 public import LeanQbe.T.Examples.Kissat.Src.Dense
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -25,12 +25,13 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC hiding bv32_setWidth64_toNat
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Src.Dense
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private theorem fmr_idx_mul4 (p : BitVec 64) (hp : p.toNat < 2 ^ 61) :
     (p * 4#64).toNat / 4 = p.toNat := by

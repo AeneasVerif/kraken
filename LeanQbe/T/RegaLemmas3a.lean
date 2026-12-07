@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.RegaW62Lemmas2
+public import LeanQbe.T.RegaLemmasCmpReuse
 
 /-!
 # `RegaLemmas` Part 3a: Loads/Stores, Fused Compares, and LEA Sub-Lemmas
@@ -866,10 +867,64 @@ private theorem tryTestMemVar_ok {zl : Bool} {G : VCtx} {nv w x k : Nat} {neg : 
               · simp at h
             | _ => simp [hmd] at h
         · simp at h
+      | sextVar mw n' u =>
+        simp only [hdef] at h
+        split at h
+        · rename_i hgd
+          simp only [Bool.and_eq_true, Nat.beq_eq, Nat.blt_eq] at hgd
+          obtain ⟨⟨rfl, _⟩, hmn⟩ := hgd
+          cases hrel with
+          | var _ => simp at h
+          | imm c =>
+            dsimp only at h
+            split at h
+            · rename_i hcfit
+              have hcEq : (c.truncate mw).zeroExtend n' = c := by simpa using hcfit
+              cases hmd : st.memDefs.find? u with
+              | none => simp [hmd] at h
+              | some p =>
+                rcases p with ⟨tm, addr⟩
+                cases tm with
+                | bits m' =>
+                  simp only [hmd] at h
+                  split at h
+                  · rename_i heq
+                    obtain rfl : m' = mw := Nat.beq_eq.mp heq
+                    obtain ⟨-, -, -, hfun⟩ := hA.defs x _ hdef
+                    obtain ⟨vu, hmu, rfl⟩ := hfun vx hmx
+                    obtain ⟨-, hlv0⟩ := hM u (.bits m') addr hmd
+                    obtain ⟨a₁, ha₁, hlv⟩ := hlv0 vu hmu
+                    have hev_eq : (if neg then CmpOp.ne else CmpOp.eq).evalBits
+                          (vu &&& c.truncate m') 0#m' =
+                        (if neg then CmpOp.ne else CmpOp.eq).evalBits
+                          (vu.signExtend n' &&& c) 0#n' := by
+                      cases neg <;> simp [CmpOp.evalBits,
+                        sext_and_eq_zero_iff (Nat.le_of_lt hmn) vu c hcEq]
+                    rcases orElse_eq_some h with hkAddr | hkZext
+                    · obtain ⟨aa, hk2, hreg, hev⟩ := tryAddr_ok hA ha₁ hkAddr
+                      have hlm : loadVal (T.mach.mem s) (.bits m') (aa.eval (T.mach.getGpr s)) =
+                          some vu := by rw [hev]; exact loadVal_frame hI.2.2.2.1 hlv
+                      refine (testMem_with_extra hk2
+                        (fun r hr => hreg r (by simpa [PArg.gprs] using hr)) hdg hlm rfl).conseq
+                        fun s' hs _ => by simpa [Arg.val, hev_eq] using hs
+                    · rcases Option.bind_eq_some_iff.mp hkZext with ⟨fn, hfn, hkZ⟩
+                      obtain ⟨rb, ri, sc, disp, vb, vi, hk2, hrb, hri, hvb, hvi, hev⟩ :=
+                        tryAddrZext_ok hA ha₁ hkZ
+                      have hlm : loadVal (T.mach.mem s) (.bits m')
+                          (vb + (vi.setWidth 64 <<< sc.shift) + disp.toBitVec) = some vu := by
+                        rw [hev]; exact loadVal_frame hI.2.2.2.1 hlv
+                      refine (testMemZextIdx_with_extra hfn hk2 hrb hri
+                        (fun _ hr => by simp [PArg.gprs] at hr) hdg hvb hvi hlm rfl).conseq
+                        fun s' hs _ => by simpa [Arg.val, hev_eq] using hs
+                  · simp at h
+                | _ => simp [hmd] at h
+            · simp at h
+        · simp at h
       | addImm64 _ _ | scaleOff _ _ _ | addrSum _ _ _ _ | imm64 _
       | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _ | binVarImm _ _ _ _
-      | sextVar _ _ _ | truncVar _ _ _ | cmpZeroVar _ _ _ | testBitVar _ _ _ _
-      | shlVarImm _ _ _ | shiftVarImm _ _ _ _ | negVar _ _ => simp [hdef] at h
+      | truncVar _ _ _ | cmpZeroVar _ _ _ | testBitVar _ _ _ _
+      | shlVarImm _ _ _ | shiftVarImm _ _ _ _ | negVar _ _
+      | mulVarVar _ _ _ | mulVarImm _ _ _ => simp [hdef] at h
 
 private theorem tryTestGprZext_ok {G : VCtx} {nv w x k : Nat} {neg : Bool}
     {st : SymState T.toIsa} {s : T.mach.MData} {σ : List (BitVec 64)}
@@ -910,10 +965,38 @@ private theorem tryTestGprZext_ok {G : VCtx} {nv w x k : Nat} {neg : Bool}
           (fun r hr => (List.mem_append.mp hr).elim (hpa r) (hpb r)) hdg hpaH hpbH).conseq
           fun s' hs _ => by simpa [hev_eq] using hs
       · simp at h
+    | sextVar mw n' u =>
+      simp only [hdef] at h
+      split at h
+      · rename_i hgd
+        simp only [Bool.and_eq_true, Nat.beq_eq, Nat.blt_eq] at hgd
+        obtain ⟨⟨⟨rfl, _⟩, hmn⟩, _⟩ := hgd
+        cases hrel with
+        | var _ => simp at h
+        | imm c =>
+          dsimp only at h
+          split at h
+          · rename_i hcfit
+            have hcEq : (c.truncate mw).zeroExtend n' = c := by simpa using hcfit
+            obtain ⟨-, -, -, hfun⟩ := hA.defs x _ hdef
+            obtain ⟨vu, hmu, rfl⟩ := hfun vx hmx
+            obtain ⟨pa, hk1, hpa, -, hpaH⟩ := tryArg_ok hA (.var hmu) h
+            have hev_eq : (if neg then CmpOp.ne else CmpOp.eq).evalBits
+                  (vu &&& c.truncate mw) 0#mw =
+                (if neg then CmpOp.ne else CmpOp.eq).evalBits
+                  (vu.signExtend n' &&& c) 0#n' := by
+              cases neg <;> simp [CmpOp.evalBits,
+                sext_and_eq_zero_iff (Nat.le_of_lt hmn) vu c hcEq]
+            refine (testOp_with_extra hk1
+              (fun r hr => hpa r (by simpa [PArg.gprs] using hr)) hdg hpaH rfl).conseq
+              fun s' hs _ => by simpa [Arg.val, hev_eq] using hs
+          · simp at h
+      · simp at h
     | addImm64 _ _ | scaleOff _ _ _ | addrSum _ _ _ _ | imm64 _
     | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _ | binVarImm _ _ _ _
-    | sextVar _ _ _ | truncVar _ _ _ | cmpZeroVar _ _ _ | testBitVar _ _ _ _
-    | shlVarImm _ _ _ | shiftVarImm _ _ _ _ | negVar _ _ => simp [hdef] at h
+    | truncVar _ _ _ | cmpZeroVar _ _ _ | testBitVar _ _ _ _
+    | shlVarImm _ _ _ | shiftVarImm _ _ _ _ | negVar _ _
+    | mulVarVar _ _ _ | mulVarImm _ _ _ => simp [hdef] at h
 
 private theorem tryTestFuse_ok {zl : Bool} {G : VCtx} {nv w t k : Nat} {neg : Bool}
     {st : SymState T.toIsa} {s : T.mach.MData} {σ : List (BitVec 64)} {m : Mem 64}

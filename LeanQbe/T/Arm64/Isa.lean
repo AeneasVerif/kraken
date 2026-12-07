@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.Arm64.Isel
 public import LeanQbe.T.Arm64.IselPair
+public import LeanQbe.T.Arm64.BlockLayout
 public import LeanQbe.T.Arm64.Frame
 public import LeanQbe.T.Legal
 
@@ -20,11 +21,13 @@ namespace LeanQbe.T.Arm64
 
 open LeanQbe.T
 
-/-- True iff `armLoad`/`armStore` encodes `[base + disp]` as one scaled unsigned offset without
-literal-pool `.X16` fallback. -/
+/-- True iff `armLoad`/`armStore` encodes `[base + disp]` as one scaled unsigned (`LDR`/`STR`)
+or unscaled signed (`LDUR`/`STUR`, `-256..255`) offset without `.X16` fallback. -/
 def armSupportsAddrDisp (t : Ty) (d : BitVec 64) : Bool :=
   match armMemScale t with
-  | some sc => armFitsScaledOff sc (Int64.ofBitVec d)
+  | some sc =>
+    let disp := Int64.ofBitVec d
+    armFitsScaledOff sc disp || armFitsUnscaledOff disp
   | none => false
 
 /-- True iff `armLoad`/`armStore` encodes `[base + idx*scale + disp]` using `armSetupAddrIns`
@@ -56,7 +59,7 @@ def armSupportsCmpMem : Ty → Bool
   supportsAddrZextIdx := armSupportsAddrIdx
   supportsCmpMem := armSupportsCmpMem
   supportsCmpMemZextIdx := armSupportsCmpMem
-  postPair? := some pairDirs
+  postPair? := some (fun ds => pairDirs (armLayoutDirs ds))
 
 /-- AArch64 scalar legalization capability record (`LegalTarget.aarch64`, no vectors/floats). -/
 def armLegalTarget : LegalTarget := LegalTarget.aarch64

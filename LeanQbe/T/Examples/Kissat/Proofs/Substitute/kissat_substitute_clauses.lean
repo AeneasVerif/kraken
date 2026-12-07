@@ -10,7 +10,8 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.RewriteArHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.RewriteArLoops
 import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Basic
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -38,6 +39,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Substitute
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
+open LeanQbe.T.Examples.Kissat.Proofs.Common hiding bv64_mul4_div4 bv32_setWidth64_toNat
 
 private theorem ra_wp_call {Γ : Env} {rs ps rets : List Ty} {Q : Post rs} {X : XPost}
     {f : String} {args : Tup (Arg Val) ps} {k : Tup Val rets → Expr Val Cont rs}

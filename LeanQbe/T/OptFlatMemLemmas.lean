@@ -32,41 +32,44 @@ open OptFlatPlanKit OptFlatSimKit
 
 private theorem analyzeMemFlat_both :
     (∀ {rs : List Ty} (tf : TFlat rs) {Γ Δ vs ls} {_inLD : Nat}
-      {_inLE : Trie ((ts : List Ty) × KL ts)} (baseOff : BaseOffMap),
+      {_inLE : Trie ((ts : List Ty) × KL ts)} (s : BaseOffMap × List SymImmEntry),
       CtxTypes Γ vs → CtxLevels vs → (CtxTypes Δ ls ∧ CtxLevels ls) →
       tf.wfCheck Γ Δ = true →
-      analyzeMemFlat vs.length ls.length baseOff tf =
-        analyzeMem vs.length ls.length baseOff (denote K KL tf vs ls)) ∧
+      analyzeMemFlat vs.length ls.length s.1 s.2 tf =
+        analyzeMem vs.length ls.length s.1 s.2 (denote K KL tf vs ls)) ∧
     (∀ {rs : List Ty} {sig : List (List Ty)} (tb : TBlocks rs sig) {Γ Δ vs ls} {_inLD : Nat}
-      {_inLE : Trie ((ts : List Ty) × KL ts)} (baseOff : BaseOffMap),
+      {_inLE : Trie ((ts : List Ty) × KL ts)} (s : BaseOffMap × List SymImmEntry),
       CtxTypes Γ vs → CtxLevels vs → (CtxTypes Δ ls ∧ CtxLevels ls) →
       tb.wfCheck Γ Δ = true →
-      analyzeMemBFlat vs.length ls.length baseOff tb =
-        analyzeMemB vs.length ls.length baseOff (denoteB K KL tb vs ls)) := by
+      analyzeMemBFlat vs.length ls.length s.1 tb =
+        analyzeMemB vs.length ls.length s.1 (denoteB K KL tb vs ls)) := by
   refine scanSim_mutual (L₁ := KL) (L₂ := KL) ⟨
-    @fun rs ts Γ Δ vs ls _ _ baseOff op k hΓ hvl _ hwf ih => by
+    @fun rs ts Γ Δ vs ls _ _ ⟨baseOff, immCache⟩ op k hΓ hvl _ hwf ih => by
       obtain ⟨ha, _⟩ := wf_let hwf
       dsimp only [analyzeMemFlat, denote]; rw [denoteArgs_eq_some_levelArgs hΓ hvl op.args ha]
       dsimp only [analyzeMem]
-      have hk := ih (stepBaseOff vs.length baseOff op.code (lvlArgs vs.length op.args))
+      have hk := ih (stepBaseOff vs.length baseOff op.code (lvlArgs vs.length op.args), immCache)
       rw [pushTup_length] at hk; rw [hk],
-    fun baseOff t a k hΓ hvl _ hwf ih => by
+    fun ⟨baseOff, immCache⟩ t a k hΓ hvl _ hwf ih => by
       obtain ⟨ha, _⟩ := wf_load hwf
       dsimp only [analyzeMemFlat, denote]; rw [denoteArg_eq_some_levelArg hΓ hvl a ha]
-      dsimp only [analyzeMem]; have hk := ih baseOff; rw [List.length_cons] at hk; rw [hk],
-    fun baseOff v a k hΓ hvl _ hwf ih => by
+      dsimp only [analyzeMem]
+      have hk := ih (baseOff, immCache)
+      rw [List.length_cons] at hk; rw [hk],
+    fun ⟨baseOff, immCache⟩ v a k hΓ hvl _ hwf ih => by
       obtain ⟨hv, ha, _⟩ := wf_store hwf; dsimp only [analyzeMemFlat, denote]
       rw [denoteArg_eq_some_levelArg hΓ hvl v hv, denoteArg_eq_some_levelArg hΓ hvl a ha]
-      dsimp only [analyzeMem]; rw [ih baseOff],
-    fun baseOff f bs args k hΓ hvl _ hwf ih => by
+      dsimp only [analyzeMem, lvlArg]
+      rw [ih (baseOff, stepImmStore _ _ immCache)],
+    fun ⟨baseOff, _immCache⟩ f bs args k hΓ hvl _ hwf ih => by
       obtain ⟨ha, _⟩ := wf_call hwf
       dsimp only [analyzeMemFlat, denote]; rw [denoteArgs_eq_some_levelArgs hΓ hvl args ha]
-      dsimp only [analyzeMem]; have hk := ih baseOff; rw [pushTup_length] at hk; rw [hk],
-    fun baseOff c t e hΓ hvl _ hwf iht ihe => by
+      dsimp only [analyzeMem]; have hk := ih (baseOff, []); rw [pushTup_length] at hk; rw [hk],
+    fun ⟨baseOff, immCache⟩ c t e hΓ hvl _ hwf iht ihe => by
       obtain ⟨hc, _, _⟩ := wf_jnz hwf
       dsimp only [analyzeMemFlat, denote]; rw [denoteArg_eq_some_levelArg hΓ hvl c hc]
-      dsimp only [analyzeMem]; rw [iht baseOff, ihe baseOff],
-    @fun _ ts Γ Δ vs ls _ _ _ j args hΓ hvl hlr hwf => by
+      dsimp only [analyzeMem]; rw [iht (baseOff, immCache), ihe (baseOff, immCache)],
+    @fun _ ts Γ Δ vs ls _ _ ⟨_, _⟩ j args hΓ hvl hlr hwf => by
       obtain ⟨hj, ha⟩ := wf_jump hwf
       obtain ⟨lvl, hgetls, _⟩ := ctxTypes_listGet? hlr.1 (checkJump_eq_true_iff.mp hj)
       have hlvl : lvl = ls.length - 1 - j := hlr.2 j ts lvl hgetls
@@ -79,17 +82,17 @@ private theorem analyzeMemFlat_both :
     fun _ f args hΓ hvl _ hwf => by
       dsimp only [analyzeMemFlat, denote]; rw [denoteArgs_eq_some_levelArgs hΓ hvl args hwf]; rfl,
     fun _ _ _ _ _ => rfl,
-    @fun rs sig Γ Δ vs ls _ _ baseOff bodies k _ _ hlr hwf ihB ihK => by
+    @fun rs sig Γ Δ vs ls _ _ ⟨baseOff, immCache⟩ bodies k _ _ hlr hwf ihB ihK => by
       obtain ⟨hb, hk⟩ := wf_group hwf; dsimp only [analyzeMemFlat, denote, analyzeMem]
-      have hb' := ihB (inLD' := 0) (inLE' := .empty) baseOff
+      have hb' := ihB (inLD' := 0) (inLE' := .empty) (baseOff, [])
         ⟨CtxTypes.push _ hlr.1, hlr.2.pushTup⟩ hb
-      have hk' := ihK (inLD' := 0) (inLE' := .empty) baseOff
+      have hk' := ihK (inLD' := 0) (inLE' := .empty) (baseOff, immCache)
         ⟨CtxTypes.push _ hlr.1, hlr.2.pushTup⟩ hk
       rw [pushTup_length] at hb' hk'; rw [hb', hk'],
     fun _ _ _ _ _ => rfl,
-    fun baseOff _ _ _ _ _ _ ihh iht => by
+    fun ⟨baseOff, _⟩ _ _ _ _ _ _ ihh iht => by
       dsimp only [analyzeMemBFlat, denoteB, analyzeMemB]
-      have hh := ihh baseOff; rw [pushTup_length] at hh; rw [hh, iht baseOff]⟩
+      have hh := ihh (baseOff, []); rw [pushTup_length] at hh; rw [hh, iht (baseOff, [])]⟩
 
 private theorem resolveMVal_eq {Γ : List Ty} {vs : List ((t : Ty) × MVal K t)}
     {inDepth : Nat} {inEnv : Trie ((t : Ty) × MVal K t)}
@@ -97,9 +100,11 @@ private theorem resolveMVal_eq {Γ : List Ty} {vs : List ((t : Ty) × MVal K t)}
     {t : Ty} (a : Arg K t) (hc : checkArg Γ t a = true) :
     ∃ a', denoteArg vs a = some a' ∧
       a'.mout = (resolveMVal inDepth inEnv a).out ∧
-      a'.mkey = (resolveMVal inDepth inEnv a).key := by
+      a'.mkey = (resolveMVal inDepth inEnv a).key ∧
+      a'.mlow = (resolveMVal inDepth inEnv a).low ∧
+      a' = resolveMArgVal inDepth inEnv a := by
   cases a with
-  | imm c => exact ⟨.imm c, rfl, rfl, rfl⟩
+  | imm c => exact ⟨.imm c, rfl, rfl, rfl, rfl, rfl⟩
   | var idx =>
     obtain ⟨m, hget, _⟩ := ctxTypes_listGet? hΓ (checkArg_eq_true_iff.mp hc)
     have hlk : lookupV vs t idx = some m := by
@@ -107,21 +112,25 @@ private theorem resolveMVal_eq {Γ : List Ty} {vs : List ((t : Ty) × MVal K t)}
     have henv : lookupEnv inDepth inEnv t idx = some m := (lookupEnv_eq hΓ hm hc).trans hlk
     refine ⟨.var m, by dsimp only [denoteArg]; rw [hlk],
       by dsimp only [resolveMVal]; rw [henv]; rfl,
-      by dsimp only [resolveMVal]; rw [henv]; rfl⟩
+      by dsimp only [resolveMVal]; rw [henv]; rfl,
+      by dsimp only [resolveMVal]; rw [henv]; rfl,
+      by dsimp only [resolveMArgVal]; rw [henv]⟩
 
 private theorem resolveMArgs_eq {Γ : List Ty} {vs : List ((t : Ty) × MVal K t)}
     {inDepth : Nat} {inEnv : Trie ((t : Ty) × MVal K t)}
     (hΓ : CtxTypes Γ vs) (hm : TrieCtxMatch inDepth inEnv vs) (outDepth : Nat) :
     {ts : List Ty} → (as : Tup (Arg K) ts) → checkArgs Γ as = true →
     ∃ as', denoteArgs vs as = some as' ∧
+      as' = resolveMArgVals inDepth inEnv as ∧
       idxArgs outDepth (tupMOut as') = resolveMOuts inDepth outDepth inEnv as ∧
       tupMKey as' = resolveMKeys inDepth inEnv as
-  | [], (), _ => ⟨(), rfl, rfl, rfl⟩
+  | [], (), _ => ⟨(), rfl, rfl, rfl, rfl⟩
   | _ :: _, (a, as), hc => by
     dsimp only [checkArgs] at hc; simp only [Bool.and_eq_true] at hc
-    obtain ⟨a', ha, haout, hakey⟩ := resolveMVal_eq hΓ hm a hc.1
-    obtain ⟨as', has, hasout, haskey⟩ := resolveMArgs_eq hΓ hm outDepth as hc.2
+    obtain ⟨a', ha, haout, hakey, _, har⟩ := resolveMVal_eq hΓ hm a hc.1
+    obtain ⟨as', has, hasr, hasout, haskey⟩ := resolveMArgs_eq hΓ hm outDepth as hc.2
     refine ⟨(a', as'), by dsimp only [denoteArgs]; rw [ha, has],
+      by dsimp only [resolveMArgVals]; rw [har, hasr],
       by dsimp only [tupMOut, tupMapArg, idxArgs, resolveMOuts]; rw [haout, hasout],
       by dsimp only [tupMKey, resolveMKeys]; rw [hakey, haskey]⟩
 
@@ -142,96 +151,106 @@ private theorem memLoadSweepFlat_both :
   refine klSim_mutual ⟨
     @fun rs ts Γ Δ vs ls inD outD inE ⟨baseOff, cache, mst⟩ op k hΓ _ _ hm hwf ih => by
       obtain ⟨ha, hk⟩ := wf_let hwf
-      obtain ⟨args', hda, houts, hkeys⟩ := resolveMArgs_eq hΓ hm outD op.args ha
+      obtain ⟨args', hda, harg, houts, hkeys⟩ := resolveMArgs_eq hΓ hm outD op.args ha
       simp only [memLoadSweepFlat, denote]; rw [hda]; simp only [memLoadSweep, toTFlat]
-      rw [houts, hkeys]
-      have hm' := trieCtxMatch_insertFreshWith (fun t i o => @MVal.fresh K t o i) hm ts outD
-      rw [← tupFreshWith_pair_eq_mkFreshTup (fun {t} x n => @MVal.fresh K t x n)
-        (fun t i o => @MVal.fresh K t o i) (fun _ _ _ => rfl)] at hm'
+      have hm' : TrieCtxMatch (inD + ts.length)
+          (insertLetMValsFlat inD outD ts op.code (resolveMArgVals inD inE op.args) inE)
+          (pushTup (letMVals ts (Tup.levels ts outD) inD op.code
+            (resolveMArgVals inD inE op.args)) vs) := by
+        cases ts with
+        | nil => exact hm
+        | cons t ts' =>
+          cases ts' with
+          | nil =>
+            dsimp only [Tup.levels, letMVals, insertLetMValsFlat, pushTup, List.length]
+            exact trieCtxMatch_singleton hm t _
+          | cons t₂ ts'' =>
+            dsimp only [letMVals, insertLetMValsFlat]
+            have h' := trieCtxMatch_insertFreshWith (fun t i o => @MVal.fresh K t o i)
+              hm (t :: t₂ :: ts'') outD
+            rw [← tupFreshWith_pair_eq_mkFreshTup (fun {t} x n => @MVal.fresh K t x n)
+              (fun t i o => @MVal.fresh K t o i) (fun _ _ _ => rfl)] at h'
+            exact h'
+      rw [harg]
       exact congrArg (TFlat.let_ _)
-        (ih (stepBaseOff inD baseOff op.code (resolveMKeys inD inE op.args), cache,
-          match mst with | .node1 kt' => kt' | _ => .leaf)
+        (ih (outD' := outD + ts.length)
+          (stepBaseOff inD baseOff op.code (tupMKey (resolveMArgVals inD inE op.args)),
+            (applySeed cache mst).1, mstNode1 (applySeed cache mst).2)
           (ctxTypes_pushTup_rev _ hΓ) hm' hk),
     @fun rs Γ Δ vs ls inD outD inE ⟨baseOff, cache, mst⟩ t a k hΓ _ _ hm hwf ih => by
       obtain ⟨ha, hk⟩ := wf_load hwf
-      obtain ⟨a', hda, haout, hakey⟩ := resolveMVal_eq hΓ hm a ha
+      obtain ⟨a', hda, haout, hakey, _, _⟩ := resolveMVal_eq hΓ hm a ha
       simp only [memLoadSweepFlat, denote]; rw [hda, ← haout, ← hakey]
       unfold memLoadSweep; dsimp only
-      let kt := match mst with | .node1 kt' => kt' | _ => .leaf
-      cases hlook : lookupCache (resolveKey baseOff a'.mkey) t cache with
+      cases hlook : lookupCache (resolveKey baseOff a'.mkey) t (applySeed cache mst).1 with
       | some cached =>
-        exact ih (baseOff, cache, kt) (.cons hΓ) (trieCtxMatch_singleton hm t cached) hk
+        exact ih (baseOff, (applySeed cache mst).1, mstNode1 (applySeed cache mst).2)
+          (.cons hΓ) (trieCtxMatch_singleton hm t cached) hk
       | none =>
         simp only [toTFlat, idxArg]
         exact congrArg (TFlat.load t _)
-          (ih (baseOff, ⟨resolveKey baseOff a'.mkey, t, .var outD, .var inD⟩ :: cache, kt)
+          (ih (baseOff,
+              ⟨resolveKey baseOff a'.mkey, t, .var outD, .var inD, none⟩ :: (applySeed cache mst).1,
+              mstNode1 (applySeed cache mst).2)
             (.cons hΓ) (trieCtxMatch_singleton hm t _) hk),
     @fun rs t Γ Δ vs ls inD outD inE ⟨baseOff, cache, mst⟩ v a k hΓ _ _ hm hwf ih => by
       obtain ⟨hv, ha, hk⟩ := wf_store hwf
-      obtain ⟨v', hdv, hvout, hvkey⟩ := resolveMVal_eq hΓ hm v hv
-      obtain ⟨a', hda, haout, hakey⟩ := resolveMVal_eq hΓ hm a ha
+      obtain ⟨v', hdv, hvout, hvkey, hvlow, _⟩ := resolveMVal_eq hΓ hm v hv
+      obtain ⟨a', hda, haout, hakey, _, _⟩ := resolveMVal_eq hΓ hm a ha
       simp only [memLoadSweepFlat, denote]; rw [hdv, hda]; simp only [memLoadSweep, toTFlat]
-      rw [← hvout, ← hvkey, ← haout, ← hakey]
-      let kt := match mst with | .node1 kt' => kt' | _ => .leaf
-      let kbase := filterCacheWrite (resolveKey baseOff a'.mkey) t.bytes cache
+      rw [← hvout, ← hvkey, ← hvlow, ← haout, ← hakey]
+      let sc := applySeed cache mst
+      let kbase := filterCacheWrite (resolveKey baseOff a'.mkey) t.bytes sc.1
       by_cases hsz : t.bytes ≤ 2 ^ 64
       · simp only [hsz, ↓reduceIte]
         exact congrArg (TFlat.store _ _)
-          (ih (baseOff, ⟨resolveKey baseOff a'.mkey, t, v'.mout, v'.mkey⟩ :: kbase, kt) hΓ hm hk)
+          (ih (baseOff, ⟨resolveKey baseOff a'.mkey, t, v'.mout, v'.mkey, v'.mlow⟩ :: kbase,
+              mstNode1 sc.2) hΓ hm hk)
       · simp only [hsz, ↓reduceIte]
-        exact congrArg (TFlat.store _ _) (ih (baseOff, kbase, kt) hΓ hm hk),
+        exact congrArg (TFlat.store _ _) (ih (baseOff, kbase, mstNode1 sc.2) hΓ hm hk),
     @fun rs as Γ Δ vs ls inD outD inE ⟨baseOff, _, mst⟩ f bs args k hΓ _ _ hm hwf ih => by
       obtain ⟨ha, hk⟩ := wf_call hwf
-      obtain ⟨args', hda, houts, _⟩ := resolveMArgs_eq hΓ hm outD args ha
+      obtain ⟨args', hda, _, houts, _⟩ := resolveMArgs_eq hΓ hm outD args ha
       simp only [memLoadSweepFlat, denote]; rw [hda]; simp only [memLoadSweep, toTFlat]
       rw [houts]
       have hm' := trieCtxMatch_insertFreshWith (fun t i o => @MVal.fresh K t o i) hm bs outD
       rw [← tupFreshWith_pair_eq_mkFreshTup (fun {t} x n => @MVal.fresh K t x n)
         (fun t i o => @MVal.fresh K t o i) (fun _ _ _ => rfl)] at hm'
       exact congrArg (TFlat.call f bs _)
-        (ih (baseOff, [], match mst with | .node1 kt' => kt' | _ => .leaf)
+        (ih (baseOff, [], mstNode1 (mstBody mst))
           (ctxTypes_pushTup_rev _ hΓ) hm' hk),
     @fun rs Γ Δ vs ls inD outD inE ⟨baseOff, cache, mst⟩ c t e hΓ _ _ hm hwf iht ihe => by
       obtain ⟨hc, ht, he⟩ := wf_jnz hwf
-      obtain ⟨c', hdc, hcout, _⟩ := resolveMVal_eq hΓ hm c hc
+      obtain ⟨c', hdc, hcout, _, _, _⟩ := resolveMVal_eq hΓ hm c hc
       simp only [memLoadSweepFlat, denote]; rw [hdc]
       simp only [memLoadSweep, toTFlat]; rw [← hcout]
-      cases mst with
-      | node2 ktt kte =>
-        exact congr (congrArg (TFlat.jnz _) (iht (baseOff, cache, ktt) ht))
-          (ihe (baseOff, cache, kte) he)
-      | _ =>
-        exact congr (congrArg (TFlat.jnz _) (iht (baseOff, cache, .leaf) ht))
-          (ihe (baseOff, cache, .leaf) he),
+      exact congr
+        (congrArg (TFlat.jnz _)
+          (iht (baseOff, (applySeed cache mst).1, mstNode2L (applySeed cache mst).2) ht))
+        (ihe (baseOff, (applySeed cache mst).1, mstNode2R (applySeed cache mst).2) he),
     @fun rs ts Γ Δ vs ls inD outD inE _ j args hΓ hΔ hll hm hwf => by
       obtain ⟨hj, ha⟩ := wf_jump hwf
       obtain ⟨_, hlk, hinv⟩ := lookupL_jump_eq hΔ hll hj
-      obtain ⟨args', hda, houts, _⟩ := resolveMArgs_eq hΓ hm outD args ha
+      obtain ⟨args', hda, _, houts, _⟩ := resolveMArgs_eq hΓ hm outD args ha
       dsimp only [memLoadSweepFlat, denote]; rw [hlk, hda]; dsimp only [memLoadSweep, toTFlat]
       rw [hinv, houts],
     @fun rs Γ Δ vs ls inD outD inE _ vs' hΓ _ _ hm hwf => by
-      obtain ⟨vs'', hdv, houts, _⟩ := resolveMArgs_eq hΓ hm outD vs' hwf
+      obtain ⟨vs'', hdv, _, houts, _⟩ := resolveMArgs_eq hΓ hm outD vs' hwf
       dsimp only [memLoadSweepFlat, denote]; rw [hdv]
       dsimp only [memLoadSweep, toTFlat]; rw [houts],
     @fun rs as Γ Δ vs ls inD outD inE _ f args hΓ _ _ hm hwf => by
-      obtain ⟨args', hda, houts, _⟩ := resolveMArgs_eq hΓ hm outD args hwf
+      obtain ⟨args', hda, _, houts, _⟩ := resolveMArgs_eq hΓ hm outD args hwf
       dsimp only [memLoadSweepFlat, denote]; rw [hda]
       dsimp only [memLoadSweep, toTFlat]; rw [houts],
     fun _ _ _ _ _ _ => rfl,
     fun ⟨baseOff, cache, mst⟩ bodies k _ hΔ hll _ hwf ihB ihK => by
       obtain ⟨hb, hk⟩ := wf_group hwf
       simp only [memLoadSweepFlat, denote, memLoadSweep, toTFlat]
-      cases mst with
-      | groupNode sum bsMST kMST =>
-        have hb' := ihB (baseOff, filterCacheSummary sum cache, bsMST)
-          (ctxTypes_pushTup_rev _ hΔ) hll.pushTup hb
-        have hk' := ihK (baseOff, cache, kMST) (ctxTypes_pushTup_rev _ hΔ) hll.pushTup hk
-        rw [pushTup_length] at hb' hk'; exact congr (congrArg TFlat.group hb') hk'
-      | _ =>
-        have hb' := ihB (baseOff, filterCacheSummary .unknown cache, .nil)
-          (ctxTypes_pushTup_rev _ hΔ) hll.pushTup hb
-        have hk' := ihK (baseOff, cache, .leaf) (ctxTypes_pushTup_rev _ hΔ) hll.pushTup hk
-        rw [pushTup_length] at hb' hk'; exact congr (congrArg TFlat.group hb') hk',
+      have hb' := ihB (baseOff, (applySeed cache mst).1, mstGroupB (applySeed cache mst).2)
+        (ctxTypes_pushTup_rev _ hΔ) hll.pushTup hb
+      have hk' := ihK (baseOff, (applySeed cache mst).1, mstGroupK (applySeed cache mst).2)
+        (ctxTypes_pushTup_rev _ hΔ) hll.pushTup hk
+      rw [pushTup_length] at hb' hk'; exact congr (congrArg TFlat.group hb') hk',
     fun _ _ _ _ _ _ => rfl,
     @fun rs ts sig Γ Δ vs ls inD outD inE ⟨baseOff, cache, bsMST⟩ b bs hΓ _ _ hm hwf ihb ihbs => by
       obtain ⟨hb, hbs⟩ := wf_cons hwf
@@ -253,7 +272,7 @@ theorem memLoadFlat_eq {as rs : List Ty} (tf : TFlat rs)
     (hwf : tf.wfCheck (pushTypes as []) [] = true) :
     memLoadFlat as tf = reifyFunc (Func.memLoad (denoteFunc (as := as) tf)) := by
   dsimp only [memLoadFlat, reifyFunc, Func.memLoad, denoteFunc]
-  have hmst := analyzeMemFlat_both.1 (_inLD := 0) (_inLE := .empty) tf .empty
+  have hmst := analyzeMemFlat_both.1 (_inLD := 0) (_inLE := .empty) tf (.empty, [])
     (ctxTypes_pushTup_rev (Tup.levels as 0) .nil) (CtxLevels.pushTup CtxLevels.nil)
     ⟨.nil, CtxLevels.nil⟩ hwf
   rw [pushTup_length, List.length_nil, Nat.zero_add] at hmst
@@ -261,7 +280,7 @@ theorem memLoadFlat_eq {as rs : List Ty} (tf : TFlat rs)
     (TrieCtxMatch.empty (f := MVal K)) as 0
   rw [Nat.zero_add, ← tupFreshWith_pair_eq_mkFreshTup (fun {t} x n => @MVal.fresh K t x n)
     (fun t i o => @MVal.fresh K t o i) (fun _ _ _ => rfl)] at hm
-  have hsw := memLoadSweepFlat_both.1 tf (.empty, [], (analyzeMemFlat as.length 0 .empty tf).2.2)
+  have hsw := memLoadSweepFlat_both.1 tf (.empty, [], (analyzeMemFlat as.length 0 .empty [] tf).2.2)
     (ctxTypes_pushTup_rev _ .nil) .nil CtxLevels.nil hm hwf (outD := as.length)
   rw [List.length_nil] at hsw hmst
   rw [← hsw, ← hmst]
@@ -796,30 +815,13 @@ end
 
 /-! ## 4. Shared Preservation & Congruence Corollaries -/
 
-local macro "mem_pass_corollaries" flat:term "," phoas:term "," phoasWf:term ","
-    eqThm:ident "," wfThm:ident "," denoteThm:ident "," toFnThm:ident : command => `(
-  theorem $wfThm {as rs : List Ty} (tf : TFlat rs)
-      (hwf : tf.wfCheck (pushTypes as []) [] = true) :
-      ($flat as tf).wfCheck (pushTypes as []) [] = true :=
-    wfCheck_of_flat_eq (fun hf => $phoasWf hf) tf hwf ($eqThm tf hwf)
-
-  theorem $denoteThm {as rs : List Ty} (tf : TFlat rs)
-      (hwf : tf.wfCheck (pushTypes as []) [] = true) :
-      denoteFunc (as := as) ($flat as tf) = $phoas (denoteFunc (as := as) tf) :=
-    denoteFunc_of_flat_eq (fun hf => $phoasWf hf) tf hwf ($eqThm tf hwf)
-
-  theorem $toFnThm (f : TFlatFn) (hwf : f.wfCheck = true) :
-      reifyFunc ($phoas f.toFn.body) = $flat f.as f.body :=
-    ($eqThm f.body hwf).symm
-)
-
 public section
 
-mem_pass_corollaries memLoadFlat, Func.memLoad, Func.memLoad_wf,
+flat_pass_corollaries_tofn memLoadFlat, Func.memLoad, Func.memLoad_wf,
   memLoadFlat_eq, memLoadFlat_wfCheck, denoteFunc_memLoadFlat, memLoadFlat_toFn
-mem_pass_corollaries assumeBitsFlat, Func.assumeBits, Func.assumeBits_wf,
+flat_pass_corollaries_tofn assumeBitsFlat, Func.assumeBits, Func.assumeBits_wf,
   assumeBitsFlat_eq, assumeBitsFlat_wfCheck, denoteFunc_assumeBitsFlat, assumeBitsFlat_toFn
-mem_pass_corollaries divConstFlat, Func.divConst, Func.divConst_wf,
+flat_pass_corollaries_tofn divConstFlat, Func.divConst, Func.divConst_wf,
   divConstFlat_eq, divConstFlat_wfCheck, denoteFunc_divConstFlat, divConstFlat_toFn
 
 end

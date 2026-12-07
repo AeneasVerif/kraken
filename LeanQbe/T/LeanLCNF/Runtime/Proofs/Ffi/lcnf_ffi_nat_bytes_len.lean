@@ -12,6 +12,7 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.Basic
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Ffi
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -106,13 +107,7 @@ public theorem lcnf_ffi_nat_bytes_len_wp (Γ : Env)
   · rw [RtNatRep, ite_eq_left hsmall] at hrep
     subst hrep
     have hand1 : (BitVec.ofNat 64 (2 * val + 1) &&& 1#64) = 1#64 := by
-      apply BitVec.eq_of_toNat_eq
-      rw [BitVec.toNat_and, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-        show (1 : Nat) % 2 ^ 64 = 1 from rfl,
-        Nat.mod_eq_of_lt (by omega : 2 * val + 1 < 2 ^ 64)]
-      change (2 * val + 1) &&& (2 ^ 1 - 1) = 1
-      rw [Nat.and_two_pow_sub_one_eq_mod, Nat.pow_one]
-      omega
+      apply BitVec.eq_of_toNat_eq; simp [Nat.and_one_is_mod]
     have hshr1 : (BitVec.ofNat 64 (2 * val + 1) >>> 1) = BitVec.ofNat 64 val := by
       apply BitVec.eq_of_toNat_eq
       rw [BitVec.toNat_ushiftRight, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
@@ -231,24 +226,7 @@ public theorem lcnf_ffi_nat_bytes_len_wp (Γ : Env)
           have hsum : 8 * (BitVec.ofNat 64 objs[idx].limbs.length - 1) +
                 BitVec.ofNat 64 (sentinelByteIdx objs[idx].limbs.getLast!) =
                 BitVec.ofNat 64 bs.length := by
-            apply BitVec.eq_of_toNat_eq
-            have hsub : (BitVec.ofNat 64 objs[idx].limbs.length - 1 : BitVec 64).toNat =
-                objs[idx].limbs.length - 1 := by
-              have hleBv : (1 : BitVec 64) ≤ BitVec.ofNat 64 objs[idx].limbs.length := by
-                rw [BitVec.le_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlimLt]
-                exact hge1
-              rw [BitVec.toNat_sub_of_le hleBv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlimLt]
-              rfl
-            have hbsLt : bs.length < 2 ^ 64 := by unfold ffiMpzMaxLimbs at hleMax; omega
-            have hmulLt : 8 * (objs[idx].limbs.length - 1) < 2 ^ 64 := by
-              unfold ffiMpzMaxLimbs at hleMax; omega
-            rw [BitVec.toNat_add, BitVec.toNat_mul, show (8 : BitVec 64).toNat = 8 from rfl,
-              hsub, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-              Nat.mod_eq_of_lt (by omega : sentinelByteIdx objs[idx].limbs.getLast! < 2 ^ 64),
-              Nat.mod_eq_of_lt hbsLt, Nat.mod_eq_of_lt hmulLt]
-            change (8 * (objs[idx].limbs.length - 1) +
-              sentinelByteIdx objs[idx].limbs.getLast!) % 2 ^ 64 = bs.length
-            rw [hlenEq, Nat.mod_eq_of_lt hbsLt]
+            rw [← hlenEq]; bv_omega
           sym =>
             fsteps
             ftactic =>

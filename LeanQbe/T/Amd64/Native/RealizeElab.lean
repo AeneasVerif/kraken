@@ -6,8 +6,9 @@ public import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 public import LeanQbe.T.Amd64.Targ
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.FlatLemmas
+public import LeanQbe.T.MainCertSeg
 public meta import Lean
-public meta import LeanQbe.T.MainCertElab
+public meta import LeanQbe.T.MainCertSegElab
 public meta import LeanQbe.T.MainHints
 public meta import LeanQbe.T.Amd64.Targ
 public meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
@@ -18,7 +19,7 @@ public meta import LeanQbe.T.FlatLemmas
 # x86-64 `qbe_realize` Command Macro (`LeanQbe.T.Amd64.Native.RealizeElab`)
 
 Expands `qbe_realize U exports [...]` into the 5 mechanical realization steps for `U : QbeUnit`:
-1. `compile_linked_chunks!` (`<U>Cert`),
+1. `linked_seg_cert!` (`<U>Cert`),
 2. `x64_native_image` (`<U>Img`),
 3. `abiClean := by t_kernel_rfl`,
 4. `noBareRelLabelProg := by t_kernel_rfl`,
@@ -74,10 +75,10 @@ elab_rules : command
     let isMod := (← getEnv).header.isModule
     elabCommand <| ← `(command|
       open scoped LeanQbe.T in
-      compile_linked_chunks! $certId
+      linked_seg_cert! $certId
         LeanQbe.T.Amd64.x64Target LeanQbe.T.Amd64.x64Layout
         LeanQbe.T.Amd64.x64LegalTarget LeanQbe.T.Amd64.x64LabelClean
-        (LeanQbe.T.Native.QbeUnit.mod $unitId) $cs)
+        (LeanQbe.T.Native.QbeUnit.mod $unitId) (hints := live) (chunkSize := $cs))
     elabCommand <| ← `(command|
       open scoped LeanQbe.T.Amd64.AsmV2.ImageCheck in
       x64_native_image $imgId := (LeanQbe.T.LinkedCert.code $certId) exports [$gs,*])

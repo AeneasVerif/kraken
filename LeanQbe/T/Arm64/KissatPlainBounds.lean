@@ -1,13 +1,14 @@
 module
 
 public import LeanQbe.T.Main
-import LeanQbe.T.Arm64.Targ
-import LeanQbe.T.Examples.Kissat.Plain
-meta import Lean
-meta import LeanQbe.T.MainCertElab
-meta import LeanQbe.T.Arm64.Targ
-meta import LeanQbe.T.Examples.Kissat.Plain
-meta import LeanQbe.T.MainHints
+public import LeanQbe.T.Arm64.KissatPlainOracle
+
+/-!
+# AAPCS64 Arm64 Exported Stack-Bound Prefix Table for `plainFns`
+
+Aliases `plainAllExt : List (SigEntry × Nat)` onto `KissatPlainOracle.allExt` across all `59`
+functions in `plainFns`, preserving downstream slices with zero `MainHints` or `Spill` imports.
+-/
 
 set_option autoImplicit false
 
@@ -15,8 +16,14 @@ public section
 
 namespace LeanQbe.T.Arm64.KissatPlainBounds
 
-open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Examples.Kissat.Plain
+open LeanQbe.T
 
-eval_prefix_ext! plainAllExt armTarget armLegalTarget plainFns (prefixDef := plainExtPrefix)
+/-- Pre-verified callee accumulator `(sig, stackBound)` covering all `59` `plainFns` on Arm64. -/
+@[expose] def plainAllExt : List (SigEntry × Nat) :=
+  KissatPlainOracle.allExt
+
+/-- Pre-verified callee accumulator `(sig, stackBound)` covering `plainFns.take k`. -/
+@[expose] def plainExtPrefix (k : Nat) : List (SigEntry × Nat) :=
+  plainAllExt.drop (59 - k)
 
 end LeanQbe.T.Arm64.KissatPlainBounds

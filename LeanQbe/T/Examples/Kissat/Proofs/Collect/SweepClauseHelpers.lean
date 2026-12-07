@@ -10,8 +10,10 @@ public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.Deps
-public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
+public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Witness
 public import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 
 /-!
@@ -38,6 +40,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Backtrack
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Spec.Collect
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Watch
 

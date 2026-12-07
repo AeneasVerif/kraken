@@ -323,6 +323,100 @@ theorem thm_uf_bailout (f : BitVec 32 → BitVec 32) (x y : BitVec 32)
     (h : x ^^^ y = 0#32) : f x = f y := by
   bv_cut_qbe +uf
 
+/-! ## 6b. Mechanism C (`T2b`): `Bool`-Atom Word Reconstruction & Dead `Bool`-Atom Pruning -/
+
+/-- Gate-level 8-bit ripple-carry adder over `Bool` atoms `a0..a7`, `b0..b7`, plus dead `Bool`
+wires `dead0`, `dead1` outside COI, proved against `BitVec.ofBoolListLE` word addition. -/
+theorem thm_bool_atom_rca8_pruned
+    (a0 a1 a2 a3 a4 a5 a6 a7 b0 b1 b2 b3 b4 b5 b6 b7 u0 u1 u2 dead0 dead1 : Bool)
+    (_hd0 : dead0 = (u0 && u1)) (_hd1 : dead1 = (dead0 ^^ u2)) :
+    let s0 := a0 ^^ b0
+    let c1 := a0 && b0
+    let s1 := (a1 ^^ b1) ^^ c1
+    let c2 := (a1 && b1) || ((a1 ^^ b1) && c1)
+    let s2 := (a2 ^^ b2) ^^ c2
+    let c3 := (a2 && b2) || ((a2 ^^ b2) && c2)
+    let s3 := (a3 ^^ b3) ^^ c3
+    let c4 := (a3 && b3) || ((a3 ^^ b3) && c3)
+    let s4 := (a4 ^^ b4) ^^ c4
+    let c5 := (a4 && b4) || ((a4 ^^ b4) && c4)
+    let s5 := (a5 ^^ b5) ^^ c5
+    let c6 := (a5 && b5) || ((a5 ^^ b5) && c5)
+    let s6 := (a6 ^^ b6) ^^ c6
+    let c7 := (a6 && b6) || ((a6 ^^ b6) && c6)
+    let s7 := (a7 ^^ b7) ^^ c7
+    BitVec.ofBoolListLE [s0, s1, s2, s3, s4, s5, s6, s7] =
+      BitVec.ofBoolListLE [a0, a1, a2, a3, a4, a5, a6, a7] +
+        BitVec.ofBoolListLE [b0, b1, b2, b3, b4, b5, b6, b7] := by
+  bv_cut_qbe
+
+/-- 16-bit `Bool`-atom MBA multiplication equivalence (`S6` word-slice recovery: collapses 32
+`Bool` bit atoms into two `BitVec 16` word variables, proves the 16-bit CSA cut, and closes the
+outer multiplication by `rfl`). -/
+theorem thm_bool_atom_mba_mul16
+    (a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15
+     b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 : Bool) :
+    let A := BitVec.ofBoolListLE [a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14,
+      a15]
+    let B := BitVec.ofBoolListLE [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14,
+      b15]
+    let x0 := a0 ^^ b0; let m0 := a0 && b0
+    let x1 := a1 ^^ b1; let m1 := a1 && b1
+    let x2 := a2 ^^ b2; let m2 := a2 && b2
+    let x3 := a3 ^^ b3; let m3 := a3 && b3
+    let x4 := a4 ^^ b4; let m4 := a4 && b4
+    let x5 := a5 ^^ b5; let m5 := a5 && b5
+    let x6 := a6 ^^ b6; let m6 := a6 && b6
+    let x7 := a7 ^^ b7; let m7 := a7 && b7
+    let x8 := a8 ^^ b8; let m8 := a8 && b8
+    let x9 := a9 ^^ b9; let m9 := a9 && b9
+    let x10 := a10 ^^ b10; let m10 := a10 && b10
+    let x11 := a11 ^^ b11; let m11 := a11 && b11
+    let x12 := a12 ^^ b12; let m12 := a12 && b12
+    let x13 := a13 ^^ b13; let m13 := a13 && b13
+    let x14 := a14 ^^ b14; let m14 := a14 && b14
+    let x15 := a15 ^^ b15; let m15 := a15 && b15
+    let xorW := BitVec.ofBoolListLE [x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13,
+      x14, x15]
+    let andW := BitVec.ofBoolListLE [m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13,
+      m14, m15]
+    (xorW + (andW <<< 1#16)) * A = (A + B) * A := by
+  bv_cut_qbe
+
+/-! ## 6c. General Unnamed `k ≤ 4` (`L=4`) Subterm Cuts & `w = 256` 4-Limb Cuts (`T2c`) -/
+
+/-- Unnamed `k ≤ 4` (`L=4`) subterm equivalence (`0` `let`-bindings) inside outer non-ring context.
+-/
+theorem thm_unnamed_l4_subterm_64 (x y z w : BitVec 64) :
+    (((x ^^^ y) + ((x &&& y) <<< 1#64)).rotateLeft 13) ^^^ (z &&& w) =
+      ((x + y).rotateLeft 13) ^^^ (z &&& w) := by
+  bv_cut_qbe
+
+/-- Unnamed complement (`e₁ = ~~~e₂`) subterm cut (`0` `let`-bindings, Mechanism A + `L=4`). -/
+theorem thm_unnamed_complement_cut_64 (x y z : BitVec 64) :
+    ((~~~(x &&& y)).rotateLeft 9) + z = (((~~~x) ||| (~~~y)).rotateLeft 9) + z := by
+  bv_cut_qbe
+
+/-- `L=4` (`w = 256`, `4 × 64`-bit limb) wide carry-save / limb equivalence proved via 4-limb
+`extractLsb'` decomposition (`NormalizeRules.eq_of_extractLsb'_four`). -/
+theorem thm_limb4_wide_256 (a b c : BitVec 256) :
+    let loA := BitVec.extractLsb' 0 64 a
+    let m1A := BitVec.extractLsb' 64 64 a
+    let m2A := BitVec.extractLsb' 128 64 a
+    let hiA := BitVec.extractLsb' 192 64 a
+    let loB := BitVec.extractLsb' 0 64 b
+    let m1B := BitVec.extractLsb' 64 64 b
+    let m2B := BitVec.extractLsb' 128 64 b
+    let hiB := BitVec.extractLsb' 192 64 b
+    let packL :=
+      ((hiA ^^^ hiB) + ((hiA &&& hiB) <<< 1#64)) ++
+      (((m2A ^^^ m2B) + ((m2A &&& m2B) <<< 1#64)) ++
+       (((m1A ^^^ m1B) + ((m1A &&& m1B) <<< 1#64)) ++
+        ((loA ^^^ loB) + ((loA &&& loB) <<< 1#64))))
+    let packR := (hiA + hiB) ++ ((m2A + m2B) ++ ((m1A + m1B) ++ (loA + loB)))
+    (packL ^^^ c) = (packR ^^^ c) := by
+  bv_cut_qbe
+
 /-! ## 7. Programmatic Axiom, Timing, False-Cut, and Buggy-ARX CEX Verification -/
 
 private def mkArxGoalExpr (n : Nat) (injectBug : Bool) : MetaM Expr := do
@@ -375,13 +469,18 @@ private def runCutTestCore : CoreM Unit := do
     assertZeroSolverAxioms thm
 
   -- 2. Zero custom axioms across every declaration in `BvDecideQbe.NormalizeRules`
-  for nm in NormalizeRules.normalizeRuleNames ++ NormalizeRules.shiftLeftToMulRuleNames do
+  for nm in NormalizeRules.normalizeRuleNames ++ NormalizeRules.shiftLeftToMulRuleNames ++
+      #[``NormalizeRules.getLsbD_ofBoolListLE_eq, ``NormalizeRules.nat_le_of_ble_true,
+        ``NormalizeRules.eq_of_extractLsb'_four] do
     assertZeroSolverAxioms nm
 
   -- 3. Soundness audit on all cut-discharged theorems (only std3 + per-goal bv_solve.ax)
   for thm in [``thm_arx_r16_hyps, ``thm_arx_r16_let, ``thm_explicit_cut_compound,
               ``thm_explicit_cut_multi, ``thm_side_cond_direct, ``thm_side_cond_transitive,
-              ``thm_side_cond_indirect_fallback, ``thm_misleading_names, ``thm_uf_bailout] do
+              ``thm_side_cond_indirect_fallback, ``thm_misleading_names, ``thm_uf_bailout,
+              ``thm_bool_atom_rca8_pruned, ``thm_bool_atom_mba_mul16,
+              ``thm_unnamed_l4_subterm_64, ``thm_unnamed_complement_cut_64,
+              ``thm_limb4_wide_256] do
     assertOnlyAllowedAxioms thm
 
   MetaM.run' do

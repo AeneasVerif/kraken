@@ -1,10 +1,10 @@
 module
 
-public import LeanQbe.T.MainCertProof
+public import LeanQbe.T.MainCertSeg
 public import LeanQbe.T.Amd64.BenchAbi
 public import LeanQbe.T.Examples.BenchmarkCertKit
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertElab
 meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbe.T.Examples.LratBytes
 meta import LeanQbe.T.MainHints
@@ -24,8 +24,8 @@ open LeanQbe.T LeanQbe.T.Examples.LratBytes LeanQbe.T.BenchmarkCertKit
 open LeanQbe.T.Examples.BenchmarkCertKit LeanQbe.T.Amd64 Kraken
 
 open scoped LeanQbe.T in
-compile_linked_chunks! lratCert
-  x64Target x64Layout x64LegalTarget x64LabelClean lratBytesModule 1
+linked_seg_cert! lratCert
+  x64Target x64Layout x64LegalTarget x64LabelClean lratBytesModule (hints := live) (chunkSize := 1)
 
 /-- Concatenated register-allocation hints across all chunks of `lratCert`. -/
 @[expose] noncomputable def lratBytesHints : List x64Target.toIsa.Hints :=

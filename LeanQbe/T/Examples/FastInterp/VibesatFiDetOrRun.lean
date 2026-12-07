@@ -388,7 +388,7 @@ private theorem vibesat_guest_wasmExtern_fnSpec_orRun {T : Target} [PostPairOk T
     {lt : LegalTarget} {maxBG guestBound : Nat}
     {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
     {hcl : Rega.LabelClean T.toIsa} {L : TargetLayout T}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm)) (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
     (hmem : wm.memory.isSome = true)
@@ -500,7 +500,7 @@ private theorem vibesat_guest_wasmExtern_fnSpec_orRun {T : Target} [PostPairOk T
   refine Target.FnSpec.of_spec T hlo_bnd ?_
   intro xs m Q X hdisj_spec
   rcases hdisj_spec with hExt | hRun
-  · have hSemLe := vibesat_wasmSandboxEnv_le_semChunks hv guestCert.chunks [] botEnv hacyc
+  · have hSemLe := vibesat_wasmSandboxEnv_le_semChunks hv haux guestCert.chunks [] botEnv hacyc
       guestCert.callsCheck (fun f hf => hsub' f (guestCert.fns_eq ▸ hf))
       (fun _ _ _ _ _ _ _ _ ⟨hm, _⟩ => nomatch hm)
     have hws := vibesat_wasmSandboxEnv_satisfies_extern wm hwf hnm hmem hty hExt
@@ -515,7 +515,7 @@ private theorem vibesat_guest_wasmExtern_fnSpec_orRun {T : Target} [PostPairOk T
   · rcases hRun with ⟨fnBody, fuel, res, hlook, hrun, hne, hok⟩
     obtain ⟨gn, hgn, hgn_nm, hgn_as, hgn_rs, _⟩ := lookupFn_some hlook
     have hFull := vibesatFullModuleOk (topoMod := topoModClean topoMod)
-      hv hsub' hAcycClean rfl rfl hwf hnm hmem hty hfEntry hnd
+      hv haux hsub' hAcycClean rfl rfl hwf hnm hmem hty hfEntry hnd
     have hRun0 : runEnv (vibesatLinkedMod (topoModClean topoMod)) "vibesat_wasm_xorgauss"
         [i64, i64, i32, i32, i32] [i32, i64, i32] xs m Q (fun _ _ _ _ => False) := by
       cases gn with | mk gn_nm gn_as gn_rs gn_body =>
@@ -577,7 +577,7 @@ public theorem vibesat_linked_solve_bytes_fnSpec_orRun {T : Target} [PostPairOk 
     {L : TargetLayout T} {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa}
     {maxBG maxBH guestBound : Nat} {cfg : WNormConfig} {bs : ByteArray}
     {wm : WModule} {qm topoMod : Module}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm)) (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
     (hmem : wm.memory.isSome = true)
@@ -619,9 +619,9 @@ public theorem vibesat_linked_solve_bytes_fnSpec_orRun {T : Target} [PostPairOk 
       rw [vibesatHostInlMod_names_eq]; exact hmh
     exact hdisj nm hmg hmh'
   have hFull := vibesatFullModuleOk (topoMod := topoModClean topoMod)
-    hv hsub' hAcycClean rfl rfl hwf hnm hmem hty hfEntry hnd
-  have hguest := vibesat_guest_wasmExtern_fnSpec_orRun hdec hsub hwf hnm hmem hty hfEntry hdisj
-    hops_g guestCert hacyc hble hmax h32 h64 h k_g hc_g hu
+    hv haux hsub' hAcycClean rfl rfl hwf hnm hmem hty hfEntry hnd
+  have hguest := vibesat_guest_wasmExtern_fnSpec_orRun hdec haux hsub hwf hnm hmem hty hfEntry
+    hdisj hops_g guestCert hacyc hble hmax h32 h64 h k_g hc_g hu
   have hlegWasm := legalSig_vibesatWasmExt lt h32 h64
   have hlegSolve := legalSig_solve_bytes lt h64
   have hModOkOr := vibesatHostModule_ok_orRun hsub' hnd hops_g

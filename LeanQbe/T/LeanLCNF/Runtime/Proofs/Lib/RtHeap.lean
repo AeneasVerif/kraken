@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.RtState
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtAccessors
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.C0HeadStep
@@ -96,34 +97,31 @@ public theorem bv_ofNat_div8 {n : Nat} (h : n < 2 ^ 64) :
 public theorem bump_cur_nz {cur endp : BitVec 64} {bytes : Nat}
     (hcur : cur ≠ 0#64) (hle : cur.toNat ≤ endp.toNat) (hbytes : bytes ≤ endp.toNat - cur.toNat) :
     cur + BitVec.ofNat 64 bytes ≠ 0#64 := by
-  have := endp.isLt; c0_bv_omega
+  have := endp.isLt; bv_omega
 
 public theorem bump_cur_align {cur endp : BitVec 64} {bytes : Nat}
     (hal : cur.toNat % 8 = 0) (hle : cur.toNat ≤ endp.toNat)
     (hbytes : bytes ≤ endp.toNat - cur.toNat) (hmod : bytes % 8 = 0) :
     (cur + BitVec.ofNat 64 bytes).toNat % 8 = 0 := by
-  have hlt : cur.toNat + bytes < 2 ^ 64 := by have := endp.isLt; omega
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : bytes < 2 ^ 64),
-    Nat.mod_eq_of_lt hlt]
-  omega
+  have := hle; have := hbytes; have := endp.isLt; bv_omega
 
 public theorem bump_curLeEnd {cur sEnd : BitVec 64} {bytes : Nat}
     (hle : cur.toNat ≤ sEnd.toNat) (hmax : bytes < rtMaxObjBytes)
     (hrem : bytes ≤ sEnd.toNat - cur.toNat) :
     (cur + BitVec.ofNat 64 bytes).toNat ≤ sEnd.toNat := by
-  unfold rtMaxObjBytes at hmax; have := sEnd.isLt; c0_bv_omega
+  unfold rtMaxObjBytes at hmax; have := sEnd.isLt; bv_omega
 
 public theorem bump_rem_eq {cur sEnd : BitVec 64} {bytes : Nat}
     (hle : cur.toNat ≤ sEnd.toNat) (hmax : bytes < rtMaxObjBytes)
     (hrem : bytes ≤ sEnd.toNat - cur.toNat) :
     sEnd.toNat - (cur + BitVec.ofNat 64 bytes).toNat = sEnd.toNat - cur.toNat - bytes := by
-  unfold rtMaxObjBytes at hmax; have := sEnd.isLt; c0_bv_omega
+  unfold rtMaxObjBytes at hmax; have := sEnd.isLt; bv_omega
 
 public theorem rem_of_not_gt {cur sEnd : BitVec 64} {bytes : Nat}
     (hle : cur.toNat ≤ sEnd.toNat) (hmax : bytes < rtMaxObjBytes)
     (hnot : ¬ BitVec.toNat (sEnd - cur) < (BitVec.ofNat 64 bytes).toNat) :
     bytes ≤ sEnd.toNat - cur.toNat := by
-  unfold rtMaxObjBytes at hmax; c0_bv_omega
+  unfold rtMaxObjBytes at hmax; bv_omega
 
 public theorem bv64_tag_eq
     (hdr : BitVec 64) {t : Nat} (_ht : t < 256) (h : (hdr >>> 56).toNat = t) :
@@ -156,10 +154,10 @@ public theorem bv64_natTag_ne
   have := congrArg BitVec.toNat heq; simpa [Nat.mod_eq_of_lt (by omega : t < 2 ^ 64)] using this
 
 public theorem bv64_mul8_comm (n : Nat) : BitVec.ofNat 64 n * 8#64 = BitVec.ofNat 64 (8 * n) := by
-  apply BitVec.eq_of_toNat_eq; simp [Nat.mul_comm]
+  bv_omega
 
 public theorem bv64_8_mul (n : Nat) : 8#64 * BitVec.ofNat 64 n = BitVec.ofNat 64 (8 * n) := by
-  apply BitVec.eq_of_toNat_eq; simp
+  bv_omega
 
 public theorem list_getD_set_self {α : Type} (xs : List α) {i : Nat} (v d : α)
     (hi : i < xs.length) : (xs.set i v).getD i d = v := by
@@ -206,10 +204,8 @@ public theorem cloMetaWord_nfix (a n : Nat) (ha : a < 65536) (hn : n < 65536) :
     simp [hi, hn0]
 
 public theorem preservesMeta_trans {a b c : RtC0State}
-    (h1 : b.PreservesMeta a) (h2 : c.PreservesMeta b) : c.PreservesMeta a := by
-  rcases h1 with ⟨h11, h12, h13, h14, h15, h16, h17, h18, h19⟩
-  rcases h2 with ⟨h21, h22, h23, h24, h25, h26, h27, h28, h29⟩
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> simp_all
+    (h1 : b.PreservesMeta a) (h2 : c.PreservesMeta b) : c.PreservesMeta a :=
+  Lib.preservesMeta_trans h1 h2
 
 /-! ### `LcnfObj`, `lcnfHeap`, `SameNonRc`, Worklist, and DFS Helpers -/
 
@@ -296,7 +292,7 @@ public theorem lcnfObjHeader_add1 (o : LcnfObj)
       BitVec.ofNat 64 (o.rc + 1#32).toNat + (o.withRc 0#32).header := by
     simpa [LcnfObj.withRc] using obj_header_eq_add (o.withRc (o.rc + 1#32)) hcs hoth ht
   have hrc1 : BitVec.ofNat 64 (o.rc + 1#32).toNat = BitVec.ofNat 64 o.rc.toNat + 1#64 := by
-    apply BitVec.eq_of_toNat_eq; simp
+    bv_omega
   rw [obj_header_eq_add o hcs hoth ht, hw1, hrc1]; ac_rfl
 
 public theorem lcnfObjHeader_sub1 (o : LcnfObj)
@@ -310,7 +306,7 @@ public theorem lcnfObjHeader_sub1 (o : LcnfObj)
     dsimp only [LcnfObj.withRc]
     exact obj_header_eq_add (o.withRc (o.rc - 1#32)) hcs hoth ht
   have hrc1 : BitVec.ofNat 64 (o.rc - 1#32).toNat = BitVec.ofNat 64 o.rc.toNat - 1#64 := by
-    c0_bv_omega
+    bv_omega
   rw [obj_header_eq_add o hcs hoth ht, hw1, hrc1]; bv_omega
 
 public theorem lcnfObjHeader_sub1_wf (o : LcnfObj) (hw : o.Wf) (hgt : 1 < o.rc.toNat) :
@@ -366,14 +362,8 @@ public theorem SameNonRc.refl (a : LcnfObj) : SameNonRc a a :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 public theorem SameNonRc.trans {a b c : LcnfObj} (h1 : SameNonRc a b) (h2 : SameNonRc b c) :
-    SameNonRc a c :=
-  ⟨h2.1.trans h1.1, h2.2.1.trans h1.2.1, h2.2.2.1.trans h1.2.2.1,
-   h2.2.2.2.1.trans h1.2.2.2.1, h2.2.2.2.2.1.trans h1.2.2.2.2.1,
-   h2.2.2.2.2.2.1.trans h1.2.2.2.2.2.1, h2.2.2.2.2.2.2.1.trans h1.2.2.2.2.2.2.1,
-   h2.2.2.2.2.2.2.2.1.trans h1.2.2.2.2.2.2.2.1, h2.2.2.2.2.2.2.2.2.1.trans h1.2.2.2.2.2.2.2.2.1,
-   h2.2.2.2.2.2.2.2.2.2.1.trans h1.2.2.2.2.2.2.2.2.2.1,
-   h2.2.2.2.2.2.2.2.2.2.2.1.trans h1.2.2.2.2.2.2.2.2.2.2.1,
-   h2.2.2.2.2.2.2.2.2.2.2.2.trans h1.2.2.2.2.2.2.2.2.2.2.2⟩
+    SameNonRc a c := by
+  simp only [SameNonRc] at h1 h2 ⊢; grind
 
 public theorem SameNonRc.withRc_r {a b : LcnfObj} (h : SameNonRc a b) (_rc' : BitVec 32) :
     SameNonRc a (b.withRc _rc') := h

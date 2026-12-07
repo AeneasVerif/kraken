@@ -7,8 +7,9 @@
 #                            [--dry-run] [--] [<lake build targets...>]
 #
 # Defaults:
-#   -j 1              Lake concurrency / worker thread limit (LEAN_NUM_THREADS=1)
-#   -m 18G            systemd MemoryMax bound
+#   -j auto           Adaptive Lake concurrency from idle cores & MemAvailable (>=32G free);
+#                     explicit `-j N` is always respected
+#   -m 18G            systemd MemoryMax bound (scales up to 64G when -j auto and -m unset)
 #   -t 600            Execution timeout in seconds
 #   --threads <N>     Alias for -j / --jobs (LEAN_NUM_THREADS)
 #   --wfail           Fail on warnings (lake build --wfail ON by default)
@@ -25,9 +26,9 @@ usage() {
 Usage: scripts/build_bounded.sh [OPTIONS] [--] [<lake build targets...>]
 
 Options:
-  -j, --jobs <N>       Lake build concurrency / thread cap (LEAN_NUM_THREADS, default: 1)
-  --threads <N>        Alias for -j / --jobs (LEAN_NUM_THREADS)
-  -m, --mem <SIZE>     systemd MemoryMax bound (default: 18G)
+  -j, --jobs <N|auto>  Lake build concurrency / thread cap (LEAN_NUM_THREADS, default: auto)
+  --threads <N|auto>   Alias for -j / --jobs (LEAN_NUM_THREADS)
+  -m, --mem <SIZE>     systemd MemoryMax bound (default: 18G; scales with -j auto when unset)
   -t, --timeout <SEC>  Timeout in seconds (default: 600)
   --allow-broad        Allow umbrella targets (LeanQbe, LeanQbeAmd64, LeanQbeArm64,
                        LeanQbeTest, LeanQbeBootstrap0*) or empty targets
@@ -41,8 +42,10 @@ EOF
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-JOBS="1"
+JOBS="auto"
+USER_JOBS=0
 MEM="18G"
+USER_MEM=0
 TIMEOUT="600"
 ALLOW_BROAD=0
 WFAIL=1
@@ -53,39 +56,39 @@ while [ $# -gt 0 ]; do
   case "$1" in
     -j)
       [ $# -ge 2 ] && [ -n "$2" ] || { echo "build_bounded.sh: error: -j requires a non-empty argument" >&2; exit 2; }
-      JOBS="$2"; shift 2 ;;
+      JOBS="$2"; USER_JOBS=1; shift 2 ;;
     -j*)
       val="${1#-j}"
       [ -n "$val" ] || { echo "build_bounded.sh: error: -j requires a non-empty argument" >&2; exit 2; }
-      JOBS="$val"; shift ;;
+      JOBS="$val"; USER_JOBS=1; shift ;;
     --jobs)
       [ $# -ge 2 ] && [ -n "$2" ] || { echo "build_bounded.sh: error: --jobs requires a non-empty argument" >&2; exit 2; }
-      JOBS="$2"; shift 2 ;;
+      JOBS="$2"; USER_JOBS=1; shift 2 ;;
     --jobs=*)
       val="${1#--jobs=}"
       [ -n "$val" ] || { echo "build_bounded.sh: error: --jobs requires a non-empty argument" >&2; exit 2; }
-      JOBS="$val"; shift ;;
+      JOBS="$val"; USER_JOBS=1; shift ;;
     --threads)
       [ $# -ge 2 ] && [ -n "$2" ] || { echo "build_bounded.sh: error: --threads requires a non-empty argument" >&2; exit 2; }
-      JOBS="$2"; shift 2 ;;
+      JOBS="$2"; USER_JOBS=1; shift 2 ;;
     --threads=*)
       val="${1#--threads=}"
       [ -n "$val" ] || { echo "build_bounded.sh: error: --threads requires a non-empty argument" >&2; exit 2; }
-      JOBS="$val"; shift ;;
+      JOBS="$val"; USER_JOBS=1; shift ;;
     -m)
       [ $# -ge 2 ] && [ -n "$2" ] || { echo "build_bounded.sh: error: -m requires a non-empty argument" >&2; exit 2; }
-      MEM="$2"; shift 2 ;;
+      MEM="$2"; USER_MEM=1; shift 2 ;;
     -m*)
       val="${1#-m}"
       [ -n "$val" ] || { echo "build_bounded.sh: error: -m requires a non-empty argument" >&2; exit 2; }
-      MEM="$val"; shift ;;
+      MEM="$val"; USER_MEM=1; shift ;;
     --mem)
       [ $# -ge 2 ] && [ -n "$2" ] || { echo "build_bounded.sh: error: --mem requires a non-empty argument" >&2; exit 2; }
-      MEM="$2"; shift 2 ;;
+      MEM="$2"; USER_MEM=1; shift 2 ;;
     --mem=*)
       val="${1#--mem=}"
       [ -n "$val" ] || { echo "build_bounded.sh: error: --mem requires a non-empty argument" >&2; exit 2; }
-      MEM="$val"; shift ;;
+      MEM="$val"; USER_MEM=1; shift ;;
     -t)
       [ $# -ge 2 ] && [ -n "$2" ] || { echo "build_bounded.sh: error: -t requires a non-empty argument" >&2; exit 2; }
       TIMEOUT="$2"; shift 2 ;;
@@ -155,26 +158,44 @@ if [ "$ALLOW_BROAD" -eq 0 ]; then
   done
 fi
 
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/common.sh
+source "$ROOT/scripts/common.sh"
+leanqbe_export_lake_cache "$ROOT"
+
+if [ "$JOBS" != "auto" ] && ! [[ "$JOBS" =~ ^[1-9][0-9]*$ ]]; then
+  echo "build_bounded.sh: error: -j/--jobs must be a positive integer or 'auto', got '$JOBS'" >&2
+  exit 2
+fi
+
+if [ "$JOBS" = "auto" ]; then
+  mem_cap_gib=0
+  if [ "$USER_MEM" -eq 1 ] && [[ "$MEM" =~ ^([0-9]+)[Gg]$ ]]; then
+    mem_cap_gib="${BASH_REMATCH[1]}"
+  fi
+  JOBS="$(leanqbe_adaptive_jobs 16 "$mem_cap_gib")"
+  if [ "$USER_MEM" -eq 0 ]; then
+    MEM="$(leanqbe_adaptive_mem_gib "$JOBS" 18 64)G"
+  fi
+fi
+
 WFAIL_ARGS=()
 if [ "$WFAIL" -eq 1 ]; then
   WFAIL_ARGS=(--wfail)
 fi
 
-cmd=(
-  timeout "$TIMEOUT"
-  systemd-run --user --scope --quiet --slice=leanqbe-builds.slice
-  -p "MemoryMax=$MEM"
-  -p MemorySwapMax=0
-  -p OOMPolicy=kill
-  env
-  LAKE_ARTIFACT_CACHE=true
-  LAKE_RESTORE_ARTIFACTS=true
-  "LEAN_NUM_THREADS=$JOBS"
-  lake
-  build
-  "${WFAIL_ARGS[@]}"
+cgroup_cmd=()
+build_cgroup_cmd cgroup_cmd "$MEM" "" leanqbe-builds.slice -- \
+  env \
+  LAKE_ARTIFACT_CACHE=true \
+  LAKE_RESTORE_ARTIFACTS=true \
+  "LEAN_NUM_THREADS=$JOBS" \
+  lake \
+  build \
+  "${WFAIL_ARGS[@]}" \
   "${TARGETS[@]}"
-)
+
+cmd=(timeout "$TIMEOUT" "${cgroup_cmd[@]}")
 
 if [ "$DRY_RUN" -eq 1 ]; then
   printf '%q' "${cmd[0]}"
@@ -184,5 +205,8 @@ if [ "$DRY_RUN" -eq 1 ]; then
   printf '\n'
   exit 0
 fi
+
+leanqbe_configure_build_slice leanqbe-builds.slice
+leanqbe_maybe_singleflight "$ROOT" "$JOBS" "$MEM" "$TIMEOUT" "$WFAIL" -- "${TARGETS[@]}"
 
 exec "${cmd[@]}"

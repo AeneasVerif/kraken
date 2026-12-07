@@ -15,9 +15,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.FwdSubsumeHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.CongTopHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
 
@@ -43,7 +41,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 open Std.Sat
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
@@ -362,7 +360,7 @@ private theorem cg_attach_step_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     · ftactic =>
-        c0_hcall hNext
+        refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hNext
         refine ⟨ha, vsa.arena, ArrSet ha (congAllArrs.filter (· ∉ [.arena])) vsa ⋆ R,
           cg_arenaOk_of_dense hsta.core.bounds har_len, ?_, ?_⟩
         · framecalc using hm_ar
@@ -473,7 +471,8 @@ private theorem cg_attach_step_wp (Γ : Env)
                                     sym =>
                                       fsteps_nogrp
                                       · ftactic =>
-                                          c0_hcall hWatchPush
+                                          refine wp_call_of_spec _ _ ?_
+                                          dsimp only [vals, Arg.val]; apply hWatchPush
                                           have hpk_lt : pk.toNat < sz.toNat := by
                                             rw [hsz_e]; bv_omega
                                           have hpk1 : (pk + 1).toNat = pk.toNat + 1 := by
@@ -1250,7 +1249,7 @@ public theorem cg_flush_defrag_wp (Γ : Env)
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    c0_hcall hDefrag
+                    refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hDefrag
                     have hm_df : (Eq (hf.At hp) ⋆ ArrSet hf watchPushArrs vsf ⋆
                         (ArrSet hf (congAllArrs.filter (· ∉ watchPushArrs)) vsf ⋆ R)) mf := by
                       rw [cg_carve_watchPush] at hmf'; framecalc using hmf'

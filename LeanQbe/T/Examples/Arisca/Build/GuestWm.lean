@@ -114,6 +114,9 @@ theorem guestWm_mem_isSome : guestWm.memory.isSome = true := rfl
 theorem guestWmEntryWf_type :
     ((guestWm.types[guestWmEntryWf.typeIdx]?).getD {}) = ⟨[.i32, .i32, .i32], [.i32]⟩ := rfl
 
+/-- `guestWm` uses zero auxiliary runtime bytes. -/
+theorem guestWm_auxBytes : guestWm.auxBytes = 0 := rfl
+
 /-- `guestWm.funcs` contains `310` functions. -/
 theorem guestWm_funcs_length : guestWm.funcs.length = 310 := by
   t_kernel_rfl

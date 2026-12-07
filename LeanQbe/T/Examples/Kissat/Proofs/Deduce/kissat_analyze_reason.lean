@@ -10,11 +10,9 @@ public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_record_glue_used
 public import LeanQbe.T.Examples.Kissat.Src.Deduce
 public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.AnalyzeReasonHelpers
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc WP Proof of `kissat_analyze_reason` (`Proofs.Deduce.kissat_analyze_reason`)
@@ -28,7 +26,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Deduce
 
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC hiding bv32_setWidth64_toNat
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -37,6 +35,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Tiers
 open LeanQbe.T.Examples.Kissat.Spec.Deduce
 open LeanQbe.T.Examples.Kissat.Src.Deduce
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private theorem bv32_ushr1_toNat (x : BitVec 32) : (x >>> (1 : BitVec 32)).toNat = x.toNat / 2 :=
   bv32_lshr1_toNat x
@@ -697,7 +696,9 @@ private theorem rsn_red_block_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 · sym =>
                     fsteps_nogrp
                     ftactic =>
-                      c0_hcall hRec
+                      apply wp_call_of_spec
+                      dsimp only [LeanQbe.T.vals, Arg.val]
+                      apply hRec
                       refine ⟨h, ext, _, hm6, by framecalc, ?_⟩
                       intro ext1 m1 hm6_1 hi1 hwb1 hm1
                       refine hJ2 ext1 m1 ⟨hm6_1, fun h0 => ⟨hi1, hwb1 h0⟩, ?_⟩
@@ -1475,7 +1476,9 @@ public theorem kissat_analyze_reason_wp (Γ : Env)
         ftactic =>
           rw [arrSet_carve_sub analyzeRsnArrs_nodup anaLitArrs_sub_analyzeRsn
             anaLitArrs_nodup] at hm
-          c0_hcall hLit
+          apply wp_call_of_spec
+          dsimp only [LeanQbe.T.vals, Arg.val]
+          apply hLit
           refine ⟨h, vs, array64 (hp - 2304#64) ext ⋆
             ArrSet h (analyzeRsnArrs.filter (· ∉ anaLitArrs)) vs ⋆ R,
             hal_ok, hcov0, htc_lt1, by framecalc, ?_⟩

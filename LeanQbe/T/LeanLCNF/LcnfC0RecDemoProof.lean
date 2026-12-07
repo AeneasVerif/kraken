@@ -1,9 +1,10 @@
 module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0RecDemo
-public import LeanQbe.T.LeanLCNF.LcnfC0StringsSpec
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 public import LeanQbe.T.MainCertScc
 public import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.Rules
 
@@ -34,9 +35,8 @@ public section
 
 namespace LeanQbe.T.LeanLCNF
 
-open Std Std.ExtHashMap
-open LeanQbe.T
-open LeanQbe.T.C0Step
+open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.C0Step
+open Runtime.Spec Runtime.Spec.Strings
 
 /-! ## 1. Tagged-Scalar `Nat` Helpers & `List Nat` Heap Predicates -/
 
@@ -52,28 +52,14 @@ private theorem boxNat_add_fast {aVal bVal : Nat} (hlt : aVal + bVal < 2 ^ 63) :
     ((boxNat aVal &&& boxNat bVal &&& 1#64) != 0#64) = true ∧
     ((boxNat aVal - 1#64 + boxNat bVal).ult (boxNat bVal)) = false ∧
     (boxNat aVal - 1#64) + boxNat bVal = boxNat (aVal + bVal) := by
-  have ha : (boxNat aVal).toNat = 2 * aVal + 1 := by
-    unfold boxNat; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hb : (boxNat bVal).toNat = 2 * bVal + 1 := by
-    unfold boxNat; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hsub : (boxNat aVal - 1#64).toNat = 2 * aVal := by
-    rw [BitVec.toNat_sub_of_le (by simp [BitVec.le_def, ha])]
-    simp [ha]
-  have hadd : ((boxNat aVal - 1#64) + boxNat bVal).toNat = 2 * (aVal + bVal) + 1 := by
-    rw [BitVec.toNat_add, hsub, hb, Nat.mod_eq_of_lt (by omega)]
-    omega
   have hsumEq : (boxNat aVal - 1#64) + boxNat bVal = boxNat (aVal + bVal) := by
-    apply BitVec.eq_of_toNat_eq
-    rw [hadd, boxNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have ha1 : (boxNat aVal &&& 1#64) = 1#64 := boxNat_and_one (by omega)
-  have hb1 : (boxNat bVal &&& 1#64) = 1#64 := boxNat_and_one (by omega)
+    unfold boxNat; bv_omega
   have hlsb : (boxNat aVal &&& boxNat bVal &&& 1#64) = 1#64 := by
-    rw [BitVec.and_assoc, hb1, ha1]
+    rw [BitVec.and_assoc, boxNat_and_one (by omega), boxNat_and_one (by omega)]
   have hbit : ((boxNat aVal &&& boxNat bVal &&& 1#64) != 0#64) = true := by
     rw [hlsb]; decide
   have hult : ((boxNat aVal - 1#64 + boxNat bVal).ult (boxNat bVal)) = false := by
-    rw [BitVec.ult, decide_eq_false_iff_not, hadd, hb]
-    omega
+    rw [BitVec.ult, decide_eq_false_iff_not]; unfold boxNat; bv_omega
   exact ⟨hbit, hult, hsumEq⟩
 
 /-- Little-endian header bytes of a `List.cons` heap object (`m_rc = 1`, `m_cs_sz = 24`,
@@ -231,16 +217,17 @@ private theorem listSum_step_wp {Γcall : Env} {d : Nat}
   | nil =>
     obtain ⟨rfl, _⟩ := sep_pure_l.mp hm
     c0_let_simp
-    refine wp_join_group (fun tagTup m' => tagTup.1 = 0#64 ∧ m' = m) ?_ ?_
-    · rintro J ⟨tag, ⟨⟩⟩ m' ⟨rfl, rfl⟩
-      rw [Blocks.get.eq_1]
+    fjoin_state (proj := fun tag : BitVec 64 => (tag, ()))
+      (inv := fun tag m' => tag = 0#64 ∧ m' = m)
+    · next tag m' h =>
+      obtain ⟨rfl, rfl⟩ := h
       dsimp only [tagBlk]
       c0_let_simp
       rw [wp_jnz]
       refine ⟨fun _ => ?_, fun h => absurd h (by simp [Arg.val_var])⟩
       rw [wp_ret]
       exact hq
-    · intro J hJ
+    · next J hJ =>
       rw [wp_jnz]
       refine ⟨fun _ => ?_, fun h => absurd h (by simp [Arg.val_var])⟩
       c0_let_simp
@@ -262,10 +249,11 @@ private theorem listSum_step_wp {Γcall : Env} {d : Nat}
     have hrestBit : ((boxNat (RecDemo.listSum rest) &&& 1#64) != 0#64) = true := by
       rw [boxNat_and_one hsumRest]; decide
     c0_let_simp
-    refine wp_join_group (fun tagTup m' => tagTup.1 = 1#64 ∧ m' = m) ?_ ?_
-    · rintro J ⟨tag, ⟨⟩⟩ m' ⟨rfl, hm'⟩
+    fjoin_state (proj := fun tag : BitVec 64 => (tag, ()))
+      (inv := fun tag m' => tag = 1#64 ∧ m' = m)
+    · next tag m' h =>
+      obtain ⟨rfl, hm'⟩ := h
       subst m'
-      rw [Blocks.get.eq_1]
       dsimp only [tagBlk]
       c0_let_simp
       rw [wp_jnz]
@@ -283,24 +271,24 @@ private theorem listSum_step_wp {Γcall : Env} {d : Nat}
       subst m''
       obtain rfl : rVal = boxNat (RecDemo.listSum rest) := (Prod.ext_iff.mp hrEq).1
       c0_let_simp
-      refine wp_join_group
-        (fun sumTup m''' => sumTup.1 = boxNat (x + RecDemo.listSum rest) ∧ m''' = m) ?_ ?_
-      · rintro Jsum ⟨sVal, ⟨⟩⟩ m''' ⟨rfl, hm'''⟩
+      fjoin_state (proj := fun s : BitVec 64 => (s, ()))
+        (inv := fun s m''' => s = boxNat (x + RecDemo.listSum rest) ∧ m''' = m)
+      · next s m''' h =>
+        obtain ⟨rfl, hm'''⟩ := h
         subst m'''
-        rw [Blocks.get.eq_1]
         dsimp only [sumBlk]
         c0_let_simp
-        refine wp_join_group (fun _ m4 => m4 = m) ?_ ?_
-        · rintro Jret ⟨⟩ m4 hm4
+        fjoin0 (fun (m4 : Mem 64) => m4 = m)
+        · next m4 hm4 =>
           subst m4
-          rw [Blocks.get.eq_1, wp_ret]
+          rw [wp_ret]
           exact hq
-        · intro Jret hJret
+        · next Jret hJret =>
           rw [wp_jnz]
           refine ⟨fun _ => ?_, fun h => absurd h (by simp [Arg.val_var, hrestBit])⟩
           rw [wp_jump]
-          exact hJret () m rfl
-      · intro Jsum hJsum
+          exact hJret m rfl
+      · next Jsum hJsum =>
         rw [wp_jnz]
         refine ⟨fun _ => ?_, fun h => absurd h (by simp [Arg.val_var, hfastBit])⟩
         c0_let_simp
@@ -308,13 +296,13 @@ private theorem listSum_step_wp {Γcall : Env} {d : Nat}
         refine ⟨fun h => absurd h (by simp [Arg.val_var, hfastUlt]), fun _ => ?_⟩
         rw [wp_jump]
         exact hJsum _ m ⟨hfastEq, rfl⟩
-    · intro J hJ
+    · next J hJ =>
       rw [wp_jnz]
       refine ⟨fun h => absurd h (by simp [Arg.val_var, hp0]), fun _ => ?_⟩
       c0_let_simp
       refine wp_load_of (v := 1#8) (by simpa [Arg.val_var] using hldTag) ?_
       c0_let_simp
-      exact hJ (1#64, ()) m ⟨rfl, rfl⟩
+      exact hJ 1#64 m ⟨rfl, rfl⟩
 
 /-- Budget-indexed `BudgetEnv.semScc` soundness for `RecDemo.listSum` at any depth `d` and
 stack budget `sb ≥ 256 + 32 * d`, proved via `BudgetEnv.lfp_wf_mkSccOp`. -/

@@ -2,7 +2,8 @@ module
 
 public import LeanQbe.Claims.Core.WasmSfi
 public import LeanQbe.T.Amd64.TargLemmas
-public import LeanQbe.T.MainCertElab
+public import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.Claims.Core.WasmSfi
 meta import LeanQbe.T.Amd64.TargLemmas
 meta import Kraken.X64.Syntax
@@ -14,7 +15,7 @@ meta import LeanQbe.T.MainHints
 ## Plain-English Claim
 Compiles the multi-function validated WebAssembly guest `wasmAuditMod` (`mix32`, `write_hash`,
 `sum_mix`) across 3 linked chunks (`chunkSize := 1`) onto SysV x86-64 (`x64Target`) via
-`compile_linked_chunks!` and proves closed arbitrary-`Host` Kraken x86-64
+`linked_seg_cert!` and proves closed arbitrary-`Host` Kraken x86-64
 `Eventually (step1 Host.exe)` memory-safety and host-isolation theorems (`0` residual program
 hypotheses, `0` `LeanQbeTest` imports, `≤ std3` axioms):
 1. `x64_wasm_fnspec` & `x64_wasm_host`: Whole-module `x64Target.FnSpec` for all 3 lowered
@@ -64,8 +65,9 @@ end KeyDefinitions
 
 /-! ## 1. Multi-Chunk SysV x86-64 Compilation Certificate (`wasmAuditMod`) -/
 
-compile_linked_chunks! x64WasmCert
-  x64Target x64Layout x64LegalTarget x64LabelClean wasmQbeMod 1
+open scoped LeanQbe.T in
+linked_seg_cert! x64WasmCert
+  x64Target x64Layout x64LegalTarget x64LabelClean wasmQbeMod (hints := live) (chunkSize := 1)
 
 /-- Certificate links 3 chunks (one per guest function: `mix32`, `write_hash`, `sum_mix`). -/
 theorem x64WasmCert_chunks : x64WasmCert.numChunks = 3 := rfl
@@ -87,7 +89,7 @@ theorem x64_wasm_fnspec [hh : Host] (k₀ : Nat)
     x64Target.Defined hh f.name ∧
       x64Target.FnSpec hh f.name (WasmSandboxEnvAny wasmAuditMod f.name f.as f.rs)
         (x64WasmCert.bound f.name) 0 :=
-  wasm_fnSpec_noExit x64WasmCert wasmAuditMod_valid wasmQbeMod_acyclic x64_wasm_legalSig
+  wasm_fnSpec_noExit x64WasmCert wasmAuditMod_valid rfl wasmQbeMod_acyclic x64_wasm_legalSig
     hh k₀ hc hu hf
 
 /-- Closed linked-host `FnSpec` for `sum_mix` on `x64WasmCert.host`. -/
@@ -134,7 +136,7 @@ theorem x64_wasm_sum_safe [hh : Host] (k₀ : Nat)
       ⟨s, Labels.label "sum_mix"⟩ :=
   wasm_of_returns_ret1_i32 (T := x64Target) rfl
     (x64_of_returns
-      (wasm_fnSpec_wf x64WasmCert wasmAuditMod_valid wasmQbeMod_acyclic x64_wasm_legalSig
+      (wasm_fnSpec_wf x64WasmCert wasmAuditMod_valid rfl wasmQbeMod_acyclic x64_wasm_legalSig
         hh k₀ hc hu (wf := fnSumMix) (by simp [wasmAuditMod]) rfl rfl)
       (wasm_sandbox_spec rfl (by simp [wasmAuditMod]) rfl rfl
         vmCtx memBase memLen memCap fuel (ptr, len, ()) hm₀)
@@ -174,7 +176,7 @@ theorem x64_wasm_write_safe [hh : Host] (k₀ : Nat)
       ⟨s, Labels.label "write_hash"⟩ :=
   wasm_of_returns_ret1_i32 (T := x64Target) rfl
     (x64_of_returns
-      (wasm_fnSpec_wf x64WasmCert wasmAuditMod_valid wasmQbeMod_acyclic x64_wasm_legalSig
+      (wasm_fnSpec_wf x64WasmCert wasmAuditMod_valid rfl wasmQbeMod_acyclic x64_wasm_legalSig
         hh k₀ hc hu (wf := fnWriteHash) (by simp [wasmAuditMod]) rfl rfl)
       (wasm_sandbox_spec rfl (by simp [wasmAuditMod]) rfl rfl
         vmCtx memBase memLen memCap fuel (ptr, word, ()) hm₀)

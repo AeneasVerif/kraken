@@ -8,6 +8,7 @@ public import LeanQbe.T.Module
 public import LeanQbe.T.ModuleLink
 public import LeanQbe.T.Examples.Cec.KissatLink
 public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.Full
+import LeanQbe.T.Examples.Cec.PlanLinkHelpers
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.C0StepRules
 
@@ -37,6 +38,7 @@ open LeanQbe.T.Examples.Cec.Spec
 open LeanQbe.T.Examples.Cec.Spec.Driver
 open LeanQbe.T.Examples.Cec.Proofs.Full (cecCheckBytesFn)
 open LeanQbe.T.Examples.Cec.KissatLink
+open LeanQbe.T.Examples.Cec.PlanLinkHelpers
 open LeanQbe.T.Examples.Cec.FrontDoor.Src.Module
 open LeanQbe.T.Examples.Cec.FrontDoor.Src.StepMiter
 open LeanQbe.T.Examples.Cec.FrontDoor.Spec
@@ -55,20 +57,12 @@ open LeanQbe.T.Examples.Kissat.Build.Inl.Full
 @[expose] public def cecFrontDoorLinkedEnv : Env :=
   Env.linkUnion cecPlanLinkedMod cecPlanLinkedEnv cecFrontDoorPairModule fdPairEnv
 
-/-- `cecFrontDoorLinkedMod` contains exactly `576` functions (`556` base + `20` front-door). -/
+/-- `cecFrontDoorLinkedMod` contains exactly `540` functions (`520` base + `20` front-door). -/
 public theorem cecFrontDoorLinkedMod_fns_length :
-    cecFrontDoorLinkedMod.fns.length = 576 := by
-  have hInlLen : (kissatModule.inlinePlan fullPlan).fns.length = kissatModule.fns.length := by
-    have hs := congrArg List.length (Module.inlinePlan_sigs kissatModule fullPlan)
-    simp only [Module.sigs, Module.inlinePlan, kissatModule, List.map_nil, List.append_nil,
-      List.length_map] at hs
-    exact hs
-  have hK : kissatModule.fns.length = 454 := by t_kernel_rfl
-  have hB : LeanQbe.T.Examples.Bitblast.Src.Split.bbCoreModule.fns.length = 63 := rfl
-  have hC : LeanQbe.T.Examples.Cec.Src.Module.cecCoreModule.fns.length = 39 := rfl
+    cecFrontDoorLinkedMod.fns.length = 540 := by
   have hF : cecFrontDoorPairModule.fns.length = 20 := rfl
-  simp only [cecFrontDoorLinkedMod, cecPlanLinkedMod, cecLinkedModOf, cecKbCoreModOf,
-    Module.link, List.length_append, hInlLen, hK, hB, hC, hF]
+  simp only [cecFrontDoorLinkedMod, Module.link, List.length_append,
+    cecPlanLinkedMod_fns_length, hF]
 
 /-- `cecFrontDoorLinkedMod` is closed (`externs = []`). -/
 public theorem cecFrontDoorLinkedMod_noExterns :
@@ -78,70 +72,19 @@ public theorem cecFrontDoorLinkedMod_noExterns :
 public theorem cecFrontDoorLinkedMod_noExits :
     cecFrontDoorLinkedMod.exits = [] := rfl
 
-/-! ## 2. Name Disjointness & Extern Refinement -/
-
-private theorem ofTable_elim_nodup {tbl : List SpecEntry} {e : SpecEntry}
-    (he : e ∈ tbl) (hnd : (tbl.map SpecEntry.name).Nodup)
-    {xs : Tup Val e.as} {m : Mem 64} {Q : Post e.rs} {X : XPost}
-    (h : Env.ofTable tbl e.name e.as e.rs xs m Q X) : e.eff xs m Q X := by
-  induction tbl with
-  | nil => nomatch he
-  | cons a rest ih =>
-    rw [List.map_cons, List.nodup_cons] at hnd
-    rcases List.mem_cons.mp he with rfl | hmem
-    · rcases h with ⟨_, hs⟩ | ⟨hne, _⟩
-      · exact hs
-      · exact absurd ⟨rfl, rfl, rfl⟩ hne
-    · have hne : a.name ≠ e.name := fun h' => hnd.1 (h' ▸ List.mem_map_of_mem hmem)
-      rcases h with ⟨hnm, _⟩ | ⟨_, htail⟩
-      · exact absurd hnm.1 hne
-      · exact ih hmem hnd.2 htail
+/-! ## 2. Closed `ModuleOk` & Top-Level `Func.wp` Soundness -/
 
 private theorem fd_planLinked_disjoint_bool :
     (cecFrontDoorPairModule.fns.map Fn.name).all
       (fun s => !cecPlanLinkedMod.names.elem s) = true := by
   t_kernel_rfl
 
-private theorem fd_planLinked_disjoint :
-    ∀ s ∈ cecFrontDoorPairModule.fns.map Fn.name, s ∉ cecPlanLinkedMod.names := by
-  intro s hs hmem
-  have hall := List.all_eq_true.mp fd_planLinked_disjoint_bool s hs
-  have hel : cecPlanLinkedMod.names.elem s = true := List.elem_eq_true_of_mem hmem
-  rw [hel] at hall
-  cases hall
-
-private theorem fd_extern_sub :
-    ∀ s ∈ cecFrontDoorPairModule.externs.map Extern.sig, s ∈ cecPlanLinkedMod.sigs := by
-  intro s hs
-  rcases List.mem_singleton.mp hs with rfl
-  have hmem := cecCheckBytesFn_mem_linked (kissatModule.inlinePlan fullPlan)
-  change cecCheckBytesFn.sig ∈ cecPlanLinkedMod.sigs
-  exact List.mem_append_left _ (List.mem_map_of_mem hmem)
-
-private theorem fd_extern_ref :
-    ∀ e ∈ cecFrontDoorPairModule.externs, ∀ xs m Q X,
-      fdPairEnv e.name e.as e.rs xs m Q X →
-      cecPlanLinkedEnv e.name e.as e.rs xs m Q X := by
-  intro e he xs m Q X h
-  rcases List.mem_singleton.mp he with rfl
-  change fdPairEnv "cec_check_bytes" [i64, i64, i64, i64, i64, i64] [i64] xs m Q X at h
-  change cecPlanLinkedEnv "cec_check_bytes" [i64, i64, i64, i64, i64, i64] [i64] xs m Q X
-  let row : SpecEntry :=
-    ⟨"cec_check_bytes", [i64, i64, i64, i64, i64, i64], [i64], cecCheckBytesSpec, true⟩
-  have heff := ofTable_elim_nodup (e := row)
-    (List.mem_of_getElem? (i := 20) (by rfl)) fdPairSpecs_nodup h
-  dsimp only [row, SpecEntry.eff] at heff
-  have hspec : cecCheckBytesSpec xs m Q X := heff
-  exact cecLinkedEnvOf_cecCheckBytesSpec (kissatModule.inlinePlan fullPlan) hspec
-
-/-! ## 3. Closed `ModuleOk` & Top-Level `Func.wp` Soundness -/
-
-/-- Closed `ModuleOk` certificate for `cecFrontDoorLinkedMod` (`576` fns, `0` externs,
+/-- Closed `ModuleOk` certificate for `cecFrontDoorLinkedMod` (`540` fns, `0` externs,
 `0` exits). -/
 public theorem cecFrontDoorLinked_moduleOk :
     ModuleOk cecFrontDoorLinkedEnv cecFrontDoorLinkedMod :=
-  ModuleOk.link cecPlanLinked_moduleOk cecFrontDoorPair_moduleOk rfl rfl
-    fd_planLinked_disjoint fd_extern_sub fd_extern_ref
+  cecPlanLinked_link_cecCheckBytes_ok cecFrontDoorPair_moduleOk rfl rfl
+    fd_planLinked_disjoint_bool fdPairSpecs_nodup (List.mem_of_getElem? (i := 20) (by rfl))
 
 private theorem fdPairSpecs_noExit_bool :
     fdPairSpecs.all (fun e => e.noExit) = true := by
@@ -152,12 +95,7 @@ public theorem cecFrontDoorLinkedEnv_noExit :
     ∀ f as bs xs m Q X X',
       cecFrontDoorLinkedEnv f as bs xs m Q X →
       cecFrontDoorLinkedEnv f as bs xs m Q X' :=
-  Env.linkUnion_noExit
-    (fun f as bs xs m Q X X' _ =>
-      cecLinkedEnvOf_noExit (kissatModule.inlinePlan fullPlan) f as bs xs m Q X X')
-    (fun f as bs xs m Q X X' _ =>
-      Env.ofTable_noExit (fun e he => List.all_eq_true.mp fdPairSpecs_noExit_bool e he)
-        f as bs xs m Q X X')
+  cecPlanLinked_link_noExit fdPairSpecs_noExit_bool
 
 /-- Every function of `cecFrontDoorLinkedMod` is well-formed (`Fn.Wf`). -/
 public theorem cecFrontDoorLinkedMod_wf :

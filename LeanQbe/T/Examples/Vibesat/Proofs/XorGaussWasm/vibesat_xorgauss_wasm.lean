@@ -8,8 +8,7 @@ public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vibesat_xorgauss_wasm
 public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vibesat_xorgauss_wasm_fuel
 public import LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
 public import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # FrameCalc WP Soundness Proof for `vibesat_xorgauss_wasm`
@@ -45,9 +44,9 @@ public theorem vibesat_xorgauss_wasm_wp (Γ : Env)
   obtain ⟨F0, h, ext, vs, memBase, memLen, memCap, R,
     hvm, hm6, hb, hl, hsp, hcl, hMem, hk⟩ := hPre
   unfold Func.wp XorGaussWasm.Part2.vibesat_xorgauss_wasm_body
-  c0_hcall hFuel
-  refine ⟨F0, h, ext, vs, memBase, memLen, memCap, R,
-    hvm, (by decide), hm6, hb, hl, hsp, hcl, hMem, ?_⟩
+  refine wp_call_of_spec _ _ (hFuel (hp, vmCtx, 200000000#64, ()) m Q X
+    ⟨F0, h, ext, vs, memBase, memLen, memCap, R,
+      hvm, (by decide), hm6, hb, hl, hsp, hcl, hMem, ?_⟩)
   intro r h' ext' vs' memLen' m' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12
   sym =>
     fsteps_nogrp

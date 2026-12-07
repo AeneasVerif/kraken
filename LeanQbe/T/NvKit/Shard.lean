@@ -1284,6 +1284,47 @@ theorem ModuleOk.or_uSlabRunEnv {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
   · have hmem : fn ∈ M.fns := hsp ▸ List.mem_append_right _ List.mem_cons_self
     exact uSlabRunEnv_wp_of_mem hnd (fun _ _ _ _ _ _ _ hu => Or.inr hu) fn hmem xs m Q X hU
 
+/-- 0-cache convenience constructor for `USlabRun.of_interpUMemo`. -/
+theorem USlabRun.of_interpUMemo_nil {M : Module} {tblD : Nat} {sigs : List SigEntry} {utbl : UTbl}
+    (htbl : UTblCompiles M tblD sigs utbl)
+    {fuel fnId f as bs uf xs rets s s'}
+    (hsig : sigs[fnId]? = some (f, as, bs))
+    (hl : UTbl.get tblD utbl fnId = some uf)
+    (hrun : interpUMemo tblD utbl [] fuel [] (pushListRev xs []) uf s = some (rets, s')) :
+    USlabRun M f as bs xs s rets s' :=
+  USlabRun.of_interpUMemo htbl (cache := []) (fun _ h => by cases h) hsig hl hrun
+
+/-- 1-cache convenience constructor for `USlabRun.of_interpUMemo`. -/
+theorem USlabRun.of_interpUMemo_singleton {M : Module} {tblD : Nat} {sigs : List SigEntry}
+    {utbl : UTbl} (htbl : UTblCompiles M tblD sigs utbl)
+    {e : UCallMemo} {ef : Sym} {eas ebs : List Ty}
+    (hesig : sigs[e.fnId]? = some (ef, eas, ebs))
+    (herun : USlabRun M ef eas ebs e.args e.memIn e.rets e.memOut)
+    {fuel fnId f as bs uf xs rets s s'}
+    (hsig : sigs[fnId]? = some (f, as, bs))
+    (hl : UTbl.get tblD utbl fnId = some uf)
+    (hrun : interpUMemo tblD utbl [e] fuel [] (pushListRev xs []) uf s = some (rets, s')) :
+    USlabRun M f as bs xs s rets s' := by
+  refine USlabRun.of_interpUMemo htbl (cache := [e]) ?_ hsig hl hrun
+  intro e' he' f' as' bs' hsig'
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at he'
+  subst he'
+  rw [hesig] at hsig'
+  cases hsig'
+  exact herun
+
+/-- Lift `ModuleOk Γ₀ M` onto `uSlabRunEnv rawMod` whenever `M.fns ⊆ rawMod.fns` and `rawMod`'s
+function names are distinct. -/
+theorem ModuleOk.of_subMod_uSlabRunEnv {Γ₀ : Env} {rawMod M : Module}
+    (hndRaw : (rawMod.fns.map Fn.name).Nodup)
+    (hM : ModuleOk Γ₀ M) (hsub : ∀ fn ∈ M.fns, fn ∈ rawMod.fns) :
+    ModuleOk (uSlabRunEnv rawMod) M := by
+  have hwpRaw := uSlabRunEnv_wp_of_mem hndRaw (fun _ _ _ _ _ _ _ h => h)
+  refine ⟨hM.nodup, fun pre fn post hsp => ?_⟩
+  have h0 := hM.fnsOk pre fn post hsp
+  exact ⟨h0.1, h0.2.1, fun xs m Q X hu =>
+    hwpRaw fn (hsub fn (hsp ▸ List.mem_append_right _ List.mem_cons_self)) xs m Q X hu⟩
+
 end
 
 end LeanQbe.T.NvKit

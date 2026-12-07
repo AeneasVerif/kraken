@@ -16,10 +16,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.WorklistHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.WorklistPhases
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.TailrecLoop
 import LeanQbe.T.Logic.ControlComb
@@ -47,7 +44,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 open Std Std.Sat
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -478,7 +475,7 @@ public theorem wl_mrg_rehashLoop_wp (Γ : Env)
                           have htk1 : (tk + 1 : BitVec 64).toNat = tk.toNat + 1 := by bv_omega
                           have hht_o_eq : (BitVec.ofNat 64 ht_off).toNat = ht_off :=
                             Nat.mod_eq_of_lt (by omega)
-                          c0_hcall hEval
+                          refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hEval
                           refine ⟨congAndArityMax, F0, F_cur, hb, vsb, vsb.scratch_buf,
                             g_len.toNat, occ_bkt, bkt_off, tail_off, inq_off, q_off, R,
                             Nat.le_refl _, hcb.arr_lens, hcb.core, hclrb, hcb.repr_inv, hht_pos,
@@ -1040,17 +1037,17 @@ public theorem wl_mrg_postFlipRehash_wp (Γ : Env)
   .let_ ⟨.mul i64, (.var p.fst, (.imm 4, ()))⟩ fun p =>
   .let_ ⟨.add i64, (.var scrPtr, (.var p.fst, ()))⟩ fun p =>
   .load i32 (.var p.fst) fun ld =>
-  .let_ ⟨.lshr i32, (.var ld, (.imm 28, ()))⟩ fun p =>
+  .let_ ⟨.lshr i32, (.var ld, (.imm 28, ()))⟩ fun tg2 =>
   .group (fun _Js6 =>
     .cons (fun (p54 : Tup V [i32]) =>
       .group (fun _Js7 =>
         .cons (fun (p : Tup V [i32]) =>
           .group (fun _Js8 =>
-            .cons (fun (p : Tup V [.bool, i32]) =>
+            .cons (fun (p8 : Tup V [i32, .bool, i32]) =>
               .group (fun _Js9 =>
                 .cons (fun (_p : Tup V []) => kDone) .nil) fun Js =>
-              .jnz (.var p.fst)
-                (.let_ ⟨.zext 32 64, (.var p54.fst, ())⟩ fun p =>
+              .jnz (.var p8.snd.fst)
+                (.let_ ⟨.zext 32 64, (.var p8.fst, ())⟩ fun p =>
                  .let_ ⟨.add i64, (.var valPtr, (.var p.fst, ()))⟩ fun p =>
                  .load i8 (.var p.fst) fun ld =>
                  .let_ ⟨.trunc 32 8, (.imm 0, ())⟩ fun p =>
@@ -1062,9 +1059,9 @@ public theorem wl_mrg_postFlipRehash_wp (Γ : Env)
                     .let_ ⟨.add i64, (.var p.fst, (.imm 1, ()))⟩ fun p =>
                     .let_ ⟨.mul i64, (.var p.fst, (.imm 4, ()))⟩ fun p =>
                     .let_ ⟨.add i64, (.var scrPtr, (.var p.fst, ()))⟩ fun p =>
-                    .store (.var p54.fst) (.var p.fst)
+                    .store (.var p8.fst) (.var p.fst)
                       (.let_ ⟨.sub i32, (.var occBkt32, (.imm 1, ()))⟩ fun p =>
-                       .let_ ⟨.and i32, (.var p54.fst, (.var p.fst, ()))⟩ fun p =>
+                       .let_ ⟨.and i32, (.var p8.fst, (.var p.fst, ()))⟩ fun p =>
                        .let_ ⟨.zext 32 64, (.var nd32, ())⟩ fun p56 =>
                        .let_ ⟨.add i64, (.var p56.fst, (.imm 2, ()))⟩ fun p57 =>
                        .let_ ⟨.mul i64, (.var p57.fst, (.imm 4, ()))⟩ fun p58 =>
@@ -1111,24 +1108,35 @@ public theorem wl_mrg_postFlipRehash_wp (Γ : Env)
                  .load i32 (.var p.fst) fun ld =>
                  .let_ ⟨.cmp .eq i32 .bool rfl, (.var ld, (.imm 4294967295, ()))⟩ fun p =>
                  .jnz (.var p.fst)
-                   (.jump Js.fst (.imm false, (.var p55.fst, ())))
+                   (.jump Js.fst (.var p54.fst, (.imm false, (.var p55.fst, ()))))
                    (.let_ ⟨.cmp .eq i32 .bool rfl, (.var ld, (.var p54.fst, ()))⟩ fun p =>
                     .jnz (.var p.fst)
-                      (.jump Js.fst (.imm true, (.var p55.fst, ())))
-                      (.let_ ⟨.add i32, (.var p55.fst, (.imm 1, ()))⟩ fun p =>
-                       .jump Js8.fst (.var p.fst, ()))))
-                (.jump Js.fst (.imm false, (.var p55.fst, ()))))
+                      (.jump Js.fst (.var p54.fst, (.imm true, (.var p55.fst, ()))))
+                      (.group (fun _Jn =>
+                         .cons (fun (_ : Tup V []) =>
+                           .let_ ⟨.add i32, (.var p55.fst, (.imm 1, ()))⟩ fun p =>
+                           .jump Js8.fst (.var p.fst, ())) .nil) fun Jn =>
+                       .let_ ⟨.cmp .ne i32 .bool rfl, (.var tg2.fst, (.imm 1, ()))⟩ fun p =>
+                       .jnz (.var p.fst)
+                         (.let_ ⟨.xor i32, (.var p54.fst, (.imm 1, ()))⟩ fun p =>
+                          .let_ ⟨.cmp .eq i32 .bool rfl, (.var ld, (.var p.fst, ()))⟩ fun p =>
+                          .jnz (.var p.fst)
+                            (.let_ ⟨.xor i32, (.var p54.fst, (.imm 1, ()))⟩ fun p =>
+                             .jump Js.fst (.var p.fst, (.imm true, (.var p55.fst, ()))))
+                            (.jump Jn.fst ()))
+                         (.jump Jn.fst ()))))
+                (.jump Js.fst (.var p54.fst, (.imm false, (.var p55.fst, ())))))
             .nil) fun Js =>
           .jump Js.fst (.imm 0, ()))
         .nil) fun Js =>
-      .let_ ⟨.cmp .eq i32 .bool rfl, (.var p.fst, (.imm 3, ()))⟩ fun p =>
+      .let_ ⟨.cmp .eq i32 .bool rfl, (.var tg2.fst, (.imm 3, ()))⟩ fun p =>
       .jnz (.var p.fst)
         (.let_ ⟨.and i32, (.var ld, (.imm 67108863, ()))⟩ fun p =>
          .jump Js.fst (.var p.fst, ()))
         (.let_ ⟨.and i32, (.var ld, (.imm 255, ()))⟩ fun p =>
          .jump Js.fst (.var p.fst, ())))
     .nil) fun Js =>
-  .let_ ⟨.cmp .eq i32 .bool rfl, (.var p.fst, (.imm 1, ()))⟩ fun p =>
+  .let_ ⟨.cmp .eq i32 .bool rfl, (.var tg2.fst, (.imm 1, ()))⟩ fun p =>
   .jnz (.var p.fst)
     (.let_ ⟨.not i32, (.imm 1, ())⟩ fun p =>
      .let_ ⟨.and i32, (.var r32, (.var p.fst, ()))⟩ fun p =>
@@ -1217,15 +1225,17 @@ public theorem wl_mrg_reappend_wp (Γ : Env)
       refine wp_join_group
         (fun (p54 : Tup Val [i32]) m => ma = m ∧ p54.fst.toNat < 2 * ha.cur_vars.toNat)
         ?_ ?_
-      · rintro _Js6 ⟨nraw, ⟨⟩⟩ _ ⟨rfl, hnraw_lt⟩
+      · rintro _Js6 ⟨nraw0, ⟨⟩⟩ _ ⟨rfl, hnraw0_lt⟩
         -- Join `_Js7`: `p` = `ar`
         refine wp_join_group
           (fun (p : Tup Val [i32]) m => ma = m ∧ g64.toNat + 2 + p.fst.toNat ≤ g_len)
           ?_ ?_
         · rintro _Js7 ⟨ar, ⟨⟩⟩ _ ⟨rfl, har_le⟩
-          -- Join `_Js8`: `(found, k)`
-          refine wp_join_group (fun (_p : Tup Val [.bool, i32]) m => ma = m) ?_ ?_
-          · rintro _Js8 ⟨found, _k, ⟨⟩⟩ _ rfl
+          -- Join `_Js8`: `(nraw, found, k)`
+          refine wp_join_group
+            (fun (p8 : Tup Val [i32, .bool, i32]) m =>
+              ma = m ∧ p8.fst.toNat < 2 * ha.cur_vars.toNat) ?_ ?_
+          · rintro _Js8 ⟨nraw, found, _k, ⟨⟩⟩ _ ⟨rfl, hnraw_lt⟩
             -- Join `_Js9`: `kDone`
             refine wp_join_group
               (fun (_p : Tup Val []) mb =>
@@ -1458,19 +1468,29 @@ public theorem wl_mrg_reappend_wp (Γ : Env)
               have har_ub : ar.toNat < 2 ^ 30 := by rw [hscap_eq] at hctrl_lt; omega
               sym =>
                 fsteps_nogrp
-                · ftactic => rfl
-                · ftactic => rfl
+                · ftactic => exact ⟨rfl, hnraw0_lt⟩
+                · ftactic => exact ⟨rfl, hnraw0_lt⟩
                 · ftactic =>
                     rename_i h_k _
                     have hk_lt : k.toNat < ar.toNat := by simpa using h_k
                     have hk1 : (k + 1).toNat = k.toNat + 1 := by bv_omega
-                    omega
-                · ftactic =>
-                    rename_i h_k _
-                    have hk_lt : k.toNat < ar.toNat := by simpa using h_k
-                    have hk1 : (k + 1).toNat = k.toNat + 1 := by bv_omega
-                    exact ⟨rfl, by omega⟩
-                · ftactic => rfl
+                    have hxor_lt : (nraw0 ^^^ 1#32).toNat < 2 * ha.cur_vars.toNat := by
+                      dsimp only at hnraw0_lt
+                      rw [cg_bv32_xor1_eq_litNeg, litNeg_eq]; split <;> omega
+                    refine wp_join0 (fun m => ma = m)
+                      (fun _ _ hmeq => by
+                        subst hmeq
+                        sym =>
+                          fsteps_nogrp
+                          · ftactic => omega
+                          · ftactic => exact ⟨rfl, by omega⟩)
+                      (fun _ _ => by
+                        sym =>
+                          fsteps_nogrp
+                          · ftactic => exact ⟨rfl, hxor_lt⟩
+                          · ftactic => rfl
+                          · ftactic => rfl)
+                · ftactic => exact ⟨rfl, hnraw0_lt⟩
         · intro Js7 hJ7
           sym =>
             fsteps_nogrp
@@ -1802,7 +1822,7 @@ public theorem wl_mrg_bktEval_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hEval
+      refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hEval
       refine ⟨congAndArityMax, F0, F_cur, hb, vsb, vsb.scratch_buf,
         g_len, occ_bkt, bkt_off, tail_off, inq_off, q_off, R,
         Nat.le_refl _, hcb.arr_lens, hcb.core, hclrb, hcb.repr_inv,

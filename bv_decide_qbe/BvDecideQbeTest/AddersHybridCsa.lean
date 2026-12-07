@@ -136,8 +136,7 @@ private theorem slice_of_gFinal {w n : Nat} (a b : BitVec w) (lo : Nat) (cin : B
       have hlt : ¬ (i + 1 < 1) := by omega
       simp only [hlt, decide_false, Nat.add_sub_cancel]
       rw [hg i (by omega)]
-      cases a.getLsbD (lo + (i + 1)) <;> cases b.getLsbD (lo + (i + 1)) <;>
-        cases carryFrom a b lo (cin.getLsbD 0) (i + 1) <;> cases cin.getLsbD 0 <;> rfl
+      grind
   · rw [bit1_getLsbD_0, hg n (by omega)]
 
 private theorem carryFrom_extractLsb' {w n : Nat} (a b : BitVec w) (lo : Nat) (cin : Bool)
@@ -474,10 +473,7 @@ private theorem bkDownLoopVec_ok {n : Nat} (g0 p0 : BitVec n) :
             rw [← hsplit, Nat.zero_add] at hgp
             rw [hgp]
             simp only [gpOpB]
-            cases (gpRangeVec g0 p0 (j - d + 1) d).1 <;>
-              cases (gpRangeVec g0 p0 (j - d + 1) d).2 <;>
-              cases (gpRangeVec g0 p0 0 (j - d + 1)).1 <;>
-              cases (gpRangeVec g0 p0 0 (j - d + 1)).2 <;> simp
+            grind
           · simp only [hmask, Bool.false_eq_true, ↓reduceIte]; exact Or.inl hres
         · by_cases hl_eq_d : lsbPow2 (j + 1) = d
           · have hmod : (j + 1) % (2 * d) = d := by
@@ -831,22 +827,8 @@ private theorem nat_xor_add_two_and (x y : Nat) : (x ^^^ y) + 2 * (x &&& y) = x 
         · subst hx0; simp
         · exact ih (x / 2) (by omega) (y / 2)
       have hb : (x % 2 ^^^ y % 2) + 2 * (x % 2 &&& y % 2) = x % 2 + y % 2 := by
-        have hx2 := Nat.mod_lt x (by decide : 0 < 2)
-        have hy2 := Nat.mod_lt y (by decide : 0 < 2)
-        rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hx2) with hx0 | hx1 <;>
-        rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hy2) with hy0 | hy1
-        · have hx0' : x % 2 = 0 := by omega
-          have hy0' : y % 2 = 0 := by omega
-          rw [hx0', hy0']; decide
-        · have hx0' : x % 2 = 0 := by omega
-          have hy1' : y % 2 = 1 := by omega
-          rw [hx0', hy1']; decide
-        · have hx1' : x % 2 = 1 := by omega
-          have hy0' : y % 2 = 0 := by omega
-          rw [hx1', hy0']; decide
-        · have hx1' : x % 2 = 1 := by omega
-          have hy1' : y % 2 = 1 := by omega
-          rw [hx1', hy1']; decide
+        rcases Nat.mod_two_eq_zero_or_one x with hx0 | hx0 <;>
+          rcases Nat.mod_two_eq_zero_or_one y with hy0 | hy0 <;> simp [hx0, hy0]
       omega
 
 private theorem nat_or_add_and (x y : Nat) : (x ||| y) + (x &&& y) = x + y := by
@@ -864,22 +846,8 @@ private theorem nat_or_add_and (x y : Nat) : (x ||| y) + (x &&& y) = x + y := by
         simpa using Nat.and_mod_two_pow (a := x) (b := y) (n := 1)
       have hih := ih (x / 2) (by omega) (y / 2)
       have hb : (x % 2 ||| y % 2) + (x % 2 &&& y % 2) = x % 2 + y % 2 := by
-        have hx2 := Nat.mod_lt x (by decide : 0 < 2)
-        have hy2 := Nat.mod_lt y (by decide : 0 < 2)
-        rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hx2) with hx0 | hx1 <;>
-        rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hy2) with hy0 | hy1
-        · have hx0' : x % 2 = 0 := by omega
-          have hy0' : y % 2 = 0 := by omega
-          rw [hx0', hy0']; decide
-        · have hx0' : x % 2 = 0 := by omega
-          have hy1' : y % 2 = 1 := by omega
-          rw [hx0', hy1']; decide
-        · have hx1' : x % 2 = 1 := by omega
-          have hy0' : y % 2 = 0 := by omega
-          rw [hx1', hy0']; decide
-        · have hx1' : x % 2 = 1 := by omega
-          have hy1' : y % 2 = 1 := by omega
-          rw [hx1', hy1']; decide
+        rcases Nat.mod_two_eq_zero_or_one x with hx0 | hx0 <;>
+          rcases Nat.mod_two_eq_zero_or_one y with hy0 | hy0 <;> simp [hx0, hy0]
       have hx := (Nat.div_add_mod x 2).symm
       have hy := (Nat.div_add_mod y 2).symm
       have hor := (Nat.div_add_mod (x ||| y) 2).symm
@@ -922,18 +890,12 @@ theorem csaCompress_add_eq {w : Nat} (a b c : BitVec w) :
     s + cy = a + b + c := by
   dsimp only [csaCompress]
   have hdisj : ((a &&& b) &&& ((a ^^^ b) &&& c)) = 0#w := by
-    apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    simp only [BitVec.getLsbD_and, BitVec.getLsbD_xor, BitVec.getLsbD_zero]
-    cases a.getLsbD i <;> cases b.getLsbD i <;> cases c.getLsbD i <;> rfl
+    apply BitVec.eq_of_getLsbD_eq; intro i _; simp; grind
   have hor_eq : ((a &&& b) ||| (b &&& c) ||| (a &&& c)) =
       (a &&& b) + ((a ^^^ b) &&& c) := by
     have h1 : ((a &&& b) ||| (b &&& c) ||| (a &&& c)) =
         (a &&& b) ||| ((a ^^^ b) &&& c) := by
-      apply BitVec.eq_of_getLsbD_eq
-      intro i hi
-      simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_xor]
-      cases a.getLsbD i <;> cases b.getLsbD i <;> cases c.getLsbD i <;> rfl
+      apply BitVec.eq_of_getLsbD_eq; intro i _; simp; grind
     rw [h1]
     exact bv_or_eq_add_of_and_zero hdisj
   rw [hor_eq, bv_shl1_add, BitVec.add_comm ((a &&& b) <<< 1), ← BitVec.add_assoc,

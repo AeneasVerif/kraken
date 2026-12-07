@@ -49,6 +49,98 @@ public theorem decodeGate64_encodeGate64 (l r : UInt32) :
       show ¬ (32 + i < 32) by omega, show i < 64 by omega]
   rw [hlo, hhi]
 
+public theorem encodeGate64_lo_u32 (l r : UInt32) :
+    BitVec.setWidth 32 (encodeGate64 l r &&& 4294967295) = l.toBitVec := by
+  unfold encodeGate64
+  have hff : ∀ i < 32, (4294967295#64).getLsbD i = true := by decide
+  apply BitVec.eq_of_getLsbD_eq
+  intro i
+  rw [BitVec.getLsbD_setWidth]
+  by_cases hi : i < 32
+  · have hi64 : i < 64 := by omega
+    simp [hi, hi64, hff i hi]
+  · simp [hi]
+
+public theorem encodeGate64_hi_u32 (l r : UInt32) :
+    BitVec.setWidth 32 (encodeGate64 l r >>> 32) = r.toBitVec := by
+  unfold encodeGate64
+  apply BitVec.eq_of_getLsbD_eq
+  intro i
+  rw [BitVec.getLsbD_setWidth]
+  by_cases hi : i < 32
+  · have hlt : 32 + i < 64 := by omega
+    simp [hi, hlt, BitVec.getLsbD_ushiftRight, show ¬ (32 + i < 32) by omega]
+  · simp [hi]
+
+public theorem encodeGate64_lo_toNat (l0 l1 : UInt32) :
+    (encodeGate64 l0 l1 &&& 4294967295).toNat % 2 ^ 32 = l0.toNat := by
+  have h := congrArg BitVec.toNat (encodeGate64_lo_u32 l0 l1)
+  rwa [BitVec.toNat_setWidth, BitVec.toNat_and,
+    show (4294967295 : BitVec 64).toNat = 4294967295 from rfl] at h
+
+public theorem encodeGate64_hi_toNat (l0 l1 : UInt32) :
+    (encodeGate64 l0 l1).toNat / 2 ^ OfNat.ofNat 32 % 2 ^ 32 = l1.toNat := by
+  have h := congrArg BitVec.toNat (encodeGate64_hi_u32 l0 l1)
+  rwa [BitVec.toNat_setWidth, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] at h
+
+public theorem bv32_ushr1_div2 (x : BitVec 32) : (x >>> 1).toNat = x.toNat / 2 := by
+  change (x >>> (1 : Nat)).toNat = x.toNat / 2
+  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
+
+public theorem bv32_shl1_eq_ofNat {v : BitVec 32} (hv : v.toNat < 0x80000000) :
+    v <<< 1 = BitVec.ofNat 32 (v.toNat * 2) := by
+  apply BitVec.eq_of_toNat_eq
+  change (v <<< (1 : Nat)).toNat = (BitVec.ofNat 32 (v.toNat * 2)).toNat
+  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (by omega)]
+
+public theorem bv32_xor1_eq_ofNat {loc : Nat} (hloc : loc < 2 ^ 32) :
+    BitVec.ofNat 32 loc ^^^ (1 : BitVec 32) = BitVec.ofNat 32 (loc ^^^ 1) := by
+  apply BitVec.eq_of_toNat_eq
+  have hx : loc ^^^ 1 < 2 ^ 32 := Nat.xor_lt_two_pow hloc (by decide)
+  simp only [BitVec.toNat_xor, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hloc, Nat.mod_eq_of_lt hx]
+  rfl
+
+public theorem bv32_shl1_or_and1_raw {n2l : List (BitVec 32)} {l : UInt32}
+    (hl : l.toNat / 2 < n2l.length) :
+    (n2l[l.toNat / 2]'hl <<< (1 : BitVec 32)) ||| (l.toBitVec &&& (1 : BitVec 32)) =
+      BitVec.ofNat 32 (mapLocalLit n2l l).toNat := by
+  have hget : n2l[l.toNat / 2]?.getD cecNone32 = n2l[l.toNat / 2]'hl := by
+    simp [List.getElem?_eq_getElem hl]
+  unfold mapLocalLit
+  simp only [hget]
+  apply BitVec.eq_of_toNat_eq
+  change ((n2l[l.toNat / 2]'hl <<< (1 : BitVec 32)) |||
+      (l.toBitVec &&& (1 : BitVec 32))).toNat =
+    ((UInt32.ofBitVec (n2l[l.toNat / 2]'hl) <<< 1 ||| l &&& 1).toNat) % 2 ^ 32
+  have hlt : (UInt32.ofBitVec (n2l[l.toNat / 2]'hl) <<< 1 ||| l &&& 1).toNat < 2 ^ 32 :=
+    UInt32.toNat_lt _
+  rw [Nat.mod_eq_of_lt hlt]
+  rfl
+
+public theorem bv32_xor_rhs_and1 {tl : Nat} (htl : tl < 2 ^ 32) (rhs : UInt32) :
+    BitVec.ofNat 32 tl ^^^ (rhs.toBitVec &&& (1 : BitVec 32)) =
+      BitVec.ofNat 32 (tl ^^^ (rhs.toNat % 2)) := by
+  apply BitVec.eq_of_toNat_eq
+  have hand : (rhs.toBitVec &&& (1 : BitVec 32)).toNat = rhs.toNat % 2 := by
+    rw [BitVec.toNat_and, show (1 : BitVec 32).toNat = 1 from rfl, Nat.and_one_is_mod]
+    rfl
+  have hx : tl ^^^ (rhs.toNat % 2) < 2 ^ 32 :=
+    Nat.xor_lt_two_pow htl (by omega : rhs.toNat % 2 < 2 ^ 32)
+  rw [BitVec.toNat_xor, BitVec.toNat_ofNat, BitVec.toNat_ofNat, hand,
+    Nat.mod_eq_of_lt htl, Nat.mod_eq_of_lt hx]
+
+public theorem bv32_xor_and1_ushr1 (w o : BitVec 32) :
+    ((w ^^^ (o &&& 1#32)) >>> 1) = (w >>> 1) := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i
+  simp [BitVec.getLsbD_ushiftRight]
+
+public theorem bv32_xor_and1_ushr1_lt {w o : BitVec 32} {n : Nat}
+    (hw : w.toNat / 2 < n) : ((w ^^^ (o &&& 1#32)) >>> 1).toNat < n := by
+  rw [bv32_xor_and1_ushr1, bv32_ushr1_div2]
+  exact hw
+
 /-! ## 2. `ConePartialMap` & Cut-Map Invariant Helpers -/
 
 public theorem conePartialMap_lookup_lt {newLen newCap nv : Nat}

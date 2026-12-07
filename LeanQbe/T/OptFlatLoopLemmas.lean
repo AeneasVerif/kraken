@@ -176,24 +176,13 @@ private theorem rewriteRotWithFlat_eq {rs : List Ty} (allowHdr : Bool) :
           | cons b bs' =>
             cases bs'
             obtain ⟨hb0, hk0⟩ := wf_group hwf; obtain ⟨hb1, _⟩ := wf_cons hb0
-            cases hvhT : validateHdrFlat hdr b (inVD + ts.length) (inLD + 1)
-                (inLEb.insert inLD ⟨ts, true⟩) with
+            cases hvhF : validateHdrFlat hdr b (inVD + ts.length) (inLD + 1)
+                (inLEb.insert inLD ⟨ts, false⟩) with
             | none =>
-              dsimp only [validateRotPlanWithFlat] at hval; rw [hvhT] at hval; contradiction
-            | some valT =>
-              rcases valT with ⟨sh, armT, armE, nv'⟩
-              have ⟨shF, armTF, armEF, nv'F, hvhF⟩ : ∃ shF armTF armEF nv'F,
-                  validateHdrFlat hdr b (inVD + ts.length) (inLD + 1)
-                    (inLEb.insert inLD ⟨ts, false⟩) = some (shF, armTF, armEF, nv'F) := by
-                cases hF : validateHdrFlat hdr b (inVD + ts.length) (inLD + 1)
-                    (inLEb.insert inLD ⟨ts, false⟩) with
-                | none =>
-                  dsimp only [validateRotPlanWithFlat] at hval
-                  rw [hvhT, hF] at hval; contradiction
-                | some valF =>
-                  rcases valF with ⟨shF, armTF, armEF, nv'F⟩
-                  exact ⟨shF, armTF, armEF, nv'F, rfl⟩
-              obtain ⟨hsc_val, hsx_val, hse_val⟩ := valEx_groupRot hvhT hvhF hval
+              dsimp only [validateRotPlanWithFlat] at hval; rw [hvhF] at hval; contradiction
+            | some valF =>
+              rcases valF with ⟨shF, armTF, armEF, nv'F⟩
+              obtain ⟨hsc_val, hsx_val, hse_val⟩ := valEx_groupRot hvhF hval
               let hrl_dead : TrieRelMatch (RotLFlatMatch (rs := rs)) (inLD + 1)
                   (inLE.insert inLD ⟨ts, .dead⟩) (⟨ts, .dead⟩ :: ls) := hrl.cons trivial
               let hΔ_b : CtxTypes (ts :: Δ) (⟨ts, RotL.dead⟩ :: ls) :=
@@ -277,7 +266,7 @@ private theorem rewriteRotWithFlat_eq {rs : List Ty} (allowHdr : Bool) :
                   (Γ := pushTypes ts Γ) (Δ := [ts] ++ Δ)
                   (vs := pushTup (someVarsToOpt xs) vs) (inVD := inVD + ts.length)
                   (inVE := insertTupEnv inVD inVE (someVarsToOpt xs))
-                  hvhT (CtxTypes.push _ hΓ) (trieCtxMatch_insertTupEnv hm _) hb1
+                  hvhF (CtxTypes.push _ hΓ) (trieCtxMatch_insertTupEnv hm _) hb1
                 rcases hpeel with ⟨iv', ie', Γ', vs', hiv', hpeel_eq, hΓ', hm', hwf', hpeel_den⟩
                 subst hiv'
                 have htrue_eq : (true == dir) = dir := by cases dir <;> rfl
@@ -295,7 +284,7 @@ private theorem rewriteRotWithFlat_eq {rs : List Ty} (allowHdr : Bool) :
                   have hlbl_ex : TrieRelMatch (RotLFlatMatch (rs := rs)) (inLD + 1)
                       (inLE.insert inLD ⟨ts, .expand (mkHdrContFlat J_rot)⟩)
                       (⟨ts, RotL.expand (mkHdrCont J_rot)⟩ :: ls) := hrl.cons (hmk J_rot)
-                  have hsc_val' : ValEx true contP (if dir then armT else armE)
+                  have hsc_val' : ValEx true contP (if dir then armTF else armEF)
                       (inVD + ts.length + hdrStepCount hdr) (inLD + 1) := by
                     simpa [hpart] using hsc_val
                   have hb0 := rewriteRotWithFlat_eq true contP _ hsc_val' hΓ' hm'
@@ -325,7 +314,7 @@ private theorem rewriteRotWithFlat_eq {rs : List Ty} (allowHdr : Bool) :
                       (⟨ts, RotL.expand (mkHdrCont J_rot)⟩ :: ls) := hrl.cons (hmk J_rot)
                   have hpartF : isPartialMasks hdr contMasks = false := by
                     cases hm0 : isPartialMasks hdr contMasks <;> simp_all
-                  have hsc_val' : ValEx allowHdr contP (if dir then armT else armE)
+                  have hsc_val' : ValEx allowHdr contP (if dir then armTF else armEF)
                       (inVD + ts.length + hdrStepCount hdr) (inLD + 1) := by
                     simpa [hpartF, Bool.or_false] using hsc_val
                   have hb0 := rewriteRotWithFlat_eq allowHdr contP _ hsc_val' hΓ' hm'
@@ -485,38 +474,10 @@ theorem loopRotateFlat_eq {as rs : List Ty} (tf : TFlat rs)
     · rename_i _ hnone; rw [hnone]; exact hr.symm
   · exact hr.symm
 
-/-- `denoteFunc (loopRotateFlat as tf cfg) = Func.loopRotate (denoteFunc tf) cfg`
-under `wfCheck = true`. -/
-theorem denoteFunc_loopRotateFlat {as rs : List Ty} (tf : TFlat rs)
-    (cfg : LoopRotate.RotConfig := LoopRotate.defaultRotConfig)
-    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
-    denoteFunc (as := as) (loopRotateFlat as tf cfg) =
-      Func.loopRotate (denoteFunc (as := as) tf) cfg :=
-  denoteFunc_of_flat_eq (flat := fun tf => loopRotateFlat as tf cfg)
-    (phoas := fun f => Func.loopRotate f cfg) (fun hf => Func.loopRotate_wf hf cfg) tf hwf
-    (loopRotateFlat_eq tf cfg hwf)
-
-/-- `loopRotateFlat` preserves `wfCheck`. -/
-theorem loopRotateFlat_wfCheck {as rs : List Ty} (tf : TFlat rs)
-    (cfg : LoopRotate.RotConfig := LoopRotate.defaultRotConfig)
-    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
-    (loopRotateFlat as tf cfg).wfCheck (pushTypes as []) [] = true :=
-  wfCheck_of_flat_eq (flat := fun tf => loopRotateFlat as tf cfg)
-    (phoas := fun f => Func.loopRotate f cfg) (fun hf => Func.loopRotate_wf hf cfg) tf hwf
-    (loopRotateFlat_eq tf cfg hwf)
-
-/-- `(loopRotateFlatFn f cfg).toFn = ⟨f.name, f.as, f.rs, Func.loopRotate f.toFn.body cfg⟩`
-under `wfCheck = true`. -/
-theorem loopRotateFlatFn_toFn (f : TFlatFn) (hwf : f.wfCheck = true)
-    (cfg : LoopRotate.RotConfig := LoopRotate.defaultRotConfig) :
-    (loopRotateFlatFn f cfg).toFn = ⟨f.name, f.as, f.rs, Func.loopRotate f.toFn.body cfg⟩ := by
-  dsimp only [TFlatFn.toFn, loopRotateFlatFn]; rw [denoteFunc_loopRotateFlat f.body cfg hwf]
-
-/-- `loopRotateFlatFn` preserves `TFlatFn.wfCheck`. -/
-theorem loopRotateFlatFn_wfCheck (f : TFlatFn) (hwf : f.wfCheck = true)
-    (cfg : LoopRotate.RotConfig := LoopRotate.defaultRotConfig) :
-    (loopRotateFlatFn f cfg).wfCheck = true :=
-  loopRotateFlat_wfCheck f.body cfg hwf
+flat_pass_corollaries_tail cfg : LoopRotate.RotConfig := LoopRotate.defaultRotConfig,
+  loopRotateFlat, Func.loopRotate, Func.loopRotate_wf,
+  loopRotateFlat_eq, denoteFunc_loopRotateFlat, loopRotateFlat_wfCheck,
+  loopRotateFlatFn, loopRotateFlatFn_toFn, loopRotateFlatFn_wfCheck
 
 end OptFlatLoop
 end LeanQbe.T

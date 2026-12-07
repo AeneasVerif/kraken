@@ -399,6 +399,19 @@ abbrev exec (h : LHost) (st : MData × Nat) : Option (MData × Nat) := execG mem
   prog h := h.prog
   addrOf _ k := k
   labelAddr := labelAddr
+  addrBits a := BitVec.ofNat 64 a
+  ofBits bv := bv.toNat
+  addrValid a := a < 2 ^ 64
+  addrBits_ofBits bv := by simp
+  ofBits_addrBits ha := Nat.mod_eq_of_lt ha
+  addrValid_ofBits bv := bv.isLt
+  addrValid_labelAddr h l := by
+    dsimp only [labelAddr]
+    cases hf : h.prog.findIdx? (· == Instr.label l) with
+    | none => simpa using h.len_lt
+    | some idx =>
+      have hlt : idx < h.prog.length := (List.findIdx?_eq_some_iff_getElem.mp hf).1
+      exact Nat.lt_trans hlt h.len_lt
   step h st P := ∃ st', exec h st = some st' ∧ P st'
 
 /-! ## 3. Snippets: `GprIsa`, `VecIsa`, `FrameIsa` -/

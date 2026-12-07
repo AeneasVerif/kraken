@@ -2,7 +2,6 @@ module
 
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Logic.MemLemmas
-public import LeanQbe.T.Bedrock2.Phoas
 public import LeanQbeTest.T.LcnfC0CertCommon
 
 /-!
@@ -20,6 +19,7 @@ namespace LeanQbeTest.T.LcnfC0SlabX64Common
 
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.Amd64 Kraken
+open LeanQbe.T.LeanLCNF.Runtime.Spec
 
 export LeanQbeTest.T.LcnfC0CertCommon (nvBnRtWf_ok nvBnNatA_rep_ok nvBnNatB_rep_ok)
 
@@ -77,7 +77,7 @@ theorem slab_machine_dmem_entry {as : List Ty} {mem : Mem 64} (b : Nat)
     x64Init.get_sp b [] args
   have hdmem : (x64InitState (as := as) b [] args).dmem = x64InitMem b 0x1234 [] := rfl
   rw [hsp, hdmem, sep_emp]
-  exact LeanQbe.T.Bedrock2.split_sep ⟨rfl, hdisj⟩ rfl (x64InitMem_empty_entry hb)
+  exact sep_iff.mpr ⟨_, _, rfl, hdisj, rfl, x64InitMem_empty_entry hb⟩
 
 theorem slab_machine_argsIn {as : List Ty} (mem : Mem 64) (b : Nat) (args : Tup Val as)
     (hassign : (x64Target.toIsa.assignArgs as).isSome = true) :

@@ -19,7 +19,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_commit
 public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_try_literal
 public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_update_literal
 public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_has_factor_candidates
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_allocate_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.Base
@@ -36,7 +35,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Factor.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.BvaHelpers
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Logic.FrameCalc.Std.ArrayView
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 import LeanQbe.T.Logic.FrameCalc
@@ -88,7 +86,6 @@ public theorem factorCommitSpec_xfree : Spec.XFree factorCommitSpec := by xfree
 public theorem factorTryLiteralSpec_xfree : Spec.XFree factorTryLiteralSpec := by xfree
 public theorem factorUpdateLiteralSpec_xfree : Spec.XFree factorUpdateLiteralSpec := by xfree
 public theorem factorSpec_xfree : Spec.XFree factorSpec := by xfree
-public theorem hasFactorCandidatesSpec_xfree : Spec.XFree hasFactorCandidatesSpec := by xfree
 
 /-! ## 2. Generic `ArrSet` Carve/Uncarve & Frame Helpers -/
 
@@ -792,14 +789,61 @@ public theorem factorUnwatchLargeArr_of_spec {Γ : Env} (arrs : List ArrayFieldT
         (Eq (h'.At hp) ⋆ ArrSet h' arrs vs' ⋆ R) m' →
         Q () m'
 
+private theorem binFlushSliceOk_bin_mem {F_cur : List (List Nat)} {cv : Nat}
+    {wstk : List (BitVec 32)} {lit off sz k0 : Nat} {w0 : BitVec 32}
+    (hs : BinFlushSliceOk F_cur cv wstk lit off sz) (hk0 : k0 < sz)
+    (hw0 : wstk[off + k0]? = some w0) (hbin : (w0 &&& 0x80000000#32) ≠ 0#32) :
+    (w0 &&& 0x7FFFFFFF#32).toNat < 2 * cv ∧
+    (cnfOfClauses F_cur).EntailsClause (cnfClause [lit, (w0 &&& 0x7FFFFFFF#32).toNat]) := by
+  induction hs generalizing k0 with
+  | empty => omega
+  | @bin p rem w1 hp _ _ hlt hent _ ih =>
+    cases k0 with
+    | zero =>
+      simp only [Nat.add_zero] at hw0
+      have heq := Option.some.inj (hw0.symm.trans hp)
+      subst heq; exact ⟨hlt, hent⟩
+    | succ k =>
+      exact ih (k0 := k) (by omega)
+        (by simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hw0)
+  | @nonbin p rem w1 hp hnb _ ih =>
+    cases k0 with
+    | zero =>
+      simp only [Nat.add_zero] at hw0
+      have heq := Option.some.inj (hw0.symm.trans hp)
+      subst heq; exact absurd hnb hbin
+    | succ k =>
+      exact ih (k0 := k) (by omega)
+        (by simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hw0)
+
+private theorem factor_slices_of_forall {F_cur : List (List Nat)} {cv alen : Nat}
+    {ar wstk : List (BitVec 32)} {lit : Nat} :
+    ∀ {off rem : Nat},
+      (∀ k < rem, ∃ w0, wstk[off + k]? = some w0 ∧
+        (w0 &&& 0x80000000#32) ≠ 0#32 ∧ w0 ≠ 0xFFFFFFFF#32 ∧
+        (w0 &&& 0x7FFFFFFF#32).toNat < 2 * cv ∧
+        (cnfOfClauses F_cur).EntailsClause (cnfClause [lit, (w0 &&& 0x7FFFFFFF#32).toNat])) →
+      DenseWatchSliceOk F_cur cv alen ar wstk lit off rem ∧
+      FactorWatchSliceOk F_cur cv alen ar wstk lit off rem
+  | _, 0, _ => ⟨.empty, .empty⟩
+  | off, rem + 1, h => by
+    obtain ⟨w0, hp, hbin, hne, hlt, hent⟩ := h 0 (Nat.zero_lt_succ _)
+    have hrec : DenseWatchSliceOk F_cur cv alen ar wstk lit (off + 1) rem ∧
+        FactorWatchSliceOk F_cur cv alen ar wstk lit (off + 1) rem :=
+      factor_slices_of_forall (off := off + 1) (rem := rem) fun k hk => by
+        have := h (k + 1) (Nat.succ_lt_succ hk)
+        simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using this
+    exact ⟨.bin (by simpa using hp) hbin hne hlt hent hrec.1,
+      .bin (by simpa using hp) hbin hne hlt hent hrec.2⟩
+
 public theorem factorFlushLargeArr_of_spec {Γ : Env} (arrs : List ArrayFieldTag)
     (h : Γ.Has "kissat_factor_flush_large" factorFlushLargeSpec) :
     Γ.Has "kissat_factor_flush_large" (factorFlushLargeArrSpec arrs) := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨hdr, F_cur, vs, R, hsub, hnd, hb, hlen, hbf, hm, hQ⟩
   have hm1 := arrSet_carve_sep hsub hnd (by decide) hm
-  refine h (hp, ()) m Q X ⟨hdr, F_cur, vs, _, hb, wt_arrLensOk_mono hsub hlen,
-    hbf, by framecalc using hm1, ?_⟩
-  intro wvec' wstk' wsort' wlen' wu' m' h'_s vs'_s hb' hlen' hinv hm'
+  refine h (hp, ()) m Q X ⟨hdr, vs, _, hb, wt_arrLensOk_mono hsub hlen,
+    hbf.layout, by framecalc using hm1, ?_⟩
+  intro wvec' wstk' wsort' wlen' wu' m' h'_s vs'_s hb' hlen' hlay' hfilt' hm'
   let h' := factorFlushHdr hdr wlen' wu'
   let vs' := ((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
   have hcfg : hdr.CfgEq h' := wt_factorFlushHdr_cfgEq hdr wlen' wu'
@@ -811,6 +855,21 @@ public theorem factorFlushLargeArr_of_spec {Γ : Env} (arrs : List ArrayFieldTag
         cases a <;> first | rfl | exact absurd (by decide : _ ∈ watchPushArrs) hw
       rw [hsame, hlen a ha]
       cases a <;> cases hdr <;> rfl
+  have hinv : ∀ (alen : Nat) (ar : List (BitVec 32)),
+      DenseWatchesInv F_cur h'.cur_vars.toNat alen h'.wlen.toNat ar wvec' wstk' ∧
+      FactorWatchesInv F_cur h'.cur_vars.toNat alen h'.wlen.toNat ar wvec' wstk' := by
+    intro alen ar
+    have hpair : ∀ l < 2 * h'.cur_vars.toNat,
+        DenseWatchSliceOk F_cur h'.cur_vars.toNat alen ar wstk' l
+          (watchOff wvec' l) (watchSize wvec' l) ∧
+        FactorWatchSliceOk F_cur h'.cur_vars.toNat alen ar wstk' l
+          (watchOff wvec' l) (watchSize wvec' l) := by
+      intro l hl
+      refine factor_slices_of_forall fun k hk => ?_
+      obtain ⟨w0, hw0, hbin, hne, k0, hk0, hw0_orig⟩ := hfilt' l hl k hk
+      obtain ⟨hlt, hent⟩ := binFlushSliceOk_bin_mem (hbf.slices l hl) hk0 hw0_orig hbin
+      exact ⟨w0, hw0, hbin, hne, hlt, hent⟩
+    exact ⟨⟨hlay', fun l hl => (hpair l hl).1⟩, ⟨hlay', fun l hl => (hpair l hl).2⟩⟩
   exact hQ wvec' wstk' wsort' wlen' wu' m' hb' hlen_all' hinv
     (arrSet_uncarve_sep hsub hnd (by decide) hcfg
       (fun a _ hnotin => by

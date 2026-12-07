@@ -1,13 +1,13 @@
 module
 
-import LeanQbe.T.MainCertCore
+import LeanQbe.T.MainCertSeg
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.Amd64.TargLemmas
 import LeanQbeTest.T.CompilerCoverageFixture
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-import LeanQbe.T.MainCertElab
-import LeanQbe.T.MainCertFlatElab
 meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbeTest.T.CompilerCoverageFixture
 meta import LeanQbe.T.MainHints
 
 /-!
@@ -32,11 +32,11 @@ theorem x64_float_bitcast_supportsSource :
     TFlat.supportsSource x64LegalTarget (reifyFunc fnX64Float32Bitcast.body) = true := by
   decide +kernel
 
-compile_linked_chunks! covX64OpsLeg x64Target x64Layout x64LegalTarget x64LabelClean
-  covX64OpsMod 32 (flat := false)
+linked_seg_cert! covX64OpsLeg x64Target x64Layout x64LegalTarget x64LabelClean
+  (covX64OpsSrcMod.optInlinePolicy {}) (hints := live) (chunkSize := 32)
 
-compile_linked_chunks! covX64OpsFlat x64Target x64Layout x64LegalTarget x64LabelClean
-  covX64OpsMod 32 (flat := true)
+linked_seg_cert! covX64OpsFlat x64Target x64Layout x64LegalTarget x64LabelClean
+  covX64OpsMod (hints := live) (chunkSize := 32)
 
 theorem x64_ops_code_eq : covX64OpsLeg.code = covX64OpsFlat.code := rfl
 

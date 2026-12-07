@@ -11,13 +11,10 @@ public import LeanQbe.T.Examples.Kissat.Spec.Decide.kissat_next_decision_variabl
 public import LeanQbe.T.Examples.Kissat.Proofs.Decide.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Decide.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.Join
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc WP Proof of `kissat_decide_core` (`Proofs.Decide.kissat_decide_core`)
@@ -31,12 +28,13 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Decide
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Src.Decide
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Spec.Decide
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private theorem denseHdrBounds_congr_scratch {h h' : FullHdr} (hb : DenseHdrBounds h)
     (hc : h.CfgEq h') (hcv : h'.cur_vars = h.cur_vars) (hal : h'.arena_len = h.arena_len)
@@ -360,7 +358,9 @@ public theorem kissat_decide_core_wp_framed
   unfold Func.wp kissat_decide_core_body
   sym =>
     ftactic => (
-      c0_hcall hRand
+      refine wp_call_of_spec _ _ ?_
+      dsimp only [LeanQbe.T.vals, Arg.val]
+      apply hRand
       have hvl : vs.values.length = 2 * h.max_vars.toNat := hlen .values (by decide)
       have hfl : vs.flags.length = h.max_vars.toNat := hlen .flags (by decide)
       have hcv_max : h.cur_vars.toNat ≤ h.max_vars.toNat := hb.cur_vars_le
@@ -556,7 +556,9 @@ public theorem kissat_decide_core_wp_framed
                                                 have hInv3 : HAssignPre hp h3 vs3 F2 := by
                                                   exact hPush hp h2 vs2 F2 lit hb2 hlen2 hlit_v
                                                     hlit_val hte_lt hnl_toNat hnl_le hInv2
-                                                c0_hcall hAssign
+                                                refine wp_call_of_spec _ _ ?_
+                                                dsimp only [LeanQbe.T.vals, Arg.val]
+                                                apply hAssign
                                                 refine ⟨h3, vs3, F2, R, h3_ok, hlit_v, hte_mv,
                                                   hlit_val, hInv3, ?_, ?_⟩
                                                 · have hpt_eq : BitVec.setWidth 32 h2.trail_end =
@@ -651,7 +653,9 @@ public theorem kissat_decide_core_wp_framed
                   have hb1 : DenseHdrBounds h1 :=
                     denseHdrBounds_congr_scratch hb h1_core.cfg h1_core.cur_vars h1_core.arena_len
                       h1_core.wlen h1_core.trail_end h1_core.propagated
-                  c0_hcall hNext
+                  refine wp_call_of_spec _ _ ?_
+                  dsimp only [LeanQbe.T.vals, Arg.val]
+                  apply hNext
                   have hcv_max1 : h1.cur_vars.toNat ≤ h1.max_vars.toNat := hb1.cur_vars_le
                   have hnext_ok : NextDecVarOk h1 vs1 :=
                     { cur_vars_lt := Nat.lt_of_le_of_lt hcv_max1

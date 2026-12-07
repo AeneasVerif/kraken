@@ -12,8 +12,9 @@ Pure 100%-PHOAS if-conversion pass (`ifOpt` / `Func.ifOpt`) using local label ta
   reaches `.jnz c thenArm elseArm` (at root or after straight-line entry prefixes) where:
   - `thenArm` and `elseArm` each contain at most `4` pure, total, non-UB `.let_` instructions
     from the whitelisted safe opcode set (`isSafeOp`, guarding `!t.hasFloat` on arithmetic/shifts/
-    comparisons and `m ≤ n`/`n ≤ m` on `zext`/`sext`/`trunc`; excluding `udiv`/`sdiv`/`urem`/`srem`,
-    all float ops, `bswap`, `.load`, `.store`, `.call`),
+    comparisons and `m ≤ n`/`n ≤ m` on `zext`/`sext`/`trunc`; excluding `udiv`/`sdiv`/`urem`/`srem`
+    and `udiv0`/`sdiv0`/`urem0`/`srem0` to avoid speculative lowering/traps, all float ops,
+    `bswap`, `.load`, `.store`, `.call`),
   - both arms terminate at `.jump J argsT` and `.jump J argsE` on the current `.group`'s binder `J`,
   - `ts` consists solely of `select`-compatible non-float types (`!t.hasFloat`).
 * Hoists the pure prefixes of both arms, emits nested `.select`s across `.pair`s / elementwise
@@ -97,7 +98,6 @@ abbrev freshIVals {V : Ty → Type} : (ts : List Ty) → Tup V ts → Nat → Tu
   | .select _ | .blend _ _ _ => true
   | .ofBool _ => true
   | .addc _ | .subb _ | .umulw _ | .smulw _ => true
-  | .udiv0 _ | .sdiv0 _ => true
   | .mkpair _ _ | .unpair _ _ => true
   | .zext m n | .sext m n => Nat.ble m n
   | .trunc m n => Nat.ble n m
@@ -677,10 +677,14 @@ inductive SVal (V : Ty → Type) : Ty → Type
   | .imm c => .imm c
   | .var (.val a _) => a
 
-/-- True iff `code` clobbers CPU condition flags on both x86-64 and Arm64 (another compare,
-carry arithmetic, or an intervening `.select`). -/
+/-- True iff `code` clobbers CPU condition flags on x86-64 (or Arm64): another compare,
+carry arithmetic, `.select`, shifts, bitwise logic, `mul`, `neg`, div/rem, or bit-count ops
+(leaving `add`/`sub` out since they often lower to flag-free `lea`). -/
 @[expose] def isCmpClobberOp {sig rs : List Ty} : OpCode sig rs → Bool
-  | .cmp _ _ _ _ | .addc _ | .subb _ | .select _ => true
+  | .cmp _ _ _ _ | .addc _ | .subb _ | .select _
+  | .shl _ | .lshr _ | .ashr _ | .and _ | .or _ | .xor _
+  | .mul _ | .neg _ | .udiv _ | .sdiv _ | .urem _ | .srem _
+  | .clz _ | .cls _ | .ctz _ | .popcnt _ => true
   | _ => false
 
 /-- Non-recursive `.let_` step for `shouldDeferCmp`. -/

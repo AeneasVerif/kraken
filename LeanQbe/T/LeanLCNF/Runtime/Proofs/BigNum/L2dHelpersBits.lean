@@ -26,6 +26,7 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 
 /-!
 # FrameCalc Helper Proofs for `lcnf_nat_bits` (`Runtime.Proofs.BigNum.L2dHelpersBits`)
@@ -90,17 +91,17 @@ public theorem lcnfNatBits_tonat_helper (Γ : Env) (rt op a b : Val i64) (m : Me
           sym =>
             fsteps_nogrp
             · ftactic =>
-                have hb0 : b.toNat = 0 := by c0_bv_omega
+                have hb0 : b.toNat = 0 := by bv_omega
                 exact hPost 0#64 st scrLimbs objs m (preservesMeta_refl st) (Nat.le_refl _)
                   hWf ⟨rfl, by simp [hb0]⟩ hm
             · ftactic =>
-                have hb0 : b.toNat ≠ 0 := by c0_bv_omega
-                have hb64 : 64 ≤ b.toNat := by c0_bv_omega
+                have hb0 : b.toNat ≠ 0 := by bv_omega
+                have hb64 : 64 ≤ b.toNat := by bv_omega
                 exact hPost (BitVec.ofNat 64 aVal) st scrLimbs objs m (preservesMeta_refl st)
                   (Nat.le_refl _) hWf ⟨rfl, by simp [hb0, hb64]⟩ hm
             · ftactic =>
-                have hb0 : b.toNat ≠ 0 := by c0_bv_omega
-                have hb64 : b.toNat < 64 := by c0_bv_omega
+                have hb0 : b.toNat ≠ 0 := by bv_omega
+                have hb64 : b.toNat < 64 := by bv_omega
                 rw [tonat_mask_eq aVal b hb0 hb64]
                 exact hPost _ st scrLimbs objs m (preservesMeta_refl st) (Nat.le_refl _)
                   hWf ⟨rfl, by simp [hb0, show ¬ 64 ≤ b.toNat by omega]⟩ hm
@@ -487,10 +488,10 @@ private theorem shr_boxed_core (Γ : Env)
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hle : limbLenNat aVal ≤ bVal / 64 := by c0_bv_omega
+              have hle : limbLenNat aVal ≤ bVal / 64 := by bv_omega
               exact ⟨rfl, hle⟩
           · ftactic =>
-              have hltWs : bVal / 64 < limbLenNat aVal := by c0_bv_omega
+              have hltWs : bVal / 64 < limbLenNat aVal := by bv_omega
               have hOkCase : 2 * limbLenNat aVal - bVal / 64 ≤ scrLimbs.length ∧
                   (2 ^ 63 ≤ aVal >>> bVal →
                     canAllocBytes st (16 + 8 * limbLenNat (aVal >>> bVal))) := by

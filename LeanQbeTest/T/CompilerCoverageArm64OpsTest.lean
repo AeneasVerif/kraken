@@ -1,13 +1,13 @@
 module
 
-import LeanQbe.T.MainCertCore
+import LeanQbe.T.MainCertSeg
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.Arm64.TargLemmas
 import LeanQbeTest.T.CompilerCoverageFixture
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-import LeanQbe.T.MainCertElab
-import LeanQbe.T.MainCertFlatElab
 meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbeTest.T.CompilerCoverageFixture
 meta import LeanQbe.T.MainHints
 
 /-!
@@ -32,11 +32,11 @@ theorem arm64_bitops_supportsSource :
       TFlat.supportsSource armLegalTarget (reifyFunc fnLegalFloatBitcast.body) = false := by
   decide +kernel
 
-compile_linked_chunks! covArm64OpsLeg armTarget armLayout armLegalTarget armLabelClean
-  covArm64OpsMod 32 (flat := false)
+linked_seg_cert! covArm64OpsLeg armTarget armLayout armLegalTarget armLabelClean
+  (covArm64OpsSrcMod.optInlinePolicy {}) (hints := live) (chunkSize := 32)
 
-compile_linked_chunks! covArm64OpsFlat armTarget armLayout armLegalTarget armLabelClean
-  covArm64OpsMod 32 (flat := true)
+linked_seg_cert! covArm64OpsFlat armTarget armLayout armLegalTarget armLabelClean
+  covArm64OpsMod (hints := live) (chunkSize := 32)
 
 theorem arm64_ops_code_eq : covArm64OpsLeg.code = covArm64OpsFlat.code := rfl
 

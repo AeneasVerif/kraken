@@ -11,7 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Reduce.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Analyze.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Extend.Base
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.MemLemmas
 

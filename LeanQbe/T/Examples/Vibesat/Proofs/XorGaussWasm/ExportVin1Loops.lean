@@ -10,10 +10,8 @@ public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_wr32
 public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_wr16
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # Framing, Arithmetic & Loop Helpers for `vibesat_export_vin1`
@@ -28,7 +26,9 @@ namespace LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm
 open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
+  LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
@@ -48,14 +48,16 @@ public abbrev ExportCarvedMem (hp : BitVec 64) (h : FullHdr)
     array (t := i32) h.watch_stk vs.watch_stk ⋆ array64 (hp - 2304#64) ext ⋆
     ArrSet h (preprocessArrs.filter (· ∉ hasTernaryArrs)) vs ⋆ swpSchedRegion h
 
+fc_unfold ExportCarvedMem
+
 public theorem exportCarvedMem_eq (hp : BitVec 64) (h : FullHdr)
     (ext : List (BitVec 64)) (vs : ArrVals) :
     SearchPrepMem hp h ext vs = ExportCarvedMem hp h ext vs := by
   unfold SearchPrepMem
   rw [ArrSet.carve hasTernaryArrs preprocessArrs_has_hasTernary preprocessArrs_nodup (by decide)]
-  simp only [hasTernaryArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [hasTernaryArrs, ArrSet.cons, ArrSet.nil, arrAtom]
   funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
+  exact ⟨fun hm => by framecalc, fun hm => by framecalc⟩
 
 @[expose] public def ExportMemInv (hp : BitVec 64) (h : FullHdr) (ext : List (BitVec 64))
     (vs : ArrVals) (memBase memCap : BitVec 64) (R : Mem 64 → Prop)
@@ -68,10 +70,9 @@ public theorem exportMemInv_of_region {hp : BitVec 64} {h : FullHdr}
     (hm : (SearchPrepMem hp h ext vs ⋆ region memBase memCap.toNat ⋆ R) m) :
     ∃ w : List UInt8, ExportMemInv hp h ext vs memBase memCap R w m := by
   rw [exportCarvedMem_eq] at hm
-  have hm1 : (region memBase memCap.toNat ⋆ (ExportCarvedMem hp h ext vs ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
+  have hm1 : (region memBase memCap.toNat ⋆ (ExportCarvedMem hp h ext vs ⋆ R)) m := by framecalc
   obtain ⟨bs, hbs, hm2⟩ := region_sep_elim hm1
-  exact ⟨bs, hbs, sep_cast hm2 (by ac_rfl)⟩
+  exact ⟨bs, hbs, by framecalc⟩
 
 public theorem exportMemInv_to_region {hp : BitVec 64} {h : FullHdr}
     {ext : List (BitVec 64)} {vs : ArrVals} {memBase memCap : BitVec 64}
@@ -80,8 +81,9 @@ public theorem exportMemInv_to_region {hp : BitVec 64} {h : FullHdr}
     (SearchPrepMem hp h ext vs ⋆ region memBase memCap.toNat ⋆ R) m := by
   rw [exportCarvedMem_eq]
   have h1 : (wasmMemBytes memBase w ⋆ (ExportCarvedMem hp h ext vs ⋆ R)) m := by
-    unfold wasmMemBytes; exact sep_cast hm.2 (by ac_rfl)
-  exact sep_cast (bytes_to_region hm.1 h1) (by ac_rfl)
+    unfold wasmMemBytes; have := hm.2; framecalc
+  have h2 := bytes_to_region hm.1 h1
+  framecalc
 
 public theorem export_vg_wr32 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
@@ -98,9 +100,9 @@ public theorem export_vg_wr32 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
   refine wp_call_of_spec _ _ (hWr32 (memBase, off, v, ()) m' _ X ?_)
   refine ⟨w, ExportCarvedMem hp h ext vs ⋆ R, by have := hm.1; omega,
     by rw [hm.1]; exact memCap.isLt, ?_, fun w' m'' hlen' _ _ hm'' => ?_⟩
-  · unfold wasmMemBytes; exact sep_cast hm.2 (by ac_rfl)
+  · unfold wasmMemBytes; have := hm.2; framecalc
   · refine hk w' m'' ⟨hlen'.trans hm.1, ?_⟩
-    unfold wasmMemBytes at hm''; exact sep_cast hm'' (by ac_rfl)
+    unfold wasmMemBytes at hm''; framecalc
 
 public theorem export_vg_wr16 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
@@ -117,9 +119,9 @@ public theorem export_vg_wr16 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
   refine wp_call_of_spec _ _ (hWr16 (memBase, off, v, ()) m' _ X ?_)
   refine ⟨w, ExportCarvedMem hp h ext vs ⋆ R, by have := hm.1; omega,
     by rw [hm.1]; exact memCap.isLt, ?_, fun w' m'' hlen' _ _ hm'' => ?_⟩
-  · unfold wasmMemBytes; exact sep_cast hm.2 (by ac_rfl)
+  · unfold wasmMemBytes; have := hm.2; framecalc
   · refine hk w' m'' ⟨hlen'.trans hm.1, ?_⟩
-    unfold wasmMemBytes at hm''; exact sep_cast hm'' (by ac_rfl)
+    unfold wasmMemBytes at hm''; framecalc
 
 public theorem export_arena_next {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
@@ -142,10 +144,7 @@ public theorem export_arena_next {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
       array (t := i32) h.watch_stk vs.watch_stk ⋆ array64 (hp - 2304#64) ext ⋆
       ArrSet h (preprocessArrs.filter (· ∉ hasTernaryArrs)) vs ⋆
       swpSchedRegion h ⋆ bytes memBase w ⋆ R,
-    haOk, by
-      have hm2 := hm.2
-      dsimp only [ExportCarvedMem] at hm2
-      exact sep_cast hm2 (by ac_rfl), hk⟩)
+    haOk, by have hm2 := hm.2; dsimp only [ExportCarvedMem] at hm2; framecalc, hk⟩)
 
 /-! ## 2. Pure Arithmetic & Arena Helpers -/
 
@@ -219,8 +218,7 @@ public theorem vin1_watch_bounds {F0 : CNF Nat} {h : FullHdr} {vs : ArrVals}
   rw [ite_eq_left hSpW.dense_zero] at hwat
   have hb := hwat.layout.bounds l hl_lt
   unfold watchOff watchSize at hb
-  rw [List.getElem?_eq_getElem h2l, Option.getD_some,
-    List.getElem?_eq_getElem h2l1, Option.getD_some] at hb
+  flist at hb
   exact hb
 
 public theorem vin1_next_off_cast (ar : List (BitVec 32)) (alen cref : Nat)
@@ -230,13 +228,8 @@ public theorem vin1_next_off_cast (ar : List (BitVec 32)) (alen cref : Nat)
     arenaNextOff ar alen cref ≤ alen ∧
     BitVec.setWidth 64 (BitVec.ofNat 32 (arenaNextOff ar alen cref)) =
       BitVec.ofNat 64 (arenaNextOff ar alen cref) := by
-  have hcr_u64 : cref < 2 ^ 64 := by omega
-  have hcast : (BitVec.setWidth 32 (BitVec.ofNat 64 cref)).toNat = cref := by
-    rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat]; omega
   have hB := arenaNextOff_bounds (ar := ar) (alen := alen) (cref := cref) (by omega)
   have hNext_lt : arenaNextOff ar alen cref < 2 ^ 32 := Nat.lt_of_le_of_lt hB.2 h2
-  refine ⟨hcast, by omega, hB.2, BitVec.eq_of_toNat_eq ?_⟩
-  rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt hNext_lt, Nat.mod_eq_of_lt (Nat.lt_trans hNext_lt (by decide))]
+  exact ⟨by bv_omega, by omega, hB.2, by bv_omega⟩
 
 end LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm

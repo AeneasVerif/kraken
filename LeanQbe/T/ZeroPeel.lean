@@ -1,6 +1,8 @@
 module
 
 public import LeanQbe.T.OptUtil
+public import LeanQbe.T.TFlatShiftKit
+public import LeanQbe.T.ZeroPeelAffine
 
 /-!
 # Mid-End Constant-Fill Widening & Bounded 1st-Iter Loop Peeling
@@ -22,6 +24,17 @@ Standalone typed-IR (`TFlat`) mid-end optimization pass `Func.zeroPeel` (and con
    argument at the loop entry `.jump 0`, unrolls the first iteration directly into the entry arm
    (`inlineJump0`) without modifying outer `.group` back-edges (exposing constant/0-iter fast paths
    such as single-byte `readLeb128`).
+
+3. **Constant-Trip Full Loop Unrolling (`constUnrollSingle`):**
+   Detects single-block counted loops (`ts0 = [i32]` or `[i64]`) where both the initial
+   value (`initArg`, resolved through local constant propagation) and loop bound (`.imm bnd`)
+   are compile-time constants with exact trip count `1 ≤ trip ≤ constUnrollMaxTrip` (`16`) and
+   step body size `zpSize (stripJnzTrue body) ≤ constUnrollMaxBody` (`28`) within
+   `trip * sz ≤ constUnrollBudget` (`280`), fully unrolling the loop into straight-line code
+   with no loop wrapper and unshifted exit labels (gated per-function on
+   `zpSize tf ≤ constUnrollMaxFnSize` and `zpJnz tf ≤ constUnrollMaxFnJnz` to avoid switch-heavy
+   function bloat). Order-preserving counted unrolling (`unrollCountedSingle`) is likewise gated
+   on `zpJnz (stripJnzTrue body) == 0`.
 
 Correctness (`LeanQbe/T/ZeroPeelLemmas.lean`): `Func.zeroPeel_wf`, `Func.zeroPeel_spec`,
 `Func.zeroPeel_callsOk`, `Fn.zeroPeel_wf`, `Fn.zeroPeel_spec`, `Fn.zeroPeel_callsOk`, and
@@ -48,48 +61,29 @@ structure ZeroPeelConfig where
   /-- Skip rewriting functions with `zpSize tf ≥ maxFnSize` to bound compile time and code
   size (default `4000`). -/
   maxFnSize : Nat := 4000
+  /-- Maximum trip count (`1 ≤ trip ≤ constUnrollMaxTrip`) eligible for constant-trip full
+  unrolling (`0` disables; default `16`). -/
+  constUnrollMaxTrip : Nat := 16
+  /-- Maximum `zpSize (stripJnzTrue body)` eligible for constant-trip full unrolling
+  (default `28`). -/
+  constUnrollMaxBody : Nat := 28
+  /-- Maximum `trip * zpSize (stripJnzTrue body)` budget for constant-trip full unrolling
+  (default `280`). -/
+  constUnrollBudget : Nat := 280
+  /-- Maximum whole-function `zpSize tf` eligible for constant-trip full unrolling
+  (oversized switch-heavy functions skip `constUnrollSingle`; default `450`). -/
+  constUnrollMaxFnSize : Nat := 450
+  /-- Maximum whole-function `zpJnz tf` eligible for constant-trip full unrolling
+  (default `36`). -/
+  constUnrollMaxFnJnz : Nat := 36
   deriving Repr, DecidableEq, Inhabited
 
 namespace ZeroPeel
 
 /-! ## De Bruijn variable shifting and 1st-iteration inlining -/
 
-/-- Shift de Bruijn variable indices `≥ d` by `+n` inside an operand. -/
-@[expose] def shiftArgAbove (d n : Nat) : {t : Ty} → Arg K t → Arg K t
-  | _, .var i => if i >= d then .var (i + n) else .var i
-  | _, .imm v => .imm v
-
-/-- Shift all variable indices in an operand by `+n`. -/
-abbrev tArgShift (n : Nat) {t : Ty} (a : Arg K t) : Arg K t :=
-  shiftArgAbove 0 n a
-
-/-- Shift de Bruijn variable indices `≥ d` by `+n` across an operand tuple. -/
-@[expose] def shiftTupAbove (d n : Nat) : {ts : List Ty} → Tup (Arg K) ts → Tup (Arg K) ts
-  | [], () => ()
-  | _ :: _, (a, as) => (shiftArgAbove d n a, shiftTupAbove d n as)
-
-mutual
-/-- Shift free de Bruijn variable indices `≥ d` by `+n` inside a `TFlat` term. -/
-@[expose] def shiftTFlat (d n : Nat) : {rs : List Ty} → TFlat rs → TFlat rs
-  | _, .let_ (ts := ts) op k =>
-    let ⟨code, args⟩ := op
-    .let_ ⟨code, shiftTupAbove d n args⟩ (shiftTFlat (d + ts.length) n k)
-  | _, .load t a k => .load t (shiftArgAbove d n a) (shiftTFlat (d + 1) n k)
-  | _, .store v a k => .store (shiftArgAbove d n v) (shiftArgAbove d n a) (shiftTFlat d n k)
-  | _, .call f bs args k => .call f bs (shiftTupAbove d n args) (shiftTFlat (d + bs.length) n k)
-  | _, .jnz c t e => .jnz (shiftArgAbove d n c) (shiftTFlat d n t) (shiftTFlat d n e)
-  | _, .jump j args => .jump j (shiftTupAbove d n args)
-  | _, .ret vs => .ret (shiftTupAbove d n vs)
-  | _, .exit f args => .exit f (shiftTupAbove d n args)
-  | _, .hlt => .hlt
-  | _, .group bs k => .group (shiftTBlocks d n bs) (shiftTFlat d n k)
-
-/-- Block-list companion of `shiftTFlat`. -/
-@[expose] def shiftTBlocks (d n : Nat) {rs : List Ty} :
-    {sig : List (List Ty)} → TBlocks rs sig → TBlocks rs sig
-  | _, .nil => .nil
-  | _, .cons (ts := ts) b bs => .cons (shiftTFlat (d + ts.length) n b) (shiftTBlocks d n bs)
-end
+export TFlatShiftKit (shiftArgAbove tArgShift shiftTupAbove shiftTFlat shiftTBlocks
+  shiftLabelsTFlat shiftLabelsTBlocks)
 
 /-- Bind an operand tuple evaluated at depth `d` via `.copy` instructions before `body`. -/
 @[expose] def letBindTup {rs : List Ty} :
@@ -159,6 +153,20 @@ mutual
 @[expose] def zpSizeB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
   | _, .nil => 0
   | _, .cons b bs => zpSize b + zpSizeB bs
+end
+
+mutual
+/-- Count `.jnz` branch nodes in a `TFlat` term (including nested `.group` blocks). -/
+@[expose] def zpJnz {rs : List Ty} : TFlat rs → Nat
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => zpJnz k
+  | .jnz _ t e => 1 + zpJnz t + zpJnz e
+  | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
+  | .group bodies k => zpJnzB bodies + zpJnz k
+
+/-- Block-list companion of `zpJnz`. -/
+@[expose] def zpJnzB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
+  | _, .nil => 0
+  | _, .cons b bs => zpJnz b + zpJnzB bs
 end
 
 mutual
@@ -444,29 +452,6 @@ with an entry bounds guard. -/
   .group (sig := [[i64]]) (.cons wb .nil) kCheck
 
 /-! ## Extended `u32`/multi-store constant-fill widening & order-preserving unrolling -/
-
-mutual
-/-- Shift free de Bruijn label indices `≥ dl` by `+nl` inside a `TFlat` term. -/
-@[expose] def shiftLabelsTFlat (dl nl : Nat) : {rs : List Ty} → TFlat rs → TFlat rs
-  | _, .let_ op k => .let_ op (shiftLabelsTFlat dl nl k)
-  | _, .load t a k => .load t a (shiftLabelsTFlat dl nl k)
-  | _, .store v a k => .store v a (shiftLabelsTFlat dl nl k)
-  | _, .call f bs args k => .call f bs args (shiftLabelsTFlat dl nl k)
-  | _, .jnz c t e => .jnz c (shiftLabelsTFlat dl nl t) (shiftLabelsTFlat dl nl e)
-  | _, .jump j args => .jump (if j >= dl then j + nl else j) args
-  | _, .ret vs => .ret vs
-  | _, .exit f args => .exit f args
-  | _, .hlt => .hlt
-  | _, .group (sig := sig) bs k =>
-    .group (shiftLabelsTBlocks (dl + sig.length) nl bs)
-      (shiftLabelsTFlat (dl + sig.length) nl k)
-
-/-- Block-list companion of `shiftLabelsTFlat`. -/
-@[expose] def shiftLabelsTBlocks (dl nl : Nat) {rs : List Ty} :
-    {sig : List (List Ty)} → TBlocks rs sig → TBlocks rs sig
-  | _, .nil => .nil
-  | _, .cons b bs => .cons (shiftLabelsTFlat dl nl b) (shiftLabelsTBlocks dl nl bs)
-end
 
 mutual
 /-- True iff `tf` contains at least one `.store` instruction. -/
@@ -1050,7 +1035,8 @@ def unrollCountedSingle (unrollN : Nat) {rs : List Ty} (ts0 : List Ty) (body k :
     let step := stripJnzTrue body
     let sz := zpSize step
     let hasSt := hasStore step
-    if zpLoops step > 0 || sz > (if hasSt then 64 else unrollPureMaxSize) then none
+    if zpLoops step > 0 || zpJnz step > 0 ||
+        sz > (if hasSt then 64 else unrollPureMaxSize) then none
     else
       let u := if hasSt && sz ≤ 36 then min unrollN 4 else min unrollN 2
       if u < 2 then none
@@ -1068,6 +1054,139 @@ def unrollCountedSingle (unrollN : Nat) {rs : List Ty} (ts0 : List Ty) (body k :
               (mkUnrollWrapper 64 isLt initArg bnd body u))
           | _ => none
         | _, _ => none
+
+/-- Extract `header + falseArm` from a matched counted loop body, keeping header pure lets. -/
+@[expose] def stripJnzFalse {rs : List Ty} : TFlat rs → TFlat rs
+  | .let_ op k => .let_ op (stripJnzFalse k)
+  | .jnz _ _ e => e
+  | tf => tf
+
+mutual
+/-- Remove dead label `dl` (`zpJumps dl tf == 0`) by decrementing every label index `j > dl`. -/
+@[expose] def unshiftLabelsTFlat (dl : Nat) {rs : List Ty} : TFlat rs → TFlat rs
+  | .let_ op k => .let_ op (unshiftLabelsTFlat dl k)
+  | .load t a k => .load t a (unshiftLabelsTFlat dl k)
+  | .store v a k => .store v a (unshiftLabelsTFlat dl k)
+  | .call f bs args k => .call f bs args (unshiftLabelsTFlat dl k)
+  | .jnz c t e => .jnz c (unshiftLabelsTFlat dl t) (unshiftLabelsTFlat dl e)
+  | .jump j args => .jump (if j > dl then j - 1 else j) args
+  | .ret vs => .ret vs
+  | .exit f args => .exit f args
+  | .hlt => .hlt
+  | .group (sig := sig) bs k =>
+    .group (unshiftLabelsTBlocks (dl + sig.length) bs)
+      (unshiftLabelsTFlat (dl + sig.length) k)
+
+/-- Block-list companion of `unshiftLabelsTFlat`. -/
+@[expose] def unshiftLabelsTBlocks (dl : Nat) {rs : List Ty} :
+    {sig : List (List Ty)} → TBlocks rs sig → TBlocks rs sig
+  | _, .nil => .nil
+  | _, .cons b bs => .cons (unshiftLabelsTFlat dl b) (unshiftLabelsTBlocks dl bs)
+end
+
+/-! ## Constant-trip full loop unrolling (`constUnrollSingle`) -/
+
+/-- Compile-time constant scalar assignment aligned with local `TFlat` bindings. -/
+abbrev ConstEnv := Array (Option ((t : Ty) × Val t))
+
+/-- Look up a compile-time constant scalar value for `a` against `env`. -/
+@[expose] def resolveConstVal (env : ConstEnv) : {t : Ty} → Arg K t → Option (Val t)
+  | _, .imm v => some v
+  | t, .var idx =>
+    if idx < env.size then
+      match env[env.size - 1 - idx]! with
+      | some entry => if h : entry.1 = t then some (h ▸ entry.2) else none
+      | none => none
+    else none
+
+/-- Fold a binary `i32`/`i64` constant op if both operands resolve in `env`. -/
+@[expose] def evalConstBitsBin (env : ConstEnv) (t : Ty) (args : Tup (Arg K) [t, t])
+    (f32 : BitVec 32 → BitVec 32 → BitVec 32) (f64 : BitVec 64 → BitVec 64 → BitVec 64) :
+    Option ((t : Ty) × Val t) :=
+  if h : t = i32 then
+    let (a, b, ()) := h ▸ args
+    match resolveConstVal env a, resolveConstVal env b with
+    | some va, some vb => some ⟨i32, f32 va vb⟩
+    | _, _ => none
+  else if h : t = i64 then
+    let (a, b, ()) := h ▸ args
+    match resolveConstVal env a, resolveConstVal env b with
+    | some va, some vb => some ⟨i64, f64 va vb⟩
+    | _, _ => none
+  else none
+
+/-- Constant-fold single-result `i32`/`i64` `.copy`, `.add`, `.sub` instructions. -/
+@[expose] def evalConstOp1 (env : ConstEnv) {ts : List Ty} (op : Op K ts) :
+    Option ((t : Ty) × Val t) :=
+  let ⟨code, args⟩ := op
+  match code with
+  | .copy t => (resolveConstVal env args.1).map fun v => ⟨t, v⟩
+  | .add t => evalConstBitsBin env t args (· + ·) (· + ·)
+  | .sub t => evalConstBitsBin env t args (· - ·) (· - ·)
+  | _ => none
+
+/-- Abstractly evaluate `op` to a list of optional typed constant values aligned with `ts`. -/
+@[expose] def evalConstOp (env : ConstEnv) {ts : List Ty} (op : Op K ts) :
+    List (Option ((t : Ty) × Val t)) :=
+  match ts, evalConstOp1 env op with
+  | [_], some r => [some r]
+  | _, _ => ts.map fun _ => none
+
+/-- Compute exact non-wrapping constant loop trip count (`none` if 0 trips or `.ule` wrap). -/
+@[expose] def constTripCount? (w : Nat) (isLt : Bool) (initVal bndVal : BitVec w) :
+    Option Nat :=
+  if isLt then
+    if initVal.toNat < bndVal.toNat then some (bndVal.toNat - initVal.toNat) else none
+  else
+    if initVal.toNat ≤ bndVal.toNat && bndVal.toNat + 1 < 2 ^ w then
+      some (bndVal.toNat - initVal.toNat + 1)
+    else none
+
+/-- Chain `u` sequential inlined copies of `stepBody`, ending with `exitBody`. -/
+@[expose] def mkConstUnrollChain {rs : List Ty} (stepBody exitBody : TFlat rs) (ivTy : Ty) :
+    Nat → TFlat rs
+  | 0 => exitBody
+  | u + 1 => inlineJumpTarget (mkConstUnrollChain stepBody exitBody ivTy u) ivTy 0 0 stepBody
+
+/-- Build straight-line unrolled code for a constant-trip counted loop of width `w`. -/
+@[expose] def constUnrollArm (cfg : ZeroPeelConfig) (constEnv : ConstEnv) {rs : List Ty}
+    (w : Nat) (isLt : Bool) (initArg bnd : Arg K (.bits w)) (body : TFlat rs) :
+    Option (TFlat rs) :=
+  let step := stripJnzTrue body
+  let sz := zpSize step
+  let fls := stripJnzFalse body
+  match resolveConstVal constEnv initArg, bnd with
+  | some initVal, .imm bndVal =>
+    match constTripCount? w isLt initVal bndVal with
+    | some trip =>
+      if 1 ≤ trip && trip ≤ cfg.constUnrollMaxTrip && trip * sz ≤ cfg.constUnrollBudget then
+        let exitBody := unshiftLabelsTFlat 0 fls
+        some (letBindTup (ts := [.bits w]) (.imm initVal, ()) 0
+          (mkConstUnrollChain step exitBody (.bits w) trip))
+      else none
+    | none => none
+  | _, _ => none
+
+/-- Attempt full constant-trip unrolling (`1 ≤ trip ≤ cfg.constUnrollMaxTrip`) of a single-block
+counted loop `(body, k)` into straight-line code with no loop wrapper. -/
+@[expose] def constUnrollSingle (cfg : ZeroPeelConfig) (constEnv : ConstEnv) {rs : List Ty}
+    (ts0 : List Ty) (body k : TFlat rs) : Option (TFlat rs) :=
+  if cfg.unrollN == 0 || cfg.constUnrollMaxTrip == 0 ||
+      cfg.constUnrollMaxBody == 0 || cfg.constUnrollBudget == 0 then none
+  else
+    let step := stripJnzTrue body
+    let fls := stripJnzFalse body
+    if zpLoops step > 0 || zpSize step > cfg.constUnrollMaxBody || zpJumps 0 fls > 0 then none
+    else match ts0, k with
+      | [.bits 32], .jump (ts := [.bits 32]) 0 (initArg, ()) =>
+        match matchCountedBody true #[] body with
+        | some (.b32 isLt bnd) => constUnrollArm cfg constEnv 32 isLt initArg bnd body
+        | _ => none
+      | [.bits 64], .jump (ts := [.bits 64]) 0 (initArg, ()) =>
+        match matchCountedBody false #[] body with
+        | some (.b64 isLt bnd) => constUnrollArm cfg constEnv 64 isLt initArg bnd body
+        | _ => none
+      | _, _ => none
 
 /-! ## Single-node rules and bottom-up `TFlat` pass -/
 
@@ -1095,42 +1214,72 @@ def unrollCountedSingle (unrollN : Nat) {rs : List Ty} (ts0 : List Ty) (body k :
     none
 
 mutual
-/-- Bottom-up wide-fill + counted unroll + 1st-iter loop-peeling rewrite on `TFlat rs`. -/
-@[expose] def zpeelTF (cfg : ZeroPeelConfig) {rs : List Ty} : TFlat rs → TFlat rs
-  | .let_ op k => .let_ op (zpeelTF cfg k)
-  | .load t a k => .load t a (zpeelTF cfg k)
-  | .store v a k => .store v a (zpeelTF cfg k)
-  | .call f bs args k => .call f bs args (zpeelTF cfg k)
-  | .jnz c t e => .jnz c (zpeelTF cfg t) (zpeelTF cfg e)
+/-- Constant-tracking bottom-up worker for `zpeelTF`. -/
+@[expose] def zpeelTFAux (cfg : ZeroPeelConfig) (constEnv : ConstEnv) {rs : List Ty} :
+    TFlat rs → TFlat rs
+  | .let_ op k => .let_ op (zpeelTFAux cfg (constEnv ++ (evalConstOp constEnv op).toArray) k)
+  | .load t a k => .load t a (zpeelTFAux cfg (constEnv.push none) k)
+  | .store v a k => .store v a (zpeelTFAux cfg constEnv k)
+  | .call f bs args k =>
+    .call f bs args (zpeelTFAux cfg (constEnv ++ (bs.map fun _ => none).toArray) k)
+  | .jnz c t e => .jnz c (zpeelTFAux cfg constEnv t) (zpeelTFAux cfg constEnv e)
   | .jump j args => .jump j args
   | .ret vs => .ret vs
   | .exit f args => .exit f args
   | .hlt => .hlt
   | .group (sig := sig) bs k =>
-    let bs' := zpeelBs cfg bs
-    let k' := zpeelTF cfg k
+    let bs' := zpeelBsAux cfg constEnv bs
+    let k' := zpeelTFAux cfg constEnv k
     match sig, bs' with
     | [ts0], .cons body .nil =>
-      match widenFillSingle cfg.unrollN ts0 body k' with
+      match constUnrollSingle cfg constEnv ts0 body k' with
       | some g => g
       | none =>
-        match widenFillExt cfg.unrollN ts0 body k' with
+        match widenFillSingle cfg.unrollN ts0 body k' with
         | some g => g
         | none =>
-          match unrollCountedSingle cfg.unrollN ts0 body k' with
+          match widenFillExt cfg.unrollN ts0 body k' with
           | some g => g
           | none =>
-            match peelSingle cfg ts0 body k' with
+            match ZeroPeelAffine.widenAffine cfg.unrollN ts0 body k' with
             | some g => g
-            | none => .group (sig := [ts0]) (.cons body .nil) k'
+            | none =>
+              match unrollCountedSingle cfg.unrollN ts0 body k' with
+              | some g => g
+              | none =>
+                match peelSingle cfg ts0 body k' with
+                | some g => g
+                | none => .group (sig := [ts0]) (.cons body .nil) k'
     | _, _ => .group bs' k'
+
+/-- Block-list companion of `zpeelTFAux`. -/
+@[expose] def zpeelBsAux (cfg : ZeroPeelConfig) (constEnv : ConstEnv) {rs : List Ty} :
+    {sig : List (List Ty)} → TBlocks rs sig → TBlocks rs sig
+  | _, .nil => .nil
+  | _, .cons (ts := ts) b bs =>
+    .cons (zpeelTFAux cfg (constEnv ++ (ts.map fun _ => none).toArray) b)
+      (zpeelBsAux cfg constEnv bs)
+end
+
+/-- Bottom-up constant-unroll + wide-fill + counted-unroll + 1st-iter loop-peeling rewrite on
+`TFlat rs`. -/
+@[expose] def zpeelTF (cfg : ZeroPeelConfig) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
+  zpeelTFAux cfg #[] tf
 
 /-- Block-list companion of `zpeelTF`. -/
 @[expose] def zpeelBs (cfg : ZeroPeelConfig) {rs : List Ty} :
-    {sig : List (List Ty)} → TBlocks rs sig → TBlocks rs sig
-  | _, .nil => .nil
-  | _, .cons b bs => .cons (zpeelTF cfg b) (zpeelBs cfg bs)
-end
+    {sig : List (List Ty)} → TBlocks rs sig → TBlocks rs sig :=
+  zpeelBsAux cfg #[]
+
+/-- Effective per-function config: disables `constUnrollSingle` when the enclosing function exceeds
+`cfg.constUnrollMaxFnSize` or `cfg.constUnrollMaxFnJnz`, preserving widening/peeling/straight-line
+counted unrolling on large switch-heavy functions. -/
+@[expose] def effConfig (cfg : ZeroPeelConfig) {rs : List Ty} (tf : TFlat rs) :
+    ZeroPeelConfig :=
+  if zpSize tf ≤ cfg.constUnrollMaxFnSize && zpJnz tf ≤ cfg.constUnrollMaxFnJnz then
+    cfg
+  else
+    { cfg with constUnrollMaxTrip := 0 }
 
 end ZeroPeel
 
@@ -1138,7 +1287,9 @@ end ZeroPeel
 directly on a `TFlat` term. -/
 @[expose] def TFlat.zeroPeelWith (cfg : ZeroPeelConfig := {}) {rs : List Ty} (tf : TFlat rs) :
     TFlat rs :=
-  if ZeroPeel.zpSize tf < cfg.maxFnSize then ZeroPeel.zpeelTF cfg tf else tf
+  if ZeroPeel.zpSize tf < cfg.maxFnSize then
+    ZeroPeel.zpeelTF (ZeroPeel.effConfig cfg tf) tf
+  else tf
 
 /-- Apply `ZeroPeel` to a closed `Func` with explicit configuration `cfg`. Reifies once; falls back
 unchanged if `wfCheck` fails or `zpSize tf ≥ cfg.maxFnSize`. -/
@@ -1146,7 +1297,7 @@ unchanged if `wfCheck` fails or `zpSize tf ≥ cfg.maxFnSize`. -/
     Func as rs :=
   let tf := reifyFunc f
   if tf.wfCheck (pushTypes as []) [] && ZeroPeel.zpSize tf < cfg.maxFnSize then
-    denoteFunc (ZeroPeel.zpeelTF cfg tf)
+    denoteFunc (ZeroPeel.zpeelTF (ZeroPeel.effConfig cfg tf) tf)
   else
     f
 

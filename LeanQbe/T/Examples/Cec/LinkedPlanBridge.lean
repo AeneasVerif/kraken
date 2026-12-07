@@ -8,8 +8,7 @@ public import LeanQbe.T.BenchmarkCertKit
 public import LeanQbe.T.Examples.Kissat.KissatAbiCommon
 public import LeanQbe.T.Examples.Cec.KissatLink
 public import LeanQbe.T.Examples.Cec.Proofs.FullNv
-import LeanQbe.T.Examples.Cec.NvSlabWp
-import LeanQbe.T.Examples.Kissat.Proofs.UnsatPkg
+import LeanQbe.T.Examples.NvBridgeKit
 
 /-!
 # Arch-Free Plan-Linked Certificate Bridge for CEC v2 (`Cec.LinkedPlanBridge`)
@@ -38,6 +37,7 @@ namespace LeanQbe.T.Examples.Cec.LinkedPlanBridge
 
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.BenchmarkCertKit
+open LeanQbe.T.Examples.NvBridgeKit
 open LeanQbe.T.Examples.Kissat.KissatCertCommon
 open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Src.Module
@@ -46,25 +46,9 @@ open LeanQbe.T.Examples.Cec.Spec.Driver
 open LeanQbe.T.Examples.Cec.Proofs.Full
 open LeanQbe.T.Examples.Cec.Proofs.FullNv
 open LeanQbe.T.Examples.Cec.KissatLink
-open LeanQbe.T.Examples.Cec.NvSlabWp
 open Kraken
 
 /-! ## 1. `ModuleOk` Projections & Arbitrary-Host `FnSpec` -/
-
-private theorem moduleOk_checkAcyclic {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
-    M.checkAcyclic = true :=
-  LeanQbe.T.Examples.Kissat.Spec.moduleCheckAcyclic_of_moduleOk hM
-
-private theorem moduleOk_wf {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
-    ∀ f ∈ M.fns, f.Wf := fun f hf => by
-  obtain ⟨pre, post, hsp⟩ := List.append_of_mem hf
-  exact (hM.fnsOk pre f post hsp).1
-
-private theorem moduleOk_wp {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
-    ∀ f ∈ M.fns, ∀ xs m Q X,
-      Γ f.name f.as f.rs xs m Q X → Func.wp Γ f.body xs m Q X := fun f hf => by
-  obtain ⟨pre, post, hsp⟩ := List.append_of_mem hf
-  exact (hM.fnsOk pre f post hsp).2.2
 
 private theorem cec_check_bytes_rawFnSpec_gen {T : Target} [PostPairOk T] {L : TargetLayout T}
     {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa} {maxB : Nat}

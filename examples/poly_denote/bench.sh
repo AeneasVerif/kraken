@@ -7,11 +7,14 @@
 # Every Lean process runs under the repository's resource limits.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
+ROOT="$(cd ../.. && pwd)"
+# shellcheck source=../../scripts/common.sh
+source "$ROOT/scripts/common.sh"
 
 run() {
-  timeout "${BENCH_TIMEOUT:-1800}" systemd-run --user --scope --quiet \
-    --slice=leanqbe-builds.slice -p MemoryMax=16G -p OOMPolicy=kill \
-    env -u LAKE_CACHE_DIR "$@"
+  local -a cgroup_cmd=()
+  build_cgroup_cmd cgroup_cmd 16G "" leanqbe-builds.slice -- env -u LAKE_CACHE_DIR "$@"
+  timeout "${BENCH_TIMEOUT:-1800}" "${cgroup_cmd[@]}"
 }
 
 run lake build PolyDenote

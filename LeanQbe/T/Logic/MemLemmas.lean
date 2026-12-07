@@ -4,7 +4,6 @@ public import LeanQbe.T.Logic.Mem
 import LeanQbe.T.OpsLemmas
 public import Kraken.SeparationMem
 import all Kraken.Separation
-import all Kraken.Mem
 
 /-!
 # Separation-logic and memory framing lemmas for `LeanQbe.T`
@@ -89,8 +88,33 @@ theorem sep_mono_mid {A B B' C : Mem 64 → Prop} {m : Mem 64}
   exact ⟨f12, f3, hu1, hd1, ⟨f1, f2, hu2, hd2, hA, h f2 hB⟩, hC⟩
 
 namespace ProofUtil
-scoped macro "sep_ac" h:term : term => `(sep_cast $h (by ac_rfl))
+scoped macro "sep_ac" h:term : term =>
+  `(sep_cast $h (by
+    repeat (first | rw [Std.ExtHashMap.sep_emp] | rw [Std.ExtHashMap.emp_sep])
+    first | done | ac_rfl))
 end ProofUtil
+
+/-- Tactic proving separation-logic equalities or `Mem 64` goals modulo AC and `emp`. -/
+syntax "sep_ac" (colGt term)? : tactic
+macro_rules
+  | `(tactic| sep_ac) =>
+    `(tactic| first
+      | (repeat (first | rw [Std.ExtHashMap.sep_emp] | rw [Std.ExtHashMap.emp_sep])
+         first | done | ac_rfl)
+      | (exact sep_cast (by assumption) (by
+          repeat (first | rw [Std.ExtHashMap.sep_emp] | rw [Std.ExtHashMap.emp_sep])
+          first | done | ac_rfl)))
+  | `(tactic| sep_ac $h) =>
+    `(tactic| exact sep_cast $h (by
+      repeat (first | rw [Std.ExtHashMap.sep_emp] | rw [Std.ExtHashMap.emp_sep])
+      first | done | ac_rfl))
+
+namespace MemGrind
+attribute [scoped grind =]
+  Std.ExtHashMap.union_eq Std.ExtHashMap.getElem?_union
+  Std.ExtHashMap.mem_union_iff Std.ExtHashMap.get?_eq_getElem?
+  Std.ExtHashMap.inter_eq Std.ExtHashMap.mem_inter_iff
+end MemGrind
 
 /-! ## Helpers for `ofInt` / `setWidth` -/
 
@@ -384,6 +408,7 @@ private theorem allSome_isSome {α : Type} :
 
 theorem Mem.mem_of_loadBytes {w : Nat} {m : Mem w} {a : BitVec w} {n : Nat} {bs : List UInt8}
     (h : m.loadBytes a n = some bs) {i : Nat} (hi : i < n) : a + BitVec.ofNat w i ∈ m := by
+  rw [mem_loadBytes_def] at h
   have := allSome_isSome h (m.get? (a + BitVec.ofNat w i))
     (List.mem_map.mpr ⟨i, List.mem_range.mpr hi, rfl⟩)
   rwa [ExtHashMap.get?_eq_getElem?, ← ExtHashMap.mem_iff_isSome_getElem?] at this
@@ -400,19 +425,20 @@ private theorem loadBytes_frame {m M : Mem 64} {F : Mem 64 → Prop} (hM : (Eq m
     {a : BitVec 64} {n : Nat} {bs : List UInt8} (h : m.loadBytes a n = some bs) :
     M.loadBytes a n = some bs := by
   obtain ⟨m1, b, rfl, hd, rfl, -⟩ := hM
-  rw [← h, Mem.loadBytes, Mem.loadBytes]
+  have h' := h
+  rw [← h, mem_loadBytes_def, mem_loadBytes_def]
   congr 1
   apply List.map_congr_left
   intro i hi
   rw [ExtHashMap.get?_eq_getElem?, ExtHashMap.get?_eq_getElem?,
-    getElem?_union_left hd (Mem.mem_of_loadBytes h (List.mem_range.mp hi))]
+    getElem?_union_left hd (Mem.mem_of_loadBytes h' (List.mem_range.mp hi))]
 
 private theorem loadInt_frame {m M : Mem 64} {F : Mem 64 → Prop} (hM : (Eq m ⋆ F) M)
     {a : BitVec 64} {n : Nat} {i : Int} (h : m.loadInt a n = some i) :
     M.loadInt a n = some i := by
-  rw [Mem.loadInt, Option.map_eq_some_iff] at h
+  rw [mem_loadInt_def, Option.map_eq_some_iff] at h
   obtain ⟨bs, hbs, rfl⟩ := h
-  rw [Mem.loadInt, loadBytes_frame hM hbs]
+  rw [mem_loadInt_def, loadBytes_frame hM hbs]
   rfl
 
 theorem loadVal_frame {m M : Mem 64} {F : Mem 64 → Prop} (hM : (Eq m ⋆ F) M) {t : Ty}
@@ -440,23 +466,21 @@ theorem Mem.storeInt_frame {m M : Mem 64} {F : Mem 64 → Prop} (hM : (Eq m ⋆ 
     (ExtHashMap.eq_empty_iff_forall_not_mem.mp hd k)
       (by rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff]; exact ⟨hk, hkb⟩)
   refine ⟨m.storeInt a n v, b, ?_, ?_, rfl, hF⟩
-  · simp only [Mem.storeInt, Mem.storeBytes]
+  · simp only [mem_storeInt_def, mem_storeBytes_def]
     apply ExtHashMap.ext_getElem?
     intro k
     simp only [ExtHashMap.union_eq, ExtHashMap.getElem?_union]
     grind
-  · simp only [Mem.storeInt, Mem.storeBytes]
+  · simp only [mem_storeInt_def, mem_storeBytes_def]
     apply ExtHashMap.eq_empty_iff_forall_not_mem.mpr
     intro k hk
-    rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff, ExtHashMap.union_eq,
-      ExtHashMap.mem_union_iff] at hk
-    grind
+    open scoped MemGrind in grind
 
 theorem storeMem_frame {m M : Mem 64} {F : Mem 64 → Prop} (hM : (Eq m ⋆ F) M) {t : Ty}
     {a : BitVec 64} (h : storeOk m t a) (v : Val t) :
     (Eq (storeMem m t a v) ⋆ F) (storeMem M t a v) := by
   obtain ⟨i, hi⟩ := h
-  rw [Mem.loadInt, Option.map_eq_some_iff] at hi
+  rw [mem_loadInt_def, Option.map_eq_some_iff] at hi
   obtain ⟨bs, hbs, -⟩ := hi
   have hmap := fun j (hj : j < t.bytes) => Mem.mem_of_loadBytes hbs hj
   exact Mem.storeInt_frame hM hmap _
@@ -479,9 +503,8 @@ theorem array64_bytes (a : BitVec 64) (xs : List (BitVec 64)) (h : 8 * xs.length
     array64 a xs ((bytes64 xs).At a) := by
   induction xs generalizing a with
   | nil =>
-    show _ = ∅
-    apply ExtHashMap.ext_getElem?; intro k
-    simp [bytes64, List.At]
+    show (([] : List UInt8).At a) = ∅
+    exact list_At_nil_eq_empty a
   | cons x xs ih =>
     have hl : (Int.toBytes 8 x.toInt).length + (bytes64 xs).length ≤ 2 ^ 64 := by
       simp only [Int.toBytes_length, bytes64_length]; simp at h; omega
@@ -509,9 +532,8 @@ theorem array_bytes {t : Ty} (a : BitVec 64) (xs : List (Val t))
     array a xs ((bytesOf xs).At a) := by
   induction xs generalizing a with
   | nil =>
-    show _ = ∅
-    apply ExtHashMap.ext_getElem?; intro k
-    simp [bytesOf, List.At]
+    show (([] : List UInt8).At a) = ∅
+    exact list_At_nil_eq_empty a
   | cons x xs ih =>
     have hmul : t.bytes * xs.length + t.bytes ≤ 2 ^ 64 := by
       rw [List.length_cons, Nat.mul_succ] at h; exact h
@@ -533,7 +555,7 @@ theorem array_eq_bytesOf {t : Ty} (a : BitVec 64) (xs : List (Val t))
   | nil =>
     simp only [array_nil, bytesOf, List.flatMap_nil] at hm ⊢
     have hm0 : m = ∅ := hm; subst hm0
-    apply ExtHashMap.ext_getElem?; intro k; simp [List.At]
+    exact (list_At_nil_eq_empty a).symm
   | cons x xs ih =>
     rw [array_cons] at hm
     obtain ⟨m1, m2, rfl, hd, h1, h2⟩ := hm
@@ -563,7 +585,7 @@ theorem loadBytes_sep_At {a : BitVec 64} {bs : List UInt8}
     m.loadBytes a bs.length = some bs := by
   obtain ⟨m1, m2, hm_eq, hd, rfl, _⟩ := hm
   subst hm_eq
-  unfold Mem.loadBytes
+  rw [mem_loadBytes_def]
   have hmap : (List.range bs.length).map
       (fun i => (bs.At a ∪ m2).get? (a + .ofNat 64 i)) = bs.map some := by
     apply List.ext_getElem (by simp)
@@ -724,7 +746,7 @@ private theorem mapM_id_append {α : Type} :
 
 private theorem loadBytes_take {m : Mem 64} {a : BitVec 64} {k n : Nat} {bs : List UInt8}
     (hk : k ≤ n) (h : m.loadBytes a n = some bs) : m.loadBytes a k = some (bs.take k) := by
-  unfold Mem.loadBytes at h ⊢
+  rw [mem_loadBytes_def] at h ⊢
   rw [show n = k + (n - k) by omega, List.range_add, List.map_append] at h
   obtain ⟨bs1, bs2, h1, _, rfl⟩ := mapM_id_append h
   have hlen : bs1.length = k := (mapM_id_length h1).trans (by simp)
@@ -763,7 +785,7 @@ theorem loadVal_bits_truncate {M : Mem 64} {a : BitVec 64} {m n : Nat} {vm : Bit
   have hbnm : (Ty.bits n).bytes ≤ (Ty.bits m).bytes := by
     rcases hm with rfl | rfl | rfl <;> rcases hn with rfl | rfl | rfl <;>
       first | exact absurd hnm (by decide) | decide
-  simp only [loadVal, Mem.loadInt, Option.bind_eq_some_iff, Option.map_eq_some_iff,
+  simp only [loadVal, mem_loadInt_def, Option.bind_eq_some_iff, Option.map_eq_some_iff,
     ofBits, Option.some.injEq] at hl ⊢
   obtain ⟨z, ⟨bs, hbs, rfl⟩, rfl⟩ := hl
   refine ⟨Int.ofBytes (bs.take (Ty.bits n).bytes),
@@ -829,19 +851,21 @@ theorem loadVal_bits_byte {M : Mem 64} {a : BitVec 64} {m k : Nat} {vm : BitVec 
     (hl : loadVal M (.bits m) a = some vm) :
     loadVal M (.bits 8) (a + BitVec.ofNat 64 k) = some ((vm >>> (8 * k)).truncate 8) := by
   have hm_eq : 8 * (Ty.bits m).bytes = m := by rcases hm with rfl | rfl | rfl <;> rfl
-  simp only [loadVal, Mem.loadInt, Option.bind_eq_some_iff, Option.map_eq_some_iff,
+  simp only [loadVal, mem_loadInt_def, Option.bind_eq_some_iff, Option.map_eq_some_iff,
     ofBits, Option.some.injEq] at hl ⊢
   obtain ⟨z, ⟨bs, hbs, rfl⟩, rfl⟩ := hl
-  have hlen : bs.length = (Ty.bits m).bytes := (mapM_id_length hbs).trans (by simp)
+  have hbs' : ((List.range (Ty.bits m).bytes).map fun i => M.get? (a + .ofNat 64 i)).mapM id =
+      some bs := (mem_loadBytes_def M a (Ty.bits m).bytes).symm.trans hbs
+  have hlen : bs.length = (Ty.bits m).bytes := (mapM_id_length hbs').trans (by simp)
   have hkb : k < bs.length := hlen ▸ hk
   have hget : M.get? (a + BitVec.ofNat 64 k) = some bs[k] := by
-    have hg := mapM_id_getElem hbs hkb
+    have hg := mapM_id_getElem hbs' hkb
     simp only [List.getElem?_map, List.getElem?_range hk, Option.map_some,
       Option.some.injEq] at hg
     exact hg
   have hlb1 : M.loadBytes (a + BitVec.ofNat 64 k) (Ty.bits 8).bytes = some [bs[k]] := by
     change M.loadBytes (a + BitVec.ofNat 64 k) 1 = some [bs[k]]
-    simp only [Mem.loadBytes, List.range_one, List.map_cons, List.map_nil, List.mapM_cons,
+    simp only [mem_loadBytes_def, List.range_one, List.map_cons, List.map_nil, List.mapM_cons,
       List.mapM_nil, id, Option.pure_def]
     rw [show (BitVec.ofNat 64 0 : BitVec 64) = 0#64 from rfl, BitVec.add_zero, hget]
     rfl

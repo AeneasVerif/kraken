@@ -79,94 +79,48 @@ theorem lift2_assoc (fbv : ∀ {n}, BitVec n → BitVec n → BitVec n) (fbool :
 
 private theorem cond_false_mono {b : Bool} {p q : Prop} (h : p → q) :
     (if b then False else p) → (if b then False else q) := by
-  cases b
-  · exact h
-  · exact False.elim
+  cases b <;> first | exact h | exact False.elim
+
+private theorem liftFloatRel1_mono_ite {op} {t : Ty} {a : Val t} {p q : Tup Val [t] → Prop}
+    (h : ∀ r : Val t, p (r, ()) → q (r, ())) :
+    (if !t.isFloatTree then False else liftFloatRel1 op t a (fun r => p (r, ()))) →
+    (if !t.isFloatTree then False else liftFloatRel1 op t a (fun r => q (r, ()))) :=
+  cond_false_mono (liftFloatRel1_mono op t a _ _ h)
+
+private theorem liftFloatRel2_mono_ite {op} {t : Ty} {a b : Val t} {p q : Tup Val [t] → Prop}
+    (h : ∀ r : Val t, p (r, ()) → q (r, ())) :
+    (if !t.isFloatTree then False else liftFloatRel2 op t a b (fun r => p (r, ()))) →
+    (if !t.isFloatTree then False else liftFloatRel2 op t a b (fun r => q (r, ()))) :=
+  cond_false_mono (liftFloatRel2_mono op t a b _ _ h)
+
+private theorem liftFloatRel3_mono_ite {op} {t : Ty} {a b c : Val t} {p q : Tup Val [t] → Prop}
+    (h : ∀ r : Val t, p (r, ()) → q (r, ())) :
+    (if !t.isFloatTree then False else liftFloatRel3 op t a b c (fun r => p (r, ()))) →
+    (if !t.isFloatTree then False else liftFloatRel3 op t a b c (fun r => q (r, ()))) :=
+  cond_false_mono (liftFloatRel3_mono op t a b c _ _ h)
+
+local macro "op_wp_mono_tac" h:ident "," hp:ident : tactic => `(tactic| (
+  (try subst_vars) <;>
+    dsimp only [OpCode.wp] at $hp ⊢ <;>
+    first
+    | exact $h _ $hp
+    | exact cond_false_mono ($h _) $hp
+    | exact ⟨($hp).1, $h _ ($hp).2⟩
+    | exact ⟨($hp).1, ($hp).2.1, $h _ ($hp).2.2⟩
+    | exact liftFloatRel1_mono_ite (fun _ => $h _) $hp
+    | exact liftFloatRel2_mono_ite (fun _ => $h _) $hp
+    | exact liftFloatRel3_mono_ite (fun _ => $h _) $hp
+    | exact convertFloat_mono _ _ _ (fun _ => $h _) $hp
+    | (cases htr : truncToInt (unpackFloat _ _) <;> simp only [htr] at $hp ⊢ <;>
+        first | exact False.elim $hp | exact ⟨($hp).1, ($hp).2.1, $h _ ($hp).2.2⟩)
+    | (refine ⟨($hp).1, ?_⟩; have hp2 := ($hp).2;
+       cases htr : truncToInt (unpackFloat _ _) <;> simp only [htr] at hp2 ⊢ <;>
+        first | exact False.elim hp2 | exact ⟨hp2.1, hp2.2.1, $h _ hp2.2.2⟩)))
 
 theorem OpCode.wp_mono : {as rs : List Ty} → (c : OpCode as rs) → (args : Tup Val as) →
-    {p q : Tup Val rs → Prop} → (∀ r, p r → q r) → c.wp args p → c.wp args q
-  | _, _, .copy _, (_, ()), _, _, h, hp => h _ hp
-  | _, _, .add _, (_, _, ()), _, _, h, hp => cond_false_mono (h _) hp
-  | _, _, .sub _, (_, _, ()), _, _, h, hp => cond_false_mono (h _) hp
-  | _, _, .mul _, (_, _, ()), _, _, h, hp => cond_false_mono (h _) hp
-  | _, _, .neg _, (_, ()), _, _, h, hp => cond_false_mono (h _) hp
-  | _, _, .and _, (_, _, ()), _, _, h, hp => h _ hp
-  | _, _, .or _, (_, _, ()), _, _, h, hp => h _ hp
-  | _, _, .xor _, (_, _, ()), _, _, h, hp => h _ hp
-  | _, _, .not _, (_, ()), _, _, h, hp => h _ hp
-  | _, _, .ternlog _ _, (_, _, _, ()), _, _, h, hp => h _ hp
-  | _, _, .shl _, (_, _, ()), _, _, h, hp => cond_false_mono (h _) hp
-  | _, _, .lshr _, (_, _, ()), _, _, h, hp => cond_false_mono (h _) hp
-  | _, _, .ashr _, (_, _, ()), _, _, h, hp => cond_false_mono (h _) hp
-  | _, _, .rotl _, (_, _, ()), _, _, h, hp => cond_false_mono (h _) hp
-  | _, _, .rotr _, (_, _, ()), _, _, h, hp => cond_false_mono (h _) hp
-  | _, _, .fshl _, (_, _, _, ()), _, _, h, hp => h _ hp
-  | _, _, .fshr _, (_, _, _, ()), _, _, h, hp => h _ hp
-  | _, _, .bswap _, (_, ()), _, _, h, hp => cond_false_mono (h _) hp
-  | _, _, .clz _, (_, ()), _, _, h, hp => h _ hp
-  | _, _, .cls _, (_, ()), _, _, h, hp => h _ hp
-  | _, _, .rbit _, (_, ()), _, _, h, hp => h _ hp
-  | _, _, .ctz _, (_, ()), _, _, h, hp => h _ hp
-  | _, _, .popcnt _, (_, ()), _, _, h, hp => h _ hp
-  | _, _, .cmp _ _ _ rfl, (_, _, ()), _, _, h, hp => cond_false_mono (h _) hp
-  | _, _, .select _, (_, _, _, ()), _, _, h, hp => h _ hp
-  | _, _, .blend _ _ rfl, (_, _, _, ()), _, _, h, hp => h _ hp
-  | _, _, .zext _ _, (_, ()), _, _, h, hp => ⟨hp.1, h _ hp.2⟩
-  | _, _, .sext _ _, (_, ()), _, _, h, hp => ⟨hp.1, h _ hp.2⟩
-  | _, _, .trunc _ _, (_, ()), _, _, h, hp => ⟨hp.1, h _ hp.2⟩
-  | _, _, .ofBool _, (_, ()), _, _, h, hp => h _ hp
-  | _, _, .addc _, (_, _, _, ()), _, _, h, hp => h _ hp
-  | _, _, .subb _, (_, _, _, ()), _, _, h, hp => h _ hp
-  | _, _, .umulw _, (_, _, ()), _, _, h, hp => h _ hp
-  | _, _, .smulw _, (_, _, ()), _, _, h, hp => h _ hp
-  | _, _, .udiv _, (_, _, ()), _, _, h, hp => ⟨hp.1, h _ hp.2⟩
-  | _, _, .sdiv _, (_, _, ()), _, _, h, hp => ⟨hp.1, h _ hp.2⟩
-  | _, _, .urem _, (_, _, ()), _, _, h, hp => ⟨hp.1, h _ hp.2⟩
-  | _, _, .srem _, (_, _, ()), _, _, h, hp => ⟨hp.1, h _ hp.2⟩
-  | _, _, .udiv0 _, (_, _, ()), _, _, h, hp => h _ hp
-  | _, _, .sdiv0 _, (_, _, ()), _, _, h, hp => h _ hp
-  | _, _, .mkpair _ _, (_, _, ()), _, _, h, hp => h _ hp
-  | _, _, .unpair _ _, (_, ()), _, _, h, hp => h _ hp
-  | _, _, .bitcast _ _ _, (_, ()), _, _, h, hp => h _ hp
-  | _, _, .shufd _ _, (_, ()), _, _, h, hp => ⟨hp.1, hp.2.1, h _ hp.2.2⟩
-  | _, _, .shufb _, (_, _, ()), _, _, h, hp => ⟨hp.1, hp.2.1, h _ hp.2.2⟩
-  | _, _, .alignr _ _, (_, _, ()), _, _, h, hp => ⟨hp.1, hp.2.1, h _ hp.2.2⟩
-  | _, _, .blendw _ _, (_, _, ()), _, _, h, hp => ⟨hp.1, hp.2.1, h _ hp.2.2⟩
-  | _, _, .sha256rnds2, (_, _, _, ()), _, _, h, hp => h _ hp
-  | _, _, .sha256msg1, (_, _, ()), _, _, h, hp => h _ hp
-  | _, _, .sha256msg2, (_, _, ()), _, _, h, hp => h _ hp
-  | _, _, .prefetch _, (_, ()), _, _, h, hp => h _ hp
-  | _, _, .fadd t, (a, b, ()), _, _, h, hp =>
-      cond_false_mono (liftFloatRel2_mono _ t a b _ _ fun _ => h _) hp
-  | _, _, .fsub t, (a, b, ()), _, _, h, hp =>
-      cond_false_mono (liftFloatRel2_mono _ t a b _ _ fun _ => h _) hp
-  | _, _, .fmul t, (a, b, ()), _, _, h, hp =>
-      cond_false_mono (liftFloatRel2_mono _ t a b _ _ fun _ => h _) hp
-  | _, _, .fdiv t, (a, b, ()), _, _, h, hp =>
-      cond_false_mono (liftFloatRel2_mono _ t a b _ _ fun _ => h _) hp
-  | _, _, .ffma t, (a, b, c, ()), _, _, h, hp =>
-      cond_false_mono (liftFloatRel3_mono _ t a b c _ _ fun _ => h _) hp
-  | _, _, .fsqrt t, (a, ()), _, _, h, hp =>
-      cond_false_mono (liftFloatRel1_mono _ t a _ _ fun _ => h _) hp
-  | _, _, .fneg _, (_, ()), _, _, h, hp => cond_false_mono (h _) hp
-  | _, _, .fabs _, (_, ()), _, _, h, hp => cond_false_mono (h _) hp
-  | _, _, .fcmp _ _ _ rfl, (_, _, ()), _, _, h, hp => cond_false_mono (h _) hp
-  | _, _, .fptoui f n, (a, ()), _, _, h, hp => by
-      dsimp only [OpCode.wp] at hp ⊢
-      cases htr : truncToInt (unpackFloat f a) with
-      | none => simp only [htr] at hp
-      | some z => simp only [htr] at hp ⊢; exact ⟨hp.1, hp.2.1, h _ hp.2.2⟩
-  | _, _, .fptosi f n, (a, ()), _, _, h, hp => by
-      dsimp only [OpCode.wp] at hp ⊢
-      refine ⟨hp.1, ?_⟩
-      have hp2 := hp.2
-      cases htr : truncToInt (unpackFloat f a) with
-      | none => simp only [htr] at hp2
-      | some z => simp only [htr] at hp2 ⊢; exact ⟨hp2.1, hp2.2.1, h _ hp2.2.2⟩
-  | _, _, .uitofp _ _, (_, ()), _, _, h, hp => h _ hp
-  | _, _, .sitofp _ _, (_, ()), _, _, h, hp => h _ hp
-  | _, _, .fcvt f g, (a, ()), _, _, h, hp =>
-      convertFloat_mono f g a (fun _ => h _) hp
+    {p q : Tup Val rs → Prop} → (∀ r, p r → q r) → c.wp args p → c.wp args q := by
+  intro as rs c args p q h hp
+  cases c <;> op_wp_mono_tac h, hp
 
 theorem Op.wp_mono {rs : List Ty} {op : Op Val rs} {p q : Tup Val rs → Prop}
     (h : ∀ r, p r → q r) : op.wp p → op.wp q :=
@@ -368,6 +322,14 @@ theorem isFloatNaN_packedNaN (f : Fmt) :
     (post : Tup Val [.bits n] → Prop) :
     OpCode.wp (.sdiv0 n) args post =
       post (if args.2.1 = 0 then 0 else args.1.sdiv args.2.1, ()) := rfl
+
+@[simp] theorem OpCode.wp_urem0 (n : Nat) (args : Tup Val [.bits n, .bits n])
+    (post : Tup Val [.bits n] → Prop) :
+    OpCode.wp (.urem0 n) args post = post (args.1 % args.2.1, ()) := rfl
+
+@[simp] theorem OpCode.wp_srem0 (n : Nat) (args : Tup Val [.bits n, .bits n])
+    (post : Tup Val [.bits n] → Prop) :
+    OpCode.wp (.srem0 n) args post = post (args.1.srem args.2.1, ()) := rfl
 
 @[simp] theorem OpCode.wp_mkpair (a b : Ty) (args : Tup Val [a, b])
     (post : Tup Val [.pair a b] → Prop) :
@@ -1009,10 +971,17 @@ theorem OpCode.wp_exists : {sig rs : List Ty} → (c : OpCode sig rs) → (args 
   | _, _, .addc _, (_, _, _, ()), _, hw | _, _, .subb _, (_, _, _, ()), _, hw
   | _, _, .umulw _, (_, _, ()), _, hw | _, _, .smulw _, (_, _, ()), _, hw
   | _, _, .udiv0 _, (_, _, ()), _, hw | _, _, .sdiv0 _, (_, _, ()), _, hw
+  | _, _, .urem0 _, (_, _, ()), _, hw | _, _, .srem0 _, (_, _, ()), _, hw
   | _, _, .mkpair _ _, (_, _, ()), _, hw | _, _, .unpair _ _, (_, ()), _, hw
   | _, _, .bitcast _ _ _, (_, ()), _, hw | _, _, .sha256rnds2, (_, _, _, ()), _, hw
   | _, _, .sha256msg1, (_, _, ()), _, hw | _, _, .sha256msg2, (_, _, ()), _, hw
   | _, _, .uitofp _ _, (_, ()), _, hw | _, _, .sitofp _ _, (_, ()), _, hw
   | _, _, .prefetch _, (_, ()), _, hw => ⟨_, hw⟩
+
+/-- Any satisfied `OpCode.wp` with postcondition `False` derives `False`. -/
+theorem OpCode.wp_false {sig rs : List Ty} (c : OpCode sig rs) (args : Tup Val sig)
+    (hw : c.wp args (fun _ => False)) : False :=
+  let ⟨_, hf⟩ := c.wp_exists args hw
+  hf
 
 end LeanQbe.T

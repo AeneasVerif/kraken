@@ -432,7 +432,7 @@ theorem compile_of_compileModuleBudgetRec {I : Isa} {lt : LegalTarget} {raBytes 
       | true =>
         simp only [hl, hc, Except.ok.injEq, Prod.mk.injEq] at hst
         rw [← hst.1]
-        simp [compileFn, hl]
+        simp [compileFn, compileFnWithMid, hl]
 
 theorem compileModuleBudgetRec_bounds_le {I : Isa} {lt : LegalTarget} {raBytes : Nat}
     {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX maxBound : Nat}

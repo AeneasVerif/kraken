@@ -58,27 +58,8 @@ return code `r.1`, masked scalar output bytes `maskKissatScalars wOut`, and extr
 
 private theorem exists_valid_placement {inLen wlen : Nat} (hfit : inLen + wlen < 2 ^ 56) :
     ∃ p : BitVec 64 × BitVec 64,
-      DetBuffersOk p.1 p.2 inLen wlen ∧ DisjointBytes p.1 inLen p.2 wlen := by
-  let inPtr₀ : BitVec 64 := 0x100000#64
-  let workNat := 0x100000 + ((inLen + 63) / 64) * 64
-  let workPtr₀ : BitVec 64 := BitVec.ofNat 64 workNat
-  have hwork_lt : workNat < 2 ^ 64 := by dsimp only [workNat]; omega
-  have hw_nat : workPtr₀.toNat = workNat := by
-    dsimp only [workPtr₀]; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hwork_lt]
-  have hwork_ub : workNat ≤ 0x100000 + inLen + 63 := by
-    dsimp only [workNat]; omega
-  have hin_nat : inPtr₀.toNat = 0x100000 := rfl
-  refine ⟨(inPtr₀, workPtr₀), ?_, .inr (.inr (.inl ?_))⟩
-  · refine ⟨by dsimp only [inPtr₀]; decide, ?_, ?_, ?_, ?_, hfit⟩
-    · intro h0
-      have h1 := congrArg BitVec.toNat h0
-      have h2 : (0#64 : BitVec 64).toNat = 0 := rfl
-      have hge : 0x100000 ≤ workNat := Nat.le_add_right _ _
-      rw [hw_nat, h2] at h1; omega
-    · rw [hw_nat]; dsimp only [workNat]; rw [Nat.add_mul_mod_self_right]
-    · rw [hin_nat]; omega
-    · rw [hw_nat]; omega
-  · rw [hw_nat, hin_nat]; dsimp only [workNat]; omega
+      DetBuffersOk p.1 p.2 inLen wlen ∧ DisjointBytes p.1 inLen p.2 wlen :=
+  DetBuffersOk.exists_canon hfit
 
 private theorem kissatSolveObs_reloc
     {cnfBytes wInit₁ wInit₂ : List UInt8} {fuel inPtr₁ workPtr₁ inPtr₂ workPtr₂ : BitVec 64}
@@ -322,8 +303,8 @@ theorem kissat_solve_bytes_ext0_det_of_cert
     (hdj₁ : DisjointBytes inPtr₁ cnfBytes.length workPtr₁ wInit₁.length)
     (hbuf₂ : DetBuffersOk inPtr₂ workPtr₂ cnfBytes.length wInit₂.length)
     (hdj₂ : DisjointBytes inPtr₂ cnfBytes.length workPtr₂ wInit₂.length)
-    (hw3456 : 3456 ≤ wInit₁.length) (hw_len : wInit₁.length = wInit₂.length)
-    (htail : ∀ off, 2304 ≤ off → off < wInit₁.length → wInit₁[off]? = wInit₂[off]?) :
+    (hw3456 : fullM6HdrBytes ≤ wInit₁.length) (hw_len : wInit₁.length = wInit₂.length)
+    (htail : ∀ off, m6HdrExtBytes ≤ off → off < wInit₁.length → wInit₁[off]? = wInit₂[off]?) :
     let res₁ := detOutcome kissatModule fnSolveBytes
       (inPtr₁, BitVec.ofNat 64 cnfBytes.length, workPtr₁, BitVec.ofNat 64 wInit₁.length, fuel, ())
       ((cnfBytes.At inPtr₁).union (wInit₁.At workPtr₁))
@@ -340,7 +321,7 @@ theorem kissat_solve_bytes_ext0_det_of_cert
         wOut₁.length = wInit₁.length ∧ wOut₂.length = wInit₂.length ∧
         (bytes inPtr₁ cnfBytes ⋆ bytes workPtr₁ wOut₁) res₁.2 ∧
         (bytes inPtr₂ cnfBytes ⋆ bytes workPtr₂ wOut₂) res₂.2 ∧
-        wOut₁.take 2304 = wOut₂.take 2304 ∧
+        wOut₁.take m6HdrExtBytes = wOut₂.take m6HdrExtBytes ∧
         kissatScalarBytesEq wOut₁ wOut₂ ∧
         (res₁.1.1 = 10#64 →
           extractSolverModel workPtr₁ wOut₁ = extractSolverModel workPtr₂ wOut₂)) := by

@@ -92,6 +92,12 @@ CLIENT_TIMEOUT="${LEAN_BEAM_TIMEOUT:-120}"
 
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)"
 ROOT="$(cd "$ROOT" && pwd -P)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+if [[ -f "${SCRIPT_DIR}/common.sh" ]]; then
+  # shellcheck source=scripts/common.sh
+  source "${SCRIPT_DIR}/common.sh"
+  leanqbe_export_lake_cache "$ROOT"
+fi
 USER_NAME="${USER:-$(id -un)}"
 HASH="$(printf '%s' "$ROOT" | sha256sum | cut -c1-16)"
 UNIT="lean-beam-${HASH}.service"
@@ -201,18 +207,29 @@ start_daemon() {
   : > "$sd_err"
   local idle_sec=$(( idle_min * 60 ))
 
-  local q_base q_beam q_root q_sess q_ready q_err
+  local q_base q_beam q_root q_sess q_ready q_err q_cache_dir q_art_cache q_restore
   q_base="$(printf '%q' "$BASE_DIR")"
   q_beam="$(printf '%q' "$BEAM_BIN")"
   q_root="$(printf '%q' "$ROOT")"
   q_sess="$(printf '%q' "$SESS_DIR")"
   q_ready="$(printf '%q' "$ready_log")"
   q_err="$(printf '%q' "$err_log")"
+  q_cache_dir="$(printf '%q' "${LAKE_CACHE_DIR:-}")"
+  q_art_cache="$(printf '%q' "${LAKE_ARTIFACT_CACHE:-true}")"
+  q_restore="$(printf '%q' "${LAKE_RESTORE_ARTIFACTS:-true}")"
+
+  local cache_export_line=""
+  if [[ -n "${LAKE_CACHE_DIR:-}" ]]; then
+    cache_export_line="export LAKE_CACHE_DIR=${q_cache_dir}"
+  fi
 
   cat > "$runner" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
 export BEAM_SESSION_ROOT=${q_base}
+export LAKE_ARTIFACT_CACHE=${q_art_cache}
+export LAKE_RESTORE_ARTIFACTS=${q_restore}
+${cache_export_line}
 FIFO=${q_sess}/owner.fifo
 rm -f "\$FIFO"
 mkfifo "\$FIFO"
@@ -233,6 +250,10 @@ while kill -0 "\$SPID" 2>/dev/null; do
 done
 EOF
   chmod 700 "$runner"
+
+  if declare -F leanqbe_configure_build_slice >/dev/null 2>&1; then
+    leanqbe_configure_build_slice leanqbe-builds.slice
+  fi
 
   if ! systemd-run --user --unit="$UNIT" --collect \
     --property=Slice=leanqbe-builds.slice \

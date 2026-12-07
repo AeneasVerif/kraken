@@ -5,21 +5,29 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import Std.Data.HashMap
+public import Std.Data.HashSet
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
 public import LeanQbe.T.Examples.Cec.Seq.Model
+public import LeanQbe.T.Examples.Cec.Seq.Aiger
+public import LeanQbe.T.Examples.Cec.Seq.Aiger19
 public import LeanQbe.T.Examples.Cec.Netlist.Syntax
 public import LeanQbe.T.Examples.Cec.Netlist.Cells
 public import LeanQbe.T.Examples.Cec.Netlist.ClockTrace
 public import LeanQbe.T.Examples.Cec.Netlist.AigLower
 
 /-!
-# Netlist Elaboration, Topological Sort & Lowering to `Cec.Seq` (`Cec.Netlist.Lower`)
+# Netlist Elaboration, Linear `O(V + E)` Topological Sort & `Aiger19` Lowering (`Cec.Netlist.Lower`)
 
-Elaborates a parsed structural Verilog `NetlistModule` against a `CellLib`, traces clocks
-and resets, checks combinational acyclicity via total Kahn topological sort, lowers to
-`Cec.Seq.SeqCircuit`, and proves:
+Elaborates a parsed structural Verilog `NetlistModule` against a `CellLib`, traces clocks,
+resets, presets, and DFT scan-enable nets, checks combinational acyclicity via linear
+`O(V + E)` Kahn topological sort + `O(N)` witness-checked well-formedness (`checkElabWfFast`),
+lowers to `Cec.Seq.SeqCircuit` and `Cec.Seq.Aiger19`, and proves:
 - `lower_step_sound`: evaluating the lowered `SeqCircuit` equals direct gate-by-gate
   netlist evaluation (`evalNetlistNext true` and `evalNetlistOut`), and `aig.Wf` holds.
+- `lowerNetlistToAiger19_sound`: lowering directly to `Cec.Seq.Aiger19` produces a
+  well-formed `Aiger19` (`g19.Wf`) agreeing bit-for-bit with direct netlist semantics.
+- `lowerNetlist_scanOff_sound`: when DFT scan-enable (`se = false`) is tied off, scan-mux
+  flops lower soundly to their non-scan functional next-state transition.
 - `dff_arst_vs_srst_without_clock_edge` & `dff_arst_vs_srst_when_clock_gated`: explicit
   semantic separation between `DFF_ARST` (`ResetKind.async`) and `DFF_SRST` (`ResetKind.sync`).
 -/
@@ -53,6 +61,15 @@ def ElabState.internSignal (st : ElabState) : Signal → NetSig × ElabState
     let (id, st') := st.internBit nb
     (.net id, st')
 
+/-- Allocate a fresh internal `NetId` disjoint from all previously interned nets. -/
+def ElabState.allocFresh (st : ElabState) : NetId × ElabState :=
+  (st.nextId, { st with nextId := st.nextId + 1 })
+
+/-- Convert a `NetSig` into a `CombNetExpr` leaf. -/
+def netSigToCombExpr : NetSig → CombNetExpr
+  | .const b => .const b
+  | .net id => .net id
+
 def substCombExprPins (pinMap : Std.HashMap String NetSig) :
     CombExpr → Except String CombNetExpr
   | .const v => .ok (.const v)
@@ -72,44 +89,68 @@ def substCombExprPins (pinMap : Std.HashMap String NetSig) :
     .ok (.ite (← substCombExprPins pinMap c)
       (← substCombExprPins pinMap t) (← substCombExprPins pinMap f))
 
-/-- Total, fuel-bounded Kahn topological sort of combinational drivers.
-Rejects any combinational dependency cycle with `.error`. -/
+/-- Total, linear `O(numNets + |drivers| + |edges|)` Kahn topological sort of
+combinational drivers using array-indexed adjacency lists and an explicit worklist queue.
+Rejects duplicate drivers, source overwrites, out-of-bounds targets, and cycles. -/
 def topoSortDrivers (numNets : Nat) (sources : List NetId)
     (drivers : List CombNetDriver) : Except String (List CombNetDriver) := do
-  let nDrv := drivers.length
   let drvArr := drivers.toArray
-  let mut ready : Array Bool := Array.replicate numNets true
-  for d in drivers do
-    if h : d.outId < ready.size then
-      ready := ready.set d.outId false h
+  let nDrv := drvArr.size
+  let mut isSource : Array Bool := Array.replicate numNets false
   for s in sources do
-    if h : s < ready.size then
-      ready := ready.set s true h
-  let mut emitted : Array Bool := Array.replicate nDrv false
-  let mut out : List CombNetDriver := []
+    if h : s < isSource.size then
+      isSource := isSource.set s true h
+  let mut driverOf : Array Nat := Array.replicate numNets nDrv
+  for i in [0:nDrv] do
+    if hi : i < nDrv then
+      let outId := drvArr[i].outId
+      if outId < numNets then
+        if isSource.getD outId false then
+          .error s!"combinational driver cannot overwrite source net id {outId}"
+        else if driverOf.getD outId nDrv != nDrv then
+          .error s!"multiple combinational drivers on net id {outId}"
+        else
+          driverOf := driverOf.set! outId i
+      else
+        .error s!"combinational driver output net id {outId} out of bounds ({numNets})"
+  let mut dependents : Array (List Nat) := Array.replicate numNets []
+  let mut indeg : Array Nat := Array.replicate nDrv 0
+  for i in [0:nDrv] do
+    if hi : i < nDrv then
+      let d := drvArr[i]
+      let mut deg := 0
+      for dep in d.expr.deps do
+        if dep < numNets then
+          if driverOf.getD dep nDrv < nDrv then
+            deg := deg + 1
+            let prev := dependents.getD dep []
+            dependents := dependents.set! dep (i :: prev)
+      indeg := indeg.set! i deg
+  let mut queue : Array Nat := Array.mkEmpty nDrv
+  for i in [0:nDrv] do
+    if indeg.getD i 0 == 0 then
+      queue := queue.push i
+  let mut qHead : Nat := 0
+  let mut out : Array CombNetDriver := Array.mkEmpty nDrv
   let mut rem := nDrv + 1
-  let mut progress := true
-  while progress && out.length < nDrv do
-    match rem with
-    | 0 => progress := false
-    | r + 1 =>
-      rem := r
-      let mut anyNew := false
-      for i in List.range nDrv do
-        if _hI : i < nDrv then
-          if !emitted[i]! then
-            let d := drvArr[i]!
-            let depsOk := d.expr.deps.all (fun dep => ready.getD dep false)
-            if depsOk then
-              emitted := emitted.set! i true
-              ready := ready.set! d.outId true
-              out := out ++ [d]
-              anyNew := true
-      progress := anyNew
-  if out.length < nDrv then
+  while qHead < queue.size && rem > 0 do
+    rem := rem - 1
+    let i := queue[qHead]!
+    qHead := qHead + 1
+    if hi : i < nDrv then
+      let d := drvArr[i]
+      out := out.push d
+      for userIdx in dependents.getD d.outId [] do
+        let cur := indeg.getD userIdx 0
+        if cur > 0 then
+          let deg' := cur - 1
+          indeg := indeg.set! userIdx deg'
+          if deg' == 0 then
+            queue := queue.push userIdx
+  if out.size < nDrv then
     .error "combinational cycle detected in netlist"
   else
-    .ok out
+    .ok out.toList
 
 def collectModulePorts (m : NetlistModule) (decls : NetDeclTable)
     (st0 : ElabState) : Except String (Array NetId × Array NetSig × ElabState) := do
@@ -149,9 +190,9 @@ def buildRawElab (m : NetlistModule) (lib : CellLib) :
   let decls := buildDeclTable m
   let (piIds, poSigs, st0) ← collectModulePorts m decls {}
   let mut st := st0
-  let mut drivers : List CombNetDriver := []
+  let mut drivers : Array CombNetDriver := #[]
   let mut flops : Array ElabFlop := #[]
-  let mut blackboxes : List BlackboxIface := []
+  let mut blackboxes : Array BlackboxIface := #[]
   for a in m.assigns do
     let lhsSigs ← flattenExpr decls a.lhs
     let rhsSigs ← flattenExpr decls a.rhs
@@ -164,8 +205,7 @@ def buildRawElab (m : NetlistModule) (lib : CellLib) :
         let (lid, st1) := st.internBit lnb
         let (rsig, st2) := st1.internSignal r
         st := st2
-        let rexpr := match rsig with | .const b => .const b | .net rid => .net rid
-        drivers := drivers ++ [{ outId := lid, expr := rexpr }]
+        drivers := drivers.push { outId := lid, expr := netSigToCombExpr rsig }
   for inst in m.insts do
     match lib.lookup inst.cellType with
     | none => .error s!"unknown cell `{inst.cellType}` on `{inst.instName}`"
@@ -185,7 +225,34 @@ def buildRawElab (m : NetlistModule) (lib : CellLib) :
           let (oid, st') := st.internBit outNb
           st := st'
           let netExpr ← substCombExprPins pinMap cexpr
-          drivers := drivers ++ [{ outId := oid, expr := netExpr }]
+          drivers := drivers.push { outId := oid, expr := netExpr }
+    | some (.latch spec) =>
+      if !spec.transparent then
+        .error s!"non-transparent latch `{inst.cellType}` (`{inst.instName}`) not supported"
+      let dSig ← requirePortSignal decls inst.instName inst.conns spec.dPin
+      let _enSig ← requirePortSignal decls inst.instName inst.conns spec.enPin
+      let (dNSig, st1) := st.internSignal dSig
+      st := st1
+      let dExpr := netSigToCombExpr dNSig
+      match ← findPortSignal? decls inst.conns spec.qPin with
+      | none => pure ()
+      | some (.const _) =>
+        .error s!"latch `{inst.instName}` `.{spec.qPin}` cannot drive constant"
+      | some (.net qNb) =>
+        let (qId, st2) := st.internBit qNb
+        st := st2
+        drivers := drivers.push { outId := qId, expr := dExpr }
+      match spec.qnPin with
+      | none => pure ()
+      | some qnP =>
+        match ← findPortSignal? decls inst.conns qnP with
+        | none => pure ()
+        | some (.const _) =>
+          .error s!"latch `{inst.instName}` `.{qnP}` cannot drive constant"
+        | some (.net qnNb) =>
+          let (qnId, st2) := st.internBit qnNb
+          st := st2
+          drivers := drivers.push { outId := qnId, expr := .not dExpr }
     | some (.icg _) => pure ()
     | some (.dff _) => pure ()
     | some (.blackbox spec) =>
@@ -193,13 +260,32 @@ def buildRawElab (m : NetlistModule) (lib : CellLib) :
         if p.dir == .input then acc + p.width else acc) 0
       let nOut := spec.ports.foldl (fun acc p =>
         if p.dir == .output then acc + p.width else acc) 0
-      blackboxes := blackboxes ++ [{ nIn := nIn, nOut := nOut }]
+      blackboxes := blackboxes.push { nIn := nIn, nOut := nOut }
   for tf in report.flops do
     let (qId, st1) := st.internBit tf.qBit
     let (dSig, st2) := st1.internSignal tf.dSig
     let (rcSig, st3) := st2.internSignal tf.rootClock
     st := st3
-    let mut enConds : List ElabEnable := []
+    let effDSig : NetSig ←
+      match tf.scanNet with
+      | none => .ok dSig
+      | some (seSig, sePol, siSig) =>
+        let (seNSig, st4) := st.internSignal seSig
+        let (siNSig, st5) := st4.internSignal siSig
+        st := st5
+        let seActive := sePol.activeBool
+        match seNSig with
+        | .const b =>
+          if b == seActive then .ok siNSig else .ok dSig
+        | .net seId =>
+          let (muxId, st6) := st.allocFresh
+          st := st6
+          let seExpr : CombNetExpr := if seActive then .net seId else .not (.net seId)
+          drivers := drivers.push
+            { outId := muxId
+            , expr := .ite seExpr (netSigToCombExpr siNSig) (netSigToCombExpr dSig) }
+          .ok (.net muxId)
+    let mut enConds : Array ElabEnable := #[]
     for ec in tf.effEnables do
       let (eSig, st4) := st.internSignal ec.enSig
       let (teSig?, st5) ←
@@ -209,9 +295,9 @@ def buildRawElab (m : NetlistModule) (lib : CellLib) :
           let (ts', st5) := st4.internSignal ts
           .ok (some ts', st5)
       st := st5
-      enConds := enConds ++
-        [{ enSig := eSig, enActive := ec.enPol.activeBool, teSig? := teSig? }]
-    let rst : ElabReset ←
+      enConds := enConds.push
+        { enSig := eSig, enActive := ec.enPol.activeBool, teSig? := teSig? }
+    let rstBase : ElabReset ←
       match tf.resetNet with
       | none => .ok { kind := tf.resetKind }
       | some (rSig, rPol, rVal) =>
@@ -222,40 +308,52 @@ def buildRawElab (m : NetlistModule) (lib : CellLib) :
           , sig? := some rnSig
           , active := rPol.activeBool
           , resetVal := rVal }
+    let rst : ElabReset ←
+      match tf.presetNet with
+      | none => .ok { rstBase with setKind := tf.presetKind }
+      | some (pSig, pPol, pVal) =>
+        let (pnSig, st4) := st.internSignal pSig
+        st := st4
+        .ok
+          { rstBase with
+            setKind := tf.presetKind
+            setSig? := some pnSig
+            setActive := pPol.activeBool
+            setVal := pVal }
     match tf.qnBit with
     | none => pure ()
     | some qnNb =>
       let (qnId, st4) := st.internBit qnNb
       st := st4
-      drivers := drivers ++ [{ outId := qnId, expr := .not (.net qId) }]
+      drivers := drivers.push { outId := qnId, expr := .not (.net qId) }
     let ef : ElabFlop :=
       { instName := tf.instName
       , laneIdx := tf.laneIdx
       , qId := qId
-      , dSig := dSig
-      , enConds := enConds
+      , dSig := effDSig
+      , enConds := enConds.toList
       , rst := rst
       , rootClock := rcSig
       , clkPol := tf.polarity }
     flops := flops.push ef
   let sources := piIds.toList ++ flops.toList.map (·.qId)
-  let sortedDrivers ← topoSortDrivers st.nextId sources drivers
+  let sortedDrivers ← topoSortDrivers st.nextId sources drivers.toList
   .ok
     ({ numNets := st.nextId
      , piIds := piIds
      , poSigs := poSigs
      , flops := flops
      , drivers := sortedDrivers
-     , blackboxes := blackboxes }, report)
+     , blackboxes := blackboxes.toList }, report)
 
 /-- Elaborate a structural Verilog `NetlistModule` against `lib` into a verified,
-topologically sorted `ElabNetlist` plus `ClockTraceReport`. -/
+topologically sorted `ElabNetlist` plus `ClockTraceReport` in linear `O(N)` time. -/
 def elaborateModule (m : NetlistModule) (lib : CellLib) :
     Except String (ElabNetlist × ClockTraceReport) :=
   match buildRawElab m lib with
   | .error e => .error e
   | .ok (nl, report) =>
-    if checkElabWf nl then .ok (nl, report)
+    if checkElabWfFast nl then .ok (nl, report)
     else .error s!"netlist `{m.name}` failed structural well-formedness check"
 
 private theorem elaborateModule_wf {m : NetlistModule} {lib : CellLib}
@@ -270,7 +368,7 @@ private theorem elaborateModule_wf {m : NetlistModule} {lib : CellLib}
     · next hwf =>
       simp only [Except.ok.injEq, Prod.mk.injEq] at h
       rcases h with ⟨rfl, _⟩
-      exact hwf
+      exact checkElabWfFast_implies_checkElabWf p.1 hwf
     · simp at h
 
 /-! ## 2. Lowered Circuit & Soundness Theorem -/
@@ -301,10 +399,10 @@ def toSeqCircuit (lc : LoweredCircuit) : SeqCircuit where
 end LoweredCircuit
 
 /-- Elaborate, trace clocks/resets, topologically sort, and lower a parsed module `m`
-under cell library `lib` into a `LoweredCircuit`. -/
+under cell library `lib` into a `LoweredCircuit` in linear `O(N)` time. -/
 def lowerNetlist (m : NetlistModule) (lib : CellLib) : Except String LoweredCircuit := do
   let (nl, report) ← elaborateModule m lib
-  let (aig, nextLits, outLits) ← lowerElabToAig nl
+  let (aig, nextLits, outLits) ← lowerElabToAigFast nl
   .ok
     { elabNet := nl
     , trace := report
@@ -326,7 +424,7 @@ theorem lower_step_sound (m : NetlistModule) (lib : CellLib) (lc : LoweredCircui
   cases helab : elaborateModule m lib with
   | error e => simp [helab, bind, Except.bind] at h
   | ok er =>
-    simp only [helab, bind, Except.bind] at h
+    simp only [helab, bind, Except.bind, lowerElabToAigFast_eq] at h
     have hwfCheck : checkElabWf er.1 = true := elaborateModule_wf helab
     cases hlow : lowerElabToAig er.1 with
     | error e => simp [hlow] at h
@@ -342,6 +440,296 @@ theorem lower_step_sound (m : NetlistModule) (lib : CellLib) (lc : LoweredCircui
       · intro inp st
         funext j
         exact hs.2.2 inp st j
+
+/-- Extract the underlying `checkElabWf` and `lowerElabToAig` witnesses from `lowerNetlist`. -/
+theorem lowerNetlist_wf_parts {m : NetlistModule} {lib : CellLib} {lc : LoweredCircuit}
+    (h : lowerNetlist m lib = .ok lc) :
+    checkElabWf lc.elabNet = true ∧
+      lowerElabToAig lc.elabNet = .ok (lc.aig, lc.nextLits, lc.outLits) := by
+  unfold lowerNetlist at h
+  cases helab : elaborateModule m lib with
+  | error e => simp [helab, bind, Except.bind] at h
+  | ok er =>
+    simp only [helab, bind, Except.bind, lowerElabToAigFast_eq] at h
+    have hwf := elaborateModule_wf helab
+    cases hlow : lowerElabToAig er.1 with
+    | error e => simp [hlow] at h
+    | ok res =>
+      simp only [hlow, Except.ok.injEq] at h
+      rcases res with ⟨aig, nextLits, outLits⟩
+      subst h
+      exact ⟨hwf, hlow⟩
+
+/-! ## 2b. Verified Lowering to Binary `AigerSeq` / `Aiger19` -/
+
+/-- Canonicalize an AND gate operand pair so `l ≤ r` (required by `AigerSeq.Wf`). -/
+def normalizeAndPair (p : UInt32 × UInt32) : UInt32 × UInt32 :=
+  if p.1 ≤ p.2 then p else (p.2, p.1)
+
+/-- Default `LatchReset` array (`.undef` for every flop, matching unconstrained initial
+state in `LoweredCircuit.toSeqCircuit`). -/
+def ElabNetlist.defaultLatchResets (nl : ElabNetlist) : Array LatchReset :=
+  Array.replicate nl.flops.size .undef
+
+/-- Infer `LatchReset` values from asynchronous reset/preset specifications (`.undef`
+when a flop has no asynchronous reset or preset). -/
+def ElabNetlist.inferredLatchResets (nl : ElabNetlist) : Array LatchReset :=
+  nl.flops.map fun f =>
+    match f.rst.kind with
+    | .async => LatchReset.ofBool f.rst.resetVal
+    | _ =>
+      match f.rst.setKind with
+      | .async => LatchReset.ofBool f.rst.setVal
+      | _ => .undef
+
+/-- Convert a `LoweredCircuit` to a well-formed `AigerSeq`, normalizing AND operand order
+(`l ≤ r`) and checking `M ≤ aigerMaxM`. -/
+def LoweredCircuit.toAigerSeq (lc : LoweredCircuit)
+    (resets : Array LatchReset := lc.elabNet.defaultLatchResets) :
+    Except String AigerSeq :=
+  let I := lc.elabNet.piIds.size
+  let L := lc.elabNet.flops.size
+  let O := lc.elabNet.poSigs.size
+  let A := lc.aig.nodes.size
+  if !(I + L + A ≤ aigerMaxM) then
+    .error s!"AIGER variable capacity exceeded (M = {I + L + A} > {aigerMaxM})"
+  else if resets.size != L then
+    .error s!"latch reset count {resets.size} does not match flop count {L}"
+  else
+    .ok
+      { I := I
+      , L := L
+      , O := O
+      , A := A
+      , latchNext := lc.nextLits
+      , latchReset := resets
+      , outs := lc.outLits
+      , ands := lc.aig.nodes.map normalizeAndPair }
+
+/-- Convert a `LoweredCircuit` directly to a 5-field `Aiger19` model. -/
+def LoweredCircuit.toAiger19 (lc : LoweredCircuit)
+    (resets : Array LatchReset := lc.elabNet.defaultLatchResets) :
+    Except String Aiger19 :=
+  (lc.toAigerSeq resets).map Aiger19.ofSeq
+
+/-- Parse-elaborate-lower a `NetlistModule` directly to a well-formed `Aiger19` model. -/
+def lowerNetlistToAiger19 (m : NetlistModule) (lib : CellLib) :
+    Except String Aiger19 := do
+  let lc ← lowerNetlist m lib
+  lc.toAiger19
+
+private theorem stepVal_normalizeAndPair (acc : Array Bool) (p : UInt32 × UInt32) :
+    Aig.stepVal acc (normalizeAndPair p) = Aig.stepVal acc p := by
+  unfold normalizeAndPair Aig.stepVal
+  split
+  · rfl
+  · simp [Bool.and_comm]
+
+private theorem foldl_stepVal_normalize (gs : List (UInt32 × UInt32)) (acc : Array Bool) :
+    (gs.map normalizeAndPair).foldl Aig.stepVal acc = gs.foldl Aig.stepVal acc := by
+  induction gs generalizing acc with
+  | nil => rfl
+  | cons g gs ih =>
+    simp only [List.map_cons, List.foldl_cons, stepVal_normalizeAndPair]
+    exact ih _
+
+private theorem aig_evalLit_congr_atoms {g : Aig} {ρ1 ρ2 : Nat → Bool}
+    (h : ∀ n, 1 ≤ n → n ≤ g.A → ρ1 n = ρ2 n) (l : UInt32) :
+    g.evalLit ρ1 l = g.evalLit ρ2 l := by
+  have hi : Aig.initVals g.A ρ1 = Aig.initVals g.A ρ2 := by
+    unfold Aig.initVals
+    congr 1
+    funext i
+    by_cases h0 : i.val = 0
+    · simp [h0]
+    · simp only [beq_false_of_ne h0, Bool.false_eq_true, ↓reduceIte]
+      exact h i.val (by omega) (by omega)
+  simp only [Aig.evalLit, Aig.evalNode, Aig.evalNodes, hi]
+
+private theorem encodeEnv_eq_aigEnv (nl : ElabNetlist)
+    (inp : Bits nl.piIds.size) (st : Bits nl.flops.size)
+    (n : Nat) (h1 : 1 ≤ n) (h2 : n ≤ nl.piIds.size + nl.flops.size) :
+    encodeEnv nl inp st n = AigerSeq.aigEnv inp st n := by
+  unfold encodeEnv AigerSeq.aigEnv
+  have hne0 : (n == 0) = false := beq_false_of_ne (by omega : n ≠ 0)
+  simp only [hne0, Bool.false_eq_true, ↓reduceIte]
+  by_cases hpi : n - 1 < nl.piIds.size
+  · have hpi2 : 1 ≤ n ∧ n ≤ nl.piIds.size := ⟨h1, by omega⟩
+    simp only [hpi, hpi2, ↓reduceDIte, and_self]
+  · have hpi2 : ¬ (1 ≤ n ∧ n ≤ nl.piIds.size) := by omega
+    have hfl1 : n - 1 - nl.piIds.size < nl.flops.size := by omega
+    have hfl2 : nl.piIds.size + 1 ≤ n ∧ n ≤ nl.piIds.size + nl.flops.size := by omega
+    simp only [hpi, hpi2, hfl1, hfl2, ↓reduceDIte, and_self]
+    exact congrArg st (Fin.ext (by dsimp; omega))
+
+private theorem normalizeAndPair_le (p : UInt32 × UInt32) :
+    (normalizeAndPair p).1.toNat ≤ (normalizeAndPair p).2.toNat := by
+  unfold normalizeAndPair
+  split
+  · next hle => exact UInt32.le_iff_toNat_le.mp hle
+  · next hgt =>
+    have hnot : ¬ (p.1.toNat ≤ p.2.toNat) := fun h => hgt (UInt32.le_iff_toNat_le.mpr h)
+    dsimp only
+    omega
+
+private theorem normalizeAndPair_lsr1_lt {p : UInt32 × UInt32} {lim : Nat}
+    (h1 : (p.1 >>> 1).toNat < lim) (h2 : (p.2 >>> 1).toNat < lim) :
+    ((normalizeAndPair p).1 >>> 1).toNat < lim ∧ ((normalizeAndPair p).2 >>> 1).toNat < lim := by
+  unfold normalizeAndPair
+  split
+  · exact ⟨h1, h2⟩
+  · exact ⟨h2, h1⟩
+
+/-- Soundness of converting any verified `LoweredCircuit` to `Aiger19`. -/
+theorem loweredCircuit_toAiger19_sound {lc : LoweredCircuit}
+    (hwf : checkElabWf lc.elabNet = true)
+    (hlow : lowerElabToAig lc.elabNet = .ok (lc.aig, lc.nextLits, lc.outLits))
+    {resets : Array LatchReset} {g19 : Aiger19}
+    (h19 : lc.toAiger19 resets = .ok g19) :
+    g19.Wf ∧ g19.cons.size = 0 ∧
+    g19.base.I = lc.elabNet.piIds.size ∧
+    g19.base.L = lc.elabNet.flops.size ∧
+    g19.base.O = lc.elabNet.poSigs.size ∧
+    (∀ (inp : Bits lc.elabNet.piIds.size) (st : Bits lc.elabNet.flops.size)
+        (hI : lc.elabNet.piIds.size = g19.base.I) (hL : lc.elabNet.flops.size = g19.base.L),
+      (∀ i : Fin lc.elabNet.flops.size,
+        g19.base.evalLit (Bits.cast hI inp) (Bits.cast hL st)
+          (g19.base.latchNext.getD i.val 0) = evalNetlistNext true lc.elabNet inp st i) ∧
+      (∀ j : Fin lc.elabNet.poSigs.size,
+        g19.base.evalLit (Bits.cast hI inp) (Bits.cast hL st)
+          (g19.base.outs.getD j.val 0) = evalNetlistOut lc.elabNet inp st j)) := by
+  unfold LoweredCircuit.toAiger19 LoweredCircuit.toAigerSeq at h19
+  dsimp only at h19
+  split at h19
+  · simp [Except.map] at h19
+  · next hM =>
+    split at h19
+    · simp [Except.map] at h19
+    · next hRst =>
+      simp only [Except.map, Except.ok.injEq] at h19
+      subst h19
+      have hMle : lc.elabNet.piIds.size + lc.elabNet.flops.size + lc.aig.nodes.size ≤
+          aigerMaxM := by simpa using hM
+      have hRstSz : resets.size = lc.elabNet.flops.size := by simpa using hRst
+      have hSnd := lowerElabToAig_sound hwf hlow
+      have hLits := lowerElabToAig_lits_wf hwf hlow
+      have hAigWf := hSnd.1
+      have hAeq := hLits.1
+      let seq : AigerSeq :=
+        { I := lc.elabNet.piIds.size
+        , L := lc.elabNet.flops.size
+        , O := lc.elabNet.poSigs.size
+        , A := lc.aig.nodes.size
+        , latchNext := lc.nextLits
+        , latchReset := resets
+        , outs := lc.outLits
+        , ands := lc.aig.nodes.map normalizeAndPair }
+      have hMval : seq.M =
+          lc.elabNet.piIds.size + lc.elabNet.flops.size + lc.aig.nodes.size := rfl
+      have hBaseWf : seq.Wf :=
+        { m_le := by unfold aigerMaxM at hMle; exact hMle
+        , latchNext_sz := hLits.2.1
+        , latchReset_sz := hRstSz
+        , outs_sz := hLits.2.2.1
+        , ands_sz := by simp [seq]
+        , latchNext_bd := fun i hi => by
+            have hlt := hLits.2.2.2.1 i hi
+            rw [u32_lsr1_toNat, hAeq] at hlt
+            rw [hMval]; dsimp only [seq]; omega
+        , outs_bd := fun j hj => by
+            have hlt := hLits.2.2.2.2 j hj
+            rw [u32_lsr1_toNat, hAeq] at hlt
+            rw [hMval]; dsimp only [seq]; omega
+        , ands_wf := fun j hj => by
+            have hj' : j < lc.aig.nodes.size := by simpa [seq] using hj
+            have hw := hAigWf j hj'
+            rw [hAeq] at hw
+            simp only [seq, Array.getElem_map]
+            have hlr := normalizeAndPair_lsr1_lt hw.1 hw.2
+            exact ⟨hlr.1, hlr.2, normalizeAndPair_le lc.aig.nodes[j]⟩ }
+      have hWf19 : (Aiger19.ofSeq seq).Wf :=
+        { base_wf := hBaseWf
+        , bad_bd := fun _ hi => by simp [Aiger19.ofSeq] at hi
+        , cons_bd := fun _ hi => by simp [Aiger19.ofSeq] at hi
+        , justice_bd := fun _ hi => by simp [Aiger19.ofSeq] at hi
+        , fair_bd := fun _ hi => by simp [Aiger19.ofSeq] at hi }
+      refine ⟨hWf19, rfl, rfl, rfl, rfl, fun inp st hI hL => ?_⟩
+      have hNormEval : ∀ (l : UInt32),
+          (Aiger19.ofSeq seq).base.evalLit (Bits.cast hI inp) (Bits.cast hL st) l =
+            lc.aig.evalLit (encodeEnv lc.elabNet inp st) l := by
+        intro l
+        have hCastI : Bits.cast hI inp = inp := rfl
+        have hCastL : Bits.cast hL st = st := rfl
+        rw [hCastI, hCastL]
+        unfold AigerSeq.evalLit AigerSeq.toAig Aiger19.ofSeq
+        dsimp only
+        have hEqNodes :
+            ({ A := lc.elabNet.piIds.size + lc.elabNet.flops.size
+             , nodes := lc.aig.nodes.map normalizeAndPair } : Aig).evalNodes
+              (AigerSeq.aigEnv inp st) =
+            lc.aig.evalNodes (AigerSeq.aigEnv inp st) := by
+          unfold Aig.evalNodes
+          rw [← Array.foldl_toList, ← Array.foldl_toList, Array.toList_map,
+            foldl_stepVal_normalize, hAeq]
+        have hEv : ({ A := lc.elabNet.piIds.size + lc.elabNet.flops.size
+                    , nodes := lc.aig.nodes.map normalizeAndPair } : Aig).evalLit
+            (AigerSeq.aigEnv inp st) l = lc.aig.evalLit (AigerSeq.aigEnv inp st) l := by
+          simp only [Aig.evalLit, Aig.evalNode, hEqNodes]
+        rw [hEv]
+        exact (aig_evalLit_congr_atoms (fun n hn1 hn2 =>
+          encodeEnv_eq_aigEnv lc.elabNet inp st n hn1 (by rw [← hAeq]; exact hn2)) l).symm
+      refine ⟨fun i => ?_, fun j => ?_⟩
+      · rw [hNormEval]; exact hSnd.2.1 inp st i
+      · rw [hNormEval]; exact hSnd.2.2 inp st j
+
+/-- End-to-end soundness of `lowerNetlistToAiger19`: produces a well-formed `Aiger19` model
+agreeing bit-for-bit with direct gate-by-gate netlist evaluation (`<= std3`). -/
+theorem lowerNetlistToAiger19_sound (m : NetlistModule) (lib : CellLib) (g19 : Aiger19)
+    (h : lowerNetlistToAiger19 m lib = .ok g19) :
+    g19.Wf ∧ g19.cons.size = 0 ∧
+    ∃ lc : LoweredCircuit, lowerNetlist m lib = .ok lc ∧
+      g19.base.I = lc.elabNet.piIds.size ∧
+      g19.base.L = lc.elabNet.flops.size ∧
+      g19.base.O = lc.elabNet.poSigs.size ∧
+      (∀ (inp : Bits lc.elabNet.piIds.size) (st : Bits lc.elabNet.flops.size)
+          (hI : lc.elabNet.piIds.size = g19.base.I) (hL : lc.elabNet.flops.size = g19.base.L),
+        (∀ i : Fin lc.elabNet.flops.size,
+          g19.base.evalLit (Bits.cast hI inp) (Bits.cast hL st)
+            (g19.base.latchNext.getD i.val 0) = evalNetlistNext true lc.elabNet inp st i) ∧
+        (∀ j : Fin lc.elabNet.poSigs.size,
+          g19.base.evalLit (Bits.cast hI inp) (Bits.cast hL st)
+            (g19.base.outs.getD j.val 0) = evalNetlistOut lc.elabNet inp st j)) := by
+  unfold lowerNetlistToAiger19 at h
+  cases hlc : lowerNetlist m lib with
+  | error e => simp [hlc, bind, Except.bind] at h
+  | ok lc =>
+    simp only [hlc, bind, Except.bind] at h
+    have ⟨hwf, hlow⟩ := lowerNetlist_wf_parts hlc
+    have hs := loweredCircuit_toAiger19_sound hwf hlow h
+    exact ⟨hs.1, hs.2.1, lc, rfl, hs.2.2.1, hs.2.2.2.1, hs.2.2.2.2.1, hs.2.2.2.2.2⟩
+
+/-- End-to-end scan-mux soundness under `se = false` tie-off: whenever `lowerNetlist m lib = .ok lc`
+and flop `i` is fed by a scan-mux driver whose scan-enable evaluates to `false`, the lowered
+`SeqCircuit.nextState` equals the exact non-scan flop transition reading `dSig` directly. -/
+theorem lowerNetlist_scanOff_sound {m : NetlistModule} {lib : CellLib} {lc : LoweredCircuit}
+    (h : lowerNetlist m lib = .ok lc)
+    (inp : Bits lc.elabNet.piIds.size) (st : Bits lc.elabNet.flops.size)
+    (i : Fin lc.elabNet.flops.size)
+    (muxId : NetId) (seExpr siExpr : CombNetExpr) (dSig : NetSig)
+    (hd : lc.elabNet.flops[i].dSig = .net muxId)
+    (hDrv : { outId := muxId
+            , expr := .ite seExpr siExpr (netSigToCombExpr dSig) } ∈ lc.elabNet.drivers)
+    (hSeOff : seExpr.eval (evalDrivers (initEnv lc.elabNet inp st) lc.elabNet.drivers) = false) :
+    lc.toSeqCircuit.nextState inp st i =
+      evalFlopNext true (evalDrivers (initEnv lc.elabNet inp st) lc.elabNet.drivers)
+        { lc.elabNet.flops[i] with dSig := dSig } (st i) := by
+  have hs := lower_step_sound m lib lc h
+  have hwf := (lowerNetlist_wf_parts h).1
+  have htopo := (checkElabWf_parts hwf).2.2.2.2.2
+  have hNext := congrFun (hs.2.1 inp st) i
+  rw [hNext]
+  exact evalFlopNext_scanMux_se_off true lc.elabNet htopo inp st muxId seExpr siExpr dSig
+    lc.elabNet.flops[i] (st i) hd hDrv hSeOff
 
 /-! ## 3. Explicit Async vs Sync Reset Distinction Theorems -/
 

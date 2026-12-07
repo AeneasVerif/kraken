@@ -10,10 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Clause.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Clause.NewClausePhases
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.ControlComb
 
@@ -38,7 +35,7 @@ open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.C0Grind
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -165,7 +162,9 @@ public theorem kissat_new_clause_wp_framed
                 (vs.tmp_lits[1]?.getD 0#32).toNat := by c0_grind
             have hm_al : (Eq (h.At hp) ⋆ ArrSet h newClauseArrs vs ⋆ F hp h ⋆ R) m := by
               simpa only [FullHdr.At, sep_assoc] using hm_b
-            c0_hcall hAlloc
+            refine wp_call_of_spec _ _ ?_
+            dsimp only [LeanQbe.T.vals, Arg.val]
+            apply hAlloc
             refine ⟨h, vs, R, hok.arena_len_le, har_len, hac_62, hok.max_vars_lt, hok.wcap_lt,
               hok.cur_vars_le, hok.wlen_le, hok.arr_lens, hW, hm_al, ?_⟩
             by_cases hoom : h.arena_cap.toNat - h.arena_len.toNat < 3 + sz.toNat

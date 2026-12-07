@@ -6,13 +6,15 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Compact.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
-public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Compact.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Compact.BinsInv
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Pure Arena-Compaction Helpers (`Proofs.Compact.ArenaInv`)
@@ -711,13 +713,13 @@ private theorem bv32_msb_zero_of_lt {x : BitVec 32} (hlt : x.toNat < 2 ^ 31) :
   exact ⟨hne, hm⟩
 
 private theorem nat_two_mul_xor_one (n : Nat) : (2 * n + 0) ^^^ 1 = 2 * n + 1 := by
-  have hdiv : ((2 * n + 0) ^^^ 1) / 2 = (2 * n + 0) / 2 := Dense.nat_xor1_div2 (2 * n + 0)
+  have hdiv : ((2 * n + 0) ^^^ 1) / 2 = (2 * n + 0) / 2 := Common.nat_xor1_div2 (2 * n + 0)
   have htb : ((2 * n + 0) ^^^ 1).testBit 0 = true := by simp
   rw [Nat.testBit_zero, decide_eq_true_eq] at htb
   omega
 
 private theorem nat_two_mul_add_one_xor_one (n : Nat) : (2 * n + 1) ^^^ 1 = 2 * n + 0 := by
-  have hdiv : ((2 * n + 1) ^^^ 1) / 2 = (2 * n + 1) / 2 := Dense.nat_xor1_div2 (2 * n + 1)
+  have hdiv : ((2 * n + 1) ^^^ 1) / 2 = (2 * n + 1) / 2 := Common.nat_xor1_div2 (2 * n + 1)
   have htb : ((2 * n + 1) ^^^ 1).testBit 0 = false := by simp
   rw [Nat.testBit_zero, decide_eq_false_iff_not] at htb
   omega

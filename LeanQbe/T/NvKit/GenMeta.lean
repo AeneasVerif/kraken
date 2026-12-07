@@ -546,15 +546,29 @@ def renderShardModule (modName tblImport modExpr sigsExpr utblExpr : String)
     (tblD : Nat) (depImports : List String) (sp : ShardPlan) : String :=
   let impLines := (tblImport :: depImports).map fun m => s!"public import {m}"
   let depCache := renderList (sp.deps.map fun d => s!"shard{d}Memo")
-  let depCases :=
-    if sp.deps.isEmpty then "  intro _ h; cases h"
-    else
+  let runProofLines : List String :=
+    match sp.deps with
+    | [] =>
+      [ s!"      shard{sp.id}Args shard{sp.id}In shard{sp.id}Rets shard{sp.id}Out :="
+      , s!"  USlabRun.of_interpUMemo_nil utbl_compiles (fnId := {sp.fnId}) rfl rfl"
+      , s!"    shard{sp.id}_eval"
+      ]
+    | [d] =>
+      [ s!"      shard{sp.id}Args shard{sp.id}In shard{sp.id}Rets shard{sp.id}Out :="
+      , s!"  USlabRun.of_interpUMemo_singleton utbl_compiles (e := shard{d}Memo)"
+      , s!"    rfl shard{d}_run (fnId := {sp.fnId}) rfl rfl shard{sp.id}_eval"
+      ]
+    | _ =>
       let pats := String.intercalate " | " (sp.deps.map fun _ => "rfl")
       let tactics := sp.deps.map fun d =>
         s!"  · cases hsig; exact shard{d}_run"
-      "  intro e he f as bs hsig\n" ++
-      "  simp only [List.mem_cons, List.not_mem_nil, or_false] at he\n" ++
-      s!"  rcases he with {pats}\n" ++ String.intercalate "\n" tactics
+      [ s!"      shard{sp.id}Args shard{sp.id}In shard{sp.id}Rets shard{sp.id}Out := by"
+      , s!"  refine USlabRun.of_interpUMemo utbl_compiles (cache := {depCache})"
+      , s!"    ?_ rfl rfl shard{sp.id}_eval"
+      , "  intro e he f as bs hsig"
+      , "  simp only [List.mem_cons, List.not_mem_nil, or_false] at he"
+      , s!"  rcases he with {pats}"
+      ] ++ tactics
   let lines : List String := [
     "module",
     "",
@@ -585,11 +599,8 @@ def renderShardModule (modName tblImport modExpr sigsExpr utblExpr : String)
     "",
     s!"theorem shard{sp.id}_run :",
     s!"    USlabRun {modExpr} \"{sp.fnName}\" (({sigsExpr})[{sp.fnId}]?.getD (\"\", [], [])).2.1",
-    s!"      (({sigsExpr})[{sp.fnId}]?.getD (\"\", [], [])).2.2",
-    s!"      shard{sp.id}Args shard{sp.id}In shard{sp.id}Rets shard{sp.id}Out := by",
-    s!"  refine USlabRun.of_interpUMemo utbl_compiles (cache := {depCache})",
-    s!"    ?_ rfl rfl shard{sp.id}_eval",
-    depCases,
+    s!"      (({sigsExpr})[{sp.fnId}]?.getD (\"\", [], [])).2.2"
+  ] ++ runProofLines ++ [
     "",
     "end",
     s!"end {modName}"

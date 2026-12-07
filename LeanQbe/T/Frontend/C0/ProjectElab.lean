@@ -259,12 +259,11 @@ private theorem denoteB_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Ty
       (denoteB_wf bs hvs hls)
 end
 
-/-- A closed function equal to the denotation of its own `toTFlat` reification is well-formed. -/
-theorem c0_wf_of_reify {as rs : List Ty} {f : Func as rs}
-    (h : f = fun V L xs => denote V L (toTFlat (f K KL (Tup.levels as 0)) as.length 0)
-      (pushTup xs []) []) : Func.Wf f := by
+/-- A closed function equal to the denotation of a concrete `TFlat rs` is well-formed
+(`0` kernel `toTFlat` reification). -/
+theorem c0_wf_of_denote {as rs : List Ty} {f : Func as rs} (tf : TFlat rs)
+    (h : f = fun V L xs => denote V L tf (pushTup xs []) []) : Func.Wf f := by
   intro V₁ V₂ L₁ L₂ xs₁ xs₂
-  let tf := toTFlat (f K KL (Tup.levels as 0)) as.length 0
   have h₁ : f V₁ L₁ xs₁ = denote V₁ L₁ tf (pushTup xs₁ []) [] :=
     congrFun (congrFun (congrFun h V₁) L₁) xs₁
   have h₂ : f V₂ L₂ xs₂ = denote V₂ L₂ tf (pushTup xs₂ []) [] :=
@@ -273,9 +272,30 @@ theorem c0_wf_of_reify {as rs : List Ty} {f : Func as rs}
   exact denote_wf tf
     ((ctxRel_pushTup xs₁ xs₂ (.nil (G := []))).mono fun _ hp => by simpa using hp) .nil
 
+/-- A closed function equal to the denotation of its own `toTFlat` reification is well-formed. -/
+theorem c0_wf_of_reify {as rs : List Ty} {f : Func as rs}
+    (h : f = fun V L xs => denote V L (toTFlat (f K KL (Tup.levels as 0)) as.length 0)
+      (pushTup xs []) []) : Func.Wf f :=
+  c0_wf_of_denote (toTFlat (f K KL (Tup.levels as 0)) as.length 0) h
+
 /-- Empty-list base case for generated `fns_wf` theorems. -/
 theorem c0_fns_wf_nil : ∀ f ∈ ([] : List Fn), f.Wf :=
   fun _ hf => nomatch hf
+
+/-- Singleton leaf case for balanced `fns_wf` proof trees. -/
+theorem c0_fns_wf_singleton {fn : Fn} (hfn : Func.Wf fn.body) :
+    ∀ f ∈ [fn], f.Wf := fun _ hf =>
+  match hf with
+  | .head _ => hfn
+  | .tail _ hr => nomatch hr
+
+/-- Balanced binary-tree step for `fns_wf` (`depth ≤ ⌈log₂ N⌉`). -/
+theorem c0_fns_wf_append {xs ys zs : List Fn} (heq : xs ++ ys = zs)
+    (hx : ∀ f ∈ xs, f.Wf) (hy : ∀ f ∈ ys, f.Wf) : ∀ f ∈ zs, f.Wf := fun f hf => by
+  rw [← heq] at hf
+  rcases List.mem_append.mp hf with h | h
+  · exact hx f h
+  · exact hy f h
 
 /-- Cons step for generated `fns_wf` theorems (`O(1)` per function, zero tactic overhead). -/
 theorem c0_fns_wf_cons {fn : Fn} {rest : List Fn}
@@ -285,10 +305,11 @@ theorem c0_fns_wf_cons {fn : Fn} {rest : List Fn}
   | .head _ => hfn
   | .tail _ hr => hrest _ hr
 
-/-! ## 2. Kernel `Eq.refl` Tactic & Shared `elabProjectC0` / Postlude Elaborators -/
+/-! ## 2. Kernel `Eq.refl` Tactic, Direct `LFn → TFlat` `Expr` Builder & Postlude Elaborators -/
 
 meta section
 open Lean Elab Command Tactic Meta
+open LeanQbe.T.Notation
 
 /-- Close `lhs = rhs` with `Eq.refl lhs`, checked solely by the Lean kernel (skipping
 elaborator `isDefEq` on large PHOAS terms). -/
@@ -306,40 +327,180 @@ def elabKernelRfl (tag : String := "c0_kernel_rfl") : TacticM Unit := do
 scoped elab "c0_kernel_rfl" : tactic =>
   elabKernelRfl "c0_kernel_rfl"
 
-private def extractFnListConsts (e : Lean.Expr) : Except String (List Name) :=
+/-- `O(1)` hash-indexed de Bruijn level map for `LFn → TFlat` `Lean.Expr` construction. -/
+private structure FastTFlatCtx where
+  vdepth : Nat := 0
+  ldepth : Nat := 0
+  vars : Std.HashMap Nat (Nat × Ty) := {}
+  lbls : Std.HashMap Nat (Nat × List Ty) := {}
+
+private def FastTFlatCtx.pushVar (c : FastTFlatCtx) (lv : LVar) : FastTFlatCtx :=
+  { c with vdepth := c.vdepth + 1, vars := c.vars.insert lv.id (c.vdepth, lv.ty) }
+
+private def FastTFlatCtx.pushVars (c : FastTFlatCtx) (lvs : List LVar) : FastTFlatCtx :=
+  lvs.foldl FastTFlatCtx.pushVar c
+
+private def FastTFlatCtx.pushLbl (c : FastTFlatCtx) (lid : Nat) (ts : List Ty) : FastTFlatCtx :=
+  { c with ldepth := c.ldepth + 1, lbls := c.lbls.insert lid (c.ldepth, ts) }
+
+private def argKApp : Lean.Expr := mkApp (Lean.mkConst ``LeanQbe.T.Arg) (Lean.mkConst ``LeanQbe.T.K)
+
+private def flatArgToExpr (c : FastTFlatCtx) (t : Ty) : LArg → Except String Lean.Expr
+  | .var id t' => do
+    if t' != t then throw s!"lFnToTFlatExpr: var {id} type mismatch"
+    let some (lvl, tv) := c.vars.get? id | throw s!"lFnToTFlatExpr: unbound var {id}"
+    if tv != t then throw s!"lFnToTFlatExpr: var {id} scope type mismatch"
+    pure <| mkApp3 (Lean.mkConst ``LeanQbe.T.Arg.var) (Lean.mkConst ``LeanQbe.T.K)
+      (tyToExpr t) (mkNatLit (c.vdepth - 1 - lvl))
+  | .imm t' v => do
+    if h : t' = t then
+      pure <| mkApp3 (Lean.mkConst ``LeanQbe.T.Arg.imm) (Lean.mkConst ``LeanQbe.T.K)
+        (tyToExpr t) (valToExpr t (h ▸ v))
+    else throw "lFnToTFlatExpr: imm type mismatch"
+
+private def flatArgsToTupExpr (c : FastTFlatCtx) (ts : List Ty) (args : List LArg) :
+    Except String Lean.Expr := do
+  if ts.length != args.length then throw "lFnToTFlatExpr: arity mismatch"
+  let tys := ts.map tyToExpr
+  let vals ← (ts.zip args).mapM fun (t, a) => flatArgToExpr c t a
+  pure (mkTupElems tyConst argKApp tys vals)
+
+private partial def lExprToTFlatExpr (c : FastTFlatCtx) (rs : List Ty) (rsE : Lean.Expr) :
+    LExpr → Except String Lean.Expr
+  | .let_ op binders k => do
+    let tsE := listLit tyConst (op.rs.map tyToExpr)
+    let sigE := listLit tyConst (op.sig.map tyToExpr)
+    let codeE ← opCodeToExpr op.code
+    let argsE ← flatArgsToTupExpr c op.sig op.args
+    let opE := mkAppN (Lean.mkConst ``LeanQbe.T.Op.mk)
+      #[Lean.mkConst ``LeanQbe.T.K, tsE, sigE, codeE, argsE]
+    let kE ← lExprToTFlatExpr (c.pushVars binders) rs rsE k
+    pure <| mkApp4 (Lean.mkConst ``LeanQbe.T.TFlat.let_) rsE tsE opE kE
+  | .load t addr binder k => do
+    let tE := tyToExpr t
+    let addrE ← flatArgToExpr c i64 addr
+    let kE ← lExprToTFlatExpr (c.pushVar binder) rs rsE k
+    pure <| mkApp4 (Lean.mkConst ``LeanQbe.T.TFlat.load) rsE tE addrE kE
+  | .store t val addr k => do
+    let tE := tyToExpr t
+    let valE ← flatArgToExpr c t val
+    let addrE ← flatArgToExpr c i64 addr
+    let kE ← lExprToTFlatExpr c rs rsE k
+    pure <| mkAppN (Lean.mkConst ``LeanQbe.T.TFlat.store) #[rsE, tE, valE, addrE, kE]
+  | .call f as bs args binders k => do
+    let asE := listLit tyConst (as.map tyToExpr)
+    let bsE := listLit tyConst (bs.map tyToExpr)
+    let argsE ← flatArgsToTupExpr c as args
+    let kE ← lExprToTFlatExpr (c.pushVars binders) rs rsE k
+    pure <| mkAppN (Lean.mkConst ``LeanQbe.T.TFlat.call)
+      #[rsE, mkStrLit f, asE, bsE, argsE, kE]
+  | .jnz cond t e => do
+    let condE ← flatArgToExpr c .bool cond
+    let tE ← lExprToTFlatExpr c rs rsE t
+    let eE ← lExprToTFlatExpr c rs rsE e
+    pure <| mkApp4 (Lean.mkConst ``LeanQbe.T.TFlat.jnz) rsE condE tE eE
+  | .jump lid ts args => do
+    let some (lvl, ts') := c.lbls.get? lid | throw s!"lFnToTFlatExpr: unbound label {lid}"
+    if ts' != ts then throw s!"lFnToTFlatExpr: label {lid} sig mismatch"
+    let tsE := listLit tyConst (ts.map tyToExpr)
+    let argsE ← flatArgsToTupExpr c ts args
+    pure <| mkApp4 (Lean.mkConst ``LeanQbe.T.TFlat.jump) rsE tsE
+      (mkNatLit (c.ldepth - 1 - lvl)) argsE
+  | .ret rs' args => do
+    if rs' != rs then throw "lFnToTFlatExpr: return sig mismatch"
+    let argsE ← flatArgsToTupExpr c rs args
+    pure <| mkApp2 (Lean.mkConst ``LeanQbe.T.TFlat.ret) rsE argsE
+  | .exit f as args => do
+    let asE := listLit tyConst (as.map tyToExpr)
+    let argsE ← flatArgsToTupExpr c as args
+    pure <| mkApp4 (Lean.mkConst ``LeanQbe.T.TFlat.exit) rsE (mkStrLit f) asE argsE
+  | .hlt =>
+    pure <| mkApp (Lean.mkConst ``LeanQbe.T.TFlat.hlt) rsE
+  | .group blocks k => do
+    let c' := blocks.foldl (fun acc (lid, ps, _) => acc.pushLbl lid (ps.map (·.ty))) c
+    let sigList := blocks.map fun (_, ps, _) => listLit tyConst (ps.map fun v => tyToExpr v.ty)
+    let sigE := listLit listTyConst sigList
+    let bodiesE ← mkTBlocksExpr c' rs rsE blocks
+    let kE ← lExprToTFlatExpr c' rs rsE k
+    pure <| mkApp4 (Lean.mkConst ``LeanQbe.T.TFlat.group) rsE sigE bodiesE kE
+where
+  mkTBlocksExpr (c : FastTFlatCtx) (rs : List Ty) (rsE : Lean.Expr) :
+      List (Nat × List LVar × LExpr) → Except String Lean.Expr
+    | [] => pure <| mkApp (Lean.mkConst ``LeanQbe.T.TBlocks.nil) rsE
+    | (_, ps, body) :: rest => do
+      let tsE := listLit tyConst (ps.map fun v => tyToExpr v.ty)
+      let restSigE := listLit listTyConst
+        (rest.map fun (_, rps, _) => listLit tyConst (rps.map fun v => tyToExpr v.ty))
+      let bE ← lExprToTFlatExpr (c.pushVars ps) rs rsE body
+      let bsE ← mkTBlocksExpr c rs rsE rest
+      pure <| mkAppN (Lean.mkConst ``LeanQbe.T.TBlocks.cons) #[rsE, tsE, restSigE, bE, bsE]
+
+/-- Build a `Lean.Expr` of type `TFlat lfn.rs` directly from lowered `LFn` in `O(|lfn|)`. -/
+def lFnToTFlatExpr (lfn : LFn) : Except String Lean.Expr :=
+  let c0 := ({} : FastTFlatCtx).pushVars lfn.params
+  let rsE := listLit tyConst (lfn.rs.map tyToExpr)
+  lExprToTFlatExpr c0 lfn.rs rsE lfn.body
+
+private partial def extractFnListConsts (e : Lean.Expr) (acc : Array Name := #[]) :
+    Except String (Array Name) :=
   match e with
-  | .app (.const ``List.nil _) _ => .ok []
-  | .app (.app (.app (.const ``List.cons _) _) (.const fnNm _)) rest => do
-    let tail ← extractFnListConsts rest
-    .ok (fnNm :: tail)
+  | .app (.const ``List.nil _) _ => .ok acc
+  | .app (.app (.app (.const ``List.cons _) _) (.const fnNm _)) rest =>
+    extractFnListConsts rest (acc.push fnNm)
   | _ => .error s!"expected `List Fn` literal of constants, got {e}"
 
+/-- Build a balanced binary `fns_wf` proof tree (`depth ≤ ⌈log₂ N⌉`) over `entries`. -/
+private partial def buildFnsWfTree (fnType listFnTy : Lean.Expr)
+    (entries : Array (Name × Name)) (lo hi : Nat) : Lean.Expr × Lean.Expr :=
+  if hi ≤ lo then
+    (mkApp (Lean.mkConst ``List.nil [.one]) fnType, Lean.mkConst ``c0_fns_wf_nil)
+  else if lo + 1 == hi then
+    let (fnName, wfName) := entries[lo]!
+    let fnC := Lean.mkConst fnName
+    let nilE := mkApp (Lean.mkConst ``List.nil [.one]) fnType
+    let singE := mkApp3 (Lean.mkConst ``List.cons [.one]) fnType fnC nilE
+    let pf := mkApp2 (Lean.mkConst ``c0_fns_wf_singleton) fnC (Lean.mkConst wfName)
+    (singE, pf)
+  else
+    let mid := (lo + hi) / 2
+    let (xsE, hxPf) := buildFnsWfTree fnType listFnTy entries lo mid
+    let (ysE, hyPf) := buildFnsWfTree fnType listFnTy entries mid hi
+    let sliceConsts := (entries.extract lo hi).toList.map (fun (fnNm, _) => Lean.mkConst fnNm)
+    let zsE := listLit fnType sliceConsts .one
+    let eqPf := mkApp2 (Lean.mkConst ``Eq.refl [.succ .one]) listFnTy zsE
+    let pf := mkAppN (Lean.mkConst ``c0_fns_wf_append) #[xsE, ysE, zsE, eqPf, hxPf, hyPf]
+    (zsE, pf)
+
 /-- Emit `@[expose] public def fns` (unless already declared), per-function `public`
-`theorem <fn>_wf : Func.Wf <fn>_body`, and `public theorem fns_wf : ∀ f ∈ fns, f.Wf`. -/
+`theorem <fn>_wf : Func.Wf <fn>_body` (via `c0_wf_of_denote` with `0` kernel `toTFlat` reification
+when cached in `c0LFnExt`, falling back to `wfOfReifyName`), and balanced-tree
+`public theorem fns_wf : ∀ f ∈ fns, f.Wf`. -/
 def elabProjectSrcPostlude (pfx : Name) (tag : String := "c0_src_postlude!")
     (wfOfReifyName : Name := ``c0_wf_of_reify) : CommandElabM Unit := do
   let ns ← getCurrNamespace
   let fnType := Lean.mkConst ``LeanQbe.T.Fn
   let fnsDefName := ns ++ `fns
+  let fnsTy := mkApp (Lean.mkConst ``List [.one]) fnType
   let pfxFnsName := ns ++ Name.mkSimple (pfx.toString ++ "_fns")
   let env ← getEnv
   if !env.contains fnsDefName then
-    let fnsTy := mkApp (Lean.mkConst ``List [.one]) fnType
     liftCoreM <| addExposedDecl fnsDefName fnsTy (Lean.mkConst pfxFnsName) (forceExpose := true)
-  let some pfxInfo := (← getEnv).find? pfxFnsName
+  let env ← getEnv
+  let some pfxInfo := env.find? pfxFnsName
     | throwError "{tag}: missing `{pfxFnsName}`"
   let some pfxVal := pfxInfo.value?
     | throwError "{tag}: `{pfxFnsName}` has no definition body"
   let fnConstNames ← match extractFnListConsts pfxVal with
     | .ok nms => pure nms
     | .error err => throwError "{tag}: {err}"
-  let mut wfEntries : List (Name × Name) := []
-  for fnName in fnConstNames do
-    let Name.str pre base := fnName
-      | throwError "{tag}: unexpected function name `{fnName}`"
-    let bodyName := Name.str pre (base ++ "_body")
-    let wfName := Name.str pre (base ++ "_wf")
-    liftTermElabM do
+  let lfnMap := c0LFnExt.getState env
+  liftTermElabM do
+    let mut wfEntries : Array (Name × Name) := #[]
+    for fnName in fnConstNames do
+      let Name.str pre base := fnName
+        | throwError "{tag}: unexpected function name `{fnName}`"
+      let bodyName := Name.str pre (base ++ "_body")
+      let wfName := Name.str pre (base ++ "_wf")
       let ci ← getConstInfo bodyName
       let funcTy := ci.type
       let some (asE, rsE) := funcTy.app2? ``Func
@@ -348,27 +509,22 @@ def elabProjectSrcPostlude (pfx : Name) (tag : String := "c0_src_postlude!")
       let wfTy := mkApp3 (Lean.mkConst ``Func.Wf) asE rsE bodyC
       let u ← getLevel funcTy
       let reflPf := mkApp2 (Lean.mkConst ``Eq.refl [u]) funcTy bodyC
-      let wfVal := mkApp4 (Lean.mkConst wfOfReifyName) asE rsE bodyC reflPf
+      let wfVal := match lfnMap.find? bodyName >>= (lFnToTFlatExpr · |>.toOption) with
+        | some tfExpr =>
+          mkAppN (Lean.mkConst ``c0_wf_of_denote) #[asE, rsE, bodyC, tfExpr, reflPf]
+        | none =>
+          mkApp4 (Lean.mkConst wfOfReifyName) asE rsE bodyC reflPf
       withCurrHeartbeats do
         addDecl <| .thmDecl {
           name := wfName, levelParams := [], type := wfTy, value := wfVal
         }
-    wfEntries := wfEntries ++ [(fnName, wfName)]
-  liftTermElabM do
+      wfEntries := wfEntries.push (fnName, wfName)
     let fnsConst := Lean.mkConst fnsDefName
     let fnsWfTy ← withLocalDeclD `f fnType fun f => do
       let memTy ← mkAppM ``Membership.mem #[fnsConst, f]
       let bodyTy := Lean.mkApp (Lean.mkConst ``Fn.Wf) f
       mkForallFVars #[f] (← mkArrow memTy bodyTy)
-    let nilList := mkApp (Lean.mkConst ``List.nil [.one]) fnType
-    let (_, fnsWfVal) := wfEntries.foldr
-      (init := (nilList, Lean.mkConst ``c0_fns_wf_nil))
-      fun (fnName, wfName) (restE, restPf) =>
-        let fnC := Lean.mkConst fnName
-        let stepPf := mkApp4 (Lean.mkConst ``c0_fns_wf_cons)
-          fnC restE (Lean.mkConst wfName) restPf
-        let consE := mkApp3 (Lean.mkConst ``List.cons [.one]) fnType fnC restE
-        (consE, stepPf)
+    let (_, fnsWfVal) := buildFnsWfTree fnType fnsTy wfEntries 0 wfEntries.size
     withCurrHeartbeats do
       addDecl <| .thmDecl {
         name := ns ++ `fns_wf, levelParams := [], type := fnsWfTy, value := fnsWfVal
@@ -379,8 +535,13 @@ def elabProjectSrcPostlude (pfx : Name) (tag : String := "c0_src_postlude!")
 `fns`, `<fn>_wf`, and `fns_wf` postlude (`0` `@[expose]` on theorems). -/
 def elabProjectC0 (pfx : Name) (src : String) (postlude : Bool := false)
     (tag : String := "c0_src_postlude!")
-    (wfOfReifyName : Name := ``c0_wf_of_reify) : CommandElabM Unit := do
+    (wfOfReifyName : Name := ``c0_wf_of_reify)
+    (pruneInline : Bool := false)
+    (flattenElseIf : Bool := false)
+    (balancedSwitch : Bool := true) : CommandElabM Unit := do
   elabC0Module (some pfx) src (forceExpose := true) (emitModule := false)
+    (pruneInline := pruneInline) (flattenElseIf := flattenElseIf)
+    (balancedSwitch := balancedSwitch)
   if postlude then
     elabProjectSrcPostlude pfx tag wfOfReifyName
 

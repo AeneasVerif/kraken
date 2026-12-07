@@ -31,6 +31,8 @@ open BvDecideQbeTest.TestCommon
 
 /-! ## 1. Nested 64-bit `*` Commutativity & Associativity Theorems -/
 
+set_option bv_decide_qbe.autoAcNf true
+
 theorem thm_nested_xor_64 (x y w : BitVec 64) :
     (x * y) ^^^ w = (y * x) ^^^ w := by
   bv_decide_qbe

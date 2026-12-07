@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 
 /-!
 # WP Soundness Proof for `bn_cmp_fixed` (`Runtime.Proofs.BigNum.bn_cmp_fixed`)
@@ -59,7 +60,7 @@ public theorem bn_cmp_fixed_wp (Γ : Env) :
     · ftactic => rcases hi with ⟨rfl, hle, hcmp⟩
       fsteps_nogrp
       · ftactic =>
-          have hi0 : 0 < i.toNat := by c0_bv_omega
+          have hi0 : 0 < i.toNat := by bv_omega
           have hce : (2 ^ 64 - 1 % 2 ^ 64 + i.toNat) % 2 ^ 64 * (8 % 2 ^ 64) % 2 ^ 64 / 8 =
               i.toNat - 1 := by omega
           have hlt : aXs[i.toNat - 1].toNat < bXs[i.toNat - 1].toNat := by
@@ -81,7 +82,7 @@ public theorem bn_cmp_fixed_wp (Γ : Env) :
           rw [hcases.1 (hcmp.symm.trans hc)]
           exact hQ
       · ftactic =>
-          have hi0 : 0 < i.toNat := by c0_bv_omega
+          have hi0 : 0 < i.toNat := by bv_omega
           have hce : (2 ^ 64 - 1 % 2 ^ 64 + i.toNat) % 2 ^ 64 * (8 % 2 ^ 64) % 2 ^ 64 / 8 =
               i.toNat - 1 := by omega
           have hgt : bXs[i.toNat - 1].toNat < aXs[i.toNat - 1].toNat := by
@@ -103,13 +104,13 @@ public theorem bn_cmp_fixed_wp (Γ : Env) :
           rw [hcases.2.1 (hcmp.symm.trans hc)]
           exact hQ
       · ftactic =>
-          have hi0 : 0 < i.toNat := by c0_bv_omega
+          have hi0 : 0 < i.toNat := by bv_omega
           have h1 : (1 : BitVec 64).toNat = 1 := rfl
           rw [BitVec.toNat_sub, h1]
           have := i.isLt
           omega
       · ftactic =>
-          have hi0 : 0 < i.toNat := by c0_bv_omega
+          have hi0 : 0 < i.toNat := by bv_omega
           have h1 : (1 : BitVec 64).toNat = 1 := rfl
           have hsub : (i - 1).toNat = i.toNat - 1 := by
             rw [BitVec.toNat_sub, h1]; have := i.isLt; omega
@@ -145,7 +146,7 @@ public theorem bn_cmp_fixed_wp (Γ : Env) :
             exact hstep.symm.trans hcmp'
           exact ⟨rfl, by dsimp only; rw [hsub]; omega, by dsimp only; rw [hsub]; exact hc⟩
       · ftactic =>
-          have hi0 : i.toNat = 0 := by c0_bv_omega
+          have hi0 : i.toNat = 0 := by bv_omega
           have hc : cmpLimbsFixed aXs bXs i.toNat = 0 := by rw [hi0]; rfl
           change Q (BitVec.signExtend 64 (0 : BitVec 32), ()) _
           rw [show BitVec.signExtend 64 (0 : BitVec 32) = 0#64 from by decide]

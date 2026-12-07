@@ -15,6 +15,7 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 
 /-!
 # WP Soundness Proof for `bn_add` (`Runtime.Proofs.BigNum.bn_add`)
@@ -112,7 +113,7 @@ public theorem bn_add_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
     sym =>
       fsteps_nogrp
       · tactic =>
-          have hlt : i < nmax := by c0_bv_omega
+          have hlt : i < nmax := by bv_omega
           have hoLen : (BitVec.ofNat 64 i).toNat < outXs'.length := by omega
           refine wp_join_tup _ _ (fun p m1 => p.1 = vaRef ∧ m1 = mL) ?_ ?_
           · rintro ⟨va, ⟨⟩⟩ m1 ⟨hva, hm1⟩
@@ -137,7 +138,7 @@ public theorem bn_add_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
               sym =>
                 fsteps
                 · tactic =>
-                    have hiB : i < nb.toNat := by c0_bv_omega
+                    have hiB : i < nb.toNat := by bv_omega
                     have hi8 : (BitVec.ofNat 64 i * 8#64).toNat / 8 = i := by
                       rw [bv64_mul8_toNat, hiToNat, Nat.mod_eq_of_lt (by omega),
                         Nat.mul_div_right _ (by decide)]
@@ -145,13 +146,13 @@ public theorem bn_add_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
                     exact hJb (bXs[i]'(Nat.lt_of_lt_of_le hiB hnb), ()) mL
                       ⟨by simp [vbRef, hiB], rfl⟩
                 · tactic =>
-                    have hniB : ¬ i < nb.toNat := by c0_bv_omega
+                    have hniB : ¬ i < nb.toNat := by bv_omega
                     exact hJb (0#64, ()) mL ⟨by simp [vbRef, hniB], rfl⟩
           · intro Ja hJa
             sym =>
               fsteps
               · tactic =>
-                  have hiA : i < na.toNat := by c0_bv_omega
+                  have hiA : i < na.toNat := by bv_omega
                   have hi8 : (BitVec.ofNat 64 i * 8#64).toNat / 8 = i := by
                     rw [bv64_mul8_toNat, hiToNat, Nat.mod_eq_of_lt (by omega),
                       Nat.mul_div_right _ (by decide)]
@@ -159,10 +160,10 @@ public theorem bn_add_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
                   exact hJa (aXs[i]'(Nat.lt_of_lt_of_le hiA hna), ()) mL
                     ⟨by simp [vaRef, hiA], rfl⟩
               · tactic =>
-                  have hniA : ¬ i < na.toNat := by c0_bv_omega
+                  have hniA : ¬ i < na.toNat := by bv_omega
                   exact hJa (0#64, ()) mL ⟨by simp [vaRef, hniA], rfl⟩
       · tactic =>
-          have hiEq : i = nmax := by c0_bv_omega
+          have hiEq : i = nmax := by bv_omega
           subst hiEq
           sym =>
             fsteps
@@ -189,9 +190,9 @@ public theorem bn_add_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
       fsteps
       · tactic =>
           exact hJ (na, ()) m
-            ⟨by dsimp [nmax]; rw [Nat.max_eq_left (by c0_bv_omega), bv64_ofNat_toNat], rfl⟩
+            ⟨by dsimp [nmax]; rw [Nat.max_eq_left (by bv_omega), bv64_ofNat_toNat], rfl⟩
       · tactic =>
           exact hJ (nb, ()) m
-            ⟨by dsimp [nmax]; rw [Nat.max_eq_right (by c0_bv_omega), bv64_ofNat_toNat], rfl⟩
+            ⟨by dsimp [nmax]; rw [Nat.max_eq_right (by bv_omega), bv64_ofNat_toNat], rfl⟩
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum

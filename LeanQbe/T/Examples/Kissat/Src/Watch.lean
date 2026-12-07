@@ -403,23 +403,27 @@ void kissat_remove_binary_watch(FullHdr *h, u32 lit, u32 other) {
   u64 sz = (u64)wvec[((u64)lit << 1) + 1ULL];
   if (sz == 0ULL) { return; }
   u64 p = off;
+  u64 q = off;
   u64 end = off + sz;
   bool removed = false;
   while (p < end) {
     u32 w0 = wstk[p];
+    wstk[q] = w0;
     p = p + 1ULL;
-    if ((w0 & PW_BIN_FLAG) != 0u) {
-      if ((w0 & PW_LIT_MASK) == other) { removed = true; break; }
-    } else if (p < end) {
-      p = p + 1ULL;
+    q = q + 1ULL;
+    if ((w0 & PW_BIN_FLAG) == 0u) {
+      if (p < end) {
+        wstk[q] = wstk[p];
+        p = p + 1ULL;
+        q = q + 1ULL;
+      }
+    } else if (!removed && (w0 & PW_LIT_MASK) == other) {
+      removed = true;
+      q = q - 1ULL;
     }
   }
   if (!removed) { return; }
-  while (p < end) {
-    wstk[p - 1ULL] = wstk[p];
-    p = p + 1ULL;
-  }
-  wstk[end - 1ULL] = 0xFFFFFFFFu;
+  wstk[q] = 0xFFFFFFFFu;
   wvec[((u64)lit << 1) + 1ULL] = (u32)(sz - 1ULL);
   h->wusable = h->wusable + 1ULL;
 }

@@ -15,6 +15,7 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 
 /-!
 # WP Soundness Proof for `bn_sub_one` (`Runtime.Proofs.BigNum.bn_sub_one`)
@@ -46,14 +47,14 @@ public theorem bn_sub_one_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
   sym =>
     fsteps_nogrp
     · tactic =>
-        have hna0 : na.toNat = 0 := by c0_bv_omega
+        have hna0 : na.toNat = 0 := by bv_omega
         have hdiff0 : limbsVal (aXs.take na.toNat) - 1 = 0 := by
           rw [hna0, limbsVal_take_zero]
         simpa [hdiff0, limbLenNat_zero, limbsVal_take_zero] using
           hQ outXs m rfl (by rw [hdiff0, limbLenNat_zero]; exact Nat.zero_le _)
             (by rw [hdiff0, limbLenNat_zero, limbsVal_take_zero]) hm
     · tactic =>
-        have hnaPos : 0 < na.toNat := by c0_bv_omega
+        have hnaPos : 0 < na.toNat := by bv_omega
         have haGe1 : 1 ≤ limbsVal (aXs.take na.toNat) := by
           rcases hposOrZero with h0 | h1 <;> omega
         refine wp_pair_up_loop 0 na.toNat na.isLt (α := List (BitVec 64))
@@ -73,7 +74,7 @@ public theorem bn_sub_one_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
         sym =>
           fsteps
           · tactic =>
-              have hlt : i < na.toNat := by c0_bv_omega
+              have hlt : i < na.toNat := by bv_omega
               have hi8 : (BitVec.ofNat 64 i * 8#64).toNat / 8 = i := by
                 rw [bv64_mul8_toNat, hiToNat, Nat.mod_eq_of_lt (by omega),
                   Nat.mul_div_right _ (by decide)]
@@ -89,7 +90,7 @@ public theorem bn_sub_one_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
               have hstep := subb_limbs_step hDiffInv (bv64_subb_eq va 0#64 borrow)
               rwa [show (0#64 : BitVec 64).toNat = 0 from rfl, Nat.mul_zero, Nat.add_zero] at hstep
           · tactic =>
-              have hiEq : i = na.toNat := by c0_bv_omega
+              have hiEq : i = na.toNat := by bv_omega
               subst hiEq
               rw [show (if borrow = true then 1 else 0) * 2 ^ (64 * na.toNat) =
                 if borrow = true then 2 ^ (64 * na.toNat) else 0 by

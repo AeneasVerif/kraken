@@ -81,33 +81,39 @@ namespace AddrRangeOpt
   | _, _, _ => false
 
 mutual
-/-- Build a `LoopTree`, candidate flag (`hasWork`), and in-loop 64-bit `add` flag (`hasAdd64`). -/
-@[expose] def buildLoopTreeAux (inLoop : Bool) {rs : List Ty} : TFlat rs → LoopTree × Bool × Bool
+/-- Build a `LoopTree`, candidate flag (`hasWork`), and in-loop 64-bit `add` flag (`hasAdd64`).
+When `allAdd64 = true` (AArch64 `foldDisp` mode), non-loop 64-bit `add` ops also set `hasWork` so
+same-depth address reassociation runs in loop-free functions too. -/
+@[expose] def buildLoopTreeAux (inLoop : Bool) {rs : List Ty} (tf : TFlat rs)
+    (allAdd64 : Bool := false) : LoopTree × Bool × Bool :=
+  match tf with
   | .let_ op k =>
-    let (tk, wk, ak) := buildLoopTreeAux inLoop k
-    (.node1 false tk, isCandOp inLoop op.code || wk, isInLoopAdd64 inLoop op.code || ak)
+    let (tk, wk, ak) := buildLoopTreeAux inLoop k allAdd64
+    (.node1 false tk, isCandOp (inLoop || allAdd64) op.code || wk,
+      isInLoopAdd64 inLoop op.code || ak)
   | .load _ _ k | .store _ _ k | .call _ _ _ k =>
-    let (tk, wk, ak) := buildLoopTreeAux inLoop k
+    let (tk, wk, ak) := buildLoopTreeAux inLoop k allAdd64
     (.node1 false tk, wk, ak)
   | .jnz _ t e =>
-    let (tt, wt, at_) := buildLoopTreeAux inLoop t
-    let (te, we, ae) := buildLoopTreeAux inLoop e
+    let (tt, wt, at_) := buildLoopTreeAux inLoop t allAdd64
+    let (te, we, ae) := buildLoopTreeAux inLoop e allAdd64
     (.node2 tt te, wt || we, at_ || ae)
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => (.leaf, false, false)
   | .group bodies k =>
     let loopMask := Licm.computeLoopMask bodies
-    let (tbs, wbs, abs) := buildLoopBlocksAux inLoop loopMask bodies
-    let (tk, wk, ak) := buildLoopTreeAux inLoop k
+    let (tbs, wbs, abs) := buildLoopBlocksAux inLoop loopMask bodies allAdd64
+    let (tk, wk, ak) := buildLoopTreeAux inLoop k allAdd64
     (.groupNode tbs tk, wbs || wk, abs || ak)
 
 /-- Block-list companion of `buildLoopTreeAux`. -/
 @[expose] def buildLoopBlocksAux (inLoop : Bool) (loopMask : List Nat) {rs : List Ty} :
-    {sig : List (List Ty)} → TBlocks rs sig → LoopBlocks × Bool × Bool
-  | [], .nil => (.nil, false, false)
-  | _ :: sig, .cons b bs =>
+    {sig : List (List Ty)} → TBlocks rs sig → (allAdd64 : Bool := false) →
+    LoopBlocks × Bool × Bool
+  | [], .nil, _ => (.nil, false, false)
+  | _ :: sig, .cons b bs, allAdd64 =>
     let isL := loopMask.contains sig.length
-    let (tb, wb, ab) := buildLoopTreeAux (inLoop || isL) b
-    let (tbs, wbs, abs) := buildLoopBlocksAux inLoop loopMask bs
+    let (tb, wb, ab) := buildLoopTreeAux (inLoop || isL) b allAdd64
+    let (tbs, wbs, abs) := buildLoopBlocksAux inLoop loopMask bs allAdd64
     (.cons isL tb tbs, wb || wbs, ab || abs)
 end
 
@@ -426,7 +432,7 @@ end
 and candidate flag. -/
 @[expose] def buildAddrPlan (foldDisp : Bool) (nArgs : Nat) {rs : List Ty} (tf : TFlat rs) :
     LoopTree × Bool :=
-  let (plan, hasWork, hasAdd64) := buildLoopTreeAux false tf
+  let (plan, hasWork, hasAdd64) := buildLoopTreeAux false tf foldDisp
   if !hasWork then (plan, false)
   else if !foldDisp || !hasAdd64 then (plan, true)
   else
@@ -620,6 +626,39 @@ inductive ARStep (V : Ty → Type) : List Ty → Type
       (ivD sh : Nat) (hsh : sh < n) (disp : BitVec n) : ARStep V [.bits n]
   | addrPlain (n : Nat) (isSub : Bool) (base inv iv : Arg V (.bits n))
       (invD ivD : Nat) (disp : BitVec n) : ARStep V [.bits n]
+  | addrAddDisp (n : Nat) (base scaled : Arg V (.bits n))
+      (outD : Nat) (disp : BitVec n) : ARStep V [.bits n]
+  | addrShlDisp (n : Nat) (base idx : Arg V (.bits n))
+      (outD sh : Nat) (hsh : sh < n) (disp : BitVec n) : ARStep V [.bits n]
+
+/-- True iff `disp` fits AArch64's positive scaled unsigned load/store offset range for `sh`. -/
+@[expose] def armDispFits {n : Nat} (sh : Nat) (disp : BitVec n) : Bool :=
+  let dn := disp.toNat
+  0 < dn && dn < (4096 <<< sh)
+
+/-- Try reassociating `(base + d1) + ((idx <<< sh) + d2)` into `(base + (idx <<< sh)) + (d1 + d2)`
+for `1 ≤ sh ≤ 3` and positive in-range AArch64 scaled offset `d1 + d2`, exposing `base + idx<<sh`
+for `Gvn` and backend `addrCse` across multiple displacements. -/
+@[expose] def tryAddrSameDispOne {V : Ty → Type} {n : Nat}
+    (a b : Arg (ARVal V) (.bits n)) : Option (ARStep V [.bits n]) :=
+  if a.arOut.imm?.isSome || b.arOut.imm?.isSome then none
+  else
+    match b.arProv.addr? with
+    | some (.shlVC idx id sh hsh d2) =>
+      if Nat.blt 0 sh && Nat.ble sh 3 then
+        let (base, bd, d1) := match a.arProv.addr? with
+          | some (.addVC x dx d) => (x, dx, d)
+          | _ => (a.arOut, a.arDepth, 0#n)
+        let disp := d1 + d2
+        if armDispFits sh disp then
+          let outD := Nat.max bd id
+          if d2 == 0#n then
+            some (.addrAddDisp n base b.arOut outD disp)
+          else
+            some (.addrShlDisp n base idx outD sh hsh disp)
+        else none
+      else none
+    | _ => none
 
 /-- Try reassociating `base + off` where `base` is a variable and `off` has `AddrDef` provenance
 whose invariant term and `base` both have strictly smaller loop depth than the variant term. -/
@@ -823,23 +862,32 @@ def recordZextProv {V : Ty → Type} (m n : Nat) (a : Arg (ARVal V) (.bits m)) :
   | _, _, xs => freshARVals outD ts xs next
 
 /-- Decide the lowering step for one `.let_` operation at loop depth `curD`. -/
-@[expose] def Op.arStep {V : Ty → Type} {ts : List Ty} (curD next : Nat) (op : Op (ARVal V) ts) :
-    ARStep V ts :=
+@[expose] def Op.arStep {V : Ty → Type} {ts : List Ty} (curD next : Nat) (op : Op (ARVal V) ts)
+    (sameDepth : Bool := false) : ARStep V ts :=
   let outD := if op.code.isLicmPure then tupMaxDepth op.args else curD
   let ⟨code, args⟩ := op
   match code, args with
   | .add (.bits n), (a, b, ()) =>
-    if n == 64 && 0 < curD then
-      match tryAddrReassocOne a b with
+    let loopStep :=
+      if n == 64 && 0 < curD then
+        match tryAddrReassocOne a b with
+        | some st => some st
+        | none => tryAddrReassocOne b a
+      else none
+    match loopStep with
+    | some st => st
+    | none =>
+      let sdStep :=
+        if n == 64 && sameDepth then
+          match tryAddrSameDispOne a b with
+          | some st => some st
+          | none => tryAddrSameDispOne b a
+        else none
+      match sdStep with
       | some st => st
       | none =>
-        match tryAddrReassocOne b a with
-        | some st => st
-        | none => .emit1 ⟨.add (.bits n), tupArOut (a, b, ())⟩
-            (wrapKept outD next (.add (.bits n)) (a, b, ()))
-    else
-      .emit1 ⟨.add (.bits n), tupArOut (a, b, ())⟩
-        (wrapKept outD next (.add (.bits n)) (a, b, ()))
+        .emit1 ⟨.add (.bits n), tupArOut (a, b, ())⟩
+          (wrapKept outD next (.add (.bits n)) (a, b, ()))
   | .and .bool, (a, b, ()) =>
     if a.arOut.imm? == some false || b.arOut.imm? == some false then
       .elim (ARVal.ofImm false, ())
@@ -873,64 +921,80 @@ mutual
 /-- Verified linear PHOAS sweep performing loop-aware address reassociation and range-check
 collapse under an untrusted `LoopTree`. -/
 @[expose] def addrRangeSweep {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (curD next : Nat) (plan : LoopTree) : Expr (ARVal V) L rs → Expr V L rs
+    (curD next : Nat) (plan : LoopTree) (e : Expr (ARVal V) L rs)
+    (sameDepth : Bool := false) : Expr V L rs :=
+  match e with
   | .let_ (ts := ts) op k =>
     let kPlan := plan.step1
     let foldD := plan.foldDisp
-    match op.arStep curD next with
-    | .elim res => addrRangeSweep curD next kPlan (k res)
+    match op.arStep curD next sameDepth with
+    | .elim res => addrRangeSweep curD next kPlan (k res) sameDepth
     | .emit1 op' wrap =>
-      .let_ op' fun xs => addrRangeSweep curD (next + ts.length) kPlan (k (wrap xs))
+      .let_ op' fun xs => addrRangeSweep curD (next + ts.length) kPlan (k (wrap xs)) sameDepth
     | .rangeSubCmp w o x lo width outD =>
       .let_ (op2 (.sub (.bits w)) x (.imm lo)) fun (t, ()) =>
       .let_ (op2 (.cmp o (.bits w)) (.var t) (.imm width)) fun (r, ()) =>
-      addrRangeSweep curD (next + 1) kPlan (k (ARVal.fresh r next outD, ()))
+      addrRangeSweep curD (next + 1) kPlan (k (ARVal.fresh r next outD, ())) sameDepth
     | .addrShl n isSub base inv iv ivD sh _ disp =>
       .let_ (op2 (.shl (.bits n)) inv (.imm (BitVec.ofNat n sh))) fun (t1, ()) =>
       .let_ (op2 (if isSub then .sub (.bits n) else .add (.bits n)) base (.var t1)) fun (t2, ()) =>
       if disp == 0#n then
         .let_ (op2 (.shl (.bits n)) iv (.imm (BitVec.ofNat n sh))) fun (t3, ()) =>
         .let_ (op2 (.add (.bits n)) (.var t2) (.var t3)) fun (t4, ()) =>
-        addrRangeSweep curD (next + 1) kPlan (k (ARVal.fresh t4 next ivD, ()))
+        addrRangeSweep curD (next + 1) kPlan (k (ARVal.fresh t4 next ivD, ())) sameDepth
       else if foldD then
         .let_ (op2 (.add (.bits n)) (.var t2) (.imm disp)) fun (t2d, ()) =>
         .let_ (op2 (.shl (.bits n)) iv (.imm (BitVec.ofNat n sh))) fun (t3, ()) =>
         .let_ (op2 (.add (.bits n)) (.var t2d) (.var t3)) fun (t4, ()) =>
-        addrRangeSweep curD (next + 1) kPlan (k (ARVal.fresh t4 next ivD, ()))
+        addrRangeSweep curD (next + 1) kPlan (k (ARVal.fresh t4 next ivD, ())) sameDepth
       else
         .let_ (op2 (.shl (.bits n)) iv (.imm (BitVec.ofNat n sh))) fun (t3, ()) =>
         .let_ (op2 (.add (.bits n)) (.var t2) (.var t3)) fun (t4, ()) =>
         .let_ (op2 (.add (.bits n)) (.var t4) (.imm disp)) fun (t5, ()) =>
-        addrRangeSweep curD (next + 1) kPlan (k (ARVal.fresh t5 next ivD, ()))
+        addrRangeSweep curD (next + 1) kPlan (k (ARVal.fresh t5 next ivD, ())) sameDepth
     | .addrPlain n isSub base inv iv invD ivD disp =>
       .let_ (op2 (if isSub then .sub (.bits n) else .add (.bits n)) base inv) fun (t1, ()) =>
       if disp == 0#n then
         .let_ (op2 (.add (.bits n)) (.var t1) iv) fun (t2, ()) =>
         addrRangeSweep curD (next + 1) kPlan
           (k (⟨.var t2, .var next, ivD, { addr? := some (.addVV (.var t1) invD iv ivD 0#n) }⟩, ()))
+          sameDepth
       else if foldD then
         .let_ (op2 (.add (.bits n)) (.var t1) (.imm disp)) fun (t1d, ()) =>
         .let_ (op2 (.add (.bits n)) (.var t1d) iv) fun (t2, ()) =>
         addrRangeSweep curD (next + 1) kPlan
           (k (⟨.var t2, .var next, ivD, { addr? := some (.addVV (.var t1d) invD iv ivD 0#n) }⟩, ()))
+          sameDepth
       else
         .let_ (op2 (.add (.bits n)) (.var t1) iv) fun (t2, ()) =>
         .let_ (op2 (.add (.bits n)) (.var t2) (.imm disp)) fun (t3, ()) =>
         addrRangeSweep curD (next + 1) kPlan
           (k (⟨.var t3, .var next, ivD, { addr? := some (.addVV (.var t1) invD iv ivD disp) }⟩, ()))
+          sameDepth
+    | .addrAddDisp n base scaled outD disp =>
+      .let_ (op2 (.add (.bits n)) base scaled) fun (t1, ()) =>
+      .let_ (op2 (.add (.bits n)) (.var t1) (.imm disp)) fun (t2, ()) =>
+      addrRangeSweep curD (next + 1) kPlan (k (ARVal.fresh t2 next outD, ())) sameDepth
+    | .addrShlDisp n base idx outD sh _ disp =>
+      .let_ (op2 (.shl (.bits n)) idx (.imm (BitVec.ofNat n sh))) fun (t0, ()) =>
+      .let_ (op2 (.add (.bits n)) base (.var t0)) fun (t1, ()) =>
+      .let_ (op2 (.add (.bits n)) (.var t1) (.imm disp)) fun (t2, ()) =>
+      addrRangeSweep curD (next + 1) kPlan (k (ARVal.fresh t2 next outD, ())) sameDepth
   | .load t a k =>
-    .load t a.arOut fun v => addrRangeSweep curD (next + 1) plan.step1 (k (ARVal.fresh v next curD))
+    .load t a.arOut fun v =>
+      addrRangeSweep curD (next + 1) plan.step1 (k (ARVal.fresh v next curD)) sameDepth
   | .store v a k =>
-    .store v.arOut a.arOut (addrRangeSweep curD next plan.step1 k)
+    .store v.arOut a.arOut (addrRangeSweep curD next plan.step1 k sameDepth)
   | .call f (bs := bs) args k =>
     .call f (tupArOut args) fun xs =>
-      addrRangeSweep curD (next + bs.length) plan.step1 (k (freshARVals curD bs xs next))
+      addrRangeSweep curD (next + bs.length) plan.step1 (k (freshARVals curD bs xs next)) sameDepth
   | .jnz c t e =>
     let (pt, pe) := plan.step2
     match c.arOut with
-    | .imm true => addrRangeSweep curD next pt t
-    | .imm false => addrRangeSweep curD next pe e
-    | .var v => .jnz (.var v) (addrRangeSweep curD next pt t) (addrRangeSweep curD next pe e)
+    | .imm true => addrRangeSweep curD next pt t sameDepth
+    | .imm false => addrRangeSweep curD next pe e sameDepth
+    | .var v => .jnz (.var v) (addrRangeSweep curD next pt t sameDepth)
+        (addrRangeSweep curD next pe e sameDepth)
   | .jump j args => .jump j (tupArOut args)
   | .ret vs => .ret (tupArOut vs)
   | .exit f args => .exit f (tupArOut args)
@@ -938,29 +1002,32 @@ collapse under an untrusted `LoopTree`. -/
   | .group bodies k =>
     let (bsPlan, kPlan) := plan.stepGroup
     .group
-      (fun Js => addrRangeSweepB curD next bsPlan (bodies Js))
-      (fun Js => addrRangeSweep curD next kPlan (k Js))
+      (fun Js => addrRangeSweepB curD next bsPlan (bodies Js) sameDepth)
+      (fun Js => addrRangeSweep curD next kPlan (k Js) sameDepth)
 
 /-- Block-list companion of `addrRangeSweep`. -/
 @[expose] def addrRangeSweepB {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (curD next : Nat) (bsPlan : LoopBlocks) :
-    {sig : List (List Ty)} → Blocks (ARVal V) L rs sig → Blocks V L rs sig
-  | _, .nil => .nil
-  | _, .cons (ts := ts) b bs =>
+    {sig : List (List Ty)} → Blocks (ARVal V) L rs sig → (sameDepth : Bool := false) →
+    Blocks V L rs sig
+  | _, .nil, _ => .nil
+  | _, .cons (ts := ts) b bs, sameDepth =>
     let (isL, ph, pt) := bsPlan.stepCons
     let bd := if isL then curD + 1 else curD
-    .cons (fun xs => addrRangeSweep bd (next + ts.length) ph (b (freshARVals bd ts xs next)))
-      (addrRangeSweepB curD next pt bs)
+    .cons (fun xs =>
+        addrRangeSweep bd (next + ts.length) ph (b (freshARVals bd ts xs next)) sameDepth)
+      (addrRangeSweepB curD next pt bs sameDepth)
 end
 
 /-- Run loop-aware address reassociation and range-check collapse on a closed function `Func`,
-folding unique non-zero constant displacements into hoisted base pointers when `foldDisp` is
-`true` and bypassing the PHOAS sweep when no candidate sites exist. -/
+folding unique non-zero constant displacements into hoisted base pointers and reassociating
+same-depth `(base + d1) + ((idx <<< sh) + d2)` addresses when `foldDisp` is `true`, and bypassing
+the PHOAS sweep when no candidate sites exist. -/
 @[expose]
 def Func.addrRangeOptWith (foldDisp : Bool) {as rs : List Ty} (f : Func as rs) : Func as rs :=
   let (plan, hasWork) := AddrRangeOpt.buildAddrPlan foldDisp as.length (reifyFunc f)
   if hasWork then
-    fun V L xs => addrRangeSweep 0 as.length plan (f (ARVal V) L (freshARVals 0 as xs 0))
+    fun V L xs => addrRangeSweep 0 as.length plan (f (ARVal V) L (freshARVals 0 as xs 0)) foldDisp
   else
     f
 

@@ -23,7 +23,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 import LeanQbe.T.Examples.Kissat.Proofs.Search.SeededStages
 import LeanQbe.T.Examples.Kissat.Proofs.Search.SolveBytesHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
@@ -278,7 +278,7 @@ public abbrev detInitStateSpec (ρ₁ : Placement) :
 private theorem detNewSpecs_names (ρ₁ : Placement) :
     (detNewSpecs ρ₁).map SpecEntry.name = overridden12Names := rfl
 
-private theorem detNewSpecs_nodup (ρ₁ : Placement) :
+public theorem detNewSpecs_nodup (ρ₁ : Placement) :
     ((detNewSpecs ρ₁).map SpecEntry.name).Nodup := by
   rw [detNewSpecs_names]
   decide
@@ -360,7 +360,7 @@ public theorem detEnv_eq_fullEnv_of_not_mem {ρ₁ : Placement} {f : Sym}
     detEnv ρ₁ f as bs xs m Q X ↔ fullEnv f as bs xs m Q X :=
   Env.override_neg hout
 
-private theorem fullEnv_sat : fullEnv.Sat Proofs.Full.fullSpecs :=
+public theorem fullEnv_sat : fullEnv.Sat Proofs.Full.fullSpecs :=
   Env.Sat.ofTable Proofs.Full.fullSpecs_nodup fun _ h => h
 
 private theorem fullEnv_sat_preProp : fullEnv.Sat Proofs.FullLeaf.prePropLeafSpecs :=
@@ -378,22 +378,22 @@ public theorem fullEnv_sat_tiers : fullEnv.Sat Spec.Tiers.specs :=
 public theorem fullEnv_sat_internal : fullEnv.Sat Spec.Internal.fullSpecs :=
   fullEnv_sat_preProp.right
 
-private theorem fullEnv_sat_parse : fullEnv.Sat Spec.Parse.specs := by
+public theorem fullEnv_sat_parse : fullEnv.Sat Spec.Parse.specs := by
   have h := fullEnv_sat_postProp
   unfold Proofs.FullLeaf.postPropLeafSpecs at h
   exact h.left.left.left.left.left.left.left.left.left.left.left.left.left.left.left.left.left
     |>.left.left.left.left.left.left.left.left.left.left
 
-private theorem fullEnv_sat_extend : fullEnv.Sat Spec.Extend.specs := by
+public theorem fullEnv_sat_extend : fullEnv.Sat Spec.Extend.specs := by
   have h := fullEnv_sat_postProp
   unfold Proofs.FullLeaf.postPropLeafSpecs at h
   exact h.left.left.left.left.left.left.left.left.left.left.left.left.left.left.left.left.left
     |>.right
 
-private theorem fullEnv_has_zt1 : fullEnv.Has "kissat_zero_tables_part1" kissatZeroTables1Spec :=
+public theorem fullEnv_has_zt1 : fullEnv.Has "kissat_zero_tables_part1" kissatZeroTables1Spec :=
   Env.Sat.has fullEnv_sat_internal List.mem_cons_self kissatZeroTables1Spec_xfree
 
-private theorem fullEnv_has_zt2 : fullEnv.Has "kissat_zero_tables_part2" kissatZeroTables2Spec :=
+public theorem fullEnv_has_zt2 : fullEnv.Has "kissat_zero_tables_part2" kissatZeroTables2Spec :=
   Env.Sat.has fullEnv_sat_internal (.tail _ List.mem_cons_self) kissatZeroTables2Spec_xfree
 
 public theorem fullEnv_has_fixed_bytes : fullEnv.Has "kissat_fixed_bytes" kissatFixedBytesSpec :=
@@ -1086,7 +1086,7 @@ private theorem kissat_solve_bytes_det_wp (ρ₁ : Placement) :
 
 /-! ## 6. Closed `454`-Function `ModuleOk (detEnv ρ₁) kissatModule` -/
 
-private theorem fn_eq_of_name_eq :
+public theorem fn_eq_of_name_eq :
     ∀ {fs : List Fn}, (fs.map Fn.name).Nodup →
       ∀ {f₁ f₂ : Fn}, f₁ ∈ fs → f₂ ∈ fs → f₁.name = f₂.name → f₁ = f₂
   | [], _, _, _, h1, _, _ => nomatch h1
@@ -1351,5 +1351,18 @@ public theorem kissatDetModuleOk (ρ₁ : Placement) :
           exact Bool.false_ne_true (this.symm.trans (List.any_eq_true.mpr ⟨g, hmem, by simp⟩))
         exact (detEnv_eq_fullEnv_of_not_mem hout).mpr hfull)
       m (hwp_full xs m Q X hfull_spec)
+
+public theorem fullEnv_has_parse_header :
+    fullEnv.Has "kissat_parse_header" kissatParseHeaderSpec :=
+  Spec.Dimacs.has_kissat_parse_header fullEnv_sat_dimacs
+
+public theorem fullEnv_has_tiers_init :
+    fullEnv.Has "kissat_tiers_init" tiersInitSpec :=
+  Spec.Tiers.has_kissat_tiers_init fullEnv_sat_tiers
+
+public theorem fnMem_tiers0 : Src.Tiers.fns[0] ∈ kissatModule.fns := by
+  rw [kissatModule_fns]; unfold kissatFns
+  refine List.mem_append_left _ (List.mem_append_left _ ?_)
+  simp [List.getElem_mem]
 
 end LeanQbe.T.Examples.Kissat.DetReloc

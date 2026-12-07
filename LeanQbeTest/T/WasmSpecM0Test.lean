@@ -3,6 +3,7 @@ module
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Wasm.Decode
 import LeanQbe.T.Wasm.Normalize
+import LeanQbe.T.Wasm.Pipeline
 import LeanQbe.T.Wasm.Safety
 import LeanQbe.T.MainFlat
 import LeanQbe.T.Spill
@@ -10,6 +11,7 @@ import LeanQbe.T.Driver
 import LeanQbeTest.T.WasmCertKit
 meta import LeanQbe.T.Wasm.Decode
 meta import LeanQbe.T.Wasm.Normalize
+meta import LeanQbe.T.Wasm.Pipeline
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.Spill
 meta import LeanQbe.T.Driver
@@ -167,7 +169,17 @@ private def checkDualArchFlat (qm : Module) : Bool :=
 
 #guard match decodeNormalizeAndLowerWasm {} normGlobDataBytes with
   | .ok (wm, qm) =>
+    wm.funcs.map (·.name) == ["step"] &&
+    wm.auxBytes == 16 &&
+    wm.auxInits.length == 2 &&
+    wm.dataSegs.length == 1 &&
+    checkDualArchFlat qm
+  | .error _ => false
+
+#guard match decodeNormalizeAndLowerWasm { isolatedState := false } normGlobDataBytes with
+  | .ok (wm, qm) =>
     wm.funcs.map (·.name) == ["__init_data", "step"] &&
+    wm.auxBytes == 0 &&
     checkDualArchFlat qm
   | .error _ => false
 
@@ -307,15 +319,28 @@ private def instrUsesMemSlot (addr : BitVec 32) : WInstr → Bool
 
 #guard (match decodeNormalizeWasm {} gap5MutGlobBytes with
     | .ok wm =>
+      wm.globals.isEmpty && wm.auxBytes == 8 && wm.dataSegs.isEmpty &&
+      wm.auxInits == [(0, .i32, 42#64)] &&
+      wm.funcs.map (·.name) == ["corrupt_and_get"]
+    | .error _ => false) &&
+  (match decodeNormalizeWasm { isolatedState := false } gap5MutGlobBytes with
+    | .ok wm =>
       wm.globals.isEmpty &&
       (wm.funcs.any fun f => f.name == "__init_data" &&
         f.body.any (instrUsesMemSlot 1016#32)) &&
       (wm.funcs.any fun f => f.name == "corrupt_and_get" &&
         f.body.any (instrUsesMemSlot 1020#32))
     | .error _ => false) &&
-  !(decodeNormalizeWasm {} gap5LowMemDataBytes).isOk &&
-  (decodeNormalizeAndLowerWasm {} gap5InitPages0Bytes).isOk &&
-  !(decodeNormalizeAndLowerWasm {} gap5OobDataBytes).isOk
+  (match decodeNormalizeAndLowerWasm {} gap5LowMemDataBytes with
+    | .ok (wm, _) => wm.dataSegs.length == 1 && wm.auxBytes == 0
+    | .error _ => false) &&
+  !(decodeNormalizeWasm { isolatedState := false } gap5LowMemDataBytes).isOk &&
+  (match decodeNormalizeAndLowerWasm {} gap5InitPages0Bytes with
+    | .ok (wm, _) => wm.auxBytes == 8 && wm.auxInits == [(0, .i32, 42#64)]
+    | .error _ => false) &&
+  !(decodeAndLowerWasm gap5OobDataBytes).isOk &&
+  !(decodeNormalizeAndLowerWasm {} gap5OobDataBytes).isOk &&
+  !(decodeNormalizeAndLowerWasm { isolatedState := false } gap5OobDataBytes).isOk
 
 /-! ## 3. Gap 6 Formal WP Witness (`BulkLower.lean` Atomic OOF on `memory.fill`) -/
 
@@ -339,10 +364,10 @@ theorem gap6_memFill_atomic_on_oof (Γ : Env) (vmCtx memBase memLen memCap : Bit
       (fun ys m' => ys = (2#32, 0#64, ()) ∧
         (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
           cell64 (vmCtx + 16#64) memCap ⋆ array (t := i8) memBase bs ⋆ R) m') X := by
-  simp only [Func.wp, lowerFn, lowerFuncBody, lowerFuncBodyCore, gap6Mod, fnGap6Fill,
+  simp only [Func.wp, lowerFn, lowerFuncBody, lowerFuncBodyCore, withAuxBase, gap6Mod, fnGap6Fill,
     GetElem?.getElem?, List.get?Internal, Option.getD, Option.map, Option.isSome, List.map,
     List.append, List.cons_append, List.nil_append, WMemSpec.maxBytes, WMemSpec.effectiveMaxPages,
-    WValTy.toTy, labelSig, ↓reduceIte]
+    WValTy.toTy, labelSig, beq_self_eq_true, ↓reduceIte]
   rw [wp_load_, arg_var_val]
   refine ⟨memBase, loadVal_cell64 (R := cell64 (vmCtx + 8#64) memLen ⋆
       cell64 (vmCtx + 16#64) memCap ⋆ array (t := i8) memBase bs ⋆ R)
@@ -380,13 +405,21 @@ theorem m0_coreMem_semScc {m : WModule} {qm : Module}
     ∀ i : Nat, ((WasmSandboxEnv m i).restrict (qm.fns.map Fn.sig)).le (Env.semScc qm Γext) :=
   decodeAndLowerWasm_semScc h Γext
 
-theorem m0_normGlobData_semScc {m : WModule} {qm : Module}
+theorem m0_normGlobData_state_semScc {m : WModule} {qm : Module}
     (h : decodeNormalizeAndLowerWasm {} normGlobDataBytes = .ok (m, qm)) (Γext : Env) :
+    ∀ i : Nat, ((WasmSandboxStateEnv m i).restrict (qm.fns.map Fn.sig)).le
+      (Env.semScc qm Γext) :=
+  decodeNormalizeAndLowerWasm_state_semScc h Γext
+
+theorem m0_normGlobData_semScc {m : WModule} {qm : Module}
+    (h : decodeNormalizeAndLowerWasm { isolatedState := false } normGlobDataBytes = .ok (m, qm))
+    (Γext : Env) :
     ∀ i : Nat, ((WasmSandboxEnv m i).restrict (qm.fns.map Fn.sig)).le (Env.semScc qm Γext) :=
-  decodeNormalizeAndLowerWasm_semScc h Γext
+  decodeNormalizeAndLowerWasm_semScc_false rfl h Γext
 
 #print axioms gap6_memFill_atomic_on_oof
 #print axioms m0_coreMem_semScc
+#print axioms m0_normGlobData_state_semScc
 #print axioms m0_normGlobData_semScc
 
 end LeanQbeTest.T.WasmSpecM0Test

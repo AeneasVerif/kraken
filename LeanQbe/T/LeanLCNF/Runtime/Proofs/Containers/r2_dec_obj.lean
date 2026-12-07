@@ -15,6 +15,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 
 /-!
 # WP Soundness Proof for `r2_dec_obj` (`Runtime.Proofs.Containers.r2_dec_obj`)
@@ -118,11 +119,8 @@ public theorem r2_dec_obj_wp (Γ : Env)
           change ¬ 1 < (objs[idx].header &&& 4294967295#64).toNat at hc
           change (objs[idx].header &&& 4294967295#64) ≠ 1#64 at hne
           rw [hmask] at hc
-          have hrcNe1 : objs[idx].rc ≠ 1#32 :=
-            fun h => hne (BitVec.eq_of_toNat_eq (by rw [hmask, h]; rfl))
-          have hrc0 : objs[idx].rc = 0#32 := BitVec.eq_of_toNat_eq (by
-            have hneN : objs[idx].rc.toNat ≠ 1 := fun h => hrcNe1 (BitVec.eq_of_toNat_eq h)
-            simp; omega)
+          have hrcNe1 : objs[idx].rc ≠ 1#32 := by bv_omega
+          have hrc0 : objs[idx].rc = 0#32 := by bv_omega
           have hmapEq : (objs.map fun y =>
               if y.addr = o then y.withRc (decNonExclRc y.rc) else y) = objs := by
             apply List.ext_getElem (by simp)

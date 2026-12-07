@@ -13,6 +13,7 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4cHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Cow
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -117,9 +118,7 @@ private theorem array_replicate_fill_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             (cell64 arr arrHeaderWord ⋆ cell64 (arr + 8#64) cntBv ⋆
               cell64 (arr + 16#64) cntBv ⋆ R')) mL)
       have hptrEq : arr + 24 + 8 * BitVec.ofNat 64 filled.length =
-          (arr + 24#64) + BitVec.ofNat 64 (8 * filled.length) := by
-        apply BitVec.eq_of_toNat_eq
-        simp [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mul_mod]
+          (arr + 24#64) + BitVec.ofNat 64 (8 * filled.length) := by bv_omega
       rw [← hptrEq] at hstOk hmStored
       rw [wp_store]
       simp only [Arg.val_var]
@@ -132,8 +131,7 @@ private theorem array_replicate_fill_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       · refine ⟨filled ++ [v], ?_, ?_, by simp; omega, rfl,
           by framecalc [-FC.cell64_eq_bytes, -FC.region_open]⟩
         · apply congrArg (·, ())
-          apply BitVec.eq_of_toNat_eq
-          simp [BitVec.toNat_add, BitVec.toNat_ofNat]
+          simp only [List.length_append, List.length_singleton]; bv_omega
         · rw [List.length_append, List.length_singleton, ← list_replicate_snoc, ← hrepl]
     · have hnotLt : ¬ ((BitVec.ofNat 64 filled.length).toNat < cntBv.toNat) := by assumption
       have hlenEq : filled.length = cntBv.toNat := by
@@ -147,9 +145,7 @@ private theorem array_replicate_fill_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           array64 (arr + 24#64) (List.replicate cntBv.toNat v) ⋆
           region ((arr + 24#64) + BitVec.ofNat 64 (8 * (List.replicate cntBv.toNat v).length))
             (8 * (cntBv.toNat - (List.replicate cntBv.toNat v).length)) ⋆ R') mL := by
-        have hbvCnt : BitVec.ofNat 64 cntBv.toNat = cntBv := by
-          apply BitVec.eq_of_toNat_eq
-          simp
+        have hbvCnt : BitVec.ofNat 64 cntBv.toNat = cntBv := by bv_omega
         rw [← hfilledEq, hbvCnt]
         framecalc [-FC.cell64_eq_bytes, -FC.region_open]
       exact hdone mL (mkArrObj_mem_of_filled (List.length_replicate) hmArrDone)
@@ -251,8 +247,7 @@ public theorem lcnf_array_replicate_wp (Γ : Env)
         (fun _ => hdec') (fun h1 => by omega) (fun hgt => by omega)
         (by framecalc [-FC.cell64_eq_bytes, -FC.region_open])
     · have hnzBv : cntBv ≠ 0#64 := by assumption
-      have hcntPos : 1 ≤ cnt := Nat.pos_of_ne_zero fun h0 =>
-        hnzBv (BitVec.eq_of_toNat_eq h0)
+      have hcntPos : 1 ≤ cnt := by dsimp [cnt]; bv_omega
       let P_repl : Tup Val [] → Mem 64 → Prop := fun _ mJ =>
         ∃ stJ objsJ,
           stJ.PreservesMeta st ∧ stJ.rem ≤ st.rem ∧
@@ -329,8 +324,7 @@ public theorem lcnf_array_replicate_wp (Γ : Env)
                 (o.rc + BitVec.ofNat 32 (cnt - 1)) hmLdHdr
               obtain ⟨hdrEq, _⟩ := lcnfObjHeader_add_nat o hoWf (cnt - 1) hleAdd
               have hdeltaBv : cntBv - 1#64 = BitVec.ofNat 64 (cnt - 1) := by
-                apply BitVec.eq_of_toNat_eq
-                rw [hdeltaVal, bv64_toNat_ofNat_lt (by omega)]
+                dsimp [cnt]; bv_omega
               have hvalEq : o.header + (cntBv - 1#64) =
                   (o.withRc (o.rc + BitVec.ofNat 32 (cnt - 1))).header := by
                 rw [hdeltaBv]; exact hdrEq
@@ -415,10 +409,8 @@ public theorem lcnf_array_replicate_wp (Γ : Env)
             have hoRcLt : o.rc.toNat < 2147483648 :=
               (bv32_toNat_of_nonneg o.rc hoWf.2.2.1).1
             have hoRc0 : o.rc = 0#32 := by
-              apply BitVec.eq_of_toNat_eq
               have h1 : (BitVec.ofNat 64 o.rc.toNat).toNat = 0 := by rw [hrcIs0]; rfl
-              rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at h1
-              exact h1
+              have := hoRcLt; bv_omega
             have hadd0 := addRcObjList_of_rc_zero hnodup ho hoa hoRc0 (cnt - 1)
             refine hJouter () _ ⟨st1, objs, hpr1, hrem1, fun h1 => by omega, fun _ => ?_,
               by framecalc [-FC.cell64_eq_bytes, -FC.region_open]⟩

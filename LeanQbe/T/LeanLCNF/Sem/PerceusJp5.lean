@@ -6,6 +6,13 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.LeanLCNF.Sem
 
+open LeanQbe.T.LeanLCNF.Runtime.Ref
+open LeanQbe.T.LeanLCNF.Runtime.Spec
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
+open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
+
 open LeanQbe.T
 
 section JmpInvs
@@ -908,8 +915,15 @@ public theorem PRValWp_mono {env : RcModEnv} {Δr : PResEnv} {ρ : PValEnv}
   cases v with
   | lit l =>
     cases l with
-    | nat n => exact ⟨h.1, hK _ _ _ _ h.2⟩
-    | str s => cases h
+    | nat n =>
+      by_cases hn : n < 2 ^ 63
+      · simp only [hn, ↓reduceIte] at h ⊢; exact hK _ _ _ _ h
+      · simp only [hn, ↓reduceIte] at h ⊢
+        rcases h with ⟨h1, h2, h3, hk⟩
+        exact ⟨h1, h2, h3, fun rem' wr' a b c d => hK _ _ _ _ (hk rem' wr' a b c d)⟩
+    | str s =>
+      rcases h with ⟨h1, h2, h3, h4, hk⟩
+      exact ⟨h1, h2, h3, h4, fun rem' wr' a b c d => hK _ _ _ _ (hk rem' wr' a b c d)⟩
     | scalar n => exact hK _ _ _ _ h
   | erased => exact hK _ _ _ _ h
   | ctor ci as =>

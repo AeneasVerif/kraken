@@ -30,6 +30,11 @@ namespace LeanQbeTest.T.LcnfPerceusTest
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Sem
+open LeanQbe.T.LeanLCNF.Runtime.Spec
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
+open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 
 public section
 
@@ -449,6 +454,7 @@ private theorem factAccResIdx_ok : PResOkIdx factAccResIdx factAccMod := by
       rcases hΔ with ⟨_, n, acc, hn, hn63, hacc63, hfac, has, hpr⟩
       subst has
       dsimp only [factAccDecl, PRWp, PRValWp]
+      simp only [show (0 : Nat) < 2 ^ 63 from by decide, ↓reduceIte]
       let ρ0 := (PValEnv.empty.bindAll
         [{ id := 1, ty := .tobject, borrow := false },
          { id := 2, ty := .tobject, borrow := false }] [.nat n, .nat acc]).set 3 (.nat 0)
@@ -457,7 +463,6 @@ private theorem factAccResIdx_ok : PResOkIdx factAccResIdx factAccMod := by
       have hdisj0 : ((mkRcModEnv factAccMod).decls.find? (·.1 == "Nat.decEq")).isSome =
           false := rfl
       have hdeq : primP "Nat.decEq" [.nat n, .nat 0] = some (.bool (n == 0)) := rfl
-      refine ⟨by decide, ?_⟩
       change match checkVal (mkRcModEnv factAccMod) faCtx3 4 .uint8
           (.fap "Nat.decEq" [.var 1, .var 3]) with
         | Except.ok ctx' => match ρ0.evalArgs [.var 1, .var 3] with | _ => _
@@ -511,10 +516,10 @@ private theorem factAccResIdx_ok : PResOkIdx factAccResIdx factAccMod := by
         refine ⟨(by dsimp only [PVal.bool]; exact Or.inl rfl), fun _ => rfl, ?_⟩
         rw [hscF, hsp4, hmsb4, ite_eq_left rfl]
         dsimp only [Option.map, List.find?, PRWp, PRValWp]
+        simp only [show (1 : Nat) < 2 ^ 63 from by decide, ↓reduceIte]
         have hcv5 : checkVal (mkRcModEnv factAccMod) faCtx4 5 .tagged (.lit (.nat 1)) =
             .ok faCtx5 := rfl
         rw [hcv5]; dsimp only
-        refine ⟨by decide, ?_⟩
         have hcv6 : checkVal (mkRcModEnv factAccMod) faCtx5 6 .tobject
             (.fap "Nat.sub" [.var 1, .var 5]) = .ok faCtx6 := rfl
         have hdisj_sub : ((mkRcModEnv factAccMod).decls.find? (·.1 == "Nat.sub")).isSome =

@@ -28,8 +28,28 @@ open LeanQbe.T
 
 /-! ## 1. `FullM6Hdr` 3-Region Layout (`3,456 B = 2,304 B M6HdrExt + 1,152 B FullHdr`) -/
 
-/-- Exact `41` `u64` slot indices (relative to `FullHdr` base at byte `+2304`) holding pointers
-into Region `2` (`R_DATA`). -/
+/-- Size in bytes of the `M6HdrExt` prefix (`288 × 8 = 2,304` B). -/
+abbrev m6HdrExtBytes : Nat := 2304
+
+/-- Size in bytes of `FullHdr` (`144 × 8 = 1,152` B). -/
+abbrev fullHdrBytes : Nat := 1152
+
+/-- Total size in bytes of `FullM6Hdr = M6HdrExt ++ FullHdr` (`3,456` B). -/
+abbrev fullM6HdrBytes : Nat := m6HdrExtBytes + fullHdrBytes
+
+/-- Number of 8-byte `u64` slots in `M6HdrExt` (`288`). -/
+abbrev m6HdrExtSlots : Nat := m6HdrExtBytes / 8
+
+/-- Slot index of `FullHdr.d.cur` inside `FullM6Hdr` (`288 + 2 = 290`, byte `+2320`). -/
+abbrev fullHdrCurSlot : Nat := m6HdrExtSlots + 2
+
+/-- 64-bit byte-offset shorthands matching `m6HdrExtBytes`, `fullHdrBytes`, `fullM6HdrBytes`. -/
+abbrev m6HdrExtBytes64 : BitVec 64 := BitVec.ofNat 64 m6HdrExtBytes
+abbrev fullHdrBytes64 : BitVec 64 := BitVec.ofNat 64 fullHdrBytes
+abbrev fullM6HdrBytes64 : BitVec 64 := BitVec.ofNat 64 fullM6HdrBytes
+
+/-- Exact `41` `u64` slot indices (relative to `FullHdr` base at byte `+m6HdrExtBytes`) holding
+pointers into Region `2` (`R_DATA`). -/
 def fullHdrDataPtrQs : List Nat :=
   [8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
    25, 26, 27, 28, 29, 30,
@@ -37,21 +57,23 @@ def fullHdrDataPtrQs : List Nat :=
    100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 115, 117]
 
 /-- Pointer-cell map for `FullM6Hdr` (`432` `u64` slots):
-- Slot `290` (`+2320` = `FullHdr.d.cur`): bounded pointer into Region `0` (`R_IN`, slack `8`).
-- Slots `288 + q` for `q ∈ fullHdrDataPtrQs`: `41` pointers into Region `2` (`R_DATA`).
+- Slot `fullHdrCurSlot` (`+2320` = `FullHdr.d.cur`): bounded pointer into `R_IN` (slack `8`).
+- Slots `m6HdrExtSlots + q` for `q ∈ fullHdrDataPtrQs`: `41` pointers into `R_DATA`.
 - All remaining `390` slots (`M6HdrExt` + scalar `FullHdr` fields): `.scal`. -/
 def fullM6HdrPtrCells : Trie CellKind :=
   let t0 := Trie.empty.insert 290 (.ptrSlack 0 8)
   fullHdrDataPtrQs.foldl (fun t q => t.insert (288 + q) (.ptr 2 false)) t0
 
-/-- `StructDesc` for Region `1` (`R_HDR`, `3,456` bytes = `54 × 64`). -/
+/-- `StructDesc` for Region `1` (`R_HDR`, `fullM6HdrBytes = 54 × 64`). -/
 def fullM6HdrDesc : StructDesc :=
   { size := 3456, ptrCells := fullM6HdrPtrCells, fieldRanges := [] }
+
+theorem fullM6HdrDesc_size : fullM6HdrDesc.size = fullM6HdrBytes := rfl
 
 /-- 3-region Kissat relocation configuration:
 - Region `0` (`R_IN`): input CNF bytes (`alignLog2 = 0`, pure scalar).
 - Region `1` (`R_HDR`): `FullM6Hdr` at `work_ptr` (`alignLog2 = 6`, `some fullM6HdrDesc`).
-- Region `2` (`R_DATA`): carved solver arenas at `work_ptr + 3456` (`alignLog2 = 6`, scalar). -/
+- Region `2` (`R_DATA`): carved solver arenas at `work_ptr + fullM6HdrBytes` (`alignLog2 = 6`). -/
 def kissatRelocCfg : RelocCfg :=
   { regions := [
       { alignLog2 := 0, struct? := none },
@@ -62,6 +84,7 @@ def kissatRelocCfg : RelocCfg :=
 /-! ## 2. Signature Shorthands -/
 
 abbrev kHdr : RKind := .hdr 1 2304 2304 0
+theorem kHdr_eq_m6HdrExtBytes : kHdr = .hdr 1 m6HdrExtBytes m6HdrExtBytes 0 := rfl
 abbrev kWork : RKind := .hdr 1 0 0 0
 abbrev kInBase : RKind := .hdr 0 0 0 0
 abbrev kInPtr : RKind := .ptr 0 (.bnd 0 0)
@@ -124,7 +147,6 @@ def specialPhaseSigs : SigTable := [
   ("kissat_move_redundant_pass2", mkSig [kHdr, kScal, kScal, kScal, kDataPtr] []),
   ("kissat_move_redundant_buffered", mkSig [kHdr, kScal, kScal, kDataPtr] []),
   ("kissat_compact_queue_sift", mkSig [kDataPtr, kDataPtr, kScal, kScal] []),
-  ("kissat_compact_heap_sift", mkSig [kDataPtr, kDataPtr, kDataPtr, kScal, kScal] []),
   ("kissat_reducible_less", mkSig [kDataPtr, kScal, kScal] [kScal]),
   ("kissat_reducible_sift", mkSig [kDataPtr, kDataPtr, kScal, kScal] []),
   ("kissat_vivify_best_watch_slice", mkSig [kHdr, kDataPtr, kScal, kScal] []),
@@ -155,16 +177,6 @@ def specialPhaseSigs : SigTable := [
   ("kitten_analyze_clause", mkSig [kDataPtr, kScal, kScal] []),
   ("kitten_analyze", mkSig [kDataPtr, kScal] [kScal]),
   ("kissat_sweep_add_imported_clause", mkSig [kHdr, kDataPtr, kScal] [kScal]),
-  ("kissat_sweep_candidate_sift", mkSig [kDataPtr, kDataPtr, kScal, kScal] []),
-  ("kissat_def_kitten_watch_fallback", mkSig [kDataPtr, kScal, kScal, kScal, kScal] []),
-  ("kissat_def_kitten_assign_fallback", mkSig [kDataPtr, kScal, kScal] []),
-  ("kissat_def_kitten_mtf_fallback", mkSig [kDataPtr, kScal] []),
-  ("kissat_def_kitten_backtrack_fallback", mkSig [kDataPtr, kScal] []),
-  ("kissat_def_kitten_propagate_fallback", mkSig [kDataPtr] [kScal]),
-  ("kissat_def_kitten_analyze_clause_fallback", mkSig [kDataPtr, kScal, kScal] []),
-  ("kissat_def_kitten_analyze_fallback", mkSig [kDataPtr, kScal] [kScal]),
-  ("kissat_def_kitten_solve_fallback", mkSig [kHdr, kDataPtr, kScal] [kScal]),
-  ("kissat_def_kitten_core_fallback", mkSig [kDataPtr] []),
   ("kissat_def_kitten_max_vars", pureScalSig 1 1),
   ("kissat_bve_collect_occurrences", mkSig [kHdr, kScal, kDataPtr, kScal] [kScal]),
   ("kissat_factor_steps_cap", pureScalSig 1 1),
@@ -283,7 +295,6 @@ def stdPhaseSigsA : SigTable := [
   ("kissat_mark_reason_clauses", hdrScalSig 2 0),
   ("kissat_compacting", hdrScalSig 1 1),
   ("kissat_compact_flush_trail", hdrScalSig 1 1),
-  ("kissat_compact_mark_live", hdrScalSig 1 0),
   ("kissat_compact_assign_map", hdrScalSig 1 1),
   ("kissat_compact_record_extend", hdrScalSig 3 1),
   ("kissat_compact_binaries", hdrScalSig 3 0),
@@ -344,14 +355,10 @@ def stdPhaseSigsA : SigTable := [
   ("kissat_vivify_deduce", hdrScalSig 4 1),
   ("kissat_vivify_best_implied", hdrScalSig 2 1),
   ("kissat_vivify_reestablish", hdrScalSig 2 0),
-  ("kissat_vivify_instantiate_check", hdrScalSig 4 1),
   ("kissat_vivify_instantiate", hdrScalSig 3 1),
   ("kissat_vivify_finish", hdrScalSig 6 1),
   ("kissat_vivify_sift_counts", hdrScalSig 3 0),
-  ("kissat_vivify_sort_by_counts", hdrScalSig 2 0),
-  ("kissat_vivify_has_root_lit", hdrScalSig 3 1),
-  ("kissat_vivify_root_simplify", hdrScalSig 3 1),
-  ("kissat_vivify_reuse_prefix", hdrScalSig 3 0)
+  ("kissat_vivify_sort_by_counts", hdrScalSig 2 0)
 ]
 
 /-- Second half of standard `(FullHdr *h, scalar...) → scalar/void` phase signatures (`181` fns). -/
@@ -390,7 +397,6 @@ def stdPhaseSigsB : SigTable := [
   ("kissat_resume_sparse_mode", hdrScalSig 1 1),
   ("kissat_dense_propagate_literal", hdrScalSig 2 1),
   ("kissat_dense_propagate", hdrScalSig 1 1),
-  ("kissat_dense_propagate_unit", hdrScalSig 2 1),
   ("kissat_dense_flush_units", hdrScalSig 1 1),
   ("kissat_watch_large_clauses", hdrScalSig 1 0),
   ("kissat_forward_mark_removed_clause", hdrScalSig 2 0),
@@ -428,7 +434,6 @@ def stdPhaseSigsB : SigTable := [
   ("kissat_sweep_refine_signatures", hdrScalSig 3 0),
   ("kissat_sweep_randomize_phases", hdrScalSig 2 0),
   ("kissat_sweep_solve", hdrScalSig 3 1),
-  ("kissat_sweep_flip_round", hdrScalSig 2 1),
   ("kissat_sweep_simulate", hdrScalSig 3 1),
   ("kissat_sweep_refine_partition_stack", hdrScalSig 3 1),
   ("kissat_sweep_backbone_units", hdrScalSig 4 1),
@@ -444,32 +449,19 @@ def stdPhaseSigsB : SigTable := [
   ("kissat_sweep", hdrScalSig 3 1),
   ("kissat_remove_duplicated_binaries", hdrScalSig 1 1),
   ("kissat_forward_flush_large", hdrScalSig 1 0),
-  ("kissat_forward_dense_roundtrip", hdrScalSig 1 0),
   ("kissat_forward_reconnect_irredundant", hdrScalSig 1 0),
   ("kissat_forward_scan_literal", hdrScalSig 5 1),
   ("kissat_forward_check_clause", hdrScalSig 2 1),
   ("kissat_forward_connect_subsumer", hdrScalSig 2 0),
   ("kissat_forward_collect_and_sort", hdrScalSig 1 1),
   ("kissat_forward_subsume_during_elimination", hdrScalSig 2 1),
-  ("kissat_find_equivalence_gate_fallback", hdrScalSig 3 1),
-  ("kissat_find_and_gate_fallback", hdrScalSig 4 1),
-  ("kissat_get_ternary_clause", hdrScalSig 4 1),
-  ("kissat_match_ternary_clause_fallback", hdrScalSig 6 1),
-  ("kissat_find_ite_gate_side_fallback", hdrScalSig 5 1),
-  ("kissat_find_if_then_else_gate_fallback", hdrScalSig 4 1),
-  ("kissat_xor_gate_pattern", hdrScalSig 4 1),
-  ("kissat_find_xor_gate", hdrScalSig 4 1),
   ("kissat_find_equivalence_gate_dir", hdrScalSig 4 1),
-  ("kissat_find_equivalence_gate", hdrScalSig 3 1),
   ("kissat_find_and_gate", hdrScalSig 4 1),
   ("kissat_match_ternary_clause", hdrScalSig 6 1),
   ("kissat_find_ite_gate_side", hdrScalSig 5 1),
-  ("kissat_find_if_then_else_gate", hdrScalSig 4 1),
   ("kissat_bve_elim_clause", hdrScalSig 3 0),
   ("kissat_bve_get_ternary_clause", hdrScalSig 4 1),
   ("kissat_def_certify_unit", hdrScalSig 6 1),
-  ("kissat_find_definition_fallback", hdrScalSig 4 0),
-  ("kissat_find_gates_fallback", hdrScalSig 4 0),
   ("kissat_def_kitten_add_ticks", hdrScalSig 2 0),
   ("kissat_def_kitten_watch", hdrScalSig 5 0),
   ("kissat_def_kitten_assign", hdrScalSig 3 0),
@@ -484,10 +476,7 @@ def stdPhaseSigsB : SigTable := [
   ("kissat_def_pick_random", hdrScalSig 2 1),
   ("kissat_def_kitten_shrink_and_shuffle", hdrScalSig 2 1),
   ("kissat_find_definition_dir", hdrScalSig 5 0),
-  ("kissat_find_definition", hdrScalSig 4 0),
   ("kissat_find_gates_dir", hdrScalSig 5 0),
-  ("kissat_find_gates", hdrScalSig 4 0),
-  ("kissat_generate_resolvent_pair", hdrScalSig 4 1),
   ("kissat_generate_resolvent_pair_lit", hdrScalSig 4 1),
   ("kissat_bve_weaken_clauses", hdrScalSig 4 1),
   ("kissat_bve_commit_resolvents", hdrScalSig 3 1),
@@ -501,7 +490,6 @@ def stdPhaseSigsB : SigTable := [
   ("kissat_elim_heap_push", hdrScalSig 3 1),
   ("kissat_elim_heap_pop", hdrScalSig 2 1),
   ("kissat_elim_heap_update", hdrScalSig 3 0),
-  ("kissat_elim_collect_neighbors", hdrScalSig 2 1),
   ("kissat_eliminate_variables", hdrScalSig 2 1),
   ("kissat_has_elim_candidates", hdrScalSig 1 1),
   ("kissat_eliminate", hdrScalSig 2 1),
@@ -514,7 +502,6 @@ def stdPhaseSigsB : SigTable := [
   ("kissat_factor_commit", hdrScalSig 2 1),
   ("kissat_factor_try_literal", hdrScalSig 3 1),
   ("kissat_factor", hdrScalSig 2 1),
-  ("kissat_has_factor_candidates", hdrScalSig 1 1),
   ("kissat_reorder_sift", hdrScalSig 3 0),
   ("kissat_reorder_impl", hdrScalSig 1 1),
   ("kissat_reorder", hdrScalSig 2 1),
@@ -554,14 +541,14 @@ def kissatEntryWrapperSigs : SigTable := [
   ("kissat_init_state_impl", mkSig [kInPtr, kInPtr, kHdr, kScal, kScal] [kScal]),
   ("kissat_init_state", mkSig [kInPtr, kInPtr, kHdr, kScal, kScal] [kScal]),
   ("kissat_init_workspace",
-    mkSig [kInPtr, kInPtr, kWork, .scal (.baseCap 1 0), kScal] [.optHdr 1 2304]),
+    mkSig [kInPtr, kInPtr, kWork, .scal (.baseCap 1 0), kScal] [.optHdr 1 m6HdrExtBytes]),
   ("kissat_solve_bytes_seeded",
     mkSig [kInBase, .scal (.regCap 0 0), kWork, .scal (.baseCap 1 0), kScal, kScal] [kScal]),
   ("kissat_solve_bytes",
     mkSig [kInBase, .scal (.regCap 0 0), kWork, .scal (.baseCap 1 0), kScal] [kScal])
 ]
 
-/-- Full `454`-entry callee table for `Fn.relocCheckEntry` verification of the `6` entry/init
+/-- Full `418`-entry callee table for `Fn.relocCheckEntry` verification of the `6` entry/init
 wrappers (`kissat_init_arenas`, `kissat_init_state_impl`, `kissat_init_state`,
 `kissat_init_workspace`, `kissat_solve_bytes_seeded`, `kissat_solve_bytes`). -/
 def kissatEntryTbl : SigTable :=
@@ -572,9 +559,9 @@ theorem kissatPhaseTbl_init_ptrs_none : kissatPhaseTbl.lookup "kissat_init_ptrs"
 
 end
 
-#guard kissatPhaseTbl.length == 447
+#guard kissatPhaseTbl.length == 411
 #guard kissatEntryWrapperSigs.length == 7
-#guard kissatEntryTbl.length == 454
-#guard (kissatEntryTbl.map Prod.fst).eraseDups.length == 454
+#guard kissatEntryTbl.length == 418
+#guard (kissatEntryTbl.map Prod.fst).eraseDups.length == 418
 
 end LeanQbe.T.Examples.Kissat.DetReloc

@@ -1,6 +1,6 @@
 module
 
-public import LeanQbe.T.LeanLCNF.Sem.LowerSound2d
+public import LeanQbe.T.LeanLCNF.Sem.LowerSound2c
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -19,6 +19,9 @@ namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF.Runtime.Spec Runtime.Spec.Rt Runtime.Spec.BigNum Runtime.Spec.Containers
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings Runtime.Proofs.Lib
+open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtCommon
 open LeanQbe.T.Frontend.C0
 open Std.ExtHashMap
 
@@ -590,7 +593,32 @@ private theorem uintPure?_retTy {w : Nat} {op : String} {ws : List Word} {r : Wo
     split at hu <;> try try dsimp only at hu
     all_goals cases hu
 
-private theorem hNatPrimWp_retTy {rt : BitVec 64} {op : String} {ws : List Word}
+public theorem hNatReprFastWp_retTy {n : BitVec 64} {retTy : LcTy} (hw64 : retTy.width = 64)
+    {K : HPost} {X : HXPost} {σ : HState}
+    (hwp : HNatReprFastWp n K X σ) :
+    HNatReprFastWp n (fun r σ' => r.1 = retTy.toTTy ∧ K r σ') X σ := by
+  rcases hwp with ⟨val, hnih, hwf, hrest⟩
+  refine ⟨val, hnih, hwf, ?_⟩
+  dsimp only at hrest ⊢
+  by_cases hsc : (n &&& 1#64) ≠ 0#64
+  · rw [ite_eq_left hsc] at hrest ⊢
+    exact ⟨hrest.1, fun s st' a1 a2 a3 a4 a5 =>
+      ⟨congrArg Ty.bits hw64.symm, hrest.2 s st' a1 a2 a3 a4 a5⟩⟩
+  · rw [ite_eq_right hsc] at hrest ⊢
+    rcases hrest with ⟨nObj, hm, had, hc, hrc, hif⟩
+    refine ⟨nObj, hm, had, hc, hrc, ?_⟩
+    by_cases hcn : trimZeroLimbsLen nObj.limbs nObj.arrSize = 0
+    · rw [ite_eq_left hcn] at hif ⊢
+      exact ⟨hif.1, fun s st' objs' a1 a2 a3 a4 a5 a6 =>
+        ⟨congrArg Ty.bits hw64.symm, hif.2 s st' objs' a1 a2 a3 a4 a5 a6⟩⟩
+    · rw [ite_eq_right hcn] at hif ⊢
+      by_cases hcap : mpzMaxLimbsNat < trimZeroLimbsLen nObj.limbs nObj.arrSize
+      · rw [ite_eq_left hcap] at hif ⊢; exact hif
+      · rw [ite_eq_right hcap] at hif ⊢
+        exact ⟨hif.1, fun s st' objs' a1 a2 a3 a4 a5 a6 =>
+          ⟨congrArg Ty.bits hw64.symm, hif.2 s st' objs' a1 a2 a3 a4 a5 a6⟩⟩
+
+public theorem hNatPrimWp_retTy {rt : BitVec 64} {op : String} {ws : List Word}
     {retTy : LcTy} {K : HPost} {X : HXPost} {σ : HState}
     (hp : isPhase1NatPrim op ws.length retTy = true)
     (hwp : HNatPrimWp rt op ws K X σ) :
@@ -712,39 +740,19 @@ private theorem hNatPrimWp_retTy {rt : BitVec 64} {op : String} {ws : List Word}
                  red_wp hwp) <;>
                 try exact False.elim hwp
               unfold isPhase1NatPrim at hp
-              have hw64 : retTy.width = 64 := beq_iff_eq.mp hp
               cases hwn : wn.toBV64? with
               | none => rw [hwn] at hwp; red_wp hwp; try cases hwp
               | some n =>
                 rw [hwn] at hwp
                 dsimp only at hwp ⊢
-                rcases hwp with ⟨val, hnih, hwf, hrest⟩
-                refine ⟨val, hnih, hwf, ?_⟩
-                dsimp only at hrest ⊢
-                by_cases hsc : (n &&& 1#64) ≠ 0#64
-                · rw [ite_eq_left hsc] at hrest ⊢
-                  exact ⟨hrest.1, fun s st' a1 a2 a3 a4 a5 =>
-                    ⟨congrArg Ty.bits hw64.symm, hrest.2 s st' a1 a2 a3 a4 a5⟩⟩
-                · rw [ite_eq_right hsc] at hrest ⊢
-                  rcases hrest with ⟨nObj, hm, had, hc, hrc, hif⟩
-                  refine ⟨nObj, hm, had, hc, hrc, ?_⟩
-                  by_cases hcn : trimZeroLimbsLen nObj.limbs nObj.arrSize = 0
-                  · rw [ite_eq_left hcn] at hif ⊢
-                    exact ⟨hif.1, fun s st' objs' a1 a2 a3 a4 a5 a6 =>
-                      ⟨congrArg Ty.bits hw64.symm, hif.2 s st' objs' a1 a2 a3 a4 a5 a6⟩⟩
-                  · rw [ite_eq_right hcn] at hif ⊢
-                    by_cases hcap : mpzMaxLimbsNat < trimZeroLimbsLen nObj.limbs nObj.arrSize
-                    · rw [ite_eq_left hcap] at hif ⊢; exact hif
-                    · rw [ite_eq_right hcap] at hif ⊢
-                      exact ⟨hif.1, fun s st' objs' a1 a2 a3 a4 a5 a6 =>
-                        ⟨congrArg Ty.bits hw64.symm, hif.2 s st' objs' a1 a2 a3 a4 a5 a6⟩⟩
+                exact hNatReprFastWp_retTy (beq_iff_eq.mp hp) hwp
             · unfold HNatPrimWp.match_3 HNatPrimWp.match_8 at hwp
               dsimp only at hwp
               rw [dite_eq_right hpred, dite_eq_right hpow, dite_eq_right hgcd,
                 dite_eq_right hlog, dite_eq_right hrepr] at hwp
               exact False.elim hwp
 
-private theorem hUintOfNatWp_retTy {rt : BitVec 64} {w : Nat} {wa : Word} {decAfter : Bool}
+public theorem hUintOfNatWp_retTy {rt : BitVec 64} {w : Nat} {wa : Word} {decAfter : Bool}
     {retTy : LcTy} (hw : retTy.width = w) {K : HPost} {σ : HState}
     (hwp : HUintOfNatWp rt w wa decAfter K σ) :
     HUintOfNatWp rt w wa decAfter (fun r σ' => r.1 = retTy.toTTy ∧ K r σ') σ := by
@@ -770,7 +778,7 @@ private theorem hUintOfNatWp_retTy {rt : BitVec 64} {w : Nat} {wa : Word} {decAf
       · rw [ite_eq_right hd] at hbody ⊢
         exact ⟨congrArg Ty.bits hw.symm, hbody⟩
 
-private theorem hUintPrimWp_retTy {rt : BitVec 64} {w : Nat} {op : String} {ws : List Word}
+public theorem hUintPrimWp_retTy {rt : BitVec 64} {w : Nat} {op : String} {ws : List Word}
     {retTy : LcTy} {K : HPost} {σ : HState}
     (hp : isPhase1UintPrim w op ws.length retTy = true)
     (hwp : HUintPrimWp rt w op ws K σ) :
@@ -853,7 +861,7 @@ private theorem hUintPrimWp_retTy {rt : BitVec 64} {w : Nat} {op : String} {ws :
                 dite_eq_right h4, dite_eq_right h5] at hwp
               exact False.elim hwp
 
-private theorem hStrLen_retTy {ws0 : Word} {retTy : LcTy} (hw64 : retTy.width = 64)
+public theorem hStrLen_retTy {ws0 : Word} {retTy : LcTy} (hw64 : retTy.width = 64)
     {K : HPost} {σ : HState} {f : LcnfObj → BitVec 64}
     (hwp : match ws0.toBV64? with
       | some s => ∃ o, o ∈ σ.objs ∧ o.addr = s ∧ StrCanon o ∧ K (Word.i64 (f o)) σ
@@ -870,7 +878,7 @@ private theorem hStrLen_retTy {ws0 : Word} {retTy : LcTy} (hw64 : retTy.width = 
     rcases hwp with ⟨o, hm, ha, hc, hk⟩
     exact ⟨o, hm, ha, hc, congrArg Ty.bits hw64.symm, hk⟩
 
-private theorem hStrAppendWp_retTy {s1 s2 : BitVec 64} {retTy : LcTy} (hw64 : retTy.width = 64)
+public theorem hStrAppendWp_retTy {s1 s2 : BitVec 64} {retTy : LcTy} (hw64 : retTy.width = 64)
     {K : HPost} {X : HXPost} {σ : HState}
     (hwp : HStringAppendWp s1 s2 K X σ) :
     HStringAppendWp s1 s2 (fun r σ' => r.1 = retTy.toTTy ∧ K r σ') X σ := by
@@ -888,139 +896,128 @@ private theorem hStrAppendWp_retTy {s1 s2 : BitVec 64} {retTy : LcTy} (hw64 : re
       exact ⟨hif.1, hif.2.1, fun r st' objs' a1 a2 a3 a4 a5 a6 =>
         ⟨congrArg Ty.bits hw64.symm, hif.2.2 r st' objs' a1 a2 a3 a4 a5 a6⟩⟩
 
-private theorem isPhase1StringPrim_mem {parts : List String} {arity : Nat} {retTy : LcTy}
-    (h : isPhase1StringPrim parts arity retTy = true) :
-    (parts = ["length"] ∧ arity = 1) ∨ (parts = ["Internal", "length"] ∧ arity = 1) ∨
-    (parts = ["utf8ByteSize"] ∧ arity = 1) ∨ (parts = ["propagateMark"] ∧ arity = 2) ∨
-    (parts = ["append"] ∧ arity = 2) ∨ (parts = ["Internal", "append"] ∧ arity = 2) ∨
-    (parts = ["decEq"] ∧ arity = 2) ∨ (parts = ["decidableLT"] ∧ arity = 2) := by
-  unfold isPhase1StringPrim isPhase1StringPrim.match_1 at h
-  rcases parts with _ | ⟨p0, _ | ⟨p1, _ | _⟩⟩
-  · dsimp only [isPhase1StringPrim._sparseCasesOn_1] at h; cases h
-  all_goals
-    dsimp only [isPhase1StringPrim._sparseCasesOn_1, isPhase1StringPrim._sparseCasesOn_2] at h
-    revert h
-    repeat (
-      first
-      | exact fun h => False.elim (Bool.false_ne_true h)
-      | exact fun _ h => False.elim (Bool.false_ne_true h)
-      | refine dite_true_imp ?_ ?_
-      | (intro heq h; subst heq; dsimp only at h; revert h)
-      | (intro h; repeat (first | exact ⟨rfl, rfl⟩ | exact Or.inl ⟨rfl, rfl⟩ | apply Or.inr))
-      | intro _)
-
-private theorem hStringPrimWp_retTy {parts : List String} {ws : List Word}
+public theorem hStringPrimWp_retTy {parts : List String} {ws : List Word}
     {retTy : LcTy} {K : HPost} {X : HXPost} {σ : HState}
     (hp : isPhase1StringPrim parts ws.length retTy = true)
     (hwp : HStringPrimWp parts ws K X σ) :
     HStringPrimWp parts ws (fun r σ' => r.1 = retTy.toTTy ∧ K r σ') X σ := by
-  rcases isPhase1StringPrim_mem hp with
-    ⟨rfl, har⟩ | ⟨rfl, har⟩ | ⟨rfl, har⟩ | ⟨rfl, har⟩ |
-    ⟨rfl, har⟩ | ⟨rfl, har⟩ | ⟨rfl, har⟩ | ⟨rfl, har⟩ <;>
-  · unfold isPhase1StringPrim at hp
-    try
-      · rcases ws with _ | ⟨ws0, _ | _⟩ <;> simp at har
-        unfold HStringPrimWp HStringPrimWp.match_1 at hwp ⊢
-        red_wp hwp
-        exact hStrLen_retTy (beq_iff_eq.mp hp) hwp
-    try
-      · rcases ws with _ | ⟨w0, _ | ⟨w1, _ | _⟩⟩ <;> simp at har
-        unfold HStringPrimWp HStringPrimWp.match_1 at hwp ⊢
-        red_wp hwp
-        exact ⟨hwp.1, hwp.1.trans (congrArg Ty.bits (beq_iff_eq.mp hp).symm), hwp.2⟩
-    try
-      · rcases ws with _ | ⟨w1, _ | ⟨w2, _ | _⟩⟩ <;> simp at har
-        unfold HStringPrimWp HStringPrimWp.match_1 at hwp ⊢
-        red_wp hwp
-        cases h1 : w1.toBV64? with
-        | none => rw [h1] at hwp; red_wp hwp; try cases hwp
-        | some s1 => cases h2 : w2.toBV64? with
-          | none => rw [h1, h2] at hwp; red_wp hwp; try cases hwp
-          | some s2 =>
-            rw [h1, h2] at hwp
-            dsimp only at hwp ⊢
-            exact hStrAppendWp_retTy (beq_iff_eq.mp hp) hwp
-    try
-      · rcases ws with _ | ⟨w1, _ | ⟨w2, _ | _⟩⟩ <;> simp at har
-        unfold HStringPrimWp HStringPrimWp.match_1 at hwp ⊢
-        red_wp hwp
-        cases h1 : w1.toBV64? with
-        | none => rw [h1] at hwp; red_wp hwp; try cases hwp
-        | some s1 => cases h2 : w2.toBV64? with
-          | none => rw [h1, h2] at hwp; red_wp hwp; try cases hwp
-          | some s2 =>
-            rw [h1, h2] at hwp
-            dsimp only at hwp ⊢
-            by_cases hs : s1 = s2
-            · rw [ite_eq_left hs] at hwp ⊢
-              exact ⟨congrArg Ty.bits (beq_iff_eq.mp hp).symm, hwp⟩
-            · rw [ite_eq_right hs] at hwp ⊢
-              rcases hwp with ⟨o1, hm1, ha1, hc1, o2, hm2, ha2, hc2, hk⟩
-              exact ⟨o1, hm1, ha1, hc1, o2, hm2, ha2, hc2,
-                congrArg Ty.bits (beq_iff_eq.mp hp).symm, hk⟩
+  unfold HStringPrimWp at hwp ⊢
+  by_cases h1 : parts = ["length"]
+  · subst h1
+    rcases ws with _ | ⟨ws0, _ | _⟩ <;> try exact False.elim hwp
+    unfold isPhase1StringPrim at hp; exact hStrLen_retTy (beq_iff_eq.mp hp) hwp
+  by_cases h2 : parts = ["Internal", "length"]
+  · subst h2
+    rcases ws with _ | ⟨ws0, _ | _⟩ <;> try exact False.elim hwp
+    unfold isPhase1StringPrim at hp; exact hStrLen_retTy (beq_iff_eq.mp hp) hwp
+  by_cases h3 : parts = ["utf8ByteSize"]
+  · subst h3
+    rcases ws with _ | ⟨ws0, _ | _⟩ <;> try exact False.elim hwp
+    unfold isPhase1StringPrim at hp; exact hStrLen_retTy (beq_iff_eq.mp hp) hwp
+  by_cases h4 : parts = ["propagateMark"]
+  · subst h4
+    rcases ws with _ | ⟨w0, _ | ⟨w1, _ | _⟩⟩ <;> try exact False.elim hwp
+    unfold isPhase1StringPrim at hp
+    exact ⟨hwp.1, hwp.1.trans (congrArg Ty.bits (beq_iff_eq.mp hp).symm), hwp.2⟩
+  by_cases h5 : parts = ["append"]
+  · subst h5
+    rcases ws with _ | ⟨w1, _ | ⟨w2, _ | _⟩⟩ <;> try exact False.elim hwp
+    unfold isPhase1StringPrim at hp
+    cases h1' : w1.toBV64? with
+    | none => simp [h1'] at hwp
+    | some s1 => cases h2' : w2.toBV64? with
+      | none => simp [h1', h2'] at hwp
+      | some s2 =>
+        simp only [h1', h2'] at hwp ⊢
+        exact hStrAppendWp_retTy (beq_iff_eq.mp hp) hwp
+  by_cases h6 : parts = ["Internal", "append"]
+  · subst h6
+    rcases ws with _ | ⟨w1, _ | ⟨w2, _ | _⟩⟩ <;> try exact False.elim hwp
+    unfold isPhase1StringPrim at hp
+    cases h1' : w1.toBV64? with
+    | none => simp [h1'] at hwp
+    | some s1 => cases h2' : w2.toBV64? with
+      | none => simp [h1', h2'] at hwp
+      | some s2 =>
+        simp only [h1', h2'] at hwp ⊢
+        exact hStrAppendWp_retTy (beq_iff_eq.mp hp) hwp
+  by_cases h7 : parts = ["decEq"]
+  · subst h7
+    rcases ws with _ | ⟨w1, _ | ⟨w2, _ | _⟩⟩ <;> try exact False.elim hwp
+    unfold isPhase1StringPrim at hp
+    cases h1' : w1.toBV64? with
+    | none => simp [h1'] at hwp
+    | some s1 => cases h2' : w2.toBV64? with
+      | none => simp [h1', h2'] at hwp
+      | some s2 =>
+        simp only [h1', h2'] at hwp ⊢
+        by_cases hs : s1 = s2
+        · rw [ite_eq_left hs] at hwp ⊢
+          exact ⟨congrArg Ty.bits (beq_iff_eq.mp hp).symm, hwp⟩
+        · rw [ite_eq_right hs] at hwp ⊢
+          rcases hwp with ⟨o1, hm1, ha1, hc1, o2, hm2, ha2, hc2, hk⟩
+          exact ⟨o1, hm1, ha1, hc1, o2, hm2, ha2, hc2,
+            congrArg Ty.bits (beq_iff_eq.mp hp).symm, hk⟩
+  by_cases h8 : parts = ["decidableLT"]
+  · subst h8
+    rcases ws with _ | ⟨w1, _ | ⟨w2, _ | _⟩⟩ <;> try exact False.elim hwp
+    unfold isPhase1StringPrim at hp
+    cases h1' : w1.toBV64? with
+    | none => simp [h1'] at hwp
+    | some s1 => cases h2' : w2.toBV64? with
+      | none => simp [h1', h2'] at hwp
+      | some s2 =>
+        simp only [h1', h2'] at hwp ⊢
+        by_cases hs : s1 = s2
+        · rw [ite_eq_left hs] at hwp ⊢
+          exact ⟨congrArg Ty.bits (beq_iff_eq.mp hp).symm, hwp⟩
+        · rw [ite_eq_right hs] at hwp ⊢
+          rcases hwp with ⟨o1, hm1, ha1, hc1, o2, hm2, ha2, hc2, hk⟩
+          exact ⟨o1, hm1, ha1, hc1, o2, hm2, ha2, hc2,
+            congrArg Ty.bits (beq_iff_eq.mp hp).symm, hk⟩
+  simp [h1, h2, h3, h4, h5, h6, h7, h8] at hwp
 
-private theorem isPhase1ByteArrayPrim_mem {op : String} {arity : Nat} {retTy : LcTy}
-    (h : isPhase1ByteArrayPrim op arity retTy = true) :
-    (op = "size" ∧ arity = 1) ∨ (op = "usize" ∧ arity = 1) ∨
-    (op = "propagateMark" ∧ arity = 2) ∨ (op = "push" ∧ arity = 2) ∨
-    (op = "get!" ∧ arity = 2) ∨ (op = "get" ∧ arity = 3) := by
-  unfold isPhase1ByteArrayPrim isPhase1ByteArrayPrim.match_1 at h
-  dsimp only at h
-  revert h
-  repeat (
-    first
-    | exact fun h => False.elim (Bool.false_ne_true h)
-    | exact fun _ h => False.elim (Bool.false_ne_true h)
-    | refine dite_true_imp ?_ ?_
-    | (intro heq h; subst heq; dsimp only at h; revert h)
-    | (intro h; repeat (first | exact ⟨rfl, rfl⟩ | exact Or.inl ⟨rfl, rfl⟩ | apply Or.inr))
-    | intro _)
-
-private theorem hByteArrayPrimWp_retTy {op : String} {ws : List Word}
+public theorem hByteArrayPrimWp_retTy {op : String} {ws : List Word}
     {retTy : LcTy} {K : HPost} {X : HXPost} {σ : HState}
     (hp : isPhase1ByteArrayPrim op ws.length retTy = true)
     (hwp : HByteArrayPrimWp op ws K X σ) :
     HByteArrayPrimWp op ws (fun r σ' => r.1 = retTy.toTTy ∧ K r σ') X σ := by
-  rcases isPhase1ByteArrayPrim_mem hp with
-    ⟨rfl, har⟩ | ⟨rfl, har⟩ | ⟨rfl, har⟩ | ⟨rfl, har⟩ | ⟨rfl, har⟩ | ⟨rfl, har⟩
-  · rcases ws with _ | ⟨wba, _ | _⟩ <;> simp at har
+  unfold HByteArrayPrimWp at hwp ⊢
+  by_cases h1 : op = "size"
+  · subst h1
+    rcases ws with _ | ⟨wba, _ | _⟩ <;> try exact False.elim hwp
     unfold isPhase1ByteArrayPrim at hp
-    unfold HByteArrayPrimWp HByteArrayPrimWp.match_3 at hwp ⊢
-    red_wp hwp
     cases hba : wba.toBV64? with
-    | none => rw [hba] at hwp; red_wp hwp; try cases hwp
+    | none => simp [hba] at hwp
     | some ba =>
-      rw [hba] at hwp
-      dsimp only at hwp ⊢
+      simp only [hba] at hwp ⊢
       rcases hwp with ⟨o, hm, ha, hc, hk⟩
       exact ⟨o, hm, ha, hc, congrArg Ty.bits (beq_iff_eq.mp hp).symm, hk⟩
-  · rcases ws with _ | ⟨wba, _ | _⟩ <;> simp at har
+  by_cases h2 : op = "usize"
+  · subst h2
+    rcases ws with _ | ⟨wba, _ | _⟩ <;> try exact False.elim hwp
     unfold isPhase1ByteArrayPrim at hp
-    unfold HByteArrayPrimWp HByteArrayPrimWp.match_3 at hwp ⊢
-    red_wp hwp
     cases hba : wba.toBV64? with
-    | none => rw [hba] at hwp; red_wp hwp; try cases hwp
+    | none => simp [hba] at hwp
     | some ba =>
-      rw [hba] at hwp
-      dsimp only at hwp ⊢
+      simp only [hba] at hwp ⊢
       rcases hwp with ⟨o, hm, ha, hc, hk⟩
       exact ⟨o, hm, ha, hc, congrArg Ty.bits (beq_iff_eq.mp hp).symm, hk⟩
-  · rcases ws with _ | ⟨w0, _ | ⟨wb, _ | _⟩⟩ <;> simp at har
+  by_cases h3 : op = "propagateMark"
+  · subst h3
+    rcases ws with _ | ⟨w0, _ | ⟨wb, _ | _⟩⟩ <;> try exact False.elim hwp
     unfold isPhase1ByteArrayPrim at hp
-    unfold HByteArrayPrimWp HByteArrayPrimWp.match_3 at hwp ⊢
-    red_wp hwp
     exact ⟨hwp.1, hwp.1.trans (congrArg Ty.bits (beq_iff_eq.mp hp).symm), hwp.2⟩
-  · rcases ws with _ | ⟨wba, _ | ⟨wb, _ | _⟩⟩ <;> simp at har
+  by_cases h4 : op = "push"
+  · subst h4
+    rcases ws with _ | ⟨wba, _ | ⟨wb, _ | _⟩⟩ <;> try exact False.elim hwp
     unfold isPhase1ByteArrayPrim at hp
-    unfold HByteArrayPrimWp HByteArrayPrimWp.match_3 at hwp ⊢
-    red_wp hwp
     cases hba : wba.toBV64? with
-    | none => rw [hba] at hwp; red_wp hwp; try cases hwp
+    | none => simp [hba] at hwp
     | some ba => cases hwb : wb.toBits? 8 with
-      | none => rw [hba, hwb] at hwp; red_wp hwp; try cases hwp
+      | none => simp [hba, hwb] at hwp
       | some b =>
-        rw [hba, hwb] at hwp
-        dsimp only at hwp ⊢
+        simp only [hba, hwb] at hwp ⊢
         rcases hwp with ⟨k, hk, ha, hc, hif⟩
         refine ⟨k, hk, ha, hc, ?_⟩
         by_cases hcap : (σ.objs[k]'hk).cap ≤ (σ.objs[k]'hk).arrSize ∧
@@ -1029,34 +1026,33 @@ private theorem hByteArrayPrimWp_retTy {op : String} {ws : List Word}
         · rw [ite_eq_right hcap] at hif ⊢
           exact ⟨hif.1, fun r st' b1 b2 b3 b4 b5 b6 =>
             ⟨congrArg Ty.bits (beq_iff_eq.mp hp).symm, hif.2 r st' b1 b2 b3 b4 b5 b6⟩⟩
-  · rcases ws with _ | ⟨wba, _ | ⟨wi, _ | _⟩⟩ <;> simp at har
+  by_cases h5 : op = "get!"
+  · subst h5
+    rcases ws with _ | ⟨wba, _ | ⟨wi, _ | _⟩⟩ <;> try exact False.elim hwp
     unfold isPhase1ByteArrayPrim at hp
-    unfold HByteArrayPrimWp HByteArrayPrimWp.match_3 at hwp ⊢
-    red_wp hwp
     cases hba : wba.toBV64? with
-    | none => rw [hba] at hwp; red_wp hwp; try cases hwp
+    | none => simp [hba] at hwp
     | some ba => cases hi : wi.toBV64? with
-      | none => rw [hba, hi] at hwp; red_wp hwp; try cases hwp
+      | none => simp [hba, hi] at hwp
       | some idx =>
-        rw [hba, hi] at hwp
-        dsimp only at hwp ⊢
+        simp only [hba, hi] at hwp ⊢
         rcases hwp with ⟨o, hm, ha, hc, hk⟩
         exact ⟨o, hm, ha, hc, congrArg Ty.bits (beq_iff_eq.mp hp).symm, hk⟩
-  · rcases ws with _ | ⟨wba, _ | ⟨wi, _ | ⟨w2, _ | _⟩⟩⟩ <;> simp at har
+  by_cases h6 : op = "get"
+  · subst h6
+    rcases ws with _ | ⟨wba, _ | ⟨wi, _ | ⟨w2, _ | _⟩⟩⟩ <;> try exact False.elim hwp
     unfold isPhase1ByteArrayPrim at hp
-    unfold HByteArrayPrimWp HByteArrayPrimWp.match_3 at hwp ⊢
-    red_wp hwp
     cases hba : wba.toBV64? with
-    | none => rw [hba] at hwp; red_wp hwp; try cases hwp
+    | none => simp [hba] at hwp
     | some ba => cases hi : wi.toBV64? with
-      | none => rw [hba, hi] at hwp; red_wp hwp; try cases hwp
+      | none => simp [hba, hi] at hwp
       | some idx =>
-        rw [hba, hi] at hwp
-        dsimp only at hwp ⊢
+        simp only [hba, hi] at hwp ⊢
         rcases hwp with ⟨o, hm, ha, hc, hk⟩
         exact ⟨o, hm, ha, hc, congrArg Ty.bits (beq_iff_eq.mp hp).symm, hk⟩
+  simp [h1, h2, h3, h4, h5, h6] at hwp
 
-private theorem hArraySetWp_retTy {arr idx v : BitVec 64} {retTy : LcTy} (hw64 : retTy.width = 64)
+public theorem hArraySetWp_retTy {arr idx v : BitVec 64} {retTy : LcTy} (hw64 : retTy.width = 64)
     {K : HPost} {σ : HState} (hwp : HArraySetWp arr idx v K σ) :
     HArraySetWp arr idx v (fun r σ' => r.1 = retTy.toTTy ∧ K r σ') σ := by
   rcases hwp with ⟨k, hk, a1, a2, a3, hwf, hcl, hif⟩
@@ -1126,110 +1122,123 @@ private theorem hArrMkEmpty_retTy {wa : Word} {retTy : LcTy} (hw64 : retTy.width
         ⟨congrArg Ty.bits hw64.symm, hwp.2 p st' a1 a2 a3 a4 a5⟩⟩
     · rw [ite_eq_right hle] at hwp ⊢; exact hwp
 
-private theorem isPhase1ArrayPrim_mem {op : String} {arity : Nat} {retTy : LcTy}
-    (h : isPhase1ArrayPrim op arity retTy = true) :
-    (op = "empty" ∧ arity = 1) ∨ (op = "size" ∧ arity = 2) ∨ (op = "usize" ∧ arity = 2) ∨
-    (op = "mkEmpty" ∧ arity = 2) ∨ (op = "emptyWithCapacity" ∧ arity = 2) ∨
-    (op = "push" ∧ arity = 3) ∨ (op = "get!Internal" ∧ arity = 4) ∨
-    (op = "get!InternalBorrowed" ∧ arity = 4) ∨ (op = "propagateMark" ∧ arity = 4) ∨
-    (op = "set!" ∧ arity = 4) ∨ (op = "set" ∧ arity = 5) := by
-  unfold isPhase1ArrayPrim isPhase1ArrayPrim.match_1 at h
-  dsimp only at h
-  revert h
-  repeat (
-    first
-    | exact fun h => False.elim (Bool.false_ne_true h)
-    | exact fun _ h => False.elim (Bool.false_ne_true h)
-    | refine dite_true_imp ?_ ?_
-    | (intro heq h; subst heq; dsimp only at h; revert h)
-    | (intro h; repeat (first | exact ⟨rfl, rfl⟩ | exact Or.inl ⟨rfl, rfl⟩ | apply Or.inr))
-    | intro _)
-
-private theorem hArrayPrimWp_retTy {op : String} {ws : List Word}
+public theorem hArrayPrimWp_retTy {op : String} {ws : List Word}
     {retTy : LcTy} {K : HPost} {X : HXPost} {σ : HState}
     (hp : isPhase1ArrayPrim op ws.length retTy = true)
     (hwp : HArrayPrimWp op ws K X σ) :
     HArrayPrimWp op ws (fun r σ' => r.1 = retTy.toTTy ∧ K r σ') X σ := by
-  rcases isPhase1ArrayPrim_mem hp with
-    ⟨rfl, har⟩ | ⟨rfl, har⟩ | ⟨rfl, har⟩ | ⟨rfl, har⟩ | ⟨rfl, har⟩ | ⟨rfl, har⟩ |
-    ⟨rfl, har⟩ | ⟨rfl, har⟩ | ⟨rfl, har⟩ | ⟨rfl, har⟩ | ⟨rfl, har⟩ <;>
-  · rw [har] at hp
+  unfold HArrayPrimWp at hwp ⊢
+  by_cases h1 : op = "empty"
+  · subst h1
+    rcases ws with _ | ⟨w0, _ | _⟩ <;> try exact False.elim hwp
     unfold isPhase1ArrayPrim at hp
     have hw64 : retTy.width = 64 := beq_iff_eq.mp hp
-    try
-      · rcases ws with _ | ⟨w0, _ | _⟩ <;> simp at har
-        unfold HArrayPrimWp HArrayPrimWp.match_3 at hwp ⊢
-        red_wp hwp
-        exact ⟨hwp.1, fun p st' a1 a2 a3 a4 a5 =>
-          ⟨congrArg Ty.bits hw64.symm, hwp.2 p st' a1 a2 a3 a4 a5⟩⟩
-    try
-      · rcases ws with _ | ⟨w0, _ | ⟨wa, _ | _⟩⟩ <;> simp at har
-        unfold HArrayPrimWp HArrayPrimWp.match_3 at hwp ⊢
-        red_wp hwp
-        first | exact hArrSize_retTy hw64 hwp | exact hArrMkEmpty_retTy hw64 hwp
-    try
-      · rcases ws with _ | ⟨w0, _ | ⟨wa, _ | ⟨wv, _ | _⟩⟩⟩ <;> simp at har
-        unfold HArrayPrimWp HArrayPrimWp.match_3 at hwp ⊢
-        red_wp hwp
-        cases ha : wa.toBV64? with
-        | none => rw [ha] at hwp; red_wp hwp; try cases hwp
-        | some arr => cases hv : wv.toBV64? with
-          | none => rw [ha, hv] at hwp; red_wp hwp; try cases hwp
-          | some v =>
-            rw [ha, hv] at hwp
-            dsimp only at hwp ⊢
-            rcases hwp with ⟨k, hk, a1, a2, hwf, a3, hif⟩
-            refine ⟨k, hk, a1, a2, hwf, a3, ?_⟩
-            by_cases hcap : (σ.objs[k]'hk).cap ≤ (σ.objs[k]'hk).fields.length ∧
-                arrMaxCap ≤ (σ.objs[k]'hk).cap
-            · rw [ite_eq_left hcap] at hif ⊢; exact hif
-            · rw [ite_eq_right hcap] at hif ⊢
-              exact ⟨hif.1, fun r st' ch' b1 b2 b3 b4 b5 b6 b7 b8 =>
-                ⟨congrArg Ty.bits hw64.symm, hif.2 r st' ch' b1 b2 b3 b4 b5 b6 b7 b8⟩⟩
-    try
-      · rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | _⟩⟩⟩⟩ <;> simp at har
-        unfold HArrayPrimWp HArrayPrimWp.match_3 at hwp ⊢
-        red_wp hwp
-        first
-        | (cases h1 : w1.toBV64? with
-          | none => rw [h1] at hwp; red_wp hwp; try cases hwp
-          | some _ => cases h2 : w2.toBV64? with
-            | none => rw [h1, h2] at hwp; red_wp hwp; try cases hwp
-            | some _ => cases h3 : w3.toBV64? with
-              | none => rw [h1, h2, h3] at hwp; red_wp hwp; try cases hwp
-              | some _ =>
-                rw [h1, h2, h3] at hwp
-                dsimp only at hwp ⊢
-                first
-                | (rcases hwp with ⟨o, hm, ha', hc, hwf, hpre, hk⟩
-                   exact ⟨o, hm, ha', hc, hwf, hpre, congrArg Ty.bits hw64.symm, hk⟩)
-                | (rcases hwp with ⟨o, hm, ha', hc, hwf, hk⟩
-                   exact ⟨o, hm, ha', hc, hwf, congrArg Ty.bits hw64.symm, hk⟩))
-        | exact ⟨hwp.1, hwp.1.trans (congrArg Ty.bits hw64.symm), hwp.2⟩
-        | (cases ha : w1.toBV64? with
-          | none => rw [ha] at hwp; red_wp hwp; try cases hwp
-          | some _ => cases hi : w2.toBV64? with
-            | none => rw [ha, hi] at hwp; red_wp hwp; try cases hwp
-            | some _ => cases hv : w3.toBV64? with
-              | none => rw [ha, hi, hv] at hwp; red_wp hwp; try cases hwp
-              | some _ =>
-                rw [ha, hi, hv] at hwp; dsimp only at hwp ⊢
-                exact hArraySetWp_retTy hw64 hwp)
-    try
-      · rcases ws with _ | ⟨w0, _ | ⟨wa, _ | ⟨wi, _ | ⟨wv, _ | ⟨w4, _ | _⟩⟩⟩⟩⟩ <;> simp at har
-        unfold HArrayPrimWp HArrayPrimWp.match_3 at hwp ⊢
-        red_wp hwp
-        cases ha : wa.toBV64? with
-        | none => rw [ha] at hwp; red_wp hwp; try cases hwp
-        | some _ => cases hi : wi.toBV64? with
-          | none => rw [ha, hi] at hwp; red_wp hwp; try cases hwp
-          | some _ => cases hv : wv.toBV64? with
-            | none => rw [ha, hi, hv] at hwp; red_wp hwp; try cases hwp
-            | some _ =>
-              rw [ha, hi, hv] at hwp; dsimp only at hwp ⊢
-              exact hArraySetWp_retTy hw64 hwp
+    exact ⟨hwp.1, fun p st' a1 a2 a3 a4 a5 =>
+      ⟨congrArg Ty.bits hw64.symm, hwp.2 p st' a1 a2 a3 a4 a5⟩⟩
+  by_cases h2 : op = "size"
+  · subst h2
+    rcases ws with _ | ⟨w0, _ | ⟨wa, _ | _⟩⟩ <;> try exact False.elim hwp
+    unfold isPhase1ArrayPrim at hp
+    exact hArrSize_retTy (beq_iff_eq.mp hp) hwp
+  by_cases h3 : op = "usize"
+  · subst h3
+    rcases ws with _ | ⟨w0, _ | ⟨wa, _ | _⟩⟩ <;> try exact False.elim hwp
+    unfold isPhase1ArrayPrim at hp
+    exact hArrSize_retTy (beq_iff_eq.mp hp) hwp
+  by_cases h4 : op = "mkEmpty"
+  · subst h4
+    rcases ws with _ | ⟨w0, _ | ⟨wa, _ | _⟩⟩ <;> try exact False.elim hwp
+    unfold isPhase1ArrayPrim at hp
+    exact hArrMkEmpty_retTy (beq_iff_eq.mp hp) hwp
+  by_cases h5 : op = "emptyWithCapacity"
+  · subst h5
+    rcases ws with _ | ⟨w0, _ | ⟨wa, _ | _⟩⟩ <;> try exact False.elim hwp
+    unfold isPhase1ArrayPrim at hp
+    exact hArrMkEmpty_retTy (beq_iff_eq.mp hp) hwp
+  by_cases h6 : op = "push"
+  · subst h6
+    rcases ws with _ | ⟨w0, _ | ⟨wa, _ | ⟨wv, _ | _⟩⟩⟩ <;> try exact False.elim hwp
+    unfold isPhase1ArrayPrim at hp
+    have hw64 : retTy.width = 64 := beq_iff_eq.mp hp
+    cases ha : wa.toBV64? with
+    | none => simp [ha] at hwp
+    | some arr => cases hv : wv.toBV64? with
+      | none => simp [ha, hv] at hwp
+      | some v =>
+        simp only [ha, hv] at hwp ⊢
+        rcases hwp with ⟨k, hk, a1, a2, hwf, a3, hif⟩
+        refine ⟨k, hk, a1, a2, hwf, a3, ?_⟩
+        by_cases hcap : (σ.objs[k]'hk).cap ≤ (σ.objs[k]'hk).fields.length ∧
+            arrMaxCap ≤ (σ.objs[k]'hk).cap
+        · rw [ite_eq_left hcap] at hif ⊢; exact hif
+        · rw [ite_eq_right hcap] at hif ⊢
+          exact ⟨hif.1, fun r st' ch' b1 b2 b3 b4 b5 b6 b7 b8 =>
+            ⟨congrArg Ty.bits hw64.symm, hif.2 r st' ch' b1 b2 b3 b4 b5 b6 b7 b8⟩⟩
+  by_cases h7 : op = "get!Internal"
+  · subst h7
+    rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | _⟩⟩⟩⟩ <;> try exact False.elim hwp
+    unfold isPhase1ArrayPrim at hp
+    have hw64 : retTy.width = 64 := beq_iff_eq.mp hp
+    cases h1' : w1.toBV64? with
+    | none => simp [h1'] at hwp
+    | some _ => cases h2' : w2.toBV64? with
+      | none => simp [h1', h2'] at hwp
+      | some _ => cases h3' : w3.toBV64? with
+        | none => simp [h1', h2', h3'] at hwp
+        | some _ =>
+          simp only [h1', h2', h3'] at hwp ⊢
+          rcases hwp with ⟨o, hm, ha', hc, hwf, hpre, hk⟩
+          exact ⟨o, hm, ha', hc, hwf, hpre, congrArg Ty.bits hw64.symm, hk⟩
+  by_cases h8 : op = "get!InternalBorrowed"
+  · subst h8
+    rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | _⟩⟩⟩⟩ <;> try exact False.elim hwp
+    unfold isPhase1ArrayPrim at hp
+    have hw64 : retTy.width = 64 := beq_iff_eq.mp hp
+    cases h1' : w1.toBV64? with
+    | none => simp [h1'] at hwp
+    | some _ => cases h2' : w2.toBV64? with
+      | none => simp [h1', h2'] at hwp
+      | some _ => cases h3' : w3.toBV64? with
+        | none => simp [h1', h2', h3'] at hwp
+        | some _ =>
+          simp only [h1', h2', h3'] at hwp ⊢
+          rcases hwp with ⟨o, hm, ha', hc, hwf, hk⟩
+          exact ⟨o, hm, ha', hc, hwf, congrArg Ty.bits hw64.symm, hk⟩
+  by_cases h9 : op = "propagateMark"
+  · subst h9
+    rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | _⟩⟩⟩⟩ <;> try exact False.elim hwp
+    unfold isPhase1ArrayPrim at hp
+    exact ⟨hwp.1, hwp.1.trans (congrArg Ty.bits (beq_iff_eq.mp hp).symm), hwp.2⟩
+  by_cases h10 : op = "set!"
+  · subst h10
+    rcases ws with _ | ⟨w0, _ | ⟨wa, _ | ⟨wi, _ | ⟨wv, _ | _⟩⟩⟩⟩ <;> try exact False.elim hwp
+    unfold isPhase1ArrayPrim at hp
+    cases ha : wa.toBV64? with
+    | none => simp [ha] at hwp
+    | some _ => cases hi : wi.toBV64? with
+      | none => simp [ha, hi] at hwp
+      | some _ => cases hv : wv.toBV64? with
+        | none => simp [ha, hi, hv] at hwp
+        | some _ =>
+          simp only [ha, hi, hv] at hwp ⊢
+          exact hArraySetWp_retTy (beq_iff_eq.mp hp) hwp
+  by_cases h11 : op = "set"
+  · subst h11
+    rcases ws with _ | ⟨w0, _ | ⟨wa, _ | ⟨wi, _ | ⟨wv, _ | ⟨w4, _ | _⟩⟩⟩⟩⟩
+      <;> try exact False.elim hwp
+    unfold isPhase1ArrayPrim at hp
+    cases ha : wa.toBV64? with
+    | none => simp [ha] at hwp
+    | some _ => cases hi : wi.toBV64? with
+      | none => simp [ha, hi] at hwp
+      | some _ => cases hv : wv.toBV64? with
+        | none => simp [ha, hi, hv] at hwp
+        | some _ =>
+          simp only [ha, hi, hv] at hwp ⊢
+          exact hArraySetWp_retTy (beq_iff_eq.mp hp) hwp
+  simp [h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11] at hwp
 
-private theorem uintWidth?_tags {ty : String} {w : Nat} (h : uintWidth? ty = some w) :
+public theorem uintWidth?_tags {ty : String} {w : Nat} (h : uintWidth? ty = some w) :
     ty = "UInt8" ∨ ty = "UInt16" ∨ ty = "UInt32" ∨ ty = "UInt64" ∨ ty = "USize" := by
   unfold uintWidth? uintWidth?.match_1 at h
   try dsimp only at h
@@ -1246,193 +1255,5 @@ private theorem uintWidth?_tags {ty : String} {w : Nat} (h : uintWidth? ty = som
     step (fun h _ => Or.inr (Or.inr (Or.inl h))) (fun _ =>
     step (fun h _ => Or.inr (Or.inr (Or.inr (Or.inl h)))) (fun _ =>
     step (fun h _ => Or.inr (Or.inr (Or.inr (Or.inr h)))) (fun _ h => by cases h)))))
-
-private theorem hPrim_uint_case {rt : BitVec 64} {name ty op : String} {ws : List Word}
-    {retTy : LcTy} {K : HPost} {X : HXPost} {σ : HState}
-    (hsp : splitDot name = [ty, op])
-    (hp : (match uintWidth? ty with
-      | some w => isPhase1UintPrim w op ws.length retTy
-      | none => false) = true)
-    (hwp : HPrim.wp rt name ws K X σ) :
-    HPrim.wp rt name ws (fun r σ' => r.1 = retTy.toTTy ∧ K r σ') X σ := by
-  cases hu : uintWidth? ty with
-  | none => rw [hu] at hp; cases hp
-  | some w =>
-    rcases uintWidth?_tags hu with rfl | rfl | rfl | rfl | rfl
-    all_goals
-      dsimp only [uintWidth?] at hu
-      cases hu
-      unfold HPrim.wp at hwp ⊢
-      rw [hsp] at hwp ⊢
-      dsimp only [uintWidth?] at hp hwp ⊢
-      exact hUintPrimWp_retTy hp hwp
-
-private theorem isPhase1Prim_split1_absurd {name p0 : String} {arity : Nat} {retTy : LcTy}
-    (hsp : splitDot name = [p0]) (hstr : p0 ≠ "String") (hg : p0 ≠ "getObjTagNat")
-    (h : isPhase1Prim name arity retTy = true) : False := by
-  unfold isPhase1Prim isPhase1Prim.match_3 at h
-  rw [hsp] at h
-  try dsimp only at h
-  revert h
-  repeat (
-    first
-    | exact fun h => False.elim (Bool.false_ne_true h)
-    | exact fun _ h => False.elim (Bool.false_ne_true h)
-    | refine dite_true_imp ?_ ?_
-    | (intro heq h; subst heq; try dsimp only at h
-       first | exact absurd rfl hg | exact absurd rfl hstr | cases h)
-    | intro _)
-
-private theorem isPhase1Prim_split2_none {name p0 p1 : String} {arity : Nat} {retTy : LcTy}
-    (hsp : splitDot name = [p0, p1])
-    (hstr : p0 ≠ "String") (hnat : p0 ≠ "Nat") (harr : p0 ≠ "Array") (hba : p0 ≠ "ByteArray")
-    (hu : uintWidth? p0 = none) (h : isPhase1Prim name arity retTy = true) : False := by
-  unfold isPhase1Prim isPhase1Prim.match_3 at h
-  rw [hsp] at h
-  dsimp only [isPhase1StringPrim._sparseCasesOn_1, isPhase1StringPrim._sparseCasesOn_2] at h
-  revert h
-  refine dite_true_imp (fun heq _ => absurd heq hnat) (fun _ => ?_)
-  refine dite_true_imp (fun heq _ => absurd heq harr) (fun _ => ?_)
-  refine dite_true_imp (fun heq _ => absurd heq hstr) (fun _ => ?_)
-  refine dite_true_imp (fun heq _ => absurd heq hba) (fun _ => ?_)
-  refine dite_true_imp (fun heq h => ?_) (fun _ => ?_)
-  · subst heq; try dsimp only at h; revert h
-    refine dite_true_imp (fun heq h => ?_) (fun _ h => ?_)
-    · subst heq; rw [hu] at h; try dsimp only at h; cases h
-    · rw [hu] at h; try dsimp only at h; cases h
-  · refine dite_true_imp (fun heq h => ?_) (fun _ h => ?_)
-    · subst heq; rw [hu] at h; try dsimp only at h; cases h
-    · rw [hu] at h; try dsimp only at h; cases h
-
-private theorem isPhase1Prim_split3_absurd {name p0 p1 p2 : String} {arity : Nat} {retTy : LcTy}
-    (hsp : splitDot name = [p0, p1, p2]) (hstr : p0 ≠ "String")
-    (hsys : ¬ (p0 = "System" ∧ p1 = "Platform" ∧ p2 = "getNumBits"))
-    (h : isPhase1Prim name arity retTy = true) : False := by
-  unfold isPhase1Prim isPhase1Prim.match_3 at h
-  rw [hsp] at h
-  dsimp only [isPhase1StringPrim._sparseCasesOn_1, isPhase1StringPrim._sparseCasesOn_2] at h
-  revert h
-  repeat (
-    first
-    | exact fun h => False.elim (Bool.false_ne_true h)
-    | exact fun _ h => False.elim (Bool.false_ne_true h)
-    | refine dite_true_imp ?_ ?_
-    | (intro heq h; subst heq; try dsimp only at h
-       first
-       | exact absurd rfl hstr
-       | exact absurd ⟨rfl, rfl, rfl⟩ hsys
-       | revert h)
-    | intro _)
-
-private theorem isPhase1Prim_split4_absurd {name p0 p1 p2 p3 : String} {rest : List String}
-    {arity : Nat} {retTy : LcTy} (hsp : splitDot name = p0 :: p1 :: p2 :: p3 :: rest)
-    (hstr : p0 ≠ "String") (h : isPhase1Prim name arity retTy = true) : False := by
-  unfold isPhase1Prim isPhase1Prim.match_3 at h
-  rw [hsp] at h
-  dsimp only [isPhase1StringPrim._sparseCasesOn_1, isPhase1StringPrim._sparseCasesOn_2] at h
-  revert h
-  repeat (
-    first
-    | exact fun h => False.elim (Bool.false_ne_true h)
-    | exact fun _ h => False.elim (Bool.false_ne_true h)
-    | refine dite_true_imp ?_ ?_
-    | (intro heq h; subst heq; try dsimp only at h
-       first
-       | exact absurd rfl hstr
-       | revert h)
-    | intro _)
-
-public theorem hPrim_wp_retTy {rt : BitVec 64} {name : String} {ws : List Word} {retTy : LcTy}
-    {K : HPost} {X : HXPost} {σ : HState}
-    (hp : isPhase1Prim name ws.length retTy = true)
-    (hwp : HPrim.wp rt name ws K X σ) :
-    HPrim.wp rt name ws (fun r σ' => r.1 = retTy.toTTy ∧ K r σ') X σ := by
-  by_cases hsplit : ∃ rest, splitDot name = "String" :: rest
-  · rcases hsplit with ⟨rest, hsp⟩
-    unfold isPhase1Prim at hp
-    unfold HPrim.wp at hwp ⊢
-    rw [hsp] at hp hwp ⊢
-    try dsimp only at hp hwp ⊢
-    exact hStringPrimWp_retTy hp hwp
-  · have hnoStr : ∀ rest, splitDot name ≠ "String" :: rest := fun rest h => hsplit ⟨rest, h⟩
-    cases hsp : splitDot name with
-    | nil =>
-      unfold isPhase1Prim at hp; rw [hsp] at hp; cases hp
-    | cons p0 rest =>
-      have hstr : p0 ≠ "String" := fun he => hnoStr rest (by rw [hsp, he])
-      rcases rest with _ | ⟨p1, rest2⟩
-      · by_cases hg : p0 = "getObjTagNat"
-        · subst hg
-          unfold isPhase1Prim isPhase1Prim.match_3 at hp
-          rw [hsp] at hp
-          dsimp only [isPhase1StringPrim._sparseCasesOn_1,
-            isPhase1StringPrim._sparseCasesOn_2] at hp
-          repeat (first | rw [dite_eq_left rfl] at hp | rw [dite_eq_right (by decide)] at hp)
-          unfold HPrim.wp HPrim.wp.match_5 at hwp ⊢
-          rw [hsp] at hwp ⊢
-          red_wp hwp
-          have hw64 : retTy.width = 64 := by
-            simp only [Bool.and_eq_true] at hp
-            exact beq_iff_eq.mp hp.2
-          rcases ws with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> try exact False.elim hwp
-          · dsimp only [Option.bind] at hwp ⊢
-            cases ha : a.toBV64? with
-            | none => rw [ha] at hwp; red_wp hwp; try cases hwp
-            | some x =>
-              rw [ha] at hwp
-              dsimp only at hwp ⊢
-              by_cases hsc : (x &&& 1#64) ≠ 0#64
-              · rw [ite_eq_left hsc] at hwp ⊢; exact ⟨congrArg Ty.bits hw64.symm, hwp⟩
-              · rw [ite_eq_right hsc] at hwp ⊢
-                rcases hwp with ⟨o, hm, ha', hwf, hk⟩
-                exact ⟨o, hm, ha', hwf, congrArg Ty.bits hw64.symm, hk⟩
-          · dsimp only [Option.bind] at hwp ⊢
-            cases hb : b.toBV64? with
-            | none => rw [hb] at hwp; red_wp hwp; try cases hwp
-            | some x =>
-              rw [hb] at hwp
-              dsimp only at hwp ⊢
-              by_cases hsc : (x &&& 1#64) ≠ 0#64
-              · rw [ite_eq_left hsc] at hwp ⊢; exact ⟨congrArg Ty.bits hw64.symm, hwp⟩
-              · rw [ite_eq_right hsc] at hwp ⊢
-                rcases hwp with ⟨o, hm, ha', hwf, hk⟩
-                exact ⟨o, hm, ha', hwf, congrArg Ty.bits hw64.symm, hk⟩
-        · exact False.elim (isPhase1Prim_split1_absurd hsp hstr hg hp)
-      · rcases rest2 with _ | ⟨p2, rest3⟩
-        · by_cases hnat : p0 = "Nat"
-          · subst hnat
-            unfold isPhase1Prim at hp; unfold HPrim.wp at hwp ⊢
-            rw [hsp] at hp hwp ⊢; try dsimp only at hp hwp ⊢
-            exact hNatPrimWp_retTy hp hwp
-          · by_cases harr : p0 = "Array"
-            · subst harr
-              unfold isPhase1Prim at hp; unfold HPrim.wp at hwp ⊢
-              rw [hsp] at hp hwp ⊢; try dsimp only at hp hwp ⊢
-              exact hArrayPrimWp_retTy hp hwp
-            · by_cases hba : p0 = "ByteArray"
-              · subst hba
-                unfold isPhase1Prim at hp; unfold HPrim.wp at hwp ⊢
-                rw [hsp] at hp hwp ⊢; try dsimp only at hp hwp ⊢
-                exact hByteArrayPrimWp_retTy hp hwp
-              · cases hu : uintWidth? p0 with
-                | none =>
-                  exact False.elim (isPhase1Prim_split2_none hsp hstr hnat harr hba hu hp)
-                | some w =>
-                  have hp' : (match uintWidth? p0 with
-                    | some w => isPhase1UintPrim w p1 ws.length retTy
-                    | none => false) = true := by
-                    rcases uintWidth?_tags hu with rfl | rfl | rfl | rfl | rfl
-                    all_goals
-                      unfold isPhase1Prim isPhase1Prim.match_3 at hp
-                      rw [hsp] at hp; dsimp only at hp; exact hp
-                  exact hPrim_uint_case hsp hp' hwp
-        · rcases rest3 with _ | ⟨p3, rest4⟩
-          · by_cases hsys : p0 = "System" ∧ p1 = "Platform" ∧ p2 = "getNumBits"
-            · rcases hsys with ⟨rfl, rfl, rfl⟩
-              unfold isPhase1Prim at hp; unfold HPrim.wp at hwp ⊢
-              rw [hsp] at hp hwp ⊢; try dsimp only at hp hwp ⊢
-              exact ⟨congrArg Ty.bits (beq_iff_eq.mp hp).symm, hwp⟩
-            · exact False.elim (isPhase1Prim_split3_absurd hsp hstr hsys hp)
-          · exact False.elim (isPhase1Prim_split4_absurd hsp hstr hp)
 
 end LeanQbe.T.LeanLCNF.Sem

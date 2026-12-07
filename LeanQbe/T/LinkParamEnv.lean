@@ -141,10 +141,6 @@ end RelOrder
 
 end ParamEnv
 
-/-- Two-slot monotonicity predicate for `op₂ : Γcall → Γtail → Env`. -/
-def Env.BiMono (op₂ : Env → Env → Env) : Prop :=
-  ∀ ⦃C₁ C₂ T₁ T₂ : Env⦄, Env.le C₁ C₂ → Env.le T₁ T₂ → Env.le (op₂ C₁ T₁) (op₂ C₂ T₂)
-
 /-- External-only callee environment offering declared externs of `M` from `Γext`. -/
 def Env.extStep (M : Module) (Γext : Env) : Env :=
   fun f as bs xs m Q X => (f, as, bs) ∈ M.externs.map Extern.sig ∧ Γext f as bs xs m Q X

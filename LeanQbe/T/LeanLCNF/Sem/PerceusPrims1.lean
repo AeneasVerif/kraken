@@ -1,6 +1,6 @@
 module
 
-public import LeanQbe.T.LeanLCNF.Sem.Perceus3
+public import LeanQbe.T.LeanLCNF.Sem.Perceus1
 
 /-!
 # Perceus Tier-P → Tier-H Soundness: Nat & UInt Primitive Simulations (`PerceusPrims1`)
@@ -15,6 +15,12 @@ namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF.Runtime.Ref
+open LeanQbe.T.LeanLCNF.Runtime.Spec
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
+open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 
 /-! ## 1. BitVec, String, `splitDot` & `HDecN` Helpers -/
 
@@ -27,10 +33,8 @@ public theorem natRep_of_small {n : Nat} (hn : n < 2 ^ 63) (objs : List LcnfObj)
   (natRep_small hn).mpr rfl
 
 public theorem boxNat_and1_eq_one (n : Nat) :
-    BitVec.ofNat 64 (2 * n + 1) &&& 1#64 = 1#64 := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_and, BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.and_one_is_mod]
-  simp
+    BitVec.ofNat 64 (2 * n + 1) &&& 1#64 = 1#64 :=
+  bv64_tagged_and1_of_nat n
 
 public theorem boxNat_pair_and1_ne_zero (a b : Nat) :
     (BitVec.ofNat 64 (2 * a + 1) &&& BitVec.ofNat 64 (2 * b + 1) &&& 1#64 == 0#64) = false := by
@@ -77,15 +81,7 @@ public theorem boxNat_add_eq {a b : Nat} (hs : a + b < 2 ^ 63) :
     let av := BitVec.ofNat 64 (2 * a + 1)
     let bv := BitVec.ofNat 64 (2 * b + 1)
     av - 1#64 + bv = BitVec.ofNat 64 (2 * (a + b) + 1) ∧ ¬(av - 1#64 + bv < bv) := by
-  intro av bv
-  have hav : av.toNat = 2 * a + 1 := by simp [av, BitVec.toNat_ofNat]
-  have hbv : bv.toNat = 2 * b + 1 := by simp [bv, BitVec.toNat_ofNat]
-  have hsub : (av - 1#64).toNat = 2 * a := by rw [BitVec.toNat_sub, hav]; simp; omega
-  have hadd : (av - 1#64 + bv).toNat = 2 * (a + b) + 1 := by
-    rw [BitVec.toNat_add, hsub, hbv, Nat.mod_eq_of_lt (by omega)]; omega
-  refine ⟨BitVec.eq_of_toNat_eq (by
-    rw [hadd, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]), ?_⟩
-  simp only [BitVec.lt_def, hadd, hbv]; omega
+  exact ⟨by bv_omega, by bv_omega⟩
 
 public theorem boxNat_sub_eq {a b : Nat} (ha : a < 2 ^ 63) (hb : b < 2 ^ 63) :
     let av := BitVec.ofNat 64 (2 * a + 1)
@@ -105,13 +101,7 @@ public theorem boxNat_sub_eq {a b : Nat} (ha : a < 2 ^ 63) (hb : b < 2 ^ 63) :
 
 public theorem boxNat_pred_sub_eq {av : Nat} (hav1 : 1 ≤ av) (hav63 : av < 2 ^ 63) :
     BitVec.ofNat 64 (2 * av + 1) - 2#64 = BitVec.ofNat 64 (2 * (av - 1) + 1) := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_sub_of_le (by
-    simp only [BitVec.le_def, BitVec.toNat_ofNat]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega)]
-  simp only [BitVec.toNat_ofNat]
-  rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  omega
+  bv_omega
 
 public theorem boxNat_shiftRight_eq (a b : Nat) (ha : a < 2 ^ 63) :
     (if b < 63 then BitVec.ofNat 64 (2 * a + 1) >>> (b + 1) <<< 1 ||| 1#64 else 1#64) =

@@ -14,11 +14,8 @@ import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1FlipHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Mem
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Ptrs
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Watch
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # FrameCalc WP Proof of `kitten_flip_literal` (`Proofs.Kitten.kitten_flip_literal`)
@@ -34,7 +31,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
 open Std.ExtHashMap
 open scoped LeanQbe.T.FC
-open LeanQbe.T LeanQbe.T.C0HeadStep
+open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Src.Kitten
@@ -194,7 +191,7 @@ public theorem kitten_flip_literal_full_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hMaxV
+      apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hMaxV
       dsimp only [kittenMaxVarsSpec]
       have hmv_eq : (BitVec.ofNat 64 (kittenMaxVars h.scratch_cap.toNat)).setWidth 32 = L.mv32 := by
         have := kittenLayout_mv32_toNat hL; have := (kittenMaxVars_bounds hscr_ge).2.1

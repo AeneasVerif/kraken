@@ -11,6 +11,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_forward_reconnect_irredundant`
@@ -35,6 +36,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Forward
 open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Src.Forward
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private noncomputable abbrev riHdr (h : FullHdr) (oom wlen wu ag ni nr : BitVec 64) : FullHdr :=
   (((((h.set_oom oom).set_wlen wlen).set_wusable wu).set_arena_garbage ag).set_num_irred
@@ -354,7 +356,7 @@ public theorem kissat_forward_reconnect_irredundant_wp_framed (Γ : Env) (F : Fw
                       have hnp_n : (np32.setWidth 64).toNat =
                           arenaNextOff ar h.arena_len.toNat p.toNat := by
                         dsimp only [np32]
-                        rw [Dense.bv32_setWidth64_toNat, hp32, bv32_ofNat_toNat (by omega)]
+                        rw [Common.bv32_setWidth64_toNat, hp32, bv32_ofNat_toNat (by omega)]
                       have hbase : RIPost F F_cur hp h vals ar0 R mp :=
                         ⟨oom, wlen, wu, ag, ni, nr, ar, wvec, wstk, wsort, hok, ha, hw, hnd, hrefs,
                           hsrch, hm⟩

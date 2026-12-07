@@ -713,10 +713,26 @@ def calcForbFbkMaskFast {C : Type} (hArr : Array (Home C))
   let (m1, ov1) := collectBkSlotMasks bkArr peers m0 ov0
   collectHomeSlotMasks hArr peers m1 ov1
 
-/-- Bitmask-backed `pickSlot` matching `Spill.pickSlotFast` over slots `< 64`. -/
+/-- Bitmask of `.w64` stack slots already homed to affinity partners of uncolored interfering
+neighbors of `x`, so spilling `x` does not steal a slot that an uncolored loop-phi update
+could coalesce into. -/
+def calcAvoidSlotMaskFast {C : Type} (x : Nat) (hArr : Array (Home C))
+    (affArr : Array (List (Nat × Nat))) (xI : List Nat) : UInt64 :=
+  xI.foldl (fun m z =>
+    match hArr.getD z .none with
+    | .none =>
+      (affArr.getD z []).foldl (fun m2 (u, _) =>
+        if Nat.beq u x then m2
+        else match hArr.getD u .none with
+          | .slot b .w64 => if b < 64 then m2 ||| ((1 : UInt64) <<< b.toUInt64) else m2
+          | _ => m2) m
+    | _ => m) 0
+
+/-- Bitmask-backed `pickSlot` matching `Spill.pickSlotFast` over slots `< 64`, avoiding slots
+desired by uncolored interfering neighbors when `avoidMask` is non-zero. -/
 def pickSlotMaskFast {C : Type} (affs : List (Nat × Nat)) (hArr : Array (Home C))
-    (bkArr : Array (Option (Nat × SlotWidth × Bool))) (xI peers : List Nat) (w : SlotWidth) :
-    Nat :=
+    (bkArr : Array (Option (Nat × SlotWidth × Bool))) (xI peers : List Nat) (w : SlotWidth)
+    (avoidMask : UInt64 := 0) : Nat :=
   let (mFs, ovFs) := calcForbFsMaskFast hArr bkArr xI peers
   let prefB := affs.foldl (fun (best : Option (Nat × Nat)) (y, wy) =>
     if let .slot b0 w0 := hArr.getD y .none then
@@ -726,7 +742,13 @@ def pickSlotMaskFast {C : Type} (affs : List (Nat × Nat)) (hArr : Array (Home C
         | none => some (b0, wy)
       else best
     else best) none
-  match prefB with | some (bp, _) => bp | none => firstFreeSlotMaskFast w.slots mFs ovFs
+  match prefB with
+  | some (bp, _) => bp
+  | none =>
+    let mTry := mFs ||| avoidMask
+    if w.slots == 1 && ovFs.isEmpty && avoidMask != 0 && mTry != 0xffffffffffffffff then
+      firstFreeSlotMaskFast 1 mTry []
+    else firstFreeSlotMaskFast w.slots mFs ovFs
 
 private def addAbiPairsArr (pa : Array Nat) (prs : List Nat) :
     List (Nat × Nat) → Array Nat × List Nat
@@ -742,23 +764,25 @@ private def addAbiMinPref (wCap div : Nat) (pa : Array Nat) (prs : List Nat) :
     let pa1 := if hr : r < pa.size then pa.set r (pa[r] + min wCap wy / div) else pa
     addAbiMinPref wCap div pa1 (r :: prs) rest
 
-private def addAff2PrefGo {C : Type} (x w : Nat) (hArr : Array (Home C))
-    (abiGArr : Array (List (Nat × Nat))) (pa : Array Nat) (prs : List Nat) :
-    List (Nat × Nat) → Array Nat × List Nat
+private def addAff2PrefGo {C : Type} (x : Nat) (inXI : Nat → Bool) (w : Nat)
+    (hArr : Array (Home C)) (abiGArr : Array (List (Nat × Nat)))
+    (pa : Array Nat) (prs : List Nat) : List (Nat × Nat) → Array Nat × List Nat
   | [] => (pa, prs)
   | (z, wz) :: rest =>
     if !Nat.beq z x then
       match hArr.getD z .none with
       | .gpr ru =>
         let pa1 := if hr : ru < pa.size then pa.set ru (pa[ru] + min w wz / 4) else pa
-        addAff2PrefGo x w hArr abiGArr pa1 (ru :: prs) rest
+        addAff2PrefGo x inXI w hArr abiGArr pa1 (ru :: prs) rest
       | .none =>
-        let (pa1, prs1) := addAbiMinPref (min w wz) 4 pa prs (abiGArr.getD z [])
-        addAff2PrefGo x w hArr abiGArr pa1 prs1 rest
-      | _ => addAff2PrefGo x w hArr abiGArr pa prs rest
-    else addAff2PrefGo x w hArr abiGArr pa prs rest
+        let abis := abiGArr.getD z []
+        let (pa1, prs1) := if abis.isEmpty || inXI z then (pa, prs)
+          else addAbiMinPref (min w wz) 4 pa prs abis
+        addAff2PrefGo x inXI w hArr abiGArr pa1 prs1 rest
+      | _ => addAff2PrefGo x inXI w hArr abiGArr pa prs rest
+    else addAff2PrefGo x inXI w hArr abiGArr pa prs rest
 
-private def addAffPrefGo {C : Type} (x : Nat) (hArr : Array (Home C))
+private def addAffPrefGo {C : Type} (x : Nat) (inXI : Nat → Bool) (hArr : Array (Home C))
     (abiGArr affArr : Array (List (Nat × Nat))) (pa : Array Nat) (prs : List Nat) :
     List (Nat × Nat) → Array Nat × List Nat
   | [] => (pa, prs)
@@ -766,15 +790,17 @@ private def addAffPrefGo {C : Type} (x : Nat) (hArr : Array (Home C))
     match hArr.getD y .none with
     | .gpr ry =>
       let pa1 := if hr : ry < pa.size then pa.set ry (pa[ry] + w) else pa
-      addAffPrefGo x hArr abiGArr affArr pa1 (ry :: prs) rest
+      addAffPrefGo x inXI hArr abiGArr affArr pa1 (ry :: prs) rest
     | .none =>
-      let abis := abiGArr.getD y []
-      let (pa1, prs1) := if abis.isEmpty then (pa, prs) else addAbiMinPref w 2 pa prs abis
-      let affs := affArr.getD y []
-      let (pa2, prs2) := if affs.isEmpty then (pa1, prs1)
-        else addAff2PrefGo x w hArr abiGArr pa1 prs1 affs
-      addAffPrefGo x hArr abiGArr affArr pa2 prs2 rest
-    | _ => addAffPrefGo x hArr abiGArr affArr pa prs rest
+      if inXI y then addAffPrefGo x inXI hArr abiGArr affArr pa prs rest
+      else
+        let abis := abiGArr.getD y []
+        let (pa1, prs1) := if abis.isEmpty then (pa, prs) else addAbiMinPref w 2 pa prs abis
+        let affs := affArr.getD y []
+        let (pa2, prs2) := if affs.isEmpty then (pa1, prs1)
+          else addAff2PrefGo x inXI w hArr abiGArr pa1 prs1 affs
+        addAffPrefGo x inXI hArr abiGArr affArr pa2 prs2 rest
+    | _ => addAffPrefGo x inXI hArr abiGArr affArr pa prs rest
 
 private def addAntiArrGo {C : Type} (hArr : Array (Home C)) (an : Array Nat) :
     List (Nat × Nat) → Array Nat
@@ -835,10 +861,14 @@ private def addAvoidInterfGo {C : Type} (x : Nat) (hArr : Array (Home C))
 
 /-- Pre-weighted GPR register preference accumulator + touched registers (zero tuple boxing). -/
 def calcPrefFast {C : Type} (numG x : Nat) (hArr : Array (Home C))
-    (abiGArr affArr : Array (List (Nat × Nat))) : Array Nat × List Nat :=
+    (abiGArr affArr : Array (List (Nat × Nat))) (xI : List Nat := []) : Array Nat × List Nat :=
   let abiX := abiGArr.getD x []
   let (pa, prs) := addAbiPairsArr (Array.replicate numG 0) (abiX.map Prod.fst) abiX
-  addAffPrefGo x hArr abiGArr affArr pa prs (affArr.getD x [])
+  let inXI : Nat → Bool :=
+    if xI.isEmpty then fun _ => false
+    else if xI.length ≤ 8 then (natMem · xI)
+    else let s := hashSetOfList xI; s.contains
+  addAffPrefGo x inXI hArr abiGArr affArr pa prs (affArr.getD x [])
 
 /-- True iff `interfMult[x]` has a `.none` (`hasAffOrAbi`) or hinted `.slot` neighbor. -/
 def hasActiveAvoidFast {C : Type} (hArr : Array (Home C))
@@ -868,9 +898,10 @@ def calcScoresFast {C : Type} (numG x : Nat) (backEdgeCoal : Bool) (hArr : Array
     (abiGArr affArr antiArr : Array (List (Nat × Nat)))
     (interfMult : Array (List (Nat × Nat))) (hasAffOrAbi : Array Bool)
     (useJumps : Bool := false) (varAnti : Array (List AntiVarJump) := #[])
-    (aSum pSum : Array Nat := #[]) :
+    (aSum pSum : Array Nat := #[]) (xI : List Nat := [])
+    (affAvoidArr : Array (List (Nat × Nat)) := affArr) :
     Array Nat × List Nat × Array Nat × Array Nat :=
-  let (pa, prs) := calcPrefFast numG x hArr abiGArr affArr
+  let (pa, prs) := calcPrefFast numG x hArr abiGArr affArr xI
   let (an, av0) :=
     if useJumps then
       let uE := varAnti.getD x []
@@ -888,7 +919,8 @@ def calcScoresFast {C : Type} (numG x : Nat) (backEdgeCoal : Bool) (hArr : Array
       else
         let an1 := addAntiArrGo hArr (Array.replicate numG 0) antiX
         (an1, if backEdgeCoal then Array.replicate numG 0 else an1.map id)
-  let av := addAvoidInterfGo x hArr hintArr abiGArr affArr hasAffOrAbi av0 (interfMult.getD x [])
+  let av := addAvoidInterfGo x hArr hintArr abiGArr affAvoidArr hasAffOrAbi av0
+    (interfMult.getD x [])
   (pa, prs, an, av)
 
 /-- Simple direct preference + anti-affinity score arrays for `refineColorsArr`. -/
@@ -1255,6 +1287,275 @@ def countPlocGprsArr {I : Isa} (banksArr : Array Bank) (homeArr : Array (Home I.
     | .flag _ | .gpr _ | .vec _ => n
     | .slot _ .w64 => if useSlot p then n else n + 1
     | _ => if (banksArr.getD p .gpr).isVec then n else n + 1) 0
+
+structure FastEmitOut (I : Isa) where
+  destArr : Array (Option I.Loc)
+  entArr : Array (Option (Entry I.Reg I.VReg I.Cond))
+  preArr : Array (Option (PreStep I.Reg I.VReg I.Cond))
+  variantArr : Array (Option VariantHint)
+  usedCs : List Nat
+  finalSlots : Nat
+  regInA : Array (List (Nat × Nat × Bool))
+  evInA : Array (List Nat)
+  lpA : Array (List (Nat × Nat))
+
+/-- One pass of cross-class (`caller ↔ usedCs`) iterative GPR recoloring, preserving `gPb`
+pressure budgets, `usedCs`, `zextPeers`, and `armEv`/`forceEv` invariants. -/
+def refinePassArrCore {I : Isa} (c : Ctx I) (order : List (Nat × Nat))
+    (interf gVpArr gCpArr : Array (List Nat)) (affArr antiArr abiGArr : Array (List (Nat × Nat)))
+    (zextArr armEvArr : Array (List Nat)) (crossArr : Array Bool)
+    (bkArr : Array (Option (Nat × SlotWidth × Bool))) (forceArr : Array Bool)
+    (usedCs : List Nat) (armShareFn : Nat → Nat → Bool)
+    (useJumps : Bool) (numG : Nat) (varAnti : Array (List AntiVarJump))
+    (st0 : Array (Home I.Cond) × Array Nat × Array Nat × Array Nat) :
+    Array (Home I.Cond) × Array Nat × Array Nat × Array Nat :=
+  let emptyAv : Array Nat := Array.replicate numG 0
+  let stepOne (st : Array (Home I.Cond) × Array Nat × Array Nat × Array Nat) (x : Nat) :
+      Array (Home I.Cond) × Array Nat × Array Nat × Array Nat :=
+    let (hArr, aS, pS, gPb) := st
+    let noAnti := if useJumps then (varAnti.getD x []).isEmpty else (antiArr.getD x []).isEmpty
+    if !(armEvArr.getD x []).isEmpty || forceArr.getD x false then (hArr, aS, pS, gPb)
+    else if (abiGArr.getD x []).isEmpty && (affArr.getD x []).isEmpty && noAnti then
+      (hArr, aS, pS, gPb)
+    else match hArr.getD x .none with
+      | .gpr rx =>
+        let isCaller := Nat.blt rx c.nGpr
+        let xI := interf.getD x []
+        let peers := zextArr.getD x []
+        let isX := crossArr.getD x false
+        let xSplit := isX || (bkArr.getD x none).isSome
+        let canCsToCaller :=
+          !isCaller && !xSplit && peers.isEmpty && !gPb.isEmpty &&
+            (gVpArr.getD x []).all (fun pid => Nat.ble 1 (gPb.getD pid 0)) &&
+            (gCpArr.getD x []).all (fun pid => Nat.ble 1 (gPb.getD pid 0))
+        let cands0 :=
+          if isCaller then (if !xSplit then c.gAlloc ++ usedCs else c.gAlloc)
+          else (if canCsToCaller then usedCs ++ c.gAlloc else usedCs)
+        let rec collectForb (fb : UInt64) : List Nat → UInt64
+          | [] => fb
+          | y :: rest =>
+            let fb' := match hArr.getD y .none with
+              | .gpr ry =>
+                if !hasBit fb ry && ((armEvArr.getD y []).isEmpty || !armShareFn y x) then
+                  fb ||| regBit ry
+                else fb
+              | _ => fb
+            collectForb fb' rest
+        let forb0 : UInt64 := collectForb 0 xI
+        let forb : UInt64 :=
+          if !isCaller || peers.isEmpty then forb0
+          else peers.foldl (fun fb z =>
+            match hArr.getD z .none with
+            | .gpr rz =>
+              if (xSplit || (bkArr.getD z none).isSome || crossArr.getD z false) &&
+                  Nat.ble (rz + 1) c.nGpr then
+                fb ||| regBit rz
+              else fb
+            | _ => fb) forb0
+        let cands := cands0.filter fun r => !Nat.beq r rx && !hasBit forb r
+        if cands.isEmpty then (hArr, aS, pS, gPb)
+        else
+          let (prefArr, antiArr') :=
+            calcRefineScoresFast numG x hArr abiGArr affArr antiArr useJumps varAnti aS pS
+          match bestRegNetArr prefArr antiArr' emptyAv (rx :: cands) with
+          | some r =>
+            if Nat.beq r rx then (hArr, aS, pS, gPb)
+            else
+              let pNew := prefArr.getD r 0; let anNew := antiArr'.getD r 0
+              let pOld := prefArr.getD rx 0; let anOld := antiArr'.getD rx 0
+              let better := Nat.ble (pOld + anNew + 1) (pNew + anOld) ||
+                (Nat.beq (pNew + anOld) (pOld + anNew) && Nat.ble (anNew + 1) anOld)
+              if better then
+                let h1 := hArr.set! x (.gpr r)
+                let rCaller := Nat.blt r c.nGpr
+                let gPb1 :=
+                  if gPb.isEmpty || isCaller == rCaller then gPb
+                  else if isCaller && !rCaller then
+                    if peers.isEmpty then
+                      incPtsArr (gCpArr.getD x []) (incPtsArr (gVpArr.getD x []) gPb)
+                    else gPb
+                  else
+                    decPtsArr (gCpArr.getD x []) (decPtsArr (gVpArr.getD x []) gPb)
+                if useJumps then
+                  let xE := varAnti.getD x []
+                  let (a1, p1) := if xE.isEmpty then (aS, pS)
+                    else moveAntiHome numG xE rx r aS pS
+                  (h1, a1, p1, gPb1)
+                else (h1, aS, pS, gPb1)
+              else (hArr, aS, pS, gPb)
+          | none => (hArr, aS, pS, gPb)
+      | _ => (hArr, aS, pS, gPb)
+  order.foldl (fun s (_, x) => stepOne s x) st0
+
+/-- Cluster recoloring pass: moves small same-color affinity components `{x, z, ...}` together
+from `rx -> ry` to break multi-node local minima (e.g., `{p, p_fast}` in caller-saved `rx` while
+call-crossing `p_slow` is pinned in `ry ∈ usedCs`). -/
+def clusterColorsArrCore {I : Isa} (c : Ctx I) (order : List (Nat × Nat))
+    (interf gVpArr gCpArr : Array (List Nat)) (affArr antiArr abiGArr : Array (List (Nat × Nat)))
+    (zextArr armEvArr : Array (List Nat)) (crossArr : Array Bool)
+    (bkArr : Array (Option (Nat × SlotWidth × Bool))) (forceArr : Array Bool)
+    (usedCs : List Nat) (armShareFn : Nat → Nat → Bool)
+    (useJumps : Bool) (numG : Nat) (varAnti : Array (List AntiVarJump))
+    (st0 : Array (Home I.Cond) × Array Nat × Array Nat × Array Nat) :
+    Array (Home I.Cond) × Array Nat × Array Nat × Array Nat :=
+  let canClusterMove (z : Nat) : Bool :=
+    (armEvArr.getD z []).isEmpty && !forceArr.getD z false && (zextArr.getD z []).isEmpty &&
+      !crossArr.getD z false && (bkArr.getD z none).isNone
+  let stepCluster (st : Array (Home I.Cond) × Array Nat × Array Nat × Array Nat) (x : Nat) :
+      Array (Home I.Cond) × Array Nat × Array Nat × Array Nat :=
+    let (hArr, aS, pS, gPb) := st
+    if !canClusterMove x then st
+    else match hArr.getD x .none with
+      | .gpr rx =>
+        let sameNbs := dedup ((affArr.getD x []).filterMap fun (z, _) =>
+          if !Nat.beq z x && canClusterMove z then
+            match hArr.getD z .none with
+            | .gpr rz => if Nat.beq rz rx then some z else none
+            | _ => none
+          else none)
+        if sameNbs.isEmpty || Nat.blt 6 sameNbs.length then st
+        else
+          let grp := x :: sameNbs
+          let candRegs := dedup (grp.flatMap fun z =>
+            (affArr.getD z []).filterMap fun (y, _) =>
+              match hArr.getD y .none with
+              | .gpr ry =>
+                if !Nat.beq ry rx && (Nat.blt ry c.nGpr || natMem ry usedCs) then some ry else none
+              | _ => none)
+          if candRegs.isEmpty then st
+          else
+            let isCaller := Nat.blt rx c.nGpr
+            let scoreGrp (h : Array (Home I.Cond)) (aQ pQ : Array Nat) : Nat × Nat :=
+              grp.foldl (fun (sp, sa) z =>
+                match h.getD z .none with
+                | .gpr rz =>
+                  let (pa, an) := calcRefineScoresFast numG z h abiGArr affArr antiArr
+                    useJumps varAnti aQ pQ
+                  (sp + pa.getD rz 0, sa + an.getD rz 0)
+                | _ => (sp, sa)) (0, 0)
+            let (pOld, anOld) := scoreGrp hArr aS pS
+            let tryTarget (best : Option (Nat × Nat × Nat × Array (Home I.Cond) × Array Nat ×
+                Array Nat × Array Nat)) (ry : Nat) :=
+              let rCaller := Nat.blt ry c.nGpr
+              let gPbNext? : Option (Array Nat) :=
+                if gPb.isEmpty || isCaller == rCaller then some gPb
+                else if isCaller && !rCaller then
+                  some (grp.foldl (fun gp z =>
+                    incPtsArr (gCpArr.getD z []) (incPtsArr (gVpArr.getD z []) gp)) gPb)
+                else
+                  let (ok, gp') := grp.foldl (fun (ok, gp) z =>
+                    if !ok then (false, gp)
+                    else
+                      let ps1 := gVpArr.getD z []; let ps2 := gCpArr.getD z []
+                      if ps1.all (fun pid => Nat.ble 1 (gp.getD pid 0)) &&
+                          ps2.all (fun pid => Nat.ble 1 (gp.getD pid 0)) then
+                        (true, decPtsArr ps2 (decPtsArr ps1 gp))
+                      else (false, gp)) (true, gPb)
+                  if ok then some gp' else none
+              match gPbNext? with
+              | none => best
+              | some gPbN =>
+                let freeOk := grp.all fun z =>
+                  (interf.getD z []).all fun y =>
+                    match hArr.getD y .none with
+                    | .gpr r' => !Nat.beq r' ry ||
+                        (!(armEvArr.getD y []).isEmpty && armShareFn y z)
+                    | _ => true
+                if !freeOk then best
+                else
+                  let (hN, aN, pN) := grp.foldl (fun (h, aQ, pQ) z =>
+                    let h1 := h.set! z (.gpr ry)
+                    if useJumps then
+                      let zE := varAnti.getD z []
+                      let (a1, p1) := if zE.isEmpty then (aQ, pQ)
+                        else moveAntiHome numG zE rx ry aQ pQ
+                      (h1, a1, p1)
+                    else (h1, aQ, pQ)) (hArr, aS, pS)
+                  let (pNew, anNew) := scoreGrp hN aN pN
+                  let lhs := pNew + anOld; let rhs := pOld + anNew
+                  let ok := Nat.ble (rhs + 1) lhs ||
+                    (Nat.beq lhs rhs && Nat.ble (anNew + 1) anOld)
+                  if !ok then best
+                  else
+                    let gain := lhs - rhs; let anDrop := anOld - anNew
+                    match best with
+                    | none => some (gain, anDrop, ry, hN, aN, pN, gPbN)
+                    | some (bg, ba, _, _, _, _, _) =>
+                      if Nat.blt bg gain || (Nat.beq gain bg && Nat.blt ba anDrop) then
+                        some (gain, anDrop, ry, hN, aN, pN, gPbN)
+                      else best
+            match candRegs.foldl tryTarget none with
+            | some (_, _, _, hN, aN, pN, gPbN) => (hN, aN, pN, gPbN)
+            | none => st
+      | _ => st
+  order.foldl (fun s (_, x) => stepCluster s x) st0
+
+/-- Drop impossible coalescing affinity edges `(x, y)` where `x` and `y` interfere (`O(E)`). -/
+def pruneInterfAff (nv : Nat) (interf : Array (List Nat))
+    (affArr0 : Array (List (Nat × Nat))) : Array (List (Nat × Nat)) := Id.run do
+  let mut stamp : Array Nat := Array.replicate nv 0
+  let mut out : Array (List (Nat × Nat)) := Array.mkEmpty nv
+  for x in [0:nv] do
+    let affs := affArr0.getD x []
+    if affs.isEmpty then
+      out := out.push []
+    else
+      let xI := interf.getD x []
+      if xI.isEmpty then
+        out := out.push affs
+      else
+        let tag := x + 1
+        for y in xI do
+          if hy : y < stamp.size then stamp := stamp.set y tag
+        out := out.push (affs.filter fun (u, _) =>
+          if hu : u < stamp.size then stamp[u] != tag else true)
+  out
+
+/-- Mark all variable IDs in `xs` as `true` in `arr`. -/
+def markVarsBool (xs : List Nat) (arr : Array Bool) : Array Bool :=
+  if arr.isEmpty then arr
+  else xs.foldl (fun a x => if hx : x < a.size then a.set x true else a) arr
+
+/-- Coalesce pure jump-forwarding block parameters (`isBp && !opUse[x]`, zero non-jump reads)
+from `.gpr` into an interference-free `.slot s0 .w64` when all colored affinity partners reside in
+stack slots, eliminating redundant outer-header slot->GPR->slot reload/store round-trips. -/
+def coalescePassThroughSlotBPs {C : Type} (nv : Nat) (isBPArr opUseArr : Array Bool)
+    (interf zextArr armEvArr : Array (List Nat))
+    (affArr abiGArr : Array (List (Nat × Nat)))
+    (bkArr : Array (Option (Nat × SlotWidth × Bool))) (forceEv : Trie (List Nat))
+    (hArr0 : Array (Home C)) (nslots0 : Nat) : Array (Home C) × Nat :=
+  if opUseArr.isEmpty then (hArr0, nslots0)
+  else
+    let forceArr := markForceArr nv forceEv
+    let pass (st : Array (Home C) × Nat) : Array (Home C) × Nat := Id.run do
+      let (mutH, mutNs) := st
+      let mut hArr := mutH
+      let mut ns := mutNs
+      for x in [0:nv] do
+        if isBPArr.getD x false && !opUseArr.getD x false && !forceArr.getD x false &&
+            (bkArr.getD x none).isNone && (armEvArr.getD x []).isEmpty &&
+            (zextArr.getD x []).isEmpty && (abiGArr.getD x []).isEmpty then
+          if let .gpr _ := hArr.getD x .none then
+            let xs := affArr.getD x []
+            let hasGprAff := xs.any fun (y, wy) =>
+              Nat.blt 0 wy && match hArr.getD y .none with | .gpr _ => true | _ => false
+            if !hasGprAff then
+              let xI := interf.getD x []
+              let (mFs, ovFs) := calcForbFsMaskFast hArr bkArr xI []
+              let mut slotWMap : Std.HashMap Nat Nat := {}
+              for (y, wy) in xs do
+                if let .slot s0 .w64 := hArr.getD y .none then
+                  if Nat.blt 0 wy && slotRangeFreeMask s0 1 mFs ovFs then
+                    slotWMap := slotWMap.insert s0 (slotWMap.getD s0 0 + wy)
+              let best := slotWMap.fold (fun (b : Option (Nat × Nat)) s0 w0 =>
+                match b with
+                | some (_, bw) => if Nat.blt bw w0 then some (s0, w0) else b
+                | none => some (s0, w0)) none
+              if let some (s0, _) := best then
+                hArr := hArr.set! x (.slot s0 .w64)
+                ns := max ns (s0 + 1)
+      (hArr, ns)
+    pass (pass (hArr0, nslots0))
 
 end Spill
 end LeanQbe.T

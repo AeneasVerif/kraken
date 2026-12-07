@@ -1,6 +1,6 @@
 module
 
-public import LeanQbe.T.SpillFast
+public import LeanQbe.T.SpillCoalesce
 
 /-!
 # `Base + ConstDisp` Rematerialization Oracle (`SpillRemat`, untrusted)
@@ -19,7 +19,7 @@ public section
 namespace LeanQbe.T
 namespace Spill
 
-open Live Rega SpillFlags
+open Live Rega
 
 def mapRematVars (rematRoot : Trie Nat) (xs : List Nat) : List Nat :=
   dedup (xs.map fun x => rematRoot.getD x x)
@@ -35,11 +35,42 @@ def remat1InsnOk (I : Isa) (disp : BitVec 64) : Bool :=
     (rematAddImm64 I r0 r0 disp).map (fun c => Nat.beq c.length 1) == some true
   | [] => false
 
+/-- `true` when `I` lowers both scalar `load ty` and `store ty` at `.baseDisp r0 disp` in at most
+`maxInsns` flag-preserving instructions (`1` = `I.supportsAddrDisp`, `2` = 1-insn scratch-offset
+indexed `[rb, x16]` on AArch64). -/
+def rematAddrDispOk (I : Isa) (ty : Ty) (disp : BitVec 64) (maxInsns : Nat := 1) : Bool :=
+  I.supportsAddrDisp ty disp ||
+  (Nat.ble 2 maxInsns && Nat.ble 2 I.frame.scratch.length &&
+    match I.frame.allocatable with
+    | r0 :: _ =>
+      let d64 := Int64.ofBitVec disp
+      let immStoreOk := match ty with
+        | .bits 64 =>
+          match I.gpr.store (.bits 64) (.imm 0x100000000#64) (.baseDisp r0 d64) with
+          | some (_, flI) => flI == FlagMask.none
+          | none => false
+        | _ => true
+      immStoreOk &&
+      match I.gpr.load ty r0 (.baseDisp r0 d64), I.gpr.store ty (.gpr r0) (.baseDisp r0 d64) with
+      | some (cl, flL), some (cs, flS) =>
+        flL == FlagMask.none && flS == FlagMask.none &&
+        Nat.ble cl.length maxInsns && Nat.ble cs.length maxInsns
+      | _, _ => false
+    | [] => false)
+
+def rematAnyAddrDisp2Ok (I : Isa) (disp : BitVec 64) : Bool :=
+  rematAddrDispOk I (.bits 64) disp 2 ||
+  rematAddrDispOk I (.bits 32) disp 2 ||
+  rematAddrDispOk I (.bits 16) disp 2 ||
+  rematAddrDispOk I (.bits 8) disp 2 ||
+  rematAddrDispOk I .bool disp 2
+
 structure RematDef where
   x : Nat
   ip : Nat
   base : Nat
   disp : BitVec 64
+  is1Insn : Bool := true
 
 structure RematUse where
   ip : Nat
@@ -49,6 +80,7 @@ structure RematUse where
   isAdd64 : Bool
   isDirect : Bool
   isSlotOpOk : Bool
+  isInPlaceGprOp : Bool := false
   isTerm : Bool
   isAddr : Bool
   addrTy? : Option Ty
@@ -57,6 +89,7 @@ structure RematScan where
   cands : List RematDef := []
   uses : Trie (List RematUse) := .empty
   bad : Trie Bool := .empty
+  addrOnlyDisp : Trie (BitVec 64) := .empty
 
 def addRematUse (u : Nat) (ru : RematUse) (st : RematScan) : RematScan :=
   { st with uses := st.uses.insert u (ru :: st.uses.getD u []) }
@@ -77,6 +110,18 @@ def opIsAdd64VV {ts : List Ty} (op : Op VNat ts) : Bool :=
   | .add (.bits 64), (.var _, .var _, ()) => true
   | _, _ => false
 
+def opIsInPlaceGprOp {ts : List Ty} (op : Op VNat ts) : Bool :=
+  let { sig := _, code, args } := op
+  match code, args with
+  | .add (.bits _), (.var _, .var _, ())
+  | .sub (.bits _), (.var _, .var _, ())
+  | .and (.bits _), (.var _, .var _, ())
+  | .or  (.bits _), (.var _, .var _, ())
+  | .xor (.bits _), (.var _, .var _, ())
+  | .cmp _ (.bits _) .bool _, (.var _, .var _, ()) => true
+  | .mul (.bits n), (.var _, .var _, ()) => Nat.beq n 32 || Nat.beq n 64
+  | _, _ => false
+
 def opRematSlotOk (I : Isa) {ts : List Ty} (op : Op VNat ts) : Bool :=
   let { sig := _, code, args } := op
   match I.frame.allocatable.head?, code, args with
@@ -85,6 +130,14 @@ def opRematSlotOk (I : Isa) {ts : List Ty} (op : Op VNat ts) : Bool :=
     (I.gpr.cmpMem co 64 (.baseDisp I.frame.sp 0) (.gpr r0) (.gpr r0)).isSome &&
     (I.gpr.cmpMem co.swap 64 (.baseDisp I.frame.sp 0) (.gpr r0) (.gpr r0)).isSome
   | _, _, _ => false
+
+private def markNonAddrIfAddrOnly (u : Nat) (st : RematScan) : RematScan :=
+  if (st.addrOnlyDisp.find? u).isSome then markRematBad [u] st else st
+
+private def checkAddrOnlyUse (I : Isa) (u : Nat) (t : Ty) (st : RematScan) : RematScan :=
+  match st.addrOnlyDisp.find? u with
+  | some d => if rematAddrDispOk I t d 2 then st else markRematBad [u] st
+  | none => st
 
 mutual
 def scanRematTree (I : Isa) (elideIps : Trie Bool) (addrDeps rmwDeps : Trie (List Nat))
@@ -98,7 +151,11 @@ def scanRematTree (I : Isa) (elideIps : Trie Bool) (addrDeps rmwDeps : Trie (Lis
       let st0 := match ts, df? with
         | [.bits 64], some (.addImm64 base disp) =>
           if remat1InsnOk I disp then
-            { st with cands := ⟨nv0, ip, base, disp⟩ :: st.cands }
+            { st with cands := ⟨nv0, ip, base, disp, true⟩ :: st.cands }
+          else if rematAnyAddrDisp2Ok I disp then
+            { st with
+              cands := ⟨nv0, ip, base, disp, false⟩ :: st.cands
+              addrOnlyDisp := st.addrOnlyDisp.insert nv0 disp }
           else st
         | _, _ => st
       let st1 :=
@@ -116,10 +173,13 @@ def scanRematTree (I : Isa) (elideIps : Trie Bool) (addrDeps rmwDeps : Trie (Lis
             let isCmpEq := opIsCmpEqImm64 op
             let isAdd := opIsAdd64VV op
             let isSlOk := opRematSlotOk I op
+            let isIpOk := opIsInPlaceGprOp op
             vs.foldl (fun s u =>
               let oth := vs.filter (!Nat.beq · u)
+              let s1 := markNonAddrIfAddrOnly u s
               addRematUse u
-                ⟨ip, some nv0, oth, isCmpEq, isAdd, isDir, isSlOk, false, false, none⟩ s) st0
+                ⟨ip, some nv0, oth, isCmpEq, isAdd, isDir, isSlOk, isIpOk, false, false, none⟩
+                s1) st0
       scanRematTree I elideIps addrDeps rmwDeps defs1 st1 k
   | .load _ ip _ t a k =>
     let st1 :=
@@ -127,7 +187,8 @@ def scanRematTree (I : Isa) (elideIps : Trie Bool) (addrDeps rmwDeps : Trie (Lis
         markRematBad (addrDeps.getD ip (argVarIds a)) st
       else match a with
         | .var u =>
-          addRematUse u ⟨ip, none, [], false, false, false, false, false, true, some t⟩ st
+          let s1 := checkAddrOnlyUse I u t st
+          addRematUse u ⟨ip, none, [], false, false, false, false, false, false, true, some t⟩ s1
         | .imm _ => st
     scanRematTree I elideIps addrDeps rmwDeps defs st1 k
   | .store _ ip t v a k =>
@@ -137,12 +198,14 @@ def scanRematTree (I : Isa) (elideIps : Trie Bool) (addrDeps rmwDeps : Trie (Lis
         markRematBad (storeVarIds addrDeps rmwDeps ip v a) st0
       else match a with
         | .var u =>
-          addRematUse u ⟨ip, none, [], false, false, false, false, false, true, some t⟩ st0
+          let s1 := checkAddrOnlyUse I u t st0
+          addRematUse u ⟨ip, none, [], false, false, false, false, false, false, true, some t⟩ s1
         | .imm _ => st0
     scanRematTree I elideIps addrDeps rmwDeps defs st1 k
   | .call _ ip _ _ _ _ args k =>
     let st1 := (dedup (tupVarIds args)).foldl (fun s u =>
-      addRematUse u ⟨ip, none, [], false, false, false, false, true, false, none⟩ s) st
+      let s1 := markNonAddrIfAddrOnly u s
+      addRematUse u ⟨ip, none, [], false, false, false, false, false, true, false, none⟩ s1) st
     scanRematTree I elideIps addrDeps rmwDeps defs st1 k
   | .jnz _ _ cx _ t e =>
     let st1 := scanRematTree I elideIps addrDeps rmwDeps defs (markRematBad [cx] st) t
@@ -150,7 +213,8 @@ def scanRematTree (I : Isa) (elideIps : Trie Bool) (addrDeps rmwDeps : Trie (Lis
   | .skip _ _ k => scanRematTree I elideIps addrDeps rmwDeps defs st k
   | .jump _ ip _ _ args | .ret _ ip _ args | .exit _ ip _ _ args =>
     (dedup (tupVarIds args)).foldl (fun s u =>
-      addRematUse u ⟨ip, none, [], false, false, false, false, true, false, none⟩ s) st
+      let s1 := markNonAddrIfAddrOnly u s
+      addRematUse u ⟨ip, none, [], false, false, false, false, false, true, false, none⟩ s1) st
   | .stop _ => st
   | .group _ bs k =>
     scanRematTree I elideIps addrDeps rmwDeps defs
@@ -169,10 +233,6 @@ def fillLiveRemat (lTrie : Trie (List Nat)) (addrDeps rmwDeps : Trie (List Nat))
   let (lv, _, t') := fillLiveAux lTrie addrDeps rmwDeps (mapRematVars rematRoot) t
   (lv, t')
 
-def fillLiveRematB (lTrie : Trie (List Nat)) (addrDeps rmwDeps : Trie (List Nat))
-    (rematRoot : Trie Nat) (bs : TreeBlocks) : TreeBlocks :=
-  fillLiveAuxB lTrie addrDeps rmwDeps (mapRematVars rematRoot) bs
-
 def liveLabelsRemat (bs0 : List (Nat × List (Nat × Ty) × Tree))
     (addrDeps rmwDeps : Trie (List Nat)) (rematRoot : Trie Nat) : Trie (List Nat) :=
   liveLabelsWith bs0 addrDeps rmwDeps (mapRematVars rematRoot)
@@ -183,17 +243,40 @@ def isGprHome {C : Type} (hT : Trie (Home C)) (x : Nat) : Bool :=
 def isSlotHomeT {C : Type} (hT : Trie (Home C)) (x : Nat) : Bool :=
   match hT.getD x .none with | .slot _ _ => true | _ => false
 
+private def rematBkExtraCost (I : Isa) (cd : RematDef) (us : List RematUse) : Nat :=
+  us.foldl (fun acc u =>
+    if u.isAddr then
+      match u.addrTy? with
+      | some ty =>
+        if I.supportsAddrDisp ty cd.disp then acc
+        else if rematAddrDispOk I ty cd.disp 2 then acc + 1
+        else acc + 100
+      | none => acc + 100
+    else if !cd.is1Insn then acc + 100
+    else if u.isDirect then acc
+    else acc + 1) 0
+
 def rematCandValid {I : Isa} (scan : RematScan) (hT : Trie (Home I.Cond))
     (bk : Trie (Nat × SlotWidth × Bool)) (cd : RematDef) : Bool :=
   isGprHome hT cd.base && (bk.find? cd.base).isNone &&
   (scan.uses.getD cd.x []).all fun u =>
     if u.isAddr then
-      match u.addrTy? with | some ty => I.supportsAddrDisp ty cd.disp | none => false
+      match u.addrTy? with | some ty => rematAddrDispOk I ty cd.disp 2 | none => false
+    else if !cd.is1Insn then false
     else if u.isTerm || u.isDirect || u.isCmpEqImm || u.isAdd64 || u.otherVars.isEmpty then true
     else if u.isSlotOpOk && u.otherVars.all (isSlotHomeT hT) then true
     else
-      (match u.dst? with | some d => isGprHome hT d | none => false) &&
-      u.otherVars.all fun ov => isGprHome hT ov || (u.isSlotOpOk && isSlotHomeT hT ov)
+      match u.dst? with
+      | some d =>
+        match hT.getD d .none with
+        | .gpr rd =>
+          u.otherVars.all fun ov =>
+            match hT.getD ov .none with
+            | .gpr rov => !Nat.beq rov rd
+            | .slot _ _ => u.isSlotOpOk
+            | _ => false
+        | _ => false
+      | none => false
 
 def rematCandValidArr {I : Isa} (scan : RematScan) (hArr : Array (Home I.Cond))
     (bkArr : Array (Option (Nat × SlotWidth × Bool))) (cd : RematDef)
@@ -204,24 +287,41 @@ def rematCandValidArr {I : Isa} (scan : RematScan) (hArr : Array (Home I.Cond))
   isG cd.base && (bkArr.getD cd.base none).isNone &&
   (scan.uses.getD cd.x []).all fun u =>
     if u.isAddr then
-      match u.addrTy? with | some ty => I.supportsAddrDisp ty cd.disp | none => false
+      match u.addrTy? with | some ty => rematAddrDispOk I ty cd.disp 2 | none => false
+    else if !cd.is1Insn then false
     else if u.isTerm || u.isDirect || u.isCmpEqImm || u.isAdd64 || u.otherVars.isEmpty then true
     else if u.isSlotOpOk && u.otherVars.all isS then true
-    else
-      (match u.dst? with | some d => isG d || (allowFlagDst && isFl d) | none => false) &&
+    else if allowFlagDst then
+      (match u.dst? with | some d => isG d || isFl d | none => false) &&
       u.otherVars.all fun ov => isG ov || (u.isSlotOpOk && isS ov)
+    else
+      match u.dst? with
+      | some d =>
+        match hArr.getD d .none with
+        | .gpr rd =>
+          u.otherVars.all fun ov =>
+            match hArr.getD ov .none with
+            | .gpr rov => !Nat.beq rov rd
+            | .slot _ _ => u.isSlotOpOk
+            | _ => false
+        | _ => false
+      | none => false
 
 def selectRematCands {I : Isa} (scan : RematScan) (hT : Trie (Home I.Cond))
     (bk : Trie (Nat × SlotWidth × Bool)) : List RematDef :=
   let (sel, _) := scan.cands.reverse.foldl (fun (acc, chosen) cd =>
-    if !isSlotHomeT hT cd.x || scan.bad.getD cd.x false || Nat.beq cd.x cd.base ||
+    let isSl := isSlotHomeT hT cd.x
+    let hasBk := (bk.find? cd.x).isSome
+    if !(isSl || hasBk) || scan.bad.getD cd.x false || Nat.beq cd.x cd.base ||
        !isGprHome hT cd.base || (bk.find? cd.base).isSome || chosen.getD cd.base false then
       (acc, chosen)
     else
       let us := scan.uses.getD cd.x []
-      let ok := !us.isEmpty && us.all fun u =>
+      let bkOk := isSl || Nat.ble (rematBkExtraCost I cd us) (if cd.is1Insn then 1 else 2)
+      let ok := !us.isEmpty && bkOk && us.all fun u =>
         if u.isAddr then
-          match u.addrTy? with | some ty => I.supportsAddrDisp ty cd.disp | none => false
+          match u.addrTy? with | some ty => rematAddrDispOk I ty cd.disp 2 | none => false
+        else if !cd.is1Insn then false
         else if u.isTerm then true
         else
           !(u.otherVars.any fun ov => chosen.getD ov false) &&
@@ -236,14 +336,18 @@ def selectRematCandsArr {I : Isa} (scan : RematScan) (hArr : Array (Home I.Cond)
   let isG (x : Nat) : Bool := match hArr.getD x .none with | .gpr _ => true | _ => false
   let isS (x : Nat) : Bool := match hArr.getD x .none with | .slot _ _ => true | _ => false
   let (sel, _) := scan.cands.reverse.foldl (fun (acc, chosen) cd =>
-    if !isS cd.x || scan.bad.getD cd.x false || Nat.beq cd.x cd.base ||
+    let isSl := isS cd.x
+    let hasBk := (bkArr.getD cd.x none).isSome
+    if !(isSl || hasBk) || scan.bad.getD cd.x false || Nat.beq cd.x cd.base ||
        !isG cd.base || (bkArr.getD cd.base none).isSome || chosen.getD cd.base false then
       (acc, chosen)
     else
       let us := scan.uses.getD cd.x []
-      let ok := !us.isEmpty && us.all fun u =>
+      let bkOk := isSl || Nat.ble (rematBkExtraCost I cd us) (if cd.is1Insn then 1 else 2)
+      let ok := !us.isEmpty && bkOk && us.all fun u =>
         if u.isAddr then
-          match u.addrTy? with | some ty => I.supportsAddrDisp ty cd.disp | none => false
+          match u.addrTy? with | some ty => rematAddrDispOk I ty cd.disp 2 | none => false
+        else if !cd.is1Insn then false
         else if u.isTerm then true
         else
           !(u.otherVars.any fun ov => chosen.getD ov false) &&
@@ -469,12 +573,24 @@ def rematIsSimpleCand {C B : Type} (scan : RematScan) (hArr : Array (Home C))
     (armEvArr.getD cd.base []).isEmpty &&
     !(tBlocks.any fun (l, _, _) => natMem cd.base (forceEv.getD l [])) &&
     (scan.uses.getD cd.x []).all fun u =>
-      let dropBad := match u.dst? with
-        | some d => !u.isCmpEqImm &&
-            (match hArr.getD d .none with | .flag _ => true | _ => false)
-        | none => false
-      !dropBad && (u.isAddr || u.isTerm || u.isDirect || u.isCmpEqImm || u.isAdd64 ||
-        u.otherVars.isEmpty)
+      if u.isAddr then true
+      else if !cd.is1Insn then false
+      else
+        let dropBad := match u.dst? with
+          | some d => !u.isCmpEqImm &&
+              (match hArr.getD d .none with | .flag _ => true | _ => false)
+          | none => false
+        let inPlaceGprOk := u.isInPlaceGprOp &&
+          match u.dst? with
+          | some d =>
+            match hArr.getD d .none with
+            | .gpr rd =>
+              u.otherVars.all fun ov =>
+                match hArr.getD ov .none with | .gpr rov => !Nat.beq rov rd | _ => false
+            | _ => false
+          | none => false
+        !dropBad && (u.isTerm || u.isDirect || u.isCmpEqImm || u.isAdd64 ||
+          u.otherVars.isEmpty || inPlaceGprOk)
   | _ => false
 
 /-- Check whether eliding `cd` in-place preserves conflict-free GPR homes and caller pressure. -/

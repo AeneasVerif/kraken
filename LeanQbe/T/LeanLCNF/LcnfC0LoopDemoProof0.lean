@@ -1,11 +1,10 @@
 module
 public import LeanQbe.T.LeanLCNF.LcnfC0LoopDemo
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 public import LeanQbe.T.LeanLCNF.LcnfC0LinkKit
-public import LeanQbe.T.LeanLCNF.LcnfC0BigNumSpec
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
-public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt
-public import LeanQbe.T.LeanLCNF.LcnfC0StringsSpec
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings
 public import LeanQbe.T.Logic.C0HeadStep
 public import LeanQbe.T.Logic.ProofKit
@@ -18,9 +17,12 @@ with zero edits to `Core`, `Kissat`, `Bootstrap0`, or `LcnfC0FullCert*`.
 set_option autoImplicit false
 public section
 namespace LeanQbe.T.LeanLCNF
-open LeanQbe.T LeanQbe.T.Frontend.C0 LeanQbe.T.C0HeadStep LeanQbe.T.ProofUtil
-open Std Std.ExtHashMap
+open LeanQbe.T LeanQbe.T.Frontend.C0 LeanQbe.T.C0HeadStep LeanQbe.T.ProofUtil Std Std.ExtHashMap
 open scoped LeanQbe.T.ProofUtil
+open Runtime.Ref Runtime.Spec Runtime.Spec.BigNum Runtime.Spec.Strings
+open Runtime.Proofs.Full Runtime.Proofs.Lib
+open Runtime.Proofs.BigNum (rtR1Env rtR1Env_sat)
+open Runtime.Proofs.Strings (rtR2bEnv rtR2bEnv_sat)
 /-! ## 1. Meta-Preservation, Header-Load, and RC Helpers -/
 theorem preservesMeta_bn_s_end {st' st : RtC0State}
     (h : st'.PreservesMeta st) : st'.hdr.s_end = st.hdr.s_end := h.2.2.2.1.symm
@@ -380,11 +382,7 @@ theorem decColdRel_mpz_step {objs objs' : List LcnfObj}
       · rw [mpz_childFields_nil hnt] at hmem; cases hmem
       · have h0_align : newObj.addr &&& 1#64 = 0#64 := by
           rcases (hall' newObj hmem_new).1 with ⟨_, hmod, _⟩
-          apply BitVec.eq_of_toNat_eq
-          simp only [BitVec.toNat_and, BitVec.toNat_ofNat,
-            Nat.mod_eq_of_lt (by decide : 1 < 2 ^ 64),
-            Nat.and_one_is_mod]
-          omega
+          exact bv64_and1_zero_of_mod8 hmod
         obtain ⟨q, hq, hqa⟩ := hcl ox hox' newObj.addr hmem h0_align
         exact hfresh (hqa ▸ List.mem_map_of_mem hq)
     rw [nonPersistRefs_eq_zero_of_not_child objs' newObj.addr hnone]

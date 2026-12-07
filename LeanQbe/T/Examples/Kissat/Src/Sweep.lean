@@ -17,14 +17,12 @@ Mirrors upstream `kissat/src/sweep.c` (`21` live functions, DAG level `L4`):
 - `kissat_sweep_refine_signatures` (R4: `kissat_sweep_refine_signatures`)
 - `kissat_sweep_randomize_phases` (R4: `kissat_sweep_randomize_phases`)
 - `kissat_sweep_solve` (R4: `kissat_sweep_solve`)
-- `kissat_sweep_flip_round` (R4: `kissat_sweep_flip_round`)
 - `kissat_sweep_simulate` (R4: `kissat_sweep_simulate`)
 - `kissat_sweep_backbone_units` (R4: `kissat_sweep_backbone_units`)
 - `kissat_sweep_equivalence_classes` (R4: `kissat_sweep_equivalence_classes`)
 - `kissat_sweep_substitute_arena` (R4: `kissat_sweep_substitute_arena`)
 - `kissat_sweep_substitute_literal` (R4: `kissat_sweep_substitute_literal`)
 - `kissat_sweep_variable` (R4: `kissat_sweep_variable`)
-- `kissat_sweep_candidate_sift` (R4: `kissat_sweep_candidate_sift`)
 - `kissat_sweep_collect_candidates` (R4: `kissat_sweep_collect_candidates`)
 - `kissat_sweep_variables` (R4: `kissat_sweep_variables`)
 - `kissat_sweep` (R4: `kissat_sweep`)-/
@@ -152,7 +150,13 @@ u64 kissat_sweep_add_cone(FullHdr *h, u32 root_v) {
   u32 *fl = (u32 *)h->flags; u32 *s_repr = (u32 *)h->repr;
   u32 mv_c = (mv < vlim) ? mv : vlim;
   u32 mc_c = (max_orig < clim) ? max_orig : clim;
-  u32 mv_alloc = mv;
+  u64 cv_raw = h->cur_vars;
+  u32 cv_cap = (cv_raw < (u64)mv) ? (u32)cv_raw : mv;
+  u32 vlim64 = vlim + 64u;
+  u32 cone_cap = (vlim64 < cv_cap) ? vlim64 : cv_cap;
+  u32 mv_alloc = 256u;
+  while (mv_alloc < cone_cap && mv_alloc < mv) { mv_alloc = mv_alloc << 1; }
+  if (mv_alloc > mv) { mv_alloc = mv; }
   kitten_init(h, mv_alloc);
   u32 *k = ((u32 *)h->scratch_buf) + (1280u + (mv << 1));
   k[25] = 0u;
@@ -369,36 +373,6 @@ void kissat_sweep_randomize_phases(FullHdr *h, u32 nv) {
 u64 kissat_sweep_solve(FullHdr *h, u32 nv, u64 tick_lim) {
   kissat_sweep_randomize_phases(h, nv);
   return kitten_solve(h, tick_lim);
-}
-
-u32 kissat_sweep_flip_round(FullHdr *h, u32 nv) {
-  if (nv == 0u) { return 0u; }
-  u32 mv = (u32)kitten_max_vars(h->scratch_cap);
-  if (mv == 0u || nv > mv) { return 0u; }
-  u32 *k = ((u32 *)h->scratch_buf) + (1280u + (mv << 1));
-  u32 kmv = k[K6H_MAX_V];
-  u8 *vals = (u8 *)(k + (32u + 10u * kmv));
-  u32 rs = k[25]; if (rs == 0u) { rs = 0x9E3779B9u; }
-  rs = rs ^ (rs << 13); rs = rs ^ (rs >> 17); rs = rs ^ (rs << 5);
-  u32 start = rs % nv;
-  rs = rs ^ (rs << 13); rs = rs ^ (rs >> 17); rs = rs ^ (rs << 5);
-  u64 rbits = (u64)rs;
-  u32 flipped = 0u; u32 step = 0u;
-  while (step < nv) {
-    if ((step & 31u) == 0u && step > 0u) {
-      rs = rs ^ (rs << 13); rs = rs ^ (rs >> 17); rs = rs ^ (rs << 5);
-      rbits = (u64)rs;
-    }
-    if ((rbits & 1ULL) != 0ULL) {
-      u32 v = start + step;
-      if (v >= nv) { v = v - nv; }
-      u32 lit = (vals[v << 1] == (u8)1) ? (v << 1) : ((v << 1) | 1u);
-      if (kitten_flip_literal(h, lit)) { flipped = flipped + 1u; }
-    }
-    rbits = rbits >> 1; step = step + 1u;
-  }
-  k[25] = rs;
-  return flipped;
 }
 
 u32 kissat_sweep_simulate(FullHdr *h, u32 nv, u64 tick_lim) {
@@ -874,24 +848,6 @@ u64 kissat_sweep_variable(FullHdr *h, u32 root_v, u64 tick_lim) {
   if (cr == 20ULL || h->inconsistent != 0ULL) { return 20ULL; }
   if (h->propagated < h->trail_end && !kissat_dense_propagate(h)) { return 20ULL; }
   return (h->inconsistent != 0ULL) ? 20ULL : 1ULL;
-}
-
-void kissat_sweep_candidate_sift(u32 *cands, u32 *deg, u32 start, u32 n) {
-  u32 r = start;
-  while (true) {
-    u32 c = (r << 1) + 1u;
-    if (c >= n) { break; }
-    if (c + 1u < n) {
-      u64 kc1 = ((u64)deg[cands[c + 1u]] << 32) | (u64)cands[c + 1u];
-      u64 kc0 = ((u64)deg[cands[c]] << 32) | (u64)cands[c];
-      if (kc1 < kc0) { c = c + 1u; }
-    }
-    u64 kr = ((u64)deg[cands[r]] << 32) | (u64)cands[r];
-    u64 kc = ((u64)deg[cands[c]] << 32) | (u64)cands[c];
-    if (kr <= kc) { break; }
-    u32 tmp = cands[r]; cands[r] = cands[c]; cands[c] = tmp;
-    r = c;
-  }
 }
 
 void kissat_sweep_schedule_inner(FullHdr *h, u32 v) {

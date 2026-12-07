@@ -4,11 +4,14 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Det.ClaimTypes
+public import LeanQbe.T.Examples.Kissat.DetReloc.SolverSpec
+public import LeanQbe.T.Det.DetTactics
 public import LeanQbe.T.Examples.Kissat.DetReloc.BoundaryHelpers
 import Kraken.Mem
 import Kraken.Separation
+import LeanQbe.T.Det.Frame
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Logic.FrameCalc.FcFields
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
 
@@ -37,12 +40,6 @@ open LeanQbe.T.Examples.Kissat.Spec
 
 @[expose] public section
 
-private theorem kissatRelocCfg_numRegions' : kissatRelocCfg.numRegions = 3 := rfl
-
-private theorem bv64_add_ofNat_assoc' (b : BitVec 64) (m n : Nat) :
-    (b + BitVec.ofNat 64 m) + BitVec.ofNat 64 n = b + BitVec.ofNat 64 (m + n) := by
-  rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-
 /-! ## 1. Placement Construction from `DetBuffersOk` -/
 
 /-- Caller-level disjointness between input buffer `[p1, p1 + len1)` and work buffer
@@ -58,18 +55,31 @@ def DetBuffersFit (inPtr workPtr : BitVec 64) (inLen workLen : Nat) : Prop :=
   workPtr.toNat + workLen + 2 ^ 40 < 2 ^ 64 ∧
   inLen + workLen < 2 ^ 56
 
+end
+
+fc_fields DetBuffersFit => inNe0, workNe0, workAlign64, inHeadroom, workHeadroom, tot56
+
+@[expose] public section
+
 theorem DetBuffersFit.in_fit {inPtr workPtr : BitVec 64} {inLen workLen : Nat}
     (h : DetBuffersFit inPtr workPtr inLen workLen) :
-    inPtr.toNat + inLen < 2 ^ 64 := by have := h.2.2.2.1; omega
+    inPtr.toNat + inLen < 2 ^ 64 := by have := h.inHeadroom; omega
 
 theorem DetBuffersFit.work_fit {inPtr workPtr : BitVec 64} {inLen workLen : Nat}
     (h : DetBuffersFit inPtr workPtr inLen workLen) :
-    workPtr.toNat + workLen < 2 ^ 64 := by have := h.2.2.2.2.1; omega
+    workPtr.toNat + workLen < 2 ^ 64 := by have := h.workHeadroom; omega
 
 theorem DetBuffersOk.toFit {inPtr workPtr : BitVec 64} {inLen workLen : Nat}
     (h : DetBuffersOk inPtr workPtr inLen workLen) :
     DetBuffersFit inPtr workPtr inLen workLen :=
-  ⟨h.1, h.2.1, h.2.2.1, by have := h.2.2.2.1; omega, by have := h.2.2.2.2.1; omega, h.2.2.2.2.2⟩
+  ⟨h.in_ne, h.work_ne, h.work_align, by have := h.in_slack; omega,
+    by have := h.work_slack; omega, h.total_lt⟩
+
+theorem DetBuffersOk.exists_canon {inLen workLen : Nat} (hfit : inLen + workLen < 2 ^ 56) :
+    ∃ p : BitVec 64 × BitVec 64,
+      DetBuffersOk p.1 p.2 inLen workLen ∧ DisjointBytes p.1 inLen p.2 workLen := by
+  obtain ⟨p, hok, hdj⟩ := DetPlacementOk.exists_canon_twoBuf64 (mask := kissatScalarMask) hfit
+  exact ⟨p, hok, hdj⟩
 
 /-- Canonical 3-region `Placement` for `(inPtr, workPtr, inLen, workLen)` with `workLen ≥ 3456`. -/
 def placementOfBuffers (inPtr workPtr : BitVec 64) (inLen workLen : Nat) : Placement where
@@ -91,6 +101,21 @@ private theorem kissat_totalRegionSize (inPtr workPtr : BitVec 64) (inLen workLe
   change inLen + (3456 + ((workLen - 3456) + 0)) = inLen + workLen
   omega
 
+/-- Kernel-fast region size equality for two `placementOfBuffers` placements with equal buffer
+lengths. Explicit `change` goals force `.size 0`/`.size 1` WHNF reduction without triggering slow
+structural `Placement` comparison in Lean's kernel. -/
+public theorem placementOfBuffers_size_eq {inPtr₁ workPtr₁ inPtr₂ workPtr₂ : BitVec 64}
+    {inLen w₁ w₂ : Nat} (hw : w₁ = w₂) :
+    ∀ r < kissatRelocCfg.numRegions,
+      (placementOfBuffers inPtr₁ workPtr₁ inLen w₁).size r =
+      (placementOfBuffers inPtr₂ workPtr₂ inLen w₂).size r := by
+  intro r hr; change r < 3 at hr
+  match r with
+  | 0 => change inLen = inLen; rfl
+  | 1 => change 3456 = 3456; rfl
+  | 2 => change w₁ - fullM6HdrBytes = w₂ - fullM6HdrBytes; rw [hw]
+  | n + 3 => omega
+
 theorem placementOfBuffers_valid {inPtr workPtr : BitVec 64} {inLen workLen : Nat}
     (hbuf : DetBuffersFit inPtr workPtr inLen workLen)
     (hdj : DisjointBytes inPtr inLen workPtr workLen) (hw : 3456 ≤ workLen) :
@@ -102,42 +127,42 @@ theorem placementOfBuffers_valid {inPtr workPtr : BitVec 64} {inLen workLen : Na
   have hs0 : ρ.size 0 = inLen := rfl
   have hs1 : ρ.size 1 = 3456 := rfl
   have hs2 : ρ.size 2 = workLen - 3456 := rfl
-  have hfit_in := hbuf.2.2.2.1
-  have hfit_w := hbuf.2.2.2.2.1
+  have hfit_in := hbuf.inHeadroom
+  have hfit_w := hbuf.workHeadroom
   have hbase2_nat : (workPtr + 3456#64).toNat = workPtr.toNat + 3456 := by
     rw [BitVec.toNat_add, BitVec.toNat_ofNat]
     have : (3456 : Nat) % 2 ^ 64 = 3456 := by decide
     rw [this, Nat.mod_eq_of_lt (by omega)]
   refine
     { nonnull := fun r hr => by
-        rw [kissatRelocCfg_numRegions'] at hr
+        rw [kissatRelocCfg_numRegions] at hr
         match r with
-        | 0 => rw [hb0]; exact hbuf.1
-        | 1 => rw [hb1]; exact hbuf.2.1
+        | 0 => rw [hb0]; exact hbuf.inNe0
+        | 1 => rw [hb1]; exact hbuf.workNe0
         | 2 =>
           rw [hb2]; intro h0
           have := congrArg BitVec.toNat h0
           rw [hbase2_nat] at this; change workPtr.toNat + 3456 = 0 at this; omega
         | n + 3 => omega
       alignBound := fun r hr => by
-        rw [kissatRelocCfg_numRegions'] at hr
+        rw [kissatRelocCfg_numRegions] at hr
         match r with
         | 0 => decide
         | 1 => decide
         | 2 => decide
         | n + 3 => omega
       aligned := fun r hr => by
-        rw [kissatRelocCfg_numRegions'] at hr
+        rw [kissatRelocCfg_numRegions] at hr
         match r with
         | 0 => exact Nat.one_dvd _
-        | 1 => rw [hb1]; exact Nat.dvd_of_mod_eq_zero hbuf.2.2.1
+        | 1 => rw [hb1]; exact Nat.dvd_of_mod_eq_zero hbuf.workAlign64
         | 2 =>
           have hal2 : 2 ^ kissatRelocCfg.alignLog2 2 = 64 := rfl
           rw [hb2, hal2]
-          exact Nat.dvd_of_mod_eq_zero (by rw [hbase2_nat]; have := hbuf.2.2.1; omega)
+          exact Nat.dvd_of_mod_eq_zero (by rw [hbase2_nat]; have := hbuf.workAlign64; omega)
         | n + 3 => omega
       structSize := fun r hr sd hsd => by
-        rw [kissatRelocCfg_numRegions'] at hr
+        rw [kissatRelocCfg_numRegions] at hr
         match r with
         | 0 => cases hsd
         | 1 =>
@@ -147,7 +172,7 @@ theorem placementOfBuffers_valid {inPtr workPtr : BitVec 64} {inLen workLen : Na
         | 2 => cases hsd
         | n + 3 => omega
       fits := fun r hr => by
-        rw [kissatRelocCfg_numRegions'] at hr
+        rw [kissatRelocCfg_numRegions] at hr
         have hrs : relocSlack = 2 ^ 40 := rfl
         match r with
         | 0 => rw [hb0, hs0]; omega
@@ -158,9 +183,9 @@ theorem placementOfBuffers_valid {inPtr workPtr : BitVec 64} {inLen workLen : Na
         change totalRegionSize kissatRelocCfg ρ < relocMaxTotalSize
         rw [kissat_totalRegionSize inPtr workPtr inLen workLen hw]
         have hmax : relocMaxTotalSize = 2 ^ 61 := rfl
-        have h56 := hbuf.2.2.2.2.2; omega
+        have h56 := hbuf.tot56; omega
       disjoint := fun r1 hr1 r2 hr2 hne p h1p h2p => by
-        rw [kissatRelocCfg_numRegions'] at hr1 hr2
+        rw [kissatRelocCfg_numRegions] at hr1 hr2
         rcases h1p with ⟨o1, ho1, rfl⟩
         rcases h2p with ⟨o2, ho2, hpeq⟩
         have hadd : ∀ (b : BitVec 64) (sz o : Nat),
@@ -215,7 +240,7 @@ theorem placementOfBuffers_relocMidFit {inPtr workPtr : BitVec 64} {inLen workLe
   have hA : 2 ^ kissatRelocCfg.maxAlignLog2 = 64 := by decide
   have hN : kissatRelocCfg.numRegions = 3 := rfl
   have hrs : relocSlack = 2 ^ 40 := rfl
-  have h56 := hbuf.2.2.2.2.2
+  have h56 := hbuf.tot56
   dsimp only [RelocMidFit]
   rw [hsum, hA, hN, hrs]
   constructor <;> omega
@@ -228,7 +253,7 @@ theorem placementOfBuffers_scalRel_totalCap {inPtr₁ workPtr₁ inPtr₂ workPt
       (placementOfBuffers inPtr₁ workPtr₁ inLen workLen)
       (placementOfBuffers inPtr₂ workPtr₂ inLen workLen)
       (.totalCap 0) i64 (BitVec.ofNat 64 workLen) := by
-  have hwlt : workLen < 2 ^ 56 := by have := hbuf₁.2.2.2.2.2; omega
+  have hwlt : workLen < 2 ^ 56 := by have := hbuf₁.total_lt; omega
   have hvn : (BitVec.ofNat 64 workLen).toNat = workLen := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   have hsum := kissat_totalRegionSize inPtr₁ workPtr₁ inLen workLen hw
@@ -236,11 +261,11 @@ theorem placementOfBuffers_scalRel_totalCap {inPtr₁ workPtr₁ inPtr₂ workPt
       ∀ r < kissatRelocCfg.numRegions,
         ((placementOfBuffers inP workP inLen workLen).base r).toNat + workLen + 1 < 2 ^ 64 := by
     intro inP workP hb r hr
-    have hfit_in := hb.2.2.2.1; have hfit_w := hb.2.2.2.2.1
+    have hfit_in := hb.in_slack; have hfit_w := hb.work_slack
     have hbase2 : (workP + 3456#64).toNat = workP.toNat + 3456 := by
       rw [BitVec.toNat_add, BitVec.toNat_ofNat,
         Nat.mod_eq_of_lt (by decide : 3456 < 2 ^ 64), Nat.mod_eq_of_lt (by omega)]
-    rw [kissatRelocCfg_numRegions'] at hr
+    rw [kissatRelocCfg_numRegions] at hr
     match r with
     | 0 => change inP.toNat + workLen + 1 < 2 ^ 64; omega
     | 1 => change workP.toNat + workLen + 1 < 2 ^ 64; omega
@@ -257,11 +282,11 @@ theorem placementOfBuffers_scalRel_baseCap1 {inPtr₁ workPtr₁ inPtr₂ workPt
       (placementOfBuffers inPtr₁ workPtr₁ inLen workLen)
       (placementOfBuffers inPtr₂ workPtr₂ inLen workLen)
       (.baseCap 1 0) i64 (BitVec.ofNat 64 workLen) := by
-  have hwlt : workLen < 2 ^ 56 := by have := hbuf₁.2.2.2.2.2; omega
+  have hwlt : workLen < 2 ^ 56 := by have := hbuf₁.tot56; omega
   have hvn : (BitVec.ofNat 64 workLen).toNat = workLen := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   have hsum := kissat_totalRegionSize inPtr₁ workPtr₁ inLen workLen hw
-  have hfit1 := hbuf₁.2.2.2.2.1; have hfit2 := hbuf₂.2.2.2.2.1
+  have hfit1 := hbuf₁.workHeadroom; have hfit2 := hbuf₂.workHeadroom
   simp only [ScalRel, hvn, hsum]
   exact ⟨by decide, Nat.zero_le _, by omega,
     by change workPtr₁.toNat + workLen + 1 < 2 ^ 64; omega,
@@ -273,7 +298,7 @@ theorem placementOfBuffers_scalRel_regCap {inPtr₁ workPtr₁ inPtr₂ workPtr�
       (placementOfBuffers inPtr₁ workPtr₁ inLen workLen)
       (placementOfBuffers inPtr₂ workPtr₂ inLen workLen)
       (.regCap 0 0) i64 (BitVec.ofNat 64 inLen) := by
-  have hilt : inLen < 2 ^ 64 := by have := hbuf.2.2.2.2.2; omega
+  have hilt : inLen < 2 ^ 64 := by have := hbuf.tot56; omega
   have hvn : (BitVec.ofNat 64 inLen).toNat = inLen := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hilt]
   simp only [ScalRel, hvn]
@@ -591,7 +616,7 @@ private theorem canonWorkInit_dom {inPtr workPtr : BitVec 64} {cnfBytes w : List
     · exact ⟨1, by decide, ⟨i, hi3456, rfl⟩⟩
     · refine ⟨2, by decide, ⟨i - 3456, by change i - 3456 < w.length - 3456; omega, ?_⟩⟩
       change _ = (workPtr + 3456#64) + BitVec.ofNat 64 (i - 3456)
-      rw [bv64_add_ofNat_assoc', show 3456 + (i - 3456) = i by omega]
+      rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, show 3456 + (i - 3456) = i by omega]
   · have hsome : ((cnfBytes.At inPtr)[p]?).isSome = true := by
       cases hst : (cnfBytes.At inPtr)[p]?
       · exact absurd hst h1
@@ -602,7 +627,7 @@ private theorem canonWorkInit_dom {inPtr workPtr : BitVec 64} {cnfBytes w : List
 
 private theorem region_lt3_cases {r : RegionId} (hr : r < kissatRelocCfg.numRegions) :
     r = 0 ∨ r = 1 ∨ r = 2 := by
-  rw [kissatRelocCfg_numRegions'] at hr
+  rw [kissatRelocCfg_numRegions] at hr
   match r with
   | 0 => exact .inl rfl
   | 1 => exact .inr (.inl rfl)
@@ -622,9 +647,9 @@ private theorem canonWorkInit_get? {inPtr workPtr : BitVec 64} {cnfBytes w : Lis
       else (canonWorkInit ρ w)[3456 + off]? := by
   intro ρ
   have hV := placementOfBuffers_valid hb hdj hw3
-  have hfc : cnfBytes.length ≤ 2 ^ 64 := by have := hb.2.2.2.1; omega
+  have hfc : cnfBytes.length ≤ 2 ^ 64 := by have := hb.inHeadroom; omega
   have hfw : (canonWorkInit ρ w).length ≤ 2 ^ 64 := by
-    rw [canonWorkInit_length]; have := hb.2.2.2.2.1; omega
+    rw [canonWorkInit_length]; have := hb.workHeadroom; omega
   rw [Std.ExtHashMap.get?_eq_getElem?, union_eq, getElem?_union]
   rcases region_lt3_cases hr with rfl | rfl | rfl
   · have hnot : ρ.base 0 + BitVec.ofNat 64 off ∉ (canonWorkInit ρ w).At workPtr := by
@@ -639,7 +664,7 @@ private theorem canonWorkInit_get? {inPtr workPtr : BitVec 64} {cnfBytes w : Lis
           ⟨j - 3456, by change j - 3456 < w.length - 3456; omega, ?_⟩
         change inPtr + BitVec.ofNat 64 off =
           (workPtr + 3456#64) + BitVec.ofNat 64 (j - 3456)
-        rw [bv64_add_ofNat_assoc', show 3456 + (j - 3456) = j by omega]
+        rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, show 3456 + (j - 3456) = j by omega]
         exact hje
     rw [Std.ExtHashMap.getElem?_eq_none hnot, Option.none_or,
       ← Std.ExtHashMap.get?_eq_getElem?]
@@ -658,7 +683,8 @@ private theorem canonWorkInit_get? {inPtr workPtr : BitVec 64} {cnfBytes w : Lis
     have ho_lt : 3456 + off < (canonWorkInit ρ w).length := by
       rw [canonWorkInit_length]; rw [hs2] at hoff; omega
     have hwa : ρ.base 2 + BitVec.ofNat 64 off = workPtr + BitVec.ofNat 64 (3456 + off) := by
-      change (workPtr + 3456#64) + BitVec.ofNat 64 off = _; rw [bv64_add_ofNat_assoc']
+      change (workPtr + 3456#64) + BitVec.ofNat 64 off = _
+      rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc]
     have hm_w : ((canonWorkInit ρ w).At workPtr)[workPtr + BitVec.ofNat 64 (3456 + off)]? =
         (canonWorkInit ρ w)[3456 + off]? := by
       rw [← Std.ExtHashMap.get?_eq_getElem?]
@@ -683,7 +709,7 @@ private theorem canonWorkInit_load_slot {inPtr workPtr : BitVec 64} {cnfBytes w 
       some (Int.toBytes 8 (if q = 290 then ρ.base 0 else ρ.base 2).toInt) := by
     rw [loadBytes_eq_some_iff]
     refine ⟨Int.toBytes_length _ _, fun k hk => ?_⟩
-    rw [bv64_add_ofNat_assoc',
+    rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc,
       canonWorkInit_get? hb hdj hw3 (by decide) (by rw [hs1]; omega)]
     exact canonWorkInit_slot ρ hw3 hq hk
   have hlv := loadVal_i64_of_loadBytes hbs
@@ -706,12 +732,18 @@ private theorem canonWorkInit_mappedEq {inPtr₁ workPtr₁ inPtr₂ workPtr₂ 
   intro ρ₁ ρ₂ m₁ m₂ r hr off hoff
   have hw2_3456 : 3456 ≤ w₂.length := hw_len ▸ hw3456
   rcases region_lt3_cases hr with rfl | rfl | rfl
-  · rw [canonWorkInit_get? hbuf₁ hdj₁ hw3456 hr hoff,
-      canonWorkInit_get? hbuf₂ hdj₂ hw2_3456 hr hoff]
+  · have hs1 : ρ₁.size 0 = cnfBytes.length := rfl
+    have hs2 : ρ₂.size 0 = cnfBytes.length := rfl
+    have hoff₂ : off < ρ₂.size 0 := hs2.symm ▸ (hs1 ▸ hoff)
+    rw [canonWorkInit_get? hbuf₁ hdj₁ hw3456 hr hoff,
+      canonWorkInit_get? hbuf₂ hdj₂ hw2_3456 hr hoff₂]
     simp only [↓reduceIte]
-  · rw [canonWorkInit_get? hbuf₁ hdj₁ hw3456 hr hoff,
-      canonWorkInit_get? hbuf₂ hdj₂ hw2_3456 hr hoff]
-    have hs1 : ρ₁.size 1 = 3456 := rfl; rw [hs1] at hoff
+  · have hs1 : ρ₁.size 1 = 3456 := rfl
+    have hs2 : ρ₂.size 1 = 3456 := rfl
+    have hoff₂ : off < ρ₂.size 1 := hs2.symm ▸ (hs1 ▸ hoff)
+    rw [canonWorkInit_get? hbuf₁ hdj₁ hw3456 hr hoff,
+      canonWorkInit_get? hbuf₂ hdj₂ hw2_3456 hr hoff₂]
+    rw [hs1] at hoff
     simp only [Nat.reduceEqDiff, ↓reduceIte]
     rw [List.getElem?_eq_getElem (by rw [canonWorkInit_length]; omega),
       List.getElem?_eq_getElem (by rw [canonWorkInit_length]; omega)]
@@ -745,12 +777,18 @@ private theorem canonWorkInit_scalarBytes {inPtr₁ workPtr₁ inPtr₂ workPtr�
   intro ρ₁ ρ₂ m₁ m₂ r hr off hoff hsc
   have hw2_3456 : 3456 ≤ w₂.length := hw_len ▸ hw3456
   rcases region_lt3_cases hr with rfl | rfl | rfl
-  · rw [canonWorkInit_get? hbuf₁ hdj₁ hw3456 hr hoff,
-      canonWorkInit_get? hbuf₂ hdj₂ hw2_3456 hr hoff]
+  · have hs1 : ρ₁.size 0 = cnfBytes.length := rfl
+    have hs2 : ρ₂.size 0 = cnfBytes.length := rfl
+    have hoff₂ : off < ρ₂.size 0 := hs2.symm ▸ (hs1 ▸ hoff)
+    rw [canonWorkInit_get? hbuf₁ hdj₁ hw3456 hr hoff,
+      canonWorkInit_get? hbuf₂ hdj₂ hw2_3456 hr hoff₂]
     simp only [↓reduceIte]
-  · rw [canonWorkInit_get? hbuf₁ hdj₁ hw3456 hr hoff,
-      canonWorkInit_get? hbuf₂ hdj₂ hw2_3456 hr hoff]
-    have hs1 : ρ₁.size 1 = 3456 := rfl; rw [hs1] at hoff
+  · have hs1 : ρ₁.size 1 = 3456 := rfl
+    have hs2 : ρ₂.size 1 = 3456 := rfl
+    have hoff₂ : off < ρ₂.size 1 := hs2.symm ▸ (hs1 ▸ hoff)
+    rw [canonWorkInit_get? hbuf₁ hdj₁ hw3456 hr hoff,
+      canonWorkInit_get? hbuf₂ hdj₂ hw2_3456 hr hoff₂]
+    rw [hs1] at hoff
     have hsc' := (kissat_isScalarByte_iff hoff).mp hsc
     simp only [Nat.reduceEqDiff, ↓reduceIte]
     rw [canonWorkInit_scalar ρ₁ w₁ hsc', canonWorkInit_scalar ρ₂ w₂ hsc']
@@ -915,21 +953,6 @@ private theorem ofBytes8_eq_le (b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) :
     Int.natCast_nonneg _
   rw [Int.emod_eq_of_lt hn (by exact_mod_cast hb7), Int.toNat_natCast]
 
-private theorem bytesAt_get?_of_sep {p : BitVec 64} {bs : List UInt8}
-    {R : Mem 64 → Prop} {m : Mem 64} (hlen : bs.length ≤ 2 ^ 64)
-    (hm : (bytes p bs ⋆ R) m) {i : Nat} (hi : i < bs.length) :
-    m.get? (p + BitVec.ofNat 64 i) = some bs[i] := by
-  rw [sep_iff] at hm; rcases hm with ⟨_, rf, hu, hdj, rfl, _⟩
-  have hnot : p + BitVec.ofNat 64 i ∉ rf := by
-    intro hmr
-    have hbot := eq_empty_iff_forall_not_mem.mp hdj (p + BitVec.ofNat 64 i)
-    rw [inter_eq, mem_inter_iff] at hbot
-    exact hbot ⟨(mem_At_iff bs p _).mpr ⟨i, hi, rfl⟩, hmr⟩
-  rw [← hu]; change ((bs.At p).union rf)[p + BitVec.ofNat 64 i]? = _
-  rw [union_eq, getElem?_union, Std.ExtHashMap.getElem?_eq_none hnot, Option.none_or,
-    ← Std.ExtHashMap.get?_eq_getElem?, get?_At_idx bs p i (by omega) hlen,
-    List.getElem?_eq_getElem hi]
-
 theorem readU64LE_eq_loadVal {bs : List UInt8} {off : Nat} {p : BitVec 64}
     {R : Mem 64 → Prop} {m : Mem 64} (hlen : bs.length ≤ 2 ^ 64)
     (hm : (bytes p bs ⋆ R) m) (hoff : off + 8 ≤ bs.length) :
@@ -941,7 +964,8 @@ theorem readU64LE_eq_loadVal {bs : List UInt8} {off : Nat} {p : BitVec 64}
   have hbs : Mem.loadBytes m (p + BitVec.ofNat 64 off) 8 = some ext := by
     rw [loadBytes_eq_some_iff]
     refine ⟨rfl, fun k hk => ?_⟩
-    rw [bv64_add_ofNat_assoc', bytesAt_get?_of_sep hlen hm (by omega)]
+    rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc,
+      LeanQbe.T.DetGrind.bytesAt_get?_of_sep hlen hm (by omega)]
     rcases (show k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 7 by omega) with
       rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
   refine ⟨BitVec.ofInt 64 (Int.ofBytes ext), loadVal_i64_of_loadBytes hbs, ?_⟩
@@ -973,12 +997,13 @@ theorem kissatScalarBytesEq_of_memRel {inPtr₁ workPtr₁ inPtr₂ workPtr₂ :
       (placementOfBuffers inPtr₂ workPtr₂ inLen workLen) m₁ m₂)
     (hw1 : (bytes workPtr₁ wOut₁ ⋆ R₁) m₁) (hw2 : (bytes workPtr₂ wOut₂ ⋆ R₂) m₂) :
     kissatScalarBytesEq wOut₁ wOut₂ := by
-  have hfit : workLen ≤ 2 ^ 64 := by have := hbuf₁.2.2.2.2.1; omega
+  have hfit : workLen ≤ 2 ^ 64 := by have := hbuf₁.workHeadroom; omega
   refine ⟨hl1.trans hl2.symm, fun off hoff hsc => ?_⟩
   have h1_eq : m₁.get? (workPtr₁ + BitVec.ofNat 64 off) = wOut₁[off]? := by
-    rw [bytesAt_get?_of_sep (hl1 ▸ hfit) hw1 hoff, List.getElem?_eq_getElem hoff]
+    rw [LeanQbe.T.DetGrind.bytesAt_get?_of_sep (hl1 ▸ hfit) hw1 hoff, List.getElem?_eq_getElem hoff]
   have h2_eq : m₂.get? (workPtr₂ + BitVec.ofNat 64 off) = wOut₂[off]? := by
-    rw [bytesAt_get?_of_sep (hl2 ▸ hfit) hw2 (by omega), List.getElem?_eq_getElem (by omega)]
+    rw [LeanQbe.T.DetGrind.bytesAt_get?_of_sep (hl2 ▸ hfit) hw2 (by omega),
+      List.getElem?_eq_getElem (by omega)]
   rw [← h1_eq, ← h2_eq]
   by_cases h3 : off < 3456
   · have hsc' := (kissat_isScalarByte_iff h3).mpr hsc
@@ -989,11 +1014,11 @@ theorem kissatScalarBytesEq_of_memRel {inPtr₁ workPtr₁ inPtr₂ workPtr₂ :
     have ha1 : (placementOfBuffers inPtr₁ workPtr₁ inLen workLen).base 2 +
         BitVec.ofNat 64 (off - 3456) = workPtr₁ + BitVec.ofNat 64 off := by
       change (workPtr₁ + 3456#64) + BitVec.ofNat 64 (off - 3456) = _
-      rw [bv64_add_ofNat_assoc', show 3456 + (off - 3456) = off by omega]
+      rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, show 3456 + (off - 3456) = off by omega]
     have ha2 : (placementOfBuffers inPtr₂ workPtr₂ inLen workLen).base 2 +
         BitVec.ofNat 64 (off - 3456) = workPtr₂ + BitVec.ofNat 64 off := by
       change (workPtr₂ + 3456#64) + BitVec.ofNat 64 (off - 3456) = _
-      rw [bv64_add_ofNat_assoc', show 3456 + (off - 3456) = off by omega]
+      rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, show 3456 + (off - 3456) = off by omega]
     rw [← ha1, ← ha2]
     exact hm.scalarBytes 2 (by decide) (off - 3456) hsub hsc2
 
@@ -1030,8 +1055,8 @@ theorem extractSolverModel_eq_of_memRel {inPtr₁ workPtr₁ inPtr₂ workPtr₂
     (hw1 : (bytes workPtr₁ wOut₁ ⋆ R₁) m₁) (hw2 : (bytes workPtr₂ wOut₂ ⋆ R₂) m₂)
     (hvals_ge : 3456 ≤ (readU64LE wOut₁ 2368 - workPtr₁).toNat) :
     extractSolverModel workPtr₁ wOut₁ = extractSolverModel workPtr₂ wOut₂ := by
-  have hfit1 : wOut₁.length ≤ 2 ^ 64 := by have := hbuf₁.2.2.2.2.1; omega
-  have hfit2 : wOut₂.length ≤ 2 ^ 64 := by have := hbuf₂.2.2.2.2.1; omega
+  have hfit1 : wOut₁.length ≤ 2 ^ 64 := by have := hbuf₁.workHeadroom; omega
+  have hfit2 : wOut₂.length ≤ 2 ^ 64 := by have := hbuf₂.workHeadroom; omega
   have hscal := kissatScalarBytesEq_of_memRel hbuf₁ hbuf₂ hw3456 hl1 hl2 hm hw1 hw2
   have hmv : readU64LE wOut₁ 2304 = readU64LE wOut₂ 2304 := by
     apply readU64LE_congr; intro k hk

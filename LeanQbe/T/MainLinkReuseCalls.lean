@@ -14,12 +14,15 @@ import LeanQbe.T.DivConstLemmas
 import LeanQbe.T.DceLemmas
 import LeanQbe.T.DceParamLemmas
 import LeanQbe.T.MemLoadLemmas
+import LeanQbe.T.OptFlatLoadGatherLemmas1
+import LeanQbe.T.PassFlatKit
 import LeanQbe.T.SimplifyGroupPlanLemmas
 import LeanQbe.T.PeelLemmas
 import LeanQbe.T.LicmLemmas
 import LeanQbe.T.LicmRoLemmas
 import LeanQbe.T.IfOptLemmas
 import LeanQbe.T.ZeroPeelLemmas
+import LeanQbe.T.CopyWidenLemmas
 import LeanQbe.T.AssumeBitsLemmas
 import LeanQbe.T.AddrRangeOptLemmas
 import LeanQbe.T.LoopRotateLemmas
@@ -572,25 +575,64 @@ theorem Func.dceP_callsOk {allowed : List SigEntry} {exits : List Sym} {as rs : 
     ((Func.dceP f rounds) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits :=
   Func.dcePWith_callsOk true false rounds hf hc
 
-private theorem assumeElimB_get_eq {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
-    {sig : List (List Ty)} → (bs : Blocks V L rs sig) → ∀ {ts} (i : Member ts sig) (xs : Tup V ts),
-    (assumeElimB bs).get i xs = assumeElim (bs.get i xs)
-  | _, .cons _ _, _, .here, _ => rfl
-  | _, .cons _ bs, _, .there i, xs => assumeElimB_get_eq bs i xs
+mutual
+private theorem callsOkTF_assumeElim {a : List SigEntry} {x : List Sym} {rs : List Ty} :
+    (tf : TFlat rs) → PassFlatKit.callsOkTF a x tf → PassFlatKit.callsOkTF a x tf.assumeElim
+  | .let_ _ k, h => by
+    dsimp only [TFlat.assumeElim]
+    split
+    · trivial
+    · exact callsOkTF_assumeElim k h
+  | .load _ _ k, h => by
+    dsimp only [TFlat.assumeElim]
+    split
+    · trivial
+    · exact callsOkTF_assumeElim k h
+  | .store _ _ k, h => by
+    dsimp only [TFlat.assumeElim]
+    split
+    · trivial
+    · exact callsOkTF_assumeElim k h
+  | .call _ _ _ k, h => ⟨h.1, callsOkTF_assumeElim k h.2⟩
+  | .jnz _ t e, h => by
+    dsimp only [TFlat.assumeElim, TFlat.mkJnzAssume]
+    split
+    · split
+      · trivial
+      · exact callsOkTF_assumeElim t h.1
+    · split
+      · exact callsOkTF_assumeElim e h.2
+      · exact ⟨callsOkTF_assumeElim t h.1, callsOkTF_assumeElim e h.2⟩
+  | .jump _ _, h | .ret _, h | .exit _ _, h | .hlt, h => h
+  | .group bs k, h => by
+    dsimp only [TFlat.assumeElim]
+    split
+    · trivial
+    · exact ⟨callsOkBs_assumeElim bs h.1, callsOkTF_assumeElim k h.2⟩
+
+private theorem callsOkBs_assumeElim {a : List SigEntry} {x : List Sym} {rs : List Ty} :
+    {sig : List (List Ty)} → (tb : TBlocks rs sig) →
+    PassFlatKit.callsOkBs a x tb → PassFlatKit.callsOkBs a x tb.assumeElim
+  | _, .nil, h => h
+  | _, .cons b bs, h => ⟨callsOkTF_assumeElim b h.1, callsOkBs_assumeElim bs h.2⟩
+end
 
 /-- `Func.assumeElim` preserves `Expr.callsOk`. -/
 theorem Func.assumeElim_callsOk {allowed : List SigEntry} {exits : List Sym} {as rs : List Ty}
-    {f : Func as rs}
+    {f : Func as rs} (hf : f.Wf)
     (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
     ((Func.assumeElim f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
       allowed exits := by
-  refine expr_callsOk _root_.LeanQbe.T.assumeElim hc (fun _ _ ih => ih _) (fun _ _ _ ih => ih)
-    (fun _ _ _ ih => ih) (fun _ _ _ hm ih => ⟨hm, ih _⟩) (fun _ _ _ iht ihe => ?_)
-    (fun _ _ => trivial) (fun _ => trivial) (fun _ _ hx => hx) trivial
-    (fun _ _ ihb ihk =>
-      ⟨blocks_callsOk_of_get_rw _ fun i => by rw [assumeElimB_get_eq]; exact ihb i _, ihk⟩)
-  dsimp only [_root_.LeanQbe.T.assumeElim, mkJnzAssume]
-  split; exact iht; split; exact ihe; exact ⟨iht, ihe⟩
+  dsimp only [Func.assumeElim]
+  rw [PassFlatKit.denoteFunc_callsOk_iff
+    (TFlat.wfCheck_assumeElim (PassFlatKit.reifyFunc_wfCheck hf))]
+  exact callsOkTF_assumeElim (reifyFunc f) ((PassFlatKit.callsOkTF_reify_iff hf).2 hc)
+
+private theorem mkConstRetBlocks_callsOk {allowed : List SigEntry} {exits : List Sym}
+    {rs : List Ty} : (consts : List (Tup Val rs)) →
+    (mkConstRetBlocks (V := fun _ => Unit) (L := fun _ => Unit) () consts).callsOk allowed exits
+  | [] => trivial
+  | _ :: cs => ⟨trivial, mkConstRetBlocks_callsOk cs⟩
 
 /-- `Func.mergeRets` preserves `Expr.callsOk`. -/
 theorem Func.mergeRets_callsOk {allowed : List SigEntry} {exits : List Sym} {as rs : List Ty}
@@ -599,11 +641,22 @@ theorem Func.mergeRets_callsOk {allowed : List SigEntry} {exits : List Sym} {as 
     ((Func.mergeRets f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
       allowed exits := by
   rw [Func.mergeRets_eq]; dsimp only; split
-  · refine ⟨⟨trivial, trivial⟩, expr_callsOk (Expr.mergeRets ()) hc (fun _ _ ih => ih _)
-      (fun _ _ _ ih => ih) (fun _ _ _ ih => ih) (fun _ _ _ hm ih => ⟨hm, ih _⟩)
-      (fun _ _ _ iht ihe => ⟨iht, ihe⟩) (fun _ _ => trivial) (fun _ => trivial)
-      (fun _ _ hx => hx) trivial (fun _ _ ihb ihk =>
-        ⟨blocks_callsOk_of_get_rw _ fun i => by rw [Blocks.mergeRets_get]; exact ihb i _, ihk⟩)⟩
+  · let consts := sharedRetConsts (reifyFunc f)
+    refine ⟨⟨trivial, mkConstRetBlocks_callsOk consts⟩,
+      expr_callsOk (Expr.mergeRetsWith () consts (Tup.units (constRetSig consts))) hc
+        (fun _ _ ih => ih _)
+        (fun _ _ _ ih => ih) (fun _ _ _ ih => ih) (fun _ _ _ hm ih => ⟨hm, ih _⟩)
+        (fun _ _ _ iht ihe => ⟨iht, ihe⟩) (fun _ _ => trivial)
+        (fun vs => by
+          dsimp only [Expr.mergeRetsWith]
+          cases tupImm? vs with
+          | none => trivial
+          | some v =>
+            dsimp only
+            cases lookupConstLbl consts (Tup.units (constRetSig consts)) v <;> trivial)
+        (fun _ _ hx => hx) trivial (fun _ _ ihb ihk =>
+          ⟨blocks_callsOk_of_get_rw _ fun i => by
+            rw [Blocks.mergeRetsWith_get]; exact ihb i _, ihk⟩)⟩
   · exact hc
 
 /-! ## Group simplification & loop peeling -/
@@ -797,16 +850,26 @@ theorem Func.peel_callsOk {allowed : List SigEntry} {exits : List Sym}
       · exact hkeep
     · exact hkeep
 
+/-- `Func.peelFastWith` preserves `Expr.callsOk`. -/
+theorem Func.peelFastWith_callsOk (budget maxSize : Nat) {allowed : List SigEntry}
+    {exits : List Sym} {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
+    (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
+    ((Func.peelFastWith budget maxSize f) (fun _ => Unit) (fun _ => Unit)
+      (Tup.units as)).callsOk allowed exits := by
+  rw [Func.peelFastWith_eq budget maxSize]; dsimp only
+  have hden := Func.renorm_callsOk hf hc; split
+  · exact Func.renorm_callsOk (Func.peel_wf (Func.renorm_wf f) budget)
+      (Func.peel_callsOk (Func.renorm_wf f) budget hden)
+  · exact hden
+
 /-- `Func.peelFast` preserves `Expr.callsOk`. -/
 theorem Func.peelFast_callsOk {allowed : List SigEntry} {exits : List Sym}
     {as rs : List Ty} {f : Func as rs} (hf : f.Wf) (budget : Nat := 24)
     (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
     ((Func.peelFast f budget) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
       allowed exits := by
-  rw [Func.peelFast_eq f budget]; dsimp only; have hden := Func.renorm_callsOk hf hc; split
-  · exact Func.renorm_callsOk (Func.peel_wf (Func.renorm_wf f) budget)
-      (Func.peel_callsOk (Func.renorm_wf f) budget hden)
-  · exact hden
+  rw [Func.peelFast_def f budget]
+  exact Func.peelFastWith_callsOk budget 40 hf hc
 
 /-! ## `licmPure`, `licm`, `addrRangeOptWith`, pipeline compositions -/
 
@@ -902,20 +965,128 @@ theorem Func.earlyCore_callsOk {allowed : List SigEntry} {exits : List Sym} {as 
   exact Func.fold_callsOk (Func.copy_wf h4) (Func.copy_callsOk h4 (Func.gvn_callsOk h3
     (Func.copy_callsOk h2 (Func.canon_callsOk h1 (Func.fold_callsOk hf hc)))))
 
+private structure CallsPass (allowed : List SigEntry) (exits : List Sym) (as rs : List Ty) where
+  run : Func as rs → Func as rs
+  wf : ∀ {f : Func as rs}, f.Wf → (run f).Wf
+  callsOk : ∀ {f : Func as rs}, f.Wf →
+    (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits →
+    ((run f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits
+
+private def CallsPass.when {allowed : List SigEntry} {exits : List Sym} {as rs : List Ty}
+    (en : Bool) (p : CallsPass allowed exits as rs) : CallsPass allowed exits as rs where
+  run f := if en then p.run f else f
+  wf hf := by
+    cases en
+    · exact hf
+    · exact p.wf hf
+  callsOk hf hc := by
+    cases en
+    · exact hc
+    · exact p.callsOk hf hc
+
+private def CallsPass.whenPred {allowed : List SigEntry} {exits : List Sym} {as rs : List Ty}
+    (en : Bool) (pred : Func as rs → Bool) (p : CallsPass allowed exits as rs) :
+    CallsPass allowed exits as rs where
+  run f := if en && pred f then p.run f else f
+  wf {f} hf := by
+    by_cases h : (en && pred f) = true <;>
+      simp only [h, ↓reduceIte, Bool.false_eq_true]
+    · exact p.wf hf
+    · exact hf
+  callsOk {f} hf hc := by
+    by_cases h : (en && pred f) = true <;>
+      simp only [h, ↓reduceIte, Bool.false_eq_true]
+    · exact p.callsOk hf hc
+    · exact hc
+
+private def CallsPass.runList {allowed : List SigEntry} {exits : List Sym} {as rs : List Ty}
+    (ps : List (CallsPass allowed exits as rs)) (f : Func as rs) : Func as rs :=
+  ps.foldl (fun cur p => p.run cur) f
+
+private theorem CallsPass.runList_callsOk {allowed : List SigEntry} {exits : List Sym}
+    {as rs : List Ty} :
+    ∀ (ps : List (CallsPass allowed exits as rs)) {f : Func as rs}, f.Wf →
+      (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits →
+      ((CallsPass.runList ps f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
+        allowed exits
+  | [], _, _, hc => hc
+  | p :: ps, _, hf, hc => CallsPass.runList_callsOk ps (p.wf hf) (p.callsOk hf hc)
+
+private abbrev cpOf {allowed : List SigEntry} {exits : List Sym} {as rs : List Ty}
+    (run : Func as rs → Func as rs)
+    (wf : ∀ {f : Func as rs}, f.Wf → (run f).Wf)
+    (callsOk : ∀ {f : Func as rs}, f.Wf →
+      (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits →
+      ((run f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
+    CallsPass allowed exits as rs :=
+  ⟨run, wf, callsOk⟩
+
+private def cpDcePCfg {allowed : List SigEntry} {exits : List Sym} {as rs : List Ty}
+    (cfg : OptConfig) : CallsPass allowed exits as rs where
+  run f :=
+    if cfg.dceP then
+      let rds :=
+        if cfg.skipLeafLoopPasses && !hasAnyGroup (reifyFunc f) then 0 else cfg.dcePRounds
+      Func.dceP f rds
+    else f
+  wf hf := by
+    cases cfg.dceP
+    · exact hf
+    · exact Func.dceP_wf hf _
+  callsOk hf hc := by
+    cases cfg.dceP
+    · exact hc
+    · exact Func.dceP_callsOk hf _ hc
+
+private def cpRenorm {allowed : List SigEntry} {exits : List Sym} {as rs : List Ty} :
+    CallsPass allowed exits as rs where
+  run := Func.renorm
+  wf _ := Func.renorm_wf _
+  callsOk hf hc := Func.renorm_callsOk hf hc
+
+private def earlyOptCallsPasses (allowed : List SigEntry) (exits : List Sym)
+    (cfg : OptConfig) (as rs : List Ty) : List (CallsPass allowed exits as rs) :=
+  [ cpOf Func.earlyCore Func.earlyCore_wf Func.earlyCore_callsOk
+  , CallsPass.whenPred cfg.ifOpt
+      (fun g => !cfg.skipLeafLoopPasses || hasAnyGroup (reifyFunc g))
+      (cpOf Func.ifOpt Func.ifOpt_wf Func.ifOpt_callsOk)
+  , CallsPass.when cfg.simplifyGroup
+      (cpOf Func.simplifyGroupFast (fun {_} _ => Func.simplifyGroupFast_wf _)
+        Func.simplifyGroupFast_callsOk)
+  , CallsPass.when cfg.peel
+      (cpOf (Func.peelFastWith cfg.peelBudget cfg.peelMaxSize)
+        (fun {_} _ => Func.peelFastWith_wf _ _ _)
+        (Func.peelFastWith_callsOk _ _))
+  , CallsPass.whenPred cfg.zeroPeel
+      (fun g => !cfg.skipLeafLoopPasses || hasAnyGroup (reifyFunc g))
+      (cpOf (Func.zeroPeelWith { peelBudget := cfg.zeroPeelBudget })
+        (Func.zeroPeelWith_wf _) (Func.zeroPeelWith_callsOk _))
+  , cpOf Func.copy Func.copy_wf Func.copy_callsOk
+  , cpOf Func.fold Func.fold_wf Func.fold_callsOk
+  , cpDcePCfg cfg
+  , cpRenorm ]
+
+/-- Config-parameterized pre-`Legal` mid-end (`Func.earlyOptWith`) preserves `Expr.callsOk`. -/
+theorem Func.earlyOptWith_callsOk (cfg : OptConfig) {allowed : List SigEntry}
+    {exits : List Sym} {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
+    (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
+    ((Func.earlyOptWith cfg f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
+      allowed exits := by
+  rw [Func.earlyOptWith_eq]
+  by_cases he : cfg.enableEarly = true
+  · simp only [he, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    exact CallsPass.runList_callsOk (earlyOptCallsPasses allowed exits cfg as rs) hf hc
+  · simp only [he, Bool.not_false, ↓reduceIte]
+    exact Func.renorm_callsOk hf hc
+
 /-- Pre-`Legal` mid-end (`Func.earlyOpt`) preserves `Expr.callsOk`. -/
 theorem Func.earlyOpt_callsOk {allowed : List SigEntry} {exits : List Sym} {as rs : List Ty}
     {f : Func as rs} (hf : f.Wf)
     (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
     ((Func.earlyOpt f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
       allowed exits := by
-  rw [Func.earlyOpt_eq]; have h1 := Func.earlyCore_wf hf; have h2 := Func.ifOpt_wf h1
-  have h3 := Func.simplifyGroupFast_wf (Func.ifOpt f.earlyCore)
-  have h4 := Func.peelFast_wf (Func.simplifyGroupFast (Func.ifOpt f.earlyCore)) 24
-  have h5 := Func.zeroPeelWith_wf { peelBudget := 24 } h4; have h6 := Func.copy_wf h5
-  exact Func.renorm_callsOk (Func.dceP_wf (Func.fold_wf h6)) (Func.dceP_callsOk (Func.fold_wf h6) 0
-    (Func.fold_callsOk h6 (Func.copy_callsOk h5 (Func.zeroPeelWith_callsOk { peelBudget := 24 } h4
-      (Func.peelFast_callsOk h3 24 (Func.simplifyGroupFast_callsOk h2
-        (Func.ifOpt_callsOk h1 (Func.earlyCore_callsOk hf hc))))))))
+  rw [Func.earlyOpt_eq]
+  exact Func.earlyOptWith_callsOk {} hf hc
 
 /-- Named-function wrapper for `Func.earlyOpt_callsOk`. -/
 theorem Fn.earlyOpt_callsOk {allowed : List SigEntry} {exits : List Sym}
@@ -932,15 +1103,34 @@ theorem Func.lateCorePre_callsOk {allowed : List SigEntry} {exits : List Sym} {a
   exact Func.copy_callsOk (Func.divConst_wf h2)
     (Func.divConst_callsOk h2 (Func.canon_callsOk h1 (Func.fold_callsOk hf hc)))
 
+/-- `Func.loadGather` preserves `Expr.callsOk`. -/
+theorem Func.loadGather_callsOk {allowed : List SigEntry} {exits : List Sym}
+    {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
+    (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
+    ((Func.loadGather f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
+      allowed exits := by
+  dsimp only [Func.loadGather]
+  have hwf0 := PassFlatKit.reifyFunc_wfCheck hf
+  have hren := Func.renorm_callsOk hf hc
+  cases (OptFlatLoadGather.planLoadGather as.length .empty .empty (reifyFunc f)).2.2 with
+  | false => exact hren
+  | true =>
+    exact Func.dceWith_callsOk true true (Func.wf_of_denote _ rfl)
+      (OptFlatLoadGather.loadGatherCoreFlat_callsOk (reifyFunc f) hwf0 hren)
+
 /-- `Func.lateCorePost` preserves `Expr.callsOk`. -/
 theorem Func.lateCorePost_callsOk {allowed : List SigEntry} {exits : List Sym} {as rs : List Ty}
     {f : Func as rs} (hf : f.Wf)
     (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
     ((Func.lateCorePost f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
       allowed exits := by
-  rw [Func.lateCorePost_eq]; have h1 := Func.memLoad_wf hf; have h2 := Func.gvn_wf h1
+  rw [Func.lateCorePost_eq]
+  have h1 := Func.memLoad_wf hf
+  have h1g := Func.loadGather_wf (Func.memLoad f)
+  have h2 := Func.gvn_wf h1g
   exact Func.fold_callsOk (Func.assumeBits_wf h2)
-    (Func.assumeBits_callsOk h2 (Func.gvn_callsOk h1 (Func.memLoad_callsOk hf hc)))
+    (Func.assumeBits_callsOk h2 (Func.gvn_callsOk h1g
+      (Func.loadGather_callsOk h1 (Func.memLoad_callsOk hf hc))))
 
 /-- `Func.addrRangeOptWith` preserves `Expr.callsOk`. -/
 theorem Func.addrRangeOptWith_callsOk (foldDisp : Bool) {allowed : List SigEntry}
@@ -949,11 +1139,12 @@ theorem Func.addrRangeOptWith_callsOk (foldDisp : Bool) {allowed : List SigEntry
     ((Func.addrRangeOptWith foldDisp f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
       allowed exits := by
   dsimp only [Func.addrRangeOptWith]; split
-  · refine wf_callsOk4 (fun cd n pl (_ : Unit) e => addrRangeSweep cd n pl e)
+  · refine wf_callsOk4 (fun cd n pl (_ : Unit) e => addrRangeSweep cd n pl e foldDisp)
       (hf (ARVal _) _ _ _ (freshARVals 0 as (Tup.units as) 0) _) 0 as.length _ () hc
       ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
-    all_goals calls_wf4_std addrRangeSweep (rw [addrRangeSweepB_get_eq])
-    · intro _ op _ cd n _ _ ih; unfold addrRangeSweep; cases op.arStep cd n <;> dsimp only <;>
+    all_goals calls_wf4_std addrRangeSweep (rw [addrRangeSweepB_get_eq _ _ foldDisp])
+    · intro _ op _ cd n _ _ ih; unfold addrRangeSweep
+      cases op.arStep cd n foldDisp <;> dsimp only <;>
         repeat' (first | ((try dsimp only [Expr.callsOk]); exact ih _ _ _ _ ()) | split)
     · intro c _ _ _ _ _ _ iht ihe; dsimp only [addrRangeSweep]
       cases c.arOut with
@@ -969,19 +1160,48 @@ theorem Func.addrRangeOpt_callsOk {allowed : List SigEntry} {exits : List Sym} {
       allowed exits :=
   Func.addrRangeOptWith_callsOk false hf hc
 
+private def lateCfgPreCallsPasses (allowed : List SigEntry) (exits : List Sym)
+    (cfg : OptConfig) (foldAddrDisp useVec16 : Bool) (as rs : List Ty) :
+    List (CallsPass allowed exits as rs) :=
+  [ CallsPass.when cfg.ifOpt
+      (cpOf Func.ifOptBits (fun hf => Func.ifOptBits_wf hf) Func.ifOptBits_callsOk)
+  , CallsPass.when cfg.simplifyGroup
+      (cpOf Func.simplifyGroupFast (fun {_} _ => Func.simplifyGroupFast_wf _)
+        Func.simplifyGroupFast_callsOk)
+  , CallsPass.when cfg.assumeElim
+      (cpOf Func.assumeElim (fun hf => Func.assumeElim_wf hf) Func.assumeElim_callsOk)
+  , CallsPass.when cfg.deadLoadElim
+      (cpOf Func.deadLoadElim Func.deadLoadElim_wf Func.deadLoadElim_callsOk)
+  , cpOf Func.fold Func.fold_wf Func.fold_callsOk
+  , CallsPass.whenPred cfg.copyWiden
+      (fun g => !cfg.skipLeafLoopPasses || hasAnyGroup (reifyFunc g))
+      (cpOf (Func.copyWidenWith { useVec16 })
+        (Func.copyWidenWith_wf _) (Func.copyWidenWith_callsOk _))
+  , CallsPass.when cfg.addrRange
+      (cpOf (Func.addrRangeOptWith foldAddrDisp)
+        (Func.addrRangeOptWith_wf foldAddrDisp) (Func.addrRangeOptWith_callsOk foldAddrDisp))
+  , CallsPass.when cfg.gvn (cpOf Func.gvn Func.gvn_wf Func.gvn_callsOk) ]
+
+/-- `Func.lateCfgPreWithCfg` preserves `Expr.callsOk`. -/
+theorem Func.lateCfgPreWithCfg_callsOk (cfg : OptConfig) (foldAddrDisp useVec16 : Bool)
+    {allowed : List SigEntry} {exits : List Sym} {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
+    (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
+    ((Func.lateCfgPreWithCfg cfg foldAddrDisp useVec16 f) (fun _ => Unit) (fun _ => Unit)
+      (Tup.units as)).callsOk allowed exits := by
+  rw [Func.lateCfgPreWithCfg_eq]
+  exact CallsPass.runList_callsOk
+    (lateCfgPreCallsPasses allowed exits cfg foldAddrDisp useVec16 as rs) hf hc
+
 /-- `Func.lateCfgPreWith` preserves `Expr.callsOk`. -/
-theorem Func.lateCfgPreWith_callsOk (foldAddrDisp : Bool) {allowed : List SigEntry}
+theorem Func.lateCfgPreWith_callsOk (foldAddrDisp useVec16 : Bool)
+    {allowed : List SigEntry}
     {exits : List Sym} {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
     (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
-    ((Func.lateCfgPreWith foldAddrDisp f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
+    ((Func.lateCfgPreWith foldAddrDisp useVec16 f) (fun _ => Unit) (fun _ => Unit)
+      (Tup.units as)).callsOk
       allowed exits := by
   rw [Func.lateCfgPreWith_eq]
-  have h1 := Func.ifOptBits_wf hf; have h2 := Func.simplifyGroupFast_wf (Func.ifOptBits f)
-  have h3 := Func.assumeElim_wf (Func.deadLoadElim_wf h2); have h4 := Func.fold_wf h3
-  exact Func.gvn_callsOk (Func.addrRangeOptWith_wf foldAddrDisp h4)
-    (Func.addrRangeOptWith_callsOk foldAddrDisp h4 (Func.fold_callsOk h3
-      (Func.assumeElim_callsOk (Func.deadLoadElim_callsOk h2
-        (Func.simplifyGroupFast_callsOk h1 (Func.ifOptBits_callsOk hf hc))))))
+  exact Func.lateCfgPreWithCfg_callsOk {} foldAddrDisp useVec16 hf hc
 
 /-- `Func.lateCfgPre` preserves `Expr.callsOk`. -/
 theorem Func.lateCfgPre_callsOk {allowed : List SigEntry} {exits : List Sym} {as rs : List Ty}
@@ -989,8 +1209,50 @@ theorem Func.lateCfgPre_callsOk {allowed : List SigEntry} {exits : List Sym} {as
     (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
     ((Func.lateCfgPre f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
       allowed exits := by
-  rw [Func.lateCfgPre_eq]; dsimp only [Func.addrRangeOpt]; rw [← Func.lateCfgPreWith_eq false]
-  exact Func.lateCfgPreWith_callsOk false hf hc
+  rw [Func.lateCfgPre_eq]
+  exact Func.lateCfgPreWith_callsOk false false hf hc
+
+private def lateCfgPostCallsPasses (allowed : List SigEntry) (exits : List Sym)
+    (cfg : OptConfig) (as rs : List Ty) : List (CallsPass allowed exits as rs) :=
+  [ CallsPass.whenPred cfg.licm
+      (fun g => !cfg.skipLeafLoopPasses || hasAnyGroup (reifyFunc g))
+      (cpOf Func.licm Func.licm_wf Func.licm_callsOk)
+  , cpDcePCfg cfg ]
+
+/-- `Func.lateCfgPostWith` preserves `Expr.callsOk`. -/
+theorem Func.lateCfgPostWith_callsOk (cfg : OptConfig) {allowed : List SigEntry}
+    {exits : List Sym} {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
+    (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
+    ((Func.lateCfgPostWith cfg f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
+      allowed exits := by
+  rw [Func.lateCfgPostWith_eq]
+  exact CallsPass.runList_callsOk (lateCfgPostCallsPasses allowed exits cfg as rs) hf hc
+
+/-- `Func.lateCfgPost` preserves `Expr.callsOk`. -/
+theorem Func.lateCfgPost_callsOk {allowed : List SigEntry} {exits : List Sym} {as rs : List Ty}
+    {f : Func as rs} (hf : f.Wf)
+    (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
+    ((Func.lateCfgPost f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
+      allowed exits := by
+  rw [Func.lateCfgPost_eq]
+  exact Func.lateCfgPostWith_callsOk {} hf hc
+
+private def cpLoopRotate {allowed : List SigEntry} {exits : List Sym} {as rs : List Ty}
+    (cfg : OptConfig) : CallsPass allowed exits as rs :=
+  CallsPass.whenPred cfg.loopRotate
+    (fun g => !cfg.skipLeafLoopPasses || 0 < tflatLoops (reifyFunc g))
+    (cpOf Func.loopRotate Func.loopRotate_wf
+      (fun {_} hf hc => Func.loopRotate_callsOk hf _ hc))
+
+/-- `Func.lateLoopRotateWith` preserves `Expr.callsOk`. -/
+theorem Func.lateLoopRotateWith_callsOk (cfg : OptConfig) {allowed : List SigEntry}
+    {exits : List Sym} {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
+    (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
+    ((Func.lateLoopRotateWith cfg f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
+      allowed exits := by
+  rw [Func.lateLoopRotateWith_eq]
+  exact (cpLoopRotate cfg).callsOk (Func.lateCfgPostWith_wf cfg hf)
+    (Func.lateCfgPostWith_callsOk cfg hf hc)
 
 /-- `Func.lateLoopRotate` preserves `Expr.callsOk`. -/
 theorem Func.lateLoopRotate_callsOk {allowed : List SigEntry} {exits : List Sym} {as rs : List Ty}
@@ -999,62 +1261,48 @@ theorem Func.lateLoopRotate_callsOk {allowed : List SigEntry} {exits : List Sym}
     ((Func.lateLoopRotate f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
       allowed exits := by
   rw [Func.lateLoopRotate_eq]
-  have hpost : ((Func.lateCfgPost f) (fun _ => Unit) (fun _ => Unit)
-      (Tup.units as)).callsOk allowed exits := by
-    rw [Func.lateCfgPost_eq]; exact Func.dceP_callsOk (Func.licm_wf hf) 0 (Func.licm_callsOk hf hc)
-  exact Func.loopRotate_callsOk (Func.lateCfgPost_wf hf) LoopRotate.defaultRotConfig hpost
+  exact Func.lateLoopRotateWith_callsOk {} hf hc
 
-/-- `Func.lateTailClean` preserves `Expr.callsOk`. -/
-theorem Func.lateTailClean_callsOk {allowed : List SigEntry} {exits : List Sym}
-    {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
+private def lateTailCleanCallsPasses (allowed : List SigEntry) (exits : List Sym)
+    (cfg : OptConfig) (p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
+    (loops size : Nat) (hasG : Bool) (as rs : List Ty) : List (CallsPass allowed exits as rs) :=
+  [ CallsPass.when cfg.gvn (cpOf Func.gvn Func.gvn_wf Func.gvn_callsOk)
+  , CallsPass.when cfg.memLoad (cpOf Func.memLoad Func.memLoad_wf Func.memLoad_callsOk)
+  , CallsPass.when (cfg.licm && (!cfg.skipLeafLoopPasses || hasG))
+      (cpOf Func.licmPure Func.licmPure_wf Func.licmPure_callsOk)
+  , cpOf Func.fold Func.fold_wf Func.fold_callsOk
+  , CallsPass.when (cfg.pathCond && loops > 0 && size ≥ cfg.pathCondMinSize)
+      (cpOf (fun g => Func.fold (Func.pathCondOptWith p34? g))
+        (fun hf => Func.fold_wf (Func.pathCondOptWith_wf p34? hf))
+        (fun hf hc => Func.fold_callsOk (Func.pathCondOptWith_wf p34? hf)
+          (Func.pathCondOptWith_callsOk p34? hf hc)))
+  , CallsPass.when cfg.dceP
+      (cpOf (Func.dceP · (if cfg.skipLeafLoopPasses && !hasG then 0 else cfg.dcePRounds))
+        (fun hf => Func.dceP_wf hf _) (fun hf hc => Func.dceP_callsOk hf _ hc))
+  , cpRenorm ]
+
+/-- `Func.lateTailCleanWithCfg` preserves `Expr.callsOk`. -/
+theorem Func.lateTailCleanWithCfg_callsOk (cfg : OptConfig)
+    (p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
+    {allowed : List SigEntry} {exits : List Sym} {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
     (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
-    ((Func.lateTailClean f) (fun _ => Unit) (fun _ => Unit)
+    ((Func.lateTailCleanWithCfg cfg p34? f) (fun _ => Unit) (fun _ => Unit)
       (Tup.units as)).callsOk allowed exits := by
-  rw [Func.lateTailClean_eq]
+  rw [Func.lateTailCleanWithCfg_eq]
   dsimp only
   have hden : ((denoteFunc (as := as) (reifyFunc f)) (fun _ => Unit) (fun _ => Unit)
       (Tup.units as)).callsOk allowed exits := by
     simpa [Func.renorm] using Func.renorm_callsOk hf hc
   have hdwf : (denoteFunc (as := as) (reifyFunc f)).Wf := Func.wf_of_denote _ rfl
-  split
-  · have hf1 := Func.gvn_wf hdwf
-    have hc1 := Func.gvn_callsOk hdwf hden
-    have hf2 := Func.memLoad_wf hf1
-    have hc2 := Func.memLoad_callsOk hf1 hc1
-    have hf3 := Func.licmPure_wf hf2
-    have hc3 := Func.licmPure_callsOk hf2 hc2
-    have hf4 := Func.fold_wf hf3
-    have hc4 := Func.fold_callsOk hf3 hc3
-    split
-    · have hf5 := Func.pathCondOpt_wf hf4
-      have hc5 := Func.pathCondOpt_callsOk hf4 hc4
-      have hf6 := Func.fold_wf hf5
-      have hc6 := Func.fold_callsOk hf5 hc5
-      have hf7 := Func.dceP_wf hf6
-      have hc7 := Func.dceP_callsOk hf6 0 hc6
-      exact Func.renorm_callsOk hf7 hc7
-    · have hf7 := Func.dceP_wf hf4
-      have hc7 := Func.dceP_callsOk hf4 0 hc4
-      exact Func.renorm_callsOk hf7 hc7
-  · exact hden
-
-/-- `Func.lateCondThread` preserves `Expr.callsOk`. -/
-theorem Func.lateCondThread_callsOk {allowed : List SigEntry} {exits : List Sym} {as rs : List Ty}
-    {f : Func as rs} (hf : f.Wf)
-    (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
-    ((Func.lateCondThread f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
-      allowed exits := by
-  rw [Func.lateCondThread_eq]
-  have hf1 := Func.condThreadLateOpt_wf f
-  have hf2 := Func.fold_wf hf1
-  have hf3 := Func.dceP_wf hf2
-  have hf4 := Func.tailDup_wf hf3 {}
-  exact Func.mergeRets_callsOk
-    (Func.lateTailClean_callsOk hf4
-      (Func.tailDup_callsOk hf3 {}
-        (Func.dceP_callsOk hf2 0
-          (Func.fold_callsOk hf1
-            (Func.condThreadLateOpt_callsOk hf hc)))))
+  by_cases hcond :
+      (tflatLoops (reifyFunc f) > 0 || tflatSize (reifyFunc f) ≥ cfg.lateTailMinSize) = true
+  · simp only [hcond, ↓reduceIte]
+    exact CallsPass.runList_callsOk
+      (lateTailCleanCallsPasses allowed exits cfg p34? (tflatLoops (reifyFunc f))
+        (tflatSize (reifyFunc f)) (hasAnyGroup (reifyFunc f)) as rs)
+      hdwf hden
+  · simp only [hcond, Bool.false_eq_true, ↓reduceIte]
+    exact hden
 
 /-- `Func.lateTailCleanWith` preserves `Expr.callsOk`. -/
 theorem Func.lateTailCleanWith_callsOk {allowed : List SigEntry} {exits : List Sym}
@@ -1063,36 +1311,47 @@ theorem Func.lateTailCleanWith_callsOk {allowed : List SigEntry} {exits : List S
     (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
     ((Func.lateTailCleanWith p34? f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
       allowed exits := by
-  unfold Func.lateTailCleanWith
-  cases p34? with
-  | none => exact Func.lateTailClean_callsOk hf hc
-  | some p34 =>
-    dsimp only
-    have hwfd : (denoteFunc (as := as) (reifyFunc f)).Wf := Func.wf_of_denote (reifyFunc f) rfl
-    have hden : ((denoteFunc (as := as) (reifyFunc f)) (fun _ => Unit) (fun _ => Unit)
-        (Tup.units as)).callsOk allowed exits := by
-      simpa [Func.renorm] using Func.renorm_callsOk hf hc
-    split
-    · have hf1 := Func.gvn_wf hwfd
-      have hc1 := Func.gvn_callsOk hwfd hden
-      have hf2 := Func.memLoad_wf hf1
-      have hc2 := Func.memLoad_callsOk hf1 hc1
-      have hf3 := Func.licmPure_wf hf2
-      have hc3 := Func.licmPure_callsOk hf2 hc2
-      have hf4 := Func.fold_wf hf3
-      have hc4 := Func.fold_callsOk hf3 hc3
-      split
-      · have hf5 := Func.pathCondOptWith_wf (some p34) hf4
-        have hc5 := Func.pathCondOptWith_callsOk (some p34) hf4 hc4
-        have hf6 := Func.fold_wf hf5
-        have hc6 := Func.fold_callsOk hf5 hc5
-        have hf7 := Func.dceP_wf hf6
-        have hc7 := Func.dceP_callsOk hf6 0 hc6
-        exact Func.renorm_callsOk hf7 hc7
-      · have hf7 := Func.dceP_wf hf4
-        have hc7 := Func.dceP_callsOk hf4 0 hc4
-        exact Func.renorm_callsOk hf7 hc7
-    · exact hden
+  rw [Func.lateTailCleanWith_eq]
+  exact Func.lateTailCleanWithCfg_callsOk {} p34? hf hc
+
+/-- `Func.lateTailClean` preserves `Expr.callsOk`. -/
+theorem Func.lateTailClean_callsOk {allowed : List SigEntry} {exits : List Sym}
+    {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
+    (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
+    ((Func.lateTailClean f) (fun _ => Unit) (fun _ => Unit)
+      (Tup.units as)).callsOk allowed exits := by
+  rw [Func.lateTailClean_eq]
+  exact Func.lateTailCleanWithCfg_callsOk {} none hf hc
+
+private def lateCondThreadCallsPasses (allowed : List SigEntry) (exits : List Sym)
+    (cfg : OptConfig) (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
+    (as rs : List Ty) : List (CallsPass allowed exits as rs) :=
+  [ CallsPass.when cfg.condThread
+      (cpOf (Func.condThreadLateOptWith p12?)
+        (fun {_} _ => Func.condThreadLateOptWith_wf p12? _)
+        (Func.condThreadLateOptWith_callsOk p12?))
+  , cpOf Func.fold Func.fold_wf Func.fold_callsOk
+  , cpDcePCfg cfg
+  , CallsPass.whenPred cfg.tailDup
+      (fun g => !cfg.skipLeafLoopPasses || hasAnyGroup (reifyFunc g))
+      (cpOf (Func.tailDup · {}) (fun hf => Func.tailDup_wf hf {})
+        (fun hf hc => Func.tailDup_callsOk hf {} hc))
+  , cpOf (Func.lateTailCleanWithCfg cfg p34?)
+      (fun {_} _ => Func.lateTailCleanWithCfg_wf cfg p34? _)
+      (Func.lateTailCleanWithCfg_callsOk cfg p34?)
+  , CallsPass.when cfg.mergeRets
+      (cpOf Func.mergeRets Func.mergeRets_wf (fun _ hc => Func.mergeRets_callsOk hc)) ]
+
+/-- `Func.lateCondThreadWithCfg` preserves `Expr.callsOk`. -/
+theorem Func.lateCondThreadWithCfg_callsOk (cfg : OptConfig)
+    (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
+    {allowed : List SigEntry} {exits : List Sym} {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
+    (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
+    ((Func.lateCondThreadWithCfg cfg p12? p34? f) (fun _ => Unit) (fun _ => Unit)
+      (Tup.units as)).callsOk allowed exits := by
+  rw [Func.lateCondThreadWithCfg_eq]
+  exact CallsPass.runList_callsOk
+    (lateCondThreadCallsPasses allowed exits cfg p12? p34? as rs) hf hc
 
 /-- `Func.lateCondThreadWith` preserves `Expr.callsOk`. -/
 theorem Func.lateCondThreadWith_callsOk {allowed : List SigEntry} {exits : List Sym}
@@ -1101,17 +1360,17 @@ theorem Func.lateCondThreadWith_callsOk {allowed : List SigEntry} {exits : List 
     (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
     ((Func.lateCondThreadWith p12? p34? f) (fun _ => Unit) (fun _ => Unit)
         (Tup.units as)).callsOk allowed exits := by
-  unfold Func.lateCondThreadWith
-  cases p12? <;> cases p34?
-  · exact Func.lateCondThread_callsOk hf hc
-  all_goals
-    exact Func.mergeRets_callsOk
-      (Func.lateTailCleanWith_callsOk _ (Func.tailDup_wf (Func.dceP_wf (Func.fold_wf
-        (Func.condThreadLateOptWith_wf _ f))) {})
-        (Func.tailDup_callsOk (Func.dceP_wf (Func.fold_wf (Func.condThreadLateOptWith_wf _ f))) {}
-          (Func.dceP_callsOk (Func.fold_wf (Func.condThreadLateOptWith_wf _ f)) 0
-            (Func.fold_callsOk (Func.condThreadLateOptWith_wf _ f)
-              (Func.condThreadLateOptWith_callsOk _ hf hc)))))
+  rw [Func.lateCondThreadWith_eq]
+  exact Func.lateCondThreadWithCfg_callsOk {} p12? p34? hf hc
+
+/-- `Func.lateCondThread` preserves `Expr.callsOk`. -/
+theorem Func.lateCondThread_callsOk {allowed : List SigEntry} {exits : List Sym} {as rs : List Ty}
+    {f : Func as rs} (hf : f.Wf)
+    (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
+    ((Func.lateCondThread f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
+      allowed exits := by
+  rw [Func.lateCondThread_eq]
+  exact Func.lateCondThreadWithCfg_callsOk {} none none hf hc
 
 /-- Full mid-end (`Fn.mid lt f`) satisfies `callsOk` with `(f.rawCalls.map (sigEntryLegal lt))`
 and `f.rawExits`, without evaluating `Fn.mid` in the kernel. -/
@@ -1124,8 +1383,8 @@ theorem Fn.mid_callsOk (lt : LegalTarget) {f : Fn} (hf : f.Wf) :
   let f4 := Func.renorm f3; have hw4 := Func.renorm_wf f3
   let f5 := Func.lateCorePost f4; have hw5 := Func.lateCorePost_wf hw4
   let f6 := Func.renorm f5; have hw6 := Func.renorm_wf f5
-  let f7 := Func.lateCfgPreWith lt.foldAddrDisp f6
-  have hw7 := Func.lateCfgPreWith_wf lt.foldAddrDisp hw6
+  let f7 := Func.lateCfgPreWith lt.foldAddrDisp (lt.keepsPacked v4i32) f6
+  have hw7 := Func.lateCfgPreWith_wf lt.foldAddrDisp (lt.keepsPacked v4i32) hw6
   let f8 := Func.renorm f7; have hw8 := Func.renorm_wf f7
   let f9 := Func.lateLoopRotate f8; have hw9 := Func.lateLoopRotate_wf hw8
   have hw10 := Func.renorm_wf f9
@@ -1133,7 +1392,7 @@ theorem Fn.mid_callsOk (lt : LegalTarget) {f : Fn} (hf : f.Wf) :
   have hc2 := Func.legal_callsOk lt hw1 hc1; have hc3 := Func.lateCorePre_callsOk hw2 hc2
   have hc4 := Func.renorm_callsOk hw3 hc3; have hc5 := Func.lateCorePost_callsOk hw4 hc4
   have hc6 := Func.renorm_callsOk hw5 hc5
-  have hc7 := Func.lateCfgPreWith_callsOk lt.foldAddrDisp hw6 hc6
+  have hc7 := Func.lateCfgPreWith_callsOk lt.foldAddrDisp (lt.keepsPacked v4i32) hw6 hc6
   have hc8 := Func.renorm_callsOk hw7 hc7; have hc9 := Func.lateLoopRotate_callsOk hw8 hc8
   have hc10 := Func.renorm_callsOk hw9 hc9
   exact Func.renorm_callsOk (Func.lateCondThread_wf hw10) (Func.lateCondThread_callsOk hw10 hc10)
@@ -1159,8 +1418,8 @@ theorem Fn.midWith_callsOk (lt : LegalTarget) (cd : List Nat) {f : Fn} (hf : f.W
       let f4 := Func.renorm f3; have hw4 := Func.renorm_wf f3
       let f5 := Func.lateCorePost f4; have hw5 := Func.lateCorePost_wf hw4
       let f6 := Func.renorm f5; have hw6 := Func.renorm_wf f5
-      let f7 := Func.lateCfgPreWith lt.foldAddrDisp f6
-      have hw7 := Func.lateCfgPreWith_wf lt.foldAddrDisp hw6
+      let f7 := Func.lateCfgPreWith lt.foldAddrDisp (lt.keepsPacked v4i32) f6
+      have hw7 := Func.lateCfgPreWith_wf lt.foldAddrDisp (lt.keepsPacked v4i32) hw6
       let f8 := Func.renorm f7; have hw8 := Func.renorm_wf f7
       let f9 := Func.lateLoopRotate f8; have hw9 := Func.lateLoopRotate_wf hw8
       have hw10 := Func.renorm_wf f9
@@ -1170,7 +1429,7 @@ theorem Fn.midWith_callsOk (lt : LegalTarget) (cd : List Nat) {f : Fn} (hf : f.W
       have hc4 := Func.renorm_callsOk hw3 hc3
       have hc5 := Func.lateCorePost_callsOk hw4 hc4
       have hc6 := Func.renorm_callsOk hw5 hc5
-      have hc7 := Func.lateCfgPreWith_callsOk lt.foldAddrDisp hw6 hc6
+      have hc7 := Func.lateCfgPreWith_callsOk lt.foldAddrDisp (lt.keepsPacked v4i32) hw6 hc6
       have hc8 := Func.renorm_callsOk hw7 hc7
       have hc9 := Func.lateLoopRotate_callsOk hw8 hc8
       have hc10 := Func.renorm_callsOk hw9 hc9

@@ -45,14 +45,10 @@ public section
 
 theorem bv64_shift_add (b1 b2 off : BitVec 64) :
     b1 + off + (b2 - b1) = b2 + off := by
-  rw [BitVec.sub_eq_add_neg]
-  calc b1 + off + (b2 + -b1) = (b1 + -b1) + (b2 + off) := by ac_rfl
-    _ = 0#64 + (b2 + off) := by rw [← BitVec.sub_eq_add_neg, BitVec.sub_self]
-    _ = b2 + off := BitVec.zero_add _
+  bv_omega
 
 theorem bv64_add_delta_sub_delta (x d : BitVec 64) : (x + d) - d = x := by
-  rw [BitVec.sub_eq_add_neg, BitVec.add_assoc, ← BitVec.sub_eq_add_neg,
-    BitVec.sub_self, BitVec.add_zero]
+  bv_omega
 
 private theorem dvd_step_lift {x lo₁ lo₂ s₁ s₂ : Nat}
     (hlo : lo₂ ≤ lo₁) (hx : lo₁ ≤ x) (h1 : s₁ ∣ (x - lo₁))
@@ -520,6 +516,11 @@ theorem PtrBndRel.le_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {r : Regio
       rcases h with ⟨hr, off, hoff, rfl, rfl⟩
       exact ⟨hr, hsl2, off, Nat.zero_le _, by omega, rfl, rfl⟩
     | strictInReg => exact h
+
+namespace DetGrind
+attribute [scoped grind =] bv64_shift_add
+attribute [scoped grind →] PtrBndRel.le_sound
+end DetGrind
 
 theorem ValRel.le_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k₁ k₂ : RKind} {t : Ty}
     (hle : k₁.le cfg t k₂ = true) {v₁ v₂ : Val t}

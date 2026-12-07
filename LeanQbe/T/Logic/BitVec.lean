@@ -38,7 +38,7 @@ theorem ptr4_sub (p : BitVec 64) (i : Nat) :
 theorem shl_two (x : BitVec 64) : x <<< 2 = BitVec.ofNat 64 (4 * x.toNat) := by grind
 
 @[simp] theorem shl_three (x : BitVec 64) : x <<< 3 = BitVec.ofNat 64 (8 * x.toNat) := by
-  apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_shiftLeft]; omega
+  bv_omega
 
 theorem ptr_add_ofNat (base : BitVec 64) (a b : Nat) :
     base + BitVec.ofNat 64 a + BitVec.ofNat 64 b = base + BitVec.ofNat 64 (a + b) := by grind
@@ -68,7 +68,8 @@ theorem u8_sub_ult_eq (lo len : Nat) (hlen : 0 < len) (h : lo + len ≤ 256) (b 
   by_cases hle : lo ≤ b.toNat
   · have hsub : BitVec.ofNat 64 b.toNat - BitVec.ofNat 64 lo = BitVec.ofNat 64 (b.toNat - lo) := by
       apply BitVec.eq_of_toNat_eq
-      rw [BitVec.toNat_sub_of_le (by simp [BitVec.le_def, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hlo]; omega),
+      rw [BitVec.toNat_sub_of_le
+            (by simp [BitVec.le_def, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hlo]; omega),
         BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
         Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hlo, Nat.mod_eq_of_lt (by omega)]
     rw [hsub]
@@ -102,18 +103,36 @@ theorem bv_shr_ofNat {a k : Nat} (ha : a < 2 ^ 64) (_hk : k < 64) :
 theorem bv_shr_one {u : Nat} (hu : u < 2 ^ 64) :
     BitVec.ofNat 64 u >>> (1 : Nat) = BitVec.ofNat 64 (u / 2) := by grind
 
+theorem bv_toNat_and_two_pow_sub_one {w k : Nat} (a : BitVec w) :
+    (a &&& BitVec.ofNat w (2 ^ k - 1)).toNat = a.toNat % 2 ^ k := by
+  have hk_le : ((2 ^ k - 1) % 2 ^ w) = if k ≤ w then 2 ^ k - 1 else 2 ^ w - 1 := by
+    by_cases h : k ≤ w
+    · have : 2 ^ k - 1 < 2 ^ w := Nat.lt_of_lt_of_le
+        (Nat.sub_lt (Nat.two_pow_pos k) Nat.zero_lt_one) (Nat.pow_le_pow_right (by decide) h)
+      simp [h, Nat.mod_eq_of_lt this]
+    · have hw : w ≤ k := by omega
+      have hpow : 2 ^ k = 2 ^ w * 2 ^ (k - w) := by rw [← Nat.pow_add, Nat.add_sub_cancel' hw]
+      have hpos : 0 < 2 ^ (k - w) := Nat.two_pow_pos _
+      have heq : 2 ^ k - 1 = 2 ^ w * (2 ^ (k - w) - 1) + (2 ^ w - 1) := by
+        rw [hpow, Nat.mul_sub_left_distrib, Nat.mul_one]
+        have := Nat.two_pow_pos w
+        have : 2 ^ w ≤ 2 ^ w * 2 ^ (k - w) := Nat.le_mul_of_pos_right _ hpos
+        omega
+      rw [ite_eq_right h, heq, Nat.mul_add_mod,
+        Nat.mod_eq_of_lt (Nat.sub_lt (Nat.two_pow_pos w) Nat.zero_lt_one)]
+  rw [BitVec.toNat_and, BitVec.toNat_ofNat, hk_le]
+  split
+  · exact Nat.and_two_pow_sub_one_eq_mod a.toNat k
+  · rw [Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt a.isLt]
+    have hlt : a.toNat < 2 ^ k :=
+      Nat.lt_of_lt_of_le a.isLt (Nat.pow_le_pow_right (by decide) (by omega))
+    exact (Nat.mod_eq_of_lt hlt).symm
+
 theorem bv_and_pow2_sub_one {a k : Nat} (ha : a < 2 ^ 64) :
-    BitVec.ofNat 64 a &&& BitVec.ofNat 64 (2 ^ k - 1) = BitVec.ofNat 64 (a % 2 ^ k) := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_and, BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.mod_le a _) ha)]
-  apply Nat.eq_of_testBit_eq; intro i
-  simp only [Nat.testBit_and, Nat.testBit_mod_two_pow, Nat.testBit_two_pow_sub_one]
-  by_cases hi : i < 64
-  · simp [hi, Bool.and_comm]
-  · have hai : a.testBit i = false :=
-      Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le ha (Nat.pow_le_pow_right (by decide) (by omega)))
-    simp [hi, hai]
+    BitVec.ofNat 64 a &&& BitVec.ofNat 64 (2 ^ k - 1) = BitVec.ofNat 64 (a % 2 ^ k) :=
+  BitVec.eq_of_toNat_eq (by
+    rw [bv_toNat_and_two_pow_sub_one, BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha,
+      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.mod_le a _) ha)])
 
 theorem bv_and_one {u : Nat} (hu : u < 2 ^ 64) :
     BitVec.ofNat 64 u &&& (1 : BitVec 64) = BitVec.ofNat 64 (u % 2) :=
@@ -189,9 +208,7 @@ theorem bv_eq_zero_branch {v : Nat} {P Q : Prop} (hv : v < 2 ^ 64)
 
 @[simp] theorem setWidth64_ofNat8 (b : UInt8) :
     (BitVec.ofNat 8 b.toNat).setWidth 64 = BitVec.ofNat 64 b.toNat := by
-  apply BitVec.eq_of_toNat_eq
-  have hb := b.toNat_lt
-  simp [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega : b.toNat < 2 ^ 64)]
+  grind
 
 theorem bv_odd_branch {u : Nat} {P Q : Prop} (hu : u < 2 ^ 64)
     (hodd : (u % 2 != 0) = true → P) (heven : (u % 2 != 0) = false → Q) :
@@ -225,41 +242,29 @@ public section
 namespace LeanQbe.T
 
 theorem bv32_add1_toNat {v : BitVec 32} (h : v.toNat + 1 < 2 ^ 32) :
-    (v + 1).toNat = v.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt h]
+    (v + 1).toNat = v.toNat + 1 := by grind
 
 theorem bv32_add1_toNat_of_lt {j n : BitVec 32} (h : j.toNat < n.toNat) :
-    (j + 1#32).toNat = j.toNat + 1 :=
-  bv32_add1_toNat (Nat.lt_of_le_of_lt h n.isLt)
+    (j + 1#32).toNat = j.toNat + 1 := by grind
 
 theorem bv64_shl1_toNat_mod (x : BitVec 64) :
-    (x <<< (1 : Nat)).toNat = (2 * x.toNat) % 2 ^ 64 := by
-  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one, Nat.mul_comm]
+    (x <<< (1 : Nat)).toNat = (2 * x.toNat) % 2 ^ 64 := by grind
 
 theorem bv64_shl1_toNat {x : BitVec 64} (hx : 2 * x.toNat < 2 ^ 64) :
-    (x <<< (1 : Nat)).toNat = 2 * x.toNat := by
-  rw [bv64_shl1_toNat_mod, Nat.mod_eq_of_lt hx]
+    (x <<< (1 : Nat)).toNat = 2 * x.toNat := by grind
 
 theorem bv64_shl1_bv_toNat {x : BitVec 64} (hx : 2 * x.toNat < 2 ^ 64) :
     (x <<< 1#64).toNat = 2 * x.toNat := by
   exact bv64_shl1_toNat hx
 
 theorem bv64_ofNat_shl1_toNat {d : Nat} (hd : 2 * d < 2 ^ 64) :
-    (BitVec.ofNat 64 d <<< (1 : Nat)).toNat = 2 * d := by
-  have hd64 : (BitVec.ofNat 64 d).toNat = d := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  rw [bv64_shl1_toNat (by rw [hd64]; exact hd), hd64]
+    (BitVec.ofNat 64 d <<< (1 : Nat)).toNat = 2 * d := by grind
 
 theorem bv64_sub1_toNat {x : BitVec 64} (hx : x ≠ 0#64) :
-    (x - 1#64).toNat = x.toNat - 1 := by
-  have hpos : 0 < x.toNat :=
-    Nat.pos_of_ne_zero fun h0 => hx (BitVec.eq_of_toNat_eq (by simpa using h0))
-  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by change 1 ≤ x.toNat; omega))]
-  rfl
+    (x - 1#64).toNat = x.toNat - 1 := by bv_omega
 
 theorem bv64_sub1_toNat_of_pos {x : BitVec 64} (hx : 0 < x.toNat) :
-    (x - 1#64).toNat = x.toNat - 1 :=
-  bv64_sub1_toNat (fun h0 => by have := congrArg BitVec.toNat h0; simp at this; omega)
+    (x - 1#64).toNat = x.toNat - 1 := by bv_omega
 
 theorem bv64_shl3_eq_mul8 (x : BitVec 64) : x <<< 3#64 = x * 8#64 := by
   apply BitVec.eq_of_toNat_eq

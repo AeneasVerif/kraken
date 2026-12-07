@@ -36,6 +36,7 @@ namespace LeanQbe.T.Examples.Cec.FrontDoor.Proofs
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
+open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Seq
 open LeanQbe.T.Examples.Cec.Spec (bytesMem)
@@ -795,5 +796,142 @@ public theorem fdRd32At_toBitVec_eq (bs : List UInt8) (h : 4 ≤ bs.length) :
   have h1 := rd32At_toBitVec_eq_ofInt_ofBytes bs (off := 0) (by omega)
   simp only [List.drop_zero] at h1
   simpa [fdRd32At, LeanQbe.T.Examples.Cec.Spec.rd32At] using h1
+
+
+public theorem parseAigerHdr_props {bs : List UInt8} {hdr : AigerHdr} {pos : Nat}
+    (h : parseAigerHdr bs = some (hdr, pos)) :
+    hdr.M ≤ aigerMaxM ∧ hdr.M = hdr.I + hdr.L + hdr.A := by
+  simp only [parseAigerHdr, Bind.bind, Option.bind_eq_some_iff] at h
+  rcases h with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+    _, h⟩
+  split at h
+  · rename_i hc
+    simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hc
+    cases h
+    exact hc
+  · cases h
+
+
+public theorem u32sLE_append (xs ys : List Nat) :
+    u32sLE (xs ++ ys) = u32sLE xs ++ u32sLE ys := by
+  simp [u32sLE]
+
+public theorem u32LE_len4 (n : Nat) : (u32LE n).length = 4 := by
+  simp [u32LE]
+
+public theorem cec2_write_pair_props {curCec2 mid : List UInt8} {baseOff j total : Nat}
+    (hj : j < total) (hLen : baseOff + 8 * total ≤ curCec2.length) (hMid : mid.length = 8) :
+    let slotOff := baseOff + 8 * j
+    let curCec2' := curCec2.take slotOff ++ mid ++ curCec2.drop (slotOff + 8)
+    curCec2'.length = curCec2.length ∧
+    curCec2'.take baseOff = curCec2.take baseOff ∧
+    curCec2'.drop (baseOff + 8 * total) = curCec2.drop (baseOff + 8 * total) ∧
+    (curCec2'.drop baseOff).take (8 * (j + 1)) =
+      (curCec2.drop baseOff).take (8 * j) ++ mid := by
+  intro slotOff curCec2'
+  have hTakeSlot : (curCec2.take slotOff).length = slotOff := by
+    rw [List.length_take]; omega
+  have hDropLen : (curCec2.drop (slotOff + 8)).length = curCec2.length - (slotOff + 8) :=
+    List.length_drop
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · simp only [curCec2', List.length_append, hTakeSlot, hMid, hDropLen]; omega
+  · have h1 : curCec2'.take baseOff = (curCec2.take slotOff).take baseOff := by
+      dsimp only [curCec2']
+      rw [List.append_assoc, List.take_append_of_le_length (by omega)]
+    rw [h1, List.take_take, Nat.min_eq_left (by omega)]
+  · have hPrefLen : (curCec2.take slotOff ++ mid).length = slotOff + 8 := by
+      simp [hTakeSlot, hMid]
+    have hGe : slotOff + 8 ≤ baseOff + 8 * total := by omega
+    dsimp only [curCec2']
+    rw [List.drop_append]
+    have hDropZero : List.drop (baseOff + 8 * total) (List.take slotOff curCec2 ++ mid) = [] := by
+      rw [List.drop_eq_nil_iff, hPrefLen]; omega
+    rw [hDropZero, List.nil_append, hPrefLen, List.drop_drop]
+    congr 1; omega
+  · have hTakeDecomp :
+        curCec2.take slotOff =
+          curCec2.take baseOff ++ (curCec2.drop baseOff).take (8 * j) := by
+      have h1 := List.take_add (l := curCec2) (i := baseOff) (j := 8 * j)
+      simpa [slotOff] using h1
+    dsimp only [curCec2']
+    rw [hTakeDecomp, List.append_assoc, List.append_assoc]
+    have hLenBase : (curCec2.take baseOff).length = baseOff := by
+      rw [List.length_take]; omega
+    have hDropNil : List.drop baseOff (curCec2.take baseOff) = [] :=
+      List.drop_eq_nil_of_le (Nat.le_of_eq hLenBase)
+    rw [List.drop_append, hDropNil, hLenBase, Nat.sub_self, List.drop_zero,
+      List.nil_append, ← List.append_assoc]
+    have hLHS : ((curCec2.drop baseOff).take (8 * j) ++ mid).length = 8 * (j + 1) := by
+      simp [List.length_take, hMid]; omega
+    exact (List.take_append_of_le_length (Nat.le_of_eq hLHS.symm)).trans
+      (List.take_of_length_le (Nat.le_of_eq hLHS))
+
+public theorem cec2_slice_for_pair {workPtr dst : BitVec 64} {curCec2 : List UInt8}
+    {baseOff j total : Nat} {R : Mem 64 → Prop} {m : Mem 64}
+    (hj : j < total) (hLen : baseOff + 8 * total ≤ curCec2.length)
+    (hDst : dst = workPtr + BitVec.ofNat 64 (baseOff + 8 * j))
+    (hm : (bytesMem workPtr curCec2 ⋆ R) m) :
+    let slotOff := baseOff + 8 * j
+    let mid0 := ((curCec2.drop slotOff).take 8).take 4
+    let mid1 := ((curCec2.drop slotOff).take 8).drop 4
+    mid0.length = 4 ∧ mid1.length = 4 ∧
+    (bytesMem dst mid0 ⋆ bytesMem (dst + 4#64) mid1 ⋆
+      (bytesMem workPtr (curCec2.take slotOff) ⋆
+       bytesMem (workPtr + BitVec.ofNat 64 (slotOff + 8)) (curCec2.drop (slotOff + 8)) ⋆ R)) m := by
+  intro slotOff mid0 mid1
+  have hle : slotOff + 8 ≤ curCec2.length := by omega
+  have hMidLen : ((curCec2.drop slotOff).take 8).length = 8 := by
+    rw [List.length_take, List.length_drop]; omega
+  refine ⟨by simp [mid0, hMidLen], by simp [mid1, hMidLen], ?_⟩
+  rw [bytesMem_slice workPtr curCec2 hle,
+    bytesMem_split (workPtr + BitVec.ofNat 64 slotOff) ((curCec2.drop slotOff).take 8)
+      (off := 4) (by rw [hMidLen]; omega)] at hm
+  have hPtr4 : workPtr + BitVec.ofNat 64 slotOff + BitVec.ofNat 64 4 = dst + 4#64 := by
+    rw [hDst]
+  have hSwap :
+      bytesMem (workPtr + BitVec.ofNat 64 slotOff + BitVec.ofNat 64 4)
+          (((curCec2.drop slotOff).take 8).drop 4) =
+        bytesMem (dst + 4#64) mid1 := by
+    rw [hPtr4]
+  have hSwap0 :
+      bytesMem (workPtr + BitVec.ofNat 64 slotOff) (((curCec2.drop slotOff).take 8).take 4) =
+        bytesMem dst mid0 := by
+    rw [← hDst]
+  rw [hSwap, hSwap0] at hm
+  framecalc using hm
+
+public theorem cec2_rejoin_pair {workPtr dst : BitVec 64} {curCec2 : List UInt8}
+    {baseOff j : Nat} {m1 m0 : BitVec 32} {R : Mem 64 → Prop} {m : Mem 64}
+    (hLen : baseOff + 8 * j + 8 ≤ curCec2.length)
+    (hDst : dst = workPtr + BitVec.ofNat 64 (baseOff + 8 * j))
+    (hm :
+      (bytesMem dst (u32LE m1.toNat) ⋆ bytesMem (dst + 4#64) (u32LE m0.toNat) ⋆
+        (bytesMem workPtr (curCec2.take (baseOff + 8 * j)) ⋆
+         bytesMem (workPtr + BitVec.ofNat 64 (baseOff + 8 * j + 8))
+           (curCec2.drop (baseOff + 8 * j + 8)) ⋆ R)) m) :
+    (bytesMem workPtr
+      (curCec2.take (baseOff + 8 * j) ++ (u32LE m1.toNat ++ u32LE m0.toNat) ++
+        curCec2.drop (baseOff + 8 * j + 8)) ⋆ R) m := by
+  have hMid8 : (u32LE m1.toNat ++ u32LE m0.toNat).length = 8 := by
+    simp [u32LE_len4]
+  have hJoin :
+      (bytesMem dst (u32LE m1.toNat) ⋆ bytesMem (dst + 4#64) (u32LE m0.toNat)) =
+      bytesMem (workPtr + BitVec.ofNat 64 (baseOff + 8 * j))
+        (u32LE m1.toNat ++ u32LE m0.toNat) := by
+    symm
+    rw [bytesMem_append (workPtr + BitVec.ofNat 64 (baseOff + 8 * j))
+      (u32LE m1.toNat) (u32LE m0.toNat), u32LE_len4, ← hDst]
+  rw [← bytesMem_replace (a := workPtr) (bs := curCec2)
+    (mid := u32LE m1.toNat ++ u32LE m0.toNat) (off := baseOff + 8 * j) (len := 8)
+    hMid8 hLen]
+  have hFrame :
+      (bytesMem (workPtr + BitVec.ofNat 64 (baseOff + 8 * j))
+          (u32LE m1.toNat ++ u32LE m0.toNat) ⋆
+        (bytesMem workPtr (curCec2.take (baseOff + 8 * j)) ⋆
+         bytesMem (workPtr + BitVec.ofNat 64 (baseOff + 8 * j + 8))
+           (curCec2.drop (baseOff + 8 * j + 8)) ⋆ R)) m := by
+    rw [← hJoin]; exact hm
+  framecalc using hFrame
+
 
 end LeanQbe.T.Examples.Cec.FrontDoor.Proofs

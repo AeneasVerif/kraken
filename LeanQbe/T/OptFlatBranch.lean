@@ -278,10 +278,302 @@ def tailDupLoopFlat (as : List Ty) {rs : List Ty} (cfg : TailDup.TailDupConfig) 
     let (tf', ch) := tailDupOnceFlat as tf cfg
     if ch then tailDupLoopFlat as cfg fuel tf' else tf'
 
+mutual
+/-- Native `TFlat` mirror of `TailDup.validateSpecPlan`, structurally recursive on `plan`. -/
+def validateSpecPlanFlat {rs : List Ty} (plan : TailDup.SpecPlan)
+    (inVD : Nat) (inVE : Trie ((t : Ty) × Arg (fun _ => Unit) t))
+    (inLD : Nat) (inLE : Trie ((ts : List Ty) × TailDup.SpecValidL ts)) : TFlat rs → Bool
+  | .let_ (ts := ts) op k =>
+    match plan with
+    | .node1 pk =>
+      let args' := flattenArgs (resolveEnvArgs inVD inVE op.args)
+      let vs' := match TailDup.evalSpecLet? op.code args' with
+        | some out => out
+        | none => toArgTup (Tup.units ts)
+      validateSpecPlanFlat pk (inVD + ts.length) (insertTupEnv inVD inVE vs') inLD inLE k
+    | _ => false
+  | .load t _ k =>
+    match plan with
+    | .node1 pk =>
+      validateSpecPlanFlat pk (inVD + 1) (inVE.insert inVD ⟨t, .var ()⟩) inLD inLE k
+    | _ => false
+  | .store _ _ k =>
+    match plan with
+    | .node1 pk => validateSpecPlanFlat pk inVD inVE inLD inLE k
+    | _ => false
+  | .call _ bs _ k =>
+    match plan with
+    | .node1 pk =>
+      validateSpecPlanFlat pk (inVD + bs.length)
+        (insertTupEnv inVD inVE (toArgTup (Tup.units bs))) inLD inLE k
+    | _ => false
+  | .jnz c t e =>
+    match plan with
+    | .node2 pt pe =>
+      match flattenArg (resolveEnvArg inVD inVE c) with
+      | .imm true => validateSpecPlanFlat pt inVD inVE inLD inLE t
+      | .imm false => validateSpecPlanFlat pe inVD inVE inLD inLE e
+      | .var () =>
+        validateSpecPlanFlat pt inVD inVE inLD inLE t &&
+        validateSpecPlanFlat pe inVD inVE inLD inLE e
+    | _ => false
+  | .jump (ts := ts) j args =>
+    match plan with
+    | .leaf =>
+      match resolveLabel inLD inLE ts j with
+      | some l => l.canEmit (flattenArgs (resolveEnvArgs inVD inVE args))
+      | none => false
+    | _ => false
+  | .ret _ | .exit _ _ | .hlt =>
+    match plan with
+    | .leaf => true
+    | _ => false
+  | .group (sig := sig) bodies k =>
+    match plan with
+    | .group acts pbs pk =>
+      let ls := TailDup.buildSpecLabels acts sig (Tup.units (TailDup.specGroupSig acts sig))
+      let inLD' := inLD + sig.length
+      let inLE' := insertTupEnv inLD inLE ls
+      validateSpecBlocksFlat acts pbs inVD inVE inLD' inLE' bodies &&
+      validateSpecPlanFlat pk inVD inVE inLD' inLE' k
+    | _ => false
+termination_by structural plan
+
+/-- Validate block branches under `pbs` matching `TailDup.validateSpecBlocks`. -/
+def validateSpecBlocksFlat {rs : List Ty} (acts : List TailDup.BlockSpecAct)
+    (pbs : TailDup.SpecPlanB)
+    (inVD : Nat) (inVE : Trie ((t : Ty) × Arg (fun _ => Unit) t))
+    (inLD : Nat) (inLE : Trie ((ts : List Ty) × TailDup.SpecValidL ts)) :
+    {sig : List (List Ty)} → TBlocks rs sig → Bool
+  | [], .nil =>
+    match acts, pbs with
+    | [], .nil => true
+    | _, _ => false
+  | ts :: _, .cons b bs =>
+    match acts, pbs with
+    | a :: acts', .cons pb pbs' =>
+      let bodyOk := match a with
+        | .keep =>
+          validateSpecPlanFlat pb (inVD + ts.length)
+            (insertTupEnv inVD inVE (toArgTup (Tup.units ts))) inLD inLE b
+        | .spec p ty vals keepOrig =>
+          match TailDup.specMember? p ty ts with
+          | none =>
+            validateSpecPlanFlat pb (inVD + ts.length)
+              (insertTupEnv inVD inVE (toArgTup (Tup.units ts))) inLD inLE b
+          | some m =>
+            (!keepOrig || validateSpecPlanFlat pb (inVD + ts.length)
+              (insertTupEnv inVD inVE (toArgTup (Tup.units ts))) inLD inLE b) &&
+            let base := toArgTup (Tup.units (TailDup.specEraseMem m))
+            vals.all (fun v => validateSpecPlanFlat pb (inVD + ts.length)
+              (insertTupEnv inVD inVE (TailDup.specInsertTupMem m (.imm v) base)) inLD inLE b)
+      bodyOk && validateSpecBlocksFlat acts' pbs' inVD inVE inLD inLE bs
+    | _, _ => false
+termination_by structural pbs
+end
+
+/-- Native `TFlat` emission for `TailDup.SpecL KL ts` at output depth `(outVD, outLD)`. -/
+def emitSpecLFlat {rs : List Ty} (outVD outLD : Nat) :
+    {ts : List Ty} → Tup (Arg K) ts → TailDup.SpecL KL ts → TFlat rs
+  | _, args, .keep l => .jump (idxLabel outLD l) (idxArgs outVD args)
+  | _, args, .spec m orig? clones =>
+    match TailDup.specGetTupMem m args with
+    | .var _ =>
+      match orig? with
+      | some lo => .jump (idxLabel outLD lo) (idxArgs outVD args)
+      | none => .hlt
+    | .imm c =>
+      match clones.find? (fun p => p.1 == c) with
+      | some (_, lc) => .jump (idxLabel outLD lc) (idxArgs outVD (TailDup.specDropTupMem m args))
+      | none =>
+        match orig? with
+        | some lo => .jump (idxLabel outLD lo) (idxArgs outVD args)
+        | none => .hlt
+
+/-- Native `TFlat` block-list append matching `TailDup.specBlocksAppend`. -/
+def specBlocksAppendFlat {rs : List Ty} :
+    {s₁ s₂ : List (List Ty)} → TBlocks rs s₁ → TBlocks rs s₂ → TBlocks rs (s₁ ++ s₂)
+  | [], _, .nil, bs₂ => bs₂
+  | _ :: _, _, .cons b bs₁, bs₂ => .cons b (specBlocksAppendFlat bs₁ bs₂)
+
+/-- Conditionally prepend one block matching `TailDup.condConsSpecBlock`. -/
+def condConsSpecBlockFlat {rs ts : List Ty} (b : Bool) (blk : Unit → TFlat rs)
+    {rest : List (List Ty)} (tl : TBlocks rs rest) :
+    TBlocks rs ((if b then [ts] else []) ++ rest) :=
+  match b with
+  | true => .cons (blk ()) tl
+  | false => tl
+
+/-- Emit specialized clone blocks for `vals` matching `TailDup.mapSpecBlocks`. -/
+def mapSpecBlocksFlat {rs ts' : List Ty} {ty : Ty} :
+    (vals : List (Val ty)) → (Val ty → TFlat rs) → TBlocks rs (vals.map (fun _ => ts'))
+  | [], _ => .nil
+  | v :: vs, f => .cons (f v) (mapSpecBlocksFlat vs f)
+
+/-- Emit block(s) for `.spec`, indexed on `specMember? p ty ts`. -/
+def mkSpecCurBlocksFlat {rs ts : List Ty} {ty : Ty} (keepOrig : Bool) (vals : List (Val ty))
+    (rwOrig : TFlat rs) (rwVal : (m : Member ty ts) → Val ty → TFlat rs) :
+    (sp : Option (Member ty ts)) → TBlocks rs (TailDup.specMemberSig ts ty vals keepOrig sp)
+  | none => .cons rwOrig .nil
+  | some m => condConsSpecBlockFlat keepOrig (fun _ => rwOrig) (mapSpecBlocksFlat vals (rwVal m))
+
+mutual
+/-- Native `TFlat` mirror of `TailDup.rewriteSpecExpr`, structurally recursive on `plan`. -/
+def rewriteSpecFlat {rs : List Ty} (plan : TailDup.SpecPlan)
+    (inVD : Nat) (inVE : Trie ((t : Ty) × Arg K t))
+    (inLD : Nat) (inLE : Trie ((ts : List Ty) × TailDup.SpecL KL ts))
+    (outVD outLD : Nat) : TFlat rs → TFlat rs
+  | .let_ (ts := ts) op k =>
+    match plan with
+    | .node1 pk =>
+      let args' := flattenArgs (resolveEnvArgs inVD inVE op.args)
+      match TailDup.evalSpecLet? op.code args' with
+      | some out =>
+        rewriteSpecFlat pk (inVD + ts.length) (insertTupEnv inVD inVE out)
+          inLD inLE outVD outLD k
+      | none =>
+        .let_ ⟨op.code, idxArgs outVD args'⟩
+          (rewriteSpecFlat pk (inVD + ts.length)
+            (insertFreshWith (fun _ _ od => .var od) inVD outVD ts inVE)
+            inLD inLE (outVD + ts.length) outLD k)
+    | _ => .hlt
+  | .load t a k =>
+    match plan with
+    | .node1 pk =>
+      let a' := flattenArg (resolveEnvArg inVD inVE a)
+      .load t (idxArg outVD a')
+        (rewriteSpecFlat pk (inVD + 1) (inVE.insert inVD ⟨t, .var outVD⟩)
+          inLD inLE (outVD + 1) outLD k)
+    | _ => .hlt
+  | .store v a k =>
+    match plan with
+    | .node1 pk =>
+      let v' := flattenArg (resolveEnvArg inVD inVE v)
+      let a' := flattenArg (resolveEnvArg inVD inVE a)
+      .store (idxArg outVD v') (idxArg outVD a')
+        (rewriteSpecFlat pk inVD inVE inLD inLE outVD outLD k)
+    | _ => .hlt
+  | .call f bs args k =>
+    match plan with
+    | .node1 pk =>
+      let args' := flattenArgs (resolveEnvArgs inVD inVE args)
+      .call f bs (idxArgs outVD args')
+        (rewriteSpecFlat pk (inVD + bs.length)
+          (insertFreshWith (fun _ _ od => .var od) inVD outVD bs inVE)
+          inLD inLE (outVD + bs.length) outLD k)
+    | _ => .hlt
+  | .jnz c t e =>
+    match plan with
+    | .node2 pt pe =>
+      match flattenArg (resolveEnvArg inVD inVE c) with
+      | .imm true => rewriteSpecFlat pt inVD inVE inLD inLE outVD outLD t
+      | .imm false => rewriteSpecFlat pe inVD inVE inLD inLE outVD outLD e
+      | .var v =>
+        .jnz (idxArg outVD (.var v))
+          (rewriteSpecFlat pt inVD inVE inLD inLE outVD outLD t)
+          (rewriteSpecFlat pe inVD inVE inLD inLE outVD outLD e)
+    | _ => .hlt
+  | .jump (ts := ts) j args =>
+    match plan with
+    | .leaf =>
+      let args' := flattenArgs (resolveEnvArgs inVD inVE args)
+      match resolveLabel inLD inLE ts j with
+      | some l => emitSpecLFlat outVD outLD args' l
+      | none => .hlt
+    | _ => .hlt
+  | .ret vs =>
+    match plan with
+    | .leaf => .ret (idxArgs outVD (flattenArgs (resolveEnvArgs inVD inVE vs)))
+    | _ => .hlt
+  | .exit f args =>
+    match plan with
+    | .leaf => .exit f (idxArgs outVD (flattenArgs (resolveEnvArgs inVD inVE args)))
+    | _ => .hlt
+  | .hlt => .hlt
+  | .group (sig := sig) bodies k =>
+    match plan with
+    | .group acts pbs pk =>
+      let outSig := TailDup.specGroupSig acts sig
+      let ls := TailDup.buildSpecLabels acts sig (Tup.levels outSig outLD)
+      let inLD' := inLD + sig.length
+      let inLE' := insertTupEnv inLD inLE ls
+      let outLD' := outLD + outSig.length
+      .group
+        (rewriteSpecBlocksFlat acts pbs inVD inVE inLD' inLE' outVD outLD' bodies)
+        (rewriteSpecFlat pk inVD inVE inLD' inLE' outVD outLD' k)
+    | _ => .hlt
+termination_by structural plan
+
+/-- Native `TFlat` mirror of `TailDup.rewriteSpecBlocks`, structurally recursive on `pbs`. -/
+def rewriteSpecBlocksFlat {rs : List Ty} :
+    (acts : List TailDup.BlockSpecAct) → (pbs : TailDup.SpecPlanB) →
+    Nat → Trie ((t : Ty) × Arg K t) →
+    Nat → Trie ((ts : List Ty) × TailDup.SpecL KL ts) →
+    Nat → Nat → {sig : List (List Ty)} → TBlocks rs sig →
+    TBlocks rs (TailDup.specGroupSig acts sig)
+  | acts, _, _, _, _, _, _, _, [], .nil =>
+    mkHltTBlocks (TailDup.specGroupSig acts [])
+  | [], _, _, _, _, _, _, _, ts :: sig', .cons _ _ =>
+    mkHltTBlocks (TailDup.specGroupSig [] (ts :: sig'))
+  | a :: acts', .nil, _, _, _, _, _, _, ts :: sig', .cons _ _ =>
+    mkHltTBlocks (TailDup.specGroupSig (a :: acts') (ts :: sig'))
+  | a :: acts', .cons pb pbs', inVD, inVE, inLD, inLE, outVD, outLD, ts :: _, .cons b bs =>
+    let origEnv := insertFreshWith (fun _ _ od => .var od) inVD outVD ts inVE
+    let cur := match a with
+      | .keep =>
+        let rwf := rewriteSpecFlat pb
+          (inVD + ts.length) origEnv inLD inLE (outVD + ts.length) outLD b
+        .cons rwf .nil
+      | .spec p ty vals keepOrig =>
+        mkSpecCurBlocksFlat keepOrig vals
+          (rewriteSpecFlat pb (inVD + ts.length) origEnv inLD inLE (outVD + ts.length) outLD b)
+          (fun m v =>
+            let ts' := TailDup.specEraseMem m
+            let cloneArgs := TailDup.specInsertTupMem m (.imm v) (toArgTup (Tup.levels ts' outVD))
+            rewriteSpecFlat pb (inVD + ts.length) (insertTupEnv inVD inVE cloneArgs)
+              inLD inLE (outVD + ts'.length) outLD b)
+          (TailDup.specMember? p ty ts)
+    specBlocksAppendFlat cur
+      (rewriteSpecBlocksFlat acts' pbs' inVD inVE inLD inLE outVD outLD bs)
+termination_by structural _ pbs => pbs
+end
+
+/-- Apply a precomputed `SpecPlan` directly to `tf` if `validateSpecPlanFlat` passes. -/
+def constSpecWithPlanFlat (as : List Ty) {rs : List Ty} (plan : TailDup.SpecPlan)
+    (tf : TFlat rs) : TFlat rs :=
+  if validateSpecPlanFlat plan as.length (initEnv (fun _ _ => .var ()) as) 0 .empty tf then
+    rewriteSpecFlat plan as.length (initEnv (fun x _ => .var x) as) 0 .empty as.length 0 tf
+  else
+    tf
+
+/-- Single native `TFlat` pass of `constSpecOnce`. -/
+def constSpecOnceFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs × Bool :=
+  let stats := TailDup.collectSpecStats 0 .empty tf
+  let plan := TailDup.buildSpecPlan 0 stats tf
+  if plan.hasChanges then
+    (constSpecWithPlanFlat as plan tf, true)
+  else
+    (tf, false)
+
+/-- Bounded-iteration native `TFlat` loop matching `Func.constSpecLoop`. -/
+def constSpecLoopFlat (as : List Ty) {rs : List Ty} : Nat → TFlat rs → TFlat rs × Bool
+  | 0, tf => (tf, false)
+  | fuel + 1, tf =>
+    let (tf', ch) := constSpecOnceFlat as tf
+    if ch then
+      let (tf'', _) := constSpecLoopFlat as fuel tf'
+      (tf'', true)
+    else
+      (tf', false)
+
 /-- Native `TFlat` tiny join/tail block duplication matching `reifyFunc (Func.tailDup ...)`. -/
 def tailDupFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs)
     (cfg : TailDup.TailDupConfig := {}) : TFlat rs :=
-  tailDupLoopFlat as cfg cfg.maxIters tf
+  let tf1 := tailDupLoopFlat as cfg cfg.maxIters tf
+  if cfg.constSpec then
+    let (tf2, ch) := constSpecLoopFlat as cfg.constSpecIters tf1
+    if ch then (tailDupOnceFlat as tf2 cfg).1 else tf2
+  else tf1
 
 /-- `TFlatFn` wrapper for `tailDupFlat`. -/
 def tailDupFlatFn (f : TFlatFn) (cfg : TailDup.TailDupConfig := {}) : TFlatFn :=

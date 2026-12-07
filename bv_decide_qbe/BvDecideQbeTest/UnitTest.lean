@@ -139,7 +139,16 @@ theorem thm_grind_basic (x y : BitVec 64) (h : x = y) :
     bv_decide_qbe_push
     bv_decide_qbe
 
-/-! ## 1c. `*`-Gated Automatic `acNf` Tests (`E0 / H1`) -/
+/-! ## 1c. `*`-Gated Automatic `acNf` Tests (`E0 / H1` & Tuned `Config.lean` Default) -/
+
+theorem thm_plain_default_no_auto_acnf_4 (a b : BitVec 4) : a * b = b * a := by
+  bv_decide_qbe
+
+theorem thm_acnf_config_sugar_64 (a b : BitVec 64) : a * b = b * a := by
+  bv_decide_qbe (config := { autoAcNf := true })
+
+section AutoAcNfOptionScope
+set_option bv_decide_qbe.autoAcNf true
 
 theorem thm_acnf_mul_comm_64 (a b : BitVec 64) : a * b = b * a := by
   bv_decide_qbe
@@ -164,6 +173,8 @@ theorem thm_acnf_sym_push_mul_comm_64 (a b : BitVec 64) : a * b = b * a := by
 
 theorem thm_acnf_disabled_4 (a b : BitVec 4) : a * b = b * a := by
   bv_decide_qbe -acNf
+
+end AutoAcNfOptionScope
 
 /-! ## 1d. Upstream-Fidelity Mode (`bv_decide_qbe_upstream`, `bv_decide_qbe.mode`, Overrides) -/
 
@@ -242,6 +253,8 @@ example (x : BitVec 8) : x = x := by
 #print axioms thm_sym_basic
 #print axioms BvDecideQbe.packWordsArrayU32LE_toList
 #print axioms BvDecideQbe.packWordsU32LE_toList
+#print axioms BvDecideQbe.packWordsArrayU32LE_toList_packed
+#print axioms BvDecideQbe.unsat_of_bv_solve_packed
 
 /-! ## 2. Programmatic MetaM / Kernel Verification Suite -/
 
@@ -283,12 +296,14 @@ private def checkKernelEqReflTiming (ws : List Nat) (bv : BVLogicalExpr) :
     hints := .abbrev
     safety := .safe
   }
-  let wsExpr := mkNatListExpr ws
+  let wsArr := ws.toArray
+  let wcExpr := mkRawNatLit wsArr.size
+  let pkExpr := mkRawNatLit (packU32WordsArray wsArr)
   let bvLogTy := mkConst ``BVLogicalExpr
   let optBvLogTy := mkApp (mkConst ``Option [0]) bvLogTy
   let reflectedExpr := mkConst exprDefName
   let someExpr := mkApp2 (mkConst ``Option.some [0]) bvLogTy reflectedExpr
-  let lhs := mkApp (mkConst ``BVProg.parseWords) wsExpr
+  let lhs := mkApp2 (mkConst ``BvDecideQbe.parsePackedWords) wcExpr pkExpr
   let eqType := mkApp3 (mkConst ``Eq [1]) optBvLogTy lhs someExpr
   let prf := mkApp2 (mkConst ``Eq.refl [1]) optBvLogTy someExpr
   let thmName ← Lean.mkAuxDeclName `_test_rfl_thm
@@ -376,7 +391,11 @@ private def runQbeModeTests : CoreM Unit := do
   assertTrue "upstream forces fidelity" (upFeat.solverVariant == .fidelity)
 
   let enhFeat := resolveQbeFeatures .enhanced {}
-  assertTrue "enhanced enables autoAcNf" enhFeat.autoAcNf
+  assertTrue "enhanced plain default disables autoAcNf" (!enhFeat.autoAcNf)
+  assertTrue "enhanced inCut enables autoAcNf"
+    (resolveQbeFeatures .enhanced {} (inCut := true)).autoAcNf
+  assertTrue "enhanced defaultAutoAcNf option enables autoAcNf"
+    (resolveQbeFeatures .enhanced {} (defaultAutoAcNf := true)).autoAcNf
   assertTrue "enhanced disables extraNormalize in bv_decide_qbe" (!enhFeat.extraNormalize)
   assertTrue "enhanced enables simCex" enhFeat.simCex
   assertTrue "enhanced disables ariscaTier2" (!enhFeat.ariscaTier2)
@@ -384,14 +403,14 @@ private def runQbeModeTests : CoreM Unit := do
   assertTrue "enhanced disables kitten" (!enhFeat.kitten)
 
   let ovrFeat := resolveQbeFeatures .enhanced {
-    autoAcNf := some false
+    autoAcNf := some true
     extraNormalize := some true
     simCex := some false
     ringDispatch := some true
     arisca := some true
     ariscaProbeMs := some 250
   }
-  assertTrue "override autoAcNf := some false" (!ovrFeat.autoAcNf)
+  assertTrue "override autoAcNf := some true" ovrFeat.autoAcNf
   assertTrue "override extraNormalize := some true" ovrFeat.extraNormalize
   assertTrue "override simCex := some false" (!ovrFeat.simCex)
   assertTrue "override ringDispatch := some true" ovrFeat.ringDispatch
@@ -537,13 +556,13 @@ private def runAllCore : CoreM Unit := do
   for thm in [``thm_a1, ``thm_a2, ``thm_a3, ``thm_a5, ``thm_b1, ``thm_b2,
               ``thm_b4, ``thm_b5, ``thm_d6, ``thm_uint32, ``thm_cegar_e1,
               ``thm_cegar_multi, ``thm_cegar_bool, ``thm_cegar_chain,
-              ``thm_sym_basic, ``thm_acnf_disabled_4,
+              ``thm_sym_basic, ``thm_plain_default_no_auto_acnf_4, ``thm_acnf_disabled_4,
               ``thm_upstream_alias_mul_4, ``thm_upstream_alias_sym_4,
               ``thm_upstream_config_mul_4, ``thm_upstream_compat_config,
               ``thm_upstream_opt_mul_4, ``thm_upstream_opt_sym_4,
               ``thm_upstream_opt_push_mul_4, ``thm_override_auto_acnf_false] do
     checkTheoremAxioms thm true
-  for thm in [``thm_acnf_mul_comm_64, ``thm_acnf_mul_comm_add_64,
+  for thm in [``thm_acnf_config_sugar_64, ``thm_acnf_mul_comm_64, ``thm_acnf_mul_comm_add_64,
               ``thm_acnf_bitvec_mul_64, ``thm_acnf_uint64_mul_comm,
               ``thm_acnf_sym_mul_comm_64, ``thm_acnf_sym_push_mul_comm_64,
               ``thm_override_upstream_auto_acnf_true,
@@ -562,7 +581,7 @@ private def runAllCore : CoreM Unit := do
      ``thm_b4, ``thm_b5, ``thm_d6, ``thm_uint32, ``thm_cegar_e1,
      ``thm_cegar_multi, ``thm_cegar_bool, ``thm_cegar_chain,
      ``thm_sym_basic, ``thm_sym_push, ``thm_sym_std_push,
-     ``thm_sym_types, ``thm_grind_basic, ``thm_acnf_disabled_4,
+     ``thm_sym_types, ``thm_grind_basic, ``thm_plain_default_no_auto_acnf_4, ``thm_acnf_disabled_4,
      ``thm_upstream_alias_mul_4, ``thm_upstream_alias_sym_4,
      ``thm_upstream_config_mul_4, ``thm_upstream_compat_config,
      ``thm_upstream_opt_mul_4, ``thm_upstream_opt_sym_4,
@@ -582,7 +601,11 @@ private def runAllCore : CoreM Unit := do
 
   for thm in [``BvDecideQbe.packWordsArrayU32LE_toList,
               ``BvDecideQbe.packWordsU32LE_toList,
-              ``BvDecideQbe.packWordsArrayU32LE_eq_some_iff] do
+              ``BvDecideQbe.packWordsArrayU32LE_eq_some_iff,
+              ``BvDecideQbe.packWordsArrayU32LE_toList_packed,
+              ``BvDecideQbe.parsePackedWords_eq_parseWords,
+              ``BvDecideQbe.parsePackedWords_sound,
+              ``BvDecideQbe.unsat_of_bv_solve_packed] do
     checkTheoremAxioms thm false
 
   runQbeModeTests

@@ -10,11 +10,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_propagate
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1PropHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Ptrs
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # FrameCalc Non-Binary Watch Helper for `kitten_propagate` (`Proofs.Kitten.K1PropNonbin`)
@@ -31,7 +28,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
 open Std Std.ExtHashMap
 open scoped LeanQbe.T.FC
-open LeanQbe.T LeanQbe.T.C0HeadStep
+open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Src.Kitten

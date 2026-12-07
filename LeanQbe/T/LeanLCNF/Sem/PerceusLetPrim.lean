@@ -1,6 +1,8 @@
 module
 
+public import LeanQbe.T.LeanLCNF.Sem.PerceusLet2
 public import LeanQbe.T.LeanLCNF.Sem.PerceusLet3
+public import LeanQbe.T.LeanLCNF.Sem.PerceusPrims
 
 /-!
 # Perceus Primitive `fap` Step Simulation (`PerceusLetPrim`)
@@ -16,6 +18,12 @@ namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF.Runtime.Ref
+open LeanQbe.T.LeanLCNF.Runtime.Spec
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
+open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 
 private theorem mem_applyArgsHandles_of_getLast {rf : RcFrame} {as : List LcArg}
     {borrows : List Bool} {y : Nat} {bv : BitVec 64}
@@ -899,15 +907,7 @@ private theorem HVal_wp_fap {Δ : HEnv} {rt : BitVec 64} {ρ : HValEnv} {ty : Lc
     {f : String} {as : List LcArg} {ws : List Word} {K : HPost} {X : HXPost} {σ : HState}
     (hev : ρ.evalArgsOwn as = some ws) (hp : isPrimName f = true) :
     HVal.wp Δ rt ρ ty (.fap f as) K X σ = HPrim.wp rt f ws K X σ := by
-  have h1 : HVal.wp Δ rt ρ ty (.fap f as) K X σ =
-      match ρ.evalArgsOwn as with
-      | none => False
-      | some ws =>
-        if isPrimName f then HPrim.wp rt f ws K X σ
-        else ∃ (P : HPost) (E : HXPost), Δ f ws σ P E ∧
-          (∀ r σ', P r σ' → ∃ r', r.toWidth ty.width = some r' ∧ K r' σ') ∧
-          (∀ c σ', E c σ' → X c σ') := rfl
-  rw [h1, hev, hp]; rfl
+  simp [HVal.wp, hev, hp]
 
 private theorem dite_opt_imp {α : Type} {c : Prop} [Decidable c]
     {t : c → Option α} {e : ¬c → Option α} {v : α} {P : Prop}

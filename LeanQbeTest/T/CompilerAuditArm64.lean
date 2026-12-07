@@ -77,7 +77,8 @@ theorem audit_arm_to_isa :
         supportsTestFuse := true,
         supportsCmpMem := armSupportsCmpMem,
         supportsAddrZextIdx := armSupportsAddrIdx,
-        supportsCmpMemZextIdx := armSupportsCmpMem } :=
+        supportsCmpMemZextIdx := armSupportsCmpMem,
+        postPair? := some (fun ds => pairDirs (armLayoutDirs ds)) } :=
   armTarget_toIsa
 
 theorem audit_leaf_zero_frame : armFrame.leafZeroFrame = true := rfl

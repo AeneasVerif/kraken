@@ -10,11 +10,9 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.BinsInv
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.BinsPhases
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc WP Proof for `kissat_compact_binaries` (`Proofs.Compact.kissat_compact_binaries`)
@@ -28,12 +26,13 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Compact
 open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Compact
 open LeanQbe.T.Examples.Kissat.Src.Compact
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private def binsLoop3Expr (Val : Ty → Type) (Cont : List Ty → Type)
     (old_cv ncv wvecP : Val i64) : Expr Val Cont [] :=
@@ -579,7 +578,7 @@ public theorem kissat_compact_binaries_wp (Γ : Env) :
   unfold dimacsBound at hmx hwc
   have hov_le : old_cv.toNat ≤ h.max_vars.toNat := hcv_eq ▸ hcv_le
   have hnlits_eq : (old_cv <<< (1 : BitVec 64)).toNat = 2 * old_cv.toNat :=
-    bv64_shl1_toNat (by omega)
+    bv64_shl1_bv_toNat (by omega)
   have hkl_mul_lt : 2 * h.max_vars.toNat * h.wcap.toNat < 2 ^ 60 := by
     have h1 : 2 * h.max_vars.toNat ≤ 2 ^ 30 := by omega
     have h2 : h.wcap.toNat < 2 ^ 29 := by omega
@@ -626,7 +625,7 @@ public theorem kissat_compact_binaries_wp (Γ : Env) :
               clear hc
               have hl1_eq : (st1.l + 1#64).toNat = st1.l.toNat + 1 := bv64_add1_toNat (by omega)
               have h2l_eq : (st1.l <<< (1 : BitVec 64)).toNat = 2 * st1.l.toNat :=
-                bv64_shl1_toNat (by omega)
+                bv64_shl1_bv_toNat (by omega)
               have h2l1_eq : (st1.l <<< (1 : BitVec 64) + 1#64).toNat = 2 * st1.l.toNat + 1 :=
                 bv64_shl1_add1_toNat (by omega)
               have h2l_lt : (st1.l <<< (1 : BitVec 64)).toNat < wvecL.length := by

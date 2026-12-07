@@ -251,4 +251,70 @@ public structure FiOutlenPolicy where
   Env.linkUnion M Γ (fiEntryWrapMod entry ext)
     (fiEntryWrapEnv entry ext entrySpec (Γ ext.name ext.as ext.rs))
 
+/-! ## 5. Parametric 5-Arg Fuel & 6-Arg Base-0 Wrapper Bodies (`fiWrap5Fuel*`, `fiWrap6*`) -/
+
+/-- Canonical 5-argument fuel-reading extern declaration
+`(inPtr, inLen, workPtr, workCap, fuel) → rc`. -/
+@[expose] public def fiWrap5FuelExtern (callee : Sym) : Extern :=
+  ⟨callee, [i64, i64, i64, i64, i64], [i64]⟩
+
+/-- Canonical 5-argument fuel-reading base-0 PHOAS wrapper body matching C0 elaboration of
+`if (len1 < 16) return 0; w = (po + 63) & (~63); if (w - po > n) return 0;
+fuel = *(u64 *)p1; return callee(p1 + 16, len1 - 16, w, n - (w - po), fuel);`. -/
+@[expose] public def fiWrap5FuelBody (callee : Sym) :
+    Func [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun _ _ (p1, len1, _p2, _len2, po, n, ()) =>
+    .let_ (Op.mk (.cmp .ult i64) (.var len1, .imm 16#64, ())) fun c0 =>
+    .jnz (.var c0.1) (.ret (.imm 0#64, ())) <|
+    .let_ (Op.mk (.add i64) (.var po, .imm 63#64, ())) fun s1 =>
+    .let_ (Op.mk (.not i64) (.imm 63#64, ())) fun m1 =>
+    .let_ (Op.mk (.and i64) (.var s1.1, .var m1.1, ())) fun w =>
+    .let_ (Op.mk (.sub i64) (.var w.1, .var po, ())) fun d1 =>
+    .let_ (Op.mk (.cmp .ugt i64) (.var d1.1, .var n, ())) fun c1 =>
+    .jnz (.var c1.1) (.ret (.imm 0#64, ())) <|
+    .load i64 (.var p1) fun fuel =>
+    .let_ (Op.mk (.add i64) (.var p1, .imm 16#64, ())) fun a0 =>
+    .let_ (Op.mk (.sub i64) (.var len1, .imm 16#64, ())) fun a1 =>
+    .let_ (Op.mk (.sub i64) (.var w.1, .var po, ())) fun d2 =>
+    .let_ (Op.mk (.sub i64) (.var n, .var d2.1, ())) fun a3 =>
+    .call (as := [i64, i64, i64, i64, i64]) (bs := [i64]) callee
+      (.var a0.1, .var a1.1, .var w.1, .var a3.1, .var fuel, ()) fun r =>
+    .ret (.var r.1, ())
+
+/-- Canonical 5-argument fuel-reading base-0 wrapper `Fn` (usable directly without C0
+elaboration). -/
+@[expose] public def fiWrap5FuelFn (entry callee : Sym) : Fn :=
+  ⟨entry, [i64, i64, i64, i64, i64, i64], [i64], fiWrap5FuelBody callee⟩
+
+/-- Canonical 6-argument 2-input + workspace extern declaration
+`(p1, len1, p2, len2, workPtr, workCap) → rc`. -/
+@[expose] public def fiWrap6Extern (callee : Sym) : Extern :=
+  ⟨callee, [i64, i64, i64, i64, i64, i64], [i64]⟩
+
+/-- Canonical 6-argument base-0 PHOAS wrapper body matching C0 elaboration of
+`if (len1 < 16) return 0; w = (po + 63) & (~63); if (w - po > n) return 0;
+return callee(p1 + 16, len1 - 16, p2, len2, w, n - (w - po));`. -/
+@[expose] public def fiWrap6Body (callee : Sym) :
+    Func [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun _ _ (p1, len1, p2, len2, po, n, ()) =>
+    .let_ (Op.mk (.cmp .ult i64) (.var len1, .imm 16#64, ())) fun c0 =>
+    .jnz (.var c0.1) (.ret (.imm 0#64, ())) <|
+    .let_ (Op.mk (.add i64) (.var po, .imm 63#64, ())) fun s1 =>
+    .let_ (Op.mk (.not i64) (.imm 63#64, ())) fun m1 =>
+    .let_ (Op.mk (.and i64) (.var s1.1, .var m1.1, ())) fun w =>
+    .let_ (Op.mk (.sub i64) (.var w.1, .var po, ())) fun d1 =>
+    .let_ (Op.mk (.cmp .ugt i64) (.var d1.1, .var n, ())) fun c1 =>
+    .jnz (.var c1.1) (.ret (.imm 0#64, ())) <|
+    .let_ (Op.mk (.add i64) (.var p1, .imm 16#64, ())) fun a0 =>
+    .let_ (Op.mk (.sub i64) (.var len1, .imm 16#64, ())) fun a1 =>
+    .let_ (Op.mk (.sub i64) (.var w.1, .var po, ())) fun d2 =>
+    .let_ (Op.mk (.sub i64) (.var n, .var d2.1, ())) fun a5 =>
+    .call (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64]) callee
+      (.var a0.1, .var a1.1, .var p2, .var len2, .var w.1, .var a5.1, ()) fun r =>
+    .ret (.var r.1, ())
+
+/-- Canonical 6-argument base-0 wrapper `Fn` (usable directly without C0 elaboration). -/
+@[expose] public def fiWrap6Fn (entry callee : Sym) : Fn :=
+  ⟨entry, [i64, i64, i64, i64, i64, i64], [i64], fiWrap6Body callee⟩
+
 end LeanQbe.T.Examples.FastInterp

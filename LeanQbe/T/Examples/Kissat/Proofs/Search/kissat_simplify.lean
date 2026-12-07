@@ -9,10 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_has_elim_candidate
 public import LeanQbe.T.Examples.Kissat.Src.Search
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 
@@ -33,7 +30,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Search
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Compact
@@ -131,7 +128,9 @@ public theorem kissat_simplify_wp_framed (Γ : Env)
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
-                      c0_hcall hHasElim
+                      refine wp_call_of_spec _ _ ?_
+                      dsimp only [vals, Arg.val]
+                      apply hHasElim
                       refine ⟨h2, ext2, vs2, R, hb2, hl2, hm2_pre, fun b m_c hm_c => ?_⟩
                       sym =>
                         fsteps_nogrp
@@ -142,7 +141,9 @@ public theorem kissat_simplify_wp_framed (Γ : Env)
                                   (SearchPrepMem hp h2b ext2b vs2b ⋆ F hp h2b ⋆ R) m2b) ?_ ?_
                             · intro _ m2b ⟨h2b, ext2b, vs2b,
                                   ⟨hm62b, hc2b, hb2b, hl2b, hsp2b, hcl2b, hfl2b⟩, hm2b⟩
-                              c0_hcall hElim
+                              refine wp_call_of_spec _ _ ?_
+                              dsimp only [vals, Arg.val]
+                              apply hElim
                               refine ⟨F0, h2b, ext2b, vs2b, R, hm62b, hb2b, hl2b, hsp2b,
                                 hcl2b rfl, hm2b,
                                 fun re he exte vse me hm6e hce hbe hle hfle hre he20 hince he1
@@ -165,7 +166,9 @@ public theorem kissat_simplify_wp_framed (Γ : Env)
                               sym =>
                                 fsteps_nogrp
                                 · ftactic =>
-                                    c0_hcall hBack
+                                    refine wp_call_of_spec _ _ ?_
+                                    dsimp only [vals, Arg.val]
+                                    apply hBack
                                     refine ⟨F0, h2, ext2, vs2, R, Nat.zero_le _, hm62, hb2, hl2,
                                       hsp2, hm_c,
                                       fun hb' extb vsb mb hm6b hcb hbb hlb hspb hclb_nat hflb _ _
@@ -198,7 +201,9 @@ public theorem kissat_simplify_wp_framed (Γ : Env)
                   SimpInv true F0 hp h0 h1 ext1 vs1 ∧
                     (SearchPrepMem hp h1 ext1 vs1 ⋆ F hp h1 ⋆ R) m1) ?_ ?_
               · intro _ m1 ⟨h1, ext1, vs1, ⟨hm61, hc1, hb1, hl1, hsp1, hcl1, hfl1⟩, hm1⟩
-                c0_hcall hProbe
+                refine wp_call_of_spec _ _ ?_
+                dsimp only [vals, Arg.val]
+                apply hProbe
                 refine ⟨F0, h1, ext1, vs1, R, hm61, hb1, hl1, hsp1, hcl1 rfl, hm1,
                   fun rp hp' extp vsp mp hm6p hcp hbp hlp hflp hrp hp20 hpinc hp1 hmp => ?_⟩
                 sym =>
@@ -222,7 +227,9 @@ public theorem kissat_simplify_wp_framed (Γ : Env)
                       have hb0p := searchHdrBounds_of_view hv0p hb0
                       have hl0p := arrLensOk_of_cfgEq rfl hl0
                       have hsp0p := searchSparseInv_of_view hv0p hsp0
-                      c0_hcall hBack
+                      refine wp_call_of_spec _ _ ?_
+                      dsimp only [vals, Arg.val]
+                      apply hBack
                       refine ⟨F0, h0p, ext0, vs0, R, Nat.zero_le _, hm60, hb0p, hl0p, hsp0p,
                         simpFrame_set_hdr hF h0 h0p rfl (by framecalc),
                         fun h1 ext1 vs1 m1 hm61 hc1 hb1 hl1 hsp1 hcl1_nat hfl1 _ _ hm1 => ?_⟩

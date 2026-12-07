@@ -25,6 +25,11 @@ struct SimCutScratch {
   std::vector<uint32_t> stamp;
   std::vector<uint32_t> n2l;
   std::vector<uint64_t> sim_val;
+  std::vector<uint32_t> frontier;
+  std::vector<uint32_t> expanded;
+  std::vector<uint32_t> tmp_cut;
+  std::vector<uint32_t> tmp_cone;
+  std::vector<uint8_t> tmp_pi_bits;
   uint32_t cur_stamp = 4u;
 
   void ensure_nodes(uint32_t n) {
@@ -77,7 +82,8 @@ inline bool extract_sim_cut_once(const WorkingAig& waig, SimCutScratch& scratch,
     return (v >= sbase && v < sbase + 4u) ? (v - sbase) : 0u;
   };
 
-  std::vector<uint32_t> frontier;
+  auto& frontier = scratch.frontier;
+  frontier.clear();
   auto push_frontier = [&](uint32_t nd, uint32_t mask) {
     if (nd == 0u || nd >= new_len) return;
     const uint32_t prev = get_side(nd);
@@ -93,7 +99,8 @@ inline bool extract_sim_cut_once(const WorkingAig& waig, SimCutScratch& scratch,
   push_frontier(lhs >> 1, 1u);
   push_frontier(rhs >> 1, 2u);
 
-  std::vector<uint32_t> expanded;
+  auto& expanded = scratch.expanded;
+  expanded.clear();
   constexpr uint32_t kMaxFrontier = 64u;
   while (true) {
     if (frontier.size() > kMaxFrontier || expanded.size() >= max_cone) {
@@ -133,7 +140,7 @@ inline bool extract_sim_cut_once(const WorkingAig& waig, SimCutScratch& scratch,
     return false;
   }
 
-  out_cut = std::move(frontier);
+  out_cut.assign(frontier.begin(), frontier.end());
   out_cone.assign(expanded.rbegin(), expanded.rend());
   out_pure_pi = out_cut.empty() || out_cut.back() <= n_pi;
   return true;
@@ -222,25 +229,25 @@ inline SimCutResult verify_equiv_sim(const WorkingAig& waig, SimCutScratch& scra
   }
 
   for (bool freeze_shared : {true, false}) {
-    std::vector<uint32_t> cut;
-    std::vector<uint32_t> cone;
+    auto& cut = scratch.tmp_cut;
+    auto& cone = scratch.tmp_cone;
     bool pure_pi = false;
     if (!extract_sim_cut_once(waig, scratch, lhs, rhs, cap_cut, max_cone,
                               freeze_shared, cut, cone, pure_pi)) {
       continue;
     }
-    std::vector<uint8_t> pi_bits;
+    auto& pi_bits = scratch.tmp_pi_bits;
     const SimCutStatus st =
         eval_sim_cut(waig, scratch, lhs, rhs, cut, cone, pure_pi, pi_bits);
     if (st == SimCutStatus::Proved) {
       out.status = SimCutStatus::Proved;
-      out.cut_nodes = std::move(cut);
-      out.cone_nodes = std::move(cone);
+      out.cut_nodes = cut;
+      out.cone_nodes = cone;
       return out;
     }
     if (st == SimCutStatus::CexPi) {
       out.status = SimCutStatus::CexPi;
-      out.pi_bits = std::move(pi_bits);
+      out.pi_bits = pi_bits;
       return out;
     }
   }

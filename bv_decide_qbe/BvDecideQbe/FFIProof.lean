@@ -1,6 +1,7 @@
 module
 
 public import BvDecideQbe.FFI
+public import BvDecideQbe.FastParse
 public import LeanQbe.T.Examples.Bitblast.Ref.BVProg
 
 /-!
@@ -81,5 +82,15 @@ theorem packWordsArrayU32LE_eq_some_iff (ws : Array Nat) :
     (∃ ba, packWordsArrayU32LE ws = some ba) ↔ ∀ w ∈ ws.toList, w < BVProg.u32Bound := by
   rw [packWordsArrayU32LE_eq_packWordsU32LE]
   exact packWordsU32LEGo_eq_some_iff ws.toList (ByteArray.emptyWithCapacity (ws.toList.length * 4))
+
+/-- `packWordsArrayU32LE` produces the exact byte stream denoted by the packed
+`(ws.size, packU32WordsArray ws)` `Nat` witness. -/
+theorem packWordsArrayU32LE_toList_packed {ws : Array Nat} {ba : ByteArray}
+    (h : packWordsArrayU32LE ws = some ba) :
+    ba.toList = BVProg.wordsToBytesLE (unpackWordsLinear ws.size (packU32WordsArray ws)) := by
+  have hall : ∀ w ∈ ws.toList, w < BVProg.u32Bound :=
+    (packWordsArrayU32LE_eq_some_iff ws).mp ⟨ba, h⟩
+  rw [unpackWordsLinear_packU32WordsArray ws hall]
+  exact packWordsArrayU32LE_toList h
 
 end BvDecideQbe

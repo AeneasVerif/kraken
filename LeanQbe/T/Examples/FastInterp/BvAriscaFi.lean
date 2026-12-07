@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.FastInterp.Kit
 public import LeanQbe.T.Examples.Bitblast.Ref.BVProg
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Frontend.C0.Elab
-meta import LeanQbe.T.Frontend.C0.Elab
+meta import LeanQbe.T.Examples.FastInterp.KitElab
 
 /-!
 # Bitblast+Arisca FastInterp Base-0 Thin Wrapper (`FastInterp.BvAriscaFi`)
@@ -44,10 +44,6 @@ open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Ref.BVProg
 
 /-! ## 1. Thin 6-Argument Base-0 C0 Wrapper (`bv_arisca_solve_fi`) -/
-
-local elab "fastinterp_c0! " pfx:ident src:str : command =>
-  LeanQbe.T.Frontend.C0.elabC0Module (some pfx.getId) src.getString
-    (forceExpose := true) (emitModule := false)
 
 fastinterp_c0! bvAriscaFi "
 extern u64 bv_solve_bytes_arisca_native(u64 prog_ptr, u64 prog_len,

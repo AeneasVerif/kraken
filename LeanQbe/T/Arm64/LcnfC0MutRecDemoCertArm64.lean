@@ -4,6 +4,7 @@ public import LeanQbe.T.Arm64.LcnfC0FullCertArm64
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.LeanLCNF.LcnfC0MutRecDemoProof
 public import LeanQbe.T.MainCertScc
+import LeanQbe.T.MainCertSccElab
 meta import Lean
 meta import LeanQbe.T.MainCertScc
 meta import LeanQbe.T.Arm64.Isa
@@ -36,6 +37,7 @@ public section
 namespace LeanQbe.T.Arm64
 
 open LeanQbe.T LeanQbe.T.LeanLCNF Kraken
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 
 /-! ## 1. `compile_linked_budget_scc!` & Compositional `LinkedCertScc.append` -/
 

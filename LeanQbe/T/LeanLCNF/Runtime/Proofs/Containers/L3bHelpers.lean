@@ -10,6 +10,7 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 
 /-!
 # Shared Array (`tag 246`) Helpers for `Runtime.Proofs.Containers` (`L3bHelpers`)
@@ -93,10 +94,7 @@ public theorem mkArrObj_mem_of_parts {p : BitVec 64} {rc : BitVec 32} {cap : Nat
 
 public theorem ptr_add_24_mul8 (p : BitVec 64) (n : Nat) :
     p + 24#64 + BitVec.ofNat 64 (8 * n) = p + BitVec.ofNat 64 (24 + 8 * n) := by
-  rw [BitVec.add_assoc]
-  congr 1
-  apply BitVec.eq_of_toNat_eq
-  simp [BitVec.toNat_add, BitVec.toNat_ofNat]
+  bv_omega
 
 public theorem cell64_merge_region {a v : BitVec 64} {n : Nat} (hfit : 8 + n ≤ 2 ^ 64)
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -203,9 +201,7 @@ public theorem incChildrenObjs_nil (childObjs : List LcnfObj)
           have h0 := (hwf y (List.mem_cons_self ..)).2.2.1
           rw [BitVec.toInt_eq_toNat_cond] at hpos h0
           split at hpos <;> omega
-        have hbv : BitVec.ofNat 32 y.rc.toNat = y.rc := by
-          apply BitVec.eq_of_toNat_eq
-          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+        have hbv : BitVec.ofNat 32 y.rc.toNat = y.rc := by bv_omega
         rw [hbv, withRc_self]
       · simp only [hpos, ↓reduceIte]
     · exact ih (fun z hz => hwf z (List.mem_cons_of_mem y hz))
@@ -347,25 +343,12 @@ public theorem incChildrenObjs_step_hit {fields : List (BitVec 64)} {childObjs :
           split <;> omega
         dsimp only [incRcVal, LcnfObj.withRc]
         rw [ite_eq_left_of_eq_true _ _ (eq_true ⟨hbvPos, hbvLt⟩)]
-        congr 1
-        apply BitVec.eq_of_toNat_eq
-        simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-        have hmA : childObjs[j].rc.toNat +
-            List.count childObjs[j].addr (fields.take i) < 2 ^ 32 := by omega
-        have hmB : (1 : Nat) < 2 ^ 32 := by decide
-        have hmC : (childObjs[j].rc.toNat +
-            List.count childObjs[j].addr (fields.take i)) + 1 < 2 ^ 32 := by omega
-        have hmD : childObjs[j].rc.toNat +
-            (List.count childObjs[j].addr (fields.take i) + 1) < 2 ^ 32 := by omega
-        rw [Nat.mod_eq_of_lt hmA, Nat.mod_eq_of_lt hmB,
-          Nat.mod_eq_of_lt hmC, Nat.mod_eq_of_lt hmD]
-        omega
+        congr 1; bv_omega
       · have h0 : childObjs[j].rc.toInt = 0 := by have := hyWf.2.2.1; omega
         have hrc0 : childObjs[j].rc = 0#32 := by
-          apply BitVec.eq_of_toNat_eq
           have hlt32 := childObjs[j].rc.isLt
           rw [BitVec.toInt_eq_toNat_cond] at h0
-          split at h0 <;> simp at * <;> omega
+          split at h0 <;> bv_omega
         simp only [hpos, false_and, ↓reduceIte, incRcVal, withRc_self]
     · rename_i hne
       have had : childObjs[m].addr ≠ childObjs[j].addr := by

@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_backbone_analyze`
@@ -25,12 +26,13 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Backbone
 
 open Std.Sat
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC hiding bv32_setWidth64_toNat
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Backbone
 open LeanQbe.T.Examples.Kissat.Src.Backbone
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private theorem bb_analyze_idx4 (x : BitVec 64) (hx : 4 * x.toNat < 2 ^ 64) :
     (x.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4) = x.toNat := by grind

@@ -74,8 +74,7 @@ u64 kissat_restarting(FullHdr *h) {
   }
   if (fire) {
     u64 rst = (h->restarts < 1000000000000ULL) ? (h->restarts + 1ULL) : 1000000000000ULL;
-    u64 lg = f64u_log10_u64(rst + 9ULL);
-    u64 delta = f64u_to_u64(lg);
+    u64 delta = kissat_ilog10(rst + 9ULL);
     if (delta < 1ULL) { delta = 1ULL; }
     h->restart_limit = h->conflicts + delta;
     return 1ULL;

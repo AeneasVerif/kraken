@@ -36,6 +36,7 @@ open LeanQbe.T.Arm64.AsmV2.NativeBridge
 @[expose] public def noLitAddrInstr : _root_.Instr → Bool
   | ⟨_, .LDR _ (.lit (.addr _))⟩ => false
   | ⟨_, .LDRSW _ (.lit (.addr _))⟩ => false
+  | ⟨_, .ADRP _ (.label _)⟩ => false
   | _ => true
 
 /-- True iff no instruction in `prog` uses `.lit (.addr _)`. -/
@@ -154,48 +155,50 @@ public theorem noLitAddrInstr_of_getElem? {prog : _root_.Program} {i : Nat} {ins
   | 8, 1 => some .E3
   | _, _ => none
 
-private theorem decRegOrSp_regSpCode {w : RegWidth} (r : RegOrSp w) :
+@[scoped grind =] private theorem decRegOrSp_regSpCode {w : RegWidth} (r : RegOrSp w) :
     decRegOrSp w (regSpCode r) = r := by
   rcases r with ⟨rx, w'⟩
   cases rx with
   | reg x => cases x <;> rfl
   | SP => rfl
 
-private theorem decRegOrZr_regZrCode {w : RegWidth} (r : RegOrZr w) :
+@[scoped grind =] private theorem decRegOrZr_regZrCode {w : RegWidth} (r : RegOrZr w) :
     decRegOrZr w (regZrCode r) = r := by
   rcases r with ⟨rx, w'⟩
   cases rx with
   | reg x => cases x <;> rfl
   | XZR => rfl
 
-private theorem decCondCode_condCode (c : CondCode) : decCondCode (condCode c) = c := by
+@[scoped grind =] private theorem decCondCode_condCode (c : CondCode) :
+    decCondCode (condCode c) = c := by
   cases c <;> rfl
 
-private theorem decImmShift_immShiftCode (s : ImmShift) :
+@[scoped grind =] private theorem decImmShift_immShiftCode (s : ImmShift) :
     decImmShift (immShiftCode s) = s := by
   cases s <;> rfl
 
-private theorem decMovShift_movShiftCode {w : RegWidth} (s : MovShift w) :
+@[scoped grind =] private theorem decMovShift_movShiftCode {w : RegWidth} (s : MovShift w) :
     decMovShift w (movShiftCode s) = some s := by
   cases s <;> rfl
 
-private theorem decShiftType_shiftTypeCode (s : ShiftType) :
+@[scoped grind =] private theorem decShiftType_shiftTypeCode (s : ShiftType) :
     decShiftType (shiftTypeCode s) = s := by
   cases s <;> rfl
 
-private theorem decExtendType_extendTypeCode (t : ExtendType) :
+@[scoped grind =] private theorem decExtendType_extendTypeCode (t : ExtendType) :
     decExtendType (extendTypeCode t) = t := by
   cases t <;> rfl
 
-private theorem decExtendAmt_extendAmtCode (a : ExtendAmount) :
+@[scoped grind =] private theorem decExtendAmt_extendAmtCode (a : ExtendAmount) :
     decExtendAmt (extendAmtCode a) = some a := by
   cases a <;> rfl
 
-private theorem decMemExtendType_memExtendTypeCode (t : MemExtendType) :
+@[scoped grind =] private theorem decMemExtendType_memExtendTypeCode (t : MemExtendType) :
     decMemExtendType (memExtendTypeCode t) = some t := by
   cases t <;> rfl
 
-private theorem decMemExtendAmt_of_matches {scale sBit : Nat} {amt : MemExtendAmount}
+private theorem decMemExtendAmt_of_matches
+    {scale sBit : Nat} {amt : MemExtendAmount}
     (h : memExtendSBitMatches scale sBit amt) :
     decMemExtendAmt scale sBit = some amt := by
   unfold memExtendSBitMatches at h
@@ -257,6 +260,20 @@ private theorem decMemExtendAmt_of_matches {scale sBit : Nat} {amt : MemExtendAm
       | none => none
     else none
   | _, _ => none
+
+@[expose] public def decMemUnscaled (op : ArmXmlOp) (w : RegWidth) (rt : Nat)
+    (u : UnscaledAddrExpr) : Option _root_.Instr :=
+  match op with
+  | .ldur => some ⟨w, .LDUR (decRegOrZr w rt) u⟩
+  | .stur => some ⟨w, .STUR (decRegOrZr w rt) u⟩
+  | .ldurb => if w == .W32 then some ⟨.W32, .LDURB (decRegOrZr .W32 rt) u⟩ else none
+  | .sturb => if w == .W32 then some ⟨.W32, .STURB (decRegOrZr .W32 rt) u⟩ else none
+  | .ldursb => some ⟨w, .LDURSB (decRegOrZr w rt) u⟩
+  | .ldurh => if w == .W32 then some ⟨.W32, .LDURH (decRegOrZr .W32 rt) u⟩ else none
+  | .sturh => if w == .W32 then some ⟨.W32, .STURH (decRegOrZr .W32 rt) u⟩ else none
+  | .ldursh => some ⟨w, .LDURSH (decRegOrZr w rt) u⟩
+  | .ldursw => if w == .W64 then some ⟨.W64, .LDURSW (decRegOrZr .W64 rt) u⟩ else none
+  | _ => none
 
 @[expose] public def scaleOfScalarMemOp (w : RegWidth) : ArmXmlOp → Option Nat
   | .ldrPos | .ldrReg | .strPos | .strReg => some w.bytes
@@ -352,6 +369,12 @@ parameterized by a literal-pool oracle `readPool : Nat → Option UInt64` on `im
     if lsb < w.bits then
       some ⟨w, .EXTR (decRegOrZr w rd) (decRegOrZr w rn) (decRegOrZr w rm) lsb⟩
     else none
+  | .adr =>
+    some ⟨.W64, .ADR (decRegOrZr .W64 rd)
+      (.int64 (Int64.ofInt (signedAdrDelta (dec.vals.fget .immhi) (dec.vals.fget .immlo))))⟩
+  | .adrp =>
+    some ⟨.W64, .ADRP (decRegOrZr .W64 rd)
+      (.int64 (Int64.ofInt (signedAdrDelta (dec.vals.fget .immhi) (dec.vals.fget .immlo) * 4096)))⟩
   | .b =>
     some ⟨.W64, .B (.int64 (Int64.ofInt (signedWordDelta 26 (dec.vals.fget .imm26))))⟩
   | .bl =>
@@ -395,11 +418,31 @@ parameterized by a literal-pool oracle `readPool : Nat → Option UInt64` on `im
     let imm : ConstExpr := .int64 (Int64.ofInt (signedPairDelta sc (dec.vals.fget .imm7)))
     some ⟨w, .LDP (decRegOrZr w rt) (decRegOrZr w rt2)
       { base := decRegOrSp .W64 rn, off := .imm { imm, index := none } }⟩
+  | .ldpPre =>
+    let sc : Nat := if w == .W64 then 8 else 4
+    let imm : ConstExpr := .int64 (Int64.ofInt (signedPairDelta sc (dec.vals.fget .imm7)))
+    some ⟨w, .LDP (decRegOrZr w rt) (decRegOrZr w rt2)
+      { base := decRegOrSp .W64 rn, off := .imm { imm, index := some .Pre } }⟩
+  | .ldpPost =>
+    let sc : Nat := if w == .W64 then 8 else 4
+    let imm : ConstExpr := .int64 (Int64.ofInt (signedPairDelta sc (dec.vals.fget .imm7)))
+    some ⟨w, .LDP (decRegOrZr w rt) (decRegOrZr w rt2)
+      { base := decRegOrSp .W64 rn, off := .imm { imm, index := some .Post } }⟩
   | .stp =>
     let sc : Nat := if w == .W64 then 8 else 4
     let imm : ConstExpr := .int64 (Int64.ofInt (signedPairDelta sc (dec.vals.fget .imm7)))
     some ⟨w, .STP (decRegOrZr w rt) (decRegOrZr w rt2)
       { base := decRegOrSp .W64 rn, off := .imm { imm, index := none } }⟩
+  | .stpPre =>
+    let sc : Nat := if w == .W64 then 8 else 4
+    let imm : ConstExpr := .int64 (Int64.ofInt (signedPairDelta sc (dec.vals.fget .imm7)))
+    some ⟨w, .STP (decRegOrZr w rt) (decRegOrZr w rt2)
+      { base := decRegOrSp .W64 rn, off := .imm { imm, index := some .Pre } }⟩
+  | .stpPost =>
+    let sc : Nat := if w == .W64 then 8 else 4
+    let imm : ConstExpr := .int64 (Int64.ofInt (signedPairDelta sc (dec.vals.fget .imm7)))
+    some ⟨w, .STP (decRegOrZr w rt) (decRegOrZr w rt2)
+      { base := decRegOrSp .W64 rn, off := .imm { imm, index := some .Post } }⟩
   | .ldrPos | .strPos | .ldrbPos | .strbPos | .ldrsbPos
   | .ldrhPos | .strhPos | .ldrshPos | .ldrswPos | .prfmPos => do
     let sc ← scaleOfScalarMemOp w dec.op
@@ -416,6 +459,10 @@ parameterized by a literal-pool oracle `readPool : Nat → Option UInt64` on `im
       base := decRegOrSp .W64 rn
       off := .reg { reg := ⟨regW, decRegOrZr regW rm⟩, ext := ⟨extType, amt⟩ }
     }
+  | .ldur | .stur | .ldurb | .sturb | .ldursb
+  | .ldurh | .sturh | .ldursh | .ldursw =>
+    let imm : ConstExpr := .int64 (Int64.ofInt (signedUnscaledImm (dec.vals.fget .imm9)))
+    decMemUnscaled dec.op w rt { base := decRegOrSp .W64 rn, imm }
   | .addSh | .addsSh | .subSh | .subsSh =>
     let sh := decShiftType (dec.vals.fget .shift)
     let imm6 := dec.vals.fget .imm6
@@ -532,11 +579,14 @@ parameterized by a literal-pool oracle `readPool : Nat → Option UInt64` on `im
 
 @[expose] public def normAddrExpr (a : AddrExpr) : Option AddrExpr :=
   match a.off with
-  | .imm { imm, index := none } => do
+  | .imm { imm, index } => do
     let imm' ← normConstExpr imm
-    some { base := a.base, off := .imm { imm := imm', index := none } }
-  | .imm { index := some _, .. } => none
+    some { base := a.base, off := .imm { imm := imm', index } }
   | .reg re => some { base := a.base, off := .reg re }
+
+@[expose] public def normUnscaledAddrExpr (u : UnscaledAddrExpr) : Option UnscaledAddrExpr := do
+  let imm' ← normConstExpr u.imm
+  some { base := u.base, imm := imm' }
 
 @[expose] public def normLiteral : Literal → Option Literal
   | .addr _ => none
@@ -567,6 +617,8 @@ Returns `none` for `.lit (.addr _)` and unsupported directives. -/
   | ⟨w, .SBFM rd rn immr imms⟩ => some ⟨w, .SBFM rd rn immr imms⟩
   | ⟨w, .UBFM rd rn immr imms⟩ => some ⟨w, .UBFM rd rn immr imms⟩
   | ⟨w, .EXTR rd rn rm lsb⟩ => some ⟨w, .EXTR rd rn rm lsb⟩
+  | ⟨_, .ADR dst tgt⟩ => do some ⟨.W64, .ADR dst (← normBranchTarget pcOff labelsNat tgt)⟩
+  | ⟨_, .ADRP dst (.int64 i)⟩ => some ⟨.W64, .ADRP dst (.int64 i)⟩
   | ⟨_, .B tgt⟩ => do some ⟨.W64, .B (← normBranchTarget pcOff labelsNat tgt)⟩
   | ⟨_, .BL tgt⟩ => do some ⟨.W64, .BL (← normBranchTarget pcOff labelsNat tgt)⟩
   | ⟨_, .B_cond cc tgt⟩ => do some ⟨.W64, .B_cond cc (← normBranchTarget pcOff labelsNat tgt)⟩
@@ -595,6 +647,15 @@ Returns `none` for `.lit (.addr _)` and unsupported directives. -/
   | ⟨w, .LDRSH rt a⟩ => do some ⟨w, .LDRSH rt (← normAddrExpr a)⟩
   | ⟨_, .LDRSW rt (.addr a)⟩ => do some ⟨.W64, .LDRSW rt (.addr (← normAddrExpr a))⟩
   | ⟨_, .LDRSW rt (.lit l)⟩ => do some ⟨.W64, .LDRSW rt (.lit (← normLiteral l))⟩
+  | ⟨w, .LDUR rt u⟩ => do some ⟨w, .LDUR rt (← normUnscaledAddrExpr u)⟩
+  | ⟨w, .STUR rt u⟩ => do some ⟨w, .STUR rt (← normUnscaledAddrExpr u)⟩
+  | ⟨_, .LDURB rt u⟩ => do some ⟨.W32, .LDURB rt (← normUnscaledAddrExpr u)⟩
+  | ⟨_, .STURB rt u⟩ => do some ⟨.W32, .STURB rt (← normUnscaledAddrExpr u)⟩
+  | ⟨w, .LDURSB rt u⟩ => do some ⟨w, .LDURSB rt (← normUnscaledAddrExpr u)⟩
+  | ⟨_, .LDURH rt u⟩ => do some ⟨.W32, .LDURH rt (← normUnscaledAddrExpr u)⟩
+  | ⟨_, .STURH rt u⟩ => do some ⟨.W32, .STURH rt (← normUnscaledAddrExpr u)⟩
+  | ⟨w, .LDURSH rt u⟩ => do some ⟨w, .LDURSH rt (← normUnscaledAddrExpr u)⟩
+  | ⟨_, .LDURSW rt u⟩ => do some ⟨.W64, .LDURSW rt (← normUnscaledAddrExpr u)⟩
   | ⟨_, .ADD_s rd rn sr⟩ => some ⟨_, .ADD_s rd rn sr⟩
   | ⟨_, .ADDS_s rd rn sr⟩ => some ⟨_, .ADDS_s rd rn sr⟩
   | ⟨_, .SUB_s rd rn sr⟩ => some ⟨_, .SUB_s rd rn sr⟩
@@ -647,17 +708,13 @@ private theorem int64_ofInt_natCast (n : Nat) : Int64.ofInt (Int.ofNat n) = Int6
   apply int64_eq_of_toBitVec_eq
   simp [Int64.toBitVec_ofInt, Int64.toBitVec_ofNat']
 
-private theorem bv64_ofInt_add (a b : Int) :
+@[scoped grind =] private theorem bv64_ofInt_add (a b : Int) :
     BitVec.ofInt 64 a + BitVec.ofInt 64 b = BitVec.ofInt 64 (a + b) := by
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_add, BitVec.toNat_ofInt]
-  omega
+  bv_omega
 
-private theorem bv64_ofInt_sub (a b : Int) :
+@[scoped grind =] private theorem bv64_ofInt_sub (a b : Int) :
     BitVec.ofInt 64 a - BitVec.ofInt 64 b = BitVec.ofInt 64 (a - b) := by
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_sub, BitVec.toNat_ofInt]
-  omega
+  bv_omega
 
 public theorem evalConstInt_interp [Labels] (p : Std.Rco Int64) :
     ∀ {c : ConstExpr} {v : Int}, evalConstInt c = .ok v →
@@ -692,8 +749,25 @@ public theorem evalConstInt_interp [Labels] (p : Std.Rco Int64) :
         simp only [ConstExpr.interp!, evalConstInt_interp p ha, evalConstInt_interp p hb]
         apply int64_eq_of_toBitVec_eq
         simp [Int64.toBitVec_sub, Int64.toBitVec_ofInt, bv64_ofInt_sub]
+  | .lo12 e, v, h => by
+    simp only [evalConstInt, bind, Except.bind] at h
+    cases he : evalConstInt e with
+    | error _ => simp [he] at h
+    | ok ve =>
+      simp only [he, Except.ok.injEq] at h
+      subst h
+      simp only [ConstExpr.interp!, evalConstInt_interp p he]
+      have hbv : BitVec.ofInt 64 (Int64.ofInt ve).toInt = BitVec.ofInt 64 ve := by
+        have h1 : (Int64.ofInt ve).toBitVec = BitVec.ofInt 64 ve := Int64.toBitVec_ofInt ve
+        have h2 : BitVec.ofInt 64 (Int64.ofInt ve).toInt = (Int64.ofInt ve).toBitVec := by
+          change BitVec.ofInt 64 (Int64.ofInt ve).toBitVec.toInt = _
+          exact BitVec.ofInt_toInt
+        exact h2.trans h1
+      rw [hbv]
+      apply int64_eq_of_toBitVec_eq
+      simp [Int64.toBitVec_ofInt]
   | .label _, _, h | .before_current_instruction, _, h | .after_current_instruction, _, h
-  | .pg_hi21 _, _, h | .lo12 _, _, h => by simp [evalConstInt] at h
+  | .pg_hi21 _, _, h => by simp [evalConstInt] at h
 
 private theorem bv_ofInt_toInt_int64_ofInt (w : Nat) (v : Int)
     (hw : w = 32 ∨ w = 64) :
@@ -841,22 +915,22 @@ private theorem normAddrExpr_memReg_of_matches {scale : Nat} {dec : ArmXmlDecode
   · congr 1; congr 1; congr 1
     rw [hrm, decRegOrZr_regZrCode]
 
-private theorem normPairMem_of_matches {op : ArmXmlOp} {w : RegWidth} {rt1 rt2 : RegOrZr w}
-    {a : AddrExpr} {dec : ArmXmlDecoded}
-    (h : pairMemMatches op w rt1 rt2 a dec) :
-    dec.op = op ∧ dec.width = w ∧
-    decRegOrZr w (dec.vals.fget .rt) = rt1 ∧
-    decRegOrZr w (dec.vals.fget .rt2) = rt2 ∧
-    normAddrExpr a = some {
-      base := decRegOrSp .W64 (dec.vals.fget .rn)
-      off := .imm {
-        imm := .int64 (Int64.ofInt
-          (signedPairDelta (if w == .W64 then 8 else 4) (dec.vals.fget .imm7)))
-        index := none
-      }
-    } := by
-  rcases h with ⟨hop, hw, hrt1, hrt2, hrn, imm, offV, hoff, hev, hveq⟩
-  refine ⟨hop, hw, by rw [hrt1, decRegOrZr_regZrCode], by rw [hrt2, decRegOrZr_regZrCode], ?_⟩
+private theorem normPairMem_of_matches {offOp preOp postOp : ArmXmlOp} {w : RegWidth}
+    {rt1 rt2 : RegOrZr w} {a : AddrExpr} {dec : ArmXmlDecoded}
+    (h : pairMemMatches offOp preOp postOp w rt1 rt2 a dec) :
+    ∃ idx, dec.op = pairMemOpForIndex offOp preOp postOp idx ∧ dec.width = w ∧
+      decRegOrZr w (dec.vals.fget .rt) = rt1 ∧
+      decRegOrZr w (dec.vals.fget .rt2) = rt2 ∧
+      normAddrExpr a = some {
+        base := decRegOrSp .W64 (dec.vals.fget .rn)
+        off := .imm {
+          imm := .int64 (Int64.ofInt
+            (signedPairDelta (if w == .W64 then 8 else 4) (dec.vals.fget .imm7)))
+          index := idx
+        }
+      } := by
+  rcases h with ⟨hw, hrt1, hrt2, hrn, imm, idx, offV, hoff, hop, hev, hveq⟩
+  refine ⟨idx, hop, hw, by rw [hrt1, decRegOrZr_regZrCode], by rw [hrt2, decRegOrZr_regZrCode], ?_⟩
   rcases a with ⟨base, off⟩
   subst hoff
   simp only [normAddrExpr, normConstExpr, hev, hveq, bind, Option.bind, Option.some.injEq]
@@ -920,6 +994,21 @@ private theorem decodeMemScalar_pos {posOp regOp : ArmXmlOp} {w : RegWidth}
   · exact ⟨hw, hrt, Or.inr ⟨hreg.1, normAddrExpr_memReg_of_matches hreg.2⟩⟩
 
 
+private theorem normUnscaledAddrExpr_of_matches {op : ArmXmlOp} {w : RegWidth}
+    {rtCode : Nat} {u : UnscaledAddrExpr} {dec : ArmXmlDecoded}
+    (hm : memUnscaledMatches op w rtCode u dec) :
+    dec.op = op ∧ dec.width = w ∧ dec.vals.fget .rt = rtCode ∧
+    normUnscaledAddrExpr u = some {
+      base := decRegOrSp .W64 (dec.vals.fget .rn)
+      imm := .int64 (Int64.ofInt (signedUnscaledImm (dec.vals.fget .imm9)))
+    } := by
+  rcases hm with ⟨hop, hw, hrt, hrn, off, hev, hoff⟩
+  refine ⟨hop, hw, hrt, ?_⟩
+  rcases u with ⟨base, imm⟩
+  dsimp only at hrn hev
+  unfold normUnscaledAddrExpr normConstExpr
+  simp only [hev, bind, Option.bind, hoff, hrn, decRegOrSp_regSpCode]
+
 /-! ## 6. Master Normalization & Decode Determinism Theorems -/
 
 private theorem normInstr_eq_of_addSubE {dec : ArmXmlDecoded} {w : RegWidth}
@@ -953,6 +1042,34 @@ private theorem normInstr_eq_of_addSubE {dec : ArmXmlDecoded} {w : RegWidth}
 
 private theorem w32_beq : (RegWidth.W32 == RegWidth.W32) = true := rfl
 private theorem w64_beq : (RegWidth.W64 == RegWidth.W64) = true := rfl
+
+private theorem normInstr_eq_of_memUnscaled {dec : ArmXmlDecoded} {w : RegWidth}
+    {op : Operation w} {pcOff : Nat} {labelsNat : String → Option Nat}
+    {poolAddr : UInt64 → Option Nat} {readPool : Nat → Option UInt64}
+    (hm : ArmMatchesKraken dec ⟨w, op⟩ pcOff labelsNat poolAddr)
+    (hcase : (∃ rt u, op = .LDUR rt u) ∨ (∃ rt u, op = .STUR rt u) ∨
+      (∃ (h : w = .W32), ∃ rt u, op = h ▸ .LDURB rt u) ∨
+      (∃ (h : w = .W32), ∃ rt u, op = h ▸ .STURB rt u) ∨
+      (∃ rt u, op = .LDURSB rt u) ∨
+      (∃ (h : w = .W32), ∃ rt u, op = h ▸ .LDURH rt u) ∨
+      (∃ (h : w = .W32), ∃ rt u, op = h ▸ .STURH rt u) ∨
+      (∃ rt u, op = .LDURSH rt u) ∨
+      (∃ (h : w = .W64), ∃ rt u, op = h ▸ .LDURSW rt u)) :
+    normInstr pcOff labelsNat ⟨w, op⟩ = decodeToKrakenWith readPool dec ∧
+    (decodeToKrakenWith readPool dec).isSome = true := by
+  rcases dec with ⟨raw, dop, dw, vals⟩
+  rcases hcase with ⟨rt, u, rfl⟩ | ⟨rt, u, rfl⟩ | ⟨rfl, rt, u, rfl⟩ | ⟨rfl, rt, u, rfl⟩ |
+      ⟨rt, u, rfl⟩ | ⟨rfl, rt, u, rfl⟩ | ⟨rfl, rt, u, rfl⟩ | ⟨rt, u, rfl⟩ |
+      ⟨rfl, rt, u, rfl⟩ <;>
+  · obtain ⟨hop, hw, hrt, hnorm⟩ := normUnscaledAddrExpr_of_matches hm
+    dsimp only at hop hw hrt hnorm
+    subst hw
+    unfold normInstr decodeToKrakenWith
+    dsimp only
+    rw [hop]; dsimp only
+    rw [hnorm]
+    simp only [bind, Option.bind, decMemUnscaled, hrt, decRegOrZr_regZrCode,
+      w32_beq, w64_beq, Option.isSome_some, and_self, ite_true]
 
 private theorem shiftType_bne_ror : ∀ {s : ShiftType}, s ≠ .ROR → (s != .ROR) = true
   | .LSL, _ => rfl
@@ -1054,6 +1171,50 @@ public theorem normInstr_eq_decodeToKrakenWith
     unfold normInstr decodeToKrakenWith; dsimp only; rw [hop]
     simp only [hrd, hrn, hrm, himms, hlt, ↓reduceIte, decRegOrZr_regZrCode,
       Option.isSome_some, and_self]
+  | ADR dst tgt =>
+    rcases hm with ⟨hop, _, hrd, htgt⟩
+    dsimp only at hop hrd
+    have hnb : normBranchTarget off labelsNat tgt =
+        some (.int64 (Int64.ofInt (signedAdrDelta (vals.fget .immhi) (vals.fget .immlo)))) := by
+      cases tgt with
+      | label l =>
+        rcases htgt with ⟨tgtPc, hlab, hdelta⟩
+        dsimp only at hdelta
+        simp only [normBranchTarget]
+        have hlab' : labelsNat l = some tgtPc := hlab
+        rw [hlab']
+        simp only [Option.map_some, Option.some.injEq, ConstExpr.int64.injEq]
+        apply int64_eq_of_toBitVec_eq
+        have hpc : (Int64.ofNat pcOff).toBitVec = (Int64.ofNat off).toBitVec :=
+          congrArg Int64.toBitVec hoff
+        simp only [Int64.toBitVec_ofNat'] at hpc
+        have hbv := congrArg BitVec.toNat hpc
+        simp only [BitVec.toNat_ofNat] at hbv
+        have heq : BitVec.ofInt 64 ((tgtPc : Int) - (off : Int)) =
+            BitVec.ofInt 64 (signedAdrDelta (vals.fget .immhi) (vals.fget .immlo)) := by
+          apply BitVec.eq_of_toNat_eq
+          simp only [BitVec.toNat_ofInt]
+          omega
+        rw [Int64.toBitVec_ofInt, Int64.toBitVec_ofInt]
+        exact heq
+      | int64 i =>
+        simp only [normBranchTarget]
+        congr 1; congr 1
+        have heq : signedAdrDelta (vals.fget .immhi) (vals.fget .immlo) = i.toInt := htgt
+        rw [heq]; exact (int64_ofInt_toInt i).symm
+      | _ => exact False.elim htgt
+    unfold normInstr decodeToKrakenWith; dsimp only; rw [hop]
+    simp only [bind, Option.bind, hrd, decRegOrZr_regZrCode, hnb, Option.isSome_some, and_self]
+  | ADRP dst tgt =>
+    rcases hm with ⟨hop, _, hrd, htgt⟩
+    dsimp only at hop hrd
+    cases tgt with
+    | label _ => simp [noLitAddrInstr] at hno
+    | int64 i =>
+      have heq : signedAdrDelta (vals.fget .immhi) (vals.fget .immlo) * 4096 = i.toInt := htgt
+      unfold normInstr decodeToKrakenWith; dsimp only; rw [hop]
+      simp only [hrd, decRegOrZr_regZrCode, heq, int64_ofInt_toInt, Option.isSome_some, and_self]
+    | _ => exact False.elim htgt
   | B tgt | BL tgt =>
     rcases hm with ⟨hop, htgt⟩
     dsimp only at hop
@@ -1107,10 +1268,18 @@ public theorem normInstr_eq_decodeToKrakenWith
   | STR rt a =>
     exact normInstr_eq_of_memScalar (poolAddr := poolAddr) hm (Or.inr (Or.inl ⟨rt, a, rfl⟩))
   | LDP rt1 rt2 a | STP rt1 rt2 a =>
-    rcases normPairMem_of_matches hm with ⟨hop, hw, hrt1, hrt2, hnorm⟩
+    rcases normPairMem_of_matches hm with ⟨idx, hop, hw, hrt1, hrt2, hnorm⟩
     dsimp only at hop hw hrt1 hrt2; subst hw
-    unfold normInstr decodeToKrakenWith; dsimp only; rw [hop]
-    simp only [bind, Option.bind, hrt1, hrt2, hnorm, Option.isSome_some, and_self]
+    cases idx with
+    | none =>
+      unfold normInstr decodeToKrakenWith; dsimp only; rw [hop]
+      simp only [pairMemOpForIndex, bind, Option.bind, hrt1, hrt2, hnorm, Option.isSome_some,
+        and_self]
+    | some i =>
+      cases i <;> (
+        unfold normInstr decodeToKrakenWith; dsimp only; rw [hop]
+        simp only [pairMemOpForIndex, bind, Option.bind, hrt1, hrt2, hnorm, Option.isSome_some,
+          and_self])
   | LDRB rt a =>
     exact normInstr_eq_of_memScalar (poolAddr := poolAddr) hm
       (Or.inr (Or.inr (Or.inl ⟨rfl, rt, a, rfl⟩)))
@@ -1217,6 +1386,31 @@ public theorem normInstr_eq_decodeToKrakenWith
       cases prfop <;>
         simp [bind, Option.bind, scaleOfScalarMemOp, decMemScalar, decPrefetchOp,
           prefetchOpCode, w64_beq, hnorm, ht, ha, hrt]
+  | LDUR rt u =>
+    exact normInstr_eq_of_memUnscaled (poolAddr := poolAddr) hm (Or.inl ⟨rt, u, rfl⟩)
+  | STUR rt u =>
+    exact normInstr_eq_of_memUnscaled (poolAddr := poolAddr) hm (Or.inr (Or.inl ⟨rt, u, rfl⟩))
+  | LDURB rt u =>
+    exact normInstr_eq_of_memUnscaled (poolAddr := poolAddr) hm
+      (Or.inr (Or.inr (Or.inl ⟨rfl, rt, u, rfl⟩)))
+  | STURB rt u =>
+    exact normInstr_eq_of_memUnscaled (poolAddr := poolAddr) hm
+      (Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, rt, u, rfl⟩))))
+  | LDURSB rt u =>
+    exact normInstr_eq_of_memUnscaled (poolAddr := poolAddr) hm
+      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨rt, u, rfl⟩)))))
+  | LDURH rt u =>
+    exact normInstr_eq_of_memUnscaled (poolAddr := poolAddr) hm
+      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, rt, u, rfl⟩))))))
+  | STURH rt u =>
+    exact normInstr_eq_of_memUnscaled (poolAddr := poolAddr) hm
+      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, rt, u, rfl⟩)))))))
+  | LDURSH rt u =>
+    exact normInstr_eq_of_memUnscaled (poolAddr := poolAddr) hm
+      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨rt, u, rfl⟩))))))))
+  | LDURSW rt u =>
+    exact normInstr_eq_of_memUnscaled (poolAddr := poolAddr) hm
+      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rt, u, rfl⟩))))))))
   | _ => exact False.elim hm
 
 /-- **Decode determinism of `ArmMatchesKraken`**: at any instruction `pcOff`, `labelsNat`, and

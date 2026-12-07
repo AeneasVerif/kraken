@@ -8,12 +8,13 @@ public import LeanQbe.T.Examples.Kissat.Src.Substitute
 public import LeanQbe.T.Examples.Kissat.Spec.Substitute.kissat_substitute
 public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Basic
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Canonical FrameCalc WP Proof for `kissat_substitute`
@@ -40,6 +41,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Collect
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Float64
 open LeanQbe.T.Examples.Kissat.Spec.Substitute
+open LeanQbe.T.Examples.Kissat.Proofs.Common hiding bv64_mul4_div4
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 private theorem sub_wp_call {Γ : Env} {rs ps rets : List Ty} {Q : Post rs} {X : XPost}
@@ -744,21 +746,34 @@ public theorem kissat_substitute_wp_framed (F : SubstExtraFrame) (hF : SubstExtr
                                                             exact ⟨h5, ext5, vs5, hs5,
                                                               fun _ _ => hnol5, hm5⟩
                                                         · ftactic =>
-                                                            exact ⟨h5, ext5, vs5, hs5,
-                                                              fun _ _ => hnol5, hm5⟩
-                                                        · ftactic => omega
-                                                        · ftactic =>
-                                                            exact ⟨by rw [hr1]; omega,
-                                                              fun _ => hds4_t, h5, ext5, vs5, hs5,
-                                                              fun _ => hnol5, hm5⟩
-                                                        · ftactic =>
-                                                            exact ⟨h5, ext5, vs5, hs5,
-                                                              fun _ _ => hnol5, hm5⟩
-                                                        · ftactic => omega
-                                                        · ftactic =>
-                                                            exact ⟨by rw [hr1]; omega,
-                                                              fun _ => hds4_t, h5, ext5, vs5, hs5,
-                                                              fun _ => hnol5, hm5⟩
+                                                            refine wp_join0 (fun m5a => m5a = m5)
+                                                              (fun _ m5a hm5a => by
+                                                                subst m5a; rw [Blocks.get_here]
+                                                                sym =>
+                                                                  fsteps_nogrp
+                                                                  · ftactic => omega
+                                                                  · ftactic =>
+                                                                      exact ⟨by rw [hr1]; omega,
+                                                                        fun _ => hds4_t, h5, ext5,
+                                                                        vs5, hs5, fun _ => hnol5,
+                                                                        hm5⟩
+                                                                  · ftactic =>
+                                                                      exact ⟨h5, ext5, vs5, hs5,
+                                                                        fun _ _ => hnol5, hm5⟩
+                                                                  · ftactic => omega
+                                                                  · ftactic =>
+                                                                      exact ⟨by rw [hr1]; omega,
+                                                                        fun _ => hds4_t, h5, ext5,
+                                                                        vs5, hs5, fun _ => hnol5,
+                                                                        hm5⟩)
+                                                              (fun _ _ => by
+                                                                sym =>
+                                                                  fsteps_nogrp
+                                                                  · ftactic =>
+                                                                      exact ⟨h5, ext5, vs5, hs5,
+                                                                        fun _ _ => hnol5, hm5⟩
+                                                                  · ftactic => rfl
+                                                                  · ftactic => rfl)
                                             · -- Entry of `Js_2`: `(round == 0 || any_sub)`
                                               refine wp_join0 (fun m3c => m3c = m3)
                                                 (fun _ m3c hm3c => ?_) (fun _ hJdo => ?_)
@@ -807,20 +822,14 @@ public theorem kissat_substitute_wp_framed (F : SubstExtraFrame) (hF : SubstExtr
                                                         denseWatchLargeOk_set_oom hwat3, hcl03,
                                                         hfl03, hrepr3, hds_t,
                                                         fun _ => hnol3 hds_t, hgu03, hm3⟩
-                                          · -- Entry of `Js_3`: `round > 0 && !any_sub`
-                                            sym =>
+                                          · sym =>
                                               fsteps_nogrp
                                               · ftactic => rfl
-                                              · ftactic =>
-                                                  exact ⟨h3, ext3, vs3, hs3,
-                                                    fun h _ => hnol3 h, hm3⟩
+                                              · ftactic => exact ⟨h3, ext3, vs3, hs3,
+                                                  fun h _ => hnol3 h, hm3⟩
                                               · ftactic => rfl
-                                        · -- Entry of `any_sub` join
-                                          sym =>
-                                            fsteps_nogrp
-                                            · ftactic => rfl
-                                            · ftactic => rfl
-                                            · ftactic => rfl
+                                        · sym =>
+                                            fsteps_nogrp <;> (ftactic => rfl)
                         · ftactic => exact ⟨hl, extl, vsl, hsl, fun h _ => hnol_l h, hml⟩
                         · ftactic => exact ⟨hl, extl, vsl, hsl, fun h _ => hnol_l h, hml⟩
                         · ftactic => exact ⟨hl, extl, vsl, hsl, fun h _ => hnol_l h, hml⟩

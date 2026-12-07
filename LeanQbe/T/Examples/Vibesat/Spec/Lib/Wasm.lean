@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Wasm.BulkSafety
+public import LeanQbe.T.Wasm.Contract
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Logic.Bytes
 public import Kraken.Mem

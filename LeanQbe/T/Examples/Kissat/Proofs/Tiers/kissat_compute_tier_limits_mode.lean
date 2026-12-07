@@ -8,10 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_sync_tier_limits
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_compute_tier_limits_mode
 public import LeanQbe.T.Examples.Kissat.Proofs.Tiers.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 set_option autoImplicit false
 set_option framecalc.check true
@@ -20,7 +17,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Tiers
 
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Src.Tiers
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Config
@@ -59,7 +56,9 @@ public theorem kissat_compute_tier_limits_mode_wp_gen (Γ : Env)
   unfold Func.wp kissat_compute_tier_limits_mode_body
   sym =>
     ftactic => (
-      c0_hcall hEnsure
+      refine wp_call_of_spec _ _ ?_
+      dsimp only [LeanQbe.T.vals, Arg.val]
+      apply hEnsure
       refine ⟨h, ext, R, hgeom, hok, by framecalc, ?_⟩
       intro ext1 m1 hgeom1 hi1 heq1 _ hm1
       have hlen1 : ext1.length = 288 := hgeom1.len
@@ -150,7 +149,9 @@ public theorem kissat_compute_tier_limits_mode_wp_gen (Γ : Env)
                                            rw [h_pk10]
                                            exact m6ExtInitOk_set_pos hi_pk8
                                              (Nat.lt_of_lt_of_le (by decide) hidx_10.1) _
-                                         c0_hcall hSync
+                                         refine wp_call_of_spec _ _ ?_
+                                         dsimp only [LeanQbe.T.vals, Arg.val]
+                                         apply hSync
                                          refine ⟨h, pk10, R, ⟨hgeom.cfg, hlen_pk10⟩,
                                            hi_pk10, hok, ?_, ?_⟩
                                          · framecalc
@@ -168,57 +169,45 @@ public theorem kissat_compute_tier_limits_mode_wp_gen (Γ : Env)
                              · intro J3 hJ3
                                sym =>
                                  fsteps_nogrp
-                                 · ftactic => (
-                                     c0_hcall hFromU64
-                                     dsimp only [f64uFromU64Spec]
-                                     intro _rf
-                                     sym =>
-                                       fsteps_nogrp
-                                       ftactic => (
-                                         c0_hcall hMul
-                                         dsimp only [f64uMulSpec]
-                                         intro _rm
-                                         sym =>
-                                           fsteps_nogrp
-                                           ftactic => (
-                                             c0_hcall hToU64
-                                             dsimp only [f64uToU64Spec]
-                                             intro _limit2
+                                 · fcall! hFromU64
+                                   fsteps_nogrp
+                                   fcall! hMul
+                                   fsteps_nogrp
+                                   fcall! hToU64
+                                   fsteps_nogrp
+                                   ftactic => (
+                                     refine wp_pure_group ?_ ?_
+                                     · intro J5 xs5
+                                       rw [Blocks.get_here]
+                                       sym =>
+                                         fsteps_nogrp
+                                         ftactic => (
+                                           refine wp_pure_group ?_ ?_
+                                           · intro J5b xs5b
+                                             rw [Blocks.get_here]
                                              sym =>
                                                fsteps_nogrp
-                                               ftactic => (
+                                               ftactic => framecalc
+                                           · intro J5b hJ5b
+                                             sym =>
+                                               fsteps_nogrp
+                                               all_goals try ftactic => (
                                                  refine wp_pure_group ?_ ?_
-                                                 · intro J5 xs5
+                                                 · intro J5c xs5c
                                                    rw [Blocks.get_here]
                                                    sym =>
                                                      fsteps_nogrp
-                                                     ftactic => (
-                                                       refine wp_pure_group ?_ ?_
-                                                       · intro J5b xs5b
-                                                         rw [Blocks.get_here]
-                                                         sym =>
-                                                           fsteps_nogrp
-                                                           ftactic => framecalc
-                                                       · intro J5b hJ5b
-                                                         sym =>
-                                                           fsteps_nogrp
-                                                           all_goals try ftactic => (
-                                                             refine wp_pure_group ?_ ?_
-                                                             · intro J5c xs5c
-                                                               rw [Blocks.get_here]
-                                                               sym =>
-                                                                 fsteps_nogrp
-                                                                 all_goals try ftactic =>
-                                                                   exact hJ5b _
-                                                             · intro J5c hJ5c
-                                                               sym =>
-                                                                 fsteps_nogrp
-                                                                 all_goals try ftactic =>
-                                                                   exact hJ5c _))
-                                                 · intro J5 hJ5
+                                                     all_goals try ftactic =>
+                                                       exact hJ5b _
+                                                 · intro J5c hJ5c
                                                    sym =>
                                                      fsteps_nogrp
-                                                     ftactic => (
+                                                     all_goals try ftactic =>
+                                                       exact hJ5c _))
+                                     · intro J5 hJ5
+                                       sym =>
+                                         fsteps_nogrp
+                                         ftactic => (
           let Loop2Inv : Tup Val [i64, i64, i64, Ty.bool] → Mem 64 → Prop := fun p m' =>
             p.1.toNat ≤ 128 ∧
             (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext2 ⋆ R) m' ∧ (∀ xs, J5 xs m')
@@ -275,7 +264,7 @@ public theorem kissat_compute_tier_limits_mode_wp_gen (Γ : Env)
                 all_goals ftactic => (
                   first
                   | (exfalso; rw [BitVec.lt_def] at *; contradiction)
-                  | exact hJ5_m6 _))))))
+                  | exact hJ5_m6 _)))
                                  · ftactic => framecalc)))
             · intro J1 hJ1
               by_cases hst : st = 0#64

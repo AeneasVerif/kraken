@@ -124,10 +124,8 @@ private theorem shard3_eval :
 /-- Certified `USlabRun` witness for `kissat_parse_clause` (shard 3, `1637` IR steps). -/
 theorem shard3_run :
     USlabRun kbRawMod "kissat_parse_clause" [i64, i64] [i64]
-      shard3Args shard3In shard3Rets shard3Out := by
-  refine USlabRun.of_interpUMemo bvCdclUTbl_compiles (cache := [])
-    (fnId := 127) ?_ rfl rfl shard3_eval
-  intro _ h; cases h
+      shard3Args shard3In shard3Rets shard3Out :=
+  USlabRun.of_interpUMemo_nil bvCdclUTbl_compiles (fnId := 127) rfl rfl shard3_eval
 
 @[expose] def shard4Args : List Nat :=
   [6584]
@@ -240,10 +238,8 @@ private theorem shard4_eval :
 /-- Certified `USlabRun` witness for `kissat_defrag_vectors` (shard 4, `2489` IR steps). -/
 theorem shard4_run :
     USlabRun kbRawMod "kissat_defrag_vectors" [i64] []
-      shard4Args shard4In shard4Rets shard4Out := by
-  refine USlabRun.of_interpUMemo bvCdclUTbl_compiles (cache := [])
-    (fnId := 49) ?_ rfl rfl shard4_eval
-  intro _ h; cases h
+      shard4Args shard4In shard4Rets shard4Out :=
+  USlabRun.of_interpUMemo_nil bvCdclUTbl_compiles (fnId := 49) rfl rfl shard4_eval
 
 end
 

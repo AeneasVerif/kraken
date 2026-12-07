@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.Examples.Programs
 public import LeanQbe.T.Main
 public import LeanQbe.T.MainFlat
+public import LeanQbe.T.PrintC
 public import LeanQbe.T.PrintQbe
 public import LeanQbe.T.Spill
 
@@ -42,84 +43,218 @@ def runProgram (tool name : String)
       IO.eprintln s!"{tool}: {e}"
       pure 1
 
-/-- Materialize `fn.body` once into a concrete `TFlat`-backed `Fn` (kept for compatibility with
-external bench drivers). -/
-def matFn (fn : Fn) : Fn :=
-  let tf := reifyFunc fn.body
-  ⟨fn.name, fn.as, fn.rs, denoteFunc tf⟩
+/-- Materialize `fn.body` once into a concrete `TFlat`-backed `Fn` (alias for `Fn.renorm`, kept
+for compatibility with external bench drivers). -/
+abbrev matFn : Fn → Fn := Fn.renorm
 
 /-- Reify a PHOAS `Fn` once into a first-order `TFlatFn`. -/
 def toFlatFn (fn : Fn) : TFlatFn :=
   ⟨fn.name, fn.as, fn.rs, reifyFunc fn.body⟩
+
+/-- Apply one comma-separated `--opt-flags` token to an `OptConfig`. -/
+def applyOptFlag (cfg : OptConfig) (rawTok : String) : Except String OptConfig :=
+  let tok := rawTok.trimAscii.toString
+  if tok.isEmpty then .ok cfg
+  else
+    match tok with
+    | "o0" | "O0" => .ok OptConfig.o0
+    | "o1" | "O1" => .ok OptConfig.o1
+    | "o2" | "O2" => .ok OptConfig.o2
+    | "o3" | "O3" => .ok OptConfig.o3
+    | "early" => .ok { cfg with enableEarly := true }
+    | "no-early" => .ok { cfg with enableEarly := false }
+    | "late" => .ok { cfg with enableLate := true }
+    | "no-late" => .ok { cfg with enableLate := false }
+    | "skip-leaf-loop" => .ok { cfg with skipLeafLoopPasses := true }
+    | "no-skip-leaf-loop" => .ok { cfg with skipLeafLoopPasses := false }
+    | "if-opt" => .ok { cfg with ifOpt := true }
+    | "no-if-opt" => .ok { cfg with ifOpt := false }
+    | "simplify-group" => .ok { cfg with simplifyGroup := true }
+    | "no-simplify-group" => .ok { cfg with simplifyGroup := false }
+    | "peel" => .ok { cfg with peel := true }
+    | "no-peel" => .ok { cfg with peel := false }
+    | "zero-peel" => .ok { cfg with zeroPeel := true }
+    | "no-zero-peel" => .ok { cfg with zeroPeel := false }
+    | "dce-p" => .ok { cfg with dceP := true }
+    | "no-dce-p" => .ok { cfg with dceP := false }
+    | "div-const" => .ok { cfg with divConst := true }
+    | "no-div-const" => .ok { cfg with divConst := false }
+    | "mem-load" => .ok { cfg with memLoad := true }
+    | "no-mem-load" => .ok { cfg with memLoad := false }
+    | "load-gather" => .ok { cfg with loadGather := true }
+    | "no-load-gather" => .ok { cfg with loadGather := false }
+    | "assume-bits" => .ok { cfg with assumeBits := true }
+    | "no-assume-bits" => .ok { cfg with assumeBits := false }
+    | "assume-elim" => .ok { cfg with assumeElim := true }
+    | "no-assume-elim" => .ok { cfg with assumeElim := false }
+    | "dead-load-elim" => .ok { cfg with deadLoadElim := true }
+    | "no-dead-load-elim" => .ok { cfg with deadLoadElim := false }
+    | "copy-widen" => .ok { cfg with copyWiden := true }
+    | "no-copy-widen" => .ok { cfg with copyWiden := false }
+    | "addr-range" => .ok { cfg with addrRange := true }
+    | "no-addr-range" => .ok { cfg with addrRange := false }
+    | "gvn" => .ok { cfg with gvn := true }
+    | "no-gvn" => .ok { cfg with gvn := false }
+    | "licm" => .ok { cfg with licm := true }
+    | "no-licm" => .ok { cfg with licm := false }
+    | "loop-rotate" => .ok { cfg with loopRotate := true }
+    | "no-loop-rotate" => .ok { cfg with loopRotate := false }
+    | "path-cond" => .ok { cfg with pathCond := true }
+    | "no-path-cond" => .ok { cfg with pathCond := false }
+    | "cond-thread" => .ok { cfg with condThread := true }
+    | "no-cond-thread" => .ok { cfg with condThread := false }
+    | "tail-dup" => .ok { cfg with tailDup := true }
+    | "no-tail-dup" => .ok { cfg with tailDup := false }
+    | "merge-rets" => .ok { cfg with mergeRets := true }
+    | "no-merge-rets" => .ok { cfg with mergeRets := false }
+    | _ =>
+      match tok.splitOn "=" with
+      | [k, v] =>
+        match v.toNat? with
+        | none => .error s!"invalid numeric value '{v}' in --opt-flags '{tok}'"
+        | some n =>
+          match k with
+          | "dce-rounds" => .ok { cfg with dcePRounds := n }
+          | "peel-max-size" => .ok { cfg with peelMaxSize := n }
+          | "peel-budget" => .ok { cfg with peelBudget := n }
+          | "zero-peel-budget" => .ok { cfg with zeroPeelBudget := n }
+          | "late-tail-min-size" => .ok { cfg with lateTailMinSize := n }
+          | "path-cond-min-size" => .ok { cfg with pathCondMinSize := n }
+          | _ => .error s!"unknown --opt-flags key '{k}'"
+      | _ => .error s!"unknown --opt-flags token '{tok}'"
+
+/-- Parse a comma-separated `--opt-flags` specification on top of `base`. -/
+def parseOptFlags (base : OptConfig) (spec : String) : Except String OptConfig :=
+  (spec.splitOn ",").foldlM applyOptFlag base
+
+/-- Config-parameterized single-function first-order lowering (`reifyFunc → earlyOptFlatWith →
+`midStageFlatWithCfg → Spill.hints → TFlat.ext → Rega.lowerFlatFn`). -/
+def compileFnFlatWith (cfg : OptConfig) (I : Isa) (lt : LegalTarget) (f : Fn) :
+    Except String (List I.Directive) :=
+  let ff := toFlatFn f
+  if !ff.wfCheck then .error s!"{f.name}: flat wfCheck failed"
+  else
+    let mf := midStageFlatWithCfg cfg lt [] (earlyOptFlatWith cfg ff)
+    let h := Spill.hints I mf.toFn
+    match Rega.lowerFlatFn I h (TFlat.ext mf.body) mf with
+    | .ok c => .ok (I.postPair c)
+    | .error e => .error s!"{f.name}: {e}"
 
 /-- Lower a single function through the first-order `TFlat` pipeline (`reifyFunc → earlyOptFlat →
 `midStageFlat → Spill.hints → TFlat.ext → Rega.lowerFlatFn`), sharing `midStageFlat` across
 `Spill.hints`, `TFlat.ext`, and `Rega.lowerFlatFn` (matching `LeanQbe.T.compileFlatFn`). -/
 def compileFnFlat (I : Isa) (lt : LegalTarget) (f : Fn) :
     Except String (List I.Directive) :=
-  let ff := toFlatFn f
-  if !ff.wfCheck then .error s!"{f.name}: flat wfCheck failed"
-  else
-    let mf := midStageFlat lt (earlyOptFlat ff)
-    let h := Spill.hints I mf.toFn
-    match Rega.lowerFlatFn I h (TFlat.ext mf.body) mf with
-    | .ok c => .ok (I.postPair c)
-    | .error e => .error s!"{f.name}: {e}"
+  compileFnFlatWith {} I lt f
 
-/-- Lower each function through the first-order `TFlat` pipeline (`reifyFunc → earlyOptFlat →
-`midStageFlat → Spill.hints → Rega.lowerFlatFn`), eliminating PHOAS runtime overhead. -/
-def compileFns (I : Isa) (lt : LegalTarget) :
+/-- Lower each function under `cfg : OptConfig` through the first-order `TFlat` pipeline. -/
+def compileFnsWith (cfg : OptConfig) (I : Isa) (lt : LegalTarget) :
     List Fn → Except String (List I.Directive)
   | [] => .ok []
   | f :: fs =>
-    match compileFnFlat I lt f, compileFns I lt fs with
+    match compileFnFlatWith cfg I lt f, compileFnsWith cfg I lt fs with
     | .ok c, .ok cs => .ok (c ++ cs)
     | .error e, _ => .error e
     | _, .error e => .error e
+
+/-- Lower each function through the first-order `TFlat` pipeline (`reifyFunc → earlyOptFlat →
+`midStageFlat → Spill.hints → Rega.lowerFlatFn`), eliminating PHOAS runtime overhead. -/
+def compileFns (I : Isa) (lt : LegalTarget) (fs : List Fn) :
+    Except String (List I.Directive) :=
+  compileFnsWith {} I lt fs
 
 /-- Output mode for the CLI driver. -/
 inductive EmitMode where
   | asm
   | obj
+  | c99
+  | header
   deriving DecidableEq
 
 /-- Parsed CLI action for `LeanQbe.T.Driver`. -/
 inductive CliAction where
   | list
   | il (name : String)
-  | compile (mode : EmitMode) (out? : Option String) (name : String)
+  | compile (mode : EmitMode) (out? headerOut? symPfx? : Option String) (name : String)
+      (optCfg : OptConfig := {})
 
-def parseCliArgsAux (tool : String) (mode : EmitMode) (out? prog? : Option String) :
+def parseCliArgsAux (tool : String) (mode : EmitMode)
+    (out? hdr? pfx? prog? : Option String) (optCfg : OptConfig) :
     List String → Except String CliAction
   | [] =>
     match prog? with
     | none =>
-      .error s!"usage: {tool} [--emit=asm|--emit=obj] [-o <out>] <program> | --il <p> | --list"
+      .error (s!"usage: {tool} [-O0|-O1|-O2|-O3] [--opt-flags=<spec>] " ++
+        "[--emit=asm|--emit=obj|--emit=c99|--emit=h] [-o <out>] " ++
+        "[--header <out.h>] [--sym-prefix <pfx>] <program> | --il <p> | --list")
     | some name =>
       if mode == .obj && out?.isNone then
         .error s!"{tool}: --emit=obj requires -o <out.o>"
       else
-        .ok (.compile mode out? name)
-  | "--emit=asm" :: xs => parseCliArgsAux tool .asm out? prog? xs
-  | "--emit=obj" :: xs => parseCliArgsAux tool .obj out? prog? xs
-  | "--emit" :: "asm" :: xs => parseCliArgsAux tool .asm out? prog? xs
-  | "--emit" :: "obj" :: xs => parseCliArgsAux tool .obj out? prog? xs
+        .ok (.compile mode out? hdr? pfx? name optCfg)
+  | "-O0" :: xs => parseCliArgsAux tool mode out? hdr? pfx? prog? OptConfig.o0 xs
+  | "-O1" :: xs => parseCliArgsAux tool mode out? hdr? pfx? prog? OptConfig.o1 xs
+  | "-O2" :: xs => parseCliArgsAux tool mode out? hdr? pfx? prog? OptConfig.o2 xs
+  | "-O3" :: xs => parseCliArgsAux tool mode out? hdr? pfx? prog? OptConfig.o3 xs
+  | "--opt-flags" :: spec :: xs => do
+    let cfg' ← parseOptFlags optCfg spec
+    parseCliArgsAux tool mode out? hdr? pfx? prog? cfg' xs
+  | ["--opt-flags"] => .error s!"{tool}: --opt-flags requires a comma-separated flag list"
+  | "--emit=asm" :: xs => parseCliArgsAux tool .asm out? hdr? pfx? prog? optCfg xs
+  | "--emit=obj" :: xs => parseCliArgsAux tool .obj out? hdr? pfx? prog? optCfg xs
+  | "--emit=c99" :: xs => parseCliArgsAux tool .c99 out? hdr? pfx? prog? optCfg xs
+  | "--emit=h" :: xs => parseCliArgsAux tool .header out? hdr? pfx? prog? optCfg xs
+  | "--emit=header" :: xs => parseCliArgsAux tool .header out? hdr? pfx? prog? optCfg xs
+  | "--emit" :: "asm" :: xs => parseCliArgsAux tool .asm out? hdr? pfx? prog? optCfg xs
+  | "--emit" :: "obj" :: xs => parseCliArgsAux tool .obj out? hdr? pfx? prog? optCfg xs
+  | "--emit" :: "c99" :: xs => parseCliArgsAux tool .c99 out? hdr? pfx? prog? optCfg xs
+  | "--emit" :: "h" :: xs => parseCliArgsAux tool .header out? hdr? pfx? prog? optCfg xs
+  | "--emit" :: "header" :: xs => parseCliArgsAux tool .header out? hdr? pfx? prog? optCfg xs
   | "-o" :: path :: xs =>
     if out?.isSome then .error s!"{tool}: duplicate -o flag"
-    else parseCliArgsAux tool mode (some path) prog? xs
+    else parseCliArgsAux tool mode (some path) hdr? pfx? prog? optCfg xs
   | ["-o"] => .error s!"{tool}: -o requires an output path"
+  | "--header" :: path :: xs =>
+    if hdr?.isSome then .error s!"{tool}: duplicate --header flag"
+    else parseCliArgsAux tool mode out? (some path) pfx? prog? optCfg xs
+  | ["--header"] => .error s!"{tool}: --header requires an output path"
+  | "--sym-prefix" :: pfx :: xs =>
+    if pfx?.isSome then .error s!"{tool}: duplicate --sym-prefix flag"
+    else parseCliArgsAux tool mode out? hdr? (some pfx) prog? optCfg xs
+  | ["--sym-prefix"] => .error s!"{tool}: --sym-prefix requires a prefix string"
   | flag :: xs =>
-    if flag.startsWith "-" then .error s!"{tool}: unknown option '{flag}'"
+    if flag.startsWith "--opt-flags=" then do
+      let spec := (flag.drop "--opt-flags=".length).toString
+      let cfg' ← parseOptFlags optCfg spec
+      parseCliArgsAux tool mode out? hdr? pfx? prog? cfg' xs
+    else if flag.startsWith "--header=" then
+      if hdr?.isSome then .error s!"{tool}: duplicate --header flag"
+      else
+        let hdr := String.ofList (flag.toList.drop 9)
+        parseCliArgsAux tool mode out? (some hdr) pfx? prog? optCfg xs
+    else if flag.startsWith "--sym-prefix=" then
+      if pfx?.isSome then .error s!"{tool}: duplicate --sym-prefix flag"
+      else
+        let pfx := String.ofList (flag.toList.drop 13)
+        parseCliArgsAux tool mode out? hdr? (some pfx) prog? optCfg xs
+    else if flag.startsWith "-" then .error s!"{tool}: unknown option '{flag}'"
     else if prog?.isSome then .error s!"{tool}: unexpected extra program argument '{flag}'"
-    else parseCliArgsAux tool mode out? (some flag) xs
+    else parseCliArgsAux tool mode out? hdr? pfx? (some flag) optCfg xs
 
 def parseCliArgs (tool : String) : List String → Except String CliAction
   | ["--list"] => .ok .list
   | ["--il", name] => .ok (.il name)
-  | rest => parseCliArgsAux tool .asm none none rest
+  | rest => parseCliArgsAux tool .asm none none none none {} rest
+
+def writeTextOut (out? : Option String) (text : String) : IO Unit :=
+  match out? with
+  | some path => IO.FS.writeFile path text
+  | none => IO.print text
 
 /-- Run the target-generic CLI with an optional ELF64 `.o` emitter callback (`--emit=obj`).
-Supported modes: `--list`, `--il <program>`, and `[--emit=asm|--emit=obj] [-o <out>] <program>`. -/
+Supported modes: `--list`, `--il <program>`, and
+`[-O0|-O1|-O2|-O3] [--opt-flags=<spec>] [--emit=asm|--emit=obj|--emit=c99|--emit=h]
+[-o <out>] [--header <out.h>] [--sym-prefix <pfx>] <program>`. -/
 def mainWithObj (tool : String) (I : Isa) (lt : LegalTarget)
     (printCode : List I.Directive → String)
     (emitObj : List String → List I.Directive → Except String ByteArray)
@@ -134,32 +269,30 @@ def mainWithObj (tool : String) (I : Isa) (lt : LegalTarget)
     pure 0
   | .ok (.il name) =>
     runProgram tool name fun fs => (· ++ "\n") <$> PrintQbe.fns fs
-  | .ok (.compile .asm out? name) =>
+  | .ok (.compile .asm out? _ _ name optCfg) =>
     match programs.lookup name with
     | none => do
       IO.eprintln s!"{tool}: unknown program {name} (try --list)"
       pure 2
     | some fs =>
-      let fs' := (Module.optInline { fns := fs }).fns
-      match emitAsm printCode fs' <$> compileFns I lt fs' with
+      let fs' := if optCfg.enableEarly then (Module.optInline { fns := fs }).fns else fs
+      match emitAsm printCode fs' <$> compileFnsWith optCfg I lt fs' with
       | .ok out => do
-        match out? with
-        | some path => IO.FS.writeFile path out
-        | none => IO.print out
+        writeTextOut out? out
         pure 0
       | .error e => do
         IO.eprintln s!"{tool}: {e}"
         pure 1
-  | .ok (.compile .obj out? name) =>
+  | .ok (.compile .obj out? _ _ name optCfg) =>
     match programs.lookup name, out? with
     | none, _ => do
       IO.eprintln s!"{tool}: unknown program {name} (try --list)"
       pure 2
     | some fs, some path =>
-      let fs' := (Module.optInline { fns := fs }).fns
+      let fs' := if optCfg.enableEarly then (Module.optInline { fns := fs }).fns else fs
       let globals := fs'.map (·.name)
       let res := do
-        let code ← compileFns I lt fs'
+        let code ← compileFnsWith optCfg I lt fs'
         emitObj globals code
       match res with
       | .ok bytes => do
@@ -171,6 +304,40 @@ def mainWithObj (tool : String) (I : Isa) (lt : LegalTarget)
     | some _, none => do
       IO.eprintln s!"{tool}: --emit=obj requires -o <out.o>"
       pure 2
+  | .ok (.compile .c99 out? hdr? pfx? name _) =>
+    match programs.lookup name with
+    | none => do
+      IO.eprintln s!"{tool}: unknown program {name} (try --list)"
+      pure 2
+    | some fs =>
+      let pfx := pfx?.getD ""
+      let res := do
+        let csrc ← PrintC.ppModulePrefixed pfx fs
+        let hsrc? ← hdr?.mapM fun _ => PrintC.ppHeaderPrefixed pfx fs
+        pure (csrc, hsrc?)
+      match res with
+      | .ok (csrc, hsrc?) => do
+        if let (some hpath, some hsrc) := (hdr?, hsrc?) then
+          IO.FS.writeFile hpath hsrc
+        writeTextOut out? csrc
+        pure 0
+      | .error e => do
+        IO.eprintln s!"{tool}: {e}"
+        pure 1
+  | .ok (.compile .header out? hdr? pfx? name _) =>
+    match programs.lookup name with
+    | none => do
+      IO.eprintln s!"{tool}: unknown program {name} (try --list)"
+      pure 2
+    | some fs =>
+      let pfx := pfx?.getD ""
+      match PrintC.ppHeaderPrefixed pfx fs with
+      | .ok hsrc => do
+        writeTextOut (out?.orElse fun _ => hdr?) hsrc
+        pure 0
+      | .error e => do
+        IO.eprintln s!"{tool}: {e}"
+        pure 1
 
 /-- Run the target-generic CLI: `--list`, `--il <program>`, or `<program>`. -/
 def main (tool : String) (I : Isa) (lt : LegalTarget)

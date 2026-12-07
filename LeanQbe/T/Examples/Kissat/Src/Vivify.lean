@@ -25,14 +25,10 @@ Mirrors upstream `kissat/src/vivify.c` (`28` live functions, DAG level `L3`):
 - `kissat_vivify_deduce` (R4: `kissat_vivify_deduce`)
 - `kissat_vivify_best_implied` (R4: `kissat_vivify_best_implied`)
 - `kissat_vivify_reestablish` (R4: `kissat_vivify_reestablish`)
-- `kissat_vivify_instantiate_check` (R4: `kissat_vivify_instantiate_check`)
 - `kissat_vivify_instantiate` (R4: `kissat_vivify_instantiate`)
 - `kissat_vivify_finish` (R4: `kissat_vivify_finish`)
 - `kissat_vivify_sift_counts` (R4: `kissat_vivify_sift_counts`)
 - `kissat_vivify_sort_by_counts` (R4: `kissat_vivify_sort_by_counts`)
-- `kissat_vivify_has_root_lit` (R4: `kissat_vivify_has_root_lit`)
-- `kissat_vivify_root_simplify` (R4: `kissat_vivify_root_simplify`)
-- `kissat_vivify_reuse_prefix` (R4: `kissat_vivify_reuse_prefix`)
 - `kissat_vivify_clause` (R4: `kissat_vivify_clause`)
 - `kissat_vivify_tier_match` (R4: `kissat_vivify_tier_match`)
 - `kissat_vivify_clear_tier` (R4: `kissat_vivify_clear_tier`)
@@ -490,24 +486,6 @@ void kissat_vivify_reestablish(FullHdr *h, u32 cref) {
   }
 }
 
-bool kissat_vivify_instantiate_check(FullHdr *h, u32 sz, u32 iolen, u32 not_lit) {
-  u32 *tmp = (u32 *)h->tmp_lits;
-  u32 *out = (u32 *)h->work_stk2;
-  u8 *lm = (u8 *)h->lit_mark;
-  u32 k = 0u;
-  while (k + 1u < sz) { lm[tmp[k]] = (u8)1; k = k + 1u; }
-  bool ok = true;
-  u32 i = 0u;
-  while (i < iolen) {
-    u32 x = out[i];
-    if (x != not_lit && lm[x] == (u8)0) { ok = false; break; }
-    i = i + 1u;
-  }
-  k = 0u;
-  while (k + 1u < sz) { lm[tmp[k]] = (u8)0; k = k + 1u; }
-  return ok;
-}
-
 u64 kissat_vivify_instantiate(FullHdr *h, u32 cref, u32 nsz) {
   if (h->cur_level <= 2ULL || h->cur_level != (u64)nsz || nsz < 3u) { return 0ULL; }
   u32 *tmp = (u32 *)h->tmp_lits; i8 *vals = (i8 *)h->values;
@@ -667,24 +645,7 @@ u64 kissat_vivify_finish(FullHdr *h, u32 cref, u32 nsz,
     if (confl && h->cur_level > 0ULL) { kissat_backtrack(h, h->cur_level - 1ULL); }
     return 1ULL;
   }
-  bool shrinkable = false;
-  if (has_ded && olen < nsz) {
-    u32 *tmp_s = (u32 *)h->tmp_lits; i8 *vals_s = (i8 *)h->values;
-    u8 *mrk_s = (u8 *)h->mark; u32 *rsns_s = (u32 *)h->reason;
-    u32 cnt_imp = 0u; u32 si = 0u;
-    while (si < nsz) {
-      u32 sl = tmp_s[si]; i8 sv = vals_s[sl];
-      if (sv == (i8)0) { shrinkable = true; break; }
-      if (sv > (i8)0) {
-        if (confl || cnt_imp > 0u) { shrinkable = true; break; }
-        cnt_imp = cnt_imp + 1u;
-      } else {
-        u32 svx = sl >> 1;
-        if (mrk_s[svx] == (u8)0 || rsns_s[svx] != 0xFFFFFFFFu) { shrinkable = true; break; }
-      }
-      si = si + 1u;
-    }
-  }
+  bool shrinkable = (has_ded && olen < nsz);
   if (shrinkable) {
     u64 cr = kissat_vivify_commit(h, cref, olen, confl ? 0xFFFFFFFFu : implied);
     if (cr == 1ULL) { kissat_vivify_reestablish(h, cref); }
@@ -759,47 +720,6 @@ void kissat_vivify_sort_by_counts(FullHdr *h, u32 sz) {
     tmp[m] = top;
     kissat_vivify_sift_counts(h, 0ULL, m);
   }
-}
-
-bool kissat_vivify_has_root_lit(FullHdr *h, u32 cref, u32 sz) {
-  u32 *ar = (u32 *)h->arena; i8 *vals = (i8 *)h->values; u32 *lvl = (u32 *)h->level;
-  u32 i = 0u;
-  while (i < sz) {
-    u32 l = ar[(u64)cref + 3ULL + (u64)i];
-    if (vals[l] != (i8)0 && lvl[l >> 1] == 0u) { return true; }
-    i = i + 1u;
-  }
-  return false;
-}
-
-u64 kissat_vivify_root_simplify(FullHdr *h, u32 cref, u32 sz) {
-  if (!kissat_vivify_has_root_lit(h, cref, sz)) { return 0ULL; }
-  if (h->cur_level != 0ULL) { kissat_backtrack(h, 0ULL); }
-  return kissat_vivify_simplify(h, cref);
-}
-
-void kissat_vivify_reuse_prefix(FullHdr *h, u32 cref, u32 sz) {
-  if (h->cur_level == 0ULL) { return; }
-  u32 *tmp = (u32 *)h->tmp_lits; u32 *fdec = (u32 *)h->frame_dec;
-  i8 *vals = (i8 *)h->values; u32 *lvl = (u32 *)h->level; u32 *rsns = (u32 *)h->reason;
-  u64 clvl = h->cur_level; u64 keep_lvl = 0ULL; u32 i = 0u;
-  while (i < sz && keep_lvl < clvl) {
-    u32 l = tmp[i];
-    if (l == (fdec[keep_lvl + 1ULL] ^ 1u)) { keep_lvl = keep_lvl + 1ULL; }
-    else if (!(vals[l] < (i8)0 && (u64)lvl[l >> 1] <= keep_lvl)) { break; }
-    i = i + 1u;
-  }
-  u32 j = 0u;
-  while (j < sz && keep_lvl > 0ULL) {
-    u32 l = tmp[j];
-    if (vals[l] > (i8)0 && rsns[l >> 1] == cref) {
-      u64 rl = (u64)lvl[l >> 1];
-      if (rl == 0ULL) { keep_lvl = 0ULL; }
-      else if (rl - 1ULL < keep_lvl) { keep_lvl = rl - 1ULL; }
-    }
-    j = j + 1u;
-  }
-  if (keep_lvl < clvl) { kissat_backtrack(h, keep_lvl); }
 }
 
 u64 kissat_vivify_clause(FullHdr *h, u32 cref) {
@@ -1250,6 +1170,7 @@ u64 kissat_vivify(FullHdr *h) {
   if (h->cur_level != 0ULL) { kissat_backtrack(h, 0ULL); }
   h->tier1 = kissat_get_tier1_limit(h, true);
   h->tier2 = kissat_get_tier2_limit(h, true);
+  if (h->tier2 < h->tier1) { h->tier2 = h->tier1; }
   u64 w0 = kissat_delaying(h, M6_DELAY_VIVIFYIRR) ? 0ULL : 3ULL;
   u64 w1 = (h->num_redundant == 0ULL) ? 0ULL : 3ULL;
   u64 w2 = (h->num_redundant == 0ULL) ? 0ULL : 3ULL;

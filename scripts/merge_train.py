@@ -49,6 +49,7 @@ from l2_audit import (  # noqa: E402
     run_sync_hubs_check,
 )
 from lean_imports import (  # noqa: E402
+    BARREL_PATHS,
     BARRELS,
     ROOT_LIBS,
     collect_lean_rdeps,
@@ -57,6 +58,7 @@ from lean_imports import (  # noqa: E402
     parse_imports_text,
     rel_path_to_mod,
 )
+from sync_hubs import merge_barrel_texts  # noqa: E402
 
 T = TypeVar("T")
 
@@ -90,6 +92,9 @@ INFRA_PREFIXES: tuple[str, ...] = (
     "bench/",
     "docs/",
     "tool/",
+    "tools/",
+    "bv_decide_qbe/",
+    "examples/",
     ".github/",
 )
 TOP_HUB_FILES: frozenset[str] = frozenset(f"{m}.lean" for m in ROOT_LIBS)
@@ -394,12 +399,109 @@ def classify_branch(
     }
 
 
+def _parse_merge_tree_stage_entries(stdout: str) -> dict[str, dict[int, str]]:
+    """Parse conflicted stage entries `<mode> <oid> <stage>\\t<path>` from `git merge-tree --write-tree`."""
+    lines = stdout.splitlines()
+    if not lines:
+        return {}
+    stages_by_path: dict[str, dict[int, str]] = {}
+    for ln in lines[1:]:
+        if not ln.strip():
+            break
+        if "\t" not in ln:
+            continue
+        meta, path = ln.split("\t", 1)
+        parts = meta.split()
+        if len(parts) != 3 or not parts[2].isdigit():
+            continue
+        stage = int(parts[2])
+        if stage in (1, 2, 3):
+            stages_by_path.setdefault(path, {})[stage] = parts[1]
+    return stages_by_path
+
+
+def _read_git_blobs(repo: Path, oids: list[str]) -> dict[str, str]:
+    """Read multiple blob objects from `repo` in one `git cat-file --batch` invocation."""
+    uniq = list(dict.fromkeys(oids))
+    if not uniq:
+        return {}
+    payload = "".join(f"{oid}\n" for oid in uniq).encode("utf-8")
+    proc = subprocess.run(
+        ["git", "-C", str(repo), "cat-file", "--batch"],
+        input=payload,
+        capture_output=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return {}
+    raw = proc.stdout
+    pos = 0
+    out: dict[str, str] = {}
+    for oid in uniq:
+        nl = raw.find(b"\n", pos)
+        if nl == -1:
+            return {}
+        hdr = raw[pos:nl].decode("utf-8", errors="replace").split()
+        if len(hdr) < 3 or hdr[1] != "blob" or not hdr[2].isdigit():
+            return {}
+        sz = int(hdr[2])
+        out[oid] = raw[nl + 1 : nl + 1 + sz].decode("utf-8", errors="replace")
+        pos = nl + 1 + sz + 1
+    return out
+
+
+def _is_pure_barrel_merge_tree_conflict(repo: Path, stdout: str) -> list[str]:
+    """Return sorted conflicted hub paths iff every conflict is a valid pure-barrel hub merge."""
+    stages_by_path = _parse_merge_tree_stage_entries(stdout)
+    if not stages_by_path or not set(stages_by_path).issubset(BARREL_PATHS):
+        return []
+    need_oids: list[str] = []
+    for stages in stages_by_path.values():
+        if 2 not in stages or 3 not in stages:
+            return []
+        need_oids.extend(stages.values())
+    blobs = _read_git_blobs(repo, need_oids)
+    if len(blobs) < len(set(need_oids)):
+        return []
+    for path, stages in stages_by_path.items():
+        base_txt = blobs[stages[1]] if 1 in stages else ""
+        ours_txt = blobs[stages[2]]
+        theirs_txt = blobs[stages[3]]
+        merged, _ = merge_barrel_texts(base_txt, ours_txt, theirs_txt, rel_path=path)
+        if merged is None:
+            return []
+    return sorted(stages_by_path)
+
+
+def _run_merge_tree_normalized(
+    repo: Path, base_sha: str, target_sha: str
+) -> dict[str, object]:
+    """Run `run_merge_tree` and normalize conflicts restricted to pure-barrel hub files."""
+    mt = run_merge_tree(repo, base_sha, target_sha)
+    if mt["clean"]:
+        return mt
+    res = run_git(repo, "merge-tree", "--write-tree", base_sha, target_sha)
+    if res.returncode == 0:
+        return mt
+    norm_hubs = _is_pure_barrel_merge_tree_conflict(repo, res.stdout)
+    if norm_hubs:
+        out = dict(mt)
+        out["status"] = "pass"
+        out["clean"] = True
+        out["conflicts"] = []
+        out["normalized_hubs"] = norm_hubs
+        return out
+    return mt
+
+
 def _check_pairwise_merge_tree(
     repo: Path, base_sha: str, a: Candidate, b: Candidate
 ) -> tuple[bool, list[str]]:
     """Run zero-disk 3-way `git merge-tree --write-tree` for two candidates."""
     res = run_git(repo, "merge-tree", "--write-tree", f"--merge-base={base_sha}", a.sha, b.sha)
     if res.returncode == 0:
+        return True, []
+    if _is_pure_barrel_merge_tree_conflict(repo, res.stdout):
         return True, []
     lines = [ln for ln in res.stdout.splitlines() if "CONFLICT" in ln]
     return False, lines[:10]
@@ -463,7 +565,7 @@ def partition_lanes(
     deferred_meta: list[dict[str, object]] = []
 
     for idx, cand in ordered_pairs:
-        base_mt = run_merge_tree(repo, base_sha, cand.sha)
+        base_mt = _run_merge_tree_normalized(repo, base_sha, cand.sha)
         if not base_mt["clean"]:
             base_conflicts.append(cand)
         elif cand.lane == LANE_CORE_HEAVY:
@@ -773,7 +875,7 @@ def prescreen_candidates(
             )
             continue
 
-        mt = run_merge_tree(repo, base_sha, sha)
+        mt = _run_merge_tree_normalized(repo, base_sha, sha)
         if not mt["clean"]:
             ejected.append(
                 EjectedPR(
@@ -843,6 +945,59 @@ def _sync_hubs_write(wt: Path) -> tuple[bool, str]:
     return True, res.stdout.strip()[:400]
 
 
+def _resolve_pure_barrel_staging_conflict(wt: Path) -> bool:
+    """Resolve unmerged files in `wt` iff all conflicts are pure-barrel hub files."""
+    unmerged_res = run_git(wt, "diff", "--name-only", "--diff-filter=U")
+    if unmerged_res.returncode != 0:
+        return False
+    unmerged = [ln.strip() for ln in unmerged_res.stdout.splitlines() if ln.strip()]
+    if not unmerged or not set(unmerged).issubset(BARREL_PATHS):
+        return False
+    ls_res = run_git(wt, "ls-files", "--unmerged", "--", *unmerged)
+    if ls_res.returncode != 0:
+        return False
+    stages_present: dict[str, set[int]] = {}
+    for ln in ls_res.stdout.splitlines():
+        if "\t" not in ln:
+            continue
+        meta, path = ln.split("\t", 1)
+        parts = meta.split()
+        if len(parts) >= 3 and parts[2].isdigit():
+            stages_present.setdefault(path, set()).add(int(parts[2]))
+
+    resolved: dict[str, str] = {}
+    for rel_hub in unmerged:
+        sp = stages_present.get(rel_hub, set())
+        if 2 not in sp or 3 not in sp:
+            return False
+        ours_res = run_git(wt, "show", f":2:{rel_hub}")
+        theirs_res = run_git(wt, "show", f":3:{rel_hub}")
+        if ours_res.returncode != 0 or theirs_res.returncode != 0:
+            return False
+        if 1 in sp:
+            base_res = run_git(wt, "show", f":1:{rel_hub}")
+            if base_res.returncode != 0:
+                return False
+            base_txt = base_res.stdout
+        else:
+            base_txt = ""
+        merged, _ = merge_barrel_texts(
+            base_txt, ours_res.stdout, theirs_res.stdout, rel_path=rel_hub
+        )
+        if merged is None:
+            return False
+        resolved[rel_hub] = merged
+
+    for rel_hub, merged in resolved.items():
+        (wt / rel_hub).write_text(merged, encoding="utf-8")
+        run_git(wt, "add", "--", rel_hub, check=True)
+    rem_res = run_git(wt, "diff", "--name-only", "--diff-filter=U")
+    if rem_res.returncode != 0 or rem_res.stdout.strip():
+        return False
+    run_git(wt, "commit", "--no-edit", check=True)
+    return True
+
+
 def stage_and_verify_subset(
     repo: Path,
     wt: Path,
@@ -856,12 +1011,13 @@ def stage_and_verify_subset(
     for cand in subset:
         mres = run_git(wt, "merge", "--no-edit", "--no-ff", cand.sha)
         if mres.returncode != 0:
-            run_git(wt, "merge", "--abort")
-            return False, {
-                "reason": "staging_merge_conflict",
-                "branch": cand.branch,
-                "output": (mres.stderr or mres.stdout).strip()[:400],
-            }
+            if not _resolve_pure_barrel_staging_conflict(wt):
+                run_git(wt, "merge", "--abort")
+                return False, {
+                    "reason": "staging_merge_conflict",
+                    "branch": cand.branch,
+                    "output": (mres.stderr or mres.stdout).strip()[:400],
+                }
 
     ok_write, write_msg = _sync_hubs_write(wt)
     if not ok_write:
@@ -979,7 +1135,7 @@ def _execute_lane_batch(
     runnable: list[Candidate] = []
     pre_batch_ejected: list[EjectedPR] = []
     for cand in batch:
-        mt = run_merge_tree(repo, stage_base_sha, cand.sha)
+        mt = _run_merge_tree_normalized(repo, stage_base_sha, cand.sha)
         if not mt["clean"]:
             pre_batch_ejected.append(
                 EjectedPR(

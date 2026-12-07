@@ -101,11 +101,6 @@ theorem valsTup_tupToSplit_encode (target : LegalTarget) {a b : Ty}
     valsTup (tupToSplit h xs) = encodeVal target (.pair a b) p := by
   rw [valsTup_tupToSplit h, hxs, encodeVal_pair_split target h]
 
-theorem supportsTy_mask (target : LegalTarget) : ∀ (t : Ty), target.supportsTy t.mask = true
-  | .bool | .bits _ | .float _ => rfl
-  | .pair a b => by
-      simp [LegalTarget.supportsTy, supportsTy_mask target a, supportsTy_mask target b]
-
 theorem legalTys_eq_singleton_of_isLegalTy (target : LegalTarget) :
     ∀ {t : Ty}, target.isLegalTy t = true → target.legalTys t = [t]
   | .bool, _ => rfl
@@ -284,14 +279,6 @@ theorem DGoodWp.pushUnlegal (target : LegalTarget) {D : Ctx Cont (LLab target Co
     rcases List.mem_cons.1 hm with hhead | htail
     · cases hhead; exact hj
     · exact DGoodWp.pushUnlegal target hd js _ _ _ htail xs m hj
-
-theorem legalBlocks_get (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
-    {sig : List (List Ty)} → (bs : Blocks (LVar target V) (LLab target L) rs sig) →
-    {ts : List Ty} → (i : Member ts sig) → (xs : Tup V (target.legalSig ts)) →
-    (legalBlocks target bs).get (Member.map target.legalSig i) xs =
-      legalExpr target (bs.get i (splitParams target ts xs))
-  | _ :: _, .cons _ _, _, .here, _ => rfl
-  | _ :: _, .cons _ bs, _, .there i, xs => legalBlocks_get target bs i xs
 
 theorem toTBlocks_get (target : LegalTarget) {rs : List Ty} :
     {sig : List (List Ty)} → (bs : Blocks K KL rs sig) →
@@ -503,6 +490,194 @@ theorem emitSextToW_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   (sextToWEmit_bundle (.withWidth w) List.mem_cons_self hn0 hnw).wp_eq (x, ()) ⟨a, hx, hk⟩
     (sextToWEmit_eq_emitSextToW n w x k)
 
+private theorem pow2_of_land_pred_eq_zero {n : Nat} (hn2 : 2 ≤ n) (h : n &&& (n - 1) = 0) :
+    1 ≤ n.log2 ∧ n = 2 ^ n.log2 := by
+  let k := n.log2
+  have hk1 : 1 ≤ k := (Nat.le_log2 (by omega)).mpr (by omega)
+  have hle : 2 ^ k ≤ n := Nat.log2_self_le (by omega)
+  have hlt : n < 2 ^ (k + 1) := Nat.lt_log2_self
+  refine ⟨hk1, ?_⟩
+  by_cases hne : n = 2 ^ k
+  · exact hne
+  · have hlt_n : 2 ^ k ≤ n - 1 := by omega
+    have hlt_n1 : n - 1 < 2 ^ (k + 1) := by omega
+    have hbit_of : ∀ x : Nat, 2 ^ k ≤ x → x < 2 ^ (k + 1) → x.testBit k = true := fun x h1 h2 => by
+      have hpow2 : 2 ^ (k + 1) = 2 * 2 ^ k := by rw [Nat.pow_succ, Nat.mul_comm]
+      have hdiv : x / 2 ^ k = 1 :=
+        Nat.div_eq_of_lt_le (by omega) (by omega)
+      rw [Nat.testBit, Nat.shiftRight_eq_div_pow, hdiv]
+      decide
+    have hb1 : n.testBit k = true := hbit_of n hle hlt
+    have hb2 : (n - 1).testBit k = true := hbit_of (n - 1) hlt_n hlt_n1
+    have hb_and : (n &&& (n - 1)).testBit k = true := by
+      rw [Nat.testBit_and, hb1, hb2]; rfl
+    rw [h] at hb_and
+    simp at hb_and
+
+private theorem umagic_nat_eq {W D M S X : Nat} (hD : 0 < D) (hX : X ≤ W - 1)
+    (hlo : S ≤ M * D) (hhi : (W - 1) * (M * D - S) < S) :
+    (X * M) / S = X / D := by
+  let q := X / D; let r := X % D; let e := M * D - S
+  have hdiv : D * q + r = X := Nat.div_add_mod X D
+  have hr : r < D := Nat.mod_lt X hD
+  have hlo' : q * S ≤ X * M := by
+    calc q * S ≤ q * (M * D) := Nat.mul_le_mul_left q hlo
+      _ = (D * q) * M := by ac_rfl
+      _ ≤ (D * q + r) * M := Nat.mul_le_mul_right M (Nat.le_add_right _ r)
+      _ = X * M := by rw [hdiv]
+  have hmul_lt : (X * M) * D < ((q + 1) * S) * D := by
+    have hXe : X * e < S := Nat.lt_of_le_of_lt (Nat.mul_le_mul_right e hX) hhi
+    have hDr : S ≤ (D - r) * S := Nat.le_mul_of_pos_left S (by omega)
+    have hXDr : (q + 1) * D = X + (D - r) := by
+      rw [Nat.add_mul, Nat.one_mul, Nat.mul_comm q D, ← hdiv]; omega
+    calc (X * M) * D = X * (S + e) := by rw [Nat.mul_assoc, (Nat.add_sub_of_le hlo).symm]
+      _ = X * S + X * e := Nat.mul_add X S e
+      _ < X * S + (D - r) * S := Nat.lt_of_lt_of_le (Nat.add_lt_add_left hXe _) (by omega)
+      _ = ((q + 1) * S) * D := by rw [← Nat.add_mul, ← hXDr]; ac_rfl
+  exact Nat.div_eq_of_lt_le hlo' (Nat.lt_of_mul_lt_mul_right hmul_lt)
+
+private theorem nat_add_half_diff_mod {a b : Nat} (h : a ≤ b) :
+    a + (b - a) / 2 = (a + b) / 2 := by
+  rw [show a + b = (b - a) + 2 * a by omega, Nat.add_mul_div_left (b - a) a (by decide)]
+  omega
+
+private theorem emitCountModMul_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {W n : Nat} (hn3 : 3 ≤ n) (hnW : n < W) (hnot : n &&& (n - 1) ≠ 0)
+    {x : Arg Val (.bits W)} {k : Arg Val (.bits W) → Expr Val Cont rs} {m : Mem 64}
+    (hk : ∀ r, r.val = BitVec.ofNat W (x.val.toNat % n) → wp Γ Q X (k r) m) :
+    wp Γ Q X (emitCountModMul W n x k) m := by
+  let s := Nat.log2 n
+  let s2 := s + 1
+  let B := 2 ^ (W + s2)
+  let M := B / n + 1
+  have hpowW : W < 2 ^ W := @Nat.lt_pow_self W 2 (by decide)
+  have hs1 : 1 ≤ s := (Nat.le_log2 (by omega)).mpr (by omega)
+  have hs_le : 2 ^ s ≤ n := Nat.log2_self_le (by omega)
+  have hs_lt : n < 2 ^ s2 := Nat.lt_log2_self
+  have hs_ne : n ≠ 2 ^ s := fun he => hnot (by
+    rw [he, Nat.and_two_pow_sub_one_eq_mod, Nat.mod_self])
+  have h2s_lt : 2 ^ s < n := Nat.lt_of_le_of_ne hs_le hs_ne.symm
+  have hs_pow : s < 2 ^ s := @Nat.lt_pow_self s 2 (by decide)
+  have hsW : s < W := by omega
+  have hs2W : s2 ≤ W := by omega
+  have hB_split : B = 2 ^ W * 2 ^ s2 := by dsimp only [B]; rw [Nat.pow_add]
+  have hB_split1 : B = 2 ^ (W + 1) * 2 ^ s := by
+    dsimp only [B, s2]
+    rw [show W + (s + 1) = (W + 1) + s by omega, Nat.pow_add]
+  have hMge : 2 ^ W ≤ M := by
+    have hlt : 2 ^ W * n < B := by
+      rw [hB_split]; exact Nat.mul_lt_mul_of_pos_left hs_lt (Nat.two_pow_pos W)
+    have hge : 2 ^ W ≤ B / n :=
+      (Nat.le_div_iff_mul_le (by omega)).mpr (Nat.le_of_lt hlt)
+    dsimp only [M]; omega
+  have hMlt : M < 2 ^ (W + 1) := by
+    have h2s_powW : 2 ^ s + 1 ≤ 2 ^ W := by
+      have := Nat.pow_le_pow_right (by decide : 1 ≤ 2) hs2W
+      rw [Nat.pow_succ] at this
+      have := Nat.two_pow_pos s
+      omega
+    have h2W1_n : n < 2 ^ (W + 1) := by
+      rw [Nat.pow_succ]
+      omega
+    have hmul_lt : B < (2 ^ (W + 1) - 1) * n := by
+      have hsub_mul : (2 ^ (W + 1) - 1) * (2 ^ s + 1) ≤ (2 ^ (W + 1) - 1) * n :=
+        Nat.mul_le_mul_left _ h2s_lt
+      have hpow2W1 : 2 ^ (W + 1) = 2 * 2 ^ W := by rw [Nat.pow_succ, Nat.mul_comm]
+      have h2s1_pos : 1 ≤ 2 ^ (W + 1) := Nat.one_le_two_pow
+      rw [Nat.sub_mul, Nat.one_mul, Nat.mul_add, Nat.mul_one, ← hB_split1] at hsub_mul
+      omega
+    have hdiv_lt : B / n < 2 ^ (W + 1) - 1 := (Nat.div_lt_iff_lt_mul (by omega)).mpr hmul_lt
+    dsimp only [M]; omega
+  have hlo : B ≤ M * n := by
+    have hdiv := Nat.div_add_mod B n
+    have hmod : B % n < n := Nat.mod_lt B (by omega)
+    dsimp only [M]
+    rw [Nat.add_mul, Nat.one_mul]
+    rw [Nat.mul_comm] at hdiv
+    omega
+  have hhi : (2 ^ W - 1) * (M * n - B) < B := by
+    have hdiv := Nat.div_add_mod B n
+    have herr : M * n - B ≤ n := by
+      dsimp only [M]
+      rw [Nat.add_mul, Nat.one_mul]
+      rw [Nat.mul_comm] at hdiv
+      omega
+    calc (2 ^ W - 1) * (M * n - B) ≤ (2 ^ W - 1) * n := Nat.mul_le_mul_left _ herr
+      _ < 2 ^ W * n :=
+        Nat.mul_lt_mul_of_pos_right (Nat.sub_lt (Nat.two_pow_pos W) (by decide)) (by omega)
+      _ < 2 ^ W * 2 ^ s2 := Nat.mul_lt_mul_of_pos_left hs_lt (Nat.two_pow_pos W)
+      _ = B := hB_split.symm
+  dsimp only [emitCountModMul]
+  change wp Γ Q X (.let_ (op2 (.umulw W) x (.imm (BitVec.ofNat W (M - 2 ^ W)))) _) m
+  rw [wp]
+  dsimp only [Op.wp, OpCode.wp, vals]
+  let mulImm : BitVec W := BitVec.ofNat W (M - 2 ^ W)
+  let hi : BitVec W := BitVec.ofNat W (x.val.toNat * mulImm.toNat / 2 ^ W)
+  let t1 : BitVec W := x.val - hi
+  let t2 : BitVec W := t1 >>> ((1#W : BitVec W).toNat % W)
+  let t3 : BitVec W := hi + t2
+  let q : BitVec W := t3 >>> ((BitVec.ofNat W s).toNat % W)
+  let qn : BitVec W := q * BitVec.ofNat W n
+  let rem : BitVec W := x.val - qn
+  change wp Γ Q X (.let_ (op2 (.sub (.bits W)) _ _) _) m
+  simp only [wp, Op.wp, OpCode.wp, Arg.val]
+  refine hk (.var _) ?_
+  have hmlt : M - 2 ^ W < 2 ^ W := by rw [Nat.pow_succ] at hMlt; omega
+  have hm_eq : M - 2 ^ W + 2 ^ W = M := Nat.sub_add_cancel hMge
+  have hm_toNat : mulImm.toNat = M - 2 ^ W := by
+    dsimp only [mulImm]; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hmlt]
+  have hhi_toNat : hi.toNat = x.val.toNat * (M - 2 ^ W) / 2 ^ W := by
+    dsimp only [hi]
+    rw [hm_toNat, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (Nat.div_lt_of_lt_mul (Nat.mul_lt_mul_of_lt_of_lt x.val.isLt hmlt))]
+  have hhi_le_x : x.val.toNat * (M - 2 ^ W) / 2 ^ W ≤ x.val.toNat :=
+    Nat.div_le_of_le_mul (by
+      rw [Nat.mul_comm (2 ^ W) x.val.toNat]
+      exact Nat.mul_le_mul_left x.val.toNat (Nat.le_of_lt hmlt))
+  have h2_le_2W : 2 ≤ 2 ^ W :=
+    Nat.le_trans (by decide : 2 ≤ 2 ^ 4) (Nat.pow_le_pow_right (by decide : 1 ≤ 2) (by omega))
+  have h1_mod : (1#W : BitVec W).toNat % W = 1 := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (by decide) h2_le_2W),
+      Nat.mod_eq_of_lt (by omega)]
+  have hs_mod : (BitVec.ofNat W s).toNat % W = s := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hsW hpowW), Nat.mod_eq_of_lt hsW]
+  have ht1 : t1.toNat = x.val.toNat - hi.toNat :=
+    BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hhi_toNat]; exact hhi_le_x))
+  have ht2 : t2.toNat = (x.val.toNat - hi.toNat) / 2 := by
+    dsimp only [t2]
+    rw [h1_mod, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, ht1, Nat.pow_one]
+  have ht3 : t3.toNat = (x.val.toNat * M) / 2 ^ (W + 1) := by
+    have ht3_half : t3.toNat = (hi.toNat + x.val.toNat) / 2 := by
+      dsimp only [t3]
+      rw [BitVec.toNat_add,
+        Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (by rw [ht2, hhi_toNat]; omega) x.val.isLt), ht2]
+      exact nat_add_half_diff_mod (hhi_toNat ▸ hhi_le_x)
+    have hhi_plus_x : hi.toNat + x.val.toNat = (x.val.toNat * M) / 2 ^ W := by
+      rw [hhi_toNat,
+        ← Nat.add_mul_div_left (x.val.toNat * (M - 2 ^ W)) x.val.toNat (Nat.two_pow_pos W),
+        Nat.mul_comm (2 ^ W) x.val.toNat, ← Nat.mul_add, hm_eq]
+    rw [ht3_half, hhi_plus_x, Nat.div_div_eq_div_mul, ← Nat.pow_succ]
+  have hq : q.toNat = x.val.toNat / n := by
+    dsimp only [q]
+    rw [hs_mod, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, ht3,
+      Nat.div_div_eq_div_mul, ← Nat.pow_add, show W + 1 + s = W + s2 by omega]
+    exact umagic_nat_eq (by omega) (Nat.le_pred_of_lt x.val.isLt) hlo hhi
+  have hn_toNat : (BitVec.ofNat W n).toNat = n := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hqn_le : q.toNat * n ≤ x.val.toNat := by
+    rw [hq]; exact Nat.div_mul_le_self _ _
+  have hqn : qn.toNat = q.toNat * n := by
+    dsimp only [qn]
+    rw [BitVec.toNat_mul, hn_toNat, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hqn_le x.val.isLt)]
+  apply BitVec.eq_of_toNat_eq
+  show rem.toNat = (BitVec.ofNat W (x.val.toNat % n)).toNat
+  dsimp only [rem]
+  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hqn]; exact hqn_le)), hqn, hq,
+    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans (Nat.mod_lt _ (by omega)) (by omega))]
+  have hdiv := Nat.div_add_mod x.val.toNat n
+  rw [Nat.mul_comm] at hdiv
+  omega
+
 theorem emitCountMod_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {n w : Nat} (hn0 : 0 < n) (hnw : n < w) {c : Arg Val (.bits w)} {b : BitVec n}
     (hc : c.val = b.setWidth w) {k : Arg Val (.bits w) → Expr Val Cont rs} {m : Mem 64}
@@ -515,23 +690,68 @@ theorem emitCountMod_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   | imm cb =>
     dsimp only [emitCountMod]
     exact hk _ (by dsimp only [Arg.val] at hcn ⊢; rw [hcn])
-  | var _ =>
-    dsimp only [emitCountMod, wp, Op.wp, OpCode.wp, vals]
-    have hpow : w < 2 ^ w := @Nat.lt_pow_self w 2 (by decide)
-    have hn_lt : n < 2 ^ w := Nat.lt_trans hnw hpow
-    have hof_nat : (BitVec.ofNat w n).toNat = n := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn_lt]
-    refine ⟨?_, hk _ ?_⟩
-    · intro h0
-      dsimp only [Arg.val_imm] at h0
-      have h0' := congrArg BitVec.toNat h0
-      rw [hof_nat] at h0'
-      exact Nat.ne_of_gt hn0 h0'
-    · apply BitVec.eq_of_toNat_eq
-      dsimp only [Arg.val] at hcn ⊢
-      rw [BitVec.toNat_umod, hcn, hof_nat, BitVec.toNat_ofNat]
-      symm
-      exact Nat.mod_eq_of_lt (Nat.lt_trans (Nat.lt_trans (Nat.mod_lt _ hn0) hnw) hpow)
+  | var v =>
+    dsimp only [emitCountMod]
+    split
+    · next hn1 =>
+      have hne1 : n = 1 := by omega
+      exact hk (.imm 0#w) (by
+        apply BitVec.eq_of_toNat_eq
+        dsimp only [Arg.val_imm]
+        have hmod0 : b.toNat % n = 0 := by
+          rw [congrArg (b.toNat % ·) hne1, Nat.mod_one]
+        rw [BitVec.toNat_zero, BitVec.toNat_ofNat, hmod0, Nat.zero_mod])
+    · next hn1 =>
+      split
+      · next hwn => exact absurd hnw (by omega)
+      · next hwn =>
+        split
+        · next hpow2 =>
+          dsimp only [wp, Op.wp, OpCode.wp, vals, Arg.val]
+          refine hk (.var _) ?_
+          have ⟨_, hnp⟩ := pow2_of_land_pred_eq_zero (n := n) (by omega) (by simpa using hpow2)
+          have hpow : w < 2 ^ w := @Nat.lt_pow_self w 2 (by decide)
+          have hn_lt : n < 2 ^ w := Nat.lt_trans hnw hpow
+          have hm_toNat : (BitVec.ofNat w (n - 1)).toNat = 2 ^ n.log2 - 1 := by
+            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+            exact congrArg (· - 1) hnp
+          apply BitVec.eq_of_toNat_eq
+          dsimp only [Arg.val, lift2] at hcn ⊢
+          rw [BitVec.toNat_and, hm_toNat, hcn, Nat.and_two_pow_sub_one_eq_mod, ← hnp,
+            BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans (Nat.mod_lt _ hn0) hn_lt)]
+        · next hpow2 =>
+          have hnot : n &&& (n - 1) ≠ 0 := by simpa using hpow2
+          have hn3 : 3 ≤ n := by
+            by_cases hn2 : n = 2
+            · exact absurd (by rw [hn2]; decide) hnot
+            · omega
+          split
+          · exact emitCountModMul_wp hn3 hnw hnot fun r hr => hk r (by
+              dsimp only [Arg.val] at hcn hr ⊢; rw [hr, hcn])
+          · next hwide =>
+            have hwlt64 : w < 64 := by
+              by_cases hge : 64 ≤ w
+              · exact absurd (by simp [hge]) hwide
+              · omega
+            dsimp only [wp, Op.wp, OpCode.wp]
+            refine ⟨by omega, ?_⟩
+            refine emitCountModMul_wp hn3 (by omega) hnot fun rem hrem => ?_
+            dsimp only [wp, Op.wp, OpCode.wp]
+            refine ⟨by omega, hk (.var _) ?_⟩
+            have hpoww : w < 2 ^ w := @Nat.lt_pow_self w 2 (by decide)
+            have hpow64 : w < 2 ^ 64 := Nat.lt_trans hwlt64 (by decide)
+            have hxw_toNat : (v.setWidth 64).toNat = b.toNat := by
+              dsimp only [Arg.val] at hcn
+              rw [BitVec.toNat_setWidth, hcn,
+                Nat.mod_eq_of_lt (Nat.lt_trans (Nat.lt_trans b.isLt h2nw)
+                  (Nat.pow_lt_pow_right (by omega) hwlt64))]
+            change (rem.val : BitVec 64) = BitVec.ofNat 64 ((v.setWidth 64).toNat % n) at hrem
+            change rem.val.setWidth w = BitVec.ofNat w (b.toNat % n)
+            rw [hrem, hxw_toNat]
+            apply BitVec.eq_of_toNat_eq
+            rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+              Nat.mod_eq_of_lt (Nat.lt_trans (Nat.mod_lt _ hn0) (Nat.lt_trans hnw hpow64)),
+              Nat.mod_eq_of_lt (Nat.lt_trans (Nat.mod_lt _ hn0) (Nat.lt_trans hnw hpoww))]
 
 theorem emitBoolCmp_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (o : CmpOp) (a b : Arg Val .bool) {k : Arg Val .bool → Expr Val Cont rs} {m : Mem 64}

@@ -272,14 +272,7 @@ public theorem lb_rup_check_wp (Γ : Env)
               have hstart_iff : (prf_ptr + BitVec.ofNat 64 idx = cur0) ↔ idx = idx0 := by
                 dsimp only [cur0]
                 constructor
-                · intro heq
-                  have hto := congrArg BitVec.toNat heq
-                  simp only [BitVec.toNat_add, BitVec.toNat_ofNat,
-                    Nat.mod_eq_of_lt (by omega : idx < 2 ^ 64),
-                    Nat.mod_eq_of_lt (by omega : idx0 < 2 ^ 64),
-                    Nat.mod_eq_of_lt (by omega : prf_ptr.toNat + idx < 2 ^ 64),
-                    Nat.mod_eq_of_lt (by omega : prf_ptr.toNat + idx0 < 2 ^ 64)] at hto
-                  omega
+                · intro heq; c0_bv_omega
                 · rintro rfl; rfl
               wp_unfold
               refine ⟨fun hsat => ?_, fun hnsat => ?_⟩

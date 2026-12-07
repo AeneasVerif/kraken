@@ -423,10 +423,8 @@ private theorem shard19_eval :
 
 theorem shard19_run :
     USlabRun cecRawMod "kissat_defrag_vectors" [i64] []
-      shard19Args shard19In shard19Rets shard19Out := by
-  refine USlabRun.of_interpUMemo cecTier2UTbl_compiles (cache := [])
-    (fnId := 49) ?_ (by t_kernel_rfl) rfl shard19_eval
-  intro _ h; cases h
+      shard19Args shard19In shard19Rets shard19Out :=
+  USlabRun.of_interpUMemo_nil cecTier2UTbl_compiles (fnId := 49) (by t_kernel_rfl) rfl shard19_eval
 
 end
 

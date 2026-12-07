@@ -17,9 +17,9 @@ import LeanQbe.T.FastInterp.SlotAllocLemmas
 # FastInterp `fi11d-copyprop` Tests (`LeanQbeTest.T.FastInterpCopyPropTest`)
 
 Fast unit, differential `AVM.run`, `Verified6` soundness, and axiom-fingerprint tests for
-VM copy coalescing, forward constant/copy propagation & folding, immediate/`cmpI`/`jeqI`/`jneI`
-specialization, constant-branch folding, loop-safe `movI` sinking, and the fast cert checker
-(`<= std3`, `0` output lines under `lake env lean`).
+VM copy coalescing, multi-hop copy/constant propagation & folding, immediate/`cmpI`/`jeqI`/`jneI`
+specialization, constant-branch folding, loop-safe `movI` sinking, dead-move elimination, and the
+fast cert checker (`<= std3`, `0` output lines under `lake env lean`).
 -/
 
 set_option autoImplicit false
@@ -265,7 +265,186 @@ private def copyLoopMod : Module := ⟨[copyLoopFn], [], []⟩
       runRes pSaF "copy_loop" [0] == runRes pRaw "copy_loop" [0]
   | .error _ => false
 
-/-! ## 6. Parametric `Verified6.slotAlloc.fuse.pack64` Soundness & Axiom Audit -/
+/-! ## 6. FI-7 Extended Folding, Branch Folding, Multi-Hop Copy-Prop & Dead-Move Tests -/
+
+private def extConstFoldProg : Prog := {
+  code := #[
+    .movI 1 0xff,
+    .movI 2 4,
+    .movI 3 0x12345678,
+    .sext 4 1 56 mask64,
+    .clz 5 1 56,
+    .ctz 6 2 8,
+    .popcnt 7 1,
+    .bswap 8 3 32,
+    .ashrI 9 4 4 0 mask64,
+    .rotlI 10 1 2 8 0xff,
+    .rotrI 11 1 2 8 0xff,
+    .cmp 6 12 4 2 0,
+    .cmpI 8 13 4 10 0,
+    .udiv 14 3 2,
+    .sdiv 15 4 2 0 mask64,
+    .subM 16 0 0 mask64,
+    .udiv0 17 0 16,
+    .sdiv0 18 0 16 0 mask64,
+    .xor 19 0 0,
+    .cmp 7 20 0 0 0,
+    .cmp 6 21 0 0 0,
+    .select 22 0 4 4,
+    .and 23 0 16,
+    .orI 24 0 mask64,
+    .shlM 25 16 0 64 mask64,
+    .lshr 26 16 0 64,
+    .addM 27 4 5 mask64,
+    .addM 27 27 6 mask64,
+    .addM 27 27 7 mask64,
+    .addM 27 27 8 mask64,
+    .addM 27 27 9 mask64,
+    .addM 27 27 10 mask64,
+    .addM 27 27 11 mask64,
+    .addM 27 27 12 mask64,
+    .addM 27 27 13 mask64,
+    .addM 27 27 14 mask64,
+    .addM 27 27 15 mask64,
+    .addM 27 27 17 mask64,
+    .addM 27 27 18 mask64,
+    .addM 27 27 19 mask64,
+    .addM 27 27 20 mask64,
+    .addM 27 27 21 mask64,
+    .addM 27 27 22 mask64,
+    .addM 27 27 23 mask64,
+    .addM 27 27 24 mask64,
+    .addM 27 27 25 mask64,
+    .addM 27 27 26 mask64,
+    .ret 27
+  ]
+  fns := #[⟨0, 48, 1, 1, 28⟩]
+  fnNames := #["ext_cfold"]
+}
+
+#guard
+  let sa := FastInterp.slotAlloc extConstFoldProg
+  let saf := FastInterp.fuse sa
+  let inputs : List UInt64 := [0, 1, 42, 0xffffffffffffffff]
+  sa.wf && sa.closed &&
+  countMov sa.code == 0 &&
+  sa.code.size ≤ 6 &&
+  inputs.all fun x =>
+    let r0 := runRes extConstFoldProg "ext_cfold" [x]
+    r0.isSome &&
+    runRes sa "ext_cfold" [x] == r0 &&
+    runRes saf "ext_cfold" [x] == r0
+
+private def extBranchFoldProg : Prog := {
+  code := #[
+    .movI 1 0xfb,
+    .mov 2 1,
+    .mov 3 2,
+    .jsgt8 3 5,
+    .jslt8 3 6,
+    .ret 0,
+    .jtst 0 0 8,
+    .jntst 0 0 9,
+    .ret 0,
+    .jeq 0 0 11,
+    .ret 0,
+    .jne 0 0 13,
+    .jult 0 0 13,
+    .juge 0 0 15,
+    .ret 0,
+    .sext 4 3 56 mask64,
+    .cmpI 6 5 0 10 0,
+    .addM 6 0 4 mask64,
+    .addM 7 6 5 mask64,
+    .ret 7
+  ]
+  fns := #[⟨0, 20, 1, 1, 8⟩]
+  fnNames := #["ext_brfold"]
+}
+
+#guard
+  let sa := FastInterp.slotAlloc extBranchFoldProg
+  let saf := FastInterp.fuse sa
+  let inputs : List UInt64 := [0, 1, 9, 10, 0xffffffffffffffff]
+  sa.wf && sa.closed &&
+  countMov sa.code == 0 &&
+  countJmp sa.code ≥ 3 &&
+  inputs.all fun x =>
+    let r0 := runRes extBranchFoldProg "ext_brfold" [x]
+    r0.isSome &&
+    runRes sa "ext_brfold" [x] == r0 &&
+    runRes saf "ext_brfold" [x] == r0
+
+#guard
+  let srcSlice : Array Instr := #[
+    .movI 1 42,
+    .mov 2 1,
+    .mov 3 2,
+    .mov 4 3,
+    .addM 4 4 0 mask64,
+    .ret 4
+  ]
+  let pre : Array Instr := #[
+    .movI 1 42,
+    .mov 2 1,
+    .mov 3 2,
+    .movI 3 42,
+    .addI 1 0 42 mask64,
+    .ret 1
+  ]
+  let fn : FnInfo := ⟨0, 6, 1, 1, 5⟩
+  let fn' : FnInfo := ⟨0, 6, 1, 1, 5⟩
+  let liveIn : Array (Array Bool) := #[
+    #[true, false, false, false, false],
+    #[true, true, false, false, false],
+    #[true, false, true, false, false],
+    #[true, false, false, true, false],
+    #[true, false, false, false, true],
+    #[false, false, false, false, true]
+  ]
+  let cmap : Array (Array Slot) := #[
+    #[0, 1, 2, 3, 4],
+    #[0, 1, 2, 3, 4],
+    #[0, 1, 2, 3, 4],
+    #[0, 1, 2, 3, 1],
+    #[0, 1, 2, 3, 1],
+    #[0, 1, 2, 3, 1]
+  ]
+  let pcMap : Array Nat := #[0, 1, 2, 3, 3, 5]
+  let cert := computeCopyPropCert #[fn] fn fn' srcSlice pre liveIn cmap pcMap
+  let okFast := checkCopyPropCertFast #[fn] fn fn' srcSlice pre liveIn cmap pcMap cert
+  let p0 : Prog := ⟨srcSlice, #[fn], #["mh"]⟩
+  let p1 : Prog := ⟨pre, #[fn'], #["mh"]⟩
+  okFast &&
+  [0, 7, 0xffffffffffffffff].all fun x =>
+    runRes p0 "mh" [x] == runRes p1 "mh" [x]
+
+#guard
+  let selfMovProg : Prog := {
+    code := #[
+      .movI 1 11,
+      .mov 2 1,
+      .mov 3 2,
+      .mov 1 1,
+      .movI 1 11,
+      .addM 4 3 0 mask64,
+      .ret 4
+    ]
+    fns := #[⟨0, 7, 1, 1, 5⟩]
+    fnNames := #["self_mov"]
+  }
+  let sa := FastInterp.slotAlloc selfMovProg
+  let saf := FastInterp.fuse sa
+  sa.wf && sa.closed &&
+  countMov sa.code == 0 &&
+  countMovI sa.code == 0 &&
+  countAddI sa.code == 1 &&
+  [0, 5, 0xfffffffffffffffe].all fun x =>
+    runRes selfMovProg "self_mov" [x] == some [x + 11] &&
+    runRes sa "self_mov" [x] == some [x + 11] &&
+    runRes saf "self_mov" [x] == some [x + 11]
+
+/-! ## 7. Parametric `Verified6.slotAlloc.fuse.pack64` Soundness & Axiom Audit -/
 
 /--
 info: 'LeanQbe.T.FastInterp.checkCopyPropCertFast_sound'

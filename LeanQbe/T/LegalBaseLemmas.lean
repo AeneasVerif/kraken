@@ -352,4 +352,31 @@ theorem isLegal_let_op2_normal (target : LegalTarget) {Γ : List (Ty × VarKind)
   rw [pushNormal, pushTypes_eq_reverse_append]
   simpa [hlen] using hk
 
+/-- Partition predicate splitting `OpCode` cases across Part 1 (`copy`..`smulw`) and Part 2. -/
+@[expose] def isLegalOpPart2 : {as rs : List Ty} → OpCode as rs → Bool
+  | _, _, .udiv _ | _, _, .sdiv _ | _, _, .urem _ | _, _, .srem _
+  | _, _, .udiv0 _ | _, _, .sdiv0 _ | _, _, .urem0 _ | _, _, .srem0 _
+  | _, _, .mkpair _ _ | _, _, .unpair _ _
+  | _, _, .bitcast _ _ _ | _, _, .shufd _ _ | _, _, .shufb _
+  | _, _, .alignr _ _ | _, _, .blendw _ _ | _, _, .sha256rnds2
+  | _, _, .sha256msg1 | _, _, .sha256msg2 | _, _, .fadd _ | _, _, .fsub _
+  | _, _, .fmul _ | _, _, .fdiv _ | _, _, .ffma _ | _, _, .fsqrt _
+  | _, _, .fneg _ | _, _, .fabs _ | _, _, .fcmp _ _ _ _
+  | _, _, .fptoui _ _ | _, _, .fptosi _ _ | _, _, .uitofp _ _
+  | _, _, .sitofp _ _ | _, _, .fcvt _ _ | _, _, .prefetch _ => true
+  | _, _, _ => false
+
+theorem supportsTy_mask (target : LegalTarget) : ∀ (t : Ty), target.supportsTy t.mask = true
+  | .bool | .bits _ | .float _ => rfl
+  | .pair a b => by
+      simp [LegalTarget.supportsTy, supportsTy_mask target a, supportsTy_mask target b]
+
+theorem legalBlocks_get (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
+    {sig : List (List Ty)} → (bs : Blocks (LVar target V) (LLab target L) rs sig) →
+    {ts : List Ty} → (i : Member ts sig) → (xs : Tup V (target.legalSig ts)) →
+    (legalBlocks target bs).get (Member.map target.legalSig i) xs =
+      legalExpr target (bs.get i (splitParams target ts xs))
+  | _ :: _, .cons _ _, _, .here, _ => rfl
+  | _ :: _, .cons _ bs, _, .there i, xs => legalBlocks_get target bs i xs
+
 end LeanQbe.T

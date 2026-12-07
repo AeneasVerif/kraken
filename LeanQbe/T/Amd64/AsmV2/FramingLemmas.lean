@@ -21,6 +21,7 @@ namespace LeanQbe.T.Amd64.AsmV2
 
 /-! ## 1. `ByteArray.mk xs.toArray` Readback & `List UInt8` Indexing -/
 
+@[scoped grind =]
 theorem readByteAt?_mk (xs : List UInt8) (off : Nat) :
     readByteAt? (ByteArray.mk xs.toArray) off = xs[off]? := by
   unfold readByteAt?
@@ -32,27 +33,33 @@ theorem readByteAt?_mk (xs : List UInt8) (off : Nat) :
   · next hge =>
     exact (List.getElem?_eq_none (Nat.le_of_not_lt hge)).symm
 
+@[scoped grind =]
 theorem getElem?_append_right_exact {α : Type} (xs ys : List α) (k : Nat) :
     (xs ++ ys)[xs.length + k]? = ys[k]? := by
   rw [List.getElem?_append_right (Nat.le_add_right xs.length k)]
   simp [Nat.add_sub_cancel_left]
 
+@[scoped grind =]
 theorem readByteAt?_append_at (pre body : List UInt8) (k : Nat) :
     readByteAt? (ByteArray.mk (pre ++ body).toArray) (pre.length + k) = body[k]? := by
   rw [readByteAt?_mk, getElem?_append_right_exact]
 
+@[scoped grind =]
 theorem readByteAt?_append_0 (pre body : List UInt8) :
     readByteAt? (ByteArray.mk (pre ++ body).toArray) pre.length = body[0]? := by
   simpa using readByteAt?_append_at pre body 0
 
+@[scoped grind =]
 theorem readByteAt?_cons_0 (b : UInt8) (tail : List UInt8) :
     readByteAt? (ByteArray.mk (b :: tail).toArray) 0 = some b := by
   rw [readByteAt?_mk]; rfl
 
+@[scoped grind =]
 theorem toNat_ofNat_lt_256 {n : Nat} (h : n < 256) : (UInt8.ofNat n).toNat = n := by
   simp only [UInt8.toNat_ofNat']
   exact Nat.mod_eq_of_lt h
 
+@[scoped grind =]
 theorem toNat_ofNat_and_255 (n : Nat) : (UInt8.ofNat (n &&& 0xff)).toNat = n % 256 := by
   have h1 : n &&& 0xff = n % 256 := Nat.and_two_pow_sub_one_eq_mod n 8
   rw [h1, toNat_ofNat_lt_256 (Nat.mod_lt n (by omega))]
@@ -157,21 +164,11 @@ theorem readUIntLE?_8 (pre : List UInt8) (v : BitVec 64) (tail : List UInt8) :
   change readUIntLE? _ pre.length 8 = some (lo.toNat + hi.toNat * 2 ^ 32) at h8
   rw [h8]
   congr 1
+  simp only [lo, hi, BitVec.toNat_ofNat]
+  rw [show (4294967295 : Nat) = 2 ^ 32 - 1 by decide, Nat.and_two_pow_sub_one_eq_mod,
+    Nat.shiftRight_eq_div_pow, pow2_32_eq]
   have h64 : (2 : Nat) ^ 64 = 4294967296 * 4294967296 := rfl
   have hlt : v.toNat < 4294967296 * 4294967296 := h64 ▸ v.isLt
-  have hlt32 : v.toNat / 4294967296 < 4294967296 := Nat.div_lt_of_lt_mul hlt
-  have hand : v.toNat &&& 4294967295 = v.toNat % 4294967296 := by
-    have hm := Nat.and_two_pow_sub_one_eq_mod v.toNat 32
-    simpa [pow2_32_eq] using hm
-  have hlo : lo.toNat = v.toNat % 4294967296 := by
-    simp only [lo, BitVec.toNat_ofNat, pow2_32_eq, hand]
-    exact Nat.mod_mod _ _
-  have hhi : hi.toNat = v.toNat / 4294967296 := by
-    have hs : (v.toNat >>> 32) = v.toNat / 4294967296 := by
-      rw [Nat.shiftRight_eq_div_pow, pow2_32_eq]
-    simp only [hi, BitVec.toNat_ofNat, hs, pow2_32_eq]
-    exact Nat.mod_eq_of_lt hlt32
-  rw [hlo, hhi, pow2_32_eq]
   omega
 
 /-! ## 2. `byteBitsMSB` & Bitfield Matching Lemmas -/

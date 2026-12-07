@@ -438,7 +438,38 @@ theorem sumWhileFn_rot_callsOk : (Fn.loopRotate sumWhileFn).callsOk [] [] :=
   Fn.loopRotate_callsOk (fn := sumWhileFn) sumWhileLoop_wf defaultRotConfig (by
     simp [sumWhileFn, sumWhileLoop, loop1, Fn.callsOk, Expr.callsOk, Blocks.callsOk])
 
-/-! ## 5. Pipeline integration (`Func.lateOpt`) -/
+/-! ## 5. Pipeline integration (`Func.lateOpt`) & safe-hdr guards -/
+
+/-- Guarded `.udiv0`/`.sdiv0` in loop header must NOT rotate into preheader. -/
+def hdrUdiv0Loop : Func [i64, i64] [i64] := fun _ _ (n, d, ()) =>
+  loop1 (ts := [i64])
+    (fun loop (i, ()) =>
+      .let_ (op2 (.udiv0 64) (.var i) (.var d)) fun (q, ()) =>
+      .let_ (op2 (.ne i64) (.var q) (.imm 0)) fun (c, ()) =>
+      .jnz (.var c)
+        (.let_ (op2 (.sub i64) (.var i) (.imm 1)) fun (i', ()) => .jump loop (.var i', ()))
+        (.ret (.var i, ())))
+    (fun loop => .jump loop (.var n, ()))
+
+def hdrSdiv0Loop : Func [i32, i32] [i32] := fun _ _ (n, d, ()) =>
+  loop1 (ts := [i32])
+    (fun loop (i, ()) =>
+      .let_ (op2 (.sdiv0 32) (.var i) (.var d)) fun (q, ()) =>
+      .let_ (op2 (.ne i32) (.var q) (.imm 0)) fun (c, ()) =>
+      .jnz (.var c)
+        (.let_ (op2 (.sub i32) (.var i) (.imm 1)) fun (i', ()) => .jump loop (.var i', ()))
+        (.ret (.var i, ())))
+    (fun loop => .jump loop (.var n, ()))
+
+theorem hdrUdiv0Loop_noRot :
+    (buildRotPlan (as := [i64, i64]) defaultRotConfig (reifyFunc hdrUdiv0Loop)).hasRot = false ∧
+      Func.loopRotate hdrUdiv0Loop = hdrUdiv0Loop := by
+  exact ⟨by t_kernel_rfl, by t_kernel_rfl⟩
+
+theorem hdrSdiv0Loop_noRot :
+    (buildRotPlan (as := [i32, i32]) defaultRotConfig (reifyFunc hdrSdiv0Loop)).hasRot = false ∧
+      Func.loopRotate hdrSdiv0Loop = hdrSdiv0Loop := by
+  exact ⟨by t_kernel_rfl, by t_kernel_rfl⟩
 
 theorem sumWhile_lateOpt_out : Func.lateOpt sumWhileLoop = fun _ _ (n, ()) =>
     .group (sig := [[i64]])

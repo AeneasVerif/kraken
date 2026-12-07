@@ -7,10 +7,10 @@ module
 public import LeanQbe.T.Examples.Cec.Build.Amd64.FrontDoorLinked
 public import LeanQbe.T.Examples.Native.CecFrontDoorProc
 public import LeanQbe.T.Amd64.Examples.NativeCec.Chunks
+public import LeanQbe.T.MainCertSeg
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.MainCertElab
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertElab
 meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Examples.Native.CecFrontDoorProc
@@ -36,10 +36,10 @@ open LeanQbe.T.Examples.Cec.Build.Amd64
 open LeanQbe.T.Examples.Native.CecFrontDoorProc
 
 open scoped LeanQbe.T in
-compile_linked_chunks! cecFdWrapCert
-  x64Target x64Layout x64LegalTarget x64LabelClean cecFdWrapMod 1
+linked_seg_cert! cecFdWrapCert
+  x64Target x64Layout x64LegalTarget x64LabelClean cecFdWrapMod (hints := live)
   (ext := [(("cec_check_aiger_pair", [i64, i64, i64], [i64]), 2168)])
-  (maxBound := 4096)
+  (maxBound := 4096) (chunkSize := 1)
 
 theorem h_cecFdNative_fns :
     cecFdUnit.mod.fns = FrontDoorLinked.cecFdMod.fns ++ cecFdWrapMod.fns :=
@@ -48,7 +48,15 @@ theorem h_cecFdNative_fns :
 theorem h_cecFdNative_link :
     checkLinkList x64Layout []
       (FrontDoorLinked.cecFdCert.chunks ++ cecFdWrapCert.chunks) = true := by
-  t_kernel_rfl
+  refine LeanQbe.T.Examples.Bitblast.Build.Amd64.KLinked.checkLinkList_append_disj
+    FrontDoorLinked.cecFdCert.chunks cecFdWrapCert.chunks
+    FrontDoorLinked.cecFdCert.linkCheck cecFdWrapCert.linkCheck
+    (by t_kernel_rfl) ?_ (by t_kernel_rfl)
+  · rw [← FrontDoorLinked.cecFdCert.fns_eq, ← cecFdWrapCert.fns_eq]
+    change ∀ s ∈ ([cecFdCheckBytesFn] : List Fn).map Fn.name,
+      s ∉ FrontDoorLinked.cecFdMod.fns.map Fn.name
+    exact LeanQbe.T.Examples.Bitblast.Build.Amd64.KLinked.disj_singleton_of_not_contains
+      (by t_kernel_rfl)
 
 /-- Closed zero-recomp SysV x86-64 `LinkedCert` (`577` fns, `0` externs, `0` exits,
 `maxBound = 4096`). -/

@@ -3,9 +3,9 @@ module
 public import LeanQbe.T.Amd64.LcnfC0FullCertX64
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.LeanLCNF.LcnfC0ArrayDemoProof
-public import LeanQbe.T.MainCertFlat
-import LeanQbe.T.MainCertElab
-import LeanQbe.T.MainCertFlatElab
+public import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertFlat
+import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.LcnfC0FullCertX64Bounds
@@ -17,7 +17,7 @@ meta import LeanQbe.T.MainHints
 # SysV x86-64 `LinkedCert` & Execution Witnesses for `ArrayDemo` (`LcnfC0ArrayDemoCertX64`)
 
 Acyclically compiles `arrayDemoProgMod` (`ArrayDemo.{arrayPushSetGet, baPushSetGet, baCowSetGet}`,
-`3` fns) via `compile_linked_chunks!`, appends onto `rtC0CoreCert` (`80` pure-C0 runtime fns,
+`3` fns) via `linked_seg_cert!`, appends onto `rtC0CoreCert` (`80` pure-C0 runtime fns,
 `0` externs, `0` C runtime) via `LcnfC0LinkKit.linkRtC0Cert` (`83` fns total, `maxBound = 2048`),
 bridges `arrayDemoLinkedMod_moduleOk` to `x64Target.Defined` + `x64Target.FnSpec`, and proves
 closed concrete SysV x86-64 `Eventually` execution witnesses (`0` `import all`):
@@ -36,12 +36,13 @@ namespace LeanQbe.T.Amd64
 
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.LeanLCNF Kraken
+open LeanQbe.T.LeanLCNF.Runtime.Spec Runtime.Spec.Containers Runtime.Spec.Strings
 
-/-! ## 1. `compile_linked_chunks!` & Compositional `linkRtC0Cert` -/
+/-! ## 1. `linked_seg_cert!` & Compositional `linkRtC0Cert` -/
 
-compile_linked_chunks! arrayDemoX64ProgCert x64Target x64Layout x64LegalTarget x64LabelClean
-  arrayDemoProgMod 3 (ext := rtC0CoreAllExt) (exits := rtExitSyms) (nX := 64) (maxDirs := 600)
-  (flat := true)
+linked_seg_cert! arrayDemoX64ProgCert x64Target x64Layout x64LegalTarget x64LabelClean
+  arrayDemoProgMod (hints := live) (ext := rtC0CoreAllExt) (exits := rtExitSyms) (nX := 64)
+  (chunkSize := 3) (maxDirs := 600)
 
 /-- Full `83`-function SysV x86-64 `LinkedCert` combining `rtC0CoreCert` (`80` fns) and
 `arrayDemoX64ProgCert` (`3` R2 container client fns, `maxBound = 2048`, `0` externs). -/

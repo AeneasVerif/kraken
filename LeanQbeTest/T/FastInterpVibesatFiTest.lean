@@ -160,7 +160,7 @@ private theorem dummy_fresh : "vibesat_solve_fi" ∉ dummyQm.fns.map Fn.name := 
 private def checkDummyVerified6 {prog : Prog}
     (hc : FastInterp.compile (vibesatFiModOf (vibesatLinkedMod dummyQm)) = .ok prog) :
     Verified6 :=
-  vibesatFi_verified6 dummy_val_ok (fun _ h => h) dummy_acyclic rfl rfl
+  vibesatFi_verified6 dummy_val_ok rfl (fun _ h => h) dummy_acyclic rfl rfl
     List.mem_cons_self rfl rfl rfl List.mem_cons_self dummy_disj dummy_fresh hc
 
 -- End-to-end runtime bytecode compilation + verified pure-Lean VM execution checks (`20` UNSAT,
@@ -200,7 +200,7 @@ private def checkDummyVerified6 {prog : Prog}
 
 example {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
     {guestTbl : SigTable} {guestHints : Sym → BlockHints}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm)) (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = [])
@@ -220,7 +220,7 @@ example {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm topoMod : Module
         (_h16 : 16 ≤ bs1.size) (_hpad : fiInnerWorkPad bs1.size bs2.size ≤ n)
         (_h56 : bs1.size + bs2.size + n < 2 ^ 56) (hFit : bs1.size + bs2.size + n < USize.size),
         let ⟨hv, hqm⟩ := decodeNormalizeAndLowerWasm_ok hdec
-        let V := vibesatFi_verified6 hv (fun f hf => hqm ▸ hsub f hf) hacyc hext hexits
+        let V := vibesatFi_verified6 hv haux (fun f hf => hqm ▸ hsub f hf) hacyc hext hexits
           hwf hnm hmem hty hfEntry (hdisj_host_of_inl hdisj) hFresh hc
         let fiRes := runFastInterp V bs1 bs2 n trivial hFit
         let fiObs := vibesatFiObs bs1.size bs2.size fiRes.1 fiRes.2
@@ -228,14 +228,14 @@ example {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm topoMod : Module
         let cap := fiInnerWorkCap bs1.size bs2.size n
         let fuel := readU64LE bs1.data.toList 0
         fiObs.rc.toBitVec = (F cnf (List.replicate cap 0) fuel).1 := by
-  obtain ⟨F, _, hrun⟩ := vibesatFi_run_eq_irDet hdec hsub hacyc hext hexits hwf hnm hmem hty
+  obtain ⟨F, _, hrun⟩ := vibesatFi_run_eq_irDet hdec haux hsub hacyc hext hexits hwf hnm hmem hty
     hfEntry hdisj hGuestEntrySig hGuestReloc hFresh
   refine ⟨F, fun {prog} hc bs1 bs2 n h16 hpad h56 hFit => ?_⟩
   obtain ⟨rc, mem', _, hres, _, _, _, _, _, _, _, _, hobs_rc, _⟩ :=
     hrun hc bs1 bs2 n h16 hpad h56 hFit
       (fun rc mem' => (rc, extractOut bs1.size bs2.size n mem'))
   have h1 : runFastInterp
-      (vibesatFi_verified6 (decodeNormalizeAndLowerWasm_ok hdec).1
+      (vibesatFi_verified6 (decodeNormalizeAndLowerWasm_ok hdec).1 haux
         (fun f hf => (decodeNormalizeAndLowerWasm_ok hdec).2 ▸ hsub f hf)
         hacyc hext hexits hwf hnm hmem hty hfEntry (hdisj_host_of_inl hdisj) hFresh hc)
       bs1 bs2 n trivial hFit = (rc, extractOut bs1.size bs2.size n mem') := hres
@@ -246,7 +246,7 @@ example {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm topoMod : Module
 example (A : ArchKissatAbi) [PostPairOk A.T] {maxBG maxBH guestBound : Nat}
     {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm : Module}
     {guestTbl : SigTable} {guestHints : Sym → BlockHints}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm)) (haux : wm.auxBytes = 0)
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
     (hmem : wm.memory.isSome = true)
     (hty : (wm.types[wf.typeIdx]?).getD {} =
@@ -287,7 +287,7 @@ example (A : ArchKissatAbi) [PostPairOk A.T] {maxBG maxBH guestBound : Nat}
       Eq (((FiHdr.payload bs1.data.toList).At inPtr).union
         ((List.replicate (fiInnerWorkCap bs1.size bs2.size n) 0).At workPtr)) ⋆
       A.entryFrame s ra (hostCert.bound "vibesat_solve_bytes") ⋆ R)) :=
-  vibesatFiLinkedModOf_eq_native_zero_work A hdec hwf hnm hmem hty hfEntry hdisj
+  vibesatFiLinkedModOf_eq_native_zero_work A hdec haux hwf hnm hmem hty hfEntry hdisj
     hGuestEntrySig hGuestReloc guestCert hacyc hble hmax hostCert h32 h64 hFresh hh k_g k_h
     hc_g hc_h hu hc bs1 bs2 n h16 hpad h56 hFit inPtr workPtr hbuf hdj s ra R hargs hsp hmemPre
 

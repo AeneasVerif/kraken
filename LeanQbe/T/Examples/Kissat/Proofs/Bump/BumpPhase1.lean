@@ -355,7 +355,7 @@ private theorem bump_analyzed_unwind_wp {Γ : Env} {Q : Post []} {X : XPost}
                   have hpop := bumpMarksCov_pop (by rw [hmrk1_len, hmv1])
                     (by rw [hws1_len, hmv1]) (by rw [hmv1, hcv1]; exact hcv_le) hcov1 hgt
                   have hmcl_m1_toNat : (h1.min_clr_len - 1#64).toNat =
-                      h1.min_clr_len.toNat - 1 := bv64_sub1_toNat hgt
+                      h1.min_clr_len.toNat - 1 := bv64_sub1_toNat_of_pos hgt
                   have hidx_eq : ((h1.min_clr_len - 1#64) * 4#64).toNat / 4 =
                       h1.min_clr_len.toNat - 1 := by bv_omega
                   have hws_idx :

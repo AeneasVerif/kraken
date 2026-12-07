@@ -7,6 +7,7 @@ public import BvDecideQbe.CecEncode
 public import BvDecideQbe.CecHints
 public import BvDecideQbe.CecFFI
 public import BvDecideQbe.Counterexample
+public import Std.Sync.Mutex
 public import Std.Tactic.BVDecide.Reflect
 public import Lean.Meta.Tactic.BVDecide.Prover.Basic
 public import Lean.Meta.Tactic.BVDecide.Counterexample
@@ -41,12 +42,17 @@ open Lean.Meta.Tactic.BVDecide
 open Std.Sat
 open Std.Tactic.BVDecide
 
-private def bvProgUnsatOfWordsName : Name :=
-  `LeanQbe.T.Examples.Bitblast.Ref.BVProg.unsat_of_bv_solve_words
+private def bvProgUnsatOfPackedName : Name :=
+  `BvDecideQbe.unsat_of_bv_solve_packed
 
 register_option bv_decide_qbe.mode : String := {
   defValue := "enhanced"
   descr := "Preset mode for `bv_decide_qbe`: \"enhanced\" (default) or \"upstream\"."
+}
+
+register_option bv_decide_qbe.autoAcNf : Bool := {
+  defValue := false
+  descr := "Auto-enable `acNf` on plain `bv_decide_qbe` goals containing `BitVec` `*`."
 }
 
 register_option bv_decide_qbe.arisca : Bool := {
@@ -80,6 +86,7 @@ structure QbeContext where
   fuel : UInt64 := defaultFuel
   initWorkOverride? : Option Nat := none
   maxWorkBytes : Nat := BvDecideQbe.maxWorkBytes
+  maxKernelFraigGates : Nat := defaultMaxKernelFraigGates
   axiomDeclRange? : Option Syntax := none
   acNf : Bool := false
   features : QbeFeatures := {}
@@ -102,15 +109,52 @@ structure ProveResult where
   attempts : Nat
   deriving Repr, BEq, Inhabited
 
+/-- Optional `runExec`-backed ARiSCA certification hook (installed by
+`BvDecideQbe.AriscaRunExec` to route `bv_decide_qbe.arisca` through `LeanQbe.Attest.runExec`
+without minting per-goal `_leanqbe.bv_solve.ax` conclusion axioms). -/
+abbrev AriscaRunExecHook :=
+  Array Nat → UInt64 → MetaM (Option (UnsatWitness × Nat × Nat))
+
+private initialize gAriscaRunExecHook :
+    Std.Mutex (Nat × Option AriscaRunExecHook × Option AriscaRunExecHook) ←
+  Std.Mutex.new (0, none, none)
+
+/-- Install or clear the `runExec`-backed ARiSCA prover hook. -/
+def setAriscaRunExecHook (h? : Option AriscaRunExecHook) : IO Unit :=
+  gAriscaRunExecHook.atomically do
+    let (depth, _, _) ← get
+    set (depth, h?, h?)
+
+private def getAriscaRunExecHook : IO (Option AriscaRunExecHook) :=
+  gAriscaRunExecHook.atomically do
+    return (← get).2.1
+
+/-- Run `act` with `hook` installed as the `runExec` ARiSCA prover hook across concurrent
+elaboration threads, restoring the prior hook only when the outermost active scope exits. -/
+def withAriscaRunExecHook {m : Type → Type} [Monad m] [MonadLiftT IO m] [MonadFinally m]
+    {α : Type} (hook : AriscaRunExecHook) (act : m α) : m α := do
+  (gAriscaRunExecHook.atomically do
+    let (depth, cur, saved) ← get
+    let saved' := if depth == 0 then cur else saved
+    set (depth + 1, some hook, saved') : IO Unit)
+  try act
+  finally
+    (gAriscaRunExecHook.atomically do
+      let (depth, cur, saved) ← get
+      if depth <= 1 then
+        set (0, saved, (none : Option AriscaRunExecHook))
+      else
+        set (depth - 1, cur, saved) : IO Unit)
+
 /-- Format and throw a `CounterExample` error using `explainCounterExampleQuality`. -/
 def throwCounterExample {α : Type} (cex : CounterExample) : MetaM α :=
   cex.goal.withContext do
     let err ← explainCounterExampleQuality cex
     throwError (← addMessageContextFull err)
 
-/-- Add `_expr_def` (`Lean.addDecl` only, NO `compileDecl`), commit `witness.addAxiom`,
-prove `BVProg.parseWords witness.words = some _expr_def` by pure kernel `Eq.refl`,
-and close via `BVProg.unsat_of_bv_solve_words` + `satExpr.proveFalse`. -/
+/-- Add `_expr_def` (`Lean.addDecl` only, NO `compileDecl`), commit `witness.addAxiomWithPacked`
+over 2 `Nat` literals `(wordCount, packed)`, prove `parsePackedWords wc pk = some _expr_def` by
+pure kernel `Eq.refl`, and close via `unsat_of_bv_solve_packed` + `satExpr.proveFalse`. -/
 def mkUnsatProof (reflectionResult : ReflectionResult) (witness : UnsatWitness)
     (axiomDeclRange? : Option Syntax := none) : ReifyM (Name × Name × Expr) := do
   let expr ← instantiateMVars reflectionResult.satExpr.expr
@@ -130,16 +174,23 @@ def mkUnsatProof (reflectionResult : ReflectionResult) (witness : UnsatWitness)
       hints := .abbrev
       safety := .safe
     }
-  let (auxAxiomName, wsExpr) ← witness.addAxiomWithWsExpr axiomDeclRange?
+  let reflectedExpr := mkConst exprDefName
+  if let some buildFn := witness.buildUnsatProof? then
+    let (auxAxiomName, unsatPrf) ← buildFn reflectedExpr axiomDeclRange?
+    let falsePrf ←
+      withTraceNode `Meta.Tactic.sat (fun _ => return "Kernel-checking certified AIG proof") do
+        reflectionResult.satExpr.proveFalse unsatPrf
+    return (auxAxiomName, exprDefName, falsePrf)
+  let (auxAxiomName, wcExpr, pkExpr) ← witness.addAxiomWithPacked axiomDeclRange?
   let bvLogTy := mkConst ``BVLogicalExpr
   let optBvLogTy := mkApp (mkConst ``Option [0]) bvLogTy
-  let reflectedExpr := mkConst exprDefName
   let someExpr := mkApp2 (mkConst ``Option.some [0]) bvLogTy reflectedExpr
   let hparse := mkApp2 (mkConst ``Eq.refl [1]) optBvLogTy someExpr
-  let unsatPrf := mkApp4 (mkConst bvProgUnsatOfWordsName)
-    wsExpr reflectedExpr (mkConst auxAxiomName) hparse
+  let unsatPrf := mkApp5 (mkConst bvProgUnsatOfPackedName)
+    wcExpr pkExpr reflectedExpr (mkConst auxAxiomName) hparse
   let falsePrf ←
-    withTraceNode `Meta.Tactic.sat (fun _ => return "Kernel-checking BVProg.parseWords") do
+    withTraceNode `Meta.Tactic.sat
+        (fun _ => return "Kernel-checking FastParse.parsePackedWords") do
       reflectionResult.satExpr.proveFalse unsatPrf
   return (auxAxiomName, exprDefName, falsePrf)
 
@@ -221,24 +272,28 @@ def probeBVExpr (bvExpr : BVLogicalExpr) (ctx : QbeContext := {}) :
       if let some (_, eqs) := findSimCounterExample bvExpr enc.varTable atomsAssignment then
         return .error eqs
     if ctx.fuel > 0 then
-      let (rep, cexModel?) ←
+      let cecOut ←
         withTraceNode `Meta.Tactic.sat
-            (fun _ => return "Pre-checking BVLogicalExpr via verified CEC v2") do
-          (runCecCheckWithTiming bvExpr enc ctx.maxWorkBytes.toUInt64 :
-            IO (CecTimingReport × Option ByteArray))
+            (fun _ => return "Solving BVLogicalExpr via certified CEC v2") do
+          (solveBvpCecWithStats enc.words ctx.maxWorkBytes.toUInt64
+            ctx.maxKernelFraigGates : IO CecSolveOutcome)
       trace[Meta.Tactic.sat]
-        "CEC v2 status={repr rep.status} pi={rep.nPi} gates={rep.aigGates} outs={rep.nOut} \
-         merged={rep.nMerged} bitblast_us={rep.bitblastNs / 1000} \
-         hints_us={rep.hintGenNs / 1000} verify_us={rep.cecVerifyNs / 1000}"
-      if rep.status == .sat then
-        if let some model := cexModel? then
-          let atomsAssignment ← ReifyM.atomsAssignmentMap
-          match reconstructValidatedCounterExampleCore bvExpr enc.varTable enc.atomBase model
-              atomsAssignment with
-          | .error err =>
-            throwError m!"Tactic `bv_decide_qbe` internal error: {err}"
-          | .ok (_, eqs) =>
-            return .error eqs
+        "CEC v2 pi={cecOut.nPi} gates={cecOut.aigGates} outs={cecOut.nOut} \
+         merged={cecOut.nMerged} bitblast_us={cecOut.bitblastNs / 1000} \
+         hints_us={cecOut.hintGenNs / 1000} verify_us={cecOut.cecVerifyNs / 1000}"
+      match cecOut.result with
+      | .unsat witness _ =>
+        return .ok (witness, cecOut.workBytesUsed, cecOut.attempts)
+      | .sat (some cexWs) =>
+        let model := unpackCecCexModel enc.stats.totalAtomBits cexWs
+        let atomsAssignment ← ReifyM.atomsAssignmentMap
+        match reconstructValidatedCounterExampleCore bvExpr enc.varTable enc.atomBase model
+            atomsAssignment with
+        | .error err =>
+          throwError m!"Tactic `bv_decide_qbe` internal error: {err}"
+        | .ok (_, eqs) =>
+          return .error eqs
+      | _ => pure ()
   let isAriscaMiter := ctx.features.arisca && (miterEqWidth? bvExpr).isSome
   if isAriscaMiter then
     -- Fast deterministic 64-pattern simulation CEX bailout on nonequivalent miters (< 1 ms).
@@ -267,12 +322,18 @@ def probeBVExpr (bvExpr : BVLogicalExpr) (ctx : QbeContext := {}) :
         | .ok (_, eqs) =>
           return .error eqs
       | _ => pure ()
-    -- Trusted in-process ARiSCA miter certification (`bv_solve_bytes_arisca`).
+    -- Trusted in-process ARiSCA miter certification: prefer `runExec` (`LeanQbeAttest`)
+    -- when `BvDecideQbe.AriscaRunExec` is active; otherwise fall back to `libarisca_qbe.so`.
     if ctx.fuel > 0 then
       let ariscaRes ←
-        withTraceNode `Meta.Tactic.sat (fun _ => return "Solving BVP1 miter via ARiSCA") do
-          (solveBVProgArrayAriscaWithStats enc.words
-            ctx.maxWorkBytes.toUInt64 : IO (Option (UnsatWitness × Nat × Nat)))
+        if let some runExecHook ← (getAriscaRunExecHook : IO _) then
+          withTraceNode `Meta.Tactic.sat
+              (fun _ => return "Solving BVP1 miter via ARiSCA (runExec)") do
+            runExecHook enc.words ctx.maxWorkBytes.toUInt64
+        else
+          withTraceNode `Meta.Tactic.sat (fun _ => return "Solving BVP1 miter via ARiSCA") do
+            (solveBVProgArrayAriscaWithStats enc.words
+              ctx.maxWorkBytes.toUInt64 : IO (Option (UnsatWitness × Nat × Nat)))
       if let some (witness, workUsed, attempts) := ariscaRes then
         return .ok (witness, workUsed, attempts)
   let outcome ←

@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Factor.Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Clause.Basic
 import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # BVA Soundness, Fresh Variable, & Matrix Helpers (`Proofs.Factor.BvaHelpers`)
@@ -42,7 +43,7 @@ public theorem evalLitVal_eq_litToLiteral (a : Nat → Bool) (l : Nat) :
 public theorem evalLitVal_xor1 (a : Nat → Bool) (l : Nat) :
     evalLitVal a (l ^^^ 1) = !(evalLitVal a l) := by
   have h1 : litVar (l ^^^ 1) = litVar l := by
-    simp [litVar, Proofs.Clause.nat_xor1_div2]
+    simp [litVar, Proofs.Common.nat_xor1_div2]
   have hx : Nat.testBit (l ^^^ 1) 0 = !(Nat.testBit l 0) := by
     rw [Nat.testBit_xor]
     rfl
@@ -181,7 +182,7 @@ public theorem extUnsatSound_bvaExtend {F0 : CNF Nat} {F_cur : List (List Nat)}
     · exact Nat.lt_succ_of_lt (hext.1 c hc l hl)
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at hl
       rcases hl with rfl | rfl
-      · simp only [litVar, Proofs.Clause.nat_xor1_div2]; omega
+      · simp only [litVar, Proofs.Common.nat_xor1_div2]; omega
       · simp only [litVar]; have := hf_lt l hf; omega
     · simp only [List.mem_cons] at hl
       rcases hl with rfl | hl
@@ -347,12 +348,12 @@ public theorem factorWitnessInv_init_fresh_var {F0 : CNF Nat}
           rw [hval_old l hlt, hval_old (l ^^^ 1) hl1]
           exact hw.vals_neg_iff l hlt
         · have hcases : l = 2 * h.cur_vars.toNat ∨ l = 2 * h.cur_vars.toNat + 1 := by omega
-          have hdiv := Proofs.Clause.nat_xor1_div2 (2 * h.cur_vars.toNat)
+          have hdiv := Proofs.Common.nat_xor1_div2 (2 * h.cur_vars.toNat)
           have hne : (2 * h.cur_vars.toNat) ^^^ 1 ≠ 2 * h.cur_vars.toNat :=
             litNeg_ne_self (2 * h.cur_vars.toNat)
           have hx0 : (2 * h.cur_vars.toNat) ^^^ 1 = 2 * h.cur_vars.toNat + 1 := by omega
           have hx1 : (2 * h.cur_vars.toNat + 1) ^^^ 1 = 2 * h.cur_vars.toNat := by
-            rw [← hx0, Proofs.Clause.nat_xor1_xor1]
+            rw [← hx0, Proofs.Common.nat_xor1_xor1]
           rcases hcases with rfl | rfl
           · rw [hx0]
             constructor <;> intro h_eq

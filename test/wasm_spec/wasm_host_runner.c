@@ -1,10 +1,11 @@
 /*
  * Persistent x86-64 host runner for differential WebAssembly spec testing.
  * Reads line commands on stdin:
- *   LOAD <so_path> <has_mem> <init_pages> <cap_pages>
+ *   LOAD <so_path> <has_mem> <init_pages> <cap_pages> [<aux_bytes>]
  *   CALL <fn_name> <fuel> <a0> <a1> <a2> <a3>
  *   READ_MEM <offset> <len>
  *   WRITE_MEM <offset> <hex_bytes>
+ *   WRITE_AUX <offset> <hex_bytes>
  *   FREE
  */
 #define _POSIX_C_SOURCE 200809L
@@ -18,6 +19,7 @@ typedef struct {
   uint64_t mem_base;
   uint64_t mem_len;
   uint64_t mem_cap;
+  uint64_t aux_base;
 } WasmVmCtx;
 
 typedef struct {
@@ -32,7 +34,9 @@ extern void wasm_trampoline(void *fn_ptr, const uint64_t *in_args6, WasmCallResu
 static void *g_so = NULL;
 static uint8_t *g_wmem = NULL;
 static size_t g_alloc_cap = 0;
-static WasmVmCtx g_vm = {0, 0, 0};
+static uint8_t *g_aux = NULL;
+static size_t g_aux_cap = 0;
+static WasmVmCtx g_vm = {0, 0, 0, 0};
 
 static void free_instance(void) {
   if (g_so) {
@@ -42,6 +46,9 @@ static void free_instance(void) {
   free(g_wmem);
   g_wmem = NULL;
   g_alloc_cap = 0;
+  free(g_aux);
+  g_aux = NULL;
+  g_aux_cap = 0;
   memset(&g_vm, 0, sizeof(g_vm));
 }
 
@@ -52,8 +59,44 @@ static int hex_nibble(char c) {
   return -1;
 }
 
+static void handle_write_cmd(uint8_t *buf, size_t cap, const char *args, const char *tag) {
+  if (!buf) {
+    printf("ERR %s\n", tag);
+    fflush(stdout);
+    return;
+  }
+  char *endptr = NULL;
+  unsigned long long off = strtoull(args, &endptr, 10);
+  if (endptr == args || (*endptr != ' ' && *endptr != '\t')) {
+    printf("ERR %s\n", tag);
+    fflush(stdout);
+    return;
+  }
+  while (*endptr == ' ' || *endptr == '\t') {
+    endptr++;
+  }
+  size_t hlen = strlen(endptr);
+  if ((hlen % 2) != 0 || off > cap || (hlen / 2) > cap - (size_t)off) {
+    printf("ERR %s_OOB\n", tag);
+    fflush(stdout);
+    return;
+  }
+  for (size_t i = 0; i < hlen / 2; i++) {
+    int hi = hex_nibble(endptr[2 * i]);
+    int lo = hex_nibble(endptr[2 * i + 1]);
+    if (hi < 0 || lo < 0) {
+      printf("ERR %s_HEX\n", tag);
+      fflush(stdout);
+      return;
+    }
+    buf[(size_t)off + i] = (uint8_t)((hi << 4) | lo);
+  }
+  printf("OK\n");
+  fflush(stdout);
+}
+
 int main(void) {
-  char line[16384];
+  char line[65536];
   while (fgets(line, sizeof(line), stdin) != NULL) {
     size_t len = strlen(line);
     while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r')) {
@@ -65,9 +108,10 @@ int main(void) {
       free_instance();
       char so_path[4096];
       unsigned has_mem = 0;
-      unsigned long long init_pages = 0, cap_pages = 0;
-      if (sscanf(line + 5, "%4095s %u %llu %llu", so_path, &has_mem,
-                 &init_pages, &cap_pages) != 4) {
+      unsigned long long init_pages = 0, cap_pages = 0, aux_bytes = 0;
+      int nparsed = sscanf(line + 5, "%4095s %u %llu %llu %llu", so_path, &has_mem,
+                           &init_pages, &cap_pages, &aux_bytes);
+      if (nparsed < 4) {
         printf("ERR BAD_LOAD_CMD\n");
         fflush(stdout);
         continue;
@@ -96,6 +140,19 @@ int main(void) {
         g_vm.mem_base = 0;
         g_vm.mem_len = 0;
         g_vm.mem_cap = 0;
+      }
+      if (aux_bytes > 0) {
+        g_aux = (uint8_t *)calloc(1, (size_t)aux_bytes);
+        if (!g_aux) {
+          free_instance();
+          printf("ERR OOM\n");
+          fflush(stdout);
+          continue;
+        }
+        g_aux_cap = (size_t)aux_bytes;
+        g_vm.aux_base = (uint64_t)(uintptr_t)g_aux;
+      } else {
+        g_vm.aux_base = 0;
       }
       printf("OK\n");
       fflush(stdout);
@@ -156,28 +213,9 @@ int main(void) {
       printf("\n");
       fflush(stdout);
     } else if (strncmp(line, "WRITE_MEM ", 10) == 0) {
-      unsigned long long off = 0;
-      char hexbuf[8192];
-      if (!g_wmem || sscanf(line + 10, "%llu %8191s", &off, hexbuf) != 2) {
-        printf("ERR WRITE_MEM\n");
-        fflush(stdout);
-        continue;
-      }
-      size_t hlen = strlen(hexbuf);
-      if ((hlen % 2) != 0 || off > g_alloc_cap || (hlen / 2) > g_alloc_cap - off) {
-        printf("ERR WRITE_MEM_OOB\n");
-        fflush(stdout);
-        continue;
-      }
-      int bad = 0;
-      for (size_t i = 0; i < hlen / 2; i++) {
-        int hi = hex_nibble(hexbuf[2 * i]);
-        int lo = hex_nibble(hexbuf[2 * i + 1]);
-        if (hi < 0 || lo < 0) { bad = 1; break; }
-        g_wmem[off + i] = (uint8_t)((hi << 4) | lo);
-      }
-      printf(bad ? "ERR WRITE_MEM_HEX\n" : "OK\n");
-      fflush(stdout);
+      handle_write_cmd(g_wmem, g_alloc_cap, line + 10, "WRITE_MEM");
+    } else if (strncmp(line, "WRITE_AUX ", 10) == 0) {
+      handle_write_cmd(g_aux, g_aux_cap, line + 10, "WRITE_AUX");
     } else if (strcmp(line, "FREE") == 0) {
       free_instance();
       printf("OK\n");

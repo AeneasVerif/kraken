@@ -1,5 +1,6 @@
 module
 
+public import LeanQbe.T.Wasm.Contract
 public import LeanQbe.T.Wasm.Validate
 public import LeanQbe.T.Legal
 public import LeanQbe.T.WfLemmas
@@ -31,18 +32,6 @@ public section
 namespace LeanQbe.T.Wasm
 
 /-! ## Lowered Sandbox ABI & Stack Values -/
-
-/-- Return signature of a lowered WebAssembly function: `(status, remFuel, ...results)`. -/
-@[expose, reducible] def wasmRetSig (rs : List WValTy) : List Ty :=
-  T.i32 :: T.i64 :: rs.map WValTy.toTy
-
-/-- Lowered `LeanQbe.T` parameter signature: `(vmCtx, fuel, ...params)`. -/
-@[expose, reducible] def wasmAbiParams (ft : WFuncTy) : List Ty :=
-  [T.i64, T.i64] ++ ft.params.map WValTy.toTy
-
-/-- Lowered `LeanQbe.T` result signature matching `wasmRetSig ft.results`. -/
-@[expose, reducible] def wasmAbiResults (ft : WFuncTy) : List Ty :=
-  wasmRetSig ft.results
 
 /-- Join/loop block parameter signature carrying `(fuel, ...locals, ...branchArgs)`. -/
 @[expose, reducible] def labelSig (locTys argTys : List WValTy) : List Ty :=
@@ -267,6 +256,7 @@ structure WLowerCtx where
   globals : List WGlobalDecl
   locTys : List WValTy
   retTys : List WValTy
+  auxBytes : Nat := 0
 
 /-- Continuation type passed to instruction emitters. -/
 abbrev WCont (V : Ty → Type) (L : List Ty → Type) (locTys retTys : List WValTy) :=
@@ -349,6 +339,35 @@ abbrev WCont (V : Ty → Type) (L : List Ty → Type) (locTys retTys : List WVal
   .load T.i64 (.var pLen.1) fun memLen =>
     k (.var memLen)
 
+/-- Load isolated auxiliary runtime buffer base `auxBase` from `[vmCtx + 24]`. -/
+@[expose] def emitLoadAuxBase {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (vmCtx : Arg V T.i64) (k : Arg V T.i64 → Expr V L rs) : Expr V L rs :=
+  .let_ (.mk (.add T.i64) (vmCtx, .imm 24#64, ())) fun pAux =>
+  .load T.i64 (.var pAux.1) fun auxBase =>
+    k (.var auxBase)
+
+/-- Load `auxBase` from `[vmCtx + 24]` when `ctx.auxBytes > 0`, otherwise pass `0#64`. -/
+@[expose, reducible] def withAuxBase {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (ctx : WLowerCtx) (vmCtx : Arg V T.i64) (k : Arg V T.i64 → Expr V L rs) : Expr V L rs :=
+  if ctx.auxBytes == 0 then k (.imm 0#64) else emitLoadAuxBase vmCtx k
+
+/-- 64-bit overflow-free bounds check into isolated auxiliary state `[auxBase, auxBase + auxBytes)`
+verifying `zext32(idx32) + arg.offset + bytes ≤ᵤ auxBytes` before forming `auxBase + zext32(idx32) +
+arg.offset`; traps cleanly (`status = 1#32`) on OOB. -/
+@[expose] def emitAuxBounds {V : Ty → Type} {L : List Ty → Type} (retTys : List WValTy)
+    (auxBase fuel : Arg V T.i64) (auxBytes : Nat) (idx32 : Arg V T.i32)
+    (arg : WMemArg) (bytes : Nat) (kOk : Arg V T.i64 → Expr V L (wasmRetSig retTys)) :
+    Expr V L (wasmRetSig retTys) :=
+  .let_ (.mk (.zext 32 64) (idx32, ())) fun idx64 =>
+  .let_ (.mk (.add T.i64) (.var idx64.1, .imm (BitVec.ofNat 64 (arg.offset.toNat + bytes)), ()))
+    fun endOff =>
+  .let_ (.mk (.cmp .ule T.i64) (.var endOff.1, .imm (BitVec.ofNat 64 auxBytes), ())) fun inBnd =>
+  .jnz (.var inBnd.1)
+    (.let_ (.mk (.add T.i64) (.var idx64.1, .imm (BitVec.ofNat 64 arg.offset.toNat), ())) fun ea =>
+     .let_ (.mk (.add T.i64) (auxBase, .var ea.1, ())) fun ptr =>
+       kOk (.var ptr.1))
+    (mkTrapExpr retTys 1#32 fuel)
+
 /-- Unchecked linear-memory pointer computation `memBase + zext32(idx32) + arg.offset`, used only
 when `zext32(idx32) + arg.offset + bytes ≤ curLen` is already established by `CheckedBnd`. -/
 @[expose] def emitMemAddrUnchecked {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
@@ -414,29 +433,34 @@ into `kDone`. -/
                    .jump lZero (.var zRemN.1, .var zPtrN.1, ())))) .nil)
         (fun (lZero, ()) => .jump lZero (.imm 65536#64, pagePtr, ())))
 
-/-- Fuel-metered per-page loop for `memory.grow`: zeroes `delta64` 64 KiB pages from
-`startPtr`, stores `newLen` to `[pLen]`, and jumps to `jDone (remFuel, oldPages32)`. -/
+/-- Fuel-metered per-page loop for `memory.grow`: pre-checks `delta64 ≤ᵤ fuel` before touching
+memory so out-of-fuel (`status = 2`) traps atomically with zero pages zeroed, otherwise zeroes
+`delta64` 64 KiB pages from `startPtr`, stores `newLen` to `[pLen]`, and jumps to
+`jDone (remFuel, oldPages32)`. -/
 @[expose] def emitMemGrowLoop {V : Ty → Type} {L : List Ty → Type} (retTys : List WValTy)
     (jDone : L [T.i64, T.i32]) (pLen newLen : Arg V T.i64) (oldPages32 : Arg V T.i32)
     (fuel delta64 startPtr : Arg V T.i64) : Expr V L (wasmRetSig retTys) :=
-  .group (sig := [[T.i64, T.i64, T.i64]])
-    (fun (lPage, ()) =>
-      .cons (fun pxs =>
-        let fHdr : Arg V T.i64 := .var pxs.1
-        let pRem : Arg V T.i64 := .var pxs.2.1
-        let pPtr : Arg V T.i64 := .var pxs.2.2.1
-        .let_ (.mk (.cmp .eq T.i64) (pRem, .imm 0#64, ())) fun pDone =>
-        .jnz (.var pDone.1)
-          (.store (t := T.i64) newLen pLen (.jump jDone (fHdr, oldPages32, ())))
-          (.let_ (.mk (.cmp .eq T.i64) (fHdr, .imm 0#64, ())) fun outFuel =>
-           .jnz (.var outFuel.1)
-             (mkTrapExpr retTys 2#32 fHdr)
-             (.let_ (.mk (.sub T.i64) (fHdr, .imm 1#64, ())) fun fNext =>
-              emitMemZeroPage pPtr
-                (.let_ (.mk (.sub T.i64) (pRem, .imm 1#64, ())) fun pRemN =>
-                 .let_ (.mk (.add T.i64) (pPtr, .imm 65536#64, ())) fun pPtrN =>
-                   .jump lPage (.var fNext.1, .var pRemN.1, .var pPtrN.1, ()))))) .nil)
-    (fun (lPage, ()) => .jump lPage (fuel, delta64, startPtr, ()))
+  .let_ (.mk (.cmp .ule T.i64) (delta64, fuel, ())) fun hasFuel =>
+  .jnz (.var hasFuel.1)
+    (.group (sig := [[T.i64, T.i64, T.i64]])
+      (fun (lPage, ()) =>
+        .cons (fun pxs =>
+          let fHdr : Arg V T.i64 := .var pxs.1
+          let pRem : Arg V T.i64 := .var pxs.2.1
+          let pPtr : Arg V T.i64 := .var pxs.2.2.1
+          .let_ (.mk (.cmp .eq T.i64) (pRem, .imm 0#64, ())) fun pDone =>
+          .jnz (.var pDone.1)
+            (.store (t := T.i64) newLen pLen (.jump jDone (fHdr, oldPages32, ())))
+            (.let_ (.mk (.cmp .eq T.i64) (fHdr, .imm 0#64, ())) fun outFuel =>
+             .jnz (.var outFuel.1)
+               (mkTrapExpr retTys 2#32 fHdr)
+               (.let_ (.mk (.sub T.i64) (fHdr, .imm 1#64, ())) fun fNext =>
+                emitMemZeroPage pPtr
+                  (.let_ (.mk (.sub T.i64) (pRem, .imm 1#64, ())) fun pRemN =>
+                   .let_ (.mk (.add T.i64) (pPtr, .imm 65536#64, ())) fun pPtrN =>
+                     .jump lPage (.var fNext.1, .var pRemN.1, .var pPtrN.1, ()))))) .nil)
+      (fun (lPage, ()) => .jump lPage (fuel, delta64, startPtr, ())))
+    (mkTrapExpr retTys 2#32 (.imm 0#64))
 
 /-- Emit `memory.grow` (`0x40 0x00`): grows `memLen` up to `min(memCap, memMaxBytes)`,
 zero-initializing each newly exposed page with per-page `fuel` metering, updating `[vmCtx + 8]`,
@@ -687,39 +711,24 @@ theorem SValRel.mono {V₁ V₂ : Ty → Type} {G G' : Ctx V₁ V₂} (hG : ∀ 
 theorem SValRel.ofArg {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} (t : WValTy) {a₁ : Arg V₁ t.toTy}
     {a₂ : Arg V₂ t.toTy} (h : ArgRel G t.toTy a₁ a₂) :
     SValRel G (SVal.ofArg t a₁) (SVal.ofArg t a₂) := by
-  cases t
-  · exact ⟨rfl, h⟩
-  · exact h
+  cases t <;> simp_all [SValRel]
 
 theorem SValRel.bndTarget_eq {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂}
     {v₁ : SVal V₁} {v₂ : SVal V₂} (hv : SValRel G v₁ v₂) :
     v₁.bndTarget = v₂.bndTarget := by
-  cases v₁ with
-  | i32 a₁ o₁ =>
-    cases v₂ with
-    | i32 a₂ o₂ =>
-      rcases hv with ⟨rfl, ha⟩
-      cases ha <;> cases o₁ <;> rfl
-    | i64 _ => cases hv
-  | i64 _ =>
-    cases v₂ with
-    | i32 _ _ => cases hv
-    | i64 _ => rfl
+  cases v₁ <;> cases v₂ <;> simp only [SValRel] at hv <;> try contradiction
+  · rcases hv with ⟨rfl, ha⟩; cases ha <;> cases ‹Option Nat› <;> rfl
+  · rfl
 
 theorem SValRel.setOrigin {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} (idx : Nat)
     {v₁ : SVal V₁} {v₂ : SVal V₂} (hv : SValRel G v₁ v₂) :
     SValRel G (setSValOrigin idx v₁) (setSValOrigin idx v₂) := by
-  cases v₁ <;> cases v₂
-  · exact ⟨rfl, hv.2⟩
-  · cases hv
-  · cases hv
-  · exact hv
+  cases v₁ <;> cases v₂ <;> simp_all [SValRel]
 
 theorem SValRel.i32Origin_eq {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂}
     {v₁ : SVal V₁} {v₂ : SVal V₂} (hv : SValRel G v₁ v₂) :
     v₁.i32Origin = v₂.i32Origin := by
-  cases v₁ <;> cases v₂ <;> simp only [SValRel, SVal.i32Origin] at hv ⊢ <;> first
-  | exact hv.1 | exact rfl | exact False.elim hv
+  cases v₁ <;> cases v₂ <;> simp_all [SValRel, SVal.i32Origin]
 
 /-- Pointwise relation over two lists of equal length. -/
 inductive ListRel {α β : Type} (R : α → β → Prop) : List α → List β → Prop
@@ -751,35 +760,27 @@ theorem clearStkOrigin_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} (idx : 
     {s₁ : List (SVal V₁)} → {s₂ : List (SVal V₂)} → StkRel G s₁ s₂ →
     StkRel G (clearStkOrigin idx s₁) (clearStkOrigin idx s₂)
   | [], [], .nil => .nil
-  | .i32 _ none :: _, .i32 _ none :: _, .cons hv hr => .cons hv (clearStkOrigin_rel idx hr)
-  | .i32 _ (some j₁) :: _, .i32 _ (some j₂) :: _, .cons hv hr => by
-    rcases hv with ⟨hjeq, ha⟩; cases hjeq
-    simp only [clearStkOrigin]
-    split
-    · exact .cons ⟨rfl, ha⟩ (clearStkOrigin_rel idx hr)
-    · exact .cons ⟨rfl, ha⟩ (clearStkOrigin_rel idx hr)
-  | .i64 _ :: _, .i64 _ :: _, .cons hv hr => .cons hv (clearStkOrigin_rel idx hr)
-  | .i32 _ none :: _, .i32 _ (some _) :: _, .cons hv _ => by cases hv.1
-  | .i32 _ (some _) :: _, .i32 _ none :: _, .cons hv _ => by cases hv.1
-  | .i32 _ _ :: _, .i64 _ :: _, .cons hv _ => by cases hv
-  | .i64 _ :: _, .i32 _ _ :: _, .cons hv _ => by cases hv
+  | v₁ :: _, v₂ :: _, .cons hv hr => by
+    have ih := clearStkOrigin_rel idx hr
+    cases v₁ <;> cases v₂ <;> simp only [SValRel] at hv
+    · rcases hv with ⟨rfl, ha⟩
+      cases ‹Option Nat› <;> simp only [clearStkOrigin]
+      · exact .cons ⟨rfl, ha⟩ ih
+      · split <;> exact .cons ⟨rfl, ha⟩ ih
+    · exact .cons hv ih
 
 theorem clearStkOriginMask_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} (mask : List Bool) :
     {s₁ : List (SVal V₁)} → {s₂ : List (SVal V₂)} → StkRel G s₁ s₂ →
     StkRel G (clearStkOriginMask mask s₁) (clearStkOriginMask mask s₂)
   | [], [], .nil => .nil
-  | .i32 _ none :: _, .i32 _ none :: _, .cons hv hr => .cons hv (clearStkOriginMask_rel mask hr)
-  | .i32 _ (some j₁) :: _, .i32 _ (some j₂) :: _, .cons hv hr => by
-    rcases hv with ⟨hjeq, ha⟩; cases hjeq
-    simp only [clearStkOriginMask]
-    split
-    · exact .cons ⟨rfl, ha⟩ (clearStkOriginMask_rel mask hr)
-    · exact .cons ⟨rfl, ha⟩ (clearStkOriginMask_rel mask hr)
-  | .i64 _ :: _, .i64 _ :: _, .cons hv hr => .cons hv (clearStkOriginMask_rel mask hr)
-  | .i32 _ none :: _, .i32 _ (some _) :: _, .cons hv _ => by cases hv.1
-  | .i32 _ (some _) :: _, .i32 _ none :: _, .cons hv _ => by cases hv.1
-  | .i32 _ _ :: _, .i64 _ :: _, .cons hv _ => by cases hv
-  | .i64 _ :: _, .i32 _ _ :: _, .cons hv _ => by cases hv
+  | v₁ :: _, v₂ :: _, .cons hv hr => by
+    have ih := clearStkOriginMask_rel mask hr
+    cases v₁ <;> cases v₂ <;> simp only [SValRel] at hv
+    · rcases hv with ⟨rfl, ha⟩
+      cases ‹Option Nat› <;> simp only [clearStkOriginMask]
+      · exact .cons ⟨rfl, ha⟩ ih
+      · split <;> exact .cons ⟨rfl, ha⟩ ih
+    · exact .cons hv ih
 
 /-- Relational correspondence across structured control labels. -/
 @[expose] def LabRel {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} (D : Ctx L₁ L₂)
@@ -1062,8 +1063,21 @@ theorem mkTrapExpr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {
 
 macro "wasm_mem" : tactic => `(tactic| (
   (try dsimp only [Tup.zip, List.cons_append, List.nil_append] at *)
-  solve_by_elim (maxDepth := 48)
-    [List.mem_cons_self, List.mem_cons_of_mem, List.mem_append_left, List.mem_append_right]))
+  (try simp only [List.mem_cons, List.mem_append, List.not_mem_nil,
+    or_false, false_or, true_or, or_true, or_assoc])
+  (repeat' first
+  | exact True.intro
+  | exact rfl
+  | assumption
+  | exact Or.inl True.intro
+  | exact Or.inl rfl
+  | exact Or.inl (by assumption)
+  | (apply Or.inl
+     (first | exact True.intro | exact rfl | assumption | grind (gen := 48) (ematch := 32))
+     done)
+  | apply Or.inr
+  | grind (gen := 48) (ematch := 32))
+  done))
 
 macro "wasm_sub" : tactic => `(tactic| (intro _ _hq; wasm_mem))
 
@@ -1125,6 +1139,38 @@ theorem emitLoadMemLen_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Typ
     Wf G D (emitLoadMemLen vc₁ k₁) (emitLoadMemLen vc₂ k₂) := by
   dsimp only [emitLoadMemLen]; wasm_wf!; apply hk <;> first | wasm_sub | wasm_arg
 
+theorem emitLoadAuxBase_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {vc₁ : Arg V₁ T.i64} {vc₂ : Arg V₂ T.i64}
+    (hvc : ArgRel G T.i64 vc₁ vc₂) {k₁ : Arg V₁ T.i64 → Expr V₁ L₁ rs}
+    {k₂ : Arg V₂ T.i64 → Expr V₂ L₂ rs}
+    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ ab₁ ab₂,
+      ArgRel G' T.i64 ab₁ ab₂ → Wf G' D (k₁ ab₁) (k₂ ab₂)) :
+    Wf G D (emitLoadAuxBase vc₁ k₁) (emitLoadAuxBase vc₂ k₂) := by
+  dsimp only [emitLoadAuxBase]; wasm_wf!; apply hk <;> first | wasm_sub | wasm_arg
+
+theorem withAuxBase_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+    (ctx : WLowerCtx) {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {vc₁ : Arg V₁ T.i64} {vc₂ : Arg V₂ T.i64}
+    (hvc : ArgRel G T.i64 vc₁ vc₂) {k₁ : Arg V₁ T.i64 → Expr V₁ L₁ rs}
+    {k₂ : Arg V₂ T.i64 → Expr V₂ L₂ rs}
+    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ ab₁ ab₂,
+      ArgRel G' T.i64 ab₁ ab₂ → Wf G' D (k₁ ab₁) (k₂ ab₂)) :
+    Wf G D (withAuxBase ctx vc₁ k₁) (withAuxBase ctx vc₂ k₂) := by
+  by_cases h0 : ctx.auxBytes == 0
+  · simp only [withAuxBase, h0, ↓reduceIte]; exact hk (fun _ h => h) _ _ (.imm _)
+  · simp only [withAuxBase, h0, Bool.false_eq_true, ↓reduceIte]; exact emitLoadAuxBase_wf hvc hk
+
+theorem emitAuxBounds_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
+    {D : Ctx L₁ L₂} (retTys : List WValTy) {ab₁ f₁ : Arg V₁ T.i64} {ab₂ f₂ : Arg V₂ T.i64}
+    (hab : ArgRel G T.i64 ab₁ ab₂) (hf : ArgRel G T.i64 f₁ f₂) (auxBytes : Nat)
+    {i₁ : Arg V₁ T.i32} {i₂ : Arg V₂ T.i32} (hi : ArgRel G T.i32 i₁ i₂)
+    (arg : WMemArg) (bytes : Nat)
+    {k₁ : Arg V₁ T.i64 → Expr V₁ L₁ (wasmRetSig retTys)}
+    {k₂ : Arg V₂ T.i64 → Expr V₂ L₂ (wasmRetSig retTys)}
+    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ p₁ p₂, ArgRel G' T.i64 p₁ p₂ → Wf G' D (k₁ p₁) (k₂ p₂)) :
+    Wf G D (emitAuxBounds retTys ab₁ f₁ auxBytes i₁ arg bytes k₁)
+           (emitAuxBounds retTys ab₂ f₂ auxBytes i₂ arg bytes k₂) := by
+  dsimp only [emitAuxBounds]; wasm_wf!; apply hk <;> first | wasm_sub | wasm_arg
+
 theorem emitMemAddrUnchecked_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {mb₁ : Arg V₁ T.i64} {mb₂ : Arg V₂ T.i64}
     (hmb : ArgRel G T.i64 mb₁ mb₂) {i₁ : Arg V₁ T.i32} {i₂ : Arg V₂ T.i32}
@@ -1175,8 +1221,9 @@ theorem emitMemGrowLoop_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Ty
     (hpl : ArgRel G T.i64 pl₁ pl₂) (hnl : ArgRel G T.i64 nl₁ nl₂) (hop : ArgRel G T.i32 op₁ op₂)
     (hf : ArgRel G T.i64 f₁ f₂) (hd : ArgRel G T.i64 d₁ d₂) (hsp : ArgRel G T.i64 sp₁ sp₂) :
     Wf G D (emitMemGrowLoop retTys j₁ pl₁ nl₁ op₁ f₁ d₁ sp₁)
-           (emitMemGrowLoop retTys j₂ pl₂ nl₂ op₂ f₂ d₂ sp₂) :=
-  .group (sig := [[T.i64, T.i64, T.i64]])
+           (emitMemGrowLoop retTys j₂ pl₂ nl₂ op₂ f₂ d₂ sp₂) := by
+  dsimp only [emitMemGrowLoop]; wasm_wf!
+  refine .group (sig := [[T.i64, T.i64, T.i64]])
     (fun _ _ => .cons (fun ⟨_, _, _, ⟨⟩⟩ ⟨_, _, _, ⟨⟩⟩ => by
       wasm_wf!; exact emitMemZeroPage_wf (by wasm_arg) (by wasm_wf!)) .nil)
     fun _ _ => by wasm_wf!
@@ -1195,8 +1242,10 @@ theorem emitMemGrow_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} 
     (fun _ _ => .cons (fun ⟨_, _, ⟨⟩⟩ ⟨_, _, ⟨⟩⟩ => by apply hk <;> first | wasm_sub | wasm_arg)
       .nil)
     fun _ _ => by
-      dsimp only [emitMemGrow]; wasm_wf!
-      refine emitMemGrowLoop_wf retTys ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;> first | wasm_mem | wasm_arg
+      dsimp only [emitMemGrow]
+      repeat (any_goals (first
+        | (refine emitMemGrowLoop_wf retTys ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;> first | wasm_mem | wasm_arg)
+        | wasm_wf_step))
 
 theorem emitMemFillTail_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
     {D : Ctx L₁ L₂} (retTys : List WValTy) {j₁ : L₁ [T.i64]} {j₂ : L₂ [T.i64]}
@@ -1449,33 +1498,17 @@ macro "tflat_step_ss" hv:ident : tactic => `(tactic| first
 
 macro "tflat_builder_ss!" hv:ident : tactic => `(tactic| repeat tflat_step_ss $hv)
 
-private theorem supportsTy_i8 {lt : LegalTarget} (hv : lt.valid = true) :
-    lt.supportsTy T.i8 = true := supportsTy_le64 hv (by omega)
-private theorem supportsTy_i32 {lt : LegalTarget} (hv : lt.valid = true) :
-    lt.supportsTy T.i32 = true := supportsTy_le64 hv (by omega)
-private theorem supportsTy_i64 {lt : LegalTarget} (hv : lt.valid = true) :
-    lt.supportsTy T.i64 = true := supportsTy_le64 hv (by omega)
-
 local macro "tflat_tys_ss" hv:ident : tactic =>
   `(tactic| simp only [List.all_cons, List.all_nil, Bool.and_eq_true,
-    supportsTy_i8 $hv, supportsTy_i32 $hv, supportsTy_i64 $hv, and_self])
-
-private theorem supportsOpCode_zext {lt : LegalTarget} (hv : lt.valid = true) {m n : Nat}
-    (hm : m ≤ 64) (hn : n ≤ 64) : lt.supportsOpCode (.zext m n) = true :=
-  (Bool.and_eq_true _ _).mpr ⟨supportsTy_le64 hv hm, supportsTy_le64 hv hn⟩
-
-private theorem supportsOpCode_trunc {lt : LegalTarget} (hv : lt.valid = true) {m n : Nat}
-    (hm : m ≤ 64) (hn : n ≤ 64) : lt.supportsOpCode (.trunc m n) = true :=
-  (Bool.and_eq_true _ _).mpr ⟨supportsTy_le64 hv hm, supportsTy_le64 hv hn⟩
-
-private theorem supportsOpCode_and_bool {lt : LegalTarget} :
-    lt.supportsOpCode (.and .bool) = true := supportsTy_bool (lt := lt)
+    (supportsTy_le64 $hv (by omega) : LegalTarget.supportsTy _ T.i8 = true),
+    (supportsTy_le64 $hv (by omega) : LegalTarget.supportsTy _ T.i32 = true),
+    (supportsTy_le64 $hv (by omega) : LegalTarget.supportsTy _ T.i64 = true), and_self])
 
 local macro "tflat_bulk_op_ss" hv:ident : tactic => `(tactic| first
-  | exact supportsOpCode_zext $hv (by omega) (by omega)
-  | exact supportsOpCode_trunc $hv (by omega) (by omega)
-  | exact supportsOpCode_and_bool
+  | exact (Bool.and_eq_true _ _).mpr
+      ⟨supportsTy_le64 $hv (by omega), supportsTy_le64 $hv (by omega)⟩
   | exact supportsTy_le64 $hv (by omega)
+  | (simp only [LegalTarget.supportsOpCode]; exact supportsTy_bool)
   | exact supportsTy_bool)
 
 local macro "tflat_bulk_step_ss" hv:ident : tactic => `(tactic| first
@@ -1506,6 +1539,28 @@ theorem emitLoadMemLen_ss {lt : LegalTarget} (hv : lt.valid = true) {rs : List T
     (hk : ∀ ml nv' nl', (toTFlat (k ml) nv' nl').supportsSource lt = true) :
     ∀ nv nl, (toTFlat (emitLoadMemLen vmCtx k) nv nl).supportsSource lt = true := fun _ _ => by
   tflat_bulk_ss! hv
+
+theorem emitLoadAuxBase_ss {lt : LegalTarget} (hv : lt.valid = true) {rs : List Ty}
+    (vmCtx : Arg K T.i64) (k : Arg K T.i64 → Expr K KL rs)
+    (hk : ∀ ab nv' nl', (toTFlat (k ab) nv' nl').supportsSource lt = true) :
+    ∀ nv nl, (toTFlat (emitLoadAuxBase vmCtx k) nv nl).supportsSource lt = true := fun _ _ => by
+  tflat_bulk_ss! hv
+
+theorem withAuxBase_ss {lt : LegalTarget} (hv : lt.valid = true) {rs : List Ty}
+    (ctx : WLowerCtx) (vmCtx : Arg K T.i64) (k : Arg K T.i64 → Expr K KL rs)
+    (hk : ∀ ab nv' nl', (toTFlat (k ab) nv' nl').supportsSource lt = true) :
+    ∀ nv nl, (toTFlat (withAuxBase ctx vmCtx k) nv nl).supportsSource lt = true := fun nv nl => by
+  by_cases h0 : ctx.auxBytes == 0
+  · simp only [withAuxBase, h0, ↓reduceIte]; exact hk _ nv nl
+  · simp only [withAuxBase, h0, Bool.false_eq_true, ↓reduceIte]
+    exact emitLoadAuxBase_ss hv vmCtx k hk nv nl
+
+theorem emitAuxBounds_ss {lt : LegalTarget} (hv : lt.valid = true) (retTys : List WValTy)
+    (ab f : Arg K T.i64) (auxBytes : Nat) (idx : Arg K T.i32) (arg : WMemArg) (bytes : Nat)
+    (k : Arg K T.i64 → Expr K KL (wasmRetSig retTys))
+    (hk : ∀ p nv' nl', (toTFlat (k p) nv' nl').supportsSource lt = true) : ∀ nv nl,
+    (toTFlat (emitAuxBounds retTys ab f auxBytes idx arg bytes k) nv nl).supportsSource lt = true :=
+  fun _ _ => by simp only [emitAuxBounds]; tflat_bulk_ss! hv
 
 theorem emitMemAddrUnchecked_ss {lt : LegalTarget} (hv : lt.valid = true) {rs : List Ty}
     (mb : Arg K T.i64) (idx : Arg K T.i32) (arg : WMemArg)
@@ -1540,7 +1595,7 @@ theorem emitMemGrowLoop_ss {lt : LegalTarget} (hv : lt.valid = true) (retTys : L
     (fuel delta64 startPtr : Arg K T.i64) : ∀ nv nl,
     (toTFlat (emitMemGrowLoop retTys jDone pLen newLen oldPages32 fuel delta64 startPtr) nv
       nl).supportsSource lt = true := fun _ _ => by
-  simp only [emitMemGrowLoop]; tflat_group_bulk_ss! hv
+  simp only [emitMemGrowLoop]; tflat_bulk_ss! hv; tflat_group_bulk_ss! hv
   exact emitMemZeroPage_ss hv _ _ (fun _ _ => by tflat_bulk_ss! hv) _ _
 
 theorem emitMemGrow_ss {lt : LegalTarget} (hv : lt.valid = true) (retTys : List WValTy)
@@ -1549,8 +1604,8 @@ theorem emitMemGrow_ss {lt : LegalTarget} (hv : lt.valid = true) (retTys : List 
     (hk : ∀ f' r nv' nl', (toTFlat (k f' r) nv' nl').supportsSource lt = true) : ∀ nv nl,
     (toTFlat (emitMemGrow retTys memMaxBytes vmCtx mb f delta32 k) nv nl).supportsSource lt =
       true := fun _ _ => by
-  simp only [emitMemGrow]; tflat_group_bulk_ss! hv
-  exact emitMemGrowLoop_ss hv retTys _ _ _ _ f _ _ _ _
+  simp only [emitMemGrow, emitMemGrowLoop]; tflat_group_bulk_ss! hv; tflat_group_bulk_ss! hv
+  exact emitMemZeroPage_ss hv _ _ (fun _ _ => by tflat_bulk_ss! hv) _ _
 
 theorem emitMemFillTail_ss {lt : LegalTarget} (hv : lt.valid = true) (retTys : List WValTy)
     (jAfter : KL [T.i64]) (byteVal : Arg K T.i8) (f rem0 dstPtr0 : Arg K T.i64) : ∀ nv nl,

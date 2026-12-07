@@ -39,6 +39,11 @@ inductive WValTy where
   | .i32 => 32
   | .i64 => 64
 
+/-- Byte size of a scalar `WValTy` (`4` or `8`). -/
+@[reducible] def WValTy.bytes : WValTy → Nat
+  | .i32 => 4
+  | .i64 => 8
+
 /-- Default zero `Val t.toTy` for trap/error padding returns. -/
 def WValTy.zeroVal : (t : WValTy) → Val t.toTy
   | .i32 => 0#32
@@ -170,6 +175,8 @@ inductive WInstr where
   | global_get (idx : Nat)
   | load (resTy : WValTy) (width : WMemWidth) (signed : Bool) (arg : WMemArg)
   | store (srcTy : WValTy) (width : WMemWidth) (arg : WMemArg)
+  | aux_load (resTy : WValTy) (arg : WMemArg := {})
+  | aux_store (srcTy : WValTy) (arg : WMemArg := {})
   | memory_size
   | memory_grow
   | memory_copy
@@ -214,70 +221,31 @@ structure WFunc where
   body : List WInstr := []
   deriving Inhabited
 
-/-- Core WebAssembly module (`types`, `funcs`, optional `memory`, immutable `globals`). -/
+/-- Active linear-memory data segment from WebAssembly Section 11 (`memory 0`). -/
+structure WDataSeg where
+  offset : BitVec 32 := 0#32
+  data : ByteArray := ByteArray.empty
+  deriving Inhabited
+
+/-- Core WebAssembly module (`types`, `funcs`, optional `memory`, immutable `globals`, optional
+active `dataSegs`, and optional isolated auxiliary runtime region `auxBytes` + `auxInits`). -/
 structure WModule where
   types : List WFuncTy := []
   funcs : List WFunc := []
   memory : Option WMemSpec := some {}
   globals : List WGlobalDecl := []
+  dataSegs : List WDataSeg := []
+  auxBytes : Nat := 0
+  auxInits : List (UInt32 × WValTy × BitVec 64) := []
   deriving Inhabited
 
 namespace WInstr
 
 /-- Shorthand constructors for readable WebAssembly guest kernels. -/
-abbrev i32_load (off : UInt32 := 0) : WInstr := .load .i32 .w32 false { offset := off }
-abbrev i32_load8_u (off : UInt32 := 0) : WInstr := .load .i32 .w8 false { offset := off }
-abbrev i32_load8_s (off : UInt32 := 0) : WInstr := .load .i32 .w8 true { offset := off }
-abbrev i32_load16_u (off : UInt32 := 0) : WInstr := .load .i32 .w16 false { offset := off }
-abbrev i32_load16_s (off : UInt32 := 0) : WInstr := .load .i32 .w16 true { offset := off }
-abbrev i64_load (off : UInt32 := 0) : WInstr := .load .i64 .w64 false { offset := off }
-abbrev i64_load32_u (off : UInt32 := 0) : WInstr := .load .i64 .w32 false { offset := off }
-abbrev i64_load32_s (off : UInt32 := 0) : WInstr := .load .i64 .w32 true { offset := off }
-abbrev i32_store (off : UInt32 := 0) : WInstr := .store .i32 .w32 { offset := off }
-abbrev i32_store8 (off : UInt32 := 0) : WInstr := .store .i32 .w8 { offset := off }
-abbrev i32_store16 (off : UInt32 := 0) : WInstr := .store .i32 .w16 { offset := off }
-abbrev i64_store (off : UInt32 := 0) : WInstr := .store .i64 .w64 { offset := off }
-abbrev i64_store32 (off : UInt32 := 0) : WInstr := .store .i64 .w32 { offset := off }
-abbrev i32_eqz : WInstr := .eqz .i32
-abbrev i64_eqz : WInstr := .eqz .i64
 abbrev i32_add : WInstr := .binop .i32 .add
 abbrev i32_sub : WInstr := .binop .i32 .sub
-abbrev i32_mul : WInstr := .binop .i32 .mul
-abbrev i32_div_u : WInstr := .binop .i32 .div_u
-abbrev i32_div_s : WInstr := .binop .i32 .div_s
-abbrev i32_rem_u : WInstr := .binop .i32 .rem_u
-abbrev i32_rem_s : WInstr := .binop .i32 .rem_s
-abbrev i32_and : WInstr := .binop .i32 .and
-abbrev i32_or : WInstr := .binop .i32 .or
-abbrev i32_xor : WInstr := .binop .i32 .xor
-abbrev i32_shl : WInstr := .binop .i32 .shl
-abbrev i32_shr_u : WInstr := .binop .i32 .shr_u
-abbrev i32_shr_s : WInstr := .binop .i32 .shr_s
-abbrev i32_rotl : WInstr := .binop .i32 .rotl
-abbrev i32_rotr : WInstr := .binop .i32 .rotr
-abbrev i32_eq : WInstr := .relop .i32 .eq
-abbrev i32_ne : WInstr := .relop .i32 .ne
-abbrev i32_lt_s : WInstr := .relop .i32 .lt_s
-abbrev i32_lt_u : WInstr := .relop .i32 .lt_u
-abbrev i32_gt_s : WInstr := .relop .i32 .gt_s
-abbrev i32_gt_u : WInstr := .relop .i32 .gt_u
 abbrev i32_le_s : WInstr := .relop .i32 .le_s
-abbrev i32_le_u : WInstr := .relop .i32 .le_u
-abbrev i32_ge_s : WInstr := .relop .i32 .ge_s
-abbrev i32_ge_u : WInstr := .relop .i32 .ge_u
 abbrev i64_add : WInstr := .binop .i64 .add
-abbrev i64_sub : WInstr := .binop .i64 .sub
-abbrev i64_mul : WInstr := .binop .i64 .mul
-abbrev i64_and : WInstr := .binop .i64 .and
-abbrev i64_or : WInstr := .binop .i64 .or
-abbrev i64_xor : WInstr := .binop .i64 .xor
-abbrev i64_shl : WInstr := .binop .i64 .shl
-abbrev i64_shr_u : WInstr := .binop .i64 .shr_u
-abbrev i64_rotl : WInstr := .binop .i64 .rotl
-abbrev i64_rotr : WInstr := .binop .i64 .rotr
-abbrev i64_eq : WInstr := .relop .i64 .eq
-abbrev i64_lt_u : WInstr := .relop .i64 .lt_u
-abbrev i64_ge_u : WInstr := .relop .i64 .ge_u
 
 end WInstr
 

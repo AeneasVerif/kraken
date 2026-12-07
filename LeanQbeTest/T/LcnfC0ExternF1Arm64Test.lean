@@ -1,10 +1,12 @@
 module
 
 import LeanQbe.T.MainCertProof
+import LeanQbe.T.MainCertScc
 import LeanQbe.T.Arm64.TargLemmas
 import LeanQbe.T.LeanLCNF.Lower1
 meta import Lean
-import LeanQbe.T.MainCertElab
+import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.Arm64.Targ
 meta import LeanQbe.T.LeanLCNF.Lower
 meta import LeanQbe.T.MainHints
@@ -69,13 +71,13 @@ def exitRtModArm : Module :=
 def fullF1ModArm : Module :=
   { fns := noExitModArm.fns ++ exitRtModArm.fns, externs := [], exits := rtExitSyms }
 
-compile_linked_chunks! armNoExitCert
-  armTarget armLayout armLegalTarget armLabelClean noExitModArm 1
+linked_seg_cert! armNoExitCert
+  armTarget armLayout armLegalTarget armLabelClean noExitModArm (hints := live) (chunkSize := 1)
   (compileExt := true)
 
-compile_linked_chunks! armExitCert
-  armTarget armLayout armLegalTarget armLabelClean exitRtModArm 1
-  (ext := armNoExitCert.exportedExt) (exits := rtExitSyms) (nX := 64)
+linked_seg_cert! armExitCert
+  armTarget armLayout armLegalTarget armLabelClean exitRtModArm (hints := live)
+  (ext := armNoExitCert.exportedExt) (exits := rtExitSyms) (nX := 64) (chunkSize := 1)
 
 /-- Lift zero-exit `armNoExitCert` to `exits = rtExitSyms`, `nX = 64` with zero recompilation. -/
 noncomputable def armWeakCert :
@@ -121,11 +123,56 @@ theorem weakenCheck_rejects_dup_fn_arm :
     checkWeakenExitsChunks armLayout ["f1_leaf"] armNoExitCert.chunks = false := by
   t_kernel_rfl
 
+/-- `LinkedCertScc.weakenNoExit` + `LinkedCertScc.append` + `weakenExits` on `armTarget`. -/
+noncomputable def armNoExitSccCert :
+    LinkedCertScc armTarget armLayout armLegalTarget armLabelClean noExitModArm [] [] 0 2048 :=
+  LinkedCertScc.ofLinkedCert armNoExitCert rfl (by t_kernel_rfl)
+
+noncomputable def armExitSccCert :
+    LinkedCertScc armTarget armLayout armLegalTarget armLabelClean
+      exitRtModArm armNoExitCert.exportedExt rtExitSyms 64 2048 :=
+  LinkedCertScc.ofLinkedCert armExitCert (by decide) (by t_kernel_rfl)
+
+noncomputable def armWeakSccCert :
+    LinkedCertScc armTarget armLayout armLegalTarget armLabelClean
+      noExitModArm [] rtExitSyms 64 2048 :=
+  armNoExitSccCert.weakenNoExit rtExitSyms 64 (by t_kernel_rfl) (by t_kernel_rfl)
+
+theorem armWeakSccCert_code : armWeakSccCert.code = armNoExitSccCert.code :=
+  armNoExitSccCert.weakenNoExit_code rtExitSyms 64 (by t_kernel_rfl) (by t_kernel_rfl)
+
+theorem armWeakSccCert_bound (nm : Sym) : armWeakSccCert.bound nm = armNoExitSccCert.bound nm :=
+  armNoExitSccCert.weakenNoExit_bound rtExitSyms 64 (by t_kernel_rfl) (by t_kernel_rfl) nm
+
+noncomputable def armComposedSccCert :
+    LinkedCertScc armTarget armLayout armLegalTarget armLabelClean
+      fullF1ModArm [] rtExitSyms 64 2048 :=
+  armWeakSccCert.append armExitSccCert rfl (by t_kernel_rfl) (by t_kernel_rfl)
+
+noncomputable def armExtraExitSccCert :
+    LinkedCertScc armTarget armLayout armLegalTarget armLabelClean
+      noExitModArm [] (rtExitSyms ++ ["f1_extra_scc_arm"]) 64 2048 :=
+  armWeakSccCert.weakenExits (rtExitSyms ++ ["f1_extra_scc_arm"])
+    (fun _ hs => List.mem_append_left _ hs) (by t_kernel_rfl) (by t_kernel_rfl)
+
+theorem armExtraExitSccCert_code : armExtraExitSccCert.code = armWeakSccCert.code :=
+  armWeakSccCert.weakenExits_code _ _ (by t_kernel_rfl) (by t_kernel_rfl)
+
+theorem weakenSccCheck_rejects_dup_fn_arm :
+    checkWeakenSccChunks armLayout ["f1_leaf"] armNoExitSccCert.chunks = false := by
+  t_kernel_rfl
+
 end LeanQbeTest.T.LcnfC0ExternF1Arm64Test
 
 private noncomputable def armWeakCert_ax := LeanQbeTest.T.LcnfC0ExternF1Arm64Test.armWeakCert
 private noncomputable def armComposedCert_ax :=
   LeanQbeTest.T.LcnfC0ExternF1Arm64Test.armComposedCert
+private noncomputable def armWeakSccCert_ax :=
+  LeanQbeTest.T.LcnfC0ExternF1Arm64Test.armWeakSccCert
+private noncomputable def armComposedSccCert_ax :=
+  LeanQbeTest.T.LcnfC0ExternF1Arm64Test.armComposedSccCert
+private noncomputable def armExtraExitSccCert_ax :=
+  LeanQbeTest.T.LcnfC0ExternF1Arm64Test.armExtraExitSccCert
 
 /--
 info: '_private.LeanQbeTest.T.LcnfC0ExternF1Arm64Test.0.armWeakCert_ax'
@@ -138,3 +185,21 @@ info: '_private.LeanQbeTest.T.LcnfC0ExternF1Arm64Test.0.armComposedCert_ax'
 depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs (whitespace := lax) in #print axioms armComposedCert_ax
+
+/--
+info: '_private.LeanQbeTest.T.LcnfC0ExternF1Arm64Test.0.armWeakSccCert_ax'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in #print axioms armWeakSccCert_ax
+
+/--
+info: '_private.LeanQbeTest.T.LcnfC0ExternF1Arm64Test.0.armComposedSccCert_ax'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in #print axioms armComposedSccCert_ax
+
+/--
+info: '_private.LeanQbeTest.T.LcnfC0ExternF1Arm64Test.0.armExtraExitSccCert_ax'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in #print axioms armExtraExitSccCert_ax

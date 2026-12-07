@@ -414,10 +414,37 @@ private theorem fallsTo_movi64 (s : MachineData) (rd : Reg64) (c0 : BitVec 64) :
     BitVec.truncate_eq_setWidth, BitVec.setWidth_eq]
   exact hk _ rfl
 
+private theorem cond_test_uimm8_z {w : Width} (hw : w = .W32 ∨ w = .W64)
+    (va cy : BitVec w.bits) (af neg : Bool) (hu : fitsUImm8 (cy.setWidth 64) = true) :
+    (if neg then CondCode.nz else CondCode.z).interp
+      (testFlags (va.setWidth 8) (cy.setWidth 8) af) =
+      (if neg then CmpOp.ne else CmpOp.eq).evalBits (va &&& cy) 0#w.bits := by
+  have hwle : 8 ≤ w.bits := by rcases hw with rfl | rfl <;> decide
+  have hw64 : w.bits ≤ 64 := by rcases hw with rfl | rfl <;> decide
+  have heq : ((va.setWidth 8 &&& cy.setWidth 8) = 0#8) ↔ ((va &&& cy) = 0#w.bits) := by
+    simp only [fitsUImm8, beq_iff_eq] at hu
+    have hhi : ∀ i, 8 ≤ i → i < w.bits → cy.getLsbD i = false := by
+      intro i hi hlt
+      have hsh := congrArg (fun b : BitVec 64 => b.getLsbD (i - 8)) hu
+      simp only [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_zero, BitVec.getLsbD_setWidth] at hsh
+      rw [Nat.add_sub_cancel' hi] at hsh
+      simpa [show i < 64 by omega, hlt] using hsh
+    constructor <;> intro h0 <;> apply BitVec.eq_of_getLsbD_eq <;> intro i hi
+    · rcases Nat.lt_or_ge i 8 with h8 | h8
+      · have hg := congrArg (fun b : BitVec 8 => b.getLsbD i) h0
+        simpa [BitVec.getLsbD_and, BitVec.getLsbD_setWidth, h8, hi] using hg
+      · simp [BitVec.getLsbD_and, hhi i h8 hi]
+    · have hg := congrArg (fun b : BitVec w.bits => b.getLsbD i) h0
+      simpa [BitVec.getLsbD_and, BitVec.getLsbD_setWidth, hi, show i < w.bits by omega] using hg
+  rw [cond_testFlags_z]
+  cases neg <;> by_cases h : (va &&& cy) = 0#w.bits <;> simp [CmpOp.evalBits, h, heq]
+
 private theorem wp_testRegImm [Host] {E : Int64 → MachineData → Prop} (w : Width)
     (rx : Reg64) (cy va : BitVec w.bits) (s : MachineData)
     (hrx_sc : rx ∉ x64Scratch) (hrx : (s.regs.get64 rx).setWidth w.bits = va) :
-    _root_.Program.wp (emitClean (if w != .W64 || fitsImm32 (cy.setWidth 64) then
+    _root_.Program.wp (emitClean (if (w == .W32 || w == .W64) && fitsUImm8 (cy.setWidth 64) then
+        [x64InsI .W8 (.test (.reg (b8 rx)) (immBitsOp .W8 (cy.setWidth 8)))]
+      else if w != .W64 || fitsImm32 (cy.setWidth 64) then
         [x64InsI w (.test (.reg (regW w rx)) (immBitsOp w cy))]
       else if fitsUImm32 (cy.setWidth 64) then
         [x64InsI .W32 (.test (.reg (d rx)) (immBitsOp .W32 (cy.setWidth 32)))]
@@ -429,34 +456,49 @@ private theorem wp_testRegImm [Host] {E : Int64 → MachineData → Prop} (w : W
         ∀ neg : Bool, (if neg then CondCode.nz else CondCode.z).interp s'.status =
           (if neg then CmpOp.ne else CmpOp.eq).evalBits (va &&& cy) 0#w.bits) E s := by
   split
-  · simp only [emitClean_cons, emitClean_nil]
-    refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_test_imm w s rx cy)) ?_
+  · rename_i hu8
+    simp only [Bool.and_eq_true, Bool.or_eq_true] at hu8
+    obtain ⟨hw3264b, hfit8⟩ := hu8
+    have hw3264 : w = .W32 ∨ w = .W64 := by cases w <;> simp at hw3264b <;> simp
+    simp only [emitClean_cons, emitClean_nil]
+    refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_test_imm .W8 s rx (cy.setWidth 8))) ?_
     rintro s' ⟨af, rfl⟩
-    exact ⟨fun _ _ => rfl, rfl, rfl, fun neg => by rw [hrx]; exact cond_testFlags_z va cy af neg⟩
-  · rename_i hnw
-    have hw64 : w = .W64 := by cases w <;> first | rfl | exact absurd rfl hnw
-    subst hw64
-    split
-    · rename_i hu
-      simp only [emitClean_cons, emitClean_nil]
-      refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_test_imm .W32 s rx (cy.setWidth 32))) ?_
-      rintro s' ⟨af, rfl⟩
-      refine ⟨fun _ _ => rfl, rfl, rfl, fun neg => ?_⟩
-      have hva32 : (s.regs.get64 rx).setWidth 32 = va.setWidth 32 := by
-        rw [← hrx, BitVec.setWidth_setWidth_of_le _ (by decide)]
-      rw [hva32]
-      simpa using cond_test_uimm32_z va cy af neg (by simpa using hu)
+    refine ⟨fun _ _ => rfl, rfl, rfl, fun neg => ?_⟩
+    have hva8 : (s.regs.get64 rx).setWidth 8 = va.setWidth 8 := by
+      have hle : 8 ≤ w.bits := by rcases hw3264 with rfl | rfl <;> decide
+      rw [← hrx, BitVec.setWidth_setWidth_of_le _ hle]
+    rw [hva8]
+    exact cond_test_uimm8_z hw3264 va cy af neg hfit8
+  · split
     · simp only [emitClean_cons, emitClean_nil]
-      have hrx10 := (ne_of_not_mem_x64Scratch hrx_sc).1
-      refine Program.wp.cons (Directive.FallsTo.wp (fallsTo_movi64 s .r10 (cy.setWidth 64))) ?_
-      rintro s1 rfl
-      refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_test_reg .W64 _ rx .r10)) ?_
-      rintro s2 ⟨af, rfl⟩
-      refine ⟨fun r hr => Reg64s.get64_set64_of_ne _ .r10 r _
-        (ne_of_not_mem_x64Scratch hr).1.symm, rfl, rfl, fun neg => ?_⟩
-      rw [Reg64s.get64_set64_of_ne _ .r10 rx _ hrx10.symm, hrx,
-        Reg64s.get64_set64_same, setWidth_64_setWidth]
-      exact cond_testFlags_z va cy af neg
+      refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_test_imm w s rx cy)) ?_
+      rintro s' ⟨af, rfl⟩
+      exact ⟨fun _ _ => rfl, rfl, rfl, fun neg => by rw [hrx]; exact cond_testFlags_z va cy af neg⟩
+    · rename_i hnw
+      have hw64 : w = .W64 := by cases w <;> first | rfl | exact absurd rfl hnw
+      subst hw64
+      split
+      · rename_i hu
+        simp only [emitClean_cons, emitClean_nil]
+        refine Program.wp.mono
+          (Directive.FallsTo.wp (fallsTo_test_imm .W32 s rx (cy.setWidth 32))) ?_
+        rintro s' ⟨af, rfl⟩
+        refine ⟨fun _ _ => rfl, rfl, rfl, fun neg => ?_⟩
+        have hva32 : (s.regs.get64 rx).setWidth 32 = va.setWidth 32 := by
+          rw [← hrx, BitVec.setWidth_setWidth_of_le _ (by decide)]
+        rw [hva32]
+        simpa using cond_test_uimm32_z va cy af neg (by simpa using hu)
+      · simp only [emitClean_cons, emitClean_nil]
+        have hrx10 := (ne_of_not_mem_x64Scratch hrx_sc).1
+        refine Program.wp.cons (Directive.FallsTo.wp (fallsTo_movi64 s .r10 (cy.setWidth 64))) ?_
+        rintro s1 rfl
+        refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_test_reg .W64 _ rx .r10)) ?_
+        rintro s2 ⟨af, rfl⟩
+        refine ⟨fun r hr => Reg64s.get64_set64_of_ne _ .r10 r _
+          (ne_of_not_mem_x64Scratch hr).1.symm, rfl, rfl, fun neg => ?_⟩
+        rw [Reg64s.get64_set64_of_ne _ .r10 rx _ hrx10.symm, hrx,
+          Reg64s.get64_set64_same, setWidth_64_setWidth]
+        exact cond_testFlags_z va cy af neg
 
 private theorem wp_testDirect [Host] {E : Int64 → MachineData → Prop} (w : Width)
     {pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)} {c : List Instr}

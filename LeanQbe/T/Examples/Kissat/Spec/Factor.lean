@@ -19,12 +19,11 @@ public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_commit
 public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_try_literal
 public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_update_literal
 public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_has_factor_candidates
 
 /-!
 # BVA Factoring Specification Hub (`Spec.Factor`)
 
-Canonical `15`-function specification table `Spec.Factor.specs` matching `Src.Factor.fns` 1:1.
+Canonical `14`-function specification table `Spec.Factor.specs` matching `Src.Factor.fns` 1:1.
 
 Zero inline `: Spec` contracts, zero theorems, zero `Proof.*` imports, zero `Src.*` imports.
 -/
@@ -37,7 +36,7 @@ namespace LeanQbe.T.Examples.Kissat.Spec.Factor
 
 open LeanQbe.T
 
-/-- Canonical `15`-function specification table for `Src.Factor.fns`. -/
+/-- Canonical `14`-function specification table for `Src.Factor.fns`. -/
 @[expose] def specs : List SpecEntry :=
   [ ⟨"kissat_factor_steps_cap", [i64], [i32], factorStepsCapSpec, true⟩
   , ⟨"kissat_factor_clause_lines", [i64], [i64], factorClauseLinesSpec, true⟩
@@ -55,7 +54,6 @@ open LeanQbe.T
   , ⟨"kissat_factor_try_literal", [i64, i32, i64], [.bool], factorTryLiteralSpec, true⟩
   , ⟨"kissat_factor_update_literal", [i64, i64, i64, i64, i64, i64], [i32],
       factorUpdateLiteralSpec, true⟩
-  , ⟨"kissat_factor", [i64, i64], [i64], factorSpec, true⟩
-  , ⟨"kissat_has_factor_candidates", [i64], [.bool], hasFactorCandidatesSpec, true⟩ ]
+  , ⟨"kissat_factor", [i64, i64], [i64], factorSpec, true⟩ ]
 
 end LeanQbe.T.Examples.Kissat.Spec.Factor

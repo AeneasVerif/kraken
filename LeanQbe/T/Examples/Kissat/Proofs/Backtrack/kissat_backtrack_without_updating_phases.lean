@@ -15,6 +15,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_backtrack_without_updating_phases`
@@ -35,6 +36,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Heap
 open LeanQbe.T.Examples.Kissat.Spec.Backtrack
 open LeanQbe.T.Examples.Kissat.Src.Backtrack
+open LeanQbe.T.Examples.Kissat.Proofs.Common hiding bv64_mul4_div4
 
 private structure BtLoopSt (h0 : FullHdr) (vals0 : List (BitVec 8))
     (lvl0 rsns0 trl0 tpos0 ftrl hp0 ps0 : List (BitVec 32))

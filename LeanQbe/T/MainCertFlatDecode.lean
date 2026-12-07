@@ -180,7 +180,9 @@ private def natOpTable : List (Name × (Nat → AnyOpCode)) :=
   , (``LeanQbe.T.OpCode.urem, fun n => ⟨[.bits n, .bits n], [.bits n], .urem n⟩)
   , (``LeanQbe.T.OpCode.srem, fun n => ⟨[.bits n, .bits n], [.bits n], .srem n⟩)
   , (``LeanQbe.T.OpCode.udiv0, fun n => ⟨[.bits n, .bits n], [.bits n], .udiv0 n⟩)
-  , (``LeanQbe.T.OpCode.sdiv0, fun n => ⟨[.bits n, .bits n], [.bits n], .sdiv0 n⟩) ]
+  , (``LeanQbe.T.OpCode.sdiv0, fun n => ⟨[.bits n, .bits n], [.bits n], .sdiv0 n⟩)
+  , (``LeanQbe.T.OpCode.urem0, fun n => ⟨[.bits n, .bits n], [.bits n], .urem0 n⟩)
+  , (``LeanQbe.T.OpCode.srem0, fun n => ⟨[.bits n, .bits n], [.bits n], .srem0 n⟩) ]
 
 private def decodeOpCode2 (nm : Name) (a0 a1 : Lean.Expr) : Option AnyOpCode :=
   match nm with

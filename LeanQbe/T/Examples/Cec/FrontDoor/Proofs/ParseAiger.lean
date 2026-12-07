@@ -593,19 +593,6 @@ public theorem fd_remap_impl_lit_wp (Γ : Env) :
                           rw [hWf.entries_sz]
                           c0_bv_omega [hNdGtIL, hNdLeM, hMaxN]
 
-public theorem parseAigerHdr_props {bs : List UInt8} {hdr : AigerHdr} {pos : Nat}
-    (h : parseAigerHdr bs = some (hdr, pos)) :
-    hdr.M ≤ aigerMaxM ∧ hdr.M = hdr.I + hdr.L + hdr.A := by
-  simp only [parseAigerHdr, Bind.bind, Option.bind_eq_some_iff] at h
-  rcases h with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-    _, h⟩
-  split at h
-  · rename_i hc
-    simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hc
-    cases h
-    exact hc
-  · cases h
-
 public theorem latch_prefix_push {curLnxt : List (BitVec 32)} {accNxt : Array UInt32}
     {idx : Nat} {nxt : BitVec 32} (hIdx : idx < curLnxt.length) (hAcc : accNxt.size = idx)
     (hPref : ∀ k, k < idx → curLnxt.getD k 0#32 = (accNxt.getD k 0).toBitVec) :

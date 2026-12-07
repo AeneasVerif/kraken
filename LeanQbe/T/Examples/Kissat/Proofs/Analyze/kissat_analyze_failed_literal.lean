@@ -7,11 +7,9 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.Analyze.kissat_analyze_failed_literal
 public import LeanQbe.T.Examples.Kissat.Src.Analyze
 public import LeanQbe.T.Examples.Kissat.Proofs.Analyze.FailedLitSteps1
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_analyze_failed_literal`
@@ -38,6 +36,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Learn
 open LeanQbe.T.Examples.Kissat.Spec.Analyze
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Pure Helpers for Early Exit & Unit Recording -/
 
@@ -94,7 +93,7 @@ private theorem fl_unit_push_ok {F_cur : List (List Nat)} {cut : Nat}
     rw [hsng, htrl_t'] at hact_t'_0; rwa [hunit_to]
   have hunit_lt : (lit' ^^^ 1#32).toNat < 2 * h.cur_vars.toNat := by
     rw [hunit_to]; exact litNeg_lt_two_mul hlit'_lt
-  have huc1 : (ucnt + 1#64).toNat = ucnt.toNat + 1 := bv64_add1_toNat huc_lt
+  have huc1 : (ucnt + 1#64).toNat = ucnt.toNat + 1 := bv64_add1_toNat_lt huc_lt
   have hok2 := fl_stateOk_set_tmp hok_lp
     (tmp' := vs_lp.tmp_lits.set ucnt.toNat (lit' ^^^ 1#32))
     (by rw [List.length_set, hok_lp.len.tmp_lits_len, hmv_lp])
@@ -246,7 +245,7 @@ private theorem fl_unit_push_wp {Γ Q X} {F : BitVec 64 → FullHdr → Mem 64 �
         have huc_tmp : ucnt.toNat < vs_lp.tmp_lits.length := by
           rw [hok_lp.len.tmp_lits_len, hmv_lp]; omega
         have huc_mod4 : (ucnt * 4#64).toNat % 4 = 0 := fl_bv64_mul4_mod4 (by omega)
-        have huc_div4 : (ucnt * 4#64).toNat / 4 = ucnt.toNat := bv64_mul4_div4 (by omega)
+        have huc_div4 : (ucnt * 4#64).toNat / 4 = ucnt.toNat := bv64_mul4_div4_mul (by omega)
         dsimp only
         sym =>
           fsteps_nogrp
@@ -281,7 +280,7 @@ public theorem kissat_analyze_failed_literal_wp_framed (Γ : Env)
     (hBump : ∀ a m Q X, flBumpSpecWith F ExtRel a m Q X →
       Γ "kissat_bump_analyzed" [i64, .bool] [] a m Q X)
     (hBt : ∀ a m Q X, flBacktrack0SpecWith F P_w a m Q X →
-      Γ "kissat_backtrack_after_conflict" [i64, i64] [] a m Q X)
+      Γ "kissat_backtrack_without_updating_phases" [i64, i64] [] a m Q X)
     (hAssign : ∀ a m Q X, flAssign0SpecWith F a m Q X →
       Γ "kissat_assign_at_level" [i64, i32, i32, i32] [] a m Q X)
     (hTick : ∀ a m Q X, flHdrVoidSpecWith F [] a m Q X →
@@ -668,8 +667,8 @@ public theorem kissat_analyze_failed_literal_wp (Γ : Env)
       Γ "kissat_reset_analyzed" [i64] [] a m Q X)
     (hBump : ∀ a m Q X, bumpAnalyzedSpec a m Q X →
       Γ "kissat_bump_analyzed" [i64, .bool] [] a m Q X)
-    (hBt : ∀ a m Q X, btAfterConfl0Spec a m Q X →
-      Γ "kissat_backtrack_after_conflict" [i64, i64] [] a m Q X)
+    (hBt : ∀ a m Q X, Spec.Backtrack.backtrackWithoutUpdatingPhasesSpec a m Q X →
+      Γ "kissat_backtrack_without_updating_phases" [i64, i64] [] a m Q X)
     (hAssign : ∀ a m Q X, assignAtLevel0Spec a m Q X →
       Γ "kissat_assign_at_level" [i64, i32, i32, i32] [] a m Q X)
     (hTick : ∀ a m Q X, hdrScratchVoidSpec [] a m Q X →
@@ -687,7 +686,7 @@ public theorem kissat_analyze_failed_literal_wp (Γ : Env)
       (fun a m Q X hs => hBump a m Q X
         (flBumpSpecWith_of_spec (fun _ _ _ _ _ _ => rfl) a m Q X hs))
       (fun a m Q X hs => hBt a m Q X
-        (flBacktrack0SpecWith_of_spec (fun _ _ _ _ _ _ => rfl) a m Q X hs))
+        (flBacktrack0SpecWith_of_rawSpec (fun _ _ _ _ _ _ => rfl) a m Q X hs))
       (fun a m Q X hs => hAssign a m Q X
         (flAssign0SpecWith_of_spec (fun _ _ _ _ _ _ => rfl) a m Q X hs))
       (fun a m Q X hs => hTick a m Q X

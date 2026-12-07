@@ -43,143 +43,17 @@ struct HybridConfig {
   uint64_t seed = 0x5EED2026ULL;
   uint64_t merge_budget = 4000ULL;
   uint64_t out_budget = 200000ULL;
-  uint32_t sim_words = 8u;
+  uint32_t sim_words = 16u;
   uint32_t cut_limit = 8192u;
+  uint32_t jobs = 1u;
   bool art_cut = true;
   ArtDetectConfig art_cfg;
   bool quiet = false;
 };
 
-uint64_t splitmix64(uint64_t& x) {
-  uint64_t z = (x += 0x9E3779B97F4A7C15ULL);
-  z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
-  z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
-  return z ^ (z >> 31);
-}
-
-std::vector<uint32_t> pack_pi_cex(uint32_t n_pi, const std::vector<uint8_t>& pi_bits) {
-  const uint32_t nw = std::max(1u, (n_pi + 31u) / 32u);
-  std::vector<uint32_t> words(nw, 0u);
-  for (uint32_t k = 0; k < n_pi; ++k) {
-    if (pi_bits[k]) {
-      words[k >> 5] |= (1u << (k & 31u));
-    }
-  }
-  return words;
-}
-
-bool verify_cex_on_orig(const CecProb& prob, const std::vector<uint8_t>& pi_bits) {
-  std::vector<uint8_t> ev(prob.orig_len(), 0u);
-  for (uint32_t i = 0; i < prob.n_pi; ++i) {
-    ev[i + 1u] = pi_bits[i] ? 1u : 0u;
-  }
-  for (uint32_t i = 0; i < prob.n_gates; ++i) {
-    const auto [l0, l1] = prob.gates[i];
-    const uint8_t v0 = ev[l0 >> 1] ^ static_cast<uint8_t>(l0 & 1u);
-    const uint8_t v1 = ev[l1 >> 1] ^ static_cast<uint8_t>(l1 & 1u);
-    ev[prob.n_pi + 1u + i] = v0 & v1;
-  }
-  for (const auto [ol, or_] : prob.outs) {
-    const uint8_t vl = ev[ol >> 1] ^ static_cast<uint8_t>(ol & 1u);
-    const uint8_t vr = ev[or_ >> 1] ^ static_cast<uint8_t>(or_ & 1u);
-    if (vl != vr) return true;
-  }
-  return false;
-}
-
-bool run_initial_sim(const CecProb& prob, uint32_t W, uint64_t seed,
-                     std::vector<uint64_t>& orig_sim,
-                     std::vector<uint32_t>& out_cex_words) {
-  const uint32_t orig_len = prob.orig_len();
-  orig_sim.assign(static_cast<size_t>(orig_len) * W, 0ULL);
-  uint64_t rng = seed;
-
-  if (prob.n_pi <= 9u &&
-      (static_cast<uint64_t>(1u) << prob.n_pi) <= static_cast<uint64_t>(W) * 64ULL) {
-    const uint32_t total_pats = 1u << prob.n_pi;
-    for (uint32_t k = 0; k < prob.n_pi; ++k) {
-      uint64_t* row = &orig_sim[static_cast<size_t>(k + 1u) * W];
-      for (uint32_t m = 0; m < total_pats; ++m) {
-        if ((m >> k) & 1u) {
-          row[m >> 6] |= (1ULL << (m & 63u));
-        }
-      }
-    }
-  } else {
-    for (uint32_t k = 0; k < prob.n_pi; ++k) {
-      uint64_t* row = &orig_sim[static_cast<size_t>(k + 1u) * W];
-      for (uint32_t w = 0; w < W; ++w) {
-        uint64_t v = splitmix64(rng);
-        if (w == 0) {
-          v &= ~1ULL;
-          v |= 2ULL;
-        }
-        row[w] = v;
-      }
-    }
-    const uint32_t walk0 = std::min(prob.n_pi, 62u);
-    for (uint32_t k = 0; k < walk0; ++k) {
-      const uint32_t p = 2u + k;
-      for (uint32_t j = 0; j < walk0; ++j) {
-        uint64_t* rj = &orig_sim[static_cast<size_t>(j + 1u) * W];
-        if (j == k) rj[0] |= (1ULL << p);
-        else rj[0] &= ~(1ULL << p);
-      }
-    }
-    if (W > 1u && prob.n_pi > 62u) {
-      const uint32_t walk1 = std::min(prob.n_pi, 126u);
-      for (uint32_t k = 62u; k < walk1; ++k) {
-        const uint32_t p = k - 62u;
-        for (uint32_t j = 62u; j < walk1; ++j) {
-          uint64_t* rj = &orig_sim[static_cast<size_t>(j + 1u) * W];
-          if (j == k) rj[1] |= (1ULL << p);
-          else rj[1] &= ~(1ULL << p);
-        }
-      }
-    }
-  }
-
-  for (uint32_t g = 0; g < prob.n_gates; ++g) {
-    const uint32_t nd = prob.n_pi + 1u + g;
-    const auto [l0, l1] = prob.gates[g];
-    const uint64_t* a = &orig_sim[static_cast<size_t>(l0 >> 1) * W];
-    const uint64_t* b = &orig_sim[static_cast<size_t>(l1 >> 1) * W];
-    uint64_t* dst = &orig_sim[static_cast<size_t>(nd) * W];
-    const uint64_t m0 = (l0 & 1u) ? ~0ULL : 0ULL;
-    const uint64_t m1 = (l1 & 1u) ? ~0ULL : 0ULL;
-    for (uint32_t w = 0; w < W; ++w) {
-      dst[w] = (a[w] ^ m0) & (b[w] ^ m1);
-    }
-  }
-
-  const uint64_t last_mask =
-      (prob.n_pi < 6u) ? ((1ULL << (1u << prob.n_pi)) - 1ULL) : ~0ULL;
-
-  for (const auto [ol, or_] : prob.outs) {
-    const uint64_t* a = &orig_sim[static_cast<size_t>(ol >> 1) * W];
-    const uint64_t* b = &orig_sim[static_cast<size_t>(or_ >> 1) * W];
-    const uint64_t m0 = (ol & 1u) ? ~0ULL : 0ULL;
-    const uint64_t m1 = (or_ & 1u) ? ~0ULL : 0ULL;
-    for (uint32_t w = 0; w < W; ++w) {
-      uint64_t diff = (a[w] ^ m0) ^ (b[w] ^ m1);
-      if (w + 1u == W) diff &= last_mask;
-      if (diff != 0ULL) {
-        const uint32_t bit = static_cast<uint32_t>(std::countr_zero(diff));
-        std::vector<uint8_t> pi_bits(prob.n_pi, 0u);
-        for (uint32_t k = 0; k < prob.n_pi; ++k) {
-          pi_bits[k] = static_cast<uint8_t>(
-              (orig_sim[static_cast<size_t>(k + 1u) * W + w] >> bit) & 1ULL);
-        }
-        out_cex_words = pack_pi_cex(prob.n_pi, pi_bits);
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
-// ConeScratch, VerifyResult, solve_cone_with_core, verify_equiv_sat,
-// SigKey, and SigKeyHash are shared from cec_art_detect.hpp.
+// splitmix64, pack_pi_cex, verify_cex_on_orig, run_initial_sim, ConeScratch,
+// VerifyResult, solve_cone_with_core, verify_equiv_sat, SigKey, and SigKeyHash
+// are shared from cec_sweep_core.hpp (via cec_art_detect.hpp).
 
 struct SweepPassOutput {
   std::string status;
@@ -200,8 +74,6 @@ SweepPassOutput run_sweep_pass(
     const std::vector<UpperArtBundle>* upper_bundles,
     Ceh2Writer& writer) {
   SweepPassOutput out;
-  constexpr uint32_t kBaseWords = 6u;
-  const uint32_t use_words = std::min(cfg.sim_words, kBaseWords);
   const uint32_t orig_len = prob.orig_len();
   WorkingAig waig(prob.n_pi, prob.n_gates + 4u * prob.n_out);
   std::vector<uint32_t> subst(orig_len, 0u);
@@ -285,76 +157,23 @@ SweepPassOutput run_sweep_pass(
     }
   }
 
-  std::vector<uint64_t> new_sim((prob.n_pi + 1u) * kBaseWords, 0ULL);
-  for (uint32_t i = 1u; i <= prob.n_pi; ++i) {
-    for (uint32_t w = 0; w < use_words; ++w) {
-      new_sim[static_cast<size_t>(i) * kBaseWords + w] =
-          orig_sim[static_cast<size_t>(i) * cfg.sim_words + w];
-    }
-  }
-  std::vector<uint64_t> cex_sim(prob.n_pi + 1u, 0ULL);
-  uint64_t cex_mask = 0ULL;
-  uint32_t cex_slot = 0u;
+  SimTable sim_tbl;
+  sim_tbl.init(prob.n_pi, cfg.sim_words, &orig_sim, cfg.sim_words);
+  CexSimState cex_state;
+  cex_state.init(prob.n_pi);
+  PendingOrigCexBatch orig_cex_batch;
+  orig_cex_batch.init(prob.n_pi);
+  std::vector<uint8_t> hit_pi;
 
   auto append_new_sim = [&](uint32_t nid, uint32_t l, uint32_t r, bool is_frozen) {
-    if (new_sim.size() < static_cast<size_t>(nid + 1u) * kBaseWords) {
-      new_sim.resize(static_cast<size_t>(nid + 1u) * kBaseWords, 0ULL);
-    }
-    const uint64_t ml = (l & 1u) ? ~0ULL : 0ULL;
-    const uint64_t mr = (r & 1u) ? ~0ULL : 0ULL;
-    const uint64_t* sl = &new_sim[static_cast<size_t>(l >> 1) * kBaseWords];
-    const uint64_t* sr = &new_sim[static_cast<size_t>(r >> 1) * kBaseWords];
-    uint64_t* dst = &new_sim[static_cast<size_t>(nid) * kBaseWords];
-    for (uint32_t w = 0; w < kBaseWords; ++w) {
-      dst[w] = (sl[w] ^ ml) & (sr[w] ^ mr);
-    }
-    if (cex_sim.size() < nid + 1u) cex_sim.resize(nid + 1u, 0ULL);
-    if (cex_mask != 0ULL) {
-      cex_sim[nid] = (cex_sim[l >> 1] ^ ((l & 1u) ? cex_mask : 0ULL)) &
-                     (cex_sim[r >> 1] ^ ((r & 1u) ? cex_mask : 0ULL));
-    }
+    sim_tbl.append(nid, l, r);
+    cex_state.ensure_gate(nid, l, r);
     if (!waig_frozen.empty() && waig_frozen.size() < nid + 1u) {
       waig_frozen.resize(nid + 1u, 0u);
     }
     if (!waig_frozen.empty()) {
       waig_frozen[nid] = is_frozen ? 1u : 0u;
     }
-  };
-
-  auto record_pi_cex = [&](const std::vector<uint8_t>& pi_bits) {
-    const uint32_t b = cex_slot & 63u;
-    ++cex_slot;
-    const uint64_t bit = 1ULL << b;
-    cex_mask |= bit;
-    cex_sim[0] &= ~bit;
-    for (uint32_t i = 0; i < prob.n_pi; ++i) {
-      if (pi_bits[i]) cex_sim[i + 1u] |= bit;
-      else cex_sim[i + 1u] &= ~bit;
-    }
-    for (uint32_t nid = prob.n_pi + 1u; nid < waig.new_len(); ++nid) {
-      const auto [l0, l1] = waig.gate(nid);
-      const uint64_t v0 = ((cex_sim[l0 >> 1] >> b) & 1ULL) ^ (l0 & 1u);
-      const uint64_t v1 = ((cex_sim[l1 >> 1] >> b) & 1ULL) ^ (l1 & 1u);
-      if (v0 & v1) cex_sim[nid] |= bit;
-      else cex_sim[nid] &= ~bit;
-    }
-  };
-
-  auto norm_key = [&](uint32_t lit, uint32_t& out_pol) -> SigKey {
-    const uint32_t nd = lit >> 1;
-    const uint32_t p0 = static_cast<uint32_t>(
-        new_sim[static_cast<size_t>(nd) * kBaseWords] & 1ULL);
-    out_pol = (lit & 1u) ^ p0;
-    const uint64_t flip = out_pol ? ~0ULL : 0ULL;
-    SigKey k{};
-    for (uint32_t w = 0; w < kBaseWords; ++w) {
-      k.w[w] = new_sim[static_cast<size_t>(nd) * kBaseWords + w] ^ flip;
-    }
-    return k;
-  };
-
-  auto cex_val = [&](uint32_t lit) -> uint64_t {
-    return cex_sim[lit >> 1] ^ ((lit & 1u) ? cex_mask : 0ULL);
   };
 
   auto lit_to_orig = [&](uint32_t wlit) -> uint32_t {
@@ -367,10 +186,10 @@ SweepPassOutput run_sweep_pass(
   sig_map.reserve(prob.n_gates + prob.n_pi + 16u);
   {
     uint32_t p = 0;
-    sig_map[norm_key(0u, p)].push_back(0u);
+    sig_map[sim_tbl.norm_key(0u, p)].push_back(0u);
     for (uint32_t i = 1u; i <= prob.n_pi; ++i) {
       const uint32_t lit = 2u * i;
-      SigKey k = norm_key(lit, p);
+      SigKey k = sim_tbl.norm_key(lit, p);
       sig_map[k].push_back(lit ^ p);
     }
   }
@@ -423,13 +242,13 @@ SweepPassOutput run_sweep_pass(
           ++out.merges;
           merged = true;
         } else if (sres.status == SimCutStatus::CexPi) {
-          if (verify_cex_on_orig(prob, sres.pi_bits)) {
+          if (orig_cex_batch.push_and_maybe_verify(prob, sres.pi_bits, hit_pi)) {
             writer.clear();
-            writer.add_cex_pi(pack_pi_cex(prob.n_pi, sres.pi_bits));
+            writer.add_cex_pi(pack_pi_cex(prob.n_pi, hit_pi));
             out.status = "SAT_SWEEP";
             return out;
           }
-          record_pi_cex(sres.pi_bits);
+          cex_state.record(waig, sres.pi_bits);
         } else {
           auto res = verify_equiv_sat(waig, scratch, t_w, r_w,
                                       cfg.cut_limit, cfg.merge_budget, true);
@@ -443,13 +262,13 @@ SweepPassOutput run_sweep_pass(
             ++out.merges;
             merged = true;
           } else if (res.status == SatStatus::Sat && res.has_cex) {
-            if (verify_cex_on_orig(prob, res.pi_bits)) {
+            if (orig_cex_batch.push_and_maybe_verify(prob, res.pi_bits, hit_pi)) {
               writer.clear();
-              writer.add_cex_pi(pack_pi_cex(prob.n_pi, res.pi_bits));
+              writer.add_cex_pi(pack_pi_cex(prob.n_pi, hit_pi));
               out.status = "SAT_SWEEP";
               return out;
             }
-            record_pi_cex(res.pi_bits);
+            cex_state.record(waig, res.pi_bits);
           }
         }
       }
@@ -457,9 +276,8 @@ SweepPassOutput run_sweep_pass(
 
     if (do_fraig && !g_frozen && !merged) {
       uint32_t t_pol = 0;
-      const SigKey key = norm_key(t_w, t_pol);
+      const SigKey key = sim_tbl.norm_key(t_w, t_pol);
       auto& bucket = sig_map[key];
-      const uint64_t t_cex = cex_val(t_w);
 
       for (uint32_t cand_norm : bucket) {
         if (merged) break;
@@ -471,7 +289,10 @@ SweepPassOutput run_sweep_pass(
         if (!waig_frozen.empty() && waig_frozen[r_w >> 1]) {
           continue;
         }
-        if (cex_mask != 0ULL && t_cex != cex_val(r_w)) {
+        if (!sim_tbl.extra_words_match(t_w, r_w)) {
+          continue;
+        }
+        if (cex_state.mismatch(t_w, r_w)) {
           continue;
         }
         const bool fast_probe =
@@ -499,13 +320,13 @@ SweepPassOutput run_sweep_pass(
           break;
         }
         if (res.status == SatStatus::Sat && res.has_cex) {
-          if (verify_cex_on_orig(prob, res.pi_bits)) {
+          if (orig_cex_batch.push_and_maybe_verify(prob, res.pi_bits, hit_pi)) {
             writer.clear();
-            writer.add_cex_pi(pack_pi_cex(prob.n_pi, res.pi_bits));
+            writer.add_cex_pi(pack_pi_cex(prob.n_pi, hit_pi));
             out.status = "SAT_SWEEP";
             return out;
           }
-          record_pi_cex(res.pi_bits);
+          cex_state.record(waig, res.pi_bits);
         } else if (res.status == SatStatus::Unknown) {
           ++pass_unknown_sat;
           ++total_unknown_sat;
@@ -563,7 +384,7 @@ SweepPassOutput run_sweep_pass(
               }
               if (do_fraig) {
                 uint32_t rp = 0;
-                const SigKey rk = norm_key(rt_w, rp);
+                const SigKey rk = sim_tbl.norm_key(rt_w, rp);
                 auto& rbucket = sig_map[rk];
                 const uint32_t entry = rt_w ^ rp;
                 rbucket.erase(std::remove(rbucket.begin(), rbucket.end(), entry), rbucket.end());
@@ -619,63 +440,33 @@ SweepPassOutput run_sweep_pass(
     }
   }
 
+  if (orig_cex_batch.flush(prob, hit_pi)) {
+    writer.clear();
+    writer.add_cex_pi(pack_pi_cex(prob.n_pi, hit_pi));
+    out.status = "SAT_SWEEP";
+    return out;
+  }
+
   if (cur < orig_len) {
     writer.add_strash(orig_len);
     cur = orig_len;
   }
 
   if (do_fraig) {
-    // With `--art-cut`, cap per-output SAT probing in both Pass 1 and Pass 2
-    // so uncovered/remaining arithmetic outputs do not stall on `out_budget=200K`.
-    const uint64_t per_out_budget =
+    OutDischargeOpts dopts;
+    dopts.jobs = cfg.jobs;
+    dopts.sim_max_cut = 0u;
+    dopts.sat_flags = 0u;
+    dopts.cut_limit = cfg.cut_limit;
+    dopts.out_budget =
         cfg.art_cut ? std::min<uint64_t>(cfg.out_budget, 2000ULL) : cfg.out_budget;
-    uint32_t out_unknown_cnt = 0u;
-    for (uint32_t idx = 0u; idx < prob.n_out; ++idx) {
-      const auto [ol, or_] = prob.outs[idx];
-      const uint32_t nl = subst[ol >> 1] ^ (ol & 1u);
-      const uint32_t nr = subst[or_ >> 1] ^ (or_ & 1u);
-      if (nl == nr) continue;
-      if (is_pass1 && cfg.art_cut && total_unknown_sat >= 8u &&
-          out_unknown_cnt >= 4u) {
-        out.unresolved_pos.push_back(idx);
-        continue;
-      }
-      auto res = verify_equiv_sat(waig, scratch, nl, nr,
-                                  cfg.cut_limit, per_out_budget, !cfg.art_cut);
-      if (res.status == SatStatus::Unknown && cfg.art_cut) {
-        std::vector<uint32_t> full_cone;
-        bool hit_lim = false;
-        scratch.extract(waig, nl, nr, /*stop_shared=*/false, 4096u, full_cone, hit_lim);
-        if (!hit_lim) {
-          res = solve_cone_with_core(waig, scratch, full_cone, nl, nr, false,
-                                     std::min<uint64_t>(per_out_budget, 1000ULL));
-        }
-      }
-      if (res.status == SatStatus::Sat && res.has_cex) {
-        if (verify_cex_on_orig(prob, res.pi_bits)) {
-          writer.clear();
-          writer.add_cex_pi(pack_pi_cex(prob.n_pi, res.pi_bits));
-          out.status = "SAT_OUTPUT";
-          return out;
-        }
-      } else if (res.status == SatStatus::Unsat) {
-        if ((ol >> 1) > prob.n_pi) {
-          const uint32_t tgt = ol >> 1;
-          const uint32_t rw = nr ^ (ol & 1u);
-          writer.add_equiv_sat(tgt, rw, 0u, res.cone);
-          subst[tgt] = rw;
-          ++out.merges;
-        } else if ((or_ >> 1) > prob.n_pi) {
-          const uint32_t tgt = or_ >> 1;
-          const uint32_t rw = nl ^ (or_ & 1u);
-          writer.add_equiv_sat(tgt, rw, 0u, res.cone);
-          subst[tgt] = rw;
-          ++out.merges;
-        }
-      } else {
-        ++out_unknown_cnt;
-        out.unresolved_pos.push_back(idx);
-      }
+    dopts.allow_full_coi_fallback = !cfg.art_cut;
+    dopts.art_small_full_fallback = cfg.art_cut;
+    dopts.early_stop_art_unknown = (is_pass1 && cfg.art_cut);
+    dopts.total_unknown_sat = total_unknown_sat;
+    if (discharge_outputs(prob, waig, scratch, sim_scratch, subst, writer,
+                          out.merges, dopts, &out.unresolved_pos, out.status)) {
+      return out;
     }
   }
 
@@ -749,6 +540,7 @@ SweepPassOutput run_hybrid_sweeper(const CecProb& prob, const HybridConfig& cfg,
   ArtDetectConfig art_cfg = cfg.art_cfg;
   art_cfg.pre_art_merge_budget = cfg.merge_budget;
   art_cfg.pre_art_cut_limit = cfg.cut_limit;
+  art_cfg.jobs = cfg.jobs;
   std::vector<ArtBundleCandidate> bundles = detect_art_word_bundles(
       prob, out.unresolved_pos, out.unknown_pairs, out.merges_list,
       art_cfg, &orig_sim, cfg.sim_words, out.strashes_list);
@@ -770,36 +562,25 @@ SweepPassOutput run_hybrid_sweeper(const CecProb& prob, const HybridConfig& cfg,
       }
     }
     if (has_internal_bundle) {
-      std::vector<uint8_t> vis_po(prob.orig_len(), 0u);
-      std::vector<uint32_t> stk_po;
+      std::vector<uint8_t> reaches_int(prob.orig_len(), 0u);
+      for (uint32_t g = prob.n_pi + 1u; g < prob.orig_len(); ++g) {
+        if (int_tgt_mark[g]) {
+          reaches_int[g] = 1u;
+        } else {
+          const auto [l0, l1] = prob.gates[g - (prob.n_pi + 1u)];
+          if (reaches_int[l0 >> 1] || reaches_int[l1 >> 1]) {
+            reaches_int[g] = 1u;
+          }
+        }
+      }
       for (uint32_t idx : out.unresolved_pos) {
         if (idx >= cov_po.size() || cov_po[idx]) continue;
-        std::fill(vis_po.begin(), vis_po.end(), 0u);
-        stk_po.clear();
-        for (uint32_t r : {prob.outs[idx].first >> 1, prob.outs[idx].second >> 1}) {
-          if (r > prob.n_pi && r < prob.orig_len() && !vis_po[r]) {
-            vis_po[r] = 1u;
-            stk_po.push_back(r);
-          }
+        const uint32_t nl = prob.outs[idx].first >> 1;
+        const uint32_t nr = prob.outs[idx].second >> 1;
+        if ((nl < reaches_int.size() && reaches_int[nl]) ||
+            (nr < reaches_int.size() && reaches_int[nr])) {
+          cov_po[idx] = 1u;
         }
-        bool hits_int = false;
-        while (!stk_po.empty() && !hits_int) {
-          const uint32_t nd = stk_po.back();
-          stk_po.pop_back();
-          if (int_tgt_mark[nd]) {
-            hits_int = true;
-            break;
-          }
-          if (nd <= prob.n_pi) continue;
-          const auto [l0, l1] = prob.gates[nd - (prob.n_pi + 1u)];
-          for (uint32_t ch : {l0 >> 1, l1 >> 1}) {
-            if (ch > prob.n_pi && !vis_po[ch]) {
-              vis_po[ch] = 1u;
-              stk_po.push_back(ch);
-            }
-          }
-        }
-        if (hits_int) cov_po[idx] = 1u;
       }
     }
     std::vector<uint32_t> rem_unres;
@@ -847,7 +628,7 @@ void print_usage() {
             << "[--re-strash | --no-re-strash] "
             << "[--art-timeout-ms N] [--art-deadline-ms N] "
             << "[--arisca-max-terms N] [--arisca-promo-ms MS] "
-            << "[--arisca-promo-max-terms N] [-q|--quiet]\n";
+            << "[--arisca-promo-max-terms N] [-j|--jobs N] [-q|--quiet]\n";
 }
 
 bool parse_u64_arg(const char* s, uint64_t& out) {
@@ -947,6 +728,13 @@ int main(int argc, char** argv) {
         std::cerr << "cec_hyb_gen: invalid --out-budget\n";
         return 2;
       }
+    } else if ((arg == "-j" || arg == "--jobs") && i + 1 < argc) {
+      uint64_t jv = 0;
+      if (!parse_u64_arg(argv[++i], jv) || jv == 0 || jv > 128ULL) {
+        std::cerr << "cec_hyb_gen: -j/--jobs expects integer in [1, 128]\n";
+        return 2;
+      }
+      cfg.jobs = static_cast<uint32_t>(jv);
     } else if (!arg.empty() && arg[0] == '-') {
       std::cerr << "cec_hyb_gen: unknown option " << arg << "\n";
       print_usage();

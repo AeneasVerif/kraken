@@ -15,6 +15,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Learn.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Learn.InvHelpers
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Helpers for `kissat_learn_clause` (`Proofs.Learn.LearnClauseHelpers`)
@@ -39,6 +40,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Learn
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. `LearnClauseLengthsOk` Projections & Preservation -/
 
@@ -1366,7 +1368,7 @@ public theorem lc_nat_lt31_bv32_msb0 {n : BitVec 64} (hn : n.toNat < 2 ^ 31 - 1)
     v.toNat = n.toNat ∧ v ≠ 0xFFFFFFFF#32 ∧ (v &&& 0x80000000#32) = 0#32 := by
   have hto : (n.setWidth 32).toNat = n.toNat := by
     rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
-  refine ⟨hto, bv32_lit_neq_ff (by omega), (bv32_lit_lo31_props (by omega)).2.2⟩
+  refine ⟨hto, bv32_lit_neq_ff (by omega), (bv32_lit_lo31_msb0 (by omega)).2.2⟩
 
 /-! ## 5. Shared Post-BT State Packages (`LcAddClPre`, `LcNrSpec`) -/
 

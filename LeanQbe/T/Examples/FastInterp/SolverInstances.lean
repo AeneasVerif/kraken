@@ -79,10 +79,6 @@ open LeanQbe.T.Examples.Bitblast.Spec.Driver
 open LeanQbe.T.Examples.Bitblast.Proofs.AriscaNative
 open LeanQbe.T.Examples.Bitblast.Proofs.FullNvKb
 
-private theorem u64_eq_of_bv64 {x : UInt64} {y : BitVec 64} (h : x.toBitVec = y) :
-    x = UInt64.ofBitVec y :=
-  congrArg UInt64.ofBitVec h
-
 /-! ## 1. LratBytes (`lratBytesModule`) -/
 
 /-- Canonical entry `Fn` of `lratBytesModule`. -/
@@ -636,5 +632,264 @@ public theorem cecHybFi_runFastInterpRc_eq_detOutcome (pkg : AriscaWasmGuestPkg)
     ((cecHybFiClosedModOf_externs pkg.topoMod cecHybPlanLinkedMod).trans pkg.externs_nil)
     (cecHybFiClosedModOf_entry_mem pkg.topoMod cecHybPlanLinkedMod)
     (cecHybFi_spec6At pkg hDisjK hDisjCec hFreshGuest) hc bs1 bs2 n trivial hFit
+
+/-! ## 8. Unified `Pack64` Solver Soundness & `detOutcome` Corollaries -/
+
+/-- `Pack64` exact functional correctness on `lratBytesModule`. -/
+public theorem lratBytes_runFastInterpPackedRc_exact {P : Prog}
+    (hc : FastInterp.compile lratBytesModule = .ok P)
+    (pp : PackedProg := (lratBytes_verified6 hc).pack64)
+    (cnf prf : ByteArray) (n : Nat) (hFit : cnf.size + prf.size + n < USize.size) :
+    runFastInterpPackedRc (lratBytes_verified6 hc) pp cnf prf n trivial hFit =
+      if runLratCheckBytes cnf.data.toList prf.data.toList n then 1 else 0 := by
+  have heq := runFastInterpPackedRc_eq (lratBytes_verified6 hc) pp cnf prf n trivial hFit
+  rw [heq]
+  exact lratBytes_runFastInterpRc_exact hc cnf prf n hFit
+
+/-- `Pack64` return-code agreement with `detOutcome` on `lratBytesModule`. -/
+public theorem lratBytes_runFastInterpPackedRc_eq_detOutcome {P : Prog}
+    (hc : FastInterp.compile lratBytesModule = .ok P)
+    (pp : PackedProg := (lratBytes_verified6 hc).pack64)
+    (cnf prf : ByteArray) (n : Nat) (hFit : cnf.size + prf.size + n < USize.size) :
+    (runFastInterpPackedRc (lratBytes_verified6 hc) pp cnf prf n trivial hFit).toBitVec =
+      (detOutcome lratBytesModule lratCheckBytesFn (canonArgs cnf.size prf.size n)
+        ((cnf.data.toList ++ prf.data.toList ++ List.replicate n 0).At 0#64)).1.1 := by
+  have heq := runFastInterpPackedRc_eq (lratBytes_verified6 hc) pp cnf prf n trivial hFit
+  rw [heq]
+  exact lratBytes_runFastInterpRc_eq_detOutcome hc cnf prf n hFit
+
+/-- `Pack64` soundness on `ariscaFiMod`. -/
+public theorem ariscaFi_runFastInterpPackedRc_sound {P : Prog}
+    (hc : FastInterp.compile ariscaFiMod = .ok P)
+    (pp : PackedProg := (ariscaFi_verified6 hc).pack64)
+    (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
+    let rc := runFastInterpPackedRc (ariscaFi_verified6 hc) pp bs1 bs2 n trivial hFit
+    (rc = 0 ∨ rc = 20) ∧
+    (rc = 20 → ∃ g : Arisca.Aig,
+      parseAig (toNatBytes (FiHdr.payload bs1.data.toList)) = some g ∧
+      ariscaCircuitProp (BitVec.ofNat 32 (wordAt bs2.data.toList 2)) g) := by
+  dsimp only
+  have heq := runFastInterpPackedRc_eq (ariscaFi_verified6 hc) pp bs1 bs2 n trivial hFit
+  rw [heq]
+  exact ariscaFi_runFastInterpRc_sound hc bs1 bs2 n hFit
+
+/-- `Pack64` return-code agreement with `detOutcome` on `ariscaFiMod`. -/
+public theorem ariscaFi_runFastInterpPackedRc_eq_detOutcome {P : Prog}
+    (hc : FastInterp.compile ariscaFiMod = .ok P)
+    (pp : PackedProg := (ariscaFi_verified6 hc).pack64)
+    (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
+    (runFastInterpPackedRc (ariscaFi_verified6 hc) pp bs1 bs2 n trivial hFit).toBitVec =
+      (detOutcome ariscaFiMod arisca_check_fi (canonArgs bs1.size bs2.size n)
+        ((bs1.data.toList ++ bs2.data.toList ++ List.replicate n 0).At 0#64)).1.1 := by
+  have heq := runFastInterpPackedRc_eq (ariscaFi_verified6 hc) pp bs1 bs2 n trivial hFit
+  rw [heq]
+  exact ariscaFi_runFastInterpRc_eq_detOutcome hc bs1 bs2 n hFit
+
+/-- `Pack64` soundness on `cecFiModOf cecPlanLinkedMod`. -/
+public theorem cecFi_runFastInterpPackedRc_sound {P : Prog}
+    (hc : FastInterp.compile (cecFiModOf cecPlanLinkedMod) = .ok P)
+    (pp : PackedProg := (cecFi_verified6 hc).pack64)
+    (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
+    let rc := runFastInterpPackedRc (cecFi_verified6 hc) pp bs1 bs2 n trivial hFit
+    (rc = 20 ∨ rc = 10 ∨ rc = 0) ∧
+    (rc = 20 → ∃ p : CecProb,
+      parseCecProb (FiHdr.payload bs1.data.toList) = some p ∧ MiterEquiv p.toMiter) ∧
+    (rc = 10 → ∃ p : CecProb,
+      parseCecProb (FiHdr.payload bs1.data.toList) = some p ∧ MiterNonEquiv p.toMiter) := by
+  dsimp only
+  have heq := runFastInterpPackedRc_eq (cecFi_verified6 hc) pp bs1 bs2 n trivial hFit
+  rw [heq]
+  exact cecFi_runFastInterpRc_sound hc bs1 bs2 n hFit
+
+/-- `Pack64` return-code agreement with `detOutcome` on `cecFiModOf cecPlanLinkedMod`. -/
+public theorem cecFi_runFastInterpPackedRc_eq_detOutcome {P : Prog}
+    (hc : FastInterp.compile (cecFiModOf cecPlanLinkedMod) = .ok P)
+    (pp : PackedProg := (cecFi_verified6 hc).pack64)
+    (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
+    (runFastInterpPackedRc (cecFi_verified6 hc) pp bs1 bs2 n trivial hFit).toBitVec =
+      (detOutcome (cecFiModOf cecPlanLinkedMod) cec_check_fi
+        (canonArgs bs1.size bs2.size n)
+        ((bs1.data.toList ++ bs2.data.toList ++ List.replicate n 0).At 0#64)).1.1 := by
+  have heq := runFastInterpPackedRc_eq (cecFi_verified6 hc) pp bs1 bs2 n trivial hFit
+  rw [heq]
+  exact cecFi_runFastInterpRc_eq_detOutcome hc bs1 bs2 n hFit
+
+/-- `Pack64` soundness on `cecFdFiModOf cecFdMod`. -/
+public theorem cecFdFi_runFastInterpPackedRc_sound {P : Prog}
+    (hc : FastInterp.compile (cecFdFiModOf cecFdMod) = .ok P)
+    (pp : PackedProg := (cecFdFi_verified6 hc).pack64)
+    (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
+    let rc := runFastInterpPackedRc (cecFdFi_verified6 hc) pp bs1 bs2 n trivial hFit
+    (rc = 20 ∨ rc = 10 ∨ rc = 0) ∧
+    (rc = 20 → ∃ a0 a1 rmBs,
+      parseFdPairPack (FiHdr.payload bs1.data.toList) = some (a0, a1, rmBs) ∧
+      FdStepEquiv a0 a1 rmBs) ∧
+    (rc = 10 → ∃ a0 a1 rmBs,
+      parseFdPairPack (FiHdr.payload bs1.data.toList) = some (a0, a1, rmBs) ∧
+      FdStepSat a0 a1 rmBs) := by
+  dsimp only
+  have heq := runFastInterpPackedRc_eq (cecFdFi_verified6 hc) pp bs1 bs2 n trivial hFit
+  rw [heq]
+  exact cecFdFi_runFastInterpRc_sound hc bs1 bs2 n hFit
+
+/-- `Pack64` return-code agreement with `detOutcome` on `cecFdFiModOf cecFdMod`. -/
+public theorem cecFdFi_runFastInterpPackedRc_eq_detOutcome {P : Prog}
+    (hc : FastInterp.compile (cecFdFiModOf cecFdMod) = .ok P)
+    (pp : PackedProg := (cecFdFi_verified6 hc).pack64)
+    (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
+    (runFastInterpPackedRc (cecFdFi_verified6 hc) pp bs1 bs2 n trivial hFit).toBitVec =
+      (detOutcome (cecFdFiModOf cecFdMod) cec_fd_check_fi
+        (canonArgs bs1.size bs2.size n)
+        ((bs1.data.toList ++ bs2.data.toList ++ List.replicate n 0).At 0#64)).1.1 := by
+  have heq := runFastInterpPackedRc_eq (cecFdFi_verified6 hc) pp bs1 bs2 n trivial hFit
+  rw [heq]
+  exact cecFdFi_runFastInterpRc_eq_detOutcome hc bs1 bs2 n hFit
+
+/-- `Pack64` UNSAT soundness on `kissatFiModOf P`. -/
+public theorem kissatFi_runFastInterpPackedRc_unsat (P : KissatUnsatPkg)
+    (hEntry : P.entryFn = "kissat_solve_bytes") (hExt : P.mod.externs = [])
+    (hEx : P.mod.exits = []) (hFresh : "kissat_solve_fi" ∉ P.mod.names)
+    {prog : Prog} (hc : FastInterp.compile (kissatFiModOf P) = .ok prog)
+    (pp : PackedProg := (kissatFi_verified6 P hEntry hExt hEx hFresh hc).pack64)
+    (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
+    let rc := runFastInterpPackedRc (kissatFi_verified6 P hEntry hExt hEx hFresh hc) pp
+      bs1 bs2 n trivial hFit
+    (rc = 0 ∨ rc = 10 ∨ rc = 20) ∧
+    (rc = 20 → ∃ cnf, parseDimacs (FiHdr.payload bs1.data.toList) = some cnf ∧ cnf.Unsat) := by
+  dsimp only
+  have heq := runFastInterpPackedRc_eq (kissatFi_verified6 P hEntry hExt hEx hFresh hc) pp
+    bs1 bs2 n trivial hFit
+  rw [heq]
+  exact kissatFi_runFastInterpRc_unsat P hEntry hExt hEx hFresh hc bs1 bs2 n hFit
+
+/-- `Pack64` return-code agreement with `detOutcome` on `kissatFiModOf P`. -/
+public theorem kissatFi_runFastInterpPackedRc_eq_detOutcome (P : KissatUnsatPkg)
+    (hEntry : P.entryFn = "kissat_solve_bytes") (hExt : P.mod.externs = [])
+    (hEx : P.mod.exits = []) (hFresh : "kissat_solve_fi" ∉ P.mod.names)
+    {prog : Prog} (hc : FastInterp.compile (kissatFiModOf P) = .ok prog)
+    (pp : PackedProg := (kissatFi_verified6 P hEntry hExt hEx hFresh hc).pack64)
+    (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
+    (runFastInterpPackedRc (kissatFi_verified6 P hEntry hExt hEx hFresh hc) pp
+      bs1 bs2 n trivial hFit).toBitVec =
+      (detOutcome (kissatFiModOf P) kissat_solve_fi
+        (canonArgs bs1.size bs2.size n)
+        ((bs1.data.toList ++ bs2.data.toList ++ List.replicate n 0).At 0#64)).1.1 := by
+  have heq := runFastInterpPackedRc_eq (kissatFi_verified6 P hEntry hExt hEx hFresh hc) pp
+    bs1 bs2 n trivial hFit
+  rw [heq]
+  exact kissatFi_runFastInterpRc_eq_detOutcome P hEntry hExt hEx hFresh hc bs1 bs2 n hFit
+
+/-- `Pack64` dual SAT+UNSAT soundness on `kissatFiMod`. -/
+public theorem kissatFiDual_full_runFastInterpPackedRc_sound {prog : Prog}
+    (hc : FastInterp.compile kissatFiMod = .ok prog)
+    (pp : PackedProg := (kissatFiDual_full_verified6 hc).pack64)
+    (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
+    let rc := runFastInterpPackedRc (kissatFiDual_full_verified6 hc) pp bs1 bs2 n trivial hFit
+    (rc = 0 ∨ rc = 10 ∨ rc = 20) ∧
+    (rc = 20 → ∃ cnf, parseDimacs (FiHdr.payload bs1.data.toList) = some cnf ∧ cnf.Unsat) ∧
+    (rc = 10 → ∃ cnf α, parseDimacs (FiHdr.payload bs1.data.toList) = some cnf ∧ cnf.Sat α) := by
+  dsimp only
+  have heq := runFastInterpPackedRc_eq (kissatFiDual_full_verified6 hc) pp bs1 bs2 n trivial hFit
+  rw [heq]
+  exact kissatFiDual_full_runFastInterpRc_sound hc bs1 bs2 n hFit
+
+/-- `Pack64` UNSAT soundness on `bvFiModOf (kbPlanLinkedMod kissatUnsatPkg)`. -/
+public theorem bvFi_runFastInterpPackedRc_unsat {P : Prog}
+    (hc : FastInterp.compile (bvFiModOf (kbPlanLinkedMod kissatUnsatPkg)) = .ok P)
+    (pp : PackedProg := (bvFi_verified6 hc).pack64)
+    (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size)
+    (h20 : runFastInterpPackedRc (bvFi_verified6 hc) pp bs1 bs2 n trivial hFit = 20) :
+    ∀ prog : BVLogicalExpr,
+      BVProg.parse (FiHdr.payload bs1.data.toList) = some prog → prog.Unsat := by
+  have heq := runFastInterpPackedRc_eq (bvFi_verified6 hc) pp bs1 bs2 n trivial hFit
+  rw [heq] at h20
+  exact bvFi_runFastInterpRc_unsat hc bs1 bs2 n hFit h20
+
+/-- `Pack64` return-code agreement with `detOutcome` on
+`bvFiModOf (kbPlanLinkedMod kissatUnsatPkg)`. -/
+public theorem bvFi_runFastInterpPackedRc_eq_detOutcome {P : Prog}
+    (hc : FastInterp.compile (bvFiModOf (kbPlanLinkedMod kissatUnsatPkg)) = .ok P)
+    (pp : PackedProg := (bvFi_verified6 hc).pack64)
+    (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
+    (runFastInterpPackedRc (bvFi_verified6 hc) pp bs1 bs2 n trivial hFit).toBitVec =
+      (detOutcome (bvFiModOf (kbPlanLinkedMod kissatUnsatPkg)) bv_solve_fi
+        (canonArgs bs1.size bs2.size n)
+        ((bs1.data.toList ++ bs2.data.toList ++ List.replicate n 0).At 0#64)).1.1 := by
+  have heq := runFastInterpPackedRc_eq (bvFi_verified6 hc) pp bs1 bs2 n trivial hFit
+  rw [heq]
+  exact bvFi_runFastInterpRc_eq_detOutcome hc bs1 bs2 n hFit
+
+/-- `Pack64` UNSAT soundness on `bvAriscaFiModOf (baClosedMod pkg)`. -/
+public theorem bvAriscaFi_runFastInterpPackedRc_unsat (pkg : AriscaWasmGuestPkg)
+    (hFreshGuest : "bv_arisca_solve_fi" ∉ pkg.topoMod.names)
+    {P : Prog} (hc : FastInterp.compile (bvAriscaFiModOf (baClosedMod pkg)) = .ok P)
+    (pp : PackedProg := (bvAriscaFi_verified6 pkg hFreshGuest hc).pack64)
+    (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size)
+    (h20 : runFastInterpPackedRc (bvAriscaFi_verified6 pkg hFreshGuest hc) pp
+      bs1 bs2 n trivial hFit = 20) :
+    ∀ prog : BVLogicalExpr,
+      BVProg.parse (FiHdr.payload bs1.data.toList) = some prog → prog.Unsat := by
+  have heq := runFastInterpPackedRc_eq (bvAriscaFi_verified6 pkg hFreshGuest hc) pp
+    bs1 bs2 n trivial hFit
+  rw [heq] at h20
+  exact bvAriscaFi_runFastInterpRc_unsat pkg hFreshGuest hc bs1 bs2 n hFit h20
+
+/-- `Pack64` return-code agreement with `detOutcome` on `bvAriscaFiModOf (baClosedMod pkg)`. -/
+public theorem bvAriscaFi_runFastInterpPackedRc_eq_detOutcome (pkg : AriscaWasmGuestPkg)
+    (hFreshGuest : "bv_arisca_solve_fi" ∉ pkg.topoMod.names)
+    {P : Prog} (hc : FastInterp.compile (bvAriscaFiModOf (baClosedMod pkg)) = .ok P)
+    (pp : PackedProg := (bvAriscaFi_verified6 pkg hFreshGuest hc).pack64)
+    (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
+    (runFastInterpPackedRc (bvAriscaFi_verified6 pkg hFreshGuest hc) pp
+      bs1 bs2 n trivial hFit).toBitVec =
+      (detOutcome (bvAriscaFiModOf (baClosedMod pkg)) bv_arisca_solve_fi
+        (canonArgs bs1.size bs2.size n)
+        ((bs1.data.toList ++ bs2.data.toList ++ List.replicate n 0).At 0#64)).1.1 := by
+  have heq := runFastInterpPackedRc_eq (bvAriscaFi_verified6 pkg hFreshGuest hc) pp
+    bs1 bs2 n trivial hFit
+  rw [heq]
+  exact bvAriscaFi_runFastInterpRc_eq_detOutcome pkg hFreshGuest hc bs1 bs2 n hFit
+
+/-- `Pack64` soundness on `cecHybFiClosedModOf pkg.topoMod cecHybPlanLinkedMod`. -/
+public theorem cecHybFi_runFastInterpPackedRc_sound (pkg : AriscaWasmGuestPkg)
+    (hDisjK : ∀ nm ∈ fullSpecs.map SpecEntry.name, nm ∉ pkg.topoMod.names)
+    (hDisjCec : ∀ nm ∈ cecHybModule.fns.map Fn.name, nm ∉ pkg.topoMod.names)
+    (hFreshGuest : "cec_hyb_check_fi" ∉ pkg.topoMod.names)
+    {P : Prog} (hc : FastInterp.compile (cecHybFiClosedModOf pkg.topoMod cecHybPlanLinkedMod) =
+      .ok P)
+    (pp : PackedProg := (cecHybFi_verified6 pkg hDisjK hDisjCec hFreshGuest hc).pack64)
+    (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
+    let rc := runFastInterpPackedRc (cecHybFi_verified6 pkg hDisjK hDisjCec hFreshGuest hc) pp
+      bs1 bs2 n trivial hFit
+    (rc = 20 ∨ rc = 10 ∨ rc = 0) ∧
+    (rc = 20 → ∃ p : CecProb,
+      parseCecProb (FiHdr.payload bs1.data.toList) = some p ∧ MiterEquiv p.toMiter) ∧
+    (rc = 10 → ∃ p : CecProb,
+      parseCecProb (FiHdr.payload bs1.data.toList) = some p ∧ MiterNonEquiv p.toMiter) := by
+  dsimp only
+  have heq := runFastInterpPackedRc_eq
+    (cecHybFi_verified6 pkg hDisjK hDisjCec hFreshGuest hc) pp bs1 bs2 n trivial hFit
+  rw [heq]
+  exact cecHybFi_runFastInterpRc_sound pkg hDisjK hDisjCec hFreshGuest hc bs1 bs2 n hFit
+
+/-- `Pack64` return-code agreement with `detOutcome` on
+`cecHybFiClosedModOf pkg.topoMod cecHybPlanLinkedMod`. -/
+public theorem cecHybFi_runFastInterpPackedRc_eq_detOutcome (pkg : AriscaWasmGuestPkg)
+    (hDisjK : ∀ nm ∈ fullSpecs.map SpecEntry.name, nm ∉ pkg.topoMod.names)
+    (hDisjCec : ∀ nm ∈ cecHybModule.fns.map Fn.name, nm ∉ pkg.topoMod.names)
+    (hFreshGuest : "cec_hyb_check_fi" ∉ pkg.topoMod.names)
+    {P : Prog} (hc : FastInterp.compile (cecHybFiClosedModOf pkg.topoMod cecHybPlanLinkedMod) =
+      .ok P)
+    (pp : PackedProg := (cecHybFi_verified6 pkg hDisjK hDisjCec hFreshGuest hc).pack64)
+    (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
+    (runFastInterpPackedRc (cecHybFi_verified6 pkg hDisjK hDisjCec hFreshGuest hc) pp
+      bs1 bs2 n trivial hFit).toBitVec =
+      (detOutcome (cecHybFiClosedModOf pkg.topoMod cecHybPlanLinkedMod) cec_hyb_check_fi
+        (canonArgs bs1.size bs2.size n)
+        ((bs1.data.toList ++ bs2.data.toList ++ List.replicate n 0).At 0#64)).1.1 := by
+  have heq := runFastInterpPackedRc_eq
+    (cecHybFi_verified6 pkg hDisjK hDisjCec hFreshGuest hc) pp bs1 bs2 n trivial hFit
+  rw [heq]
+  exact cecHybFi_runFastInterpRc_eq_detOutcome pkg hDisjK hDisjCec hFreshGuest hc bs1 bs2 n hFit
 
 end LeanQbe.T.Examples.FastInterp

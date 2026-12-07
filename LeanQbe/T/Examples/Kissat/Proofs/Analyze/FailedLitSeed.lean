@@ -5,11 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Analyze.FailedLitPost
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc Conflict-Seeding Helpers for `kissat_analyze_failed_literal` (`FailedLitSeed.lean`)
@@ -28,6 +26,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Learn
 open LeanQbe.T.Examples.Kissat.Spec.Analyze
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 3. Conflict-Seeding Phase (`flSeedBinExpr`/`flSeedLargeExpr`) -/
 
@@ -343,7 +342,7 @@ public theorem fl_seed_bin_wp {Γ Q X}
                                 have hmcl_mod4 : (ha.min_clr_len * 4#64).toNat % 4 = 0 :=
                                   fl_bv64_mul4_mod4 (by omega)
                                 have hmcl_idx : (ha.min_clr_len * 4#64).toNat / 4 =
-                                    ha.min_clr_len.toNat := bv64_mul4_div4 (by omega)
+                                    ha.min_clr_len.toNat := bv64_mul4_div4_mul (by omega)
                                 dsimp only
                                 sym =>
                                   fsteps_nogrp
@@ -437,7 +436,7 @@ public theorem fl_seed_bin_wp {Γ Q X}
                             have hmcl_mod4 : (h0.min_clr_len * 4#64).toNat % 4 = 0 :=
                               fl_bv64_mul4_mod4 (by omega)
                             have hmcl_idx : (h0.min_clr_len * 4#64).toNat / 4 =
-                                h0.min_clr_len.toNat := bv64_mul4_div4 (by omega)
+                                h0.min_clr_len.toNat := bv64_mul4_div4_mul (by omega)
                             dsimp only
                             sym =>
                               fsteps_nogrp
@@ -610,7 +609,7 @@ public theorem fl_seed_large_wp {Γ Q X}
     have hcr2_mod4 : ((cr32.setWidth 64 + 2#64) * 4#64).toNat % 4 = 0 :=
       fl_bv64_mul4_mod4 (by rw [hcr2_to]; omega)
     have hcr2_div4 : ((cr32.setWidth 64 + 2#64) * 4#64).toNat / 4 =
-        (cr32.setWidth 64 + 2#64).toNat := bv64_mul4_div4 (by omega)
+        (cr32.setWidth 64 + 2#64).toNat := bv64_mul4_div4_mul (by omega)
     let csz := vs.arena[(cr32.setWidth 64 + 2#64).toNat]'hcr2_lt
     have hcsz_le : h.confl_ref.toNat + 3 + csz.toNat ≤ h.arena_len.toNat := by
       dsimp only [csz]; rw [hcsz_eq]; have := hwf.2.2.1; have := hwf.2.2.2.1; omega
@@ -748,7 +747,7 @@ public theorem fl_seed_large_wp {Γ Q X}
                               3#64 + BitVec.setWidth 64 i).toNat =
                               (cr32.setWidth 64 + 3#64 + i.setWidth 64).toNat := by
                             rw [hcr0_eq]
-                          rw [bv64_mul4_div4 (by rw [h1]; omega), h1]
+                          rw [bv64_mul4_div4_mul (by rw [h1]; omega), h1]
                         have hlv_to : (vsi.arena[((BitVec.setWidth 64 (BitVec.setWidth 32
                             h0.confl_ref) + 3#64 + BitVec.setWidth 64 i) * 4#64).toNat / 4]'(by
                             rw [ha_div4]; exact hlit_ar) >>> (1 : BitVec 32)).toNat =
@@ -816,7 +815,7 @@ public theorem fl_seed_large_wp {Γ Q X}
                                   have hmcl_mod4 : (hi.min_clr_len * 4#64).toNat % 4 = 0 :=
                                     fl_bv64_mul4_mod4 (by omega)
                                   have hmcl_idx : (hi.min_clr_len * 4#64).toNat / 4 =
-                                      hi.min_clr_len.toNat := bv64_mul4_div4 (by omega)
+                                      hi.min_clr_len.toNat := bv64_mul4_div4_mul (by omega)
                                   refine wp_join_group (ts := [])
                                     (fun () m2 => ∃ hi' vsi', FailedStateOk h hi' vs vsi' cut ∧
                                       (ui + 1).toNat =

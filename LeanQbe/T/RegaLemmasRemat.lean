@@ -1,6 +1,6 @@
 module
 
-public import LeanQbe.T.RegaLemmas3a
+public import LeanQbe.T.RegaW62Lemmas2
 
 /-!
 # Soundness and Label-Cleanliness for `Base + ConstDisp` Rematerialization (`T.RegaLemmasRemat`)

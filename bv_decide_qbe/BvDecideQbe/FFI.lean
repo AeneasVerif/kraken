@@ -1,7 +1,11 @@
 module
 
 public import BvDecideQbe.Config
+import BvDecideQbe.FFIUtil
 import BvDecideQbe.AriscaFFI
+public import BvDecideQbe.CecFFI
+public import BvDecideQbe.CecEncode
+public import BvDecideQbe.CecHints
 public import Lean.Meta.Basic
 public import Lean.Elab.DeclarationRange
 public import Std.Tactic.BVDecide.Bitblast.BVExpr.Basic
@@ -39,6 +43,27 @@ private def bvProgWordsToBytesLEName : Name :=
 
 private def bvProgParseName : Name :=
   `LeanQbe.T.Examples.Bitblast.Ref.BVProg.parse
+
+private def unpackWordsLinearName : Name :=
+  `BvDecideQbe.unpackWordsLinear
+
+private def cecFraigStepName : Name :=
+  `LeanQbe.T.Examples.Cec.FraigStep
+
+private def cecUnsatOfVerifyBvpFraigName : Name :=
+  `LeanQbe.T.Examples.Cec.unsat_of_verifyBvpFraig
+
+private def cecBvpCecAcceptedName : Name :=
+  `LeanQbe.T.Examples.Cec.BvpCecAccepted
+
+private def cecUnsatOfBvpCecAcceptedName : Name :=
+  `LeanQbe.T.Examples.Cec.unsat_of_bvpCecAccepted
+
+private def cecBvpAriscaMiterAcceptedName : Name :=
+  `LeanQbe.T.Examples.Cec.BvpAriscaMiterAccepted
+
+private def cecUnsatOfBvpAriscaMiterAcceptedName : Name :=
+  `LeanQbe.T.Examples.Cec.unsat_of_bvpAriscaMiterAccepted
 
 @[expose] def bvProgU32Bound : Nat := 4294967296
 
@@ -88,8 +113,8 @@ private def bvAlignPad : Nat := 64
 /-- Allocate an unzeroed scratch workspace (lazy page commit).
 `bvSolveBytesCallRaw` zeroes the 3456 B header (`m6HdrTotalBytes`), and verified
 `bv_solve_bytes` / Kissat initialize all live state under `bvSolveBytesSpec`. -/
-@[extern c inline "lean_alloc_sarray(1, (size_t)#1, (size_t)#1)"]
-private opaque allocWorkBuf (n : UInt64) : ByteArray
+private abbrev allocWorkBuf (n : UInt64) : ByteArray :=
+  BvDecideQbe.FFIUtil.allocWorkBuf n.toUSize
 
 /-- Header-free `@[extern c inline]` call to verified-assembler-linked `bv_solve_bytes` with
 64-byte work alignment, CoW exclusivity (`lean_copy_sarray`), pointer alias isolation, and
@@ -304,13 +329,22 @@ def fuelOfMillis (timeoutMs : Nat) : UInt64 :=
 /-- Default Kissat fuel budget (`10` seconds). -/
 def defaultFuel : UInt64 := fuelOfTimeout 10
 
-/-- Unforgeable UNSAT witness produced only when in-process `bv_solve_bytes` returns `20`.
+/-- Unforgeable UNSAT witness produced only by verified in-process checks (`bv_solve_bytes`,
+kernel `verifyBvpFraig`, `cec_check_bytes`, or `T2a` `arisca_check_bytes`).
 Constructor `UnsatWitness.mk` is `private` to `BvDecideQbe.FFI`. -/
 structure UnsatWitness where
   private mk ::
-  words : List Nat
+  wordsArray : Array Nat
+  wordCount : Nat
+  packed : Nat
   addAxiom : (axiomDeclRange? : Option Syntax := none) → MetaM Name
-  addAxiomWithWsExpr : (axiomDeclRange? : Option Syntax := none) → MetaM (Name × Expr)
+  addAxiomWithPacked : (axiomDeclRange? : Option Syntax := none) → MetaM (Name × Expr × Expr)
+  buildUnsatProof? : Option ((reflectedExpr : Expr) →
+    (axiomDeclRange? : Option Syntax) → MetaM (Name × Expr)) := none
+
+/-- Backward-compatible `List Nat` projection of `UnsatWitness.wordsArray`. -/
+def UnsatWitness.words (w : UnsatWitness) : List Nat :=
+  w.wordsArray.toList
 
 /-- Outcome of an in-process verified `bv_solve_bytes` invocation. -/
 inductive VerifiedSolveResult where
@@ -357,11 +391,12 @@ def mkNatListExpr (ws : List Nat) : Expr :=
   let cons := mkApp (mkConst ``List.cons [0]) natTy
   ws.reverse.foldl (fun acc w => mkApp2 cons (mkCachedNatLit w) acc) nil
 
-/-- Build the `Prop` matching `LinkedCert` conclusion word-for-word:
-`∃ e : BVLogicalExpr, BVProg.parse (BVProg.wordsToBytesLE ws) = some e ∧ e.Unsat`. -/
-private def mkBvSolveAxiomType (wsExpr : Expr) : Expr :=
+/-- Build the packed `Prop` matching `LinkedCert` conclusion word-for-word over 2 `Nat` literals:
+`∃ e, BVProg.parse (BVProg.wordsToBytesLE (unpackWordsLinear wc pk)) = some e ∧ e.Unsat`. -/
+private def mkBvSolvePackedAxiomType (wcExpr pkExpr : Expr) : Expr :=
   let bvLogTy := mkConst ``BVLogicalExpr
   let optBvLogTy := mkApp (mkConst ``Option [0]) bvLogTy
+  let wsExpr := mkApp2 (mkConst unpackWordsLinearName) wcExpr pkExpr
   let bytesExpr := mkApp (mkConst bvProgWordsToBytesLEName) wsExpr
   let parsedExpr := mkApp (mkConst bvProgParseName) bytesExpr
   let eqExpr := mkApp3 (mkConst ``Eq [1]) optBvLogTy parsedExpr
@@ -370,12 +405,15 @@ private def mkBvSolveAxiomType (wsExpr : Expr) : Expr :=
   let pred := mkLambda `e .default bvLogTy (mkApp2 (mkConst ``And) eqExpr unsatExpr)
   mkApp2 (mkConst ``Exists [1]) bvLogTy pred
 
-private def getClosedU32NatLit? (e : Expr) : Option Nat :=
+private def getClosedNatLit? (e : Expr) : Option Nat :=
   match e with
-  | .lit (.natVal w) => if w < bvProgU32Bound then some w else none
-  | .app (.app (.app (.const ``OfNat.ofNat _) (.const ``Nat [])) (.lit (.natVal w))) _ =>
-    if w < bvProgU32Bound then some w else none
+  | .lit (.natVal n) => some n
+  | .app (.app (.app (.const ``OfNat.ofNat _) (.const ``Nat [])) (.lit (.natVal n))) _ => some n
   | _ => none
+
+private def getClosedU32NatLit? (e : Expr) : Option Nat := do
+  let w ← getClosedNatLit? e
+  if w < bvProgU32Bound then some w else none
 
 private partial def isClosedU32NatListExpr (e : Expr) : Bool :=
   match e with
@@ -384,9 +422,21 @@ private partial def isClosedU32NatListExpr (e : Expr) : Bool :=
     (getClosedU32NatLit? hd).isSome && isClosedU32NatListExpr tl
   | _ => false
 
+private def isClosedPackedWordsExpr (e : Expr) : Bool :=
+  match e with
+  | .app (.app (.const fn []) wcExpr) pkExpr =>
+    if fn != unpackWordsLinearName then
+      false
+    else
+      match getClosedU32NatLit? wcExpr, getClosedNatLit? pkExpr with
+      | some wc, some pk => Nat.beq (Nat.shiftRight pk (32 * wc)) 0
+      | _, _ => false
+  | _ => false
+
 /-- Structurally validate that `ty` has the exact trusted `bv_solve_bytes` axiom shape:
 `∃ e : BVLogicalExpr, BVProg.parse (BVProg.wordsToBytesLE ws) = some e ∧ e.Unsat`
-with a closed `List Nat` of `< 2^32` literals. Defends axiom audits against prefix spoofing. -/
+with either a packed `(unpackWordsLinear wc pk)` pair of closed `Nat` literals
+(`wc < 2^32`, `pk < 2^(32 * wc)`) or a closed `List Nat` of `< 2^32` literals. -/
 def isValidBvSolveAxiomType (ty : Expr) : Bool :=
   match ty with
   | .app (.app (.const ``Exists [1]) (.const ``BVLogicalExpr []))
@@ -400,9 +450,25 @@ def isValidBvSolveAxiomType (ty : Expr) : Bool :=
           (.app (.const parseNm []) (.app (.const w2bNm []) wsExpr)))
           (.app (.app (.const ``Option.some [0]) (.const ``BVLogicalExpr [])) (.bvar 0)) =>
         parseNm == bvProgParseName && w2bNm == bvProgWordsToBytesLEName &&
-          isClosedU32NatListExpr wsExpr
+          (isClosedPackedWordsExpr wsExpr || isClosedU32NatListExpr wsExpr)
       | _ => false
     | _ => false
+  | _ => false
+
+/-- Structurally validate that `ty` has the exact `_leanqbe.cec_check.ax` observation shape
+`Cec.BvpCecAccepted ws` over a closed `< 2^32` `List Nat`. -/
+def isValidCecCheckAxiomType (ty : Expr) : Bool :=
+  match ty with
+  | .app (.const nm []) wsExpr =>
+    nm == cecBvpCecAcceptedName && isClosedU32NatListExpr wsExpr
+  | _ => false
+
+/-- Structurally validate that `ty` has the exact `T2a` `_leanqbe.arisca_check.ax` observation
+shape `Cec.BvpAriscaMiterAccepted ws` over a closed `< 2^32` `List Nat`. -/
+def isValidAriscaCheckAxiomType (ty : Expr) : Bool :=
+  match ty with
+  | .app (.const nm []) wsExpr =>
+    nm == cecBvpAriscaMiterAcceptedName && isClosedU32NatListExpr wsExpr
   | _ => false
 
 /-- Append one 32-bit `Nat` word in canonical little-endian byte order onto `ba`. -/
@@ -535,10 +601,136 @@ theorem packWordsArrayU32LE_eq_packWordsU32LE (words : Array Nat) :
   simpa using packWordsArrayU32LEGo_eq words 0
     (ByteArray.emptyWithCapacity (words.toList.length * 4))
 
-private def emitBvSolveAxiom (wsExpr : Expr) (axiomDeclRange? : Option Syntax) :
-    MetaM (Name × Expr) := do
-  let axType := mkBvSolveAxiomType wsExpr
+private def emitBvSolvePackedAxiom (wordCount packed : Nat) (axiomDeclRange? : Option Syntax) :
+    MetaM (Name × Expr × Expr) := do
+  let wcExpr := mkRawNatLit wordCount
+  let pkExpr := mkRawNatLit packed
+  let axType := mkBvSolvePackedAxiomType wcExpr pkExpr
   let auxAxiomName ← Lean.mkAuxDeclName `_leanqbe.bv_solve.ax
+  Lean.addDecl <| .axiomDecl {
+    name := auxAxiomName
+    levelParams := []
+    type := axType
+    isUnsafe := false
+  }
+  if let some ref := axiomDeclRange? then
+    Elab.addDeclarationRangesFromSyntax auxAxiomName ref
+  return (auxAxiomName, wcExpr, pkExpr)
+
+private def mkUnsatWitnessArray (words : Array Nat) : UnsatWitness :=
+  let wc := words.size
+  let pk := packU32WordsArray words
+  let commit := fun axiomDeclRange? =>
+    emitBvSolvePackedAxiom wc pk axiomDeclRange?
+  {
+    wordsArray := words
+    wordCount := wc
+    packed := pk
+    addAxiom := fun axiomDeclRange? => return (← commit axiomDeclRange?).1
+    addAxiomWithPacked := commit
+  }
+
+private def mkUnsatWitness (words : List Nat) : UnsatWitness :=
+  mkUnsatWitnessArray words.toArray
+
+private def mkFraigStepsExpr (steps : Array FraigProofStep) : Expr := Id.run do
+  let natTy := mkConst ``Nat []
+  let boolTy := mkConst ``Bool []
+  let trueE := mkConst ``Bool.true []
+  let falseE := mkConst ``Bool.false []
+  let litTy := mkApp2 (mkConst ``Prod [0, 0]) natTy boolTy
+  let litNil := mkApp (mkConst ``List.nil [0]) litTy
+  let litCons := mkApp (mkConst ``List.cons [0]) litTy
+  let clauseTy := mkApp (mkConst ``List [0]) litTy
+  let clNil := mkApp (mkConst ``List.nil [0]) clauseTy
+  let clCons := mkApp (mkConst ``List.cons [0]) clauseTy
+  let mkClauseE := fun (cl : Array (Nat × Bool)) => Id.run do
+    let mut acc := litNil
+    let mut i := cl.size
+    while i > 0 do
+      i := i - 1
+      let (nd, pol) := cl[i]!
+      let le := mkApp4 (mkConst ``Prod.mk [0, 0]) natTy boolTy
+        (mkCachedNatLit nd) (if pol then trueE else falseE)
+      acc := mkApp2 litCons le acc
+    return acc
+  let mkRupLemsE := fun (lems : Array (Array (Nat × Bool))) => Id.run do
+    let mut acc := clNil
+    let mut i := lems.size
+    while i > 0 do
+      i := i - 1
+      acc := mkApp2 clCons (mkClauseE lems[i]!) acc
+    return acc
+  let mkU32E := fun (u : UInt32) => mkApp (mkConst ``UInt32.ofNat []) (mkCachedNatLit u.toNat)
+  let stepTy := mkConst cecFraigStepName []
+  let stepNil := mkApp (mkConst ``List.nil [0]) stepTy
+  let stepCons := mkApp (mkConst ``List.cons [0]) stepTy
+  let mut acc := stepNil
+  let mut k := steps.size
+  while k > 0 do
+    k := k - 1
+    let se := match steps[k]! with
+      | .strash count hints =>
+        mkApp2 (mkConst (cecFraigStepName ++ `strash) [])
+          (mkCachedNatLit count) (mkNatListExprArray hints)
+      | .equivSat target refLit cone =>
+        mkApp3 (mkConst (cecFraigStepName ++ `equivSat) [])
+          (mkCachedNatLit target) (mkU32E refLit) (mkNatListExprArray cone)
+      | .equivRup target refLit cone rupLems =>
+        mkApp4 (mkConst (cecFraigStepName ++ `equivRup) [])
+          (mkCachedNatLit target) (mkU32E refLit)
+          (mkNatListExprArray cone) (mkRupLemsE rupLems)
+      | .outputSat cone =>
+        mkApp (mkConst (cecFraigStepName ++ `outputSat) []) (mkNatListExprArray cone)
+      | .outputRup cone rupLems =>
+        mkApp2 (mkConst (cecFraigStepName ++ `outputRup) [])
+          (mkNatListExprArray cone) (mkRupLemsE rupLems)
+    acc := mkApp2 stepCons se acc
+  return acc
+
+/-- Build a zero-axiom (`<= std3`) `UnsatWitness` closing via kernel `Cec.verifyBvpFraig`. -/
+def mkFraigProofWitness (words : Array Nat) (propFuel : Nat)
+    (steps : Array FraigProofStep) : UnsatWitness :=
+  let buildFn := fun (reflectedExpr : Expr) (_axiomDeclRange? : Option Syntax) => do
+    let wsExpr := mkNatListExprArray words
+    let stepsExpr := mkFraigStepsExpr steps
+    let bvLogTy := mkConst ``BVLogicalExpr []
+    let optBvLogTy := mkApp (mkConst ``Option [0]) bvLogTy
+    let someExpr := mkApp2 (mkConst ``Option.some [0]) bvLogTy reflectedExpr
+    let hparse := mkApp2 (mkConst ``Eq.refl [1]) optBvLogTy someExpr
+    let hver := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool []) (mkConst ``Bool.true [])
+    let unsatPrf := mkApp6 (mkConst cecUnsatOfVerifyBvpFraigName [])
+      (mkCachedNatLit propFuel) wsExpr stepsExpr reflectedExpr hver hparse
+    return (.anonymous, unsatPrf)
+  {
+    wordsArray := words
+    wordCount := words.size
+    packed := 0
+    addAxiom := fun _ => return .anonymous
+    addAxiomWithPacked := fun _ => return (.anonymous, mkRawNatLit words.size, mkRawNatLit 0)
+    buildUnsatProof? := some buildFn
+  }
+
+/-- Wrap an externally kernel-checked UNSAT proof builder (such as `LeanQbe.Attest.runExec`
+over `shippedAriscaWasmUnit`) as an `UnsatWitness`. Never mints any `.axiomDecl` here;
+`buildFn` must return a kernel-valid proof of `reflectedExpr.Unsat`. -/
+def mkAttestedWitness (words : Array Nat)
+    (buildFn : (reflectedExpr : Expr) → (axiomDeclRange? : Option Syntax) →
+      MetaM (Name × Expr)) :
+    UnsatWitness :=
+  {
+    wordsArray := words
+    wordCount := words.size
+    packed := packU32WordsArray words
+    addAxiom := fun _ => return .anonymous
+    addAxiomWithPacked := fun _ => return (.anonymous, mkRawNatLit words.size, mkRawNatLit 0)
+    buildUnsatProof? := some buildFn
+  }
+
+private def emitObservationAxiom (baseName propConstName : Name) (wsExpr : Expr)
+    (axiomDeclRange? : Option Syntax) : MetaM (Name × Expr) := do
+  let axType := mkApp (mkConst propConstName []) wsExpr
+  let auxAxiomName ← Lean.mkAuxDeclName baseName
   Lean.addDecl <| .axiomDecl {
     name := auxAxiomName
     levelParams := []
@@ -549,23 +741,128 @@ private def emitBvSolveAxiom (wsExpr : Expr) (axiomDeclRange? : Option Syntax) :
     Elab.addDeclarationRangesFromSyntax auxAxiomName ref
   return (auxAxiomName, wsExpr)
 
-private def mkUnsatWitness (words : List Nat) : UnsatWitness :=
+private def mkObsWitnessArray (words : Array Nat)
+    (axBaseName propConstName thmConstName : Name) : UnsatWitness :=
   let commit := fun axiomDeclRange? =>
-    emitBvSolveAxiom (mkNatListExpr words) axiomDeclRange?
+    emitObservationAxiom axBaseName propConstName (mkNatListExprArray words) axiomDeclRange?
+  let buildFn := fun (reflectedExpr : Expr) (axiomDeclRange? : Option Syntax) => do
+    let (auxAxiomName, wsExpr) ← commit axiomDeclRange?
+    let bvLogTy := mkConst ``BVLogicalExpr []
+    let optBvLogTy := mkApp (mkConst ``Option [0]) bvLogTy
+    let someExpr := mkApp2 (mkConst ``Option.some [0]) bvLogTy reflectedExpr
+    let hparse := mkApp2 (mkConst ``Eq.refl [1]) optBvLogTy someExpr
+    let unsatPrf := mkApp4 (mkConst thmConstName [])
+      wsExpr reflectedExpr (mkConst auxAxiomName []) hparse
+    return (auxAxiomName, unsatPrf)
   {
-    words := words
+    wordsArray := words
+    wordCount := words.size
+    packed := 0
     addAxiom := fun axiomDeclRange? => return (← commit axiomDeclRange?).1
-    addAxiomWithWsExpr := commit
+    addAxiomWithPacked := fun axiomDeclRange? => do
+      let (auxAxiomName, _) ← commit axiomDeclRange?
+      return (auxAxiomName, mkRawNatLit words.size, mkRawNatLit 0)
+    buildUnsatProof? := some buildFn
   }
 
-private def mkUnsatWitnessArray (words : Array Nat) : UnsatWitness :=
-  let commit := fun axiomDeclRange? =>
-    emitBvSolveAxiom (mkNatListExprArray words) axiomDeclRange?
-  {
-    words := words.toList
-    addAxiom := fun axiomDeclRange? => return (← commit axiomDeclRange?).1
-    addAxiomWithWsExpr := commit
+private def mkCecCheckWitnessArray (words : Array Nat) : UnsatWitness :=
+  mkObsWitnessArray words `_leanqbe.cec_check.ax
+    cecBvpCecAcceptedName cecUnsatOfBvpCecAcceptedName
+
+private def mkAriscaCheckWitnessArray (words : Array Nat) : UnsatWitness :=
+  mkObsWitnessArray words `_leanqbe.arisca_check.ax
+    cecBvpAriscaMiterAcceptedName cecUnsatOfBvpAriscaMiterAcceptedName
+
+/-- Default AIG gate threshold up to which `cec_decide` replays `FraigStep`s in-kernel
+with zero custom axioms (`<= std3`); larger miters mint `_leanqbe.cec_check.ax`. -/
+def defaultMaxKernelFraigGates : Nat := 256
+
+/-- Outcome of `solveBvpCecWithStats`. -/
+inductive CecSolveResult where
+  | unsat (witness : UnsatWitness) (zeroAxiom : Bool)
+  | sat (cexWords? : Option (Array UInt32))
+  | reject
+  deriving Inhabited
+
+/-- Detailed metrics + outcome returned by `solveBvpCecWithStats`. -/
+structure CecSolveOutcome where
+  result : CecSolveResult
+  nPi : Nat := 0
+  aigGates : Nat := 0
+  nOut : Nat := 0
+  hintsBytes : Nat := 0
+  nMerged : Nat := 0
+  nOps : Nat := 0
+  bitblastNs : Nat := 0
+  hintGenNs : Nat := 0
+  cecVerifyNs : Nat := 0
+  workBytesUsed : Nat := 0
+  attempts : Nat := 0
+  deriving Inhabited
+
+/-- Certified `BVP1` CEC v2 solver entrypoint (`P1-01` Gap 5):
+1. Bitblasts `words` via `encodeBvpWordsToCec2` (mirroring `Cec.blastWordsToCecProb`).
+2. Runs `produceCec2Hints` + verified `CecFFI.checkCecBytesWithStats` (`libcec_qbe`).
+3. On `.accept` (`20`): returns a zero-axiom (`<= std3`) `FraigProofStep` witness when
+   `prob.gates.size <= maxKernelFraigGates` and `fraigProof?` is available, or mints
+   `_leanqbe.cec_check.ax` (`Cec.BvpCecAccepted`) otherwise — never `_leanqbe.bv_solve.ax`. -/
+def solveBvpCecWithStats (words : Array Nat)
+    (maxWorkBytes : UInt64 := defaultMaxWorkBytes)
+    (maxKernelFraigGates : Nat := defaultMaxKernelFraigGates) :
+    IO CecSolveOutcome := do
+  let t0 ← IO.monoNanosNow
+  let some prob := encodeBvpWordsToCec2 words
+    | return { result := .reject }
+  let t1 ← IO.monoNanosNow
+  let hintOut := produceCec2Hints prob
+  let t2 ← IO.monoNanosNow
+  let initCecWork :=
+    BvDecideQbe.CecFFI.estimateCecWorkBytes prob.nPi prob.gates.size prob.outs.size
+  let (status, workUsed, attempts) ←
+    BvDecideQbe.CecFFI.checkCecBytesWithStats prob.bytes hintOut.bytes initCecWork maxWorkBytes
+  let t3 ← IO.monoNanosNow
+  let res : CecSolveResult :=
+    match status with
+    | .accept =>
+      match (if prob.gates.size <= maxKernelFraigGates then hintOut.fraigProof? else none) with
+      | some (propFuel, proofSteps) =>
+        .unsat (mkFraigProofWitness words propFuel proofSteps) true
+      | none =>
+        .unsat (mkCecCheckWitnessArray words) false
+    | .sat => .sat hintOut.cexWords?
+    | .reject => .reject
+  return {
+    result := res
+    nPi := prob.nPi
+    aigGates := prob.gates.size
+    nOut := prob.outs.size
+    hintsBytes := hintOut.bytes.size
+    nMerged := hintOut.nMerged
+    nOps := hintOut.nOps
+    bitblastNs := t1 - t0
+    hintGenNs := t2 - t1
+    cecVerifyNs := t3 - t2
+    workBytesUsed := workUsed
+    attempts := attempts
   }
+
+/-- Shared `T2a` `arisca_check_bytes` certification entrypoint: encodes `words` into canonical
+binary AIGER via `encodeBvpWordsToAigerMiter`, verifies `(aigBA, art)` directly via
+`AriscaFFI.ariscaCheckBytes` (zero Wasm execution!), and on acceptance (`20`) returns an
+unforgeable `UnsatWitness` closing via `Cec.unsat_of_bvpAriscaMiterAccepted`. -/
+def checkBvpAriscaCertWithStats (words : Array Nat) (art : @& ByteArray)
+    (workBytes : UInt64 := 64 * 1024 * 1024) :
+    IO (Option (UnsatWitness × Nat × Nat)) := do
+  let some aigBA := encodeBvpWordsToAigerMiter words
+    | return none
+  let clamped := max BvDecideQbe.AriscaFFI.minWorkBytes.toUInt64 workBytes
+  let needRaw := clamped.toNat + BvDecideQbe.AriscaFFI.alignPad
+  let workBuf := allocWorkBuf needRaw.toUInt64
+  let (accepted, _) ← BvDecideQbe.AriscaFFI.ariscaCheckBytes aigBA art workBuf
+  if accepted then
+    return some (mkAriscaCheckWitnessArray words, clamped.toNat, 1)
+  else
+    return none
 
 private def solvePackedBVProg (progBA : ByteArray) (mkWitness : Unit → UnsatWitness)
     (initWorkBytes maxWorkBytes fuel : UInt64) : IO SolveOutcome := do

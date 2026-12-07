@@ -850,4 +850,7 @@ public theorem emitRow_decode_ok {op : ArmXmlOp} {w : RegWidth} {env : FieldEnv}
   rcases he with ⟨rfl, rfl⟩
   exact decodeWord_packWord_row (findRow_mem hf) h2 hcond
 
+attribute [scoped grind =] readU32LE_pushU32LE_lt size_pushU32LE size_pushU64LE
+  readU32LE_pushU32LE_eq
+
 end LeanQbe.T.Arm64.AsmV2

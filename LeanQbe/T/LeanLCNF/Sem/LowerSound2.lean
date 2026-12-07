@@ -1,9 +1,9 @@
 module
 
-public import LeanQbe.T.LeanLCNF.Sem.LowerSound1c
+public import LeanQbe.T.LeanLCNF.Sem.LowerSound1b
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.LeanLCNF.Sem.SpecNorm
+import LeanQbe.T.LeanLCNF.Sem.SpecNormEnv
 
 /-!
 # Tier-H Primitive Lowering Infrastructure & `tagBin` (`LowerSound2`)
@@ -21,6 +21,8 @@ namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF.Runtime.Spec Runtime.Spec.Rt Runtime.Spec.BigNum Runtime.Spec.Containers
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings Runtime.Proofs.Full Runtime.Proofs.Lib
 open LeanQbe.T.Frontend.C0
 open Std.ExtHashMap
 
@@ -559,7 +561,8 @@ theorem natReprFast_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List 
   have hsig : ("lcnf_nat_to_str", [i64, i64], [i64]) ∈ rtCoreCallSigs := by decide
   refine rtCall1_wp hrun hrt hnrt (by simp [haId])
     (evalRtArgs_cons haEv (evalRtArgs_nil ρ))
-    (hΓ.rt hsig (rtR2bEnv_le_rtC0CoreEnv _ _ _ _ _ _ _ (rtR2bEnv_lcnf_nat_to_str hspec)))
+    (hΓ.rt hsig
+      (Runtime.Spec.Strings.has_lcnf_nat_to_str rtC0CoreEnv_sat_strings _ _ _ _ hspec))
     (fun _ _ _ _ h => h) ?_
   intro ret m' ⟨σ', hinv', hm'', hK⟩ r ek ρ' nr hnr hek hr hagr hrEv
   have hrEv' : LArg.eval ρ' i64 r = some ret := by simpa [BitVec.setWidth_eq] using hrEv

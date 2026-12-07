@@ -166,10 +166,8 @@ private theorem shard19_eval :
 /-- Certified `USlabRun` witness for `kissat_analyze` (shard 19, `5864` IR steps). -/
 theorem shard19_run :
     USlabRun kbRawMod "kissat_analyze" [i64] [i64]
-      shard19Args shard19In shard19Rets shard19Out := by
-  refine USlabRun.of_interpUMemo bvCdclUTbl_compiles (cache := [])
-    (fnId := 191) ?_ rfl rfl shard19_eval
-  intro _ h; cases h
+      shard19Args shard19In shard19Rets shard19Out :=
+  USlabRun.of_interpUMemo_nil bvCdclUTbl_compiles (fnId := 191) rfl rfl shard19_eval
 
 end
 

@@ -280,23 +280,64 @@ def evalHeadKey (stx : Syntax) : AttrM Name := do
   let some id := (collectIdents stx)[0]? | throwError "expected a head constant"
   try realizeGlobalConstNoOverload id catch _ => pure id.getId
 
+private partial def peelRootLets (e : Expr) : Expr :=
+  match e.consumeMData with
+  | .letE _ _ v b _ => peelRootLets (b.instantiate1 v)
+  | e' => e'
+
 private partial def fcUnfoldBuild (declName : Name) (us : List Level)
-    (curTy : Expr) (xs : Array Expr) : MetaM (Expr × Expr) := do
+    (curTy : Expr) (xs : Array Expr) : MetaM (RuleKind × Expr × Expr) := do
   if ← isHeapPredTy curTy then
     let lhs := mkAppN (mkConst declName us) xs
-    let some rhs ← withDefault (unfoldDefinition? lhs) |
+    let some rhs0 ← withDefault (unfoldDefinition? lhs) |
       throwError "fc_unfold: cannot unfold `{declName}`"
-    let rhs := rhs.headBeta
-    let allowed := match headName? rhs with
-      | some h => h == ``Eq || h == ``Std.ExtHashMap.sep ||
-          h == `LeanQbe.T.Examples.Kissat.Spec.ArrSet
-      | none => false
-    unless allowed do
-      throwError "fc_unfold: unfolded RHS of `{declName}` must have `Eq`, `sep`, or \
-        `ArrSet` head, got{indentExpr rhs}"
-    let thmTy ← mkForallFVars xs (← mkEq lhs rhs)
-    let thmVal ← mkLambdaFVars xs (← mkEqRefl rhs)
-    return (thmTy, thmVal)
+    let rhs := peelRootLets rhs0.cleanupAnnotations.headBeta
+    let rhsEta := match rhs with
+      | .lam _ _ (.app f (.bvar 0)) _ => if !f.hasLooseBVar 0 then f else rhs
+      | _ => rhs
+    if !rhsEta.isLambda && !rhsEta.isForall && !rhsEta.isLet then
+      if ← isHeapPredTy (← inferType rhsEta) then
+        if headName? rhsEta == some declName then
+          throwError "fc_unfold: `{declName}` unfolds to itself"
+        let thmTy ← mkForallFVars xs (← mkEq lhs rhsEta)
+        let thmVal ← mkLambdaFVars xs (← mkEqRefl rhsEta)
+        return (.eqn, thmTy, thmVal)
+    if let .lam mName mTy body bi := rhs then
+      return ← withLocalDecl mName bi mTy fun mVar => do
+        let mut bodyInst := peelRootLets (body.instantiate1 mVar).headBeta
+        let mut swapped := false
+        if bodyInst.isAppOfArity ``And 2 then
+          let a := bodyInst.appFn!.appArg!
+          let b := bodyInst.appArg!
+          if a.containsFVar mVar.fvarId! && !b.containsFVar mVar.fvarId! then
+            bodyInst := mkAnd b a
+            swapped := true
+        checkFwdConcl mVar bodyInst
+        let hmTy := mkApp lhs mVar
+        withLocalDeclD `hm hmTy fun hm => do
+          let pf0 := if swapped then
+              let origA := bodyInst.appArg!
+              let origB := bodyInst.appFn!.appArg!
+              mkApp4 (mkConst ``And.intro) origB origA
+                (mkApp3 (mkConst ``And.right) origA origB hm)
+                (mkApp3 (mkConst ``And.left) origA origB hm)
+            else
+              hm
+          let (finalBody, pfFinal) := if bodyInst.isAppOfArity ``And 2 then
+              let exPred := Expr.lam `_ (mkConst ``True) bodyInst .default
+              let exTy := mkApp2 (mkConst ``Exists [.zero]) (mkConst ``True) exPred
+              let exPf := mkApp4 (mkConst ``Exists.intro [.zero]) (mkConst ``True) exPred
+                (mkConst ``True.intro) pf0
+              (exTy, exPf)
+            else
+              (bodyInst, pf0)
+          let pf ← mkExpectedTypeHint pfFinal finalBody
+          let allBs := (xs.push mVar).push hm
+          let thmTy ← mkForallFVars allBs finalBody
+          let thmVal ← mkLambdaFVars allBs pf
+          return (.fwd, thmTy, thmVal)
+    throwError "fc_unfold: unfolded RHS of `{declName}` must be a heap predicate, `Exists`, \
+      or `And` predicate, got{indentExpr rhs}"
   match ← whnfR curTy with
   | .forallE n d b bi =>
     withLocalDecl n bi d fun x =>
@@ -320,8 +361,9 @@ syntax (name := fcUnfoldCmd) "fc_unfold " ident : command
       throwError "fc_unfold: `{declName}` is not a definition or abbreviation"
     let lvls := cinfo.levelParams
     let us := lvls.map mkLevelParam
-    let (thmTy, thmVal) ← fcUnfoldBuild declName us cinfo.type #[]
-    let thmName := ns ++ Name.mkSimple (declName.getString! ++ "_fc_eq")
+    let (kind, thmTy, thmVal) ← fcUnfoldBuild declName us cinfo.type #[]
+    let suffix := if kind == .eqn then "_fc_eq" else "_fc_fwd"
+    let thmName := ns ++ Name.mkSimple (declName.getString! ++ suffix)
     let pubEnv := (← getEnv).setExporting true
     let allPub := thmTy.getUsedConstants.all (fun c => (pubEnv.find? c).isSome) &&
       thmVal.getUsedConstants.all (fun c => (pubEnv.find? c).isSome)
@@ -332,7 +374,7 @@ syntax (name := fcUnfoldCmd) "fc_unfold " ident : command
         type := thmTy
         value := thmVal
       }
-      let entry ← analyzeRule thmName .eqn none
+      let entry ← analyzeRule thmName kind none
       registryExt.add entry .scoped
     if allPub then
       withExporting reg

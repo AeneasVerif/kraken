@@ -1,6 +1,9 @@
 module
 
 import LeanQbe.T.MainCertScc
+import LeanQbe.T.MainCertSccElab
+import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegElab
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Notation
 import LeanQbe.T.Logic.Rules
@@ -86,8 +89,8 @@ def partModB : BudgetModule :=
   { fns := [⟨fnEven, 16, 16⟩, ⟨fnOdd, 16, 16⟩, ⟨fnTop, 32, 32⟩] }
 def partModBExterns : List SigEntry := partModA.fns.map Fn.sig
 
-compile_linked_chunks! partCertA litmusTarget litmusLayout LegalTarget.aarch64 litmusLabelClean
-  partModA 1 (compileExt := true)
+linked_seg_cert! partCertA litmusTarget litmusLayout LegalTarget.aarch64 litmusLabelClean
+  partModA (hints := live) (chunkSize := 1) (compileExt := true)
 
 compile_linked_budget_scc! partCertB litmusTarget litmusLayout LegalTarget.aarch64 litmusLabelClean
   partModB 1 (maxBound := 256) (exportBounds := [("even", 64), ("odd", 64)])

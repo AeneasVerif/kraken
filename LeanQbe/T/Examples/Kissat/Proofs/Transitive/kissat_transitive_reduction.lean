@@ -9,10 +9,9 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Transitive.ReductionHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Transitive.kissat_transitive_sort_candidates
 public import LeanQbe.T.Examples.Kissat.Spec.Transitive.kissat_transitive_reduction
 public import LeanQbe.T.Examples.Kissat.Src.Transitive
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 
 /-!
 # Soundness Proof for `kissat_transitive_reduction`
@@ -33,7 +32,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Transitive
 open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -310,11 +309,13 @@ private theorem tr_call_prio_wp {Γ : Env}
       (Arg.var hp, ()) k) m := by
   cases useCap
   · simp only [Bool.false_eq_true, ↓reduceIte] at hPri
-    c0_hcall hPri
-    exact ⟨h, F0, F_cur, vs, R_ctx, R, hb, hl, hw, hwat, hcl0, hdm, hcx, hm, hK⟩
+    refine wp_call_of_spec _ _ ?_
+    dsimp only [LeanQbe.T.vals, Arg.val]
+    exact hPri _ _ _ _ ⟨h, F0, F_cur, vs, R_ctx, R, hb, hl, hw, hwat, hcl0, hdm, hcx, hm, hK⟩
   · simp only [↓reduceIte] at hPri
-    c0_hcall hPri
-    exact ⟨h, F0, F_cur, vs, R_ctx, R, hb, hcap, hl, hw, hwat, hcl0, hdm, hcx, hm, hK⟩
+    refine wp_call_of_spec _ _ ?_
+    dsimp only [LeanQbe.T.vals, Arg.val]
+    exact hPri _ _ _ _ ⟨h, F0, F_cur, vs, R_ctx, R, hb, hcap, hl, hw, hwat, hcl0, hdm, hcx, hm, hK⟩
 
 /-! ## 2. Main Theorem (`kissat_transitive_reduction_wp_mode`, `_ctx` & `_wp`) -/
 

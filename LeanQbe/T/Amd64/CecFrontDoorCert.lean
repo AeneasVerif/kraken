@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Cec.Build.Amd64.FrontDoorLinked
 public import LeanQbe.T.Examples.Cec.Build.Amd64.FrontDoorEmitData
 public import LeanQbe.T.Amd64.Examples.BenchWindow
 public import LeanQbe.T.Amd64.AsmV2.ElfLower
+public import LeanQbe.T.Amd64.AsmV2.ElfLowerSound
 import LeanQbe.T.FlatLemmas
 
 /-!

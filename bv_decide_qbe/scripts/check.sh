@@ -2,14 +2,14 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="$(cd "$ROOT/.." && pwd)"
 cd "$ROOT"
+# shellcheck source=../../scripts/common.sh
+source "$REPO_ROOT/scripts/common.sh"
 
-RUN_SCOPE=(
-  systemd-run --user --scope --quiet
-  --slice=leanqbe-builds.slice
-  -p MemoryMax=18G -p MemorySwapMax=0 -p OOMPolicy=kill
+RUN_SCOPE=()
+build_cgroup_cmd RUN_SCOPE 18G "" leanqbe-builds.slice -- \
   env LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true LEAN_NUM_THREADS=1
-)
 
 TOTAL_STEPS=8
 if [ "${BVDQ_SO_AUDIT:-0}" = "1" ]; then
@@ -82,11 +82,11 @@ if hits:
 print(f"token scan: OK ({len(files)} .lean files, 0 axiom / 0 sorry / 0 native_decide)")
 PY
 
-echo "== [2/${TOTAL_STEPS}] lake build (Syntax/Arisca/Cec/Native/Plugin/Test/smoke) =="
+echo "== [2/${TOTAL_STEPS}] lake build (Syntax/Arisca/Cec/Native/Plugin/AriscaRunExec/Test/smoke) =="
 timeout 3600 "${RUN_SCOPE[@]}" lake build \
   BvDecideQbeSyntax BvDecideQbeArisca BvDecideQbeCec \
   BvDecideQbeNative BvDecideQbePlugin BvDecideQbe \
-  BvDecideQbeTest bvdq_smoke
+  BvDecideQbeAriscaRunExec BvDecideQbeTest bvdq_smoke
 
 echo "== [3/${TOTAL_STEPS}] check zero .c shims + ELF .o / .a / .so .text parity =="
 C_SHIMS="$(find c -name '*.c' -print)"
@@ -212,6 +212,7 @@ echo "== [8/${TOTAL_STEPS}] live in-process Lean UnitTest + CutTest + AriscaTest
 timeout 600 "${RUN_SCOPE[@]}" lake lean BvDecideQbeTest/UnitTest.lean
 timeout 600 "${RUN_SCOPE[@]}" lake lean BvDecideQbeTest/CutTest.lean
 timeout 600 "${RUN_SCOPE[@]}" lake lean BvDecideQbeTest/AriscaTest.lean
+timeout 600 "${RUN_SCOPE[@]}" lake lean BvDecideQbeTest/AriscaRunExecTest.lean
 timeout 600 "${RUN_SCOPE[@]}" lake lean BvDecideQbeTest/CecTest.lean
 timeout 600 "${RUN_SCOPE[@]}" lake lean BvDecideQbeTest/CecProvenanceX64Test.lean
 timeout 600 "${RUN_SCOPE[@]}" lake lean BvDecideQbeTest/CecProvenanceArm64Test.lean

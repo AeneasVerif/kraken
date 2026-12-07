@@ -242,7 +242,7 @@ u64 kissat_reduce(FullHdr *h, bool force) {
         i = i + 1ULL;
       }
     }
-    if (force || do_compact || marked > 0ULL) {
+    if (force || do_compact || rc > 0ULL) {
       bool use_fr = (!force && !do_compact);
       while (true) {
         u64 sr = kissat_sparse_collect_reduce(h, use_fr);

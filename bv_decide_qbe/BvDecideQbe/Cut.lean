@@ -54,12 +54,26 @@ private def mkOnlySimpContext (ruleNames : Array Name) : MetaM Simp.Context := d
   }
   Simp.mkContext cfg #[thms]
 
-/-- Apply `H7` normalizer rules (`shiftmul` + `opt_share`) to `mvarId`'s target without
-inlining `let`-bindings. Returns `none` if the goal is closed (zero solver axioms). -/
+/-- Quick C++-backed check whether `e` mentions `BitVec.ofBoolListLE`. -/
+def exprHasOfBoolListLE (e : Expr) : Bool :=
+  (e.find? (·.isConstOf ``BitVec.ofBoolListLE)).isSome
+
+/-- Apply `H7` normalizer rules (`shiftmul` + `opt_share`, plus `ofBoolListLE` + `List.length`
+when `BitVec.ofBoolListLE` is present) to `mvarId`'s target without inlining `let`-bindings.
+Returns `none` if the goal is closed (zero solver axioms). -/
 def trySimpNormalizeRules (mvarId : MVarId) : MetaM (Option MVarId) := do
-  let ctx ← mkOnlySimpContext NormalizeRules.normalizeRuleNames
-  let (res?, _) ← Meta.simpTarget mvarId ctx (mayCloseGoal := true)
-  return res?
+  let ty ← instantiateMVars (← mvarId.getType)
+  if exprHasOfBoolListLE ty then
+    let ctx ← mkOnlySimpContext
+      (NormalizeRules.normalizeRuleNames ++ #[``List.length_cons, ``List.length_nil])
+    let simprocs ← ({} : Simp.Simprocs).add ``Nat.reduceAdd false
+    let (res?, _) ← Meta.simpTarget mvarId ctx #[simprocs] (mayCloseGoal := true)
+    return res?
+  else
+    let ctx ← mkOnlySimpContext
+      (NormalizeRules.shiftmulRuleNames ++ NormalizeRules.optShareRuleNames)
+    let (res?, _) ← Meta.simpTarget mvarId ctx (mayCloseGoal := true)
+    return res?
 
 private def isConstShiftArg (e : Expr) : Bool :=
   (getNatLit? e).isSome || (getBitVecLit? e).isSome
@@ -248,6 +262,64 @@ private def abstractPattern (e pat : Expr) : MetaM Expr := do
     withConfig (fun c => { c with zeta := false, zetaDelta := false }) do
       kabstract e pat
 
+/-- Pure `O(|DAG|)` structural abstraction of closed subterm `pat` inside `e` without invoking
+`whnf`/`isDefEq` (avoids unfolding `BitVec.ofBoolListLE`'s `List.brecOn` across bit slices). -/
+private partial def abstractExactExpr (e pat : Expr) : Expr :=
+  let patClean := pat.consumeMData
+  if patClean.hasLooseBVars then e
+  else
+    let rec go (cur : Expr) (d : Nat) :
+        StateM (Std.HashMap (Sym.ExprPtr × Nat) (Expr × Bool)) (Expr × Bool) := do
+      if cur == pat || cur.consumeMData == patClean then
+        return (.bvar d, true)
+      let key : Sym.ExprPtr × Nat := (⟨cur⟩, d)
+      if let some hit := (← get).get? key then
+        return hit
+      let res ← match cur with
+        | .app f a =>
+          let (f', hf) ← go f d
+          let (a', ha) ← go a d
+          pure <| if !hf && !ha then (cur, false) else (.app f' a', true)
+        | .mdata m b =>
+          let (b', hb) ← go b d
+          pure <| if !hb then (cur, false) else (.mdata m b', true)
+        | .proj t i b =>
+          let (b', hb) ← go b d
+          pure <| if !hb then (cur, false) else (.proj t i b', true)
+        | .lam n dom body bi =>
+          let (dom', hd) ← go dom d
+          let (body', hb) ← go body (d + 1)
+          pure <| if !hd && !hb then (cur, false) else (.lam n dom' body' bi, true)
+        | .forallE n dom body bi =>
+          let (dom', hd) ← go dom d
+          let (body', hb) ← go body (d + 1)
+          pure <| if !hd && !hb then (cur, false) else (.forallE n dom' body' bi, true)
+        | .letE n ty val body nondep =>
+          let (ty', ht) ← go ty d
+          let (val', hv) ← go val d
+          let (body', hb) ← go body (d + 1)
+          pure <|
+            if !ht && !hv && !hb then (cur, false) else (.letE n ty' val' body' nondep, true)
+        | .bvar idx =>
+          pure <| if idx >= d then (.bvar (idx + 1), false) else (cur, false)
+        | _ => pure (cur, false)
+      modify (·.insert key res)
+      return res
+    let ((abst, found), _) := (go e 0).run {}
+    if found then abst else e
+
+private def rewriteSubexprExact (e pat repl patTy h : Expr) : MetaM (Expr × Option Expr) := do
+  let abst := abstractExactExpr e pat
+  if !abst.hasLooseBVars then
+    return (e, none)
+  let newE := abst.instantiate1 repl
+  try
+    let fn := mkLambda `cut_z .default patTy abst
+    let stepPrf ← mkCongrArg fn h
+    return (newE, some stepPrf)
+  catch _ =>
+    return (e, none)
+
 /-- Rewrite occurrences of `pat` to `repl` inside `e` given `h : pat = repl`, returning
 `(e', proof : e = e')`. When `isDefEqStep := true` (`let`-unfolding), skips `congrArg`. -/
 private def rewriteSubexpr (e pat repl patTy h : Expr) (isDefEqStep : Bool := false) :
@@ -280,18 +352,24 @@ private def unfoldToFrontier (g : DefGraph) (e : Expr) (frontier : Std.HashSet F
   let mut prf? : Option Expr := none
   -- Unfold in reverse topological order so dependencies are always unfolded after dependents.
   let rootFVar? : Option FVarId := match e.consumeMData with | .fvar fv => some fv | _ => none
-  for idx in [0:g.topoOrder.size] do
-    let fv := g.topoOrder[g.topoOrder.size - 1 - idx]!
+  let order := if g.allTopoOrder.isEmpty then g.topoOrder else g.allTopoOrder
+  for idx in [0:order.size] do
+    let fv := order[order.size - 1 - idx]!
     let isRoot := unfoldRoot && rootFVar? == some fv
     if !isRoot && frontier.contains fv then
       continue
     if !exprContainsFVar cur fv then
       continue
-    let some info := g.defs.get? fv | continue
-    let (nextE, stepPrf?) ←
-      rewriteSubexpr cur (mkFVar fv) info.rhs (mkBitVecTy info.width) info.eqProof info.isLet
-    cur := nextE
-    prf? ← chainEqProof prf? stepPrf?
+    if let some info := g.defs.get? fv then
+      let (nextE, stepPrf?) ←
+        rewriteSubexpr cur (mkFVar fv) info.rhs (mkBitVecTy info.width) info.eqProof info.isLet
+      cur := nextE
+      prf? ← chainEqProof prf? stepPrf?
+    else if let some info := g.boolDefs.get? fv then
+      let (nextE, stepPrf?) ←
+        rewriteSubexpr cur (mkFVar fv) info.rhs (mkConst ``Bool) info.eqProof info.isLet
+      cur := nextE
+      prf? ← chainEqProof prf? stepPrf?
   return (cur, prf?)
 
 /-- Rewrite all `cut.rhs` occurrences to `cut.lhs` in `e` using `cut.proof.symm`. -/
@@ -325,7 +403,7 @@ private def collectSliceClosure (g : DefGraph) (lhs rhs : Expr) :
       if keptSides.contains sh then continue
       let shTy ← instantiateMVars (← sh.getDecl).type
       let shVars := collectExprFVars shTy
-      if shVars.any (fun v => varSet.contains v) then
+      if shVars.isEmpty || shVars.any (fun v => varSet.contains v) then
         keptSides := keptSides.insert sh
         for v in shVars do
           if !varSet.contains v then
@@ -631,6 +709,57 @@ private def fallbackDirectSolve (mvarId : MVarId) (cfg : BVDecideConfig)
     return
   if ← solveViaLetsAsHyps cur cfg types qbeCtx then
     return
+  -- Prune dead `Bool` atoms / unused `Bool` wire equations outside the goal's COI (`T2b`).
+  let curPruned ← cur.withContext do
+    let lctx ← getLCtx
+    let target ← instantiateMVars (← cur.getType)
+    let mut live : Std.HashSet FVarId := {}
+    for fv in collectExprFVars target do live := live.insert fv
+    let mut changed := true
+    while changed do
+      changed := false
+      for ldecl in lctx do
+        if ldecl.isImplementationDetail then continue
+        if let some val := ldecl.value? then
+          if live.contains ldecl.fvarId then
+            for d in collectExprFVars (← instantiateMVars val) do
+              if !live.contains d then
+                live := live.insert d
+                changed := true
+            for d in collectExprFVars (← instantiateMVars ldecl.type) do
+              if !live.contains d then
+                live := live.insert d
+                changed := true
+        else if ← isProp ldecl.type then
+          let hTy ← instantiateMVars ldecl.type
+          let hVars := collectExprFVars hTy
+          if hVars.isEmpty || hVars.any (live.contains ·) then
+            if !live.contains ldecl.fvarId then
+              live := live.insert ldecl.fvarId
+              changed := true
+            for d in hVars do
+              if !live.contains d then
+                live := live.insert d
+                changed := true
+        else if live.contains ldecl.fvarId then
+          for d in collectExprFVars (← instantiateMVars ldecl.type) do
+            if !live.contains d then
+              live := live.insert d
+              changed := true
+    let mut deadFVars : Array FVarId := #[]
+    for ldecl in lctx do
+      if ldecl.isImplementationDetail then continue
+      if !live.contains ldecl.fvarId then
+        let declTy := (← instantiateMVars ldecl.type).consumeMData
+        if declTy.isConstOf ``Bool || (← isProp declTy) then
+          deadFVars := deadFVars.push ldecl.fvarId
+    if deadFVars.isEmpty then
+      return cur
+    try
+      cur.tryClearMany deadFVars.reverse
+    catch _ =>
+      return cur
+  cur := curPruned
   let effectiveCfg ←
     if cfg.acNf || !qbeCtx.features.autoAcNf then pure cfg
     else if ← hasBvMulInGoal cfg.fixedInt cur then pure { cfg with acNf := true }
@@ -639,6 +768,288 @@ private def fallbackDirectSolve (mvarId : MVarId) (cfg : BVDecideConfig)
   let qbeCtx' := { qbeCtx with acNf := effectiveCfg.acNf }
   discard <| runPlainGrindM <|
     bvDecideQbe (.mvarIdTarget cur) tacticCtx qbeCtx'
+
+/-- Inline local `let`-bindings in `LCtx` order inside `e` (pure definitional `zeta` step). -/
+private def inlineLocalLets (lctx : LocalContext) (e : Expr) : MetaM Expr := do
+  let mut cur ← instantiateMVars e
+  let mut decls : Array LocalDecl := #[]
+  for ldecl in lctx do
+    if !ldecl.isImplementationDetail && ldecl.value?.isSome then
+      decls := decls.push ldecl
+  for idx in [0:decls.size] do
+    let ldecl := decls[decls.size - 1 - idx]!
+    if exprContainsFVar cur ldecl.fvarId then
+      if let some val := ldecl.value? then
+        cur := cur.replaceFVarId ldecl.fvarId (← instantiateMVars val)
+  return cur
+
+/-- Mechanism C (`T2b`): detect `BitVec.ofBoolListLE [a_0, ..., a_{w-1}]` word slices over
+distinct free `Bool` atoms, pack each slice into a single `BitVec w` word variable `v_k`
+(`a_i ↦ v_k.getLsbD i`, pruning all `w` `Bool` atoms + dead `Bool` context hypotheses), solve the
+word-level goal via `solvePacked`, and reconstruct a kernel-checked `≤ std3` proof via
+`NormalizeRules.getLsbD_ofBoolListLE_eq`. -/
+def tryPackBoolAtomWords (mvarId : MVarId) (solvePacked : MVarId → MetaM Bool) : MetaM Bool := do
+  let saved ← saveState
+  try
+    let mvar1 ← liftTargetLets mvarId
+    mvar1.withContext do
+      let lctx ← getLCtx
+      let rawTarget ← instantiateMVars (← mvar1.getType)
+      let mut anyHasOfBool := exprHasOfBoolListLE rawTarget
+      if !anyHasOfBool then
+        for ldecl in lctx do
+          if !ldecl.isImplementationDetail then
+            if exprHasOfBoolListLE ldecl.type then
+              anyHasOfBool := true
+              break
+            if let some val := ldecl.value? then
+              if exprHasOfBoolListLE val then
+                anyHasOfBool := true
+                break
+      if !anyHasOfBool then
+        restoreState saved
+        return false
+      -- Unfold `Bool` defining hypotheses (`h : g = rhs`) and local `let`s into target first.
+      let gDef ← extractDefGraph mvar1
+      let (tgtUnf, hTgtUnf?) ← unfoldToFrontier gDef rawTarget {} (unfoldRoot := true)
+      let targetFree ← inlineLocalLets lctx tgtUnf
+      -- Collect cone-relevant non-defining `Prop` hypotheses (inlined over local `let`s).
+      let mut liveVars : Std.HashSet FVarId := {}
+      for fv in collectExprFVars targetFree do liveVars := liveVars.insert fv
+      let mut sidePairs : Array (FVarId × Expr) := #[]
+      for sh in gDef.sideHyps do
+        let rawH ← instantiateMVars (← sh.getDecl).type
+        let (hUnf, hEq?) ← unfoldToFrontier gDef rawH {} (unfoldRoot := true)
+        if hEq?.isNone then
+          let hFree ← inlineLocalLets lctx hUnf
+          sidePairs := sidePairs.push (sh, hFree)
+      let mut keptHyps : Array (FVarId × Expr) := #[]
+      let mut changed := true
+      let mut keptSet : Std.HashSet FVarId := {}
+      while changed do
+        changed := false
+        for (sh, hFree) in sidePairs do
+          if keptSet.contains sh then continue
+          let hVars := collectExprFVars hFree
+          if hVars.isEmpty || hVars.any (liveVars.contains ·) then
+            keptSet := keptSet.insert sh
+            keptHyps := keptHyps.push (sh, hFree)
+            for v in hVars do
+              if !liveVars.contains v then
+                liveVars := liveVars.insert v
+                changed := true
+      let roots := (keptHyps.map (·.2)).push targetFree
+      let groups ← extractBoolWordGroups roots
+      if groups.isEmpty then
+        restoreState saved
+        return false
+      let mut allBitSet : Std.HashSet FVarId := {}
+      for grp in groups do
+        for fv in grp.bitFVars do
+          allBitSet := allBitSet.insert fv
+      -- Ensure no non-Prop variable's type depends on the pruned `Bool` atoms.
+      for ldecl in lctx do
+        if ldecl.isImplementationDetail || ldecl.value?.isSome then continue
+        if allBitSet.contains ldecl.fvarId then continue
+        if !(← isProp ldecl.type) && liveVars.contains ldecl.fvarId then
+          let dTy ← instantiateMVars ldecl.type
+          if (collectExprFVars dTy).any (allBitSet.contains ·) then
+            restoreState saved
+            return false
+      let lenExprs : Array Expr := groups.map fun grp =>
+        mkNatLit grp.width
+      let mut declInfos : Array (Name × (Array Expr → MetaM Expr)) := #[]
+      for h : k in [0:groups.size] do
+        let lenE := lenExprs[k]!
+        declInfos := declInfos.push (Name.mkSimple s!"bw_{k}", fun _ =>
+          pure (mkApp (mkConst ``BitVec) lenE))
+      let packExprWith (wordVars : Array Expr) (e : Expr) : Expr := Id.run do
+        let mut cur := e
+        for h : k in [0:groups.size] do
+          let grp := groups[k]
+          let abst := abstractExactExpr cur grp.wordExpr
+          if abst.hasLooseBVars then
+            cur := abst.instantiate1 wordVars[k]!
+        for h : k in [0:groups.size] do
+          let grp := groups[k]
+          let lenE := lenExprs[k]!
+          let wv := wordVars[k]!
+          for hi : i in [0:grp.bitFVars.size] do
+            let fv := grp.bitFVars[i]
+            if exprContainsFVar cur fv then
+              let bitProj := mkApp3 (mkConst ``BitVec.getLsbD) lenE wv (mkNatLit i)
+              cur := cur.replaceFVarId fv bitProj
+        return cur
+      let packedProp ← withLocalDeclsD declInfos fun wordVars => do
+        let mut body := packExprWith wordVars targetFree
+        let mut idx := keptHyps.size
+        while idx > 0 do
+          idx := idx - 1
+          let hPacked := packExprWith wordVars keptHyps[idx]!.2
+          body ← mkArrow hPacked body
+        mkForallFVars wordVars body
+      let packedProp ← instantiateMVars packedProp
+      if (collectExprFVars packedProp).any (allBitSet.contains ·) then
+        restoreState saved
+        return false
+      -- Build a pruned `LCtx` removing all `Bool` bit atoms and local `let`s / unused hyps.
+      let mut clearFVars : Array FVarId := #[]
+      for ldecl in lctx do
+        if ldecl.isImplementationDetail then continue
+        if allBitSet.contains ldecl.fvarId || ldecl.value?.isSome then
+          clearFVars := clearFVars.push ldecl.fvarId
+      let lctxPruned := clearFVars.foldl (fun lc fv => lc.erase fv) lctx
+      let localInsts := (← getLocalInstances).filter fun li =>
+        match li.fvar with
+        | .fvar fv => !clearFVars.contains fv
+        | _ => true
+      let prfPacked? : Option Expr ← withLCtx lctxPruned localInsts do
+        let mvarSub ← mkFreshExprSyntheticOpaqueMVar packedProp
+        if ← solvePacked mvarSub.mvarId! then
+          let p ← instantiateMVars mvarSub
+          if p.hasMVar || p.hasSorry then pure none else pure (some p)
+        else
+          pure none
+      let some prfPacked := prfPacked? | do
+        restoreState saved
+        return false
+      let wordArgs := groups.map (·.wordExpr)
+      let prfInst := mkAppN prfPacked wordArgs
+      -- Rewrites `(BitVec.ofBoolListLE bs_k).getLsbD i = a_{k,i}` restoring original `Bool` FVars.
+      let mut bitRewrites : Array (Expr × Expr × Expr) := #[]
+      for h : k in [0:groups.size] do
+        let grp := groups[k]
+        let lenE := lenExprs[k]!
+        for hi : i in [0:grp.bitFVars.size] do
+          let lhsBit := mkApp3 (mkConst ``BitVec.getLsbD) lenE grp.wordExpr (mkNatLit i)
+          let rhsBit := mkFVar grp.bitFVars[i]
+          let eqBit := mkApp2 (mkConst ``NormalizeRules.getLsbD_ofBoolListLE_eq)
+            grp.bsExpr (mkNatLit i)
+          bitRewrites := bitRewrites.push (lhsBit, rhsBit, eqBit)
+      let restoreBits (eInst : Expr) : MetaM (Expr × Option Expr) := do
+        let mut cur := eInst
+        let mut prf? : Option Expr := none
+        for (lhsBit, rhsBit, eqBit) in bitRewrites do
+          let (nextE, step?) ← rewriteSubexprExact cur lhsBit rhsBit (mkConst ``Bool) eqBit
+          if nextE != cur then
+            cur := nextE
+            prf? ← chainEqProof prf? step?
+        return (cur, prf?)
+      let mut curPrf := prfInst
+      let mut curTy ← inferType curPrf
+      for (shFv, _) in keptHyps do
+        let .forallE _ domTy bodyTy _ := (← whnfCore curTy) | do
+          restoreState saved
+          return false
+        let (_, hDomEq?) ← restoreBits domTy
+        let argPrf ← match hDomEq? with
+          | none => pure (mkFVar shFv)
+          | some hDomEq => mkEqMP (← mkEqSymm hDomEq) (mkFVar shFv)
+        curPrf := mkApp curPrf argPrf
+        curTy := bodyTy.instantiate1 argPrf
+      let (_, hTgtBits?) ← restoreBits curTy
+      let prfTargetFree ← match hTgtBits? with
+        | none => pure curPrf
+        | some hTgtBits => mkEqMP hTgtBits curPrf
+      let prfTarget ← match hTgtUnf? with
+        | none => pure prfTargetFree
+        | some hTgtUnf => mkEqMP (← mkEqSymm hTgtUnf) prfTargetFree
+      let prfFinal ← instantiateMVars prfTarget
+      if prfFinal.hasMVar || prfFinal.hasSorry then
+        restoreState saved
+        return false
+      unless ← isDefEq (← inferType prfFinal) rawTarget do
+        restoreState saved
+        return false
+      mvar1.assign prfFinal
+      let rootFull ← instantiateMVars (mkMVar mvarId)
+      if rootFull.hasMVar || rootFull.hasSorry then
+        restoreState saved
+        return false
+      return true
+  catch _ =>
+    restoreState saved
+    return false
+
+private def approxExprNodes (e : Expr) (cap : Nat := 32) : Nat := Id.run do
+  let mut stack : Array Expr := #[e]
+  let mut visited : Std.HashSet Sym.ExprPtr := {}
+  let mut cnt := 0
+  while cnt < cap && !stack.isEmpty do
+    let cur := stack.back!.consumeMData
+    stack := stack.pop
+    if visited.contains ⟨cur⟩ then continue
+    visited := visited.insert ⟨cur⟩
+    cnt := cnt + 1
+    match cur with
+    | .app f a => stack := stack.push a; stack := stack.push f
+    | .proj _ _ b => stack := stack.push b
+    | .lam _ d b _ | .forallE _ d b _ => stack := stack.push d; stack := stack.push b
+    | .letE _ t v b _ => stack := stack.push t; stack := stack.push v; stack := stack.push b
+    | _ => pure ()
+  return cnt
+
+/-- `L=4` (`T2c`) 4-limb decomposition for wide `BitVec w` equalities (`128 < w ≤ 256`, e.g.
+`4 × 64 = 256`-bit limbs): splits `lhs = rhs` into 4 `≤ 64`-bit `extractLsb'` obligations,
+discharges each slice (reusing `provedCuts` and `sliceCache`), and combines via
+`NormalizeRules.eq_of_extractLsb'_four`. -/
+private def tryLimb4Decomposition (mvarId : MVarId) (g : DefGraph) (w : Nat)
+    (lhs rhs : Expr) (frontier : Std.HashSet FVarId) (provedCuts : Array ProvedCut)
+    (sliceCache : IO.Ref (Std.HashMap Expr Expr)) (cfg : BVDecideConfig)
+    (types : Option (Array Name)) (qbeCtx : QbeContext) : MetaM Bool := do
+  if !(128 < w && w <= 256) then
+    return false
+  let s := (w + 3) / 4
+  if 3 * s >= w then
+    return false
+  let s0 := s
+  let s1 := s
+  let s2 := s
+  let s3 := w - 3 * s
+  let saved ← saveState
+  try
+    let limbTimeout := min cfg.timeout (max 2 (cfg.timeout / 2))
+    let limbCfg : BVDecideConfig := { cfg with timeout := limbTimeout }
+    let limbQbeCtx : QbeContext := { qbeCtx with fuel := fuelOfTimeout limbTimeout }
+    let wLit := mkNatLit w
+    let slices : Array (Nat × Nat) := #[(0, s0), (s0, s1), (s0 + s1, s2), (s0 + s1 + s2, s3)]
+    let mut prfs : Array Expr := Array.emptyWithCapacity 4
+    for (off, len) in slices do
+      let lSlice := mkApp4 (mkConst ``BitVec.extractLsb') wLit (mkNatLit off) (mkNatLit len) lhs
+      let rSlice := mkApp4 (mkConst ``BitVec.extractLsb') wLit (mkNatLit off) (mkNatLit len) rhs
+      let pRes ← do
+        match ← proveCutWithFrontier g lSlice rSlice frontier provedCuts sliceCache
+            limbCfg types limbQbeCtx (abstractCompoundCuts := true) with
+        | .ok p => pure (some p)
+        | .error _ =>
+          if provedCuts.isEmpty then pure none
+          else
+            match ← proveCutWithFrontier g lSlice rSlice frontier provedCuts sliceCache
+                limbCfg types limbQbeCtx (abstractCompoundCuts := false) with
+            | .ok p => pure (some p)
+            | .error _ => pure none
+      let some p := pRes | do
+        restoreState saved
+        return false
+      prfs := prfs.push p
+    let sumVal := s0 + s1 + s2 + s3
+    let hcov := mkApp3 (mkConst ``NormalizeRules.nat_le_of_ble_true)
+      wLit (mkNatLit sumVal) (mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``Bool.true))
+    let fullPrf := mkAppN (mkConst ``NormalizeRules.eq_of_extractLsb'_four)
+      #[wLit, mkNatLit s0, mkNatLit s1, mkNatLit s2, mkNatLit s3, lhs, rhs, hcov,
+        prfs[0]!, prfs[1]!, prfs[2]!, prfs[3]!]
+    let fullPrf ← instantiateMVars fullPrf
+    if fullPrf.hasMVar || fullPrf.hasSorry then
+      restoreState saved
+      return false
+    unless ← isDefEq (← inferType fullPrf) (← mvarId.getType) do
+      restoreState saved
+      return false
+    mvarId.assign fullPrf
+    return true
+  catch _ =>
+    restoreState saved
+    return false
 
 /-- Main MetaM entrypoint for `bv_cut_qbe`.
 - If `explicitCuts` is non-empty, proves each explicit cut `g = t` in order (failing cleanly
@@ -651,7 +1062,7 @@ private def fallbackDirectSolve (mvarId : MVarId) (cfg : BVDecideConfig)
   completeness fallback to direct `bv_decide_qbe`. -/
 def bvCutQbe (mvarId : MVarId) (cfg : BVDecideConfig)
     (types : Option (Array Name) := none) (qbeCtx : QbeContext := {})
-    (explicitCuts : Array Expr := #[]) : MetaM Unit := do
+    (explicitCuts : Array Expr := #[]) (allowBoolPack : Bool := true) : MetaM Unit := do
   -- Lift leading `∀`/`→`/`let` binders (including leading `let`s on `lhs`/`rhs`).
   let mvarId ← liftTargetLets mvarId
   mvarId.withContext do
@@ -664,6 +1075,17 @@ def bvCutQbe (mvarId : MVarId) (cfg : BVDecideConfig)
       if ← withReducible (isDefEq l r) then
         mvarId.assign (← mkEqRefl l)
         return
+    -- Mechanism C (`T2b`): pack `BitVec.ofBoolListLE [a_0, ...]` over free `Bool` atoms into
+    -- word variables and prune all `Bool` bit atoms before cut/ring/ARiSCA/SAT solving.
+    if _hPack : allowBoolPack && !cfg.uf then
+      let packedOk ← tryPackBoolAtomWords mvarId fun subGoal => do
+        try
+          bvCutQbe subGoal cfg types qbeCtx #[] (allowBoolPack := false)
+          return true
+        catch _ =>
+          return false
+      if packedOk then
+        return
     -- Fast path 1 (automatic mode): try `H7` normalizer and whole-goal `H6a` ring dispatch
     -- before doing any DAG/simulation work.
     let mvarNorm? ← trySimpNormalizeRules mvarId
@@ -672,6 +1094,9 @@ def bvCutQbe (mvarId : MVarId) (cfg : BVDecideConfig)
       return
     -- Continue on `mvarAfterNorm` (which kept all `let`s intact!).
     bvCutQbeAuto mvarAfterNorm cfg types qbeCtx
+termination_by if allowBoolPack then 1 else 0
+decreasing_by
+  simp_all
 where
   bvCutQbeExplicit (mvarId : MVarId) (cfg : BVDecideConfig) (types : Option (Array Name))
       (qbeCtx : QbeContext) (explicitCuts : Array Expr) : MetaM Unit :=
@@ -732,29 +1157,37 @@ where
       let some (eqTy, rootLhs, rootRhs) := targetTy.eq? | do
         fallbackDirectSolve mvarId cfg types qbeCtx (tryNorm := false)
         return
-      let some _ ← getBitVecWidth? eqTy | do
+      let some rootW ← getBitVecWidth? eqTy | do
         fallbackDirectSolve mvarId cfg types qbeCtx (tryNorm := false)
         return
       let g ← extractDefGraph mvarId
       -- Tiny-goal bailout: skip simulation when there are fewer than 2 defining bindings
-      -- or when total expression size is tiny.
-      if g.defs.size < 2 then
+      -- AND the target equality has fewer than 6 AST nodes.
+      if g.defs.size < 2 && approxExprNodes rootLhs 8 + approxExprNodes rootRhs 8 < 6 then
         fallbackDirectSolve mvarId cfg types qbeCtx (tryNorm := false)
         return
       let discovery ← discoverCandidateCuts g rootLhs rootRhs
-      if discovery.probableCex || discovery.candidates.isEmpty then
+      let sliceCache ← IO.mkRef ({} : Std.HashMap Expr Expr)
+      if discovery.probableCex then
         fallbackDirectSolve mvarId cfg types qbeCtx (tryNorm := false)
         return
-      let sliceCache ← IO.mkRef ({} : Std.HashMap Expr Expr)
+      if discovery.candidates.isEmpty then
+        if ← tryLimb4Decomposition mvarId g rootW rootLhs rootRhs {} #[] sliceCache
+            cfg types qbeCtx then
+          return
+        fallbackDirectSolve mvarId cfg types qbeCtx (tryNorm := false)
+        return
       let mut provedCuts : Array ProvedCut := #[]
       let mut frontier : Std.HashSet FVarId := {}
+      let mut hasCompoundCut := false
       -- Per-cut bounded budget so a single hard/false automatic cut cannot exhaust the budget.
       let cutTimeout := min cfg.timeout (max 2 (cfg.timeout / 2))
       let cutCfg : BVDecideConfig := { cfg with timeout := cutTimeout }
       let cutQbeCtx : QbeContext := { qbeCtx with fuel := fuelOfTimeout cutTimeout }
       for cand in discovery.candidates do
+        let isComp := !cand.lhs.isFVar || !cand.rhs.isFVar
         match ← proveCutWithFrontier g cand.lhs cand.rhs frontier provedCuts sliceCache cutCfg
-            types cutQbeCtx (abstractCompoundCuts := false) with
+            types cutQbeCtx (abstractCompoundCuts := hasCompoundCut) with
         | .ok prf =>
           let cut : ProvedCut := {
             lhs := cand.lhs
@@ -764,19 +1197,31 @@ where
           }
           provedCuts := provedCuts.push cut
           frontier := addCutToFrontier frontier cut
+          if isComp then hasCompoundCut := true
         | .error _ =>
           -- Automatic `nomatch` fallback: drop false or unprovable candidate cut cleanly.
           pure ()
       if provedCuts.isEmpty then
+        if ← tryLimb4Decomposition mvarId g rootW rootLhs rootRhs frontier provedCuts sliceCache
+            cfg types qbeCtx then
+          return
         fallbackDirectSolve mvarId cfg types qbeCtx (tryNorm := false)
         return
       -- Discharge the simplified residual root goal.
       match ← proveCutWithFrontier g rootLhs rootRhs frontier provedCuts sliceCache cfg types
-          qbeCtx (abstractCompoundCuts := false) with
+          qbeCtx (abstractCompoundCuts := hasCompoundCut) with
       | .ok rootPrf =>
         mvarId.assign rootPrf
         return
       | .error _ =>
+        if hasCompoundCut then
+          if let .ok rootPrf2 ← proveCutWithFrontier g rootLhs rootRhs frontier provedCuts
+              sliceCache cfg types qbeCtx (abstractCompoundCuts := false) then
+            mvarId.assign rootPrf2
+            return
+        if ← tryLimb4Decomposition mvarId g rootW rootLhs rootRhs frontier provedCuts sliceCache
+            cfg types qbeCtx then
+          return
         -- Completeness fallback: if over-abstraction hid a side condition needed at root,
         -- solve the original un-abstracted goal directly.
         fallbackDirectSolve mvarId cfg types qbeCtx (tryNorm := false)

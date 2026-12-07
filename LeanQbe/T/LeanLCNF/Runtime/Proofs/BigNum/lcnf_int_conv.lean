@@ -28,6 +28,7 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 
 /-!
 # WP Soundness Proof for `lcnf_int_conv` (`Runtime.Proofs.BigNum.lcnf_int_conv`)
@@ -274,7 +275,7 @@ private theorem lcnfIntConv_op2_helper (Γ : Env)
               (1 : BitVec 64).toNat * 2 ^ 62 % 2 ^ 64 := by assumption
           have huNat : (BitVec.ofNat 64 (aVal + 1)).toNat =
               (a.toNat / 2 ^ 1 + (1 : BitVec 64).toNat) % 2 ^ 64 := by
-            rw [← hu]; c0_bv_omega
+            rw [← hu]; bv_omega
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at huNat
           have hpow : (1 : BitVec 64).toNat * 2 ^ 62 % 2 ^ 64 = 2 ^ 62 := by decide
           rw [hpow] at hleNat
@@ -296,7 +297,7 @@ private theorem lcnfIntConv_op2_helper (Γ : Env)
               (1 : BitVec 64).toNat * 2 ^ 62 % 2 ^ 64 := by assumption
           have huNat : (BitVec.ofNat 64 (aVal + 1)).toNat =
               (a.toNat / 2 ^ 1 + (1 : BitVec 64).toNat) % 2 ^ 64 := by
-            rw [← hu]; c0_bv_omega
+            rw [← hu]; bv_omega
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at huNat
           have hpow : (1 : BitVec 64).toNat * 2 ^ 62 % 2 ^ 64 = 2 ^ 62 := by decide
           rw [hpow] at hnle

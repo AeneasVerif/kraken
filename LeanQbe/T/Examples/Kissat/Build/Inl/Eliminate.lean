@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Inl.Extend.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Clause.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Arena.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Backtrack.Exports
+public import LeanQbe.T.Examples.Kissat.Build.Inl.Collect.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Tiers.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Float64.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Internal.Exports
@@ -27,6 +28,7 @@ meta import LeanQbe.T.Examples.Kissat.Build.Inl.Extend.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Clause.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Arena.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Backtrack.Exports
+meta import LeanQbe.T.Examples.Kissat.Build.Inl.Collect.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Tiers.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Float64.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Internal.Exports
@@ -58,6 +60,7 @@ inline_seg! inl LeanQbe.T.Examples.Kissat.Src.Eliminate.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Clause.Exports.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Arena.Exports.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Backtrack.Exports.fns
+    ++ LeanQbe.T.Examples.Kissat.Build.Inl.Collect.Exports.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Tiers.Exports.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Float64.Exports.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Internal.Exports.fns)

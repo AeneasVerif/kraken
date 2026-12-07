@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Kissat.NvCdcl.Shard3
 import LeanQbe.T.FlatLemmas
 
 /-!
-# `3v8c` CDCL Checkpointed Shard 4: `kissat_scale_delta_probe` (`4019` IR steps)
+# `3v8c` CDCL Checkpointed Shard 4: `kissat_scale_delta_probe` (`3982` IR steps)
 
 Kernel-checked `USlabRun` shard (fuel `144`, deps `[]`, `<= std3`, `0` `Proof.*`).
 -/
@@ -45,7 +45,7 @@ private theorem shard4_eval :
       some (shard4Rets, shard4Out) := by
   t_kernel_rfl
 
-/-- Certified `USlabRun` witness for `kissat_scale_delta_probe` (shard 4, `4019` IR steps). -/
+/-- Certified `USlabRun` witness for `kissat_scale_delta_probe` (shard 4, `3982` IR steps). -/
 theorem shard4_run :
     USlabRun kissatModule "kissat_scale_delta_probe" [i64, i64] [i64]
       shard4Args shard4In shard4Rets shard4Out :=

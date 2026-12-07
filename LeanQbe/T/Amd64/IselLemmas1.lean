@@ -447,80 +447,10 @@ private theorem subFlags_zf {n : Nat} (x y : BitVec n) :
       exact heq he
     simp [heq, hne]
 
-private theorem two_pow_coe {n : Nat} (hn : n = 8 ∨ n = 16 ∨ n = 32 ∨ n = 64) :
-    ((2 ^ n : Nat) : Int) = 2 * ((2 ^ (n - 1) : Nat) : Int) ∧
-      ((2 ^ (n - 1) : Nat) : Int) = (2 : Int) ^ (n - 1) := by
-  rcases hn with rfl | rfl | rfl | rfl <;> exact ⟨rfl, rfl⟩
-
-private theorem int_add_emod_self (d m : Int) : (d + m) % m = d % m := by
-  rw [Int.add_emod, Int.emod_self, Int.add_zero, Int.emod_emod]
-
-private theorem bmod_two_pow (m : Nat) (H : Int) (hm : (m : Int) = 2 * H) (hpos : 0 < H)
-    (d : Int) (hd1 : -(2 * H) < d) (hd2 : d < 2 * H) :
-    (decide (d.bmod m < 0) != (d.bmod m != d)) = decide (d < 0) := by
-  have hpow2 : ((m : Int) + 1) / 2 = H := by omega
-  have hbmod : d.bmod m =
-      if d < -H then d + 2 * H else if H ≤ d then d - 2 * H else d := by
-    rw [Int.bmod_def, hpow2, hm]
-    by_cases hlt : d < -H
-    · have hmod : d % (2 * H) = d + 2 * H := by
-        rw [← int_add_emod_self d (2 * H)]
-        exact Int.emod_eq_of_lt (by omega) (by omega)
-      simp only [hlt, ↓reduceIte, hmod]
-      split
-      · rfl
-      · exfalso; omega
-    · by_cases hge : H ≤ d
-      · have hmod : d % (2 * H) = d := Int.emod_eq_of_lt (by omega) (by omega)
-        simp only [hlt, hge, ↓reduceIte, hmod]
-        split
-        · exfalso; omega
-        · rfl
-      · by_cases h0 : 0 ≤ d
-        · have hmod : d % (2 * H) = d := Int.emod_eq_of_lt h0 (by omega)
-          simp only [hlt, hge, ↓reduceIte, hmod]
-          split
-          · rfl
-          · exfalso; omega
-        · have hmod : d % (2 * H) = d + 2 * H := by
-            rw [← int_add_emod_self d (2 * H)]
-            exact Int.emod_eq_of_lt (by omega) (by omega)
-          simp only [hlt, hge, ↓reduceIte, hmod]
-          split
-          · exfalso; omega
-          · omega
-  rw [hbmod]
-  by_cases hlt : d < -H
-  · have hn0 : ¬ (d + 2 * H < 0) := by omega
-    have hne : d + 2 * H ≠ d := by omega
-    simp only [hlt, ↓reduceIte, hn0, decide_false, Bool.false_bne]
-    simpa [show d < 0 by omega] using hne
-  · by_cases hge : H ≤ d
-    · have hn0 : d - 2 * H < 0 := by omega
-      have hne : d - 2 * H ≠ d := by omega
-      simp only [hlt, hge, ↓reduceIte, hn0, decide_true, Bool.true_bne]
-      simpa [show ¬ d < 0 by omega] using hne
-    · simp only [hlt, hge, ↓reduceIte, bne_self_eq_false, Bool.bne_false]
-
 private theorem subFlags_l {n : Nat} (hn : n = 8 ∨ n = 16 ∨ n = 32 ∨ n = 64) (x y : BitVec n) :
     ((subFlags x y).sf != (subFlags x y).of) = x.slt y := by
-  simp only [subFlags, StatusFlags.from_result, BitVec.signed, BitVec.slt]
-  rw [BitVec.msb_eq_toInt, BitVec.toInt_sub]
-  obtain ⟨hpow, hcoe⟩ := two_pow_coe hn
-  have hpos : (0 : Int) < ((2 ^ (n - 1) : Nat) : Int) := by
-    exact_mod_cast Nat.pow_pos (a := 2) (n := n - 1) (by decide)
-  have hx := @BitVec.le_toInt n x
-  have hx2 := @BitVec.toInt_lt n x
-  have hy := @BitVec.le_toInt n y
-  have hy2 := @BitVec.toInt_lt n y
-  rw [← hcoe] at hx hx2 hy hy2
-  have heq := bmod_two_pow (2 ^ n) ((2 ^ (n - 1) : Nat) : Int) hpow hpos
-    (x.toInt - y.toInt) (by omega) (by omega)
-  by_cases hlt : x.toInt < y.toInt
-  · have hlt' : x.toInt - y.toInt < 0 := by omega
-    simpa [hlt, hlt'] using heq
-  · have hlt' : ¬ x.toInt - y.toInt < 0 := by omega
-    simpa [hlt, hlt'] using heq
+  have hn0 : 0 < n := by rcases hn with rfl | rfl | rfl | rfl <;> omega
+  simpa [subFlags, StatusFlags.from_result, BitVec.signed] using bitvec_sub_slt_iff hn0 x y
 
 theorem cond_subFlags {n : Nat} (hn : n = 8 ∨ n = 16 ∨ n = 32 ∨ n = 64) (co : CmpOp)
     (x y : BitVec n) :

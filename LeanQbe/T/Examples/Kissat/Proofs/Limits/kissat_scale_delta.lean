@@ -13,9 +13,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_add
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_from_u64
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_to_u64
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # FrameCalc WP Proof of `kissat_scale_delta` (`Proofs.Limits.kissat_scale_delta`)
@@ -28,7 +26,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Limits
 
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Src.Limits
 open LeanQbe.T.Examples.Kissat.Spec.Float64
 open LeanQbe.T.Examples.Kissat.Spec.Limits
@@ -58,47 +56,42 @@ public theorem kissat_scale_delta_wp (Γ : Env)
               rw [Blocks.get_here]; dsimp only
               sym =>
                 fsteps_nogrp
+                fcall! hLog10
+                fsteps_nogrp
                 ftactic => (
-                  c0_hcall hLog10; intro l0
-                  sym =>
-                    fsteps_nogrp
-                    ftactic => (
-                      refine wp_join_group (ts := [i64]) (fun _ ml3 => ml3 = ml2) ?_ ?_
-                      · rintro _ ⟨l1, ⟨⟩⟩ ml3 hml3
-                        rw [Blocks.get_here]; dsimp only
-                        sym =>
-                          fsteps_nogrp
-                          ftactic => (
-                            refine wp_join_group (ts := [i64]) (fun _ ml4 => ml4 = ml3) ?_ ?_
-                            · rintro _ ⟨fabs, ⟨⟩⟩ ml4 hml4
-                              rw [Blocks.get_here]; dsimp only
-                              sym =>
-                                fsteps_nogrp
-                                ftactic => (
-                                  c0_hcall hMul; intro _
-                                  sym => fsteps_nogrp; ftactic => (
-                                    c0_hcall hMul; intro _
-                                    sym => fsteps_nogrp; ftactic => (
-                                      c0_hcall hAdd; intro _
-                                      sym => fsteps_nogrp; ftactic => (
-                                        c0_hcall hFromU64; intro _
-                                        sym => fsteps_nogrp; ftactic => (
-                                          c0_hcall hMul; intro _
-                                          sym => fsteps_nogrp; ftactic => (
-                                            c0_hcall hToU64; intro res
-                                            sym =>
-                                              fsteps_nogrp
-                                              ftactic => (
-                                                rw [hml4, hml3, hml2, hml]
-                                                exact hQ res)))))))
-                            · intro _ hJ4
-                              sym =>
-                                fsteps_nogrp
-                                all_goals ftactic => (
-                                  c0_hcall hSub; intro _
-                                  sym => fsteps_nogrp; ftactic => rfl))
-                      · intro _ hJ3
-                        sym => fsteps_nogrp; all_goals ftactic => rfl))
+                  refine wp_join_group (ts := [i64]) (fun _ ml3 => ml3 = ml2) ?_ ?_
+                  · rintro _ ⟨l1, ⟨⟩⟩ ml3 hml3
+                    rw [Blocks.get_here]; dsimp only
+                    sym =>
+                      fsteps_nogrp
+                      ftactic => (
+                        refine wp_join_group (ts := [i64]) (fun _ ml4 => ml4 = ml3) ?_ ?_
+                        · rintro _ ⟨fabs, ⟨⟩⟩ ml4 hml4
+                          rw [Blocks.get_here]; dsimp only
+                          sym =>
+                            fsteps_nogrp
+                            fcall! hMul
+                            fsteps_nogrp
+                            fcall! hMul
+                            fsteps_nogrp
+                            fcall! hAdd
+                            fsteps_nogrp
+                            fcall! hFromU64
+                            fsteps_nogrp
+                            fcall! hMul
+                            fsteps_nogrp
+                            fcall! hToU64
+                            fsteps_nogrp
+                            ftactic => (
+                              rename_i res
+                              rw [hml4, hml3, hml2, hml]
+                              exact hQ res)
+                        · intro _ hJ4
+                          sym =>
+                            fsteps_nogrp
+                            all_goals (fcall! hSub; fsteps_nogrp; ftactic => rfl))
+                  · intro _ hJ3
+                    sym => fsteps_nogrp; all_goals ftactic => rfl)
             · intro _ hJ2
               sym => fsteps_nogrp; all_goals ftactic => rfl)
       · intro _ hJ1

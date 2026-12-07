@@ -884,15 +884,22 @@ provides three commands that turn C0 `struct` declarations into verified Lean re
 `@[fc_bytes]` byte-layout theorems:
 
 - `c0_record_bytes! [S1, S2] "<C0 source>"`
-- `c0_decl_and_record_bytes! [modPfx] [S1, S2] "<C0 source>"`
+- `c0_decl_and_record_bytes! [(opts)] [modPfx] [S1, S2] "<C0 source>"`
 - `c0_header_record_bytes! [S1, S2] "<header.h>"`
 
-For each struct `S`, the elaborator generates: `structure S` (with explicit `_pad<k>` fields for
-any alignment/trailing padding), `S.sizeof`, `@[reducible] S.At`, `S.toBytes` (balanced binary
-tree), `S.fromBytes`, 2-argument `S.set_<path>` setters, `[grind hom] S.toBytes_length`,
-`@[fc_bytes]` `S.slice_<path>` and `S.set_<path>_toBytes` rules, `S.fromBytes_toBytes`,
-`S.toBytes_fromBytes`, `S.toBytes_inj`, `S.of_region`, and `S.of_region_frame` (plus `whole_<f>`
-and `toBytes_eq` for 1-field unpadded structs so loads/stores need zero `dsimp`).
+For each struct or union `S` (supporting integer/pointer/`bool`/`f64` scalars, named nested
+structs/unions, inline anonymous structs/unions, fixed-size 1D/multidimensional/struct arrays
+`C0Arr Elem N`, trailing `0`-byte flexible array markers `T arr[]`, and packed SysV LP64
+bitfields), the elaborator generates: `structure S` (with explicit `_pad<k>` fields for any
+alignment/trailing padding), `S.sizeof`, `@[reducible] S.At`, `S.toBytes` (balanced binary tree),
+`S.fromBytes`, 2-argument `S.set_<path>` setters, typed bitfield & union-overlay projections/setters
+(`@[simp, grind =] S.<f>_set_<f>`), `[grind hom] S.toBytes_length`, `@[fc_bytes]` `S.slice_<path>`
+and `S.set_<path>_toBytes` rules (including per-element rules for fixed arrays with `N ≤ 16` and
+sub-width union overlay slices), `S.fromBytes_toBytes`, `S.toBytes_fromBytes`, `S.toBytes_inj`,
+`S.of_region`, and `S.of_region_frame` (plus `whole_<f>` and `toBytes_eq` for 1-slot unpadded
+aggregates so loads/stores need zero `dsimp`). For OPT-12 `.ult`-bisected C0 `switch` statements,
+pair `fsteps_nogrp` with `c0_switch_dispatch` from `LeanQbe.T.Logic.C0Switch` (available in both
+`by` and `sym =>` modes).
 
 ### Canonical Heap Spelling: `Eq (s.At a)`
 
@@ -1247,7 +1254,7 @@ proof suites and kernel-checked `<= std3` theorems:
 
 | Suite / Component | FC Proof Files | Typical Tactics & Features Used | Highlights |
 |---|---:|---|---|
-| **Kissat SAT Solver** (`Kissat/Proofs/`) | 524 / 583 | `fsteps_nogrp` (5,183), `framecalc` (1,619), `fsteps` (455), `canonAddr`, `normIdx`, `foldPk`, `fc_unfold`, `fcarve`, `fcall` | 38 subsystems, 144-field `FullHdr` (`Eq (h.At hp)`), 41-array `ArrSet` bundle; `493` files run with `framecalc.check true`. |
+| **Kissat SAT Solver** (`Kissat/Proofs/`) | 804 `Proofs/` files | `fsteps_nogrp`, `framecalc`, `fsteps`, `canonAddr`, `normIdx`, `foldPk`, `fc_unfold`, `fcarve`, `fcall`, `ProofPrelude` | 42 subsystems, 144-field `FullHdr` (`Eq (h.At hp)`), 41-array `ArrSet` bundle; `framecalc.check true` verified. |
 | **LeanLCNF Runtime** (`LeanLCNF/Runtime/`) | 107 / 258 | `framecalc` (554), `fsteps` (175), `fsteps_nogrp` (133), `fcall` (42) | Verified C0 runtime primitives including multi-precision `BigNum` arithmetic; `107` files with `framecalc.check true`. |
 | **ARiSCA** (`Arisca/Proofs/`) | 65 / 95 | `framecalc` (381), `fsteps_nogrp` (66), `fsteps` (28), `fframe`, `c0_header_record_bytes!` | Verified C0 arithmetic/AIG routines; pure `Spec/` (`0` `Src/` imports); `65` files with `framecalc.check true`. |
 | **CEC** (`Cec/Proofs/`) | 57 / 65 | `framecalc` (280), `fsteps` (233), `fsteps_nogrp` (94), `fcall` (14), `floop` | Combinational equivalence checker (`CecCtx` record view, hash-table strash loops via `floop`); `57` files with `framecalc.check true`. |
@@ -1255,3 +1262,18 @@ proof suites and kernel-checked `<= std3` theorems:
 | **LRAT-Bytes** (`LratBytes/Proofs/`) | 10 / 21 | `framecalc` (87), `fsteps`, `@[framecalc]` | Streaming byte-level DIMACS/LRAT parsing proofs; pure `Spec/` (`0` `Src/` imports). |
 | **Kraken Backends** (`Amd64/`, `Arm64/FrameLemmas.lean`) | 2 / 2 | `sym => kstep; kframe; ...`, `framecalc` | Machine-level stack and address load/store frame lemmas for both x86-64 and AArch64. |
 | **Bedrock2 Benchmarks & Unit Suite** (`LeanQbeTest/T/FrameCalc/`) | 56 test files | All tactics, options, and negative `#guard_msgs` tests | 9 Bedrock2 C0 ports (`bsearch`, `critbit`, `flat_const_mem`, `memops`, `ring_buffer`, `stackalloc`, `swap`, `tree_set`, `uint128`) plus scale/budget regression gates. |
+
+## 4.6 Precompiled Extensions (`LeanQbeFrameCalcExt`) & `ProofPrelude`
+
+Optional higher-level tactics live in the separate precompiled library `LeanQbeFrameCalcExt`
+(`import LeanQbe.T.Logic.FrameCalcExt`) so core `LeanQbeFrameCalc` rebuilds stay fast:
+
+- `LeanQbe.T.Logic.FrameCalcExt.SubExpr` (`c0_subexpr`): focused sub-expression rewriting inside
+  `sym =>` sessions without blowing up ambient frame hypotheses.
+- `LeanQbe.T.Logic.FrameCalcExt.LoopTactic` (`fwhile`, `fjoin`): structured while-loop and
+  control-join combinators replacing legacy `ControlComb` boilerplate.
+- `LeanQbe.T.Logic.FrameCalcExt.ListSimp` (`flist`): normalized list/slice simplification for
+  C0 array proofs.
+
+For Kissat proofs, `LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude` bundles the standard
+FrameCalc + C0 imports and scoped notations into a single import.

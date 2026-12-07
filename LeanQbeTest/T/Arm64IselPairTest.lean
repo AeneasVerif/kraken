@@ -65,6 +65,23 @@ def ldpD (w : RegWidth) (t1 t2 : RegOrZr w) (b : RegOrSp .W64) (off : Int) : Dir
 
 def nopD : Directive := .instr ⟨.W64, .NOP⟩
 
+def strIdxD (w : RegWidth) (rt : RegOrZr w) (rb ri : XReg) (zext : Bool)
+    (amt : MemExtendAmount) : Directive :=
+  .instr ⟨w, .STR rt (mkIndexedAddr rb ri zext amt)⟩
+
+def ldrIdxD (w : RegWidth) (rt : RegOrZr w) (rb ri : XReg) (zext : Bool)
+    (amt : MemExtendAmount) : Directive :=
+  .instr ⟨w, .LDR rt (.addr (mkIndexedAddr rb ri zext amt))⟩
+
+def movzD (d : XReg) (imm : Int) : Directive :=
+  .instr ⟨.W64, .MOVZ (gpr .W64 d) (.int64 (Int64.ofInt imm)) .LSL0⟩
+
+def movnD (d : XReg) (imm : Int) : Directive :=
+  .instr ⟨.W64, .MOVN (gpr .W64 d) (.int64 (Int64.ofInt imm)) .LSL0⟩
+
+def orriD (d : XReg) (imm : Int) : Directive :=
+  .instr ⟨.W64, .ORR_i (baseReg d) (zr .W64) (.int64 (Int64.ofInt imm))⟩
+
 def isStpD : Directive → Bool
   | .instr ⟨_, .STP ..⟩ => true
   | _ => false
@@ -261,6 +278,185 @@ def isLdpD : Directive → Bool
     strD .W64 (gpr .W64 .X2) baseSp 8]
   pairDirs ds == ds
 
+/-! ## 2b. Three-instruction `3 -> 2` indexed, constant-hoist, and commuting pairing checks -/
+
+-- Indexed `3 -> 2` positive: `.W32`/`.W64`, `STR`/`LDR`, `LSL` (`zext=false`) and
+-- `UXTW` (`zext=true`), both `+sc` (in-order) and `-sc` (reversed).
+#guard pairDirs
+    [ strIdxD .W32 (gpr .W32 .X3) .X1 .X2 false .E2
+    , mkAddIdxX16 .X1 .X2 false .E2
+    , strD .W32 (gpr .W32 .X4) (baseReg .X16) 4 ] ==
+  [ mkAddIdxX16 .X1 .X2 false .E2
+  , stpD .W32 (gpr .W32 .X3) (gpr .W32 .X4) (baseReg .X16) 0 ]
+
+#guard pairDirs
+    [ strIdxD .W64 (gpr .W64 .X3) .X1 .X2 false .E3
+    , mkAddIdxX16 .X1 .X2 false .E3
+    , strD .W64 (gpr .W64 .X4) (baseReg .X16) 8 ] ==
+  [ mkAddIdxX16 .X1 .X2 false .E3
+  , stpD .W64 (gpr .W64 .X3) (gpr .W64 .X4) (baseReg .X16) 0 ]
+
+#guard pairDirs
+    [ strIdxD .W32 (gpr .W32 .X3) .X1 .X2 true .E2
+    , mkAddIdxX16 .X1 .X2 true .E2
+    , strD .W32 (gpr .W32 .X4) (baseReg .X16) (-4) ] ==
+  [ mkAddIdxX16 .X1 .X2 true .E2
+  , stpD .W32 (gpr .W32 .X4) (gpr .W32 .X3) (baseReg .X16) (-4) ]
+
+#guard pairDirs
+    [ strIdxD .W64 (gpr .W64 .X3) .X1 .X2 true .E3
+    , mkAddIdxX16 .X1 .X2 true .E3
+    , strD .W64 (gpr .W64 .X4) (baseReg .X16) 8 ] ==
+  [ mkAddIdxX16 .X1 .X2 true .E3
+  , stpD .W64 (gpr .W64 .X3) (gpr .W64 .X4) (baseReg .X16) 0 ]
+
+#guard pairDirs
+    [ ldrIdxD .W32 (gpr .W32 .X3) .X1 .X2 false .E2
+    , mkAddIdxX16 .X1 .X2 false .E2
+    , ldrD .W32 (gpr .W32 .X4) (baseReg .X16) 4 ] ==
+  [ mkAddIdxX16 .X1 .X2 false .E2
+  , ldpD .W32 (gpr .W32 .X3) (gpr .W32 .X4) (baseReg .X16) 0 ]
+
+#guard pairDirs
+    [ ldrIdxD .W64 (gpr .W64 .X3) .X1 .X2 false .E3
+    , mkAddIdxX16 .X1 .X2 false .E3
+    , ldrD .W64 (gpr .W64 .X4) (baseReg .X16) (-8) ] ==
+  [ mkAddIdxX16 .X1 .X2 false .E3
+  , ldpD .W64 (gpr .W64 .X4) (gpr .W64 .X3) (baseReg .X16) (-8) ]
+
+#guard pairDirs
+    [ ldrIdxD .W32 (gpr .W32 .X3) .X1 .X2 true .E2
+    , mkAddIdxX16 .X1 .X2 true .E2
+    , ldrD .W32 (gpr .W32 .X4) (baseReg .X16) 4 ] ==
+  [ mkAddIdxX16 .X1 .X2 true .E2
+  , ldpD .W32 (gpr .W32 .X3) (gpr .W32 .X4) (baseReg .X16) 0 ]
+
+#guard pairDirs
+    [ ldrIdxD .W64 (gpr .W64 .X3) .X1 .X2 true .E3
+    , mkAddIdxX16 .X1 .X2 true .E3
+    , ldrD .W64 (gpr .W64 .X4) (baseReg .X16) 8 ] ==
+  [ mkAddIdxX16 .X1 .X2 true .E3
+  , ldpD .W64 (gpr .W64 .X3) (gpr .W64 .X4) (baseReg .X16) 0 ]
+
+-- Indexed `3 -> 2` negative aliasing & flag-setting guards:
+-- `t1 = rb` on `LDR`, `t1 = ri` on `LDR`, `t1 = X16` on `STR` and `LDR`, `t1 = t2` on `LDR`,
+-- `rb = X16`, `ri = X16`, and flag-setting `ADDS_s`.
+#guard let ds :=
+    [ ldrIdxD .W32 (gpr .W32 .X1) .X1 .X2 false .E2
+    , mkAddIdxX16 .X1 .X2 false .E2
+    , ldrD .W32 (gpr .W32 .X4) (baseReg .X16) 4 ]
+  pairDirs ds == ds
+
+#guard let ds :=
+    [ ldrIdxD .W64 (gpr .W64 .X2) .X1 .X2 true .E3
+    , mkAddIdxX16 .X1 .X2 true .E3
+    , ldrD .W64 (gpr .W64 .X4) (baseReg .X16) 8 ]
+  pairDirs ds == ds
+
+#guard let ds :=
+    [ strIdxD .W32 (gpr .W32 .X16) .X1 .X2 false .E2
+    , mkAddIdxX16 .X1 .X2 false .E2
+    , strD .W32 (gpr .W32 .X4) (baseReg .X16) 4 ]
+  pairDirs ds == ds
+
+#guard let ds :=
+    [ ldrIdxD .W64 (gpr .W64 .X16) .X1 .X2 false .E3
+    , mkAddIdxX16 .X1 .X2 false .E3
+    , ldrD .W64 (gpr .W64 .X4) (baseReg .X16) 8 ]
+  pairDirs ds == ds
+
+#guard let ds :=
+    [ ldrIdxD .W32 (gpr .W32 .X3) .X1 .X2 false .E2
+    , mkAddIdxX16 .X1 .X2 false .E2
+    , ldrD .W32 (gpr .W32 .X3) (baseReg .X16) 4 ]
+  pairDirs ds == ds
+
+#guard let ds :=
+    [ strIdxD .W32 (gpr .W32 .X3) .X16 .X2 false .E2
+    , mkAddIdxX16 .X16 .X2 false .E2
+    , strD .W32 (gpr .W32 .X4) (baseReg .X16) 4 ]
+  pairDirs ds == ds
+
+#guard let ds :=
+    [ strIdxD .W32 (gpr .W32 .X3) .X1 .X16 false .E2
+    , mkAddIdxX16 .X1 .X16 false .E2
+    , strD .W32 (gpr .W32 .X4) (baseReg .X16) 4 ]
+  pairDirs ds == ds
+
+#guard let ds : List Directive :=
+    [ strIdxD .W32 (gpr .W32 .X3) .X1 .X2 false .E2
+    , .instr ⟨.W64, .ADDS_s (gpr .W64 .X16) (gpr .W64 .X1)
+        { reg := gpr .W64 .X2, amount := 2, shift := .LSL }⟩
+    , strD .W32 (gpr .W32 .X4) (baseReg .X16) 4 ]
+  pairDirs ds == ds
+
+-- Constant-load hoist `3 -> 2` (`MOVZ`/`MOVN`/`ORR_i` before `STR` pair) + negative guards.
+#guard pairDirs
+    [ strD .W32 (gpr .W32 .X3) (baseReg .X10) 0
+    , movzD .X17 42
+    , strD .W32 (gpr .W32 .X17) (baseReg .X10) 4 ] ==
+  [ movzD .X17 42
+  , stpD .W32 (gpr .W32 .X3) (gpr .W32 .X17) (baseReg .X10) 0 ]
+
+#guard pairDirs
+    [ strD .W64 (gpr .W64 .X3) baseSp 16
+    , movnD .X17 0
+    , strD .W64 (gpr .W64 .X17) baseSp 24 ] ==
+  [ movnD .X17 0
+  , stpD .W64 (gpr .W64 .X3) (gpr .W64 .X17) baseSp 16 ]
+
+#guard pairDirs
+    [ strD .W64 (gpr .W64 .X3) (baseReg .X10) 8
+    , orriD .X17 0xFF
+    , strD .W64 (gpr .W64 .X17) (baseReg .X10) 0 ] ==
+  [ orriD .X17 0xFF
+  , stpD .W64 (gpr .W64 .X17) (gpr .W64 .X3) (baseReg .X10) 0 ]
+
+#guard let ds :=
+    [ strD .W64 (gpr .W64 .X17) (baseReg .X10) 0
+    , movzD .X17 1
+    , strD .W64 (gpr .W64 .X17) (baseReg .X10) 8 ]
+  pairDirs ds == ds
+
+#guard let ds :=
+    [ strD .W64 (gpr .W64 .X3) (baseReg .X10) 0
+    , movzD .X10 1
+    , strD .W64 (gpr .W64 .X4) (baseReg .X10) 8 ]
+  pairDirs ds == ds
+
+-- Non-contiguous commuting `LDR; LDR; LDR` and disjoint same-base `STR; STR; STR` + guards.
+#guard pairDirs
+    [ ldrD .W64 (gpr .W64 .X1) baseSp 0
+    , ldrD .W64 (gpr .W64 .X2) baseSp 24
+    , ldrD .W64 (gpr .W64 .X3) baseSp 8 ] ==
+  [ ldrD .W64 (gpr .W64 .X2) baseSp 24
+  , ldpD .W64 (gpr .W64 .X1) (gpr .W64 .X3) baseSp 0 ]
+
+#guard pairDirs
+    [ strD .W64 (gpr .W64 .X1) baseSp 0
+    , strD .W64 (gpr .W64 .X2) baseSp 24
+    , strD .W64 (gpr .W64 .X3) baseSp 8 ] ==
+  [ strD .W64 (gpr .W64 .X2) baseSp 24
+  , stpD .W64 (gpr .W64 .X1) (gpr .W64 .X3) baseSp 0 ]
+
+#guard let ds :=
+    [ ldrD .W64 (gpr .W64 .X10) baseSp 0
+    , ldrD .W64 (gpr .W64 .X2) (baseReg .X10) 0
+    , ldrD .W64 (gpr .W64 .X3) baseSp 8 ]
+  pairDirs ds == ds
+
+#guard let ds :=
+    [ strD .W64 (gpr .W64 .X1) (baseReg .X10) 0
+    , strD .W64 (gpr .W64 .X2) (baseReg .X10) 4
+    , strD .W64 (gpr .W64 .X3) (baseReg .X10) 8 ]
+  pairDirs ds == ds
+
+#guard let ds :=
+    [ strD .W64 (gpr .W64 .X1) (baseReg .X10) 0
+    , strD .W64 (gpr .W64 .X2) (baseReg .X11) 24
+    , strD .W64 (gpr .W64 .X3) (baseReg .X10) 8 ]
+  pairDirs ds == ds
+
 /-! ## 3. `Arm64.AsmV2` `encodeInstr` / `decodeWord` roundtrip on paired instructions -/
 
 private def rNoneLbl : String → Except String Int := fun _ => .error "none"
@@ -410,11 +606,76 @@ meta def pairDescIdxStoreFn : Fn :=
     | none => false
   | none => false
 
-#guard armChk [pairStructFn, pairLoadFn, pairDescIdxLoadFn, pairDescIdxStoreFn]
+-- Ascending `[rb + ri*4 + 0]` then `[rb + ri*4 + 4]` (`LSL` & `UXTW`) pairs via `pairStep3?`.
+#guard match armLoadAddrScr [] none i32 (.reg .X3)
+    (.baseIdxDisp (.reg .X1) (.reg .X2) .s4 0) with
+  | some (c1, _, scr1, sa1) =>
+    match armLoadAddrScr scr1 sa1 i32 (.reg .X4)
+        (.baseIdxDisp (.reg .X1) (.reg .X2) .s4 4) with
+    | some (c2, _, _, _) =>
+      pairDirs (c1 ++ c2) ==
+        [ .instr (armAddIdxShiftI false .X16 .X1 .X2 .s4)
+        , ldpD .W32 (gpr .W32 .X3) (gpr .W32 .X4) (baseReg .X16) 0 ]
+    | none => false
+  | none => false
+
+#guard match armStoreAddrScr [] none i32 (.gpr (.reg .X3))
+    (.baseIdxDisp (.reg .X1) (.reg .X2) .s4 0) with
+  | some (c1, _, scr1, sa1) =>
+    match armStoreAddrScr scr1 sa1 i32 (.gpr (.reg .X4))
+        (.baseIdxDisp (.reg .X1) (.reg .X2) .s4 4) with
+    | some (c2, _, _, _) =>
+      pairDirs (c1 ++ c2) ==
+        [ .instr (armAddIdxShiftI false .X16 .X1 .X2 .s4)
+        , stpD .W32 (gpr .W32 .X3) (gpr .W32 .X4) (baseReg .X16) 0 ]
+    | none => false
+  | none => false
+
+#guard match armLoadZextIdxAddrScr [] none i32 (.reg .X3) (.reg .X1) (.reg .X2) .s4 0 with
+  | some (c1, _, scr1, sa1) =>
+    match armLoadZextIdxAddrScr scr1 sa1 i32 (.reg .X4) (.reg .X1) (.reg .X2) .s4 4 with
+    | some (c2, _, _, _) =>
+      pairDirs (c1 ++ c2) ==
+        [ .instr (armAddIdxShiftI true .X16 .X1 .X2 .s4)
+        , ldpD .W32 (gpr .W32 .X3) (gpr .W32 .X4) (baseReg .X16) 0 ]
+    | none => false
+  | none => false
+
+#guard match armStoreZextIdxAddrScr [] none i32 (.gpr (.reg .X3)) (.reg .X1) (.reg .X2) .s4 0 with
+  | some (c1, _, scr1, sa1) =>
+    match armStoreZextIdxAddrScr scr1 sa1 i32 (.gpr (.reg .X4)) (.reg .X1) (.reg .X2) .s4 4 with
+    | some (c2, _, _, _) =>
+      pairDirs (c1 ++ c2) ==
+        [ .instr (armAddIdxShiftI true .X16 .X1 .X2 .s4)
+        , stpD .W32 (gpr .W32 .X3) (gpr .W32 .X4) (baseReg .X16) 0 ]
+    | none => false
+  | none => false
+
+meta def pairAscIdxLoadFn : Fn :=
+  ⟨"pairAscIdxLoad", [i64, i64], [i32], fun _ _ (p, i, ()) =>
+    .let_ (op2 (.shl i64) (.var i) (.imm 2)) fun (sc, ()) =>
+    .let_ (op2 (.add i64) (.var p) (.var sc)) fun (b, ()) =>
+    .let_ (op2 (.add i64) (.var b) (.imm 4)) fun (b4, ()) =>
+    .load i32 (.var b) fun v0 =>
+    .load i32 (.var b4) fun v1 =>
+    .let_ (op2 (.add i32) (.var v0) (.var v1)) fun (sum, ()) =>
+    .ret (.var sum, ())⟩
+
+meta def pairAscIdxStoreFn : Fn :=
+  ⟨"pairAscIdxStore", [i64, i64, i32, i32], [i64], fun _ _ (p, i, a, b, ()) =>
+    .let_ (op2 (.shl i64) (.var i) (.imm 2)) fun (sc, ()) =>
+    .let_ (op2 (.add i64) (.var p) (.var sc)) fun (base, ()) =>
+    .let_ (op2 (.add i64) (.var base) (.imm 4)) fun (b4, ()) =>
+    .store (.var a) (.var base) <|
+    .store (.var b) (.var b4) <|
+    .ret (.imm 0, ())⟩
+
+#guard armChk [pairStructFn, pairLoadFn, pairDescIdxLoadFn, pairDescIdxStoreFn,
+    pairAscIdxLoadFn, pairAscIdxStoreFn]
 #guard (pairDirs (armCode [pairStructFn, pairLoadFn])).filterMap dirLabelOf? ==
   (armCode [pairStructFn, pairLoadFn]).filterMap dirLabelOf?
 
-private meta def armIsaUnpaired : Isa := { armIsa with postPair? := none }
+private meta def armIsaUnpaired : Isa := { armIsa with postPair? := some armLayoutDirs }
 
 run_meta do
   let fns := Examples.Kissat.Plain.plain1Module.fns ++ [pairStructFn, pairLoadFn]
@@ -430,7 +691,8 @@ run_meta do
     throwError "expected pairDirs compression (orig={orig.length}, paired={paired.length})"
   for (fn, wantStp, wantLdp) in
       [ (pairStructFn, true, false), (pairLoadFn, false, true)
-      , (pairDescIdxStoreFn, true, false), (pairDescIdxLoadFn, false, true) ] do
+      , (pairDescIdxStoreFn, true, false), (pairDescIdxLoadFn, false, true)
+      , (pairAscIdxStoreFn, true, false), (pairAscIdxLoadFn, false, true) ] do
     let h := Fn.computeHints armIsa armLegalTarget fn
     let fnOut ← match compileFn armIsa armLegalTarget h fn with
       | .ok ds => pure ds
@@ -479,6 +741,7 @@ theorem arm64_lowerFn_pair_correct (host : armMach.Host) (hints : armIsa.Hints) 
 
 #print axioms LeanQbe.T.Arm64.pairDirs_filterMap_label
 #print axioms LeanQbe.T.Arm64.label_mem_pairDirs_iff
+#print axioms LeanQbe.T.Arm64.pairStep3_effects_iff
 #print axioms LeanQbe.T.Arm64.lowerFn_pair_correct
 #print axioms LeanQbeTest.T.Arm64IselPairTest.stp64Neg_roundtrip
 #print axioms LeanQbeTest.T.Arm64IselPairTest.ldp32Gpr_roundtrip

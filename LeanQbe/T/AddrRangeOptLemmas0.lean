@@ -34,30 +34,21 @@ theorem bv_shl_sub {n : Nat} (a b : BitVec n) (k : Nat) :
   simpa [BitVec.add_sub_cancel] using h2.symm
 
 theorem bv_shl_shl_add {n : Nat} (a : BitVec n) (k₁ k₂ : Nat) :
-    (a <<< k₁) <<< k₂ = a <<< (k₁ + k₂) := by
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
-  rw [Nat.mod_mul_mod, Nat.mul_assoc, ← Nat.pow_add]
+    (a <<< k₁) <<< k₂ = a <<< (k₁ + k₂) := by grind
 
 theorem bv_add_shl_add_disp {n : Nat} (base inv iv disp : BitVec n) (sh : Nat) :
     ((base + (inv <<< sh)) + (iv <<< sh)) + disp = base + (((inv + iv) <<< sh) + disp) := by
-  rw [bv_shl_add, BitVec.add_assoc base (inv <<< sh) (iv <<< sh), BitVec.add_assoc]
+  rw [bv_shl_add]; grind
 
 theorem bv_add_shl_sub_disp {n : Nat} (base inv iv disp : BitVec n) (sh : Nat) :
     ((base - (inv <<< sh)) + (iv <<< sh)) + disp = base + (((iv - inv) <<< sh) + disp) := by
-  rw [bv_shl_sub, BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg,
-    BitVec.add_assoc base (-(inv <<< sh)) (iv <<< sh),
-    BitVec.add_comm (-(inv <<< sh)) (iv <<< sh),
-    BitVec.add_assoc]
+  rw [bv_shl_sub]; grind
 
 theorem bv_add_add_disp {n : Nat} (base inv iv disp : BitVec n) :
-    ((base + inv) + iv) + disp = base + ((inv + iv) + disp) := by
-  rw [BitVec.add_assoc base inv iv, BitVec.add_assoc]
+    ((base + inv) + iv) + disp = base + ((inv + iv) + disp) := by grind
 
 theorem bv_add_sub_disp {n : Nat} (base inv iv disp : BitVec n) :
-    ((base - inv) + iv) + disp = base + ((iv - inv) + disp) := by
-  rw [BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg,
-    BitVec.add_assoc base (-inv) iv, BitVec.add_comm (-inv) iv, BitVec.add_assoc]
+    ((base - inv) + iv) + disp = base + ((iv - inv) + disp) := by grind
 
 /-! ## Pure `BitVec` range-check identities -/
 
@@ -962,6 +953,94 @@ theorem tryAddrReassocOne_sound {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b : Nat}
         · cases hst; refine ⟨hbv, ?_⟩
           simp only [↓reduceIte, hbv, had, bv_add_sub_disp]
         · cases hst
+
+private def SameDispPost {n : Nat} (a₂ b₂ : Arg Val (.bits n))
+    (st : ARStep Val [.bits n]) : Prop :=
+  match st with
+  | .addrAddDisp _ base scaled _ disp =>
+    (base.val + scaled.val) + disp = a₂.val + b₂.val
+  | .addrShlDisp _ base idx _ sh _ disp =>
+    (base.val + (idx.val <<< sh)) + disp = a₂.val + b₂.val
+  | _ => False
+
+private theorem sameDisp_step_sound {n : Nat} {a₂ b₂ : Arg Val (.bits n)}
+    {base scaled idx : Arg Val (.bits n)} {bd id sh : Nat} (hsh : sh < n)
+    {d1 d2 : BitVec n} {st : ARStep Val [.bits n]}
+    (hbase : base.val + d1 = a₂.val)
+    (hbv : scaled.val = b₂.val)
+    (had : b₂.val = (idx.val <<< sh) + d2)
+    (hEq : (if armDispFits sh (d1 + d2) = true then
+        if (d2 == 0#n) = true then
+          some (ARStep.addrAddDisp n base scaled (Nat.max bd id) (d1 + d2))
+        else
+          some (ARStep.addrShlDisp n base idx (Nat.max bd id) sh hsh (d1 + d2))
+       else none) = some st) :
+    SameDispPost a₂ b₂ st := by
+  cases hfit : armDispFits sh (d1 + d2) with
+  | false => rw [hfit] at hEq; simp at hEq
+  | true =>
+    rw [hfit] at hEq; simp only [↓reduceIte] at hEq
+    cases hd2 : (d2 == 0#n) with
+    | true =>
+      rw [hd2] at hEq; simp only [↓reduceIte] at hEq; cases hEq
+      have hd2' : d2 = 0#n := eq_of_beq hd2
+      subst hd2'
+      simp only [SameDispPost, BitVec.add_zero]
+      rw [hbv, ← hbase]; grind
+    | false =>
+      rw [hd2] at hEq; simp only [Bool.false_eq_true, ↓reduceIte] at hEq; cases hEq
+      simp only [SameDispPost]
+      rw [had, ← hbase]; grind
+
+theorem tryAddrSameDispOne_sound {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b n : Nat}
+    (hG : ARGood ρ b G) {a₁ b₁ : Arg (ARVal Val) (.bits n)} {a₂ b₂ : Arg Val (.bits n)}
+    (ha : ArgRel G (.bits n) a₁ a₂) (hb : ArgRel G (.bits n) b₁ b₂)
+    {st : ARStep Val [.bits n]} (hst : tryAddrSameDispOne a₁ b₁ = some st) :
+    match st with
+    | .addrAddDisp _ base scaled _ disp =>
+      (base.val + scaled.val) + disp = a₂.val + b₂.val
+    | .addrShlDisp _ base idx _ sh _ disp =>
+      (base.val + (idx.val <<< sh)) + disp = a₂.val + b₂.val
+    | _ => False := by
+  suffices h : SameDispPost a₂ b₂ st by cases st <;> simp [SameDispPost] at h ⊢ <;> exact h
+  dsimp only [tryAddrSameDispOne] at hst
+  split at hst
+  · cases hst
+  · have hap := (ha.arProv_good hG).1
+    have hbp := (hb.arProv_good hG).1
+    have hav := ha.arOut_val hG
+    have hbv := hb.arOut_val hG
+    cases hp : b₁.arProv.addr? with
+    | none => rw [hp] at hst; cases hst
+    | some ad =>
+      have had := hbp ad hp
+      rw [hp] at hst
+      cases ad with
+      | shlVC idx id sh hsh d2 =>
+        dsimp only at hst
+        simp only [AddrDefGood] at had
+        split at hst
+        · cases hpa : a₁.arProv.addr? with
+          | none =>
+            rw [hpa] at hst; dsimp only at hst
+            have h0 : a₁.arOut.val + 0#n = a₂.val := by simp [hav]
+            exact sameDisp_step_sound hsh h0 hbv had hst
+          | some ada =>
+            have hada := hap ada hpa
+            rw [hpa] at hst
+            cases ada with
+            | addVC x dx d =>
+              dsimp only at hst
+              have h0 : x.val + d = a₂.val := by simpa [AddrDefGood] using hada.symm
+              exact sameDisp_step_sound hsh h0 hbv had hst
+            | shlVC _ _ _ _ _ | addVV _ _ _ _ _ | subVV _ _ _ _ _
+            | shlAddVV _ _ _ _ _ _ _ | shlSubVV _ _ _ _ _ _ _ =>
+              dsimp only at hst
+              have h0 : a₁.arOut.val + 0#n = a₂.val := by simp [hav]
+              exact sameDisp_step_sound hsh h0 hbv had hst
+        · cases hst
+      | addVC _ _ _ | addVV _ _ _ _ _ | subVV _ _ _ _ _
+      | shlAddVV _ _ _ _ _ _ _ | shlSubVV _ _ _ _ _ _ _ => cases hst
 
 theorem tryRangeStep_sound {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b outD : Nat}
     (hG : ARGood ρ b G) (isOr : Bool) {a₁ b₁ : Arg (ARVal Val) .bool} {a₂ b₂ : Arg Val .bool}

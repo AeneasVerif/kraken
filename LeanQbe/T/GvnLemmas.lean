@@ -116,6 +116,22 @@ private theorem cond2_and_self {c₁ c₂ : Prop} {rs : List Ty} {r : Tup Val rs
     c₁ ∧ c₂ ∧ P r ∧ ∀ Q : Tup Val rs → Prop, (c₁ ∧ c₂ ∧ Q r) → Q r :=
   ⟨hw.1, hw.2.1, hw.2.2, fun _ hQ => hQ.2.2⟩
 
+private theorem liftFloatRel1_self_ite
+    (op : Float.Model.Format → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat)
+    {t : Ty} {a : Val t} {P : Tup Val [t] → Prop}
+    (hw : if !t.isFloatTree then False else liftFloatRel1 op t a fun r => P (r, ())) :
+    if !t.isFloatTree then False else
+      liftFloatRel1 op t a fun r => P (r, ()) ∧
+        ∀ Q : Tup Val [t] → Prop,
+          (if !t.isFloatTree then False else liftFloatRel1 op t a fun s => Q (s, ())) →
+          Q (r, ()) := by
+  cases ht : t.isFloatTree
+  · simp only [ht, Bool.not_false, ↓reduceIte] at hw
+  · simp only [ht, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hw ⊢
+    exact liftFloatRel1_mono op t a _ _
+      (fun r hr => ⟨hr.1, fun Q hQ => hr.2 (fun x => Q (x, ())) hQ⟩)
+      (liftFloatRel1_self op t a _ hw)
+
 private theorem liftFloatRel2_self_ite
     (op : Float.Model.Format → Float.Model.UnpackedFloat →
       Float.Model.UnpackedFloat → Float.Model.UnpackedFloat)
@@ -133,122 +149,49 @@ private theorem liftFloatRel2_self_ite
       (fun r hr => ⟨hr.1, fun Q hQ => hr.2 (fun x => Q (x, ())) hQ⟩)
       (liftFloatRel2_self op t a b _ hw)
 
+private theorem liftFloatRel3_self_ite
+    (op : Float.Model.Format → Float.Model.UnpackedFloat →
+      Float.Model.UnpackedFloat → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat)
+    {t : Ty} {a b c : Val t} {P : Tup Val [t] → Prop}
+    (hw : if !t.isFloatTree then False else liftFloatRel3 op t a b c fun r => P (r, ())) :
+    if !t.isFloatTree then False else
+      liftFloatRel3 op t a b c fun r => P (r, ()) ∧
+        ∀ Q : Tup Val [t] → Prop,
+          (if !t.isFloatTree then False else liftFloatRel3 op t a b c fun s => Q (s, ())) →
+          Q (r, ()) := by
+  cases ht : t.isFloatTree
+  · simp only [ht, Bool.not_false, ↓reduceIte] at hw
+  · simp only [ht, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hw ⊢
+    exact liftFloatRel3_mono op t a b c _ _
+      (fun r hr => ⟨hr.1, fun Q hQ => hr.2 (fun x => Q (x, ())) hQ⟩)
+      (liftFloatRel3_self op t a b c _ hw)
+
+local macro "op_wp_self_tac" P:ident "," hw:ident : tactic => `(tactic| (
+  (try subst_vars) <;>
+    dsimp only [OpCode.wp] at $hw ⊢ <;>
+    first
+    | exact ⟨$hw, fun _ hQ => hQ⟩
+    | exact cond_false_self $P $hw
+    | exact cond_and_self $P $hw
+    | exact cond2_and_self $P $hw
+    | exact liftFloatRel1_self_ite _ $hw
+    | exact liftFloatRel2_self_ite _ $hw
+    | exact liftFloatRel3_self_ite _ $hw
+    | exact convertFloat_mono _ _ _
+        (fun _ hr => ⟨hr.1, fun Q hQ => hr.2 (fun x => Q (x, ())) hQ⟩)
+        (convertFloat_self _ _ _ $hw)
+    | (cases htr : truncToInt (unpackFloat _ _) <;> simp only [htr] at $hw ⊢ <;>
+        first | exact False.elim $hw | exact ⟨($hw).1, ($hw).2.1, ($hw).2.2, fun _ hQ => hQ.2.2⟩)
+    | (refine ⟨($hw).1, ?_⟩; have hw2 := ($hw).2;
+       cases htr : truncToInt (unpackFloat _ _) <;> simp only [htr] at hw2 ⊢ <;>
+        first | exact False.elim hw2 | exact ⟨hw2.1, hw2.2.1, hw2.2.2, fun _ hQ => hQ.2.2.2⟩)))
+
 /-- Any satisfied `OpCode.wp` witnesses outputs satisfying every other valid postcondition `Q`. -/
 theorem OpCode.wp_self : {sig rs : List Ty} → (c : OpCode sig rs) → (args : Tup Val sig) →
     {P : Tup Val rs → Prop} →
-    c.wp args P → c.wp args (fun r => P r ∧ ∀ Q, c.wp args Q → Q r)
-  | _, _, .add _, (_, _, ()), P, hw => by
-    simp only [OpCode.wp_add] at hw ⊢; exact cond_false_self P hw
-  | _, _, .sub _, (_, _, ()), P, hw => by
-    simp only [OpCode.wp_sub] at hw ⊢; exact cond_false_self P hw
-  | _, _, .mul _, (_, _, ()), P, hw => by
-    simp only [OpCode.wp_mul] at hw ⊢; exact cond_false_self P hw
-  | _, _, .neg _, (_, ()), P, hw => by
-    simp only [OpCode.wp_neg] at hw ⊢; exact cond_false_self P hw
-  | _, _, .shl _, (_, _, ()), P, hw => by
-    simp only [OpCode.wp_shl] at hw ⊢; exact cond_false_self P hw
-  | _, _, .lshr _, (_, _, ()), P, hw => by
-    simp only [OpCode.wp_lshr] at hw ⊢; exact cond_false_self P hw
-  | _, _, .ashr _, (_, _, ()), P, hw => by
-    simp only [OpCode.wp_ashr] at hw ⊢; exact cond_false_self P hw
-  | _, _, .rotl _, (_, _, ()), P, hw => by
-    simp only [OpCode.wp_rotl] at hw ⊢; exact cond_false_self P hw
-  | _, _, .rotr _, (_, _, ()), P, hw => by
-    simp only [OpCode.wp_rotr] at hw ⊢; exact cond_false_self P hw
-  | _, _, .bswap _, (_, ()), P, hw => by
-    simp only [OpCode.wp_bswap] at hw ⊢; exact cond_false_self P hw
-  | _, _, .cmp _ _ _ rfl, (_, _, ()), P, hw => by
-    simp only [OpCode.wp_cmp, cast_eq] at hw ⊢; exact cond_false_self P hw
-  | _, _, .zext _ _, (_, ()), P, hw => by
-    simp only [OpCode.wp_zext] at hw ⊢; exact cond_and_self P hw
-  | _, _, .sext _ _, (_, ()), P, hw => by
-    simp only [OpCode.wp_sext] at hw ⊢; exact cond_and_self P hw
-  | _, _, .trunc _ _, (_, ()), P, hw => by
-    simp only [OpCode.wp_trunc] at hw ⊢; exact cond_and_self P hw
-  | _, _, .udiv _, (_, _, ()), P, hw => by
-    simp only [OpCode.wp_udiv] at hw ⊢; exact cond_and_self P hw
-  | _, _, .sdiv _, (_, _, ()), P, hw => by
-    simp only [OpCode.wp_sdiv] at hw ⊢; exact cond_and_self P hw
-  | _, _, .urem _, (_, _, ()), P, hw => by
-    simp only [OpCode.wp_urem] at hw ⊢; exact cond_and_self P hw
-  | _, _, .srem _, (_, _, ()), P, hw => by
-    simp only [OpCode.wp_srem] at hw ⊢; exact cond_and_self P hw
-  | _, _, .shufd _ _, (_, ()), P, hw => by
-    simp only [OpCode.wp_shufd] at hw ⊢; exact cond2_and_self P hw
-  | _, _, .shufb _, (_, _, ()), P, hw => by
-    simp only [OpCode.wp_shufb] at hw ⊢; exact cond2_and_self P hw
-  | _, _, .alignr _ _, (_, _, ()), P, hw => by
-    simp only [OpCode.wp_alignr] at hw ⊢; exact cond2_and_self P hw
-  | _, _, .blendw _ _, (_, _, ()), P, hw => by
-    simp only [OpCode.wp_blendw] at hw ⊢; exact cond2_and_self P hw
-  | _, _, .fadd _, (_, _, ()), _, hw => by
-    simp only [OpCode.wp_fadd] at hw ⊢; exact liftFloatRel2_self_ite _ hw
-  | _, _, .fsub _, (_, _, ()), _, hw => by
-    simp only [OpCode.wp_fsub] at hw ⊢; exact liftFloatRel2_self_ite _ hw
-  | _, _, .fmul _, (_, _, ()), _, hw => by
-    simp only [OpCode.wp_fmul] at hw ⊢; exact liftFloatRel2_self_ite _ hw
-  | _, _, .fdiv _, (_, _, ()), _, hw => by
-    simp only [OpCode.wp_fdiv] at hw ⊢; exact liftFloatRel2_self_ite _ hw
-  | _, _, .ffma t, (a, b, c, ()), P, hw => by
-    simp only [OpCode.wp_ffma] at hw ⊢
-    cases ht : t.isFloatTree
-    · simp only [ht, Bool.not_false, ↓reduceIte] at hw
-    · simp only [ht, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hw ⊢
-      have h1 := liftFloatRel3_self Float.Model.UnpackedFloat.fma t a b c (fun r => P (r, ())) hw
-      refine liftFloatRel3_mono Float.Model.UnpackedFloat.fma t a b c _ _ (fun r hr => ?_) h1
-      exact ⟨hr.1, fun Q hQ => hr.2 (fun x => Q (x, ())) hQ⟩
-  | _, _, .fsqrt t, (a, ()), P, hw => by
-    simp only [OpCode.wp_fsqrt] at hw ⊢
-    cases ht : t.isFloatTree
-    · simp only [ht, Bool.not_false, ↓reduceIte] at hw
-    · simp only [ht, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hw ⊢
-      have h1 := liftFloatRel1_self Float.Model.UnpackedFloat.sqrt t a (fun r => P (r, ())) hw
-      refine liftFloatRel1_mono Float.Model.UnpackedFloat.sqrt t a _ _ (fun r hr => ?_) h1
-      exact ⟨hr.1, fun Q hQ => hr.2 (fun x => Q (x, ())) hQ⟩
-  | _, _, .fneg _, (_, ()), P, hw => by
-    simp only [OpCode.wp_fneg] at hw ⊢; exact cond_false_self P hw
-  | _, _, .fabs _, (_, ()), P, hw => by
-    simp only [OpCode.wp_fabs] at hw ⊢; exact cond_false_self P hw
-  | _, _, .fcmp _ _ _ rfl, (_, _, ()), P, hw => by
-    simp only [OpCode.wp_fcmp, cast_eq] at hw ⊢; exact cond_false_self P hw
-  | _, _, .fptoui f n, (a, ()), P, hw => by
-    simp only [OpCode.wp_fptoui] at hw ⊢
-    cases htr : truncToInt (unpackFloat f a) with
-    | none => simp only [htr] at hw
-    | some z =>
-      simp only [htr] at hw ⊢
-      exact ⟨hw.1, hw.2.1, hw.2.2, fun _ hQ => hQ.2.2⟩
-  | _, _, .fptosi f n, (a, ()), P, hw => by
-    simp only [OpCode.wp_fptosi] at hw ⊢
-    refine ⟨hw.1, ?_⟩
-    have hw2 := hw.2
-    cases htr : truncToInt (unpackFloat f a) with
-    | none => simp only [htr] at hw2
-    | some z =>
-      simp only [htr] at hw2 ⊢
-      exact ⟨hw2.1, hw2.2.1, hw2.2.2, fun _ hQ => hQ.2.2.2⟩
-  | _, _, .fcvt f g, (a, ()), P, hw => by
-    simp only [OpCode.wp_fcvt] at hw ⊢
-    have h1 := convertFloat_self f g a hw
-    exact convertFloat_mono f g a (fun r hr =>
-      ⟨hr.1, fun Q hQ => hr.2 (fun x => Q (x, ())) hQ⟩) h1
-  | _, _, .copy _, (_, ()), _, hw | _, _, .and _, (_, _, ()), _, hw
-  | _, _, .or _, (_, _, ()), _, hw | _, _, .xor _, (_, _, ()), _, hw
-  | _, _, .not _, (_, ()), _, hw | _, _, .ternlog _ _, (_, _, _, ()), _, hw
-  | _, _, .fshl _, (_, _, _, ()), _, hw | _, _, .fshr _, (_, _, _, ()), _, hw
-  | _, _, .clz _, (_, ()), _, hw | _, _, .cls _, (_, ()), _, hw
-  | _, _, .rbit _, (_, ()), _, hw | _, _, .ctz _, (_, ()), _, hw
-  | _, _, .popcnt _, (_, ()), _, hw | _, _, .select _, (_, _, _, ()), _, hw
-  | _, _, .blend _ _ rfl, (_, _, _, ()), _, hw | _, _, .ofBool _, (_, ()), _, hw
-  | _, _, .addc _, (_, _, _, ()), _, hw | _, _, .subb _, (_, _, _, ()), _, hw
-  | _, _, .umulw _, (_, _, ()), _, hw | _, _, .smulw _, (_, _, ()), _, hw
-  | _, _, .udiv0 _, (_, _, ()), _, hw | _, _, .sdiv0 _, (_, _, ()), _, hw
-  | _, _, .mkpair _ _, (_, _, ()), _, hw | _, _, .unpair _ _, (_, ()), _, hw
-  | _, _, .bitcast _ _ _, (_, ()), _, hw | _, _, .sha256rnds2, (_, _, _, ()), _, hw
-  | _, _, .sha256msg1, (_, _, ()), _, hw | _, _, .sha256msg2, (_, _, ()), _, hw
-  | _, _, .uitofp _ _, (_, ()), _, hw | _, _, .sitofp _ _, (_, ()), _, hw
-  | _, _, .prefetch _, (_, ()), _, hw =>
-    ⟨hw, fun _ hQ => hQ⟩
+    c.wp args P → c.wp args (fun r => P r ∧ ∀ Q, c.wp args Q → Q r) := by
+  intro sig rs c args P hw
+  cases c <;> op_wp_self_tac P, hw
 
 /-! ## Valuation updates, `GoodG`, `GoodT`, and `GvnTbl.find_mem` -/
 

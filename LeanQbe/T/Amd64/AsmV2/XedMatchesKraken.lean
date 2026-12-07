@@ -55,6 +55,25 @@ open Kraken
 @[expose] def xedRegMatches {w : Width} (r : Reg w) (nm : String) : Prop :=
   ∃ r64 : Reg64, r = .low r64 w ∧ nm = regName w r64
 
+/-- Architectural 0..31 index of an x86-64 vector register `RegMm` (AVX/VEX uses `0..15`). -/
+@[expose] def regMmIndex : RegMm → Nat
+  | .mm0  => 0  | .mm1  => 1  | .mm2  => 2  | .mm3  => 3
+  | .mm4  => 4  | .mm5  => 5  | .mm6  => 6  | .mm7  => 7
+  | .mm8  => 8  | .mm9  => 9  | .mm10 => 10 | .mm11 => 11
+  | .mm12 => 12 | .mm13 => 13 | .mm14 => 14 | .mm15 => 15
+  | .mm16 => 16 | .mm17 => 17 | .mm18 => 18 | .mm19 => 19
+  | .mm20 => 20 | .mm21 => 21 | .mm22 => 22 | .mm23 => 23
+  | .mm24 => 24 | .mm25 => 25 | .mm26 => 26 | .mm27 => 27
+  | .mm28 => 28 | .mm29 => 29 | .mm30 => 30 | .mm31 => 31
+
+/-- Intel XED register name for VEX-addressable 128-bit registers `XMM0..XMM15`
+(prep for `.avx`/`f64` scalar `vmovq`/`vaddsd`..`vdivsd` emission lanes). -/
+@[expose] def xmmRegName (r : RegMm) : Option String :=
+  xmmNames[regMmIndex r]?
+
+@[expose] def xedXmmRegMatches (r : RegMm) (nm : String) : Prop :=
+  xmmRegName r = some nm
+
 @[expose] def xedDispMatches (c : ConstExpr) (disp dispWidth : Nat) : Prop :=
   ∃ v : Int, evalConstInt c = .ok v ∧
     ((dispWidth = 0 ∧ v = 0) ∨
@@ -86,6 +105,12 @@ open Kraken
       (BitVec.ofNat 32 m.disp).signExtend 64 = BitVec.ofInt 64 v)
   | none, none => False
   | some .rip, some _ => False
+
+@[expose] def xedAvx128RmMatches (rm : AvxRegOrMem .W128) (op : XedDecOp)
+    (pc : Int64) (sz : Nat) (labels : Kraken.Label → Int64) : Prop :=
+  match rm with
+  | .avx (.xmm r) => ∃ nm, op.reg? = some nm ∧ xedXmmRegMatches r nm
+  | .mem a => ∃ m, op.mem? = some m ∧ op.width = "ps" ∧ xedMemMatches a m pc sz labels
 
 @[expose] def xedMemWidthMatches (w : Width) (op : XedDecOp) (env : FieldEnv) : Prop :=
   match w with
@@ -356,6 +381,11 @@ open Kraken
         x.env.get "OSZ" = (if len == 6 || len == 9 then 1 else 0) ∧
         x.env.get "EOSZ" = (if len == 6 || len == 9 then 1 else 2))
     | _ => False
+  | .avx .W64 .W128 (.movups d s) =>
+    x.iclass = "MOVUPS" ∧ x.env.get "OSZ" = 0 ∧
+    (match d, s with | .mem _, .mem _ => False | _, _ => True) ∧
+    ∃ o0 o1, ops = [o0, o1] ∧
+      xedAvx128RmMatches d o0 pc sz labels ∧ xedAvx128RmMatches s o1 pc sz labels
   | _ => False
 
 /-- Combined `DecodeRel` for `CodeBlobRefinesProg`: bytes decode under verbatim XED (`XedDecodes`)

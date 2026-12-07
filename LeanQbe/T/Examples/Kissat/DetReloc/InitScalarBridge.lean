@@ -249,28 +249,6 @@ private theorem wp_group_hold_elim {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X
     wp Γ Q X (entry (wpHold Γ Q X b, ())) m :=
   h (wpHold Γ Q X b, ()) ⟨fun _ _ hw => hw, trivial⟩
 
-private theorem hdrRangeMem_writeU64Slot_true {hdr_addr v : BitVec 64} {q₀ : Nat}
-    {bs : List UInt8} (hq41 : q₀ ∉ fullHdrDataPtrQs) :
-    hdrRangeMem hdr_addr bs 4 140 true =
-      hdrRangeMem hdr_addr (writeU64Slot bs (8 * q₀) v) 4 140 true := by
-  refine hdrRangeMem_congr 4 140 (fun q _ _ hbt => ?_)
-  have hmem41 : q ∈ fullHdrDataPtrQs := by simpa using hbt
-  have hne : q ≠ q₀ := fun heq => hq41 (heq ▸ hmem41)
-  apply List.ext_getElem?; intro k
-  by_cases hk : k < 8
-  · rw [List.getElem?_take_of_lt hk, List.getElem?_take_of_lt hk,
-      List.getElem?_drop, List.getElem?_drop]
-    unfold writeU64Slot
-    by_cases hlt : 8 * q + k < bs.length
-    · rw [List.getElem?_eq_getElem hlt,
-        List.getElem?_eq_getElem (by rw [List.length_mapIdx]; exact hlt), List.getElem_mapIdx]
-      have hnc : ¬(8 * q₀ ≤ 8 * q + k ∧ 8 * q + k < 8 * q₀ + 8) := by omega
-      simp [hnc]
-    · rw [List.getElem?_eq_none (by omega),
-        List.getElem?_eq_none (by rw [List.length_mapIdx]; omega)]
-  · rw [List.getElem?_eq_none (by simp only [List.length_take]; omega),
-      List.getElem?_eq_none (by simp only [List.length_take]; omega)]
-
 private theorem wpHold_arg3_eq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {b : Tup Val [i64, i64, i64] → Expr Val Cont rs}
     {e₁ e₂ s₁ s₂ d₁ d₂ : Val i64} (h : wpHold Γ Q X b (e₁, s₁, d₁, ()) m)
@@ -612,7 +590,7 @@ private theorem initStateImpl_lockstep_succeed
       loadVal m_r i64 hdr_addr = some (BitVec.ofNat 64 mv) ∧
       loadVal m_r i64 (hdr_addr + 8#64) = some (BitVec.ofNat 64 nc) := by
     intro bs_f bs_t m_r hm_r
-    have hm_d := sep_dimacs_to_mv hm_r (dimacs_At_cells' d' hdr_addr)
+    have hm_d := sep_dimacs_to_mv hm_r (dimacs_At_cells d' hdr_addr)
     have hm_nc := sep_mv_to_nc hm_d
     exact ⟨by rw [← hdmv]; exact loadVal_cell (by decide : i64.bytes ≤ 2 ^ 64) hm_d,
       by rw [← hdnc]; exact loadVal_cell (by decide : i64.bytes ≤ 2 ^ 64) hm_nc⟩

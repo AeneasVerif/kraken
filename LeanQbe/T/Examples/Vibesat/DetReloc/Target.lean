@@ -9,6 +9,7 @@ public import LeanQbe.T.Det.InlineDet
 public import LeanQbe.T.Examples.Vibesat.DetReloc.Boundary
 public import LeanQbe.T.Examples.Vibesat.Link.Common
 public import LeanQbe.T.Examples.Vibesat.Proofs.Full
+import LeanQbe.T.Det.Frame
 import LeanQbe.T.FlatDirectLemmas
 import LeanQbe.T.MainLemmas
 import Kraken.Mem
@@ -650,7 +651,7 @@ private theorem vibesat_guest_wasmExtern_fnSpec_orRun {T : Target} [PostPairOk T
     {lt : LegalTarget} {maxBG guestBound : Nat}
     {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
     {hcl : Rega.LabelClean T.toIsa} {L : TargetLayout T}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm)) (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
     (hmem : wm.memory.isSome = true)
@@ -787,7 +788,7 @@ private theorem vibesat_guest_wasmExtern_fnSpec_orRun {T : Target} [PostPairOk T
   refine Target.FnSpec.of_spec T hlo_bnd ?_
   intro xs m Q X hdisj_spec
   rcases hdisj_spec with hExt | hRun
-  · have hSemLe := vibesat_wasmSandboxEnv_le_semChunks hv guestCert.chunks [] botEnv hacyc
+  · have hSemLe := vibesat_wasmSandboxEnv_le_semChunks hv haux guestCert.chunks [] botEnv hacyc
       guestCert.callsCheck (fun f hf => hsub' f (guestCert.fns_eq ▸ hf))
       (fun _ _ _ _ _ _ _ _ ⟨hm, _⟩ => nomatch hm)
     have hws := vibesat_wasmSandboxEnv_satisfies_extern wm hwf hnm hmem hty hExt
@@ -803,7 +804,7 @@ private theorem vibesat_guest_wasmExtern_fnSpec_orRun {T : Target} [PostPairOk T
   · rcases hRun with ⟨fnBody, fuel, res, hlook, hrun, hne, hok⟩
     obtain ⟨gn, hgn, hgn_nm, hgn_as, hgn_rs, hgn_body⟩ := lookupFn_some hlook
     have hFull := vibesatFullModuleOk (topoMod := topoModClean topoMod)
-      hv hsub' hAcycClean rfl rfl hwf hnm hmem hty hfEntry hnd
+      hv haux hsub' hAcycClean rfl rfl hwf hnm hmem hty hfEntry hnd
     have hRun0 : runEnv (vibesatLinkedMod (topoModClean topoMod)) "vibesat_wasm_xorgauss"
         [i64, i64, i32, i32, i32] [i32, i64, i32] xs m Q (fun _ _ _ _ => False) := by
       cases gn with | mk gn_nm gn_as gn_rs gn_body =>
@@ -1015,30 +1016,13 @@ scalar output bytes `maskVibesatScalars wOut`. -/
 
 private theorem exists_valid_placement_v {inLen wlen : Nat} (hfit : inLen + wlen < 2 ^ 56) :
     ∃ p : BitVec 64 × BitVec 64,
-      DetBuffersOk p.1 p.2 inLen wlen ∧ DisjointBytes p.1 inLen p.2 wlen := by
-  let inPtr₀ : BitVec 64 := 0x100000#64
-  let workNat := 0x100000 + ((inLen + 63) / 64) * 64
-  let workPtr₀ : BitVec 64 := BitVec.ofNat 64 workNat
-  have hwork_lt : workNat < 2 ^ 64 := by dsimp only [workNat]; omega
-  have hw_nat : workPtr₀.toNat = workNat := by
-    dsimp only [workPtr₀]; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hwork_lt]
-  have hwork_ub : workNat ≤ 0x100000 + inLen + 63 := by dsimp only [workNat]; omega
-  have hin_nat : inPtr₀.toNat = 0x100000 := rfl
-  refine ⟨(inPtr₀, workPtr₀), ?_, .inr (.inr (.inl ?_))⟩
-  · refine ⟨by dsimp only [inPtr₀]; decide, ?_, ?_, ?_, ?_, hfit⟩
-    · intro h0
-      have h1 := congrArg BitVec.toNat h0
-      have h2 : (0#64 : BitVec 64).toNat = 0 := rfl
-      have hge : 0x100000 ≤ workNat := Nat.le_add_right _ _
-      rw [hw_nat, h2] at h1; omega
-    · rw [hw_nat]; dsimp only [workNat]; rw [Nat.add_mul_mod_self_right]
-    · rw [hin_nat]; omega
-    · rw [hw_nat]; omega
-  · rw [hw_nat, hin_nat]; dsimp only [workNat]; omega
+      DetBuffersOk p.1 p.2 inLen wlen ∧ DisjointBytes p.1 inLen p.2 wlen :=
+  DetBuffersOk.exists_canon hfit
 
 private theorem vibesatSolveObs_reloc {wm : WModule} {topoMod : Module} {wf : WFunc}
     {guestTbl : SigTable} {guestHints : Sym → BlockHints}
-    (hv : validateModule wm = true) (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
+    (hv : validateModule wm = true) (haux : wm.auxBytes = 0)
+    (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = []) (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
     (hmem : wm.memory.isSome = true)
@@ -1067,8 +1051,8 @@ private theorem vibesatSolveObs_reloc {wm : WModule} {topoMod : Module} {wf : WF
     (inPtr₂, BitVec.ofNat 64 cnfBytes.length, workPtr₂, BitVec.ofNat 64 wInit₂.length, fuel, ())
     ((cnfBytes.At inPtr₂).union (wInit₂.At workPtr₂))
   obtain ⟨hr_eq, wOut₁, wOut₂, hl₁, hl₂, hm₁, hm₂, hscal_out, hmod⟩ :=
-    vibesat_solve_bytes_reloc (fuel := fuel) hv hsub hacyc hext hexits hwf hnm hmem hty hfEntry
-      hnd hops_g hg_tbl_dom hg_disj_tbl hGuestChk hbuf₁ hdj₁ hbuf₂ hdj₂ hscal
+    vibesat_solve_bytes_reloc (fuel := fuel) hv haux hsub hacyc hext hexits hwf hnm hmem hty
+      hfEntry hnd hops_g hg_tbl_dom hg_disj_tbl hGuestChk hbuf₁ hdj₁ hbuf₂ hdj₂ hscal
   change res₁.1 = res₂.1 at hr_eq
   change (bytes inPtr₁ cnfBytes ⋆ bytes workPtr₁ wOut₁) res₁.2 at hm₁
   change (bytes inPtr₂ cnfBytes ⋆ bytes workPtr₂ wOut₂) res₂.2 at hm₂
@@ -1103,7 +1087,7 @@ private theorem vibesatSolveObs_reloc {wm : WModule} {topoMod : Module} {wf : WF
 
 theorem vibesat_solve_bytes_ir_det {cfg : WNormConfig} {bs : ByteArray}
     {wm : WModule} {qm topoMod : Module} {guestTbl : SigTable} {guestHints : Sym → BlockHints}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm)) (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = [])
@@ -1179,7 +1163,7 @@ theorem vibesat_solve_bytes_ir_det {cfg : WNormConfig} {bs : ByteArray}
   have hcan : ∀ x : In, ∃ p, Valid x p := fun x => exists_valid_placement_v x.2
   have hinv : ∀ x p₁ p₂, Valid x p₁ → Valid x p₂ → Obs x p₁ = Obs x p₂ := by
     intro x p₁ p₂ h1 h2
-    exact vibesatSolveObs_reloc hv hsub' hacyc hext hexits hwf hnm hmem hty hfEntry hnd
+    exact vibesatSolveObs_reloc hv haux hsub' hacyc hext hexits hwf hnm hmem hty hfEntry hnd
       hops_g hg_dom hg_disj hGuestChk'
       (DetBuffersOk.toFit h1.1) h1.2 (DetBuffersOk.toFit h2.1) h2.2
       (kissatScalarBytesEq_refl _)
@@ -1199,7 +1183,7 @@ theorem vibesat_solve_bytes_ir_det {cfg : WNormConfig} {bs : ByteArray}
     change cnfBytes.At inPtr = m1 at h1; change workInit.At workPtr = m2 at h2
     subst h1; subst h2; exact hu.symm
   subst hm_eq
-  have hfit : cnfBytes.length + workInit.length < 2 ^ 56 := hbuf.2.2.2.2.2
+  have hfit : cnfBytes.length + workInit.length < 2 ^ 56 := hbuf.total_lt
   let xMask : In := ⟨(cnfBytes, maskKissatScalars workInit, fuel),
     by rw [maskKissatScalars_length]; exact hfit⟩
   obtain ⟨p₀, hp₀⟩ := hcan xMask
@@ -1207,7 +1191,7 @@ theorem vibesat_solve_bytes_ir_det {cfg : WNormConfig} {bs : ByteArray}
       F cnfBytes workInit fuel := by
     dsimp only [F]
     simp only [hfit, ↓reduceDIte]
-    have hrel := vibesatSolveObs_reloc (fuel := fuel) hv hsub' hacyc hext hexits hwf hnm hmem
+    have hrel := vibesatSolveObs_reloc (fuel := fuel) hv haux hsub' hacyc hext hexits hwf hnm hmem
       hty hfEntry hnd hops_g hg_dom hg_disj hGuestChk'
       (DetBuffersOk.toFit hbuf) hdj (DetBuffersOk.toFit hp₀.1) hp₀.2
       (kissatScalarBytesEq_mask_self workInit)
@@ -1215,7 +1199,7 @@ theorem vibesat_solve_bytes_ir_det {cfg : WNormConfig} {bs : ByteArray}
   let args : Tup Val [i64, i64, i64, i64, i64] :=
     (inPtr, BitVec.ofNat 64 cnfBytes.length, workPtr, BitVec.ofNat 64 workInit.length, fuel, ())
   let m₀ := (cnfBytes.At inPtr).union (workInit.At workPtr)
-  have hFull := vibesatFullModuleOk hv hsub' hacyc hext hexits hwf hnm hmem hty hfEntry hnd
+  have hFull := vibesatFullModuleOk hv haux hsub' hacyc hext hexits hwf hnm hmem hty hfEntry hnd
   have hm_sep : Solver.solveBytesMem inPtr workPtr cnfBytes workInit.length m₀ := by
     exact sep_iff.mpr ⟨_, _, rfl, bytes_At_inter_empty hbuf.in_fit hbuf.work_fit hdj, rfl,
       ⟨workInit, rfl, rfl⟩⟩
@@ -1274,7 +1258,7 @@ theorem vibesat_solve_bytes_det_of_cert
     {hcl : Rega.LabelClean T.toIsa} {maxBG maxBH guestBound : Nat}
     {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
     {guestTbl : SigTable} {guestHints : Sym → BlockHints}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm)) (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
     (hmem : wm.memory.isSome = true)
@@ -1329,7 +1313,7 @@ theorem vibesat_solve_bytes_det_of_cert
   have hops_g : topoMod.opsDet = true :=
     Module.opsDet_of_relocCheck hGuestChk'
   have ⟨F, hF_ir⟩ := vibesat_solve_bytes_ir_det (topoMod := topoModClean topoMod)
-    hdec hsub hAcycClean rfl rfl hwf hnm hmem hty hfEntry hdisj hGuestEntrySig hGuestReloc
+    hdec haux hsub hAcycClean rfl rfl hwf hnm hmem hty hfEntry hdisj hGuestEntrySig hGuestReloc
   have hp := checkLinkSccList_parts guestCert.linkCheck
   have hnd_g : (topoMod.fns.map Fn.name).Nodup := by
     have := (List.nodup_append.mp hp.2.2.2.2.1).1
@@ -1344,10 +1328,10 @@ theorem vibesat_solve_bytes_det_of_cert
       rw [vibesatHostInlMod_names_eq]; exact hmh
     exact hdisj nm hmg hmh'
   have hFull := vibesatFullModuleOk (topoMod := topoModClean topoMod)
-    hv hsub' hAcycClean rfl rfl hwf hnm hmem hty hfEntry hnd
+    hv haux hsub' hAcycClean rfl rfl hwf hnm hmem hty hfEntry hnd
   refine ⟨F, fun h k_g k_h hc_g hc_h hu cnfBytes workInit fuel cnfPtr workPtr hbuf
       s ra R ha hra hsp hmemPre => ?_⟩
-  have hguest := vibesat_guest_wasmExtern_fnSpec_orRun hdec hsub hwf hnm hmem hty hfEntry hdisj
+  have hguest := vibesat_guest_wasmExtern_fnSpec_orRun hdec haux hsub hwf hnm hmem hty hfEntry hdisj
     hops_g guestCert hacyc hble hmax h32 h64 h k_g hc_g hu
   have hfnSpec := (vibesat_hostCert_solve_bytes_fnSpec_orRun hsub' hnd hops_g hFull
     hostCert h k_h hc_h hu h32 h64 hguest).2
@@ -1408,7 +1392,7 @@ theorem vibesat_solve_bytes_zero_work_det_of_cert
     {hcl : Rega.LabelClean T.toIsa} {maxBG maxBH guestBound : Nat}
     {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
     {guestTbl : SigTable} {guestHints : Sym → BlockHints}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm)) (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
     (hmem : wm.memory.isSome = true)
@@ -1454,8 +1438,8 @@ theorem vibesat_solve_bytes_zero_work_det_of_cert
                     T.Exit (T.mach.getGpr s T.frame.sp)
                       (hostCert.bound "vibesat_solve_bytes") ⋆ R))
               (T.mach.mkState s (T.mach.labelAddr h "vibesat_solve_bytes")) := by
-  obtain ⟨F0, hdet0⟩ := vibesat_solve_bytes_det_of_cert hdec hsub hwf hnm hmem hty hfEntry hdisj
-    hGuestEntrySig hGuestReloc guestCert hacyc hble hmax hostCert h32 h64
+  obtain ⟨F0, hdet0⟩ := vibesat_solve_bytes_det_of_cert hdec haux hsub hwf hnm hmem hty hfEntry
+    hdisj hGuestEntrySig hGuestReloc guestCert hacyc hble hmax hostCert h32 h64
   refine ⟨fun cb wl fl =>
       ((F0 cb (List.replicate wl 0) fl).1, (F0 cb (List.replicate wl 0) fl).2.1),
     fun h k_g k_h hc_g hc_h hu cnfBytes wlen fuel cnfPtr workPtr hbuf s ra R ha hra hsp

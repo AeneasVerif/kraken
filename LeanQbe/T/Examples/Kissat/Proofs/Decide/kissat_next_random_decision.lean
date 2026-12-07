@@ -10,9 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Decide.kissat_next_random_decision_
 public import LeanQbe.T.Examples.Kissat.Proofs.Decide.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Decide.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # FrameCalc WP Proof of `kissat_next_random_decision`
@@ -27,7 +25,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Decide
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Src.Decide
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Decide
@@ -42,7 +40,9 @@ public theorem kissat_next_random_decision_wp_framed (PHdr : FullHdr → FullHdr
   unfold Func.wp kissat_next_random_decision_body
   sym =>
     ftactic => (
-      c0_hcall hLvl
+      refine wp_call_of_spec _ _ ?_
+      dsimp only [LeanQbe.T.vals, Arg.val]
+      apply hLvl
       exact ⟨h, vs, F, R, hok, hInv, hm, hQ⟩)
 
 /-- Soundness proof of `kissat_next_random_decision` against `randecVarSpec`. -/

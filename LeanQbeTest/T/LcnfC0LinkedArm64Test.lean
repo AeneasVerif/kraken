@@ -4,11 +4,12 @@ import LeanQbe.T.Arm64.LcnfC0FullCertArm64
 import LeanQbe.T.Arm64.TargLemmas
 import LeanQbe.T.LeanLCNF.LcnfC0DemoProof
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Bedrock2.Phoas
 import LeanQbeTest.T.Common.AxiomAudit
 import LeanQbeTest.T.LcnfC0SlabArm64Common
+import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-import LeanQbe.T.MainCertElab
+meta import LeanQbe.T.MainCertCore
 meta import LeanQbe.T.Arm64.Targ
 meta import LeanQbe.T.Arm64.LcnfC0FullCertArm64Bounds
 meta import LeanQbe.T.LeanLCNF.LcnfC0Full
@@ -40,6 +41,8 @@ namespace LeanQbeTest.T.LcnfC0LinkedArm64Test
 
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.Arm64 Kraken
+open LeanQbe.T.LeanLCNF.Runtime.Spec Runtime.Spec.Rt Runtime.Spec.BigNum
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings Runtime.Proofs.Full Runtime.Proofs.Lib
 open LeanQbeTest.T.Common.AxiomAudit LeanQbeTest.T.LcnfC0SlabArm64Common
 
 /-! ## 1. Architecture Isolation & Program Compilation + Linking -/
@@ -54,9 +57,9 @@ open LeanQbeTest.T.Common.AxiomAudit LeanQbeTest.T.LcnfC0SlabArm64Common
 #guard demoNatStrLinkedMod.checkAcyclic
 #guard checkLegalSigAll armLegalTarget demoNatStrLinkedMod.fns
 
-compile_linked_chunks! demoNatStrArm64ProgCert armTarget armLayout armLegalTarget armLabelClean
-  demoNatStrProgMod 2 (ext := rtC0CoreArm64AllExt) (exits := rtExitSyms) (nX := 64)
-  (maxDirs := 600)
+linked_seg_cert! demoNatStrArm64ProgCert armTarget armLayout armLegalTarget armLabelClean
+  demoNatStrProgMod (hints := live) (ext := rtC0CoreArm64AllExt) (exits := rtExitSyms)
+  (nX := 64) (chunkSize := 2) (maxDirs := 600)
 
 /-- Full `83`-function AAPCS64 AArch64 linked certificate combining `rtC0CoreArm64Cert` (`80` fns)
 and `demoNatStrArm64ProgCert` (`3` fns) via `LcnfC0LinkKit.linkRtC0Cert`. -/

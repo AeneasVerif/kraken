@@ -18,10 +18,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.WorklistPhases
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.WorklistInit
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.TailrecLoop
@@ -38,7 +35,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 open Std Std.Sat
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -1101,7 +1098,8 @@ public theorem kissat_congruence_worklist_merge_wp (Γ : Env)
                                       (by dsimp only; framecalc using hm_q)
                                   have hm_rep := wl_carve_repr hm_qp
                                   rw [hrep_ptr]
-                                  c0_hcall hFind
+                                  refine wp_call_of_spec _ _ ?_
+                                  dsimp only [vals, Arg.val]; apply hFind
                                   refine ⟨F_cur, 2 * hb.cur_vars.toNat, _,
                                     (Eq (hb.At hp) ⋆ ArrSet hb (congEvalGateArrs.filter
                                       (· ≠ .repr)) _ ⋆ R),

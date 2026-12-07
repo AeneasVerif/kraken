@@ -9,9 +9,16 @@ public import Kraken.AArch64.Syntax
 /-!
 # AArch64 Post-ISel Adjacent `STR`/`LDR` → `STP`/`LDP` Pairing (`IselPair`)
 
-Pure syntax peephole over `List Directive` (`Kraken.Directive Instr ConstExpr`) combining adjacent
-base+offset `STR`/`LDR` instructions (both 64-bit `.W64` `X` and 32-bit `.W32` `W`, with either
-`Xn` or `SP` bases) into `.STP`/`.LDP`.
+Pure syntax peephole over `List Directive` (`Kraken.Directive Instr ConstExpr`) combining:
+1. Adjacent `2 -> 1` unindexed base+offset `STR`/`LDR` instructions (`.W64` `X` and `.W32` `W`,
+   with `Xn` or `SP` bases) into `.STP`/`.LDP`.
+2. Three-instruction `3 -> 2` peepholes (`pairStep3?`):
+   - Indexed `STR`/`LDR t1, [rb, ri, lsl/uxtw #k]; ADD X16, rb, ri, lsl/uxtw #k;
+     STR/LDR t2, [X16, #±sc]` into `[ADD X16, rb, ri, lsl/uxtw #k, STP/LDP t1, t2, [X16, #loOff]]`.
+   - Adjacent `STR` pair separated by a non-conflicting 1-instruction constant materialization
+     (`MOVZ`/`MOVN`/`ORR_i` into `.W64` `Xd`), hoisted ahead of the fused `STP`.
+   - Adjacent `LDR` pair separated by 1 non-conflicting unindexed `LDR`, or adjacent `STR` pair
+     separated by 1 disjoint same-base unindexed `STR`, hoisted ahead of the fused `LDP`/`STP`.
 
 Constraints enforced symmetrically with `Arm64.Asm.Encode.resolvePairOffset` and AArch64 hardware
 semantics:
@@ -72,9 +79,22 @@ def regOrZrConflictsBase {w : RegWidth} (dst : RegOrZr w) (base : RegOrSp .W64) 
   | .low (.reg x) _, .low (.reg y) .W64 => decide (x = y)
   | _, _ => false
 
+/-- Return `true` when two `RegOrZr` operands (possibly different widths) write the same GP reg. -/
+def regOrZrConflictsReg {w1 w2 : RegWidth} (r1 : RegOrZr w1) (r2 : RegOrZr w2) : Bool :=
+  match r1, r2 with
+  | .low (.reg x) _, .low (.reg y) _ => decide (x = y)
+  | _, _ => false
+
 /-- Return `true` when two same-width `RegOrZr` operands name the same register (or both `XZR`). -/
 def sameRegOrZr {w : RegWidth} (r1 r2 : RegOrZr w) : Bool :=
   decide (r1 = r2)
+
+/-- Return `true` when `[o1, o1 + bytes w1)` and `[o2, o2 + bytes w2)` are disjoint mod `2^64`. -/
+def offDisjoint (o1 : Int64) (w1 : RegWidth) (o2 : Int64) (w2 : RegWidth) : Bool :=
+  let s1 := (regWidthScale w1).toNat
+  let s2 := (regWidthScale w2).toNat
+  let diff := (o2.toBitVec - o1.toBitVec).toNat
+  decide (s1 ≤ diff ∧ diff + s2 ≤ 2 ^ 64)
 
 /-- Normalized view of a pairable base+offset `STR` or `LDR` directive. -/
 inductive PairCand where
@@ -145,62 +165,238 @@ def pairStep? (d1 d2 : Directive) : Option Directive :=
       pairLoadAux? .W32 r1 b1 o1 r2 b2 o2
   | _, _ => none
 
-/-- Linear pass replacing pairable adjacent `STR`/`LDR` pairs with `STP`/`LDP`. -/
+/-- Convert a memory-extend shift amount (`E0..E3`) to the matching arithmetic `ExtendAmount`. -/
+def memExtToExt : MemExtendAmount → ExtendAmount
+  | .E0 => .E0 | .E1 => .E1 | .E2 => .E2 | .E3 => .E3
+
+/-- Convert a memory-extend shift amount (`E0..E3`) to its `Int64` shift count (`0..3`). -/
+def memExtToInt64 : MemExtendAmount → Int64
+  | .E0 => 0 | .E1 => 1 | .E2 => 2 | .E3 => 3
+
+/-- Construct an indexed memory operand `[rb, ri, lsl #amt]` (`zext = false`) or
+`[rb, w_ri, uxtw #amt]` (`zext = true`). -/
+def mkIndexedAddr (rb ri : XReg) (zext : Bool) (amt : MemExtendAmount) : AddrExpr :=
+  { base := .low (.reg rb) .W64
+    off := .reg
+      { reg := if zext then ⟨.W32, .low (.reg ri) .W32⟩ else ⟨.W64, .low (.reg ri) .W64⟩
+        ext := { type := if zext then .UXTW else .UXTX, amount := amt } } }
+
+/-- Extract `(rb, ri, zext, amt)` from an indexed register-offset `AddrExpr`. -/
+def indexedAddr? (a : AddrExpr) : Option (XReg × XReg × Bool × MemExtendAmount) :=
+  match a with
+  | { base := .low (.reg rb) .W64
+      off := .reg { reg := ⟨.W64, .low (.reg ri) .W64⟩
+                    ext := { type := .UXTX, amount := amt } } } =>
+    some (rb, ri, false, amt)
+  | { base := .low (.reg rb) .W64
+      off := .reg { reg := ⟨.W32, .low (.reg ri) .W32⟩
+                    ext := { type := .UXTW, amount := amt } } } =>
+    some (rb, ri, true, amt)
+  | _ => none
+
+/-- Exact flag-free `ADD X16, rb, ri, lsl/uxtw #amt` directive matching `armAddIdxShiftI`. -/
+def mkAddIdxX16 (rb ri : XReg) (zext : Bool) (amt : MemExtendAmount) : Directive :=
+  if zext then
+    .instr ⟨.W64, .ADD_e (.low (.reg .X16) .W64) (.low (.reg rb) .W64)
+      (.ext { reg := ⟨.W32, .low (.reg ri) .W32⟩
+              ext := { type := .UXTW, amount := memExtToExt amt } })⟩
+  else
+    .instr ⟨.W64, .ADD_s (.low (.reg .X16) .W64) (.low (.reg rb) .W64)
+      { reg := .low (.reg ri) .W64, amount := memExtToInt64 amt, shift := .LSL }⟩
+
+/-- Extract destination `XReg` when `d` is a pure 1-insn 64-bit immediate materialization
+(`MOVZ`, `MOVN`, or `ORR_i` from `XZR` with an `.int64` immediate). -/
+def movImmDst? : Directive → Option XReg
+  | .instr ⟨.W64, .MOVZ (.low (.reg d) .W64) (.int64 _) _⟩ => some d
+  | .instr ⟨.W64, .MOVN (.low (.reg d) .W64) (.int64 _) _⟩ => some d
+  | .instr ⟨.W64, .ORR_i (.low (.reg d) .W64) (.low .XZR .W64) (.int64 _)⟩ => some d
+  | _ => none
+
+/-- Indexed `3 -> 2` matcher helper for `STR`/`LDR [rb, ri, ext]; ADD X16; STR/LDR [X16, #±sc]`. -/
+def pairStep3IdxAux? (isStore : Bool) (w : RegWidth) (t1 : RegOrZr w) (a1 : AddrExpr)
+    (d2 d3 : Directive) : Option (Directive × Directive) :=
+  match indexedAddr? a1, pairCand? d3 with
+  | some (rb, ri, zext, amt), some c3 =>
+    let b16 : RegOrSp .W64 := .low (.reg .X16) .W64
+    if d2 = mkAddIdxX16 rb ri zext amt ∧ rb ≠ .X16 ∧ ri ≠ .X16 ∧
+       regOrZrConflictsBase t1 b16 = false then
+      match isStore, w, c3 with
+      | true, .W32, .store .W32 t2 b3 o3 =>
+        if b3 = b16 then (pairStoreAux? .W32 t1 b16 0 t2 b16 o3).map (d2, ·) else none
+      | true, .W64, .store .W64 t2 b3 o3 =>
+        if b3 = b16 then (pairStoreAux? .W64 t1 b16 0 t2 b16 o3).map (d2, ·) else none
+      | false, .W32, .load .W32 t2 b3 o3 =>
+        if b3 = b16 ∧ regOrZrConflictsBase t1 (.low (.reg rb) .W64) = false ∧
+           regOrZrConflictsBase t1 (.low (.reg ri) .W64) = false then
+          (pairLoadAux? .W32 t1 b16 0 t2 b16 o3).map (d2, ·)
+        else none
+      | false, .W64, .load .W64 t2 b3 o3 =>
+        if b3 = b16 ∧ regOrZrConflictsBase t1 (.low (.reg rb) .W64) = false ∧
+           regOrZrConflictsBase t1 (.low (.reg ri) .W64) = false then
+          (pairLoadAux? .W64 t1 b16 0 t2 b16 o3).map (d2, ·)
+        else none
+      | _, _, _ => none
+    else none
+  | _, _ => none
+
+/-- Match indexed `STR/LDR [rb, ri, ext]; ADD X16, rb, ri, ext; STR/LDR [X16, #±sc]`. -/
+def pairStep3Idx? (d1 d2 d3 : Directive) : Option (Directive × Directive) :=
+  match d1 with
+  | .instr ⟨.W32, .STR t1 a1⟩ => pairStep3IdxAux? true .W32 t1 a1 d2 d3
+  | .instr ⟨.W64, .STR t1 a1⟩ => pairStep3IdxAux? true .W64 t1 a1 d2 d3
+  | .instr ⟨.W32, .LDR t1 (.addr a1)⟩ => pairStep3IdxAux? false .W32 t1 a1 d2 d3
+  | .instr ⟨.W64, .LDR t1 (.addr a1)⟩ => pairStep3IdxAux? false .W64 t1 a1 d2 d3
+  | _ => none
+
+/-- Match `STR [b, #o1]; MOVZ/MOVN/ORR_i d, #c; STR [b, #o2]` -> `[d2, STP [b, #lo]]`. -/
+def pairStep3Mov? (d1 d2 d3 : Directive) : Option (Directive × Directive) :=
+  match pairCand? d1, movImmDst? d2, pairCand? d3 with
+  | some (.store .W32 s1 b1 o1), some d, some (.store .W32 s2 b2 o2) =>
+    if b1 ≠ .low (.reg d) .W64 ∧ regOrZrConflictsBase s1 (.low (.reg d) .W64) = false then
+      (pairStoreAux? .W32 s1 b1 o1 s2 b2 o2).map (d2, ·)
+    else none
+  | some (.store .W64 s1 b1 o1), some d, some (.store .W64 s2 b2 o2) =>
+    if b1 ≠ .low (.reg d) .W64 ∧ regOrZrConflictsBase s1 (.low (.reg d) .W64) = false then
+      (pairStoreAux? .W64 s1 b1 o1 s2 b2 o2).map (d2, ·)
+    else none
+  | _, _, _ => none
+
+/-- Match non-contiguous `LDR; LDR; LDR` -> `[d2, LDP]` or disjoint same-base
+`STR; STR; STR` -> `[d2, STP]`. -/
+def pairStep3Mem? (d1 d2 d3 : Directive) : Option (Directive × Directive) :=
+  match pairCand? d1, pairCand? d2, pairCand? d3 with
+  | some (.load .W32 r1 b1 o1), some (.load _ r2 b2 _), some (.load .W32 r3 b3 o3) =>
+    if regOrZrConflictsBase r1 b2 = false ∧ regOrZrConflictsBase r2 b1 = false ∧
+       regOrZrConflictsReg r1 r2 = false then
+      (pairLoadAux? .W32 r1 b1 o1 r3 b3 o3).map (d2, ·)
+    else none
+  | some (.load .W64 r1 b1 o1), some (.load _ r2 b2 _), some (.load .W64 r3 b3 o3) =>
+    if regOrZrConflictsBase r1 b2 = false ∧ regOrZrConflictsBase r2 b1 = false ∧
+       regOrZrConflictsReg r1 r2 = false then
+      (pairLoadAux? .W64 r1 b1 o1 r3 b3 o3).map (d2, ·)
+    else none
+  | some (.store .W32 s1 b1 o1), some (.store w2 _ b2 o2), some (.store .W32 s3 b3 o3) =>
+    if b1 = b2 ∧ offDisjoint o1 .W32 o2 w2 = true then
+      (pairStoreAux? .W32 s1 b1 o1 s3 b3 o3).map (d2, ·)
+    else none
+  | some (.store .W64 s1 b1 o1), some (.store w2 _ b2 o2), some (.store .W64 s3 b3 o3) =>
+    if b1 = b2 ∧ offDisjoint o1 .W64 o2 w2 = true then
+      (pairStoreAux? .W64 s1 b1 o1 s3 b3 o3).map (d2, ·)
+    else none
+  | _, _, _ => none
+
+/-- Combined `3 -> 2` peephole matcher (`indexed`, `movImm` hoist, and commuting `LDR`/`STR`). -/
+def pairStep3? (d1 d2 d3 : Directive) : Option (Directive × Directive) :=
+  match pairStep3Idx? d1 d2 d3 with
+  | some p => some p
+  | none =>
+    match pairStep3Mov? d1 d2 d3 with
+    | some p => some p
+    | none => pairStep3Mem? d1 d2 d3
+
+/-- Linear pass replacing pairable `2 -> 1` and `3 -> 2` `STR`/`LDR` windows with `STP`/`LDP`. -/
 def pairDirs : List Directive → List Directive
   | [] => []
   | [d] => [d]
-  | d1 :: d2 :: rest =>
+  | [d1, d2] =>
     match pairStep? d1 d2 with
-    | some dp => dp :: pairDirs rest
-    | none => d1 :: pairDirs (d2 :: rest)
+    | some dp => [dp]
+    | none => [d1, d2]
+  | d1 :: d2 :: d3 :: rest =>
+    match pairStep? d1 d2 with
+    | some dp => dp :: pairDirs (d3 :: rest)
+    | none =>
+      match pairStep3? d1 d2 d3 with
+      | some (dp1, dp2) => dp1 :: dp2 :: pairDirs rest
+      | none => d1 :: pairDirs (d2 :: d3 :: rest)
 
-/-- Chunk witnessing whether a directive stayed `.single` or was fused into `.paired`. -/
+/-- Chunk witnessing whether directives stayed `.single`, fused `2 -> 1` (`.paired`), or
+fused `3 -> 2` (`.paired3`). -/
 inductive PairChunk where
   | single (d : Directive)
   | paired (d1 d2 dp : Directive) (h : pairStep? d1 d2 = some dp)
+  | paired3 (d1 d2 d3 dp1 dp2 : Directive) (h : pairStep3? d1 d2 d3 = some (dp1, dp2))
 
 /-- Original directive slice represented by a `PairChunk`. -/
 def PairChunk.orig : PairChunk → List Directive
   | .single d => [d]
   | .paired d1 d2 _ _ => [d1, d2]
+  | .paired3 d1 d2 d3 _ _ _ => [d1, d2, d3]
 
-/-- Output directive produced by a `PairChunk`. -/
-def PairChunk.paired1 : PairChunk → Directive
-  | .single d => d
-  | .paired _ _ dp _ => dp
+/-- Output directive slice produced by a `PairChunk`. -/
+def PairChunk.out : PairChunk → List Directive
+  | .single d => [d]
+  | .paired _ _ dp _ => [dp]
+  | .paired3 _ _ _ dp1 dp2 _ => [dp1, dp2]
 
 /-- Decompose `ds` into chunks tracking exact alignment with `pairDirs ds`. -/
 def pairChunks : List Directive → List PairChunk
   | [] => []
   | [d] => [.single d]
-  | d1 :: d2 :: rest =>
+  | [d1, d2] =>
     match h : pairStep? d1 d2 with
-    | some dp => .paired d1 d2 dp h :: pairChunks rest
-    | none => .single d1 :: pairChunks (d2 :: rest)
+    | some dp => [.paired d1 d2 dp h]
+    | none => [.single d1, .single d2]
+  | d1 :: d2 :: d3 :: rest =>
+    match h : pairStep? d1 d2 with
+    | some dp => .paired d1 d2 dp h :: pairChunks (d3 :: rest)
+    | none =>
+      match h3 : pairStep3? d1 d2 d3 with
+      | some (dp1, dp2) => .paired3 d1 d2 d3 dp1 dp2 h3 :: pairChunks rest
+      | none => .single d1 :: pairChunks (d2 :: d3 :: rest)
 
 theorem pairChunks_orig (ds : List Directive) :
     (pairChunks ds).flatMap PairChunk.orig = ds := by
   match ds with
   | [] => rfl
   | [d] => rfl
-  | d1 :: d2 :: rest =>
+  | [d1, d2] =>
+    dsimp only [pairChunks]
+    split <;> simp [PairChunk.orig]
+  | d1 :: d2 :: d3 :: rest =>
     dsimp only [pairChunks]
     split
-    · simp [PairChunk.orig, pairChunks_orig rest]
-    · simp [PairChunk.orig, pairChunks_orig (d2 :: rest)]
+    · simp [PairChunk.orig, pairChunks_orig (d3 :: rest)]
+    · split
+      · simp [PairChunk.orig, pairChunks_orig rest]
+      · simp [PairChunk.orig, pairChunks_orig (d2 :: d3 :: rest)]
 
 theorem pairChunks_paired (ds : List Directive) :
-    (pairChunks ds).map PairChunk.paired1 = pairDirs ds := by
+    (pairChunks ds).flatMap PairChunk.out = pairDirs ds := by
   match ds with
   | [] => rfl
   | [d] => rfl
-  | d1 :: d2 :: rest =>
+  | [d1, d2] =>
+    dsimp only [pairChunks, pairDirs]
+    split
+    · rename_i h; simp [PairChunk.out, h]
+    · rename_i h; simp [PairChunk.out, h]
+  | d1 :: d2 :: d3 :: rest =>
     dsimp only [pairChunks, pairDirs]
     split
     · rename_i h
-      simp [PairChunk.paired1, h, pairChunks_paired rest]
+      simp [PairChunk.out, h, pairChunks_paired (d3 :: rest)]
     · rename_i h
-      simp [PairChunk.paired1, h, pairChunks_paired (d2 :: rest)]
+      split
+      · rename_i h3
+        simp [PairChunk.out, h, h3, pairChunks_paired rest]
+      · rename_i h3
+        simp [PairChunk.out, h, h3, pairChunks_paired (d2 :: d3 :: rest)]
+
+/-- True iff `d` can be a memory operand (`d1`/`d2` of `pairStep?` or `d1`/`d3` of `pairStep3?`). -/
+def isPairMemDir : Directive → Bool
+  | .instr ⟨.W32, .STR _ _⟩ | .instr ⟨.W64, .STR _ _⟩
+  | .instr ⟨.W32, .LDR _ (.addr _)⟩ | .instr ⟨.W64, .LDR _ (.addr _)⟩ => true
+  | _ => false
+
+/-- True iff `d` can be the middle directive `d2` of `pairStep3?`. -/
+def isPairMidDir : Directive → Bool
+  | .instr ⟨.W64, .ADD_s (.low (.reg .X16) .W64) (.low (.reg _) .W64) _⟩
+  | .instr ⟨.W64, .ADD_e (.low (.reg .X16) .W64) (.low (.reg _) .W64) (.ext _)⟩
+  | .instr ⟨.W64, .MOVZ (.low (.reg _) .W64) (.int64 _) _⟩
+  | .instr ⟨.W64, .MOVN (.low (.reg _) .W64) (.int64 _) _⟩
+  | .instr ⟨.W64, .ORR_i (.low (.reg _) .W64) (.low .XZR .W64) (.int64 _)⟩ => true
+  | d => isPairMemDir d
 
 private theorem mkUnindexedImm_of_unindexedImm {a : AddrExpr} {b : RegOrSp .W64} {o : Int64}
     (h : unindexedImm? a = some (b, o)) : a = mkUnindexedImm b o := by
@@ -212,6 +408,22 @@ private theorem mkUnindexedImm_of_unindexedImm {a : AddrExpr} {b : RegOrSp .W64}
       rcases h with ⟨rfl, rfl⟩; rfl
     | reg _ => simp [unindexedImm?] at h
 
+theorem mkIndexedAddr_of_indexedAddr {a : AddrExpr} {rb ri : XReg} {zext : Bool}
+    {amt : MemExtendAmount} (h : indexedAddr? a = some (rb, ri, zext, amt)) :
+    a = mkIndexedAddr rb ri zext amt := by
+  rcases a with ⟨base, off⟩
+  rcases base with ⟨b, wb⟩
+  cases b <;> try (simp [indexedAddr?] at h; done)
+  cases off with
+  | imm _ => simp [indexedAddr?] at h
+  | reg mr =>
+    rcases mr with ⟨⟨w, reg⟩, ext⟩
+    rcases reg with ⟨xr, wr⟩
+    rcases ext with ⟨ty, a'⟩
+    cases w <;> cases xr <;> cases ty <;> simp [indexedAddr?] at h
+    · rcases h with ⟨rfl, rfl, rfl, rfl⟩; rfl
+    · rcases h with ⟨rfl, rfl, rfl, rfl⟩; rfl
+
 theorem pairCand_toDir {d : Directive} {c : PairCand} (h : pairCand? d = some c) :
     d = c.toDir := by
   revert h
@@ -221,6 +433,13 @@ theorem pairCand_toDir {d : Directive} {c : PairCand} (h : pairCand? d = some c)
     first
     | contradiction
     | (rename_i hImm; cases h; rw [mkUnindexedImm_of_unindexedImm hImm]; rfl)
+
+theorem pairCand_isPairMemDir {d : Directive} {c : PairCand} (h : pairCand? d = some c) :
+    isPairMemDir d = true := by
+  rw [pairCand_toDir h]
+  cases c with
+  | store w _ _ _ => cases w <;> rfl
+  | load w _ _ _ => cases w <;> rfl
 
 private theorem pairStoreAux_isInstr {w : RegWidth} {s1 s2 : RegOrZr w}
     {b1 b2 : RegOrSp .W64} {o1 o2 : Int64} {dp : Directive}
@@ -279,10 +498,202 @@ theorem pairStep_isInstr {d1 d2 dp : Directive} (h : pairStep? d1 d2 = some dp) 
           · simp at h
           · exact pairLoadAux_isInstr h
 
+theorem pairStep_isPairMemDir {d1 d2 dp : Directive} (h : pairStep? d1 d2 = some dp) :
+    isPairMemDir d1 = true ∧ isPairMemDir d2 = true := by
+  dsimp only [pairStep?] at h
+  cases hc1 : pairCand? d1 with
+  | none => simp [hc1] at h
+  | some c1 =>
+    cases hc2 : pairCand? d2 with
+    | none => simp [hc1, hc2] at h
+    | some c2 => exact ⟨pairCand_isPairMemDir hc1, pairCand_isPairMemDir hc2⟩
+
+private theorem mkAddIdxX16_props (rb ri : XReg) (zext : Bool) (amt : MemExtendAmount) :
+    (∃ i, mkAddIdxX16 rb ri zext amt = .instr i) ∧
+    isPairMidDir (mkAddIdxX16 rb ri zext amt) = true := by
+  cases zext <;> exact ⟨⟨_, rfl⟩, rfl⟩
+
+private theorem movImmDst_props {d : Directive} {r : XReg} (h : movImmDst? d = some r) :
+    (∃ i, d = .instr i) ∧ isPairMidDir d = true := by
+  revert h
+  fun_cases movImmDst? d <;> intro h
+  all_goals first | contradiction | exact ⟨⟨_, rfl⟩, rfl⟩
+
+private theorem pairStep3IdxAux_props {isStore : Bool} {w : RegWidth} {t1 : RegOrZr w}
+    {a1 : AddrExpr} {d2 d3 dp1 dp2 : Directive}
+    (h : pairStep3IdxAux? isStore w t1 a1 d2 d3 = some (dp1, dp2)) :
+    (∃ i2, d2 = .instr i2) ∧ (∃ i3, d3 = .instr i3) ∧
+    (∃ ip1, dp1 = .instr ip1) ∧ (∃ ip2, dp2 = .instr ip2) ∧
+    isPairMidDir d2 = true ∧ isPairMemDir d3 = true := by
+  dsimp only [pairStep3IdxAux?] at h
+  cases hi : indexedAddr? a1 with
+  | none => simp [hi] at h
+  | some p =>
+    rcases p with ⟨rb, ri, zext, amt⟩
+    cases hc3 : pairCand? d3 with
+    | none => simp [hi, hc3] at h
+    | some c3 =>
+      simp only [hi, hc3] at h
+      split at h
+      · rename_i hcond
+        have hd2 := hcond.1
+        have hmid := mkAddIdxX16_props rb ri zext amt
+        rw [← hd2] at hmid
+        have hm3 := pairCand_isPairMemDir hc3
+        have hi3 : ∃ i3, d3 = .instr i3 := by
+          have hd3 := pairCand_toDir hc3
+          cases c3 <;> exact ⟨_, by simpa [PairCand.toDir] using hd3⟩
+        have hdp : dp1 = d2 ∧ ∃ ip2, dp2 = .instr ip2 := by
+          cases isStore <;> cases w <;> cases c3
+          all_goals try (rename_i w3 _ _ _; cases w3)
+          all_goals try dsimp only at h
+          all_goals try (cases h; done)
+          all_goals
+            split at h
+            · rcases Option.map_eq_some_iff.mp h with ⟨q, hq, heq⟩
+              simp only [Prod.mk.injEq] at heq
+              rcases heq with ⟨rfl, rfl⟩
+              first
+              | exact ⟨rfl, pairStoreAux_isInstr hq⟩
+              | exact ⟨rfl, pairLoadAux_isInstr hq⟩
+            · cases h
+        rcases hdp with ⟨rfl, hip2⟩
+        exact ⟨hmid.1, hi3, hmid.1, hip2, hmid.2, hm3⟩
+      · cases h
+
+private theorem pairStep3Idx_props {d1 d2 d3 dp1 dp2 : Directive}
+    (h : pairStep3Idx? d1 d2 d3 = some (dp1, dp2)) :
+    (∃ i1, d1 = .instr i1) ∧ (∃ i2, d2 = .instr i2) ∧ (∃ i3, d3 = .instr i3) ∧
+    (∃ ip1, dp1 = .instr ip1) ∧ (∃ ip2, dp2 = .instr ip2) ∧
+    isPairMemDir d1 = true ∧ isPairMidDir d2 = true ∧ isPairMemDir d3 = true := by
+  revert h
+  fun_cases pairStep3Idx? d1 d2 d3 <;> intro h
+  all_goals first
+    | contradiction
+    | (obtain ⟨h2, h3, hp1, hp2, hm2, hm3⟩ := pairStep3IdxAux_props h
+       exact ⟨⟨_, rfl⟩, h2, h3, hp1, hp2, rfl, hm2, hm3⟩)
+
+private theorem pairStep3Mov_props {d1 d2 d3 dp1 dp2 : Directive}
+    (h : pairStep3Mov? d1 d2 d3 = some (dp1, dp2)) :
+    (∃ i1, d1 = .instr i1) ∧ (∃ i2, d2 = .instr i2) ∧ (∃ i3, d3 = .instr i3) ∧
+    (∃ ip1, dp1 = .instr ip1) ∧ (∃ ip2, dp2 = .instr ip2) ∧
+    isPairMemDir d1 = true ∧ isPairMidDir d2 = true ∧ isPairMemDir d3 = true := by
+  dsimp only [pairStep3Mov?] at h
+  cases hc1 : pairCand? d1 with
+  | none => simp [hc1] at h
+  | some c1 =>
+    cases hm : movImmDst? d2 with
+    | none => simp [hc1, hm] at h
+    | some d =>
+      cases hc3 : pairCand? d3 with
+      | none => simp [hc1, hm, hc3] at h
+      | some c3 =>
+        simp only [hc1, hm, hc3] at h
+        have hi1 : ∃ i1, d1 = .instr i1 := by
+          have := pairCand_toDir hc1; cases c1 <;> exact ⟨_, by simpa [PairCand.toDir] using this⟩
+        have hi3 : ∃ i3, d3 = .instr i3 := by
+          have := pairCand_toDir hc3; cases c3 <;> exact ⟨_, by simpa [PairCand.toDir] using this⟩
+        obtain ⟨hi2, hmid⟩ := movImmDst_props hm
+        have hm1 := pairCand_isPairMemDir hc1
+        have hm3 := pairCand_isPairMemDir hc3
+        have hdp : dp1 = d2 ∧ ∃ ip2, dp2 = .instr ip2 := by
+          cases c1 <;> cases c3
+          all_goals try (rename_i w1 _ _ _ w3 _ _ _; cases w1 <;> cases w3)
+          all_goals try dsimp only at h
+          all_goals try (cases h; done)
+          all_goals
+            split at h
+            · rcases Option.map_eq_some_iff.mp h with ⟨q, hq, heq⟩
+              simp only [Prod.mk.injEq] at heq
+              rcases heq with ⟨rfl, rfl⟩
+              exact ⟨rfl, pairStoreAux_isInstr hq⟩
+            · cases h
+        rcases hdp with ⟨rfl, hip2⟩
+        exact ⟨hi1, hi2, hi3, hi2, hip2, hm1, hmid, hm3⟩
+
+private theorem pairStep3Mem_props {d1 d2 d3 dp1 dp2 : Directive}
+    (h : pairStep3Mem? d1 d2 d3 = some (dp1, dp2)) :
+    (∃ i1, d1 = .instr i1) ∧ (∃ i2, d2 = .instr i2) ∧ (∃ i3, d3 = .instr i3) ∧
+    (∃ ip1, dp1 = .instr ip1) ∧ (∃ ip2, dp2 = .instr ip2) ∧
+    isPairMemDir d1 = true ∧ isPairMidDir d2 = true ∧ isPairMemDir d3 = true := by
+  dsimp only [pairStep3Mem?] at h
+  cases hc1 : pairCand? d1 with
+  | none => simp [hc1] at h
+  | some c1 =>
+    cases hc2 : pairCand? d2 with
+    | none => simp [hc1, hc2] at h
+    | some c2 =>
+      cases hc3 : pairCand? d3 with
+      | none => simp [hc1, hc2, hc3] at h
+      | some c3 =>
+        simp only [hc1, hc2, hc3] at h
+        have hi1 : ∃ i1, d1 = .instr i1 := by
+          have := pairCand_toDir hc1; cases c1 <;> exact ⟨_, by simpa [PairCand.toDir] using this⟩
+        have hi2 : ∃ i2, d2 = .instr i2 := by
+          have := pairCand_toDir hc2; cases c2 <;> exact ⟨_, by simpa [PairCand.toDir] using this⟩
+        have hi3 : ∃ i3, d3 = .instr i3 := by
+          have := pairCand_toDir hc3; cases c3 <;> exact ⟨_, by simpa [PairCand.toDir] using this⟩
+        have hm1 := pairCand_isPairMemDir hc1
+        have hm2 : isPairMidDir d2 = true := by
+          have hd2 := pairCand_toDir hc2
+          rw [hd2]; cases c2 with
+          | store w _ _ _ => cases w <;> rfl
+          | load w _ _ _ => cases w <;> rfl
+        have hm3 := pairCand_isPairMemDir hc3
+        have hdp : dp1 = d2 ∧ ∃ ip2, dp2 = .instr ip2 := by
+          cases c1 <;> cases c2 <;> cases c3
+          all_goals try (rename_i w1 _ _ _ _ _ _ _ w3 _ _ _; cases w1 <;> cases w3)
+          all_goals try dsimp only at h
+          all_goals try (cases h; done)
+          all_goals
+            split at h
+            · rcases Option.map_eq_some_iff.mp h with ⟨q, hq, heq⟩
+              simp only [Prod.mk.injEq] at heq
+              rcases heq with ⟨rfl, rfl⟩
+              first
+              | exact ⟨rfl, pairStoreAux_isInstr hq⟩
+              | exact ⟨rfl, pairLoadAux_isInstr hq⟩
+            · cases h
+        rcases hdp with ⟨rfl, hip2⟩
+        exact ⟨hi1, hi2, hi3, hi2, hip2, hm1, hm2, hm3⟩
+
+theorem pairStep3_props {d1 d2 d3 dp1 dp2 : Directive}
+    (h : pairStep3? d1 d2 d3 = some (dp1, dp2)) :
+    (∃ i1, d1 = .instr i1) ∧ (∃ i2, d2 = .instr i2) ∧ (∃ i3, d3 = .instr i3) ∧
+    (∃ ip1, dp1 = .instr ip1) ∧ (∃ ip2, dp2 = .instr ip2) ∧
+    isPairMemDir d1 = true ∧ isPairMidDir d2 = true ∧ isPairMemDir d3 = true := by
+  dsimp only [pairStep3?] at h
+  cases h1 : pairStep3Idx? d1 d2 d3 with
+  | some p =>
+    simp only [h1, Option.some.injEq] at h; subst h
+    exact pairStep3Idx_props h1
+  | none =>
+    simp only [h1] at h
+    cases h2 : pairStep3Mov? d1 d2 d3 with
+    | some p =>
+      simp only [h2, Option.some.injEq] at h; subst h
+      exact pairStep3Mov_props h2
+    | none =>
+      simp only [h2] at h
+      exact pairStep3Mem_props h
+
+theorem pairStep3_isInstr {d1 d2 d3 dp1 dp2 : Directive}
+    (h : pairStep3? d1 d2 d3 = some (dp1, dp2)) :
+    (∃ i1, d1 = .instr i1) ∧ (∃ i2, d2 = .instr i2) ∧ (∃ i3, d3 = .instr i3) ∧
+    (∃ ip1, dp1 = .instr ip1) ∧ (∃ ip2, dp2 = .instr ip2) := by
+  obtain ⟨h1, h2, h3, hp1, hp2, _⟩ := pairStep3_props h
+  exact ⟨h1, h2, h3, hp1, hp2⟩
+
 theorem pairStep_not_label {d1 d2 dp : Directive} (h : pairStep? d1 d2 = some dp) (l : String) :
     d1 ≠ .label l ∧ d2 ≠ .label l ∧ dp ≠ .label l := by
   obtain ⟨⟨i1, rfl⟩, ⟨i2, rfl⟩, ⟨ip, rfl⟩⟩ := pairStep_isInstr h
   exact ⟨by simp, by simp, by simp⟩
+
+theorem pairStep3_not_label {d1 d2 d3 dp1 dp2 : Directive}
+    (h : pairStep3? d1 d2 d3 = some (dp1, dp2)) (l : String) :
+    d1 ≠ .label l ∧ d2 ≠ .label l ∧ d3 ≠ .label l ∧ dp1 ≠ .label l ∧ dp2 ≠ .label l := by
+  obtain ⟨⟨i1, rfl⟩, ⟨i2, rfl⟩, ⟨i3, rfl⟩, ⟨ip1, rfl⟩, ⟨ip2, rfl⟩⟩ := pairStep3_isInstr h
+  exact ⟨by simp, by simp, by simp, by simp, by simp⟩
 
 /-- Extract the label name if a directive is `.label l`. -/
 def dirLabelOf? : Directive → Option String
@@ -290,18 +701,23 @@ def dirLabelOf? : Directive → Option String
   | _ => none
 
 private theorem chunkList_filterMap_label (cs : List PairChunk) :
-    (cs.map PairChunk.paired1).filterMap dirLabelOf? =
+    (cs.flatMap PairChunk.out).filterMap dirLabelOf? =
       (cs.flatMap PairChunk.orig).filterMap dirLabelOf? := by
   induction cs with
   | nil => rfl
   | cons c cs ih =>
-    simp only [List.map_cons, List.filterMap_cons, List.flatMap_cons, List.filterMap_append]
+    simp only [List.flatMap_cons, List.filterMap_append]
     cases c with
     | single d =>
-      cases d <;> simp [PairChunk.paired1, PairChunk.orig, dirLabelOf?, ih]
+      cases d <;> simp [PairChunk.out, PairChunk.orig, dirLabelOf?, ih]
     | paired d1 d2 dp h =>
       obtain ⟨⟨i1, rfl⟩, ⟨i2, rfl⟩, ⟨ip, rfl⟩⟩ := pairStep_isInstr h
-      simp [PairChunk.paired1, PairChunk.orig, dirLabelOf?, ih]
+      simp only [PairChunk.out, PairChunk.orig, List.filterMap_cons, List.filterMap_nil,
+        dirLabelOf?, List.nil_append, ih]
+    | paired3 d1 d2 d3 dp1 dp2 h =>
+      obtain ⟨⟨i1, rfl⟩, ⟨i2, rfl⟩, ⟨i3, rfl⟩, ⟨ip1, rfl⟩, ⟨ip2, rfl⟩⟩ := pairStep3_isInstr h
+      simp only [PairChunk.out, PairChunk.orig, List.filterMap_cons, List.filterMap_nil,
+        dirLabelOf?, List.nil_append, ih]
 
 theorem pairDirs_filterMap_label (ds : List Directive) :
     (pairDirs ds).filterMap dirLabelOf? = ds.filterMap dirLabelOf? := by

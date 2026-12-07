@@ -1,10 +1,12 @@
 module
 
 public import LeanQbe.T.ZeroPeel
+public import LeanQbe.T.TFlatShiftKitLemmas
 public import LeanQbe.T.Wf
 public import LeanQbe.T.FlatLemmas
 public import LeanQbe.T.GroupLfpLemmas
 import LeanQbe.T.WPLemmas
+import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.OptUtilLemmas
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.PassFlatKit
@@ -28,169 +30,25 @@ namespace ZeroPeel
 
 /-! ## Stack, `pushTup`, `wfCheck`, and `shiftTFlat` helpers -/
 
-public theorem denoteArgs_nil_eq {V : Ty → Type} (vs : List ((t : Ty) × V t)) :
-    denoteArgs vs (ts := []) () = some () := rfl
-
-public theorem denoteArgs_cons_eq {V : Ty → Type} (vs : List ((t : Ty) × V t))
-    {t : Ty} {ts : List Ty} (a : Arg K t) (as : Tup (Arg K) ts) :
-    denoteArgs vs (ts := t :: ts) (a, as) =
-      match denoteArg vs a, denoteArgs vs as with
-      | some a', some as' => some (a', as')
-      | _, _ => none := rfl
-
-public theorem wfCheck_let_eq {rs ts : List Ty} (G : List Ty) (D : List (List Ty))
-    (op : Op K ts) (k : TFlat rs) :
-    (TFlat.let_ op k).wfCheck G D = (checkArgs G op.args && k.wfCheck (pushTypes ts G) D) := rfl
-
-public theorem wfCheck_load_eq {rs : List Ty} (G : List Ty) (D : List (List Ty))
-    (t : Ty) (a : Arg K i64) (k : TFlat rs) :
-    (TFlat.load t a k).wfCheck G D = (checkArg G i64 a && k.wfCheck (t :: G) D) := rfl
-
-public theorem wfCheck_store_eq {rs : List Ty} (G : List Ty) (D : List (List Ty))
-    {u : Ty} (v : Arg K u) (a : Arg K i64) (k : TFlat rs) :
-    (TFlat.store v a k).wfCheck G D =
-      (checkArg G u v && checkArg G i64 a && k.wfCheck G D) := rfl
-
-public theorem wfCheck_call_eq {rs as : List Ty} (G : List Ty) (D : List (List Ty))
-    (f : Sym) (bs : List Ty) (args : Tup (Arg K) as) (k : TFlat rs) :
-    (TFlat.call f bs args k).wfCheck G D =
-      (checkArgs G args && k.wfCheck (pushTypes bs G) D) := rfl
-
-public theorem wfCheck_jnz_eq {rs : List Ty} (G : List Ty) (D : List (List Ty))
-    (c : Arg K .bool) (t e : TFlat rs) :
-    (TFlat.jnz c t e).wfCheck G D =
-      (checkArg G .bool c && t.wfCheck G D && e.wfCheck G D) := rfl
-
-public theorem wfCheck_group_eq {rs : List Ty} {sig : List (List Ty)}
-    (G : List Ty) (D : List (List Ty)) (bs : TBlocks rs sig) (k : TFlat rs) :
-    (TFlat.group bs k).wfCheck G D =
-      (bs.wfCheck G (pushTypes sig D) && k.wfCheck G (pushTypes sig D)) := rfl
-
-public theorem wfCheckB_cons_eq {rs : List Ty} {ts : List Ty} {sig : List (List Ty)}
-    (G : List Ty) (D : List (List Ty)) (b : TFlat rs) (bs : TBlocks rs sig) :
-    (TBlocks.cons (ts := ts) b bs).wfCheck G D =
-      (b.wfCheck (pushTypes ts G) D && bs.wfCheck G D) := rfl
-
-public theorem denote_let_eq (V : Ty → Type) (L : List Ty → Type) {rs ts : List Ty}
-    (op : Op K ts) (k : TFlat rs) (vs : List ((t : Ty) × V t)) (ls : List ((ts : List Ty) × L ts)) :
-    denote V L (.let_ op k) vs ls =
-      match denoteArgs vs op.args with
-      | some args' => .let_ ⟨op.code, args'⟩ (fun res => denote V L k (pushTup res vs) ls)
-      | none => .hlt := rfl
-
-public theorem denote_load_eq (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
-    (t : Ty) (a : Arg K i64) (k : TFlat rs)
-    (vs : List ((t : Ty) × V t)) (ls : List ((ts : List Ty) × L ts)) :
-    denote V L (.load t a k) vs ls =
-      match denoteArg vs a with
-      | some a' => .load t a' (fun v => denote V L k (⟨t, v⟩ :: vs) ls)
-      | none => .hlt := rfl
-
-public theorem denote_store_eq (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
-    {t : Ty} (v : Arg K t) (a : Arg K i64) (k : TFlat rs)
-    (vs : List ((t : Ty) × V t)) (ls : List ((ts : List Ty) × L ts)) :
-    denote V L (.store v a k) vs ls =
-      match denoteArg vs v, denoteArg vs a with
-      | some v', some a' => .store v' a' (denote V L k vs ls)
-      | _, _ => .hlt := rfl
-
-public theorem denote_call_eq (V : Ty → Type) (L : List Ty → Type) {rs as : List Ty}
-    (f : Sym) (bs : List Ty) (args : Tup (Arg K) as) (k : TFlat rs)
-    (vs : List ((t : Ty) × V t)) (ls : List ((ts : List Ty) × L ts)) :
-    denote V L (.call f bs args k) vs ls =
-      match denoteArgs vs args with
-      | some args' => .call f args' (fun (res : Tup V bs) => denote V L k (pushTup res vs) ls)
-      | none => .hlt := rfl
-
-public theorem denote_jnz_eq (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
-    (c : Arg K .bool) (t e : TFlat rs)
-    (vs : List ((t : Ty) × V t)) (ls : List ((ts : List Ty) × L ts)) :
-    denote V L (.jnz c t e) vs ls =
-      match denoteArg vs c with
-      | some c' => .jnz c' (denote V L t vs ls) (denote V L e vs ls)
-      | none => .hlt := rfl
-
-public theorem denote_group_eq (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
-    {sig : List (List Ty)} (bs : TBlocks rs sig) (k : TFlat rs)
-    (vs : List ((t : Ty) × V t)) (ls : List ((ts : List Ty) × L ts)) :
-    denote V L (.group bs k) vs ls =
-      .group (fun Js => denoteB V L bs vs (pushTup Js ls))
-        (fun Js => denote V L k vs (pushTup Js ls)) := rfl
-
-public theorem denoteB_cons_eq (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
-    {ts : List Ty} {sig : List (List Ty)} (b : TFlat rs) (bs : TBlocks rs sig)
-    (vs : List ((t : Ty) × V t)) (ls : List ((ts : List Ty) × L ts)) :
-    denoteB V L (.cons (ts := ts) b bs) vs ls =
-      .cons (fun xs => denote V L b (pushTup xs vs) ls) (denoteB V L bs vs ls) := rfl
-
-public theorem wfCheck_jump_eq {rs ts : List Ty} (G : List Ty) (D : List (List Ty))
-    (j : Nat) (args : Tup (Arg K) ts) :
-    (TFlat.jump (rs := rs) j args).wfCheck G D =
-      ((match listGet? D j with
-        | some ts' => match listTyDecEq ts' ts with | isTrue _ => true | isFalse _ => false
-        | none => false) && checkArgs G args) := rfl
-
-public theorem wfCheck_ret_eq {rs : List Ty} (G : List Ty) (D : List (List Ty))
-    (vs : Tup (Arg K) rs) :
-    (TFlat.ret vs).wfCheck G D = checkArgs G vs := rfl
-
-public theorem wfCheck_exit_eq {rs as : List Ty} (G : List Ty) (D : List (List Ty))
-    (f : Sym) (args : Tup (Arg K) as) :
-    (TFlat.exit (rs := rs) f args).wfCheck G D = checkArgs G args := rfl
-
-public theorem wfCheck_hlt_eq {rs : List Ty} (G : List Ty) (D : List (List Ty)) :
-    (TFlat.hlt : TFlat rs).wfCheck G D = true := rfl
-
-public theorem wfCheckB_nil_eq {rs : List Ty} (G : List Ty) (D : List (List Ty)) :
-    (TBlocks.nil : TBlocks rs []).wfCheck G D = true := rfl
-
-public theorem denote_jump_eq (V : Ty → Type) (L : List Ty → Type) {rs ts : List Ty}
-    (j : Nat) (args : Tup (Arg K) ts)
-    (vs : List ((t : Ty) × V t)) (ls : List ((ts : List Ty) × L ts)) :
-    denote V L (.jump j args : TFlat rs) vs ls =
-      match lookupL ls ts j, denoteArgs vs args with
-      | some l', some args' => .jump l' args'
-      | _, _ => .hlt := rfl
-
-public theorem denote_ret_eq (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
-    (vsA : Tup (Arg K) rs)
-    (vs : List ((t : Ty) × V t)) (ls : List ((ts : List Ty) × L ts)) :
-    denote V L (.ret vsA) vs ls =
-      match denoteArgs vs vsA with | some vs' => .ret vs' | none => .hlt := rfl
-
-public theorem denote_exit_eq (V : Ty → Type) (L : List Ty → Type) {rs as : List Ty}
-    (f : Sym) (args : Tup (Arg K) as)
-    (vs : List ((t : Ty) × V t)) (ls : List ((ts : List Ty) × L ts)) :
-    denote V L (.exit f args : TFlat rs) vs ls =
-      match denoteArgs vs args with | some args' => .exit f args' | none => .hlt := rfl
-
-public theorem denote_hlt_eq (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
-    (vs : List ((t : Ty) × V t)) (ls : List ((ts : List Ty) × L ts)) :
-    denote V L (.hlt : TFlat rs) vs ls = .hlt := rfl
-
-public theorem denoteB_nil_eq (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
-    (vs : List ((t : Ty) × V t)) (ls : List ((ts : List Ty) × L ts)) :
-    denoteB V L (.nil : TBlocks rs []) vs ls = .nil := rfl
-
-public theorem pushTypes_nil_eq {α : Type} (G : List α) : pushTypes [] G = G := rfl
-
-public theorem pushTypes_cons_eq {α : Type} (t : α) (ts G : List α) :
-    pushTypes (t :: ts) G = pushTypes ts (t :: G) := rfl
-
-public theorem pushTup_nil_eq {α : Type} {f : α → Type} (acc : List ((x : α) × f x)) :
-    pushTup (f := f) (as := []) () acc = acc := rfl
-
-public theorem pushTup_cons_eq {α : Type} {f : α → Type} {t : α} {ts : List α}
-    (x : f t) (xs : Tup f ts) (acc : List ((x : α) × f x)) :
-    pushTup (f := f) (as := t :: ts) (x, xs) acc = pushTup xs (⟨t, x⟩ :: acc) := rfl
-
-public theorem listGet?_nil_eq {α : Type} (i : Nat) : listGet? ([] : List α) i = none := rfl
-
-public theorem listGet?_cons_zero_eq {α : Type} (x : α) (xs : List α) :
-    listGet? (x :: xs) 0 = some x := rfl
-
-public theorem listGet?_cons_succ_eq {α : Type} (x : α) (xs : List α) (i : Nat) :
-    listGet? (x :: xs) (i + 1) = listGet? xs i := rfl
+export TFlatShiftKit (denoteArgs_nil_eq denoteArgs_cons_eq
+  wfCheck_let_eq wfCheck_load_eq wfCheck_store_eq wfCheck_call_eq wfCheck_jnz_eq
+  wfCheck_group_eq wfCheckB_cons_eq wfCheck_jump_eq wfCheck_ret_eq wfCheck_exit_eq
+  wfCheck_hlt_eq wfCheckB_nil_eq
+  denote_let_eq denote_load_eq denote_store_eq denote_call_eq denote_jnz_eq
+  denote_group_eq denoteB_cons_eq denote_jump_eq denote_ret_eq denote_exit_eq
+  denote_hlt_eq denoteB_nil_eq
+  pushTypes_nil_eq pushTypes_cons_eq pushTup_nil_eq pushTup_cons_eq
+  listGet?_nil_eq listGet?_cons_zero_eq listGet?_cons_succ_eq
+  pushTup_append pushTypes_append pushTypes_length CtxTypes_length CtxTypes_append
+  listGet?_append_mid_lt listGet?_append_mid_ge lookupV_append_mid
+  lookupL_append_mid_lt lookupL_append_mid_ge lookupL_append_drop
+  denoteArg_shiftArgAbove denoteArgs_shiftTupAbove
+  checkArg_shiftArgAbove checkArgs_shiftTupAbove
+  wfCheck_shiftTFlat wfCheck_shiftTBlocks denote_shiftTFlat denoteB_shiftTBlocks
+  callsOk_shiftTFlat callsOkB_shiftTBlocks
+  wfCheck_shiftLabelsTFlat wfCheckB_shiftLabelsTBlocks
+  denote_shiftLabelsTFlat denoteB_shiftLabelsTBlocks
+  callsOk_shiftLabelsTFlat callsOkB_shiftLabelsTBlocks)
 
 public theorem wp_call_eq {Γ : Env} {rs as bs : List Ty} {Q : Post rs} {X : XPost}
     {f : Sym} {args : Tup (Arg Val) as} {k : Tup Val bs → Expr Val Cont rs} {m : Mem 64} :
@@ -198,272 +56,6 @@ public theorem wp_call_eq {Γ : Env} {rs as bs : List Ty} {Q : Post rs} {X : XPo
       ∃ (P : Post bs) (E : XPost), Γ f as bs (vals args) m P E ∧
         (∀ r m', P r m' → wp Γ Q X (k r) m') ∧
         (∀ g cs xs m', E g cs xs m' → X g cs xs m') := rfl
-
-public theorem pushTup_append {α : Type} {f : α → Type} :
-    {ts : List α} → (xs : Tup f ts) → (a b : List ((x : α) × f x)) →
-    pushTup xs (a ++ b) = pushTup xs a ++ b
-  | [], (), _, _ => rfl
-  | _ :: _, (x, xs), a, b => by
-    have h := pushTup_append xs (⟨_, x⟩ :: a) b
-    dsimp only [pushTup]
-    rw [← List.cons_append]
-    exact h
-
-public theorem pushTypes_append {α : Type} :
-    (ts a b : List α) → pushTypes ts (a ++ b) = pushTypes ts a ++ b
-  | [], _, _ => rfl
-  | t :: ts, a, b => pushTypes_append ts (t :: a) b
-
-public theorem pushTypes_length {α : Type} :
-    (ts G : List α) → (pushTypes ts G).length = G.length + ts.length
-  | [], _ => rfl
-  | t :: ts, G => by
-    have h := pushTypes_length ts (t :: G)
-    dsimp only [pushTypes]
-    rw [List.length_cons] at h
-    rw [List.length_cons]
-    omega
-
-public theorem CtxTypes_length {α : Type} {f : α → Type} :
-    {G : List α} → {vs : List ((x : α) × f x)} → CtxTypes G vs → vs.length = G.length
-  | _, _, .nil => rfl
-  | _, _, .cons h => by rw [List.length_cons, List.length_cons, CtxTypes_length h]
-
-public theorem CtxTypes_append {α : Type} {f : α → Type} {G₁ G₂ : List α}
-    {vs₁ vs₂ : List ((x : α) × f x)} (h₁ : CtxTypes G₁ vs₁) (h₂ : CtxTypes G₂ vs₂) :
-    CtxTypes (G₁ ++ G₂) (vs₁ ++ vs₂) := by
-  induction h₁ with
-  | nil => exact h₂
-  | cons _ ih => exact .cons ih
-
-public theorem listGet?_append_mid_lt {α : Type} :
-    (pre mid post : List α) → (i : Nat) → i < pre.length →
-    listGet? (pre ++ (mid ++ post)) i = listGet? (pre ++ post) i
-  | [], _, _, _, hi => by simp at hi
-  | _ :: _, _, _, 0, _ => rfl
-  | _ :: pre, mid, post, i + 1, hi =>
-    listGet?_append_mid_lt pre mid post i (Nat.lt_of_succ_lt_succ hi)
-
-public theorem listGet?_append_mid_ge {α : Type} :
-    (pre mid post : List α) → (i : Nat) → pre.length ≤ i →
-    listGet? (pre ++ (mid ++ post)) (i + mid.length) = listGet? (pre ++ post) i
-  | [], mid, post, i, _ => by
-    simp only [List.nil_append]
-    induction mid with
-    | nil => rfl
-    | cons _ mid ih =>
-      show listGet? (_ :: (mid ++ post)) (i + (mid.length + 1)) = listGet? post i
-      rw [← Nat.add_assoc]
-      exact ih
-  | _ :: pre, mid, post, 0, hi => by simp at hi
-  | _ :: pre, mid, post, i + 1, hi => by
-    have h : (i + 1) + mid.length = (i + mid.length) + 1 := by omega
-    rw [h]
-    exact listGet?_append_mid_ge pre mid post i (Nat.le_of_succ_le_succ hi)
-
-public theorem lookupV_append_mid {V : Ty → Type} (vsPre vsNew vsPost : List ((t : Ty) × V t))
-    (t : Ty) (i : Nat) :
-    lookupV (vsPre ++ (vsNew ++ vsPost)) t
-        (if i >= vsPre.length then i + vsNew.length else i) =
-      lookupV (vsPre ++ vsPost) t i := by
-  dsimp only [lookupV]
-  by_cases hi : vsPre.length ≤ i
-  · simp only [ge_iff_le, hi, ↓reduceIte]
-    rw [listGet?_append_mid_ge vsPre vsNew vsPost i hi]
-  · have hlt : i < vsPre.length := Nat.lt_of_not_le hi
-    simp only [ge_iff_le, hi, ↓reduceIte]
-    rw [listGet?_append_mid_lt vsPre vsNew vsPost i hlt]
-
-public theorem denoteArg_shiftArgAbove {V : Ty → Type} (vsPre vsNew vsPost : List ((t : Ty) × V t))
-    {t : Ty} (a : Arg K t) :
-    denoteArg (vsPre ++ (vsNew ++ vsPost)) (shiftArgAbove vsPre.length vsNew.length a) =
-      denoteArg (vsPre ++ vsPost) a := by
-  cases a with
-  | imm c => rfl
-  | var i =>
-    dsimp only [shiftArgAbove]
-    by_cases hi : vsPre.length ≤ i
-    · have h1 := lookupV_append_mid vsPre vsNew vsPost t i
-      simp only [ge_iff_le, hi, ↓reduceIte] at h1 ⊢
-      dsimp only [denoteArg]; rw [h1]
-    · have h1 := lookupV_append_mid vsPre vsNew vsPost t i
-      simp only [ge_iff_le, hi, ↓reduceIte] at h1 ⊢
-      dsimp only [denoteArg]; rw [h1]
-
-public theorem denoteArgs_shiftTupAbove {V : Ty → Type}
-    (vsPre vsNew vsPost : List ((t : Ty) × V t)) :
-    {ts : List Ty} → (args : Tup (Arg K) ts) →
-    denoteArgs (vsPre ++ (vsNew ++ vsPost)) (shiftTupAbove vsPre.length vsNew.length args) =
-      denoteArgs (vsPre ++ vsPost) args
-  | [], () => rfl
-  | _ :: _, (a, as) => by
-    dsimp only [shiftTupAbove]
-    rw [denoteArgs_cons_eq, denoteArgs_cons_eq, denoteArg_shiftArgAbove,
-      denoteArgs_shiftTupAbove vsPre vsNew vsPost as]
-
-public theorem checkArg_shiftArgAbove (GPre GNew GPost : List Ty) (t : Ty) (a : Arg K t) :
-    checkArg (GPre ++ (GNew ++ GPost)) t (shiftArgAbove GPre.length GNew.length a) =
-      checkArg (GPre ++ GPost) t a := by
-  cases a with
-  | imm c => rfl
-  | var i =>
-    dsimp only [shiftArgAbove]
-    by_cases hi : GPre.length ≤ i
-    · simp only [ge_iff_le, hi, ↓reduceIte]; dsimp only [checkArg]
-      rw [listGet?_append_mid_ge GPre GNew GPost i hi]
-    · have hlt : i < GPre.length := Nat.lt_of_not_le hi
-      simp only [ge_iff_le, hi, ↓reduceIte]; dsimp only [checkArg]
-      rw [listGet?_append_mid_lt GPre GNew GPost i hlt]
-
-public theorem checkArgs_shiftTupAbove (GPre GNew GPost : List Ty) :
-    {ts : List Ty} → (args : Tup (Arg K) ts) →
-    checkArgs (GPre ++ (GNew ++ GPost)) (shiftTupAbove GPre.length GNew.length args) =
-      checkArgs (GPre ++ GPost) args
-  | [], () => rfl
-  | _ :: _, (a, as) => by
-    dsimp only [shiftTupAbove, checkArgs]
-    rw [checkArg_shiftArgAbove, checkArgs_shiftTupAbove GPre GNew GPost as]
-
-mutual
-public theorem wfCheck_shiftTFlat {rs : List Ty} (GPre GNew GPost : List Ty) (D : List (List Ty)) :
-    (tf : TFlat rs) →
-    (shiftTFlat GPre.length GNew.length tf).wfCheck (GPre ++ (GNew ++ GPost)) D =
-      tf.wfCheck (GPre ++ GPost) D
-  | .let_ (ts := ts) ⟨code, args⟩ k => by
-    unfold shiftTFlat
-    rw [wfCheck_let_eq, wfCheck_let_eq, checkArgs_shiftTupAbove]
-    have hk := wfCheck_shiftTFlat (pushTypes ts GPre) GNew GPost D k
-    rw [pushTypes_length] at hk
-    rw [pushTypes_append, pushTypes_append, hk]
-  | .load t a k => by
-    unfold shiftTFlat
-    rw [wfCheck_load_eq, wfCheck_load_eq, checkArg_shiftArgAbove]
-    have hk := wfCheck_shiftTFlat (t :: GPre) GNew GPost D k
-    rw [List.cons_append, List.cons_append] at hk
-    exact congrArg _ hk
-  | .store v a k => by
-    unfold shiftTFlat
-    rw [wfCheck_store_eq, wfCheck_store_eq, checkArg_shiftArgAbove, checkArg_shiftArgAbove,
-      wfCheck_shiftTFlat GPre GNew GPost D k]
-  | .call f bs args k => by
-    unfold shiftTFlat
-    rw [wfCheck_call_eq, wfCheck_call_eq, checkArgs_shiftTupAbove]
-    have hk := wfCheck_shiftTFlat (pushTypes bs GPre) GNew GPost D k
-    rw [pushTypes_length] at hk
-    rw [pushTypes_append, pushTypes_append, hk]
-  | .jnz c t e => by
-    unfold shiftTFlat
-    rw [wfCheck_jnz_eq, wfCheck_jnz_eq, checkArg_shiftArgAbove,
-      wfCheck_shiftTFlat GPre GNew GPost D t, wfCheck_shiftTFlat GPre GNew GPost D e]
-  | .jump j args => by
-    unfold shiftTFlat; rw [wfCheck_jump_eq, wfCheck_jump_eq, checkArgs_shiftTupAbove]
-  | .ret vs => by
-    unfold shiftTFlat; rw [wfCheck_ret_eq, wfCheck_ret_eq, checkArgs_shiftTupAbove]
-  | .exit f args => by
-    unfold shiftTFlat; rw [wfCheck_exit_eq, wfCheck_exit_eq, checkArgs_shiftTupAbove]
-  | .hlt => by unfold shiftTFlat; rfl
-  | .group (sig := sig) bs k => by
-    unfold shiftTFlat
-    rw [wfCheck_group_eq, wfCheck_group_eq,
-      wfCheck_shiftTBlocks GPre GNew GPost (pushTypes sig D) bs,
-      wfCheck_shiftTFlat GPre GNew GPost (pushTypes sig D) k]
-
-public theorem wfCheck_shiftTBlocks {rs : List Ty} (GPre GNew GPost : List Ty)
-    (D : List (List Ty)) :
-    {sig : List (List Ty)} → (bs : TBlocks rs sig) →
-    (shiftTBlocks GPre.length GNew.length bs).wfCheck (GPre ++ (GNew ++ GPost)) D =
-      bs.wfCheck (GPre ++ GPost) D
-  | _, .nil => by unfold shiftTBlocks; rfl
-  | _, .cons (ts := ts) b bs => by
-    unfold shiftTBlocks
-    rw [wfCheckB_cons_eq, wfCheckB_cons_eq]
-    have hb := wfCheck_shiftTFlat (pushTypes ts GPre) GNew GPost D b
-    have hbs := wfCheck_shiftTBlocks GPre GNew GPost D bs
-    rw [pushTypes_length] at hb
-    rw [pushTypes_append, pushTypes_append, hb, hbs]
-end
-
-mutual
-public theorem denote_shiftTFlat (V : Ty → Type) (L : List Ty → Type) {rs : List Ty} :
-    (tf : TFlat rs) → (vsPre vsNew vsPost : List ((t : Ty) × V t)) →
-    (ls : List ((ts : List Ty) × L ts)) →
-    denote V L (shiftTFlat vsPre.length vsNew.length tf) (vsPre ++ (vsNew ++ vsPost)) ls =
-      denote V L tf (vsPre ++ vsPost) ls
-  | .let_ (ts := ts) ⟨code, args⟩ k, vsPre, vsNew, vsPost, ls => by
-    unfold shiftTFlat
-    rw [denote_let_eq, denote_let_eq, denoteArgs_shiftTupAbove]
-    cases denoteArgs (vsPre ++ vsPost) args with
-    | none => rfl
-    | some args' =>
-      dsimp only
-      congr 1; funext res
-      have hk := denote_shiftTFlat V L k (pushTup res vsPre) vsNew vsPost ls
-      rw [pushTup_length] at hk
-      rw [pushTup_append, pushTup_append]
-      exact hk
-  | .load t a k, vsPre, vsNew, vsPost, ls => by
-    unfold shiftTFlat
-    rw [denote_load_eq, denote_load_eq, denoteArg_shiftArgAbove]
-    cases denoteArg (vsPre ++ vsPost) a with
-    | none => rfl
-    | some a' =>
-      dsimp only
-      congr 1; funext v
-      have hk := denote_shiftTFlat V L k (⟨t, v⟩ :: vsPre) vsNew vsPost ls
-      rw [List.cons_append, List.cons_append] at hk
-      exact hk
-  | .store v a k, vsPre, vsNew, vsPost, ls => by
-    unfold shiftTFlat
-    rw [denote_store_eq, denote_store_eq, denoteArg_shiftArgAbove, denoteArg_shiftArgAbove,
-      denote_shiftTFlat V L k vsPre vsNew vsPost ls]
-  | .call f bs args k, vsPre, vsNew, vsPost, ls => by
-    unfold shiftTFlat
-    rw [denote_call_eq, denote_call_eq, denoteArgs_shiftTupAbove]
-    cases denoteArgs (vsPre ++ vsPost) args with
-    | none => rfl
-    | some args' =>
-      dsimp only
-      congr 1; funext res
-      have hk := denote_shiftTFlat V L k (pushTup res vsPre) vsNew vsPost ls
-      rw [pushTup_length] at hk
-      rw [pushTup_append, pushTup_append]
-      exact hk
-  | .jnz c t e, vsPre, vsNew, vsPost, ls => by
-    unfold shiftTFlat
-    rw [denote_jnz_eq, denote_jnz_eq, denoteArg_shiftArgAbove,
-      denote_shiftTFlat V L t vsPre vsNew vsPost ls,
-      denote_shiftTFlat V L e vsPre vsNew vsPost ls]
-  | .jump j args, vsPre, vsNew, vsPost, ls => by
-    unfold shiftTFlat; rw [denote_jump_eq, denote_jump_eq, denoteArgs_shiftTupAbove]
-  | .ret vs, vsPre, vsNew, vsPost, ls => by
-    unfold shiftTFlat; rw [denote_ret_eq, denote_ret_eq, denoteArgs_shiftTupAbove]
-  | .exit f args, vsPre, vsNew, vsPost, ls => by
-    unfold shiftTFlat; rw [denote_exit_eq, denote_exit_eq, denoteArgs_shiftTupAbove]
-  | .hlt, _, _, _, _ => by unfold shiftTFlat; rfl
-  | .group (sig := sig) bs k, vsPre, vsNew, vsPost, ls => by
-    unfold shiftTFlat
-    rw [denote_group_eq, denote_group_eq]
-    congr 1
-    · funext Js; exact denoteB_shiftTBlocks V L bs vsPre vsNew vsPost (pushTup Js ls)
-    · funext Js; exact denote_shiftTFlat V L k vsPre vsNew vsPost (pushTup Js ls)
-
-public theorem denoteB_shiftTBlocks (V : Ty → Type) (L : List Ty → Type) {rs : List Ty} :
-    {sig : List (List Ty)} → (bs : TBlocks rs sig) →
-    (vsPre vsNew vsPost : List ((t : Ty) × V t)) → (ls : List ((ts : List Ty) × L ts)) →
-    denoteB V L (shiftTBlocks vsPre.length vsNew.length bs) (vsPre ++ (vsNew ++ vsPost)) ls =
-      denoteB V L bs (vsPre ++ vsPost) ls
-  | _, .nil, _, _, _, _ => by unfold shiftTBlocks; rfl
-  | _, .cons (ts := ts) b bs, vsPre, vsNew, vsPost, ls => by
-    unfold shiftTBlocks
-    rw [denoteB_cons_eq, denoteB_cons_eq]
-    congr 1
-    · funext xs
-      have hb := denote_shiftTFlat V L b (pushTup xs vsPre) vsNew vsPost ls
-      rw [pushTup_length] at hb
-      rw [pushTup_append, pushTup_append]
-      exact hb
-    · exact denoteB_shiftTBlocks V L bs vsPre vsNew vsPost ls
-end
 
 /-! ## `letBindTup` lemmas -/
 
@@ -1085,15 +677,13 @@ private theorem union_assoc (m₁ m₂ m₃ : Mem 64) :
     (m₁.union m₂).union m₃ = m₁.union (m₂.union m₃) := by
   apply Std.ExtHashMap.ext_getElem?
   intro k
-  simp only [Std.ExtHashMap.union_eq, Std.ExtHashMap.getElem?_union]
-  cases m₁[k]? <;> cases m₂[k]? <;> simp
+  open scoped MemGrind in grind
 
 public theorem storeBytes_nil (m : Mem 64) (a : BitVec 64) :
     m.storeBytes a [] = m := by
   apply Std.ExtHashMap.ext_getElem?
   intro k
-  simp [mem_storeBytes_def, list_At_nil_getElem?, Std.ExtHashMap.union_eq,
-    Std.ExtHashMap.getElem?_union]
+  open scoped MemGrind in grind [mem_storeBytes_def, list_At_nil_getElem?]
 
 public theorem storeBytes_append (m : Mem 64) (a : BitVec 64) (bs1 bs2 : List UInt8)
     (hlen : bs1.length + bs2.length ≤ 2 ^ 64) :
@@ -1152,16 +742,9 @@ public theorem storeOk_iff_forall_mem (m : Mem 64) (t : Ty) (a : BitVec 64) :
 private theorem get?_storeBytes_isSome_of_all_mem (m : Mem 64) (a : BitVec 64) (bs : List UInt8)
     (hmem : ∀ j < bs.length, (m.get? (a + BitVec.ofNat 64 j)).isSome = true) (k : BitVec 64) :
     ((m.storeBytes a bs).get? k).isSome = (m.get? k).isSome := by
-  simp only [mem_storeBytes_def, Std.ExtHashMap.get?_eq_getElem?, Std.ExtHashMap.union_eq,
-    Std.ExtHashMap.getElem?_union]
-  by_cases hkb : k ∈ bs.At a
-  · obtain ⟨j, hj, rfl⟩ := (mem_At_iff bs a k).1 hkb
-    have hm := hmem j hj
-    rw [Std.ExtHashMap.get?_eq_getElem?] at hm
-    cases hk1 : m[a + BitVec.ofNat 64 j]? with
-    | none => simp [hk1] at hm
-    | some v => simp
-  · rw [Std.ExtHashMap.getElem?_eq_none hkb, Option.none_or]
+  open scoped MemGrind in
+  grind [mem_storeBytes_def, mem_At_iff, Std.ExtHashMap.getElem?_eq_none,
+    Std.ExtHashMap.mem_iff_isSome_getElem?]
 
 public theorem storeOk_storeBytes_iff (m : Mem 64) (a : BitVec 64) (bs : List UInt8)
     (hmem : ∀ j < bs.length, (m.get? (a + BitVec.ofNat 64 j)).isSome = true)
@@ -1844,6 +1427,186 @@ public theorem wideBody_withBase_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
     dsimp only [lookupL, listGet?]; exact castListTy_self [i64] JWide
   exact mkStoreChain_wp hunroll (by omega) hPtr0 hISucc hL0 hOk hPost
 
+public theorem wfCheck_stripJnzFalse {rs : List Ty} :
+    (tf : TFlat rs) → (G : List Ty) → (D : List (List Ty)) →
+    tf.wfCheck G D = true → (stripJnzFalse tf).wfCheck G D = true
+  | .let_ _ k, G, D, h => by
+    dsimp only [stripJnzFalse]; rw [wfCheck_let_eq, Bool.and_eq_true] at h ⊢
+    exact ⟨h.1, wfCheck_stripJnzFalse k _ D h.2⟩
+  | .jnz _ _ _, G, D, h => by
+    dsimp only [stripJnzFalse]; rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at h
+    exact h.2
+  | .load _ _ _, _, _, h | .store _ _ _, _, _, h | .call _ _ _ _, _, _, h
+  | .jump _ _, _, _, h | .ret _, _, _, h | .exit _ _, _, _, h
+  | .hlt, _, _, h | .group _ _, _, _, h => h
+
+private theorem zpJumps_group {l : Nat} {rs : List Ty} {sig : List (List Ty)}
+    (bs : TBlocks rs sig) (k : TFlat rs) :
+    zpJumps l (.group bs k) = zpJumpsB (l + sig.length) bs + zpJumps (l + sig.length) k := rfl
+
+private theorem zpJumpsB_cons {l : Nat} {rs : List Ty} {ts : List Ty} {sig : List (List Ty)}
+    (b : TFlat rs) (bs : TBlocks rs sig) :
+    zpJumpsB l (.cons (ts := ts) b bs) = zpJumps l b + zpJumpsB l bs := rfl
+
+mutual
+public theorem wfCheck_unshiftLabelsTFlat {rs : List Ty} (G : List Ty) (ts0 : List Ty)
+    (DPre DPost : List (List Ty)) : (tf : TFlat rs) →
+    zpJumps DPre.length tf = 0 →
+    (unshiftLabelsTFlat DPre.length tf).wfCheck G (DPre ++ DPost) =
+      tf.wfCheck G (DPre ++ ts0 :: DPost)
+  | .let_ _ k, hz => by
+    unfold unshiftLabelsTFlat; rw [wfCheck_let_eq, wfCheck_let_eq]
+    exact congrArg _ (wfCheck_unshiftLabelsTFlat _ ts0 DPre DPost k hz)
+  | .load _ _ k, hz => by
+    unfold unshiftLabelsTFlat; rw [wfCheck_load_eq, wfCheck_load_eq]
+    exact congrArg _ (wfCheck_unshiftLabelsTFlat _ ts0 DPre DPost k hz)
+  | .store _ _ k, hz => by
+    unfold unshiftLabelsTFlat; rw [wfCheck_store_eq, wfCheck_store_eq]
+    exact congrArg _ (wfCheck_unshiftLabelsTFlat _ ts0 DPre DPost k hz)
+  | .call _ _ _ k, hz => by
+    unfold unshiftLabelsTFlat; rw [wfCheck_call_eq, wfCheck_call_eq]
+    exact congrArg _ (wfCheck_unshiftLabelsTFlat _ ts0 DPre DPost k hz)
+  | .jnz _ t e, hz => by
+    unfold unshiftLabelsTFlat; rw [wfCheck_jnz_eq, wfCheck_jnz_eq]
+    have hzt : zpJumps DPre.length t = 0 := by dsimp only [zpJumps] at hz; omega
+    have hze : zpJumps DPre.length e = 0 := by dsimp only [zpJumps] at hz; omega
+    rw [wfCheck_unshiftLabelsTFlat G ts0 DPre DPost t hzt,
+      wfCheck_unshiftLabelsTFlat G ts0 DPre DPost e hze]
+  | .jump j _, hz => by
+    have hjNe : j ≠ DPre.length := by
+      dsimp only [zpJumps] at hz
+      intro hEq; simp [hEq] at hz
+    unfold unshiftLabelsTFlat
+    by_cases hj : DPre.length < j
+    · simp only [gt_iff_lt, hj, ↓reduceIte, wfCheck_jump_eq]
+      have hGe := listGet?_append_mid_ge DPre [ts0] DPost (j - 1) (by omega)
+      rw [show (j - 1) + [ts0].length = j by simp; omega, List.singleton_append] at hGe
+      rw [hGe]
+    · have hlt : j < DPre.length := by omega
+      simp only [gt_iff_lt, hj, ↓reduceIte, wfCheck_jump_eq]
+      have hLt := listGet?_append_mid_lt DPre [ts0] DPost j hlt
+      rw [List.singleton_append] at hLt
+      rw [hLt]
+  | .ret _, _ | .exit _ _, _ | .hlt, _ => by unfold unshiftLabelsTFlat; rfl
+  | .group (sig := sig) bs k, hz => by
+    unfold unshiftLabelsTFlat; rw [wfCheck_group_eq, wfCheck_group_eq]
+    have hzb : zpJumpsB (DPre.length + sig.length) bs = 0 := by
+      rw [zpJumps_group] at hz; omega
+    have hzk : zpJumps (DPre.length + sig.length) k = 0 := by
+      rw [zpJumps_group] at hz; omega
+    have hb := wfCheckB_unshiftLabelsTBlocks G ts0 (pushTypes sig DPre) DPost bs
+      (by rw [pushTypes_length]; exact hzb)
+    have hk := wfCheck_unshiftLabelsTFlat G ts0 (pushTypes sig DPre) DPost k
+      (by rw [pushTypes_length]; exact hzk)
+    rw [pushTypes_length] at hb hk
+    rw [pushTypes_append, pushTypes_append, hb, hk]
+
+public theorem wfCheckB_unshiftLabelsTBlocks {rs : List Ty} (G : List Ty) (ts0 : List Ty)
+    (DPre DPost : List (List Ty)) :
+    {sig : List (List Ty)} → (bs : TBlocks rs sig) →
+    zpJumpsB DPre.length bs = 0 →
+    (unshiftLabelsTBlocks DPre.length bs).wfCheck G (DPre ++ DPost) =
+      bs.wfCheck G (DPre ++ ts0 :: DPost)
+  | _, .nil, _ => by unfold unshiftLabelsTBlocks; rfl
+  | _, .cons b bs, hz => by
+    unfold unshiftLabelsTBlocks
+    have hzb : zpJumps DPre.length b = 0 := by rw [zpJumpsB_cons] at hz; omega
+    have hzbs : zpJumpsB DPre.length bs = 0 := by rw [zpJumpsB_cons] at hz; omega
+    rw [wfCheckB_cons_eq, wfCheckB_cons_eq,
+      wfCheck_unshiftLabelsTFlat _ ts0 DPre DPost b hzb,
+      wfCheckB_unshiftLabelsTBlocks G ts0 DPre DPost bs hzbs]
+end
+
+mutual
+public theorem denote_unshiftLabelsTFlat (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
+    {ts0 : List Ty} (J0 : L ts0) :
+    (tf : TFlat rs) → (vs : List ((t : Ty) × V t)) →
+    (lsPre lsPost : List ((ts : List Ty) × L ts)) →
+    zpJumps lsPre.length tf = 0 →
+    denote V L (unshiftLabelsTFlat lsPre.length tf) vs (lsPre ++ lsPost) =
+      denote V L tf vs (lsPre ++ ⟨ts0, J0⟩ :: lsPost)
+  | .let_ op k, vs, lsPre, lsPost, hz => by
+    unfold unshiftLabelsTFlat; rw [denote_let_eq, denote_let_eq]
+    cases denoteArgs vs op.args with
+    | none => rfl
+    | some _ =>
+      dsimp only; congr 1; funext res
+      exact denote_unshiftLabelsTFlat V L J0 k (pushTup res vs) lsPre lsPost hz
+  | .load t a k, vs, lsPre, lsPost, hz => by
+    unfold unshiftLabelsTFlat; rw [denote_load_eq, denote_load_eq]
+    cases denoteArg vs a with
+    | none => rfl
+    | some _ =>
+      dsimp only; congr 1; funext v
+      exact denote_unshiftLabelsTFlat V L J0 k (⟨t, v⟩ :: vs) lsPre lsPost hz
+  | .store v a k, vs, lsPre, lsPost, hz => by
+    unfold unshiftLabelsTFlat; rw [denote_store_eq, denote_store_eq,
+      denote_unshiftLabelsTFlat V L J0 k vs lsPre lsPost hz]
+  | .call f bs args k, vs, lsPre, lsPost, hz => by
+    unfold unshiftLabelsTFlat; rw [denote_call_eq, denote_call_eq]
+    cases denoteArgs vs args with
+    | none => rfl
+    | some _ =>
+      dsimp only; congr 1; funext res
+      exact denote_unshiftLabelsTFlat V L J0 k (pushTup res vs) lsPre lsPost hz
+  | .jnz c t e, vs, lsPre, lsPost, hz => by
+    unfold unshiftLabelsTFlat; rw [denote_jnz_eq, denote_jnz_eq]
+    have hzt : zpJumps lsPre.length t = 0 := by dsimp only [zpJumps] at hz; omega
+    have hze : zpJumps lsPre.length e = 0 := by dsimp only [zpJumps] at hz; omega
+    rw [denote_unshiftLabelsTFlat V L J0 t vs lsPre lsPost hzt,
+      denote_unshiftLabelsTFlat V L J0 e vs lsPre lsPost hze]
+  | .jump (ts := ts) j args, vs, lsPre, lsPost, hz => by
+    have hjNe : j ≠ lsPre.length := by
+      dsimp only [zpJumps] at hz
+      intro hEq; simp [hEq] at hz
+    unfold unshiftLabelsTFlat
+    by_cases hj : lsPre.length < j
+    · simp only [gt_iff_lt, hj, ↓reduceIte, denote_jump_eq]
+      have hGe := lookupL_append_mid_ge lsPre [⟨ts0, J0⟩] lsPost ts (i := j - 1) (by omega)
+      rw [show (j - 1) + ([⟨ts0, J0⟩] : List ((ts : List Ty) × L ts)).length = j by simp; omega,
+        List.singleton_append] at hGe
+      rw [hGe]
+    · have hlt : j < lsPre.length := by omega
+      simp only [gt_iff_lt, hj, ↓reduceIte, denote_jump_eq]
+      have hLt := lookupL_append_mid_lt lsPre [⟨ts0, J0⟩] lsPost ts hlt
+      rw [List.singleton_append] at hLt
+      rw [hLt]
+  | .ret _, _, _, _, _ | .exit _ _, _, _, _, _ | .hlt, _, _, _, _ => by
+    unfold unshiftLabelsTFlat; rfl
+  | .group (sig := sig) bs k, vs, lsPre, lsPost, hz => by
+    unfold unshiftLabelsTFlat; rw [denote_group_eq, denote_group_eq]
+    have hzb : zpJumpsB (lsPre.length + sig.length) bs = 0 := by
+      rw [zpJumps_group] at hz; omega
+    have hzk : zpJumps (lsPre.length + sig.length) k = 0 := by
+      rw [zpJumps_group] at hz; omega
+    congr 1
+    · funext Js
+      have hb := denoteB_unshiftLabelsTBlocks V L J0 bs vs (pushTup Js lsPre) lsPost
+        (by rw [pushTup_length]; exact hzb)
+      rw [pushTup_length] at hb
+      rw [pushTup_append, pushTup_append]; exact hb
+    · funext Js
+      have hk := denote_unshiftLabelsTFlat V L J0 k vs (pushTup Js lsPre) lsPost
+        (by rw [pushTup_length]; exact hzk)
+      rw [pushTup_length] at hk
+      rw [pushTup_append, pushTup_append]; exact hk
+
+public theorem denoteB_unshiftLabelsTBlocks (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
+    {ts0 : List Ty} (J0 : L ts0) :
+    {sig : List (List Ty)} → (bs : TBlocks rs sig) → (vs : List ((t : Ty) × V t)) →
+    (lsPre lsPost : List ((ts : List Ty) × L ts)) →
+    zpJumpsB lsPre.length bs = 0 →
+    denoteB V L (unshiftLabelsTBlocks lsPre.length bs) vs (lsPre ++ lsPost) =
+      denoteB V L bs vs (lsPre ++ ⟨ts0, J0⟩ :: lsPost)
+  | _, .nil, _, _, _, _ => by unfold unshiftLabelsTBlocks; rfl
+  | _, .cons b bs, vs, lsPre, lsPost, hz => by
+    unfold unshiftLabelsTBlocks; rw [denoteB_cons_eq, denoteB_cons_eq]
+    have hzb : zpJumps lsPre.length b = 0 := by rw [zpJumpsB_cons] at hz; omega
+    have hzbs : zpJumpsB lsPre.length bs = 0 := by rw [zpJumpsB_cons] at hz; omega
+    congr 1
+    · funext xs; exact denote_unshiftLabelsTFlat V L J0 b (pushTup xs vs) lsPre lsPost hzb
+    · exact denoteB_unshiftLabelsTBlocks V L J0 bs vs lsPre lsPost hzbs
+end
 
 end ZeroPeel
 

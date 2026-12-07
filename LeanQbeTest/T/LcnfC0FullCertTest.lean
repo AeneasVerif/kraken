@@ -3,7 +3,6 @@ module
 import LeanQbe.T.Amd64.LcnfC0FullCertX64
 import LeanQbe.T.Amd64.TargLemmas
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Bedrock2.Phoas
 import LeanQbeTest.T.Common.AxiomAudit
 import LeanQbeTest.T.LcnfC0SlabX64Common
 meta import Lean
@@ -33,6 +32,8 @@ namespace LeanQbeTest.T.LcnfC0FullCertTest
 
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.Amd64 Kraken
+open LeanQbe.T.LeanLCNF.Runtime.Spec Runtime.Spec.Rt Runtime.Spec.BigNum
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings Runtime.Proofs.Full Runtime.Proofs.Lib
 open LeanQbeTest.T.Common.AxiomAudit LeanQbeTest.T.LcnfC0SlabX64Common
 
 /-! ## 1. Architecture Isolation & Metadata Guards -/

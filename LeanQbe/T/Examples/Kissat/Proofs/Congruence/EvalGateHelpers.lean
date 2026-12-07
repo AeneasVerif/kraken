@@ -18,12 +18,10 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.GateTheory
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.EvalGateAst
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 
 /-!
 # Congruence Gate Re-Evaluation Helpers (`Proofs.Congruence.EvalGateHelpers`)
@@ -46,7 +44,7 @@ open Std.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open scoped LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -938,7 +936,7 @@ public theorem ev_unit_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hUnit
+      refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hUnit
       refine ⟨F0, F_cur, h, vs, _,
         arrLensOk_mono congUnitFoldArrs_sub_evalGate hok.1.arr_lens, hok.1.core, hok.1.repr_inv,
         Or.inr ⟨hok.1.hdr.cur_vars ▸ hlit, hent⟩, hm_sub, ?_⟩
@@ -993,7 +991,7 @@ public theorem ev_equiv_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hEquiv
+      refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hEquiv
       refine ⟨F0, F_cur, h, vs, g_len, ht_off, ht_sz, _,
         arrLensOk_mono congEvalEquivArrs_sub_evalGate hok.1.arr_lens, hok.1.core, hok.1.repr_inv,
         hok.1.hdr.cur_vars ▸ ha, hok.1.hdr.cur_vars ▸ hb, heqv,
@@ -1049,7 +1047,7 @@ public theorem ev_ht_remove_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hHtRemove
+      refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hHtRemove
       refine ⟨h, vs, _, hmv, hsc, arrLensOk_mono congHtRemoveArrs_sub_evalGate hok.1.arr_lens,
         har_mv, ht_pos, ht_cap, hm_sub, ?_⟩
       intro scr' m' hlen' hfr hslots hm'
@@ -1146,7 +1144,7 @@ public theorem ev_add_bin_step_wp (Γ : Env)
         (by simpa only [arrAtom] using hm_tl)
       clear hm_tl
       have hm_ab := ev_carve_heap addBinArrs_sub_evalGate addBinArrs_nodup hm_p0
-      c0_hcall hAddBin
+      refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hAddBin
       refine ⟨F0, F_cur, h, vs, _, cg_addBinOk_of_core hok.1.core.bounds
         (arrLensOk_mono addBinArrs_sub_evalGate hok.1.arr_lens) hok.1.core.witness
         hok.1.core.cur_level_zero,
@@ -1184,7 +1182,7 @@ public theorem ev_add_bin_step_wp (Γ : Env)
                 evCoreOk_oom_antsz hok_ab, hm_oom⟩
             · intro Jg2 hJg2
               have hm_dp := ev_carve_heap densePropArrs_sub_evalGate densePropArrs_nodup hm_m
-              c0_hcall hDenseProp
+              refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hDenseProp
               refine ⟨h_ab, F0, F_cur, vs_m, _, hok_ab.1.core.bounds,
                 arrLensOk_mono densePropArrs_sub_evalGate hok_ab.1.arr_lens,
                 hok_ab.1.core.witness.toLevel0 hok_ab.1.core.cur_level_zero,
@@ -1267,7 +1265,7 @@ public theorem ev_add_bin_step_void_wp (Γ : Env)
         (by simpa only [arrAtom] using hm_tl)
       clear hm_tl
       have hm_ab := ev_carve_heap addBinArrs_sub_evalGate addBinArrs_nodup hm_p0
-      c0_hcall hAddBin
+      refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hAddBin
       refine ⟨F0, F_cur, h, vs, _, cg_addBinOk_of_core hok.1.core.bounds
         (arrLensOk_mono addBinArrs_sub_evalGate hok.1.arr_lens) hok.1.core.witness
         hok.1.core.cur_level_zero,
@@ -1302,7 +1300,7 @@ public theorem ev_add_bin_step_void_wp (Γ : Env)
                 framecalc using hm'
               exact hJg1 () m' ⟨_, vs_m, htmp_m, evCoreOk_oom_antsz hok_ab, hm_oom⟩
             · have hm_dp := ev_carve_heap densePropArrs_sub_evalGate densePropArrs_nodup hm_m
-              c0_hcall hDenseProp
+              refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hDenseProp
               refine ⟨h_ab, F0, F_cur, vs_m, _, hok_ab.1.core.bounds,
                 arrLensOk_mono densePropArrs_sub_evalGate hok_ab.1.arr_lens,
                 hok_ab.1.core.witness.toLevel0 hok_ab.1.core.cur_level_zero,
@@ -1477,5 +1475,50 @@ public theorem ev_finish_wp (Γ : Env)
               · sym =>
                   fsteps_nogrp
                   ftactic => exact ⟨h, vs, hok, hm⟩
+
+public theorem ev_subst_else_if_wp (Γ : Env) {m : Mem 64} {r mode dst : BitVec 32}
+    {J : Cont [i32]} {Q : Post [i64]} {X : XPost}
+    (hJ : J ((if r = mode then dst else if r = mode ^^^ 1#32 then dst ^^^ 1#32 else r), ()) m) :
+    wp Γ Q X (evSubstElseIfExpr r mode dst J) m := by
+  unfold evSubstElseIfExpr
+  sym =>
+    fsteps_nogrp
+    · ftactic => rwa [ite_eq_left hc] at hJ
+    · ftactic =>
+        have hne1 : r ≠ mode := hc
+        refine wp_join_group (ts := [i32])
+          (fun (x, ()) mj => mj = m ∧ x = if r = mode ^^^ 1#32 then dst ^^^ 1#32 else r)
+          (fun _ ⟨x, _⟩ mj ⟨rfl, hx⟩ => by
+            rw [Blocks.get_here]; subst hx; dsimp only [wp, vals]
+            rwa [ite_eq_right hne1] at hJ) ?_
+        intro J1 hJ1
+        sym =>
+          fsteps_nogrp
+          · ftactic =>
+              have hc' : r = mode ^^^ 1#32 := hc
+              exact ⟨rfl, by rw [ite_eq_left hc']; rfl⟩
+          · ftactic =>
+              have hc' : r ≠ mode ^^^ 1#32 := hc
+              exact ⟨rfl, by rw [ite_eq_right hc']⟩
+
+public theorem ev_subst_is_simp_wp (Γ : Env) {m : Mem 64} {is_simp : Bool}
+    {r mode dst : BitVec 32} {J : Cont [i32]} {Q : Post [i64]} {X : XPost}
+    (hJ : J ((if is_simp = false ∧ r = mode then dst
+              else if is_simp = false ∧ r = mode ^^^ 1#32 then dst ^^^ 1#32 else r), ()) m) :
+    wp Γ Q X (evSubstIsSimpExpr is_simp r mode dst J) m := by
+  unfold evSubstIsSimpExpr
+  cases is_simp
+  · sym =>
+      fsteps_nogrp
+      ftactic =>
+        refine wp_join_group (ts := [i32])
+          (fun (x, ()) mj => mj = m ∧
+            x = if r = mode then dst else if r = mode ^^^ 1#32 then dst ^^^ 1#32 else r)
+          (fun _ ⟨x, _⟩ mj ⟨rfl, hx⟩ => by
+            rw [Blocks.get_here]; subst hx; dsimp only [wp, vals]; simpa using hJ) ?_
+        intro J1 hJ1
+        exact ev_subst_else_if_wp Γ (hJ1 _ m ⟨rfl, rfl⟩)
+  · sym =>
+      fsteps_nogrp
 
 end LeanQbe.T.Examples.Kissat.Proofs.Congruence

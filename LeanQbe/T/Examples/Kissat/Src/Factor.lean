@@ -27,7 +27,7 @@ Mirrors upstream `kissat/src/factor.c` (`15` live functions, DAG level `L5`):
 - `kissat_factor_try_literal` (R4: `kissat_factor_try_literal`)
 - `kissat_factor_update_literal` (R4: `kissat_factor_update_literal`)
 - `kissat_factor` (R4: `kissat_factor`)
-- `kissat_has_factor_candidates`-/
+-/
 
 set_option autoImplicit false
 
@@ -269,6 +269,7 @@ u32 kissat_factor_scan_candidates(FullHdr *h, u32 row_off, u32 cur_qn, u64 init_
   u32 *cnt = (u32 *)h->wsort; u32 *cntd = (u32 *)h->work_stk1;
   u32 *fl = (u32 *)h->flags; u32 *ql = (u32 *)h->work_stk2;
   u32 *deg = (u32 *)h->repr;
+  u64 max_lits = h->max_vars << 1ULL;
   u32 nql = 0u; u32 ncntd = 0u; u32 qi = 0u;
   u64 ticks = 1ULL + kissat_factor_clause_lines((u64)cur_qn);
   while (qi < cur_qn) {
@@ -290,7 +291,7 @@ u32 kissat_factor_scan_candidates(FullHdr *h, u32 row_off, u32 cur_qn, u64 init_
           if ((u64)cand <= init_lits && (lm[cand] & (u8)1) == (u8)0 &&
               (fl[cand >> 1] & FL_ACTIVE) != 0u) {
             if (cnt[cand] == 0u) {
-              if ((u64)ncntd < (h->max_vars << 1)) { cntd[ncntd] = cand; ncntd = ncntd + 1u; }
+              if ((u64)ncntd < max_lits) { cntd[ncntd] = cand; ncntd = ncntd + 1u; }
             }
             if (cnt[cand] < 0xFFFFFFFFu) { cnt[cand] = cnt[cand] + 1u; }
           }
@@ -349,7 +350,7 @@ u32 kissat_factor_scan_candidates(FullHdr *h, u32 row_off, u32 cur_qn, u64 init_
               nql = (u32)(mxv + 1ULL);
             }
             if (cnt[cand] == 0u) {
-              if ((u64)ncntd < (h->max_vars << 1)) { cntd[ncntd] = cand; ncntd = ncntd + 1u; }
+              if ((u64)ncntd < max_lits) { cntd[ncntd] = cand; ncntd = ncntd + 1u; }
             }
             if (cnt[cand] < 0xFFFFFFFFu) { cnt[cand] = cnt[cand] + 1u; }
           }
@@ -773,8 +774,8 @@ bool kissat_factor_commit(FullHdr *h, u32 best_k) {
         u32 q = cs & PW_LIT_MASK;
         kissat_factor_unwatch_large(h, fs, q | PW_BIN_FLAG);
         kissat_factor_unwatch_large(h, q, fs | PW_BIN_FLAG);
-        fl[fs >> 1] = fl[fs >> 1] | FL_ELIM_C | (((fs & 1u) != 0u) ? 64u : 32u);
-        fl[q >> 1] = fl[q >> 1] | FL_ELIM_C | (((q & 1u) != 0u) ? 64u : 32u);
+        fl[fs >> 1] = fl[fs >> 1] | FL_ELIM_C;
+        fl[q >> 1] = fl[q >> 1] | FL_ELIM_C;
         if (h->num_binary > 0ULL) { h->num_binary = h->num_binary - 1ULL; }
       } else {
         u32 csz = ar[(u64)cs + 2ULL]; u32 k = 0u;
@@ -1088,19 +1089,6 @@ u64 kissat_factor(FullHdr *h, u64 budget) {
   return 1ULL;
 }
 
-bool kissat_has_factor_candidates(FullHdr *h) {
-  u64 cv = h->cur_vars;
-  u32 *fl = (u32 *)h->flags;
-  i8 *vals = (i8 *)h->values;
-  u64 v = 0ULL;
-  while (v < cv) {
-    if ((fl[v] & 1u) != 0u && vals[v << 1] == (i8)0 && (fl[v] & (32u | 64u)) != 0u) {
-      return true;
-    }
-    v = v + 1ULL;
-  }
-  return false;
-}
 "
 
 end

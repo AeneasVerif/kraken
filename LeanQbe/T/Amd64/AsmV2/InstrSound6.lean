@@ -1,5 +1,8 @@
 module
 
+public import LeanQbe.T.Amd64.AsmV2.InstrSound2
+public import LeanQbe.T.Amd64.AsmV2.InstrSound3
+public import LeanQbe.T.Amd64.AsmV2.InstrSound4
 public import LeanQbe.T.Amd64.AsmV2.InstrSound5
 
 /-!
@@ -7,8 +10,9 @@ public import LeanQbe.T.Amd64.AsmV2.InstrSound5
 
 Zero `bv_decide`, zero `native_decide`, zero `sorry`. Proves:
 1. `encodeNonBranchPacket_len_eq`: packet length invariance wrt RIP oracle.
-2. `resolveBranchPacket_sound` and `encodeCallRel32_sound`.
-3. `encodeDirectiveAt_instr_sound`: instruction-level directive soundness.
+2. `encodeNonBranchPacket_sound`: unified non-branch `XedKrakenDecodeRel` soundness.
+3. `resolveBranchPacket_sound` and `encodeCallRel32_sound`.
+4. `encodeDirectiveAt_instr_sound`: instruction-level directive soundness.
 -/
 
 set_option autoImplicit false
@@ -46,7 +50,29 @@ theorem encodeNonBranchPacket_len_eq
     (h2 : encodeNonBranchPacket rr2 ins = .ok p2) :
     (encodePacket p1).length = (encodePacket p2).length := by
   cases ins with
-  | avx _ _ _ => simp [encodeNonBranchPacket] at h1
+  | avx az aw op =>
+    cases az with
+    | W8 | W16 | W32 => simp [encodeNonBranchPacket] at h1
+    | W64 =>
+      cases aw with
+      | W256 | W512 => simp [encodeNonBranchPacket] at h1
+      | W128 =>
+        cases op with
+        | movups d s =>
+          unfold encodeNonBranchPacket encodeMovups at h1 h2
+          match d, s with
+          | .avx (.xmm rd), .avx (.xmm rs) =>
+            cases hd : xmmToReg64? rd <;> simp [hd] at h1 h2
+            cases hs : xmmToReg64? rs <;> simp [hs] at h1 h2
+            subst h1; subst h2; rfl
+          | .avx (.xmm rd), .mem a =>
+            cases hd : xmmToReg64? rd <;> simp [hd] at h1 h2
+            exact withRipEst_ok_len_invariant (movups_mem_body_len_eq false _ a) h1 h2
+          | .mem a, .avx (.xmm rs) =>
+            cases hs : xmmToReg64? rs <;> simp [hs] at h1 h2
+            exact withRipEst_ok_len_invariant (movups_mem_body_len_eq true _ a) h1 h2
+          | .mem _, .mem _ => cases h1
+        | _ => simp [encodeNonBranchPacket] at h1
   | regular aw w op =>
     cases aw with
     | W8 | W16 | W32 => simp [encodeNonBranchPacket] at h1
@@ -258,21 +284,12 @@ private theorem int64_pc_add_delta {m : Nat} (baseAddr : Int64) (curPc len tpc :
       baseAddr + Int64.ofNat tpc := by
   have hbv_eq : ((baseAddr + Int64.ofNat curPc) + Int64.ofNat len +
       Int64.ofBitVec (bv.signExtend 64)).toBitVec = (baseAddr + Int64.ofNat tpc).toBitVec := by
-    have hof : ∀ n : Nat, (Int64.ofNat n).toBitVec = BitVec.ofInt 64 (n : Int) := by
-      intro n
-      apply BitVec.eq_of_toNat_eq
-      simp [Int64.ofNat, Int64.toBitVec]
-    simp only [Int64.toBitVec_add, Int64.toBitVec_ofBitVec, hof]
-    rw [hbv, BitVec.add_assoc, BitVec.add_assoc]
-    congr 1
-    rw [← BitVec.ofInt_add, ← BitVec.ofInt_add]
-    congr 1
-    omega
+    simp only [Int64.toBitVec_add, Int64.toBitVec_ofBitVec, Int64.toBitVec_ofNat', hbv]
+    bv_omega
   cases a : (baseAddr + Int64.ofNat curPc) + Int64.ofNat len + Int64.ofBitVec (bv.signExtend 64)
   cases b : baseAddr + Int64.ofNat tpc
   rw [a, b] at hbv_eq
-  congr 1
-  exact UInt64.eq_of_toBitVec_eq hbv_eq
+  exact congrArg Int64.ofUInt64 (UInt64.eq_of_toBitVec_eq hbv_eq)
 
 theorem resolveBranchPacket_sound (isJcc isShort : Bool) (cc : CondCode) (delta : Int)
     {p : EncPacket} (h : resolveBranchPacket isJcc isShort cc delta = .ok p)
@@ -465,123 +482,257 @@ private theorem withRipEst_ok_zero_of_ok
   | error _ => rw [h0] at h; cases h
   | ok p0 => exact ⟨p0, rfl⟩
 
+local macro "peel_zero_ok" h:ident : tactic =>
+  `(tactic| (
+    unfold encodeNonBranchPacket at $h:ident ⊢
+    try dsimp only [encodeAluOp, encodeRmGrp, encodeShiftOp, encodeDoubleShiftOp,
+      encodeBmi2ShiftOp, encodeMovOp, encodeMovsxOp, encodeMovzxOp, encodeTestOp,
+      encodeImul2Op, bind, Except.bind] at $h:ident ⊢
+    repeat' (first
+      | exact withRipEst_ok_zero_of_ok $h:ident
+      | exact ⟨_, $h:ident⟩
+      | contradiction
+      | (cases $h:ident; done)
+      | (split at $h:ident <;>
+         try simp_all only [Bool.not_eq_true, Bool.false_eq_true, ↓reduceIte]))))
+
 private theorem encodeNonBranchPacket_ok_zero_of_ok
     {rr : Nat → ConstExpr → Except String (BitVec 32)} {ins : Instr} {p : EncPacket}
     (h : encodeNonBranchPacket rr ins = .ok p) :
     ∃ p0, encodeNonBranchPacket (fun _ _ => .ok 0#32) ins = .ok p0 := by
   cases ins with
-  | avx _ _ _ => unfold encodeNonBranchPacket at h; cases h
+  | avx az aw op =>
+    cases az with
+    | W8 | W16 | W32 => unfold encodeNonBranchPacket at h; cases h
+    | W64 =>
+      cases aw with
+      | W256 | W512 => unfold encodeNonBranchPacket at h; cases h
+      | W128 =>
+        cases op with
+        | movups d s =>
+          unfold encodeNonBranchPacket encodeMovups at h ⊢
+          match d, s with
+          | .avx (.xmm _), .avx (.xmm _) => exact ⟨p, h⟩
+          | .avx (.xmm rd), .mem _ =>
+            cases hd : xmmToReg64? rd <;> simp [hd] at h ⊢
+            exact withRipEst_ok_zero_of_ok h
+          | .mem _, .avx (.xmm rs) =>
+            cases hs : xmmToReg64? rs <;> simp [hs] at h ⊢
+            exact withRipEst_ok_zero_of_ok h
+          | .mem _, .mem _ => cases h
+        | _ => unfold encodeNonBranchPacket at h; cases h
   | regular aw w op =>
     cases aw with
     | W8 | W16 | W32 => unfold encodeNonBranchPacket at h; cases h
     | W64 =>
       cases op with
-      | add _ _ | or _ _ | adc _ _ | sbb _ _ | and _ _ | sub _ _ | xor _ _ | cmp _ _ =>
-        unfold encodeNonBranchPacket encodeAluOp at h ⊢
+      | jcc _ _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std | nopalign _ _ =>
+        unfold encodeNonBranchPacket at h; cases h
+      | add _ _ | or _ _ | adc _ _ | sbb _ _ | and _ _ | sub _ _ | xor _ _ | cmp _ _
+      | not _ | neg _ | mul _ | imul1 _ | div _ | idiv _ | inc _ | dec _
+      | rol _ _ | ror _ _ | shl _ _ | shr _ _ | sar _ _ | mov _ _ | test _ _ =>
+        unfold encodeNonBranchPacket at h ⊢
+        dsimp only [encodeAluOp, encodeRmGrp, encodeShiftOp, encodeMovOp, encodeTestOp] at h ⊢
         exact withRipEst_ok_zero_of_ok h
-      | not _ | neg _ | mul _ | imul1 _ | div _ | idiv _ | inc _ | dec _ =>
-        unfold encodeNonBranchPacket encodeRmGrp at h ⊢
-        exact withRipEst_ok_zero_of_ok h
-      | rol _ _ | ror _ _ | shl _ _ | shr _ _ | sar _ _ =>
-        unfold encodeNonBranchPacket encodeShiftOp at h ⊢
-        exact withRipEst_ok_zero_of_ok h
-      | mov _ _ =>
-        unfold encodeNonBranchPacket encodeMovOp at h ⊢
-        exact withRipEst_ok_zero_of_ok h
-      | test _ _ =>
-        unfold encodeNonBranchPacket encodeTestOp at h ⊢
-        exact withRipEst_ok_zero_of_ok h
+      | bswap _ | ret | nop _ => unfold encodeNonBranchPacket at h ⊢; exact ⟨p, h⟩
+      | movsx d _ | movzx d _ => cases d <;> peel_zero_ok h
+      | imul b1 d _ => cases b1 <;> cases d <;> peel_zero_ok h
+      | push opd => cases opd <;> (try cases ‹RegOrMem _›) <;> peel_zero_ok h
+      | pop dst => cases dst <;> peel_zero_ok h
+      | jmp tgt | call tgt => cases tgt <;> peel_zero_ok h
+      | _ => peel_zero_ok h
+
+private theorem encodeAdxKind_sound {isO : Bool} {w : Width} {d : Reg w} {s : RegOrMem w}
+    {resRip : Nat → ConstExpr → Except String (BitVec 32)} {p : EncPacket}
+    {pc : Int64} {labels : Kraken.Label → Int64} (tail : List UInt8)
+    (h : (do
+      if w != Width.W32 && w != Width.W64 then throw "adcx/adox requires W32/W64"
+      let rd ← resolveReg64 d
+      withRipEst (fun rr => do
+        let srm ← resolveRm rr 0 s
+        let (x, b) := rmRexXB srm
+        let rex := mkRex? (w == Width.W64) (regHi1 rd) x b false
+        .ok { iclass := if isO then "ADOX" else "ADCX",
+              spine := .legacy (!isO) isO rex,
+              opcodes := [0x0F, 0x38, 0xF6], modrm? := some (regLo3 rd, srm) }) resRip) = .ok p)
+    (hrip : RipResInv resRip pc (encodePacket p).length labels) :
+    (w = .W32 ∨ w = .W64) ∧
+    ∃ x, XedDecodes (ByteArray.mk (encodePacket p ++ tail).toArray) x ∧
+      let ops := x.ops.filter (fun o => o.vis != "SUPP")
+      x.len = (encodePacket p).length ∧ x.iclass = (if isO then "ADOX" else "ADCX") ∧
+      x.env.get "ASZ" = 0 ∧ x.env.get "SEG_OVD" = 0 ∧
+      x.env.get "LOCK" = 0 ∧ x.env.get "REP" = (if isO then 3 else 0) ∧
+      x.env.get "OSZ" = (if isO then 0 else 1) ∧
+      ∃ o0 o1, ops = [o0, o1] ∧
+        (∃ nm, o0.reg? = some nm ∧ xedRegMatches d nm) ∧
+        xedFixedRmMatches s o1 x.env pc (encodePacket p).length labels := by
+  by_cases hw32_64 : w = .W32 ∨ w = .W64
+  · have hok : (w != .W32 && w != .W64) = false := by
+      rcases hw32_64 with rfl | rfl <;> decide
+    rw [hok] at h; dsimp only at h
+    cases hrd : resolveReg64 d with
+    | error _ => rw [hrd] at h; cases h
+    | ok rd =>
+      rw [hrd] at h
+      obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, o0, o1, hopsEq, ho0M, ho1M⟩ :=
+        encodeAdxOp_sound (isO := isO) tail hw32_64 hrd h hrip
+      exact ⟨hw32_64, x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz,
+        o0, o1, hopsEq, ho0M, ho1M⟩
+  · have hbad : (w != .W32 && w != .W64) = true := by
+      cases w with
+      | W8 => decide | W16 => decide
+      | W32 => exact absurd (Or.inl rfl) hw32_64 | W64 => exact absurd (Or.inr rfl) hw32_64
+    dsimp only [bind, Except.bind] at h
+    rw [hbad] at h; cases h
+
+theorem encodeNonBranchPacket_sound
+    {resRip : Nat → ConstExpr → Except String (BitVec 32)} {ins : Instr} {p : EncPacket}
+    {pc : Int64} {labels : Kraken.Label → Int64} (tail : List UInt8)
+    (h : encodeNonBranchPacket resRip ins = .ok p)
+    (hrip : RipResInv resRip pc (encodePacket p).length labels) :
+    XedKrakenDecodeRel (encodePacket p ++ tail) (encodePacket p).length ins pc labels := by
+  cases ins with
+  | avx az aw op =>
+    cases az with
+    | W8 | W16 | W32 => unfold encodeNonBranchPacket at h; cases h
+    | W64 =>
+      cases aw with
+      | W256 | W512 => unfold encodeNonBranchPacket at h; cases h
+      | W128 =>
+        cases op with
+        | movups _ _ => exact encodeMovups_sound tail h hrip
+        | _ => unfold encodeNonBranchPacket at h; cases h
+  | regular aw w op =>
+    cases aw with
+    | W8 | W16 | W32 => unfold encodeNonBranchPacket at h; cases h
+    | W64 =>
+      cases op with
+      | add d s | or d s | adc d s | sbb d s | and d s | sub d s | xor d s | cmp d s =>
+        obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, o0, o1, hopsEq, ho0M, ho1M⟩ :=
+          encodeAluOp_sound tail h hrip
+        exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, hic, hosz, o0, o1, hopsEq, ho0M, ho1M⟩
+      | not d | neg d | mul d | imul1 d | div d | idiv d | inc d | dec d =>
+        unfold encodeNonBranchPacket at h
+        obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, o0, hopsEq, ho0M⟩ :=
+          encodeRmGrp_sound tail (by decide)
+            (fun m => hasFormSpec_rmGrp (w == .W8) m (by simp)) (by decide) (by decide) h hrip
+        exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, hic, hosz, o0, hopsEq, ho0M⟩
+      | rol d c | ror d c | shl d c | shr d c | sar d c =>
+        unfold encodeNonBranchPacket at h
+        obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, o0, o1, hopsEq, ho0M, ho1M⟩ :=
+          encodeShiftOp_sound tail (by decide)
+            (fun w8 m ic io => hasFormSpec_shift w8 m ic io (by simp)) h hrip
+        exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, hic, hosz, o0, o1, hopsEq, ho0M, ho1M⟩
       | shld d s c | shrd d s c =>
-        unfold encodeNonBranchPacket encodeDoubleShiftOp at h ⊢
-        dsimp only [bind, Except.bind] at h ⊢
-        cases hc : (w == .W8) <;> simp only [hc, ↓reduceIte, Bool.false_eq_true] at h ⊢
-        · cases hrs : resolveReg64 s <;> rw [hrs] at h
-          · cases h
-          · exact withRipEst_ok_zero_of_ok h
-        · cases h
+        unfold encodeNonBranchPacket at h
+        obtain ⟨hw8, x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz,
+            o0, o1, o2, hopsEq, ho0M, ho1M, ho2M⟩ :=
+          encodeDoubleShiftOp_sound tail (by decide)
+            (fun m ic => hasFormSpec_doubleShift m ic (by simp)) (by decide) (by decide) h hrip
+        exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, hw8, hic, hosz,
+          o0, o1, o2, hopsEq, ho0M, ho1M, ho2M⟩
       | shlx d s1 s2 | sarx d s1 s2 | shrx d s1 s2 =>
-        unfold encodeNonBranchPacket encodeBmi2ShiftOp at h ⊢
-        dsimp only [bind, Except.bind] at h ⊢
-        cases hc : (w != .W32 && w != .W64) <;>
-          simp only [hc, ↓reduceIte, Bool.false_eq_true] at h ⊢
-        · cases hrd : resolveReg64 d <;> rw [hrd] at h
-          · cases h
-          · dsimp only at h ⊢
-            cases hr2 : resolveReg64 s2 <;> rw [hr2] at h
-            · cases h
-            · exact withRipEst_ok_zero_of_ok h
-        · cases h
+        unfold encodeNonBranchPacket at h
+        obtain ⟨hw, x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz,
+            o0, o1, o2, hopsEq, ho0M, ho1M, ho2M⟩ :=
+          encodeBmi2ShiftOp_sound tail (by decide)
+            (fun m => hasFormSpec_bmi2 (w == .W64) m (by decide)) h hrip
+        exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, hw, hic, hosz,
+          o0, o1, o2, hopsEq, ho0M, ho1M, ho2M⟩
       | popcnt d s | tzcnt d s | lzcnt d s =>
-        unfold encodeNonBranchPacket at h ⊢
-        dsimp only [bind, Except.bind] at h ⊢
-        cases hc : (w == .W8) <;> simp only [hc, ↓reduceIte, Bool.false_eq_true] at h ⊢
-        · cases hrd : resolveReg64 d <;> rw [hrd] at h
-          · cases h
-          · exact withRipEst_ok_zero_of_ok h
-        · cases h
-      | adcx d s | adox d s =>
-        unfold encodeNonBranchPacket at h ⊢
-        dsimp only [bind, Except.bind] at h ⊢
-        cases hc : (w != .W32 && w != .W64) <;>
-          simp only [hc, ↓reduceIte, Bool.false_eq_true] at h ⊢
-        · cases hrd : resolveReg64 d <;> rw [hrd] at h
-          · cases h
-          · exact withRipEst_ok_zero_of_ok h
-        · cases h
+        unfold encodeNonBranchPacket at h
+        dsimp only [bind, Except.bind] at h
+        by_cases hw8 : w = .W8
+        · subst hw8; cases h
+        · have hw8f : (w == .W8) = false := width_beq_false_of_ne hw8
+          simp only [hw8f, Bool.false_eq_true, ↓reduceIte] at h
+          cases hrd : resolveReg64 d with
+          | error _ => rw [hrd] at h; cases h
+          | ok rd =>
+            rw [hrd] at h
+            obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, o0, o1, hopsEq, ho0M, ho1M⟩ :=
+              encodeBitcntOp_sound tail (by decide) (fun m => hasFormSpec_bitcnt m (by simp))
+                (by decide) hw8 hrd h hrip
+            exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, hw8, hic, hosz,
+              o0, o1, hopsEq, ho0M, ho1M⟩
+      | adcx d s =>
+        obtain ⟨hw, x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, o0, o1, hopsEq, ho0M, ho1M⟩ :=
+          encodeAdxKind_sound (isO := false) tail h hrip
+        exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, hw, hic, hosz, o0, o1, hopsEq, ho0M, ho1M⟩
+      | adox d s =>
+        obtain ⟨hw, x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, o0, o1, hopsEq, ho0M, ho1M⟩ :=
+          encodeAdxKind_sound (isO := true) tail h hrip
+        exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, hw, hic, hosz, o0, o1, hopsEq, ho0M, ho1M⟩
+      | mov d s =>
+        obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, o0, o1, hopsEq, ho0M, ho1M⟩ :=
+          encodeMovOp_sound tail h hrip
+        exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, hic, hosz, o0, o1, hopsEq, ho0M, ho1M⟩
       | movsx d s =>
-        unfold encodeNonBranchPacket encodeMovsxOp at h ⊢
-        dsimp only [bind, Except.bind] at h ⊢
+        unfold encodeNonBranchPacket at h
+        obtain ⟨hp, x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz,
+            o0, o1, hopsEq, ho0M, hdR, ho1M⟩ :=
+          encodeMovsxOp_sound tail h hrip
         cases d with
-        | mem _ => cases h
-        | reg dr =>
-          dsimp only at h ⊢
-          cases hrd : resolveReg64 dr <;> rw [hrd] at h
-          · cases h
-          · dsimp only at h ⊢
-            split at h
-            · cases h
-            · rename_i hok
-              simp only [Bool.not_eq_true] at hok
-              simp only [hok, Bool.false_eq_true, ↓reduceIte]
-              exact withRipEst_ok_zero_of_ok h
+        | reg _ =>
+          exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, hp, hic, hosz,
+            o0, o1, hopsEq, ho0M, trivial, ho1M⟩
+        | mem _ => exact False.elim hdR
       | movzx d s =>
-        unfold encodeNonBranchPacket encodeMovzxOp at h ⊢
-        dsimp only [bind, Except.bind] at h ⊢
+        unfold encodeNonBranchPacket at h
+        obtain ⟨hp, x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz,
+            o0, o1, hopsEq, ho0M, hdR, ho1M⟩ :=
+          encodeMovzxOp_sound tail h hrip
         cases d with
-        | mem _ => cases h
-        | reg dr =>
-          dsimp only at h ⊢
-          cases hrd : resolveReg64 dr <;> rw [hrd] at h
-          · cases h
-          · dsimp only at h ⊢
-            split at h
-            · cases h
-            · rename_i hok
-              simp only [Bool.not_eq_true] at hok
-              simp only [hok, Bool.false_eq_true, ↓reduceIte]
-              exact withRipEst_ok_zero_of_ok h
+        | reg _ =>
+          exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, hp, hic, hosz,
+            o0, o1, hopsEq, ho0M, trivial, ho1M⟩
+        | mem _ => exact False.elim hdR
       | setcc cc d =>
-        unfold encodeNonBranchPacket at h ⊢
-        dsimp only [bind, Except.bind] at h ⊢
-        cases hc : (w != .W8) <;> simp only [hc, ↓reduceIte, Bool.false_eq_true] at h ⊢
-        · exact withRipEst_ok_zero_of_ok h
-        · cases h
+        unfold encodeNonBranchPacket at h
+        dsimp only [bind, Except.bind] at h
+        by_cases hw8 : w = .W8
+        · subst hw8
+          have hwf : (Width.W8 != .W8) = false := rfl
+          rw [hwf] at h
+          obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, o0, hopsEq, ho0M⟩ :=
+            encodeSetccPacket_sound tail h hrip
+          exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, rfl, hic, hosz, o0, hopsEq, ho0M⟩
+        · have hbad : (w != .W8) = true := by simp [bne, width_beq_false_of_ne hw8]
+          simp only [hbad, ↓reduceIte] at h; cases h
       | cmovcc cc d s =>
-        unfold encodeNonBranchPacket at h ⊢
-        dsimp only [bind, Except.bind] at h ⊢
-        cases hc : (w == .W8) <;> simp only [hc, ↓reduceIte, Bool.false_eq_true] at h ⊢
-        · cases hrd : resolveReg64 d <;> rw [hrd] at h
-          · cases h
-          · exact withRipEst_ok_zero_of_ok h
-        · cases h
+        unfold encodeNonBranchPacket at h
+        dsimp only [bind, Except.bind] at h
+        by_cases hw8 : w = .W8
+        · subst hw8; cases h
+        · have hw8f : (w == .W8) = false := width_beq_false_of_ne hw8
+          simp only [hw8f, Bool.false_eq_true, ↓reduceIte] at h
+          cases hrd : resolveReg64 d with
+          | error _ => rw [hrd] at h; cases h
+          | ok rd =>
+            rw [hrd] at h
+            obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, o0, o1, hopsEq, ho0M, ho1M⟩ :=
+              encodeCmovccPacket_sound tail hw8 hrd h hrip
+            exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, hw8, hic, hosz,
+              o0, o1, hopsEq, ho0M, ho1M⟩
       | lea d a =>
-        unfold encodeNonBranchPacket at h ⊢
-        dsimp only [bind, Except.bind] at h ⊢
-        cases hc : (w == .W8) <;> simp only [hc, ↓reduceIte, Bool.false_eq_true] at h ⊢
-        · cases hrd : resolveReg64 d <;> rw [hrd] at h
-          · cases h
-          · exact withRipEst_ok_zero_of_ok h
-        · cases h
+        unfold encodeNonBranchPacket at h
+        dsimp only [bind, Except.bind] at h
+        by_cases hw8 : w = .W8
+        · subst hw8; cases h
+        · have hw8f : (w == .W8) = false := width_beq_false_of_ne hw8
+          simp only [hw8f, Bool.false_eq_true, ↓reduceIte] at h
+          cases hrd : resolveReg64 d with
+          | error _ => rw [hrd] at h; cases h
+          | ok rd =>
+            rw [hrd] at h
+            obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, o0, o1, hopsEq, ho0M, ho1M⟩ :=
+              encodeLeaPacket_sound tail hw8 hrd h hrip
+            exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, hw8, hic, hosz,
+              o0, o1, hopsEq, ho0M, ho1M⟩
+      | test a b =>
+        obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, o0, o1, hopsEq, ho0M, ho1M⟩ :=
+          encodeTestOp_sound tail h hrip
+        exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, hic, hosz, o0, o1, hopsEq, ho0M, ho1M⟩
       | imul b1 d s =>
         cases b1 with
         | some _ => unfold encodeNonBranchPacket at h; cases h
@@ -589,76 +740,151 @@ private theorem encodeNonBranchPacket_ok_zero_of_ok
           cases d with
           | mem _ => unfold encodeNonBranchPacket at h; cases h
           | reg dr =>
-            unfold encodeNonBranchPacket encodeImul2Op at h ⊢
-            dsimp only [bind, Except.bind] at h ⊢
-            cases hc : (w == .W8) <;> simp only [hc, ↓reduceIte, Bool.false_eq_true] at h ⊢
-            · cases hrd : resolveReg64 dr <;> rw [hrd] at h
-              · cases h
-              · exact withRipEst_ok_zero_of_ok h
-            · cases h
-      | bswap _ | ret | nop _ =>
-        unfold encodeNonBranchPacket at h ⊢; exact ⟨p, h⟩
+            unfold encodeNonBranchPacket at h
+            obtain ⟨hw8, x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, hrest⟩ :=
+              encodeImul2Op_sound tail h hrip
+            cases s with
+            | regOrMem _ =>
+              exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, hw8, hic, hosz, hrest⟩
+            | imm _ =>
+              exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, hw8, hic, hosz, hrest⟩
+      | bswap d =>
+        unfold encodeNonBranchPacket at h
+        obtain ⟨hw, x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, o0, hopsEq, ho0M⟩ :=
+          encodeBswapOp_sound tail h
+        exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, hw, hic, hosz, o0, hopsEq, ho0M⟩
+      | rorx d s c =>
+        unfold encodeNonBranchPacket at h
+        obtain ⟨hw, x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz,
+            o0, o1, o2, n, hopsEq, ho0M, ho1M, hev, hge, hlt, ho2Eq⟩ :=
+          encodeRorxOp_sound tail h hrip
+        exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, hw, hic, hosz,
+          o0, o1, o2, n, hopsEq, ho0M, ho1M, hev, hge, hlt, ho2Eq⟩
+      | mulx hi lo s =>
+        unfold encodeNonBranchPacket at h
+        obtain ⟨hw, x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz,
+            o0, o1, o2, hopsEq, ho0M, ho1M, ho2M⟩ :=
+          encodeMulxOp_sound tail h hrip
+        exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, hw, hic, hosz,
+          o0, o1, o2, hopsEq, ho0M, ho1M, ho2M⟩
+      | jmp tgt =>
+        cases tgt with
+        | rel _ => unfold encodeNonBranchPacket at h; cases h
+        | reg r =>
+          unfold encodeNonBranchPacket at h
+          by_cases hw64 : w = .W64
+          · subst hw64
+            simp only at h
+            obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, he3,
+                o0, nm, hopsEq, hnm, hxm⟩ :=
+              encodeCtrlRegInd_sound false h tail
+            exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, rfl, hic, hosz, he3,
+              o0, nm, hopsEq, hnm, hxm⟩
+          · have hbad : (w != .W64) = true := by simp [bne, width_beq_false_of_ne hw64]
+            simp only [hbad, ↓reduceIte] at h; cases h
+        | mem a =>
+          unfold encodeNonBranchPacket at h
+          by_cases hw64 : w = .W64
+          · subst hw64
+            simp only at h
+            obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz,
+                o0, m, hopsEq, hm, hxm, hmw⟩ :=
+              encodeCtrlMemInd_sound false tail h hrip
+            exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, rfl, hic, hosz,
+              o0, m, hopsEq, hm, hxm, hmw⟩
+          · have hbad : (w != .W64) = true := by simp [bne, width_beq_false_of_ne hw64]
+            simp only [hbad, ↓reduceIte] at h; cases h
+      | call tgt =>
+        cases tgt with
+        | rel _ => unfold encodeNonBranchPacket at h; cases h
+        | reg r =>
+          unfold encodeNonBranchPacket at h
+          by_cases hw64 : w = .W64
+          · subst hw64
+            simp only at h
+            obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, he3,
+                o0, nm, hopsEq, hnm, hxm⟩ :=
+              encodeCtrlRegInd_sound true h tail
+            exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, rfl, hic, hosz, he3,
+              o0, nm, hopsEq, hnm, hxm⟩
+          · have hbad : (w != .W64) = true := by simp [bne, width_beq_false_of_ne hw64]
+            simp only [hbad, ↓reduceIte] at h; cases h
+        | mem a =>
+          unfold encodeNonBranchPacket at h
+          by_cases hw64 : w = .W64
+          · subst hw64
+            simp only at h
+            obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz,
+                o0, m, hopsEq, hm, hxm, hmw⟩ :=
+              encodeCtrlMemInd_sound true tail h hrip
+            exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, rfl, hic, hosz,
+              o0, m, hopsEq, hm, hxm, hmw⟩
+          · have hbad : (w != .W64) = true := by simp [bne, width_beq_false_of_ne hw64]
+            simp only [hbad, ↓reduceIte] at h; cases h
       | push opd =>
         cases opd with
         | imm _ => unfold encodeNonBranchPacket at h; cases h
         | regOrMem rm =>
           cases rm with
           | mem _ => unfold encodeNonBranchPacket at h; cases h
-          | reg _ => unfold encodeNonBranchPacket at h ⊢; exact ⟨p, h⟩
+          | reg r =>
+            unfold encodeNonBranchPacket at h
+            by_cases hw64 : w = .W64
+            · subst hw64
+              simp only at h
+              obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, he3,
+                  o0, nm, hopsEq, hnm, hxm⟩ :=
+                encodePushPop_sound false h tail
+              exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, rfl, hic, hosz, he3,
+                o0, nm, hopsEq, hnm, hxm⟩
+            · have hbad : (w != .W64) = true := by simp [bne, width_beq_false_of_ne hw64]
+              simp only [hbad, ↓reduceIte] at h; cases h
       | pop dst =>
         cases dst with
         | mem _ => unfold encodeNonBranchPacket at h; cases h
-        | reg _ => unfold encodeNonBranchPacket at h ⊢; exact ⟨p, h⟩
-      | rorx d s c =>
-        unfold encodeNonBranchPacket at h ⊢
-        dsimp only [bind, Except.bind] at h ⊢
-        cases hc : (w != .W32 && w != .W64) <;>
-          simp only [hc, ↓reduceIte, Bool.false_eq_true] at h ⊢
-        · cases hrd : resolveReg64 d <;> rw [hrd] at h
-          · cases h
-          · dsimp only at h ⊢
-            cases him : resolveImm8Const "rorx" c <;> rw [him] at h
-            · cases h
-            · exact withRipEst_ok_zero_of_ok h
-        · cases h
-      | mulx hi lo s =>
-        unfold encodeNonBranchPacket at h ⊢
-        dsimp only [bind, Except.bind] at h ⊢
-        cases hc : (w != .W32 && w != .W64) <;>
-          simp only [hc, ↓reduceIte, Bool.false_eq_true] at h ⊢
-        · cases hhi : resolveReg64 hi <;> rw [hhi] at h
-          · cases h
-          · dsimp only at h ⊢
-            cases hlo : resolveReg64 lo <;> rw [hlo] at h
-            · cases h
-            · exact withRipEst_ok_zero_of_ok h
-        · cases h
-      | jmp tgt =>
-        cases tgt with
-        | rel _ => unfold encodeNonBranchPacket at h; cases h
-        | reg _ => unfold encodeNonBranchPacket at h ⊢; exact ⟨p, h⟩
-        | mem a =>
-          unfold encodeNonBranchPacket at h ⊢
-          dsimp only at h ⊢
-          cases hc : (w != .W64) <;> simp only [hc, ↓reduceIte, Bool.false_eq_true] at h ⊢
-          · exact withRipEst_ok_zero_of_ok h
-          · cases h
-      | call tgt =>
-        cases tgt with
-        | rel _ => unfold encodeNonBranchPacket at h; cases h
-        | reg _ => unfold encodeNonBranchPacket at h ⊢; exact ⟨p, h⟩
-        | mem a =>
-          unfold encodeNonBranchPacket at h ⊢
-          dsimp only at h ⊢
-          cases hc : (w != .W64) <;> simp only [hc, ↓reduceIte, Bool.false_eq_true] at h ⊢
-          · exact withRipEst_ok_zero_of_ok h
-          · cases h
+        | reg r =>
+          unfold encodeNonBranchPacket at h
+          by_cases hw64 : w = .W64
+          · subst hw64
+            simp only at h
+            obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, he3,
+                o0, nm, hopsEq, hnm, hxm⟩ :=
+              encodePushPop_sound true h tail
+            exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, rfl, hic, hosz, he3,
+              o0, nm, hopsEq, hnm, hxm⟩
+          · have hbad : (w != .W64) = true := by simp [bne, width_beq_false_of_ne hw64]
+            simp only [hbad, ↓reduceIte] at h; cases h
+      | ret =>
+        unfold encodeNonBranchPacket at h
+        by_cases hw64 : w = .W64
+        · subst hw64
+          simp only at h
+          cases h
+          obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, he3, hops0⟩ :=
+            encodeRet_sound tail
+          exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, rfl, hic, hosz, he3, hops0⟩
+        · have hbad : (w != .W64) = true := by simp [bne, width_beq_false_of_ne hw64]
+          simp only [hbad, ↓reduceIte] at h; cases h
       | prefetch hint a =>
-        unfold encodeNonBranchPacket at h ⊢
-        dsimp only at h ⊢
-        cases hc : (w != .W64) <;> simp only [hc, ↓reduceIte, Bool.false_eq_true] at h ⊢
-        · exact withRipEst_ok_zero_of_ok h
-        · cases h
+        unfold encodeNonBranchPacket at h
+        by_cases hw64 : w = .W64
+        · subst hw64
+          simp only at h
+          obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz,
+              o0, m, hopsEq, hm, hmw, hxm⟩ :=
+            encodePrefetch_sound hint tail h hrip
+          exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, rfl, by cases hint <;> exact hic, hosz,
+            o0, m, hopsEq, hm, hmw, hxm⟩
+        · have hbad : (w != .W64) = true := by simp [bne, width_beq_false_of_ne hw64]
+          simp only [hbad, ↓reduceIte] at h; cases h
+      | nop len =>
+        unfold encodeNonBranchPacket at h
+        by_cases hw64 : w = .W64
+        · subst hw64
+          simp only at h
+          exact encodeNop_sound tail h
+        · have hbad : (w != .W64) = true := by simp [bne, width_beq_false_of_ne hw64]
+          simp only [hbad, ↓reduceIte] at h; cases h
       | jcc _ _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std | nopalign _ _ =>
         unfold encodeNonBranchPacket at h; cases h
 

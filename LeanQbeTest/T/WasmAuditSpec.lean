@@ -2,7 +2,6 @@ module
 
 public import LeanQbe.T.Wasm.Safety
 public import LeanQbe.T.MainCertProof
-import LeanQbe.T.MainCertElab
 public import LeanQbe.T.MainCertScc
 meta import LeanQbe.T.Module
 
@@ -139,7 +138,7 @@ theorem wasmQbeMod_namesNodup : (wasmQbeMod.fns.map Fn.name).Nodup :=
   lowerModule_namesNodup wasmAuditMod_valid
 
 theorem wasmQbeMod_moduleOk : ModuleOk (WasmSandboxEnvAny wasmAuditMod) wasmQbeMod :=
-  lowerModule_moduleOk wasmAuditMod_valid wasmQbeMod_acyclic
+  lowerModule_moduleOk wasmAuditMod_valid rfl wasmQbeMod_acyclic
 
 theorem wasmQbeMod_wp :
     ∀ f ∈ wasmQbeMod.fns, ∀ (xs : Tup Val f.as) (m : Mem 64)
@@ -151,8 +150,13 @@ theorem wasmQbeMod_wp :
   exact (wasmQbeMod_moduleOk.fnsOk pre f post hsp).2.2
 
 theorem wasmQbeMod_moduleSccOk (Γext : Env) :
-    ModuleSccOk natRecIdx (WasmSandboxEnv wasmAuditMod) Γext false wasmQbeMod :=
-  lowerModule_moduleSccOk wasmAuditMod_valid Γext
+    ModuleSccOk wasmLexRecIdx (WasmSandboxLexEnv wasmAuditMod) Γext false wasmQbeMod :=
+  lowerModule_moduleSccOk wasmAuditMod_valid rfl Γext
+
+theorem wasmQbeMod_acyclic_strict (Γext : Env) :
+    ModuleSccOk wasmLexRecIdx (WasmDepthLexEnv (wasmFnIdx wasmAuditMod) wasmAuditMod)
+      Γext true wasmQbeMod :=
+  lowerModule_acyclic_moduleSccOk_strict wasmAuditMod_valid rfl wasmAuditMod_acyclic Γext
 
 theorem wasmQbeMod_preserves_host (Γext : Env) {f : WFunc} (hf : f ∈ wasmAuditMod.funcs)
     (vmCtx memBase memLen memCap fuel : BitVec 64)
@@ -166,7 +170,7 @@ theorem wasmQbeMod_preserves_host (Γext : Env) {f : WFunc} (hf : f ∈ wasmAudi
       (wasmAbiParams ((wasmAuditMod.types[f.typeIdx]?).getD {}))
       (wasmAbiResults ((wasmAuditMod.types[f.typeIdx]?).getD {}))
       (vmCtx, fuel, args) mem Q X :=
-  wasm_preserves_host_mem wasmAuditMod_valid Γext hf vmCtx memBase memLen memCap fuel args
+  wasm_preserves_host_mem wasmAuditMod_valid rfl Γext hf vmCtx memBase memLen memCap fuel args
     hmem Q X hpost
 
 theorem wasmSandboxEnvAny_monoX (f : Sym) (as bs : List Ty) (xs : Tup Val as)
@@ -180,6 +184,7 @@ theorem wasmSandboxEnvAny_monoX (f : Sym) (as bs : List Ty) (xs : Tup Val as)
 #print axioms wasmQbeMod_wf
 #print axioms wasmQbeMod_moduleOk
 #print axioms wasmQbeMod_moduleSccOk
+#print axioms wasmQbeMod_acyclic_strict
 #print axioms wasmQbeMod_preserves_host
 
 end LeanQbeTest.T.WasmAuditSpec

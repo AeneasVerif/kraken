@@ -1,9 +1,9 @@
 module
 
 public import LeanQbe.T.MainCertSeg
-public import LeanQbe.T.MainCertFlat
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Definition
+import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Arm64.Isa
@@ -30,11 +30,9 @@ seg_cert! cert armTarget armLayout armLegalTarget armLabelClean
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Definition.ext) (chunkSize := 1)
   (maxDirs := 600) (maxBound := 2048) (pruneExt := true)
   (exclude := [
-    "kissat_def_kitten_analyze_fallback",
-    "kissat_def_kitten_core_fallback",
     "kissat_def_certify_unit",
-    "kissat_find_definition_fallback",
     "kissat_def_kitten_propagate",
+    "kissat_def_kitten_analyze_clause",
     "kissat_def_kitten_analyze",
     "kissat_def_kitten_solve",
     "kissat_def_kitten_core",

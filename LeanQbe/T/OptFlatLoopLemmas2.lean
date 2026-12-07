@@ -197,46 +197,6 @@ theorem validateHdrFlat_test_some {rs : List Ty} {tdir : Bool} {ss : HdrPlan}
       rcases hdr_inj_eq hvh with ⟨rfl, rfl, rfl⟩
       exact ⟨sh2, rfl⟩
 
-theorem validateHdrFlat_arms_eq {rs : List Ty}
-    (hdr : HdrPlan) (b : TFlat rs) (nv : Nat)
-    {inLD₁ inLD₂ : Nat} {inLE₁ inLE₂ : Trie ((ts : List Ty) × BoolL ts)}
-    {sh₁ sh₂ : Trie Unit} {tF₁ eF₁ tF₂ eF₂ : TFlat rs} {nv₁ nv₂ : Nat}
-    (h1 : validateHdrFlat hdr b nv inLD₁ inLE₁ = some (sh₁, tF₁, eF₁, nv₁))
-    (h2 : validateHdrFlat hdr b nv inLD₂ inLE₂ = some (sh₂, tF₂, eF₂, nv₂)) :
-    tF₁ = tF₂ ∧ eF₁ = eF₂ ∧ nv₁ = nv₂ := by
-  induction hdr generalizing b nv sh₁ sh₂ tF₁ eF₁ tF₂ eF₂ nv₁ nv₂ with
-  | nil =>
-    cases b with
-    | jnz _ _ _ =>
-      simp only [validateHdrFlat] at h1 h2
-      rcases hdr_inj_eq h1 with ⟨rfl, rfl, rfl⟩
-      rcases hdr_inj_eq h2 with ⟨rfl, rfl, rfl⟩
-      exact ⟨rfl, rfl, rfl⟩
-    | _ => simp only [validateHdrFlat] at h1; contradiction
-  | cons s ss ih =>
-    cases s with
-    | let_ dts =>
-      cases b with
-      | let_ op k =>
-        obtain ⟨heq, _, _, h1', _⟩ := validateHdrFlat_let_some h1
-        obtain ⟨_, _, _, h2', _⟩ := validateHdrFlat_let_some h2
-        subst heq; exact ih k (nv + dts.length) h1' h2'
-      | _ => simp only [validateHdrFlat] at h1; contradiction
-    | load t =>
-      cases b with
-      | load t' a k =>
-        obtain ⟨heq, _, h1', _⟩ := validateHdrFlat_load_some h1
-        obtain ⟨_, _, h2', _⟩ := validateHdrFlat_load_some h2
-        subst heq; exact ih k (nv + 1) h1' h2'
-      | _ => simp only [validateHdrFlat] at h1; contradiction
-    | test tdir =>
-      cases b with
-      | jnz c t e =>
-        obtain ⟨_, h1'⟩ := validateHdrFlat_test_some h1
-        obtain ⟨_, h2'⟩ := validateHdrFlat_test_some h2
-        exact ih (if tdir then t else e) nv h1' h2'
-      | _ => simp only [validateHdrFlat] at h1; contradiction
-
 /-! ## 2. Header Peel & Emit Equivalence (`hdrPeelFlat`, `hdrEmitFlat`) -/
 
 theorem hdrPeelFlat_of_validateHdr {rs tail : List Ty} (dir wantCont : Bool) :
@@ -479,23 +439,21 @@ theorem isSome_bind2 {α β γ : Type} {x : Option α} {y : Option β}
 theorem valEx_groupRot {rs ts : List Ty} {allowHdr dir : Bool} {hdr : HdrPlan}
     {contMasks : List (List Bool)} {exitMode : ExitMode} {contP exitP entryP : RotPlan}
     {b k : TFlat rs} {inVD inLD : Nat} {inLEb : Trie ((ts : List Ty) × BoolL ts)}
-    {sh shF : Trie Unit} {armT armE armTF armEF : TFlat rs} {nv' nv'F : Nat}
-    (hvhT : validateHdrFlat hdr b (inVD + ts.length) (inLD + 1)
-      (inLEb.insert inLD ⟨ts, true⟩) = some (sh, armT, armE, nv'))
+    {shF : Trie Unit} {armTF armEF : TFlat rs} {nv'F : Nat}
     (hvhF : validateHdrFlat hdr b (inVD + ts.length) (inLD + 1)
       (inLEb.insert inLD ⟨ts, false⟩) = some (shF, armTF, armEF, nv'F))
     (hval : (validateRotPlanWithFlat allowHdr
         (.groupRot dir hdr contMasks exitMode contP exitP entryP)
         (@TFlat.group rs [ts] (.cons (ts := ts) b .nil) k) inVD inLD inLEb).isSome) :
-    ValEx (allowHdr || isPartialMasks hdr contMasks) contP (if dir then armT else armE)
+    ValEx (allowHdr || isPartialMasks hdr contMasks) contP (if dir then armTF else armEF)
         (inVD + ts.length + hdrStepCount hdr) (inLD + 1) ∧
       ValEx allowHdr exitP (if dir then armEF else armTF)
         (inVD + ts.length + hdrStepCount hdr) (inLD + 1) ∧
       ValEx allowHdr entryP k inVD (inLD + 1) := by
-  dsimp only [validateRotPlanWithFlat] at hval; rw [hvhT, hvhF] at hval
+  dsimp only [validateRotPlanWithFlat] at hval; rw [hvhF] at hval
   simp only [Bind.bind, Option.bind] at hval
   cases hsc : validateRotPlanWithFlat (allowHdr || isPartialMasks hdr contMasks) contP
-      (if dir then armT else armE) (inVD + ts.length + hdrStepCount hdr) (inLD + 1)
+      (if dir then armTF else armEF) (inVD + ts.length + hdrStepCount hdr) (inLD + 1)
       (inLEb.insert inLD ⟨ts, true⟩) with
   | none => rw [hsc] at hval; contradiction
   | some _ =>
@@ -515,13 +473,10 @@ theorem valEx_groupRotJoin {rs ts tsJoin : List Ty} {allowHdr dir : Bool} {hdr :
     {contMasks : List (List Bool)} {exitMode : ExitMode} {joinMask : List Bool}
     {joinP contP exitP entryP : RotPlan} {b joinBody hdrBody k : TFlat rs}
     {inVD inLD : Nat} {inLEb : Trie ((ts : List Ty) × BoolL ts)}
-    {sj sh shF : Trie Unit} {armT armE armTF armEF : TFlat rs} {nv' nv'F : Nat}
+    {sj shF : Trie Unit} {armTF armEF : TFlat rs} {nv'F : Nat}
     (has : asSingleJoinGroup b = some (tsJoin, joinBody, hdrBody))
     (hsjv : validateRotPlanWithFlat allowHdr joinP joinBody (inVD + ts.length + tsJoin.length)
       (inLD + 2) ((inLEb.insert inLD ⟨ts, false⟩).insert (inLD + 1) ⟨tsJoin, false⟩) = some sj)
-    (hvhT : validateHdrFlat hdr hdrBody (inVD + ts.length) (inLD + 2)
-      ((inLEb.insert inLD ⟨ts, true⟩).insert (inLD + 1) ⟨tsJoin, true⟩) =
-      some (sh, armT, armE, nv'))
     (hvhF : validateHdrFlat hdr hdrBody (inVD + ts.length) (inLD + 2)
       ((inLEb.insert inLD ⟨ts, false⟩).insert (inLD + 1) ⟨tsJoin, true⟩) =
       some (shF, armTF, armEF, nv'F))
@@ -529,7 +484,7 @@ theorem valEx_groupRotJoin {rs ts tsJoin : List Ty} {allowHdr dir : Bool} {hdr :
         (.groupRotJoin dir hdr contMasks exitMode joinMask joinP contP exitP entryP)
         (@TFlat.group rs [ts] (.cons (ts := ts) b .nil) k) inVD inLD inLEb).isSome) :
     ValEx allowHdr joinP joinBody (inVD + ts.length + tsJoin.length) (inLD + 2) ∧
-      ValEx (allowHdr || isPartialMasks hdr contMasks) contP (if dir then armT else armE)
+      ValEx (allowHdr || isPartialMasks hdr contMasks) contP (if dir then armTF else armEF)
         (inVD + ts.length + hdrStepCount hdr) (inLD + 2) ∧
       ValEx allowHdr exitP (if dir then armEF else armTF)
         (inVD + ts.length + hdrStepCount hdr) (inLD + 2) ∧
@@ -541,9 +496,9 @@ theorem valEx_groupRotJoin {rs ts tsJoin : List Ty} {allowHdr dir : Bool} {hdr :
   | false => rw [hchkJ] at hval; contradiction
   | true =>
     rw [hchkJ] at hval; simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hval
-    rw [hvhT, hvhF] at hval; dsimp only [Bind.bind, Option.bind] at hval
+    rw [hvhF] at hval; dsimp only [Bind.bind, Option.bind] at hval
     cases hsc : validateRotPlanWithFlat (allowHdr || isPartialMasks hdr contMasks) contP
-        (if dir then armT else armE) (inVD + ts.length + hdrStepCount hdr) (inLD + 2)
+        (if dir then armTF else armEF) (inVD + ts.length + hdrStepCount hdr) (inLD + 2)
         ((inLEb.insert inLD ⟨ts, true⟩).insert (inLD + 1) ⟨tsJoin, true⟩) with
     | none => rw [hsc] at hval; contradiction
     | some _ =>
@@ -584,8 +539,8 @@ private theorem emitLoopJoinFlat_eq {rs : List Ty} (allowHdr dir : Bool) (hdr : 
     {inVE : Trie ((t : Ty) × OptArg K t)} {inLE : Trie ((ts : List Ty) × RotLFlat rs ts)}
     (hdrBody k : TFlat rs) {inLEb : Trie ((ts : List Ty) × BoolL ts)}
     {sh : Trie Unit} {armT armE : TFlat rs} {nv' : Nat}
-    (hvhT : validateHdrFlat hdr hdrBody (inVD + ts.length) (inLD + 2)
-      ((inLEb.insert inLD ⟨ts, true⟩).insert (inLD + 1) ⟨tsJoin, true⟩) =
+    (hvhF : validateHdrFlat hdr hdrBody (inVD + ts.length) (inLD + 2)
+      ((inLEb.insert inLD ⟨ts, false⟩).insert (inLD + 1) ⟨tsJoin, true⟩) =
       some (sh, armT, armE, nv'))
     (hhb0 : hdrBody.wfCheck (pushTypes ts Γ) ([tsJoin] ++ [ts] ++ Δ) = true)
     (hk0 : k.wfCheck Γ (pushTypes [ts] Δ) = true)
@@ -688,7 +643,7 @@ private theorem emitLoopJoinFlat_eq {rs : List Ty} (allowHdr dir : Bool) (hdr : 
     have hpeel := hdrPeelFlat_of_validateHdr dir true hdr contMasks rotParams hdrBody
       (Γ := pushTypes ts Γ) (Δ := [tsJoin] ++ [ts] ++ Δ) (vs := pushTup (someVarsToOpt xs) vs)
       (inVD := inVD + ts.length) (inVE := insertTupEnv inVD inVE (someVarsToOpt xs))
-      hvhT (CtxTypes.push _ hΓ) (trieCtxMatch_insertTupEnv hm _) hhb0
+      hvhF (CtxTypes.push _ hΓ) (trieCtxMatch_insertTupEnv hm _) hhb0
     rcases hpeel with ⟨iv', ie', Γ', vs', hiv', hpeel_eq, hΓ', hm', hwf', hpeel_den⟩
     subst hiv'
     have htrue_eq : (true == dir) = dir := by cases dir <;> rfl
@@ -715,7 +670,7 @@ private theorem emitLoopJoinFlat_eq {rs : List Ty} (allowHdr dir : Bool) (hdr : 
     have hpeel := hdrPeelFlat_of_validateHdr dir true hdr contMasks rotParams hdrBody
       (Γ := pushTypes ts Γ) (Δ := [tsJoin] ++ [ts] ++ Δ) (vs := pushTup (someVarsToOpt xs) vs)
       (inVD := inVD + ts.length) (inVE := insertTupEnv inVD inVE (someVarsToOpt xs))
-      hvhT (CtxTypes.push _ hΓ) (trieCtxMatch_insertTupEnv hm _) hhb0
+      hvhF (CtxTypes.push _ hΓ) (trieCtxMatch_insertTupEnv hm _) hhb0
     rcases hpeel with ⟨iv', ie', Γ', vs', hiv', hpeel_eq, hΓ', hm', hwf', hpeel_den⟩
     subst hiv'
     have htrue_eq : (true == dir) = dir := by cases dir <;> rfl
@@ -845,23 +800,14 @@ theorem groupRotJoinFlat_eq {rs : List Ty} (allowHdr dir : Bool) (hdr : HdrPlan)
                       | true =>
                         rw [hchkJ] at hvalCopy
                         simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hvalCopy
-                        cases hvhT : validateHdrFlat hdr hdrBody (inVD + ts.length) (inLD + 2)
-                            ((inLEb.insert inLD ⟨ts, true⟩).insert
+                        cases hvhF : validateHdrFlat hdr hdrBody (inVD + ts.length) (inLD + 2)
+                            ((inLEb.insert inLD ⟨ts, false⟩).insert
                               (inLD + 1) ⟨tsJoin, true⟩) with
-                        | none => rw [hvhT] at hvalCopy; contradiction
-                        | some valT =>
-                          rcases valT with ⟨sh, armT, armE, nv'⟩
-                          rw [hvhT] at hvalCopy; dsimp only [Bind.bind, Option.bind] at hvalCopy
-                          cases hvhF : validateHdrFlat hdr hdrBody (inVD + ts.length) (inLD + 2)
-                              ((inLEb.insert inLD ⟨ts, false⟩).insert
-                                (inLD + 1) ⟨tsJoin, true⟩) with
-                          | none => rw [hvhF] at hvalCopy; contradiction
-                          | some valF =>
+                        | none => rw [hvhF] at hvalCopy; contradiction
+                        | some valF =>
                             rcases valF with ⟨shF, armTF, armEF, nv'F⟩
                             obtain ⟨hsj_val, hsc_val, hsx_val, hse_val⟩ :=
-                              valEx_groupRotJoin rfl hsjv hvhT hvhF hval
-                            obtain ⟨htEq, heEq, _⟩ := validateHdrFlat_arms_eq hdr hdrBody
-                              (inVD + ts.length) hvhT hvhF
+                              valEx_groupRotJoin rfl hsjv hvhF hval
                             let inLE_dead := inLE.insert inLD ⟨ts, .dead⟩
                             let inLE_jDead := inLE_dead.insert (inLD + 1) ⟨tsJoin, .dead⟩
                             have hrl_dead : TrieRelMatch (RotLFlatMatch (rs := rs)) (inLD + 1)
@@ -913,7 +859,7 @@ theorem groupRotJoinFlat_eq {rs : List Ty} (allowHdr dir : Bool) (hdr : HdrPlan)
                                 Nat.zero_add]
                               simp only [tysDecEq_self tsJoin]
                               have heloop := emitLoopJoinFlat_eq allowHdr dir hdr contMasks
-                                joinMask contP entryP hdrBody k hvhT hhb0 hk0 hsc_val hse_val
+                                joinMask contP entryP hdrBody k hvhF hhb0 hk0 hsc_val hse_val
                                 hΓ hm hΔ hrl ih_cont ih_entry (outVD := outVD) outLD outLD_loop
                                 (fun J_rot args => hdrEmit dir args args hdr contMasks []
                                   (denote (OptArg K) (RotL K KL rs) hdrBody
@@ -980,7 +926,7 @@ theorem groupRotJoinFlat_eq {rs : List Ty} (allowHdr dir : Bool) (hdr : HdrPlan)
                                 (outVD := outVD + (exitSig hdr hMasks xsMask ts).length)
                                 (outLD := outLD_w)
                               have heloop := emitLoopJoinFlat_eq allowHdr dir hdr contMasks
-                                joinMask contP entryP hdrBody k hvhT hhb0 hk0 hsc_val hse_val
+                                joinMask contP entryP hdrBody k hvhF hhb0 hk0 hsc_val hse_val
                                 hΓ hm hΔ hrl ih_cont ih_entry (outVD := outVD) outLD outLD_w
                                 (fun J_rot args => hdrEmit dir args (tupSelectArgs ts xsMask args)
                                   hdr contMasks hMasks

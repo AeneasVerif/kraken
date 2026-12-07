@@ -54,19 +54,16 @@ STATUS_BEFORE="$(git -C "$ROOT" status --porcelain --untracked-files=all)"
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/bvdq-so-audit.XXXXXX")"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
-LEAN_SCOPE=(
-  systemd-run --user --scope --quiet
-  --slice=leanqbe-builds.slice
-  -p "MemoryMax=${BVDQ_MEM_MAX:-16G}" -p MemorySwapMax=0 -p OOMPolicy=kill
-  env -u LAKE_CACHE_DIR LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true "LEAN_NUM_THREADS=${BVDQ_THREADS:-2}"
-)
+# shellcheck source=../../scripts/common.sh
+source "$ROOT/scripts/common.sh"
 
-BVDQ_SCOPE=(
-  systemd-run --user --scope --quiet
-  --slice=leanqbe-builds.slice
-  -p "MemoryMax=${BVDQ_MEM_MAX:-16G}" -p MemorySwapMax=0 -p OOMPolicy=kill
+LEAN_SCOPE=()
+build_cgroup_cmd LEAN_SCOPE "${BVDQ_MEM_MAX:-16G}" "" leanqbe-builds.slice -- \
+  env -u LAKE_CACHE_DIR LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true "LEAN_NUM_THREADS=${BVDQ_THREADS:-2}"
+
+BVDQ_SCOPE=()
+build_cgroup_cmd BVDQ_SCOPE "${BVDQ_MEM_MAX:-16G}" "" leanqbe-builds.slice -- \
   env -u LAKE_CACHE_DIR LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true "LEAN_NUM_THREADS=${BVDQ_THREADS:-1}"
-)
 
 echo "== [1/6] Build LeanQbe binary_layout + PlanFidelity targets & bv_decide_qbe .so targets =="
 cd "$ROOT"
@@ -252,7 +249,7 @@ T_X64_END="$(date +%s%3N)"
 echo "x64 live .so audit elapsed: $((T_X64_END - T_X64_START)) ms"
 
 echo "== [4/6] x64 .text byte-exact audit vs llvm-mc + mnemonic parity =="
-(cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_asm_x64.lean" "$TMP_DIR/kissat_x64_ref.s")
+(cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/EmitX64.lean" --target kissat --mode asm "$TMP_DIR/kissat_x64_ref.s")
 timeout 60 llvm-mc -triple=x86_64 -filetype=obj -o "$TMP_DIR/kissat_x64_llvm.o" "$TMP_DIR/kissat_x64_ref.s"
 timeout 60 python3 -B "$BVDQ_DIR/scripts/check_obj_text_parity.py" \
   --arch x64 --obj "$OBJ_X64" --export bv_solve_bytes --ref-obj "$TMP_DIR/kissat_x64_llvm.o"
@@ -263,9 +260,9 @@ if [ "$SKIP_ARM64" -eq 0 ]; then
   echo "== [5/6] Arm64 cross-audit: verified emit_obj + ld.lld + binary_layout_arm64! + .text byte-exact & mnemonic parity =="
   cd "$ROOT"
   LEAN_LLD="$(lean --print-prefix)/bin/ld.lld"
-  (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_obj_arm64.lean" "$TMP_DIR/kissat_arm64.o")
+  (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/EmitArm64.lean" --target kissat --mode obj "$TMP_DIR/kissat_arm64.o")
   timeout 60 "$LEAN_LLD" -shared -o "$TMP_DIR/libkb_arm64.so" "$TMP_DIR/kissat_arm64.o"
-  (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_asm_arm64.lean" "$TMP_DIR/kissat_arm64_ref.s")
+  (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/EmitArm64.lean" --target kissat --mode asm "$TMP_DIR/kissat_arm64_ref.s")
   ARM_REF_ARGS=()
   if command -v aarch64-linux-gnu-as >/dev/null 2>&1; then
     timeout 60 aarch64-linux-gnu-as -o "$TMP_DIR/kissat_arm64_gas.o" "$TMP_DIR/kissat_arm64_ref.s"
@@ -363,17 +360,20 @@ if [ "$AUDIT_ARISCA" -eq 1 ]; then
       [ -f "$ROOT/LeanQbe/T/Amd64/BitblastAriscaCert.lean" ]; then
     cd "$ROOT"
     ARISCA_LEAN_MODS=(
+      LeanQbe.T.Examples.Arisca.Build.GuestEmit
+      LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.WasmGuestHints
       LeanQbe.T.Examples.Bitblast.Build.Amd64.ALinked
       LeanQbe.T.Amd64.BitblastAriscaCert
     )
     if [ "$SKIP_ARM64" -eq 0 ]; then
       ARISCA_LEAN_MODS+=(
+        LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.WasmGuestHints
         LeanQbe.T.Examples.Bitblast.Build.Arm64.AEmitData
         LeanQbe.T.Examples.Bitblast.Build.Arm64.ALinked
         LeanQbe.T.Arm64.BitblastAriscaCert
         LeanQbe.T.Driver
         LeanQbe.T.TopoSort
-        LeanQbe.T.Wasm.Normalize
+        LeanQbe.T.Wasm.Pipeline
       )
     fi
     timeout 1200 "${LEAN_SCOPE[@]}" lake build --wfail "${ARISCA_LEAN_MODS[@]}"
@@ -383,12 +383,10 @@ if [ "$AUDIT_ARISCA" -eq 1 ]; then
     AR_AR="$BVDQ_DIR/.lake/build/lib/libarisca_qbe.a"
     AR_HOST_OBJ="$BVDQ_DIR/.lake/build/c/arisca_host.o"
     AR_GUEST_OBJ="$BVDQ_DIR/.lake/build/c/arisca_guest.o"
-    AR_WASM="$BVDQ_DIR/.lake/build/c/arisca_certgen_cpp.wasm"
     test -f "$AR_SO"
     test -f "$AR_AR"
     test -f "$AR_HOST_OBJ"
     test -f "$AR_GUEST_OBJ"
-    test -f "$AR_WASM"
 
     if readelf -d "$AR_SO" | grep -q TEXTREL; then
       echo "ERROR: TEXTREL found in $AR_SO" >&2
@@ -405,7 +403,7 @@ if [ "$AUDIT_ARISCA" -eq 1 ]; then
     fi
 
     cd "$ROOT"
-    (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_arisca_asm_x64.lean" "$TMP_DIR/arisca_x64_ref.s")
+    (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/EmitX64.lean" --target arisca --mode asm "$TMP_DIR/arisca_x64_ref.s")
     timeout 60 llvm-mc -triple=x86_64 -filetype=obj -o "$TMP_DIR/arisca_x64_llvm.o" "$TMP_DIR/arisca_x64_ref.s"
     timeout 60 python3 -B "$BVDQ_DIR/scripts/check_obj_text_parity.py" \
       --arch x64 --obj "$AR_HOST_OBJ" \
@@ -457,6 +455,7 @@ attribute [local instance] baSoLayout baSoHost
 theorem baSo_linked_certScc_fnSpec {maxBG : Nat}
     {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
     (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
+    (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     {wf : WFunc} (hwf : wf ∈ wm.funcs)
     (hname : wf.name = "arisca_wasm_solve_aig") (hmem : wm.memory.isSome = true)
@@ -473,7 +472,7 @@ theorem baSo_linked_certScc_fnSpec {maxBG : Nat}
       x64Target.FnSpec baSoHost "bv_solve_bytes_arisca"
         LeanQbe.T.Examples.Bitblast.Spec.ArtSolver.bvSolveBytesAriscaSpec
         (baCert.bound "bv_solve_bytes_arisca") 0 :=
-  ba_x64_linked_certScc_fnSpec hdec hsub hwf hname hmem hft hmemTopo guestCert hacyc
+  ba_x64_linked_certScc_fnSpec hdec haux hsub hwf hname hmem hft hmemTopo guestCert hacyc
     hbound k_g 0 hc_g baSo_infix baSo_labelsUnique
 
 end
@@ -498,11 +497,11 @@ EOF
     if [ "$SKIP_ARM64" -eq 0 ]; then
       echo "== [--arisca Arm64] Cross-emitting arisca_host/guest Arm64 + ld.lld -Bsymbolic + binary_layout_arm64! =="
       LEAN_LLD="$(lean --print-prefix)/bin/ld.lld"
-      (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_arisca_obj_arm64.lean" "$TMP_DIR/arisca_host_arm64.o")
-      (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_arisca_guest_obj_arm64.lean" "$AR_WASM" "$TMP_DIR/arisca_guest_arm64.o")
+      (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/EmitArm64.lean" --target arisca --mode obj "$TMP_DIR/arisca_host_arm64.o")
+      (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/EmitArm64.lean" --target arisca_guest --mode obj "$TMP_DIR/arisca_guest_arm64.o")
       timeout 60 "$LEAN_LLD" -shared -Bsymbolic -o "$TMP_DIR/libarisca_arm64.so" \
         "$TMP_DIR/arisca_host_arm64.o" "$TMP_DIR/arisca_guest_arm64.o"
-      (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_arisca_asm_arm64.lean" "$TMP_DIR/arisca_arm64_ref.s")
+      (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/EmitArm64.lean" --target arisca --mode asm "$TMP_DIR/arisca_arm64_ref.s")
       ARM_AR_REF=()
       if command -v aarch64-linux-gnu-as >/dev/null 2>&1; then
         timeout 60 aarch64-linux-gnu-as -o "$TMP_DIR/arisca_arm64_gas.o" "$TMP_DIR/arisca_arm64_ref.s"
@@ -556,6 +555,7 @@ attribute [local instance] baArmSoLayout baArmSoHost
 theorem baArmSo_linked_certScc_fnSpec {maxBG : Nat}
     {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
     (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
+    (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     {wf : WFunc} (hwf : wf ∈ wm.funcs)
     (hname : wf.name = "arisca_wasm_solve_aig") (hmem : wm.memory.isSome = true)
@@ -572,7 +572,7 @@ theorem baArmSo_linked_certScc_fnSpec {maxBG : Nat}
       armTarget.FnSpec baArmSoHost "bv_solve_bytes_arisca"
         LeanQbe.T.Examples.Bitblast.Spec.ArtSolver.bvSolveBytesAriscaSpec
         (baCert.bound "bv_solve_bytes_arisca") 0 :=
-  ba_arm64_linked_certScc_fnSpec hdec hsub hwf hname hmem hft hmemTopo guestCert hacyc
+  ba_arm64_linked_certScc_fnSpec hdec haux hsub hwf hname hmem hft hmemTopo guestCert hacyc
     hbound k_g 0 hc_g baArmSo_infix baArmSo_labelsUnique
 
 end
@@ -688,7 +688,7 @@ print(f"cec linkage OK: {expected_so} matches readelf/ldd + Lake dynlibs")
 PY
 
     cd "$ROOT"
-    (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_cec_asm_x64.lean" "$TMP_DIR/cec_x64_ref.s")
+    (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/EmitX64.lean" --target cec --mode asm "$TMP_DIR/cec_x64_ref.s")
     timeout 60 llvm-mc -triple=x86_64 -filetype=obj -o "$TMP_DIR/cec_x64_llvm.o" "$TMP_DIR/cec_x64_ref.s"
     timeout 60 python3 -B "$BVDQ_DIR/scripts/check_obj_text_parity.py" \
       --arch x64 --obj "$CEC_OBJ" \
@@ -791,10 +791,9 @@ EOF
     if [ "$SKIP_ARM64" -eq 0 ]; then
       echo "== [--cec Arm64] Cross-emitting cec Arm64 + ld.lld -Bsymbolic + binary_layout_arm64! =="
       LEAN_LLD="$(lean --print-prefix)/bin/ld.lld"
-      (cd "$BVDQ_DIR" && timeout 600 "${BVDQ_SCOPE[@]}" lake build --wfail emit_cec_obj_arm64)
-      timeout 120 "$BVDQ_DIR/.lake/build/bin/emit_cec_obj_arm64" "$TMP_DIR/cec_arm64.o"
+      (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/EmitArm64.lean" --target cec --mode obj "$TMP_DIR/cec_arm64.o")
       timeout 60 "$LEAN_LLD" -shared -Bsymbolic -o "$TMP_DIR/libcec_arm64.so" "$TMP_DIR/cec_arm64.o"
-      (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_cec_asm_arm64.lean" "$TMP_DIR/cec_arm64_ref.s")
+      (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/EmitArm64.lean" --target cec --mode asm "$TMP_DIR/cec_arm64_ref.s")
       ARM_CEC_REF=()
       if command -v aarch64-linux-gnu-as >/dev/null 2>&1; then
         timeout 60 aarch64-linux-gnu-as -o "$TMP_DIR/cec_arm64_gas.o" "$TMP_DIR/cec_arm64_ref.s"

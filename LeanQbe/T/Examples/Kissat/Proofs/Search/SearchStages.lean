@@ -10,10 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_reduce
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.SearchCalls
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -32,7 +29,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Search
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Compact
@@ -368,7 +365,9 @@ private theorem search_decide_wp {Γ : Env}
     (hk : SearchPostQ F F0 hp h0 R Q) :
     wp Γ Q X (searchDecideExpr hp J_el0) m := by
   dsimp only [searchDecideExpr]
-  c0_hcall hDec
+  refine wp_call_of_spec _ _ ?_
+  dsimp only [vals, Arg.val]
+  apply hDec
   refine ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hm, ?_⟩
   intro r h' ext' vs' m' hm6' hce' hb' hl' hsp' hfl' hr h1 hm'
   sym =>
@@ -435,7 +434,9 @@ private theorem search_elim_wp {Γ : Env}
       sym =>
         fsteps_nogrp
         · ftactic =>
-            c0_hcall hHasElim
+            refine wp_call_of_spec _ _ ?_
+            dsimp only [vals, Arg.val]
+            apply hHasElim
             refine ⟨h, ext, vs, R, hb, hl, hm_pre, fun b m_c hm_c => ?_⟩
             have hm_c0 := hm_c
             unfold SearchMem at hm_c
@@ -449,7 +450,9 @@ private theorem search_elim_wp {Γ : Env}
                   have hsp1 := searchSparseInv_of_view hv1 hsp
                   have hfl1 := bv64_sub1_toNat_lt hfl0
                   have hcc1 : CompactCfgCompat h h1 := .of_cfgEq rfl
-                  c0_hcall hSimp
+                  refine wp_call_of_spec _ _ ?_
+                  dsimp only [vals, Arg.val]
+                  apply hSimp
                   refine ⟨F0, h1, ext, vs, R, hm6, hb1, hl1, hsp1,
                     searchFrame_set_hdr hF h h1 rfl (by framecalc),
                     fun _ h' ext' vs' m' hm6' hc' hb' hl' _ hfl' h20 h1' hm' => ?_⟩
@@ -516,7 +519,9 @@ private theorem search_probe_wp {Γ : Env}
             have hsp1 := searchSparseInv_of_view hv1 hsp
             have hfl1 := bv64_sub1_toNat_lt hfl0
             have hcc1 : CompactCfgCompat h h1 := .of_cfgEq rfl
-            c0_hcall hSimp
+            refine wp_call_of_spec _ _ ?_
+            dsimp only [vals, Arg.val]
+            apply hSimp
             refine ⟨F0, h1, ext, vs, R, hm6, hb1, hl1, hsp1,
               searchFrame_set_hdr hF h h1 rfl (by framecalc),
               fun _ h' ext' vs' m' hm6' hc' hb' hl' _ hfl' h20 h1' hm' => ?_⟩
@@ -583,7 +588,9 @@ private theorem search_rephase_wp {Γ : Env}
             have hsp1 := searchSparseInv_of_view hv1 hsp
             have hfl1 := bv64_sub1_toNat_lt hfl0
             have hcc1 : CompactCfgCompat h h1 := .of_cfgEq rfl
-            c0_hcall hRephase
+            refine wp_call_of_spec _ _ ?_
+            dsimp only [vals, Arg.val]
+            apply hRephase
             refine ⟨F0, h1, ext, vs, R, hm6, hb1, hl1, hsp1,
               searchFrame_set_hdr hF h h1 rfl (by framecalc),
               ?_⟩
@@ -644,7 +651,9 @@ private theorem search_reorder_wp {Γ : Env}
             have hsp1 := searchSparseInv_of_view hv1 hsp
             have hfl1 := bv64_sub1_toNat_lt hfl0
             have hcc1 : CompactCfgCompat h h1 := .of_cfgEq rfl
-            c0_hcall hReorder
+            refine wp_call_of_spec _ _ ?_
+            dsimp only [vals, Arg.val]
+            apply hReorder
             refine ⟨F0, h1, ext, vs, R, hm6, hb1, hl1, hsp1,
               searchFrame_set_hdr hF h h1 rfl (by framecalc),
               ?_⟩
@@ -690,7 +699,9 @@ private theorem search_restart_wp {Γ : Env}
       fsteps_nogrp
       ftactic => exact hBack nr' rc' h' ext' vs' m' hinv
   · intro Jrst hJrst
-    c0_hcall hRestarting
+    refine wp_call_of_spec _ _ ?_
+    dsimp only [vals, Arg.val]
+    apply hRestarting
     refine ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hm, ?_⟩
     intro _ h1 ext1 vs1 m1 hm61 hv1 hfl1 _ hl1 hsp1 hm1
     have hce1 : h.CfgEq h1 := cfgEq_of_view hv1
@@ -711,7 +722,9 @@ private theorem search_restart_wp {Γ : Env}
           have hsp2 := searchSparseInv_of_view hv2 hsp1
           have hfl2 := bv64_sub1_toNat_lt hfl1_nz
           have hcc2 : CompactCfgCompat h1 h2 := .of_cfgEq rfl
-          c0_hcall hRestart
+          refine wp_call_of_spec _ _ ?_
+          dsimp only [vals, Arg.val]
+          apply hRestart
           refine ⟨F0, h2, ext1, vs1, R, hm61, hb2, hl2, hsp2,
             searchFrame_set_hdr hF h1 h2 rfl (by framecalc), ?_⟩
           intro h' ext' vs' m' hm6' hce' hb' hl' hsp' hfl' _ hm'
@@ -776,8 +789,9 @@ private theorem search_mode_wp {Γ : Env}
             have hl1 := arrLensOk_of_cfgEq rfl hl
             have hsp1 := searchSparseInv_of_view hv1 hsp
             have hfl1 := bv64_sub1_toNat_lt hfl0
-            c0_hcall hSwitch
-            simp only []
+            refine wp_call_of_spec _ _ ?_
+            dsimp only [vals, Arg.val]
+            apply hSwitch
             refine ⟨F0, h1, ext, vs, R, hm6, hb1, hl1, hsp1,
               searchFrame_set_hdr hF h h1 rfl (by framecalc), ?_⟩
             · intro h' ext' vs' m' hm6' hv' hfl' _ hl' hsp' hm'
@@ -857,7 +871,9 @@ public theorem search_post_prop_wp {Γ : Env}
             have hsp1 := searchSparseInv_of_view hv1 hsp
             have hfl1 := bv64_sub1_toNat_lt hfl0
             have hcc1 : CompactCfgCompat h h1 := .of_cfgEq rfl
-            c0_hcall hReduce
+            refine wp_call_of_spec _ _ ?_
+            dsimp only [vals, Arg.val]
+            apply hReduce
             refine ⟨rfl, F0, h1, ext, vs, R, hm6, hb1, hl1, hsp1,
               searchFrame_set_hdr hF h h1 rfl (by framecalc),
               fun _ h' ext' vs' m' hm6' hc' hb' hl' hsp' _ hfl' h20 hm' => ?_⟩

@@ -188,12 +188,9 @@ private theorem shard22_eval :
 /-- Certified `USlabRun` witness for `kissat_solve_bytes` (shard 22, `3` IR steps). -/
 theorem shard22_run :
     USlabRun kbRawMod "kissat_solve_bytes" [i64, i64, i64, i64, i64] [i64]
-      shard22Args shard22In shard22Rets shard22Out := by
-  refine USlabRun.of_interpUMemo bvCdclUTbl_compiles (cache := [shard21Memo])
-    (fnId := 453) ?_ rfl rfl shard22_eval
-  intro e he f as bs hsig
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-  subst he; cases hsig; exact shard21_run
+      shard22Args shard22In shard22Rets shard22Out :=
+  USlabRun.of_interpUMemo_singleton bvCdclUTbl_compiles (e := shard21Memo)
+    rfl shard21_run (fnId := 453) rfl rfl shard22_eval
 
 end
 

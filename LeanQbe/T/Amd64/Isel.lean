@@ -371,14 +371,16 @@ def opCopyBitsIns (w : Width) (pa : PArg Reg64 RegMm CondCode (.bits w.bits)) (r
     some (pre ++ [x64InsI w (.not (.reg (regW w rd)))], maskNone)
   | .vec _  => none
 
-/-- Non-destructive 3-address `lea` for `add`/`sub` reg+imm (`ra != rd`) at `W32`/`W64`. -/
+/-- Non-destructive 3-address `lea` for `add`/`sub` reg+imm (`ra != rd`), using 32-bit `lea` for
+8/16-bit widths (`W8`/`W16`) and `w` for `W32`/`W64`. -/
 @[expose]
 def opBinLeaImm? (w : Width) (k : AluBinKind) (ra : Reg64) (cb : BitVec w.bits) (rd : Reg64) :
     Option (List Instr × FlagMask) :=
-  if (w == .W32 || w == .W64) && ra != rd && (k == .add || k == .sub) then
+  if ra != rd && (k == .add || k == .sub) then
+    let lw : Width := if w == .W64 then .W64 else .W32
     let off64 : BitVec 64 := (if k == .add then cb else -cb).signExtend 64
     if fitsImm32 off64 then
-      some ([x64InsI w (.lea (regW w rd) (atDisp ra (Int64.ofBitVec off64)))], maskNone)
+      some ([x64InsI lw (.lea (regW lw rd) (atDisp ra (Int64.ofBitVec off64)))], maskNone)
     else none
   else none
 
@@ -1332,11 +1334,17 @@ def x64LoadSext (m n : Nat) (rd : Reg64) (a : AddrArg Reg64) : Option (List Dire
     Option (List Directive × FlagMask) :=
   emitCleanPair (x64StoreIns t pa a)
 
+/-- Whether `c` fits in an unsigned 8-bit immediate (`0..255`). -/
+@[expose] def fitsUImm8 (c : BitVec 64) : Bool :=
+  (c >>> 8) == 0#64
+
 /-- Emit `test` setting flags for `a &&& b` at width `w`. -/
 @[expose] def testDirectIns (w : Width) (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) :
     Option (List Instr) :=
   let regImm (rx : Reg64) (cy : BitVec w.bits) : List Instr :=
-    if w != .W64 || fitsImm32 (cy.setWidth 64) then
+    if (w == .W32 || w == .W64) && fitsUImm8 (cy.setWidth 64) then
+      [x64InsI .W8 (.test (.reg (b8 rx)) (immBitsOp .W8 (cy.setWidth 8)))]
+    else if w != .W64 || fitsImm32 (cy.setWidth 64) then
       [x64InsI w (.test (.reg (regW w rx)) (immBitsOp w cy))]
     else if fitsUImm32 (cy.setWidth 64) then
       [x64InsI .W32 (.test (.reg (d rx)) (immBitsOp .W32 (cy.setWidth 32)))]

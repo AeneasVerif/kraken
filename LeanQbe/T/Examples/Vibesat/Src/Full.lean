@@ -47,6 +47,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Reorder
 public import LeanQbe.T.Examples.Kissat.Src.Probe
 public import LeanQbe.T.Examples.Kissat.Src.Walk
 public import LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
+public import LeanQbe.T.Examples.Vibesat.Src.Cardinality
 public import LeanQbe.T.Examples.Vibesat.Src.Search
 public import LeanQbe.T.Examples.Vibesat.Wasm.GuestBytes
 
@@ -114,6 +115,7 @@ def vibesatHostFns : List Fn :=
   ++ Probe.fns
   ++ Walk.fns
   ++ XorGaussWasm.fns
+  ++ Cardinality.fns
   ++ LeanQbe.T.Examples.Vibesat.Src.Search.fns
 
 /-- Open Vibesat host `Module` calling lowered Wasm via `vibesat_wasm_extern`. -/
@@ -239,6 +241,7 @@ theorem vibesatHostModule_wf : ∀ f ∈ vibesatHostModule.fns, f.Wf := by
   have h := append_wf h Probe.fns_wf
   have h := append_wf h Walk.fns_wf
   have h := append_wf h XorGaussWasm.fns_wf
+  have h := append_wf h Cardinality.fns_wf
   exact append_wf h LeanQbe.T.Examples.Vibesat.Src.Search.fns_wf
 
 /-- Every function in `linkGuestWithHost guestFns` is `Fn.Wf` when `guestFns` are `Fn.Wf`. -/

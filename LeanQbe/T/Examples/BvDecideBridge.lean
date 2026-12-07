@@ -2,7 +2,7 @@ module
 
 public import Std.Tactic.BVDecide.Reflect
 public import LeanQbe.T.Examples.LratBytes
-public import LeanQbe.T.Examples.LratBytesDimacsLemmas
+public import LeanQbe.T.Examples.Dimacs.RoundTrip
 public import LeanQbe.T.FlatInterp
 public import LeanQbe.T.Examples.Kissat.Proofs.Full
 public import LeanQbe.T.Examples.Kissat.Spec.UnsatPkg
@@ -146,7 +146,10 @@ theorem unsat_of_verifyBVExprWith (solve : ByteArray → UInt64 → UInt64)
   have hv : ValidDimacsCnf ((AIG.toCNF bv.bitblast.relabelNat).relabel (· + 1)) :=
     (validDimacsB_iff _).mp hvalid
   obtain ⟨cnf', hparse, hunsat⟩ := hsound _ fuel hsolve
-  rw [encodeDimacsBA_toList, parseDimacs_encodeDimacs hv] at hparse
+  have hrt : parseDimacs (encodeDimacs ((AIG.toCNF bv.bitblast.relabelNat).relabel (· + 1))) =
+      some ((AIG.toCNF bv.bitblast.relabelNat).relabel (· + 1)) :=
+    Dimacs.parseDimacs_encodeDimacs hv
+  rw [encodeDimacsBA_toList, hrt] at hparse
   cases hparse
   have hunsat0 : (AIG.toCNF bv.bitblast.relabelNat).Unsat :=
     (CNF.unsat_relabel_iff (fun _ _ heq => Nat.succ.inj heq)).mp hunsat
@@ -162,7 +165,7 @@ on a `cnfSize`-byte DIMACS input. -/
 @[expose] def fullBridgeWorkLen (cnfSize : Nat) : Nat :=
   max 16384 (cnfSize * 24 + 8192)
 
-/-- Run the verified `418`-function full Kissat module (`Src.Full.kissatModule`) inside the
+/-- Run the verified `454`-function full Kissat module (`Src.Full.kissatModule`) inside the
 verified first-order interpreter (`interpModule`), returning `20` on UNSAT, `10` on SAT, or `0`
 on unknown / out-of-fuel / malformed input. -/
 @[expose] def solveFullInterp (cnf : ByteArray) (fuel : UInt64) : UInt64 :=
@@ -273,7 +276,7 @@ theorem solveFullInterp_sound (ba : ByteArray) (fuel : UInt64)
   · simp at h
 
 /-- End-to-end zero-axiom `BVLogicalExpr` reflection theorem backed by `interpModule` running
-the verified `418`-function `Kissat.Src.Full` C0 SAT solver (`<= std3`). -/
+the verified `454`-function `Kissat.Src.Full` C0 SAT solver (`<= std3`). -/
 theorem unsat_of_verifyBVExprFullInterp (bv : BVLogicalExpr) (fuel : UInt64)
     (h : verifyBVExprWith solveFullInterp bv fuel = true) :
     bv.Unsat :=

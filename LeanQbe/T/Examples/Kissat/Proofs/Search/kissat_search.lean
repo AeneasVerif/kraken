@@ -16,10 +16,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.SearchCalls
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.SearchStages
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 
@@ -39,7 +36,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Search
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Compact
@@ -99,10 +96,21 @@ public theorem kissat_search_wp_framed (Γ : Env)
             ArrLensOk hf searchArrs vsf ∧ SearchSparseInv F0 hf vsf ∧
             (SearchMem hp hf extf vsf ⋆ F hp hf ⋆ R) mf) ?_ ?_
       · intro _ mf ⟨hf, extf, vsf, hm6f, hcompf, hbf, hlf, hspf, hmf⟩
-        c0_hcall hLucky
-        refine ⟨F0, hf, extf, vsf, R, hm6f, hbf, hlf, hspf, hmf,
+        have hmf_pre := hmf
+        unfold SearchMem at hmf
+        sym => fsteps_nogrp; ftactic =>
+        clear hmf
+        refine wp_call_of_spec _ _ ?_
+        dsimp only [vals, Arg.val]
+        apply hLucky
+        refine ⟨F0, hf, extf, vsf, R, hm6f, hbf, hlf, hspf, hmf_pre,
           fun r1 h1 ext1 vs1 m1 hm61 hce1 hb1 hl1 hr1 h20_1 h02_1 hex1 hm1 => ?_⟩
         have hcomp1 : CompactCfgCompat h0 h1 := hcompf.trans (.of_cfgEq hce1)
+        let h1s := h1.set_search_ticks hf.search_ticks
+        have hv1s : searchView h1s = searchView h1 := rfl
+        have hcomp1s : CompactCfgCompat h0 h1s := hcomp1.trans (.of_cfgEq rfl)
+        have hb1s := searchHdrBounds_of_view hv1s hb1
+        have hl1s := arrLensOk_of_cfgEq rfl hl1
         unfold SearchMem at hm1
         sym =>
           fsteps_nogrp
@@ -110,13 +118,15 @@ public theorem kissat_search_wp_framed (Γ : Env)
               have hr1_eq : r1 = 10#64 := by assumption
               have hex1' := hex1 hr1_eq
               rw [hr1_eq]
-              exact mkPost 10#64 h1 ext1 vs1 m1 hm61 hcomp1 hb1 hl1 (.inr (.inl rfl))
-                (fun h => absurd h (by decide)) (fun _ => hex1') hm1
+              exact mkPost 10#64 h1s ext1 vs1 _ hm61 hcomp1s hb1s hl1s (.inr (.inl rfl))
+                (fun h => absurd h (by decide)) (fun _ => hex1')
+                (searchFrame_set_hdr hF h1 h1s rfl (by framecalc))
           · ftactic =>
               have hr1_eq : r1 = 20#64 := by assumption
               rw [hr1_eq]
-              exact mkPost 20#64 h1 ext1 vs1 m1 hm61 hcomp1 hb1 hl1 (.inr (.inr rfl))
-                (fun _ => h20_1 hr1_eq) (fun h => absurd h (by decide)) hm1
+              exact mkPost 20#64 h1s ext1 vs1 _ hm61 hcomp1s hb1s hl1s (.inr (.inr rfl))
+                (fun _ => h20_1 hr1_eq) (fun h => absurd h (by decide))
+                (searchFrame_set_hdr hF h1 h1s rfl (by framecalc))
           · ftactic =>
               have hr02 : r1 = 0#64 ∨ r1 = 2#64 := by
                 rcases hr1 with rfl | rfl | rfl | rfl
@@ -125,26 +135,30 @@ public theorem kissat_search_wp_framed (Γ : Env)
                 · exact absurd rfl (by assumption)
                 · exact absurd rfl (by assumption)
               have ⟨hsp1, _⟩ := h02_1 hr02
-              let h2 := h1.set_mode_saved_ticks h1.search_ticks
-              have hv2 : searchView h2 = searchView h1 := rfl
-              have hb2 := searchHdrBounds_of_view hv2 hb1
-              have hl2 := arrLensOk_of_cfgEq rfl hl1
-              have hsp2 := searchSparseInv_of_view hv2 hsp1
-              c0_hcall hClassify
-              simp only []
+              have hsp1s := searchSparseInv_of_view hv1s hsp1
+              let h2 := h1s.set_mode_saved_ticks hf.search_ticks
+              have hv2 : searchView h2 = searchView h1s := rfl
+              have hb2 := searchHdrBounds_of_view hv2 hb1s
+              have hl2 := arrLensOk_of_cfgEq rfl hl1s
+              have hsp2 := searchSparseInv_of_view hv2 hsp1s
+              refine wp_call_of_spec _ _ ?_
+              dsimp only [vals, Arg.val]
+              apply hClassify
               refine ⟨F0, h2, ext1, vs1, R, hm61, hb2, hl2, hsp2,
                 searchFrame_set_hdr hF h1 h2 rfl (by framecalc), ?_⟩
               intro h3 ext3 vs3 m3 hm63 hv3 _ _ hl3 hsp3 hm3
               have hce3 : h2.CfgEq h3 := cfgEq_of_searchView hv3
               have hb3 := searchHdrBounds_of_view hv3 hb2
-              c0_hcall hSetWm
-              simp only []
+              refine wp_call_of_spec _ _ ?_
+              dsimp only [vals, Arg.val]
+              apply hSetWm
               refine ⟨F0, h3, ext3, vs3, R, hm63, hb3, hl3, hsp3, hm3, ?_⟩
               intro h4 ext4 vs4 m4 hm64 hv4 _ _ hl4 hsp4 hm4
               have hce4 : h3.CfgEq h4 := cfgEq_of_searchView hv4
               have hb4 := searchHdrBounds_of_view hv4 hb3
-              c0_hcall hSetWm
-              simp only []
+              refine wp_call_of_spec _ _ ?_
+              dsimp only [vals, Arg.val]
+              apply hSetWm
               refine ⟨F0, h4, ext4, vs4, R, hm64, hb4, hl4, hsp4, hm4, ?_⟩
               intro h5 ext5 vs5 m5 hm65 hv5 _ _ hl5 hsp5 hm5
               have hce5 : h4.CfgEq h5 := cfgEq_of_searchView hv5
@@ -173,7 +187,9 @@ public theorem kissat_search_wp_framed (Γ : Env)
                       (fun h => absurd h (by decide)) (fun h => absurd h (by decide)) hms
                 · ftactic =>
                     obtain ⟨F_cur, hws⟩ := hsps
-                    c0_hcall hProp
+                    refine wp_call_of_spec _ _ ?_
+                    dsimp only [vals, Arg.val]
+                    apply hProp
                     refine ⟨F0, F_cur, hs, exts, vss, R, hm6s, hbs, hls, hws, hms,
                       fun rp hp_p extp vsp mp hm6p hcep hbp hlp hwp hflp htep hrp h1p
                         hmp => ?_⟩
@@ -203,7 +219,9 @@ public theorem kissat_search_wp_framed (Γ : Env)
                               fsteps_nogrp
                               · ftactic =>
                                   have ⟨hfl_lt, hoom_p, hconfl⟩ := h1p (by assumption)
-                                  c0_hcall hAnalyze
+                                  refine wp_call_of_spec _ _ ?_
+                                  dsimp only [vals, Arg.val]
+                                  apply hAnalyze
                                   refine ⟨F0, F_cur, hp_p, extp, vsp, R, hm6p, hbp, hlp, hwp,
                                     hoom_p, hconfl, hmp,
                                       fun ra ha exta vsa ma hm6a hcea hba hla hra
@@ -262,7 +280,9 @@ public theorem kissat_search_wp_framed (Γ : Env)
             refine wp_join0 (fun m' => m' = m) ?_ ?_
             · intro _ m' hm'
               subst m'
-              c0_hcall hFlush
+              refine wp_call_of_spec _ _ ?_
+              dsimp only [vals, Arg.val]
+              apply hFlush
               refine ⟨F0, h0, ext0, vs0, R, hm60, hb0, hl0, hsp0, hcl0, hm0_pre,
                 fun rf hf extf vsf mf hm6f hcef hbf hlf hrf _ h20f hnef hmf => ?_⟩
               sym =>

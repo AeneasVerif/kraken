@@ -6,3 +6,4 @@
 # When .p2align directives are stripped, GAS and llvm-mc produce 100% byte-identical .text.
 RAW_ALIGN_DIFF | lrat_trim | .p2align 5,,12 12B pad: GAS emits 90 + 11B nopw vs llvm-mc 12B nopw (0x194)
 RAW_ALIGN_DIFF | lrat_bytes | .p2align 5,,12 12B pad: GAS vs llvm-mc NOP choice at 0x814 shifts later pad by 3B (3734B vs 3737B)
+RAW_ALIGN_DIFF | nested | .p2align 5,,12 12B pad at 0x14: GAS emits 90 + 11B nopw vs LLVM 10B nopw + 66 90 (both 80B)

@@ -6,6 +6,7 @@
  * 20 = UNSATISFIABLE, 0 = UNKNOWN (malformed input, out of fuel or memory, or uncertified SAT
  * under -DKISSAT_UNSAT_ONLY=1), 10 = SATISFIABLE (certified SAT+UNSAT builds; prints DIMACS
  * `v ... 0` model unless `-n`/`--no-model` is passed), 1 = usage, RLIMIT_STACK, or I/O error. */
+#define _DEFAULT_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #include <errno.h>
 #include <stdint.h>
@@ -15,6 +16,8 @@
 #include <sys/mman.h>
 #include <sys/resource.h>
 #include <unistd.h>
+
+#include "work_sizing.h"
 
 extern uint64_t kissat_solve_bytes(const uint8_t *cnf_ptr, uint64_t cnf_len,
                                    uint8_t *work_ptr, uint64_t work_len, uint64_t fuel);
@@ -36,25 +39,55 @@ static int parse_u64(const char *s, uint64_t *out) {
   return 1;
 }
 
+typedef struct {
+  uint8_t *base;
+  size_t total;
+  uint8_t *ptr;
+  size_t len;
+} guarded_map_t;
+
+static void unmap_guarded(guarded_map_t *m) {
+  if (m && m->base && m->total) {
+    munmap(m->base, m->total);
+    m->base = NULL;
+    m->total = 0;
+    m->ptr = NULL;
+    m->len = 0;
+  }
+}
+
 /* Maps `len` bytes (copied from `init` if non-NULL) between two PROT_NONE guard pages, ending
  * at the upper guard page (or at `base + pg` when `len == 0` so no PROT_NONE pointer is formed).
- * Returns NULL on failure. */
-static uint8_t *map_guarded(const uint8_t *init, size_t len, int writable) {
-  size_t pg = (size_t)sysconf(_SC_PAGESIZE);
-  size_t data = ((len ? len : 1) + pg - 1) / pg * pg;
-  uint8_t *base = mmap(NULL, data + 2 * pg, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-  if (base == MAP_FAILED) return NULL;
+ * Applies MADV_NOHUGEPAGE only below 16 MiB via `kissat_apply_work_thp_policy` so small
+ * workspaces avoid 2 MiB THP page-zeroing latency while >=16 MiB workspaces keep default THP.
+ * Returns a zeroed `guarded_map_t` on failure. */
+static guarded_map_t map_guarded(const uint8_t *init, size_t len, int writable) {
+  guarded_map_t m = {NULL, 0u, NULL, 0u};
+  long pg_l = sysconf(_SC_PAGESIZE);
+  if (pg_l <= 0) return m;
+  size_t pg = (size_t)pg_l;
+  size_t req = len ? len : 1u;
+  if (req > ((size_t)-1) - 3u * pg) return m;
+  size_t data = ((req + pg - 1u) / pg) * pg;
+  size_t total = data + 2u * pg;
+  uint8_t *base = mmap(NULL, total, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (base == MAP_FAILED) return m;
+  (void)kissat_apply_work_thp_policy(base + pg, data, len);
   if (mprotect(base + pg, data, PROT_READ | PROT_WRITE) != 0) {
-    munmap(base, data + 2 * pg);
-    return NULL;
+    munmap(base, total);
+    return m;
   }
   uint8_t *ptr = len ? (base + pg + data - len) : (base + pg);
   if (init && len) memcpy(ptr, init, len);
   if (!writable && mprotect(base + pg, data, PROT_READ) != 0) {
-    munmap(base, data + 2 * pg);
-    return NULL;
+    munmap(base, total);
+    return m;
   }
-  return ptr;
+  m.base = base;
+  m.total = total;
+  m.ptr = ptr;
+  m.len = len;
+  return m;
 }
 
 static uint8_t *read_all(FILE *f, size_t *len) {
@@ -126,6 +159,8 @@ int main(int argc, char **argv) {
     }
   }
   if (!path) return usage("missing input file");
+  if (work_mb > (uint64_t)(((size_t)-1) >> 20))
+    return usage("--work-mb exceeds addressable memory");
   struct rlimit rl;
   if (getrlimit(RLIMIT_STACK, &rl) != 0 ||
       (rl.rlim_cur != RLIM_INFINITY && rl.rlim_cur < 65536)) {
@@ -138,34 +173,66 @@ int main(int argc, char **argv) {
   uint8_t *raw = read_all(f, &cnf_len);
   if (f != stdin) fclose(f);
   if (!raw) { fprintf(stderr, "kissat-leanqbe: cannot read %s\n", path); return 1; }
-  size_t work_len = (size_t)work_mb << 20;
-  uint8_t *cnf = map_guarded(raw, cnf_len, 0);
-  uint8_t *work = map_guarded(NULL, work_len, 1);
+  guarded_map_t cnf = map_guarded(raw, cnf_len, 0);
   free(raw);
-  if (!cnf || !work) { fprintf(stderr, "kissat-leanqbe: out of memory\n"); return 1; }
-  uint64_t r = kissat_solve_bytes(cnf, cnf_len, work, work_len, fuel);
-  if (r == 20) { puts("s UNSATISFIABLE"); return 20; }
+  if (!cnf.ptr) { fprintf(stderr, "kissat-leanqbe: out of memory\n"); return 1; }
+
+  size_t max_work_len = (size_t)work_mb << 20;
+  size_t work_len = kissat_initial_work_bytes(cnf_len, max_work_len);
+  guarded_map_t work = {NULL, 0u, NULL, 0u};
+  uint64_t r = 0ULL;
+  for (;;) {
+    work = map_guarded(NULL, work_len, 1);
+    if (!work.ptr) {
+      unmap_guarded(&cnf);
+      fprintf(stderr, "kissat-leanqbe: out of memory\n");
+      return 1;
+    }
+    r = kissat_solve_bytes(cnf.ptr, cnf_len, work.ptr, work_len, fuel);
+    if (!kissat_work_failed_oom(work.ptr, work_len, r)) break;
+    size_t next_len = kissat_next_work_bytes(work_len, max_work_len);
+    if (next_len == 0u) break;
+    unmap_guarded(&work);
+    work_len = next_len;
+  }
+  if (r == 20) {
+    unmap_guarded(&work);
+    unmap_guarded(&cnf);
+    puts("s UNSATISFIABLE");
+    return 20;
+  }
 #if defined(KISSAT_UNSAT_ONLY) && KISSAT_UNSAT_ONLY
   /* SAT (r == 10) is intentionally uncertified for UNSAT-only inprocessing solvers. */
   (void)no_model;
-  if (r == 10) { puts("s UNKNOWN"); return 0; }
+  if (r == 10) {
+    unmap_guarded(&work);
+    unmap_guarded(&cnf);
+    puts("s UNKNOWN");
+    return 0;
+  }
 #else
   if (r == 10) {
     if (no_model) {
+      unmap_guarded(&work);
+      unmap_guarded(&cnf);
       puts("s SATISFIABLE");
       return 10;
     }
-    uintptr_t wp = (uintptr_t)work;
+    uintptr_t wp = (uintptr_t)work.ptr;
     uintptr_t pad = (wp & 7u) ? (8u - (wp & 7u)) : 0u;
     if (work_len < pad) {
+      unmap_guarded(&work);
+      unmap_guarded(&cnf);
       fprintf(stderr, "kissat-leanqbe: invalid workspace alignment\n");
       return 1;
     }
-    const uint64_t *hdr = (const uint64_t *)(work + pad);
+    const uint64_t *hdr = (const uint64_t *)(work.ptr + pad);
 #if !defined(KISSAT_CLI_PLAIN_LAYOUT) || !KISSAT_CLI_PLAIN_LAYOUT
     if (work_len - pad >= 8ULL && hdr[0] == 0x4D36484452455831ULL) {
       /* FullM6Hdr ("M6HDREX1"): FullHdr starts at word 288 (2304 bytes). */
       if (work_len - pad < 288ULL * 8ULL) {
+        unmap_guarded(&work);
+        unmap_guarded(&cnf);
         fprintf(stderr, "kissat-leanqbe: truncated M6 header\n");
         return 1;
       }
@@ -174,22 +241,30 @@ int main(int argc, char **argv) {
     }
 #endif
     if (work_len - pad < 72ULL) {
+      unmap_guarded(&work);
+      unmap_guarded(&cnf);
       fprintf(stderr, "kissat-leanqbe: truncated SAT header\n");
       return 1;
     }
     uint64_t mv = hdr[0];
     uintptr_t vals_ptr = (uintptr_t)hdr[8];
     uintptr_t ws_lo = (uintptr_t)hdr + 72ULL;
-    uintptr_t ws_hi = (uintptr_t)work + work_len;
+    uintptr_t ws_hi = (uintptr_t)work.ptr + work_len;
     if (vals_ptr < ws_lo || vals_ptr > ws_hi || mv > (uint64_t)(ws_hi - vals_ptr) / 2ULL) {
+      unmap_guarded(&work);
+      unmap_guarded(&cnf);
       fprintf(stderr, "kissat-leanqbe: invalid SAT model pointer\n");
       return 1;
     }
     puts("s SATISFIABLE");
     print_dimacs_model((const int8_t *)vals_ptr, mv);
+    unmap_guarded(&work);
+    unmap_guarded(&cnf);
     return 10;
   }
 #endif
+  unmap_guarded(&work);
+  unmap_guarded(&cnf);
   puts("s UNKNOWN");
   return 0;
 }

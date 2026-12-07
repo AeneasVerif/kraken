@@ -1,7 +1,6 @@
 module
 
 public import LeanQbe.T.Live
-public import LeanQbe.T.SpillFlags
 
 /-!
 # Register Allocation Emission, Parallel Moves, and `Spill` Context (`SpillEmit`, untrusted)
@@ -20,7 +19,7 @@ set_option autoImplicit false
 namespace LeanQbe.T
 namespace Spill
 
-open Live Rega SpillFlags
+open Live Rega
 
 inductive Home (Cond : Type) where
   | none | gpr (r : Nat) | vec (v : Nat) | flag (c : Cond) | slot (s : Nat) (w : SlotWidth)
@@ -236,7 +235,7 @@ public section
 namespace LeanQbe.T
 namespace Spill
 
-open Live Rega SpillFlags
+open Live Rega
 
 @[inline] def isSelectOpCode {sig ts : List Ty} : OpCode sig ts → Bool
   | .select _ => true
@@ -363,14 +362,27 @@ def sinkCost {I : Isa} (c : Ctx I) (x : Nat) : Nat → Bool → Tree → Nat
   | w, arm, .group _ _ k => sinkCost c x w arm k
   | _, _, .ret .. | _, _, .exit .. | _, _, .stop _ => 0
 
+/-- True when `t` is a direct `.jump` terminator. -/
+def isJumpTerm : Tree → Bool
+  | .jump .. => true
+  | _ => false
+
 /-- Sink the deferred store of `x` into the arms of `jnz ip` iff that is estimated strictly
 cheaper than storing before the branch. -/
 private def sinkOk {I : Isa} (c : Ctx I) (ip : Nat) (t e : Tree) (x : Nat) : Bool :=
   c.opt || match c.brW.find? ip with
   | some (m, mT, mE) =>
-    let cT := if natMem x t.lv then sinkCost c x mT true t else 0
-    let cE := if natMem x e.lv then sinkCost c x mE true e else 0
-    let pen := match e with | .jump .. => if Nat.ble 1 cE then mT else 0 | _ => 0
+    let inT := natMem x t.lv
+    let inE := natMem x e.lv
+    let rawT := if inT then sinkCost c x mT true t else 0
+    let rawE := if inE then sinkCost c x mE true e else 0
+    let oneSide := !inT || !inE
+    let bothJmp := oneSide && isJumpTerm t && isJumpTerm e
+    let cT := if bothJmp then min mT rawT else rawT
+    let cE := if bothJmp then min mE rawE else rawE
+    let pen :=
+      if oneSide && (isJumpTerm t || Nat.blt mE mT) then 0
+      else match e with | .jump .. => if Nat.ble 1 cE then mT else 0 | _ => 0
     Nat.blt (cT + cE + pen) m
   | none => false
 
@@ -698,7 +710,7 @@ def jumpSlotMoves {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond)) (slotOk : Tr
 /-- Slot-homed uncached operands that `Rega.trySlotOp` can keep in `[%rsp+off]` directly. -/
 private def slotOpNoLoad {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond)) (r0? : Option I.Reg)
     (lv _la : List Nat) (pd : Pend) (rl : List Nat) (gC : List (Nat × Nat))
-    (ip nv0 : Nat) {ts : List Ty} (op : Op VNat ts) : List Nat :=
+    (ip nv0 : Nat) {ts : List Ty} (op : Op VNat ts) (reused : List Nat := []) : List Nat :=
   let hasLiveFlag : Bool := lv.any fun x =>
     match home.getD x .none with | .flag _ => true | _ => false
   if hasLiveFlag || (c.addrDeps.find? ip).isSome || (c.distinctOps.find? ip).isSome then []
@@ -711,6 +723,7 @@ private def slotOpNoLoad {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond)) (r0? 
       gC.any (fun (y, r) => Nat.beq y x && natMem x lv && !natMem r clobG) ||
       pd.gSt.any fun (y, _, r) => Nat.beq y x && isSlot y && natMem x lv && !natMem r clobG
     let isUncachedSlot (x : Nat) : Bool := isSlot x && !inCache x
+    let canFoldCmp (x : Nat) : Bool := isUncachedSlot x && !natMem x reused
     let hasGprAt (x : Nat) : Bool :=
       (match home.getD x .none with | .gpr _ => true | _ => false) || inCache x
     let tryAlu {n : Nat} (isAddSub : Bool) (code : OpCode [.bits n, .bits n] [.bits n])
@@ -744,11 +757,11 @@ private def slotOpNoLoad {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond)) (r0? 
       match a, b with
       | .var x, .var y =>
         if Nat.beq x y then []
-        else if isUncachedSlot x && cmpOk co && (!natMem x _la || !isUncachedSlot y) then [x]
-        else if isUncachedSlot y && cmpOk co.swap then [y]
+        else if canFoldCmp x && cmpOk co && (!natMem x _la || !canFoldCmp y) then [x]
+        else if canFoldCmp y && cmpOk co.swap then [y]
         else []
-      | .var x, .imm _ => if isUncachedSlot x && cmpOk co then [x] else []
-      | .imm _, .var y => if isUncachedSlot y && cmpOk co.swap then [y] else []
+      | .var x, .imm _ => if canFoldCmp x && cmpOk co then [x] else []
+      | .imm _, .var y => if canFoldCmp y && cmpOk co.swap then [y] else []
       | _, _ => []
     | .add (.bits n), (a, b, ()) => tryAlu true (.add (.bits n)) a b
     | .sub (.bits n), (a, b, ()) => tryAlu true (.sub (.bits n)) a b
@@ -812,8 +825,8 @@ def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
         { st with dest := dest, pre := recordPre ip (clrAt.getD ip false) mvs0 st.pre,
                   variant := var' }
     | none =>
-      let noLoad := (slotOpNoLoad c home r0 lv laAfter pd rl gC ip nv0 op).filter
-        (!natMem · (c.regionReused.getD ip []))
+      let noLoad := (slotOpNoLoad c home r0 lv laAfter pd rl gC ip nv0 op
+        (c.regionReused.getD ip [])).filter (!natMem · (c.regionReused.getD ip []))
       let (mvs0, gC1, vC1, df1) :=
         if noLoad.isEmpty then (mvs0, gC1, vC1, df1)
         else buildPre c home st.usedCs lv laAfter ops pd

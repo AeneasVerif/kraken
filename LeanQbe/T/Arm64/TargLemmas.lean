@@ -8,7 +8,9 @@ import LeanQbe.T.Arm64.IselLemmas4
 import LeanQbe.T.Arm64.IselNarrowLemmas
 import LeanQbe.T.Arm64.IselFlagHooksLemmas
 import LeanQbe.T.Arm64.FrameLemmas
+import LeanQbe.T.Arm64.IselCorePure
 import LeanQbe.T.Arm64.IselPairLemmas5
+import LeanQbe.T.Arm64.BlockLayoutLemmas
 
 /-!
 # AAPCS64 Arm64 `LabelClean`, `TargetLayout`, `TargetInit`, & Concrete Lifting
@@ -74,6 +76,7 @@ theorem armLabelClean : Rega.LabelClean armTarget.toIsa where
   opScr _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armOpScr_noLab h2 l
   ccmp _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armCcmp_noLab h2 l
   selectNeg _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armSelectNeg_noLab h2 l
+  mulAdd _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armMulAdd_noLab h2 l
   cmpMemZextIdx _ _ _ _ _ _ _ _ _ _ h l := armCmpMemZextIdx_noLab h l
   cmpMemZextIdxAddrScr _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by
     cases h1; exact armCmpMemZextIdxAddrScr_noLab h2 l
@@ -99,19 +102,22 @@ theorem armLabelClean : Rega.LabelClean armTarget.toIsa where
   epilogue := armEpilogue_noLab
   slotSt := armSlotSt_noLab
   slotLd := armSlotLd_noLab
-  saveRegs := fun _ base rs h l => by cases h; exact armSaveRegs_noLab base rs l
-  restoreRegs := fun _ base rs h l => by cases h; exact armRestoreRegs_noLab base rs l
+  enterFn := fun _ nslots saved h l => by cases h; exact armEnterFn_noLab nslots saved l
+  leaveFn := fun _ nslots saved h l => by cases h; exact armLeaveFn_noLab nslots saved l
   canonAbi := armCanonAbi_noLab
   call := armCall_noLab
   exitJmp := armExitJmp_noLab
   ret := armRet_noLab
-  postPair_label_mem := label_mem_pairDirs_iff
-  postPair_labelsUnique := pairDirs_labelsUnique
+  postPair_label_mem := fun ds fn l h0 h =>
+    armLayoutDirs_label_mem_or_syn ds fn l h0 ((label_mem_pairDirs_iff _ l).mp h)
+  postPair_labelsUnique := fun ds hu =>
+    pairDirs_labelsUnique _ (armLayoutDirs_labelsUnique ds hu)
 
-/-- `armTarget`'s post-lowering `pairDirs` (`stp`/`ldp`) pass preserves labels and soundness. -/
+/-- `armTarget`'s post-lowering `pairDirs ∘ armLayoutDirs` pass preserves labels and soundness. -/
 instance armPostPairOk : PostPairOk armTarget where
-  label_mem _ := label_mem_pairDirs_iff
-  lowerFn_correct _ := lowerFn_pair_correct
+  label_mem _ ds l h :=
+    (label_mem_pairDirs_iff (armLayoutDirs ds) l).mpr (armLayoutDirs_label_mem_of_mem ds l h)
+  lowerFn_correct _ := arm_lowerFn_layout_pair_correct armLabelClean
 
 /-! ## 2. Concrete Kraken AArch64 `TargetLayout` -/
 

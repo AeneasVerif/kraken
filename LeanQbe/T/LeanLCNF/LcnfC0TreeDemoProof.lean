@@ -1,9 +1,10 @@
 module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0TreeDemo
-public import LeanQbe.T.LeanLCNF.LcnfC0StringsSpec
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 public import LeanQbe.T.MainCertScc
 public import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.Rules
 
@@ -36,9 +37,8 @@ public section
 
 namespace LeanQbe.T.LeanLCNF
 
-open Std Std.ExtHashMap
-open LeanQbe.T
-open LeanQbe.T.C0Step
+open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.C0Step
+open Runtime.Spec Runtime.Spec.Strings
 
 /-! ## 1. Tagged-Scalar `Nat` Helpers & `Tree` Heap Predicates -/
 
@@ -54,28 +54,14 @@ private theorem tree_boxNat_add_fast {aVal bVal : Nat} (hlt : aVal + bVal < 2 ^ 
     ((boxNat aVal &&& boxNat bVal &&& 1#64) != 0#64) = true ∧
     ((boxNat aVal - 1#64 + boxNat bVal).ult (boxNat bVal)) = false ∧
     (boxNat aVal - 1#64) + boxNat bVal = boxNat (aVal + bVal) := by
-  have ha : (boxNat aVal).toNat = 2 * aVal + 1 := by
-    unfold boxNat; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hb : (boxNat bVal).toNat = 2 * bVal + 1 := by
-    unfold boxNat; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hsub : (boxNat aVal - 1#64).toNat = 2 * aVal := by
-    rw [BitVec.toNat_sub_of_le (by simp [BitVec.le_def, ha])]
-    simp [ha]
-  have hadd : ((boxNat aVal - 1#64) + boxNat bVal).toNat = 2 * (aVal + bVal) + 1 := by
-    rw [BitVec.toNat_add, hsub, hb, Nat.mod_eq_of_lt (by omega)]
-    omega
   have hsumEq : (boxNat aVal - 1#64) + boxNat bVal = boxNat (aVal + bVal) := by
-    apply BitVec.eq_of_toNat_eq
-    rw [hadd, boxNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have ha1 : (boxNat aVal &&& 1#64) = 1#64 := tree_boxNat_and_one (by omega)
-  have hb1 : (boxNat bVal &&& 1#64) = 1#64 := tree_boxNat_and_one (by omega)
+    unfold boxNat; bv_omega
   have hlsb : (boxNat aVal &&& boxNat bVal &&& 1#64) = 1#64 := by
-    rw [BitVec.and_assoc, hb1, ha1]
+    rw [BitVec.and_assoc, tree_boxNat_and_one (by omega), tree_boxNat_and_one (by omega)]
   have hbit : ((boxNat aVal &&& boxNat bVal &&& 1#64) != 0#64) = true := by
     rw [hlsb]; decide
   have hult : ((boxNat aVal - 1#64 + boxNat bVal).ult (boxNat bVal)) = false := by
-    rw [BitVec.ult, decide_eq_false_iff_not, hadd, hb]
-    omega
+    rw [BitVec.ult, decide_eq_false_iff_not]; unfold boxNat; bv_omega
   exact ⟨hbit, hult, hsumEq⟩
 
 /-- Little-endian header bytes of a `Tree.node` heap object (`m_rc = 1`, `m_cs_sz = 32`,
@@ -174,16 +160,13 @@ private theorem wp_treeDecRefExpr_scalar {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hbit : ((obj &&& 1#64) != 0#64) = true := by rw [hsc]; decide
   dsimp only [treeDecRefExpr]
   c0_let_simp
-  refine wp_join_group (fun _ m' => m' = m) ?_ ?_
-  · rintro J ⟨⟩ m' hm'
-    subst m'
-    rw [Blocks.get.eq_1]
-    exact hcont
-  · intro J hJ
+  fjoin0 (fun (m' : Mem 64) => m' = m)
+  · next m' hm' => subst m'; exact hcont
+  · next J hJ =>
     rw [wp_jnz]
     refine ⟨fun _ => ?_, fun h => absurd h (by simp [Arg.val_var, hbit])⟩
     rw [wp_jump]
-    exact hJ () m rfl
+    exact hJ m rfl
 
 private def treeNatAddExpr (rt : Val i64) (a : Arg Val i64) (b : Val i64)
     (cont : Tup Val [i64] → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
@@ -213,12 +196,10 @@ private theorem wp_treeNatAddExpr_fast {Γ : Env} {Q : Post [i64]} {X : XPost} {
   obtain ⟨hbit, hult, heq⟩ := tree_boxNat_add_fast hlt
   dsimp only [treeNatAddExpr]
   c0_let_simp
-  refine wp_join_group (fun s m' => s.1 = boxNat (aVal + bVal) ∧ m' = m) ?_ ?_
-  · rintro Jsum ⟨sVal, ⟨⟩⟩ m' ⟨rfl, hm'⟩
-    subst m'
-    rw [Blocks.get.eq_1]
-    exact hcont
-  · intro Jsum hJsum
+  fjoin_state (proj := fun s : BitVec 64 => (s, ()))
+    (inv := fun s m' => s = boxNat (aVal + bVal) ∧ m' = m)
+  · next s m' h => obtain ⟨rfl, hm'⟩ := h; subst m'; exact hcont
+  · next Jsum hJsum =>
     rw [wp_jnz]
     refine ⟨fun _ => ?_, fun h => absurd h (by simp [Arg.val_var, ha, hbit])⟩
     c0_let_simp
@@ -248,15 +229,16 @@ private theorem wp_treeTagDispatch_leaf {Γ : Env} {Q : Post [i64]} {X : XPost} 
     wp Γ Q X (treeTagDispatchExpr 1#64 nodeBody) m := by
   dsimp only [treeTagDispatchExpr]
   c0_let_simp
-  refine wp_join_group (fun tagTup m' => tagTup.1 = 0#64 ∧ m' = m) ?_ ?_
-  · rintro J ⟨tag, ⟨⟩⟩ m' ⟨rfl, rfl⟩
-    rw [Blocks.get.eq_1]
+  fjoin_state (proj := fun tag : BitVec 64 => (tag, ()))
+    (inv := fun tag m' => tag = 0#64 ∧ m' = m)
+  · next tag m' h =>
+    obtain ⟨rfl, rfl⟩ := h
     c0_let_simp
     rw [wp_jnz]
     refine ⟨fun _ => ?_, fun h => absurd h (by simp [Arg.val_var])⟩
     rw [wp_ret]
     exact hq
-  · intro J hJ
+  · next J hJ =>
     rw [wp_jnz]
     refine ⟨fun _ => ?_, fun h => absurd h (by simp [Arg.val_var])⟩
     c0_let_simp
@@ -269,20 +251,21 @@ private theorem wp_treeTagDispatch_node {Γ : Env} {Q : Post [i64]} {X : XPost} 
     wp Γ Q X (treeTagDispatchExpr p nodeBody) m := by
   dsimp only [treeTagDispatchExpr]
   c0_let_simp
-  refine wp_join_group (fun tagTup m' => tagTup.1 = 1#64 ∧ m' = m) ?_ ?_
-  · rintro J ⟨tag, ⟨⟩⟩ m' ⟨rfl, hm'⟩
+  fjoin_state (proj := fun tag : BitVec 64 => (tag, ()))
+    (inv := fun tag m' => tag = 1#64 ∧ m' = m)
+  · next tag m' h =>
+    obtain ⟨rfl, hm'⟩ := h
     subst m'
-    rw [Blocks.get.eq_1]
     c0_let_simp
     rw [wp_jnz]
     refine ⟨fun h => absurd h (by simp [Arg.val_var]), fun _ => hbody⟩
-  · intro J hJ
+  · next J hJ =>
     rw [wp_jnz]
     refine ⟨fun h => absurd h (by simp [Arg.val_var, hp0]), fun _ => ?_⟩
     c0_let_simp
     refine wp_load_of (v := 1#8) (by simpa [Arg.val_var] using hldTag) ?_
     c0_let_simp
-    exact hJ (1#64, ()) m ⟨rfl, rfl⟩
+    exact hJ 1#64 m ⟨rfl, rfl⟩
 
 /-! ## 3. Depth-Indexed Specifications & `BudgetEnv.lfp_wf_mkSccOp` Proofs -/
 

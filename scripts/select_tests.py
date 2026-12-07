@@ -23,19 +23,35 @@ SUITE_ORDER: tuple[str, ...] = (
     "./test/run.sh",
     "./test/arm64/run.sh",
     "./test/c0/run.sh",
+    "./test/c0/run_fuzz_ubsan.sh",
     "./test/lcnf/run.sh",
     "./test/bootstrap0/run_stage_c_native.sh",
     "./test/cpp/run.sh",
+    "./test/c/run.sh",
     "./test/t_qbe/run.sh",
     "./test/t_lrat/run.sh",
-    "./tool/test_lrat_check.sh",
+    "./tools/lrat/test_lrat_check.sh",
     "./test/t_bignum/run.sh",
     "./test/t_chacha/run.sh",
     "bash ./bench/kissat/build_c0_direct.sh --asan",
     "./test/kissat/run.sh",
     "./test/kissat/test_cli_solver.sh",
+    "./test/cec/run_smoke.sh",
+    "python3 -B ./test/wasm_spec/run_wast_diff.py",
     "./test/binary_layout/run.sh",
+    "./test/binary_layout/run_arisca_full.sh",
+    "python3 -B ./test/asm_elf64/verify_x64_m0.py",
+    "python3 -B ./test/asm_elf64/verify_arm64_m0.py",
     "./test/kraken_isa/run.sh",
+    "./test/compiler/run.sh",
+    "./native/check.sh",
+    "./bv_decide_qbe/scripts/check.sh",
+    "./tools/cec/test_cec_tools.sh",
+    "./tools/cec/test_cec_pair_tools.sh",
+    "./tools/cec/test_cec_hybrid_tools.sh",
+    "python3 -B ./tools/vibebv/test_vibebv.py",
+    "./examples/native_cec/check.sh",
+    "./scripts/native_ci.sh",
 )
 
 DOC_ONLY_RE = re.compile(
@@ -45,7 +61,7 @@ DOC_ONLY_RE = re.compile(
 SCRIPT_ONLY_RE = re.compile(r"^scripts/.*\.(?:sh|py|lean)$")
 
 PROOF_LEAN_RE = re.compile(
-    r"(?:Proof|Lemmas|Audit|Spec|Bridge|Nv|SatSound)[0-9]*\.lean$|/(?:Proof|Build)/"
+    r"(?:Proof|Lemmas|Audit|Spec|Nv|SatSound)[0-9]*\.lean$|/(?:Proofs?|Spec)/"
 )
 
 CERT_LEAN_RE = re.compile(
@@ -56,9 +72,21 @@ TEST_TREE_RE = re.compile(
     r"^(?:LeanQbeTest|LeanQbeBootstrap0Test)/.*\.lean$"
 )
 
+RUNTIME_TEST_GEN_SUITES: dict[str, str] = {
+    "LeanQbeTest/T/C0Test.lean": "./test/c0/run.sh",
+    "LeanQbeTest/T/PrintCTest.lean": "./test/c/run.sh",
+    "LeanQbeTest/T/PrintCppTest.lean": "./test/cpp/run.sh",
+    "LeanQbeTest/T/LratBytesTest.lean": "./test/t_lrat/run.sh",
+    "LeanQbeTest/T/IRFuzzGen.lean": "./test/compiler/run.sh",
+    "LeanQbeTest/T/IRFuzzDiffTest.lean": "./test/compiler/run.sh",
+    "LeanQbeTest/T/IRFuzzCli.lean": "./test/compiler/run.sh",
+    "LeanQbeTest/T/IRFuzzX64Test.lean": "./test/compiler/run.sh",
+    "LeanQbeTest/T/IRFuzzArm64Test.lean": "./test/compiler/run.sh",
+}
+
 EXEC_DECL_RE = re.compile(
     r"\b(?:def|abbrev|structure|inductive|class|instance|macro|syntax|elab"
-    r"|opaque|partial|unsafe)\b|kissat_c0!|c0_file!|def_c0!|compile_linked_chunks!"
+    r"|opaque|partial|unsafe)\b|kissat_c0!|c0_file!|def_c0!|linked_seg_cert!|seg_cert!|fn_cert!"
 )
 
 PROOF_LINE_RE = re.compile(
@@ -119,7 +147,13 @@ def select_suites(
         f = raw.strip()
         if not f:
             continue
+        if f == "scripts/native_ci.sh":
+            selected.add("./scripts/native_ci.sh")
+            continue
         if DOC_ONLY_RE.fullmatch(f) or SCRIPT_ONLY_RE.fullmatch(f):
+            continue
+        if f in RUNTIME_TEST_GEN_SUITES:
+            selected.add(RUNTIME_TEST_GEN_SUITES[f])
             continue
         if f in BARREL_PATHS or TEST_TREE_RE.fullmatch(f):
             continue
@@ -130,22 +164,72 @@ def select_suites(
                 continue
 
         # Subsystem routing
-        if f.startswith(("LeanQbe/T/Frontend/C0/", "LeanQbe/T/Frontend/C0.lean", "test/c0/")):
+        if f == "test/c0/run_fuzz_ubsan.sh" or f.startswith("test/c0/fuzz/"):
+            selected.add("./test/c0/run_fuzz_ubsan.sh")
+        elif f.startswith(("LeanQbe/T/Frontend/C0/", "LeanQbe/T/Frontend/C0.lean", "test/c0/")):
             selected.add("./test/c0/run.sh")
         elif f.startswith(("LeanQbe/T/LeanLCNF/", "test/lcnf/")):
             selected.add("./test/lcnf/run.sh")
         elif f.startswith(("LeanQbe/T/Bootstrap0/", "test/bootstrap0/")):
             selected.add("./test/bootstrap0/run_stage_c_native.sh")
+        elif f == "test/binary_layout/run_arisca_full.sh" or f.startswith(
+            ("LeanQbe/T/Examples/Arisca/WasmFull/", "LeanQbe/T/Examples/Arisca/WasmGuestFull/")
+        ):
+            selected.add("./test/binary_layout/run_arisca_full.sh")
         elif f in (
             "LeanQbe/T/BinaryLayout.lean",
+            "LeanQbe/T/BinaryLayoutArch.lean",
             "LeanQbe/T/BinaryLayoutElab.lean",
             "LeanQbe/T/MainCertBinaryHost.lean",
             "LeanQbe/T/Amd64/BinaryLayout.lean",
             "LeanQbe/T/Arm64/BinaryLayout.lean",
         ) or f.startswith("test/binary_layout/"):
             selected.add("./test/binary_layout/run.sh")
+        elif f.startswith("test/compiler/"):
+            selected.add("./test/compiler/run.sh")
         elif f.startswith("test/kraken_isa/"):
             selected.add("./test/kraken_isa/run.sh")
+        elif f.startswith(("LeanQbe/T/Wasm/", "test/wasm_spec/")):
+            selected.add("python3 -B ./test/wasm_spec/run_wast_diff.py")
+        elif f.startswith("test/asm_elf64/"):
+            if "arm64" in f or "emit_m0_test" in f:
+                selected.add("python3 -B ./test/asm_elf64/verify_arm64_m0.py")
+            if "x64" in f:
+                selected.add("python3 -B ./test/asm_elf64/verify_x64_m0.py")
+            if not any(k in f for k in ("x64", "arm64", "emit_m0_test")):
+                selected.update({
+                    "python3 -B ./test/asm_elf64/verify_x64_m0.py",
+                    "python3 -B ./test/asm_elf64/verify_arm64_m0.py",
+                })
+        elif f.startswith(("LeanQbe/T/Examples/Cec/", "test/cec/")):
+            selected.add("./test/cec/run_smoke.sh")
+        elif f.startswith("tools/cec/"):
+            if f == "tools/cec/test_cec_pair_tools.sh":
+                selected.add("./tools/cec/test_cec_pair_tools.sh")
+            elif f == "tools/cec/test_cec_hybrid_tools.sh":
+                selected.add("./tools/cec/test_cec_hybrid_tools.sh")
+            elif f == "tools/cec/test_cec_tools.sh":
+                selected.add("./tools/cec/test_cec_tools.sh")
+            else:
+                selected.update({
+                    "./tools/cec/test_cec_tools.sh",
+                    "./tools/cec/test_cec_pair_tools.sh",
+                    "./tools/cec/test_cec_hybrid_tools.sh",
+                })
+        elif f.startswith(("native/", "attest/", "LeanQbe/T/Native/")) or f.startswith(
+            ("LeanQbe/T/Amd64/Native/", "LeanQbe/T/Arm64/Native/")
+        ):
+            selected.add("./native/check.sh")
+        elif f.startswith("bv_decide_qbe/"):
+            selected.add("./bv_decide_qbe/scripts/check.sh")
+        elif f.startswith("tools/vibebv/"):
+            selected.add("python3 -B ./tools/vibebv/test_vibebv.py")
+        elif f.startswith("examples/native_cec/") or re.match(
+            r"^LeanQbe/T/(?:Amd64|Arm64)/Examples/NativeCec", f
+        ):
+            selected.add("./examples/native_cec/check.sh")
+        elif f.startswith("examples/"):
+            selected.add("./scripts/native_ci.sh")
         elif f == "test/kissat/test_cli_solver.sh" or f in (
             "bench/kissat/build_solver.sh",
             "bench/kissat/kissat_cli.c",
@@ -159,16 +243,21 @@ def select_suites(
                 selected.add("./test/kissat/run.sh")
             else:
                 selected.add("bash ./bench/kissat/build_c0_direct.sh --asan")
+        elif (
+            f in ("LeanQbe/T/PrintC.lean", "LeanQbe/T/Runtime/tqbe_rt.h")
+            or f.startswith("test/c/")
+        ):
+            selected.update({"./test/c/run.sh", "./test/c0/run.sh", "./test/c0/run_fuzz_ubsan.sh"})
         elif f in ("LeanQbe/T/PrintCpp.lean",) or f.startswith(("LeanQbe/T/Runtime/", "test/cpp/")):
             selected.update({"./test/cpp/run.sh", "./test/t_lrat/run.sh"})
         elif f == "LeanQbe/T/PrintQbe.lean" or f.startswith("test/t_qbe/"):
             selected.add("./test/t_qbe/run.sh")
         elif (
             f.startswith("LeanQbe/T/Examples/LratBytes")
-            or f.startswith("tool/")
+            or f.startswith("tools/lrat/")
             or f.startswith("test/t_lrat/")
         ):
-            selected.update({"./test/t_lrat/run.sh", "./tool/test_lrat_check.sh"})
+            selected.update({"./test/t_lrat/run.sh", "./tools/lrat/test_lrat_check.sh"})
         elif (
             re.match(r"^LeanQbe/T/(?:Amd64|Arm64|Examples)/Bignum", f)
             or f.startswith("test/t_bignum/")

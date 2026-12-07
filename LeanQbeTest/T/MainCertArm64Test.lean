@@ -7,7 +7,8 @@ import LeanQbe.T.BenchmarkCertKit
 import LeanQbeTest.T.Common.Fixtures
 import LeanQbe.T.FlatLemmas
 meta import Lean
-import LeanQbe.T.MainCertElab
+import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.Arm64.Targ
 meta import LeanQbeTest.T.Common.Fixtures
 meta import LeanQbe.T.MainHints
@@ -44,35 +45,36 @@ def extCalleesSample : List (SigEntry × Nat) := extCalleesSampleArm
 theorem certMod_legalSig : LegalSigAll armLegalTarget certMod.fns :=
   legalSigAll_of_check (by t_kernel_rfl)
 
-/-! ## 2. Chunked native certificates via `compile_linked_chunks!` -/
+/-! ## 2. Chunked native certificates via `linked_seg_cert!` -/
 
-compile_linked_chunks! armCert3
-  armTarget armLayout armLegalTarget armLabelClean certMod 2
+linked_seg_cert! armCert3
+  armTarget armLayout armLegalTarget armLabelClean certMod (hints := live) (chunkSize := 2)
 
-compile_linked_chunks! armCert2
-  armTarget armLayout armLegalTarget armLabelClean certMod 4
+linked_seg_cert! armCert2
+  armTarget armLayout armLegalTarget armLabelClean certMod (hints := live) (chunkSize := 4)
 
-compile_linked_chunks! armExitCert
-  armTarget armLayout armLegalTarget armLabelClean exitMod 1
-  (maxBound := 1024) (exits := ["bail"]) (nX := 32)
+linked_seg_cert! armExitCert
+  armTarget armLayout armLegalTarget armLabelClean exitMod (hints := live)
+  (maxBound := 1024) (exits := ["bail"]) (nX := 32) (chunkSize := 1)
 
-compile_linked_chunks! armEmptyCert
-  armTarget armLayout armLegalTarget armLabelClean emptyMod 4
+linked_seg_cert! armEmptyCert
+  armTarget armLayout armLegalTarget armLabelClean emptyMod (hints := live) (chunkSize := 4)
 
-compile_linked_chunks! armExtCert
-  armTarget armLayout armLegalTarget armLabelClean extSubMod 1
-  (ext := extCalleesSample)
+linked_seg_cert! armExtCert
+  armTarget armLayout armLegalTarget armLabelClean extSubMod (hints := live)
+  (ext := extCalleesSample) (chunkSize := 1)
 
-compile_linked_chunks! armAdaptiveCert
-  armTarget armLayout armLegalTarget armLabelClean certMod 6 (maxDirs := 20)
+linked_seg_cert! armAdaptiveCert
+  armTarget armLayout armLegalTarget armLabelClean certMod (hints := live)
+  (chunkSize := 6) (maxDirs := 20)
 
-compile_linked_chunks! armPart1
-  armTarget armLayout armLegalTarget armLabelClean part1Mod 2
-  (compileExt := true)
+linked_seg_cert! armPart1
+  armTarget armLayout armLegalTarget armLabelClean part1Mod (hints := live)
+  (chunkSize := 2) (compileExt := true)
 
-compile_linked_chunks! armPart2
-  armTarget armLayout armLegalTarget armLabelClean part2Mod 2
-  (ext := armPart1.exportedExt)
+linked_seg_cert! armPart2
+  armTarget armLayout armLegalTarget armLabelClean part2Mod (hints := live)
+  (ext := armPart1.exportedExt) (chunkSize := 2)
 
 noncomputable def armAppendedCert :
     LinkedCert armTarget armLayout armLegalTarget armLabelClean certMod [] [] 0

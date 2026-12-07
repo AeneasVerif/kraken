@@ -86,6 +86,7 @@ def opCodeFiSupported : {as rs : List Ty} → OpCode as rs → Bool
   | _, _, .udiv0 n => n ≤ 64
   | _, _, .sdiv0 n => n ≤ 64
   | _, _, .bitcast t u _ => tyFiSupported t && tyFiSupported u
+  | _, _, .prefetch _ => true
   | _, _, _ => false
 
 mutual
@@ -493,6 +494,7 @@ def emitOp (depth : Nat) : {ts : List Ty} → Op K ts → List Instr
       let m := widthMask n
       emitBinNoImm depth a b (fun d sa sb => .sdiv0 d sa sb sh m)
   | _, ⟨.bitcast _ _ _, (a, ())⟩ => emitMoveArg depth a
+  | _, ⟨.prefetch _, _⟩ => []
   | _, _ => [.trap]
 
 /-- Number of instructions emitted by `emitOp depth op` (independent of `depth`). -/
@@ -746,34 +748,78 @@ def checkTBlocksErr (sigs : List SigEntry) (fnName : String) {rs : List Ty} :
     checkTBlocksErr sigs fnName bs
 end
 
-/-- Validate a single function before emission. -/
-def checkFnErr (sigs : List SigEntry) (fn : Fn) : Except CompileError Unit := do
-  if !(fn.as.all tyFiSupported && fn.rs.all tyFiSupported) then
-    throw (.unsupportedSig fn.name)
-  if !(fn.as.length < 65536 && fn.rs.length < 65536) then
-    throw (.slotOverflow fn.name)
-  let tf := reifyFunc fn.body
-  if !(tf.wfCheck (pushTypes fn.as []) []) then
-    throw (.illScoped fn.name)
-  checkTFlatErr sigs fn.name tf
+/-- Extract a `TFlatFn` from a `Module` `Fn` via a single `reifyFunc`. -/
+def fnToTFlatFn (fn : Fn) : TFlatFn :=
+  ⟨fn.name, fn.as, fn.rs, reifyFunc fn.body⟩
 
-/-- Compile all functions in `fns` sequentially into `codeAcc`, `infoAcc`, `nameAcc`. -/
-def compileFnsLoop (fnTable : List FnEntry) (fnMeta : Array (Nat × Nat)) :
-    List Fn → Array Instr → Array FnInfo → Array String → Except CompileError Prog
-  | [], codeAcc, infoAcc, nameAcc => do
-    if !(codeAcc.size < 2 ^ 32 && infoAcc.size < 2 ^ 32) then
-      throw .codeOverflow
-    .ok { code := codeAcc, fns := infoAcc, fnNames := nameAcc }
-  | fn :: rest, codeAcc, infoAcc, nameAcc => do
-    let entry := codeAcc.size
+/-- Signature entry `(name, as, rs)` of a `TFlatFn`. -/
+def tflatFnSig (fn : TFlatFn) : SigEntry :=
+  (fn.name, fn.as, fn.rs)
+
+/-- Check pairwise distinctness of function and extern names for flat compilation. -/
+def checkTFlatNamesNodup (externs : List Extern) (fns : List TFlatFn) : Bool :=
+  listNodup (fns.map (·.name) ++ externs.map Extern.name)
+
+/-- Validate function parameter/return type support and arity bounds. -/
+def checkFnSigAndSlots (fnName : Sym) (as rs : List Ty) : Except CompileError Unit :=
+  if !(as.all tyFiSupported && rs.all tyFiSupported) then
+    .error (.unsupportedSig fnName)
+  else if !(as.length < 65536 && rs.length < 65536) then
+    .error (.slotOverflow fnName)
+  else
+    .ok ()
+
+/-- Validate a single `TFlatFn` against `sigs` without running `reifyFunc`. -/
+def checkTFlatFnErr (sigs : List SigEntry) (fn : TFlatFn) : Except CompileError Unit :=
+  match checkFnSigAndSlots fn.name fn.as fn.rs with
+  | .error e => .error e
+  | .ok () =>
+    if !fn.wfCheck then .error (.illScoped fn.name)
+    else checkTFlatErr sigs fn.name fn.body
+
+/-- Validate all `TFlatFn` definitions in `fns` sequentially. -/
+def checkTFlatFns (sigs : List SigEntry) : List TFlatFn → Except CompileError Unit
+  | [] => .ok ()
+  | fn :: rest =>
+    match checkTFlatFnErr sigs fn with
+    | .error e => .error e
+    | .ok () => checkTFlatFns sigs rest
+
+/-- Reify and validate a single `Fn` in one pass (`1x reifyFunc`). -/
+def reifyCheckFnErr (sigs : List SigEntry) (fn : Fn) : Except CompileError TFlatFn :=
+  match checkFnSigAndSlots fn.name fn.as fn.rs with
+  | .error e => .error e
+  | .ok () =>
     let tf := reifyFunc fn.body
-    let ctx : Ctx := { depth := fn.as.length, lbls := [], fnTable := fnTable }
-    let fnCode := emit entry ctx tf
-    let numSlots := computeNumSlots fnMeta fn.as.length fn.rs.length fnCode
-    if !(numSlots < 65536) then
-      throw (.slotOverflow fn.name)
-    if !(entry + fnCode.length < 2 ^ 32) then
-      throw .codeOverflow
+    if !(tf.wfCheck (pushTypes fn.as []) []) then
+      .error (.illScoped fn.name)
+    else
+      match checkTFlatErr sigs fn.name tf with
+      | .error e => .error e
+      | .ok () => .ok ⟨fn.name, fn.as, fn.rs, tf⟩
+
+/-- Reify and validate all `fns` sequentially, calling `reifyFunc` at most once per function. -/
+def reifyCheckFns (sigs : List SigEntry) : List Fn → Except CompileError (List TFlatFn)
+  | [] => .ok []
+  | fn :: rest =>
+    match reifyCheckFnErr sigs fn with
+    | .error e => .error e
+    | .ok ff =>
+      match reifyCheckFns sigs rest with
+      | .error e => .error e
+      | .ok rest' => .ok (ff :: rest')
+
+/-- Emit instructions and construct `FnInfo` for a single `TFlatFn` at code offset `entry`. -/
+def compileTFlatStep (fnTable : List FnEntry) (fnMeta : Array (Nat × Nat))
+    (entry : Nat) (fn : TFlatFn) : Except CompileError (Array Instr × FnInfo × String) :=
+  let ctx : Ctx := { depth := fn.as.length, lbls := [], fnTable := fnTable }
+  let fnCode := emit entry ctx fn.body
+  let numSlots := computeNumSlots fnMeta fn.as.length fn.rs.length fnCode
+  if !(numSlots < 65536) then
+    .error (.slotOverflow fn.name)
+  else if !(entry + fnCode.length < 2 ^ 32) then
+    .error .codeOverflow
+  else
     let info : FnInfo := {
       entry := UInt32.ofNat entry
       codeLen := UInt32.ofNat fnCode.length
@@ -781,20 +827,51 @@ def compileFnsLoop (fnTable : List FnEntry) (fnMeta : Array (Nat × Nat)) :
       retCount := UInt16.ofNat fn.rs.length
       numSlots := UInt16.ofNat numSlots
     }
-    compileFnsLoop fnTable fnMeta rest
-      (codeAcc ++ fnCode.toArray) (infoAcc.push info) (nameAcc.push fn.name)
+    .ok (fnCode.toArray, info, fn.name)
 
-/-- Compile a `LeanQbe.T.Module` to flat FastInterp bytecode `Prog`. -/
-def compile (M : Module) : Except CompileError Prog := do
+/-- Compile all `TFlatFn`s in `fns` sequentially without running `reifyFunc`. -/
+def compileTFlatFnsLoop (fnTable : List FnEntry) (fnMeta : Array (Nat × Nat)) :
+    List TFlatFn → Array Instr → Array FnInfo → Array String → Except CompileError Prog
+  | [], codeAcc, infoAcc, nameAcc =>
+    if !(codeAcc.size < 2 ^ 32 && infoAcc.size < 2 ^ 32) then
+      .error .codeOverflow
+    else
+      .ok { code := codeAcc, fns := infoAcc, fnNames := nameAcc }
+  | fn :: rest, codeAcc, infoAcc, nameAcc =>
+    match compileTFlatStep fnTable fnMeta codeAcc.size fn with
+    | .error e => .error e
+    | .ok (codeArr, info, nm) =>
+      compileTFlatFnsLoop fnTable fnMeta rest
+        (codeAcc ++ codeArr) (infoAcc.push info) (nameAcc.push nm)
+
+/-- Compile pre-reified `TFlatFn` functions to flat FastInterp bytecode (`0` `reifyFunc` calls). -/
+def compileFlat (externs : List Extern) (fns : List TFlatFn) : Except CompileError Prog :=
+  if !externs.isEmpty then
+    .error (.hasExterns (externs.map (·.name)))
+  else if !checkTFlatNamesNodup externs fns then
+    .error .duplicateFnNames
+  else
+    let sigs := fns.map tflatFnSig
+    match checkTFlatFns sigs fns with
+    | .error e => .error e
+    | .ok () =>
+      let fnTable := fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)
+      let fnMeta := (fns.map fun fn => (fn.as.length, fn.rs.length)).toArray
+      compileTFlatFnsLoop fnTable fnMeta fns #[] #[] #[]
+
+/-- Compile a `LeanQbe.T.Module` to flat FastInterp bytecode `Prog` (`1x reifyFunc` per fn). -/
+def compile (M : Module) : Except CompileError Prog :=
   if !M.externs.isEmpty then
-    throw (.hasExterns (M.externs.map (·.name)))
-  if !M.checkNamesNodup then
-    throw .duplicateFnNames
-  let sigs := M.fns.map Fn.sig
-  for fn in M.fns do
-    checkFnErr sigs fn
-  let fnTable := M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)
-  let fnMeta := (M.fns.map fun fn => (fn.as.length, fn.rs.length)).toArray
-  compileFnsLoop fnTable fnMeta M.fns #[] #[] #[]
+    .error (.hasExterns (M.externs.map (·.name)))
+  else if !M.checkNamesNodup then
+    .error .duplicateFnNames
+  else
+    let sigs := M.fns.map Fn.sig
+    match reifyCheckFns sigs M.fns with
+    | .error e => .error e
+    | .ok flatFns =>
+      let fnTable := flatFns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)
+      let fnMeta := (flatFns.map fun fn => (fn.as.length, fn.rs.length)).toArray
+      compileTFlatFnsLoop fnTable fnMeta flatFns #[] #[] #[]
 
 end LeanQbe.T.FastInterp

@@ -4,10 +4,10 @@ public import LeanQbe.T.LeanLCNF.LcnfC0LoopDemo
 public import LeanQbe.T.LeanLCNF.LcnfC0LoopDemoProof
 public import LeanQbe.T.Amd64.LcnfC0FullCertX64
 public import LeanQbe.T.Amd64.TargLemmas
-public import LeanQbe.T.MainCertFlat
-import LeanQbe.T.MainCertElab
-import LeanQbe.T.MainCertFlatElab
+public import LeanQbe.T.MainCertSeg
 meta import Lean
+import LeanQbe.T.MainCertFlat
+import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.LcnfC0FullCertX64
 meta import LeanQbe.T.LeanLCNF.LcnfC0LoopDemo
@@ -32,10 +32,11 @@ namespace LeanQbe.T.Amd64
 
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.LeanLCNF Kraken
+open LeanQbe.T.LeanLCNF.Runtime.Spec Runtime.Spec.Strings Runtime.Proofs.Lib
 
-compile_linked_chunks! factLoopX64ProgCert x64Target x64Layout x64LegalTarget x64LabelClean
-  (lcnfProgMod factLoopTfs) 1 (ext := rtC0CoreAllExt) (exits := rtExitSyms) (nX := 64)
-  (maxBound := 2048) (maxDirs := 600) (flat := true)
+linked_seg_cert! factLoopX64ProgCert x64Target x64Layout x64LegalTarget x64LabelClean
+  (lcnfProgMod factLoopTfs) (hints := live) (ext := rtC0CoreAllExt) (exits := rtExitSyms)
+  (nX := 64) (maxBound := 2048) (maxDirs := 600) (chunkSize := 1)
 
 /-- Closed 82-function SysV x86-64 linked certificate (`rtC0CoreMod ++ factLoopProgMod`). -/
 noncomputable def factLoopX64Cert :

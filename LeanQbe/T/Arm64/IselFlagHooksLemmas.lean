@@ -1701,5 +1701,20 @@ theorem armOpAddrScr_sub_zext32 (_ : armGpr.widenZextCmp = true) {fn} {h : Host}
           fun r hr hnr => hfr.1 r (by simp [hr, hnr])
         exact ⟨⟨hg, hm, hscr', hsa'⟩, hfr⟩)
 
+/-! ## `NonPair` Bounds for `armJnzGprInv` -/
+
+theorem armJnzGprInv_nonpair (r : Reg) (inv : Bool) (l : Sym) :
+    NonPair (armJnzGprInv r inv l).1 := by
+  dsimp only [armJnzGprInv]
+  cases r with
+  | reg _ =>
+    refine NonPair.of_emitClean (by cases inv <;> simp)
+      (fun i hi => by cases inv <;> simp [armJnzBit0I] at hi <;> subst hi <;> rfl)
+      (by cases inv <;> rfl)
+  | SP =>
+    refine NonPair.of_emitClean (by cases inv <;> simp)
+      (fun i hi => by
+        cases inv <;> simp [armIselMovToXI, armJnzBit0I] at hi <;> rcases hi with rfl | rfl <;> rfl)
+      (by cases inv <;> rfl)
 
 end LeanQbe.T.Arm64

@@ -339,6 +339,25 @@ public abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
     (.jump J437 (.var p334_4, (.imm false, ()))) )
     (.jump J437 (.var p334_4, (.imm false, ())))
 
+@[expose] public def evSubstElseIfExpr {V : Ty → Type} {L : List Ty → Type}
+    (r mode dst : V i32) (J : L [i32]) : Expr V L [i64] :=
+  evCmp32 .eq (.var r) (.var mode) fun v1 =>
+  .jnz (.var v1) (.jump J (.var dst, ())) (
+  .group (sig := [[i32]]) (fun (_J1, ()) => .cons (fun (p1, ()) =>
+    .jump J (.var p1, ())) .nil) fun (J1, ()) =>
+  evL2 (.xor i32) (.var mode) (.imm 1) fun v2 =>
+  evCmp32 .eq (.var r) (.var v2) fun v3 =>
+  .jnz (.var v3)
+    (evL2 (.xor i32) (.var dst) (.imm 1) fun v4 => .jump J1 (.var v4, ()))
+    (.jump J1 (.var r, ())) )
+
+@[expose] public def evSubstIsSimpExpr {V : Ty → Type} {L : List Ty → Type}
+    (is_simp : V .bool) (r mode dst : V i32) (J : L [i32]) : Expr V L [i64] :=
+  .jnz (.var is_simp) (.jump J (.var r, ())) (
+  .group (sig := [[i32]]) (fun (_J1, ()) => .cons (fun (p1, ()) =>
+    .jump J (.var p1, ())) .nil) fun (J1, ()) =>
+  evSubstElseIfExpr r mode dst J1 )
+
 @[expose] public def evTag0Expr {V : Ty → Type} {L : List Ty → Type}
     (h g ctrl_off ld1 ld3 ld5 : V i64)
     (next_ep p16_0 p116_0 p233_0 ld8 ld225 ld232 : V i32) (v228 : V .bool)
@@ -451,9 +470,7 @@ public abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
   evCmp32 .eq (.var p649_0) (.var v750) fun v751 =>
   .jnz (.var v751) (.jump J543 (.imm false, (.imm true, (.var p544_0, (.var p544_1, ())))))
     (.jump J749 ()) ) ) .nil) fun (J649, ()) =>
-  .jnz (.var v228) (.jump J649 (.var ld648, ())) (
-  evCmp32 .eq (.var ld648) (.var ld225) fun v650 =>
-  .jnz (.var v650) (.jump J649 (.var ld232, ())) (.jump J649 (.var ld648, ())) ) ) (
+  evSubstIsSimpExpr v228 ld648 ld225 ld232 J649 ) (
   .jump J543 (.imm false, (.imm false, (.var p544_0, (.var p544_1, ())))) ) ) .nil)
     fun (J544, ()) => .jump J544 (.imm 0, (.imm 0, ()))
 
@@ -556,9 +573,7 @@ public abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
   .store (t := i32) (.var v767) (.var v765) (
   evL2 (.add i32) (.var p548_1) (.imm 1) fun v768 =>
   .jump J756 (.var v762, (.var v768, ())) ) ) ) .nil) fun (J653, ()) =>
-  .jnz (.var v228) (.jump J653 (.var ld652, ())) (
-  evCmp32 .eq (.var ld652) (.var ld225) fun v654 =>
-  .jnz (.var v654) (.jump J653 (.var ld232, ())) (.jump J653 (.var ld652, ())) ) ) (
+  evSubstIsSimpExpr v228 ld652 ld225 ld232 J653 ) (
   evL2 (.xor i32) (.var ld8) (.var p548_0) fun v649 =>
   evL2 (.mul i64) (.var g) (.imm 4) fun v650 =>
   evL2 (.add i64) (.var ld1) (.var v650) fun v651 =>
@@ -586,6 +601,13 @@ public theorem ev_litEquiv_of_eval {F : CNF Nat} {a b : Nat}
     cases ha : evalLitVal α a <;> cases hb : evalLitVal α b <;> simp_all [evalLitVal_litNeg]
   · have he := h α hα
     cases ha : evalLitVal α a <;> cases hb : evalLitVal α b <;> simp_all [evalLitVal_litNeg]
+
+public theorem ev_litEquiv_xor1 {F : CNF Nat} {a b : BitVec 32}
+    (h : LitEquiv F a.toNat b.toNat) :
+    LitEquiv F (a ^^^ 1#32).toNat (b ^^^ 1#32).toNat :=
+  ev_litEquiv_of_eval fun α hα => by
+    rw [cg_bv32_xor1_eq_litNeg, cg_bv32_xor1_eq_litNeg, evalLitVal_litNeg, evalLitVal_litNeg,
+      litEquiv_eval hα h]
 
 public theorem ev_entails_of_eval {F : CNF Nat} {l : Nat}
     (h : ∀ α : Nat → Bool, F.Sat α → evalLitVal α l = true) :

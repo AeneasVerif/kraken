@@ -9,6 +9,7 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi.lcnf_ffi_sentinel_byte_idx
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 
 /-!
 # WP Soundness Proof for `lcnf_ffi_sentinel_byte_idx`
@@ -207,7 +208,7 @@ public theorem lcnf_ffi_sentinel_byte_idx_wp (Γ : Env) :
         have hmod : w.toNat.log2 % 8 = 0 := htProps.2.2.mp h1
         have hlog0 : w.toNat.log2 = 0 := by
           have : w.toNat.log2 < 8 := Nat.lt_of_div_eq_zero (by decide : 0 < 8) ht0; omega
-        have hkbv : k = BitVec.ofNat 64 target := BitVec.eq_of_toNat_eq (by rw [hk0, ht0]; rfl)
+        have hkbv : k = BitVec.ofNat 64 target := by bv_omega
         rw [hkbv, ht0]
         simpa [sentinelByteIdx, ite_eq_right hw0, ite_eq_left hmod, hlog0] using hQ
 
