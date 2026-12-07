@@ -166,11 +166,13 @@ public theorem byteStepsCT_exists_of_eventually {img : CodeImage} {baseAddr ra :
 #assert_std3 byteStepsCT_exists_of_eventually
 
 /-- Non-vacuity / totality bridge from any `img.Spec byteSem` to `ByteStepsCT`: every
-domain-valid conforming call has a concrete `ByteStepsCT` trace returning to `ra`. -/
+domain-valid conforming call at a 4-byte-aligned `baseAddr` has a concrete `ByteStepsCT` trace
+returning to `ra`. -/
 public theorem byteStepsCT_exists_of_spec {img : CodeImage} {dom : NativeDom}
     {entry : String} {abi : NativeAbi} {post : NativePost}
     (hspec : img.Spec byteSem dom entry abi post)
-    {baseAddr : Int64} (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64)
+    {baseAddr : Int64} (halign : baseAddr.toUInt64.toNat % 4 = 0)
+    (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64)
     {off : Nat} (hent : img.entry? entry = some off) (hoff : off < img.text.size)
     {ins : NativeInputs} (hdom : dom ins = true)
     {inBufs scrBufs : List (BitVec 64 × List UInt8)}
@@ -189,32 +191,78 @@ public theorem byteStepsCT_exists_of_spec {img : CodeImage} {dom : NativeDom}
           post ins ⟨(st.data.regs.getXReg .X0).toBitVec, outs⟩)
       ⟨s, baseAddr + Int64.ofNat off⟩ :=
     eventually_weaken _ _ _ _ (fun st hr => ⟨hr.1, hr.2.2.2.1⟩)
-      (hwp baseAddr hfit off hent hoff ins hdom inBufs scrBufs s ra R' hconfB)
+      (hwp baseAddr halign hfit off hent hoff ins hdom inBufs scrBufs s ra R' hconfB)
   exact byteStepsCT_exists_of_eventually hconf.ra_outside hev
 #assert_std3 byteStepsCT_exists_of_spec
 
 /-! ## 3. Direct `stepB` = `Instr.interp` Bridge at Loaded Instruction Indices -/
 
-/-- At any instruction index `k` of a loaded `Arm64V2CodeLoaded` host (`h.prog[k]? = some (.instr
-ins)`), host-free `stepB img baseAddr st .done` equals Kraken `Instr.interp` on `ins` directly —
-requiring no `Eventually` derivation. -/
-public theorem stepB_eq_instr_interp_of_loaded
+private theorem sizeBefore_mod4_of_noLitAddr {img : CodeImage} {baseAddr : Int64} {h : _root_.Host}
+    (hload : Arm64V2CodeLoaded ArmXmlKrakenDecodeRel img baseAddr h)
+    (hno : noLitAddrProg h.prog = true) :
+    ∀ k, k ≤ h.prog.length → Kraken.Executable.sizeBefore (@Host.exe h) k % 4 = 0 := by
+  rcases hload.refines_prog with ⟨labelsNat, poolAddr, _, href⟩
+  intro k hkLe
+  induction k with
+  | zero => rfl
+  | succ k ih =>
+    have hkLt : k < h.prog.length := by omega
+    have hprogLen : (Kraken.Executable.program (@Host.exe h)).length = h.prog.length := by
+      simp [Host.exe, Kraken.Layout.apply]
+    cases hc : (Kraken.Executable.program (@Host.exe h))[k]? with
+    | none =>
+      have hlt' : k < (Kraken.Executable.program (@Host.exe h)).length := by omega
+      rw [List.getElem?_eq_getElem hlt'] at hc; cases hc
+    | some c =>
+      rw [Kraken.Executable.sizeBefore_succ (@Host.exe h) hc]
+      have hhk := @Host.exe_getElem? h k
+      rw [hc] at hhk
+      cases hpk : h.prog[k]? with
+      | none => rw [hpk] at hhk; cases hhk
+      | some d =>
+        rw [hpk] at hhk
+        simp only [Option.map_some, Option.some.injEq] at hhk
+        subst hhk
+        have hdm := dirSize_mod4_of_noLitAddrProg hno (List.mem_of_getElem? hpk)
+        have hcMod : h.layout.size k % 4 = 0 := by
+          cases d with
+          | label _ =>
+            have hz : h.layout.size k = 0 := by unfold Kraken.Layout.size; rw [hpk]
+            rw [hz]
+          | byteArray bs =>
+            have hs : h.layout.size k = bs.size := by unfold Kraken.Layout.size; rw [hpk]
+            rw [hs]; exact hdm
+          | word n _ =>
+            have hs : h.layout.size k = n := by unfold Kraken.Layout.size; rw [hpk]
+            rw [hs]; exact hdm
+          | instr ins =>
+            have hrefK := href.2.2 k hkLt
+            have hdk : h.prog[k] = .instr ins := (List.getElem?_eq_some_iff.mp hpk).2
+            simp only [hdk] at hrefK
+            have hszEq : h.layout.size k = h.layout.toSpec.size (.instr ins) k := by
+              unfold Kraken.Layout.size Kraken.LayoutSpec.size; rw [hpk]
+            have hsz4 : h.layout.size k = 4 := hszEq.trans (hrefK.2.2 []).1
+            rw [hsz4]
+        have hih := ih (by omega)
+        dsimp only
+        omega
+
+private theorem instr_pc_bounds_of_loaded
     {img : CodeImage} {baseAddr : Int64} {h : _root_.Host}
     (hload : Arm64V2CodeLoaded ArmXmlKrakenDecodeRel img baseAddr h)
-    (hsz : img.text.size < 2 ^ 63)
-    (hno : noLitAddrProg h.prog = true)
     {k : Nat} {ins : _root_.Instr}
     (hpk : h.prog[k]? = some (.instr ins))
     {st : MachineState} (hpc : st.pc = @Host.addrOf h k) :
-    stepB img baseAddr st .done =
-      @_root_.Instr.interp (_root_.Executable.labels (@Host.exe h)) ins st.data
-        ⟨st.pc, st.pc + Int64.ofNat 4⟩
-        (fun data' => .done ⟨data', st.pc + Int64.ofNat 4⟩)
-        (fun tgt data' => .done ⟨data', tgt⟩) := by
+    Kraken.Executable.sizeBefore (@Host.exe h) k + 4 ≤ img.text.size ∧
+      st.pc = baseAddr + Int64.ofNat (Kraken.Executable.sizeBefore (@Host.exe h) k) ∧
+      st.pc.toUInt64.toNat =
+        baseAddr.toUInt64.toNat + Kraken.Executable.sizeBefore (@Host.exe h) k ∧
+      baseAddr.toUInt64.toNat ≤ st.pc.toUInt64.toNat ∧
+      st.pc.toUInt64.toNat + 4 ≤ baseAddr.toUInt64.toNat + img.text.size := by
   let exe := @Host.exe h
   have hklt : k < h.prog.length := (List.getElem?_eq_some_iff.mp hpk).1
   have hdk : h.prog[k] = .instr ins := (List.getElem?_eq_some_iff.mp hpk).2
-  rcases hload.refines_prog with ⟨labelsNat, poolAddr, hpool, href⟩
+  rcases hload.refines_prog with ⟨_, _, _, href⟩
   have hprogLen : (Kraken.Executable.program exe).length = h.prog.length := by
     simp [exe, Host.exe, Kraken.Layout.apply]
   have htotSize : Kraken.Executable.sizeBefore exe h.prog.length = img.text.size :=
@@ -223,8 +271,7 @@ public theorem stepB_eq_instr_interp_of_loaded
   simp only [hdk] at hrefK
   have hszEq : h.layout.size k = h.layout.toSpec.size (.instr ins) k := by
     unfold Kraken.Layout.size Kraken.LayoutSpec.size; rw [hpk]
-  have hrelEmpty := hrefK.2.2 []
-  have hsz4 : h.layout.size k = 4 := hszEq.trans hrelEmpty.1
+  have hsz4 : h.layout.size k = 4 := hszEq.trans (hrefK.2.2 []).1
   have hcProg : (Kraken.Executable.program exe)[k]? =
       some { directive := .instr ins, size := 4 } := by
     have hhk := @Host.exe_getElem? h k
@@ -252,24 +299,96 @@ public theorem stepB_eq_instr_interp_of_loaded
     change (baseAddr + Int64.ofNat off).toBitVec.toNat = baseAddr.toBitVec.toNat + off
     rw [h1, Int64.toBitVec_ofNat', BitVec.toNat_ofNat]
     omega
+  exact ⟨hoff4, hpcBase, hpcNat, by omega, by omega⟩
+
+/-- Taking any `byteStepCT` transition at a loaded instruction index `k` implies 4-byte
+alignment of `baseAddr`. -/
+public theorem baseAlign_of_byteStepCT_at_instr
+    {img : CodeImage} {baseAddr : Int64} {h : _root_.Host}
+    (hload : Arm64V2CodeLoaded ArmXmlKrakenDecodeRel img baseAddr h)
+    {k : Nat} {ins : _root_.Instr}
+    (hpk : h.prog[k]? = some (.instr ins))
+    {st st' : MachineState} {tr : LeakTrace}
+    (hpc : st.pc = @Host.addrOf h k)
+    (hstep : byteStepCT img baseAddr st tr st') :
+    baseAddr.toUInt64.toNat % 4 = 0 := by
+  obtain ⟨_, _, _, hlo, hhi⟩ := instr_pc_bounds_of_loaded hload hpk hpc
   have hinRange : baseAddr.toUInt64.toNat ≤ st.pc.toUInt64.toNat ∧
-      st.pc.toUInt64.toNat + 4 ≤ baseAddr.toUInt64.toNat + img.text.size := by omega
-  have hoffDiff : st.pc.toUInt64.toNat - baseAddr.toUInt64.toNat = off := by omega
+      st.pc.toUInt64.toNat < baseAddr.toUInt64.toNat + img.text.size := by omega
+  unfold byteStepCT stepB at hstep
+  dsimp only at hstep
+  rw [dite_eq_left hinRange] at hstep
+  by_cases hal : baseAddr.toUInt64.toNat % 4 = 0 ∧
+      st.pc.toUInt64.toNat % 4 = 0 ∧
+      st.pc.toUInt64.toNat + 4 ≤ baseAddr.toUInt64.toNat + img.text.size
+  · exact hal.1
+  · rw [dite_eq_right hal] at hstep
+    exact False.elim hstep
+#assert_std3 baseAlign_of_byteStepCT_at_instr
+
+/-- At any instruction index `k` of a loaded `Arm64V2CodeLoaded` host (`h.prog[k]? = some (.instr
+ins)`) at a 4-byte-aligned `baseAddr`, host-free `stepB img baseAddr st .done` equals Kraken
+`Instr.interp` on `ins` directly — requiring no `Eventually` derivation. -/
+public theorem stepB_eq_instr_interp_of_loaded
+    {img : CodeImage} {baseAddr : Int64} {h : _root_.Host}
+    (hload : Arm64V2CodeLoaded ArmXmlKrakenDecodeRel img baseAddr h)
+    (hsz : img.text.size < 2 ^ 63)
+    (halign : baseAddr.toUInt64.toNat % 4 = 0)
+    (hno : noLitAddrProg h.prog = true)
+    {k : Nat} {ins : _root_.Instr}
+    (hpk : h.prog[k]? = some (.instr ins))
+    {st : MachineState} (hpc : st.pc = @Host.addrOf h k) :
+    stepB img baseAddr st .done =
+      @_root_.Instr.interp (_root_.Executable.labels (@Host.exe h)) ins st.data
+        ⟨st.pc, st.pc + Int64.ofNat 4⟩
+        (fun data' => .done ⟨data', st.pc + Int64.ofNat 4⟩)
+        (fun tgt data' => .done ⟨data', tgt⟩) := by
+  let exe := @Host.exe h
+  have hklt : k < h.prog.length := (List.getElem?_eq_some_iff.mp hpk).1
+  have hdk : h.prog[k] = .instr ins := (List.getElem?_eq_some_iff.mp hpk).2
+  rcases hload.refines_prog with ⟨labelsNat, poolAddr, hpool, href⟩
+  have hrefK := href.2.2 k hklt
+  simp only [hdk] at hrefK
+  have hszEq : h.layout.size k = h.layout.toSpec.size (.instr ins) k := by
+    unfold Kraken.Layout.size Kraken.LayoutSpec.size; rw [hpk]
+  have hsz4 : h.layout.size k = 4 := hszEq.trans (hrefK.2.2 []).1
+  let off := Kraken.Executable.sizeBefore exe k
+  obtain ⟨hoff4, hpcBase, hpcNat, hlo, hhi⟩ := instr_pc_bounds_of_loaded hload hpk hpc
+  have hoffMod : off % 4 = 0 := sizeBefore_mod4_of_noLitAddr hload hno k (by omega)
+  have hinRange : baseAddr.toUInt64.toNat ≤ st.pc.toUInt64.toNat ∧
+      st.pc.toUInt64.toNat < baseAddr.toUInt64.toNat + img.text.size := by omega
+  have hpcNat' : st.pc.toUInt64.toNat = baseAddr.toUInt64.toNat + off := hpcNat
+  have halignCond : baseAddr.toUInt64.toNat % 4 = 0 ∧
+      st.pc.toUInt64.toNat % 4 = 0 ∧
+      st.pc.toUInt64.toNat + 4 ≤ baseAddr.toUInt64.toNat + img.text.size := by
+    rw [hpcNat']; omega
+  have hoffDiff : st.pc.toUInt64.toNat - baseAddr.toUInt64.toNat = off := by
+    rw [hpcNat']; omega
   have hnoIns : noLitAddrInstr ins = true := noLitAddrInstr_of_getElem? hno hpk
+  have hopClean : opClean ins.operation = true := opClean_of_noLitAddrProg_getElem? hno hpk
   have htail := hrefK.2.2 (img.text.extract (off + 4) img.text.size).data.toList
   have haddrEq' : (h.layout.toSpec.apply h.prog).addrOf k =
-      baseAddr + Int64.ofNat off := haddrEq
+      baseAddr + Int64.ofNat off := by
+    change Kraken.Executable.startAddr exe + Int64.ofNat off = _
+    have hs : Kraken.Executable.startAddr exe = baseAddr := hload.layout_start
+    rw [hs]
   rw [← hszEq, hsz4, haddrEq'] at htail
   dsimp only [CodeBlob.mkChecked] at htail
   change ArmXmlKrakenDecodeRel baseAddr labelsNat poolAddr
     ((img.text.extract off (off + 4)).data.toList ++
       (img.text.extract (off + 4) img.text.size).data.toList)
     4 ins (baseAddr + Int64.ofNat off) (arm64LabelsOf exe) at htail
+  obtain ⟨_, dec0, hdec0, hnormEq, _, _⟩ :=
+    decodeToKraken_of_decodeRel hpool hsz hoff4 hnoIns htail
   obtain ⟨_, dec, ins', hdec, hins', hinterp⟩ :=
     instr_interp_eq_of_decodeRel (L := _root_.Executable.labels exe) (dummy := ⟨fun _ => none⟩)
       hpool hsz hoff4 hnoIns htail st.data
       (fun data' => Effects.done ⟨data', st.pc + Int64.ofNat 4⟩)
       (fun tgt data' => Effects.done ⟨data', tgt⟩)
+  have hdecEq : dec0 = dec := Option.some.inj (hdec0.symm.trans hdec)
+  subst hdecEq
+  have hopClean' : opClean ins'.operation = true := by
+    rw [opClean_of_normInstr (hnormEq.trans hins'), hopClean]
   dsimp only at hinterp
   have hpc4 : baseAddr + Int64.ofNat (off + 4) = st.pc + Int64.ofNat 4 := by
     rw [hpcBase]
@@ -277,6 +396,7 @@ public theorem stepB_eq_instr_interp_of_loaded
     simp only [Int64.toBitVec_add, Int64.toBitVec_ofNat']
     apply BitVec.eq_of_toNat_eq
     simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+    have hfit := hload.fits_addr
     omega
   rw [← hpcBase, hpc4] at hinterp
   have hright :
@@ -287,12 +407,11 @@ public theorem stepB_eq_instr_interp_of_loaded
           (fun tgt data' => Effects.done ⟨data', tgt⟩)) := by
     unfold stepB
     dsimp only
-    split
-    · rw [hoffDiff, hdec]
-      dsimp only
-      rw [hins']
-    · rename_i hr
-      exact absurd hinRange hr
+    rw [dite_eq_left hinRange, dite_eq_left halignCond, hoffDiff, hdec]
+    dsimp only
+    rw [hins']
+    dsimp only
+    simp only [hopClean', ↓reduceIte]
   exact hright.trans hinterp.symm
 #assert_std3 stepB_eq_instr_interp_of_loaded
 
