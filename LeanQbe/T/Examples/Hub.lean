@@ -852,6 +852,13 @@ public import LeanQbe.T.Examples.Cpc.SmtLib2.Ops
 public import LeanQbe.T.Examples.Cpc.SmtLib2.RealField
 public import LeanQbe.T.Examples.Cpc.SmtLib2.Sort
 public import LeanQbe.T.Examples.Cpc.SmtLib2.Value
+public import LeanQbe.T.Examples.Cpc.Stage1.CpcParse
+public import LeanQbe.T.Examples.Cpc.Stage1.Emit
+public import LeanQbe.T.Examples.Cpc.Stage1.HashCons
+public import LeanQbe.T.Examples.Cpc.Stage1.Holes
+public import LeanQbe.T.Examples.Cpc.Stage1.Lexer
+public import LeanQbe.T.Examples.Cpc.Stage1.Lower
+public import LeanQbe.T.Examples.Cpc.Stage1.SExpr
 public import LeanQbe.T.Examples.Cpc.Wire.Format
 public import LeanQbe.T.Examples.Cpc.Wire.Opcodes
 public import LeanQbe.T.Examples.Dimacs.Format
