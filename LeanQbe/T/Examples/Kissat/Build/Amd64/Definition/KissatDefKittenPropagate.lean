@@ -22,7 +22,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Amd64.Definition.KissatDefKittenPropag
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Examples.Kissat.Build
 open scoped LeanQbe.T
 
-fn_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean Inl.Definition.inl.flat.f18
+fn_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean Inl.Definition.inl.flat.f7
   (hints := Oracle.Amd64.Definition.hint_kissat_def_kitten_propagate)
   (ext := Oracle.Amd64.Definition.ext_kissat_def_kitten_propagate) (maxBound := 2048)
   (pruneExt := true)

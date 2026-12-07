@@ -12,12 +12,12 @@ public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.FullNv
 
 Self-contained audit entrypoint for LeanQBE's verified combinational & sequential AIGER-pair
 equivalence-checking front-door (`Cec.FrontDoor`), linked onto closed `cecPlanLinkedMod`
-(`556` base fns -> `576`-fn closed `cecFrontDoorLinkedMod`, `0` externs, `0` exits):
+(`520` base fns -> `540`-fn closed `cecFrontDoorLinkedMod`, `0` externs, `0` exits):
 
 * `section KeyDefinitions`: restates `TraceEquiv`, `AigerSeq.evalComb`, `MiterEquiv`,
   `MiterNonEquiv`, `bytesMem`, `cecPairDescMem`, `ModuleOk`, `Env.ofModule`,
   `cecFrontDoorPairModule`, and `cecFrontDoorLinkedMod`.
-* Closed `ModuleOk`: `cecFdPair_moduleOk`, `cecFdLinked_moduleOk` (`576` fns), with zero `ModuleOk`
+* Closed `ModuleOk`: `cecFdPair_moduleOk`, `cecFdLinked_moduleOk` (`540` fns), with zero `ModuleOk`
   hypotheses.
 * End-to-end IR soundness (`cec_check_aiger_pair_linked_sound`, `cec_check_aiger_pair_comb_sound`):
   returns `20 | 10 | 0`, `20#64 → TraceEquiv` under `(rm.toRegCorr g0.L g1.L hrm).Rel`,
@@ -113,7 +113,7 @@ theorem cecFrontDoorPairModule_def :
         externs := [⟨"cec_check_bytes", [i64, i64, i64, i64, i64, i64], [i64]⟩]
         exits := [] } := rfl
 
-/-- Closed `576`-fn linked front-door + CEC + Bitblast + plan-inlined Kissat module (`0`
+/-- Closed `540`-fn linked front-door + CEC + Bitblast + plan-inlined Kissat module (`0`
 externs, `0` exits). -/
 theorem cecFrontDoorLinkedMod_def :
     cecFrontDoorLinkedMod = cecPlanLinkedMod.link cecFrontDoorPairModule := rfl
@@ -128,13 +128,13 @@ theorem cecFdPair_moduleOk : ModuleOk fdPairEnv cecFrontDoorPairModule :=
 theorem cecFdPairModule_wf : ∀ f ∈ cecFrontDoorPairModule.fns, f.Wf :=
   fun _ hf => cecFrontDoorPair_moduleOk.wf_mem hf
 
-/-- Closed `ModuleOk` for linked `576`-fn `cecFrontDoorLinkedMod` (`0` externs, `0` exits). -/
+/-- Closed `ModuleOk` for linked `540`-fn `cecFrontDoorLinkedMod` (`0` externs, `0` exits). -/
 theorem cecFdLinked_moduleOk : ModuleOk cecFrontDoorLinkedEnv cecFrontDoorLinkedMod :=
   cecFrontDoorLinked_moduleOk
 
-/-- Exact function count of closed `cecFrontDoorLinkedMod` (`576` = `556` base + `20` front-door).
+/-- Exact function count of closed `cecFrontDoorLinkedMod` (`540` = `520` base + `20` front-door).
 -/
-theorem cecFdLinkedMod_fns_length : cecFrontDoorLinkedMod.fns.length = 576 :=
+theorem cecFdLinkedMod_fns_length : cecFrontDoorLinkedMod.fns.length = 540 :=
   cecFrontDoorLinkedMod_fns_length
 
 /-- End-to-end closed IR WP soundness for `cec_check_aiger_pair` under

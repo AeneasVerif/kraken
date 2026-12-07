@@ -56,15 +56,15 @@ open LeanQbe.T.Examples.Kissat.Build.Inl.Full
 @[expose] public def cecFd19LinkedEnv : Env :=
   Env.linkUnion cecPlanLinkedMod cecPlanLinkedEnv cecFd19PairModule fd19PairEnv
 
-/-- `cecFd19LinkedMod` contains exactly `584` functions (`556` base + `28` front-door 1.9). -/
+/-- `cecFd19LinkedMod` contains exactly `548` functions (`520` base + `28` front-door 1.9). -/
 public theorem cecFd19LinkedMod_fns_length :
-    cecFd19LinkedMod.fns.length = 584 := by
+    cecFd19LinkedMod.fns.length = 548 := by
   have hInlLen : (kissatModule.inlinePlan fullPlan).fns.length = kissatModule.fns.length := by
     have hs := congrArg List.length (Module.inlinePlan_sigs kissatModule fullPlan)
     simp only [Module.sigs, Module.inlinePlan, kissatModule, List.map_nil, List.append_nil,
       List.length_map] at hs
     exact hs
-  have hK : kissatModule.fns.length = 454 := by t_kernel_rfl
+  have hK : kissatModule.fns.length = 418 := by t_kernel_rfl
   have hB : LeanQbe.T.Examples.Bitblast.Src.Split.bbCoreModule.fns.length = 63 := rfl
   have hC : LeanQbe.T.Examples.Cec.Src.Module.cecCoreModule.fns.length = 39 := rfl
   have hF : cecFd19PairModule.fns.length = 28 := rfl

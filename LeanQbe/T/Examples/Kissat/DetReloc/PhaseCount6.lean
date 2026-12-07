@@ -29,7 +29,7 @@ def pc6Fns : List Fn :=
 end
 
 public theorem pc6_count :
-    (pc6Fns.filter fun fn => (kissatPhaseTbl.lookup fn.name).isSome).length = 46 := by
+    (pc6Fns.filter fun fn => (kissatPhaseTbl.lookup fn.name).isSome).length = 43 := by
   t_kernel_rfl
 
 end LeanQbe.T.Examples.Kissat.DetReloc

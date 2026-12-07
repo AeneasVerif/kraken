@@ -13,9 +13,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_shrink
 public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_extract_and_solve
 public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_certify_unit
 public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_find_definition_dir
-public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_find_definition
 public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_find_gates_dir
-public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_find_gates
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FcHelpers
@@ -694,28 +692,6 @@ public theorem defGatesCallOps_canon (Fg : List (List Nat)) :
   step_lm_scr := fun hlm hclr hscr =>
     defUnitExt_single (DefUnitStep.litMarkScr _ _ rfl hlm hclr hscr)
 
-public theorem adapt_equiv_m8_canon {Γ : Env}
-    (hEq : Γ.Has "kissat_find_equivalence_gate" (findEquivGateM8SpecWith defGatesEmpFrame)) :
-    Γ.Has "kissat_find_equivalence_gate"
-      (findEquivGateM8SpecWith (gatesCallFrame defGatesEmpFrame)) := by
-  rintro ⟨hp, np, nn, ⟨⟩⟩ m Q X ⟨h, vs, R, hb, hlen, hclr, hcap, hnp, hnn, hbp, hbn, hm, hQ⟩
-  refine hEq (hp, np, nn, ()) m Q X
-    ⟨h, vs, ArrSet h gatesNonCallArrs vs ⋆ R, hb, hlen, hclr, hcap, hnp, hnn, hbp, hbn, ?_, ?_⟩
-  · unfold gatesCallFrame at hm
-    unfold defGatesEmpFrame at hm ⊢
-    simpa only [emp_sep, sep_assoc] using hm
-  · intro ok lm' scr' m'
-    dsimp only
-    intro hlm' hclr' hfr hm'
-    refine hQ ok lm' scr' m' hlm' hclr' hfr ?_
-    unfold gatesCallFrame
-    unfold defGatesEmpFrame at hm' ⊢
-    have hrest : ArrSet h gatesNonCallArrs { vs with lit_mark := lm', scratch_buf := scr' } =
-        ArrSet h gatesNonCallArrs vs :=
-      ArrSet.congr_vals fun a ha => by cases a <;> first | rfl | exact absurd ha (by decide)
-    rw [hrest]
-    simpa only [emp_sep, sep_assoc] using hm'
-
 public theorem adapt_and_m8_canon {Γ : Env} (Fg : List (List Nat))
     (hAnd : Γ.Has "kissat_find_and_gate" (findAndGateM8SpecWith defGatesEmpFrame)) :
     Γ.Has "kissat_find_and_gate"
@@ -740,65 +716,6 @@ public theorem adapt_and_m8_canon {Γ : Env} (Fg : List (List Nat))
         ArrSet h gatesNonCallArrs vs :=
       ArrSet.congr_vals fun a ha => by cases a <;> first | rfl | exact absurd ha (by decide)
     rw [hrest]
-    simpa only [emp_sep, sep_assoc] using hm'
-
-public theorem adapt_ite_m8_canon {Γ : Env} (Fg : List (List Nat))
-    (hIte : Γ.Has "kissat_find_if_then_else_gate" (findIteGateM8SpecWith defGatesEmpFrame)) :
-    Γ.Has "kissat_find_if_then_else_gate"
-      (findIteGateM8CallSpecWith
-        (fun h vs lit w => DefEntryOk Fg vs.arena h.cur_vars.toNat lit w)
-        (gatesCallFrame defGatesEmpFrame)) := by
-  rintro ⟨hp, v, np, nn, ⟨⟩⟩ m Q X
-    ⟨h, vs, R, hb, hlen, hclr, hcap, hv, hnp, hnn, hpos, hneg, hm, hQ⟩
-  refine hIte (hp, v, np, nn, ()) m Q X
-    ⟨h, vs, ArrSet h gatesNonCallArrs vs ⋆ R, hb, hlen, hclr, hcap, hv, hnp, hnn,
-      fun i hi => (hpos i hi).1, fun j hj => (hneg j hj).1, ?_, ?_⟩
-  · unfold gatesCallFrame at hm
-    unfold defGatesEmpFrame at hm ⊢
-    simpa only [emp_sep, sep_assoc] using hm
-  · intro ok scr' m'
-    dsimp only
-    intro hfr _ hm'
-    refine hQ ok scr' m' hfr ?_
-    unfold gatesCallFrame
-    unfold defGatesEmpFrame at hm' ⊢
-    have hrest : ArrSet h gatesNonCallArrs { vs with scratch_buf := scr' } =
-        ArrSet h gatesNonCallArrs vs :=
-      ArrSet.congr_vals fun a ha => by cases a <;> first | rfl | exact absurd ha (by decide)
-    rw [hrest]
-    simpa only [emp_sep, sep_assoc] using hm'
-
-public theorem adapt_find_def_canon {Γ : Env} (Fg : List (List Nat))
-    (hDef : Γ.Has "kissat_find_definition" findDefinitionSpec) :
-    Γ.Has "kissat_find_definition"
-      (findDefinitionSpecWith Fg
-        (fun h vs lit w => DefEntryOk Fg vs.arena h.cur_vars.toNat lit w)
-        (DefUnitExt Fg true) (gatesDefFrame defGatesEmpFrame)) := by
-  rintro ⟨hp, v, np, nn, ⟨⟩⟩ m Q X
-    ⟨h, vs, R, hb, hlen, hvals, htmk, hcap, hv, hnp, hnn, hpos, hneg, hm, hQ⟩
-  refine hDef (hp, v, np, nn, ()) m Q X
-    ⟨h, Fg, vs, array (t := i8) h.lit_mark vs.lit_mark ⋆ R,
-      hb, hlen, hvals, htmk, hcap, hv, hnp, hnn, hpos, hneg, ?_, ?_⟩
-  · unfold gatesDefFrame defGatesEmpFrame at hm
-    simpa only [emp_sep, sep_assoc] using hm
-  · intro h' vs' m' hext htmk' hsp hsn hhi hm'
-    obtain ⟨hcfg, _, _, _, _⟩ := defUnitExt_pres_core hext
-    have hlm_eq : vs'.lit_mark = vs.lit_mark := by
-      suffices ∀ st1 st2, DefUnitExt Fg false st1 st2 → st2.2.lit_mark = st1.2.lit_mark from
-        this (h, vs) (h', vs') hext
-      intro st1 st2 hrel
-      induction hrel with
-      | refl => rfl
-      | @tail _ _ _ hstep ih =>
-        cases hstep with
-        | assignL0 => exact ih
-        | setInconsistent => exact ih
-        | workScr => exact ih
-        | litMarkScr _ _ hallow => exact Bool.noConfusion hallow
-    refine hQ h' vs' m' (defUnitExt_mono_lm hext) htmk' hsp hsn hhi ?_
-    unfold gatesDefFrame defGatesEmpFrame
-    have hptr : h'.lit_mark = h.lit_mark := congrArg FullHdrCfg.lit_mark hcfg
-    rw [hptr, hlm_eq]
     simpa only [emp_sep, sep_assoc] using hm'
 
 end LeanQbe.T.Examples.Kissat.Proofs.Definition

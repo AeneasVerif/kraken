@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Kissat.NvCdcl.UTbl
 import LeanQbe.T.FlatLemmas
 
 /-!
-# `3v8c` CDCL Checkpointed Shard 1: `kissat_parse_dimacs_body` (`12728` IR steps)
+# `3v8c` CDCL Checkpointed Shard 1: `kissat_parse_dimacs_body` (`12736` IR steps)
 
 Kernel-checked `USlabRun` shard (fuel `131`, deps `[]`, `<= std3`, `0` `Proof.*`).
 -/
@@ -92,11 +92,12 @@ private theorem shard1_eval :
       some (shard1Rets, shard1Out) := by
   t_kernel_rfl
 
-/-- Certified `USlabRun` witness for `kissat_parse_dimacs_body` (shard 1, `12728` IR steps). -/
+/-- Certified `USlabRun` witness for `kissat_parse_dimacs_body` (shard 1, `12736` IR steps). -/
 theorem shard1_run :
     USlabRun kissatModule "kissat_parse_dimacs_body" [i64, i64] [i64]
       shard1Args shard1In shard1Rets shard1Out :=
-  USlabRun.of_interpUMemo_nil cdclUTbl_compiles (fnId := 130) rfl rfl shard1_eval
+  USlabRun.of_interpUMemo cdclUTbl_compiles (cache := []) (fnId := 130)
+    (fun _ h => by cases h) rfl rfl shard1_eval
 
 end
 

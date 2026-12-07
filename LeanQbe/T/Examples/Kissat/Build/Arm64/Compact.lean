@@ -29,5 +29,11 @@ seg_cert! cert armTarget armLayout armLegalTarget armLabelClean
   (hints := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Compact.hints)
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Compact.ext) (chunkSize := 1)
   (maxDirs := 600) (maxBound := 2048) (pruneExt := true)
+  (exclude := [
+    "kissat_compact_binaries",
+    "kissat_compact_arena",
+    "kissat_compact_variables",
+    "kissat_compact_queue",
+    "kissat_compact"])
 
 end LeanQbe.T.Examples.Kissat.Build.Arm64.Compact

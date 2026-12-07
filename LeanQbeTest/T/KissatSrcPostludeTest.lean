@@ -53,8 +53,8 @@ kissat_src_postlude! postlude_demo
 #guard postlude_demo_fns.length == 2
 #guard fns.length == 2
 #guard Float64.fns.length == 16
-#guard Full.kissatModule.fns.length == 454
-#guard (Full.kissatModule.fns.map Fn.name).eraseDups.length == 454
+#guard Full.kissatModule.fns.length == 418
+#guard (Full.kissatModule.fns.map Fn.name).eraseDups.length == 418
 #guard Full.kissatModule.checkAcyclic == true
 #guard Config.configModule.fns.length == 17
 #guard Config.configModule.checkAcyclic == true

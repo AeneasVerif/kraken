@@ -14,7 +14,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_resume_sparse_nosort
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_resume_sparse_mode
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_propagate_literal
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_propagate
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_propagate_unit
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_flush_units
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_forward_mark_removed_clause
 public import LeanQbe.T.Logic.CanonicalEnv
@@ -22,7 +21,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 /-!
 # Canonical Upward-Only Specification Hub for `Dense` (`Spec.Dense`)
 
-Re-exports all `12` per-function `Dense` contracts and defines `specs`, `specs_nodup`,
+Re-exports all `11` per-function `Dense` contracts and defines `specs`, `specs_nodup`,
 `specs_noExit`, `specs_xfree`, `mem_*`, and `has_*` (`0` `Src.*` imports, `0` `Proof.*` imports,
 `0` `: Spec` contracts in hub).
 -/
@@ -35,7 +34,7 @@ namespace LeanQbe.T.Examples.Kissat.Spec.Dense
 
 open LeanQbe.T
 
-/-- Canonical `SpecEntry` table matching `Src.Dense.fns` 1-to-1 (`12` rows). -/
+/-- Canonical `SpecEntry` table matching `Src.Dense.fns` 1-to-1 (`11` rows). -/
 @[expose] def specs : List SpecEntry :=
   [ ⟨"kissat_count_occurrences", [i64, i32, i64], [i64], countOccurrencesSpec, true⟩
   , ⟨"kissat_enter_dense_mode_opts", [i64, .bool, .bool], [.bool],
@@ -48,7 +47,6 @@ open LeanQbe.T
   , ⟨"kissat_resume_sparse_mode", [i64], [i64], resumeSparseModeSpec, true⟩
   , ⟨"kissat_dense_propagate_literal", [i64, i32], [.bool], densePropagateLiteralSpec, true⟩
   , ⟨"kissat_dense_propagate", [i64], [.bool], densePropagateSpec, true⟩
-  , ⟨"kissat_dense_propagate_unit", [i64, i32], [.bool], densePropagateUnitSpec, true⟩
   , ⟨"kissat_dense_flush_units", [i64], [.bool], denseFlushUnitsSpec, true⟩
   , ⟨"kissat_forward_mark_removed_clause", [i64, i32], [],
       forwardMarkRemovedClauseSpec, true⟩ ]
@@ -60,7 +58,7 @@ theorem specs_noExit : specs.all SpecEntry.noExit = true := rfl
 theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
   intro e he
   simp only [specs, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact countOccurrencesSpec_xfree
   · exact enterDenseModeOptsSpec_xfree
   · exact enterDenseModeExtendedSpec_xfree
@@ -70,7 +68,6 @@ theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
   · exact resumeSparseModeSpec_xfree
   · exact densePropagateLiteralSpec_xfree
   · exact densePropagateSpec_xfree
-  · exact densePropagateUnitSpec_xfree
   · exact denseFlushUnitsSpec_xfree
   · exact forwardMarkRemovedClauseSpec_xfree
 
@@ -114,21 +111,16 @@ theorem mem_kissat_dense_propagate :
   .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _
     List.mem_cons_self)))))))
 
-theorem mem_kissat_dense_propagate_unit :
-    ⟨"kissat_dense_propagate_unit", [i64, i32], [.bool], densePropagateUnitSpec, true⟩ ∈ specs :=
-  .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _
-    List.mem_cons_self))))))))
-
 theorem mem_kissat_dense_flush_units :
     ⟨"kissat_dense_flush_units", [i64], [.bool], denseFlushUnitsSpec, true⟩ ∈ specs :=
-  .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _
-    List.mem_cons_self)))))))))
+  .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _
+    List.mem_cons_self))))))))
 
 theorem mem_kissat_forward_mark_removed_clause :
     ⟨"kissat_forward_mark_removed_clause", [i64, i32], [],
       forwardMarkRemovedClauseSpec, true⟩ ∈ specs :=
-  .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _
-    (.tail _ List.mem_cons_self))))))))))
+  .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _
+    (.tail _ List.mem_cons_self)))))))))
 
 theorem has_kissat_count_occurrences {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_count_occurrences" countOccurrencesSpec :=
@@ -165,10 +157,6 @@ theorem has_kissat_dense_propagate_literal {Γ : Env} (h : Γ.Sat specs) :
 theorem has_kissat_dense_propagate {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_dense_propagate" densePropagateSpec :=
   Env.Sat.has h mem_kissat_dense_propagate densePropagateSpec_xfree
-
-theorem has_kissat_dense_propagate_unit {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "kissat_dense_propagate_unit" densePropagateUnitSpec :=
-  Env.Sat.has h mem_kissat_dense_propagate_unit densePropagateUnitSpec_xfree
 
 theorem has_kissat_dense_flush_units {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "kissat_dense_flush_units" denseFlushUnitsSpec :=

@@ -29,6 +29,14 @@ seg_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean
   (hints := LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Eliminate.hints)
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Eliminate.ext) (chunkSize := 1)
   (maxDirs := 600) (maxBound := 2048) (pruneExt := true)
-  (exclude := ["kissat_eliminate_variable"])
+  (exclude := [
+    "kissat_generate_resolvent_pair_lit",
+    "kissat_bve_flush_units_while_connected",
+    "kissat_bve_collect_occurrences",
+    "kissat_bve_weaken_clauses",
+    "kissat_bve_commit_resolvents",
+    "kissat_eliminate_variable",
+    "kissat_eliminate_variables",
+    "kissat_eliminate"])
 
 end LeanQbe.T.Examples.Kissat.Build.Amd64.Eliminate

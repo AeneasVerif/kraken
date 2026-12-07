@@ -208,12 +208,12 @@ theorem synth_calleeRelocChecked_sharded :
       · exact ⟨fun _ => .empty, synth_shardA⟩
       · exact ⟨fun _ => .empty, synth_shardB⟩)
 
-/-- Exact count witness confirming all `453/454` relocatable Kissat functions are certified
-(`447` phase fns in `kissat_calleeRelocChecked` + `6` `relocCheckEntry` wrappers;
+/-- Exact count witness confirming all `417/418` relocatable Kissat functions are certified
+(`411` phase fns in `kissat_calleeRelocChecked` + `6` `relocCheckEntry` wrappers;
 only `kissat_init_ptrs` is carved via `InitCarve`). -/
-theorem kissat_453_of_454_verified :
-    (kissatShardSubsets.map List.length).sum + 6 = 453 ∧
-    LeanQbe.T.Examples.Kissat.Src.Full.kissatModule.fns.length = 454 ∧
+theorem kissat_417_of_418_verified :
+    (kissatShardSubsets.map List.length).sum + 6 = 417 ∧
+    LeanQbe.T.Examples.Kissat.Src.Full.kissatModule.fns.length = 418 ∧
     kissatPhaseTbl.lookup "kissat_init_ptrs" = none :=
   ⟨by rw [kissatShardSubsets_count], by t_kernel_rfl, kissatPhaseTbl_init_ptrs_none⟩
 
@@ -348,7 +348,7 @@ theorem synth_slicePart_and_infer :
 #print axioms fnWrapGuards_relocCheck
 #print axioms fnConstJnzDead_sound
 #print axioms fnEntryDemo_reloc_any_valid
-#print axioms kissat_453_of_454_verified
+#print axioms kissat_417_of_418_verified
 #print axioms initCarve_union_boundary
 #print axioms synth_slicePart_and_infer
 

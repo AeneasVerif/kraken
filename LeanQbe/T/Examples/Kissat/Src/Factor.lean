@@ -27,7 +27,7 @@ Mirrors upstream `kissat/src/factor.c` (`15` live functions, DAG level `L5`):
 - `kissat_factor_try_literal` (R4: `kissat_factor_try_literal`)
 - `kissat_factor_update_literal` (R4: `kissat_factor_update_literal`)
 - `kissat_factor` (R4: `kissat_factor`)
-- `kissat_has_factor_candidates`-/
+-/
 
 set_option autoImplicit false
 
@@ -1089,19 +1089,6 @@ u64 kissat_factor(FullHdr *h, u64 budget) {
   return 1ULL;
 }
 
-bool kissat_has_factor_candidates(FullHdr *h) {
-  u64 cv = h->cur_vars;
-  u32 *fl = (u32 *)h->flags;
-  i8 *vals = (i8 *)h->values;
-  u64 v = 0ULL;
-  while (v < cv) {
-    if ((fl[v] & 1u) != 0u && vals[v << 1] == (i8)0 && (fl[v] & (32u | 64u)) != 0u) {
-      return true;
-    }
-    v = v + 1ULL;
-  }
-  return false;
-}
 "
 
 end

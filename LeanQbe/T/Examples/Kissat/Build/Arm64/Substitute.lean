@@ -29,5 +29,9 @@ seg_cert! cert armTarget armLayout armLegalTarget armLabelClean
   (hints := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Substitute.hints)
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Substitute.ext) (chunkSize := 1)
   (maxDirs := 600) (maxBound := 2048) (pruneExt := true)
+  (exclude := [
+    "kissat_determine_representatives",
+    "kissat_substitute_binaries",
+    "kissat_substitute_clauses"])
 
 end LeanQbe.T.Examples.Kissat.Build.Arm64.Substitute

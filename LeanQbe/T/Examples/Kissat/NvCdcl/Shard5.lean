@@ -61,7 +61,7 @@ public section
   (.node (.leaf 1) (.leaf 8589934593) (.leaf 4294967295) (.leaf 8589934593) (.leaf 3) .zero (.leaf
   1) (.leaf 21474836479)) (.node (.leaf 18446744069414584323) (.leaf 34359738387) (.leaf
   34359738419) (.leaf 17179869189) (.leaf 17179869231) (.leaf 34359738401) .zero (.leaf
-  4294967296)) (.node (.leaf 12884901890) (.leaf 21474836484) (.leaf 18446744069414584320) (.leaf
+  4294967296)) (.node (.leaf 12884901890) (.leaf 21474836484) (.leaf 18446744073709551615) (.leaf
   18446744073709551615) (.leaf 18446744073709551615) .zero .zero .zero) (.node .zero .zero .zero
   .zero .zero .zero (.leaf 4294967296) (.leaf 2)) (.node .zero .zero (.leaf 4602678819172646912)
   (.leaf 4604180019048437078) .zero .zero .zero .zero))) (.node (.node .zero (.node .zero .zero
@@ -89,8 +89,8 @@ public section
   18446744073709551615) (.leaf 18446744073709551615)) (.node (.leaf 18446744073709551615) (.leaf
   18446744073709551615) (.leaf 18446744073709551615) (.leaf 18446744073709551615) (.leaf
   18446744073709551615) (.leaf 18446744073709551615) (.leaf 18446744073709551615) (.leaf
-  18446744073709551615)) (.node (.leaf 21474836479) .zero .zero .zero .zero .zero .zero .zero)
-  .zero (.node .zero (.leaf 4) (.leaf 17179869184) (.leaf 103079215105) (.leaf 8589934593) (.leaf
+  18446744073709551615)) (.node (.leaf 4294967295) .zero .zero .zero .zero .zero .zero .zero) .zero
+  (.node .zero (.leaf 4) (.leaf 17179869184) (.leaf 103079215105) (.leaf 8589934593) (.leaf
   4294967326) (.leaf 180388626435) .zero) .zero .zero) .zero .zero .zero .zero) .zero .zero .zero
   .zero .zero .zero) } : WSlab)
 
@@ -114,12 +114,12 @@ public section
   (742, 42)])
 
 @[expose] def shard5Memo : UCallMemo :=
-  { fnId := 257, args := shard5Args, memIn := shard5In,
+  { fnId := 251, args := shard5Args, memIn := shard5In,
     rets := shard5Rets, memOut := shard5Out }
 
 private theorem shard5_eval :
     interpUMemo 3 cdclUTbl [] 240 []
-      (pushListRev shard5Args []) uf_257 shard5In =
+      (pushListRev shard5Args []) uf_251 shard5In =
       some (shard5Rets, shard5Out) := by
   t_kernel_rfl
 
@@ -127,7 +127,8 @@ private theorem shard5_eval :
 theorem shard5_run :
     USlabRun kissatModule "kissat_enter_dense_mode" [i64] [.bool]
       shard5Args shard5In shard5Rets shard5Out :=
-  USlabRun.of_interpUMemo_nil cdclUTbl_compiles (fnId := 257) rfl rfl shard5_eval
+  USlabRun.of_interpUMemo cdclUTbl_compiles (cache := []) (fnId := 251)
+    (fun _ h => by cases h) rfl rfl shard5_eval
 
 end
 

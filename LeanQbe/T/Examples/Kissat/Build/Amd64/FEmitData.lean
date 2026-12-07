@@ -53,8 +53,8 @@ public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Search
 /-!
 # Computable Emission Data for Kissat `fullCert` on SysV x64 (`FEmitData`)
 
-Pure computable function list `fns` (`= Full.inlMod.fns`, `454` fns) and oracle hint list `hints`
-(`454` entries, exact `Kissat.Build.Amd64.Full.fullCert` chunk order) with zero arch cert imports
+Pure computable function list `fns` (`= Full.inlMod.fns`, `418` fns) and oracle hint list `hints`
+(`418` entries, exact `Kissat.Build.Amd64.Full.fullCert` chunk order) with zero arch cert imports
 (`0` `Kissat.Build.Amd64.*` deps). Consumed by `bench/kissat/build_solver.sh --emit obj-certified`
 and linked to `Full.fullCert` via `KissatFidelityObj.fid_x64_emit_eq`.
 -/
@@ -68,12 +68,12 @@ namespace LeanQbe.T.Examples.Kissat.Build.Amd64.FEmitData
 open LeanQbe.T LeanQbe.T.Amd64
 open LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64
 
-/-- Plan-inlined Kissat function list (`Full.inlMod.fns`, `454` fns). -/
+/-- Plan-inlined Kissat function list (`Full.inlMod.fns`, `418` fns). -/
 @[expose] def fns : List Fn :=
   (LeanQbe.T.Examples.Kissat.Src.Full.kissatModule.inlinePlan
     LeanQbe.T.Examples.Kissat.Build.Inl.Full.fullPlan).fns
 
-/-- Kissat hint list (`454` entries) in exact `Kissat.Build.Amd64.Full.fullCert` order. -/
+/-- Kissat hint list (`418` entries) in exact `Kissat.Build.Amd64.Full.fullCert` order. -/
 @[expose] def hints : List x64Isa.Hints :=
   Float64.hints ++ Dimacs.hints ++ Limits.hints ++ Arena.hints ++
   Watch.hints ++ Heap.hints ++ Backtrack.hints ++ Clause.hints ++

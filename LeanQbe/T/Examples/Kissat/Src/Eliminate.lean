@@ -14,7 +14,6 @@ meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 Mirrors upstream `kissat/src/eliminate.c, resolve.c` (`16` live functions, DAG level `L5`):
 - `kissat_bve_collect_occurrences` (R4: `kissat_bve_collect_occurrences`)
-- `kissat_generate_resolvent_pair` (R4: `kissat_generate_resolvent_pair`)
 - `kissat_bve_weaken_clauses` (R4: `kissat_bve_weaken_clauses`)
 - `kissat_bve_commit_resolvents` (R4: `kissat_bve_commit_resolvents`)
 - `kissat_bve_extend_need` (R4: `kissat_bve_extend_need`)
@@ -25,7 +24,6 @@ Mirrors upstream `kissat/src/eliminate.c, resolve.c` (`16` live functions, DAG l
 - `kissat_elim_heap_down` (R4: `kissat_elim_heap_down`)
 - `kissat_elim_heap_push` (R4: `kissat_elim_heap_push`)
 - `kissat_elim_heap_pop` (R4: `kissat_elim_heap_pop`)
-- `kissat_elim_collect_neighbors` (R4: `kissat_elim_collect_neighbors`)
 - `kissat_eliminate_variables` (R4: `kissat_eliminate_variables`)
 - `kissat_has_elim_candidates`
 - `kissat_eliminate` (R4: `kissat_eliminate`)-/
@@ -71,7 +69,6 @@ extern u64 kissat_eliminate_variable_score(FullHdr *h, u32 v);
 extern void kissat_elim_heap_up(FullHdr *h, u64 hlen, u32 v);
 extern void kissat_elim_heap_down(FullHdr *h, u64 hlen, u32 v);
 extern u64 kissat_elim_heap_push(FullHdr *h, u64 hlen, u32 v);
-extern void kissat_find_gates_fallback(FullHdr *h, u32 v, u32 np, u32 nn);
 extern void kissat_find_gates_dir(FullHdr *h, u32 v, u32 np, u32 nn, bool swap);
 
 void kissat_elim_heap_update(FullHdr *h, u64 hlen, u32 v) {
@@ -183,10 +180,6 @@ u32 kissat_generate_resolvent_pair_lit(FullHdr *h, u32 l0, u32 pc, u32 nc) {
   h->tmp_len = (u64)rlen;
   if (taut) { return 0u; }
   return ul_in_c ? 2u : 1u;
-}
-
-bool kissat_generate_resolvent_pair(FullHdr *h, u32 v, u32 pc, u32 nc) {
-  return kissat_generate_resolvent_pair_lit(h, v << 1, pc, nc) != 0u;
 }
 
 bool kissat_bve_flush_units_while_connected(FullHdr *h, bool has_heap) {
@@ -612,7 +605,7 @@ u64 kissat_eliminate_variable(FullHdr *h, u32 v) {
   if (fit) {
     bool swap_sides = (np > nn);
     if (use_m8) { kissat_find_gates_dir(h, v, np, nn, swap_sides); }
-    else { kissat_find_gates_fallback(h, v, np, nn); }
+    else { scr[1056u] = 0u; scr[1057u] = 0u; }
     if (h->inconsistent != 0ULL) { return 20ULL; }
     if (vals[pl] != (i8)0) { return 1ULL; }
     bool gf = (scr[gf_idx] != 0u);
@@ -797,61 +790,6 @@ u32 kissat_elim_heap_pop(FullHdr *h, u64 hlen) {
     }
   }
   return ((u64)top < cv) ? top : 0xFFFFFFFFu;
-}
-
-u64 kissat_elim_collect_neighbors(FullHdr *h, u32 v) {
-  u64 cv = h->cur_vars;
-  u32 *fl = (u32 *)h->flags;
-  i8 *vals = (i8 *)h->values;
-  u32 *wvec = (u32 *)h->watch_vec;
-  u32 *wstk = (u32 *)h->watch_stk;
-  u32 *ar = (u32 *)h->arena;
-  u32 *mclr = (u32 *)h->min_clr;
-  u32 *nbrs = (u32 *)h->work_stk2;
-  u64 nn = 0ULL;
-  u32 side = 0u;
-  while (side < 2u) {
-    u32 lit = (v << 1) | side;
-    if ((u64)lit < (cv << 1)) {
-      u64 off = (u64)wvec[(u64)lit << 1];
-      u64 end = off + (u64)wvec[((u64)lit << 1) + 1ULL];
-      u64 p = off;
-      while (p < end) {
-        u32 w0 = wstk[p];
-        p = p + 1ULL;
-        if ((w0 & PW_BIN_FLAG) != 0u) {
-          u32 u = (w0 & PW_LIT_MASK) >> 1;
-          if (u != v && (u64)u < cv && (fl[u] & FL_ACTIVE) != 0u &&
-              vals[(u64)u << 1] == (i8)0 && mclr[u] == 0u && nn < cv) {
-            mclr[u] = 1u;
-            nbrs[nn] = u;
-            nn = nn + 1ULL;
-          }
-          continue;
-        }
-        if (p >= end) { break; }
-        u32 cr = wstk[p];
-        p = p + 1ULL;
-        if ((ar[cr] & (PH_GARB | PH_RED)) != 0u) { continue; }
-        u32 sz = ar[(u64)cr + 2ULL];
-        u32 k = 0u;
-        while (k < sz) {
-          u32 u = ar[(u64)cr + 3ULL + (u64)k] >> 1;
-          if (u != v && (u64)u < cv && (fl[u] & FL_ACTIVE) != 0u &&
-              vals[(u64)u << 1] == (i8)0 && mclr[u] == 0u && nn < cv) {
-            mclr[u] = 1u;
-            nbrs[nn] = u;
-            nn = nn + 1ULL;
-          }
-          k = k + 1u;
-        }
-      }
-    }
-    side = side + 1u;
-  }
-  u64 c = 0ULL;
-  while (c < nn) { mclr[nbrs[c]] = 0u; c = c + 1ULL; }
-  return nn;
 }
 
 u64 kissat_eliminate_variables(FullHdr *h, u64 res_lim) {

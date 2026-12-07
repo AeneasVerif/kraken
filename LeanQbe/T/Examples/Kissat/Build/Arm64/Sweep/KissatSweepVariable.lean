@@ -22,7 +22,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepVariable
 open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Examples.Kissat.Build
 open scoped LeanQbe.T
 
-fn_cert! cert armTarget armLayout armLegalTarget armLabelClean Inl.Sweep.inl.flat.f13
+fn_cert! cert armTarget armLayout armLegalTarget armLabelClean Inl.Sweep.inl.flat.f12
   (hints := Oracle.Arm64.Sweep.hint_kissat_sweep_variable)
   (ext := Oracle.Arm64.Sweep.ext_kissat_sweep_variable) (maxBound := 2048) (pruneExt := true)
 

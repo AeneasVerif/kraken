@@ -14,7 +14,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_add_cone
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_refine_signatures
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_randomize_phases
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_solve
-import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_flip_round
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_simulate
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_refine_partition_stack
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_backbone_units
@@ -22,7 +21,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_substitute_arena
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_substitute_literal
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_equivalence_classes
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_variable
-import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_candidate_sift
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_schedule_inner
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_schedule_outer
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_next_scheduled
@@ -33,7 +31,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep
 /-!
 # Canonical Upward-Only Certificate Hub for `Sweep` (`Proofs.Sweep`)
 
-Assembles `SegCert deps Src.Sweep.fns Spec.Sweep.specs` from the `21` per-function FrameCalc
+Assembles `SegCert deps Src.Sweep.fns Spec.Sweep.specs` from the `19` per-function FrameCalc
 WP proofs under `LeanQbe.T.Examples.Kissat.Proofs.Sweep.*` (`0` `Proof.*` imports, `0` `FullMem`,
 `0` `public section`).
 -/
@@ -75,7 +73,6 @@ public theorem cert : SegCert deps Src.Sweep.fns Spec.Sweep.specs := by
   have hSig := Spec.Sweep.has_kissat_sweep_refine_signatures hOwn
   have hRand := Spec.Sweep.has_kissat_sweep_randomize_phases hOwn
   have hSolve := Spec.Sweep.has_kissat_sweep_solve hOwn
-  have hFlipRd := Spec.Sweep.has_kissat_sweep_flip_round hOwn
   have hSim := Spec.Sweep.has_kissat_sweep_simulate hOwn
   have hRefStack := Spec.Sweep.has_kissat_sweep_refine_partition_stack hOwn
   have hUnits := Spec.Sweep.has_kissat_sweep_backbone_units hOwn
@@ -90,7 +87,7 @@ public theorem cert : SegCert deps Src.Sweep.fns Spec.Sweep.specs := by
   have hVars := Spec.Sweep.has_kissat_sweep_variables hOwn
   simp only [Src.Sweep.fns, Spec.Sweep.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
+    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_sweep_apply_core_wp Γ hMaxV hUnit⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_sweep_add_imported_clause_wp Γ hMaxV hAddCl⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
@@ -98,8 +95,7 @@ public theorem cert : SegCert deps Src.Sweep.fns Spec.Sweep.specs := by
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_sweep_refine_signatures_wp Γ hMaxV⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_sweep_randomize_phases_wp Γ hMaxV⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_sweep_solve_wp Γ hRand hKitSolve⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_sweep_flip_round_wp Γ hMaxV hFlip⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_sweep_simulate_wp Γ hMaxV hSolve hSig hFlipRd⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_sweep_simulate_wp Γ hMaxV hSolve hSig⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_sweep_refine_partition_stack_wp Γ hMaxV⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
       kissat_sweep_backbone_units_wp Γ hMaxV hFlip hSolve hRefStack hSaveCore hApplyCore hUnit⟩
@@ -113,7 +109,6 @@ public theorem cert : SegCert deps Src.Sweep.fns Spec.Sweep.specs := by
   · exact ⟨⟨rfl, rfl, rfl⟩,
       kissat_sweep_variable_wp Γ hMaxV hFind hCone hSim hSaveCore hApplyCore hUnits hClasses
         hDenseProp⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_sweep_candidate_sift_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_sweep_schedule_inner_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_sweep_schedule_outer_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_sweep_next_scheduled_wp Γ⟩

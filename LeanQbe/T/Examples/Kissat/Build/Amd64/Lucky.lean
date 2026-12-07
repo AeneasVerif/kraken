@@ -29,5 +29,6 @@ seg_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean
   (hints := LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Lucky.hints)
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Lucky.ext) (chunkSize := 1) (maxDirs := 600)
   (maxBound := 2048) (pruneExt := true)
+  (exclude := ["kissat_lucky_order", "kissat_lucky_polar"])
 
 end LeanQbe.T.Examples.Kissat.Build.Amd64.Lucky

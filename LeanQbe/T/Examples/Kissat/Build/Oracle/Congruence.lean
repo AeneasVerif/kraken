@@ -31,16 +31,14 @@ open LeanQbe.T
   ("kissat_congruence_worklist_merge", ["kissat_congruence_find"]),
   ("kissat_congruence_sort_pairs", ["kissat_congruence_sift_pairs"]),
   ("kissat_congruence_forward_subsume", ["kissat_congruence_find", "kissat_dense_propagate",
-      "kissat_arena_next", "kissat_push_watch"]),
+      "kissat_arena_next"]),
   ("kissat_congruence_u64_sort", ["kissat_congruence_u64_sift"]),
   ("kissat_congruence_copy_condbin", ["kissat_congruence_u64_sort"]),
   ("kissat_congruence_extract_condeq", ["kissat_congruence_bsearch_u64",
       "kissat_congruence_u64_sort"]),
-  ("kissat_congruence_extract_ites", ["kissat_arena_next", "kissat_push_watch"]),
-  ("kissat_cong_restore_bins", ["kissat_push_watch"]),
+  ("kissat_congruence_extract_ites", ["kissat_arena_next"]),
   ("kissat_congruence", ["kissat_flush_binary_watches", "kissat_defrag_vectors",
-      "kissat_congruence_find", "kissat_dense_propagate", "kissat_arena_next",
-      "kissat_push_watch"])
+      "kissat_congruence_find", "kissat_dense_propagate", "kissat_arena_next"])
 ]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Congruence

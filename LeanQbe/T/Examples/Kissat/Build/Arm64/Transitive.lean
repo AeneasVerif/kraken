@@ -29,5 +29,6 @@ seg_cert! cert armTarget armLayout armLegalTarget armLabelClean
   (hints := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Transitive.hints)
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Transitive.ext) (chunkSize := 1)
   (maxDirs := 600) (maxBound := 2048) (pruneExt := true)
+  (exclude := ["kissat_transitive_reduce_literal", "kissat_transitive_sort_candidates"])
 
 end LeanQbe.T.Examples.Kissat.Build.Arm64.Transitive

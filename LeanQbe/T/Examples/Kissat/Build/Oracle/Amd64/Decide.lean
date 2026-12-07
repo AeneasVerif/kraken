@@ -3,7 +3,7 @@ module
 public import LeanQbe.T.Main
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Amd64.Isa
-public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS16
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS21
 
 set_option autoImplicit false
 
@@ -14,47 +14,39 @@ namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Decide
 open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
 
 @[expose] def _regs : Array x64Isa.Reg := #[
-  Reg64.rbx, Reg64.rdi, Reg64.rcx, Reg64.rax, Reg64.r12, Reg64.rdx, Reg64.r8, Reg64.r9,
-  Reg64.r14, Reg64.r15, Reg64.rbp, Reg64.r13, Reg64.rsi]
+  Reg64.r14, Reg64.rdi, Reg64.rbx, Reg64.r12, Reg64.r15, Reg64.rbp, Reg64.rsi, Reg64.rax,
+  Reg64.rdx, Reg64.r9, Reg64.rcx]
 @[expose] def _vregs : Array x64Isa.VReg := #[]
 @[expose] def _conds : Array x64Isa.Cond := #[]
 @[expose] def _locs : Array (Loc x64Isa.Reg x64Isa.VReg x64Isa.Cond) := #[
-  (.gpr Reg64.rax), (.gpr Reg64.rcx), (.gpr Reg64.rsi), (.flag CondCode.nz), (.gpr Reg64.rdx),
-  (.flag CondCode.c), (.flag CondCode.z), (.gpr Reg64.r12), (.flag CondCode.nc),
-  (.gpr Reg64.r8), (.gpr Reg64.r9), (.gpr Reg64.rdi), (.gpr Reg64.r14), (.gpr Reg64.r13),
-  (.gpr Reg64.r15), (.slot 3 .w64), (.slot 1 .w64), (.gpr Reg64.rbx), (.slot 6 .w64),
-  (.slot 2 .w64), (.slot 4 .w64), (.gpr Reg64.rbp), (.slot 0 .w64), (.slot 5 .w64)]
+  (.gpr Reg64.r15), (.gpr Reg64.r12), (.gpr Reg64.rbx), (.flag CondCode.nz), (.gpr Reg64.rdx),
+  (.gpr Reg64.rax), (.flag CondCode.c), (.flag CondCode.z), (.gpr Reg64.rcx), (.gpr Reg64.rbp),
+  (.flag CondCode.nc), (.gpr Reg64.r14), (.gpr Reg64.rdi), (.gpr Reg64.rsi), (.slot 0 .w64),
+  (.slot 1 .w64), (.gpr Reg64.r8), (.gpr Reg64.r9), (.flag CondCode.l), (.slot 4 .w64),
+  (.slot 5 .w64), (.slot 3 .w64), (.slot 2 .w64), (.slot 6 .w64)]
 
 @[expose] def _decH (chunks : Array String) : x64Isa.Hints :=
   decHints _regs _vregs _conds _locs chunks
 
 @[expose] def hint_kissat_next_decision_variable : x64Isa.Hints :=
   let h := _decH #[
-  "Z3201112231410056336111101300001050510052543361111013000010517102318000008433601000605",
-  "04090A0B200A052300052C080001041D0E0D0805332A0901086404082A0B0527070529050104093824240B",
-  "0901081120030323160853360005H00100010036F8GA203000154H6F8GA2F405000074H696F8B8GA2F4201",
-  "7020194H696F8B8GA2K1F4J009000474H696F8B8GA2F42017020294H696F8B8GA2XF1F4XE009000376F818",
-  "GA24HY77Y7I107010366F8GA2Y77Y7I4H06000266F8GA2Y77Y7I4H060002B6F8GA2Y77Y7I4HZ50Z09YV4YR",
-  "1Z2B0BY0007B6F8GA2Y77Y7I4HZIJZBBZBKZ5KZH01LBm0100E6F8GA2Y7I4HZIJZBKZ5KZH0ZJ4ZJMZFCZMEa",
-  "0N4D91LEa0402Fa7L6F8GA2Y7I4HZIJZBKZ5KZH0ZJMZFCZMEa4Da0N3149Fe03255646F818GA21050101564",
-  "6F818GA20500036646F818GA2bP006000J0200184312333YK2364O2253X723433221492264523221435730",
-  "5A2210D2260D22127224602246022463225402232I2231322230Xu+WaiWWWiWWvmXmiZXmZdWaWuWcXmWWkd",
-  "mWcqWvanu+WaWZaodZubcL0aWYWeXXXWWWWWWWWaXWWWWWWWWXYWmWWWWmWeWWmWWWYWmWoWWWWeWWW00YYXWa",
-  "emmmWWXWWaWYWmeXWegWaWnWeWbWmeaaeWeWWYXWemfWWWeaWme00eYWWWWWWcWWimWmaXWmXXWWWWWYWmWWYW",
-  "mWWWWeWWeWWWWXWWXWWWW00Xvxz/tk++///y//sdx+/ly/lZ/mwz/l/n+/lmtl/l//xz/k/b///lt+/lV00076",
-  "0489AB00"]
-  { h with crossData := CrossOracleS16.cd_x64_kissat_next_decision_variable }
-@[expose] def ext_kissat_next_decision_variable : List (SigEntry × Nat) := []
+  "XM20111223141506633718180835050806061506633718180835050806061915030A05050A5337230A0505",
+  "0A03230A170A530506370506B00150010000000003A2608103000154B6081A2F405000054B6081A2F42585",
+  "020174B6081A2K8F4J507000454B6081A2F42585020174B6081A2XF8F4XE50700045A26081Y794B1550103",
+  "5A26081Y794B0500053A260811530101020010kWlWaXmWWedZuWWqWZaodZuaWZaodZubcL0eWeWWWWaWfWWe",
+  "WXaWoWWWWeWWoWWWWeWWW00amamXegYaameaWmoWfWWWeaWmfWWWeaWme00YWXWWWWWWWXWeWWWWXWWXWWWWXW",
+  "WXWWWW00lo/o/zlhxmo/lt+Yh/b///lt+/b///lt+/lV000052304500"]
+  { h with crossData := CrossOracleS21.cd_x64_kissat_next_decision_variable }
+@[expose] def ext_kissat_next_decision_variable : List (SigEntry × Nat) :=
+  [(("kissat_pop_heap", [i64], [i64]), 104)]
 
-@[expose] def hint_kissat_next_random_decision_level : x64Isa.Hints :=
-  let h := _decH #[
-  "YK37062323101101140404010625110114040401251B0B1101010B01010404080B0B210504080000040B0B",
-  "0100041504110502080000020B0B0100001112140410011010001B12050404041310000000004336010560",
-  "010001032774H0200033774HXNM14301023774HY7G10301025Z5BZ72774HZB411501016Z5BZ72774HZB4ZE",
-  "106000602001B230CF22C0V40C330CJ2315J22517XJ62625AXE65636A5GdZuWaYmaoamWWWWWWWWWXaufcWf",
-  "evH0mWeWWWWWWWWWWWWWWWWWWWWWWWmWWW00eeaWWeWWWWWWWXaWWXaWWWXWWeeWXY40XWeWXmWWWWWbWWWbWW",
-  "aWiWZWWZWWW00X/dlt//il//////utl/utp//y//ll/zxN000220400"]
-  { h with crossData := CrossOracleS16.cd_x64_kissat_next_random_decision_level }
+@[expose] def hint_kissat_next_random_decision_level : x64Isa.Hints := _decH #[
+  "YM31072323151808140404080726180814040408261C0C1808080C080804040A0C0C2806040A05050C0C08",
+  "050A04160418060D0A05050C0C08050A0C151D140415081515051C1D040406041315050505054308063708",
+  "06600150010000000032714202000337142XNE143010237142Y7F1C301025ZB4Z5CZ7D7142185010602021",
+  "B2306F2260V4067306J2318J22816XJ62625AXE65636ZmZuWaYmaoamWWWWWWWWWXaufcWfevH0YWYWWWWWWW",
+  "WWWWWWWWWWWWWWWWWmWWW00XaXaWWeWWWWWWWXaWWXaWWWXWWeeWXY40mWeeWeWWWWWYmWWYmWaWiWZWWZWWW0",
+  "0/ytyt//j//////lytllytp//y//ll/zxN000222300"]
 @[expose] def ext_kissat_next_random_decision_level : List (SigEntry × Nat) :=
   [(("kissat_mode_state_init", [i64], []), 0),
    (("f64u_log10_u64", [i64], [i64]), 16),
@@ -64,36 +56,34 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
 @[expose] def ext_kissat_next_random_decision : List (SigEntry × Nat) :=
   [(("kissat_next_random_decision_level", [i64, i64], [i64]), 80)]
 
-@[expose] def hint_kissat_decide_core : x64Isa.Hints :=
-  let h := _decH #[
-  "XP26261419121B26110101060A060116231903011611110000040011042549140902281108110B230A1A1A",
-  "1A1A1A0B6311030126230101267101900100010014H101010264HHBF280B4D9116010154HHBF280B411501",
-  "0244HHBF28011401020000003A4HXF0YHKYJNXU2XT9YFFXS4YDJYBI0AX200294HXF0YHKYJNXU2XT9YFFXS4",
-  "YDJ09X200154HXF0YHKYJNXU205200E02001YP236712327123371234712357U22163222232223222230430",
-  "331C442302C132255322541a06ZiiyocXnmYdsbgnoaua+imYWeuWYcre00aWmmWWWWWWWWWWWWmYYWWmWW40m",
-  "WYWeeWWWYWnWWWmWWeXXWWeWY20aWWWWWWWWWoWWWeWWWWWXWWWWWWWWW00X/////+/xx/ll///x+z//+l//jz",
-  "zm/l/xR00071000"]
-  { h with crossData := CrossOracleS16.cd_x64_kissat_decide_core }
+@[expose] def hint_kissat_decide_core : x64Isa.Hints := _decH #[
+  "XP2727141G1D1C27180808070H070H17231G030H171H1505040I051804264G140G0D2A180A180C230H1H1H",
+  "1H1H1H0C6318030827230808277808A00150010000000001421510102642HCFD85B4DG1H60101542HCFD85",
+  "B41H50102442HCFD851H401020000003A42XF5YHJYJKXUDXTGYFLXS4YDMYBN0AX2002942XF5YHJYJKXUDXT",
+  "GYFLXS4YDM09X2001542XF5YHJYJKXUD05200E02021YP236912329123391234912359U2216322A2322A322",
+  "2A3043073164427026132285322841a06ZiiyocXnmYdsbgnoaua+imYWeuWYcre00aWmmWWWWWWWWWWWWmYYW",
+  "WmWW40mWYWeeWWWYWnWWWmWWeXXWWeWY20aWWWWWWWWWoWWWeWWWWWWmWWWWWWWW00Z/////+/xx/ll///x+z/",
+  "/+lt/jzzm/l/xR00071200"]
 @[expose] def ext_kissat_decide_core : List (SigEntry × Nat) :=
   [(("kissat_next_random_decision_level", [i64, i64], [i64]), 80),
-   (("kissat_next_decision_variable", [i64], [i64]), 104),
-   (("kissat_deactivate_variable", [i64, i32, i32], []), 72)]
+   (("kissat_next_decision_variable", [i64], [i64]), 152),
+   (("kissat_deactivate_variable", [i64, i32, i32], []), 120)]
 
 @[expose] def hint_kissat_decide : x64Isa.Hints :=
   let h := _decH #[
-  "YB26261419121B26110101060A060116231903011611110000040011042549140902281108110B230A1A1A",
-  "1A1A1A0B6311030126230101267101562013010613000103100000007100050001C00100010014H1010100",
-  "14H101010264HHBF280B4D9116010154HHBF280B4115010244HHBF2801140105A4HXF0YHKYJNXU2XT9YFFX",
-  "S4YDJYBI0AX200294HXF0YHKYJNXU2XT9YFFXS4YDJ09X200154HXF0YHKYJNXU205200214H101010014H010",
-  "00214H01000E02001YP236712327123371234712357U22163222232223222230430331C442302C13225532",
-  "2541a06rgmeWeWsWZiiyocXnmYdsbgnoaua+imYWeuWYcre00YWWWWWXWWWWWWWWWWWaWmmWWWWWWWWWWWWmYY",
-  "WWmWW40XWWWWYWmfWmWWWWWmWYWeeWWWYWnWWWmWWeXXWWeWY20eWWWYWWWWWWWaWWWWWWWWWoWWWeWWWWWXWW",
-  "WWWWWWW00ly////x+/j+/////+/xx/ll///x+z//+l//jzzm/l/xR00071000"]
-  { h with crossData := CrossOracleS16.cd_x64_kissat_decide }
+  "YA2727141G1D1C27180808070H070H17231G030H171H1505040I051804264G140G0D2A180A180C230H1H1H",
+  "1H1H1H0C63180308272308082778086513080713050803150505057805060508E001500100000000000000",
+  "001420100001421510102642HCFD85B4DG1H60101542HCFD85B41H50102442HCFD851H40105A42XF5YHJYJ",
+  "KXUDXTGYFLXS4YDMYBN0AX2002942XF5YHJYJKXUDXTGYFLXS4YDM09X2001542XF5YHJYJKXUD05200114215",
+  "1010014201000214201000E02021YP236912329123391234912359U2216322A2322A3222A3043073164427",
+  "026132285322841a06bgqYWYWbmZiiyocXnmYdsbgnoaua+imYWeuWYcre00mWWWWWeWWWWWWWWWWaWmmWWWWW",
+  "WWWWWWWmYYWWmWW40eWWWWmaYeWWWWWWmWYWeeWWWYWnWWWmWWeXXWWeWY20YWWWWmWWWWWWaWWWWWWWWWoWWW",
+  "eWWWWWWmWWWWWWWW00d/d///+/txl/////+/xx/ll///x+z//+lt/jzzm/l/xR00071200"]
+  { h with crossData := CrossOracleS21.cd_x64_kissat_decide }
 @[expose] def ext_kissat_decide : List (SigEntry × Nat) :=
   [(("kissat_next_random_decision_level", [i64, i64], [i64]), 80),
-   (("kissat_next_decision_variable", [i64], [i64]), 104),
-   (("kissat_deactivate_variable", [i64, i32, i32], []), 72),
+   (("kissat_next_decision_variable", [i64], [i64]), 152),
+   (("kissat_deactivate_variable", [i64, i32, i32], []), 120),
    (("kissat_tiers_init", [i64], []), 0)]
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_next_decision_variable,
@@ -101,10 +91,11 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
     hint_kissat_decide_core, hint_kissat_decide]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("kissat_mode_state_init", [i64], []), 0),
+  [(("kissat_pop_heap", [i64], [i64]), 104),
+   (("kissat_mode_state_init", [i64], []), 0),
    (("f64u_log10_u64", [i64], [i64]), 16),
    (("f64u_mul", [i64, i64], [i64]), 32),
-   (("kissat_deactivate_variable", [i64, i32, i32], []), 72),
+   (("kissat_deactivate_variable", [i64, i32, i32], []), 120),
    (("kissat_tiers_init", [i64], []), 0)]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Decide
