@@ -95,6 +95,12 @@ public import LeanQbe.T.Frontend.Bare.Syntax
 public import LeanQbe.T.Frontend.Bare.Utf8
 public import LeanQbe.T.Frontend.Bare.Varint
 public import LeanQbe.T.Frontend.Bare.Wf
+public import LeanQbe.T.Frontend.Hare.Compile
+public import LeanQbe.T.Frontend.Hare.CompileCalls
+public import LeanQbe.T.Frontend.Hare.CompileSound
+public import LeanQbe.T.Frontend.Hare.CompileSoundOps
+public import LeanQbe.T.Frontend.Hare.CompileTy
+public import LeanQbe.T.Frontend.Hare.CompileWf
 public import LeanQbe.T.Frontend.Hare.Lemmas
 public import LeanQbe.T.Frontend.Hare.Notation
 public import LeanQbe.T.Frontend.Hare.Ops
