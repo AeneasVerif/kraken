@@ -403,11 +403,13 @@ public import LeanQbe.T.ZeroPeelAffineLemmas
 public import LeanQbe.T.ZeroPeelAffineLemmas1
 public import LeanQbe.T.ZeroPeelAffineLemmas2
 public import LeanQbe.T.ZeroPeelAffineLemmas3
+public import LeanQbe.T.ZeroPeelLebLemmas
 public import LeanQbe.T.ZeroPeelLemmas
 public import LeanQbe.T.ZeroPeelLemmas1
 public import LeanQbe.T.ZeroPeelLemmas2
 public import LeanQbe.T.ZeroPeelLemmas3
 public import LeanQbe.T.ZeroPeelLemmas4
+public import LeanQbe.T.ZeroPeelPrefixLemmas
 
 set_option autoImplicit false
 

@@ -7,6 +7,8 @@ import LeanQbe.T.ZeroPeelLemmas2
 import LeanQbe.T.ZeroPeelLemmas3
 import LeanQbe.T.ZeroPeelLemmas4
 import LeanQbe.T.ZeroPeelAffineLemmas
+import LeanQbe.T.ZeroPeelPrefixLemmas
+import LeanQbe.T.ZeroPeelLebLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.OptUtilLemmas
 import LeanQbe.T.OpsLemmas
@@ -1268,8 +1270,6 @@ private theorem widenFillSingle_wp {Γ : Env} {rs ts0 : List Ty} {Q : Post rs} {
       rw [denote_jump_eq, denoteArgs_singleton_eq, lookupL_1, hInitSh]; dsimp only
       rw [wp_jump, hVals1]; exact hJInit
 
-/-! ## Section 5: Full-Function WF, WP, CallsOk & Module Correctness -/
-
 private theorem zpeelTFAux_let (cfg : ZeroPeelConfig) (cenv : ConstEnv) {rs ts : List Ty}
     (op : Op K ts) (k : TFlat rs) :
     zpeelTFAux cfg cenv (.let_ op k) =
@@ -1326,9 +1326,15 @@ private def zpeelGroupWrap (cfg : ZeroPeelConfig) (cenv : ConstEnv) {rs : List T
             match unrollCountedSingle cfg.unrollN ts0 body k' with
             | some g => g
             | none =>
-              match peelSingle cfg ts0 body k' with
+              match tryPeelSwitchPrefix cfg cenv ts0 body k' with
               | some g => g
-              | none => .group (sig := [ts0]) (.cons body .nil) k'
+              | none =>
+                match unrollBoundedStep cfg cenv ts0 body k' with
+                | some g => g
+                | none =>
+                  match peelSingle cfg ts0 body k' with
+                  | some g => g
+                  | none => .group (sig := [ts0]) (.cons body .nil) k'
   | _, _ => .group bs' k'
 private theorem zpeelGroupWrap_nil (cfg : ZeroPeelConfig) (cenv : ConstEnv) {rs : List Ty}
     (k' : TFlat rs) :
@@ -1346,8 +1352,10 @@ private theorem zpeelGroupWrap_cons_nil (cfg : ZeroPeelConfig) (cenv : ConstEnv)
         | some g => g | none => match widenFillExt cfg.unrollN ts0 body k' with
           | some g => g | none => match ZeroPeelAffine.widenAffine cfg.unrollN ts0 body k' with
             | some g => g | none => match unrollCountedSingle cfg.unrollN ts0 body k' with
-              | some g => g | none => match peelSingle cfg ts0 body k' with
-                | some g => g | none => .group (sig := [ts0]) (.cons body .nil) k') := rfl
+              | some g => g | none => match tryPeelSwitchPrefix cfg cenv ts0 body k' with
+                | some g => g | none => match unrollBoundedStep cfg cenv ts0 body k' with
+                  | some g => g | none => match peelSingle cfg ts0 body k' with
+                    | some g => g | none => .group (sig := [ts0]) (.cons body .nil) k') := rfl
 
 private theorem zpeelTFAux_group (cfg : ZeroPeelConfig) (cenv : ConstEnv) {rs : List Ty}
     {sig : List (List Ty)} (bs : TBlocks rs sig) (k : TFlat rs) :
@@ -1381,12 +1389,18 @@ private theorem zpeelGroupWrap_wf {rs : List Ty} (cfg : ZeroPeelConfig) (cenv : 
               cases hu : unrollCountedSingle cfg.unrollN ts0 body k' with
               | some g => exact unrollCountedSingle_wf hwf hu
               | none =>
-                cases hp : peelSingle cfg ts0 body k' with
-                | some g =>
-                  rw [wfCheck_group_eq, wfCheckB_cons_eq, wfCheckB_nil_eq, Bool.and_true,
-                    Bool.and_eq_true] at hwf
-                  exact wfCheck_peelSingle hwf.1 hwf.2 hp
-                | none => exact hwf
+                cases hsw : tryPeelSwitchPrefix cfg cenv ts0 body k' with
+                | some g => exact tryPeelSwitchPrefix_wf hwf hsw
+                | none =>
+                  cases hbd : unrollBoundedStep cfg cenv ts0 body k' with
+                  | some g => exact unrollBoundedStep_wf hwf hbd
+                  | none =>
+                    cases hp : peelSingle cfg ts0 body k' with
+                    | some g =>
+                      rw [wfCheck_group_eq, wfCheckB_cons_eq, wfCheckB_nil_eq, Bool.and_true,
+                        Bool.and_eq_true] at hwf
+                      exact wfCheck_peelSingle hwf.1 hwf.2 hp
+                    | none => exact hwf
     | cons _ _ => exact hwf
 
 mutual
@@ -1713,11 +1727,17 @@ private theorem zpeelGroupWrap_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
               cases hu : unrollCountedSingle cfg.unrollN ts0 body k' with
               | some g => exact unrollCountedSingle_wp hG hD hwf hu hwp
               | none =>
-                cases hp : peelSingle cfg ts0 body k' with
-                | some g =>
-                  rw [wfCheck_group_eq, Bool.and_eq_true] at hwf
-                  exact peelSingle_wp hG hD hwf.2 hp hwp
-                | none => exact hwp
+                cases hsw : tryPeelSwitchPrefix cfg cenv ts0 body k' with
+                | some g => exact tryPeelSwitchPrefix_wp hG (resolveConstVal_correct hC) hwf hsw hwp
+                | none =>
+                  cases hbd : unrollBoundedStep cfg cenv ts0 body k' with
+                  | some g => exact unrollBoundedStep_wp hG hD hwf hbd hwp
+                  | none =>
+                    cases hp : peelSingle cfg ts0 body k' with
+                    | some g =>
+                      rw [wfCheck_group_eq, Bool.and_eq_true] at hwf
+                      exact peelSingle_wp hG hD hwf.2 hp hwp
+                    | none => exact hwp
     | cons _ _ => rw [zpeelGroupWrap_cons2]; exact hwp
 
 mutual
@@ -1978,14 +1998,24 @@ private theorem zpeelGroupWrap_callsOk {allowed : List SigEntry} {exits : List S
               simp only [PassFlatKit.callsOkBs_cons, PassFlatKit.callsOkBs_nil] at hbs
               exact unrollCountedSingle_callsOk hbs.1 hu
             | none =>
-              cases hp : peelSingle cfg ts0 body k' with
+              cases hsw : tryPeelSwitchPrefix cfg cenv ts0 body k' with
               | some g =>
-                dsimp only [peelSingle] at hp; split at hp
-                · simp only [Option.some.injEq] at hp; subst hp
-                  simp only [PassFlatKit.callsOkBs_cons] at hbs
-                  simp [hbs, inlineJump0_callsOk body ts0 hbs.1 0 k' hk]
-                · cases hp
-              | none => simp [hbs, hk]
+                simp only [PassFlatKit.callsOkBs_cons, PassFlatKit.callsOkBs_nil] at hbs
+                exact tryPeelSwitchPrefix_callsOk hbs.1 hsw
+              | none =>
+                cases hbd : unrollBoundedStep cfg cenv ts0 body k' with
+                | some g =>
+                  simp only [PassFlatKit.callsOkBs_cons, PassFlatKit.callsOkBs_nil] at hbs
+                  exact unrollBoundedStep_callsOk hbs.1 hbd
+                | none =>
+                  cases hp : peelSingle cfg ts0 body k' with
+                  | some g =>
+                    dsimp only [peelSingle] at hp; split at hp
+                    · simp only [Option.some.injEq] at hp; subst hp
+                      simp only [PassFlatKit.callsOkBs_cons] at hbs
+                      simp [hbs, inlineJump0_callsOk body ts0 hbs.1 0 k' hk]
+                    · cases hp
+                  | none => simp [hbs, hk]
     | cons _ _ => rw [zpeelGroupWrap_cons2]; simp [hbs, hk]
 
 mutual
