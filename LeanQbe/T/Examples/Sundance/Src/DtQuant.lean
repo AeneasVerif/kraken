@@ -156,6 +156,7 @@ struct DtQuantEngine {
   u32 * subst_memo;
   u32 * infer_cands;
   u32 * infer_masks;
+  u32 * subst_scratch;
   DeferredQiItem * qi_queue;
   u32 * qi_arg_pool;
 
@@ -293,6 +294,7 @@ bool dtq_init(DtQuantEngine * dq, ArenaBump * ab, u32 cap_terms,
   dq->subst_memo = reinterpret_cast<u32 *>(ab->alloc_bytes(cap_dag_nodes * 4ULL, 4ULL));
   dq->infer_cands = reinterpret_cast<u32 *>(ab->alloc_bytes(cap_dag_nodes * 4ULL, 4ULL));
   dq->infer_masks = reinterpret_cast<u32 *>(ab->alloc_bytes(cap_dag_nodes * 4ULL, 4ULL));
+  dq->subst_scratch = reinterpret_cast<u32 *>(ab->alloc_bytes(320ULL * 4ULL, 4ULL));
   dq->qi_queue = reinterpret_cast<DeferredQiItem *>(
       ab->alloc_bytes(static_cast<u64>(cap_qi) * sizeof(DeferredQiItem), 8ULL));
   dq->qi_arg_pool = reinterpret_cast<u32 *>(ab->alloc_bytes(cap_qi * 8ULL * 4ULL, 4ULL));
@@ -310,6 +312,7 @@ bool dtq_init(DtQuantEngine * dq, ArenaBump * ab, u32 cap_terms,
       dq->oc_head == nullptr || dq->oc_edges == nullptr || dq->oc_color == nullptr ||
       dq->oc_stack == nullptr || dq->quants == nullptr || dq->qvar_pool == nullptr ||
       dq->subst_memo == nullptr || dq->infer_cands == nullptr || dq->infer_masks == nullptr ||
+      dq->subst_scratch == nullptr ||
       dq->qi_queue == nullptr || dq->qi_arg_pool == nullptr || dq->lemmas == nullptr ||
       dq->lemma_lits == nullptr || dq->lemma_args == nullptr) {
     return false;
@@ -806,6 +809,262 @@ bool dt_occurs_check(DtQuantEngine * dq, const Egraph * eg, ProofForest * pf) {
   return true;
 }
 
+static inline u64 extract_binder_var_packed(const DagView * d, u32 entry) {
+  if (entry >= d->n_nodes) { return 0xFFFFFFFFFFFFFFFFULL; }
+  NodeRec const & vn = d->nodes[entry];
+  if (node_op(vn) != OP_SYM_REF || node_ar(vn) != AR_SYM_REF || vn.a1 != 0u) {
+    return 0xFFFFFFFFFFFFFFFFULL;
+  }
+  u32 vsym = vn.a0;
+  if (vsym >= d->n_syms) { return 0xFFFFFFFFFFFFFFFFULL; }
+  SymRec const & sr = d->syms[vsym];
+  if (sym_kind(sr) != SYM_VAR || sym_arity(sr) != 0u || sr.ret_sort != vn.sort_id) {
+    return 0xFFFFFFFFFFFFFFFFULL;
+  }
+  return (static_cast<u64>(sr.ret_sort) << 32ULL) | static_cast<u64>(vsym);
+}
+
+static inline u32 compute_free_var_masks(DtQuantEngine * dq, const DagView * d,
+                                         u32 max_tid, const u32 * syms, u32 n_syms) {
+  if (n_syms == 0u || n_syms > 30u || max_tid >= d->n_nodes || max_tid >= dq->cap_dag_nodes) {
+    return 0u;
+  }
+  for (u32 u = 0u; u <= max_tid; u = u + 1u) {
+    NodeRec const & nd = d->nodes[u];
+    u32 op = node_op(nd);
+    u32 ar = node_ar(nd);
+    u32 mask = 0u;
+    if (op == OP_SYM_REF && ar == AR_SYM_REF) {
+      for (u32 v = 0u; v < n_syms; v = v + 1u) {
+        if (nd.a0 == syms[v]) { mask = mask | (1u << v); }
+      }
+    } else if ((op == OP_FORALL || op == OP_EXISTS) && ar == AR_POOLED &&
+               nd.a1 >= 2u && nd.a0 + nd.a1 <= d->n_pool) {
+      u32 m = nd.a1 - 1u;
+      u32 sub_body = d->pool[nd.a0 + m];
+      if (sub_body < u) {
+        mask = dq->infer_masks[sub_body];
+        for (u32 k = 0u; k < m; k = k + 1u) {
+          u64 bpk = extract_binder_var_packed(d, d->pool[nd.a0 + k]);
+          if (bpk != 0xFFFFFFFFFFFFFFFFULL) {
+            u32 bs = static_cast<u32>(bpk & 0xFFFFFFFFULL);
+            for (u32 v = 0u; v < n_syms; v = v + 1u) {
+              if (syms[v] == bs) { mask = mask & (~(1u << v)); }
+            }
+          }
+        }
+      }
+    } else if (ar == AR_INLINE1 && nd.a0 < u) {
+      mask = dq->infer_masks[nd.a0];
+    } else if (ar == AR_INLINE2 && nd.a0 < u && nd.a1 < u) {
+      mask = dq->infer_masks[nd.a0] | dq->infer_masks[nd.a1];
+    } else if (ar == AR_SYM_APP && nd.a1 > 1u && nd.a0 + nd.a1 <= d->n_pool) {
+      for (u32 j = 1u; j < nd.a1; j = j + 1u) {
+        u32 c = d->pool[nd.a0 + j];
+        if (c < u) { mask = mask | dq->infer_masks[c]; }
+      }
+    } else if (ar == AR_POOLED && nd.a0 + nd.a1 <= d->n_pool) {
+      for (u32 j = 0u; j < nd.a1; j = j + 1u) {
+        u32 c = d->pool[nd.a0 + j];
+        if (c < u) { mask = mask | dq->infer_masks[c]; }
+      }
+    }
+    dq->infer_masks[u] = mask;
+  }
+  return dq->infer_masks[max_tid];
+}
+
+static inline u32 subst_nested_quant(DtQuantEngine * dq, DagView * d, u32 q_tid,
+                                     const u32 * var_syms, const u32 * repl_tids, u32 n_vars) {
+  NodeRec const & qnd = d->nodes[q_tid];
+  u32 qop = node_op(qnd);
+  if (node_ar(qnd) != AR_POOLED || qnd.a1 < 2u || qnd.a0 + qnd.a1 > d->n_pool) {
+    return CPC_NONE_ID;
+  }
+  u32 m = qnd.a1 - 1u;
+  if (m > 30u || n_vars > 30u) { return CPC_NONE_ID; }
+  u32 inner_body = d->pool[qnd.a0 + m];
+  if (inner_body >= q_tid || inner_body >= dq->cap_dag_nodes) { return CPC_NONE_ID; }
+
+  u32 * b_syms     = dq->subst_scratch;
+  u32 * b_nodes    = dq->subst_scratch + 32u;
+  u32 * b_sorts    = dq->subst_scratch + 64u;
+  u32 * act_vars   = dq->subst_scratch + 96u;
+  u32 * act_repls  = dq->subst_scratch + 128u;
+  u32 * comb_vars  = dq->subst_scratch + 160u;
+  u32 * comb_repls = dq->subst_scratch + 224u;
+
+  for (u32 k = 0u; k < m; k = k + 1u) {
+    u32 b_tid = d->pool[qnd.a0 + k];
+    if (b_tid >= q_tid) { return CPC_NONE_ID; }
+    u64 bpk = extract_binder_var_packed(d, b_tid);
+    if (bpk == 0xFFFFFFFFFFFFFFFFULL) { return CPC_NONE_ID; }
+    b_syms[k] = static_cast<u32>(bpk & 0xFFFFFFFFULL);
+    b_nodes[k] = b_tid;
+    b_sorts[k] = static_cast<u32>(bpk >> 32ULL);
+  }
+
+  // 1. Filter out outer variables shadowed by this quantifier's binders.
+  u32 n_act = 0u;
+  for (u32 v = 0u; v < n_vars; v = v + 1u) {
+    bool shadowed = false;
+    for (u32 k = 0u; k < m; k = k + 1u) {
+      if (var_syms[v] == b_syms[k]) { shadowed = true; break; }
+    }
+    if (!shadowed) {
+      act_vars[n_act] = var_syms[v];
+      act_repls[n_act] = repl_tids[v];
+      n_act = n_act + 1u;
+    }
+  }
+  if (n_act == 0u) { return q_tid; }
+
+  // 2. Check which non-shadowed outer variables occur free in inner_body.
+  u32 free_mask = compute_free_var_masks(dq, d, inner_body, act_vars, n_act);
+  if (free_mask == 0u) { return q_tid; }
+
+  // 3. Detect inner binders that would capture free SYM_VARs of active replacement terms.
+  u32 max_repl = 0u;
+  for (u32 a = 0u; a < n_act; a = a + 1u) {
+    if ((free_mask & (1u << a)) != 0u) {
+      if (act_repls[a] >= d->n_nodes || act_repls[a] >= dq->cap_dag_nodes) {
+        return CPC_NONE_ID;
+      }
+      if (act_repls[a] > max_repl) { max_repl = act_repls[a]; }
+    }
+  }
+  compute_free_var_masks(dq, d, max_repl, b_syms, m);
+  u32 capt_mask = 0u;
+  for (u32 a = 0u; a < n_act; a = a + 1u) {
+    if ((free_mask & (1u << a)) != 0u) {
+      capt_mask = capt_mask | dq->infer_masks[act_repls[a]];
+    }
+  }
+
+  // 4. Build combined substitution (active outer vars + alpha-renamed captured inner binders).
+  u32 n_comb = 0u;
+  for (u32 a = 0u; a < n_act; a = a + 1u) {
+    if ((free_mask & (1u << a)) != 0u) {
+      comb_vars[n_comb] = act_vars[a];
+      comb_repls[n_comb] = act_repls[a];
+      n_comb = n_comb + 1u;
+    }
+  }
+  bool binders_changed = false;
+  for (u32 k = 0u; k < m; k = k + 1u) {
+    if ((capt_mask & (1u << k)) != 0u) {
+      u32 fresh_sym = dag_add_sym(d, SYM_VAR, 0u, b_sorts[k], nullptr);
+      if (fresh_sym == CPC_NONE_ID) { return CPC_NONE_ID; }
+      u32 fresh_nd = dag_mk_node(d, OP_SYM_REF, AR_SYM_REF, fresh_sym, 0u, b_sorts[k]);
+      if (fresh_nd == CPC_NONE_ID) { return CPC_NONE_ID; }
+      b_nodes[k] = fresh_nd;
+      comb_vars[n_comb] = b_syms[k];
+      comb_repls[n_comb] = fresh_nd;
+      n_comb = n_comb + 1u;
+      binders_changed = true;
+    }
+  }
+
+  // 5. Scoped topological pass 0 .. inner_body in dq->infer_masks (preserving dq->subst_memo!).
+  for (u32 u = 0u; u <= inner_body; u = u + 1u) {
+    NodeRec const & nd = d->nodes[u];
+    u32 op = node_op(nd);
+    u32 ar = node_ar(nd);
+    u32 res = u;
+    if (op == OP_SYM_REF && ar == AR_SYM_REF) {
+      for (u32 c = 0u; c < n_comb; c = c + 1u) {
+        if (nd.a0 == comb_vars[c]) { res = comb_repls[c]; break; }
+      }
+    } else if (ar == AR_INLINE0 || ar == AR_LITERAL) {
+      res = u;
+    } else if (ar == AR_INLINE1) {
+      u32 c0 = dq->infer_masks[nd.a0];
+      if (c0 == CPC_NONE_ID) { return CPC_NONE_ID; }
+      res = (c0 == nd.a0) ? u : dag_mk_node(d, op, AR_INLINE1, c0, nd.a1, nd.sort_id);
+    } else if (ar == AR_INLINE2) {
+      u32 c0 = dq->infer_masks[nd.a0];
+      u32 c1 = dq->infer_masks[nd.a1];
+      if (c0 == CPC_NONE_ID || c1 == CPC_NONE_ID) { return CPC_NONE_ID; }
+      res = (c0 == nd.a0 && c1 == nd.a1)
+                ? u
+                : dag_mk_node(d, op, AR_INLINE2, c0, c1, nd.sort_id);
+    } else if (op == OP_FORALL || op == OP_EXISTS) {
+      // Fail closed if any unshadowed combined variable occurs inside a depth-3+ quantifier.
+      if (ar != AR_POOLED || nd.a1 < 2u || nd.a0 + nd.a1 > d->n_pool) { return CPC_NONE_ID; }
+      u32 sub_m = nd.a1 - 1u;
+      u32 sub_body = d->pool[nd.a0 + sub_m];
+      if (sub_body >= u) { return CPC_NONE_ID; }
+      for (u32 c = 0u; c < n_comb; c = c + 1u) {
+        bool sh = false;
+        for (u32 k = 0u; k < sub_m; k = k + 1u) {
+          u64 bpk = extract_binder_var_packed(d, d->pool[nd.a0 + k]);
+          if (bpk == 0xFFFFFFFFFFFFFFFFULL) {
+            return CPC_NONE_ID;
+          }
+          if (static_cast<u32>(bpk & 0xFFFFFFFFULL) == comb_vars[c]) { sh = true; break; }
+        }
+        if (!sh) {
+          // Conservative scan: reject if comb_vars[c] appears in 0..sub_body.
+          for (u32 w = 0u; w <= sub_body; w = w + 1u) {
+            if (node_op(d->nodes[w]) == OP_SYM_REF &&
+                node_ar(d->nodes[w]) == AR_SYM_REF &&
+                d->nodes[w].a0 == comb_vars[c]) {
+              return CPC_NONE_ID;
+            }
+          }
+        }
+      }
+      res = u;
+    } else if (ar == AR_SYM_APP && nd.a1 >= 1u) {
+      u32 sym_id = d->pool[nd.a0];
+      u32 n_args = nd.a1 - 1u;
+      if (n_args > dq->cap_dag_nodes) { return CPC_NONE_ID; }
+      bool ch = false;
+      for (u32 j = 0u; j < n_args; j = j + 1u) {
+        u32 orig_c = d->pool[nd.a0 + 1u + j];
+        u32 sub_c = dq->infer_masks[orig_c];
+        if (sub_c == CPC_NONE_ID) { return CPC_NONE_ID; }
+        if (sub_c != orig_c) { ch = true; }
+        dq->infer_cands[j] = sub_c;
+      }
+      res = ch ? dag_mk_sym_app(d, sym_id, dq->infer_cands, n_args, nd.sort_id) : u;
+    } else if (ar == AR_POOLED) {
+      u32 cnt = nd.a1;
+      if (cnt > dq->cap_dag_nodes) { return CPC_NONE_ID; }
+      bool ch = false;
+      for (u32 j = 0u; j < cnt; j = j + 1u) {
+        u32 orig_c = d->pool[nd.a0 + j];
+        u32 sub_c = dq->infer_masks[orig_c];
+        if (sub_c == CPC_NONE_ID) { return CPC_NONE_ID; }
+        if (sub_c != orig_c) { ch = true; }
+        dq->infer_cands[j] = sub_c;
+      }
+      if (!ch) {
+        res = u;
+      } else if (op == OP_OR) {
+        res = dag_mk_or(d, dq->infer_cands, cnt);
+      } else {
+        if (cnt > d->cap_pool - d->n_pool) { return CPC_NONE_ID; }
+        u32 poff = d->n_pool;
+        for (u32 j = 0u; j < cnt; j = j + 1u) { d->pool[poff + j] = dq->infer_cands[j]; }
+        d->n_pool = poff + cnt;
+        res = dag_mk_node(d, op, AR_POOLED, poff, cnt, nd.sort_id);
+      }
+    }
+    if (res == CPC_NONE_ID) { return CPC_NONE_ID; }
+    dq->infer_masks[u] = res;
+  }
+
+  u32 new_body = dq->infer_masks[inner_body];
+  if (!binders_changed && new_body == inner_body) { return q_tid; }
+  if (m + 1u > d->cap_pool - d->n_pool) { return CPC_NONE_ID; }
+  u32 q_poff = d->n_pool;
+  for (u32 k = 0u; k < m; k = k + 1u) { d->pool[q_poff + k] = b_nodes[k]; }
+  d->pool[q_poff + m] = new_body;
+  d->n_pool = q_poff + m + 1u;
+  return dag_mk_node(d, qop, AR_POOLED, q_poff, m + 1u, qnd.sort_id);
+}
+
 u32 dag_subst_iterative(DtQuantEngine * dq, DagView * d, u32 root_tid,
                         const u32 * var_syms, const u32 * repl_tids, u32 n_vars) {
   if (root_tid >= d->n_nodes || root_tid >= dq->cap_dag_nodes) { return CPC_NONE_ID; }
@@ -835,7 +1094,7 @@ u32 dag_subst_iterative(DtQuantEngine * dq, DagView * d, u32 root_tid,
                                 ? tid
                                 : dag_mk_node(d, op, AR_INLINE2, c0, c1, nd.sort_id);
     } else if (op == OP_FORALL || op == OP_EXISTS) {
-      dq->subst_memo[tid] = tid;
+      dq->subst_memo[tid] = subst_nested_quant(dq, d, tid, var_syms, repl_tids, n_vars);
     } else if (ar == AR_SYM_APP && nd.a1 >= 1u) {
       u32 sym_id = d->pool[nd.a0];
       u32 n_args = nd.a1 - 1u;
@@ -899,7 +1158,22 @@ static inline void quant_infer_triggers(DtQuantEngine * dq, const DagView * d,
         if (nd.a0 == vsyms[v]) { mask = 1u << v; break; }
       }
     } else if (op == OP_FORALL || op == OP_EXISTS) {
-      mask = 0u;
+      if (ar == AR_POOLED && nd.a1 >= 2u && nd.a0 + nd.a1 <= d->n_pool) {
+        u32 sub_m = nd.a1 - 1u;
+        u32 sub_body = d->pool[nd.a0 + sub_m];
+        if (sub_body < tid) {
+          mask = dq->infer_masks[sub_body];
+          for (u32 k = 0u; k < sub_m; k = k + 1u) {
+            u64 bpk = extract_binder_var_packed(d, d->pool[nd.a0 + k]);
+            if (bpk != 0xFFFFFFFFFFFFFFFFULL) {
+              u32 bs = static_cast<u32>(bpk & 0xFFFFFFFFULL);
+              for (u32 v = 0u; v < n_vars; v = v + 1u) {
+                if (vsyms[v] == bs) { mask = mask & (~(1u << v)); }
+              }
+            }
+          }
+        }
+      }
     } else if (ar == AR_INLINE1) {
       mask = dq->infer_masks[nd.a0];
     } else if (ar == AR_INLINE2) {
@@ -1019,18 +1293,23 @@ u32 quant_register(DtQuantEngine * dq, DagView * d, Egraph * eg, EmatchEngine * 
   if (quant_tid >= d->n_nodes) { return CPC_NONE_ID; }
   NodeRec const & nd = d->nodes[quant_tid];
   u32 op = node_op(nd);
-  if ((op != OP_FORALL && op != OP_EXISTS) || node_ar(nd) != AR_POOLED || nd.a1 < 2u) {
+  if ((op != OP_FORALL && op != OP_EXISTS) || node_ar(nd) != AR_POOLED || nd.a1 < 2u ||
+      nd.a0 + nd.a1 > d->n_pool) {
     return CPC_NONE_ID;
   }
   u32 n_vars = nd.a1 - 1u;
   if (n_vars > MAX_EMATCH_VARS || n_vars * 2u > dq->cap_dag_nodes) { return CPC_NONE_ID; }
   u32 body_tid = d->pool[nd.a0 + n_vars];
+  if (body_tid >= quant_tid) { return CPC_NONE_ID; }
   u32 * vs = dq->infer_cands;
   u32 * ss = dq->infer_cands + n_vars;
   for (u32 i = 0u; i < n_vars; i = i + 1u) {
-    u32 vsym = d->pool[nd.a0 + i];
-    vs[i] = vsym;
-    ss[i] = (vsym < d->n_syms) ? d->syms[vsym].ret_sort : 0u;
+    u32 b_tid = d->pool[nd.a0 + i];
+    if (b_tid >= quant_tid) { return CPC_NONE_ID; }
+    u64 bpk = extract_binder_var_packed(d, b_tid);
+    if (bpk == 0xFFFFFFFFFFFFFFFFULL) { return CPC_NONE_ID; }
+    vs[i] = static_cast<u32>(bpk & 0xFFFFFFFFULL);
+    ss[i] = static_cast<u32>(bpk >> 32ULL);
   }
   u32 qidx = quant_register_explicit(dq, d, eg, em, quant_lit,
                                      (op == OP_EXISTS) ? 1u : 0u, vs, ss, n_vars, body_tid);

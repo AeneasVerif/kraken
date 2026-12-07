@@ -951,7 +951,7 @@ expected<u32, FeErr> arena_mk_real_lit(TermArena &a, bool is_neg, u64 num, u64 d
   u64 q = den / g;
   TRY_VOID(arena_ensure_lits(a, 3u));
   u32 tmp_off = a.n_lits;
-  a.lits[tmp_off] = is_neg ? 1ULL : 0ULL;
+  a.lits[tmp_off] = (is_neg ? 1ULL : 0ULL) | 2ULL;
   a.lits[tmp_off + 1u] = p;
   a.lits[tmp_off + 2u] = q;
   return intern_lit_node(a, NodeOp::REAL_LIT, a.sid_real, a.lits + tmp_off, 3u);

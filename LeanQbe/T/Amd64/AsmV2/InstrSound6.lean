@@ -336,6 +336,7 @@ theorem resolveBranchPacket_sound (isJcc isShort : Bool) (cc : CondCode) (delta 
           (fun h0 => by cases isJcc <;> simp [pkt] at h0)
           (fun _ _ _ hs => by cases isJcc <;> simp [pkt] at hs)
           (fun _ _ hm => by cases isJcc <;> simp [pkt] at hm) hlen
+          (fun _ h0 _ => by cases isJcc <;> simp [pkt] at h0)
       have hhas : hasFormSpec d = true := by
         cases isJcc
         · exact hasFormSpec_jmpRel false
@@ -395,6 +396,7 @@ theorem resolveBranchPacket_sound (isJcc isShort : Bool) (cc : CondCode) (delta 
           (fun h0 => by cases isJcc <;> simp [pkt] at h0)
           (fun _ _ _ hs => by cases isJcc <;> simp [pkt] at hs)
           (fun _ _ hm => by cases isJcc <;> simp [pkt] at hm) hlen
+          (fun _ h0 _ => by cases isJcc <;> simp [pkt] at h0)
       have hhas : hasFormSpec d = true := by
         cases isJcc
         · exact hasFormSpec_jmpRel true
@@ -562,7 +564,7 @@ private theorem encodeAdxKind_sound {isO : Bool} {w : Width} {d : Reg w} {s : Re
       x.len = (encodePacket p).length ∧ x.iclass = (if isO then "ADOX" else "ADCX") ∧
       x.env.get "ASZ" = 0 ∧ x.env.get "SEG_OVD" = 0 ∧
       x.env.get "LOCK" = 0 ∧ x.env.get "REP" = (if isO then 3 else 0) ∧
-      x.env.get "OSZ" = (if isO then 0 else 1) ∧
+      x.env.get "OSZ" = 0 ∧ x.env.get "PREFIX66" = (if isO then 0 else 1) ∧
       ∃ o0 o1, ops = [o0, o1] ∧
         (∃ nm, o0.reg? = some nm ∧ xedRegMatches d nm) ∧
         xedFixedRmMatches s o1 x.env pc (encodePacket p).length labels := by
@@ -574,9 +576,9 @@ private theorem encodeAdxKind_sound {isO : Bool} {w : Width} {d : Reg w} {s : Re
     | error _ => rw [hrd] at h; cases h
     | ok rd =>
       rw [hrd] at h
-      obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, o0, o1, hopsEq, ho0M, ho1M⟩ :=
+      obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, hp66, o0, o1, hopsEq, ho0M, ho1M⟩ :=
         encodeAdxOp_sound (isO := isO) tail hw32_64 hrd h hrip
-      exact ⟨hw32_64, x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz,
+      exact ⟨hw32_64, x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, hp66,
         o0, o1, hopsEq, ho0M, ho1M⟩
   · have hbad : (w != .W32 && w != .W64) = true := by
       cases w with
@@ -656,13 +658,17 @@ theorem encodeNonBranchPacket_sound
             exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, hw8, hic, hosz,
               o0, o1, hopsEq, ho0M, ho1M⟩
       | adcx d s =>
-        obtain ⟨hw, x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, o0, o1, hopsEq, ho0M, ho1M⟩ :=
+        obtain ⟨hw, x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, hp66,
+            o0, o1, hopsEq, ho0M, ho1M⟩ :=
           encodeAdxKind_sound (isO := false) tail h hrip
-        exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, hw, hic, hosz, o0, o1, hopsEq, ho0M, ho1M⟩
+        exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, hw, hic, hosz, hp66,
+          o0, o1, hopsEq, ho0M, ho1M⟩
       | adox d s =>
-        obtain ⟨hw, x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, o0, o1, hopsEq, ho0M, ho1M⟩ :=
+        obtain ⟨hw, x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, hp66,
+            o0, o1, hopsEq, ho0M, ho1M⟩ :=
           encodeAdxKind_sound (isO := true) tail h hrip
-        exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, hw, hic, hosz, o0, o1, hopsEq, ho0M, ho1M⟩
+        exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, hw, hic, hosz, hp66,
+          o0, o1, hopsEq, ho0M, ho1M⟩
       | mov d s =>
         obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, o0, o1, hopsEq, ho0M, ho1M⟩ :=
           encodeMovOp_sound tail h hrip

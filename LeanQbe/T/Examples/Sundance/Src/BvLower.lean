@@ -269,7 +269,8 @@ struct ProbView {
     u32 ar = node_ar(idx);
     if (ar == AR_INLINE1) { return 1u; }
     if (ar == AR_INLINE2) { return 2u; }
-    if (ar == AR_POOLED || ar == AR_SYMAPP) { return node_a1(idx); }
+    if (ar == AR_POOLED)  { return node_a1(idx); }
+    if (ar == AR_SYMAPP)  { return (node_a1(idx) >= 1u) ? (node_a1(idx) - 1u) : 0u; }
     return 0u;
   }
   inline u32 child_at(u32 idx, u32 k) const {
@@ -314,7 +315,7 @@ static inline bool parse_and_validate_prob(const u8 *prob_ptr, u64 prob_len, Pro
   u64 dt_off     = align8_u64(lemma_off + static_cast<u64>(n_lemmas) * 4ULL);
   u64 total      = align8_u64(dt_off + static_cast<u64>(n_dt) * 4ULL);
   if (total > prob_len) { return false; }
-  if (hdr_bytes != 0u && static_cast<u64>(hdr_bytes) != total) { return false; }
+  if (static_cast<u64>(hdr_bytes) != total) { return false; }
   pv.base = prob_ptr;
   pv.len = prob_len;
   pv.n_sorts = n_sorts;
@@ -350,7 +351,9 @@ static inline bool parse_and_validate_prob(const u8 *prob_ptr, u64 prob_len, Pro
     u32 a1 = pv.node_a1(i);
     if (pv.node_sort(i) >= n_sorts || ar > AR_SYMAPP) { return false; }
     if (ar == AR_POOLED && static_cast<u64>(a0) + static_cast<u64>(a1) > n_pool) { return false; }
-    if (ar == AR_SYMAPP && static_cast<u64>(a0) + 1ULL + static_cast<u64>(a1) > n_pool) {
+    if (ar == AR_SYMAPP &&
+        (a1 < 1u || static_cast<u64>(a0) + static_cast<u64>(a1) > n_pool ||
+         pv.get_pool(a0) >= n_syms)) {
       return false;
     }
     if (ar == AR_LITERAL && static_cast<u64>(a0) + static_cast<u64>(a1) > n_lit) { return false; }

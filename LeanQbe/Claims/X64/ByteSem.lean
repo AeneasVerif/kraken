@@ -32,8 +32,9 @@ XED blocks via `XedKrakenDecodeRel` and `CodeBlobRefinesProg`, with zero `hbuild
   `X64ConformingCall`, `parseAig`, `ariscaCircuitProp`, `wordAt`.
 
 ## Explicit Non-Claims / Known Gaps
-* **Assumption A1 (`CPU = byteSem`):** Physical CPU execution from `img.text` is modeled by
-  `Amd64.Native.byteSem` (`stepB`: fetch up to 15 bytes, decode by `292` Intel XED blocks, step
+* **Assumption A1 (`CPU = byteSem`, `CPUID.LZCNT = 1`, `CPUID.BMI1 = 1`):** Physical CPU execution
+  from `img.text` is modeled by `Amd64.Native.byteSem` (`stepB`: fetch up to 15 bytes, decode by
+  `297` verbatim Intel XED blocks assuming `CPUID.LZCNT = 1` and `CPUID.BMI1` / `TZCNT = 1`, step
   by Kraken `Instr.interp`). `abiClean` statically rules out unmodeled `DF`/`MXCSR`/raw data
   directives at realization.
 * **External OS / Runtime TCB:** `CodeImage` is relocation-free and non-ELF; OS `mmap`/`mprotect`,

@@ -39,6 +39,10 @@ private structure DescEndRel (d : XedFormDesc) (stEnd : PatScanState) : Prop whe
   df : stEnd.hasDf64 = d.hasDf64
   f64 : stEnd.hasForce64 = d.hasForce64
   modNt : (stEnd.modIs3? == some false) = stEnd.seenModrmNt
+  imm66 : stEnd.seenImmune66 = (d.key.iclass == "ADCX" || d.key.iclass == "ADOX")
+  imm66Ok : (stEnd.seenImmune66 &&
+    (stEnd.hasDf64 || stEnd.hasForce64 || stEnd.immShape != .none ||
+     stEnd.opcodes != [0x0F, 0x38, 0xF6])) = false
 
 private theorem matchPatToks_nil_of_end {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
     {stEnd : PatScanState} {env : FieldEnv} {tail : List UInt8}
@@ -113,7 +117,7 @@ private theorem matchPatToks_nil_of_end {p : EncPacket} {d : XedFormDesc} {isOne
         try simp
     rw [hrem, List.append_nil] at henc; rw [henc]
   refine ⟨by simp [matchPatToks, hpreLen], ?_⟩
-  refine ⟨hEnv.1, fun hdf ho => hEnv.2.1 (by simpa [← he.df, ← he.f64] using hdf) ho,
+  refine ⟨he.imm66 ▸ hEnv.1, fun hdf ho => hEnv.2.1 (by simpa [← he.df, ← he.f64] using hdf) ho,
     ?_, ?_, ?_, ?_⟩
   · cases hsr : p.srm? <;> try trivial
     have h3 := hEnv.2.2.1
@@ -594,7 +598,8 @@ private theorem stepPatTok_modrm {p : EncPacket} {d : XedFormDesc} {isOne isRel 
         exact hmod4
       · simp only [st1, hpm]; intro hxx hxb
         rw [expectedMemEnv_get_of_ne _ a (by decide)] at hxx hxb
-        exact evalXedMem_expectedMemEnv env a hvalA hmod4.1 hmod4.2.2 hxx hxb hd0.1 hd0.2
+        exact evalXedMem_expectedMemEnv env a hvalA hEnv.1.2.2.1.2.1
+          hmod4.1 hmod4.2.2 hxx hxb hd0.1 hd0.2
     refine ⟨st1, env1, by simpa [st1] using hnb, by simp [st1, hmodF], hs, hmono1, hEnv1, ?_⟩
     rw [evalPatternNt, hbuf, hlenPre, hpreEq1]; exact hevM
 
@@ -675,8 +680,17 @@ private theorem stepPatTok_imm {p : EncPacket} {d : XedFormDesc} {isOne isRel : 
     have hpre1Len :
         (scanPreBytes p st1).length = (scanPreBytes p st).length + (encodeImm p.imm).length := by
       simp [scanPreBytes, st1, himm, hishNe, List.length_append, Nat.add_assoc]
+    have hnoImm66 : st.seenImmune66 = false := by
+      have himmEnd : stEnd.immShape = ish := hmono1.immEq (by simp [st1, hishNe])
+      have hok := he.imm66Ok
+      cases hse : stEnd.seenImmune66
+      · cases hs0 : st.seenImmune66
+        · rfl
+        · have := hmono1.immune66 (by simp [st1, hs0]); simp [hse] at this
+      · simp [hse, himmEnd, hishNe] at hok
     obtain ⟨env1, hevI, hEnv1⟩ :=
-      evalPatternNt_imm (pre := scanPreBytes p st) (tail := tail) hni hmono1 hmatch he.imm.symm hEnv
+      evalPatternNt_imm (pre := scanPreBytes p st) (tail := tail) hni hmono1 hmatch
+        he.imm.symm hnoImm66 hEnv
     refine ⟨st1, env1, by simpa [st1] using hnb, by simpa [st1] using hmnt, hs, hmono1, hEnv1, ?_⟩
     rw [hbuf, hpre1Len]; exact hevI
   · have himmT : (st.immShape != .none) = true := by simp [himm]
@@ -699,7 +713,11 @@ theorem matchPatToks_of_scanPatToks {p : EncPacket} {d : XedFormDesc} {isOne isR
       (!d.key.isVex && d.roles.isEmpty && d.key.opcodes == [0x90] && d.key.iclass == "NOP"))
     (heDf : stEnd.hasDf64 = d.hasDf64)
     (heF64 : stEnd.hasForce64 = d.hasForce64)
-    (heModNt : (stEnd.modIs3? == some false) = stEnd.seenModrmNt) :
+    (heModNt : (stEnd.modIs3? == some false) = stEnd.seenModrmNt)
+    (heImm66 : stEnd.seenImmune66 = (d.key.iclass == "ADCX" || d.key.iclass == "ADOX"))
+    (heImm66Ok : (stEnd.seenImmune66 &&
+      (stEnd.hasDf64 || stEnd.hasForce64 || stEnd.immShape != .none ||
+       stEnd.opcodes != [0x0F, 0x38, 0xF6])) = false) :
     ∀ (toks : List XedPatTok) (st : PatScanState) (env : FieldEnv),
       !((st.seenRep0 || st.reqNotF3) && st.reqF3) = true →
       (st.seenModrmNt = true → st.modIs3?.isSome = true) →
@@ -712,7 +730,7 @@ theorem matchPatToks_of_scanPatToks {p : EncPacket} {d : XedFormDesc} {isOne isR
   | [], st, env, _, _, hs, _, hEnv => by
     simp [scanPatToks] at hs; subst hs
     have he : DescEndRel d st := ⟨heOpc, heSrm, heMod, heReg, heImm, heVex, heMap,
-      he66, heF3, heW, hePp, heNovsr, heNoRexB, heDf, heF64, heModNt⟩
+      he66, heF3, heW, hePp, heNovsr, heNoRexB, heDf, heF64, heModNt, heImm66, heImm66Ok⟩
     exact ⟨env, matchPatToks_nil_of_end hmatch he hEnv⟩
   | .guard fld op v :: rest, st, env, hnb, hmnt, hs, _, hEnv => by
     simp only [scanPatToks, bind, Option.bind] at hs
@@ -720,7 +738,7 @@ theorem matchPatToks_of_scanPatToks {p : EncPacket} {d : XedFormDesc} {isOne isR
     | none => rw [hg] at hs; cases hs
     | some st1 =>
       rw [hg] at hs
-      have ⟨hnb1, hmnt1, hop1, hdf1, hf641, hsrm1, hmod1, hmntEq1, himm1⟩ :=
+      have ⟨hnb1, hmnt1, hop1, hdf1, hf641, hsrm1, hmod1, hmntEq1, himm1, himm661⟩ :=
         applyGuardState_preserved hnb hmnt hg
       have hmono1 := scanPatToks_mono hnb1 hmnt1 hs
       have hevG := evalGuard_of_applyGuardState hg hmono1 hmatch hEnv.1 heVex heMap he66 heF3
@@ -728,7 +746,7 @@ theorem matchPatToks_of_scanPatToks {p : EncPacket} {d : XedFormDesc} {isOne isR
       have hpreEq1 : scanPreBytes p st1 = scanPreBytes p st := by
         simp [scanPreBytes, hop1, hsrm1, hmod1, hmntEq1, himm1]
       have hEnv1 : EnvAt p d isOne isRel st1 env := by
-        refine ⟨hEnv.1, ?_, ?_, ?_, ?_, ?_, ?_⟩
+        refine ⟨himm661 ▸ hEnv.1, ?_, ?_, ?_, ?_, ?_, ?_⟩
         · simpa [hdf1, hf641] using hEnv.2.1
         · simpa [hsrm1] using hEnv.2.2.1
         · simpa [hmod1] using hEnv.2.2.2.1
@@ -737,32 +755,32 @@ theorem matchPatToks_of_scanPatToks {p : EncPacket} {d : XedFormDesc} {isOne isR
         · simpa [himm1] using hEnv.2.2.2.2.2.2
       obtain ⟨env₂, hmRec, hfin⟩ :=
         matchPatToks_of_scanPatToks hval hmatch hnBoth heOpc heSrm heMod heReg heImm heVex heMap
-          he66 heF3 heW hePp heNovsr heNoRexB heDf heF64 heModNt
+          he66 heF3 heW hePp heNovsr heNoRexB heDf heF64 heModNt heImm66 heImm66Ok
           rest st1 env hnb1 hmnt1 hs hmono1 hEnv1
       exact ⟨env₂, by simp only [matchPatToks, hevG, ↓reduceIte, ← hpreEq1]; exact hmRec, hfin⟩
   | .bits bs :: rest, st, env, hnb, hmnt, hs, _, hEnv => by
     have he : DescEndRel d stEnd := ⟨heOpc, heSrm, heMod, heReg, heImm, heVex, heMap,
-      he66, heF3, heW, hePp, heNovsr, heNoRexB, heDf, heF64, heModNt⟩
+      he66, heF3, heW, hePp, heNovsr, heNoRexB, heDf, heF64, heModNt, heImm66, heImm66Ok⟩
     obtain ⟨rest', st', env', hlt, hnb', hmnt', hs', hmono', hEnv', hwrap⟩ :=
       stepPatTok_bits (tail := tail) hmatch he hnb hmnt hs hEnv
     obtain ⟨env₂, hmRec, hfin⟩ :=
       matchPatToks_of_scanPatToks hval hmatch hnBoth heOpc heSrm heMod heReg heImm heVex heMap he66
-        heF3 heW hePp heNovsr heNoRexB heDf heF64 heModNt
+        heF3 heW hePp heNovsr heNoRexB heDf heF64 heModNt heImm66 heImm66Ok
         rest' st' env' hnb' hmnt' hs' hmono' hEnv'
     exact ⟨env₂, hwrap env₂ hmRec, hfin⟩
   | .capture fld bs :: rest, st, env, hnb, hmnt, hs, _, hEnv => by
     have he : DescEndRel d stEnd := ⟨heOpc, heSrm, heMod, heReg, heImm, heVex, heMap,
-      he66, heF3, heW, hePp, heNovsr, heNoRexB, heDf, heF64, heModNt⟩
+      he66, heF3, heW, hePp, heNovsr, heNoRexB, heDf, heF64, heModNt, heImm66, heImm66Ok⟩
     obtain ⟨rest', st', env', hlt, hnb', hmnt', hs', hmono', hEnv', hwrap⟩ :=
       stepPatTok_capture (tail := tail) hmatch he hnb hmnt hs hEnv
     obtain ⟨env₂, hmRec, hfin⟩ :=
       matchPatToks_of_scanPatToks hval hmatch hnBoth heOpc heSrm heMod heReg heImm heVex heMap he66
-        heF3 heW hePp heNovsr heNoRexB heDf heF64 heModNt
+        heF3 heW hePp heNovsr heNoRexB heDf heF64 heModNt heImm66 heImm66Ok
         rest' st' env' hnb' hmnt' hs' hmono' hEnv'
     exact ⟨env₂, hwrap env₂ hmRec, hfin⟩
   | .nt nm :: rest, st, env, hnb, hmnt, hs, _, hEnv => by
     have he : DescEndRel d stEnd := ⟨heOpc, heSrm, heMod, heReg, heImm, heVex, heMap,
-      he66, heF3, heW, hePp, heNovsr, heNoRexB, heDf, heF64, heModNt⟩
+      he66, heF3, heW, hePp, heNovsr, heNoRexB, heDf, heF64, heModNt, heImm66, heImm66Ok⟩
     simp only [scanPatToks] at hs
     by_cases h1 : nm = "MODRM"
     · subst h1; simp only [beq_self_eq_true, ↓reduceIte] at hs
@@ -770,7 +788,7 @@ theorem matchPatToks_of_scanPatToks {p : EncPacket} {d : XedFormDesc} {isOne isR
         stepPatTok_modrm (tail := tail) hval hmatch hnBoth he hnb hmnt hs hEnv
       obtain ⟨env₂, hmRec, hfin⟩ :=
         matchPatToks_of_scanPatToks hval hmatch hnBoth heOpc heSrm heMod heReg heImm heVex heMap
-          he66 heF3 heW hePp heNovsr heNoRexB heDf heF64 heModNt
+          he66 heF3 heW hePp heNovsr heNoRexB heDf heF64 heModNt heImm66 heImm66Ok
           rest st' env' hnb' hmnt' hs' hmono' hEnv'
       exact ⟨env₂, by simp only [matchPatToks, List.isEmpty_nil, Bool.not_true,
         Bool.false_eq_true, ↓reduceIte, hevM]; exact hmRec, hfin⟩
@@ -800,7 +818,7 @@ theorem matchPatToks_of_scanPatToks {p : EncPacket} {d : XedFormDesc} {isOne isR
           simp [evalPatternNt, hosz0, env1, st1, scanPreBytes]
         obtain ⟨env₂, hmRec, hfin⟩ :=
           matchPatToks_of_scanPatToks hval hmatch hnBoth heOpc heSrm heMod heReg heImm heVex heMap
-            he66 heF3 heW hePp heNovsr heNoRexB heDf heF64 heModNt rest st1 env1
+            he66 heF3 heW hePp heNovsr heNoRexB heDf heF64 heModNt heImm66 heImm66Ok rest st1 env1
             (by simpa [st1] using hnb) (by simpa [st1] using hmnt) hs hmono1 hEnv1
         exact ⟨env₂, by simp only [matchPatToks, List.isEmpty_nil, Bool.not_true,
           Bool.false_eq_true, ↓reduceIte, hevD]; exact hmRec, hfin⟩
@@ -812,47 +830,152 @@ theorem matchPatToks_of_scanPatToks {p : EncPacket} {d : XedFormDesc} {isOne isR
           have hmono1 := scanPatToks_mono (st := st1) (by simpa [st1] using hnb)
             (by simpa [st1] using hmnt) hs
           have hf64True : d.hasForce64 = true := heF64 ▸ hmono1.force64 (by simp [st1])
-          let env1 := env.set "EOSZ" 3
-          have hEnv1 := envAt_set_df64 (hdf := Or.inr hf64True) hEnv "EOSZ" (by decide)
-            (fun h => absurd h (by decide)) (fun _ => rfl) env1 (Or.inr ⟨rfl, rfl⟩)
+          have hosz0 : env.get "OSZ" = 0 := by
+            have hdfOk := hmatch_dfOk hmatch
+            simp only [hf64True, Bool.or_true, Bool.not_true, Bool.false_or,
+              Bool.and_eq_true] at hdfOk
+            cases hsp0 : p.spine with
+            | legacy h66 hF3p rex? =>
+              rw [hsp0] at hdfOk
+              have h66F : h66 = false := by cases h66 <;> simp at hdfOk ⊢
+              have hspInv := hEnv.1.2.2.2.2.2.2; rw [hsp0] at hspInv; simp [hspInv.2.2.2.2.1, h66F]
+            | vex3 r x b mmmmm w vvvv pp =>
+              have hspInv := hEnv.1.2.2.2.2.2.2; rw [hsp0] at hspInv; exact hspInv.2.2.2.1
+          let env0 := env.set "EOSZ" 3
+          let env1 := env0.set "OSZ" 0
+          have hEnv0 := envAt_set_df64 (hdf := Or.inr hf64True) hEnv "EOSZ" (by decide)
+            (fun h => absurd h (by decide)) (fun _ => rfl) env0 (Or.inr ⟨rfl, rfl⟩)
+          have hEnv1 : EnvAt p d isOne isRel st1 env1 :=
+            envAt_set_noop (by dsimp [env0]; rw [FieldEnv.get_set_ne _ (by decide)]; exact hosz0)
+              hEnv0
           have hevF : evalPatternNt (ByteArray.mk (encodePacket p ++ tail).toArray)
               (scanPreBytes p st).length env "FORCE64" =
                 some (env1, (scanPreBytes p st1).length) := by
-            simp [evalPatternNt, env1, st1, scanPreBytes]
+            simp [evalPatternNt, env1, env0, st1, scanPreBytes]
           obtain ⟨env₂, hmRec, hfin⟩ :=
             matchPatToks_of_scanPatToks hval hmatch hnBoth heOpc heSrm heMod heReg heImm heVex heMap
-              he66 heF3 heW hePp heNovsr heNoRexB heDf heF64 heModNt rest st1 env1
+              he66 heF3 heW hePp heNovsr heNoRexB heDf heF64 heModNt heImm66 heImm66Ok
+              rest st1 env1
               (by simpa [st1] using hnb) (by simpa [st1] using hmnt) hs hmono1 hEnv1
           exact ⟨env₂, by simp only [matchPatToks, List.isEmpty_nil, Bool.not_true,
             Bool.false_eq_true, ↓reduceIte, hevF]; exact hmRec, hfin⟩
         · have h3b : (nm == "FORCE64") = false := beq_false_of_ne h3
           simp only [h3b, Bool.false_eq_true, ↓reduceIte] at hs
-          split at hs
-          · next hign =>
-            have hevI : evalPatternNt (ByteArray.mk (encodePacket p ++ tail).toArray)
-                (scanPreBytes p st).length env nm = some (env, (scanPreBytes p st).length) := by
-              simp only [Bool.or_eq_true, beq_iff_eq] at hign
-              rcases hign with (((rfl | rfl) | rfl) | rfl) | rfl <;> rfl
+          by_cases h4 : nm = "IMMUNE66"
+          · subst h4; simp only [beq_self_eq_true, ↓reduceIte] at hs
+            let st1 := { st with seenImmune66 := true }
+            have hmono1 := scanPatToks_mono (st := st1) (by simpa [st1] using hnb)
+              (by simpa [st1] using hmnt) hs
+            have himmEnd : stEnd.seenImmune66 = true := hmono1.immune66 (by simp [st1])
+            have hok := heImm66Ok
+            rw [himmEnd] at hok
+            simp only [Bool.true_and, Bool.or_eq_false_iff, bne_eq_false_iff_eq] at hok
+            have hdfF : st.hasDf64 = false := by
+              cases h : st.hasDf64
+              · rfl
+              · have := hmono1.df64 (by simp [st1, h]); simp [hok.1.1.1] at this
+            have hf64F : st.hasForce64 = false := by
+              cases h : st.hasForce64
+              · rfl
+              · have := hmono1.force64 (by simp [st1, h]); simp [hok.1.1.2] at this
+            have hopcAdx : p.opcodes = [0x0F, 0x38, 0xF6] :=
+              (hmatch_opcodes hmatch).trans (heOpc.trans hok.2)
+            have hnoBoth : (env.get "REP" != 0 && env.get "OSZ" != 0) = false := by
+              have hspInv := hEnv.1.2.2.2.2.2.2
+              cases hsp0 : p.spine with
+              | legacy h66 hF3 rex? =>
+                rw [hsp0] at hspInv
+                have hv := hval; unfold validPacket at hv
+                rw [hsp0, hopcAdx] at hv
+                simp only [Bool.and_eq_true] at hv
+                have hnbAdx := hv.1.1.1.2
+                cases h66 <;> cases hF3
+                · simp [hspInv.2.2.2.2.2.1]
+                · simp [hspInv.2.2.2.2.1]
+                · simp [hspInv.2.2.2.2.2.1]
+                · simp at hnbAdx
+              | vex3 r x b mmmmm w vvvv pp =>
+                rw [hsp0] at hspInv
+                simp [hspInv.2.2.2.1]
+            let env1 := (env.set "EOSZ" (if env.get "REXW" == 1 then 3 else 2)).set "OSZ" 0
+            have hEnv1 : EnvAt p d isOne isRel st1 env1 :=
+              envAt_set_immune66 hdfF hf64F hEnv
+            have hevImm : evalPatternNt (ByteArray.mk (encodePacket p ++ tail).toArray)
+                (scanPreBytes p st).length env "IMMUNE66" =
+                  some (env1, (scanPreBytes p st1).length) := by
+              simp [evalPatternNt, hnoBoth, env1, st1, scanPreBytes]
             obtain ⟨env₂, hmRec, hfin⟩ :=
-              matchPatToks_of_scanPatToks hval hmatch hnBoth heOpc heSrm heMod heReg heImm
-                heVex heMap he66 heF3 heW hePp heNovsr heNoRexB heDf heF64 heModNt
-                rest st env hnb hmnt hs
-                (scanPatToks_mono hnb hmnt hs) hEnv
+              matchPatToks_of_scanPatToks hval hmatch hnBoth heOpc heSrm heMod heReg heImm heVex
+                heMap he66 heF3 heW hePp heNovsr heNoRexB heDf heF64 heModNt heImm66 heImm66Ok
+                rest st1 env1 (by simpa [st1] using hnb) (by simpa [st1] using hmnt)
+                hs hmono1 hEnv1
             exact ⟨env₂, by simp only [matchPatToks, List.isEmpty_nil, Bool.not_true,
-              Bool.false_eq_true, ↓reduceIte, hevI]; exact hmRec, hfin⟩
-          · cases hni : ntImmShape? nm with
-            | none => rw [hni] at hs; cases hs
-            | some ish =>
-              rw [hni] at hs; dsimp only at hs
-              obtain ⟨st', env', hnb', hmnt', hs', hmono', hEnv', hevI⟩ :=
-                stepPatTok_imm (tail := tail) hmatch he hnb hmnt hni hs hEnv
-              obtain ⟨env₂, hmRec, hfin⟩ :=
-                matchPatToks_of_scanPatToks hval hmatch hnBoth heOpc heSrm heMod heReg heImm heVex
-                  heMap he66 heF3 heW hePp heNovsr heNoRexB heDf heF64 heModNt
-                  rest st' env' hnb' hmnt' hs'
-                  hmono' hEnv'
-              exact ⟨env₂, by simp only [matchPatToks, List.isEmpty_nil, Bool.not_true,
-                Bool.false_eq_true, ↓reduceIte, hevI]; exact hmRec, hfin⟩
+              Bool.false_eq_true, ↓reduceIte, hevImm]; exact hmRec, hfin⟩
+          · have h4b : (nm == "IMMUNE66") = false := beq_false_of_ne h4
+            simp only [h4b, Bool.false_eq_true, ↓reduceIte] at hs
+            by_cases h5 : nm = "IMMUNE66_LOOP64"
+            · subst h5; simp only [beq_self_eq_true, ↓reduceIte] at hs
+              split at hs
+              · cases hs
+              · next hnot =>
+                have hdfS : st.hasDf64 = true := by cases h : st.hasDf64 <;> simp [h] at hnot ⊢
+                have hmono1 := scanPatToks_mono hnb hmnt hs
+                have hdfTrue : d.hasDf64 = true := heDf ▸ hmono1.df64 hdfS
+                have hosz0 : env.get "OSZ" = 0 := by
+                  have hdfOk := hmatch_dfOk hmatch
+                  simp only [hdfTrue, Bool.true_or, Bool.not_true, Bool.false_or,
+                    Bool.and_eq_true] at hdfOk
+                  cases hsp0 : p.spine with
+                  | legacy h66 hF3p rex? =>
+                    rw [hsp0] at hdfOk
+                    have h66F : h66 = false := by cases h66 <;> simp at hdfOk ⊢
+                    have hspInv := hEnv.1.2.2.2.2.2.2
+                    rw [hsp0] at hspInv; simp [hspInv.2.2.2.2.1, h66F]
+                  | vex3 r x b mmmmm w vvvv pp =>
+                    have hspInv := hEnv.1.2.2.2.2.2.2; rw [hsp0] at hspInv; exact hspInv.2.2.2.1
+                have heosz3 : env.get "EOSZ" = 3 := hEnv.2.1 (by simp [hdfS]) hosz0
+                let env1 := (env.set "EOSZ" 3).set "OSZ" 0
+                have hEnv1 : EnvAt p d isOne isRel st env1 :=
+                  envAt_set_noop
+                    (by rw [FieldEnv.get_set_ne _ (by decide)]; exact hosz0)
+                    (envAt_set_noop heosz3 hEnv)
+                have hevL : evalPatternNt (ByteArray.mk (encodePacket p ++ tail).toArray)
+                    (scanPreBytes p st).length env "IMMUNE66_LOOP64" =
+                      some (env1, (scanPreBytes p st).length) := by
+                  simp [evalPatternNt, env1]
+                obtain ⟨env₂, hmRec, hfin⟩ :=
+                  matchPatToks_of_scanPatToks hval hmatch hnBoth heOpc heSrm heMod heReg heImm
+                    heVex heMap he66 heF3 heW hePp heNovsr heNoRexB heDf heF64 heModNt
+                    heImm66 heImm66Ok rest st env1 hnb hmnt hs hmono1 hEnv1
+                exact ⟨env₂, by simp only [matchPatToks, List.isEmpty_nil, Bool.not_true,
+                  Bool.false_eq_true, ↓reduceIte, hevL]; exact hmRec, hfin⟩
+            · have h5b : (nm == "IMMUNE66_LOOP64") = false := beq_false_of_ne h5
+              simp only [h5b, Bool.false_eq_true, ↓reduceIte] at hs
+              split at hs
+              · next hign =>
+                have hevI : evalPatternNt (ByteArray.mk (encodePacket p ++ tail).toArray)
+                    (scanPreBytes p st).length env nm = some (env, (scanPreBytes p st).length) := by
+                  simp only [Bool.or_eq_true, beq_iff_eq] at hign
+                  rcases hign with (rfl | rfl) | rfl <;> rfl
+                obtain ⟨env₂, hmRec, hfin⟩ :=
+                  matchPatToks_of_scanPatToks hval hmatch hnBoth heOpc heSrm heMod heReg heImm
+                    heVex heMap he66 heF3 heW hePp heNovsr heNoRexB heDf heF64 heModNt
+                    heImm66 heImm66Ok rest st env hnb hmnt hs
+                    (scanPatToks_mono hnb hmnt hs) hEnv
+                exact ⟨env₂, by simp only [matchPatToks, List.isEmpty_nil, Bool.not_true,
+                  Bool.false_eq_true, ↓reduceIte, hevI]; exact hmRec, hfin⟩
+              · cases hni : ntImmShape? nm with
+                | none => rw [hni] at hs; cases hs
+                | some ish =>
+                  rw [hni] at hs; dsimp only at hs
+                  obtain ⟨st', env', hnb', hmnt', hs', hmono', hEnv', hevI⟩ :=
+                    stepPatTok_imm (tail := tail) hmatch he hnb hmnt hni hs hEnv
+                  obtain ⟨env₂, hmRec, hfin⟩ :=
+                    matchPatToks_of_scanPatToks hval hmatch hnBoth heOpc heSrm heMod heReg heImm
+                      heVex heMap he66 heF3 heW hePp heNovsr heNoRexB heDf heF64 heModNt
+                      heImm66 heImm66Ok rest st' env' hnb' hmnt' hs' hmono' hEnv'
+                  exact ⟨env₂, by simp only [matchPatToks, List.isEmpty_nil, Bool.not_true,
+                    Bool.false_eq_true, ↓reduceIte, hevI]; exact hmRec, hfin⟩
 termination_by toks => toks.length
 decreasing_by all_goals (simp_wf; try (first | (simp; omega) | assumption))
 

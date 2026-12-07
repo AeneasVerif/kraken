@@ -7,7 +7,12 @@ public import LeanQbe.T.Amd64.AsmV2.XedSubsetText
 
 Parses verbatim Intel XED instruction blocks (`XedSubsetText.xedSubsetBlocks`) directly via
 `parseXedBlock` and defines the declarative `XedDecodes bytes inst` relation (`evalSpinePrefix`,
-`matchFormAt`, `evalFormOperands`, `evalXedMem?`).
+`matchFormAt`, `evalFormOperands`, `evalXedMem`).
+
+Target CPUID feature baseline (`evalSpinePrefix`): 64-bit long mode (`MODE = 2`) with
+`CPUID.80000001H:ECX.LZCNT[bit 5] = 1` (`LZCNT = 1`) and
+`CPUID.(EAX=07H,ECX=0):EBX.BMI1[bit 3] = 1` (`TZCNT = 1`), under which `F3 0F BD` decodes as
+`LZCNT` and `F3 0F BC` decodes as `TZCNT` (rather than `BSR`/`BSF` on pre-ABM/BMI1 CPUs).
 -/
 
 set_option autoImplicit false
@@ -452,20 +457,29 @@ theorem parseXedBlock_xedJoinLines (a : String) (rest : List String)
           | none => none
         | [] => none
 
+@[expose] def resetRex (env : FieldEnv) : FieldEnv :=
+  if env.get "REX" == 0 then env
+  else ((((env.set "REX" 0).set "REXW" 0).set "REXR" 0).set "REXX" 0).set "REXB" 0
+
 @[expose] def stepLegacyPrefix (env : FieldEnv) (b : UInt8) : Option FieldEnv :=
-  match b.toNat with
-  | 0x66 => some (env.set "OSZ" 1)
-  | 0x67 => some (env.set "ASZ" 1)
-  | 0xF0 => some (env.set "LOCK" 1)
-  | 0xF2 => some (env.set "REP" 2)
-  | 0xF3 => some (env.set "REP" 3)
-  | 0x2E => some (env.set "SEG_OVD" 1)
-  | 0x3E => some (env.set "SEG_OVD" 2)
-  | 0x26 => some (env.set "SEG_OVD" 3)
-  | 0x64 => some (env.set "SEG_OVD" 4)
-  | 0x65 => some (env.set "SEG_OVD" 5)
-  | 0x36 => some (env.set "SEG_OVD" 6)
-  | _ => none
+  let n := b.toNat
+  match n with
+  | 0x66 => some (((resetRex env).set "OSZ" 1).set "PREFIX66" 1)
+  | 0x67 => some ((resetRex env).set "ASZ" 1)
+  | 0xF0 => some ((resetRex env).set "LOCK" 1)
+  | 0xF2 => some ((resetRex env).set "REP" 2)
+  | 0xF3 => some ((resetRex env).set "REP" 3)
+  | 0x2E => some ((resetRex env).set "HINT" 1)
+  | 0x3E => some ((resetRex env).set "HINT" 2)
+  | 0x26 | 0x36 => some (resetRex env)
+  | 0x64 => some ((resetRex env).set "SEG_OVD" 4)
+  | 0x65 => some ((resetRex env).set "SEG_OVD" 5)
+  | _ =>
+    if 0x40 ≤ n && n ≤ 0x4F then
+      let e1 := (((env.set "REX" 1).set "REXW" ((n / 8) % 2)).set "REXR" ((n / 4) % 2))
+      some (((e1.set "REXX" ((n / 2) % 2)).set "REXB" (n % 2)))
+    else
+      none
 
 @[expose] def scanLegacyPrefixes (bytes : ByteArray) (off : Nat) (env : FieldEnv) :
     Nat → FieldEnv × Nat
@@ -517,7 +531,8 @@ theorem parseXedBlock_xedJoinLines (a : String) (rest : List String)
         else some 1
     else some 0
 
-/-- Deterministic 64-bit `ISA()::` prefix & encoding-space framing. -/
+/-- Deterministic 64-bit `ISA()::` prefix & encoding-space framing (assuming `CPUID.LZCNT = 1`
+and `CPUID.BMI1` / `TZCNT = 1`). -/
 @[expose] def evalSpinePrefix (bytes : ByteArray) :
     Option (XedSpace × Nat × FieldEnv × Nat) :=
   let env0 := ((FieldEnv.empty.set "MODE" 2).set "LZCNT" 1).set "TZCNT" 1
@@ -525,26 +540,20 @@ theorem parseXedBlock_xedJoinLines (a : String) (rest : List String)
   match readByteAt? bytes off1 with
   | none => none
   | some b =>
-    let hasLR := envP.get "OSZ" != 0 || envP.get "REP" != 0 || envP.get "LOCK" != 0
+    let hasLR :=
+      envP.get "PREFIX66" != 0 || envP.get "OSZ" != 0 ||
+      envP.get "REP" != 0 || envP.get "LOCK" != 0 || envP.get "REX" != 0
     if b == (0xC4 : UInt8) && !hasLR then
       match readByteAt? bytes (off1 + 1), readByteAt? bytes (off1 + 2) with
       | some p1, some p2 =>
         some (.vex, p1.toNat % 32, decodeVex3 envP p1 p2, off1 + 3)
       | _, _ => none
     else
-      let (envR, off2) :=
-        if (0x40 : UInt8) ≤ b && b ≤ (0x4F : UInt8) then
-          let n := b.toNat
-          let e1 := (((envP.set "REX" 1).set "REXW" ((n / 8) % 2)).set "REXR" ((n / 4) % 2))
-          let e2 := ((e1.set "REXX" ((n / 2) % 2)).set "REXB" (n % 2))
-          (e2, off1 + 1)
-        else
-          (envP, off1)
-      match peekLegacyMap bytes off2 with
+      match peekLegacyMap bytes off1 with
       | none => none
       | some mp =>
-        let envF := setLong64Sizes ((envR.set "VEXVALID" 0).set "MAP" mp)
-        some (.legacy, mp, envF, off2)
+        let envF := setLong64Sizes ((envP.set "VEXVALID" 0).set "MAP" mp)
+        some (.legacy, mp, envF, off1)
 
 @[expose] def evalModrmTail (bytes : ByteArray) (off : Nat) (env : FieldEnv) :
     Option (FieldEnv × Nat) :=
@@ -587,8 +596,12 @@ theorem parseXedBlock_xedJoinLines (a : String) (rest : List String)
   | "MODRM" => evalModrmTail bytes off env
   | "DF64" =>
     let e1 := env.set "DF64" 1
-    some (e1.set "EOSZ" (if osz == 1 then 1 else 3), off)
-  | "FORCE64" => some (env.set "EOSZ" 3, off)
+    some (e1.set "EOSZ" (if env.get "REXW" == 1 then 3 else if osz == 1 then 1 else 3), off)
+  | "FORCE64" | "IMMUNE66_LOOP64" =>
+    some ((env.set "EOSZ" 3).set "OSZ" 0, off)
+  | "IMMUNE66" =>
+    if env.get "REP" != 0 && osz != 0 then none
+    else some ((env.set "EOSZ" (if env.get "REXW" == 1 then 3 else 2)).set "OSZ" 0, off)
   | "ONE" => some (env.set "UIMM0" 1, off)
   | "SIMM8" | "UIMM8" =>
     (readUIntLE? bytes off 1).map fun v => ((env.set "UIMM0" v).set "IMM_WIDTH" 8, off + 1)
@@ -602,7 +615,7 @@ theorem parseXedBlock_xedJoinLines (a : String) (rest : List String)
     (readUIntLE? bytes off 1).map fun v => ((env.set "DISP" v).set "DISP_WIDTH" 8, off + 1)
   | "BRDISP32" =>
     (readUIntLE? bytes off 4).map fun v => ((env.set "DISP" v).set "DISP_WIDTH" 32, off + 4)
-  | "IMMUNE66" | "IMMUNE66_LOOP64" | "BRANCH_HINT" | "CET_NO_TRACK" | "REMOVE_SEGMENT" =>
+  | "BRANCH_HINT" | "CET_NO_TRACK" | "REMOVE_SEGMENT" =>
     some (env, off)
   | _ => none
 
@@ -696,8 +709,10 @@ theorem parseXedBlock_xedJoinLines (a : String) (rest : List String)
   | "GPRv_SB()" => some (resolveGpr eosz sIdx hasRex)
   | "GPR16_R()" => some (resolveGpr 1 rIdx true)
   | "GPR16_B()" => some (resolveGpr 1 bIdx true)
-  | "GPRz_R()" | "GPR32_R()" | "VGPR32_R()" => some (resolveGpr 2 rIdx true)
-  | "GPRz_B()" | "GPR32_B()" | "VGPR32_B()" => some (resolveGpr 2 bIdx true)
+  | "GPRz_R()" => some (resolveGpr (if eosz == 1 then 1 else 2) rIdx true)
+  | "GPRz_B()" => some (resolveGpr (if eosz == 1 then 1 else 2) bIdx true)
+  | "GPR32_R()" | "VGPR32_R()" => some (resolveGpr 2 rIdx true)
+  | "GPR32_B()" | "VGPR32_B()" => some (resolveGpr 2 bIdx true)
   | "GPR32_N()" | "VGPR32_N()" => some (resolveGpr 2 nIdx true)
   | "GPR64_R()" | "VGPR64_R()" => some (resolveGpr 3 rIdx true)
   | "GPR64_B()" | "VGPR64_B()" => some (resolveGpr 3 bIdx true)
@@ -726,18 +741,20 @@ structure XedMem where
   let rexx := env.get "REXX"
   let disp := env.get "DISP"
   let dispWidth := env.get "DISP_WIDTH"
+  let addrRegs := if env.get "ASZ" == 1 then gpr32Names else gpr64Names
+  let ipReg := if env.get "ASZ" == 1 then "EIP" else "RIP"
   if rmVal == 4 then
-    let sc := 1 <<< (env.get "SIBSCALE")
     let idx4 := rexx * 8 + env.get "SIBINDEX"
+    let sc := if idx4 == 4 then 1 else 1 <<< (env.get "SIBSCALE")
     let sibBase := env.get "SIBBASE"
     let base4 := rexb * 8 + sibBase
-    let idx? := if idx4 == 4 then none else some (gpr64Names.getD idx4 "RAX")
-    let base? := if modVal == 0 && sibBase == 5 then none else some (gpr64Names.getD base4 "RAX")
+    let idx? := if idx4 == 4 then none else some (addrRegs.getD idx4 "RAX")
+    let base? := if modVal == 0 && sibBase == 5 then none else some (addrRegs.getD base4 "RAX")
     { base?, index? := idx?, scale := sc, disp, dispWidth }
   else
     let base4 := rexb * 8 + rmVal
     let base? :=
-      if modVal == 0 && rmVal == 5 then some "RIP" else some (gpr64Names.getD base4 "RAX")
+      if modVal == 0 && rmVal == 5 then some ipReg else some (addrRegs.getD base4 "RAX")
     { base?, index? := none, scale := 1, disp, dispWidth }
 
 structure XedDecOp where

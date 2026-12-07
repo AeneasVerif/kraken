@@ -35,10 +35,12 @@ byte-fetching `stepB` / `ByteSteps` semantics `Amd64.Native.byteSem` &
   `X64ConformingCall`, `X64ReturnPost`, `parseDimacs`, `Formula.Unsat`.
 
 ## Explicit Non-Claims / Known Gaps
-* **Assumption A1 (`CPU = byteSem`):** Physical CPU execution from `img.text` is modeled by
-  `Amd64.Native.byteSem` (`stepB`: fetch up to 15 bytes, decode by the `292` Intel XED blocks,
-  execute via Kraken `Instr.interp`). `abiClean` statically rules out unmodeled `DF`/`MXCSR`/raw
-  data directives at realization.
+* **Assumption A1 (`CPU = byteSem`, `CPUID.LZCNT = 1`, `CPUID.BMI1 = 1`):** Physical CPU execution
+  from `img.text` is modeled by `Amd64.Native.byteSem` (`stepB`: fetch up to 15 bytes, decode by
+  the `297` verbatim Intel XED blocks assuming `CPUID.LZCNT = 1` and `CPUID.BMI1` / `TZCNT = 1` so
+  `F3 0F BD` / `F3 0F BC` execute `LZCNT` / `TZCNT` rather than `BSR` / `BSF`, and execute via
+  Kraken `Instr.interp`). `abiClean` statically rules out unmodeled `DF`/`MXCSR`/raw data
+  directives at realization.
 * **External OS / Runtime TCB**: `CodeImage` is relocation-free and non-ELF; OS memory mapping
   (`mmap`/`mprotect`), W^X enforcement, C ABI FFI shims, toolchain, and microarchitecture/hardware
   execution sit outside the formal TCB.

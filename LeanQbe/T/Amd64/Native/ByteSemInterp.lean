@@ -26,7 +26,7 @@ open LeanQbe.T.Amd64.AsmV2
 
 private theorem matchPatToks_hasGuard (bytes : ByteArray) {fld : String} {v : Nat}
     (hfld : fld ∉ ["SIB", "SIBSCALE", "SIBINDEX", "SIBBASE", "DISP", "DISP_WIDTH",
-      "DF64", "EOSZ", "UIMM0", "IMM_WIDTH"]) :
+      "DF64", "EOSZ", "OSZ", "UIMM0", "IMM_WIDTH"]) :
     ∀ (toks : List XedPatTok) (env : FieldEnv) (off : Nat) (buf : List Bool)
       {env' : FieldEnv} {off' : Nat},
       (∀ t ∈ toks, match t with | .capture f _ => f ≠ fld | _ => true) →
@@ -169,13 +169,13 @@ public theorem decodeXed?_complete {bytes : ByteArray} {x : XedDecodedInst}
     { seen_nt_mod := nofun, mod_none_reg := fun _ => rfl, opcodes_ok := rfl,
       srm_ok := fun _ => nofun, mod_ok := fun _ => nofun, osz_ok := fun _ => nofun,
       rep_f3 := nofun, rep_0 := nofun, rexw_ok := fun _ => nofun, vexpp_ok := nofun }
-  have hsafeAll : ∀ t ∈ form.pattern, match t with
-      | .capture fld _ => fld ∉ ["MODE", "REX2", "OSZ", "REP", "REXW",
-          "VEX_PREFIX", "VEXDEST3", "VEXDEST210"] | _ => true := fun t hm => by
-    cases t with
-    | capture fld bs =>
-      exact fun hm' => (formPrefixSafe_no_cap form hsafe hm' (.capture fld bs) hm) rfl
-    | bits _ | guard _ _ _ | nt _ => rfl
+  have hsafeAll : safePrefixToks form.pattern :=
+    ⟨fun t hm => by
+      cases t with
+      | capture fld bs =>
+        exact fun hm' => (formPrefixSafe_no_cap form hsafe hm' (.capture fld bs) hm) rfl
+      | bits _ | guard _ _ _ | nt _ => rfl,
+     formPrefixSafe_noOszAfterReset form hsafe⟩
   unfold extractFormDesc at hd; simp only [bind, Option.bind] at hd
   cases hscan : scanPatToks {} form.pattern with
   | none => simp [hscan] at hd
@@ -200,10 +200,22 @@ public theorem decodeXed?_complete {bytes : ByteArray} {x : XedDecodedInst}
               form.iclass == "NOP")) with
         | true => simp [hvxnr] at hd
         | false =>
-        simp only [hvxnr, Bool.false_eq_true, ↓reduceIte, Pure.pure, Option.some.injEq] at hd
+        simp only [hvxnr, Bool.false_eq_true, ↓reduceIte] at hd
+        cases himm1 : (stEnd.seenImmune66 !=
+            (form.iclass == "ADCX" || form.iclass == "ADOX")) with
+        | true => simp [himm1] at hd
+        | false =>
+        simp only [himm1, Bool.false_eq_true, ↓reduceIte] at hd
+        cases himm2 : (stEnd.seenImmune66 &&
+            (stEnd.hasDf64 || stEnd.hasForce64 || stEnd.immShape != .none ||
+             stEnd.opcodes != [0x0F, 0x38, 0xF6])) with
+        | true => simp [himm2] at hd
+        | false =>
+        simp only [himm2, Bool.false_eq_true, ↓reduceIte, Pure.pure, Option.some.injEq] at hd
         rw [← hd] at heDesc hdescB
         have hinvEnd := matchPatToks_scanPatToks_prefix bytes env₁ off₀ form.pattern
-          {} stEnd env₁ off₀ hsafeAll (fun _ _ => rfl) hinv0 (fun _ => by simp) hscan hmPat
+          {} stEnd env₁ off₀ hsafeAll ⟨fun _ _ => rfl, Or.inr rfl⟩
+          hinv0 (fun _ => by simp) hscan hmPat
         have hmatchE : descMatchesPrefix e.desc (spaceIsVex sp) mp env₁ bytes off₀ = true := by
           rw [heDesc]; unfold descMatchesPrefix; dsimp only
           have hspEq : (if stEnd.seenVex then XedSpace.vex else .legacy) = sp := by
@@ -1454,11 +1466,11 @@ private theorem decodeToKraken_of_xedMatches (L : Labels) {x : XedDecodedInst} {
         have hc1 := op_clean_of_filter hc (hops ▸ List.mem_cons_of_mem _ List.mem_cons_self)
         exact decRegRm L .lzcnt hic hops m0 (decodeAnyRmW?_of_matches hc1.1 hc1.2 hno hs)
       | adcx d s =>
-        let ⟨_, hic, _, _, _, hops, m0, hs⟩ := hm
+        let ⟨_, hic, _, _, _, _, hops, m0, hs⟩ := hm
         have hc1 := op_clean_of_filter hc (hops ▸ List.mem_cons_of_mem _ List.mem_cons_self)
         exact decRegRm L .adcx hic hops m0 (decodeFixedRmW?_of_matches hc1.1 hc1.2 hno hs)
       | adox d s =>
-        let ⟨_, hic, _, _, _, hops, m0, hs⟩ := hm
+        let ⟨_, hic, _, _, _, _, hops, m0, hs⟩ := hm
         have hc1 := op_clean_of_filter hc (hops ▸ List.mem_cons_of_mem _ List.mem_cons_self)
         exact decRegRm L .adox hic hops m0 (decodeFixedRmW?_of_matches hc1.1 hc1.2 hno hs)
       | cmovcc cc d s =>
