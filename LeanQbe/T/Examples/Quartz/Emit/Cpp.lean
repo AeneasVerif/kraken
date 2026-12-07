@@ -187,7 +187,10 @@ mutual
         | .cpp17Portable => "QUnit{}"
     | .bits sz, v =>
         match d with
-        | .upstreamBitInt => s!"(unsigned _BitInt({sz})){v.toNat}"
+        | .upstreamBitInt =>
+            if v.toNat == 0 then s!"(unsigned _BitInt({sz}))0ULL"
+            else if sz ≤ 64 then s!"(unsigned _BitInt({sz})){v.toNat}ULL"
+            else s!"bitint_from_hex<{sz}>(\"{natToHex v.toNat}\")"
         | .cpp17Portable =>
             if v.toNat == 0 then s!"QBits<{sz}>\{}"
             else if sz ≤ 64 then s!"QBits<{sz}>(0x{natToHex v.toNat}ULL)"
@@ -243,17 +246,30 @@ def ppUnop (d : CppDialect) {t1 t2 : QType} (op : QUnop t1 t2) (e1Str : String) 
   match d with
   | .upstreamBitInt =>
       match op with
-      | .isZero => s!"((unsigned _BitInt(1))(! {e1Str}))"
-      | .not (n := n) => s!"((unsigned _BitInt({n}))(~ {e1Str}))"
-      | .opp (n := n) => s!"((unsigned _BitInt({n}))(- {e1Str}))"
-      | .resize false (m := m) => s!"((unsigned _BitInt({m}))({e1Str}))"
-      | .resize true (n := n) (m := m) =>
-          s!"((unsigned _BitInt({m}))((signed _BitInt({n}))({e1Str})))"
+      | .isZero (n := 0) => s!"((void)({e1Str}), (unsigned _BitInt(1))1ULL)"
+      | .isZero => s!"((unsigned _BitInt(1))(! ({e1Str})))"
+      | .not (n := 0) | .opp (n := 0) => s!"((void)({e1Str}), unit\{})"
+      | .not (n := n + 1) => s!"((unsigned _BitInt({n + 1}))(~ ({e1Str})))"
+      | .opp (n := n + 1) => s!"((unsigned _BitInt({n + 1}))(- ({e1Str})))"
+      | .resize _ (n := 0) (m := 0) => s!"((void)({e1Str}), unit\{})"
+      | .resize _ (n := 0) (m := m + 1) =>
+          s!"((void)({e1Str}), (unsigned _BitInt({m + 1}))0ULL)"
+      | .resize _ (n := _ + 1) (m := 0) => s!"((void)({e1Str}), unit\{})"
+      | .resize false (n := _ + 1) (m := m + 1) =>
+          s!"((unsigned _BitInt({m + 1}))({e1Str}))"
+      | .resize true (n := 1) (m := m + 1) =>
+          s!"bitint_sext1<{m + 1}>({e1Str})"
+      | .resize true (n := n + 2) (m := m + 1) =>
+          s!"((unsigned _BitInt({m + 1}))((signed _BitInt({n + 2}))({e1Str})))"
       | .left (l := l) (r := r) =>
           s!"std::variant<{ppType d l}, {ppType d r}>(std::in_place_index<0>, {e1Str})"
       | .right (l := l) (r := r) =>
           s!"std::variant<{ppType d l}, {ppType d r}>(std::in_place_index<1>, {e1Str})"
-      | .slice s l => s!"((unsigned _BitInt({l}))(({e1Str}) >> {s}))"
+      | .slice _ 0 => s!"((void)({e1Str}), unit\{})"
+      | .slice (n := 0) _ (l + 1) =>
+          s!"((void)({e1Str}), (unsigned _BitInt({l + 1}))0ULL)"
+      | .slice (n := n + 1) s (l + 1) =>
+          s!"bitint_slice<{n + 1}, {s}, {l + 1}>({e1Str})"
   | .cpp17Portable =>
       match op with
       | .isZero (n := 0) => s!"((void)({e1Str}), QBits<1>(1))"
@@ -280,26 +296,52 @@ def ppBinop (d : CppDialect) {t1 t2 t3 : QType}
   match d with
   | .upstreamBitInt =>
       match op with
-      | .add (n := n) => s!"((unsigned _BitInt({n}))({e1Str} + {e2Str}))"
-      | .sub (n := n) => s!"((unsigned _BitInt({n}))({e1Str} - {e2Str}))"
-      | .and (n := n) => s!"((unsigned _BitInt({n}))({e1Str} & {e2Str}))"
-      | .or (n := n) => s!"((unsigned _BitInt({n}))({e1Str} | {e2Str}))"
-      | .xor (n := n) => s!"((unsigned _BitInt({n}))({e1Str} ^ {e2Str}))"
-      | .slu (n := n) => s!"slu<{n}>({e1Str}, {e2Str})"
-      | .sru (n := n) => s!"sru<{n}>({e1Str}, {e2Str})"
-      | .srs (n := n) => s!"srs<{n}>({e1Str}, {e2Str})"
-      | .mul (m := m) (z := z) =>
-          s!"((unsigned _BitInt({z}))({e1Str} * (unsigned _BitInt({max m z})){e2Str}))"
-      | .eqBits => s!"((unsigned _BitInt(1))({e1Str} == {e2Str}))"
-      | .compare signed c (n := n) =>
+      | .add (n := 0) | .sub (n := 0) | .and (n := 0) | .or (n := 0) | .xor (n := 0)
+      | .slu (n := 0) | .sru (n := 0) | .srs (n := 0) =>
+          s!"((void)({e1Str}), (void)({e2Str}), unit\{})"
+      | .add (n := n + 1) => s!"((unsigned _BitInt({n + 1}))(({e1Str}) + ({e2Str})))"
+      | .sub (n := n + 1) => s!"((unsigned _BitInt({n + 1}))(({e1Str}) - ({e2Str})))"
+      | .and (n := n + 1) => s!"((unsigned _BitInt({n + 1}))(({e1Str}) & ({e2Str})))"
+      | .or (n := n + 1) => s!"((unsigned _BitInt({n + 1}))(({e1Str}) | ({e2Str})))"
+      | .xor (n := n + 1) => s!"((unsigned _BitInt({n + 1}))(({e1Str}) ^ ({e2Str})))"
+      | .slu (n := n + 1) => s!"slu<{n + 1}>({e1Str}, {e2Str})"
+      | .sru (n := n + 1) => s!"sru<{n + 1}>({e1Str}, {e2Str})"
+      | .srs (n := 1) => s!"srs1({e1Str}, {e2Str})"
+      | .srs (n := n + 2) => s!"srs<{n + 2}>({e1Str}, {e2Str})"
+      | .mul (z := 0) => s!"((void)({e1Str}), (void)({e2Str}), unit\{})"
+      | .mul (n := 0) (z := z + 1) | .mul (m := 0) (z := z + 1) =>
+          s!"((void)({e1Str}), (void)({e2Str}), (unsigned _BitInt({z + 1}))0ULL)"
+      | .mul (n := _ + 1) (m := _ + 1) (z := z + 1) =>
+          s!"((unsigned _BitInt({z + 1}))((unsigned _BitInt({z + 1}))({e1Str}) * " ++
+          s!"(unsigned _BitInt({z + 1}))({e2Str})))"
+      | .eqBits (n := 0) =>
+          s!"((void)({e1Str}), (void)({e2Str}), (unsigned _BitInt(1))1ULL)"
+      | .eqBits (n := _ + 1) => s!"((unsigned _BitInt(1))(({e1Str}) == ({e2Str})))"
+      | .compare _ c (n := 0) =>
+          let b := match c with | .le | .ge => 1 | .lt | .gt => 0
+          s!"((void)({e1Str}), (void)({e2Str}), (unsigned _BitInt(1)){b}ULL)"
+      | .compare true c (n := 1) =>
+          let opStr := match c with
+            | .lt => ">" | .gt => "<" | .le => ">=" | .ge => "<="
+          s!"((unsigned _BitInt(1))(({e1Str}) {opStr} ({e2Str})))"
+      | .compare false c (n := _ + 1) =>
           let opStr := match c with
             | .lt => "<" | .gt => ">" | .le => "<=" | .ge => ">="
-          let e1S := if signed then s!"((signed _BitInt({n})){e1Str})" else e1Str
-          let e2S := if signed then s!"((signed _BitInt({n})){e2Str})" else e2Str
+          s!"((unsigned _BitInt(1))(({e1Str}) {opStr} ({e2Str})))"
+      | .compare true c (n := n + 2) =>
+          let opStr := match c with
+            | .lt => "<" | .gt => ">" | .le => "<=" | .ge => ">="
+          let e1S := s!"((signed _BitInt({n + 2}))({e1Str}))"
+          let e2S := s!"((signed _BitInt({n + 2}))({e2Str}))"
           s!"((unsigned _BitInt(1))({e1S} {opStr} {e2S}))"
       | .mkPair => s!"std::make_pair({e1Str}, {e2Str})"
-      | .app (n := n) (m := m) =>
-          s!"((unsigned _BitInt({n + m}))(((unsigned _BitInt({n + m})){e2Str}) << {n}) | {e1Str})"
+      | .app (n := 0) (m := 0) => s!"((void)({e1Str}), (void)({e2Str}), unit\{})"
+      | .app (n := 0) (m := _ + 1) => s!"((void)({e1Str}), ({e2Str}))"
+      | .app (n := _ + 1) (m := 0) => s!"((void)({e2Str}), ({e1Str}))"
+      | .app (n := n + 1) (m := m + 1) =>
+          let tot := n + 1 + (m + 1)
+          s!"((unsigned _BitInt({tot}))((((unsigned _BitInt({tot}))({e2Str})) << " ++
+          s!"{n + 1}) | (unsigned _BitInt({tot}))({e1Str})))"
   | .cpp17Portable =>
       match op with
       | .add (n := 0) | .sub (n := 0) | .and (n := 0) | .or (n := 0) | .xor (n := 0)
@@ -349,19 +391,14 @@ def ppEExpr (d : CppDialect) (ind : String) :
   | _, .ret exp, outVar, id => (s!"{ind}{outVar} = {ppExpr d exp};", id)
   | _, .letE nameHint a body, outVar, id =>
       let vname := s!"{nameHint}_{id}"
-      let unused := match d with
-        | .upstreamBitInt => ""
-        | .cpp17Portable => s!" (void){vname};"
       let stmt1 :=
-        s!"{ind}{validIdent d nameHint}const auto {vname} = {ppExpr d a};{unused}"
+        s!"{ind}{validIdent d nameHint}const auto {vname} = {ppExpr d a}; (void){vname};"
       let (stmt2, id') := ppEExpr d ind (body vname) outVar (id + 1)
       (stmt1 ++ "\n" ++ stmt2, id')
   | _, .bind nameHint (tx := tx) a body, outVar, id =>
       let vname := s!"{nameHint}_{id}"
-      let initDecl := match d with
-        | .upstreamBitInt => s!"{ind}{validIdent d nameHint}\{ {ppType d tx} {vname};"
-        | .cpp17Portable =>
-            s!"{ind}{validIdent d nameHint}\{ {ppType d tx} {vname}\{}; (void){vname};"
+      let initDecl :=
+        s!"{ind}{validIdent d nameHint}\{ {ppType d tx} {vname}\{}; (void){vname};"
       let (stmt1, id1) := ppEExpr d ind a vname (id + 1)
       let (stmt2, id2) := ppEExpr d ind (body vname) outVar id1
       (initDecl ++ "\n" ++ stmt1 ++ "\n" ++ stmt2 ++ " }", id2)
@@ -375,12 +412,8 @@ def ppEExpr (d : CppDialect) (ind : String) :
       let lVar := s!"left_{id}"
       let rVar := s!"right_{id}"
       let indCase := ind ++ "  "
-      let unusedL := match d with
-        | .upstreamBitInt => ""
-        | .cpp17Portable => s!"{indCase}(void){lVar};\n"
-      let unusedR := match d with
-        | .upstreamBitInt => ""
-        | .cpp17Portable => s!"{indCase}(void){rVar};\n"
+      let unusedL := s!"{indCase}(void){lVar};\n"
+      let unusedR := s!"{indCase}(void){rVar};\n"
       let (stmtL, id1) := ppEExpr d indCase (onL s!"(*{lVar})") outVar (id + 1)
       let (stmtR, id2) := ppEExpr d indCase (onR s!"(*{rVar})") outVar id1
       let bodyStr := String.intercalate "\n" [
@@ -400,12 +433,8 @@ def ppEExpr (d : CppDialect) (ind : String) :
 def ppFn (d : CppDialect) {a b : QType} (fname argname : String)
     (fnBody : QVar a → QEExpr QVar QFnName b) : String :=
   let (body, _) := ppEExpr d "  " (fnBody argname) (fname ++ "_out") 0
-  let unusedArg := match d with
-    | .upstreamBitInt => ""
-    | .cpp17Portable => s!"  (void){argname};\n"
-  let outInit := match d with
-    | .upstreamBitInt => s!"  {ppType d b} {fname}_out;"
-    | .cpp17Portable => s!"  {ppType d b} {fname}_out\{};"
+  let unusedArg := s!"  (void){argname};\n"
+  let outInit := s!"  {ppType d b} {fname}_out\{};"
   s!"{ppType d b} {fname} (const {ppType d a}& {argname}) \{\n" ++
   unusedArg ++ outInit ++ "\n" ++ body ++ s!"\n  return {fname}_out;\n}\n"
 
@@ -416,7 +445,8 @@ def ppFns (d : CppDialect) {a b : QType} : QFns QVar QFnName a b → String
   | .retFn fname argname fnBody =>
       ppFn d fname argname fnBody
 
-/-- Upstream C++23 `_BitInt` prelude matching `cpp.v` L234-275. -/
+/-- Upstream C++23 `_BitInt` prelude matching `cpp.v` L234-275 with UB-free `slice`/1-bit/`>64`-bit
+helpers. -/
 def cppUpstreamPrelude : String :=
   String.intercalate "\n" [
     "// Generated from LeanQbe Quartz (upstream cpp.v parity mode)",
@@ -424,16 +454,51 @@ def cppUpstreamPrelude : String :=
     "#include <utility>",
     "#include <array>",
     "#include <cstddef>",
+    "#include <cstdint>",
     "",
     "struct unit {",
     "    unit() = default;",
     "    template <std::size_t N> operator unsigned _BitInt(N)() const { return 0; }",
     "    template <std::size_t N> unit(unsigned _BitInt(N)) {}",
+    "    operator std::size_t() const { return 0; }",
     "};",
+    "",
+    "template <std::size_t N>",
+    "constexpr unsigned _BitInt(N) bitint_from_hex(const char* s) {",
+    "    unsigned _BitInt(N) r = 0;",
+    "    for (std::size_t i = 0; s[i] != '\\0'; ++i) {",
+    "        char c = s[i];",
+    "        unsigned int nib = 0;",
+    "        if (c >= '0' && c <= '9') nib = static_cast<unsigned int>(c - '0');",
+    "        else if (c >= 'a' && c <= 'f') nib = static_cast<unsigned int>(c - 'a' + 10);",
+    "        else if (c >= 'A' && c <= 'F') nib = static_cast<unsigned int>(c - 'A' + 10);",
+    "        if constexpr (N > 4) {",
+    "            r = (unsigned _BitInt(N))((r << 4) | (unsigned _BitInt(N))nib);",
+    "        } else {",
+    "            r = (unsigned _BitInt(N))nib;",
+    "        }",
+    "    }",
+    "    return r;",
+    "}",
+    "",
+    "template <std::size_t N, std::size_t S, std::size_t L>",
+    "unsigned _BitInt(L) bitint_slice(unsigned _BitInt(N) a) {",
+    "    if constexpr (S >= N) {",
+    "        (void)a;",
+    "        return (unsigned _BitInt(L))0ULL;",
+    "    } else {",
+    "        return (unsigned _BitInt(L))(a >> S);",
+    "    }",
+    "}",
+    "",
+    "template <std::size_t M>",
+    "unsigned _BitInt(M) bitint_sext1(unsigned _BitInt(1) a) {",
+    "    return a ? (unsigned _BitInt(M))(~(unsigned _BitInt(M))0ULL) : (unsigned _BitInt(M))0ULL;",
+    "}",
     "",
     "template <typename T, std::size_t N>",
     "T& at0(std::array<T, N>& arr, std::size_t idx) {",
-    "    if (idx < N) { return arr[idx]; }",
+    "    if constexpr (N > 0) { if (idx < N) { return arr[idx]; } }",
     "    static thread_local T zero;",
     "    zero = T{};",
     "    return zero;",
@@ -441,24 +506,30 @@ def cppUpstreamPrelude : String :=
     "",
     "template <typename T, std::size_t N>",
     "const T& at0(const std::array<T, N>& arr, std::size_t idx) {",
-    "    if (idx < N) { return arr[idx]; }",
+    "    if constexpr (N > 0) { if (idx < N) { return arr[idx]; } }",
     "    static const T zero{};",
     "    return zero;",
     "}",
     "",
     "template <std::size_t N>",
     "unsigned _BitInt(N) slu(unsigned _BitInt(N) a, unsigned _BitInt(N) b) {",
-    "    return b < N ? a << b : 0;",
+    "    return b < N ? (unsigned _BitInt(N))(a << b) : (unsigned _BitInt(N))0ULL;",
     "}",
     "",
     "template <std::size_t N>",
     "unsigned _BitInt(N) sru(unsigned _BitInt(N) a, unsigned _BitInt(N) b) {",
-    "    return b < N ? a >> b : 0;",
+    "    return b < N ? (unsigned _BitInt(N))(a >> b) : (unsigned _BitInt(N))0ULL;",
+    "}",
+    "",
+    "inline unsigned _BitInt(1) srs1(unsigned _BitInt(1) a, unsigned _BitInt(1) b) {",
+    "    (void)b;",
+    "    return a;",
     "}",
     "",
     "template <std::size_t N>",
-    "unsigned _BitInt(N) srs(signed _BitInt(N) a, unsigned _BitInt(N) b) {",
-    "    return b < N ? a >> b : a >> (N - 1);",
+    "unsigned _BitInt(N) srs(unsigned _BitInt(N) a, unsigned _BitInt(N) b) {",
+    "    signed _BitInt(N) sa = (signed _BitInt(N))a;",
+    "    return (unsigned _BitInt(N))(b < N ? sa >> b : sa >> (N - 1));",
     "}",
     ""
   ]
@@ -615,6 +686,10 @@ def cpp17Prelude : String :=
     "        uint64_t cur = acc[i + j] + av * bv + carry;",
     "        acc[i + j] = cur & 0xffffffffULL; carry = cur >> 32;",
     "      }",
+    "      for (std::size_t k = i + bL; carry != 0 && k < zL; ++k) {",
+    "        uint64_t cur = acc[k] + carry;",
+    "        acc[k] = cur & 0xffffffffULL; carry = cur >> 32;",
+    "      }",
     "    }",
     "    for (std::size_t k = 0; k < QBits<Z>::kWords; ++k) {",
     "      uint64_t lo = acc[2 * k], hi = (2 * k + 1 < zL) ? acc[2 * k + 1] : 0;",
@@ -706,18 +781,19 @@ def wrapPack {var : QType → Type} {fn : QType → QType → Type} {a b : QType
 
 def upstreamHexPrinter : String :=
   String.intercalate "\n" [
+    "#include <cstdint>",
     "#include <iostream>",
-    "void print_hex(unit x) { std::cout << \"0'h0\\n\"; return; }",
+    "void print_hex(unit x) { (void)x; std::cout << \"0'h0\\n\"; return; }",
     "template <std::size_t N>",
     "void print_hex(unsigned _BitInt(N) x) {",
     "    std::cout << N << \"'h\";",
     "    if (!x) { std::cout << \"0\\n\"; return; }",
     "    int32_t i = (int32_t)((N + 3) / 4) - 1;",
     "    for (; i >= 0; --i) {",
-    "        if (x >> (i * 4) & 0xF) break;",
+    "        if ((x >> (i * 4)) & 0xF) break;",
     "    }",
     "    for (; i >= 0; --i) {",
-    "        std::cout << \"0123456789abcdef\"[x >> (i * 4) & 0xF];",
+    "        std::cout << \"0123456789abcdef\"[(x >> (i * 4)) & 0xF];",
     "    }",
     "    std::cout << \"\\n\";",
     "}"
