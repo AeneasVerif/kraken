@@ -3,6 +3,8 @@ module
 public import LeanQbe.T.Frontend.C0
 public import LeanQbe.T.Frontend.C0.BlobElab
 public import LeanQbe.T.Frontend.C0.ConstTableElab
+public import LeanQbe.T.Frontend.C0.Cpp.ClassRaii
+public import LeanQbe.T.Frontend.C0.Cpp.ClassRaiiLower
 public import LeanQbe.T.Frontend.C0.Cpp.ConstRef
 public import LeanQbe.T.Frontend.C0.Cpp.CoreElab
 public import LeanQbe.T.Frontend.C0.Cpp.ElabCore
