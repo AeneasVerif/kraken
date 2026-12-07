@@ -225,30 +225,90 @@ def _is_m3_allowlisted(rel: str) -> bool:
     return False
 
 
+_M3_PUBLIC_ELAB_PAIR_ALLOWLIST: dict[str, frozenset[str]] = {
+    # Intentional umbrella re-export facades for frontend / guard / exec-config syntax.
+    "LeanQbe/T/Frontend/C0.lean": frozenset(
+        {
+            "LeanQbe.T.Frontend.C0.BlobElab",
+            "LeanQbe.T.Frontend.C0.ConstTableElab",
+            "LeanQbe.T.Frontend.C0.Elab",
+            "LeanQbe.T.Frontend.C0.LayoutElab",
+        }
+    ),
+    "LeanQbe/T/Native/ExecConfig.lean": frozenset({"LeanQbe.T.Native.ExecConfigElab"}),
+    "LeanQbe/T/Native/Std3Guard.lean": frozenset({"LeanQbe.T.Native.Std3GuardElab"}),
+    # Shrink-only grandfather list for pre-existing callers outside `Examples/Native*`.
+    "LeanQbe/T/Bootstrap0/Bridge0.lean": frozenset({"LeanQbe.T.Frontend.C0.Elab"}),
+    "LeanQbe/T/Bootstrap0/Splice0.lean": frozenset({"LeanQbe.T.Frontend.C0.Elab"}),
+    "LeanQbe/T/Bootstrap0/StageC.lean": frozenset({"LeanQbe.T.Frontend.C0.Elab"}),
+    "LeanQbe/T/Examples/FastInterp/AriscaFi.lean": frozenset({"LeanQbe.T.Frontend.C0.Elab"}),
+    "LeanQbe/T/Examples/FastInterp/BvAriscaFi.lean": frozenset({"LeanQbe.T.Frontend.C0.Elab"}),
+    "LeanQbe/T/Examples/FastInterp/BvFi.lean": frozenset({"LeanQbe.T.Frontend.C0.Elab"}),
+    "LeanQbe/T/Examples/FastInterp/CecFi.lean": frozenset({"LeanQbe.T.Frontend.C0.Elab"}),
+    "LeanQbe/T/Examples/FastInterp/CecHybridFi.lean": frozenset({"LeanQbe.T.Frontend.C0.Elab"}),
+    "LeanQbe/T/Examples/FastInterp/KissatFi.lean": frozenset({"LeanQbe.T.Frontend.C0.Elab"}),
+    "LeanQbe/T/Examples/FastInterp/VibesatFi.lean": frozenset({"LeanQbe.T.Frontend.C0.Elab"}),
+    "LeanQbe/T/Examples/GrindCheckers/AC/Program.lean": frozenset(
+        {"LeanQbe.T.Examples.GrindCheckers.AC.Elab"}
+    ),
+    "LeanQbeTest/T/FrameCalc/RecordBytesTest.lean": frozenset(
+        {"LeanQbe.T.Frontend.C0.RecordBytesElab"}
+    ),
+    "LeanQbeTest/T/GrindCheckersACX64.lean": frozenset(
+        {"LeanQbe.T.Amd64.AsmV2.ImageCheckElab"}
+    ),
+}
+
+
 def check_m3_public_meta_allowlist(
     root: Path,
     all_files: list[str],
     cache: dict[Path, list[ImportStmt]],
 ) -> list[Violation]:
-    """M3: Ban `public meta import` outside explicitly allowlisted meta/elab/syntax modules."""
+    """M3: Ban `public meta import` outside allowlisted meta/elab/syntax modules and `public import *Elab` outside `*Elab`/`*Hub`."""
     violations: list[Violation] = []
     for rel in all_files:
-        if _is_m3_allowlisted(rel):
-            continue
-        allowed_mods = M3_EXACT_PAIR_ALLOWLIST.get(rel, frozenset())
+        stem = Path(rel).stem
+        mod = rel_path_to_mod(Path(rel))
         imps = load_imports(root / rel, cache)
+        if not _is_m3_allowlisted(rel):
+            allowed_mods = M3_EXACT_PAIR_ALLOWLIST.get(rel, frozenset())
+            for imp in imps:
+                if imp.is_public and imp.is_meta and imp.module not in allowed_mods:
+                    violations.append(
+                        Violation(
+                            leak_id="M3",
+                            file=rel,
+                            line=imp.line,
+                            module=imp.module,
+                            kind="m3-public-meta-import",
+                            detail=(
+                                f"forbidden `public meta import {imp.module}` outside "
+                                "allowlisted meta/elab modules"
+                            ),
+                        )
+                    )
+        if mod in BARRELS or stem.endswith(("Elab", "Hub", "Syntax")):
+            continue
+        allowed_elab = _M3_PUBLIC_ELAB_PAIR_ALLOWLIST.get(rel, frozenset())
         for imp in imps:
-            if imp.is_public and imp.is_meta and imp.module not in allowed_mods:
+            leaf = imp.module.rsplit(".", 1)[-1]
+            if (
+                imp.is_public
+                and not imp.is_meta
+                and leaf.endswith("Elab")
+                and imp.module not in allowed_elab
+            ):
                 violations.append(
                     Violation(
                         leak_id="M3",
                         file=rel,
                         line=imp.line,
                         module=imp.module,
-                        kind="m3-public-meta-import",
+                        kind="m3-public-elab-import",
                         detail=(
-                            f"forbidden `public meta import {imp.module}` outside "
-                            "allowlisted meta/elab modules"
+                            f"forbidden `public import {imp.module}` outside "
+                            "`*Elab.lean`/`*Hub.lean` (use private `import`)"
                         ),
                     )
                 )
