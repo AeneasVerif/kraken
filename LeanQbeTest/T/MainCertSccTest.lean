@@ -1,6 +1,7 @@
 module
 
 import LeanQbe.T.MainCertScc
+import LeanQbe.T.MainCertSccElab
 import LeanQbe.T.MainCertSeg
 import LeanQbe.T.MainCertSegElab
 import LeanQbe.T.FlatLemmas

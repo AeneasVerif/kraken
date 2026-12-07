@@ -19,7 +19,7 @@ import LeanQbe.T.Examples.FastInterp.SolverFiPrepass
 import LeanQbe.T.Examples.FastInterp.KitLemmas
 import LeanQbe.T.Examples.Native.Collatz
 import LeanQbe.T.Examples.UnionFindLemmas
-import LeanQbe.T.Examples.Cec.Proofs.FullNv
+import LeanQbe.T.Examples.Cec.Ref.NvPayloads
 import LeanQbe.T.Examples.LratBytes.Ref.Format
 import LeanQbe.T.Examples.Bitblast.Ref.BVProg
 import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
@@ -71,7 +71,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Full
 open LeanQbe.T.Examples.Native.Collatz
 open LeanQbe.T.Examples.UnionFind
 open LeanQbe.T.Examples.Cec.KissatLink
-open LeanQbe.T.Examples.Cec.Proofs.FullNv
+open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 
 /-! ## 1b. Verified Long-Loop Collatz Sweep Wrapper (`collatzSweepFiMod`) -/
@@ -656,9 +656,6 @@ private def ariscaFiOptNoInl_verified6 {M' : Module}
     ariscaFiMod_moduleOk ariscaFiMod_externs
     ariscaFiMod_entry_mem ariscaFi_spec6At hc
 
-private def cecConcreteMod : Module :=
-  cecFiModOf cecPlanLinkedMod
-
 private def bvFiOptNoInl_verified6 {M' : Module}
     (hEq : M' = fiPrepassNoInl bvFiConcreteMod) {P : Prog}
     (hc : FastInterp.compile M' = .ok P) : Verified6 :=
@@ -668,7 +665,7 @@ private def bvFiOptNoInl_verified6 {M' : Module}
     bvFi_spec6At hc
 
 private def cecFiOptNoInl_verified6 {M' : Module}
-    (hEq : M' = fiPrepassNoInl cecConcreteMod) {P : Prog}
+    (hEq : M' = fiPrepassNoInl cecFiConcreteMod) {P : Prog}
     (hc : FastInterp.compile M' = .ok P) : Verified6 :=
   Verified6.ofPrepassNoInlEq (M' := M') hEq
     cecPlanFiMod_moduleOk rfl (cecFiModOf_entry_mem cecPlanLinkedMod) cecFi_spec6At hc
@@ -706,13 +703,10 @@ private def bvFiOpt_verified6 (plan : InlPlan) {M' : Module}
     bvFi_spec6At hc
 
 private def cecFiOpt_verified6 (plan : InlPlan) {M' : Module}
-    (hEq : M' = fiPrepass plan cecConcreteMod) {P : Prog}
+    (hEq : M' = fiPrepass plan cecFiConcreteMod) {P : Prog}
     (hc : FastInterp.compile M' = .ok P) : Verified6 :=
   Verified6.ofPrepassEq plan (M' := M') hEq
     cecPlanFiMod_moduleOk rfl (cecFiModOf_entry_mem cecPlanLinkedMod) cecFi_spec6At hc
-
-private def cecFiPlan : InlPlan :=
-  policyToInlPlan (InlinePolicy.const 40) cecConcreteMod
 
 private def withPreparedMod {α : Type}
     (doPrepass doSlotAlloc doFuse doParallel doPack64 : Bool)
@@ -1302,7 +1296,7 @@ private def runCecCmd (doPrepass doSlotAlloc doFuse doParallel doPack64 : Bool)
       return 2
   let workBytes := cfg.workBytes.getD defWork
   let bs1 := cecFiInput1 prob
-  withPreparedModInl doPrepass doSlotAlloc doFuse doParallel doPack64 inlMode cecConcreteMod
+  withPreparedModInl doPrepass doSlotAlloc doFuse doParallel doPack64 inlMode cecFiConcreteMod
     cecFiPlan cecFi_verified6 (by intros; trivial)
     cecFiOptNoInl_verified6 (by intros; trivial)
     cecFiOpt_verified6 (by intros; trivial)
@@ -1332,9 +1326,8 @@ private def runUfCmd (doPrepass doSlotAlloc doFuse doParallel doPack64 : Bool)
   let useInl : UInt64 := if cfg.mode == "inline" then 1 else 0
   let bs1 := encodeU64LimbsBA [cfg.n, cfg.rounds, useInl, 0, 0, 0, 0, 0]
   let workBytes := 8 * cfg.n.toNat + 64
-  let effInl := if inlMode == "tuned" then "none" else inlMode
-  withPreparedModInl doPrepass doSlotAlloc doFuse doParallel doPack64 effInl ufFiMod
-    [] ufFi_verified6 (by intros; trivial)
+  withPreparedModInl doPrepass doSlotAlloc doFuse doParallel doPack64 inlMode ufFiMod
+    ufFiPlan ufFi_verified6 (by intros; trivial)
     ufFiOptNoInl_verified6 (by intros; trivial)
     ufFiOpt_verified6 (by intros; trivial)
     "ufFiMod" (fun e => do IO.eprintln s!"ERROR: {e}"; return 1)
@@ -1348,7 +1341,7 @@ private def runUfCmd (doPrepass doSlotAlloc doFuse doParallel doPack64 : Bool)
           let runNs := st.initMemNs + st.runSafeNs
           IO.println (s!"bench=uf mode={cfg.mode} n={cfg.n} rounds={cfg.rounds} " ++
             s!"iters={cfg.iters} reps={reps} rc={st.rc} chk={fmtHexU64 st.rc} " ++
-            s!"prepass={doPrepass} inl={effInl} slot_alloc={doSlotAlloc} fused={doFuse} " ++
+            s!"prepass={doPrepass} inl={inlMode} slot_alloc={doSlotAlloc} fused={doFuse} " ++
             s!"pack64={doPack64} ins={V.P.code.size} compile_ms={fmtMs compNs} " ++
             s!"opt_ms={fmtMs optNs} slot_ms={fmtMs slotNs} fuse_ms={fmtMs fuseNs} " ++
             s!"pack_ms={fmtMs packNs} initMem_ms={fmtMs st.initMemNs} " ++
@@ -1737,8 +1730,8 @@ private def runSelfTest (doPrepass doSlotAlloc doFuse doParallel doPack64 : Bool
           pure (1 : UInt32)
       if r1 == 0 && r2 == 0 && r3 == 0 && rK == 0 then pure (0 : UInt32) else pure (1 : UInt32)
 
-  -- 7. UnionFind (`ufFiMod` call == inline parity) & CEC (`cecConcreteMod` `nvProbBs` -> `20`).
-  let ufRc ← runUfCmd doPrepass doSlotAlloc doFuse doParallel doPack64 "none" 1
+  -- 7. UnionFind (`ufFiMod` call == inline parity) & CEC (`cecFiConcreteMod` `nvProbBs` -> `20`).
+  let ufRc ← runUfCmd doPrepass doSlotAlloc doFuse doParallel doPack64 inlMode 1
     ["--mode", "call", "--n", "256", "--rounds", "2"]
   let cecRc ← runCecCmd doPrepass doSlotAlloc doFuse doParallel doPack64 inlMode 1 []
 

@@ -21,7 +21,6 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2cHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.lcnf_nat_arith_ops
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
@@ -29,6 +28,9 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import Kraken.Mem
 import Kraken.Separation
+import LeanQbe.T.Logic.FrameCalc.Std.Join
+import LeanQbe.T.Logic.FrameCalc.HeadCore
+meta import LeanQbe.T.Logic.FrameCalc.HeadCore
 
 /-!
 # FrameCalc WP Proof for `lcnf_nat_arith` (`Runtime.Proofs.BigNum.lcnf_nat_arith`)
@@ -129,21 +131,21 @@ private theorem lcnf_nat_arith_pred_wp {Γ : Env}
       (bigNumRtInv rt st' scr scrLimbs' ⋆ lcnfHeap objs' ⋆ R) m' → Q (res, ()) m') :
     wp Γ Q X (natArithPredExpr rt a) m := by
   dsimp only [natArithPredExpr]
-  c0_let_simp
+  c0_hstraight
   by_cases ha_sm : aVal < 2 ^ 63
   · have hbit0 : (a &&& 1#64) ≠ 0#64 := fun hz => by
       have := (natRep_and_one_eq_zero_iff ha).mp hz; omega
     apply l2c_wp_jnz_true Γ (by simp [hbit0])
-    c0_let_simp
+    c0_hstraight
     rw [natRep_small_shr1_nat ha ha_sm]
     by_cases ha0 : aVal = 0
     · subst ha0
       apply l2c_wp_jnz_true Γ rfl
-      c0_step
+      c0_hstraight
       refine hQ 1#64 st scrLimbs objs m (preservesMeta_refl _) (Nat.le_refl _) hwf ?_ hm
       exact ⟨rfl, fun o ho => ho⟩
     · apply l2c_wp_jnz_false Γ (bv64_ne0_of_pos_lt (Nat.pos_of_ne_zero ha0) (by omega))
-      c0_let_simp
+      c0_hstraight
       have hsub : BitVec.ofNat 64 aVal - (1 : BitVec 64) = BitVec.ofNat 64 (aVal - 1) := by
         apply BitVec.eq_of_toNat_eq
         rw [BitVec.toNat_sub_of_le]
@@ -174,10 +176,10 @@ private theorem lcnf_nat_arith_pred_wp {Γ : Env}
     apply wp_join_group (fun _ _ => False)
     · intro _ _ _ hfalse; exact False.elim hfalse
     · intro _ _
-      c0_let_simp
+      c0_hstraight
       apply l2c_wp_jnz_false Γ (bv64_ne0_of_pos_lt hna_pos hna_lt64)
       apply l2c_wp_jnz_false Γ (bv64_ult_max_false hna_max)
-      c0_let_simp
+      c0_hstraight
       have hneed_nat : ((2 : BitVec 64) * BitVec.ofNat 64 (limbLenNat aVal)).toNat =
           2 * limbLenNat aVal := by
         rw [BitVec.toNat_mul, show (2 : BitVec 64).toNat = 2 from rfl, BitVec.toNat_ofNat]
@@ -195,7 +197,7 @@ private theorem lcnf_nat_arith_pred_wp {Γ : Env}
         ha (by rw [List.length_take_of_le hna_le_scr]; exact le_refl _)
         (by framecalc using hm_split)
       intro scrA' m1 hlenA hvalA _ hm1
-      c0_let_simp
+      c0_hstraight
       have hna_bv : (BitVec.ofNat 64 (limbLenNat aVal)).toNat = limbLenNat aVal := by
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hna_lt64]
       have hna_leA' : (BitVec.ofNat 64 (limbLenNat aVal)).toNat ≤ scrA'.length := by
@@ -214,7 +216,7 @@ private theorem lcnf_nat_arith_pred_wp {Γ : Env}
       intro outXs' m2
       dsimp only
       intro hlenOut htlOut hvalOut hm2
-      c0_let_simp
+      c0_hstraight
       rw [haVal_take] at htlOut hvalOut ⊢
       have htl_max : limbLenNat (aVal - 1) ≤ mpzMaxLimbs :=
         Nat.le_trans (limbLenNat_mono (Nat.sub_le aVal 1)) hna_max
@@ -241,7 +243,7 @@ private theorem lcnf_nat_arith_pred_wp {Γ : Env}
         (fun hge => by rw [hvalOut'] at hge; rw [htrimOut]; exact halloc hge)
         (by framecalc using hm2)
       intro p st' objs' m3 hmst hrem hb' hrep hsm hbg hm3
-      c0_step
+      c0_hstraight
       have hlenA' : scrA'.length = limbLenNat aVal := by
         rw [hlenA, List.length_take_of_le hna_le_scr]
       have hlenTot : (scrA' ++ outXs').length = scrLimbs.length := by
@@ -279,7 +281,7 @@ public theorem lcnf_nat_arith_wp (Γ : Env)
   rcases xs with ⟨rt, op, a, b, ⟨⟩⟩
   rcases h with ⟨st, scr, scrLimbs, objs, aVal, bVal, R, hwf, ha, hb_opt, hok, hm, hQ⟩
   dsimp only [Func.wp, lcnf_nat_arith, lcnf_nat_arith_body]
-  c0_let_simp
+  c0_hstraight
   by_cases h17 : op = 17#64
   · subst h17
     apply l2c_wp_jnz_true Γ rfl
@@ -318,14 +320,14 @@ public theorem lcnf_nat_arith_wp (Γ : Env)
     apply wp_join_group (fun _ _ => False)
     · intro _ _ _ hf; exact False.elim hf
     · intro _ _
-      c0_let_simp
+      c0_hstraight
       apply l2c_wp_jnz_false Γ (bv64_ult_max_false hna_max)
       apply l2c_wp_jnz_false Γ (bv64_ult_max_false hnb_max)
       apply wp_join_group (fun _ m' => m' = m)
       · intro _ _ m' hm'
         subst hm'
         simp only [Blocks.get]
-        c0_let_simp
+        c0_hstraight
         have hna_bv : (BitVec.ofNat 64 (limbLenNat aVal)).toNat = limbLenNat aVal := by
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold mpzMaxLimbs at hna_max; omega)]
         have hnb_bv : (BitVec.ofNat 64 (limbLenNat bVal)).toNat = limbLenNat bVal := by
@@ -340,7 +342,7 @@ public theorem lcnf_nat_arith_wp (Γ : Env)
           simp [Nat.mod_eq_of_lt (by omega : 2 * (limbLenNat aVal + limbLenNat bVal) < 2 ^ 64),
             Nat.mod_eq_of_lt hlt]
         apply bn_require_scratch_rt_call_wp Γ hReq hwf' (by rw [hneed_bv]; exact hneed) hm
-        c0_let_simp
+        c0_hstraight
         have h8a := bv64_mul8_of_lt (limbLenNat aVal) (by unfold mpzMaxLimbs at hna_max; omega)
         have hadd_ab : BitVec.ofNat 64 (limbLenNat aVal) + BitVec.ofNat 64 (limbLenNat bVal) =
             BitVec.ofNat 64 (limbLenNat aVal + limbLenNat bVal) := by
@@ -388,7 +390,7 @@ public theorem lcnf_nat_arith_wp (Γ : Env)
           hwf' hop18 hlenA' hlenB' hvalA hvalB hlenTot hneed hna_max hnb_max hok
           (by framecalc using hm2) hQ
       · intro _ hJs
-        c0_let_simp
+        c0_hstraight
         by_cases hgt : (BitVec.ofNat 64 (limbLenNat bVal)).ult
             (BitVec.ofNat 64 (limbLenNat aVal)) = true
         · apply l2c_wp_jnz_true Γ hgt

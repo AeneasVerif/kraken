@@ -14,8 +14,6 @@ import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WorkState
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.C0Rules
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.CheckSound
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WsAccessors
-import LeanQbe.T.Logic.C0HeadStep
-meta import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -23,6 +21,10 @@ meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.ProofKit
 meta import LeanQbe.T.Logic.ProofKit
 import Kraken.Separation
+import LeanQbe.T.Logic.FrameCalc.HeadRules
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 
 /-!
 # WP Soundness Proof for `lrat_check_bytes` (`LratBytes.Proofs.Prog.lrat_check_bytes`)
@@ -38,9 +40,14 @@ open Kraken.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.ProofKit
-open LeanQbe.T.C0HeadStep
+open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.LratBytes
+
+@[local framecalc norm] private theorem fc_word8Array_eq_array64
+    (a : BitVec 64) (xs : List (BitVec 64)) :
+    word8Array a xs = array64 a xs :=
+  (array64_eq_word8Array a xs).symm
 
 @[local c0_store] private theorem c0_store_byte1Array_off {a off : BitVec 64} (v : BitVec 8)
     {vs : List (BitVec 64)} {F : Mem 64 → Prop} {m : Mem 64}
@@ -240,6 +247,10 @@ public theorem lrat_check_bytes_wp (Γ : Env)
         (sep_l_push2 (sep_mono (fun _ h => by
           simpa [hdrInit] using word8Array_to_region (by simp [hdrInit]) h) hm1_focus))
       dsimp only [hdrInit] at hm1_focus
+      refine FC.Head.head_wp_load rfl (c0_load_word8Array_zero hm1_focus (by simp)) ?_
+      c0_hstraight
+      refine FC.Head.head_wp_load rfl
+        (c0_load_word8Array_off hm1_focus (off := 8) (by decide) (by simp)) ?_
       c0_hstraight
       simp only [List.getElem_cons_zero, List.getElem_cons_succ, BitVec.reduceToNat, Nat.reduceDiv]
       have hmv_lt : mv < 2 ^ 28 := hmv; have hnc_lt : nc < 2 ^ 28 := hnc
@@ -337,64 +348,88 @@ public theorem lrat_check_bytes_wp (Γ : Env)
               refine wp_join0 (fun m_zcb => (word8Array work_ptr hdrInit ⋆ TailZ) m_zcb) ?_ ?_
               · intro _ m_zcb hm_s0
                 dsimp only [hdrInit] at hm_s0
-                c0_hsteps_nogrp
-                simp only [List.set_cons_zero, List.set_cons_succ, BitVec.reduceToNat,
-                  Nat.reduceDiv] at hm
-                let RBody := RTail ⋆ Eq (prfBytes.At prf_ptr) ⋆ R_mem
-                have hm_ws0 : (Eq (cnfBytes.At cnf_ptr) ⋆
-                    WorkState c 0 c.poolInts cur0
-                      (List.replicate c.cap 0) (List.replicate c.cap none) emp ⋆
-                    RBody) m := by
-                  have hm_tmp : (word8Array c.hdr (c.hdrWords c.pbase cur0) ⋆ TailZ) m := hm
-                  dsimp only [TailZ, Rest0, wsMid, RRest] at hm_tmp
-                  rw [← assignBytes_empty c.mv, show c.pbase = c.pbase + BitVec.ofNat 64 (4 * 0)
-                    from (BitVec.add_zero c.pbase).symm] at hm_tmp
-                  exact sep_l_push2 (workState_sep.mpr ⟨Nat.zero_add _, tableRel_init c.mv c.cap,
-                    fun _ hf => by simpa [region_zero] using hf,
-                    by clear hnot_lt_fixed hnot_cap_le_nc hbody_drop hbody_le
-                       dsimp only [RBody]; framecalc using hm_tmp⟩)
-                refine wp_call_ret1 _ _ _ (hParseBody _ _ _ _ ⟨c, cnf_ptr, cnfBytes, idx0, RBody,
-                    rfl, hcnf_fit, by dsimp [idx0]; omega, hm_ws0, fun r m_b hr => hr⟩) ?_
-                rintro bok m_b hbody_res; c0_hstraight
-                cases hbody_eq : parseBodyPure c.mv c.nc c.poolInts [] (cnfBytes.drop idx0) with
-                | none =>
-                  rw [hbody_eq] at hbody_res; obtain ⟨rfl, hm_b_reg⟩ := hbody_res
-                  c0_hstep; c0_hstraight
-                  have hbody_eq' : parseBodyPure mv nc pool_ints [] bodyRest = none :=
-                    by dsimp only [c, idx0] at hbody_eq; rwa [← hbody_drop] at hbody_eq
-                  refine hQ 0 m_b ?_ (collapse_work c.activeBytes hc_act_le hwork_fit hm_b_reg)
-                  rw [runLratCheckBytes_of_header hnot_lt128 hhdr_eq]; dsimp only
-                  dsimp only [pool_ints, pool_rem, cb_bytes, cap, c_half, want, p_cap, rem,
-                    fixed, v_bytes, t_bytes, t_raw] at hnot_lt_fixed hnot_cap_le_nc hbody_eq'
-                  simp only [hnot_lt_fixed, hnot_cap_le_nc, hbody_eq', ↓reduceIte]; rfl
-                | some val_b =>
-                  rcases val_b with ⟨clauses, poolRem'⟩
-                  rw [hbody_eq] at hbody_res; obtain ⟨rfl, _, _, ptrs, PoolUsed, hm_b⟩ := hbody_res
-                  c0_hstep; c0_hstraight
-                  obtain ⟨hok72, hm_b2⟩ := c0_store_ws_72 (cur' := prf_ptr) (sep_l_pull2 hm_b)
-                  refine ⟨hok72, ?_⟩
-                  let RPrf := RTail ⋆ Eq (cnfBytes.At cnf_ptr) ⋆ R_mem
-                  have hm_prf_ws : (Eq (prfBytes.At prf_ptr) ⋆
-                      WorkState c (c.poolInts - poolRem') poolRem' prf_ptr
-                        ptrs (initClauseTable c.cap clauses) PoolUsed ⋆ RPrf)
-                      (storeMem m_b i64 (c.hdr + 72) prf_ptr) := by
-                    dsimp only [RBody, RPrf] at hm_b2 ⊢; framecalc using hm_b2
-                  refine wp_call_ret1 _ _ (fun r m_fin =>
-                      r = (if checkPrfPure c.mv c.nc poolRem'
-                        (initClauseTable c.cap clauses) prfBytes = true then 1 else 0) ∧
-                      (Eq (prfBytes.At prf_ptr) ⋆ region c.hdr c.activeBytes ⋆ RPrf) m_fin)
-                    (hCheckPrf _ _ _ _ ⟨c, prf_ptr, prfBytes, c.poolInts - poolRem', poolRem',
-                      ptrs, initClauseTable c.cap clauses, PoolUsed, RPrf, rfl, hprf_fit,
-                      hm_prf_ws, fun r m_fin hr hm_fin => ⟨hr, hm_fin⟩⟩) ?_
-                  rintro pok m_fin ⟨hpok, hm_fin⟩; c0_hstraight
-                  have hbody_eq' : parseBodyPure mv nc pool_ints [] bodyRest =
-                      some (clauses, poolRem') := by
-                    dsimp only [c, idx0] at hbody_eq; rwa [← hbody_drop] at hbody_eq
-                  refine hQ pok m_fin ?_ (collapse_swap c.activeBytes hc_act_le hwork_fit hm_fin)
-                  rw [hpok, runLratCheckBytes_of_header hnot_lt128 hhdr_eq]; dsimp only
-                  dsimp only [c, pool_ints, pool_rem, cb_bytes, cap, c_half, want, p_cap, rem,
-                    fixed, v_bytes, t_bytes, t_raw] at hnot_lt_fixed hnot_cap_le_nc hbody_eq' ⊢
-                  simp only [hnot_lt_fixed, hnot_cap_le_nc, hbody_eq', ↓reduceIte]
+                sym =>
+                  fsteps_nogrp
+                  ftactic =>
+                    rename_i m_hdr hm_hdr
+                    let RBody := RTail ⋆ Eq (prfBytes.At prf_ptr) ⋆ R_mem
+                    have hm_ws0 : (Eq (cnfBytes.At cnf_ptr) ⋆
+                        WorkState c 0 c.poolInts cur0
+                          (List.replicate c.cap 0) (List.replicate c.cap none) emp ⋆
+                        RBody) m_hdr := by
+                      have hhdr_list : c.hdrWords c.pbase cur0 =
+                          [BitVec.ofNat 64 mv, BitVec.ofNat 64 nc, BitVec.ofNat 64 cap,
+                            work_ptr + 80#64, work_ptr + 80#64 + BitVec.ofNat 64 v_bytes,
+                            work_ptr + 80#64 + BitVec.ofNat 64 v_bytes + BitVec.ofNat 64 t_raw,
+                            work_ptr + 80#64 + BitVec.ofNat 64 v_bytes + BitVec.ofNat 64 t_bytes,
+                            work_ptr + 80#64 + BitVec.ofNat 64 v_bytes + BitVec.ofNat 64 t_bytes +
+                              BitVec.ofNat 64 cb_bytes + BitVec.ofNat 64 (4 * pool_ints),
+                            work_ptr + 80#64 + BitVec.ofNat 64 v_bytes + BitVec.ofNat 64 t_bytes +
+                              BitVec.ofNat 64 cb_bytes,
+                            cur0] := by
+                        dsimp only [WorkCfg.hdrWords, WorkCfg.vb, WorkCfg.tb, WorkCfg.tlim,
+                          WorkCfg.cb, WorkCfg.pbase, WorkCfg.plim, WorkCfg.vBytes, WorkCfg.tBytes,
+                          WorkCfg.tRaw, c, v_bytes, t_bytes, t_raw, cb_bytes, pool_ints]
+                        simp only [List.cons.injEq, and_true, true_and]
+                        repeat (first | apply And.intro | exact True.intro | bv_omega)
+                      have hm_tmp : (word8Array c.hdr (c.hdrWords c.pbase cur0) ⋆ TailZ) m_hdr := by
+                        rw [hhdr_list]; exact hm_hdr
+                      dsimp only [TailZ, Rest0, wsMid, RRest] at hm_tmp
+                      rw [← assignBytes_empty c.mv,
+                        show c.pbase = c.pbase + BitVec.ofNat 64 (4 * 0)
+                          from (BitVec.add_zero c.pbase).symm] at hm_tmp
+                      exact sep_l_push2 (workState_sep.mpr
+                        ⟨Nat.zero_add _, tableRel_init c.mv c.cap,
+                          fun _ hf => by simpa [region_zero] using hf,
+                          by clear hnot_lt_fixed hnot_cap_le_nc hbody_drop hbody_le
+                             dsimp only [RBody]; framecalc using hm_tmp⟩)
+                    refine wp_call_ret1 _ _ _ (hParseBody _ _ _ _ ⟨c, cnf_ptr, cnfBytes,
+                        idx0, RBody, rfl, hcnf_fit, by dsimp [idx0]; omega, hm_ws0,
+                        fun r m_b hr => hr⟩) ?_
+                    rintro bok m_b hbody_res; c0_hstraight
+                    cases hbody_eq : parseBodyPure c.mv c.nc c.poolInts []
+                        (cnfBytes.drop idx0) with
+                    | none =>
+                      rw [hbody_eq] at hbody_res; obtain ⟨rfl, hm_b_reg⟩ := hbody_res
+                      c0_hstep; c0_hstraight
+                      have hbody_eq' : parseBodyPure mv nc pool_ints [] bodyRest = none := by
+                        dsimp only [c, idx0] at hbody_eq; rwa [← hbody_drop] at hbody_eq
+                      refine hQ 0 m_b ?_
+                        (collapse_work c.activeBytes hc_act_le hwork_fit hm_b_reg)
+                      rw [runLratCheckBytes_of_header hnot_lt128 hhdr_eq]; dsimp only
+                      dsimp only [pool_ints, pool_rem, cb_bytes, cap, c_half, want, p_cap, rem,
+                        fixed, v_bytes, t_bytes, t_raw] at hnot_lt_fixed hnot_cap_le_nc hbody_eq'
+                      simp only [hnot_lt_fixed, hnot_cap_le_nc, hbody_eq', ↓reduceIte]; rfl
+                    | some val_b =>
+                      rcases val_b with ⟨clauses, poolRem'⟩
+                      rw [hbody_eq] at hbody_res
+                      obtain ⟨rfl, _, _, ptrs, PoolUsed, hm_b⟩ := hbody_res
+                      c0_hstep; c0_hstraight
+                      obtain ⟨hok72, hm_b2⟩ := c0_store_ws_72 (cur' := prf_ptr) (sep_l_pull2 hm_b)
+                      refine ⟨hok72, ?_⟩
+                      let RPrf := RTail ⋆ Eq (cnfBytes.At cnf_ptr) ⋆ R_mem
+                      have hm_prf_ws : (Eq (prfBytes.At prf_ptr) ⋆
+                          WorkState c (c.poolInts - poolRem') poolRem' prf_ptr
+                            ptrs (initClauseTable c.cap clauses) PoolUsed ⋆ RPrf)
+                          (storeMem m_b i64 (c.hdr + 72) prf_ptr) := by
+                        dsimp only [RBody, RPrf] at hm_b2 ⊢; framecalc using hm_b2
+                      refine wp_call_ret1 _ _ (fun r m_fin =>
+                          r = (if checkPrfPure c.mv c.nc poolRem'
+                            (initClauseTable c.cap clauses) prfBytes = true then 1 else 0) ∧
+                          (Eq (prfBytes.At prf_ptr) ⋆ region c.hdr c.activeBytes ⋆ RPrf) m_fin)
+                        (hCheckPrf _ _ _ _ ⟨c, prf_ptr, prfBytes, c.poolInts - poolRem', poolRem',
+                          ptrs, initClauseTable c.cap clauses, PoolUsed, RPrf, rfl, hprf_fit,
+                          hm_prf_ws, fun r m_fin hr hm_fin => ⟨hr, hm_fin⟩⟩) ?_
+                      rintro pok m_fin ⟨hpok, hm_fin⟩; c0_hstraight
+                      have hbody_eq' : parseBodyPure mv nc pool_ints [] bodyRest =
+                          some (clauses, poolRem') := by
+                        dsimp only [c, idx0] at hbody_eq; rwa [← hbody_drop] at hbody_eq
+                      refine hQ pok m_fin ?_
+                        (collapse_swap c.activeBytes hc_act_le hwork_fit hm_fin)
+                      rw [hpok, runLratCheckBytes_of_header hnot_lt128 hhdr_eq]; dsimp only
+                      dsimp only [c, pool_ints, pool_rem, cb_bytes, cap, c_half, want, p_cap, rem,
+                        fixed, v_bytes, t_bytes, t_raw] at hnot_lt_fixed hnot_cap_le_nc hbody_eq' ⊢
+                      simp only [hnot_lt_fixed, hnot_cap_le_nc, hbody_eq', ↓reduceIte]
               · intro Jzcb_done hJzcb_done
                 refine wp_while_state1 (fun j => BitVec.ofNat 64 j) (fun j => c.cap - j)
                   (fun j m => j ≤ c.cap ∧
@@ -406,7 +441,8 @@ public theorem lrat_check_bytes_wp (Γ : Env)
                     · have hj_lt : j < c.cap := by c0_bv_omega
                       obtain ⟨hok_j, hm_j''⟩ := store_word8Array (i := j) 0
                         (by simp [hcs0]; omega) (hm_j : (word8Array c.cb _ ⋆ RestZcb) m)
-                      rw [replicate_zero_set (hcs0 ▸ hj_lt)] at hm_j''; c0_hstep; c0_hstep
+                      rw [replicate_zero_set (hcs0 ▸ hj_lt)] at hm_j''
+                      c0_hstraight; rw [wp_store]
                       rw [show work_ptr + (80 : BitVec 64) + BitVec.ofNat 64 v_bytes +
                             BitVec.ofNat 64 t_bytes = c.cb from rfl,
                         show c.cb + BitVec.ofNat 64 j <<< (OfNat.ofNat 3 : Nat) =
@@ -436,7 +472,8 @@ public theorem lrat_check_bytes_wp (Γ : Env)
                       (by simp [hvs0]; omega) hm_i
                     rw [show (0#8).setWidth 64 = (0 : BitVec 64) from rfl,
                       replicate_zero_set (hvs0 ▸ (by omega : i < c.mv + 1))] at hm_i'
-                    c0_hstep; rw [show work_ptr + (80 : BitVec 64) = c.vb from rfl]
+                    c0_hstraight; rw [wp_store]
+                    rw [show work_ptr + (80 : BitVec 64) = c.vb from rfl]
                     refine ⟨hok_i, ?_⟩; c0_hstraight; dsimp only
                     rw [show BitVec.ofNat 64 i + (1 : BitVec 64) = BitVec.ofNat 64 (i + 1) from
                       bv_add_ofNat i 1]

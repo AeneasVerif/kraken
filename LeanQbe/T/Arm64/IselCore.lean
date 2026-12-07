@@ -164,8 +164,97 @@ def armIsValidLogicalImm (w : RegWidth) (v : BitVec 64) : Bool :=
       let pat := vNat &&& ((1 <<< E) - 1)
       vNat == armRepeatElement pat wBits E && armIsRotatedRunOfOnesAux pat E E
 
-/-- Materialize 64-bit constant `c` into `x_d` via `MOVZ`, `MOVN`, 1-insn logical `ORR`,
-2-insn `MOVZ+MOVK` / `MOVN+MOVK`, or literal-pool `LDR` fallback (`3..4` non-trivial chunks). -/
+/-- `ORR x_d, xzr, #c` (`Instr`, for valid 64-bit ARMv8-A logical bitmask `c`). -/
+abbrev armOrrImm64I (d : XReg) (c : BitVec 64) : Instr :=
+  armIselInsI (.ORR_i (.low (.reg d) .W64) (xzr .W64) (.int64 (Int64.ofBitVec c)))
+
+/-- Replace the 16-bit lane at `sh` in `c` with `repl`. -/
+def armSetChunk16 (c : BitVec 64) (sh : MovShift .W64) (repl : Nat) : BitVec 64 :=
+  (c &&& ~~~(0xFFFF#64 <<< sh.toNat)) ||| (BitVec.ofNat 64 repl <<< sh.toNat)
+
+/-- Test whether `ORR x_d, xzr, #base; MOVK x_d, #k, sh` materializes `c` cleanly. -/
+def armTryOrrMovk1? (d : XReg) (c base : BitVec 64) (sh : MovShift .W64) :
+    Option (List Instr) :=
+  let k := (c.toNat >>> sh.toNat) &&& 0xFFFF
+  if armIsValidLogicalImm .W64 base &&
+      (((base &&& ~~~(0xFFFF#64 <<< sh.toNat)) ||| (BitVec.ofNat 64 k <<< sh.toNat)) == c) then
+    some [armOrrImm64I d base, armMovkI d k sh]
+  else none
+
+/-- Find a 2-instruction `ORR_i + MOVK` sequence for `c` (complete across `E ∈ {2..64}`).
+Pre-filters by opposite-lane equality (`E ≤ 32`) and presence of a `0`/`0xFFFF` lane (`E = 64`)
+so non-bitmask 4-chunk constants reject in `O(1)` without calling `armIsValidLogicalImm`. -/
+def armMovImmOrrMovk1? (d : XReg) (c : BitVec 64) : Option (List Instr) :=
+  let n := c.toNat
+  let c0 := n &&& 0xFFFF
+  let c1 := (n >>> 16) &&& 0xFFFF
+  let c2 := (n >>> 32) &&& 0xFFFF
+  let c3 := (n >>> 48) &&& 0xFFFF
+  let hasZOrF (a b e : Nat) : Bool :=
+    a == 0 || a == 0xFFFF || b == 0 || b == 0xFFFF || e == 0 || e == 0xFFFF
+  let tryLane (sh : MovShift .W64) (opp : Nat) (pairEq zf : Bool) : Option (List Instr) :=
+    (if pairEq then armTryOrrMovk1? d c (armSetChunk16 c sh opp) sh else none) <|>
+    (if zf then
+      armTryOrrMovk1? d c (armSetChunk16 c sh 0) sh <|>
+      armTryOrrMovk1? d c (armSetChunk16 c sh 0xFFFF) sh
+     else none)
+  tryLane .LSL0 c2 (c1 == c3) (hasZOrF c1 c2 c3) <|>
+  tryLane .LSL16 c3 (c0 == c2) (hasZOrF c0 c2 c3) <|>
+  tryLane .LSL32 c0 (c1 == c3) (hasZOrF c0 c1 c3) <|>
+  tryLane .LSL48 c1 (c0 == c2) (hasZOrF c0 c1 c2)
+
+/-- 3-chunk 64-bit constant materialization (`MOVZ+MOVK+MOVK` or `MOVN+MOVK+MOVK`),
+avoiding literal-pool `LDR` when `c` or `~~~c` has 3 non-zero 16-bit chunks. -/
+def armMovImm3Chunk? (d : XReg) (c : BitVec 64) : Option (List Instr) :=
+  match armNonZeroChunks c with
+  | [(k1, sh1), (k2, sh2), (k3, sh3)] =>
+    some [armMovzI d k1 sh1, armMovkI d k2 sh2, armMovkI d k3 sh3]
+  | _ => match armNonZeroChunks (~~~c) with
+    | [(k1, sh1), (k2, sh2), (k3, sh3)] =>
+      some [armMovnI d k1 sh1, armMovkI d (k2 ^^^ 0xFFFF) sh2, armMovkI d (k3 ^^^ 0xFFFF) sh3]
+    | _ => none
+
+/-- Test whether `ORR x_d, xzr, #base; MOVK #k1, sh1; MOVK #k2, sh2` materializes `c`. -/
+def armTryOrrMovk2? (d : XReg) (c base : BitVec 64) (sh1 sh2 : MovShift .W64) :
+    Option (List Instr) :=
+  let k1 := (c.toNat >>> sh1.toNat) &&& 0xFFFF
+  let k2 := (c.toNat >>> sh2.toNat) &&& 0xFFFF
+  let r1 := (base &&& ~~~(0xFFFF#64 <<< sh1.toNat)) ||| (BitVec.ofNat 64 k1 <<< sh1.toNat)
+  let r2 := (r1 &&& ~~~(0xFFFF#64 <<< sh2.toNat)) ||| (BitVec.ofNat 64 k2 <<< sh2.toNat)
+  if armIsValidLogicalImm .W64 base && (r2 == c) then
+    some [armOrrImm64I d base, armMovkI d k1 sh1, armMovkI d k2 sh2]
+  else none
+
+/-- Find a 3-instruction `ORR_i + 2×MOVK` sequence for `c` when two 16-bit chunks share a
+valid repeating 16-bit logical bitmask pattern `p` (e.g., `0x3ff199999999999a`). -/
+def armMovImmOrrMovk2? (d : XReg) (c : BitVec 64) : Option (List Instr) :=
+  let n := c.toNat
+  let c0 := n &&& 0xFFFF
+  let c1 := (n >>> 16) &&& 0xFFFF
+  let c2 := (n >>> 32) &&& 0xFFFF
+  let c3 := (n >>> 48) &&& 0xFFFF
+  let rep16 (p : Nat) : BitVec 64 := BitVec.ofNat 64 (p * 0x0001000100010001)
+  (if c1 == c2 then armTryOrrMovk2? d c (rep16 c1) .LSL0 .LSL48 else none) <|>
+  (if c0 == c1 then armTryOrrMovk2? d c (rep16 c0) .LSL32 .LSL48 else none) <|>
+  (if c2 == c3 then armTryOrrMovk2? d c (rep16 c2) .LSL0 .LSL16 else none) <|>
+  (if c0 == c2 then armTryOrrMovk2? d c (rep16 c0) .LSL16 .LSL48 else none) <|>
+  (if c0 == c3 then armTryOrrMovk2? d c (rep16 c0) .LSL16 .LSL32 else none) <|>
+  (if c1 == c3 then armTryOrrMovk2? d c (rep16 c1) .LSL0 .LSL32 else none)
+
+/-- Unconditional 4-instruction `MOVZ + 3×MOVK` 64-bit constant materialization (zero pools). -/
+def armMovImm4I (d : XReg) (c : BitVec 64) : List Instr :=
+  let n := c.toNat
+  [armMovzI d (n &&& 0xFFFF) .LSL0,
+   armMovkI d ((n >>> 16) &&& 0xFFFF) .LSL16,
+   armMovkI d ((n >>> 32) &&& 0xFFFF) .LSL32,
+   armMovkI d ((n >>> 48) &&& 0xFFFF) .LSL48]
+
+/-- Materialize 64-bit constant `c` into `x_d` strictly inline (`1..4` pure ALU instructions,
+zero literal-pool `LDR`, keeping every emitted function relocatable by `BlockLayout`):
+1 insn: `MOVZ`/`MOVN` (0, -1, 1-chunk), or `ORR_i` (bitmask);
+2 insns: `MOVZ+MOVK`, `MOVN+MOVK`, or `ORR_i+MOVK` (bitmask ± 1 chunk);
+3 insns: `MOVZ+2×MOVK`, `MOVN+2×MOVK`, or `ORR_i+2×MOVK` (repeating-chunk bitmask ± 2 chunks);
+4 insns: `MOVZ+3×MOVK`. -/
 def armMovImmI (d : XReg) (c : BitVec 64) : List Instr :=
   if c == 0#64 then [armMovzI d 0 .LSL0]
   else if c == ~~~0#64 then [armMovnI d 0 .LSL0]
@@ -175,26 +264,19 @@ def armMovImmI (d : XReg) (c : BitVec 64) : List Instr :=
       | [(k, sh)] => [armMovnI d k sh]
       | _ =>
         if armIsValidLogicalImm .W64 c then
-          [armIselInsI
-            (.ORR_i (.low (.reg d) .W64) (xzr .W64) (.int64 (Int64.ofBitVec c)))]
+          [armOrrImm64I d c]
         else match armNonZeroChunks c with
           | [(k1, sh1), (k2, sh2)] => [armMovzI d k1 sh1, armMovkI d k2 sh2]
           | _ => match armNonZeroChunks (~~~c) with
             | [(k1, sh1), (k2, sh2)] =>
               [armMovnI d k1 sh1, armMovkI d (k2 ^^^ 0xFFFF) sh2]
-            | _ => [armIselLdrPoolBvI d c]
-
-/-- 3-chunk 64-bit constant materialization (`MOVZ+MOVK+MOVK` or `MOVN+MOVK+MOVK`),
-avoiding literal-pool `LDR` when `c` or `~~~c` has 3 non-zero 16-bit chunks.
-Staged for 2-line wiring into `armMovImmI` once `A1-FRAME` releases `IselPairLemmas{3,5}`. -/
-def armMovImm3Chunk? (d : XReg) (c : BitVec 64) : Option (List Instr) :=
-  match armNonZeroChunks c with
-  | [(k1, sh1), (k2, sh2), (k3, sh3)] =>
-    some [armMovzI d k1 sh1, armMovkI d k2 sh2, armMovkI d k3 sh3]
-  | _ => match armNonZeroChunks (~~~c) with
-    | [(k1, sh1), (k2, sh2), (k3, sh3)] =>
-      some [armMovnI d k1 sh1, armMovkI d (k2 ^^^ 0xFFFF) sh2, armMovkI d (k3 ^^^ 0xFFFF) sh3]
-    | _ => none
+            | _ => match armMovImmOrrMovk1? d c with
+              | some is => is
+              | none => match armMovImm3Chunk? d c with
+                | some is => is
+                | none => match armMovImmOrrMovk2? d c with
+                  | some is => is
+                  | none => armMovImm4I d c
 
 /-- Extended 64-bit constant materialization (`armMovImmI` + 3-chunk `MOVZ/MOVN+MOVK+MOVK`),
 falling back to literal-pool `LDR` only for 4-chunk non-bitmask constants. -/
@@ -1776,7 +1858,8 @@ def armPreferRegImm : {sig rs : List Ty} → OpCode sig rs → Nat → BitVec 64
     cw != 0#n && cw != 1#n && cw != ~~~0#n
   | _, _, .mul (.bits _), n, c64 =>
     let cw : BitVec n := c64.setWidth n
-    cw != 0#n && cw != ~~~0#n && (armPow2Shift? cw).isNone && (armPow2Plus1Shift? cw).isNone
+    cw != 0#n && cw != ~~~0#n && (armPow2Shift? cw).isNone && (armPow2Plus1Shift? cw).isNone &&
+      (armMulShiftAdd? cw).isNone
   | _, _, _, _, _ => false
 
 /-- Prefer live GPR over materializing non-zero immediate in `.X17` for stores (`OPT-7c`). -/

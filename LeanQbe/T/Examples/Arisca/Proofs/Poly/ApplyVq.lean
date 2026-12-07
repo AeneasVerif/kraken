@@ -10,7 +10,8 @@ import LeanQbe.T.Examples.Arisca.Proofs.Lib.Poly
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
@@ -32,7 +33,6 @@ open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Arisca.Spec
@@ -317,7 +317,7 @@ public theorem apply_vq_loop_wp (Γ : T.Env)
     ?_ ?_
   · rintro J rem ⟨r, q, ⟨⟩⟩ mL hrec ⟨vqOffL, vqL, vqSkipL, hl1, hl2, hl3, hr_le, hrem, hq_cap,
         hPre, hmL⟩
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     · have hr_lt : r.toNat < s.cur_nr.toNat := hc
       have hrm_lt : r.toNat < curRm.length := by omega
       have hr_sw : (BitVec.setWidth 64 r : BitVec 64).toNat = r.toNat := by
@@ -347,7 +347,7 @@ public theorem apply_vq_loop_wp (Γ : T.Env)
             array (t := i8) s.vq_skip vqSkipL ⋆ Rtq) mS)
         ?_ ?_
       · rintro Js ⟨sk, ⟨⟩⟩ mS ⟨hsk_cases, hsk_van, hmS⟩
-        c0_hsteps_nogrp
+        ar_hsteps_nogrp
         have hr_skip : r.toNat < vqSkipL.length := by omega
         let vqSkipL' := vqSkipL.set r.toNat (sk.setWidth 8)
         have hl3' : vqSkipL'.length = vqSkip.length := by simp [vqSkipL', hl3]
@@ -373,7 +373,7 @@ public theorem apply_vq_loop_wp (Γ : T.Env)
                 array (t := i8) s.vq_skip vqSkipL' ⋆ Rtq) mN)
           ?_ ?_
         · rintro Jn ⟨qNext, ⟨⟩⟩ mN ⟨vqN, hvqN_len, hq_qn, hqn_cap, hvq_pre, hvq_new, hmN⟩
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           have hrp1 : (r + 1#32).toNat = r.toNat + 1 := by
             rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
               Nat.mod_eq_of_lt (by omega : r.toNat + 1 < 2 ^ 32)]
@@ -384,7 +384,7 @@ public theorem apply_vq_loop_wp (Γ : T.Env)
           exact vqRowPreOk_step hmr_eq hr_vqoff hr_skip hq_qn hq32_eq hsk_cases hsk_van
             hvq_pre hvq_new hPre
         · intro Jn hJn
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           · have hsk0 : sk = 0#32 := by
               rcases hsk_cases with rfl | rfl
               · exact absurd hc (by decide)
@@ -408,7 +408,7 @@ public theorem apply_vq_loop_wp (Γ : T.Env)
             refine wp_load_arr32_0 (base := s.cur_rp) (xs := curRp) (off := mrOff.toNat)
               ?_ hmr_sl.1 hm_mlen ?_
             · simp only [Arg.val]; exact congrArg (· + 0#64 * 4#64) ha_mr
-            c0_hsteps_nogrp
+            ar_hsteps_nogrp
             let mlen := curRp[mrOff.toNat]'hmr_sl.1
             have hmlen_eq : mlen.toNat = (curRp.getD mrOff.toNat 0#32).toNat := by
               dsimp only [mlen]
@@ -424,7 +424,7 @@ public theorem apply_vq_loop_wp (Γ : T.Env)
               ?_ ?_
             · rintro Ji remI ⟨qk, k, ⟨⟩⟩ mI hrecI ⟨hk_ge1, hk_le1, hremI, vqI, hvqI_len,
                   hq_qk, hqk_cap, hvqI_pre, hvqI_new, hmI⟩
-              c0_hsteps_nogrp
+              ar_hsteps_nogrp
               · have hk_le : k.toNat ≤ mlen.toNat := by c0_bv_omega
                 clear hc
                 have hxk_lt : mrOff.toNat + k.toNat < curRp.length := by omega
@@ -437,7 +437,7 @@ public theorem apply_vq_loop_wp (Γ : T.Env)
                 refine wp_load_arr32_idx (base := s.cur_rp) (off := mrOff.toNat) (xs := curRp)
                   (i := k) ?_ hxk_lt hm_xk ?_
                 · simp only [Arg.val]; exact congrArg (· + BitVec.setWidth 64 k * 4#64) ha_mr
-                c0_hsteps_nogrp
+                ar_hsteps_nogrp
                 let x := curRp[mrOff.toNat + k.toNat]'hxk_lt
                 have hx_mem : x.toNat ∈ symListAt curRp mrOff.toNat := by
                   rw [mem_symListAt_iff]
@@ -446,57 +446,57 @@ public theorem apply_vq_loop_wp (Γ : T.Env)
                   rw [getD_eq_getElem curRp 0#32 hxk_lt]
                 refine wp_join_group (fun ⟨qk', ⟨⟩⟩ mI' => KInv qk' mI') ?_ ?_
                 · rintro Jk' ⟨qk', ⟨⟩⟩ mI' hK
-                  c0_hsteps_nogrp
+                  ar_hsteps_nogrp
                   have hkp1 : (k + 1#32).toNat = k.toNat + 1 := by
                     rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
                       Nat.mod_eq_of_lt (by omega : k.toNat + 1 < 2 ^ 32)]
                   exact hrecI (mlen.toNat + 1 - (k + 1#32).toNat) (qk', k + 1#32, ⟨⟩) mI'
                     (by omega) ⟨by rw [hkp1]; omega, by rw [hkp1]; omega, rfl, hK⟩
                 · intro Jk' hJk'
-                  c0_hsplit_nobound
+                  ar_hsplit_nobound
                   · have hx0 : (x &&& 1#32) = 0#32 := by c0_bv_omega
                     have hx_even : x.toNat % 2 = 0 := by
                       have h := congrArg BitVec.toNat hx0
                       rw [BitVec.toNat_and] at h
                       simpa [Nat.and_one_is_mod] using h
-                    clear hc; c0_hsteps_nogrp
+                    clear hc; ar_hsteps_nogrp
                     refine wp_join_group (fun ⟨qk', ⟨⟩⟩ mI' => KInv qk' mI') ?_ ?_
-                    · rintro Jv ⟨qk', ⟨⟩⟩ mI' hK; c0_hsteps_nogrp; exact hJk' (qk', ⟨⟩) mI' hK
+                    · rintro Jv ⟨qk', ⟨⟩⟩ mI' hK; ar_hsteps_nogrp; exact hJk' (qk', ⟨⟩) mI' hK
                     · intro Jv hJv
-                      c0_hstep_np; c0_hstep_np; c0_hstep_np
-                      refine head_wp_jnz rfl (fun hc => ?_) (fun hc => ?_)
+                      ar_hstep_np; ar_hstep_np; ar_hstep_np
+                      refine FC.Head.head_wp_jnz rfl (fun hc => ?_) (fun hc => ?_)
                       · have hv_lt : (x >>> 1#32).toNat < s.n_nets.toNat := of_decide_eq_true hc
                         clear hc
                         have hv_eq : (x >>> 1#32).toNat = x.toNat / 2 := by
                           change (x >>> 1).toNat = x.toNat / 2
                           rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
                         have hv_arr : (x >>> 1#32).toNat < partnerArr.length := by omega
-                        c0_hsteps_nogrp_nobound
+                        ar_hsteps_nogrp_nobound
                         let pBv := partnerArr[(x >>> 1#32).toNat]'hv_arr
                         have hp_eq : pBv = partnerArr.getD (x.toNat / 2) 0#32 := by
                           dsimp only [pBv]
                           rw [← hv_eq, getD_eq_getElem partnerArr 0#32 hv_arr]
                         refine wp_join_group (fun ⟨qk', ⟨⟩⟩ mI' => KInv qk' mI') ?_ ?_
-                        · rintro Jp ⟨qk', ⟨⟩⟩ mI' hK; c0_hstep_np; exact hJv (qk', ⟨⟩) mI' hK
+                        · rintro Jp ⟨qk', ⟨⟩⟩ mI' hK; ar_hstep_np; exact hJv (qk', ⟨⟩) mI' hK
                         · intro Jp hJp
-                          c0_hstep_np
-                          refine head_wp_jnz rfl (fun hc => ?_) (fun hc => ?_)
+                          ar_hstep_np
+                          refine FC.Head.head_wp_jnz rfl (fun hc => ?_) (fun hc => ?_)
                           · have hp_ne : pBv ≠ cNone32 := by
                               dsimp only [Arg.val] at hc; exact bne_iff_ne.mp hc
-                            clear hc; c0_hstep_np; c0_hstep_np
-                            refine head_wp_jnz rfl (fun hc => ?_) (fun hc => ?_)
+                            clear hc; ar_hstep_np; ar_hstep_np
+                            refine FC.Head.head_wp_jnz rfl (fun hc => ?_) (fun hc => ?_)
                             · have hp_sym : 2#32 * pBv ≠ sym := by
                                 dsimp only [Arg.val] at hc; exact bne_iff_ne.mp hc
-                              clear hc; c0_hstep_np; c0_hstep_np; c0_hstep_np
-                              refine head_wp_jnz rfl (fun hc => ?_) (fun hc => ?_)
-                              · c0_hstep_np
+                              clear hc; ar_hstep_np; ar_hstep_np; ar_hstep_np
+                              refine FC.Head.head_wp_jnz rfl (fun hc => ?_) (fun hc => ?_)
+                              · ar_hstep_np
                                 exact hFail vqOffL' vqI vqSkipL' _ hl1' hvqI_len hl3'
                                   (mkFull vqOffL' vqI vqSkipL' _ hl1' hvqI_len hl3' hmI)
                               · have hqk_lt : qk.toNat < s.pcap.toNat := by
                                   have hnot : ¬ s.pcap.toNat ≤ qk.toNat := of_decide_eq_false hc
                                   omega
                                 clear hc
-                                c0_hstep_np; c0_hstep_np; c0_hstep_np; c0_hstep_np; c0_hstep_np
+                                ar_hstep_np; ar_hstep_np; ar_hstep_np; ar_hstep_np; ar_hstep_np
                                 have hqk_vq : qk.toNat < vqI.length := by omega
                                 have hm_vq0 : (array (t := i32) s.vq vqI ⋆
                                     (arCtxMem cx s ⋆ array (t := i32) s.partner partnerArr ⋆
@@ -508,24 +508,24 @@ public theorem apply_vq_loop_wp (Γ : T.Env)
                                 refine wp_store_arr32_abs (base := s.vq) (xs := vqI) (idx := qk)
                                   (val := 2#32 * pBv) (by rfl) (by rfl) hqk_vq hm_vq0
                                   fun mSt hmSt => ?_
-                                c0_hstep_np; c0_hstep_np
+                                ar_hstep_np; ar_hstep_np
                                 exact hJp (qk + 1#64, ⟨⟩) mSt (vq_k_step_inv hNonEmpty hPart hnn32
                                   hvqI_len hqk_vq hqk_lt hq_qk hx_mem hx_even hv_lt hv_eq hp_eq
                                   hp_ne hp_sym hvqI_pre hvqI_new hmSt)
-                            · refine head_wp_jump rfl rfl (hJp (qk, ⟨⟩) mI ⟨vqI, hvqI_len, hq_qk,
-                                hqk_cap, hvqI_pre, hvqI_new, hmI⟩)
-                          · refine head_wp_jump rfl rfl (hJp (qk, ⟨⟩) mI ⟨vqI, hvqI_len, hq_qk,
-                              hqk_cap, hvqI_pre, hvqI_new, hmI⟩)
-                      · refine head_wp_jump rfl rfl (hJv (qk, ⟨⟩) mI ⟨vqI, hvqI_len, hq_qk,
+                            · refine FC.Head.head_wp_jump rfl rfl (hJp (qk, ⟨⟩) mI
+                                ⟨vqI, hvqI_len, hq_qk, hqk_cap, hvqI_pre, hvqI_new, hmI⟩)
+                          · refine FC.Head.head_wp_jump rfl rfl (hJp (qk, ⟨⟩) mI
+                              ⟨vqI, hvqI_len, hq_qk, hqk_cap, hvqI_pre, hvqI_new, hmI⟩)
+                      · refine FC.Head.head_wp_jump rfl rfl (hJv (qk, ⟨⟩) mI ⟨vqI, hvqI_len, hq_qk,
                           hqk_cap, hvqI_pre, hvqI_new, hmI⟩)
-                  · refine head_wp_jump rfl rfl (hJk' (qk, ⟨⟩) mI ⟨vqI, hvqI_len, hq_qk, hqk_cap,
-                      hvqI_pre, hvqI_new, hmI⟩)
+                  · refine FC.Head.head_wp_jump rfl rfl (hJk' (qk, ⟨⟩) mI
+                      ⟨vqI, hvqI_len, hq_qk, hqk_cap, hvqI_pre, hvqI_new, hmI⟩)
               · have hk_gt : mlen.toNat < k.toNat := by dsimp only [mlen]; omega
                 clear hc
                 exact hJn (qk, ⟨⟩) mI ⟨vqI, hvqI_len, hq_qk, hqk_cap, hvqI_pre,
                   fun _ p hp1 hp2 => hvqI_new p hp1 hp2, hmI⟩
             · intro Ji hJi
-              refine head_wp_jump rfl rfl ?_
+              refine FC.Head.head_wp_jump rfl rfl ?_
               have h1_32 : (1#32 : BitVec 32).toNat = 1 := rfl
               exact hJi mlen.toNat (q, 1#32, ⟨⟩) mSk' ⟨le_refl _,
                 (by rw [h1_32]; omega), (by rw [h1_32, Nat.add_sub_cancel]),
@@ -534,11 +534,11 @@ public theorem apply_vq_loop_wp (Γ : T.Env)
               rcases hsk_cases with rfl | rfl
               · rfl
               · exact absurd hc (by decide)
-            clear hc; c0_hsteps_nogrp_nobound
+            clear hc; ar_hsteps_nogrp_nobound
             exact hJn (q, ⟨⟩) mSk' ⟨vqL, hl2, le_refl _, hq_cap, fun _ _ => rfl,
               fun h0 => absurd hsk1 (by rw [h0]; decide), hmSk'⟩
       · intro Js hJs
-        c0_hsteps_nogrp_nobound
+        ar_hsteps_nogrp_nobound
         have hmrPtr : (s.cur_rp + BitVec.setWidth 64 mrOff * 4#64) =
             s.cur_rp + BitVec.ofNat 64 (4 * mrOff.toNat) := by
           apply congrArg (s.cur_rp + ·); apply BitVec.eq_of_toNat_eq
@@ -555,15 +555,15 @@ public theorem apply_vq_loop_wp (Γ : T.Env)
           framecalc using hmO'
         refine wp_call_of_spec _ _ (arMvanish_forall_of_spec Γ hMvan hmrPtr hmr_sl hmr_32
           (by omega) hNonEmpty hPart hm_van fun ok hok => ?_)
-        c0_hsplit_nobound
-        · c0_hsteps_nogrp
+        ar_hsplit_nobound
+        · ar_hsteps_nogrp
           exact hJs (1#32, ⟨⟩) m ⟨Or.inl rfl, fun _ => hok hc, hmO'⟩
-        · c0_hsteps_nogrp
+        · ar_hsteps_nogrp
           exact hJs (0#32, ⟨⟩) m ⟨Or.inr rfl, (fun h => by cases h), hmO'⟩
     · have hr_eq : r.toNat = s.cur_nr.toNat := by
         have hnot : ¬ r.toNat < s.cur_nr.toNat := by c0_bv_omega
         omega
-      clear hc; c0_hsteps_nogrp
+      clear hc; ar_hsteps_nogrp
       have hnr_vqoff : s.cur_nr.toNat < vqOffL.length := by omega
       have hnr_sw : (BitVec.setWidth 64 s.cur_nr : BitVec 64).toNat = s.cur_nr.toNat := by
         rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans s.cur_nr.isLt (by decide))]
@@ -595,7 +595,7 @@ public theorem apply_vq_loop_wp (Γ : T.Env)
         dsimp only [vqOffFin]; rw [hq32_fin]]
       exact vqRowPreOk_to_ok (hr_eq ▸ hPre idx (by omega)) hidx hnr_vqoff (by omega)
   · intro J hJ
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     exact hJ s.cur_nr.toNat (0#32, 0#64, ⟨⟩) m0 ⟨vqOff, vq, vqSkip, rfl, rfl, rfl,
       Nat.zero_le _, by rw [show (0#32 : BitVec 32).toNat = 0 from rfl]; omega,
       Nat.zero_le _, fun _ h => absurd h (Nat.not_lt_zero _), hm0'⟩

@@ -7,9 +7,8 @@ module
 public import LeanQbe.T.Examples.LratBytesProg
 public import LeanQbe.T.Examples.LratBytes.Spec.Prog.Base
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WorkState
-import LeanQbe.T.Logic.C0HeadStep
-meta import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 
 /-!
 # DIMACS Byte-Scanner Specifications & Pure Clause-Fuel Helpers (`LratBytes.Proofs.Lib.DimacsScan`)
@@ -24,7 +23,6 @@ open Std.Tactic.BVDecide.LRAT.Internal
 open Kraken.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
-open LeanQbe.T.C0HeadStep
 
 /-! ## 1. Pure byte-scanner and `parseNat` helper lemmas -/
 

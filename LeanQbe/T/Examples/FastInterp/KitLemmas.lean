@@ -16,7 +16,7 @@ public import Kraken.Separation
 import LeanQbe.T.Det.DetTactics
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.BytesUnaligned
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 
@@ -38,7 +38,6 @@ namespace LeanQbe.T.Examples.FastInterp
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.FastInterp
 open Kraken.Bedrock2.Test
 

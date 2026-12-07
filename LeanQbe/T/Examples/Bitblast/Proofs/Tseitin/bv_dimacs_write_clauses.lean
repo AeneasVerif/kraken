@@ -8,8 +8,8 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_write_lit
 public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_write_clause_end
 import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.Basic
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
-import LeanQbe.T.Logic.C0Step
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0StepRules
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
@@ -31,7 +31,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
 
 open Std Std.Sat LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep LeanQbe.T.ProofKit LeanQbe.T.Examples.LratBytes
+open LeanQbe.T.ProofKit LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Bitblast.Ref LeanQbe.T.Examples.Bitblast.Ref.Tseitin
 open LeanQbe.T.Examples.Bitblast.Spec LeanQbe.T.Examples.Bitblast.Spec.Tseitin
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib LeanQbe.T.Examples.Bitblast.Src
@@ -66,7 +66,7 @@ public theorem wp_writeLitGrow {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
   have hfit_split :
       (encodeDimacsLit (litToDimacs { toBitVec := lit })).length + restLen ≤ 2 ^ 64 := by
     omega
-  rw [region_split hfit_split] at hm; c0_call hWriteLit
+  rw [region_split hfit_split] at hm; c0_hcall hWriteLit
   refine ⟨_, (by change cur.toNat + (encodeDimacsLit _).length < 2 ^ 64; omega),
     (by framecalc using hm), fun m' hm' => ?_⟩
   dsimp only; apply hk m'; rw [hcur] at hm' ⊢; rw [ptr_add_ofNat]
@@ -87,7 +87,7 @@ public theorem wp_writeEndGrow {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
       wp Γ Q X (k (cur + 2#64, ())) m') :
     wp Γ Q X
       (Expr.call (as := [i64]) (bs := [i64]) "bv_write_clause_end" (Arg.var cur, ()) k) m := by
-  rw [region_split (n1 := 2) (n2 := restLen) (by omega)] at hm; c0_call hWriteEnd
+  rw [region_split (n1 := 2) (n2 := restLen) (by omega)] at hm; c0_hcall hWriteEnd
   refine ⟨_, (by omega), (by framecalc using hm), fun m' hm' => ?_⟩
   dsimp only; apply hk m'; rw [hcur] at hm' ⊢; framecalc using hm'
 

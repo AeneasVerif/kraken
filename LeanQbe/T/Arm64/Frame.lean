@@ -269,6 +269,63 @@ post-indexed `ldp` / odd-`x30` pairing and deallocates stack (`maskNone` flags).
 def armLeaveFn (nslots : Nat) (saved : List Reg) : List Directive × FlagMask :=
   (emitClean (armLeaveFnIns nslots saved), maskNone)
 
+/-- Base 8-byte slot index of local spill slot `0` under CSR-bottom AAPCS64 layout (`saved ++ [x30]`
+at `[sp, #0 .. #8*(savedLen + 1))`, local slots at `[sp, #8*(savedLen + 1)..]`). -/
+abbrev armFusedSlotBase (savedLen : Nat) : Nat :=
+  savedLen + 1
+
+/-- Internal instruction stream for `armSlotStAt` (local slot `i` above `savedLen` CSRs + `x30`). -/
+def armSlotStAtIns (savedLen i : Nat) (r : Reg) : List Instr :=
+  armSlotStIns (armFusedSlotBase savedLen + i) r
+
+/-- Store 64-bit register `r` to local stack slot `i` above `savedLen` saved CSRs + `x30`. -/
+def armSlotStAt (savedLen i : Nat) (r : Reg) : List Directive :=
+  emitClean (armSlotStAtIns savedLen i r)
+
+/-- Internal instruction stream for `armSlotLdAt` (local slot `i` above `savedLen` CSRs + `x30`). -/
+def armSlotLdAtIns (savedLen : Nat) (rd : Reg) (i : Nat) : List Instr :=
+  armSlotLdIns rd (armFusedSlotBase savedLen + i)
+
+/-- Load 64-bit register `rd` from local stack slot `i` above `savedLen` saved CSRs + `x30`. -/
+def armSlotLdAt (savedLen : Nat) (rd : Reg) (i : Nat) : List Directive :=
+  emitClean (armSlotLdAtIns savedLen rd i)
+
+/-- Internal instruction stream for CSR-bottom AAPCS64 function entry (`PR-A10` Part B): places
+`saved ++ [x30]` at `[sp, #0..)` and local `nslots` at `[sp, #8*(saved.length + 1)..)`, always
+fusing `sub sp` into pre-indexed `stp ..., [sp, #-sz]!` for any `nslots` whenever `sz ≤ 504`. -/
+def armEnterFnFusedIns (nslots : Nat) (saved : List Reg) : List Instr :=
+  let sz := armFrameSize (nslots + saved.length)
+  let regs := saved ++ [.reg .X30]
+  if armFitsPairOff sz then
+    match regs with
+    | [.reg r1] => [armStpPreSpI (.reg r1) .XZR sz]
+    | .reg r1 :: .reg r2 :: rest => armStpPreSpI (.reg r1) (.reg r2) sz :: armSaveRegsIns 2 rest
+    | _ => armSubSpIns sz ++ armSaveRegsIns 0 regs
+  else
+    armSubSpIns sz ++ armSaveRegsIns 0 regs
+
+/-- CSR-bottom AAPCS64 fused function entry (`PR-A10` Part B, `maskNone` flags). -/
+def armEnterFnFused (nslots : Nat) (saved : List Reg) : List Directive × FlagMask :=
+  (emitClean (armEnterFnFusedIns nslots saved), maskNone)
+
+/-- Internal instruction stream for CSR-bottom AAPCS64 function exit (`PR-A10` Part B): restores
+`saved ++ [x30]` from `[sp, #0..)` and always fuses `add sp` into post-indexed `ldp ..., [sp], #sz`
+for any `nslots` whenever `sz ≤ 504`. -/
+def armLeaveFnFusedIns (nslots : Nat) (saved : List Reg) : List Instr :=
+  let sz := armFrameSize (nslots + saved.length)
+  let regs := saved ++ [.reg .X30]
+  if armFitsPairOff sz then
+    match regs with
+    | [.reg r1] => [armLdpPostSpI r1 .X16 sz]
+    | .reg r1 :: .reg r2 :: rest => armRestoreRegsIns 2 rest ++ [armLdpPostSpI r1 r2 sz]
+    | _ => armRestoreRegsIns 0 regs ++ armAddSpIns sz
+  else
+    armRestoreRegsIns 0 regs ++ armAddSpIns sz
+
+/-- CSR-bottom AAPCS64 fused function exit (`PR-A10` Part B, `maskNone` flags). -/
+def armLeaveFnFused (nslots : Nat) (saved : List Reg) : List Directive × FlagMask :=
+  (emitClean (armLeaveFnFusedIns nslots saved), maskNone)
+
 /-- Internal instruction stream for `armCanonAbiXReg`. -/
 def armCanonAbiXRegIns (t : Ty) (x : XReg) : List Instr :=
   match t with
@@ -390,5 +447,17 @@ def armJmpReg (r : Reg) : List Directive :=
     cell64 (base + BitVec.ofNat 64 (8 * tot)) ra.toBitVec ⋆
       region (base + BitVec.ofNat 64 (8 * tot) + 8#64) (armFrameSize tot - 8 * tot - 8) ⋆
       array64 (base + BitVec.ofNat 64 (8 * ns)) savedVals
+
+/-- CSR-bottom AAPCS64 saved-register + RA frame footprint (`PR-A10` Part B): `savedVals` live at
+`[base, base + 8*savedVals.length)`, `ra` (`x30`) at `base + 8*savedVals.length`, local `ns` slots
+(owned separately by the body) at `[base + 8*(savedVals.length + 1) .. base + 8*tot + 8)`, and
+16-byte alignment padding at `[base + 8*tot + 8 .. sp)`. -/
+@[reducible] def armCsFrameFused (sp : BitVec 64) (ra : Int64) (ns : Nat)
+    (savedVals : List (BitVec 64)) : Mem 64 → Prop :=
+  let tot := ns + savedVals.length
+  let base := sp - BitVec.ofNat 64 (armFrameSize tot)
+  array64 base savedVals ⋆
+    cell64 (base + BitVec.ofNat 64 (8 * savedVals.length)) ra.toBitVec ⋆
+    region (base + BitVec.ofNat 64 (8 * tot) + 8#64) (armFrameSize tot - 8 * tot - 8)
 
 end LeanQbe.T.Arm64

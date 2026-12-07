@@ -9,7 +9,8 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.lcnf_ba_cmp_op
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.r2_cmp_byte_slices
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.L3aHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 import Kraken.Separation
 
 /-!
@@ -27,8 +28,8 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
-local macro "r2_step" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; c0_step))
-local macro "r2_steps" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; c0_steps))
+local macro "r2_step" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; lc_hcstep))
+local macro "r2_steps" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; lc_hsteps))
 
 /-- `Γ`-parametric WP soundness proof for `lcnf_ba_cmp_op` against `lcnfBaCmpOpSpec`. -/
 public theorem lcnf_ba_cmp_op_wp (Γ : Env)

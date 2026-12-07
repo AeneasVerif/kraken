@@ -15,7 +15,8 @@ import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_load_rule
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
@@ -37,7 +38,6 @@ open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Arisca.Spec
@@ -518,7 +518,7 @@ public theorem ar_store_rule_wp (Γ : T.Env) :
     array (t := i32) s.rule_off ruleOff ⋆ array (t := i32) s.rule_n ruleN ⋆
     array64 (s.ts.getD s.tc.toNat 0#64) (if s.tc.toNat = 0 then ts0 else ts1) ⋆
     u32PadTail s.rs_m rsM.length ⋆ u32PadTail s.rs_pool rsPool.length ⋆ restT ⋆ R
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   refine wp_loop_group (fun rem ⟨iV, ⟨⟩⟩ mL =>
       iV.toNat ≤ s.tn.toNat ∧ rem = s.tn.toNat - iV.toNat ∧
       ∃ (rsN pt : Nat) (rsMC rsPoolC : List (BitVec 32)) (rsLC rsHC : List (BitVec 64)),
@@ -556,7 +556,7 @@ public theorem ar_store_rule_wp (Γ : T.Env) :
         rfl rfl hrsmC_len hrslC_len hrshC_len hrspC_len (fun h => by cases h)
         (storeRule_pack_mem rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
           hrsmC_len hrspC_len htBack (by dsimp only [Rloop] at hmF; exact hmF))
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     · have hi_lt : iV.toNat < s.tn.toNat := hc
       have hi_tm : iV.toNat < srcTm.length := by omega
       let RtmS := arCtxMem cx sC ⋆ array (t := i32) s.rs_m rsMC ⋆ array64 s.rs_l rsLC ⋆
@@ -577,7 +577,7 @@ public theorem ar_store_rule_wp (Γ : T.Env) :
       have htOk32 := (htSlices iV.toNat hi_lt).2
       rw [← hmOff_eq] at htSl htOk32
       have hm_sw : (BitVec.setWidth 64 mOff32).toNat = mOff := by c0_bv_omega
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       let RpS := arCtxMem cx sC ⋆ array (t := i32) s.rs_m rsMC ⋆ array64 s.rs_l rsLC ⋆
         array64 s.rs_h rsHC ⋆ array (t := i32) s.rs_pool rsPoolC ⋆
         array (t := i32) (s.tm.getD s.tc.toNat 0#64) srcTm ⋆
@@ -593,7 +593,7 @@ public theorem ar_store_rule_wp (Γ : T.Env) :
       have hmlen_eq : mlen.toNat = (srcPool.getD mOff 0#32).toNat := by
         dsimp only [mlen]; rw [← getD_eq_getElem srcPool 0#32 (by rw [hm_sw]; exact htSl.1), hm_sw]
       have hmlen32 : mlen.toNat + 1 < 2 ^ 32 := by rw [hmlen_eq]; exact htOk32
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       · exact hfail_pack hmL
       · exact hfail_pack hmL
       · have hrsN_lt : rsN < s.rs_cap.toNat := by c0_bv_omega
@@ -644,7 +644,7 @@ public theorem ar_store_rule_wp (Γ : T.Env) :
         intro m1 hm1
         dsimp only [Arg.val, RrslS, Rloop] at hm1
         rw [hrsN_toNat] at hm1
-        c0_hsteps_nogrp
+        ar_hsteps_nogrp
         let RthS := arCtxMem cx sC ⋆ array (t := i32) s.rs_m rsM' ⋆ array64 s.rs_l rsL' ⋆
           array64 s.rs_h rsHC ⋆ array (t := i32) s.rs_pool rsPoolC ⋆
           array (t := i32) (s.pool.getD s.pc.toNat 0#64) srcPool ⋆
@@ -664,7 +664,7 @@ public theorem ar_store_rule_wp (Γ : T.Env) :
         intro m2 hm2
         dsimp only [Arg.val, RrshS, Rloop] at hm2
         rw [hrsN_toNat] at hm2
-        c0_hsteps_nogrp
+        ar_hsteps_nogrp
         refine wp_loop_group (fun remj ⟨jV, ⟨⟩⟩ mJ =>
             jV.toNat ≤ mlen.toNat + 1 ∧ remj = mlen.toNat + 1 - jV.toNat ∧
             ∃ rsPJ : List (BitVec 32), rsPJ.length = rsPoolC.length ∧
@@ -673,7 +673,7 @@ public theorem ar_store_rule_wp (Γ : T.Env) :
               (arCtxMem cx sC ⋆ array (t := i32) s.rs_m rsM' ⋆ array64 s.rs_l rsL' ⋆
                 array64 s.rs_h rsH' ⋆ array (t := i32) s.rs_pool rsPJ ⋆ Rloop) mJ) ?_ ?_
         · intro Jj remj ⟨jV, ⟨⟩⟩ mJ hrecj ⟨hj_le, _, rsPJ, hrspJ_len, hOld, hCopied, hmJ⟩
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           · have hj_ml : jV.toNat ≤ mlen.toNat := by
               have hc' : jV.toNat ≤
                   (srcPool[mOff32.toNat]'(by dsimp only [mOff] at htSl; exact htSl.1)).toNat := hc
@@ -721,7 +721,7 @@ public theorem ar_store_rule_wp (Γ : T.Env) :
             intro mJ' hmJ'
             dsimp only [Arg.val, RrsPJ, Rloop] at hmJ'
             have hjp1 : (jV + 1#32).toNat = jV.toNat + 1 := bv32_succ_toNat (by omega)
-            c0_hsteps
+            ar_hsteps
             refine hrecj (mlen.toNat + 1 - (jV + 1#32).toNat) (jV + 1#32, ⟨⟩) mJ' (by omega)
               ⟨by rw [hjp1]; omega, rfl,
                 rsPJ.set (pt + jV.toNat) (srcPool[mOff + jV.toNat]'hj_src),
@@ -755,7 +755,7 @@ public theorem ar_store_rule_wp (Γ : T.Env) :
                 Nat.mod_eq_of_lt (by omega : rsN < 2 ^ 32),
                 Nat.mod_eq_of_lt (by omega : rsN + 1 < 2 ^ 32)]
             have hip1 : (iV + 1#32).toNat = iV.toNat + 1 := bv32_succ_toNat (by omega)
-            c0_hsteps
+            ar_hsteps
             have hstep := storeRule_step_inv hrsN_eq hpt_ge hPrefIdx hPrefPool hSlices hWords hCorr
               (by omega) (by omega) (by omega) hmOff_eq.symm hmlen_eq.symm hmlen32 (by omega)
               hOld hCopied'
@@ -774,7 +774,7 @@ public theorem ar_store_rule_wp (Γ : T.Env) :
             · dsimp only [mlen] at hpt'_eq; rw [hpt'_eq, hrsn'_eq] at hm
               exact sep_cast hm (by dsimp only [sC, Rloop]; ac_rfl)
         · intro Jj hJj
-          c0_hsteps
+          ar_hsteps
           exact hJj (mlen.toNat + 1) (0#32, ⟨⟩) m2
             ⟨Nat.zero_le _, rfl, rsPoolC, rfl, fun _ _ => rfl,
               fun _ hr => absurd hr (Nat.not_lt_zero _),
@@ -797,7 +797,7 @@ public theorem ar_store_rule_wp (Γ : T.Env) :
         (by dsimp only [Rroff, Rloop] at hmL ⊢; framecalc using hmL) ?_
       intro m3 hm3
       dsimp only [Arg.val, Rroff, Rloop] at hm3
-      c0_hsteps
+      ar_hsteps
       have hsC_eq : sC =
           { s with
             rs_n := BitVec.ofNat 32 (s.rs_n.toNat + s.tn.toNat),
@@ -827,7 +827,7 @@ public theorem ar_store_rule_wp (Γ : T.Env) :
         hrsmC_len hrslC_len hrshC_len hrspC_len hRules hrsSorted htSorted htEval hrsSlices
         hPrefIdx hPrefPool hSlices hWords hCorr htBack hm_exit hQ
   · intro J hJ
-    c0_hsteps
+    ar_hsteps
     let Rinit := array (t := i32) s.rs_m rsM ⋆ array64 s.rs_l rsL ⋆ array64 s.rs_h rsH ⋆
       array (t := i32) s.rs_pool rsPool ⋆ Rloop
     let s0 : ArCtxState :=

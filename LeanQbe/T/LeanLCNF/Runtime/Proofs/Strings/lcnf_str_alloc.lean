@@ -7,7 +7,8 @@ module
 public import LeanQbe.T.LeanLCNF.LcnfC0Strings
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.lcnf_str_alloc
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.r2b_str_alloc_cap
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 
 /-!
 # WP Soundness Proof for `lcnf_str_alloc` (`Runtime.Proofs.Strings.lcnf_str_alloc`)
@@ -21,9 +22,9 @@ open LeanQbe.T
 open LeanQbe.T.C0Step
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 
-local macro "r2b_steps" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; c0_steps))
+local macro "r2b_steps" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; lc_hsteps))
 local macro "r2b_call" h:ident : tactic =>
-  `(tactic| (refine LeanQbe.T.wp_call_of_spec _ _ ($h _ _ _ _ ?_); try c0_let_simp))
+  `(tactic| (refine LeanQbe.T.wp_call_of_spec _ _ ($h _ _ _ _ ?_); try lc_hstraight))
 
 /-- `Γ`-parametric WP soundness proof for `lcnf_str_alloc` against `lcnfStrAllocSpec`. -/
 public theorem lcnf_str_alloc_wp (Γ : Env)

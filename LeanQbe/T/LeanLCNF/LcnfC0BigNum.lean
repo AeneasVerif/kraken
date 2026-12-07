@@ -277,9 +277,27 @@ i64 bn_cmp(u64 a, u64 na, u64 b, u64 nb) {
 }
 
 u64 bn_add(u64 a, u64 na, u64 b, u64 nb, u64 out) {
-  u64 m = (na > nb) ? na : nb;
+  u64 mn = na;
+  u64 m = nb;
+  if (na > nb) {
+    mn = nb;
+    m = na;
+  }
+  u64 mn4 = mn & 0xfffffffffffffffcULL;
   bool c = false;
   u64 i = 0ULL;
+  while (i < mn4) {
+    u64 s0 = 0ULL; u64 s1 = 0ULL; u64 s2 = 0ULL; u64 s3 = 0ULL;
+    C0_TIE2(s0, c, c0_addc64(((u64 *)a)[i], ((u64 *)b)[i], c));
+    ((u64 *)out)[i] = s0;
+    C0_TIE2(s1, c, c0_addc64(((u64 *)a)[i + 1ULL], ((u64 *)b)[i + 1ULL], c));
+    ((u64 *)out)[i + 1ULL] = s1;
+    C0_TIE2(s2, c, c0_addc64(((u64 *)a)[i + 2ULL], ((u64 *)b)[i + 2ULL], c));
+    ((u64 *)out)[i + 2ULL] = s2;
+    C0_TIE2(s3, c, c0_addc64(((u64 *)a)[i + 3ULL], ((u64 *)b)[i + 3ULL], c));
+    ((u64 *)out)[i + 3ULL] = s3;
+    i = i + 4ULL;
+  }
   while (i < m) {
     u64 x = (i < na) ? ((u64 *)a)[i] : 0ULL;
     u64 y = (i < nb) ? ((u64 *)b)[i] : 0ULL;
@@ -310,8 +328,22 @@ u64 bn_sub(u64 a, u64 na, u64 b, u64 nb, u64 out) {
   if (na == 0ULL) {
     return 0ULL;
   }
+  u64 mn = (na < nb) ? na : nb;
+  u64 mn4 = mn & 0xfffffffffffffffcULL;
   bool br = false;
   u64 i = 0ULL;
+  while (i < mn4) {
+    u64 d0 = 0ULL; u64 d1 = 0ULL; u64 d2 = 0ULL; u64 d3 = 0ULL;
+    C0_TIE2(d0, br, c0_subb64(((u64 *)a)[i], ((u64 *)b)[i], br));
+    ((u64 *)out)[i] = d0;
+    C0_TIE2(d1, br, c0_subb64(((u64 *)a)[i + 1ULL], ((u64 *)b)[i + 1ULL], br));
+    ((u64 *)out)[i + 1ULL] = d1;
+    C0_TIE2(d2, br, c0_subb64(((u64 *)a)[i + 2ULL], ((u64 *)b)[i + 2ULL], br));
+    ((u64 *)out)[i + 2ULL] = d2;
+    C0_TIE2(d3, br, c0_subb64(((u64 *)a)[i + 3ULL], ((u64 *)b)[i + 3ULL], br));
+    ((u64 *)out)[i + 3ULL] = d3;
+    i = i + 4ULL;
+  }
   while (i < na) {
     u64 x = ((u64 *)a)[i];
     u64 y = (i < nb) ? ((u64 *)b)[i] : 0ULL;
@@ -340,29 +372,347 @@ u64 bn_sub_one(u64 a, u64 na, u64 out) {
 }
 
 u64 bn_mul(u64 a, u64 na, u64 b, u64 nb, u64 out) {
-  bn_zero(out, na + nb);
   if (na == 0ULL || nb == 0ULL) {
     return 0ULL;
   }
-  u64 i = 0ULL;
-  while (i < na) {
-    u64 ai = ((u64 *)a)[i];
-    u64 carry = 0ULL;
+  if (na == 4ULL && nb == 4ULL) {
+    u64 a0 = ((u64 *)a)[0ULL];
+    u64 a1 = ((u64 *)a)[1ULL];
+    u64 a2 = ((u64 *)a)[2ULL];
+    u64 a3 = ((u64 *)a)[3ULL];
+    u64 b0 = ((u64 *)b)[0ULL];
+    u64 r0 = 0ULL; u64 h0 = 0ULL; C0_TIE2(r0, h0, c0_umul128(a0, b0));
+    ((u64 *)out)[0ULL] = r0;
+    u64 l1 = 0ULL; u64 h1 = 0ULL; C0_TIE2(l1, h1, c0_umul128(a1, b0));
+    u64 t1 = 0ULL; bool c0 = false; C0_TIE2(t1, c0, c0_addc64(h0, l1, false));
+    u64 l2 = 0ULL; u64 h2 = 0ULL; C0_TIE2(l2, h2, c0_umul128(a2, b0));
+    u64 t2 = 0ULL; C0_TIE2(t2, c0, c0_addc64(h1, l2, c0));
+    u64 l3 = 0ULL; u64 h3 = 0ULL; C0_TIE2(l3, h3, c0_umul128(a3, b0));
+    u64 t3 = 0ULL; C0_TIE2(t3, c0, c0_addc64(h2, l3, c0));
+    u64 t4 = 0ULL; bool d0 = false; C0_TIE2(t4, d0, c0_addc64(h3, 0ULL, c0));
+
+    u64 b1 = ((u64 *)b)[1ULL];
+    u64 ml0 = 0ULL; u64 mh0 = 0ULL; C0_TIE2(ml0, mh0, c0_umul128(a0, b1));
+    u64 r1 = 0ULL; bool cx = false; C0_TIE2(r1, cx, c0_addc64(t1, ml0, false));
+    ((u64 *)out)[1ULL] = r1;
+    u64 ml1 = 0ULL; u64 mh1 = 0ULL; C0_TIE2(ml1, mh1, c0_umul128(a1, b1));
+    u64 q1 = 0ULL; bool ox = false; C0_TIE2(q1, ox, c0_addc64(t2, mh0, false));
+    u64 u2 = 0ULL; C0_TIE2(u2, cx, c0_addc64(q1, ml1, cx));
+    u64 ml2 = 0ULL; u64 mh2 = 0ULL; C0_TIE2(ml2, mh2, c0_umul128(a2, b1));
+    u64 q2 = 0ULL; C0_TIE2(q2, ox, c0_addc64(t3, mh1, ox));
+    u64 u3 = 0ULL; C0_TIE2(u3, cx, c0_addc64(q2, ml2, cx));
+    u64 ml3 = 0ULL; u64 mh3 = 0ULL; C0_TIE2(ml3, mh3, c0_umul128(a3, b1));
+    u64 q3 = 0ULL; C0_TIE2(q3, ox, c0_addc64(t4, mh2, ox));
+    u64 u4 = 0ULL; C0_TIE2(u4, cx, c0_addc64(q3, ml3, cx));
+    u64 q4 = 0ULL; bool dx = false; C0_TIE2(q4, dx, c0_addc64(mh3, 0ULL, ox));
+    u64 u5 = 0ULL; C0_TIE2(u5, dx, c0_addc64(q4, 0ULL, cx));
+
+    u64 b2 = ((u64 *)b)[2ULL];
+    C0_TIE2(ml0, mh0, c0_umul128(a0, b2));
+    u64 r2 = 0ULL; C0_TIE2(r2, cx, c0_addc64(u2, ml0, false));
+    ((u64 *)out)[2ULL] = r2;
+    C0_TIE2(ml1, mh1, c0_umul128(a1, b2));
+    C0_TIE2(q1, ox, c0_addc64(u3, mh0, false));
+    u64 v3 = 0ULL; C0_TIE2(v3, cx, c0_addc64(q1, ml1, cx));
+    C0_TIE2(ml2, mh2, c0_umul128(a2, b2));
+    C0_TIE2(q2, ox, c0_addc64(u4, mh1, ox));
+    u64 v4 = 0ULL; C0_TIE2(v4, cx, c0_addc64(q2, ml2, cx));
+    C0_TIE2(ml3, mh3, c0_umul128(a3, b2));
+    C0_TIE2(q3, ox, c0_addc64(u5, mh2, ox));
+    u64 v5 = 0ULL; C0_TIE2(v5, cx, c0_addc64(q3, ml3, cx));
+    C0_TIE2(q4, dx, c0_addc64(mh3, 0ULL, ox));
+    u64 v6 = 0ULL; C0_TIE2(v6, dx, c0_addc64(q4, 0ULL, cx));
+
+    u64 b3 = ((u64 *)b)[3ULL];
+    C0_TIE2(ml0, mh0, c0_umul128(a0, b3));
+    u64 r3 = 0ULL; C0_TIE2(r3, cx, c0_addc64(v3, ml0, false));
+    ((u64 *)out)[3ULL] = r3;
+    C0_TIE2(ml1, mh1, c0_umul128(a1, b3));
+    C0_TIE2(q1, ox, c0_addc64(v4, mh0, false));
+    u64 r4 = 0ULL; C0_TIE2(r4, cx, c0_addc64(q1, ml1, cx));
+    ((u64 *)out)[4ULL] = r4;
+    C0_TIE2(ml2, mh2, c0_umul128(a2, b3));
+    C0_TIE2(q2, ox, c0_addc64(v5, mh1, ox));
+    u64 r5 = 0ULL; C0_TIE2(r5, cx, c0_addc64(q2, ml2, cx));
+    ((u64 *)out)[5ULL] = r5;
+    C0_TIE2(ml3, mh3, c0_umul128(a3, b3));
+    C0_TIE2(q3, ox, c0_addc64(v6, mh2, ox));
+    u64 r6 = 0ULL; C0_TIE2(r6, cx, c0_addc64(q3, ml3, cx));
+    ((u64 *)out)[6ULL] = r6;
+    C0_TIE2(q4, dx, c0_addc64(mh3, 0ULL, ox));
+    u64 r7 = 0ULL; C0_TIE2(r7, dx, c0_addc64(q4, 0ULL, cx));
+    ((u64 *)out)[7ULL] = r7;
+    return bn_trim(out, 8ULL);
+  }
+  if (a == b && na == nb) {
+    if (na == 1ULL) {
+      u64 a0 = ((u64 *)a)[0ULL];
+      u64 lo = 0ULL; u64 hi = 0ULL;
+      C0_TIE2(lo, hi, c0_umul128(a0, a0));
+      ((u64 *)out)[0ULL] = lo;
+      ((u64 *)out)[1ULL] = hi;
+      return bn_trim(out, 2ULL);
+    }
+    ((u64 *)out)[0ULL] = 0ULL;
+    u64 m0 = ((u64 *)a)[0ULL];
+    u64 src0 = a + 8ULL;
+    u64 dst0 = out + 8ULL;
+    u64 len0 = na - 1ULL;
+    u64 len0_4 = len0 & 0xfffffffffffffffcULL;
+    u64 carry0 = 0ULL;
+    u64 k0 = 0ULL;
+    while (k0 < len0_4) {
+      u64 l0 = 0ULL; u64 h0 = 0ULL;
+      C0_TIE2(l0, h0, c0_umul128(((u64 *)src0)[k0], m0));
+      bool c = false; u64 s0 = 0ULL;
+      C0_TIE2(s0, c, c0_addc64(l0, carry0, false));
+      ((u64 *)dst0)[k0] = s0;
+      u64 l1 = 0ULL; u64 h1 = 0ULL;
+      C0_TIE2(l1, h1, c0_umul128(((u64 *)src0)[k0 + 1ULL], m0));
+      u64 s1 = 0ULL;
+      C0_TIE2(s1, c, c0_addc64(l1, h0, c));
+      ((u64 *)dst0)[k0 + 1ULL] = s1;
+      u64 l2 = 0ULL; u64 h2 = 0ULL;
+      C0_TIE2(l2, h2, c0_umul128(((u64 *)src0)[k0 + 2ULL], m0));
+      u64 s2 = 0ULL;
+      C0_TIE2(s2, c, c0_addc64(l2, h1, c));
+      ((u64 *)dst0)[k0 + 2ULL] = s2;
+      u64 l3 = 0ULL; u64 h3 = 0ULL;
+      C0_TIE2(l3, h3, c0_umul128(((u64 *)src0)[k0 + 3ULL], m0));
+      u64 s3 = 0ULL;
+      C0_TIE2(s3, c, c0_addc64(l3, h2, c));
+      ((u64 *)dst0)[k0 + 3ULL] = s3;
+      u64 cy = 0ULL; bool d = false;
+      C0_TIE2(cy, d, c0_addc64(h3, 0ULL, c));
+      carry0 = cy;
+      k0 = k0 + 4ULL;
+    }
+    while (k0 < len0) {
+      u64 lo = 0ULL; u64 hi = 0ULL;
+      C0_TIE2(lo, hi, c0_umul128(((u64 *)src0)[k0], m0));
+      bool c = false; u64 s = 0ULL;
+      C0_TIE2(s, c, c0_addc64(lo, carry0, false));
+      ((u64 *)dst0)[k0] = s;
+      u64 cy = 0ULL; bool d = false;
+      C0_TIE2(cy, d, c0_addc64(hi, 0ULL, c));
+      carry0 = cy;
+      k0 = k0 + 1ULL;
+    }
+    ((u64 *)out)[na] = carry0;
+    u64 si = 1ULL;
+    while (si + 1ULL < na) {
+      u64 ai = ((u64 *)a)[si];
+      u64 src = a + 8ULL * (si + 1ULL);
+      u64 dst = out + 8ULL * (2ULL * si + 1ULL);
+      u64 len = na - 1ULL - si;
+      u64 len4 = len & 0xfffffffffffffffcULL;
+      u64 carry = 0ULL;
+      u64 k = 0ULL;
+      while (k < len4) {
+        u64 l0 = 0ULL; u64 h0 = 0ULL;
+        C0_TIE2(l0, h0, c0_umul128(((u64 *)src)[k], ai));
+        bool ox = false; bool cx = false; u64 t0 = 0ULL; u64 o0 = 0ULL;
+        C0_TIE2(t0, ox, c0_addc64(l0, carry, false));
+        C0_TIE2(o0, cx, c0_addc64(((u64 *)dst)[k], t0, false));
+        ((u64 *)dst)[k] = o0;
+        u64 l1 = 0ULL; u64 h1 = 0ULL;
+        C0_TIE2(l1, h1, c0_umul128(((u64 *)src)[k + 1ULL], ai));
+        u64 t1 = 0ULL; u64 o1 = 0ULL;
+        C0_TIE2(t1, ox, c0_addc64(l1, h0, ox));
+        C0_TIE2(o1, cx, c0_addc64(((u64 *)dst)[k + 1ULL], t1, cx));
+        ((u64 *)dst)[k + 1ULL] = o1;
+        u64 l2 = 0ULL; u64 h2 = 0ULL;
+        C0_TIE2(l2, h2, c0_umul128(((u64 *)src)[k + 2ULL], ai));
+        u64 t2 = 0ULL; u64 o2 = 0ULL;
+        C0_TIE2(t2, ox, c0_addc64(l2, h1, ox));
+        C0_TIE2(o2, cx, c0_addc64(((u64 *)dst)[k + 2ULL], t2, cx));
+        ((u64 *)dst)[k + 2ULL] = o2;
+        u64 l3 = 0ULL; u64 h3 = 0ULL;
+        C0_TIE2(l3, h3, c0_umul128(((u64 *)src)[k + 3ULL], ai));
+        u64 t3 = 0ULL; u64 o3 = 0ULL;
+        C0_TIE2(t3, ox, c0_addc64(l3, h2, ox));
+        C0_TIE2(o3, cx, c0_addc64(((u64 *)dst)[k + 3ULL], t3, cx));
+        ((u64 *)dst)[k + 3ULL] = o3;
+        u64 c1 = 0ULL; u64 c2 = 0ULL; bool d1 = false; bool d2 = false;
+        C0_TIE2(c1, d1, c0_addc64(h3, 0ULL, ox));
+        C0_TIE2(c2, d2, c0_addc64(c1, 0ULL, cx));
+        carry = c2;
+        k = k + 4ULL;
+      }
+      while (k < len) {
+        u64 lo = 0ULL; u64 hi = 0ULL;
+        C0_TIE2(lo, hi, c0_umul128(((u64 *)src)[k], ai));
+        bool ox = false; bool cx = false; u64 t0 = 0ULL; u64 o0 = 0ULL;
+        C0_TIE2(t0, ox, c0_addc64(lo, carry, false));
+        C0_TIE2(o0, cx, c0_addc64(((u64 *)dst)[k], t0, false));
+        ((u64 *)dst)[k] = o0;
+        u64 c1 = 0ULL; u64 c2 = 0ULL; bool d1 = false; bool d2 = false;
+        C0_TIE2(c1, d1, c0_addc64(hi, 0ULL, ox));
+        C0_TIE2(c2, d2, c0_addc64(c1, 0ULL, cx));
+        carry = c2;
+        k = k + 1ULL;
+      }
+      ((u64 *)out)[si + na] = carry;
+      si = si + 1ULL;
+    }
+    ((u64 *)out)[2ULL * na - 1ULL] = 0ULL;
+    u64 sh_c = 0ULL;
+    bool cy = false;
+    si = 0ULL;
+    while (si < na) {
+      u64 ai = ((u64 *)a)[si];
+      u64 dlo = 0ULL; u64 dhi = 0ULL;
+      C0_TIE2(dlo, dhi, c0_umul128(ai, ai));
+      u64 w0 = ((u64 *)out)[2ULL * si];
+      u64 w1 = ((u64 *)out)[2ULL * si + 1ULL];
+      u64 t0 = (w0 << 1) | sh_c;
+      u64 t1 = (w1 << 1) | (w0 >> 63);
+      sh_c = w1 >> 63;
+      u64 s0 = 0ULL; u64 s1 = 0ULL;
+      C0_TIE2(s0, cy, c0_addc64(t0, dlo, cy));
+      C0_TIE2(s1, cy, c0_addc64(t1, dhi, cy));
+      ((u64 *)out)[2ULL * si] = s0;
+      ((u64 *)out)[2ULL * si + 1ULL] = s1;
+      si = si + 1ULL;
+    }
+    return bn_trim(out, 2ULL * na);
+  }
+  if (nb < na) {
+    u64 tp = a; a = b; b = tp;
+    u64 tn = na; na = nb; nb = tn;
+  }
+  if (nb < 4ULL) {
+    u64 a0 = ((u64 *)a)[0ULL];
+    u64 carry0 = 0ULL;
     u64 j = 0ULL;
     while (j < nb) {
-      u64 bj = ((u64 *)b)[j];
-      u64 lo = 0ULL;
-      u64 hi = 0ULL;
-      C0_TIE2(lo, hi, c0_umul128(ai, bj));
-      u64 cur = ((u64 *)out)[i + j];
-      bool c1 = false;
-      bool c2 = false;
-      u64 s1 = 0ULL;
-      u64 s2 = 0ULL;
-      C0_TIE2(s1, c1, c0_addc64(cur, lo, false));
-      C0_TIE2(s2, c2, c0_addc64(s1, carry, false));
-      ((u64 *)out)[i + j] = s2;
-      carry = hi + (c1 ? 1ULL : 0ULL) + (c2 ? 1ULL : 0ULL);
+      u64 lo = 0ULL; u64 hi = 0ULL;
+      C0_TIE2(lo, hi, c0_umul128(((u64 *)b)[j], a0));
+      bool c = false; u64 s = 0ULL;
+      C0_TIE2(s, c, c0_addc64(lo, carry0, false));
+      ((u64 *)out)[j] = s;
+      u64 cy = 0ULL; bool d = false;
+      C0_TIE2(cy, d, c0_addc64(hi, 0ULL, c));
+      carry0 = cy;
+      j = j + 1ULL;
+    }
+    ((u64 *)out)[nb] = carry0;
+    u64 i = 1ULL;
+    while (i < na) {
+      u64 ai = ((u64 *)a)[i];
+      u64 oi = out + 8ULL * i;
+      u64 carry = 0ULL;
+      j = 0ULL;
+      while (j < nb) {
+        u64 lo = 0ULL; u64 hi = 0ULL;
+        C0_TIE2(lo, hi, c0_umul128(((u64 *)b)[j], ai));
+        bool ox = false; bool cx = false; u64 t0 = 0ULL; u64 o0 = 0ULL;
+        C0_TIE2(t0, ox, c0_addc64(lo, carry, false));
+        C0_TIE2(o0, cx, c0_addc64(((u64 *)oi)[j], t0, false));
+        ((u64 *)oi)[j] = o0;
+        u64 c1 = 0ULL; u64 c2 = 0ULL; bool d1 = false; bool d2 = false;
+        C0_TIE2(c1, d1, c0_addc64(hi, 0ULL, ox));
+        C0_TIE2(c2, d2, c0_addc64(c1, 0ULL, cx));
+        carry = c2;
+        j = j + 1ULL;
+      }
+      ((u64 *)out)[i + nb] = carry;
+      i = i + 1ULL;
+    }
+    return bn_trim(out, na + nb);
+  }
+  u64 nb4 = nb & 0xfffffffffffffffcULL;
+  u64 a0 = ((u64 *)a)[0ULL];
+  u64 carry0 = 0ULL;
+  u64 j = 0ULL;
+  while (true) {
+    u64 l0 = 0ULL; u64 h0 = 0ULL;
+    C0_TIE2(l0, h0, c0_umul128(((u64 *)b)[j], a0));
+    bool c = false; u64 s0 = 0ULL;
+    C0_TIE2(s0, c, c0_addc64(l0, carry0, false));
+    ((u64 *)out)[j] = s0;
+    u64 l1 = 0ULL; u64 h1 = 0ULL;
+    C0_TIE2(l1, h1, c0_umul128(((u64 *)b)[j + 1ULL], a0));
+    u64 s1 = 0ULL;
+    C0_TIE2(s1, c, c0_addc64(l1, h0, c));
+    ((u64 *)out)[j + 1ULL] = s1;
+    u64 l2 = 0ULL; u64 h2 = 0ULL;
+    C0_TIE2(l2, h2, c0_umul128(((u64 *)b)[j + 2ULL], a0));
+    u64 s2 = 0ULL;
+    C0_TIE2(s2, c, c0_addc64(l2, h1, c));
+    ((u64 *)out)[j + 2ULL] = s2;
+    u64 l3 = 0ULL; u64 h3 = 0ULL;
+    C0_TIE2(l3, h3, c0_umul128(((u64 *)b)[j + 3ULL], a0));
+    u64 s3 = 0ULL;
+    C0_TIE2(s3, c, c0_addc64(l3, h2, c));
+    ((u64 *)out)[j + 3ULL] = s3;
+    u64 cy = 0ULL; bool d = false;
+    C0_TIE2(cy, d, c0_addc64(h3, 0ULL, c));
+    carry0 = cy;
+    j = j + 4ULL;
+    if (j >= nb4) { break; }
+  }
+  while (j < nb) {
+    u64 lo = 0ULL; u64 hi = 0ULL;
+    C0_TIE2(lo, hi, c0_umul128(((u64 *)b)[j], a0));
+    bool c = false; u64 s = 0ULL;
+    C0_TIE2(s, c, c0_addc64(lo, carry0, false));
+    ((u64 *)out)[j] = s;
+    u64 cy = 0ULL; bool d = false;
+    C0_TIE2(cy, d, c0_addc64(hi, 0ULL, c));
+    carry0 = cy;
+    j = j + 1ULL;
+  }
+  ((u64 *)out)[nb] = carry0;
+  u64 i = 1ULL;
+  while (i < na) {
+    u64 ai = ((u64 *)a)[i];
+    u64 oi = out + 8ULL * i;
+    u64 carry = 0ULL;
+    j = 0ULL;
+    while (true) {
+      u64 l0 = 0ULL; u64 h0 = 0ULL;
+      C0_TIE2(l0, h0, c0_umul128(((u64 *)b)[j], ai));
+      bool ox = false; bool cx = false; u64 t0 = 0ULL; u64 o0 = 0ULL;
+      C0_TIE2(t0, ox, c0_addc64(l0, carry, false));
+      C0_TIE2(o0, cx, c0_addc64(((u64 *)oi)[j], t0, false));
+      ((u64 *)oi)[j] = o0;
+      u64 l1 = 0ULL; u64 h1 = 0ULL;
+      C0_TIE2(l1, h1, c0_umul128(((u64 *)b)[j + 1ULL], ai));
+      u64 t1 = 0ULL; u64 o1 = 0ULL;
+      C0_TIE2(t1, ox, c0_addc64(l1, h0, ox));
+      C0_TIE2(o1, cx, c0_addc64(((u64 *)oi)[j + 1ULL], t1, cx));
+      ((u64 *)oi)[j + 1ULL] = o1;
+      u64 l2 = 0ULL; u64 h2 = 0ULL;
+      C0_TIE2(l2, h2, c0_umul128(((u64 *)b)[j + 2ULL], ai));
+      u64 t2 = 0ULL; u64 o2 = 0ULL;
+      C0_TIE2(t2, ox, c0_addc64(l2, h1, ox));
+      C0_TIE2(o2, cx, c0_addc64(((u64 *)oi)[j + 2ULL], t2, cx));
+      ((u64 *)oi)[j + 2ULL] = o2;
+      u64 l3 = 0ULL; u64 h3 = 0ULL;
+      C0_TIE2(l3, h3, c0_umul128(((u64 *)b)[j + 3ULL], ai));
+      u64 t3 = 0ULL; u64 o3 = 0ULL;
+      C0_TIE2(t3, ox, c0_addc64(l3, h2, ox));
+      C0_TIE2(o3, cx, c0_addc64(((u64 *)oi)[j + 3ULL], t3, cx));
+      ((u64 *)oi)[j + 3ULL] = o3;
+      u64 c1 = 0ULL; u64 c2 = 0ULL; bool d1 = false; bool d2 = false;
+      C0_TIE2(c1, d1, c0_addc64(h3, 0ULL, ox));
+      C0_TIE2(c2, d2, c0_addc64(c1, 0ULL, cx));
+      carry = c2;
+      j = j + 4ULL;
+      if (j >= nb4) { break; }
+    }
+    while (j < nb) {
+      u64 lo = 0ULL; u64 hi = 0ULL;
+      C0_TIE2(lo, hi, c0_umul128(((u64 *)b)[j], ai));
+      bool ox = false; bool cx = false; u64 t0 = 0ULL; u64 o0 = 0ULL;
+      C0_TIE2(t0, ox, c0_addc64(lo, carry, false));
+      C0_TIE2(o0, cx, c0_addc64(((u64 *)oi)[j], t0, false));
+      ((u64 *)oi)[j] = o0;
+      u64 c1 = 0ULL; u64 c2 = 0ULL; bool d1 = false; bool d2 = false;
+      C0_TIE2(c1, d1, c0_addc64(hi, 0ULL, ox));
+      C0_TIE2(c2, d2, c0_addc64(c1, 0ULL, cx));
+      carry = c2;
       j = j + 1ULL;
     }
     ((u64 *)out)[i + nb] = carry;
@@ -437,6 +787,19 @@ void bn_divmod(u64 a, u64 na, u64 b, u64 nb, u64 q, u64 r) {
   if (na == 0ULL || nb == 0ULL) {
     return;
   }
+  if (na < nb) {
+    u64 i = 0ULL;
+    while (i < na) {
+      ((u64 *)r)[i] = ((u64 *)a)[i];
+      ((u64 *)q)[i] = 0ULL;
+      i = i + 1ULL;
+    }
+    while (i < nb) {
+      ((u64 *)r)[i] = 0ULL;
+      i = i + 1ULL;
+    }
+    return;
+  }
   if (na == 1ULL && nb == 1ULL) {
     u64 av = ((u64 *)a)[0ULL];
     u64 bv = ((u64 *)b)[0ULL];
@@ -444,40 +807,296 @@ void bn_divmod(u64 a, u64 na, u64 b, u64 nb, u64 q, u64 r) {
     ((u64 *)r)[0ULL] = av % bv;
     return;
   }
-  bn_zero(q, na);
-  bn_zero(r, nb);
-  u64 w = na;
-  while (w > 0ULL) {
-    w = w - 1ULL;
-    u64 aw = ((u64 *)a)[w];
-    u64 qw = 0ULL;
-    u64 k = 64ULL;
-    while (k > 0ULL) {
-      k = k - 1ULL;
-      u64 cbit = (aw >> k) & 1ULL;
-      u64 j = 0ULL;
-      while (j < nb) {
-        u64 rj = ((u64 *)r)[j];
-        ((u64 *)r)[j] = (rj << 1) | cbit;
-        cbit = rj >> 63;
-        j = j + 1ULL;
-      }
-      bool ge = (cbit != 0ULL) || (bn_cmp_fixed(r, b, nb) >= 0);
-      if (ge) {
-        bool br = false;
-        u64 jj = 0ULL;
-        while (jj < nb) {
-          u64 rj = ((u64 *)r)[jj];
-          u64 bj = ((u64 *)b)[jj];
-          u64 d = 0ULL;
-          C0_TIE2(d, br, c0_subb64(rj, bj, br));
-          ((u64 *)r)[jj] = d;
-          jj = jj + 1ULL;
-        }
-        qw = qw | (1ULL << k);
+  u64 top_b = ((u64 *)b)[nb - 1ULL];
+  u64 s = c0_clz64(top_b);
+  if (na == nb && s == 0ULL) {
+    bool br = false;
+    u64 jj = 0ULL;
+    while (jj < nb) {
+      u64 aj = ((u64 *)a)[jj];
+      u64 bj = ((u64 *)b)[jj];
+      u64 d = 0ULL;
+      C0_TIE2(d, br, c0_subb64(aj, bj, br));
+      ((u64 *)r)[jj] = d;
+      jj = jj + 1ULL;
+    }
+    ((u64 *)q)[0ULL] = br ? 0ULL : 1ULL;
+    u64 i = 1ULL;
+    while (i < nb) {
+      ((u64 *)q)[i] = 0ULL;
+      i = i + 1ULL;
+    }
+    if (br) {
+      u64 k = 0ULL;
+      while (k < nb) {
+        ((u64 *)r)[k] = ((u64 *)a)[k];
+        k = k + 1ULL;
       }
     }
-    ((u64 *)q)[w] = qw;
+    return;
+  }
+  u64 d1 = top_b;
+  if (s != 0ULL) {
+    if (nb == 1ULL) {
+      d1 = top_b << s;
+    } else {
+      d1 = (top_b << s) | (((u64 *)b)[nb - 2ULL] >> (64ULL - s));
+    }
+  }
+  u64 inv = 0ULL;
+  if (d1 >= 0xffffffff00000000ULL) {
+    inv = (d1 == 0xffffffff00000000ULL) ? 0x100000001ULL : (0ULL - d1);
+  } else {
+    u64 d32 = d1 >> 32;
+    inv = ((0xffffffffffffffffULL / (d32 + 1ULL)) - (1ULL << 32)) << 32;
+    u64 p_lo = 0ULL;
+    u64 p_hi = 0ULL;
+    C0_TIE2(p_lo, p_hi, c0_umul128(inv, d1));
+    u64 r_hi = 0xffffffffffffffffULL - (p_hi + d1);
+    u64 ql = 0ULL;
+    u64 qh = 0ULL;
+    C0_TIE2(ql, qh, c0_umul128(r_hi, inv));
+    inv = inv + r_hi + qh;
+    C0_TIE2(p_lo, p_hi, c0_umul128(inv, d1));
+    r_hi = 0xffffffffffffffffULL - (p_hi + d1);
+    C0_TIE2(ql, qh, c0_umul128(r_hi, inv));
+    inv = inv + r_hi + qh;
+  }
+  while (true) {
+    u64 p_lo = 0ULL;
+    u64 p_hi = 0ULL;
+    C0_TIE2(p_lo, p_hi, c0_umul128(inv, d1));
+    u64 hi = p_hi + d1;
+    if (hi < d1) {
+      inv = inv - 1ULL;
+    } else {
+      u64 r_hi = 0xffffffffffffffffULL - hi;
+      u64 r_lo = 0xffffffffffffffffULL - p_lo;
+      if (r_hi > 0ULL || r_lo >= d1) {
+        inv = inv + 1ULL;
+      } else {
+        break;
+      }
+    }
+  }
+  if (nb == 1ULL) {
+    u64 rem = 0ULL;
+    u64 i = na;
+    if (s == 0ULL) {
+      while (i > 0ULL) {
+        i = i - 1ULL;
+        u64 u0 = ((u64 *)a)[i];
+        u64 ql = 0ULL;
+        u64 qh = 0ULL;
+        C0_TIE2(ql, qh, c0_umul128(inv, rem));
+        bool c = false;
+        C0_TIE2(ql, c, c0_addc64(ql, u0, false));
+        C0_TIE2(qh, c, c0_addc64(qh, rem, c));
+        qh = qh + 1ULL;
+        u64 rv = u0 - qh * d1;
+        if (rv > ql) {
+          qh = qh - 1ULL;
+          rv = rv + d1;
+        }
+        if (rv >= d1) {
+          qh = qh + 1ULL;
+          rv = rv - d1;
+        }
+        ((u64 *)q)[i] = qh;
+        rem = rv;
+      }
+      ((u64 *)r)[0ULL] = rem;
+    } else {
+      u64 rs = 64ULL - s;
+      rem = ((u64 *)a)[na - 1ULL] >> rs;
+      while (i > 0ULL) {
+        i = i - 1ULL;
+        u64 u0 = (((u64 *)a)[i] << s) | ((i > 0ULL) ? (((u64 *)a)[i - 1ULL] >> rs) : 0ULL);
+        u64 ql = 0ULL;
+        u64 qh = 0ULL;
+        C0_TIE2(ql, qh, c0_umul128(inv, rem));
+        bool c = false;
+        C0_TIE2(ql, c, c0_addc64(ql, u0, false));
+        C0_TIE2(qh, c, c0_addc64(qh, rem, c));
+        qh = qh + 1ULL;
+        u64 rv = u0 - qh * d1;
+        if (rv > ql) {
+          qh = qh - 1ULL;
+          rv = rv + d1;
+        }
+        if (rv >= d1) {
+          qh = qh + 1ULL;
+          rv = rv - d1;
+        }
+        ((u64 *)q)[i] = qh;
+        rem = rv;
+      }
+      ((u64 *)r)[0ULL] = rem >> s;
+    }
+    return;
+  }
+  u64 u_top = 0ULL;
+  if (s == 0ULL) {
+    u64 i = 0ULL;
+    while (i < na) {
+      ((u64 *)q)[i] = ((u64 *)a)[i];
+      i = i + 1ULL;
+    }
+    i = 0ULL;
+    while (i < nb) {
+      ((u64 *)r)[i] = ((u64 *)b)[i];
+      i = i + 1ULL;
+    }
+  } else {
+    u64 rs = 64ULL - s;
+    u64 carry = 0ULL;
+    u64 i = 0ULL;
+    while (i < na) {
+      u64 v = ((u64 *)a)[i];
+      ((u64 *)q)[i] = (v << s) | carry;
+      carry = v >> rs;
+      i = i + 1ULL;
+    }
+    u_top = carry;
+    carry = 0ULL;
+    i = 0ULL;
+    while (i < nb) {
+      u64 v = ((u64 *)b)[i];
+      ((u64 *)r)[i] = (v << s) | carry;
+      carry = v >> rs;
+      i = i + 1ULL;
+    }
+  }
+  u64 d0 = ((u64 *)r)[nb - 2ULL];
+  u64 q_lo = 0ULL;
+  u64 j = na - nb + 1ULL;
+  while (j > 0ULL) {
+    j = j - 1ULL;
+    u64 u1 = u_top;
+    u64 u0 = ((u64 *)q)[j + nb - 1ULL];
+    u64 qh = 0ULL;
+    if (u1 >= d1) {
+      qh = 0xffffffffffffffffULL;
+    } else {
+      u64 ql = 0ULL;
+      C0_TIE2(ql, qh, c0_umul128(inv, u1));
+      bool c = false;
+      C0_TIE2(ql, c, c0_addc64(ql, u0, false));
+      C0_TIE2(qh, c, c0_addc64(qh, u1, c));
+      qh = qh + 1ULL;
+      u64 rh = u0 - qh * d1;
+      if (rh > ql) {
+        qh = qh - 1ULL;
+        rh = rh + d1;
+      }
+      if (rh >= d1) {
+        qh = qh + 1ULL;
+        rh = rh - d1;
+      }
+      u64 u_next = ((u64 *)q)[j + nb - 2ULL];
+      u64 p_lo = 0ULL;
+      u64 p_hi = 0ULL;
+      C0_TIE2(p_lo, p_hi, c0_umul128(qh, d0));
+      if (p_hi > rh || (p_hi == rh && p_lo > u_next)) {
+        qh = qh - 1ULL;
+        u64 rh2 = rh + d1;
+        if (rh2 >= d1) {
+          C0_TIE2(p_lo, p_hi, c0_umul128(qh, d0));
+          if (p_hi > rh2 || (p_hi == rh2 && p_lo > u_next)) {
+            qh = qh - 1ULL;
+          }
+        }
+      }
+    }
+    u64 qj = q + 8ULL * j;
+    u64 borrow = 0ULL;
+    u64 i = 0ULL;
+    while (i + 4ULL <= nb) {
+      u64 l0 = 0ULL; u64 h0 = 0ULL; C0_TIE2(l0, h0, c0_umul128(((u64 *)r)[i], qh));
+      bool c = false; u64 t0 = 0ULL;
+      C0_TIE2(t0, c, c0_addc64(l0, borrow, false));
+      u64 l1 = 0ULL; u64 h1 = 0ULL; C0_TIE2(l1, h1, c0_umul128(((u64 *)r)[i + 1ULL], qh));
+      u64 t1 = 0ULL; C0_TIE2(t1, c, c0_addc64(l1, h0, c));
+      u64 l2 = 0ULL; u64 h2 = 0ULL; C0_TIE2(l2, h2, c0_umul128(((u64 *)r)[i + 2ULL], qh));
+      u64 t2 = 0ULL; C0_TIE2(t2, c, c0_addc64(l2, h1, c));
+      u64 l3 = 0ULL; u64 h3 = 0ULL; C0_TIE2(l3, h3, c0_umul128(((u64 *)r)[i + 3ULL], qh));
+      u64 t3 = 0ULL; C0_TIE2(t3, c, c0_addc64(l3, h2, c));
+      u64 b1 = 0ULL; bool d_c1 = false;
+      C0_TIE2(b1, d_c1, c0_addc64(h3, 0ULL, c));
+      bool br = false;
+      u64 o0 = 0ULL; C0_TIE2(o0, br, c0_subb64(((u64 *)qj)[i], t0, false)); ((u64 *)qj)[i] = o0;
+      u64 o1 = 0ULL; C0_TIE2(o1, br, c0_subb64(((u64 *)qj)[i + 1ULL], t1, br));
+      ((u64 *)qj)[i + 1ULL] = o1;
+      u64 o2 = 0ULL; C0_TIE2(o2, br, c0_subb64(((u64 *)qj)[i + 2ULL], t2, br));
+      ((u64 *)qj)[i + 2ULL] = o2;
+      u64 o3 = 0ULL; C0_TIE2(o3, br, c0_subb64(((u64 *)qj)[i + 3ULL], t3, br));
+      ((u64 *)qj)[i + 3ULL] = o3;
+      u64 b2 = 0ULL; bool d_c2 = false;
+      C0_TIE2(b2, d_c2, c0_addc64(b1, 0ULL, br));
+      borrow = b2;
+      i = i + 4ULL;
+    }
+    while (i < nb) {
+      u64 lo = 0ULL; u64 hi = 0ULL;
+      C0_TIE2(lo, hi, c0_umul128(((u64 *)r)[i], qh));
+      u64 t0 = 0ULL; u64 o0 = 0ULL; u64 b1 = 0ULL; u64 b2 = 0ULL;
+      bool c = false; bool br = false; bool d_c1 = false; bool d_c2 = false;
+      C0_TIE2(t0, c, c0_addc64(lo, borrow, false));
+      C0_TIE2(o0, br, c0_subb64(((u64 *)qj)[i], t0, false));
+      ((u64 *)qj)[i] = o0;
+      C0_TIE2(b1, d_c1, c0_addc64(hi, 0ULL, c));
+      C0_TIE2(b2, d_c2, c0_addc64(b1, 0ULL, br));
+      borrow = b2;
+      i = i + 1ULL;
+    }
+    if (borrow > u1) {
+      qh = qh - 1ULL;
+      u64 pd = qj;
+      u64 pr = r;
+      u64 rem = nb;
+      bool c = false;
+      while (rem > 0ULL) {
+        u64 sv = 0ULL;
+        C0_TIE2(sv, c, c0_addc64(*(u64 *)pd, *(u64 *)pr, c));
+        *(u64 *)pd = sv;
+        pd = pd + 8ULL;
+        pr = pr + 8ULL;
+        rem = rem - 1ULL;
+      }
+    }
+    if (j > 0ULL) {
+      u_top = ((u64 *)q)[j + nb - 1ULL];
+      ((u64 *)q)[j + nb - 1ULL] = qh;
+    } else {
+      q_lo = qh;
+    }
+  }
+  if (s == 0ULL) {
+    u64 i = 0ULL;
+    while (i < nb) {
+      ((u64 *)r)[i] = ((u64 *)q)[i];
+      i = i + 1ULL;
+    }
+  } else {
+    u64 ls = 64ULL - s;
+    u64 i = 0ULL;
+    while (i + 1ULL < nb) {
+      ((u64 *)r)[i] = (((u64 *)q)[i] >> s) | (((u64 *)q)[i + 1ULL] << ls);
+      i = i + 1ULL;
+    }
+    ((u64 *)r)[nb - 1ULL] = ((u64 *)q)[nb - 1ULL] >> s;
+  }
+  u64 qcnt = na - nb;
+  u64 k = 0ULL;
+  while (k < qcnt) {
+    ((u64 *)q)[1ULL + k] = ((u64 *)q)[nb + k];
+    k = k + 1ULL;
+  }
+  ((u64 *)q)[0ULL] = q_lo;
+  k = qcnt + 1ULL;
+  while (k < na) {
+    ((u64 *)q)[k] = 0ULL;
+    k = k + 1ULL;
   }
 }
 
@@ -566,30 +1185,163 @@ u64 bn_nat_gcd(u64 rt, u64 a, u64 b) {
   }
   u64 maxn = (na > nb) ? na : nb;
   u64 scr = bn_require_scratch(rt, 4ULL * maxn);
-  u64 bufA = scr;
-  u64 bufB = scr + 8ULL * maxn;
-  u64 bufQ = scr + 16ULL * maxn;
-  u64 bufR = scr + 24ULL * maxn;
-  na = bn_load_nat(a, bufA);
-  nb = bn_load_nat(b, bufB);
-  while (nb > 0ULL) {
-    if (bn_cmp(bufA, na, bufB, nb) < 0) {
-      bn_copy(bufR, bufA, na);
-      bn_copy(bufA, bufB, nb);
-      bn_copy(bufB, bufR, na);
-      u64 tmp = na;
-      na = nb;
-      nb = tmp;
-      continue;
-    }
-    bn_divmod(bufA, na, bufB, nb, bufQ, bufR);
-    u64 rn = bn_trim(bufR, nb);
-    bn_copy(bufA, bufB, nb);
-    na = nb;
-    bn_copy(bufB, bufR, rn);
-    nb = rn;
+  u64 u = scr;
+  u64 v = scr + 8ULL * maxn;
+  u64 t0 = scr + 16ULL * maxn;
+  u64 t1 = scr + 24ULL * maxn;
+  na = bn_load_nat(a, u);
+  nb = bn_load_nat(b, v);
+  if (bn_cmp(u, na, v, nb) < 0) {
+    u64 tp = u; u = v; v = tp;
+    u64 tn = na; na = nb; nb = tn;
   }
-  return bn_nat_from_limbs(rt, bufA, na);
+  while (nb > 0ULL) {
+    if (nb == 1ULL) {
+      u64 gv = ((u64 *)v)[0ULL];
+      u64 gu = 0ULL;
+      if (na == 1ULL) {
+        gu = ((u64 *)u)[0ULL];
+      } else {
+        bn_divmod(u, na, v, 1ULL, t0, t1);
+        gu = ((u64 *)t1)[0ULL];
+      }
+      if (gu != 0ULL) {
+        u64 sa = c0_ctz64(gv);
+        u64 sb = c0_ctz64(gu);
+        u64 shift = (sa < sb) ? sa : sb;
+        gv = gv >> sa;
+        gu = gu >> sb;
+        while (gv != gu) {
+          if (gv < gu) {
+            u64 t = gv; gv = gu; gu = t;
+          }
+          gv = gv - gu;
+          gv = gv >> c0_ctz64(gv);
+        }
+        gv = gv << shift;
+      }
+      ((u64 *)u)[0ULL] = gv;
+      na = 1ULL;
+      break;
+    }
+    u64 uh64 = 0ULL;
+    u64 vh64 = 0ULL;
+    u64 top_u = ((u64 *)u)[na - 1ULL];
+    u64 lz = c0_clz64(top_u);
+    if (lz == 0ULL) {
+      uh64 = top_u;
+      vh64 = (nb == na) ? ((u64 *)v)[na - 1ULL] : 0ULL;
+    } else {
+      u64 rs = 64ULL - lz;
+      uh64 = (top_u << lz) | (((u64 *)u)[na - 2ULL] >> rs);
+      if (nb == na) {
+        vh64 = (((u64 *)v)[na - 1ULL] << lz) | (((u64 *)v)[na - 2ULL] >> rs);
+      } else if (nb + 1ULL == na) {
+        vh64 = ((u64 *)v)[nb - 1ULL] >> rs;
+      } else {
+        vh64 = 0ULL;
+      }
+    }
+    u64 uh = uh64 >> 1;
+    u64 vh = vh64 >> 1;
+    u64 mA = 1ULL; u64 mB = 0ULL;
+    u64 mC = 0ULL; u64 mD = 1ULL;
+    bool even = true;
+    while (true) {
+      if (even) {
+        if (vh <= mC || uh < mB) {
+          break;
+        }
+        u64 vh_lo = vh - mC;
+        u64 vh_hi = vh + mD;
+        u64 q1 = (uh + mA) / vh_lo;
+        u64 q2 = (uh - mB) / vh_hi;
+        if (q1 != q2 || q1 == 0ULL) {
+          break;
+        }
+        u64 tA = mA + q1 * mC;
+        u64 tB = mB + q1 * mD;
+        u64 rem = uh - q1 * vh;
+        uh = vh; vh = rem;
+        mA = mC; mC = tA;
+        mB = mD; mD = tB;
+        even = false;
+      } else {
+        if (vh <= mD || uh < mA) {
+          break;
+        }
+        u64 vh_lo = vh - mD;
+        u64 vh_hi = vh + mC;
+        u64 q1 = (uh + mB) / vh_lo;
+        u64 q2 = (uh - mA) / vh_hi;
+        if (q1 != q2 || q1 == 0ULL) {
+          break;
+        }
+        u64 tA = mA + q1 * mC;
+        u64 tB = mB + q1 * mD;
+        u64 rem = uh - q1 * vh;
+        uh = vh; vh = rem;
+        mA = mC; mC = tA;
+        mB = mD; mD = tB;
+        even = true;
+      }
+    }
+    if (mB == 0ULL) {
+      bn_divmod(u, na, v, nb, t0, t1);
+      u64 rn = bn_trim(t1, nb);
+      u64 old_u = u;
+      u = v; na = nb;
+      v = t1; nb = rn;
+      t1 = old_u;
+    } else {
+      u64 p1 = even ? u : v;
+      u64 n1 = even ? na : nb;
+      u64 p2 = even ? v : u;
+      u64 n2 = even ? nb : na;
+      u64 cA = even ? mA : mB;
+      u64 cB = even ? mB : mA;
+      u64 cC = even ? mC : mD;
+      u64 cD = even ? mD : mC;
+      u64 k = 0ULL;
+      u64 pA_c = 0ULL; u64 pB_c = 0ULL;
+      bool br0 = false;
+      while (k < na) {
+        u64 xk = (k < n1) ? ((u64 *)p1)[k] : 0ULL;
+        u64 yk = (k < n2) ? ((u64 *)p2)[k] : 0ULL;
+        u64 lA = 0ULL; u64 hA = 0ULL; C0_TIE2(lA, hA, c0_umul128(xk, cA));
+        bool c0 = false; C0_TIE2(lA, c0, c0_addc64(lA, pA_c, false));
+        bool d0 = false; C0_TIE2(pA_c, d0, c0_addc64(hA, 0ULL, c0));
+        u64 lB = 0ULL; u64 hB = 0ULL; C0_TIE2(lB, hB, c0_umul128(yk, cB));
+        bool c1 = false; C0_TIE2(lB, c1, c0_addc64(lB, pB_c, false));
+        bool d1 = false; C0_TIE2(pB_c, d1, c0_addc64(hB, 0ULL, c1));
+        u64 diff0 = 0ULL; C0_TIE2(diff0, br0, c0_subb64(lA, lB, br0));
+        ((u64 *)t0)[k] = diff0;
+        k = k + 1ULL;
+      }
+      k = 0ULL;
+      u64 pD_c = 0ULL; u64 pC_c = 0ULL;
+      bool br1 = false;
+      while (k < na) {
+        u64 xk = (k < n1) ? ((u64 *)p1)[k] : 0ULL;
+        u64 yk = (k < n2) ? ((u64 *)p2)[k] : 0ULL;
+        u64 lD = 0ULL; u64 hD = 0ULL; C0_TIE2(lD, hD, c0_umul128(yk, cD));
+        bool c2 = false; C0_TIE2(lD, c2, c0_addc64(lD, pD_c, false));
+        bool d2 = false; C0_TIE2(pD_c, d2, c0_addc64(hD, 0ULL, c2));
+        u64 lC = 0ULL; u64 hC = 0ULL; C0_TIE2(lC, hC, c0_umul128(xk, cC));
+        bool c3 = false; C0_TIE2(lC, c3, c0_addc64(lC, pC_c, false));
+        bool d3 = false; C0_TIE2(pC_c, d3, c0_addc64(hC, 0ULL, c3));
+        u64 diff1 = 0ULL; C0_TIE2(diff1, br1, c0_subb64(lD, lC, br1));
+        ((u64 *)t1)[k] = diff1;
+        k = k + 1ULL;
+      }
+      u64 na2 = bn_trim(t0, na);
+      u64 nb2 = bn_trim(t1, na);
+      u64 old_u = u; u64 old_v = v;
+      u = t0; v = t1; na = na2; nb = nb2;
+      t0 = old_u; t1 = old_v;
+    }
+  }
+  return bn_nat_from_limbs(rt, u, na);
 }
 
 u64 lcnf_nat_arith(u64 rt, u64 op, u64 a, u64 b) {

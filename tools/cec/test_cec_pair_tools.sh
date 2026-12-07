@@ -19,6 +19,9 @@ CLI_ASAN="$TMP/bin/cec_pair_cli_asan"
 if [ ! -s "$ASM_X64" ]; then
   timeout 600 bash "$ROOT/tools/cec/build_cec_pair_cli.sh" \
     --arch x64 -o "$CLI_O2" --save-asm "$ASM_X64"
+  timeout 600 bash "$ROOT/tools/cec/build_cec_pair_cli.sh" \
+    --arch x64 --debug --emit-asm-only -o "$TMP/bin/cec_pair_debug_x64.s"
+  grep -q '\.cfi_startproc' "$TMP/bin/cec_pair_debug_x64.s"
 else
   echo "== Using cached certified x64 assembly: $ASM_X64 =="
   timeout 120 cc -std=c99 -O2 -Wall -Wextra -Werror -no-pie \
@@ -28,6 +31,12 @@ else
     }
   grep -v -e 'SFrame' "$TMP/cc_o2.log" >&2 || true
 fi
+timeout 15 bash "$ROOT/tools/cec/build_cec_pair_cli.sh" --arch x64 --debug --dry-run \
+  >"$TMP/pair_dry_x64.txt" 2>/dev/null
+grep -q 'emitX64DebugAsm' "$TMP/pair_dry_x64.txt"
+timeout 15 bash "$ROOT/tools/cec/build_cec_pair_cli.sh" --arch arm64 --debug --dry-run \
+  >"$TMP/pair_dry_arm64.txt" 2>/dev/null
+grep -q 'emitArm64DebugAsm' "$TMP/pair_dry_arm64.txt"
 timeout 120 cc -std=c99 -O2 -Wall -Wextra -Werror -no-pie \
   -fsanitize=address,undefined -fno-omit-frame-pointer -g \
   "$ROOT/tools/cec/cec_pair_cli.c" "$ASM_X64" -o "$CLI_ASAN" 2>"$TMP/cc_asan.log" || {

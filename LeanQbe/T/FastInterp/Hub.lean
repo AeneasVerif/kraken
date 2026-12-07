@@ -41,6 +41,10 @@ public import LeanQbe.T.FastInterp.MemKernelLemmas
 public import LeanQbe.T.FastInterp.MemLemmas
 public import LeanQbe.T.FastInterp.NatDivKernel
 public import LeanQbe.T.FastInterp.NatDivKernelLemmas
+public import LeanQbe.T.FastInterp.NatDivKernelLemmas1
+public import LeanQbe.T.FastInterp.NatDivKernelLemmas2
+public import LeanQbe.T.FastInterp.NatDivKernelLemmas3
+public import LeanQbe.T.FastInterp.NatDivKernelLemmas4
 public import LeanQbe.T.FastInterp.OpBridgeLemmas
 public import LeanQbe.T.FastInterp.OpEmitLemmas
 public import LeanQbe.T.FastInterp.OpSimLemmas

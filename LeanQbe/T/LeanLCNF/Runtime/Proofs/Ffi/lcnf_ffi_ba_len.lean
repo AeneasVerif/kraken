@@ -8,7 +8,7 @@ public import LeanQbe.T.LeanLCNF.LcnfC0Ffi
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi.lcnf_ffi_ba_len
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.Basic
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 
 /-!
 # WP Soundness Proof for `lcnf_ffi_ba_len` (`Runtime.Proofs.Ffi.lcnf_ffi_ba_len`)
@@ -19,7 +19,6 @@ set_option autoImplicit false
 namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi
 
 open LeanQbe.T
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi
 
 /-- Canonical `Γ`-parametric WP soundness proof for `lcnf_ffi_ba_len`. -/
@@ -30,7 +29,9 @@ public theorem lcnf_ffi_ba_len_wp (Γ : Env) :
   subst haddr
   dsimp only [Func.wp, lcnf_ffi_ba_len_body]
   try change LeanQbe.T.wp _ _ _ _ _
-  c0_hsteps
+  try c0_hstraight
+  refine FC.Head.head_wp_load rfl (ffi_load_ba_len hcanon hm) ?_
+  c0_hstraight
   exact hQ
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi

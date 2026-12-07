@@ -16,7 +16,7 @@ public import LeanQbe.T.Examples.Bitblast.Src.OpsDivCpop
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsDivCpop.Basic
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsDivCpop.DivHelpers
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpopHelpers
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.FrameCalc
