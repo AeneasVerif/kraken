@@ -1006,6 +1006,9 @@ public import LeanQbe.T.Examples.Native.Curve25519Limbs
 public import LeanQbe.T.Examples.Native.LratBytes
 public import LeanQbe.T.Examples.NvBridgeKit
 public import LeanQbe.T.Examples.Programs
+public import LeanQbe.T.Examples.Quartz.Syntax
+public import LeanQbe.T.Examples.Quartz.Transform
+public import LeanQbe.T.Examples.Quartz.Wf
 public import LeanQbe.T.Examples.UnionFind
 public import LeanQbe.T.Examples.UnionFindLemmas
 public import LeanQbe.T.Examples.UnionFindProg
