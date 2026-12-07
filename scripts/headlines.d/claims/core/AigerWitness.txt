@@ -1,0 +1,11 @@
+# Headline claims for LeanQbe.Claims.Core.AigerWitness
+LeanQbe.Claims.Core.AigerWitness LeanQbe.Claims.Core.AigerWitness.parseWitness19_def
+LeanQbe.Claims.Core.AigerWitness LeanQbe.Claims.Core.AigerWitness.WitnessHits_def
+LeanQbe.Claims.Core.AigerWitness LeanQbe.Claims.Core.AigerWitness.witnessHits_badReachable
+LeanQbe.Claims.Core.AigerWitness LeanQbe.Claims.Core.AigerWitness.aigWitness_moduleOk
+LeanQbe.Claims.Core.AigerWitness LeanQbe.Claims.Core.AigerWitness.aigWitnessModule_wf
+LeanQbe.Claims.Core.AigerWitness LeanQbe.Claims.Core.AigerWitness.aigWitnessModule_fns_length
+LeanQbe.Claims.Core.AigerWitness LeanQbe.Claims.Core.AigerWitness.aig_check_witness_sound
+LeanQbe.Claims.Core.AigerWitness LeanQbe.Claims.Core.AigerWitness.aig_witness_nv0_toggle_hits
+LeanQbe.Claims.Core.AigerWitness LeanQbe.Claims.Core.AigerWitness.aig_witness_nv_valid
+LeanQbe.Claims.Core.AigerWitness LeanQbe.Claims.Core.AigerWitness.aig_witness_nv_reject

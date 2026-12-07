@@ -1,0 +1,8 @@
+{
+  "claims": [
+    {"id":"lrat_bytes_x64_host","workstream":"Lrat","status":"landed","file":"LeanQbe/Claims/X64/Lrat.lean","theorems":["lrat_bytes_module_fnspec","lrat_check_bytes_x64_correct","lrat_check_bytes_x64_unsat"],"layout":"arbitrary_host","notes":"Arbitrary-host x86-64 LRAT proof checker soundness.","level":"Assembly","arch":"x64","verdicts":["1_unsat_rup_rat_del","0_reject"],"witness":"lrat_check_bytes_x64_accepts + rejects"},
+    {"id":"lrat_bytes_x64_nv","workstream":"Lrat","status":"landed","file":"LeanQbe/Claims/X64/Lrat.lean","theorems":["lrat_check_bytes_x64_accepts","lrat_check_bytes_x64_rejects"],"layout":"cert_host","notes":"Concrete x86-64 LRAT accept and reject witnesses.","level":"Assembly","arch":"x64","verdicts":["1_unsat_rup_rat_del","0_reject"],"witness":"lrat_check_bytes_x64_accepts (3-step RUP) + rejects"},
+    {"id":"lrat_bytes_arm64_host","workstream":"Lrat","status":"landed","file":"LeanQbe/Claims/Arm64/Lrat.lean","theorems":["lrat_bytes_module_fnspec","lrat_check_bytes_arm64_correct","lrat_check_bytes_arm64_unsat"],"layout":"arbitrary_host","notes":"Arbitrary-host AArch64 LRAT proof checker soundness.","level":"Assembly","arch":"arm64","verdicts":["1_unsat_rup_rat_del","0_reject"],"witness":"lrat_check_bytes_arm64_accepts + rejects"},
+    {"id":"lrat_bytes_arm64_nv","workstream":"Lrat","status":"landed","file":"LeanQbe/Claims/Arm64/Lrat.lean","theorems":["lrat_check_bytes_arm64_accepts","lrat_check_bytes_arm64_rejects"],"layout":"cert_host","notes":"Concrete AArch64 LRAT accept and reject witnesses.","level":"Assembly","arch":"arm64","verdicts":["1_unsat_rup_rat_del","0_reject"],"witness":"lrat_check_bytes_arm64_accepts (3-step RUP) + rejects"}
+  ]
+}

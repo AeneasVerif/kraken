@@ -49,9 +49,10 @@ def _stage_preflight_scripts(root: Path) -> Path:
         "preflight.sh",
         "lean_imports.py",
         "c0_layout.py",
-        "c0_legacy_baseline.json",
     ):
         shutil.copy2(SCRIPTS_DIR / name, scripts / name)
+    for dname in ("c0_scopes.d", "c0_legacy_baseline.d"):
+        shutil.copytree(SCRIPTS_DIR / dname, scripts / dname)
     (scripts / "check_firewall.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
     (scripts / "sync_hubs.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
     return scripts / "preflight.sh"

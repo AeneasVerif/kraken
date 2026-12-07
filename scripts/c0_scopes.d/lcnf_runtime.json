@@ -1,0 +1,34 @@
+{
+  "name": "LeanLCNF/Runtime",
+  "root": "LeanQbe/T/LeanLCNF/Runtime/",
+  "mod_prefix": "LeanQbe.T.LeanLCNF.Runtime",
+  "src_map": {
+    "Rt": [
+      "LeanQbe/T/LeanLCNF/LcnfC0Rt.lean"
+    ],
+    "BigNum": [
+      "LeanQbe/T/LeanLCNF/LcnfC0BigNum.lean"
+    ],
+    "Containers": [
+      "LeanQbe/T/LeanLCNF/c0/lcnf_c0_containers.c"
+    ],
+    "Strings": [
+      "LeanQbe/T/LeanLCNF/c0/lcnf_c0_strings.c"
+    ],
+    "Ffi": [
+      "LeanQbe/T/LeanLCNF/LcnfC0Ffi.lean"
+    ]
+  },
+  "legacy_globs": [
+    "LeanQbe/T/LeanLCNF/LcnfC0*Proof*.lean",
+    "LeanQbe/T/LeanLCNF/LcnfC0*Spec.lean"
+  ],
+  "legacy_import_re": "(?:^|\\.)LeanLCNF\\.LcnfC0[A-Za-z0-9]*(?:Proof|Spec)[A-Za-z0-9]*(?:\\.|$)",
+  "legacy_label": "LeanLCNF.LcnfC0*Proof/Spec",
+  "exempt_spec_top": [
+    "HdrFrame",
+    "HdrRecord",
+    "Ref",
+    "RtState"
+  ]
+}

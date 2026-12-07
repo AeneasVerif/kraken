@@ -1,0 +1,4 @@
+# Headline claims for LeanQbe.Claims.Core.Lcnf
+LeanQbe.Claims.Core.Lcnf LeanQbe.Claims.Core.Lcnf.perceus_sound
+LeanQbe.Claims.Core.Lcnf LeanQbe.Claims.Core.Lcnf.lowerModule_moduleOk
+LeanQbe.Claims.Core.Lcnf LeanQbe.Claims.Core.Lcnf.rtC0CoreMod_moduleOk

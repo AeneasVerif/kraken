@@ -1,0 +1,6 @@
+# Headline claims for LeanQbe.Claims.Arm64.Machine
+LeanQbe.Claims.Arm64.Machine LeanQbe.Claims.Arm64.Machine.step1_def
+LeanQbe.Claims.Arm64.Machine LeanQbe.Claims.Arm64.Machine.Effects.All_unaligned_sp_def
+LeanQbe.Claims.Arm64.Machine LeanQbe.Claims.Arm64.Machine.Effects.All_undefined_def
+LeanQbe.Claims.Arm64.Machine LeanQbe.Claims.Arm64.Machine.armRestored_def
+LeanQbe.Claims.Arm64.Machine LeanQbe.Claims.Arm64.Machine.arm_frameSpec
