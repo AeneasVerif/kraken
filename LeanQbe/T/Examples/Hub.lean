@@ -912,6 +912,7 @@ public import LeanQbe.T.Examples.FiatCrypto.Kit.LimbMem
 public import LeanQbe.T.Examples.FiatCrypto.Kit.LimbNative
 public import LeanQbe.T.Examples.FiatCrypto.P256ADX
 public import LeanQbe.T.Examples.FiatCrypto.P256Cert
+public import LeanQbe.T.Examples.FiatCrypto.P256Flat
 public import LeanQbe.T.Examples.FiatCrypto.WeightStream
 public import LeanQbe.T.Examples.FlatMatElab
 public import LeanQbe.T.Examples.GrindCheckers.AC.Bytes
