@@ -1229,7 +1229,7 @@ theorem isPureDir_all_iff_labels (L1 L2 : Labels) {d : Directive} (hd : isPureDi
       rw [isPureCE_interp_labels L1 L2 hd p1 p2]
       exact hnext _
     | ADR _ _ | ADRP _ _ | B _ | B_cond _ _ | BL _ | BLR _ | BR _ | RET _
-    | CBZ _ _ | CBNZ _ _ | TBZ _ _ _ | TBNZ _ _ _ =>
+    | CBZ _ _ | CBNZ _ _ | TBZ _ _ _ | TBNZ _ _ _ | NEON _ =>
       simp [isPureOp] at hd
     | _ =>
       exact hnext _

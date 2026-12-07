@@ -129,6 +129,9 @@ globs = [
   "LeanQbe.T.Arm64.IselShift",
   "LeanQbe.T.Arm64.IselShiftLemmas",
   "LeanQbe.T.Arm64.IselStepRules",
+  "LeanQbe.T.Arm64.IselVec",
+  "LeanQbe.T.Arm64.IselVecLemmas1",
+  "LeanQbe.T.Arm64.IselVecLemmas2",
   "LeanQbe.T.Arm64.LinkRec",
   "LeanQbe.T.Arm64.Litmus",
   "LeanQbe.T.Arm64.LratBytes",
@@ -139,6 +142,8 @@ globs = [
   "LeanQbe.T.Arm64.TargLegal",
   "LeanQbe.T.Arm64.TargLemmas",
   "LeanQbe.T.Arm64.UnionFind",
+  "LeanQbe.T.Arm64.VecTarg",
+  "LeanQbe.T.Arm64.VecTargLemmas",
   "LeanQbe.T.Arm64.WasmBulkOracle",
 ]
 
