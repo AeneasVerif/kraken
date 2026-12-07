@@ -12,6 +12,7 @@ public import LeanQbe.T.OptFlatLoadGather
 public import LeanQbe.T.OptFlatCfg
 public import LeanQbe.T.OptFlatBranch
 public import LeanQbe.T.OptFlatLoop
+public import LeanQbe.T.OptFlatPathCond
 public import LeanQbe.T.OptFlatSimplifyGroup
 
 /-!
@@ -246,11 +247,15 @@ public inductive FiPassKind
   | divConst
   | memLoad
   | loadGather
+  | deadLoadElim
   | assumeBits
   | licm
   | loopRotate
+  | pathCond
   | condThread
   | tailDup
+  | ifOpt
+  | ifOptBits
   deriving DecidableEq, Repr
 
 /-- Execute a single `FiPassKind` pass on a `TFlat` body under parameter types `as`. -/
@@ -265,11 +270,15 @@ public inductive FiPassKind
   | .divConst, tf => OptFlatMem.divConstFlat as tf
   | .memLoad, tf => OptFlatMem.memLoadFlat as tf
   | .loadGather, tf => OptFlatLoadGather.loadGatherFlat as tf
+  | .deadLoadElim, tf => OptFlatCfg.deadLoadElimFlat as tf
   | .assumeBits, tf => OptFlatMem.assumeBitsFlat as tf
   | .licm, tf => OptFlatLoop.licmFlat as tf
   | .loopRotate, tf => fiLoopRotateFlat as tf
+  | .pathCond, tf => OptFlatPathCond.pathCondOptFlat as tf
   | .condThread, tf => fiCondThreadFlat as tf
   | .tailDup, tf => OptFlatBranch.tailDupFlat as tf {}
+  | .ifOpt, tf => OptFlatCfg.ifOptFlat false as tf
+  | .ifOptBits, tf => OptFlatCfg.ifOptFlat true as tf
 
 /-- Sequentially apply a `List FiPassKind` pipeline over `tf`. -/
 @[expose] public def runFiPasses (passes : List FiPassKind) (as : List Ty) {rs : List Ty}
@@ -280,20 +289,33 @@ public inductive FiPassKind
 @[expose] public def fiOptPasses : List FiPassKind :=
   [.stripPrefetch, .fold, .copy, .gvn, .dceP]
 
-/-- Deduplicated FastInterp IR pre-pass list: strips `.prefetch` + dead address calculations
-first, runs pre-loop `fold → copy → dceP`, CFG/loop/memory passes (`simplifyGroupPlan → divConst →
-licm → memLoad → loadGather → loopRotate → condThread → tailDup → simplifyGroupPlan`), and single
-final `gvn → fold → dceP` (`2x fold`, `1x copy`, `1x memLoad`, `1x loadGather`, `1x gvn`,
-`2x dceP`). Running `memLoad → loadGather` right after `licm` (before `loopRotate → condThread`)
-forwards dominating stores/loads and coalesces contiguous little-endian byte-gather trees into
-wide `loaduh`/`loadw`/`loadl` loads before loop header rotation and condition threading;
-`assumeBits` is exposed on `FiPassKind` and omitted here after A/B measurement (`< 0.01%` dispatch
-reduction across all 8 suites). -/
+/-- Deduplicated FastInterp IR pre-pass list without `ifOpt` (`loadGather + pathCond +
+deadLoadElim`): strict dispatch win across all 8 suites even without branchless `CMOV`
+handlers. Deliberately omits `canonFlat`, `copyWidenWith`, `addrRangeOptFlat`, and `peelFlat`,
+which empirically disrupt pure-bytecode `MemKernel`/EA fusion or inflate code size. -/
+@[expose] public def fiPrepassNoIfPasses : List FiPassKind :=
+  [ .stripPrefetch, .fold, .copy, .dceP
+  , .simplifyGroupPlan, .divConst, .licm, .memLoad, .loadGather, .deadLoadElim
+  , .loopRotate, .pathCond, .condThread
+  , .tailDup, .simplifyGroupPlan
+  , .gvn, .fold, .deadLoadElim, .dceP
+  ]
+
+/-- Deduplicated FastInterp IR pre-pass list (`loadGather + pathCond + deadLoadElim + ifOpt`):
+strips `.prefetch` + dead address calculations first, runs pre-loop `fold → copy → dceP →
+ifOpt → simplifyGroupPlan → divConst → licm → memLoad → loadGather → ifOptBits →
+simplifyGroupPlan → deadLoadElim → loopRotate → pathCond → condThread → tailDup →
+simplifyGroupPlan`, and final `gvn → fold → deadLoadElim → dceP`. Eliminates ~10.4% of dynamic
+Kissat branches into branchless `cmp + select` (paired with V6 12-insn `CMOV` handlers) and
+forwards dominating path conditions & byte-gather loads; deliberately omits `assumeBits`,
+`canonFlat`, `copyWidenWith`, `addrRangeOptFlat`, and `peelFlat`. -/
 @[expose] public def fiPrepassPasses : List FiPassKind :=
   [ .stripPrefetch, .fold, .copy, .dceP
-  , .simplifyGroupPlan, .divConst, .licm, .memLoad, .loadGather, .loopRotate, .condThread
+  , .ifOpt, .simplifyGroupPlan, .divConst, .licm, .memLoad, .loadGather
+  , .ifOptBits, .simplifyGroupPlan, .deadLoadElim
+  , .loopRotate, .pathCond, .condThread
   , .tailDup, .simplifyGroupPlan
-  , .gvn, .fold, .dceP
+  , .gvn, .fold, .deadLoadElim, .dceP
   ]
 
 /-- Direct `TFlat` scalar cleanup pipeline (`runFiPasses fiOptPasses`). -/
