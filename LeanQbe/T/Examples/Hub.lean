@@ -1148,10 +1148,15 @@ public import LeanQbe.T.Examples.Sundance.Spec.StepSound
 public import LeanQbe.T.Examples.Sundance.Src.Arena
 public import LeanQbe.T.Examples.Sundance.Src.BvLower
 public import LeanQbe.T.Examples.Sundance.Src.BvPolyEmit
+public import LeanQbe.T.Examples.Sundance.Src.CdclT
 public import LeanQbe.T.Examples.Sundance.Src.Cnf
+public import LeanQbe.T.Examples.Sundance.Src.DtQuant
+public import LeanQbe.T.Examples.Sundance.Src.Egraph
+public import LeanQbe.T.Examples.Sundance.Src.Ematch
 public import LeanQbe.T.Examples.Sundance.Src.Header
 public import LeanQbe.T.Examples.Sundance.Src.KissatBridge
 public import LeanQbe.T.Examples.Sundance.Src.Parser
+public import LeanQbe.T.Examples.Sundance.Src.ProofForest
 public import LeanQbe.T.Examples.UnionFind
 public import LeanQbe.T.Examples.UnionFindLemmas
 public import LeanQbe.T.Examples.UnionFindProg
