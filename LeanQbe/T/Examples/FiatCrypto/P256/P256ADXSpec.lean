@@ -1105,7 +1105,7 @@ private theorem twoStepsP256SetupK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     (hk : ∀ xp h0c, wpGen ObsSem.ct Γ Q X (k xp h0c) m tr) :
     wpGen ObsSem.ct Γ Q X (twoStepsP256SetupK x y k) m tr := by
   simp only [twoStepsP256SetupK, wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe,
-    Ty.hasFloat, Bool.not_false, Bool.false_eq_true, ↓reduceIte, i64]
+    Ty.hasFloat, Bool.not_false, Bool.false_eq_true, ↓reduceIte]
   exact ⟨trivial, trivial, trivial, trivial, hk _ _⟩
 
 private theorem condSubP256K_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
