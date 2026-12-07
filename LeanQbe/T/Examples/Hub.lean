@@ -612,6 +612,8 @@ public import LeanQbe.T.Examples.Cec.IndInv.Spec.Stages
 public import LeanQbe.T.Examples.Cec.IndInv.Src.Header
 public import LeanQbe.T.Examples.Cec.IndInv.Src.IndInv
 public import LeanQbe.T.Examples.Cec.IndInv.Src.Module
+public import LeanQbe.T.Examples.Cec.IndInv.WasmPdr.Bridge
+public import LeanQbe.T.Examples.Cec.IndInv.WasmPdr.WasmBytes
 public import LeanQbe.T.Examples.Cec.KissatLink
 public import LeanQbe.T.Examples.Cec.KissatLinkMod
 public import LeanQbe.T.Examples.Cec.KissatLinkSpec
