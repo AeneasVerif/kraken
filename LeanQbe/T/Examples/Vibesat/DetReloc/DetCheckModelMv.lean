@@ -13,7 +13,6 @@ public import LeanQbe.T.Examples.Kissat.Src.Dimacs
 import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.Basic
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
 
 /-!
 # Model-Checker `mv` Bound Adapter (`Vibesat.DetReloc.DetCheckModelMv`)

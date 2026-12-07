@@ -10,10 +10,8 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Bvp1
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Validate0
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.DriverHelpers
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
-import LeanQbe.T.Logic.FrameCalc
 import Kraken.Separation
 import Kraken.Mem
 
@@ -30,7 +28,7 @@ namespace LeanQbe.T.Examples.Bitblast.DetReloc
 
 open Std Std.ExtHashMap Std.Sat Std.Tactic.BVDecide
 open LeanQbe.T
-open LeanQbe.T.ProofKit
+open LeanQbe.T.Det.BoundaryKit
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.LratBytes
@@ -49,21 +47,12 @@ open LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
 public section
 
 private theorem bvHdrPtr_valRel_base1 {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {hp₂ : BitVec 64}
-    (h : ValRel cfg ρ₁ ρ₂ bvHdrPtr i64 (ρ₁.base 1) hp₂) : hp₂ = ρ₂.base 1 := by
-  simp only [bvHdrPtr, ValRel] at h
-  obtain ⟨_, off, _, hle0, _, _, h1, h2⟩ := h
-  have hoff0 : off = 0 := Nat.le_zero.mp hle0
-  subst hoff0
-  have h0 : ρ₁.base 1 + BitVec.ofNat 64 0 = ρ₁.base 1 := by simp
-  rw [h0] at h1
-  have hd : hp₂ = ρ₁.base 1 + ρ₁.delta ρ₂ 1 := by
-    rw [h2, ← h1, BitVec.add_zero, Placement.base_add_delta]
-  rw [hd, Placement.base_add_delta]
+    (h : ValRel cfg ρ₁ ρ₂ bvHdrPtr i64 (ρ₁.base 1) hp₂) : hp₂ = ρ₂.base 1 :=
+  valRel_regionBase_eq h
 
 private theorem bvHdrPtr_base1_valRel {cfg : RelocCfg} (h1 : 1 < cfg.numRegions)
-    (ρ₁ ρ₂ : Placement) : ValRel cfg ρ₁ ρ₂ bvHdrPtr i64 (ρ₁.base 1) (ρ₂.base 1) := by
-  simp only [bvHdrPtr, ValRel]
-  refine ⟨h1, 0, Nat.le_refl 0, Nat.le_refl 0, ⟨0, rfl⟩, by omega, ?_, ?_⟩ <;> simp
+    (ρ₁ ρ₂ : Placement) : ValRel cfg ρ₁ ρ₂ bvHdrPtr i64 (ρ₁.base 1) (ρ₂.base 1) :=
+  valRel_regionBase_mk h1 ρ₁ ρ₂
 
 /-- Region-aligned specification environment for `CalleeBoundaryReloc` proofs of `bv_eval_program`,
 `bv_coi_mark`, and `bv_dimacs_write`. -/

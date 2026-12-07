@@ -44,6 +44,7 @@ public import LeanQbe.T.DceLemmas
 public import LeanQbe.T.DceParam
 public import LeanQbe.T.DceParamLemmas
 public import LeanQbe.T.DebugAsmCommon
+public import LeanQbe.T.Det.BoundaryKit
 public import LeanQbe.T.Det.ClaimTypes
 public import LeanQbe.T.Det.DetTactics
 public import LeanQbe.T.Det.FlatInterpDet

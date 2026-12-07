@@ -126,8 +126,8 @@ public import LeanQbe.T.Examples.Arisca.Proofs.Driver.arisca_check_aig
 public import LeanQbe.T.Examples.Arisca.Proofs.Driver.arisca_check_bytes
 public import LeanQbe.T.Examples.Arisca.Proofs.Full
 public import LeanQbe.T.Examples.Arisca.Proofs.FullNv
-public import LeanQbe.T.Examples.Arisca.Proofs.FullNvCore
-public import LeanQbe.T.Examples.Arisca.Proofs.FullNvMem
+public import LeanQbe.T.Examples.Arisca.Proofs.FullNvCert
+public import LeanQbe.T.Examples.Arisca.Proofs.FullNvInput
 public import LeanQbe.T.Examples.Arisca.Proofs.FullWf
 public import LeanQbe.T.Examples.Arisca.Proofs.Header
 public import LeanQbe.T.Examples.Arisca.Proofs.Header.Basic
@@ -951,6 +951,16 @@ public import LeanQbe.T.Examples.Vibesat.DetReloc.BoundaryStep
 public import LeanQbe.T.Examples.Vibesat.DetReloc.BoundaryWasm
 public import LeanQbe.T.Examples.Vibesat.DetReloc.Cfg
 public import LeanQbe.T.Examples.Vibesat.DetReloc.Check
+public import LeanQbe.T.Examples.Vibesat.DetReloc.CheckBase
+public import LeanQbe.T.Examples.Vibesat.DetReloc.CheckHostS0
+public import LeanQbe.T.Examples.Vibesat.DetReloc.CheckHostS1
+public import LeanQbe.T.Examples.Vibesat.DetReloc.CheckNames
+public import LeanQbe.T.Examples.Vibesat.DetReloc.CheckNoS3S0
+public import LeanQbe.T.Examples.Vibesat.DetReloc.CheckNoS3S1
+public import LeanQbe.T.Examples.Vibesat.DetReloc.CheckNoS3S2
+public import LeanQbe.T.Examples.Vibesat.DetReloc.CheckNoS3S3
+public import LeanQbe.T.Examples.Vibesat.DetReloc.CheckNoS3S4
+public import LeanQbe.T.Examples.Vibesat.DetReloc.CheckNoS3S5
 public import LeanQbe.T.Examples.Vibesat.DetReloc.DetCheckModelMv
 public import LeanQbe.T.Examples.Vibesat.DetReloc.DetEnv
 public import LeanQbe.T.Examples.Vibesat.DetReloc.DetWasmStages
