@@ -1,9 +1,7 @@
 module
-
 public import LeanQbe.T.LeanLCNF.LcnfC0LoopDemoProof3
 public import LeanQbe.T.LeanLCNF.LcnfC0LinkKit
 import LeanQbe.T.Logic.FrameCalc.HeadCore
-meta import LeanQbe.T.Logic.FrameCalc.HeadCore
 
 /-!
 # Dual-Arch WP Proof for `FactLoop` (`LcnfC0LoopDemoProof4`)

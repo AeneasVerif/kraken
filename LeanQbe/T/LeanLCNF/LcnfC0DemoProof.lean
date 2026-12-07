@@ -5,9 +5,7 @@ public import LeanQbe.T.LeanLCNF.LcnfC0LinkKit
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
-import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.FrameCalc.HeadCore
-meta import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Logic.Cells
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation

@@ -4,9 +4,7 @@ public import LeanQbe.T.LeanLCNF.LcnfC0ArrayDemo
 public import LeanQbe.T.LeanLCNF.LcnfC0LinkKit
 public import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
-import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.FrameCalc.HeadCore
-meta import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Logic.Rules
 
 /-!
