@@ -4,14 +4,14 @@
 Compiles standalone static executables for BOTH `clang -O3` (`*_c`) AND
 `LeanQbe` (`*_qbe`) across all 8 verified C0 suites:
   Collatz, LRAT, UnionFind, BigNum, Arisca, Bitblast, Cec, Kissat
-along with the static zero-dependency C runner `bin/c0_suite_runner`, deterministic
+along with the static zero-dependency C runner `bin/fi_suite_runner`, deterministic
 external input fixtures (`wk/`, `cnfs/`, `canaries/`), and relocatable
 `workloads.tsv` + `manifest.json` manifests.
 
 Every staged binary is verified to be a valid static 64-bit ELF executable for the
 target ISA with zero dynamic library dependencies (`file` + `readelf -d` + ELF phdrs).
 
-Pure Python 3 stdlib only (reuses `asm_census.py` and `c0_8suite_profile.py`).
+Pure Python 3 stdlib only (reuses `asm_census.py`, `bench_util.py`, and `c0_8suite_profile.py`).
 """
 from __future__ import annotations
 
@@ -19,13 +19,10 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import contextlib
 import datetime
-import hashlib
 import json
 import os
 import pathlib
-import re
 import shutil
-import struct
 import subprocess
 import sys
 import tempfile
@@ -39,6 +36,12 @@ if str(PERF_DIR) not in sys.path:
     sys.path.insert(0, str(PERF_DIR))
 
 import asm_census as ac  # noqa: E402
+from bench_util import (  # noqa: E402
+    KISSAT_CNFS_REL,
+    inspect_elf_static,
+    stage_kissat_18_cnfs,
+    verify_static_binary,
+)
 import c0_8suite_profile as prof  # noqa: E402
 
 SUITE_BIN_PREFIX: dict[str, str] = {
@@ -61,27 +64,6 @@ SUITE_DRIVER_DEFINE: dict[str, str] = {
     "Bitblast": "BENCH_BV",
     "Cec": "BENCH_CEC",
 }
-
-KISSAT_CNFS_REL: list[str] = [
-    "cnfs/php_4_3.cnf",
-    "cnfs/php_5_4.cnf",
-    "cnfs/php_6_5.cnf",
-    "cnfs/php_7_6.cnf",
-    "cnfs/r3sat_50_200_sat.cnf",
-    "cnfs/r3sat_75_320_sat.cnf",
-    "cnfs/r3sat_50_230_unsat.cnf",
-    "cnfs/r3sat_100_426_unsat.cnf",
-    "canaries/c01_bva_prod6_8x32.cnf",
-    "canaries/c02_miter_add16.cnf",
-    "canaries/c03_sweep_cone230.cnf",
-    "canaries/c04_xor3_sys_n60.cnf",
-    "canaries/c04_urquhart_u4.cnf",
-    "canaries/c06_deep_chrono_180.cnf",
-    "canaries/c08_pebbling_h8.cnf",
-    "canaries/c08_schur_3_14.cnf",
-    "canaries/c08_mycielski5_4col.cnf",
-    "canaries/c09_big_backbone_500.cnf",
-]
 
 WK_FILES_REL: list[str] = [
     "wk/lrat_chain.cnf",
@@ -108,89 +90,34 @@ def expand_build_suites(suites: list[str]) -> list[str]:
     return [s for s in prof.SUITES_ALL if s in needed]
 
 
+_DRIVER_WORKLOADS: dict[str, list[tuple[str, str]]] = {
+    "Collatz": [("collatz_sweep", "--reps 1 --sweep 200000 1000 1")],
+    "LRAT": [("lrat_chain", "--reps 1 --cnf wk/lrat_chain.cnf --lrat wk/lrat_chain.lrat --work-bytes 2097152 --iters 50")],
+    "UnionFind": [(f"uf_{m}", f"--reps 1 {m} 65536 40") for m in ("call", "inline")],
+    "BigNum": [(f"bignum_{c}", f"--reps 1 --case {c}") for c in ("bn_mul_16", "bn_mul_64", "bn_add_64", "bn_divmod_64_32")],
+    "Arisca": [("arisca_u16", "--reps 1 --aig wk/u_array_16.aig --art wk/u_array_16.art --work-bytes 4194304 --iters 20")],
+    "Bitblast": [("bv_dist5", "--reps 1 --prog wk/bv_mul_dist5.bvp --fuel 100000000 --work-bytes 4194304 --iters 1")],
+    "Cec": [("cec_mul5", "--reps 1 --prob wk/cec_mul5_fraig.prob --hints wk/cec_mul5_fraig.hints --work-bytes 4194304 --iters 5")],
+}
+
+
 def build_workload_specs(suites: list[str]) -> list[dict[str, str]]:
     """Build ordered relocatable workload specifications for the selected suites."""
     specs: list[dict[str, str]] = []
-    if "Collatz" in suites:
-        specs.append({
-            "suite": "Collatz",
-            "workload": "collatz_sweep",
-            "kind": "driver",
-            "clang_bin": "bin/collatz_c",
-            "leanqbe_bin": "bin/collatz_qbe",
-            "args": "--reps 1 --sweep 200000 1000 1",
-        })
-    if "LRAT" in suites:
-        specs.append({
-            "suite": "LRAT",
-            "workload": "lrat_chain",
-            "kind": "driver",
-            "clang_bin": "bin/lrat_c",
-            "leanqbe_bin": "bin/lrat_qbe",
-            "args": "--reps 1 --cnf wk/lrat_chain.cnf --lrat wk/lrat_chain.lrat "
-                    "--work-bytes 2097152 --iters 50",
-        })
-    if "UnionFind" in suites:
-        for mode in ("call", "inline"):
+    for s in suites:
+        pfx = SUITE_BIN_PREFIX[s]
+        for wl, args in _DRIVER_WORKLOADS.get(s, []):
             specs.append({
-                "suite": "UnionFind",
-                "workload": f"uf_{mode}",
-                "kind": "driver",
-                "clang_bin": "bin/uf_c",
-                "leanqbe_bin": "bin/uf_qbe",
-                "args": f"--reps 1 {mode} 65536 40",
+                "suite": s, "workload": wl, "kind": "driver",
+                "clang_bin": f"bin/{pfx}_c", "leanqbe_bin": f"bin/{pfx}_qbe", "args": args,
             })
-    if "BigNum" in suites:
-        for case_name in ("bn_mul_16", "bn_mul_64", "bn_add_64", "bn_divmod_64_32"):
-            specs.append({
-                "suite": "BigNum",
-                "workload": f"bignum_{case_name}",
-                "kind": "driver",
-                "clang_bin": "bin/bignum_c",
-                "leanqbe_bin": "bin/bignum_qbe",
-                "args": f"--reps 1 --case {case_name}",
-            })
-    if "Arisca" in suites:
-        specs.append({
-            "suite": "Arisca",
-            "workload": "arisca_u16",
-            "kind": "driver",
-            "clang_bin": "bin/arisca_c",
-            "leanqbe_bin": "bin/arisca_qbe",
-            "args": "--reps 1 --aig wk/u_array_16.aig --art wk/u_array_16.art "
-                    "--work-bytes 4194304 --iters 20",
-        })
-    if "Bitblast" in suites:
-        specs.append({
-            "suite": "Bitblast",
-            "workload": "bv_dist5",
-            "kind": "driver",
-            "clang_bin": "bin/bv_c",
-            "leanqbe_bin": "bin/bv_qbe",
-            "args": "--reps 1 --prog wk/bv_mul_dist5.bvp --fuel 100000000 "
-                    "--work-bytes 4194304 --iters 1",
-        })
-    if "Cec" in suites:
-        specs.append({
-            "suite": "Cec",
-            "workload": "cec_mul5",
-            "kind": "driver",
-            "clang_bin": "bin/cec_c",
-            "leanqbe_bin": "bin/cec_qbe",
-            "args": "--reps 1 --prob wk/cec_mul5_fraig.prob --hints wk/cec_mul5_fraig.hints "
-                    "--work-bytes 4194304 --iters 5",
-        })
-    if "Kissat" in suites:
-        for rel in KISSAT_CNFS_REL:
-            name = os.path.basename(rel)
-            specs.append({
-                "suite": "Kissat",
-                "workload": f"kissat:{name}",
-                "kind": "kissat",
-                "clang_bin": "bin/kissat_c",
-                "leanqbe_bin": "bin/kissat_qbe",
-                "args": f"{KISSAT_WORK_BYTES} {KISSAT_FUEL} {rel}",
-            })
+        if s == "Kissat":
+            for rel in KISSAT_CNFS_REL:
+                specs.append({
+                    "suite": "Kissat", "workload": f"kissat:{os.path.basename(rel)}", "kind": "kissat",
+                    "clang_bin": "bin/kissat_c", "leanqbe_bin": "bin/kissat_qbe",
+                    "args": f"{KISSAT_WORK_BYTES} {KISSAT_FUEL} {rel}",
+                })
     return specs
 
 
@@ -202,95 +129,6 @@ def format_workloads_tsv(specs: list[dict[str, str]]) -> str:
             f"{sp['clang_bin']}\t{sp['leanqbe_bin']}\t{sp['args']}"
         )
     return "\n".join(lines) + "\n"
-
-
-def inspect_elf_static(path: pathlib.Path) -> dict[str, Any]:
-    """Inspect ELF64 header and program headers for arch and static linkage."""
-    with path.open("rb") as f:
-        ehdr = f.read(64)
-        if len(ehdr) < 64 or ehdr[:4] != b"\x7fELF":
-            raise RuntimeError(f"{path}: not an ELF file")
-        if ehdr[4] != 2 or ehdr[5] != 1:
-            raise RuntimeError(
-                f"{path}: expected 64-bit little-endian ELF (class={ehdr[4]}, data={ehdr[5]})"
-            )
-        e_machine = struct.unpack("<H", ehdr[18:20])[0]
-        e_phoff = struct.unpack("<Q", ehdr[32:40])[0]
-        e_phentsize = struct.unpack("<H", ehdr[54:56])[0]
-        e_phnum = struct.unpack("<H", ehdr[56:58])[0]
-        has_interp = False
-        has_dynamic = False
-        if e_phoff and e_phnum and e_phentsize >= 4:
-            f.seek(e_phoff)
-            for _ in range(e_phnum):
-                phdr = f.read(e_phentsize)
-                if len(phdr) < 4:
-                    break
-                p_type = struct.unpack("<I", phdr[:4])[0]
-                if p_type == 3:  # PT_INTERP
-                    has_interp = True
-                elif p_type == 2:  # PT_DYNAMIC
-                    has_dynamic = True
-    elf_arch = {0x3E: "x86_64", 0xB7: "aarch64"}.get(e_machine, f"unknown(0x{e_machine:x})")
-    return {
-        "elf_arch": elf_arch,
-        "e_machine": e_machine,
-        "has_pt_interp": has_interp,
-        "has_pt_dynamic": has_dynamic,
-    }
-
-
-def verify_static_binary(path: pathlib.Path, target_arch: str) -> dict[str, Any]:
-    """Verify binary is an executable static ELF matching `target_arch` with zero dynamic deps."""
-    if not path.is_file() or not os.access(path, os.X_OK):
-        raise RuntimeError(f"Missing or non-executable binary: {path}")
-    info = inspect_elf_static(path)
-    if info["elf_arch"] != target_arch:
-        raise RuntimeError(
-            f"{path}: ELF arch '{info['elf_arch']}' != target '{target_arch}'"
-        )
-    if info["has_pt_interp"] or info["has_pt_dynamic"]:
-        raise RuntimeError(
-            f"{path}: binary is dynamically linked (PT_INTERP={info['has_pt_interp']}, "
-            f"PT_DYNAMIC={info['has_pt_dynamic']})"
-        )
-
-    file_desc = ""
-    if shutil.which("file"):
-        file_desc = subprocess.check_output(["file", "-L", "-b", str(path)], text=True).strip()
-        if "ELF 64-bit" not in file_desc or "statically linked" not in file_desc:
-            raise RuntimeError(f"{path}: failed static `file` check: {file_desc}")
-        arch_pat = r"x86-64|x86_64" if target_arch == "x86_64" else r"ARM aarch64|aarch64"
-        if not re.search(arch_pat, file_desc):
-            raise RuntimeError(f"{path}: `file` arch mismatch ({target_arch}): {file_desc}")
-
-    readelf_machine = ""
-    if shutil.which("readelf"):
-        rd_h = subprocess.check_output(["readelf", "-h", str(path)], text=True)
-        m = re.search(r"^\s*Machine:\s*(.+)$", rd_h, re.MULTILINE)
-        readelf_machine = m.group(1).strip() if m else ""
-        expected_mach = "X86-64" if target_arch == "x86_64" else "AArch64"
-        if expected_mach not in readelf_machine:
-            raise RuntimeError(
-                f"{path}: `readelf -h` Machine '{readelf_machine}' does not contain '{expected_mach}'"
-            )
-        rd_d = subprocess.check_output(["readelf", "-d", str(path)], text=True, stderr=subprocess.STDOUT)
-        needed = [ln.strip() for ln in rd_d.splitlines() if "NEEDED" in ln]
-        if needed:
-            raise RuntimeError(f"{path}: unexpected NEEDED dynamic deps in `readelf -d`: {needed}")
-        if "There is no dynamic section" not in rd_d and rd_d.strip():
-            raise RuntimeError(f"{path}: unexpected `readelf -d` dynamic section:\n{rd_d}")
-
-    data = path.read_bytes()
-    return {
-        "relpath": f"bin/{path.name}",
-        "bytes": len(data),
-        "sha256": hashlib.sha256(data).hexdigest(),
-        "elf_arch": info["elf_arch"],
-        "readelf_machine": readelf_machine,
-        "file": file_desc,
-        "dynamic_deps": [],
-    }
 
 
 def resolve_cc_for_arch(arch: str, cc_override: str | None = None) -> str:
@@ -387,8 +225,8 @@ def compile_static_runner(
     out_bin: pathlib.Path,
     runner_cc_override: str | None = None,
 ) -> dict[str, Any]:
-    """Compile `scripts/perf/c0_suite_runner.c` statically for `arch`."""
-    runner_src = PERF_DIR / "c0_suite_runner.c"
+    """Compile `scripts/perf/fi_suite_runner.c` statically for `arch`."""
+    runner_src = PERF_DIR / "fi_suite_runner.c"
     if not runner_src.is_file():
         raise FileNotFoundError(f"Missing {runner_src}")
 
@@ -416,7 +254,7 @@ def compile_static_runner(
         if res.returncode == 0:
             return verify_static_binary(out_bin, arch)
         last_err = res.stderr or res.stdout
-    raise RuntimeError(f"Failed compiling static c0_suite_runner for {arch}: {last_err}")
+    raise RuntimeError(f"Failed compiling static fi_suite_runner for {arch}: {last_err}")
 
 
 def stage_fixtures(root: pathlib.Path, suites: list[str], out_dir: pathlib.Path) -> list[str]:
@@ -435,71 +273,17 @@ def stage_fixtures(root: pathlib.Path, suites: list[str], out_dir: pathlib.Path)
         staged.extend(WK_FILES_REL)
 
     if "Kissat" in suites:
-        cnfs_dir = out_dir / "cnfs"
-        can_dir = out_dir / "canaries"
-        cnfs_dir.mkdir(parents=True, exist_ok=True)
-        can_dir.mkdir(parents=True, exist_ok=True)
-        prof._run([
-            sys.executable, "-B", str(root / "bench/kissat/gen_canary_cnfs.py"), str(can_dir),
-        ], timeout=30.0)
-        sys.path.insert(0, str(root / "bench/kissat"))
-        try:
-            import cnf_families as cf  # type: ignore
-            for p in (4, 5, 6, 7):
-                nv, cls = cf.gen_php(p, p - 1)
-                cf.write_cnf(str(cnfs_dir / f"php_{p}_{p-1}.cnf"), nv, cls)
-            for n, m, seed, tag in (
-                (50, 200, 1, "r3sat_50_200_sat"),
-                (75, 320, 3, "r3sat_75_320_sat"),
-                (50, 230, 2, "r3sat_50_230_unsat"),
-                (100, 426, 7, "r3sat_100_426_unsat"),
-            ):
-                nv, cls = cf.gen_rand3sat(n, m, seed)
-                cf.write_cnf(str(cnfs_dir / f"{tag}.cnf"), nv, cls)
-        finally:
-            if str(root / "bench/kissat") in sys.path:
-                sys.path.remove(str(root / "bench/kissat"))
-        for rel in KISSAT_CNFS_REL:
-            if not (out_dir / rel).is_file():
-                raise RuntimeError(f"Missing expected Kissat CNF fixture: {out_dir / rel}")
-        staged.extend(KISSAT_CNFS_REL)
+        staged.extend(stage_kissat_18_cnfs(root, out_dir))
     return staged
 
 
 def ensure_export_objs(root: pathlib.Path, arches: list[str], work_dir: pathlib.Path, jobs: int) -> None:
     """Ensure fresh `.olean` and `.c` IR artifacts for all target modules via `build_bounded.sh`."""
     del work_dir
-    targets = [
-        "LeanQbe.T.MainInline",
-        "LeanQbe.T.Driver",
-    ]
-    for arch in arches:
-        if arch == "x86_64":
-            targets.extend(["LeanQbe.T.Amd64.Isa", "LeanQbe.T.Amd64.PrintATTAlign"])
-        else:
-            targets.extend(["LeanQbe.T.Arm64.Isa", "LeanQbe.T.Arm64.PrintAlign"])
-    targets.extend([
-        "LeanQbe.T.Examples.Native.Collatz",
-        "LeanQbe.T.Examples.LratBytes.Spec.Lib.Module",
-        "LeanQbe.T.Examples.UnionFindProg",
-        "LeanQbe.T.LeanLCNF.LcnfC0Full",
-        "LeanQbe.T.Examples.FastInterp.BigNumFiPrepass",
-        "LeanQbe.T.Examples.Arisca.Src.Module",
-        "LeanQbe.T.Examples.FastInterp.AriscaFi",
-        "LeanQbe.T.Examples.Bitblast.Src.Full",
-        "LeanQbe.T.Examples.FastInterp.BvFi",
-        "LeanQbe.T.Examples.Cec.Src.Module",
-        "LeanQbe.T.Examples.FastInterp.CecFi",
-        "LeanQbe.T.Examples.Kissat.Src.Full",
-        "LeanQbe.T.Examples.Kissat.Src.InlPolicy",
-    ])
-    unique_targets = list(dict.fromkeys(targets))
+    unique_targets = prof.suite_build_targets(arches, prof.SUITES_ALL)
     subprocess.run(
         ["bash", str(root / "scripts/beam_bounded.sh"), "stop"],
-        cwd=str(root),
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        check=False,
+        cwd=str(root), stdin=subprocess.DEVNULL, capture_output=True, check=False,
     )
     prof._run(
         [
@@ -508,8 +292,7 @@ def ensure_export_objs(root: pathlib.Path, arches: list[str], work_dir: pathlib.
             "-j", str(min(8, max(1, jobs))), "-m", "24G", "-t", "1200", "--wfail",
             *unique_targets,
         ],
-        cwd=root,
-        timeout=1200.0,
+        cwd=root, timeout=1200.0,
     )
 
 
@@ -606,43 +389,28 @@ def stage_arch_bundle(
             for fut in futs:
                 fut.result()
 
+        suite_deps: dict[str, list[str]] = {
+            "Collatz": ["Collatz"], "UnionFind": ["UnionFind"], "LRAT": ["LRAT"],
+            "BigNum": ["BigNum"], "Arisca": ["Arisca"],
+            "Bitblast": ["Bitblast", "Kissat"], "Cec": ["Cec", "Bitblast", "Kissat"],
+            "Kissat": ["Kissat"],
+        }
         link_tasks: list[tuple[str, list[str], pathlib.Path]] = []
         for s in suites:
-            pfx = SUITE_BIN_PREFIX[s]
-            c_out = bin_dir / f"{pfx}_c"
-            q_out = bin_dir / f"{pfx}_qbe"
-
-            if s == "Collatz":
-                c_objs = list(clang_specs["Collatz"]["objs"])
-                q_objs = [drv_objs[s], qbe_objs["Collatz"]]
-            elif s == "UnionFind":
-                c_objs = list(clang_specs["UnionFind"]["objs"])
-                q_objs = [drv_objs[s], qbe_objs["UnionFind"]]
-            elif s == "LRAT":
-                c_objs = [drv_objs[s], *clang_specs["LRAT"]["objs"]]
-                q_objs = [drv_objs[s], qbe_objs["LRAT"]]
-            elif s == "BigNum":
-                c_objs = [drv_objs[s], *clang_specs["BigNum"]["objs"]]
-                q_objs = [drv_objs[s], qbe_objs["BigNum"], panic_stub_o]
-            elif s == "Arisca":
-                c_objs = [drv_objs[s], *clang_specs["Arisca"]["objs"]]
-                q_objs = [drv_objs[s], qbe_objs["Arisca"]]
-            elif s == "Bitblast":
-                c_objs = [drv_objs[s], *clang_specs["Bitblast"]["objs"], *clang_specs["Kissat"]["objs"]]
-                q_objs = [drv_objs[s], qbe_objs["Bitblast"], qbe_objs["Kissat"]]
-            elif s == "Cec":
-                c_objs = [
-                    drv_objs[s],
-                    *clang_specs["Cec"]["objs"],
-                    *clang_specs["Bitblast"]["objs"],
-                    *clang_specs["Kissat"]["objs"],
-                ]
-                q_objs = [drv_objs[s], qbe_objs["Cec"], qbe_objs["Bitblast"], qbe_objs["Kissat"]]
-            elif s == "Kissat":
-                c_objs = [*clang_specs["Kissat"]["objs"], bench_main_o]
-                q_objs = [bench_main_o, qbe_objs["Kissat"]]
-            else:
+            if s not in suite_deps:
                 raise ValueError(f"Unsupported suite {s}")
+            pfx = SUITE_BIN_PREFIX[s]
+            c_out, q_out = bin_dir / f"{pfx}_c", bin_dir / f"{pfx}_qbe"
+            deps = suite_deps[s]
+            c_core = [o for d in deps for o in clang_specs[d]["objs"]]
+            q_core = [qbe_objs[d] for d in deps]
+            if s == "Kissat":
+                c_objs, q_objs = [*c_core, bench_main_o], [bench_main_o, *q_core]
+            elif s in ("Collatz", "UnionFind"):
+                c_objs, q_objs = c_core, [drv_objs[s], *q_core]
+            else:
+                c_objs = [drv_objs[s], *c_core]
+                q_objs = [drv_objs[s], *q_core, *([panic_stub_o] if s == "BigNum" else [])]
 
             link_tasks.append((c_out.name, [*base_link_cmd, *(str(p) for p in c_objs), "-o", str(c_out)], c_out))
             link_tasks.append((q_out.name, [*qbe_link_cmd, *(str(p) for p in q_objs), "-o", str(q_out)], q_out))
@@ -657,8 +425,8 @@ def stage_arch_bundle(
             binaries[name] = verify_static_binary(bpath, arch)
 
         if build_runner:
-            runner_out = bin_dir / "c0_suite_runner"
-            binaries["c0_suite_runner"] = compile_static_runner(
+            runner_out = bin_dir / "fi_suite_runner"
+            binaries["fi_suite_runner"] = compile_static_runner(
                 arch, cc_bin, base_link_cmd, runner_out, runner_cc_override=runner_cc_override
             )
 
@@ -705,14 +473,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out-dir", type=pathlib.Path, default=None, help="Output bundle directory")
     ap.add_argument("-j", "--jobs", type=int, default=min(16, os.cpu_count() or 8), help="Parallel workers")
     ap.add_argument("--cc", default=None, help="Optional C compiler override for target arch")
-    ap.add_argument("--runner-cc", default=None, help="Optional C compiler override for c0_suite_runner.c")
+    ap.add_argument("--runner-cc", default=None, help="Optional C compiler override for fi_suite_runner.c")
     ap.add_argument("--opt-flags", default="", help="Optional LeanQbe --opt-flags spec")
     ap.add_argument("--no-loop-align", action="store_true", help="Disable LeanQbe loop-header alignment")
     ap.add_argument("--lrat-policy", choices=["b5", "const40"], default="b5", help="LRAT inline policy")
     ap.add_argument("--emit-bin-cache", type=pathlib.Path, default=None, help="Reusable Lean emitter cache prefix")
     ap.add_argument("--work-dir", type=pathlib.Path, default=None, help="Shared scratch/emit_obj dir for fast reuse")
     ap.add_argument("--skip-build", action="store_true", help="Skip pre-restoring Lean :o artifacts via build_bounded.sh")
-    ap.add_argument("--no-build-runner", action="store_true", help="Skip compiling c0_suite_runner into bin/")
+    ap.add_argument("--no-build-runner", action="store_true", help="Skip compiling fi_suite_runner into bin/")
     ap.add_argument("--keep-intermediates", action="store_true", help="Save .s files in <out-dir>/intermediates")
     ap.add_argument("--dry-run", action="store_true", help="Print staging plan without compiling")
     args = ap.parse_args(argv)

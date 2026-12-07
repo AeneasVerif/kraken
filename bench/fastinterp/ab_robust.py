@@ -25,7 +25,12 @@ import statistics
 import subprocess
 import sys
 import tempfile
-import time
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+if str(ROOT / "scripts/perf") not in sys.path:
+    sys.path.insert(0, str(ROOT / "scripts/perf"))
+
+from bench_util import pick_idle_cpu as _bu_pick_idle_cpu  # noqa: E402
 
 KV_RE = re.compile(r"(\w+)=([^\s]+)")
 JMP_RE = re.compile(
@@ -80,43 +85,8 @@ def normalize_asm_text(text: str, loop_p2align: int, entry_p2align: int = 4) -> 
     return "\n".join(out) + ("\n" if text.endswith("\n") else "")
 
 
-def read_proc_stat() -> dict[int, tuple[int, int]]:
-    out: dict[int, tuple[int, int]] = {}
-    for ln in pathlib.Path("/proc/stat").read_text(encoding="utf-8").splitlines():
-        if ln.startswith("cpu") and ln[3:4].isdigit():
-            ps = ln.split()
-            vals = [int(x) for x in ps[1:9]]
-            idle = vals[3] + (vals[4] if len(vals) > 4 else 0)
-            out[int(ps[0][3:])] = (idle, sum(vals))
-    return out
-
-
 def pick_idle_cpu(sample_sec: float) -> int:
-    allowed = sorted(os.sched_getaffinity(0))
-    s0 = read_proc_stat()
-    time.sleep(sample_sec)
-    s1 = read_proc_stat()
-    idle = {
-        c: (s1[c][0] - s0[c][0]) / max(1, s1[c][1] - s0[c][1])
-        for c in allowed
-        if c in s0 and c in s1
-    }
-    best_cpu, best_sc = allowed[0], (-1.0, -1.0)
-    for c in allowed:
-        sibs = [c]
-        p = pathlib.Path(f"/sys/devices/system/cpu/cpu{c}/topology/thread_siblings_list")
-        if p.is_file():
-            sibs = []
-            for part in p.read_text(encoding="utf-8").strip().split(","):
-                if "-" in part:
-                    a, b = part.split("-", 1)
-                    sibs.extend(range(int(a), int(b) + 1))
-                else:
-                    sibs.append(int(part))
-        sc = (min(idle.get(x, 0.5) for x in sibs), idle.get(c, 0.5))
-        if sc > best_sc:
-            best_sc, best_cpu = sc, c
-    return best_cpu
+    return _bu_pick_idle_cpu(sample_sec)[0]
 
 
 def parse_bench_stdout(stdout: str, tag_hint: str) -> list[tuple[str, int, float, str, str]]:
