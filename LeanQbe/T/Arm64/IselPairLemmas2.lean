@@ -463,7 +463,7 @@ def baseIdxOf (hp : PairHost) (i : Nat) : Nat :=
   if i < hp.k0 then i
   else hp.k0 + (mapChunksPos (pairChunks hp.origCode) 0 0 (i - hp.k0)).basePos
 
-private theorem origProg_single_step {hp : PairHost} {idx : Nat} {d : Directive}
+theorem origProg_single_step {hp : PairHost} {idx : Nat} {d : Directive}
     (hget : (origProg hp)[idx]? = some d)
     (hnm : isPairMemDir d = false)
     (hmid : isPairMidDir d = false ∨
@@ -587,7 +587,7 @@ private theorem origProg_single_step {hp : PairHost} {idx : Nat} {d : Directive}
       · simp only [pairAddrOf, hlt0, ↓reduceIte, hoff_eq, hm0, hlen_p, Nat.add_assoc, hb0]
       · simp only [pairAddrOf, hlt1, ↓reduceIte, hm1, hlen_p, Nat.add_assoc, hb1]
 
-private theorem origProg_pure_step {hp : PairHost} {idx : Nat} {d : Directive}
+theorem origProg_pure_step {hp : PairHost} {idx : Nat} {d : Directive}
     (hget : (origProg hp)[idx]? = some d) (hpure : isPureDir d = true)
     (L : Labels) (a0 a1 : Int64) (sd : MachineData) (post : PairState → Prop)
     (hrun : (letI := L; d.interp sd ⟨a0, a1⟩

@@ -87,6 +87,7 @@ globs = [
   "LeanQbe.T.Arm64.Bignum",
   "LeanQbe.T.Arm64.BinaryLayout",
   "LeanQbe.T.Arm64.BlockLayout",
+  "LeanQbe.T.Arm64.BlockLayoutLemmas",
   "LeanQbe.T.Arm64.ChaCha",
   "LeanQbe.T.Arm64.DebugAsm",
   "LeanQbe.T.Arm64.Examples.BenchWindow",

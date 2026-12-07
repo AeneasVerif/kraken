@@ -10,6 +10,7 @@ import LeanQbe.T.Arm64.IselFlagHooksLemmas
 import LeanQbe.T.Arm64.FrameLemmas
 import LeanQbe.T.Arm64.IselCorePure
 import LeanQbe.T.Arm64.IselPairLemmas5
+import LeanQbe.T.Arm64.BlockLayoutLemmas
 
 /-!
 # AAPCS64 Arm64 `LabelClean`, `TargetLayout`, `TargetInit`, & Concrete Lifting
@@ -107,13 +108,16 @@ theorem armLabelClean : Rega.LabelClean armTarget.toIsa where
   call := armCall_noLab
   exitJmp := armExitJmp_noLab
   ret := armRet_noLab
-  postPair_label_mem := fun ds _ l _ h => Or.inl ((label_mem_pairDirs_iff ds l).mp h)
-  postPair_labelsUnique := pairDirs_labelsUnique
+  postPair_label_mem := fun ds fn l h0 h =>
+    armLayoutDirs_label_mem_or_syn ds fn l h0 ((label_mem_pairDirs_iff _ l).mp h)
+  postPair_labelsUnique := fun ds hu =>
+    pairDirs_labelsUnique _ (armLayoutDirs_labelsUnique ds hu)
 
-/-- `armTarget`'s post-lowering `pairDirs` (`stp`/`ldp`) pass preserves labels and soundness. -/
+/-- `armTarget`'s post-lowering `pairDirs ∘ armLayoutDirs` pass preserves labels and soundness. -/
 instance armPostPairOk : PostPairOk armTarget where
-  label_mem _ ds l h := (label_mem_pairDirs_iff ds l).mpr h
-  lowerFn_correct _ := lowerFn_pair_correct
+  label_mem _ ds l h :=
+    (label_mem_pairDirs_iff (armLayoutDirs ds) l).mpr (armLayoutDirs_label_mem_of_mem ds l h)
+  lowerFn_correct _ := arm_lowerFn_layout_pair_correct armLabelClean
 
 /-! ## 2. Concrete Kraken AArch64 `TargetLayout` -/
 

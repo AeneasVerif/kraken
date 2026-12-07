@@ -675,7 +675,7 @@ meta def pairAscIdxStoreFn : Fn :=
 #guard (pairDirs (armCode [pairStructFn, pairLoadFn])).filterMap dirLabelOf? ==
   (armCode [pairStructFn, pairLoadFn]).filterMap dirLabelOf?
 
-private meta def armIsaUnpaired : Isa := { armIsa with postPair? := none }
+private meta def armIsaUnpaired : Isa := { armIsa with postPair? := some armLayoutDirs }
 
 run_meta do
   let fns := Examples.Kissat.Plain.plain1Module.fns ++ [pairStructFn, pairLoadFn]
