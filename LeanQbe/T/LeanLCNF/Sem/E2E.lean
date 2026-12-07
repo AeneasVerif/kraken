@@ -1072,4 +1072,416 @@ theorem rtC0Core_nat_to_str_fnSpec_any
 
 end RtAnyHost
 
+/-! ## 8. `C0Extern`, Big-`Nat` Once-Cell, and Three-Tier `F3` End-to-End Bridges -/
+
+section ExtsAndBigNat
+
+/-- Any `HState` whose `rt->globals` entries are all `0#64` trivially satisfies
+`OnceCellGlobalsOk lits σ` for every big-`Nat` literal table `lits`. -/
+theorem OnceCellGlobalsOk.of_all_zero {lits : List (Nat × Nat)} {σ : HState}
+    (hz : ∀ s (hs : s < σ.st.globals.length), σ.st.globals[s]'hs = 0#64) :
+    OnceCellGlobalsOk lits σ :=
+  fun _ _ _ hlen hnz => False.elim (hnz (hz _ hlen))
+
+/-- Fresh zero-initialized global table (`List.replicate k 0#64`) satisfies
+`OnceCellGlobalsOk lits σ` for every `lits`. -/
+theorem OnceCellGlobalsOk.of_replicate_zero {lits : List (Nat × Nat)} {σ : HState} {k : Nat}
+    (hrep : σ.st.globals = List.replicate k 0#64) : OnceCellGlobalsOk lits σ := by
+  refine OnceCellGlobalsOk.of_all_zero (fun s hs => ?_)
+  have hmem : σ.st.globals[s]'hs ∈ List.replicate k 0#64 := hrep ▸ List.getElem_mem hs
+  exact List.eq_of_mem_replicate hmem
+
+/-- Pure Tier-T declaration contract extended with big-`Nat` once-cell invariant
+`OnceCellGlobalsOk lits` (coincides with `encDeclSpec` when `lits = []`). -/
+@[expose] def encDeclSpecWithLits (lits : List (Nat × Nat)) (d : LcDecl)
+    (Pre : List PVal → Nat → Nat → Nat → Prop)
+    (Post : List PVal → PVal → Nat → Nat → Nat → Prop) :
+    Spec (i64 :: (d.params.map (·.ty.toTTy)).take regArgs) [d.retTy.toTTy] :=
+  fun (rt, xs) mem Q _X =>
+    let spilled := (d.params.map (·.ty.toTTy)).drop regArgs
+    ∃ (σ : HState) (R : Mem 64 → Prop) (pvs : List PVal)
+      (extH ghostH : List (BitVec 64)) (rem₀ wr₀ rcr₀ : Nat),
+      let as := wordsOfTup xs ++ spilledWords σ.st.extraArgs spilled
+      spilled.length ≤ σ.st.extraArgs.length ∧
+      HInv rt σ ∧ OnceCellGlobalsOk lits σ ∧ (σ.mem rt ⋆ R) mem ∧
+      RcInv rt (entryRcFrame d pvs as extH ghostH) σ ∧
+      HandlesInHeap (extH ++ ghostH) σ.objs ∧
+      ResStateInv σ rem₀ wr₀ rcr₀ ∧
+      pvs.length = d.params.length ∧
+      Pre pvs rem₀ wr₀ rcr₀ ∧
+      (∀ r rw σ' rem' wr' rcr' (h : rw.1 = d.retTy.toTTy),
+        Post pvs r rem' wr' rcr' →
+        HeapClean rt σ' →
+        ResStateInv σ' rem' wr' rcr' →
+        ValRep d.retTy r rw σ'.objs →
+        HandlesRcSound (retHandles d.retTy rw ++ extH ++ ghostH) σ'.objs →
+        CallPreserve (nonScalarWords d.params as) (extH ++ ghostH) σ σ' →
+        ∀ m', HInv rt σ' → OnceCellGlobalsOk lits σ' → (σ'.mem rt ⋆ R) m' →
+          Q (h ▸ rw.2, ()) m')
+
+theorem encDeclSpecWithLits_nil (d : LcDecl)
+    (Pre : List PVal → Nat → Nat → Nat → Prop)
+    (Post : List PVal → PVal → Nat → Nat → Nat → Prop) :
+    encDeclSpecWithLits [] d Pre Post = encDeclSpec d Pre Post := by
+  funext ⟨rt, xs⟩ m Q X
+  exact propext (by simp [encDeclSpecWithLits, encDeclSpec, OnceCellGlobalsOk_nil])
+
+theorem encDeclSpecWithLits_noex (lits : List (Nat × Nat)) {d : LcDecl}
+    {PreP : List PVal → Nat → Nat → Nat → Prop}
+    {PostP : List PVal → PVal → Nat → Nat → Nat → Prop}
+    (args : Tup Val (i64 :: (d.params.map (·.ty.toTTy)).take regArgs))
+    (m : Mem 64) (Q : Post [d.retTy.toTTy]) (X X' : XPost) :
+    encDeclSpecWithLits lits d PreP PostP args m Q X →
+    encDeclSpecWithLits lits d PreP PostP args m Q X' :=
+  fun h => h
+
+theorem encDeclSpecWithLits_le_liftHOfP (lits : List (Nat × Nat)) {m : LcModule} {d : LcDecl}
+    (hd : d ∈ m.decls) {Δp : PEnv} {Δr : PResEnv} (hresOk : PResOk Δr m)
+    {PreP : List PVal → Nat → Nat → Nat → Prop}
+    {PostP : List PVal → PVal → Nat → Nat → Nat → Prop}
+    (hpre : ∀ pvs rem₀ wr₀ rcr₀, PreP pvs rem₀ wr₀ rcr₀ →
+      ∃ Qp Pr,
+        Δp d.name pvs Qp (fun _ => False) ∧
+        Δr d.name pvs rem₀ wr₀ rcr₀ Pr (fun _ _ _ _ => False) ∧
+        (∀ r rem' wr' rcr', Qp r → Pr r rem' wr' rcr' → PostP pvs r rem' wr' rcr'))
+    {xs : Tup Val (i64 :: (d.params.map (·.ty.toTTy)).take regArgs)}
+    {mem : Mem 64} {Q : Post [d.retTy.toTTy]} {X : XPost}
+    (hs : encDeclSpecWithLits lits d PreP PostP xs mem Q X) :
+    liftDeclSpecWithLits lits (hOfP m Δp d.name) d.params d.retTy xs mem Q X := by
+  rcases xs with ⟨rt, args⟩
+  rcases hs with ⟨σ, R, pvs, extH, ghostH, rem₀, wr₀, rcr₀,
+    hsp, hinv, honce, hmem, hrc, hhih, hres, hlen, hpreP, hpost⟩
+  obtain ⟨Qp, Pr, hdp, hdr, hPQ⟩ := hpre pvs rem₀ wr₀ rcr₀ hpreP
+  refine ⟨σ, R, hsp, hinv, honce, hmem, rt, d, Δr, pvs, extH, ghostH, rem₀, wr₀, rcr₀,
+    Qp, fun _ => False, Pr, fun _ _ _ _ => False,
+    hd, rfl, hresOk, hrc, hhih, hres, hlen, hdp, hdr, ?_, ?_⟩
+  · intro r rw σ' rem' wr' rcr' hqp hpr hc' hres' hvr _ hsnd hcpres
+    have hwty : rw.1 = d.retTy.toTTy := ValRep_word_ty hvr
+    exact ⟨hwty, fun m' hinv' honce' hm' =>
+      hpost r rw σ' rem' wr' rcr' hwty
+        (hPQ r rem' wr' rcr' hqp hpr) hc' hres' hvr hsnd hcpres m' hinv' honce' hm'⟩
+  · intro c _ _ _ _ hf; exact False.elim hf
+
+/-- Lift per-`C0Extern` refinements into `Env.le (liftC0ExtsEnv exts Δ) (linkRtWithFfiEnv progEnv)`
+for FFI functions implemented inside `rtC0WithFfiMod`. -/
+theorem liftC0ExtsEnv_le_linkRtWithFfiEnv {exts : List C0Extern} {Δ : HEnv} (progEnv : Env)
+    (hExt : ∀ ext ∈ exts,
+      ext.c0Sym ∈ rtWithFfiFnNames ∧
+      ∀ nm, ext.matchesSym nm = true →
+        ∀ xs mem Q X, liftC0ExtCallSpec ext (Δ nm) xs mem Q X →
+          rtC0WithFfiEnv ext.c0Sym ext.c0ArgTys ext.c0RetTys xs mem Q X) :
+    Env.le (liftC0ExtsEnv exts Δ) (linkRtWithFfiEnv progEnv) := by
+  rintro sym as rs xs mem Q X ⟨ext, hext, hsym, ha, hr, nm, hnm, hspec⟩
+  subst hsym; subst ha; subst hr
+  obtain ⟨hmem, himpl⟩ := hExt ext hext
+  exact (linkRtWithFfiEnv_rt progEnv hmem).mpr (himpl nm hnm xs mem Q X hspec)
+
+/-- Lift per-`C0Extern` refinements into `Env.le (liftC0ExtsEnv exts Δ)
+(linkC0RtWithFfiEnv c0Names c0Env progEnv)` for externs served by `c0Mod` or `rtC0WithFfiMod`. -/
+theorem liftC0ExtsEnv_le_linkC0RtWithFfiEnv {c0Names : List Sym} {c0Env progEnv : Env}
+    {exts : List C0Extern} {Δ : HEnv}
+    (hExt : ∀ ext ∈ exts, ∀ nm, ext.matchesSym nm = true →
+      ∀ xs mem Q X, liftC0ExtCallSpec ext (Δ nm) xs mem Q X →
+        (ext.c0Sym ∈ c0Names ∧ c0Env ext.c0Sym ext.c0ArgTys ext.c0RetTys xs mem Q X) ∨
+        (ext.c0Sym ∉ c0Names ∧ ext.c0Sym ∈ rtWithFfiFnNames ∧
+          rtC0WithFfiEnv ext.c0Sym ext.c0ArgTys ext.c0RetTys xs mem Q X)) :
+    Env.le (liftC0ExtsEnv exts Δ) (linkC0RtWithFfiEnv c0Names c0Env progEnv) := by
+  rintro sym as rs xs mem Q X ⟨ext, hext, hsym, ha, hr, nm, hnm, hspec⟩
+  subst hsym; subst ha; subst hr
+  rcases hExt ext hext nm hnm xs mem Q X hspec with ⟨hc0, hc0Spec⟩ | ⟨hnotC0, hrt, hrtSpec⟩
+  · exact (linkC0RtWithFfiEnv_c0 c0Env progEnv hc0).mpr hc0Spec
+  · exact (linkC0RtWithFfiEnv_rt c0Env progEnv hnotC0 hrt).mpr hrtSpec
+
+private theorem lowerDeclWithExts_nil_eq (env : LEnv) (d : LcDecl) :
+    lowerDeclWithExts [] env d = lowerDecl env d := by
+  unfold lowerDeclWithExts lowerDecl
+  cases hasSelfTail d.name d.params.length d.body
+  · simp [lowerCodeWithExts_nil]
+  · simp [lowerCodeWithExts_nil]
+
+private theorem mapM_lowerDeclWithExts_nil_eq (env : LEnv) (ds : List LcDecl) :
+    ds.mapM (lowerDeclWithExts [] env) = ds.mapM (lowerDecl env) := by
+  induction ds with
+  | nil => rfl
+  | cons d ds ih => simp [List.mapM_cons, lowerDeclWithExts_nil_eq, ih]
+
+/-- Lift `lowerModule m = .ok progTfs` for a first-order big-`Nat` module (`exts = []`,
+`allowBigNat = true`) to `lowerModuleWithExts m [] = .ok progTfs`. -/
+theorem lowerModuleWithExts_nil_eq (m : LcModule) :
+    lowerModuleWithExts m [] = lowerModule m := by
+  have hchk : checkLcModuleExts m [] none = true := by
+    simp [checkLcModuleExts, checkC0Externs, symsNodup, lookupC0Extern]
+  unfold lowerModuleWithExts lowerModule
+  simp [hchk, LcModule.stripExts_nil, mapM_lowerDeclWithExts_nil_eq]
+
+/-- Arbitrary-host end-to-end verified compilation onto any `T : Target` (`Amd64`, `Arm64`) for
+non-loop `LeanLCNF` modules linked against `rtC0WithFfiMod` (`95` fns), supporting `C0Extern` FFI
+calls (`exts`), big-`Nat` literals (`≥ 2^63`), `>6` params, `Array`, `ByteArray`, `Int64`, `Char`,
+and `String.Pos.Raw`. -/
+theorem lean_fn_compiled_exts_rtFfi
+    {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa}
+    {m : LcModule} {exts : List C0Extern} {allowBigNat : Bool}
+    {progTfs : List Frontend.C0.TFlatFn} {maxB : Nat} {Δ : HEnv}
+    (hfrag : m.inFirstOrderFragmentExts exts allowBigNat = true)
+    (hlow : lowerModuleWithExts m exts = .ok progTfs)
+    (hacyc : (linkLcnfWithRtFfi progTfs false).checkAcyclic = true)
+    (hnoLoop : ∀ d ∈ (m.stripExts exts).decls, hasSelfTail d.name d.params.length d.body = false)
+    (hret : HEnv.RetTyped (m.stripExts exts) Δ)
+    (hexts : HEnv.ExtsOk exts Δ)
+    (hextsEnv : Env.le (liftC0ExtsEnv exts Δ)
+      (linkRtWithFfiEnv (liftEnvWithExts exts
+        (firstOrderLEnvExts m exts allowBigNat).bigNatLits m Δ)))
+    (hmOk : HModuleOk Δ (m.stripExts exts))
+    (cert : LinkedCert T L lt hcl (linkLcnfWithRtFfi progTfs false) [] rtExitSyms 64 maxB)
+    (h : T.mach.Host) (k₀ : Nat) (hc : cert.code.IsInfixAt (T.mach.prog h) k₀)
+    (hu : T.LabelsUnique h) (hexits : ∀ g ∈ rtExitSyms, T.Defined h g)
+    (hleg : LegalSigAll lt (linkLcnfWithRtFfi progTfs false).fns)
+    {d : LcDecl} (hd : d ∈ (m.stripExts exts).decls)
+    {tf : Frontend.C0.TFlatFn} (htf : tf ∈ progTfs)
+    (hlowD : lowerDeclWithExts exts (firstOrderLEnvExts m exts allowBigNat) d = .ok tf)
+    {spec : Spec tf.toFn.as tf.toFn.rs}
+    (hnoex : ∀ args mem Q X X', spec args mem Q X → spec args mem Q X')
+    (ha : tf.toFn.as = i64 :: (d.params.map (·.ty.toTTy) |>.take regArgs) :=
+      (lowerDeclWithExts_sig hlowD).2.1)
+    (hr : tf.toFn.rs = [d.retTy.toTTy] := (lowerDeclWithExts_sig hlowD).2.2)
+    (hle : ∀ args mem Q X, spec args mem Q X →
+      liftDeclSpecWithLits (firstOrderLEnvExts m exts allowBigNat).bigNatLits
+        (Δ d.name) d.params d.retTy (ha ▸ args) mem (hr ▸ Q) X) :
+    T.Defined h tf.toFn.name ∧
+      T.FnSpec h tf.toFn.name spec (cert.bound tf.toFn.name) 64 := by
+  have hmodOk := lowerModuleWithExts_rtFfi_moduleOk hfrag hlow hacyc hret hexts hextsEnv hmOk
+    hnoLoop
+  let progEnv :=
+    liftEnvWithExts exts (firstOrderLEnvExts m exts allowBigNat).bigNatLits m Δ
+  have hfProg : tf.toFn ∈ (lcnfProgMod progTfs).fns := List.mem_map_of_mem htf
+  have hsig := lowerDeclWithExts_sig hlowD
+  have hwp : ∀ fn ∈ (lcnfProgMod progTfs).fns, ∀ xs mem Q X,
+      progEnv fn.name fn.as fn.rs xs mem Q X →
+      Func.wp (linkRtWithFfiEnv progEnv) fn.body xs mem Q X := by
+    intro fn hfn xs mem Q X hspec
+    have hnd := linkLcnfWithRtFfi_nodup_of_checkAcyclic hacyc
+    have hdisj := lcnfProgMod_disjoint_rtFfi_of_nodup hnd fn hfn
+    have hfLink : fn ∈ (linkLcnfWithRtFfi progTfs false).fns := by
+      rw [linkLcnfWithRtFfi_fns_eq]; exact List.mem_append_right _ hfn
+    obtain ⟨pre, post, hsplit⟩ := List.mem_iff_append.mp hfLink
+    exact (hmodOk.fnsOk pre fn post hsplit).2.2 xs mem Q X
+      ((linkRtWithFfiEnv_prog progEnv hdisj).mpr hspec)
+  have hfLink : tf.toFn ∈ (linkLcnfWithRtFfi progTfs false).fns := by
+    rw [linkLcnfWithRtFfi_fns_eq]; exact List.mem_append_right _ hfProg
+  have hdisj_tf := lcnfProgMod_disjoint_rtFfi_of_nodup
+    (linkLcnfWithRtFfi_nodup_of_checkAcyclic hacyc) tf.toFn hfProg
+  have ⟨hdef, hlegSpec⟩ := cert.fnSpec h (linkRtWithFfiEnv progEnv) k₀ hc hu hacyc
+    (linkLcnfWithRtFfi_fns_wf progTfs) (linkLcnfWithRtFfi_wp_all _ hacyc hwp)
+    (fun _ hp => nomatch hp) ⟨(fun _ hp => nomatch hp), (fun _ hp => nomatch hp)⟩ hexits hfLink
+  have hsrc := fnSpec_of_legalEnv_legalSig_eq (hleg tf.toFn hfLink).1 (hleg tf.toFn hfLink).2
+    (List.mem_append_left _ (List.mem_map_of_mem hfLink)) hlegSpec
+  refine ⟨hdef, Target.FnSpec.of_spec T hsrc fun args mem Q X hs => ?_⟩
+  exact (linkRtWithFfiEnv_prog progEnv hdisj_tf).mpr
+    ⟨d, hd, hsig.1.symm, ha.symm, hr.symm, by
+      simpa using hle args mem Q _ (hnoex args mem Q X _ hs)⟩
+
+/-- Three-tier arbitrary-host `F3` end-to-end theorem compiling a pure zero-exit C0 kernel
+`c0Cert` (lifted via `LinkedCert.weakenNoExit`), `rtC0WithFfiMod` (`95` fns), and a Lean `LCNF`
+caller `progTfs` (`c0Mod.fns ++ rtC0WithFfiMod.fns ++ progFns`) with zero C0/runtime recompilation.
+-/
+theorem lean_fn_compiled_exts_c0RtFfi
+    {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa}
+    {c0Mod : Module} {c0Env : Env}
+    {m : LcModule} {exts : List C0Extern} {allowBigNat : Bool}
+    {progTfs : List Frontend.C0.TFlatFn} {maxB : Nat} {Δ : HEnv}
+    (hc0Ok : ModuleOk c0Env c0Mod) (hc0Ext : c0Mod.externs = [])
+    (hfrag : m.inFirstOrderFragmentExts exts allowBigNat = true)
+    (hlow : lowerModuleWithExts m exts = .ok progTfs)
+    (hacyc : (linkLcnfWithC0RtFfi c0Mod.fns progTfs false).checkAcyclic = true)
+    (hnoLoop : ∀ d ∈ (m.stripExts exts).decls, hasSelfTail d.name d.params.length d.body = false)
+    (hret : HEnv.RetTyped (m.stripExts exts) Δ)
+    (hexts : HEnv.ExtsOk exts Δ)
+    (hextsEnv : Env.le (liftC0ExtsEnv exts Δ)
+      (linkC0RtWithFfiEnv (c0Mod.fns.map Fn.name) c0Env
+        (liftEnvWithExts exts (firstOrderLEnvExts m exts allowBigNat).bigNatLits m Δ)))
+    (hmOk : HModuleOk Δ (m.stripExts exts))
+    (cert : LinkedCert T L lt hcl (linkLcnfWithC0RtFfi c0Mod.fns progTfs false)
+      [] rtExitSyms 64 maxB)
+    (h : T.mach.Host) (k₀ : Nat) (hc : cert.code.IsInfixAt (T.mach.prog h) k₀)
+    (hu : T.LabelsUnique h) (hexits : ∀ g ∈ rtExitSyms, T.Defined h g)
+    (hleg : LegalSigAll lt (linkLcnfWithC0RtFfi c0Mod.fns progTfs false).fns)
+    {d : LcDecl} (hd : d ∈ (m.stripExts exts).decls)
+    {tf : Frontend.C0.TFlatFn} (htf : tf ∈ progTfs)
+    (hlowD : lowerDeclWithExts exts (firstOrderLEnvExts m exts allowBigNat) d = .ok tf)
+    {spec : Spec tf.toFn.as tf.toFn.rs}
+    (hnoex : ∀ args mem Q X X', spec args mem Q X → spec args mem Q X')
+    (ha : tf.toFn.as = i64 :: (d.params.map (·.ty.toTTy) |>.take regArgs) :=
+      (lowerDeclWithExts_sig hlowD).2.1)
+    (hr : tf.toFn.rs = [d.retTy.toTTy] := (lowerDeclWithExts_sig hlowD).2.2)
+    (hle : ∀ args mem Q X, spec args mem Q X →
+      liftDeclSpecWithLits (firstOrderLEnvExts m exts allowBigNat).bigNatLits
+        (Δ d.name) d.params d.retTy (ha ▸ args) mem (hr ▸ Q) X) :
+    T.Defined h tf.toFn.name ∧
+      T.FnSpec h tf.toFn.name spec (cert.bound tf.toFn.name) 64 := by
+  have hmodOk := lowerModuleWithExts_c0RtFfi_moduleOk hc0Ok hc0Ext hfrag hlow hacyc
+    hret hexts hextsEnv hmOk hnoLoop
+  let progEnv :=
+    liftEnvWithExts exts (firstOrderLEnvExts m exts allowBigNat).bigNatLits m Δ
+  let Γ := linkC0RtWithFfiEnv (c0Mod.fns.map Fn.name) c0Env progEnv
+  have hacycP := hacyc
+  simp only [Module.checkAcyclic, Bool.and_eq_true] at hacycP
+  have hndAll : (linkLcnfWithC0RtFfi c0Mod.fns progTfs false).namesNodup :=
+    Module.namesNodup_of_checkNamesNodup hacycP.1
+  have hndFns :
+      (c0Mod.fns.map Fn.name ++
+        (rtWithFfiFnNames ++ (lcnfProgMod progTfs).fns.map Fn.name)).Nodup := by
+    simpa [Module.namesNodup, Module.names, linkLcnfWithC0RtFfi_fns_eq,
+      linkLcnfWithC0RtFfi_externs_eq, rtWithFfiFnNames, List.map_append, List.append_assoc]
+      using hndAll
+  have hc0Disj := List.nodup_append.mp hndFns
+  have hrtDisj := List.nodup_append.mp hc0Disj.2.1
+  have hfProg : tf.toFn ∈ (lcnfProgMod progTfs).fns := List.mem_map_of_mem htf
+  have hsig := lowerDeclWithExts_sig hlowD
+  have hfLink : tf.toFn ∈ (linkLcnfWithC0RtFfi c0Mod.fns progTfs false).fns := by
+    rw [linkLcnfWithC0RtFfi_fns_eq]; exact List.mem_append_right _ hfProg
+  have hnotC0 : tf.toFn.name ∉ c0Mod.fns.map Fn.name := fun hm =>
+    hc0Disj.2.2 _ hm _ (List.mem_append_right _ (List.mem_map_of_mem hfProg)) rfl
+  have hnotRt : tf.toFn.name ∉ rtWithFfiFnNames := fun hm =>
+    hrtDisj.2.2 _ hm _ (List.mem_map_of_mem hfProg) rfl
+  have hc0Wf : ∀ g ∈ c0Mod.fns, g.Wf := fun g hg => by
+    obtain ⟨pre, post, hsplit⟩ := List.mem_iff_append.mp hg
+    exact (hc0Ok.fnsOk pre g post hsplit).1
+  have hwpAll : ∀ fn ∈ (linkLcnfWithC0RtFfi c0Mod.fns progTfs false).fns,
+      ∀ xs mem Q X, Γ fn.name fn.as fn.rs xs mem Q X → Func.wp Γ fn.body xs mem Q X := by
+    intro fn hfn xs mem Q X hspec
+    obtain ⟨pre, post, hsplit⟩ := List.mem_iff_append.mp hfn
+    exact (hmodOk.fnsOk pre fn post hsplit).2.2 xs mem Q X hspec
+  have ⟨hdef, hlegSpec⟩ := cert.fnSpec h Γ k₀ hc hu hacyc
+    (linkLcnfWithC0RtFfi_fns_wf hc0Wf progTfs) hwpAll
+    (fun _ hp => nomatch hp) ⟨(fun _ hp => nomatch hp), (fun _ hp => nomatch hp)⟩ hexits hfLink
+  have hsrc := fnSpec_of_legalEnv_legalSig_eq (hleg tf.toFn hfLink).1 (hleg tf.toFn hfLink).2
+    (List.mem_append_left _ (List.mem_map_of_mem hfLink)) hlegSpec
+  refine ⟨hdef, Target.FnSpec.of_spec T hsrc fun args mem Q X hs => ?_⟩
+  exact (linkC0RtWithFfiEnv_prog c0Env progEnv hnotC0 hnotRt).mpr
+    ⟨d, hd, hsig.1.symm, ha.symm, hr.symm, by
+      simpa using hle args mem Q _ (hnoex args mem Q X _ hs)⟩
+
+private theorem sccChunksCode_map_acyc' {T : Target} {lt : LegalTarget}
+    {exits : List Sym} {nX : Nat} :
+    ∀ cs : List (CompiledChunk T lt exits nX), sccChunksCode (cs.map Chunk.acyc) = chunksCode cs
+  | [] => rfl
+  | _ :: cs => by simp [sccChunksCode, chunksCode, Chunk.code, sccChunksCode_map_acyc' cs]
+
+/-- `LinkedCertScc` counterpart of `lean_fn_compiled_exts_c0RtFfi`: accepts an infix proof on
+`scc := LinkedCertScc.ofLinkedCert cert rfl hcalls` and yields `T.Defined` + `T.FnSpec`. -/
+theorem lean_fn_compiled_exts_c0RtFfi_scc
+    {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa}
+    {c0Mod : Module} {c0Env : Env}
+    {m : LcModule} {exts : List C0Extern} {allowBigNat : Bool}
+    {progTfs : List Frontend.C0.TFlatFn} {maxB : Nat} {Δ : HEnv}
+    (hc0Ok : ModuleOk c0Env c0Mod) (hc0Ext : c0Mod.externs = [])
+    (hfrag : m.inFirstOrderFragmentExts exts allowBigNat = true)
+    (hlow : lowerModuleWithExts m exts = .ok progTfs)
+    (hacyc : (linkLcnfWithC0RtFfi c0Mod.fns progTfs false).checkAcyclic = true)
+    (hnoLoop : ∀ d ∈ (m.stripExts exts).decls, hasSelfTail d.name d.params.length d.body = false)
+    (hret : HEnv.RetTyped (m.stripExts exts) Δ)
+    (hexts : HEnv.ExtsOk exts Δ)
+    (hextsEnv : Env.le (liftC0ExtsEnv exts Δ)
+      (linkC0RtWithFfiEnv (c0Mod.fns.map Fn.name) c0Env
+        (liftEnvWithExts exts (firstOrderLEnvExts m exts allowBigNat).bigNatLits m Δ)))
+    (hmOk : HModuleOk Δ (m.stripExts exts))
+    (cert : LinkedCert T L lt hcl (linkLcnfWithC0RtFfi c0Mod.fns progTfs false)
+      [] rtExitSyms 64 maxB)
+    (hcalls : checkChunksCalls rtExitSyms [] (cert.chunks.map Chunk.acyc) = true)
+    (h : T.mach.Host) (k₀ : Nat)
+    (hc : (LinkedCertScc.ofLinkedCert cert rfl hcalls).code.IsInfixAt (T.mach.prog h) k₀)
+    (hu : T.LabelsUnique h) (hexits : ∀ g ∈ rtExitSyms, T.Defined h g)
+    (hleg : LegalSigAll lt (linkLcnfWithC0RtFfi c0Mod.fns progTfs false).fns)
+    {d : LcDecl} (hd : d ∈ (m.stripExts exts).decls)
+    {tf : Frontend.C0.TFlatFn} (htf : tf ∈ progTfs)
+    (hlowD : lowerDeclWithExts exts (firstOrderLEnvExts m exts allowBigNat) d = .ok tf)
+    {spec : Spec tf.toFn.as tf.toFn.rs}
+    (hnoex : ∀ args mem Q X X', spec args mem Q X → spec args mem Q X')
+    (ha : tf.toFn.as = i64 :: (d.params.map (·.ty.toTTy) |>.take regArgs) :=
+      (lowerDeclWithExts_sig hlowD).2.1)
+    (hr : tf.toFn.rs = [d.retTy.toTTy] := (lowerDeclWithExts_sig hlowD).2.2)
+    (hle : ∀ args mem Q X, spec args mem Q X →
+      liftDeclSpecWithLits (firstOrderLEnvExts m exts allowBigNat).bigNatLits
+        (Δ d.name) d.params d.retTy (ha ▸ args) mem (hr ▸ Q) X) :
+    T.Defined h tf.toFn.name ∧ T.FnSpec h tf.toFn.name spec (cert.bound tf.toFn.name) 64 := by
+  have hc' : cert.code.IsInfixAt (T.mach.prog h) k₀ := by
+    dsimp only [LinkedCertScc.code, LinkedCertScc.ofLinkedCert, LinkedCert.code] at hc ⊢
+    rw [sccChunksCode_map_acyc'] at hc
+    exact hc
+  exact lean_fn_compiled_exts_c0RtFfi hc0Ok hc0Ext hfrag hlow hacyc hnoLoop hret hexts
+    hextsEnv hmOk cert h k₀ hc' hu hexits hleg hd htf hlowD hnoex ha hr hle
+
+/-- End-to-end verified compilation of a non-loop acyclic Lean function with big-`Nat`
+literals (`≥ 2^63`) through `perceus_sound`, `lowerModuleWithExts_rtFfi_moduleOk`, and
+`LinkedCert.fnSpec`. -/
+theorem lean_fn_compiled_acyclic_bigNat
+    {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
+    {hcl : Rega.LabelClean T.toIsa}
+    {m : LcModule} {progTfs : List Frontend.C0.TFlatFn} {maxB : Nat}
+    (hfrag : m.inFirstOrderFragmentExts [] true = true)
+    (hrc : RcCheck m = true) (hmwf : perceusModWf m = true)
+    (hlow : lowerModule m = .ok progTfs)
+    (hacyc : (linkLcnfWithRtFfi progTfs false).checkAcyclic = true)
+    (hnoLoop : ∀ d ∈ m.decls, hasSelfTail d.name d.params.length d.body = false)
+    {Δp : PEnv} (hp : PModuleOk Δp m)
+    (cert : LinkedCert T L lt hcl (linkLcnfWithRtFfi progTfs false) [] rtExitSyms 64 maxB)
+    (h : T.mach.Host) (k₀ : Nat) (hc : cert.code.IsInfixAt (T.mach.prog h) k₀)
+    (hu : T.LabelsUnique h) (hexits : ∀ g ∈ rtExitSyms, T.Defined h g)
+    (hleg : LegalSigAll lt (linkLcnfWithRtFfi progTfs false).fns)
+    {d : LcDecl} (hd : d ∈ m.decls) {tf : Frontend.C0.TFlatFn} (htf : tf ∈ progTfs)
+    (hlowD : lowerDecl (firstOrderLEnvExts m [] true) d = .ok tf)
+    {PreP : List PVal → Nat → Nat → Nat → Prop}
+    {PostP : List PVal → PVal → Nat → Nat → Nat → Prop}
+    {Δr : PResEnv} (hresOk : PResOk Δr m)
+    (hpre : ∀ pvs rem₀ wr₀ rcr₀, PreP pvs rem₀ wr₀ rcr₀ →
+      ∃ Qp Pr,
+        Δp d.name pvs Qp (fun _ => False) ∧
+        Δr d.name pvs rem₀ wr₀ rcr₀ Pr (fun _ _ _ _ => False) ∧
+        (∀ r rem' wr' rcr', Qp r → Pr r rem' wr' rcr' → PostP pvs r rem' wr' rcr'))
+    (ha : tf.toFn.as = i64 :: (d.params.map (·.ty.toTTy) |>.take regArgs) :=
+      (lowerDecl_sig hlowD).2.1)
+    (hr : tf.toFn.rs = [d.retTy.toTTy] := (lowerDecl_sig hlowD).2.2) :
+    T.Defined h tf.toFn.name ∧
+      T.FnSpec h tf.toFn.name
+        (fun xs mem Q X =>
+          encDeclSpecWithLits (firstOrderLEnvExts m [] true).bigNatLits
+            d PreP PostP (ha ▸ xs) mem (hr ▸ Q) X)
+        (cert.bound tf.toFn.name) 64 := by
+  have hH : HModuleOk (hOfP m Δp) m := perceus_sound hrc hmwf hp
+  have hmStrip : m.stripExts [] = m := LcModule.stripExts_nil m
+  have hlow' : lowerModuleWithExts m [] = .ok progTfs := by
+    rw [lowerModuleWithExts_nil_eq]; exact hlow
+  have hlowD' : lowerDeclWithExts [] (firstOrderLEnvExts m [] true) d = .ok tf := by
+    rw [lowerDeclWithExts_nil_eq]; exact hlowD
+  have hret : HEnv.RetTyped (m.stripExts []) (hOfP m Δp) := by
+    rw [hmStrip]
+    intro d0 hd0 as σ Q₁ Q₂ X₁ X₂ hQ hX
+      ⟨rt, d', Δr0, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Qp, Xp, Pr, Er,
+        hd', hnm, hres0, hrc0, hhih, hresS, hlen, hdp, hdr, hq, hx⟩
+    have hfrag0 := hfrag
+    simp only [LcModule.inFirstOrderFragmentExts, hmStrip, Bool.and_eq_true] at hfrag0
+    obtain rfl : d' = d0 := mod_decl_unique (nodup_of_symsNodup hfrag0.1.1.1.2) hd0 hd' hnm
+    refine ⟨rt, d', Δr0, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Qp, Xp, Pr, Er,
+      hd', rfl, hres0, hrc0, hhih, hresS, hlen, hdp, hdr, ?_, ?_⟩
+    · intro r rw σ' rem' wr' rcr' hqp hpr hc' hres' hvr hno hsnd hcpres
+      exact hQ rw σ' (ValRep_word_ty hvr)
+        (hq r rw σ' rem' wr' rcr' hqp hpr hc' hres' hvr hno hsnd hcpres)
+    · intro c rem' wr' rcr' σ' hxp her
+      exact hX _ σ' (hx c rem' wr' rcr' σ' hxp her)
+  refine lean_fn_compiled_exts_rtFfi hfrag hlow' hacyc
+    (by rw [hmStrip]; exact hnoLoop) hret (HEnv.ExtsOk_nil _)
+    (fun _ _ _ _ _ _ _ ⟨_, hc, _⟩ => by cases hc)
+    (by rw [hmStrip]; exact hH) cert h k₀ hc hu hexits hleg
+    (by rw [hmStrip]; exact hd) htf hlowD'
+    (fun args mem Q X X' hs => encDeclSpecWithLits_noex _ (ha ▸ args) mem (hr ▸ Q) X X' hs)
+    ha hr (fun args mem Q X hs => ?_)
+  have hs' := encDeclSpecWithLits_le_liftHOfP (firstOrderLEnvExts m [] true).bigNatLits
+    hd hresOk hpre hs
+  exact hs'
+
+end ExtsAndBigNat
+
 end LeanQbe.T.LeanLCNF.Sem

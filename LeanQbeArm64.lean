@@ -377,6 +377,7 @@ public import LeanQbe.T.Arm64.KissatPlainCert6
 public import LeanQbe.T.Arm64.KissatPlainOracle
 public import LeanQbe.T.Arm64.LcnfC0ArrayDemoCertArm64
 public import LeanQbe.T.Arm64.LcnfC0E2ECertArm64
+public import LeanQbe.T.Arm64.LcnfC0FfiCertArm64
 public import LeanQbe.T.Arm64.LcnfC0FullCertArm64
 public import LeanQbe.T.Arm64.LcnfC0FullCertArm64Bounds
 public import LeanQbe.T.Arm64.LcnfC0FullCertArm64FnBnNatPow

@@ -1021,7 +1021,10 @@ public theorem checkVal_static_invs {env : RcModEnv} {ctx ctx' : RcCtx} {x : Nat
         simp [h1, h2, pure, Except.pure] at hcv <;> cases hcv <;>
         exact ⟨ctxStaticInv_bindOwned hs hfr ty false _ false,
           fun id hid => get?_isSome_put _ _ id hid⟩
-    | str _ => simp at hwfv
+    | str _ =>
+      simp only [checkVal, pure, Except.pure, Except.ok.injEq] at hcv; cases hcv
+      exact ⟨ctxStaticInv_bindOwned hs hfr ty false true false,
+        fun id hid => get?_isSome_put _ _ id hid⟩
     | scalar _ =>
       simp only [checkVal, pure, Except.pure, Except.ok.injEq] at hcv; cases hcv
       exact ⟨ctxStaticInv_bindOwned hs hfr ty false false false,
