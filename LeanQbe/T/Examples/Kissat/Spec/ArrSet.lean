@@ -434,17 +434,28 @@ public instance : CoeFun ArrVals (fun _ => (a : ArrayFieldTag) → List (Val a.e
   extend_stk := f .extend_stk
   scratch_buf := f .scratch_buf
 
-@[simp] public theorem get_set_self (vs : ArrVals) (a : ArrayFieldTag)
-    (xs : List (Val a.elemTy)) : (vs.set a xs) a = xs := by
-  cases a <;> rfl
+/-- Normalize `CoeFun` application `vs a` to canonical `vs.get a` in both `simp` and `dsimp`
+(definitional `rfl`, so `dsimp` fires it automatically!). -/
+@[simp, grind =] public theorem coe_eq_get (vs : ArrVals) (a : ArrayFieldTag) :
+    vs a = vs.get a := rfl
 
-@[simp] public theorem get_set_ne (vs : ArrVals) {a b : ArrayFieldTag} (hne : b ≠ a)
-    (xs : List (Val a.elemTy)) : (vs.set a xs) b = vs b := by
+@[simp, grind =] public theorem get_set_self_get (vs : ArrVals) (a : ArrayFieldTag)
+    (xs : List (Val a.elemTy)) : (vs.set a xs).get a = xs := by cases a <;> rfl
+
+@[simp, grind =] public theorem get_set_ne_get (vs : ArrVals) {a b : ArrayFieldTag} (hne : b ≠ a)
+    (xs : List (Val a.elemTy)) : (vs.set a xs).get b = vs.get b := by
   cases a <;> cases b <;> first | exact absurd rfl hne | rfl
 
-@[simp] public theorem get_ofFn (f : (a : ArrayFieldTag) → List (Val a.elemTy))
-    (a : ArrayFieldTag) : (ofFn f) a = f a := by
-  cases a <;> rfl
+@[simp, grind =] public theorem get_ofFn_get (f : (a : ArrayFieldTag) → List (Val a.elemTy))
+    (a : ArrayFieldTag) : (ofFn f).get a = f a := by cases a <;> rfl
+
+-- Backwards-compatible non-`@[simp]` aliases (zero `simpNF` warnings, zero caller breakage):
+public theorem get_set_self (vs : ArrVals) (a : ArrayFieldTag)
+    (xs : List (Val a.elemTy)) : (vs.set a xs) a = xs := get_set_self_get vs a xs
+public theorem get_set_ne (vs : ArrVals) {a b : ArrayFieldTag} (hne : b ≠ a)
+    (xs : List (Val a.elemTy)) : (vs.set a xs) b = vs b := get_set_ne_get vs hne xs
+public theorem get_ofFn (f : (a : ArrayFieldTag) → List (Val a.elemTy))
+    (a : ArrayFieldTag) : (ofFn f) a = f a := get_ofFn_get f a
 
 @[ext] public theorem ext {vs₁ vs₂ : ArrVals} (h : ∀ a, vs₁ a = vs₂ a) : vs₁ = vs₂ := by
   cases vs₁; cases vs₂
