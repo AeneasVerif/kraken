@@ -292,6 +292,45 @@ theorem list_getD_set_ne {α : Type _} {xs : List α} {i j : Nat} {v d : α}
     (hne : i ≠ j) : (xs.set i v).getD j d = xs.getD j d := by
   rw [list_getD_set]; simp [hne]
 
+/-! ## Scoped `BitVec` / `UInt*` / `USize` Homomorphism & Width Rules (`LeanQbe.T.BvHom`) -/
+
+namespace BvHom
+
+theorem extractLsb'_zero_eq_setWidth {w : Nat} (n : Nat) (x : BitVec w) :
+    x.extractLsb' 0 n = x.setWidth n := by
+  apply BitVec.eq_of_toNat_eq
+  simp [BitVec.extractLsb'_toNat]
+
+theorem setWidth_sub_of_le {w k : Nat} (x y : BitVec w) (h : k ≤ w) :
+    (x - y).setWidth k = x.setWidth k - y.setWidth k := by
+  rw [BitVec.sub_eq_add_neg, BitVec.setWidth_add _ _ h, BitVec.setWidth_neg_of_le h,
+    ← BitVec.sub_eq_add_neg]
+
+@[scoped grind hom_pred]
+theorem usize_toBitVec_size_bounds (x : USize) :
+    x.toBitVec.toNat < USize.size ∧ USize.size = 2 ^ System.Platform.numBits ∧
+      2 ^ 32 ≤ USize.size ∧ USize.size ≤ 2 ^ 64 :=
+  ⟨x.toNat_lt_size, USize.size_eq_two_pow, USize.le_size, USize.size_le⟩
+
+attribute [scoped grind hom]
+  BitVec.ult_eq_decide BitVec.ule_eq_decide
+  BitVec.toNat_not BitVec.zeroExtend_eq_setWidth BitVec.truncate_eq_setWidth
+  BitVec.extractLsb'_toNat extractLsb'_zero_eq_setWidth
+  BitVec.toNat_allOnes BitVec.toInt_ofInt BitVec.ofInt_toInt BitVec.setWidth_zero
+  BitVec.setWidth_and BitVec.setWidth_or BitVec.setWidth_xor
+  Int64.toBitVec_ofBitVec Int64.ofBitVec_toBitVec
+  UInt8.toBitVec_ofBitVec UInt16.toBitVec_ofBitVec
+  UInt32.toBitVec_ofBitVec UInt64.toBitVec_ofBitVec
+  UInt8.ofBitVec_toBitVec UInt16.ofBitVec_toBitVec
+  UInt32.ofBitVec_toBitVec UInt64.ofBitVec_toBitVec
+  USize.toBitVec_ofBitVec USize.ofBitVec_toBitVec
+
+attribute [scoped grind =]
+  BitVec.setWidth_setWidth_of_le BitVec.setWidth_add setWidth_sub_of_le
+  BitVec.setWidth_neg_of_le BitVec.setWidth_not
+
+end BvHom
+
 end LeanQbe.T
 
 end

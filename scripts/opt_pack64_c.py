@@ -245,7 +245,7 @@ def _inline_shared_tail_jps(func_body: str, min_refs: int = 3) -> tuple[str, int
             continue
         if not inner.endswith("goto _start;"):
             continue
-        if re.search(r"\breturn\b|^[A-Za-z_][A-Za-z0-9_]*:\s*$", inner, re.M):
+        if re.search(r"\breturn\b|^[A-Za-z_][A-Za-z0-9_]*:\s*(?:\{|$)", inner, re.M):
             continue
         if len(inner.splitlines()) > 45:
             continue
@@ -321,8 +321,8 @@ def _build_threaded_256(
         "#define _P64_CASE(k) _p64_op_##k:",
         "#define _P64_DEFAULT _p64_def:",
         "#define _P64_BREAK",
-        f"#define _P64_DISPATCH() do {{ uint8_t _p64_op = lean_byte_array_uget({w_var}, {pc_expr}); "
-        "goto *_p64_jt[_p64_op]; } while (0)",
+        f"#define _P64_DISPATCH() do {{ {op_var} = lean_byte_array_uget({w_var}, {pc_expr}); "
+        f"goto *_p64_jt[(uint8_t)({op_var})]; }} while (0)",
         f"static const void * const _p64_jt[256] = {{ {jt_entries} }};",
         f"goto *_p64_jt[(uint8_t)({op_var})];",
         "#else",
@@ -675,35 +675,35 @@ def _prim_code(
     if kind == "MULI32":
         return f"{{ {i8}({p_expr}); {ov_decl}(uint32_t)({rb} * (uint64_t)P_U32_4()); {st_out} }}"
     if kind == "LD4":
-        return f"{{ {i8}({p_expr}); {ov_decl}rd32(mem + {rb} + ({rc} << 2) + P_I32_4()); {st_out} }}"
+        return f"{{ {i8}({p_expr}); {ov_decl}rd32(mem + (uint64_t)({rb} + ({rc} << 2) + P_I32_4())); {st_out} }}"
     if kind == "LD4D":
-        return f"{{ {i8}({p_expr}); {ov_decl}rd32(mem + {rb} + P_I32_4()); {st_out} }}"
+        return f"{{ {i8}({p_expr}); {ov_decl}rd32(mem + (uint64_t)({rb} + P_I32_4())); {st_out} }}"
     if kind == "LD4S":
-        return f"{{ {i8}({p_expr}); uint64_t _t0 = {rc} << 2; slots[P_B(5)] = _t0; uint64_t _ad = {rb} + _t0 + P_I16_6(); slots[P_B(4)] = _ad; {ov_decl}rd32(mem + _ad); {st_out} }}"
+        return f"{{ {i8}({p_expr}); uint64_t _t0 = {rc} << 2; slots[P_B(5)] = _t0; uint64_t _ad = (uint64_t)({rb} + _t0 + P_I16_6()); slots[P_B(4)] = _ad; {ov_decl}rd32(mem + _ad); {st_out} }}"
     if kind == "LD8":
-        return f"{{ {i8}({p_expr}); {ov_decl}rd64(mem + {rb} + ({rc} << 3) + P_I32_4()); {st_out} }}"
+        return f"{{ {i8}({p_expr}); {ov_decl}rd64(mem + (uint64_t)({rb} + ({rc} << 3) + P_I32_4())); {st_out} }}"
     if kind == "LD8D":
-        return f"{{ {i8}({p_expr}); {ov_decl}rd64(mem + {rb} + P_I32_4()); {st_out} }}"
+        return f"{{ {i8}({p_expr}); {ov_decl}rd64(mem + (uint64_t)({rb} + P_I32_4())); {st_out} }}"
     if kind == "LD8S":
-        return f"{{ {i8}({p_expr}); uint64_t _t0 = {rc} << 3; slots[P_B(5)] = _t0; uint64_t _ad = {rb} + _t0 + P_I16_6(); slots[P_B(4)] = _ad; {ov_decl}rd64(mem + _ad); {st_out} }}"
+        return f"{{ {i8}({p_expr}); uint64_t _t0 = {rc} << 3; slots[P_B(5)] = _t0; uint64_t _ad = (uint64_t)({rb} + _t0 + P_I16_6()); slots[P_B(4)] = _ad; {ov_decl}rd64(mem + _ad); {st_out} }}"
     if kind == "LD1":
-        return f"{{ {i8}({p_expr}); {ov_decl}mem[{rb} + {rc} + P_I32_4()]; {st_out} }}"
+        return f"{{ {i8}({p_expr}); {ov_decl}mem[(uint64_t)({rb} + {rc} + P_I32_4())]; {st_out} }}"
     if kind == "LD1D":
-        return f"{{ {i8}({p_expr}); {ov_decl}mem[{rb} + P_I32_4()]; {st_out} }}"
+        return f"{{ {i8}({p_expr}); {ov_decl}mem[(uint64_t)({rb} + P_I32_4())]; {st_out} }}"
     if kind == "LD1S":
-        return f"{{ {i8}({p_expr}); uint64_t _ad = {rb} + {rc} + P_I16_6(); slots[P_B(4)] = _ad; {ov_decl}mem[_ad]; {st_out} }}"
+        return f"{{ {i8}({p_expr}); uint64_t _ad = (uint64_t)({rb} + {rc} + P_I16_6()); slots[P_B(4)] = _ad; {ov_decl}mem[_ad]; {st_out} }}"
     if kind == "ST4":
-        return f"{{ {i8}({p_expr}); wr32(mem + {rb} + ({rc} << 2) + P_I32_4(), (uint32_t){rv}); }}"
+        return f"{{ {i8}({p_expr}); wr32(mem + (uint64_t)({rb} + ({rc} << 2) + P_I32_4()), (uint32_t){rv}); }}"
     if kind == "ST4S":
-        return f"{{ {i8}({p_expr}); uint64_t _t0 = {rc} << 2; slots[P_B(5)] = _t0; uint64_t _ad = {rb} + _t0 + P_I16_6(); slots[P_B(4)] = _ad; wr32(mem + _ad, (uint32_t){rv}); }}"
+        return f"{{ {i8}({p_expr}); uint64_t _t0 = {rc} << 2; slots[P_B(5)] = _t0; uint64_t _ad = (uint64_t)({rb} + _t0 + P_I16_6()); slots[P_B(4)] = _ad; wr32(mem + _ad, (uint32_t){rv}); }}"
     if kind == "ST4I":
-        return f"{{ {i8}({p_expr}); uint32_t _im = P_U32_4(); slots[P_B(3)] = _im; wr32(mem + slots[P_B(0)] + (slots[P_B(1)] << P_B(2)), _im); }}"
+        return f"{{ {i8}({p_expr}); uint32_t _im = P_U32_4(); uint64_t _ad = (uint64_t)(slots[P_B(0)] + (slots[P_B(1)] << P_B(2))); slots[P_B(3)] = _im; wr32(mem + _ad, _im); }}"
     if kind == "ST1":
-        return f"{{ {i8}({p_expr}); mem[{rb} + {rc} + P_I32_4()] = (uint8_t){rv}; }}"
+        return f"{{ {i8}({p_expr}); mem[(uint64_t)({rb} + {rc} + P_I32_4())] = (uint8_t){rv}; }}"
     if kind == "ST1I":
-        return f"{{ {i8}({p_expr}); mem[{rb} + {rc} + P_I32_4()] = P_B(0); }}"
+        return f"{{ {i8}({p_expr}); mem[(uint64_t)({rb} + {rc} + P_I32_4())] = P_B(0); }}"
     if kind == "ST8":
-        return f"{{ {i8}({p_expr}); wr64(mem + {rb} + ({rc} << 3) + P_I32_4(), {rv}); }}"
+        return f"{{ {i8}({p_expr}); wr64(mem + (uint64_t)({rb} + ({rc} << 3) + P_I32_4()), {rv}); }}"
     if kind == "SELECT":
         return f"{{ {i4}({p_expr}); {ov_decl}{rb} ? slots[P_B(2)] : slots[P_B(3)]; {st_out} }}"
     if kind == "CMOV_EQ":
@@ -789,26 +789,27 @@ def _resolve_v6_profile(mode: str) -> tuple[str, int, int, bool, bool, bool]:
 _V6_BIGNUM_COLD_C = r"""
 /* Verified opcode 128 (`LimbKernelDesc`) & 129 (`NatDivKernel`) + BigNum 4x/1x cold kernels */
 H_COLD static lean_object* h_limb_desc_loop(H_ARGS) {
-    uint64_t idx = slots[pc->b[0]], lim = slots[pc->b[1]], obase = slots[pc->b[2]], carry = slots[pc->b[3]] != 0;
-    uint8_t fl = pc->b[4], is_sub = fl & 1, is_rot = (fl >> 1) & 1, kA = (fl >> 2) & 3, kB = (fl >> 4) & 3;
-    uint64_t pA = kA ? slots[pc->b[5]] : 0, lA = (kA == 2) ? slots[pc->b[6]] : 0;
-    uint64_t pB = kB ? slots[pc->b[7]] : 0, lB = (kB == 2) ? slots[pc->b[8]] : 0;
+    const uint8_t *pb = (const uint8_t *)pc + 8;
+    uint64_t idx = slots[pb[0]], lim = slots[pb[1]], obase = slots[pb[2]], carry = slots[pb[3]] != 0;
+    uint8_t fl = pb[4], is_sub = fl & 1, is_rot = (fl >> 1) & 1, kA = (fl >> 2) & 3, kB = (fl >> 4) & 3;
+    uint64_t pA = kA ? slots[pb[5]] : 0, lA = (kA == 2) ? slots[pb[6]] : 0;
+    uint64_t pB = kB ? slots[pb[7]] : 0, lB = (kB == 2) ? slots[pb[8]] : 0;
     if (is_rot || idx < lim) {
         do {
-            uint64_t va = (kA == 0) ? 0 : ((kA == 1 || idx < lA) ? rd64(mem + pA + (idx << 3)) : 0);
-            uint64_t vb = (kB == 0) ? 0 : ((kB == 1 || idx < lB) ? rd64(mem + pB + (idx << 3)) : 0);
+            uint64_t va = (kA == 0) ? 0 : ((kA == 1 || idx < lA) ? rd64(mem + (uint64_t)(pA + (idx << 3))) : 0);
+            uint64_t vb = (kB == 0) ? 0 : ((kB == 1 || idx < lB) ? rd64(mem + (uint64_t)(pB + (idx << 3))) : 0);
             if (!is_sub) {
                 uint64_t s1 = va + vb, s2 = s1 + carry;
-                carry = (s1 < va) | (s2 < s1); wr64(mem + obase + (idx << 3), s2);
+                carry = (s1 < va) | (s2 < s1); wr64(mem + (uint64_t)(obase + (idx << 3)), s2);
             } else {
                 uint64_t bout = (va < vb) | ((va == vb) & carry);
-                wr64(mem + obase + (idx << 3), va - vb - carry); carry = bout;
+                wr64(mem + (uint64_t)(obase + (idx << 3)), va - vb - carry); carry = bout;
             }
             idx++;
         } while (idx < lim);
-        slots[pc->b[0]] = idx; slots[pc->b[3]] = carry;
+        slots[pb[0]] = idx; slots[pb[3]] = carry;
     }
-    JUMP_REL(p_i32(pc->b + 12));
+    JUMP_REL(p_i32(pb + 12));
 }
 
 H_COLD static lean_object* h_nat_divmod(H_ARGS) {
@@ -820,36 +821,36 @@ H_COLD static lean_object* h_nat_divmod(H_ARGS) {
               (q + aB <= a || a + aB <= q) && (q + aB <= b || b + bB <= q) &&
               (r + bB <= a || a + aB <= r) && (r + bB <= b || b + bB <= r) &&
               (q + aB <= r || r + bB <= q) && (a + aB <= b || b + bB <= a) &&
-              rd64(mem + b + ((nb - 1) << 3)) != 0);
+              rd64(mem + (uint64_t)(b + ((nb - 1) << 3))) != 0);
     if (!ok) NEXT1();
     memset(mem + q, 0, (size_t)aB); memset(mem + r, 0, (size_t)bB);
     for (uint64_t w = na; w > 0; w--) {
-        uint64_t aw = rd64(mem + a + ((w - 1) << 3)), qw = 0;
+        uint64_t aw = rd64(mem + (uint64_t)(a + ((w - 1) << 3))), qw = 0;
         for (int bit = 63; bit >= 0; bit--) {
             uint64_t c = (aw >> bit) & 1ULL;
             for (uint64_t i = 0; i < nb; i++) {
-                uint64_t rv = rd64(mem + r + (i << 3));
-                wr64(mem + r + (i << 3), (rv << 1) | c); c = rv >> 63;
+                uint64_t rv = rd64(mem + (uint64_t)(r + (i << 3)));
+                wr64(mem + (uint64_t)(r + (i << 3)), (rv << 1) | c); c = rv >> 63;
             }
             int ge = (c != 0);
             if (!ge) {
                 ge = 1;
                 for (uint64_t i = nb; i > 0; i--) {
-                    uint64_t rv = rd64(mem + r + ((i - 1) << 3)), bv = rd64(mem + b + ((i - 1) << 3));
+                    uint64_t rv = rd64(mem + (uint64_t)(r + ((i - 1) << 3))), bv = rd64(mem + (uint64_t)(b + ((i - 1) << 3)));
                     if (rv != bv) { ge = (rv > bv); break; }
                 }
             }
             if (ge) {
                 uint64_t bo = 0;
                 for (uint64_t i = 0; i < nb; i++) {
-                    uint64_t rv = rd64(mem + r + (i << 3)), bv = rd64(mem + b + (i << 3));
+                    uint64_t rv = rd64(mem + (uint64_t)(r + (i << 3))), bv = rd64(mem + (uint64_t)(b + (i << 3)));
                     uint64_t nb2 = (rv < bv) | ((rv == bv) & bo);
-                    wr64(mem + r + (i << 3), rv - bv - bo); bo = nb2;
+                    wr64(mem + (uint64_t)(r + (i << 3)), rv - bv - bo); bo = nb2;
                 }
                 qw |= (1ULL << bit);
             }
         }
-        wr64(mem + q + ((w - 1) << 3), qw);
+        wr64(mem + (uint64_t)(q + ((w - 1) << 3)), qw);
     }
     if (csp == ctx->cstack_base) return build_ret_pair_cold(ctx, slots, 0, 0);
     csp--;
@@ -865,9 +866,9 @@ H_COLD static lean_object* h_limb_addsub4_loop(H_ARGS) {
     do {
         for (uint64_t k = 0; k < 4; k++) {
             uint64_t off = (idx + k) << 3;
-            uint64_t va = rd64(mem + abase + off), vb = rd64(mem + bbase + off);
-            if (!is_sub) { uint64_t s1 = va + vb, s2 = s1 + carry; carry = (s1 < va) | (s2 < s1); wr64(mem + obase + off, s2); }
-            else { uint64_t bo = (va < vb) | ((va == vb) & carry); wr64(mem + obase + off, va - vb - carry); carry = bo; }
+            uint64_t va = rd64(mem + (uint64_t)(abase + off)), vb = rd64(mem + (uint64_t)(bbase + off));
+            if (!is_sub) { uint64_t s1 = va + vb, s2 = s1 + carry; carry = (s1 < va) | (s2 < s1); wr64(mem + (uint64_t)(obase + off), s2); }
+            else { uint64_t bo = (va < vb) | ((va == vb) & carry); wr64(mem + (uint64_t)(obase + off), va - vb - carry); carry = bo; }
         }
         idx += 4;
     } while (idx < lim);
@@ -878,16 +879,16 @@ H_COLD static lean_object* h_limb_mul1_loop(H_ARGS) {
     uint64_t ai = slots[pc->b[4]], carry = slots[pc->b[5]], z = pc->b[7] ? 0 : slots[pc->b[6]];
     if (z == 0) {
         do {
-            uint64_t off = j << 3, bj = rd64(mem + bbase + off);
+            uint64_t off = j << 3, bj = rd64(mem + (uint64_t)(bbase + off));
             unsigned __int128 p = (unsigned __int128)bj * (unsigned __int128)ai + (unsigned __int128)carry;
-            wr64(mem + obase + off, (uint64_t)p); carry = (uint64_t)(p >> 64); j++;
+            wr64(mem + (uint64_t)(obase + off), (uint64_t)p); carry = (uint64_t)(p >> 64); j++;
         } while (j < lim);
     } else {
         do {
-            uint64_t off = j << 3, bj = rd64(mem + bbase + off);
+            uint64_t off = j << 3, bj = rd64(mem + (uint64_t)(bbase + off));
             unsigned __int128 p = (unsigned __int128)bj * (unsigned __int128)ai;
             uint64_t lo = (uint64_t)p, hi = (uint64_t)(p >> 64), s1 = lo + carry, s2 = s1 + 1, c1 = (s1 < lo) | (s2 < s1);
-            wr64(mem + obase + off, s2); carry = hi + z + c1; j++;
+            wr64(mem + (uint64_t)(obase + off), s2); carry = hi + z + c1; j++;
         } while (j < lim);
     }
     slots[pc->b[0]] = j; slots[pc->b[5]] = carry; if (pc->b[7]) slots[pc->b[6]] = 0; NEXT1();
@@ -898,9 +899,9 @@ H_COLD static lean_object* h_limb_mul4_loop(H_ARGS) {
     if (z == 0) {
         do {
             for (uint64_t k = 0; k < 4; k++) {
-                uint64_t off = (j + k) << 3, bj = rd64(mem + bbase + off);
+                uint64_t off = (j + k) << 3, bj = rd64(mem + (uint64_t)(bbase + off));
                 unsigned __int128 p = (unsigned __int128)bj * (unsigned __int128)ai + (unsigned __int128)carry;
-                wr64(mem + obase + off, (uint64_t)p); carry = (uint64_t)(p >> 64);
+                wr64(mem + (uint64_t)(obase + off), (uint64_t)p); carry = (uint64_t)(p >> 64);
             }
             j += 4;
         } while (j < lim);
@@ -908,10 +909,10 @@ H_COLD static lean_object* h_limb_mul4_loop(H_ARGS) {
         do {
             uint64_t h = carry, c = 1;
             for (uint64_t k = 0; k < 4; k++) {
-                uint64_t off = (j + k) << 3, bj = rd64(mem + bbase + off);
+                uint64_t off = (j + k) << 3, bj = rd64(mem + (uint64_t)(bbase + off));
                 unsigned __int128 p = (unsigned __int128)bj * (unsigned __int128)ai;
                 uint64_t lo = (uint64_t)p, hi = (uint64_t)(p >> 64), s1 = lo + h, s2 = s1 + c;
-                c = (s1 < lo) | (s2 < s1); wr64(mem + obase + off, s2); h = hi;
+                c = (s1 < lo) | (s2 < s1); wr64(mem + (uint64_t)(obase + off), s2); h = hi;
             }
             carry = h + z + c; j += 4;
         } while (j < lim);
@@ -923,18 +924,18 @@ H_COLD static lean_object* h_limb_addmul1_z_loop(H_ARGS) {
     uint64_t ai = slots[pc->b[4]], carry = slots[pc->b[5]], z = pc->b[7] ? 0 : slots[pc->b[6]];
     if (z == 0) {
         do {
-            uint64_t off = j << 3, bj = rd64(mem + bbase + off), ov = rd64(mem + obase + off);
+            uint64_t off = j << 3, bj = rd64(mem + (uint64_t)(bbase + off)), ov = rd64(mem + (uint64_t)(obase + off));
             unsigned __int128 sum = (unsigned __int128)ai * (unsigned __int128)bj + (unsigned __int128)ov + (unsigned __int128)carry;
-            wr64(mem + obase + off, (uint64_t)sum); carry = (uint64_t)(sum >> 64); j++;
+            wr64(mem + (uint64_t)(obase + off), (uint64_t)sum); carry = (uint64_t)(sum >> 64); j++;
         } while (j < lim);
     } else {
         do {
-            uint64_t off = j << 3, bj = rd64(mem + bbase + off), ov = rd64(mem + obase + off);
+            uint64_t off = j << 3, bj = rd64(mem + (uint64_t)(bbase + off)), ov = rd64(mem + (uint64_t)(obase + off));
             unsigned __int128 p = (unsigned __int128)ai * (unsigned __int128)bj;
             uint64_t lo = (uint64_t)p, hi = (uint64_t)(p >> 64);
             uint64_t s1 = lo + carry, s2 = s1 + 1, ca = (s1 < lo) | (s2 < s1);
             uint64_t t1 = ov + s2, t2 = t1 + 1, cb = (t1 < ov) | (t2 < t1);
-            wr64(mem + obase + off, t2); carry = (hi + z + ca) + z + cb; j++;
+            wr64(mem + (uint64_t)(obase + off), t2); carry = (hi + z + ca) + z + cb; j++;
         } while (j < lim);
     }
     slots[pc->b[0]] = j; slots[pc->b[5]] = carry; if (pc->b[7]) slots[pc->b[6]] = 0; NEXT1();
@@ -945,9 +946,9 @@ H_COLD static lean_object* h_limb_addmul4_loop(H_ARGS) {
     if (z == 0) {
         do {
             for (uint64_t k = 0; k < 4; k++) {
-                uint64_t off = (j + k) << 3, bj = rd64(mem + bbase + off), ov = rd64(mem + obase + off);
+                uint64_t off = (j + k) << 3, bj = rd64(mem + (uint64_t)(bbase + off)), ov = rd64(mem + (uint64_t)(obase + off));
                 unsigned __int128 sum = (unsigned __int128)ai * (unsigned __int128)bj + (unsigned __int128)ov + (unsigned __int128)carry;
-                wr64(mem + obase + off, (uint64_t)sum); carry = (uint64_t)(sum >> 64);
+                wr64(mem + (uint64_t)(obase + off), (uint64_t)sum); carry = (uint64_t)(sum >> 64);
             }
             j += 4;
         } while (j < lim);
@@ -955,12 +956,12 @@ H_COLD static lean_object* h_limb_addmul4_loop(H_ARGS) {
         do {
             uint64_t h = carry, ca = 1, cb = 1;
             for (uint64_t k = 0; k < 4; k++) {
-                uint64_t off = (j + k) << 3, bj = rd64(mem + bbase + off), ov = rd64(mem + obase + off);
+                uint64_t off = (j + k) << 3, bj = rd64(mem + (uint64_t)(bbase + off)), ov = rd64(mem + (uint64_t)(obase + off));
                 unsigned __int128 p = (unsigned __int128)ai * (unsigned __int128)bj;
                 uint64_t lo = (uint64_t)p, hi = (uint64_t)(p >> 64);
                 uint64_t s1 = lo + h, s2 = s1 + ca; ca = (s1 < lo) | (s2 < s1);
                 uint64_t t1 = ov + s2, t2 = t1 + cb; cb = (t1 < ov) | (t2 < t1);
-                wr64(mem + obase + off, t2); h = hi;
+                wr64(mem + (uint64_t)(obase + off), t2); h = hi;
             }
             carry = (h + z + ca) + z + cb; j += 4;
         } while (j < lim);
@@ -971,12 +972,12 @@ H_COLD static lean_object* h_limb_mulsub1_loop(H_ARGS) {
     uint64_t j = slots[pc->b[0]], nb = slots[pc->b[1]], bbase = slots[pc->b[2]], ubase = slots[pc->b[3]];
     uint64_t qh = slots[pc->b[4]], bo = slots[pc->b[5]], z = slots[pc->b[6]], zc = (z != 0);
     do {
-        uint64_t off = j << 3, bv = rd64(mem + bbase + off), uv = rd64(mem + ubase + off);
+        uint64_t off = j << 3, bv = rd64(mem + (uint64_t)(bbase + off)), uv = rd64(mem + (uint64_t)(ubase + off));
         unsigned __int128 p = (unsigned __int128)bv * (unsigned __int128)qh;
         uint64_t lo = (uint64_t)p, hi = (uint64_t)(p >> 64);
         uint64_t s1 = lo + bo, s2 = s1 + zc, c1 = (s1 < lo) | (s2 < s1);
         uint64_t b1 = (uv < s2) | ((uv == s2) & zc);
-        wr64(mem + ubase + off, uv - s2 - zc);
+        wr64(mem + (uint64_t)(ubase + off), uv - s2 - zc);
         bo = (hi + z + c1) + z + b1; j++;
     } while (j < nb);
     slots[pc->b[0]] = j; slots[pc->b[5]] = bo; NEXT1();
@@ -987,19 +988,120 @@ H_COLD static lean_object* h_limb_mulsub4_loop(H_ARGS) {
     do {
         uint64_t pv[4], h = bo, ca = zc;
         for (uint64_t k = 0; k < 4; k++) {
-            unsigned __int128 p = (unsigned __int128)rd64(mem + bbase + ((j + k) << 3)) * (unsigned __int128)qh;
+            unsigned __int128 p = (unsigned __int128)rd64(mem + (uint64_t)(bbase + ((j + k) << 3))) * (unsigned __int128)qh;
             uint64_t lo = (uint64_t)p, hi = (uint64_t)(p >> 64), s1 = lo + h, s2 = s1 + ca;
             ca = (s1 < lo) | (s2 < s1); pv[k] = s2; h = hi;
         }
         uint64_t c_hi = h + z + ca, br = zc;
         for (uint64_t k = 0; k < 4; k++) {
-            uint64_t off = (j + k) << 3, uv = rd64(mem + ubase + off);
+            uint64_t off = (j + k) << 3, uv = rd64(mem + (uint64_t)(ubase + off));
             uint64_t nb2 = (uv < pv[k]) | ((uv == pv[k]) & br);
-            wr64(mem + ubase + off, uv - pv[k] - br); br = nb2;
+            wr64(mem + (uint64_t)(ubase + off), uv - pv[k] - br); br = nb2;
         }
         bo = c_hi + z + br; j += 4;
     } while (nb >= j + 4);
     slots[pc->b[0]] = j; slots[pc->b[5]] = bo; NEXT1();
+}
+"""
+
+_V6_P0_SOUND_COLD_C = r"""
+static int v6_std_seplogic_enabled(void) {
+    const char *e = getenv("FI_V6_SEPLOGIC_KERNELS");
+    return e && e[0] == '1' && e[1] == '\0';
+}
+
+#define PB ((const uint8_t *)pc + 8)
+H_COLD static lean_object* h_c_ld_gen(H_ARGS) {
+    const uint8_t *pb = PB;
+    uint64_t idx = pb[5] ? (slots[pb[2]] << pb[4]) : 0ULL;
+    uint64_t ad = (uint64_t)(slots[pb[1]] + idx + p_u64(pb + 16));
+    uint64_t v = 0;
+    if (pb[3] == 1) v = mem[ad];
+    else if (pb[3] == 2) v = rd16(mem + ad);
+    else if (pb[3] == 4) v = rd32(mem + ad);
+    else v = rd64(mem + ad);
+    slots[pb[0]] = v & p_u64(pb + 8);
+    NEXT2();
+}
+H_COLD static lean_object* h_c_addc64(H_ARGS) { uint64_t va=slots[PB[2]], vb=slots[PB[3]], cin=slots[PB[4]]!=0, s1=va+vb, s2=s1+cin; slots[PB[0]]=s2; slots[PB[1]]=(s1<va)|(s2<s1); NEXT1(); }
+H_COLD static lean_object* h_c_addc_gen(H_ARGS) { uint64_t mask=p_u64(PB+8), va=slots[PB[2]], vb=slots[PB[3]], cin=slots[PB[4]]!=0; if (PB[5]==64) { uint64_t s1=va+vb, s2=s1+cin; slots[PB[0]]=s2; slots[PB[1]]=(s1<va)|(s2<s1); } else { uint64_t s=va+vb+cin; slots[PB[0]]=s&mask; slots[PB[1]]=s>mask; } NEXT2(); }
+H_COLD static lean_object* h_c_subb64(H_ARGS) { uint64_t va=slots[PB[2]], vb=slots[PB[3]], cin=slots[PB[4]]!=0, bout=(va<vb)|((va==vb)&cin); slots[PB[0]]=va-vb-cin; slots[PB[1]]=bout; NEXT1(); }
+H_COLD static lean_object* h_c_subb_gen(H_ARGS) { uint64_t mask=p_u64(PB+8), va=slots[PB[2]], vb=slots[PB[3]], cin=slots[PB[4]]!=0, bout=(va<vb)|((va==vb)&cin); slots[PB[0]]=(va-vb-cin)&mask; slots[PB[1]]=bout; NEXT2(); }
+H_COLD static lean_object* h_c_umulw64(H_ARGS) { unsigned __int128 p=(unsigned __int128)slots[PB[2]]*slots[PB[3]]; slots[PB[0]]=(uint64_t)p; slots[PB[1]]=(uint64_t)(p>>64); NEXT1(); }
+H_COLD static lean_object* h_c_umulw_gen(H_ARGS) { uint64_t mask=p_u64(PB+8), a=slots[PB[2]], b=slots[PB[3]]; uint8_t n=PB[4]; if(n==64){ unsigned __int128 p=(unsigned __int128)a*b; slots[PB[0]]=(uint64_t)p; slots[PB[1]]=(uint64_t)(p>>64); } else if(n<=32){ uint64_t p=a*b; slots[PB[0]]=p&mask; slots[PB[1]]=p>>n; } else { unsigned __int128 p=(unsigned __int128)a*b; slots[PB[0]]=(uint64_t)p&mask; slots[PB[1]]=(uint64_t)(p>>n)&mask; } NEXT2(); }
+H_COLD static lean_object* h_c_smulw_gen(H_ARGS) { uint64_t mask=p_u64(PB+8); int64_t sa=vm_sext64(PB[5],slots[PB[2]]), sb=vm_sext64(PB[5],slots[PB[3]]); __int128 p=(__int128)sa*sb; if(PB[4]==64){ slots[PB[0]]=(uint64_t)p; slots[PB[1]]=(uint64_t)(p>>64); } else { slots[PB[0]]=(uint64_t)p&mask; slots[PB[1]]=(uint64_t)(p>>PB[4])&mask; } NEXT2(); }
+H_COLD static lean_object* h_c_udiv(H_ARGS)  { uint64_t b=slots[PB[2]]; if(__builtin_expect(!b,0))abort(); slots[PB[0]] = slots[PB[1]] / b; NEXT1(); }
+H_COLD static lean_object* h_c_urem(H_ARGS)  { uint64_t b=slots[PB[2]]; if(__builtin_expect(!b,0))abort(); slots[PB[0]] = slots[PB[1]] % b; NEXT1(); }
+H_COLD static lean_object* h_c_udiv0(H_ARGS) { uint64_t b = slots[PB[2]]; slots[PB[0]] = b ? (slots[PB[1]] / b) : 0; NEXT1(); }
+H_COLD static lean_object* h_c_sdiv_gen(H_ARGS)  { int64_t sa=vm_sext64(PB[3],slots[PB[1]]), sb=vm_sext64(PB[3],slots[PB[2]]); if(__builtin_expect(sb==0||(sa==INT64_MIN&&sb==-1),0))abort(); slots[PB[0]]=(uint64_t)(sa/sb)&p_u64(PB+8); NEXT2(); }
+H_COLD static lean_object* h_c_srem_gen(H_ARGS)  { int64_t sa=vm_sext64(PB[3],slots[PB[1]]), sb=vm_sext64(PB[3],slots[PB[2]]); if(__builtin_expect(sb==0||(sa==INT64_MIN&&sb==-1),0))abort(); slots[PB[0]]=(uint64_t)(sa%sb)&p_u64(PB+8); NEXT2(); }
+H_COLD static lean_object* h_c_sdiv0_gen(H_ARGS) { int64_t sa=vm_sext64(PB[3],slots[PB[1]]), sb=vm_sext64(PB[3],slots[PB[2]]); uint64_t r=sb?((sa==INT64_MIN&&sb==-1)?(uint64_t)INT64_MIN:(uint64_t)(sa/sb)):0ULL; slots[PB[0]]=r&p_u64(PB+8); NEXT2(); }
+H_COLD static lean_object* h_c_clz(H_ARGS)    { uint64_t x = slots[PB[1]]; slots[PB[0]] = (x ? (uint64_t)__builtin_clzll(x) : 64) - PB[2]; NEXT1(); }
+H_COLD static lean_object* h_c_ctz(H_ARGS)    { uint64_t x = slots[PB[1]]; uint64_t c = x ? (uint64_t)__builtin_ctzll(x) : 64; slots[PB[0]] = c > PB[2] ? PB[2] : c; NEXT1(); }
+H_COLD static lean_object* h_c_popcnt(H_ARGS) { slots[PB[0]] = (uint64_t)__builtin_popcountll(slots[PB[1]]); NEXT1(); }
+H_COLD static lean_object* h_c_bswap(H_ARGS)  { slots[PB[0]] = __builtin_bswap64(slots[PB[1]]) >> PB[2]; NEXT1(); }
+H_COLD static lean_object* h_c_ld2(H_ARGS)    { slots[PB[0]] = rd16(mem + slots[PB[1]]); NEXT1(); }
+H_COLD static lean_object* h_c_ldBool(H_ARGS) { slots[PB[0]] = mem[slots[PB[1]]] != 0; NEXT1(); }
+H_COLD static lean_object* h_c_st2(H_ARGS)    { wr16(mem + slots[PB[1]], (uint16_t)slots[PB[0]]); NEXT1(); }
+H_COLD static lean_object* h_c_ld4x_u(H_ARGS) { slots[PB[0]] = rd32(mem + (uint64_t)(slots[PB[1]] + (slots[PB[2]] << 2) + p_u64(PB + 8))); NEXT2(); }
+H_COLD static lean_object* h_c_ld1x_u(H_ARGS) { slots[PB[0]] = mem[(uint64_t)(slots[PB[1]] + slots[PB[2]] + p_u64(PB + 8))]; NEXT2(); }
+H_COLD static lean_object* h_c_ld8d_u(H_ARGS) { slots[PB[0]] = rd64(mem + (uint64_t)(slots[PB[1]] + p_u64(PB + 8))); NEXT2(); }
+H_COLD static lean_object* h_c_st4x_u(H_ARGS) { wr32(mem + (uint64_t)(slots[PB[1]] + (slots[PB[2]] << 2) + p_u64(PB + 8)), (uint32_t)slots[PB[0]]); NEXT2(); }
+H_COLD static lean_object* h_c_st1x_u(H_ARGS) { mem[(uint64_t)(slots[PB[1]] + slots[PB[2]] + p_u64(PB + 8))] = (uint8_t)slots[PB[0]]; NEXT2(); }
+H_COLD static lean_object* h_c_st8d_u(H_ARGS) { wr64(mem + (uint64_t)(slots[PB[1]] + p_u64(PB + 8)), slots[PB[0]]); NEXT2(); }
+H_COLD static lean_object* h_c_jeqI64(H_ARGS) { if (slots[PB[0]] == p_u64(PB + 8)) JUMP_REL(p_i32(PB + 4)); else NEXT2(); }
+H_COLD static lean_object* h_c_jneI64(H_ARGS) { if (slots[PB[0]] != p_u64(PB + 8)) JUMP_REL(p_i32(PB + 4)); else NEXT2(); }
+H_COLD static lean_object* h_c_jtst64(H_ARGS) { if ((slots[PB[0]] & p_u64(PB + 8)) != 0) JUMP_REL(p_i32(PB + 4)); else NEXT2(); }
+H_COLD static lean_object* h_c_jntst64(H_ARGS){ if ((slots[PB[0]] & p_u64(PB + 8)) == 0) JUMP_REL(p_i32(PB + 4)); else NEXT2(); }
+H_COLD static lean_object* h_c_jcmpI_gen(H_ARGS){ if (vm_eval_cmp(PB[1], PB[2], slots[PB[0]], p_u64(PB + 8))) JUMP_REL(p_i32(PB + 4)); else NEXT2(); }
+H_COLD static lean_object* h_c_jcmp_gen(H_ARGS) { if (vm_eval_cmp(PB[2], PB[3], slots[PB[0]], slots[PB[1]])) JUMP_REL(p_i32(PB + 4)); else NEXT1(); }
+H_COLD static lean_object* h_c_jvgt(H_ARGS)   { uint64_t v = mem[(uint64_t)(slots[PB[0]] + slots[PB[1]])]; if ((v - 1) < 0x7fULL) JUMP_REL(p_i32(PB + 4)); else NEXT1(); }
+H_COLD static lean_object* h_c_jvge(H_ARGS)   { if ((mem[(uint64_t)(slots[PB[0]] + slots[PB[1]])] & 0x80) == 0) JUMP_REL(p_i32(PB + 4)); else NEXT1(); }
+H_COLD static lean_object* h_c_trap(H_ARGS)   { abort(); }
+#undef PB
+"""
+
+_V6_P0_SOUND_GROW_C = r"""
+static CallFrame* v6_grow_cstack(VmCtx *ctx, CallFrame *csp) {
+    size_t depth = (size_t)(csp - g_v6_cstack);
+    size_t new_cap = g_v6_cstack_cap ? g_v6_cstack_cap : 16384U;
+    while (depth + 8U > new_cap) {
+        if (new_cap > (~(size_t)0 / 2U) / sizeof(CallFrame)) abort();
+        new_cap *= 2U;
+    }
+    CallFrame *nb = (CallFrame *)realloc(g_v6_cstack, new_cap * sizeof(CallFrame));
+    if (!nb) abort();
+    g_v6_cstack = nb;
+    g_v6_cstack_cap = new_cap;
+    ctx->cstack_base = nb;
+    ctx->cstack_end = nb + (new_cap - 4U);
+    return nb + depth;
+}
+
+static uint64_t* v6_grow_vslots(VmCtx *ctx, CallFrame *csp, uint64_t *slots, size_t need_slots) {
+    size_t depth = (size_t)(csp - ctx->cstack_base);
+    size_t cur_off = (size_t)(slots - g_v6_vslots);
+    if (cur_off > g_v6_vslots_cap || need_slots > (~(size_t)0 / sizeof(uint64_t)) - cur_off) abort();
+    size_t total_need = cur_off + need_slots;
+    if (total_need <= g_v6_vslots_cap) return slots;
+    size_t new_cap = g_v6_vslots_cap ? g_v6_vslots_cap : 262144U;
+    while (new_cap < total_need) {
+        if (new_cap > (~(size_t)0 / 2U) / sizeof(uint64_t)) abort();
+        new_cap *= 2U;
+    }
+    size_t *offs = depth ? (size_t *)malloc(depth * sizeof(size_t)) : NULL;
+    if (depth && !offs) abort();
+    for (size_t k = 0; k < depth; k++) offs[k] = (size_t)(ctx->cstack_base[k].caller_slots - g_v6_vslots);
+    uint64_t *nv = (uint64_t *)realloc(g_v6_vslots, new_cap * sizeof(uint64_t));
+    if (!nv) abort();
+    memset(nv + g_v6_vslots_cap, 0, (new_cap - g_v6_vslots_cap) * sizeof(uint64_t));
+    g_v6_vslots = nv;
+    g_v6_vslots_cap = new_cap;
+    ctx->vslots_base = nv;
+    ctx->vslots_end = nv + new_cap;
+    for (size_t k = 0; k < depth; k++) ctx->cstack_base[k].caller_slots = nv + offs[k];
+    free(offs);
+    return nv + cur_off;
 }
 """
 
@@ -1066,7 +1168,7 @@ def _emit_v6_engine_c(*, mode: str, is_pc_byte: bool) -> str:
                 lines.append(f"    uint64_t {out_v};")
             sa = 1 if (acc_mode == 1 and is_last and has_out) else (2 if (acc_mode == 2 and has_out) else 0)
             code = _prim_code(
-                k, f"pc->b + {off}",
+                k, f"((const uint8_t *)pc + {8 + off})",
                 in_var=in_v, chain_role=cur_ch, out_var=out_v, next_macro=nm,
                 is_last=is_last, set_acc=sa, in_var2=in_v2, chain_role2=ch2,
                 wt_vs=wt_vs, wt_slot=wt_slot, is_first=(idx == 0),
@@ -1186,6 +1288,9 @@ def _emit_v6_engine_c(*, mode: str, is_pc_byte: bool) -> str:
     header_c = f"""
 {OPT_MARKER_V6}
 /* profile={rmode} is_pc_byte={1 if is_pc_byte else 0} acc={acc_mode} k8={1 if arm64_k8 else 0} */
+#if defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && (__BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__)
+#  error "opt_pack64_c V6 requires a little-endian host"
+#endif
 #define P64_IS_PC_BYTE {1 if is_pc_byte else 0}
 #define V6_ACC_MODE {acc_mode}
 #define V6_INLINE_MAX {inline_max}
@@ -1226,9 +1331,9 @@ struct CallFrame;
 struct CompiledProg;
 
 typedef struct V6Src {{
-    const uint8_t *wb; size_t wsz;
-    lean_object *fns_arr; const uint8_t *cb; lean_object *cold_arr; lean_object *limbs_arr;
-    lean_object *std_arr;
+    lean_object *w_obj; const uint8_t *wb; size_t wsz;
+    lean_object *fns_arr; lean_object *consts_obj; const uint8_t *cb;
+    lean_object *cold_arr; lean_object *limbs_arr; lean_object *std_arr;
 }} V6Src;
 
 typedef lean_object* (*Handler)(
@@ -1237,6 +1342,7 @@ typedef lean_object* (*Handler)(
 ) P64_PNONE;
 
 typedef struct Ins {{ Handler fn; union {{ uint8_t b[8]; uint64_t w; }}; }} Ins;
+_Static_assert(sizeof(Handler) == 8 && sizeof(Ins) == 16 && __builtin_offsetof(Ins, b) == 8, "Ins layout");
 typedef struct CallFrame {{ const Ins *ret_pc; uint64_t *caller_slots; uint16_t ret_base, caller_ret_count; }} CallFrame;
 typedef struct FnMeta {{
     const Ins *entry_pc; uint32_t entry_rpc, end_rpc;
@@ -1251,6 +1357,10 @@ typedef struct VmCtx {{
 #define H_HOT  P64_PNONE __attribute__((noinline, section(".text.vm_hot")))
 #define H_COLD P64_PNONE __attribute__((noinline, cold, section(".text.vm_cold")))
 #define H_ARGS struct VmCtx * V6_R ctx, struct CallFrame * V6_R csp, uint64_t r0, uint64_t r1, const Ins * V6_R pc, uint64_t * V6_R slots, uint8_t * V6_R mem{extra_params}
+static int v6_std_seplogic_enabled(void);
+static CallFrame* v6_grow_cstack(VmCtx *ctx, CallFrame *csp);
+static uint64_t* v6_grow_vslots(VmCtx *ctx, CallFrame *csp, uint64_t *slots, size_t need_slots);
+H_COLD static lean_object* h_c_ld_gen(H_ARGS);
 #if V6_PW_PIPE
 #  define TAIL_CALL(nxt, sl) do {{ const Ins *_nx = (nxt); Handler _f = _nx->fn; uint64_t _nw = _nx->w; P64_MTAIL return _f(ctx, csp, r0, _nw, _nx, (sl), mem{extra_pass}); }} while (0)
 #  define TAIL_CALL_FN(fn_, pc_, sl_) do {{ const Ins *_px = (pc_); P64_MTAIL return (fn_)(ctx, csp, r0, _px->w, _px, (sl_), mem{extra_pass}); }} while (0)
@@ -1443,11 +1553,13 @@ static inline const Rule4 *match_r4(const UOp *u0, const UOp *u1, const UOp *u2,
         + _V6_RAW_DECODE_AND_LIVE_C
         + _V6_KERNELS_AND_COLD_C
         + _V6_BIGNUM_COLD_C
+        + _V6_P0_SOUND_COLD_C
         + _V6_STD_KERNEL_HANDLERS_C
         + tables_c
         + _V6_W5_LOWER_HELPERS_C
         + _V6_MATCH_AND_LOWER_C
         + _V6_COMPILE_AND_ENTRY_C
+        + _V6_P0_SOUND_GROW_C
     )
 
 
@@ -1491,13 +1603,13 @@ static size_t v6_try_w5_peep(const RawOp *seq, const Live256 *lv, size_t i, size
     const RawOp *r0 = &seq[i];
     if (i + 8 < n && r0->tag == RT_SEXT && r0->aux1 == 32 && r0->mask == ~0ULL &&
         seq[i+1].tag == RT_ASHRI && seq[i+1].aux1 == 63 && seq[i+1].aux2 == 0 && seq[i+1].mask == ~0ULL && seq[i+1].s1 == r0->s0 &&
-        seq[i+2].tag == RT_XOR && ((seq[i+2].s1 == r0->s0 && seq[i+2].s2 == seq[i+1].s0) || (seq[i+2].s2 == r0->s0 && seq[i+2].s1 == seq[i+1].s0)) &&
+        seq[i+2].tag == RT_XOR && seq[i+2].mask == ~0ULL && ((seq[i+2].s1 == r0->s0 && seq[i+2].s2 == seq[i+1].s0) || (seq[i+2].s2 == r0->s0 && seq[i+2].s1 == seq[i+1].s0)) &&
         seq[i+3].tag == RT_SUBM && seq[i+3].mask == ~0ULL && seq[i+3].s1 == seq[i+2].s0 && seq[i+3].s2 == seq[i+1].s0 &&
         r0->s0 != seq[i+1].s0 &&
         seq[i+4].tag == RT_ADDM && seq[i+4].mask == ~0ULL && ((seq[i+4].s1 == seq[i+3].s0) ^ (seq[i+4].s2 == seq[i+3].s0)) &&
-        seq[i+5].tag == RT_LD1 && seq[i+5].s1 == seq[i+4].s0 &&
+        seq[i+5].tag == RT_LD1 && (seq[i+5].mask & 0xffULL) == 0xffULL && seq[i+5].s1 == seq[i+4].s0 &&
         seq[i+6].tag == RT_SEXT && seq[i+6].aux1 == 56 && seq[i+6].mask == ~0ULL && seq[i+6].s1 == seq[i+5].s0 &&
-        seq[i+7].tag == RT_XOR && ((seq[i+7].s1 == seq[i+6].s0 && seq[i+7].s2 == seq[i+1].s0) || (seq[i+7].s2 == seq[i+6].s0 && seq[i+7].s1 == seq[i+1].s0)) &&
+        seq[i+7].tag == RT_XOR && seq[i+7].mask == ~0ULL && ((seq[i+7].s1 == seq[i+6].s0 && seq[i+7].s2 == seq[i+1].s0) || (seq[i+7].s2 == seq[i+6].s0 && seq[i+7].s1 == seq[i+1].s0)) &&
         seq[i+8].tag == RT_SUBM && seq[i+8].mask == ~0ULL && seq[i+8].s1 == seq[i+7].s0 && seq[i+8].s2 == seq[i+1].s0) {
         uint16_t res_s = seq[i+8].s0, sx_s = r0->s0, m_s = seq[i+1].s0, ad_s = seq[i+4].s0;
         uint16_t vb_s = (seq[i+4].s1 == seq[i+3].s0) ? seq[i+4].s2 : seq[i+4].s1;
@@ -1520,7 +1632,7 @@ static size_t v6_try_w5_peep(const RawOp *seq, const Live256 *lv, size_t i, size
             return 9;
         }
     }
-    if (i + 3 < n && r0->tag == RT_CMPI && seq[i+1].tag == RT_CMPI && seq[i+2].tag == RT_AND &&
+    if (i + 3 < n && r0->tag == RT_CMPI && seq[i+1].tag == RT_CMPI && seq[i+2].tag == RT_AND && (seq[i+2].mask & 1ULL) == 1ULL &&
         (seq[i+3].tag == RT_JNZ || ((seq[i+3].tag == RT_JEQI || seq[i+3].tag == RT_JNEI) && seq[i+3].imm == 0)) &&
         r0->s1 == seq[i+1].s1 && r0->s0 != r0->s1 && seq[i+1].s0 != r0->s1 && r0->s0 != seq[i+1].s0 &&
         ((seq[i+2].s1 == r0->s0 && seq[i+2].s2 == seq[i+1].s0) || (seq[i+2].s2 == r0->s0 && seq[i+2].s1 == seq[i+1].s0)) &&
@@ -1545,7 +1657,7 @@ static size_t v6_try_w5_peep(const RawOp *seq, const Live256 *lv, size_t i, size
         (seq[i+1].tag == RT_SUBI || seq[i+1].tag == RT_ADDI) && seq[i+1].mask == ~0ULL && seq[i+1].s1 == r0->s1 &&
         r0->s0 != r0->s1 && seq[i+1].s0 != r0->s1 && seq[i+1].s0 != r0->s0 && seq[i+2].s0 != r0->s0 &&
         seq[i+2].tag == RT_CMPI && seq[i+2].aux1 == 2 && seq[i+2].imm < 128 && seq[i+2].s1 == seq[i+1].s0 &&
-        seq[i+3].tag == RT_OR && ((seq[i+3].s1 == r0->s0 && seq[i+3].s2 == seq[i+2].s0) || (seq[i+3].s2 == r0->s0 && seq[i+3].s1 == seq[i+2].s0)) &&
+        seq[i+3].tag == RT_OR && (seq[i+3].mask & 1ULL) == 1ULL && ((seq[i+3].s1 == r0->s0 && seq[i+3].s2 == seq[i+2].s0) || (seq[i+3].s2 == r0->s0 && seq[i+3].s1 == seq[i+2].s0)) &&
         (seq[i+4].tag == RT_JNZ || ((seq[i+4].tag == RT_JEQI || seq[i+4].tag == RT_JNEI) && seq[i+4].imm == 0)) &&
         seq[i+4].s0 == seq[i+3].s0 &&
         !lv_get(&lv[i+4], r0->s0) && !lv_get(&lv[i+4], seq[i+1].s0) && !lv_get(&lv[i+4], seq[i+2].s0) && !lv_get(&lv[i+4], seq[i+3].s0)) {
@@ -1558,12 +1670,12 @@ static size_t v6_try_w5_peep(const RawOp *seq, const Live256 *lv, size_t i, size
             return 5;
         }
     }
-    if (i + 5 < n && r0->tag == RT_CMPI && seq[i+1].tag == RT_CMPI && seq[i+2].tag == RT_AND &&
+    if (i + 5 < n && r0->tag == RT_CMPI && seq[i+1].tag == RT_CMPI && seq[i+2].tag == RT_AND && (seq[i+2].mask & 1ULL) == 1ULL &&
         seq[i+3].tag == RT_CMPI && seq[i+3].aux1 == 0 && seq[i+3].imm < 256 && seq[i+3].s1 == r0->s1 &&
         r0->s1 == seq[i+1].s1 && r0->s0 != r0->s1 && seq[i+1].s0 != r0->s1 && r0->s0 != seq[i+1].s0 &&
         seq[i+2].s0 != r0->s1 && seq[i+3].s0 != seq[i+2].s0 &&
         ((seq[i+2].s1 == r0->s0 && seq[i+2].s2 == seq[i+1].s0) || (seq[i+2].s2 == r0->s0 && seq[i+2].s1 == seq[i+1].s0)) &&
-        seq[i+4].tag == RT_OR && ((seq[i+4].s1 == seq[i+2].s0 && seq[i+4].s2 == seq[i+3].s0) || (seq[i+4].s2 == seq[i+2].s0 && seq[i+4].s1 == seq[i+3].s0)) &&
+        seq[i+4].tag == RT_OR && (seq[i+4].mask & 1ULL) == 1ULL && ((seq[i+4].s1 == seq[i+2].s0 && seq[i+4].s2 == seq[i+3].s0) || (seq[i+4].s2 == seq[i+2].s0 && seq[i+4].s1 == seq[i+3].s0)) &&
         (seq[i+5].tag == RT_JNZ || ((seq[i+5].tag == RT_JEQI || seq[i+5].tag == RT_JNEI) && seq[i+5].imm == 0)) &&
         seq[i+5].s0 == seq[i+4].s0 &&
         !lv_get(&lv[i+5], r0->s0) && !lv_get(&lv[i+5], seq[i+1].s0) && !lv_get(&lv[i+5], seq[i+2].s0) &&
@@ -1683,6 +1795,24 @@ def transform_pack64_c(
             raise ValueError(
                 f"could not locate `{op_var} = lean_byte_array_uget(w, pc)` before dispatch ladder"
             )
+        m_start = re.search(r"\b_start\s*:", func_body[:span_start])
+        pro_start = m_start.end() if m_start else 0
+        if m_uget.start() < pro_start:
+            raise ValueError("threaded256 requires opcode uget inside `_start:` loop prologue")
+        prologue = re.sub(r"/\*.*?\*/|//[^\n]*", "", func_body[pro_start:span_start], flags=re.S)
+        prologue = prologue.replace("{", "").replace("}", "")
+        uget_stmt_re = re.compile(
+            rf"^{re.escape(op_var)}\s*=\s*lean_byte_array_uget\(\s*"
+            rf"{re.escape(m_uget.group(1).strip())}\s*,\s*{re.escape(m_uget.group(2).strip())}\s*\)$"
+        )
+        decl_re = re.compile(
+            r"^(?:const\s+)?(?:(?:un)?signed\s+)?(?:uint(?:8|16|32|64)_t|int(?:8|16|32|64)_t|size_t|int|lean_object)"
+            r"(?:\s*\*+\s*|\s+)(?:\*+\s*)?[A-Za-z_][A-Za-z0-9_]*(?:\s*,\s*(?:\*+\s*)?[A-Za-z_][A-Za-z0-9_]*)*$"
+        )
+        for stmt in (s.strip() for s in prologue.split(";")):
+            if not stmt or uget_stmt_re.match(stmt) or decl_re.match(stmt):
+                continue
+            raise ValueError(f"threaded256 rejected impure `_start` prologue statement `{stmt}`")
         w_var, pc_expr = m_uget.group(1).strip(), m_uget.group(2).strip()
         switch_code, has_cold_255 = _build_threaded_256(op_var, w_var, pc_expr, arms, fallback_body)
         table_size = 256

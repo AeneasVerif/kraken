@@ -80,6 +80,14 @@ c0_fxmap! (wf := true, c0alloc := true, raii := true) FxMap_u32_u64_Heap u32 u64
 c0_fxset! (wf := true, c0alloc := true, raii := true) FxSet_u32_Heap u32
 c0_undo_trail! (wf := true, c0alloc := true, raii := true) UndoTrail_u32_Heap u32
 
+-- Regression coverage for S6-03 sub-word / padded slot layouts (exact LP64 sizeof + heap alloc)
+c0_fxset! (wf := true, c0alloc := true) FxSet_u8_Heap u8
+c0_fxmap! (wf := true, c0alloc := true) FxMap_u8_u8_Heap u8 u8
+c0_fxmap! (wf := true, c0alloc := true) FxMap_u8_u32_Heap u8 u32
+c0_fxmap! (wf := true, c0alloc := true) FxMap_u16_u64_Heap u16 u64
+c0_fxmap! (wf := true) FxMap_u8_u64 u8 u64
+c0_fxmap! (wf := true) FxMap_u64_u64 u64 u64
+
 -- Driver C0++ module using header-emitted `Vec_u32_Raii` + RAII `Vec_u32_Raii_Guard` on `C0Heap *`
 c0_vec! (c0alloc := true, raii := true, header := "vec_u32_raii.hpp") Vec_u32_Raii u32
 
@@ -113,6 +121,20 @@ u64 sum_heap_vec_raii(Vec_u32_Raii * vp, C0Heap * h, u32 count) {
 #guard FxSet_u32_Slot.sizeof == 8
 #guard FxSet_u32.sizeof == 16
 #guard UndoTrail_u32.sizeof == 32
+#guard FxSet_u8_Heap_Slot.sizeof ==
+  ({ name := "FxSet_u8_Heap", keyTy := "u8" } : FxSetConfig).slotLayout.2
+#guard FxSet_u8_Heap_Slot.sizeof == 8
+#guard FxMap_u8_u8_Heap_Slot.sizeof ==
+  ({ name := "FxMap_u8_u8_Heap", keyTy := "u8", valTy := "u8" } : FxMapConfig).slotLayout.2
+#guard FxMap_u8_u8_Heap_Slot.sizeof == 8
+#guard FxMap_u8_u32_Heap_Slot.sizeof ==
+  ({ name := "FxMap_u8_u32_Heap", keyTy := "u8", valTy := "u32" } : FxMapConfig).slotLayout.2
+#guard FxMap_u8_u32_Heap_Slot.sizeof == 12
+#guard FxMap_u16_u64_Heap_Slot.sizeof ==
+  ({ name := "FxMap_u16_u64_Heap", keyTy := "u16", valTy := "u64" } : FxMapConfig).slotLayout.2
+#guard FxMap_u16_u64_Heap_Slot.sizeof == 16
+#guard FxMap_u8_u64_Slot.sizeof == 16
+#guard FxMap_u64_u64_Slot.sizeof == 24
 
 #guard Vec_u32_module.checkAcyclic == true
 #guard Vec_u64_module.checkAcyclic == true
@@ -133,10 +155,13 @@ private def allCallerBufMod : LeanQbe.T.Module :=
     externs := []
     exits := [] }
 
--- Closed combined module linking `C0Alloc` PageBuddy with all 4 heap containers + RAII driver
+-- Closed combined module linking `C0Alloc` PageBuddy with all heap containers + RAII driver
 private def allHeapAllocMod : LeanQbe.T.Module :=
   { fns := c0BuddyMod.fns ++ Vec_u32_Heap_fns ++ FxMap_u32_u64_Heap_fns ++
-           FxSet_u32_Heap_fns ++ UndoTrail_u32_Heap_fns ++ vec_raii_drv_fns
+           FxSet_u32_Heap_fns ++ UndoTrail_u32_Heap_fns ++
+           FxSet_u8_Heap_fns ++ FxMap_u8_u8_Heap_fns ++
+           FxMap_u8_u32_Heap_fns ++ FxMap_u16_u64_Heap_fns ++
+           vec_raii_drv_fns
     externs := []
     exits := [] }
 
@@ -294,6 +319,46 @@ private def testFlatInterpAll : IO Unit := do
   let afterFree := loadVal hm2 i32 (hAddr + 76#64)
   assertEq afterFree initFree "RAII Vec_u32_Heap_Guard freed all C0Alloc pages!"
 
+  -- 7. S6-03 exact-page tight C0Alloc regression tests for sub-word / padded slot structs
+  let s8Ptr : BitVec 64 := BitVec.ofNat 64 (poolCap + 0x100)
+  let ((okS8, ()), hm3) ← runFlatCall pHeap "FxSet_u8_Heap__init_heap" [i64, i64, i32] [.bool]
+    (s8Ptr, hAddr, 300#32, ()) hm2 400000
+  assertEq okS8 true "FxSet_u8_Heap init_heap(300 -> cap 512, 1 page = 4096B)"
+  assertEq (loadVal hm3 i32 (s8Ptr + 12#64)) 512#32 "FxSet_u8_Heap cap == 512"
+  let ((okInsS8, ()), hm4) ← runFlatCall pHeap "FxSet_u8_Heap__insert_heap"
+    [i64, i64, i8] [.bool] (s8Ptr, hAddr, 0xAB#8, ()) hm3 400000
+  assertEq okInsS8 true "FxSet_u8_Heap insert_heap(0xAB)"
+  let ((hasS8, ()), hm5) ← runFlatCall pHeap "FxSet_u8_Heap__contains"
+    [i64, i8] [.bool] (s8Ptr, 0xAB#8, ()) hm4 400000
+  assertEq hasS8 true "FxSet_u8_Heap contains(0xAB)"
+  let (_, hm6) ← runFlatCall pHeap "FxSet_u8_Heap__free_heap" [i64, i64] []
+    (s8Ptr, hAddr, ()) hm5 400000
+  assertEq (loadVal hm6 i32 (hAddr + 76#64)) initFree "FxSet_u8_Heap freed all pages"
+
+  let m16Ptr : BitVec 64 := BitVec.ofNat 64 (poolCap + 0x200)
+  let ((okM16, ()), hm7) ← runFlatCall pHeap "FxMap_u16_u64_Heap__init_heap" [i64, i64, i32] [.bool]
+    (m16Ptr, hAddr, 180#32, ()) hm6 400000
+  assertEq okM16 true "FxMap_u16_u64_Heap init_heap(180 -> cap 256, 1 page = 4096B)"
+  assertEq (loadVal hm7 i32 (m16Ptr + 12#64)) 256#32 "FxMap_u16_u64_Heap cap == 256"
+  let ((okInsM16, ()), hm8) ← runFlatCall pHeap "FxMap_u16_u64_Heap__insert_heap"
+    [i64, i64, i16, i64] [.bool]
+    (m16Ptr, hAddr, 0xBEEF#16, 0xCAFEBABEDEADBEEF#64, ()) hm7 400000
+  assertEq okInsM16 true "FxMap_u16_u64_Heap insert_heap"
+  let ((gOk, gVal, ()), hm9) ← runFlatCall pHeap "FxMap_u16_u64_Heap__get"
+    [i64, i16] [.bool, i64] (m16Ptr, 0xBEEF#16, ()) hm8 400000
+  assertEq (gOk, gVal) (true, 0xCAFEBABEDEADBEEF#64) "FxMap_u16_u64_Heap get"
+  let (_, hm10) ← runFlatCall pHeap "FxMap_u16_u64_Heap__free_heap" [i64, i64] []
+    (m16Ptr, hAddr, ()) hm9 400000
+  assertEq (loadVal hm10 i32 (hAddr + 76#64)) initFree "FxMap_u16_u64_Heap freed all pages"
+
+  let m88Ptr : BitVec 64 := BitVec.ofNat 64 (poolCap + 0x300)
+  let ((okM88, ()), hm11) ← runFlatCall pHeap "FxMap_u8_u8_Heap__init_heap" [i64, i64, i32] [.bool]
+    (m88Ptr, hAddr, 300#32, ()) hm10 400000
+  assertEq okM88 true "FxMap_u8_u8_Heap init_heap(300 -> cap 512, 1 page = 4096B)"
+  assertEq (loadVal hm11 i32 (m88Ptr + 12#64)) 512#32 "FxMap_u8_u8_Heap cap == 512"
+  let (_, _) ← runFlatCall pHeap "FxMap_u8_u8_Heap__free_heap" [i64, i64] []
+    (m88Ptr, hAddr, ()) hm11 400000
+
 #eval testFlatInterpAll
 
 /-! ## 4. `PrintC` C99 + Strict `-fsanitize=address,undefined` Stress Test in `/tmp` -/
@@ -445,6 +510,66 @@ int main(void) {
   FxSet_u32_Heap__free_heap((uint64_t)(uintptr_t)hset, h);
   ASSERT(*(const uint32_t *)(uintptr_t)(h + 76ULL) == free0);
 
+  /* 6. S6-03 ASan+UBSan stress on exact slotLayout.2 heap buffers + dynamic buddy rehash */
+  uint8_t * exact_s8 = (uint8_t *)malloc(512u * 8u);
+  ASSERT(exact_s8 != NULL);
+  uint8_t hs8[16];
+  FxSet_u8_Heap__init((uint64_t)(uintptr_t)hs8, (uint64_t)(uintptr_t)exact_s8, 512u);
+  for (uint32_t k = 0u; k < 250u; k++) {
+    ASSERT(FxSet_u8_Heap__insert_status((uint64_t)(uintptr_t)hs8, (uint8_t)k) == 1u);
+  }
+  for (uint32_t k = 0u; k < 250u; k++) {
+    ASSERT(FxSet_u8_Heap__contains((uint64_t)(uintptr_t)hs8, (uint8_t)k));
+  }
+  free(exact_s8);
+
+  uint8_t hs8_dyn[16];
+  ASSERT(FxSet_u8_Heap__init_heap((uint64_t)(uintptr_t)hs8_dyn, h, 300u));
+  for (uint32_t k = 0u; k < 256u; k++) {
+    ASSERT(FxSet_u8_Heap__insert_heap((uint64_t)(uintptr_t)hs8_dyn, h, (uint8_t)k));
+  }
+  FxSet_u8_Heap__free_heap((uint64_t)(uintptr_t)hs8_dyn, h);
+  ASSERT(*(const uint32_t *)(uintptr_t)(h + 76ULL) == free0);
+
+  uint8_t * exact_m88 = (uint8_t *)malloc(512u * 8u);
+  ASSERT(exact_m88 != NULL);
+  uint8_t hm88[16];
+  FxMap_u8_u8_Heap__init((uint64_t)(uintptr_t)hm88, (uint64_t)(uintptr_t)exact_m88, 512u);
+  for (uint32_t k = 0u; k < 256u; k++) {
+    ASSERT(FxMap_u8_u8_Heap__insert((uint64_t)(uintptr_t)hm88, (uint8_t)k, (uint8_t)(k ^ 0x5Au)));
+  }
+  for (uint32_t k = 0u; k < 256u; k++) {
+    tqbe_ret_b_u8_t g = FxMap_u8_u8_Heap__get((uint64_t)(uintptr_t)hm88, (uint8_t)k);
+    ASSERT(g._0 && g._1 == (uint8_t)(k ^ 0x5Au));
+  }
+  free(exact_m88);
+
+  uint8_t * exact_m8_32 = (uint8_t *)malloc(256u * 12u);
+  ASSERT(exact_m8_32 != NULL);
+  uint8_t hm8_32[16];
+  FxMap_u8_u32_Heap__init((uint64_t)(uintptr_t)hm8_32, (uint64_t)(uintptr_t)exact_m8_32, 256u);
+  for (uint32_t k = 0u; k < 180u; k++) {
+    ASSERT(FxMap_u8_u32_Heap__insert((uint64_t)(uintptr_t)hm8_32, (uint8_t)k, k * 1009u + 7u));
+  }
+  for (uint32_t k = 0u; k < 180u; k++) {
+    tqbe_ret_b_u32_t g = FxMap_u8_u32_Heap__get((uint64_t)(uintptr_t)hm8_32, (uint8_t)k);
+    ASSERT(g._0 && g._1 == k * 1009u + 7u);
+  }
+  free(exact_m8_32);
+
+  uint8_t hm16[16];
+  ASSERT(FxMap_u16_u64_Heap__init_heap((uint64_t)(uintptr_t)hm16, h, 8u));
+  for (uint32_t k = 0u; k < 2500u; k++) {
+    ASSERT(FxMap_u16_u64_Heap__insert_heap((uint64_t)(uintptr_t)hm16, h,
+      (uint16_t)(k * 17u), (uint64_t)k * 0x100000001ULL));
+  }
+  for (uint32_t k = 0u; k < 2500u; k++) {
+    tqbe_ret_b_u64_t g = FxMap_u16_u64_Heap__get((uint64_t)(uintptr_t)hm16, (uint16_t)(k * 17u));
+    ASSERT(g._0 && g._1 == (uint64_t)k * 0x100000001ULL);
+  }
+  FxMap_u16_u64_Heap__free_heap((uint64_t)(uintptr_t)hm16, h);
+  ASSERT(*(const uint32_t *)(uintptr_t)(h + 76ULL) == free0);
+
   uint8_t htr[32];
   ASSERT(UndoTrail_u32_Heap__init_heap((uint64_t)(uintptr_t)htr, h, 8u, 4u));
   for (uint32_t i = 0u; i < 2000u; i++) {
@@ -468,6 +593,8 @@ private def combinedPrintCMod : LeanQbe.T.Module :=
   { fns := c0BuddyMod.fns ++ Vec_u32_fns ++ Vec_u64_fns ++ FxMap_u32_u64_fns ++
            FxSet_u32_fns ++ UndoTrail_u32_fns ++ Vec_u32_Heap_fns ++
            FxMap_u32_u64_Heap_fns ++ FxSet_u32_Heap_fns ++ UndoTrail_u32_Heap_fns ++
+           FxSet_u8_Heap_fns ++ FxMap_u8_u8_Heap_fns ++
+           FxMap_u8_u32_Heap_fns ++ FxMap_u16_u64_Heap_fns ++
            vec_raii_drv_fns
     externs := []
     exits := [] }
@@ -708,6 +835,12 @@ open Lean LeanQbeTest.T.Common.AxiomAudit
     , ``FxMap_u32_u64_Heap_fns_wf
     , ``FxSet_u32_Heap_fns_wf
     , ``UndoTrail_u32_Heap_fns_wf
+    , ``FxSet_u8_Heap_fns_wf
+    , ``FxMap_u8_u8_Heap_fns_wf
+    , ``FxMap_u8_u32_Heap_fns_wf
+    , ``FxMap_u16_u64_Heap_fns_wf
+    , ``FxMap_u8_u64_fns_wf
+    , ``FxMap_u64_u64_fns_wf
     , ``vec_raii_drv_fns_wf
     , ``Vec_u32.vec_bij
     , ``vec_u32_init_wp

@@ -15,7 +15,7 @@ meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 # Opaque N-Slice Workspace `StateLens` & Context Boxing (`FrameCalcExt.StateLens`)
 
 Eliminates `whnf` / `isDefEq` / `Grind` explosion on multi-array C0 proofs by keeping `N - k`
-untouched slices inside a protected spatial atom `Ws.Rest` while exposing at most `k ≤ 3`
+untouched slices inside a protected spatial atom `Ws.Rest` while exposing only the `k ≥ 1`
 active slices, and boxing non-stepping pure invariants into opaque `CtxBox`.
 -/
 set_option autoImplicit false
@@ -45,6 +45,8 @@ def SetLens.toStateLens {ι σ : Type _} (L : SetLens ι σ) : StateLens ι σ :
   ⟨L.tags, L.nodup, fun i s => L.pred i (L.get s i)⟩
 namespace Ws
 def sepL : List (Mem 64 → Prop) → Mem 64 → Prop | [] => emp | p :: ps => p ⋆ sepL ps
+def sepRight : List (Mem 64 → Prop) → (Mem 64 → Prop) → Mem 64 → Prop
+  | [], tail => tail | p :: ps, tail => p ⋆ sepRight ps tail
 def At {ι σ : Type _} (L : StateLens ι σ) (s : σ) : Mem 64 → Prop := sepL (L.tags.map (L.atom · s))
 def Sub {ι σ : Type _} (L : StateLens ι σ) (s : σ) (sub : List ι) : Mem 64 → Prop :=
   sepL (sub.map (L.atom · s))
@@ -150,6 +152,27 @@ theorem focusSub (L : StateLens ι σ) (s : σ) (sub : List ι)
 theorem unfocusSub (L : StateLens ι σ) {s s' : σ} (sub : List ι) (hsub : sub ⊆ L.tags)
     (hnd : sub.Nodup) (ha : AgreeOutside L sub s s') : (Sub L s' sub ⋆ Rest L s sub) = At L s' := by
   rw [rest_congr L ha, ← focusSub L s' sub hsub hnd]
+private theorem sepL_sep_eq_sepRight :
+    ∀ (ps : List (Mem 64 → Prop)) (tail : Mem 64 → Prop), (sepL ps ⋆ tail) = sepRight ps tail
+  | [], tail => emp_sep tail
+  | p :: ps, tail => by simp only [sepL, sepRight, sep_assoc, sepL_sep_eq_sepRight ps tail]
+theorem focusSubRight (L : StateLens ι σ) (s : σ) (sub : List ι)
+    (hsub : sub ⊆ L.tags) (hnd : sub.Nodup) :
+    At L s = sepRight (sub.map (L.atom · s)) (Rest L s sub) :=
+  (focusSub L s sub hsub hnd).trans (sepL_sep_eq_sepRight _ _)
+theorem unfocusSubRight (L : StateLens ι σ) {s s' : σ} (sub : List ι)
+    (hsub : sub ⊆ L.tags) (hnd : sub.Nodup) (ha : AgreeOutside L sub s s') :
+    sepRight (sub.map (L.atom · s')) (Rest L s sub) = At L s' :=
+  (sepL_sep_eq_sepRight _ _).symm.trans (unfocusSub L sub hsub hnd ha)
+theorem subset_nil {α : Type _} (l : List α) : ([] : List α) ⊆ l := List.nil_subset l
+theorem subset_cons {α : Type _} {x : α} {xs l : List α} (hx : x ∈ l) (hxs : xs ⊆ l) :
+    (x :: xs) ⊆ l := List.cons_subset.mpr ⟨hx, hxs⟩
+theorem not_mem_nil {α : Type _} (x : α) : x ∉ ([] : List α) := List.not_mem_nil
+theorem not_mem_cons {α : Type _} {x y : α} {ys : List α} (hxy : x ≠ y) (hxs : x ∉ ys) :
+    x ∉ (y :: ys) := List.not_mem_cons_of_ne_of_not_mem hxy hxs
+theorem nodup_nil {α : Type _} : ([] : List α).Nodup := by simp
+theorem nodup_cons_of {α : Type _} {x : α} {xs : List α} (hx : x ∉ xs) (hnd : xs.Nodup) :
+    (x :: xs).Nodup := List.nodup_cons.mpr ⟨hx, hnd⟩
 theorem focus1 (L : StateLens ι σ) (s : σ) {i : ι} (hi : i ∈ L.tags) :
     At L s = (L.atom i s ⋆ Rest L s [i]) := by
   simpa only [Sub_cons, Sub_nil, sep_emp] using focusSub L s [i] (by simp [hi]) (by simp)
@@ -322,6 +345,11 @@ theorem focus3 (L : SetLens ι σ) (s : σ) {i j k : ι} (hi : i ∈ L.tags) (hj
     Ws.At L.toStateLens s = (L.pred i (L.get s i) ⋆ (L.pred j (L.get s j) ⋆
       (L.pred k (L.get s k) ⋆ Ws.Rest L.toStateLens s [i, j, k]))) :=
   Ws.focus3 L.toStateLens s hi hj hk hij hik hjk
+theorem focusSubRight (L : SetLens ι σ) (s : σ) (sub : List ι)
+    (hsub : sub ⊆ L.tags) (hnd : sub.Nodup) :
+    Ws.At L.toStateLens s =
+      Ws.sepRight (sub.map (fun i => L.pred i (L.get s i))) (Ws.Rest L.toStateLens s sub) :=
+  Ws.focusSubRight L.toStateLens s sub hsub hnd
 theorem unfocus1_set (L : SetLens ι σ) (s : σ) {i : ι} (hi : i ∈ L.tags) (v : L.Val i) :
     (L.pred i v ⋆ Ws.Rest L.toStateLens s [i]) = Ws.At L.toStateLens (L.set s i v) := by
   rw [pred_eq_atom L (L.get_set_self s i v).symm]
@@ -538,15 +566,21 @@ private def findWsHyp (mvarId : MVarId) (wantRest : Bool) (hIdent? : Option Iden
   let lctx ← getLCtx
   if let some id := hIdent? then
     return ← (lctx.findFromUserName? id.getId).getDM (throwError "unknown `{id}`")
-  let mut cands := #[]
+  let mut cands : Array (LocalDecl × Lean.Expr) := #[]
   for d in lctx do
     if !d.isImplementationDetail && !d.isAuxDecl then
-      if let some (pred, _) ← FC.spatialView? (← instantiateMVars d.type) then
-        if ← treeContainsWs wantRest pred then cands := cands.push d
+      if let some (pred, mem) ← FC.spatialView? (← instantiateMVars d.type) then
+        if ← treeContainsWs wantRest pred then cands := cands.push (d, mem)
   match cands with
-  | #[d] => return d
+  | #[(d, _)] => return d
   | #[] => throwError "no hyp containing `{if wantRest then "Ws.Rest" else "Ws.At"}`"
-  | _ => throwError "multiple workspace hyps; specify `at <hyp>`"
+  | _ =>
+    let tgt ← instantiateMVars (← mvarId.getType)
+    let active := cands.filter fun (_, mem) =>
+      let m0 := mem.consumeMData
+      m0.isFVar && tgt.containsFVar m0.fvarId!
+    if let #[(d, _)] := active then return d
+    throwError "multiple workspace hyps; specify `at <hyp>`"
 private def simpSetGetOnce (e : Lean.Expr) : MetaM (Lean.Expr × Option Lean.Expr) := do
   if e.isAppOfArity ``SetLens.get 5 && (e.getArg! 3).isAppOfArity ``SetLens.set 6 then
     let (sl, sA, i) := (e.getArg! 2, e.getArg! 3, e.getArg! 4)
@@ -563,7 +597,7 @@ private def simpSetGetOnce (e : Lean.Expr) : MetaM (Lean.Expr × Option Lean.Exp
   return (e, none)
 private def simpSetGetLoop (e : Lean.Expr) : MetaM (Lean.Expr × Option Lean.Expr) := do
   let mut cur := e; let mut pfAcc : Option Lean.Expr := none
-  for _ in [:8] do
+  for _ in [:32] do
     let (vNext, h?) ← simpSetGetOnce cur
     let some h := h? | break
     pfAcc ← FC.pTrans pfAcc (some h); cur := vNext
@@ -594,7 +628,7 @@ private def reduceSetGet? (e : Lean.Expr) : MetaM (Lean.Expr × Option Lean.Expr
 
 private def normFocusedAtomExpr (e0 : Lean.Expr) : MetaM (Lean.Expr × Option Lean.Expr) := do
   let mut cur := e0
-  for _ in [:12] do
+  for _ in [:32] do
     let h := cur.consumeMData.headBeta
     if h.isAppOfArity ``SetLens.pred 5 then
       let (vC0, vPf0?) ← simpSetGetLoop (h.getArg! 4)
@@ -620,7 +654,7 @@ private def proveLocalOrDecide? (prop : Lean.Expr) : MetaM (Option Lean.Expr) :=
 private def proveLocalOrDecide (prop : Lean.Expr) : MetaM Lean.Expr := do
   (← proveLocalOrDecide? prop).getDM (throwError "cannot decide `{prop}`")
 private partial def proveAgreePeel (ι σ dec L hid : Lean.Expr) (sl? : Option Lean.Expr)
-    (base cur : Lean.Expr) (fuel : Nat := 12) : MetaM (Option Lean.Expr) := do
+    (base cur : Lean.Expr) (fuel : Nat := 32) : MetaM (Option Lean.Expr) := do
   if ← withNewMCtxDepth (withDefault (isDefEq base cur)) then
     return some (← optApp ``Ws.AgreeOutside.refl #[ι, σ, dec, L, hid, base])
   if fuel == 0 then return none
@@ -698,21 +732,94 @@ private def alignWsExpr (decl : Name) (arity : Nat) (atomExpr : Lean.Expr) :
   return (ws, eq?)
 private def elabTagTerm (stx : TSyntax `term) (ι : Lean.Expr) : TermElabM Lean.Expr := do
   let e ← Term.elabTerm stx (some ι); Term.synthesizeSyntheticMVarsNoPostponing; instantiateMVars e
+private def buildSubListAndProofs (ι tagsList : Lean.Expr) (tags memPfs nePfs : Array Lean.Expr) :
+    MetaM (Lean.Expr × Lean.Expr × Lean.Expr) := do
+  let .succ u ← getLevel ι | throwError "StateLens: invalid tag universe for `{ι}`"
+  let n := tags.size
+  let neIdx (a b : Nat) : Nat := Id.run do
+    let mut off := 0
+    for r in [:a] do
+      off := off + (n - 1 - r)
+    return off + (b - a - 1)
+  let nilE := mkApp (mkConst ``List.nil [u]) ι
+  let mut curList := nilE
+  let mut curSub ← optApp ``Ws.subset_nil #[ι, tagsList]
+  let mut curNodup ← optApp ``Ws.nodup_nil #[ι]
+  for revA in [:n] do
+    let a := n - 1 - revA
+    let ta := tags[a]!
+    let mut tailList := nilE
+    let mut hNot ← optApp ``Ws.not_mem_nil #[ι, ta]
+    for revB in [:n - 1 - a] do
+      let b := n - 1 - revB
+      let tb := tags[b]!
+      let hne := nePfs[neIdx a b]!
+      hNot ← optApp ``Ws.not_mem_cons #[ι, ta, tb, tailList, hne, hNot]
+      tailList ← mkAppM ``List.cons #[tb, tailList]
+    curNodup ← optApp ``Ws.nodup_cons_of #[ι, ta, curList, hNot, curNodup]
+    curSub ← optApp ``Ws.subset_cons #[ι, ta, curList, tagsList, memPfs[a]!, curSub]
+    curList ← mkAppM ``List.cons #[ta, curList]
+  return (curList, curSub, curNodup)
+
+private def mkSepRightTree (atoms : Array Lean.Expr) (tail : Lean.Expr) : MetaM Lean.Expr := do
+  let mut acc := tail
+  for revI in [:atoms.size] do
+    let i := atoms.size - 1 - revI
+    acc ← mkAppM ``Std.ExtHashMap.sep #[atoms[i]!, acc]
+  return acc
+
+private def mkFocusEqAny (ι σ dec L s : Lean.Expr) (sl? : Option Lean.Expr)
+    (tagsList : Lean.Expr) (tags memPfs nePfs : Array Lean.Expr) : MetaM Lean.Expr := do
+  if tags.size ≤ 3 then
+    return ← match sl? with
+      | some sl =>
+        mkArityApp ``SetLens.focus1 ``SetLens.focus2 ``SetLens.focus3
+          #[ι, σ, dec, sl, s] tags memPfs nePfs #[]
+      | none =>
+        mkArityApp ``Ws.focus1 ``Ws.focus2 ``Ws.focus3
+          #[ι, σ, dec, L, s] tags memPfs nePfs #[]
+  let (subListE, hsub, hnd) ← buildSubListAndProofs ι tagsList tags memPfs nePfs
+  let lhs ← optApp ``Ws.At #[ι, σ, L, s]
+  let restE ← optApp ``Ws.Rest #[ι, σ, dec, L, s, subListE]
+  let rawAtoms ← tags.mapM fun t => match sl? with
+    | some sl => do
+      let v ← optApp ``SetLens.get #[ι, σ, sl, s, t]
+      optApp ``SetLens.pred #[ι, σ, sl, t, v]
+    | none => optApp ``StateLens.atom #[ι, σ, L, t, s]
+  let explicitRhs ← mkSepRightTree rawAtoms restE
+  let rawPf ← match sl? with
+    | some sl => optApp ``SetLens.focusSubRight #[ι, σ, dec, sl, s, subListE, hsub, hnd]
+    | none => optApp ``Ws.focusSubRight #[ι, σ, dec, L, s, subListE, hsub, hnd]
+  mkExpectedTypeHint rawPf (← mkEq lhs explicitRhs)
+
+private def mkUnfocusEqAny (ι σ dec L s₀ sNew hidden tagsList : Lean.Expr)
+    (tags memPfs nePfs : Array Lean.Expr) (hAgree : Lean.Expr) : MetaM Lean.Expr := do
+  if tags.size ≤ 3 then
+    return ← mkArityApp ``Ws.unfocus1 ``Ws.unfocus2 ``Ws.unfocus3
+      #[ι, σ, dec, L, s₀, sNew] tags memPfs nePfs #[hAgree]
+  let (subListE, hsub, hnd) ← buildSubListAndProofs ι tagsList tags memPfs nePfs
+  let hSubUse ← if subListE == hidden then pure hsub
+    else mkExpectedTypeHint hsub (← mkAppM ``HasSubset.Subset #[hidden, tagsList])
+  let hNdUse ← if subListE == hidden then pure hnd
+    else mkExpectedTypeHint hnd (← mkAppM ``List.Nodup #[hidden])
+  let rawAtoms ← tags.mapM fun t => optApp ``StateLens.atom #[ι, σ, L, t, sNew]
+  let restE ← optApp ``Ws.Rest #[ι, σ, dec, L, s₀, hidden]
+  let explicitLhs ← mkSepRightTree rawAtoms restE
+  let rhs ← optApp ``Ws.At #[ι, σ, L, sNew]
+  let rawPf ← optApp ``Ws.unfocusSubRight #[ι, σ, dec, L, s₀, sNew, hidden, hSubUse, hNdUse, hAgree]
+  mkExpectedTypeHint rawPf (← mkEq explicitLhs rhs)
+
 private def focusBuildRepl (atomExpr : Lean.Expr) (tagStxs : Array (TSyntax `term)) :
     TermElabM (Lean.Expr × Lean.Expr) := do
   let (wsAt, wsEqAtom?) ← alignWsExpr ``Ws.At 4 atomExpr
   let (ι, σ, dec, L, s) ← wsAtArgs wsAt
-  if tagStxs.isEmpty || tagStxs.size > 3 then throwError "focus_slice: expected 1..3 tags"
+  if tagStxs.isEmpty then throwError "focus_slice: expected at least 1 tag"
   let sl? := if L.isAppOfArity ``SetLens.toStateLens 3 then some (L.getArg! 2) else none
   let tagsList ← match sl? with
     | some sl => optApp ``SetLens.tags #[ι, σ, sl] | none => optApp ``StateLens.tags #[ι, σ, L]
   let tags ← tagStxs.mapM (elabTagTerm · ι)
   let (memPfs, nePfs) ← tagMemNeProofs tagsList tags
-  let eqFocus ← match sl? with
-    | some sl => (mkArityApp ``SetLens.focus1 ``SetLens.focus2 ``SetLens.focus3
-        #[ι, σ, dec, sl, s] tags memPfs nePfs #[])
-    | none => (mkArityApp ``Ws.focus1 ``Ws.focus2 ``Ws.focus3
-        #[ι, σ, dec, L, s] tags memPfs nePfs #[])
+  let eqFocus ← mkFocusEqAny ι σ dec L s sl? tagsList tags memPfs nePfs
   let (newRhs, curPf) ← normFocusPrefix eqFocus tags.size
   return (newRhs, ← FC.pGet (← FC.pTrans wsEqAtom? (some curPf)) atomExpr)
 private def focusRestBuildRepl (atomExpr : Lean.Expr) (tagStx : TSyntax `term) :
@@ -749,7 +856,7 @@ private def runFocusSliceCore (mvarId : MVarId) (tagStxs : Array (TSyntax `term)
   let `(grind| focus_slice $t:term $[at $h?]?) := stx | throwUnsupportedSyntax
   liftGrindMVar (runFocusSliceCore · (unpackFocusTags t) h?)
 /-! ### 4.2 `unfocus_slice` Implementation -/
-private partial def evalListExpr? (e : Lean.Expr) (fuel : Nat := 32) :
+private partial def evalListExpr? (e : Lean.Expr) (fuel : Nat := 64) :
     MetaM (Option (Array Lean.Expr)) := do
   if fuel == 0 then return none
   let cur ← withDefault (whnf e)
@@ -810,7 +917,7 @@ private def unfocusInferSetLens (atoms : Array Lean.Expr) (restIdx : Nat)
     let (t, v) := (tags[r]!, vals[r]!)
     let curGet ← optApp ``SetLens.get #[ι, σ, sl, sCur, t]
     unless ← withNewMCtxDepth (isDefEq curGet v) do
-      let hMem ← mkDecideProof (← mkAppM ``Membership.mem #[hidden, t])
+      let hMem ← proveLocalOrDecide (← mkAppM ``Membership.mem #[hidden, t])
       hAgr ← optApp ``SetLens.agreeOutside_set_of_mem
         #[ι, σ, decInst, sl, hidden, s₀, sCur, t, hMem, v, hAgr]
       sCur ← optApp ``SetLens.set #[ι, σ, sl, sCur, t, v]
@@ -858,15 +965,15 @@ private def runUnfocusSliceCore (mvarId : MVarId) (sNewStx? : Option Term)
       (matchWsExpr? ``Ws.Rest 6) | throwError "unfocus_slice: no `Ws.Rest` atom"
   let (ι, σ, dec, L, s₀) := wsArgs5 wsRest; let hidden := wsRest.getArg! 5
   let some tags ← evalListExpr? hidden | throwError "unfocus_slice: bad hidden tag list"
-  if tags.isEmpty || tags.size > 3 then throwError "unfocus_slice: expected 1..3 hidden tags"
+  if tags.isEmpty then throwError "unfocus_slice: expected at least 1 hidden tag"
   let sl? := if L.isAppOfArity ``SetLens.toStateLens 3 then some (L.getArg! 2) else none
   let (sNew, matchedIdxs, srcAtomEqs, hAgree) ← match sl?, sNewStx? with
     | some sl, none => unfocusInferSetLens atoms restIdx ι σ dec L sl s₀ hidden tags
     | _, some stx => unfocusExplicitState atoms restIdx ι σ dec L s₀ hidden tags stx
     | none, none => throwError "unfocus_slice: pass `(s' := ...)` for non-`SetLens` ws"
-  let (memPfs, nePfs) ← tagMemNeProofs (← optApp ``StateLens.tags #[ι, σ, L]) tags
-  let eqUnf ← mkArityApp ``Ws.unfocus1 ``Ws.unfocus2 ``Ws.unfocus3
-    #[ι, σ, dec, L, s₀, sNew] tags memPfs nePfs #[hAgree]
+  let tagsList ← optApp ``StateLens.tags #[ι, σ, L]
+  let (memPfs, nePfs) ← tagMemNeProofs tagsList tags
+  let eqUnf ← mkUnfocusEqAny ι σ dec L s₀ sNew hidden tagsList tags memPfs nePfs hAgree
   let frontIdxs := matchedIdxs.push restIdx
   let otherIdxs := (Array.range atoms.size).filter (!frontIdxs.contains ·)
   let hPerm ← FC.pTrans hCanon (← sc.permute atoms (frontIdxs ++ otherIdxs))
@@ -1085,12 +1192,11 @@ private def carveWsSlice (isRest : Bool) : FC.FrameProc := fun inp => do
     let (_, _, _, L', sRest) := wsArgs5 wsRest; let hidE := wsRest.getArg! 5
     unless ← FC.withCtx (withNewMCtxDepth (isDefEq L L')) do continue
     let some tags ← FC.withCtx (evalListExpr? hidE 64) | continue
-    if tags.isEmpty || tags.size > 3 then continue
+    if tags.isEmpty then continue
     let res? ← FC.withCtx do
       try
         let (memPfs, nePfs) ← tagMemNeProofs tagsE tags
-        let eqF ← mkArityApp ``Ws.focus1 ``Ws.focus2 ``Ws.focus3 #[ι, σ, dec, L, sTgt]
-          tags memPfs nePfs #[]
+        let eqF ← mkFocusEqAny ι σ dec L sTgt none tagsE tags memPfs nePfs
         let (rhs0, eq0) ← normFocusPrefix eqF tags.size
         let restOrig := (splitSepTreeAtoms rhs0).back!
         let (rhsF, eqAll) ← if restOrig == src then pure (rhs0, eq0) else do

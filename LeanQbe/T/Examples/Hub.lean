@@ -631,6 +631,7 @@ public import LeanQbe.T.Examples.Cec.Model.WireFast
 public import LeanQbe.T.Examples.Cec.Netlist.AigLower
 public import LeanQbe.T.Examples.Cec.Netlist.Cells
 public import LeanQbe.T.Examples.Cec.Netlist.ClockTrace
+public import LeanQbe.T.Examples.Cec.Netlist.ClockTraceProofs
 public import LeanQbe.T.Examples.Cec.Netlist.Hier
 public import LeanQbe.T.Examples.Cec.Netlist.Lower
 public import LeanQbe.T.Examples.Cec.Netlist.Parser
@@ -732,6 +733,7 @@ public import LeanQbe.T.Examples.Cec.Proofs.HybFull
 public import LeanQbe.T.Examples.Cec.Ref.Miter
 public import LeanQbe.T.Examples.Cec.Ref.NvPayloads
 public import LeanQbe.T.Examples.Cec.Ref.Wire
+public import LeanQbe.T.Examples.Cec.Seq.AigGrind
 public import LeanQbe.T.Examples.Cec.Seq.Aiger
 public import LeanQbe.T.Examples.Cec.Seq.Aiger19
 public import LeanQbe.T.Examples.Cec.Seq.Aiger19Arisca
@@ -744,6 +746,8 @@ public import LeanQbe.T.Examples.Cec.Seq.FieldCompose
 public import LeanQbe.T.Examples.Cec.Seq.KInduction
 public import LeanQbe.T.Examples.Cec.Seq.KInductionCore
 public import LeanQbe.T.Examples.Cec.Seq.Model
+public import LeanQbe.T.Examples.Cec.Seq.RModule
+public import LeanQbe.T.Examples.Cec.Seq.RModuleAg
 public import LeanQbe.T.Examples.Cec.Seq.SelfComp
 public import LeanQbe.T.Examples.Cec.Seq.SelfCompAig
 public import LeanQbe.T.Examples.Cec.Seq.SelfCompCore
@@ -900,6 +904,7 @@ public import LeanQbe.T.Examples.Crypto.Blake3.Proofs
 public import LeanQbe.T.Examples.Crypto.Blake3.Spec
 public import LeanQbe.T.Examples.Crypto.ChaChaPoly.Cert
 public import LeanQbe.T.Examples.Crypto.ChaChaPoly.CoreProofs
+public import LeanQbe.T.Examples.Crypto.ChaChaPoly.CtCoreProofs
 public import LeanQbe.T.Examples.Crypto.ChaChaPoly.Program
 public import LeanQbe.T.Examples.Crypto.ChaChaPoly.Proofs
 public import LeanQbe.T.Examples.Crypto.ChaChaPoly.Spec
@@ -984,6 +989,10 @@ public import LeanQbe.T.Examples.FiatCrypto.P256.P256AddSubSpec
 public import LeanQbe.T.Examples.FiatCrypto.P256.P256Native
 public import LeanQbe.T.Examples.FiatCrypto.P256ADX
 public import LeanQbe.T.Examples.FiatCrypto.P256Cert
+public import LeanQbe.T.Examples.FiatCrypto.P256Ecc.Cert
+public import LeanQbe.T.Examples.FiatCrypto.P256Ecc.CurveMath
+public import LeanQbe.T.Examples.FiatCrypto.P256Ecc.Program
+public import LeanQbe.T.Examples.FiatCrypto.P256Ecc.Proofs
 public import LeanQbe.T.Examples.FiatCrypto.P256Flat
 public import LeanQbe.T.Examples.FiatCrypto.P384Curve448.P384C448
 public import LeanQbe.T.Examples.FiatCrypto.P384Curve448.P384C448Native
@@ -1182,6 +1191,7 @@ public import LeanQbe.T.Examples.Quartz.Backend.Flatten
 public import LeanQbe.T.Examples.Quartz.Backend.FlattenLemmas
 public import LeanQbe.T.Examples.Quartz.Backend.PdrBridge
 public import LeanQbe.T.Examples.Quartz.Backend.QuartzCec
+public import LeanQbe.T.Examples.Quartz.Backend.QuartzRModule
 public import LeanQbe.T.Examples.Quartz.Backend.SelfCompBridge
 public import LeanQbe.T.Examples.Quartz.Backend.WordNetlist
 public import LeanQbe.T.Examples.Quartz.Elab.EnumElab
@@ -1190,6 +1200,7 @@ public import LeanQbe.T.Examples.Quartz.Elab.PackageElab
 public import LeanQbe.T.Examples.Quartz.Elab.StructElab
 public import LeanQbe.T.Examples.Quartz.Emit.Cpp
 public import LeanQbe.T.Examples.Quartz.Emit.Sv
+public import LeanQbe.T.Examples.Quartz.Grind
 public import LeanQbe.T.Examples.Quartz.Syntax
 public import LeanQbe.T.Examples.Quartz.Transform
 public import LeanQbe.T.Examples.Quartz.Wf
@@ -1218,8 +1229,12 @@ public import LeanQbe.T.Examples.Sundance.Src.Cnf
 public import LeanQbe.T.Examples.Sundance.Src.DtQuant
 public import LeanQbe.T.Examples.Sundance.Src.Egraph
 public import LeanQbe.T.Examples.Sundance.Src.Ematch
+public import LeanQbe.T.Examples.Sundance.Src.FarkasEmit
 public import LeanQbe.T.Examples.Sundance.Src.Header
 public import LeanQbe.T.Examples.Sundance.Src.KissatBridge
+public import LeanQbe.T.Examples.Sundance.Src.LiraBb
+public import LeanQbe.T.Examples.Sundance.Src.LiraTableau
+public import LeanQbe.T.Examples.Sundance.Src.LraSimplex
 public import LeanQbe.T.Examples.Sundance.Src.Parser
 public import LeanQbe.T.Examples.Sundance.Src.ProofForest
 public import LeanQbe.T.Examples.UnionFind

@@ -2039,6 +2039,447 @@ theorem evalFlopNext_dual_sync_clear_over_preset (env : NetId → Bool)
     have hne : (rSig.eval env == f.rst.active) = false := beq_false_of_ne hr
     simp [evalFlopNext, hRK, hRS, hSK, hSS, hen, hne, hs]
 
+/-! ## 7. Multi-Clock Domain Tick-Vector Semantics & Verified Lowering -/
+
+/-- Canonical clock domain identified by `(rootClock, clkPol)`. -/
+structure ClockDomain where
+  rootClock : NetSig
+  clkPol : ClockPolarity
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Collect distinct `(rootClock, clkPol)` clock domains across all flops in first-seen order. -/
+def ElabNetlist.clockDomains (nl : ElabNetlist) : Array ClockDomain :=
+  nl.flops.foldl (fun acc f =>
+    let dom : ClockDomain := { rootClock := f.rootClock, clkPol := f.clkPol }
+    if acc.contains dom then acc else acc.push dom) #[]
+
+/-- Look up the domain index of flop `f` inside `domains` (`domains.size` if absent). -/
+def ElabNetlist.flopDomainIdx (domains : Array ClockDomain) (f : ElabFlop) : Nat :=
+  let dom : ClockDomain := { rootClock := f.rootClock, clkPol := f.clkPol }
+  match (List.finRange domains.size).find? (fun d => domains[d] == dom) with
+  | some d => d.val
+  | none => domains.size
+
+/-- Multi-clock next-state evaluation parameterized by per-domain clock ticks
+`clkTicks : Bits domains.size`. Each flop `j` ticks iff its `(rootClock, clkPol)` domain
+is active in `clkTicks` (and its ICG/enable chain holds), while async resets fire regardless. -/
+def evalNetlistNextDomains (nl : ElabNetlist) (domains : Array ClockDomain)
+    (clkTicks : Bits domains.size) (inp : Bits nl.piIds.size) (st : Bits nl.flops.size) :
+    Bits nl.flops.size :=
+  let env := evalDrivers (initEnv nl inp st) nl.drivers
+  fun j =>
+    let dIdx := ElabNetlist.flopDomainIdx domains nl.flops[j]
+    let tick := if h : dIdx < domains.size then clkTicks ⟨dIdx, h⟩ else false
+    evalFlopNext tick env nl.flops[j] (st j)
+
+/-- Atom valuation for multi-clock AIG lowering:
+- `1 .. nDomains`: clock-domain tick bits `clkTicks`
+- `nDomains + 1 .. nDomains + I`: primary inputs `inp`
+- `nDomains + I + 1 .. nDomains + I + L`: flop states `st`. -/
+def encodeEnvDomains (nl : ElabNetlist) (nDomains : Nat) (clkTicks : Bits nDomains)
+    (inp : Bits nl.piIds.size) (st : Bits nl.flops.size) : Nat → Bool :=
+  fun n =>
+    if n == 0 then false
+    else if h0 : n - 1 < nDomains then clkTicks ⟨n - 1, h0⟩
+    else if h1 : n - 1 - nDomains < nl.piIds.size then inp ⟨n - 1 - nDomains, h1⟩
+    else if h2 : n - 1 - nDomains - nl.piIds.size < nl.flops.size then
+      st ⟨n - 1 - nDomains - nl.piIds.size, h2⟩
+    else false
+
+/-- Initial `NetId → UInt32` literal map offset by `nDomains` clock-tick atoms. -/
+def initLitMapDomains (nl : ElabNetlist) (nDomains : Nat) : Array UInt32 :=
+  Array.ofFn (n := nl.numNets) fun id =>
+    match (List.finRange nl.piIds.size).find? (fun i => nl.piIds[i] == id.val) with
+    | some i => UInt32.ofNat (2 * (nDomains + i.val + 1))
+    | none =>
+      match (List.finRange nl.flops.size).find? (fun j => nl.flops[j].qId == id.val) with
+      | some j => UInt32.ofNat (2 * (nDomains + nl.piIds.size + j.val + 1))
+      | none => 0
+
+/-- Lower one flip-flop lane parameterized by an explicit clock-tick AIG literal `clkLit`. -/
+def lowerFlopNextWithClk (g : Aig) (litMap : Array UInt32) (clkLit : UInt32) (f : ElabFlop) :
+    Except String (Aig × UInt32) := do
+  let curLit := litMap.getD f.qId 0
+  let dLit := lowerNetSig litMap f.dSig
+  let (g1, effEnLit) ← lowerEnableList g litMap f.enConds
+  let (g1b, clkEnLit) ← emitAnd g1 clkLit effEnLit
+  let rstActiveLit : UInt32 := sigActiveLit litMap f.rst.sig? f.rst.active
+  let setActiveLit : UInt32 := sigActiveLit litMap f.rst.setSig? f.rst.setActive
+  let rstValLit : UInt32 := if f.rst.resetVal then 1 else 0
+  let setValLit : UInt32 := if f.rst.setVal then 1 else 0
+  let (g2, d1Lit) ← emitOptOverride f.rst.setKind .sync g1b setActiveLit setValLit dLit
+  let (g3, syncLit) ← emitOptOverride f.rst.kind .sync g2 rstActiveLit rstValLit d1Lit
+  let (g4, clkLitOut) ← emitIte g3 clkEnLit syncLit curLit
+  let (g5, afterAsyncSet) ← emitOptOverride f.rst.setKind .async g4 setActiveLit setValLit clkLitOut
+  emitOptOverride f.rst.kind .async g5 rstActiveLit rstValLit afterAsyncSet
+
+/-- Lower a list of flip-flops under multi-clock domain ticks `domains`. -/
+def lowerFlopsDomainsAux (g : Aig) (litMap : Array UInt32) (domains : Array ClockDomain)
+    (acc : Array UInt32) : List ElabFlop → Except String (Aig × Array UInt32)
+  | [] => .ok (g, acc)
+  | f :: fs => do
+    let dIdx := ElabNetlist.flopDomainIdx domains f
+    let clkLit : UInt32 :=
+      if dIdx < domains.size then UInt32.ofNat (2 * (dIdx + 1)) else 0
+    let (g1, nl) ← lowerFlopNextWithClk g litMap clkLit f
+    lowerFlopsDomainsAux g1 litMap domains (acc.push nl) fs
+
+/-- Lower an `ElabNetlist` with explicit per-domain clock-tick inputs `domains`. -/
+def lowerElabToAigDomains (nl : ElabNetlist) (domains : Array ClockDomain) :
+    Except String (Aig × Array UInt32 × Array UInt32) := do
+  if !(2 * (domains.size + nl.piIds.size + nl.flops.size + 1) < 4294967296) then
+    .error "AIG atom capacity exceeded"
+  let g0 : Aig := { A := domains.size + nl.piIds.size + nl.flops.size, nodes := #[] }
+  let lm0 := initLitMapDomains nl domains.size
+  let (g1, lm1) ← lowerDrivers g0 lm0 nl.drivers
+  let (g2, nextLits) ← lowerFlopsDomainsAux g1 lm1 domains #[] nl.flops.toList
+  let outLits := nl.poSigs.map (lowerNetSig lm1)
+  .ok (g2, nextLits, outLits)
+
+end
+
+public section
+
+/-- When there is a single clock domain `dom` matching every flop, `evalNetlistNextDomains`
+reduces directly to `evalNetlistNext clkActive`! -/
+theorem evalNetlistNextDomains_single_eq (nl : ElabNetlist) (dom : ClockDomain)
+    (hAll : ∀ j : Fin nl.flops.size,
+      nl.flops[j].rootClock = dom.rootClock ∧ nl.flops[j].clkPol = dom.clkPol)
+    (clkActive : Bool) (inp : Bits nl.piIds.size) (st : Bits nl.flops.size) :
+    evalNetlistNextDomains nl #[dom] (fun _ => clkActive) inp st =
+      evalNetlistNext clkActive nl inp st := by
+  funext j
+  rcases dom with ⟨rc, cp⟩
+  obtain ⟨hrc, hpol⟩ := hAll j
+  have hIdx : ElabNetlist.flopDomainIdx #[⟨rc, cp⟩] nl.flops[j] = 0 := by
+    unfold ElabNetlist.flopDomainIdx
+    dsimp only at hrc hpol
+    rw [hrc, hpol]
+    simp [List.finRange]
+  simp only [evalNetlistNextDomains, evalNetlistNext, hIdx]
+  simp
+
+private theorem initLitMapDomains_matches (nl : ElabNetlist) (nDomains : Nat)
+    (clkTicks : Bits nDomains) (inp : Bits nl.piIds.size) (st : Bits nl.flops.size)
+    (hb : 2 * (nDomains + nl.piIds.size + nl.flops.size + 1) < 4294967296) :
+    let g0 : Aig := { A := nDomains + nl.piIds.size + nl.flops.size, nodes := #[] }
+    LitMapMatches g0 (initLitMapDomains nl nDomains) nl.numNets (initEnv nl inp st)
+      (encodeEnvDomains nl nDomains clkTicks inp st) := by
+  intro g0
+  refine ⟨fun i hi => by simp [g0] at hi, by simp [initLitMapDomains], fun id hid => ?_⟩
+  unfold initLitMapDomains initEnv
+  simp only [Array.getD_eq_getD_getElem?]
+  rw [Array.getElem?_eq_getElem (by simp; exact hid)]
+  simp only [Option.getD_some, Array.getElem_ofFn]
+  cases hpi : (List.finRange nl.piIds.size).find? (fun i => nl.piIds[i] == id) with
+  | some i =>
+    have hbd : 2 * (nDomains + i.val + 1) < 4294967296 := by have := i.isLt; omega
+    have ha := evalLit_atom_u32 g0 (encodeEnvDomains nl nDomains clkTicks inp st)
+      (k := nDomains + i.val + 1) (by omega) (by simp [g0]; omega) hbd
+    refine ⟨by rw [ha.1]; simp [g0]; omega, ?_⟩
+    rw [ha.2]
+    have hNotD : ¬ (nDomains + i.val < nDomains) := by omega
+    have hSub : nDomains + i.val - nDomains = i.val := by omega
+    simp [encodeEnvDomains, hNotD, hSub, i.isLt]
+  | none =>
+    cases hfl : (List.finRange nl.flops.size).find? (fun j => nl.flops[j].qId == id) with
+    | some j =>
+      have hbd : 2 * (nDomains + nl.piIds.size + j.val + 1) < 4294967296 := by
+        have := j.isLt; omega
+      have ha := evalLit_atom_u32 g0 (encodeEnvDomains nl nDomains clkTicks inp st)
+        (k := nDomains + nl.piIds.size + j.val + 1) (by omega) (by simp [g0]; omega) hbd
+      refine ⟨by rw [ha.1]; simp [g0], ?_⟩
+      rw [ha.2]
+      have hNotD : ¬ (nDomains + nl.piIds.size + j.val < nDomains) := by omega
+      have hNotP : ¬ (nDomains + nl.piIds.size + j.val - nDomains < nl.piIds.size) := by omega
+      have hSub : nDomains + nl.piIds.size + j.val - nDomains - nl.piIds.size = j.val := by omega
+      simp [encodeEnvDomains, hNotD, hNotP, hSub, j.isLt]
+    | none => simp [g0]
+
+private theorem lowerFlopNextWithClk_spec {g g' : Aig} {lm : Array UInt32} {numNets : Nat}
+    {env : NetId → Bool} {ρ : Nat → Bool} {clkLit : UInt32} {clkActive : Bool}
+    {f : ElabFlop} {curQ : Bool} {out : UInt32}
+    (hm : LitMapMatches g lm numNets env ρ)
+    (hClkLt : (clkLit >>> 1).toNat < g.A + 1 + g.nodes.size)
+    (hClkVal : g.evalLit ρ clkLit = clkActive)
+    (hcur : f.qId < numNets) (hqEq : env f.qId = curQ)
+    (hd : ∀ id ∈ f.dSig.deps, id < numNets)
+    (hen : ∀ e ∈ f.enConds, ∀ id ∈ e.deps, id < numNets)
+    (hrst : ∀ id ∈ f.rst.deps, id < numNets)
+    (h : lowerFlopNextWithClk g lm clkLit f = .ok (g', out)) :
+    g ≤ g' ∧ g'.Wf ∧ (out >>> 1).toNat < g'.A + 1 + g'.nodes.size ∧
+      g'.evalLit ρ out = evalFlopNext clkActive env f curQ := by
+  unfold lowerFlopNextWithClk at h
+  have hsQ := litMap_getD_spec hm hcur
+  have hsD := lowerNetSig_spec hm f.dSig hd
+  have hsR0 := lowerSigActive_spec hm f.rst.sig? f.rst.active
+    (fun id hid => hrst id (by simp [ElabReset.deps, hid]))
+  have hsS0 := lowerSigActive_spec hm f.rst.setSig? f.rst.setActive
+    (fun id hid => hrst id (by simp [ElabReset.deps, hid]))
+  cases hEn : lowerEnableList g lm f.enConds with
+  | error err => simp [hEn, bind, Except.bind] at h
+  | ok p1 =>
+    simp only [hEn, bind, Except.bind] at h
+    have hsEn := lowerEnableList_spec hm hen hEn
+    have hClk1 := lit_lt_ext hsEn.1 hClkLt
+    cases hAnd : emitAnd p1.1 clkLit p1.2 with
+    | error err => simp [hAnd] at h
+    | ok p1b =>
+      simp only [hAnd] at h
+      have hsAnd := emitAnd_spec hsEn.2.1 hClk1 hsEn.2.2.1 hAnd
+      have h01b : g ≤ p1b.1 := Aig.extends_trans hsEn.1 hsAnd.1
+      have hClkEnVal : p1b.1.evalLit ρ p1b.2 =
+          (clkActive && f.enConds.all (ElabEnable.eval env)) := by
+        rw [hsAnd.2.2.2 ρ, Aig.evalLit_extend_node hsEn.1 hClkLt, hClkVal, hsEn.2.2.2]
+      have hQ1 := lit_lt_ext h01b hsQ.1; have hD1 := lit_lt_ext h01b hsD.1
+      have hR1 := lit_lt_ext h01b hsR0.1; have hS1 := lit_lt_ext h01b hsS0.1
+      have hRV1 : ((if f.rst.resetVal then (1 : UInt32) else 0) >>> 1).toNat <
+          p1b.1.A + 1 + p1b.1.nodes.size := by
+        cases f.rst.resetVal <;> simp <;> omega
+      have hSV1 : ((if f.rst.setVal then (1 : UInt32) else 0) >>> 1).toNat <
+          p1b.1.A + 1 + p1b.1.nodes.size := by
+        cases f.rst.setVal <;> simp <;> omega
+      have hQval1 : p1b.1.evalLit ρ (lm.getD f.qId 0) = curQ := by
+        rw [Aig.evalLit_extend_node h01b hsQ.1, hsQ.2, hqEq]
+      have hDval1 : p1b.1.evalLit ρ (lowerNetSig lm f.dSig) = f.dSig.eval env := by
+        rw [Aig.evalLit_extend_node h01b hsD.1, hsD.2]
+      have hRval1 : p1b.1.evalLit ρ (sigActiveLit lm f.rst.sig? f.rst.active) =
+          evalOptActive env f.rst.sig? f.rst.active := by
+        rw [Aig.evalLit_extend_node h01b hsR0.1]; exact hsR0.2
+      have hSval1 : p1b.1.evalLit ρ (sigActiveLit lm f.rst.setSig? f.rst.setActive) =
+          evalOptActive env f.rst.setSig? f.rst.setActive := by
+        rw [Aig.evalLit_extend_node h01b hsS0.1]; exact hsS0.2
+      have hRVval1 : p1b.1.evalLit ρ (if f.rst.resetVal then 1 else 0) = f.rst.resetVal := by
+        cases f.rst.resetVal <;> simp
+      have hSVval1 : p1b.1.evalLit ρ (if f.rst.setVal then 1 else 0) = f.rst.setVal := by
+        cases f.rst.setVal <;> simp
+      cases h2 : emitOptOverride f.rst.setKind .sync p1b.1
+          (sigActiveLit lm f.rst.setSig? f.rst.setActive) (if f.rst.setVal then 1 else 0)
+          (lowerNetSig lm f.dSig) with
+      | error err => simp [h2] at h
+      | ok p2 =>
+        simp only [h2] at h
+        have hs2 := lowerOptOverride_spec hsAnd.2.1 hS1 hSV1 hD1 hSval1 hSVval1 hDval1 h2
+        cases h3 : emitOptOverride f.rst.kind .sync p2.1
+            (sigActiveLit lm f.rst.sig? f.rst.active) (if f.rst.resetVal then 1 else 0) p2.2 with
+        | error err => simp [h3] at h
+        | ok p3 =>
+          simp only [h3] at h
+          have hs3 := lowerOptOverride_spec hs2.2.1 (lit_lt_ext hs2.1 hR1) (lit_lt_ext hs2.1 hRV1)
+            hs2.2.2.1 ((Aig.evalLit_extend_node hs2.1 hR1).trans hRval1)
+            ((Aig.evalLit_extend_node hs2.1 hRV1).trans hRVval1) hs2.2.2.2 h3
+          have h13 : p1b.1 ≤ p3.1 := Aig.extends_trans hs2.1 hs3.1
+          cases h4 : emitIte p3.1 p1b.2 p3.2 (lm.getD f.qId 0) with
+          | error err => rw [h4] at h; cases h
+          | ok p4 =>
+            rw [h4] at h; dsimp only at h
+            have hs4 := emitIte_spec hs3.2.1 (lit_lt_ext h13 hsAnd.2.2.1)
+              hs3.2.2.1 (lit_lt_ext h13 hQ1) h4
+            have h14 : p1b.1 ≤ p4.1 := Aig.extends_trans h13 hs4.1
+            have hClkVal4 : p4.1.evalLit ρ p4.2 =
+                (if clkActive && f.enConds.all (ElabEnable.eval env) then
+                  p3.1.evalLit ρ p3.2 else curQ) := by
+              rw [hs4.2.2.2 ρ, Aig.evalLit_extend_node h13 hsAnd.2.2.1, hClkEnVal,
+                Aig.evalLit_extend_node h13 hQ1, hQval1]
+            cases h5 : emitOptOverride f.rst.setKind .async p4.1
+                (sigActiveLit lm f.rst.setSig? f.rst.setActive)
+                (if f.rst.setVal then 1 else 0) p4.2 with
+            | error err => simp [h5] at h
+            | ok p5 =>
+              simp only [h5] at h
+              have hs5 := lowerOptOverride_spec hs4.2.1 (lit_lt_ext h14 hS1) (lit_lt_ext h14 hSV1)
+                hs4.2.2.1 ((Aig.evalLit_extend_node h14 hS1).trans hSval1)
+                ((Aig.evalLit_extend_node h14 hSV1).trans hSVval1) hClkVal4 h5
+              have h15 : p1b.1 ≤ p5.1 := Aig.extends_trans h14 hs5.1
+              have hs6 := lowerOptOverride_spec hs5.2.1 (lit_lt_ext h15 hR1) (lit_lt_ext h15 hRV1)
+                hs5.2.2.1 ((Aig.evalLit_extend_node h15 hR1).trans hRval1)
+                ((Aig.evalLit_extend_node h15 hRV1).trans hRVval1) hs5.2.2.2 h
+              refine ⟨Aig.extends_trans h01b (Aig.extends_trans h15 hs6.1),
+                hs6.2.1, hs6.2.2.1, ?_⟩
+              rw [hs6.2.2.2, hs3.2.2.2]
+              unfold evalFlopNext evalOptActive
+              cases f.rst.kind <;> cases f.rst.setKind <;> simp
+
+private theorem lowerFlopsDomainsAux_spec {g g' : Aig} {lm : Array UInt32} {numNets : Nat}
+    {env : NetId → Bool} {ρ : Nat → Bool} {domains : Array ClockDomain}
+    {clkTicks : Bits domains.size} {acc acc' : Array UInt32} {fs : List ElabFlop}
+    (hm : LitMapMatches g lm numNets env ρ)
+    (hDomBound : domains.size ≤ g.A ∧ 2 * (domains.size + 1) < 4294967296)
+    (hDomEnv : ∀ d : Fin domains.size, ρ (d.val + 1) = clkTicks d)
+    (hacc : ∀ k : Nat, k < acc.size → ((acc.getD k 0) >>> 1).toNat < g.A + 1 + g.nodes.size)
+    (hfs : ∀ f ∈ fs,
+      f.qId < numNets ∧
+      (∀ id ∈ f.dSig.deps, id < numNets) ∧
+      (∀ e ∈ f.enConds, ∀ id ∈ e.deps, id < numNets) ∧
+      (∀ id ∈ f.rst.deps, id < numNets))
+    (h : lowerFlopsDomainsAux g lm domains acc fs = .ok (g', acc')) :
+    g ≤ g' ∧ g'.Wf ∧ acc'.size = acc.size + fs.length ∧
+      (∀ k : Nat, k < acc.size →
+        acc'.getD k 0 = acc.getD k 0 ∧
+        g'.evalLit ρ (acc.getD k 0) = g.evalLit ρ (acc.getD k 0)) ∧
+      (∀ (k : Nat) (hk : k < fs.length),
+        ((acc'.getD (acc.size + k) 0) >>> 1).toNat < g'.A + 1 + g'.nodes.size ∧
+        g'.evalLit ρ (acc'.getD (acc.size + k) 0) =
+          let dIdx := ElabNetlist.flopDomainIdx domains fs[k]
+          let tick := if hd : dIdx < domains.size then clkTicks ⟨dIdx, hd⟩ else false
+          evalFlopNext tick env fs[k] (env fs[k].qId)) := by
+  induction fs generalizing g acc with
+  | nil =>
+    simp [lowerFlopsDomainsAux] at h
+    rcases h with ⟨rfl, rfl⟩
+    refine ⟨Aig.extends_rfl g, hm.1, by simp, fun _ _ => ⟨rfl, rfl⟩, fun _ hk => by simp at hk⟩
+  | cons f fs ih =>
+    unfold lowerFlopsDomainsAux at h
+    let dIdx := ElabNetlist.flopDomainIdx domains f
+    let tick : Bool := if hd : dIdx < domains.size then clkTicks ⟨dIdx, hd⟩ else false
+    let clkLit : UInt32 := if dIdx < domains.size then UInt32.ofNat (2 * (dIdx + 1)) else 0
+    have hClkSpec : (clkLit >>> 1).toNat < g.A + 1 + g.nodes.size ∧ g.evalLit ρ clkLit = tick := by
+      dsimp only [clkLit, tick]
+      by_cases hd : dIdx < domains.size
+      · simp only [hd, ↓reduceIte, ↓reduceDIte]
+        have ha := evalLit_atom_u32 g ρ (k := dIdx + 1) (by omega) (by omega) (by omega)
+        refine ⟨by rw [ha.1]; omega, ?_⟩
+        rw [ha.2, hDomEnv ⟨dIdx, hd⟩]
+      · simp only [hd, ↓reduceIte, ↓reduceDIte]
+        exact ⟨by simp; omega, by simp⟩
+    have hfn_bind : (lowerFlopNextWithClk g lm clkLit f >>= fun p1 =>
+        lowerFlopsDomainsAux p1.1 lm domains (acc.push p1.2) fs) = .ok (g', acc') := h
+    cases h1 : lowerFlopNextWithClk g lm clkLit f with
+    | error err => rw [h1] at hfn_bind; cases hfn_bind
+    | ok p1 =>
+      rw [h1] at hfn_bind
+      have h : lowerFlopsDomainsAux p1.1 lm domains (acc.push p1.2) fs = .ok (g', acc') := hfn_bind
+      have hfB := hfs f List.mem_cons_self
+      have hfn := lowerFlopNextWithClk_spec hm hClkSpec.1 hClkSpec.2 hfB.1 rfl
+        hfB.2.1 hfB.2.2.1 hfB.2.2.2 h1
+      have hm1 := litMapMatches_extend hfn.1 hfn.2.1 hm
+      have hDomBound1 : domains.size ≤ p1.1.A ∧ 2 * (domains.size + 1) < 4294967296 :=
+        ⟨by rw [← hfn.1.1]; exact hDomBound.1, hDomBound.2⟩
+      have hacc1 : ∀ k : Nat, k < (acc.push p1.2).size →
+          (((acc.push p1.2).getD k 0) >>> 1).toNat < p1.1.A + 1 + p1.1.nodes.size := by
+        intro k hk
+        simp only [Array.size_push] at hk
+        by_cases hlt : k < acc.size
+        · have hPushGet : (acc.push p1.2).getD k 0 = acc.getD k 0 := by
+            rw [Array.getD_eq_getD_getElem?, Array.getD_eq_getD_getElem?,
+              Array.getElem?_eq_getElem (by simp; omega),
+              Array.getElem?_eq_getElem hlt, Option.getD_some, Option.getD_some,
+              Array.getElem_push_lt hlt]
+          rw [hPushGet]
+          have := hacc k hlt; have := hfn.1.1; have := hfn.1.2.1; omega
+        · have heq : k = acc.size := by omega
+          subst heq
+          have hPushAt : (acc.push p1.2).getD acc.size 0 = p1.2 := by
+            rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem (by simp),
+              Option.getD_some, Array.getElem_push_eq]
+          rw [hPushAt]; exact hfn.2.2.1
+      have htail := ih hm1 hDomBound1 hacc1 (fun f' hf' => hfs f' (List.mem_cons_of_mem f hf')) h
+      refine ⟨Aig.extends_trans hfn.1 htail.1, htail.2.1, by simp [htail.2.2.1]; omega, ?_, ?_⟩
+      · intro k hk
+        have ht := htail.2.2.2.1 k (by simp; omega)
+        have hPushGet : (acc.push p1.2).getD k 0 = acc.getD k 0 := by
+          rw [Array.getD_eq_getD_getElem?, Array.getD_eq_getD_getElem?,
+            Array.getElem?_eq_getElem (by simp; omega),
+            Array.getElem?_eq_getElem hk, Option.getD_some, Option.getD_some,
+            Array.getElem_push_lt hk]
+        rw [hPushGet] at ht
+        exact ⟨ht.1, Aig.evalLit_extend_node (Aig.extends_trans hfn.1 htail.1) (hacc k hk)⟩
+      · intro k hk
+        cases k with
+        | zero =>
+          have ht := htail.2.2.2.1 acc.size (by simp)
+          have hPushAt : (acc.push p1.2).getD acc.size 0 = p1.2 := by
+            rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem (by simp),
+              Option.getD_some, Array.getElem_push_eq]
+          rw [hPushAt] at ht
+          have hNode0 : (p1.2 >>> 1).toNat < g'.A + 1 + g'.nodes.size := by
+            have := htail.1.1; have := htail.1.2.1; have := hfn.2.2.1; omega
+          refine ⟨by simpa [ht.1] using hNode0, ?_⟩
+          rw [Nat.add_zero, ht.1, Aig.evalLit_extend_node htail.1 hfn.2.2.1, hfn.2.2.2]
+          rfl
+        | succ k' =>
+          have hk' : k' < fs.length := by simpa using hk
+          have ht := htail.2.2.2.2 k' hk'
+          have hIdx : (acc.push p1.2).size + k' = acc.size + (k' + 1) := by simp; omega
+          rw [hIdx] at ht
+          exact ht
+
+/-- **Soundness of multi-clock domain AIG lowering (`<= std3`):**
+whenever `checkElabWf nl = true` and `lowerElabToAigDomains nl domains = .ok (g, nL, oL)`,
+the resulting `Aig` is well-formed and agrees bit-for-bit with `evalNetlistNextDomains` and
+`evalNetlistOut` for all tick vectors `clkTicks`, primary inputs `inp`, and flop states `st`. -/
+theorem lowerElabToAigDomains_sound {nl : ElabNetlist} {domains : Array ClockDomain}
+    {g : Aig} {nextLits outLits : Array UInt32}
+    (hwf : checkElabWf nl = true)
+    (h : lowerElabToAigDomains nl domains = .ok (g, nextLits, outLits)) :
+    g.Wf ∧
+    (∀ (clkTicks : Bits domains.size) (inp : Bits nl.piIds.size) (st : Bits nl.flops.size)
+        (i : Fin nl.flops.size),
+      g.evalLit (encodeEnvDomains nl domains.size clkTicks inp st) (nextLits.getD i.val 0) =
+        evalNetlistNextDomains nl domains clkTicks inp st i) ∧
+    (∀ (clkTicks : Bits domains.size) (inp : Bits nl.piIds.size) (st : Bits nl.flops.size)
+        (j : Fin nl.poSigs.size),
+      g.evalLit (encodeEnvDomains nl domains.size clkTicks inp st) (outLits.getD j.val 0) =
+        evalNetlistOut nl inp st j) := by
+  have ⟨_, hPo, hFl, hDrv, hSrc, _⟩ := checkElabWf_parts hwf
+  unfold lowerElabToAigDomains at h
+  split at h
+  · simp [bind, Except.bind] at h
+  · next hCap =>
+    have hCap' : 2 * (domains.size + nl.piIds.size + nl.flops.size + 1) < 4294967296 := by
+      simpa using hCap
+    cases hD : lowerDrivers
+        ({ A := domains.size + nl.piIds.size + nl.flops.size, nodes := #[] } : Aig)
+        (initLitMapDomains nl domains.size) nl.drivers with
+    | error err => simp [hD, bind, Except.bind] at h
+    | ok pD =>
+      simp only [hD, bind, Except.bind] at h
+      cases hF : lowerFlopsDomainsAux pD.1 pD.2 domains #[] nl.flops.toList with
+      | error err => simp [hF] at h
+      | ok pF =>
+        simp only [hF, Except.ok.injEq, Prod.mk.injEq] at h
+        rcases h with ⟨rfl, rfl, rfl⟩
+        have hStep : ∀ (clkTicks : Bits domains.size) (inp : Bits nl.piIds.size)
+            (st : Bits nl.flops.size),
+            pF.1.Wf ∧
+            (∀ i : Fin nl.flops.size,
+              pF.1.evalLit (encodeEnvDomains nl domains.size clkTicks inp st) (pF.2.getD i.val 0) =
+                evalNetlistNextDomains nl domains clkTicks inp st i) ∧
+            (∀ j : Fin nl.poSigs.size,
+              pF.1.evalLit (encodeEnvDomains nl domains.size clkTicks inp st)
+                ((nl.poSigs.map (lowerNetSig pD.2)).getD j.val 0) =
+                evalNetlistOut nl inp st j) := by
+          intro clkTicks inp st
+          have hm0 := initLitMapDomains_matches nl domains.size clkTicks inp st hCap'
+          have hDs := lowerDrivers_spec hm0 hDrv hD
+          have hDomB : domains.size ≤ pD.1.A ∧ 2 * (domains.size + 1) < 4294967296 :=
+            ⟨by rw [← hDs.1.1]; simp; omega, by omega⟩
+          have hDomE : ∀ d : Fin domains.size,
+              encodeEnvDomains nl domains.size clkTicks inp st (d.val + 1) = clkTicks d := by
+            intro d; simp [encodeEnvDomains, d.isLt]
+          have hFs := lowerFlopsDomainsAux_spec hDs.2 hDomB hDomE
+            (fun _ hk => by simp at hk) hFl hF
+          refine ⟨hFs.2.1, fun i => ?_, fun j => ?_⟩
+          · have hiL : i.val < nl.flops.toList.length := by simp
+            have hEv := (hFs.2.2.2.2 i.val hiL).2
+            simp only [Array.size_empty, Nat.zero_add] at hEv
+            have hGetFl : nl.flops.toList[i.val]'hiL = nl.flops[i] := rfl
+            rw [hGetFl, initEnv_flop_qId hSrc inp st i] at hEv
+            exact hEv
+          · have hPoMem : nl.poSigs[j] ∈ nl.poSigs.toList := by
+              exact Array.getElem_mem_toList j.isLt
+            have hPoS := lowerNetSig_spec hDs.2 nl.poSigs[j] (hPo nl.poSigs[j] hPoMem)
+            have hGet : (nl.poSigs.map (lowerNetSig pD.2)).getD j.val 0 =
+                lowerNetSig pD.2 nl.poSigs[j] := by
+              rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem (by simp [j.isLt]),
+                Option.getD_some, Array.getElem_map]
+              rfl
+            rw [hGet, Aig.evalLit_extend_node hFs.1 hPoS.1, hPoS.2]
+            rfl
+        exact ⟨(hStep (Bits.zero _) (Bits.zero _) (Bits.zero _)).1,
+          fun ct inp st i => (hStep ct inp st).2.1 i,
+          fun ct inp st j => (hStep ct inp st).2.2 j⟩
+
 end
 
 end LeanQbe.T.Examples.Cec.Netlist

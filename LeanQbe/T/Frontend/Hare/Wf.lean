@@ -13,9 +13,10 @@ Provides two complementary zero-axiom relational parametricity relations for Har
 
 1. **Context-based well-formedness (`Expr.Wf`, `Func.Wf`, `Module.Wf`, `ClosedModule.Wf`):**
    Mirrors `LeanQbe.T.Wf` and `Quartz.Wf`, tracking paired contexts `(Gv, Gl, Gf)` and
-   enforcing label isolation (`Gl = []`) inside `defer_` cleanups so deferred expressions
-   cannot escape to outer labels. Supports context weakening (`Expr.Wf.mono`) and directly
-   feeds `LeanQbe.T.Fn.Wf` proofs in the upcoming `Hare → LeanQbe.T` compiler.
+   enforcing both label isolation (`Gl = []`) and `Expr.NoRet` (§6.7.51.7) inside `defer_`
+   cleanups so deferred expressions cannot escape to outer labels or `return` from the
+   enclosing function. Supports context weakening (`Expr.Wf.mono`) and directly feeds
+   `LeanQbe.T.Fn.Wf` proofs in the `Hare → LeanQbe.T` compiler.
 2. **Relation-based simulation (`Expr.Sim`, `Module.Sim`):**
    Generalizes `WordLoop.Body.Sim` across arbitrary `(RV, RL, RF)` value/label/function
    relations — directly used by `Hare.Wp.mono`, `Hare.Wp.frame`, and upcoming compiler
@@ -47,7 +48,138 @@ abbrev LblCtx (L₁ L₂ : HareTy → Type) : Type := Ctx L₁ L₂
 abbrev FnCtx (F₁ F₂ : List HareTy → HareTy → Type) : Type :=
   List ((sig : FnSig) × F₁ sig.1 sig.2 × F₂ sig.1 sig.2)
 
-/-! ## 2. Context-Based Relational Well-Formedness (`Expr.Wf`, `Module.Wf`) -/
+/-! ## 2. Context-Based Relational Well-Formedness (`Expr.NoRet`, `Expr.Wf`, `Module.Wf`) -/
+
+section NoRetDefs
+variable {V : HareTy → Type} {L : HareTy → Type} {F : List HareTy → HareTy → Type}
+
+mutual
+  /-- Syntactic absence of `Expr.ret` (§6.7.51.7: `return` always selects the enclosing
+  function and is therefore forbidden inside any `defer` expression tree). -/
+  inductive Expr.NoRet : {retTy t : HareTy} → Expr V L F retTy t → Prop where
+    | var {retTy t} (x : V t) : Expr.NoRet (retTy := retTy) (.var x)
+    | const {retTy t} (v : Val t) : Expr.NoRet (retTy := retTy) (.const v)
+    | unop {retTy a b} (op : UnOp a b) {e} :
+        Expr.NoRet (retTy := retTy) e → Expr.NoRet (.unop op e)
+    | binop {retTy a b c} (op : BinOp a b c) {e₁ e₂} :
+        Expr.NoRet (retTy := retTy) e₁ → Expr.NoRet (retTy := retTy) e₂ →
+        Expr.NoRet (.binop op e₁ e₂)
+    | cast {retTy a b} (op : CastOp a b) {e} :
+        Expr.NoRet (retTy := retTy) e → Expr.NoRet (.cast op e)
+    | isType {retTy t ts} (m : Member t ts) {e} :
+        Expr.NoRet (retTy := retTy) e → Expr.NoRet (.isType m e)
+    | isNull {retTy t} {e} :
+        Expr.NoRet (retTy := retTy) (t := .nullablePtr t) e → Expr.NoRet (.isNull e)
+    | mkTuple {retTy ts} {es} :
+        ExprList.NoRet (retTy := retTy) (ts := ts) es → Expr.NoRet (.mkTuple es)
+    | projTuple {retTy ts t} (m : Member t ts) {e} :
+        Expr.NoRet (retTy := retTy) e → Expr.NoRet (.projTuple m e)
+    | mkStruct {retTy} (name : String) (packed : Bool) {fs} {es} :
+        ExprFields.NoRet (retTy := retTy) (fs := fs) es →
+        Expr.NoRet (.mkStruct name packed es)
+    | projStruct {retTy name packed fs nm t} (m : Member (nm, t) fs) {e} :
+        Expr.NoRet (retTy := retTy) (t := .struct name packed fs) e →
+        Expr.NoRet (.projStruct m e)
+    | mkSlice {retTy t} {d l c} :
+        Expr.NoRet (retTy := retTy) (t := .nullablePtr t) d →
+        Expr.NoRet (retTy := retTy) l → Expr.NoRet (retTy := retTy) c →
+        Expr.NoRet (.mkSlice d l c)
+    | sliceLen {retTy t} {e} :
+        Expr.NoRet (retTy := retTy) (t := .slice t) e → Expr.NoRet (.sliceLen e)
+    | sliceCap {retTy t} {e} :
+        Expr.NoRet (retTy := retTy) (t := .slice t) e → Expr.NoRet (.sliceCap e)
+    | sliceData {retTy t} {e} :
+        Expr.NoRet (retTy := retTy) (t := .slice t) e → Expr.NoRet (.sliceData e)
+    | deref {retTy t} {p} :
+        Expr.NoRet (retTy := retTy) (t := .ptr t) p → Expr.NoRet (.deref p)
+    | store {retTy t} {p v} :
+        Expr.NoRet (retTy := retTy) (t := .ptr t) p →
+        Expr.NoRet (retTy := retTy) (t := t) v → Expr.NoRet (.store p v)
+    | sliceIndex {retTy t} {s i} :
+        Expr.NoRet (retTy := retTy) (t := .slice t) s →
+        Expr.NoRet (retTy := retTy) i → Expr.NoRet (.sliceIndex s i)
+    | sliceStore {retTy t} {s i v} :
+        Expr.NoRet (retTy := retTy) (t := .slice t) s →
+        Expr.NoRet (retTy := retTy) i →
+        Expr.NoRet (retTy := retTy) (t := t) v → Expr.NoRet (.sliceStore s i v)
+    | subslice {retTy t} {s lo hi} :
+        Expr.NoRet (retTy := retTy) (t := .slice t) s →
+        Expr.NoRet (retTy := retTy) lo → Expr.NoRet (retTy := retTy) hi →
+        Expr.NoRet (.subslice s lo hi)
+    | let_ {retTy tx t} {e} {k : V tx → Expr V L F retTy t} :
+        Expr.NoRet e → (∀ x, Expr.NoRet (k x)) → Expr.NoRet (.let_ e k)
+    | if_ {retTy t} {c thn els} :
+        Expr.NoRet (retTy := retTy) c →
+        Expr.NoRet (retTy := retTy) (t := t) thn →
+        Expr.NoRet (retTy := retTy) (t := t) els →
+        Expr.NoRet (.if_ c thn els)
+    | switch_ {retTy scrutTy t} {s cs} :
+        Expr.NoRet (retTy := retTy) (t := scrutTy) s →
+        SwitchCases.NoRet (retTy := retTy) (t := t) cs →
+        Expr.NoRet (.switch_ s cs)
+    | match_ {retTy ts t} {s arms} :
+        Expr.NoRet (retTy := retTy) (t := .tagged ts) s →
+        MatchArms.NoRet (retTy := retTy) (resTy := t) arms →
+        Expr.NoRet (.match_ s arms)
+    | matchNull {retTy u t} {s n} {p : V (.ptr u) → Expr V L F retTy t} :
+        Expr.NoRet (retTy := retTy) s → Expr.NoRet (retTy := retTy) n →
+        (∀ x, Expr.NoRet (p x)) → Expr.NoRet (.matchNull s n p)
+    | block {retTy t} {b : L t → Expr V L F retTy t} :
+        (∀ l, Expr.NoRet (b l)) → Expr.NoRet (.block b)
+    | loop {retTy st t} {i} {b : L st → L t → V st → Expr V L F retTy st} :
+        Expr.NoRet i → (∀ c k s, Expr.NoRet (b c k s)) → Expr.NoRet (.loop i b)
+    | jump {retTy u t} (lbl : L u) {e} :
+        Expr.NoRet (retTy := retTy) e → Expr.NoRet (t := t) (.jump lbl e)
+    | abort {retTy t} (reason : AbortReason) :
+        Expr.NoRet (retTy := retTy) (t := t) (.abort reason)
+    | absurd {retTy t} {e} :
+        Expr.NoRet (retTy := retTy) e → Expr.NoRet (t := t) (.absurd e)
+    | defer_ {retTy t} {c b} :
+        Expr.NoRet c → Expr.NoRet (retTy := retTy) (t := t) b →
+        Expr.NoRet (.defer_ c b)
+    | call {retTy as r} (f : F as r) {es} :
+        ExprList.NoRet (retTy := retTy) es → Expr.NoRet (.call f es)
+
+  /-- Syntactic absence of `Expr.ret` across `ExprList`. -/
+  inductive ExprList.NoRet : {retTy : HareTy} → {ts : List HareTy} →
+      ExprList V L F retTy ts → Prop where
+    | nil {retTy} : ExprList.NoRet (retTy := retTy) .nil
+    | cons {retTy t ts} {h tl} :
+        Expr.NoRet (retTy := retTy) (t := t) h →
+        ExprList.NoRet (retTy := retTy) (ts := ts) tl →
+        ExprList.NoRet (.cons h tl)
+
+  /-- Syntactic absence of `Expr.ret` across `ExprFields`. -/
+  inductive ExprFields.NoRet : {retTy : HareTy} → {fs : StructFields} →
+      ExprFields V L F retTy fs → Prop where
+    | nil {retTy} : ExprFields.NoRet (retTy := retTy) .nil
+    | cons {retTy nm t fs} {h tl} :
+        Expr.NoRet (retTy := retTy) (t := t) h →
+        ExprFields.NoRet (retTy := retTy) (fs := fs) tl →
+        ExprFields.NoRet (fs := (nm, t) :: fs) (.cons h tl)
+
+  /-- Syntactic absence of `Expr.ret` across `MatchArms`. -/
+  inductive MatchArms.NoRet : {retTy resTy : HareTy} → {ts : List HareTy} →
+      MatchArms V L F retTy resTy ts → Prop where
+    | nil {retTy resTy} : MatchArms.NoRet (retTy := retTy) (resTy := resTy) .nil
+    | cons {retTy resTy t ts} {arm : V t → Expr V L F retTy resTy} {rest} :
+        (∀ x, Expr.NoRet (arm x)) →
+        MatchArms.NoRet (ts := ts) rest →
+        MatchArms.NoRet (.cons arm rest)
+
+  /-- Syntactic absence of `Expr.ret` across `SwitchCases`. -/
+  inductive SwitchCases.NoRet : {retTy scrutTy t : HareTy} →
+      SwitchCases V L F retTy scrutTy t → Prop where
+    | default {retTy scrutTy t} {b} :
+        Expr.NoRet (retTy := retTy) (t := t) b →
+        SwitchCases.NoRet (scrutTy := scrutTy) (.default b)
+    | case {retTy scrutTy t} (pat : Val scrutTy) {b rest} :
+        Expr.NoRet (retTy := retTy) (t := t) b →
+        SwitchCases.NoRet rest →
+        SwitchCases.NoRet (.case pat b rest)
+end
+
+end NoRetDefs
 
 section WfDefs
 variable {V₁ V₂ : HareTy → Type} {L₁ L₂ : HareTy → Type}
@@ -55,7 +187,8 @@ variable {V₁ V₂ : HareTy → Type} {L₁ L₂ : HareTy → Type}
 
 mutual
   /-- Context-based relational parametricity on `Expr`.
-  Enforces `Gl = []` on `defer_` cleanups so deferred expressions cannot jump to outer labels. -/
+  Enforces `Gl = []` and `Expr.NoRet` on `defer_` cleanups (§6.7.51.7) so deferred expressions
+  cannot jump to outer labels or `return` from the enclosing function. -/
   inductive Expr.Wf : {retTy t : HareTy} →
       VarCtx V₁ V₂ → LblCtx L₁ L₂ → FnCtx F₁ F₂ →
       Expr V₁ L₁ F₁ retTy t → Expr V₂ L₂ F₂ retTy t → Prop where
@@ -177,6 +310,8 @@ mutual
         Expr.Wf (retTy := retTy) Gv Gl Gf e₁ e₂ →
         Expr.Wf (t := t) Gv Gl Gf (.absurd e₁) (.absurd e₂)
     | defer_ {retTy t Gv Gl Gf} {c₁ c₂ b₁ b₂} :
+        Expr.NoRet c₁ →
+        Expr.NoRet c₂ →
         Expr.Wf Gv ([] : LblCtx L₁ L₂) Gf c₁ c₂ →
         Expr.Wf (retTy := retTy) (t := t) Gv Gl Gf b₁ b₂ →
         Expr.Wf Gv Gl Gf (.defer_ c₁ b₁) (.defer_ c₂ b₂)
@@ -509,8 +644,8 @@ mutual
     | _, _, _, _, _, _, _, .ret he, _, _, _, hv, hl, hf => .ret (he.mono hv hl hf)
     | _, _, _, _, _, _, _, .abort r, _, _, _, _, _, _ => .abort r
     | _, _, _, _, _, _, _, .absurd he, _, _, _, hv, hl, hf => .absurd (he.mono hv hl hf)
-    | _, _, _, _, _, _, _, .defer_ hc hb, _, _, _, hv, hl, hf =>
-        .defer_ (hc.mono hv (fun _ hm => hm) hf) (hb.mono hv hl hf)
+    | _, _, _, _, _, _, _, .defer_ hnr₁ hnr₂ hc hb, _, _, _, hv, hl, hf =>
+        .defer_ hnr₁ hnr₂ (hc.mono hv (fun _ hm => hm) hf) (hb.mono hv hl hf)
     | _, _, _, _, _, _, _, .call hm hes, _, _, _, hv, hl, hf => .call (hf _ hm) (hes.mono hv hl hf)
 
   /-- Context weakening for `ExprList.Wf`. -/
@@ -660,7 +795,7 @@ mutual
     | _, _, _, _, _, _, _, .ret he, hGv, hGl, hGf => .ret (he.toSim hGv hGl hGf)
     | _, _, _, _, _, _, _, .abort r, _, _, _ => .abort r
     | _, _, _, _, _, _, _, .absurd he, hGv, hGl, hGf => .absurd (he.toSim hGv hGl hGf)
-    | _, _, _, _, _, _, _, .defer_ hc hb, hGv, hGl, hGf =>
+    | _, _, _, _, _, _, _, .defer_ _ _ hc hb, hGv, hGl, hGf =>
         .defer_ (hc.toSim hGv (fun _ hp => nomatch hp) hGf) (hb.toSim hGv hGl hGf)
     | _, _, _, _, _, _, _, .call hm hes, hGv, hGl, hGf => .call (hGf _ hm) (hes.toSim hGv hGl hGf)
 
@@ -829,7 +964,89 @@ theorem Expr.tryAssert_wf {retTy : HareTy} {ts okTs : List HareTy}
 
 end WfLemmas
 
-/-! ## 5. Automated PHOAS Well-Formedness Tactic (`hare_wf`) -/
+section NoRetLemmas
+variable {V : HareTy → Type} {L : HareTy → Type} {F : List HareTy → HareTy → Type}
+
+theorem Expr.injectUnwrap_noRet {retTy t : HareTy} (x : V t) :
+    ∀ {okTs : List HareTy} (m : Member t okTs),
+      Expr.NoRet (retTy := retTy) (Expr.injectUnwrap (L := L) (F := F) m x)
+  | [_], .here => .var x
+  | [_], .there m => nomatch m
+  | _ :: _ :: _, m => .cast (.taggedWiden m) (.var x)
+
+theorem Expr.tryAssertArms_noRet {retTy : HareTy} {fullOkTs : List HareTy} :
+    ∀ {ts okTs : List HareTy}
+      (lift : ∀ {u}, Member u okTs → Member u fullOkTs)
+      (part : AssertPartition ts okTs),
+      MatchArms.NoRet (Expr.tryAssertArms (V := V) (L := L) (F := F) (retTy := retTy) lift part)
+  | _, _, _, .nil => .nil
+  | _, _, lift, .ok _ rest =>
+      .cons (fun x => Expr.injectUnwrap_noRet x (lift .here))
+        (Expr.tryAssertArms_noRet (fun m => lift (.there m)) rest)
+  | _, _, lift, .err _ rest =>
+      .cons (fun _ => .abort .errorAssertFail)
+        (Expr.tryAssertArms_noRet lift rest)
+
+theorem Expr.tryAssert_noRet {retTy : HareTy} {ts okTs : List HareTy}
+    (part : AssertPartition ts okTs) {e : Expr V L F retTy (.tagged ts)}
+    (he : Expr.NoRet e) : Expr.NoRet (Expr.tryAssert part e) :=
+  .match_ he (Expr.tryAssertArms_noRet id part)
+
+end NoRetLemmas
+
+/-! ## 5. Automated PHOAS Well-Formedness Tactic (`hare_no_ret`, `hare_wf`) -/
+
+/-- Syntax-directed solver for `Expr.NoRet` side-conditions on `defer_` cleanups (§6.7.51.7). -/
+macro "hare_no_ret" : tactic =>
+  `(tactic| (
+    (try dsimp only [Expr.seq, Expr.and_, Expr.or_, Expr.assert_, Expr.mkTagged,
+      Expr.forWhile, Expr.forIter, Expr.forSlice, Expr.yield_, Expr.break_, Expr.continue_,
+      Expr.voidLit, Expr.doneLit, Expr.nullLit])
+    repeat
+      first
+      | intro _ _ _
+      | intro _
+      | refine Expr.tryAssert_noRet _ ?_
+      | exact ExprList.NoRet.nil
+      | refine ExprList.NoRet.cons ?_ ?_
+      | exact ExprFields.NoRet.nil
+      | refine ExprFields.NoRet.cons ?_ ?_
+      | exact MatchArms.NoRet.nil
+      | refine MatchArms.NoRet.cons ?_ ?_
+      | refine SwitchCases.NoRet.default ?_
+      | refine SwitchCases.NoRet.case _ ?_ ?_
+      | exact Expr.NoRet.var _
+      | exact Expr.NoRet.const _
+      | exact Expr.NoRet.abort _
+      | refine Expr.NoRet.unop _ ?_
+      | refine Expr.NoRet.binop _ ?_ ?_
+      | refine Expr.NoRet.cast _ ?_
+      | refine Expr.NoRet.isType _ ?_
+      | refine Expr.NoRet.isNull ?_
+      | refine Expr.NoRet.mkTuple ?_
+      | refine Expr.NoRet.projTuple _ ?_
+      | refine Expr.NoRet.mkStruct _ _ ?_
+      | refine Expr.NoRet.projStruct _ ?_
+      | refine Expr.NoRet.mkSlice ?_ ?_ ?_
+      | refine Expr.NoRet.sliceLen ?_
+      | refine Expr.NoRet.sliceCap ?_
+      | refine Expr.NoRet.sliceData ?_
+      | refine Expr.NoRet.deref ?_
+      | refine Expr.NoRet.store ?_ ?_
+      | refine Expr.NoRet.sliceIndex ?_ ?_
+      | refine Expr.NoRet.sliceStore ?_ ?_ ?_
+      | refine Expr.NoRet.subslice ?_ ?_ ?_
+      | refine Expr.NoRet.let_ ?_ ?_
+      | refine Expr.NoRet.if_ ?_ ?_ ?_
+      | refine Expr.NoRet.switch_ ?_ ?_
+      | refine Expr.NoRet.match_ ?_ ?_
+      | refine Expr.NoRet.matchNull ?_ ?_ ?_
+      | refine Expr.NoRet.block ?_
+      | refine Expr.NoRet.loop ?_ ?_
+      | refine Expr.NoRet.jump _ ?_
+      | refine Expr.NoRet.absurd ?_
+      | refine Expr.NoRet.defer_ ?_ ?_
+      | refine Expr.NoRet.call _ ?_))
 
 theorem TRel.nil_wf {α : Type} {f g : α → Type} {R : ∀ a, f a → g a → Prop}
     {xs : Tup f []} {ys : Tup g []} : TRel R xs ys := .nil
@@ -896,7 +1113,7 @@ macro "hare_wf" : tactic =>
       | refine Expr.Wf.jump (by simp [Tup.zip]) ?_
       | refine Expr.Wf.ret ?_
       | refine Expr.Wf.absurd ?_
-      | refine Expr.Wf.defer_ ?_ ?_
+      | refine Expr.Wf.defer_ (by hare_no_ret) (by hare_no_ret) ?_ ?_
       | refine Expr.Wf.call (by (try dsimp only); simp [Tup.zip]) ?_
       | (refine Expr.Wf.var ?_; (try dsimp only); simp [Tup.zip])
       | ((try dsimp only); simp [Tup.zip]; done)))

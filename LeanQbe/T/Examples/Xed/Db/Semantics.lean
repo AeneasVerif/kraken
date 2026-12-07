@@ -78,12 +78,13 @@ match and every literal `.b0`/`.b1` agrees with the concrete bit. -/
     | some b, some hi => some (b.toNat + hi * 256)
     | _, _ => none
 
+attribute [local grind =] ByteArray.size_append
+
 @[grind =] public theorem readByteAt?_append_left {bs tail : ByteArray} {off : Nat}
     (hlt : off < bs.size) :
     readByteAt? (bs ++ tail) off = readByteAt? bs off := by
   unfold readByteAt?
-  have hlt' : off < (bs ++ tail).size := by
-    rw [ByteArray.size_append]; omega
+  have hlt' : off < (bs ++ tail).size := by grind
   simp only [hlt, hlt', ↓reduceDIte]
   congr 1
   change (bs ++ tail)[off]'hlt' = bs[off]'hlt
@@ -91,32 +92,24 @@ match and every literal `.b0`/`.b1` agrees with the concrete bit. -/
 
 @[grind ->] public theorem readByteAt?_some_lt {bs : ByteArray} {off : Nat} {b : UInt8}
     (h : readByteAt? bs off = some b) : off < bs.size := by
-  unfold readByteAt? at h
-  split at h
-  · assumption
-  · cases h
+  unfold readByteAt? at h; grind
 
 public theorem readByteAt?_append_of_some {bs tail : ByteArray} {off : Nat} {b : UInt8}
     (h : readByteAt? bs off = some b) :
     readByteAt? (bs ++ tail) off = some b := by
-  rw [readByteAt?_append_left (readByteAt?_some_lt h), h]
+  grind
+
+@[local grind =] private theorem readUIntLE?_append_eq {bs tail : ByteArray} {off n : Nat}
+    (h : (readUIntLE? bs off n).isSome) :
+    readUIntLE? (bs ++ tail) off n = readUIntLE? bs off n := by
+  induction n generalizing off with
+  | zero => rfl
+  | succ k ih => unfold readUIntLE? at h ⊢; grind
 
 public theorem readUIntLE?_append_of_some {bs tail : ByteArray} {off n v : Nat}
     (h : readUIntLE? bs off n = some v) :
     readUIntLE? (bs ++ tail) off n = some v := by
-  induction n generalizing off v with
-  | zero => exact h
-  | succ k ih =>
-    unfold readUIntLE? at h ⊢
-    cases hb : readByteAt? bs off with
-    | none => rw [hb] at h; cases h
-    | some b =>
-      cases hr : readUIntLE? bs (off + 1) k with
-      | none => rw [hb, hr] at h; cases h
-      | some hi =>
-        rw [hb, hr] at h
-        rw [readByteAt?_append_of_some hb, ih hr]
-        exact h
+  grind
 
 /-- Pull `n` bits from `(bytes, off, bitBuf)`, fetching bytes MSB-first as needed. -/
 @[expose] public def takeBits (bytes : ByteArray) (off : Nat) (bitBuf : List Bool)
@@ -140,42 +133,18 @@ public theorem readUIntLE?_append_of_some {bs tail : ByteArray} {off n v : Nat}
           | none => none
         | [] => none
 
+@[local grind =] private theorem takeBits_append_eq {bs tail : ByteArray} {off n : Nat}
+    {bitBuf : List Bool} (h : (takeBits bs off bitBuf n).isSome) :
+    takeBits (bs ++ tail) off bitBuf n = takeBits bs off bitBuf n := by
+  induction n generalizing off bitBuf with
+  | zero => rfl
+  | succ k ih => unfold takeBits at h ⊢; cases bitBuf <;> grind
+
 public theorem takeBits_append_of_some {bs tail : ByteArray} {off n off' : Nat}
     {bitBuf out buf' : List Bool}
     (h : takeBits bs off bitBuf n = some (out, off', buf')) :
     takeBits (bs ++ tail) off bitBuf n = some (out, off', buf') := by
-  induction n generalizing off bitBuf out off' buf' with
-  | zero => exact h
-  | succ k ih =>
-    unfold takeBits at h ⊢
-    cases bitBuf with
-    | cons b rest =>
-      dsimp only at h ⊢
-      cases ht : takeBits bs off rest k with
-      | none => rw [ht] at h; cases h
-      | some res =>
-        rw [ht] at h
-        rw [ih ht]
-        exact h
-    | nil =>
-      dsimp only at h ⊢
-      cases hb : readByteAt? bs off with
-      | none => rw [hb] at h; cases h
-      | some byte =>
-        rw [hb] at h
-        rw [readByteAt?_append_of_some hb]
-        dsimp only at h ⊢
-        cases hbb : byteBitsMSB byte with
-        | nil => rw [hbb] at h; cases h
-        | cons b rest =>
-          rw [hbb] at h
-          dsimp only at h ⊢
-          cases ht : takeBits bs (off + 1) rest k with
-          | none => rw [ht] at h; cases h
-          | some res =>
-            rw [ht] at h
-            rw [ih ht]
-            exact h
+  grind
 
 -- ============================================================================
 -- 2. Declarative `ISA()::` Spine Framing (`evalSpinePrefix`)
@@ -359,54 +328,18 @@ Returns `some (space, mapNo, env₁, patOff)` where `patOff` is the byte offset 
 
 -- Append-tail invariance for `scanLegacyPrefixes`, `peekLegacyMap`, and `evalSpinePrefix`!
 
-private theorem scanLegacyPrefixes_append {bs tail : ByteArray} {off off1 fuel : Nat}
-    {env env1 : FieldEnv} {b : UInt8}
-    (hscan : scanLegacyPrefixes bs off env fuel = (env1, off1))
-    (hnext : readByteAt? bs off1 = some b) :
-    scanLegacyPrefixes (bs ++ tail) off env fuel = (env1, off1) := by
+@[local grind =] private theorem scanLegacyPrefixes_append_eq {bs tail : ByteArray}
+    {off fuel : Nat} {env : FieldEnv}
+    (hnext : (readByteAt? bs (scanLegacyPrefixes bs off env fuel).2).isSome) :
+    scanLegacyPrefixes (bs ++ tail) off env fuel = scanLegacyPrefixes bs off env fuel := by
   induction fuel generalizing off env with
-  | zero => exact hscan
-  | succ k ih =>
-    unfold scanLegacyPrefixes at hscan ⊢
-    cases hb : readByteAt? bs off with
-    | none =>
-      rw [hb] at hscan
-      dsimp only at hscan
-      injection hscan with _ hoff
-      subst hoff
-      rw [hb] at hnext; cases hnext
-    | some b0 =>
-      rw [hb] at hscan
-      rw [readByteAt?_append_of_some hb]
-      dsimp only at hscan ⊢
-      cases hst : stepLegacyPrefix env b0 with
-      | none =>
-        rw [hst] at hscan
-        exact hscan
-      | some env' =>
-        rw [hst] at hscan
-        exact ih hscan
+  | zero => rfl
+  | succ k ih => unfold scanLegacyPrefixes at hnext ⊢; grind
 
-private theorem peekLegacyMap_append_of_some {bs tail : ByteArray} {off mp : Nat}
-    (h : peekLegacyMap bs off = some mp) :
-    peekLegacyMap (bs ++ tail) off = some mp := by
-  unfold peekLegacyMap at h ⊢
-  cases hb0 : readByteAt? bs off with
-  | none => rw [hb0] at h; cases h
-  | some b0 =>
-    rw [hb0] at h
-    rw [readByteAt?_append_of_some hb0]
-    dsimp only at h ⊢
-    cases h0f : (b0 == (0x0F : UInt8)) with
-    | false => simpa [h0f] using h
-    | true =>
-      simp only [h0f, ↓reduceIte] at h ⊢
-      cases hb1 : readByteAt? bs (off + 1) with
-      | none => rw [hb1] at h; cases h
-      | some b1 =>
-        rw [hb1] at h
-        rw [readByteAt?_append_of_some hb1]
-        exact h
+@[local grind =] private theorem peekLegacyMap_append_eq {bs tail : ByteArray} {off : Nat}
+    (h : (peekLegacyMap bs off).isSome) :
+    peekLegacyMap (bs ++ tail) off = peekLegacyMap bs off := by
+  unfold peekLegacyMap at h ⊢; grind
 
 /-- Prefix-freeness of `evalSpinePrefix`: appending arbitrary trailing bytes never alters
 the parsed prefix/encoding-space state! (`<= std3`, used by `xed-x64-db-bridge`). -/
@@ -414,83 +347,7 @@ public theorem evalSpinePrefix_append_of_some {mode : XedMode} {bs tail : ByteAr
     {sp : XedSpace} {mp off₀ : Nat} {env₁ : FieldEnv}
     (h : evalSpinePrefix mode bs = some (sp, mp, env₁, off₀)) :
     evalSpinePrefix mode (bs ++ tail) = some (sp, mp, env₁, off₀) := by
-  unfold evalSpinePrefix at h ⊢
-  dsimp only at h ⊢
-  cases hsc : scanLegacyPrefixes bs 0 (FieldEnv.empty.set "MODE" mode.toNat) 14 with
-  | mk envP off1 =>
-    rw [hsc] at h
-    dsimp only at h
-    cases hb : readByteAt? bs off1 with
-    | none => rw [hb] at h; cases h
-    | some b =>
-      rw [hb] at h
-      rw [scanLegacyPrefixes_append hsc hb, readByteAt?_append_of_some hb]
-      dsimp only at h ⊢
-      let hasLR := envP.get "OSZ" != 0 || envP.get "REP" != 0 || envP.get "LOCK" != 0
-      cases hc5 : (b == (0xC5 : UInt8) && mode == .long64 && !hasLR) with
-      | true =>
-        simp only [hasLR] at hc5
-        simp only [hc5, ↓reduceIte] at h ⊢
-        cases hp1 : readByteAt? bs (off1 + 1) with
-        | none => rw [hp1] at h; cases h
-        | some p1 =>
-          rw [hp1] at h; rw [readByteAt?_append_of_some hp1]; exact h
-      | false =>
-        simp only [hasLR] at hc5
-        simp only [hc5, Bool.false_eq_true, ↓reduceIte] at h ⊢
-        cases hc4 : (b == (0xC4 : UInt8) && mode == .long64 && !hasLR) with
-        | true =>
-          simp only [hasLR] at hc4
-          simp only [hc4, ↓reduceIte] at h ⊢
-          cases hp1 : readByteAt? bs (off1 + 1) with
-          | none => rw [hp1] at h; cases h
-          | some p1 =>
-            cases hp2 : readByteAt? bs (off1 + 2) with
-            | none => rw [hp1, hp2] at h; cases h
-            | some p2 =>
-              rw [hp1, hp2] at h
-              rw [readByteAt?_append_of_some hp1, readByteAt?_append_of_some hp2]
-              exact h
-        | false =>
-          simp only [hasLR] at hc4
-          simp only [hc4, Bool.false_eq_true, ↓reduceIte] at h ⊢
-          cases h62 : (b == (0x62 : UInt8) && mode == .long64 && !hasLR) with
-          | true =>
-            simp only [hasLR] at h62
-            simp only [h62, ↓reduceIte] at h ⊢
-            cases hp1 : readByteAt? bs (off1 + 1) with
-            | none => rw [hp1] at h; cases h
-            | some p1 =>
-              cases hp2 : readByteAt? bs (off1 + 2) with
-              | none => rw [hp1, hp2] at h; cases h
-              | some p2 =>
-                cases hp3 : readByteAt? bs (off1 + 3) with
-                | none => rw [hp1, hp2, hp3] at h; cases h
-                | some p3 =>
-                  rw [hp1, hp2, hp3] at h
-                  rw [readByteAt?_append_of_some hp1, readByteAt?_append_of_some hp2,
-                      readByteAt?_append_of_some hp3]
-                  exact h
-          | false =>
-            simp only [hasLR] at h62
-            simp only [h62, Bool.false_eq_true, ↓reduceIte] at h ⊢
-            cases hrex : (mode == XedMode.long64 && (0x40 : UInt8) ≤ b && b ≤ (0x4F : UInt8)) with
-            | true =>
-              simp only [hrex, ↓reduceIte] at h ⊢
-              cases hmp : peekLegacyMap bs (off1 + 1) with
-              | none => rw [hmp] at h; cases h
-              | some mp' =>
-                rw [hmp] at h
-                rw [peekLegacyMap_append_of_some hmp]
-                exact h
-            | false =>
-              simp only [hrex, Bool.false_eq_true, ↓reduceIte] at h ⊢
-              cases hmp : peekLegacyMap bs off1 with
-              | none => rw [hmp] at h; cases h
-              | some mp' =>
-                rw [hmp] at h
-                rw [peekLegacyMap_append_of_some hmp]
-                exact h
+  unfold evalSpinePrefix at h ⊢; grind
 
 -- ============================================================================
 -- 3. Pattern Token & Nonterminal Evaluation (`matchFormAt`)
@@ -698,207 +555,29 @@ public inductive PatternNtAction where
       if 1 ≤ len && len ≤ 15 && len ≤ bytes.size then some (env₂, len) else none
     | none => none
 
-private theorem evalModrmTail_append_of_some {bs tail : ByteArray} {off off' : Nat}
-    {env env' : FieldEnv} (h : evalModrmTail bs off env = some (env', off')) :
-    evalModrmTail (bs ++ tail) off env = some (env', off') := by
-  unfold evalModrmTail at h ⊢
-  dsimp only at h ⊢
-  cases hmod3 : (env.get "MOD" == 3) with
-  | true => simp only [hmod3, ↓reduceIte] at h ⊢; exact h
-  | false =>
-    simp only [hmod3, Bool.false_eq_true, ↓reduceIte] at h ⊢
-    cases heasz1 : (env.get "EASZ" == 1) with
-    | true =>
-      simp only [heasz1, ↓reduceIte] at h ⊢
-      cases hm0r6 : (env.get "MOD" == 0 && env.get "RM" == 6) with
-      | true =>
-        simp only [hm0r6, ↓reduceIte] at h ⊢
-        cases hr : readUIntLE? bs off 2 with
-        | none => rw [hr] at h; cases h
-        | some d => rw [hr] at h; rw [readUIntLE?_append_of_some hr]; exact h
-      | false =>
-        simp only [hm0r6, Bool.false_eq_true, ↓reduceIte] at h ⊢
-        cases hm1 : (env.get "MOD" == 1) with
-        | true =>
-          simp only [hm1, ↓reduceIte] at h ⊢
-          cases hr : readUIntLE? bs off 1 with
-          | none => rw [hr] at h; cases h
-          | some d => rw [hr] at h; rw [readUIntLE?_append_of_some hr]; exact h
-        | false =>
-          simp only [hm1, Bool.false_eq_true, ↓reduceIte] at h ⊢
-          cases hm2 : (env.get "MOD" == 2) with
-          | true =>
-            simp only [hm2, ↓reduceIte] at h ⊢
-            cases hr : readUIntLE? bs off 2 with
-            | none => rw [hr] at h; cases h
-            | some d => rw [hr] at h; rw [readUIntLE?_append_of_some hr]; exact h
-          | false => simp only [hm2, Bool.false_eq_true, ↓reduceIte] at h ⊢; exact h
-    | false =>
-      simp only [heasz1, Bool.false_eq_true, ↓reduceIte] at h ⊢
-      have finishDisp : ∀ (env1 : FieldEnv) (off1 : Nat) (needDisp32 : Bool),
-          (if env.get "MOD" == 1 then
-            match readUIntLE? bs off1 1 with
-            | some d => some ((env1.set "DISP" d).set "DISP_WIDTH" 8, off1 + 1)
-            | none => none
-          else if env.get "MOD" == 2 || needDisp32 then
-            match readUIntLE? bs off1 4 with
-            | some d => some ((env1.set "DISP" d).set "DISP_WIDTH" 32, off1 + 4)
-            | none => none
-          else some (env1, off1)) = some (env', off') →
-          (if env.get "MOD" == 1 then
-            match readUIntLE? (bs ++ tail) off1 1 with
-            | some d => some ((env1.set "DISP" d).set "DISP_WIDTH" 8, off1 + 1)
-            | none => none
-          else if env.get "MOD" == 2 || needDisp32 then
-            match readUIntLE? (bs ++ tail) off1 4 with
-            | some d => some ((env1.set "DISP" d).set "DISP_WIDTH" 32, off1 + 4)
-            | none => none
-          else some (env1, off1)) = some (env', off') := by
-        intro env1 off1 needDisp32 hd
-        cases hm1 : (env.get "MOD" == 1) with
-        | true =>
-          simp only [hm1, ↓reduceIte] at hd ⊢
-          cases hr : readUIntLE? bs off1 1 with
-          | none => rw [hr] at hd; cases hd
-          | some d => rw [hr] at hd; rw [readUIntLE?_append_of_some hr]; exact hd
-        | false =>
-          simp only [hm1, Bool.false_eq_true, ↓reduceIte] at hd ⊢
-          cases hm2 : (env.get "MOD" == 2 || needDisp32) with
-          | true =>
-            simp only [hm2, ↓reduceIte] at hd ⊢
-            cases hr : readUIntLE? bs off1 4 with
-            | none => rw [hr] at hd; cases hd
-            | some d => rw [hr] at hd; rw [readUIntLE?_append_of_some hr]; exact hd
-          | false => simp only [hm2, Bool.false_eq_true, ↓reduceIte] at hd ⊢; exact hd
-      cases hrm4 : (env.get "RM" == 4) with
-      | true =>
-        simp only [hrm4, ↓reduceIte] at h ⊢
-        cases hb : readByteAt? bs off with
-        | none => rw [hb] at h; cases h
-        | some sib =>
-          rw [hb] at h; rw [readByteAt?_append_of_some hb]
-          dsimp only at h ⊢
-          exact finishDisp _ _ _ h
-      | false =>
-        simp only [hrm4, Bool.false_eq_true, ↓reduceIte] at h ⊢
-        exact finishDisp _ _ _ h
+@[local grind =] private theorem evalModrmTail_append_eq {bs tail : ByteArray} {off : Nat}
+    {env : FieldEnv} (h : (evalModrmTail bs off env).isSome) :
+    evalModrmTail (bs ++ tail) off env = evalModrmTail bs off env := by
+  unfold evalModrmTail at h ⊢; grind
 
-private theorem evalPatternNt_append_of_some {bs tail : ByteArray} {off off' : Nat}
-    {env env' : FieldEnv} {nm : String}
-    (h : evalPatternNt bs off env nm = some (env', off')) :
-    evalPatternNt (bs ++ tail) off env nm = some (env', off') := by
-  unfold evalPatternNt at h ⊢
-  cases hc : classifyPatternNt env nm with
-  | modrm => rw [hc] at h; exact evalModrmTail_append_of_some h
-  | readLE vf wf n wv =>
-    rw [hc] at h
-    dsimp only at h ⊢
-    cases hr : readUIntLE? bs off n with
-    | none => rw [hr] at h; cases h
-    | some v => rw [hr] at h; rw [readUIntLE?_append_of_some hr]; exact h
-  | setEnv f => rw [hc] at h; exact h
-  | noop => rw [hc] at h; exact h
-  | unknown => rw [hc] at h; cases h
+@[local grind =] private theorem evalPatternNt_append_eq {bs tail : ByteArray} {off : Nat}
+    {env : FieldEnv} {nm : String} (h : (evalPatternNt bs off env nm).isSome) :
+    evalPatternNt (bs ++ tail) off env nm = evalPatternNt bs off env nm := by
+  unfold evalPatternNt at h ⊢; grind
 
-private theorem matchPatToks_append_of_some {bs tail : ByteArray}
-    (pat : List PatTok) {env env' : FieldEnv} {off off' : Nat} {bitBuf : List Bool}
-    (h : matchPatToks bs pat env off bitBuf = some (env', off')) :
-    matchPatToks (bs ++ tail) pat env off bitBuf = some (env', off') := by
+@[local grind =] private theorem matchPatToks_append_eq {bs tail : ByteArray}
+    (pat : List PatTok) {env : FieldEnv} {off : Nat} {bitBuf : List Bool}
+    (h : (matchPatToks bs pat env off bitBuf).isSome) :
+    matchPatToks (bs ++ tail) pat env off bitBuf = matchPatToks bs pat env off bitBuf := by
   induction pat generalizing env off bitBuf with
-  | nil => exact h
-  | cons tok rest ih =>
-    unfold matchPatToks at h ⊢
-    cases tok with
-    | bits cbs =>
-      dsimp only at h ⊢
-      cases ht : takeBits bs off bitBuf cbs.length with
-      | none => rw [ht] at h; cases h
-      | some res =>
-        rw [ht] at h
-        rw [takeBits_append_of_some ht]
-        dsimp only at h ⊢
-        rcases res with ⟨bits, off1, buf1⟩
-        cases hm : matchBitVals cbs bits with
-        | none => rw [hm] at h; cases h
-        | some _ => rw [hm] at h; exact ih h
-    | capture fld cbs =>
-      dsimp only at h ⊢
-      cases ht : takeBits bs off bitBuf cbs.length with
-      | none => rw [ht] at h; cases h
-      | some res =>
-        rw [ht] at h
-        rw [takeBits_append_of_some ht]
-        dsimp only at h ⊢
-        rcases res with ⟨bits, off1, buf1⟩
-        cases hm : matchBitVals cbs bits with
-        | none => rw [hm] at h; cases h
-        | some _ => rw [hm] at h; exact ih h
-    | captureEq fld cbs op gv =>
-      dsimp only at h ⊢
-      cases ht : takeBits bs off bitBuf cbs.length with
-      | none => rw [ht] at h; cases h
-      | some res =>
-        rw [ht] at h
-        rw [takeBits_append_of_some ht]
-        dsimp only at h ⊢
-        rcases res with ⟨bits, off1, buf1⟩
-        cases hm : matchBitVals cbs bits with
-        | none => rw [hm] at h; cases h
-        | some v =>
-          rw [hm] at h
-          dsimp only at h ⊢
-          cases hg : evalGuard (env.set fld v) fld op gv with
-          | true => simp only [hg, ↓reduceIte] at h ⊢; exact ih h
-          | false => simp only [hg, Bool.false_eq_true, ↓reduceIte] at h; cases h
-    | guard fld op gv =>
-      dsimp only at h ⊢
-      cases hg : evalGuard env fld op gv with
-      | true => simp only [hg, ↓reduceIte] at h ⊢; exact ih h
-      | false => simp only [hg, Bool.false_eq_true, ↓reduceIte] at h; cases h
-    | ntCall nm arg =>
-      dsimp only at h ⊢
-      cases hbuf : (!bitBuf.isEmpty) with
-      | true => simp only [hbuf, ↓reduceIte] at h; cases h
-      | false =>
-        simp only [hbuf, Bool.false_eq_true, ↓reduceIte] at h ⊢
-        cases hn : evalPatternNt bs off env nm with
-        | none => rw [hn] at h; cases h
-        | some res =>
-          rw [hn] at h
-          rw [evalPatternNt_append_of_some hn]
-          dsimp only at h ⊢
-          exact ih h
-    | range _ _ _ => cases h
-    | «macro» _ => cases h
-    | otherwise => cases h
-    | reset => cases h
-    | encDelete => cases h
+  | nil => rfl
+  | cons tok rest ih => unfold matchPatToks at h ⊢; cases tok <;> grind
 
 public theorem matchFormAt_append_of_some {form : LoweredForm} {sp : XedSpace} {mp off₀ len : Nat}
     {env₁ env₂ : FieldEnv} {bs tail : ByteArray}
     (h : matchFormAt form sp mp env₁ bs off₀ = some (env₂, len)) :
     matchFormAt form sp mp env₁ (bs ++ tail) off₀ = some (env₂, len) := by
-  unfold matchFormAt at h ⊢
-  cases hsp : (form.space != sp || form.mapNo != mp) with
-  | true => simp only [hsp, ↓reduceIte] at h; cases h
-  | false =>
-    simp only [hsp, Bool.false_eq_true, ↓reduceIte] at h ⊢
-    cases hm : matchPatToks bs form.pattern env₁ off₀ [] with
-    | none => rw [hm] at h; cases h
-    | some res =>
-      rw [hm] at h
-      rw [matchPatToks_append_of_some form.pattern hm]
-      dsimp only at h ⊢
-      rcases res with ⟨e, l⟩
-      cases hcond : (1 ≤ l && l ≤ 15 && l ≤ bs.size) with
-      | true =>
-        simp only [hcond, ↓reduceIte] at h
-        simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond
-        have hlen : l ≤ (bs ++ tail).size := by rw [ByteArray.size_append]; omega
-        have hcond' : (1 ≤ l && l ≤ 15 && l ≤ (bs ++ tail).size) = true := by
-          simp only [Bool.and_eq_true, decide_eq_true_eq]; exact ⟨hcond.1, hlen⟩
-        simp only [hcond', ↓reduceIte]; exact h
-      | false => simp only [hcond, Bool.false_eq_true, ↓reduceIte] at h; cases h
+  unfold matchFormAt at h ⊢; grind
 
 -- ============================================================================
 -- 4. Operand Evaluation (`evalFormOperands`)

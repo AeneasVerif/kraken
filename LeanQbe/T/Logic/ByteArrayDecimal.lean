@@ -75,6 +75,19 @@ theorem fromUTF8!_toUTF8 (s : String) : String.fromUTF8! s.toUTF8 = s := by
 theorem toUTF8_data_length (s : String) : s.toUTF8.data.toList.length = s.utf8ByteSize := by
   rw [String.toUTF8_eq_toByteArray, Array.length_toList]; rfl
 
+attribute [scoped grind hom]
+  ByteArray.size_empty ByteArray.size_extract ByteArray.size_push
+  ByteArray.size_data Array.size_eq_length_toList _root_.List.size_toByteArray
+
+attribute [scoped grind =]
+  ByteArray.size_empty ByteArray.size_extract ByteArray.size_push
+  ByteArray.size_data Array.size_eq_length_toList
+  ByteArray.extract_zero_size ByteArray.extract_append_eq_left
+  ByteArray.extract_append_eq_right ByteArray.extract_append_size_add
+  ByteArray.extract_extract ByteArray.toList_data_append ByteArray.data_append
+  ByteArray.getElem_append_left ByteArray.getElem_append_right ByteArray.getElem_extract
+  _root_.List.size_toByteArray _root_.List.getElem_toByteArray
+
 /-! ## 2. String Byte-Copy Loop Equivalence -/
 
 theorem emitStrLoop_eq_of_steps

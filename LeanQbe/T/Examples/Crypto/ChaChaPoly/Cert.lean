@@ -275,7 +275,7 @@ public theorem chacha20Xor_callSpec (msgLen : Nat) :
   (aeadSealAbi ptLen).guardDom fun ins =>
     decide ((ins.toList.map List.length).sum +
       (aeadSealAbi ptLen).scratch.toList.sum ≤ maxNativeArenaBytes ∧
-      ins[0]!.length = 44 ∧ ins[2]!.length = ptLen)
+      ins[0]!.length = 44 ∧ ins[2]!.length = ptLen ∧ ptLen ≤ aeadMaxPtLen)
 
 @[expose] public def aeadSealPost (ptLen : Nat) : NativePost :=
   fun ins obs =>
@@ -301,7 +301,8 @@ public theorem aeadSeal_callSpec (ptLen : Nat) :
     have hsum : (ins.toList.map List.length).sum + (ptLen + 88) ≤ maxNativeArenaBytes := by
       simpa [aeadSealAbi, NativeAbi.ofArgs] using hex.1
     have hknEq : ins[0]!.length = 44 := hex.2.1
-    have hptEq : ins[2]!.length = ptLen := hex.2.2
+    have hptEq : ins[2]!.length = ptLen := hex.2.2.1
+    have hptMax : ptLen ≤ aeadMaxPtLen := hex.2.2.2
     have hwfAbi := NativeAbi.wellFormed_of_guardDom hdom
     have hins3 : 3 ≤ ins.size := by
       simp [NativeAbi.wellFormed, aeadSealAbi, NativeAbi.ofArgs] at hwfAbi; omega
@@ -337,9 +338,9 @@ public theorem aeadSeal_callSpec (ptLen : Nat) :
         simp only [chaChaPolyUnit, nativeArgs, evalNativeArg, aeadSealAbi, NativeAbi.ofArgs,
           List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
         refine aeadSeal_wp _ m _ _
-          ⟨ws0, b0, b1, b2, arenaMem inRest,
-            by simp [hws0, hb2Len], hb0Len, haadLt, hpt88Le, rfl, rfl, hm',
-            fun m' hmOut => ?_⟩
+          (Or.inr ⟨ws0, b0, b1, b2, arenaMem inRest,
+            by simp [hws0, hb2Len], hb0Len, haadLt, by rwa [hb2Len], hpt88Le, rfl, rfl, hm',
+            fun m' hmOut => ?_⟩)
         let outCtTag := aeadSealCombined (b0.take 32) (b0.drop 32) b1 b2
         have houtL : outCtTag.length = ptLen + 16 := by
           dsimp [outCtTag]; rw [aeadSealCombined_length, hb2Len]
@@ -373,7 +374,7 @@ public theorem aeadSeal_callSpec (ptLen : Nat) :
   (aeadOpenAbi ctLen).guardDom fun ins =>
     decide ((ins.toList.map List.length).sum +
       (aeadOpenAbi ctLen).scratch.toList.sum ≤ maxNativeArenaBytes ∧
-      ins[0]!.length = 44 ∧ ins[2]!.length = ctLen + 16)
+      ins[0]!.length = 44 ∧ ins[2]!.length = ctLen + 16 ∧ ctLen ≤ aeadMaxPtLen)
 
 @[expose] public def aeadOpenPost (ctLen : Nat) : NativePost :=
   fun ins obs =>
@@ -401,7 +402,8 @@ public theorem aeadOpen_callSpec (ctLen : Nat) :
     have hsum : (ins.toList.map List.length).sum + (ctLen + 88) ≤ maxNativeArenaBytes := by
       simpa [aeadOpenAbi, NativeAbi.ofArgs] using hex.1
     have hknEq : ins[0]!.length = 44 := hex.2.1
-    have hctTagEq : ins[2]!.length = ctLen + 16 := hex.2.2
+    have hctTagEq : ins[2]!.length = ctLen + 16 := hex.2.2.1
+    have hctMax : ctLen ≤ aeadMaxPtLen := hex.2.2.2
     have hwfAbi := NativeAbi.wellFormed_of_guardDom hdom
     have hins3 : 3 ≤ ins.size := by
       simp [NativeAbi.wellFormed, aeadOpenAbi, NativeAbi.ofArgs] at hwfAbi; omega
@@ -437,9 +439,9 @@ public theorem aeadOpen_callSpec (ctLen : Nat) :
         simp only [chaChaPolyUnit, nativeArgs, evalNativeArg, aeadOpenAbi, NativeAbi.ofArgs,
           List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
         refine aeadOpen_wp _ m _ _
-          ⟨ws0, b0, b1, b2, ctLen, arenaMem inRest,
-            hb2Len, by simp [hws0], hb0Len, haadLt, hct88Le, rfl, rfl, hm',
-            fun m' hmOut => ?_⟩
+          (Or.inr ⟨ws0, b0, b1, b2, ctLen, arenaMem inRest,
+            hb2Len, by simp [hws0], hb0Len, haadLt, hctMax, hct88Le, rfl, rfl, hm',
+            fun m' hmOut => ?_⟩)
         let res := aeadOpenCT (b0.take 32) (b0.drop 32) b1 (b2.take ctLen) (b2.drop ctLen)
         have hptOutL : res.2.length = ctLen := by
           have h1 := (aeadOpenCT_spec (b0.take 32) (b0.drop 32) b1 (b2.take ctLen)
@@ -536,6 +538,8 @@ public theorem realization_aead_roundtrip
     (hrunOpen : R₂.image.Returns sem₂ "aead_chacha20_poly1305_open"
       (aeadOpenAbi pt.length) #[kn44, aad, obsSeal.outs[0]!] obsOpen) :
     obsSeal.rc = 1#64 ∧ obsOpen.rc = 1#64 ∧ obsOpen.outs[0]! = pt := by
+  have hex := of_decide_eq_true (NativeAbi.extra_of_guardDom hdomOpen)
+  have hctMax : pt.length ≤ aeadMaxPtLen := hex.2.2.2
   have hretS := R₁.returns (P := aeadSealProc pt.length) hExp₁ hdomSeal hrunSeal
   have hpostS := NativeProc.post_of_returns hretS
   have hretO := R₂.returns (P := aeadOpenProc pt.length) hExp₂ hdomOpen hrunOpen
@@ -561,6 +565,7 @@ public theorem realization_aead_roundtrip
   have hctEq : ctEq16 tag tag = true := (ctEq16_iff_eq htagL htagL).mpr rfl
   have hopenVal : aeadOpenCT (kn44.take 32) (kn44.drop 32) aad ct tag = (true, pt) := by
     unfold aeadOpenCT
+    rw [decide_eq_true (by rwa [hctL])]
     dsimp only
     rw [hctEq]
     simp [ct, chacha20_xor_involutive]
@@ -582,7 +587,8 @@ public theorem realization_aead_tamper_reject
       (aeadOpenAbi ctLen) #[kn44, aad, ctTag] obsOpen) :
     obsOpen.rc = 0#64 ∧ obsOpen.outs[0]! = List.replicate ctLen 0 := by
   have hex := of_decide_eq_true (NativeAbi.extra_of_guardDom hdomOpen)
-  have hctTagL : ctTag.length = ctLen + 16 := hex.2.2
+  have hctTagL : ctTag.length = ctLen + 16 := hex.2.2.1
+  have hctMax : ctLen ≤ aeadMaxPtLen := hex.2.2.2
   have hretO := R.returns (P := aeadOpenProc ctLen) hExp hdomOpen hrunOpen
   have hpostO := NativeProc.post_of_returns hretO
   dsimp only [aeadOpenProc, aeadOpenPost] at hpostO
@@ -603,6 +609,7 @@ public theorem realization_aead_tamper_reject
   have hopenFalse : aeadOpenCT (kn44.take 32) (kn44.drop 32) aad
       (ctTag.take ctLen) (ctTag.drop ctLen) = (false, List.replicate ctLen 0) := by
     unfold aeadOpenCT
+    rw [decide_eq_true (by rw [htkL]; exact hctMax)]
     dsimp only
     rw [hfalse, htkL]
     rfl
@@ -612,22 +619,52 @@ public theorem realization_aead_tamper_reject
 /-! ## 8. Kernel Axiom Audit (`<= std3`) -/
 
 #assert_std3 rfc8439_sec2_5_2_poly1305_vector
+#assert_std3 no_counter_wrap
+#assert_std3 aead_pos_counter_no_wrap
+#assert_std3 aead_seal_reject_overflow
+#assert_std3 aead_open_reject_overflow
 #assert_std3 rfc8439_sec2_8_2_aead_seal_vector
 #assert_std3 rfc8439_sec2_8_2_aead_open_vector
 #assert_std3 rfc8439_sec2_8_2_tamper_tag_reject
 #assert_std3 aead_open_seal_roundtrip
 #assert_std3 aead_open_tamper_reject
 #assert_std3 chaChaPolyMod_ok
+#assert_std3 chaChaPolyMod_ct_ok
 #assert_std3 chaChaPoly_all_doitSafe
+#assert_std3 ctEq16_ct_sound
 #assert_std3 ctEq16_isCT
 #assert_std3 ctEq16_noninterference
 #assert_std3 ctEq16_functional_and_ct
+#assert_std3 memzeroBytes_ct_sound
+#assert_std3 memzeroBytes_isCT
+#assert_std3 poly1305Blocks_ct_sound
+#assert_std3 poly1305Blocks_isCT
+#assert_std3 poly1305StepBlock_ct_sound
 #assert_std3 poly1305StepBlock_isCT
+#assert_std3 poly1305HornerTail_ct_sound
+#assert_std3 poly1305HornerTail_isCT
+#assert_std3 poly1305Finish_ct_sound
 #assert_std3 poly1305Finish_isCT
+#assert_std3 poly1305FeedPadded_ct_sound
+#assert_std3 poly1305FeedPadded_isCT
+#assert_std3 poly1305AeadMac_ct_sound
+#assert_std3 poly1305AeadMac_isCT
+#assert_std3 chachaQrMem_ct_sound
 #assert_std3 chachaQrMem_isCT
+#assert_std3 chacha20Block_ct_sound
+#assert_std3 chacha20Block_isCT
+#assert_std3 chacha20XorCore_ct_sound
+#assert_std3 chacha20XorCore_isCT
+#assert_std3 ctMaskBytes_ct_sound
 #assert_std3 ctMaskBytes_isCT
+#assert_std3 poly1305Mac_ct_sound
+#assert_std3 poly1305Mac_isCT
+#assert_std3 chacha20Xor_ct_sound
+#assert_std3 chacha20Xor_isCT
+#assert_std3 aeadSeal_ct_sound
 #assert_std3 aeadSeal_isCT
 #assert_std3 aeadSeal_noninterference
+#assert_std3 aeadOpen_ct_sound
 #assert_std3 aeadOpen_isCT
 #assert_std3 aeadOpen_noninterference
 #assert_std3 aeadOpen_functional_and_ct

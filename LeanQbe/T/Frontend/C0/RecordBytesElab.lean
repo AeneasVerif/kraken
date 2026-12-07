@@ -1678,6 +1678,10 @@ private meta def emitStructRecordBytes (spec : StructSpec)
     elabRecordCmd s!"noncomputable instance : Inhabited {sQ} := ⟨{sQ}.fromBytes []⟩"
   emitBitfieldAndOverlayCmds spec exposePfx grindSimpAttr
   let grindAttr := if isPub then "grind hom" else "local grind hom"
+  let grindInjAttr := if isPub then "@[grind inj] " else "@[local grind inj] "
+  elabRecordCmd <|
+    s!"{grindInjAttr}theorem {sQ}.toBytes_injective : Function.Injective {sQ}.toBytes :=\n" ++
+    s!"  fun _ _ h => {sQ}.toBytes_inj h"
   elabRecordCmd s!"attribute [{grindAttr}] {sQ}.toBytes_length"
   if isSingle then
     elabRecordCmd s!"attribute [{grindAttr}] {sQ}.toBytes_eq"

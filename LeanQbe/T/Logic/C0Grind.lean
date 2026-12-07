@@ -11,12 +11,14 @@ Standalone leaf proof-automation kit unlocking Lean 4 `nightly-2026-11-08`'s bui
 (`hom := true`, `Init.Grind.Homo.*`, `List` `@[grind =]`) inside C0 weakest-precondition proofs
 without exposing `grind`'s `initCore` to large `Mem 64` separation-logic chains or C0 AST terms:
 
-1. **Curated `List.getD` & `[grind hom]` bridges**:
-   * Plain `List.getD` convenience lemmas (`list_getD_set`, `list_getD_set_eq`, `list_getD_set_ne`,
-     `list_getD_eq_getElem`, `list_getD_of_length_le`); core `Init`'s `List.getD_eq_getElem?_getD`,
-     `List.getElem?_set`, and `List.length_set` already close 3–8-set chains with 0 extra insts.
-   * Missing `[grind hom]` rules `BitVec.ult_eq_decide` and `BitVec.ule_eq_decide` (complementing
-     `Init.Grind.Homo.BitVec`'s `slt_eq_decide` / `sle_eq_decide`).
+1. **Curated `List.getD`, `List.getElem?`, & `[grind hom]` / `[grind hom_pred]` bridges**:
+   * `List.getD` and `List.getElem?` read-over-write rules (`list_getD_set_eq`, `list_getD_set_ne`,
+     `list_getD_eq_getElem`, `list_getD_of_length_le`, `List.getElem?_set_self`,
+     `List.getElem?_set_ne`, `List.getElem?_eq_getElem`, `Option.getD_some`, `Option.getD_none`)
+     registered under `[scoped grind =]`.
+   * Missing `[grind hom]` rules (`BitVec.ult_eq_decide`, `BitVec.ule_eq_decide`,
+     `BitVec.toNat_not`, `BitVec.zeroExtend_eq_setWidth`, `UInt*.toBitVec_ofBitVec`,
+     `USize.toBitVec_ofBitVec`) and `[scoped grind hom_pred]` `usize_toBitVec_size_bounds`.
 2. **`c0_grind` tactic** (`c0_grind`, `c0_grind [extra, ...]`, optional `grind` config flags):
    Prunes spatial `Mem 64` / `⋆` / `array` / `array64` / `bytes` / `region` / `cell` / `SepTree` /
    `SlabChain` hypotheses, `wp` / `Env` / `Expr` / C0 program terms, and unreferenced FVars while
@@ -60,16 +62,24 @@ attribute [scoped grind =]
   Nat.and_two_pow_sub_one_eq_mod
   LeanQbe.T.bv_toNat_and_two_pow_sub_one
   BitVec.toNat_ofNat BitVec.toNat_setWidth BitVec.truncate_eq_setWidth BitVec.setWidth_setWidth
+  BitVec.setWidth_setWidth_of_le BitVec.setWidth_add LeanQbe.T.BvHom.setWidth_sub_of_le
+  BitVec.setWidth_neg_of_le BitVec.setWidth_not
+  list_getD_eq_getElem list_getD_of_length_le list_getD_set_eq list_getD_set_ne
+  List.getElem?_set_self List.getElem?_set_ne Option.getD_some Option.getD_none
+  List.getElem?_eq_getElem
 
 attribute [scoped grind hom]
-  UInt8.toBitVec_add UInt8.toBitVec_sub UInt8.toBitVec_mul
-  UInt8.toBitVec_and UInt8.toBitVec_or UInt8.toBitVec_xor
-  UInt16.toBitVec_add UInt16.toBitVec_sub UInt16.toBitVec_mul
-  UInt16.toBitVec_and UInt16.toBitVec_or UInt16.toBitVec_xor
-  UInt32.toBitVec_add UInt32.toBitVec_sub UInt32.toBitVec_mul
-  UInt32.toBitVec_and UInt32.toBitVec_or UInt32.toBitVec_xor
-  UInt64.toBitVec_add UInt64.toBitVec_sub UInt64.toBitVec_mul
-  UInt64.toBitVec_and UInt64.toBitVec_or UInt64.toBitVec_xor
+  BitVec.toNat_not BitVec.zeroExtend_eq_setWidth BitVec.truncate_eq_setWidth
+  BitVec.extractLsb'_toNat LeanQbe.T.BvHom.extractLsb'_zero_eq_setWidth
+  BitVec.toNat_allOnes BitVec.toInt_ofInt BitVec.ofInt_toInt BitVec.setWidth_zero
+  Int64.toBitVec_ofBitVec
+  UInt8.toBitVec_ofBitVec UInt16.toBitVec_ofBitVec
+  UInt32.toBitVec_ofBitVec UInt64.toBitVec_ofBitVec
+  UInt8.ofBitVec_toBitVec UInt16.ofBitVec_toBitVec
+  UInt32.ofBitVec_toBitVec UInt64.ofBitVec_toBitVec
+  USize.toBitVec_ofBitVec
+
+attribute [scoped grind hom_pred] LeanQbe.T.BvHom.usize_toBitVec_size_bounds
 
 /-! ## 2. Pure-Kernel `getLsbD` Helpers for `c0_bv_bit_grind` -/
 

@@ -692,9 +692,10 @@ public theorem store_region_bits {base : BitVec 64} {len off : Nat} {t : Ty} (v 
 
 @[expose] public def aeadSealEnvSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (out_ws, kn44, aad, aad_len, pt, pt_len, ()) m Q _ =>
+    (aeadMaxPtLen < pt_len.toNat ∧ Q (0#64, ()) m) ∨
     ∃ (ws0 knBs aadBs ptBs : List UInt8) (R : Mem 64 → Prop),
       ws0.length = ptBs.length + 88 ∧ knBs.length = 44 ∧
-      aadBs.length < 2 ^ 64 ∧ ptBs.length + 88 ≤ 2 ^ 64 ∧
+      aadBs.length < 2 ^ 64 ∧ ptBs.length ≤ aeadMaxPtLen ∧ ptBs.length + 88 ≤ 2 ^ 64 ∧
       aad_len = BitVec.ofNat 64 aadBs.length ∧ pt_len = BitVec.ofNat 64 ptBs.length ∧
       (Eq (ws0.At out_ws) ⋆ Eq (knBs.At kn44) ⋆ Eq (aadBs.At aad) ⋆ Eq (ptBs.At pt) ⋆ R) m ∧
       ∀ m',
@@ -705,9 +706,10 @@ public theorem store_region_bits {base : BitVec 64} {len off : Nat} {t : Ty} (v 
 
 @[expose] public def aeadOpenEnvSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (out_ws, kn44, aad, aad_len, ct_tag, ct_tag_len, ()) m Q _ =>
+    ((ct_tag_len.toNat < 16 ∨ 16 + aeadMaxPtLen < ct_tag_len.toNat) ∧ Q (0#64, ()) m) ∨
     ∃ (ws0 knBs aadBs ctTagBs : List UInt8) (ctLen : Nat) (R : Mem 64 → Prop),
       ctTagBs.length = ctLen + 16 ∧ ws0.length = ctLen + 88 ∧ knBs.length = 44 ∧
-      aadBs.length < 2 ^ 64 ∧ ctLen + 88 ≤ 2 ^ 64 ∧
+      aadBs.length < 2 ^ 64 ∧ ctLen ≤ aeadMaxPtLen ∧ ctLen + 88 ≤ 2 ^ 64 ∧
       aad_len = BitVec.ofNat 64 aadBs.length ∧ ct_tag_len = BitVec.ofNat 64 ctTagBs.length ∧
       (Eq (ws0.At out_ws) ⋆ Eq (knBs.At kn44) ⋆ Eq (aadBs.At aad) ⋆
         Eq (ctTagBs.At ct_tag) ⋆ R) m ∧

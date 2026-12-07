@@ -116,11 +116,17 @@ public theorem noLitAddr_of_build (globals : List String) (code : _root_.Program
       noLitAddrProg_arm64PoolTailDirs]
     rfl
 
-/-- Pool tail directives contain only `.byteArray` entries, so `noLitAddrProg` holds in `O(1)`. -/
+/-- Pool tail directives contain only 4/8-byte `.byteArray` entries, so `noLitAddrProg` holds in
+`O(1)`. -/
 public theorem noLitAddrProg_poolTail (d : ImageCheck.ImageLit) :
     noLitAddrProg d.poolTail = true := by
   unfold ImageCheck.ImageLit.poolTail noLitAddrProg
-  cases d.needPad <;> simp
+  rw [List.all_append, Bool.and_eq_true]
+  refine ⟨by cases d.needPad <;> rfl, ?_⟩
+  rw [List.all_eq_true]
+  intro x hx
+  obtain ⟨v, _, rfl⟩ := List.mem_map.mp hx
+  simp [noLitAddrDir, u64ToLEBytes_size v]
 
 /-- `noLitAddrProg` on an `ImageCheck.imageHostOf` family reduces to `dirs` in `O(1)`. -/
 public theorem noLitAddrProg_imageHostOf {dirs : _root_.Program} {d : ImageCheck.ImageLit}
@@ -218,35 +224,35 @@ public theorem spec_of_linkedCert (U : QbeUnit) {nX maxBound : Nat}
     U cert hmax img exports himg hostOf hhost
 
 /-- **Host-free AArch64 `Realization` builder** from an all-acyclic `LinkedCertScc`: targets
-`Arm64.Native.byteSem` directly (no `host` in the trusted statement) and requires `abiClean`
-(`x18`/`d8–d15`/raw-data cleanliness) on `cert.code`. -/
+`Arm64.Native.byteSem` directly (where `stepB` enforces `opClean` and 4B PC alignment at every
+fetched instruction, `hnoAddr` enforces `opClean` + 4B data alignment across `(hostOf base).prog`,
+and `realize` additionally requires static `abiClean cert.code = true`). -/
 @[expose] public def realize (U : QbeUnit) {nX maxBound : Nat}
     (cert : LinkedCertScc armTarget armLayout armLegalTarget armLabelClean U.mod [] [] nX
       maxBound [])
     (hacyc : cert.AllAcyc) (hmax : maxBound ≤ maxNativeStack)
     (img : CodeImage) (exports : List Sym) (himg : ImageOk img exports)
     (hostOf : Int64 → _root_.Host) (hhost : HostsImage img cert.code hostOf)
-    (habi : abiClean cert.code = true)
+    (_habi : abiClean cert.code = true)
     (hnoAddr : ∀ base : Int64, base.toUInt64.toNat + img.text.size < 2 ^ 64 →
       noLitAddrProg (hostOf base).prog = true) :
     Realization byteSem U :=
-  let _ := habi
   realize_byteSem (realize_pinned U cert hacyc hmax img exports himg hostOf hhost)
     himg.size_lt hnoAddr
 
 /-- **Host-free AArch64 `Realization` builder** from an acyclic `LinkedCert`: targets
-`Arm64.Native.byteSem` directly (no `host` in the trusted statement) and requires `abiClean`
-(`x18`/`d8–d15`/raw-data cleanliness) on `cert.code`. -/
+`Arm64.Native.byteSem` directly (where `stepB` enforces `opClean` and 4B PC alignment at every
+fetched instruction, `hnoAddr` enforces `opClean` + 4B data alignment across `(hostOf base).prog`,
+and `realizeLinked` additionally requires static `abiClean cert.code = true`). -/
 @[expose] public def realizeLinked (U : QbeUnit) {nX maxBound : Nat}
     (cert : LinkedCert armTarget armLayout armLegalTarget armLabelClean U.mod [] [] nX maxBound)
     (hmax : maxBound ≤ maxNativeStack)
     (img : CodeImage) (exports : List Sym) (himg : ImageOk img exports)
     (hostOf : Int64 → _root_.Host) (hhost : HostsImage img cert.code hostOf)
-    (habi : abiClean cert.code = true)
+    (_habi : abiClean cert.code = true)
     (hnoAddr : ∀ base : Int64, base.toUInt64.toNat + img.text.size < 2 ^ 64 →
       noLitAddrProg (hostOf base).prog = true) :
     Realization byteSem U :=
-  let _ := habi
   realize_byteSem (realizeLinked_pinned U cert hmax img exports himg hostOf hhost)
     himg.size_lt hnoAddr
 

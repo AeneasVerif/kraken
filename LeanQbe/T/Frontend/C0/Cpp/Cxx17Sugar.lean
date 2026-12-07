@@ -465,23 +465,6 @@ private partial def collectConstexprFnsAux (curNs : List String) (decls : List C
 def collectConstexprFns (unit : CppUnit) : ConstexprFnTable :=
   { byName := collectConstexprFnsAux [] unit.decls {} }
 
-private def truncateIntToType (ty : CppType) (v : Int) : Int :=
-  match ty with
-  | .bool => if v != 0 then 1 else 0
-  | .int false bits =>
-    if bits > 0 && bits ≤ 64 then
-      let m : Int := Int.ofNat (2 ^ bits)
-      ((v % m) + m) % m
-    else v
-  | .int true bits =>
-    if bits > 0 && bits ≤ 64 then
-      let m : Int := Int.ofNat (2 ^ bits)
-      let half : Int := Int.ofNat (2 ^ (bits - 1))
-      let u := ((v % m) + m) % m
-      if u ≥ half then u - m else u
-    else v
-  | _ => v
-
 private def lookupConstexprFn? (sym : SymbolTable) (ceFns : ConstexprFnTable)
     (curNs : List String) (usings : ScopeUsings) (fnPath : List String) (isG : Bool) :
     Option ConstexprFnEntry := Id.run do
@@ -536,7 +519,7 @@ mutual
     | .cast ty sub | .staticCast ty sub =>
       let v ← evalConstexprFull sym ceFns curNs usings locals (fuel - 1) sub
       let rty := (resolveTypeInScope sym curNs usings ty).toOption.getD ty
-      pure (truncateIntToType rty.ty v)
+      pure (normalizeIntConstForTy sym rty v)
     | .reinterpretCast _ sub =>
       evalConstexprFull sym ceFns curNs usings locals (fuel - 1) sub
     | .sizeofTy ty =>
@@ -544,6 +527,8 @@ mutual
       let c0ty ← qualTypeToLayoutC0Type sym rty
       let (sz, _) ← typeSizeAlign (buildCppLayoutEnv sym) c0ty
       pure (Int.ofNat sz)
+    | .sizeofExpr sub =>
+      evalCppConstInt sym curNs usings {} (.sizeofExpr sub)
     | .offsetof ty fld =>
       let rty ← resolveTypeInScope sym curNs usings ty
       let c0ty ← qualTypeToLayoutC0Type sym rty
@@ -573,7 +558,7 @@ mutual
     | .binary op a b =>
       let va ← evalConstexprFull sym ceFns curNs usings locals (fuel - 1) a
       let vb ← evalConstexprFull sym ceFns curNs usings locals (fuel - 1) b
-      evalConstBinOp op va vb
+      evalCppConstBinOp op va vb
     | .ternary c t f =>
       let vc ← evalConstexprFull sym ceFns curNs usings locals (fuel - 1) c
       if vc != 0 then evalConstexprFull sym ceFns curNs usings locals (fuel - 1) t
@@ -597,12 +582,12 @@ mutual
             | none => throw s!"too few arguments to constexpr function '{ent.name}'"
         let rty := (resolveTypeInScope sym ent.curNs fnUsings p.ty).toOption.getD p.ty
         if let some pnm := p.name then
-          callLocs := callLocs.insert pnm (truncateIntToType rty.ty rawV)
+          callLocs := callLocs.insert pnm (normalizeIntConstForTy sym rty rawV)
       let (flow, _) ← evalCeStmtList sym ceFns ent.curNs fnUsings callLocs (fuel - 1) ent.body
       match flow with
       | .ret rv =>
         let rRet := (resolveTypeInScope sym ent.curNs fnUsings ent.retTy).toOption.getD ent.retTy
-        pure (truncateIntToType rRet.ty rv)
+        pure (normalizeIntConstForTy sym rRet rv)
       | _ => throw s!"constexpr function '{ent.name}' did not return a value"
     | other =>
       throw s!"expression is not a compile-time constant: {repr other}"
@@ -636,7 +621,7 @@ mutual
     | .decl ty nm (.expr e) =>
       let v ← evalConstexprFull sym ceFns curNs usings locals (fuel - 1) e
       let rty := (resolveTypeInScope sym curNs usings ty).toOption.getD ty
-      pure (.next, locals.insert nm (truncateIntToType rty.ty v))
+      pure (.next, locals.insert nm (normalizeIntConstForTy sym rty v))
     | .decl _ nm .zeroInit =>
       pure (.next, locals.insert nm 0)
     | .autoDecl _ nm e =>
@@ -646,7 +631,7 @@ mutual
       let rv ← evalConstexprFull sym ceFns curNs usings locals (fuel - 1) rhs
       let nv ← match op? with
         | none => pure rv
-        | some bop => evalConstBinOp bop (locals.getD nm 0) rv
+        | some bop => evalCppConstBinOp bop (locals.getD nm 0) rv
       pure (.next, locals.insert nm nv)
     | .incDec (.var nm) isInc =>
       let prev := locals.getD nm 0
@@ -757,26 +742,33 @@ private partial def foldPreMangleDecls (ceFns : ConstexprFnTable) (curNs : List 
     | .constexprDecl cd =>
       match evalConstexprFull dummySym ceFns curNs {} consts 1024 cd.init with
       | .ok v =>
+        let normV := match cd.ty.ty with
+          | .bool | .int _ _ => normalizeIntConstForTy dummySym cd.ty v
+          | _ => v
         let qk := String.intercalate "::" (curNs ++ [cd.name])
-        consts := consts.insert cd.name v |>.insert qk v
-        let litInit : CppExpr :=
-          if cd.ty.ty == .bool || (cd.init matches .boolLit _) then .boolLit (v != 0)
-          else .intLit v .none true
-        out := out ++ [.constexprDecl { cd with init := litInit }]
+        consts := consts.insert cd.name normV |>.insert qk normV
+        let newInit := match cd.ty.ty with
+          | .bool | .int _ _ => mkConstLiteralExpr dummySym cd.ty normV
+          | _ => cd.init
+        out := out ++ [.constexprDecl { cd with init := newInit }]
       | .error _ =>
         out := out ++ [.constexprDecl cd]
     | .enumDecl ed =>
       let mut nextV : Int := 0
       let mut items' : List EnumItem := []
+      let baseQt := ed.baseTy.getD (QualType.plain CppType.i32)
       for it in ed.items do
         match it.val with
         | some ve =>
           match evalConstexprFull dummySym ceFns curNs {} consts 1024 ve with
-          | .ok v =>
+          | .ok vRaw =>
+            let v := match baseQt.ty with
+              | .bool | .int _ _ => normalizeIntConstForTy dummySym baseQt vRaw
+              | _ => vRaw
             nextV := v + 1
             if !ed.isScoped then consts := consts.insert it.name v
             if let some enm := ed.name then consts := consts.insert s!"{enm}::{it.name}" v
-            items' := items' ++ [{ it with val := some (.intLit v .none true) }]
+            items' := items' ++ [{ it with val := some (mkConstLiteralExpr dummySym baseQt v) }]
           | .error _ =>
             items' := items' ++ [it]
         | none =>
@@ -794,12 +786,16 @@ private partial def foldPreMangleDecls (ceFns : ConstexprFnTable) (curNs : List 
         let mut cConsts : List ConstexprDecl := []
         for c in cd.consts do
           match evalConstexprFull dummySym ceFns curNs {} clsLocs 1024 c.init with
-          | .ok v =>
+          | .ok vRaw =>
+            let v := match c.ty.ty with
+              | .bool | .int _ _ => normalizeIntConstForTy dummySym c.ty vRaw
+              | _ => vRaw
             clsLocs := clsLocs.insert c.name v
             consts := consts.insert s!"{cd.name}::{c.name}" v
-            let litInit : CppExpr :=
-              if c.ty.ty == .bool then .boolLit (v != 0) else .intLit v .none true
-            cConsts := cConsts ++ [{ c with init := litInit }]
+            let newInit := match c.ty.ty with
+              | .bool | .int _ _ => mkConstLiteralExpr dummySym c.ty v
+              | _ => c.init
+            cConsts := cConsts ++ [{ c with init := newInit }]
           | .error _ =>
             cConsts := cConsts ++ [c]
         out := out ++ [.classDecl { cd with consts := cConsts }]
@@ -883,19 +879,46 @@ mutual
       pure (.staticAssertStmt (.intLit 1 .none true) msg, constLocs)
     | .decl ty nm (.expr e) =>
       if ty.isConst then
-        if let .ok v := evalConstexprFull sym ceFns curNs usings constLocs 2048 e then
-          let rty := (resolveTypeInScope sym curNs usings ty).toOption.getD ty
-          let tv := truncateIntToType rty.ty v
-          let litE : CppExpr :=
-            if rty.ty == .bool then .boolLit (tv != 0) else .intLit tv .none true
-          return (.decl ty nm (.expr litE), constLocs.insert nm tv)
+        let rty := (resolveTypeInScope sym curNs usings ty).toOption.getD ty
+        let isFoldableTy := match rty.ty with
+          | .bool | .int _ _ | .enumTag _ _ => true
+          | .named [eNm] _ => sym.enums.contains eNm
+          | _ => false
+        if isFoldableTy then
+          if let .ok v := evalConstexprFull sym ceFns curNs usings constLocs 2048 e then
+            let tv := normalizeIntConstForTy sym rty v
+            let litE := mkConstLiteralExpr sym rty tv
+            return (.decl ty nm (.expr litE), constLocs.insert nm tv)
       pure (s, constLocs.erase nm)
     | .autoDecl ty nm e =>
-      if ty.isConst then
+      if ty.isConst && ty.ty == .auto && !(e matches .call _ _ _) then
         if let .ok v := evalConstexprFull sym ceFns curNs usings constLocs 2048 e then
-          let litE : CppExpr :=
-            if e matches .boolLit _ then .boolLit (v != 0) else .intLit v .none true
-          return (.autoDecl ty nm litE, constLocs.insert nm v)
+          let infTy : QualType := match e with
+            | .boolLit _ => QualType.mkConst .bool
+            | .var qn =>
+              match resolveConstInScope sym curNs usings [qn] false with
+              | .ok (some (ct, _)) => ct
+              | _ =>
+                if v >= -(2^31) && v < 2^31 then QualType.mkConst CppType.i32
+                else QualType.mkConst CppType.i64
+            | .qualVar qp isG =>
+              match resolveConstInScope sym curNs usings qp isG with
+              | .ok (some (ct, _)) => ct
+              | _ =>
+                if v >= -(2^31) && v < 2^31 then QualType.mkConst CppType.i32
+                else QualType.mkConst CppType.i64
+            | .cast ct _ | .staticCast ct _ | .reinterpretCast ct _ =>
+              (resolveTypeInScope sym curNs usings ct).toOption.getD ct
+            | .intLit val suf isDec =>
+              match intLitType val suf isDec with
+              | .int s w => QualType.mkConst (.int s w)
+              | _ => QualType.mkConst CppType.i32
+            | _ =>
+              if v >= -(2^31) && v < 2^31 then QualType.mkConst CppType.i32
+              else QualType.mkConst CppType.i64
+          let tv := normalizeIntConstForTy sym infTy v
+          let litE := mkConstLiteralExpr sym infTy tv
+          return (.autoDecl ty nm litE, constLocs.insert nm tv)
       pure (s, constLocs.erase nm)
     | .decl _ nm _ | .ctorDecl _ nm _ =>
       pure (s, constLocs.erase nm)
