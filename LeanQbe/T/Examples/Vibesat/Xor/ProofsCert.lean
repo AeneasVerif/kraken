@@ -322,13 +322,13 @@ private theorem vxg2_cert_emit_tail_wp {Γ : Env}
     rw [htotNat]; exact clauseSat_take_of_contradiction (by rw [htmpJL]; omega) hmrkZero hsumF
   have hclBnd : ∀ l ∈ (tmpJ.take (clOff + nRvBv).toNat).map BitVec.toNat, l < 2 * nv.toNat := by
     rw [htotNat]; exact map_take_bnd_of_getD (by rw [htmpJL]; omega) htmpJBnd
-  c0_let_simp
+  c0_hstraight
   refine wp_jnz_of (fun htot0B => ?_) (fun _ => ?_)
   · have htot0 : (clOff + nRvBv).toNat = 0 := by
       have h1 : clOff + BitVec.setWidth 64 nRv32 = 0#64 := by simpa [CmpOp.evalBits] using htot0B
       change (clOff + BitVec.setWidth 64 nRv32).toNat = 0; rw [h1]; rfl
     rw [htot0] at hclEnt
-    c0_msteps
+    c0_hsteps
     exact hctx.hQ 2#64 outWs valsWs mrkF tqJ tmpJ mlQ
       ⟨houtL, hctx.hoffsL, hvalsL, hctx.hpoolL, hmrkFL, htqJL, htmpJL⟩
       (Or.inr (Or.inr rfl)) hmrkZero hvals ⟨Facc, hdecOut, hinv⟩
@@ -340,7 +340,7 @@ private theorem vxg2_cert_emit_tail_wp {Γ : Env}
           Vxg2WorkSlices work outWs offsWs valsU poolWs mrkF tqJ tmpJ ⋆ R) mlU)
       (fun _ () mlU hInvU => ?_) (fun Ju1 hJu1 => ?_)
     rotate_left
-    · c0_let_simp
+    · c0_hstraight
       refine wp_jnz_of (fun htot1B => ?_) (fun _ => ?_)
       · have htot1 : (clOff + nRvBv).toNat = 1 := by
           have h1 : clOff + BitVec.setWidth 64 nRv32 = 1#64 := by
@@ -406,7 +406,7 @@ private theorem vxg2_cert_emit_tail_wp {Γ : Env}
             array (t := i32) (work + 327680#64) tqJ ⋆ R,
           by framecalc using hmlU, houtL, htotLeTmp, by rw [htmpJL]; decide,
           hdecOut, hinv, hclBnd, hclEnt, ?_⟩)
-      intro _ out1 mE hout1L _ hinvE hmE; c0_msteps
+      intro _ out1 mE hout1L _ hinvE hmE; c0_hsteps
       exact hctx.hQ 1#64 out1 valsU mrkF tqJ tmpJ mE
         ⟨hout1L, hctx.hoffsL, hvalsUL, hctx.hpoolL, hmrkFL, htqJL, htmpJL⟩
         (Or.inr (Or.inl rfl)) hmrkZero hvalsUSnd hinvE (fun h => absurd h (by decide))
@@ -491,17 +491,18 @@ public theorem vxg2_cert_gauss_clause_wp (Γ : Env)
       refine wp_call_of_spec _ _ (hctx.hTog (cert, cpos + 4#64, nSrcsBv, work, nXors, ()) mem _ X
         ⟨certs, outWs, offsWs, valsWs, poolWs, mrkWs, tqWs, tmpWs, nv.toNat, F0, R, hm, hlens,
           hnv8192, by rw [hcpos4Nat, hnSrcsBvNat]; omega, hcert60, hpool, hmrkZ, ?_⟩)
-      intro packed mrk1 tq1 m1 hmrk1L htq1L hm1 hpackFail hpackOk; clear hm hmrkZ hpool; c0_let_simp
+      intro packed mrk1 tq1 m1 hmrk1L htq1L hm1 hpackFail hpackOk
+      clear hm hmrkZ hpool; c0_hstraight
       refine wp_jnz_of (fun hfailB => ?_) (fun hokB => ?_)
       · have hfailEq : packed = 0xFFFFFFFFFFFFFFFF#64 := by simpa [CmpOp.evalBits] using hfailB
-        c0_msteps
+        c0_hsteps
         exact hctx.hQ 0#64 outWs valsWs mrk1 tq1 tmpWs m1
           ⟨hlens.1, hlens.2.1, hlens.2.2.1, hlens.2.2.2.1, hmrk1L, htq1L, hlens.2.2.2.2.2.2⟩
           (Or.inl rfl) (hpackFail hfailEq) hvals ⟨Facc, hdecOut, hinv⟩
           (fun h => absurd h (by decide)) hm1
       · have hokNe : packed ≠ 0xFFFFFFFFFFFFFFFF#64 := by simpa [CmpOp.evalBits] using hokB
         obtain ⟨htcntLe, hmrk1_01, htq1Bnd, hcov1, hsum1⟩ := hpackOk hokNe
-        have ⟨hxorRhsBne, hxorRhs01⟩ := unpack_tcnt_rhs_x packed; c0_let_simp
+        have ⟨hxorRhsBne, hxorRhs01⟩ := unpack_tcnt_rhs_x packed; c0_hstraight
         have hsumRhs0 : ∀ α : Nat → Bool, ClausesSat α F0 →
             xorMrk32Sum mrk1 α nv.toNat = (BitVec.setWidth 32 (packed &&& (1 : Val i64)) != 0#32) :=
           fun α hα => (hsum1 α hα).trans hxorRhsBne.symm
@@ -520,7 +521,7 @@ public theorem vxg2_cert_gauss_clause_wp (Γ : Env)
             ((impLitBv = 0xFFFFFFFF#32 ∧ clOff = 0#64) ∨ (impLitBv ≠ 0xFFFFFFFF#32 ∧ clOff = 1#64)))
           (fun _ clOff _ ⟨hmEq1, hclCase⟩ => ?_) (fun Jcl hJcl => ?_)
         rotate_left
-        · c0_let_simp; refine wp_jnz_of (fun heqF => ?_) (fun hneF => ?_)
+        · c0_hstraight; refine wp_jnz_of (fun heqF => ?_) (fun hneF => ?_)
           · have himpEq : impLitBv = 0xFFFFFFFF#32 := by simpa [CmpOp.evalBits] using heqF
             dsimp only [wp, vals]; exact hJcl 0#64 m1 ⟨rfl, Or.inl ⟨himpEq, rfl⟩⟩
           · have himpNe : impLitBv ≠ 0xFFFFFFFF#32 := by simpa [CmpOp.evalBits] using hneF
@@ -534,10 +535,10 @@ public theorem vxg2_cert_gauss_clause_wp (Γ : Env)
                 Vxg2WorkSlices work outWs offsWs valsWs poolWs mrk1 tq1 tmp0 ⋆ R) m2)
             (fun _ () m2 hInv2 => ?_) (fun Jimp hJimp => ?_)
           rotate_left
-          · c0_let_simp; refine wp_jnz_of (fun hneB => ?_) (fun heqB => ?_)
+          · c0_hstraight; refine wp_jnz_of (fun hneB => ?_) (fun heqB => ?_)
             · have himpNe : impLitBv ≠ 0xFFFFFFFF#32 := by simpa [CmpOp.evalBits] using hneB
               have hcl1 : clOff = 1#64 := hclCase.elim (fun h => absurd h.1 himpNe) And.right
-              c0_let_simp
+              c0_hstraight
               refine wp_jnz_of (fun _ =>
                 vxg2_cert_clear_ret0_wp hctx hlens.1 hlens.2.2.1 hmrk1L htq1L
                   hlens.2.2.2.2.2.2 hnv8192 htcntLe htq1Bnd hcov1 hvals hdecOut hinv hm1)
@@ -598,7 +599,7 @@ public theorem vxg2_cert_gauss_clause_wp (Γ : Env)
                   Vxg2WorkSlices work outWs offsWs valsWs poolWs mrkJ tqJ tmpJ ⋆ R) mlJ)
               (fun (_, _, j, ()) _ => nRv32.toNat - j.toNat)
               (fun J1 hJ1 => ?_) (fun J1 (tcntJ, xorRhsJ, j, ()) mlJ hJinv ih1 => ?_)
-            · c0_let_simp
+            · c0_hstraight
               refine hJ1 _ _ ⟨mrk1, tq1, tmp0, hmrk1L, htq1L, htmp0L, Nat.zero_le _,
                 htcntLe, hxor0Le1,
                 fun hne => himpInv0.elim (fun h => absurd h.1 hne) (fun h => h.2.2.2),
@@ -608,7 +609,7 @@ public theorem vxg2_cert_gauss_clause_wp (Γ : Env)
                 hmrk1L htq1L
               rcases hJinv with ⟨mrkJ, tqJ, tmpJ, hmrkJL, htqJL, htmpJL, hjLe, htcntJLe, hxorJLe1,
                 htmpJ0, htmpJBnd, hmrkJ01, htqJBnd, hcovJ, hsumJ, hmlJ⟩
-              dsimp only [Blocks.get]; c0_let_simp
+              dsimp only [Blocks.get]; c0_hstraight
               refine wp_jnz_of (fun hjTrue => ?_) (fun hjFalse => ?_)
               · have hjLt : j.toNat < nRv32.toNat := by
                   simpa [CmpOp.evalBits, BitVec.ult] using hjTrue
@@ -659,21 +660,21 @@ public theorem vxg2_cert_gauss_clause_wp (Γ : Env)
                             (fun h => absurd h (by decide))
                             (by unfold Vxg2WorkSlices; framecalc using hm'))
                       (fun Jfail hJfail => ?_)
-                    c0_let_simp
+                    c0_hstraight
                     refine wp_jnz_of (fun _ => by dsimp only [wp, vals]; exact hJfail () mlJ rfl)
                       (fun hrvGeF => ?_)
                     have hrvLtNv : rv32.toNat < nv.toNat := by
                       have h1 : (BitVec.setWidth 64 rv32).toNat < nv.toNat := by
                         simpa [CmpOp.evalBits, BitVec.ule] using hrvGeF
                       rwa [bv_setWidth64_toNat_x] at h1
-                    c0_let_simp
+                    c0_hstraight
                     refine wp_jnz_of (fun _ => by dsimp only [wp, vals]; exact hJfail () mlJ rfl)
                       (fun hpolGtF => ?_)
                     have hpolLe1 : pol32.toNat ≤ 1 := by
                       have h1 : ¬ (1 : BitVec 32).toNat < pol32.toNat := by
                         simpa [CmpOp.evalBits, BitVec.ult] using hpolGtF
                       change ¬ 1 < pol32.toNat at h1; omega
-                    c0_let_simp
+                    c0_hstraight
                     refine wp_jnz_of (fun _ => by dsimp only [wp, vals]; exact hJfail () mlJ rfl)
                       (fun htcntGeF => ?_)
                     have htcntLt : tcntJ.toNat < 16384 := by
@@ -736,18 +737,18 @@ public theorem vxg2_cert_gauss_clause_wp (Γ : Env)
                       Vxg2WorkSlices work outWs offsWs valsWs poolWs mrkF tqJ tmpJ ⋆ R) mlF)
                   (fun _ () mlF hInvF => ?_) (fun Jpost hJpost => ?_)
                 rotate_left
-                · c0_let_simp; refine wp_jnz_of (fun heqFB => ?_) (fun hneFB => ?_)
+                · c0_hstraight; refine wp_jnz_of (fun heqFB => ?_) (fun hneFB => ?_)
                   · have himpEq : impLitBv = 0xFFFFFFFF#32 := by simpa [CmpOp.evalBits] using heqFB
                     have hcl0 : clOff.toNat = 0 :=
                       himpInv0.elim (fun h => by rw [h.2]; rfl) (fun h => absurd himpEq h.1)
-                    c0_mstep
+                    c0_hstraight
                     refine wp_jnz_of (fun _ =>
                       vxg2_cert_clear_ret0_wp hctx hlens.1 hlens.2.2.1 hmrkJL htqJL htmpJL
                         hnv8192 htcntJLe htqJBnd hcovJ hvals hdecOut hinv hmlJ)
                       (fun hxor1B => ?_)
                     have hxorEq1 : xorRhsJ = 1#32 :=
                       Classical.not_not.mp (by simpa [CmpOp.evalBits] using hxor1B)
-                    c0_msteps
+                    c0_hsteps
                     exact hJpost () mlJ ⟨mrkJ, hmrkJL, hcovJ, fun α hα hall => by
                       have hs := hsumJ α hα (fun i _ hhi => hall i hhi); rwa [hxorEq1] at hs, hmlJ⟩
                   · have himpNe : impLitBv ≠ 0xFFFFFFFF#32 := by simpa [CmpOp.evalBits] using hneFB
@@ -803,7 +804,7 @@ public theorem vxg2_cert_gauss_clause_wp (Γ : Env)
                           rw [← hmrkCEq'] at hc1 hc2
                           exact hJpost () _ ⟨mrkC, by rw [hmrkCL, hmrkJL], hc1, hc2,
                             by unfold Vxg2WorkSlices; framecalc using hmC⟩
-                · clear hmlJ hmrkJL hcovJ hsumJ hmrkJ01 htmpJ0 himpInv0 mrkJ xorRhsJ hxorJLe1
+                · clear hmlJ hmrkJL hcovJ hsumJ hmrkJ01 htmpJ0 himpInv0 mrkJ hxorJLe1
                   simp only [Blocks.get_here]
                   rcases hInvF with ⟨mrkF, hmrkFL, hcovF, hsumF, hmlF⟩
                   -- Loop 2: `while (q < tcnt)` — verify `mrkF[tqJ[q]] == 0`
@@ -813,9 +814,9 @@ public theorem vxg2_cert_gauss_clause_wp (Γ : Env)
                       ∀ q' < q.toNat, mrkF.getD (tqJ.getD q' 0#32).toNat 0#32 = 0#32)
                     (fun (q, ()) _ => tcntJ.toNat - q.toNat)
                     (fun J2 hJ2 => ?_) (fun J2 (q, ()) mlQ hQinv ih2 => ?_)
-                  · c0_let_simp; exact hJ2 _ _ ⟨rfl, Nat.zero_le _, fun _ h => by simp at h⟩
+                  · c0_hstraight; exact hJ2 _ _ ⟨rfl, Nat.zero_le _, fun _ h => by simp at h⟩
                   · rcases hQinv with ⟨rfl, hqLe, hqChk⟩
-                    dsimp only [Blocks.get]; c0_let_simp
+                    dsimp only [Blocks.get]; c0_hstraight
                     refine wp_jnz_of (fun hqTrue => ?_) (fun hqFalse => ?_)
                     · have hqLt : q.toNat < tcntJ.toNat := by
                         simpa [CmpOp.evalBits, BitVec.ult] using hqTrue
