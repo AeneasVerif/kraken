@@ -450,6 +450,12 @@ def recordRmwBin (w : Nat) (op : RmwOp) (a b : Arg VNat (.bits w)) : Option DefF
     | .imm c, .var y => if op.isComm then some (.binVarImm w op y (c.setWidth 64)) else none
     | _, _ => none
 
+def recordMulVarImm (x : Nat) (c : BitVec 64) : Option DefFact :=
+  if c == 3#64 then some (.addrSum x x 1 0)
+  else if c == 5#64 then some (.addrSum x x 2 0)
+  else if c == 9#64 then some (.addrSum x x 3 0)
+  else none
+
 def recordDef (defs : Trie DefFact) :
     {sig rs : List Ty} → OpCode sig rs → Tup (Arg VNat) sig → Option DefFact
   | _, _, .add (.bits n), (a, b, ()) =>
@@ -500,8 +506,13 @@ def recordDef (defs : Trie DefFact) :
     if Nat.blt 0 m && Nat.blt m n && Nat.ble n 64 then some (.zextVar m n x) else none
   | _, _, .trunc m n, (.var x, ()) =>
     if Nat.blt 0 n && Nat.blt n m && Nat.ble m 64 then some (.truncVar m n x) else none
-  | _, _, .mul (.bits n), (.var x, .var y, ()) =>
-    if Nat.beq n 32 || Nat.beq n 64 then some (.mulVarVar n x y) else none
+  | _, _, .mul (.bits n), (a, b, ()) =>
+    match a, b with
+    | .var x, .var y =>
+      if Nat.beq n 32 || Nat.beq n 64 then some (.mulVarVar n x y) else none
+    | .var x, .imm c | .imm c, .var x =>
+      if Nat.beq n 64 then recordMulVarImm x (c.setWidth 64) else none
+    | _, _ => none
   | _, _, .neg (.bits n), (.var x, ()) =>
     if Nat.ble n 64 then some (.negVar n x) else none
   | _, _, _, _ => none
