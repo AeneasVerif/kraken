@@ -187,7 +187,7 @@ private theorem fallsTo_sarMaskW (w : Width) (hw : w = .W32 ∨ w = .W64)
   rcases hw with rfl | rfl <;>
     simp only [insW, regW, Width.bits, show (32 - 1 : Nat) = 31 from rfl,
       show (64 - 1 : Nat) = 63 from rfl, t_step_simp, ShiftCountExpr.interpMasked,
-      ShiftCountExpr.interp, ConstExpr.interp, htk31, htk63, Reg64s.set, Effects.All]
+      ShiftCountExpr.interp, ConstExpr.interp!, htk31, htk63, Reg64s.set, Effects.All]
   · rw [show (31 &&& 31 : Nat) = 31 from rfl]
     simp only [show (31 == 0) = false from rfl, Bool.false_eq_true, ↓reduceIte,
       show (31 == 1) = false from rfl]
@@ -1665,7 +1665,7 @@ private theorem fallsTo_rorx_scr (w : Width) (hw : w = .W32 ∨ w = .W64)
     rw [Nat.mod_eq_of_lt (Nat.lt_trans h256 (by decide)), Nat.mod_eq_of_lt h256]
   rcases hw with rfl | rfl <;>
     simp only [insW, regW, t_step_simp, MachineData.setReg, Reg64s.set,
-      Width.bits, ConstExpr.interp, htk] at hcnt ⊢
+      Width.bits, ConstExpr.interp!, htk] at hcnt ⊢
   · rw [show (32 - 1 : Nat) = 31 from rfl, h5, Nat.and_two_pow_sub_one_eq_mod,
       show (2 ^ 5 : Nat) = 32 from rfl, Nat.mod_eq_of_lt hcnt]
     exact hcont _ ⟨_, by simp, (fun _ => by simp), rfl⟩

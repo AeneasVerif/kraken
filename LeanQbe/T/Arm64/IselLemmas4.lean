@@ -417,7 +417,7 @@ private theorem armAndsShiftMask_wp [Host] (w : RegWidth) (rc : XReg) {vc : BitV
     cases w <;> decide
   cases w <;>
     exact armDirFallsTo_wp fun {_} p next jmp Q hk => by
-      simp only [t_step_simp, ConstExpr.interp, armShiftMaskConst, RegWidth.bits, MemWidth.bits,
+      simp only [t_step_simp, ConstExpr.interp!, armShiftMaskConst, RegWidth.bits, MemWidth.bits,
         BitVec.setWidth_eq] at hrc hm hk ⊢
       rw [hm, hrc]; exact hk _ ⟨_, rfl, by
         simpa [CondCode.interp, StatusFlags.from_result] using and_shiftMask_eq_zero vc⟩

@@ -542,7 +542,7 @@ theorem fallsTo_rolw8 (s : MachineData) (rd : Reg64) :
         status.pf = s.status.pf ∧ status.zf = s.status.zf ∧ status.sf = s.status.sf ∧
         s' = { s with regs := s.regs.set64 rd rv, status }) := by
   intro _ _ _ _ _ hk
-  simp only [t_step_simp, ConstExpr.interp, ShiftCountExpr.interp, ShiftCountExpr.interpMasked]
+  simp only [t_step_simp, ConstExpr.interp!, ShiftCountExpr.interp, ShiftCountExpr.interpMasked]
   change (undefined fun _ => _).All _
   intro _of
   refine hk _ ⟨_, _, ?_, ?_, ?_, ?_, rfl⟩

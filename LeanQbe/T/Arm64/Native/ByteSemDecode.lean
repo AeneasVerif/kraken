@@ -661,7 +661,7 @@ private theorem bv64_ofInt_sub (a b : Int) :
 
 public theorem evalConstInt_interp [Labels] (p : Std.Rco Int64) :
     ∀ {c : ConstExpr} {v : Int}, evalConstInt c = .ok v →
-      c.interp p = Int64.ofInt v
+      c.interp! p = Int64.ofInt v
   | .int64 i, _, h => by
     simp only [evalConstInt, Except.ok.injEq] at h
     subst h
@@ -676,7 +676,7 @@ public theorem evalConstInt_interp [Labels] (p : Std.Rco Int64) :
       | ok vb =>
         simp only [ha, hb, Except.ok.injEq] at h
         subst h
-        simp only [ConstExpr.interp, evalConstInt_interp p ha, evalConstInt_interp p hb]
+        simp only [ConstExpr.interp!, evalConstInt_interp p ha, evalConstInt_interp p hb]
         apply int64_eq_of_toBitVec_eq
         simp [Int64.toBitVec_add, Int64.toBitVec_ofInt, bv64_ofInt_add]
   | .sub a b, v, h => by
@@ -689,7 +689,7 @@ public theorem evalConstInt_interp [Labels] (p : Std.Rco Int64) :
       | ok vb =>
         simp only [ha, hb, Except.ok.injEq] at h
         subst h
-        simp only [ConstExpr.interp, evalConstInt_interp p ha, evalConstInt_interp p hb]
+        simp only [ConstExpr.interp!, evalConstInt_interp p ha, evalConstInt_interp p hb]
         apply int64_eq_of_toBitVec_eq
         simp [Int64.toBitVec_sub, Int64.toBitVec_ofInt, bv64_ofInt_sub]
   | .label _, _, h | .before_current_instruction, _, h | .after_current_instruction, _, h

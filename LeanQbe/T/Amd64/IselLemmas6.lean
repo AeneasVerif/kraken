@@ -1841,7 +1841,8 @@ theorem x64Gpr_storeScr_spec {h : x64Mach.Host} {k : Nat}
       refine _root_.Program.wp_singleton fun _ _ => ?_
       have htrunc : (Int64.ofNat b0.toNat).toBitVec.truncate 8 = BitVec.ofNat 8 b0.toNat := by
         cases b0 <;> rfl
-      simp only [t_step_simp, ConstExpr.interp, MachineData.store, Effects.All_require_write_access,
+      simp only [t_step_simp, ConstExpr.interp!, MachineData.store,
+        Effects.All_require_write_access,
         Width.bytes, haddr1 s1.regs (fun _ _ => rfl), hm1, hload1, htrunc]
       refine Or.inl ⟨trivial, ⟨trivial, ?_⟩,
         x64_frame_of_eq (fun r hr => hr1 r (ne_of_not_mem_x64Scratch hr).1) hz1 hf1⟩

@@ -435,27 +435,27 @@ def isPureDir : Directive → Bool
 
 theorem isPureCE_interp_labels (L1 L2 : Labels) {e : ConstExpr} (h : isPureCE e = true)
     (p1 p2 : Std.Rco Int64) :
-    (letI := L1; e.interp p1) = (letI := L2; e.interp p2) := by
+    (letI := L1; e.interp! p1) = (letI := L2; e.interp! p2) := by
   induction e with
   | int64 _ => rfl
   | add a b iha ihb =>
     simp only [isPureCE, Bool.and_eq_true] at h
-    simp only [ConstExpr.interp, iha h.1, ihb h.2]
+    simp only [ConstExpr.interp!, iha h.1, ihb h.2]
   | sub a b iha ihb =>
     simp only [isPureCE, Bool.and_eq_true] at h
-    simp only [ConstExpr.interp, iha h.1, ihb h.2]
+    simp only [ConstExpr.interp!, iha h.1, ihb h.2]
   | pg_hi21 a iha =>
     simp only [isPureCE] at h
-    simp only [ConstExpr.interp, iha h]
+    simp only [ConstExpr.interp!, iha h]
   | lo12 a iha =>
     simp only [isPureCE] at h
-    simp only [ConstExpr.interp, iha h]
+    simp only [ConstExpr.interp!, iha h]
   | label _ => simp [isPureCE] at h
   | before_current_instruction => simp [isPureCE] at h
   | after_current_instruction => simp [isPureCE] at h
 
 theorem isPureCE_interp [L : Labels] {e : ConstExpr} (h : isPureCE e = true)
-    (p1 p2 : Std.Rco Int64) : e.interp p1 = e.interp p2 :=
+    (p1 p2 : Std.Rco Int64) : e.interp! p1 = e.interp! p2 :=
   isPureCE_interp_labels L L h p1 p2
 
 private theorem isPureExtOrImm_interp_labels (L1 L2 : Labels) {w : RegWidth} {e : ExtOrImmReg}
@@ -677,7 +677,7 @@ theorem pairStep_isPureDir {d1 d2 dp : Directive} (h : pairStep? d1 d2 = some dp
 /-! ## 3. Paired-Program Machine (`pairMach`), Bisimulation, and `FallsTo` Lifting -/
 
 /-- Synthetic 1-byte-per-instruction layout for local straight-line evaluation. -/
-@[instance_reducible] def unitLayout : Kraken.Layout Instr ConstExpr where
+@[instance_reducible] def unitLayout : Kraken.LayoutSpec Instr ConstExpr where
   start := 0
   instrSize _ := 1
   instrSize_pos _ := by decide
@@ -685,7 +685,7 @@ theorem pairStep_isPureDir {d1 d2 dp : Directive} (h : pairStep? d1 d2 = some dp
 private theorem unitLayout_sizeBefore_aux (n : Nat) (l : List Directive)
     (hl : ∀ d ∈ l, isPureDir d = true) (k : Nat) (hk : k ≤ l.length) :
     ((l.mapIdx fun idx d =>
-      ({ directive := d, size := @Kraken.Layout.size Instr ConstExpr unitLayout d (n + idx) } :
+      ({ directive := d, size := unitLayout.size d (n + idx) } :
         Kraken.Sized Directive)).take k |>.map (·.size)).sum = k := by
   induction l generalizing n k with
   | nil => simp [Nat.le_zero.mp hk]
@@ -700,21 +700,21 @@ private theorem unitLayout_sizeBefore_aux (n : Nat) (l : List Directive)
         have hk' : k' ≤ rest.length := Nat.le_of_succ_le_succ hk
         have hih := ih (n + 1) (fun x hx => hl x (List.mem_cons_of_mem _ hx)) k' hk'
         simp only [List.mapIdx_cons, List.take_succ_cons, List.map_cons, List.sum_cons,
-          Kraken.Layout.size]
+          Kraken.LayoutSpec.size]
         have hshift :
             (rest.mapIdx fun idx d =>
               ({ directive := d,
-                 size := @Kraken.Layout.size Instr ConstExpr unitLayout d (n + 1 + idx) } :
+                 size := unitLayout.size d (n + 1 + idx) } :
                 Kraken.Sized Directive)) =
             (rest.mapIdx fun idx d =>
               ({ directive := d,
-                 size := @Kraken.Layout.size Instr ConstExpr unitLayout d (n + (idx + 1)) } :
+                 size := unitLayout.size d (n + (idx + 1)) } :
                 Kraken.Sized Directive)) := by
           congr 1; funext idx d; simp [show n + 1 + idx = n + (idx + 1) from by omega]
         change unitLayout.instrSize (n + 0) +
           ((rest.mapIdx fun idx d =>
             ({ directive := d,
-               size := @Kraken.Layout.size Instr ConstExpr unitLayout d (n + (idx + 1)) } :
+               size := unitLayout.size d (n + (idx + 1)) } :
               Kraken.Sized Directive)).take k' |>.map (·.size)).sum = k' + 1
         rw [← hshift, hih]
         have hsz : unitLayout.instrSize (n + 0) = 1 := rfl
@@ -723,7 +723,7 @@ private theorem unitLayout_sizeBefore_aux (n : Nat) (l : List Directive)
 private theorem unitLayout_sizeBefore_le (c : List Directive) (hc : ∀ d ∈ c, isPureDir d = true)
     (k : Nat) (hk : k ≤ c.length) : (unitLayout.apply c).sizeBefore k = k := by
   have h := unitLayout_sizeBefore_aux 0 c hc k hk
-  simpa [Kraken.Executable.sizeBefore, Kraken.Layout.apply] using h
+  simpa [Kraken.Executable.sizeBefore, Kraken.LayoutSpec.apply_eq] using h
 
 /-- Construct a Kraken `Host` for a pure straight-line directive list `c` of bounded length. -/
 @[instance_reducible] def unitHost (c : List Directive) (hc : ∀ d ∈ c, isPureDir d = true)
@@ -733,7 +733,8 @@ private theorem unitLayout_sizeBefore_le (c : List Directive) (hc : ∀ d ∈ c,
 
 theorem unitHost_size {c : List Directive} (hc : ∀ d ∈ c, isPureDir d = true)
     (hlen : c.length < 2 ^ 64) {i : Nat} {d : Directive} (hi : c[i]? = some d) :
-    (unitHost c hc hlen).layout.size d i = 1 := by
+    (unitHost c hc hlen).layout.size i = 1 := by
+  rw [Kraken.LayoutSpec.toLayout_size unitLayout hi]
   have hd := hc d (List.mem_of_getElem? hi)
   cases d with
   | label _ | byteArray _ | word _ _ => simp [isPureDir] at hd
@@ -792,7 +793,7 @@ theorem host_addrOf_instr_inj (h : Host) {i j : Nat} {d1 d2 : Instr}
   · have hs1 : Host.exe.sizeBefore (i + 1) =
         Host.exe.sizeBefore i + Host.layout.instrSize i := by
       have hc : Host.exe.program[i]? = some ⟨.instr d1, Host.layout.instrSize i⟩ := by
-        rw [Host.exe_getElem?, hi]; rfl
+        rw [Host.exe_getElem?, hi]; simp [Kraken.Layout.size, hi]
       exact Kraken.Executable.sizeBefore_succ Host.exe hc
     have hpos : 0 < Host.layout.instrSize i := Host.layout.instrSize_pos i
     have hmono : Host.exe.sizeBefore (i + 1) ≤ Host.exe.sizeBefore j :=
@@ -802,7 +803,7 @@ theorem host_addrOf_instr_inj (h : Host) {i j : Nat} {d1 d2 : Instr}
   · have hs2 : Host.exe.sizeBefore (j + 1) =
         Host.exe.sizeBefore j + Host.layout.instrSize j := by
       have hc : Host.exe.program[j]? = some ⟨.instr d2, Host.layout.instrSize j⟩ := by
-        rw [Host.exe_getElem?, hj]; rfl
+        rw [Host.exe_getElem?, hj]; simp [Kraken.Layout.size, hj]
       exact Kraken.Executable.sizeBefore_succ Host.exe hc
     have hpos : 0 < Host.layout.instrSize j := Host.layout.instrSize_pos j
     have hmono : Host.exe.sizeBefore (j + 1) ≤ Host.exe.sizeBefore i :=

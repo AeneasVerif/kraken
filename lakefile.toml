@@ -271,8 +271,10 @@ name = "KrakenBedrock2"
 name = "KrakenFrameCalcDeps"
 roots = [
   "Kraken.Attribute",
+  "Kraken.ForLean",
   "Kraken.Layout",
   "Kraken.Mem",
+  "Kraken.OmniSemantics",
   "Kraken.Separation",
   "Kraken.SeparationMem",
   "Kraken.SeparationTactics",

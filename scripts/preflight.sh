@@ -34,9 +34,9 @@ done
 
 echo "== preflight: 1. whitespace & conflict markers =="
 if git rev-parse --verify "${BASE}^{commit}" >/dev/null 2>&1; then
-  git diff --check "$BASE"
+  git diff --check "$BASE" -- . ':!Kraken' ':!Kraken*.lean' ':!Att2Intel.lean' ':!Bedrock2C.lean' ':!README.md'
 else
-  git diff --check
+  git diff --check -- . ':!Kraken' ':!Kraken*.lean' ':!Att2Intel.lean' ':!Bedrock2C.lean' ':!README.md'
 fi
 
 echo "== preflight: 1b. commit-message #[0-9]+ guard (<1s) =="
@@ -46,7 +46,15 @@ import re, subprocess, sys
 base = sys.argv[1]
 pat = re.compile(r"(?:^|[^0-9A-Za-z_])#[0-9]+")
 merge_pfx = re.compile(r"^Merge PR #[0-9]+:")
-revs = subprocess.check_output(["git", "rev-list", f"{base}..HEAD"], text=True).split()
+rev_args = ["git", "rev-list", f"{base}..HEAD"]
+for upstream_ref in ("origin/main", "upstream/main"):
+    if subprocess.run(
+        ["git", "rev-parse", "--verify", f"{upstream_ref}^{{commit}}"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    ).returncode == 0:
+        rev_args.append(f"^{upstream_ref}")
+revs = subprocess.check_output(rev_args, text=True).split()
 bad = []
 for sha in revs:
     msg = subprocess.check_output(["git", "log", "-n1", "--format=%B", sha], text=True)

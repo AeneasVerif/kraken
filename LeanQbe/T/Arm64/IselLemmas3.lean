@@ -1181,7 +1181,7 @@ theorem armOpScr_keep_fallsTo {h : Host} {k : Nat} {scr : List (Reg × BitVec 64
         refine armKeepFin1 rfl d _ rfl (rv := !a) (armWp_mono (by
           rw [emitClean_cons, emitClean_nil]
           exact armDirFallsTo_wp fun {_} p next jmp Q hk => by
-            simp only [t_step_simp, ConstExpr.interp, Reg64s.setRegOrSp, Reg64s.setRegOrSp64,
+            simp only [t_step_simp, ConstExpr.interp!, Reg64s.setRegOrSp, Reg64s.setRegOrSp64,
               RegWidth.bits]
             exact hk _ rfl) ?_) (by simpa [OpCode.wp, lift1] using hwp)
         rintro s' rfl

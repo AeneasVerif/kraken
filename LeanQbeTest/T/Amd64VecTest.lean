@@ -115,7 +115,7 @@ theorem x64Vec_evex_sse_parser_rfl :
 
 /-! ## Shared `Host.ofLayout` test layout & stepping glue -/
 
-@[instance_reducible] def testLayout : Layout where
+@[instance_reducible] def testLayout : LayoutSpec where
   start := 0x10000
   instrSize _ := 4
   instrSize_pos _ := by decide
@@ -172,9 +172,9 @@ def chachaOps : List (List Directive) :=
 def chachaQrProg : List Directive := chachaOps.flatten
 
 theorem chachaQrProg_small :
-    (Kraken.Layout.apply testLayout chachaQrProg).sizeBefore chachaQrProg.length < 2 ^ 64 := by
-  simp only [Kraken.Layout.apply, Kraken.Executable.sizeBefore, Kraken.Layout.size, chachaQrProg,
-    chachaOps]
+    (testLayout.apply chachaQrProg).sizeBefore chachaQrProg.length < 2 ^ 64 := by
+  simp only [Kraken.LayoutSpec.apply_eq, Kraken.Executable.sizeBefore, Kraken.LayoutSpec.size,
+    chachaQrProg, chachaOps]
   decide
 
 @[instance_reducible] def chachaHost : Host :=
@@ -346,8 +346,9 @@ def floatVecProg : List Directive :=
   (x64Vec.vop (.fsub v4f32) (.vec .mm0, .vec .mm2, ()) (.vec .mm0, ()) .default).get!.1
 
 theorem floatVecProg_small :
-    (Kraken.Layout.apply testLayout floatVecProg).sizeBefore floatVecProg.length < 2 ^ 64 := by
-  simp only [Kraken.Layout.apply, Kraken.Executable.sizeBefore, Kraken.Layout.size, floatVecProg]
+    (testLayout.apply floatVecProg).sizeBefore floatVecProg.length < 2 ^ 64 := by
+  simp only [Kraken.LayoutSpec.apply_eq, Kraken.Executable.sizeBefore, Kraken.LayoutSpec.size,
+    floatVecProg]
   decide
 
 @[instance_reducible] def floatHost : Host :=
@@ -461,8 +462,9 @@ def bridgeProg : List Directive :=
   (x64Vec.vop (.unpair v2f32 v2f32) (.vec .mm7, ()) (.vec .mm8, .vec .mm9, ()) .default).get!.1
 
 theorem bridgeProg_small :
-    (Kraken.Layout.apply testLayout bridgeProg).sizeBefore bridgeProg.length < 2 ^ 64 := by
-  simp only [Kraken.Layout.apply, Kraken.Executable.sizeBefore, Kraken.Layout.size, bridgeProg]
+    (testLayout.apply bridgeProg).sizeBefore bridgeProg.length < 2 ^ 64 := by
+  simp only [Kraken.LayoutSpec.apply_eq, Kraken.Executable.sizeBefore, Kraken.LayoutSpec.size,
+    bridgeProg]
   decide
 
 @[instance_reducible] def bridgeHost : Host :=
@@ -581,8 +583,9 @@ def unalignedProg : List Directive :=
   (x64Vec.vload v4i32 .mm7 (.baseDisp .rbx 2147483648)).get!.1
 
 theorem unalignedProg_small :
-    (Kraken.Layout.apply testLayout unalignedProg).sizeBefore unalignedProg.length < 2 ^ 64 := by
-  simp only [Kraken.Layout.apply, Kraken.Executable.sizeBefore, Kraken.Layout.size, unalignedProg]
+    (testLayout.apply unalignedProg).sizeBefore unalignedProg.length < 2 ^ 64 := by
+  simp only [Kraken.LayoutSpec.apply_eq, Kraken.Executable.sizeBefore, Kraken.LayoutSpec.size,
+    unalignedProg]
   decide
 
 @[instance_reducible] def unalignedHost : Host :=

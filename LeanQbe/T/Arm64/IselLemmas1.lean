@@ -208,7 +208,7 @@ theorem armImm12_some {n : Nat} {c : BitVec n} {ei : ExtOrImmReg}
     have hlt' : c.toNat < 4096 := Nat.blt_eq.mp hlt
     rcases Option.some.inj h with rfl
     intro w _ p regs
-    simp only [ExtOrImmReg.interp, ConstExpr.interp, BitVec.setWidth_eq]
+    simp only [ExtOrImmReg.interp, ConstExpr.interp!, BitVec.setWidth_eq]
     rw [Int64.toInt_ofNat_of_lt (by omega : c.toNat < 2 ^ 63), BitVec.ofInt_natCast]
     apply BitVec.eq_of_toNat_eq
     simp
@@ -218,7 +218,7 @@ theorem armImm12_some {n : Nat} {c : BitVec n} {ei : ExtOrImmReg}
       rcases hand with ⟨hlt, hmod⟩
       rcases Option.some.inj h with rfl
       intro w _ p regs
-      simp only [ExtOrImmReg.interp, ConstExpr.interp, BitVec.setWidth_eq]
+      simp only [ExtOrImmReg.interp, ConstExpr.interp!, BitVec.setWidth_eq]
       rw [Int64.toInt_ofNat_of_lt (by omega : c.toNat / 4096 < 2 ^ 63)]
       have hsh : ((c.toNat / 4096 : Nat) : Int) <<< 12 = (c.toNat : Int) := by
         rw [Int.shiftLeft_eq]
@@ -674,7 +674,7 @@ theorem armJmp_spec {h : Host} {k j : Nat} {l : Sym} {s : MachineData}
   letI := h
   refine Host.eventually_of_interp_cps (List.isInfixAt_singleton.mp hc) ?_
   simp only [t_step_simp]
-  have hl' : Labels.label l = Host.addrOf j := hl
+  have hl' : Labels.label! l = Host.addrOf j := hl
   rw [hl']
   exact hk s (Machine.Frame.refl (M := armMach) armCondReads s armScratch [] FlagMask.none) rfl
 
@@ -692,7 +692,7 @@ theorem armJcc_spec {h : Host} {k j : Nat} {c : ArmCond} {l : Sym} {s : MachineD
   simp only [t_step_simp]
   have hrun := hk s
     (Machine.Frame.refl (M := armMach) armCondReads s armScratch [] FlagMask.none) rfl
-  have hl' : Labels.label l = Host.addrOf j := hl
+  have hl' : Labels.label! l = Host.addrOf j := hl
   cases hev : c.interp s.status
   · simp only [hev, Bool.false_eq_true, ↓reduceIte, Effects.All]
     exact hrun.2 hev
@@ -718,7 +718,7 @@ theorem armJnzGpr_spec {h : Host} {k j : Nat} {r : Reg} {l : Sym} {b : Bool} {s 
       (b = false → armMach.Run h (k + (armJnzGpr r l).1.length) s' post)) :
     armMach.Run h k s post := by
   letI := h
-  have hl' : Labels.label l = Host.addrOf j := hl
+  have hl' : Labels.label! l = Host.addrOf j := hl
   cases r with
   | reg x =>
     refine Host.eventually_of_interp_cps (List.isInfixAt_singleton.mp hc) ?_
@@ -759,7 +759,7 @@ theorem armJnzGpr_spec {h : Host} {k j : Nat} {r : Reg} {l : Sym} {b : Bool} {s 
 private theorem armAtDisp_eval [Labels] (s : MachineData) (rb : XReg) (disp : Int64)
     (p : Std.Rco Int64) :
     (armAtDisp rb disp).eval s p = ((s.regs.getXReg rb).toBitVec + disp.toBitVec, s) := by
-  simp only [AddrExpr.eval, ConstExpr.interp, Reg64s.getRegOrSp_reg64, BitVec.signed,
+  simp only [AddrExpr.eval, ConstExpr.interp!, Reg64s.getRegOrSp_reg64, BitVec.signed,
     BitVec.ofInt_add]
   rw [← Int64.toInt_toBitVec]
   simp
@@ -773,7 +773,7 @@ private theorem armAtIdx_eval [Labels] (s : MachineData) (rb idx : XReg) (p : St
 
 private theorem armAtReg_eval [Labels] (s : MachineData) (rb : XReg) (p : Std.Rco Int64) :
     (atReg rb).eval s p = ((s.regs.getXReg rb).toBitVec, s) := by
-  simp only [AddrExpr.eval, ConstExpr.interp, Int64.toInt_zero, Reg64s.getRegOrSp_reg64,
+  simp only [AddrExpr.eval, ConstExpr.interp!, Int64.toInt_zero, Reg64s.getRegOrSp_reg64,
     BitVec.signed, Int.add_zero, BitVec.ofInt_toInt]
 
 theorem armAtIdxExtScale_eval [Labels] (zextIdx : Bool) (s : MachineData)
@@ -1161,7 +1161,7 @@ theorem armSetupAddrScr2_wp [Host] (scr : List (Reg × BitVec 64))
           refine armWp_mono (armDirFallsTo_wp (by
             intro _ p next jmp P hk
             simp only [t_step_simp, Reg64s.setRegOrSp, Reg64s.setRegOrSp64,
-              Reg64s.getRegOrSp_sp64, ConstExpr.interp, RegWidth.bits]
+              Reg64s.getRegOrSp_sp64, ConstExpr.interp!, RegWidth.bits]
             rw [← Int64.toInt_toBitVec, BitVec.ofInt_toInt]
             exact hk _ rfl)) ?_
           rintro s' rfl

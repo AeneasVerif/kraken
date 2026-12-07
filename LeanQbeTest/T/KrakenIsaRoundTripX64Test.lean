@@ -81,10 +81,6 @@ private meta def scalarBitSimdFn : Fn :=
     .let_ (op2 (.fsub v4f32) (.var fa) (.var f0)) fun (fout, ()) =>
     .ret (.var out64, .var vout, .var fout, ())⟩
 
-private meta def isNoBaseDir : Directive → Bool
-  | .instr (.regular _ _ (.lea _ a)) => a.base.isNone && a.idx.isSome
-  | _ => false
-
 private meta def stripAlignLines (asm : String) : String :=
   "\n".intercalate <| (asm.splitOn "\n").filter fun ln =>
     let t := ln.trimAscii.toString
@@ -97,36 +93,28 @@ private meta def dedupProgs : List (String × List Fn) → List String → List 
     if seen.contains key then dedupProgs rest seen
     else (nm, fs) :: dedupProgs rest (key :: seen)
 
-private meta def checkOneSuite (name : String) (fs : List Fn) : MetaM (Nat × Nat) := do
+private meta def checkOneSuite (name : String) (fs : List Fn) : MetaM Nat := do
   let inl := (Module.optInline { fns := fs }).fns
   let ds ← match Driver.compileFns x64Isa x64LegalTarget inl with
     | .ok d => pure d
     | .error e => throwError "compile failed for {name}: {e}"
   if stripAlignLines (toATTAligned ds) != Kraken.X64.toATT ds then
     throwError "stripAlignLines(toATTAligned) != toATT for {name}"
-  let (noBase, roundTrippable) := ds.partition isNoBaseDir
-  for d in noBase do
-    if (← observing? (Meta.parse (Kraken.X64.toATT [d]))).isSome then
-      throwError "expected no-base SIB directive to fail parser in {name}"
-  let pPlain ← Meta.parse (Kraken.X64.toATT roundTrippable)
-  if pPlain != roundTrippable then
+  let pPlain ← Meta.parse (Kraken.X64.toATT ds)
+  if pPlain != ds then
     throwError "x64 plain round-trip mismatch in {name}"
-  let pAligned ← Meta.parse (stripAlignLines (toATTAligned roundTrippable))
-  if pAligned != roundTrippable then
+  let pAligned ← Meta.parse (stripAlignLines (toATTAligned ds))
+  if pAligned != ds then
     throwError "x64 aligned round-trip mismatch in {name}"
-  return (roundTrippable.length, noBase.length)
+  return ds.length
 
 run_meta do
   let suites := dedupProgs LeanQbe.T.programs [] ++ [("rt_x64_forms", [scalarBitSimdFn])]
   let mut totalDirs := 0
-  let mut totalNoBase := 0
   for (name, fs) in suites do
-    let (okCnt, nbCnt) ← checkOneSuite name fs
+    let okCnt ← checkOneSuite name fs
     totalDirs := totalDirs + okCnt
-    totalNoBase := totalNoBase + nbCnt
-  if totalNoBase != 4 then
-    throwError "unexpected no-base SIB count: {totalNoBase} (expected 4 in lrat_bytes)"
   IO.println (s!"OK (KrakenIsaRoundTripX64Test): {suites.length} suites, " ++
-    s!"{totalDirs} dirs round-tripped, {totalNoBase} no-base atIdx lea verified")
+    s!"{totalDirs} dirs round-tripped")
 
 end LeanQbeTest.T.KrakenIsaRoundTripX64Test

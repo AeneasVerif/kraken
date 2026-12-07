@@ -1130,7 +1130,7 @@ theorem armAndsImm_wp [Host] (w : RegWidth) (rx : XReg) (c64 : BitVec 64)
       (fun _ _ => False) s :=
   armDirFallsTo_wp fun {_} p next jmp Q hk => by
     cases w <;>
-      (simp only [t_step_simp, Reg64s.setRegOrZr_xzr, ConstExpr.interp]
+      (simp only [t_step_simp, Reg64s.setRegOrZr_xzr, ConstExpr.interp!]
        rw [int64_toInt_ofBitVec_setWidth]
        exact hk _ rfl)
 
@@ -1327,7 +1327,7 @@ private theorem armZeroCmpScr_wp [Host] {n : Nat} (hn : n ∈ [8, 16, 32, 64])
               ((BitVec.ofNat 32 (((s.regs.getXReg rx).toBitVec.setWidth 32).getLsbD
                 (n - 1)).toNat ^^^ 1#32).setWidth 64))
             fun {_} p next jmp Q hk => by
-              simp only [t_step_simp, ConstExpr.interp, Reg64s.setRegOrSp, Reg64s.setRegOrSp64,
+              simp only [t_step_simp, ConstExpr.interp!, Reg64s.setRegOrSp, Reg64s.setRegOrSp64,
                 RegWidth.bits, MemWidth.bits, Reg64s.getXReg_setXReg_same,
                 BitVec.setWidth_setWidth_of_le _ (by decide : 32 ≤ 64),
                 show BitVec.ofInt 32 (Int64.toInt 1) = 1#32 from rfl]
