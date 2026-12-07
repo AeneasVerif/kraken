@@ -847,6 +847,9 @@ public import LeanQbe.T.Examples.Cec.WitnessLinkedBridge
 public import LeanQbe.T.Examples.ChaCha
 public import LeanQbe.T.Examples.ChaChaProg
 public import LeanQbe.T.Examples.Cpc.Audit
+public import LeanQbe.T.Examples.Cpc.Script.Ast
+public import LeanQbe.T.Examples.Cpc.Script.Parse
+public import LeanQbe.T.Examples.Cpc.Script.Print
 public import LeanQbe.T.Examples.Cpc.SmtLib2.Model
 public import LeanQbe.T.Examples.Cpc.SmtLib2.Ops
 public import LeanQbe.T.Examples.Cpc.SmtLib2.RealField
