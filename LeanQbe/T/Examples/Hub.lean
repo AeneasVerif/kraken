@@ -1037,6 +1037,11 @@ public import LeanQbe.T.Examples.Vibesat.Src.Full
 public import LeanQbe.T.Examples.Vibesat.Src.Search
 public import LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
 public import LeanQbe.T.Examples.Vibesat.Wasm.GuestBytes
+public import LeanQbe.T.Examples.WasmShowcase.GuestAst
+public import LeanQbe.T.Examples.WasmShowcase.GuestBytes
+public import LeanQbe.T.Examples.WasmShowcase.GuestIsoAst
+public import LeanQbe.T.Examples.WasmShowcase.HostWrapper
+public import LeanQbe.T.Examples.WasmShowcase.Proofs
 public import LeanQbe.T.FastInterp.BenchMain
 
 set_option autoImplicit false
