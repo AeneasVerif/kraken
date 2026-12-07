@@ -19,6 +19,15 @@ public import LeanQbe.T.Examples.Kissat.DetReloc.Check09
 public import LeanQbe.T.Examples.Kissat.DetReloc.Check10
 public import LeanQbe.T.Examples.Kissat.DetReloc.Check11
 public import LeanQbe.T.Examples.Kissat.DetReloc.Check12
+import LeanQbe.T.Examples.Kissat.DetReloc.PhaseCount0
+import LeanQbe.T.Examples.Kissat.DetReloc.PhaseCount1
+import LeanQbe.T.Examples.Kissat.DetReloc.PhaseCount2
+import LeanQbe.T.Examples.Kissat.DetReloc.PhaseCount3
+import LeanQbe.T.Examples.Kissat.DetReloc.PhaseCount4
+import LeanQbe.T.Examples.Kissat.DetReloc.PhaseCount5
+import LeanQbe.T.Examples.Kissat.DetReloc.PhaseCount6
+import LeanQbe.T.Examples.Kissat.DetReloc.PhaseCount7
+import LeanQbe.T.Examples.Kissat.DetReloc.PhaseCount8
 import LeanQbe.T.FlatLemmas
 
 /-!
@@ -218,7 +227,16 @@ theorem kissatShardSubsets_count :
 
 theorem kissatPhaseFns_count :
     (kissatModule.fns.filter fun fn => (kissatPhaseTbl.lookup fn.name).isSome).length = 447 := by
-  t_kernel_rfl
+  have hfns : kissatModule.fns =
+      ((((((((pc0Fns ++ pc1Fns) ++ pc2Fns) ++ pc3Fns) ++ pc4Fns) ++ pc5Fns) ++ pc6Fns) ++
+        pc7Fns) ++ pc8Fns) := by
+    unfold kissatModule kissatFns
+      pc0Fns pc1Fns pc2Fns pc3Fns pc4Fns pc5Fns pc6Fns pc7Fns pc8Fns
+    simp only [List.append_assoc]
+  rw [hfns]
+  simp only [List.filter_append, List.length_append,
+    pc0_count, pc1_count, pc2_count, pc3_count, pc4_count, pc5_count,
+    pc6_count, pc7_count, pc8_count]
 
 end
 

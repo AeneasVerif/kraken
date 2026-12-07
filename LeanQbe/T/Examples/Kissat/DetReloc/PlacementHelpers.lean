@@ -101,6 +101,21 @@ private theorem kissat_totalRegionSize (inPtr workPtr : BitVec 64) (inLen workLe
   change inLen + (3456 + ((workLen - 3456) + 0)) = inLen + workLen
   omega
 
+/-- Kernel-fast region size equality for two `placementOfBuffers` placements with equal buffer
+lengths. Explicit `change` goals force `.size 0`/`.size 1` WHNF reduction without triggering slow
+structural `Placement` comparison in Lean's kernel. -/
+public theorem placementOfBuffers_size_eq {inPtr₁ workPtr₁ inPtr₂ workPtr₂ : BitVec 64}
+    {inLen w₁ w₂ : Nat} (hw : w₁ = w₂) :
+    ∀ r < kissatRelocCfg.numRegions,
+      (placementOfBuffers inPtr₁ workPtr₁ inLen w₁).size r =
+      (placementOfBuffers inPtr₂ workPtr₂ inLen w₂).size r := by
+  intro r hr; change r < 3 at hr
+  match r with
+  | 0 => change inLen = inLen; rfl
+  | 1 => change 3456 = 3456; rfl
+  | 2 => change w₁ - fullM6HdrBytes = w₂ - fullM6HdrBytes; rw [hw]
+  | n + 3 => omega
+
 theorem placementOfBuffers_valid {inPtr workPtr : BitVec 64} {inLen workLen : Nat}
     (hbuf : DetBuffersFit inPtr workPtr inLen workLen)
     (hdj : DisjointBytes inPtr inLen workPtr workLen) (hw : 3456 ≤ workLen) :
