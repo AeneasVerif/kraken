@@ -420,7 +420,7 @@ def render_stage_emit_p64_lean(
             "import LeanQbe.T.Examples.Bitblast.Src.Full",
             "import LeanQbe.T.Examples.FastInterp.BvFi",
             "import LeanQbe.T.Examples.Kissat.Src.Full",
-            "import LeanQbe.T.Examples.Kissat.Build.Inl.Full",
+            "import LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan",
         ]
     if "Cec" in suites:
         imports += [
@@ -430,7 +430,7 @@ def render_stage_emit_p64_lean(
     if "Kissat" in suites:
         imports += [
             "import LeanQbe.T.Examples.Kissat.Src.Full",
-            "import LeanQbe.T.Examples.Kissat.Build.Inl.Full",
+            "import LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan",
             "import LeanQbe.T.Examples.FastInterp.KissatFi",
         ]
 
@@ -640,7 +640,7 @@ def stageAriscaMod : Module :=
         wrappers.append("""
 def stageBvMod : Module :=
   let kInl := LeanQbe.T.Examples.Kissat.Src.Full.kissatModule.inlinePlan
-    LeanQbe.T.Examples.Kissat.Build.Inl.Full.fullPlan
+    LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan.fullPlan
   let kb : Module := {
     fns := kInl.fns ++ LeanQbe.T.Examples.Bitblast.Src.Full.bitblastModule.fns
     externs := []
@@ -681,7 +681,7 @@ def stageKissatExtraPlan : InlPlan :=
 def stageKissatMod : Module :=
   let m0 := LeanQbe.T.Examples.FastInterp.kissatFiModOfMod
     LeanQbe.T.Examples.Kissat.Src.Full.kissatModule
-  let plan := mergePlan LeanQbe.T.Examples.Kissat.Build.Inl.Full.fullPlan stageKissatExtraPlan
+  let plan := mergePlan LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan.fullPlan stageKissatExtraPlan
   fiPrepassPar plan m0
 """)
         emit_calls.append(
@@ -859,12 +859,14 @@ def ensure_fi_artifacts(root: pathlib.Path, arches: list[str], suites: list[str]
                       "LeanQbe.T.Examples.FastInterp.SolverFiPrepass"]
     if "Bitblast" in suites:
         need_mods += ["LeanQbe.T.Examples.Bitblast.Src.Full", "LeanQbe.T.Examples.FastInterp.BvFi",
+                      "LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan",
                       "LeanQbe.T.Examples.FastInterp.SolverFiPrepass"]
     if "Cec" in suites:
         need_mods += ["LeanQbe.T.Examples.Cec.Src.Module", "LeanQbe.T.Examples.FastInterp.CecFi",
                       "LeanQbe.T.Examples.Cec.KissatLinkMod"]
     if "Kissat" in suites:
         need_mods += ["LeanQbe.T.Examples.Kissat.Src.Full", "LeanQbe.T.Examples.Kissat.Src.InlPolicy",
+                      "LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan",
                       "LeanQbe.T.Examples.FastInterp.KissatFiPrepass"]
 
     lib_dir = root / ".lake/build/lib/lean"
