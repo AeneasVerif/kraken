@@ -888,6 +888,7 @@ public import LeanQbe.T.Examples.FastInterp.VibesatFiDetOrRun
 public import LeanQbe.T.Examples.FastInterp.VibesatFiLemmas
 public import LeanQbe.T.Examples.FiatCrypto.P256ADX
 public import LeanQbe.T.Examples.FiatCrypto.P256Cert
+public import LeanQbe.T.Examples.FiatCrypto.P256Flat
 public import LeanQbe.T.Examples.FiatCrypto.WeightStream
 public import LeanQbe.T.Examples.FlatMatElab
 public import LeanQbe.T.Examples.GrindCheckers.AC.Bytes
