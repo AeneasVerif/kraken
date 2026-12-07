@@ -21,8 +21,9 @@ public import LeanQbe.T.Frontend.Hare.Ops
   `defer_`); control transfers (`jump`, `ret`, `abort`, `absurd`) carry polymorphic `resTy`,
   modeling Hare's bottom type `never`.
 - Strict left-to-right evaluation order is structural via `ExprList` and `ExprFields`.
-- Lexical block-scoped LIFO `defer_` pairs a `void`-returning cleanup (isolated from outer
-  labels in `Hare.Wf`) with the scoped body.
+- Lexical block-scoped LIFO `defer_` pairs a `void`-returning cleanup (`retTy = .never`,
+  isolated from outer labels and forbidding `return` in `Hare.Wf` per §6.7.51.7) with the
+  scoped body.
 - Derived combinators encode `?` (`tryProp`), `!` (`tryAssert`), `assert` (`assert_`),
   short-circuit `&&`/`||`, `for (cond) ... else ...`, `for (let x => iter) ... else ...`
   (`done` iterator termination), and `for (let x .. slice) ... else ...` directly on core
@@ -75,7 +76,9 @@ mutual
     /-- Tuple element projection (`e.i`). -/
     | projTuple {retTy : HareTy} {ts : List HareTy} {t : HareTy} (m : Member t ts)
         (e : Expr V L F retTy (.tuple ts)) : Expr V L F retTy t
-    /-- Struct literal `S { f₁ = e₁, ... }` (evaluated in field order). -/
+    /-- Struct literal `S { f₁ = e₁, ... }` (evaluated in `StructFields` declaration order;
+    when a surface literal writes fields in a different order or uses `...` defaults, the
+    frontend must `let_`-bind initializers in source order per §6.7.17.4 before `mkStruct`). -/
     | mkStruct {retTy : HareTy} (name : String) (packed : Bool) {fs : StructFields}
         (fields : ExprFields V L F retTy fs) :
         Expr V L F retTy (.struct name packed fs)
@@ -103,7 +106,8 @@ mutual
     /-- Bounds-checked slice indexing `s[i]` (aborts with `.indexOob` if `i ≥ len(s)`). -/
     | sliceIndex {retTy t : HareTy} (s : Expr V L F retTy (.slice t))
         (i : Expr V L F retTy .size) : Expr V L F retTy t
-    /-- Bounds-checked slice element store `s[i] = v` (aborts `.indexOob` if `i ≥ len(s)`). -/
+    /-- Bounds-checked slice element store `s[i] = v`: evaluates `s`, then `i`, aborts with
+    `.indexOob` if `i ≥ len(s)` **before** evaluating `v` (§6.7.26.6, §6.7.47.12). -/
     | sliceStore {retTy t : HareTy} (s : Expr V L F retTy (.slice t))
         (i : Expr V L F retTy .size) (v : Expr V L F retTy t) : Expr V L F retTy .void
     /-- Bounds-checked subslicing `s[lo..hi]` (aborts `.sliceOob` unless `lo ≤ hi ≤ len(s)`). -/
@@ -116,10 +120,10 @@ mutual
     /-- Conditional expression `if (c) thn else els`. -/
     | if_ {retTy t : HareTy} (c : Expr V L F retTy .bool)
         (thn els : Expr V L F retTy t) : Expr V L F retTy t
-    /-- Exhaustive `switch` expression (first matching case, no fallthrough, §6.7.41). -/
+    /-- Exhaustive `switch` expression (first matching case, no fallthrough, §6.7.45). -/
     | switch_ {retTy scrutTy t : HareTy} (scrut : Expr V L F retTy scrutTy)
         (cases : SwitchCases V L F retTy scrutTy t) : Expr V L F retTy t
-    /-- Exhaustive `match` expression over tagged union `.tagged ts` (§6.7.42). -/
+    /-- Exhaustive `match` expression over tagged union `.tagged ts` (§6.7.46). -/
     | match_ {retTy : HareTy} {ts : List HareTy} {t : HareTy}
         (scrut : Expr V L F retTy (.tagged ts))
         (arms : MatchArms V L F retTy t ts) : Expr V L F retTy t
@@ -127,7 +131,7 @@ mutual
     | matchNull {retTy u t : HareTy} (scrut : Expr V L F retTy (.nullablePtr u))
         (onNull : Expr V L F retTy t)
         (onPtr : V (.ptr u) → Expr V L F retTy t) : Expr V L F retTy t
-    /-- Labeled block `:lbl { body }` accepting `yield :lbl, v` exits (§6.7.44). -/
+    /-- Labeled block `:lbl { body }` accepting `yield :lbl, v` exits (§6.7.50, §6.7.51.6). -/
     | block {retTy t : HareTy} (body : L t → Expr V L F retTy t) : Expr V L F retTy t
     /-- Structured loop with state `st`, continue label `L st`, and break label `L t`. -/
     | loop {retTy st t : HareTy} (init : Expr V L F retTy st)
@@ -139,13 +143,17 @@ mutual
     | ret {retTy t : HareTy} (val : Expr V L F retTy retTy) : Expr V L F retTy t
     /-- Deterministic runtime abort (immediately exits to `A`, skipping all `defer`s!). -/
     | abort {retTy t : HareTy} (reason : AbortReason) : Expr V L F retTy t
-    /-- Bottom-type coercion from `never` to any target type `t` (§6.6.11). -/
+    /-- Bottom-type coercion from `never` to any target type `t` (§6.6.11, §6.7.47.6). -/
     | absurd {retTy t : HareTy} (e : Expr V L F retTy .never) : Expr V L F retTy t
-    /-- Lexical block-scoped `defer cleanup; body` (§6.7.49): runs `cleanup` in LIFO order
-    on normal completion, `return`, `yield`, `break`, `continue`, and `?`; skipped on `abort`. -/
-    | defer_ {retTy t : HareTy} (cleanup : Expr V L F .void .void)
+    /-- Lexical block-scoped `defer cleanup; body` (§6.7.49, §6.7.51.7): runs `cleanup` in
+    LIFO order on normal completion, `return`, `yield`, `break`, `continue`, `?`, and calls
+    to `never`-returning functions (§6.7.49.9); skipped on runtime aborts; forbids `return`
+    inside `cleanup` (`retTy = .never` + `Expr.NoRet`). -/
+    | defer_ {retTy t : HareTy} (cleanup : Expr V L F .never .void)
         (body : Expr V L F retTy t) : Expr V L F retTy t
-    /-- Direct PHOAS function call `f(args)` (arguments evaluated strictly left-to-right). -/
+    /-- Direct PHOAS function call `f(args)` (arguments evaluated strictly left-to-right,
+    §6.7.23.6; when `r = .never`, active function-scope `defer`s unwind before entering `f`,
+    §6.7.49.9). -/
     | call {retTy : HareTy} {as : List HareTy} {r : HareTy} (f : F as r)
         (args : ExprList V L F retTy as) : Expr V L F retTy r
 
@@ -230,11 +238,11 @@ def seq {t : HareTy} (e₁ : Expr V L F retTy .void) (e₂ : Expr V L F retTy t)
     Expr V L F retTy t :=
   .let_ e₁ (fun _ => e₂)
 
-/-- Short-circuit logical AND `e₁ && e₂` (§6.7.40). -/
+/-- Short-circuit logical AND `e₁ && e₂` (§6.7.42.2, §6.7.42.4). -/
 def and_ (e₁ e₂ : Expr V L F retTy .bool) : Expr V L F retTy .bool :=
   .if_ e₁ e₂ (.const false)
 
-/-- Short-circuit logical OR `e₁ || e₂` (§6.7.40). -/
+/-- Short-circuit logical OR `e₁ || e₂` (§6.7.42.2, §6.7.42.5). -/
 def or_ (e₁ e₂ : Expr V L F retTy .bool) : Expr V L F retTy .bool :=
   .if_ e₁ (.const true) e₂
 
@@ -287,7 +295,7 @@ def tryPropArms {fullOkTs : List HareTy} :
       .cons (fun x => .ret (Expr.errInjectExpr inj (.var x)))
         (Expr.tryPropArms lift rest)
 
-/-- Hare error propagation `e?` (§6.7.32): if `e` holds an error variant, unwinds
+/-- Hare error propagation `e?` (§6.7.31.1–3): if `e` holds an error variant, unwinds
 enclosing `defer`s and returns the error; otherwise yields the non-error remainder. -/
 def tryProp {ts okTs : List HareTy} (part : ErrPartition ts okTs retTy)
     (e : Expr V L F retTy (.tagged ts)) :
@@ -308,14 +316,15 @@ def tryAssertArms {fullOkTs : List HareTy} :
       .cons (fun _ => .abort .errorAssertFail)
         (Expr.tryAssertArms lift rest)
 
-/-- Hare error assertion `e!` (§6.7.33): if `e` holds an error variant, aborts immediately
-with `.errorAssertFail` (skipping `defer`s); otherwise yields the non-error remainder. -/
+/-- Hare error assertion `e!` (§6.7.31.4): if `e` holds an error variant, aborts immediately
+with `.errorAssertFail` (skipping `defer`s, matching `harec` `gen_fixed_abort`); otherwise
+yields the non-error remainder. -/
 def tryAssert {ts okTs : List HareTy} (part : AssertPartition ts okTs)
     (e : Expr V L F retTy (.tagged ts)) :
     Expr V L F retTy (HareTy.unwrapTy okTs) :=
   .match_ e (Expr.tryAssertArms id part)
 
-/-- Hare `for (init; cond; body) else elseExpr` loop expression (§6.7.43):
+/-- Hare `for (init; cond; body) else elseExpr` loop expression (§6.7.44):
 `break` skips `elseExpr`; normal condition-false termination evaluates `elseExpr`. -/
 def forWhile {st resTy : HareTy}
     (init : Expr V L F retTy st)
@@ -326,7 +335,7 @@ def forWhile {st resTy : HareTy}
   .loop init fun lCont lBrk s =>
     .if_ (cond s) (body lCont lBrk s) (.jump lBrk (elseExpr s))
 
-/-- Hare `for (let x => iter) body else elseExpr` iterator loop (§6.7.43):
+/-- Hare `for (let x => iter) body else elseExpr` iterator loop (§6.7.44):
 evaluates `iter s : (elemTy | done)` each iteration; terminates into `elseExpr` on `done`,
 while `break` skips `elseExpr`. -/
 def forIter {st elemTy resTy : HareTy}
@@ -340,7 +349,7 @@ def forIter {st elemTy resTy : HareTy}
       (.cons (fun x => body lCont lBrk s x)
         (.cons (fun _ => .jump lBrk (elseExpr s)) .nil))
 
-/-- Hare `for (let x .. slice) body else elseExpr` slice-value loop (§6.7.43):
+/-- Hare `for (let x .. slice) body else elseExpr` slice-value loop (§6.7.44):
 tracks `(idx : size, acc : accTy)` starting from `(0#64, accInit)`, bounds-checked by
 `idx < len(s)`, terminating into `elseExpr acc` when `idx == len(s)`. -/
 def forSlice {elemTy accTy resTy : HareTy}
