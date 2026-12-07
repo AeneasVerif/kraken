@@ -919,6 +919,17 @@ public import LeanQbe.T.Examples.Vibesat.NvVxg1.UTbl0
 public import LeanQbe.T.Examples.Vibesat.NvVxg1.UTbl1
 public import LeanQbe.T.Examples.Vibesat.NvVxg1.Vxg1AcceptNv
 public import LeanQbe.T.Examples.Vibesat.NvVxg1.Vxg1Trace
+public import LeanQbe.T.Examples.Vibesat.Proofs.Cardinality
+public import LeanQbe.T.Examples.Vibesat.Proofs.Cardinality.Basic
+public import LeanQbe.T.Examples.Vibesat.Proofs.Cardinality.Pass1
+public import LeanQbe.T.Examples.Vibesat.Proofs.Cardinality.Pass23
+public import LeanQbe.T.Examples.Vibesat.Proofs.Cardinality.Pass4
+public import LeanQbe.T.Examples.Vibesat.Proofs.Cardinality.PassHelpers
+public import LeanQbe.T.Examples.Vibesat.Proofs.Cardinality.Pigeonhole
+public import LeanQbe.T.Examples.Vibesat.Proofs.Cardinality.StageExprs
+public import LeanQbe.T.Examples.Vibesat.Proofs.Cardinality.Uf
+public import LeanQbe.T.Examples.Vibesat.Proofs.Cardinality.vibesat_card_refute
+public import LeanQbe.T.Examples.Vibesat.Proofs.Cardinality.vibesat_card_uf_find
 public import LeanQbe.T.Examples.Vibesat.Proofs.Full
 public import LeanQbe.T.Examples.Vibesat.Proofs.Lib.Rename
 public import LeanQbe.T.Examples.Vibesat.Proofs.Lib.XorF2
@@ -959,6 +970,10 @@ public import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.vibesat_verify_vxg1
 public import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.vibesat_xorgauss_wasm
 public import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.vibesat_xorgauss_wasm_fuel
 public import LeanQbe.T.Examples.Vibesat.Ref.XorF2
+public import LeanQbe.T.Examples.Vibesat.Spec.Cardinality
+public import LeanQbe.T.Examples.Vibesat.Spec.Cardinality.Base
+public import LeanQbe.T.Examples.Vibesat.Spec.Cardinality.vibesat_card_refute
+public import LeanQbe.T.Examples.Vibesat.Spec.Cardinality.vibesat_card_uf_find
 public import LeanQbe.T.Examples.Vibesat.Spec.Lib.Wasm
 public import LeanQbe.T.Examples.Vibesat.Spec.Search
 public import LeanQbe.T.Examples.Vibesat.Spec.Search.Base
@@ -984,6 +999,7 @@ public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vibesat_export_vin1
 public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vibesat_verify_vxg1
 public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vibesat_xorgauss_wasm
 public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vibesat_xorgauss_wasm_fuel
+public import LeanQbe.T.Examples.Vibesat.Src.Cardinality
 public import LeanQbe.T.Examples.Vibesat.Src.Full
 public import LeanQbe.T.Examples.Vibesat.Src.Search
 public import LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm

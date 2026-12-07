@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Vibesat.Spec.Search.vibesat_preprocess_m6
 public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vibesat_xorgauss_wasm
+public import LeanQbe.T.Examples.Vibesat.Spec.Cardinality.vibesat_card_refute
 public import LeanQbe.T.Examples.Vibesat.Src.Search
 public import LeanQbe.T.Examples.Kissat.Spec.Lucky.kissat_lucky
 public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compact
@@ -50,6 +51,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Search
 open LeanQbe.T.Examples.Vibesat.Spec
 open LeanQbe.T.Examples.Vibesat.Spec.Search
 open LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
+open LeanQbe.T.Examples.Vibesat.Spec.Cardinality
 open LeanQbe.T.Examples.Vibesat.Src.Search
 
 private theorem vibesat_prep_xg_wp {Γ : Env}
@@ -467,6 +469,7 @@ public theorem vibesat_preprocess_m6_wp (Γ : Env)
     (hSparse : Γ.Has "kissat_sparse_collect" sparseCollectSpec)
     (hCompact : Γ.Has "kissat_compact" compactSpec)
     (hXg : Γ.Has "vibesat_xorgauss_wasm" vibesatXorgaussWasmSpec)
+    (hCard : Γ.Has "vibesat_card_refute" vibesatCardRefuteSpec)
     (hScale : Γ.Has "kissat_scale_delta_probe" scaleDeltaProbeSpec)
     (hProbe : Γ.Has "kissat_probe" probeSpec) :
     ∀ xs m Q X, vibesatPreprocessSpec xs m Q X →
@@ -575,27 +578,42 @@ public theorem vibesat_preprocess_m6_wp (Γ : Env)
                         exact prepRet0 hQ h2 ext2 vs2 memLen m2 hm62 hc2 hb2 hl2 (Nat.le_refl _)
                           hcap0 hfl2_le hm2_pre
                     · ftactic =>
-                        refine vibesat_prep_post_prop_wp hProp hSparse hCompact hXg hScale hProbe
-                          hcap0 hQ ⟨hm62, hc2, hb2, hl2, hsp2, hcl2s, hfl2_le⟩ hm2_pre
-                          fun h4 ext4 vs4 m4 hinv4 hm4 => ?_
-                        obtain ⟨hm64, hc4, hb4, hl4, hsp4, hcl4, hfl4⟩ := hinv4
-                        unfold SearchPrepMem at hm4
+                        refine wp_call_of_spec _ _ (hCard (hp, ()) _ _ X
+                          ⟨F0, h2, ext2, vs2, wasmOptFrame vmCtx memBase memLen memCap R,
+                            hm62, hb2, hl2, hsp2, hcl2s, hm2_pre,
+                            fun rC hC vsC mC hcfgC hbC hlC hrC hflC hclC hr1C hr20C hmC => ?_⟩)
                         sym =>
                           fsteps_nogrp
                           · ftactic =>
-                              exact prepRet20 hQ h4 ext4 vs4 memLen m4 hm64 hc4 hb4 hl4
-                                (Nat.le_refl _) hcap0 hfl4
-                                (searchSparseInv_inconsistent_unsat hsp4 (by assumption)) hm4
+                              have hUnsat := (hr20C (by assumption)).1
+                              exact prepRet20 hQ hC ext2 vsC memLen mC hm62
+                                (hc2.trans (.of_cfgEq hcfgC)) hbC hlC (Nat.le_refl _) hcap0
+                                (by rw [hflC]; exact hfl2_le) hUnsat hmC
                           · ftactic =>
-                              exact prepRet0 hQ h4 ext4 vs4 memLen m4 hm64 hc4 hb4 hl4
-                                (Nat.le_refl _) hcap0 hfl4 hm4
-                          · ftactic =>
-                              obtain ⟨_, hw4⟩ := hsp4
-                              exact prepRet10 hQ h4 ext4 vs4 memLen m4 hm64 hc4 hb4 hl4
-                                (Nat.le_refl _) hcap0 hfl4 hw4.extend_len_le hm4
-                          · ftactic =>
-                              exact vibesat_prep_xg_wp hXg hScale hProbe hcap0 hQ
-                                (by unfold PrepInv; exact ⟨hm64, hc4, hb4, hl4, hsp4, hcl4, hfl4⟩)
-                                (prepWasm_set_hdr h4 h4 rfl (by framecalc)) rfl
+                              have hr1 : rC = 1#64 := hrC.resolve_right (by assumption)
+                              obtain ⟨rfl, hspC⟩ := hr1C hr1
+                              refine vibesat_prep_post_prop_wp hProp hSparse hCompact hXg hScale
+                                hProbe hcap0 hQ ⟨hm62, hc2, hbC, hlC, hspC, hclC, hfl2_le⟩ hmC
+                                fun h4 ext4 vs4 m4 hinv4 hm4 => ?_
+                              obtain ⟨hm64, hc4, hb4, hl4, hsp4, hcl4, hfl4⟩ := hinv4
+                              unfold SearchPrepMem at hm4
+                              sym =>
+                                fsteps_nogrp
+                                · ftactic =>
+                                    exact prepRet20 hQ h4 ext4 vs4 memLen m4 hm64 hc4 hb4 hl4
+                                      (Nat.le_refl _) hcap0 hfl4
+                                      (searchSparseInv_inconsistent_unsat hsp4 (by assumption)) hm4
+                                · ftactic =>
+                                    exact prepRet0 hQ h4 ext4 vs4 memLen m4 hm64 hc4 hb4 hl4
+                                      (Nat.le_refl _) hcap0 hfl4 hm4
+                                · ftactic =>
+                                    obtain ⟨_, hw4⟩ := hsp4
+                                    exact prepRet10 hQ h4 ext4 vs4 memLen m4 hm64 hc4 hb4 hl4
+                                      (Nat.le_refl _) hcap0 hfl4 hw4.extend_len_le hm4
+                                · ftactic =>
+                                    exact vibesat_prep_xg_wp hXg hScale hProbe hcap0 hQ
+                                      (by unfold PrepInv
+                                          exact ⟨hm64, hc4, hb4, hl4, hsp4, hcl4, hfl4⟩)
+                                      (prepWasm_set_hdr h4 h4 rfl (by framecalc)) rfl
 
 end LeanQbe.T.Examples.Vibesat.Proofs.Search
