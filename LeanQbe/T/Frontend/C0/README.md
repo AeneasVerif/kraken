@@ -17,6 +17,11 @@ specifications using **`FrameCalc`** ([`FrameCalc.lean`](../../Logic/FrameCalc.l
   elaboration) or [`ToFlat.lean`](ToFlat.lean) (scope-checked `TFlatFn`). The elaborated SSA IR
   also emits wrapping-safe pure C99 via [`PrintC.lean`](../../PrintC.lean) +
   [`tqbe_rt.h`](../../Runtime/tqbe_rt.h) (and C++20 via [`PrintCpp.lean`](../../PrintCpp.lean)).
+- **C++0 frontend ([`Cpp/`](Cpp/), `10` `.lean` files, `8,527` LOC):** A small C++0 subset
+  (`Syntax`, `Lexer`, `Parser`, `Mangle`, `ConstRef`, `ClassRaii`, `ClassRaiiLower`, `EmitC0`,
+  `ElabCore`, [`CoreElab.lean`](Cpp/CoreElab.lean)) exposing `cpp0_core_{header,decl,record_bytes,decl_and_record_bytes}!`
+  and `#cpp0_core_desugar`, desugaring namespaces, `const` references, and value/RAII classes into
+  Extended C0 (taking its formal meaning from the elaborated SSA IR, just like Extended C0).
 - **`FrameCalc` engine ([`FrameCalc/`](../../Logic/FrameCalc/), [`FrameCalcExt/`](../../Logic/FrameCalcExt/)):**
   Runs AC heap framing (`framecalc`/`fframe`), record/array/byte slicing with automatic repacking,
   and symbolic C0 `wp` stepping (`fstep`/`fsteps`/`fsteps_nogrp`/`fcall`/`fcall!`) inside a single
@@ -203,8 +208,8 @@ axioms (`propext`, `Classical.choice`, `Quot.sound`, written `≤ std3`; `0` `so
 | **[`Bitblast`](../../../../bv_decide_qbe/README.md)** | `64` (`7` mods, `1,675` fn-body LOC) | `56` (`56`) | `22`-field `BVHdr` record view, `32`-opcode `BVP1` validator/bitblaster, modular `fcall` composition |
 | **[`ARiSCA`](../../Examples/Arisca/README.md)** | `45` standalone (`1,730` fn-body LOC; `47` WasmFull host) | `65` (`65`) | `776 B` `ArCtx` header, `1..128`-bit algebraic polynomial checker, pure `Spec/` (`0` `Src/` imports) |
 | **`LeanLCNF/Runtime`** | `80` core (`5` Rt + `34` BigNum + `22` Containers + `19` Strings) + `15` Ffi | `104` (`104`) | `33,688 B` `LcnfC0FullRt`, `c0_file!`, Möller-Granlund/Lehmer `BigNum` ([`Core/Lcnf`](../../../Claims/Core/Lcnf.lean)) |
-| **`GrindCheckers`** | `29` (`15` [`AC`](../../Examples/GrindCheckers/AC/Program.lean) + `10` [`Linarith`](../../Examples/GrindCheckers/Linarith/LfkProgram.lean) + `4` [`Order`](../../Examples/GrindCheckers/Linarith/OrderProgram.lean)) | `9` (`4`) | `c0_umul128`/`c0_addc64` 128-bit fast path + `7` linked `BigNum` fns, `NativeProc` & `FastInterp` |
-| **Standalone & Tests** | `10` [`regex_c0`](../../../../examples/regex_c0/README.md) + `5` [`poly_denote`](../../../../examples/poly_denote/README.md) + `9` Bedrock2 ports | `57` tests + `2/2` Kraken `FrameLemmas` | Direct-IR [`LratBytes`](../../Examples/LratBytes/README.md) also uses `FrameCalc` in `10` (`10`) files; **`0` `maxHeartbeats` overrides** across all production suites |
+| **`GrindCheckers`** | `44` (`15` [`AC`](../../Examples/GrindCheckers/AC/Program.lean) + `14` [`CC`](../../Examples/GrindCheckers/CC/Program.lean) + `10` [`Linarith`](../../Examples/GrindCheckers/Linarith/LfkProgram.lean) + `4` [`Order`](../../Examples/GrindCheckers/Linarith/OrderProgram.lean) + `1` [`WasmHost`](../../Examples/GrindCheckers/WasmHost/HostProgram.lean)) | `12` (`7`) | `c0_umul128`/`c0_addc64` 128-bit fast path + `7` linked `BigNum` fns, `NativeProc` & `FastInterp` (`WasmHost/HostProofs.lean:289` uses `maxHeartbeats 800000`) |
+| **Standalone & Tests** | `10` [`regex_c0`](../../../../examples/regex_c0/README.md) + `5` [`poly_denote`](../../../../examples/poly_denote/README.md) + `9` Bedrock2 ports | `57` tests + `2/2` Kraken `FrameLemmas` | Direct-IR [`LratBytes`](../../Examples/LratBytes/README.md) also uses `FrameCalc` in `10` (`10`) files; **`1` `maxHeartbeats` override** under `LeanQbe/` (`GrindCheckers/WasmHost/HostProofs.lean:289`; `0` across all core C0 solver/checker suites) |
 
 ### 2. C99 Strict-UBSan Fuzzing & `FrameCalc` Automation Stats
 
@@ -225,8 +230,10 @@ axioms (`propext`, `Classical.choice`, `Quot.sound`, written `≤ std3`; `0` `so
   to `767 ms` / `44 ms` (`n = 40`). `PlainHdr` (`93` slots) `64` sequential `fsteps_nogrp` fits in
   `fc_budget 15,000` (`~234`/step), `FullHdr` (`144` fields) `4 → 16` stores fit in `fc_budget
   4,600 → 23,500`, `Amd64/FrameLemmas.lean` (`980` LOC) checks in `2.04 s` (`1,043 MB` RSS), and
-  `framecalc.check true` adds `~2–13%` overhead on well-factored proofs (`1,142` production proof
-  files using `FrameCalc`, `1,131` with `framecalc.check true`, `0` `maxHeartbeats` overrides).
+  `framecalc.check true` adds `~2–13%` overhead on well-factored proofs (`1,219` files under
+  `LeanQbe/` referencing `FrameCalc`, `1,134` with `set_option framecalc.check true`, and `1`
+  `maxHeartbeats` override in [`GrindCheckers/WasmHost/HostProofs.lean:289`](../../Examples/GrindCheckers/WasmHost/HostProofs.lean#L289)
+  — `0` across all core C0 solver/checker suites).
 
 ---
 
@@ -234,9 +241,9 @@ axioms (`propext`, `Classical.choice`, `Quot.sound`, written `≤ std3`; `0` `so
 
 | Path | Contents |
 | :--- | :--- |
-| [`LeanQbe/T/Frontend/C0/`](.) (`17` files, `11,435` LOC) & [`../C0.lean`](../C0.lean) | `Syntax`, `Lexer`, `Parser`, `Layout`, `Lower{Base,,Switch}`, `Elab`, `ProjectElab`, `ToFlat`, `RecordBytes{,Spec}Elab`, `LayoutElab`, `ConstTableElab`, `BlobElab`, `Hub`, and [`c0.h`](c0.h) |
+| [`LeanQbe/T/Frontend/C0/`](.) (`28` total / `26` `.lean` files, `19,744` `.lean` LOC) & [`../C0.lean`](../C0.lean) | `Syntax`, `Lexer`, `Parser`, `Layout`, `Lower{Base,,Switch}`, `Elab`, `ProjectElab`, `ToFlat`, `RecordBytes{,Spec}Elab`, `LayoutElab`, `ConstTableElab`, `BlobElab`, `Hub`, [`c0.h`](c0.h), plus [`Cpp/`](Cpp/) (`10` `.lean` files, `8,527` LOC: C++0 subset frontend) |
 | [`../../PrintC.lean`](../../PrintC.lean) (`1,364` LOC), [`../../PrintCpp.lean`](../../PrintCpp.lean) (`504` LOC), [`../../Runtime/tqbe_rt.h`](../../Runtime/tqbe_rt.h) (`2,523` LOC) | Untrusted wrapping-safe C99 & C++20 emitters and UB-free C99 runtime header |
-| [`../../Logic/FrameCalc/`](../../Logic/FrameCalc/) (`38` files, `19,231` LOC), [`../../Logic/FrameCalcExt/`](../../Logic/FrameCalcExt/) (`3` files, `1,226` LOC), & companions | Framing/repacking engine (`AC`, `Match`, `Rules`, `Session`, `FastProp`, `Repack`, `C0Stepper`, `WnfTactics`, `KStep`), `15` `Std/*` modules, `FrameCalcExt/{SubExpr,LoopTactic,ListSimp}`, [`TailrecLoop.lean`](../../Logic/TailrecLoop.lean) (`1,571` LOC), [`C0Switch.lean`](../../Logic/C0Switch.lean) (`1,144` LOC), [`C0Grind.lean`](../../Logic/C0Grind.lean) (`607` LOC) |
+| [`../../Logic/FrameCalc/`](../../Logic/FrameCalc/) (`39` `.lean` files, `19,807` LOC), [`../../Logic/FrameCalcExt/`](../../Logic/FrameCalcExt/) (`3` files, `1,226` LOC), & companions | Framing/repacking engine (`AC`, `Match`, `Rules`, `Session`, `FastProp`, `Repack`, `C0Stepper`, `WnfTactics`, `KStep`), `15` `Std/*` modules, `FrameCalcExt/{SubExpr,LoopTactic,ListSimp}`, [`TailrecLoop.lean`](../../Logic/TailrecLoop.lean) (`1,571` LOC), [`C0Switch.lean`](../../Logic/C0Switch.lean) (`1,144` LOC), [`C0Grind.lean`](../../Logic/C0Grind.lean) (`607` LOC) |
 | [`test/c0/`](../../../../test/c0/) (`124` files), [`test/c/run.sh`](../../../../test/c/run.sh), [`LeanQbeTest/T/FrameCalc/`](../../../../LeanQbeTest/T/FrameCalc/) (`57` files), [`C0LogicAudit.lean`](../../../../LeanQbeTest/T/C0LogicAudit.lean) | `111` differential probes, `libFuzzer`/`trace-pc` UBSan harness, `9` Bedrock2 C0 ports, `PerfTest`/`Record*ScaleTest` budgets, and `≤ std3` logic audit |
 | [`examples/regex_c0/`](../../../../examples/regex_c0/README.md) & [`examples/poly_denote/`](../../../../examples/poly_denote/README.md) | Self-contained verified C0 tactic packages (`regex_c0!`, `poly_c0`/`poly_c0!`) |
 
