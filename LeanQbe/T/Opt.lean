@@ -18,6 +18,7 @@ public import LeanQbe.T.LoopRotate
 public import LeanQbe.T.CondThreadOpt
 public import LeanQbe.T.TailDup
 public import LeanQbe.T.ZeroPeel
+public import LeanQbe.T.CopyWiden
 public import LeanQbe.T.AssumeBits
 public import LeanQbe.T.Inline
 public import LeanQbe.T.Module
@@ -147,6 +148,8 @@ structure OptConfig where
   assumeElim : Bool := true
   /-- Enable dead-load elimination (`deadLoadElim`). -/
   deadLoadElim : Bool := true
+  /-- Enable multi-IV counted copy-loop widening (`copyWidenWith`). -/
+  copyWiden : Bool := true
   /-- Enable loop address reassociation and range-check collapse (`addrRangeOpt`). -/
   addrRange : Bool := true
   /-- Enable global value numbering (`gvn`). -/
@@ -183,6 +186,7 @@ tail-duplication passes. -/
 def o1 : OptConfig :=
   { peel := false
   , zeroPeel := false
+  , copyWiden := false
   , loopRotate := false
   , pathCond := false
   , tailDup := false
@@ -460,25 +464,30 @@ def Func.lateCore {as rs : List Ty} (f : Func as rs) : Func as rs :=
   Func.lateCorePost (Func.renorm (Func.lateCorePre f))
 
 /-- Target- and config-parameterized post-`Legal` CFG/cleanup pre-`licm` core. -/
-def Func.lateCfgPreWithCfg (cfg : OptConfig) (foldAddrDisp : Bool) {as rs : List Ty}
-    (f : Func as rs) : Func as rs :=
+def Func.lateCfgPreWithCfg (cfg : OptConfig) (foldAddrDisp useVec16 : Bool)
+    {as rs : List Ty} (f : Func as rs) : Func as rs :=
   let f1 := if cfg.ifOpt then Func.ifOptBits f else f
   let f2 := if cfg.simplifyGroup then Func.simplifyGroupFast f1 else f1
   let f3 := if cfg.assumeElim then Func.assumeElim f2 else f2
   let f4 := if cfg.deadLoadElim then Func.deadLoadElim f3 else f3
   let f5 := Func.fold f4
-  let f6 := if cfg.addrRange then Func.addrRangeOptWith foldAddrDisp f5 else f5
+  let f5c :=
+    if cfg.copyWiden && (!cfg.skipLeafLoopPasses || hasAnyGroup (reifyFunc f5)) then
+      Func.copyWidenWith { useVec16 } f5
+    else f5
+  let f6 := if cfg.addrRange then Func.addrRangeOptWith foldAddrDisp f5c else f5c
   if cfg.gvn then Func.gvn f6 else f6
 
 /-- Target-parameterized post-`Legal` CFG/cleanup pre-`licm` core (`ifOptBits →
-simplifyGroupFast → assumeElim → deadLoadElim → fold → addrRangeOptWith foldAddrDisp → gvn`). -/
-def Func.lateCfgPreWith (foldAddrDisp : Bool) {as rs : List Ty} (f : Func as rs) : Func as rs :=
-  Func.lateCfgPreWithCfg {} foldAddrDisp f
+simplifyGroupFast → assumeElim → deadLoadElim → fold → copyWidenWith → addrRangeOptWith → gvn`). -/
+def Func.lateCfgPreWith (foldAddrDisp useVec16 : Bool) {as rs : List Ty}
+    (f : Func as rs) : Func as rs :=
+  Func.lateCfgPreWithCfg {} foldAddrDisp useVec16 f
 
 /-- Post-`Legal` CFG/cleanup pre-`licm` core (`ifOptBits → simplifyGroupFast → assumeElim →
-deadLoadElim → fold → addrRangeOpt → gvn`). -/
+deadLoadElim → fold → copyWidenWith → addrRangeOpt → gvn`). -/
 def Func.lateCfgPre {as rs : List Ty} (f : Func as rs) : Func as rs :=
-  Func.lateCfgPreWith false f
+  Func.lateCfgPreWith false false f
 
 /-- Config-parameterized post-`Legal` CFG/cleanup post-`licm` core (`licm → dceP`). -/
 def Func.lateCfgPostWith (cfg : OptConfig) {as rs : List Ty} (f : Func as rs) : Func as rs :=
@@ -596,7 +605,7 @@ structure OptStageBody (as rs : List Ty) where
   else
     let s0 := renormOptStage (Func.lateCorePreWith cfg f)
     let s1 := renormOptStage (Func.lateCorePostWith cfg s0.body)
-    let s2 := renormOptStage (Func.lateCfgPreWithCfg cfg false s1.body)
+    let s2 := renormOptStage (Func.lateCfgPreWithCfg cfg false false s1.body)
     let s3 := renormOptStage (Func.lateCfgPostWith cfg s2.body)
     let s4 :=
       renormOptStage
@@ -749,24 +758,30 @@ theorem Func.lateCore_eq {as rs : List Ty} (f : Func as rs) :
         (Func.divConst (Func.canon (Func.fold f)))))))) :=
   rfl
 
-theorem Func.lateCfgPreWithCfg_eq (cfg : OptConfig) (foldAddrDisp : Bool)
+theorem Func.lateCfgPreWithCfg_eq (cfg : OptConfig) (foldAddrDisp useVec16 : Bool)
     {as rs : List Ty} (f : Func as rs) :
-    Func.lateCfgPreWithCfg cfg foldAddrDisp f =
+    Func.lateCfgPreWithCfg cfg foldAddrDisp useVec16 f =
       let f1 := if cfg.ifOpt then Func.ifOptBits f else f
       let f2 := if cfg.simplifyGroup then Func.simplifyGroupFast f1 else f1
       let f3 := if cfg.assumeElim then Func.assumeElim f2 else f2
       let f4 := if cfg.deadLoadElim then Func.deadLoadElim f3 else f3
       let f5 := Func.fold f4
-      let f6 := if cfg.addrRange then Func.addrRangeOptWith foldAddrDisp f5 else f5
+      let f5c :=
+        if cfg.copyWiden && (!cfg.skipLeafLoopPasses || hasAnyGroup (reifyFunc f5)) then
+          Func.copyWidenWith { useVec16 } f5
+        else f5
+      let f6 := if cfg.addrRange then Func.addrRangeOptWith foldAddrDisp f5c else f5c
       if cfg.gvn then Func.gvn f6 else f6 :=
   rfl
 
-theorem Func.lateCfgPreWith_eq (foldAddrDisp : Bool) {as rs : List Ty} (f : Func as rs) :
-    Func.lateCfgPreWith foldAddrDisp f = Func.lateCfgPreWithCfg {} foldAddrDisp f :=
+theorem Func.lateCfgPreWith_eq (foldAddrDisp useVec16 : Bool)
+    {as rs : List Ty} (f : Func as rs) :
+    Func.lateCfgPreWith foldAddrDisp useVec16 f =
+      Func.lateCfgPreWithCfg {} foldAddrDisp useVec16 f :=
   rfl
 
 theorem Func.lateCfgPre_eq {as rs : List Ty} (f : Func as rs) :
-    Func.lateCfgPre f = Func.lateCfgPreWith false f :=
+    Func.lateCfgPre f = Func.lateCfgPreWith false false f :=
   rfl
 
 theorem Func.lateCfgPostWith_eq (cfg : OptConfig) {as rs : List Ty} (f : Func as rs) :
@@ -871,7 +886,8 @@ theorem Func.lateCfg_def {as rs : List Ty} (f : Func as rs) :
 
 theorem Func.lateCfg_eq {as rs : List Ty} (f : Func as rs) :
     Func.lateCfg f =
-      Func.lateCfgPostWith {} (Func.renorm (Func.lateCfgPreWithCfg {} false (Func.renorm f))) :=
+      Func.lateCfgPostWith {} (Func.renorm
+        (Func.lateCfgPreWithCfg {} false false (Func.renorm f))) :=
   rfl
 
 theorem Func.lateOptWithCfg_eq (cfg : OptConfig) {as rs : List Ty} (f : Func as rs) :
@@ -880,7 +896,7 @@ theorem Func.lateOptWithCfg_eq (cfg : OptConfig) {as rs : List Ty} (f : Func as 
       else
         let s0 := Func.renorm (Func.lateCorePreWith cfg f)
         let s1 := Func.renorm (Func.lateCorePostWith cfg s0)
-        let s2 := Func.renorm (Func.lateCfgPreWithCfg cfg false s1)
+        let s2 := Func.renorm (Func.lateCfgPreWithCfg cfg false false s1)
         let s3 := Func.renorm (Func.lateCfgPostWith cfg s2)
         let s4 := Func.renorm
           (if cfg.loopRotate && (!cfg.skipLeafLoopPasses || 0 < tflatLoops (reifyFunc s3)) then

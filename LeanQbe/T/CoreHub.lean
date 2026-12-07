@@ -31,6 +31,10 @@ public import LeanQbe.T.CondThreadOptLemmas4
 public import LeanQbe.T.CondThreadOptLemmas5
 public import LeanQbe.T.Copy
 public import LeanQbe.T.CopyLemmas
+public import LeanQbe.T.CopyWiden
+public import LeanQbe.T.CopyWidenLemmas
+public import LeanQbe.T.CopyWidenLemmas0
+public import LeanQbe.T.CopyWidenLemmas1
 public import LeanQbe.T.Dce
 public import LeanQbe.T.DceLemmas
 public import LeanQbe.T.DceParam

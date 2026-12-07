@@ -436,7 +436,7 @@ meta def plainTailDupReport : List (String × Bool × Nat × Nat × Nat × Nat) 
     let s1 := Fn.renorm ⟨lf.name, lf.as, lf.rs, Func.lateCorePre lf.body⟩
     let s2 := Fn.renorm ⟨s1.name, s1.as, s1.rs, Func.lateCorePost s1.body⟩
     let s3 := Fn.renorm ⟨s2.name, s2.as, s2.rs,
-      Func.lateCfgPreWith LegalTarget.x64.foldAddrDisp s2.body⟩
+      Func.lateCfgPreWith LegalTarget.x64.foldAddrDisp (LegalTarget.x64.keepsPacked v4i32) s2.body⟩
     let s4 := Fn.renorm ⟨s3.name, s3.as, s3.rs, Func.lateLoopRotate s3.body⟩
     let mf := Fn.renorm ⟨s4.name, s4.as, s4.rs,
       Func.dceP (Func.fold (Func.condThreadLateOpt s4.body))⟩

@@ -30,6 +30,7 @@ import LeanQbe.T.LoopRotateLemmas
 import LeanQbe.T.CondThreadOptLemmas
 import LeanQbe.T.TailDupLemmas
 import LeanQbe.T.ZeroPeelLemmas
+import LeanQbe.T.CopyWidenLemmas
 
 /-!
 # Simulation Proofs for `MainFlat` (`compileModule_of_compileModuleFlat`)
@@ -666,6 +667,21 @@ private theorem denoteFunc_zeroPeelCfg (zcfg : ZeroPeelConfig) {as rs : List Ty}
   · simp [hsz]
   · simp [hsz]
 
+private theorem wfCheck_copyWidenCfg (cwcfg : CopyWidenConfig) {as rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    (TFlat.copyWidenWith cwcfg tf).wfCheck (pushTypes as []) [] = true :=
+  TFlat.wfCheck_copyWidenWith cwcfg hwf
+
+private theorem denoteFunc_copyWidenCfg (cwcfg : CopyWidenConfig) {as rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    denoteFunc (as := as) (TFlat.copyWidenWith cwcfg tf) =
+      Func.copyWidenWith cwcfg (denoteFunc (as := as) tf) := by
+  dsimp only [TFlat.copyWidenWith, Func.copyWidenWith]
+  rw [reifyFunc_denoteFunc_eq tf hwf, hwf, Bool.true_and]
+  by_cases hsz : ZeroPeel.zpSize tf < cwcfg.maxFnSize
+  · simp [hsz]
+  · simp [hsz]
+
 theorem addrRangeOptFlatWith_wfCheck (foldDisp : Bool) (as : List Ty) {rs : List Ty} (tf : TFlat rs)
     (hwf : tf.wfCheck (pushTypes as []) [] = true) :
     (addrRangeOptFlatWith foldDisp as tf).wfCheck (pushTypes as []) [] = true :=
@@ -889,7 +905,8 @@ attribute [local irreducible]
   OptFlatMem.memLoadFlat OptFlatMem.assumeBitsFlat OptFlatMem.divConstFlat
   OptFlatCfg.dcePFlat OptFlatCfg.deadLoadElimFlat OptFlatCfg.ifOptFlat
   simplifyGroupFastFlat peelFastWithFlat peelFastFlat dcePFlatCfg licmFlat loopRotateFlat
-  TFlat.zeroPeelWith legalFlat addrRangeOptFlatWith addrRangeOptFlat condThreadLateOptFlat
+  TFlat.zeroPeelWith TFlat.copyWidenWith legalFlat addrRangeOptFlatWith addrRangeOptFlat
+  condThreadLateOptFlat
   condThreadLateOptFlatWith tailDupFlat lateTailCleanFlat lateTailCleanFlatWith
   lateTailCleanFlatWithCfg
 
@@ -915,7 +932,7 @@ private abbrev earlyStagesWith (cfg : OptConfig) (as rs : List Ty) :
         (wfCheck_zeroPeelCfg _) (denoteFunc_zeroPeelCfg _)),
     fsCopy as rs, fsFold as rs, fsDcePCfg cfg as rs ]
 
-private abbrev midStagesWithCfg (cfg : OptConfig) (foldAddrDisp : Bool)
+private abbrev midStagesWithCfg (cfg : OptConfig) (foldAddrDisp useVec16 : Bool)
     (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan)) (as rs : List Ty) :
     List (OptFlatSimKit.FlatStage as rs) :=
   [ fsFold as rs, fsCanon as rs,
@@ -944,6 +961,10 @@ private abbrev midStagesWithCfg (cfg : OptConfig) (foldAddrDisp : Bool)
       (mkFS (OptFlatCfg.deadLoadElimFlat as) Func.deadLoadElim
         OptFlatCfg.deadLoadElimFlat_wfCheck OptFlatCfg.denoteFunc_deadLoadElimFlat),
     fsFold as rs,
+    OptFlatSimKit.FlatStage.whenPred
+      (fun t => cfg.copyWiden && (!cfg.skipLeafLoopPasses || hasAnyGroup t))
+      (mkFS (TFlat.copyWidenWith { useVec16 }) (Func.copyWidenWith { useVec16 })
+        (wfCheck_copyWidenCfg _) (denoteFunc_copyWidenCfg _)),
     OptFlatSimKit.FlatStage.when cfg.addrRange
       (mkFS (addrRangeOptFlatWith foldAddrDisp as) (Func.addrRangeOptWith foldAddrDisp)
         (addrRangeOptFlatWith_wfCheck foldAddrDisp as)
@@ -1030,7 +1051,9 @@ theorem midStageFlatCore_wfCheck (cfg : OptConfig) (lt : LegalTarget)
   by_cases hl : cfg.enableLate = true
   · simp only [hl, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
     exact OptFlatSimKit.FlatStage.run_wfCheck
-      (midStagesWithCfg cfg lt.foldAddrDisp p12? p34? as' (lt.legalSig ef.rs)) tf0 h0
+      (midStagesWithCfg cfg lt.foldAddrDisp (lt.keepsPacked v4i32) p12? p34? as'
+        (lt.legalSig ef.rs))
+      tf0 h0
   · simp only [hl, Bool.not_false, ↓reduceIte]
     exact h0
 
@@ -1060,14 +1083,15 @@ theorem midStageFlatCore_toFn (cfg : OptConfig) (lt : LegalTarget)
       Func.legal_wf lt (Func.wf_of_denote (as := ef.as) ef.body rfl)
     have hwf1 := Func.lateCorePreWith_wf cfg hwfLeg
     have hwf2 := Func.lateCorePostWith_wf cfg hwf1
-    have hwf3 := Func.lateCfgPreWithCfg_wf cfg lt.foldAddrDisp hwf2
+    have hwf3 := Func.lateCfgPreWithCfg_wf cfg lt.foldAddrDisp (lt.keepsPacked v4i32) hwf2
     have hwf4 := Func.lateLoopRotateWith_wf cfg hwf3
     have hwf5 := Func.lateCondThreadWithCfg_wf cfg p12? p34? hwf4
     rw [Func.renorm_eq_self hwf1, Func.renorm_eq_self hwf2, Func.renorm_eq_self hwf3,
       Func.renorm_eq_self hwf4, Func.renorm_eq_self hwf5,
       Func.lateCondThreadWithCfg_eq, Func.lateLoopRotateWith_eq, Func.lateCfgPostWith_eq,
       Func.lateCfgPreWithCfg_eq, Func.lateCorePostWith_eq, Func.lateCorePreWith_eq]
-    let st := midStagesWithCfg cfg lt.foldAddrDisp p12? p34? as' (lt.legalSig ef.rs)
+    let st := midStagesWithCfg cfg lt.foldAddrDisp (lt.keepsPacked v4i32) p12? p34? as'
+      (lt.legalSig ef.rs)
     change denoteFunc (as := as') (OptFlatSimKit.FlatStage.run st tf0) = _
     rw [OptFlatSimKit.FlatStage.run_denoteFunc st tf0 h0, d0]
     dsimp only [OptFlatSimKit.FlatStage.runPhoas, List.foldl]

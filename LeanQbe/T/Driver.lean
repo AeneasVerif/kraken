@@ -87,6 +87,8 @@ def applyOptFlag (cfg : OptConfig) (rawTok : String) : Except String OptConfig :
     | "no-assume-elim" => .ok { cfg with assumeElim := false }
     | "dead-load-elim" => .ok { cfg with deadLoadElim := true }
     | "no-dead-load-elim" => .ok { cfg with deadLoadElim := false }
+    | "copy-widen" => .ok { cfg with copyWiden := true }
+    | "no-copy-widen" => .ok { cfg with copyWiden := false }
     | "addr-range" => .ok { cfg with addrRange := true }
     | "no-addr-range" => .ok { cfg with addrRange := false }
     | "gvn" => .ok { cfg with gvn := true }
