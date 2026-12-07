@@ -43,7 +43,7 @@ kissat_c0! sweep "#include \"kissat_internal.h\"
 extern void kissat_mark_added_literal(FullHdr *h, u32 lit);
 extern u32 kissat_arena_next(FullHdr *h, u32 cref);
 extern bool kissat_push_watch(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt);
-extern u64 kissat_new_binary_clause(FullHdr *h, u32 a, u32 b);
+extern u64 kissat_new_binary_clause_raw(FullHdr *h, u32 a, u32 b);
 extern bool kissat_assign_unit(FullHdr *h, u32 lit);
 extern u64 kissat_count_occurrences(FullHdr *h, u32 lit, u64 cap);
 extern bool kissat_dense_propagate(FullHdr *h);
@@ -804,11 +804,11 @@ u64 kissat_sweep_equivalence_classes(FullHdr *h, u32 nv, u32 rbit_in, u64 tick_l
       u32 gl = (gv_l << 1) | (lit & 1u);
       u32 go = (gv_o << 1) | (other & 1u);
       if (!kissat_sweep_apply_core(h, c0_off, c0_cnt)) { return 20ULL; }
-      u64 ab1 = kissat_new_binary_clause(h, gl, go ^ 1u);
+      u64 ab1 = kissat_new_binary_clause_raw(h, gl, go ^ 1u);
       if (ab1 == 20ULL) { return 20ULL; }
       if (ab1 == 2ULL) { h->oom = 1ULL; return 1ULL; }
       if (!kissat_sweep_apply_core(h, c1_off, c1_cnt)) { return 20ULL; }
-      u64 ab2 = kissat_new_binary_clause(h, gl ^ 1u, go);
+      u64 ab2 = kissat_new_binary_clause_raw(h, gl ^ 1u, go);
       if (ab2 == 20ULL) { return 20ULL; }
       if (ab2 == 2ULL) { h->oom = 1ULL; return 1ULL; }
       u32 repr_lit = (gl < go) ? gl : go;

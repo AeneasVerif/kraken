@@ -967,7 +967,6 @@ u64 kissat_eliminate(FullHdr *h, bool initial) {
   if (!initial && !kissat_has_elim_candidates(h)) {
     return 1ULL;
   }
-  u64 saved_st = h->search_ticks;
   u64 dticks = kissat_elim_delta_ticks(h, initial);
   if (!initial) {
     h->eliminations = h->eliminations + 1ULL;
@@ -994,7 +993,6 @@ u64 kissat_eliminate(FullHdr *h, bool initial) {
   h->ant_sz = (fs == 2ULL) ? 1ULL : 0ULL;
   u64 res = kissat_eliminate_variables(h, res_lim);
   u64 rr = kissat_resume_sparse_mode(h);
-  h->search_ticks = saved_st;
   kissat_classify(h);
   if (!initial) {
     u64 nloge = f64u_to_u64(

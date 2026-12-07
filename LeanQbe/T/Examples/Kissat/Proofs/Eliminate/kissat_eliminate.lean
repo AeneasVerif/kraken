@@ -820,136 +820,119 @@ public theorem kissat_eliminate_wp_framed (Γ : Env) (F : ElimExtraFrame) (hF : 
                                                               hdm4 ?_
                                                             intro rr h5 ext5 vs5 m5 hs5 hdm5
                                                               hwat_res huns_rr
-                                                            have hm5 := hs5.mem
-                                                            sym =>
-                                                              fsteps_nogrp
-                                                              ftactic =>
-                                                                rename_i m5a hm5a
-                                                                have hs5a := elimTop_set_scalar
-                                                                  (h' := h5.set_search_ticks
-                                                                    h0.search_ticks)
-                                                                  hF hs5 rfl rfl rfl rfl rfl rfl rfl
-                                                                  rfl rfl rfl rfl rfl rfl rfl rfl
-                                                                  rfl hm5a
-                                                                clear hm5 hm5a
-                                                                refine elimTop_call_classify hCls
-                                                                  hs5a ?_
-                                                                intro ext6 m6 hs6
-                                                                refine wp_join_state0 (α := FullHdr)
-                                                                  (fun h6' m6' =>
-                                                                    h6'.dense_mode = 0#64 ∧
-                                                                    (rr ≠ 20#64 → h6'.oom = 0#64 →
-                                                                      DenseWatchLargeOk h6' vs5) ∧
-                                                                    ElimTopInv F F0 hp h0 ext0 vs0 R
-                                                                      h6' ext6 vs5 m6') ?_ ?_
-                                                                · rintro _ h6' m6'
-                                                                    ⟨hdm6', hwat6', hs6'⟩
-                                                                  rw [Blocks.get_here]
-                                                                  have hm6' := hs6'.mem
-                                                                  sym =>
-                                                                    fsteps_nogrp
-                                                                    ftactic =>
-                                                                      clear hm6'
-                                                                      refine elimTop_call_set_wm
-                                                                        hSetWm hs6' (by decide) ?_
-                                                                      intro ext7 m7 hs7
-                                                                      have hm7 := hs7.mem
-                                                                      sym =>
-                                                                        fsteps_nogrp
-                                                                        · ftactic =>
-                                                                            exact elimTop_finish hQ
-                                                                              hs7 hdm6' 20#64
-                                                                              (fun h => by cases h)
-                                                                              (Or.inr rfl)
-                                                                              (fun _ => huns_res
-                                                                                (by assumption))
-                                                                        · ftactic =>
-                                                                            exact elimTop_finish hQ
-                                                                              hs7 hdm6' 20#64
-                                                                              (fun h => by cases h)
-                                                                              (Or.inr rfl)
-                                                                              (fun _ => huns_rr
-                                                                                (by assumption))
-                                                                        · ftactic =>
-                                                                            exact elimTop_finish hQ
-                                                                              hs7 hdm6' 20#64
-                                                                              (fun h => by cases h)
-                                                                              (Or.inr rfl)
-                                                                              (fun _ =>
-                                                                                elimTop_unsat_of_inc
-                                                                                  hs7
-                                                                                  (by assumption))
-                                                                        · ftactic =>
-                                                                            have hrr_ne :
-                                                                                rr ≠ 20#64 :=
-                                                                              by assumption
-                                                                            exact elimTop_finish hQ
-                                                                              hs7 hdm6' 1#64
-                                                                              (fun _ hoom =>
-                                                                                hwat6' hrr_ne hoom)
-                                                                              (Or.inl rfl)
-                                                                              (fun h => by cases h)
-                                                                · intro _ hJlim
-                                                                  have hm6 := hs6.mem
+                                                            refine elimTop_call_classify hCls
+                                                              hs5 ?_
+                                                            intro ext6 m6 hs6
+                                                            refine wp_join_state0 (α := FullHdr)
+                                                              (fun h6' m6' =>
+                                                                h6'.dense_mode = 0#64 ∧
+                                                                (rr ≠ 20#64 → h6'.oom = 0#64 →
+                                                                  DenseWatchLargeOk h6' vs5) ∧
+                                                                ElimTopInv F F0 hp h0 ext0 vs0 R
+                                                                  h6' ext6 vs5 m6') ?_ ?_
+                                                            · rintro _ h6' m6'
+                                                                ⟨hdm6', hwat6', hs6'⟩
+                                                              rw [Blocks.get_here]
+                                                              have hm6' := hs6'.mem
+                                                              sym =>
+                                                                fsteps_nogrp
+                                                                ftactic =>
+                                                                  clear hm6'
+                                                                  refine elimTop_call_set_wm
+                                                                    hSetWm hs6' (by decide) ?_
+                                                                  intro ext7 m7 hs7
+                                                                  have hm7 := hs7.mem
                                                                   sym =>
                                                                     fsteps_nogrp
                                                                     · ftactic =>
-                                                                        exact hJlim
-                                                                          (h5.set_search_ticks
-                                                                            h0.search_ticks) m6
-                                                                          ⟨hdm5, hwat_res, hs6⟩
+                                                                        exact elimTop_finish hQ
+                                                                          hs7 hdm6' 20#64
+                                                                          (fun h => by cases h)
+                                                                          (Or.inr rfl)
+                                                                          (fun _ => huns_res
+                                                                            (by assumption))
                                                                     · ftactic =>
-                                                                        let h5s :=
-                                                                          h5.set_search_ticks
-                                                                            h0.search_ticks
-                                                                        refine wp_call_of_spec _ _
-                                                                          (hNlog
-                                                                            (h5s.eliminations,
-                                                                              2#64, ()) m6 _ _
-                                                                            fun r_nl => ?_)
-                                                                        sym =>
-                                                                          fsteps_nogrp; ftactic =>
-                                                                        refine wp_call_of_spec _ _
-                                                                          (hMul
-                                                                            (0x407F400000000000#64,
-                                                                              r_nl, ()) m6 _ _
-                                                                            fun r_mul => ?_)
-                                                                        sym =>
-                                                                          fsteps_nogrp; ftactic =>
-                                                                        refine wp_call_of_spec _ _
-                                                                          (hToU64 (r_mul, ()) m6
-                                                                            _ _ fun nloge => ?_)
-                                                                        sym =>
-                                                                          fsteps_nogrp; ftactic =>
-                                                                        refine wp_call_of_spec _ _
-                                                                          (hScale (hp, nloge, ())
-                                                                            m6 _ _
-                                                                            ⟨h5s,
-                                                                              array64 (hp -
-                                                                                2304#64) ext6 ⋆
-                                                                                ArrSet h5s
-                                                                                  eliminateArrs
-                                                                                  vs5 ⋆ R,
-                                                                              sep_reassoc_hdr.mp
-                                                                                hs6.mem,
-                                                                              fun delta => ?_⟩)
-                                                                        clear hm6
-                                                                        have hm6b := hs6.mem
-                                                                        sym =>
-                                                                          fsteps_nogrp; ftactic =>
-                                                                        rename_i m6b hm6b'
-                                                                        let h6' :=
-                                                                          h5s.set_elim_limit
-                                                                            (h5s.conflicts + delta)
-                                                                        have hs6' :=
-                                                                          elimTop_set_scalar
-                                                                            (h' := h6') hF hs6
-                                                                            rfl rfl rfl rfl rfl
-                                                                            rfl rfl rfl rfl rfl
-                                                                            rfl rfl rfl rfl rfl
-                                                                            rfl hm6b'
-                                                                        exact hJlim h6' m6b
-                                                                          ⟨hdm5, hwat_res, hs6'⟩
+                                                                        exact elimTop_finish hQ
+                                                                          hs7 hdm6' 20#64
+                                                                          (fun h => by cases h)
+                                                                          (Or.inr rfl)
+                                                                          (fun _ => huns_rr
+                                                                            (by assumption))
+                                                                    · ftactic =>
+                                                                        exact elimTop_finish hQ
+                                                                          hs7 hdm6' 20#64
+                                                                          (fun h => by cases h)
+                                                                          (Or.inr rfl)
+                                                                          (fun _ =>
+                                                                            elimTop_unsat_of_inc
+                                                                              hs7
+                                                                              (by assumption))
+                                                                    · ftactic =>
+                                                                        have hrr_ne :
+                                                                            rr ≠ 20#64 :=
+                                                                          by assumption
+                                                                        exact elimTop_finish hQ
+                                                                          hs7 hdm6' 1#64
+                                                                          (fun _ hoom =>
+                                                                            hwat6' hrr_ne hoom)
+                                                                          (Or.inl rfl)
+                                                                          (fun h => by cases h)
+                                                            · intro _ hJlim
+                                                              have hm6 := hs6.mem
+                                                              sym =>
+                                                                fsteps_nogrp
+                                                                · ftactic =>
+                                                                    exact hJlim h5 m6
+                                                                      ⟨hdm5, hwat_res, hs6⟩
+                                                                · ftactic =>
+                                                                    refine wp_call_of_spec _ _
+                                                                      (hNlog
+                                                                        (h5.eliminations,
+                                                                          2#64, ()) m6 _ _
+                                                                        fun r_nl => ?_)
+                                                                    sym =>
+                                                                      fsteps_nogrp; ftactic =>
+                                                                    refine wp_call_of_spec _ _
+                                                                      (hMul
+                                                                        (0x407F400000000000#64,
+                                                                          r_nl, ()) m6 _ _
+                                                                        fun r_mul => ?_)
+                                                                    sym =>
+                                                                      fsteps_nogrp; ftactic =>
+                                                                    refine wp_call_of_spec _ _
+                                                                      (hToU64 (r_mul, ()) m6
+                                                                        _ _ fun nloge => ?_)
+                                                                    sym =>
+                                                                      fsteps_nogrp; ftactic =>
+                                                                    refine wp_call_of_spec _ _
+                                                                      (hScale (hp, nloge, ())
+                                                                        m6 _ _
+                                                                        ⟨h5,
+                                                                          array64 (hp -
+                                                                            2304#64) ext6 ⋆
+                                                                            ArrSet h5
+                                                                              eliminateArrs
+                                                                              vs5 ⋆ R,
+                                                                          sep_reassoc_hdr.mp
+                                                                            hs6.mem,
+                                                                          fun delta => ?_⟩)
+                                                                    clear hm6
+                                                                    have hm6b := hs6.mem
+                                                                    sym =>
+                                                                      fsteps_nogrp; ftactic =>
+                                                                    rename_i m6b hm6b'
+                                                                    let h6' :=
+                                                                      h5.set_elim_limit
+                                                                        (h5.conflicts + delta)
+                                                                    have hs6' :=
+                                                                      elimTop_set_scalar
+                                                                        (h' := h6') hF hs6
+                                                                        rfl rfl rfl rfl rfl
+                                                                        rfl rfl rfl rfl rfl
+                                                                        rfl rfl rfl rfl rfl
+                                                                        rfl hm6b'
+                                                                    exact hJlim h6' m6b
+                                                                      ⟨hdm5, hwat_res, hs6'⟩
                                                   · intro _ hJ2
                                                     sym =>
                                                       fsteps_nogrp
