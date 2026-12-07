@@ -13,18 +13,21 @@ meta import LeanQbe.T.Frontend.C0
 /-!
 # Pure-C0 IEEE-754 Binary64 SoftFloat Runtime (`Runtime/SoftFloat/Program.lean`)
 
-Self-contained, acyclic, zero-extern, zero-exit, memory-free Extended C0 implementation of
-IEEE-754 binary64 arithmetic, comparisons, rounding, saturating integer conversions, and decimal
-scientific notation (`lcnf_float_bin`, `lcnf_float_un`, `lcnf_float_of_sci`), closing
-`rtC0CoreMod` from `35/38` to `38/38` `Lower.rtCalls`.
+Self-contained, acyclic, zero-extern, memory-free Extended C0 implementation of IEEE-754 binary64
+arithmetic, comparisons, rounding, saturating integer conversions, and decimal scientific notation
+(`lcnf_float_bin`, `lcnf_float_un`, `lcnf_float_of_sci`), closing `rtC0CoreMod` from `35/38` to
+`38/38` `Lower.rtCalls`.
 
 Design invariants:
-- `<= 4` SysV/AAPCS64 arguments per function, `0` externs, `0` exits, `0` memory operations.
+- `<= 6` SysV/AAPCS64 arguments per function, `0` externs, `exits = ["lcnf_panic"]` (all `24` pure
+  `sf_*` functions are completely exit-free; unsupported opcodes and boxed `BigNat` mantissas exit
+  loudly via `lcnf_panic(rt, 8)`), `0` memory operations.
 - Zero C99 UB (all shift amounts `< 64`, unsigned arithmetic for bit packing, bounded `i64`
   exponents), `PrintC` UBSan-clean, `FastInterp` (`fiSupported = true`) compatible, and legal
   across all `LegalTarget`s.
 - Exact IEEE-754 round-to-nearest-ties-to-even (RNE) including `±0.0`, `±Inf`, canonical quiet
-  `NaN` (`0x7FF8000000000000`), subnormals, subnormal-to-normal carries, and underflow/overflow.
+  `NaN` (`0x7FF8000000000000`), subnormals, subnormal-to-normal carries, underflow/overflow, and
+  carry-preserving 192-bit decimal exponentiation across all `u64` mantissas.
 -/
 
 set_option autoImplicit false
@@ -38,9 +41,13 @@ open LeanQbe.T.Frontend.C0
 
 local elab "sf_c0! " pfx:ident src:str : command =>
   LeanQbe.T.Frontend.C0.elabC0Module (some pfx.getId) src.getString
-    (forceExpose := true) (emitWf := true)
+    (exits := ["lcnf_panic"]) (forceExpose := true) (emitWf := true)
 
 sf_c0! sfCore "
+typedef C0_RET4(u64, u64, u64, u64) sf_u256;
+
+extern void lcnf_panic(u64 rt, u64 code);
+
 u64 sf_shr_sticky(u64 x, u64 sh) {
   if (sh == 0ULL) {
     return x;
@@ -535,42 +542,76 @@ u64 sf_of_u64(u64 a) {
   return sf_round_pack(0ULL, exp, sig56);
 }
 
-u64 sf_mul128_lo(u64 ahi, u64 alo, u64 bhi, u64 blo) {
+sf_u256 sf_mul192x64(u64 a2, u64 a1, u64 a0, u64 b) {
   u64 p0_lo = 0ULL;
   u64 p0_hi = 0ULL;
-  C0_TIE2(p0_lo, p0_hi, c0_umul128(ahi, bhi));
+  C0_TIE2(p0_lo, p0_hi, c0_umul128(a0, b));
   u64 p1_lo = 0ULL;
   u64 p1_hi = 0ULL;
-  C0_TIE2(p1_lo, p1_hi, c0_umul128(ahi, blo));
+  C0_TIE2(p1_lo, p1_hi, c0_umul128(a1, b));
   u64 p2_lo = 0ULL;
   u64 p2_hi = 0ULL;
-  C0_TIE2(p2_lo, p2_hi, c0_umul128(alo, bhi));
-  return p0_lo + p1_hi + p2_hi;
+  C0_TIE2(p2_lo, p2_hi, c0_umul128(a2, b));
+  u64 r1 = 0ULL;
+  bool c1 = false;
+  C0_TIE2(r1, c1, c0_addc64(p1_lo, p0_hi, false));
+  u64 r2 = 0ULL;
+  bool c2 = false;
+  C0_TIE2(r2, c2, c0_addc64(p2_lo, p1_hi, c1));
+  u64 r3 = 0ULL;
+  bool c3 = false;
+  C0_TIE2(r3, c3, c0_addc64(p2_hi, 0ULL, c2));
+  return C0_TUP4(sf_u256, r3, r2, r1, p0_lo);
 }
 
-u64 sf_mul128_hi(u64 ahi, u64 alo, u64 bhi, u64 blo) {
-  u64 p0_lo = 0ULL;
-  u64 p0_hi = 0ULL;
-  C0_TIE2(p0_lo, p0_hi, c0_umul128(ahi, bhi));
-  u64 p1_lo = 0ULL;
-  u64 p1_hi = 0ULL;
-  C0_TIE2(p1_lo, p1_hi, c0_umul128(ahi, blo));
-  u64 p2_lo = 0ULL;
-  u64 p2_hi = 0ULL;
-  C0_TIE2(p2_lo, p2_hi, c0_umul128(alo, bhi));
+sf_u256 sf_mul192_norm(u64 a2, u64 a1, u64 a0, u64 b2, u64 b1, u64 b0) {
+  u64 h3 = 0ULL;
+  u64 h2 = 0ULL;
+  u64 h1 = 0ULL;
+  u64 h0 = 0ULL;
+  C0_TIE4(h3, h2, h1, h0, sf_mul192x64(a2, a1, a0, b0));
+  u64 v3 = 0ULL;
+  u64 v2 = 0ULL;
+  u64 v1 = 0ULL;
+  u64 v0 = 0ULL;
+  C0_TIE4(v3, v2, v1, v0, sf_mul192x64(a2, a1, a0, b1));
+  u64 s0 = 0ULL;
+  bool c0 = false;
+  C0_TIE2(s0, c0, c0_addc64(v0, h1, false));
   u64 s1 = 0ULL;
   bool c1 = false;
-  C0_TIE2(s1, c1, c0_addc64(p0_lo, p1_hi, false));
+  C0_TIE2(s1, c1, c0_addc64(v1, h2, c0));
   u64 s2 = 0ULL;
   bool c2 = false;
-  C0_TIE2(s2, c2, c0_addc64(s1, p2_hi, false));
-  u64 h1 = 0ULL;
+  C0_TIE2(s2, c2, c0_addc64(v2, h3, c1));
+  u64 s3 = 0ULL;
+  bool c3 = false;
+  C0_TIE2(s3, c3, c0_addc64(v3, 0ULL, c2));
+  u64 w3 = 0ULL;
+  u64 w2 = 0ULL;
+  u64 w1 = 0ULL;
+  u64 w0 = 0ULL;
+  C0_TIE4(w3, w2, w1, w0, sf_mul192x64(a2, a1, a0, b2));
+  u64 p2 = 0ULL;
+  bool d0 = false;
+  C0_TIE2(p2, d0, c0_addc64(w0, s1, false));
+  u64 p3 = 0ULL;
   bool d1 = false;
-  C0_TIE2(h1, d1, c0_addc64(p0_hi, 0ULL, c1));
-  u64 h2 = 0ULL;
+  C0_TIE2(p3, d1, c0_addc64(w1, s2, d0));
+  u64 p4 = 0ULL;
   bool d2 = false;
-  C0_TIE2(h2, d2, c0_addc64(h1, 0ULL, c2));
-  return h2;
+  C0_TIE2(p4, d2, c0_addc64(w2, s3, d1));
+  u64 p5 = 0ULL;
+  bool d3 = false;
+  C0_TIE2(p5, d3, c0_addc64(w3, 0ULL, d2));
+  if (p5 >= (1ULL << 63ULL)) {
+    return C0_TUP4(sf_u256, p5, p4, p3, 1ULL);
+  }
+  return C0_TUP4(sf_u256,
+    (p5 << 1ULL) | (p4 >> 63ULL),
+    (p4 << 1ULL) | (p3 >> 63ULL),
+    (p3 << 1ULL) | (p2 >> 63ULL),
+    0ULL);
 }
 
 u64 sf_of_sci_small(u64 m, u64 neg, u64 e) {
@@ -606,44 +647,31 @@ u64 sf_of_sci_small(u64 m, u64 neg, u64 e) {
 
 u64 sf_of_sci_large(u64 m, u64 neg, u64 e) {
   u64 lz = c0_clz64(m);
-  u64 ahi = m << lz;
-  u64 alo = 0ULL;
+  u64 a2 = m << lz;
+  u64 a1 = 0ULL;
+  u64 a0 = 0ULL;
   i64 ea = 63 - (i64)lz;
-  u64 bhi = (neg == 0ULL) ? 0xA000000000000000ULL : 0xCCCCCCCCCCCCCCCCULL;
-  u64 blo = (neg == 0ULL) ? 0ULL : 0xCCCCCCCCCCCCCCCDULL;
+  u64 b2 = (neg == 0ULL) ? 0xA000000000000000ULL : 0xCCCCCCCCCCCCCCCCULL;
+  u64 b1 = (neg == 0ULL) ? 0ULL : 0xCCCCCCCCCCCCCCCCULL;
+  u64 b0 = (neg == 0ULL) ? 0ULL : 0xCCCCCCCCCCCCCCCDULL;
   i64 eb = (neg == 0ULL) ? 2 : -3;
   u64 rem_e = e;
   while (rem_e > 0ULL) {
     if ((rem_e & 1ULL) != 0ULL) {
-      u64 nhi = sf_mul128_hi(ahi, alo, bhi, blo);
-      u64 nlo = sf_mul128_lo(ahi, alo, bhi, blo);
-      if (nhi >= (1ULL << 63ULL)) {
-        ahi = nhi;
-        alo = nlo;
-        ea = ea + eb + 1;
-      } else {
-        ahi = (nhi << 1ULL) | (nlo >> 63ULL);
-        alo = nlo << 1ULL;
-        ea = ea + eb;
-      }
+      u64 c = 0ULL;
+      C0_TIE4(a2, a1, a0, c, sf_mul192_norm(a2, a1, a0, b2, b1, b0));
+      ea = ea + eb + (i64)c;
     }
     rem_e = rem_e >> 1ULL;
     if (rem_e > 0ULL) {
-      u64 shi = sf_mul128_hi(bhi, blo, bhi, blo);
-      u64 slo = sf_mul128_lo(bhi, blo, bhi, blo);
-      if (shi >= (1ULL << 63ULL)) {
-        bhi = shi;
-        blo = slo;
-        eb = eb + eb + 1;
-      } else {
-        bhi = (shi << 1ULL) | (slo >> 63ULL);
-        blo = slo << 1ULL;
-        eb = eb + eb;
-      }
+      u64 c = 0ULL;
+      C0_TIE4(b2, b1, b0, c, sf_mul192_norm(b2, b1, b0, b2, b1, b0));
+      eb = eb + eb + (i64)c;
     }
   }
   i64 exp = 1023 + ea + ((neg == 0ULL) ? (i64)e : (0 - (i64)e));
-  u64 sig56 = (ahi >> 8ULL) | (((ahi & 0xFFULL) != 0ULL || alo != 0ULL) ? 1ULL : 0ULL);
+  u64 st = ((a2 & 0xFFULL) != 0ULL || a1 != 0ULL || a0 != 0ULL) ? 1ULL : 0ULL;
+  u64 sig56 = (a2 >> 8ULL) | st;
   return sf_round_pack(0ULL, exp, sig56);
 }
 
@@ -691,6 +719,7 @@ u64 lcnf_float_bin(u64 rt, u64 op, u64 a, u64 b) {
   if (op == 10ULL) {
     return sf_fmax(a, b);
   }
+  lcnf_panic(rt, 8ULL);
   return 0ULL;
 }
 
@@ -743,11 +772,13 @@ u64 lcnf_float_un(u64 rt, u64 op, u64 a) {
   if (op == 19ULL) {
     return sf_to_i64(a);
   }
+  lcnf_panic(rt, 8ULL);
   return 0ULL;
 }
 
 u64 lcnf_float_of_sci(u64 rt, u64 m, u64 neg, u64 e) {
   if ((m & 1ULL) == 0ULL) {
+    lcnf_panic(rt, 8ULL);
     return 0ULL;
   }
   u64 mv = m >> 1ULL;
@@ -757,8 +788,8 @@ u64 lcnf_float_of_sci(u64 rt, u64 m, u64 neg, u64 e) {
 "
 
 /-- Self-contained pure-C0 IEEE-754 binary64 SoftFloat module (`27` functions, `0` externs,
-`0` exits, strictly acyclic). -/
-def softFloatMod : Module := ⟨sfCore_fns, [], []⟩
+`exits = ["lcnf_panic"]`, strictly acyclic). -/
+def softFloatMod : Module := ⟨sfCore_fns, [], ["lcnf_panic"]⟩
 
 end
 
@@ -769,7 +800,7 @@ public theorem softFloatMod_allFns_wf : AllFns Fn.Wf softFloatMod.fns := by
   exact ⟨sf_shr_sticky_wf, sf_round_pack_wf, sf_add_wf, sf_sub_wf, sf_mul_wf,
     sf_div_u64_exact_wf, sf_div_wf, sf_sqrt_wf, sf_beq_wf, sf_lt_wf, sf_le_wf,
     sf_fmin_wf, sf_fmax_wf, sf_floor_wf, sf_ceil_wf, sf_round_wf, sf_to_u64_wf,
-    sf_to_i64_wf, sf_of_u64_wf, sf_mul128_lo_wf, sf_mul128_hi_wf, sf_of_sci_small_wf,
+    sf_to_i64_wf, sf_of_u64_wf, sf_mul192x64_wf, sf_mul192_norm_wf, sf_of_sci_small_wf,
     sf_of_sci_large_wf, sf_of_sci_u64_wf, lcnf_float_bin_wf, lcnf_float_un_wf,
     lcnf_float_of_sci_wf, trivial⟩
 

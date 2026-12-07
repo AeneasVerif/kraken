@@ -18,7 +18,7 @@ meta import LeanQbe.T.Native.Std3Guard
 
 Assembles:
 1. Standalone closed `ModuleOk softFloatEnv softFloatMod` (`27` pure-C0 IEEE-754 binary64
-   functions, `0` externs, `0` exits, `<= std3`).
+   functions, `0` externs, `exits = ["lcnf_panic"]`, `<= std3`).
 2. Composed `38/38` `rtC0FullMod` (`80` core runtime fns + `27` SoftFloat fns = `107` functions,
    `0` externs, `exits = ["lcnf_panic"]`), closing `rtC0CoreMod` from `35/38` to `38/38`
    `Lower.rtCalls` with `ModuleOk rtC0FullEnv rtC0FullMod` (`<= std3`, zero edits to `rtC0CoreMod`
@@ -35,7 +35,7 @@ open LeanQbe.T
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
 
-/-! ## 1. Standalone Closed `softFloatMod` Certificate (`27` fns, `0` externs, `0` exits) -/
+/-! ## 1. Standalone Closed `softFloatMod` Certificate (`27` fns, `0` externs, `lcnf_panic`) -/
 
 @[expose] public def softFloatEnv : Env := Env.ofTable softFloatSpecs
 
@@ -63,8 +63,8 @@ public theorem softFloatSegCert : SegCert [] softFloatMod.fns softFloatSpecs := 
   have hToU := has_sf_to_u64 hOwn
   have hToI := has_sf_to_i64 hOwn
   have hOfU := has_sf_of_u64 hOwn
-  have hMulLo := has_sf_mul128_lo hOwn
-  have hMulHi := has_sf_mul128_hi hOwn
+  have hMul64 := has_sf_mul192x64 hOwn
+  have hMulNorm := has_sf_mul192_norm hOwn
   have hSciSm := has_sf_of_sci_small hOwn
   have hSciLg := has_sf_of_sci_large hOwn
   have hSciU := has_sf_of_sci_u64 hOwn
@@ -88,10 +88,10 @@ public theorem softFloatSegCert : SegCert [] softFloatMod.fns softFloatSpecs := 
     ⟨⟨rfl, rfl, rfl⟩, sf_to_u64_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, sf_to_i64_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, sf_of_u64_wp Γ hShr hRp⟩,
-    ⟨⟨rfl, rfl, rfl⟩, sf_mul128_lo_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, sf_mul128_hi_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, sf_mul192x64_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, sf_mul192_norm_wp Γ hMul64⟩,
     ⟨⟨rfl, rfl, rfl⟩, sf_of_sci_small_wp Γ hDivEx hRp⟩,
-    ⟨⟨rfl, rfl, rfl⟩, sf_of_sci_large_wp Γ hMulHi hMulLo hRp⟩,
+    ⟨⟨rfl, rfl, rfl⟩, sf_of_sci_large_wp Γ hMulNorm hRp⟩,
     ⟨⟨rfl, rfl, rfl⟩, sf_of_sci_u64_wp Γ hSciSm hSciLg⟩,
     ⟨⟨rfl, rfl, rfl⟩, lcnf_float_bin_wp Γ hAdd hSub hMul hDiv hBeq hLt hLe hMin hMax⟩,
     ⟨⟨rfl, rfl, rfl⟩, lcnf_float_un_wp Γ hSqrt hFl hCe hRd hToU hOfU hToI⟩,

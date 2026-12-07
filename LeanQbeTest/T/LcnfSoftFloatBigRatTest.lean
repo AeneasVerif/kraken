@@ -37,10 +37,10 @@ meta import LeanQbe.T.Native.Std3Guard
 # Verification, Differential Fuzz & UBSan Suite for `SoftFloat` + `BigRatBridge` (`LP-7b`)
 
 M6 private-import leaf test verifying:
-1. Structural invariants: `softFloatMod` (`27` fns, `0` externs, `0` exits), `rtC0FullMod`
-   (`107` fns, `0` externs, `38/38` `Lower.rtCalls`), `rtC0FullWithBigRatMod` (`143` fns, `0`
-   externs, `24` verified `BigRat` `C0Extern`s), `Coverage.covProgram` linked with `0` externs,
-   multi-target IL legality (`6/6`), `FastInterp.compile`, and `PrintC`/`PrintCpp`.
+1. Structural invariants: `softFloatMod` (`27` fns, `0` externs, `exits = ["lcnf_panic"]`),
+   `rtC0FullMod` (`107` fns, `0` externs, `38/38` `Lower.rtCalls`), `rtC0FullWithBigRatMod` (`143`
+   fns, `0` externs, `24` verified `BigRat` `C0Extern`s), `Coverage.covProgram` linked with `0`
+   externs, multi-target IL legality (`6/6`), `FastInterp.compile`, and `PrintC`/`PrintCpp`.
 2. IEEE-754 binary64 corner-case KATs (`±0.0`, `±Inf`, `NaN`, subnormals, `DBL_MIN`/`DBL_MAX`,
    round-to-nearest-even ties, subnormal-to-normal carries, saturating `toUInt*`/`toInt64`,
    `UInt64.toFloat`, `Float.ofScientific`) + deterministic differential fuzzing vs hardware `Float`
@@ -71,8 +71,9 @@ private def modSyms (m : Module) : List String :=
   m.fns.map (·.name) ++ m.externs.map (·.name) ++ m.exits
 
 #guard softFloatMod.fns.length == 27
+#guard softFloatMod.fns.all fun f => f.as.length <= 6
 #guard softFloatMod.externs.isEmpty
-#guard softFloatMod.exits.isEmpty
+#guard softFloatMod.exits == ["lcnf_panic"]
 #guard softFloatMod.checkAcyclic == true
 #guard softFloatMod.fiSupported == true
 #guard match FastInterp.compile softFloatMod with
@@ -172,6 +173,63 @@ private meta def runSfSciBoth (P : Prog) (m : Nat) (neg : Bool) (e : Nat) : IO (
   assertEq rFlat rSpec s!"FlatInterp≠Spec of_sci m={m} neg={neg} e={e}"
   assertEq rFi rSpec s!"FastInterp≠Spec of_sci m={m} neg={neg} e={e}"
   pure rSpec
+
+private meta def runSfSciU64Both (P : Prog) (m : BitVec 64) (neg : Bool)
+    (e : Nat) : IO (BitVec 64) := do
+  let nb : BitVec 64 := if neg then 1#64 else 0#64
+  let eb := BitVec.ofNat 64 e
+  let rSpec := sfOfSciU64 m nb eb
+  let rFlat ← match interpModule softFloatMod 40000 "sf_of_sci_u64"
+      [i64, i64, i64] [i64] (m, nb, eb, ()) ∅ with
+    | .ok (r, ()) _ => pure r
+    | _ => throw <| IO.userError s!"FlatInterp failed: sf_of_sci_u64 m={m} neg={neg} e={e}"
+  let rFi ← match AVM.run P 40000
+      (AVM.init P "sf_of_sci_u64" (encTup (ts := [i64, i64, i64]) (m, nb, eb, ())) ∅) with
+    | .done [w] _ => pure w.toBitVec
+    | _ => throw <| IO.userError s!"FastInterp failed: sf_of_sci_u64 m={m} neg={neg} e={e}"
+  assertEq rFlat rSpec s!"FlatInterp≠Spec sf_of_sci_u64 m={m} neg={neg} e={e}"
+  assertEq rFi rSpec s!"FastInterp≠Spec sf_of_sci_u64 m={m} neg={neg} e={e}"
+  pure rSpec
+
+private meta def assertPanicsBoth {as : List Ty} (P : Prog) (fn : String)
+    (args : Tup Val as) (encArgs : List UInt64) (expRt : BitVec 64) (msg : String) : IO Unit := do
+  match interpModule softFloatMod 20000 fn as [i64] args ∅ with
+  | .exit sym (as := eas) eargs _ =>
+    assertEq sym "lcnf_panic" s!"{msg} exit sym"
+    if h : eas = [i64, i64] then
+      let (rtGot, codeGot, ()) := h ▸ eargs
+      assertEq rtGot expRt s!"{msg} panic rt"
+      assertEq codeGot 8#64 s!"{msg} panic code"
+    else
+      throw <| IO.userError s!"{msg}: unexpected exit arg types {repr eas}"
+  | _ => throw <| IO.userError s!"{msg}: expected FlatInterp lcnf_panic exit"
+  match AVM.run P 20000 (AVM.init P fn encArgs ∅) with
+  | .trap => pure ()
+  | _ => throw <| IO.userError s!"{msg}: expected FastInterp trap on lcnf_panic"
+
+/-- 19 adversarial continued-fraction near-midpoint binary64 RNE test vectors across `u64`
+(including the 3 128-bit `-1` ULP counterexamples and the `125.39`-bit worst-case proximity vector
+`16525611975952477901e55`). -/
+private meta def cfMidpointKats : List (BitVec 64 × Bool × Nat × BitVec 64) :=
+  [ (3507665085003296281#64,  true,   73, 0x34A1339818257F0F#64)
+  , (7120190517612959703#64,  false, 120, 0x5CC3220DCD5899FD#64)
+  , (7555784487484408317#64,  false, 227, 0x72FBAA1DBF614551#64)
+  , (16525611975952477901#64, false,  55, 0x4F5762068A24FD55#64)
+  , (16525611975952477901#64, true,   55, 0x388192B3118A57C8#64)
+  , (14371240869903838702#64, false, 206, 0x6EAF0F7876BF9921#64)
+  , (7185620434951919351#64,  false, 206, 0x6E9F0F7876BF9921#64)
+  , (14240381035225919406#64, false, 121, 0x5D07EA9140AEC07C#64)
+  , (7120190517612959703#64,  false, 121, 0x5CF7EA9140AEC07C#64)
+  , (16792188601139559362#64, true,  251, 0x0FD0AF5675E14E18#64)
+  , (8396094300569779681#64,  true,  251, 0x0FC0AF5675E14E18#64)
+  , (9838157730118219477#64,  true,  292, 0x074107EECC80C937#64)
+  , (11637750841355304091#64, false,  87, 0x55F44C043F593C5C#64)
+  , (5746051152648897133#64,  false,  99, 0x58623A9B2015282E#64)
+  , (16144793521652160268#64, true,  153, 0x2427782580D6BCC0#64)
+  , (8072396760826080134#64,  true,  153, 0x2417782580D6BCC0#64)
+  , (7919297467006671880#64,  false, 170, 0x6726C03DA5AAFFDC#64)
+  , (6396440081968303209#64,  false, 148, 0x62915B0B73DEEA50#64)
+  , (8612187254057188965#64,  true,  179, 0x1EB35F6C26EC632F#64) ]
 
 private meta def cornerFloats : List (BitVec 64) :=
   [ 0x0000000000000000#64 -- +0.0
@@ -289,6 +347,29 @@ private meta def checkFloatBinary (P : Prog) (a b : BitVec 64) : IO Unit := do
     let got ← runSfSciBoth P m neg e
     let exp := bvOfF (Float.ofScientific m neg e)
     assertEq got exp s!"ofScientific({m}, {neg}, {e})"
+  -- 3b. 19 adversarial CF near-midpoint RNE KATs (192-bit scaling regression guard)
+  for (m, neg, e, expBits) in cfMidpointKats do
+    let gotU64 ← runSfSciU64Both P m neg e
+    assertEq gotU64 expBits s!"CF RNE sf_of_sci_u64({m.toNat}, {neg}, {e})"
+    let hwBits := bvOfF (Float.ofScientific m.toNat neg e)
+    assertEq gotU64 hwBits s!"CF RNE vs hw Float({m.toNat}, {neg}, {e})"
+    if m < (1#64 <<< 63) then
+      let gotSci ← runSfSciBoth P m.toNat neg e
+      assertEq gotSci expBits s!"CF RNE lcnf_float_of_sci({m.toNat}, {neg}, {e})"
+  -- 3c. Fail-loud lcnf_panic(rt, 8) on unsupported opcodes and boxed BigNat mantissas
+  let rtTag : BitVec 64 := 0xABCD1234#64
+  for badBin in [7#64, 8#64, 11#64, 99#64] do
+    let args := (rtTag, badBin, 0x3FF0000000000000#64, 0x4000000000000000#64, ())
+    assertPanicsBoth (as := [i64, i64, i64, i64]) P "lcnf_float_bin" args
+      (encTup (ts := [i64, i64, i64, i64]) args) rtTag s!"lcnf_float_bin op={badBin}"
+  for badUn in [3#64, 4#64, 5#64, 6#64, 7#64, 20#64, 99#64] do
+    let args := (rtTag, badUn, 0x3FF0000000000000#64, ())
+    assertPanicsBoth (as := [i64, i64, i64]) P "lcnf_float_un" args
+      (encTup (ts := [i64, i64, i64]) args) rtTag s!"lcnf_float_un op={badUn}"
+  for boxedM in [0#64, 0x100000#64, 0x8000000000000000#64] do
+    let args := (rtTag, boxedM, 0#64, 3#64, ())
+    assertPanicsBoth (as := [i64, i64, i64, i64]) P "lcnf_float_of_sci" args
+      (encTup (ts := [i64, i64, i64, i64]) args) rtTag s!"lcnf_float_of_sci boxed m={boxedM}"
   -- 4. Deterministic differential fuzzing (40 random pairs + 30 random ofScientific)
   let mut st : UInt64 := 0xCAFEBABE12345678
   for _ in [:40] do
@@ -371,11 +452,29 @@ private meta def runFull4 (P : Prog) (m : Mem 64) (fn : String)
 
 private meta def ubsanHarnessC : String := "
 #include <math.h>
+#include <setjmp.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include \"softfloat_bigrat_c0.h\"
+
+static jmp_buf g_panic_jmp;
+static int g_expect_panic = 0;
+static uint64_t g_panic_rt = 0;
+static uint64_t g_panic_code = 0;
+
+void tqbe_c_exit_handler(const char *target, size_t nargs,
+                         const uint8_t *const *args, const size_t *lens) {
+  if (g_expect_panic && strcmp(target, \"lcnf_panic\") == 0 &&
+      nargs == 2 && lens[0] == 8 && lens[1] == 8) {
+    memcpy(&g_panic_rt, args[0], 8);
+    memcpy(&g_panic_code, args[1], 8);
+    longjmp(g_panic_jmp, 1);
+  }
+  fprintf(stderr, \"UNEXPECTED EXIT: %s (nargs=%zu)\\n\", target, nargs);
+  abort();
+}
 
 static inline double u2d(uint64_t x) { double d; memcpy(&d, &x, 8); return d; }
 static inline uint64_t d2u(double d) { uint64_t x; memcpy(&x, &d, 8); return x; }
@@ -459,6 +558,69 @@ int main(void) {
     uint64_t got_sci = lcnf_float_of_sci(0, (mv << 1) | 1ULL, neg, (ev << 1) | 1ULL);
     CHECK(eq_f(got_sci, d2u(ds)), \"fuzz of_sci\");
   }
+  static const struct { uint64_t m; uint64_t neg; uint64_t e; uint64_t exp; } cf_kats[] = {
+    { 3507665085003296281ULL,  1ULL,  73ULL, 0x34A1339818257F0FULL },
+    { 7120190517612959703ULL,  0ULL, 120ULL, 0x5CC3220DCD5899FDULL },
+    { 7555784487484408317ULL,  0ULL, 227ULL, 0x72FBAA1DBF614551ULL },
+    { 16525611975952477901ULL, 0ULL,  55ULL, 0x4F5762068A24FD55ULL },
+    { 16525611975952477901ULL, 1ULL,  55ULL, 0x388192B3118A57C8ULL },
+    { 14371240869903838702ULL, 0ULL, 206ULL, 0x6EAF0F7876BF9921ULL },
+    { 7185620434951919351ULL,  0ULL, 206ULL, 0x6E9F0F7876BF9921ULL },
+    { 14240381035225919406ULL, 0ULL, 121ULL, 0x5D07EA9140AEC07CULL },
+    { 7120190517612959703ULL,  0ULL, 121ULL, 0x5CF7EA9140AEC07CULL },
+    { 16792188601139559362ULL, 1ULL, 251ULL, 0x0FD0AF5675E14E18ULL },
+    { 8396094300569779681ULL,  1ULL, 251ULL, 0x0FC0AF5675E14E18ULL },
+    { 9838157730118219477ULL,  1ULL, 292ULL, 0x074107EECC80C937ULL },
+    { 11637750841355304091ULL, 0ULL,  87ULL, 0x55F44C043F593C5CULL },
+    { 5746051152648897133ULL,  0ULL,  99ULL, 0x58623A9B2015282EULL },
+    { 16144793521652160268ULL, 1ULL, 153ULL, 0x2427782580D6BCC0ULL },
+    { 8072396760826080134ULL,  1ULL, 153ULL, 0x2417782580D6BCC0ULL },
+    { 7919297467006671880ULL,  0ULL, 170ULL, 0x6726C03DA5AAFFDCULL },
+    { 6396440081968303209ULL,  0ULL, 148ULL, 0x62915B0B73DEEA50ULL },
+    { 8612187254057188965ULL,  1ULL, 179ULL, 0x1EB35F6C26EC632FULL }
+  };
+  for (size_t i = 0; i < sizeof(cf_kats) / sizeof(cf_kats[0]); i++) {
+    char buf[64];
+    snprintf(buf, sizeof(buf), \"%llue%s%llu\",
+      (unsigned long long)cf_kats[i].m, cf_kats[i].neg ? \"-\" : \"\",
+      (unsigned long long)cf_kats[i].e);
+    uint64_t strtod_bits = d2u(strtod(buf, NULL));
+    CHECK(strtod_bits == cf_kats[i].exp, \"cf kat strtod\");
+    CHECK(sf_of_sci_u64(cf_kats[i].m, cf_kats[i].neg, cf_kats[i].e) == cf_kats[i].exp,
+          \"cf kat sf_of_sci_u64\");
+    if (cf_kats[i].m < (1ULL << 63)) {
+      uint64_t got = lcnf_float_of_sci(0, (cf_kats[i].m << 1) | 1ULL,
+                                       cf_kats[i].neg, (cf_kats[i].e << 1) | 1ULL);
+      CHECK(got == cf_kats[i].exp, \"cf kat lcnf_float_of_sci\");
+    }
+  }
+  static const uint64_t bad_bin_ops[] = { 7ULL, 8ULL, 11ULL, 99ULL };
+  for (volatile size_t i = 0; i < sizeof(bad_bin_ops) / sizeof(bad_bin_ops[0]); i++) {
+    g_panic_rt = 0; g_panic_code = 0; g_expect_panic = 1;
+    if (setjmp(g_panic_jmp) == 0) {
+      (void)lcnf_float_bin(0xABCD1234ULL, bad_bin_ops[i], 0x3FF0000000000000ULL, 0ULL);
+      CHECK(0, \"lcnf_float_bin did not panic\");
+    }
+    g_expect_panic = 0;
+    CHECK(g_panic_rt == 0xABCD1234ULL && g_panic_code == 8ULL, \"lcnf_float_bin panic args\");
+  }
+  static const uint64_t bad_un_ops[] = { 3ULL, 4ULL, 5ULL, 6ULL, 7ULL, 20ULL, 99ULL };
+  for (volatile size_t i = 0; i < sizeof(bad_un_ops) / sizeof(bad_un_ops[0]); i++) {
+    g_panic_rt = 0; g_panic_code = 0; g_expect_panic = 1;
+    if (setjmp(g_panic_jmp) == 0) {
+      (void)lcnf_float_un(0xABCD1234ULL, bad_un_ops[i], 0x3FF0000000000000ULL);
+      CHECK(0, \"lcnf_float_un did not panic\");
+    }
+    g_expect_panic = 0;
+    CHECK(g_panic_rt == 0xABCD1234ULL && g_panic_code == 8ULL, \"lcnf_float_un panic args\");
+  }
+  g_panic_rt = 0; g_panic_code = 0; g_expect_panic = 1;
+  if (setjmp(g_panic_jmp) == 0) {
+    (void)lcnf_float_of_sci(0xABCD1234ULL, 0x100000ULL, 0ULL, 3ULL);
+    CHECK(0, \"lcnf_float_of_sci boxed BigNat did not panic\");
+  }
+  g_expect_panic = 0;
+  CHECK(g_panic_rt == 0xABCD1234ULL && g_panic_code == 8ULL, \"lcnf_float_of_sci panic args\");
   uint64_t pool[5];
   uint64_t buf[256];
   uint64_t q1[2], q2[2], q3[2];
@@ -477,7 +639,7 @@ int main(void) {
 private meta def combinedUbsanMod : Module :=
   { fns := softFloatMod.fns ++ LeanQbe.T.Std.BigNum.Src.BigRat.bigNumMod.fns
     externs := []
-    exits := [] }
+    exits := ["lcnf_panic"] }
 
 private meta def runCmdChecked (cmd : String) (args : Array String) : IO String := do
   let out ← IO.Process.output { cmd := cmd, args := args }
@@ -505,6 +667,7 @@ private meta def runCmdChecked (cmd : String) (args : Array String) : IO String 
     IO.FS.writeFile drvFile ubsanHarnessC
     let _ ← runCmdChecked "/usr/bin/gcc"
       #[ "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror"
+       , "-DTQBE_C_EXIT_CALLBACK=1"
        , "-fsanitize=address,undefined", "-fno-sanitize-recover=all"
        , "-I", dir.toString, "-I", "LeanQbe/T/Runtime"
        , cFile.toString, drvFile.toString, "-lm", "-o", binFile.toString ]
@@ -528,5 +691,38 @@ private meta def runCmdChecked (cmd : String) (args : Array String) : IO String 
 #assert_std3 nv_bigRatBridge_nonvacuous
 #assert_std3 sfDivStep_arith
 #assert_std3 sfSqrtStep_arith
+#assert_std3 sfOfSciU64_rne_cf1
+#assert_std3 sfOfSciU64_rne_cf2
+#assert_std3 sfOfSciU64_rne_cf3
+#assert_std3 sfOfSciU64_rne_cf_worst
+
+/-- Kernel WP witness (`Q := False`) proving unsupported float opcodes (`pow = 7`, `toString = 20`)
+and boxed `BigNat` mantissas (`(m &&& 1) == 0`) exit via `lcnf_panic(rt, 8)` in `rtC0FullEnv`. -/
+theorem nv_softFloat_panic_wp (rt : BitVec 64) (m : Mem 64) :
+    let Xpanic : XPost := fun sym ts args m' =>
+      sym = "lcnf_panic" ∧ ts = [i64, i64] ∧
+      HEq args ((rt, 8#64, ()) : Tup Val [i64, i64]) ∧ m' = m
+    Func.wp rtC0FullEnv lcnf_float_bin.body
+      (rt, 7#64, 0#64, 0#64, ()) m (fun _ _ => False) Xpanic ∧
+    Func.wp rtC0FullEnv lcnf_float_un.body
+      (rt, 20#64, 0#64, ()) m (fun _ _ => False) Xpanic ∧
+    Func.wp rtC0FullEnv lcnf_float_of_sci.body
+      (rt, 0x100000#64, 0#64, 3#64, ()) m (fun _ _ => False) Xpanic := by
+  have hSfSat : rtC0FullEnv.Sat softFloatSpecs := rtC0FullEnv_sat.right
+  refine ⟨?_, ?_, ?_⟩
+  · exact rtC0FullMod_fn_sound
+      (fn := lcnf_float_bin)
+      (List.mem_append_right _ (List.mem_of_getElem? (i := 24) rfl))
+      (has_lcnf_float_bin hSfSat _ _ _ _ ⟨rfl, rfl, HEq.rfl, rfl⟩)
+  · exact rtC0FullMod_fn_sound
+      (fn := lcnf_float_un)
+      (List.mem_append_right _ (List.mem_of_getElem? (i := 25) rfl))
+      (has_lcnf_float_un hSfSat _ _ _ _ ⟨rfl, rfl, HEq.rfl, rfl⟩)
+  · exact rtC0FullMod_fn_sound
+      (fn := lcnf_float_of_sci)
+      (List.mem_append_right _ (List.mem_of_getElem? (i := 26) rfl))
+      (has_lcnf_float_of_sci hSfSat _ _ _ _ ⟨rfl, rfl, HEq.rfl, rfl⟩)
+
+#assert_std3 nv_softFloat_panic_wp
 
 end LeanQbeTest.T.LcnfSoftFloatBigRatTest

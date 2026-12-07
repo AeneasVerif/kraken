@@ -69,6 +69,34 @@ private theorem wp_call_pure4 {Γ : Env} {nm : Sym}
   exact ⟨fun r m' => wp Γ Q X (k r) m', X, h (a.val, b.val, c.val, d.val, ()) m _ X hk,
     fun _ _ hp => hp, fun _ _ _ _ hx => hx⟩
 
+private theorem wp_call_pure4_4 {Γ : Env} {nm : Sym}
+    {f : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 →
+      BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64}
+    (h : Γ.Has nm (sfPureSpec4_4 f)) {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {a b c d : Arg Val i64} {k : Tup Val [i64, i64, i64, i64] → Expr Val Cont rs}
+    (hk : let p := f a.val b.val c.val d.val
+          wp Γ Q X (k (p.1, p.2.1, p.2.2.1, p.2.2.2, ())) m) :
+    wp Γ Q X (.call nm (as := [i64, i64, i64, i64]) (bs := [i64, i64, i64, i64])
+      (a, b, c, d, ()) k) m := by
+  simp only [wp, vals]
+  exact ⟨fun r m' => wp Γ Q X (k r) m', X, h (a.val, b.val, c.val, d.val, ()) m _ X hk,
+    fun _ _ hp => hp, fun _ _ _ _ hx => hx⟩
+
+private theorem wp_call_pure6_4 {Γ : Env} {nm : Sym}
+    {f : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 →
+      BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64}
+    (h : Γ.Has nm (sfPureSpec6_4 f)) {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {a2 a1 a0 b2 b1 b0 : Arg Val i64}
+    {k : Tup Val [i64, i64, i64, i64] → Expr Val Cont rs}
+    (hk : let p := f a2.val a1.val a0.val b2.val b1.val b0.val
+          wp Γ Q X (k (p.1, p.2.1, p.2.2.1, p.2.2.2, ())) m) :
+    wp Γ Q X (.call nm (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64, i64, i64, i64])
+      (a2, a1, a0, b2, b1, b0, ()) k) m := by
+  simp only [wp, vals]
+  exact ⟨fun r m' => wp Γ Q X (k r) m', X,
+    h (a2.val, a1.val, a0.val, b2.val, b1.val, b0.val, ()) m _ X hk,
+    fun _ _ hp => hp, fun _ _ _ _ hx => hx⟩
+
 private theorem wp_join_pure_val {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {bodies : Tup Cont [ts] → Blocks Val Cont rs [ts]}
     {entry : Tup Cont [ts] → Expr Val Cont rs}
@@ -605,22 +633,39 @@ public theorem sf_of_u64_wp (Γ : Env)
     refine wp_call_pure2 hShr ?_; wp_unfold
     exact j_ite_f hJ' (bv_ule_f hgt)
 
-public theorem sf_mul128_lo_wp (Γ : Env) :
-    ∀ xs m Q X, sfMul128LoSpec xs m Q X → Func.wp Γ sf_mul128_lo.body xs m Q X := by
-  rintro ⟨ahi, alo, bhi, blo, ⟨⟩⟩ m Q X hQ
-  dsimp only [Func.wp, sf_mul128_lo, sf_mul128_lo_body, sfMul128LoSpec, sfPureSpec4] at hQ ⊢
+public theorem sf_mul192x64_wp (Γ : Env) :
+    ∀ xs m Q X, sfMul192x64Spec xs m Q X → Func.wp Γ sf_mul192x64.body xs m Q X := by
+  rintro ⟨a2, a1, a0, b, ⟨⟩⟩ m Q X hQ
+  dsimp only [Func.wp, sf_mul192x64, sf_mul192x64_body, sfMul192x64Spec, sfPureSpec4_4,
+    sfMul192x64, sfAddc64] at hQ ⊢
   wp_unfold_all
   exact hQ
 
-public theorem sf_mul128_hi_wp (Γ : Env) :
-    ∀ xs m Q X, sfMul128HiSpec xs m Q X → Func.wp Γ sf_mul128_hi.body xs m Q X := by
-  rintro ⟨ahi, alo, bhi, blo, ⟨⟩⟩ m Q X hQ
-  dsimp only [Func.wp, sf_mul128_hi, sf_mul128_hi_body, sfMul128HiSpec, sfPureSpec4] at hQ ⊢
+public theorem sf_mul192_norm_wp (Γ : Env)
+    (hMul64 : Γ.Has "sf_mul192x64" sfMul192x64Spec) :
+    ∀ xs m Q X, sfMul192NormSpec xs m Q X → Func.wp Γ sf_mul192_norm.body xs m Q X := by
+  rintro ⟨a2, a1, a0, b2, b1, b0, ⟨⟩⟩ m Q X hQ
+  dsimp only [Func.wp, sf_mul192_norm, sf_mul192_norm_body, sfMul192NormSpec,
+    sfPureSpec6_4] at hQ ⊢
+  unfold sfMul192Norm at hQ
+  refine wp_call_pure4_4 hMul64 ?_
+  refine wp_call_pure4_4 hMul64 ?_
+  dsimp only [Arg.val]
+  generalize sfMul192x64 a2 a1 a0 b0 = h at hQ ⊢
+  generalize sfMul192x64 a2 a1 a0 b1 = v at hQ ⊢
   wp_unfold_all
-  have hz0 : BitVec.ofNat 64 0 = (0 : BitVec 64) := rfl
-  have hadd0 : ∀ v : BitVec 64, v + (0 : BitVec 64) = v := BitVec.add_zero
-  simp only [Bool.toNat_false, hz0, hadd0, Nat.add_zero]
-  exact hQ
+  refine wp_call_pure4_4 hMul64 ?_
+  dsimp only [Arg.val]
+  generalize sfMul192x64 a2 a1 a0 b2 = w at hQ ⊢
+  wp_unfold_all
+  dsimp only [sfAddc64] at hQ
+  refine ⟨fun hge => ?_, fun hlt => ?_⟩
+  · split at hQ
+    · exact hQ
+    · rename_i hnot; exact absurd (bv_ule_t hge) hnot
+  · split at hQ
+    · rename_i hle; exact absurd hle (bv_ule_f hlt)
+    · exact hQ
 
 /-! ## 5. Arithmetic (`sf_add`, `sf_mul`, `sf_div`) & Dispatchers (`lcnf_float_*`) -/
 
@@ -1080,36 +1125,24 @@ public theorem lcnf_float_bin_wp (Γ : Env)
     (hLe : Γ.Has "sf_le" sfLeSpec) (hMin : Γ.Has "sf_fmin" sfFminSpec)
     (hMax : Γ.Has "sf_fmax" sfFmaxSpec) :
     ∀ xs m Q X, lcnfFloatBinSpec xs m Q X → Func.wp Γ lcnf_float_bin.body xs m Q X := by
-  rintro ⟨rt, op, a, b, ⟨⟩⟩ m Q X hQ
-  dsimp only [Func.wp, lcnf_float_bin, lcnf_float_bin_body, lcnfFloatBinSpec, sfPureSpec4] at hQ ⊢
-  unfold sfFloatBin at hQ
+  rintro ⟨rt, op, a, b, ⟨⟩⟩ m Q X hPre
+  dsimp only [Func.wp, lcnf_float_bin, lcnf_float_bin_body] at hPre ⊢
   wp_unfold
-  refine ⟨fun h0 => by refine wp_call_pure2 hAdd ?_; wp_unfold; exact q_ite_t hQ (bv_eq_t h0),
-    fun h0 => ?_⟩
-  have hQ := q_ite_f hQ (b_f_ne (bv_eq_f h0))
-  refine ⟨fun h1 => by refine wp_call_pure2 hSub ?_; wp_unfold; exact q_ite_t hQ (bv_eq_t h1),
-    fun h1 => ?_⟩
-  have hQ := q_ite_f hQ (b_f_ne (bv_eq_f h1))
-  refine ⟨fun h2 => by refine wp_call_pure2 hMul ?_; wp_unfold; exact q_ite_t hQ (bv_eq_t h2),
-    fun h2 => ?_⟩
-  have hQ := q_ite_f hQ (b_f_ne (bv_eq_f h2))
-  refine ⟨fun h3 => by refine wp_call_pure2 hDiv ?_; wp_unfold; exact q_ite_t hQ (bv_eq_t h3),
-    fun h3 => ?_⟩
-  have hQ := q_ite_f hQ (b_f_ne (bv_eq_f h3))
-  refine ⟨fun h4 => by refine wp_call_pure2 hBeq ?_; wp_unfold; exact q_ite_t hQ (bv_eq_t h4),
-    fun h4 => ?_⟩
-  have hQ := q_ite_f hQ (b_f_ne (bv_eq_f h4))
-  refine ⟨fun h5 => by refine wp_call_pure2 hLt ?_; wp_unfold; exact q_ite_t hQ (bv_eq_t h5),
-    fun h5 => ?_⟩
-  have hQ := q_ite_f hQ (b_f_ne (bv_eq_f h5))
-  refine ⟨fun h6 => by refine wp_call_pure2 hLe ?_; wp_unfold; exact q_ite_t hQ (bv_eq_t h6),
-    fun h6 => ?_⟩
-  have hQ := q_ite_f hQ (b_f_ne (bv_eq_f h6))
-  refine ⟨fun h9 => by refine wp_call_pure2 hMin ?_; wp_unfold; exact q_ite_t hQ (bv_eq_t h9),
-    fun h9 => ?_⟩
-  have hQ := q_ite_f hQ (b_f_ne (bv_eq_f h9))
-  refine ⟨fun h10 => by refine wp_call_pure2 hMax ?_; wp_unfold; exact q_ite_t hQ (bv_eq_t h10),
-    fun h10 => q_ite_f hQ (b_f_ne (bv_eq_f h10))⟩
+  refine ⟨fun h0 => by subst h0; refine wp_call_pure2 hAdd ?_; wp_unfold; exact hPre, fun h0 => ?_⟩
+  refine ⟨fun h1 => by subst h1; refine wp_call_pure2 hSub ?_; wp_unfold; exact hPre, fun h1 => ?_⟩
+  refine ⟨fun h2 => by subst h2; refine wp_call_pure2 hMul ?_; wp_unfold; exact hPre, fun h2 => ?_⟩
+  refine ⟨fun h3 => by subst h3; refine wp_call_pure2 hDiv ?_; wp_unfold; exact hPre, fun h3 => ?_⟩
+  refine ⟨fun h4 => by subst h4; refine wp_call_pure2 hBeq ?_; wp_unfold; exact hPre, fun h4 => ?_⟩
+  refine ⟨fun h5 => by subst h5; refine wp_call_pure2 hLt ?_; wp_unfold; exact hPre, fun h5 => ?_⟩
+  refine ⟨fun h6 => by subst h6; refine wp_call_pure2 hLe ?_; wp_unfold; exact hPre, fun h6 => ?_⟩
+  refine ⟨fun h9 => by subst h9; refine wp_call_pure2 hMin ?_; wp_unfold; exact hPre, fun h9 => ?_⟩
+  refine ⟨fun h10 => by subst h10; refine wp_call_pure2 hMax ?_; wp_unfold; exact hPre,
+    fun h10 => ?_⟩
+  have hns : sfBinOpSupported op = false := by
+    simp only [sfBinOpSupported, Bool.or_eq_false_iff, beq_eq_false_iff_ne]
+    exact ⟨⟨⟨⟨⟨⟨⟨⟨h0, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h9⟩, h10⟩
+  simp only [lcnfFloatBinSpec, sfPanicCode, hns, Bool.false_eq_true, ↓reduceIte] at hPre
+  exact hPre
 
 public theorem lcnf_float_un_wp (Γ : Env)
     (hSqrt : Γ.Has "sf_sqrt" sfSqrtSpec) (hFl : Γ.Has "sf_floor" sfFloorSpec)
@@ -1117,113 +1150,114 @@ public theorem lcnf_float_un_wp (Γ : Env)
     (hToU : Γ.Has "sf_to_u64" sfToU64Spec) (hOfU : Γ.Has "sf_of_u64" sfOfU64Spec)
     (hToI : Γ.Has "sf_to_i64" sfToI64Spec) :
     ∀ xs m Q X, lcnfFloatUnSpec xs m Q X → Func.wp Γ lcnf_float_un.body xs m Q X := by
-  rintro ⟨rt, op, a, ⟨⟩⟩ m Q X hQ
-  dsimp only [Func.wp, lcnf_float_un, lcnf_float_un_body, lcnfFloatUnSpec, sfPureSpec3] at hQ ⊢
-  unfold sfFloatUn at hQ
-  dsimp only [sfNeg, sfAbs, sfIsNaN, sfIsInf, sfIsFinite, sfSignMask, sfAbsMask, sfPosInf] at hQ
+  rintro ⟨rt, op, a, ⟨⟩⟩ m Q X hPre
+  dsimp only [Func.wp, lcnf_float_un, lcnf_float_un_body] at hPre ⊢
   wp_unfold
-  refine ⟨fun h0 => q_ite_t hQ (bv_eq_t h0), fun h0 => ?_⟩
-  have hQ := q_ite_f hQ (b_f_ne (bv_eq_f h0))
-  refine ⟨fun h1 => q_ite_t hQ (bv_eq_t h1), fun h1 => ?_⟩
-  have hQ := q_ite_f hQ (b_f_ne (bv_eq_f h1))
-  refine ⟨fun h2 => by refine wp_call_pure1 hSqrt ?_; wp_unfold; exact q_ite_t hQ (bv_eq_t h2),
-    fun h2 => ?_⟩
-  have hQ := q_ite_f hQ (b_f_ne (bv_eq_f h2))
-  refine ⟨fun h8 => by refine wp_call_pure1 hFl ?_; wp_unfold; exact q_ite_t hQ (bv_eq_t h8),
-    fun h8 => ?_⟩
-  have hQ := q_ite_f hQ (b_f_ne (bv_eq_f h8))
-  refine ⟨fun h9 => by refine wp_call_pure1 hCe ?_; wp_unfold; exact q_ite_t hQ (bv_eq_t h9),
-    fun h9 => ?_⟩
-  have hQ := q_ite_f hQ (b_f_ne (bv_eq_f h9))
-  refine ⟨fun h10 => by refine wp_call_pure1 hRd ?_; wp_unfold; exact q_ite_t hQ (bv_eq_t h10),
+  refine ⟨fun h0 => by subst h0; exact hPre, fun h0 => ?_⟩
+  refine ⟨fun h1 => by subst h1; exact hPre, fun h1 => ?_⟩
+  refine ⟨fun h2 => by subst h2; refine wp_call_pure1 hSqrt ?_; wp_unfold; exact hPre, fun h2 => ?_⟩
+  refine ⟨fun h8 => by subst h8; refine wp_call_pure1 hFl ?_; wp_unfold; exact hPre, fun h8 => ?_⟩
+  refine ⟨fun h9 => by subst h9; refine wp_call_pure1 hCe ?_; wp_unfold; exact hPre, fun h9 => ?_⟩
+  refine ⟨fun h10 => by subst h10; refine wp_call_pure1 hRd ?_; wp_unfold; exact hPre,
     fun h10 => ?_⟩
-  have hQ := q_ite_f hQ (b_f_ne (bv_eq_f h10))
   refine ⟨fun h11 => ?_, fun h11 => ?_⟩
-  · have hQ := q_ite_t hQ (bv_eq_t h11)
+  · subst h11
+    have hQ : Q (if 0x7FF0000000000000#64 < (a &&& 0x7FFFFFFFFFFFFFFF#64) then 1#64 else 0#64, ())
+        m := by
+      dsimp only [lcnfFloatUnSpec, sfUnOpSupported, sfFloatUn, sfIsNaN, sfAbsMask, sfPosInf] at hPre
+      by_cases h : (0x7FF0000000000000#64 : BitVec 64) < (a &&& 0x7FFFFFFFFFFFFFFF#64) <;>
+        simpa [h] using hPre
     refine wp_join_eq1
       (if 0x7FF0000000000000#64 < (a &&& 0x7FFFFFFFFFFFFFFF#64) then 1#64 else 0#64)
-      (fun _ => by
-        dsimp only [Blocks.get_here]; wp_unfold
-        by_cases h : (0x7FF0000000000000#64 : BitVec 64) < (a &&& 0x7FFFFFFFFFFFFFFF#64) <;>
-          simpa [h] using hQ)
+      (fun _ => by dsimp only [Blocks.get_here]; wp_unfold; exact hQ)
       (fun J hJ => by
         wp_unfold
         refine ⟨fun ht => j_ite_t hJ (bv_ult_t ht), fun hf => j_ite_f hJ (bv_ult_f hf)⟩)
-  · have hQ := q_ite_f hQ (b_f_ne (bv_eq_f h11))
-    refine ⟨fun h12 => ?_, fun h12 => ?_⟩
-    · have hQ := q_ite_t hQ (bv_eq_t h12)
+  · refine ⟨fun h12 => ?_, fun h12 => ?_⟩
+    · subst h12
+      have hQ : Q (if (a &&& 0x7FFFFFFFFFFFFFFF#64) == 0x7FF0000000000000#64 then 1#64 else 0#64,
+          ()) m := hPre
       refine wp_join_eq1
         (if (a &&& 0x7FFFFFFFFFFFFFFF#64) == 0x7FF0000000000000#64 then 1#64 else 0#64)
         (fun _ => by dsimp only [Blocks.get_here]; wp_unfold; simpa only [beq_iff_eq] using hQ)
         (fun J hJ => by
           wp_unfold
           refine ⟨fun ht => j_ite_t hJ (bv_eq_t ht), fun hf => j_ite_f hJ (b_f_ne (bv_eq_f hf))⟩)
-    · have hQ := q_ite_f hQ (b_f_ne (bv_eq_f h12))
-      refine ⟨fun h13 => ?_, fun h13 => ?_⟩
-      · have hQ := q_ite_t hQ (bv_eq_t h13)
+    · refine ⟨fun h13 => ?_, fun h13 => ?_⟩
+      · subst h13
+        have hQ : Q (if ((a >>> 52) &&& 0x7FF#64) < 0x7FF#64 then 1#64 else 0#64, ()) m := by
+          dsimp only [lcnfFloatUnSpec, sfUnOpSupported, sfFloatUn, sfIsFinite] at hPre
+          by_cases h : ((a >>> 52) &&& 0x7FF#64) < 0x7FF#64 <;> simpa [h] using hPre
         refine wp_join_eq1 (if ((a >>> 52) &&& 0x7FF#64) < 0x7FF#64 then 1#64 else 0#64)
-          (fun _ => by
-            dsimp only [Blocks.get_here]; wp_unfold
-            by_cases h : ((a >>> 52) &&& 0x7FF#64) < 0x7FF#64 <;> simpa [h] using hQ)
+          (fun _ => by dsimp only [Blocks.get_here]; wp_unfold; exact hQ)
           (fun J hJ => by
             wp_unfold
             refine ⟨fun ht => j_ite_t hJ (bv_ult_t ht), fun hf => j_ite_f hJ (bv_ult_f hf)⟩)
-      · have hQ := q_ite_f hQ (b_f_ne (bv_eq_f h13))
-        refine ⟨fun h14 => by
-            refine wp_call_pure1 hToU ?_; wp_unfold; exact q_ite_t hQ (bv_eq_t h14),
+      · refine ⟨fun h14 => by
+            subst h14; refine wp_call_pure1 hToU ?_; wp_unfold; exact hPre,
           fun h14 => ?_⟩
-        have hQ := q_ite_f hQ (b_f_ne (bv_eq_f h14))
         refine ⟨fun h15 => by
-            refine wp_call_pure1 hOfU ?_; wp_unfold; exact q_ite_t hQ (bv_eq_t h15),
+            subst h15; refine wp_call_pure1 hOfU ?_; wp_unfold; exact hPre,
           fun h15 => ?_⟩
-        have hQ := q_ite_f hQ (b_f_ne (bv_eq_f h15))
         refine ⟨fun h16 => ?_, fun h16 => ?_⟩
-        · have hQ := q_ite_t hQ (bv_eq_t h16)
+        · subst h16
+          have hQ : Q (if 0xFFFFFFFF#64 < sfToU64 a then 0xFFFFFFFF#64 else sfToU64 a, ()) m :=
+            hPre
           refine wp_call_pure1 hToU ?_
           refine wp_join_eq1 (if 0xFFFFFFFF#64 < sfToU64 a then 0xFFFFFFFF#64 else sfToU64 a)
             (fun _ => by dsimp only [Blocks.get_here]; wp_unfold; exact hQ)
             (fun J hJ => by
               wp_unfold
               refine ⟨fun ht => j_ite_t hJ (bv_ult_t ht), fun hf => j_ite_f hJ (bv_ult_f hf)⟩)
-        · have hQ := q_ite_f hQ (b_f_ne (bv_eq_f h16))
-          refine ⟨fun h17 => ?_, fun h17 => ?_⟩
-          · have hQ := q_ite_t hQ (bv_eq_t h17)
+        · refine ⟨fun h17 => ?_, fun h17 => ?_⟩
+          · subst h17
+            have hQ : Q (if 0xFFFF#64 < sfToU64 a then 0xFFFF#64 else sfToU64 a, ()) m := hPre
             refine wp_call_pure1 hToU ?_
             refine wp_join_eq1 (if 0xFFFF#64 < sfToU64 a then 0xFFFF#64 else sfToU64 a)
               (fun _ => by dsimp only [Blocks.get_here]; wp_unfold; exact hQ)
               (fun J hJ => by
                 wp_unfold
                 refine ⟨fun ht => j_ite_t hJ (bv_ult_t ht), fun hf => j_ite_f hJ (bv_ult_f hf)⟩)
-          · have hQ := q_ite_f hQ (b_f_ne (bv_eq_f h17))
-            refine ⟨fun h18 => ?_, fun h18 => ?_⟩
-            · have hQ := q_ite_t hQ (bv_eq_t h18)
+          · refine ⟨fun h18 => ?_, fun h18 => ?_⟩
+            · subst h18
+              have hQ : Q (if 0xFF#64 < sfToU64 a then 0xFF#64 else sfToU64 a, ()) m := hPre
               refine wp_call_pure1 hToU ?_
               refine wp_join_eq1 (if 0xFF#64 < sfToU64 a then 0xFF#64 else sfToU64 a)
                 (fun _ => by dsimp only [Blocks.get_here]; wp_unfold; exact hQ)
                 (fun J hJ => by
                   wp_unfold
                   refine ⟨fun ht => j_ite_t hJ (bv_ult_t ht), fun hf => j_ite_f hJ (bv_ult_f hf)⟩)
-            · have hQ := q_ite_f hQ (b_f_ne (bv_eq_f h18))
-              refine ⟨fun h19 => by
-                refine wp_call_pure1 hToI ?_; wp_unfold; exact q_ite_t hQ (bv_eq_t h19),
-                fun h19 => q_ite_f hQ (b_f_ne (bv_eq_f h19))⟩
+            · refine ⟨fun h19 => by
+                  subst h19; refine wp_call_pure1 hToI ?_; wp_unfold; exact hPre,
+                fun h19 => ?_⟩
+              have hns : sfUnOpSupported op = false := by
+                simp only [sfUnOpSupported, Bool.or_eq_false_iff, beq_eq_false_iff_ne]
+                exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h0, h1⟩, h2⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩,
+                  h14⟩, h15⟩, h16⟩, h17⟩, h18⟩, h19⟩
+              simp only [lcnfFloatUnSpec, sfPanicCode, hns, Bool.false_eq_true, ↓reduceIte] at hPre
+              exact hPre
 
 public theorem lcnf_float_of_sci_wp (Γ : Env) (hSci : Γ.Has "sf_of_sci_u64" sfOfSciU64Spec) :
     ∀ xs m Q X, lcnfFloatOfSciSpec xs m Q X → Func.wp Γ lcnf_float_of_sci.body xs m Q X := by
-  rintro ⟨rt, mv, neg, ev, ⟨⟩⟩ m Q X hQ
-  dsimp only [Func.wp, lcnf_float_of_sci, lcnf_float_of_sci_body, lcnfFloatOfSciSpec,
-    sfPureSpec4] at hQ ⊢
-  unfold sfFloatOfSci at hQ
+  rintro ⟨rt, mv, neg, ev, ⟨⟩⟩ m Q X hPre
+  dsimp only [Func.wp, lcnf_float_of_sci, lcnf_float_of_sci_body] at hPre ⊢
   wp_unfold
-  refine ⟨fun hm0 => q_ite_t hQ (bv_eq_t hm0), fun hm1 => ?_⟩
-  have hQ := q_ite_f hQ (b_f_ne (bv_eq_f hm1))
-  let ev' := if (ev &&& 1#64) != 0#64 then ev >>> 1 else 1000000#64
-  refine wp_join_eq1 ev' (fun _ => ?_) (fun J hJ => ?_)
-  · dsimp only [Blocks.get_here]
-    refine wp_call_pure3 hSci ?_; wp_unfold; exact hQ
-  · wp_unfold
-    have hJ' : J (if (ev &&& 1#64) != 0#64 then ev >>> 1 else 1000000#64, ()) m := hJ
-    refine ⟨fun he => j_ite_t hJ' (bv_ne_t he), fun he => j_ite_f hJ' (b_f_ne (bv_ne_f he))⟩
+  refine ⟨fun hm0 => ?_, fun hm1 => ?_⟩
+  · have hb : (mv &&& 1#64 == 0#64) = true := bv_eq_t hm0
+    simp only [lcnfFloatOfSciSpec, sfPanicCode, hb, ↓reduceIte] at hPre
+    exact hPre
+  · have hQ : Q (sfOfSciU64 (mv >>> 1) neg (if (ev &&& 1#64) != 0#64 then ev >>> 1 else 1000000#64),
+        ()) m := by
+      have hb : (mv &&& 1#64 == 0#64) = false := bv_eq_f hm1
+      simp only [lcnfFloatOfSciSpec, sfFloatOfSci, hb, Bool.false_eq_true, ↓reduceIte] at hPre
+      exact hPre
+    let ev' := if (ev &&& 1#64) != 0#64 then ev >>> 1 else 1000000#64
+    refine wp_join_eq1 ev' (fun _ => ?_) (fun J hJ => ?_)
+    · dsimp only [Blocks.get_here]
+      refine wp_call_pure3 hSci ?_; wp_unfold; exact hQ
+    · wp_unfold
+      have hJ' : J (if (ev &&& 1#64) != 0#64 then ev >>> 1 else 1000000#64, ()) m := hJ
+      refine ⟨fun he => j_ite_t hJ' (bv_ne_t he), fun he => j_ite_f hJ' (b_f_ne (bv_ne_f he))⟩
 
 /-! ## 6. Loop Proofs (`sf_div_u64_exact`, `sf_sqrt`, `sf_of_sci_small`, `sf_of_sci_large`) -/
 
@@ -1610,38 +1644,31 @@ public theorem sf_of_sci_small_wp (Γ : Env)
           simp only [lo1, hi1, exp1, hb, Bool.false_eq_true, ↓reduceIte] at hJ1
           exact hJ1
 
-private theorem j_ite3_t {J : Cont [i64, i64, i64]} {m : Mem 64} {c : Prop} [Decidable c]
-    {t1 e1 t2 e2 t3 e3 : BitVec 64}
-    (hJ : J (if c then t1 else e1, if c then t2 else e2, if c then t3 else e3, ()) m) (h : c) :
-    J (t1, t2, t3, ()) m := by
-  simp only [h, ↓reduceIte] at hJ; exact hJ
-
-private theorem j_ite3_f {J : Cont [i64, i64, i64]} {m : Mem 64} {c : Prop} [Decidable c]
-    {t1 e1 t2 e2 t3 e3 : BitVec 64}
-    (hJ : J (if c then t1 else e1, if c then t2 else e2, if c then t3 else e3, ()) m) (h : ¬ c) :
-    J (e1, e2, e3, ()) m := by
-  simp only [h, ↓reduceIte] at hJ; exact hJ
-
-private theorem sfOfSciLargeLoop_unfold {k : Nat} {remE ahi alo ea bhi blo eb : BitVec 64}
-    (hne : remE ≠ 0#64) :
-    sfOfSciLargeLoop (k + 1) remE ahi alo ea bhi blo eb =
+private theorem sfOfSciLargeLoop_unfold {k : Nat}
+    {remE a2 a1 a0 ea b2 b1 b0 eb : BitVec 64} (hne : remE ≠ 0#64) :
+    sfOfSciLargeLoop (k + 1) remE a2 a1 a0 ea b2 b1 b0 eb =
       sfOfSciLargeLoop k (remE >>> 1)
-        (if (remE &&& 1#64) != 0#64 then sfFp128MulNorm ahi alo ea bhi blo eb
-          else (ahi, alo, ea)).1
-        (if (remE &&& 1#64) != 0#64 then sfFp128MulNorm ahi alo ea bhi blo eb
-          else (ahi, alo, ea)).2.1
-        (if (remE &&& 1#64) != 0#64 then sfFp128MulNorm ahi alo ea bhi blo eb
-          else (ahi, alo, ea)).2.2
-        (if (remE >>> 1) != 0#64 then sfFp128MulNorm bhi blo eb bhi blo eb
-          else (bhi, blo, eb)).1
-        (if (remE >>> 1) != 0#64 then sfFp128MulNorm bhi blo eb bhi blo eb
-          else (bhi, blo, eb)).2.1
-        (if (remE >>> 1) != 0#64 then sfFp128MulNorm bhi blo eb bhi blo eb
-          else (bhi, blo, eb)).2.2 := by
+        (if (remE &&& 1#64) != 0#64 then sfFp192MulNorm a2 a1 a0 ea b2 b1 b0 eb
+          else (a2, a1, a0, ea)).1
+        (if (remE &&& 1#64) != 0#64 then sfFp192MulNorm a2 a1 a0 ea b2 b1 b0 eb
+          else (a2, a1, a0, ea)).2.1
+        (if (remE &&& 1#64) != 0#64 then sfFp192MulNorm a2 a1 a0 ea b2 b1 b0 eb
+          else (a2, a1, a0, ea)).2.2.1
+        (if (remE &&& 1#64) != 0#64 then sfFp192MulNorm a2 a1 a0 ea b2 b1 b0 eb
+          else (a2, a1, a0, ea)).2.2.2
+        (if (remE >>> 1) != 0#64 then sfFp192MulNorm b2 b1 b0 eb b2 b1 b0 eb
+          else (b2, b1, b0, eb)).1
+        (if (remE >>> 1) != 0#64 then sfFp192MulNorm b2 b1 b0 eb b2 b1 b0 eb
+          else (b2, b1, b0, eb)).2.1
+        (if (remE >>> 1) != 0#64 then sfFp192MulNorm b2 b1 b0 eb b2 b1 b0 eb
+          else (b2, b1, b0, eb)).2.2.1
+        (if (remE >>> 1) != 0#64 then sfFp192MulNorm b2 b1 b0 eb b2 b1 b0 eb
+          else (b2, b1, b0, eb)).2.2.2 := by
   simp only [sfOfSciLargeLoop, bv_eq_f hne, Bool.false_eq_true, ↓reduceIte]
 
-private theorem sfOfSciLargeLoop_zero (k : Nat) (ahi alo ea bhi blo eb : BitVec 64) :
-    sfOfSciLargeLoop k 0#64 ahi alo ea bhi blo eb = (ahi, alo, ea) := by
+private theorem sfOfSciLargeLoop_zero (k : Nat)
+    (a2 a1 a0 ea b2 b1 b0 eb : BitVec 64) :
+    sfOfSciLargeLoop k 0#64 a2 a1 a0 ea b2 b1 b0 eb = (a2, a1, a0, ea) := by
   cases k <;> simp [sfOfSciLargeLoop]
 
 private theorem sext_eb_eq (neg : BitVec 64) :
@@ -1650,8 +1677,7 @@ private theorem sext_eb_eq (neg : BitVec 64) :
   split <;> rfl
 
 public theorem sf_of_sci_large_wp (Γ : Env)
-    (hMulHi : Γ.Has "sf_mul128_hi" sfMul128HiSpec)
-    (hMulLo : Γ.Has "sf_mul128_lo" sfMul128LoSpec)
+    (hMulNorm : Γ.Has "sf_mul192_norm" sfMul192NormSpec)
     (hRp : Γ.Has "sf_round_pack" sfRoundPackSpec) :
     ∀ xs m Q X, sfOfSciLargeSpec xs m Q X → Func.wp Γ sf_of_sci_large.body xs m Q X := by
   rintro ⟨mv, neg, ev, ⟨⟩⟩ m Q X hQ
@@ -1660,173 +1686,173 @@ public theorem sf_of_sci_large_wp (Γ : Env)
   unfold sfOfSciLarge at hQ
   wp_unfold
   let lz := mv.clz
-  let ahi0 := mv <<< (lz.toNat % 64)
+  let a2_0 := mv <<< (lz.toNat % 64)
   let ea0 := 63#64 - lz
-  let bhi0 := if neg == 0#64 then 0xA000000000000000#64 else 0xCCCCCCCCCCCCCCCC#64
-  let blo0 := if neg == 0#64 then 0#64 else 0xCCCCCCCCCCCCCCCD#64
+  let b2_0 := if neg == 0#64 then 0xA000000000000000#64 else 0xCCCCCCCCCCCCCCCC#64
+  let b1_0 := if neg == 0#64 then 0#64 else 0xCCCCCCCCCCCCCCCC#64
+  let b0_0 := if neg == 0#64 then 0#64 else 0xCCCCCCCCCCCCCCCD#64
   let eb32 : BitVec 32 := if neg == 0#64 then 2#32 else BitVec.ofInt 32 (-3)
   let eb0 := if neg == 0#64 then 2#64 else BitVec.ofInt 64 (-3)
-  refine wp_join_eq1 bhi0 (fun _ => ?_) (fun Jbhi hJbhi => ?_)
+  refine wp_join_eq1 b2_0 (fun _ => ?_) (fun Jb2 hJb2 => ?_)
   · dsimp only [Blocks.get_here]
-    refine wp_join_eq1 blo0 (fun _ => ?_) (fun Jblo hJblo => ?_)
+    refine wp_join_eq1 b1_0 (fun _ => ?_) (fun Jb1 hJb1 => ?_)
     · dsimp only [Blocks.get_here]
-      refine wp_join_pure_val (ts := [i32]) (fun vs => vs = (eb32, ()))
-        (fun _ _ hEq => ?_) (fun Jeb hJeb => ?_)
-      · subst hEq
-        dsimp only [Blocks.get_here]
-        wp_unfold
-        rw [show eb32.signExtend 64 = eb0 from sext_eb_eq neg]
-        let target := sfOfSciLargeLoop 64 ev ahi0 0#64 ea0 bhi0 blo0 eb0
-        refine wp_while_state_pure
-          (α := Nat × BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64 ×
-                BitVec 64)
-          (proj := fun ⟨_, ahi, alo, ea, bhi, blo, eb, remE⟩ =>
-            (ahi, alo, ea, bhi, blo, eb, remE, ()))
-          (μ := fun ⟨k, _, _, _, _, _, _, _⟩ => k)
-          (Inv := fun ⟨k, ahi, alo, ea, bhi, blo, eb, remE⟩ =>
-            remE.toNat < 2 ^ k ∧ sfOfSciLargeLoop k remE ahi alo ea bhi blo eb = target)
-          (fun J hJ => by
-            wp_unfold
-            exact hJ ⟨64, ahi0, 0#64, ea0, bhi0, blo0, eb0, ev⟩ ⟨ev.isLt, rfl⟩)
-          (fun J ⟨k, ahi, alo, ea, bhi, blo, eb, remE⟩ ⟨hbound, hinv⟩ ih => ?_)
-        dsimp only [Blocks.get_here]
-        wp_unfold
-        refine ⟨fun hgt0 => ?_, fun hle0 => ?_⟩
-        · have hne0 : remE ≠ 0#64 := by
-            have := bv_ult_t hgt0
-            intro h0; subst h0; exact (by decide : ¬ (0#64 < 0#64)) this
-          have hpos : 0 < remE.toNat :=
-            Nat.pos_of_ne_zero fun hz => hne0 (BitVec.eq_of_toNat_eq hz)
-          cases k with
-          | zero =>
-            simp only [Nat.pow_zero] at hbound
-            omega
-          | succ k' =>
-            have hstep := sfOfSciLargeLoop_unfold (k := k') (ahi := ahi) (alo := alo) (ea := ea)
-              (bhi := bhi) (blo := blo) (eb := eb) hne0
-            rw [hstep] at hinv
-            let acc1 := if (remE &&& 1#64) != 0#64 then sfFp128MulNorm ahi alo ea bhi blo eb
-              else (ahi, alo, ea)
-            let rem1 := remE >>> 1
-            let bas1 :=
-              if rem1 != 0#64 then sfFp128MulNorm bhi blo eb bhi blo eb else (bhi, blo, eb)
-            refine wp_join_eq3_i64 acc1.1 acc1.2.1 acc1.2.2 (fun _ => ?_) (fun Ja hJa => ?_)
-            · dsimp only [Blocks.get_here]
+      refine wp_join_eq1 b0_0 (fun _ => ?_) (fun Jb0 hJb0 => ?_)
+      · dsimp only [Blocks.get_here]
+        refine wp_join_pure_val (ts := [i32]) (fun vs => vs = (eb32, ()))
+          (fun _ _ hEq => ?_) (fun Jeb hJeb => ?_)
+        · subst hEq
+          dsimp only [Blocks.get_here]
+          wp_unfold
+          rw [show eb32.signExtend 64 = eb0 from sext_eb_eq neg]
+          let target := sfOfSciLargeLoop 64 ev a2_0 0#64 0#64 ea0 b2_0 b1_0 b0_0 eb0
+          refine wp_while_state_pure
+            (α := Nat × BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64 ×
+                  BitVec 64 × BitVec 64 × BitVec 64)
+            (proj := fun ⟨_, a2, a1, a0, ea, b2, b1, b0, eb, remE⟩ =>
+              (a2, a1, a0, ea, b2, b1, b0, eb, remE, ()))
+            (μ := fun ⟨k, _, _, _, _, _, _, _, _, _⟩ => k)
+            (Inv := fun ⟨k, a2, a1, a0, ea, b2, b1, b0, eb, remE⟩ =>
+              remE.toNat < 2 ^ k ∧
+              sfOfSciLargeLoop k remE a2 a1 a0 ea b2 b1 b0 eb = target)
+            (fun J hJ => by
               wp_unfold
-              refine wp_join_eq3_i64 bas1.1 bas1.2.1 bas1.2.2 (fun _ => ?_) (fun Jb hJb => ?_)
+              exact hJ ⟨64, a2_0, 0#64, 0#64, ea0, b2_0, b1_0, b0_0, eb0, ev⟩ ⟨ev.isLt, rfl⟩)
+            (fun J ⟨k, a2, a1, a0, ea, b2, b1, b0, eb, remE⟩ ⟨hbound, hinv⟩ ih => ?_)
+          dsimp only [Blocks.get_here]
+          wp_unfold
+          refine ⟨fun hgt0 => ?_, fun hle0 => ?_⟩
+          · have hne0 : remE ≠ 0#64 := by
+              have := bv_ult_t hgt0
+              intro h0; subst h0; exact (by decide : ¬ (0#64 < 0#64)) this
+            have hpos : 0 < remE.toNat :=
+              Nat.pos_of_ne_zero fun hz => hne0 (BitVec.eq_of_toNat_eq hz)
+            cases k with
+            | zero =>
+              simp only [Nat.pow_zero] at hbound
+              omega
+            | succ k' =>
+              have hstep := sfOfSciLargeLoop_unfold (k := k') (a2 := a2) (a1 := a1) (a0 := a0)
+                (ea := ea) (b2 := b2) (b1 := b1) (b0 := b0) (eb := eb) hne0
+              rw [hstep] at hinv
+              let acc1 :=
+                if (remE &&& 1#64) != 0#64 then sfFp192MulNorm a2 a1 a0 ea b2 b1 b0 eb
+                else (a2, a1, a0, ea)
+              let rem1 := remE >>> 1
+              let bas1 :=
+                if rem1 != 0#64 then sfFp192MulNorm b2 b1 b0 eb b2 b1 b0 eb
+                else (b2, b1, b0, eb)
+              refine wp_join_eq4 acc1.1 acc1.2.1 acc1.2.2.1 acc1.2.2.2
+                (fun _ => ?_) (fun Ja hJa => ?_)
               · dsimp only [Blocks.get_here]
                 wp_unfold
-                have hbound1 : rem1.toNat < 2 ^ k' := by
-                  simp only [rem1, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
-                  rw [Nat.pow_succ] at hbound
-                  omega
-                exact ih ⟨k', acc1.1, acc1.2.1, acc1.2.2, bas1.1, bas1.2.1, bas1.2.2, rem1⟩
-                  (by dsimp only; omega) ⟨hbound1, hinv⟩
-              · wp_unfold
-                refine ⟨fun hrem => ?_, fun hrem0 => ?_⟩
-                · have hremNe : rem1 ≠ 0#64 := fun h0 =>
-                    (by decide : ¬ (0#64 < 0#64)) (by simpa [rem1, h0] using bv_ult_t hrem)
-                  have hb : (rem1 != 0#64) = true := bv_ne_t hremNe
-                  have hJb1 : Jb ((sfFp128MulNorm bhi blo eb bhi blo eb).1,
-                      (sfFp128MulNorm bhi blo eb bhi blo eb).2.1,
-                      (sfFp128MulNorm bhi blo eb bhi blo eb).2.2, ()) m := by
-                    simpa only [bas1, hb, ↓reduceIte] using hJb
-                  refine wp_call_pure4 hMulHi ?_
-                  refine wp_call_pure4 hMulLo ?_
-                  let shi := sfMul128Hi bhi blo bhi blo
-                  let slo := sfMul128Lo bhi blo bhi blo
-                  refine wp_join_eq3_i64
-                    (if (1#64 <<< 63) ≤ shi then shi else (shi <<< 1) ||| (slo >>> 63))
-                    (if (1#64 <<< 63) ≤ shi then slo else slo <<< 1)
-                    (if (1#64 <<< 63) ≤ shi then eb + eb + 1#64 else eb + eb)
-                    (fun _ => by
-                      dsimp only [Blocks.get_here]; wp_unfold
-                      simpa only [sfFp128MulNorm, shi, slo, apply_ite Prod.fst, apply_ite Prod.snd]
-                        using hJb1)
-                    (fun Jb2 hJb2 => by
-                      wp_unfold
-                      refine ⟨fun hge63 => j_ite3_t hJb2 (bv_ule_t hge63),
-                        fun hlt63 => j_ite3_f hJb2 (bv_ule_f hlt63)⟩)
-                · have hremEq : rem1 = 0#64 := by
-                    have hlt0 : ¬ (0 < rem1.toNat) := by
-                      have := bv_ult_f hrem0
-                      rw [BitVec.lt_def, show (0 : BitVec 64).toNat = 0 from rfl] at this
-                      exact this
-                    exact BitVec.eq_of_toNat_eq
-                      (by rw [show (0#64 : BitVec 64).toNat = 0 from rfl]; omega)
-                  have hb : (rem1 != 0#64) = false := bv_ne_f hremEq
-                  simpa only [bas1, hb, Bool.false_eq_true, ↓reduceIte] using hJb
-            · wp_unfold
-              refine ⟨fun hodd => ?_, fun heven => ?_⟩
-              · have hb : ((remE &&& 1#64) != 0#64) = true := bv_ne_t hodd
-                have hJa1 : Ja ((sfFp128MulNorm ahi alo ea bhi blo eb).1,
-                    (sfFp128MulNorm ahi alo ea bhi blo eb).2.1,
-                    (sfFp128MulNorm ahi alo ea bhi blo eb).2.2, ()) m := by
-                  simpa only [acc1, hb, ↓reduceIte] using hJa
-                refine wp_call_pure4 hMulHi ?_
-                refine wp_call_pure4 hMulLo ?_
-                let nhi := sfMul128Hi ahi alo bhi blo
-                let nlo := sfMul128Lo ahi alo bhi blo
-                refine wp_join_eq3_i64
-                  (if (1#64 <<< 63) ≤ nhi then nhi else (nhi <<< 1) ||| (nlo >>> 63))
-                  (if (1#64 <<< 63) ≤ nhi then nlo else nlo <<< 1)
-                  (if (1#64 <<< 63) ≤ nhi then ea + eb + 1#64 else ea + eb)
-                  (fun _ => by
-                    dsimp only [Blocks.get_here]; wp_unfold
-                    simpa only [sfFp128MulNorm, nhi, nlo, apply_ite Prod.fst, apply_ite Prod.snd]
-                      using hJa1)
-                  (fun Ja2 hJa2 => by
+                refine wp_join_eq4 bas1.1 bas1.2.1 bas1.2.2.1 bas1.2.2.2
+                  (fun _ => ?_) (fun Jb hJb => ?_)
+                · dsimp only [Blocks.get_here]
+                  wp_unfold
+                  have hbound1 : rem1.toNat < 2 ^ k' := by
+                    simp only [rem1, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
+                      Nat.pow_one]
+                    rw [Nat.pow_succ] at hbound
+                    omega
+                  exact ih ⟨k', acc1.1, acc1.2.1, acc1.2.2.1, acc1.2.2.2,
+                    bas1.1, bas1.2.1, bas1.2.2.1, bas1.2.2.2, rem1⟩
+                    (by dsimp only; omega) ⟨hbound1, hinv⟩
+                · wp_unfold
+                  refine ⟨fun hrem => ?_, fun hrem0 => ?_⟩
+                  · have hremNe : rem1 ≠ 0#64 := fun h0 =>
+                      (by decide : ¬ (0#64 < 0#64)) (by simpa [rem1, h0] using bv_ult_t hrem)
+                    have hb : (rem1 != 0#64) = true := bv_ne_t hremNe
+                    have hJb1 : Jb ((sfFp192MulNorm b2 b1 b0 eb b2 b1 b0 eb).1,
+                        (sfFp192MulNorm b2 b1 b0 eb b2 b1 b0 eb).2.1,
+                        (sfFp192MulNorm b2 b1 b0 eb b2 b1 b0 eb).2.2.1,
+                        (sfFp192MulNorm b2 b1 b0 eb b2 b1 b0 eb).2.2.2, ()) m := by
+                      simpa only [bas1, hb, ↓reduceIte] using hJb
+                    refine wp_call_pure6_4 hMulNorm ?_
+                    dsimp only [Arg.val, sfFp192MulNorm] at hJb1 ⊢
+                    generalize sfMul192Norm b2 b1 b0 b2 b1 b0 = p at hJb1 ⊢
                     wp_unfold
-                    refine ⟨fun hge63 => j_ite3_t hJa2 (bv_ule_t hge63),
-                      fun hlt63 => j_ite3_f hJa2 (bv_ule_f hlt63)⟩)
-              · have hb : ((remE &&& 1#64) != 0#64) = false := bv_ne_f heven
-                simpa only [acc1, hb, Bool.false_eq_true, ↓reduceIte] using hJa
-        · have h0 : remE = 0#64 := by
-            have := bv_ult_f hle0
-            rw [BitVec.lt_def, show (0 : BitVec 64).toNat = 0 from rfl] at this
-            exact BitVec.eq_of_toNat_eq (by rw [show (0#64 : BitVec 64).toNat = 0 from rfl]; omega)
-          subst h0
-          rw [sfOfSciLargeLoop_zero] at hinv
-          have hQ1 := hQ
-          dsimp only at hQ1
-          rw [show sfOfSciLargeLoop 64 ev ahi0 0#64 ea0 bhi0 blo0 eb0 = (ahi, alo, ea) from
-            hinv.symm] at hQ1
-          let adj := if neg == 0#64 then ev else 0#64 - ev
-          refine wp_join_eq1 adj (fun _ => ?_) (fun Jadj hJadj => ?_)
-          · dsimp only [Blocks.get_here]
-            wp_unfold
-            refine wp_join_eq1 (if (ahi &&& 0xFF#64) != 0#64 || alo != 0#64 then 1#64 else 0#64)
-              (fun _ => by
-                dsimp only [Blocks.get_here]; wp_unfold
-                refine wp_call_pure3 hRp ?_; wp_unfold; exact hQ1)
-              (fun Js hJs => by
-                wp_unfold
-                refine ⟨fun h1 => j_ite_t hJs (b_or_tl (bv_ne_t h1)), fun h1 => ?_⟩
-                refine ⟨fun h2 => j_ite_t hJs (b_or_tr (bv_ne_t h2)),
-                  fun h2 => j_ite_f hJs (b_or_f (bv_ne_f h1) (bv_ne_f h2))⟩)
-          · wp_unfold
-            have hJadj' : Jadj (if neg == 0#64 then ev else 0#64 - ev, ()) m := hJadj
-            refine ⟨fun hneg0 => j_ite_t hJadj' (bv_eq_t hneg0),
-              fun hneg1 => j_ite_f hJadj' (b_f_ne (bv_eq_f hneg1))⟩
+                    exact hJb1
+                  · have hremEq : rem1 = 0#64 := by
+                      have hlt0 : ¬ (0 < rem1.toNat) := by
+                        have := bv_ult_f hrem0
+                        rw [BitVec.lt_def, show (0 : BitVec 64).toNat = 0 from rfl] at this
+                        exact this
+                      exact BitVec.eq_of_toNat_eq
+                        (by rw [show (0#64 : BitVec 64).toNat = 0 from rfl]; omega)
+                    have hb : (rem1 != 0#64) = false := bv_ne_f hremEq
+                    simpa only [bas1, hb, Bool.false_eq_true, ↓reduceIte] using hJb
+              · wp_unfold
+                refine ⟨fun hodd => ?_, fun heven => ?_⟩
+                · have hb : ((remE &&& 1#64) != 0#64) = true := bv_ne_t hodd
+                  have hJa1 : Ja ((sfFp192MulNorm a2 a1 a0 ea b2 b1 b0 eb).1,
+                      (sfFp192MulNorm a2 a1 a0 ea b2 b1 b0 eb).2.1,
+                      (sfFp192MulNorm a2 a1 a0 ea b2 b1 b0 eb).2.2.1,
+                      (sfFp192MulNorm a2 a1 a0 ea b2 b1 b0 eb).2.2.2, ()) m := by
+                    simpa only [acc1, hb, ↓reduceIte] using hJa
+                  refine wp_call_pure6_4 hMulNorm ?_
+                  dsimp only [Arg.val, sfFp192MulNorm] at hJa1 ⊢
+                  generalize sfMul192Norm a2 a1 a0 b2 b1 b0 = p at hJa1 ⊢
+                  wp_unfold
+                  exact hJa1
+                · have hb : ((remE &&& 1#64) != 0#64) = false := bv_ne_f heven
+                  simpa only [acc1, hb, Bool.false_eq_true, ↓reduceIte] using hJa
+          · have h0 : remE = 0#64 := by
+              have := bv_ult_f hle0
+              rw [BitVec.lt_def, show (0 : BitVec 64).toNat = 0 from rfl] at this
+              exact BitVec.eq_of_toNat_eq
+                (by rw [show (0#64 : BitVec 64).toNat = 0 from rfl]; omega)
+            subst h0
+            rw [sfOfSciLargeLoop_zero] at hinv
+            have hQ1 := hQ
+            dsimp only at hQ1
+            rw [show sfOfSciLargeLoop 64 ev a2_0 0#64 0#64 ea0 b2_0 b1_0 b0_0 eb0 =
+                (a2, a1, a0, ea) from hinv.symm] at hQ1
+            let adj := if neg == 0#64 then ev else 0#64 - ev
+            refine wp_join_eq1 adj (fun _ => ?_) (fun Jadj hJadj => ?_)
+            · dsimp only [Blocks.get_here]
+              wp_unfold
+              let st :=
+                if (a2 &&& 0xFF#64) != 0#64 || a1 != 0#64 || a0 != 0#64 then 1#64 else 0#64
+              refine wp_join_eq1 st
+                (fun _ => by
+                  dsimp only [Blocks.get_here]; wp_unfold
+                  refine wp_call_pure3 hRp ?_; wp_unfold; exact hQ1)
+                (fun Js hJs => ?_)
+              wp_unfold
+              refine ⟨fun h1 => j_ite_t hJs (b_or_tl (b_or_tl (bv_ne_t h1))), fun h1 => ?_⟩
+              refine ⟨fun h2 => j_ite_t hJs (b_or_tl (b_or_tr (bv_ne_t h2))), fun h2 => ?_⟩
+              refine ⟨fun h3 => j_ite_t hJs (b_or_tr (bv_ne_t h3)),
+                fun h3 => j_ite_f hJs
+                  (b_or_f (Bool.eq_false_iff.mpr (b_or_f (bv_ne_f h1) (bv_ne_f h2)))
+                    (bv_ne_f h3))⟩
+            · wp_unfold
+              have hJadj' : Jadj (if neg == 0#64 then ev else 0#64 - ev, ()) m := hJadj
+              refine ⟨fun hneg0 => j_ite_t hJadj' (bv_eq_t hneg0),
+                fun hneg1 => j_ite_f hJadj' (b_f_ne (bv_eq_f hneg1))⟩
+        · wp_unfold
+          refine ⟨fun h0 => by
+              have h : Jeb (if neg == 0#64 then 2#32 else BitVec.ofInt 32 (-3), ()) m :=
+                hJeb (eb32, ()) rfl
+              have hb : (neg == 0#64) = true := bv_eq_t h0
+              simp only [hb, ↓reduceIte] at h; exact h,
+            fun hne => by
+              have h : Jeb (if neg == 0#64 then 2#32 else BitVec.ofInt 32 (-3), ()) m :=
+                hJeb (eb32, ()) rfl
+              have hb : (neg == 0#64) = false := bv_eq_f hne
+              simp only [hb, Bool.false_eq_true, ↓reduceIte] at h; exact h⟩
       · wp_unfold
-        refine ⟨fun h0 => by
-            have h : Jeb (if neg == 0#64 then 2#32 else BitVec.ofInt 32 (-3), ()) m :=
-              hJeb (eb32, ()) rfl
-            have hb : (neg == 0#64) = true := bv_eq_t h0
-            simp only [hb, ↓reduceIte] at h; exact h,
-          fun hne => by
-            have h : Jeb (if neg == 0#64 then 2#32 else BitVec.ofInt 32 (-3), ()) m :=
-              hJeb (eb32, ()) rfl
-            have hb : (neg == 0#64) = false := bv_eq_f hne
-            simp only [hb, Bool.false_eq_true, ↓reduceIte] at h; exact h⟩
+        have hJb0' : Jb0 (if neg == 0#64 then 0#64 else 0xCCCCCCCCCCCCCCCD#64, ()) m := hJb0
+        refine ⟨fun h0 => j_ite_t hJb0' (bv_eq_t h0),
+          fun hne => j_ite_f hJb0' (b_f_ne (bv_eq_f hne))⟩
     · wp_unfold
-      have hJblo' : Jblo (if neg == 0#64 then 0#64 else 0xCCCCCCCCCCCCCCCD#64, ()) m := hJblo
-      refine ⟨fun h0 => j_ite_t hJblo' (bv_eq_t h0),
-        fun hne => j_ite_f hJblo' (b_f_ne (bv_eq_f hne))⟩
+      have hJb1' : Jb1 (if neg == 0#64 then 0#64 else 0xCCCCCCCCCCCCCCCC#64, ()) m := hJb1
+      refine ⟨fun h0 => j_ite_t hJb1' (bv_eq_t h0),
+        fun hne => j_ite_f hJb1' (b_f_ne (bv_eq_f hne))⟩
   · wp_unfold
-    have hJbhi' : Jbhi (if neg == 0#64 then 0xA000000000000000#64 else 0xCCCCCCCCCCCCCCCC#64, ())
-        m := hJbhi
-    refine ⟨fun h0 => j_ite_t hJbhi' (bv_eq_t h0),
-      fun hne => j_ite_f hJbhi' (b_f_ne (bv_eq_f hne))⟩
+    have hJb2' : Jb2 (if neg == 0#64 then 0xA000000000000000#64 else 0xCCCCCCCCCCCCCCCC#64, ())
+        m := hJb2
+    refine ⟨fun h0 => j_ite_t hJb2' (bv_eq_t h0),
+      fun hne => j_ite_f hJb2' (b_f_ne (bv_eq_f hne))⟩
 
 end LeanQbe.T.LeanLCNF.Runtime.SoftFloat
