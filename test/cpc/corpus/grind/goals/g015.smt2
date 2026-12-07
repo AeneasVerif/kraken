@@ -1,0 +1,7 @@
+(set-logic ALL)
+(declare-const x Int)
+(assert (<= 5 x))
+(assert (<= x 4))
+(assert (not false))
+(check-sat)
+(get-proof)

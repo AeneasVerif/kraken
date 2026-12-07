@@ -1,0 +1,6 @@
+(set-logic ALL)
+(declare-const a Int)
+(declare-const b Int)
+(assert (not (>= (ite (>= a (ite (<= a b) a b)) a (ite (<= a b) a b)) (ite (<= b a) b a))))
+(check-sat)
+(get-proof)

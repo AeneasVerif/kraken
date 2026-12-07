@@ -1,0 +1,6 @@
+(set-logic ALL)
+(declare-const x Int)
+(declare-const y Int)
+(assert (not (=> (= (ite (< 0 x) 1 (ite (= 0 x) 0 (- 1))) 0) (= (* x y) 0))))
+(check-sat)
+(get-proof)

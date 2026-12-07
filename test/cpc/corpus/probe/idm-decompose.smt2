@@ -1,0 +1,5 @@
+(set-logic QF_NIA)
+(declare-const n Int)
+(assert (not (= n (+ (* 1000 (div n 1000)) (* 100 (mod (div n 100) 10)) (* 10 (mod (div n 10) 10)) (mod n 10)))))
+(check-sat)
+(get-proof)

@@ -1,0 +1,6 @@
+(set-logic ALL)
+(declare-const x (_ BitVec 64))
+(assert (= x #x000000000000002a))
+(assert (not (= (bv2nat x) 42)))
+(check-sat)
+(get-proof)
