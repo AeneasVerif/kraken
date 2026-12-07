@@ -6,8 +6,10 @@ module
 
 import LeanQbe.T.Examples.Xed.Spec
 import LeanQbe.T.Examples.Xed.Db
-meta import LeanQbeTest.T.Common.AxiomAudit
 import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Examples.Xed.Spec
+meta import LeanQbe.T.Examples.Xed.Db
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Intel XED `v2026.08.23` D1 Constructive & Sharded `T1` Kernel Validation
@@ -555,7 +557,13 @@ theorem t_kernel_rfl_pi2fd_mem :
 
 #assert_std3 xed_d1_op_spec_roundtrip
 #assert_std3 xed_d1_flags_spec_roundtrip
-#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+#assert_std3 checkFormsDisjoint_sound
+#assert_std3 checkDbWf_sound
+#assert_std3 shard1Db_wf
+#assert_std3 shard2Db_wf
+#assert_std3 shard3Db_wf
+#assert_std3 x64SubsetDb_wf
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
   ``xed_d1_inst_items_roundtrip, ``xed_d1_wf_forms_ok, ``xed_d1_decodes_deterministic,
   ``xed_d1_decodes_append_tail, ``xed_d1_decodeOne_sound, ``xed_d1_decodeOne_complete,
   ``xed_d1_norm_lines_sound, ``xed_d1_norm_bytes_sound, ``t_kernel_rfl_shard1_wf,
