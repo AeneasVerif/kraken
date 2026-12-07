@@ -1,8 +1,8 @@
 # Verified `grind` C0 Checkers & Wasm-SFI Direct Solvers (`LeanQbe.T.Examples.GrindCheckers`)
 
 This component builds formally verified, byte-level decision procedures and proof checkers targeting
-Lean 4's `Init.Grind` theories ([`LeanQbe/T/Examples/GrindCheckers/`](.), `36` files: `33` `.lean`
-modules [`19,847` LOC] + `3` Wasm-guest C++20/Python files [`2,272` LOC], re-exported by
+Lean 4's `Init.Grind` theories ([`LeanQbe/T/Examples/GrindCheckers/`](.), `37` files: `33` `.lean`
+modules [`19,847` LOC], `3` Wasm-guest C++20/Python files [`2,272` LOC], plus this `README.md`, re-exported by
 [`Hub.lean`](../Hub.lean)). Every checker shares the same core architecture: compact little-endian
 binary wire formats encoded as `SizedBytes` ([`NatBytes.lean`](../../Native/NatBytes.lean), `O(1)`
 sentinel length check) with linear `O(|prob|)` kernel denotations built strictly from primitive
@@ -61,9 +61,8 @@ Two complementary paradigms are merged at `HEAD`:
      `1`-fn `WasmHost` into the `114`-function self-contained `lfkDirectMod` / `lfkDirectFlat.mod`
      ([`DirectProc.lean`](LinarithDirect/DirectProc.lean), [`DirectFlat.lean`](LinarithDirect/DirectFlat.lean)).
 
-*(Note: older docstrings in `LfkProgram.lean`, `AC/Program.lean`, `CC/Program.lean`, and
-[`docs/details_and_claims.md`](../../../../docs/details_and_claims.md) cite `9`/`14`/`8` fns; live
-C0 sources define `10` `lfk_*`, `15` `ac_*`, and `14` `cc_*` functions.)*
+*(Note: older docstrings in `LfkProgram.lean`, `AC/Program.lean`, and `CC/Program.lean` cite
+`9`/`14`/`8` fns; live C0 sources define `10` `lfk_*`, `15` `ac_*`, and `14` `cc_*` functions.)*
 
 ---
 
@@ -144,7 +143,10 @@ python3 -B bench/grind_checkers/run_4way_grind_bench.py --suite lrat        # At
 ## Proven Guarantees, TCB & Explicit Non-Claims
 
 Every theorem listed below is kernel-checked using only Lean's three standard axioms (`propext`,
-`Classical.choice`, `Quot.sound`, written `≤ std3`; `0` `sorry`, `0` custom axioms, `0` `unsafe`).
+`Classical.choice`, `Quot.sound`, written `≤ std3`; `0` `sorry`, `0` custom axioms, `0` `unsafe`;
+[`WasmHost/HostProofs.lean:289`](WasmHost/HostProofs.lean#L289) uses `set_option maxHeartbeats 800000 in`,
+with `0` overrides elsewhere in `GrindCheckers/`). Note that `FastInterp` `Verified6` bundles are
+conditional on runtime compilation succeeding (`FastInterp.compile = .ok P`) and `hFit < USize.size`.
 
 ### 1. Proven Soundness Guarantees by Checker (`≤ std3`)
 
@@ -155,15 +157,15 @@ Every theorem listed below is kernel-checked using only Lean's three standard ax
 | **`AC` (`AC01`, `0x31304341`)** | `15` C0 (`0` ext, `0` BigNum) | `acInterpReal`, `acVerified6`, test `acReal` ([`GrindCheckersACX64`](../../../../LeanQbeTest/T/GrindCheckersACX64.lean)) | `acModule_ok`, `ac_callSpec`, `ac_spec6At`, `ac_norm_{eq,a,ac,acd,aci,acdi}_sound`, `ac_chain{,_unsat}_sound`, `ac_fastinterp_{sound,norm_eq_sound,chain_sound}`, `ac_x64_{spec,consistent,exists_returns}` → `Init.Grind.AC` |
 | **`CC` (`CC01`, `0x31304343`)** | `14` C0 (`0` ext, empty cert) | `ccInterpReal`, `ccVerified6`, test `ccReal` ([`GrindDirectCCTest`](../../../../LeanQbeTest/T/GrindDirectCCTest.lean)) | `ccModule_ok`, `cc_callSpec`, `cc_spec6At`, `cc_eq{,_typed,_typed_shared}_sound`, `cc_diseq_sound`, `cc_fastinterp_{eq,eq_typed,diseq_unsat}_sound`, `cc_x64_{spec,eq_sound,diseq_sound}` → `Sorts : Nat → Type u` |
 | **`WasmHost` (generic TOCTOU kit)** | `1` C0 wrapper (`2` ext before link) | Parametric over any acyclic `WModule` + verified `CheckerBytesSpec` C0 checker | `grind_wasm_host_wp`, `mkGrindWasmHostMod_ok`, `grindWasmLinkedMod_ok` (`0` solver WP LOC via `T.Wasm.lowerModule_moduleOk`), `grindWasm_callSpec{,_canon3Buf}`, `grindWasm_spec6At`, `grindWasm_fastinterp_rc_sound` |
-| **`LinarithDirect` (`LFK1-Direct`)** | `114` (`96` Wasm + `17` `lfk` + `1` host, `0` ext) | `lfkDirectInterpReal`, `lfkDirectVerified6`, test `lfkDirectReal` (`25` shards, `1,448 B` x64 stack, [`GrindDirectLinarithTest`](../../../../LeanQbeTest/T/GrindDirectLinarithTest.lean)) | `simplexWMod_{valid,acyclic}`, `lfkDirectHyps`, `lfkDirectFlatMod_ok`, `lfk_direct_unsat_sound`, `lfk_direct_fastinterp_sound`, `lfk_direct_x64_{spec,sound}`, `test_lfk_direct_open_term` → `hypsHoldK ctx prob.n → False` (zero cert!) |
+| **`LinarithDirect` (`LFK1-Direct`)** | `114` (`96` Wasm + `17` `lfk` + `1` host, `0` ext) | `lfkDirectInterpReal`, `lfkDirectVerified6`, test `lfkDirectReal` (`25` shards, `1,448 B` x64 stack, [`GrindDirectLinarithTest`](../../../../LeanQbeTest/T/GrindDirectLinarithTest.lean)) | `simplexWMod_{valid,acyclic}`, `lfkDirectHyps`, `lfkDirectFlatMod_ok`, `lfk_direct_unsat_sound`, `lfk_direct_fastinterp_sound`, `lfk_direct_x64_{spec,sound}`, `test_lfk_direct_open_term` → `hypsHoldK ctx prob.n → False` *(conditional on uninstantiated hypothesis `hObs : lfkDirectPost ...`; discharging `hObs` requires `runAttested` or `FastInterp`)* |
 
 ### 2. Exact Trusted Computing Base (TCB) per Execution Mode
 
 | Execution Mode | Axioms Minted | Exact Trusted Computing Base (TCB) |
 | :--- | :---: | :--- |
 | **`runExec` `.kernelOnly`** | **`0`** (`≤ std3`) | Lean 4 kernel + `QbeUnit`/`NativeProc`/`Func.wp`/`interpFlatCallKernel` + wire denotations (`hypsHoldK`, `orderHypsHoldK`, `denoteGoalLhsK`/`RhsK`). **Zero** Lean compiler/runtime, C, or CPU-ISA trust (fuel-bounded; practical for small inputs) |
-| **Standalone `FastInterp` (`runFastInterpPacked*`)** | **`0`** (`≤ std3`) | Lean 4 kernel (`0` custom axioms for all `*_fastinterp_*` theorems) + wire denotations; compiled execution trusts Lean compiler/runtime + `ByteArrayLE` (`4` `@[extern c inline]` polyfills, `26` C lines in [`ByteArrayLE.lean`](../../FastInterp/ByteArrayLE.lean)). **Zero** C loader or CPU-ISA trust |
-| **`runExec` `.interpOnly`** *(or `.auto` fallback)* | **`1`** (`_interp_obs`) | `std3` + `1` narrow `_interp_obs` axiom + [`LeanQbeAttest.lean`](../../../../attest/LeanQbeAttest.lean) (`150/150` code lines, `1` `.axiomDecl` site) + [`Std3GuardElab.lean`](../../Native/Std3GuardElab.lean) + pure `Native/` interpreter + Lean compiler/runtime (+ `Pack64VM`/`ByteArrayLE` if `pack64InterpHook` is installed). **Zero** C loader or CPU-ISA trust |
+| **Standalone `FastInterp` (`runFastInterpPacked*`)** | **`0`** (`≤ std3`) | Lean 4 kernel (`0` custom axioms for all `*_fastinterp_*` theorems) + wire denotations; compiled execution trusts Lean compiler/runtime + `ByteArrayLE` (`4` `@[extern c inline]` polyfills, `26` C lines in [`ByteArrayLE.lean`](../../FastInterp/ByteArrayLE.lean)) + out-of-kernel `opt_pack64_c.py` C rewrite. **Zero** C loader or CPU-ISA trust |
+| **`runExec` `.interpOnly`** *(or `.auto` fallback)* | **`1`** (`_interp_obs`) | `std3` + `1` narrow `_interp_obs` axiom + [`LeanQbeAttest.lean`](../../../../attest/LeanQbeAttest.lean) (`150/150` code lines, `1` `.axiomDecl` site) + [`Std3GuardElab.lean`](../../Native/Std3GuardElab.lean) + pure `Native/` interpreter + Lean compiler/runtime. **Zero** C loader or CPU-ISA trust when no `InterpHook` is installed; note that `LeanQbe.Attest.setInterpHook` is **trust-bearing** (`LeanQbeAttest` trusts any installed hook's `(rc, outs)` verbatim without re-running `interpFlatCallBA`, so installing `pack64InterpHook` adds `Pack64VM` + `ByteArrayLE` to the `_interp_obs` TCB) |
 | **`runExec` `.nativeOnly` / `.auto` (x86-64 JIT)** | **`1`** (`_native_obs`) | All `.interpOnly` attestation TCB (minus `Interp*`) **plus** [`LeanQbeNative.lean`](../../../../native/LeanQbeNative.lean) (`23/40` C lines, strict `W^X` `mmap`/`mprotect`), OS/physical x86-64 CPU, and pinned `Amd64.Native.byteSem` (`Kraken.X64` + Intel XED tables) |
 | **`probeExec` / `probeExecBatch`** | **`0`** | Same execution stack as `runExec`, but **never mints an axiom** (results cannot close Lean proof goals without a separate verified checker) |
 
