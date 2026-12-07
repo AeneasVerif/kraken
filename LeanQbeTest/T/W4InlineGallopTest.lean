@@ -13,6 +13,7 @@ import LeanQbe.T.Examples.Arisca.Src.Module
 import LeanQbe.T.Examples.Cec.Src.Module
 import LeanQbe.T.Examples.Kissat.Src.PropSearch
 import LeanQbe.T.Examples.Kissat.Proofs.PropSearch
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Inline
 meta import LeanQbe.T.InlinePlan
 meta import LeanQbe.T.Examples.Arisca.Src.Module
@@ -182,8 +183,8 @@ theorem w4_propsearch_cert :
       LeanQbe.T.Examples.Kissat.Spec.PropSearch.specs :=
   LeanQbe.T.Examples.Kissat.Proofs.PropSearch.cert
 
-#print axioms w4_generic_opt_ok
-#print axioms w4_propsearch_cert
+#assert_std3 w4_generic_opt_ok
+#assert_std3 w4_propsearch_cert
 
 end
 

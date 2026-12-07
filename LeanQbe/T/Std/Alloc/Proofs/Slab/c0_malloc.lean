@@ -12,7 +12,6 @@ import LeanQbe.T.Std.Alloc.Proofs.Lib.SlabSlots
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.C0Step
 import Kraken.Separation
 
 /-!
@@ -36,22 +35,6 @@ open LeanQbe.T.Std.Alloc.Spec.Buddy
 open LeanQbe.T.Std.Alloc.Spec.Slab
 open LeanQbe.T.Std.Alloc.Proofs.Lib
 open scoped LeanQbe.T.FC
-
-private theorem malloc_update_telemetry {st : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
-    (hawf : AllocWf st h poolBase poolCap) (cap : BitVec 64) :
-    let hdr' := C0HeapHdr.set_live_bytes
-      (C0HeapHdr.set_live_allocs st.hdr (st.hdr.live_allocs + 1#64)) (st.hdr.live_bytes + cap)
-    let st' : HeapState := { st with hdr := hdr' }
-    AllocWf st' h poolBase poolCap ∧ st'.liveAt = st.liveAt := by
-  dsimp only
-  let hdr' := C0HeapHdr.set_live_bytes
-    (C0HeapHdr.set_live_allocs st.hdr (st.hdr.live_allocs + 1#64)) (st.hdr.live_bytes + cap)
-  let st' : HeapState := { st with hdr := hdr' }
-  have hlay' : st'.LayoutWf h poolBase poolCap :=
-    layoutWf_of_sameGeom hawf.1.1 ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl
-      hawf.1.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hawf.1.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
-  exact ⟨⟨⟨hlay', hawf.1.2.1, hawf.1.2.2.1, hawf.1.2.2.2.1, hawf.1.2.2.2.2⟩,
-    hawf.2.1, hawf.2.2⟩, rfl⟩
 
 public section
 
@@ -92,7 +75,7 @@ theorem c0_malloc_wp (Γ : Env)
     have hlay := hwf.1
     have hha : h = st.hdrAddr := hlay.2.2.2.2.1
     have hde := layoutWf_dataEnd_toNat hlay
-    have hnp_max : st.numPages ≤ maxPages := hlay.2.2.2.2.2.2.2.2.2.1
+    have hnp_max := layoutWf_numPages_le_max hlay
     have hmax_sub : (st.hdr.data_end - st.hdr.data_base).toNat = st.numPages * Spec.pageSize := by
       rw [BitVec.toNat_sub_of_le (by
         rw [BitVec.le_def]; change st.dataBase.toNat ≤ st.dataEnd.toNat; rw [hde]; omega)]
@@ -212,7 +195,8 @@ theorem c0_malloc_wp (Γ : Env)
                   rename_i _ m2 hm2
                   let capBv : BitVec 64 :=
                     BitVec.setWidth 64 (1#32 <<< (ord.toNat % 32)) <<< 12
-                  have ⟨hawf2, hlive2⟩ := malloc_update_telemetry hawf1 capBv
+                  have ⟨hawf2, hlive2⟩ := allocWf_update_telemetry hawf1
+                    (st1.hdr.live_allocs + 1#64) (st1.hdr.live_bytes + capBv)
                   let hdr2 := C0HeapHdr.set_live_bytes
                     (C0HeapHdr.set_live_allocs st1.hdr (st1.hdr.live_allocs + 1#64))
                     (st1.hdr.live_bytes + capBv)
@@ -223,18 +207,16 @@ theorem c0_malloc_wp (Γ : Env)
                     layoutWf_pageAddr_align16 hlay (Nat.le_of_lt hp_lt),
                     hcap_ge_sz, by unfold allocCap; rw [ite_eq_right hsmall, hord_eq],
                     hcap_ge16, hcap_al16, hfit64, hnone, ?_⟩
-                  have hm2_st :
-                      (heapMem st2 ⋆
-                        region (st.pageAddr pidx.toNat) ((1 <<< ord.toNat) * Spec.pageSize) ⋆
-                        R) m2 := by
-                    have hpp : st2.prefixPad = st1.prefixPad := rfl
-                    have hma : st2.metaAddr = st1.metaAddr := rfl
-                    have hdb : st2.dataBase = st1.dataBase := rfl
-                    have hde2 : st2.dataEnd = st1.dataEnd := rfl
-                    have hts : st2.tailSlack = st1.tailSlack := rfl
-                    have hha2 : st2.hdrAddr = h := hha1.symm
+                  have hm2_st : (heapMem st2 ⋆
+                      region (st.pageAddr pidx.toNat)
+                        ((1 <<< ord.toNat) * Spec.pageSize) ⋆ R) m2 := by
                     unfold heapMem
-                    rw [hha2, hpp, hma, hdb, hde2, hts]
+                    rw [show st2.hdrAddr = h from hha1.symm,
+                      show st2.prefixPad = st1.prefixPad from rfl,
+                      show st2.metaAddr = st1.metaAddr from rfl,
+                      show st2.dataBase = st1.dataBase from rfl,
+                      show st2.dataEnd = st1.dataEnd from rfl,
+                      show st2.tailSlack = st1.tailSlack from rfl]
                     dsimp only [st2, hdr2, capBv]; framecalc using hm2
                   exact sep_mono (fun _ => sep_mono (fun _ hx =>
                     ⟨st2, hawf2, hlive2.trans hlive1, hx⟩)) hm2_st

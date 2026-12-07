@@ -272,7 +272,7 @@ public theorem kissat_shrink_and_minimize_impl_wp (Γ : Env)
                     fun tmp_s wsort_s m_s hsort_p hm_s => ?_⟩
                   have hsort_p' : SortDeducedPost h tmp0 lvl wsort0 tmp_s wsort_s := by
                     cases h
-                    exact ⟨hsort_p.tmp_len, hsort_p.wsort_len, hsort_p.small_wsort_pres,
+                    exact ⟨hsort_p.tmp_len, hsort_p.wsort_len,
                       hsort_p.perm, hsort_p.head_pres, hsort_p.tail_pres, hsort_p.fwd_mem,
                       hsort_p.bwd_mem, hsort_p.levels_sorted⟩
                   rw [show (h.set_conflicts conf_bv).tmp_lits = h.tmp_lits from by cases h; rfl,

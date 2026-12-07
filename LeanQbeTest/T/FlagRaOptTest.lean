@@ -5,7 +5,7 @@ import LeanQbe.T.Examples.Bignum
 import LeanQbe.T.Spill
 import LeanQbeTest.T.RegaTestKit
 import LeanQbeTest.T.X64DirPreds
-meta import LeanQbe.T.Amd64.TargLemmas
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Examples.Bignum
 meta import LeanQbe.T.Spill
 meta import LeanQbeTest.T.RegaTestKit
@@ -76,7 +76,7 @@ meta def mul4x4Code : List Directive := x64Code Examples.Bignum.mul4x4Module.fns
 /-! ## 4. Per-call splitting: cold-branch call, spill-free fast path -/
 
 meta def selMid : Fn := selFn.mid x64LegalTarget
-meta def selHints : x64Target.toIsa.Hints := Spill.hints x64Target.toIsa selMid
+meta def selHints : x64Isa.Hints := Spill.hints x64Isa selMid
 meta def selTree : Live.Tree × List (Nat × Ty) × Nat × Nat × Nat × Trie Ty := Live.Tree.ofFn selMid
 
 #guard x64Chk [slowFn, selFn]
@@ -138,12 +138,12 @@ meta def addrNoElideFn : Fn :=
 #guard countDirs isAddSubLeaDir (x64Code [addrDispFn]) == 0
 #guard countDirs isSetccDir (x64Code [addrDispFn]) == 0
 #guard x64Chk [slowFn, addrCallFn]
-#guard (Fn.computeHints x64Target.toIsa x64LegalTarget addrCallFn).elide.getD 0 false == true
+#guard (Fn.computeHints x64Isa x64LegalTarget addrCallFn).elide.getD 0 false == true
 #guard x64Chk [addrVecFn]
 #guard countDirs isAddSubLeaDir (x64Code [addrVecFn]) == 0
 #guard x64Chk [addrNoElideFn]
-#guard (Fn.computeHints x64Target.toIsa x64LegalTarget addrNoElideFn).elide.getD 0 false == false
-#guard (Fn.computeHints x64Target.toIsa x64LegalTarget addrNoElideFn).elide.getD 2 false == false
+#guard (Fn.computeHints x64Isa x64LegalTarget addrNoElideFn).elide.getD 0 false == false
+#guard (Fn.computeHints x64Isa x64LegalTarget addrNoElideFn).elide.getD 2 false == false
 
 /-! ## 6. `[base + idx * scale + disp]` SIB addressing (`Hints.elide` + `DefFact`) -/
 
@@ -227,16 +227,16 @@ meta def addrSibNoElideFn : Fn :=
 #guard countDirs isSibMemDir (x64Code [slowFn, addrSibCallFn]) == 1
 #guard countDirs isShlDir (x64Code [slowFn, addrSibCallFn]) == 0
 #guard countDirs isAddSubLeaDir (x64Code [slowFn, addrSibCallFn]) == 0
-#guard (Fn.computeHints x64Target.toIsa x64LegalTarget addrSibCallFn).elide.getD 0 false == true
-#guard (Fn.computeHints x64Target.toIsa x64LegalTarget addrSibCallFn).elide.getD 1 false == true
-#guard (Fn.computeHints x64Target.toIsa x64LegalTarget addrSibCallFn).elide.getD 2 false == true
+#guard (Fn.computeHints x64Isa x64LegalTarget addrSibCallFn).elide.getD 0 false == true
+#guard (Fn.computeHints x64Isa x64LegalTarget addrSibCallFn).elide.getD 1 false == true
+#guard (Fn.computeHints x64Isa x64LegalTarget addrSibCallFn).elide.getD 2 false == true
 #guard x64Chk [addrSibVecFn]
 #guard countDirs isShlDir (x64Code [addrSibVecFn]) == 0
 #guard countDirs isAddSubLeaDir (x64Code [addrSibVecFn]) == 0
 #guard x64Chk [addrSibNoElideFn]
-#guard (Fn.computeHints x64Target.toIsa x64LegalTarget addrSibNoElideFn).elide.getD 0 false == false
-#guard (Fn.computeHints x64Target.toIsa x64LegalTarget addrSibNoElideFn).elide.getD 3 false == false
-#guard (Fn.computeHints x64Target.toIsa x64LegalTarget addrSibNoElideFn).elide.getD 6 false == false
+#guard (Fn.computeHints x64Isa x64LegalTarget addrSibNoElideFn).elide.getD 0 false == false
+#guard (Fn.computeHints x64Isa x64LegalTarget addrSibNoElideFn).elide.getD 3 false == false
+#guard (Fn.computeHints x64Isa x64LegalTarget addrSibNoElideFn).elide.getD 6 false == false
 
 /-- `wstk[end + 1ULL]` scaled address folding (SIB scaled addressing): `end = off + sz`
 (represented as `addrSum off sz 0 0`) followed by `p = end + 1`, `sh = p << 2`, `ptr = wstk + sh`
@@ -255,8 +255,8 @@ meta def addrSibScaledDispFn : Fn :=
       .load i32 (.var ptr2) fun r =>
       .ret (.var r, ()))⟩
 
-meta def addrSibScaledDispHints : x64Target.toIsa.Hints :=
-  Fn.computeHints x64Target.toIsa x64LegalTarget addrSibScaledDispFn
+meta def addrSibScaledDispHints : x64Isa.Hints :=
+  Fn.computeHints x64Isa x64LegalTarget addrSibScaledDispFn
 
 #guard x64Chk [addrSibScaledDispFn]
 #guard countDirs isSibMemDir (x64Code [addrSibScaledDispFn]) == 2
@@ -441,8 +441,8 @@ meta def movi32LeafFn : Fn :=
 #guard countDirs isMovi32Dir (x64Code [movi32LeafFn]) >= 1
 #guard countDirs isRspAdjDir (x64Code [movi32LeafFn]) == 0
 #guard
-  match compileModule x64Target.toIsa x64LegalTarget x64Target.frame.raBytes [] [] 0
-      [movi32LeafFn] [Fn.computeHints x64Target.toIsa x64LegalTarget movi32LeafFn] with
+  match compileModule x64Isa x64LegalTarget x64Frame.raBytes [] [] 0
+      [movi32LeafFn] [Fn.computeHints x64Isa x64LegalTarget movi32LeafFn] with
   | .ok (_, [(_, b)]) => b == 0
   | _ => false
 
@@ -470,18 +470,18 @@ meta def jnzPreElseFn : Fn :=
           (.store (t := i64) (.var x) (.var p) (.jump j (.var y, ())))
           (.jump j (.var x, ())))⟩
 
-meta def jnzThreadHints (f : Fn) : x64Target.toIsa.Hints :=
-  let h0 := Fn.computeHints x64Target.toIsa x64LegalTarget f
+meta def jnzThreadHints (f : Fn) : x64Isa.Hints :=
+  let h0 := Fn.computeHints x64Isa x64LegalTarget f
   { h0 with entry := h0.entry.insert 0 { live := [], ploc := [.gpr .rdi] } }
 
-meta def withPreAt (h : x64Target.toIsa.Hints) (ip : Nat)
-    (ps : PreStep Reg64 RegMm CondCode) : x64Target.toIsa.Hints :=
+meta def withPreAt (h : x64Isa.Hints) (ip : Nat)
+    (ps : PreStep Reg64 RegMm CondCode) : x64Isa.Hints :=
   { h with pre := h.pre.insert ip ps }
 
-meta def chkHints (f : Fn) (h : x64Target.toIsa.Hints) : Bool :=
-  checkCompile x64Target x64Layout x64LegalTarget [] [] 0 [f] [h] 2048
+meta def chkHints (f : Fn) (h : x64Isa.Hints) : Bool :=
+  x64ChkWithHints [f] [h]
 
-meta def rdiSymSt : Rega.SymState x64Target.toIsa :=
+meta def rdiSymSt : Rega.SymState x64Isa :=
   { regs := [(.var 0, .gpr .rdi), (.var 1, .gpr .rsi), (.var 2, .gpr .rdx)],
     slots := .empty, defs := .empty, vecWidths := .empty }
 
@@ -492,27 +492,27 @@ meta def jnzJump0 : Expr Rega.VNat Rega.LNat [i64] :=
 #guard x64Chk [jnzPreElseFn]
 #guard
   let h := jnzThreadHints jnzPreThenFn
-  Rega.zeroMoveJump? x64Target.toIsa h 4 rdiSymSt jnzJump0 == some 0 &&
+  Rega.zeroMoveJump? x64Isa h 4 rdiSymSt jnzJump0 == some 0 &&
     chkHints jnzPreThenFn h
 #guard
   let h := withPreAt (jnzThreadHints jnzPreThenFn) 4 { moves := [.mov .rax .rsi] }
-  Rega.zeroMoveJump? x64Target.toIsa h 4 rdiSymSt jnzJump0 == none &&
+  Rega.zeroMoveJump? x64Isa h 4 rdiSymSt jnzJump0 == none &&
     chkHints jnzPreThenFn h
 #guard
   let h := withPreAt (jnzThreadHints jnzPreThenFn) 4 { clearFlags := true }
-  Rega.zeroMoveJump? x64Target.toIsa h 4 rdiSymSt jnzJump0 == none &&
+  Rega.zeroMoveJump? x64Isa h 4 rdiSymSt jnzJump0 == none &&
     chkHints jnzPreThenFn h
 #guard
   let h := jnzThreadHints jnzPreElseFn
-  Rega.zeroMoveJump? x64Target.toIsa h 2 rdiSymSt jnzJump0 == some 0 &&
+  Rega.zeroMoveJump? x64Isa h 2 rdiSymSt jnzJump0 == some 0 &&
     chkHints jnzPreElseFn h
 #guard
   let h := withPreAt (jnzThreadHints jnzPreElseFn) 2 { moves := [.mov .rax .rsi] }
-  Rega.zeroMoveJump? x64Target.toIsa h 2 rdiSymSt jnzJump0 == none &&
+  Rega.zeroMoveJump? x64Isa h 2 rdiSymSt jnzJump0 == none &&
     chkHints jnzPreElseFn h
 #guard
   let h := withPreAt (jnzThreadHints jnzPreElseFn) 2 { clearFlags := true }
-  Rega.zeroMoveJump? x64Target.toIsa h 2 rdiSymSt jnzJump0 == none &&
+  Rega.zeroMoveJump? x64Isa h 2 rdiSymSt jnzJump0 == none &&
     chkHints jnzPreElseFn h
 
 /-! ## 9. Zero-instruction `.not .bool` flag-home coloring (`S06`) -/

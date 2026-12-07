@@ -12,6 +12,8 @@ import LeanQbe.T.Examples.LratBytesProg
 import LeanQbe.T.Driver
 import LeanQbe.T.MainHints
 import Kraken.X64.PrintATT
+import LeanQbeTest.T.Common.StrUtil
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.BlockLayout
 meta import LeanQbe.T.Amd64.BlockLayout
 meta import LeanQbe.T.PrintAlignCommon
@@ -21,6 +23,7 @@ meta import LeanQbe.T.Examples.LratBytesProg
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.MainHints
 meta import Kraken.X64.PrintATT
+meta import LeanQbeTest.T.Common.StrUtil
 
 /-!
 # W3-BLKLAYOUT-ALIGN32 Tests (`W3BlkLayoutAlign32Test`)
@@ -137,8 +140,7 @@ example : hasPair (xJcc .ae ".Lh.exit") (xJmp ".Lh.loop")
 
 /-! ## 2. `W3-X64-TINYLOOP-ALIGN32` Unit & Compiled-LRAT Checks -/
 
-private def countLinesEq (s target : String) : Nat :=
-  (s.splitOn "\n").foldl (fun acc ln => if ln.trimAscii.toString == target then acc + 1 else acc) 0
+open LeanQbeTest.T.Common.StrUtil (countLinesEq)
 
 private def hasAlignBefore (asm alignDir lbl : String) : Bool :=
   let rec go : List String → Bool
@@ -217,11 +219,11 @@ private def lratX64Dirs : List Directive :=
 
 /-! ## 3. Soundness Theorems & Axiom Audit (`<= std3`) -/
 
-#print axioms LeanQbe.T.BlockLayout.layoutDirs_label_mem_of_mem
-#print axioms LeanQbe.T.BlockLayout.layoutDirs_label_mem_or_syn
-#print axioms LeanQbe.T.BlockLayout.layoutDirs_labelsUnique
-#print axioms LeanQbe.T.BlockLayout.layoutDirs_indexMap
-#print axioms LeanQbe.T.Amd64.x64_lowerFn_layout_correct
+#assert_std3 LeanQbe.T.BlockLayout.layoutDirs_label_mem_of_mem
+#assert_std3 LeanQbe.T.BlockLayout.layoutDirs_label_mem_or_syn
+#assert_std3 LeanQbe.T.BlockLayout.layoutDirs_labelsUnique
+#assert_std3 LeanQbe.T.BlockLayout.layoutDirs_indexMap
+#assert_std3 LeanQbe.T.Amd64.x64_lowerFn_layout_correct
 
 end LeanQbeTest.T.W3BlkLayoutAlign32Test
 

@@ -2,7 +2,9 @@ module
 
 import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Native.Std3Guard
 meta import Lean.Elab.Command
+meta import Kraken.Mem
 
 /-!
 # Unit Tests & 410-Function Kernel Timing Gate for `CanonicalEnv`
@@ -534,25 +536,25 @@ end
 
 /-! ## 4. Axiom Audit (`<= std3`, single line `< 115c`) -/
 
-#print axioms LeanQbe.T.Spec.Le.refl
-#print axioms LeanQbe.T.Spec.impl_or
-#print axioms LeanQbe.T.Env.Sat.ofTable
-#print axioms LeanQbe.T.Env.Sat.has
-#print axioms LeanQbe.T.ModuleOk.ofCanonical
-#print axioms LeanQbe.T.ModuleOk.ofCanonicalTrie
-#print axioms toy_ok
-#print axioms toy_sigs_ok
-#print axioms toy_trie_ok
-#print axioms toy_noExit
-#print axioms toy_has_mode0
-#print axioms toy_has_mode1
-#print axioms override_ok
-#print axioms iunion_ok
-#print axioms g410_trie
-#print axioms g410_nodup
-#print axioms g410_ok
-#print axioms g410_canon
-#print axioms g410_sat0
-#print axioms g410_sat409
+#assert_std3 LeanQbe.T.Spec.Le.refl
+#assert_std3 LeanQbe.T.Spec.impl_or
+#assert_std3 LeanQbe.T.Env.Sat.ofTable
+#assert_std3 LeanQbe.T.Env.Sat.has
+#assert_std3 LeanQbe.T.ModuleOk.ofCanonical
+#assert_std3 LeanQbe.T.ModuleOk.ofCanonicalTrie
+#assert_std3 toy_ok
+#assert_std3 toy_sigs_ok
+#assert_std3 toy_trie_ok
+#assert_std3 toy_noExit
+#assert_std3 toy_has_mode0
+#assert_std3 toy_has_mode1
+#assert_std3 override_ok
+#assert_std3 iunion_ok
+#assert_std3 g410_trie
+#assert_std3 g410_nodup
+#assert_std3 g410_ok
+#assert_std3 g410_canon
+#assert_std3 g410_sat0
+#assert_std3 g410_sat409
 
 end LeanQbeTest.T.CanonicalEnvTest

@@ -67,11 +67,14 @@ instance : Inhabited Shdr :=
 @[expose] def readU64LE (bs : ByteArray) (off : Nat) : UInt64 :=
   UInt64.ofNat (readU32LE bs off + readU32LE bs (off + 4) * 4294967296)
 
-/-- NUL-terminated UTF-8 string `s` occurs at byte offset `off` inside `bs`. -/
+/-- Unambiguous NUL-terminated UTF-8 string `s` occurs at byte offset `off` inside `bs`:
+`s` appears verbatim at `[off, off + s.toUTF8.size)`, byte `off + s.toUTF8.size` is `0`, and no
+byte inside `[off, off + s.toUTF8.size)` is `0` (ruling out embedded NUL-byte injection). -/
 @[expose] def HasCStrAt (bs : ByteArray) (off : Nat) (s : String) : Prop :=
   off + s.toUTF8.size < bs.size ∧
   bs.extract off (off + s.toUTF8.size) = s.toUTF8 ∧
-  readU8 bs (off + s.toUTF8.size) = 0
+  readU8 bs (off + s.toUTF8.size) = 0 ∧
+  ∀ i < s.toUTF8.size, readU8 bs (off + i) ≠ 0
 
 /-- Exact 24-byte `Elf64_Rela` entry serialization. -/
 @[expose] def encodeRelaEntry (rOff rInfo : UInt64) (rAddend : Int64) : ByteArray :=
@@ -208,6 +211,25 @@ private theorem ba_extract_sub {a : ByteArray} {s1 e1 s2 e2 : Nat}
   have h2 : s1 + e2 - (s1 + s2) = e2 - s2 := by omega
   rw [h1, h2]
 
+private theorem ba_extract_of_eq_mid {bs pre mid post : ByteArray} {off : Nat}
+    (hbs : bs = pre ++ (mid ++ post)) (hoff : pre.size = off) :
+    bs.extract off (off + mid.size) = mid := by
+  rw [hbs, ← ba_append_assoc, ← hoff]
+  exact ba_extract_mid pre mid post
+
+private theorem ba_extract_entry_of_slice {bs sec enc : ByteArray} {secOff stride idx : Nat}
+    (hsec : bs.extract secOff (secOff + sec.size) = sec)
+    (hle : secOff + sec.size ≤ bs.size)
+    (hsz : stride * idx + stride ≤ sec.size)
+    (hext : sec.extract (stride * idx) (stride * idx + stride) = enc) :
+    (secOff + stride * idx) + stride ≤ bs.size ∧
+    bs.extract (secOff + stride * idx) ((secOff + stride * idx) + stride) = enc := by
+  refine ⟨by omega, ?_⟩
+  have hsub := ba_extract_sub (a := bs) (s1 := secOff) (e1 := secOff + sec.size)
+    (s2 := stride * idx) (e2 := stride * idx + stride) (by omega)
+  rw [hsec] at hsub
+  rw [Nat.add_assoc, ← hsub, hext]
+
 private theorem readU8_append_left {a b : ByteArray} {i : Nat} (hi : i < a.size) :
     readU8 (a ++ b) i = readU8 a i := by
   unfold readU8
@@ -225,10 +247,28 @@ private theorem readU8_append_right {a b : ByteArray} {i : Nat} (hi : a.size ≤
 
 private theorem hasCStrAt_append {a b : ByteArray} {off : Nat} {s : String}
     (h : HasCStrAt a off s) : HasCStrAt (a ++ b) off s := by
-  rcases h with ⟨hlt, hext, hnul⟩
-  refine ⟨by rw [ba_size_append]; omega, ?_, ?_⟩
+  rcases h with ⟨hlt, hext, hnul, hno⟩
+  refine ⟨by rw [ba_size_append]; omega, ?_, ?_, ?_⟩
   · rw [ba_extract_append_left (by omega)]; exact hext
   · rw [readU8_append_left hlt]; exact hnul
+  · intro i hi; rw [readU8_append_left (by omega)]; exact hno i hi
+
+/-- No string containing an embedded NUL byte can satisfy `HasCStrAt` (`S1-12`). -/
+theorem not_hasCStrAt_of_hasNulByte {bs : ByteArray} {off : Nat} {s : String}
+    (hnul : hasNulByte s = true) : ¬ HasCStrAt bs off s := by
+  rintro ⟨hlt, hext, _, hno⟩
+  obtain ⟨i, hiL, hget⟩ := List.mem_iff_getElem.mp (List.contains_iff_mem.mp hnul)
+  have hi : i < s.toUTF8.size := by rwa [ba_size_eq_toList]
+  have hr1 : readU8 (bs.extract off (off + s.toUTF8.size)) i = 0 := by
+    rw [hext]; unfold readU8
+    rw [ba_getD_eq_toList, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hiL,
+      Option.getD_some, hget]
+  have hr2 : readU8 (bs.extract off (off + s.toUTF8.size)) i = readU8 bs (off + i) := by
+    unfold readU8
+    rw [ba_getD_eq_toList, ba_getD_eq_toList, ba_extract_toList, List.getD_eq_getElem?_getD,
+      List.getD_eq_getElem?_getD]
+    rw [List.getElem?_take_of_lt (by omega), List.getElem?_drop]
+  exact hno i hi (hr2 ▸ hr1)
 
 /-! ## 3. Push & Alignment Helper Lemmas -/
 
@@ -343,22 +383,6 @@ private theorem forIn_id_push_zero (xs : List Nat) (buf : ByteArray) :
     rw [List.forIn_cons]
     exact ih (buf.push 0)
 
-private theorem zeros64_size :
-    (Id.run do
-      let mut body := ByteArray.empty
-      for _ in [0:64] do body := body.push 0
-      return body).size = 64 := by
-  have h1 : (Id.run do
-      let mut body := ByteArray.empty
-      for _ in [0:64] do body := body.push 0
-      return body) =
-      forIn (m := Id) (List.range' 0 64) ByteArray.empty fun _ b =>
-        pure (ForInStep.yield (b.push 0)) := by
-    simp only [Id.run, pure, Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size,
-      Nat.sub_zero, Nat.reduceAdd, Nat.add_one_sub_one, Nat.div_one]
-    rfl
-  rw [h1, forIn_id_push_zero, foldl_push_zero_size, ba_empty_size, List.length_range']
-
 private theorem padTo8_spec (buf : ByteArray) :
     ∃ pad : ByteArray, pad.size < 8 ∧ padTo8 buf = buf ++ pad ∧ (padTo8 buf).size % 8 = 0 := by
   unfold padTo8
@@ -410,42 +434,53 @@ private theorem readU32LE_pushU32LE (v : Nat) :
     Nat.shiftRight_eq_div_pow]
   omega
 
+private theorem readU16LE_append_left {a b : ByteArray} {off : Nat} (h : off + 2 ≤ a.size) :
+    readU16LE (a ++ b) off = readU16LE a off := by
+  unfold readU16LE
+  rw [readU8_append_left (by omega), readU8_append_left (by omega)]
+
+private theorem readU32LE_append_left {a b : ByteArray} {off : Nat} (h : off + 4 ≤ a.size) :
+    readU32LE (a ++ b) off = readU32LE a off := by
+  unfold readU32LE
+  rw [readU8_append_left (by omega), readU8_append_left (by omega),
+    readU8_append_left (by omega), readU8_append_left (by omega)]
+
+private theorem readU64LE_append_left {a b : ByteArray} {off : Nat} (h : off + 8 ≤ a.size) :
+    readU64LE (a ++ b) off = readU64LE a off := by
+  unfold readU64LE
+  rw [readU32LE_append_left (by omega), readU32LE_append_left (by omega)]
+
+private theorem readU16LE_append_right {a b : ByteArray} {off : Nat} (h : a.size ≤ off) :
+    readU16LE (a ++ b) off = readU16LE b (off - a.size) := by
+  unfold readU16LE
+  rw [readU8_append_right h, readU8_append_right (by omega), Nat.sub_add_comm h]
+
+private theorem readU32LE_append_right {a b : ByteArray} {off : Nat} (h : a.size ≤ off) :
+    readU32LE (a ++ b) off = readU32LE b (off - a.size) := by
+  unfold readU32LE
+  rw [readU8_append_right h, readU8_append_right (by omega), readU8_append_right (by omega),
+    readU8_append_right (by omega)]
+  have h1 : off + 1 - a.size = off - a.size + 1 := by omega
+  have h2 : off + 2 - a.size = off - a.size + 2 := by omega
+  have h3 : off + 3 - a.size = off - a.size + 3 := by omega
+  rw [h1, h2, h3]
+
+private theorem readU64LE_append_right {a b : ByteArray} {off : Nat} (h : a.size ≤ off) :
+    readU64LE (a ++ b) off = readU64LE b (off - a.size) := by
+  unfold readU64LE
+  rw [readU32LE_append_right h, readU32LE_append_right (by omega)]
+  have h4 : off + 4 - a.size = off - a.size + 4 := by omega
+  rw [h4]
+
 private theorem readU8_append_mid {pre mid post : ByteArray} {i : Nat} (hi : i < mid.size) :
     readU8 (pre ++ mid ++ post) (pre.size + i) = readU8 mid i := by
   rw [readU8_append_left (a := pre ++ mid) (by rw [ba_size_append]; omega),
     readU8_append_right (a := pre) (by omega), Nat.add_sub_cancel_left]
 
-private theorem readU16LE_append_mid {pre mid post : ByteArray} (hsz : mid.size = 2) :
-    readU16LE (pre ++ mid ++ post) pre.size = readU16LE mid 0 := by
-  unfold readU16LE
-  have h0 := readU8_append_mid (pre := pre) (mid := mid) (post := post) (i := 0) (by omega)
-  have h1 := readU8_append_mid (pre := pre) (mid := mid) (post := post) (i := 1) (by omega)
-  simp only [Nat.add_zero] at h0
-  rw [h0, h1]
-
 private theorem readU32LE_append_mid {pre mid post : ByteArray} (hsz : mid.size = 4) :
     readU32LE (pre ++ mid ++ post) pre.size = readU32LE mid 0 := by
-  unfold readU32LE
-  have h0 := readU8_append_mid (pre := pre) (mid := mid) (post := post) (i := 0) (by omega)
-  have h1 := readU8_append_mid (pre := pre) (mid := mid) (post := post) (i := 1) (by omega)
-  have h2 := readU8_append_mid (pre := pre) (mid := mid) (post := post) (i := 2) (by omega)
-  have h3 := readU8_append_mid (pre := pre) (mid := mid) (post := post) (i := 3) (by omega)
-  simp only [Nat.add_zero] at h0
-  rw [h0, h1, h2, h3]
-
-private theorem readU64LE_append_mid {pre mid post : ByteArray} (hsz : mid.size = 8) :
-    readU64LE (pre ++ mid ++ post) pre.size = readU64LE mid 0 := by
-  unfold readU64LE readU32LE
-  have h0 := readU8_append_mid (pre := pre) (mid := mid) (post := post) (i := 0) (by omega)
-  have h1 := readU8_append_mid (pre := pre) (mid := mid) (post := post) (i := 1) (by omega)
-  have h2 := readU8_append_mid (pre := pre) (mid := mid) (post := post) (i := 2) (by omega)
-  have h3 := readU8_append_mid (pre := pre) (mid := mid) (post := post) (i := 3) (by omega)
-  have h4 := readU8_append_mid (pre := pre) (mid := mid) (post := post) (i := 4) (by omega)
-  have h5 := readU8_append_mid (pre := pre) (mid := mid) (post := post) (i := 5) (by omega)
-  have h6 := readU8_append_mid (pre := pre) (mid := mid) (post := post) (i := 6) (by omega)
-  have h7 := readU8_append_mid (pre := pre) (mid := mid) (post := post) (i := 7) (by omega)
-  simp only [Nat.add_zero] at h0
-  rw [h0, h1, h2, h3, h4, h5, h6, h7]
+  rw [readU32LE_append_left (by rw [ba_size_append]; omega),
+    readU32LE_append_right (Nat.le_refl _), Nat.sub_self]
 
 private theorem readU64LE_pushU64LE (v : UInt64) :
     readU64LE (pushU64LE ByteArray.empty v) 0 = v := by
@@ -496,120 +531,63 @@ theorem pushEhdr_fields (mach : ElfMach) (shoff : UInt64) (shnum shstrndx : Nat)
   have hfold : Array.foldl ByteArray.push ByteArray.empty
       #[0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0] = elf64Ident := rfl
   have hdecomp : pushEhdr ByteArray.empty mach shoff shnum shstrndx =
-      elf64Ident ++ pushU16LE ByteArray.empty 1 ++
-      pushU16LE ByteArray.empty (elfMachineCode mach) ++
-      pushU32LE ByteArray.empty 1 ++ pushU64LE ByteArray.empty 0 ++
-      pushU64LE ByteArray.empty 0 ++ pushU64LE ByteArray.empty shoff ++
-      pushU32LE ByteArray.empty 0 ++ pushU16LE ByteArray.empty 64 ++
-      pushU16LE ByteArray.empty 0 ++ pushU16LE ByteArray.empty 0 ++
-      pushU16LE ByteArray.empty 64 ++ pushU16LE ByteArray.empty shnum ++
-      pushU16LE ByteArray.empty shstrndx := by
+      elf64Ident ++ (pushU16LE ByteArray.empty 1 ++
+      (pushU16LE ByteArray.empty (elfMachineCode mach) ++
+      (pushU32LE ByteArray.empty 1 ++ (pushU64LE ByteArray.empty 0 ++
+      (pushU64LE ByteArray.empty 0 ++ (pushU64LE ByteArray.empty shoff ++
+      (pushU32LE ByteArray.empty 0 ++ (pushU16LE ByteArray.empty 64 ++
+      (pushU16LE ByteArray.empty 0 ++ (pushU16LE ByteArray.empty 0 ++
+      (pushU16LE ByteArray.empty 64 ++ (pushU16LE ByteArray.empty shnum ++
+      pushU16LE ByteArray.empty shstrndx)))))))))))) := by
     unfold pushEhdr; dsimp only
-    rw [hfold]
-    rw [pushU16LE_eq_append elf64Ident, pushU16LE_eq_append (_ ++ _),
+    rw [hfold, pushU16LE_eq_append elf64Ident, pushU16LE_eq_append (_ ++ _),
       pushU32LE_eq_append (_ ++ _), pushU64LE_eq_append (_ ++ _),
       pushU64LE_eq_append (_ ++ _), pushU64LE_eq_append (_ ++ _),
       pushU32LE_eq_append (_ ++ _), pushU16LE_eq_append (_ ++ _),
       pushU16LE_eq_append (_ ++ _), pushU16LE_eq_append (_ ++ _),
       pushU16LE_eq_append (_ ++ _), pushU16LE_eq_append (_ ++ _),
       pushU16LE_eq_append (_ ++ _)]
-  have hsz_id : elf64Ident.size = 16 := rfl
-  have hsz_u16 : ∀ x, (pushU16LE ByteArray.empty x).size = 2 := fun _ => by
-    simp only [pushU16LE_size, ba_empty_size]
-  have hsz_u32 : ∀ x, (pushU32LE ByteArray.empty x).size = 4 := fun _ => by
-    simp only [pushU32LE_size, ba_empty_size]
-  have hsz_u64 : ∀ x, (pushU64LE ByteArray.empty x).size = 8 := fun _ => by
-    simp only [pushU64LE_size, ba_empty_size]
-  have hslice16 : ∀ (pre post : ByteArray) (v : Nat) (off : Nat), pre.size = off →
-      readU16LE (pre ++ pushU16LE ByteArray.empty v ++ post) off = v % 65536 := by
-    intro pre post v off ho; subst ho; rw [readU16LE_append_mid (hsz_u16 v), readU16LE_pushU16LE]
-  have hslice32 : ∀ (pre post : ByteArray) (v : Nat) (off : Nat), pre.size = off →
-      readU32LE (pre ++ pushU32LE ByteArray.empty v ++ post) off = v % 4294967296 := by
-    intro pre post v off ho; subst ho; rw [readU32LE_append_mid (hsz_u32 v), readU32LE_pushU32LE]
-  have hslice64 : ∀ (pre post : ByteArray) (v : UInt64) (off : Nat), pre.size = off →
-      readU64LE (pre ++ pushU64LE ByteArray.empty v ++ post) off = v := by
-    intro pre post v off ho; subst ho; rw [readU64LE_append_mid (hsz_u64 v), readU64LE_pushU64LE]
-  refine ⟨pushEhdr_size mach shoff shnum shstrndx, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-    ?_, ?_, ?_⟩
-  · rw [hdecomp]
     simp only [ba_append_assoc]
-    rw [ba_extract_append_left (by omega), ← hsz_id, ba_extract_self]
-  · rw [hdecomp]
-    have hg : ∀ (a b c d e f g h i j k l m n : ByteArray),
-        a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n =
-        a ++ b ++ (c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n) := by
-      intros; simp only [ba_append_assoc]
-    rw [hg, hslice16 _ _ _ 16 hsz_id]
-  · rw [hdecomp]
-    have hg : ∀ (a b c d e f g h i j k l m n : ByteArray),
-        a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n =
-        (a ++ b) ++ c ++ (d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n) := by
-      intros; simp only [ba_append_assoc]
-    rw [hg, hslice16 _ _ _ 18 (by simp only [ba_size_append, hsz_id, hsz_u16])]
-    cases mach <;> decide
-  · rw [hdecomp]
-    have hg : ∀ (a b c d e f g h i j k l m n : ByteArray),
-        a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n =
-        (a ++ b ++ c) ++ d ++ (e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n) := by
-      intros; simp only [ba_append_assoc]
-    rw [hg, hslice32 _ _ _ 20 (by simp only [ba_size_append, hsz_id, hsz_u16])]
-  · rw [hdecomp]
-    have hg : ∀ (a b c d e f g h i j k l m n : ByteArray),
-        a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n =
-        (a ++ b ++ c ++ d) ++ e ++ (f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n) := by
-      intros; simp only [ba_append_assoc]
-    rw [hg, hslice64 _ _ _ 24 (by simp only [ba_size_append, hsz_id, hsz_u16, hsz_u32])]
-  · rw [hdecomp]
-    have hg : ∀ (a b c d e f g h i j k l m n : ByteArray),
-        a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n =
-        (a ++ b ++ c ++ d ++ e) ++ f ++ (g ++ h ++ i ++ j ++ k ++ l ++ m ++ n) := by
-      intros; simp only [ba_append_assoc]
-    rw [hg, hslice64 _ _ _ 32 (by simp only [ba_size_append, hsz_id, hsz_u16, hsz_u32, hsz_u64])]
-  · rw [hdecomp]
-    have hg : ∀ (a b c d e f g h i j k l m n : ByteArray),
-        a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n =
-        (a ++ b ++ c ++ d ++ e ++ f) ++ g ++ (h ++ i ++ j ++ k ++ l ++ m ++ n) := by
-      intros; simp only [ba_append_assoc]
-    rw [hg, hslice64 _ _ _ 40 (by simp only [ba_size_append, hsz_id, hsz_u16, hsz_u32, hsz_u64])]
-  · rw [hdecomp]
-    have hg : ∀ (a b c d e f g h i j k l m n : ByteArray),
-        a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n =
-        (a ++ b ++ c ++ d ++ e ++ f ++ g) ++ h ++ (i ++ j ++ k ++ l ++ m ++ n) := by
-      intros; simp only [ba_append_assoc]
-    rw [hg, hslice32 _ _ _ 48 (by simp only [ba_size_append, hsz_id, hsz_u16, hsz_u32, hsz_u64])]
-  · rw [hdecomp]
-    have hg : ∀ (a b c d e f g h i j k l m n : ByteArray),
-        a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n =
-        (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h) ++ i ++ (j ++ k ++ l ++ m ++ n) := by
-      intros; simp only [ba_append_assoc]
-    rw [hg, hslice16 _ _ _ 52 (by simp only [ba_size_append, hsz_id, hsz_u16, hsz_u32, hsz_u64])]
-  · rw [hdecomp]
-    have hg : ∀ (a b c d e f g h i j k l m n : ByteArray),
-        a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n =
-        (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i) ++ j ++ (k ++ l ++ m ++ n) := by
-      intros; simp only [ba_append_assoc]
-    rw [hg, hslice16 _ _ _ 54 (by simp only [ba_size_append, hsz_id, hsz_u16, hsz_u32, hsz_u64])]
-  · rw [hdecomp]
-    have hg : ∀ (a b c d e f g h i j k l m n : ByteArray),
-        a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n =
-        (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j) ++ k ++ (l ++ m ++ n) := by
-      intros; simp only [ba_append_assoc]
-    rw [hg, hslice16 _ _ _ 56 (by simp only [ba_size_append, hsz_id, hsz_u16, hsz_u32, hsz_u64])]
-  · rw [hdecomp]
-    have hg : ∀ (a b c d e f g h i j k l m n : ByteArray),
-        a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n =
-        (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k) ++ l ++ (m ++ n) := by
-      intros; simp only [ba_append_assoc]
-    rw [hg, hslice16 _ _ _ 58 (by simp only [ba_size_append, hsz_id, hsz_u16, hsz_u32, hsz_u64])]
-  · rw [hdecomp]
-    have hg : ∀ (a b c d e f g h i j k l m n : ByteArray),
-        a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n =
-        (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l) ++ m ++ n := by
-      intros; simp only [ba_append_assoc]
-    rw [hg, hslice16 _ _ _ 60 (by simp only [ba_size_append, hsz_id, hsz_u16, hsz_u32, hsz_u64])]
-  · rw [hdecomp, ← ba_append_empty (_ ++ pushU16LE ByteArray.empty shstrndx)]
-    exact hslice16 _ ByteArray.empty shstrndx 62
-      (by simp only [ba_size_append, hsz_id, hsz_u16, hsz_u32, hsz_u64])
+  have hsz_id : elf64Ident.size = 16 := rfl
+  have hsz_u16 (x : Nat) : (pushU16LE ByteArray.empty x).size = 2 := by
+    simp only [pushU16LE_size, ba_empty_size]
+  have hsz_u32 (x : Nat) : (pushU32LE ByteArray.empty x).size = 4 := by
+    simp only [pushU32LE_size, ba_empty_size]
+  have hsz_u64 (x : UInt64) : (pushU64LE ByteArray.empty x).size = 8 := by
+    simp only [pushU64LE_size, ba_empty_size]
+  have p16 {a b : ByteArray} {off k : Nat} (ha : a.size = k) (hk : k ≤ off) :
+      readU16LE (a ++ b) off = readU16LE b (off - k) := ha ▸ readU16LE_append_right (ha ▸ hk)
+  have p32 {a b : ByteArray} {off k : Nat} (ha : a.size = k) (hk : k ≤ off) :
+      readU32LE (a ++ b) off = readU32LE b (off - k) := ha ▸ readU32LE_append_right (ha ▸ hk)
+  have p64 {a b : ByteArray} {off k : Nat} (ha : a.size = k) (hk : k ≤ off) :
+      readU64LE (a ++ b) off = readU64LE b (off - k) := ha ▸ readU64LE_append_right (ha ▸ hk)
+  refine ⟨pushEhdr_size mach shoff shnum shstrndx,
+    by rw [hdecomp, ba_extract_append_left (by omega), ← hsz_id, ba_extract_self],
+    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  all_goals
+    rw [hdecomp]
+    repeat
+      first
+      | rw [p16 hsz_id (by decide)]
+      | rw [p16 (hsz_u16 _) (by decide)]
+      | rw [p16 (hsz_u32 _) (by decide)]
+      | rw [p16 (hsz_u64 _) (by decide)]
+      | rw [p32 hsz_id (by decide)]
+      | rw [p32 (hsz_u16 _) (by decide)]
+      | rw [p32 (hsz_u32 _) (by decide)]
+      | rw [p32 (hsz_u64 _) (by decide)]
+      | rw [p64 hsz_id (by decide)]
+      | rw [p64 (hsz_u16 _) (by decide)]
+      | rw [p64 (hsz_u32 _) (by decide)]
+      | rw [p64 (hsz_u64 _) (by decide)]
+    try rw [readU16LE_append_left (by rw [hsz_u16]; decide)]
+    try rw [readU32LE_append_left (by rw [hsz_u32]; decide)]
+    try rw [readU64LE_append_left (by rw [hsz_u64]; decide)]
+    first
+    | exact readU16LE_pushU16LE _
+    | exact readU32LE_pushU32LE _
+    | exact readU64LE_pushU64LE _
+    | (change readU16LE _ 0 = _; rw [readU16LE_pushU16LE]; cases mach <;> decide)
 
 /-! ## 5. `StrTab` & `buildSymTab` Soundness -/
 
@@ -630,12 +608,26 @@ private theorem strTab_empty_wf : StrTabWf StrTab.empty := by
     have hs : s = "" := (beq_iff_eq.mp heq).symm
     subst hs
     injection hget with hoff; subst hoff
-    refine ⟨by decide, ?_, rfl⟩
     have hutf : "".toUTF8 = ByteArray.empty := rfl
+    refine ⟨by decide, ?_, rfl, fun i hi => by rw [hutf, ba_empty_size] at hi; omega⟩
     rw [hutf, ba_eq_iff_toList, ba_extract_toList]; rfl
   · simp at hget
 
-private theorem strTab_intern_sound (st : StrTab) (s : String) (hwf : StrTabWf st) :
+private theorem readU8_ne_zero_of_hasNulByte_false {s : String} (hnul : hasNulByte s = false)
+    {i : Nat} (hi : i < s.toUTF8.size) : readU8 s.toUTF8 i ≠ 0 := by
+  have hnotmem : (0 : UInt8) ∉ s.toUTF8.data.toList := by
+    unfold hasNulByte at hnul
+    intro hm
+    exact Bool.false_ne_true (hnul.symm.trans (List.contains_iff_mem.mpr hm))
+  have hiL : i < s.toUTF8.data.toList.length := by rwa [← ba_size_eq_toList]
+  unfold readU8
+  rw [ba_getD_eq_toList, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hiL,
+    Option.getD_some]
+  intro heq
+  exact hnotmem (heq ▸ List.getElem_mem hiL)
+
+private theorem strTab_intern_sound (st : StrTab) (s : String) (hwf : StrTabWf st)
+    (hnul : hasNulByte s = false) :
     let res := st.intern s
     StrTabWf res.2 ∧
     HasCStrAt res.2.bytes res.1 s ∧
@@ -655,7 +647,7 @@ private theorem strTab_intern_sound (st : StrTab) (s : String) (hwf : StrTabWf s
     have hsz' : ((st.bytes ++ s.toUTF8).push 0).size = st.bytes.size + s.toUTF8.size + 1 := by
       rw [ba_size_push, ba_size_append]
     have hcstr : HasCStrAt ((st.bytes ++ s.toUTF8).push 0) st.bytes.size s := by
-      refine ⟨by omega, ?_, ?_⟩
+      refine ⟨by omega, ?_, ?_, ?_⟩
       · rw [hbytes', ba_extract_append_right (Nat.le_refl _)]
         simp only [Nat.sub_self, Nat.add_sub_cancel_left]
         rw [ba_extract_append_left (Nat.le_refl _), ba_extract_self]
@@ -663,6 +655,11 @@ private theorem strTab_intern_sound (st : StrTab) (s : String) (hwf : StrTabWf s
         simp only [Nat.add_sub_cancel_left]
         rw [readU8_append_right (Nat.le_refl _), Nat.sub_self]
         rfl
+      · intro i hi
+        have hgrp : (st.bytes ++ s.toUTF8).push 0 = st.bytes ++ s.toUTF8 ++ ByteArray.mk #[0] := by
+          rw [hbytes', ba_append_assoc]
+        rw [hgrp, readU8_append_mid hi]
+        exact readU8_ne_zero_of_hasNulByte_false hnul hi
     refine ⟨⟨by show 0 < ((st.bytes ++ s.toUTF8).push 0).size; omega, ?_, ?_⟩,
       hcstr, ⟨s.toUTF8 ++ ByteArray.mk #[0], hbytes'⟩, ?_⟩
     · rw [hbytes', readU8_append_left hwf.1]; exact hwf.2.1
@@ -722,40 +719,30 @@ private def buildMapSymsLoop (ms : List ElfMapSym) (st : StrTab) (ents : Array S
     }
     buildMapSymsLoop rest st' ents'
 
-private def buildLocalSymsLoop (ls : List ElfSymDef) (st : StrTab) (ents : Array SymEntry)
-    (idxMap : Std.HashMap String Nat) :
-    StrTab × Array SymEntry × Std.HashMap String Nat :=
-  match ls with
-  | [] => (st, ents, idxMap)
-  | s :: rest =>
-    let (off, st') := st.intern s.name
-    let idx := ents.size
-    let stype : UInt8 := if s.isFunc then 2 else 0
-    let stOther : UInt8 := if s.isHidden then 2 else 0
-    let ents' := ents.push {
-      stName := off, stInfo := stype, stOther, stShndx := 1,
-      stValue := UInt64.ofNat s.textOff, stSize := UInt64.ofNat s.size
-    }
-    buildLocalSymsLoop rest st' ents' (idxMap.insert s.name idx)
+private def mkLocalSymEntry (s : ElfSymDef) (off : Nat) : SymEntry :=
+  { stName := off,
+    stInfo := if s.isFunc = true then 2 else 0,
+    stOther := if s.isHidden = true then 2 else 0,
+    stShndx := 1,
+    stValue := UInt64.ofNat s.textOff,
+    stSize := UInt64.ofNat s.size }
 
-private def buildGlobalSymsLoop (gs : List ElfSymDef) (st : StrTab) (ents : Array SymEntry)
-    (idxMap : Std.HashMap String Nat) :
+private def mkGlobalSymEntry (s : ElfSymDef) (off : Nat) : SymEntry :=
+  { stName := off,
+    stInfo := ((1 : UInt8) <<< 4) ||| if (s.isFunc && s.isDefined) = true then 2 else 0,
+    stOther := if (s.isHidden && s.isDefined) = true then 2 else 0,
+    stShndx := if s.isDefined = true then 1 else 0,
+    stValue := if s.isDefined = true then UInt64.ofNat s.textOff else 0,
+    stSize := if s.isDefined = true then UInt64.ofNat s.size else 0 }
+
+private def buildIndexedSymsLoop (mkEnt : ElfSymDef → Nat → SymEntry) (xs : List ElfSymDef)
+    (st : StrTab) (ents : Array SymEntry) (idxMap : Std.HashMap String Nat) :
     StrTab × Array SymEntry × Std.HashMap String Nat :=
-  match gs with
+  match xs with
   | [] => (st, ents, idxMap)
   | s :: rest =>
     let (off, st') := st.intern s.name
-    let idx := ents.size
-    let stype : UInt8 := if s.isFunc && s.isDefined then 2 else 0
-    let stInfo : UInt8 := ((1 : UInt8) <<< 4) ||| stype
-    let stOther : UInt8 := if s.isHidden && s.isDefined then 2 else 0
-    let shndx := if s.isDefined then 1 else 0
-    let val := if s.isDefined then UInt64.ofNat s.textOff else 0
-    let sz := if s.isDefined then UInt64.ofNat s.size else 0
-    let ents' := ents.push {
-      stName := off, stInfo, stOther, stShndx := shndx, stValue := val, stSize := sz
-    }
-    buildGlobalSymsLoop rest st' ents' (idxMap.insert s.name idx)
+    buildIndexedSymsLoop mkEnt rest st' (ents.push (mkEnt s off)) (idxMap.insert s.name ents.size)
 
 private theorem forIn_loop1_eq (syms : List ElfSymDef)
     (seen : Std.HashMap String Bool) (loc glob : List ElfSymDef) :
@@ -847,6 +834,20 @@ private theorem forIn_mapSyms_eq (ms : List ElfMapSym) (st : StrTab) (ents : Arr
     simp only [buildMapSymsLoop, pure, Except.pure, bind, Except.bind]
     exact ih _ _
 
+private theorem forIn_indexedSyms_eq (mkEnt : ElfSymDef → Nat → SymEntry) (xs : List ElfSymDef)
+    (st : StrTab) (ents : Array SymEntry) (idxMap : Std.HashMap String Nat) :
+    (forIn (m := Except String) xs (st, ents, idxMap) fun s __s =>
+      pure (ForInStep.yield ((__s.fst.intern s.name).snd,
+        __s.snd.fst.push (mkEnt s (__s.fst.intern s.name).fst),
+        __s.snd.snd.insert s.name __s.snd.fst.size))) =
+      .ok (buildIndexedSymsLoop mkEnt xs st ents idxMap) := by
+  induction xs generalizing st ents idxMap with
+  | nil => rfl
+  | cons s rest ih =>
+    rw [List.forIn_cons]
+    simp only [buildIndexedSymsLoop, pure, Except.pure, bind, Except.bind]
+    exact ih _ _ _
+
 private theorem forIn_localSyms_eq (ls : List ElfSymDef) (st : StrTab) (ents : Array SymEntry)
     (idxMap : Std.HashMap String Nat) :
     (forIn (m := Except String) ls (st, ents, idxMap) fun s __s =>
@@ -860,13 +861,8 @@ private theorem forIn_localSyms_eq (ls : List ElfSymDef) (st : StrTab) (ents : A
           stSize := UInt64.ofNat s.size
         },
         __s.snd.snd.insert s.name __s.snd.fst.size))) =
-      .ok (buildLocalSymsLoop ls st ents idxMap) := by
-  induction ls generalizing st ents idxMap with
-  | nil => rfl
-  | cons s rest ih =>
-    rw [List.forIn_cons]
-    simp only [buildLocalSymsLoop, pure, Except.pure, bind, Except.bind]
-    exact ih _ _ _
+      .ok (buildIndexedSymsLoop mkLocalSymEntry ls st ents idxMap) :=
+  forIn_indexedSyms_eq mkLocalSymEntry ls st ents idxMap
 
 private theorem forIn_globalSyms_eq (gs : List ElfSymDef) (st : StrTab) (ents : Array SymEntry)
     (idxMap : Std.HashMap String Nat) :
@@ -881,13 +877,24 @@ private theorem forIn_globalSyms_eq (gs : List ElfSymDef) (st : StrTab) (ents : 
           stSize := if s.isDefined = true then UInt64.ofNat s.size else 0
         },
         __s.snd.snd.insert s.name __s.snd.fst.size))) =
-      .ok (buildGlobalSymsLoop gs st ents idxMap) := by
-  induction gs generalizing st ents idxMap with
-  | nil => rfl
-  | cons s rest ih =>
-    rw [List.forIn_cons]
-    simp only [buildGlobalSymsLoop, pure, Except.pure, bind, Except.bind]
-    exact ih _ _ _
+      .ok (buildIndexedSymsLoop mkGlobalSymEntry gs st ents idxMap) :=
+  forIn_indexedSyms_eq mkGlobalSymEntry gs st ents idxMap
+
+private theorem forall_mem_snoc {α : Type} {P : α → Prop} {xs : List α} {x : α}
+    (hxs : ∀ y ∈ xs, P y) (hx : P x) : ∀ y ∈ xs ++ [x], P y := by
+  intro y hy
+  rcases List.mem_append.mp hy with hl | hr
+  · exact hxs y hl
+  · rwa [List.mem_singleton.mp hr]
+
+private theorem nodup_snoc_right {loc glob : List ElfSymDef} {s : ElfSymDef}
+    (hNodup : (loc.map (·.name) ++ glob.map (·.name)).Nodup)
+    (hnotmem : s.name ∉ loc.map (·.name) ++ glob.map (·.name)) :
+    (loc.map (·.name) ++ (glob ++ [s]).map (·.name)).Nodup := by
+  simp only [List.map_append, List.map_cons, List.map_nil]
+  rw [← List.append_assoc, List.nodup_append]
+  refine ⟨hNodup, by simp, fun a ha b hb heq => ?_⟩
+  subst heq; simp only [List.mem_singleton] at hb; subst hb; exact hnotmem ha
 
 private theorem buildSymLoop1_inv (syms : List ElfSymDef)
     (seen seen' : Std.HashMap String Bool) (loc glob loc' glob' : List ElfSymDef)
@@ -895,6 +902,9 @@ private theorem buildSymLoop1_inv (syms : List ElfSymDef)
     (hNodup : (loc.map (·.name) ++ glob.map (·.name)).Nodup)
     (hLoc : ∀ s ∈ loc, s.isDefined = true ∧ s.isGlobal = false)
     (hGlob : ∀ s ∈ glob, !(s.isDefined && !s.isGlobal) = true)
+    (hSymNul : ∀ s ∈ syms, hasNulByte s.name = false)
+    (hLocNul : ∀ s ∈ loc, hasNulByte s.name = false)
+    (hGlobNul : ∀ s ∈ glob, hasNulByte s.name = false)
     (h : buildSymLoop1 syms seen loc glob = .ok (seen', loc', glob')) :
     (∀ x, seen'.contains x = true ↔ x ∈ loc'.map (·.name) ++ glob'.map (·.name)) ∧
     (loc'.map (·.name) ++ glob'.map (·.name)).Nodup ∧
@@ -903,15 +913,19 @@ private theorem buildSymLoop1_inv (syms : List ElfSymDef)
     (∀ s ∈ syms, !s.name.isEmpty = true ∧
       ((s.isDefined && !s.isGlobal) = true → s ∈ loc') ∧
       ((s.isDefined && !s.isGlobal) = false → s ∈ glob')) ∧
-    (∀ s ∈ loc, s ∈ loc') ∧ (∀ s ∈ glob, s ∈ glob') := by
+    (∀ s ∈ loc, s ∈ loc') ∧ (∀ s ∈ glob, s ∈ glob') ∧
+    (∀ s ∈ loc', hasNulByte s.name = false) ∧ (∀ s ∈ glob', hasNulByte s.name = false) := by
   induction syms generalizing seen loc glob with
   | nil =>
     simp only [buildSymLoop1, Except.ok.injEq, Prod.mk.injEq] at h
     rcases h with ⟨rfl, rfl, rfl⟩
     exact ⟨hSeen, hNodup, hLoc, hGlob, fun _ hm => False.elim (List.not_mem_nil hm),
-      fun _ h => h, fun _ h => h⟩
+      fun _ h => h, fun _ h => h, hLocNul, hGlobNul⟩
   | cons s rest ih =>
     simp only [buildSymLoop1] at h
+    have hsNul := hSymNul s List.mem_cons_self
+    have hrNul : ∀ t ∈ rest, hasNulByte t.name = false :=
+      fun t ht => hSymNul t (List.mem_cons_of_mem _ ht)
     by_cases he : s.name.isEmpty = true
     · simp [he] at h
     · simp only [he, Bool.false_eq_true, ↓reduceIte] at h
@@ -942,17 +956,15 @@ private theorem buildSymLoop1_inv (syms : List ElfSymDef)
               rcases List.mem_cons.mp hb with rfl | hbg
               · exact hnotmem (List.mem_append_left _ ha)
               · exact (List.nodup_append.mp hNodup).2.2 a ha a hbg rfl
-          have hLoc1 : ∀ t ∈ loc ++ [s], t.isDefined = true ∧ t.isGlobal = false := by
-            intro t ht
-            rcases List.mem_append.mp ht with hl | hr
-            · exact hLoc t hl
-            · simp only [List.mem_singleton] at hr; subst hr
-              simp only [Bool.and_eq_true, Bool.not_eq_true'] at hlg; exact hlg
-          have ⟨r1, r2, r3, r4, r5, r6, r7⟩ := ih _ _ _ hSeen1 hNodup1 hLoc1 hGlob h
-          refine ⟨r1, r2, r3, r4, ?_, fun x hx => r6 x (List.mem_append_left _ hx), r7⟩
+          have hLoc1 := forall_mem_snoc hLoc (by
+            simpa only [Bool.and_eq_true, Bool.not_eq_true'] using hlg)
+          have hLocNul1 := forall_mem_snoc hLocNul hsNul
+          have ⟨r1, r2, r3, r4, r5, r6, r7, r8, r9⟩ :=
+            ih _ _ _ hSeen1 hNodup1 hLoc1 hGlob hrNul hLocNul1 hGlobNul h
+          refine ⟨r1, r2, r3, r4, ?_, fun x hx => r6 x (List.mem_append_left _ hx), r7, r8, r9⟩
           intro t ht
           rcases List.mem_cons.mp ht with rfl | htl
-          · refine ⟨by simp [Bool.eq_false_iff.mpr he],
+          · exact ⟨by simp [Bool.eq_false_iff.mpr he],
               fun _ => r6 t (List.mem_append_right _ List.mem_cons_self),
               fun hf => absurd hlg (by simp [hf])⟩
           · exact r5 t htl
@@ -964,25 +976,16 @@ private theorem buildSymLoop1_inv (syms : List ElfSymDef)
             simp only [List.map_append, List.map_cons, List.map_nil, List.mem_append,
               List.mem_singleton]
             grind
-          have hNodup1 : (loc.map (·.name) ++ (glob ++ [s]).map (·.name)).Nodup := by
-            simp only [List.map_append, List.map_cons, List.map_nil]
-            rw [← List.append_assoc, List.nodup_append]
-            refine ⟨hNodup, by simp, ?_⟩
-            intro a ha b hb heq; subst heq
-            simp only [List.mem_singleton] at hb; subst hb
-            exact hnotmem ha
-          have hGlob1 : ∀ t ∈ glob ++ [s], !(t.isDefined && !t.isGlobal) = true := by
-            intro t ht
-            rcases List.mem_append.mp ht with hl | hr
-            · exact hGlob t hl
-            · simp only [List.mem_singleton] at hr; subst hr
-              simp [Bool.eq_false_iff.mpr hlg]
-          have ⟨r1, r2, r3, r4, r5, r6, r7⟩ := ih _ _ _ hSeen1 hNodup1 hLoc hGlob1 h
-          refine ⟨r1, r2, r3, r4, ?_, r6, fun x hx => r7 x (List.mem_append_left _ hx)⟩
+          have hNodup1 := nodup_snoc_right hNodup hnotmem
+          have hGlob1 : ∀ t ∈ glob ++ [s], !(t.isDefined && !t.isGlobal) = true :=
+            forall_mem_snoc hGlob (by simp [hlg])
+          have hGlobNul1 := forall_mem_snoc hGlobNul hsNul
+          have ⟨r1, r2, r3, r4, r5, r6, r7, r8, r9⟩ :=
+            ih _ _ _ hSeen1 hNodup1 hLoc hGlob1 hrNul hLocNul hGlobNul1 h
+          refine ⟨r1, r2, r3, r4, ?_, r6, fun x hx => r7 x (List.mem_append_left _ hx), r8, r9⟩
           intro t ht
           rcases List.mem_cons.mp ht with rfl | htl
-          · refine ⟨by simp [Bool.eq_false_iff.mpr he],
-              fun ht' => absurd ht' hlg,
+          · exact ⟨by simp [Bool.eq_false_iff.mpr he], fun ht' => absurd ht' hlg,
               fun _ => r7 t (List.mem_append_right _ List.mem_cons_self)⟩
           · exact r5 t htl
 
@@ -990,19 +993,26 @@ private theorem buildSymLoop2_inv (mach : ElfMach) (relocs : List ElfReloc)
     (loc : List ElfSymDef) (seen seen' : Std.HashMap String Bool) (glob glob' : List ElfSymDef)
     (hSeen : ∀ x, seen.contains x = true ↔ x ∈ loc.map (·.name) ++ glob.map (·.name))
     (hNodup : (loc.map (·.name) ++ glob.map (·.name)).Nodup)
+    (hRelNul : ∀ r ∈ relocs, hasNulByte r.sym = false)
+    (hGlobNul : ∀ s ∈ glob, hasNulByte s.name = false)
     (h : buildSymLoop2 mach relocs seen glob = .ok (seen', glob')) :
     (∀ x, seen'.contains x = true ↔ x ∈ loc.map (·.name) ++ glob'.map (·.name)) ∧
     (loc.map (·.name) ++ glob'.map (·.name)).Nodup ∧
     (∀ s ∈ glob, s ∈ glob') ∧
+    (∀ s ∈ glob', hasNulByte s.name = false) ∧
     (∀ r ∈ relocs, validateRelocMach mach r.kind = .ok () ∧ !r.sym.isEmpty = true ∧
       r.sym ∈ loc.map (·.name) ++ glob'.map (·.name)) := by
   induction relocs generalizing seen glob with
   | nil =>
     simp only [buildSymLoop2, Except.ok.injEq, Prod.mk.injEq] at h
     rcases h with ⟨rfl, rfl⟩
-    exact ⟨hSeen, hNodup, fun _ hm => hm, fun _ hm => False.elim (List.not_mem_nil hm)⟩
+    exact ⟨hSeen, hNodup, fun _ hm => hm, hGlobNul,
+      fun _ hm => False.elim (List.not_mem_nil hm)⟩
   | cons r rest ih =>
     simp only [buildSymLoop2] at h
+    have hr0 := hRelNul r List.mem_cons_self
+    have hrRest : ∀ q ∈ rest, hasNulByte q.sym = false :=
+      fun q hq => hRelNul q (List.mem_cons_of_mem _ hq)
     cases hv : validateRelocMach mach r.kind with
     | error e => simp [hv, bind, Except.bind] at h
     | ok u =>
@@ -1012,8 +1022,8 @@ private theorem buildSymLoop2_inv (mach : ElfMach) (relocs : List ElfReloc)
       · simp only [he, Bool.false_eq_true, ↓reduceIte] at h
         by_cases hc : seen.contains r.sym = true
         · simp only [hc, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
-          have ⟨r1, r2, r3, r4⟩ := ih _ _ hSeen hNodup h
-          refine ⟨r1, r2, r3, ?_⟩
+          have ⟨r1, r2, r3, rNul, r4⟩ := ih _ _ hSeen hNodup hrRest hGlobNul h
+          refine ⟨r1, r2, r3, rNul, ?_⟩
           intro q hq
           rcases List.mem_cons.mp hq with rfl | htl
           · refine ⟨hv, by simp [Bool.eq_false_iff.mpr he], ?_⟩
@@ -1034,15 +1044,11 @@ private theorem buildSymLoop2_inv (mach : ElfMach) (relocs : List ElfReloc)
             simp only [uSym, List.map_append, List.map_cons, List.map_nil, List.mem_append,
               List.mem_singleton]
             grind
-          have hNodup1 : (loc.map (·.name) ++ (glob ++ [uSym]).map (·.name)).Nodup := by
-            simp only [uSym, List.map_append, List.map_cons, List.map_nil]
-            rw [← List.append_assoc, List.nodup_append]
-            refine ⟨hNodup, by simp, ?_⟩
-            intro a ha b hb heq; subst heq
-            simp only [List.mem_singleton] at hb; subst hb
-            exact hnotmem ha
-          have ⟨r1, r2, r3, r4⟩ := ih _ _ hSeen1 hNodup1 h
-          refine ⟨r1, r2, fun s hs => r3 s (List.mem_append_left _ hs), ?_⟩
+          have hNodup1 := nodup_snoc_right (s := uSym) hNodup hnotmem
+          have hGlobNul1 : ∀ t ∈ glob ++ [uSym], hasNulByte t.name = false :=
+            forall_mem_snoc (x := uSym) hGlobNul hr0
+          have ⟨r1, r2, r3, rNul, r4⟩ := ih _ _ hSeen1 hNodup1 hrRest hGlobNul1 h
+          refine ⟨r1, r2, fun s hs => r3 s (List.mem_append_left _ hs), rNul, ?_⟩
           intro q hq
           rcases List.mem_cons.mp hq with rfl | htl
           · refine ⟨hv, by simp [Bool.eq_false_iff.mpr he], ?_⟩
@@ -1063,7 +1069,8 @@ private theorem arr_getElem!_push_eq {α : Type} [Inhabited α] (a : Array α) (
 private theorem buildMapSymsLoop_inv (ms : List ElfMapSym) (st : StrTab) (ents : Array SymEntry)
     (hwf : StrTabWf st)
     (hLocal : ∀ i, i < ents.size → symBind ents[i]!.stInfo = 0 ∧
-      ents[i]!.stName < st.bytes.size) :
+      ents[i]!.stName < st.bytes.size)
+    (hNul : ∀ m ∈ ms, hasNulByte m.name = false) :
     let res := buildMapSymsLoop ms st ents
     StrTabWf res.1 ∧
     ents.size ≤ res.2.size ∧
@@ -1074,7 +1081,7 @@ private theorem buildMapSymsLoop_inv (ms : List ElfMapSym) (st : StrTab) (ents :
   | nil => exact ⟨hwf, Nat.le_refl _, fun _ _ => rfl, hLocal⟩
   | cons m rest ih =>
     dsimp only [buildMapSymsLoop]
-    have hInt := strTab_intern_sound st m.name hwf
+    have hInt := strTab_intern_sound st m.name hwf (hNul m List.mem_cons_self)
     rcases hInt with ⟨hwf', hcstr, ⟨tail, hbytes⟩, _⟩
     let e : SymEntry := {
       stName := (st.intern m.name).1, stInfo := 0, stOther := 0, stShndx := 1,
@@ -1095,6 +1102,7 @@ private theorem buildMapSymsLoop_inv (ms : List ElfMapSym) (st : StrTab) (ents :
         exact ⟨by dsimp only [symBind, e]; rfl,
           by show (st.intern m.name).1 < _; have := hcstr.1; omega⟩
     have ⟨r1, r2, r3, r4⟩ := ih (st.intern m.name).2 (ents.push e) hwf' hLocal'
+      (fun x hx => hNul x (List.mem_cons_of_mem _ hx))
     refine ⟨r1, ?_, ?_, r4⟩
     · change ents.size ≤ (buildMapSymsLoop rest (st.intern m.name).2 (ents.push e)).2.size
       rw [Array.size_push] at r2; omega
@@ -1102,269 +1110,115 @@ private theorem buildMapSymsLoop_inv (ms : List ElfMapSym) (st : StrTab) (ents :
       change (buildMapSymsLoop rest (st.intern m.name).2 (ents.push e)).2[i]! = ents[i]!
       rw [r3 i (by rw [Array.size_push]; omega), arr_getElem!_push_lt _ _ hi]
 
-private theorem buildLocalSymsLoop_grow (ls : List ElfSymDef) (st : StrTab) (ents : Array SymEntry)
-    (idxMap : Std.HashMap String Nat) (hwf : StrTabWf st) :
-    ∃ tail, (buildLocalSymsLoop ls st ents idxMap).1.bytes = st.bytes ++ tail := by
-  induction ls generalizing st ents idxMap with
+private theorem buildIndexedSymsLoop_grow (mkEnt : ElfSymDef → Nat → SymEntry)
+    (xs : List ElfSymDef) (st : StrTab) (ents : Array SymEntry)
+    (idxMap : Std.HashMap String Nat) (hwf : StrTabWf st)
+    (hNul : ∀ s ∈ xs, hasNulByte s.name = false) :
+    ∃ tail, (buildIndexedSymsLoop mkEnt xs st ents idxMap).1.bytes = st.bytes ++ tail := by
+  induction xs generalizing st ents idxMap with
   | nil => exact ⟨ByteArray.empty, (ba_append_empty _).symm⟩
   | cons t ts ih =>
-    dsimp only [buildLocalSymsLoop]
-    have ⟨hw1, _, ⟨tl1, hb1⟩, _⟩ := strTab_intern_sound st t.name hwf
-    let ents' := ents.push {
-      stName := (st.intern t.name).1,
-      stInfo := if t.isFunc then 2 else 0,
-      stOther := if t.isHidden then 2 else 0,
-      stShndx := 1,
-      stValue := UInt64.ofNat t.textOff,
-      stSize := UInt64.ofNat t.size
-    }
-    have ⟨tl2, hb2⟩ := ih (st.intern t.name).2 ents' (idxMap.insert t.name ents.size) hw1
+    dsimp only [buildIndexedSymsLoop]
+    have ⟨hw1, _, ⟨tl1, hb1⟩, _⟩ := strTab_intern_sound st t.name hwf (hNul t List.mem_cons_self)
+    have ⟨tl2, hb2⟩ := ih (st.intern t.name).2 (ents.push (mkEnt t (st.intern t.name).1))
+      (idxMap.insert t.name ents.size) hw1 (fun x hx => hNul x (List.mem_cons_of_mem _ hx))
     exact ⟨tl1 ++ tl2, by rw [hb2, hb1, ba_append_assoc]⟩
 
-private theorem buildLocalSymsLoop_inv (ls : List ElfSymDef) (st : StrTab) (ents : Array SymEntry)
-    (idxMap : Std.HashMap String Nat)
-    (hwf : StrTabWf st)
-    (hLocal : ∀ i, i < ents.size → symBind ents[i]!.stInfo = 0 ∧
-      ents[i]!.stName < st.bytes.size)
-    (hMap : ∀ nm idx, idxMap.get? nm = some idx → idx < ents.size)
-    (hLs : ∀ s ∈ ls, s.isDefined = true ∧ s.isGlobal = false)
-    (hNodup : (ls.map (·.name)).Nodup) :
-    let res := buildLocalSymsLoop ls st ents idxMap
-    StrTabWf res.1 ∧
-    ents.size ≤ res.2.1.size ∧
-    (∀ i, i < ents.size → res.2.1[i]! = ents[i]!) ∧
-    (∀ i, i < res.2.1.size → symBind res.2.1[i]!.stInfo = 0 ∧
-      res.2.1[i]!.stName < res.1.bytes.size) ∧
-    (∀ nm idx, res.2.2.get? nm = some idx → idx < res.2.1.size) ∧
-    (∀ s ∈ ls, ∃ idx < res.2.1.size,
-      res.2.2.get? s.name = some idx ∧
-      SymMatchesDef s res.2.1[idx]! ∧
-      HasCStrAt res.1.bytes res.2.1[idx]!.stName s.name) ∧
-    (∀ nm idx, idxMap.get? nm = some idx → nm ∉ ls.map (·.name) →
-      res.2.2.get? nm = some idx) := by
-  induction ls generalizing st ents idxMap with
-  | nil =>
-    exact ⟨hwf, Nat.le_refl _, fun _ _ => rfl, hLocal, hMap,
-      fun _ hm => False.elim (List.not_mem_nil hm), fun _ _ hg _ => hg⟩
-  | cons s rest ih =>
-    dsimp only [buildLocalSymsLoop]
-    have hInt := strTab_intern_sound st s.name hwf
-    rcases hInt with ⟨hwf', hcstr, ⟨tail, hbytes⟩, _⟩
-    have ⟨hsDef, hsGlob⟩ := hLs s List.mem_cons_self
-    have ⟨hNotInRest, hRestNodup⟩ := List.nodup_cons.mp hNodup
-    let stype : UInt8 := if s.isFunc then 2 else 0
-    let stOther : UInt8 := if s.isHidden then 2 else 0
-    let e : SymEntry := {
-      stName := (st.intern s.name).1, stInfo := stype, stOther, stShndx := 1,
-      stValue := UInt64.ofNat s.textOff, stSize := UInt64.ofNat s.size
-    }
-    have hBindE : symBind e.stInfo = 0 := by
-      unfold symBind; dsimp only [e, stype]; cases s.isFunc <;> decide
-    have hMatchE : SymMatchesDef s e := by
-      unfold SymMatchesDef
-      simp only [hsDef, hsGlob, Bool.not_false, Bool.and_self, ↓reduceIte]
-      refine ⟨hBindE, ?_, rfl, rfl, rfl, rfl⟩
-      unfold symType; dsimp only [e, stype]; cases s.isFunc <;> decide
-    have hLocal' : ∀ i (hi : i < (ents.push e).size),
-        symBind (ents.push e)[i]!.stInfo = 0 ∧
-        (ents.push e)[i]!.stName < (st.intern s.name).2.bytes.size := by
-      intro i hi
-      rw [Array.size_push] at hi
-      by_cases hlt : i < ents.size
-      · rw [arr_getElem!_push_lt _ _ hlt]
-        refine ⟨(hLocal i hlt).1, ?_⟩
-        rw [hbytes, ba_size_append]; have := (hLocal i hlt).2; omega
-      · have heq : i = ents.size := by omega
-        subst heq; rw [arr_getElem!_push_eq]
-        exact ⟨hBindE, by show (st.intern s.name).1 < _; have := hcstr.1; omega⟩
-    have hMap' : ∀ nm idx, (idxMap.insert s.name ents.size).get? nm = some idx →
-        idx < (ents.push e).size := by
-      intro nm idx hg
-      rw [Std.HashMap.get?_insert] at hg
-      split at hg
-      · injection hg with h; subst h; rw [Array.size_push]; omega
-      · have := hMap nm idx hg; rw [Array.size_push]; omega
-    have hRestLs : ∀ t ∈ rest, t.isDefined = true ∧ t.isGlobal = false :=
-      fun t ht => hLs t (List.mem_cons_of_mem _ ht)
-    have ⟨r1, r2, r3, r4, r5, r6, r7⟩ :=
-      ih (st.intern s.name).2 (ents.push e) (idxMap.insert s.name ents.size)
-        hwf' hLocal' hMap' hRestLs hRestNodup
-    have hGrow := buildLocalSymsLoop_grow rest (st.intern s.name).2 (ents.push e)
-      (idxMap.insert s.name ents.size) hwf'
-    refine ⟨r1, ?_, ?_, r4, r5, ?_, ?_⟩
-    · change ents.size ≤ (buildLocalSymsLoop rest (st.intern s.name).2 (ents.push e)
-        (idxMap.insert s.name ents.size)).2.1.size
-      rw [Array.size_push] at r2; omega
-    · intro i hi
-      change (buildLocalSymsLoop rest (st.intern s.name).2 (ents.push e)
-        (idxMap.insert s.name ents.size)).2.1[i]! = ents[i]!
-      rw [r3 i (by rw [Array.size_push]; omega), arr_getElem!_push_lt _ _ hi]
-    · intro t ht
-      rcases List.mem_cons.mp ht with rfl | htl
-      · refine ⟨ents.size, ?_, ?_, ?_, ?_⟩
-        · change ents.size < (buildLocalSymsLoop rest (st.intern t.name).2 (ents.push e)
-            (idxMap.insert t.name ents.size)).2.1.size
-          rw [Array.size_push] at r2; omega
-        · apply r7 t.name ents.size (by rw [Std.HashMap.get?_insert]; simp) hNotInRest
-        · change SymMatchesDef t (buildLocalSymsLoop rest (st.intern t.name).2 (ents.push e)
-            (idxMap.insert t.name ents.size)).2.1[ents.size]!
-          rw [r3 ents.size (by rw [Array.size_push]; omega), arr_getElem!_push_eq]
-          exact hMatchE
-        · change HasCStrAt (buildLocalSymsLoop rest (st.intern t.name).2 (ents.push e)
-            (idxMap.insert t.name ents.size)).1.bytes
-            (buildLocalSymsLoop rest (st.intern t.name).2 (ents.push e)
-              (idxMap.insert t.name ents.size)).2.1[ents.size]!.stName t.name
-          rw [r3 ents.size (by rw [Array.size_push]; omega), arr_getElem!_push_eq]
-          rcases hGrow with ⟨tl2, htl2⟩
-          rw [htl2]
-          exact hasCStrAt_append hcstr
-      · exact r6 t htl
-    · intro nm idx hg hnm
-      have hne : s.name ≠ nm := fun heq => hnm (by simp [heq])
-      have hnotr : nm ∉ rest.map (·.name) := fun hm => hnm (List.mem_cons_of_mem _ hm)
-      apply r7 nm idx _ hnotr
-      rw [Std.HashMap.get?_insert]
-      simp only [beq_false_of_ne hne, Bool.false_eq_true, ↓reduceIte]
-      exact hg
-
-private theorem buildGlobalSymsLoop_grow (gs : List ElfSymDef) (st : StrTab)
-    (ents : Array SymEntry) (idxMap : Std.HashMap String Nat) (hwf : StrTabWf st) :
-    ∃ tail, (buildGlobalSymsLoop gs st ents idxMap).1.bytes = st.bytes ++ tail := by
-  induction gs generalizing st ents idxMap with
-  | nil => exact ⟨ByteArray.empty, (ba_append_empty _).symm⟩
-  | cons t ts ih =>
-    dsimp only [buildGlobalSymsLoop]
-    have ⟨hw1, _, ⟨tl1, hb1⟩, _⟩ := strTab_intern_sound st t.name hwf
-    let stype : UInt8 := if t.isFunc && t.isDefined then 2 else 0
-    let ents' := ents.push {
-      stName := (st.intern t.name).1,
-      stInfo := ((1 : UInt8) <<< 4) ||| stype,
-      stOther := if t.isHidden && t.isDefined then 2 else 0,
-      stShndx := if t.isDefined then 1 else 0,
-      stValue := if t.isDefined then UInt64.ofNat t.textOff else 0,
-      stSize := if t.isDefined then UInt64.ofNat t.size else 0
-    }
-    have ⟨tl2, hb2⟩ := ih (st.intern t.name).2 ents' (idxMap.insert t.name ents.size) hw1
-    exact ⟨tl1 ++ tl2, by rw [hb2, hb1, ba_append_assoc]⟩
-
-private theorem buildGlobalSymsLoop_inv (gs : List ElfSymDef) (st : StrTab) (ents : Array SymEntry)
-    (idxMap : Std.HashMap String Nat) (shInfo : Nat)
-    (hSh : shInfo ≤ ents.size)
-    (hwf : StrTabWf st)
+private theorem buildIndexedSymsLoop_inv (mkEnt : ElfSymDef → Nat → SymEntry) (bindVal : UInt8)
+    (hName : ∀ s off, (mkEnt s off).stName = off)
+    (hBind : ∀ s off, symBind (mkEnt s off).stInfo = bindVal)
+    (xs : List ElfSymDef) (st : StrTab) (ents : Array SymEntry)
+    (idxMap : Std.HashMap String Nat) (baseIdx : Nat)
+    (hPos : 0 < ents.size) (hBase : baseIdx ≤ ents.size) (hwf : StrTabWf st)
     (hEnts : ∀ i, i < ents.size → ents[i]!.stName < st.bytes.size ∧
-      (shInfo ≤ i → symBind ents[i]!.stInfo = 1))
-    (hMap : ∀ nm idx, idxMap.get? nm = some idx → idx < ents.size)
-    (hNodup : (gs.map (·.name)).Nodup) :
-    let res := buildGlobalSymsLoop gs st ents idxMap
+      (baseIdx ≤ i → symBind ents[i]!.stInfo = bindVal))
+    (hMap : ∀ nm idx, idxMap.get? nm = some idx → 0 < idx ∧ idx < ents.size)
+    (hNul : ∀ s ∈ xs, hasNulByte s.name = false)
+    (hNodup : (xs.map (·.name)).Nodup) :
+    let res := buildIndexedSymsLoop mkEnt xs st ents idxMap
     StrTabWf res.1 ∧
     ents.size ≤ res.2.1.size ∧
     (∀ i, i < ents.size → res.2.1[i]! = ents[i]!) ∧
     (∀ i, i < res.2.1.size → res.2.1[i]!.stName < res.1.bytes.size ∧
-      (shInfo ≤ i → symBind res.2.1[i]!.stInfo = 1)) ∧
-    (∀ nm idx, res.2.2.get? nm = some idx → idx < res.2.1.size) ∧
-    (∀ s ∈ gs, !(s.isDefined && !s.isGlobal) = true →
-      ∃ idx, shInfo ≤ idx ∧ idx < res.2.1.size ∧
-        res.2.2.get? s.name = some idx ∧
-        SymMatchesDef s res.2.1[idx]! ∧
-        HasCStrAt res.1.bytes res.2.1[idx]!.stName s.name) ∧
-    (∀ s ∈ gs, ∃ idx < res.2.1.size, res.2.2.get? s.name = some idx) ∧
-    (∀ nm idx, idxMap.get? nm = some idx → nm ∉ gs.map (·.name) →
+      (baseIdx ≤ i → symBind res.2.1[i]!.stInfo = bindVal)) ∧
+    (∀ nm idx, res.2.2.get? nm = some idx → 0 < idx ∧ idx < res.2.1.size) ∧
+    (∀ s ∈ xs, ∃ idx off, ents.size ≤ idx ∧ idx < res.2.1.size ∧
+      res.2.2.get? s.name = some idx ∧
+      res.2.1[idx]! = mkEnt s off ∧
+      HasCStrAt res.1.bytes res.2.1[idx]!.stName s.name) ∧
+    (∀ nm idx, idxMap.get? nm = some idx → nm ∉ xs.map (·.name) →
       res.2.2.get? nm = some idx) := by
-  induction gs generalizing st ents idxMap with
+  induction xs generalizing st ents idxMap with
   | nil =>
     exact ⟨hwf, Nat.le_refl _, fun _ _ => rfl, hEnts, hMap,
-      fun _ hm => False.elim (List.not_mem_nil hm),
       fun _ hm => False.elim (List.not_mem_nil hm), fun _ _ hg _ => hg⟩
   | cons s rest ih =>
-    dsimp only [buildGlobalSymsLoop]
-    have hInt := strTab_intern_sound st s.name hwf
-    rcases hInt with ⟨hwf', hcstr, ⟨tail, hbytes⟩, _⟩
+    dsimp only [buildIndexedSymsLoop]
+    have ⟨hwf', hcstr, ⟨tail, hbytes⟩, _⟩ :=
+      strTab_intern_sound st s.name hwf (hNul s List.mem_cons_self)
     have ⟨hNotInRest, hRestNodup⟩ := List.nodup_cons.mp hNodup
-    let stype : UInt8 := if s.isFunc && s.isDefined then 2 else 0
-    let stInfo : UInt8 := ((1 : UInt8) <<< 4) ||| stype
-    let stOther : UInt8 := if s.isHidden && s.isDefined then 2 else 0
-    let shndx := if s.isDefined then 1 else 0
-    let val := if s.isDefined then UInt64.ofNat s.textOff else 0
-    let sz := if s.isDefined then UInt64.ofNat s.size else 0
-    let e : SymEntry := {
-      stName := (st.intern s.name).1, stInfo, stOther,
-      stShndx := shndx, stValue := val, stSize := sz
-    }
-    have hBindE : symBind e.stInfo = 1 := by
-      unfold symBind; dsimp only [e, stInfo, stype]; cases s.isFunc <;> cases s.isDefined <;> decide
-    have hTypeE : symType e.stInfo = (if s.isFunc && s.isDefined then 2 else 0) := by
-      unfold symType; dsimp only [e, stInfo, stype]; cases s.isFunc <;> cases s.isDefined <;> decide
-    have hEnts' : ∀ i (hi : i < (ents.push e).size),
-        (ents.push e)[i]!.stName < (st.intern s.name).2.bytes.size ∧
-        (shInfo ≤ i → symBind (ents.push e)[i]!.stInfo = 1) := by
-      intro i hi
-      rw [Array.size_push] at hi
+    let off := (st.intern s.name).1
+    let st' := (st.intern s.name).2
+    let e := mkEnt s off
+    have hEnts' : ∀ i, i < (ents.push e).size →
+        (ents.push e)[i]!.stName < st'.bytes.size ∧
+        (baseIdx ≤ i → symBind (ents.push e)[i]!.stInfo = bindVal) := by
+      intro i hi; rw [Array.size_push] at hi
       by_cases hlt : i < ents.size
       · rw [arr_getElem!_push_lt _ _ hlt]
-        refine ⟨?_, (hEnts i hlt).2⟩
-        rw [hbytes, ba_size_append]; have := (hEnts i hlt).1; omega
+        exact ⟨by rw [hbytes, ba_size_append]; have := (hEnts i hlt).1; omega, (hEnts i hlt).2⟩
       · have heq : i = ents.size := by omega
         subst heq; rw [arr_getElem!_push_eq]
-        exact ⟨by show (st.intern s.name).1 < _; have := hcstr.1; omega, fun _ => hBindE⟩
+        exact ⟨by dsimp only [e, off, st']; rw [hName]; have := hcstr.1; omega,
+          fun _ => hBind s off⟩
     have hMap' : ∀ nm idx, (idxMap.insert s.name ents.size).get? nm = some idx →
-        idx < (ents.push e).size := by
-      intro nm idx hg
-      rw [Std.HashMap.get?_insert] at hg
+        0 < idx ∧ idx < (ents.push e).size := by
+      intro nm idx hg; rw [Std.HashMap.get?_insert] at hg
       split at hg
       · injection hg with h; subst h; rw [Array.size_push]; omega
       · have := hMap nm idx hg; rw [Array.size_push]; omega
-    have ⟨r1, r2, r3, r4, r5, r6, r7, r8⟩ :=
-      ih (st.intern s.name).2 (ents.push e) (idxMap.insert s.name ents.size)
-        (by rw [Array.size_push]; omega) hwf' hEnts' hMap' hRestNodup
-    have hGrow := buildGlobalSymsLoop_grow rest (st.intern s.name).2 (ents.push e)
-      (idxMap.insert s.name ents.size) hwf'
-    refine ⟨r1, ?_, ?_, r4, r5, ?_, ?_, ?_⟩
-    · change ents.size ≤ (buildGlobalSymsLoop rest (st.intern s.name).2 (ents.push e)
-        (idxMap.insert s.name ents.size)).2.1.size
-      rw [Array.size_push] at r2; omega
-    · intro i hi
-      change (buildGlobalSymsLoop rest (st.intern s.name).2 (ents.push e)
-        (idxMap.insert s.name ents.size)).2.1[i]! = ents[i]!
-      rw [r3 i (by rw [Array.size_push]; omega), arr_getElem!_push_lt _ _ hi]
-    · intro t ht hng
-      rcases List.mem_cons.mp ht with rfl | htl
-      · refine ⟨ents.size, hSh, ?_, ?_, ?_, ?_⟩
-        · change ents.size < (buildGlobalSymsLoop rest (st.intern t.name).2 (ents.push e)
-            (idxMap.insert t.name ents.size)).2.1.size
-          rw [Array.size_push] at r2; omega
-        · apply r8 t.name ents.size (by rw [Std.HashMap.get?_insert]; simp) hNotInRest
-        · change SymMatchesDef t (buildGlobalSymsLoop rest (st.intern t.name).2 (ents.push e)
-            (idxMap.insert t.name ents.size)).2.1[ents.size]!
-          rw [r3 ents.size (by rw [Array.size_push]; omega), arr_getElem!_push_eq]
-          unfold SymMatchesDef
-          have hlgf : (t.isDefined && !t.isGlobal) = false := by
-            cases hb : (t.isDefined && !t.isGlobal) <;> simp_all
-          simp only [hlgf, Bool.false_eq_true, ↓reduceIte]
-          exact ⟨hBindE, hTypeE, rfl, rfl, rfl, rfl⟩
-        · change HasCStrAt (buildGlobalSymsLoop rest (st.intern t.name).2 (ents.push e)
-            (idxMap.insert t.name ents.size)).1.bytes
-            (buildGlobalSymsLoop rest (st.intern t.name).2 (ents.push e)
-              (idxMap.insert t.name ents.size)).2.1[ents.size]!.stName t.name
-          rw [r3 ents.size (by rw [Array.size_push]; omega), arr_getElem!_push_eq]
-          rcases hGrow with ⟨tl2, htl2⟩
-          rw [htl2]
-          exact hasCStrAt_append hcstr
-      · exact r6 t htl hng
+    have hRestNul : ∀ t ∈ rest, hasNulByte t.name = false :=
+      fun t ht => hNul t (List.mem_cons_of_mem _ ht)
+    have ⟨r1, r2, r3, r4, r5, r6, r7⟩ :=
+      ih st' (ents.push e) (idxMap.insert s.name ents.size)
+        (by rw [Array.size_push]; omega) (by rw [Array.size_push]; omega)
+        hwf' hEnts' hMap' hRestNul hRestNodup
+    have ⟨tl2, htl2⟩ := buildIndexedSymsLoop_grow mkEnt rest st' (ents.push e)
+      (idxMap.insert s.name ents.size) hwf' hRestNul
+    refine ⟨r1, by rw [Array.size_push] at r2; exact Nat.le_of_lt r2,
+      fun i hi => by rw [r3 i (by rw [Array.size_push]; omega), arr_getElem!_push_lt _ _ hi],
+      r4, r5, ?_, ?_⟩
     · intro t ht
       rcases List.mem_cons.mp ht with rfl | htl
-      · refine ⟨ents.size, ?_,
-          r8 t.name ents.size (by rw [Std.HashMap.get?_insert]; simp) hNotInRest⟩
-        change ents.size < (buildGlobalSymsLoop rest (st.intern t.name).2 (ents.push e)
-          (idxMap.insert t.name ents.size)).2.1.size
-        rw [Array.size_push] at r2; omega
-      · exact r7 t htl
+      · have hltSz : ents.size < (ents.push e).size := by rw [Array.size_push]; omega
+        have hAt : (buildIndexedSymsLoop mkEnt rest st' (ents.push e)
+            (idxMap.insert t.name ents.size)).2.1[ents.size]! = e := by
+          rw [r3 ents.size hltSz, arr_getElem!_push_eq]
+        refine ⟨ents.size, off, Nat.le_refl _, Nat.lt_of_lt_of_le hltSz r2,
+          r7 t.name ents.size (by rw [Std.HashMap.get?_insert]; simp) hNotInRest, hAt, ?_⟩
+        rw [hAt, hName, htl2]; exact hasCStrAt_append hcstr
+      · rcases r6 t htl with ⟨idx, off', hge', hlt', hget', hent', hcstr'⟩
+        exact ⟨idx, off', by rw [Array.size_push] at hge'; omega, hlt', hget', hent', hcstr'⟩
     · intro nm idx hg hnm
       have hne : s.name ≠ nm := fun heq => hnm (by simp [heq])
-      have hnotr : nm ∉ rest.map (·.name) := fun hm => hnm (List.mem_cons_of_mem _ hm)
-      apply r8 nm idx _ hnotr
+      refine r7 nm idx ?_ (fun hm => hnm (List.mem_cons_of_mem _ hm))
       rw [Std.HashMap.get?_insert]
       simp only [beq_false_of_ne hne, Bool.false_eq_true, ↓reduceIte]
       exact hg
+
+private theorem symMatchesDef_mkLocal {s : ElfSymDef} (off : Nat)
+    (hDef : s.isDefined = true) (hGlob : s.isGlobal = false) :
+    SymMatchesDef s (mkLocalSymEntry s off) := by
+  unfold SymMatchesDef mkLocalSymEntry symBind symType
+  simp only [hDef, hGlob, Bool.not_false, Bool.and_self, ↓reduceIte]
+  cases s.isFunc <;> cases s.isHidden <;> decide
+
+private theorem symMatchesDef_mkGlobal {s : ElfSymDef} (off : Nat)
+    (hlgf : (s.isDefined && !s.isGlobal) = false) :
+    SymMatchesDef s (mkGlobalSymEntry s off) := by
+  unfold SymMatchesDef mkGlobalSymEntry symBind symType
+  simp only [hlgf, Bool.false_eq_true, ↓reduceIte]
+  cases s.isFunc <;> cases s.isDefined <;> cases s.isHidden <;> simp <;> decide
 
 /-- Complete structural soundness of `buildSymTab`. -/
 theorem buildSymTab_sound (inp : Elf64Input) (entries : Array SymEntry) (shInfo : Nat)
@@ -1377,16 +1231,38 @@ theorem buildSymTab_sound (inp : Elf64Input) (entries : Array SymEntry) (shInfo 
     (∀ i, i < shInfo → symBind entries[i]!.stInfo = 0) ∧
     (∀ i, shInfo ≤ i → i < entries.size → symBind entries[i]!.stInfo = 1) ∧
     (∀ i, i < entries.size → entries[i]!.stName < strtab.bytes.size) ∧
-    (∀ nm idx, idxMap.get? nm = some idx → idx < entries.size) ∧
-    (∀ s ∈ inp.syms, !s.name.isEmpty = true ∧
+    (∀ nm idx, idxMap.get? nm = some idx → 0 < idx ∧ idx < entries.size) ∧
+    (∀ s ∈ inp.syms, !s.name.isEmpty = true ∧ hasNulByte s.name = false ∧
       ∃ idx < entries.size, idxMap.get? s.name = some idx ∧
         ((s.isDefined && !s.isGlobal) = true → idx < shInfo) ∧
         ((s.isDefined && !s.isGlobal) = false → shInfo ≤ idx) ∧
         SymMatchesDef s entries[idx]! ∧
         HasCStrAt strtab.bytes entries[idx]!.stName s.name) ∧
-    (∀ r ∈ inp.relocs, validateRelocMach inp.mach r.kind = .ok () ∧ !r.sym.isEmpty = true ∧
-      ∃ idx < entries.size, idxMap.get? r.sym = some idx) := by
+    (∀ r ∈ inp.relocs, validateRelocMach inp.mach r.kind = .ok () ∧
+      !r.sym.isEmpty = true ∧ hasNulByte r.sym = false ∧
+      ∃ idx, 0 < idx ∧ idx < entries.size ∧ idxMap.get? r.sym = some idx ∧
+        HasCStrAt strtab.bytes entries[idx]!.stName r.sym) ∧
+    (∀ ms ∈ inp.mapSyms, ms.name.isEmpty = false ∧ hasNulByte ms.name = false) := by
   unfold buildSymTab at h
+  by_cases hsn : (inp.syms.any (fun s => hasNulByte s.name)) = true
+  · simp [hsn, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at h
+  simp only [Bool.eq_false_iff.mpr hsn, Bool.false_eq_true, ↓reduceIte] at h
+  by_cases hrn : (inp.relocs.any (fun r => hasNulByte r.sym)) = true
+  · simp [hrn, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at h
+  simp only [Bool.eq_false_iff.mpr hrn, Bool.false_eq_true, ↓reduceIte] at h
+  by_cases hmn : (inp.mapSyms.any (fun ms => ms.name.isEmpty || hasNulByte ms.name)) = true
+  · simp [hmn, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at h
+  simp only [Bool.eq_false_iff.mpr hmn, Bool.false_eq_true, ↓reduceIte] at h
+  have hSymNul : ∀ s ∈ inp.syms, hasNulByte s.name = false := by
+    intro s hs; exact Bool.eq_false_iff.mpr fun ht => hsn (List.any_eq_true.mpr ⟨s, hs, ht⟩)
+  have hRelNul : ∀ r ∈ inp.relocs, hasNulByte r.sym = false := by
+    intro r hr; exact Bool.eq_false_iff.mpr fun ht => hrn (List.any_eq_true.mpr ⟨r, hr, ht⟩)
+  have hMapOk : ∀ ms ∈ inp.mapSyms, ms.name.isEmpty = false ∧ hasNulByte ms.name = false := by
+    intro ms hms
+    refine ⟨Bool.eq_false_iff.mpr fun ht =>
+        hmn (List.any_eq_true.mpr ⟨ms, hms, by simp [ht]⟩),
+      Bool.eq_false_iff.mpr fun ht =>
+        hmn (List.any_eq_true.mpr ⟨ms, hms, by simp [ht]⟩)⟩
   simp only [forIn_loop1_eq, forIn_loop2_eq, forIn_mapSyms_eq, forIn_localSyms_eq,
     forIn_globalSyms_eq] at h
   cases hl1 : buildSymLoop1 inp.syms {} [] [] with
@@ -1407,22 +1283,24 @@ theorem buildSymTab_sound (inp : Elf64Input) (entries : Array SymEntry) (shInfo 
           #[{ stName := 0, stInfo := 0, stOther := 0, stShndx := 0, stValue := 0, stSize := 0 }]
       have hEqFinal :
           (let r1 := buildMapSymsLoop inp.mapSyms StrTab.empty initEnts
-           let r2 := buildLocalSymsLoop loc r1.1 r1.2 {}
-           let r3 := buildGlobalSymsLoop glob2 r2.1 r2.2.1 r2.2.2
+           let r2 := buildIndexedSymsLoop mkLocalSymEntry loc r1.1 r1.2 {}
+           let r3 := buildIndexedSymsLoop mkGlobalSymEntry glob2 r2.1 r2.2.1 r2.2.2
            (r3.2.1, r2.2.1.size, r3.1, r3.2.2)) = (entries, shInfo, strtab, idxMap) := by
         cases hts : inp.emitTextSectionSym <;>
           simpa [initEnts, hts] using h
       simp only [Prod.mk.injEq] at hEqFinal
       rcases hEqFinal with ⟨rfl, rfl, rfl, rfl⟩
-      have ⟨hSeen1, hNodup1, hLoc1, hGlob1, hSyms1, _, _⟩ :=
+      have ⟨hSeen1, hNodup1, hLoc1, _, hSyms1, _, _, hLocNul1, hGlobNul1⟩ :=
         buildSymLoop1_inv inp.syms {} seen1 [] [] loc glob1
-          (fun x => by simp) List.nodup_nil (fun _ hm => by cases hm) (fun _ hm => by cases hm) hl1
-      have ⟨_, hNodup2, hGlobSub, hRels2⟩ :=
-        buildSymLoop2_inv inp.mach inp.relocs loc seen1 seen2 glob1 glob2 hSeen1 hNodup1 hl2
+          (fun x => by simp) List.nodup_nil (fun _ hm => by cases hm) (fun _ hm => by cases hm)
+          hSymNul (fun _ hm => by cases hm) (fun _ hm => by cases hm) hl1
+      have ⟨_, hNodup2, hGlobSub, hGlobNul2, hRels2⟩ :=
+        buildSymLoop2_inv inp.mach inp.relocs loc seen1 seen2 glob1 glob2
+          hSeen1 hNodup1 hRelNul hGlobNul1 hl2
       have hLocNodup : (loc.map (·.name)).Nodup := (List.nodup_append.mp hNodup2).1
       have hGlobNodup : (glob2.map (·.name)).Nodup := (List.nodup_append.mp hNodup2).2.1
-      have hDisj : ∀ nm, nm ∈ loc.map (·.name) → nm ∉ glob2.map (·.name) := by
-        intro nm hl hg; exact (List.nodup_append.mp hNodup2).2.2 nm hl nm hg rfl
+      have hDisj : ∀ nm, nm ∈ loc.map (·.name) → nm ∉ glob2.map (·.name) :=
+        fun nm hl hg => (List.nodup_append.mp hNodup2).2.2 nm hl nm hg rfl
       have hInitSz : 0 < initEnts.size := by
         cases hts : inp.emitTextSectionSym <;> simp [initEnts, hts]
       have hInit0 : initEnts[0]! =
@@ -1431,74 +1309,66 @@ theorem buildSymTab_sound (inp : Elf64Input) (entries : Array SymEntry) (shInfo 
       have hInitLocal : ∀ i, i < initEnts.size → symBind initEnts[i]!.stInfo = 0 ∧
           initEnts[i]!.stName < StrTab.empty.bytes.size := by
         have hStSz : 0 < StrTab.empty.bytes.size := strTab_empty_wf.1
-        cases hts : inp.emitTextSectionSym with
-        | false =>
-          intro i hi
-          have : i = 0 := by simp [initEnts, hts] at hi; omega
-          subst this
-          refine ⟨by simp [initEnts, hts, symBind], by simpa [initEnts, hts] using hStSz⟩
-        | true =>
-          intro i hi
-          have : i = 0 ∨ i = 1 := by simp [initEnts, hts] at hi; omega
-          rcases this with rfl | rfl
-          · refine ⟨by simp [initEnts, hts, symBind], by simpa [initEnts, hts] using hStSz⟩
-          · refine ⟨by simp [initEnts, hts, symBind], by simpa [initEnts, hts] using hStSz⟩
-      have hMapRes := buildMapSymsLoop_inv inp.mapSyms StrTab.empty initEnts
-        strTab_empty_wf hInitLocal
-      rcases hMapRes with ⟨hwfM, hSzM, hPresM, hLocM⟩
-      let stM := (buildMapSymsLoop inp.mapSyms StrTab.empty initEnts).1
-      let entsM := (buildMapSymsLoop inp.mapSyms StrTab.empty initEnts).2
-      have hLocRes := buildLocalSymsLoop_inv loc stM entsM {} hwfM hLocM
-        (fun _ _ hg => by simp at hg) hLoc1 hLocNodup
-      rcases hLocRes with ⟨hwfL, hSzL, hPresL, hLocL, hMapL, hSymsL, _⟩
-      let stL := (buildLocalSymsLoop loc stM entsM {}).1
-      let entsL := (buildLocalSymsLoop loc stM entsM {}).2.1
-      let idxL := (buildLocalSymsLoop loc stM entsM {}).2.2
-      have hGlobRes := buildGlobalSymsLoop_inv glob2 stL entsL idxL entsL.size (Nat.le_refl _)
-        hwfL (fun i hi => ⟨(hLocL i hi).2, fun hge => by omega⟩) hMapL hGlobNodup
-      rcases hGlobRes with ⟨hwfG, hSzG, hPresG, hEntsG, hMapG, hSymsG, hAnyG, hPresIdxG⟩
-      have hGrowG := buildGlobalSymsLoop_grow glob2 stL entsL idxL hwfL
-      dsimp only [stM, entsM, stL, entsL, idxL] at hSzM hSzL hSzG hPresM hPresL hPresG ⊢
-      dsimp only [stM, entsM, stL, entsL, idxL] at hLocM hLocL hEntsG hMapL hMapG
-      dsimp only [stM, entsM, stL, entsL, idxL] at hSymsL hSymsG hAnyG hPresIdxG
-      refine ⟨hwfG, by omega, hSzG, ?_, ?_, ?_, ?_, hMapG, ?_, ?_⟩
+        cases hts : inp.emitTextSectionSym <;> intro i hi <;> simp [initEnts, hts] at hi
+        · subst hi; exact ⟨by simp [initEnts, hts, symBind], by simpa [initEnts, hts] using hStSz⟩
+        · rcases (by omega : i = 0 ∨ i = 1) with rfl | rfl <;>
+            exact ⟨by simp [initEnts, hts, symBind], by simpa [initEnts, hts] using hStSz⟩
+      have ⟨hwfM, hSzM, hPresM, hLocM⟩ := buildMapSymsLoop_inv inp.mapSyms StrTab.empty initEnts
+        strTab_empty_wf hInitLocal (fun ms hms => (hMapOk ms hms).2)
+      let r1 := buildMapSymsLoop inp.mapSyms StrTab.empty initEnts
+      have hPosM : 0 < r1.2.size := by dsimp only [r1]; omega
+      have ⟨hwfL, hSzL, hPresL, hLocL, hMapL, hSymsL, _⟩ :=
+        buildIndexedSymsLoop_inv mkLocalSymEntry 0 (fun _ _ => rfl)
+          (fun s _ => by unfold symBind mkLocalSymEntry; dsimp only; cases s.isFunc <;> decide)
+          loc r1.1 r1.2 {} 0 hPosM (Nat.zero_le _) hwfM
+          (fun i hi => ⟨(hLocM i hi).2, fun _ => (hLocM i hi).1⟩)
+          (fun _ _ hg => by simp at hg) hLocNul1 hLocNodup
+      let r2 := buildIndexedSymsLoop mkLocalSymEntry loc r1.1 r1.2 {}
+      have hPosL : 0 < r2.2.1.size := by dsimp only [r2]; omega
+      have ⟨hwfG, hSzG, hPresG, hEntsG, hMapG, hSymsG, hPresIdxG⟩ :=
+        buildIndexedSymsLoop_inv mkGlobalSymEntry 1 (fun _ _ => rfl)
+          (fun s _ => by
+            unfold symBind mkGlobalSymEntry; dsimp only
+            cases s.isFunc <;> cases s.isDefined <;> decide)
+          glob2 r2.1 r2.2.1 r2.2.2 r2.2.1.size hPosL (Nat.le_refl _) hwfL
+          (fun i hi => ⟨(hLocL i hi).1, fun hge => by omega⟩) hMapL hGlobNul2 hGlobNodup
+      have ⟨tlG, htlG⟩ :=
+        buildIndexedSymsLoop_grow mkGlobalSymEntry glob2 r2.1 r2.2.1 r2.2.2 hwfL hGlobNul2
+      dsimp only [r1, r2] at hSzM hSzL hSzG hPresM hPresL hPresG hLocM hLocL hEntsG hMapL hMapG ⊢
+      dsimp only [r1, r2] at hSymsL hSymsG hPresIdxG htlG
+      refine ⟨hwfG, by omega, hSzG, ?_,
+        fun i hi => by rw [hPresG i hi]; exact (hLocL i hi).2 (Nat.zero_le _),
+        fun i hge hlt => (hEntsG i hlt).2 hge,
+        fun i hlt => (hEntsG i hlt).1, hMapG, ?_, ?_, hMapOk⟩
       · rw [hPresG 0 (by omega), hPresL 0 (by omega), hPresM 0 hInitSz, hInit0]
-      · intro i hi
-        rw [hPresG i hi]; exact (hLocL i hi).1
-      · intro i hge hlt
-        exact (hEntsG i hlt).2 hge
-      · intro i hlt
-        exact (hEntsG i hlt).1
       · intro s hs
         have ⟨hne, hInLoc, hInGlob⟩ := hSyms1 s hs
-        refine ⟨hne, ?_⟩
+        refine ⟨hne, hSymNul s hs, ?_⟩
         by_cases hlg : (s.isDefined && !s.isGlobal) = true
-        · have hsl : s ∈ loc := hInLoc hlg
-          rcases hSymsL s hsl with ⟨idx, hidxL, hgetL, hmatch, hcstrL⟩
-          have hnmLoc : s.name ∈ loc.map (·.name) := List.mem_map.mpr ⟨s, hsl, rfl⟩
-          have hgetG := hPresIdxG s.name idx hgetL (hDisj s.name hnmLoc)
-          refine ⟨idx, by omega, hgetG, fun _ => hidxL, fun hf => absurd hlg (by simp [hf]), ?_, ?_⟩
-          · rw [hPresG idx hidxL]; exact hmatch
-          · rw [hPresG idx hidxL]
-            rcases hGrowG with ⟨tl, htl⟩
-            rw [htl]; exact hasCStrAt_append hcstrL
-        · have hlgf : (s.isDefined && !s.isGlobal) = false := Bool.eq_false_iff.mpr hlg
-          have hsg1 : s ∈ glob1 := hInGlob hlgf
-          have hsg2 : s ∈ glob2 := hGlobSub s hsg1
-          rcases hSymsG s hsg2 (by simp [hlgf]) with ⟨idx, hge, hlt, hgetG, hmatch, hcstrG⟩
-          exact ⟨idx, hlt, hgetG, fun ht => absurd ht hlg, fun _ => hge, hmatch, hcstrG⟩
+        · have hsl := hInLoc hlg
+          rcases hSymsL s hsl with ⟨idx, off, _, hidxL, hgetL, hentL, hcstrL⟩
+          have ⟨hsDef, hsGlob⟩ := hLoc1 s hsl
+          refine ⟨idx, by omega,
+            hPresIdxG s.name idx hgetL (hDisj s.name (List.mem_map.mpr ⟨s, hsl, rfl⟩)),
+            fun _ => hidxL, fun hf => absurd hlg (by simp [hf]), ?_, ?_⟩
+          · rw [hPresG idx hidxL, hentL]; exact symMatchesDef_mkLocal off hsDef hsGlob
+          · rw [hPresG idx hidxL, htlG]; exact hasCStrAt_append hcstrL
+        · have hlgf := Bool.eq_false_iff.mpr hlg
+          rcases hSymsG s (hGlobSub s (hInGlob hlgf)) with ⟨idx, off, hge, hlt, hgetG, hentG, hcG⟩
+          exact ⟨idx, hlt, hgetG, fun ht => absurd ht hlg, fun _ => hge,
+            hentG ▸ symMatchesDef_mkGlobal off hlgf, hcG⟩
       · intro r hr
         have ⟨hv, hne, hmem⟩ := hRels2 r hr
-        refine ⟨hv, hne, ?_⟩
+        refine ⟨hv, hne, hRelNul r hr, ?_⟩
         rcases List.mem_append.mp hmem with hml | hmg
         · rcases List.mem_map.mp hml with ⟨s, hsl, hnm⟩
-          rcases hSymsL s hsl with ⟨idx, hidxL, hgetL, _, _⟩
-          rw [← hnm]
-          exact ⟨idx, by omega, hPresIdxG s.name idx hgetL (hDisj s.name (hnm ▸ hml))⟩
+          rcases hSymsL s hsl with ⟨idx, _, hgeM, hidxL, hgetL, _, hcstrL⟩
+          refine ⟨idx, by omega, by omega,
+            hnm ▸ hPresIdxG s.name idx hgetL (hDisj s.name (hnm ▸ hml)), ?_⟩
+          rw [← hnm, hPresG idx hidxL, htlG]; exact hasCStrAt_append hcstrL
         · rcases List.mem_map.mp hmg with ⟨s, hsg, hnm⟩
-          rcases hAnyG s hsg with ⟨idx, hlt, hgetG⟩
-          rw [← hnm]
-          exact ⟨idx, hlt, hgetG⟩
+          rcases hSymsG s hsg with ⟨idx, _, hge, hlt, hgetG, _, hcstrG⟩
+          exact ⟨idx, by omega, hlt, hnm ▸ hgetG, hnm ▸ hcstrG⟩
 
 /-! ## 6. Serialization Loop Lemmas (`.rela.text`, `.symtab`, `shdrs`) -/
 
@@ -1615,119 +1485,70 @@ private theorem serializeRelasLoop_sound (textSize : Nat) (idxMap : Std.HashMap 
             rw [h1, h2]
             exact hext'
 
-private def serializeSymsLoop (ents : List SymEntry) (acc : ByteArray) : ByteArray :=
-  match ents with
+private def serializeRecordsLoop {α : Type} (pushFn : ByteArray → α → ByteArray)
+    (xs : List α) (acc : ByteArray) : ByteArray :=
+  match xs with
   | [] => acc
-  | e :: rest => serializeSymsLoop rest (pushSymEntry acc e)
+  | x :: rest => serializeRecordsLoop pushFn rest (pushFn acc x)
+
+private theorem forIn_records_eq {α : Type} (pushFn : ByteArray → α → ByteArray)
+    (arr : Array α) (acc : ByteArray) :
+    (forIn (m := Except String) arr acc fun x b => pure (ForInStep.yield (pushFn b x))) =
+      .ok (serializeRecordsLoop pushFn arr.toList acc) := by
+  have hlist : ∀ (xs : List α) (a : ByteArray),
+      (forIn (m := Except String) xs a fun x b => pure (ForInStep.yield (pushFn b x))) =
+        .ok (serializeRecordsLoop pushFn xs a) := by
+    intro xs; induction xs with
+    | nil => intro _; rfl
+    | cons x rest ih =>
+      intro a; rw [List.forIn_cons]
+      simp only [serializeRecordsLoop, pure, Except.pure, bind, Except.bind]; exact ih _
+  rw [← Array.forIn_toList]; exact hlist arr.toList acc
+
+private theorem serializeRecordsLoop_sound {α : Type} (pushFn : ByteArray → α → ByteArray)
+    (stride : Nat) (hApp : ∀ b x, pushFn b x = b ++ pushFn ByteArray.empty x)
+    (hSz : ∀ x, (pushFn ByteArray.empty x).size = stride)
+    (xs : List α) (acc : ByteArray) :
+    ∃ tail, serializeRecordsLoop pushFn xs acc = acc ++ tail ∧
+      tail.size = stride * xs.length ∧
+      ∀ (i : Nat) (hi : i < xs.length),
+        stride * i + stride ≤ tail.size ∧
+        tail.extract (stride * i) (stride * i + stride) = pushFn ByteArray.empty xs[i] := by
+  induction xs generalizing acc with
+  | nil => exact ⟨ByteArray.empty, (ba_append_empty _).symm, rfl, fun _ hi => by simp at hi⟩
+  | cons x rest ih =>
+    simp only [serializeRecordsLoop, hApp acc x]
+    rcases ih (acc ++ pushFn ByteArray.empty x) with ⟨tail, hout, htsz, hrest⟩
+    have hxsz := hSz x
+    refine ⟨pushFn ByteArray.empty x ++ tail, by rw [hout, ba_append_assoc],
+      by rw [ba_size_append, hxsz, htsz, List.length_cons, Nat.mul_succ]; omega, fun i hi => ?_⟩
+    cases i with
+    | zero =>
+      refine ⟨by rw [ba_size_append, hxsz]; omega, ?_⟩
+      rw [Nat.mul_zero, Nat.zero_add, ba_extract_append_left (by omega)]
+      simpa [hxsz] using ba_extract_self (pushFn ByteArray.empty x)
+    | succ i' =>
+      rcases hrest i' (by simp at hi; omega) with ⟨hsz', hext'⟩
+      have hmul : stride * (i' + 1) = stride * i' + stride := Nat.mul_succ stride i'
+      refine ⟨by rw [ba_size_append, hxsz, hmul]; omega, ?_⟩
+      rw [ba_extract_append_right (by rw [hxsz, hmul]; omega)]
+      have h1 : stride * (i' + 1) - (pushFn ByteArray.empty x).size = stride * i' := by
+        rw [hxsz, hmul]; omega
+      have h2 : stride * (i' + 1) + stride - (pushFn ByteArray.empty x).size =
+          stride * i' + stride := by rw [hxsz, hmul]; omega
+      rw [h1, h2]; exact hext'
 
 private theorem forIn_syms_eq (ents : Array SymEntry) (acc : ByteArray) :
     (forIn (m := Except String) ents acc fun e symBytes =>
       pure (ForInStep.yield (pushSymEntry symBytes e))) =
-      .ok (serializeSymsLoop ents.toList acc) := by
-  have hlist : ∀ (xs : List SymEntry) (a : ByteArray),
-      (forIn (m := Except String) xs a fun e symBytes =>
-        pure (ForInStep.yield (pushSymEntry symBytes e))) =
-        .ok (serializeSymsLoop xs a) := by
-    intro xs
-    induction xs with
-    | nil => intro _; rfl
-    | cons e rest ih =>
-      intro a
-      rw [List.forIn_cons]
-      simp only [serializeSymsLoop, pure, Except.pure, bind, Except.bind]
-      exact ih _
-  rw [← Array.forIn_toList]
-  exact hlist ents.toList acc
-
-private theorem serializeSymsLoop_sound (ents : List SymEntry) (acc : ByteArray) :
-    ∃ tail, serializeSymsLoop ents acc = acc ++ tail ∧
-      tail.size = 24 * ents.length ∧
-      ∀ (i : Nat) (hi : i < ents.length), SymEntryAt tail (24 * i) ents[i] := by
-  induction ents generalizing acc with
-  | nil =>
-    exact ⟨ByteArray.empty, (ba_append_empty _).symm, rfl, fun i hi => by simp at hi⟩
-  | cons e rest ih =>
-    simp only [serializeSymsLoop]
-    rw [pushSymEntry_eq_append acc e]
-    rcases ih (acc ++ pushSymEntry ByteArray.empty e) with ⟨tail, hout, htsz, hrest⟩
-    have hesz : (pushSymEntry ByteArray.empty e).size = 24 := by
-      simp only [pushSymEntry_size, ba_empty_size]
-    refine ⟨pushSymEntry ByteArray.empty e ++ tail, by rw [hout, ba_append_assoc], ?_, ?_⟩
-    · rw [ba_size_append, hesz, htsz, List.length_cons]; omega
-    · intro i hi
-      cases i with
-      | zero =>
-        refine ⟨by rw [ba_size_append, hesz]; omega, ?_⟩
-        rw [Nat.mul_zero, Nat.zero_add, ba_extract_append_left (by omega)]
-        simpa [hesz] using ba_extract_self (pushSymEntry ByteArray.empty e)
-      | succ i' =>
-        have hi' : i' < rest.length := by simp at hi; omega
-        rcases hrest i' hi' with ⟨hsz', hext'⟩
-        refine ⟨by rw [ba_size_append, hesz]; omega, ?_⟩
-        rw [ba_extract_append_right (by rw [hesz]; omega)]
-        have h1 : 24 * (i' + 1) - (pushSymEntry ByteArray.empty e).size = 24 * i' := by
-          rw [hesz]; omega
-        have h2 : 24 * (i' + 1) + 24 - (pushSymEntry ByteArray.empty e).size = 24 * i' + 24 := by
-          rw [hesz]; omega
-        rw [h1, h2]
-        exact hext'
-
-private def serializeShdrsLoop (shdrs : List Shdr) (acc : ByteArray) : ByteArray :=
-  match shdrs with
-  | [] => acc
-  | sh :: rest => serializeShdrsLoop rest (pushShdr acc sh)
+      .ok (serializeRecordsLoop pushSymEntry ents.toList acc) :=
+  forIn_records_eq pushSymEntry ents acc
 
 private theorem forIn_shdrs_eq (shdrs : Array Shdr) (acc : ByteArray) :
     (forIn (m := Except String) shdrs acc fun sh body =>
       pure (ForInStep.yield (pushShdr body sh))) =
-      .ok (serializeShdrsLoop shdrs.toList acc) := by
-  have hlist : ∀ (xs : List Shdr) (a : ByteArray),
-      (forIn (m := Except String) xs a fun sh body =>
-        pure (ForInStep.yield (pushShdr body sh))) =
-        .ok (serializeShdrsLoop xs a) := by
-    intro xs
-    induction xs with
-    | nil => intro _; rfl
-    | cons sh rest ih =>
-      intro a
-      rw [List.forIn_cons]
-      simp only [serializeShdrsLoop, pure, Except.pure, bind, Except.bind]
-      exact ih _
-  rw [← Array.forIn_toList]
-  exact hlist shdrs.toList acc
-
-private theorem serializeShdrsLoop_sound (shdrs : List Shdr) (acc : ByteArray) :
-    ∃ tail, serializeShdrsLoop shdrs acc = acc ++ tail ∧
-      tail.size = 64 * shdrs.length ∧
-      ∀ (i : Nat) (hi : i < shdrs.length), ShdrAt tail (64 * i) shdrs[i] := by
-  induction shdrs generalizing acc with
-  | nil =>
-    exact ⟨ByteArray.empty, (ba_append_empty _).symm, rfl, fun i hi => by simp at hi⟩
-  | cons sh rest ih =>
-    simp only [serializeShdrsLoop]
-    rw [pushShdr_eq_append acc sh]
-    rcases ih (acc ++ pushShdr ByteArray.empty sh) with ⟨tail, hout, htsz, hrest⟩
-    have hesz : (pushShdr ByteArray.empty sh).size = 64 := by
-      simp only [pushShdr_size, ba_empty_size]
-    refine ⟨pushShdr ByteArray.empty sh ++ tail, by rw [hout, ba_append_assoc], ?_, ?_⟩
-    · rw [ba_size_append, hesz, htsz, List.length_cons]; omega
-    · intro i hi
-      cases i with
-      | zero =>
-        refine ⟨by rw [ba_size_append, hesz]; omega, ?_⟩
-        rw [Nat.mul_zero, Nat.zero_add, ba_extract_append_left (by omega)]
-        simpa [hesz] using ba_extract_self (pushShdr ByteArray.empty sh)
-      | succ i' =>
-        have hi' : i' < rest.length := by simp at hi; omega
-        rcases hrest i' hi' with ⟨hsz', hext'⟩
-        refine ⟨by rw [ba_size_append, hesz]; omega, ?_⟩
-        rw [ba_extract_append_right (by rw [hesz]; omega)]
-        have h1 : 64 * (i' + 1) - (pushShdr ByteArray.empty sh).size = 64 * i' := by
-          rw [hesz]; omega
-        have h2 : 64 * (i' + 1) + 64 - (pushShdr ByteArray.empty sh).size = 64 * i' + 64 := by
-          rw [hesz]; omega
-        rw [h1, h2]
-        exact hext'
+      .ok (serializeRecordsLoop pushShdr shdrs.toList acc) :=
+  forIn_records_eq pushShdr shdrs acc
 
 /-! ## 7. Master ELF64 `ET_REL` Soundness Theorems -/
 
@@ -1800,6 +1621,9 @@ structure Elf64SoundWitness (inp : Elf64Input) (elf : ByteArray) where
       r.offset ≤ inp.text.size ∧
       validateRelocMach inp.mach r.kind = .ok () ∧
       ∃ symIdx < symEntries.size,
+        0 < symIdx ∧
+        SymEntryAt elf (symOff + 24 * symIdx) symEntries[symIdx]! ∧
+        HasCStrAt strtabBytes symEntries[symIdx]!.stName r.sym ∧
         let rInfo : UInt64 :=
           (UInt64.ofNat symIdx <<< 32) ||| UInt64.ofNat (relocTypeCode r.kind)
         RelaEntryAt elf (relaOff + 24 * j) (UInt64.ofNat r.offset) rInfo r.addend
@@ -1868,57 +1692,43 @@ private theorem shstr_names_sound (hasRodata : Bool) :
     HasCStrAt shstr7.bytes nmSym ".symtab" ∧
     HasCStrAt shstr7.bytes nmStr ".strtab" ∧
     HasCStrAt shstr7.bytes nmShstr ".shstrtab" := by
-  have h1 := strTab_intern_sound StrTab.empty ".text" strTab_empty_wf
-  have hwf1 := h1.1
-  have h2 : StrTabWf (if hasRodata then (StrTab.empty.intern ".text").2.intern ".rodata"
-      else (0, (StrTab.empty.intern ".text").2)).2 ∧
-      (∃ tl, (if hasRodata then (StrTab.empty.intern ".text").2.intern ".rodata"
-      else (0, (StrTab.empty.intern ".text").2)).2.bytes =
-        (StrTab.empty.intern ".text").2.bytes ++ tl) ∧
-      (hasRodata = true →
-        HasCStrAt (if hasRodata then (StrTab.empty.intern ".text").2.intern ".rodata"
-        else (0, (StrTab.empty.intern ".text").2)).2.bytes
-        (if hasRodata then (StrTab.empty.intern ".text").2.intern ".rodata"
-        else (0, (StrTab.empty.intern ".text").2)).1 ".rodata") := by
+  let p1 := StrTab.empty.intern ".text"
+  let p2 := if hasRodata then p1.2.intern ".rodata" else (0, p1.2)
+  let p3 := p2.2.intern ".note.GNU-stack"
+  let p4 := p3.2.intern ".rela.text"
+  let p5 := p4.2.intern ".symtab"
+  let p6 := p5.2.intern ".strtab"
+  let p7 := p6.2.intern ".shstrtab"
+  have ⟨hwf1, hc1, _, _⟩ := strTab_intern_sound StrTab.empty ".text" strTab_empty_wf (by decide)
+  have ⟨hwf2, ⟨tl2, htl2⟩, hc2⟩ :
+      StrTabWf p2.2 ∧ (∃ tl, p2.2.bytes = p1.2.bytes ++ tl) ∧
+        (hasRodata = true → HasCStrAt p2.2.bytes p2.1 ".rodata") := by
     cases hasRodata with
     | false => exact ⟨hwf1, ⟨ByteArray.empty, (ba_append_empty _).symm⟩, fun h => by cases h⟩
     | true =>
-      have hr := strTab_intern_sound (StrTab.empty.intern ".text").2 ".rodata" hwf1
+      have hr := strTab_intern_sound p1.2 ".rodata" hwf1 (by decide)
       exact ⟨hr.1, hr.2.2.1, fun _ => hr.2.1⟩
-  let s2 := if hasRodata then (StrTab.empty.intern ".text").2.intern ".rodata"
-    else (0, (StrTab.empty.intern ".text").2)
-  have h3 := strTab_intern_sound s2.2 ".note.GNU-stack" h2.1
-  have h4 := strTab_intern_sound (s2.2.intern ".note.GNU-stack").2 ".rela.text" h3.1
-  have h5 := strTab_intern_sound ((s2.2.intern ".note.GNU-stack").2.intern ".rela.text").2
-    ".symtab" h4.1
-  have h6 := strTab_intern_sound
-    (((s2.2.intern ".note.GNU-stack").2.intern ".rela.text").2.intern ".symtab").2 ".strtab" h5.1
-  have h7 := strTab_intern_sound
-    ((((s2.2.intern ".note.GNU-stack").2.intern ".rela.text").2.intern ".symtab").2.intern
-      ".strtab").2 ".shstrtab" h6.1
-  rcases h2.2.1 with ⟨tl2, htl2⟩
-  rcases h3.2.2.1 with ⟨tl3, htl3⟩
-  rcases h4.2.2.1 with ⟨tl4, htl4⟩
-  rcases h5.2.2.1 with ⟨tl5, htl5⟩
-  rcases h6.2.2.1 with ⟨tl6, htl6⟩
-  rcases h7.2.2.1 with ⟨tl7, htl7⟩
-  dsimp only
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, h7.2.1⟩
+  have ⟨hwf3, hc3, ⟨tl3, htl3⟩, _⟩ := strTab_intern_sound p2.2 ".note.GNU-stack" hwf2 (by decide)
+  have ⟨hwf4, hc4, ⟨tl4, htl4⟩, _⟩ := strTab_intern_sound p3.2 ".rela.text" hwf3 (by decide)
+  have ⟨hwf5, hc5, ⟨tl5, htl5⟩, _⟩ := strTab_intern_sound p4.2 ".symtab" hwf4 (by decide)
+  have ⟨hwf6, hc6, ⟨tl6, htl6⟩, _⟩ := strTab_intern_sound p5.2 ".strtab" hwf5 (by decide)
+  have ⟨_, hc7, ⟨tl7, htl7⟩, _⟩ := strTab_intern_sound p6.2 ".shstrtab" hwf6 (by decide)
+  change HasCStrAt p7.2.bytes p1.1 ".text" ∧
+    (hasRodata = true → HasCStrAt p7.2.bytes p2.1 ".rodata") ∧
+    HasCStrAt p7.2.bytes p3.1 ".note.GNU-stack" ∧ HasCStrAt p7.2.bytes p4.1 ".rela.text" ∧
+    HasCStrAt p7.2.bytes p5.1 ".symtab" ∧ HasCStrAt p7.2.bytes p6.1 ".strtab" ∧
+    HasCStrAt p7.2.bytes p7.1 ".shstrtab"
+  refine ⟨?_, fun hr => ?_, ?_, ?_, ?_, by rw [htl7]; exact hasCStrAt_append hc6, hc7⟩
   · rw [htl7, htl6, htl5, htl4, htl3, htl2]
-    exact hasCStrAt_append (hasCStrAt_append (hasCStrAt_append (hasCStrAt_append
-      (hasCStrAt_append (hasCStrAt_append h1.2.1)))))
-  · intro hr
-    rw [htl7, htl6, htl5, htl4, htl3]
-    exact hasCStrAt_append (hasCStrAt_append (hasCStrAt_append (hasCStrAt_append
-      (hasCStrAt_append (h2.2.2 hr)))))
+    exact hasCStrAt_append (hasCStrAt_append (hasCStrAt_append
+      (hasCStrAt_append (hasCStrAt_append (hasCStrAt_append hc1)))))
+  · rw [htl7, htl6, htl5, htl4, htl3]
+    exact hasCStrAt_append (hasCStrAt_append (hasCStrAt_append
+      (hasCStrAt_append (hasCStrAt_append (hc2 hr)))))
   · rw [htl7, htl6, htl5, htl4]
-    exact hasCStrAt_append (hasCStrAt_append (hasCStrAt_append (hasCStrAt_append h3.2.1)))
-  · rw [htl7, htl6, htl5]
-    exact hasCStrAt_append (hasCStrAt_append (hasCStrAt_append h4.2.1))
-  · rw [htl7, htl6]
-    exact hasCStrAt_append (hasCStrAt_append h5.2.1)
-  · rw [htl7]
-    exact hasCStrAt_append h6.2.1
+    exact hasCStrAt_append (hasCStrAt_append (hasCStrAt_append (hasCStrAt_append hc3)))
+  · rw [htl7, htl6, htl5]; exact hasCStrAt_append (hasCStrAt_append (hasCStrAt_append hc4))
+  · rw [htl7, htl6]; exact hasCStrAt_append (hasCStrAt_append hc5)
 
 private theorem forIn_zeros64_except :
     (forIn (m := Except String) [:64] ByteArray.empty fun _ b =>
@@ -1957,16 +1767,21 @@ theorem serializeElf64_sound (inp : Elf64Input) (elf : ByteArray)
     cases hrel : serializeRelasLoop inp.text.size idxMap inp.relocs ByteArray.empty with
     | error e => simp [hrel] at h
     | ok relaTail =>
-      simp only [hrel, pure, Except.pure] at h
+      have hsecNul :
+          ([".text", ".rodata", ".note.GNU-stack", ".rela.text", ".symtab", ".strtab",
+            ".shstrtab"].any hasNulByte) = false := by decide
+      simp only [hrel, hsecNul, Bool.false_eq_true, ↓reduceIte, pure, Except.pure] at h
       have hSymSnd := buildSymTab_sound inp symEntries symShInfo strtab idxMap hsym
       rcases hSymSnd with ⟨hStrWf, hShPos, hShLe, hUndef0, hLocLt, hGlobGe, _, hIdxBnd,
-        hSymDefs, hRelSyms⟩
+        hSymDefs, hRelSyms, _⟩
       have hRelSnd := serializeRelasLoop_sound inp.text.size idxMap inp.relocs
         ByteArray.empty relaTail hrel
       rcases hRelSnd with ⟨relaTail', hRelaEq, hRelaSz, hRelaAt⟩
       rw [ba_empty_append] at hRelaEq; subst hRelaEq
-      have hSymsLoop := serializeSymsLoop_sound symEntries.toList ByteArray.empty
-      rcases hSymsLoop with ⟨symTail, hSymBytesEq, hSymBytesSz, hSymAt⟩
+      have ⟨symTail, hSymBytesEq, hSymBytesSz, hSymAt⟩ :=
+        serializeRecordsLoop_sound pushSymEntry 24 pushSymEntry_eq_append
+          (fun e => by simp only [pushSymEntry_size, ba_empty_size])
+          symEntries.toList ByteArray.empty
       rw [ba_empty_append] at hSymBytesEq
       let z64 : ByteArray := (List.range' 0 64).foldl (fun b _ => b.push 0) ByteArray.empty
       have hz64 : z64.size = 64 := by
@@ -2043,10 +1858,11 @@ theorem serializeElf64_sound (inp : Elf64Input) (elf : ByteArray)
           |>.push { shName := p7.1, shType := 3, shFlags := 0, shAddr := 0,
                     shOffset := UInt64.ofNat shstrOff, shSize := UInt64.ofNat shstr.bytes.size,
                     shLink := 0, shInfo := 0, shAddrAlign := 1, shEntSize := 0 }
-      have hShdrsLoop := serializeShdrsLoop_sound shdrs.toList bShPre
-      rcases hShdrsLoop with ⟨shTail, hShTailEq, hShTailSz, hShAt⟩
+      have ⟨shTail, hShTailEq, hShTailSz, hShAt⟩ :=
+        serializeRecordsLoop_sound pushShdr 64 pushShdr_eq_append
+          (fun sh => by simp only [pushShdr_size, ba_empty_size]) shdrs.toList bShPre
       let hdr := pushEhdr ByteArray.empty inp.mach (UInt64.ofNat shoff) shnum shstrtabIdx
-      have hBodyFull : serializeShdrsLoop shdrs.toList bShPre =
+      have hBodyFull : serializeRecordsLoop pushShdr shdrs.toList bShPre =
           z64 ++ (inp.text ++ rodSeg ++ padRela ++ relaTail ++ padSym ++ symTail ++
             strtab.bytes ++ shstr.bytes ++ padSh ++ shTail) := by
         rw [hShTailEq]
@@ -2054,18 +1870,13 @@ theorem serializeElf64_sound (inp : Elf64Input) (elf : ByteArray)
           hpadRela, hbRodEq, bText, ba_append_assoc]
       have hElfEq : elf = hdr ++ (inp.text ++ rodSeg ++ padRela ++ relaTail ++ padSym ++
           symTail ++ strtab.bytes ++ shstr.bytes ++ padSh ++ shTail) := by
-        have h' : hdr ++ (serializeShdrsLoop shdrs.toList bShPre).extract 64
-            (serializeShdrsLoop shdrs.toList bShPre).size = elf := by
-          cases hro : inp.rodata.isEmpty
-          · simp only [hdr, shoff, shstrOff, strOff, symOff, relaOff, bShPre, bShstr, bStr, bSym,
+        have h' : hdr ++ (serializeRecordsLoop pushShdr shdrs.toList bShPre).extract 64
+            (serializeRecordsLoop pushShdr shdrs.toList bShPre).size = elf := by
+          cases hro : inp.rodata.isEmpty <;>
+            simp only [hdr, shoff, shstrOff, strOff, symOff, relaOff, bShPre, bShstr, bStr, bSym,
               bSymPre, bRela, bRelaPre, bRod, bText, z64, hasRodata, noteIdx, symtabIdx, strtabIdx,
               shstrtabIdx, shnum, shdrs, shstr, p1, p2, p3, p4, p5, p6, p7, hSymBytesEq, hro,
-              Bool.not_false, ↓reduceIte] at h ⊢
-            exact Except.ok.inj h
-          · simp only [hdr, shoff, shstrOff, strOff, symOff, relaOff, bShPre, bShstr, bStr, bSym,
-              bSymPre, bRela, bRelaPre, bRod, bText, z64, hasRodata, noteIdx, symtabIdx, strtabIdx,
-              shstrtabIdx, shnum, shdrs, shstr, p1, p2, p3, p4, p5, p6, p7, hSymBytesEq, hro,
-              Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h ⊢
+              Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h ⊢ <;>
             exact Except.ok.inj h
         rw [← h', hBodyFull, ba_size_append, ← hz64, ba_extract_append_right (Nat.le_refl _)]
         simp only [Nat.sub_self, Nat.add_sub_cancel_left]
@@ -2088,83 +1899,47 @@ theorem serializeElf64_sound (inp : Elf64Input) (elf : ByteArray)
         simp only [strOff, bSym, symOff, ba_size_append]
       have hShstrOffEq : shstrOff = strOff + strtab.bytes.size := by
         simp only [shstrOff, bStr, strOff, ba_size_append]
+      have hShTailSz' : shTail.size = 64 * shnum := by
+        rw [hShTailSz, Array.length_toList, hShdrsSz]
       have hElfSz : elf.size = shoff + 64 * shnum := by
         rw [hElfEq, ba_size_append, hHdrSz]
-        simp only [ba_size_append, hShTailSz, Array.length_toList, hShdrsSz]
-        omega
+        simp only [ba_size_append, hShTailSz']; omega
       have hShstrNames := shstr_names_sound hasRodata
-      have hElfPre64 : elf.extract 0 64 = hdr := by
-        rw [hElfEq, ba_extract_append_left (by omega), ← hHdrSz, ba_extract_self]
-      have hRead16Elf : ∀ off, off + 2 ≤ 64 → readU16LE elf off = readU16LE hdr off := by
-        intro off ho
-        unfold readU16LE
-        rw [hElfEq, readU8_append_left (by omega), readU8_append_left (by omega)]
-      have hRead32Elf : ∀ off, off + 4 ≤ 64 → readU32LE elf off = readU32LE hdr off := by
-        intro off ho
-        unfold readU32LE
-        rw [hElfEq, readU8_append_left (by omega), readU8_append_left (by omega),
-          readU8_append_left (by omega), readU8_append_left (by omega)]
-      have hRead64Elf : ∀ off, off + 8 ≤ 64 → readU64LE elf off = readU64LE hdr off := by
-        intro off ho
-        unfold readU64LE readU32LE
-        rw [hElfEq, readU8_append_left (by omega), readU8_append_left (by omega),
-          readU8_append_left (by omega), readU8_append_left (by omega),
-          readU8_append_left (by omega), readU8_append_left (by omega),
-          readU8_append_left (by omega), readU8_append_left (by omega)]
-      have hElfRelaSlice : elf.extract relaOff (relaOff + relaTail.size) = relaTail := by
-        have hgroup : elf = (hdr ++ inp.text ++ rodSeg ++ padRela) ++ relaTail ++
-            (padSym ++ symTail ++ strtab.bytes ++ shstr.bytes ++ padSh ++ shTail) := by
-          rw [hElfEq]; simp only [ba_append_assoc]
-        have hpre : (hdr ++ inp.text ++ rodSeg ++ padRela).size = relaOff := by
-          simp only [ba_size_append, hHdrSz]; omega
-        rw [hgroup, ← hpre]
-        exact ba_extract_mid _ _ _
-      have hElfSymSlice : elf.extract symOff (symOff + symTail.size) = symTail := by
-        have hgroup : elf = (hdr ++ inp.text ++ rodSeg ++ padRela ++ relaTail ++ padSym) ++
-            symTail ++ (strtab.bytes ++ shstr.bytes ++ padSh ++ shTail) := by
-          rw [hElfEq]; simp only [ba_append_assoc]
-        have hpre : (hdr ++ inp.text ++ rodSeg ++ padRela ++ relaTail ++ padSym).size = symOff := by
-          simp only [ba_size_append, hHdrSz]; omega
-        rw [hgroup, ← hpre]
-        exact ba_extract_mid _ _ _
-      have hElfStrSlice : elf.extract strOff (strOff + strtab.bytes.size) = strtab.bytes := by
-        have hgroup : elf = (hdr ++ inp.text ++ rodSeg ++ padRela ++ relaTail ++ padSym ++
-            symTail) ++ strtab.bytes ++ (shstr.bytes ++ padSh ++ shTail) := by
-          rw [hElfEq]; simp only [ba_append_assoc]
-        have hpre : (hdr ++ inp.text ++ rodSeg ++ padRela ++ relaTail ++ padSym ++
-            symTail).size = strOff := by
-          simp only [ba_size_append, hHdrSz]; omega
-        rw [hgroup, ← hpre]
-        exact ba_extract_mid _ _ _
-      have hElfShstrSlice : elf.extract shstrOff (shstrOff + shstr.bytes.size) = shstr.bytes := by
-        have hgroup : elf = (hdr ++ inp.text ++ rodSeg ++ padRela ++ relaTail ++ padSym ++
-            symTail ++ strtab.bytes) ++ shstr.bytes ++ (padSh ++ shTail) := by
-          rw [hElfEq]; simp only [ba_append_assoc]
-        have hpre : (hdr ++ inp.text ++ rodSeg ++ padRela ++ relaTail ++ padSym ++
-            symTail ++ strtab.bytes).size = shstrOff := by
-          simp only [ba_size_append, hHdrSz]; omega
-        rw [hgroup, ← hpre]
-        exact ba_extract_mid _ _ _
-      have hElfShSlice : elf.extract shoff (shoff + shTail.size) = shTail := by
-        have hgroup : elf = (hdr ++ inp.text ++ rodSeg ++ padRela ++ relaTail ++ padSym ++
-            symTail ++ strtab.bytes ++ shstr.bytes ++ padSh) ++ shTail ++ ByteArray.empty := by
-          rw [hElfEq, ba_append_empty]; simp only [ba_append_assoc]
-        have hpre : (hdr ++ inp.text ++ rodSeg ++ padRela ++ relaTail ++ padSym ++
-            symTail ++ strtab.bytes ++ shstr.bytes ++ padSh).size = shoff := by
-          simp only [ba_size_append, hHdrSz]; omega
-        rw [hgroup, ← hpre]
-        exact ba_extract_mid _ _ _
+      have hRead16Elf (off : Nat) (ho : off + 2 ≤ 64) : readU16LE elf off = readU16LE hdr off := by
+        rw [hElfEq, readU16LE_append_left (by omega)]
+      have hRead32Elf (off : Nat) (ho : off + 4 ≤ 64) : readU32LE elf off = readU32LE hdr off := by
+        rw [hElfEq, readU32LE_append_left (by omega)]
+      have hRead64Elf (off : Nat) (ho : off + 8 ≤ 64) : readU64LE elf off = readU64LE hdr off := by
+        rw [hElfEq, readU64LE_append_left (by omega)]
+      have hElfRelaSlice : elf.extract relaOff (relaOff + relaTail.size) = relaTail :=
+        ba_extract_of_eq_mid (pre := hdr ++ inp.text ++ rodSeg ++ padRela)
+          (by rw [hElfEq]; simp only [ba_append_assoc]; rfl)
+          (by simp only [ba_size_append, hHdrSz]; omega)
+      have hElfSymSlice : elf.extract symOff (symOff + symTail.size) = symTail :=
+        ba_extract_of_eq_mid (pre := hdr ++ inp.text ++ rodSeg ++ padRela ++ relaTail ++ padSym)
+          (by rw [hElfEq]; simp only [ba_append_assoc]; rfl)
+          (by simp only [ba_size_append, hHdrSz]; omega)
+      have hElfStrSlice : elf.extract strOff (strOff + strtab.bytes.size) = strtab.bytes :=
+        ba_extract_of_eq_mid
+          (pre := hdr ++ inp.text ++ rodSeg ++ padRela ++ relaTail ++ padSym ++ symTail)
+          (by rw [hElfEq]; simp only [ba_append_assoc]; rfl)
+          (by simp only [ba_size_append, hHdrSz]; omega)
+      have hElfShstrSlice : elf.extract shstrOff (shstrOff + shstr.bytes.size) = shstr.bytes :=
+        ba_extract_of_eq_mid (pre := hdr ++ inp.text ++ rodSeg ++ padRela ++ relaTail ++ padSym ++
+            symTail ++ strtab.bytes)
+          (by rw [hElfEq]; simp only [ba_append_assoc]; rfl)
+          (by simp only [ba_size_append, hHdrSz]; omega)
+      have hElfShSlice : elf.extract shoff (shoff + shTail.size) = shTail :=
+        ba_extract_of_eq_mid (pre := hdr ++ inp.text ++ rodSeg ++ padRela ++ relaTail ++ padSym ++
+            symTail ++ strtab.bytes ++ shstr.bytes ++ padSh) (post := ByteArray.empty)
+          (by rw [hElfEq]; simp only [ba_append_assoc, ba_append_empty])
+          (by simp only [ba_size_append, hHdrSz]; omega)
       have hSymEntryAt : ∀ i (hi : i < symEntries.size),
           SymEntryAt elf (symOff + 24 * i) symEntries[i] := by
         intro i hi
-        have hiL : i < symEntries.toList.length := by simpa using hi
-        rcases hSymAt i hiL with ⟨hsz', hext'⟩
-        refine ⟨by omega, ?_⟩
-        have hsub := ba_extract_sub (a := elf) (s1 := symOff) (e1 := symOff + symTail.size)
-          (s2 := 24 * i) (e2 := 24 * i + 24) (by omega)
-        rw [hElfSymSlice] at hsub
-        rw [Nat.add_assoc, ← hsub, hext']
-        rfl
+        rcases hSymAt i (by simpa using hi) with ⟨hsz', hext'⟩
+        exact ba_extract_entry_of_slice hElfSymSlice (by omega) hsz' hext'
+      have hShnumLt : shnum < 65536 := by rw [hShnumEq]; cases inp.rodata.isEmpty <;> decide
       refine ⟨{
         shnum, shstrtabIdx, shoff, relaOff, symOff, strOff, shstrOff,
         symEntries, symShInfo, strtabBytes := strtab.bytes, shstrBytes := shstr.bytes, shdrs,
@@ -2173,9 +1948,7 @@ theorem serializeElf64_sound (inp : Elf64Input) (elf : ByteArray)
         shdrs_size := hShdrsSz,
         shoff_align := hshAlign,
         elf_size := hElfSz,
-        ehdr_ident := by
-          rw [hElfEq, ba_extract_append_left (by omega)]
-          exact hHdrF.2.1,
+        ehdr_ident := by rw [hElfEq, ba_extract_append_left (by omega)]; exact hHdrF.2.1,
         ehdr_type := by rw [hRead16Elf 16 (by decide)]; exact hHdrF.2.2.1,
         ehdr_mach := by rw [hRead16Elf 18 (by decide)]; exact hHdrF.2.2.2.1,
         ehdr_version := by rw [hRead32Elf 20 (by decide)]; exact hHdrF.2.2.2.2.1,
@@ -2188,54 +1961,31 @@ theorem serializeElf64_sound (inp : Elf64Input) (elf : ByteArray)
         ehdr_shentsize := by rw [hRead16Elf 58 (by decide)]; exact hHdrF.2.2.2.2.2.2.2.2.2.2.2.2.1,
         ehdr_shnum := by
           rw [hRead16Elf 60 (by decide), hHdrF.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
-          have : shnum < 65536 := by rw [hShnumEq]; cases inp.rodata.isEmpty <;> decide
-          exact Nat.mod_eq_of_lt this,
+          exact Nat.mod_eq_of_lt hShnumLt,
         ehdr_shstrndx := by
           rw [hRead16Elf 62 (by decide), hHdrF.2.2.2.2.2.2.2.2.2.2.2.2.2.2]
-          have : shstrtabIdx < 65536 := by
-            have : shnum < 65536 := by rw [hShnumEq]; cases inp.rodata.isEmpty <;> decide
-            omega
-          exact Nat.mod_eq_of_lt this,
+          exact Nat.mod_eq_of_lt (by omega),
         text_bounds := by omega,
-        text_exact := by
-          have hgroup : elf = hdr ++ inp.text ++ (rodSeg ++ padRela ++ relaTail ++ padSym ++
-              symTail ++ strtab.bytes ++ shstr.bytes ++ padSh ++ shTail) := by
-            rw [hElfEq]; simp only [ba_append_assoc]
-          rw [hgroup, ← hHdrSz]
-          exact ba_extract_mid _ _ _,
-        shdr_at := by
-          intro i hi
-          have hiL : i < shdrs.toList.length := by simpa using hi
-          rcases hShAt i hiL with ⟨hsz', hext'⟩
-          refine ⟨by omega, ?_⟩
-          have hsub := ba_extract_sub (a := elf) (s1 := shoff) (e1 := shoff + shTail.size)
-            (s2 := 64 * i) (e2 := 64 * i + 64) (by omega)
-          rw [hElfShSlice] at hsub
-          rw [Nat.add_assoc, ← hsub, hext']
-          rfl,
-        text_shdr := by
-          cases hro : inp.rodata.isEmpty <;>
-            simp [shdrs, hasRodata, hro, hz64],
-        note_nx_stack := by
-          cases hro : inp.rodata.isEmpty <;>
-            simp [shdrs, hasRodata, hro],
+        text_exact :=
+          ba_extract_of_eq_mid (pre := hdr) (by rw [hElfEq]; simp only [ba_append_assoc]; rfl)
+            hHdrSz,
+        shdr_at := fun i hi => by
+          rcases hShAt i (by simpa using hi) with ⟨hsz', hext'⟩
+          exact ba_extract_entry_of_slice hElfShSlice (by omega) hsz' hext',
+        text_shdr := by cases hro : inp.rodata.isEmpty <;> simp [shdrs, hasRodata, hro, hz64],
+        note_nx_stack := by cases hro : inp.rodata.isEmpty <;> simp [shdrs, hasRodata, hro],
         rela_shdr := by
           cases hro : inp.rodata.isEmpty <;>
             simp [shdrs, hasRodata, hro, noteIdx, symtabIdx, hRelaSz],
         rela_bounds := by omega,
-        rela_entries := by
-          intro j hj
-          have ⟨ho, symIdx, hg, hre⟩ := hRelaAt j hj
-          have hrmem : inp.relocs[j] ∈ inp.relocs := List.getElem_mem hj
-          have ⟨hvm, _, _⟩ := hRelSyms inp.relocs[j] hrmem
-          have hlt := hIdxBnd inp.relocs[j].sym symIdx hg
-          refine ⟨ho, hvm, symIdx, hlt, ?_⟩
-          rcases hre with ⟨hsz', hext'⟩
-          refine ⟨by omega, ?_⟩
-          have hsub := ba_extract_sub (a := elf) (s1 := relaOff) (e1 := relaOff + relaTail.size)
-            (s2 := 24 * j) (e2 := 24 * j + 24) (by omega)
-          rw [hElfRelaSlice] at hsub
-          rw [Nat.add_assoc, ← hsub, hext'],
+        rela_entries := fun j hj => by
+          have ⟨ho, symIdx, hg, hsz', hext'⟩ := hRelaAt j hj
+          have ⟨hvm, _, _, idx', hpos', hlt', hg', hcstr'⟩ :=
+            hRelSyms inp.relocs[j] (List.getElem_mem hj)
+          cases Option.some.inj (hg.symm.trans hg')
+          have heqEnt : symEntries[symIdx]! = symEntries[symIdx] := by simp [hlt']
+          exact ⟨ho, hvm, symIdx, hlt', hpos', heqEnt ▸ hSymEntryAt symIdx hlt', hcstr',
+            ba_extract_entry_of_slice hElfRelaSlice (by omega) hsz' hext'⟩,
         sym_shdr := by
           cases hro : inp.rodata.isEmpty <;>
             simp [shdrs, hasRodata, hro, noteIdx, symtabIdx, strtabIdx, hSymBytesSz],
@@ -2247,42 +1997,39 @@ theorem serializeElf64_sound (inp : Elf64Input) (elf : ByteArray)
         sym_entry_at := hSymEntryAt,
         str_bounds := hShstrOffEq.symm,
         str_exact := hElfStrSlice,
-        sym_def_present := by
-          intro s hs
-          rcases hSymDefs s hs with ⟨_, idx, hlt, _, hLocIdx, hGlobIdx, hMatch, hCStr⟩
-          refine ⟨idx, hlt, hLocIdx, hGlobIdx, hMatch, ?_, hCStr⟩
+        sym_def_present := fun s hs => by
+          rcases hSymDefs s hs with ⟨_, _, idx, hlt, _, hLocIdx, hGlobIdx, hMatch, hCStr⟩
           have heq : symEntries[idx]! = symEntries[idx] := by simp [hlt]
-          rw [heq]; exact hSymEntryAt idx hlt,
+          exact ⟨idx, hlt, hLocIdx, hGlobIdx, hMatch, heq ▸ hSymEntryAt idx hlt, hCStr⟩,
         shstr_bounds := by omega,
         shstr_exact := hElfShstrSlice,
         shstr_text_name := by
-          have hnm : shdrs[1]!.shName = p1.1 := by
-            cases hhr : hasRodata <;> simp [shdrs, hhr]
-          rw [hnm]; exact (shstr_names_sound hasRodata).1,
+          rw [show shdrs[1]!.shName = p1.1 by cases hhr : hasRodata <;> simp [shdrs, hhr]]
+          exact hShstrNames.1,
         shstr_note_name := by
           dsimp only
-          have hnm : shdrs[if inp.rodata.isEmpty then 2 else 3]!.shName = p3.1 := by
-            cases hro : inp.rodata.isEmpty <;> simp [shdrs, hasRodata, hro]
-          rw [hnm]; exact (shstr_names_sound hasRodata).2.2.1,
+          rw [show shdrs[if inp.rodata.isEmpty then 2 else 3]!.shName = p3.1 by
+            cases hro : inp.rodata.isEmpty <;> simp [shdrs, hasRodata, hro]]
+          exact hShstrNames.2.2.1,
         shstr_rela_name := by
           dsimp only
-          have hnm : shdrs[(if inp.rodata.isEmpty then 2 else 3) + 1]!.shName = p4.1 := by
-            cases hro : inp.rodata.isEmpty <;> simp [shdrs, hasRodata, hro]
-          rw [hnm]; exact (shstr_names_sound hasRodata).2.2.2.1,
+          rw [show shdrs[(if inp.rodata.isEmpty then 2 else 3) + 1]!.shName = p4.1 by
+            cases hro : inp.rodata.isEmpty <;> simp [shdrs, hasRodata, hro]]
+          exact hShstrNames.2.2.2.1,
         shstr_sym_name := by
           dsimp only
-          have hnm : shdrs[(if inp.rodata.isEmpty then 2 else 3) + 2]!.shName = p5.1 := by
-            cases hro : inp.rodata.isEmpty <;> simp [shdrs, hasRodata, hro]
-          rw [hnm]; exact (shstr_names_sound hasRodata).2.2.2.2.1,
+          rw [show shdrs[(if inp.rodata.isEmpty then 2 else 3) + 2]!.shName = p5.1 by
+            cases hro : inp.rodata.isEmpty <;> simp [shdrs, hasRodata, hro]]
+          exact hShstrNames.2.2.2.2.1,
         shstr_str_name := by
           dsimp only
-          have hnm : shdrs[(if inp.rodata.isEmpty then 2 else 3) + 3]!.shName = p6.1 := by
-            cases hro : inp.rodata.isEmpty <;> simp [shdrs, hasRodata, hro]
-          rw [hnm]; exact (shstr_names_sound hasRodata).2.2.2.2.2.1,
+          rw [show shdrs[(if inp.rodata.isEmpty then 2 else 3) + 3]!.shName = p6.1 by
+            cases hro : inp.rodata.isEmpty <;> simp [shdrs, hasRodata, hro]]
+          exact hShstrNames.2.2.2.2.2.1,
         shstr_shstr_name := by
-          have hnm : shdrs[shstrtabIdx]!.shName = p7.1 := by
-            cases hhr : hasRodata <;> simp [shdrs, shstrtabIdx, noteIdx, hhr]
-          rw [hnm]; exact (shstr_names_sound hasRodata).2.2.2.2.2.2
+          rw [show shdrs[shstrtabIdx]!.shName = p7.1 by
+            cases hhr : hasRodata <;> simp [shdrs, shstrtabIdx, noteIdx, hhr]]
+          exact hShstrNames.2.2.2.2.2.2
       }⟩
 
 /-- Direct `.text` byte embedding corollary: `elf.extract 64 (64 + inp.text.size) = inp.text`. -/
@@ -2342,7 +2089,7 @@ theorem serializeCodeBlobElf64_sound (blob : CodeBlob) (symName : String) (textA
   by_cases he : symName.isEmpty = true
   · simp [he, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at h
   · simp only [he, Bool.false_eq_true, ↓reduceIte] at h
-    by_cases hnul : symName.toUTF8.toList.contains 0 = true
+    by_cases hnul : hasNulByte symName = true
     · simp only [hnul, ↓reduceIte, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at h
       cases h
     · simp only [hnul, Bool.false_eq_true, ↓reduceIte] at h

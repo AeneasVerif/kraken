@@ -6,8 +6,10 @@ module
 
 import LeanQbe.T.Examples.Bitblast.FidelityBridgeLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Full
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.Bitblast.FidelityBridgeLemmas
 meta import LeanQbe.T.Examples.Kissat.Proofs.Full
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Shared Arch-Free Linked Proof Bridge for `Bitblast` + `Kissat` (`BitblastFidelityCommon`)
@@ -101,6 +103,14 @@ theorem bitblastFidFull_bvSolveBytesSpec
     (h : LeanQbe.T.Examples.Bitblast.Spec.Driver.bvSolveBytesSpec xs m Q X) :
     bitblastFidFullLinkedEnv "bv_solve_bytes" [i64, i64, i64, i64, i64] [i64] xs m Q X :=
   bitblastLinked_bvSolveBytesSpec kissatUnsatPkg h
+
+
+#assert_std3 fidFull_bitblast_names_disj
+#assert_std3 bitblastFidFull_checkAcyclic
+#assert_std3 bitblastFidFullInl_checkAcyclic
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``fidFull_bitblast_names_disj_bool, ``bitblastFidFull_moduleOk, ``bitblastFidFullInl_moduleOk,
+  ``bitblastFidFull_bvSolveBytesSpec]
 
 end LeanQbeTest.T.BitblastFidelityCommon
 

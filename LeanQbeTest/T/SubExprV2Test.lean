@@ -10,7 +10,9 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 import LeanQbe.T.Frontend.C0
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Unit Tests for `FrameCalcExt.SubExpr` v2
@@ -217,5 +219,13 @@ def navCallBCompWrap (p n v : Val i64) : Expr Val Cont [i64] :=
 
 theorem nonreserved_keywords_usable (cut raw computable skip : Nat) :
     cut + raw + computable + skip = skip + computable + raw + cut := by omega
+
+
+#assert_std3 nav_call_b_head
+#assert_std3 nav_call_a2_head
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``nav_break_grp_head, ``nav_inner_loop_head, ``nav_priv_load_head, ``slice_loop_type_check,
+  ``slice_loop_only_wp, ``slice_loop_demo_safe, ``multi_cut_eq_check, ``nav_call_b_wp_stub,
+  ``fsplit_wp_auto_eq_test, ``fsplit_wp_eq_direct_test, ``nonreserved_keywords_usable]
 
 end LeanQbeTest.T.SubExprV2Test

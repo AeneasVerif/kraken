@@ -376,58 +376,45 @@ public section
 
 /-! ### BitVec Packing Helpers -/
 
-private theorem bv_extract_append_lo {w1 w2 : Nat} (hi : BitVec w1) (lo : BitVec w2) :
+public theorem bv_extract_append_lo {w1 w2 : Nat} (hi : BitVec w1) (lo : BitVec w2) :
     (hi ++ lo).extractLsb' 0 w2 = lo := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hiLt
-  simp [BitVec.getLsbD_append, hiLt]
+  apply BitVec.eq_of_getLsbD_eq; intro i hiLt; simp [BitVec.getLsbD_append, hiLt]
 
-private theorem bv_extract_append_hi {w1 w2 : Nat} (hi : BitVec w1) (lo : BitVec w2) :
+public theorem bv_extract_append_hi {w1 w2 : Nat} (hi : BitVec w1) (lo : BitVec w2) :
     (hi ++ lo).extractLsb' w2 w1 = hi := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hiLt
-  have hnot : ¬ (w2 + i < w2) := by omega
-  simp [BitVec.getLsbD_append, hiLt, hnot]
+  apply BitVec.eq_of_getLsbD_eq; intro i hiLt
+  simp [BitVec.getLsbD_append, hiLt, show ¬ (w2 + i < w2) by omega]
 
-private theorem bv_append_extract_hi_lo {w1 w2 : Nat} (bv : BitVec (w1 + w2)) :
+public theorem bv_append_extract_hi_lo {w1 w2 : Nat} (bv : BitVec (w1 + w2)) :
     bv.extractLsb' w2 w1 ++ bv.extractLsb' 0 w2 = bv := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hiLt
+  apply BitVec.eq_of_getLsbD_eq; intro i hiLt
   simp only [BitVec.getLsbD_append, BitVec.getLsbD_extractLsb', Nat.zero_add]
   by_cases h : i < w2
   · simp [h]
-  · have hlt : i - w2 < w1 := by omega
-    have hadd : w2 + (i - w2) = i := by omega
-    simp [h, hlt, hadd]
+  · simp [h, show i - w2 < w1 by omega, show w2 + (i - w2) = i by omega]
 
-private theorem bv_getLsbD_append_zero1 {s : Nat} (p : BitVec s) :
+public theorem bv_getLsbD_append_zero1 {s : Nat} (p : BitVec s) :
     (0#1 ++ p).getLsbD s = false := by
-  simp only [BitVec.getLsbD_append, Nat.lt_irrefl, ↓reduceIte, Nat.sub_self]
-  rfl
+  simp only [BitVec.getLsbD_append, Nat.lt_irrefl, ↓reduceIte, Nat.sub_self]; rfl
 
-private theorem bv_getLsbD_append_one1 {s : Nat} (p : BitVec s) :
+public theorem bv_getLsbD_append_one1 {s : Nat} (p : BitVec s) :
     (1#1 ++ p).getLsbD s = true := by
-  simp only [BitVec.getLsbD_append, Nat.lt_irrefl, ↓reduceIte, Nat.sub_self]
-  rfl
+  simp only [BitVec.getLsbD_append, Nat.lt_irrefl, ↓reduceIte, Nat.sub_self]; rfl
 
-private theorem bv_extract_append_setWidth {w s : Nat} (h : w ≤ s)
+public theorem bv_extract_append_setWidth {w s : Nat} (h : w ≤ s)
     (tag : BitVec 1) (v : BitVec w) :
     (tag ++ v.setWidth s).extractLsb' 0 w = v := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hiLt
-  have h1 : i < s := Nat.lt_of_lt_of_le hiLt h
-  simp [BitVec.getLsbD_append, hiLt, h1]
+  apply BitVec.eq_of_getLsbD_eq; intro i hiLt
+  simp [BitVec.getLsbD_append, hiLt, Nat.lt_of_lt_of_le hiLt h]
 
-private theorem bv_tag_append_extract {s : Nat} (bv : BitVec (1 + s)) :
+public theorem bv_tag_append_extract {s : Nat} (bv : BitVec (1 + s)) :
     (if bv.getLsbD s then 1#1 else 0#1) ++ bv.extractLsb' 0 s = bv := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hiLt
+  apply BitVec.eq_of_getLsbD_eq; intro i hiLt
   simp only [BitVec.getLsbD_append, BitVec.getLsbD_extractLsb', Nat.zero_add]
   by_cases h : i < s
   · simp [h]
-  · have heq : i = s := by omega
-    subst heq
-    cases hb : bv.getLsbD i <;> simp
+  · have : i = s := by omega
+    subst this; cases hb : bv.getLsbD i <;> simp
 
 /-! ### `QType.unpack_pack` and `QType.pack_unpack_of_valid` -/
 

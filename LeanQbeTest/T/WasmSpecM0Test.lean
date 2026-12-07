@@ -9,6 +9,7 @@ import LeanQbe.T.MainFlat
 import LeanQbe.T.Spill
 import LeanQbe.T.Driver
 import LeanQbeTest.T.WasmCertKit
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Wasm.Decode
 meta import LeanQbe.T.Wasm.Normalize
 meta import LeanQbe.T.Wasm.Pipeline
@@ -417,9 +418,9 @@ theorem m0_normGlobData_semScc {m : WModule} {qm : Module}
     ∀ i : Nat, ((WasmSandboxEnv m i).restrict (qm.fns.map Fn.sig)).le (Env.semScc qm Γext) :=
   decodeNormalizeAndLowerWasm_semScc_false rfl h Γext
 
-#print axioms gap6_memFill_atomic_on_oof
-#print axioms m0_coreMem_semScc
-#print axioms m0_normGlobData_state_semScc
-#print axioms m0_normGlobData_semScc
+#assert_std3 gap6_memFill_atomic_on_oof
+#assert_std3 m0_coreMem_semScc
+#assert_std3 m0_normGlobData_state_semScc
+#assert_std3 m0_normGlobData_semScc
 
 end LeanQbeTest.T.WasmSpecM0Test

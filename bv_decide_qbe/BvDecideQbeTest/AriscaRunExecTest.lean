@@ -27,8 +27,10 @@ policies with **ZERO per-goal conclusion axioms**:
 3. `.kernelOnly` (explicit `(policy := .kernelOnly)` & `set_option leanqbe.exec.policy "kernel"`):
    pure kernel `<= std3` (`[propext, Classical.choice, Quot.sound]`, ZERO custom axioms).
 4. `bv_decide_qbe (arisca := some true)` under `.auto`, `.interpOnly`, and `.kernelOnly`.
-5. Fail-closed negative checks: false miter returns counterexample (`0` axioms) and `.nativeOnly`
-   without a registered `@[native_realization]` rejects (`0` axioms).
+5. Fail-closed negative checks: false miter returns counterexample (`0` axioms), `.nativeOnly`
+   uses `shippedAriscaRealX64` (`_native_obs`) when registered on the host and rejects cleanly
+   without a host `@[native_realization]` (`0` axioms), and an unverified native realization
+   passed to `runAttested` ALWAYS rejects cleanly (`0` axioms).
 -/
 
 set_option autoImplicit false
@@ -141,6 +143,14 @@ private def assertHasInterpObs (thmName : Name) : CoreM Unit := do
   assertTrue s!"{thmName}: expected LeanQbeAttest _interp_obs axiom"
     (axs.any fun nm => nm.toString.contains "_interp_obs")
 
+private def assertHasNativeObs (thmName : Name) : CoreM Unit := do
+  assertNoPerGoalConclusionAxioms thmName
+  let axs ← collectAxioms thmName
+  assertTrue s!"{thmName}: expected LeanQbeAttest _native_obs axiom"
+    (axs.any fun nm => nm.toString.contains "_native_obs")
+  assertTrue s!"{thmName}: unexpected _interp_obs when native realization active"
+    (!axs.any fun nm => nm.toString.contains "_interp_obs")
+
 private def assertHasAttestObs (thmName : Name) : CoreM Unit := do
   assertNoPerGoalConclusionAxioms thmName
   let axs ← collectAxioms thmName
@@ -150,12 +160,17 @@ private def assertHasAttestObs (thmName : Name) : CoreM Unit := do
       s.contains "_interp_obs" || s.contains "_native_obs")
 
 private def runAllCore : CoreM Unit := do
-  -- 1. `.auto` theorems: strictly `<= std3 + LeanQbeAttest`, ZERO per-goal conclusion axioms
+  let hasNativeReal ← MetaM.run' hostHasNativeAriscaRealization
+  -- 1. `.auto` theorems: `_native_obs` on hosts with `shippedAriscaRealX64` (x86-64),
+  --    strictly `<= std3 + LeanQbeAttest`, ZERO per-goal conclusion axioms
   for nm in #[
     ``auto_mul_comm_8, ``auto_mul_comm_16, ``auto_mba_add_8, ``auto_mba_mul_8,
     ``auto_uint16_mul_comm, ``bvdq_arisca_auto_mul_comm_16
   ] do
-    assertHasAttestObs nm
+    if hasNativeReal then
+      assertHasNativeObs nm
+    else
+      assertHasAttestObs nm
 
   -- 2. `.interpOnly` theorems: strictly `<= std3 + _interp_obs`, ZERO per-goal axioms
   for nm in #[
@@ -204,19 +219,51 @@ private def runAllCore : CoreM Unit := do
     assertTrue "false miter minted 0 bv_solve axioms" (countBvSolveAxioms (← getEnv) == bvAx0)
     assertTrue "false miter minted 0 attest axioms" (countAttestObsAxioms (← getEnv) == attAx0)
 
-    -- 6. Negative test: `.nativeOnly` without a host `@[native_realization]` rejects (0 axioms)
+    -- 6. `.nativeOnly` check: succeeds with `_native_obs` when a host `@[native_realization]`
+    --    is registered (`shippedAriscaRealX64` on x86-64), else rejects (`0` axioms);
+    --    an invalid realization passed to `runAttested` ALWAYS rejects cleanly (`0` axioms).
     let mNat ← mkFreshExprMVar mulComm2
-    let natRejected ←
+    if hasNativeReal then
+      let attBeforeNat := countAttestObsAxioms (← getEnv)
+      let ffiBeforeNat := (← getAriscaStats).calls
+      let rNat ← ariscaWasmDecideGoal mNat.mvarId! { policy := some .nativeOnly }
+      match rNat with
+      | .ok (some _) => pure ()
+      | _ => throwError "expected .nativeOnly MetaM proof of mulComm2 via shippedAriscaRealX64"
+      assertTrue ".nativeOnly made 0 AriscaFFI calls"
+        ((← getAriscaStats).calls == ffiBeforeNat)
+      assertTrue ".nativeOnly minted 0 bv_solve axioms"
+        (countBvSolveAxioms (← getEnv) == bvAx0)
+      assertTrue ".nativeOnly minted 1 attest observation axiom"
+        (countAttestObsAxioms (← getEnv) == attBeforeNat + 1)
+    else
+      let natRejected ←
+        try
+          let _ ← ariscaWasmDecideGoal mNat.mvarId! { policy := some .nativeOnly }
+          pure false
+        catch _ =>
+          pure true
+      assertTrue ".nativeOnly rejected cleanly without host realization" natRejected
+      assertTrue ".nativeOnly rejection minted 0 bv_solve axioms"
+        (countBvSolveAxioms (← getEnv) == bvAx0)
+      assertTrue ".nativeOnly rejection minted 0 attest axioms"
+        (countAttestObsAxioms (← getEnv) == attAx0)
+
+    let attBeforeInvalid := countAttestObsAxioms (← getEnv)
+    let badProcE := Lean.mkApp2
+      (Lean.mkConst ``BvDecideQbe.AriscaRunExecBridge.shippedAriscaProc)
+      (Lean.mkNatLit LeanQbe.T.Examples.Native.AriscaWasm.tier0WmemCap)
+      (Lean.mkNatLit LeanQbe.T.Examples.Native.AriscaWasm.tier0WorkCap)
+    let invalidRejected ←
       try
-        let _ ← ariscaWasmDecideGoal mNat.mvarId! { policy := some .nativeOnly }
+        let _ ← LeanQbe.Attest.runAttested badProcE
+          (Lean.mkConst ``BvDecideQbe.AriscaRunExecBridge.shippedAriscaProc) #[ByteArray.empty]
         pure false
       catch _ =>
         pure true
-    assertTrue ".nativeOnly rejected cleanly without host realization" natRejected
-    assertTrue ".nativeOnly rejection minted 0 bv_solve axioms"
-      (countBvSolveAxioms (← getEnv) == bvAx0)
-    assertTrue ".nativeOnly rejection minted 0 attest axioms"
-      (countAttestObsAxioms (← getEnv) == attAx0)
+    assertTrue "invalid realization in runAttested rejected" invalidRejected
+    assertTrue "invalid realization minted 0 attest axioms"
+      (countAttestObsAxioms (← getEnv) == attBeforeInvalid)
 
   IO.println "AriscaRunExecTest: ALL PASSED (auto, interpOnly, kernelOnly, negative; 0 per-goal ax)"
 

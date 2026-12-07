@@ -7,9 +7,9 @@ import LeanQbe.T.LeanLCNF.C0Extern
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.PrintQbe
 meta import Lean
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.LeanLCNF.Lower
 meta import LeanQbe.T.LeanLCNF.C0Extern
 meta import LeanQbe.T.LeanLCNF.C0ExternElab

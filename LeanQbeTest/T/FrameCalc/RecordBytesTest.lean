@@ -7,6 +7,8 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Examples.Bitblast.Src.Header
 import LeanQbe.T.Examples.Kissat.Src.Header
 import LeanQbeTest.T.FrameCalc.Budget
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # `c0_record_bytes!` Smoke, Structural Nesting & Scale Tests
@@ -451,46 +453,19 @@ theorem bst_outer_setter_over_let_load (Γ : Env) (X : XPost) (p r : BitVec 64) 
 
 /-! ## 7. Axiom audit (standard axioms only, zero `sorryAx`) -/
 
-#eval Lean.collectAxioms ``PubPair.toBytes_length
-#eval Lean.collectAxioms ``PubPair.fromBytes_toBytes
-#eval Lean.collectAxioms ``PubPair.toBytes_fromBytes
-#eval Lean.collectAxioms ``PubPair.toBytes_inj
-#eval Lean.collectAxioms ``PubPair.of_region
-#eval Lean.collectAxioms ``PubPair.of_region_frame
-#eval Lean.collectAxioms ``pub_pair_of_region_frame
-#eval Lean.collectAxioms ``one_field_inj
-#eval Lean.collectAxioms ``one_field_to_region
-#eval Lean.collectAxioms ``one_field_load_safe
-#eval Lean.collectAxioms ``one_field_store_safe
-#eval Lean.collectAxioms ``one_field_of_region_store_to_region
-#eval Lean.collectAxioms ``bst_node_inj
-#eval Lean.collectAxioms ``bst_node_to_region
-#eval Lean.collectAxioms ``bst_init_safe
-#eval Lean.collectAxioms ``bst_sum_to_region
-#eval Lean.collectAxioms ``outer_inj
-#eval Lean.collectAxioms ``outer_slice_whole_inner
-#eval Lean.collectAxioms ``outer_touch_safe
-#eval Lean.collectAxioms ``l3_slice_a
-#eval Lean.collectAxioms ``l3_slice_a_b
-#eval Lean.collectAxioms ``l3_slice_a_b_x
-#eval Lean.collectAxioms ``l3_set_x_safe
-#eval Lean.collectAxioms ``bvhdr_len
-#eval Lean.collectAxioms ``bvhdr_inj
-#eval Lean.collectAxioms ``bvhdr_to_region
-#eval Lean.collectAxioms ``bvhdr_slice_lits_ptr
-#eval Lean.collectAxioms ``bvhdr_slice_oom
-#eval Lean.collectAxioms ``fullhdr_len
-#eval Lean.collectAxioms ``fullhdr_inj
-#eval Lean.collectAxioms ``fullhdr_to_region
-#eval Lean.collectAxioms ``fullhdr_slice_d
-#eval Lean.collectAxioms ``fullhdr_slice_d_val
-#eval Lean.collectAxioms ``fullhdr_set_d_val_eq
-#eval Lean.collectAxioms ``fullhdr_slice_res_sz
-#eval Lean.collectAxioms ``bst_init_At_safe
-#eval Lean.collectAxioms ``fullhdr_At_slice_d_At
-#eval Lean.collectAxioms ``bst_of_region_frame_At
-#eval Lean.collectAxioms ``fullhdr_proj_arith_frame
-#eval Lean.collectAxioms ``bst_let_hdr_load_preserves_name
-#eval Lean.collectAxioms ``bst_outer_setter_over_let_load
+#assert_std3 PubPair.toBytes_length
+#assert_std3 PubPair.fromBytes_toBytes
+#assert_std3 PubPair.toBytes_fromBytes
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``PubPair.toBytes_inj, ``PubPair.of_region, ``PubPair.of_region_frame,
+  ``pub_pair_of_region_frame, ``one_field_inj, ``one_field_to_region, ``one_field_load_safe,
+  ``one_field_store_safe, ``one_field_of_region_store_to_region, ``bst_node_inj,
+  ``bst_node_to_region, ``bst_init_safe, ``bst_sum_to_region, ``outer_inj,
+  ``outer_slice_whole_inner, ``outer_touch_safe, ``l3_slice_a, ``l3_slice_a_b, ``l3_slice_a_b_x,
+  ``l3_set_x_safe, ``bvhdr_len, ``bvhdr_inj, ``bvhdr_to_region, ``bvhdr_slice_lits_ptr,
+  ``bvhdr_slice_oom, ``fullhdr_len, ``fullhdr_inj, ``fullhdr_to_region, ``fullhdr_slice_d,
+  ``fullhdr_slice_d_val, ``fullhdr_set_d_val_eq, ``fullhdr_slice_res_sz, ``bst_init_At_safe,
+  ``fullhdr_At_slice_d_At, ``bst_of_region_frame_At, ``fullhdr_proj_arith_frame,
+  ``bst_let_hdr_load_preserves_name, ``bst_outer_setter_over_let_load]
 
 end FCRecordBytesTest

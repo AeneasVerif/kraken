@@ -670,24 +670,24 @@ private theorem tryFuseCmp_clean {st : SymState I} {vh : VariantHint} {sig ts : 
             · obtain ⟨⟨_, _, _, _, _, _⟩, hwz', he⟩ := Option.map_eq_some_iff.mp hwz
               simp only [Prod.mk.injEq] at he; rw [← he.1]
               exact tryWidenZextCmp_clean hcl hwz'
-      | _ => simp [tryFuseCmp] at h
-    | _ => simp [tryFuseCmp] at h
-  | _ => simp [tryFuseCmp] at h
+      | _ => cases h
+    | _ => cases h
+  | _ => cases h
 
 private theorem tryLoadSext_clean {st : SymState I} {vh : VariantHint} {sig ts : List Ty}
     {code : OpCode sig ts} {args : Tup (Arg VNat) sig} {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts}
     {c : List I.Directive} {cl : FlagMask}
     {scrOut : List (I.Reg × BitVec 64)} {saOut : Option (ScrAddr I.Reg)}
     (h : tryLoadSext I st vh code args dsts = some (c, cl, scrOut, saOut)) : NoLab I c := by
-  cases code <;> try (simp [tryLoadSext] at h; done)
+  cases code <;> try (cases h; done)
   rcases args with ⟨a, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
   cases a with
-  | imm _ => simp [tryLoadSext] at h
+  | imm _ => cases h
   | var x =>
     cases d0 with
-    | vec _ => simp [tryLoadSext] at h
+    | vec _ => cases h
     | gpr rd =>
-      simp only [tryLoadSext] at h
+      dsimp only [tryLoadSext] at h
       cases hmd : st.memDefs.find? x with
       | none => simp [hmd] at h
       | some p =>
@@ -803,14 +803,14 @@ private theorem trySlotOp_clean {h' : I.Hints} {st : SymState I} {sig ts : List 
               have hce : c0 = c1 := by
                 rw [← hmap.1]; split <;> first | exact cmpMemRes_fst rfl | rfl
               subst hce; exact hcl.cmpMem _ _ _ _ _ _ _ hcm
-      | _ => simp [trySlotOp] at h
-    | _ => simp [trySlotOp] at h
+      | _ => cases h
+    | _ => cases h
   | add ty | sub ty | mul ty | and ty | or ty | xor ty =>
     cases ty with
     | bits _ =>
       rcases args with ⟨a, b, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
       cases d0 with
-      | vec _ => simp [trySlotOp] at h
+      | vec _ => cases h
       | gpr _ =>
         unfold trySlotOp tryAluSlot at h; dsimp only at h
         split at h; · simp at h
@@ -823,8 +823,8 @@ private theorem trySlotOp_clean {h' : I.Hints} {st : SymState I} {sig ts : List 
         · cases b <;> try simp at h2
           obtain ⟨_, _, hk⟩ := Option.bind_eq_some_iff.mp h2
           obtain ⟨_, hk'⟩ := tryArg_some hk; exact hcl.aluMem _ _ _ _ _ _ _ _ hk'
-    | _ => simp [trySlotOp] at h
-  | _ => simp [trySlotOp] at h
+    | _ => cases h
+  | _ => cases h
 
 private theorem tryLeaArith_clean {st : SymState I} {sig : List Ty}
     {args : Tup (Arg VNat) sig} {c : List I.Directive} {cl : FlagMask} {z : Bool}
@@ -870,9 +870,11 @@ private theorem tryLeaArith_clean {st : SymState I} {sig : List Ty}
           obtain ⟨⟨_, _⟩, hlea, heq⟩ := Option.map_eq_some_iff.mp hzext; cases heq
           exact hcl.leaArithZext _ _ _ _ _ _ _ hlea
       · simp only [tryLeaArithZext] at hzext; split at hzext <;> simp_all
-  | [], _, _, htl | [_], _, (.vec _, ()), htl | [_], _, (.flag _, ()), htl
-  | .bool :: [], _, _, htl | .float _ :: [], _, _, htl | .pair _ _ :: [], _, _, htl
-  | _ :: _ :: _, _, _, htl => by simp [tryLeaArith] at htl
+  | [], _, _, htl | .bool :: [], _, _, htl | .float _ :: [], _, _, htl
+  | .pair _ _ :: [], _, _, htl | .bits _ :: [], _, (.vec _, ()), htl => by
+    dsimp only [tryLeaArith] at htl; cases htl
+  | t0 :: _ :: _, _, _, htl => by
+    cases t0 <;> (dsimp only [tryLeaArith] at htl; cases htl)
 
 private theorem tryReuseFlagCmp_clean {st : SymState I} {sig ts : List Ty}
     {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
@@ -880,14 +882,16 @@ private theorem tryReuseFlagCmp_clean {st : SymState I} {sig ts : List Ty}
     {fl : Option FlagFact} {ex : Option I.Cond} {iz : Bool} {scr : List (I.Reg × BitVec 64)}
     {sa : Option (ScrAddr I.Reg)}
     (h : tryReuseFlagCmp I st code args dsts = some (c, cl, fl, ex, iz, scr, sa)) : NoLab I c := by
+  dsimp only [tryReuseFlagCmp] at h
   cases hstf : st.flags with
-  | none => simp [tryReuseFlagCmp, hstf] at h
+  | none => rw [hstf] at h; cases h
   | some ff =>
-    cases ff; cases code <;> try (simp [tryReuseFlagCmp, hstf] at h; done)
+    rw [hstf] at h
+    cases ff; cases code <;> try (cases h; done)
     rename_i co ty mty hm
-    cases ty <;> cases mty <;> try (simp [tryReuseFlagCmp, hstf] at h; done)
+    cases ty <;> cases mty <;> try (cases h; done)
     rcases args with ⟨a, b, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
-    simp only [tryReuseFlagCmp, hstf] at h
+    dsimp only at h
     obtain ⟨⟨_, _, _⟩, _, h⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
     split at h; · simp at h
@@ -1231,22 +1235,22 @@ private theorem tryMoveZextOp?_clean {st : SymState I} {sig ts : List Ty}
   cases code with
   | zext _ _ | ofBool _ =>
     rcases args with ⟨a, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
-    cases a <;> try (simp [tryMoveZextOp?] at h; done)
-    cases d0 <;> try (simp [tryMoveZextOp?] at h; done)
+    cases a <;> try (cases h; done)
+    cases d0 <;> try (cases h; done)
     dsimp only [tryMoveZextOp?] at h; split at h <;> try (simp at h; done)
     obtain ⟨_, -, he'⟩ := Option.map_eq_some_iff.mp h
     simp only [Prod.mk.injEq] at he'; rcases he' with ⟨rfl, -⟩
     exact hcl.mov _ _
   | copy t =>
-    cases t <;> try (simp [tryMoveZextOp?] at h; done)
+    cases t <;> try (cases h; done)
     rcases args with ⟨a, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
-    cases a <;> try (simp [tryMoveZextOp?] at h; done)
-    cases d0 <;> try (simp [tryMoveZextOp?] at h; done)
+    cases a <;> try (cases h; done)
+    cases d0 <;> try (cases h; done)
     dsimp only [tryMoveZextOp?] at h; split at h <;> try (simp at h; done)
     obtain ⟨_, -, he'⟩ := Option.map_eq_some_iff.mp h
     simp only [Prod.mk.injEq] at he'; rcases he' with ⟨rfl, -⟩
     exact hcl.mov _ _
-  | _ => simp [tryMoveZextOp?] at h
+  | _ => cases h
 
 private theorem tryAluMemSide_clean {st : SymState I} {w : Nat}
     {code : OpCode [.bits w, .bits w] [.bits w]} {a b : Arg VNat (.bits w)} {rd : I.Reg}
@@ -1282,11 +1286,11 @@ private theorem tryAluMemVar_clean {st : SymState I} {sig ts : List Ty}
     {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
     {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts} {c : List I.Directive} {cl : FlagMask} {z32 : Bool}
     (h : tryAluMemVar I st code args dsts = some (c, cl, z32)) : NoLab I c := by
-  cases code <;> try (simp [tryAluMemVar] at h; done)
+  cases code <;> try (cases h; done)
   all_goals
-    rename_i t; cases t <;> try (simp [tryAluMemVar] at h; done)
+    rename_i t; cases t <;> try (cases h; done)
     rcases args with ⟨a, b, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
-    cases d0 <;> try (simp [tryAluMemVar] at h; done)
+    cases d0 <;> try (cases h; done)
     exact tryAluMemSide_clean hcl h
 
 private theorem lowerOpBody_clean {h : I.Hints} {nv ip : Nat} {st st' : SymState I} {ts : List Ty}
@@ -1431,9 +1435,9 @@ private theorem tryRmwHalf_clean {st : SymState I} {vh : VariantHint} {n x : Nat
 private theorem tryRmwStore_clean {st : SymState I} {vh : VariantHint} {t : Ty}
     {v : Arg VNat t} {a : Arg VNat i64} {c : List I.Directive} {clob : FlagMask}
     (h : tryRmwStore I st vh t v a = some (c, clob)) : NoLab I c := by
-  cases t <;> cases v <;> try (simp [tryRmwStore] at h; done)
+  cases t <;> cases v <;> try (cases h; done)
   rename_i n y
-  simp only [tryRmwStore] at h
+  dsimp only [tryRmwStore] at h
   split at h; · simp at h
   cases hd : st.defs.find? y with
   | none => simp [hd] at h

@@ -19,11 +19,11 @@ public import LeanQbe.T.Examples.Cec.NvTier2.FullNvTier2
 1. `cec_moduleOk` & `cecCoreModule_wf`: The `39`-function CEC v2 C0 core module (`cecCoreModule`,
    `12` typed externs into Bitblast Core + Kissat/Kitten, `0` LRAT externs, `0` exits) satisfies
    `ModuleOk cecEnv cecCoreModule` and structural `Fn.Wf` for every function (`0` waivers).
-2. `cec_linked_moduleOk` & `cec_planLinked_moduleOk`: Composing Kissat (`454` fns, un-inlined or
+2. `cec_linked_moduleOk` & `cec_planLinked_moduleOk`: Composing Kissat (`418` fns, un-inlined or
    `inlinePlan fullPlan`), Bitblast Core (`63` fns, with exact `bv_hash_pair` discharge), and CEC
-   Core (`39` fns) produces a closed `556`-function, `0`-extern, `0`-exit module satisfying
+   Core (`39` fns) produces a closed `520`-function, `0`-extern, `0`-exit module satisfying
    `ModuleOk cecLinkedEnv cecLinkedMod` and `ModuleOk cecPlanLinkedEnv cecPlanLinkedMod`.
-3. `cec_check_bytes_linked_sound`: Executing `cec_check_bytes` in the closed `556`-function module
+3. `cec_check_bytes_linked_sound`: Executing `cec_check_bytes` in the closed `520`-function module
    (`Env.ofModule cecLinkedMod cecLinkedEnv`, `XPost := False`) on any disjoint three-buffer layout
    `(probBs, hintsBs, workBs)` returns `res ∈ {0#64, 10#64, 20#64}`, witnesses
    `∃ p, parseCecProb probBs = some p ∧ MiterEquiv p.toMiter` whenever `res = 20#64`, witnesses
@@ -117,8 +117,8 @@ theorem cecCoreModule_def :
     cecCoreModule = { fns := cecCoreFns, externs := cecCoreExterns, exits := [] } :=
   rfl
 
-/-- Closed linked CEC v2 module shape: `454` Kissat + `63` Bitblast Core + `39` CEC Core
-(`556` C0 functions total), `0` externs, `0` exits. -/
+/-- Closed linked CEC v2 module shape: `418` Kissat + `63` Bitblast Core + `39` CEC Core
+(`520` C0 functions total), `0` externs, `0` exits. -/
 theorem cecLinkedMod_def :
     cecLinkedMod =
       { fns := (kissatModule.fns ++ bbCoreFns) ++ cecCoreFns
@@ -137,7 +137,7 @@ theorem cec_moduleOk : ModuleOk cecEnv cecCoreModule :=
 theorem cecCoreModule_wf : ∀ f ∈ cecCoreModule.fns, f.Wf :=
   cecCoreFns_wf
 
-/-- Closed `556`-function linked CEC v2 + Bitblast Core + Kissat module satisfies
+/-- Closed `520`-function linked CEC v2 + Bitblast Core + Kissat module satisfies
 `ModuleOk cecLinkedEnv cecLinkedMod` (`0` externs, `0` exits; see `cecLinkedMod_def`). -/
 theorem cec_linked_moduleOk : ModuleOk cecLinkedEnv cecLinkedMod :=
   cecLinked_uninl_moduleOk
@@ -147,7 +147,7 @@ satisfies `ModuleOk cecPlanLinkedEnv cecPlanLinkedMod` (`0` externs, `0` exits).
 theorem cec_planLinked_moduleOk : ModuleOk cecPlanLinkedEnv cecPlanLinkedMod :=
   LeanQbe.T.Examples.Cec.KissatLink.cecPlanLinked_moduleOk
 
-/-- Closed `556`-function IR execution soundness and frame preservation for `cec_check_bytes`
+/-- Closed `520`-function IR execution soundness and frame preservation for `cec_check_bytes`
 under `Env.ofModule cecLinkedMod cecLinkedEnv` (`XPost := False`, `0` externs, `0` exits):
 `ret = 20#64 → MiterEquiv`, `ret = 10#64 → MiterNonEquiv`, for arbitrary untrusted `hintsBs`. -/
 theorem cec_check_bytes_linked_sound
@@ -184,7 +184,7 @@ theorem cec_nv_parse_nonequiv :
   LeanQbe.T.Examples.Cec.Proofs.FullNv.cec_nv_parse_nonequiv
 
 /-- `NV-1` (accept, `ret = 20#64`): any postcondition `Q` valid for `cec_check_bytes` in the
-closed `519`-function `cecLinkedMod` on the concrete `668`-byte `Mem 64` slab `nvMem` must hold
+closed `520`-function `cecLinkedMod` on the concrete `668`-byte `Mem 64` slab `nvMem` must hold
 at `(20#64, m')` (rules out vacuous `0`/`10`/UB returns). -/
 theorem cec_check_bytes_accept_nv :
     ∀ (Q : Post [i64]),
@@ -196,7 +196,7 @@ theorem cec_check_bytes_accept_nv :
   LeanQbe.T.Examples.Cec.Proofs.FullNv.cec_check_bytes_accept_nv
 
 /-- `NV-1` (counterexample, `ret = 10#64`): any postcondition `Q` valid for `cec_check_bytes` in
-the closed `519`-function `cecLinkedMod` on the concrete `692`-byte `Mem 64` slab `nvCexMem`
+the closed `520`-function `cecLinkedMod` on the concrete `692`-byte `Mem 64` slab `nvCexMem`
 (`nvBadProbBs` + `nvCexHintsBs`) must hold at `(10#64, m')`. -/
 theorem cec_check_bytes_cex_nv :
     ∀ (Q : Post [i64]),
@@ -233,11 +233,11 @@ theorem cec_check_bytes_tier2_kissat_nv :
   LeanQbe.T.Examples.Cec.NvTier2.cecTier2_check_bytes_nv cecLinked_uninl_moduleOk
 
 /-- Negative fallback check: after Tier-1 Kitten times out on `xor6` at `tick_lim = 1`
-(`shard1Memo`), removing `cec_cone_refute_kissat` (fn `535`) from `cecTier2UTbl` causes
+(`shard1Memo`), removing `cec_cone_refute_kissat` (fn `499`) from `cecTier2UTbl` causes
 `cec_cone_refute` to fail (`= none`). -/
 theorem cec_tier2_without_kissat_fails :
-    interpUMemo 4 (utblErase 4 cecTier2UTbl 535) [shard1Memo] 944 []
-      (pushListRev shard29Args []) uf_536 shard29In = none :=
+    interpUMemo 4 (utblErase 4 cecTier2UTbl 499) [shard1Memo] 944 []
+      (pushListRev shard29Args []) uf_500 shard29In = none :=
   LeanQbe.T.Examples.Cec.NvTier2.cecTier2_without_kissat_fails
 
 end

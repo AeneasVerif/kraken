@@ -245,10 +245,7 @@ mutual
         loadHare m t a = some v → loadHare M t a = some v
     | .int _, _, _, h => LeanQbe.T.loadVal_frame hM h
     | .bool, _, _, h => LeanQbe.T.loadVal_frame hM h
-    | .rune, a, v, h => by
-        simp only [loadHare, Option.bind_eq_some_iff] at h ⊢
-        obtain ⟨bits, hl, hv⟩ := h
-        exact ⟨bits, LeanQbe.T.loadVal_frame hM hl, hv⟩
+    | .rune, _, _, h => LeanQbe.T.loadVal_frame hM h
     | .void, _, _, h => h
     | .done, _, _, h => h
     | .never, _, _, h => by cases h
@@ -329,7 +326,7 @@ mutual
         storeOkHare m t a v → (Eq (storeMemHare m t a v) ⋆ F) (storeMemHare M t a v)
     | .int _, _, _, hM, _, v, hok => LeanQbe.T.storeMem_frame hM hok v
     | .bool, _, _, hM, _, v, hok => LeanQbe.T.storeMem_frame hM hok v
-    | .rune, _, _, hM, _, v, hok => LeanQbe.T.storeMem_frame hM hok v.bits
+    | .rune, _, _, hM, _, v, hok => LeanQbe.T.storeMem_frame hM hok v
     | .void, _, _, hM, _, _, _ => hM
     | .done, _, _, hM, _, _, _ => hM
     | .never, _, _, _, _, v, _ => nomatch v
@@ -415,6 +412,30 @@ theorem unwind_frame {F : Mem 64 → Prop} :
   | _ + 1, _ :: _, _ :: _, .cons hd hds, _, _, hK, _, _, hw, hm =>
       hd _ _ (fun _ _ hw' hm' => unwind_frame hds hK hw' hm') _ _ hw hm
 
+theorem unwindIfNever_mono (r : HareTy) {ds₁ ds₂ : List DeferWp}
+    (hds : DeferRel DeferMono ds₁ ds₂)
+    {K₁ K₂ : Mem 64 → Prop} (hK : ∀ m, K₁ m → K₂ m)
+    {m : Mem 64} (hw : unwindIfNever r ds₁ K₁ m) :
+    unwindIfNever r ds₂ K₂ m := by
+  cases r with
+  | never =>
+      dsimp only [unwindIfNever] at hw ⊢
+      rw [← hds.length_eq]
+      exact unwind_mono hds hK hw
+  | _ => exact hK m hw
+
+theorem unwindIfNever_frame {F : Mem 64 → Prop} (r : HareTy) {ds₁ ds₂ : List DeferWp}
+    (hds : DeferRel (DeferFrame F) ds₁ ds₂)
+    {K₁ K₂ : Mem 64 → Prop} (hK : ∀ m M, K₁ m → (Eq m ⋆ F) M → K₂ M)
+    {m M : Mem 64} (hw : unwindIfNever r ds₁ K₁ m) (hm : (Eq m ⋆ F) M) :
+    unwindIfNever r ds₂ K₂ M := by
+  cases r with
+  | never =>
+      dsimp only [unwindIfNever] at hw ⊢
+      rw [← hds.length_eq]
+      exact unwind_frame hds hK hw hm
+  | _ => exact hK m M hw hm
+
 /-! ## 4. Monotonicity of `Expr.Wp` (`Expr.Sim.wp_mono`, `Expr.Wp.mono`, `Func.wp_mono`) -/
 
 mutual
@@ -476,14 +497,13 @@ mutual
               exact hA .indexOob m₂ h2) hR hA h1) hR hA hw
     | _, _, _, _, .sliceStore hs hi hv, _, _, _, _, _, _, _, _, hds, hQ, hR, hA, _, hw =>
         hs.wp_mono hds (fun s _ h1 =>
-          hi.wp_mono hds (fun idx _ h2 =>
-            hv.wp_mono hds (fun v m₃ h3 => by
-              by_cases hlt : idx.toNat < s.len.toNat
-              · simp only [hlt, ↓reduceIte] at h3 ⊢
-                obtain ⟨p, hp, hok, hq⟩ := h3
-                exact ⟨p, hp, hok, hQ () _ hq⟩
-              · simp only [hlt, ↓reduceIte] at h3 ⊢
-                exact hA .indexOob m₃ h3) hR hA h2) hR hA h1) hR hA hw
+          hi.wp_mono hds (fun idx m₂ h2 => by
+            by_cases hlt : idx.toNat < s.len.toNat
+            · simp only [hlt, ↓reduceIte] at h2 ⊢
+              exact hv.wp_mono hds (fun _ _ ⟨p, hp, hok, hq⟩ =>
+                ⟨p, hp, hok, hQ () _ hq⟩) hR hA h2
+            · simp only [hlt, ↓reduceIte] at h2 ⊢
+              exact hA .indexOob m₂ h2) hR hA h1) hR hA hw
     | _, _, _, _, .subslice hs hlo hhi, _, _, _, _, _, _, _, _, hds, hQ, hR, hA, _, hw =>
         hs.wp_mono hds (fun s _ h1 =>
           hlo.wp_mono hds (fun lo _ h2 =>
@@ -537,19 +557,22 @@ mutual
     | _, _, _, _, .abort r, _, _, _, _, _, _, _, _, _, _, _, hA, _, hw => hA r _ hw
     | _, _, _, _, .absurd he, _, _, _, _, _, _, _, _, hds, _, hR, hA, _, hw =>
         he.wp_mono hds (fun v _ => nomatch v) hR hA hw
-    | _, _, _, _, .defer_ hc hb, _, _, _, _, _, _, _, _, hds, hQ, hR, hA, _, hw =>
+    | _, _, _, _, .defer_ (c₁ := c₁) (c₂ := c₂) hc hb, _, _, Q₁, Q₂, _, _, A₁, A₂,
+        hds, hQ, hR, hA, _, hw =>
         let hdm : DeferMono
-            (fun K m' => Expr.Wp [] (fun _ => K) (fun _ => K) _ _ m')
-            (fun K m' => Expr.Wp [] (fun _ => K) (fun _ => K) _ _ m') :=
+            (fun K m' => Expr.Wp [] (fun _ m'' => K m'') neverPost A₁ c₁ m')
+            (fun K m' => Expr.Wp [] (fun _ m'' => K m'') neverPost A₂ c₂ m') :=
           fun _ _ hK _ hw' =>
-            hc.wp_mono .nil (fun _ _ h => hK _ h) (fun _ _ h => hK _ h) hA hw'
+            hc.wp_mono .nil (fun _ _ h => hK _ h) (fun v => nomatch v) hA hw'
         hb.wp_mono (.cons hdm hds)
-          (fun v _ hd => hdm _ _ (fun _ h => hQ v _ h) _ hd) hR hA hw
-    | _, _, _, _, .call hf hes, _, _, _, _, _, _, _, _, hds, hQ, hR, hA, _, hw =>
-        hes.wp_mono hds (fun _ _ ⟨P, E, hcall, hP, hE⟩ =>
-          ⟨P, E, hf _ _ P E hcall,
-            fun v m'' hp => hQ v m'' (hP v m'' hp),
-            fun a m'' he => hA a m'' (hE a m'' he)⟩) hR hA hw
+          (fun v _ hd => hdm (fun m'' => Q₁ v m'') (fun m'' => Q₂ v m'')
+            (fun _ h => hQ v _ h) _ hd) hR hA hw
+    | _, r, _, _, .call hf hes, _, _, _, _, _, _, _, _, hds, hQ, hR, hA, _, hw =>
+        hes.wp_mono hds (fun _ _ h =>
+          unwindIfNever_mono r hds (fun _ ⟨P, E, hcall, hP, hE⟩ =>
+            ⟨P, E, hf _ _ P E hcall,
+              fun v m'' hp => hQ v m'' (hP v m'' hp),
+              fun a m'' he => hA a m'' (hE a m'' he)⟩) h) hR hA hw
 
   theorem ExprList.Sim.wp_mono : {retTy : HareTy} → {ts : List HareTy} →
       {es₁ es₂ : ExprList Val Label FnSpec retTy ts} →
@@ -710,15 +733,14 @@ mutual
     | _, _, _, _, .sliceStore (t := t) hs hi hv, _, _, _, _, _, _, _, _, hds, hQ, hR, hA,
         _, _, hw, hm =>
         hs.wp_frame hds (fun (s : SliceVal) _ _ h1 hm₁ =>
-          hi.wp_frame hds (fun (idx : BitVec 64) _ _ h2 hm₂ =>
-            hv.wp_frame hds (fun v m₃ M₃ h3 hm₃ => by
-              by_cases hlt : idx.toNat < s.len.toNat
-              · simp only [hlt, ↓reduceIte] at h3 ⊢
-                obtain ⟨p, hp, hok, hq⟩ := h3
-                exact ⟨p, hp, storeOkHare_frame hm₃ hok,
-                  hQ () _ _ hq (storeMemHare_frame t hm₃ _ v hok)⟩
-              · simp only [hlt, ↓reduceIte] at h3 ⊢
-                exact hA .indexOob m₃ M₃ h3 hm₃) hR hA h2 hm₂) hR hA h1 hm₁) hR hA hw hm
+          hi.wp_frame hds (fun (idx : BitVec 64) m₂ M₂ h2 hm₂ => by
+            by_cases hlt : idx.toNat < s.len.toNat
+            · simp only [hlt, ↓reduceIte] at h2 ⊢
+              exact hv.wp_frame hds (fun v _ _ ⟨p, hp, hok, hq⟩ hm₃ =>
+                ⟨p, hp, storeOkHare_frame hm₃ hok,
+                  hQ () _ _ hq (storeMemHare_frame t hm₃ _ v hok)⟩) hR hA h2 hm₂
+            · simp only [hlt, ↓reduceIte] at h2 ⊢
+              exact hA .indexOob m₂ M₂ h2 hm₂) hR hA h1 hm₁) hR hA hw hm
     | _, .slice _, _, _, .subslice hs hlo hhi, _, _, _, _, _, _, _, _, hds, hQ, hR, hA,
         _, _, hw, hm =>
         hs.wp_frame hds (fun (s : SliceVal) _ _ h1 hm₁ =>
@@ -784,26 +806,29 @@ mutual
         hA r _ _ hw hm
     | _, _, _, _, .absurd he, _, _, _, _, _, _, _, _, hds, _, hR, hA, _, _, hw, hm =>
         he.wp_frame hds (fun v _ _ => nomatch v) hR hA hw hm
-    | _, _, _, _, .defer_ hc hb, _, _, _, _, _, _, _, _, hds, hQ, hR, hA, _, _, hw, hm =>
+    | _, _, _, _, .defer_ (c₁ := c₁) (c₂ := c₂) hc hb, _, _, Q₁, Q₂, _, _, A₁, A₂,
+        hds, hQ, hR, hA, _, _, hw, hm =>
         let hdf : DeferFrame F
-            (fun K m' => Expr.Wp [] (fun _ => K) (fun _ => K) _ _ m')
-            (fun K M' => Expr.Wp [] (fun _ => K) (fun _ => K) _ _ M') :=
+            (fun K m' => Expr.Wp [] (fun _ m'' => K m'') neverPost A₁ c₁ m')
+            (fun K M' => Expr.Wp [] (fun _ M'' => K M'') neverPost A₂ c₂ M') :=
           fun _ _ hK _ _ hw' hm' =>
             hc.wp_frame .nil (fun _ _ _ h hm'' => hK _ _ h hm'')
-              (fun _ _ _ h hm'' => hK _ _ h hm'') hA hw' hm'
+              (fun v => nomatch v) hA hw' hm'
         hb.wp_frame (.cons hdf hds)
-          (fun v _ _ hd hm' => hdf _ _ (fun _ _ h hm'' => hQ v _ _ h hm'') _ _ hd hm')
+          (fun v _ _ hd hm' => hdf (fun m'' => Q₁ v m'') (fun M'' => Q₂ v M'')
+            (fun _ _ h hm'' => hQ v _ _ h hm'') _ _ hd hm')
           hR hA hw hm
-    | _, _, _, _, .call hf hes, _, _, _, _, _, _, _, _, hds, hQ, hR, hA, _, _, hw, hm =>
-        hes.wp_frame hds (fun _ _ _ ⟨P, E, hcall, hP, hE⟩ hm' =>
-          ⟨fun v M'' => (P v ⋆ F) M'', fun a M'' => (E a ⋆ F) M'',
-            hf _ _ _ P E hcall hm',
-            fun v M'' hpf =>
-              let ⟨m'', hp, hmf⟩ := sep_eq_of_sep hpf
-              hQ v m'' M'' (hP v m'' hp) hmf,
-            fun a M'' hef =>
-              let ⟨m'', he, hmf⟩ := sep_eq_of_sep hef
-              hA a m'' M'' (hE a m'' he) hmf⟩) hR hA hw hm
+    | _, r, _, _, .call hf hes, _, _, _, _, _, _, _, _, hds, hQ, hR, hA, _, _, hw, hm =>
+        hes.wp_frame hds (fun _ _ _ h hm' =>
+          unwindIfNever_frame r hds (fun _ _ ⟨P, E, hcall, hP, hE⟩ hm₁ =>
+            ⟨fun v M'' => (P v ⋆ F) M'', fun a M'' => (E a ⋆ F) M'',
+              hf _ _ _ P E hcall hm₁,
+              fun v M'' hpf =>
+                let ⟨m'', hp, hmf⟩ := sep_eq_of_sep hpf
+                hQ v m'' M'' (hP v m'' hp) hmf,
+              fun a M'' hef =>
+                let ⟨m'', he, hmf⟩ := sep_eq_of_sep hef
+                hA a m'' M'' (hE a m'' he) hmf⟩) h hm') hR hA hw hm
 
   theorem ExprList.Sim.wp_frame {F : Mem 64 → Prop} : {retTy : HareTy} → {ts : List HareTy} →
       {es₁ es₂ : ExprList Val Label FnSpec retTy ts} →
@@ -1072,7 +1097,7 @@ private theorem wp_tryPropArms {retTy : HareTy} {fullOkTs : List HareTy} {ds : L
   | _, _, lift, .err _ _ rest, .inr r, m =>
       wp_tryPropArms lift rest r m
 
-/-- Exact 1-step WP characterization of Hare `?` error propagation (§6.7.32):
+/-- Exact 1-step WP characterization of Hare `?` error propagation (§6.7.31.1–3):
 propagates errors by unwinding `ds` and calling `R`, or yields the unwrapped non-error value. -/
 theorem wp_tryProp {retTy : HareTy} {ts okTs : List HareTy} {ds : List DeferWp}
     {Q : Post (HareTy.unwrapTy okTs)} {R : Post retTy} {A : AbortPost}
@@ -1123,7 +1148,7 @@ private theorem wp_tryAssertArms {retTy : HareTy} {fullOkTs : List HareTy} {ds :
   | _, _, lift, .err _ rest, .inr r, m =>
       wp_tryAssertArms lift rest r m
 
-/-- Exact 1-step WP characterization of Hare `!` error assertion (§6.7.33):
+/-- Exact 1-step WP characterization of Hare `!` error assertion (§6.7.31.4):
 aborts immediately with `.errorAssertFail` (skipping `ds`!) on error, or yields the remainder. -/
 theorem wp_tryAssert {retTy : HareTy} {ts okTs : List HareTy} {ds : List DeferWp}
     {Q : Post (HareTy.unwrapTy okTs)} {R : Post retTy} {A : AbortPost}
@@ -1175,6 +1200,15 @@ theorem store_cell64 {a v0 : BitVec 64} (v : BitVec 64) {R : Mem 64 → Prop} {m
     (hm : (cell64 a v0 ⋆ R) m) :
     storeOkHare m .u64 a v ∧ (cell64 a v ⋆ R) (storeMemHare m .u64 a v) :=
   LeanQbe.T.store_cell64 v hm
+
+theorem loadHare_cell_rune {a : BitVec 64} {v : BitVec 32} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (cell (t := i32) a v ⋆ R) m) : loadHare m .rune a = some v :=
+  loadHare_cell_int (it := .u32) hm
+
+theorem store_cell_rune {a : BitVec 64} {v0 : BitVec 32} (v : BitVec 32)
+    {R : Mem 64 → Prop} {m : Mem 64} (hm : (cell (t := i32) a v0 ⋆ R) m) :
+    storeOkHare m .rune a v ∧ (cell (t := i32) a v ⋆ R) (storeMemHare m .rune a v) :=
+  store_cell_int (it := .u32) v hm
 
 theorem loadHare_array64 {base : BitVec 64} {xs : List (BitVec 64)} {i : Nat}
     {R : Mem 64 → Prop} {m : Mem 64} (hi : i < xs.length)

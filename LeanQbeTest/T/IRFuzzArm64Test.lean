@@ -12,7 +12,7 @@ meta import LeanQbeTest.T.IRFuzzDiffTest
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.FlatInterp
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.DebugAsm
 
 /-!
@@ -34,8 +34,8 @@ open LeanQbeTest.T.IRFuzz.DiffTest
 
 def checkArm64One (seed : Nat) (checkCfi : Bool := false) : Except String Unit := do
   let f := genCoreTFlatFn seed
-  let (d0, fn0, h0) ← compileFlatFnO0 armTarget.toIsa armLegalTarget f
-  let (d2, fn2, h2) ← compileFlatFnO2 armTarget.toIsa armLegalTarget f
+  let (d0, fn0, h0) ← compileFlatFnO0 armIsa armLegalTarget f
+  let (d2, fn2, h2) ← compileFlatFnO2 armIsa armLegalTarget f
   if checkCfi then
     let aa0 ← emitArm64DebugAsmChecked [fn0.toFn] d0 (some [h0])
     let aa0n ← emitArm64DebugAsmChecked [fn0.toFn] d0 none
@@ -50,7 +50,7 @@ def checkArm64Batch (start count : Nat) (cfiStride : Nat := 8) : Bool :=
 
 def checkArm64O0RawBatch (start count : Nat) : Bool :=
   (List.range count).all fun i =>
-    (compileFlatFnO0Raw armTarget.toIsa armLegalTarget (genCoreTFlatFn (start + i))).isOk
+    (compileFlatFnO0Raw armIsa armLegalTarget (genCoreTFlatFn (start + i))).isOk
 
 def renderU64Hex (v : BitVec 64) : String :=
   "0x" ++ String.ofList (Nat.toDigits 16 v.toNat) ++ "ULL"
@@ -62,9 +62,9 @@ def renderNativeArm64Harness (seeds : List Nat) : IO (String × String) := do
   for s in seeds do
     let f0 := { genCoreTFlatFn s with name := s!"fuzz_{s}_o0" }
     let f2 := { genCoreTFlatFn s with name := s!"fuzz_{s}_o2" }
-    let (d0, fn0, h0) ← match compileFlatFnO0 armTarget.toIsa armLegalTarget f0 with
+    let (d0, fn0, h0) ← match compileFlatFnO0 armIsa armLegalTarget f0 with
       | .ok r => pure r | .error e => throw <| IO.userError e
-    let (d2, fn2, h2) ← match compileFlatFnO2 armTarget.toIsa armLegalTarget f2 with
+    let (d2, fn2, h2) ← match compileFlatFnO2 armIsa armLegalTarget f2 with
       | .ok r => pure r | .error e => throw <| IO.userError e
     let a0 ← match emitArm64DebugAsmChecked [fn0.toFn] d0 (some [h0]) with
       | .ok txt => pure txt | .error e => throw <| IO.userError e

@@ -10,10 +10,10 @@ import LeanQbe.T.Arm64.Targ
 import LeanQbe.T.Examples.Crypto.AesBitsliced.Cert
 import LeanQbe.T.Native.ExecConfig
 import LeanQbe.T.Native.Std3Guard
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.MainCertSegElab
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Examples.Crypto.AesBitsliced.Cert
 meta import LeanQbe.T.Native.ExecConfig

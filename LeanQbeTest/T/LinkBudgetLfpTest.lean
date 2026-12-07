@@ -3,6 +3,9 @@ module
 import LeanQbe.T.LinkBudgetLfp
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.AbiLemmas
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
+meta import LeanQbe.T.CopyWiden
 
 /-!
 # Tests for `LeanQbe.T.LinkBudgetLfp`
@@ -408,24 +411,24 @@ theorem mach_bridge_ok (T : Target) (h : T.mach.Host) (nX : Nat)
 
 /-! ## 7. Single-Line Axiom Audit (`[propext, Classical.choice, Quot.sound]`) -/
 
-#print axioms LeanQbe.T.BudgetEnv.lfp_le
-#print axioms LeanQbe.T.BudgetEnv.lfp_fix
-#print axioms LeanQbe.T.BudgetEnv.lfp_wf
-#print axioms LeanQbe.T.BudgetEnv.lfp_budget_mono
-#print axioms LeanQbe.T.BudgetEnv.lfp_le_of_prefix_below
-#print axioms LeanQbe.T.BudgetEnv.lfp_wf_mkSccOp
-#print axioms LeanQbe.T.lfp_eq_wfRec_of_noTail
-#print axioms LeanQbe.T.moduleOk_embeds_into_budget_semScc
-#print axioms LeanQbe.T.semScc_le_mach_single_shot
-#print axioms LeanQbe.T.budget_semScc_to_target_fnSpec
-#print axioms lfp_laws_ok
-#print axioms ex_cycle_ok
-#print axioms ex_cycle_gap
-#print axioms ex_cycle_tight
-#print axioms minEntry_ok
-#print axioms ex_cycle_wf
-#print axioms zeroLeaf_wf_ok
-#print axioms legacy_embed_ok
-#print axioms mach_bridge_ok
+#assert_std3 LeanQbe.T.BudgetEnv.lfp_le
+#assert_std3 LeanQbe.T.BudgetEnv.lfp_fix
+#assert_std3 LeanQbe.T.BudgetEnv.lfp_wf
+#assert_std3 LeanQbe.T.BudgetEnv.lfp_budget_mono
+#assert_std3 LeanQbe.T.BudgetEnv.lfp_le_of_prefix_below
+#assert_std3 LeanQbe.T.BudgetEnv.lfp_wf_mkSccOp
+#assert_std3 LeanQbe.T.lfp_eq_wfRec_of_noTail
+#assert_std3 LeanQbe.T.moduleOk_embeds_into_budget_semScc
+#assert_std3 LeanQbe.T.semScc_le_mach_single_shot
+#assert_std3 LeanQbe.T.budget_semScc_to_target_fnSpec
+#assert_std3 lfp_laws_ok
+#assert_std3 ex_cycle_ok
+#assert_std3 ex_cycle_gap
+#assert_std3 ex_cycle_tight
+#assert_std3 minEntry_ok
+#assert_std3 ex_cycle_wf
+#assert_std3 zeroLeaf_wf_ok
+#assert_std3 legacy_embed_ok
+#assert_std3 mach_bridge_ok
 
 end LeanQbeTest.T.LinkBudgetLfpTest

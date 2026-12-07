@@ -12,12 +12,14 @@ import LeanQbe.T.Examples.Native.Collatz
 import LeanQbe.T.Logic.FrameCalc.HeadCore
 meta import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Notation
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.FastInterp.Entry
 meta import LeanQbe.T.FastInterp.IrPrepass
 meta import LeanQbe.T.FastInterp.IrPrepassLemmas
 meta import LeanQbe.T.Examples.FastInterp.Kit
 meta import LeanQbe.T.Examples.Native.Collatz
 meta import LeanQbe.T.Notation
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # FastInterp IR Pre-Pass Core Unit & Differential Tests (`IrPrepass.Core`)
@@ -478,5 +480,15 @@ private theorem prefetchDeadAddr_spec6At :
     (FastInterp.fiZerosBA n).size == n &&
     (initMemRawFast b1 b2 n == initMemRaw b1 b2 n) &&
     (initMemRawFast b1 b2 n).size == b1.size + b2.size + n
+
+
+#assert_std3 collatzFi_wf
+#assert_std3 collatzFi_callsOk
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``collatzFi_wp, ``collatzFiMod_ok, ``collatzFi_spec6At, ``scale4_wf, ``scaleEntry_wf,
+  ``scaleMod_acyclic, ``scaleMod_ok, ``scaleEntry_mem, ``scaleEntry_spec6At, ``divConst_wf,
+  ``divConstMod_acyclic, ``divConstMod_ok, ``divConst_mem, ``divConst_spec6At,
+  ``prefetchDeadAddr_wf, ``prefetchDeadAddrMod_acyclic, ``prefetchDeadAddrMod_ok,
+  ``prefetchDeadAddr_mem, ``prefetchDeadAddr_spec6At]
 
 end LeanQbeTest.T.FastInterp.IrPrepass.Core

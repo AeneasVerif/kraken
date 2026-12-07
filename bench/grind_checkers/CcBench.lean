@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.GrindCheckers.CC.Proc
-public import LeanQbe.T.FastInterp.AttestBridge
 public import LeanQbeAttest
 import Common.MetaBench
 import Common.ExecJit
@@ -14,7 +13,6 @@ meta import Lean
 meta import LeanQbeNative
 meta import LeanQbeAttest
 meta import LeanQbe.T.Examples.GrindCheckers.CC.Proc
-meta import LeanQbe.T.FastInterp.AttestBridge
 meta import Common.MetaBench
 meta import Common.ExecJit
 meta import Common.BenchCases
@@ -24,14 +22,14 @@ meta import Common.BenchCases
 
 Benchmarks `GrindCheckers.CC` (`cc_solve_bytes`, empty `certBA`) across `EufChain_n`,
 `BinLadder_n`, and `Diamond_k` using `Common.MetaBench`, `Common.ExecJit` (zero redundant
-`linked_seg_cert!` or `Amd64.Targ`), and `LeanQbe.Attest.runExec` with `pack64InterpHook`.
+`linked_seg_cert!` or `Amd64.Targ`), and `LeanQbe.Attest.runExec`.
 -/
 
 set_option autoImplicit false
 
 namespace CcBench
 
-open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Exec LeanQbe.T.FastInterp
+open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Exec
 open LeanQbe.T.Examples.GrindCheckers.CC
 
 meta section
@@ -330,10 +328,6 @@ private def runBenchBatch (cases : Array (String × BenchKind × Nat))
   let fiBin? ← IO.getEnv "CC_FI_BENCH_BIN"
   let cBin? ← IO.getEnv "CC_BENCH_C_BIN"
   let tmpDir := (← IO.getEnv "CC_BENCH_TMP").getD "/tmp"
-
-  match ← registerPack64PolyProc ``ccUnit (fun n => ccProc n) with
-  | .error e => throwError "registerPack64PolyProc(ccUnit) failed: {e}"
-  | .ok _ => LeanQbe.Attest.setInterpHook (some pack64InterpHook)
 
   let (ccImg, _, _, jitProg) ← loadX64ModuleProgram ccUnit.mod "cc_solve_bytes"
   if printHeader then

@@ -238,7 +238,6 @@ public theorem sortDeducedPost_of_slice {h : FullHdr} {tmp lvl wsort tmp' wsort'
     (hpre : SortDeducedPre h tmp lvl wsort)
     (hpos : 0 < h.tmp_len.toNat)
     (htl : tmp'.length = tmp.length) (hwl : wsort'.length = wsort.length)
-    (hsw : h.tmp_len.toNat ≤ 32 → wsort' = wsort)
     (h0 : tmp'[0]? = tmp[0]?)
     (htail : ∀ q, h.tmp_len.toNat ≤ q → tmp'[q]? = tmp[q]?)
     (hperm : (m7Slice tmp' 1 h.tmp_len.toNat).Perm (m7Slice tmp 1 h.tmp_len.toNat))
@@ -248,7 +247,7 @@ public theorem sortDeducedPost_of_slice {h : FullHdr} {tmp lvl wsort tmp' wsort'
   have ht1 : h.tmp_len.toNat ≤ tmp.length := Nat.le_trans hpre.tlen_le hpre.tmp_len
   have ht2 : h.tmp_len.toNat ≤ tmp'.length := htl ▸ ht1
   have hbij := m7Slice_perm_bij hperm ht2 ht1
-  exact ⟨htl, hwl, hsw, m7Slice_perm_to_take h0 hperm hpos ht2 ht1, fun _ => h0, htail,
+  exact ⟨htl, hwl, m7Slice_perm_to_take h0 hperm hpos ht2 ht1, fun _ => h0, htail,
     hbij.1, hbij.2, hsort⟩
 
 /-! ## 2. Insertion-Sort Helpers -/

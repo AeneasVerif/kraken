@@ -9,15 +9,17 @@ import LeanQbe.T.Det.FlatInterpDet
 import LeanQbe.T.Det.TargetLift
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Arm64.TargLemmas
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
 import LeanQbeTest.T.Common.Fixtures
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Det.OpDet
 meta import LeanQbe.T.FlatLemmas
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.MainHints
 meta import LeanQbeTest.T.Common.Fixtures
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Theorem A AAPCS64 AArch64 Determinism Tests (`FlatInterpDetArm64Test`)
@@ -161,10 +163,10 @@ theorem arm_compile_sound_det_certMod :
     certMod_arm_legalSig armDetMono.supportsAll
     (fun f _ => certΓ_noExit f.name f.as f.rs)
 
-#print axioms armDetCert_det_eventually
-#print axioms armDetSccCert_det_eventually
-#print axioms arm_compile_sound_det_certMod
+#assert_std3 arm_compile_sound_det_certMod
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``armDetCert_det_eventually, ``armDetSccCert_det_eventually]
 end LeanQbeTest.T.FlatInterpDetArm64Test
 
 end

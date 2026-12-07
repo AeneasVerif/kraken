@@ -383,9 +383,23 @@ inductive PrimRetKind where
   | .uproj _ obj | .sproj _ _ obj =>
     ctx.checkLive obj
     pure (ctx.bindOwned x ty)
-  | .box _ y =>
-    ctx.checkLive y
-    pure (ctx.bindOwned x ty (excl := true))
+  | .box t y =>
+    if !t.isScalar then throw "box: non-scalar source type"
+    else if ty.isScalar then throw "box: scalar target type"
+    else match ctx.get? y with
+    | none => throw s!"unbound var x.{y}"
+    | some vy =>
+      if !vy.isLive then throw s!"use of dead var x.{y}"
+      else if !vy.ty.isScalar || vy.ty.width != t.width then
+        throw s!"box: source x.{y} type mismatch"
+      else
+        let isBig := t == .uint64 || t == .usize || t == .float
+        if isBig && !ty.needsRc then
+          throw "box: 64-bit box requires RC-managed result type"
+        else if !isBig && ty == .object then
+          throw "box: small-width tagged box cannot have type .object"
+        else
+          pure (ctx.bindOwned x ty (excl := isBig))
   | .unbox y =>
     ctx.checkLive y
     pure (ctx.bindOwned x ty)

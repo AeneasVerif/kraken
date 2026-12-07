@@ -7,11 +7,12 @@ import LeanQbe.T.MainFlat
 import LeanQbe.T.Arm64.Targ
 import Kraken.AArch64.Print
 import LeanQbe.T.MainHints
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.IfOpt
 meta import LeanQbe.T.OptFlatCfg
 meta import LeanQbe.T.Main
 meta import LeanQbe.T.MainFlat
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 meta import Kraken.AArch64.Print
 meta import LeanQbe.T.MainHints
 
@@ -93,9 +94,9 @@ meta def hasSub (s sub : String) : Bool := (s.splitOn sub).length > 1
   for (label, fn, expectBranchless) in
       [("full_m6_rmw", rmwFn, true), ("pure_store", pureFn, true), ("neg_addr", negFn, false)] do
     let ff : TFlatFn := ⟨fn.name, fn.as, fn.rs, reifyFunc fn.body⟩
-    let ha := Fn.computeHints Arm64.armTarget.toIsa Arm64.armLegalTarget fn
-    let aDirsP ← IO.ofExcept (compileFn Arm64.armTarget.toIsa Arm64.armLegalTarget ha fn)
-    let aDirsF ← IO.ofExcept (compileFlatFn Arm64.armTarget.toIsa Arm64.armLegalTarget ha ff)
+    let ha := Fn.computeHints Arm64.armIsa Arm64.armLegalTarget fn
+    let aDirsP ← IO.ofExcept (compileFn Arm64.armIsa Arm64.armLegalTarget ha fn)
+    let aDirsF ← IO.ofExcept (compileFlatFn Arm64.armIsa Arm64.armLegalTarget ha ff)
     let aAsmP := Kraken.AArch64.print aDirsP
     let aAsmF := Kraken.AArch64.print aDirsF
     if aAsmP != aAsmF then
@@ -111,6 +112,6 @@ meta def hasSub (s sub : String) : Bool := (s.splitOn sub).length > 1
         throw <| IO.userError s!"arm64 {label}: negative case unexpectedly eliminated branch"
   IO.println "OK (IfOptStoreSinkArm64Test): csel + zero branches + flat parity verified"
 
-#print axioms rmwDiaArm_flat_parity
+#assert_std3 rmwDiaArm_flat_parity
 
 end LeanQbeTest.T.IfOptStoreSinkArm64Test

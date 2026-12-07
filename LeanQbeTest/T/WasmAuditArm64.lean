@@ -3,11 +3,12 @@ module
 import LeanQbeTest.T.WasmAuditSpec
 import LeanQbeTest.T.WasmCertKit
 import LeanQbe.T.Arm64.TargLemmas
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbeTest.T.WasmAuditSpec
 meta import LeanQbe.T.MainHints
-meta import LeanQbe.T.Arm64.TargLemmas
+meta import LeanQbe.T.Arm64.Isa
 meta import Kraken.AArch64.Syntax
 
 /-!
@@ -178,11 +179,11 @@ theorem arm_wasm_oob_safe [hh : Host] (k₀ : Nat)
 
 /-! ## 3. Logical Foundations Audit (`#print axioms`) -/
 
-#print axioms arm_wasm_legalSig
-#print axioms arm_wasm_fnspec
-#print axioms arm_wasm_host
-#print axioms arm_wasm_sum_safe
-#print axioms arm_wasm_write_safe
-#print axioms arm_wasm_oob_safe
+#assert_std3 arm_wasm_legalSig
+#assert_std3 arm_wasm_fnspec
+#assert_std3 arm_wasm_host
+#assert_std3 arm_wasm_sum_safe
+#assert_std3 arm_wasm_write_safe
+#assert_std3 arm_wasm_oob_safe
 
 end LeanQbeTest.T.WasmAuditArm64

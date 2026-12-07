@@ -325,7 +325,7 @@ def benchGrindGoalPrint (sid : String) (sz : Nat) (code : String) : MetaM Unit :
       s!"dag={gm.dag}|eager={gm.eager}|rfl={gm.rfls}")
 
 /-- Verify `thmName` depends only on `allowedStd3Axioms` plus exactly one observation axiom
-containing `obsMarker` (e.g. `"_native_obs"` or `"_interp_hook_obs"`). -/
+containing `obsMarker` (e.g. `"_native_obs"` or `"_interp_obs"`). -/
 def auditAttestedObsAxioms (label : String) (thmName : Name)
     (obsMarker : String := "_obs") : MetaM Unit := do
   let axs ← collectAxioms thmName

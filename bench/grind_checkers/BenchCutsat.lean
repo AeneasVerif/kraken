@@ -4,12 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import Lean
-public import LeanQbe.T.FastInterp.ExecAdapter
 public import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsModule
-public import LeanQbe.T.Examples.GrindCheckers.Cutsat.CertGen
-public import Common.MetaBench
-public import Common.ExecJit
 public meta import Lean
 public meta import LeanQbe.T.FastInterp.ExecAdapter
 public meta import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsModule
@@ -27,14 +22,14 @@ Uses `Common.MetaBench` and `Common.ExecJit` (zero `Amd64.Targ` dependency!) to 
 
 set_option autoImplicit false
 
-namespace CutsatBench
-
-meta section
+public meta section
 
 open Lean Meta Elab
 open LeanQbe.T LeanQbe.T.FastInterp LeanQbe.T.Native
 open LeanQbe.T.Examples.GrindCheckers.Cutsat
 open Common.MetaBench Common.ExecJit
+
+namespace CutsatBench
 
 private def mkIntAdd (a b : Expr) : Expr :=
   mkApp6 (mkConst ``HAdd.hAdd [Level.zero, Level.zero, Level.zero])
@@ -166,7 +161,7 @@ private def compileX64Image (outDir : System.FilePath) : IO Unit := do
   IO.eprintln s!"[x64] compiled liaModule (36 fns): {img.text.size} bytes, entry={entryOff}, \
 compile={(t1 - t0).toFloat / 1e6}ms"
 
-public def runBench (outDir : System.FilePath) : MetaM Unit := do
+def runBench (outDir : System.FilePath) : MetaM Unit := do
   IO.FS.createDirAll outDir
   let env ← getEnv
   let opts ← getOptions
@@ -207,9 +202,9 @@ public def runBench (outDir : System.FilePath) : MetaM Unit := do
   IO.FS.writeFile (outDir / "lean_fi.tsv") (String.intercalate "\n" tsvLines.toList ++ "\n")
   IO.FS.writeFile (outDir / "manifest.txt") (String.intercalate "\n" manifestLines.toList ++ "\n")
 
+end CutsatBench
+
 elab "#run_cutsat_bench" dir:str : command => do
-  Elab.Command.liftTermElabM (runBench dir.getString)
+  Elab.Command.liftTermElabM (CutsatBench.runBench dir.getString)
 
 end
-
-end CutsatBench

@@ -101,7 +101,7 @@ public theorem cert :
     ⟨⟨rfl, rfl, rfl⟩, lcnf_string_append_wp Γ hStrAllocCap hMemCpy hDecObj⟩,
     ⟨⟨rfl, rfl, rfl⟩, lcnf_string_cmp_op_wp Γ hCmpSlices⟩,
     ⟨⟨rfl, rfl, rfl⟩,
-      lcnf_string_pos_op_wp Γ hStrAllocCap hDecodeStep hDecodeCp hIncObj hMemCpy⟩,
+      lcnf_string_pos_op_wp Γ hAllocMpz hStrAllocCap hDecodeStep hDecodeCp hMemCpy⟩,
     ⟨⟨rfl, rfl, rfl⟩, lcnf_string_to_list_wp Γ hDecodeCp hDecodeStep hAlloc hDecObj⟩,
     ⟨⟨rfl, rfl, rfl⟩, lcnf_string_mk_wp Γ hUtf8Len hStrAllocCap hUtf8Write hDecObj⟩,
     ⟨⟨rfl, rfl, rfl⟩, lcnf_ba_data_wp Γ hAllocArr hDecObj⟩,
@@ -208,9 +208,9 @@ public theorem lcnf_string_cmp_op_sound :
 public theorem lcnf_string_pos_op_sound :
     ∀ xs m Q X,
       lcnfStringPosOpSpec xs m Q X → Func.wp rtR2bEnv lcnf_string_pos_op_body xs m Q X :=
-  lcnf_string_pos_op_wp rtR2bEnv (has_r2b_str_alloc_cap rtR2bEnv_sat)
-    (has_r2b_utf8_decode_step rtR2bEnv_sat) (has_r2b_utf8_decode_cp rtR2bEnv_sat)
-    (Runtime.Spec.Strings.has_r2_inc_obj rtR2bEnv_sat_extern)
+  lcnf_string_pos_op_wp rtR2bEnv (has_r2b_alloc_mpz rtR2bEnv_sat)
+    (has_r2b_str_alloc_cap rtR2bEnv_sat) (has_r2b_utf8_decode_step rtR2bEnv_sat)
+    (has_r2b_utf8_decode_cp rtR2bEnv_sat)
     (Runtime.Spec.Strings.has_r2_mem_copy_bytes rtR2bEnv_sat_extern)
 
 public theorem lcnf_string_to_list_sound :

@@ -18,6 +18,7 @@ import LeanQbe.T.Examples.Bitblast.Proofs.OpsCore.bv_blast_add
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsCore.bv_blast_eq
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsCore.bv_blast_ult
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsCore.bv_blast_get_lsb_d
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Bitblast OpsCore Proof Certificate Tests
@@ -54,35 +55,17 @@ example : opsCoreEnv.Has "bv_blast_ult" bvBlastUltSpec := opsCoreEnv_has_bv_blas
 example : opsCoreEnv.Has "bv_blast_get_lsb_d" bvBlastGetLsbDSpec :=
   opsCoreEnv_has_bv_blast_get_lsb_d
 
-#print axioms opsCore_moduleOk
-#print axioms opsCore_modEnv_moduleOk
-#print axioms opsCore_segCert
-#print axioms opsCoreEnv_noExit
-#print axioms bv_slice_ok_wp
-#print axioms bv_blast_extract_wp
-#print axioms bv_blast_append_wp
-#print axioms bv_blast_not_wp
-#print axioms bv_blast_bin_bitwise_wp
-#print axioms bv_blast_and_wp
-#print axioms bv_blast_or_wp
-#print axioms bv_blast_xor_wp
-#print axioms bv_full_adder_carry_wp
-#print axioms bv_blast_add_wp
-#print axioms bv_blast_eq_wp
-#print axioms bv_blast_ult_wp
-#print axioms bv_blast_get_lsb_d_wp
-#print axioms opsCoreEnv_has_bv_slice_ok
-#print axioms opsCoreEnv_has_bv_blast_extract
-#print axioms opsCoreEnv_has_bv_blast_append
-#print axioms opsCoreEnv_has_bv_blast_not
-#print axioms opsCoreEnv_has_bv_blast_bin_bitwise
-#print axioms opsCoreEnv_has_bv_blast_and
-#print axioms opsCoreEnv_has_bv_blast_or
-#print axioms opsCoreEnv_has_bv_blast_xor
-#print axioms opsCoreEnv_has_bv_full_adder_carry
-#print axioms opsCoreEnv_has_bv_blast_add
-#print axioms opsCoreEnv_has_bv_blast_eq
-#print axioms opsCoreEnv_has_bv_blast_ult
-#print axioms opsCoreEnv_has_bv_blast_get_lsb_d
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``opsCore_moduleOk, ``opsCore_modEnv_moduleOk, ``opsCore_segCert, ``opsCoreEnv_noExit,
+  ``bv_slice_ok_wp, ``bv_blast_extract_wp, ``bv_blast_append_wp, ``bv_blast_not_wp,
+  ``bv_blast_bin_bitwise_wp, ``bv_blast_and_wp, ``bv_blast_or_wp, ``bv_blast_xor_wp,
+  ``bv_full_adder_carry_wp, ``bv_blast_add_wp, ``bv_blast_eq_wp, ``bv_blast_ult_wp,
+  ``bv_blast_get_lsb_d_wp, ``opsCoreEnv_has_bv_slice_ok, ``opsCoreEnv_has_bv_blast_extract,
+  ``opsCoreEnv_has_bv_blast_append, ``opsCoreEnv_has_bv_blast_not,
+  ``opsCoreEnv_has_bv_blast_bin_bitwise, ``opsCoreEnv_has_bv_blast_and,
+  ``opsCoreEnv_has_bv_blast_or, ``opsCoreEnv_has_bv_blast_xor,
+  ``opsCoreEnv_has_bv_full_adder_carry, ``opsCoreEnv_has_bv_blast_add,
+  ``opsCoreEnv_has_bv_blast_eq, ``opsCoreEnv_has_bv_blast_ult,
+  ``opsCoreEnv_has_bv_blast_get_lsb_d]
 end LeanQbeTest.T.BitblastOpsCoreProofTest

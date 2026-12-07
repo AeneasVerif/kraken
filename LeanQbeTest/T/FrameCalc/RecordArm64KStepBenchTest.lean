@@ -13,6 +13,7 @@ import Kraken.AArch64.Parser
 import Kraken.AArch64.Semantics
 meta import Kraken.AArch64.Semantics
 import Kraken.AArch64.Sep
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Track C Held Benchmark: AArch64 `KStep` over C Structs (`record → bytes`)
@@ -317,9 +318,9 @@ theorem arm_bst_init_free_correct [layout : WellFormedLayout arm_bst_init_free_p
   apply Eventually.done
   framecalc
 
-#eval Lean.collectAxioms ``arm_ar_init_read_correct
-#eval Lean.collectAxioms ``arm_bst_bump_key_correct
-#eval Lean.collectAxioms ``arm_outer_dimacs_correct
-#eval Lean.collectAxioms ``arm_bst_init_free_correct
+#assert_std3 arm_ar_init_read_correct
+#assert_std3 arm_bst_bump_key_correct
+#assert_std3 arm_outer_dimacs_correct
+#assert_std3 arm_bst_init_free_correct
 
 end LeanQbeTest.T.FrameCalc.RecordArm64KStepBenchTest

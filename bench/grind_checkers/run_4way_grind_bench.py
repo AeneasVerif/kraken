@@ -463,7 +463,10 @@ def main() -> int:
                     fi_data[(cols[1], int(cols[2]))] = dict(x.split("=", 1) for x in cols[3:] if "=" in x)
                 elif ln.startswith("JIT|") and len(cols) >= 4:
                     jit_data[(cols[1], int(cols[2]))] = dict(x.split("=", 1) for x in cols[3:] if "=" in x)
-            ar = subprocess.run(wrap_pinned(["lake", "env", "lean", "--stdin"], cpu),
+            ba_so = ROOT / ".lake" / "build" / "lib" / "libLeanQbe_LeanQbeByteArrayLE.so"
+            nat_so = ROOT / "native" / ".lake" / "build" / "lib" / "libleanqbe__native_LeanQbeNative.so"
+            dynlibs = [f"--load-dynlib={p}" for p in (ba_so, nat_so) if p.exists()]
+            ar = subprocess.run(wrap_pinned(["lake", "env", "lean", *dynlibs, "--stdin"], cpu),
                                 cwd=str(BENCH_DIR), input="import BenchKernel\n#eval benchLratAttestHookPrint\n",
                                 capture_output=True, text=True, timeout=120)
             for ln in ar.stdout.splitlines():

@@ -368,22 +368,17 @@ private theorem nvReject_hev (off : Nat)
       ariscaArm64_legalSigAll h 0 nvReject_hc nvReject_hload.labels_unique rejectState0 0x1234 Plo
       rfl rfl rfl rfl rfl rfl ⟨rfl, by decide⟩ hmem)
 
-private theorem nvReject_pinned :
-    ariscaImg.image.Returns (pinnedSem (imageHostOf ariscaImg.core))
-      "arisca_check_bytes" (ariscaAbi 4096) #[nvAigBytes, nvArtBytes] { rc := 0#64 } := by
-  obtain ⟨off, hent, hoff⟩ := ariscaImg_ok.entry_ok "arisca_check_bytes" List.mem_cons_self
-  obtain ⟨R, hconf⟩ := nvReject_conforming
-  exact arm64V2_returns_of_eventually (hostOf := imageHostOf ariscaImg.core) 0x400000
-    nvReject_hfit0 off hent hoff nvRejectInBufs nvRejectScrBufs rejectState0 0x1234 R
-    nvReject_hload hconf (nvReject_hev off hent)
-
 /-- Closed host-free AArch64 operational `ByteSteps` `Returns` witness for rejecting header
 (`nvArtBytes = [0,0,0,0]`, `X0 = 0#64`). -/
 public theorem ariscaArm64_returns_reject :
     ariscaImg.image.Returns byteSem "arisca_check_bytes" (ariscaAbi 4096)
-      #[nvAigBytes, nvArtBytes] { rc := 0#64 } :=
-  returns_byteSem_of_pinned (ariscaArm64_pinned_spec 4096)
-    ariscaImg_ok.size_lt ariscaDom_nvReject arisca_noLitAddr nvReject_pinned
+      #[nvAigBytes, nvArtBytes] { rc := 0#64 } := by
+  obtain ⟨off, hent, hoff⟩ := ariscaImg_ok.entry_ok "arisca_check_bytes" List.mem_cons_self
+  obtain ⟨R, hconf⟩ := nvReject_conforming
+  exact returns_byteSem_of_eventually (ariscaArm64_pinned_spec 4096)
+    ariscaImg_ok.size_lt ariscaDom_nvReject arisca_noLitAddr
+    0x400000 (by decide) nvReject_hfit0 off hent hoff nvRejectInBufs nvRejectScrBufs
+    rejectState0 0x1234 R nvReject_hload hconf (nvReject_hev off hent)
 
 private def nvMul2InBufs : List (BitVec 64 × List UInt8) :=
   [(nvMul2AigPtr, nvMul2AigBytes), (nvMul2ArtPtr, nvMul2ArtBytes)]
@@ -511,22 +506,17 @@ private theorem nvMul2_hev (off : Nat)
       h 0 nvReject_hc nvReject_hload.labels_unique mul2State0 0x1234 Plo
       rfl rfl rfl rfl rfl rfl ⟨rfl, by decide⟩ hmem)
 
-private theorem nvMul2_pinned :
-    ariscaImg.image.Returns (pinnedSem (imageHostOf ariscaImg.core))
-      "arisca_check_bytes" (ariscaAbi 16000) #[nvMul2AigBytes, nvMul2ArtBytes] { rc := 20#64 } := by
-  obtain ⟨off, hent, hoff⟩ := ariscaImg_ok.entry_ok "arisca_check_bytes" List.mem_cons_self
-  obtain ⟨R, hconf⟩ := nvMul2_conforming
-  exact arm64V2_returns_of_eventually (hostOf := imageHostOf ariscaImg.core) 0x400000
-    nvReject_hfit0 off hent hoff nvMul2InBufs nvMul2ScrBufs mul2State0 0x1234 R
-    nvReject_hload hconf (nvMul2_hev off hent)
-
 /-- Closed host-free AArch64 operational `ByteSteps` `Returns` witness for accepting `2×2`
 unsigned multiplier (`nvMul2AigBytes` / `nvMul2ArtBytes`, `X0 = 20#64`). -/
 public theorem ariscaArm64_returns_accept_mul2 :
     ariscaImg.image.Returns byteSem "arisca_check_bytes" (ariscaAbi 16000)
-      #[nvMul2AigBytes, nvMul2ArtBytes] { rc := 20#64 } :=
-  returns_byteSem_of_pinned (ariscaArm64_pinned_spec 16000)
-    ariscaImg_ok.size_lt ariscaDom_nvMul2 arisca_noLitAddr nvMul2_pinned
+      #[nvMul2AigBytes, nvMul2ArtBytes] { rc := 20#64 } := by
+  obtain ⟨off, hent, hoff⟩ := ariscaImg_ok.entry_ok "arisca_check_bytes" List.mem_cons_self
+  obtain ⟨R, hconf⟩ := nvMul2_conforming
+  exact returns_byteSem_of_eventually (ariscaArm64_pinned_spec 16000)
+    ariscaImg_ok.size_lt ariscaDom_nvMul2 arisca_noLitAddr
+    0x400000 (by decide) nvReject_hfit0 off hent hoff nvMul2InBufs nvMul2ScrBufs
+    mul2State0 0x1234 R nvReject_hload hconf (nvMul2_hev off hent)
 
 /-- Closed arch-free `NativeProc.Returns` witness for accepting `2×2` unsigned multiplier lifted
 from the AArch64 realization. -/

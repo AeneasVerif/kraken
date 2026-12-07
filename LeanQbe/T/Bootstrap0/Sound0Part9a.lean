@@ -771,7 +771,7 @@ theorem liveInTask0_of_nodeArg {ctx : LegalCtx0} {fnIdx : UInt32} {fnMaxJump : N
     LiveInTask0 preRes.escaped preSt st curPre cur (listGetU32 cur.venv idx).toNat := by
   have hcur_ok := h.items_ok 0 (by simp) (by simp) (by simp)
   dsimp only [List.getElem_cons_zero] at hcur_ok
-  obtain ⟨hpn, hpv, _, hvlt, _, _, _, _, _, _, _, _, _, _, _, _, _⟩ := hcur_ok
+  obtain ⟨hpn, hpv, _, hvlt, _, _, _, _, _, _, _, _, _, _, _, _⟩ := hcur_ok
   let vid := listGetU32 cur.venv idx
   have hvid_mem : vid ∈ cur.venv := by
     dsimp only [vid]; rw [listGetU32_eq_listGetD, listGetD_eq_getElem9 _ _ _ hidx]

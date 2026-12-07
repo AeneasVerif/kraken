@@ -59,11 +59,14 @@ theorem isPrimName_of_isPhase1Prim {name : String} {arity : Nat} {retTy : LcTy}
                     · by_cases hi64 : p0 = "Int64"
                       · subst hi64; rfl
                       · by_cases ho1 : p0 = "outOfBounds"
-                        · subst ho1; simp [uintWidth?] at h
+                        · subst ho1
+                          by_cases ho2 : p1 = "_redArg"
+                          · subst ho2; rfl
+                          · simp [ho2, uintWidth?] at h
                         · have hu' : (uintWidth? p0).isSome = true := by
                             cases hu : uintWidth? p0 with
                             | some _ => rfl
-                            | none => simp [hu] at h
+                            | none => simp [ho1, hu] at h
                           simp [ho1, hu']
         · rcases rest3 with _ | ⟨_, _⟩
           · by_cases hsys : p0 = "System" ∧ p1 = "Platform" ∧ p2 = "getNumBits"

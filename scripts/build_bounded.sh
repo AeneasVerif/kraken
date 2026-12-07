@@ -32,6 +32,8 @@ Options:
   -t, --timeout <SEC>  Timeout in seconds (default: 600)
   --allow-broad        Allow umbrella targets (LeanQbe, LeanQbeAmd64, LeanQbeArm64,
                        LeanQbeTest, LeanQbeBootstrap0*) or empty targets
+  --allow-beam         Allow running even when a lean-beam daemon is active on this worktree
+  --stop-beam          Auto-stop any active lean-beam daemon on this worktree before building
   --no-wfail           Do not pass --wfail to lake build
   --wfail              Pass --wfail to lake build (default: enabled)
   --dry-run            Print the exact command and exit 0 without executing
@@ -48,6 +50,8 @@ MEM="18G"
 USER_MEM=0
 TIMEOUT="600"
 ALLOW_BROAD=0
+ALLOW_BEAM=0
+STOP_BEAM=0
 WFAIL=1
 DRY_RUN=0
 TARGETS=()
@@ -105,6 +109,10 @@ while [ $# -gt 0 ]; do
       TIMEOUT="$val"; shift ;;
     --allow-broad)
       ALLOW_BROAD=1; shift ;;
+    --allow-beam)
+      ALLOW_BEAM=1; shift ;;
+    --stop-beam)
+      STOP_BEAM=1; shift ;;
     --wfail)
       WFAIL=1; shift ;;
     --no-wfail)
@@ -204,6 +212,34 @@ if [ "$DRY_RUN" -eq 1 ]; then
   done
   printf '\n'
   exit 0
+fi
+
+if [ "$ALLOW_BEAM" -eq 0 ] && [ "${LEANQBE_ALLOW_BEAM:-0}" != "1" ]; then
+  root_phys="$(cd "$ROOT" && pwd -P)"
+  beam_hash="$(printf '%s' "$root_phys" | sha256sum | cut -c1-16)"
+  beam_unit="lean-beam-${beam_hash}.service"
+  beam_sess="/tmp/lean-beam-${USER:-$(id -un)}/${beam_hash}"
+  beam_active=0
+  if command -v systemctl >/dev/null 2>&1 && systemctl --user is-active --quiet "$beam_unit" 2>/dev/null; then
+    beam_active=1
+  elif [ -d "$beam_sess" ] && { pgrep -f "$beam_sess" >/dev/null 2>&1 \
+      || [[ "$(timeout 5 bash "$ROOT/scripts/beam_bounded.sh" status </dev/null 2>/dev/null || true)" == *'"state":"running"'* ]]; }; then
+    beam_active=1
+  fi
+  if [ "$beam_active" -eq 1 ]; then
+    if [ "$STOP_BEAM" -eq 1 ] || [ "${LEANQBE_AUTO_STOP_BEAM:-0}" = "1" ]; then
+      bash "$ROOT/scripts/beam_bounded.sh" stop >/dev/null 2>&1 || true
+    else
+      open_out="$(timeout 5 bash "$ROOT/scripts/beam_bounded.sh" open-files </dev/null 2>/dev/null || echo "unknown")"
+      if [[ "$open_out" == *'"files":[]'* ]] || [[ "$open_out" == "[]" ]]; then
+        echo "build_bounded.sh: auto-stopping idle lean-beam daemon ($beam_unit) with 0 open files" >&2
+        bash "$ROOT/scripts/beam_bounded.sh" stop >/dev/null 2>&1 || true
+      else
+        echo "build_bounded.sh: error: active lean-beam daemon detected ($beam_unit). Run 'scripts/beam_bounded.sh stop' first, or pass --stop-beam / --allow-beam." >&2
+        exit 2
+      fi
+    fi
+  fi
 fi
 
 leanqbe_configure_build_slice leanqbe-builds.slice

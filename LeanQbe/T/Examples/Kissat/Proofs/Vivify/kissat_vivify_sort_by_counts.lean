@@ -150,6 +150,56 @@ private theorem sort_perm_lt_bound {tmp' tmpL : List (BitVec 32)} {sz mv : Nat}
     rw [List.getElem?_eq_getElem (by omega), Option.getD_some, ← heq0]
   rw [← hget0]; exact hbd j0 hj0'
 
+private theorem sort_shift_hole_take_perm {xs orig : List (BitVec 32)} {sz j : Nat}
+    {x prev : BitVec 32} (hlen : xs.length = orig.length) (hsz : sz ≤ orig.length)
+    (hj0 : 0 < j) (hjsz : j < sz) (hprev : xs[j - 1]? = some prev)
+    (hperm : ((xs.set j x).take sz).Perm (orig.take sz)) :
+    (((xs.set j prev).set (j - 1) x).take sz).Perm (orig.take sz) := by
+  obtain ⟨m, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.ne_of_gt hj0)
+  rw [Nat.succ_sub_one] at hprev ⊢
+  let A := (xs.set (m + 1) x).take sz
+  let B := ((xs.set (m + 1) prev).set m x).take sz
+  have hAl : A.length = sz := by simp [A, List.length_take, hlen]; omega
+  let head := A.take m
+  let tail := A.drop (m + 2)
+  have htk : head.length = m := by simp [head, List.length_take, hAl]; omega
+  have hsp : ∀ (C : List (BitVec 32)) (a b : BitVec 32), C.length = sz →
+      (∀ k < m, C[k]? = A[k]?) → C[m]? = some a → C[m + 1]? = some b →
+      (∀ k, m + 2 ≤ k → C[k]? = A[k]?) → C = head ++ a :: b :: tail := by
+    intro C a b hCl hk_lt hk_m hk_j hk_gt
+    refine List.ext_getElem? fun k => ?_
+    by_cases hkm : k < m
+    · rw [List.getElem?_append_left (by omega), List.getElem?_take]; simp [hkm, hk_lt k hkm]
+    · rw [List.getElem?_append_right (by omega), htk]
+      by_cases hk0 : k = m
+      · subst hk0; simp [hk_m]
+      · by_cases hk1 : k = m + 1
+        · subst hk1; simp [hk_j]
+        · rw [show k - m = (k - (m + 2)) + 2 by omega]
+          simp only [List.getElem?_cons_succ, tail, List.getElem?_drop]
+          rw [show m + 2 + (k - (m + 2)) = k by omega]; exact hk_gt k (by omega)
+  have hA := hsp A prev x hAl (fun _ _ => rfl)
+    (by simp only [A, List.getElem?_take, show m < sz by omega, ↓reduceIte,
+          List.getElem?_set_ne (by omega : m + 1 ≠ m)]; exact hprev)
+    (by simp only [A, List.getElem?_take, hjsz, ↓reduceIte]
+        exact List.getElem?_set_self (by omega))
+    fun _ _ => rfl
+  have hB := hsp B x prev (by simp [B, List.length_take, hlen]; omega)
+    (fun k hk => by
+      simp only [A, B, List.getElem?_take, List.getElem?_set_ne (by omega : m ≠ k),
+        List.getElem?_set_ne (by omega : m + 1 ≠ k)])
+    (by simp only [B, List.getElem?_take, show m < sz by omega, ↓reduceIte]
+        exact List.getElem?_set_self (by simp; omega))
+    (by simp only [B, List.getElem?_take, hjsz, ↓reduceIte,
+          List.getElem?_set_ne (by omega : m ≠ m + 1)]
+        exact List.getElem?_set_self (by omega))
+    fun k hk => by
+      simp only [A, B, List.getElem?_take, List.getElem?_set_ne (by omega : m ≠ k),
+        List.getElem?_set_ne (by omega : m + 1 ≠ k)]
+  have hswap : B.Perm A := by
+    rw [hA, hB]; exact List.Perm.append_left head (List.Perm.swap prev x tail)
+  exact hswap.trans hperm
+
 /-- WP soundness proof for `kissat_vivify_sort_by_counts` against `vivSortCountsSpec`. -/
 public theorem kissat_vivify_sort_by_counts_wp (Γ : Env)
     (hSift : Γ.Has "kissat_vivify_sift_counts" vivSiftCountsSpec) :
@@ -173,6 +223,133 @@ public theorem kissat_vivify_sort_by_counts_wp (Γ : Env)
         refine hQ vs.tmp_lits m htl (List.Perm.refl _) (fun _ _ _ => rfl) ?_
         simp only [ArrSet, vivSiftCountsArrs, List.map, ArrSet.sepL, arrAtom, sep_emp]
         exact hm
+    · ftactic =>
+        have hsz_gt1 : 1 < sz.toNat := by grind (instances := 0)
+        refine wp_while_state1 (α := BitVec 64 × List (BitVec 32)) (fun st => st.1)
+          (fun st => sz.toNat - st.1.toNat)
+          (fun (i, tmpI) mI => 1 ≤ i.toNat ∧ i.toNat ≤ sz.toNat ∧ SortInv tmpI mI)
+          (fun Ji hLoopI => by
+            sym =>
+              fsteps_nogrp
+              ftactic =>
+                exact hLoopI (1#64, vs.tmp_lits) m
+                  ⟨by decide, by grind (instances := 0), htl, List.Perm.refl _,
+                    fun _ _ _ => rfl, htmp, hm⟩)
+          (fun Ji (i, tmpI) mI ⟨hi_ge1, hi_le, htmpI_len, hpermI, htailI, hbdI, hmI⟩ hLoopI => ?_)
+        rw [Blocks.get_here]; dsimp only
+        sym =>
+          fsteps_nogrp
+          · ftactic =>
+              have hi_lt : i.toNat < sz.toNat := by grind (instances := 0)
+              have hi_len : i.toNat < tmpI.length := by omega
+              let x := tmpI[i.toNat]'hi_len
+              have hx_bd : x.toNat < 2 * h.max_vars.toNat := by
+                have h1 := hbdI i.toNat hi_lt
+                rwa [List.getElem?_eq_getElem hi_len, Option.getD_some] at h1
+              have hx_tr : (x.setWidth 64).toNat < vs.tarjan_reach.length := by
+                rw [htrl]; grind (instances := 0)
+              sym =>
+                fsteps_nogrp
+                ftactic =>
+                  refine wp_join_state1 (t := i64) (α := BitVec 64 × List (BitVec 32))
+                    (fun st => st.1)
+                    (fun (jF, tmpF) mF =>
+                      jF.toNat ≤ i.toNat ∧ tmpF.length = h.max_vars.toNat ∧
+                      ((tmpF.set jF.toNat x).take sz.toNat).Perm (vs.tmp_lits.take sz.toNat) ∧
+                      (∀ k, sz.toNat ≤ k → k < h.max_vars.toNat → tmpF[k]? = vs.tmp_lits[k]?) ∧
+                      SortMem hp h vs tmpF R mF)
+                    ?_ ?_
+                  · rintro _ ⟨jF, tmpF⟩ mF ⟨hjF_le, htmpF_len, hpermF, htailF, hmF⟩
+                    rw [Blocks.get_here]; dsimp only
+                    have hjF_len : jF.toNat < tmpF.length := by omega
+                    have hip1 : (i + 1#64).toNat = i.toNat + 1 := by grind (instances := 0)
+                    let tmpNext := tmpF.set jF.toNat x
+                    have hlenN : tmpNext.length = h.max_vars.toNat := by simp [tmpNext, htmpF_len]
+                    have htailN : ∀ k, sz.toNat ≤ k → k < h.max_vars.toNat →
+                        tmpNext[k]? = vs.tmp_lits[k]? := fun k hk1 hk2 => by
+                      rw [List.getElem?_set_ne (by omega)]
+                      exact htailF k hk1 hk2
+                    have hbdN : ∀ k < sz.toNat,
+                        (tmpNext[k]?.getD 0#32).toNat < 2 * h.max_vars.toNat :=
+                      sort_perm_lt_bound hlenN htl hsz_le hpermF htmp
+                    sym =>
+                      fsteps_nogrp
+                      ftactic =>
+                        refine hLoopI (i + 1#64, tmpNext) _ (by dsimp only; rw [hip1]; omega)
+                          ⟨by rw [hip1]; omega, by rw [hip1]; omega,
+                            hlenN, hpermF, htailN, hbdN, ?_⟩
+                        dsimp only [SortMem, tmpNext, x] at hmF ⊢
+                        framecalc
+                  · intro Jbrk hJbrk
+                    refine wp_while_state1 (α := BitVec 64 × List (BitVec 32))
+                      (fun st => st.1) (fun st => st.1.toNat)
+                      (fun (j, tmpJ) mJ =>
+                        j.toNat ≤ i.toNat ∧ tmpJ.length = h.max_vars.toNat ∧
+                        ((tmpJ.set j.toNat x).take sz.toNat).Perm (vs.tmp_lits.take sz.toNat) ∧
+                        (∀ k, sz.toNat ≤ k → k < h.max_vars.toNat → tmpJ[k]? = vs.tmp_lits[k]?) ∧
+                        SortMem hp h vs tmpJ R mJ)
+                      (fun Jj hLoopJ => by
+                        sym =>
+                          fsteps_nogrp
+                          ftactic =>
+                            have hself : tmpI.set i.toNat x = tmpI :=
+                              List.set_getElem_self hi_len
+                            exact hLoopJ (i, tmpI) mI
+                              ⟨Nat.le_refl _, htmpI_len, by rwa [hself], htailI, hmI⟩)
+                      (fun Jj (j, tmpJ) mJ ⟨hj_le, htmpJ_len, hpermJ, htailJ, hmJ⟩ hLoopJ => ?_)
+                    rw [Blocks.get_here]; dsimp only
+                    sym =>
+                      fsteps_nogrp
+                      · ftactic =>
+                          have hj_pos : 0 < j.toNat := by grind (instances := 0)
+                          have hjm1_nat : (j - 1#64).toNat = j.toNat - 1 := by
+                            grind (instances := 0)
+                          have hjm1_lt : j.toNat - 1 < sz.toNat := by omega
+                          have hjm1_len : j.toNat - 1 < tmpJ.length := by omega
+                          let prev := tmpJ[j.toNat - 1]'hjm1_len
+                          have hbdJ := sort_perm_lt_bound (tmp' := tmpJ.set j.toNat x)
+                            (by simp [htmpJ_len]) htl hsz_le hpermJ htmp
+                          have hprev_bd : prev.toNat < 2 * h.max_vars.toNat := by
+                            have h1 := hbdJ (j.toNat - 1) hjm1_lt
+                            rw [List.getElem?_set_ne (by omega),
+                              List.getElem?_eq_getElem hjm1_len, Option.getD_some] at h1
+                            exact h1
+                          have hprev_tr : (prev.setWidth 64).toNat < vs.tarjan_reach.length := by
+                            rw [htrl]; grind (instances := 0)
+                          sym =>
+                            fsteps_nogrp
+                            · ftactic =>
+                                exact hJbrk (j, tmpJ) mJ ⟨hj_le, htmpJ_len, hpermJ, htailJ, hmJ⟩
+                            · ftactic =>
+                                have hprev_q : tmpJ[j.toNat - 1]? = some prev :=
+                                  List.getElem?_eq_getElem hjm1_len
+                                have hpermJ' :
+                                    (((tmpJ.set j.toNat prev).set (j - 1#64).toNat x).take
+                                      sz.toNat).Perm (vs.tmp_lits.take sz.toNat) := by
+                                  rw [hjm1_nat]
+                                  exact sort_shift_hole_take_perm (htmpJ_len.trans htl.symm)
+                                    (htl.symm ▸ hsz_le) hj_pos (by omega) hprev_q hpermJ
+                                sym =>
+                                  fsteps_nogrp
+                                  ftactic =>
+                                    have hprev_eq :
+                                        ∀ {hp : (j - 1#64).toNat < tmpJ.length},
+                                          tmpJ[(j - 1#64).toNat]'hp = prev := fun {hp} => by
+                                      dsimp only [prev]; congr 1
+                                    refine hLoopJ (j - 1#64, tmpJ.set j.toNat prev) _
+                                      (by dsimp only; rw [hjm1_nat]; omega)
+                                      ⟨by rw [hjm1_nat]; omega, by simp [htmpJ_len], hpermJ',
+                                       fun k hk1 hk2 => by
+                                         rw [List.getElem?_set_ne (by omega)]
+                                         exact htailJ k hk1 hk2, ?_⟩
+                                    simp only [hprev_eq] at *
+                                    framecalc
+                      · ftactic =>
+                          exact hJbrk (j, tmpJ) mJ ⟨hj_le, htmpJ_len, hpermJ, htailJ, hmJ⟩
+          · ftactic =>
+              refine hQ tmpI mI htmpI_len hpermI htailI ?_
+              simp only [ArrSet, vivSiftCountsArrs, List.map, ArrSet.sepL, arrAtom, sep_emp]
+              exact hmI
     · ftactic =>
         have hsz_gt1 : 1 < sz.toNat := by grind (instances := 0)
         have hmid_le : ((sz.setWidth 64) >>> 1#64).toNat ≤ sz.toNat := by grind (instances := 0)

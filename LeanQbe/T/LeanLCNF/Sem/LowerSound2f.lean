@@ -893,7 +893,7 @@ private theorem stringPosOp_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs
     {QT : Post rs} {XT : XPost} {rtArg sArg iArg eArg : LArg} {op rw : Nat}
     {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
     {ρ : Frontend.C0.VEnv} {J : JEnv} {mem : Mem 64} {rt s idxV endV : BitVec 64} {σ : HState}
-    {R : Mem 64 → Prop} {K : HPost}
+    {R : Mem 64 → Prop} {K : HPost} {X : HXPost}
     (hΓ : HCallEnvOk m Δ Γ)
     (hop : op = 0 ∨ op = 1 ∨ op = 2 ∨ op = 3 ∨ op = 4 ∨ op = 5)
     (hrun : (rtCall1 rtArg "lcnf_string_pos_op" [imm64 op, sArg, iArg, eArg] rw k).run n =
@@ -902,18 +902,17 @@ private theorem stringPosOp_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs
     (hsId : argIdsBelow sArg n) (hsEv : EvalRtArg ρ sArg s)
     (hiId : argIdsBelow iArg n) (hiEv : EvalRtArg ρ iArg idxV)
     (heId : argIdsBelow eArg n) (heEv : EvalRtArg ρ eArg endV)
-    (hinv : HInv rt σ) (hm : (σ.mem rt ⋆ R) mem)
+    (hinv : HInv rt σ) (hm : (σ.mem rt ⋆ R) mem) (hX : HXPostRel rt R X XT)
     (hpre : ∃ (idx : Nat) (hk : idx < σ.objs.length),
       let sObj := σ.objs[idx]'hk
       let objs := σ.objs.eraseIdx idx
       sObj.addr = s ∧ StrCanon sObj ∧
-      (BitVec.ofNat 64 op = 1#64 ∧ (idxV &&& 1#64) = 0#64 ∧ idxV ≠ 0#64 →
-        ∃ iObj ∈ objs, iObj.addr = idxV ∧ iObj.Wf) ∧
       (∀ o ∈ objs, o.Wf) ∧
       let bs := strPayload sObj
       if BitVec.ofNat 64 op = 3#64 then
-        let b := strPosClamp idxV bs.length
-        let e := strPosClamp endV bs.length
+        let range := strPosExtractRange bs idxV endV
+        let b := range.1
+        let e := range.2
         let sub := if b < e then (bs.take e).drop b else []
         let subLen := if b < e then utf8CountFrom (bs.take e) b else 0
         canAllocBytes σ.st (strAllocBytes (sub.length + 1)) ∧
@@ -921,19 +920,30 @@ private theorem stringPosOp_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs
           let rObj := mkStrObj r 1#32 (sub.length + 1) sub subLen
           StrCanon rObj →
           K ⟨.bits rw, r.setWidth rw⟩ { σ with st := st', objs := rObj :: σ.objs }
+      else if BitVec.ofNat 64 op = 1#64 ∧
+          ((idxV &&& 1#64) = 0#64 ∨ idxV = 0xffffffffffffffff#64) then
+        let nextK (newLimbs : List (BitVec 64)) : Prop :=
+          if 33554429 < newLimbs.length then X panicCapCode σ
+          else
+            canAllocBytes σ.st (mpzAllocBytes newLimbs.length) ∧
+            ∀ r st', r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
+              let rObj := mkMpzObj r 1#32 newLimbs
+              MpzCanon rObj →
+              K ⟨.bits rw, r.setWidth rw⟩ { σ with st := st', objs := rObj :: σ.objs }
+        if (idxV &&& 1#64) = 0#64 then
+          ∃ iObj ∈ objs, iObj.addr = idxV ∧ MpzCanon iObj ∧
+            nextK (Runtime.Spec.Strings.mpzLimbsSucc (iObj.limbs.take iObj.arrSize))
+        else
+          nextK [0x8000000000000000#64]
       else
-        let σ' :=
-          if BitVec.ofNat 64 op = 1#64 ∧ (idxV &&& 1#64) = 0#64 ∧ idxV ≠ 0#64 then
-            { σ with objs := sObj :: incObjList idxV objs }
-          else σ
-        K ⟨.bits rw, (strPosOpVal (BitVec.ofNat 64 op) bs idxV endV).setWidth rw⟩ σ')
+        K ⟨.bits rw, (strPosOpVal (BitVec.ofNat 64 op) bs idxV endV).setWidth rw⟩ σ)
     (hk : ∀ (r : LArg) (ek : LExpr) (ρ' : Frontend.C0.VEnv) (nr : Nat)
         (res : BitVec rw) (σ' : HState) (m' : Mem 64),
       n ≤ nr → (k r).run nr = .ok (ek, n') → argIdsBelow r nr → VEnvAgreeBelow n ρ' ρ →
       LArg.eval ρ' (.bits rw) r = some res → HInv rt σ' → (σ'.mem rt ⋆ R) m' →
       K ⟨.bits rw, res⟩ σ' → LExpr.wp Γ QT XT ek ρ' J m') :
     LExpr.wp Γ QT XT e ρ J mem := by
-  rcases hpre with ⟨idx, hidx, ha, hc, hiObj, hwf, hbody⟩
+  rcases hpre with ⟨idx, hidx, ha, hc, hwf, hbody⟩
   dsimp only at hbody
   let sObj := σ.objs[idx]'hidx
   let objs := σ.objs.eraseIdx idx
@@ -941,41 +951,64 @@ private theorem stringPosOp_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs
     hm_rt_erase hidx hm
   let P : Post [i64] := fun (res, ()) m' =>
     ∃ σ' : HState, HInv rt σ' ∧ (σ'.mem rt ⋆ R) m' ∧ K ⟨.bits rw, res.setWidth rw⟩ σ'
-  have hspec : lcnfStringPosOpSpec (rt, BitVec.ofNat 64 op, s, idxV, endV, ()) mem P
-      (fun _ _ _ _ => False) := by
-    refine ⟨σ.st, sObj, objs, rtScrFrame rt σ R, ha, hc, hiObj, hwf, hm', ?_⟩
+  have hspec : lcnfStringPosOpSpec (rt, BitVec.ofNat 64 op, s, idxV, endV, ()) mem P XT := by
+    refine ⟨σ.st, sObj, objs, rtScrFrame rt σ R, ha, hc, hwf, hm', ?_⟩
     dsimp only
     rcases hop with rfl | rfl | rfl | rfl | rfl | rfl
-    all_goals try
-      rw [ite_eq_left (by decide), ite_eq_right (by decide)]
+    all_goals try (
+      rw [ite_eq_right (fun h => absurd h.1 (by decide)), ite_eq_left (by decide)]
       rw [ite_eq_right (by decide), ite_eq_right (fun h => absurd h.1 (by decide))] at hbody
       exact fun m' hmObj => ⟨σ, hinv, by
         rw [hstate_mem_unfold, lcnfHeap_eraseIdx σ.objs hidx]
-        exact sep_cast hmObj (by dsimp only [sObj, objs, rtScrFrame]; ac_rfl), hbody⟩
-    · rw [ite_eq_left (by decide), ite_eq_left (by decide)]
-      rw [ite_eq_right (by decide)] at hbody
-      intro m' hmObj
-      by_cases hptr : (idxV &&& 1#64) = 0#64 ∧ idxV ≠ 0#64
-      · rw [ite_eq_left ⟨by decide, hptr⟩] at hbody
-        exact ⟨{ σ with objs := sObj :: incObjList idxV objs }, hinv,
-          hmPost_push (st' := σ.st) hmObj, hbody⟩
-      · rw [ite_eq_right (fun h => hptr h.2)] at hbody
-        have hinc : incObjList idxV objs = objs := by
-          by_cases hz : idxV = 0#64
-          · simp [incObjList, hz]
-          · simp [incObjList, show (idxV &&& 1#64) ≠ 0#64 from fun h0 => hptr ⟨h0, hz⟩]
-        rw [hinc] at hmObj
-        have hmPost : (σ.mem rt ⋆ R) m' := by
+        exact sep_cast hmObj (by dsimp only [sObj, objs, rtScrFrame]; ac_rfl), hbody⟩)
+    · have mpzStep : ∀ newLimbs : List (BitVec 64),
+          (if 33554429 < newLimbs.length then X panicCapCode σ
+          else
+            canAllocBytes σ.st (mpzAllocBytes newLimbs.length) ∧
+            ∀ r st', r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
+              let rObj := mkMpzObj r 1#32 newLimbs
+              MpzCanon rObj →
+              K ⟨.bits rw, r.setWidth rw⟩ { σ with st := st', objs := rObj :: σ.objs }) →
+          Runtime.Spec.Strings.mpzAllocPost rt σ.st sObj objs (rtScrFrame rt σ R) newLimbs
+            mem P XT := by
+        intro newLimbs hb
+        dsimp only [Runtime.Spec.Strings.mpzAllocPost]
+        by_cases hbig : 33554429 < newLimbs.length
+        · rw [ite_eq_left hbig] at hb ⊢
+          exact hX panicCapCode σ hb mem hm
+        · rw [ite_eq_right hbig] at hb ⊢
+          rcases hb with ⟨hneed, hpost⟩
+          refine ⟨hneed, fun r st' m' hr0 hr8 hpm hrem hcan hmObj => ?_⟩
+          let rObj := mkMpzObj r 1#32 newLimbs
+          let σ' : HState := { σ with st := st', objs := rObj :: σ.objs }
+          have hmPost : (σ'.mem rt ⋆ R) m' := by
+            rw [hstate_mem_unfold]; dsimp only [σ']
+            rw [lcnfHeap.eq_2, lcnfHeap_eraseIdx σ.objs hidx]
+            exact sep_cast hmObj (by dsimp only [rObj, sObj, objs, rtScrFrame]; ac_rfl)
+          exact ⟨σ', hinv_of_preservesMeta hinv hpm, hmPost, hpost r st' hr0 hr8 hpm hrem hcan⟩
+      by_cases hmpz : (idxV &&& 1#64) = 0#64 ∨ idxV = 0xffffffffffffffff#64
+      · rw [ite_eq_left ⟨rfl, hmpz⟩]
+        rw [ite_eq_right (by decide), ite_eq_left ⟨rfl, hmpz⟩] at hbody
+        by_cases hev : (idxV &&& 1#64) = 0#64
+        · rw [ite_eq_left hev] at hbody ⊢
+          rcases hbody with ⟨iObj, hiMem, hiAddr, hiCanon, hb⟩
+          exact ⟨iObj, hiMem, hiAddr, hiCanon, mpzStep _ hb⟩
+        · rw [ite_eq_right hev] at hbody ⊢
+          exact mpzStep _ hbody
+      · rw [ite_eq_right (fun h => hmpz h.2), ite_eq_left (Or.inr (Or.inl rfl))]
+        rw [ite_eq_right (by decide), ite_eq_right (fun h => hmpz h.2)] at hbody
+        exact fun m' hmObj => ⟨σ, hinv, by
           rw [hstate_mem_unfold, lcnfHeap_eraseIdx σ.objs hidx]
-          exact sep_cast hmObj (by dsimp only [sObj, objs, rtScrFrame]; ac_rfl)
-        exact ⟨σ, hinv, hmPost, hbody⟩
-    · rw [ite_eq_right (by decide), ite_eq_left (by decide)]
-      rw [ite_eq_left (by decide)] at hbody
+          exact sep_cast hmObj (by dsimp only [sObj, objs, rtScrFrame]; ac_rfl), hbody⟩
+    · rw [ite_eq_right (fun h => absurd h.1 (by decide)),
+        ite_eq_right (by decide), ite_eq_left rfl]
+      rw [ite_eq_left rfl] at hbody
       rcases hbody with ⟨hneed, hpost⟩
       refine ⟨hneed, fun r st' m' hr0 hr8 hpm hrem hcan hmObj => ?_⟩
       let bs := strPayload sObj
-      let b := strPosClamp idxV bs.length
-      let eP := strPosClamp endV bs.length
+      let range := strPosExtractRange bs idxV endV
+      let b := range.1
+      let eP := range.2
       let sub := if b < eP then (bs.take eP).drop b else []
       let subLen := if b < eP then utf8CountFrom (bs.take eP) b else 0
       let rObj := mkStrObj r 1#32 (sub.length + 1) sub subLen
@@ -984,7 +1017,7 @@ private theorem stringPosOp_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs
         rw [hstate_mem_unfold]; dsimp only [σ']
         rw [lcnfHeap.eq_2, lcnfHeap_eraseIdx σ.objs hidx]
         exact sep_cast hmObj
-          (by dsimp only [rObj, bs, b, eP, sub, subLen, sObj, objs, rtScrFrame]; ac_rfl)
+          (by dsimp only [rObj, bs, range, b, eP, sub, subLen, sObj, objs, rtScrFrame]; ac_rfl)
       exact ⟨σ', hinv_of_preservesMeta hinv hpm, hmPost, hpost r st' hr0 hr8 hpm hrem hcan⟩
   have hsig : ("lcnf_string_pos_op", [i64, i64, i64, i64, i64], [i64]) ∈ rtCoreCallSigs := by decide
   have hids : ∀ a ∈ [imm64 op, sArg, iArg, eArg], argIdsBelow a n := by
@@ -999,7 +1032,7 @@ private theorem stringPosOp_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs
     (evalRtArgs_cons (evalRtArg_imm64 ρ op) (evalRtArgs_cons hsEv
       (evalRtArgs_cons hiEv (evalRtArgs_cons heEv (evalRtArgs_nil ρ)))))
     (hΓ.rt hsig (Runtime.Spec.Strings.has_lcnf_string_pos_op rtC0CoreEnv_sat_strings _ _ _ _ hspec))
-    (fun _ _ _ _ hf => False.elim hf) ?_
+    (fun _ _ _ _ h => h) ?_
   exact rtCall1_hrw_cont hk
 
 theorem stringPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
@@ -1032,13 +1065,12 @@ theorem stringPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
            let sObj := σ.objs[k]'hk
            let objs := σ.objs.eraseIdx k
            sObj.addr = s ∧ StrCanon sObj ∧
-           (BitVec.ofNat 64 op = 1#64 ∧ (idxV &&& 1#64) = 0#64 ∧ idxV ≠ 0#64 →
-             ∃ iObj ∈ objs, iObj.addr = idxV ∧ iObj.Wf) ∧
            (∀ o ∈ objs, o.Wf) ∧
            let bs := strPayload sObj
            if BitVec.ofNat 64 op = 3#64 then
-             let b := strPosClamp idxV bs.length
-             let e := strPosClamp endV bs.length
+             let range := strPosExtractRange bs idxV endV
+             let b := range.1
+             let e := range.2
              let sub := if b < e then (bs.take e).drop b else []
              let subLen := if b < e then utf8CountFrom (bs.take e) b else 0
              canAllocBytes σ.st (strAllocBytes (sub.length + 1)) ∧
@@ -1046,12 +1078,23 @@ theorem stringPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
                let rObj := mkStrObj r 1#32 (sub.length + 1) sub subLen
                StrCanon rObj →
                K ⟨.bits rw, r.setWidth rw⟩ { σ with st := st', objs := rObj :: σ.objs }
+           else if BitVec.ofNat 64 op = 1#64 ∧
+               ((idxV &&& 1#64) = 0#64 ∨ idxV = 0xffffffffffffffff#64) then
+             let nextK (newLimbs : List (BitVec 64)) : Prop :=
+               if 33554429 < newLimbs.length then X panicCapCode σ
+               else
+                 canAllocBytes σ.st (mpzAllocBytes newLimbs.length) ∧
+                 ∀ r st', r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
+                   let rObj := mkMpzObj r 1#32 newLimbs
+                   MpzCanon rObj →
+                   K ⟨.bits rw, r.setWidth rw⟩ { σ with st := st', objs := rObj :: σ.objs }
+             if (idxV &&& 1#64) = 0#64 then
+               ∃ iObj ∈ objs, iObj.addr = idxV ∧ MpzCanon iObj ∧
+                 nextK (Runtime.Spec.Strings.mpzLimbsSucc (iObj.limbs.take iObj.arrSize))
+             else
+               nextK [0x8000000000000000#64]
            else
-             let σ' :=
-               if BitVec.ofNat 64 op = 1#64 ∧ (idxV &&& 1#64) = 0#64 ∧ idxV ≠ 0#64 then
-                 { σ with objs := sObj :: incObjList idxV objs }
-               else σ
-             K ⟨.bits rw, (strPosOpVal (BitVec.ofNat 64 op) bs idxV endV).setWidth rw⟩ σ'
+             K ⟨.bits rw, (strPosOpVal (BitVec.ofNat 64 op) bs idxV endV).setWidth rw⟩ σ
        | _, _, _ => False) →
       LExpr.wp Γ QT XT e ρ J mem := by
     intro op rw hop sArg iArg restA ws0 wi restW ha hw hr1 hp'
@@ -1066,7 +1109,7 @@ theorem stringPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
       ((hargsEv.2 (sArg, ws0) List.mem_cons_self).toRtArgBV64 hws)
       (hargsIds iArg (List.mem_cons_of_mem _ List.mem_cons_self))
       ((hargsEv.2 (iArg, wi) (List.mem_cons_of_mem _ List.mem_cons_self)).toRtArgBV64 hwi)
-      (argIdsBelow_imm _ _ _) (evalRtArg_imm64 ρ 0) hinv hm hp'
+      (argIdsBelow_imm _ _ _) (evalRtArg_imm64 ρ 0) hinv hm hX hp'
       fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
       hk r ek ρ' J nr n' rw res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK
   have hextract : ∀ (sArg bArg eArg : LArg) (ws0 wb we : Word),
@@ -1080,12 +1123,11 @@ theorem stringPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
            let sObj := σ.objs[k]'hk
            let objs := σ.objs.eraseIdx k
            sObj.addr = s ∧ StrCanon sObj ∧
-           (BitVec.ofNat 64 3 = 1#64 ∧ (idxV &&& 1#64) = 0#64 ∧ idxV ≠ 0#64 →
-             ∃ iObj ∈ objs, iObj.addr = idxV ∧ iObj.Wf) ∧
            (∀ o ∈ objs, o.Wf) ∧
            let bs := strPayload sObj
-           let b := strPosClamp idxV bs.length
-           let e := strPosClamp endV bs.length
+           let range := strPosExtractRange bs idxV endV
+           let b := range.1
+           let e := range.2
            let sub := if b < e then (bs.take e).drop b else []
            let subLen := if b < e then utf8CountFrom (bs.take e) b else 0
            canAllocBytes σ.st (strAllocBytes (sub.length + 1)) ∧
@@ -1102,7 +1144,7 @@ theorem stringPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     simp only [hws, hwb, hwe] at hp'
     exact stringPosOp_rtCall1_wp hΓ (Or.inr (Or.inr (Or.inr (Or.inl rfl)))) hr1 hrt hnrt
       hsId (hsW.toRtArgBV64 hws) hbId (hbW.toRtArgBV64 hwb) heId (heW.toRtArgBV64 hwe)
-      hinv hm (by simpa using hp')
+      hinv hm hX (by simpa using hp')
       fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
       hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK
   by_cases h1 : parts = ["toListImpl"] ∨ parts = ["data"]

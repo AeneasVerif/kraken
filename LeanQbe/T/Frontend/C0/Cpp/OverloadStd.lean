@@ -416,7 +416,7 @@ private def coerceArgForParam (target : QualType) (arg : TypedExpr) : CppExpr :=
 
 /-- Check std-aware assignment/initialization compatibility (`target := src`). -/
 partial def checkStdOrBaseCompat (sym : SymbolTable) (target : QualType) (src : TypedExpr)
-    (ctxDesc : String) : Except String CppExpr := do
+    (ctxDesc : String) (abiOverride? : Option RefAbi := none) : Except String CppExpr := do
   validateStdTypesInQual sym target
   let srcVal := src.ty.stripRef
   -- `const StdTmpl &` uses flattened value-tuple SROA ABI
@@ -444,7 +444,7 @@ partial def checkStdOrBaseCompat (sym : SymbolTable) (target : QualType) (src : 
   | _ =>
     if isNulloptExpr src.expr || isNulloptTy srcVal then
       throw s!"{ctxDesc}: cannot convert 'std::nullopt' to non-optional '{ppQualType target}'"
-    checkAssignCompat sym target src ctxDesc
+    checkAssignCompat sym target src ctxDesc abiOverride?
     pure src.expr
 
 /-- Rank how well `arg` matches parameter `paramTy`:
@@ -454,8 +454,8 @@ partial def checkStdOrBaseCompat (sym : SymbolTable) (target : QualType) (src : 
   `T* -> const T*`, `T* -> void*`, `T[N] -> T*`, `span<T> -> span<const T>`, mutable `>8B`
   lvalue `T -> const T &`).
 * `none` = Incompatible. -/
-partial def rankParamArg (sym : SymbolTable) (paramTy : QualType) (arg : TypedExpr) :
-    Option Nat :=
+partial def rankParamArg (sym : SymbolTable) (paramTy : QualType) (arg : TypedExpr)
+    (abiOverride? : Option RefAbi := none) : Option Nat :=
   let srcVal := arg.ty.stripRef
   match paramTy.ty with
   | .ref inner =>
@@ -477,7 +477,7 @@ partial def rankParamArg (sym : SymbolTable) (paramTy : QualType) (arg : TypedEx
       | _ =>
         if canonTypeEq sym inner.ty srcVal.ty then some 0 else none
     else
-      match refAbiOf sym true false inner.ty with
+      match abiOverride?.getD (refAbiOf sym true false inner.ty) with
       | .valueReg =>
         if canonTypeEq sym inner.ty srcVal.ty then some 0
         else rankParamArg sym { inner with isConst := false } arg
@@ -544,8 +544,14 @@ private def rankCandidate (sym : SymbolTable) (fi : FnInfo) (targs : List TypedE
     none
   else
     let mut maxRank : Nat := 0
-    for (p, a) in (fi.params.take nArgs).zip targs do
-      let r ← rankParamArg sym p.ty a
+    for idx in [:nArgs] do
+      let p := fi.params[idx]!
+      let a := targs[idx]!
+      let abi? := match p.ty.ty with
+        | .ref inner =>
+          some (fnParamRefAbiForSig sym fi.hasMutableReinterpret fi.retTy fi.params idx inner)
+        | _ => none
+      let r ← rankParamArg sym p.ty a abi?
       if r > maxRank then maxRank := r
     some maxRank
 
@@ -656,8 +662,13 @@ private def buildResolvedCallExpr (ctx : CheckCtx) (chk : CheckExprFn) (fi : FnI
       let td ← chk defCtx defE
       allArgs := allArgs ++ [td]
   let mut finalExprs : List CppExpr := []
-  for (p, a) in fi.params.zip allArgs do
-    let ce ← checkStdOrBaseCompat ctx.sym p.ty a s!"argument to '{fi.mangledName}'"
+  for idx in [:fi.params.length] do
+    let p := fi.params[idx]!
+    let a := allArgs[idx]!
+    let abi? := match p.ty.ty with
+      | .ref inner => some (fnParamRefAbiAt ctx.sym fi.mangledName idx inner)
+      | _ => none
+    let ce ← checkStdOrBaseCompat ctx.sym p.ty a s!"argument to '{fi.mangledName}'" abi?
     finalExprs := finalExprs ++ [ce]
   pure {
     expr := .call [fi.mangledName] true finalExprs
@@ -1160,6 +1171,7 @@ private def resolveStdSpecialStmt? (ctx : CheckCtx) (chk : CheckExprFn) (s : Cpp
   | .assign (.var nm) op? rhs =>
     if let some loc := ctx.lookupLocal nm then
       if isStdSroaQualTy loc.ty then
+        ctx.checkNotFrozenVar nm
         if loc.ty.isConst || (loc.ty.isRef && loc.ty.stripRef.isConst) then
           throw s!"cannot modify const variable '{nm}'"
         if op?.isSome then
@@ -1222,6 +1234,7 @@ private def resolveStdSpecialStmt? (ctx : CheckCtx) (chk : CheckExprFn) (s : Cpp
           if let some ci := ctx.sym.classes.get? clsNm then
             if let some fi := ci.fields.find? (·.name == fld) then
               if isStdSroaQualTy fi.ty then
+                ctx.checkNotFrozenVar baseNm
                 if fi.ty.isConst then throw s!"cannot modify const field '{fld}'"
                 let tr ← chk ctx rhs
                 let re ← checkStdOrBaseCompat ctx.sym fi.ty tr s!"assignment to '{fld}'"
@@ -1266,7 +1279,7 @@ partial def mkOverloadHooks (extra : ResolveHooks := {}) : ResolveHooks := {
               ty := fty, isLVal := true, isMemBacked := selfLv.isMemBacked
             }
           if let some (cty, val) := ci.consts.get? nm then
-            return some { expr := .intLit val .none true, ty := cty, isLVal := false }
+            return some { expr := mkConstLiteralExpr ctx.sym cty val, ty := cty, isLVal := false }
     pure none
 
   checkFieldAccess := fun ctx tb fld isArrow => do
@@ -1505,6 +1518,7 @@ def compileCpp0OverloadStd (src : String) (headers : Std.HashMap String String :
   let (unit1, sym1) ← resolveNamespacesAndCollect unit0
   let (unit1b, sym1b) ← collectOperators unit1 sym1
   let unit2 ← expandSugar sym1b unit1b
+  let sym1b := populateAliasReinterpretInfo sym1b unit2
   let hooks := extraHooks.compose (mkOverloadHooks extraHooks)
   let unit3 ← checkAndResolveBodies hooks sym1b unit2
   let (unit5, sym5) ← lowerStdTypesWithSym sym1b unit3

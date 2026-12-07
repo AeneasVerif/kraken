@@ -686,20 +686,28 @@ private theorem foldInstHeader_pretty (b : InstBlock) (hb : InstBlockWf b) :
         (by decide) (by decide) (by decide) (by decide),
       hic_ne, Bool.false_eq_true, ↓reduceIte, bind, Except.bind]
   rw [h1]; dsimp only [Except.bind]
-  -- 2. ISA_SET
-  have h2 : ∀ (acc : InstBlockAcc), acc.blk.isaSet = none →
-      foldInstBlockLines acc (match b.isaSet with | none => [] | some s => ["ISA_SET : " ++ s]) =
-      .ok { acc with blk := { acc.blk with isaSet := b.isaSet } } := by
-    intro acc h0
-    cases hs : b.isaSet with
-    | none => cases acc with | mk blk _ _ _ => cases blk; simp_all [foldInstBlockLines]
+  have stepOptFld : ∀ (pfx : String) (o : Option String)
+      (upd : InstBlock → Option String → InstBlock)
+      (hstep : ∀ (acc : InstBlockAcc) (s : String), SafeValStr s →
+        stepInstBlockLine acc (pfx ++ s) = .ok { acc with blk := upd acc.blk (some s) })
+      (hnone : ∀ (acc : InstBlockAcc), upd acc.blk none = acc.blk →
+        { acc with blk := upd acc.blk none } = acc)
+      (acc : InstBlockAcc), upd acc.blk none = acc.blk → (∀ s, o = some s → SafeValStr s) →
+      foldInstBlockLines acc (match o with | none => [] | some s => [pfx ++ s]) =
+        .ok { acc with blk := upd acc.blk o } := by
+    intro pfx o upd hstep hnone acc h0 ho
+    cases o with
+    | none => simp [foldInstBlockLines, hnone acc h0]
     | some s =>
-      have hss := hisa s hs
+      simp only [foldInstBlockLines, hstep acc s (ho s rfl), bind, Except.bind]
+  -- 2. ISA_SET
+  rw [stepOptFld "ISA_SET : " b.isaSet (fun blk v => { blk with isaSet := v })
+    (fun acc s hss => by
       have hne : s.isEmpty = false := String.isEmpty_eq_false_iff.mpr hss.1.1
-      simp only [foldInstBlockLines, stepInstBlockLine,
-        stepKv "ISA_SET" "ISA_SET : " s hss.1 (by decide) (by decide) (by decide),
-        hne, Bool.false_eq_true, ↓reduceIte, bind, Except.bind]
-  rw [h2 _ rfl]; dsimp only [Except.bind]
+      simp only [stepInstBlockLine,
+        stepKv "ISA_SET" "ISA_SET : " s hss.1 (by decide) (by decide)
+          (by decide), hne, Bool.false_eq_true, ↓reduceIte])
+    (fun acc h0 => by cases acc; simp [h0]) _ rfl hisa]; dsimp only [Except.bind]
   -- 3. CPL
   have h3 : ∀ (acc : InstBlockAcc),
       foldInstBlockLines acc ["CPL : " ++ prettyNat b.cpl] =
@@ -727,20 +735,13 @@ private theorem foldInstHeader_pretty (b : InstBlock) (hb : InstBlockWf b) :
       simp only [foldInstBlockLines, stepInstBlockLine, hkv, hts, bind, Except.bind]
   rw [h4 _ rfl]; dsimp only [Except.bind]
   -- 5. EXCEPTIONS
-  have h5 : ∀ (acc : InstBlockAcc), acc.blk.exceptions = none →
-      foldInstBlockLines acc
-        (match b.exceptions with | none => [] | some s => ["EXCEPTIONS : " ++ s]) =
-      .ok { acc with blk := { acc.blk with exceptions := b.exceptions } } := by
-    intro acc h0
-    cases hs : b.exceptions with
-    | none => cases acc with | mk blk _ _ _ => cases blk; simp_all [foldInstBlockLines]
-    | some s =>
-      have hss := hexc s hs
+  rw [stepOptFld "EXCEPTIONS : " b.exceptions (fun blk v => { blk with exceptions := v })
+    (fun acc s hss => by
       have hne : s.isEmpty = false := String.isEmpty_eq_false_iff.mpr hss.1.1
-      simp only [foldInstBlockLines, stepInstBlockLine,
-        stepKv "EXCEPTIONS" "EXCEPTIONS : " s hss.1 (by decide) (by decide) (by decide),
-        hne, Bool.false_eq_true, ↓reduceIte, bind, Except.bind]
-  rw [h5 _ rfl]; dsimp only [Except.bind]
+      simp only [stepInstBlockLine,
+        stepKv "EXCEPTIONS" "EXCEPTIONS : " s hss.1 (by decide) (by decide)
+          (by decide), hne, Bool.false_eq_true, ↓reduceIte])
+    (fun acc h0 => by cases acc; simp [h0]) _ rfl hexc]; dsimp only [Except.bind]
   -- 6. FLAGS
   have h6 : ∀ (acc : InstBlockAcc), acc.blk.flags = [] →
       foldInstBlockLines acc
@@ -758,19 +759,13 @@ private theorem foldInstHeader_pretty (b : InstBlock) (hb : InstBlockWf b) :
       simp only [foldInstBlockLines, stepInstBlockLine, hkv, hpf, bind, Except.bind]
   rw [h6 _ rfl]; dsimp only [Except.bind]
   -- 7. UNAME
-  have h7 : ∀ (acc : InstBlockAcc), acc.blk.uname = none →
-      foldInstBlockLines acc (match b.uname with | none => [] | some s => ["UNAME : " ++ s]) =
-      .ok { acc with blk := { acc.blk with uname := b.uname } } := by
-    intro acc h0
-    cases hs : b.uname with
-    | none => cases acc with | mk blk _ _ _ => cases blk; simp_all [foldInstBlockLines]
-    | some s =>
-      have hss := hunm s hs
+  rw [stepOptFld "UNAME : " b.uname (fun blk v => { blk with uname := v })
+    (fun acc s hss => by
       have hne : s.isEmpty = false := String.isEmpty_eq_false_iff.mpr hss.1.1
-      simp only [foldInstBlockLines, stepInstBlockLine,
-        stepKv "UNAME" "UNAME : " s hss.1 (by decide) (by decide) (by decide),
-        hne, Bool.false_eq_true, ↓reduceIte, bind, Except.bind]
-  rw [h7 _ rfl]; dsimp only [Except.bind]
+      simp only [stepInstBlockLine,
+        stepKv "UNAME" "UNAME : " s hss.1 (by decide) (by decide)
+          (by decide), hne, Bool.false_eq_true, ↓reduceIte])
+    (fun acc h0 => by cases acc; simp [h0]) _ rfl hunm]; dsimp only [Except.bind]
   -- 8. VERSION
   have h8 : ∀ (acc : InstBlockAcc), acc.blk.version = 0 →
       foldInstBlockLines acc
@@ -799,47 +794,27 @@ private theorem foldInstHeader_pretty (b : InstBlock) (hb : InstBlockWf b) :
         bind, Except.bind]
   rw [h9 _ rfl]; dsimp only [Except.bind]
   -- 10..12. DISASM, DISASM_INTEL, DISASM_ATTSV
-  have h10 : ∀ (acc : InstBlockAcc), acc.blk.disasm = none →
-      foldInstBlockLines acc (match b.disasm with | none => [] | some s => ["DISASM : " ++ s]) =
-      .ok { acc with blk := { acc.blk with disasm := b.disasm } } := by
-    intro acc h0
-    cases hs : b.disasm with
-    | none => cases acc with | mk blk _ _ _ => cases blk; simp_all [foldInstBlockLines]
-    | some s =>
-      have hss := hdis s hs
+  rw [stepOptFld "DISASM : " b.disasm (fun blk v => { blk with disasm := v })
+    (fun acc s hss => by
       have hne : s.isEmpty = false := String.isEmpty_eq_false_iff.mpr hss.1.1
-      simp only [foldInstBlockLines, stepInstBlockLine,
-        stepKv "DISASM" "DISASM : " s hss.1 (by decide) (by decide) (by decide),
-        hne, Bool.false_eq_true, ↓reduceIte, bind, Except.bind]
-  have h11 : ∀ (acc : InstBlockAcc), acc.blk.disasmIntel = none →
-      foldInstBlockLines acc
-        (match b.disasmIntel with | none => [] | some s => ["DISASM_INTEL : " ++ s]) =
-      .ok { acc with blk := { acc.blk with disasmIntel := b.disasmIntel } } := by
-    intro acc h0
-    cases hs : b.disasmIntel with
-    | none => cases acc with | mk blk _ _ _ => cases blk; simp_all [foldInstBlockLines]
-    | some s =>
-      have hss := hdisI s hs
+      simp only [stepInstBlockLine,
+        stepKv "DISASM" "DISASM : " s hss.1 (by decide) (by decide)
+          (by decide), hne, Bool.false_eq_true, ↓reduceIte])
+    (fun acc h0 => by cases acc; simp [h0]) _ rfl hdis]; dsimp only [Except.bind]
+  rw [stepOptFld "DISASM_INTEL : " b.disasmIntel (fun blk v => { blk with disasmIntel := v })
+    (fun acc s hss => by
       have hne : s.isEmpty = false := String.isEmpty_eq_false_iff.mpr hss.1.1
-      simp only [foldInstBlockLines, stepInstBlockLine,
-        stepKv "DISASM_INTEL" "DISASM_INTEL : " s hss.1 (by decide) (by decide) (by decide),
-        hne, Bool.false_eq_true, ↓reduceIte, bind, Except.bind]
-  have h12 : ∀ (acc : InstBlockAcc), acc.blk.disasmAtt = none →
-      foldInstBlockLines acc
-        (match b.disasmAtt with | none => [] | some s => ["DISASM_ATTSV : " ++ s]) =
-      .ok { acc with blk := { acc.blk with disasmAtt := b.disasmAtt } } := by
-    intro acc h0
-    cases hs : b.disasmAtt with
-    | none => cases acc with | mk blk _ _ _ => cases blk; simp_all [foldInstBlockLines]
-    | some s =>
-      have hss := hdisA s hs
+      simp only [stepInstBlockLine,
+        stepKv "DISASM_INTEL" "DISASM_INTEL : " s hss.1 (by decide) (by decide)
+          (by decide), hne, Bool.false_eq_true, ↓reduceIte])
+    (fun acc h0 => by cases acc; simp [h0]) _ rfl hdisI]; dsimp only [Except.bind]
+  rw [stepOptFld "DISASM_ATTSV : " b.disasmAtt (fun blk v => { blk with disasmAtt := v })
+    (fun acc s hss => by
       have hne : s.isEmpty = false := String.isEmpty_eq_false_iff.mpr hss.1.1
-      simp only [foldInstBlockLines, stepInstBlockLine,
-        stepKv "DISASM_ATTSV" "DISASM_ATTSV : " s hss.1 (by decide) (by decide) (by decide),
-        hne, Bool.false_eq_true, ↓reduceIte, bind, Except.bind]
-  rw [h10 _ rfl]; dsimp only [Except.bind]
-  rw [h11 _ rfl]; dsimp only [Except.bind]
-  rw [h12 _ rfl]; dsimp only [Except.bind]
+      simp only [stepInstBlockLine,
+        stepKv "DISASM_ATTSV" "DISASM_ATTSV : " s hss.1 (by decide) (by decide)
+          (by decide), hne, Bool.false_eq_true, ↓reduceIte])
+    (fun acc h0 => by cases acc; simp [h0]) _ rfl hdisA]; dsimp only [Except.bind]
   cases b; rfl
 
 private theorem dropLast_append_getLast_eq {α : Type} :

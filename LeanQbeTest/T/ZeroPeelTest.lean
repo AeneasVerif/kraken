@@ -6,6 +6,9 @@ import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.ZeroPeel
 import LeanQbe.T.OptFlatValue
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
+meta import LeanQbe.T.CopyWiden
 
 /-!
 # Tests of `LeanQbe.T.ZeroPeel`
@@ -409,20 +412,20 @@ theorem bigMemsetZero8_widens_loops :
 theorem bigMemsetZero8_zeroPeel_wf : (Func.zeroPeel bigMemsetZero8).Wf :=
   Func.zeroPeel_wf bigMemsetZero8_wf
 
-#print axioms LeanQbe.T.TFlat.wfCheck_zeroPeelWith
-#print axioms LeanQbe.T.Func.zeroPeelWith_wf
-#print axioms LeanQbe.T.Func.zeroPeelWith_spec
-#print axioms LeanQbe.T.Func.zeroPeelWith_callsOk
-#print axioms LeanQbe.T.Func.zeroPeel_wf
-#print axioms LeanQbe.T.Func.zeroPeel_spec
-#print axioms LeanQbe.T.Func.zeroPeel_callsOk
-#print axioms LeanQbe.T.Fn.zeroPeel_wf
-#print axioms LeanQbe.T.Fn.zeroPeel_spec
-#print axioms LeanQbe.T.Fn.zeroPeel_callsOk
-#print axioms LeanQbe.T.Module.zeroPeel_ok
-#print axioms LeanQbe.T.ZeroPeelTest.readByteLoop_peel_fast_spec
-#print axioms LeanQbe.T.ZeroPeelTest.memsetZero8_zeroPeel_array_spec
-#print axioms LeanQbe.T.ZeroPeelTest.bigMemsetZero8_zeroPeel_wf
+#assert_std3 LeanQbe.T.TFlat.wfCheck_zeroPeelWith
+#assert_std3 LeanQbe.T.Func.zeroPeelWith_wf
+#assert_std3 LeanQbe.T.Func.zeroPeelWith_spec
+#assert_std3 LeanQbe.T.Func.zeroPeelWith_callsOk
+#assert_std3 LeanQbe.T.Func.zeroPeel_wf
+#assert_std3 LeanQbe.T.Func.zeroPeel_spec
+#assert_std3 LeanQbe.T.Func.zeroPeel_callsOk
+#assert_std3 LeanQbe.T.Fn.zeroPeel_wf
+#assert_std3 LeanQbe.T.Fn.zeroPeel_spec
+#assert_std3 LeanQbe.T.Fn.zeroPeel_callsOk
+#assert_std3 LeanQbe.T.Module.zeroPeel_ok
+#assert_std3 LeanQbe.T.ZeroPeelTest.readByteLoop_peel_fast_spec
+#assert_std3 LeanQbe.T.ZeroPeelTest.memsetZero8_zeroPeel_array_spec
+#assert_std3 LeanQbe.T.ZeroPeelTest.bigMemsetZero8_zeroPeel_wf
 
 /-! ## 6. Constant-trip full unrolling (`constUnrollSingle`, `1 ≤ trip ≤ 16`) -/
 
@@ -791,12 +794,12 @@ theorem neg_falseJ0_constUnroll_none :
   dsimp only
   t_kernel_rfl
 
-#print axioms LeanQbe.T.ZeroPeelTest.constLoop4Ult_zeroPeel_wf
-#print axioms LeanQbe.T.ZeroPeelTest.constLoop4Ult_zeroPeel_callsOk
-#print axioms LeanQbe.T.ZeroPeelTest.constLoop4Ult_zeroPeel_spec
-#print axioms LeanQbe.T.ZeroPeelTest.arDzeroPeeledShape_zeroPeel_wf
-#print axioms LeanQbe.T.ZeroPeelTest.arDzeroPeeledShape_zeroPeel_callsOk
-#print axioms LeanQbe.T.ZeroPeelTest.arDaxpyShape_zeroPeel_wf
-#print axioms LeanQbe.T.ZeroPeelTest.arDzeroPeeledShape_folded_no_iv_ops
+#assert_std3 LeanQbe.T.ZeroPeelTest.constLoop4Ult_zeroPeel_wf
+#assert_std3 LeanQbe.T.ZeroPeelTest.constLoop4Ult_zeroPeel_callsOk
+#assert_std3 LeanQbe.T.ZeroPeelTest.constLoop4Ult_zeroPeel_spec
+#assert_std3 LeanQbe.T.ZeroPeelTest.arDzeroPeeledShape_zeroPeel_wf
+#assert_std3 LeanQbe.T.ZeroPeelTest.arDzeroPeeledShape_zeroPeel_callsOk
+#assert_std3 LeanQbe.T.ZeroPeelTest.arDaxpyShape_zeroPeel_wf
+#assert_std3 LeanQbe.T.ZeroPeelTest.arDzeroPeeledShape_folded_no_iv_ops
 
 end LeanQbe.T.ZeroPeelTest

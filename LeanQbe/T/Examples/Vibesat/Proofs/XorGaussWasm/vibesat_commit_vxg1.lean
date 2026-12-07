@@ -67,7 +67,7 @@ private theorem vg_commit_inner_wp {Γ : Env}
     (hAddC : Γ.Has "kissat_new_clause" newClauseSpec)
     (hPop : Γ.Has "vg_popcnt32" vgPopcnt32Spec)
     {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {hp memBase stepOffAddr : BitVec 64} {nSteps provenUnsat : BitVec 32}
+    {hp memBase : BitVec 64} {nSteps : BitVec 32}
     {h hCur : FullHdr} {ext : List (BitVec 64)} {vsCur : ArrVals}
     {wmem : List UInt8} {memCap off idx : Nat} {R : Mem 64 → Prop}
     {mCur : Mem 64} {Q : Post [i64]} {X : XPost} {Js : Cont []}
@@ -91,7 +91,7 @@ private theorem vg_commit_inner_wp {Γ : Env}
     let sc := (rdU32At wmem (off + 4 * idx)).toNat
     let scW := BitVec.setWidth 64 (rdU32At wmem (off + 4 * idx))
     wp Γ Q X
-      (vgCommitInner hp memBase stepOffAddr nSteps provenUnsat h.tmp_lits
+      (vgCommitInner hp h.tmp_lits
         (memBase + scW)
         (BitVec.setWidth 32 (BitVec.truncate 16 (rdU16At wmem (sc + 4))))
         (BitVec.setWidth 32 (BitVec.ofNat 8 (rdU8 wmem (sc + 6)).toNat))
@@ -337,9 +337,8 @@ public theorem vibesat_commit_vxg1_wp (Γ : Env)
           · rename_i J hJ
             exact hJ (h, vs, 0) m
               ⟨rfl, rfl, Nat.le_refl _, Nat.zero_le _, hx⟩ (by framecalc using hmFold)
-          · rename_i J st mCur hInv hmCur hRec
+          · rename_i J st mCur hmCur hRec hcfgCur hcvCur hflCur hIdxLe hxCur
             rcases st with ⟨hCur, vsCur, idx⟩
-            rcases hInv with ⟨hcfgCur, hcvCur, hflCur, hIdxLe, hxCur⟩
             dsimp only [Prod.fst, Prod.snd] at hcfgCur hcvCur hflCur hIdxLe hxCur hmCur
             have hmCurF : (SearchPrepMem hp hCur ext vsCur ⋆ wasmMemBytes memBase wmem ⋆ R) mCur :=
               by framecalc using hmCur
@@ -422,7 +421,6 @@ public theorem vibesat_commit_vxg1_wp (Γ : Env)
                                               (by framecalc using hmJ)
                                       · intro _Js hJs
                                         exact vg_commit_inner_wp
-                                          (stepOffAddr := stepOffAddr) (provenUnsat := provenUnsat)
                                           hAddU hHasB hAddB hHasTern hAddC
                                           hPop hw64 hcfgCur hcvCur hflCur hxCur hmCurF
                                           hTbl hIdxLt hJs hk

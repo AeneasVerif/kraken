@@ -175,8 +175,8 @@ private theorem mkMpzNatObj_canon_of_natOfBytesS {p : BitVec 64} {srcData : List
       exact ⟨trivial, hnMax, by omega⟩
   have hge63 : 2 ^ 63 ≤ natOfBytesS srcData := natOfBytesS_ge_2p63 hge8
   refine ⟨⟨hwf, rfl, rfl, rfl, hn1, hnMax, hlast, hval, hge63⟩,
-    ⟨hp0, hp8, by dsimp [mkMpzNatObj]; decide, rfl, rfl, rfl, rfl,
-      by dsimp [mkMpzNatObj]; omega, ?_⟩⟩
+    ⟨hp0, hp8, by dsimp [mkMpzNatObj]; decide, by dsimp [mkMpzNatObj]; decide,
+      rfl, rfl, rfl, by dsimp [mkMpzNatObj]; omega, ?_⟩⟩
   dsimp [mkMpzNatObj]
   unfold ffiMpzMaxLimbs at hnMax
   omega

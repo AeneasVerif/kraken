@@ -1,6 +1,7 @@
 module
 
 import LeanQbe.T.Native.Spec
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Spec
 
 /-!
@@ -453,13 +454,13 @@ theorem incLen_returns_iff_forall_spec (obs : NativeObs) :
   NativeSem.returns_iff_forall_spec_ofExec
     (sampleImg_spec_incLen.mono fun _ _ _ _ => trivial) (by decide)
 
-#print axioms LeanQbe.T.Native.CodeImage.post_of_returns
-#print axioms LeanQbe.T.Native.CodeImage.domOk_consistent
-#print axioms LeanQbeTest.T.NativeSpecTest.incImm41_post_42
-#print axioms LeanQbeTest.T.NativeSpecTest.incLen_post_4
-#print axioms LeanQbeTest.T.NativeSpecTest.boundedLenDom_inDom_consistent
-#print axioms LeanQbeTest.T.NativeSpecTest.boundedLenDom_excludes_outDomOversized
-#print axioms LeanQbeTest.T.NativeSpecTest.nondet_both_outcomes_consistent
-#print axioms LeanQbeTest.T.NativeSpecTest.wide_returns_of_narrow_mono_sem
+#assert_std3 LeanQbe.T.Native.CodeImage.post_of_returns
+#assert_std3 LeanQbe.T.Native.CodeImage.domOk_consistent
+#assert_std3 LeanQbeTest.T.NativeSpecTest.incImm41_post_42
+#assert_std3 LeanQbeTest.T.NativeSpecTest.incLen_post_4
+#assert_std3 LeanQbeTest.T.NativeSpecTest.boundedLenDom_inDom_consistent
+#assert_std3 LeanQbeTest.T.NativeSpecTest.boundedLenDom_excludes_outDomOversized
+#assert_std3 LeanQbeTest.T.NativeSpecTest.nondet_both_outcomes_consistent
+#assert_std3 LeanQbeTest.T.NativeSpecTest.wide_returns_of_narrow_mono_sem
 
 end LeanQbeTest.T.NativeSpecTest

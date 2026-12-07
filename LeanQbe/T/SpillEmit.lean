@@ -1121,6 +1121,42 @@ def blkHasCall : Tree → Bool
   | .jnz _ _ _ _ t e => blkHasCall t || blkHasCall e
   | .jump .. | .ret .. | .exit .. | .stop _ => false
 
+def blkCallCount : Tree → Nat
+  | .call _ _ _ _ _ _ _ k => 1 + blkCallCount k
+  | .let_ _ _ _ _ _ k | .load _ _ _ _ _ k | .store _ _ _ _ _ k
+  | .skip _ _ k | .group _ _ k => blkCallCount k
+  | .jnz _ _ _ _ t e => blkCallCount t + blkCallCount e
+  | .jump .. | .ret .. | .exit .. | .stop _ => 0
+
+def blkVarUseSitesWith (addrDepsOf rmwDepsOf : Nat → Option (List Nat)) (x : Nat) : Tree → Nat
+  | .let_ _ ip _ _ op k =>
+    let ops := (addrDepsOf ip).getD (opVarIds op)
+    (if natMem x ops then 1 else 0) + blkVarUseSitesWith addrDepsOf rmwDepsOf x k
+  | .load _ ip _ _ a k =>
+    let ops := (addrDepsOf ip).getD (argVarIds a)
+    (if natMem x ops then 1 else 0) + blkVarUseSitesWith addrDepsOf rmwDepsOf x k
+  | .store _ ip _ v a k =>
+    let ops := (rmwDepsOf ip).getD (dedup (argVarIds v ++ (addrDepsOf ip).getD (argVarIds a)))
+    (if natMem x ops then 1 else 0) + blkVarUseSitesWith addrDepsOf rmwDepsOf x k
+  | .call _ _ _ _ _ _ args k =>
+    (if natMem x (tupVarIds args) then 1 else 0) + blkVarUseSitesWith addrDepsOf rmwDepsOf x k
+  | .jnz _ _ cx _ t e =>
+    let c0 := if Nat.beq x cx then 1 else 0
+    let ct := blkVarUseSitesWith addrDepsOf rmwDepsOf x t
+    let ce := blkVarUseSitesWith addrDepsOf rmwDepsOf x e
+    c0 + (if ct > 0 && ce > 0 then max ct ce else ct + ce)
+  | .skip _ _ k | .group _ _ k => blkVarUseSitesWith addrDepsOf rmwDepsOf x k
+  | .jump _ _ _ _ args | .ret _ _ _ args | .exit _ _ _ _ args =>
+    if natMem x (tupVarIds args) then 1 else 0
+  | .stop _ => 0
+
+def blkCallWeightWith (ipWOf : Nat → Nat) : Tree → Nat
+  | .call _ ip _ _ _ _ _ k => ipWOf ip + blkCallWeightWith ipWOf k
+  | .let_ _ _ _ _ _ k | .load _ _ _ _ _ k | .store _ _ _ _ _ k
+  | .skip _ _ k | .group _ _ k => blkCallWeightWith ipWOf k
+  | .jnz _ _ _ _ t e => blkCallWeightWith ipWOf t + blkCallWeightWith ipWOf e
+  | .jump .. | .ret .. | .exit .. | .stop _ => 0
+
 /-- Loop-scoped register residency (`cfg.loopRegIn`, `D1`): for each loop header `l` (innermost
 first), give slot-homed loop invariants `x ∈ lTrie[l]` a free GPR unused across the whole loop
 and attach `(x, r, inS := true)` to `l` and every loop block where `x` is live. -/
@@ -1130,6 +1166,7 @@ def addLoopRegIn {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond)) (usedCs : Lis
   if !c.cfg.loopRegIn then rin0
   else
     let gprBudget := c.nGpr + usedCs.length
+    let isWide := Nat.ble 12 c.nGpr
     let blkMap : Std.HashMap Nat (List (Nat × Ty) × Tree) :=
       blocks.foldl (fun m (l, ps, body) => m.insert l (ps, body)) {}
     let isSlot64 (x : Nat) : Bool :=
@@ -1145,7 +1182,31 @@ def addLoopRegIn {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond)) (usedCs : Lis
       let loopSet := hashSetOfList loopBlks
       let hasCall := loopBlks.any fun b =>
         match blkMap.get? b with | some (_, body) => blkHasCall body | none => false
-      let pool := if hasCall then usedCs else c.gAlloc ++ usedCs
+      let inLoopCallW :=
+        if !hasCall then 0
+        else loopBlks.foldl (fun s b =>
+          match blkMap.get? b with
+          | some (_, body) => s + blkCallWeightWith (c.ipW.getD · 0) body
+          | none => s) 0
+      let pool :=
+        if !hasCall then c.gAlloc ++ usedCs
+        else if isWide then usedCs ++ c.gAlloc.reverse
+        else usedCs
+      let entryWOf (x : Nat) : Nat :=
+        c.blkEdges.foldl (fun s (src, dst, w, _) =>
+          if !loopSet.contains src && loopSet.contains dst &&
+              natMem x (c.lTrie.getD dst []) then s + w
+          else s) 0
+      let useWOf (x : Nat) : Nat :=
+        loopBlks.foldl (fun s b =>
+          if natMem x (c.blkUses.getD b []) then
+            match blkMap.get? b with
+            | some (_, body) => s + blkUseWeight c x body
+            | none => s
+          else s) 0
+      let regProfitOk (r useW ew : Nat) : Bool :=
+        if hasCall && Nat.blt r c.nGpr then Nat.blt (4 * inLoopCallW + 2 * ew) useW
+        else Nat.blt (ew + ew / 2) useW
       let busyAt (rT : Trie (List (Nat × Nat × Bool))) (b : Nat) : List Nat :=
         let ps := c.bparams.getD b []
         dedup (gprHomes home (c.lTrie.getD b [] ++ ps) ++ (rT.getD b []).map (·.2.1))
@@ -1160,6 +1221,7 @@ def addLoopRegIn {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond)) (usedCs : Lis
       -- First propagate any `regIn` entry already chosen at header `l` to other loop blocks.
       let rin1 := (rin.getD l []).foldl (fun rT (x, r, _) =>
         if !isSlot64 x || isParamInLoop x || !natMem r pool then rT
+        else if hasCall && Nat.blt r c.nGpr && !regProfitOk r (useWOf x) (entryWOf x) then rT
         else
           let lbs := liveBlksOf x
           let ok := lbs.all fun b =>
@@ -1171,47 +1233,91 @@ def addLoopRegIn {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond)) (usedCs : Lis
             if (t.getD b []).any (fun (y, _, _) => Nat.beq y x) then t
             else t.insert b ((x, r, true) :: t.getD b [])) rT) rin
       let free1 := pool.filter (!natMem · (usedInLoop rin1))
-      if free1.isEmpty then rin1
-      else
-        let slotVarsUsed := dedup (loopBlks.flatMap fun b =>
-          (c.blkUses.getD b []).filter isSlot64)
-        let cands0 := (c.lTrie.getD l []).filterMap fun x =>
-          if !isSlot64 x || isParamInLoop x then none
-          else if loopBlks.any (fun b => (rin1.getD b []).any fun (y, _, _) => Nat.beq y x) then
-            none
-          else
-            let useW := loopBlks.foldl (fun s b =>
-              if natMem x (c.blkUses.getD b []) then
-                match blkMap.get? b with
-                | some (_, body) => s + blkUseWeight c x body
-                | none => s
-              else s) 0
-            if Nat.beq useW 0 then none
+      let rin2 :=
+        if free1.isEmpty then rin1
+        else
+          let slotVarsUsed := dedup (loopBlks.flatMap fun b =>
+            (c.blkUses.getD b []).filter isSlot64)
+          let cands0 := (c.lTrie.getD l []).filterMap fun x =>
+            if !isSlot64 x || isParamInLoop x then none
+            else if loopBlks.any (fun b => (rin1.getD b []).any fun (y, _, _) => Nat.beq y x) then
+              none
             else
-              let entryW := c.blkEdges.foldl (fun s (src, dst, w, _) =>
-                if !loopSet.contains src && loopSet.contains dst &&
-                    natMem x (c.lTrie.getD dst []) then s + w
-                else s) 0
-              if Nat.blt (entryW + entryW / 2) useW then some (useW, x) else none
-        let cands := cands0.mergeSort fun a b => Nat.ble b.1 a.1
-        (cands.foldl (fun (rT, fr, prom) (_, x) =>
-          match fr with
-          | [] => (rT, [], prom)
-          | r :: frRest =>
-            let hasOtherSlot := slotVarsUsed.any fun u =>
-              !Nat.beq u x && !natMem u prom &&
-                !(rin1.getD l []).any fun (y, _, _) => Nat.beq y u
-            if frRest.isEmpty && hasOtherSlot then (rT, fr, prom)
-            else
-              let lbs := liveBlksOf x
-              let ok := lbs.all fun b =>
-                let bz := busyAt rT b
-                !natMem r bz && Nat.blt (bz.length + needPlocOf b) gprBudget
-              if !ok then (rT, fr, prom)
+              let useW := useWOf x
+              if Nat.beq useW 0 then none
               else
-                let rT' := lbs.foldl (fun t b =>
-                  t.insert b ((x, r, true) :: t.getD b [])) rT
-                (rT', frRest, x :: prom)) (rin1, free1, [])).1) rin0
+                let ew := entryWOf x
+                if Nat.blt (ew + ew / 2) useW then some (useW, ew, x) else none
+          let cands := cands0.mergeSort fun a b => Nat.ble b.1 a.1
+          (cands.foldl (fun (rT, fr, prom) (useW, ew, x) =>
+            match fr with
+            | [] => (rT, [], prom)
+            | r :: frRest =>
+              let hasOtherSlot := slotVarsUsed.any fun u =>
+                !Nat.beq u x && !natMem u prom &&
+                  !(rin1.getD l []).any fun (y, _, _) => Nat.beq y u
+              if !regProfitOk r useW ew || (frRest.isEmpty && hasOtherSlot) then (rT, fr, prom)
+              else
+                let lbs := liveBlksOf x
+                let ok := lbs.all fun b =>
+                  let bz := busyAt rT b
+                  !natMem r bz && Nat.blt (bz.length + needPlocOf b) gprBudget
+                if !ok then (rT, fr, prom)
+                else
+                  let rT' := lbs.foldl (fun t b =>
+                    t.insert b ((x, r, true) :: t.getD b [])) rT
+                  (rT', frRest, x :: prom)) (rin1, free1, [])).1
+      if !isWide || loopBlks.length ≤ 2 then rin2
+      else
+        let freeInBlk (rT : Trie (List (Nat × Nat × Bool))) (b r : Nat) : Bool :=
+          let bz := busyAt rT b
+          let allRegs := dedup (bz ++ gprHomes home (c.blkUses.getD b []))
+          !natMem r allRegs && Nat.blt (bz.length + needPlocOf b) gprBudget
+        let hdrFree := pool.filter (freeInBlk rin2 l)
+        let regOrder := hdrFree ++ pool.filter (!natMem · hdrFree)
+        if regOrder.isEmpty then rin2
+        else
+          let subCands0 := (c.lTrie.getD l []).filterMap fun x =>
+            if !isSlot64 x || isParamInLoop x then none
+            else if loopBlks.any (fun b => (rin2.getD b []).any fun (y, _, _) => Nat.beq y x) then
+              none
+            else
+              let uW := useWOf x
+              if Nat.beq uW 0 then none else some (uW, x)
+          let subCands := subCands0.mergeSort fun a b => Nat.ble b.1 a.1
+          subCands.foldl (fun rT (uW, x) =>
+            let useBlksX := loopBlks.filter fun b => natMem x (c.blkUses.getD b [])
+            let lbsX := liveBlksOf x
+            match regOrder.find? (fun r => useBlksX.all (freeInBlk rT · r)) with
+            | none => rT
+            | some r =>
+              let actBlks := lbsX.filter (freeInBlk rT · r)
+              let actSet := hashSetOfList actBlks
+              if actBlks.isEmpty || !(useBlksX.all (actSet.contains ·)) then rT
+              else
+                let (totEnW, nEn) := c.blkEdges.foldl (fun (ew, ne) (src, dst, w, _) =>
+                  if !actSet.contains src && actSet.contains dst &&
+                      natMem x (c.lTrie.getD dst []) then
+                    (ew + w, ne + 1)
+                  else (ew, ne)) (0, 0)
+                let (actCallW, nActCalls) :=
+                  if !hasCall || !Nat.blt r c.nGpr then (0, 0)
+                  else actBlks.foldl (fun (cw, cc) b =>
+                    match blkMap.get? b with
+                    | some (_, body) =>
+                      (cw + blkCallWeightWith (c.ipW.getD · 0) body, cc + blkCallCount body)
+                    | none => (cw, cc)) (0, 0)
+                let nLoads := useBlksX.foldl (fun s b =>
+                  match blkMap.get? b with
+                  | some (_, body) => s + blkVarUseSitesWith c.addrDeps.find? c.rmwDeps.find? x body
+                  | none => s) 0
+                let okW :=
+                  if hasCall && Nat.blt r c.nGpr then
+                    Nat.blt (4 * actCallW + 2 * totEnW) uW
+                  else Nat.blt (totEnW + totEnW / 2) uW
+                if !okW || !Nat.blt (nEn + nActCalls) nLoads then rT
+                else
+                  actBlks.foldl (fun t b => t.insert b ((x, r, true) :: t.getD b [])) rT) rin2) rin0
 
 def triePush {α : Type} (t : Trie (List α)) (k : Nat) (v : α) : Trie (List α) :=
   t.insert k (v :: t.getD k [])
@@ -1262,6 +1368,44 @@ def scanSlotIdentB {C : Type} (bparams : Trie (List Nat)) (home : Trie (Home C))
     (acc : Trie Bool) : TreeBlocks → Trie Bool
   | .nil => acc
   | .cons _ _ b bs => scanSlotIdentB bparams home (scanSlotIdent bparams home acc b) bs
+end
+
+mutual
+def scanSlotPlocBad {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
+    (bk : Trie (Nat × SlotWidth × Bool)) (usedCs : List Nat) (bad : Trie Bool) :
+    Tree → Trie Bool
+  | .let_ _ _ _ _ _ k | .load _ _ _ _ _ k | .store _ _ _ _ _ k
+  | .call _ _ _ _ _ _ _ k | .skip _ _ k => scanSlotPlocBad c home bk usedCs bad k
+  | .jnz _ _ _ _ t1 t2 =>
+    scanSlotPlocBad c home bk usedCs (scanSlotPlocBad c home bk usedCs bad t1) t2
+  | .group _ bs k =>
+    scanSlotPlocBadB c home bk usedCs (scanSlotPlocBad c home bk usedCs bad k) bs
+  | .jump _ _ j _ _ =>
+    let varSlot (x : Nat) : Option (Nat × Nat) :=
+      match home.getD x .none with
+      | .slot s w => some (s, w.slots)
+      | _ => match bk.find? x with | some (s, w, _) => some (s, w.slots) | none => none
+    let ps := c.bparams.getD j []
+    let liveSlots := (c.lTrie.getD j []).filterMap varSlot
+    let paramSlots := ps.map fun p => match home.getD p .none with
+      | .slot s w => some (s, w.slots) | _ => none
+    (ps.zip (List.range ps.length)).foldl (fun b (p, idx) =>
+      match home.getD p .none with
+      | .slot s .w64 =>
+        let paramConf := (paramSlots.zip (List.range paramSlots.length)).any fun (so, idx') =>
+          !Nat.beq idx idx' && match so with
+            | some (s', k') => rangesOverlap s 1 s' k' | none => false
+        let liveConf := liveSlots.any fun (s', k') => rangesOverlap s 1 s' k'
+        if paramConf || liveConf then b.insert p true else b
+      | _ => b) bad
+  | _ => bad
+
+def scanSlotPlocBadB {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
+    (bk : Trie (Nat × SlotWidth × Bool)) (usedCs : List Nat) (bad : Trie Bool) :
+    TreeBlocks → Trie Bool
+  | .nil => bad
+  | .cons _ _ b bs =>
+    scanSlotPlocBadB c home bk usedCs (scanSlotPlocBad c home bk usedCs bad b) bs
 end
 
 /-- Execution weight with which `p` is first read in a tree of weight `w` before any call or

@@ -401,7 +401,7 @@ private theorem nvArr1_wf : nvArr1.Wf := by
   simp [nvArr1, mkArrObj, closureTag, arrayTag]
 
 private theorem nvMpz1_canon : MpzCanon nvMpz1 := by
-  refine ⟨by decide, by decide, by decide, rfl, rfl, rfl, by decide, by decide, by decide⟩
+  refine ⟨by decide, by decide, by decide, by decide, rfl, rfl, by decide, by decide, by decide⟩
 
 private theorem natToDecimalBytes_0 : natToDecimalBytes 0 = [48] := by
   simp [natToDecimalBytes]
@@ -566,14 +566,12 @@ public theorem nv_lcnf_string_pos_op_of {Γ : Env}
       (fun _ _ _ _ => False) := by
   apply hSound
   refine ⟨nvRtSt, nvStr1, [], lcnfObjMem nvStr2, rfl, nvStr1_canon,
-    fun h => by exact absurd h.1 (by decide), fun o ho => by contradiction,
+    fun o ho => by contradiction,
     by
       simpa [lcnfHeap, Std.ExtHashMap.sep_emp, Std.ExtHashMap.sep_assoc] using nvStrSlabMem_split,
     ?_⟩
-  rw [ite_eq_left (Or.inl rfl)]
-  intro objs' m' hm'
-  dsimp only [objs'] at hm'
-  rw [ite_eq_right (by decide)] at hm'
+  rw [ite_eq_right (by decide), ite_eq_left (Or.inl rfl)]
+  intro m' hm'
   simp only [lcnfHeap, Std.ExtHashMap.sep_emp] at hm'
   exact ⟨by decide, sep_cast hm' (by simp only [Std.ExtHashMap.sep_assoc])⟩
 

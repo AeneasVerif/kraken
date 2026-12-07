@@ -9,6 +9,7 @@ import LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
 import LeanQbe.T.Examples.Vibesat.Src.Search
 import LeanQbe.T.Examples.Vibesat.Src.Full
 import LeanQbe.T.PrintCpp
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.Vibesat.Wasm.GuestBytes
 meta import LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
 meta import LeanQbe.T.Examples.Vibesat.Src.Search
@@ -112,10 +113,10 @@ theorem link_wf {gs : List Fn} (hg : ∀ f ∈ gs, f.Wf) :
 
 end LeanQbeTest.T.WasmVibesatPilotTest
 
-#print axioms LeanQbeTest.T.WasmVibesatPilotTest.valid_wasm_ok
-#print axioms LeanQbeTest.T.WasmVibesatPilotTest.hostile_wasm_ok
-#print axioms LeanQbeTest.T.WasmVibesatPilotTest.valid_wasm_semScc
-#print axioms LeanQbeTest.T.WasmVibesatPilotTest.host_wf
-#print axioms LeanQbeTest.T.WasmVibesatPilotTest.xorgauss_wf
-#print axioms LeanQbeTest.T.WasmVibesatPilotTest.search_wf
-#print axioms LeanQbeTest.T.WasmVibesatPilotTest.link_wf
+#assert_std3 LeanQbeTest.T.WasmVibesatPilotTest.valid_wasm_ok
+#assert_std3 LeanQbeTest.T.WasmVibesatPilotTest.hostile_wasm_ok
+#assert_std3 LeanQbeTest.T.WasmVibesatPilotTest.valid_wasm_semScc
+#assert_std3 LeanQbeTest.T.WasmVibesatPilotTest.host_wf
+#assert_std3 LeanQbeTest.T.WasmVibesatPilotTest.xorgauss_wf
+#assert_std3 LeanQbeTest.T.WasmVibesatPilotTest.search_wf
+#assert_std3 LeanQbeTest.T.WasmVibesatPilotTest.link_wf

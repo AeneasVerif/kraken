@@ -262,9 +262,10 @@ public theorem checkVal_step_agree {env : RcModEnv} {ctx ctx' : RcCtx} {x : Nat}
     simp only [pure, Except.pure, Except.ok.injEq] at hrest
     exact of_put_only hrest.symm rfl
   | box _ y =>
-    obtain ⟨_, _, hrest⟩ := except_bind_ok hcv
-    simp only [pure, Except.pure, Except.ok.injEq] at hrest
-    exact of_put_only hrest.symm rfl
+    simp only [pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at hcv
+    repeat (split at hcv <;> try (cases hcv; done))
+    cases hcv
+    exact of_put_only rfl rfl
   | unbox y =>
     obtain ⟨_, _, hrest⟩ := except_bind_ok hcv
     simp only [pure, Except.pure, Except.ok.injEq] at hrest

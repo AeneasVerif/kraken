@@ -17,6 +17,7 @@ meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalcExt.StateLens
 meta import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Tests & 14-Array C0 Benchmark for `FrameCalcExt.StateLens`
@@ -278,44 +279,25 @@ theorem ws14_pack_loop_safe (Γ : Env) (X : XPost)
 #assert_std3 LeanQbe.T.FC.Ext.CtxBox.intro
 #assert_std3 LeanQbe.T.FC.Ext.Ws.focus1
 #assert_std3 LeanQbe.T.FC.Ext.Ws.focus2
-#assert_std3 LeanQbe.T.FC.Ext.Ws.focus3
-#assert_std3 LeanQbe.T.FC.Ext.Ws.unfocus1
-#assert_std3 LeanQbe.T.FC.Ext.Ws.unfocus2
-#assert_std3 LeanQbe.T.FC.Ext.Ws.unfocus3
-#assert_std3 LeanQbe.T.FC.Ext.Ws.focusRest1
-#assert_std3 LeanQbe.T.FC.Ext.Ws.unfocusRest1
-#assert_std3 LeanQbe.T.FC.Ext.Ws.withSlice1
-#assert_std3 LeanQbe.T.FC.Ext.Ws.withSlice2
-#assert_std3 LeanQbe.T.FC.Ext.Ws.withSlice3
-#assert_std3 LeanQbe.T.FC.Ext.Ws.updateSlice1
-#assert_std3 LeanQbe.T.FC.Ext.Ws.updateSlice2
-#assert_std3 LeanQbe.T.FC.Ext.Ws.updateSlice3
-#assert_std3 LeanQbe.T.FC.Ext.SetLens.At_set_get
-#assert_std3 LeanQbe.T.FC.Ext.SetLens.focus1
-#assert_std3 LeanQbe.T.FC.Ext.SetLens.focus2
-#assert_std3 LeanQbe.T.FC.Ext.SetLens.focus3
-#assert_std3 LeanQbe.T.FC.Ext.SetLens.unfocus1_set
-#assert_std3 LeanQbe.T.FC.Ext.SetLens.unfocus2_set
-#assert_std3 LeanQbe.T.FC.Ext.SetLens.unfocus3_set
-#assert_std3 LeanQbe.T.FC.Ext.SetLens.withSlice1
-#assert_std3 LeanQbe.T.FC.Ext.SetLens.withSlice2
-#assert_std3 LeanQbe.T.FC.Ext.SetLens.readWriteSlice2
-#assert_std3 LeanQbe.T.FC.Ext.SetLens.updateSlice1
-#assert_std3 LeanQbe.T.FC.Ext.SetLens.updateSlice2
-#assert_std3 LeanQbe.T.FC.Ext.SetLens.readWriteUpdate2
-#assert_std3 LeanQbe.T.FC.Ext.SetLens.updateSlice3
-#assert_std3 LeanQbe.T.FC.Ext.SetLens.read2Write1Update3
-#assert_std3 LeanQbe.T.FC.Ext.Ws.Store.get_set_self
-#assert_std3 LeanQbe.T.FC.Ext.Ws.Store.get_set_ne
-#assert_std3 schema_store_laws_test
-#assert_std3 schema_rest_carve_roundtrip_test
-#assert_std3 setlens_withSlice_readWrite_test
-#assert_std3 ws14_focus_unfocus1_by_test
-#assert_std3 ws14_focus_unfocus2_sym_test
-#assert_std3 ws14_focus_unfocus3_test
-#assert_std3 ws14_focus_rest_and_explicit_unfocus_test
-#assert_std3 fbox_funbox_ctx_test
-#assert_std3 frameproc_autocarve_c0_test
-#assert_std3 ws14_pack_loop_safe
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``LeanQbe.T.FC.Ext.Ws.focus3, ``LeanQbe.T.FC.Ext.Ws.unfocus1, ``LeanQbe.T.FC.Ext.Ws.unfocus2,
+  ``LeanQbe.T.FC.Ext.Ws.unfocus3, ``LeanQbe.T.FC.Ext.Ws.focusRest1,
+  ``LeanQbe.T.FC.Ext.Ws.unfocusRest1, ``LeanQbe.T.FC.Ext.Ws.withSlice1,
+  ``LeanQbe.T.FC.Ext.Ws.withSlice2, ``LeanQbe.T.FC.Ext.Ws.withSlice3,
+  ``LeanQbe.T.FC.Ext.Ws.updateSlice1, ``LeanQbe.T.FC.Ext.Ws.updateSlice2,
+  ``LeanQbe.T.FC.Ext.Ws.updateSlice3, ``LeanQbe.T.FC.Ext.SetLens.At_set_get,
+  ``LeanQbe.T.FC.Ext.SetLens.focus1, ``LeanQbe.T.FC.Ext.SetLens.focus2,
+  ``LeanQbe.T.FC.Ext.SetLens.focus3, ``LeanQbe.T.FC.Ext.SetLens.unfocus1_set,
+  ``LeanQbe.T.FC.Ext.SetLens.unfocus2_set, ``LeanQbe.T.FC.Ext.SetLens.unfocus3_set,
+  ``LeanQbe.T.FC.Ext.SetLens.withSlice1, ``LeanQbe.T.FC.Ext.SetLens.withSlice2,
+  ``LeanQbe.T.FC.Ext.SetLens.readWriteSlice2, ``LeanQbe.T.FC.Ext.SetLens.updateSlice1,
+  ``LeanQbe.T.FC.Ext.SetLens.updateSlice2, ``LeanQbe.T.FC.Ext.SetLens.readWriteUpdate2,
+  ``LeanQbe.T.FC.Ext.SetLens.updateSlice3, ``LeanQbe.T.FC.Ext.SetLens.read2Write1Update3,
+  ``LeanQbe.T.FC.Ext.Ws.Store.get_set_self, ``LeanQbe.T.FC.Ext.Ws.Store.get_set_ne,
+  ``schema_store_laws_test, ``schema_rest_carve_roundtrip_test,
+  ``setlens_withSlice_readWrite_test, ``ws14_focus_unfocus1_by_test,
+  ``ws14_focus_unfocus2_sym_test, ``ws14_focus_unfocus3_test,
+  ``ws14_focus_rest_and_explicit_unfocus_test, ``fbox_funbox_ctx_test,
+  ``frameproc_autocarve_c0_test, ``ws14_pack_loop_safe]
 
 end LeanQbeTest.T.FrameCalcStateLensTest

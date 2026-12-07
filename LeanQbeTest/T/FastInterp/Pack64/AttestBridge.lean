@@ -11,6 +11,7 @@ import LeanQbe.T.Examples.FastInterp.LratFiLemmas
 import LeanQbe.T.Examples.FastInterp.AriscaFiLemmas
 import LeanQbe.T.Examples.FastInterp.KitLemmas
 import LeanQbe.T.Examples.LratBytes.Ref.Format
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.FastInterp.AttestBridge
 meta import LeanQbe.T.Examples.Native.LratBytes
 meta import LeanQbe.T.Examples.Native.AriscaCheck
@@ -180,5 +181,9 @@ private def runPolyRegistryTest : IO Bool := do
 /-- info: true -/
 #guard_msgs in
 #eval runPolyRegistryTest
+
+
+#assert_std3 lratBytes_spec6At
+#assert_std3 ariscaFi_spec6At
 
 end LeanQbeTest.T.FastInterp.Pack64.AttestBridge

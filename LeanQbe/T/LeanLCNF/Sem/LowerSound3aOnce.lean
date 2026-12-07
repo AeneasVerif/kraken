@@ -303,7 +303,7 @@ theorem hDec1Rel_globalsPres {x : BitVec 64} {ty : LcTy} {σ σ' : HState}
   · rw [hrel]; exact GlobalsPres.refl σ
   · split at hrel
     · rw [hrel]; exact GlobalsPres.refl σ
-    · rcases hrel with ⟨_, _, _, _, rfl⟩ | ⟨idx, hidx, _, hgt, rfl⟩ | ⟨hpm, _, _, _, hdc⟩
+    · rcases hrel with ⟨_, _, _, _, rfl⟩ | ⟨idx, hidx, _, hgt, rfl⟩ | ⟨hpm, _, _, _, _, hdc⟩
       · exact GlobalsPres.refl _
       · refine ⟨rfl, fun _ o ho _ ho0 => ?_⟩
         obtain ⟨j, hj, rfl⟩ := List.mem_iff_getElem.mp ho
@@ -1311,8 +1311,23 @@ theorem hPrim_wp_globalsPres {rt : BitVec 64} {name : String} {as : List Word}
           by_cases hoob : p0 = "outOfBounds" ∧ p1 = "_redArg"
           · rcases hoob with ⟨rfl, rfl⟩
             simp only [HPrim.wp, hsp] at h ⊢
-            rcases as with _ | ⟨_, _ | _⟩ <;> try exact False.elim h
-            exact h
+            rcases as with _ | ⟨w0, _ | _⟩ <;> try exact False.elim h
+            cases hbv : w0.toBV64? with
+            | none => simp [hbv] at h
+            | some v =>
+              simp only [hbv] at h ⊢
+              refine ⟨h.1, ?_, h.2⟩
+              refine ⟨rfl, fun _ o ho _ hrc0 => ?_⟩
+              by_cases hneg : v = 0#64 ∨ (v &&& 1#64) ≠ 0#64
+              · rw [ite_eq_left hneg]; exact ho
+              · rw [ite_eq_right hneg]
+                refine List.mem_map.mpr ⟨o, ho, ?_⟩
+                by_cases hoa : o.addr = v
+                · rw [ite_eq_left hoa]
+                  have hinc0 : incRcVal o.rc = o.rc := by rw [hrc0]; decide
+                  rw [hinc0]
+                  cases o; rfl
+                · rw [ite_eq_right hoa]
           cases hu : uintWidth? p0 with
           | none =>
             exact False.elim (hPrim_wp_rest2_none hsp hstr hnat harr hba hch hi hi64 hoob hu h)

@@ -7,6 +7,7 @@ import LeanQbe.T.LeanLCNF.Lower
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.PrintQbe
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.LeanLCNF.LcnfC0Strings
 meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings
 meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
@@ -14,6 +15,7 @@ meta import LeanQbe.T.LeanLCNF.Lower
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.PrintQbe
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Verification & Execution Tests for `LcnfC0Strings` (R2b + `lcnf_clo_under`)
@@ -213,39 +215,19 @@ def checkPanics : Bool :=
 #guard checkNatToStrAndCloUnder
 #guard checkPanics
 
-#print axioms rtR2bMod_allFns_wf
-#print axioms rtR2bMod_tableImpl
-#print axioms rtR2bMod_moduleOk
-#print axioms rtR2bMod_fn_sound
-#print axioms lcnf_str_alloc_sound
-#print axioms lcnf_char_op_sound
-#print axioms lcnf_string_push_sound
-#print axioms lcnf_string_append_sound
-#print axioms lcnf_string_cmp_op_sound
-#print axioms lcnf_string_pos_op_sound
-#print axioms lcnf_string_to_list_sound
-#print axioms lcnf_string_mk_sound
-#print axioms lcnf_ba_data_sound
-#print axioms lcnf_array_mk_sound
-#print axioms lcnf_array_to_list_sound
-#print axioms lcnf_array_replicate_sound
-#print axioms lcnf_nat_to_str_sound
-#print axioms lcnf_clo_under_sound
-#print axioms nv_lcnf_char_op
-#print axioms nv_lcnf_str_alloc
-#print axioms nv_lcnf_string_push
-#print axioms nv_lcnf_string_append
-#print axioms nv_lcnf_string_cmp_op
-#print axioms nv_lcnf_string_pos_op
-#print axioms nv_lcnf_string_to_list
-#print axioms nv_lcnf_string_mk
-#print axioms nv_lcnf_ba_data
-#print axioms nv_lcnf_array_mk
-#print axioms nv_lcnf_array_to_list
-#print axioms nv_lcnf_array_replicate
-#print axioms nv_lcnf_nat_to_str_zero
-#print axioms nv_lcnf_nat_to_str_boxed
-#print axioms nv_lcnf_nat_to_str_mpz
-#print axioms nv_lcnf_clo_under
+#assert_std3 rtR2bMod_allFns_wf
+#assert_std3 rtR2bMod_tableImpl
+#assert_std3 rtR2bMod_moduleOk
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``rtR2bMod_fn_sound, ``lcnf_str_alloc_sound, ``lcnf_char_op_sound, ``lcnf_string_push_sound,
+  ``lcnf_string_append_sound, ``lcnf_string_cmp_op_sound, ``lcnf_string_pos_op_sound,
+  ``lcnf_string_to_list_sound, ``lcnf_string_mk_sound, ``lcnf_ba_data_sound,
+  ``lcnf_array_mk_sound, ``lcnf_array_to_list_sound, ``lcnf_array_replicate_sound,
+  ``lcnf_nat_to_str_sound, ``lcnf_clo_under_sound, ``nv_lcnf_char_op, ``nv_lcnf_str_alloc,
+  ``nv_lcnf_string_push, ``nv_lcnf_string_append, ``nv_lcnf_string_cmp_op,
+  ``nv_lcnf_string_pos_op, ``nv_lcnf_string_to_list, ``nv_lcnf_string_mk, ``nv_lcnf_ba_data,
+  ``nv_lcnf_array_mk, ``nv_lcnf_array_to_list, ``nv_lcnf_array_replicate,
+  ``nv_lcnf_nat_to_str_zero, ``nv_lcnf_nat_to_str_boxed, ``nv_lcnf_nat_to_str_mpz,
+  ``nv_lcnf_clo_under]
 
 end LeanQbeTest.T.LcnfC0StringsTest

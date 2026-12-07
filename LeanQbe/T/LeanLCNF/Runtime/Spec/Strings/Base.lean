@@ -55,6 +55,17 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
     strLen := strLen
     scalarData := payload ++ [0] }
 
+@[expose] public def mkMpzObj (addr : BitVec 64) (rc : BitVec 32)
+    (limbs : List (BitVec 64)) : LcnfObj :=
+  { addr := addr
+    rc := rc
+    csSz := 0
+    other := 0
+    tag := mpzTag
+    cap := limbs.length
+    arrSize := limbs.length
+    limbs := limbs }
+
 @[expose] public def StrCanon (o : LcnfObj) : Prop :=
   o.addr ≠ 0#64 ∧
     o.addr.toNat % 8 = 0 ∧
@@ -115,7 +126,7 @@ public inductive IsListInHeap (objs : List LcnfObj) : BitVec 64 → List (BitVec
   o.addr ≠ 0#64 ∧
     o.addr.toNat % 8 = 0 ∧
       0 ≤ o.rc.toInt ∧
-        o.csSz = 0 ∧
+        o.csSz < 65536 ∧
           o.other = 0 ∧
             o.tag = mpzTag ∧
               o.limbs.length = o.cap ∧
@@ -182,7 +193,7 @@ public inductive IsListInHeap (objs : List LcnfObj) : BitVec 64 → List (BitVec
     else 1
 
 @[expose] public def utf8DecodeCpAt (bs : List UInt8) (idx : Nat) : BitVec 64 :=
-  if idx ≥ bs.length then 0#64
+  if idx ≥ bs.length then 65#64
   else
     let b0 := bs[idx]!.toNat
     if (b0 &&& 0x80) = 0 then BitVec.ofNat 64 b0
@@ -190,13 +201,13 @@ public inductive IsListInHeap (objs : List LcnfObj) : BitVec 64 → List (BitVec
       if idx + 1 < bs.length then
         let b1 := bs[idx + 1]!.toNat
         BitVec.ofNat 64 (((b0 &&& 0x1f) <<< 6) ||| (b1 &&& 0x3f))
-      else 0#64
+      else 65#64
     else if (b0 &&& 0xf0) = 0xe0 then
       if idx + 2 < bs.length then
         let b1 := bs[idx + 1]!.toNat
         let b2 := bs[idx + 2]!.toNat
         BitVec.ofNat 64 (((b0 &&& 0x0f) <<< 12) ||| ((b1 &&& 0x3f) <<< 6) ||| (b2 &&& 0x3f))
-      else 0#64
+      else 65#64
     else if (b0 &&& 0xf8) = 0xf0 then
       if idx + 3 < bs.length then
         let b1 := bs[idx + 1]!.toNat
@@ -205,8 +216,8 @@ public inductive IsListInHeap (objs : List LcnfObj) : BitVec 64 → List (BitVec
         BitVec.ofNat 64
           (((b0 &&& 0x07) <<< 18) ||| ((b1 &&& 0x3f) <<< 12) |||
             ((b2 &&& 0x3f) <<< 6) ||| (b3 &&& 0x3f))
-      else 0#64
-    else 0#64
+      else 65#64
+    else 65#64
 
 public theorem utf8DecodeStepAt_pos {bs : List UInt8} {idx : Nat} (h : idx < bs.length) :
     1 ≤ utf8DecodeStepAt bs idx ∧ idx + utf8DecodeStepAt bs idx ≤ bs.length := by
@@ -249,18 +260,37 @@ decreasing_by
 @[expose] public def strPosClamp (v : BitVec 64) (sz : Nat) : Nat :=
   if (v &&& 1#64) ≠ 0#64 then min (v >>> 1).toNat sz else sz
 
+@[expose] public def isUtf8ContByte (b : UInt8) : Bool :=
+  (b.toNat &&& 0xc0) = 0x80
+
+@[expose] public def strPosExtractRange (bs : List UInt8) (idxV endV : BitVec 64) : Nat × Nat :=
+  let sz := bs.length
+  let b0 := strPosClamp idxV sz
+  let e0 := strPosClamp endV sz
+  if b0 < e0 then
+    if isUtf8ContByte bs[b0]! then (sz, e0)
+    else if e0 < sz ∧ isUtf8ContByte bs[e0]! then (b0, sz)
+    else (b0, e0)
+  else (b0, e0)
+
+@[expose] public def mpzLimbsSucc : List (BitVec 64) → List (BitVec 64)
+  | [] => [1#64]
+  | l :: ls =>
+    if l = 0xffffffffffffffff#64 then 0#64 :: mpzLimbsSucc ls
+    else (l + 1#64) :: ls
+
 @[expose] public def strPosOpVal (op : BitVec 64) (bs : List UInt8)
     (idxV _endV : BitVec 64) : BitVec 64 :=
   let sz := bs.length
   if op = 0#64 then
-    if (idxV &&& 1#64) = 0#64 then 0#64
-    else let idx := (idxV >>> 1).toNat; if idx < sz then utf8DecodeCpAt bs idx else 0#64
+    if (idxV &&& 1#64) = 0#64 then 65#64
+    else let idx := (idxV >>> 1).toNat; if idx < sz then utf8DecodeCpAt bs idx else 65#64
   else if op = 1#64 then
     if (idxV &&& 1#64) = 0#64 then idxV
     else
       let idx := (idxV >>> 1).toNat
       if idx < sz then ((BitVec.ofNat 64 (idx + utf8DecodeStepAt bs idx)) <<< 1) ||| 1#64
-      else idxV
+      else ((BitVec.ofNat 64 (idx + 1)) <<< 1) ||| 1#64
   else if op = 2#64 then
     if (idxV &&& 1#64) = 0#64 then 1#64
     else if (idxV >>> 1).toNat < sz then 0#64 else 1#64

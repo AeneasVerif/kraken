@@ -18,6 +18,7 @@ meta import LeanQbe.T.MainInline
 meta import LeanQbe.T.Spill
 meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.PrintATTAlign
+meta import LeanQbeTest.T.Common.StrUtil
 
 /-!
 # SysV x86-64 Compilation & Stack-Bound Checks (`WasmShowcaseX64Test`)
@@ -48,8 +49,7 @@ private meta def compileFlatModOk (fns : List Fn) : Bool :=
     bounds.all (fun (_, b) => b ≤ 2048)
   | .error _ => false
 
-private meta def hasSubstring (hay needle : String) : Bool :=
-  (hay.splitOn needle).length > 1
+open LeanQbeTest.T.Common.StrUtil (strContains)
 
 #eval show IO Unit from do
   let optMod := Module.optInline lz4ClosedMod
@@ -61,7 +61,7 @@ private meta def hasSubstring (hay needle : String) : Bool :=
       [ "lz4_sfi_compress:", "lz4_sfi_decompress:", "lz4_sfi_decompress_hostile:",
         "lz4_sfi_crc32:", "lz4_sfi_roundtrip:" ]
     for sym in reqSyms do
-      unless hasSubstring s sym do
+      unless strContains s sym do
         throw <| IO.userError s!"emitAsm missing expected symbol {sym}"
   unless compileFlatModOk optMod.fns do
     throw <| IO.userError "compileFlatModOk failed on optInline lz4ClosedMod"

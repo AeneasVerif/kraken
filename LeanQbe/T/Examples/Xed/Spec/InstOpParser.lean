@@ -315,11 +315,6 @@ private theorem digitChar_ne (d : Nat) (c : Char) (h : ¬('0' ≤ c ∧ c ≤ '9
     | _ + 9 => simp only [digitChar]; decide
   intro heq; subst heq; exact h hd
 
-private theorem stripPrefixStr_append (pre rest : String) :
-    stripPrefixStr pre (pre ++ rest) = some rest := by
-  unfold stripPrefixStr startsWithStr
-  simp [String.toList_append, String.ofList_toList]
-
 private theorem stripPrefixStr_none_of_hd_ne {pre s : String}
     (hpre : pre.toList ≠ []) (hs : s.toList ≠ [])
     (hne : pre.toList.head hpre ≠ s.toList.head hs) :
@@ -370,7 +365,7 @@ public theorem parseMultiReg_pretty (m : MultiRegKind) :
       rw [hlen, hne]; rfl
     rw [h1]
     dsimp only
-    rw [stripPrefixStr_append]
+    rw [stripPrefixStr_eq]
     dsimp only
     rw [parseNat_prettyNat]
     rfl
@@ -393,13 +388,13 @@ public theorem parseMultiReg_pretty (m : MultiRegKind) :
       rw [h1', h2']; simp [List.take_succ_cons]
     rw [h1]; dsimp only
     rw [h2]; dsimp only
-    rw [stripPrefixStr_append]; dsimp only
+    rw [stripPrefixStr_eq]; dsimp only
     rw [parseNat_prettyNat]
     rfl
   | sourceDest n =>
     unfold prettyMultiReg parseMultiReg?
     dsimp only
-    rw [stripPrefixStr_append]; dsimp only
+    rw [stripPrefixStr_eq]; dsimp only
     rw [parseNat_prettyNat]
     rfl
 
@@ -461,7 +456,7 @@ public theorem parseOpLhs_pretty (lhs : String) (rhs : OpRhs)
     rw [hreg_eq]; unfold parseOpLhs
     rw [hsp]; dsimp only; rw [hl_ne, hne2]
     simp only [Bool.or_self, Bool.false_eq_true, ↓reduceIte]
-    rw [hnsuf]; dsimp only; rw [stripPrefixStr_append]; dsimp only; rw [hnm_ne]; rfl
+    rw [hnsuf]; dsimp only; rw [stripPrefixStr_eq]; dsimp only; rw [hnm_ne]; rfl
   | imm n =>
     unfold prettyOpLhs parseOpLhs
     dsimp only
@@ -499,29 +494,13 @@ public theorem parseOpLhs_pretty (lhs : String) (rhs : OpRhs)
 
 private theorem prettyOpLhs_safePlain (lhs : String) (rhs : OpRhs)
     (hl : OpIdentWf lhs) (hr : OpRhsWf rhs) : SafePlainTok (prettyOpLhs lhs rhs) := by
-  have noWsEq : ∀ c ∈ ("=" : String).toList, isAsciiWs c = false ∧ c ≠ '#' ∧ c ≠ '\\' ∧
-      c ≠ '/' ∧ c ≠ ':' := by decide
-  have mkSafe : ∀ {a b}, SafePlainTok a → SafePlainTok b → SafePlainTok (a ++ b) := by
-    intro a b ha hb
-    refine ⟨⟨⟨append_ne_empty ha.1.1.1, fun c hc => ?_⟩, ?_, ?_⟩, ?_, ?_⟩
-    · rw [String.toList_append] at hc
-      cases List.mem_append.mp hc with
-      | inl h => exact ha.1.1.2 c h
-      | inr h => exact hb.1.1.2 c h
-    · rw [String.toList_append]; intro hm
-      cases List.mem_append.mp hm with | inl h => exact ha.1.2.1 h | inr h => exact hb.1.2.1 h
-    · rw [String.toList_append]; intro hm
-      cases List.mem_append.mp hm with | inl h => exact ha.1.2.2 h | inr h => exact hb.1.2.2 h
-    · rw [String.toList_append]; intro hm
-      cases List.mem_append.mp hm with | inl h => exact ha.2.1 h | inr h => exact hb.2.1 h
-    · rw [String.toList_append]; intro hm
-      cases List.mem_append.mp hm with | inl h => exact ha.2.2 h | inr h => exact hb.2.2 h
-  have safeEq : SafePlainTok "=" := by
-    refine ⟨⟨⟨by decide, fun c hc => (noWsEq c hc).1⟩, by decide, by decide⟩, by decide, by decide⟩
-  have safePar : SafePlainTok "()" := by
-    refine ⟨⟨⟨by decide, by decide⟩, by decide, by decide⟩, by decide, by decide⟩
-  have safeRegPfx : SafePlainTok "=XED_REG_" := by
-    refine ⟨⟨⟨by decide, by decide⟩, by decide, by decide⟩, by decide, by decide⟩
+  have mkSafe := @safePlainTok_append
+  have safeEq : SafePlainTok "=" :=
+    ⟨⟨⟨by decide, by decide⟩, by decide, by decide⟩, by decide, by decide⟩
+  have safePar : SafePlainTok "()" :=
+    ⟨⟨⟨by decide, by decide⟩, by decide, by decide⟩, by decide, by decide⟩
+  have safeRegPfx : SafePlainTok "=XED_REG_" :=
+    ⟨⟨⟨by decide, by decide⟩, by decide, by decide⟩, by decide, by decide⟩
   cases rhs with
   | bare => exact hl.1
   | nt nm => exact mkSafe (mkSafe (mkSafe hl.1 safeEq) hr.1) safePar
@@ -618,7 +597,7 @@ private theorem parseOpMods_txt_multi (op : OpSpec)
       parseOpVis_none_of_hd hhdT (by decide) (by decide) (by decide)
     unfold optTxtList
     rw [List.singleton_append, parseOpMods]
-    simp only [hm_ne, Bool.false_eq_true, ↓reduceIte, hnv, stripPrefixStr_append, ht_ne]
+    simp only [hm_ne, Bool.false_eq_true, ↓reduceIte, hnv, stripPrefixStr_eq, ht_ne]
     simpa using doMr { op with txtCvt := some t }
 
 private theorem prettyOpParts_safePlain (op : OpSpec) (hop : OpSpecWf op) :
@@ -653,51 +632,14 @@ private theorem prettyOpParts_safePlain (op : OpSpec) (hop : OpSpecWf op) :
       | none => simp [ht] at htx
       | some t =>
         simp [ht] at htx; subst htx
-        have hts := htxt t ht
-        have htxt_ok : ∀ c ∈ ("TXT=" : String).toList, isAsciiWs c = false := by decide
-        refine ⟨⟨⟨append_ne_empty (by decide), fun c hc => ?_⟩, ?_, ?_⟩, ?_, ?_⟩
-        · rw [String.toList_append] at hc
-          cases List.mem_append.mp hc with
-          | inl h => exact htxt_ok c h
-          | inr h => exact hts.1.1.2 c h
-        · rw [String.toList_append]; intro h
-          cases List.mem_append.mp h with
-          | inl h => exact absurd h (by decide)
-          | inr h => exact hts.1.2.1 h
-        · rw [String.toList_append]; intro h
-          cases List.mem_append.mp h with
-          | inl h => exact absurd h (by decide)
-          | inr h => exact hts.1.2.2 h
-        · rw [String.toList_append]; intro h
-          cases List.mem_append.mp h with
-          | inl h => exact absurd h (by decide)
-          | inr h => exact hts.2.1 h
-        · rw [String.toList_append]; intro h
-          cases List.mem_append.mp h with
-          | inl h => exact absurd h (by decide)
-          | inr h => exact hts.2.2 h
+        exact safePlainTok_append
+          ⟨⟨⟨by decide, by decide⟩, by decide, by decide⟩, by decide, by decide⟩ (htxt t ht)
     · cases hm : op.multiReg with
       | none => simp [hm] at hmr
       | some m =>
         simp [hm] at hmr; subst hmr
-        have mkMr : ∀ pre n, SafePlainTok pre → SafePlainTok (pre ++ prettyNat n) := by
-          intro pre n hpre
-          have hpn := prettyNat_safe n
-          refine ⟨⟨⟨append_ne_empty hpre.1.1.1, fun c hc => ?_⟩, ?_, ?_⟩, ?_, ?_⟩
-          · rw [String.toList_append] at hc
-            cases List.mem_append.mp hc with
-            | inl h => exact hpre.1.1.2 c h
-            | inr h => exact hpn.1.1.2 c h
-          · rw [String.toList_append]; intro h
-            cases List.mem_append.mp h with
-            | inl h => exact hpre.1.2.1 h | inr h => exact hpn.1.2.1 h
-          · rw [String.toList_append]; intro h
-            cases List.mem_append.mp h with
-            | inl h => exact hpre.1.2.2 h | inr h => exact hpn.1.2.2 h
-          · rw [String.toList_append]; intro h
-            cases List.mem_append.mp h with | inl h => exact hpre.2.1 h | inr h => exact hpn.2.1 h
-          · rw [String.toList_append]; intro h
-            cases List.mem_append.mp h with | inl h => exact hpre.2.2 h | inr h => exact hpn.2.2 h
+        have mkMr : ∀ pre n, SafePlainTok pre → SafePlainTok (pre ++ prettyNat n) :=
+          fun _ n hpre => safePlainTok_append hpre (prettyNat_safe n)
         cases m with
         | source n =>
           exact mkMr "MULTISOURCE" n
@@ -715,6 +657,7 @@ public theorem prettyOpSpec_safeTok (op : OpSpec) (hop : OpSpecWf op) :
   have hne : prettyOpParts op ≠ [] := by
     unfold prettyOpParts; cases op.rw <;> simp
   unfold prettyOpSpec
+  have hcol : SafeTok ":" := safeTok_of_isSafeTok (by decide)
   have hjoin : ∀ ps : List String, ps ≠ [] → (∀ p ∈ ps, SafePlainTok p) →
       SafeTok (joinWith ":" ps) := by
     intro ps
@@ -725,29 +668,9 @@ public theorem prettyOpSpec_safeTok (op : OpSpec) (hop : OpSpecWf op) :
       cases rest with
       | nil => exact (hp p List.mem_cons_self).1
       | cons q qs =>
-        have hp0 := (hp p List.mem_cons_self).1
-        have hrest := ih (by simp) (fun x hx => hp x (List.mem_cons_of_mem p hx))
-        have hcol_ok : ∀ c ∈ (":" : String).toList, isAsciiWs c = false := by decide
         unfold joinWith
-        refine ⟨⟨append_ne_empty (append_ne_empty hp0.1.1), fun c hc => ?_⟩, ?_, ?_⟩
-        · rw [String.toList_append, String.toList_append] at hc
-          rcases List.mem_append.mp hc with h1 | h2
-          · rcases List.mem_append.mp h1 with h1a | h1b
-            · exact hp0.1.2 c h1a
-            · exact hcol_ok c h1b
-          · exact hrest.1.2 c h2
-        · rw [String.toList_append, String.toList_append]; intro h
-          rcases List.mem_append.mp h with h1 | h2
-          · rcases List.mem_append.mp h1 with h1a | h1b
-            · exact hp0.2.1 h1a
-            · exact absurd h1b (by decide)
-          · exact hrest.2.1 h2
-        · rw [String.toList_append, String.toList_append]; intro h
-          rcases List.mem_append.mp h with h1 | h2
-          · rcases List.mem_append.mp h1 with h1a | h1b
-            · exact hp0.2.2 h1a
-            · exact absurd h1b (by decide)
-          · exact hrest.2.2 h2
+        exact safeTok_append (safeTok_append (hp p List.mem_cons_self).1 hcol)
+          (ih (by simp) (fun x hx => hp x (List.mem_cons_of_mem p hx)))
   exact hjoin (prettyOpParts op) hne hparts
 
 /-- Lossless round-trip theorem for `OPERANDS:` tokens (`<= std3`). -/

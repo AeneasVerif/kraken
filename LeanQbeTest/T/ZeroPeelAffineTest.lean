@@ -17,17 +17,20 @@ import LeanQbe.T.FlatLemmas
 import LeanQbe.T.PassFlatKit
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.MainHints
+import LeanQbeTest.T.Common.StrUtil
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Ty
 meta import LeanQbe.T.ZeroPeel
 meta import LeanQbe.T.ZeroPeelAffine
 meta import LeanQbe.T.Opt
 meta import LeanQbe.T.MainFlat
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.PrintAsm0
 meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Examples.Kissat.Src.Kitten
 meta import LeanQbe.T.Examples.Kissat.Src.Congruence
+meta import LeanQbeTest.T.Common.StrUtil
 
 /-!
 # Affine / Iota Store Widening Tests (`ZeroPeelAffineTest`)
@@ -87,17 +90,14 @@ where
     | _, .nil => 0
     | _, .cons b bs => countAffineHits b + countAffineHitsB bs
 
-def countAsmLines (asm : String) (sub : String) : Nat :=
-  ((asm.splitOn "\n").filter fun s => (s.splitOn sub).length > 1).length
+open LeanQbeTest.T.Common.StrUtil (strContains countLinesContaining)
 
-def hasSubstring (asm sub : String) : Bool :=
-  (asm.splitOn sub).length > 1
 
 def compileX64Asm (name : String) (as rs : List Ty) (body : Func as rs) :
     Except String String := do
   let tf := reifyFunc body
-  let h := Fn.computeHints x64Target.toIsa x64LegalTarget ⟨name, as, rs, body⟩
-  let ds ← compileFlatFn x64Target.toIsa x64LegalTarget h ⟨name, as, rs, tf⟩
+  let h := Fn.computeHints x64Isa x64LegalTarget ⟨name, as, rs, body⟩
+  let ds ← compileFlatFn x64Isa x64LegalTarget h ⟨name, as, rs, tf⟩
   pure (printAsm0 ds)
 
 def preZP {as rs : List Ty} (f : Func as rs) : TFlat rs :=
@@ -533,16 +533,16 @@ theorem affNegSignedLt_unchanged :
 
 #guard match compileX64Asm "aff_i32_plus1" [i64, i32] [i64] affI32Plus1 with
   | .ok optAsm =>
-    countAsmLines optAsm "movq" >= 4 &&
-    hasSubstring optAsm "addq $"
+    countLinesContaining optAsm "movq" >= 4 &&
+    strContains optAsm "addq $"
   | .error _ => false
 
-#print axioms LeanQbe.T.ZeroPeelAffine.widenAffine_wf
-#print axioms LeanQbe.T.ZeroPeelAffine.widenAffine_callsOk
-#print axioms LeanQbe.T.ZeroPeelAffine.widenAffine_wp
-#print axioms LeanQbe.T.Func.zeroPeel_spec
-#print axioms affI32Plus1_zp_spec
-#print axioms affMulti2_zp_disj
-#print axioms affMulti2_zp_ovlp
+#assert_std3 LeanQbe.T.ZeroPeelAffine.widenAffine_wf
+#assert_std3 LeanQbe.T.ZeroPeelAffine.widenAffine_callsOk
+#assert_std3 LeanQbe.T.ZeroPeelAffine.widenAffine_wp
+#assert_std3 LeanQbe.T.Func.zeroPeel_spec
+#assert_std3 affI32Plus1_zp_spec
+#assert_std3 affMulti2_zp_disj
+#assert_std3 affMulti2_zp_ovlp
 
 end LeanQbeTest.T.ZeroPeelAffineTest

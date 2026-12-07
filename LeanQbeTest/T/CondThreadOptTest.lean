@@ -6,6 +6,7 @@ import LeanQbe.T.WPLemmas
 import LeanQbe.T.Main
 import LeanQbe.T.Examples.LratBytes
 import LeanQbe.T.Examples.Kissat.Plain
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.CondThreadOpt
 meta import LeanQbe.T.Main
 meta import LeanQbe.T.Examples.LratBytes
@@ -328,27 +329,27 @@ def plainCtReport : List (String × Bool × Nat × Nat × Nat) :=
 
 /-! ## 5. Axiom audit (`⊆ [propext, Classical.choice, Quot.sound]`) -/
 
-#print axioms LeanQbe.T.Func.pathCondOpt_wf
-#print axioms LeanQbe.T.Func.pathCondOpt_spec
-#print axioms LeanQbe.T.Func.pathCondOpt_callsOk
-#print axioms LeanQbe.T.Func.condThreadWithPlan_wf
-#print axioms LeanQbe.T.Func.condThreadWithPlan_spec
-#print axioms LeanQbe.T.Func.condThreadWithPlan_callsOk
-#print axioms LeanQbe.T.Func.condThreadPass_wf
-#print axioms LeanQbe.T.Func.condThreadPass_spec
-#print axioms LeanQbe.T.Func.condThreadPass_callsOk
-#print axioms LeanQbe.T.Func.condThreadOpt_wf
-#print axioms LeanQbe.T.Func.condThreadOpt_spec
-#print axioms LeanQbe.T.condThread_ok
-#print axioms LeanQbe.T.Func.condThreadOpt_callsOk
-#print axioms LeanQbe.T.Fn.condThreadOpt_wf
-#print axioms LeanQbe.T.Fn.condThreadOpt_spec
-#print axioms LeanQbe.T.Fn.condThreadOpt_callsOk
-#print axioms LeanQbe.T.Func.condThreadLateOpt_wf
-#print axioms LeanQbe.T.Func.condThreadLateOpt_spec
-#print axioms LeanQbe.T.Func.condThreadLateOpt_callsOk
-#print axioms LeanQbeTest.T.CondThreadOptTest.retestLt_ct_spec
-#print axioms LeanQbeTest.T.CondThreadOptTest.constArgSplit_ct_spec
-#print axioms LeanQbeTest.T.CondThreadOptTest.constArgSplit_callsOk
+#assert_std3 LeanQbe.T.Func.pathCondOpt_wf
+#assert_std3 LeanQbe.T.Func.pathCondOpt_spec
+#assert_std3 LeanQbe.T.Func.pathCondOpt_callsOk
+#assert_std3 LeanQbe.T.Func.condThreadWithPlan_wf
+#assert_std3 LeanQbe.T.Func.condThreadWithPlan_spec
+#assert_std3 LeanQbe.T.Func.condThreadWithPlan_callsOk
+#assert_std3 LeanQbe.T.Func.condThreadPass_wf
+#assert_std3 LeanQbe.T.Func.condThreadPass_spec
+#assert_std3 LeanQbe.T.Func.condThreadPass_callsOk
+#assert_std3 LeanQbe.T.Func.condThreadOpt_wf
+#assert_std3 LeanQbe.T.Func.condThreadOpt_spec
+#assert_std3 LeanQbe.T.condThread_ok
+#assert_std3 LeanQbe.T.Func.condThreadOpt_callsOk
+#assert_std3 LeanQbe.T.Fn.condThreadOpt_wf
+#assert_std3 LeanQbe.T.Fn.condThreadOpt_spec
+#assert_std3 LeanQbe.T.Fn.condThreadOpt_callsOk
+#assert_std3 LeanQbe.T.Func.condThreadLateOpt_wf
+#assert_std3 LeanQbe.T.Func.condThreadLateOpt_spec
+#assert_std3 LeanQbe.T.Func.condThreadLateOpt_callsOk
+#assert_std3 LeanQbeTest.T.CondThreadOptTest.retestLt_ct_spec
+#assert_std3 LeanQbeTest.T.CondThreadOptTest.constArgSplit_ct_spec
+#assert_std3 LeanQbeTest.T.CondThreadOptTest.constArgSplit_callsOk
 
 end LeanQbeTest.T.CondThreadOptTest

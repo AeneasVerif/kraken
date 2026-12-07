@@ -814,93 +814,39 @@ private theorem mem_foldl_push_mem {α : Type} {f : Array FieldEdge → α → A
     · exact mem_foldl_push_mono hfMono (hHere acc)
     · exact ih hmem (f acc y)
 
+private theorem mem_if_push_mono {b : Bool} {acc : Array FieldEdge} {x e : FieldEdge}
+    (he : e ∈ acc) : e ∈ (if b then acc.push x else acc) := by
+  split
+  · exact Array.mem_push.mpr (Or.inl he)
+  · exact he
+
 theorem subDep_mem_collectFieldEdges {k : Nat} {inFields outFields : Fin k → Nat}
     (fd : FieldDep k inFields outFields) (s : Fin k)
     (g : Fin (outFields s)) (f : Fin (inFields s))
     (h : fd.subDep s g f = true) :
     FieldEdge.sub inFields outFields s f g ∈ collectFieldEdges fd := by
   unfold collectFieldEdges
-  have hSubMono : ∀ (acc : Array FieldEdge) (t : Fin k), ∀ e ∈ acc,
-      e ∈ pushSubEdgesSlot inFields outFields fd.subDep t 0 acc :=
-    fun acc t e he => mem_pushSubEdgesSlot_mono he
-  have hSub : FieldEdge.sub inFields outFields s f g ∈
-      (List.finRange k).foldl
-        (fun acc t => pushSubEdgesSlot inFields outFields fd.subDep t 0 acc) #[] :=
-    mem_foldl_push_mem hSubMono (List.mem_finRange s)
-      (fun acc => mem_pushSubEdgesSlot (Nat.zero_le _) h) #[]
-  apply mem_foldl_push_mono _ hSub
-  intro acc _ e he
-  apply mem_foldl_push_mono _ he
-  intro acc' _ e' he'
-  apply mem_foldl_push_mono _ he'
-  intro acc'' _ e'' he''
-  apply mem_foldl_push_mono _ he''
-  intro acc''' g' e''' he'''
-  split
-  · exact Array.mem_push.mpr (Or.inl he''')
-  · exact he'''
+  have hSub := mem_foldl_push_mem
+    (f := fun acc t => pushSubEdgesSlot inFields outFields fd.subDep t 0 acc)
+    (fun _ _ _ he => mem_pushSubEdgesSlot_mono he)
+    (List.mem_finRange s) (fun _ => mem_pushSubEdgesSlot (Nat.zero_le _) h) #[]
+  exact mem_foldl_push_mono (fun _ _ _ => mem_foldl_push_mono fun _ _ _ =>
+    mem_foldl_push_mono fun _ _ _ => mem_foldl_push_mono fun _ _ _ => mem_if_push_mono) hSub
 
 theorem glueDep_mem_collectFieldEdges {k : Nat} {inFields outFields : Fin k → Nat}
     (fd : FieldDep k inFields outFields) (s' : Fin k) (f' : Fin (inFields s'))
     (s : Fin k) (g : Fin (outFields s)) (h : fd.glueDep s' f' s g = true) :
     FieldEdge.glue inFields outFields s g s' f' ∈ collectFieldEdges fd := by
   unfold collectFieldEdges
-  have hL4 : ∀ (acc : Array FieldEdge) (g0 : Fin (outFields s)) (e : FieldEdge),
-      e ∈ acc →
-      e ∈ (if fd.glueDep s' f' s g0 then
-        acc.push (FieldEdge.glue inFields outFields s g0 s' f') else acc) := by
-    intro acc g0 e he
-    split
-    · exact Array.mem_push.mpr (Or.inl he)
-    · exact he
-  have hL3 : ∀ (acc : Array FieldEdge) (s0 : Fin k) (e : FieldEdge),
-      e ∈ acc →
-      e ∈ (List.finRange (outFields s0)).foldl (fun acc g0 =>
-        if fd.glueDep s' f' s0 g0 then
-          acc.push (FieldEdge.glue inFields outFields s0 g0 s' f') else acc) acc := by
-    intro acc s0 e he
-    exact mem_foldl_push_mono (fun a x e' he' => by
-      split
-      · exact Array.mem_push.mpr (Or.inl he')
-      · exact he') he
-  have hL2 : ∀ (acc : Array FieldEdge) (f0 : Fin (inFields s')) (e : FieldEdge),
-      e ∈ acc →
-      e ∈ (List.finRange k).foldl (fun acc s0 =>
-        (List.finRange (outFields s0)).foldl (fun acc g0 =>
-          if fd.glueDep s' f0 s0 g0 then
-            acc.push (FieldEdge.glue inFields outFields s0 g0 s' f0) else acc) acc) acc := by
-    intro acc f0 e he
-    apply mem_foldl_push_mono _ he
-    intro a s0 e' he'
-    apply mem_foldl_push_mono _ he'
-    intro a' g0 e'' he''
-    split
-    · exact Array.mem_push.mpr (Or.inl he'')
-    · exact he''
-  have hL1 : ∀ (acc : Array FieldEdge) (s0' : Fin k) (e : FieldEdge),
-      e ∈ acc →
-      e ∈ (List.finRange (inFields s0')).foldl (fun acc f0 =>
-        (List.finRange k).foldl (fun acc s0 =>
-          (List.finRange (outFields s0)).foldl (fun acc g0 =>
-            if fd.glueDep s0' f0 s0 g0 then
-              acc.push (FieldEdge.glue inFields outFields s0 g0 s0' f0)
-            else acc) acc) acc) acc := by
-    intro acc s0' e he
-    apply mem_foldl_push_mono _ he
-    intro a f0 e' he'
-    apply mem_foldl_push_mono _ he'
-    intro a' s0 e'' he''
-    apply mem_foldl_push_mono _ he''
-    intro a'' g0 e''' he'''
-    split
-    · exact Array.mem_push.mpr (Or.inl he''')
-    · exact he'''
-  refine mem_foldl_push_mem hL1 (List.mem_finRange s') (fun acc => ?_) _
-  refine mem_foldl_push_mem hL2 (List.mem_finRange f') (fun acc => ?_) _
-  refine mem_foldl_push_mem hL3 (List.mem_finRange s) (fun acc => ?_) _
-  refine mem_foldl_push_mem hL4 (List.mem_finRange g) (fun acc => ?_) _
-  simp only [h, ↓reduceIte]
-  exact Array.mem_push.mpr (Or.inr rfl)
+  refine mem_foldl_push_mem (fun _ _ _ => mem_foldl_push_mono fun _ _ _ =>
+      mem_foldl_push_mono fun _ _ _ => mem_foldl_push_mono fun _ _ _ => mem_if_push_mono)
+    (List.mem_finRange s') (fun _ => ?_) _
+  refine mem_foldl_push_mem (fun _ _ _ => mem_foldl_push_mono fun _ _ _ =>
+      mem_foldl_push_mono fun _ _ _ => mem_if_push_mono) (List.mem_finRange f') (fun _ => ?_) _
+  refine mem_foldl_push_mem (fun _ _ _ => mem_foldl_push_mono fun _ _ _ => mem_if_push_mono)
+    (List.mem_finRange s) (fun _ => ?_) _
+  refine mem_foldl_push_mem (fun _ _ _ => mem_if_push_mono) (List.mem_finRange g) (fun _ => ?_) _
+  simp only [h, ↓reduceIte]; exact Array.mem_push.mpr (Or.inr rfl)
 
 /-! ## 4. Sound Lifting Theorems (`fieldRank_lifts_portAcyclic`, `fieldDep_lifts_subDep`) -/
 

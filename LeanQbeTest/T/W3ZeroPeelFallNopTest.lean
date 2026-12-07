@@ -9,11 +9,14 @@ import Kraken.X64.PrintATT
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.Logic.Rules
+import LeanQbeTest.T.Common.StrUtil
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.ZeroPeel
 meta import LeanQbe.T.ZeroPeelAffine
 meta import LeanQbe.T.PrintAlignCommon
 meta import LeanQbe.T.Amd64.PrintATTAlign
 meta import Kraken.X64.PrintATT
+meta import LeanQbeTest.T.Common.StrUtil
 
 /-!
 # Wave-3 Compiler Winners V2 (`ZeroPeel` Unroll Gate) & V1 (`PrintAlign` FallNOP=0) Tests
@@ -268,9 +271,7 @@ theorem switchHeavyAffineFn_zp_wf : (Func.zeroPeel switchHeavyAffineFn).Wf :=
 
 /-! ## 4. V1: FallNOP=0 Alignment Suppression (`x86-64` & `Arm64`) -/
 
-private def countLinesEq (asm target : String) : Nat :=
-  (asm.splitOn "\n").foldl
-    (fun acc ln => if ln.trimAscii.toString == target then acc + 1 else acc) 0
+open LeanQbeTest.T.Common.StrUtil (countLinesEq)
 
 -- 4a. x86-64 (`LeanQbe.T.Amd64.PrintATTAlign`)
 private def x64Nop : Directive := .instr (.regular .W64 .W64 (.nop 1))
@@ -376,14 +377,14 @@ private def mPp : MockDir → String
 
 /-! ## 5. Axiom Audit (`<= std3`) -/
 
-#print axioms LeanQbe.T.TFlat.wfCheck_zeroPeelWith
-#print axioms LeanQbe.T.Func.zeroPeelWith_wf
-#print axioms LeanQbe.T.Func.zeroPeelWith_spec
-#print axioms LeanQbe.T.Func.zeroPeelWith_callsOk
-#print axioms LeanQbe.T.Module.zeroPeel_ok
-#print axioms straightCountedLoop_zp_wf
-#print axioms branchyCountedLoop_zp_wf
-#print axioms switchHeavyConstFn_zp_wf
-#print axioms switchHeavyAffineFn_zp_wf
+#assert_std3 LeanQbe.T.TFlat.wfCheck_zeroPeelWith
+#assert_std3 LeanQbe.T.Func.zeroPeelWith_wf
+#assert_std3 LeanQbe.T.Func.zeroPeelWith_spec
+#assert_std3 LeanQbe.T.Func.zeroPeelWith_callsOk
+#assert_std3 LeanQbe.T.Module.zeroPeel_ok
+#assert_std3 straightCountedLoop_zp_wf
+#assert_std3 branchyCountedLoop_zp_wf
+#assert_std3 switchHeavyConstFn_zp_wf
+#assert_std3 switchHeavyAffineFn_zp_wf
 
 end LeanQbeTest.T.W3ZeroPeelFallNopTest

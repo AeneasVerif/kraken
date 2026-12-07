@@ -13,6 +13,7 @@ import LeanQbe.T.FastInterp.CallBank
 import LeanQbe.T.FastInterp.NatDivKernel
 import LeanQbe.T.FastInterp.NatDivKernelLemmas
 import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass
+import LeanQbeTest.T.Common.MemFixtures
 meta import LeanQbe.T.FastInterp.Instr
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Compile
@@ -22,6 +23,7 @@ meta import LeanQbe.T.FastInterp.CallBank
 meta import LeanQbe.T.FastInterp.CallBankLemmas
 meta import LeanQbe.T.FastInterp.NatDivKernel
 meta import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass
+meta import LeanQbeTest.T.Common.MemFixtures
 
 /-!
 # FastInterp Pure-Lean `Nat` `bn_divmod` Kernel Tests (`FastInterpNatDivKernelTest`)
@@ -51,34 +53,12 @@ open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FastInterp
 open LeanQbe.T.Examples.FastInterp
+open LeanQbeTest.T.Common.MemFixtures (writeU64LEBA writeLimbsBA readU64LEBA baToMem64)
 
 /-! ## 1. Pure Helpers -/
 
 private meta def mkZeroBA (n : Nat) : ByteArray :=
   ByteArray.mk (Array.replicate n 0)
-
-private meta def writeU64LEBA (ba : ByteArray) (addr : Nat) (v : UInt64) : ByteArray := Id.run do
-  let mut out := ba
-  for j in [:8] do
-    let byte := UInt8.ofNat ((v >>> UInt64.ofNat (8 * j)).toNat % 256)
-    out := out.set! (addr + j) byte
-  return out
-
-private meta def writeLimbsBA (ba : ByteArray) (baseOff : Nat) (xs : List UInt64) : ByteArray :=
-  Id.run do
-    let mut out := ba
-    let mut idx := 0
-    for v in xs do
-      out := writeU64LEBA out (baseOff + idx * 8) v
-      idx := idx + 1
-    return out
-
-private meta def readU64LEBA (ba : ByteArray) (addr : Nat) : UInt64 := Id.run do
-  let mut acc : UInt64 := 0
-  for j in [:8] do
-    let b : UInt64 := UInt64.ofNat (ba.get! (addr + j)).toNat
-    acc := acc ||| (b <<< UInt64.ofNat (8 * j))
-  return acc
 
 private meta def readLimbsBA (ba : ByteArray) (baseOff n : Nat) : List UInt64 :=
   (List.range n).map fun k => readU64LEBA ba (baseOff + k * 8)
@@ -93,12 +73,6 @@ private meta def natToU64Limbs (v : Nat) : Nat → List UInt64
 
 private meta def mkDetLimbs (n : Nat) (seed0 mulC : UInt64) : List UInt64 :=
   (List.range n).map fun i => seed0 ^^^ (UInt64.ofNat i * mulC)
-
-private meta def baToMem64 (ba : ByteArray) : Mem 64 := Id.run do
-  let mut m : Mem 64 := ∅
-  for addr in [:ba.size] do
-    m := m.insert (BitVec.ofNat 64 addr) (ba.get! addr)
-  return m
 
 private meta def readLimbsMem64 (m : Mem 64) (base : UInt64) (n : Nat) : Option (List UInt64) :=
   (List.range n).mapM fun k =>

@@ -5,6 +5,7 @@ import LeanQbe.T.InlineLemmas
 import LeanQbe.T.InlinePlan
 import LeanQbe.T.InlinePlanLemmas
 import LeanQbe.T.MainInline
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Inline
 meta import LeanQbe.T.InlinePlan
 
@@ -348,12 +349,12 @@ theorem generic_plan_ok {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
     ModuleOk Γ (M.inlinePlan (genericInlPlan M)) :=
   Module.inlinePlan_ok (genericInlPlan M) hM
 
-#print axioms generic_inlines_ok
-#print axioms generic_opt_ok
-#print axioms generic_opt_wf
-#print axioms generic_opt_acyc
-#print axioms generic_opt_supp
-#print axioms generic_plan_ok
+#assert_std3 generic_inlines_ok
+#assert_std3 generic_opt_ok
+#assert_std3 generic_opt_wf
+#assert_std3 generic_opt_acyc
+#assert_std3 generic_opt_supp
+#assert_std3 generic_plan_ok
 
 end
 

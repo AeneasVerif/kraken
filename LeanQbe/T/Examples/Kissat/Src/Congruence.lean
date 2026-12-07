@@ -2369,7 +2369,7 @@ u64 kissat_congruence(FullHdr *h, u64 tick_lim) {
   while (ap < h->arena_len && att_ok) {
     u32 hdr = ar[ap]; u32 sz = ar[ap + 2ULL];
     u64 np = (u64)kissat_arena_next(h, (u32)ap);
-    if ((hdr & PH_GARB) == 0u && sz >= 3u) {
+    if ((hdr & (PH_GARB | PH_RED)) == 0u && sz >= 3u) {
       bool sat = false; u32 k = 0u;
       while (k < sz) {
         u32 cl = ar[ap + 3ULL + (u64)k];
@@ -2379,10 +2379,7 @@ u64 kissat_congruence(FullHdr *h, u64 tick_lim) {
       if (sat) {
         ar[ap] = hdr | PH_GARB;
         h->arena_garbage = h->arena_garbage + 3ULL + (u64)sz;
-        if ((hdr & PH_RED) != 0u) {
-          if (h->num_redundant > 0ULL) { h->num_redundant = h->num_redundant - 1ULL; }
-        }
-        else { if (h->num_irred > 0ULL) { h->num_irred = h->num_irred - 1ULL; } }
+        if (h->num_irred > 0ULL) { h->num_irred = h->num_irred - 1ULL; }
       } else {
         u32 w0p = sz & PW_LIT_MASK;
         k = 0u;

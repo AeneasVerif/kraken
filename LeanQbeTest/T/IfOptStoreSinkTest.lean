@@ -10,12 +10,13 @@ import LeanQbe.T.MainFlat
 import LeanQbe.T.Amd64.Targ
 import LeanQbe.T.Amd64.PrintAsm0
 import LeanQbe.T.MainHints
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.IfOpt
 meta import LeanQbe.T.OptFlatCfg
 meta import LeanQbe.T.SimplifyGroupPlan
 meta import LeanQbe.T.Main
 meta import LeanQbe.T.MainFlat
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.PrintAsm0
 meta import LeanQbe.T.MainHints
 
@@ -308,9 +309,9 @@ meta def hasSub (s sub : String) : Bool := (s.splitOn sub).length > 1
   for (label, fn, expectBranchless) in
       [("full_m6_rmw", rmwFn, true), ("pure_store", pureFn, true), ("neg_addr", negFn, false)] do
     let ff : TFlatFn := ⟨fn.name, fn.as, fn.rs, reifyFunc fn.body⟩
-    let hx := Fn.computeHints Amd64.x64Target.toIsa Amd64.x64LegalTarget fn
-    let xDirsP ← IO.ofExcept (compileFn Amd64.x64Target.toIsa Amd64.x64LegalTarget hx fn)
-    let xDirsF ← IO.ofExcept (compileFlatFn Amd64.x64Target.toIsa Amd64.x64LegalTarget hx ff)
+    let hx := Fn.computeHints Amd64.x64Isa Amd64.x64LegalTarget fn
+    let xDirsP ← IO.ofExcept (compileFn Amd64.x64Isa Amd64.x64LegalTarget hx fn)
+    let xDirsF ← IO.ofExcept (compileFlatFn Amd64.x64Isa Amd64.x64LegalTarget hx ff)
     let xAsmP := Amd64.printAsm0 xDirsP
     let xAsmF := Amd64.printAsm0 xDirsF
     if xAsmP != xAsmF then
@@ -326,11 +327,11 @@ meta def hasSub (s sub : String) : Bool := (s.splitOn sub).length > 1
         throw <| IO.userError s!"x64 {label}: negative case unexpectedly eliminated branch"
   IO.println "OK (IfOptStoreSinkTest/x64): cmov + zero branches + flat parity verified"
 
-#print axioms fullM6SweepRmwDia_spec
-#print axioms fullM6SweepRmwDia_callsOk
-#print axioms fullM6SweepRmwLoop_spec
-#print axioms pureStoreGroupDia_spec
-#print axioms twoLoadReuseDia_spec
-#print axioms fullM6SweepRmwDia_flat_parity
+#assert_std3 fullM6SweepRmwDia_spec
+#assert_std3 fullM6SweepRmwDia_callsOk
+#assert_std3 fullM6SweepRmwLoop_spec
+#assert_std3 pureStoreGroupDia_spec
+#assert_std3 twoLoadReuseDia_spec
+#assert_std3 fullM6SweepRmwDia_flat_parity
 
 end LeanQbeTest.T.IfOptStoreSinkTest

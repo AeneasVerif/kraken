@@ -233,6 +233,7 @@ private inductive HelperKind : Type
   | dtorSroa (clsCanon : String)
   | dtorMem (clsCanon : String)
   | methodVal (clsCanon : String) (methMangled : String)
+  | methodCVal (clsCanon : String) (methMangled : String)
   | methodSroa (clsCanon : String) (methMangled : String)
   deriving Repr, BEq, Inhabited
 
@@ -244,6 +245,7 @@ private def HelperKind.fnName : HelperKind → String
   | .dtorSroa c => s!"{c}__dtor__sroa"
   | .dtorMem c => s!"{c}__dtor__mem"
   | .methodVal _ m => s!"{m}__val"
+  | .methodCVal _ m => s!"{m}__cval"
   | .methodSroa _ m => s!"{m}__sroa"
 
 private inductive ThisRep : Type
@@ -683,15 +685,21 @@ where
       return (hArgs, .call [mi.mangledName] true args')
     -- 2a. `this->m(...)` inside a method/ctor/dtor
     if isArrow && recv == .thisExpr then
+      let useMemConst :=
+        (ci.kind matches .regHandle _) && mi.isConst && methodUsesMemThis ctx.sym ci mi
       match ctx.thisRep with
       | .memThis _ =>
-        if (ci.kind matches .regHandle _) && mi.isConst then
+        if (ci.kind matches .regHandle _) && mi.isConst && !useMemConst then
           return (hArgs, .call [mi.mangledName] true (.unary .deref (.var "c0_this") :: args'))
         else
           return (hArgs, .call [mi.mangledName] true (.var "c0_this" :: args'))
       | .regThis _ =>
         if mi.isConst then
-          return (hArgs, .call [mi.mangledName] true (.var "c0_this" :: args'))
+          if !useMemConst then
+            return (hArgs, .call [mi.mangledName] true (.var "c0_this" :: args'))
+          else
+            requestHelper (.methodCVal clsCanon mi.mangledName)
+            return (hArgs, .call [s!"{mi.mangledName}__cval"] true (.var "c0_this" :: args'))
         else
           return ← emitMutRegCall ctx "c0_this" clsCanon mi hArgs args' discardRet
       | .sroaThis _ flat =>
@@ -704,12 +712,25 @@ where
     -- 2c. `.regHandle` class
     if ci.kind matches .regHandle _ then
       if mi.isConst then
-        if isArrow then
-          let (hR, p') ← lowerSroaExpr ctx recv
-          return (hR ++ hArgs, .call [mi.mangledName] true (.unary .deref p' :: args'))
+        let useMem := methodUsesMemThis ctx.sym ci mi
+        if !useMem then
+          if isArrow then
+            let (hR, p') ← lowerSroaExpr ctx recv
+            return (hR ++ hArgs, .call [mi.mangledName] true (.unary .deref p' :: args'))
+          else
+            let (hR, o') ← lowerSroaExpr ctx recv
+            return (hR ++ hArgs, .call [mi.mangledName] true (o' :: args'))
         else
-          let (hR, o') ← lowerSroaExpr ctx recv
-          return (hR ++ hArgs, .call [mi.mangledName] true (o' :: args'))
+          if isArrow then
+            let (hR, p') ← lowerSroaExpr ctx recv
+            return (hR ++ hArgs, .call [mi.mangledName] true (p' :: args'))
+          else if isMemBackedExpr ctx recv then
+            let (hR, o') ← lowerSroaExpr ctx recv
+            return (hR ++ hArgs, .call [mi.mangledName] true (.unary .addrOf o' :: args'))
+          else
+            let (hR, o') ← lowerSroaExpr ctx recv
+            requestHelper (.methodCVal clsCanon mi.mangledName)
+            return (hR ++ hArgs, .call [s!"{mi.mangledName}__cval"] true (o' :: args'))
       else
         if isArrow then
           let (hR, p') ← lowerSroaExpr ctx recv
@@ -852,6 +873,64 @@ private partial def lowerSroaLVal (ctx : SroaCtx) (lv : CppLVal) :
     let (h, b') ← lowerSroaExpr ctx base
     pure (h, .exprDot b' fld)
 
+private partial def isSroaAddrRoot : CppExpr → Bool
+  | .unary .deref _ | .arrow _ _ | .index _ _ => true
+  | .field b _ => isSroaAddrRoot b
+  | _ => false
+
+private partial def isSroaVarRoot : CppExpr → Bool
+  | .var _ => true
+  | .field b _ => isSroaVarRoot b
+  | _ => false
+
+private def hoistSroaSourceOnce (ctx : SroaCtx) (clsCanon : String) (e : CppExpr) :
+    SroaM (List CppStmt × CppExpr) := do
+  if isSroaVarRoot e then
+    pure ([], e)
+  else if isSroaAddrRoot e then
+    let pTmp ← freshTmp "srp"
+    let ptrTy := QualType.plain (.ptr (QualType.plain (.structTag [clsCanon] false)))
+    pure ([.decl ptrTy pTmp (.expr (.unary .addrOf e))], .unary .deref (.var pTmp))
+  else
+    let isSmallReg := match ctx.sym.classes.get? clsCanon with
+      | some ci => ci.sizeBytes == 1 || ci.sizeBytes == 2 || ci.sizeBytes == 4 || ci.sizeBytes == 8
+      | none => false
+    if isSmallReg then
+      let vTmp ← freshTmp "srv"
+      let clsTy := QualType.plain (.structTag [clsCanon] false)
+      pure ([.decl clsTy vTmp (.expr e)], .var vTmp)
+    else
+      pure ([], e)
+
+private partial def emitSroaFromTernary (ctx : SroaCtx) (clsCanon : String)
+    (flat : List (String × QualType)) (targets : List String) (isDecl : Bool)
+    (e : CppExpr) : SroaM (List CppStmt) := do
+  match e with
+  | .ternary cond thn els =>
+    let (hc, cond') ← lowerSroaExpr ctx cond
+    let (ht, t') ← lowerSroaExpr { ctx with forbidHoist := true } thn
+    let (he, f') ← lowerSroaExpr { ctx with forbidHoist := true } els
+    if !ht.isEmpty || !he.isEmpty then
+      throw "nested hoisted SROA operations inside '?:' branches are unsupported"
+    let (ht2, tKey) ← hoistSroaSourceOnce ctx clsCanon t'
+    let (he2, fKey) ← hoistSroaSourceOnce ctx clsCanon f'
+    let decls := if isDecl then
+        flat.zip targets |>.map fun ((_, t), tgt) => CppStmt.decl t tgt .zeroInit
+      else []
+    let tAssigns := flat.zip targets |>.map fun ((sf, _), tgt) =>
+      CppStmt.assign (.var tgt) none (fieldAccessFromSroaKey tKey sf)
+    let fAssigns := flat.zip targets |>.map fun ((sf, _), tgt) =>
+      CppStmt.assign (.var tgt) none (fieldAccessFromSroaKey fKey sf)
+    pure (hc ++ decls ++ [.ifStmt cond' (.block (ht2 ++ tAssigns))
+      (some (.block (he2 ++ fAssigns)))])
+  | _ =>
+    let (h, e') ← lowerSroaExpr ctx e
+    let (hb, key) ← hoistSroaSourceOnce ctx clsCanon e'
+    let stmts := flat.zip targets |>.map fun ((sf, t), tgt) =>
+      if isDecl then CppStmt.decl t tgt (.expr (fieldAccessFromSroaKey key sf))
+      else CppStmt.assign (.var tgt) none (fieldAccessFromSroaKey key sf)
+    pure (h ++ hb ++ stmts)
+
 private def wrapIfMulti : List CppStmt → CppStmt
   | [] => .empty
   | [s] => s
@@ -875,7 +954,13 @@ where
       pure ([.block ss'], ctx)
     | .decl ty nm init =>
       let isMemRef := match ty.ty with
-        | .ref inner => refAbiOf ctx.sym inner.isConst false inner.ty == .memPtr
+        | .ref inner =>
+          if !inner.isConst then true
+          else match init with
+            | .expr e =>
+              (isMemBackedExpr ctx e && !isConstTableExpr ctx.sym e) ||
+                refAbiOf ctx.sym true false inner.ty == .memPtr
+            | _ => refAbiOf ctx.sym inner.isConst false inner.ty == .memPtr
         | _ => false
       if !ty.isRef then
         if let some clsCanon := classNameOfQualType? ctx.sym ty then
@@ -1125,10 +1210,9 @@ where
         pure (decls, next)
       | _ => throw s!"cannot initialize SROA local '{nm}' from '{srcNm}'"
     | .expr srcE =>
-      let (h, src') ← lowerSroaExpr ctx srcE
-      let decls := flat.map fun (sf, t) =>
-        CppStmt.decl t s!"{nm}__f_{sf}" (.expr (fieldAccessFromSroaKey src' sf))
-      pure (h ++ decls, next)
+      let tgts := flat.map fun (sf, _) => s!"{nm}__f_{sf}"
+      let stmts ← emitSroaFromTernary ctx clsCanon flat tgts true srcE
+      pure (stmts, next)
     | .ctorArgs _ =>
       throw s!"malformed constructor args for SROA local '{nm}'"
 
@@ -1159,10 +1243,9 @@ where
           CppStmt.assign (.var s!"{nm}__f_{sf}") none (fieldAccessFromSroaKey (.var srcNm) sf)
         pure (stmts, ctx)
     | _ =>
-      let (h, rhs') ← lowerSroaExpr ctx rhs
-      let stmts := flat.map fun (sf, _) =>
-        CppStmt.assign (.var s!"{nm}__f_{sf}") none (fieldAccessFromSroaKey rhs' sf)
-      pure (h ++ stmts, ctx)
+      let tgts := flat.map fun (sf, _) => s!"{nm}__f_{sf}"
+      let stmts ← emitSroaFromTernary ctx clsCanon flat tgts false rhs
+      pure (stmts, ctx)
 
 /-! ## Helper Synthesis (Constructors, Destructors & Value/SROA Methods) -/
 
@@ -1182,16 +1265,19 @@ private def flattenSroaRetQual (sym : SymbolTable) (retTy : QualType) : QualType
     | _ => QualType.plain (.tuple (flat.map (·.2)))
   | none => retTy
 
-private def initLocalsFromParams (sym : SymbolTable) (params : List ParamDecl) :
-    List (String × LocalRep) :=
-  params.foldr (fun p acc =>
+private def initLocalsFromParams (sym : SymbolTable) (fnName? : Option String)
+    (params : List ParamDecl) : List (String × LocalRep) :=
+  ((List.range params.length).zip params).foldr (fun (idx, p) acc =>
     match p.name with
     | some nm =>
       match sroaFieldsOfValueQual? sym p.ty with
       | some (cls, flat) => (nm, .sroaLocal cls flat) :: acc
       | none =>
         let isMem := match p.ty.ty with
-          | .ref inner => refAbiOf sym inner.isConst false inner.ty == .memPtr
+          | .ref inner =>
+            match fnName? with
+            | some fnName => fnParamRefAbiAt sym fnName idx inner == .memPtr
+            | none => refAbiOf sym inner.isConst false inner.ty == .memPtr
           | _ => false
         (nm, .scalar p.ty isMem) :: acc
     | none => acc) []
@@ -1266,9 +1352,11 @@ private def buildMemberInitStmts (ctx : SroaCtx) (cd : ClassDecl) (ci : ClassInf
             | .regHandle _ =>
               out := out ++ [.assign (.var s!"c0_this__f_{fi.name}") none copyArg']
             | .sroa subFlat =>
+              let (hc, copyKey) ← hoistSroaSourceOnce ctx subCls copyArg'
+              out := out ++ hc
               for (sf, _) in subFlat do
                 out := out ++ [.assign (.var s!"c0_this__f_{fi.name}__f_{sf}") none
-                  (fieldAccessFromSroaKey copyArg' sf)]
+                  (fieldAccessFromSroaKey copyKey sf)]
             | .memOnly =>
               throw s!"non-SROA member '{fi.name}' of class '{subCls}' inside SROA constructor"
           | .none => pure ()
@@ -1344,7 +1432,8 @@ private def synthesizeHelper (sym : SymbolTable) (classDecls : Std.HashMap Strin
     let clsTy := QualType.plain (.structTag [clsCanon] false)
     let ctx : SroaCtx := {
       sym, thisRep := .regThis clsCanon
-      locals := ("c0_this", .scalar clsTy false) :: initLocalsFromParams sym cdecl.params
+      locals := ("c0_this", .scalar clsTy false) ::
+        initLocalsFromParams sym (some hk.fnName) cdecl.params
       retRewrite := some [.var "c0_this"]
     }
     let initStmts ← buildMemberInitStmts ctx cd ci cdecl.inits (.regThis clsCanon)
@@ -1364,7 +1453,7 @@ private def synthesizeHelper (sym : SymbolTable) (classDecls : Std.HashMap Strin
     let thisLocals := flat.map fun (sf, t) => (s!"c0_this__f_{sf}", LocalRep.scalar t false)
     let ctx : SroaCtx := {
       sym, thisRep := .sroaThis clsCanon flat
-      locals := thisLocals ++ initLocalsFromParams sym cdecl.params
+      locals := thisLocals ++ initLocalsFromParams sym (some hk.fnName) cdecl.params
       retRewrite := some thisVars
     }
     let zeroDecls := flat.map fun (sf, t) =>
@@ -1388,7 +1477,8 @@ private def synthesizeHelper (sym : SymbolTable) (classDecls : Std.HashMap Strin
     let thisParam : ParamDecl := { ty := thisTy, name := some "c0_this" }
     let ctx : SroaCtx := {
       sym, thisRep := .memThis clsCanon
-      locals := ("c0_this", .scalar thisTy false) :: initLocalsFromParams sym cdecl.params
+      locals := ("c0_this", .scalar thisTy false) ::
+        initLocalsFromParams sym (some hk.fnName) cdecl.params
     }
     let initStmts ← buildMemberInitStmts ctx cd ci cdecl.inits (.memThis clsCanon)
     let (bodyStmts, _) ← lowerSroaStmtList ctx (cdecl.body.getD [])
@@ -1447,7 +1537,8 @@ private def synthesizeHelper (sym : SymbolTable) (classDecls : Std.HashMap Strin
     let thisParam : ParamDecl := { ty := clsTy, name := some "c0_this" }
     let ctx : SroaCtx := {
       sym, thisRep := .regThis clsCanon
-      locals := ("c0_this", .scalar clsTy false) :: initLocalsFromParams sym md.params
+      locals := ("c0_this", .scalar clsTy false) ::
+        initLocalsFromParams sym (some mi.mangledName) md.params
       retRewrite := some [.var "c0_this"]
     }
     let (bodyStmts, _) ← lowerSroaStmtList ctx (md.body.getD [])
@@ -1461,6 +1552,24 @@ private def synthesizeHelper (sym : SymbolTable) (classDecls : Std.HashMap Strin
       name := hk.fnName, isStatic := true, isInline := true
       retTy, params := thisParam :: md.params, body := some finalBody
     }
+  | .methodCVal clsCanon methMangled =>
+    let (ci, cd) ← getCls clsCanon
+    let (mi, md) ← MonadExcept.ofExcept (lookupMethodDecl cd ci methMangled)
+    let clsTy : QualType := { ty := .structTag [clsCanon] false, isConst := true }
+    let thisParam : ParamDecl := { ty := clsTy, name := some "c0_this" }
+    let flatParams := flattenSroaParamList sym md.params
+    let flatRet := flattenSroaRetQual sym mi.retTy
+    let ctx : SroaCtx := {
+      sym, thisRep := .regThis clsCanon
+      locals := ("c0_this", .scalar clsTy false) ::
+        initLocalsFromParams sym (some mi.mangledName) md.params
+    }
+    let (bodyStmts, _) ← lowerSroaStmtList ctx (md.body.getD [])
+    let finalBody := if flatRet.ty == .void then ensureFastInlineVoidRet bodyStmts else bodyStmts
+    pure {
+      name := hk.fnName, isStatic := true, isInline := true
+      retTy := flatRet, params := thisParam :: flatParams, body := some finalBody
+    }
   | .methodSroa clsCanon methMangled =>
     let (ci, cd) ← getCls clsCanon
     let .sroa flat := ci.kind | throw s!"class '{clsCanon}' is not SROA"
@@ -1472,7 +1581,7 @@ private def synthesizeHelper (sym : SymbolTable) (classDecls : Std.HashMap Strin
     let thisLocals := flat.map fun (sf, t) => (s!"c0_this__f_{sf}", LocalRep.scalar t false)
     let ctx : SroaCtx := {
       sym, thisRep := .sroaThis clsCanon flat
-      locals := thisLocals ++ initLocalsFromParams sym md.params
+      locals := thisLocals ++ initLocalsFromParams sym (some mi.mangledName) md.params
       retRewrite := if mi.isConst then none else some thisVars
     }
     let (bodyStmts, _) ← lowerSroaStmtList ctx (md.body.getD [])
@@ -1503,20 +1612,23 @@ private def lowerRegularMethod (sym : SymbolTable) (ci : ClassInfo) (mi : Method
   let flatRet := flattenSroaRetQual sym mi.retTy
   if mi.isStatic then
     let body'? ← md.body.mapM fun b => do
-      let ctx : SroaCtx := { sym, thisRep := .none, locals := initLocalsFromParams sym md.params }
+      let ctx : SroaCtx := {
+        sym, thisRep := .none, locals := initLocalsFromParams sym (some mi.mangledName) md.params
+      }
       let (bs, _) ← lowerSroaStmtList ctx b
       pure (if isInl && flatRet.ty == .void then ensureFastInlineVoidRet bs else bs)
     pure {
       name := mi.mangledName, isStatic := isInl, isInline := isInl
       retTy := flatRet, params := flatParams, body := body'?, pragmas := md.pragmas
     }
-  else if (ci.kind matches .regHandle _) && mi.isConst then
+  else if (ci.kind matches .regHandle _) && mi.isConst && !methodUsesMemThis sym ci mi then
     let thisTy : QualType := { ty := .structTag [ci.canonName] false, isConst := true }
     let thisParam : ParamDecl := { ty := thisTy, name := some "c0_this" }
     let body'? ← md.body.mapM fun b => do
       let ctx : SroaCtx := {
         sym, thisRep := .regThis ci.canonName
-        locals := ("c0_this", .scalar thisTy false) :: initLocalsFromParams sym md.params
+        locals := ("c0_this", .scalar thisTy false) ::
+          initLocalsFromParams sym (some mi.mangledName) md.params
       }
       let (bs, _) ← lowerSroaStmtList ctx b
       pure (if isInl && flatRet.ty == .void then ensureFastInlineVoidRet bs else bs)
@@ -1531,7 +1643,8 @@ private def lowerRegularMethod (sym : SymbolTable) (ci : ClassInfo) (mi : Method
     let body'? ← md.body.mapM fun b => do
       let ctx : SroaCtx := {
         sym, thisRep := .memThis ci.canonName
-        locals := ("c0_this", .scalar thisTy false) :: initLocalsFromParams sym md.params
+        locals := ("c0_this", .scalar thisTy false) ::
+          initLocalsFromParams sym (some mi.mangledName) md.params
       }
       let (bs, _) ← lowerSroaStmtList ctx b
       pure (if isInl && flatRet.ty == .void then ensureFastInlineVoidRet bs else bs)
@@ -1539,6 +1652,77 @@ private def lowerRegularMethod (sym : SymbolTable) (ci : ClassInfo) (mi : Method
       name := mi.mangledName, isStatic := isInl, isInline := isInl
       retTy := flatRet, params := thisParam :: flatParams, body := body'?, pragmas := md.pragmas
     }
+
+private partial def collectFnCallsInExpr : CppExpr → List String
+  | .cast _ s | .staticCast _ s | .reinterpretCast _ s | .sizeofExpr s
+  | .unary _ s | .stdMove s | .field s _ | .arrow s _ => collectFnCallsInExpr s
+  | .binary _ a b | .index a b | .spanMake _ a b =>
+    collectFnCallsInExpr a ++ collectFnCallsInExpr b
+  | .ternary c t f =>
+    collectFnCallsInExpr c ++ collectFnCallsInExpr t ++ collectFnCallsInExpr f
+  | .call [fn] _ as => fn :: as.flatMap collectFnCallsInExpr
+  | .call _ _ as | .ctorCall _ as | .stdCall _ _ as | .tupleLit as =>
+    as.flatMap collectFnCallsInExpr
+  | .methodCall o _ as | .arrowMethodCall o _ as =>
+    collectFnCallsInExpr o ++ as.flatMap collectFnCallsInExpr
+  | .optSome _ v | .expErr _ _ v => collectFnCallsInExpr v
+  | .expOk _ _ v? => match v? with | some v => collectFnCallsInExpr v | none => []
+  | _ => []
+
+private partial def collectFnCallsInStmts (ss : List CppStmt) : List String :=
+  ss.flatMap fun s => match s with
+    | .block xs => collectFnCallsInStmts xs
+    | .decl _ _ (.expr e) | .autoDecl _ _ e | .structBindDecl _ _ _ e => collectFnCallsInExpr e
+    | .decl _ _ (.ctorArgs es) | .ctorDecl _ _ es | .retStmt es =>
+      es.flatMap collectFnCallsInExpr
+    | .assign _ _ e | .exprStmt e | .assumeStmt e | .checkStmt e _ | .assertStmt e _
+    | .staticAssertStmt e _ => collectFnCallsInExpr e
+    | .callStmt _ [fn] _ as => fn :: as.flatMap collectFnCallsInExpr
+    | .callStmt _ _ _ as => as.flatMap collectFnCallsInExpr
+    | .ifStmt c t e? =>
+      collectFnCallsInExpr c ++ collectFnCallsInStmts [t] ++
+      (match e? with | some e => collectFnCallsInStmts [e] | none => [])
+    | .whileStmt c b | .doWhileStmt b c =>
+      collectFnCallsInExpr c ++ collectFnCallsInStmts [b]
+    | .forStmt i? c? st? b =>
+      (match i? with | some i => collectFnCallsInStmts [i] | none => []) ++
+      (match c? with | some c => collectFnCallsInExpr c | none => []) ++
+      (match st? with | some st => collectFnCallsInStmts [st] | none => []) ++
+      collectFnCallsInStmts [b]
+    | .switchStmt sc arms =>
+      collectFnCallsInExpr sc ++ arms.flatMap fun a => collectFnCallsInStmts a.body
+    | .labelStmt _ inner => collectFnCallsInStmts [inner]
+    | _ => []
+
+/-- Emit synthesized helpers in strict dependency post-order (callees before callers). -/
+private def topoOrderHelperDecls (helpers : List FnDecl) : List CppDecl := Id.run do
+  let mut byName : Std.HashMap String FnDecl := {}
+  for fn in helpers do
+    byName := byName.insert fn.name fn
+  let mut state : Std.HashMap String Nat := {} -- 1 = visiting, 2 = done
+  let mut out : List CppDecl := []
+  for fn in helpers do
+    if state.getD fn.name 0 == 0 then
+      let mut stack : List (String × Bool) := [(fn.name, false)]
+      while !stack.isEmpty do
+        match stack with
+        | [] => break
+        | (cur, true) :: rest =>
+          stack := rest
+          if state.getD cur 0 != 2 then
+            state := state.insert cur 2
+            if let some f := byName.get? cur then
+              out := out ++ [.fnDecl f]
+        | (cur, false) :: rest =>
+          stack := rest
+          let st := state.getD cur 0
+          if st == 0 then
+            state := state.insert cur 1
+            if let some f := byName.get? cur then
+              let callees := collectFnCallsInStmts (f.body.getD [])
+              let deps := callees.filter (fun c => byName.contains c && state.getD c 0 == 0)
+              stack := (deps.map (·, false)) ++ [(cur, true)] ++ rest
+  return out
 
 /-- Pass 5 entry point returning both lowered `CppUnit` and `SymbolTable` updated with flattened
 `.sroa` parameter/return signatures. -/
@@ -1581,7 +1765,7 @@ def lowerClassesAndSroaWithSym (sym : SymbolTable) (unit : CppUnit) :
           bodyDecls := bodyDecls ++ [.fnDecl { fd with retTy := flatRet, params := flatPs }]
         | some body =>
           let ctx : SroaCtx := {
-            sym, thisRep := .none, locals := initLocalsFromParams sym fd.params
+            sym, thisRep := .none, locals := initLocalsFromParams sym (some fd.name) fd.params
           }
           let (body', _) ← lowerSroaStmtList ctx body
           bodyDecls := bodyDecls ++
@@ -1593,8 +1777,8 @@ def lowerClassesAndSroaWithSym (sym : SymbolTable) (unit : CppUnit) :
       | other =>
         bodyDecls := bodyDecls ++ [other]
     -- Worklist-synthesize all lazily requested `static inline` helpers (and transitive callees!)
-    let mut helperDecls : List CppDecl := []
-    let mut fuel : Nat := 256
+    let mut helperFns : List FnDecl := []
+    let mut fuel : Nat := 4096
     while fuel > 0 do
       fuel := fuel - 1
       let st ← get
@@ -1603,14 +1787,23 @@ def lowerClassesAndSroaWithSym (sym : SymbolTable) (unit : CppUnit) :
       | hk :: rest =>
         set { st with pendingHelpers := rest }
         let fnDecl ← synthesizeHelper sym classDecls hk
-        helperDecls := helperDecls ++ [.fnDecl fnDecl]
-    pure (structDecls ++ helperDecls.reverse ++ bodyDecls)
+        helperFns := helperFns ++ [fnDecl]
+    if !(← get).pendingHelpers.isEmpty then
+      throw "helper synthesis exceeded 4096-step worklist budget"
+    let sortedHelpers := topoOrderHelperDecls helperFns
+    pure (structDecls ++ sortedHelpers ++ bodyDecls)
   let (decls', _) ← runLower.run {}
   let mut byMangled := sym.fnByMangled
   for d in decls' do
     if let .fnDecl fd := d then
       if let some prev := byMangled.get? fd.name then
         byMangled := byMangled.insert fd.name { prev with retTy := fd.retTy, params := fd.params }
+      else
+        byMangled := byMangled.insert fd.name {
+          mangledName := fd.name, stem := fd.name, rawName := fd.name
+          retTy := fd.retTy, params := fd.params, isExternC := fd.isExternC
+          isStatic := fd.isStatic, isInline := fd.isInline, hasDef := fd.body.isSome
+        }
   pure ({ decls := decls' }, { sym with fnByMangled := byMangled })
 
 /-- Pass 5 entry point: lower all classes, methods, constructors, destructors, `.regHandle`

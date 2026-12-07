@@ -8,10 +8,12 @@ import LeanQbe.T.FastInterp.Entry
 import LeanQbe.T.FastInterp.IrPrepass
 import LeanQbe.T.FastInterp.IrPrepassLemmas
 import LeanQbe.T.Examples.FastInterp.KissatFiPrepass
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.FastInterp.Entry
 meta import LeanQbe.T.FastInterp.IrPrepass
 meta import LeanQbe.T.Examples.FastInterp.KissatFiPrepass
 meta import LeanQbe.T.Examples.FastInterp.SolverInstances
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # FastInterp IR Pre-Pass `Kissat` Prefetch & Plan Tests (`IrPrepass.KissatPrefetch`)
@@ -318,5 +320,14 @@ private def php32CnfStr : String :=
       else false
     else false
   | _, _, _ => false
+
+
+#assert_std3 addSyntheticPrefetchBody_wf
+#assert_std3 addSyntheticPrefetchBody_callsOk
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``selOptFn_wf, ``selOptFn_callsOk, ``kissatFiPrefetch_entry_mem, ``kissatOptDual_opaque_inst,
+  ``kissatOptDualNoInl_opaque_inst, ``addSyntheticPrefetchBody_spec, ``selOptFn_name,
+  ``selOptFn_as, ``selOptFn_rs, ``selOptFn_spec, ``kissatFiPrefetchMod_ok,
+  ``kissatFiPrefetch_spec6At, ``kissatFiPrefetchSelOptMod_ok, ``kissatFiPrefetchSelOpt_spec6At]
 
 end LeanQbeTest.T.FastInterp.IrPrepass.KissatPrefetch

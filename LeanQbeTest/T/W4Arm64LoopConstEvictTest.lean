@@ -9,7 +9,7 @@ import LeanQbe.T.Main
 import LeanQbe.T.MainHints
 import LeanQbe.T.Spill
 import LeanQbeTest.T.Arm64DirPreds
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Main
 meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Spill
@@ -45,15 +45,15 @@ open LeanQbeTest.T.Arm64DirPreds
 
 meta def armOk (f : Fn) (exs : List (SigEntry × Nat) := []) : Bool :=
   let mf := f.mid armLegalTarget
-  let h := Spill.hints armTarget.toIsa mf
-  (Rega.lowerFn armTarget.toIsa h mf.ext mf).isOk &&
-  (compileModule armTarget.toIsa armLegalTarget armTarget.frame.raBytes exs [] 0 [f]
-    [Fn.computeHints armTarget.toIsa armLegalTarget f]).isOk
+  let h := Spill.hints armIsa mf
+  (Rega.lowerFn armIsa h mf.ext mf).isOk &&
+  (compileModule armIsa armLegalTarget armFrame.raBytes exs [] 0 [f]
+    [Fn.computeHints armIsa armLegalTarget f]).isOk
 
 meta def armCompileDirs (f : Fn) (exs : List (SigEntry × Nat) := []) :
-    List armTarget.toIsa.Directive :=
-  match compileModule armTarget.toIsa armLegalTarget armTarget.frame.raBytes exs [] 0 [f]
-      [Fn.computeHints armTarget.toIsa armLegalTarget f] with
+    List armIsa.Directive :=
+  match compileModule armIsa armLegalTarget armFrame.raBytes exs [] 0 [f]
+      [Fn.computeHints armIsa armLegalTarget f] with
   | .ok (d, _) => d
   | .error _ => []
 
@@ -124,9 +124,9 @@ meta def splitMixCallLoopFn : Fn :=
 -- All 4 constants hoisted into inner loop on Arm64 (`maxHoist = 5` + cold CSR eviction).
 #guard
   let mf := splitMixCallLoopFn.mid armLegalTarget
-  let h := Spill.hints armTarget.toIsa mf
+  let h := Spill.hints armIsa mf
   let nl := (Live.Tree.ofFn mf).2.2.2.1
-  countImmHoisted armTarget.toIsa h nl >= 4
+  countImmHoisted armIsa h nl >= 4
 
 /-! ## 2. Arm64 Intra-Block Repeated `imm64` Reuse (`reuseBlockImms`) -/
 
@@ -216,7 +216,7 @@ meta def armInnerEvictFn : Fn :=
 -- inner scan loop whose bound `v0` is in `.slot 0` while outer-loop var `v1` occupies `.gpr r1`
 -- with 0 inner uses and 1 exit reload promotes `v0` to `.gpr r1` and evicts `v1` to a fresh slot.
 #guard
-  let I := armTarget.toIsa
+  let I := armIsa
   let r0 := I.frame.allocatable[0]?.getD I.frame.sp
   let r1 := I.frame.allocatable[1]?.getD I.frame.sp
   let r2 := I.frame.allocatable[2]?.getD I.frame.sp
@@ -256,7 +256,7 @@ meta def armInnerEvictFn : Fn :=
 -- Direct unit check on `Spill.csePreReloads`: duplicate `.ld r s` in the same block is
 -- eliminated when `s` is already held in an unmodified non-scratch GPR.
 #guard
-  let I := armTarget.toIsa
+  let I := armIsa
   let r0 := I.frame.allocatable[0]?.getD I.frame.sp
   let r1 := I.frame.allocatable[1]?.getD I.frame.sp
   let body : Live.Tree :=
@@ -274,7 +274,7 @@ meta def armInnerEvictFn : Fn :=
 -- Direct unit check on `Spill.csePreReloads`: `.ld r2 s` into a different register `r2` while
 -- `r0` still holds slot `s` is deleted when `r2` is not needed by later `PreStep` moves.
 #guard
-  let I := armTarget.toIsa
+  let I := armIsa
   let r0 := I.frame.allocatable[0]?.getD I.frame.sp
   let r1 := I.frame.allocatable[1]?.getD I.frame.sp
   let r2 := I.frame.allocatable[2]?.getD I.frame.sp
@@ -294,7 +294,7 @@ meta def armInnerEvictFn : Fn :=
 -- when `ip1` loads slot 0 into `r2`, `ip2` overwrites `r2` with `sub wasted 2` (`.noFlags`), and
 -- `ip3` reloads slot 0 into free `r3`, `csePreReloads` retargets `ip1` to `r3` and drops `ip3`.
 #guard
-  let I := armTarget.toIsa
+  let I := armIsa
   let r2 := I.frame.allocatable[2]?.getD I.frame.sp
   let r3 := I.frame.allocatable[3]?.getD I.frame.sp
   let body : Live.Tree :=

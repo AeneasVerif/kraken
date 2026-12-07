@@ -3,6 +3,7 @@ module
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbeTest.T.FrameCalc.Budget
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # framecalc v2: benchmarks on carried-E-graph sessions (`FCLetStepper`)
@@ -237,12 +238,12 @@ theorem diff_base_alias_array (st p q : BitVec 64) (v : Nat → BitVec 64)
       bs.length = 8 ∧ (bytes p bs ⋆ F) m := by
   framecalc
 
-#eval Lean.collectAxioms ``long_run
-#eval Lean.collectAxioms ``cells40_15
-#eval Lean.collectAxioms ``cells15_then_array_i32
-#eval Lean.collectAxioms ``array_i32_then_cells15
-#eval Lean.collectAxioms ``arrays12_last_elem
-#eval Lean.collectAxioms ``same_base_sym_sub
-#eval Lean.collectAxioms ``diff_base_alias_array
+#assert_std3 long_run
+#assert_std3 cells40_15
+#assert_std3 cells15_then_array_i32
+#assert_std3 array_i32_then_cells15
+#assert_std3 arrays12_last_elem
+#assert_std3 same_base_sym_sub
+#assert_std3 diff_base_alias_array
 
 end FCBenchTest

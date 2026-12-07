@@ -37,8 +37,10 @@ namespace LeanQbe.T.SemExt
 inductive LeakEvent where
   | load (t : Ty) (addr : BitVec 64)
   | store (t : Ty) (addr : BitVec 64)
+  | prefetch (addr : BitVec 64)
   | branch (taken : Bool)
   | call (callee : Sym)
+  | exit (callee : Sym)
   deriving DecidableEq, Repr
 
 /-- Chronological leakage trace observed along an execution path. -/
@@ -58,25 +60,33 @@ def OpCode.isDoitSafe {sig rs : List Ty} (code : OpCode sig rs) : Bool :=
   | .copy t | .and t | .or t | .xor t | .not t | .ternlog t _ | .bswap t | .select t
   | .blend t _ _ => !t.hasFloat
   | .bitcast t u _ | .mkpair t u | .unpair t u => !t.hasFloat && !u.hasFloat
+  | .shufd t _ | .shufb t | .alignr t _ | .blendw t _ => !t.hasFloat
   | .fshl _ | .fshr _ | .clz _ | .cls _ | .rbit _ | .ctz _ | .popcnt _
   | .zext _ _ | .sext _ _ | .trunc _ _ | .ofBool _ | .addc _ | .subb _ | .umulw _ | .smulw _
-  | .shufd _ _ | .shufb _ | .alignr _ _ | .blendw _ _
   | .sha256rnds2 | .sha256msg1 | .sha256msg2 | .prefetch _ => true
 
 /-- DOIT constant-time observation semantics: enforces `OpCode.isDoitSafe` on every `.let_` and
-records all memory addresses, branch directions (`.jnz`, NOT branchless `.select`), and calls. -/
+records all memory addresses (including `.prefetch` cache/TLB hints), branch directions (`.jnz`,
+NOT branchless `.select`), calls, and exits. -/
 def ObsSem.ct : ObsSem LeakTrace where
-  onLet c _ tr k := OpCode.isDoitSafe c = true ∧ k tr
+  onLet {sig rs} c args tr k :=
+    OpCode.isDoitSafe c = true ∧
+      match rs, c with
+      | _ :: _, _ => k tr
+      | [], c₀ =>
+        (match (motive := (s : List Ty) → OpCode s [] → Tup Val s → Prop) sig, c₀ with
+         | _, .prefetch _ => fun a => k (tr ++ [LeakEvent.prefetch a.1])
+         | _, _ => fun _ => k tr) args
   onLoad t a tr k := k (tr ++ [.load t a])
   onStore {t} a _ tr k := k (tr ++ [.store t a])
   onJnz b tr k := k (tr ++ [.branch b])
   onJump tr k := k tr
   onCall f tr k := k (tr ++ [.call f])
-  onExit _ tr k := k tr
+  onExit f tr k := k (tr ++ [.exit f])
   onHlt _ := False
 
 theorem ObsSem.ct_mono : ObsSem.ct.Mono where
-  let_mono _ _ _ _ _ h hk := ⟨hk.1, h _ hk.2⟩
+  let_mono c _ _ _ _ h hk := ⟨hk.1, by cases c <;> exact h _ hk.2⟩
   load_mono _ _ _ _ _ h hk := h _ hk
   store_mono _ _ _ _ _ h hk := h _ hk
   jnz_mono _ _ _ _ h hk := h _ hk

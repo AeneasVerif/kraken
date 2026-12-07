@@ -7,10 +7,11 @@ import LeanQbe.T.Amd64.Examples.NativeLratBytes
 import LeanQbe.T.Examples.LratBytes
 import LeanQbe.Claims.X64.AsmV2
 import LeanQbeTest.T.Common.AxiomAudit
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Native.Spec
 meta import LeanQbe.T.Asm.CodeBlob
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.AsmV2.NativeBridge
 meta import LeanQbe.T.Amd64.Examples.NativeLratBytes
 meta import LeanQbe.T.Driver
@@ -168,10 +169,10 @@ run_meta do
     s!"{blob.bytes.size}, VerifiedKernelTest hex parity ({lratImg.text.size} B, " ++
     s!"entry {wantEntry}), closed RUP+RAT accept/reject Returns, axioms PASS")
 
-#print axioms lratX64_codeBlob_and_entry
-#print axioms lratX64_unsat_from_returns
-#print axioms lratX64_rat_unsat_from_returns
-#print axioms lratX64_reject_post
-#print axioms lratX64_consistent_and_total
+#assert_std3 lratX64_codeBlob_and_entry
+#assert_std3 lratX64_unsat_from_returns
+#assert_std3 lratX64_rat_unsat_from_returns
+#assert_std3 lratX64_reject_post
+#assert_std3 lratX64_consistent_and_total
 
 end LeanQbeTest.T.AsmV2NativeBridgeX64Test

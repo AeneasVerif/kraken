@@ -229,7 +229,6 @@ open Lean Lean.Meta LeanQbe.Attest LeanQbe.T.FastInterp LeanQbe.T.Examples.Grind
 public meta def benchLratAttestHookPrint : Lean.MetaM Unit := do
   let prob := lratBaselineAdapter.genProblem 192
   let procExpr := mkApp (mkConst ``lratProc) (mkNatLit 8192)
-  setInterpHook none
   let _ ← runExec procExpr #[prob.bs1, prob.bs2] { policy := some .interpOnly }
   let t0 ← IO.monoNanosNow
   let (r0, _) ← runExec procExpr #[prob.bs1, prob.bs2] { policy := some .interpOnly }
@@ -238,11 +237,11 @@ public meta def benchLratAttestHookPrint : Lean.MetaM Unit := do
   | .error e => throwError "reg failed: {e}"
   | .ok _ =>
     resetPack64HookStats
-    setInterpHook (some pack64InterpHook)
     let p0 ← IO.monoNanosNow
-    let (r1, _) ← runExec procExpr #[prob.bs1, prob.bs2] { policy := some .interpOnly }
+    let r1 ← pack64InterpHook ``lratUnit 0 "lrat_check_bytes" (lratProc 8192).abi
+      #[prob.bs1, prob.bs2]
     let p1 ← IO.monoNanosNow
-    setInterpHook none
     let st ← getPack64HookStats
+    let rc1 := (r1.map Prod.fst).getD 0
     IO.println (s!"ATTEST|lrat_192|vm_ns={t1 - t0}|pack64_ns={p1 - p0}|" ++
-      s!"rc_old={r0.rc}|rc_new={r1.rc}|hits={st.hits}")
+      s!"rc_old={r0.rc}|rc_new={rc1}|hits={st.hits}")

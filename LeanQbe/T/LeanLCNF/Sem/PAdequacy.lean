@@ -197,12 +197,14 @@ private theorem PWp_terminates_go (m : LcModule) (shared : Bool) :
         simp only [has] at hwp
         by_cases hoob : (f == "outOfBounds._redArg") = true
         · rw [ite_eq_left hoob] at hwp
-          by_cases hlen : (vs.length == 1) = true
-          · rw [ite_eq_left hlen] at hwp
-            refine ⟨0, .panic panicOob, ?_, hwp⟩
+          rcases vs with _ | ⟨dv, _ | _⟩
+          · exact False.elim hwp
+          · obtain ⟨f1, out, hev, hok⟩ := PWp_terminates_go m shared kcode jps J (ρ.set x dv)
+              Q X hJ hwp
+            refine ⟨f1, out, ?_, hok⟩
             rw [PEvalCode_succ_eq]; dsimp only [PEvalStep, PEvalVal]
-            simp [has, hoob, beq_iff_eq.mp hlen]
-          · rw [ite_eq_right hlen] at hwp; exact False.elim hwp
+            simp [has, hoob]; rw [← PEvalCode_succ_eq]; exact hev
+          · exact False.elim hwp
         · rw [ite_eq_right hoob] at hwp
           by_cases hp : pIsPrimName f = true
           · rw [ite_eq_left hp] at hwp
@@ -648,9 +650,8 @@ private theorem PEval_complete_go {m : LcModule} {shared : Bool} {k : Nat}
         dsimp only
         by_cases hoob : (f == "outOfBounds._redArg") = true
         · rw [ite_eq_left hoob] at hev ⊢
-          by_cases hlen : (vs.length == 1) = true
-          · rw [ite_eq_left hlen] at hev ⊢; cases hev; exact hok
-          · rw [ite_eq_right hlen] at hev; simp at hev
+          rcases vs with _ | ⟨dv, _ | _⟩ <;> simp at hev
+          exact PEval_complete_go ihJmp kcode jps J (ρ.set x dv) Q X hnk hJ out hev hok
         · rw [ite_eq_right hoob] at hev ⊢
           by_cases hp : pIsPrimName f = true
           · rw [ite_eq_left hp] at hev ⊢
