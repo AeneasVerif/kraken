@@ -12,8 +12,8 @@ so `Kraken.X64` and `Kraken.AArch64` stay in isolated Lean environments.
 Usage:
   `lake env lean --run scripts/GenOracle.lean <arch> <target> [<out-path> ...]`
   `<arch>`   : `x64` | `arm64` | `both` | `common`
-  `<target>` : `arisca` | `bitblast` | `cec` | `cec-art` | `cec-frontdoor` | `kissat` |
-               `kissat-plain` | `vibesat` | `lcnf-c0`
+  `<target>` : `all-downstream` | `arisca` | `bitblast` | `cec` | `cec-art` | `cec-frontdoor` |
+               `kissat` | `kissat-plain` | `vibesat` | `lcnf-c0`
                (for `common`: `kissat` | `kissat-detreloc`)
 -/
 
@@ -22,13 +22,13 @@ set_option autoImplicit false
 private def usageText : String := String.intercalate "\n"
   [ "Usage: gen_oracle [--interpreted] <arch> <target> [<out-path> ...]"
   , "  <arch>   : x64 | arm64 | both | common"
-  , "  <target> : arisca | bitblast | cec | cec-art | cec-frontdoor | kissat |"
-  , "             kissat-plain | vibesat | lcnf-c0"
+  , "  <target> : all-downstream | arisca | bitblast | cec | cec-art | cec-frontdoor |"
+  , "             kissat | kissat-plain | vibesat | lcnf-c0"
   , "             (for common: kissat | kissat-finalize | kissat-detreloc)"
-  , "  Options  : -h, --help, --interpreted" ]
+  , "  Options  : -h, --help, --interpreted, --out-root <dir>" ]
 
 private def validTargets : List String :=
-  [ "arisca", "bitblast", "cec", "cec-art", "cec-frontdoor"
+  [ "all-downstream", "arisca", "bitblast", "cec", "cec-art", "cec-frontdoor"
   , "kissat", "kissat-plain", "vibesat", "lcnf-c0" ]
 
 private structure BackendSpec where
