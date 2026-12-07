@@ -10,6 +10,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.SliceCarve
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Unit & `#assert_std3` Tests for `FrameCalc/Std/{Index64,BytesU32,SliceCarve}`
@@ -207,51 +208,31 @@ private theorem test_wasmMemInv_bytes_and_array32_roundtrip
 #assert_std3 LeanQbe.T.FC.Index64.bv64_add_toNat
 #assert_std3 LeanQbe.T.FC.Index64.bv64_add1_toNat
 #assert_std3 LeanQbe.T.FC.Index64.bv64_sub_toNat
-#assert_std3 LeanQbe.T.FC.Index64.bv64_ofNat_toNat_of_lt
-#assert_std3 LeanQbe.T.FC.Index64.bv64_mul2_toNat_of_lt
-#assert_std3 LeanQbe.T.FC.Index64.bv64_mul4_toNat_of_lt
-#assert_std3 LeanQbe.T.FC.Index64.bv64_mul8_toNat_of_lt
-#assert_std3 LeanQbe.T.FC.Index64.bv64_mul2_div2
-#assert_std3 LeanQbe.T.FC.Index64.bv64_mul4_div4
-#assert_std3 LeanQbe.T.FC.Index64.bv64_mul8_div8
-#assert_std3 LeanQbe.T.FC.Index64.bv64_add_mul2_div2
-#assert_std3 LeanQbe.T.FC.Index64.bv64_add_mul4_div4
-#assert_std3 LeanQbe.T.FC.Index64.bv64_add_mul8_div8
-#assert_std3 LeanQbe.T.FC.Index64.bv64_add3_mul4_div4
-#assert_std3 LeanQbe.T.FC.Index64.bv64_add3_mul8_div8
-#assert_std3 LeanQbe.T.FC.Index64.bv64_add_ofNat_mul8_div8
-#assert_std3 LeanQbe.T.FC.Index64.bv64_add_ofNat_mul4_div4
-#assert_std3 LeanQbe.T.FC.Index64.bv64_add_ofNat_mul2_div2
-#assert_std3 LeanQbe.T.FC.Index64.bv64_slot_idx_8
-#assert_std3 LeanQbe.T.FC.Index64.bv64_slot_idx_4
-#assert_std3 LeanQbe.T.FC.Index64.bv64_slot_idx_2
-#assert_std3 LeanQbe.T.FC.Index64.raw_mul8_div8
-#assert_std3 LeanQbe.T.FC.Index64.raw_add_mul8_div8
-#assert_std3 LeanQbe.T.FC.Index64.raw_mul4_div4
-#assert_std3 LeanQbe.T.FC.Index64.raw_add_mul4_div4
-#assert_std3 LeanQbe.T.FC.Index64.raw_mul2_div2
-#assert_std3 LeanQbe.T.FC.Index64.raw_add_mul2_div2
-#assert_std3 LeanQbe.T.FC.Index64.mul8_mod64_div8
-#assert_std3 LeanQbe.T.FC.Index64.mul4_mod64_div4
-#assert_std3 LeanQbe.T.FC.Index64.mul2_mod64_div2
-#assert_std3 LeanQbe.T.FC.Index64.bv64_mod4_of_and3
-#assert_std3 LeanQbe.T.FC.Index64.bv32_mod4_of_and3
-#assert_std3 LeanQbe.T.FC.Index64.bv64_shr2_nat_toNat
-#assert_std3 LeanQbe.T.FC.Index64.bv64_shr2_toNat
-#assert_std3 LeanQbe.T.FC.Index64.bv64_shr3_nat_toNat
-#assert_std3 LeanQbe.T.FC.Index64.bv64_shr3_toNat
-#assert_std3 LeanQbe.T.FC.Index64.bv32_shr2_nat_toNat
-#assert_std3 LeanQbe.T.FC.Index64.bv32_shr2_toNat
-#assert_std3 LeanQbe.T.FC.Index64.bv32_sw64_mul48_toNat
-#assert_std3 LeanQbe.T.FC.Index64.bv32_sw64_mul48_eq
-#assert_std3 LeanQbe.T.FC.Index64.list_getD_eq_getElem
-#assert_std3 LeanQbe.T.FC.Index64.list_getElem_eq_getD
-#assert_std3 LeanQbe.T.FC.Index64.list_getD_set_self
-#assert_std3 LeanQbe.T.FC.Index64.list_getD_set_ne
-#assert_std3 LeanQbe.T.FC.Index64.list_take_set_of_le
-#assert_std3 LeanQbe.T.FC.Index64.list_getD_of_take_eq
-#assert_std3 LeanQbe.T.FC.Index64.list_take_cons_drop_eq_set
-#assert_std3 LeanQbe.T.FC.Index64.list_set_congr
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``LeanQbe.T.FC.Index64.bv64_ofNat_toNat_of_lt, ``LeanQbe.T.FC.Index64.bv64_mul2_toNat_of_lt,
+  ``LeanQbe.T.FC.Index64.bv64_mul4_toNat_of_lt, ``LeanQbe.T.FC.Index64.bv64_mul8_toNat_of_lt,
+  ``LeanQbe.T.FC.Index64.bv64_mul2_div2, ``LeanQbe.T.FC.Index64.bv64_mul4_div4,
+  ``LeanQbe.T.FC.Index64.bv64_mul8_div8, ``LeanQbe.T.FC.Index64.bv64_add_mul2_div2,
+  ``LeanQbe.T.FC.Index64.bv64_add_mul4_div4, ``LeanQbe.T.FC.Index64.bv64_add_mul8_div8,
+  ``LeanQbe.T.FC.Index64.bv64_add3_mul4_div4, ``LeanQbe.T.FC.Index64.bv64_add3_mul8_div8,
+  ``LeanQbe.T.FC.Index64.bv64_add_ofNat_mul8_div8,
+  ``LeanQbe.T.FC.Index64.bv64_add_ofNat_mul4_div4,
+  ``LeanQbe.T.FC.Index64.bv64_add_ofNat_mul2_div2, ``LeanQbe.T.FC.Index64.bv64_slot_idx_8,
+  ``LeanQbe.T.FC.Index64.bv64_slot_idx_4, ``LeanQbe.T.FC.Index64.bv64_slot_idx_2,
+  ``LeanQbe.T.FC.Index64.raw_mul8_div8, ``LeanQbe.T.FC.Index64.raw_add_mul8_div8,
+  ``LeanQbe.T.FC.Index64.raw_mul4_div4, ``LeanQbe.T.FC.Index64.raw_add_mul4_div4,
+  ``LeanQbe.T.FC.Index64.raw_mul2_div2, ``LeanQbe.T.FC.Index64.raw_add_mul2_div2,
+  ``LeanQbe.T.FC.Index64.mul8_mod64_div8, ``LeanQbe.T.FC.Index64.mul4_mod64_div4,
+  ``LeanQbe.T.FC.Index64.mul2_mod64_div2, ``LeanQbe.T.FC.Index64.bv64_mod4_of_and3,
+  ``LeanQbe.T.FC.Index64.bv32_mod4_of_and3, ``LeanQbe.T.FC.Index64.bv64_shr2_nat_toNat,
+  ``LeanQbe.T.FC.Index64.bv64_shr2_toNat, ``LeanQbe.T.FC.Index64.bv64_shr3_nat_toNat,
+  ``LeanQbe.T.FC.Index64.bv64_shr3_toNat, ``LeanQbe.T.FC.Index64.bv32_shr2_nat_toNat,
+  ``LeanQbe.T.FC.Index64.bv32_shr2_toNat, ``LeanQbe.T.FC.Index64.bv32_sw64_mul48_toNat,
+  ``LeanQbe.T.FC.Index64.bv32_sw64_mul48_eq, ``LeanQbe.T.FC.Index64.list_getD_eq_getElem,
+  ``LeanQbe.T.FC.Index64.list_getElem_eq_getD, ``LeanQbe.T.FC.Index64.list_getD_set_self,
+  ``LeanQbe.T.FC.Index64.list_getD_set_ne, ``LeanQbe.T.FC.Index64.list_take_set_of_le,
+  ``LeanQbe.T.FC.Index64.list_getD_of_take_eq,
+  ``LeanQbe.T.FC.Index64.list_take_cons_drop_eq_set, ``LeanQbe.T.FC.Index64.list_set_congr]
 
 -- BytesU32
 #assert_std3 LeanQbe.T.FC.BytesU32.u32OfBytesLE_lt

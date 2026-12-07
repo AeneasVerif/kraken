@@ -5,6 +5,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Loop
 import LeanQbeTest.T.FrameCalc.Budget
 import LeanQbe.T.Frontend.C0
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0
 
 /-!
@@ -374,16 +375,16 @@ theorem normIdx_add_u64_mul4_rw (Γ : Env) (X : XPost) (p q a b : BitVec 64) (dv
 
 /-! ## 5. Axiom audit (`<= std3`, zero `sorryAx`) -/
 
-#eval Lean.collectAxioms ``pure_shift_mod_lemmas_smoke
-#eval Lean.collectAxioms ``shl32_ofNat_unbounded_branch_norm
-#eval Lean.collectAxioms ``shl32_ofNat_bounded_branch_norm
-#eval Lean.collectAxioms ``shl32_mask_eq0_ofNat_bounded_norm
-#eval Lean.collectAxioms ``shl64_ofNat_unbounded_branch_norm
-#eval Lean.collectAxioms ``shl64_zext32_ofNat_unbounded_branch_norm
-#eval Lean.collectAxioms ``shr16_il_ofNat_unbounded_branch_norm
-#eval Lean.collectAxioms ``shr8_il_ofNat_unbounded_branch_norm
-#eval Lean.collectAxioms ``scan_buddy_orders_wp
-#eval Lean.collectAxioms ``normIdx_add_u64_mul8_rw
-#eval Lean.collectAxioms ``normIdx_add_u64_mul4_rw
+#assert_std3 pure_shift_mod_lemmas_smoke
+#assert_std3 shl32_ofNat_unbounded_branch_norm
+#assert_std3 shl32_ofNat_bounded_branch_norm
+#assert_std3 shl32_mask_eq0_ofNat_bounded_norm
+#assert_std3 shl64_ofNat_unbounded_branch_norm
+#assert_std3 shl64_zext32_ofNat_unbounded_branch_norm
+#assert_std3 shr16_il_ofNat_unbounded_branch_norm
+#assert_std3 shr8_il_ofNat_unbounded_branch_norm
+#assert_std3 scan_buddy_orders_wp
+#assert_std3 normIdx_add_u64_mul8_rw
+#assert_std3 normIdx_add_u64_mul4_rw
 
 end LeanQbeTest.T.C0StepperShiftModTest

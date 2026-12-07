@@ -6,6 +6,8 @@ module
 
 import LeanQbe.T.Examples.Xed.Spec
 import LeanQbe.T.Examples.Xed.Db
+meta import LeanQbeTest.T.Common.AxiomAudit
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Intel XED `v2026.08.23` D1 Constructive & Sharded `T1` Kernel Validation
@@ -433,5 +435,21 @@ theorem t_kernel_rfl_norm_slice_parse :
   subst hit
   refine ⟨⟨⟨by decide, by decide, by decide, by decide, by decide, by decide⟩,
     by decide, trivial⟩, by decide⟩
+
+
+#assert_std3 xed_d1_op_spec_roundtrip
+#assert_std3 xed_d1_flags_spec_roundtrip
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``xed_d1_inst_items_roundtrip, ``xed_d1_wf_forms_ok, ``xed_d1_decodes_deterministic,
+  ``xed_d1_decodes_append_tail, ``xed_d1_decodeOne_sound, ``xed_d1_decodeOne_complete,
+  ``xed_d1_norm_lines_sound, ``xed_d1_norm_bytes_sound, ``t_kernel_rfl_shard1_wf,
+  ``t_kernel_rfl_nop, ``t_kernel_rfl_ret_near, ``t_kernel_rfl_mov_r64_r64,
+  ``t_kernel_rfl_add_r64_r64, ``t_kernel_rfl_add_r64_simm8, ``t_kernel_rfl_mov_r64_imm64,
+  ``t_kernel_rfl_mov_append_tail, ``t_kernel_rfl_shard2_wf, ``t_kernel_rfl_imul_0f_af,
+  ``t_kernel_rfl_movzx_0f_b6, ``t_kernel_rfl_lea_sib_disp8, ``t_kernel_rfl_mov_rip_rel32,
+  ``t_kernel_rfl_jmp_rel8, ``t_kernel_rfl_call_rel32, ``t_kernel_rfl_jz_rel32,
+  ``t_kernel_rfl_shard3_wf, ``t_kernel_rfl_shlx_vex3, ``t_kernel_rfl_rorx_vex3,
+  ``t_kernel_rfl_vzeroupper_vex2, ``t_kernel_rfl_norm_slice_cert,
+  ``t_kernel_rfl_norm_slice_parse]
 
 end LeanQbeTest.T.XedDbD1KernelTest

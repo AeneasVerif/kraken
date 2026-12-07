@@ -9,13 +9,15 @@ import LeanQbe.T.OptFlatCfgLemmas
 import LeanQbe.T.RegaFlatLemmas
 import LeanQbe.T.MainLemmas
 import LeanQbe.T.MainFlatLemmas
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbeTest.T.MainFlatParityFixtures
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.OptFlatCfg
 meta import LeanQbe.T.Driver
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.PrintAsm0
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # SysV x64 Differential Parity & Axiom Audit for `OptFlatCfg` (`MainFlatCfgParityTest`)
@@ -187,7 +189,7 @@ theorem optFlatCfg_cfgCases_compile_eq_x64
   let testFns : List TFlatFn :=
     [dcePCasesFlat, deadLoadCasesFlat, ifOptJoinCasesFlat, ifOptBitsRetCasesFlat] ++
       litmusTFlatMod ++ kissatFns
-  let I := Amd64.x64Target.toIsa
+  let I := Amd64.x64Isa
   let lt := Amd64.x64LegalTarget
   for ff in testFns do
     if !ff.wfCheck then
@@ -216,41 +218,29 @@ theorem optFlatCfg_cfgCases_compile_eq_x64
           s!"optFlatCfg({pTag}) '{ff.name}' diff at byte {pos}: {bg} vs {br}"
   IO.println s!"OK (optFlatCfg): {testFns.length} fns x 4 passes, 0 asm diff"
 
-#print axioms LeanQbe.T.OptFlatCfg.dceWithFlat_eq
-#print axioms LeanQbe.T.OptFlatCfg.denoteFunc_dceWithFlat
-#print axioms LeanQbe.T.OptFlatCfg.dceWithFlat_wfCheck
-#print axioms LeanQbe.T.OptFlatCfg.dceFlat_eq
-#print axioms LeanQbe.T.OptFlatCfg.denoteFunc_dceFlat
-#print axioms LeanQbe.T.OptFlatCfg.dceFlat_wfCheck
-#print axioms LeanQbe.T.OptFlatCfg.dceFlatFn_toFn
-#print axioms LeanQbe.T.OptFlatCfg.dceFlatFn_wfCheck
-#print axioms LeanQbe.T.OptFlatCfg.deadLoadElimFlat_eq
-#print axioms LeanQbe.T.OptFlatCfg.denoteFunc_deadLoadElimFlat
-#print axioms LeanQbe.T.OptFlatCfg.deadLoadElimFlat_wfCheck
-#print axioms LeanQbe.T.OptFlatCfg.deadLoadElimFlatFn_toFn
-#print axioms LeanQbe.T.OptFlatCfg.deadLoadElimFlatFn_wfCheck
-#print axioms LeanQbe.T.OptFlatCfg.dcePWithFlat_eq
-#print axioms LeanQbe.T.OptFlatCfg.denoteFunc_dcePWithFlat
-#print axioms LeanQbe.T.OptFlatCfg.dcePWithFlat_wfCheck
-#print axioms LeanQbe.T.OptFlatCfg.dcePFlat_eq
-#print axioms LeanQbe.T.OptFlatCfg.denoteFunc_dcePFlat
-#print axioms LeanQbe.T.OptFlatCfg.dcePFlat_wfCheck
-#print axioms LeanQbe.T.OptFlatCfg.dcePFlatFn_toFn
-#print axioms LeanQbe.T.OptFlatCfg.dcePFlatFn_wfCheck
-#print axioms LeanQbe.T.OptFlatCfg.ifOptFlat_eq
-#print axioms LeanQbe.T.OptFlatCfg.ifOptFlat_false_eq
-#print axioms LeanQbe.T.OptFlatCfg.ifOptFlat_true_eq
-#print axioms LeanQbe.T.OptFlatCfg.denoteFunc_ifOptFlat
-#print axioms LeanQbe.T.OptFlatCfg.denoteFunc_ifOptFlat_false
-#print axioms LeanQbe.T.OptFlatCfg.denoteFunc_ifOptFlat_true
-#print axioms LeanQbe.T.OptFlatCfg.ifOptFlat_wfCheck
-#print axioms LeanQbe.T.OptFlatCfg.ifOptFlatFn_toFn
-#print axioms LeanQbe.T.OptFlatCfg.ifOptFlatFn_wfCheck
-#print axioms optFlatCfg_cfgCases_compile_eq_x64
-#print axioms LeanQbe.T.compileFnWithCfg_correct
-#print axioms LeanQbe.T.compile_soundWithCfg
-#print axioms LeanQbe.T.compileFlatFnWithCfg_eq_compileFnWithCfg
-#print axioms LeanQbe.T.compileModuleWithCfg_of_compileModuleFlatWithCfg
+#assert_std3 LeanQbe.T.OptFlatCfg.dceWithFlat_eq
+#assert_std3 LeanQbe.T.OptFlatCfg.denoteFunc_dceWithFlat
+#assert_std3 LeanQbe.T.OptFlatCfg.dceWithFlat_wfCheck
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``LeanQbe.T.OptFlatCfg.dceFlat_eq, ``LeanQbe.T.OptFlatCfg.denoteFunc_dceFlat,
+  ``LeanQbe.T.OptFlatCfg.dceFlat_wfCheck, ``LeanQbe.T.OptFlatCfg.dceFlatFn_toFn,
+  ``LeanQbe.T.OptFlatCfg.dceFlatFn_wfCheck, ``LeanQbe.T.OptFlatCfg.deadLoadElimFlat_eq,
+  ``LeanQbe.T.OptFlatCfg.denoteFunc_deadLoadElimFlat,
+  ``LeanQbe.T.OptFlatCfg.deadLoadElimFlat_wfCheck,
+  ``LeanQbe.T.OptFlatCfg.deadLoadElimFlatFn_toFn,
+  ``LeanQbe.T.OptFlatCfg.deadLoadElimFlatFn_wfCheck, ``LeanQbe.T.OptFlatCfg.dcePWithFlat_eq,
+  ``LeanQbe.T.OptFlatCfg.denoteFunc_dcePWithFlat, ``LeanQbe.T.OptFlatCfg.dcePWithFlat_wfCheck,
+  ``LeanQbe.T.OptFlatCfg.dcePFlat_eq, ``LeanQbe.T.OptFlatCfg.denoteFunc_dcePFlat,
+  ``LeanQbe.T.OptFlatCfg.dcePFlat_wfCheck, ``LeanQbe.T.OptFlatCfg.dcePFlatFn_toFn,
+  ``LeanQbe.T.OptFlatCfg.dcePFlatFn_wfCheck, ``LeanQbe.T.OptFlatCfg.ifOptFlat_eq,
+  ``LeanQbe.T.OptFlatCfg.ifOptFlat_false_eq, ``LeanQbe.T.OptFlatCfg.ifOptFlat_true_eq,
+  ``LeanQbe.T.OptFlatCfg.denoteFunc_ifOptFlat,
+  ``LeanQbe.T.OptFlatCfg.denoteFunc_ifOptFlat_false,
+  ``LeanQbe.T.OptFlatCfg.denoteFunc_ifOptFlat_true, ``LeanQbe.T.OptFlatCfg.ifOptFlat_wfCheck,
+  ``LeanQbe.T.OptFlatCfg.ifOptFlatFn_toFn, ``LeanQbe.T.OptFlatCfg.ifOptFlatFn_wfCheck,
+  ``optFlatCfg_cfgCases_compile_eq_x64, ``LeanQbe.T.compileFnWithCfg_correct,
+  ``LeanQbe.T.compile_soundWithCfg, ``LeanQbe.T.compileFlatFnWithCfg_eq_compileFnWithCfg,
+  ``LeanQbe.T.compileModuleWithCfg_of_compileModuleFlatWithCfg]
 
 /-- Multi-round join-to-join dead-parameter chain in `TFlatFn` form. -/
 def chainDeadFlat : TFlatFn :=
@@ -309,7 +299,7 @@ theorem chainDeadFlat_o3_eq :
       throw <| IO.userError "parseCliArgs -O3 --opt-flags=no-licm mismatch"
   | _ => throw <| IO.userError "parseCliArgs failed on valid args"
   -- Verify `compileFlatFnWithCfg` matches `compileFnWithCfg` across `-O0`, `-O1`, `-O2`, `-O3`.
-  let I := Amd64.x64Target.toIsa
+  let I := Amd64.x64Isa
   let lt := Amd64.x64LegalTarget
   for (lbl, cfg) in [("o0", OptConfig.o0), ("o1", OptConfig.o1),
                      ("o2", OptConfig.o2), ("o3", OptConfig.o3)] do

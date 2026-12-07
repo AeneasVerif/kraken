@@ -2,8 +2,10 @@ module
 
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.Arm64.IselLemmas4
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Arm64.Isel
 meta import Kraken.AArch64.Print
+meta import LeanQbe.T.CopyWiden
 
 /-!
 # AArch64 `UXTW` (`zext 32 64`) Index & Address Folding Tests (`Arm64UxtwTest`)
@@ -253,26 +255,26 @@ theorem uxtw_lea_ubfiz_fallsTo {h : Host} {k : Nat} {c : List Directive} {clob :
 
 /-! ## 4. Axiom audit (`std3` only) -/
 
-#print axioms LeanQbe.T.Arm64.armAddUxtwDir_wp
-#print axioms LeanQbe.T.Arm64.armSetupAddrZext_wp
-#print axioms LeanQbe.T.Arm64.armLoadZextIdx_zext
-#print axioms LeanQbe.T.Arm64.armLoadZextIdx_spec
-#print axioms LeanQbe.T.Arm64.armLoadZextIdx_zero32
-#print axioms LeanQbe.T.Arm64.armLoadZextIdx_noLab
-#print axioms LeanQbe.T.Arm64.armLoadSextZextIdx_spec
-#print axioms LeanQbe.T.Arm64.armLoadSextZextIdx_noLab
-#print axioms LeanQbe.T.Arm64.armStoreZextIdx_spec
-#print axioms LeanQbe.T.Arm64.armStoreZextIdx_noLab
-#print axioms LeanQbe.T.Arm64.armLeaArithZext_wp
-#print axioms LeanQbe.T.Arm64.armLeaArithZext_spec
-#print axioms LeanQbe.T.Arm64.armLeaArithZext_noLab
-#print axioms LeanQbe.T.Arm64.parser_opt_uxtw_rfl
-#print axioms LeanQbe.T.Arm64.armGprSpec
-#print axioms LeanQbe.T.Arm64.armTarget
-#print axioms uxtw_load_i32_fallsTo
-#print axioms uxtw_loadSext_i8_fallsTo
-#print axioms uxtw_store_i32_fallsTo
-#print axioms uxtw_lea_base_fallsTo
-#print axioms uxtw_lea_ubfiz_fallsTo
+#assert_std3 LeanQbe.T.Arm64.armAddUxtwDir_wp
+#assert_std3 LeanQbe.T.Arm64.armSetupAddrZext_wp
+#assert_std3 LeanQbe.T.Arm64.armLoadZextIdx_zext
+#assert_std3 LeanQbe.T.Arm64.armLoadZextIdx_spec
+#assert_std3 LeanQbe.T.Arm64.armLoadZextIdx_zero32
+#assert_std3 LeanQbe.T.Arm64.armLoadZextIdx_noLab
+#assert_std3 LeanQbe.T.Arm64.armLoadSextZextIdx_spec
+#assert_std3 LeanQbe.T.Arm64.armLoadSextZextIdx_noLab
+#assert_std3 LeanQbe.T.Arm64.armStoreZextIdx_spec
+#assert_std3 LeanQbe.T.Arm64.armStoreZextIdx_noLab
+#assert_std3 LeanQbe.T.Arm64.armLeaArithZext_wp
+#assert_std3 LeanQbe.T.Arm64.armLeaArithZext_spec
+#assert_std3 LeanQbe.T.Arm64.armLeaArithZext_noLab
+#assert_std3 LeanQbe.T.Arm64.parser_opt_uxtw_rfl
+#assert_std3 LeanQbe.T.Arm64.armGprSpec
+#assert_std3 LeanQbe.T.Arm64.armTarget
+#assert_std3 uxtw_load_i32_fallsTo
+#assert_std3 uxtw_loadSext_i8_fallsTo
+#assert_std3 uxtw_store_i32_fallsTo
+#assert_std3 uxtw_lea_base_fallsTo
+#assert_std3 uxtw_lea_ubfiz_fallsTo
 
 end LeanQbeTest.T.Arm64UxtwTest

@@ -9,7 +9,7 @@ public import LeanQbe.T.Amd64.AsmV2.ImageCheck
 public import LeanQbe.T.Examples.GrindCheckers.LinarithDirect.DirectFlat
 public import LeanQbe.T.Native.ExecConfig
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbeTest.T.GrindDirectLinarith.CertS00
 import LeanQbeTest.T.GrindDirectLinarith.CertS01
 import LeanQbeTest.T.GrindDirectLinarith.CertS02
@@ -35,8 +35,10 @@ import LeanQbeTest.T.GrindDirectLinarith.CertS21
 import LeanQbeTest.T.GrindDirectLinarith.CertS22
 import LeanQbeTest.T.GrindDirectLinarith.CertS23
 import LeanQbeTest.T.GrindDirectLinarith.CertS24
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Closed x86-64 Realization for `LFK1-Direct` (`LeanQbeTest.T.GrindDirectLinarith.Real`)
@@ -291,5 +293,15 @@ public def lfkDirectX64Text : ByteArray := lfkDirectImg.text
 
 /-- Exported verified entry-point byte offset for `"lfk_direct_check_bytes"`. -/
 public def lfkDirectX64Entry? : Option Nat := lfkDirectImg.entry? "lfk_direct_check_bytes"
+
+
+#assert_std3 lfkDirect_fns_eq
+#assert_std3 lfkDirect_chain
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``lfkDirect_meta, ``lfkDirectSegs_eq, ``lfkDirectCode_eq_flatten, ``abiClean_ds0,
+  ``abiClean_ds1, ``abiClean_ds2, ``abiClean_ds3, ``abiClean_ds4, ``abiClean_ds5,
+  ``lfkDirect_abiClean, ``noBareRel_ds0, ``noBareRel_ds1, ``noBareRel_ds2, ``noBareRel_ds3,
+  ``noBareRel_ds4, ``noBareRel_ds5, ``lfkDirect_noBareRelLabel, ``lfkDirectReal_lift,
+  ``lfk_direct_x64_spec, ``lfk_direct_x64_sound]
 
 end LeanQbeTest.T.GrindDirectLinarith.Real

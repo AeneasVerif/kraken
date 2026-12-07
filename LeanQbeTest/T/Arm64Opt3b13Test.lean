@@ -5,7 +5,7 @@ import LeanQbe.T.MainLemmas
 import LeanQbeTest.T.Arm64DirPreds
 import LeanQbeTest.T.Arm64UxtwTest
 import LeanQbeTest.T.RegaTestKit
-meta import LeanQbe.T.Arm64.TargLemmas
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.MainLemmas
 meta import LeanQbeTest.T.Arm64DirPreds
 meta import LeanQbeTest.T.Arm64UxtwTest
@@ -38,7 +38,7 @@ open LeanQbeTest.T.RegaTestKit LeanQbeTest.T.Arm64DirPreds LeanQbeTest.T.Arm64Ux
 /-! ## 1. Baselines & Instruction Predicates -/
 
 meta def armIsaNoScrAddr : Isa :=
-  { armTarget.toIsa with
+  { armIsa with
     gpr :=
       { armGpr with
         storeAddrScr? := none
@@ -55,26 +55,26 @@ meta def armIsaNoScrAddr : Isa :=
         scrAddrReg? := none } }
 
 meta def armIsaNoOpt13 : Isa :=
-  { armTarget.toIsa with
+  { armIsa with
     supportsCmpMemZextIdx := fun _ => false
     gpr :=
       { armGpr with
         cmpMemZextIdx := fun _ _ _ _ _ _ _ _ => none
         widenZextCmp := false } }
 
-meta def isX16WriteDir (d : armTarget.toIsa.Directive) : Bool :=
+meta def isX16WriteDir (d : armIsa.Directive) : Bool :=
   let s := Kraken.AArch64.Print.directive d
   s.startsWith "add x16," || s.startsWith "sub x16,"
 
-meta def isLdrsbUxtwDir (d : armTarget.toIsa.Directive) : Bool :=
+meta def isLdrsbUxtwDir (d : armIsa.Directive) : Bool :=
   let s := Kraken.AArch64.Print.directive d
   s.startsWith "ldrsb " && s.contains "uxtw"
 
-meta def isLdrshUxtwDir (d : armTarget.toIsa.Directive) : Bool :=
+meta def isLdrshUxtwDir (d : armIsa.Directive) : Bool :=
   let s := Kraken.AArch64.Print.directive d
   s.startsWith "ldrsh " && s.contains "uxtw"
 
-meta def isLdrbUxtwDir (d : armTarget.toIsa.Directive) : Bool :=
+meta def isLdrbUxtwDir (d : armIsa.Directive) : Bool :=
   let s := Kraken.AArch64.Print.directive d
   s.startsWith "ldrb " && s.contains "uxtw"
 

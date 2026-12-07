@@ -5,6 +5,8 @@ import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.ZeroTerm
 import LeanQbe.T.Notation
 import LeanQbeTest.T.Examples
+meta import LeanQbeTest.T.Common.AxiomAudit
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Proof-kit verification tests (`LeanQbe.T.Logic`)
@@ -1003,5 +1005,25 @@ theorem lane_liftFCmp_test (k : Nat) (a b : Val (Ty.vec k f32)) (i : Nat) :
     maskLane f32 k (liftFCmp .lt (Ty.vec k f32) a b) i =
       fcmpLeaf .lt .s (lane k a i) (lane k b i) :=
   lane_liftFCmp_float .lt .s k a b i
+
+
+#assert_std3 add128_kit
+#assert_std3 addLimbs_wp
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``add256_kit, ``mac_kit, ``ult128_kit, ``umin_kit, ``mulByAdd_kit, ``qrStep_kit, ``vumin_kit,
+  ``add128Tqbe_eq_hand, ``macTqbe_eq_hand, ``ult128Tqbe_eq_hand, ``uminTqbe_eq_hand,
+  ``mulByAddTqbe_eq_hand, ``qrStepTqbe_eq_hand, ``add128Tqbe_wf, ``macTqbe_wf, ``ult128Tqbe_wf,
+  ``uminTqbe_wf, ``mulByAddTqbe_wf, ``qrStepTqbe_wf, ``vumin4Tqbe_wf, ``mulByAddTqbe_spec,
+  ``vumin4Tqbe_spec, ``vecLaneOpsTqbe_wf, ``vecLaneOpsTqbe_lane_spec, ``qrStepK_lane_spec,
+  ``setLane_ofLaneFn_test, ``lanewiseX_blend_cmp_test, ``smulw8Tqbe_wf, ``smulw8_spec,
+  ``smulw8_edge_cases, ``smulw64_div_mod_test, ``mulAdd64Tqbe_wf, ``mulAdd64_schoolbook_spec,
+  ``divOpsTqbe_wf, ``divOps_zero_safe_total, ``divOps_guarded_spec, ``bitAndCastOpsTqbe_wf,
+  ``bitAndCastOps_defined, ``swapCell64Tqbe_wf, ``swapCell64_spec, ``bytes_word8_zeroTerm_test,
+  ``zeroTerm_head_test, ``findZeroTqbe_wf, ``findZeroTqbe_spec, ``joinDiamond_spec,
+  ``unrollOneTqbe_wf, ``step_inc, ``unrollOneTqbe_spec, ``wp_step_test, ``castSwitchFn_wf,
+  ``castSwitchFn_spec, ``scalarKitTqbe_wf, ``scalarKitTqbe_spec, ``floatOpsKit_spec,
+  ``floatNaN_nonvacuous_test, ``sdivDefined_neg1_test, ``arith256_schoolbook_test,
+  ``arrayIdxStepTqbe_wf, ``memFrame_arrayBytes_step_test, ``zeroTerm_jnz_step_test,
+  ``vecMulNegShufSha_wf, ``vecMulNeg_shuf_sha_spec, ``lane_liftFCmp_test]
 
 end LeanQbe.T.Test.KitTest

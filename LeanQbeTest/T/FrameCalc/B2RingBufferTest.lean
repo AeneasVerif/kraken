@@ -4,8 +4,10 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbeTest.T.FrameCalc.Budget
+import LeanQbeTest.T.FrameCalc.Bedrock2.RingBuffer
 import LeanQbe.T.Frontend.C0
 import LeanQbe.T.Logic.Bytes
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0
 
 /-!
@@ -24,33 +26,7 @@ namespace FCB2RingBufferTest
 
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
 
-c0_decl! b2ring "
-typedef struct {
-  u32 capacity;
-  u32 dequeue_pos;
-  u32 n_elems;
-  u32 data[];
-} RawRingBuf;
-
-void raw_ring_buf_init(u64 addr, u32 cap) {
-  RawRingBuf *b = (RawRingBuf *)addr;
-  b->capacity = cap;
-}
-
-void ring_buf_init(u64 addr, u32 cap) {
-  raw_ring_buf_init(addr, cap);
-  RawRingBuf *b = (RawRingBuf *)addr;
-  b->dequeue_pos = 0u;
-  b->n_elems = 0u;
-}
-
-void ring_buf_enq(u64 b_addr, u32 v) {
-  RawRingBuf *b = (RawRingBuf *)b_addr;
-  u32 i = (b->dequeue_pos + b->n_elems) % b->capacity;
-  b->data[i] = v;
-  b->n_elems = b->n_elems + 1u;
-}
-"
+open LeanQbeTest.T.FrameCalc.Bedrock2.RingBuffer
 
 /-! ### `bytes` → `array (t := i32)` with existential contents -/
 
@@ -102,7 +78,7 @@ theorem ring_buf_enq_safe (Γ : Env) (X : XPost) (b : BitVec 64) (v : BitVec 32)
   fsteps
   framecalc
 
-#eval Lean.collectAxioms ``ring_buf_enq_safe
+#assert_std3 ring_buf_enq_safe
 
 fc_budget 1100 in
 /-- `raw_ring_buf_init`: the raw region becomes the ring-buffer array with `capacity = cap`.
@@ -121,7 +97,7 @@ theorem raw_ring_buf_init_safe (Γ : Env) (X : XPost) (addr : BitVec 64) (cap : 
   fsteps
   framecalc
 
-#eval Lean.collectAxioms ``raw_ring_buf_init_safe
+#assert_std3 raw_ring_buf_init_safe
 
 /-- The callee contract of `raw_ring_buf_init` (framed, `R` chosen by the caller). -/
 def rawInitSpec : Spec [i64, i32] [] := fun xs m Q _ =>
@@ -138,7 +114,7 @@ theorem raw_ring_buf_init_spec (Γ : Env) :
   obtain ⟨deq, n, data, hd, h⟩ := h
   exact hQ m' deq n data hd h
 
-#eval Lean.collectAxioms ``raw_ring_buf_init_spec
+#assert_std3 raw_ring_buf_init_spec
 
 fc_budget 4000 in
 /-- `ring_buf_init`: calls `raw_ring_buf_init`, then writes `dequeue_pos` and `n_elems`. -/
@@ -161,6 +137,6 @@ theorem ring_buf_init_safe (Γ : Env) (X : XPost) (addr : BitVec 64) (cap : BitV
   fsteps
   framecalc
 
-#eval Lean.collectAxioms ``ring_buf_init_safe
+#assert_std3 ring_buf_init_safe
 
 end FCB2RingBufferTest

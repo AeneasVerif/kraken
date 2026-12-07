@@ -10,6 +10,7 @@ import LeanQbe.T.Examples.Kissat.Src.Config
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.PrintQbe
 import LeanQbe.T.Examples.Kissat.Src.HeaderElab
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.Kissat.Src.Header
 meta import LeanQbe.T.Examples.Kissat.Src.Float64
 meta import LeanQbe.T.Examples.Kissat.Src.Full
@@ -84,15 +85,15 @@ end
 
 end LeanQbeTest.T.KissatSrcPostludeTest
 
-#print axioms LeanQbeTest.T.KissatSrcPostludeTest.src_float64_wf
-#print axioms LeanQbeTest.T.KissatSrcPostludeTest.src_full_wf
-#print axioms LeanQbeTest.T.KissatSrcPostludeTest.src_config_wf
-#print axioms LeanQbeTest.T.KissatSrcPostludeTest.src_parse_body_wf
-#print axioms LeanQbeTest.T.KissatSrcPostludeTest.src_parse_fns_wf
-#print axioms LeanQbeTest.T.KissatSrcPostludeTest.src_cong_fns_wf
-#print axioms LeanQbeTest.T.KissatSrcPostludeTest.src_def_fns_wf
-#print axioms LeanQbeTest.T.KissatSrcPostludeTest.src_viv_fns_wf
-#print axioms LeanQbeTest.T.KissatSrcPostludeTest.src_sweep_fns_wf
-#print axioms LeanQbeTest.T.KissatSrcPostludeTest.src_demo_wf
-#print axioms LeanQbeTest.T.KissatSrcPostludeTest.src_demo_inc_wf
-#print axioms LeanQbeTest.T.KissatSrcPostludeTest.src_demo_add2_wf
+#assert_std3 LeanQbeTest.T.KissatSrcPostludeTest.src_float64_wf
+#assert_std3 LeanQbeTest.T.KissatSrcPostludeTest.src_full_wf
+#assert_std3 LeanQbeTest.T.KissatSrcPostludeTest.src_config_wf
+#assert_std3 LeanQbeTest.T.KissatSrcPostludeTest.src_parse_body_wf
+#assert_std3 LeanQbeTest.T.KissatSrcPostludeTest.src_parse_fns_wf
+#assert_std3 LeanQbeTest.T.KissatSrcPostludeTest.src_cong_fns_wf
+#assert_std3 LeanQbeTest.T.KissatSrcPostludeTest.src_def_fns_wf
+#assert_std3 LeanQbeTest.T.KissatSrcPostludeTest.src_viv_fns_wf
+#assert_std3 LeanQbeTest.T.KissatSrcPostludeTest.src_sweep_fns_wf
+#assert_std3 LeanQbeTest.T.KissatSrcPostludeTest.src_demo_wf
+#assert_std3 LeanQbeTest.T.KissatSrcPostludeTest.src_demo_inc_wf
+#assert_std3 LeanQbeTest.T.KissatSrcPostludeTest.src_demo_add2_wf

@@ -2,7 +2,7 @@
 # lean-qbe quality gate. Run from anywhere: scripts/check.sh
 #
 # Environment knobs:
-#   CHECK_SCOPE=full|auto|rdeps|x64|arm64
+#   CHECK_SCOPE=full|auto|class0|rdeps|x64|arm64 (or `--scope <scope>`)
 #       Defaults to `full` when `CHECK_BASE` is unset (100% backward compatible), or `auto`
 #       when `CHECK_BASE` is set. In `auto` mode (with `CHECK_BASE` defaulting to `HEAD~1`),
 #       a fail-closed classifier selects:
@@ -48,8 +48,8 @@
 #  3. Checks import closures (`LeanQbe` arch-free, `LeanQbeAmd64` / `LeanQbeBootstrap0` /
 #     `LeanQbeBootstrap0Test` no AArch64, `LeanQbeArm64` no X64, reachability of `LeanQbe/T/`
 #     from `LeanQbe`, `LeanQbe{Amd64,Arm64}`, and `LeanQbeBootstrap0`; no retired untyped files).
-#  3b. Incrementality firewall (`check_firewall.py --require-isa --data-proof --purity-ref`) and
-#      barrel/hub lint (`sync_hubs.py --check --strict`).
+#  3b. Incrementality firewall (`check_firewall.py --require-isa --data-proof --purity-ref --modsys`)
+#      and barrel/hub lint (`sync_hubs.py --check --strict`).
 #  4. Single-session compiled `.olean` axiom & `isUnsafe` audit (`audit_axioms` over
 #     `importModules (loadExts := false)`) for active `scripts/headlines.d/*.txt`,
 #     plus `#print axioms` verification from the Step 1 build log (`<= std3` and `!isUnsafe`).
@@ -71,10 +71,18 @@ classify_stdin() {
 
 MODE="run"
 CLI_JOBS=""
+CLI_SCOPE=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --classify-stdin) MODE="classify_stdin"; shift ;;
     --print-scope) MODE="print_scope"; shift ;;
+    --scope)
+      [ $# -ge 2 ] && [ -n "$2" ] || { echo "check.sh: $1 requires a non-empty argument" >&2; exit 2; }
+      CLI_SCOPE="$2"; shift 2 ;;
+    --scope=*)
+      CLI_SCOPE="${1#--scope=}"
+      [ -n "$CLI_SCOPE" ] || { echo "check.sh: --scope requires a non-empty argument" >&2; exit 2; }
+      shift ;;
     -j|--jobs)
       [ $# -ge 2 ] && [ -n "$2" ] || { echo "check.sh: $1 requires a non-empty argument" >&2; exit 2; }
       CLI_JOBS="$2"; shift 2 ;;
@@ -110,7 +118,9 @@ CHECK_NO_LOCK="${CHECK_NO_LOCK:-0}"
 CHECK_NO_SCOPE="${CHECK_NO_SCOPE:-0}"
 ALLOWED="propext Classical.choice Quot.sound"
 
-if [ -z "${CHECK_SCOPE:-}" ]; then
+if [ -n "$CLI_SCOPE" ]; then
+  CHECK_SCOPE="$CLI_SCOPE"
+elif [ -z "${CHECK_SCOPE:-}" ]; then
   if [ -n "${CHECK_BASE:-}" ]; then
     CHECK_SCOPE="auto"
   else
@@ -119,8 +129,8 @@ if [ -z "${CHECK_SCOPE:-}" ]; then
 fi
 
 case "$CHECK_SCOPE" in
-  auto|rdeps|x64|arm64|full) ;;
-  *) echo "FAIL: invalid CHECK_SCOPE='$CHECK_SCOPE' (expected auto|rdeps|x64|arm64|full)" >&2; exit 2 ;;
+  auto|class0|rdeps|x64|arm64|full) ;;
+  *) echo "FAIL: invalid CHECK_SCOPE='$CHECK_SCOPE' (expected auto|class0|rdeps|x64|arm64|full)" >&2; exit 2 ;;
 esac
 
 rdeps_scope_ok() {
@@ -196,9 +206,10 @@ check_e1_g5_hygiene() {
   if git ls-files --cached 'LeanQbeTest/*SpikeS2*' 'LeanQbeTest/**/*SpikeS2*' | grep .; then
     err "temporary SpikeS2 files remain tracked under LeanQbeTest/"
   fi
-  local g5_re='^\s*(public\s+|meta\s+)*import\s+(all\s+)?LeanQbe\.([^T]|T[^.])'
+  local g5_re='^\s*(public\s+|meta\s+)*import\s+(all\s+)?LeanQbe\.'
   if git ls-files -z 'LeanQbe/T/*.lean' 'LeanQbe/T/**/*.lean' \
-      | (set +o pipefail; xargs -0 grep -HnE "$g5_re" 2>/dev/null); then
+      | (set +o pipefail; xargs -0 grep -HnE "$g5_re" 2>/dev/null) \
+      | grep -vE ':[0-9]+:\s*(public\s+|meta\s+)*import\s+(all\s+)?LeanQbe\.(T|Claims)\.'; then
     err "LeanQbe/T module imports untyped E1 module (G5 violation)"
   fi
 }
@@ -232,10 +243,22 @@ if [ "$RESOLVED_SCOPE" = "class0" ]; then
   CHECK_NO_LAKE_TESTS=1 bash "$ROOT/scripts/run_py_tests.sh" \
     >"$TMP/run_py_tests.log" 2>&1 \
     || { tail -n 60 "$TMP/run_py_tests.log"; err "run_py_tests.sh failed"; }
-  timeout 60 python3 -B "$ROOT/scripts/check_firewall.py" --root "$ROOT" --require-isa --data-proof --purity-ref \
+  timeout 60 python3 -B "$ROOT/scripts/check_firewall.py" --root "$ROOT" --require-isa --data-proof --purity-ref --modsys \
     || err "incrementality firewall check failed (check_firewall.py)"
   timeout 60 python3 -B "$ROOT/scripts/sync_hubs.py" --root "$ROOT" --check --strict \
     || err "barrel/hub check failed (sync_hubs.py --check --strict)"
+  if [ -f "$ROOT/scripts/check_readme_claims.py" ]; then
+    timeout 15 python3 -B "$ROOT/scripts/check_readme_claims.py" --root "$ROOT" --fast \
+      || err "README soundness claims & manifest guard failed (check_readme_claims.py --fast)"
+  fi
+  if [ -f "$ROOT/scripts/check_claims_parity.py" ]; then
+    timeout 15 python3 -B "$ROOT/scripts/check_claims_parity.py" --root "$ROOT" \
+      || err "LeanQbe/Claims/ X64/Arm64 parity guard failed (check_claims_parity.py)"
+  fi
+  if [ -f "$ROOT/scripts/check_wasm_bytes_sha256.py" ]; then
+    timeout 15 python3 -B "$ROOT/scripts/check_wasm_bytes_sha256.py" --root "$ROOT" \
+      || err "guestWmWasmBytes SHA-256 guard failed (check_wasm_bytes_sha256.py)"
+  fi
 
   echo "== 3c0. forbidden tokens, native-code tactics & tracked-file hygiene (0 lake calls)"
   scan_lean_forbidden_tokens \
@@ -342,7 +365,11 @@ leanqbe_print_build_summary "$TMP/build.log"
 [ $rc -eq 0 ] || err "lake build exited with $rc (124 = timeout); full log: rerun 'lake build --wfail ${TARGETS[*]}'"
 
 STANDALONE_LEAN_SCRIPTS=(
-  scripts/GenKissatNvCdcl.lean
+  scripts/GenNvCert.lean
+  scripts/GenOracle.lean
+  scripts/GenOracleCommon.lean
+  scripts/GenOracleX64.lean
+  scripts/GenOracleArm64.lean
   scripts/KissatEmitSmokeX64.lean
   test/asm_elf64/emit_m0_test.lean
   test/asm_elf64/emit_x64_m0_test.lean
@@ -383,7 +410,7 @@ fi
 
 echo "== 3b. incrementality firewall & barrel hub lint"
 if [ -f "$ROOT/scripts/check_firewall.py" ]; then
-  timeout 60 python3 -B "$ROOT/scripts/check_firewall.py" --root "$ROOT" --require-isa --data-proof --purity-ref \
+  timeout 60 python3 -B "$ROOT/scripts/check_firewall.py" --root "$ROOT" --require-isa --data-proof --purity-ref --modsys \
     || err "incrementality firewall check failed (check_firewall.py)"
 else
   err "missing $ROOT/scripts/check_firewall.py"
@@ -428,8 +455,16 @@ fi
 
 echo "== 4. axiom & isUnsafe audit"
 if [ -f "$ROOT/scripts/check_readme_claims.py" ]; then
-  timeout 15 python3 -B "$ROOT/scripts/check_readme_claims.py" --root "$ROOT" --verify-headlines \
-    || err "README claims manifest headlines verification failed"
+  timeout 15 python3 -B "$ROOT/scripts/check_readme_claims.py" --root "$ROOT" --fast --verify-headlines \
+    || err "README claims manifest & headlines verification failed"
+fi
+if [ -f "$ROOT/scripts/check_claims_parity.py" ]; then
+  timeout 15 python3 -B "$ROOT/scripts/check_claims_parity.py" --root "$ROOT" \
+    || err "LeanQbe/Claims/ X64/Arm64 parity guard failed (check_claims_parity.py)"
+fi
+if [ -f "$ROOT/scripts/check_wasm_bytes_sha256.py" ]; then
+  timeout 15 python3 -B "$ROOT/scripts/check_wasm_bytes_sha256.py" --root "$ROOT" \
+    || err "guestWmWasmBytes SHA-256 guard failed (check_wasm_bytes_sha256.py)"
 fi
 if [ -f "$ROOT/scripts/check_pack64_vm.py" ]; then
   timeout 30 python3 -B "$ROOT/scripts/check_pack64_vm.py" --root "$ROOT" \

@@ -18,6 +18,7 @@ import LeanQbe.T.Arm64.VecTarg
 import LeanQbe.T.Arm64.AsmV2.ElfLower
 import LeanQbe.T.Native.Std3Guard
 import Kraken.Mem
+import LeanQbeTest.T.Common.MemFixtures
 meta import LeanQbe.T.CopyWiden
 meta import LeanQbe.T.ZeroPeel
 meta import LeanQbe.T.FlatInterp
@@ -31,6 +32,7 @@ meta import LeanQbe.T.Ty
 meta import LeanQbe.T.IL
 meta import LeanQbe.T.Flat
 meta import Kraken.Mem
+meta import LeanQbeTest.T.Common.MemFixtures
 
 /-!
 # Tier-1 W4-COPYWIDEN-V2-NEON Verification Suite (`W4CopyWidenNeonTest`)
@@ -57,7 +59,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.W4CopyWidenNeonTest
 
-open LeanQbe.T LeanQbe.T.Arm64
+open LeanQbe.T LeanQbe.T.Arm64 LeanQbeTest.T.Common.MemFixtures
 
 /-! ## 1. Loop Fixtures -/
 
@@ -306,22 +308,15 @@ private def stU64 : CopyWiden.CopyStream := { is64 := true, src := dummyAddr, ds
 
 private def emptyMod : Module := { fns := [], externs := [] }
 
-private def initMemBytes (base : BitVec 64) (n : Nat) (seed : Nat) (m : Mem 64) : Mem 64 :=
-  (List.range n).foldl (fun acc j =>
-    acc.insert (base + BitVec.ofNat 64 j) (UInt8.ofNat ((seed + j * 37 + 13) % 256))) m
-
-private def readRange (m : Mem 64) (base : BitVec 64) (n : Nat) : List (Option UInt8) :=
-  (List.range n).map fun j => m.get? (base + BitVec.ofNat 64 j)
-
 private def sameResult {rs : List Ty} [DecidableEq (Tup Val rs)]
     (addrs : List (BitVec 64 × Nat)) (r1 r2 : InterpResult rs) : Bool :=
   match r1, r2 with
   | .ok v1 m1, .ok v2 m2 =>
-    decide (v1 = v2) && addrs.all fun (b, len) => readRange m1 b len == readRange m2 b len
+    decide (v1 = v2) && addrs.all fun (b, len) => readMemRange m1 b len == readMemRange m2 b len
   | _, _ => false
 
 private def checkDefrag (cfg : CopyWidenConfig) (dst src : BitVec 64) (n : Nat) : Bool :=
-  let m0 := initMemBytes 0x1000#64 192 5 (initMemBytes 0x2000#64 192 91 ∅)
+  let m0 := seedMemRange 0x1000#64 192 5 (seedMemRange 0x2000#64 192 91 ∅)
   let args : Tup Val [i64, i64, i64] := (dst, src, BitVec.ofNat 64 n, ())
   let rOrig := interpFunc emptyMod 2000 defragCopyU32 args m0
   let rWide := interpFunc emptyMod 2000 (Func.copyWidenWith cfg defragCopyU32) args m0
@@ -343,7 +338,7 @@ private def checkDefrag (cfg : CopyWidenConfig) (dst src : BitVec 64) (n : Nat) 
 #guard checkDefrag {} 0x1000#64 0x1000#64 12  -- self-alias (scalar fallback!)
 
 private def checkPoison (cfg : CopyWidenConfig) (dst src : BitVec 64) (n : Nat) : Bool :=
-  let m0 := initMemBytes 0x1000#64 192 17 (initMemBytes 0x2000#64 192 63 ∅)
+  let m0 := seedMemRange 0x1000#64 192 17 (seedMemRange 0x2000#64 192 63 ∅)
   let args : Tup Val [i64, i64, i64] := (dst, src, BitVec.ofNat 64 n, ())
   let rOrig := interpFunc emptyMod 2500 pushWatchCopyPoison args m0
   let rWide := interpFunc emptyMod 2500 (Func.copyWidenWith cfg pushWatchCopyPoison) args m0

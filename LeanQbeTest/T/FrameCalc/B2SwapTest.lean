@@ -2,7 +2,9 @@ module
 
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbeTest.T.FrameCalc.Budget
+import LeanQbeTest.T.FrameCalc.Bedrock2.Swap
 import LeanQbe.T.Frontend.C0
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0
 /-!
 # framecalc v2: Bedrock2 `swap.v` (`swap`, `bad_swap`, `swap_swap`), memory safety + frame
@@ -18,23 +20,7 @@ namespace FCB2SwapTest
 
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
 
-c0_decl! swapmod "
-void swap(u64 *a, u64 *b) {
-  u64 t = *b;
-  *b = *a;
-  *a = t;
-}
-
-void bad_swap(u64 *a, u64 *b) {
-  *b = *a;
-  *a = *b;
-}
-
-void swap_swap(u64 *a, u64 *b) {
-  swap(a, b);
-  swap(a, b);
-}
-"
+open LeanQbeTest.T.FrameCalc.Bedrock2.Swap
 
 fc_budget 1600 in
 theorem swap_safe (Γ : Env) (X : XPost) (pa pb va vb : BitVec 64) (R : Mem 64 → Prop)
@@ -45,7 +31,7 @@ theorem swap_safe (Γ : Env) (X : XPost) (pa pb va vb : BitVec 64) (R : Mem 64 �
   fsteps
   all_goals framecalc
 
-#eval Lean.collectAxioms ``swap_safe
+#assert_std3 swap_safe
 
 fc_budget 1500 in
 theorem bad_swap_safe (Γ : Env) (X : XPost) (pa pb va vb : BitVec 64) (R : Mem 64 → Prop)
@@ -56,7 +42,7 @@ theorem bad_swap_safe (Γ : Env) (X : XPost) (pa pb va vb : BitVec 64) (R : Mem 
   fsteps
   all_goals framecalc
 
-#eval Lean.collectAxioms ``bad_swap_safe
+#assert_std3 bad_swap_safe
 
 fc_budget 1200 in
 /-- `spec_of_swap_same` (aliased arguments), frame-only: one cell, `pb = pa` from the E-graph. -/
@@ -68,7 +54,7 @@ theorem swap_same_safe (Γ : Env) (X : XPost) (pa pb va : BitVec 64) (R : Mem 64
   fsteps
   all_goals framecalc
 
-#eval Lean.collectAxioms ``swap_same_safe
+#assert_std3 swap_same_safe
 
 /-- `swap`'s frame-only contract, as a callee spec (CPS, like `svGetSpec` in `C0StepTest`). -/
 def SwapFrameSpec : Spec [i64, i64] [] := fun (pa, pb, ()) m Q _ =>
@@ -94,6 +80,6 @@ theorem swap_swap_safe (Γ : Env) (X : XPost)
   ftactic => intro va₂ vb₂ m₂ hm₂
   framecalc
 
-#eval Lean.collectAxioms ``swap_swap_safe
+#assert_std3 swap_swap_safe
 
 end FCB2SwapTest

@@ -2,7 +2,9 @@ module
 
 import LeanQbe.T.Examples.Kissat.PlainLemmas
 meta import LeanQbe.T.Examples.Kissat.PlainLemmas
+meta import LeanQbeTest.T.Common.AxiomAudit
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Verification, Non-Vacuity, and Axiom Audit for Kissat `D-Plain` (`PlainLemmas`)
@@ -79,72 +81,72 @@ theorem plain_sat_payload :
 
 /-! ## 3. Single-line `#print axioms` audit on exported `D-Plain` theorems -/
 
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plainFns_wf
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_acyclic
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_isqrt_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_ilog10_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_arena_next_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_alloc_cl_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_wstack_defrag_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_watch_push_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_heap_up_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_heap_down_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_heap_push_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_heap_pop_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_rescale_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_bump_var_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_bump_decay_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_queue_mtf_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_tick_rel_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_ema_update_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_assign_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_backtrack_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_add_clause_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_zero_tables_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_init_state_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_skip_cl_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_ingest_cl_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_parse_body_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_find_repl_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_prop_lit_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_propagate_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_recompute_tiers_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_mark_reasons_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_red_less_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_sort_reds_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_lit_rank_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_sweep_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_reduce_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_analyze_lit_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_analyze_rsn_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_clear_marks_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_min_mark_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_min_lit_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_tmp_less_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_sort_tmp_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_shrink_blk_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_min_shrink_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_analyze_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_decide_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_rephase_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_switch_mode_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_restart_due_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_lucky_scan_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_lucky_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_solve_bytes_wp
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plainEnv_sound
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plainEnv_noExit
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plainEnv_moduleOk
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_solve_bytes_correct
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plainUnsatEnv_sound
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plainUnsatEnv_noExit
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plainUnsatEnv_moduleOk
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plainSatEnv_sound
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plainSatEnv_noExit
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plainSatEnv_moduleOk
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_unsat_nonvacuous
-#print axioms LeanQbe.T.Examples.Kissat.Plain.plain_sat_nonvacuous
-#print axioms plain_unsat_payload
-#print axioms plain_sat_payload
+#assert_std3 LeanQbe.T.Examples.Kissat.Plain.plainFns_wf
+#assert_std3 LeanQbe.T.Examples.Kissat.Plain.plain_acyclic
+#assert_std3 LeanQbe.T.Examples.Kissat.Plain.plain_isqrt_wp
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_ilog10_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_arena_next_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_alloc_cl_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_wstack_defrag_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_watch_push_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_heap_up_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_heap_down_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_heap_push_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_heap_pop_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_rescale_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_bump_var_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_bump_decay_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_queue_mtf_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_tick_rel_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_ema_update_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_assign_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_backtrack_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_add_clause_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_zero_tables_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_init_state_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_skip_cl_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_ingest_cl_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_parse_body_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_find_repl_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_prop_lit_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_propagate_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_recompute_tiers_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_mark_reasons_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_red_less_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_sort_reds_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_lit_rank_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_sweep_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_reduce_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_analyze_lit_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_analyze_rsn_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_clear_marks_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_min_mark_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_min_lit_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_tmp_less_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_sort_tmp_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_shrink_blk_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_min_shrink_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_analyze_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_decide_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_rephase_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_switch_mode_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_restart_due_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_lucky_scan_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_lucky_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_solve_bytes_wp,
+  ``LeanQbe.T.Examples.Kissat.Plain.plainEnv_sound,
+  ``LeanQbe.T.Examples.Kissat.Plain.plainEnv_noExit,
+  ``LeanQbe.T.Examples.Kissat.Plain.plainEnv_moduleOk,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_solve_bytes_correct,
+  ``LeanQbe.T.Examples.Kissat.Plain.plainUnsatEnv_sound,
+  ``LeanQbe.T.Examples.Kissat.Plain.plainUnsatEnv_noExit,
+  ``LeanQbe.T.Examples.Kissat.Plain.plainUnsatEnv_moduleOk,
+  ``LeanQbe.T.Examples.Kissat.Plain.plainSatEnv_sound,
+  ``LeanQbe.T.Examples.Kissat.Plain.plainSatEnv_noExit,
+  ``LeanQbe.T.Examples.Kissat.Plain.plainSatEnv_moduleOk,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_unsat_nonvacuous,
+  ``LeanQbe.T.Examples.Kissat.Plain.plain_sat_nonvacuous, ``plain_unsat_payload,
+  ``plain_sat_payload]
 
 end LeanQbeTest.T.KissatPlainProofTest

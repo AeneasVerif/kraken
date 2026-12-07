@@ -1,10 +1,15 @@
 module
 
 import LeanQbe.T.Arm64.TargLemmas
+import LeanQbe.T.Arm64.IselLemmas4
+import LeanQbe.T.Arm64.IselFlagHooksLemmas
+import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.Common.AxiomAudit
 import LeanQbeTest.T.Arm64DirPreds
 import LeanQbeTest.T.RegaTestKit
-meta import LeanQbe.T.Arm64.TargLemmas
-meta import LeanQbe.T.Arm64.IselFlagHooksLemmas
+meta import LeanQbe.T.Arm64.Isa
+meta import LeanQbe.T.Arm64.IselFlagHooks
+meta import LeanQbeTest.T.Common.AxiomAudit
 meta import LeanQbeTest.T.Arm64DirPreds
 meta import LeanQbeTest.T.RegaTestKit
 meta import Kraken.AArch64.Print
@@ -30,13 +35,7 @@ section
 namespace LeanQbeTest.T.Arm64FlagsZeroOutTest
 
 open LeanQbe.T LeanQbe.T.Arm64
-open LeanQbeTest.T.RegaTestKit LeanQbeTest.T.Arm64DirPreds
-
-meta def armChk (fs : List Fn) : Bool :=
-  chk armTarget armLayout armLegalTarget fs
-
-meta def armCode (fs : List Fn) : List armTarget.toIsa.Directive :=
-  codeOf armTarget armLegalTarget fs
+open LeanQbeTest.T.Common.AxiomAudit LeanQbeTest.T.RegaTestKit LeanQbeTest.T.Arm64DirPreds
 
 meta def isAddsDir : Directive → Bool
   | .instr { operation := .ADDS_e .., .. }
@@ -391,17 +390,10 @@ meta def rematCmpJnzKeepFlagArm64Fn : Fn :=
 
 /-! ## 5. Axiom & Target Isolation Checks -/
 
-#print axioms LeanQbe.T.Arm64.armTarget
-#print axioms LeanQbe.T.Arm64.armGprSpec
-#print axioms LeanQbe.T.Arm64.armAluZeroOut_spec
+#assert_std3 LeanQbe.T.Arm64.armTarget
+#assert_std3 LeanQbe.T.Arm64.armGprSpec
+#assert_std3 LeanQbe.T.Arm64.armAluZeroOut_spec
 
-open Lean in
-private def isForbiddenMod (m : Name) : Bool :=
-  (m.toString.splitOn "Amd64").length > 1 || m.toString.startsWith "Kraken.X64" ||
-    (m.toString.splitOn "Vll").length > 1
-
-#eval show Lean.MetaM Unit from do
-  let bad := (← Lean.getEnv).header.moduleNames.filter isForbiddenMod
-  if !bad.isEmpty then throwError "Arm64FlagsZeroOutTest imports forbidden module: {bad.toList}"
+#eval checkEnvNoX64OrVll "Arm64FlagsZeroOutTest"
 
 end LeanQbeTest.T.Arm64FlagsZeroOutTest

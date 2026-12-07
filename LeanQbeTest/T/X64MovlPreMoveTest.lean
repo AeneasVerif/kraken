@@ -4,11 +4,16 @@ import LeanQbe.T.Amd64.TargLemmas
 import LeanQbe.T.Amd64.IselLemmas5
 import LeanQbe.T.MainLemmas
 import LeanQbe.T.Spill
+import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.Common.AxiomAudit
 import LeanQbeTest.T.RegaTestKit
+import LeanQbeTest.T.X64DirPreds
 meta import Lean
-meta import LeanQbe.T.Amd64.TargLemmas
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Spill
+meta import LeanQbeTest.T.Common.AxiomAudit
 meta import LeanQbeTest.T.RegaTestKit
+meta import LeanQbeTest.T.X64DirPreds
 
 /-!
 # SysV x86-64 `movl` 0-Cycle Pre-Move Tests (`X64MovlPreMoveTest`)
@@ -30,6 +35,7 @@ section
 namespace LeanQbeTest.T.X64MovlPreMoveTest
 
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T.RegaTestKit
+open LeanQbeTest.T.Common.AxiomAudit LeanQbeTest.T.X64DirPreds
 
 /-! ## 1. Direct ISel `movl` Pre-Move Encodings (`rfl`) -/
 
@@ -68,12 +74,6 @@ theorem bitcnt_keeps_movzx_rfl :
   ⟨rfl, rfl⟩
 
 /-! ## 2. End-to-End Compilation & Emitted Directive Checks -/
-
-meta def x64Chk (fs : List Fn) : Bool :=
-  chk x64Target x64Layout x64LegalTarget fs
-
-meta def x64Code (fs : List Fn) : List Directive :=
-  codeOf x64Target x64LegalTarget fs
 
 meta def isMovzxReg : Directive → Bool
   | .instr (.regular _ _ (.movzx _ (.reg _))) => true
@@ -135,28 +135,13 @@ theorem add8_premove_garbage_spec {h : x64Mach.Host} {k : Nat} {s : MachineData}
 
 /-! ## 4. Axiom & Isolation Audit -/
 
-#print axioms movl_premoves_8_16_rfl
-#print axioms bitcnt_keeps_movzx_rfl
-#print axioms add8_premove_garbage_spec
-#print axioms LeanQbe.T.Amd64.x64GprSpec
-#print axioms LeanQbe.T.compile_sound
+#assert_std3 movl_premoves_8_16_rfl
+#assert_std3 bitcnt_keeps_movzx_rfl
+#assert_std3 add8_premove_garbage_spec
+#assert_std3 LeanQbe.T.Amd64.x64GprSpec
+#assert_std3 LeanQbe.T.compile_sound
 
-open Lean
-
-private def allowedStdAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
-private def isForbiddenMod (m : Name) : Bool :=
-  (m.toString.splitOn "Arm64").length > 1 ||
-  m.toString.startsWith "Kraken.AArch64" ||
-  (m.toString.splitOn "Vll").length > 1
-
-#eval show MetaM Unit from do
-  let bad := (← getEnv).header.moduleNames.filter isForbiddenMod
-  if !bad.isEmpty then throwError "X64MovlPreMoveTest imports Arm64/AArch64/Vll: {bad.toList}"
-  for nm in [``add8_premove_garbage_spec, ``LeanQbe.T.Amd64.x64GprSpec,
-      ``LeanQbe.T.compile_sound] do
-    let axs ← Lean.collectAxioms nm
-    let badAx := axs.filter fun a => !allowedStdAxioms.contains a
-    if !badAx.isEmpty then throwError "Disallowed axioms for {nm}: {badAx.toList}"
+#eval checkEnvNoArmOrVll "X64MovlPreMoveTest"
 
 end LeanQbeTest.T.X64MovlPreMoveTest
 end

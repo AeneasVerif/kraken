@@ -293,65 +293,6 @@ private theorem shrink_blk_trail_find_wp {Γ : Env} {F_cur : List (List Nat)} {h
                       ⟨rfl, by rw [htm1]; omega, rfl, h8_step, hcnt_step⟩
   · intro _Ba La _hBa hLa; exact hLa t_i.toNat (t_i, ()) m_i ⟨rfl, le_refl _, rfl, h8_i, hcnt_i⟩
 
-private abbrev shrinkReasonStepExpr {V : Ty → Type} {C : List Ty → Type}
-    (h pMark pLevel pShrinkStk pArena cv alen : V i64)
-    (blvl : V i32) (open_i slen_i : V i64)
-    (f_a : V .bool) (uip_a : V i32) (t1_v uaddr_v : V i64)
-    (B : C [i64, i64, .bool, i32, i64])
-    (L : C [i64, i64, .bool, i32, i64]) : Expr V C [.bool] :=
-  let op64 (c : OpCode [i64, i64] [i64]) (a b : Arg V i64) := Op.mk c (a, b, ())
-  .load i32 (.var uaddr_v) fun rsn =>
-  .let_ (Op.mk (.cmp .eq i32 .bool rfl) (.var rsn, .imm (4294967295 : BitVec 32), ()))
-    fun hrff =>
-  .jnz (.var hrff.fst)
-    (.jump B (.var open_i, .var slen_i, .imm true, .var uip_a, .var t1_v, ()))
-    (.let_ (Op.mk (.and i32) (.var rsn, .imm (2147483648 : BitVec 32), ())) fun rbin =>
-     .let_ (Op.mk (.cmp .ne i32 .bool rfl) (.var rbin.fst, .imm 0, ())) fun is_bin =>
-     .group (sig := [[.bool, i32]]) (fun _Jhdr => .cons (fun hdr =>
-       let f_hdr := hdr.1; let csz_h := hdr.2.1
-       shrinkClLoopExpr h pMark pLevel pShrinkStk pArena cv is_bin.fst uip_a rsn csz_h
-         open_i slen_i f_hdr blvl
-         (fun op_k sl_k f_k =>
-           .group (sig := [[i64]]) (fun _Jo => .cons (fun op_d =>
-             .jump L (.var op_d.fst, .var sl_k, .var f_k, .var uip_a, .var t1_v, ())) .nil)
-             fun Jo =>
-             .jnz (.var f_k) (.jump Jo.fst (.var op_k, ()))
-               (.let_ (op64 (.sub i64) (.var op_k) (.imm 1)) fun op1 =>
-                .jump Jo.fst (.var op1.fst, ())))) .nil) fun Jhdr =>
-     .jnz (.var is_bin.fst) (.jump Jhdr.fst (.var f_a, .imm 1, ()))
-       (.let_ (Op.mk (.zext 32 64) (.var rsn, ())) fun r64 =>
-        .let_ (op64 (.add i64) (.var r64.fst) (.imm 3)) fun r3 =>
-        .let_ (Op.mk (.cmp .ugt i64 .bool rfl) (.var r3.fst, .var alen, ())) fun hbad1 =>
-        .jnz (.var hbad1.fst)
-          (.jump B (.var open_i, .var slen_i, .imm true, .var uip_a, .var t1_v, ()))
-          (.let_ (Op.mk (.zext 32 64) (.var rsn, ())) fun r64b =>
-           .let_ (op64 (.add i64) (.var r64b.fst) (.imm 2)) fun r2 =>
-           .let_ (op64 (.mul i64) (.var r2.fst) (.imm 4)) fun r2off =>
-           .let_ (op64 (.add i64) (.var pArena) (.var r2off.fst)) fun r2addr =>
-           .load i32 (.var r2addr.fst) fun csz =>
-           .let_ (Op.mk (.cmp .ult i32 .bool rfl) (.var csz, .imm 3, ())) fun hc3 =>
-           .jnz (.var hc3.fst)
-             (.jump B (.var open_i, .var slen_i, .imm true, .var uip_a, .var t1_v, ()))
-             (.let_ (Op.mk (.zext 32 64) (.var rsn, ())) fun r64c =>
-              .let_ (op64 (.add i64) (.var r64c.fst) (.imm 3)) fun r3c =>
-              .let_ (Op.mk (.zext 32 64) (.var csz, ())) fun c64 =>
-              .let_ (op64 (.add i64) (.var r3c.fst) (.var c64.fst)) fun rend =>
-              .let_ (Op.mk (.cmp .ugt i64 .bool rfl) (.var rend.fst, .var alen, ())) fun hbad2 =>
-              .jnz (.var hbad2.fst)
-                (.jump B (.var open_i, .var slen_i, .imm true, .var uip_a, .var t1_v, ()))
-                (.group (sig := [[]]) (fun _Jtk => .cons (fun _ =>
-                   .jump Jhdr.fst (.var f_a, .var csz, ())) .nil) fun Jtk =>
-                 .let_ (op64 (.add i64) (.var h) (.imm 520)) fun pprb =>
-                 .load i64 (.var pprb.fst) fun prb =>
-                 .let_ (Op.mk (.cmp .eq i64 .bool rfl) (.var prb, .imm 0, ())) fun hprb =>
-                 .jnz (.var hprb.fst)
-                   (.let_ (op64 (.add i64) (.var h) (.imm 600)) fun ptk1 =>
-                    .load i64 (.var ptk1.fst) fun tk =>
-                    .let_ (op64 (.add i64) (.var tk) (.imm 1)) fun tk1 =>
-                    .let_ (op64 (.add i64) (.var h) (.imm 600)) fun ptk2 =>
-                    .store (.var tk1.fst) (.var ptk2.fst) (.jump Jtk.fst ()))
-                   (.jump Jtk.fst ()))))))
-
 private theorem shrink_blk_reason_step_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr}
     {hp : Val i64} {vals mrk mrk_i : List (BitVec 8)}
     {tmp mclr mclr_i lvl rsns ws2 sstk sstk_i wsort wsort_i ar trl : List (BitVec 32)}
@@ -362,7 +303,6 @@ private theorem shrink_blk_reason_step_wp {Γ : Env} {F_cur : List (List Nat)} {
     (hSL : Γ.Has "kissat_shrink_lower_literal" kissatShrinkLowerLiteralSpec)
     (hbds : MinBaseBounds h mrk mclr lvl rsns ws2 wsort ar trl vals)
     (hsstk_len : h.max_vars.toNat ≤ sstk.length)
-    (htmp_len0 : h.max_vars.toNat ≤ tmp.length)
     (htr : MinTrailInv F_cur h vals lvl rsns trl ar)
     (hblvl_lt : blvl.toNat < h.cur_level.toNat) (hend_le : end_b.toNat ≤ h.cur_vars.toNat)
     (hblk_lt : ∀ j, beg.toNat ≤ j → j < end_b.toNat →
@@ -420,9 +360,9 @@ private theorem shrink_blk_reason_step_wp {Γ : Env} {F_cur : List (List Nat)} {
          array (t := i32) h.arena ar ⋆
          array (t := i32) h.wsort wsort_1 ⋆ array (t := i32) h.min_clr mclr_1 ⋆ R) m') →
       L ys m') :
-    wp Γ Q X (shrinkReasonStepExpr hp h.mark h.level h.shrink_stk h.arena h.cur_vars
-      h.arena_len blvl open_i slen_i false uip_a (t_a - 1#64)
-      (h.reason + (uip_a >>> 1).setWidth 64 * 4#64) B L) m_i := by
+    wp Γ Q X (shrinkReasonSub hp blvl h.mark h.level h.shrink_stk h.arena h.cur_vars
+      h.arena_len (B, ()) (L, ()) open_i slen_i false uip_a (t_a - 1#64)
+      (h.reason + (uip_a >>> 1).setWidth 64 * 4#64)) m_i := by
   have hcv := hbds.cv_le
   have hmv31 := hbds.mv_lt
   have htm1 : (t_a - 1#64).toNat = t_a.toNat - 1 := by bv_omega
@@ -434,7 +374,7 @@ private theorem shrink_blk_reason_step_wp {Γ : Env} {F_cur : List (List Nat)} {
   have hur_bd : ((uip_a >>> 1).setWidth 64 * 4#64).toNat / 4 < rsns.length := by
     rw [hur4]; exact lt_of_lt_of_le (by omega) hbds.rsns_len
   have hur_bd' : (uip_a >>> 1).toNat < rsns.length := by rw [← hur_nat]; exact hur_bd
-  dsimp only [shrinkReasonStepExpr]
+  dsimp only [shrinkReasonSub]
   have hBw : Unit → _ := fun () => hB
   have hLw : Unit → _ := fun () => hL
   clear hB hL
@@ -457,119 +397,102 @@ private theorem shrink_blk_reason_step_wp {Γ : Env} {F_cur : List (List Nat)} {
           dsimp only [is_bin]; simp
         obtain ⟨hbig_f, hq_inv⟩ := shrink_blk_reason_facts hbds.ar_len
           htr hblvl_lt hte hueq hulvl hrsn_eq hrsn_ne his_bin
-        refine wp_join_group (ts := [.bool, i32])
-          (fun (f_hdr, csz_h, ()) m_hdr =>
-            f_hdr = false ∧
-            (f_hdr = false → (is_bin = true → csz_h = 1#32) ∧
-              (is_bin = false → csz_h.toNat = arenaClauseSize ar rsn.toNat)) ∧
-            ∃ ticks_h,
-              (Eq ((minDfsHdrUpd h mcl_i mcf_i ticks_h).At hp) ⋆ array (t := i32) h.tmp_lits tmp ⋆
-               array (t := i8) h.mark mrk_i ⋆ array (t := i32) h.level lvl ⋆
+        refine wp_join_group (ts := [i64, i64, .bool])
+          (fun (op_c, sl_c, f_c, ()) m_c =>
+            ∃ mrk_c mclr_c sstk_c wsort_c mcl_c mcf_c ticks_c,
+              ShrinkClInv h vals mrk mrk_i tmp mclr lvl rsns sstk wsort ar trl
+                blvl uip_a rsn beg.toNat end_b.toNat keepLen t_a.toNat is_bin
+                op_c.toNat sl_c.toNat (if is_bin then 1 else arenaClauseSize ar rsn.toNat) f_c
+                mrk_c mclr_c sstk_c wsort_c mcl_c mcf_c ∧
+              (Eq ((minDfsHdrUpd h mcl_c mcf_c ticks_c).At hp) ⋆ array (t := i32) h.tmp_lits tmp ⋆
+               array (t := i8) h.mark mrk_c ⋆ array (t := i32) h.level lvl ⋆
                array (t := i32) h.reason rsns ⋆ array (t := i32) h.trail trl ⋆
-               array (t := i32) h.shrink_stk sstk_i ⋆ array (t := i32) h.work_stk2 ws2 ⋆
+               array (t := i32) h.shrink_stk sstk_c ⋆ array (t := i32) h.work_stk2 ws2 ⋆
                array (t := i32) h.arena ar ⋆
-               array (t := i32) h.wsort wsort_i ⋆ array (t := i32) h.min_clr mclr_i ⋆ R)
-                m_hdr) ?_ ?_
-        · rintro _ ⟨f_hdr, csz_h, ⟨⟩⟩ m_hdr ⟨rfl, hcsz_h, ticks_h, hm_hdr⟩
+               array (t := i32) h.wsort wsort_c ⋆ array (t := i32) h.min_clr mclr_c ⋆ R)
+                m_c) ?_ ?_
+        · rintro _ ⟨op_c, sl_c, f_c, ⟨⟩⟩ m_c
+            ⟨mrk_c, mclr_c, sstk_c, wsort_c, mcl_c, mcf_c, ticks_c, hinv_c, hm_c⟩
           rw [Blocks.get_here]
-          have hcsz_h' :
-              (((rsns[(uip_a >>> 1).toNat] &&& 0x80000000#32) != 0#32, ()).fst = true →
-                csz_h = 1#32) ∧
-              (((rsns[(uip_a >>> 1).toNat] &&& 0x80000000#32) != 0#32, ()).fst = false →
-                csz_h.toNat = arenaClauseSize ar rsn.toNat) := by
-            simpa [is_bin, rsn] using hcsz_h rfl
-          have his_bin' : ((rsns[(uip_a >>> 1).toNat] &&& 0x80000000#32) != 0#32, ()).fst = true ↔
-              ¬ rsn &&& 0x80000000#32 = 0#32 := by
-            dsimp only [is_bin, rsn] at his_bin; exact his_bin
-          exact shrink_blk_cl_iter_wp hSL hbds hsstk_len htmp_len0 htr hblvl_lt hte ht_pos' htm1
-            hend_le hueq hulvl hblk_lt hrsn_ne hrsn_eq his_bin'
-            (by simpa [is_bin, rsn] using hbig_f) (by simpa [is_bin, rsn] using hq_inv)
-            hcsz_h' hb_i hblk_i hstk_i h8_a hcnt_a hop2 hopl hm_hdr
-            (fun _n' ys m' hn' hy => by
-              rcases ys with ⟨open_n, slen_n, failed_n, uip_n, t_n, ⟨⟩⟩
-              obtain ⟨rfl, hy'⟩ := hy
-              exact hLw () (open_n, slen_n, failed_n, uip_n, t_n, ()) m'
-                (by dsimp only; omega) hy')
-        · intro Jhdr hJhdr
-          have hJhdrw : Unit → _ := fun () => hJhdr; clear hJhdr
-          sym =>
-            fsteps_nogrp
-            · ftactic =>
-                have hibt : is_bin = true := by
-                  have hne0 : ¬ (rsn &&& 0x80000000#32) = 0#32 := by assumption
-                  exact his_bin.mpr hne0
-                exact hJhdrw () (false, 1#32, ()) m_i ⟨rfl, fun _ =>
-                  ⟨fun _ => rfl, fun h' => by rw [hibt] at h'; cases h'⟩, ticks_i, hm_i⟩
-            · ftactic =>
-                have hibf : is_bin = false := by
-                  have he0 : (rsn &&& 0x80000000#32) = 0#32 := by assumption
-                  exact Bool.eq_false_iff.mpr fun ht => (his_bin.mp ht) he0
-                obtain ⟨_, _, ha3, hcsz3, hacsz⟩ := hbig_f hibf
-                exfalso
-                have hbad : h.arena_len.toNat < (rsn.toNat + BitVec.toNat 3#64) % 2 ^ 64 := by
-                  assumption
-                have := hbds.alen_lt; bv_omega
-            · ftactic =>
-                have hibf : is_bin = false := by
-                  have he0 : (rsn &&& 0x80000000#32) = 0#32 := by assumption
-                  exact Bool.eq_false_iff.mpr fun ht => (his_bin.mp ht) he0
-                obtain ⟨_, _, ha3, hcsz3, hacsz⟩ := hbig_f hibf
-                have h4_ar2 : ((rsn.setWidth 64 + 2#64) * 4#64).toNat / 4 = rsn.toNat + 2 := by
+          exact shrink_jreason_after_wp hbds htr hblvl_lt hte ht_pos' htm1 hueq hulvl hrsn_ne
+            hrsn_eq his_bin hinv_c hm_c (hLw ())
+        · intro Jr hJr
+          have hJrw : Unit → _ := fun () => hJr; clear hJr
+          refine ⟨fun hibt => ?_, fun hibf => ?_⟩
+          · have hibt' : is_bin = true := hibt
+            exact shrink_cl_bin_wp hSL hbds hsstk_len htr hblvl_lt hte hend_le hueq hblk_lt
+              (by simpa only [hibt', ↓reduceIte] using hq_inv) hb_i hblk_i hstk_i h8_a hcnt_a
+              hop2 hopl hm_i (fun op_1 sl_1 f_1 m_1 h_in =>
+                hJrw () (op_1, sl_1, f_1, ()) m_1 (by simpa only [hibt', ↓reduceIte] using h_in))
+          · have hibf' : is_bin = false := hibf
+            obtain ⟨_, _, ha3, hcsz3, hacsz⟩ := hbig_f hibf'
+            sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  exfalso
+                  have hbad : h.arena_len.toNat < (rsn.toNat + (3 : BitVec 64).toNat) % 2 ^ 64 := by
+                    assumption
                   have := hbds.alen_lt; bv_omega
-                have har2_bd : ((rsn.setWidth 64 + 2#64) * 4#64).toNat / 4 < ar.length := by
-                  rw [h4_ar2]; have := hbds.ar_len; omega
-                let csz := ar[((rsn.setWidth 64 + 2#64) * 4#64).toNat / 4]'har2_bd
-                have hcsz_eq : csz.toNat = arenaClauseSize ar rsn.toNat := by
-                  have har2' : rsn.toNat + 2 < ar.length := by have := hbds.ar_len; omega
-                  dsimp only [arenaClauseSize, csz]
-                  rw [← Option.getD_some (b := 0#32)
-                    (a := ar[((rsn.setWidth 64 + 2#64) * 4#64).toNat / 4]'har2_bd),
-                    ← List.getElem?_eq_getElem har2_bd, h4_ar2]
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                      exfalso
-                      rw [← hcsz_eq] at hacsz
-                      have := hbds.alen_lt
-                      have : rsn.toNat < 2 ^ 32 := rsn.isLt
-                      have : csz.toNat < 2 ^ 32 := csz.isLt
-                      have hbad2 : h.arena_len.toNat <
-                          (rsn.toNat + BitVec.toNat 3#64 + csz.toNat) % 2 ^ 64 := by
-                        assumption
-                      rw [show BitVec.toNat 3#64 = 3 from rfl] at hbad2
-                      omega
-                  · ftactic =>
-                      refine wp_join_group (ts := []) (fun _ m_tk => ∃ ticks_h,
-                          (Eq ((minDfsHdrUpd h mcl_i mcf_i ticks_h).At hp) ⋆
-                           array (t := i32) h.tmp_lits tmp ⋆ array (t := i8) h.mark mrk_i ⋆
-                           array (t := i32) h.level lvl ⋆ array (t := i32) h.reason rsns ⋆
-                           array (t := i32) h.trail trl ⋆ array (t := i32) h.shrink_stk sstk_i ⋆
-                           array (t := i32) h.work_stk2 ws2 ⋆
-                           array (t := i32) h.arena ar ⋆ array (t := i32) h.wsort wsort_i ⋆
-                           array (t := i32) h.min_clr mclr_i ⋆ R) m_tk) ?_ ?_
-                      · rintro _ ⟨⟩ m_tk ⟨ticks_h, hm_tk⟩
-                        rw [Blocks.get_here]
-                        exact hJhdrw () (false, csz, ()) m_tk ⟨rfl, fun _ =>
-                          ⟨(fun h' => by rw [hibf] at h'; cases h'), fun _ => hcsz_eq⟩,
-                          ticks_h, hm_tk⟩
-                      · intro Jtk hJtk
-                        have hJtkw : Unit → _ := fun () => hJtk; clear hJtk
-                        sym =>
-                          fsteps_nogrp
-                          · ftactic =>
-                              exact hJtkw () () _ ⟨ticks_i + 1#64, by
-                                rw [← minDfsHdrUpd_set_ticks h mcl_i mcf_i ticks_i]
-                                framecalc⟩
-                          · ftactic => exact hJtkw () () m_i ⟨ticks_i, hm_i⟩
+              · ftactic =>
+                  have h4_ar2 : ((rsn.setWidth 64 + 2#64) * 4#64).toNat / 4 = rsn.toNat + 2 := by
+                    have := hbds.alen_lt; bv_omega
+                  have har2_bd : ((rsn.setWidth 64 + 2#64) * 4#64).toNat / 4 < ar.length := by
+                    rw [h4_ar2]; have := hbds.ar_len; omega
+                  let csz := ar[((rsn.setWidth 64 + 2#64) * 4#64).toNat / 4]'har2_bd
+                  have hcsz_eq : csz.toNat = arenaClauseSize ar rsn.toNat := by
+                    dsimp only [arenaClauseSize, csz]
+                    rw [← Option.getD_some (b := 0#32)
+                      (a := ar[((rsn.setWidth 64 + 2#64) * 4#64).toNat / 4]'har2_bd),
+                      ← List.getElem?_eq_getElem har2_bd, h4_ar2]
+                  sym =>
+                    fsteps_nogrp
+                    · ftactic =>
+                        exfalso
+                        rw [← hcsz_eq] at hacsz
+                        have := hbds.alen_lt
+                        have : rsn.toNat < 2 ^ 32 := rsn.isLt
+                        have : csz.toNat < 2 ^ 32 := csz.isLt
+                        have hbad2 : h.arena_len.toNat <
+                            (rsn.toNat + (3 : BitVec 64).toNat + csz.toNat) % 2 ^ 64 := by
+                          assumption
+                        rw [show (3 : BitVec 64).toNat = 3 from rfl] at hbad2
+                        omega
+                    · ftactic =>
+                        refine wp_join_group (ts := []) (fun _ m_tk => ∃ ticks_h,
+                            (Eq ((minDfsHdrUpd h mcl_i mcf_i ticks_h).At hp) ⋆
+                             array (t := i32) h.tmp_lits tmp ⋆ array (t := i8) h.mark mrk_i ⋆
+                             array (t := i32) h.level lvl ⋆ array (t := i32) h.reason rsns ⋆
+                             array (t := i32) h.trail trl ⋆ array (t := i32) h.shrink_stk sstk_i ⋆
+                             array (t := i32) h.work_stk2 ws2 ⋆
+                             array (t := i32) h.arena ar ⋆ array (t := i32) h.wsort wsort_i ⋆
+                             array (t := i32) h.min_clr mclr_i ⋆ R) m_tk) ?_ ?_
+                        · rintro _ ⟨⟩ m_tk ⟨ticks_h, hm_tk⟩
+                          rw [Blocks.get_here]
+                          exact shrink_cl_loop_wp hSL hbds hsstk_len htr hblvl_lt hte hend_le hueq
+                            hblk_lt hacsz
+                            (by simpa only [hibf', Bool.false_eq_true, ↓reduceIte] using hq_inv)
+                            hcsz_eq hb_i hblk_i hstk_i h8_a hcnt_a hop2 hopl hm_tk
+                            (fun op_c sl_c f_c m_c h_in =>
+                              hJrw () (op_c, sl_c, f_c, ()) m_c
+                                (by simpa only [hibf', Bool.false_eq_true, ↓reduceIte] using h_in))
+                        · intro Jtk hJtk
+                          have hJtkw : Unit → _ := fun () => hJtk; clear hJtk
+                          sym =>
+                            fsteps_nogrp
+                            · ftactic =>
+                                exact hJtkw () () _ ⟨ticks_i + 1#64, by
+                                  rw [← minDfsHdrUpd_set_ticks h mcl_i mcf_i ticks_i]
+                                  framecalc⟩
+                            · ftactic => exact hJtkw () () m_i ⟨ticks_i, hm_i⟩
 
 /-! ## 3. Factored Outer Loop & Main WP Theorem (`kissat_shrink_block_wp`) -/
 
-private abbrev shrinkOuterJtExpr {V : Ty → Type} {C : List Ty → Type}
-    (h pMark pLevel pReason pShrinkStk pArena cv alen : V i64)
-    (blvl : V i32) (open_i slen_i : V i64)
-    (f_a : V .bool) (uip_a : V i32) (t_a : V i64)
-    (B L : C [i64, i64, .bool, i32, i64]) : Expr V C [.bool] :=
-  let op64 (c : OpCode [i64, i64] [i64]) (a b : Arg V i64) := Op.mk c (a, b, ())
+private noncomputable abbrev shrinkOuterJtExpr
+    (h pMark pLevel pReason pShrinkStk pArena cv alen : Val i64)
+    (blvl : Val i32) (open_i slen_i : Val i64)
+    (f_a : Val .bool) (uip_a : Val i32) (t_a : Val i64)
+    (B L : Cont [i64, i64, .bool, i32, i64]) : Expr Val Cont [.bool] :=
+  let op64 (c : OpCode [i64, i64] [i64]) (a b : Arg Val i64) := Op.mk c (a, b, ())
   .group (sig := [[]]) (fun _Jt => .cons (fun _ =>
     .group (sig := [[.bool]]) (fun _J2 => .cons (fun f_j =>
       .jump B (.var open_i, .var slen_i, .var f_j.fst, .var uip_a, .var t_a, ()))
@@ -587,12 +510,13 @@ private abbrev shrinkOuterJtExpr {V : Ty → Type} {C : List Ty → Type}
            .let_ (Op.mk (.zext 32 64) (.var uv.fst, ())) fun uv64 =>
            .let_ (op64 (.mul i64) (.var uv64.fst) (.imm 4)) fun uoff =>
            .let_ (op64 (.add i64) (.var pReason) (.var uoff.fst)) fun uaddr =>
-           shrinkReasonStepExpr h pMark pLevel pShrinkStk pArena
-             cv alen blvl open_i slen_i f_a uip_a t1.fst uaddr.fst B L)))
+           shrinkReasonSub h blvl pMark pLevel pShrinkStk pArena
+             cv alen (B, ()) (L, ()) open_i slen_i f_a uip_a t1.fst uaddr.fst)))
 
-private abbrev shrinkOuterExpr {V : Ty → Type} {C : List Ty → Type}
-    (h pTmp pMark pLevel pReason pTrail pShrinkStk pArena cv alen : V i64)
-    (beg end_b : V i64) (blvl : V i32) (max_tr open0 slen : V i64) : Expr V C [.bool] :=
+private noncomputable abbrev shrinkOuterExpr
+    (h pTmp pMark pLevel pReason pTrail pShrinkStk pArena cv alen : Val i64)
+    (beg end_b : Val i64) (blvl : Val i32) (max_tr open0 slen : Val i64) :
+    Expr Val Cont [.bool] :=
   .group (sig := [i64 :: [i64, .bool, i32, i64]]) (fun _B => .cons (fun b =>
       shrinkAfterExpr h pTmp pMark pShrinkStk beg end_b b.2.1 b.2.2.1 b.2.2.2.1) .nil)
     fun B =>
@@ -785,7 +709,7 @@ private theorem shrink_blk_outer_wp {Γ : Env} {F_cur : List (List Nat)} {h : Fu
                     omega
                   subst hfa'
                   obtain ⟨ht_le, hte, hueq, _hu8, hulvl, hcnt_a, h8_a⟩ := hok_a rfl
-                  refine shrink_blk_reason_step_wp hSL hbds hsstk_len htmp_len0 htr hblvl_lt hend_le
+                  refine shrink_blk_reason_step_wp hSL hbds hsstk_len htr hblvl_lt hend_le
                     hblk_lt hb_i hstk_i hblk_i hop2 hopl hte ht_pos' hueq hulvl hcnt_a h8_a hm_i
                     (fun r m' hr => hB r m' hr)
                     (fun ys m' hlt hy => by

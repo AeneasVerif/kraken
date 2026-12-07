@@ -6,6 +6,7 @@ module
 
 import LeanQbe.T.Examples.FastInterp.KissatFiDet
 import LeanQbe.T.Examples.FastInterp.BvFiDet
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # PR-SD6 Theorem B Agreement Bridge Test Suite (`FastInterpDetBridgeTest`)
@@ -151,50 +152,51 @@ example := @bvFi_eq_native_zero_work
 
 /-! ## 3. Single-Line Axiom Audit (`<= std3`, All 35 Exported Theorems) -/
 
-#print axioms LeanQbe.T.Examples.FastInterp.kissatFi_inner_detBuffersOk
-#print axioms LeanQbe.T.Examples.FastInterp.kissatFi_inner_disjointBytes
-#print axioms LeanQbe.T.Examples.FastInterp.kissatFi_inner_frame_split
-#print axioms LeanQbe.T.Examples.FastInterp.fiReadU64LEBA_toBitVec
-#print axioms LeanQbe.T.Examples.FastInterp.kissatFiExtractModelBA_toList
-#print axioms LeanQbe.T.Examples.FastInterp.kissatFiObs_eq_list
-#print axioms LeanQbe.T.Examples.FastInterp.kissat_solve_fi_not_mem_kissat
-#print axioms LeanQbe.T.Examples.FastInterp.kissatFi_detOutcome_eq_inner
-#print axioms LeanQbe.T.Examples.FastInterp.kissatFi_runFastInterpWith_eq_kissatSolveObs
-#print axioms LeanQbe.T.Examples.FastInterp.kissatFi_run_eq_pureDet
-#print axioms LeanQbe.T.Examples.FastInterp.kissatFiDual_run_eq_pureDet
-#print axioms LeanQbe.T.Examples.FastInterp.kissatFi_runFastInterp_obs_eq_kissatSolveObs
-#print axioms LeanQbe.T.Examples.FastInterp.kissatFi_eq_native_zero_work
-#print axioms LeanQbe.T.Examples.FastInterp.kissatFiDual_eq_native_zero_work
 
-#print axioms LeanQbe.T.Examples.FastInterp.module_inlinePlan_opsDet
-#print axioms LeanQbe.T.Examples.FastInterp.bvSolveBytes_opsDet
-#print axioms LeanQbe.T.Examples.FastInterp.bitblastModule_opsDet
-#print axioms LeanQbe.T.Examples.FastInterp.kbPlanLinkedMod_opsDet
-#print axioms LeanQbe.T.Examples.FastInterp.bvSolveBytesFn_eq_driver
-#print axioms LeanQbe.T.Examples.FastInterp.driver_bvSolveBytes_mem_kbPlanLinked
-#print axioms LeanQbe.T.Examples.FastInterp.kbPlanLinked_namesNodup
-#print axioms LeanQbe.T.Examples.FastInterp.kbPlanLinked_bbCore_sub
-#print axioms LeanQbe.T.Examples.FastInterp.loadWord64LE_eq_readU64LE
-#print axioms LeanQbe.T.Examples.FastInterp.bv_solve_bytes_lt128_eq
-#print axioms LeanQbe.T.Examples.FastInterp.kbPlanLinked_kissatOverlay_strong
-#print axioms LeanQbe.T.Examples.FastInterp.kbPlanLinked_kissatOverlay
 
-#print axioms LeanQbe.T.Examples.FastInterp.bv_solve_bytes_reloc
-#print axioms LeanQbe.T.Examples.FastInterp.bv_solve_bytes_pure_det
 
-#print axioms LeanQbe.T.Examples.FastInterp.bvFiWorkMagicBA_toBitVec
-#print axioms LeanQbe.T.Examples.FastInterp.bvFiObs_eq_list
-#print axioms LeanQbe.T.Examples.FastInterp.bvFi_runFastInterpWith_eq_inner
-#print axioms LeanQbe.T.Examples.FastInterp.bvFi_run_eq_pureDet
-#print axioms LeanQbe.T.Examples.FastInterp.bvFi_runFastInterp_obs_eq_inner
-#print axioms LeanQbe.T.Examples.FastInterp.bv_solve_bytes_zero_work_det_of_cert
-#print axioms LeanQbe.T.Examples.FastInterp.bvFi_eq_native_zero_work
 
-#print axioms LeanQbe.T.Examples.FastInterp.wrap5Fuel_orRun_moduleOk
-#print axioms LeanQbe.T.Examples.FastInterp.wrap5Fuel_inner_orRun_framed
-#print axioms LeanQbe.T.Examples.FastInterp.wrap5Fuel_detOutcome_eq_inner
-#print axioms LeanQbe.T.Examples.FastInterp.wrap5Fuel_runFastInterpWith_inner_bytes
-#print axioms LeanQbe.T.Examples.FastInterp.det_zero_work_eventually_of_fnSpec
-#print axioms LeanQbe.T.Examples.FastInterp.wrap5Fuel_native_eventually_of_fnSpec
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``LeanQbe.T.Examples.FastInterp.kissatFi_inner_detBuffersOk,
+  ``LeanQbe.T.Examples.FastInterp.kissatFi_inner_disjointBytes,
+  ``LeanQbe.T.Examples.FastInterp.kissatFi_inner_frame_split,
+  ``LeanQbe.T.Examples.FastInterp.fiReadU64LEBA_toBitVec,
+  ``LeanQbe.T.Examples.FastInterp.kissatFiExtractModelBA_toList,
+  ``LeanQbe.T.Examples.FastInterp.kissatFiObs_eq_list,
+  ``LeanQbe.T.Examples.FastInterp.kissat_solve_fi_not_mem_kissat,
+  ``LeanQbe.T.Examples.FastInterp.kissatFi_detOutcome_eq_inner,
+  ``LeanQbe.T.Examples.FastInterp.kissatFi_runFastInterpWith_eq_kissatSolveObs,
+  ``LeanQbe.T.Examples.FastInterp.kissatFi_run_eq_pureDet,
+  ``LeanQbe.T.Examples.FastInterp.kissatFiDual_run_eq_pureDet,
+  ``LeanQbe.T.Examples.FastInterp.kissatFi_runFastInterp_obs_eq_kissatSolveObs,
+  ``LeanQbe.T.Examples.FastInterp.kissatFi_eq_native_zero_work,
+  ``LeanQbe.T.Examples.FastInterp.kissatFiDual_eq_native_zero_work,
+  ``LeanQbe.T.Examples.FastInterp.module_inlinePlan_opsDet,
+  ``LeanQbe.T.Examples.FastInterp.bvSolveBytes_opsDet,
+  ``LeanQbe.T.Examples.FastInterp.bitblastModule_opsDet,
+  ``LeanQbe.T.Examples.FastInterp.kbPlanLinkedMod_opsDet,
+  ``LeanQbe.T.Examples.FastInterp.bvSolveBytesFn_eq_driver,
+  ``LeanQbe.T.Examples.FastInterp.driver_bvSolveBytes_mem_kbPlanLinked,
+  ``LeanQbe.T.Examples.FastInterp.kbPlanLinked_namesNodup,
+  ``LeanQbe.T.Examples.FastInterp.kbPlanLinked_bbCore_sub,
+  ``LeanQbe.T.Examples.FastInterp.loadWord64LE_eq_readU64LE,
+  ``LeanQbe.T.Examples.FastInterp.bv_solve_bytes_lt128_eq,
+  ``LeanQbe.T.Examples.FastInterp.kbPlanLinked_kissatOverlay_strong,
+  ``LeanQbe.T.Examples.FastInterp.kbPlanLinked_kissatOverlay,
+  ``LeanQbe.T.Examples.FastInterp.bv_solve_bytes_reloc,
+  ``LeanQbe.T.Examples.FastInterp.bv_solve_bytes_pure_det,
+  ``LeanQbe.T.Examples.FastInterp.bvFiWorkMagicBA_toBitVec,
+  ``LeanQbe.T.Examples.FastInterp.bvFiObs_eq_list,
+  ``LeanQbe.T.Examples.FastInterp.bvFi_runFastInterpWith_eq_inner,
+  ``LeanQbe.T.Examples.FastInterp.bvFi_run_eq_pureDet,
+  ``LeanQbe.T.Examples.FastInterp.bvFi_runFastInterp_obs_eq_inner,
+  ``LeanQbe.T.Examples.FastInterp.bv_solve_bytes_zero_work_det_of_cert,
+  ``LeanQbe.T.Examples.FastInterp.bvFi_eq_native_zero_work,
+  ``LeanQbe.T.Examples.FastInterp.wrap5Fuel_orRun_moduleOk,
+  ``LeanQbe.T.Examples.FastInterp.wrap5Fuel_inner_orRun_framed,
+  ``LeanQbe.T.Examples.FastInterp.wrap5Fuel_detOutcome_eq_inner,
+  ``LeanQbe.T.Examples.FastInterp.wrap5Fuel_runFastInterpWith_inner_bytes,
+  ``LeanQbe.T.Examples.FastInterp.det_zero_work_eventually_of_fnSpec,
+  ``LeanQbe.T.Examples.FastInterp.wrap5Fuel_native_eventually_of_fnSpec]
 end LeanQbeTest.T.FastInterpDetBridgeTest

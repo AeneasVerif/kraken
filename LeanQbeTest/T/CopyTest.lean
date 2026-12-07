@@ -4,6 +4,8 @@ import LeanQbe.T.CopyLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Rules
+meta import LeanQbeTest.T.Common.AxiomAudit
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Tests of `LeanQbe.T.Copy`
@@ -201,5 +203,15 @@ theorem nestedPairGuardProg_spec (Γ : Env) (a b z c d : BitVec 64) (m : Mem 64)
   dsimp only [Func.spec, Func.wp, nestedPairGuardProg]
   wp_unfold
   rfl
+
+
+#assert_std3 copyChainProg_out
+#assert_std3 copyChainProg_wf
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``copy_copyChainProg_wf, ``copyChainProg_spec, ``pairProjProg_out, ``pairProjProg_wf,
+  ``copy_pairProjProg_wf, ``pairProjProg_spec, ``pairIdentityProg_out, ``pairIdentityProg_wf,
+  ``copy_pairIdentityProg_wf, ``pairIdentityProg_spec, ``groupCopyProg_out, ``groupCopyProg_wf,
+  ``copy_groupCopyProg_wf, ``nestedPairGuardProg_out, ``nestedPairGuardProg_wf,
+  ``copy_nestedPairGuardProg_wf, ``nestedPairGuardProg_spec]
 
 end LeanQbe.T.CopyTest

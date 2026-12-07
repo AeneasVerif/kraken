@@ -4,6 +4,7 @@ import LeanQbe.T.Examples.LitmusProgsLemmas
 import LeanQbe.T.PrintQbe
 import LeanQbe.T.Legal
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.LitmusProgs
 meta import LeanQbe.T.PrintQbe
 meta import LeanQbe.T.Legal
@@ -81,34 +82,34 @@ theorem sumcall_supportsSource_x64SSE : sumcall.body.supportsSource LegalTarget.
 
 /-! ## 2. Axiom audit (`#print axioms`) -/
 
-#print axioms tracer_wf
-#print axioms nested_wf
-#print axioms sumcall_wf
+#assert_std3 tracer_wf
+#assert_std3 nested_wf
+#assert_std3 sumcall_wf
 
-#print axioms tracer_spec
-#print axioms ifelse_spec
-#print axioms sumto_spec
-#print axioms evenodd_spec
-#print axioms nested_spec
-#print axioms swap_spec
-#print axioms inc_spec
-#print axioms callinc_spec
-#print axioms check_spec
-#print axioms twice_spec
-#print axioms spill10_spec
-#print axioms sumcall_spec
+#assert_std3 tracer_spec
+#assert_std3 ifelse_spec
+#assert_std3 sumto_spec
+#assert_std3 evenodd_spec
+#assert_std3 nested_spec
+#assert_std3 swap_spec
+#assert_std3 inc_spec
+#assert_std3 callinc_spec
+#assert_std3 check_spec
+#assert_std3 twice_spec
+#assert_std3 spill10_spec
+#assert_std3 sumcall_spec
 
-#print axioms tracer_moduleOk
-#print axioms ifelse_moduleOk
-#print axioms sumto_moduleOk
-#print axioms evenodd_moduleOk
-#print axioms nested_moduleOk
-#print axioms swap_moduleOk
-#print axioms spill10_moduleOk
-#print axioms callinc_moduleOk
-#print axioms twice_moduleOk
-#print axioms sumcall_moduleOk
-#print axioms tracer_nonvacuous
+#assert_std3 tracer_moduleOk
+#assert_std3 ifelse_moduleOk
+#assert_std3 sumto_moduleOk
+#assert_std3 evenodd_moduleOk
+#assert_std3 nested_moduleOk
+#assert_std3 swap_moduleOk
+#assert_std3 spill10_moduleOk
+#assert_std3 callinc_moduleOk
+#assert_std3 twice_moduleOk
+#assert_std3 sumcall_moduleOk
+#assert_std3 tracer_nonvacuous
 
 /-! ## 3. Runnable `PrintQbe` `.ssa` emitter + stock-QBE smoke check -/
 

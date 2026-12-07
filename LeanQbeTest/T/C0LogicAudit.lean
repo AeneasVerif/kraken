@@ -12,8 +12,10 @@ import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.SepTree
 import LeanQbe.T.Logic.SlabChain
 meta import LeanQbe.T.Logic.SlabChain
+meta import LeanQbeTest.T.Common.AxiomAudit
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.LegalEmit
+import LeanQbe.T.Native.Std3Guard
 
 set_option autoImplicit false
 
@@ -399,47 +401,20 @@ theorem audit_ternlogBits_b (target : LegalTarget) {w : Nat} (hw : w ∈ target.
 
 /-! ## 5. `#print axioms` (one line each, `⊆ [propext, Classical.choice, Quot.sound]`) -/
 
-#print axioms audit_wp_mono
-#print axioms audit_func_spec_mono
-#print axioms audit_wp_env_mono
-#print axioms audit_closed_iff
-#print axioms audit_wp_call_spec
-#print axioms audit_wp_loop_grp
-#print axioms audit_wp_join_grp
-#print axioms audit_wp_load_arr
-#print axioms audit_wp_store_arr
-#print axioms audit_c0_toFn_wf
-#print axioms audit_ofTable_mod
-#print axioms audit_ofTable_mem
-#print axioms audit_ofTable_noExit
-#print axioms audit_specEntry_impl
-#print axioms audit_hwp_add
-#print axioms audit_hwp_load
-#print axioms audit_hwp_store
-#print axioms audit_hwp_jnz
-#print axioms audit_hwp_ret
-#print axioms audit_c0_hsteps_smoke
-#print axioms audit_sepTree_focus_eq
-#print axioms audit_sepTree_focus
-#print axioms audit_sepTree_unfocus
-#print axioms audit_sepTree_arr_get
-#print axioms audit_sepTree_arr_put
-#print axioms audit_slab_to_region
-#print axioms audit_slab_tree_eval
-#print axioms audit_slab_tree_reg
-#print axioms audit_wp_jnz_dec
-#print axioms audit_wp_join_st
-#print axioms audit_wp_while_st
-#print axioms audit_wp_while_brk
-#print axioms audit_emit_legal
-#print axioms audit_emit_wf
-#print axioms audit_emit_wp
-#print axioms audit_emit_bundle
-#print axioms audit_boolCmp_bundle
-#print axioms audit_ternlog_bundle
-#print axioms audit_maskToN_legal
-#print axioms audit_sextToW_legal
-#print axioms audit_ternlogBits_b
+#assert_std3 audit_wp_mono
+#assert_std3 audit_func_spec_mono
+#assert_std3 audit_wp_env_mono
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``audit_closed_iff, ``audit_wp_call_spec, ``audit_wp_loop_grp, ``audit_wp_join_grp,
+  ``audit_wp_load_arr, ``audit_wp_store_arr, ``audit_c0_toFn_wf, ``audit_ofTable_mod,
+  ``audit_ofTable_mem, ``audit_ofTable_noExit, ``audit_specEntry_impl, ``audit_hwp_add,
+  ``audit_hwp_load, ``audit_hwp_store, ``audit_hwp_jnz, ``audit_hwp_ret,
+  ``audit_c0_hsteps_smoke, ``audit_sepTree_focus_eq, ``audit_sepTree_focus,
+  ``audit_sepTree_unfocus, ``audit_sepTree_arr_get, ``audit_sepTree_arr_put,
+  ``audit_slab_to_region, ``audit_slab_tree_eval, ``audit_slab_tree_reg, ``audit_wp_jnz_dec,
+  ``audit_wp_join_st, ``audit_wp_while_st, ``audit_wp_while_brk, ``audit_emit_legal,
+  ``audit_emit_wf, ``audit_emit_wp, ``audit_emit_bundle, ``audit_boolCmp_bundle,
+  ``audit_ternlog_bundle, ``audit_maskToN_legal, ``audit_sextToW_legal, ``audit_ternlogBits_b]
 
 end C0LogicAudit
 

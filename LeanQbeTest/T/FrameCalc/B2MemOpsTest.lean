@@ -4,6 +4,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbeTest.T.FrameCalc.Budget
 import LeanQbe.T.Frontend.C0
 import LeanQbe.T.Logic.Bytes
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0
 
 /-!
@@ -190,11 +191,11 @@ theorem memswap_suffix (Γ : Env) (X : XPost) (x y n : BitVec 64) (xs ys : List 
   all_goals first (framecalc) (tactic => bv_omega)
   all_goals tactic => bv_omega
 
-#eval Lean.collectAxioms ``memconst4_safe
-#eval Lean.collectAxioms ``memswap_safe
-#eval Lean.collectAxioms ``memequal_safe
-#eval Lean.collectAxioms ``memconst4_suffix
-#eval Lean.collectAxioms ``memswap_suffix
+#assert_std3 memconst4_safe
+#assert_std3 memswap_safe
+#assert_std3 memequal_safe
+#assert_std3 memconst4_suffix
+#assert_std3 memswap_suffix
 
 /-! ## DEFERRED: `memmove` (overlapping read/write views)
 

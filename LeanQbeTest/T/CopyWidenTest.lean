@@ -7,6 +7,8 @@ import LeanQbe.T.FlatInterp
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Opt
 import Kraken.Mem
+import LeanQbeTest.T.Common.MemFixtures
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.CopyWiden
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.Opt
@@ -15,6 +17,7 @@ meta import LeanQbe.T.Ty
 meta import LeanQbe.T.IL
 meta import LeanQbe.T.Flat
 meta import Kraken.Mem
+meta import LeanQbeTest.T.Common.MemFixtures
 
 /-!
 # Tests of `LeanQbe.T.CopyWiden`
@@ -38,7 +41,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.CopyWidenTest
 
-open LeanQbe.T
+open LeanQbe.T LeanQbeTest.T.Common.MemFixtures
 
 /-! ## 1. Test Loop Fixtures (exported for X64/Arm64 codegen tests) -/
 
@@ -234,23 +237,16 @@ end
 
 private def emptyMod : Module := { fns := [], externs := [] }
 
-private def initMemBytes (base : BitVec 64) (n : Nat) (seed : Nat) (m : Mem 64) : Mem 64 :=
-  (List.range n).foldl (fun acc j =>
-    acc.insert (base + BitVec.ofNat 64 j) (UInt8.ofNat ((seed + j * 37 + 13) % 256))) m
-
-private def readRange (m : Mem 64) (base : BitVec 64) (n : Nat) : List (Option UInt8) :=
-  (List.range n).map fun j => m.get? (base + BitVec.ofNat 64 j)
-
 private def sameResult {rs : List Ty} [DecidableEq (Tup Val rs)]
     (addrs : List (BitVec 64 × Nat)) (r1 r2 : InterpResult rs) : Bool :=
   match r1, r2 with
   | .ok v1 m1, .ok v2 m2 =>
-    decide (v1 = v2) && addrs.all fun (b, len) => readRange m1 b len == readRange m2 b len
+    decide (v1 = v2) && addrs.all fun (b, len) => readMemRange m1 b len == readMemRange m2 b len
   | _, _ => false
 
 -- 1-stream u32: disjoint (n=7, odd tail), overlapping (dst = src + 4), and zero count
 private def check1U32 (dst src : BitVec 64) (n : Nat) : Bool :=
-  let m0 := initMemBytes 0x1000#64 64 1 (initMemBytes 0x2000#64 64 99 ∅)
+  let m0 := seedMemRange 0x1000#64 64 1 (seedMemRange 0x2000#64 64 99 ∅)
   let args : Tup Val [i64, i64, i64] := (dst, src, BitVec.ofNat 64 n, ())
   let rOrig := interpFunc emptyMod 500 copy1U32 args m0
   let rWide := interpFunc emptyMod 500 (Func.copyWidenWith { useVec16 := true } copy1U32) args m0
@@ -265,7 +261,7 @@ private def check1U32 (dst src : BitVec 64) (n : Nat) : Bool :=
 
 -- 2-stream u64 (2-IV i32): disjoint, overlapping, and wrapping secondary IV (o0 = 0xFFFFFFFF)
 private def check2U64 (useVec16 : Bool) (d0 d1 s0 s1 : BitVec 64) (o0 i0 n : Nat) : Bool :=
-  let m0 := initMemBytes 0x1000#64 128 3 (initMemBytes 0x2000#64 128 77 ∅)
+  let m0 := seedMemRange 0x1000#64 128 3 (seedMemRange 0x2000#64 128 77 ∅)
   let args : Tup Val [i64, i64, i64, i64, i32, i32, i32] :=
     (d0, d1, s0, s1, BitVec.ofNat 32 o0, BitVec.ofNat 32 i0, BitVec.ofNat 32 n, ())
   let rOrig := interpFunc emptyMod 800 copy2U64 args m0
@@ -281,12 +277,12 @@ private def check2U64 (useVec16 : Bool) (d0 d1 s0 s1 : BitVec 64) (o0 i0 n : Nat
 -- Secondary i32 IV wrap-around: o0 = 0xFFFFFFFF wraps to 0 on step 1 -> fallback to scalar loop
 private def check2U64Wrap : Bool :=
   let base0 : BitVec 64 := 0x100000000#64
-  let m0 := initMemBytes 0x1000#64 64 5
-    (initMemBytes 0x1040#64 64 11
-      (initMemBytes (base0 + (0xFFFFFFFF#64 <<< 3)) 16 21
-        (initMemBytes base0 32 31
-          (initMemBytes (base0 + 0x1000#64 + (0xFFFFFFFF#64 <<< 3)) 16 41
-            (initMemBytes (base0 + 0x1000#64) 32 51 ∅)))))
+  let m0 := seedMemRange 0x1000#64 64 5
+    (seedMemRange 0x1040#64 64 11
+      (seedMemRange (base0 + (0xFFFFFFFF#64 <<< 3)) 16 21
+        (seedMemRange base0 32 31
+          (seedMemRange (base0 + 0x1000#64 + (0xFFFFFFFF#64 <<< 3)) 16 41
+            (seedMemRange (base0 + 0x1000#64) 32 51 ∅)))))
   let args : Tup Val [i64, i64, i64, i64, i32, i32, i32] :=
     (base0, base0 + 0x1000#64, 0x1000#64, 0x1040#64, 0xFFFFFFFF#32, 0#32, 3#32, ())
   let rOrig := interpFunc emptyMod 800 copy2U64 args m0
@@ -300,7 +296,7 @@ private def check2U64Wrap : Bool :=
 -- 4-stream (u32 + 3×u64) Arisca shape: disjoint fast path (vec16 & scalar) + overlap fallback
 private def check4Arisca (useVec16 : Bool) (dm ds dl dh sm ss sl sh : BitVec 64)
     (o0 i0 n : Nat) : Bool :=
-  let m0 := initMemBytes 0x1000#64 256 7 (initMemBytes 0x2000#64 256 123 ∅)
+  let m0 := seedMemRange 0x1000#64 256 7 (seedMemRange 0x2000#64 256 123 ∅)
   let args : Tup Val [i64, i64, i64, i64, i64, i64, i64, i64, i32, i32, i32] :=
     (dm, ds, dl, dh, sm, ss, sl, sh,
      BitVec.ofNat 32 o0, BitVec.ofNat 32 i0, BitVec.ofNat 32 n, ())
@@ -360,17 +356,17 @@ theorem sampleMod_copyWiden_ok :
     · have hlen := congrArg List.length hsplit
       simp at hlen
 
-#print axioms LeanQbe.T.TFlat.wfCheck_copyWidenWith
-#print axioms LeanQbe.T.Func.copyWidenWith_wf
-#print axioms LeanQbe.T.Func.copyWidenWith_spec
-#print axioms LeanQbe.T.Func.copyWidenWith_callsOk
-#print axioms LeanQbe.T.Func.copyWiden_wf
-#print axioms LeanQbe.T.Func.copyWiden_spec
-#print axioms LeanQbe.T.Func.copyWiden_callsOk
-#print axioms LeanQbe.T.Fn.copyWiden_wf
-#print axioms LeanQbe.T.Fn.copyWiden_spec
-#print axioms LeanQbe.T.Fn.copyWiden_callsOk
-#print axioms LeanQbe.T.Module.copyWiden_ok
-#print axioms LeanQbeTest.T.CopyWidenTest.sampleMod_copyWiden_ok
+#assert_std3 LeanQbe.T.TFlat.wfCheck_copyWidenWith
+#assert_std3 LeanQbe.T.Func.copyWidenWith_wf
+#assert_std3 LeanQbe.T.Func.copyWidenWith_spec
+#assert_std3 LeanQbe.T.Func.copyWidenWith_callsOk
+#assert_std3 LeanQbe.T.Func.copyWiden_wf
+#assert_std3 LeanQbe.T.Func.copyWiden_spec
+#assert_std3 LeanQbe.T.Func.copyWiden_callsOk
+#assert_std3 LeanQbe.T.Fn.copyWiden_wf
+#assert_std3 LeanQbe.T.Fn.copyWiden_spec
+#assert_std3 LeanQbe.T.Fn.copyWiden_callsOk
+#assert_std3 LeanQbe.T.Module.copyWiden_ok
+#assert_std3 LeanQbeTest.T.CopyWidenTest.sampleMod_copyWiden_ok
 
 end LeanQbeTest.T.CopyWidenTest

@@ -27,7 +27,7 @@ ensure_kisa_bins() {
       echo "ERROR: missing core binaries (${need_core[*]}) and SKIP_BUILD=1" >&2
       return 1
     fi
-    env -u C_INCLUDE_PATH -u LAKE_CACHE_DIR \
+    env -u C_INCLUDE_PATH \
       bash "$ROOT/scripts/build_bounded.sh" -j 2 -m 12G -t 900 --wfail "${need_core[@]}"
   fi
 
@@ -45,14 +45,14 @@ ensure_kisa_bins() {
   fi
 
   if [ "${SKIP_BUILD:-0}" != "1" ]; then
-    env -u C_INCLUDE_PATH -u LAKE_CACHE_DIR \
+    env -u C_INCLUDE_PATH \
       bash "$ROOT/scripts/build_bounded.sh" -j 2 -m 12G -t 900 --wfail \
       LeanQbeTest.T.IsaDiffFuzzRunnerX64 LeanQbeTest.T.IsaDiffFuzzRunnerArm64
   fi
 
   local kbin="$OUT/kisa_bin"
   python3 -B - "$ROOT" "$kbin" <<'PY'
-import json, subprocess, sys
+import sys
 from pathlib import Path
 
 root = Path(sys.argv[1]).resolve()
@@ -69,17 +69,14 @@ for b in ("leanqbe", "leanqbe-arm64", "att2intel"):
     dst = out / ".lake/build/bin" / b
     if not dst.exists():
         dst.symlink_to(root / ".lake/build/bin" / b)
-
-leanc = subprocess.check_output(["lake", "env", "which", "leanc"], text=True, cwd=root).strip()
-for exe_name, mod_name in (
-    ("krakenrunner_x64", "LeanQbeTest.T.IsaDiffFuzzRunnerX64"),
-    ("krakenrunner_aarch64", "LeanQbeTest.T.IsaDiffFuzzRunnerArm64"),
-):
-    setup = json.loads((root / ".lake/build/ir" / (mod_name.replace(".", "/") + ".setup.json")).read_text())
-    mods = list(setup["importArts"].keys()) + [setup["name"]]
-    objs = [str(root / ".lake/build/ir" / (m.replace(".", "/") + ".c.o.export")) for m in mods]
-    subprocess.run([leanc, "-rdynamic", "-o", str(out / ".lake/build/bin" / exe_name), *objs], check=True)
 PY
+  python3 -B "$ROOT/test/common/link_native.py" \
+    --root "$ROOT" \
+    --bin-dir "$kbin/.lake/build/bin" \
+    --rdynamic \
+    --skip-build \
+    krakenrunner_x64=LeanQbeTest.T.IsaDiffFuzzRunnerX64 \
+    krakenrunner_aarch64=LeanQbeTest.T.IsaDiffFuzzRunnerArm64
   export KISA_BIN_ROOT="$kbin"
   echo "=== [kisa] Provisioned standalone KISA_BIN_ROOT=$KISA_BIN_ROOT ==="
 }
@@ -117,7 +114,7 @@ run_tier2() {
   ensure_kisa_bins
   timeout 600 python3 -B test/kraken_isa/tier2/asm_xcheck.py --out "$OUT/tier2"
   if [ "${SKIP_BUILD:-0}" != "1" ]; then
-    env -u C_INCLUDE_PATH -u LAKE_CACHE_DIR \
+    env -u C_INCLUDE_PATH \
       bash "$ROOT/scripts/build_bounded.sh" -j 2 -m 12G -t 900 --wfail \
       LeanQbeTest.T.KrakenIsaRoundTripX64Test \
       LeanQbeTest.T.KrakenIsaRoundTripArm64Test \
@@ -132,7 +129,7 @@ run_diff_fuzz() {
   echo "=== [kisa] Wave-2 Differential ISA Fuzzing (x86-64 + AArch64) ==="
   ensure_kisa_bins
   if [ "${SKIP_BUILD:-0}" != "1" ]; then
-    env -u C_INCLUDE_PATH -u LAKE_CACHE_DIR \
+    env -u C_INCLUDE_PATH \
       bash "$ROOT/scripts/build_bounded.sh" -j 2 -m 12G -t 900 --wfail \
       LeanQbeTest.T.IsaDiffFuzzX64Test LeanQbeTest.T.IsaDiffFuzzArm64Test
   fi

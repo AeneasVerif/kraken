@@ -41,7 +41,7 @@ abbrev i32 (v : BitVec 32) : Expr V L F retTy .i32 := .const v
 abbrev i64 (v : BitVec 64) : Expr V L F retTy .i64 := .const v
 abbrev int_ (v : BitVec 32) : Expr V L F retTy .int_ := .const v
 abbrev bool_ (b : Bool) : Expr V L F retTy .bool := .const b
-abbrev rune_ (r : RuneVal) : Expr V L F retTy .rune := .const r
+abbrev rune_ (r : BitVec 32) : Expr V L F retTy .rune := .const r
 
 /-! ## Arithmetic, Bitwise, Shift, & Comparison Builders -/
 

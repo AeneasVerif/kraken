@@ -102,6 +102,32 @@ structure P256SqrSec where
   R : Mem 64 → Prop
   m : Mem 64
 
+/-- Unconstrained 4-limb (32-byte) field slot at `p` for multi-layout `ObsSem.ct` contracts. -/
+def p256Fe4Any (p : BitVec 64) : Mem 64 → Prop :=
+  fun m => ∃ xs : List (BitVec 64), xs.length = 4 ∧ array64 p xs m
+
+/-- Constant-time heap-footprint preservation + deterministic public leakage trace contract. -/
+def p256CtPres (P : Mem 64 → Prop) (l : LeakTrace) (m : Mem 64) (tr : LeakTrace)
+    (Q : PostG LeakTrace []) : Prop :=
+  ∃ R : Mem 64 → Prop, (P ⋆ R) m ∧ ∀ m', (P ⋆ R) m' → Q () m' (tr ++ l)
+
+/-- Five-layout `ObsSem.ct` specification (`disjoint ∨ out=pa ∨ out=pb ∨ out=pa=pb ∨ pa=pb`)
+for 4-limb binary P-256 field kernels (`p256_mul`). -/
+def p256BinCtSpec : SpecG LeakTrace [i64, i64, i64] [] := fun (out, pa, pb, ()) m tr Q _ =>
+  let l := p256MulLeak (out, pa, pb)
+  p256CtPres (p256Fe4Any out ⋆ p256Fe4Any pa ⋆ p256Fe4Any pb) l m tr Q ∨
+  (out = pa ∧ p256CtPres (p256Fe4Any pa ⋆ p256Fe4Any pb) l m tr Q) ∨
+  (out = pb ∧ p256CtPres (p256Fe4Any pa ⋆ p256Fe4Any pb) l m tr Q) ∨
+  (out = pa ∧ pb = pa ∧ p256CtPres (p256Fe4Any pa) l m tr Q) ∨
+  (pa = pb ∧ p256CtPres (p256Fe4Any out ⋆ p256Fe4Any pa) l m tr Q)
+
+/-- Two-layout `ObsSem.ct` specification (`disjoint ∨ out=pa`) for 4-limb unary P-256 kernels
+(`p256_sqr`). -/
+def p256UnCtSpec : SpecG LeakTrace [i64, i64] [] := fun (out, pa, ()) m tr Q _ =>
+  let l := p256SqrLeak (out, pa)
+  p256CtPres (p256Fe4Any out ⋆ p256Fe4Any pa) l m tr Q ∨
+  (out = pa ∧ p256CtPres (p256Fe4Any pa) l m tr Q)
+
 end
 
 public section
@@ -1079,7 +1105,7 @@ private theorem twoStepsP256SetupK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     (hk : ∀ xp h0c, wpGen ObsSem.ct Γ Q X (k xp h0c) m tr) :
     wpGen ObsSem.ct Γ Q X (twoStepsP256SetupK x y k) m tr := by
   simp only [twoStepsP256SetupK, wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe,
-    Ty.hasFloat, Bool.not_false, Bool.false_eq_true, ↓reduceIte, i64]
+    Ty.hasFloat, Bool.not_false, Bool.false_eq_true, ↓reduceIte]
   exact ⟨trivial, trivial, trivial, trivial, hk _ _⟩
 
 private theorem condSubP256K_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
@@ -1183,6 +1209,128 @@ theorem p256Sqr_isCT (Γ : WpEnvG LeakTrace) :
   refine store4K_ct hout (R := array64 pa _ ⋆ R) (sep_ac hm) fun m' _ => ?_
   dsimp only [wpGen, p256SqrLeak]
   simp only [List.append_assoc]
+
+private theorem p256Fe4Any_elim {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
+    (h : (p256Fe4Any p ⋆ R) m) :
+    ∃ xs : List (BitVec 64), xs.length = 4 ∧ (array64 p xs ⋆ R) m := by
+  obtain ⟨xs, h1⟩ := sep_ex_l.mp h; obtain ⟨hl, hm⟩ := sep_pure_l.mp h1; exact ⟨xs, hl, hm⟩
+
+private theorem p256Fe4Any_intro {p : BitVec 64} {xs : List (BitVec 64)} {R : Mem 64 → Prop}
+    {m : Mem 64} (hlen : xs.length = 4) (h : (array64 p xs ⋆ R) m) : (p256Fe4Any p ⋆ R) m :=
+  Std.ExtHashMap.sep_mono (fun _ hm => ⟨xs, hlen, hm⟩) (fun _ hr => hr) h
+
+private theorem p256Mul_ct_core (Γ : WpEnvG LeakTrace)
+    {out pa pb : BitVec 64} {as bs out0 : List (BitVec 64)}
+    {Ra Rb Rout : Mem 64 → Prop} {m : Mem 64} {tr : LeakTrace}
+    {Q : PostG LeakTrace []} {X : XPostG LeakTrace}
+    (has : as.length = 4) (hbs : bs.length = 4) (hout : out0.length = 4)
+    (hma : (array64 pa as ⋆ Ra) m) (hmb : (array64 pb bs ⋆ Rb) m)
+    (hmo : (array64 out out0 ⋆ Rout) m)
+    (hk : ∀ rs : List (BitVec 64), ∀ m', rs.length = 4 → (array64 out rs ⋆ Rout) m' →
+      Q () m' (tr ++ p256MulLeak (out, pa, pb))) :
+    p256Mul.wpGen ObsSem.ct Γ (out, pa, pb, ()) m tr Q X := by
+  obtain ⟨a0, a1, a2, a3, rfl⟩ := list4_bv_eq has
+  obtain ⟨b0, b1, b2, b3, rfl⟩ := list4_bv_eq hbs
+  dsimp only [Func.wpGen, p256Mul]
+  refine load4K_ct hma ?_
+  refine load4K_ct hmb ?_
+  refine p256MulCoreK_ct _ _ _ _ _ _ _ _ _ fun z0 z1 z2 z3 => ?_
+  refine store4K_ct hout hmo fun m' hm' => ?_
+  dsimp only [wpGen]
+  simpa [p256MulLeak, List.append_assoc] using hk [z0, z1, z2, z3] m' rfl hm'
+
+private theorem p256Sqr_ct_core (Γ : WpEnvG LeakTrace)
+    {out pa : BitVec 64} {as out0 : List (BitVec 64)}
+    {Ra Rout : Mem 64 → Prop} {m : Mem 64} {tr : LeakTrace}
+    {Q : PostG LeakTrace []} {X : XPostG LeakTrace}
+    (has : as.length = 4) (hout : out0.length = 4)
+    (hma : (array64 pa as ⋆ Ra) m) (hmo : (array64 out out0 ⋆ Rout) m)
+    (hk : ∀ rs : List (BitVec 64), ∀ m', rs.length = 4 → (array64 out rs ⋆ Rout) m' →
+      Q () m' (tr ++ p256SqrLeak (out, pa))) :
+    p256Sqr.wpGen ObsSem.ct Γ (out, pa, ()) m tr Q X := by
+  obtain ⟨a0, a1, a2, a3, rfl⟩ := list4_bv_eq has
+  dsimp only [Func.wpGen, p256Sqr]
+  refine load4K_ct hma ?_
+  refine p256SqrCoreK_ct _ _ _ _ _ fun z0 z1 z2 z3 => ?_
+  refine store4K_ct hout hmo fun m' hm' => ?_
+  dsimp only [wpGen]
+  simpa [p256SqrLeak, List.append_assoc] using hk [z0, z1, z2, z3] m' rfl hm'
+
+/-- Five-layout aliased DOIT `ObsSem.ct` specification (`disjoint ∨ out=pa ∨ out=pb ∨ out=pa=pb ∨
+pa=pb`) for `p256_mul`. -/
+theorem p256Mul_ct_ok (Γ : WpEnvG LeakTrace) :
+    ∀ args m tr Q X, p256BinCtSpec args m tr Q X →
+      p256Mul.wpGen ObsSem.ct Γ args m tr Q X := by
+  rintro ⟨out, pa, pb, ⟨⟩⟩ m tr Q X
+    (⟨R, hm, hk⟩ | ⟨rfl, R, hm, hk⟩ | ⟨rfl, R, hm, hk⟩ | ⟨rfl, rfl, R, hm, hk⟩ | ⟨rfl, R, hm, hk⟩)
+  · obtain ⟨out0, hout, hm1⟩ :=
+      p256Fe4Any_elim (sep_ac hm : (p256Fe4Any out ⋆ (p256Fe4Any pa ⋆ p256Fe4Any pb ⋆ R)) m)
+    obtain ⟨as, has, hm2⟩ :=
+      p256Fe4Any_elim (sep_ac hm1 : (p256Fe4Any pa ⋆ (array64 out out0 ⋆ p256Fe4Any pb ⋆ R)) m)
+    obtain ⟨bs, hbs, hm3⟩ :=
+      p256Fe4Any_elim (sep_ac hm2 : (p256Fe4Any pb ⋆ (array64 out out0 ⋆ array64 pa as ⋆ R)) m)
+    refine p256Mul_ct_core Γ has hbs hout
+      (Ra := array64 pb bs ⋆ array64 out out0 ⋆ R)
+      (Rb := array64 out out0 ⋆ array64 pa as ⋆ R)
+      (Rout := array64 pa as ⋆ array64 pb bs ⋆ R)
+      (sep_ac hm3) hm3 (sep_ac hm3) fun rs m' hrs hm' => hk m' ?_
+    have h1 := p256Fe4Any_intro hrs hm'
+    have h2 := p256Fe4Any_intro has
+      (sep_ac h1 : (array64 pa as ⋆ (p256Fe4Any out ⋆ array64 pb bs ⋆ R)) m')
+    have h3 := p256Fe4Any_intro hbs
+      (sep_ac h2 : (array64 pb bs ⋆ (p256Fe4Any out ⋆ p256Fe4Any pa ⋆ R)) m')
+    exact sep_ac h3
+  · obtain ⟨as, has, hm1⟩ :=
+      p256Fe4Any_elim (sep_ac hm : (p256Fe4Any out ⋆ (p256Fe4Any pb ⋆ R)) m)
+    obtain ⟨bs, hbs, hm2⟩ :=
+      p256Fe4Any_elim (sep_ac hm1 : (p256Fe4Any pb ⋆ (array64 out as ⋆ R)) m)
+    refine p256Mul_ct_core Γ has hbs has
+      (Ra := array64 pb bs ⋆ R) (Rb := array64 out as ⋆ R) (Rout := array64 pb bs ⋆ R)
+      (sep_ac hm2) hm2 (sep_ac hm2) fun rs m' hrs hm' => hk m' ?_
+    have h1 := p256Fe4Any_intro hrs hm'
+    have h2 := p256Fe4Any_intro hbs (sep_ac h1 : (array64 pb bs ⋆ (p256Fe4Any out ⋆ R)) m')
+    exact sep_ac h2
+  · obtain ⟨as, has, hm1⟩ :=
+      p256Fe4Any_elim (sep_ac hm : (p256Fe4Any pa ⋆ (p256Fe4Any out ⋆ R)) m)
+    obtain ⟨bs, hbs, hm2⟩ :=
+      p256Fe4Any_elim (sep_ac hm1 : (p256Fe4Any out ⋆ (array64 pa as ⋆ R)) m)
+    refine p256Mul_ct_core Γ has hbs hbs
+      (Ra := array64 out bs ⋆ R) (Rb := array64 pa as ⋆ R) (Rout := array64 pa as ⋆ R)
+      (sep_ac hm2) hm2 hm2 fun rs m' hrs hm' => hk m' ?_
+    have h1 := p256Fe4Any_intro hrs hm'
+    have h2 := p256Fe4Any_intro has (sep_ac h1 : (array64 pa as ⋆ (p256Fe4Any out ⋆ R)) m')
+    exact sep_ac h2
+  · obtain ⟨as, has, hm1⟩ := p256Fe4Any_elim hm
+    exact p256Mul_ct_core Γ has has has hm1 hm1 hm1
+      fun rs m' hrs hm' => hk m' (p256Fe4Any_intro hrs hm')
+  · obtain ⟨out0, hout, hm1⟩ :=
+      p256Fe4Any_elim (sep_ac hm : (p256Fe4Any out ⋆ (p256Fe4Any pa ⋆ R)) m)
+    obtain ⟨as, has, hm2⟩ :=
+      p256Fe4Any_elim (sep_ac hm1 : (p256Fe4Any pa ⋆ (array64 out out0 ⋆ R)) m)
+    refine p256Mul_ct_core Γ has has hout
+      (Ra := array64 out out0 ⋆ R) (Rb := array64 out out0 ⋆ R) (Rout := array64 pa as ⋆ R)
+      hm2 hm2 (sep_ac hm2) fun rs m' hrs hm' => hk m' ?_
+    have h1 := p256Fe4Any_intro hrs hm'
+    have h2 := p256Fe4Any_intro has (sep_ac h1 : (array64 pa as ⋆ (p256Fe4Any out ⋆ R)) m')
+    exact sep_ac h2
+
+/-- Two-layout aliased DOIT `ObsSem.ct` specification (`disjoint ∨ out=pa`) for `p256_sqr`. -/
+theorem p256Sqr_ct_ok (Γ : WpEnvG LeakTrace) :
+    ∀ args m tr Q X, p256UnCtSpec args m tr Q X →
+      p256Sqr.wpGen ObsSem.ct Γ args m tr Q X := by
+  rintro ⟨out, pa, ⟨⟩⟩ m tr Q X (⟨R, hm, hk⟩ | ⟨rfl, R, hm, hk⟩)
+  · obtain ⟨out0, hout, hm1⟩ :=
+      p256Fe4Any_elim (sep_ac hm : (p256Fe4Any out ⋆ (p256Fe4Any pa ⋆ R)) m)
+    obtain ⟨as, has, hm2⟩ :=
+      p256Fe4Any_elim (sep_ac hm1 : (p256Fe4Any pa ⋆ (array64 out out0 ⋆ R)) m)
+    refine p256Sqr_ct_core Γ has hout (Ra := array64 out out0 ⋆ R) (Rout := array64 pa as ⋆ R)
+      hm2 (sep_ac hm2) fun rs m' hrs hm' => hk m' ?_
+    have h1 := p256Fe4Any_intro hrs hm'
+    have h2 := p256Fe4Any_intro has (sep_ac h1 : (array64 pa as ⋆ (p256Fe4Any out ⋆ R)) m')
+    exact sep_ac h2
+  · obtain ⟨as, has, hm1⟩ := p256Fe4Any_elim hm
+    exact p256Sqr_ct_core Γ has has hm1 hm1
+      fun rs m' hrs hm' => hk m' (p256Fe4Any_intro hrs hm')
 
 end
 

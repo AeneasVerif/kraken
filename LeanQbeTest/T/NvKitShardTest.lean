@@ -8,6 +8,9 @@ import LeanQbe.T.NvKit.GenMeta
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.Logic.MemLemmas
+meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbe.T.CopyWiden
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # End-to-End Checkpointed Sharding Test & Audit (`LeanQbeTest.T.NvKitShardTest`)
@@ -353,5 +356,16 @@ public theorem nvkit_shard_e2e_verified :
   have _ := hlw
   have _ := hlb
   exact ⟨561#64, 299#64, 131#64, 131#8, rfl, rfl, rfl, rfl⟩
+
+
+#assert_std3 accumLoopFn_wf
+#assert_std3 mixStepFn_wf
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``driverFn_wf, ``testMod_nodup, ``testMod_fns_nodup, ``testMod_ok, ``testUf0_comp,
+  ``testUf1_comp, ``testUf2_comp, ``testUTbl_okAt, ``testUTbl_compiles, ``initSlab_rel,
+  ``shard1_eval, ``shard1_run, ``shard2_eval, ``shard2_run, ``testExt_moduleOk,
+  ``driverVArgs_rep, ``driverVRets_rep, ``shard2_load_m1, ``shard2_load_lastW,
+  ``shard2_load_lastB, ``driver_ext_witness, ``driver_wp_from_shards, ``driver_wp_pin,
+  ``checkGenMeta_ok, ``nvkit_shard_e2e_verified]
 
 end LeanQbeTest.T.NvKitShardTest

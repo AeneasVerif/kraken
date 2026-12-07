@@ -231,7 +231,8 @@ private theorem udiv_tail_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     (hms : (bvHdrMem h hdr ⋆ array64 hdr.aig_ptr aw ⋆
       array (t := i32) hdr.ht_ptr ht ⋆ array (t := i32) hdr.lits_ptr lp ⋆ R) ms) :
     wp Γ Q X (udivTailSub h n_off w want_rem hdr0.lits_len hdr0.lits_len
-      (hdr0.lits_len + w) q_off r_off rp_off hdr0.lits_ptr d_is_zero dum) ms := by
+      (hdr0.lits_len + w) q_off r_off rp_off hdr0.lits_ptr d_is_zero
+      dum) ms := by
   have hw_lt32 : w.toNat < 2 ^ 32 := w.isLt
   have hcap5_32 : hdr5.lits_cap.toNat < 2 ^ 32 := hdr5.lits_cap.isLt
   have hlen5_eq := congrArg BitVec.toNat hfEq.lits_len

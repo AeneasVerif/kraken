@@ -146,7 +146,8 @@ private theorem cpop_copy_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     (hmH : (bvHdrMem h hdrH ⋆ array64 hdrH.aig_ptr awH ⋆
       array (t := i32) hdrH.ht_ptr htH ⋆ array (t := i32) hdrH.lits_ptr lpH ⋆ R) mH)
     (hpost : CpopPostFn h a_off w hdr g lp R Q) :
-    wp Γ Q X (cpopCopySub h w hdr.lits_len hdr.lits_ptr (hdr.lits_len + w) curIn) mH := by
+    wp Γ Q X (cpopCopySub h w hdr.lits_len hdr.lits_ptr (hdr.lits_len + w)
+      curIn) mH := by
   have hw_lt32 : w.toNat < 2 ^ 32 := w.isLt
   have hlptrH : hdrH.lits_ptr = hdr.lits_ptr := by rw [hfH.lits_ptr, hf03.lits_ptr]
   dsimp only [cpopCopySub]

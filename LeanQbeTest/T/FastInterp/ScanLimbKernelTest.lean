@@ -17,6 +17,7 @@ import LeanQbe.T.FastInterp.ScanKernelLemmas
 import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass
 import LeanQbe.T.Examples.FastInterp.AriscaFi
 import LeanQbe.T.Examples.LratBytes.Proofs.LegacyEnv
+import LeanQbeTest.T.Common.MemFixtures
 meta import LeanQbe.T.Inline
 meta import LeanQbe.T.InlinePlan
 meta import LeanQbe.T.FastInterp.Compile
@@ -28,6 +29,7 @@ meta import LeanQbe.T.FastInterp.ScanKernel
 meta import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass
 meta import LeanQbe.T.Examples.FastInterp.AriscaFi
 meta import LeanQbe.T.Examples.LratBytes.Proofs.LegacyEnv
+meta import LeanQbeTest.T.Common.MemFixtures
 
 /-!
 # FastInterp `ScanKernel` & `LimbAddKernel` Unit, Parity & Axiom Tests (`ScanLimbKernelTest`)
@@ -53,62 +55,16 @@ open LeanQbe.T
 open LeanQbe.T.FastInterp
 open LeanQbe.T.Examples.FastInterp
 open LeanQbe.T.Examples.LratBytes
+open LeanQbeTest.T.Common.MemFixtures
 
 /-! ## 1. Shared Test Harness Helpers -/
-
-private def baToMem64 (ba : ByteArray) : Mem 64 := Id.run do
-  let mut m : Mem 64 := ∅
-  for addr in [:ba.size] do
-    m := m.insert (BitVec.ofNat 64 addr) (ba.get! addr)
-  return m
-
-private def writeU64LEBA (ba : ByteArray) (addr : Nat) (v : UInt64) : ByteArray := Id.run do
-  let mut out := ba
-  for j in [:8] do
-    let byte := UInt8.ofNat ((v >>> UInt64.ofNat (8 * j)).toNat % 256)
-    out := out.set! (addr + j) byte
-  return out
-
-private def writeLimbsBA (ba : ByteArray) (baseOff : Nat) (xs : List UInt64) :
-    ByteArray := Id.run do
-  let mut out := ba
-  let mut idx := 0
-  for v in xs do
-    out := writeU64LEBA out (baseOff + idx * 8) v
-    idx := idx + 1
-  return out
-
-private def readU64LEBA (ba : ByteArray) (addr : Nat) : UInt64 := Id.run do
-  let mut acc : UInt64 := 0
-  for j in [:8] do
-    let b : UInt64 := UInt64.ofNat (ba.get! (addr + j)).toNat
-    acc := acc ||| (b <<< UInt64.ofNat (8 * j))
-  return acc
-
-private def readLimbsBA (ba : ByteArray) (base : UInt64) (n : Nat) : List UInt64 :=
-  (List.range n).map fun k => readU64LEBA ba (base.toNat + k * 8)
 
 private def readLimbsMem64 (m : Mem 64) (base : UInt64) (n : Nat) : Option (List UInt64) :=
   (List.range n).mapM fun k =>
     AVM.memLoad m 8 false (limbAddAddr base (UInt64.ofNat k)) 0xffffffffffffffff
 
-private def writeStrBA (ba : ByteArray) (baseOff : Nat) (s : String) : ByteArray := Id.run do
-  let bs := s.toUTF8
-  let mut out := ba
-  for k in [:bs.size] do
-    out := out.set! (baseOff + k) (bs.get! k)
-  return out
-
-private def frameToHi (f : List UInt64) : ByteArray := Id.run do
-  let mut hi := ByteArray.mk (Array.replicate (f.length * 8) 0)
-  let mut idx := 0
-  for v in f do
-    hi := writeU64LEBA hi (idx * 8) v
-    idx := idx + 1
-  return hi
-
-private def hiToFrame (hi : ByteArray) (ns : Nat) : List UInt64 :=
-  (List.range ns).map fun k => readU64LEBA hi (k * 8)
+private def writeStrBA (ba : ByteArray) (baseOff : Nat) (s : String) : ByteArray :=
+  writeBytesBA ba baseOff s.toUTF8.toList
 
 private def frameAgreeBool (ns : Nat) (row : Array Bool) (f1 f2 : List UInt64) : Bool :=
   f1.length == ns && f2.length == ns && row.size == ns &&

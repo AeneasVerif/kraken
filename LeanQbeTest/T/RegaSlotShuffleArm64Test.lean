@@ -8,8 +8,9 @@ import LeanQbeTest.T.RegaSlotShuffleFixtures
 import LeanQbe.T.Arm64.Targ
 import LeanQbe.T.Arm64.TargLemmas
 import LeanQbe.T.RegaFlatLemmas
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbeTest.T.RegaSlotShuffleFixtures
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 
 /-!
 # AArch64 Slot-Shuffle Unit, Loop, & Parity Tests (`RegaSlotShuffleArm64Test`)
@@ -70,7 +71,7 @@ theorem spilledLoop30Arm64_flat_eq (h : armTarget.toIsa.Hints) :
       compileFn armTarget.toIsa armLegalTarget h spilledLoop30Arm64Flat.toFn :=
   compileFlatFn_eq_compileFn _ _ _ _ spilledLoop30Arm64_wf
 
-#print axioms spilledLoop18Arm64_flat_eq
-#print axioms spilledLoop30Arm64_flat_eq
+#assert_std3 spilledLoop18Arm64_flat_eq
+#assert_std3 spilledLoop30Arm64_flat_eq
 
 end LeanQbeTest.T.RegaSlotShuffleArm64Test

@@ -255,6 +255,34 @@ private def checkRoundTripLen (ptLen aadLen : Nat) : Bool :=
 
 #guard [0, 1, 15, 16, 17, 63, 64, 65].all fun n => checkRoundTripLen n (n / 2)
 
+-- 2f. RFC 8439 §2.8 32-bit block-counter overflow guard (`S6-04`):
+--     `aead_chacha20_poly1305_seal` rejects `pt_len > 274877906880` (`(2^32 - 1) * 64`) and
+--     `aead_chacha20_poly1305_open` rejects `ct_tag_len > 16 + 274877906880` immediately (`rc = 0`,
+--     sentinel memory untouched, small fuel = 20).
+#guard
+  let m0 : Mem 64 := (∅ : Mem 64).insert 0x1000#64 0x42
+  match interpModule chaChaPolyMod 20 "aead_chacha20_poly1305_seal"
+      [i64, i64, i64, i64, i64, i64] [i64]
+      (0x1000#64, 0x2000#64, 0x3000#64, 0#64, 0x4000#64, 274877906881#64, ()) m0 with
+  | .ok (rc, ()) m' => rc == 0#64 && m'[0x1000#64]? == some 0x42 && m'.size == 1
+  | _ => false
+
+#guard
+  let m0 : Mem 64 := (∅ : Mem 64).insert 0x1000#64 0x55
+  match interpModule chaChaPolyMod 20 "aead_chacha20_poly1305_open"
+      [i64, i64, i64, i64, i64, i64] [i64]
+      (0x1000#64, 0x2000#64, 0x3000#64, 0#64, 0x4000#64, 274877906897#64, ()) m0 with
+  | .ok (rc, ()) m' => rc == 0#64 && m'[0x1000#64]? == some 0x55 && m'.size == 1
+  | _ => false
+
+#guard
+  let m0 : Mem 64 := (∅ : Mem 64).insert 0x1000#64 0x66
+  match interpModule chaChaPolyMod 20 "aead_chacha20_poly1305_open"
+      [i64, i64, i64, i64, i64, i64] [i64]
+      (0x1000#64, 0x2000#64, 0x3000#64, 0#64, 0x4000#64, 15#64, ()) m0 with
+  | .ok (rc, ()) m' => rc == 0#64 && m'[0x1000#64]? == some 0x66 && m'.size == 1
+  | _ => false
+
 /-! ## 3. `PrintC` C99 Codegen & Native Machine-Image Integrity Checks -/
 
 private def strHas (haystack needle : String) : Bool :=

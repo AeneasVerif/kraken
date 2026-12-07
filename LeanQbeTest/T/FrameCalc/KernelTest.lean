@@ -2,7 +2,9 @@ module
 
 import LeanQbe.T.Logic.Mem
 import LeanQbe.T.Logic.FrameCalc.Tactic
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-! # framecalc v2: kernel tests (AC builder, E-graph matching, `GrindContextM` rules) -/
 
@@ -76,11 +78,8 @@ example (h : (pt8 (256 : BitVec 8) ⋆ P) m) : ∃ F, (pt8 (0 : BitVec 8) ⋆ F)
 #guard_msgs (substring := true) in
 example (h : pt8 5#8 m) : pt8 6#8 m := by framecalc
 
-#eval Lean.collectAxioms ``ac_only
-#eval Lean.collectAxioms ``b1_single_atom_frameless
-#eval Lean.collectAxioms ``egraph_alias
-#eval Lean.collectAxioms ``b2_zero_ary_arg
-#eval Lean.collectAxioms ``pred_eq
-#eval Lean.collectAxioms ``bitvec_lit_mod
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``ac_only, ``b1_single_atom_frameless, ``egraph_alias, ``b2_zero_ary_arg, ``pred_eq,
+  ``bitvec_lit_mod]
 end FCKernelTest

@@ -12,6 +12,7 @@ meta import Lean
 meta import LeanQbe.T.Examples.Native.CecCircuit
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.ExecConfig
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # End-to-End Tests & Audits for In-Lean Combinational Circuit Bridge (`CecCircuitTest`)
@@ -269,49 +270,38 @@ theorem dm_comb_equiv_of_returns
 #assert_std3 LeanQbe.T.Examples.Native.CecCircuit.elabCombMiterProb
 #assert_std3 LeanQbe.T.Examples.Native.CecCircuit.elabCombMiterBytes
 #assert_std3 LeanQbe.T.Examples.Native.CecCircuit.checkElabCombPairWf
-#assert_std3 LeanQbe.T.Examples.Native.CecCircuit.cecDom_elabCombMiter_of_wf
-#assert_std3 LeanQbe.T.Examples.Native.CecCircuit.cecProveElabEquivOfPost
-#assert_std3 LeanQbe.T.Examples.Native.CecCircuit.cecProveElabEquiv
-#assert_std3 LeanQbe.T.Examples.Native.CecCircuit.cecProveElabEquivOfSized
-#assert_std3 LeanQbe.T.Examples.Native.CecCircuit.cecProveElabEquivOfInterpBA
-#assert_std3 LeanQbe.T.Examples.Native.CecCircuit.cecProveElabNonEquiv
-#assert_std3 LeanQbe.T.Examples.Native.CecCircuit.cecProveElabNonEquivOfInterpBA
-#assert_std3 LeanQbe.T.Examples.Native.CecCircuit.CombCircuit.lowerToAig
-#assert_std3 LeanQbe.T.Examples.Native.CecCircuit.lowerToAig_size_le
-#assert_std3 LeanQbe.T.Examples.Native.CecCircuit.lowerToAig_ok_of_wf
-#assert_std3 LeanQbe.T.Examples.Native.CecCircuit.lowerToAig_wf
-#assert_std3 LeanQbe.T.Examples.Native.CecCircuit.lowerToAig_evalLit
-#assert_std3 LeanQbe.T.Examples.Native.CecCircuit.BvExpr.evalBv
-#assert_std3 LeanQbe.T.Examples.Native.CecCircuit.BvExpr.lowerToAig_evalBv
-#assert_std3 LeanQbe.T.Examples.Native.CecCircuit.cecDom_combCircuitMiter_of_wf
-#assert_std3 LeanQbe.T.Examples.Native.CecCircuit.cecDom_bvMiter_of_wf
-#assert_std3 LeanQbe.T.Examples.Native.CecCircuit.cecProveCombEquivOfPost
-#assert_std3 LeanQbe.T.Examples.Native.CecCircuit.cecProveBvEquivOfPost
-#assert_std3 LeanQbe.T.Examples.Native.CecCircuit.cecProveBvEquiv
-#assert_std3 LeanQbe.T.Examples.Native.CecCircuit.cecProveBvEquivOfSized
-#assert_std3 LeanQbe.T.Examples.Native.CecCircuit.cecProveBvEquivOfInterpBA
-#assert_std3 LeanQbe.T.Examples.Native.CecCircuit.cecProveCombNonEquivOfPost
-#assert_std3 LeanQbe.T.Examples.Native.CecCircuit.cecProveBvNonEquivOfPost
-#assert_std3 LeanQbe.T.Examples.Native.CecCircuit.cecProveBvNonEquiv
-#assert_std3 LeanQbe.T.Examples.Native.CecCircuit.cecProveBvNonEquivOfSized
-#assert_std3 LeanQbe.T.Examples.Native.CecCircuit.cecProveBvNonEquivOfInterpBA
-#assert_std3 adder4_equiv_of_sizedPost
-#assert_std3 mul4_equiv_of_sizedPost
-#assert_std3 adder4_equiv_of_interpBA
-#assert_std3 alu4_equiv_of_interpBA
-#assert_std3 mul4_equiv_of_interpBA
-#assert_std3 adder3_equiv_of_sizedPost
-#assert_std3 alu2_equiv_of_post
-#assert_std3 mul2_equiv_of_post
-#assert_std3 elabAdd2_equiv_of_interpBA
-#assert_std3 adder3Buggy_nonequiv_of_interpBA
-#assert_std3 dm_comb_equiv_of_returns
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``LeanQbe.T.Examples.Native.CecCircuit.cecDom_elabCombMiter_of_wf,
+  ``LeanQbe.T.Examples.Native.CecCircuit.cecProveElabEquivOfPost,
+  ``LeanQbe.T.Examples.Native.CecCircuit.cecProveElabEquiv,
+  ``LeanQbe.T.Examples.Native.CecCircuit.cecProveElabEquivOfSized,
+  ``LeanQbe.T.Examples.Native.CecCircuit.cecProveElabEquivOfInterpBA,
+  ``LeanQbe.T.Examples.Native.CecCircuit.cecProveElabNonEquiv,
+  ``LeanQbe.T.Examples.Native.CecCircuit.cecProveElabNonEquivOfInterpBA,
+  ``LeanQbe.T.Examples.Native.CecCircuit.CombCircuit.lowerToAig,
+  ``LeanQbe.T.Examples.Native.CecCircuit.lowerToAig_size_le,
+  ``LeanQbe.T.Examples.Native.CecCircuit.lowerToAig_ok_of_wf,
+  ``LeanQbe.T.Examples.Native.CecCircuit.lowerToAig_wf,
+  ``LeanQbe.T.Examples.Native.CecCircuit.lowerToAig_evalLit,
+  ``LeanQbe.T.Examples.Native.CecCircuit.BvExpr.evalBv,
+  ``LeanQbe.T.Examples.Native.CecCircuit.BvExpr.lowerToAig_evalBv,
+  ``LeanQbe.T.Examples.Native.CecCircuit.cecDom_combCircuitMiter_of_wf,
+  ``LeanQbe.T.Examples.Native.CecCircuit.cecDom_bvMiter_of_wf,
+  ``LeanQbe.T.Examples.Native.CecCircuit.cecProveCombEquivOfPost,
+  ``LeanQbe.T.Examples.Native.CecCircuit.cecProveBvEquivOfPost,
+  ``LeanQbe.T.Examples.Native.CecCircuit.cecProveBvEquiv,
+  ``LeanQbe.T.Examples.Native.CecCircuit.cecProveBvEquivOfSized,
+  ``LeanQbe.T.Examples.Native.CecCircuit.cecProveBvEquivOfInterpBA,
+  ``LeanQbe.T.Examples.Native.CecCircuit.cecProveCombNonEquivOfPost,
+  ``LeanQbe.T.Examples.Native.CecCircuit.cecProveBvNonEquivOfPost,
+  ``LeanQbe.T.Examples.Native.CecCircuit.cecProveBvNonEquiv,
+  ``LeanQbe.T.Examples.Native.CecCircuit.cecProveBvNonEquivOfSized,
+  ``LeanQbe.T.Examples.Native.CecCircuit.cecProveBvNonEquivOfInterpBA,
+  ``adder4_equiv_of_sizedPost, ``mul4_equiv_of_sizedPost, ``adder4_equiv_of_interpBA,
+  ``alu4_equiv_of_interpBA, ``mul4_equiv_of_interpBA, ``adder3_equiv_of_sizedPost,
+  ``alu2_equiv_of_post, ``mul2_equiv_of_post, ``elabAdd2_equiv_of_interpBA,
+  ``adder3Buggy_nonequiv_of_interpBA, ``dm_comb_equiv_of_returns]
 
-#print axioms adder4_equiv_of_interpBA
-#print axioms alu4_equiv_of_interpBA
-#print axioms mul4_equiv_of_interpBA
-#print axioms elabAdd2_equiv_of_interpBA
-#print axioms adder3Buggy_nonequiv_of_interpBA
 
 run_meta do
   let env := (← Lean.getEnv).setExporting false
@@ -360,4 +350,7 @@ meta def checkCircuitInterp (label : String) (fm : FlatModule) (workCap : Nat)
   checkCircuitInterp "Buggy 3-bit Adder Counterexample" fm cecWorkCapDefault
     (bvMiterBytes adder3Ripple adder3Buggy) adder3BuggyHints 10
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``adder4_equiv_of_interpBA, ``alu4_equiv_of_interpBA, ``mul4_equiv_of_interpBA,
+  ``elabAdd2_equiv_of_interpBA, ``adder3Buggy_nonequiv_of_interpBA]
 end LeanQbeTest.T.CecCircuitTest

@@ -1,6 +1,6 @@
 module
 
-import LeanQbe.T.Frontend.C0
+public import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.Frontend.C0
 
 /-!
@@ -45,11 +45,13 @@ Definition silly1 := func! (a) ~> c {
 
 set_option autoImplicit false
 
+@[expose] public section
+
 namespace LeanQbeTest.T.FrameCalc.Bedrock2.FlatConstMem
 
 open LeanQbe.T LeanQbe.T.Frontend.C0
 
-c0_decl! flatconstmem "
+run_cmd LeanQbe.T.Frontend.C0.elabC0Module (some `flatconstmem) (forceExpose := true) "
 u64 silly1(u8 *a) {
   u64 b = (u64)*(u32 *)(a + 16ULL);
   *(u32 *)(a + 14ULL) = (u32)b;

@@ -573,58 +573,138 @@ public theorem append_pad16_mod16 (bs : List UInt8) : (bs ++ pad16 bs).length % 
 @[expose] public def aeadPoly1305Key (key32 nonce12 : List UInt8) : List UInt8 :=
   (chacha20BlockBytes key32 0#32 nonce12).take 32
 
+/-- Maximum AEAD plaintext/ciphertext length permitted by RFC 8439 §2.8 (`(2^32 - 1) * 64 =
+274877906880` bytes): ensures the 32-bit ChaCha20 block counter starting at `1` never wraps around
+to `0#32` (reserved for Poly1305 one-time key block `0`). -/
+@[expose] public def aeadMaxPtLen : Nat := (2 ^ 32 - 1) * 64
+
+/-- Counter wraparound / Poly1305 OTK-reuse safety: any 0-based payload block index `blockIdx <
+2^32 - 1` produces a nonzero 32-bit ChaCha20 block counter `1 + blockIdx ≠ 0#32`. -/
+public theorem no_counter_wrap (blockIdx : Nat) (hlt : blockIdx < 2 ^ 32 - 1) :
+    1#32 + BitVec.ofNat 32 blockIdx ≠ 0#32 := by
+  intro h
+  have hnat := congrArg BitVec.toNat h
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat] at hnat
+  have hmod : blockIdx % 2 ^ 32 = blockIdx := Nat.mod_eq_of_lt (by omega)
+  have hsum : (1 + blockIdx) % 2 ^ 32 = 1 + blockIdx := Nat.mod_eq_of_lt (by omega)
+  rw [hmod] at hnat
+  change (1 + blockIdx) % 2 ^ 32 = 0 at hnat
+  rw [hsum] at hnat
+  omega
+
+/-- Byte-offset corollary of `no_counter_wrap`: under `ptLen ≤ aeadMaxPtLen`, every byte position
+`pos < ptLen` uses block counter `1 + pos / 64 ≠ 0#32`. -/
+public theorem aead_pos_counter_no_wrap (ptLen pos : Nat)
+    (hle : ptLen ≤ aeadMaxPtLen) (hpos : pos < ptLen) :
+    1#32 + BitVec.ofNat 32 (pos / 64) ≠ 0#32 := by
+  apply no_counter_wrap
+  dsimp [aeadMaxPtLen] at hle
+  omega
+
 /-- **RFC 8439 §2.8 `aead_chacha20_poly1305_seal(key32, nonce12, aad, pt)`**:
-returns `(ciphertext, tag16)`. -/
+enforces `pt.length ≤ aeadMaxPtLen` to prevent 32-bit block counter wraparound onto Poly1305 OTK
+block `0`, returning `some (ciphertext, tag16)` when valid and `none` on overflow. -/
 @[expose] public def aead_chacha20_poly1305_seal (key32 nonce12 aad pt : List UInt8) :
-    List UInt8 × List UInt8 :=
+    Option (List UInt8 × List UInt8) :=
+  if decide (pt.length ≤ aeadMaxPtLen) then
+    let otk := aeadPoly1305Key key32 nonce12
+    let ct := chacha20_xor key32 1#32 nonce12 pt
+    let tag := poly1305_mac otk (aeadMacData aad ct)
+    some (ct, tag)
+  else
+    none
+
+/-- Combined `ciphertext ++ tag16` output of `aead_chacha20_poly1305_seal` for valid lengths
+(`pt.length ≤ aeadMaxPtLen`). -/
+@[expose] public def aeadSealCombined (key32 nonce12 aad pt : List UInt8) : List UInt8 :=
   let otk := aeadPoly1305Key key32 nonce12
   let ct := chacha20_xor key32 1#32 nonce12 pt
   let tag := poly1305_mac otk (aeadMacData aad ct)
-  (ct, tag)
-
-/-- Combined `ciphertext ++ tag16` output of `aead_chacha20_poly1305_seal`. -/
-@[expose] public def aeadSealCombined (key32 nonce12 aad pt : List UInt8) : List UInt8 :=
-  let (ct, tag) := aead_chacha20_poly1305_seal key32 nonce12 aad pt
   ct ++ tag
 
 /-- **RFC 8439 §2.8 `aead_chacha20_poly1305_open(key32, nonce12, aad, ct, tag16)`**:
-verifies `tag16` with constant-time `ctEq16` and returns `some plaintext` iff authentic. -/
+enforces `ct.length ≤ aeadMaxPtLen`, verifies `tag16` with constant-time `ctEq16`, and returns
+`some plaintext` iff both the length guard and tag check succeed. -/
 @[expose] public def aead_chacha20_poly1305_open (key32 nonce12 aad ct tag16 : List UInt8) :
     Option (List UInt8) :=
-  let otk := aeadPoly1305Key key32 nonce12
-  let expectedTag := poly1305_mac otk (aeadMacData aad ct)
-  if ctEq16 tag16 expectedTag then
-    some (chacha20_xor key32 1#32 nonce12 ct)
+  if decide (ct.length ≤ aeadMaxPtLen) then
+    let otk := aeadPoly1305Key key32 nonce12
+    let expectedTag := poly1305_mac otk (aeadMacData aad ct)
+    if ctEq16 tag16 expectedTag then
+      some (chacha20_xor key32 1#32 nonce12 ct)
+    else
+      none
   else
     none
 
 /-- Branch-free constant-time output model of `aead_open`: returns `(true, plaintext)` when
-`ctEq16` succeeds, and `(false, List.replicate ct.length 0)` (zeroized output buffer!) when
-authentication fails. -/
+`ct.length ≤ aeadMaxPtLen` and `ctEq16` succeeds, and `(false, List.replicate ct.length 0)`
+(zeroized output buffer) on authentication failure or counter-overflow rejection. -/
 @[expose] public def aeadOpenCT (key32 nonce12 aad ct tag16 : List UInt8) :
     Bool × List UInt8 :=
-  let otk := aeadPoly1305Key key32 nonce12
-  let expectedTag := poly1305_mac otk (aeadMacData aad ct)
-  let ok := ctEq16 tag16 expectedTag
-  if ok then
-    (true, chacha20_xor key32 1#32 nonce12 ct)
+  if decide (ct.length ≤ aeadMaxPtLen) then
+    let otk := aeadPoly1305Key key32 nonce12
+    let expectedTag := poly1305_mac otk (aeadMacData aad ct)
+    let ok := ctEq16 tag16 expectedTag
+    if ok then
+      (true, chacha20_xor key32 1#32 nonce12 ct)
+    else
+      (false, List.replicate ct.length 0)
   else
     (false, List.replicate ct.length 0)
 
-public theorem aead_seal_lengths (key32 nonce12 aad pt : List UInt8) :
-    (aead_chacha20_poly1305_seal key32 nonce12 aad pt).1.length = pt.length ∧
-    (aead_chacha20_poly1305_seal key32 nonce12 aad pt).2.length = 16 :=
-  ⟨chacha20_xor_length key32 nonce12 pt 1#32, poly1305_mac_length _ _⟩
+public theorem aead_seal_reject_overflow (key32 nonce12 aad pt : List UInt8)
+    (hovf : pt.length > aeadMaxPtLen) :
+    aead_chacha20_poly1305_seal key32 nonce12 aad pt = none := by
+  have hgt : ¬ pt.length ≤ aeadMaxPtLen := by omega
+  simp [aead_chacha20_poly1305_seal, hgt]
+
+public theorem aead_open_reject_overflow (key32 nonce12 aad ct tag16 : List UInt8)
+    (hovf : ct.length > aeadMaxPtLen) :
+    aead_chacha20_poly1305_open key32 nonce12 aad ct tag16 = none ∧
+    aeadOpenCT key32 nonce12 aad ct tag16 = (false, List.replicate ct.length 0) := by
+  have hgt : ¬ ct.length ≤ aeadMaxPtLen := by omega
+  simp [aead_chacha20_poly1305_open, aeadOpenCT, hgt]
+
+public theorem aeadSealCombined_eq_of_seal {key32 nonce12 aad pt ct tag : List UInt8}
+    (h : aead_chacha20_poly1305_seal key32 nonce12 aad pt = some (ct, tag)) :
+    pt.length ≤ aeadMaxPtLen ∧ aeadSealCombined key32 nonce12 aad pt = ct ++ tag := by
+  dsimp only [aead_chacha20_poly1305_seal] at h
+  split at h
+  · rename_i hle
+    have hle' : pt.length ≤ aeadMaxPtLen := decide_eq_true_eq.mp hle
+    cases h
+    exact ⟨hle', rfl⟩
+  · cases h
+
+public theorem aead_seal_lengths {key32 nonce12 aad pt ct tag : List UInt8}
+    (h : aead_chacha20_poly1305_seal key32 nonce12 aad pt = some (ct, tag)) :
+    pt.length ≤ aeadMaxPtLen ∧ ct.length = pt.length ∧ tag.length = 16 := by
+  dsimp only [aead_chacha20_poly1305_seal] at h
+  split at h
+  · rename_i hle
+    have hle' : pt.length ≤ aeadMaxPtLen := decide_eq_true_eq.mp hle
+    cases h
+    exact ⟨hle', chacha20_xor_length key32 nonce12 pt 1#32, poly1305_mac_length _ _⟩
+  · cases h
 
 public theorem aeadSealCombined_length (key32 nonce12 aad pt : List UInt8) :
     (aeadSealCombined key32 nonce12 aad pt).length = pt.length + 16 := by
-  have ⟨h1, h2⟩ := aead_seal_lengths key32 nonce12 aad pt
-  simp [aeadSealCombined, h1, h2]
+  dsimp only [aeadSealCombined]
+  rw [List.length_append, chacha20_xor_length, poly1305_mac_length]
 
-public theorem aead_open_seal_roundtrip (key32 nonce12 aad pt : List UInt8) :
-    let (ct, tag) := aead_chacha20_poly1305_seal key32 nonce12 aad pt
+public theorem aead_open_seal_roundtrip {key32 nonce12 aad pt ct tag : List UInt8}
+    (h : aead_chacha20_poly1305_seal key32 nonce12 aad pt = some (ct, tag)) :
     aead_chacha20_poly1305_open key32 nonce12 aad ct tag = some pt := by
-  dsimp only [aead_chacha20_poly1305_seal, aead_chacha20_poly1305_open]
+  have ⟨hle, _⟩ := aead_seal_lengths h
+  dsimp only [aead_chacha20_poly1305_seal] at h
+  have hdec : decide (pt.length ≤ aeadMaxPtLen) = true := decide_eq_true hle
+  rw [hdec] at h
+  simp only [↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
+  rcases h with ⟨rfl, rfl⟩
+  dsimp only [aead_chacha20_poly1305_open]
+  have hdecCt : decide ((chacha20_xor key32 1#32 nonce12 pt).length ≤ aeadMaxPtLen) = true := by
+    rw [chacha20_xor_length]; exact hdec
   have hlen : (poly1305_mac (aeadPoly1305Key key32 nonce12)
       (aeadMacData aad (chacha20_xor key32 1#32 nonce12 pt))).length = 16 :=
     poly1305_mac_length _ _
@@ -634,26 +714,32 @@ public theorem aead_open_seal_roundtrip (key32 nonce12 aad pt : List UInt8) :
       (poly1305_mac (aeadPoly1305Key key32 nonce12)
         (aeadMacData aad (chacha20_xor key32 1#32 nonce12 pt))) = true :=
     (ctEq16_iff_eq hlen hlen).mpr rfl
-  simp [heq, chacha20_xor_involutive]
+  simp [hdecCt, heq, chacha20_xor_involutive]
 
 public theorem aead_open_tamper_reject (key32 nonce12 aad ct tag16 : List UInt8)
     (hne : tag16 ≠ poly1305_mac (aeadPoly1305Key key32 nonce12) (aeadMacData aad ct)) :
     aead_chacha20_poly1305_open key32 nonce12 aad ct tag16 = none := by
   dsimp only [aead_chacha20_poly1305_open]
-  by_cases hlen : tag16.length = 16
-  · have hfalse : ctEq16 tag16
-        (poly1305_mac (aeadPoly1305Key key32 nonce12) (aeadMacData aad ct)) = false := by
-      cases h : ctEq16 tag16
-          (poly1305_mac (aeadPoly1305Key key32 nonce12) (aeadMacData aad ct)) with
-      | false => rfl
-      | true =>
-        exact False.elim (hne ((ctEq16_iff_eq hlen (poly1305_mac_length _ _)).mp h))
-    rw [hfalse]
-    rfl
-  · have hfalse : ctEq16 tag16
-        (poly1305_mac (aeadPoly1305Key key32 nonce12) (aeadMacData aad ct)) = false := by
-      simp [ctEq16, hlen]
-    rw [hfalse]
+  by_cases hbound : ct.length ≤ aeadMaxPtLen
+  · have hdec : decide (ct.length ≤ aeadMaxPtLen) = true := decide_eq_true hbound
+    simp only [hdec, ↓reduceIte]
+    by_cases hlen : tag16.length = 16
+    · have hfalse : ctEq16 tag16
+          (poly1305_mac (aeadPoly1305Key key32 nonce12) (aeadMacData aad ct)) = false := by
+        cases h : ctEq16 tag16
+            (poly1305_mac (aeadPoly1305Key key32 nonce12) (aeadMacData aad ct)) with
+        | false => rfl
+        | true =>
+          exact False.elim (hne ((ctEq16_iff_eq hlen (poly1305_mac_length _ _)).mp h))
+      rw [hfalse]
+      rfl
+    · have hfalse : ctEq16 tag16
+          (poly1305_mac (aeadPoly1305Key key32 nonce12) (aeadMacData aad ct)) = false := by
+        simp [ctEq16, hlen]
+      rw [hfalse]
+      rfl
+  · have hdec : decide (ct.length ≤ aeadMaxPtLen) = false := decide_eq_false hbound
+    rw [hdec]
     rfl
 
 public theorem aeadOpenCT_spec (key32 nonce12 aad ct tag16 : List UInt8) :
@@ -665,9 +751,14 @@ public theorem aeadOpenCT_spec (key32 nonce12 aad ct tag16 : List UInt8) :
       aead_chacha20_poly1305_open key32 nonce12 aad ct tag16 = none ∧
       (aeadOpenCT key32 nonce12 aad ct tag16).2 = List.replicate ct.length 0)) := by
   dsimp only [aeadOpenCT, aead_chacha20_poly1305_open]
-  cases ctEq16 tag16 (poly1305_mac (aeadPoly1305Key key32 nonce12) (aeadMacData aad ct))
-  · simp
-  · simp [chacha20_xor_length]
+  by_cases hbound : ct.length ≤ aeadMaxPtLen
+  · have hdec : decide (ct.length ≤ aeadMaxPtLen) = true := decide_eq_true hbound
+    simp only [hdec]
+    cases ctEq16 tag16 (poly1305_mac (aeadPoly1305Key key32 nonce12) (aeadMacData aad ct))
+    · simp
+    · simp [chacha20_xor_length]
+  · have hdec : decide (ct.length ≤ aeadMaxPtLen) = false := decide_eq_false hbound
+    simp [hdec]
 
 /-! ## 5. Official RFC 8439 §2.5.2 & §2.8.2 Test Vectors (Kernel-Checked by `decide`) -/
 
@@ -736,7 +827,7 @@ set_option maxRecDepth 16384
 public theorem rfc8439_sec2_8_2_aead_seal_vector :
     aead_chacha20_poly1305_seal rfc8439_aead_key rfc8439_aead_nonce
       rfc8439_aead_aad rfc8439_aead_plaintext =
-      (rfc8439_aead_expected_ct, rfc8439_aead_expected_tag) := by
+      some (rfc8439_aead_expected_ct, rfc8439_aead_expected_tag) := by
   decide
 
 /-- Official RFC 8439 §2.8.2 ChaCha20-Poly1305 AEAD `open` test vector. -/

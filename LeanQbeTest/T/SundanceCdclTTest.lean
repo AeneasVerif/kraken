@@ -18,6 +18,7 @@ import LeanQbe.T.FastInterp.Compile
 import LeanQbe.T.FastInterp.Fuse
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
+import LeanQbeTest.T.Common.StrUtil
 meta import Lean.Elab.Command
 meta import LeanQbe.T.Examples.Sundance.Src.Egraph
 meta import LeanQbe.T.Examples.Sundance.Src.ProofForest
@@ -34,6 +35,7 @@ meta import LeanQbe.T.FastInterp.Fuse
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
 meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbeTest.T.Common.StrUtil
 
 /-!
 # Sundance Phase-1 `P1-3` CDCL(T) + Undo-Trail E-Graph + ProofForest + Ematch + DT/Quant Test Suite
@@ -719,11 +721,7 @@ private def expectOk {α : Type} (res : Except String α) : IO α :=
   | .ok a => pure a
   | .error e => throw (IO.userError e)
 
-private def runCmdChecked (exe : String) (args : Array String) : IO String := do
-  let out ← IO.Process.output { cmd := exe, args := args }
-  if out.exitCode != 0 then
-    throw (IO.userError s!"{exe} failed (exit {out.exitCode}):\n{out.stderr}\n{out.stdout}")
-  pure out.stdout
+open LeanQbeTest.T.Common.StrUtil (runCmdIO)
 
 private def asanStressDriverC : String := "
 #include <stdio.h>
@@ -902,12 +900,12 @@ int main(void) {
     IO.FS.writeFile hFile hSrc
     IO.FS.writeFile cFile cSrc
     IO.FS.writeFile drvFile asanStressDriverC
-    let _ ← runCmdChecked "/usr/bin/gcc"
+    let _ ← runCmdIO "/usr/bin/gcc"
       #[ "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror"
        , "-fsanitize=address,undefined", "-fno-sanitize-recover=all"
        , "-I", dir.toString, "-I", "LeanQbe/T/Runtime"
        , cFile.toString, drvFile.toString, "-o", binFile.toString ]
-    let out ← runCmdChecked binFile.toString #[]
+    let out ← runCmdIO binFile.toString #[]
     if !(out.splitOn "SUNDANCE_P1_3_ASAN_UBSAN_OK").length.beq 2 then
       throw (IO.userError s!"unexpected stress output: {out}")
   finally

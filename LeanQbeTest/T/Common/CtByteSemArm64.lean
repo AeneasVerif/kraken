@@ -103,6 +103,7 @@ private structure Arm64ArenaData (img : CodeImage) (entry : String) (abi : Nativ
   ra : Int64
   mR : Mem 64
   hsz : img.text.size < 2 ^ 63
+  halign : baseAddr.toUInt64.toNat % 4 = 0
   hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64
   hent : img.entry? entry = some off
   hoff : off < img.text.size
@@ -174,13 +175,30 @@ private theorem mkArm64ArenaCtx {img : CodeImage} {entry : String} {abi : Native
     (hent : ∃ off, img.entry? entry = some off ∧ off < img.text.size)
     (hdom₀ : nativeArenaDom abi maxNativeArenaBytes (sized32Inputs 0 0) = true) :
     Nonempty (Arm64ArenaCtx img entry abi) := by
-  obtain ⟨baseAddr, off, inBufs₀, scrBufs, s₀, ra, R₀, hfit, hoffEq, hoffLt, hconfR⟩ :=
+  obtain ⟨_, off, inBufs₀, scrBufs, s₀, ra, R₀, _, hoffEq, hoffLt, hconfR⟩ :=
     conformingCall_of_dom arm64Machine hsz hent (Nat.le_refl _) hdom₀
+  have ⟨baseAddr, halign, hfit, houtside⟩ : ∃ b : Int64,
+      b.toUInt64.toNat % 4 = 0 ∧
+      b.toUInt64.toNat + img.text.size < 2 ^ 64 ∧
+      RaOutsideImage b img.text.size ra := by
+    by_cases hlt : ra.toUInt64.toNat < 2 ^ 63
+    · refine ⟨Int64.ofNat (2 ^ 63), ?_, ?_, Or.inl ?_⟩
+      · change ((Int64.ofNat (2 ^ 63)).toBitVec.toNat) % 4 = 0
+        rw [Int64.toBitVec_ofNat', BitVec.toNat_ofNat]
+      · change ((Int64.ofNat (2 ^ 63)).toBitVec.toNat) + img.text.size < 2 ^ 64
+        rw [Int64.toBitVec_ofNat', BitVec.toNat_ofNat]; omega
+      · change ra.toUInt64.toNat < (Int64.ofNat (2 ^ 63)).toBitVec.toNat
+        rw [Int64.toBitVec_ofNat', BitVec.toNat_ofNat]; omega
+    · refine ⟨0, by decide, ?_, Or.inr ?_⟩
+      · change 0 + img.text.size < 2 ^ 64; omega
+      · change 0 + img.text.size < ra.toUInt64.toNat; omega
   obtain ⟨mf, mR, hu, hd, hmf, _⟩ := sep_iff.mp hconfR.mem_sep
   have hconf₀ : Arm64ConformingCall img baseAddr abi (sized32Inputs 0 0) inBufs₀ scrBufs s₀ ra
       maxNativeStack (Eq mR) :=
-    { hconfR with mem_sep := sep_iff.mpr ⟨mf, mR, hu, hd, hmf, rfl⟩ }
-  exact ⟨⟨{ baseAddr, off, inBufs₀, scrBufs, s₀, ra, mR, hsz, hfit,
+    { hconfR with
+      ra_outside := houtside
+      mem_sep := sep_iff.mpr ⟨mf, mR, hu, hd, hmf, rfl⟩ }
+  exact ⟨⟨{ baseAddr, off, inBufs₀, scrBufs, s₀, ra, mR, hsz, halign, hfit,
             hent := hoffEq, hoff := hoffLt, hconf₀ }⟩⟩
 
 /-- Every `Arm64ExecCT` execution projects to an official `CodeImage.Returns arm64ByteSem` witness
@@ -316,8 +334,8 @@ public theorem arm64_mul4x4_limbs_byteSem_ct_total :
     intro a b
     obtain ⟨_, m, hconf⟩ := arm64_swap_conforming ctx.inner (sized32Inputs_lengths a b)
     obtain ⟨tr, st', hsteps, outs, houts, hpost⟩ :=
-      byteStepsCT_exists_of_spec mul4x4_arm64_spec ctx.inner.hfit ctx.inner.hent ctx.inner.hoff
-        (curve25519Dom_sized32 64 a b (by decide)) hconf
+      byteStepsCT_exists_of_spec mul4x4_arm64_spec ctx.inner.halign ctx.inner.hfit
+        ctx.inner.hent ctx.inner.hoff (curve25519Dom_sized32 64 a b (by decide)) hconf
     exact ⟨tr, ⟨(st'.data.regs.getXReg .X0).toBitVec, outs⟩,
       ⟨sized32Inputs_lengths a b, m, st', hconf, hsteps, rfl, houts⟩, hpost⟩
   obtain ⟨L, obs₀, hex₀, _⟩ := hrun 0 0

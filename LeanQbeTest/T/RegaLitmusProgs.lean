@@ -4,6 +4,7 @@ public import LeanQbeTest.T.RegaLitmusTarget
 public import LeanQbe.T.Wf
 import LeanQbe.T.FlatLemmas
 public import LeanQbe.T.Spill
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Spill
 meta import LeanQbeTest.T.RegaLitmusTarget
@@ -397,27 +398,27 @@ theorem stage1b_sib_highlights :
       | .ld (.bits 64) _ (.bid _ _ 3 (-8#64)) => true | _ => false) = true := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> t_kernel_rfl
 
-#print axioms branches_lower
-#print axioms loop_lower
-#print axioms evenOdd_lower
-#print axioms nested_lower
-#print axioms pairLoop_lower
-#print axioms vecLoop_lower
-#print axioms inc_lower
-#print axioms carryCall_lower
-#print axioms bits8_lower
-#print axioms cmpJcc_lower
-#print axioms adcChain_lower
-#print axioms adcxAdox_lower
-#print axioms cfLoop_lower
-#print axioms cfLoop_wf
-#print axioms cfLoop_code
-#print axioms g12a_code_highlights
-#print axioms addrDisp_lower
-#print axioms addrCall_lower
-#print axioms stage1a_addr_highlights
-#print axioms addrSib_lower
-#print axioms stage1b_sib_highlights
+#assert_std3 branches_lower
+#assert_std3 loop_lower
+#assert_std3 evenOdd_lower
+#assert_std3 nested_lower
+#assert_std3 pairLoop_lower
+#assert_std3 vecLoop_lower
+#assert_std3 inc_lower
+#assert_std3 carryCall_lower
+#assert_std3 bits8_lower
+#assert_std3 cmpJcc_lower
+#assert_std3 adcChain_lower
+#assert_std3 adcxAdox_lower
+#assert_std3 cfLoop_lower
+#assert_std3 cfLoop_wf
+#assert_std3 cfLoop_code
+#assert_std3 g12a_code_highlights
+#assert_std3 addrDisp_lower
+#assert_std3 addrCall_lower
+#assert_std3 stage1a_addr_highlights
+#assert_std3 addrSib_lower
+#assert_std3 stage1b_sib_highlights
 
 end
 

@@ -5,9 +5,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Native.Portable
+public import LeanQbe.T.Exec.Abi
 public import LeanQbe.T.Examples.FiatCrypto.Barrett.RidiculousFish
 public import LeanQbe.T.Examples.FiatCrypto.ByInv.Divstep
-import LeanQbe.T.Examples.Native.Curve25519Limbs
+import LeanQbe.T.Examples.FiatCrypto.Kit.LimbNative
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.FlatLemmas
@@ -27,7 +28,7 @@ for dual-arch `byteSem` realization (verified per ISA in `FiatCryptoBarrettByInv
 2. `modU16Unit`: verified `QbeUnit` containing BoringSSL's `mod_u16` (uses `clz` + public-divisor
    `udiv`, functionally verified, separated from the strict syntactic DOIT unit).
 3. Five arch-free `NativeProc`s (`barrettReduce32Proc`, `barrettReduce64Proc`, `modU16Proc`,
-   `divstep64Proc`, `divstep4Proc`) with closed `QbeCallSpec` proofs and `#assert_std3` audits.
+   `divstep64Proc`, `divstep4Proc`) rebased onto `LeanQbe.T.Exec.Abi` & `FiatCrypto.Kit.LimbNative`.
 -/
 
 set_option autoImplicit false
@@ -35,7 +36,8 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.FiatCrypto.BarrettByInvCert
 
 open Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.Native LeanQbe.T.ProofUtil
+open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Exec LeanQbe.T.ProofUtil
+open LeanQbe.T.Examples.FiatCrypto.Kit
 open LeanQbe.T.Examples.FiatCrypto.Barrett
 open LeanQbe.T.Examples.FiatCrypto.ByInv
 
@@ -106,109 +108,20 @@ public theorem modU16Mod_ok : ModuleOk modU16Env modU16Mod :=
 @[expose] public def modU16Unit : QbeUnit :=
   ⟨modU16Mod, modU16Env, modU16Mod_ok⟩
 
-/-! ## 2. Little-Endian Byte/Limb Marshaling Helpers -/
-
-private theorem int_ofBytes_eq_littleEndian (bs : List UInt8) :
-    Int.ofBytes bs = (littleEndian bs : Int) := by
-  induction bs with
-  | nil => rfl
-  | cons b rest ih =>
-    simp only [Int.ofBytes_cons, littleEndian, ih]
-    omega
-
-private theorem toBytes_ofInt64_eq (x : Int) :
-    Int.toBytes 8 (BitVec.ofInt 64 x).toInt = Int.toBytes 8 x := by
-  rw [← Int.toBytes_emod 8, ← Int.toBytes_emod 8 x]
-  congr 1
-  simp only [Int.take, BitVec.toInt_eq_msb_cond]
-  have hpos : (0 : Int) < 2 ^ 64 := Int.pow_pos (by decide)
-  have hx : ((BitVec.ofInt 64 x).toNat : Int) = x % (2 ^ 64 : Int) := by
-    rw [BitVec.toNat_ofInt]
-    exact Int.toNat_of_nonneg (Int.emod_nonneg _ (Int.ne_of_gt hpos))
-  rw [hx]
-  cases (BitVec.ofInt 64 x).msb
-  · simp
-  · simp only [↓reduceIte]
-    rw [show (2 : Int) ^ 64 = ((2 ^ 64 : Nat) : Int) from rfl, Int.sub_emod_right, Int.emod_emod]
-
-private theorem bytes_to_words64 :
-    ∀ (m : Nat) (bs : List UInt8),
-      bs.length = 8 * m → ∃ xs : List (BitVec 64), xs.length = m ∧ bytes64 xs = bs
-  | 0, bs, hlen => by
-    have hnil : bs = [] := List.eq_nil_of_length_eq_zero (by omega)
-    subst hnil; exact ⟨[], rfl, rfl⟩
-  | m + 1, bs, hlen => by
-    have h8 : 8 ≤ bs.length := by omega
-    let bs1 := bs.take 8
-    let bs2 := bs.drop 8
-    have hlen1 : bs1.length = 8 := List.length_take_of_le h8
-    have hlen2 : bs2.length = 8 * m := by dsimp only [bs2]; rw [List.length_drop, hlen]; omega
-    obtain ⟨xs, hxs, hbx⟩ := bytes_to_words64 m bs2 hlen2
-    let w : BitVec 64 := BitVec.ofInt 64 (Int.ofBytes bs1)
-    refine ⟨w :: xs, by simp [hxs], ?_⟩
-    change Int.toBytes 8 w.toInt ++ bytes64 xs = bs
-    rw [hbx, show Int.toBytes 8 w.toInt = bs1 from by
-      dsimp only [w]
-      rw [toBytes_ofInt64_eq]
-      have htb := Int.toBytes_ofBytes_all bs1
-      rwa [hlen1] at htb]
-    exact List.take_append_drop 8 bs
-
-private theorem bytesOf_i64_eq_bytes64 (xs : List (BitVec 64)) :
-    bytesOf (t := i64) xs = bytes64 xs := by
-  induction xs with
-  | nil => rfl
-  | cons x rest ih =>
-    change Int.toBytes 8 ((toBits i64 x).setWidth 64).toInt ++ bytesOf (t := i64) rest =
-      Int.toBytes 8 x.toInt ++ bytes64 rest
-    rw [ih]; rfl
-
-private theorem array64_eq_bytes64_At (p : BitVec 64) (xs : List (BitVec 64))
-    (h : 8 * xs.length ≤ 2 ^ 64) :
-    array64 p xs = Eq ((bytes64 xs).At p) := by
-  funext m
-  apply propext
-  constructor
-  · intro hm
-    rw [array64_eq_array] at hm
-    exact ((array_eq_bytesOf (t := i64) p xs h hm).trans
-      (congrArg (·.At p) (bytesOf_i64_eq_bytes64 xs))).symm
-  · intro hm
-    rw [← hm]
-    exact array64_bytes p xs h
-
-private theorem eq_At_to_array64 {p : BitVec 64} {bs : List UInt8} (k : Nat)
-    (hk : 8 * k ≤ 2 ^ 64) (hlen : bs.length = 8 * k) :
-    ∃ xs : List (BitVec 64),
-      xs.length = k ∧ limbsVal xs = littleEndian bs ∧ Eq (bs.At p) = array64 p xs := by
-  obtain ⟨xs, hxs, hbx⟩ := bytes_to_words64 k bs hlen
-  refine ⟨xs, hxs, ?_, ?_⟩
-  · rw [← hbx, LeanQbe.T.Examples.Native.Curve25519Limbs.littleEndian_bytes64]
-  · rw [array64_eq_bytes64_At p xs (hxs ▸ hk), hbx]
-
-private theorem bytes64_rep2 : bytes64 [0#64, 0#64] = List.replicate 16 0 := by decide
-private theorem bytes64_rep8 : bytes64 (List.replicate 8 0#64) = List.replicate 64 0 := by decide
-
-private theorem arenaReadsOuts_single_at {m' : Mem 64} {p : BitVec 64} {b outBs : List UInt8}
-    {R : Mem 64 → Prop} (houtLen : outBs.length ≤ 2 ^ 64)
-    (hm' : (Eq (outBs.At p) ⋆ R) m') :
-    ArenaReadsOuts m' [(p, b)] #[(0, outBs.length)] #[outBs] :=
-  ArenaReadsOuts.singleton (by simpa [List.getD] using loadBytes_sep_At houtLen hm')
-
-/-! ## 3. Register-Only `NativeProc`s (`barrettReduce32`, `barrettReduce64`, `modU16`) -/
+/-! ## 2. Register-Only `NativeProc`s (`barrettReduce32`, `barrettReduce64`, `modU16`) -/
 
 @[expose] public section
 
 def barrett32Abi (n d : UInt64) : NativeAbi :=
-  NativeAbi.ofArgs #[.imm n, .imm d, .imm (UInt64.ofNat (barrettMagic 32 d.toNat)),
-    .imm (UInt64.ofNat (barrettShift d.toNat))]
+  NativeAbi.ofBufArgs #[.val n, .val d, .val (UInt64.ofNat (barrettMagic 32 d.toNat)),
+    .val (UInt64.ofNat (barrettShift d.toNat))]
 
 def barrett64Abi (n d : UInt64) : NativeAbi :=
-  NativeAbi.ofArgs #[.imm n, .imm d, .imm (UInt64.ofNat (barrettMagic 64 d.toNat)),
-    .imm (UInt64.ofNat (barrettShift d.toNat))]
+  NativeAbi.ofBufArgs #[.val n, .val d, .val (UInt64.ofNat (barrettMagic 64 d.toNat)),
+    .val (UInt64.ofNat (barrettShift d.toNat))]
 
 def modU16Abi (n d : UInt64) : NativeAbi :=
-  NativeAbi.ofArgs #[.imm n, .imm d]
+  NativeAbi.ofBufArgs #[.val n, .val d]
 
 def modPost (n d : UInt64) : NativePost :=
   fun _ obs => obs.rc = BitVec.ofNat 64 (n.toNat % d.toNat)
@@ -219,27 +132,21 @@ public theorem barrettReduce32_callSpec (n d : UInt64)
     (hn : n.toNat < 2 ^ 32) (hd : 1 < d.toNat) (hd32 : d.toNat < 2 ^ 32) :
     QbeCallSpec ctBarrettByInvUnit "barrett_reduce32" (barrett32Abi n d)
       (nativeArenaDom (barrett32Abi n d)) (modPost n d) := by
-  refine ⟨barrettReduce32Fn.body,
-    by simp [ctBarrettByInvUnit, ctBarrettByInvMod, barrettReduce32Fn, nativeSig, barrett32Abi,
-      NativeAbi.ofArgs],
-    rfl, fun _ h => h, ?_⟩
+  refine ⟨barrettReduce32Fn.body, List.mem_cons_self, rfl, fun _ h => h, ?_⟩
   intro ins _ inBufs scrBufs _ _ _ _ m _
   refine barrettReduce32_wp ctBarrettByInvEnv _ m _ _ ?_
   have hmlt : barrettMagic 32 d.toNat < 2 ^ 32 := barrettMagic_lt hd (by omega)
   have hshlt : barrettShift d.toNat < 64 := by
     unfold barrettShift; have := clog2_le hd (show d.toNat ≤ 2 ^ 32 by omega); omega
-  simp only [barrett32Abi, NativeAbi.ofArgs, nativeArgs, evalNativeArg, modPost]
-  refine ⟨by simpa using hn, by simpa using hd, by simpa using hd32,
-    ?_, ?_, ⟨#[], ArenaReadsOuts.empty, rfl⟩⟩
-  · simp [Nat.mod_eq_of_lt (by omega : barrettMagic 32 d.toNat < 2 ^ 64)]
-  · simp [Nat.mod_eq_of_lt (by omega : barrettShift d.toNat < 2 ^ 64)]
+  refine ⟨by simpa [evalNativeArg] using hn, by simpa [evalNativeArg] using hd,
+    by simpa [evalNativeArg] using hd32, ?_, ?_, ⟨#[], ArenaReadsOuts.empty, rfl⟩⟩
+  · simp [evalNativeArg, Nat.mod_eq_of_lt (by omega : barrettMagic 32 d.toNat < 2 ^ 64)]
+  · simp [evalNativeArg, Nat.mod_eq_of_lt (by omega : barrettShift d.toNat < 2 ^ 64)]
 
 public theorem barrettReduce64_callSpec (n d : UInt64) (hd : 1 < d.toNat) :
     QbeCallSpec ctBarrettByInvUnit "barrett_reduce64" (barrett64Abi n d)
       (nativeArenaDom (barrett64Abi n d)) (modPost n d) := by
-  refine ⟨barrettReduce64Fn.body,
-    by simp [ctBarrettByInvUnit, ctBarrettByInvMod, barrettReduce64Fn, nativeSig, barrett64Abi,
-      NativeAbi.ofArgs],
+  refine ⟨barrettReduce64Fn.body, List.mem_cons_of_mem _ List.mem_cons_self,
     rfl, fun _ h => h, ?_⟩
   intro ins _ inBufs scrBufs _ _ _ _ m _
   refine barrettReduce64_wp ctBarrettByInvEnv _ m _ _ ?_
@@ -249,23 +156,19 @@ public theorem barrettReduce64_callSpec (n d : UInt64) (hd : 1 < d.toNat) :
     have hc := clog2_le hd (Nat.le_of_lt d.toBitVec.isLt)
     have hp := clog2_pos hd
     omega
-  simp only [barrett64Abi, NativeAbi.ofArgs, nativeArgs, evalNativeArg, modPost]
-  refine ⟨by simpa using hd, ?_, ?_, ⟨#[], ArenaReadsOuts.empty, rfl⟩⟩
-  · simp [Nat.mod_eq_of_lt hmlt]
-  · simp [Nat.mod_eq_of_lt (by omega : barrettShift d.toNat < 2 ^ 64)]
+  refine ⟨by simpa [evalNativeArg] using hd, ?_, ?_, ⟨#[], ArenaReadsOuts.empty, rfl⟩⟩
+  · simp [evalNativeArg, Nat.mod_eq_of_lt hmlt]
+  · simp [evalNativeArg, Nat.mod_eq_of_lt (by omega : barrettShift d.toNat < 2 ^ 64)]
 
 public theorem modU16_callSpec (n d : UInt64)
     (hn : n.toNat < 2 ^ 32) (hd : 1 < d.toNat) (hd16 : d.toNat < 2 ^ 16) :
     QbeCallSpec modU16Unit "mod_u16" (modU16Abi n d)
       (nativeArenaDom (modU16Abi n d)) (modPost n d) := by
-  refine ⟨modU16Fn.body,
-    by simp [modU16Unit, modU16Mod, modU16Fn, nativeSig, modU16Abi, NativeAbi.ofArgs],
-    rfl, fun _ h => h, ?_⟩
+  refine ⟨modU16Fn.body, List.mem_cons_self, rfl, fun _ h => h, ?_⟩
   intro ins _ inBufs scrBufs _ _ _ _ m _
   refine modU16_wp modU16Env _ m _ _ ?_
-  simp only [modU16Abi, NativeAbi.ofArgs, nativeArgs, evalNativeArg, modPost]
-  exact ⟨by simpa using hn, by simpa using hd, by simpa using hd16,
-    ⟨#[], ArenaReadsOuts.empty, rfl⟩⟩
+  exact ⟨by simpa [evalNativeArg] using hn, by simpa [evalNativeArg] using hd,
+    by simpa [evalNativeArg] using hd16, ⟨#[], ArenaReadsOuts.empty, rfl⟩⟩
 
 @[expose] public def barrettReduce32Proc (n d : UInt64)
     (hn : n.toNat < 2 ^ 32) (hd : 1 < d.toNat) (hd32 : d.toNat < 2 ^ 32) : NativeProc :=
@@ -284,12 +187,12 @@ public theorem modU16_callSpec (n d : UInt64)
     dom := nativeArenaDom (modU16Abi n d), post := modPost n d,
     spec := modU16_callSpec n d hn hd hd16 }
 
-/-! ## 4. Scratch-Backed `NativeProc`s (`divstep64`, `divstep4`) -/
+/-! ## 3. Scratch-Backed `NativeProc`s (`divstep64`, `divstep4`) -/
 
 @[expose] public section
 
 def divstep64Abi (d f g : UInt64) : NativeAbi :=
-  NativeAbi.ofArgs #[.scratchPtr 0, .imm d, .imm f, .imm g] #[16] #[(0, 16)]
+  NativeAbi.ofBufArgs #[.scratchPtr 16 (some 16), .val d, .val f, .val g]
 
 def divstep64Post (d f g : UInt64) : NativePost :=
   fun _ obs =>
@@ -301,7 +204,7 @@ def divstep64Post (d f g : UInt64) : NativePost :=
       divstepSpec d.toBitVec.toInt f.toBitVec.toInt g.toBitVec.toInt
 
 def divstep4Abi (d : UInt64) : NativeAbi :=
-  NativeAbi.ofArgs #[.scratchPtr 0, .imm d, .ptr 0, .ptr 1] #[64] #[(0, 64)]
+  NativeAbi.ofBufArgs #[.scratchPtr 64 (some 64), .val d, .roPtr, .roPtr]
 
 /-- Decidable domain for `divstep4`: two 32-byte inputs `(f, g)` with `f` odd and
 `|f|, |g| < 2^254`. -/
@@ -333,32 +236,28 @@ private theorem scratch_one_sz {scrBufs : List (BitVec 64 × List UInt8)} {sz : 
   obtain ⟨hlen, hval⟩ := h
   rcases scrBufs with _ | ⟨⟨p, bs⟩, _ | ⟨_, _⟩⟩
   · simp at hlen
-  · have h0 := hval 0 (by simp)
-    simp only [List.getElem_cons_zero] at h0
-    exact ⟨p, by rw [h0]; rfl⟩
+  · have h0 : bs = List.replicate sz 0 := by simpa using hval 0 (by simp)
+    exact ⟨p, by rw [h0]⟩
   · simp at hlen
 
 private theorem littleEndian_bytes64_two (a b : BitVec 64) :
     littleEndian ((bytes64 [a, b]).take 8) = a.toNat ∧
     littleEndian ((bytes64 [a, b]).drop 8) = b.toNat := by
-  have hb : bytes64 [a, b] = bytes64 [a] ++ bytes64 [b] := by
-    simp [bytes64]
+  have hb : bytes64 [a, b] = bytes64 [a] ++ bytes64 [b] := by simp [bytes64]
   have hlen1 : (bytes64 [a]).length = 8 := by rw [bytes64_length]; rfl
-  rw [hb, List.take_left' hlen1, List.drop_left' hlen1,
-    LeanQbe.T.Examples.Native.Curve25519Limbs.littleEndian_bytes64,
-    LeanQbe.T.Examples.Native.Curve25519Limbs.littleEndian_bytes64]
+  rw [hb, List.take_left' hlen1, List.drop_left' hlen1, littleEndian_bytes64, littleEndian_bytes64]
   simp [limbsVal]
 
 private theorem bv64_toInt_eq_twosComp64 (x : BitVec 64) :
     twosComp 64 x.toNat = x.toInt := by
   unfold twosComp
-  rw [Nat.mod_eq_of_lt x.isLt, BitVec.toInt_eq_msb_cond]
-  have hmsb : x.msb = decide (2 ^ 63 ≤ x.toNat) := BitVec.msb_eq_toNat
-  rw [hmsb]
+  rw [Nat.mod_eq_of_lt x.isLt, BitVec.toInt_eq_msb_cond, BitVec.msb_eq_toNat]
   by_cases hlt : x.toNat < 2 ^ 63
   · simp [hlt, show ¬ (2 ^ 63 ≤ x.toNat) by omega]
   · simp [hlt, show 2 ^ 63 ≤ x.toNat by omega]
 
+private theorem bytes64_rep2 : bytes64 [0#64, 0#64] = List.replicate 16 0 := by decide
+private theorem bytes64_rep8 : bytes64 (List.replicate 8 0#64) = List.replicate 64 0 := by decide
 private theorem array_getD_singleton {α : Type} (x d : α) : #[x].getD 0 d = x := rfl
 
 public theorem divstep64_callSpec (d f g : UInt64)
@@ -372,65 +271,47 @@ public theorem divstep64_callSpec (d f g : UInt64)
     QbeCallSpec ctBarrettByInvUnit "divstep64" (divstep64Abi d f g)
       (nativeArenaDom (divstep64Abi d f g)) (divstep64Post d f g) := by
   refine ⟨divstep64Fn.body,
-    by simp [ctBarrettByInvUnit, ctBarrettByInvMod, divstep64Fn, nativeSig, divstep64Abi,
-      NativeAbi.ofArgs],
+    List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self),
     rfl, fun _ h => h, ?_⟩
   intro ins _ inBufs scrBufs _ hscr _ _ m hm
   obtain ⟨p, rfl⟩ := scratch_one_sz hscr
   have hAt : Eq ((List.replicate 16 0).At p) = array64 p [0#64, 0#64] := by
     rw [array64_eq_bytes64_At p [0#64, 0#64] (by decide), ← bytes64_rep2]
   have hm' : (array64 p [0#64, 0#64] ⋆ arenaMem inBufs) m := by
-    dsimp only [arenaMem] at hm
-    rw [sep_emp, hAt] at hm
-    rwa [sep_comm] at hm
+    dsimp only [arenaMem] at hm; rw [sep_emp, hAt, sep_comm] at hm; exact hm
+  have hargs64 : nativeArgs inBufs [(p, List.replicate 16 0)] (divstep64Abi d f g).args.toList =
+      (p, d.toBitVec, f.toBitVec, g.toBitVec, ()) := rfl
+  rw [hargs64]
   refine divstep64_wp ctBarrettByInvEnv _ m _ _
     ⟨0#64, 0#64, arenaMem inBufs, hf_odd, hd_lo, hd_hi, hf_lo, hf_hi, hg_lo, hg_hi, hm',
       fun d1 f1 g1 m' heq hmOut => ?_⟩
-  simp only [divstep64Abi, NativeAbi.ofArgs, evalNativeArg, List.getD,
-    List.getElem?_cons_zero, Option.getD_some] at hmOut heq ⊢
-  have hAtOut : array64 p [f1, g1] = Eq ((bytes64 [f1, g1]).At p) :=
-    array64_eq_bytes64_At p [f1, g1] (by simp)
-  rw [hAtOut] at hmOut
+  rw [array64_eq_bytes64_At p [f1, g1] (show 8 * 2 ≤ 2 ^ 64 by decide)] at hmOut
   have hlen : (bytes64 [f1, g1]).length = 16 := by rw [bytes64_length]; rfl
   have hro : ArenaReadsOuts m' [(p, List.replicate 16 0)] #[(0, 16)] #[bytes64 [f1, g1]] := by
-    have hr := arenaReadsOuts_single_at (b := List.replicate 16 0) (by rw [hlen]; decide) hmOut
+    have hr := Exec.arenaReadsOuts_at (bs := List.replicate 16 0) (by rw [hlen]; decide) hmOut
     rwa [hlen] at hr
-  refine ⟨#[bytes64 [f1, g1]], by simpa [divstep64Abi, NativeAbi.ofArgs] using hro, rfl, hlen, ?_⟩
+  refine ⟨#[bytes64 [f1, g1]], hro, rfl, hlen, ?_⟩
   have ⟨ht, hd'⟩ := littleEndian_bytes64_two f1 g1
   change (d1.toInt, twosComp 64 (littleEndian ((#[bytes64 [f1, g1]].getD 0 []).take 8)),
       twosComp 64 (littleEndian ((#[bytes64 [f1, g1]].getD 0 []).drop 8))) = _
   rw [array_getD_singleton, ht, hd', bv64_toInt_eq_twosComp64, bv64_toInt_eq_twosComp64]
   exact heq
 
-private theorem bytes64_append (xs ys : List (BitVec 64)) :
-    bytes64 (xs ++ ys) = bytes64 xs ++ bytes64 ys := by
-  induction xs with
-  | nil => rfl
-  | cons x rest ih =>
-    change Int.toBytes 8 x.toInt ++ bytes64 (rest ++ ys) =
-      (Int.toBytes 8 x.toInt ++ bytes64 rest) ++ bytes64 ys
-    rw [ih, List.append_assoc]
-
 public theorem divstep4_callSpec (d : UInt64)
     (hd_lo : -(2 ^ 63 : Int) + 1 < d.toBitVec.toInt)
     (hd_hi : d.toBitVec.toInt < (2 ^ 63 : Int) - 1) :
     QbeCallSpec ctBarrettByInvUnit "divstep4" (divstep4Abi d) (divstep4Dom d) (divstep4Post d) := by
   refine ⟨divstep4Fn.body,
-    by simp [ctBarrettByInvUnit, ctBarrettByInvMod, divstep4Fn, nativeSig, divstep4Abi,
-      NativeAbi.ofArgs],
+    List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)),
     rfl, fun ins hdom => (Bool.and_eq_true _ _ |>.mp hdom).1, ?_⟩
   intro ins hdom inBufs scrBufs hin hscr _ _ m hm
-  have hdomP := of_decide_eq_true (Bool.and_eq_true _ _ |>.mp hdom).2
-  obtain ⟨hsz, hlen0, hlen1, hf_odd, hf_lo, hf_hi, hg_lo, hg_hi⟩ := hdomP
+  obtain ⟨hsz, hlen0, hlen1, hf_odd, hf_lo, hf_hi, hg_lo, hg_hi⟩ :=
+    of_decide_eq_true (Bool.and_eq_true _ _ |>.mp hdom).2
   obtain ⟨p, rfl⟩ := scratch_one_sz hscr
   obtain ⟨hinLen, hinEq⟩ := hin
   rcases inBufs with _ | ⟨⟨p0, b0⟩, _ | ⟨⟨p1, b1⟩, _ | _⟩⟩ <;> try (simp at hinLen; omega)
-  have hb0 : b0 = ins.getD 0 [] := by
-    have h0 := hinEq 0 (by omega)
-    simpa [Array.getD, hsz] using h0
-  have hb1 : b1 = ins.getD 1 [] := by
-    have h1 := hinEq 1 (by omega)
-    simpa [Array.getD, hsz] using h1
+  have hb0 : b0 = ins.getD 0 [] := by simpa [Array.getD, hsz] using hinEq 0 (by omega)
+  have hb1 : b1 = ins.getD 1 [] := by simpa [Array.getD, hsz] using hinEq 1 (by omega)
   rw [← hb0] at hlen0 hf_odd hf_lo hf_hi
   rw [← hb1] at hlen1 hg_lo hg_hi
   obtain ⟨fs, hfs, hvalF, hAtF⟩ := eq_At_to_array64 (p := p0) 4 (by decide) hlen0
@@ -439,40 +320,32 @@ public theorem divstep4_callSpec (d : UInt64)
   have hAtOut : Eq ((List.replicate 64 0).At p) = array64 p out0 := by
     rw [array64_eq_bytes64_At p out0 (by simp [out0]), ← bytes64_rep8]
   have hm' : (array64 p out0 ⋆ array64 p0 fs ⋆ array64 p1 gs ⋆ emp) m := by
-    dsimp only [arenaMem] at hm
-    rw [hAtF, hAtG, hAtOut] at hm
-    exact sep_ac hm
+    dsimp only [arenaMem] at hm; rw [hAtF, hAtG, hAtOut] at hm; exact sep_ac hm
   have hFev : evalTwosComp4 fs = twosComp 256 (littleEndian b0) := by
     unfold evalTwosComp4; rw [hvalF]
   have hGev : evalTwosComp4 gs = twosComp 256 (littleEndian b1) := by
     unfold evalTwosComp4; rw [hvalG]
+  have hargs4 : nativeArgs [(p0, b0), (p1, b1)] [(p, List.replicate 64 0)]
+      (divstep4Abi d).args.toList = (p, d.toBitVec, p0, p1, ()) := rfl
+  rw [hargs4]
   refine divstep4_wp ctBarrettByInvEnv _ m _ _
     ⟨fs, gs, out0, emp, hfs, hgs, List.length_replicate,
       hFev ▸ hf_odd, hd_lo, hd_hi, hFev ▸ hf_lo, hFev ▸ hf_hi, hGev ▸ hg_lo, hGev ▸ hg_hi, hm',
       fun d1 fs1 gs1 m' hfs1 hgs1 heq hmOut => ?_⟩
-  simp only [divstep4Abi, NativeAbi.ofArgs, evalNativeArg, List.getD,
-    List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some] at hmOut heq ⊢
-  have hAtRes : array64 p (fs1 ++ gs1) = Eq ((bytes64 (fs1 ++ gs1)).At p) :=
-    array64_eq_bytes64_At p (fs1 ++ gs1) (by rw [List.length_append, hfs1, hgs1]; decide)
-  rw [hAtRes] at hmOut
+  rw [array64_eq_bytes64_At p (fs1 ++ gs1) (by rw [List.length_append, hfs1, hgs1]; decide)]
+    at hmOut
   have hlenOut : (bytes64 (fs1 ++ gs1)).length = 64 := by
     rw [bytes64_length, List.length_append, hfs1, hgs1]
   have hro : ArenaReadsOuts m' [(p, List.replicate 64 0)] #[(0, 64)] #[bytes64 (fs1 ++ gs1)] := by
-    have hr := arenaReadsOuts_single_at (b := List.replicate 64 0) (by rw [hlenOut]; decide)
+    have hr := Exec.arenaReadsOuts_at (bs := List.replicate 64 0) (by rw [hlenOut]; decide)
       (sep_ac hmOut : (Eq ((bytes64 (fs1 ++ gs1)).At p) ⋆ (array64 p0 fs ⋆ array64 p1 gs ⋆ emp)) m')
     rwa [hlenOut] at hr
-  refine ⟨#[bytes64 (fs1 ++ gs1)], by simpa [divstep4Abi, NativeAbi.ofArgs] using hro,
-    rfl, hlenOut, ?_⟩
+  refine ⟨#[bytes64 (fs1 ++ gs1)], hro, rfl, hlenOut, ?_⟩
   have hlenF1 : (bytes64 fs1).length = 32 := by rw [bytes64_length, hfs1]
-  have htake : (bytes64 (fs1 ++ gs1)).take 32 = bytes64 fs1 := by
-    rw [bytes64_append, List.take_left' hlenF1]
-  have hdrop : (bytes64 (fs1 ++ gs1)).drop 32 = bytes64 gs1 := by
-    rw [bytes64_append, List.drop_left' hlenF1]
   change (d1.toInt, twosComp 256 (littleEndian ((#[bytes64 (fs1 ++ gs1)].getD 0 []).take 32)),
       twosComp 256 (littleEndian ((#[bytes64 (fs1 ++ gs1)].getD 0 []).drop 32))) = _
-  rw [array_getD_singleton, htake, hdrop,
-    LeanQbe.T.Examples.Native.Curve25519Limbs.littleEndian_bytes64,
-    LeanQbe.T.Examples.Native.Curve25519Limbs.littleEndian_bytes64]
+  rw [array_getD_singleton, bytes64_append, List.take_left' hlenF1, List.drop_left' hlenF1,
+    littleEndian_bytes64, littleEndian_bytes64]
   simpa only [evalTwosComp4, ← hb0, ← hb1, ← hFev, ← hGev] using heq
 
 @[expose] public def divstep64Proc (d f g : UInt64)
@@ -494,7 +367,7 @@ public theorem divstep4_callSpec (d : UInt64)
     dom := divstep4Dom d, post := divstep4Post d,
     spec := divstep4_callSpec d hd_lo hd_hi }
 
-/-! ## 5. Strict `<= std3` Axiom Assertions -/
+/-! ## 4. Strict `<= std3` Axiom Assertions -/
 
 #assert_std3 division_algorithm
 #assert_std3 barrettReducePure_eq

@@ -8,13 +8,13 @@ import LeanQbe.T.Driver
 import LeanQbe.T.PrintC
 import LeanQbe.T.Examples.Crypto.Blake3.Cert
 import LeanQbe.T.Native.ExecConfig
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.MainCertSegElab
 import LeanQbe.T.MainCertInline
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Amd64.PrintATTAlign
 meta import LeanQbe.T.Driver
@@ -24,6 +24,8 @@ meta import LeanQbe.T.Native.ExecConfig
 meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.MainCertInline
 meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbeTest.T.Common.StrUtil
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Closed x86-64 `byteSem` Realization, Test Vectors, UBSan, & Cycles/Block Benchmark (`Blake3Test`)
@@ -233,11 +235,8 @@ theorem blake3_x64_rorx_224 : countX64Rorx blake3X64Cert.code = 224 := by
 #assert_std3 blake3_x64_ctStraight
 #assert_std3 blake3_x64_rorx_224
 
-run_meta do
-  for thm in [``blake3Verified6, ``blake3_fastinterp_eq_spec] do
-    for ax in ← Lean.collectAxioms thm do
-      unless allowedStd3Axioms.contains ax do
-        throwError "{thm}: unexpected axiom outside std3: {ax}"
+run_meta LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
+  [``blake3Verified6, ``blake3_fastinterp_eq_spec]
 
 /-! ## 4. Official BLAKE3 Vectors via `FastInterp`, `PrintC` UBSan, & Native x86-64 Benchmark -/
 
@@ -491,12 +490,7 @@ private meta def ubsanAndBenchDriverC : String :=
   "  return 0;\n" ++
   "}\n"
 
-private meta def runCmdChecked (cmd : String) (args : Array String) : IO String := do
-  let res ← IO.Process.output { cmd := cmd, args := args }
-  if res.exitCode != 0 then
-    let msg := s!"{cmd} {args.toList} failed ({res.exitCode}):\n{res.stderr}\n{res.stdout}"
-    throw <| IO.userError msg
-  pure res.stdout
+open LeanQbeTest.T.Common.StrUtil (runCmdIO)
 
 private meta def clangIncludeArgs : IO (Array String) := do
   for cand in ["/usr/lib/gcc/x86_64-linux-gnu/15/include",
@@ -582,35 +576,35 @@ private meta def clangIncludeArgs : IO (Array String) := do
     IO.FS.writeFile imgAsmFile imgAsm
 
     -- 2a. Clang C99 UBSan (`-fsanitize=undefined -fsanitize-trap=all`)
-    let _ ← runCmdChecked "clang" (incArgs ++ #[
+    let _ ← runCmdIO "clang" (incArgs ++ #[
       "-std=c99", "-O2", "-fwrapv", "-fno-strict-aliasing",
       "-fsanitize=undefined", "-fsanitize-trap=all",
       "-Wall", "-Wextra", "-Werror", "-Wno-unused-variable", "-Wno-unused-but-set-variable",
       "-I", "LeanQbe/T/Runtime",
       c0File.toString, drvFile.toString, "-o", ubsanClangExe.toString])
-    let ubsanOut ← runCmdChecked ubsanClangExe.toString #[]
+    let ubsanOut ← runCmdIO ubsanClangExe.toString #[]
 
     -- 2b. GCC C99 runtime UBSan (`-fsanitize=undefined -fno-sanitize-recover=all`) if available:
     if ← System.FilePath.pathExists "/usr/bin/gcc" then
-      let _ ← runCmdChecked "/usr/bin/gcc" #[
+      let _ ← runCmdIO "/usr/bin/gcc" #[
         "-std=c99", "-O2", "-fwrapv", "-fno-strict-aliasing",
         "-fsanitize=undefined", "-fno-sanitize-recover=all",
         "-Wall", "-Wextra", "-Werror", "-Wno-unused-variable", "-Wno-unused-but-set-variable",
         "-I", "LeanQbe/T/Runtime",
         c0File.toString, drvFile.toString, "-o", ubsanGccExe.toString]
-      let ubsanGccOut ← runCmdChecked ubsanGccExe.toString #[]
+      let ubsanGccOut ← runCmdIO ubsanGccExe.toString #[]
       if ubsanGccOut != ubsanOut then
         throw <| IO.userError "GCC UBSan output differed from Clang UBSan output"
 
     -- 3. Native `blake3X64Img.text` (`byteSem`-verified machine bytes) + `clang -O3` benchmark
-    let _ ← runCmdChecked "clang" (incArgs ++ #[
+    let _ ← runCmdIO "clang" (incArgs ++ #[
       "-std=c99", "-O3", "-fwrapv", "-fno-strict-aliasing", "-DWITH_NATIVE",
       "-I", "LeanQbe/T/Runtime",
       imgAsmFile.toString, c0File.toString, drvFile.toString, "-o", benchExe.toString])
     let benchOut ← if ← System.FilePath.pathExists "/usr/bin/taskset" then
-      runCmdChecked "/usr/bin/taskset" #["-c", "0", benchExe.toString]
+      runCmdIO "/usr/bin/taskset" #["-c", "0", benchExe.toString]
     else
-      runCmdChecked benchExe.toString #[]
+      runCmdIO benchExe.toString #[]
 
     let lines := benchOut.splitOn "\n"
     let findVal (pfx : String) : IO String := do

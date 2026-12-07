@@ -3,6 +3,9 @@ module
 import LeanQbe.T.LeanLCNF.Sem.LowerSound4
 import LeanQbe.T.LeanLCNF.LcnfC0Demo
 import LeanQbe.T.LeanLCNF.LcnfC0LoopDemo
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
+meta import LeanQbe.T.CopyWiden
 
 /-!
 # End-to-End Lowering Soundness Smoke Tests (`LcnfLowerSoundTest`)
@@ -225,16 +228,16 @@ theorem smokeMod_semScc :
   (lowerModule_semScc smokeMod_fo smokeMod_lower smokeMod_cyc
     smokeDeltaIdx_retTyped smokeMod_hOkIdx).1 1
 
-#print axioms LeanQbe.T.LeanLCNF.Sem.lowerCode_sound
-#print axioms LeanQbe.T.LeanLCNF.Sem.lowerDecl_sound
-#print axioms LeanQbe.T.LeanLCNF.Sem.lowerDecl_sound_loop
-#print axioms LeanQbe.T.LeanLCNF.Sem.lowerModule_moduleOk
-#print axioms LeanQbe.T.LeanLCNF.Sem.lowerModule_moduleOk_idx
-#print axioms LeanQbe.T.LeanLCNF.Sem.lowerModule_moduleSccOk
-#print axioms LeanQbe.T.LeanLCNF.Sem.lowerModule_semScc
-#print axioms smokeMod_moduleOk
-#print axioms smokeMod_moduleOk_idx
-#print axioms smokeMod_moduleSccOk
-#print axioms smokeMod_semScc
+#assert_std3 LeanQbe.T.LeanLCNF.Sem.lowerCode_sound
+#assert_std3 LeanQbe.T.LeanLCNF.Sem.lowerDecl_sound
+#assert_std3 LeanQbe.T.LeanLCNF.Sem.lowerDecl_sound_loop
+#assert_std3 LeanQbe.T.LeanLCNF.Sem.lowerModule_moduleOk
+#assert_std3 LeanQbe.T.LeanLCNF.Sem.lowerModule_moduleOk_idx
+#assert_std3 LeanQbe.T.LeanLCNF.Sem.lowerModule_moduleSccOk
+#assert_std3 LeanQbe.T.LeanLCNF.Sem.lowerModule_semScc
+#assert_std3 smokeMod_moduleOk
+#assert_std3 smokeMod_moduleOk_idx
+#assert_std3 smokeMod_moduleSccOk
+#assert_std3 smokeMod_semScc
 
 end LeanQbeTest.T.LcnfLowerSoundTest

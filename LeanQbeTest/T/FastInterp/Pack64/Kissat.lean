@@ -22,6 +22,7 @@ meta import LeanQbe.T.Examples.FastInterp.Kit
 meta import LeanQbe.T.Examples.FastInterp.KitLemmas
 meta import LeanQbe.T.Examples.Kissat.Proofs.Full
 meta import LeanQbe.T.Examples.LratBytes.Ref.Format
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # FastInterp Pack64 `419`-Fn Kissat Parity & Opaque Theorem (`Pack64.Kissat`)
@@ -159,5 +160,8 @@ private theorem ks_pack64_sound {prog : Prog}
           rcSatPack == 10 && rcSatPack == rcSatSafe
       else false
     else false
+
+
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [``ks_pack64_sound]
 
 end LeanQbeTest.T.FastInterp.Pack64.Kissat

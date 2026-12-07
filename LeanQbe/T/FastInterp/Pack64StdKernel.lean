@@ -14,19 +14,27 @@ public import LeanQbe.T.FastInterp.Leb128Kernel
 public import LeanQbe.T.FastInterp.MemBitKernel
 public import LeanQbe.T.FastInterp.NatGcdKernel
 public import LeanQbe.T.FastInterp.Pack64NatGcd
+public import LeanQbe.T.FastInterp.IndirectScanKernel
+public import LeanQbe.T.FastInterp.SortShiftKernel
+public import LeanQbe.T.FastInterp.Pack64Float64
 
 /-!
 # Unified Pure-Bytecode Stdlib Kernel Side-Table, Validator & Codec (`Pack64StdKernel`)
 
-M1-clean (0 proof imports, 0 `unsafe`, 0 `@[extern]`) unified dispatch side-table routing all 6
-verified pure-Lean stdlib kernels through ONE secondary opcode (`stdKernelOpcode := 130`) so
-`Pack64VMStep`'s primary dispatch table stays `<= 42` arms:
+M1-clean (0 proof imports, 0 `unsafe`, 0 `@[extern]`) unified dispatch side-table routing all 9
+verified pure-Lean stdlib kernels (`subop = 0..8`) through ONE secondary opcode
+(`stdKernelOpcode := 130`) so `Pack64VMStep`'s primary dispatch table stays `<= 42` arms:
 * `subop = 0`: `MemKernel` (`memzero`/`memset`/`memcpy` 1/4/8-byte counted loops)
 * `subop = 1`: `LimbAddKernel` (`mpn_add_n` conditional/unconditional carry-chain loops)
-* `subop = 2`: `ScanKernel` (`scanU64AndNz`, `scanU8SkipWs`, `scanU8ParseDec`)
+* `subop = 2`: `ScanKernel` (`scanU64AndNz`, `scanU8SkipWs`, `scanU8ParseDec`, `scanU8WsRot`,
+  `scanU32OrEq`, `scanU32ShlEq`)
 * `subop = 3`: `Leb128Kernel` (ULEB128 / SLEB128 varint decoder loops)
 * `subop = 4`: `MemBitKernel` (`InvExpr`/`cmpI` word-copy, word-wise bitwise update & scan loops)
 * `subop = 5`: `NatGcdKernel` (relocation-invariant 7-fn Lehmer `bn_nat_gcd` closure)
+* `subop = 6`: `IndirectScanKernel` (`u32U8`, `i32AbsScan`, `i32AbsClear`, `u32U32Count`,
+  `link32U8`)
+* `subop = 7`: `SortShiftKernel` (insertion-sort shift loop)
+* `subop = 8`: `Pack64Float64` (`f64u_add` / `f64u_mul` IEEE-754 canonical software float64)
 
 Also provides the flat little-endian binary codec (`encodeStdKernelEntry` / `decodeStdKernelEntry`
 / `packStdKernelFlat`) shared between `.p64` serialization and the V6 cold kernel decoder.
@@ -40,7 +48,7 @@ namespace LeanQbe.T.FastInterp
 
 @[expose] public section
 
-/-- Unified secondary opcode routing all 6 verified stdlib kernels (`130`). -/
+/-- Unified secondary opcode routing all 9 verified stdlib kernels (`130`, `subop = 0..8`). -/
 abbrev stdKernelOpcode : UInt8 := 130
 
 abbrev stdSubMem : UInt8 := 0
@@ -49,8 +57,11 @@ abbrev stdSubScan : UInt8 := 2
 abbrev stdSubLeb128 : UInt8 := 3
 abbrev stdSubMemBit : UInt8 := 4
 abbrev stdSubNatGcd : UInt8 := 5
+abbrev stdSubIndirectScan : UInt8 := 6
+abbrev stdSubSortShift : UInt8 := 7
+abbrev stdSubFloat64 : UInt8 := 8
 
-/-- Tagged descriptor covering all 6 verified pure-Lean stdlib kernels. -/
+/-- Tagged descriptor covering all verified pure-Lean stdlib kernels (`subop = 0..8`). -/
 inductive StdKernelDesc where
   | mem (d : MemKernelDesc)
   | limbAdd (d : LimbAddDesc)
@@ -58,6 +69,9 @@ inductive StdKernelDesc where
   | leb128 (d : Leb128KernelDesc)
   | memBit (d : MemBitKernelDesc)
   | natGcd
+  | indirectScan (d : IndirectScanDesc)
+  | sortShift (d : SortShiftDesc)
+  | float64 (op : Float64Op)
   deriving DecidableEq, Repr, BEq
 
 instance : Inhabited StdKernelDesc := ⟨.natGcd⟩
@@ -68,7 +82,7 @@ structure StdKernelEntry where
   desc : StdKernelDesc
   deriving DecidableEq, Repr, BEq, Inhabited
 
-/-- Sub-opcode byte (`0..5`) packed into `b1` of an opcode `130` word. -/
+/-- Sub-opcode byte (`0..8`) packed into `b1` of an opcode `130` word. -/
 @[inline] def StdKernelDesc.subop : StdKernelDesc → UInt8
   | .mem _ => stdSubMem
   | .limbAdd _ => stdSubLimbAdd
@@ -76,6 +90,9 @@ structure StdKernelEntry where
   | .leb128 _ => stdSubLeb128
   | .memBit _ => stdSubMemBit
   | .natGcd => stdSubNatGcd
+  | .indirectScan _ => stdSubIndirectScan
+  | .sortShift _ => stdSubSortShift
+  | .float64 _ => stdSubFloat64
 
 /-- Function-relative header offset of a `StdKernelDesc`. -/
 @[inline] def StdKernelDesc.headerOff : StdKernelDesc → Nat
@@ -85,6 +102,9 @@ structure StdKernelEntry where
   | .leb128 d => d.headerOff
   | .memBit d => d.headerOff
   | .natGcd => 0
+  | .indirectScan d => d.headerOff
+  | .sortShift d => d.headerOff
+  | .float64 _ => 0
 
 /-- Function-relative exit offsets reachable from a `StdKernelDesc` (empty for whole-fn return). -/
 @[inline] def StdKernelDesc.exitOffs : StdKernelDesc → List Nat
@@ -93,12 +113,18 @@ structure StdKernelEntry where
   | .scan (.u64AndNz d) => [d.foundOff, d.exitOff]
   | .scan (.u8Ws d) => [d.eofOff, d.nonWsOff]
   | .scan (.u8Dec d) => [d.nonDigOff, d.ovfOff, d.eofOff]
+  | .scan (.u8WsRot d) => [d.eofOff, d.nonWsOff]
+  | .scan (.u32OrEq d) => [d.exitOff]
+  | .scan (.u32ShlEq d) => [d.foundOff, d.exitOff]
   | .leb128 d => [d.doneOff, d.failOff]
   | .memBit d =>
     match d.op with
     | .bitScan _ _ _ fOff => [d.exitOff, fOff]
     | _ => [d.exitOff]
   | .natGcd => []
+  | .indirectScan d => d.exitOffs
+  | .sortShift d => [d.exitOff]
+  | .float64 _ => []
 
 /-! ## 2. Liveness & Bounds Predicates for `LimbAddKernel` and `ScanKernel` -/
 
@@ -136,7 +162,7 @@ def scanSlotsInBounds (ns : Nat) : ScanKernelDesc → Bool
     decide (d.sIdx.toNat < ns) && decide (d.sLim.toNat < ns) &&
     decide (d.sBase.toNat < ns) && decide (d.sMask.toNat < ns) &&
     decide (d.sVal.toNat < ns)
-  | .u8Ws d =>
+  | .u8Ws d | .u8WsRot d =>
     decide (d.sP.toNat < ns) && decide (d.sEnd.toNat < ns) &&
     (match d.sC? with | none => true | some s => decide (s.toNat < ns)) &&
     (match d.sP1? with | none => true | some s => decide (s.toNat < ns))
@@ -144,17 +170,31 @@ def scanSlotsInBounds (ns : Nat) : ScanKernelDesc → Bool
     decide (d.sP.toNat < ns) && decide (d.sEnd.toNat < ns) &&
     decide (d.sVal.toNat < ns) && decide (d.sC.toNat < ns) &&
     decide (d.sD.toNat < ns)
+  | .u32OrEq d =>
+    decide (d.sIdx.toNat < ns) && decide (d.sLim.toNat < ns) &&
+    decide (d.sBase.toNat < ns) && decide (d.sTarget.toNat < ns) &&
+    decide (d.sAcc.toNat < ns)
+  | .u32ShlEq d =>
+    decide (d.sIdx.toNat < ns) && decide (d.sLim.toNat < ns) &&
+    decide (d.sBase.toNat < ns) && decide (d.sTarget.toNat < ns)
 
 /-- Check all input slots read at loop entry by `ScanKernelDesc` are live at `headerOff`. -/
 def scanSlotsLive (row : Array Bool) : ScanKernelDesc → Bool
   | .u64AndNz d =>
     row.getD d.sIdx.toNat false && row.getD d.sLim.toNat false &&
     row.getD d.sBase.toNat false && row.getD d.sMask.toNat false
-  | .u8Ws d =>
+  | .u8Ws d | .u8WsRot d =>
     row.getD d.sP.toNat false && row.getD d.sEnd.toNat false
   | .u8Dec d =>
     row.getD d.sP.toNat false && row.getD d.sEnd.toNat false &&
     row.getD d.sVal.toNat false
+  | .u32OrEq d =>
+    row.getD d.sIdx.toNat false && row.getD d.sLim.toNat false &&
+    row.getD d.sBase.toNat false && row.getD d.sTarget.toNat false &&
+    row.getD d.sAcc.toNat false
+  | .u32ShlEq d =>
+    row.getD d.sIdx.toNat false && row.getD d.sLim.toNat false &&
+    row.getD d.sBase.toNat false && row.getD d.sTarget.toNat false
 
 def optSlotEq (s? : Option Slot) (u : Nat) : Bool :=
   match s? with
@@ -192,6 +232,7 @@ def scanExitLiveSubHdr (ns : Nat) (liveIn : Array (Array Bool)) : ScanKernelDesc
       else allBelow ns fun u =>
         !rEo.getD u false || u == d.sP.toNat || u == d.sVal.toNat || hdr.getD u false
     okWr rNd && okWr rOv && okEo
+  | .u8WsRot _ | .u32OrEq _ | .u32ShlEq _ => true
 
 /-! ## 3. Per-Word Translation Validator (`checkStdKernelWord`) -/
 
@@ -211,6 +252,10 @@ def checkStdKernelWord (P : Prog) (dirtyOk : Bool) (fnIdx : Nat) (fn : FnInfo) (
     P.wf && progClosed P &&
     decide (pc = fn.entry.toNat) &&
     checkBnNatGcdCanon P fnIdx
+  | .float64 op =>
+    P.wf && progClosed P &&
+    decide (pc = fn.entry.toNat) &&
+    checkFloat64Canon P fnIdx op
   | _ =>
     dirtyOk && P.wf && progClosed P &&
     decide (pc = fn.entry.toNat + desc.headerOff) &&
@@ -236,12 +281,16 @@ def checkStdKernelWord (P : Prog) (dirtyOk : Bool) (fnIdx : Nat) (fn : FnInfo) (
       decide (checkLeb128KernelAt P.fns fn slice liveIn d.headerOff = some d)
     | .memBit d =>
       decide (checkMemBitKernelAt P.fns fn slice liveIn d.headerOff = some d)
-    | .natGcd => false
+    | .indirectScan d =>
+      decide (checkIndirectScanAt fn slice liveIn d.headerOff = some d)
+    | .sortShift d =>
+      decide (checkSortShiftAt fn slice liveIn d.headerOff = some d)
+    | .natGcd | .float64 _ => false
 
 /-! ## 4. Single-Pass Untrusted Program Recognizer (`recognizeProgStdKernels`) -/
 
-/-- Recognize all 6 stdlib kernel families in one shared per-function `liveIn` pass, skipping
-any PC already claimed in `skipPcs` (e.g. `LimbKernel` `128` or `NatDivKernel` `129`). -/
+/-- Recognize all stdlib kernel families (`subop = 0..8`) in one shared per-function `liveIn`
+pass, skipping any PC already claimed in `skipPcs`. -/
 def recognizeProgStdKernels (P : Prog) (dirtyOk : Bool) (skipPcs : Array Bool) :
     Array (Nat × StdKernelEntry) := Id.run do
   if !(P.wf && progClosed P) then return #[]
@@ -250,17 +299,25 @@ def recognizeProgStdKernels (P : Prog) (dirtyOk : Bool) (skipPcs : Array Bool) :
     if fnIdx < 65536 then
       let fn := P.fns[fnIdx]!
       let ent := fn.entry.toNat
-      if ent < P.code.size && !skipPcs.getD ent false && checkBnNatGcdCanon P fnIdx then
-        if out.size < 65535 then
+      let isNatGcd := checkBnNatGcdCanon P fnIdx
+      let f64Op? := if isNatGcd then none else recognizeFloat64Fn P fnIdx
+      if ent < P.code.size && !skipPcs.getD ent false && out.size < 65535 then
+        if isNatGcd then
           out := out.push (ent, ⟨UInt32.ofNat fnIdx, .natGcd⟩)
+        else
+          match f64Op? with
+          | some op => out := out.push (ent, ⟨UInt32.ofNat fnIdx, .float64 op⟩)
+          | none => pure ()
       if dirtyOk then
         let slice := extractSlice P.code fn
         let hasLeb := slice.any isLeb128TriggerInstr
         let hasAdd := slice.any isAddc64Instr
         let hasScan := slice.any isScanSeedInstr
+        let hasSort := slice.any isSortShiftSeedInstr
+        let hasInd := slice.any isIndirectScanSeedInstr
         let hasMem := slice.any isMemStoreInstr
         let hasBit := slice.any isMemBitTriggerInstr
-        if hasLeb || hasAdd || hasScan || hasMem || hasBit then
+        if hasLeb || hasAdd || hasScan || hasSort || hasInd || hasMem || hasBit then
           let liveIn := (computeLiveHintsBits P.fns fn slice).map (bitsToRow fn.numSlots.toNat)
           for st in [:slice.size] do
             let pc := ent + st
@@ -293,6 +350,24 @@ def recognizeProgStdKernels (P : Prog) (dirtyOk : Bool) (skipPcs : Array Bool) :
                 match cand? with
                 | some _ => cand?
                 | none =>
+                  if hasSort then
+                    match checkSortShiftAt fn slice liveIn st with
+                    | some d => some (.sortShift d)
+                    | none => none
+                  else none
+              let cand? : Option StdKernelDesc :=
+                match cand? with
+                | some _ => cand?
+                | none =>
+                  if hasInd then
+                    match checkIndirectScanAt fn slice liveIn st with
+                    | some d => some (.indirectScan d)
+                    | none => none
+                  else none
+              let cand? : Option StdKernelDesc :=
+                match cand? with
+                | some _ => cand?
+                | none =>
                   if hasMem then
                     match checkMemKernelAt P.fns fn slice liveIn st with
                     | some d => some (.mem d)
@@ -309,7 +384,7 @@ def recognizeProgStdKernels (P : Prog) (dirtyOk : Bool) (skipPcs : Array Bool) :
                   else none
               match cand? with
               | some desc =>
-                if !(st == 0 && checkBnNatGcdCanon P fnIdx) &&
+                if !(st == 0 && (isNatGcd || f64Op?.isSome)) &&
                     checkStdKernelWord P dirtyOk fnIdx fn pc desc then
                   out := out.push (pc, ⟨UInt32.ofNat fnIdx, desc⟩)
               | none => pure ()
@@ -486,6 +561,25 @@ def encodeStdKernelEntry (out : ByteArray) (ent : StdKernelEntry) : ByteArray :=
     let o := skPushU64 o d.lim
     skPushU32 (skPushU32 (skPushU32 (skPushU32 o (UInt32.ofNat d.headerOff))
       (UInt32.ofNat d.nonDigOff)) (UInt32.ofNat d.ovfOff)) (UInt32.ofNat d.eofOff)
+  | .scan (.u8WsRot d) =>
+    let fl : UInt8 := (if d.sC?.isSome then 1 else 0) ||| (if d.sP1?.isSome then 2 else 0)
+    let o := (o.push 3).push fl
+    let o := skPushU16 (skPushU16 (skPushU16 (skPushU16 o d.sP) d.sEnd) (d.sC?.getD 0))
+      (d.sP1?.getD 0)
+    skPushU32 (skPushU32 (skPushU32 o (UInt32.ofNat d.headerOff)) (UInt32.ofNat d.eofOff))
+      (UInt32.ofNat d.nonWsOff)
+  | .scan (.u32OrEq d) =>
+    let o := (o.push 4).push (if d.idx32 then 1 else 0)
+    let o := skPushU16 (skPushU16 (skPushU16 (skPushU16 (skPushU16 o d.sIdx) d.sLim) d.sBase)
+      d.sTarget) d.sAcc
+    skPushU32 (skPushU32 o (UInt32.ofNat d.headerOff)) (UInt32.ofNat d.exitOff)
+  | .scan (.u32ShlEq d) =>
+    let fl : UInt8 := (if d.idx32 then 1 else 0) ||| (if d.isRotated then 2 else 0)
+    let o := ((o.push 5).push fl).push d.sh
+    let o := skPushU16 (skPushU16 (skPushU16 (skPushU16 o d.sIdx) d.sLim) d.sBase) d.sTarget
+    let o := skPushU64 o d.maskSh
+    skPushU32 (skPushU32 (skPushU32 o (UInt32.ofNat d.headerOff)) (UInt32.ofNat d.foundOff))
+      (UInt32.ofNat d.exitOff)
   | .leb128 d =>
     let fl : UInt8 :=
       (if d.ptrCmpGe then 1 else 0) ||| (if d.isRotated then 2 else 0) |||
@@ -519,6 +613,50 @@ def encodeStdKernelEntry (out : ByteArray) (ent : StdKernelEntry) : ByteArray :=
     | .bitBinary _ srcA srcB => encBitAddr (encBitAddr o srcA) srcB
     | .bitScan _ arr arg fOff => skPushU32 (encInvExpr (encBitAddr o arr) arg) (UInt32.ofNat fOff)
   | .natGcd => o
+  | .indirectScan (.u32U8 d) =>
+    let fl : UInt8 :=
+      (if d.idx32 then 1 else 0) ||| (if d.sOff?.isSome then 2 else 0) |||
+      (if d.sVal?.isSome then 4 else 0)
+    let o := ((o.push 0).push fl).push d.cmpKind
+    let o := skPushU16 (skPushU16 (skPushU16 (skPushU16 (skPushU16 (skPushU16 (skPushU16 o d.sIdx)
+      d.sLim) d.sArr) d.sTbl) d.sCand) (d.sOff?.getD 0)) (d.sVal?.getD 0)
+    let o := skPushU64 o d.imm
+    skPushU32 (skPushU32 (skPushU32 o (UInt32.ofNat d.headerOff)) (UInt32.ofNat d.foundOff))
+      (UInt32.ofNat d.exitOff)
+  | .indirectScan (.i32AbsScan d) =>
+    let o := (o.push 1).push (if d.sUnit?.isSome then 1 else 0)
+    let o := skPushU16 (skPushU16 (skPushU16 (skPushU16 (skPushU16 (skPushU16 (skPushU16 (skPushU16
+      (skPushU16 o d.sP) d.sVb) d.sLit32) d.sLit) d.sSign) d.sIdx) d.sVal) d.sValOut)
+      (d.sUnit?.getD 0)
+    skPushU32 (skPushU32 (skPushU32 (skPushU32 o (UInt32.ofNat d.headerOff))
+      (UInt32.ofNat d.nonNegOff)) (UInt32.ofNat d.zeroOff)) (UInt32.ofNat d.failOff)
+  | .indirectScan (.i32AbsClear d) =>
+    let o := skPushU16 (skPushU16 (skPushU16 (o.push 2) d.sP) d.sEnd) d.sVb
+    skPushU32 (skPushU32 o (UInt32.ofNat d.headerOff)) (UInt32.ofNat d.exitOff)
+  | .indirectScan (.u32U32Count d) =>
+    let o := skPushU16 (skPushU16 (skPushU16 (skPushU16 (skPushU16 (skPushU16 (skPushU16 (skPushU16
+      (o.push 3) d.sIdx) d.sLim) d.sBase1) d.sOff1) d.sBound) d.sBase2) d.sOff2) d.sAcc
+    let o := skPushU64 (skPushU64 o d.imm) d.maskAcc
+    skPushU32 (skPushU32 (skPushU32 o (UInt32.ofNat d.headerOff)) (UInt32.ofNat d.exitSkipOff))
+      (UInt32.ofNat d.exitHitOff)
+  | .indirectScan (.link32U8 d) =>
+    let fl : UInt8 :=
+      (if d.isTopTested then 1 else 0) ||| (if d.sBv?.isSome then 2 else 0) |||
+      (if d.sPv?.isSome then 4 else 0) ||| (if d.sBvv?.isSome then 8 else 0) |||
+      (if d.sSkip?.isSome then 16 else 0)
+    let o := (o.push 4).push fl
+    let o := skPushU16 (skPushU16 (skPushU16 (skPushU16 (skPushU16 (skPushU16 (skPushU16 (skPushU16
+      (skPushU16 o d.sW) d.sPrev) d.sVis) d.sLink) d.sTbl) d.sNxt) d.sWb) d.sP0) d.sP1
+    let o := skPushU16 (skPushU16 (skPushU16 (skPushU16 o (d.sBv?.getD 0)) (d.sPv?.getD 0))
+      (d.sBvv?.getD 0)) (d.sSkip?.getD 0)
+    let o := skPushU64 (skPushU64 (skPushU64 o d.mask) d.imm) d.sent
+    skPushU32 (skPushU32 (skPushU32 o (UInt32.ofNat d.headerOff)) (UInt32.ofNat d.breakOff))
+      (UInt32.ofNat d.endOff)
+  | .sortShift d =>
+    let o := skPushU16 (skPushU16 (skPushU16 (skPushU16 (o.push d.sh) d.sJ) d.sBase) d.sVal) d.sKey
+    skPushU32 (skPushU32 o (UInt32.ofNat d.headerOff)) (UInt32.ofNat d.exitOff)
+  | .float64 op =>
+    o.push (match op with | .add => 0 | .mul => 1)
 
 /-- Pack a single `StdKernelEntry` into a fresh `ByteArray` (invoked once per entry by V6). -/
 def packStdKernelFlat (ent : StdKernelEntry) : ByteArray :=
@@ -650,6 +788,50 @@ def decodeStdKernelEntry (b : ByteArray) (o : Nat) : Option (StdKernelEntry × N
         isRotated := rot != 0, headerOff := hdr.toNat, nonDigOff := nd.toNat
         ovfOff := ov.toNat, eofOff := eof.toNat
       })⟩, o)
+    | 3 =>
+      let (fl, o) ← skRdU8 b o
+      let (sP, o) ← skRdU16 b o
+      let (sEnd, o) ← skRdU16 b o
+      let (sC, o) ← skRdU16 b o
+      let (sP1, o) ← skRdU16 b o
+      let (hdr, o) ← skRdU32 b o
+      let (eof, o) ← skRdU32 b o
+      let (nw, o) ← skRdU32 b o
+      pure (⟨fnIdx, .scan (.u8WsRot {
+        sP := sP, sEnd := sEnd
+        sC? := if (fl &&& 1) != 0 then some sC else none
+        sP1? := if (fl &&& 2) != 0 then some sP1 else none
+        headerOff := hdr.toNat, eofOff := eof.toNat, nonWsOff := nw.toNat
+      })⟩, o)
+    | 4 =>
+      let (i32, o) ← skRdU8 b o
+      let (sIdx, o) ← skRdU16 b o
+      let (sLim, o) ← skRdU16 b o
+      let (sBase, o) ← skRdU16 b o
+      let (sTgt, o) ← skRdU16 b o
+      let (sAcc, o) ← skRdU16 b o
+      let (hdr, o) ← skRdU32 b o
+      let (ex, o) ← skRdU32 b o
+      pure (⟨fnIdx, .scan (.u32OrEq {
+        sIdx := sIdx, sLim := sLim, sBase := sBase, sTarget := sTgt, sAcc := sAcc
+        idx32 := i32 != 0, headerOff := hdr.toNat, exitOff := ex.toNat
+      })⟩, o)
+    | 5 =>
+      let (fl, o) ← skRdU8 b o
+      let (sh, o) ← skRdU8 b o
+      let (sIdx, o) ← skRdU16 b o
+      let (sLim, o) ← skRdU16 b o
+      let (sBase, o) ← skRdU16 b o
+      let (sTgt, o) ← skRdU16 b o
+      let (maskSh, o) ← skRdU64 b o
+      let (hdr, o) ← skRdU32 b o
+      let (fnd, o) ← skRdU32 b o
+      let (ex, o) ← skRdU32 b o
+      pure (⟨fnIdx, .scan (.u32ShlEq {
+        sIdx := sIdx, sLim := sLim, sBase := sBase, sTarget := sTgt
+        sh := sh, maskSh := maskSh, idx32 := (fl &&& 1) != 0, isRotated := (fl &&& 2) != 0
+        headerOff := hdr.toNat, foundOff := fnd.toNat, exitOff := ex.toNat
+      })⟩, o)
     | _ => none
   | 3 =>
     let (fl, o) ← skRdU8 b o
@@ -716,6 +898,129 @@ def decodeStdKernelEntry (b : ByteArray) (o : Nat) : Option (StdKernelEntry × N
       headerOff := hdr.toNat, bodyOff := body.toNat, exitOff := ex.toNat
     }⟩, o)
   | 5 => pure (⟨fnIdx, .natGcd⟩, o)
+  | 6 =>
+    let (ik, o) ← skRdU8 b o
+    match ik.toNat with
+    | 0 =>
+      let (fl, o) ← skRdU8 b o
+      let (cmpKind, o) ← skRdU8 b o
+      let (sIdx, o) ← skRdU16 b o
+      let (sLim, o) ← skRdU16 b o
+      let (sArr, o) ← skRdU16 b o
+      let (sTbl, o) ← skRdU16 b o
+      let (sCand, o) ← skRdU16 b o
+      let (sOff, o) ← skRdU16 b o
+      let (sVal, o) ← skRdU16 b o
+      let (imm, o) ← skRdU64 b o
+      let (hdr, o) ← skRdU32 b o
+      let (fnd, o) ← skRdU32 b o
+      let (ex, o) ← skRdU32 b o
+      pure (⟨fnIdx, .indirectScan (.u32U8 {
+        sIdx := sIdx, sLim := sLim, sArr := sArr, sTbl := sTbl, sCand := sCand
+        sOff? := if (fl &&& 2) != 0 then some sOff else none
+        sVal? := if (fl &&& 4) != 0 then some sVal else none
+        cmpKind := cmpKind, imm := imm, idx32 := (fl &&& 1) != 0
+        headerOff := hdr.toNat, foundOff := fnd.toNat, exitOff := ex.toNat
+      })⟩, o)
+    | 1 =>
+      let (fl, o) ← skRdU8 b o
+      let (sP, o) ← skRdU16 b o
+      let (sVb, o) ← skRdU16 b o
+      let (sLit32, o) ← skRdU16 b o
+      let (sLit, o) ← skRdU16 b o
+      let (sSign, o) ← skRdU16 b o
+      let (sIdx, o) ← skRdU16 b o
+      let (sVal, o) ← skRdU16 b o
+      let (sValOut, o) ← skRdU16 b o
+      let (sUnit, o) ← skRdU16 b o
+      let (hdr, o) ← skRdU32 b o
+      let (nn, o) ← skRdU32 b o
+      let (zr, o) ← skRdU32 b o
+      let (flOff, o) ← skRdU32 b o
+      pure (⟨fnIdx, .indirectScan (.i32AbsScan {
+        sP := sP, sVb := sVb, sLit32 := sLit32, sLit := sLit, sSign := sSign
+        sIdx := sIdx, sVal := sVal, sValOut := sValOut
+        sUnit? := if (fl &&& 1) != 0 then some sUnit else none
+        headerOff := hdr.toNat, nonNegOff := nn.toNat, zeroOff := zr.toNat, failOff := flOff.toNat
+      })⟩, o)
+    | 2 =>
+      let (sP, o) ← skRdU16 b o
+      let (sEnd, o) ← skRdU16 b o
+      let (sVb, o) ← skRdU16 b o
+      let (hdr, o) ← skRdU32 b o
+      let (ex, o) ← skRdU32 b o
+      pure (⟨fnIdx, .indirectScan (.i32AbsClear {
+        sP := sP, sEnd := sEnd, sVb := sVb, headerOff := hdr.toNat, exitOff := ex.toNat
+      })⟩, o)
+    | 3 =>
+      let (sIdx, o) ← skRdU16 b o
+      let (sLim, o) ← skRdU16 b o
+      let (sB1, o) ← skRdU16 b o
+      let (sO1, o) ← skRdU16 b o
+      let (sBnd, o) ← skRdU16 b o
+      let (sB2, o) ← skRdU16 b o
+      let (sO2, o) ← skRdU16 b o
+      let (sAcc, o) ← skRdU16 b o
+      let (imm, o) ← skRdU64 b o
+      let (maskAcc, o) ← skRdU64 b o
+      let (hdr, o) ← skRdU32 b o
+      let (exS, o) ← skRdU32 b o
+      let (exH, o) ← skRdU32 b o
+      pure (⟨fnIdx, .indirectScan (.u32U32Count {
+        sIdx := sIdx, sLim := sLim, sBase1 := sB1, sOff1 := sO1, sBound := sBnd
+        sBase2 := sB2, sOff2 := sO2, sAcc := sAcc, imm := imm, maskAcc := maskAcc
+        headerOff := hdr.toNat, exitSkipOff := exS.toNat, exitHitOff := exH.toNat
+      })⟩, o)
+    | 4 =>
+      let (fl, o) ← skRdU8 b o
+      let (sW, o) ← skRdU16 b o
+      let (sPrev, o) ← skRdU16 b o
+      let (sVis, o) ← skRdU16 b o
+      let (sLink, o) ← skRdU16 b o
+      let (sTbl, o) ← skRdU16 b o
+      let (sNxt, o) ← skRdU16 b o
+      let (sWb, o) ← skRdU16 b o
+      let (sP0, o) ← skRdU16 b o
+      let (sP1, o) ← skRdU16 b o
+      let (sBv, o) ← skRdU16 b o
+      let (sPv, o) ← skRdU16 b o
+      let (sBvv, o) ← skRdU16 b o
+      let (sSkip, o) ← skRdU16 b o
+      let (mask, o) ← skRdU64 b o
+      let (imm, o) ← skRdU64 b o
+      let (sent, o) ← skRdU64 b o
+      let (hdr, o) ← skRdU32 b o
+      let (brk, o) ← skRdU32 b o
+      let (endOff, o) ← skRdU32 b o
+      pure (⟨fnIdx, .indirectScan (.link32U8 {
+        sW := sW, sPrev := sPrev, sVis := sVis, sLink := sLink, sTbl := sTbl
+        sNxt := sNxt, sWb := sWb, sP0 := sP0, sP1 := sP1
+        sBv? := if (fl &&& 2) != 0 then some sBv else none
+        sPv? := if (fl &&& 4) != 0 then some sPv else none
+        sBvv? := if (fl &&& 8) != 0 then some sBvv else none
+        sSkip? := if (fl &&& 16) != 0 then some sSkip else none
+        mask := mask, imm := imm, sent := sent, isTopTested := (fl &&& 1) != 0
+        headerOff := hdr.toNat, breakOff := brk.toNat, endOff := endOff.toNat
+      })⟩, o)
+    | _ => none
+  | 7 =>
+    let (sh, o) ← skRdU8 b o
+    let (sJ, o) ← skRdU16 b o
+    let (sBase, o) ← skRdU16 b o
+    let (sVal, o) ← skRdU16 b o
+    let (sKey, o) ← skRdU16 b o
+    let (hdr, o) ← skRdU32 b o
+    let (ex, o) ← skRdU32 b o
+    pure (⟨fnIdx, .sortShift {
+      sJ := sJ, sBase := sBase, sVal := sVal, sKey := sKey, sh := sh
+      headerOff := hdr.toNat, exitOff := ex.toNat
+    }⟩, o)
+  | 8 =>
+    let (opB, o) ← skRdU8 b o
+    match opB.toNat with
+    | 0 => pure (⟨fnIdx, .float64 .add⟩, o)
+    | 1 => pure (⟨fnIdx, .float64 .mul⟩, o)
+    | _ => none
   | _ => none
 
 /-- Decode `cnt` sequential `StdKernelEntry` records starting at offset `o`. -/
@@ -826,6 +1131,43 @@ theorem checkStdKernelWord_natGcd {P : Prog} {dirtyOk : Bool} {fnIdx pc : Nat} {
     (h : checkStdKernelWord P dirtyOk fnIdx fn pc .natGcd = true) :
     P.wf = true ∧ progClosed P = true ∧
     pc = fn.entry.toNat ∧ checkBnNatGcdCanon P fnIdx = true := by
+  unfold checkStdKernelWord at h
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  exact ⟨h.1.1.1, h.1.1.2, h.1.2, h.2⟩
+
+theorem checkStdKernelWord_indirectScan {P : Prog} {dirtyOk : Bool} {fnIdx pc : Nat} {fn : FnInfo}
+    {d : IndirectScanDesc} (h : checkStdKernelWord P dirtyOk fnIdx fn pc (.indirectScan d) = true) :
+    dirtyOk = true ∧ P.wf = true ∧ progClosed P = true ∧
+    pc = fn.entry.toNat + d.headerOff ∧
+    checkFnEntryUnique P fnIdx pc = true ∧
+    checkStdExits P fnIdx fn d.exitOffs = true ∧
+    checkIndirectScanAt fn (extractSlice P.code fn)
+      ((computeLiveHintsBits P.fns fn (extractSlice P.code fn)).map
+        (bitsToRow fn.numSlots.toNat)) d.headerOff = some d := by
+  unfold checkStdKernelWord at h
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  exact ⟨h.1.1.1.1.1.1, h.1.1.1.1.1.2, h.1.1.1.1.2, h.1.1.1.2, h.1.1.2, h.1.2, h.2⟩
+
+theorem checkStdKernelWord_sortShift {P : Prog} {dirtyOk : Bool} {fnIdx pc : Nat} {fn : FnInfo}
+    {d : SortShiftDesc} (h : checkStdKernelWord P dirtyOk fnIdx fn pc (.sortShift d) = true) :
+    dirtyOk = true ∧ P.wf = true ∧ progClosed P = true ∧
+    pc = fn.entry.toNat + d.headerOff ∧
+    checkFnEntryUnique P fnIdx pc = true ∧
+    d.exitOff < fn.codeLen.toNat ∧ fn.entry.toNat + d.exitOff < P.code.size ∧
+    checkFnEntryUnique P fnIdx (fn.entry.toNat + d.exitOff) = true ∧
+    checkSortShiftAt fn (extractSlice P.code fn)
+      ((computeLiveHintsBits P.fns fn (extractSlice P.code fn)).map
+        (bitsToRow fn.numSlots.toNat)) d.headerOff = some d := by
+  unfold checkStdKernelWord at h
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  have hex := checkStdExits_mem h.1.2 (List.mem_cons_self)
+  exact ⟨h.1.1.1.1.1.1, h.1.1.1.1.1.2, h.1.1.1.1.2, h.1.1.1.2, h.1.1.2,
+    hex.1, hex.2.1, hex.2.2, h.2⟩
+
+theorem checkStdKernelWord_float64 {P : Prog} {dirtyOk : Bool} {fnIdx pc : Nat} {fn : FnInfo}
+    {op : Float64Op} (h : checkStdKernelWord P dirtyOk fnIdx fn pc (.float64 op) = true) :
+    P.wf = true ∧ progClosed P = true ∧
+    pc = fn.entry.toNat ∧ checkFloat64Canon P fnIdx op = true := by
   unfold checkStdKernelWord at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
   exact ⟨h.1.1.1, h.1.1.2, h.1.2, h.2⟩

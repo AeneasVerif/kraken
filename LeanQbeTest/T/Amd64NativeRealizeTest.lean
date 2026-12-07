@@ -3,13 +3,13 @@ module
 import LeanQbe.T.Amd64.Native.Realize
 import LeanQbe.T.Amd64.Native.RealizeElab
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
 import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbeTest.T.MainLinkFixtures
 meta import Lean
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.Native.RealizeElab
 meta import LeanQbe.T.Amd64.AsmV2.NativeBridge
 meta import LeanQbe.T.Native.Std3Guard

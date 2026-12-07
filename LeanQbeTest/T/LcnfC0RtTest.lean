@@ -5,6 +5,7 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.PrintQbe
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.LeanLCNF.LcnfC0Rt
 meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt
 meta import LeanQbe.T.FlatInterp
@@ -123,25 +124,25 @@ theorem r0_all_wf : ∀ f ∈ rtR0_fns, f.Wf := by
   · exact lcnf_mark_persistent_wf
   · exact lcnf_clo_under_wf
 
-#print axioms lcnf_alloc_wf
-#print axioms lcnf_free_obj_wf
-#print axioms lcnf_dec_ref_cold_wf
-#print axioms lcnf_mark_persistent_wf
-#print axioms lcnf_clo_under_wf
-#print axioms r0_all_wf
-#print axioms rtR0Mod_allFns_wf
-#print axioms rtR0Mod_tableImpl
-#print axioms rtR0Mod_moduleOk
-#print axioms rtR0Mod_fn_sound
-#print axioms lcnf_alloc_rem_sound
-#print axioms lcnf_alloc_sound
-#print axioms lcnf_free_obj_sound
-#print axioms lcnf_dec_ref_cold_sound
-#print axioms lcnf_mark_persistent_sound
-#print axioms lcnf_clo_under_sound
-#print axioms nvDagMem_ok
-#print axioms nv_dec_ref_cold_dag
-#print axioms nv_mark_persistent_dag
+#assert_std3 lcnf_alloc_wf
+#assert_std3 lcnf_free_obj_wf
+#assert_std3 lcnf_dec_ref_cold_wf
+#assert_std3 lcnf_mark_persistent_wf
+#assert_std3 lcnf_clo_under_wf
+#assert_std3 r0_all_wf
+#assert_std3 rtR0Mod_allFns_wf
+#assert_std3 rtR0Mod_tableImpl
+#assert_std3 rtR0Mod_moduleOk
+#assert_std3 rtR0Mod_fn_sound
+#assert_std3 lcnf_alloc_rem_sound
+#assert_std3 lcnf_alloc_sound
+#assert_std3 lcnf_free_obj_sound
+#assert_std3 lcnf_dec_ref_cold_sound
+#assert_std3 lcnf_mark_persistent_sound
+#assert_std3 lcnf_clo_under_sound
+#assert_std3 nvDagMem_ok
+#assert_std3 nv_dec_ref_cold_dag
+#assert_std3 nv_mark_persistent_dag
 
 def emitLcnfC0Rt (outDir : String) : IO UInt32 := do
   match PrintCpp.ppTModule rtR0Mod with

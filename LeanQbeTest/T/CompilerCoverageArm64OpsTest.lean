@@ -1,12 +1,13 @@
 module
 
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.Arm64.TargLemmas
 import LeanQbeTest.T.CompilerCoverageFixture
 import LeanQbe.T.MainCertSegElab
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbeTest.T.CompilerCoverageFixture
 meta import LeanQbe.T.MainHints
 
@@ -47,11 +48,11 @@ noncomputable def covArm64OpsFlatCast :
       (covArm64OpsSrcMod.optInlinePolicy {}) [] [] 0 2048 :=
   covArm64OpsFlat.castModule covArm64OpsMod.eq
 
-#print axioms arm64_bitops_supportsSource
-#print axioms arm64_ops_code_eq
-#print axioms arm64_ops_bounds_eq
-#print axioms covArm64OpsLeg
-#print axioms covArm64OpsFlat
-#print axioms covArm64OpsFlatCast
+#assert_std3 arm64_bitops_supportsSource
+#assert_std3 arm64_ops_code_eq
+#assert_std3 arm64_ops_bounds_eq
+#assert_std3 covArm64OpsLeg
+#assert_std3 covArm64OpsFlat
+#assert_std3 covArm64OpsFlatCast
 
 end LeanQbeTest.T.CompilerCoverageArm64OpsTest

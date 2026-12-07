@@ -12,6 +12,7 @@ meta import Lean
 meta import LeanQbe.T.Examples.Native.CecFrontDoorProc
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.ExecConfig
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Arch-Free `CecFrontDoorProc` & Verified `.interp` Tests (`CecFrontDoorProcTest`)
@@ -151,51 +152,44 @@ theorem mux_cecFdProc_exists_returns :
 #assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdUnit
 #assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdUnit_externs
 #assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdUnit_exits
-#assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdInterpRealization
-#assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdInterpRealizationOfChunks
-#assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdAbi
-#assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdDom
-#assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdPost
-#assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFd_callSpec
-#assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProc_sound
-#assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProc
-#assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProcKitten
-#assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdDom_of_len_le
-#assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdDom_pack_of_le
-#assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdDom_comb_of_le
-#assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdDom_nvCombAccept
-#assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdDom_nvCombCex
-#assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdDom_nvSeqAccept
-#assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProc_consistent
-#assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProc_exists_returns
-#assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFd_interp_returns
-#assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFd_interpBA_returns
-#assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFd_interpKernel_returns
-#assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFd_interpReal_returns
-#assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.traceEquiv_of_cecFdPost
-#assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.miterNonEquiv_of_cecFdPost
-#assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.combEquiv_of_cecFdPost
-#assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProveCombEquivOfPost
-#assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProveCombEquiv
-#assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProveCombEquivOfSized
-#assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProveCombEquivOfInterpBA
-#assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProveSeqEquivOfPost
-#assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProveSeqEquiv
-#assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProveSeqEquivOfSized
-#assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProveSeqEquivOfInterpBA
-#assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProveNonEquiv
-#assert_std3 LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProveNonEquivOfInterpBA
-#assert_std3 mux_evalComb_of_interpBA
-#assert_std3 mux_evalComb_of_returns
-#assert_std3 combNv_evalComb_of_sizedPost
-#assert_std3 seqNv_traceEquiv_of_interpBA
-#assert_std3 combNv_nonEquiv_of_interpBA
-#assert_std3 mux_cecFdProc_exists_returns
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdInterpRealization,
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdInterpRealizationOfChunks,
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdAbi,
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdDom,
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdPost,
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFd_callSpec,
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProc_sound,
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProc,
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProcKitten,
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdDom_of_len_le,
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdDom_pack_of_le,
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdDom_comb_of_le,
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdDom_nvCombAccept,
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdDom_nvCombCex,
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdDom_nvSeqAccept,
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProc_consistent,
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProc_exists_returns,
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFd_interp_returns,
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFd_interpBA_returns,
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFd_interpKernel_returns,
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFd_interpReal_returns,
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.traceEquiv_of_cecFdPost,
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.miterNonEquiv_of_cecFdPost,
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.combEquiv_of_cecFdPost,
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProveCombEquivOfPost,
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProveCombEquiv,
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProveCombEquivOfSized,
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProveCombEquivOfInterpBA,
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProveSeqEquivOfPost,
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProveSeqEquiv,
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProveSeqEquivOfSized,
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProveSeqEquivOfInterpBA,
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProveNonEquiv,
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProveNonEquivOfInterpBA,
+  ``mux_evalComb_of_interpBA, ``mux_evalComb_of_returns, ``combNv_evalComb_of_sizedPost,
+  ``seqNv_traceEquiv_of_interpBA, ``combNv_nonEquiv_of_interpBA, ``mux_cecFdProc_exists_returns]
 
-#print axioms LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProc_sound
-#print axioms LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProveCombEquivOfInterpBA
-#print axioms mux_evalComb_of_interpBA
-#print axioms seqNv_traceEquiv_of_interpBA
 
 /-! ## 4. `attest`-Contract Meta Verification (`Std3Guard` + `@[interp_realization]` Registry) -/
 
@@ -279,4 +273,8 @@ meta def checkCecFdInterpRun (label : String) (fm : FlatModule) (workCap : Nat)
   let totalMs := (tAll1 - tAll0).toFloat / 1000000.0
   IO.println s!"[cecfd-interp total] {totalMs} ms (577 fns)"
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProc_sound,
+  ``LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProveCombEquivOfInterpBA,
+  ``mux_evalComb_of_interpBA, ``seqNv_traceEquiv_of_interpBA]
 end LeanQbeTest.T.CecFrontDoorProcTest

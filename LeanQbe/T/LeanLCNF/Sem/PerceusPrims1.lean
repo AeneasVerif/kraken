@@ -809,7 +809,7 @@ private theorem primRetWf_uint_eq {name ty op : String} {w : Nat} {retTy : LcTy}
       else if (op == "toUSize") = true then retTy == LcTy.usize
       else retTy.isScalar && retTy.width == _) = true at h
     repeat' split at h
-    all_goals simp_all [lcTy_beq_iff]
+    all_goals simp_all
 
 private theorem primUintP_bin_extract {w : Nat} {op : String} {pa pb pv_res : PVal}
     (hop : op = "add" ∨ op = "sub" ∨ op = "mul" ∨ op = "land" ∨ op = "lor" ∨

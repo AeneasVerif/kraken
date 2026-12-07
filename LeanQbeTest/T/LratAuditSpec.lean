@@ -3,6 +3,7 @@ module
 import LeanQbe.T.Examples.LratBytesLemmas
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Legal
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.Examples.LratBytes
@@ -196,15 +197,15 @@ theorem nvBytesCnf_dimacs_eq :
 
 /-! ## 5. Logical Foundations Audit (`#print axioms`) -/
 
-#print axioms audit_wf
-#print axioms audit_parse_enc
-#print axioms audit_pure_sound
-#print axioms audit_module_ok
-#print axioms audit_ir_correct
-#print axioms audit_ir_encoded
-#print axioms audit_ir_exact
-#print axioms audit_nv_unsat
-#print axioms audit_accepts
-#print axioms audit_rejects
+#assert_std3 audit_wf
+#assert_std3 audit_parse_enc
+#assert_std3 audit_pure_sound
+#assert_std3 audit_module_ok
+#assert_std3 audit_ir_correct
+#assert_std3 audit_ir_encoded
+#assert_std3 audit_ir_exact
+#assert_std3 audit_nv_unsat
+#assert_std3 audit_accepts
+#assert_std3 audit_rejects
 
 end LratAuditSpec

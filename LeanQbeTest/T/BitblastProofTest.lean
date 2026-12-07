@@ -12,6 +12,7 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.bv_dimacs_write
 import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_solve_bytes
 import LeanQbe.T.Examples.Kissat.PlainSpec
 meta import LeanQbe.T.Examples.Bitblast.Proofs.Full
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Smoke Tests & Axiom Audit for `Bitblast.Proof` (`S2c`)
@@ -53,17 +54,9 @@ theorem kissatSolveBytesUnsatSpec_refines_plain :
   exact ⟨cnfBytes, workCap.toNat, R, by simp [← hcl], by simp,
     hcfit, hwfit, hm, fun r m' _ hr20 _ hm' => hQ r m' hm' hr20⟩
 
-#print axioms kissatSolveBytesUnsatSpec_refines_plain
-#print axioms bitblast_moduleOk
-#print axioms bv_solve_bytes_unsat_wp
-#print axioms nv_bv_solve_bytes_unsat
-#print axioms nvProgBytes_valid
-#print axioms nvProgBytes_trivialUnsat
-#print axioms nvMem_ok
-#print axioms bv_validate_wp
-#print axioms bv_mk_and_wp
-#print axioms bv_coi_mark_wp
-#print axioms bv_dimacs_write_wp
-#print axioms bv_solve_bytes_wp
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``kissatSolveBytesUnsatSpec_refines_plain, ``bitblast_moduleOk, ``bv_solve_bytes_unsat_wp,
+  ``nv_bv_solve_bytes_unsat, ``nvProgBytes_valid, ``nvProgBytes_trivialUnsat, ``nvMem_ok,
+  ``bv_validate_wp, ``bv_mk_and_wp, ``bv_coi_mark_wp, ``bv_dimacs_write_wp, ``bv_solve_bytes_wp]
 end LeanQbeTest.T.BitblastProofTest

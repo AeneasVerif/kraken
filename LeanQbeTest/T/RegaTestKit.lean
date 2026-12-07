@@ -4,7 +4,6 @@ public import LeanQbe.T.Main
 public import LeanQbe.T.MainLemmas
 public import LeanQbe.T.Spill
 public import LeanQbeTest.T.Common.CertHarness
-import LeanQbe.T.FlatLemmas
 
 /-!
 # Shared Rega & Isel Test Kit (`RegaTestKit`)
@@ -21,26 +20,10 @@ public section
 namespace LeanQbeTest.T.RegaTestKit
 
 open LeanQbe.T
-open LeanQbeTest.T.Common.CertHarness
 
-/-- Hints from default heuristics for a target `T` and legal rules `lt`. -/
-@[expose, reducible] def hintsOf (T : Target) (lt : LegalTarget) (fs : List Fn) :
-    List T.toIsa.Hints :=
-  fs.map (Fn.computeHints T.toIsa lt)
-
-/-- End-to-end verified compilation check (lowering, labels, stack bounds). -/
-@[expose, reducible] def chk (T : Target) (L : TargetLayout T) (lt : LegalTarget) (fs : List Fn)
-    (exs : List (SigEntry × Nat) := []) (maxBound : Nat := 2048) : Bool :=
-  checkCompile T L lt exs [] 0 fs (hintsOf T lt fs) maxBound
-
-/-- Emitted code of a module (empty on a compile error). -/
-@[expose, reducible] def codeOf (T : Target) (lt : LegalTarget) (fs : List Fn)
-    (exs : List (SigEntry × Nat) := []) : List T.toIsa.Directive :=
-  extractCode (compileModule T.toIsa lt T.frame.raBytes exs [] 0 fs (hintsOf T lt fs))
-
-/-- Count directives matching predicate `p`. -/
-def countDirs {α : Type} (p : α → Bool) (ds : List α) : Nat :=
-  (ds.filter p).length
+export LeanQbeTest.T.Common.CertHarness
+  (hintsOf chk codeOf countDirs hintsOfIsa chkIsa chkIsaWithHints codeOfIsa codeOfIsaWithHints
+   toTFlatFn flatParityCheckIsa)
 
 /-! ## 1. Flag fusion test programs (`cmpCases`, `cmpOps`, `cmpFn`) -/
 
@@ -138,5 +121,133 @@ def coldThenFn (name : Sym := "coldThen") : Fn :=
            .let_ (op2 (.sub i64) (.var i) (.imm 1)) fun (i', ()) =>
            .jump loopLbl (.var i', .var acc', ()))) .nil)
       (fun (loopLbl, ()) => .jump loopLbl (.var n, .var a, ()))⟩
+
+/-! ## 5. Register-pressure `adds`/`mix` builders & `TailDup` trampoline fixtures -/
+
+def adds {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (a : V i64) :
+    Nat → (List (V i64) → Expr V L rs) → Expr V L rs
+  | 0, body => body []
+  | n + 1, body =>
+    .let_ (op2 (.add i64) (.var a) (.imm (BitVec.ofNat 64 (n + 1)))) fun (x, ()) =>
+      adds a n fun xs => body (x :: xs)
+
+def mix {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
+    List (V i64) → V i64 → (V i64 → Expr V L rs) → Expr V L rs
+  | [], acc, k => k acc
+  | x :: xs, acc, k =>
+    .let_ (op2 (.xor i64) (.var acc) (.var x)) fun (y, ()) =>
+    .let_ (op2 (.add i64) (.var y) (.var x)) fun (z, ()) =>
+    .let_ (op2 (.xor i64) (.var z) (.var x)) fun (w, ()) => mix xs w k
+
+def heavyMix {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (xs : List (V i64)) (acc : V i64) : Nat → (V i64 → Expr V L rs) → Expr V L rs
+  | 0, k => k acc
+  | r + 1, k => mix xs acc fun acc' => heavyMix xs acc' r k
+
+@[expose] def tdLoopLatchFn (name : Sym := "td_loop_latch") : Fn :=
+  ⟨name, [i64], [i64], fun _ _ (n, ()) =>
+    .group (sig := [[i64, i64], [i64, i64, i64]])
+      (fun (latch, join, ()) =>
+        .cons (fun (i, acc, ()) =>
+          .let_ (op2 (.ne i64) (.var i) (.imm 0)) fun (c, ()) =>
+          .jnz (.var c)
+            (.let_ (op2 (.and i64) (.var i) (.imm 1)) fun (m1, ()) =>
+             .let_ (op2 (.ne i64) (.var m1) (.imm 0)) fun (odd, ()) =>
+             .jnz (.var odd)
+               (.jump join (.var i, .var acc, .var i, ()))
+               (.jump join (.var i, .var acc, .imm 1, ())))
+            (.ret (.var acc, ())))
+        (.cons (fun (i, acc, delta, ()) =>
+          .let_ (op2 (.add i64) (.var acc) (.var delta)) fun (acc', ()) =>
+          .let_ (op2 (.sub i64) (.var i) (.imm 1)) fun (i', ()) =>
+          .jump latch (.var i', .var acc', ()))
+        .nil))
+      (fun (latch, _, ()) => .jump latch (.var n, .imm 0, ()))⟩
+
+@[expose] def tdRetJoinFn (name : Sym := "td_ret_join") : Fn :=
+  ⟨name, [.bool, i64, i64], [i64], fun _ _ (c, x, y, ()) =>
+    .group (sig := [[i64]])
+      (fun _ =>
+        .cons (fun (v, ()) =>
+          .let_ (op2 (.add i64) (.var v) (.imm 10)) fun (v1, ()) =>
+          .let_ (op2 (.xor i64) (.var v1) (.imm 3)) fun (v2, ()) =>
+          .ret (.var v2, ())) .nil)
+      (fun (exitJoin, ()) =>
+        .jnz (.var c)
+          (.let_ (op2 (.add i64) (.var x) (.imm 1)) fun (a, ()) =>
+           .jump exitJoin (.var a, ()))
+          (.let_ (op2 (.sub i64) (.var y) (.imm 1)) fun (b, ()) =>
+           .jump exitJoin (.var b, ())))⟩
+
+@[expose] def tdChainFn (name : Sym := "td_chain") : Fn :=
+  ⟨name, [.bool, i64], [i64], fun _ _ (c, n, ()) =>
+    .group (sig := [[i64], [i64], [i64]])
+      (fun (latch, b1, b2, ()) =>
+        .cons (fun (i, ()) =>
+          .let_ (op2 (.ne i64) (.var i) (.imm 0)) fun (nz, ()) =>
+          .jnz (.var nz)
+            (.jnz (.var c) (.jump b1 (.var i, ())) (.jump b2 (.var i, ())))
+            (.ret (.var i, ())))
+        (.cons (fun (x, ()) =>
+          .let_ (op2 (.sub i64) (.var x) (.imm 1)) fun (x', ()) =>
+          .jump b2 (.var x', ()))
+        (.cons (fun (y, ()) =>
+          .let_ (op2 (.and i64) (.var y) (.imm 0xff)) fun (y', ()) =>
+          .jump latch (.var y', ()))
+        .nil)))
+      (fun (latch, _, _, ()) => .jump latch (.var n, ()))⟩
+
+def immSpilledParamZextFn (name : Sym := "immSpilledParamZextSpill") : Fn :=
+  ⟨name, [i64, i32], [i64], fun _ _ (p, n, ()) =>
+    let ts := [i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i32]
+    .load i64 (.var p) fun x0 =>
+    .let_ (op2 (.add i64) (.var x0) (.imm (1 : BitVec 64))) fun (x1, ()) =>
+    .let_ (op2 (.add i64) (.var x0) (.imm (2 : BitVec 64))) fun (x2, ()) =>
+    .let_ (op2 (.add i64) (.var x0) (.imm (3 : BitVec 64))) fun (x3, ()) =>
+    .let_ (op2 (.add i64) (.var x0) (.imm (4 : BitVec 64))) fun (x4, ()) =>
+    .let_ (op2 (.add i64) (.var x0) (.imm (5 : BitVec 64))) fun (x5, ()) =>
+    .let_ (op2 (.add i64) (.var x0) (.imm (6 : BitVec 64))) fun (x6, ()) =>
+    .let_ (op2 (.add i64) (.var x0) (.imm (7 : BitVec 64))) fun (x7, ()) =>
+    .let_ (op2 (.add i64) (.var x0) (.imm (8 : BitVec 64))) fun (x8, ()) =>
+    .let_ (op2 (.add i64) (.var x0) (.imm (9 : BitVec 64))) fun (x9, ()) =>
+    .let_ (op2 (.add i64) (.var x0) (.imm (10 : BitVec 64))) fun (x10, ()) =>
+    .let_ (op2 (.add i64) (.var x0) (.imm (11 : BitVec 64))) fun (x11, ()) =>
+    .let_ (op2 (.add i64) (.var x0) (.imm (12 : BitVec 64))) fun (x12, ()) =>
+    .let_ (op2 (.add i64) (.var x0) (.imm (13 : BitVec 64))) fun (x13, ()) =>
+    .let_ (op2 (.add i64) (.var x0) (.imm (14 : BitVec 64))) fun (x14, ()) =>
+    .group (sig := [ts, [i32]])
+      (fun (_, exit, ()) =>
+        .cons (fun (y0, y1, y2, y3, y4, y5, y6, y7, y8, y9, y10, y11, y12, y13, y14, idx, ()) =>
+          .let_ (op1 (.zext 32 64) (.var idx)) fun (idx64, ()) =>
+          .let_ (op2 (.add i64) (.var y0) (.var idx64)) fun (acc0, ()) =>
+          .let_ (op2 (.add i64) (.var acc0) (.var y1)) fun (acc1, ()) =>
+          .let_ (op2 (.add i64) (.var acc1) (.var y2)) fun (acc2, ()) =>
+          .let_ (op2 (.add i64) (.var acc2) (.var y3)) fun (acc3, ()) =>
+          .let_ (op2 (.add i64) (.var acc3) (.var y4)) fun (acc4, ()) =>
+          .let_ (op2 (.add i64) (.var acc4) (.var y5)) fun (acc5, ()) =>
+          .let_ (op2 (.add i64) (.var acc5) (.var y6)) fun (acc6, ()) =>
+          .let_ (op2 (.add i64) (.var acc6) (.var y7)) fun (acc7, ()) =>
+          .let_ (op2 (.add i64) (.var acc7) (.var y8)) fun (acc8, ()) =>
+          .let_ (op2 (.add i64) (.var acc8) (.var y9)) fun (acc9, ()) =>
+          .let_ (op2 (.add i64) (.var acc9) (.var y10)) fun (acc10, ()) =>
+          .let_ (op2 (.add i64) (.var acc10) (.var y11)) fun (acc11, ()) =>
+          .let_ (op2 (.add i64) (.var acc11) (.var y12)) fun (acc12, ()) =>
+          .let_ (op2 (.add i64) (.var acc12) (.var y13)) fun (acc13, ()) =>
+          .let_ (op2 (.add i64) (.var acc13) (.var y14)) fun (acc14, ()) =>
+          .let_ (op2 (.cmp .ult i64) (.var acc14) (.imm (100 : BitVec 64))) fun (b, ()) =>
+          .jnz (.var b) (.jump exit (.var idx, ())) (.jump exit (.imm (0 : BitVec 32), ())))
+        (.cons (fun (r32, ()) =>
+          .let_ (op1 (.zext 32 64) (.var r32)) fun (r64, ()) =>
+          .let_ (op2 (.add i64) (.var x1) (.var r64)) fun (out, ()) =>
+          .ret (.var out, ())) .nil))
+      (fun (hdr, _, ()) =>
+        .let_ (op2 (.cmp .ult i32) (.var n) (.imm (5 : BitVec 32))) fun (cond0, ()) =>
+        .jnz (.var cond0)
+          (.jump hdr (.var x0, .var x1, .var x2, .var x3, .var x4, .var x5, .var x6, .var x7,
+            .var x8, .var x9, .var x10, .var x11, .var x12, .var x13, .var x14,
+            .imm (3 : BitVec 32), ()))
+          (.jump hdr (.var x0, .var x1, .var x2, .var x3, .var x4, .var x5, .var x6, .var x7,
+            .var x8, .var x9, .var x10, .var x11, .var x12, .var x13, .var x14,
+            .var n, ())))⟩
 
 end LeanQbeTest.T.RegaTestKit

@@ -40,6 +40,16 @@ inductive Signal where
   | net (nb : NetBit)
   deriving DecidableEq, Repr, Inhabited
 
+namespace Signal
+
+/-- Total `String` label without `Std.Format`. -/
+def describe : Signal → String
+  | .const true => "1'b1"
+  | .const false => "1'b0"
+  | .net nb => s!"{nb.name}[{nb.bit}]"
+
+end Signal
+
 /-- Lookup table of declared nets/ports in a `NetlistModule`. -/
 abbrev NetDeclTable := Std.HashMap String NetDecl
 
@@ -51,13 +61,62 @@ def buildDeclTable (m : NetlistModule) : NetDeclTable :=
   m.decls.foldl (fun acc d =>
     if d.dir.isSome then acc.insert d.name d else acc) m1
 
-/-- Flatten a structural `Expr` into an MSB-first list of 1-bit `Signal`s. -/
+/-- Validate module port and wire declarations, rejecting duplicate header ports, missing or
+undeclared ports, duplicate `wire` or port declarations, and conflicting scalar-vs-vector or
+`[msb:lsb]` range declarations (e.g. `wire [3:0] a; input a;`), while permitting matching
+non-ANSI `input [3:0] a; wire [3:0] a;` pairs. -/
+def validateModuleDecls (m : NetlistModule) : Except String NetDeclTable := do
+  let mut portSet : Std.HashSet String := {}
+  for p in m.ports do
+    if portSet.contains p then
+      .error s!"duplicate port `{p}` in header of module `{m.name}`"
+    portSet := portSet.insert p
+  let mut seenWire : Std.HashMap String NetDecl := {}
+  let mut seenPort : Std.HashMap String NetDecl := {}
+  for d in m.decls do
+    match d.dir with
+    | none =>
+      if seenWire.contains d.name then
+        .error s!"duplicate wire declaration `{d.name}` in module `{m.name}`"
+      match seenPort.get? d.name with
+      | some dp =>
+        if dp.range != d.range then
+          .error s!"conflicting declaration width/range for `{d.name}` in module `{m.name}`"
+      | none => pure ()
+      seenWire := seenWire.insert d.name d
+    | some _ =>
+      if !m.ports.isEmpty && !portSet.contains d.name then
+        .error s!"port declaration `{d.name}` is missing from module `{m.name}` header"
+      if seenPort.contains d.name then
+        .error s!"duplicate or conflicting port declaration `{d.name}` in module `{m.name}`"
+      match seenWire.get? d.name with
+      | some dw =>
+        if dw.range != d.range then
+          .error s!"conflicting declaration width/range for `{d.name}` in module `{m.name}`"
+      | none => pure ()
+      seenPort := seenPort.insert d.name d
+  for p in m.ports do
+    if !seenPort.contains p then
+      .error s!"header port `{p}` in module `{m.name}` lacks input/output declaration"
+  .ok (buildDeclTable m)
+
+/-- Reject duplicate instance names within a single module scope. -/
+def validateUniqueInstNames (m : NetlistModule) : Except String Unit := do
+  let mut seen : Std.HashSet String := {}
+  for inst in m.insts do
+    if seen.contains inst.instName then
+      .error s!"duplicate instance name `{inst.instName}` in module `{m.name}`"
+    seen := seen.insert inst.instName
+
+mutual
+/-- Flatten a structural `Expr` into an MSB-first list of 1-bit `Signal`s, rejecting any
+undeclared net identifier. -/
 def flattenExpr (decls : NetDeclTable) : Expr → Except String (List Signal)
   | .const bits => .ok (bits.map Signal.const)
   | .ident name =>
     match decls.get? name with
     | some d => .ok (d.indices.map fun idx => .net { name := name, bit := idx })
-    | none => .ok [.net { name := name, bit := 0 }]
+    | none => .error s!"undeclared net `{name}`"
   | .bitSelect name idx =>
     match decls.get? name with
     | some d =>
@@ -68,7 +127,7 @@ def flattenExpr (decls : NetDeclTable) : Expr → Except String (List Signal)
       | none =>
         if idx == 0 then .ok [.net { name := name, bit := 0 }]
         else .error s!"bit select {name}[{idx}] on scalar net"
-    | none => .ok [.net { name := name, bit := idx }]
+    | none => .error s!"undeclared net `{name}` in bit-select `{name}[{idx}]`"
   | .partSelect name msb lsb =>
     let r : BitRange := { msb := msb, lsb := lsb }
     match decls.get? name with
@@ -80,10 +139,17 @@ def flattenExpr (decls : NetDeclTable) : Expr → Except String (List Signal)
         else
           .error s!"part select {name}[{msb}:{lsb}] out of range [{dr.msb}:{dr.lsb}]"
       | none => .error s!"part select {name}[{msb}:{lsb}] on scalar net"
-    | none => .ok (r.indices.map fun idx => .net { name := name, bit := idx })
-  | .concat elems => do
-    let parts ← elems.mapM (flattenExpr decls)
-    .ok parts.flatten
+    | none => .error s!"undeclared net `{name}` in part-select `{name}[{msb}:{lsb}]`"
+  | .concat elems => flattenExprList decls elems
+
+/-- Flatten a list of structural `Expr`s without `List.attachWith`. -/
+def flattenExprList (decls : NetDeclTable) : List Expr → Except String (List Signal)
+  | [] => .ok []
+  | e :: es => do
+    let s1 ← flattenExpr decls e
+    let s2 ← flattenExprList decls es
+    .ok (s1 ++ s2)
+end
 
 /-- Extract bit `bit` (0 = LSB) of a flattened MSB-first signal list. -/
 def getLsbSignal? (sigs : List Signal) (bit : Nat) : Option Signal :=
@@ -92,25 +158,52 @@ def getLsbSignal? (sigs : List Signal) (bit : Nat) : Option Signal :=
   else
     none
 
-/-- Look up an optional named port connection and extract bit `bit` (0 = LSB). -/
+/-- Look up an optional named port connection, enforce uniqueness and exact `expectedWidth`,
+and extract bit `bit` (0 = LSB). -/
 def findPortSignal? (decls : NetDeclTable) (conns : List PortConn)
-    (portName : String) (bit : Nat := 0) : Except String (Option Signal) :=
-  match conns.find? (fun c => c.port == portName) with
-  | none => .ok none
-  | some { expr := none, .. } => .ok none
-  | some { expr := some e, .. } => do
+    (portName : String) (bit : Nat := 0) (expectedWidth : Nat := 1) :
+    Except String (Option Signal) := do
+  let hits := conns.filter (fun c => c.port == portName)
+  match hits with
+  | [] => .ok none
+  | [{ expr := none, .. }] => .ok none
+  | [{ expr := some e, .. }] =>
     let sigs ← flattenExpr decls e
-    match getLsbSignal? sigs bit with
-    | some s => .ok (some s)
-    | none => .error s!"port `.{portName}` width {sigs.length} too narrow for bit {bit}"
+    if sigs.length != expectedWidth then
+      .error s!"port `.{portName}` width mismatch: expected {expectedWidth}, got {sigs.length}"
+    else
+      match getLsbSignal? sigs bit with
+      | some s => .ok (some s)
+      | none => .error s!"port `.{portName}` width {sigs.length} too narrow for bit {bit}"
+  | _ => .error s!"duplicate port connection `.{portName}`"
 
-/-- Look up a required named port connection and extract bit `bit` (0 = LSB). -/
+/-- Look up a required named port connection, enforce uniqueness and exact `expectedWidth`,
+and extract bit `bit` (0 = LSB). -/
 def requirePortSignal (decls : NetDeclTable) (instName : String)
-    (conns : List PortConn) (portName : String) (bit : Nat := 0) :
-    Except String Signal := do
-  match ← findPortSignal? decls conns portName bit with
+    (conns : List PortConn) (portName : String) (bit : Nat := 0)
+    (expectedWidth : Nat := 1) : Except String Signal := do
+  match ← findPortSignal? decls conns portName bit expectedWidth with
   | some s => .ok s
   | none => .error s!"instance `{instName}` missing required port `.{portName}`"
+
+/-- Validate all port connections on a cell instance against `kind`: rejects duplicate port
+names, unrecognized/misspelled port names, undeclared nets, and port width mismatches. -/
+def validateCellInstConns (decls : NetDeclTable) (inst : CellInst)
+    (kind : CellKind) : Except String Unit := do
+  let mut seen : Std.HashSet String := {}
+  for c in inst.conns do
+    if seen.contains c.port then
+      .error s!"duplicate port connection `.{c.port}` on instance `{inst.instName}`"
+    seen := seen.insert c.port
+    let some expectedW := kind.portWidth? c.port
+      | .error s!"unknown port `.{c.port}` on cell `{inst.cellType}` (`{inst.instName}`)"
+    match c.expr with
+    | none => pure ()
+    | some e =>
+      let sigs ← flattenExpr decls e
+      if sigs.length != expectedW then
+        .error s!"instance `{inst.instName}` port `.{c.port}` width mismatch: \
+expected {expectedW}, got {sigs.length}"
 
 /-! ## 2. Trace Driver Graph & Cycle-Safe Clock/Reset Tracing -/
 
@@ -172,7 +265,8 @@ def collectCombTraceDriver (decls : NetDeclTable) (inst : CellInst)
 /-- Build the `TraceDriver` map for all `assign`s and cell instances in a module. -/
 def buildTraceDriverMap (m : NetlistModule) (lib : CellLib) :
     Except String (Std.HashMap NetBit TraceDriver) := do
-  let decls := buildDeclTable m
+  let decls ← validateModuleDecls m
+  validateUniqueInstNames m
   let mut drvMap : Std.HashMap NetBit TraceDriver := {}
   for a in m.assigns do
     let lhsSigs ← flattenExpr decls a.lhs
@@ -184,11 +278,13 @@ def buildTraceDriverMap (m : NetlistModule) (lib : CellLib) :
       | .const _ => .error "cannot assign to constant expression"
       | .net nb => drvMap ← insertTraceDriver drvMap nb (.buf r false)
   for inst in m.insts do
-    match lib.lookup inst.cellType with
-    | none => .error s!"unknown cell type `{inst.cellType}` on instance `{inst.instName}`"
-    | some (.comb spec) =>
+    let some kind := lib.lookup inst.cellType
+      | .error s!"unknown cell type `{inst.cellType}` on instance `{inst.instName}`"
+    validateCellInstConns decls inst kind
+    match kind with
+    | .comb spec =>
       drvMap ← collectCombTraceDriver decls inst spec drvMap
-    | some (.icg spec) =>
+    | .icg spec =>
       let clkSig ← requirePortSignal decls inst.instName inst.conns spec.clkPin
       let enSig ← requirePortSignal decls inst.instName inst.conns spec.enPin
       let teSig? ←
@@ -202,21 +298,23 @@ def buildTraceDriverMap (m : NetlistModule) (lib : CellLib) :
       | some (.net outNb) =>
         let drv := TraceDriver.icg inst.instName clkSig enSig spec.enPol teSig? spec.edgePol
         drvMap ← insertTraceDriver drvMap outNb drv
-    | some (.dff spec) =>
+    | .dff spec =>
       for lane in spec.lanes do
-        match ← findPortSignal? decls inst.conns lane.qPin lane.qBit with
+        let qW := spec.pinWidth lane.qPin
+        match ← findPortSignal? decls inst.conns lane.qPin lane.qBit qW with
         | some (.net qNb) => drvMap ← insertTraceDriver drvMap qNb (.flopQ inst.instName)
         | some (.const _) => .error s!"flop `{inst.instName}` `.{lane.qPin}` cannot be constant"
         | none => pure ()
         match lane.qnPin with
         | some qnP =>
-          match ← findPortSignal? decls inst.conns qnP lane.qnBit with
+          let qnW := spec.pinWidth qnP
+          match ← findPortSignal? decls inst.conns qnP lane.qnBit qnW with
           | some (.net qnNb) =>
             drvMap ← insertTraceDriver drvMap qnNb (.flopQ inst.instName)
           | some (.const _) => .error s!"flop `{inst.instName}` `.{qnP}` cannot be constant"
           | none => pure ()
         | none => pure ()
-    | some (.latch spec) =>
+    | .latch spec =>
       match ← findPortSignal? decls inst.conns spec.qPin 0 with
       | some (.net qNb) =>
         drvMap ← insertTraceDriver drvMap qNb (.nonClockGate inst.cellType inst.instName)
@@ -232,14 +330,22 @@ def buildTraceDriverMap (m : NetlistModule) (lib : CellLib) :
           .error s!"latch `{inst.instName}` `.{qnP}` cannot be constant"
         | none => pure ()
       | none => pure ()
-    | some (.blackbox spec) =>
+    | .blackbox spec =>
       for p in spec.ports do
-        if p.dir == .output then
+        match p.dir with
+        | .input =>
           for b in List.range p.width do
-            match ← findPortSignal? decls inst.conns p.name b with
+            let _ ← requirePortSignal decls inst.instName inst.conns p.name b p.width
+        | .output =>
+          for b in List.range p.width do
+            match ← findPortSignal? decls inst.conns p.name b p.width with
             | some (.net nb) =>
               drvMap ← insertTraceDriver drvMap nb (.nonClockGate inst.cellType inst.instName)
-            | _ => pure ()
+            | some (.const _) =>
+              .error s!"blackbox `{inst.instName}` `.{p.name}` cannot drive constant"
+            | none => pure ()
+        | .inout =>
+          .error s!"inout port `.{p.name}` on blackbox `{inst.cellType}` is not supported"
   .ok drvMap
 
 /-- Cycle-safe backward clock tracer through buffers, inverters, `assign`s, and `ICG`s. -/
@@ -427,17 +533,19 @@ def traceModuleClocks (m : NetlistModule) (lib : CellLib) :
       let mut prevQBit : Option NetBit := none
       for lane in spec.lanes do
         let dSig ← requirePortSignal decls inst.instName inst.conns lane.dPin lane.dBit
+          (spec.pinWidth lane.dPin)
         let qnBit ←
           match lane.qnPin with
           | none => .ok none
           | some qnP =>
-            match ← findPortSignal? decls inst.conns qnP lane.qnBit with
+            match ← findPortSignal? decls inst.conns qnP lane.qnBit (spec.pinWidth qnP) with
             | none => .ok none
             | some (.net nb) => .ok (some nb)
             | some (.const _) =>
               .error s!"flop `{inst.instName}` `.{qnP}` cannot be constant"
         let qBit ←
-          match ← findPortSignal? decls inst.conns lane.qPin lane.qBit with
+          match ← findPortSignal? decls inst.conns lane.qPin lane.qBit
+              (spec.pinWidth lane.qPin) with
           | some (.net nb) => .ok nb
           | some (.const _) => .error s!"flop `{inst.instName}` `.{lane.qPin}` cannot be constant"
           | none => .ok { name := s!"__flop_q_{inst.instName}_{laneIdx}", bit := 0 }
@@ -481,9 +589,8 @@ def traceModuleClocks (m : NetlistModule) (lib : CellLib) :
                 | none =>
                   .error s!"flop `{inst.instName}` lane {laneIdx}: siPrevLane has no prior lane"
               else
-                match ← findPortSignal? decls inst.conns sc.siPin sc.siBit with
-                | some s => .ok s
-                | none => .ok (.const false)
+                requirePortSignal decls inst.instName inst.conns sc.siPin sc.siBit
+                  (spec.pinWidth sc.siPin)
             .ok (some (seOrig.rootReset, seOrig.pol, siSig))
         match lane.rst.kind with
         | .async => nAsync := nAsync + 1
@@ -523,14 +630,16 @@ def checkFlopKindCompat (gold impl : TracedFlop) : Except FlopKindMismatch Unit 
       , implInst := impl.instName
       , goldKind := gold.resetKind
       , implKind := impl.resetKind
-      , reason := s!"clock polarity mismatch: {repr gold.polarity} vs {repr impl.polarity}" }
+      , reason :=
+          s!"clock polarity mismatch: {gold.polarity.describe} vs {impl.polarity.describe}" }
   else if gold.resetKind != impl.resetKind then
     .error
       { goldInst := gold.instName
       , implInst := impl.instName
       , goldKind := gold.resetKind
       , implKind := impl.resetKind
-      , reason := s!"reset kind mismatch: {repr gold.resetKind} vs {repr impl.resetKind}" }
+      , reason :=
+          s!"reset kind mismatch: {gold.resetKind.describe} vs {impl.resetKind.describe}" }
   else
     match gold.resetNet, impl.resetNet with
     | some (_, gPol, gVal), some (_, iPol, iVal) =>
@@ -540,7 +649,7 @@ def checkFlopKindCompat (gold impl : TracedFlop) : Except FlopKindMismatch Unit 
           , implInst := impl.instName
           , goldKind := gold.resetKind
           , implKind := impl.resetKind
-          , reason := s!"reset polarity mismatch: {repr gPol} vs {repr iPol}" }
+          , reason := s!"reset polarity mismatch: {gPol.describe} vs {iPol.describe}" }
       else if gVal != iVal then
         .error
           { goldInst := gold.instName

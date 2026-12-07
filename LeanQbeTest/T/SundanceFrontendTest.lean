@@ -14,6 +14,7 @@ import LeanQbe.T.Examples.Sundance.Src.Header
 import LeanQbe.T.Examples.Sundance.Src.Arena
 import LeanQbe.T.Examples.Sundance.Src.Parser
 import LeanQbe.T.Examples.Sundance.Src.Cnf
+import LeanQbeTest.T.Common.StrUtil
 meta import Lean.Elab.Command
 meta import LeanQbe.T.Legal
 meta import LeanQbe.T.PrintC
@@ -24,6 +25,7 @@ meta import LeanQbe.T.Examples.Sundance.Src.Arena
 meta import LeanQbe.T.Examples.Sundance.Src.Parser
 meta import LeanQbe.T.Examples.Sundance.Src.Cnf
 meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbeTest.T.Common.StrUtil
 
 /-!
 # Sundance Phase-1 `P1-1` Frontend End-to-End Verification (`SundanceFrontendTest`)
@@ -229,11 +231,7 @@ private def smtQuantAnnot : String :=
 private def smtTrivialUnsat : String :=
   "(declare-const p Bool)\n(assert (and p (not true)))\n(check-sat)\n"
 
-private def runCmdChecked (cmd : String) (args : Array String) : IO String := do
-  let out ← IO.Process.output { cmd, args }
-  if out.exitCode != 0 then
-    throw <| IO.userError s!"{cmd} failed (exit {out.exitCode}):\n{out.stdout}\n{out.stderr}"
-  return out.stdout
+open LeanQbeTest.T.Common.StrUtil (runCmdIO)
 
 private def ubsanDriverC : String :=
   "#include <stdint.h>\n#include <stdio.h>\n#include <stdlib.h>\n" ++
@@ -293,7 +291,7 @@ private def runFrontendVM (fm : FlatModule) (inp : ByteArray) (outCap heapCap : 
     let binUb := dir / "sundance_ubsan"
     IO.FS.writeFile cFile cSrc
     IO.FS.writeFile drvFile ubsanDriverC
-    let _ ← runCmdChecked "/usr/bin/gcc" #["-std=c99", "-O2", "-fsanitize=address,undefined",
+    let _ ← runCmdIO "/usr/bin/gcc" #["-std=c99", "-O2", "-fsanitize=address,undefined",
       "-fno-sanitize-recover=all", "-I", "LeanQbe/T/Runtime",
       cFile.toString, drvFile.toString, "-o", binUb.toString]
 
@@ -302,7 +300,7 @@ private def runFrontendVM (fm : FlatModule) (inp : ByteArray) (outCap heapCap : 
       let inF := dir / s!"{tag}.in"
       let outF := dir / s!"{tag}.out"
       IO.FS.writeBinFile inF inp
-      let stdout ← runCmdChecked binUb.toString
+      let stdout ← runCmdIO binUb.toString
         #[inF.toString, outF.toString, toString ocap, toString hcap]
       let rc : UInt64 := if stdout.trimAscii.toString == "RC=1" then 1 else 0
       let outBytes ← IO.FS.readBinFile outF

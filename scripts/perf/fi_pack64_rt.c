@@ -2,7 +2,7 @@
  * Zero-dependency static C99 runtime shim & 8-suite benchmark driver for
  * pre-validated pure-bytecode `Pack64VM` programs (`.p64`).
  *
- * Links directly with Lean-generated `Pack64VM.opt.o`, `Pack64VMStep.o`,
+ * Links directly with unmodified Lean-generated `Pack64VM.o`, `Pack64VMStep.o`,
  * `CallBank.o`, `VMStep.o`, `VM.o`, `VMTypes.o`, `LimbKernel.o`, `Frame.o`,
  * `Mem.o`, `ByteArrayLE.o`, `Descr.o`, `Word.o`, `Instr.o`, and `FiPack64Loader.o`
  * on BOTH `x86_64` and `aarch64` with `-static` (zero `libLean` / `libuv` / `libc++`
@@ -59,19 +59,65 @@ static void fi_oom(void) {
   abort();
 }
 
+#define FI_SMALL_MAX_SZ 64u
+#define FI_SMALL_BINS   (FI_SMALL_MAX_SZ / 8u)
+
+static void *g_fi_small_free[FI_SMALL_BINS];
+
+static __attribute__((noinline)) lean_object *fi_alloc_small_refill(unsigned bin, size_t asz) {
+  size_t stride = (asz + 15u) & ~(size_t)15u;
+  const size_t batch = 64u;
+  uint8_t *blk = (uint8_t *)malloc(batch * stride);
+  if (!blk) fi_oom();
+  void *head = NULL;
+  for (size_t i = batch - 1u; i >= 1u; i--) {
+    void *cell = blk + i * stride;
+    *(void **)cell = head;
+    head = cell;
+  }
+  g_fi_small_free[bin] = head;
+  lean_object *o = (lean_object *)blk;
+  o->m_cs_sz = (uint16_t)asz;
+  return o;
+}
+
+static inline void fi_free_obj(lean_object *o) {
+  unsigned csz = o->m_cs_sz;
+  if (LEAN_LIKELY(csz != 0u && csz <= FI_SMALL_MAX_SZ && (csz & 7u) == 0u)) {
+    unsigned bin = (csz >> 3) - 1u;
+    *(void **)o = g_fi_small_free[bin];
+    g_fi_small_free[bin] = o;
+    return;
+  }
+  free(o);
+}
+
 mi_decl_nodiscard mi_decl_export mi_decl_restrict void *mi_malloc(size_t size) mi_attr_noexcept {
-  void *p = malloc(size == 0u ? 8u : size);
+  size_t n = size < sizeof(lean_object) ? sizeof(lean_object) : size;
+  void *p = malloc(n);
   if (!p) fi_oom();
+  ((lean_object *)p)->m_cs_sz = 0u;
   return p;
 }
 
 mi_decl_export void mi_free(void *p) mi_attr_noexcept {
-  free(p);
+  if (p) fi_free_obj((lean_object *)p);
 }
 
 LEAN_EXPORT LEAN_ATTR_MALLOC lean_object *lean_alloc_small_object_core(unsigned sz) {
   size_t asz = ((size_t)sz + 7u) & ~(size_t)7u;
   if (asz == 0u) asz = 8u;
+  if (LEAN_LIKELY(asz <= FI_SMALL_MAX_SZ)) {
+    unsigned bin = (unsigned)(asz >> 3) - 1u;
+    void *head = g_fi_small_free[bin];
+    if (LEAN_LIKELY(head != NULL)) {
+      g_fi_small_free[bin] = *(void **)head;
+      lean_object *o = (lean_object *)head;
+      o->m_cs_sz = (uint16_t)asz;
+      return o;
+    }
+    return fi_alloc_small_refill(bin, asz);
+  }
   lean_object *o = (lean_object *)malloc(asz);
   if (!o) fi_oom();
   o->m_cs_sz = (uint16_t)(asz <= 0xffffu ? asz : 0xffffu);
@@ -79,13 +125,15 @@ LEAN_EXPORT LEAN_ATTR_MALLOC lean_object *lean_alloc_small_object_core(unsigned 
 }
 
 LEAN_EXPORT lean_object *lean_alloc_object(size_t sz) {
-  void *p = malloc(sz == 0u ? 8u : sz);
-  if (!p) fi_oom();
-  return (lean_object *)p;
+  size_t n = sz < sizeof(lean_object) ? sizeof(lean_object) : sz;
+  lean_object *o = (lean_object *)malloc(n);
+  if (!o) fi_oom();
+  o->m_cs_sz = 0u;
+  return o;
 }
 
 LEAN_EXPORT void lean_free_object(lean_object *o) {
-  free(o);
+  fi_free_obj(o);
 }
 
 LEAN_EXPORT void lean_inc_ref_huge_n(lean_object *o, size_t n) {
@@ -127,37 +175,37 @@ LEAN_EXPORT void lean_dec_ref_cold(lean_object *o) {
       unsigned n = o->m_other;
       lean_object **objs = lean_ctor_obj_cptr(o);
       if (n == 0u) {
-        free(o);
+        fi_free_obj(o);
         return;
       }
       for (unsigned i = 0; i + 1u < n; i++) {
         lean_dec(objs[i]);
       }
       lean_object *tail = objs[n - 1u];
-      free(o);
+      fi_free_obj(o);
       o = tail;
     } else if (tag == LeanClosure) {
       unsigned n = lean_closure_num_fixed(o);
       lean_object **objs = lean_closure_arg_cptr(o);
       if (n == 0u) {
-        free(o);
+        fi_free_obj(o);
         return;
       }
       for (unsigned i = 0; i + 1u < n; i++) {
         lean_dec(objs[i]);
       }
       lean_object *tail = objs[n - 1u];
-      free(o);
+      fi_free_obj(o);
       o = tail;
     } else if (tag == LeanArray) {
       lean_array_object *a = lean_to_array(o);
       for (size_t i = 0; i < a->m_size; i++) {
         lean_dec(a->m_data[i]);
       }
-      free(o);
+      fi_free_obj(o);
       return;
     } else {
-      free(o);
+      fi_free_obj(o);
       return;
     }
   }
@@ -244,7 +292,7 @@ LEAN_EXPORT lean_object *lean_panic_fn(lean_object *def_val, lean_object *msg) {
 
 /* --- Array & ByteArray Primitives --- */
 
-LEAN_EXPORT lean_obj_res lean_copy_sarray(lean_obj_arg a, size_t cap) {
+LEAN_EXPORT __attribute__((cold, noinline)) lean_obj_res lean_copy_sarray(lean_obj_arg a, size_t cap) {
   unsigned esz = lean_sarray_elem_size(a);
   size_t sz = lean_sarray_size(a);
   if (cap < sz) cap = sz;
@@ -256,7 +304,7 @@ LEAN_EXPORT lean_obj_res lean_copy_sarray(lean_obj_arg a, size_t cap) {
   return r;
 }
 
-LEAN_EXPORT lean_obj_res lean_copy_sarray_nonlinear(lean_obj_arg a, size_t cap) {
+LEAN_EXPORT __attribute__((cold, noinline)) lean_obj_res lean_copy_sarray_nonlinear(lean_obj_arg a, size_t cap) {
   return lean_copy_sarray(a, cap);
 }
 
@@ -371,10 +419,8 @@ LEAN_EXPORT lean_object *lean_byte_array_copy_slice(
   }
 
   size_t new_cap = new_sz;
-  if (!exact) {
-    size_t cap0 = lean_sarray_capacity(dest);
-    size_t dbl = (cap0 > SIZE_MAX / 2u) ? SIZE_MAX : (cap0 * 2u);
-    if (dbl > new_cap) new_cap = dbl;
+  if (!exact && new_sz > d_sz) {
+    new_cap = (new_sz > SIZE_MAX / 2u) ? SIZE_MAX : (new_sz * 2u);
   }
   lean_obj_res r = lean_alloc_sarray(1u, new_sz, new_cap);
   uint8_t *rp = lean_sarray_cptr(r);
@@ -515,11 +561,28 @@ LEAN_EXPORT lean_obj_res lean_nat_big_shiftr(b_lean_obj_arg a1, b_lean_obj_arg a
   return fi_box_u128(v1 >> (unsigned)sh);
 }
 
-/* Initialize `Frame.regsZeros` (persistent 2,048-byte zero ByteArray matching `Frame.regsZeros_size`) */
+LEAN_EXPORT lean_obj_res l_BitVec_ofNat(b_lean_obj_arg w, b_lean_obj_arg n) {
+  unsigned __int128 bw = fi_unbox_u128(w);
+  unsigned __int128 vn = fi_unbox_u128(n);
+  if (bw == 0u) return lean_box(0u);
+  if (bw < 128u) {
+    unsigned __int128 mask = (((unsigned __int128)1u) << (unsigned)bw) - 1u;
+    vn &= mask;
+  }
+  return fi_box_u128(vn);
+}
+
+extern void fi_init_pack64_vm_modules(void) __attribute__((weak));
+
+/* Initialize all linked Lean `Pack64VM` runtime modules (or `Frame.regsZeros` when standalone) */
 static void fi_runtime_init_once(void) {
   static int initialized = 0;
   if (initialized) return;
   initialized = 1;
+  if (fi_init_pack64_vm_modules) {
+    fi_init_pack64_vm_modules();
+    return;
+  }
   size_t zsz = 2048u;
   lean_object *z = lean_alloc_sarray(1u, zsz, zsz);
   memset(lean_sarray_cptr(z), 0, zsz);

@@ -10,7 +10,7 @@ import LeanQbe.T.Arm64.LratBytes
 import LeanQbe.T.Arm64.Examples.NativeLratBytes
 import LeanQbe.T.Arm64.Native.Realize
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
