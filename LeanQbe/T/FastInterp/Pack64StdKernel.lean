@@ -21,15 +21,20 @@ public import LeanQbe.T.FastInterp.Pack64Float64
 /-!
 # Unified Pure-Bytecode Stdlib Kernel Side-Table, Validator & Codec (`Pack64StdKernel`)
 
-M1-clean (0 proof imports, 0 `unsafe`, 0 `@[extern]`) unified dispatch side-table routing all 6
-verified pure-Lean stdlib kernels through ONE secondary opcode (`stdKernelOpcode := 130`) so
-`Pack64VMStep`'s primary dispatch table stays `<= 42` arms:
+M1-clean (0 proof imports, 0 `unsafe`, 0 `@[extern]`) unified dispatch side-table routing all 9
+verified pure-Lean stdlib kernels (`subop = 0..8`) through ONE secondary opcode
+(`stdKernelOpcode := 130`) so `Pack64VMStep`'s primary dispatch table stays `<= 42` arms:
 * `subop = 0`: `MemKernel` (`memzero`/`memset`/`memcpy` 1/4/8-byte counted loops)
 * `subop = 1`: `LimbAddKernel` (`mpn_add_n` conditional/unconditional carry-chain loops)
-* `subop = 2`: `ScanKernel` (`scanU64AndNz`, `scanU8SkipWs`, `scanU8ParseDec`)
+* `subop = 2`: `ScanKernel` (`scanU64AndNz`, `scanU8SkipWs`, `scanU8ParseDec`, `scanU8WsRot`,
+  `scanU32OrEq`, `scanU32ShlEq`)
 * `subop = 3`: `Leb128Kernel` (ULEB128 / SLEB128 varint decoder loops)
 * `subop = 4`: `MemBitKernel` (`InvExpr`/`cmpI` word-copy, word-wise bitwise update & scan loops)
 * `subop = 5`: `NatGcdKernel` (relocation-invariant 7-fn Lehmer `bn_nat_gcd` closure)
+* `subop = 6`: `IndirectScanKernel` (`u32U8`, `i32AbsScan`, `i32AbsClear`, `u32U32Count`,
+  `link32U8`)
+* `subop = 7`: `SortShiftKernel` (insertion-sort shift loop)
+* `subop = 8`: `Pack64Float64` (`f64u_add` / `f64u_mul` IEEE-754 canonical software float64)
 
 Also provides the flat little-endian binary codec (`encodeStdKernelEntry` / `decodeStdKernelEntry`
 / `packStdKernelFlat`) shared between `.p64` serialization and the V6 cold kernel decoder.
@@ -43,7 +48,7 @@ namespace LeanQbe.T.FastInterp
 
 @[expose] public section
 
-/-- Unified secondary opcode routing all 6 verified stdlib kernels (`130`). -/
+/-- Unified secondary opcode routing all 9 verified stdlib kernels (`130`, `subop = 0..8`). -/
 abbrev stdKernelOpcode : UInt8 := 130
 
 abbrev stdSubMem : UInt8 := 0

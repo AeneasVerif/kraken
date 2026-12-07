@@ -32,6 +32,7 @@ import LeanQbe.T.Examples.Kissat.Src.Backtrack
 import LeanQbe.T.Examples.Kissat.Src.Clause
 import LeanQbe.T.Examples.Kissat.Src.Tiers
 import LeanQbe.T.Examples.Kissat.Src.Bump
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.FastInterp.Pack64
 meta import LeanQbe.T.FastInterp.Pack64VM
 meta import LeanQbe.T.FastInterp.Pack64StdKernel
@@ -58,7 +59,8 @@ meta import LeanQbe.T.Examples.Kissat.Src.Bump
 Verifies all Wave-5 pure-Lean opcode-`130` stdlib kernels (`ScanKernel v2` `u8WsRot`/`u32OrEq`/
 `u32ShlEq`, `IndirectScanKernel` `subop = 6`, `SortShiftKernel` `subop = 7`, `Pack64Float64`
 `subop = 8`):
-1. `#print axioms` (`<= std3`, `0` sorry, `0` unsafe) on all Wave-5 kernel & Pack64 VM theorems.
+1. `#assert_std3` / `#guard_msgs in #print axioms` (`<= std3`, `0` sorry, `0` unsafe) on all
+   Wave-5 kernel & Pack64 VM theorems.
 2. Flat LE binary codec roundtrip (`packStdKernelFlat` / `decodeStdKernelEntry` /
    `encodeStdKernelEntry` / `decodeStdKernelsLoop`) across all new Wave-5 `StdKernelDesc` variants.
 3. Live recognition, `checkPacked`, tamper rejection, and bit-exact parity across:
@@ -79,8 +81,14 @@ open LeanQbe.T.Examples.FastInterp
 open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Kissat.Src
 
-/-! ## 1. Single-Line Axiom Audit (`<= std3`) -/
+/-! ## 1. Compile-Time Axiom Audit (`<= std3`) -/
 
+#assert_std3 LeanQbe.T.FastInterp.checkFloat64Canon_avm_exact
+#assert_std3 LeanQbe.T.FastInterp.checkScanU64AndNzAt_sound
+#assert_std3 LeanQbe.T.FastInterp.checkScanU8WsAt_sound
+#assert_std3 LeanQbe.T.FastInterp.checkScanU8DecAt_sound
+
+-- Theorems over `ByteArrayLE.lean` (`@[extern c inline]` LE polyfills):
 /-- info:
 'LeanQbe.T.FastInterp.checkScanU8WsRotAt_sound'
 depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -129,13 +137,6 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.sortShift_concrete_equiv
-
-/-- info:
-'LeanQbe.T.FastInterp.checkFloat64Canon_avm_exact'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.checkFloat64Canon_avm_exact
 
 /-- info:
 'LeanQbe.T.FastInterp.stepPackFloat64_refines'

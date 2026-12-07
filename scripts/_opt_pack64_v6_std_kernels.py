@@ -822,7 +822,7 @@ H_COLD static lean_object* h_k_ind_scan(H_ARGS) {
         if (has_u) {
           uint64_t nl = 0ULL - lit;
           if (u == nl) {
-            slots[k->s2] = nl; slots[k->s3] = lit; slots[k->s4] = sign;
+            slots[k->s3] = lit; slots[k->s4] = sign;
             slots[k->s5] = idx; slots[k->s7] = vo; slots[k->s0] = p1; slots[k->s2] = nl;
             K8_JMP(p_i32(pc->b + 16));
           }
@@ -830,7 +830,7 @@ H_COLD static lean_object* h_k_ind_scan(H_ARGS) {
         if (__builtin_expect(p1 > sz || sz - p1 < 4, 0)) { NEXT2(); }
         uint64_t nxt = (uint64_t)rd32(mem + p1);
         if (nxt != 0) { p = p1; lit32 = nxt; continue; }
-        slots[k->s2] = 0; slots[k->s3] = lit; slots[k->s4] = sign;
+        slots[k->s3] = lit; slots[k->s4] = sign;
         slots[k->s5] = idx; slots[k->s7] = vo; slots[k->s0] = p1; slots[k->s2] = 0;
         K8_JMP(p_i32(pc->b + 12));
       } else {
