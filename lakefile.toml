@@ -7,9 +7,15 @@ requiresModuleSystem = true
 autoImplicit = false
 relaxedAutoImplicit = false
 
+[[require]]
+name = "Sail"
+git = "https://github.com/rems-project/lean-sail"
+rev = "v10"
+
 [[lean_lib]]
 name = "Kraken"
 globs = ["Kraken.*"]  # TODO: move the tests out of `Kraken`
+allowNonModules = true  # `Kraken.X64.Sail` imports Sail-generated code, which does not use the module system
 
 [[lean_lib]]
 name = "KrakenAArch64"
