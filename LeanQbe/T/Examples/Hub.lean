@@ -987,6 +987,10 @@ public import LeanQbe.T.Examples.FiatCrypto.P256.P256AddSubSpec
 public import LeanQbe.T.Examples.FiatCrypto.P256.P256Native
 public import LeanQbe.T.Examples.FiatCrypto.P256ADX
 public import LeanQbe.T.Examples.FiatCrypto.P256Cert
+public import LeanQbe.T.Examples.FiatCrypto.P256Ecc.Cert
+public import LeanQbe.T.Examples.FiatCrypto.P256Ecc.CurveMath
+public import LeanQbe.T.Examples.FiatCrypto.P256Ecc.Program
+public import LeanQbe.T.Examples.FiatCrypto.P256Ecc.Proofs
 public import LeanQbe.T.Examples.FiatCrypto.P256Flat
 public import LeanQbe.T.Examples.FiatCrypto.P384Curve448.P384C448
 public import LeanQbe.T.Examples.FiatCrypto.P384Curve448.P384C448Native
