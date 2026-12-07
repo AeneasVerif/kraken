@@ -943,7 +943,11 @@ public import LeanQbe.T.Examples.FiatCrypto.Curve25519.Fe64Math
 public import LeanQbe.T.Examples.FiatCrypto.Dettman.Dettman
 public import LeanQbe.T.Examples.FiatCrypto.Kit.LimbMem
 public import LeanQbe.T.Examples.FiatCrypto.Kit.LimbNative
+public import LeanQbe.T.Examples.FiatCrypto.P256.P256ADX
+public import LeanQbe.T.Examples.FiatCrypto.P256.P256ADXProg
+public import LeanQbe.T.Examples.FiatCrypto.P256.P256ADXSpec
 public import LeanQbe.T.Examples.FiatCrypto.P256.P256AddSubMath
+public import LeanQbe.T.Examples.FiatCrypto.P256.P256Native
 public import LeanQbe.T.Examples.FiatCrypto.P256ADX
 public import LeanQbe.T.Examples.FiatCrypto.P256Cert
 public import LeanQbe.T.Examples.FiatCrypto.P256Flat
@@ -951,6 +955,9 @@ public import LeanQbe.T.Examples.FiatCrypto.Poly1305.Fe44
 public import LeanQbe.T.Examples.FiatCrypto.Poly1305.Fe44Math
 public import LeanQbe.T.Examples.FiatCrypto.Poly1305.Fe44Native
 public import LeanQbe.T.Examples.FiatCrypto.Poly1305.Fe44Spec
+public import LeanQbe.T.Examples.FiatCrypto.Sat.SatK
+public import LeanQbe.T.Examples.FiatCrypto.Sat.SatKSpec
+public import LeanQbe.T.Examples.FiatCrypto.Sat.WeightStream
 public import LeanQbe.T.Examples.FiatCrypto.Secp256k1.Fe52
 public import LeanQbe.T.Examples.FiatCrypto.Secp256k1.Fe52Math
 public import LeanQbe.T.Examples.FiatCrypto.Secp256k1.Fe52Native
