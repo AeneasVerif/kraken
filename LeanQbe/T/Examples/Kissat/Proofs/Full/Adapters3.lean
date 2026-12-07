@@ -1062,10 +1062,10 @@ public theorem search_rephase_le :
     arrLensOk_sub hsub hlen, hw.witness, hw.watch_ok, hw.marks_clear.2, hw.arena_nodup,
     hw.dense_zero, search_carve_m6 Spec.Search.searchArrs_nodup hwnd hsub hp h ext vs hm, ?_⟩
   intro unass' te' prop' cl' unfl' wlen' wu' nb' hl' qsi' qss' qf' ql' ta' ba' oom' fuel'
-    ctype' cref' c0' c1' st' ag' ni' inc' wcnt' rep' rlim' ext' vs' m' _ hm6' hwb' hlen' hunown
+    ctype' cref' c0' c1' st' ag' ni' cfl' inc' wcnt' rep' rlim' ext' vs' m' _ hm6' hwb' hlen' hunown
     hgu23 hcw' hdw' hlm' hnd' hperm _ hcl_le hfl_le hfd_cl hm'
   let h' := Spec.Walk.rephaseHdr h unass' te' prop' cl' unfl' wlen' wu' nb' hl' qsi' qss' qf' ql'
-    ta' ba' oom' fuel' ctype' cref' c0' c1' st' ag' ni' inc' wcnt' rep' rlim'
+    ta' ba' oom' fuel' ctype' cref' c0' c1' st' ag' ni' cfl' inc' wcnt' rep' rlim'
   let vs'' := patchArr Spec.Walk.walkArrs vs' vs
   have hcf : h.CfgEq h' := rfl
   have hsb' := searchHdrBounds_of_cfg hcf hsb hwb'.dense hsb.tmp_len_le hsb.min_clr_len_le

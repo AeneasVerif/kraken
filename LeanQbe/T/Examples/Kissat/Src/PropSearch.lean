@@ -811,7 +811,11 @@ u64 kissat_flush_trail(FullHdr *h) {
   if (h->oom != 0ULL) { return 0ULL; }
   if (h->propagated < h->trail_end) {
     u64 pr = kissat_search_propagate(h);
-    if (pr == 1ULL) { h->inconsistent = 1ULL; return 20ULL; }
+    if (pr == 1ULL) {
+      if (h->probing == 0ULL) { h->conflicts = h->conflicts + 1ULL; }
+      h->inconsistent = 1ULL;
+      return 20ULL;
+    }
     if (pr != 0ULL || h->oom != 0ULL) { return 0ULL; }
   }
   h->trail_end = 0ULL;

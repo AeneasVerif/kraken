@@ -255,7 +255,19 @@ private theorem fl_lengths_set_stats {h : FullHdr} {vs : ArrVals} (hl : FailedLi
   Expr.let_ (Op.mk (.sext 8 32) (Arg.var p_t0.fst, ())) fun p_z0 =>
   Expr.let_ (Op.mk (.cmp .slt i32 .bool rfl) (Arg.var p_9.fst, Arg.var p_z0.fst, ())) fun p_s =>
   Expr.jnz (Arg.var p_s.fst)
-    (Expr.ret (Arg.imm 20, ()))
+    (@Expr.group Val Cont [i64] [[]] (fun _ =>
+      Blocks.cons (fun _ => Expr.ret (Arg.imm 20, ()))
+      Blocks.nil) fun Js_cfl =>
+      Expr.let_ (Op.mk (.add i64) (Arg.var hp, Arg.imm 520, ())) fun p_pr =>
+      Expr.load i64 (Arg.var p_pr.fst) fun ld_pr =>
+      Expr.let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var ld_pr, Arg.imm 0, ())) fun p_peq =>
+      Expr.jnz (Arg.var p_peq.fst)
+        (Expr.let_ (Op.mk (.add i64) (Arg.var hp, Arg.imm 336, ())) fun p_c1 =>
+         Expr.load i64 (Arg.var p_c1.fst) fun ld_c =>
+         Expr.let_ (Op.mk (.add i64) (Arg.var ld_c, Arg.imm 1, ())) fun p_c2 =>
+         Expr.let_ (Op.mk (.add i64) (Arg.var hp, Arg.imm 336, ())) fun p_c3 =>
+         Expr.store (t := i64) (Arg.var p_c2.fst) (Arg.var p_c3.fst) (Expr.jump Js_cfl.fst ()))
+        (Expr.jump Js_cfl.fst ()))
     (@Expr.group Val Cont [i64] [[]] (fun _ =>
       Blocks.cons (fun _ =>
         Expr.let_ (Op.mk (.add i64) (Arg.var k, Arg.imm 1, ())) fun p_k1 =>
@@ -423,6 +435,8 @@ private theorem fl_assignInv_of_void {F0 : CNF Nat} {F_cur : List (List Nat)} {h
 private theorem fl_post_assign_step_wp {Γ Q X}
     {F : BitVec 64 → FullHdr → Mem 64 → Prop}
     {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop}
+    (hF : ∀ hp h1 h2, h1.CfgEq h2 → h2.cur_vars = h1.cur_vars → h2.wlen = h1.wlen →
+      F hp h1 = F hp h2)
     (hAssign : ∀ a m Q X, flAssign0SpecWith F a m Q X →
       Γ "kissat_assign_at_level" [i64, i32, i32, i32] [] a m Q X)
     {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -494,17 +508,45 @@ private theorem fl_post_assign_step_wp {Γ Q X}
           rw [hinv_k.cl0] at hle; exact Nat.le_zero.mp hle
         have hnu_ent := hinv_k.sp.vals_level0_sound _ hu_opp_lt hu_opp_true hu_opp_lvl0
         have hunsat : F0.Unsat := fl_unsat_of_unit_pair hinv_k.sp.ext_sound.2 hu_ent hnu_ent
-        refine hQ 20#64 h_k ext_b vs_k m_k
-          { cfg_eq := hinv_k.cfg, m6 := hm6_b, ext_w2a := hw2a_b, lengths := hinv_k.len
-            ret_cases := Or.inr (Or.inr rfl), cur_vars_eq := hinv_k.cv, arena_len_eq := hinv_k.al
-            wlen_eq := hinv_k.wl, fuel_eq := hinv_k.fu, probing_eq := hinv_k.pb
-            dense_mode_eq := hinv_k.dm, oom_eq := hinv_k.om, extend_len_eq := hinv_k.ex,
-            arena_eq := hinv_k.ar
-            frame_dec_eq := hinv_k.fd, mrk_zero := hinv_k.mz
-            cur_level_le := by rw [hinv_k.cl0]; exact Nat.zero_le _
-            on_20 := fun _ => ⟨hunsat, hinv_k.sp.toFailedLitOtfsCoreInvW⟩
-            on_0 := fun h => by cases h
-            on_1 := fun h => by cases h } hm_k_f
+        refine wp_join_group (ts := [])
+          (fun () m_r => ∃ h_r, FlAssignInv F0 F_cur hp h h_r ext_b vs vs_k vs_k.tmp_lits ∧
+            (FailedLitMem hp h_r ext_b vs_k ⋆ F hp h_r ⋆ R) m_r)
+          (fun _ ⟨⟩ m_r ⟨h_r, hinv_r, hm_r⟩ => by
+            rw [Blocks.get_here]
+            sym =>
+              fsteps_nogrp
+              ftactic =>
+                exact hQ 20#64 h_r ext_b vs_k m_r
+                  { cfg_eq := hinv_r.cfg, m6 := hm6_b, ext_w2a := hw2a_b, lengths := hinv_r.len
+                    ret_cases := Or.inr (Or.inr rfl), cur_vars_eq := hinv_r.cv
+                    arena_len_eq := hinv_r.al, wlen_eq := hinv_r.wl, fuel_eq := hinv_r.fu
+                    probing_eq := hinv_r.pb, dense_mode_eq := hinv_r.dm, oom_eq := hinv_r.om
+                    extend_len_eq := hinv_r.ex, arena_eq := hinv_r.ar, frame_dec_eq := hinv_r.fd
+                    mrk_zero := hinv_r.mz, cur_level_le := by rw [hinv_r.cl0]; exact Nat.zero_le _
+                    on_20 := fun _ => ⟨hunsat, hinv_r.sp.toFailedLitOtfsCoreInvW⟩
+                    on_0 := (fun h => by cases h), on_1 := (fun h => by cases h) } hm_r)
+          (fun _ _ => by
+            clear hm_k_f
+            sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  rename_i m_ec hm_ec
+                  let h_ec := h_k.set_conflicts (h_k.conflicts + 1)
+                  have hfr_ec := (fl_hdr_set_stats_frame h_k (h_k.conflicts + 1)).1
+                  have hlen_ec := (fl_lengths_set_stats hinv_k.len (h_k.conflicts + 1)).1
+                  have hinv_ec := fl_assignInv_of_void hinv_k hfr_ec hlen_ec
+                    rfl rfl rfl rfl rfl rfl rfl rfl rfl
+                  have hF_ec : F hp h_k = F hp h_ec :=
+                    hF hp h_k h_ec hfr_ec.cfg (congrArg CoreHdrExceptMcl.cur_vars hfr_ec.core)
+                      (congrArg CoreHdrExceptMcl.wlen hfr_ec.core)
+                  have hm_ec' : (FailedLitMem hp h_ec ext_b vs_k ⋆ F hp h_ec ⋆ R) m_ec := by
+                    rw [← flFocusMem_eq_failedLitMem hinv_ec.cfg, ← hF_ec]
+                    dsimp only [FlFocusMem, h_ec]; framecalc
+                  exact ⟨h_ec, hinv_ec, hm_ec'⟩
+              · ftactic =>
+                  have hm_k' : (FailedLitMem hp h_k ext_b vs_k ⋆ F hp h_k ⋆ R) m_k := by
+                    rw [← flFocusMem_eq_failedLitMem hinv_k.cfg]; exact hm_k
+                  exact ⟨h_k, { hinv_k with tmp := rfl }, hm_k'⟩)
     · ftactic =>
         refine wp_join_group (ts := [])
           (fun () m_n => ∃ h_n vs_n, FlAssignInv F0 F_cur hp h h_n ext_b vs vs_n tmp_t ∧
@@ -836,7 +878,7 @@ public theorem fl_post_loop_wp {Γ Q X}
                                   have hk_lt : k.toNat < (ucnt_f + 1).toNat := by assumption
                                   have hk1 : (k + 1).toNat = k.toNat + 1 :=
                                     bv64_add1_toNat_lt (by omega)
-                                  exact fl_post_assign_step_wp hAssign hpre.lengths.max_vars_lt
+                                  exact fl_post_assign_step_wp hF hAssign hpre.lengths.max_vars_lt
                                     hcv_le hucnt_lt hucnt1_to hk_lt hbp.m6 hbp.ext_w2a htmp_t
                                     hinv_k hm_k
                                     (fun h_n vs_n m_n hinv_n hm_n =>

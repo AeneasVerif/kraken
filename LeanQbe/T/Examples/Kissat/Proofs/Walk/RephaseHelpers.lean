@@ -102,8 +102,8 @@ public structure RephaseInv (F0 : CNF Nat) (F_cur : List (List Nat)) (h0 h : Ful
     rephaseHdr h0 h.unassigned h.trail_end h.propagated h.cur_level h.unflushed h.wlen h.wusable
       h.num_binary h.heap_len h.q_search_idx h.q_search_stamp h.q_first h.q_last
       h.target_assigned h.best_assigned h.oom h.fuel h.confl_type h.confl_ref h.confl_lit0
-      h.confl_lit1 h.search_ticks h.arena_garbage h.num_irred h.inconsistent h.walk_cnt_stat
-      h.rephased h.rephase_limit
+      h.confl_lit1 h.search_ticks h.arena_garbage h.num_irred h.conflicts h.inconsistent
+      h.walk_cnt_stat h.rephased h.rephase_limit
   geom : M6Geom hp ext
   bounds : WalkHdrBounds h
   del_lt : h.delayed_cap.toNat < dimacsBound
@@ -157,10 +157,10 @@ public abbrev RephasePostQ (F0 : CNF Nat) (F_cur : List (List Nat)) (h0 : FullHd
     (hp : BitVec 64) (vs0 : ArrVals) (R : Mem 64 → Prop) (Q : Tup Val [] → Mem 64 → Prop) :
     Prop :=
   ∀ (unass' te' prop' cl' unfl' wlen' wu' nb' hl' qsi' qss' qf' ql' ta' ba' oom' fuel'
-      ctype' cref' c0' c1' st' ag' ni' inc' wcnt' rep' rlim' : BitVec 64)
+      ctype' cref' c0' c1' st' ag' ni' cfl' inc' wcnt' rep' rlim' : BitVec 64)
     (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
     let h' := rephaseHdr h0 unass' te' prop' cl' unfl' wlen' wu' nb' hl' qsi' qss' qf' ql'
-      ta' ba' oom' fuel' ctype' cref' c0' c1' st' ag' ni' inc' wcnt' rep' rlim'
+      ta' ba' oom' fuel' ctype' cref' c0' c1' st' ag' ni' cfl' inc' wcnt' rep' rlim'
     M6Geom hp ext' → WalkHdrBounds h' → ArrLensOk h' walkArrs vs' →
     (∀ a, a ∉ walkArrs → vs' a = vs0 a) → vs'.glue_used[23]? = vs0.glue_used[23]? →
     CoreWitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
@@ -188,7 +188,7 @@ public theorem walkRephase_ret_unstable {F0 : CNF Nat} {F_cur : List (List Nat)}
       h0.unflushed h0.wlen h0.wusable h0.num_binary h0.heap_len h0.q_search_idx
       h0.q_search_stamp h0.q_first h0.q_last h0.target_assigned h0.best_assigned h0.oom h0.fuel
       h0.confl_type h0.confl_ref h0.confl_lit0 h0.confl_lit1 h0.search_ticks h0.arena_garbage
-      h0.num_irred h0.inconsistent h0.walk_cnt_stat h0.rephased h0.mode_confl_lim := by
+      h0.num_irred h0.conflicts h0.inconsistent h0.walk_cnt_stat h0.rephased h0.mode_confl_lim := by
     dsimp only [h1]; cases h0; rfl
   have hcfg : h0.CfgEq h1 := by cases h0; rfl
   have hm' : RephaseMem h1 hp ext0 vs0 R m := by
@@ -199,8 +199,8 @@ public theorem walkRephase_ret_unstable {F0 : CNF Nat} {F_cur : List (List Nat)}
   exact hQ h0.unassigned h0.trail_end h0.propagated h0.cur_level h0.unflushed h0.wlen
     h0.wusable h0.num_binary h0.heap_len h0.q_search_idx h0.q_search_stamp h0.q_first h0.q_last
     h0.target_assigned h0.best_assigned h0.oom h0.fuel h0.confl_type h0.confl_ref h0.confl_lit0
-    h0.confl_lit1 h0.search_ticks h0.arena_garbage h0.num_irred h0.inconsistent h0.walk_cnt_stat
-    h0.rephased h0.mode_confl_lim ext0 vs0 m
+    h0.confl_lit1 h0.search_ticks h0.arena_garbage h0.num_irred h0.conflicts h0.inconsistent
+    h0.walk_cnt_stat h0.rephased h0.mode_confl_lim ext0 vs0 m
     hg (walkHdrBounds_of_cfgEq (hSpec ▸ hcfg) hb (by cases h0; rfl) (by cases h0; rfl)
       (by cases h0; rfl) (by cases h0; rfl) (by cases h0; rfl))
     (arrLensOk_congr_hdr (hSpec ▸ hcfg) hlen) (fun _ _ => rfl) rfl
@@ -225,8 +225,8 @@ public theorem walkRephase_set_hdr {F0 : CNF Nat} {F_cur : List (List Nat)}
     (h'eq : h' = rephaseHdr h0 h'.unassigned h'.trail_end h'.propagated h'.cur_level h'.unflushed
       h'.wlen h'.wusable h'.num_binary h'.heap_len h'.q_search_idx h'.q_search_stamp h'.q_first
       h'.q_last h'.target_assigned h'.best_assigned h'.oom h'.fuel h'.confl_type h'.confl_ref
-      h'.confl_lit0 h'.confl_lit1 h'.search_ticks h'.arena_garbage h'.num_irred h'.inconsistent
-      h'.walk_cnt_stat h'.rephased h'.rephase_limit)
+      h'.confl_lit0 h'.confl_lit1 h'.search_ticks h'.arena_garbage h'.num_irred h'.conflicts
+      h'.inconsistent h'.walk_cnt_stat h'.rephased h'.rephase_limit)
     (hcv : h'.cur_vars = h.cur_vars) (hal : h'.arena_len = h.arena_len)
     (hwl : h'.wlen = h.wlen) (hte : h'.trail_end = h.trail_end)
     (hpr : h'.propagated = h.propagated)
@@ -315,20 +315,21 @@ public theorem walkRephase_apply_ret {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hm' : (Eq ((rephaseHdr h0 h.unassigned h.trail_end h.propagated h.cur_level h.unflushed
       h.wlen h.wusable h.num_binary h.heap_len h.q_search_idx h.q_search_stamp h.q_first h.q_last
       h.target_assigned h.best_assigned h.oom h.fuel h.confl_type h.confl_ref h.confl_lit0
-      h.confl_lit1 h.search_ticks h.arena_garbage h.num_irred h.inconsistent h.walk_cnt_stat
-      h.rephased h.rephase_limit).At hp) ⋆
+      h.confl_lit1 h.search_ticks h.arena_garbage h.num_irred h.conflicts h.inconsistent
+      h.walk_cnt_stat h.rephased h.rephase_limit).At hp) ⋆
       array64 (hp - 2304#64) ext ⋆
       ArrSet (rephaseHdr h0 h.unassigned h.trail_end h.propagated h.cur_level h.unflushed
         h.wlen h.wusable h.num_binary h.heap_len h.q_search_idx h.q_search_stamp h.q_first h.q_last
         h.target_assigned h.best_assigned h.oom h.fuel h.confl_type h.confl_ref h.confl_lit0
-        h.confl_lit1 h.search_ticks h.arena_garbage h.num_irred h.inconsistent h.walk_cnt_stat
-        h.rephased h.rephase_limit) walkArrs vs ⋆
+        h.confl_lit1 h.search_ticks h.arena_garbage h.num_irred h.conflicts h.inconsistent
+        h.walk_cnt_stat h.rephased h.rephase_limit) walkArrs vs ⋆
       R) m := by
     rw [← inv.hdr_eq]; exact hm
   exact hQ h.unassigned h.trail_end h.propagated h.cur_level h.unflushed h.wlen h.wusable
     h.num_binary h.heap_len h.q_search_idx h.q_search_stamp h.q_first h.q_last h.target_assigned
     h.best_assigned h.oom h.fuel h.confl_type h.confl_ref h.confl_lit0 h.confl_lit1 h.search_ticks
-    h.arena_garbage h.num_irred h.inconsistent h.walk_cnt_stat h.rephased h.rephase_limit ext vs m
+    h.arena_garbage h.num_irred h.conflicts h.inconsistent h.walk_cnt_stat h.rephased
+    h.rephase_limit ext vs m
     inv.geom (by rw [← inv.hdr_eq]; exact inv.bounds) (by rw [← inv.hdr_eq]; exact inv.lens)
     inv.unowned inv.glue_23_eq (by rw [← inv.hdr_eq]; exact inv.core)
     (by rw [← inv.hdr_eq]; exact inv.wlok) (by rw [← inv.hdr_eq]; exact inv.lit_mark)
@@ -541,7 +542,7 @@ public theorem walkRephase_call_flushTrail {Γ : Env} {rs : List Ty} {Q : Post r
       h'.unflushed h'.wlen h'.wusable h'.num_binary h'.heap_len h'.q_search_idx h'.q_search_stamp
       h'.q_first h'.q_last h'.target_assigned h'.best_assigned h'.oom h'.fuel h'.confl_type
       h'.confl_ref h'.confl_lit0 h'.confl_lit1 h'.search_ticks h'.arena_garbage h'.num_irred
-      h'.inconsistent h'.walk_cnt_stat h'.rephased h'.rephase_limit := by
+      h'.conflicts h'.inconsistent h'.walk_cnt_stat h'.rephased h'.rephase_limit := by
     have h1 := hpres.exact_eq
     rw [inv.hdr_eq] at h1
     rw [h1]; cases h0; rfl
