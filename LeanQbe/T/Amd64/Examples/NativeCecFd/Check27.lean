@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Amd64.AsmV2.ImageCheck
-public import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
+import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 public import LeanQbe.T.Amd64.Native.AbiClean
 public import LeanQbe.T.Amd64.Native.ByteSemDecode
 public import LeanQbe.T.Amd64.Examples.NativeCecFd.Chunks
