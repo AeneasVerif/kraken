@@ -257,6 +257,19 @@ def analyze_pack64_source(
         errors.append(
             f"{source_name}: primary stepPacked and stepPackSecondary share opcodes {overlap}"
         )
+    if len(sec_lits) != len(set(sec_lits)):
+        errors.append(f"{source_name}: duplicate opcode literal in stepPackSecondary")
+    all_lits = set(prim_lits) | set(sec_lits)
+    bad_hi = sorted(op for op in all_lits if op >= 127 and op != 255)
+    if bad_hi and not (bad_hi == [127] and 255 not in all_lits):
+        errors.append(
+            f"{source_name}: opcode(s) {bad_hi} violate 128-way table domain "
+            "(expected 0..126 plus cold escape 255 -> 127)"
+        )
+    if 127 in all_lits and 255 in all_lits:
+        errors.append(
+            f"{source_name}: opcodes 127 and 255 collide under 128-way `op & 127` dispatch"
+        )
 
     return SourceCheckResult(prim_lits, prim_wild, sec_lits, errors)
 
@@ -440,10 +453,10 @@ def analyze_pack64_objdump(
             errors.append(
                 f"{sym}: has {cnt} indirect jump(s) < required {min_loop_indirect_jmps}"
             )
-        if sym in rodata_sizes and rodata_sizes[sym] < 0x400:
+        if sym in rodata_sizes and rodata_sizes[sym] < 0x200:
             errors.append(
-                f"{sym}: .rodata jump table size 0x{rodata_sizes[sym]:x} < 0x400 "
-                "(primary 256-entry table missing in loop)"
+                f"{sym}: .rodata jump table size 0x{rodata_sizes[sym]:x} < 0x200 "
+                "(128-entry unified dispatch table missing in loop)"
             )
         if arch == "x86_64" and _has_range_split_before_first_indirect_jmp(funcs[sym]):
             errors.append(
@@ -536,7 +549,20 @@ def _find_lean_toolchain_dir(root: Path) -> Path | None:
 
 
 def compile_pack64_c_to_obj(c_path: Path, out_obj: Path, root: Path) -> None:
-    """Compile `Pack64VM.c` using toolchain clang (without C_INCLUDE_PATH) or gcc."""
+    """Compile `Pack64VMStep.c` / `Pack64VM.c` using toolchain clang (applying `opt_pack64_c`)."""
+    src_path = c_path
+    extra_flags: list[str] = ["-O3", "-DNDEBUG"]
+    if c_path.name == "Pack64VM.c" or c_path.stem.endswith("Pack64VM"):
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import opt_pack64_c as opc  # noqa: E402
+
+        raw = c_path.read_text(encoding="utf-8")
+        opt_src, _ = opc.transform_pack64_c(raw, allow_already_transformed=True)
+        opt_c = out_obj.with_suffix(".opt.c")
+        opt_c.write_text(opt_src, encoding="utf-8")
+        src_path = opt_c
+        extra_flags = opc.load_pack64_leanc_args(root)
+
     tc = _find_lean_toolchain_dir(root)
     inc_dir = tc / "include" if tc else None
     clang = (tc / "bin" / "clang") if tc and (tc / "bin" / "clang").is_file() else None
@@ -544,10 +570,10 @@ def compile_pack64_c_to_obj(c_path: Path, out_obj: Path, root: Path) -> None:
         env = dict(os.environ)
         env.pop("C_INCLUDE_PATH", None)
         cmd = [
-            str(clang), "-c", "-o", str(out_obj), str(c_path),
+            str(clang), "-c", "-o", str(out_obj), str(src_path),
             "-I", str(inc_dir), "-fdata-sections", "-ffunction-sections", "-fPIC",
             "--sysroot", str(tc), "-nostdinc", "-isystem", str(tc / "include" / "clang"),
-            "-O3", "-DNDEBUG", "-DLEAN_EXPORTING",
+            *extra_flags, "-DLEAN_EXPORTING",
         ]
         subprocess.run(cmd, check=True, env=env)
         return
@@ -555,7 +581,7 @@ def compile_pack64_c_to_obj(c_path: Path, out_obj: Path, root: Path) -> None:
     if not cc or not inc_dir or not inc_dir.is_dir():
         raise RuntimeError("no suitable C compiler or Lean include dir found for --compile-c")
     subprocess.run(
-        [cc, "-c", "-o", str(out_obj), str(c_path), "-I", str(inc_dir),
+        [cc, "-c", "-o", str(out_obj), str(src_path), "-I", str(inc_dir),
          "-fdata-sections", "-ffunction-sections", "-O3", "-DNDEBUG", "-DLEAN_EXPORTING"],
         check=True,
     )
@@ -599,11 +625,23 @@ def run_check(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Fail if required Pack64VMStep / Pack64VM object(s) are missing",
     )
+    ap.add_argument(
+        "--require-threaded",
+        action="store_true",
+        help="Require built objects with unified 128-way threaded dispatch (>= 150 indirect jmps)",
+    )
     ap.add_argument("--max-primary-arms", type=int, default=42)
-    ap.add_argument("--min-indirect-jmps", type=int, default=2)
+    ap.add_argument(
+        "--min-indirect-jmps",
+        type=int,
+        default=None,
+        help="Min indirect jumps in runPackedLoop (default: 150 if threaded/opt.c/--compile-c, else 2)",
+    )
     ap.add_argument("--min-step-indirect-jmps", type=int, default=1)
     ap.add_argument("--objdump", default="objdump", help="objdump executable")
     args = ap.parse_args(argv)
+    if args.require_threaded:
+        args.require_built = True
 
     root = Path(args.root).resolve() if args.root else Path(__file__).resolve().parent.parent
     lean_src = find_lean_src(root, args.lean_src)
@@ -697,6 +735,31 @@ def run_check(argv: list[str] | None = None) -> int:
             require_step = True
             require_loop = True
 
+        opt_c_path = root / ".lake/build/ir/LeanQbe/T/FastInterp/Pack64VM.opt.c"
+        raw_vm_c = root / ".lake/build/ir/LeanQbe/T/FastInterp/Pack64VM.c"
+        is_threaded_build = args.compile_c or args.require_threaded or (
+            not args.obj and opt_c_path.is_file()
+        )
+        min_loop_jmps = (
+            args.min_indirect_jmps
+            if args.min_indirect_jmps is not None
+            else (150 if is_threaded_build else 2)
+        )
+        if not args.obj and not args.c_file and raw_vm_c.is_file():
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            import opt_pack64_c as opc  # noqa: E402
+
+            try:
+                opc.transform_pack64_c(
+                    raw_vm_c.read_text(encoding="utf-8"), allow_already_transformed=True
+                )
+            except ValueError as exc:
+                print(
+                    f"ERROR: opt_pack64_c dry-run failed on `{raw_vm_c}`: {exc}",
+                    file=sys.stderr,
+                )
+                return 1
+
         objdump_h_parts = [
             subprocess.check_output([args.objdump, "-h", str(p)], text=True) for p in obj_paths
         ]
@@ -706,7 +769,7 @@ def run_check(argv: list[str] | None = None) -> int:
         bin_res = analyze_pack64_objdump(
             "\n".join(objdump_h_parts),
             "\n".join(objdump_dr_parts),
-            min_loop_indirect_jmps=args.min_indirect_jmps,
+            min_loop_indirect_jmps=min_loop_jmps,
             min_step_indirect_jmps=args.min_step_indirect_jmps,
             require_step_packed=require_step,
             require_run_loop=require_loop,

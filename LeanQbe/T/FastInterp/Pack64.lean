@@ -16,8 +16,9 @@ import Std.Data.HashMap
 
 Defines `PackedProg`: an 8-byte-per-instruction little-endian `ByteArray` bytecode representation
 using `disp41` + `K=32` superinstruction opcode numbering (`0..40` primary hot ops + `K=32`
-superops, `41..111` secondary ops, `255` cold `Array Instr` escape), flattened comparison
-opcodes, a deduplicated 64-bit constant pool (`consts : ByteArray`), and `fns`/`fnNames` metadata.
+superops, `41..126` secondary ops including promoted 64-bit constant-pool/signed/32-bit ops, `255`
+cold `Array Instr` escape mapping to `127` under `op & 127`), flattened comparison opcodes, a
+deduplicated 64-bit constant pool (`consts : ByteArray`), and `fns`/`fnNames` metadata.
 
 Also provides:
 * Untrusted encoder `packProg : Prog → PackedProg` (fusing CFG-safe superops via `scanSuperOps`)
@@ -293,6 +294,19 @@ Layout: `op:u8 | b1:u8 | b2:u8 | b3:u8 | imm32:u32` (with optional `b4` at `off+
   | 111 => some (.cmp 1 s1 s2 s3 (pb4 words off hoff hsz))
   | 112 => some (.jvgt s1 s2 imm32)
   | 113 => some (.jsgt8 s1 imm32)
+  | 114 => (decC16 consts imm32.toUInt16).map fun c => .addI s1 s2 c 0xffffffffffffffff
+  | 115 => (decC16 consts imm32.toUInt16).map fun c => .mulI s1 s2 c 0xffffffffffffffff
+  | 116 => (decC16 consts imm32.toUInt16).map fun c => .subI s1 s2 c 0xffffffffffffffff
+  | 117 => some (.sext s1 s2 b3 0xffffffffffffffff)
+  | 118 => some (.ashrI s1 s2 b3 (pb4 words off hoff hsz) 0xffffffffffffffff)
+  | 119 => some (.negM s1 s2 0xffffffffffffffff)
+  | 120 => some (.shlM s1 s2 s3 32 0xffffffff)
+  | 121 => some (.lshr s1 s2 s3 32)
+  | 122 => some (.notM s1 s2 0xffffffff)
+  | 123 => some (.cmpI 6 s1 s2 imm32.toUInt64 b3)
+  | 124 => some (.cmpI 7 s1 s2 imm32.toUInt64 b3)
+  | 125 => some (.cmpI 8 s1 s2 imm32.toUInt64 b3)
+  | 126 => some (.cmpI 9 s1 s2 imm32.toUInt64 b3)
   | 255 =>
     if h : imm32.toNat < cold.size then
       some (cold.uget imm32.toUSize (pack_u32_toUSize_lt h))
@@ -687,11 +701,11 @@ public theorem decodeWord_cold_eq {words consts : ByteArray} {cold : Array Instr
   · next hc => cases hdec; exact ⟨hc, rfl⟩
   · cases hdec
 
-/-- Every valid `decodeWord` opcode is `< 114` (not a superop) or `255` (cold escape). -/
+/-- Every valid `decodeWord` opcode is `< 127` (not a superop) or `255` (cold escape). -/
 public theorem decodeWord_op_valid {words consts : ByteArray} {cold : Array Instr}
     {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
     {ins : Instr} (hdec : decodeWord words consts cold off hoff hsz = some ins) :
-    ((pb0 words hoff).toNat < 114 ∧ superDescOfOp? (pb0 words hoff) = none) ∨
+    ((pb0 words hoff).toNat < 127 ∧ superDescOfOp? (pb0 words hoff) = none) ∨
     pb0 words hoff = 255 := by
   unfold decodeWord at hdec
   dsimp only at hdec
@@ -767,9 +781,16 @@ private def encodeOne (st : PackSt) (ins : Instr) : PackSt :=
       else pushCold st ins
     else pushCold st ins
   | .addI d a imm m =>
-    if sOk d && sOk a && imm ≤ 0xffffffff then
-      if m == 0xffffffffffffffff then pushWord st 11 d.toUInt8 a.toUInt8 0 imm.toUInt32
-      else if m == 0xffffffff then pushWord st 17 d.toUInt8 a.toUInt8 0 imm.toUInt32
+    if sOk d && sOk a then
+      if imm ≤ 0xffffffff then
+        if m == 0xffffffffffffffff then pushWord st 11 d.toUInt8 a.toUInt8 0 imm.toUInt32
+        else if m == 0xffffffff then pushWord st 17 d.toUInt8 a.toUInt8 0 imm.toUInt32
+        else pushCold st ins
+      else if m == 0xffffffffffffffff then
+        let (st', oidx) := internConst st imm
+        match oidx with
+        | some idx => pushWord st' 114 d.toUInt8 a.toUInt8 0 idx.toUInt32
+        | none => pushCold st' ins
       else pushCold st ins
     else pushCold st ins
   | .jult a b tgt =>
@@ -847,9 +868,16 @@ private def encodeOne (st : PackSt) (ins : Instr) : PackSt :=
   | .st8 v a =>
     if sOk v && sOk a then pushWord st 42 v.toUInt8 a.toUInt8 0 0 else pushCold st ins
   | .subI d a imm m =>
-    if sOk d && sOk a && imm ≤ 0xffffffff then
-      if m == 0xffffffffffffffff then pushWord st 39 d.toUInt8 a.toUInt8 0 imm.toUInt32
-      else if m == 0xffffffff then pushWord st 58 d.toUInt8 a.toUInt8 0 imm.toUInt32
+    if sOk d && sOk a then
+      if imm ≤ 0xffffffff then
+        if m == 0xffffffffffffffff then pushWord st 39 d.toUInt8 a.toUInt8 0 imm.toUInt32
+        else if m == 0xffffffff then pushWord st 58 d.toUInt8 a.toUInt8 0 imm.toUInt32
+        else pushCold st ins
+      else if m == 0xffffffffffffffff then
+        let (st', oidx) := internConst st imm
+        match oidx with
+        | some idx => pushWord st' 116 d.toUInt8 a.toUInt8 0 idx.toUInt32
+        | none => pushCold st' ins
       else pushCold st ins
     else pushCold st ins
   | .st1 v a =>
@@ -886,6 +914,10 @@ private def encodeOne (st : PackSt) (ins : Instr) : PackSt :=
         else if o == 4 then pushWord st 109 d.toUInt8 a.toUInt8 sh imm.toUInt32
         else if o == 9 && sh == 56 then pushWord st 88 d.toUInt8 a.toUInt8 0 imm.toUInt32
         else if o == 6 && sh == 0 then pushWord st 101 d.toUInt8 a.toUInt8 0 imm.toUInt32
+        else if o == 6 then pushWord st 123 d.toUInt8 a.toUInt8 sh imm.toUInt32
+        else if o == 7 then pushWord st 124 d.toUInt8 a.toUInt8 sh imm.toUInt32
+        else if o == 8 then pushWord st 125 d.toUInt8 a.toUInt8 sh imm.toUInt32
+        else if o == 9 then pushWord st 126 d.toUInt8 a.toUInt8 sh imm.toUInt32
         else pushCold st ins
       else if o == 5 then
         let (st', oidx) := internConst8 st imm
@@ -953,9 +985,16 @@ private def encodeOne (st : PackSt) (ins : Instr) : PackSt :=
         | none => pushCold st' ins
     else pushCold st ins
   | .mulI d a imm m =>
-    if sOk d && sOk a && imm ≤ 0xffffffff then
-      if m == 0xffffffff then pushWord st 47 d.toUInt8 a.toUInt8 0 imm.toUInt32
-      else if m == 0xffffffffffffffff then pushWord st 57 d.toUInt8 a.toUInt8 0 imm.toUInt32
+    if sOk d && sOk a then
+      if imm ≤ 0xffffffff then
+        if m == 0xffffffff then pushWord st 47 d.toUInt8 a.toUInt8 0 imm.toUInt32
+        else if m == 0xffffffffffffffff then pushWord st 57 d.toUInt8 a.toUInt8 0 imm.toUInt32
+        else pushCold st ins
+      else if m == 0xffffffffffffffff then
+        let (st', oidx) := internConst st imm
+        match oidx with
+        | some idx => pushWord st' 115 d.toUInt8 a.toUInt8 0 idx.toUInt32
+        | none => pushCold st' ins
       else pushCold st ins
     else pushCold st ins
   | .mulM d a b m =>
@@ -963,15 +1002,19 @@ private def encodeOne (st : PackSt) (ins : Instr) : PackSt :=
       pushWord st 80 d.toUInt8 a.toUInt8 b.toUInt8 0
     else pushCold st ins
   | .lshr d a b n =>
-    if sOk d && sOk a && sOk b && n == 64 then
-      pushWord st 81 d.toUInt8 a.toUInt8 b.toUInt8 0
+    if sOk d && sOk a && sOk b then
+      if n == 64 then pushWord st 81 d.toUInt8 a.toUInt8 b.toUInt8 0
+      else if n == 32 then pushWord st 121 d.toUInt8 a.toUInt8 b.toUInt8 0
+      else pushCold st ins
     else pushCold st ins
   | .and d a b =>
     if sOk d && sOk a && sOk b then pushWord st 48 d.toUInt8 a.toUInt8 b.toUInt8 0
     else pushCold st ins
   | .shlM d a b n m =>
-    if sOk d && sOk a && sOk b && n == 64 && m == 0xffffffffffffffff then
-      pushWord st 83 d.toUInt8 a.toUInt8 b.toUInt8 0
+    if sOk d && sOk a && sOk b then
+      if n == 64 && m == 0xffffffffffffffff then pushWord st 83 d.toUInt8 a.toUInt8 b.toUInt8 0
+      else if n == 32 && m == 0xffffffff then pushWord st 120 d.toUInt8 a.toUInt8 b.toUInt8 0
+      else pushCold st ins
     else pushCold st ins
   | .jslt8 a tgt =>
     if sOk a then pushWord st 98 a.toUInt8 0 0 tgt else pushCold st ins
@@ -980,7 +1023,20 @@ private def encodeOne (st : PackSt) (ins : Instr) : PackSt :=
       pushWord st 95 v.toUInt8 b.toUInt8 0 disp.toUInt32
     else pushCold st ins
   | .notM d a m =>
-    if sOk d && sOk a && m == 0xffffffffffffffff then pushWord st 93 d.toUInt8 a.toUInt8 0 0
+    if sOk d && sOk a then
+      if m == 0xffffffffffffffff then pushWord st 93 d.toUInt8 a.toUInt8 0 0
+      else if m == 0xffffffff then pushWord st 122 d.toUInt8 a.toUInt8 0 0
+      else pushCold st ins
+    else pushCold st ins
+  | .negM d a m =>
+    if sOk d && sOk a && m == 0xffffffffffffffff then pushWord st 119 d.toUInt8 a.toUInt8 0 0
+    else pushCold st ins
+  | .sext d a sh m =>
+    if sOk d && sOk a && m == 0xffffffffffffffff then pushWord st 117 d.toUInt8 a.toUInt8 sh 0
+    else pushCold st ins
+  | .ashrI d a amt sh m =>
+    if sOk d && sOk a && m == 0xffffffffffffffff then
+      pushWord5 st 118 d.toUInt8 a.toUInt8 amt sh 0
     else pushCold st ins
   | .subb d0 d1 a b c m =>
     if sOk d0 && sOk d1 && sOk a && sOk b && sOk c && m == 0xffffffffffffffff then
