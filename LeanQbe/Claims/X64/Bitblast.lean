@@ -25,7 +25,7 @@ public import LeanQbe.T.Amd64.BitblastPlanFidelity
 ## Explicit Non-Claims / Known Gaps
 * **`kbCert` is UNSAT-only (`step1`)**: Proves `%rax = 20#64 → prog.Unsat` on directives (not SAT
   / not `stepB`); `kb` runs `BCONST false`; `bv_decide_qbe` mints `_leanqbe.bv_solve.ax`; `.aot`
-  omits digest check; `emit_obj_x64.lean` uses `loopAlign = true`.
+  omits digest check; `EmitX64.lean` (`EmitCommon.lean`) passes `loopAlign = false`.
 -/
 
 set_option autoImplicit false
