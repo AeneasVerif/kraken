@@ -43,6 +43,15 @@ public import LeanQbe.T.LeanLCNF.Passes.ElimDead
 public import LeanQbe.T.LeanLCNF.Passes.PassKit
 public import LeanQbe.T.LeanLCNF.Passes.Pipeline
 public import LeanQbe.T.LeanLCNF.Passes.ReduceJpArity
+public import LeanQbe.T.LeanLCNF.Passes.ResetReuse.Expand
+public import LeanQbe.T.LeanLCNF.Passes.ResetReuse.ExpandPureSound
+public import LeanQbe.T.LeanLCNF.Passes.ResetReuse.ExpandPureWf
+public import LeanQbe.T.LeanLCNF.Passes.ResetReuse.ExpandSound
+public import LeanQbe.T.LeanLCNF.Passes.ResetReuse.Insert
+public import LeanQbe.T.LeanLCNF.Passes.ResetReuse.InsertSound
+public import LeanQbe.T.LeanLCNF.Passes.ResetReuse.InsertWf
+public import LeanQbe.T.LeanLCNF.Passes.ResetReuse.LowerFbipSound
+public import LeanQbe.T.LeanLCNF.Passes.ResetReuse.Sound
 public import LeanQbe.T.LeanLCNF.Passes.SimpValue
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.DivModLoops
