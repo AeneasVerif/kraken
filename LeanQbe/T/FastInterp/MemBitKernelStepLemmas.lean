@@ -484,10 +484,10 @@ private theorem exec_bit_mkLdPtr {P : Prog} {hi mem : ByteArray}
   rcases hw with rfl | rfl <;> subst hinsEq <;> dsimp only [mkLdPtrInstr]
   · refine ⟨⟨hd, ha, fun _ _ => memWidth_w4_fit ha' hfit⟩, ?_⟩
     dsimp only [bVmStep0, VM.stepSafeAux, loadWidthBA]
-    rw [ld4_off_congr _ (memWidth_w4_fit rfl hfit) ha']
+    rw [bLd4_off_congr _ (memWidth_w4_fit rfl hfit) ha']
   · refine ⟨⟨hd, ha, fun _ _ => memWidth_w8_fit ha' hfit⟩, ?_⟩
     dsimp only [bVmStep0, VM.stepSafeAux, loadWidthBA]
-    rw [ld8_off_congr _ (memWidth_w8_fit rfl hfit) ha']
+    rw [bLd8_off_congr _ (memWidth_w8_fit rfl hfit) ha']
 
 private theorem exec_bit_ld_ptr_step {P : Prog} {ns fnEntry sliceSz : Nat} {sIdx : Slot}
     {hi0 hi mem0 mem : ByteArray} {hmem0 : mem0.size < USize.size}
@@ -582,7 +582,7 @@ private theorem exec_bit_ld_ptr_step {P : Prog} {ns fnEntry sliceSz : Nat} {sIdx
             have hvEq : loadWidthBA .w8 mem (bGetSlotD hi a).toUSize (hmEq ▸ hfit0) hmem &&&
                 0xffffffffffffffff = vLd := by
               subst hmEq; rw [u64_and_all1, hvLdEq]; unfold loadWidthBA
-              exact ld8_off_congr _ hfitL (congrArg UInt64.toUSize (hvA.trans hadd0.symm))
+              exact bLd8_off_congr _ hfitL (congrArg UInt64.toUSize (hvA.trans hadd0.symm))
             exact bitSymInv_reg_step hns hhi0 hpc hcode rfl hinv hstep
               ⟨hA.1, by rw [hvEq]; exact hEv⟩ hins' (fun _ _ _ => haux')
         all_goals cases hstep
@@ -632,7 +632,7 @@ private theorem exec_bit_ld_idx_step {P : Prog} {ns fnEntry sliceSz : Nat} {sIdx
         ⟨bSlotOk_of_lt hnsHi hsp.1, hb, hi', fun _ _ _ => memWidth_w4_fit haEq (hmEq ▸ hfit0)⟩
         (fun _ _ _ => ?_)
       dsimp only [bVmStep0, VM.stepSafeAux, loadWidthBA]; subst hmEq
-      rw [ld4_off_congr _ (memWidth_w4_fit rfl hfit0) haEq]
+      rw [bLd4_off_congr _ (memWidth_w4_fit rfl hfit0) haEq]
       have hm := loadWidthBA_mask hfit0 hmem0
       dsimp only [loadWidthBA, MemWidth.loadMask] at hm; rw [hm]
     case none => cases hstep
@@ -665,7 +665,7 @@ private theorem exec_bit_ld_idx_step {P : Prog} {ns fnEntry sliceSz : Nat} {sIdx
         ⟨bSlotOk_of_lt hnsHi hsp.1, hb, fun _ _ => memWidth_w8_fit haEq (hmEq ▸ hfit0)⟩
         (fun _ _ _ => ?_)
       dsimp only [bVmStep0, VM.stepSafeAux, loadWidthBA]; subst hmEq
-      rw [ld8_off_congr _ (memWidth_w8_fit rfl hfit0) haEq, u64_and_all1]
+      rw [bLd8_off_congr _ (memWidth_w8_fit rfl hfit0) haEq, u64_and_all1]
     case none =>
       cases hv : st.slots.getD b.toNat .unk <;> simp only [hv] at hstep
       case inv e =>
@@ -692,7 +692,7 @@ private theorem exec_bit_ld_idx_step {P : Prog} {ns fnEntry sliceSz : Nat} {sIdx
               ⟨bSlotOk_of_lt hnsHi hsp.1, hb, fun _ _ => by rw [haEq, hmEq]; exact hfitL⟩
               (fun _ _ _ => ?_)
             dsimp only [bVmStep0, VM.stepSafeAux]; subst hmEq
-            rw [ld8_off_congr _ hfitL haEq, u64_and_all1, ← hvLdEq]
+            rw [bLd8_off_congr _ hfitL haEq, u64_and_all1, ← hvLdEq]
         all_goals cases hstep
       all_goals cases hstep
 
@@ -819,11 +819,11 @@ private theorem exec_bit_st_step {P : Prog} {ns fnEntry sliceSz : Nat} {sIdx : S
       · refine ⟨⟨hv, ha, fun _ _ => memWidth_w4_fit ha' hfit⟩, ?_⟩
         dsimp only [bVmStep0, VM.stepSafeAux, storeWidthBA]
         simp only [Bool.false_eq_true, ↓reduceDIte]
-        rw [← bGetSlotD_eq hv hhi', st4_off_congr _ (memWidth_w4_fit rfl hfit) ha']
+        rw [← bGetSlotD_eq hv hhi', bSt4_off_congr _ (memWidth_w4_fit rfl hfit) ha']
       · refine ⟨⟨hv, ha, fun _ _ => memWidth_w8_fit ha' hfit⟩, ?_⟩
         dsimp only [bVmStep0, VM.stepSafeAux, storeWidthBA]
         simp only [Bool.false_eq_true, ↓reduceDIte]
-        rw [← bGetSlotD_eq hv hhi', st8_off_congr _ (memWidth_w8_fit rfl hfit) ha']
+        rw [← bGetSlotD_eq hv hhi', bSt8_off_congr _ (memWidth_w8_fit rfl hfit) ha']
     case none => cases hs
   rcases hst with ⟨v, a, rfl⟩ | ⟨v, a, rfl⟩ | ⟨v, b, i, disp, rfl⟩ | ⟨v, b, disp, rfl⟩
   · exact doPtrSt (Or.inl rfl) rfl hstep
@@ -843,7 +843,7 @@ private theorem exec_bit_st_step {P : Prog} {ns fnEntry sliceSz : Nat} {sIdx : S
           refine ⟨⟨hv, hb, hi', fun _ _ _ => memWidth_w4_fit ha' hfit⟩, ?_⟩
           dsimp only [bVmStep0, VM.stepSafeAux, storeWidthBA]
           simp only [Bool.false_eq_true, ↓reduceDIte]
-          rw [← bGetSlotD_eq hv hhi', st4_off_congr _ (memWidth_w4_fit rfl hfit) ha'])
+          rw [← bGetSlotD_eq hv hhi', bSt4_off_congr _ (memWidth_w4_fit rfl hfit) ha'])
     case none => cases hstep
   · unfold stepBitSym at hstep
     cases hr : resolveBitPtr? .w8 (st.slots.getD b.toNat .unk) <;> simp only [hr] at hstep
@@ -864,7 +864,7 @@ private theorem exec_bit_st_step {P : Prog} {ns fnEntry sliceSz : Nat} {sIdx : S
           refine ⟨⟨hv, hb, fun _ _ => memWidth_w8_fit ha' hfit⟩, ?_⟩
           dsimp only [bVmStep0, VM.stepSafeAux, storeWidthBA]
           simp only [Bool.false_eq_true, ↓reduceDIte]
-          rw [← bGetSlotD_eq hv hhi', st8_off_congr _ (memWidth_w8_fit rfl hfit) ha'])
+          rw [← bGetSlotD_eq hv hhi', bSt8_off_congr _ (memWidth_w8_fit rfl hfit) ha'])
     case none => cases hstep
 
 /-! ## 4. Early-Exit Scan Branch Step Lemmas & Unified `stepBitSym_exec` -/

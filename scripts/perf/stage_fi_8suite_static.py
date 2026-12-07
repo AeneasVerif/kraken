@@ -85,6 +85,14 @@ PACK64_VM_CLOSURE_MODULES: list[str] = [
     "LeanQbe.T.FastInterp.Descr",
     "LeanQbe.T.FastInterp.Word",
     "LeanQbe.T.FastInterp.Instr",
+    "LeanQbe.T.FastInterp.Pack64StdKernel",
+    "LeanQbe.T.FastInterp.Pack64NatGcd",
+    "LeanQbe.T.FastInterp.MemKernel",
+    "LeanQbe.T.FastInterp.LimbAddKernel",
+    "LeanQbe.T.FastInterp.ScanKernel",
+    "LeanQbe.T.FastInterp.Leb128Kernel",
+    "LeanQbe.T.FastInterp.MemBitKernel",
+    "LeanQbe.T.FastInterp.NatGcdKernel",
 ]
 
 VM_ENGINE_CHOICES: tuple[str, ...] = ("v6", "v6-zen5", "v6-arm64-v2", "v6-arm64", "v6-arm64-k8", "threaded256")
@@ -414,30 +422,35 @@ def decodeP64Prog (b : ByteArray) : Option PackedProg :=
     let fCnt := (rdU32 b 24).toNat
     let coldCnt := (rdU32 b 28).toNat
     let limbCnt := (rdU32 b 32).toNat
+    let stdCnt := (rdU32 b 36).toNat
     let oWords := 40
     let oConsts := oWords + wLen
     let oFns := oConsts + cLen
     let oCold := oFns + fCnt * 16
     let oLimbs := oCold + coldCnt * 40
-    let oEnd := oLimbs + limbCnt * 32
-    if oEnd != b.size then none
+    let oStd := oLimbs + limbCnt * 32
+    if oStd > b.size then none
     else
       let words := b.extract oWords oConsts
       let consts := b.extract oConsts oFns
       let fns := decodeFnsLoop b oFns fCnt 0 (Array.mkEmpty fCnt)
       match decodeColdLoop b oCold coldCnt 0 (Array.mkEmpty coldCnt),
-            decodeLimbsLoop b oLimbs limbCnt 0 (Array.mkEmpty limbCnt) with
-      | some cold, some limbs =>
-        some {
-          words := words
-          consts := consts
-          cold := cold
-          fns := fns
-          fnNames := #[]
-          limbs := limbs
-          dirtyOk := dirtyOk
-        }
-      | _, _ => none
+            decodeLimbsLoop b oLimbs limbCnt 0 (Array.mkEmpty limbCnt),
+            decodeStdKernelsLoop b stdCnt 0 oStd (Array.mkEmpty stdCnt) with
+      | some cold, some limbs, some (stdKernels, oEnd) =>
+        if oEnd != b.size then none
+        else
+          some {
+            words := words
+            consts := consts
+            cold := cold
+            fns := fns
+            fnNames := #[]
+            limbs := limbs
+            stdKernels := stdKernels
+            dirtyOk := dirtyOk
+          }
+      | _, _, _ => none
 
 end FiPack64Codec
 """
@@ -469,7 +482,7 @@ def render_stage_emit_p64_lean(
     if "LRAT" in suites:
         imports += ["import LeanQbe.T.Examples.LratBytes.Spec.Lib.Module"]
     if "BigNum" in suites:
-        imports += ["import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass"]
+        imports += ["import LeanQbe.T.LeanLCNF.LcnfC0Full"]
     if "Arisca" in suites:
         imports += ["import LeanQbe.T.Examples.FastInterp.AriscaFi"]
     if "Bitblast" in suites:
@@ -660,10 +673,117 @@ def stageUfMod : Module :=
         )
 
     if "BigNum" in suites:
+        wrappers.append("""
+def stageBignumFiFn : Fn :=
+  tqbe $bignum_fi(%p1:l, %len1:l, %p2:l, %len2:l, %po:l, %n:l) -> l {
+    %short =b cultl %len1, 16
+    jnz %short, { ret 0 }, {
+      %b1 =l sub %len1, 16
+      %m1 =l and %b1, 7
+      %bad1 =b cnel %m1, 0
+      jnz %bad1, { ret 0 }, {
+        %m2 =l and %len2, 7
+        %bad2 =b cnel %m2, 0
+        jnz %bad2, { ret 0 }, {
+          %po63 =l add %po, 63
+          %w =l and %po63, 18446744073709551552
+          %pad =l sub %w, %po
+          %badn =b cultl %n, %pad
+          jnz %badn, { ret 0 }, {
+            %avail =l sub %n, %pad
+            %cap =l shr %avail, 3
+            %na =l shr %b1, 3
+            %nb =l shr %len2, 3
+            %a =l add %p1, 16
+            %op =l load %p1
+            %isMul =b ceql %op, 0
+            jnz %isMul, {
+              %need =l add %na, %nb
+              %badOut =b cultl %cap, %need
+              jnz %badOut, { ret 0 }, {
+                %tn =l call $bn_mul(%a, %na, %p2, %nb, %w)
+                ret %tn
+              }
+            }, {
+              %isAdd =b ceql %op, 1
+              jnz %isAdd, {
+                %na1 =l add %na, 1
+                %badA =b cultl %cap, %na1
+                jnz %badA, { ret 0 }, {
+                  %nb1 =l add %nb, 1
+                  %badB =b cultl %cap, %nb1
+                  jnz %badB, { ret 0 }, {
+                    %tn =l call $bn_add(%a, %na, %p2, %nb, %w)
+                    ret %tn
+                  }
+                }
+              }, {
+                %isDiv =b ceql %op, 2
+                jnz %isDiv, {
+                  %za =b ceql %na, 0
+                  jnz %za, { ret 0 }, {
+                    %zb =b ceql %nb, 0
+                    jnz %zb, { ret 0 }, {
+                      %need =l add %na, %nb
+                      %badOut =b cultl %cap, %need
+                      jnz %badOut, { ret 0 }, {
+                        %nb1 =l sub %nb, 1
+                        %offB =l shl %nb1, 3
+                        %topPtr =l add %p2, %offB
+                        %topB =l load %topPtr
+                        %zeroTop =b ceql %topB, 0
+                        jnz %zeroTop, { ret 0 }, {
+                          %qOff =l shl %na, 3
+                          %rPtr =l add %w, %qOff
+                          call $bn_divmod(%a, %na, %p2, %nb, %w, %rPtr)
+                          ret 1
+                        }
+                      }
+                    }
+                  }
+                }, {
+                  ret 0
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+def stageBignumFiMod : Module :=
+  { fns := LeanQbe.T.LeanLCNF.rtC0CoreMod.fns ++ [stageBignumFiFn]
+    externs := []
+    exits := LeanQbe.T.LeanLCNF.rtC0CoreMod.exits }
+
+def stageBignumFiPlan : InlPlan :=
+  [ ("bn_nat_from_limbs", ["bn_trim", "bn_copy"])
+  , ("bn_int_from_limbs", ["bn_trim", "bn_copy"])
+  , ("bn_load_nat", ["bn_copy"])
+  , ("bn_load_int", ["bn_copy"])
+  , ("bn_cmp", ["bn_trim", "bn_cmp_fixed"])
+  , ("bn_add", ["bn_trim"])
+  , ("bn_add_one", ["bn_trim"])
+  , ("bn_sub", ["bn_trim"])
+  , ("bn_sub_one", ["bn_trim"])
+  , ("bn_mul", ["bn_zero", "bn_trim"])
+  , ("bn_bitwise", ["bn_trim"])
+  , ("bn_shl", ["bn_zero", "bn_copy", "bn_trim"])
+  , ("bn_shr", ["bn_copy", "bn_trim"])
+  , ("bn_divmod", ["bn_zero", "bn_cmp_fixed"])
+  , ("bn_nat_pow", ["bn_nat_len", "bn_copy"])
+  , ("bn_nat_gcd", ["bn_nat_len", "bn_require_scratch", "bn_copy", "bn_trim"])
+  , ("lcnf_nat_arith", ["bn_nat_len", "bn_require_scratch"])
+  , ("lcnf_nat_bits", ["bn_trim", "bn_nat_len", "bn_require_scratch"])
+  , ("lcnf_int_conv", ["bn_nat_len", "bn_require_scratch", "bn_int_len"])
+  , ("lcnf_int_addsub_cmp", ["bn_int_len", "bn_require_scratch"])
+  , ("lcnf_int_muldiv", ["bn_int_len", "bn_require_scratch", "bn_copy", "bn_trim"])
+  ]
+""")
         emit_calls.append(
             f'  rows := rows.push (← emitOne "bignum" '
-            f'(fiPrepassPar LeanQbe.T.Examples.FastInterp.bignumFiPlan '
-            f'LeanQbe.T.Examples.FastInterp.bignumFiMod) '
+            f'(fiPrepassPar stageBignumFiPlan stageBignumFiMod) '
             f'"bignum_fi" "{bdir_esc}/bignum.p64")'
         )
 
@@ -805,7 +925,7 @@ def serializeP64 (pp : PackedProg) (entryIdx : Nat) : ByteArray := Id.run do
   out := pushU32 out (UInt32.ofNat pp.fns.size)
   out := pushU32 out (UInt32.ofNat pp.cold.size)
   out := pushU32 out (UInt32.ofNat pp.limbs.size)
-  out := pushU32 out 0
+  out := pushU32 out (UInt32.ofNat pp.stdKernels.size)
   out := out ++ pp.words
   out := out ++ pp.consts
   for fn in pp.fns do
@@ -833,7 +953,12 @@ def serializeP64 (pp : PackedProg) (entryIdx : Nat) : ByteArray := Id.run do
     out := pushU32 out (UInt32.ofNat d.headerOff)
     out := pushU32 out (UInt32.ofNat d.bodyOff)
     out := pushU32 out (UInt32.ofNat d.exitOff)
+  for sk in pp.stdKernels do
+    out := encodeStdKernelEntry out sk
   return out
+
+def countSubop (ks : Array StdKernelEntry) (sub : UInt8) : Nat :=
+  ks.foldl (fun acc e => if e.desc.subop == sub then acc + 1 else acc) 0
 
 def emitOne (name : String) (M : Module) (entrySym : String) (outPath : String) : IO String := do
   let P0 ← match compilePar M with
@@ -851,7 +976,8 @@ def emitOne (name : String) (M : Module) (entrySym : String) (outPath : String) 
   | none => throw (IO.userError s!"decodeP64Prog roundtrip returned none on {{name}}")
   | some pp2 =>
     if pp2.words != pp.words || pp2.consts != pp.consts || pp2.cold != pp.cold ||
-       pp2.fns != pp.fns || pp2.limbs != pp.limbs || pp2.dirtyOk != pp.dirtyOk then
+       pp2.fns != pp.fns || pp2.limbs != pp.limbs || pp2.stdKernels != pp.stdKernels ||
+       pp2.dirtyOk != pp.dirtyOk then
       throw (IO.userError s!"decodeP64Prog roundtrip mismatch on {{name}}")
   IO.FS.writeBinFile outPath blob
   return "{{\\"stem\\":\\"" ++ name ++ "\\",\\"entry\\":\\"" ++ entrySym ++
@@ -861,6 +987,13 @@ def emitOne (name : String) (M : Module) (entrySym : String) (outPath : String) 
     ",\\"consts_bytes\\":" ++ toString pp.consts.size ++
     ",\\"cold_count\\":" ++ toString pp.cold.size ++
     ",\\"limb_kernels\\":" ++ toString pp.limbs.size ++
+    ",\\"std_kernels\\":" ++ toString pp.stdKernels.size ++
+    ",\\"mem_kernels\\":" ++ toString (countSubop pp.stdKernels 0) ++
+    ",\\"limb_add_kernels\\":" ++ toString (countSubop pp.stdKernels 1) ++
+    ",\\"scan_kernels\\":" ++ toString (countSubop pp.stdKernels 2) ++
+    ",\\"leb128_kernels\\":" ++ toString (countSubop pp.stdKernels 3) ++
+    ",\\"mem_bit_kernels\\":" ++ toString (countSubop pp.stdKernels 4) ++
+    ",\\"nat_gcd_kernels\\":" ++ toString (countSubop pp.stdKernels 5) ++
     ",\\"dirty_ok\\":" ++ (if pp.dirtyOk then "true" else "false") ++
     ",\\"p64_bytes\\":" ++ toString blob.size ++ "}}"
 
@@ -906,25 +1039,22 @@ def ensure_fi_artifacts(root: pathlib.Path, arches: list[str], suites: list[str]
     if "Collatz" in suites:
         need_mods += ["LeanQbe.T.Examples.FastInterp.BenchCollatz", "LeanQbe.T.Examples.Native.Collatz"]
     if "LRAT" in suites:
-        need_mods += ["LeanQbe.T.Examples.LratBytes.Spec.Lib.Module", "LeanQbe.T.Examples.FastInterp.SolverFiPrepass"]
+        need_mods += ["LeanQbe.T.Examples.LratBytes.Spec.Lib.Module"]
     if "UnionFind" in suites:
         need_mods += ["LeanQbe.T.Examples.UnionFindProg"]
     if "BigNum" in suites:
-        need_mods += ["LeanQbe.T.LeanLCNF.LcnfC0Full", "LeanQbe.T.Examples.FastInterp.BigNumFiPrepass"]
+        need_mods += ["LeanQbe.T.LeanLCNF.LcnfC0Full"]
     if "Arisca" in suites:
-        need_mods += ["LeanQbe.T.Examples.Arisca.Src.Module", "LeanQbe.T.Examples.FastInterp.AriscaFi",
-                      "LeanQbe.T.Examples.FastInterp.SolverFiPrepass"]
+        need_mods += ["LeanQbe.T.Examples.Arisca.Src.Module", "LeanQbe.T.Examples.FastInterp.AriscaFi"]
     if "Bitblast" in suites:
         need_mods += ["LeanQbe.T.Examples.Bitblast.Src.Full", "LeanQbe.T.Examples.FastInterp.BvFi",
-                      "LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan",
-                      "LeanQbe.T.Examples.FastInterp.SolverFiPrepass"]
+                      "LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan"]
     if "Cec" in suites:
         need_mods += ["LeanQbe.T.Examples.Cec.Src.Module", "LeanQbe.T.Examples.FastInterp.CecFi",
                       "LeanQbe.T.Examples.Cec.KissatLinkMod"]
     if "Kissat" in suites:
         need_mods += ["LeanQbe.T.Examples.Kissat.Src.Full", "LeanQbe.T.Examples.Kissat.Src.InlPolicy",
-                      "LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan",
-                      "LeanQbe.T.Examples.FastInterp.KissatFiPrepass"]
+                      "LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan"]
 
     unique_mods = list(dict.fromkeys(need_mods))
     subprocess.run(["bash", str(root / "scripts/beam_bounded.sh"), "stop"],

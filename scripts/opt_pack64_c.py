@@ -7,8 +7,9 @@ Modes:
   - `v6`: x86-64 Zen 3/5 Op-Cache safe (`<= 23 KiB` `.text.vm_hot`, `0` spills) pure-bytecode
     direct-threaded EBB VM with `%r14` accumulator, zero-spill `h_call`/`h_ret`, branchless
     12-insn `CMOV`, local `cmp`-sinking, 2-pass decode-time leaf inlining (`<= 64` ops),
-    bitwise/equality commutative canon, hot 64-bit bitops, and `.text.vm_cold` generic stdlib
-    kernels (`MemKernel`, `LimbKernel`, `ScanKernel`).
+    bitwise/equality commutative canon, hot 64-bit bitops, and `.text.vm_cold` verified stdlib
+    kernels (`MemKernel`, `LimbAddKernel`, `ScanKernel`, `Leb128Kernel`, `MemBitKernel`,
+    `NatGcdKernel`) + BigNum 4x/1x cold matchers.
   - `v6-zen5`: Zen 5 `32 KiB` Op-Cache profile (`%r14+%r15` 2-reg accumulator + `r1`-only +
     2-op acc tiles + wider cloning).
   - `v6-arm64`: AArch64 `--no-clone` + 2-reg accumulator (`<= 32 KiB`, `0 bl`, `0 sp`).
@@ -41,6 +42,10 @@ try:
         _V6_KERNELS_AND_COLD_C,
         _V6_RAW_DECODE_AND_LIVE_C,
     )
+    from _opt_pack64_v6_std_kernels import (
+        _V6_STD_KERNEL_HANDLERS_C,
+        _V6_STD_KERNEL_TYPES_AND_PARSE_C,
+    )
 except ImportError:
     _scripts_dir = str(Path(__file__).resolve().parent)
     if _scripts_dir not in sys.path:
@@ -50,6 +55,10 @@ except ImportError:
         _V6_COMPILE_AND_ENTRY_C,
         _V6_KERNELS_AND_COLD_C,
         _V6_RAW_DECODE_AND_LIVE_C,
+    )
+    from _opt_pack64_v6_std_kernels import (  # type: ignore
+        _V6_STD_KERNEL_HANDLERS_C,
+        _V6_STD_KERNEL_TYPES_AND_PARSE_C,
     )
 
 OPT_MARKER_128 = "/* opt_pack64_c: unified 128-way threaded switch */"
@@ -1095,6 +1104,16 @@ def _emit_v6_engine_c(*, mode: str, is_pc_byte: bool) -> str:
 #  define P64_MTAIL
 #endif
 
+extern void *malloc(size_t);
+extern void *calloc(size_t, size_t);
+extern void *realloc(void *, size_t);
+extern void free(void *);
+extern void *memcpy(void *, const void *, size_t);
+extern void *memset(void *, int, size_t);
+extern void *memmove(void *, const void *, size_t);
+extern void abort(void);
+extern char *getenv(const char *);
+
 struct Ins;
 struct VmCtx;
 struct CallFrame;
@@ -1103,6 +1122,7 @@ struct CompiledProg;
 typedef struct V6Src {{
     const uint8_t *wb; size_t wsz;
     lean_object *fns_arr; const uint8_t *cb; lean_object *cold_arr; lean_object *limbs_arr;
+    lean_object *std_arr;
 }} V6Src;
 
 typedef lean_object* (*Handler)(
@@ -1277,7 +1297,17 @@ static inline const Rule4 *match_r4(const UOp *u0, const UOp *u1, const UOp *u2,
     return NULL;
 }}
 """
-    return header_c + _V6_RAW_DECODE_AND_LIVE_C + _V6_KERNELS_AND_COLD_C + _V6_BIGNUM_COLD_C + tables_c + _V6_MATCH_AND_LOWER_C + _V6_COMPILE_AND_ENTRY_C
+    return (
+        header_c
+        + _V6_STD_KERNEL_TYPES_AND_PARSE_C
+        + _V6_RAW_DECODE_AND_LIVE_C
+        + _V6_KERNELS_AND_COLD_C
+        + _V6_BIGNUM_COLD_C
+        + _V6_STD_KERNEL_HANDLERS_C
+        + tables_c
+        + _V6_MATCH_AND_LOWER_C
+        + _V6_COMPILE_AND_ENTRY_C
+    )
 
 
 def transform_pack64_c(

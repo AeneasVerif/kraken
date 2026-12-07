@@ -151,6 +151,20 @@ public theorem decodeWord_natDiv_ins {words consts : ByteArray} {cold : Array In
     cold[(pimm words off hoff hsz).toNat]'(decodeWord_natDiv_bound hop hdec) = ins :=
   (decodeWord_natDiv_eq hop hdec).2
 
+public theorem decodeWord_stdKernel_bound {words consts : ByteArray} {cold : Array Instr}
+    {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
+    {ins : Instr} (hop : pb0 words hoff = stdKernelOpcode)
+    (hdec : decodeWord words consts cold off hoff hsz = some ins) :
+    (pimm words off hoff hsz).toNat < cold.size :=
+  (decodeWord_stdKernel_eq hop hdec).1
+
+public theorem decodeWord_stdKernel_ins {words consts : ByteArray} {cold : Array Instr}
+    {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
+    {ins : Instr} (hop : pb0 words hoff = stdKernelOpcode)
+    (hdec : decodeWord words consts cold off hoff hsz = some ins) :
+    cold[(pimm words off hoff hsz).toNat]'(decodeWord_stdKernel_bound hop hdec) = ins :=
+  (decodeWord_stdKernel_eq hop hdec).2
+
 public theorem dec_op0_align {words consts : ByteArray} {cold : Array Instr}
     {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
     {ins : Instr} (hop : pb0 words hoff = 0)

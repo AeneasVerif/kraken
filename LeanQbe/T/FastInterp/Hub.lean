@@ -68,6 +68,10 @@ public import LeanQbe.T.FastInterp.Pack64NatDiv
 public import LeanQbe.T.FastInterp.Pack64NatDivCodec
 public import LeanQbe.T.FastInterp.Pack64NatDivLemmas
 public import LeanQbe.T.FastInterp.Pack64NatDivLoops
+public import LeanQbe.T.FastInterp.Pack64NatGcd
+public import LeanQbe.T.FastInterp.Pack64NatGcdLemmas
+public import LeanQbe.T.FastInterp.Pack64StdKernel
+public import LeanQbe.T.FastInterp.Pack64StdKernelLemmas
 public import LeanQbe.T.FastInterp.Pack64VM
 public import LeanQbe.T.FastInterp.Pack64VMStep
 public import LeanQbe.T.FastInterp.ParallelCompile

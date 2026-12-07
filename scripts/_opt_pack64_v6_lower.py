@@ -108,6 +108,10 @@ static void renumber_slots_hot_zero_fn(RawProg *rp, size_t fi, uint16_t *io_ns, 
             default: break;
         }
     }
+    if (rp->kernels) {
+        for (size_t ki = 0; ki < rp->n_kernels; ki++)
+            if (rp->kernels[ki].valid) v6_map_kslots(&rp->kernels[ki], 0, perm);
+    }
 }
 
 static inline int raw_is_pure_dead_elim(uint8_t tag) {

@@ -283,43 +283,19 @@ theorem bIte_eq {α : Type} {d : Slot} {a b : α} : (if d = d then a else b) = a
 theorem bIte_ne {α : Type} {s d : Slot} {a b : α} (h : s ≠ d) :
     (if s = d then a else b) = b := by simp [h]
 
-theorem memWidth_bytes_bounds (w : MemWidth) : 1 ≤ w.bytes ∧ w.bytes ≤ 8 := by
-  cases w <;> decide
-
-theorem usize_add_memWidth_bytes {off : USize} {w : MemWidth} {sz : Nat}
-    (hsz : sz < USize.size) (hfit : off.toNat + w.bytes ≤ sz) :
-    (off + w.bytes.toUSize).toNat = off.toNat + w.bytes := by
-  have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
-  have hsz2 : sz < 2 ^ System.Platform.numBits := hsz
-  have hw := memWidth_bytes_bounds w
-  have hwNat : w.bytes.toUSize.toNat = w.bytes := by
-    change w.bytes % 2 ^ System.Platform.numBits = w.bytes
-    exact Nat.mod_eq_of_lt (by omega)
-  rw [USize.toNat_add, hwNat, Nat.mod_eq_of_lt (by omega)]
-
-theorem memWidth_w4_fit {off : USize} {aVal : UInt64} {sz : Nat}
-    (heq : off = aVal.toUSize) (hfit : aVal.toUSize.toNat + MemWidth.w4.bytes ≤ sz) :
-    off.toNat + 3 < sz := by
-  subst heq; simp only [MemWidth.bytes] at hfit; omega
-
-theorem memWidth_w8_fit {off : USize} {aVal : UInt64} {sz : Nat}
-    (heq : off = aVal.toUSize) (hfit : aVal.toUSize.toNat + MemWidth.w8.bytes ≤ sz) :
-    off.toNat + 7 < sz := by
-  subst heq; simp only [MemWidth.bytes] at hfit; omega
-
-theorem ld4_off_congr {mem : ByteArray} {x y : USize} {hsz : mem.size < USize.size}
+theorem bLd4_off_congr {mem : ByteArray} {x y : USize} {hsz : mem.size < USize.size}
     (hx : x.toNat + 3 < mem.size) (hy : y.toNat + 3 < mem.size) (heq : x = y) :
     ld4 mem x hx hsz = ld4 mem y hy hsz := by subst heq; rfl
 
-theorem ld8_off_congr {mem : ByteArray} {x y : USize} {hsz : mem.size < USize.size}
+theorem bLd8_off_congr {mem : ByteArray} {x y : USize} {hsz : mem.size < USize.size}
     (hx : x.toNat + 7 < mem.size) (hy : y.toNat + 7 < mem.size) (heq : x = y) :
     ld8 mem x hx hsz = ld8 mem y hy hsz := by subst heq; rfl
 
-theorem st4_off_congr {mem : ByteArray} {x y : USize} {v : UInt64}
+theorem bSt4_off_congr {mem : ByteArray} {x y : USize} {v : UInt64}
     {hsz : mem.size < USize.size} (hx : x.toNat + 3 < mem.size) (hy : y.toNat + 3 < mem.size)
     (heq : x = y) : st4 mem x v hx hsz = st4 mem y v hy hsz := by subst heq; rfl
 
-theorem st8_off_congr {mem : ByteArray} {x y : USize} {v : UInt64}
+theorem bSt8_off_congr {mem : ByteArray} {x y : USize} {v : UInt64}
     {hsz : mem.size < USize.size} (hx : x.toNat + 7 < mem.size) (hy : y.toNat + 7 < mem.size)
     (heq : x = y) : st8 mem x v hx hsz = st8 mem y v hy hsz := by subst heq; rfl
 
