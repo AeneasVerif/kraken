@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Cec.Build.Arm64.FrontDoorLinked
 public import LeanQbe.T.Examples.Native.CecFrontDoorProc
 public import LeanQbe.T.Arm64.Examples.NativeCec.Chunks
-public import LeanQbe.T.MainCertSeg
+public import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.MainCertSegElab
 meta import Lean
