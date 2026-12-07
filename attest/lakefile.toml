@@ -32,3 +32,8 @@ roots = [
   "AttestToy", "AttestTest", "AttestPinX64Test", "AttestPinArm64Test",
   "AttestInterpTest", "AttestInterpX64Test", "AttestInterpArm64Test"
 ]
+
+[[lean_lib]]
+name = "AttestGrindDirectTest"
+srcDir = "Test"
+roots = ["AttestGrindDirectTest"]
