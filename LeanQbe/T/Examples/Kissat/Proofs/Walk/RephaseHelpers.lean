@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Walk.kissat_rephase
+public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
 public import LeanQbe.T.Examples.Kissat.Proofs.Walk.Deps
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -32,6 +33,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Backtrack
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Float64
 open LeanQbe.T.Examples.Kissat.Spec.Forward
+open LeanQbe.T.Examples.Kissat.Spec.PropSearch
 open LeanQbe.T.Examples.Kissat.Spec.Walk
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Vivify
@@ -488,6 +490,83 @@ public theorem walkRephase_call_backtrack0 {Γ : Env} {rs : List Ty} {Q : Post r
     have hm_post : RephaseMem h' hp ext vs' R m' := by
       unfold RephaseMem; exact by framecalc using hm'
     exact hk h' vs' m' hcl' inv' hm_post
+
+public theorem walkRephase_call_flushTrail {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64} {args : Tup (Arg Val) [i64]} {k : Tup Val [i64] → Expr Val Cont rs}
+    (hFlush : Γ.Has "kissat_flush_trail" PropSearch.flushTrailSpec)
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr} {hp : BitVec 64}
+    {ext : List (BitVec 64)} {vs0 vs : ArrVals} {R : Mem 64 → Prop}
+    (hargs : vals args = (hp, ()))
+    (inv : RephaseInv F0 F_cur h0 h hp ext vs0 vs)
+    (hdm : h.dense_mode = 0#64) (hcl : h.cur_level = 0#64) (hm : RephaseMem h hp ext vs R m)
+    (hk : ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
+      h'.cur_level = 0#64 →
+      RephaseInv F0 F_cur h0 h' hp ext' vs0 vs' →
+      RephaseMem h' hp ext' vs' R m' →
+      wp Γ Q X (k (r, ())) m') :
+    wp Γ Q X (.call "kissat_flush_trail" args k) m := by
+  refine wp_call_of_spec args k ?_; rw [hargs]
+  have hsub : flushTrailArrs ⊆ walkArrs := by decide
+  have hm_carve : (FlushTrailM6Mem hp h ext vs ⋆
+      (ArrSet h (walkArrs.filter (· ∉ flushTrailArrs)) vs ⋆ R)) m := by
+    have hc := walk_carve_x hsub walkArrs_nodup flushTrailArrs_nodup hm
+    unfold FlushTrailM6Mem
+    exact by framecalc using hc
+  have hpb : PropSearchHdrBounds h :=
+    ⟨inv.bounds.dense, by have := inv.del_lt; unfold dimacsBound at *; omega⟩
+  refine hFlush (hp, ()) m _ X
+    ⟨F0, F_cur, h, ext, vs, ArrSet h (walkArrs.filter (· ∉ flushTrailArrs)) vs ⋆ R,
+      inv.geom, hpb, fun a ha => inv.lens a (hsub ha), inv.core, fun _ => inv.wlok,
+      inv.nodup, hdm, hm_carve,
+      fun r h' ext' vs' m' hg' _ hpres hpb' hlen' hun' hgl' _ hcw_ne hcw_20 hwlok' hnd' hperm'
+          hr _ hfl' _ _ _ h20 hr0 hr1 hm' => ?_⟩
+  have hcfg : h.CfgEq h' := hpres.cfg
+  have hsc' : h'.scratch_cap = h.scratch_cap := congrArg FullHdrCfg.scratch_cap hcfg
+  have hmx' : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hcfg
+  have hdel' : h'.delayed_cap = h.delayed_cap := congrArg FullHdrCfg.delayed_cap hcfg
+  have hal0 : h.arena_len = h0.arena_len := by rw [inv.hdr_eq]; cases h0; rfl
+  have hcl' : h'.cur_level = 0#64 := by
+    rcases hr with rfl | rfl | rfl
+    · exact (hr0 rfl).1
+    · exact (hr1 rfl).1
+    · exact (h20 rfl).2.2.2 hcl
+  have hcw' : CoreWitnessInv F0 F_cur h' vs' := by
+    by_cases h20_eq : r = 20#64
+    · exact hcw_20 h20_eq
+    · exact hcw_ne h20_eq
+  have hlm' : LitMarksClear h'.max_vars.toNat vs'.lit_mark := by
+    have heq : vs'.lit_mark = vs.lit_mark := hun' .lit_mark (by decide)
+    rw [heq, hmx']; exact inv.lit_mark
+  have hhdr' : h' = rephaseHdr h0 h'.unassigned h'.trail_end h'.propagated h'.cur_level
+      h'.unflushed h'.wlen h'.wusable h'.num_binary h'.heap_len h'.q_search_idx h'.q_search_stamp
+      h'.q_first h'.q_last h'.target_assigned h'.best_assigned h'.oom h'.fuel h'.confl_type
+      h'.confl_ref h'.confl_lit0 h'.confl_lit1 h'.search_ticks h'.arena_garbage h'.num_irred
+      h'.inconsistent h'.walk_cnt_stat h'.rephased h'.rephase_limit := by
+    have h1 := hpres.exact_eq
+    rw [inv.hdr_eq] at h1
+    rw [h1]; cases h0; rfl
+  have inv' : RephaseInv F0 F_cur h0 h' hp ext' vs0 vs' :=
+    { hdr_eq := hhdr'
+      geom := hg'
+      bounds := ⟨hpb'.dense, hsc' ▸ inv.bounds.scratch_cap_lt⟩
+      del_lt := hdel' ▸ inv.del_lt
+      lens := walk_arrLensOk_merge hcfg inv.lens hlen' hun'
+      unowned := walk_unowned_trans inv.unowned (walk_unowned_mono hsub hun')
+      glue_23_eq := hgl'.trans inv.glue_23_eq
+      core := hcw'
+      wlok := hwlok'.1 inv.wlok
+      lit_mark := hlm'
+      nodup := hnd'
+      perm := arenaRefsGarbPerm_trans inv.perm (hal0 ▸ arenaPermEq_to_arenaRefsGarbPerm hperm')
+      cl_le := by rw [hcl']; exact Nat.zero_le _
+      fuel_le := Nat.le_trans hfl' inv.fuel_le }
+  have hm_m : RephaseMem h' hp ext' vs' R m' := by
+    have hm1 : (Eq (h'.At hp) ⋆ ArrSet h' flushTrailArrs vs' ⋆
+        (array64 (hp - 2304#64) ext' ⋆
+          ArrSet h (walkArrs.filter (· ∉ flushTrailArrs)) vs ⋆ R)) m' := by
+      unfold FlushTrailM6Mem at hm'; exact by framecalc using hm'
+    exact walk_merge_x hsub walkArrs_nodup flushTrailArrs_nodup hcfg hun' hm1
+  exact hk r h' ext' vs' m' hcl' inv' hm_m
 
 public theorem walkRephase_call_walk {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {args : Tup (Arg Val) [i64]} {k : Tup Val [] → Expr Val Cont rs}

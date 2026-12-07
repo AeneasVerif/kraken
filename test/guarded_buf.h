@@ -25,6 +25,9 @@ static inline guarded_buf_t alloc_guarded(const uint8_t *init, size_t len, int w
   uint8_t *mid = base + pg;
   int rc = mprotect(mid, data_pages * pg, PROT_READ | PROT_WRITE);
   assert(rc == 0);
+#ifdef MADV_NOHUGEPAGE
+  (void)madvise(mid, data_pages * pg, MADV_NOHUGEPAGE);
+#endif
   uint8_t *ptr = mid + data_pages * pg - len;
   size_t prefix = (size_t)(ptr - mid);
   if (prefix > 0) {

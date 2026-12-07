@@ -6,6 +6,7 @@
  * 20 = UNSATISFIABLE, 0 = UNKNOWN (malformed input, out of fuel or memory, or uncertified SAT
  * under -DKISSAT_UNSAT_ONLY=1), 10 = SATISFIABLE (certified SAT+UNSAT builds; prints DIMACS
  * `v ... 0` model unless `-n`/`--no-model` is passed), 1 = usage, RLIMIT_STACK, or I/O error. */
+#define _DEFAULT_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #include <errno.h>
 #include <stdint.h>
@@ -48,6 +49,9 @@ static uint8_t *map_guarded(const uint8_t *init, size_t len, int writable) {
     munmap(base, data + 2 * pg);
     return NULL;
   }
+#ifdef MADV_NOHUGEPAGE
+  madvise(base + pg, data, MADV_NOHUGEPAGE);
+#endif
   uint8_t *ptr = len ? (base + pg + data - len) : (base + pg);
   if (init && len) memcpy(ptr, init, len);
   if (!writable && mprotect(base + pg, data, PROT_READ) != 0) {

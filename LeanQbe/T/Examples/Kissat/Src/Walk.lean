@@ -51,6 +51,7 @@ extern void kissat_assign(FullHdr *h, u32 lit, u32 rsn);
 extern void kissat_backtrack(FullHdr *h, u64 target_lvl);
 extern u64 kissat_get_watermark(FullHdr *h, u64 kind);
 extern u64 kissat_search_propagate(FullHdr *h);
+extern u64 kissat_flush_trail(FullHdr *h);
 extern u64 kissat_propagate_beyond_conflicts(FullHdr *h);
 extern void kissat_watch_large_clauses(FullHdr *h);
 extern void kissat_flush_binary_watches(FullHdr *h);
@@ -861,6 +862,7 @@ void kissat_rephase(FullHdr *h) {
   if (h->cur_level > 0ULL) {
     kissat_backtrack(h, 0ULL);
   }
+  u64 fr = kissat_flush_trail(h);
   h->rephased = h->rephased + 1ULL;
   u64 step = (h->rephased - 1ULL) % 6ULL;
   i8 *ph = (i8 *)h->phases;

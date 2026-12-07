@@ -47,12 +47,7 @@ private abbrev phase4FlagExpr {rs : List Ty} (fl_p : Val i64) (lit : Val i32)
     (k : Expr Val Cont rs) : Expr Val Cont rs :=
   cwB (.lshr i32) (.var lit) (.imm 1#32) fun v1 => cwZIdx32Ptr fl_p v1 fun p =>
   cwB (.lshr i32) (.var lit) (.imm 1#32) fun v2 => cwZIdx32 fl_p v2 fun fl =>
-  cwB (.or i32) (.var fl) (.imm 0x10#32) fun fl1 => .group (sig := [[i32]])
-    (fun _J => .cons (fun b =>
-      cwB (.or i32) (.var fl1) (.var b.1) fun fl2 => .store (.var fl2) (.var p) k) .nil)
-    (fun J => cwB (.and i32) (.var lit) (.imm 1#32) fun b1 =>
-      cwB (.cmp .ne i32) (.var b1) (.imm 0#32) fun b2 =>
-      .jnz (.var b2) (.jump J.1 (.imm 0x40#32, ())) (.jump J.1 (.imm 0x20#32, ())))
+  cwB (.or i32) (.var fl) (.imm 0x10#32) fun fl1 => .store (.var fl1) (.var p) k
 
 private abbrev phase4BinDelExpr {rs : List Ty} (hp fl_p : Val i64) (v124 v132 : Val i32)
     (b126 : Val i64) (j10 : Cont [i64]) : Expr Val Cont rs :=
@@ -179,23 +174,10 @@ private theorem phase4_flag_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
   have hv_lt : (lit >>> 1#32).toNat < vs.flags.length := by rw [bv32_var_toNat]; omega
   have hm := pkg.mem; dsimp only [CommitMem] at hm
   sym => fsteps_nogrp; ftactic =>
-      refine wp_join_state1 (t := i32) (fun st : BitVec 32 × List (BitVec 32) => st.1)
-        (fun (_, fl) m1 => fl.length = vs.flags.length ∧ (Eq (h.At hp) ⋆
-          array (t := i8) h.values vs.values ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
-          array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.watch_stk vs.watch_stk ⋆
-          array (t := i32) h.tmp_lits vs.tmp_lits ⋆ array (t := i32) h.wsort vs.wsort ⋆
-          array (t := i32) h.flags fl ⋆ array (t := i32) h.repr vs.repr ⋆
-          array (t := i32) h.scratch_buf vs.scratch_buf ⋆
-          (ArrSet h commitRestArrs vs ⋆ R)) m1) ?_ ?_
-      · intro _ ⟨fb, fl⟩ m1 ⟨hfl1, hm1⟩; rw [Blocks.get_here]; dsimp only
-        have hv_fl : (lit >>> 1#32).toNat < fl.length := by omega
-        clear hm
-        sym => fsteps_nogrp; ftactic =>
-            refine phase4_flag_finish pkg
-              (fun vs' pkg' ha hsb hrep => hk vs' _ pkg' ha hsb hrep)
-              ?_ (by framecalc)
-            omega
-      · intro J hJ; sym => fsteps_nogrp <;> ftactic => refine hJ (_, _) _ ⟨rfl, by framecalc⟩
+      refine phase4_flag_finish pkg
+        (fun vs' pkg' ha hsb hrep => hk vs' _ pkg' ha hsb hrep)
+        ?_ (by framecalc)
+      omega
 
 private theorem phase4_unwatch_one {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr}
