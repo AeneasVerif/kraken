@@ -110,7 +110,7 @@ theorem cecFd19_x64_obj_sound (globals : List String) (lm : ElfLoweredModule)
           .ok (CodeBlob.mkChecked .x86_64 lm.bytes) ∧
       let blob := CodeBlob.mkChecked .x86_64 lm.bytes
       let layout := mkX64V2Layout rc FrontDoor19Linked.cecFd19Cert.code baseAddr
-      let exe := Kraken.Layout.apply layout FrontDoor19Linked.cecFd19Cert.code
+      let exe := layout.apply FrontDoor19Linked.cecFd19Cert.code
       (∃ hsmall : exe.sizeBefore FrontDoor19Linked.cecFd19Cert.code.length < 2 ^ 64,
         @_root_.Host.LabelsUnique
           (mkX64V2Host FrontDoor19Linked.cecFd19Cert.code layout hsmall)) ∧

@@ -21,7 +21,7 @@ check compiles through the verified `Rega.lowerFn` via `checkCompile`); the AArc
 1. Flag fusion over `GprIsa.cmpFlags`: all `240` combinations of `10` `CmpOp`s, `4` widths, `3`
    operand forms (reg-reg, reg-imm, imm-reg) and `2` consumers (`select`, `jnz`) compile with
    zero `setcc`.
-2. Carry-first condition priority: `Bignum.mul4x4` keeps `11 mulx`, `12 adcx`, `12 adox`, and
+2. Carry-first condition priority: `Bignum.mul4x4` keeps `16 mulx`, `12 adcx`, `12 adox`, and
    `0 setcc`.
 3. The `SpillFlags` fixpoint: a `cmp` web live across an `.addc` whose carry-out cannot stay in
    flags no longer relies on a speculated `adcx`/`adox` variant (`addcAfterUlt` and
@@ -61,7 +61,7 @@ meta def isAdoxDir : Directive → Bool
 meta def mul4x4Code : List Directive := x64Code Examples.Bignum.mul4x4Module.fns
 
 #guard x64Chk Examples.Bignum.mul4x4Module.fns
-#guard countDirs isMulxDir mul4x4Code == 11
+#guard countDirs isMulxDir mul4x4Code == 16
 #guard countDirs isAdcxDir mul4x4Code == 12
 #guard countDirs isAdoxDir mul4x4Code == 12
 #guard countDirs isSetccDir mul4x4Code == 0

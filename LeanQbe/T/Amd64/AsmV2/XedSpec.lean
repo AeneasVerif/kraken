@@ -202,6 +202,7 @@ structure FieldEnv where
   | "W0" => some [.guard "REXW" .eq 0]
   | "W1" => some [.guard "REXW" .eq 1]
   | "osz_refining_prefix" => some [.guard "REP" .eq 0, .guard "OSZ" .eq 1]
+  | "no_refining_prefix" => some [.guard "REP" .eq 0, .guard "OSZ" .eq 0]
   | "f3_refining_prefix" | "refining_f3" => some [.guard "REP" .eq 3]
   | "not_refining_f3" => some [.guard "REP" .neq 3]
   | "norexb_prefix" => some [.guard "REXB" .eq 0]
@@ -674,6 +675,10 @@ theorem parseXedBlock_xedJoinLines (a : String) (rest : List String)
   | 2 => gpr32Names.getD idx4 "EAX"
   | _ => gpr64Names.getD idx4 "RAX"
 
+@[expose] def xmmNames : Array String :=
+  #["XMM0", "XMM1", "XMM2", "XMM3", "XMM4", "XMM5", "XMM6", "XMM7",
+    "XMM8", "XMM9", "XMM10", "XMM11", "XMM12", "XMM13", "XMM14", "XMM15"]
+
 @[expose] def evalOperandNt (nm : String) (env : FieldEnv) : Option String :=
   let eosz := env.get "EOSZ"
   let hasRex := env.get "REX" == 1
@@ -697,6 +702,8 @@ theorem parseXedBlock_xedJoinLines (a : String) (rest : List String)
   | "GPR64_R()" | "VGPR64_R()" => some (resolveGpr 3 rIdx true)
   | "GPR64_B()" | "VGPR64_B()" => some (resolveGpr 3 bIdx true)
   | "GPR64_N()" | "VGPR64_N()" => some (resolveGpr 3 nIdx true)
+  | "XMM_R()" => some (xmmNames.getD rIdx "XMM0")
+  | "XMM_B()" => some (xmmNames.getD bIdx "XMM0")
   | "OrAX()" => some (resolveGpr eosz 0 true)
   | "OrDX()" => some (resolveGpr eosz 2 true)
   | "rIP()" => some "RIP"

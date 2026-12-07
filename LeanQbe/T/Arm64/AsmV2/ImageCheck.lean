@@ -548,14 +548,14 @@ private theorem lookupLabel_of_mem {T : List (String × Nat)} {sym : String} {of
 /-! ## 4. Layout, Label Addresses, and Per-Directive Refinement -/
 
 private theorem layout_size_eq (base : Int64) (x : Directive) (i : Nat) :
-    @Kraken.Layout.size _ _ (mkArm64V2Layout base) x i = arm64DirSize x := by
+    (mkArm64V2Layout base).size x i = arm64DirSize x := by
   cases x <;> rfl
 
 private theorem mapIdx_map_size (base : Int64) :
     ∀ (p : Program) (s : Nat),
       (p.mapIdx fun i x =>
         ({ directive := x
-           size := @Kraken.Layout.size _ _ (mkArm64V2Layout base) x (s + i) } :
+           size := (mkArm64V2Layout base).size x (s + i) } :
           Kraken.Sized Directive)).map (·.size) = p.map arm64DirSize
   | [], _ => rfl
   | x :: rest, s => by
@@ -566,26 +566,27 @@ private theorem mapIdx_map_size (base : Int64) :
         mapIdx_map_size base rest (s + 1)
 
 private theorem sizeBefore_eq (base : Int64) (p : Program) (k : Nat) :
-    (Kraken.Layout.apply (mkArm64V2Layout base) p).sizeBefore k = codeBytes (p.take k) := by
-  dsimp only [Kraken.Executable.sizeBefore, Kraken.Layout.apply, codeBytes]
+    ((mkArm64V2Layout base).apply p).sizeBefore k = codeBytes (p.take k) := by
+  rw [Kraken.Executable.sizeBefore, Kraken.LayoutSpec.apply_eq]
+  dsimp only [codeBytes]
   have h := mapIdx_map_size base p 0
   simp only [Nat.zero_add] at h
   rw [List.map_take, h, ← List.map_take]
 
 /-- Under unique labels, a label directive at index `k` resolves to `base` plus its offset. -/
 private theorem label_addr (base : Int64) (prog : Program)
-    (hsmall : (Kraken.Layout.apply (mkArm64V2Layout base) prog).sizeBefore prog.length < 2 ^ 64)
+    (hsmall : ((mkArm64V2Layout base).apply prog).sizeBefore prog.length < 2 ^ 64)
     (hu : ∀ (i j : Nat) (l : Kraken.Label), prog[i]? = some (.label l) →
       prog[j]? = some (.label l) → i = j)
     {k : Nat} {sym : String} (hk : prog[k]? = some (.label sym)) :
-    arm64LabelsOf (Kraken.Layout.apply (mkArm64V2Layout base) prog) sym =
+    arm64LabelsOf ((mkArm64V2Layout base).apply prog) sym =
       base + Int64.ofNat (codeBytes (prog.take k)) := by
   let hh : _root_.Host := mkArm64V2Host prog (mkArm64V2Layout base) hsmall
   have hu' : @_root_.Host.LabelsUnique hh := fun i j l hi hj => hu i j l hi hj
   have hl : (letI := hh; _root_.Labels.label sym = hh.addrOf k) := by
     letI : _root_.Host := hh; exact _root_.Host.label_eq_addrOf_of_unique hu' hk
   have ha : hh.addrOf k = base + Int64.ofNat
-      ((Kraken.Layout.apply (mkArm64V2Layout base) prog).sizeBefore k) := rfl
+      (((mkArm64V2Layout base).apply prog).sizeBefore k) := rfl
   exact hl.trans (ha.trans (by rw [sizeBefore_eq]))
 
 /-- Refinement of one directive at byte offset `off`: the per-index body of
@@ -635,20 +636,20 @@ private theorem refines_of_segOk (text : ByteArray) (base : Int64)
     (labelsNat : String → Option Nat) (poolAddr : UInt64 → Option Nat) (prog : Program)
     (hsz : text.size = codeBytes prog) (hlt : codeBytes prog < 2 ^ 64)
     (hseg : SegOk (DirOk text base labelsNat poolAddr
-      (arm64LabelsOf (Kraken.Layout.apply (mkArm64V2Layout base) prog))) prog 0) :
+      (arm64LabelsOf ((mkArm64V2Layout base).apply prog))) prog 0) :
     CodeBlobRefinesProg (ArmXmlKrakenDecodeRel base labelsNat poolAddr) 4 arm64EvalWord
       arm64LabelsOf prog (mkArm64V2Layout base) (CodeBlob.mkChecked .aarch64 text) := by
-  have hfull : (Kraken.Layout.apply (mkArm64V2Layout base) prog).sizeBefore prog.length =
+  have hfull : ((mkArm64V2Layout base).apply prog).sizeBefore prog.length =
       codeBytes prog := by
     rw [sizeBefore_eq, List.take_of_length_le (Nat.le_refl _)]
   refine ⟨hsz.trans hfull.symm, by rw [hfull]; exact hlt, fun i hi => ?_⟩
   have hd := SegOk.get prog 0 hseg i hi
   rw [Nat.zero_add] at hd
   have hoff := sizeBefore_eq base prog i
-  have hpc : (Kraken.Layout.apply (mkArm64V2Layout base) prog).addrOf i =
+  have hpc : ((mkArm64V2Layout base).apply prog).addrOf i =
       base + Int64.ofNat (codeBytes (prog.take i)) := by
     change base + Int64.ofNat
-      ((Kraken.Layout.apply (mkArm64V2Layout base) prog).sizeBefore i) = _
+      (((mkArm64V2Layout base).apply prog).sizeBefore i) = _
     rw [hoff]
   dsimp only
   simp only [layout_size_eq, hpc, hoff]
@@ -780,7 +781,7 @@ private theorem CoreFacts.codeBytes_prog {dirs : Program} {d : ImageLit} {global
 /-- The host program of a checked image is smaller than `2 ^ 64` bytes. -/
 public theorem checkImageCore_progSmall {dirs : Program} {d : ImageLit} {globals : List String}
     (h : checkImageCore dirs d globals = true) (base : Int64) :
-    (Kraken.Layout.apply (mkArm64V2Layout base) (d.prog dirs)).sizeBefore
+    ((mkArm64V2Layout base).apply (d.prog dirs)).sizeBefore
       (d.prog dirs).length < 2 ^ 64 := by
   have F := coreFacts h
   have hmax := (CodeImage.checkValidNat_spec (arch := .aarch64) F.valid).2.2.1
@@ -909,7 +910,7 @@ public theorem checkImageCore_loaded {dirs : Program} {d : ImageLit} {globals : 
     obtain ⟨hi, hk, hd⟩ := resolveLabel_spec d hr
     exact ⟨_, hlook sym _ (hrow _ hi sym hk), hd⟩
   have hlbl : ∀ sym off, imageLabels dirs sym = some off →
-      arm64LabelsOf (Kraken.Layout.apply (mkArm64V2Layout base) (d.prog dirs)) sym =
+      arm64LabelsOf ((mkArm64V2Layout base).apply (d.prog dirs)) sym =
         base + Int64.ofNat off := by
     intro sym off hl
     obtain ⟨k, hk, ho⟩ := hidx sym off (lookupLabel_mem hl)
@@ -921,13 +922,13 @@ public theorem checkImageCore_loaded {dirs : Program} {d : ImageLit} {globals : 
   have hP : ∀ (b : ByteArray) (off : Nat),
       (d.text.extract off (off + b.size)).data.toList = b.data.toList →
       DirOk d.text base (imageLabels dirs) d.poolAddr
-        (arm64LabelsOf (Kraken.Layout.apply (mkArm64V2Layout base) (d.prog dirs)))
+        (arm64LabelsOf ((mkArm64V2Layout base).apply (d.prog dirs)))
         (.byteArray b) off := fun _ _ hb => hb
   have hpoolLe : d.poolStart + 8 * d.pool.length ≤ byteLen d.textNat := by
     rw [hbl, F.len_eq]; exact Nat.le_refl _
   have hsegPool := pool_segOk d _ hP d.pool d.poolStart F.pool hpoolLe
   have hsegTail : SegOk (DirOk d.text base (imageLabels dirs) d.poolAddr
-      (arm64LabelsOf (Kraken.Layout.apply (mkArm64V2Layout base) (d.prog dirs))))
+      (arm64LabelsOf ((mkArm64V2Layout base).apply (d.prog dirs))))
       d.poolTail d.codeEnd := by
     unfold ImageLit.poolTail
     unfold ImageLit.poolStart at hsegPool hpoolLe
@@ -974,7 +975,7 @@ public theorem checkImageCore_loaded {dirs : Program} {d : ImageLit} {globals : 
       rw [ho] at hm
       obtain ⟨k, hk', hoff⟩ := hidx e.1 e.2 hm
       refine ⟨k, hk', ?_, ?_⟩
-      · change (Kraken.Layout.apply (mkArm64V2Layout base) (d.prog dirs)).sizeBefore k = e.2
+      · change ((mkArm64V2Layout base).apply (d.prog dirs)).sizeBefore k = e.2
         rw [sizeBefore_eq, hoff]
       · rw [hoff]; exact label_addr base (d.prog dirs) hsmall hu hk' }
 

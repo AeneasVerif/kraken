@@ -43,6 +43,15 @@ public import LeanQbe.T.LeanLCNF.Passes.ElimDead
 public import LeanQbe.T.LeanLCNF.Passes.PassKit
 public import LeanQbe.T.LeanLCNF.Passes.Pipeline
 public import LeanQbe.T.LeanLCNF.Passes.ReduceJpArity
+public import LeanQbe.T.LeanLCNF.Passes.ResetReuse.Expand
+public import LeanQbe.T.LeanLCNF.Passes.ResetReuse.ExpandPureSound
+public import LeanQbe.T.LeanLCNF.Passes.ResetReuse.ExpandPureWf
+public import LeanQbe.T.LeanLCNF.Passes.ResetReuse.ExpandSound
+public import LeanQbe.T.LeanLCNF.Passes.ResetReuse.Insert
+public import LeanQbe.T.LeanLCNF.Passes.ResetReuse.InsertSound
+public import LeanQbe.T.LeanLCNF.Passes.ResetReuse.InsertWf
+public import LeanQbe.T.LeanLCNF.Passes.ResetReuse.LowerFbipSound
+public import LeanQbe.T.LeanLCNF.Passes.ResetReuse.Sound
 public import LeanQbe.T.LeanLCNF.Passes.SimpValue
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.DivModLoops
@@ -125,7 +134,6 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.r2_inc_obj
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.r2_mem_copy_bytes
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.Basic
-public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.FfiTactics
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.lcnf_ffi_ba_len
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.lcnf_ffi_ba_of_bytes
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.lcnf_ffi_ba_ptr

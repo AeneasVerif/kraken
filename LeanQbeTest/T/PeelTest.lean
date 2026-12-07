@@ -605,8 +605,9 @@ theorem sumLoopFn_peel_spec (Γ : Env) (n : BitVec 64) (m : Mem 64) (X : XPost) 
       X :=
   Fn.peel_spec sumLoopFn sumLoop_wf 40 (sumLoop_spec Γ n m X)
 
-#print axioms LeanQbe.T.peel_wf
-#print axioms LeanQbe.T.peel_wp
+#print axioms LeanQbe.T.Peel.peelFlat_wfCheck
+#print axioms LeanQbe.T.Peel.peelFlat_callsOk
+#print axioms LeanQbe.T.Peel.peelFlat_spec
 #print axioms LeanQbe.T.Func.peel_wf
 #print axioms LeanQbe.T.Func.peel_spec
 #print axioms LeanQbe.T.Fn.peel_spec

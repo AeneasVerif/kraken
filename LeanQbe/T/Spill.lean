@@ -1140,7 +1140,7 @@ def tryInnerLoopEvictHolderFast {I : Isa} (c : Ctx I) (p : ColorPre I) (x : Nat)
     (armEvArr : Array (List Nat)) (usedCs : List Nat) (isBp isX : Bool) (wx slotCost : Nat) :
     Option (Nat × Bool × List (Nat × Bool) × List Nat × List Nat) :=
   if !(c.cfg.regEntry && c.cfg.sink && c.cfg.armEvict && c.cfg.armLoops && c.cfg.backEdgeCoal) ||
-      !Nat.blt c.nGpr 12 || !Nat.ble (10 * baseMult) wx then none
+      !Nat.ble (10 * baseMult) wx then none
   else match p.varBlksArr.getD x [] with
   | [] => none
   | xBlks@(b0 :: _) =>
@@ -2485,9 +2485,13 @@ def hints (I : Isa) (f : Fn)
   let (_, lazyTruncIpsF) := storeOnlyTruncScan c.addrDeps c.rmwDeps nv tFinal
   let entryZ := computeZextEntries I c.r0? tys fnPs elideIps h1.deferJnz h1.deferLea
     c.lTrie entryT tFinal tBlocksFinal lazyTruncIpsF
-  let entryFinal := hoistLoopConsts I c.gReg gAlloc outF.usedCs loops loopReach elideIps
-    destT preT entryZ tBlocksFinal
-  { h1 with mulHiIps := mulHiIps, flagOnlyBool := flagOnlyBool, entry := entryFinal }
+  let (entryFinal, nslotsFinal) := hoistLoopConsts I c.gReg gAlloc outF.usedCs loops loopReach
+    elideIps destT preT entryZ tBlocksFinal tys outF.finalSlots tFinal c.addrDeps c.rmwDeps
+  let pre1 := reuseBlockImms I c.gReg gAlloc outF.usedCs elideIps destT entryFinal preT tBlocksFinal
+  let (preFinal, varFinal) := csePreReloads I h1.saved elideIps destT fh.distinctOps entryFinal
+    pre1 varT tFinal tBlocksFinal
+  { h1 with mulHiIps, flagOnlyBool, entry := entryFinal, pre := preFinal, variant := varFinal,
+            nslots := nslotsFinal }
 
 end Spill
 end LeanQbe.T

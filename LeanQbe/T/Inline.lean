@@ -689,6 +689,8 @@ def InlineCostModel.allowEdge (cm : InlineCostModel) (sites : Nat)
         edge.maxLive + callee.peakLive ≤ 25 then
       if singleCaller then csz ≤ 140 && fsz + k * csz ≤ 750
       else sites ≤ 2 && csz ≤ 170 && netDup ≤ 200 && fsz + k * csz ≤ 700
+    else if singleCaller && k == 1 && d ≥ 1 && clp ≤ 4 && csz ≤ 140 &&
+        callee.peakLive ≤ 15 && edge.maxLive ≤ 22 && fsz + csz ≤ 520 then true
     else
       let gprCap :=
         if csz > 80 && clp ≥ 2 then cm.maxMultiLoopCombinedLive else cm.maxLoopCombinedLive
@@ -697,6 +699,8 @@ def InlineCostModel.allowEdge (cm : InlineCostModel) (sites : Nat)
         singleCaller && k == 1 && clp ≤ 2 && csz ≤ 65 && fsz + csz ≤ 200
       else if singleCaller && k == 1 then
         csz ≤ 160 && clp ≤ 4 && fsz + csz ≤ 520
+      else if d ≥ 1 && sites ≤ 2 && k == 1 && clp ≤ 4 && csz ≤ 140 &&
+          callee.peakLive ≤ 10 && fsz + csz ≤ 900 then true
       else
         clp ≤ 2 && csz ≤ 80 && (singleCaller || netDup ≤ 360) && fsz ≤ 480
 

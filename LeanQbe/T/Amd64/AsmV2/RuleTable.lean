@@ -45,6 +45,7 @@ inductive OpRole where
   | reg32R | reg32B | reg32N
   | reg64R | reg64B | reg64N
   | regzR | regzB
+  | xmmR | xmmB
   | orAX | al | cl
   | imm | relbr
   deriving DecidableEq, Repr, Inhabited
@@ -82,6 +83,7 @@ theorem eqImmShape_eq_true_iff (a b : ImmShape) : eqImmShape a b = true ↔ a = 
   | .reg32R, .reg32R => true | .reg32B, .reg32B => true | .reg32N, .reg32N => true
   | .reg64R, .reg64R => true | .reg64B, .reg64B => true | .reg64N, .reg64N => true
   | .regzR, .regzR => true | .regzB, .regzB => true
+  | .xmmR, .xmmR => true | .xmmB, .xmmB => true
   | .orAX, .orAX => true | .al, .al => true | .cl, .cl => true
   | .imm, .imm => true | .relbr, .relbr => true
   | _, _ => false
@@ -164,6 +166,8 @@ theorem eqFormDesc_eq_true_iff (a b : XedFormDesc) : eqFormDesc a b = true ↔ a
     | "GPR64_N()" | "VGPR64_N()" => some .reg64N
     | "GPRz_R()" => some .regzR
     | "GPRz_B()" => some .regzB
+    | "XMM_R()" => some .xmmR
+    | "XMM_B()" => some .xmmB
     | "OrAX()" => some .orAX
     | "XED_REG_AL" => some .al
     | "XED_REG_CL" => some .cl
@@ -350,6 +354,7 @@ structure PatScanState where
 
 @[expose] def descExpectedMemWidth (d : XedFormDesc) : String :=
   if d.key.iclass == "LEA" then ""
+  else if d.key.iclass == "MOVUPS" then "ps"
   else if d.key.iclass ∈ ["ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX"] then
     if d.key.reqRexW? == some true then "q" else "d"
   else if d.key.iclass == "MOVSXD" then

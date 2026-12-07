@@ -138,7 +138,7 @@ theorem cecFd_x64_obj_sound (globals : List String) (lm : ElfLoweredModule)
           .ok (CodeBlob.mkChecked .x86_64 lm.bytes) ∧
       let blob := CodeBlob.mkChecked .x86_64 lm.bytes
       let layout := mkX64V2Layout rc FrontDoorLinked.cecFdCert.code baseAddr
-      let exe := Kraken.Layout.apply layout FrontDoorLinked.cecFdCert.code
+      let exe := layout.apply FrontDoorLinked.cecFdCert.code
       (∃ hsmall : exe.sizeBefore FrontDoorLinked.cecFdCert.code.length < 2 ^ 64,
         @_root_.Host.LabelsUnique (mkX64V2Host FrontDoorLinked.cecFdCert.code layout hsmall)) ∧
       CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf

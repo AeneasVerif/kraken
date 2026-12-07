@@ -12,8 +12,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Compact.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.VarsState
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
-import LeanQbe.T.Examples.Kissat.PlainStepTactics
-import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
@@ -22,6 +20,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.fcall.v2 true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Compact
 
@@ -134,14 +133,15 @@ private theorem vars_mf_loop_wp (Γ : Env) (Q : Post [])
           (Expr.jump J_mf (Arg.imm 0xFFFFFFFFFFFFFFFF, Arg.var (0#8 : Val i8),
             Arg.var p.fst, ()))) Blocks.nil)
       fun Js => Expr.jump Js.fst (Arg.imm 0, ())) m := by
-  refine wp_while_state (fun stM : VarsMfLoopSt ncv.toNat => (stM.nv, ()))
-    (fun stM => ncv.toNat - stM.nv.toNat)
-    (fun _ mM => (array (t := i8) h.values vs.values ⋆ array (t := i32) h.level vs.level ⋆
-      array (t := i32) h.work_stk2 vs.work_stk2 ⋆ R_mf) mM) ?_ ?_
-  · intro J_m hJ_m; exact hJ_m ⟨0#64, Nat.zero_le _⟩ m hm
-  · rintro J_m stM mM hmM hstepM
-    rw [Blocks.get_here]; dsimp only
-    sym =>
+  sym =>
+    fwhile
+      (proj := fun stM : VarsMfLoopSt ncv.toNat => (stM.nv, ()))
+      (μ := fun stM => ncv.toNat - stM.nv.toNat)
+      (inv := fun _ mM => (array (t := i8) h.values vs.values ⋆ array (t := i32) h.level vs.level ⋆
+        array (t := i32) h.work_stk2 vs.work_stk2 ⋆ R_mf) mM)
+    · fjump (st := ⟨0#64, Nat.zero_le _⟩)
+      ftactic => exact hm
+    · ftactic => rename_i J_m stM mM hmM hstepM
       fsteps_nogrp
       · ftactic =>
           have hnv_lt : stM.nv.toNat < ncv.toNat := hc
@@ -149,44 +149,37 @@ private theorem vars_mf_loop_wp (Γ : Env) (Q : Post [])
           obtain ⟨hnv_wk, hnv4_div, hnv_idx, hov_lt_old, hov_v0, hov_lv, hnv1, hidx4,
             hov_wk_eq, hov_mul4, hov_lt_v, hov_lt_l⟩ :=
             vars_mf_loop_bds hmax_bd' hold_le hncv_le hL hstk_lt hnv_lt
-          sym =>
-            fsteps_nogrp
-            ftactic =>
-              refine wp_join0 (fun m1 => m1 = mM) ?_ ?_
-              · rintro _ m1 rfl
-                rw [Blocks.get_here]; exact hstepM ⟨stM.nv + 1#64, by rw [hnv1]; omega⟩ m1
-                  (by dsimp only; rw [hnv1]; omega) hmM
-              · intro _ hJ
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                      have hlv0 : vs.level[(vs.work_stk2[stM.nv.toNat]'hnv_wk).toNat]? =
-                          some 0#32 := by
-                        have h_ : vs.level[(vs.work_stk2[stM.nv.toNat * (4 % 2 ^ 64) %
-                            2 ^ 64 / 4]'(by rw [hidx4]; exact hnv_wk)).toNat]'(by
-                              rw [hov_wk_eq]; exact hov_lt_l) = 0#32 := by assumption
-                        rw [← hov_wk_eq]
-                        rw [List.getElem?_eq_getElem (by rw [hov_wk_eq]; exact hov_lt_l), h_]
-                      have hvv_ne8 :
-                          vs.values[2 * (vs.work_stk2[stM.nv.toNat]'hnv_wk).toNat]'hov_lt_v ≠
-                            0#8 := by
-                        have h_ := hc; intro h0; apply h_; simp only [Nat.div_one, hov_wk_eq]
-                        rw [h0]; rfl
-                      refine hJ_mf ⟨stM.nv, _, stM.nv, Or.inr ⟨hnv_lt,
-                        vs.work_stk2[stM.nv.toNat]'hnv_wk, ?_, ?_, ?_, ?_, ?_⟩⟩ mM hmM
-                      · exact List.getElem?_eq_getElem hnv_wk
-                      · have := hov_lt_old
-                        rwa [bv32_setWidth64_toNat, show vs.work_stk2[(stM.nv * 4#64).toNat /
-                            4]'hnv_idx = vs.work_stk2[stM.nv.toNat]'hnv_wk from by congr 1] at this
-                      · exact hlv0
-                      · simp only [Nat.div_one, show vs.work_stk2[(stM.nv * 4#64).toNat /
-                            4]'hnv_idx = vs.work_stk2[stM.nv.toNat]'hnv_wk from by congr 1]
-                        exact List.getElem?_eq_getElem hov_lt_v
-                      · simp only [Nat.div_one, show vs.work_stk2[(stM.nv * 4#64).toNat /
-                            4]'hnv_idx = vs.work_stk2[stM.nv.toNat]'hnv_wk from by congr 1]
-                        exact hvv_ne8
-                  · ftactic => rfl
-                  · ftactic => rfl
+        fsteps_nogrp
+        fjoin0_same
+        · fsteps_nogrp
+          ftactic =>
+            exact hstepM ⟨stM.nv + 1#64, by rw [hnv1]; omega⟩ mM
+              (by dsimp only; rw [hnv1]; omega) hmM
+        · fsteps_nogrp
+          ftactic =>
+            have hlv0 : vs.level[(vs.work_stk2[stM.nv.toNat]'hnv_wk).toNat]? =
+                some 0#32 := by
+              have h_ : vs.level[(vs.work_stk2[stM.nv.toNat * (4 % 2 ^ 64) %
+                  2 ^ 64 / 4]'(by rw [hidx4]; exact hnv_wk)).toNat]'(by
+                    rw [hov_wk_eq]; exact hov_lt_l) = 0#32 := by assumption
+              rw [← hov_wk_eq]
+              rw [List.getElem?_eq_getElem (by rw [hov_wk_eq]; exact hov_lt_l), h_]
+            have hvv_ne8 :
+                vs.values[2 * (vs.work_stk2[stM.nv.toNat]'hnv_wk).toNat]'hov_lt_v ≠ 0#8 := by
+              have h_ := hc; intro h0; apply h_; simp only [Nat.div_one, hov_wk_eq]
+              rw [h0]; rfl
+            refine hJ_mf ⟨stM.nv, _, stM.nv, Or.inr ⟨hnv_lt,
+              vs.work_stk2[stM.nv.toNat]'hnv_wk, List.getElem?_eq_getElem hnv_wk, ?_, hlv0,
+              ?_, ?_⟩⟩ mM hmM
+            · have := hov_lt_old
+              rwa [bv32_setWidth64_toNat, show vs.work_stk2[(stM.nv * 4#64).toNat / 4]'hnv_idx =
+                vs.work_stk2[stM.nv.toNat]'hnv_wk from by congr 1] at this
+            · simp only [Nat.div_one, show vs.work_stk2[(stM.nv * 4#64).toNat / 4]'hnv_idx =
+                vs.work_stk2[stM.nv.toNat]'hnv_wk from by congr 1]
+              exact List.getElem?_eq_getElem hov_lt_v
+            · simp only [Nat.div_one, show vs.work_stk2[(stM.nv * 4#64).toNat / 4]'hnv_idx =
+                vs.work_stk2[stM.nv.toNat]'hnv_wk from by congr 1]
+              exact hvv_ne8
       · ftactic => exact hJ_mf ⟨0xFFFFFFFFFFFFFFFF#64, 0#8, stM.nv, Or.inl rfl⟩ mM hmM
 
 private def vars_rsnExpr (p_reason p_level p_wk1 nv old_cv : Val i64)
@@ -275,18 +268,19 @@ private theorem vars_loopA_reg_rsn_wp (Γ : Env) (Q : Post [])
       fun k hk => by rcases hrs_set with ⟨v, rfl⟩; rw [List.getElem?_set_ne (by omega)]
                      exact hrsn_tail k (by omega)⟩
   dsimp only [vars_rsnExpr, veAdd, veMul, veZext, veIdx4, veIdxZ4, veLdZ32, veCmp32, veCmp64]
-  refine wp_join0 (fun m2 => m2 = m ∧ (vp = 0#8 ∨ vs.level[ov.toNat]?.getD 0#32 = 0#32 ∨
-      ¬(rv ≠ 0xFFFFFFFF#32 ∧ (rv &&& 0x80000000#32) ≠ 0#32))) ?_ ?_
-  · rintro _ m2 ⟨hm2, hcond⟩; subst m2
-    refine wp_join_state (fun _ : VarsLoop2RsnSt vs nv.toNat old_cv.toNat => ())
-      (fun stR m3 => (array (t := i32) h.level lvL ⋆ array (t := i32) h.reason stR.rsnL ⋆
-        array (t := i32) h.work_stk1 vs.work_stk1 ⋆ R_rsn) m3) ?_ ?_
-    · rintro _ stR m3 hm3; rw [Blocks.get_here]; sym => fstep; ftactic => exact hJ_rsn stR m3 hm3
-    · intro J3 hJ3
-      refine wp_join0 (fun m4 => m4 = m ∧ (vp = 0#8 ∨ vs.level[ov.toNat]?.getD 0#32 = 0#32)) ?_ ?_
-      · rintro _ m4 ⟨hm4, hvp_or_lv⟩; subst m4
-        sym =>
-          fsteps
+  sym =>
+    fjoin0_same (vp = 0#8 ∨ vs.level[ov.toNat]?.getD 0#32 = 0#32 ∨
+      ¬(rv ≠ 0xFFFFFFFF#32 ∧ (rv &&& 0x80000000#32) ≠ 0#32))
+    · ftactic => rename_i _ hcond
+      fjoin0 (fun (stR : VarsLoop2RsnSt vs nv.toNat old_cv.toNat) m3 =>
+        (array (t := i32) h.level lvL ⋆ array (t := i32) h.reason stR.rsnL ⋆
+          array (t := i32) h.work_stk1 vs.work_stk1 ⋆ R_rsn) m3)
+      · fsteps_nogrp
+        ftactic => rename_i _ stR m3 hm3; exact hJ_rsn stR m3 hm3
+      · ftactic => rename_i J3 hJ3
+        fjoin0_same (vp = 0#8 ∨ vs.level[ov.toNat]?.getD 0#32 = 0#32)
+        · ftactic => rename_i _ hvp_or_lv
+          fsteps_nogrp
           ftactic =>
             rename_i m_rs rs1 hrs1 hlen_rs hm_rs
             have hrs_s : ∃ v, rs1 = rsn0.set nv.toNat v := ⟨0xFFFFFFFF#32, by rw [hrs1, hnv4]⟩
@@ -295,9 +289,7 @@ private theorem vars_loopA_reg_rsn_wp (Γ : Env) (Q : Post [])
               rw [hrs1, hnv4, hwk_n, vars_rsnAt_neg1]; rwa [← hvp_eq]
             exact hJ3 (mkSt rs1 hlen_rs hrv_at hrs_s) m_rs
               (by simpa only [Std.ExtHashMap.sep_assoc] using hm_rs)
-      · intro J4 hJ4
-        sym =>
-          fsteps_nogrp
+        · fsteps_nogrp
           · ftactic =>
               have hvp_ne : vs.values[2 * ov.toNat]?.getD 0#8 ≠ 0#8 := by
                 have hvp_s : vp.signExtend 32 ≠ 0#32 := by assumption
@@ -320,14 +312,12 @@ private theorem vars_loopA_reg_rsn_wp (Γ : Env) (Q : Post [])
               exact hJ3 (mkSt rs1 hlen_rs hrv_at hrs_s) m_rs
                 (by simpa only [Std.ExtHashMap.sep_assoc] using hm_rs)
           · ftactic =>
-              refine ⟨rfl, Or.inr ?_⟩
+              refine Or.inr ?_
               have h_ : lvL[ov.toNat]'hlv_ov_bd = 0#32 :=
                 BitVec.eq_of_toNat_eq (Nat.eq_zero_of_le_zero (Nat.le_of_not_lt hc))
               rwa [← hlv_get]
-          · ftactic => exact ⟨rfl, Or.inl (bv8_sext32_eq0_of_eq0 (by simpa using hc))⟩
-  · intro J2 hJ2
-    sym =>
-      fsteps_nogrp
+          · ftactic => exact Or.inl (bv8_sext32_eq0_of_eq0 (by simpa using hc))
+    · fsteps_nogrp
       · ftactic =>
           have hvp_ne : vs.values[2 * ov.toNat]?.getD 0#8 ≠ 0#8 := by
             have hvp_s : vp.signExtend 32 ≠ 0#32 := by assumption
@@ -339,100 +329,93 @@ private theorem vars_loopA_reg_rsn_wp (Γ : Env) (Q : Post [])
             rw [← hrv_eq]; assumption
           have hrb : (vs.reason[ov.toNat]?.getD 0xFFFFFFFF#32 &&& 0x80000000#32) ≠ 0#32 := by
             rw [← hrv_eq]; assumption
-          refine wp_join_state (fun _ : VarsLoop2RsnSt vs nv.toNat old_cv.toNat => ())
-            (fun stR m4 => (array (t := i32) h.level lvL ⋆ array (t := i32) h.reason stR.rsnL ⋆
-              array (t := i32) h.work_stk1 vs.work_stk1 ⋆ R_rsn) m4) ?_ ?_
-          · rintro _ stR m4 hm4; rw [Blocks.get_here]; sym => fstep; ftactic =>
-              exact hJ_rsn stR m4 hm4
-          · intro J5 hJ5
+        fjoin0 (fun (stR : VarsLoop2RsnSt vs nv.toNat old_cv.toNat) m4 =>
+          (array (t := i32) h.level lvL ⋆ array (t := i32) h.reason stR.rsnL ⋆
+            array (t := i32) h.work_stk1 vs.work_stk1 ⋆ R_rsn) m4)
+        · fsteps_nogrp
+          ftactic => rename_i _ stR m4 hm4; exact hJ_rsn stR m4 hm4
+        · ftactic =>
+            rename_i J5 hJ5
             let ov2 := (rv &&& 0x7FFFFFFF#32) >>> (1 : Nat)
             have hov2_eq : ov2.toNat = (vs.reason[ov.toNat]?.getD 0xFFFFFFFF#32 &&&
                 0x7FFFFFFF#32).toNat / 2 := by
               dsimp only [ov2]; rw [hrv_eq, BitVec.toNat_ushiftRight]; rfl
-            refine wp_join0 (fun m5 => m5 = m ∧ ¬((vs.reason[ov.toNat]?.getD 0xFFFFFFFF#32 &&&
-                0x7FFFFFFF#32).toNat / 2 < old_cv.toNat ∧ vs.work_stk1[(vs.reason[ov.toNat]?.getD
-                  0xFFFFFFFF#32 &&& 0x7FFFFFFF#32).toNat / 2]?.getD 0xFFFFFFFF#32 ≠
-                0xFFFFFFFF#32)) ?_ ?_
-            · rintro _ m5 ⟨hm5, hno⟩; subst m5
-              sym =>
-                fsteps
-                ftactic =>
+          fjoin0_same (¬((vs.reason[ov.toNat]?.getD 0xFFFFFFFF#32 &&&
+              0x7FFFFFFF#32).toNat / 2 < old_cv.toNat ∧ vs.work_stk1[(vs.reason[ov.toNat]?.getD
+                0xFFFFFFFF#32 &&& 0x7FFFFFFF#32).toNat / 2]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32))
+          · ftactic => rename_i _ hno
+            fsteps_nogrp
+            ftactic =>
+              rename_i m_rs rs1 hrs1 hlen_rs hm_rs
+              have hrs_s : ∃ v, rs1 = rsn0.set nv.toNat v := ⟨0xFFFFFFFF#32, by rw [hrs1, hnv4]⟩
+              have hrv_at : rs1 = rsn0.set nv.toNat (VarsRsnAt old_cv.toNat vs.work_stk1
+                  vs.values vs.level vs.reason (vs.work_stk2[nv.toNat]?.getD 0#32).toNat) := by
+                rw [hrs1, hnv4, hwk_n, vars_rsnAt_bin_neg1 hvp_ne hlv_ne hrn hrb hno]
+              exact hJ5 (mkSt rs1 hlen_rs hrv_at hrs_s) m_rs
+                (by simpa only [Std.ExtHashMap.sep_assoc] using hm_rs)
+          · fsteps_nogrp
+            · ftactic =>
+                have hov2_old : (ov2.setWidth 64).toNat < old_cv.toNat := by
+                  dsimp only [ov2]; rw [BitVec.toNat_setWidth]; simpa using hc
+                have hov2_max : (ov2.setWidth 64).toNat < h.max_vars.toNat := by omega
+                have hov2_bd : (ov2.setWidth 64 * 4#64).toNat / 4 < vs.work_stk1.length := by
+                  have := (vars_mul48_bd (ov2.setWidth 64) (by omega)).1
+                  have := hL.work_stk1; omega
+                have hov2_ov_bd : ov2.toNat < vs.work_stk1.length := by
+                  rw [bv32_setWidth64_toNat] at hov2_old; have := hL.work_stk1; omega
+                have hwk_ov2 : vs.work_stk1[ov2.toNat]'hov2_ov_bd = vs.work_stk1[
+                    (vs.reason[ov.toNat]?.getD 0xFFFFFFFF#32 &&& 0x7FFFFFFF#32).toNat /
+                      2]?.getD 0xFFFFFFFF#32 := by
+                  have h1 := (List.getElem?_eq_getElem hov2_ov_bd).symm.trans
+                    (congrArg (fun k => vs.work_stk1[k]?) hov2_eq)
+                  rw [← h1, Option.getD_some]
+              fsteps_nogrp
+              · ftactic =>
+                  have hmv : vs.work_stk1[(vs.reason[ov.toNat]?.getD 0xFFFFFFFF#32 &&&
+                      0x7FFFFFFF#32).toNat / 2]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32 := by
+                    have h_ : vs.work_stk1[ov2.toNat]'hov2_ov_bd ≠ 0xFFFFFFFF#32 := by
+                      simpa [ov2] using hc
+                    rwa [← hwk_ov2]
+                  have hov2_lt : (vs.reason[ov.toNat]?.getD 0xFFFFFFFF#32 &&&
+                      0x7FFFFFFF#32).toNat / 2 < old_cv.toNat := by
+                    rwa [bv32_setWidth64_toNat, hov2_eq] at hov2_old
                   rename_i m_rs rs1 hrs1 hlen_rs hm_rs
-                  have hrs_s : ∃ v, rs1 = rsn0.set nv.toNat v := ⟨0xFFFFFFFF#32, by rw [hrs1, hnv4]⟩
-                  have hrv_at : rs1 = rsn0.set nv.toNat (VarsRsnAt old_cv.toNat vs.work_stk1
-                      vs.values vs.level vs.reason (vs.work_stk2[nv.toNat]?.getD 0#32).toNat) := by
-                    rw [hrs1, hnv4, hwk_n, vars_rsnAt_bin_neg1 hvp_ne hlv_ne hrn hrb hno]
+                  have hrs_s : ∃ v, rs1 = rsn0.set nv.toNat v := ⟨_, by rw [hrs1, hnv4]⟩
+                  have hrv_at : rs1 = rsn0.set nv.toNat (VarsRsnAt old_cv.toNat
+                      vs.work_stk1 vs.values vs.level vs.reason
+                      (vs.work_stk2[nv.toNat]?.getD 0#32).toNat) := by
+                    rw [hrs1, hnv4, hwk_n,
+                      vars_rsnAt_bin_ok hvp_ne hlv_ne hrn hrb hov2_lt hmv]
+                    apply congrArg (rsn0.set nv.toNat); apply BitVec.eq_of_toNat_eq
+                    simp only [← hrv_eq]
+                    have h_w : vs.work_stk1[ov2.toNat]'hov2_ov_bd = vs.work_stk1[
+                        (rv &&& 0x7FFFFFFF#32).toNat / 2]?.getD 0xFFFFFFFF#32 := by
+                      rw [hwk_ov2, ← hrv_eq]
+                    rw [← h_w]; simp [ov2, BitVec.toNat_ushiftRight]
                   exact hJ5 (mkSt rs1 hlen_rs hrv_at hrs_s) m_rs
                     (by simpa only [Std.ExtHashMap.sep_assoc] using hm_rs)
-            · intro J6 hJ6
-              sym =>
-                fsteps_nogrp
-                · ftactic =>
-                    have hov2_old : (ov2.setWidth 64).toNat < old_cv.toNat := by
-                      dsimp only [ov2]; rw [BitVec.toNat_setWidth]; simpa using hc
-                    have hov2_max : (ov2.setWidth 64).toNat < h.max_vars.toNat := by omega
-                    have hov2_bd : (ov2.setWidth 64 * 4#64).toNat / 4 < vs.work_stk1.length := by
-                      have := (vars_mul48_bd (ov2.setWidth 64) (by omega)).1
-                      have := hL.work_stk1; omega
-                    have hov2_ov_bd : ov2.toNat < vs.work_stk1.length := by
-                      rw [bv32_setWidth64_toNat] at hov2_old; have := hL.work_stk1; omega
-                    have hwk_ov2 : vs.work_stk1[ov2.toNat]'hov2_ov_bd = vs.work_stk1[
-                        (vs.reason[ov.toNat]?.getD 0xFFFFFFFF#32 &&& 0x7FFFFFFF#32).toNat /
-                          2]?.getD 0xFFFFFFFF#32 := by
-                      have h1 := (List.getElem?_eq_getElem hov2_ov_bd).symm.trans
-                        (congrArg (fun k => vs.work_stk1[k]?) hov2_eq)
-                      rw [← h1, Option.getD_some]
-                    sym =>
-                      fsteps_nogrp
-                      · ftactic =>
-                          have hmv : vs.work_stk1[(vs.reason[ov.toNat]?.getD 0xFFFFFFFF#32 &&&
-                              0x7FFFFFFF#32).toNat / 2]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32 := by
-                            have h_ : vs.work_stk1[ov2.toNat]'hov2_ov_bd ≠ 0xFFFFFFFF#32 := by
-                              simpa [ov2] using hc
-                            rwa [← hwk_ov2]
-                          have hov2_lt : (vs.reason[ov.toNat]?.getD 0xFFFFFFFF#32 &&&
-                              0x7FFFFFFF#32).toNat / 2 < old_cv.toNat := by
-                            rwa [bv32_setWidth64_toNat, hov2_eq] at hov2_old
-                          sym =>
-                            fsteps
-                            ftactic =>
-                              rename_i m_rs rs1 hrs1 hlen_rs hm_rs
-                              have hrs_s : ∃ v, rs1 = rsn0.set nv.toNat v := ⟨_, by rw [hrs1, hnv4]⟩
-                              have hrv_at : rs1 = rsn0.set nv.toNat (VarsRsnAt old_cv.toNat
-                                  vs.work_stk1 vs.values vs.level vs.reason
-                                  (vs.work_stk2[nv.toNat]?.getD 0#32).toNat) := by
-                                rw [hrs1, hnv4, hwk_n,
-                                  vars_rsnAt_bin_ok hvp_ne hlv_ne hrn hrb hov2_lt hmv]
-                                apply congrArg (rsn0.set nv.toNat); apply BitVec.eq_of_toNat_eq
-                                simp only [← hrv_eq]
-                                have h_w : vs.work_stk1[ov2.toNat]'hov2_ov_bd = vs.work_stk1[
-                                    (rv &&& 0x7FFFFFFF#32).toNat / 2]?.getD 0xFFFFFFFF#32 := by
-                                  rw [hwk_ov2, ← hrv_eq]
-                                rw [← h_w]; simp [ov2, BitVec.toNat_ushiftRight]
-                              exact hJ5 (mkSt rs1 hlen_rs hrv_at hrs_s) m_rs
-                                (by simpa only [Std.ExtHashMap.sep_assoc] using hm_rs)
-                      · ftactic =>
-                          refine ⟨rfl, fun ⟨hlt, hne⟩ => ?_⟩
-                          have h_ : vs.work_stk1[ov2.toNat]'hov2_ov_bd = 0xFFFFFFFF#32 := by
-                            simpa [ov2, BitVec.toNat_ushiftRight] using hc
-                          rw [hwk_ov2] at h_; exact hne h_
-                · ftactic =>
-                    refine ⟨rfl, fun ⟨hlt, _⟩ => ?_⟩; have hc' := hc
-                    simp only [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one,
-                      BitVec.toNat_and] at hc'
-                    have h21 : BitVec.toNat (2147483647 : BitVec 32) = 2147483647 := rfl
-                    rw [h21] at hc'; have hlt' : (rv.toNat &&& 2147483647) / 2 < old_cv.toNat := by
-                      rwa [← hrv_eq] at hlt
-                    have hmod : (rv.toNat &&& 2147483647) / 2 < 2 ^ 64 := by have := rv.isLt; omega
-                    rw [Nat.mod_eq_of_lt hmod] at hc'; exact hc' hlt'
-      · ftactic => exact ⟨rfl, Or.inr (Or.inr fun ⟨_, hrb⟩ => hrb hc)⟩
-      · ftactic => exact ⟨rfl, Or.inr (Or.inr fun ⟨hrn, _⟩ => hrn hc)⟩
+              · ftactic =>
+                  rintro ⟨_, hne⟩
+                  have h_ : vs.work_stk1[ov2.toNat]'hov2_ov_bd = 0xFFFFFFFF#32 := by
+                    simpa [ov2, BitVec.toNat_ushiftRight] using hc
+                  rw [hwk_ov2] at h_; exact hne h_
+            · ftactic =>
+                rintro ⟨hlt, _⟩; have hc' := hc
+                simp only [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one,
+                  BitVec.toNat_and] at hc'
+                have h21 : BitVec.toNat (2147483647 : BitVec 32) = 2147483647 := rfl
+                rw [h21] at hc'; have hlt' : (rv.toNat &&& 2147483647) / 2 < old_cv.toNat := by
+                  rwa [← hrv_eq] at hlt
+                have hmod : (rv.toNat &&& 2147483647) / 2 < 2 ^ 64 := by have := rv.isLt; omega
+                rw [Nat.mod_eq_of_lt hmod] at hc'; exact hc' hlt'
+      · ftactic => exact Or.inr (Or.inr fun ⟨_, hrb⟩ => hrb hc)
+      · ftactic => exact Or.inr (Or.inr fun ⟨hrn, _⟩ => hrn hc)
       · ftactic =>
-          refine ⟨rfl, Or.inr (Or.inl ?_)⟩
+          refine Or.inr (Or.inl ?_)
           have h_ : lvL[ov.toNat]'hlv_ov_bd = 0#32 :=
             BitVec.eq_of_toNat_eq (Nat.eq_zero_of_le_zero (Nat.le_of_not_lt hc))
           rwa [← hlv_get]
-      · ftactic => exact ⟨rfl, Or.inl (bv8_sext32_eq0_of_eq0 (by simpa using hc))⟩
+      · ftactic => exact Or.inl (bv8_sext32_eq0_of_eq0 (by simpa using hc))
 
 private theorem vars_reg_pack {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
     {vL : List (BitVec 8)} {flL lvL rsnL : List (BitVec 32)}
@@ -629,130 +612,116 @@ private theorem vars_loop2_reg_wp (Γ : Env) (Q : Post [])
   dsimp only [vars_loop2_reg_expr, veAdd, veMul, veZext, veIdx4, veIdxZ4, veLdZ32, veCmp32, veCmp64]
   sym =>
     fsteps_nogrp
-    ftactic =>
-      rename_i m_v0 v0L hv0L hlen_v0 _ m_v1 v1L hv1L hlen_v1 hm_v1
-      refine wp_join_state (fun x : BitVec 64 => (x, ())) (fun _ m_nu => m_nu = m_v1) ?_ ?_
-      · rintro _ n_un' _ rfl; rw [Blocks.get_here]; dsimp only
-        sym =>
-          fsteps_nogrp
-          ftactic =>
-            rename_i m_lv lvL hlvL hlen_lv hm_lv
-            refine wp_join_state (fun _ : VarsLoop2RsnSt vs st2.nv.toNat old_cv.toNat => ())
-              (fun stR mR => (array (t := i8) h.values v1L ⋆ array (t := i32) h.flags fl1 ⋆
-                array (t := i32) h.level lvL ⋆ array (t := i32) h.reason stR.rsnL ⋆
-                array (t := i8) h.phases st2.mid.phL ⋆ array (t := i8) h.phases_target st2.mid.ptL
-                ⋆ array (t := i8) h.phases_best st2.mid.pbL ⋆
-                array (t := i8) h.walk_best st2.mid.wbL ⋆ array64 h.score st2.mid.scL ⋆
-                array (t := i32) h.q_stamp st2.mid.qsL ⋆ array (t := i32) h.pos st2.mid.posL ⋆
-                array (t := i32) h.work_stk1 vs.work_stk1 ⋆ R_reg) mR) ?_ ?_
-            · rintro _ stR mR hmR; rw [Blocks.get_here]
-              sym =>
-                fsteps_nogrp
-                ftactic =>
-                  rename_i m_ph phL hphL hlen_ph _ m_pt ptL hptL hlen_pt _ m_pb pbL hpbL hlen_pb
-                    hm_pb
-                  refine wp_join_state (fun x : BitVec 64 => (x, ())) (fun _ mt => mt = m_pb) ?_ ?_
-                  · rintro _ tgt' _ rfl; rw [Blocks.get_here]; dsimp only
-                    refine wp_join_state (fun x : BitVec 64 => (x, ()))
-                      (fun _ mb => mb = m_pb) ?_ ?_
-                    · rintro _ bst' _ rfl; rw [Blocks.get_here]; dsimp only
-                      sym =>
-                        fsteps
-                        ftactic =>
-                          rename_i m_wb wbL hwbL hlen_wb _ m_sc scL hscL hlen_sc _ m_qs qsL hqsL
-                            hlen_qs _ m_ps psL hpsL hlen_ps hm_ps
-                          have hv0_eq : v0L = st2.mid.valsL.set (2 * st2.nv.toNat)
-                              (vs.values[2 * ov.toNat]?.getD 0#8) := by
-                            have hval := hget (2 * ov.toNat) 0#8 hov_20_1
-                              (st2.htail_vals (2 * ov.toNat) (by omega)) (Nat.div_one _)
-                            rw [hv0L, Nat.div_one, vars_shl1_nat hnv_63, hval]
-                          have hv1_eq : v1L = v0L.set (2 * st2.nv.toNat + 1)
-                              (vs.values[2 * ov.toNat + 1]?.getD 0#8) := by
-                            have h_21 : ((ov.setWidth 64 <<< (1 : Nat)) ||| 1#64).toNat / 1 =
-                                2 * ov.toNat + 1 := by
-                              rw [Nat.div_one, vars_shl1_or1_nat hov_63, bv32_setWidth64_toNat]
-                            have hv1' := hget (2 * ov.toNat + 1) 0#8 hov_v1_nat
-                              (st2.htail_vals (2 * ov.toNat + 1) (by omega)) h_21
-                            rw [hv1L, Nat.div_one, vars_shl1_or1_nat hnv_63, hv1']
-                          have hlv_eq : lvL = st2.mid.levelL.set st2.nv.toNat
-                              (vs.level[ov.toNat]?.getD 0#32) := by
-                            rw [hlvL, hget ov.toNat 0#32 hov_lv' (st2.htail_lvl _ hnv_le_ov) rfl,
-                              hnv4_div]
-                          have hph_eq : phL = st2.mid.phL.set st2.nv.toNat
-                              (vs.phases[ov.toNat]?.getD 0#8) := by
-                            rw [hphL, Nat.div_one,
-                              hget ov.toNat 0#8 hov_ph' (st2.htail_ph _ hnv_le_ov) rfl]
-                          have hpt_eq : ptL = st2.mid.ptL.set st2.nv.toNat
-                              (vs.phases_target[ov.toNat]?.getD 0#8) := by
-                            rw [hptL, Nat.div_one,
-                              hget ov.toNat 0#8 hov_pt' (st2.htail_pt _ hnv_le_ov) rfl]
-                          have hpb_eq : pbL = st2.mid.pbL.set st2.nv.toNat
-                              (vs.phases_best[ov.toNat]?.getD 0#8) := by
-                            rw [hpbL, Nat.div_one,
-                              hget ov.toNat 0#8 hov_pb' (st2.htail_pb _ hnv_le_ov) rfl]
-                          have hwb_eq : wbL = st2.mid.wbL.set st2.nv.toNat
-                              (vs.walk_best[ov.toNat]?.getD 0#8) := by
-                            rw [hwbL, Nat.div_one,
-                              hget ov.toNat 0#8 hov_wb' (st2.htail_wb _ hnv_le_ov) rfl]
-                          have hsc_eq : scL = st2.mid.scL.set st2.nv.toNat
-                              (vs.score[ov.toNat]?.getD 0#64) := by
-                            rw [hscL, hget ov.toNat 0#64 hov_sc' (st2.htail_sc _ hnv_le_ov) rfl,
-                              hnv8_div]
-                          have hqs_eq : qsL = st2.mid.qsL.set st2.nv.toNat
-                              (vs.q_stamp[ov.toNat]?.getD 0#32) := by
-                            rw [hqsL, hget ov.toNat 0#32 hov_qs' (st2.htail_qs _ hnv_le_ov) rfl,
-                              hnv4_div]
-                          exact hJ_b (vars_loop2_reg_body (qpL := st2.mid.qpL) (qnL := st2.mid.qnL)
-                            st2 stR tgt' bst' n_un' hwk hv0_eq hv1_eq hfl1_eq hlv_eq hph_eq hpt_eq
-                            hpb_eq hwb_eq hsc_eq hqs_eq hlen_v0 hlen_v1 hlen_fl1 hlen_lv hlen_ph
-                            hlen_pt hlen_pb hlen_wb hlen_sc hlen_qs rfl rfl hlen_ps
-                            (by rw [st2.mid.hvals, hL.values]; omega)
-                            (by rw [hlen_v0, st2.mid.hvals, hL.values]; omega)
-                            (by rw [st2.mid.hlevel]; have := hL.level; omega)
-                            (by rw [hL.values]; omega) (by rw [hL.values]; omega)
-                            (by have := hL.level; omega)) rfl rfl m_ps
-                            (by simpa only [vars_loop2_reg_body, Std.ExtHashMap.sep_assoc]
-                              using hm_ps)
-                    · intro J_bst hJ_bst; sym => fsteps_nogrp <;> ftactic => rfl
-                  · intro J_tgt hJ_tgt; sym => fsteps_nogrp <;> ftactic => rfl
-            · intro J_rsn hJ_rsn
-              let R_rsn : Mem 64 → Prop := array (t := i8) h.values v1L ⋆
-                array (t := i32) h.flags fl1 ⋆ array (t := i8) h.phases st2.mid.phL ⋆
-                array (t := i8) h.phases_target st2.mid.ptL ⋆
-                array (t := i8) h.phases_best st2.mid.pbL ⋆
-                array (t := i8) h.walk_best st2.mid.wbL ⋆ array64 h.score st2.mid.scL ⋆
-                array (t := i32) h.q_stamp st2.mid.qsL ⋆ array (t := i32) h.pos st2.mid.posL ⋆ R_reg
-              have hm_rsn : (array (t := i32) h.level lvL ⋆
-                  array (t := i32) h.reason st2.mid.reasonL ⋆
-                  array (t := i32) h.work_stk1 vs.work_stk1 ⋆ R_rsn) m_lv := by
-                dsimp only [R_rsn]; framecalc
-              refine vars_loopA_reg_rsn_wp Γ Q X h vs lvL st2.mid.reasonL st2.nv old_cv ov
-                (st2.mid.valsL[2 * ov.toNat / 1]'hov_20_1) (st2.mid.reasonL[ov.toNat]'hov_rs')
-                R_rsn m_lv J_rsn hmax_bd' hold_le hL st2.mid.hreason (hlen_lv.trans st2.mid.hlevel)
-                hwk hnv_le_ov hov_lt_old
-                (hget (2 * ov.toNat) 0#8 hov_20_1
-                  (st2.htail_vals (2 * ov.toNat) (by omega)) (Nat.div_one _))
-                (hget ov.toNat 0xFFFFFFFF#32 hov_rs' (st2.htail_rsn ov.toNat hnv_le_ov) rfl)
-                ?_ st2.htail_rsn st2.hrsn hm_rsn
-                fun stR m' hm' => hJ_rsn stR m' (by dsimp only [R_rsn] at hm'; framecalc)
-              have hnv_val : st2.mid.levelL[ov.toNat]'hov_lv' = vs.level[ov.toNat]?.getD 0#32 := by
-                have h1 := (List.getElem?_eq_getElem hov_lv').symm.trans
-                  (st2.htail_lvl ov.toNat hnv_le_ov)
-                rw [← h1, Option.getD_some]
-              have hlvL' : lvL = st2.mid.levelL.set st2.nv.toNat
-                  (st2.mid.levelL[ov.toNat]'hov_lv') := by rw [hlvL, hnv4_div]
-              by_cases heq : st2.nv.toNat = ov.toNat
-              · have h_set : (st2.mid.levelL.set st2.nv.toNat
-                    (st2.mid.levelL[ov.toNat]'hov_lv'))[ov.toNat]? =
-                    some (vs.level[ov.toNat]?.getD 0#32) := by
-                  rw [heq, List.getElem?_set_self hov_lv', hnv_val]
-                have hov_orig : ov.toNat < vs.level.length := by have := hL.level; omega
-                rw [hlvL', h_set, List.getElem?_eq_getElem hov_orig, Option.getD_some]
-              · have h_set : (st2.mid.levelL.set st2.nv.toNat
-                    (st2.mid.levelL[ov.toNat]'hov_lv'))[ov.toNat]? = vs.level[ov.toNat]? := by
-                  rw [List.getElem?_set_ne heq]; exact st2.htail_lvl ov.toNat hnv_le_ov
-                rw [hlvL', h_set]
-      · intro J_nu hJ_nu; sym => fsteps_nogrp <;> ftactic => rfl
+    ftactic => rename_i m_v0 v0L hv0L hlen_v0 _ m_v1 v1L hv1L hlen_v1 hm_v1
+    fjoin_same
+    · ftactic => rename_i _ n_un'
+      fsteps_nogrp
+      ftactic => rename_i m_lv lvL hlvL hlen_lv hm_lv
+      fjoin0 (fun (stR : VarsLoop2RsnSt vs st2.nv.toNat old_cv.toNat) mR =>
+        (array (t := i8) h.values v1L ⋆ array (t := i32) h.flags fl1 ⋆
+          array (t := i32) h.level lvL ⋆ array (t := i32) h.reason stR.rsnL ⋆
+          array (t := i8) h.phases st2.mid.phL ⋆ array (t := i8) h.phases_target st2.mid.ptL ⋆
+          array (t := i8) h.phases_best st2.mid.pbL ⋆ array (t := i8) h.walk_best st2.mid.wbL ⋆
+          array64 h.score st2.mid.scL ⋆ array (t := i32) h.q_stamp st2.mid.qsL ⋆
+          array (t := i32) h.pos st2.mid.posL ⋆ array (t := i32) h.work_stk1 vs.work_stk1 ⋆
+          R_reg) mR)
+      · ftactic => rename_i _ stR mR hmR
+        fsteps_nogrp
+        ftactic =>
+          rename_i m_ph phL hphL hlen_ph _ m_pt ptL hptL hlen_pt _ m_pb pbL hpbL hlen_pb hm_pb
+        fjoin_same
+        · ftactic => rename_i _ tgt'
+          fjoin_same
+          · ftactic => rename_i _ bst'
+            fsteps_nogrp
+            ftactic =>
+              rename_i m_wb wbL hwbL hlen_wb _ m_sc scL hscL hlen_sc _ m_qs qsL hqsL
+                hlen_qs _ m_ps psL hpsL hlen_ps hm_ps
+              have hv0_eq : v0L = st2.mid.valsL.set (2 * st2.nv.toNat)
+                  (vs.values[2 * ov.toNat]?.getD 0#8) := by
+                have hval := hget (2 * ov.toNat) 0#8 hov_20_1
+                  (st2.htail_vals (2 * ov.toNat) (by omega)) (Nat.div_one _)
+                rw [hv0L, Nat.div_one, vars_shl1_nat hnv_63, hval]
+              have hv1_eq : v1L = v0L.set (2 * st2.nv.toNat + 1)
+                  (vs.values[2 * ov.toNat + 1]?.getD 0#8) := by
+                have h_21 : ((ov.setWidth 64 <<< (1 : Nat)) ||| 1#64).toNat / 1 =
+                    2 * ov.toNat + 1 := by
+                  rw [Nat.div_one, vars_shl1_or1_nat hov_63, bv32_setWidth64_toNat]
+                have hv1' := hget (2 * ov.toNat + 1) 0#8 hov_v1_nat
+                  (st2.htail_vals (2 * ov.toNat + 1) (by omega)) h_21
+                rw [hv1L, Nat.div_one, vars_shl1_or1_nat hnv_63, hv1']
+              have hlv_eq : lvL = st2.mid.levelL.set st2.nv.toNat
+                  (vs.level[ov.toNat]?.getD 0#32) := by
+                rw [hlvL, hget ov.toNat 0#32 hov_lv' (st2.htail_lvl _ hnv_le_ov) rfl, hnv4_div]
+              have hph_eq : phL = st2.mid.phL.set st2.nv.toNat
+                  (vs.phases[ov.toNat]?.getD 0#8) := by
+                rw [hphL, Nat.div_one, hget ov.toNat 0#8 hov_ph' (st2.htail_ph _ hnv_le_ov) rfl]
+              have hpt_eq : ptL = st2.mid.ptL.set st2.nv.toNat
+                  (vs.phases_target[ov.toNat]?.getD 0#8) := by
+                rw [hptL, Nat.div_one, hget ov.toNat 0#8 hov_pt' (st2.htail_pt _ hnv_le_ov) rfl]
+              have hpb_eq : pbL = st2.mid.pbL.set st2.nv.toNat
+                  (vs.phases_best[ov.toNat]?.getD 0#8) := by
+                rw [hpbL, Nat.div_one, hget ov.toNat 0#8 hov_pb' (st2.htail_pb _ hnv_le_ov) rfl]
+              have hwb_eq : wbL = st2.mid.wbL.set st2.nv.toNat
+                  (vs.walk_best[ov.toNat]?.getD 0#8) := by
+                rw [hwbL, Nat.div_one, hget ov.toNat 0#8 hov_wb' (st2.htail_wb _ hnv_le_ov) rfl]
+              have hsc_eq : scL = st2.mid.scL.set st2.nv.toNat
+                  (vs.score[ov.toNat]?.getD 0#64) := by
+                rw [hscL, hget ov.toNat 0#64 hov_sc' (st2.htail_sc _ hnv_le_ov) rfl, hnv8_div]
+              have hqs_eq : qsL = st2.mid.qsL.set st2.nv.toNat
+                  (vs.q_stamp[ov.toNat]?.getD 0#32) := by
+                rw [hqsL, hget ov.toNat 0#32 hov_qs' (st2.htail_qs _ hnv_le_ov) rfl, hnv4_div]
+              exact hJ_b (vars_loop2_reg_body (qpL := st2.mid.qpL) (qnL := st2.mid.qnL)
+                st2 stR tgt' bst' n_un' hwk hv0_eq hv1_eq hfl1_eq hlv_eq hph_eq hpt_eq
+                hpb_eq hwb_eq hsc_eq hqs_eq hlen_v0 hlen_v1 hlen_fl1 hlen_lv hlen_ph
+                hlen_pt hlen_pb hlen_wb hlen_sc hlen_qs rfl rfl hlen_ps
+                (by rw [st2.mid.hvals, hL.values]; omega)
+                (by rw [hlen_v0, st2.mid.hvals, hL.values]; omega)
+                (by rw [st2.mid.hlevel]; have := hL.level; omega)
+                (by rw [hL.values]; omega) (by rw [hL.values]; omega)
+                (by have := hL.level; omega)) rfl rfl m_ps
+                (by simpa only [vars_loop2_reg_body, Std.ExtHashMap.sep_assoc] using hm_ps)
+          · fsteps_nogrp
+        · fsteps_nogrp
+      · ftactic =>
+          rename_i J_rsn hJ_rsn
+          let R_rsn : Mem 64 → Prop := array (t := i8) h.values v1L ⋆
+            array (t := i32) h.flags fl1 ⋆ array (t := i8) h.phases st2.mid.phL ⋆
+            array (t := i8) h.phases_target st2.mid.ptL ⋆
+            array (t := i8) h.phases_best st2.mid.pbL ⋆
+            array (t := i8) h.walk_best st2.mid.wbL ⋆ array64 h.score st2.mid.scL ⋆
+            array (t := i32) h.q_stamp st2.mid.qsL ⋆ array (t := i32) h.pos st2.mid.posL ⋆ R_reg
+          have hm_rsn : (array (t := i32) h.level lvL ⋆
+              array (t := i32) h.reason st2.mid.reasonL ⋆
+              array (t := i32) h.work_stk1 vs.work_stk1 ⋆ R_rsn) m_lv := by
+            dsimp only [R_rsn]; framecalc
+          refine vars_loopA_reg_rsn_wp Γ Q X h vs lvL st2.mid.reasonL st2.nv old_cv ov
+            (st2.mid.valsL[2 * ov.toNat / 1]'hov_20_1) (st2.mid.reasonL[ov.toNat]'hov_rs')
+            R_rsn m_lv J_rsn hmax_bd' hold_le hL st2.mid.hreason (hlen_lv.trans st2.mid.hlevel)
+            hwk hnv_le_ov hov_lt_old
+            (hget (2 * ov.toNat) 0#8 hov_20_1
+              (st2.htail_vals (2 * ov.toNat) (by omega)) (Nat.div_one _))
+            (hget ov.toNat 0xFFFFFFFF#32 hov_rs' (st2.htail_rsn ov.toNat hnv_le_ov) rfl)
+            ?_ st2.htail_rsn st2.hrsn hm_rsn
+            fun stR m' hm' => hJ_rsn stR m' (by dsimp only [R_rsn] at hm'; framecalc)
+          have hnv_val : st2.mid.levelL[ov.toNat]'hov_lv' = vs.level[ov.toNat]?.getD 0#32 := by
+            have h1 := (List.getElem?_eq_getElem hov_lv').symm.trans
+              (st2.htail_lvl ov.toNat hnv_le_ov)
+            rw [← h1, Option.getD_some]
+          have hlvL' : lvL = st2.mid.levelL.set st2.nv.toNat
+              (st2.mid.levelL[ov.toNat]'hov_lv') := by rw [hlvL, hnv4_div]
+          by_cases heq : st2.nv.toNat = ov.toNat
+          · have h_set : (st2.mid.levelL.set st2.nv.toNat
+                (st2.mid.levelL[ov.toNat]'hov_lv'))[ov.toNat]? =
+                some (vs.level[ov.toNat]?.getD 0#32) := by
+              rw [heq, List.getElem?_set_self hov_lv', hnv_val]
+            have hov_orig : ov.toNat < vs.level.length := by have := hL.level; omega
+            rw [hlvL', h_set, List.getElem?_eq_getElem hov_orig, Option.getD_some]
+          · have h_set : (st2.mid.levelL.set st2.nv.toNat
+                (st2.mid.levelL[ov.toNat]'hov_lv'))[ov.toNat]? = vs.level[ov.toNat]? := by
+              rw [List.getElem?_set_ne heq]; exact st2.htail_lvl ov.toNat hnv_le_ov
+            rw [hlvL', h_set]
+    · fsteps_nogrp
 
 private def vars_l3_st8 (ptr idx : Val i64) (imm : Int) (k : Expr Val Cont []) : Expr Val Cont [] :=
   Expr.let_ ⟨OpCode.add i64, (Arg.var ptr, Arg.var idx, ())⟩ fun a =>
@@ -818,19 +787,20 @@ private theorem vars_loop3_wp (Γ : Env) (Q : Post [])
         array (t := i32) h.pos st3.mid.posL ⋆ R_l3) m' → wp Γ Q X k_exit m') :
     wp Γ Q X (vars_loop3_expr h ncv old_cv k_exit) m0 := by
   unfold vars_loop3_expr vars_l3_st8 vars_l3_st32
-  refine wp_while_state (fun st3 : VarsLoop3St vs ncv.toNat old_cv.toNat => (st3.v, ()))
-    (fun st3 => old_cv.toNat - st3.v.toNat)
-    (fun st3 m3 => (array (t := i8) h.values st3.mid.valsL ⋆
-      array (t := i32) h.flags st3.mid.flagsL ⋆ array (t := i32) h.level st3.mid.levelL ⋆
-      array (t := i32) h.reason st3.mid.reasonL ⋆ array (t := i8) h.phases st3.mid.phL ⋆
-      array (t := i8) h.phases_target st3.mid.ptL ⋆ array (t := i8) h.phases_best st3.mid.pbL ⋆
-      array (t := i8) h.walk_best st3.mid.wbL ⋆ array64 h.score st3.mid.scL ⋆
-      array (t := i32) h.q_stamp st3.mid.qsL ⋆ array (t := i32) h.q_prev st3.mid.qpL ⋆
-      array (t := i32) h.q_next st3.mid.qnL ⋆ array (t := i32) h.pos st3.mid.posL ⋆ R_l3) m3) ?_ ?_
-  · intro J3 hJ3; exact hJ3 ⟨ncv, mid0, Nat.le_refl _, hncv_le, hvl0, hrsn0⟩ m0 hm0
-  · rintro J3 st3 m3 hm3 hstep3
-    rw [Blocks.get_here]; dsimp only
-    sym =>
+  sym =>
+    fwhile
+      (proj := fun st3 : VarsLoop3St vs ncv.toNat old_cv.toNat => (st3.v, ()))
+      (μ := fun st3 => old_cv.toNat - st3.v.toNat)
+      (inv := fun st3 m3 => (array (t := i8) h.values st3.mid.valsL ⋆
+        array (t := i32) h.flags st3.mid.flagsL ⋆ array (t := i32) h.level st3.mid.levelL ⋆
+        array (t := i32) h.reason st3.mid.reasonL ⋆ array (t := i8) h.phases st3.mid.phL ⋆
+        array (t := i8) h.phases_target st3.mid.ptL ⋆ array (t := i8) h.phases_best st3.mid.pbL ⋆
+        array (t := i8) h.walk_best st3.mid.wbL ⋆ array64 h.score st3.mid.scL ⋆
+        array (t := i32) h.q_stamp st3.mid.qsL ⋆ array (t := i32) h.q_prev st3.mid.qpL ⋆
+        array (t := i32) h.q_next st3.mid.qnL ⋆ array (t := i32) h.pos st3.mid.posL ⋆ R_l3) m3)
+    · fjump (st := ⟨ncv, mid0, Nat.le_refl _, hncv_le, hvl0, hrsn0⟩)
+      ftactic => exact hm0
+    · ftactic => rename_i J3 st3 m3 hm3 hstep3
       fsteps_nogrp
       · ftactic =>
           have hv_lt : st3.v.toNat < old_cv.toNat := hc
@@ -865,22 +835,21 @@ private theorem vars_loop3_wp (Γ : Env) (Q : Post [])
             rw [hv4_div, st3.mid.hqn]; have := hL.q_next; omega
           have hv_ps : (st3.v * 4#64).toNat / 4 < st3.mid.posL.length := by
             rw [hv4_div, st3.mid.hpos]; have := hL.pos; omega
-          sym =>
-            fsteps
-            ftactic =>
-              rename_i _ v0L hv0L hlen_v0 _ _ v1L hv1L hlen_v1 _ _ fl1 _ hlen_fl _ _ lv1 hlv1
-                hlen_lv _ _ rs1 hrs1 hlen_rs _ _ sc1 _ hlen_sc _ _ ph1 _ hlen_ph _ _ pt1 _ hlen_pt
-                _ _ pb1 _ hlen_pb _ _ wb1 _ hlen_wb _ _ qs1 _ hlen_qs _ _ qp1 _ hlen_qp _ _ qn1 _
-                hlen_qn _ m_ps ps1 _ hlen_ps hm_ps
-              have hv1_bd : st3.v.toNat + 1 < 2 ^ 64 := by omega
-              refine hstep3 (vars_loop3_step st3 hv_lt hv1_bd
-                (by rw [hv0L, vars_shl1_nat hv_63, Nat.div_one]; rfl)
-                (by rw [hv1L, vars_shl1_or1_nat hv_63, Nat.div_one]; rfl)
-                (by rw [hlv1, hv4_div]; rfl) (by rw [hrs1, hv4_div]; rfl)
-                hlen_v0 hlen_v1 hlen_fl hlen_lv hlen_rs hlen_sc hlen_ph hlen_pt hlen_pb
-                hlen_wb hlen_qs hlen_qp hlen_qn hlen_ps)
-                m_ps (by dsimp only [vars_loop3_step]; rw [bv64_add1_toNat hv1_bd]; omega)
-                (by simpa only [vars_loop3_step, Std.ExtHashMap.sep_assoc] using hm_ps)
+        fsteps_nogrp
+        ftactic =>
+          rename_i _ v0L hv0L hlen_v0 _ _ v1L hv1L hlen_v1 _ _ fl1 _ hlen_fl _ _ lv1 hlv1
+            hlen_lv _ _ rs1 hrs1 hlen_rs _ _ sc1 _ hlen_sc _ _ ph1 _ hlen_ph _ _ pt1 _ hlen_pt
+            _ _ pb1 _ hlen_pb _ _ wb1 _ hlen_wb _ _ qs1 _ hlen_qs _ _ qp1 _ hlen_qp _ _ qn1 _
+            hlen_qn _ m_ps ps1 _ hlen_ps hm_ps
+          have hv1_bd : st3.v.toNat + 1 < 2 ^ 64 := by omega
+          refine hstep3 (vars_loop3_step st3 hv_lt hv1_bd
+            (by rw [hv0L, vars_shl1_nat hv_63, Nat.div_one]; rfl)
+            (by rw [hv1L, vars_shl1_or1_nat hv_63, Nat.div_one]; rfl)
+            (by rw [hlv1, hv4_div]; rfl) (by rw [hrs1, hv4_div]; rfl)
+            hlen_v0 hlen_v1 hlen_fl hlen_lv hlen_rs hlen_sc hlen_ph hlen_pt hlen_pb
+            hlen_wb hlen_qs hlen_qp hlen_qn hlen_ps)
+            m_ps (by dsimp only [vars_loop3_step]; rw [bv64_add1_toNat hv1_bd]; omega)
+            (by simpa only [vars_loop3_step, Std.ExtHashMap.sep_assoc] using hm_ps)
       · ftactic => exact hExit st3 m3 hc hm3
 
 private def vars_fdec_loop_expr (h : FullHdr) (hp : Val i64) (J_cl : Cont []) :
@@ -957,87 +926,86 @@ private theorem vars_fdec_loop_wp (Γ : Env) (Q : Post [])
     wp Γ Q X (vars_fdec_loop_expr h hp J_cl) mT := by
   dsimp only [vars_fdec_loop_expr, veAdd, veMul, veZext, veIdx4, veIdxZ4, veLdZ32, veLdHp,
     veCmp64]
-  refine wp_while_state (fun stF : VarsFdecSt fd1 vs.work_stk1 h.cur_level.toNat => (stF.li, ()))
-    (fun stF => h.cur_level.toNat + 1 - stF.li.toNat)
-    (fun stF mF => (Eq (h.toBytes.At hp) ⋆ array (t := i32) h.trail trlL ⋆
-      array (t := i32) h.trail_pos tposL ⋆ array (t := i32) h.frame_trail ft1 ⋆
-      array (t := i32) h.frame_dec stF.fdecL ⋆ array (t := i32) h.work_stk1 vs.work_stk1 ⋆
-      R_cl) mF) ?_ ?_
-  · intro JF hJF
-    exact hJF ⟨1#64, fd1, by change 1 ≤ 1; omega, by change 1 ≤ h.cur_level.toNat + 1; omega, rfl,
-      fun _ _ => rfl, fun _ _ h2 => by change _ < 1 at h2; omega⟩ mT hmT
-  · rintro JF stF mF hmF hstepF
-    rw [Blocks.get_here]; dsimp only
-    sym =>
+  sym =>
+    fwhile
+      (proj := fun stF : VarsFdecSt fd1 vs.work_stk1 h.cur_level.toNat => (stF.li, ()))
+      (μ := fun stF => h.cur_level.toNat + 1 - stF.li.toNat)
+      (inv := fun stF mF => (Eq (h.toBytes.At hp) ⋆ array (t := i32) h.trail trlL ⋆
+        array (t := i32) h.trail_pos tposL ⋆ array (t := i32) h.frame_trail ft1 ⋆
+        array (t := i32) h.frame_dec stF.fdecL ⋆ array (t := i32) h.work_stk1 vs.work_stk1 ⋆
+        R_cl) mF)
+    · ftactic =>
+        rename_i _ hE
+        exact (wp_jump _ _).mpr (hE ⟨1#64, fd1, by change 1 ≤ 1; omega,
+          by change 1 ≤ h.cur_level.toNat + 1; omega, rfl, fun _ _ => rfl,
+          fun _ _ h2 => by change _ < 1 at h2; omega⟩ mT hmT)
+    · ftactic => rename_i JF stF mF hmF hstepF
       fsteps_nogrp
       · ftactic =>
           have hli_le : stF.li.toNat ≤ h.cur_level.toNat := hc
           have hli_max : stF.li.toNat < h.max_vars.toNat + 1 := by omega
-          have hm4f := vars_mul48_bd stF.li (by omega); have hm4f_m := hm4f.2.1
+          obtain ⟨hm4f1, hm4f_m, _⟩ := vars_mul48_bd stF.li (by omega)
           have hli_fd : (stF.li * 4#64).toNat / 4 < stF.fdecL.length := by
-            rw [hm4f.1, stF.hfdec, hlen_fd]; have := hL.frame_dec; omega
+            rw [hm4f1, stF.hfdec, hlen_fd]; have := hL.frame_dec; omega
           have hfd1_ne : fd1[stF.li.toNat]? = vs.frame_dec[stF.li.toNat]? :=
             (congrArg (fun l => l[stF.li.toNat]?) hfd1_eq).trans
               (List.getElem?_set_ne (by have := stF.hli; omega))
           have hdl_eq : stF.fdecL[(stF.li * 4#64).toNat / 4]'hli_fd =
               vs.frame_dec[stF.li.toNat]?.getD 0#32 := by
             rw [← (List.getElem?_eq_getElem hli_fd).symm.trans
-              ((congrArg (fun k => stF.fdecL[k]?) hm4f.1).trans
+              ((congrArg (fun k => stF.fdecL[k]?) hm4f1).trans
                 ((stF.htail stF.li.toNat (Nat.le_refl _)).trans hfd1_ne)), Option.getD_some]
-          have hpre := hpos2 stF.li.toNat stF.hli hli_le
+          obtain ⟨hpre1, hpre2⟩ := hpos2 stF.li.toNat stF.hli hli_le
           have hshr32 (x : BitVec 32) : (x >>> (1 : Nat)).toNat = x.toNat / 2 := by grind
-          have hm4dl := vars_mul48_bd
+          obtain ⟨hm4dl1, hm4dl_m, _⟩ := vars_mul48_bd
             ((stF.fdecL[(stF.li * 4#64).toNat / 4]'hli_fd >>> (1 : Nat)).setWidth 64)
-            (by rw [bv32_setWidth64_toNat, hshr32, hdl_eq]; dsimp only at hpre; omega)
-          have hm4dl_m := hm4dl.2.1
+            (by rw [bv32_setWidth64_toNat, hshr32, hdl_eq]; omega)
           have hwk_bd : ((stF.fdecL[(stF.li * 4#64).toNat / 4]'hli_fd >>> (1 : Nat)).setWidth 64 *
               4#64).toNat / 4 < vs.work_stk1.length := by
-            rw [hm4dl.1, bv32_setWidth64_toNat, hshr32, hdl_eq]
-            have := hL.work_stk1; dsimp only at hpre; omega
-          sym =>
-            fsteps
-            ftactic =>
-              rename_i m_fd' fd' hfd' hlen_fd' hm_fd'
-              have hli1_bd : stF.li.toNat + 1 < 2 ^ 64 := by omega
-              have hmv_eq : vs.work_stk1[((stF.fdecL[(stF.li * 4#64).toNat / 4]'hli_fd >>>
-                  (1 : Nat)).setWidth 64 * 4#64).toNat / 4]'hwk_bd =
-                  vs.work_stk1[(vs.frame_dec[stF.li.toNat]?.getD 0#32).toNat / 2]?.getD
-                    0xFFFFFFFF#32 := by
-                have hidx : ((stF.fdecL[(stF.li * 4#64).toNat / 4]'hli_fd >>> (1 : Nat)).setWidth
-                    64 * 4#64).toNat / 4 = (vs.frame_dec[stF.li.toNat]?.getD 0#32).toNat / 2 := by
-                  rw [hm4dl.1, bv32_setWidth64_toNat, hdl_eq]; rfl
-                rw [← (List.getElem?_eq_getElem hwk_bd).symm.trans
-                  (congrArg (fun k => vs.work_stk1[k]?) hidx), Option.getD_some]
-              let dl_r := stF.fdecL[(stF.li * 4#64).toNat / 4]'hli_fd
-              have hwk_s : (dl_r >>> (1 : Nat)).toNat < vs.work_stk1.length := by
-                dsimp only [dl_r]; rw [hdl_eq, hshr32]; have := hL.work_stk1
-                dsimp only at hpre; omega
-              let mv_s := vs.work_stk1[(dl_r >>> (1 : Nat)).toNat]'hwk_s
-              have hmv_s : mv_s = vs.work_stk1[(vs.frame_dec[stF.li.toNat]?.getD 0#32).toNat / 2
-                  ]?.getD 0xFFFFFFFF#32 := by
-                have hidx : (dl_r >>> (1 : Nat)).toNat =
-                    (vs.frame_dec[stF.li.toNat]?.getD 0#32).toNat / 2 := by
-                  dsimp only [dl_r]; rw [hdl_eq, hshr32]
-                rw [← (List.getElem?_eq_getElem hwk_s).symm.trans
-                  (congrArg (fun k => vs.work_stk1[k]?) hidx), Option.getD_some]
-              have hmv_lt31' : mv_s.toNat < 2 ^ 31 := by rw [hmv_s]; dsimp only at hpre; omega
-              let ml := BitVec.ofNat 32
-                (2 * (vs.work_stk1[(vs.frame_dec[stF.li.toNat]?.getD 0#32).toNat / 2]?.getD
-                  0xFFFFFFFF#32).toNat + (vs.frame_dec[stF.li.toNat]?.getD 0#32).toNat % 2)
-              have hml_eq : (mv_s <<< (1 : Nat)) ||| (dl_r &&& 1#32) = ml := by
-                dsimp only [ml, dl_r]; rw [vars_bv32_remap_eq _ _ hmv_lt31', hmv_s, hdl_eq]
-              have hfd'' : fd' = stF.fdecL.set stF.li.toNat ml := by
-                rw [hfd', hml_eq]; exact congrArg (fun k => stF.fdecL.set k ml) hm4f.1
-              refine hstepF ⟨stF.li + 1#64, fd', by rw [bv64_add1_toNat hli1_bd]; omega,
-                by rw [bv64_add1_toNat hli1_bd]; omega, hlen_fd'.trans stF.hfdec,
-                (fun k hk => by rw [bv64_add1_toNat hli1_bd] at hk
-                                rw [hfd'', List.getElem?_set_ne (by omega)]
-                                exact stF.htail k (by omega)),
-                (by rw [bv64_add1_toNat hli1_bd, hfd'']
-                    exact vars_fdec_step (by rw [stF.hfdec, hlen_fd]; have := hL.frame_dec; omega)
-                      (by dsimp only [ml]; rw [hfd1_ne]) stF.hok)⟩
-                m_fd' (by rw [bv64_add1_toNat hli1_bd]; omega)
-                (by simpa only [Std.ExtHashMap.sep_assoc] using hm_fd')
+            rw [hm4dl1, bv32_setWidth64_toNat, hshr32, hdl_eq]
+            have := hL.work_stk1; omega
+        fsteps_nogrp
+        ftactic =>
+          rename_i m_fd' fd' hfd' hlen_fd' hm_fd'
+          have hli1_bd : stF.li.toNat + 1 < 2 ^ 64 := by omega
+          have hmv_eq : vs.work_stk1[((stF.fdecL[(stF.li * 4#64).toNat / 4]'hli_fd >>>
+              (1 : Nat)).setWidth 64 * 4#64).toNat / 4]'hwk_bd =
+              vs.work_stk1[(vs.frame_dec[stF.li.toNat]?.getD 0#32).toNat / 2]?.getD
+                0xFFFFFFFF#32 := by
+            have hidx : ((stF.fdecL[(stF.li * 4#64).toNat / 4]'hli_fd >>> (1 : Nat)).setWidth
+                64 * 4#64).toNat / 4 = (vs.frame_dec[stF.li.toNat]?.getD 0#32).toNat / 2 := by
+              rw [hm4dl1, bv32_setWidth64_toNat, hdl_eq]; rfl
+            rw [← (List.getElem?_eq_getElem hwk_bd).symm.trans
+              (congrArg (fun k => vs.work_stk1[k]?) hidx), Option.getD_some]
+          let dl_r := stF.fdecL[(stF.li * 4#64).toNat / 4]'hli_fd
+          have hwk_s : (dl_r >>> (1 : Nat)).toNat < vs.work_stk1.length := by
+            dsimp only [dl_r]; rw [hdl_eq, hshr32]; have := hL.work_stk1; omega
+          let mv_s := vs.work_stk1[(dl_r >>> (1 : Nat)).toNat]'hwk_s
+          have hmv_s : mv_s = vs.work_stk1[(vs.frame_dec[stF.li.toNat]?.getD 0#32).toNat / 2
+              ]?.getD 0xFFFFFFFF#32 := by
+            have hidx : (dl_r >>> (1 : Nat)).toNat =
+                (vs.frame_dec[stF.li.toNat]?.getD 0#32).toNat / 2 := by
+              dsimp only [dl_r]; rw [hdl_eq, hshr32]
+            rw [← (List.getElem?_eq_getElem hwk_s).symm.trans
+              (congrArg (fun k => vs.work_stk1[k]?) hidx), Option.getD_some]
+          have hmv_lt31' : mv_s.toNat < 2 ^ 31 := by rw [hmv_s]; omega
+          let ml := BitVec.ofNat 32
+            (2 * (vs.work_stk1[(vs.frame_dec[stF.li.toNat]?.getD 0#32).toNat / 2]?.getD
+              0xFFFFFFFF#32).toNat + (vs.frame_dec[stF.li.toNat]?.getD 0#32).toNat % 2)
+          have hml_eq : (mv_s <<< (1 : Nat)) ||| (dl_r &&& 1#32) = ml := by
+            dsimp only [ml, dl_r]; rw [vars_bv32_remap_eq _ _ hmv_lt31', hmv_s, hdl_eq]
+          have hfd'' : fd' = stF.fdecL.set stF.li.toNat ml := by
+            rw [hfd', hml_eq]; exact congrArg (fun k => stF.fdecL.set k ml) hm4f1
+          refine hstepF ⟨stF.li + 1#64, fd', by rw [bv64_add1_toNat hli1_bd]; omega,
+            by rw [bv64_add1_toNat hli1_bd]; omega, hlen_fd'.trans stF.hfdec,
+            (fun k hk => by rw [bv64_add1_toNat hli1_bd] at hk
+                            rw [hfd'', List.getElem?_set_ne (by omega)]
+                            exact stF.htail k (by omega)),
+            (by rw [bv64_add1_toNat hli1_bd, hfd'']
+                exact vars_fdec_step (by rw [stF.hfdec, hlen_fd]; have := hL.frame_dec; omega)
+                  (by dsimp only [ml]; rw [hfd1_ne]) stF.hok)⟩
+            m_fd' (by dsimp only; rw [bv64_add1_toNat hli1_bd]; omega)
+            (by simpa only [Std.ExtHashMap.sep_assoc] using hm_fd')
       · ftactic =>
           have hli_gt : h.cur_level.toNat + 1 ≤ stF.li.toNat := by have := stF.hli_le; omega
           have hfd_ok : FrameDecOk { h with cur_vars := ncv } stF.fdecL := by
@@ -1084,18 +1052,18 @@ private theorem vars_cur_lvl_pos_wp (Γ : Env) (Q : Post [])
   have hne0 : h.cur_level ≠ 0#64 := by intro he; rw [he] at hpos; simp at hpos
   dsimp only [vars_cur_lvl_pos_expr, veAdd, veMul, veZext, veIdx4, veIdxZ4, veLdZ32, veLdHp,
     veCmp64]
-  refine wp_while_state (fun stT : VarsTrailSt vs.trail vs.trail_pos vs.work_stk1
-      h.trail_end.toNat ncv.toNat => (stT.ti, ()))
-    (fun stT => h.trail_end.toNat - stT.ti.toNat)
-    (fun stT mT => (Eq (h.toBytes.At hp) ⋆ array (t := i32) h.trail stT.trlL ⋆
-      array (t := i32) h.trail_pos stT.tposL ⋆ array (t := i32) h.frame_trail ft1 ⋆
-      array (t := i32) h.frame_dec fd1 ⋆ array (t := i32) h.work_stk1 vs.work_stk1 ⋆ R_cl) mT) ?_ ?_
-  · intro JT hJT
-    exact hJT ⟨0#64, vs.trail, vs.trail_pos, Nat.zero_le _, rfl, rfl, fun _ _ => rfl,
-      fun _ hi => absurd hi (Nat.not_lt_zero _)⟩ m0 hm0
-  · rintro JT stT mT hmT hstepT
-    rw [Blocks.get_here]; dsimp only
-    sym =>
+  sym =>
+    fwhile
+      (proj := fun stT : VarsTrailSt vs.trail vs.trail_pos vs.work_stk1
+        h.trail_end.toNat ncv.toNat => (stT.ti, ()))
+      (μ := fun stT => h.trail_end.toNat - stT.ti.toNat)
+      (inv := fun stT mT => (Eq (h.toBytes.At hp) ⋆ array (t := i32) h.trail stT.trlL ⋆
+        array (t := i32) h.trail_pos stT.tposL ⋆ array (t := i32) h.frame_trail ft1 ⋆
+        array (t := i32) h.frame_dec fd1 ⋆ array (t := i32) h.work_stk1 vs.work_stk1 ⋆ R_cl) mT)
+    · fjump (st := ⟨0#64, vs.trail, vs.trail_pos, Nat.zero_le _, rfl, rfl, fun _ _ => rfl,
+        fun _ hi => absurd hi (Nat.not_lt_zero _)⟩)
+      ftactic => exact hm0
+    · ftactic => rename_i JT stT mT hmT hstepT
       fsteps_nogrp
       · ftactic =>
           have hti_lt : stT.ti.toNat < h.trail_end.toNat := hc
@@ -1138,51 +1106,51 @@ private theorem vars_cur_lvl_pos_wp (Γ : Env) (Q : Post [])
               4]'hti_trl >>> (1 : Nat)).setWidth 64 * 4#64).toNat / 4]'hwk_bd) * 4#64).toNat /
               4 < stT.tposL.length := by
             rw [hm4mv.1, bv32_setWidth64_toNat, stT.htpos]; have := hL.trail_pos; omega
-          sym =>
-            fsteps
-            ftactic =>
-              rename_i _ trl1 htrl1 hlen_trl _ m_tp tpos1 htpos1 hlen_tp hm_tp
-              have hti1_bd : stT.ti.toNat + 1 < 2 ^ 64 := by omega
-              let tl_r := stT.trlL[(stT.ti * 4#64).toNat / 4]'hti_trl
-              have hwk_s : (tl_r >>> (1 : Nat)).toNat < vs.work_stk1.length := by
-                dsimp only [tl_r]; rw [htl_eq, hshr32]; have := hL.work_stk1; omega
-              let mv_s := vs.work_stk1[(tl_r >>> (1 : Nat)).toNat]'hwk_s
-              have hmv_s : mv_s = vs.work_stk1[(vs.trail[stT.ti.toNat]?.getD 0#32).toNat / 2]?.getD
-                  0xFFFFFFFF#32 := by
-                have hidx : (tl_r >>> (1 : Nat)).toNat =
-                    (vs.trail[stT.ti.toNat]?.getD 0#32).toNat / 2 := by
-                  dsimp only [tl_r]; rw [htl_eq, hshr32]
-                rw [← (List.getElem?_eq_getElem hwk_s).symm.trans
-                  (congrArg (fun k => vs.work_stk1[k]?) hidx), Option.getD_some]
-              have hmv_lt31 : mv_s.toNat < 2 ^ 31 := by rw [hmv_s]; omega
-              let ml := BitVec.ofNat 32
-                (2 * (vs.work_stk1[(vs.trail[stT.ti.toNat]?.getD 0#32).toNat / 2]?.getD
-                  0xFFFFFFFF#32).toNat + (vs.trail[stT.ti.toNat]?.getD 0#32).toNat % 2)
-              have hml_eq : (mv_s <<< (1 : Nat)) ||| (tl_r &&& 1#32) = ml := by
-                dsimp only [ml, tl_r]; rw [vars_bv32_remap_eq _ _ hmv_lt31, hmv_s, htl_eq]
-              have htrl1' : trl1 = stT.trlL.set stT.ti.toNat ml := by
-                rw [htrl1, hml_eq]; exact congrArg (fun k => stT.trlL.set k ml) hm4t.1
-              have htpos1' : tpos1 = stT.tposL.set
-                  (vs.work_stk1[(vs.trail[stT.ti.toNat]?.getD 0#32).toNat / 2]?.getD
-                    0xFFFFFFFF#32).toNat (stT.ti.setWidth 32) := by
-                have htpos_eq : stT.tposL.set mv_s.toNat (stT.ti.setWidth 32) =
-                    stT.tposL.set (vs.work_stk1[(vs.trail[stT.ti.toNat]?.getD 0#32).toNat / 2]?.getD
-                      0xFFFFFFFF#32).toNat (stT.ti.setWidth 32) := by rw [hmv_s]
-                exact htpos1.trans htpos_eq
-              refine hstepT ⟨stT.ti + 1#64, trl1, tpos1, by rw [bv64_add1_toNat hti1_bd]; omega,
-                hlen_trl.trans stT.htrl, hlen_tp.trans stT.htpos, (fun k hk => by
-                  rw [bv64_add1_toNat hti1_bd] at hk; rw [htrl1', List.getElem?_set_ne (by omega)]
-                  exact stT.htail k (by omega)),
-                (by rw [bv64_add1_toNat hti1_bd, htrl1', htpos1']
-                    exact vars_trail_step
-                      (mv := vs.work_stk1[(vs.trail[stT.ti.toNat]?.getD 0#32).toNat / 2]?.getD
-                        0xFFFFFFFF#32)
-                      (by rw [stT.htrl]; exact Nat.lt_of_lt_of_le hti_max hL.trail)
-                      (by rw [stT.htpos]; have := hL.trail_pos; have := hmv_eq; have := hmv_lt_ncv
-                          omega)
-                      (by omega) rfl rfl stT.hok)⟩
-                m_tp (by rw [bv64_add1_toNat hti1_bd]; omega)
-                (by simpa only [Std.ExtHashMap.sep_assoc] using hm_tp)
+        fsteps_nogrp
+        ftactic =>
+          rename_i _ trl1 htrl1 hlen_trl _ m_tp tpos1 htpos1 hlen_tp hm_tp
+          have hti1_bd : stT.ti.toNat + 1 < 2 ^ 64 := by omega
+          let tl_r := stT.trlL[(stT.ti * 4#64).toNat / 4]'hti_trl
+          have hwk_s : (tl_r >>> (1 : Nat)).toNat < vs.work_stk1.length := by
+            dsimp only [tl_r]; rw [htl_eq, hshr32]; have := hL.work_stk1; omega
+          let mv_s := vs.work_stk1[(tl_r >>> (1 : Nat)).toNat]'hwk_s
+          have hmv_s : mv_s = vs.work_stk1[(vs.trail[stT.ti.toNat]?.getD 0#32).toNat / 2]?.getD
+              0xFFFFFFFF#32 := by
+            have hidx : (tl_r >>> (1 : Nat)).toNat =
+                (vs.trail[stT.ti.toNat]?.getD 0#32).toNat / 2 := by
+              dsimp only [tl_r]; rw [htl_eq, hshr32]
+            rw [← (List.getElem?_eq_getElem hwk_s).symm.trans
+              (congrArg (fun k => vs.work_stk1[k]?) hidx), Option.getD_some]
+          have hmv_lt31 : mv_s.toNat < 2 ^ 31 := by rw [hmv_s]; omega
+          let ml := BitVec.ofNat 32
+            (2 * (vs.work_stk1[(vs.trail[stT.ti.toNat]?.getD 0#32).toNat / 2]?.getD
+              0xFFFFFFFF#32).toNat + (vs.trail[stT.ti.toNat]?.getD 0#32).toNat % 2)
+          have hml_eq : (mv_s <<< (1 : Nat)) ||| (tl_r &&& 1#32) = ml := by
+            dsimp only [ml, tl_r]; rw [vars_bv32_remap_eq _ _ hmv_lt31, hmv_s, htl_eq]
+          have htrl1' : trl1 = stT.trlL.set stT.ti.toNat ml := by
+            have hm4t1 := (vars_mul48_bd stT.ti (by omega)).1
+            rw [htrl1, hml_eq]; exact congrArg (fun k => stT.trlL.set k ml) hm4t1
+          have htpos1' : tpos1 = stT.tposL.set
+              (vs.work_stk1[(vs.trail[stT.ti.toNat]?.getD 0#32).toNat / 2]?.getD
+                0xFFFFFFFF#32).toNat (stT.ti.setWidth 32) := by
+            have htpos_eq : stT.tposL.set mv_s.toNat (stT.ti.setWidth 32) =
+                stT.tposL.set (vs.work_stk1[(vs.trail[stT.ti.toNat]?.getD 0#32).toNat / 2]?.getD
+                  0xFFFFFFFF#32).toNat (stT.ti.setWidth 32) := by rw [hmv_s]
+            exact htpos1.trans htpos_eq
+          refine hstepT ⟨stT.ti + 1#64, trl1, tpos1, by rw [bv64_add1_toNat hti1_bd]; omega,
+            hlen_trl.trans stT.htrl, hlen_tp.trans stT.htpos, (fun k hk => by
+              rw [bv64_add1_toNat hti1_bd] at hk; rw [htrl1', List.getElem?_set_ne (by omega)]
+              exact stT.htail k (by omega)),
+            (by rw [bv64_add1_toNat hti1_bd, htrl1', htpos1']
+                exact vars_trail_step
+                  (mv := vs.work_stk1[(vs.trail[stT.ti.toNat]?.getD 0#32).toNat / 2]?.getD
+                    0xFFFFFFFF#32)
+                  (by rw [stT.htrl]; exact Nat.lt_of_lt_of_le hti_max hL.trail)
+                  (by rw [stT.htpos]; have := hL.trail_pos; have := hmv_eq; have := hmv_lt_ncv
+                      omega)
+                  (by omega) rfl rfl stT.hok)⟩
+            m_tp (by dsimp only; rw [bv64_add1_toNat hti1_bd]; omega)
+            (by simpa only [Std.ExtHashMap.sep_assoc] using hm_tp)
       · ftactic =>
           have hti_eq : stT.ti.toNat = h.trail_end.toNat := by have := stT.hti; omega
           refine vars_fdec_loop_wp Γ Q X h vs hp old_cv ncv ft1 fd1 stT.trlL stT.tposL R_cl mT
@@ -1265,38 +1233,31 @@ private theorem vars_swp_step_wp (Γ : Env) (Q : Post [])
         have hm4o_m := hm4o.2.1
         have hov_wk : (ovs.setWidth 64 * 4#64).toNat / 4 < wk1L.length := by
           rw [hm4o.1, bv32_setWidth64_toNat]; omega
-        sym =>
+      fsteps_nogrp
+      fjoin_state (proj := fun sq4 : BitVec 32 => (sq4, ()))
+        (inv := fun sq4 m4 => sq4.toNat ≤ si.toNat + 1 ∧ ∃ sc4, sc4.length = sched0.length ∧
+          (Eq (h.toBytes.At hp) ⋆ array (t := i32) h.glue_used guL ⋆
+            array (t := i32) h.flags flL ⋆ array (t := i32) swp_p sc4 ⋆
+            array (t := i32) h.work_stk1 wk1L ⋆ R_swp) m4)
+      · ftactic => rename_i _ sq4 m4 hsq4 sc4 hl4 hm4
+        fsteps_nogrp
+        ftactic => exact ⟨hsq4, sc4, hl4, hm4⟩
+      · ftactic => rename_i J4 hJ4
+        fsteps_nogrp
+        · ftactic =>
+            obtain ⟨hm4sq_1, hm4sq_m, _hm4_3, _hm4_4⟩ := vars_mul48_bd (sq.setWidth 64)
+              (by rw [bv32_setWidth64_toNat]; omega)
+            have hsq_sc : (sq.setWidth 64 * 4#64).toNat / 4 < schedL.length := by
+              rw [hm4sq_1, bv32_setWidth64_toNat, hlen, hsch_len]; omega
+            have hsq1_bd : sq.toNat + 1 < 2 ^ 32 := by have := hmax_bd32; omega
           fsteps_nogrp
           ftactic =>
-            refine wp_join_state (fun sq4 : BitVec 32 => (sq4, ())) (fun sq4 m4 =>
-                sq4.toNat ≤ si.toNat + 1 ∧ ∃ sc4, sc4.length = sched0.length ∧
-                (Eq (h.toBytes.At hp) ⋆ array (t := i32) h.glue_used guL ⋆
-                  array (t := i32) h.flags flL ⋆ array (t := i32) swp_p sc4 ⋆
-                  array (t := i32) h.work_stk1 wk1L ⋆ R_swp) m4) ?_ ?_
-            · rintro _ sq4 m4 ⟨hsq4, sc4, hl4, hm4⟩
-              rw [Blocks.get_here]; dsimp only
-              sym => fsteps_nogrp; ftactic => exact ⟨hsq4, sc4, hl4, hm4⟩
-            · intro J4 hJ4
-              sym =>
-                fsteps_nogrp
-                · ftactic =>
-                    have hm4sq := vars_mul48_bd (sq.setWidth 64)
-                      (by rw [bv32_setWidth64_toNat]; omega)
-                    have hm4sq_m := hm4sq.2.1
-                    have hsq_sc : (sq.setWidth 64 * 4#64).toNat / 4 < schedL.length := by
-                      rw [hm4sq.1, bv32_setWidth64_toNat, hlen, hsch_len]; omega
-                    have hsq1_bd : sq.toNat + 1 < 2 ^ 32 := by have := hmax_bd32; omega
-                    sym =>
-                      fsteps_nogrp
-                      ftactic =>
-                        rename_i m_sc sc1 _ hlen_sc hm_sc
-                        refine ⟨?_, sc1, hlen_sc.trans hlen,
-                          by simpa only [Std.ExtHashMap.sep_assoc] using hm_sc⟩
-                        change (sq + 1#32).toNat ≤ si.toNat + 1; rw [bv32_add1_bv_toNat hsq1_bd]
-                        omega
-                · ftactic => exact ⟨by omega, schedL, hlen, hm1⟩
-                · ftactic => exact ⟨by omega, schedL, hlen, hm1⟩
-                · ftactic => exact ⟨by omega, schedL, hlen, hm1⟩
+            rename_i m_sc sc1 _ hlen_sc hm_sc
+            refine ⟨by bv_omega, sc1, hlen_sc.trans hlen,
+              by simpa only [Std.ExtHashMap.sep_assoc] using hm_sc⟩
+        · ftactic => exact ⟨by omega, schedL, hlen, hm1⟩
+        · ftactic => exact ⟨by omega, schedL, hlen, hm1⟩
+        · ftactic => exact ⟨by omega, schedL, hlen, hm1⟩
     · ftactic => exact ⟨by omega, schedL, hlen, hm1⟩
 
 private theorem vars_swp_wp (Γ : Env) (Q : Post [])
@@ -1321,7 +1282,7 @@ private theorem vars_swp_wp (Γ : Env) (Q : Post [])
   sym =>
     fsteps_nogrp
     · ftactic =>
-        have hpos_s : 0 < slen.toNat := hc; clear hc
+        have hpos_s : 0 < slen.toNat := hc
         let swp_p := h.arena - ((h.max_vars + 1#64) <<< 2 + 7#64 &&& 18446744073709551608#64)
         have hswp_eq : swp_p = h.arena - ((((h.max_vars + 1#64) <<< 2#64) + 7#64) &&& ~~~7#64) :=
           congrArg (h.arena - ·) (by grind)
@@ -1329,85 +1290,74 @@ private theorem vars_swp_wp (Γ : Env) (Q : Post [])
           (by framecalc : (swpSchedRegion h ⋆ (Eq (h.toBytes.At hp) ⋆ array (t := i32) h.glue_used
             guL ⋆ array (t := i32) h.flags flL ⋆ array (t := i32) h.work_stk1 wk1L ⋆ R_swp)) m0)
         rw [← hswp_eq] at hm_sch; let lim := min slen.toNat (h.max_vars.toNat + 1)
-        refine wp_while_state (fun st : VarsSwpSt sched0 lim => (st.sq, st.si, ()))
-          (fun st => lim - st.si.toNat)
-          (fun st m_w => (Eq (h.toBytes.At hp) ⋆ array (t := i32) h.glue_used guL ⋆
+      fwhile
+        (proj := fun st : VarsSwpSt sched0 lim => (st.sq, st.si, ()))
+        (μ := fun st => lim - st.si.toNat)
+        (inv := fun st m_w => (Eq (h.toBytes.At hp) ⋆ array (t := i32) h.glue_used guL ⋆
+          array (t := i32) h.flags flL ⋆ array (t := i32) swp_p st.schedL ⋆
+          array (t := i32) h.work_stk1 wk1L ⋆ R_swp) m_w)
+      · fjump (st := ⟨0#32, 0#32, sched0, Nat.le_refl _, Nat.zero_le _, rfl⟩)
+        ftactic => framecalc
+      · ftactic => rename_i J1 st m1 hm1 hstep1
+        fjoin0 (fun m_e => (Eq (h.toBytes.At hp) ⋆ array (t := i32) h.glue_used guL ⋆
             array (t := i32) h.flags flL ⋆ array (t := i32) swp_p st.schedL ⋆
-            array (t := i32) h.work_stk1 wk1L ⋆ R_swp) m_w) ?_ ?_
-        · intro J1 hJ1
-          exact hJ1 ⟨0#32, 0#32, sched0, Nat.le_refl _, Nat.zero_le _, rfl⟩ m0 (by framecalc)
-        · rintro J1 st m1 hm1 hstep1
-          rw [Blocks.get_here]; dsimp only; refine wp_join_state (ts := []) (fun _ : Unit => ())
-            (fun _ m_e => (Eq (h.toBytes.At hp) ⋆ array (t := i32) h.glue_used guL ⋆
-              array (t := i32) h.flags flL ⋆ array (t := i32) swp_p st.schedL ⋆
-              array (t := i32) h.work_stk1 wk1L ⋆ R_swp) m_e) ?_ ?_
-          · rintro _ _ m_e hm_e
-            rw [Blocks.get_here]
+            array (t := i32) h.work_stk1 wk1L ⋆ R_swp) m_e)
+        · ftactic =>
+            rename_i _ m_e hm_e
             have hgu23_d : (BitVec.setWidth 64 (23#32 : BitVec 32) * 4#64).toNat / 4 = 23 := by
               grind
             have hgu23_b : (BitVec.setWidth 64 (23#32 : BitVec 32) * 4#64).toNat / 4 < guL.length :=
               by omega
-            have hgu23_m : (BitVec.setWidth 64 (23#32 : BitVec 32) * 4#64).toNat % 4 = 0 := by
-              decide
-            c0_hstraight
-            sym =>
-              fstep
+          fsteps_nogrp
+          ftactic =>
+            rename_i m_gu gu' hgu' hlen_gu hm_gu
+            have hgu23_v : (gu'[23]?.getD 0#32).toNat ≤ h.max_vars.toNat + 1 := by
+              have h92 : 92 / 4 = 23 := rfl
+              have h23_eq : ((BitVec.setWidth 64 (23#32 : BitVec 32) * 4#64).toNat / 4) = 23 :=
+                hgu23_d
+              try rw [hgu', h92, List.getElem?_set_self (by omega), Option.getD_some]
+              try rw [hgu', h23_eq, List.getElem?_set_self (by omega), Option.getD_some]
+              have := st.hsq_le; have := st.hsi_le; dsimp only [lim] at this; omega
+            have hm_gu' : (array (t := i32)
+                (h.arena - ((((h.max_vars + 1#64) <<< 2#64) + 7#64) &&& ~~~7#64)) st.schedL ⋆
+                (Eq (h.toBytes.At hp) ⋆ array (t := i32) h.glue_used gu' ⋆
+                array (t := i32) h.flags flL ⋆ array (t := i32) h.work_stk1 wk1L ⋆ R_swp))
+                m_gu := by rw [← hswp_eq]; framecalc
+            have hm_swp := vars_swp_region_close hmax_bd' (st.hlen.trans hsch_len) hm_gu'
+            exact hJ_swp gu' m_gu hlen_gu hgu23_v (by framecalc)
+        · ftactic => rename_i J2 hJ2
+          fsteps_nogrp
+          · ftactic =>
+              have hsi_sl : st.si.toNat < slen.toNat := by assumption
+              have hsi_mv : st.si.toNat ≤ h.max_vars.toNat := by bv_omega
+              have hsi_lt : st.si.toNat < lim := by dsimp only [lim]; omega
+              have hm4s := vars_mul48_bd (st.si.setWidth 64)
+                (by rw [bv32_setWidth64_toNat]; omega)
+              have hsi_sc : (st.si.setWidth 64 * 4#64).toNat / 4 < st.schedL.length := by
+                rw [hm4s.1, bv32_setWidth64_toNat, st.hlen]; omega
+              have hsi1_bd : st.si.toNat + 1 < 2 ^ 32 := by omega
+              have hsi1_nat := bv32_add1_bv_toNat hsi1_bd
+            fsteps_nogrp
+            fjoin_state (proj := fun sqo : BitVec 32 => (sqo, ()))
+              (inv := fun sqo m3 => sqo.toNat ≤ st.si.toNat + 1 ∧
+                ∃ sc3, sc3.length = sched0.length ∧
+                  (Eq (h.toBytes.At hp) ⋆ array (t := i32) h.glue_used guL ⋆
+                    array (t := i32) h.flags flL ⋆ array (t := i32) swp_p sc3 ⋆
+                    array (t := i32) h.work_stk1 wk1L ⋆ R_swp) m3)
+            · fsteps_nogrp
               ftactic =>
-                rename_i m_gu gu' hgu' hlen_gu hm_gu; rw [LeanQbe.T.wp_jump]
-                have hgu23_v : (gu'[23]?.getD 0#32).toNat ≤ h.max_vars.toNat + 1 := by
-                  have h92 : 92 / 4 = 23 := rfl
-                  rw [hgu', h92, List.getElem?_set_self (by omega), Option.getD_some]
-                  have := st.hsq_le; have := st.hsi_le; dsimp only [lim] at this; omega
-                have hm_gu' : (array (t := i32)
-                    (h.arena - ((((h.max_vars + 1#64) <<< 2#64) + 7#64) &&& ~~~7#64)) st.schedL ⋆
-                    (Eq (h.toBytes.At hp) ⋆ array (t := i32) h.glue_used gu' ⋆
-                    array (t := i32) h.flags flL ⋆ array (t := i32) h.work_stk1 wk1L ⋆ R_swp))
-                    m_gu := by rw [← hswp_eq]; framecalc
-                have hm_swp := vars_swp_region_close hmax_bd' (st.hlen.trans hsch_len) hm_gu'
-                exact hJ_swp gu' m_gu hlen_gu hgu23_v (by framecalc)
-          · intro J2 hJ2
-            c0_hstraight
-            sym =>
-              fstep
-              · ftactic =>
-                  have hsi_sl : st.si.toNat < slen.toNat := hc; clear hc
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic =>
-                        have hsi_mv : st.si.toNat ≤ h.max_vars.toNat := by
-                          have hlt : st.si.toNat < 2 ^ 64 := Nat.lt_trans st.si.isLt (by decide)
-                          simpa [Nat.mod_eq_of_lt hlt] using hc
-                        clear hc; have hsi_lt : st.si.toNat < lim := by dsimp only [lim]; omega
-                        have hm4s := vars_mul48_bd (st.si.setWidth 64)
-                          (by rw [bv32_setWidth64_toNat]; omega)
-                        have _ := hm4s.2.1; have hsi_sc :
-                            (st.si.setWidth 64 * 4#64).toNat / 4 < st.schedL.length := by
-                          rw [hm4s.1, bv32_setWidth64_toNat, st.hlen]; omega
-                        have hsi1_bd : st.si.toNat + 1 < 2 ^ 32 := by omega
-                        have hsi1_nat := bv32_add1_bv_toNat hsi1_bd
-                        sym =>
-                          fsteps_nogrp
-                          ftactic =>
-                            refine wp_join_state (fun sqo : BitVec 32 => (sqo, ())) (fun sqo m3 =>
-                                sqo.toNat ≤ st.si.toNat + 1 ∧ ∃ sc3, sc3.length = sched0.length ∧
-                                (Eq (h.toBytes.At hp) ⋆ array (t := i32) h.glue_used guL ⋆
-                                array (t := i32) h.flags flL ⋆ array (t := i32) swp_p sc3 ⋆
-                                array (t := i32) h.work_stk1 wk1L ⋆ R_swp) m3) ?_ ?_
-                            · rintro _ sqo m3 ⟨hsq3, sc3, hlen3, hm3⟩
-                              rw [Blocks.get_here]; dsimp only
-                              sym =>
-                                fsteps_nogrp
-                                ftactic =>
-                                  exact hstep1 ⟨sqo, st.si + 1#32, sc3,
-                                    by rw [hsi1_nat]; exact hsq3, by rw [hsi1_nat]; omega,
-                                    hlen3⟩ m3 (by rw [hsi1_nat]; omega) hm3
-                            · intro J3 hJ3
-                              exact vars_swp_step_wp Γ Q X hp old_cv ncv swp_p st.sq st.si _ lim h
-                                sched0 st.schedL wk1L flL guL R_swp m1 J3 hmax_bd32 hmax_bd'
-                                st.hsq_le hsi_lt (Nat.min_le_right _ _) st.hlen hsch_len hwk1 hfl
-                                hold_le hncv_le hm1 hJ3
-                    · ftactic => exact hJ2 PUnit.unit m1 hm1
-              · ftactic => exact hJ2 PUnit.unit m1 hm1
+                rename_i _ sqo m3 hsq3 sc3 hlen3 hm3
+                exact hstep1 ⟨sqo, st.si + 1#32, sc3,
+                  by rw [hsi1_nat]; exact hsq3, by rw [hsi1_nat]; omega,
+                  hlen3⟩ m3 (by dsimp only; rw [hsi1_nat]; omega) hm3
+            · ftactic =>
+                rename_i J3 hJ3
+                exact vars_swp_step_wp Γ Q X hp old_cv ncv swp_p st.sq st.si _ lim h
+                  sched0 st.schedL wk1L flL guL R_swp m1 J3 hmax_bd32 hmax_bd'
+                  st.hsq_le hsi_lt (Nat.min_le_right _ _) st.hlen hsch_len hwk1 hfl
+                  hold_le hncv_le hm1 hJ3
+          · ftactic => exact hm1
+          · ftactic => exact hm1
     · ftactic =>
         have hslen0 : slen = 0#32 := by
           apply BitVec.eq_of_toNat_eq; exact Nat.eq_zero_of_le_zero (Nat.le_of_not_lt hc)
@@ -1462,17 +1412,17 @@ private theorem vars_post_cl_tail_wp (Γ : Env) (Q : Post [])
   dsimp only [veAdd, veStHp, veLdHp, veCmp64]
   sym =>
     fsteps_nogrp
-    ftactic =>
-      rename_i m_u hm_u; refine wp_join_state (ts := []) (fun _ : Unit => ())
-        (fun _ m_r => (Eq ((compactVarsUpdHdr h ncv tgt bst n_unass qsi').toBytes.At hp) ⋆
-          array (t := i32) h_cl.glue_used guL' ⋆ array (t := i32) h_cl.flags flL ⋆
-          array (t := i32) h_cl.work_stk1 wk1L ⋆ swpSchedRegion h_cl ⋆ R_post) m_r) ?_ ?_
-      · rintro _ _ m_r hm_r
-        rw [Blocks.get_here]
-        sym => fsteps; ftactic =>
-          exact hQ_post guL' m_r hlen_gu hgu23
-            (by rw [hgu_eq, hfl_eq, hwk_eq, hswp_eq] at hm_r; exact hm_r)
-      · intro Jr hJr
+    ftactic => rename_i m_u hm_u
+    fjoin0 (fun m_r => (Eq ((compactVarsUpdHdr h ncv tgt bst n_unass qsi').toBytes.At hp) ⋆
+        array (t := i32) h_cl.glue_used guL' ⋆ array (t := i32) h_cl.flags flL ⋆
+        array (t := i32) h_cl.work_stk1 wk1L ⋆ swpSchedRegion h_cl ⋆ R_post) m_r)
+    · fsteps
+      ftactic =>
+        rename_i _ m_r hm_r
+        exact hQ_post guL' m_r hlen_gu hgu23
+          (by rw [hgu_eq, hfl_eq, hwk_eq, hswp_eq] at hm_r; exact hm_r)
+    · ftactic =>
+        rename_i Jr hJr
         let R_t : Mem 64 → Prop :=
           array (t := i32) h_cl.glue_used guL' ⋆ array (t := i32) h_cl.flags flL ⋆
           array (t := i32) h_cl.work_stk1 wk1L ⋆ swpSchedRegion h_cl ⋆ R_post
@@ -1494,7 +1444,7 @@ private theorem vars_post_cl_tail_wp (Γ : Env) (Q : Post [])
                 cur_vars := ncv, unassigned := n_unass } := by rw [hh_cl]; rfl
           rw [hhdr_eq] at hm_u; dsimp only [R_t]; framecalc
         exact vars_tail_if_wp Γ Q X hp ncv tgt bst n_unass qsi' h _ R_t m_u Jr rfl
-          hm_u' fun m_r hm_r => hJr PUnit.unit m_r (by dsimp only [R_t] at hm_r; framecalc)
+          hm_u' fun m_r hm_r => hJr m_r (by dsimp only [R_t] at hm_r; framecalc)
 
 private theorem vars_post_cl_wp (Γ : Env) (Q : Post [])
     (X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop)
@@ -1527,21 +1477,21 @@ private theorem vars_post_cl_wp (Γ : Env) (Q : Post [])
   have hgu_mod : (BitVec.setWidth 64 (23#32 : BitVec 32) * 4#64).toNat % 4 = 0 := by decide
   sym =>
     fsteps_nogrp
+    ftactic => rename_i m_ld hm_ld
     ftactic =>
-      refine wp_join_state (ts := []) (fun _ : List (BitVec 32) => ())
-        (fun guL' m_j => guL'.length = guL.length ∧
+      refine wp_join_state0 (fun (guL' : List (BitVec 32)) m_j => guL'.length = guL.length ∧
           (guL'[23]?.getD 0#32).toNat ≤ h.max_vars.toNat + 1 ∧
           (Eq (((((((h_cl.set_q_search_idx qsi').set_unflushed 0#64).set_confl_ref
             0xFFFFFFFF#64).set_confl_type 0#64).set_target_assigned tgt).set_best_assigned
             bst).toBytes.At hp) ⋆ array (t := i32) h_cl.glue_used guL' ⋆
             array (t := i32) h_cl.flags flL ⋆ array (t := i32) h_cl.work_stk1 wk1L ⋆
             swpSchedRegion h_cl ⋆ R_post) m_j) ?_ ?_
-      · rintro _ guL' m_j ⟨hlen_gu, hgu23, hm_j⟩
-        rw [Blocks.get_here]
+    · ftactic =>
+        intro _ guL' m_j ⟨hlen_gu, hgu23, hm_j⟩
         exact vars_post_cl_tail_wp Γ Q X hp ncv tgt bst n_unass qsi' h h_cl wk1L flL guL guL'
           R_post m_j hgu_eq hfl_eq hwk_eq hmv_eq hswp_eq hh_cl hlen_gu hgu23 hm_j hQ_post
-      · intro Js hJs
-        rename_i m_ld hm_ld
+    · ftactic =>
+        intro Js hJs
         obtain ⟨h_cl2, hcl2_eq⟩ : ∃ h_cl2 : FullHdr,
             ((((((h_cl.set_q_search_idx qsi').set_unflushed 0#64).set_confl_ref
               4294967295#64).set_confl_type 0#64).set_target_assigned tgt).set_best_assigned
@@ -1560,7 +1510,7 @@ private theorem vars_post_cl_wp (Γ : Env) (Q : Post [])
             swpSchedRegion h_cl2 ⋆ R_post) m_ld := by
           rw [h_cl2_g, h_cl2_f, h_cl2_w, h_cl2_s, hgu_eq, hfl_eq, hwk_eq, hswp_eq]
           simpa only [Std.ExtHashMap.sep_assoc] using hm_ld
-        exact vars_swp_wp Γ Q X hp old_cv ncv _ h_cl2 wk1L flL guL R_post m_ld Js
+        exact vars_swp_wp Γ Q X hp old_cv ncv (guL[23]'(by omega)) h_cl2 wk1L flL guL R_post m_ld Js
           (by rwa [h_cl2_mv, hmv_eq]) (by rwa [h_cl2_mv, hmv_eq])
           (by rwa [h_cl2_mv, hmv_eq]) hncv_le
           (by rwa [h_cl2_mv, hmv_eq]) (by rwa [h_cl2_mv, hmv_eq]) hgu
@@ -1578,7 +1528,7 @@ private theorem vars_qsi_wp (Γ : Env) (Q : Post [])
     (hqn : h.max_vars.toNat ≤ qnL.length) (hwk1 : h.max_vars.toNat ≤ wk1L.length)
     (hm : (Eq (h.toBytes.At hp) ⋆ array (t := i32) h.q_next qnL ⋆
       array (t := i32) h.work_stk1 wk1L ⋆ R_q) m)
-    (hJq : ∀ (qsi_new : BitVec 64) (m0 : Mem 64), m0 = m → Jq (qsi_new, ()) m0) :
+    (hJq : ∀ qsi_new : BitVec 64, Jq (qsi_new, ()) m) :
     wp Γ Q X
       (veLdHp hp 624 fun ld => veCmp64 .ult (Arg.var ld) (Arg.var old_cv) fun c =>
       Expr.jnz (Arg.var c) (veLdHp hp 624 fun srch0 => veLdHp hp 608 fun qcur0 =>
@@ -1623,82 +1573,28 @@ private theorem vars_qsi_wp (Γ : Env) (Q : Post [])
   dsimp only [veLdHp, veCmp64, veCmp32, veIdx4, veAdd, veMul, veZext]
   sym =>
     fsteps_nogrp
-    · ftactic =>
-        have hqsi_lt : h.q_search_idx.toNat < old_cv.toNat := hc
-        sym =>
-          fsteps_nogrp
-          ftactic =>
-            refine wp_while_state
-              (fun st : BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64 =>
-                (st.1, st.2.1, st.2.2.1, st.2.2.2, ()))
-              (fun st => old_cv.toNat - st.2.2.2.toNat)
-              (fun st m0 => m0 = m ∧ st.2.2.2.toNat ≤ old_cv.toNat) ?_ ?_
-            · intro Js_1 hJs_1
-              exact hJs_1 (0xFFFFFFFF#64, h.q_search_idx, h.q_first, 0#64) m
-                ⟨rfl, Nat.zero_le _⟩
-            · rintro Js_1 ⟨qsi, srch, qcur, qst⟩ m0 ⟨hm0, hqst_le⟩ hstep
-              rw [Blocks.get_here]
-              refine wp_join_state (ts := []) (fun _ : Unit => ()) (fun _ m1 => m1 = m) ?_ ?_
-              · rintro _ _ m1 hm1
-                rw [Blocks.get_here]; dsimp only
-                refine wp_join_state (fun qf : BitVec 64 => (qf, ()))
-                  (fun _ m2 => m2 = m) ?_ ?_
-                · rintro _ qf m2 hm2
-                  rw [Blocks.get_here]; sym => fstep; exact hJq qf m2 hm2
-                · intro Js_3 hJs_3
-                  have hm1' : (Eq (h.toBytes.At hp) ⋆ array (t := i32) h.q_next qnL ⋆
-                      array (t := i32) h.work_stk1 wk1L ⋆ R_q) m1 := hm1 ▸ hm
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic =>
-                        have h4q := vars_mul48_bd h.q_search_idx (by omega); have _ := h4q.2.1
-                        have hwk_q : (h.q_search_idx * 4#64).toNat / 4 < wk1L.length := by
-                          rw [h4q.1]; omega
-                        sym =>
-                          fsteps_nogrp
-                          ftactic => exact hm1
-                    · ftactic => exact hm1
-              · intro Js_2 hJs_2
-                have hm0' : (Eq (h.toBytes.At hp) ⋆ array (t := i32) h.q_next qnL ⋆
-                    array (t := i32) h.work_stk1 wk1L ⋆ R_q) m0 := hm0 ▸ hm
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                      have hqc_lt : qcur.toNat < old_cv.toNat := by assumption
-                      have hqs_lt : qst.toNat < old_cv.toNat := by assumption
-                      have h4c := vars_mul48_bd qcur (by omega); have _ := h4c.2.1
-                      have hwk_c : (qcur * 4#64).toNat / 4 < wk1L.length := by
-                        rw [h4c.1]; omega
-                      have hqn_c : (qcur * 4#64).toNat / 4 < qnL.length := by
-                        rw [h4c.1]; omega
-                      sym =>
-                        fsteps_nogrp
-                        ftactic =>
-                          refine wp_join_state
-                            (fun x : BitVec 64 × BitVec 64 => (x.1, x.2, ()))
-                            (fun _ m1 => m1 = m) ?_ ?_
-                          · rintro _ ⟨qsi', srch'⟩ m1 hm1
-                            rw [Blocks.get_here]; dsimp only
-                            have hqst1 : (qst + 1#64).toNat = qst.toNat + 1 :=
-                              bv64_add1_toNat (by omega)
-                            have hm1' : (Eq (h.toBytes.At hp) ⋆ array (t := i32) h.q_next qnL ⋆
-                                array (t := i32) h.work_stk1 wk1L ⋆ R_q) m1 := hm1 ▸ hm
-                            sym =>
-                              fsteps_nogrp
-                              ftactic =>
-                                exact hstep (qsi', srch',
-                                  BitVec.setWidth 64 qnL[(qcur * 4#64).toNat / 4],
-                                  qst + 1#64) m1 (by dsimp only; rw [hqst1]; omega)
-                                  ⟨hm1, by dsimp only; rw [hqst1]; omega⟩
-                          · intro Js hJs
-                            sym =>
-                              fsteps_nogrp
-                              · ftactic => exact hJs (_, _) m0 hm0
-                              · ftactic => exact hJs (_, _) m0 hm0
-                              · ftactic => exact hJs (_, _) m0 hm0
-                  · ftactic => exact hJs_2 PUnit.unit m0 hm0
-                  · ftactic => exact hJs_2 PUnit.unit m0 hm0
-    · ftactic => rfl
+    ftactic => have hqsi_lt : h.q_search_idx.toNat < old_cv.toNat := hc
+    fsteps_nogrp
+    floop_inv
+      (inv := fun (qsi, srch, qcur, qst, ()) => qst.toNat ≤ old_cv.toNat)
+      (μ := fun (_, _, _, qst, ()) => old_cv.toNat - qst.toNat)
+    · fjump
+      ftactic => bv_omega
+    · fjoin0_same
+      · fjoin_same
+        fsteps_nogrp
+      · fsteps_nogrp
+        ftactic =>
+          have hqc_lt : qcur.toNat < old_cv.toNat := by assumption
+          have hqs_lt : qst.toNat < old_cv.toNat := by assumption
+          have h4c := vars_mul48_bd qcur (by omega)
+          have hwk_c : (qcur * 4#64).toNat / 4 < wk1L.length := by rw [h4c.1]; omega
+          have hqn_c : (qcur * 4#64).toNat / 4 < qnL.length := by rw [h4c.1]; omega
+        fsteps_nogrp
+        fjoin_same
+        · fsteps
+          all_goals tactic => bv_omega
+        · fsteps_nogrp
 
 public theorem kissat_compact_variables_wp (Γ : Env) : ∀ a m Q X, compactVarsSpec a m Q X →
       Func.wp Γ kissat_compact_variables_body a m Q X := by
@@ -1711,50 +1607,48 @@ public theorem kissat_compact_variables_wp (Γ : Env) : ∀ a m Q X, compactVars
   simp only [Std.ExtHashMap.sep_assoc] at hm; unfold Func.wp kissat_compact_variables_body
   sym =>
     fsteps_nogrp
-    ftactic =>
-      refine wp_join_state (fun qsi' : BitVec 64 => (qsi', ()))
-        (fun _ m0 => m0 = m) ?body ?qsi
-      case body =>
-        rintro _ qsi' m0 hm0
-        rw [hm0, Blocks.get_here]; dsimp only
-        rw [wp_let_trunc_eq]; refine ⟨by decide, ?_⟩
-        refine wp_join_state (fun stMF : VarsMfSt vs ncv.toNat old_cv.toNat =>
-            (stMF.mf_nv, stMF.mf_val, stMF.nv_exit, ()))
-          (fun _ m1 => (Eq (h.toBytes.At hp) ⋆ array (t := i8) h.values vs.values ⋆
-            array (t := i32) h.flags vs.flags ⋆ array (t := i32) h.level vs.level ⋆
-            array (t := i32) h.reason vs.reason ⋆ array (t := i32) h.trail vs.trail ⋆
-            array (t := i32) h.trail_pos vs.trail_pos ⋆
-            array (t := i32) h.frame_trail vs.frame_trail ⋆
-            array (t := i32) h.frame_dec vs.frame_dec ⋆ array (t := i8) h.phases vs.phases ⋆
-            array (t := i8) h.phases_target vs.phases_target ⋆
-            array (t := i8) h.phases_best vs.phases_best ⋆
-            array (t := i8) h.walk_best vs.walk_best ⋆ array64 h.score vs.score ⋆
-            array (t := i32) h.q_stamp vs.q_stamp ⋆ array (t := i32) h.q_prev vs.q_prev ⋆
-            array (t := i32) h.q_next vs.q_next ⋆ array (t := i32) h.pos vs.pos ⋆
-            array (t := i32) h.work_stk1 vs.work_stk1 ⋆ array (t := i32) h.work_stk2 vs.work_stk2 ⋆
-            array (t := i32) h.glue_used vs.glue_used ⋆ swpSchedRegion h ⋆ R) m1)
-          ?mf_body ?mf_loop
-        {
-        rintro _ stMF m0 hm0
-        rw [Blocks.get_here]; dsimp only; let R_l2 : Mem 64 → Prop :=
-          array (t := i32) h.trail vs.trail ⋆ array (t := i32) h.trail_pos vs.trail_pos ⋆
+    fjoin_same
+    · ftactic => rename_i _ qsi'
+      fsteps_nogrp
+      fjoin_state
+        (proj := fun stMF : VarsMfSt vs ncv.toNat old_cv.toNat =>
+          (stMF.mf_nv, stMF.mf_val, stMF.nv_exit, ()))
+        (inv := fun _ m1 => (Eq (h.toBytes.At hp) ⋆ array (t := i8) h.values vs.values ⋆
+          array (t := i32) h.flags vs.flags ⋆ array (t := i32) h.level vs.level ⋆
+          array (t := i32) h.reason vs.reason ⋆ array (t := i32) h.trail vs.trail ⋆
+          array (t := i32) h.trail_pos vs.trail_pos ⋆
           array (t := i32) h.frame_trail vs.frame_trail ⋆
-          array (t := i32) h.frame_dec vs.frame_dec ⋆
-          array (t := i32) h.glue_used vs.glue_used ⋆ swpSchedRegion h ⋆ R
-        have hm0' : (Eq (h.At hp) ⋆ array (t := i8) h.values vs.values ⋆
-            array (t := i32) h.flags vs.flags ⋆ array (t := i32) h.level vs.level ⋆
-            array (t := i32) h.reason vs.reason ⋆ array (t := i8) h.phases vs.phases ⋆
-            array (t := i8) h.phases_target vs.phases_target ⋆
-            array (t := i8) h.phases_best vs.phases_best ⋆
-            array (t := i8) h.walk_best vs.walk_best ⋆ array64 h.score vs.score ⋆
-            array (t := i32) h.q_stamp vs.q_stamp ⋆ array (t := i32) h.q_prev vs.q_prev ⋆
-            array (t := i32) h.q_next vs.q_next ⋆ array (t := i32) h.pos vs.pos ⋆
-            array (t := i32) h.work_stk1 vs.work_stk1 ⋆
-            array (t := i32) h.work_stk2 vs.work_stk2 ⋆ R_l2) m0 := by dsimp only [R_l2]; framecalc
-        refine wp_while_state (fun st2 : VarsLoop2St vs ncv.toNat old_cv.toNat =>
+          array (t := i32) h.frame_dec vs.frame_dec ⋆ array (t := i8) h.phases vs.phases ⋆
+          array (t := i8) h.phases_target vs.phases_target ⋆
+          array (t := i8) h.phases_best vs.phases_best ⋆
+          array (t := i8) h.walk_best vs.walk_best ⋆ array64 h.score vs.score ⋆
+          array (t := i32) h.q_stamp vs.q_stamp ⋆ array (t := i32) h.q_prev vs.q_prev ⋆
+          array (t := i32) h.q_next vs.q_next ⋆ array (t := i32) h.pos vs.pos ⋆
+          array (t := i32) h.work_stk1 vs.work_stk1 ⋆ array (t := i32) h.work_stk2 vs.work_stk2 ⋆
+          array (t := i32) h.glue_used vs.glue_used ⋆ swpSchedRegion h ⋆ R) m1)
+      · ftactic =>
+          rename_i _ stMF m0 hm0
+          let R_l2 : Mem 64 → Prop :=
+            array (t := i32) h.trail vs.trail ⋆ array (t := i32) h.trail_pos vs.trail_pos ⋆
+            array (t := i32) h.frame_trail vs.frame_trail ⋆
+            array (t := i32) h.frame_dec vs.frame_dec ⋆
+            array (t := i32) h.glue_used vs.glue_used ⋆ swpSchedRegion h ⋆ R
+          have hm0' : (Eq (h.At hp) ⋆ array (t := i8) h.values vs.values ⋆
+              array (t := i32) h.flags vs.flags ⋆ array (t := i32) h.level vs.level ⋆
+              array (t := i32) h.reason vs.reason ⋆ array (t := i8) h.phases vs.phases ⋆
+              array (t := i8) h.phases_target vs.phases_target ⋆
+              array (t := i8) h.phases_best vs.phases_best ⋆
+              array (t := i8) h.walk_best vs.walk_best ⋆ array64 h.score vs.score ⋆
+              array (t := i32) h.q_stamp vs.q_stamp ⋆ array (t := i32) h.q_prev vs.q_prev ⋆
+              array (t := i32) h.q_next vs.q_next ⋆ array (t := i32) h.pos vs.pos ⋆
+              array (t := i32) h.work_stk1 vs.work_stk1 ⋆
+              array (t := i32) h.work_stk2 vs.work_stk2 ⋆ R_l2) m0 := by
+            dsimp only [R_l2]; framecalc
+        fwhile
+          (proj := fun st2 : VarsLoop2St vs ncv.toNat old_cv.toNat =>
             (st2.nv, st2.tgt_asg, st2.bst_asg, st2.n_unass, ()))
-          (fun st2 => ncv.toNat - st2.nv.toNat)
-          (fun st2 m2 => (Eq (h.At hp) ⋆ array (t := i8) h.values st2.mid.valsL ⋆
+          (μ := fun st2 => ncv.toNat - st2.nv.toNat)
+          (inv := fun st2 m2 => (Eq (h.At hp) ⋆ array (t := i8) h.values st2.mid.valsL ⋆
             array (t := i32) h.flags st2.mid.flagsL ⋆ array (t := i32) h.level st2.mid.levelL ⋆
             array (t := i32) h.reason st2.mid.reasonL ⋆ array (t := i8) h.phases st2.mid.phL ⋆
             array (t := i8) h.phases_target st2.mid.ptL ⋆
@@ -1763,283 +1657,275 @@ public theorem kissat_compact_variables_wp (Γ : Env) : ∀ a m Q X, compactVars
             array (t := i32) h.q_stamp st2.mid.qsL ⋆ array (t := i32) h.q_prev st2.mid.qpL ⋆
             array (t := i32) h.q_next st2.mid.qnL ⋆ array (t := i32) h.pos st2.mid.posL ⋆
             array (t := i32) h.work_stk1 vs.work_stk1 ⋆
-            array (t := i32) h.work_stk2 vs.work_stk2 ⋆ R_l2) m2) ?_ ?_
-        · intro J2 hJ2
-          exact hJ2 ⟨0#64, 0#64, 0#64, 0#64, ⟨vs.values, vs.flags, vs.level, vs.reason, vs.phases,
-            vs.phases_target, vs.phases_best, vs.walk_best, vs.score, vs.q_stamp, vs.q_prev,
-            vs.q_next, vs.pos, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩,
-            Nat.zero_le _, fun _ hk => absurd hk (Nat.not_lt_zero _),
-            fun _ hk => absurd hk (Nat.not_lt_zero _), fun _ _ => rfl, fun _ _ => rfl,
-            fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl,
-            fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl⟩ m0 hm0'
-        · rintro J2 st2 m2 hm2 hstep2
-          rw [Blocks.get_here]; dsimp only
-          sym =>
+            array (t := i32) h.work_stk2 vs.work_stk2 ⋆ R_l2) m2)
+        · ftactic =>
+            rename_i _ hE
+            exact (wp_jump _ _).mpr (hE ⟨0#64, 0#64, 0#64, 0#64,
+              ⟨vs.values, vs.flags, vs.level, vs.reason,
+              vs.phases, vs.phases_target, vs.phases_best, vs.walk_best, vs.score, vs.q_stamp,
+              vs.q_prev, vs.q_next, vs.pos, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+              rfl, rfl⟩, Nat.zero_le _, fun _ hk => absurd hk (Nat.not_lt_zero _),
+              fun _ hk => absurd hk (Nat.not_lt_zero _), fun _ _ => rfl, fun _ _ => rfl,
+              fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl,
+              fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl⟩ m0 hm0')
+        · ftactic => rename_i J2 st2 m2 hm2 hstep2
+          fsteps_nogrp
+          · ftactic =>
+              have hnv_lt : st2.nv.toNat < ncv.toNat := hc
+              have hnv_max : st2.nv.toNat < h.max_vars.toNat := by omega
+              obtain ⟨hnv_wk, hnv4_div, hnv4_mod, hnv8_div, hnv8_mod, hnv_idx, hov_eq,
+                hov_lt_old, hov4_div, hov4_mod, hov8_div, hov8_mod, hnv_fl, hov_fl,
+                hnv_v0, hnv_v1, hov_v0, hov_v1, hnv_lv, hov_lv, hnv_rs, hov_rs,
+                hnv_ph, hov_ph, hnv_pt, hov_pt, hnv_pb, hov_pb, hnv_wb, hov_wb,
+                hnv_sc, hov_sc, hnv_qs, hov_qs, hnv_qp, hnv_qn, hnv_ps⟩ :=
+                vars_loop2_bds st2.mid hmax_bd' hold_le hncv_le hL hstk_lt hnv_lt
             fsteps_nogrp
-            · ftactic =>
-                have hnv_lt : st2.nv.toNat < ncv.toNat := hc
-                have hnv_max : st2.nv.toNat < h.max_vars.toNat := by omega
-                obtain ⟨hnv_wk, hnv4_div, hnv4_mod, hnv8_div, hnv8_mod, hnv_idx, hov_eq,
-                  hov_lt_old, hov4_div, hov4_mod, hov8_div, hov8_mod, hnv_fl, hov_fl,
-                  hnv_v0, hnv_v1, hov_v0, hov_v1, hnv_lv, hov_lv, hnv_rs, hov_rs,
-                  hnv_ph, hov_ph, hnv_pt, hov_pt, hnv_pb, hov_pb, hnv_wb, hov_wb,
-                  hnv_sc, hov_sc, hnv_qs, hov_qs, hnv_qp, hnv_qn, hnv_ps⟩ :=
-                  vars_loop2_bds st2.mid hmax_bd' hold_le hncv_le hL hstk_lt hnv_lt
-                sym =>
+            ftactic => rename_i m_fl fl1 hfl1 hlen_fl1 hm_fl
+            fjoin_state
+              (proj := fun stB : VarsLoop2BodySt vs st2.nv.toNat old_cv.toNat =>
+                (stB.tgt_asg, stB.bst_asg, stB.n_unass, ()))
+              (inv := fun stB mB => (Eq (h.At hp) ⋆ array (t := i8) h.values stB.mid.valsL ⋆
+                array (t := i32) h.flags stB.mid.flagsL ⋆
+                array (t := i32) h.level stB.mid.levelL ⋆
+                array (t := i32) h.reason stB.mid.reasonL ⋆
+                array (t := i8) h.phases stB.mid.phL ⋆
+                array (t := i8) h.phases_target stB.mid.ptL ⋆
+                array (t := i8) h.phases_best stB.mid.pbL ⋆
+                array (t := i8) h.walk_best stB.mid.wbL ⋆ array64 h.score stB.mid.scL ⋆
+                array (t := i32) h.q_stamp stB.mid.qsL ⋆
+                array (t := i32) h.q_prev stB.mid.qpL ⋆
+                array (t := i32) h.q_next stB.mid.qnL ⋆
+                array (t := i32) h.pos stB.mid.posL ⋆
+                array (t := i32) h.work_stk1 vs.work_stk1 ⋆
+                array (t := i32) h.work_stk2 vs.work_stk2 ⋆ R_l2) mB)
+            · fsteps_nogrp
+              ftactic =>
+                rename_i _ stB mB hmB
+                have hnv1 : (st2.nv + 1#64).toNat = st2.nv.toNat + 1 := bv64_add1_toNat (by omega)
+                refine hstep2 ⟨stB.tgt_asg, stB.bst_asg, stB.n_unass, st2.nv + 1#64,
+                  stB.mid, by rw [hnv1]; omega, by rw [hnv1]; exact stB.hvl,
+                  by rw [hnv1]; exact stB.hrsn, by rw [hnv1]; exact stB.htail_vals,
+                  by rw [hnv1]; exact stB.htail_lvl, by rw [hnv1]; exact stB.htail_rsn,
+                  by rw [hnv1]; exact stB.htail_fl, by rw [hnv1]; exact stB.htail_ph,
+                  by rw [hnv1]; exact stB.htail_pt, by rw [hnv1]; exact stB.htail_pb,
+                  by rw [hnv1]; exact stB.htail_wb, by rw [hnv1]; exact stB.htail_sc,
+                  by rw [hnv1]; exact stB.htail_qs⟩
+                  mB (by dsimp only; rw [hnv1]; omega) hmB
+            · ftactic => rename_i J_b hJ_b
+              fstep
+              fstep
+              · ftactic =>
+                  have hnv_eq_mf : st2.nv = stMF.mf_nv := hc
+                  rcases stMF.hmf with hff | ⟨_hlt_mf, ov0, hov0_wk, _hov0_old, hov0_lv,
+                      hov0_v, hov0_ne⟩
+                  · have h18 : (0xFFFFFFFFFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 64 - 1 :=
+                      by decide
+                    rw [hnv_eq_mf, hff] at hnv_lt; omega
+                  sym =>
+                    fsteps
+                    ftactic =>
+                      rename_i m_v0 v0L hv0L hlen_v0 _ m_v1 v1L hv1L hlen_v1 _
+                        m_lv lvL hlvL hlen_lv _ m_rs rsL hrsL hlen_rs _
+                        m_ph phL hphL hlen_ph _ m_pt ptL hptL hlen_pt _
+                        m_pb pbL hpbL hlen_pb _ m_wb wbL hwbL hlen_wb _
+                        m_sc scL hscL hlen_sc _ m_qs qsL hqsL hlen_qs _
+                        m_qp qpL hqpL hlen_qp _ m_qn qnL hqnL hlen_qn _
+                        m_ps psL hpsL hlen_ps hm_ps
+                      have hov_is_ov0 :
+                          vs.work_stk2[(st2.nv * 4#64).toNat / 4]'hnv_idx = ov0 := by
+                        have htmp := hov0_wk
+                        rw [← hnv_eq_mf, List.getElem?_eq_getElem hnv_wk,
+                          Option.some.injEq] at htmp
+                        exact hov_eq.trans htmp
+                      have hfl1_eq : fl1 = st2.mid.flagsL.set st2.nv.toNat
+                          (st2.mid.flagsL[ov0.toNat]?.getD 0#32) := by
+                        have hhov : (vs.work_stk2[(st2.nv * 4#64).toNat /
+                          4]'hnv_idx).toNat <
+                            st2.mid.flagsL.length := by
+                          rw [← bv32_setWidth64_toNat, ← hov4_div]; exact hov_fl
+                        have hval : st2.mid.flagsL[(vs.work_stk2[(st2.nv * 4#64).toNat /
+                            4]'hnv_idx).toNat]'hhov =
+                            st2.mid.flagsL[ov0.toNat]?.getD 0#32 := by
+                          have h2 : (vs.work_stk2[(st2.nv * 4#64).toNat /
+                              4]'hnv_idx).toNat = ov0.toNat :=
+                            congrArg BitVec.toNat hov_is_ov0
+                          have h3 : some (st2.mid.flagsL[(vs.work_stk2[(st2.nv *
+                              4#64).toNat / 4]'hnv_idx).toNat]'hhov) =
+                              st2.mid.flagsL[ov0.toNat]? := by
+                            rw [← List.getElem?_eq_getElem hhov]
+                            exact congrArg (fun k => st2.mid.flagsL[k]?) h2
+                          rw [← h3, Option.getD_some]
+                        rw [hfl1, hval]; exact congrArg
+                          (fun i => st2.mid.flagsL.set i
+                            (st2.mid.flagsL[ov0.toNat]?.getD 0#32))
+                          hnv4_div
+                      refine hJ_b (vars_loop2_mf_body st2
+                        (by rw [hnv_eq_mf]; exact hov0_wk) hov0_lv hov0_v hov0_ne
+                        (by rw [hv0L, Nat.div_one, vars_shl1_nat (by omega)])
+                        (by rw [hv1L, Nat.div_one, vars_shl1_or1_nat (by omega),
+                              vars_neg_sext_trunc])
+                        hfl1_eq (by rw [hlvL, hnv4_div]) (by rw [hrsL, hnv4_div])
+                        (by rw [hphL, Nat.div_one]) (by rw [hptL, Nat.div_one])
+                        (by rw [hpbL, Nat.div_one]) (by rw [hwbL, Nat.div_one])
+                        (by rw [hscL, hnv8_div]) (by rw [hqsL, hnv4_div])
+                        hlen_v0 hlen_v1 hlen_fl1 hlen_lv hlen_rs hlen_ph hlen_pt
+                        hlen_pb hlen_wb hlen_sc hlen_qs hlen_qp hlen_qn hlen_ps
+                        (by rw [st2.mid.hvals, hL.values]; omega)
+                        (by rw [hlen_v0, st2.mid.hvals, hL.values]; omega)
+                        (by rw [st2.mid.hlevel]; have := hL.level; omega)
+                        (by rw [st2.mid.hreason]; have := hL.reason; omega)) m_ps
+                        (by simpa only [vars_loop2_mf_body, Std.ExtHashMap.sep_assoc]
+                          using hm_ps)
+              · ftactic =>
+                  have hnv_ne_mf : st2.nv ≠ stMF.mf_nv := hc
+                  have hnv_le_ov : st2.nv.toNat ≤
+                      (vs.work_stk2[(st2.nv * 4#64).toNat / 4]'hnv_idx).toNat := by
+                    have htmp := (hstk_lt st2.nv.toNat hnv_lt).1
+                    rw [List.getElem?_eq_getElem hnv_wk, Option.getD_some] at htmp
+                    rw [hov_eq]; exact htmp
+                  have hov_lt_ov :
+                      (vs.work_stk2[(st2.nv * 4#64).toNat / 4]'hnv_idx).toNat <
+                        old_cv.toNat := by
+                    have := hov_lt_old; rwa [bv32_setWidth64_toNat] at this
+                  let ov := vs.work_stk2[(st2.nv * 4#64).toNat / 4]'hnv_idx
+                  have hfl1_eq : fl1 = st2.mid.flagsL.set st2.nv.toNat
+                      (st2.mid.flagsL[ov.toNat]?.getD 0#32) := by
+                    have hov_fl' : ov.toNat < st2.mid.flagsL.length := by
+                      rw [st2.mid.hflags]; have := hov_lt_ov; have := hL.flags
+                      dsimp only [ov] at *; omega
+                    have hval : st2.mid.flagsL[ov.toNat]'hov_fl' =
+                        st2.mid.flagsL[ov.toNat]?.getD 0#32 := by
+                      rw [List.getElem?_eq_getElem hov_fl', Option.getD_some]
+                    rw [hfl1]; exact congrArg
+                      (fun k => st2.mid.flagsL.set k (st2.mid.flagsL[ov.toNat]'hov_fl'))
+                      hnv4_div |>.trans
+                      (congrArg (st2.mid.flagsL.set st2.nv.toNat) hval)
+                  obtain ⟨R_reg, hpack_g, hunpack_g⟩ := vars_reg_pack (h := h) (hp := hp)
+                    (vs := vs) (vL := st2.mid.valsL) (flL := fl1)
+                    (lvL := st2.mid.levelL) (rsnL := st2.mid.reasonL)
+                    (phL := st2.mid.phL) (ptL := st2.mid.ptL) (pbL := st2.mid.pbL)
+                    (wbL := st2.mid.wbL) (scL := st2.mid.scL) (qsL := st2.mid.qsL)
+                    (qpL := st2.mid.qpL) (qnL := st2.mid.qnL) (psL := st2.mid.posL)
+                    (R_l2 := R_l2)
+                  exact vars_loop2_reg_wp Γ Q X h vs st2 fl1 ov R_reg m_fl J_b
+                    hmax_bd' hold_le hL hnv_lt hncv_le
+                    (by dsimp only [ov]; rw [hov_eq]
+                        exact List.getElem?_eq_getElem hnv_wk)
+                    hnv_le_ov hov_lt_ov hfl1_eq hlen_fl1
+                    (hpack_g m_fl
+                      (by simpa only [Std.ExtHashMap.sep_assoc] using hm_fl))
+                    fun stB hqpB hqnB m' hm' => hJ_b stB m' (by
+                        rw [hqpB, hqnB]; simpa only [Std.ExtHashMap.sep_assoc] using
+                          hunpack_g stB.mid.valsL stB.mid.flagsL stB.mid.levelL
+                            stB.mid.reasonL stB.mid.phL stB.mid.ptL stB.mid.pbL
+                            stB.mid.wbL stB.mid.scL stB.mid.qsL stB.mid.posL m' hm')
+          · ftactic =>
+              have hncv_eq : st2.nv.toNat = ncv.toNat := by have := hc; have := st2.hnv; omega
+              let R_l3 : Mem 64 → Prop :=
+                Eq (h.toBytes.At hp) ⋆ array (t := i32) h.work_stk1 vs.work_stk1 ⋆
+                array (t := i32) h.work_stk2 vs.work_stk2 ⋆ R_l2
+              refine vars_loop3_wp Γ Q X h vs st2.mid ncv old_cv R_l3 m2 _
+                hmax_bd' hold_le hncv_le hL
+                (by have h := st2.hvl; rwa [hncv_eq] at h)
+                (by have h := st2.hrsn; rwa [hncv_eq] at h)
+                (by dsimp only [R_l3]; framecalc)
+                fun st3 m3 _ hm3 => ?_
+              have hft0 : 0 < vs.frame_trail.length := hL.frame_trail
+              have hfd0 : 0 < vs.frame_dec.length := by have := hL.frame_dec; omega
+              let R_mid : Mem 64 → Prop :=
+                array (t := i8) h.values st3.mid.valsL ⋆ array (t := i32) h.level st3.mid.levelL ⋆
+                array (t := i32) h.reason st3.mid.reasonL ⋆ array (t := i8) h.phases st3.mid.phL ⋆
+                array (t := i8) h.phases_target st3.mid.ptL ⋆
+                array (t := i8) h.phases_best st3.mid.pbL ⋆
+                array (t := i8) h.walk_best st3.mid.wbL ⋆ array64 h.score st3.mid.scL ⋆
+                array (t := i32) h.q_stamp st3.mid.qsL ⋆ array (t := i32) h.q_prev st3.mid.qpL ⋆
+                array (t := i32) h.q_next st3.mid.qnL ⋆ array (t := i32) h.pos st3.mid.posL ⋆
+                array (t := i32) h.work_stk2 vs.work_stk2 ⋆ R
+              let R_cl : Mem 64 → Prop := array (t := i32) h.glue_used vs.glue_used ⋆
+                array (t := i32) h.flags st3.mid.flagsL ⋆ swpSchedRegion h ⋆ R_mid
+              have hm3' : (Eq (h.toBytes.At hp) ⋆ array (t := i32) h.frame_trail vs.frame_trail ⋆
+                  array (t := i32) h.frame_dec vs.frame_dec ⋆ array (t := i32) h.trail vs.trail ⋆
+                  array (t := i32) h.trail_pos vs.trail_pos ⋆
+                  array (t := i32) h.work_stk1 vs.work_stk1 ⋆ R_cl) m3 := by
+                dsimp only [R_l3, R_l2] at hm3; dsimp only [R_cl, R_mid]; framecalc
+              sym =>
+                fsteps_nogrp
+                ftactic => rename_i _ ft1 hft1 hlen_ft _ _ fd1 hfd1 hlen_fd hm_fd
+                fjoin0 (fun (x : VarsCurLvlOut h ncv vs) m' =>
+                  (Eq ({ h with trail_end := x.trl_end', propagated := x.prop' }.toBytes.At hp) ⋆
+                    array (t := i32) h.trail x.trlL ⋆ array (t := i32) h.trail_pos x.tposL ⋆
+                    array (t := i32) h.frame_trail ft1 ⋆ array (t := i32) h.frame_dec x.fdecL ⋆
+                    array (t := i32) h.work_stk1 vs.work_stk1 ⋆ R_cl) m')
+                · ftactic =>
+                    rename_i _ x m' hm'
+                    let R_post : Mem 64 → Prop :=
+                      array (t := i32) h.trail x.trlL ⋆ array (t := i32) h.trail_pos x.tposL ⋆
+                      array (t := i32) h.frame_trail ft1 ⋆ array (t := i32) h.frame_dec x.fdecL ⋆
+                      R_mid
+                    have hmax_bd32 : h.max_vars.toNat < 2 ^ 31 := by
+                      have := hmax_bd; unfold Ref.dimacsBound at this; omega
+                    refine vars_post_cl_wp Γ Q X hp qsi' old_cv ncv st2.tgt_asg st2.bst_asg
+                      st2.n_unass h { h with trail_end := x.trl_end', propagated := x.prop' }
+                      vs.work_stk1 st3.mid.flagsL vs.glue_used R_post m'
+                      hmax_bd32 hmax_bd' hold_le hncv_le hL.work_stk1
+                      (by rw [st3.mid.hflags]; exact hL.flags) hL.glue_used
+                      (by rw [x.htrl_end_eq, x.hprop_eq])
+                      (by dsimp only [R_cl] at hm'; dsimp only [R_post]; framecalc)
+                      fun guL' m_fin hlen_gu hgu23 hm_fin => ?_
+                    let vs' := st3.mid.apply vs x.trlL x.tposL ft1 x.fdecL guL'
+                    have hlens' : ArrLensOk h compactVarsArrs vs' :=
+                      vars_apply_lensOk (mid := st3.mid) hlens x.htrl x.htpos hlen_ft x.hfdec
+                        hlen_gu
+                    have hlens_upd : ArrLensOk
+                        (compactVarsUpdHdr h ncv st2.tgt_asg st2.bst_asg st2.n_unass qsi')
+                        compactVarsArrs vs' := fun a ha => (hlens' a ha).trans
+                        ((compactVarsUpdHdr_compat (by omega)).expectedArrLen_eq a).symm
+                    have hm_upd : (Eq ((compactVarsUpdHdr h ncv st2.tgt_asg st2.bst_asg
+                        st2.n_unass qsi').toBytes.At hp) ⋆ ArrSet (compactVarsUpdHdr h ncv
+                        st2.tgt_asg st2.bst_asg st2.n_unass qsi') compactVarsArrs vs' ⋆
+                        swpSchedRegion (compactVarsUpdHdr h ncv st2.tgt_asg st2.bst_asg
+                          st2.n_unass qsi') ⋆ R) m_fin := by
+                      rw [(compactVarsUpdHdr_compat (by omega)).swpSchedRegion_eq,
+                        vars_arrSet_compactVarsUpdHdr, vars_apply_arrSet]
+                      dsimp only [R_post, R_mid] at hm_fin; framecalc
+                    have hft_res : vs'.frame_trail = vs.frame_trail.set 0 0#32 := by
+                      dsimp only [vs', VarsMidSt.apply]; exact hft1
+                    have hfd0_res : h.cur_level = 0#64 →
+                        vs'.frame_dec = vs.frame_dec.set 0 0xFFFFFFFF#32 := x.hfdec0
+                    have hfd_ok_res : FrameDecOk (compactVarsUpdHdr h ncv st2.tgt_asg
+                        st2.bst_asg st2.n_unass qsi') vs'.frame_dec := by
+                      dsimp only [FrameDecOk, compactVarsUpdHdr]; split <;> exact x.hfdec_ok
+                    have hgu_res : (vs'.glue_used[23]?.getD 0#32).toNat ≤
+                        (compactVarsUpdHdr h ncv st2.tgt_asg st2.bst_asg st2.n_unass
+                          qsi').max_vars.toNat + 1 := by
+                      rw [(compactVarsUpdHdr_compat (by omega)).max_vars_eq]; exact hgu23
+                    exact hQ st2.tgt_asg st2.bst_asg st2.n_unass qsi' vs' m_fin hlens_upd
+                      hft_res hfd0_res hfd_ok_res st3.hvl st3.hrsn x.htrl_ok rfl rfl hgu_res
+                      hm_upd
+                · ftactic => rename_i J_cl hJ_cl
                   fsteps_nogrp
-                  ftactic =>
-                    rename_i m_fl fl1 hfl1 hlen_fl1 hm_fl; refine wp_join_state
-                      (fun stB : VarsLoop2BodySt vs st2.nv.toNat old_cv.toNat =>
-                        (stB.tgt_asg, stB.bst_asg, stB.n_unass, ()))
-                      (fun stB mB => (Eq (h.At hp) ⋆ array (t := i8) h.values stB.mid.valsL ⋆
-                        array (t := i32) h.flags stB.mid.flagsL ⋆
-                        array (t := i32) h.level stB.mid.levelL ⋆
-                        array (t := i32) h.reason stB.mid.reasonL ⋆
-                        array (t := i8) h.phases stB.mid.phL ⋆
-                        array (t := i8) h.phases_target stB.mid.ptL ⋆
-                        array (t := i8) h.phases_best stB.mid.pbL ⋆
-                        array (t := i8) h.walk_best stB.mid.wbL ⋆ array64 h.score stB.mid.scL ⋆
-                        array (t := i32) h.q_stamp stB.mid.qsL ⋆
-                        array (t := i32) h.q_prev stB.mid.qpL ⋆
-                        array (t := i32) h.q_next stB.mid.qnL ⋆
-                        array (t := i32) h.pos stB.mid.posL ⋆
-                        array (t := i32) h.work_stk1 vs.work_stk1 ⋆
-                        array (t := i32) h.work_stk2 vs.work_stk2 ⋆ R_l2) mB) ?_ ?_
-                    · rintro _ stB mB hmB
-                      rw [Blocks.get_here]; dsimp only
-                      have hnv1 : (st2.nv + 1#64).toNat = st2.nv.toNat + 1 :=
-                        bv64_add1_toNat (by omega)
-                      sym =>
-                        fstep
-                        ftactic =>
-                          refine hstep2 ⟨stB.tgt_asg, stB.bst_asg, stB.n_unass, st2.nv + 1#64,
-                            stB.mid, by rw [hnv1]; omega, by rw [hnv1]; exact stB.hvl,
-                            by rw [hnv1]; exact stB.hrsn, by rw [hnv1]; exact stB.htail_vals,
-                            by rw [hnv1]; exact stB.htail_lvl, by rw [hnv1]; exact stB.htail_rsn,
-                            by rw [hnv1]; exact stB.htail_fl, by rw [hnv1]; exact stB.htail_ph,
-                            by rw [hnv1]; exact stB.htail_pt, by rw [hnv1]; exact stB.htail_pb,
-                            by rw [hnv1]; exact stB.htail_wb, by rw [hnv1]; exact stB.htail_sc,
-                            by rw [hnv1]; exact stB.htail_qs⟩
-                            mB (by dsimp only; rw [hnv1]; omega) hmB
-                    · intro J_b hJ_b
-                      sym =>
-                        fstep
-                        fstep
-                        · ftactic =>
-                            have hnv_eq_mf : st2.nv = stMF.mf_nv := hc
-                            rcases stMF.hmf with hff | ⟨_hlt_mf, ov0, hov0_wk, _hov0_old, hov0_lv,
-                                hov0_v, hov0_ne⟩
-                            · have h18 : (0xFFFFFFFFFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 64 - 1 :=
-                                by decide
-                              rw [hnv_eq_mf, hff] at hnv_lt; omega
-                            sym =>
-                              fsteps
-                              ftactic =>
-                                rename_i m_v0 v0L hv0L hlen_v0 _ m_v1 v1L hv1L hlen_v1 _
-                                  m_lv lvL hlvL hlen_lv _ m_rs rsL hrsL hlen_rs _
-                                  m_ph phL hphL hlen_ph _ m_pt ptL hptL hlen_pt _
-                                  m_pb pbL hpbL hlen_pb _ m_wb wbL hwbL hlen_wb _
-                                  m_sc scL hscL hlen_sc _ m_qs qsL hqsL hlen_qs _
-                                  m_qp qpL hqpL hlen_qp _ m_qn qnL hqnL hlen_qn _
-                                  m_ps psL hpsL hlen_ps hm_ps
-                                have hov_is_ov0 :
-                                    vs.work_stk2[(st2.nv * 4#64).toNat / 4]'hnv_idx = ov0 := by
-                                  have htmp := hov0_wk
-                                  rw [← hnv_eq_mf, List.getElem?_eq_getElem hnv_wk,
-                                    Option.some.injEq] at htmp
-                                  exact hov_eq.trans htmp
-                                have hfl1_eq : fl1 = st2.mid.flagsL.set st2.nv.toNat
-                                    (st2.mid.flagsL[ov0.toNat]?.getD 0#32) := by
-                                  have hhov : (vs.work_stk2[(st2.nv * 4#64).toNat /
-                                    4]'hnv_idx).toNat <
-                                      st2.mid.flagsL.length := by
-                                    rw [← bv32_setWidth64_toNat, ← hov4_div]; exact hov_fl
-                                  have hval : st2.mid.flagsL[(vs.work_stk2[(st2.nv * 4#64).toNat /
-                                      4]'hnv_idx).toNat]'hhov =
-                                      st2.mid.flagsL[ov0.toNat]?.getD 0#32 := by
-                                    have h2 : (vs.work_stk2[(st2.nv * 4#64).toNat /
-                                        4]'hnv_idx).toNat = ov0.toNat :=
-                                      congrArg BitVec.toNat hov_is_ov0
-                                    have h3 : some (st2.mid.flagsL[(vs.work_stk2[(st2.nv *
-                                        4#64).toNat / 4]'hnv_idx).toNat]'hhov) =
-                                        st2.mid.flagsL[ov0.toNat]? := by
-                                      rw [← List.getElem?_eq_getElem hhov]
-                                      exact congrArg (fun k => st2.mid.flagsL[k]?) h2
-                                    rw [← h3, Option.getD_some]
-                                  rw [hfl1, hval]; exact congrArg
-                                    (fun i => st2.mid.flagsL.set i
-                                      (st2.mid.flagsL[ov0.toNat]?.getD 0#32))
-                                    hnv4_div
-                                refine hJ_b (vars_loop2_mf_body st2
-                                  (by rw [hnv_eq_mf]; exact hov0_wk) hov0_lv hov0_v hov0_ne
-                                  (by rw [hv0L, Nat.div_one, vars_shl1_nat (by omega)])
-                                  (by rw [hv1L, Nat.div_one, vars_shl1_or1_nat (by omega),
-                                        vars_neg_sext_trunc])
-                                  hfl1_eq (by rw [hlvL, hnv4_div]) (by rw [hrsL, hnv4_div])
-                                  (by rw [hphL, Nat.div_one]) (by rw [hptL, Nat.div_one])
-                                  (by rw [hpbL, Nat.div_one]) (by rw [hwbL, Nat.div_one])
-                                  (by rw [hscL, hnv8_div]) (by rw [hqsL, hnv4_div])
-                                  hlen_v0 hlen_v1 hlen_fl1 hlen_lv hlen_rs hlen_ph hlen_pt
-                                  hlen_pb hlen_wb hlen_sc hlen_qs hlen_qp hlen_qn hlen_ps
-                                  (by rw [st2.mid.hvals, hL.values]; omega)
-                                  (by rw [hlen_v0, st2.mid.hvals, hL.values]; omega)
-                                  (by rw [st2.mid.hlevel]; have := hL.level; omega)
-                                  (by rw [st2.mid.hreason]; have := hL.reason; omega)) m_ps
-                                  (by simpa only [vars_loop2_mf_body, Std.ExtHashMap.sep_assoc]
-                                    using hm_ps)
-                        · ftactic =>
-                            have hnv_ne_mf : st2.nv ≠ stMF.mf_nv := hc
-                            have hnv_le_ov : st2.nv.toNat ≤
-                                (vs.work_stk2[(st2.nv * 4#64).toNat / 4]'hnv_idx).toNat := by
-                              have htmp := (hstk_lt st2.nv.toNat hnv_lt).1
-                              rw [List.getElem?_eq_getElem hnv_wk, Option.getD_some] at htmp
-                              rw [hov_eq]; exact htmp
-                            have hov_lt_ov :
-                                (vs.work_stk2[(st2.nv * 4#64).toNat / 4]'hnv_idx).toNat <
-                                  old_cv.toNat := by
-                              have := hov_lt_old; rwa [bv32_setWidth64_toNat] at this
-                            let ov := vs.work_stk2[(st2.nv * 4#64).toNat / 4]'hnv_idx
-                            have hfl1_eq : fl1 = st2.mid.flagsL.set st2.nv.toNat
-                                (st2.mid.flagsL[ov.toNat]?.getD 0#32) := by
-                              have hov_fl' : ov.toNat < st2.mid.flagsL.length := by
-                                rw [st2.mid.hflags]; have := hov_lt_ov; have := hL.flags
-                                dsimp only [ov] at *; omega
-                              have hval : st2.mid.flagsL[ov.toNat]'hov_fl' =
-                                  st2.mid.flagsL[ov.toNat]?.getD 0#32 := by
-                                rw [List.getElem?_eq_getElem hov_fl', Option.getD_some]
-                              rw [hfl1]; exact congrArg
-                                (fun k => st2.mid.flagsL.set k (st2.mid.flagsL[ov.toNat]'hov_fl'))
-                                hnv4_div |>.trans
-                                (congrArg (st2.mid.flagsL.set st2.nv.toNat) hval)
-                            obtain ⟨R_reg, hpack_g, hunpack_g⟩ := vars_reg_pack (h := h) (hp := hp)
-                              (vs := vs) (vL := st2.mid.valsL) (flL := fl1)
-                              (lvL := st2.mid.levelL) (rsnL := st2.mid.reasonL)
-                              (phL := st2.mid.phL) (ptL := st2.mid.ptL) (pbL := st2.mid.pbL)
-                              (wbL := st2.mid.wbL) (scL := st2.mid.scL) (qsL := st2.mid.qsL)
-                              (qpL := st2.mid.qpL) (qnL := st2.mid.qnL) (psL := st2.mid.posL)
-                              (R_l2 := R_l2)
-                            exact vars_loop2_reg_wp Γ Q X h vs st2 fl1 ov R_reg m_fl J_b
-                              hmax_bd' hold_le hL hnv_lt hncv_le
-                              (by dsimp only [ov]; rw [hov_eq]
-                                  exact List.getElem?_eq_getElem hnv_wk)
-                              hnv_le_ov hov_lt_ov hfl1_eq hlen_fl1
-                              (hpack_g m_fl
-                                (by simpa only [Std.ExtHashMap.sep_assoc] using hm_fl))
-                              fun stB hqpB hqnB m' hm' => hJ_b stB m' (by
-                                  rw [hqpB, hqnB]; simpa only [Std.ExtHashMap.sep_assoc] using
-                                    hunpack_g stB.mid.valsL stB.mid.flagsL stB.mid.levelL
-                                      stB.mid.reasonL stB.mid.phL stB.mid.ptL stB.mid.pbL
-                                      stB.mid.wbL stB.mid.scL stB.mid.qsL stB.mid.posL m' hm')
-            · ftactic =>
-                have hncv_eq : st2.nv.toNat = ncv.toNat := by have := hc; have := st2.hnv; omega
-                let R_l3 : Mem 64 → Prop :=
-                  Eq (h.toBytes.At hp) ⋆ array (t := i32) h.work_stk1 vs.work_stk1 ⋆
-                  array (t := i32) h.work_stk2 vs.work_stk2 ⋆ R_l2
-                refine vars_loop3_wp Γ Q X h vs st2.mid ncv old_cv R_l3 m2 _
-                  hmax_bd' hold_le hncv_le hL
-                  (by have h := st2.hvl; rwa [hncv_eq] at h)
-                  (by have h := st2.hrsn; rwa [hncv_eq] at h)
-                  (by dsimp only [R_l3]; framecalc)
-                  fun st3 m3 _ hm3 => ?_
-                have hft0 : 0 < vs.frame_trail.length := hL.frame_trail
-                have hfd0 : 0 < vs.frame_dec.length := by have := hL.frame_dec; omega
-                let R_mid : Mem 64 → Prop :=
-                  array (t := i8) h.values st3.mid.valsL ⋆ array (t := i32) h.level st3.mid.levelL ⋆
-                  array (t := i32) h.reason st3.mid.reasonL ⋆ array (t := i8) h.phases st3.mid.phL ⋆
-                  array (t := i8) h.phases_target st3.mid.ptL ⋆
-                  array (t := i8) h.phases_best st3.mid.pbL ⋆
-                  array (t := i8) h.walk_best st3.mid.wbL ⋆ array64 h.score st3.mid.scL ⋆
-                  array (t := i32) h.q_stamp st3.mid.qsL ⋆ array (t := i32) h.q_prev st3.mid.qpL ⋆
-                  array (t := i32) h.q_next st3.mid.qnL ⋆ array (t := i32) h.pos st3.mid.posL ⋆
-                  array (t := i32) h.work_stk2 vs.work_stk2 ⋆ R
-                let R_cl : Mem 64 → Prop := array (t := i32) h.glue_used vs.glue_used ⋆
-                  array (t := i32) h.flags st3.mid.flagsL ⋆ swpSchedRegion h ⋆ R_mid
-                have hm3' : (Eq (h.toBytes.At hp) ⋆ array (t := i32) h.frame_trail vs.frame_trail ⋆
-                    array (t := i32) h.frame_dec vs.frame_dec ⋆ array (t := i32) h.trail vs.trail ⋆
-                    array (t := i32) h.trail_pos vs.trail_pos ⋆
-                    array (t := i32) h.work_stk1 vs.work_stk1 ⋆ R_cl) m3 := by
-                  dsimp only [R_l3, R_l2] at hm3; dsimp only [R_cl, R_mid]; framecalc
-                sym =>
-                  fsteps_nogrp
-                  ftactic =>
-                    rename_i _ ft1 hft1 hlen_ft _ _ fd1 hfd1 hlen_fd hm_fd
-                    refine wp_join_state (fun _ : VarsCurLvlOut h ncv vs => ()) (fun x m' =>
-                        (Eq ({ h with
-                            trail_end := x.trl_end'
-                            propagated := x.prop' }.toBytes.At hp) ⋆
-                        array (t := i32) h.trail x.trlL ⋆ array (t := i32) h.trail_pos x.tposL ⋆
-                        array (t := i32) h.frame_trail ft1 ⋆ array (t := i32) h.frame_dec x.fdecL ⋆
-                        array (t := i32) h.work_stk1 vs.work_stk1 ⋆ R_cl) m') ?_ ?_
-                    · rintro _ x m' hm'
-                      let R_post : Mem 64 → Prop :=
-                        array (t := i32) h.trail x.trlL ⋆ array (t := i32) h.trail_pos x.tposL ⋆
-                        array (t := i32) h.frame_trail ft1 ⋆ array (t := i32) h.frame_dec x.fdecL ⋆
-                        R_mid
+                  · ftactic =>
                       have hmax_bd32 : h.max_vars.toNat < 2 ^ 31 := by
                         have := hmax_bd; unfold Ref.dimacsBound at this; omega
-                      refine vars_post_cl_wp Γ Q X hp qsi' old_cv ncv st2.tgt_asg st2.bst_asg
-                        st2.n_unass h { h with trail_end := x.trl_end', propagated := x.prop' }
-                        vs.work_stk1 st3.mid.flagsL vs.glue_used R_post m'
-                        hmax_bd32 hmax_bd' hold_le hncv_le hL.work_stk1
-                        (by rw [st3.mid.hflags]; exact hL.flags) hL.glue_used
-                        (by rw [x.htrl_end_eq, x.hprop_eq])
-                        (by dsimp only [R_cl] at hm'; dsimp only [R_post]; framecalc)
-                        fun guL' m_fin hlen_gu hgu23 hm_fin => ?_
-                      let vs' := st3.mid.apply vs x.trlL x.tposL ft1 x.fdecL guL'
-                      have hlens' : ArrLensOk h compactVarsArrs vs' :=
-                        vars_apply_lensOk (mid := st3.mid) hlens x.htrl x.htpos hlen_ft x.hfdec
-                          hlen_gu
-                      have hlens_upd : ArrLensOk
-                          (compactVarsUpdHdr h ncv st2.tgt_asg st2.bst_asg st2.n_unass qsi')
-                          compactVarsArrs vs' := fun a ha => (hlens' a ha).trans
-                          ((compactVarsUpdHdr_compat (by omega)).expectedArrLen_eq a).symm
-                      have hm_upd : (Eq ((compactVarsUpdHdr h ncv st2.tgt_asg st2.bst_asg
-                          st2.n_unass qsi').toBytes.At hp) ⋆ ArrSet (compactVarsUpdHdr h ncv
-                          st2.tgt_asg st2.bst_asg st2.n_unass qsi') compactVarsArrs vs' ⋆
-                          swpSchedRegion (compactVarsUpdHdr h ncv st2.tgt_asg st2.bst_asg
-                            st2.n_unass qsi') ⋆ R) m_fin := by
-                        rw [(compactVarsUpdHdr_compat (by omega)).swpSchedRegion_eq,
-                          vars_arrSet_compactVarsUpdHdr, vars_apply_arrSet]
-                        dsimp only [R_post, R_mid] at hm_fin; framecalc
-                      have hft_res : vs'.frame_trail = vs.frame_trail.set 0 0#32 := by
-                        dsimp only [vs', VarsMidSt.apply]; exact hft1
-                      have hfd0_res : h.cur_level = 0#64 →
-                          vs'.frame_dec = vs.frame_dec.set 0 0xFFFFFFFF#32 := x.hfdec0
-                      have hfd_ok_res : FrameDecOk (compactVarsUpdHdr h ncv st2.tgt_asg
-                          st2.bst_asg st2.n_unass qsi') vs'.frame_dec := by
-                        dsimp only [FrameDecOk, compactVarsUpdHdr]; split <;> exact x.hfdec_ok
-                      have hgu_res : (vs'.glue_used[23]?.getD 0#32).toNat ≤
-                          (compactVarsUpdHdr h ncv st2.tgt_asg st2.bst_asg st2.n_unass
-                            qsi').max_vars.toNat + 1 := by
-                        rw [(compactVarsUpdHdr_compat (by omega)).max_vars_eq]; exact hgu23
-                      exact hQ st2.tgt_asg st2.bst_asg st2.n_unass qsi' vs' m_fin hlens_upd
-                        hft_res hfd0_res hfd_ok_res st3.hvl st3.hrsn x.htrl_ok rfl rfl hgu_res
-                        hm_upd
-                    · intro J_cl hJ_cl
-                      sym =>
-                        fsteps_nogrp
-                        · ftactic =>
-                            have hmax_bd32 : h.max_vars.toNat < 2 ^ 31 := by
-                              have := hmax_bd; unfold Ref.dimacsBound at this; omega
-                            exact vars_cur_lvl_pos_wp Γ Q X h vs hp old_cv ncv ft1 fd1 R_cl _ J_cl
-                              hmax_bd32 hold_le hncv_le htrl_le hlvl_le hc hL hfd1 hlen_fd
-                              (hpos_pre hc) (by framecalc) hJ_cl
-                        · ftactic =>
-                            rename_i m_cl hm_cl; have hcl0 : h.cur_level = 0#64 := by
-                              apply BitVec.eq_of_toNat_eq; have h_ : ¬ 0 < h.cur_level.toNat := hc
-                              exact Nat.eq_zero_of_le_zero (Nat.le_of_not_lt h_)
-                            have hfd_ok : FrameDecOk { h with cur_vars := ncv } fd1 := by
-                              dsimp only [FrameDecOk]; intro L _ h2
-                              rw [hcl0] at h2; change L ≤ 0 at h2; omega
-                            exact hJ_cl ⟨vs.trail, vs.trail_pos, fd1, 0#64, 0#64, rfl, rfl,
-                              hlen_fd, by simp [hcl0], by simp [hcl0], fun _ => hfd1, hfd_ok,
-                              fun hpos => absurd hpos (by rw [hcl0]; simp)⟩
-                              m_cl (by
-                                simp only [hcl0, FullHdr.set_trail_end,
-                                  FullHdr.set_propagated] at hm_cl
-                                framecalc)
-        }
-        { intro J_mf hJ_mf
+                      exact vars_cur_lvl_pos_wp Γ Q X h vs hp old_cv ncv ft1 fd1 R_cl _ J_cl
+                        hmax_bd32 hold_le hncv_le htrl_le hlvl_le hc hL hfd1 hlen_fd
+                        (hpos_pre hc) (by framecalc) hJ_cl
+                  · ftactic =>
+                      rename_i m_cl hm_cl
+                      have hcl0 : h.cur_level = 0#64 := by
+                        apply BitVec.eq_of_toNat_eq; have h_ : ¬ 0 < h.cur_level.toNat := hc
+                        exact Nat.eq_zero_of_le_zero (Nat.le_of_not_lt h_)
+                      have hfd_ok : FrameDecOk { h with cur_vars := ncv } fd1 := by
+                        dsimp only [FrameDecOk]; intro L _ h2
+                        rw [hcl0] at h2; change L ≤ 0 at h2; omega
+                      exact hJ_cl ⟨vs.trail, vs.trail_pos, fd1, 0#64, 0#64, rfl, rfl,
+                        hlen_fd, by simp [hcl0], by simp [hcl0], fun _ => hfd1, hfd_ok,
+                        fun hpos => absurd hpos (by rw [hcl0]; simp)⟩
+                        m_cl (by
+                          simp only [hcl0, FullHdr.set_trail_end, FullHdr.set_propagated] at hm_cl
+                          framecalc)
+      · ftactic =>
+          rename_i J_mf hJ_mf
           let R_mf : Mem 64 → Prop := Eq (h.toBytes.At hp) ⋆ array (t := i32) h.flags vs.flags ⋆
             array (t := i32) h.reason vs.reason ⋆ array (t := i32) h.trail vs.trail ⋆
             array (t := i32) h.trail_pos vs.trail_pos ⋆
@@ -2053,12 +1939,10 @@ public theorem kissat_compact_variables_wp (Γ : Env) : ∀ a m Q X, compactVars
             array (t := i32) h.pos vs.pos ⋆ array (t := i32) h.work_stk1 vs.work_stk1 ⋆
             array (t := i32) h.glue_used vs.glue_used ⋆ swpSchedRegion h ⋆ R
           exact vars_mf_loop_wp Γ Q X h vs old_cv ncv R_mf m J_mf hmax_bd'
-            hold_le hncv_le hL hstk_lt
-            (by dsimp only [R_mf]; framecalc)
+            hold_le hncv_le hL hstk_lt (by dsimp only [R_mf]; framecalc)
             fun stMF m' hm' => hJ_mf stMF m' (by dsimp only [R_mf] at hm'; framecalc)
-        }
-      case qsi =>
-        intro Jq hJq
+    · ftactic =>
+        rename_i Jq hJq
         let R_q : Mem 64 → Prop := array (t := i8) h.values vs.values ⋆
           array (t := i32) h.flags vs.flags ⋆ array (t := i32) h.level vs.level ⋆
           array (t := i32) h.reason vs.reason ⋆ array (t := i32) h.trail vs.trail ⋆
@@ -2072,6 +1956,7 @@ public theorem kissat_compact_variables_wp (Γ : Env) : ∀ a m Q X, compactVars
           array (t := i32) h.work_stk2 vs.work_stk2 ⋆ array (t := i32) h.glue_used vs.glue_used ⋆
           swpSchedRegion h ⋆ R
         exact vars_qsi_wp Γ Q X hp old_cv h vs.q_next vs.work_stk1 R_q m Jq
-          hmax_bd' hold_le hL.q_next hL.work_stk1 (by dsimp only [R_q]; framecalc) hJq
+          hmax_bd' hold_le hL.q_next hL.work_stk1 (by dsimp only [R_q]; framecalc)
+          fun qsi_new => hJq (qsi_new, ())
 
 end LeanQbe.T.Examples.Kissat.Proofs.Compact

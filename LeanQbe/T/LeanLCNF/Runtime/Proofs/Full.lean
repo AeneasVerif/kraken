@@ -10,7 +10,6 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings
-import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -33,7 +32,6 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0Step
 open scoped LeanQbe.T.FC
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Spec

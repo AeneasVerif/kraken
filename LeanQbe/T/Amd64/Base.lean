@@ -1,5 +1,6 @@
 module
 
+public import Kraken.LayoutSpec
 public import Kraken.X64.OmniSemantics
 public import Kraken.X64.WP
 public import Kraken.X64.Sep
@@ -22,6 +23,9 @@ set_option autoImplicit false
 namespace LeanQbe.T.Amd64
 
 /-! ## 1. Directive, register, and addressing abbreviations -/
+
+/-- Program-independent x64 layout specification. -/
+abbrev LayoutSpec := Kraken.LayoutSpec Instr ConstExpr
 
 /-- 64-bit x64 directive wrapper. -/
 abbrev ins (op : Operation .W64) : Directive := .instr (.regular .W64 .W64 op)
@@ -226,7 +230,7 @@ end Program
 /-! ## 5. `[t_step_simp]` and `grind` rules -/
 
 attribute [t_step_simp] Directive.interp Instr.interp Operation.interp Operand.interp
-  RegOrMem.interp RelRegOrMem.interp ConstExpr.interp ShiftCountExpr.interp
+  RegOrMem.interp RelRegOrMem.interp ConstExpr.interp! ShiftCountExpr.interp
   ShiftCountExpr.interpMasked Effects.All MachineData.set MachineData.setReg
   Reg64s.get_low32 Reg64s.set_low32
 
@@ -258,14 +262,14 @@ theorem atReg_interp [Labels] (regs : Reg64s) (r : Reg64) (p : Std.Rco Int64) :
     (@AddrExpr.interp _ ⟨.W64⟩ (atReg r) regs p).zeroExtend 64 = regs.get64 r := by
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
-  simp [AddrExpr.interp, ConstExpr.interp, BitVec.toAddressSize, BitVec.signed,
+  simp [AddrExpr.interp, ConstExpr.interp!, BitVec.toAddressSize, BitVec.signed,
     BitVec.ofInt_toInt, BitVec.take, hi]
 
 theorem atSIB_interp [Labels] (regs : Reg64s) (rb ri : Reg64) (sc : AddrScale)
     (off : Int64) (p : Std.Rco Int64) :
     (@AddrExpr.interp _ ⟨.W64⟩ (atSIB rb ri sc off) regs p).zeroExtend 64 =
       regs.get64 rb + (regs.get64 ri <<< sc.shift) + off.toBitVec := by
-  simp only [AddrExpr.interp, BitVec.toAddressSize, BitVec.take, ConstExpr.interp,
+  simp only [AddrExpr.interp, BitVec.toAddressSize, BitVec.take, ConstExpr.interp!,
     BitVec.signed, BitVec.extractLsb'_eq_self, BitVec.zeroExtend_eq_setWidth,
     BitVec.setWidth_eq, Width.bits]
   rw [BitVec.ofInt_add, BitVec.ofInt_add, BitVec.ofInt_mul]

@@ -519,7 +519,7 @@ private meta def evalInitMem (n : Nat) (bs : List UInt8) : Mem 64 :=
   (List.replicate n (0 : UInt8) ++ bs).At (0x1000#64 - BitVec.ofNat 64 n)
 
 @[instance_reducible]
-private meta def evalUniformLayout : Layout where
+private meta def evalUniformLayout : LayoutSpec where
   start := 0x1000
   instrSize _ := 4
   instrSize_pos _ := by decide

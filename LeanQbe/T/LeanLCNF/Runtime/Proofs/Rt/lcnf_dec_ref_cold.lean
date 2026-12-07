@@ -10,14 +10,11 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt.lcnf_free_obj
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.LeanLCNF.Runtime.Spec.RtState
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt.L1Helpers
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
-meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtAccessors
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
-import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -39,18 +36,21 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt
 
 open Std.ExtHashMap
 open LeanQbe.T
-open FC.Head
-open LeanQbe.T.ProofKit
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtCommon
 open scoped LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtCommon
+open scoped LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
+open scoped LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.FcRec
 open scoped LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt
 open scoped LeanQbe.T.FC
 
 /-! ## 1. Iterative Cold-Dec State, Invariants & Transition Helpers -/
+
+private structure Hide (P : Prop) : Prop where
+  val : P
 
 private structure DecState where
   st : RtC0State
@@ -177,7 +177,7 @@ private theorem dec_free_inv {rt root : BitVec 64} {objs : List LcnfObj} {st0 st
     hWlTake, ⟨_, hilen, hxA, hxRc1, hxNotWl, hNpX0, hXNotInCf, hReachX⟩, hWfI, hPersI, hWlMem,
     hRcI, hRelI, hZeroI, hExactI, hExactX, hFreeI, hWlReach⟩
   let nextObjs := dis.curObjs.eraseIdx idxX
-  have hPre' := preservesMeta_trans hPreI hMeta'; have hRem'' := hRem'.trans hRemI
+  have hPre' := Lib.preservesMeta_trans hPreI hMeta'; have hRem'' := hRem'.trans hRemI
   have hWlCap' : dis.wl.length ≤ st'.workCap := by
     simpa [RtC0State.workCap, hMeta'.2.2.2.2.2.1] using hWlCap
   have hWbTake' : st'.workBuf.take dis.wl.length = dis.wl := hWb'.symm ▸ hWlTake
@@ -285,7 +285,7 @@ private theorem dec_push_inv {rt root : BitVec 64} {objs : List LcnfObj} {st0 : 
   refine ⟨hcNotIn, hCapLt, fun wb hlen m' hwb hm' => ?_⟩
   let st' := RtC0State.withWorkBuf dis.st wb hlen
   have hIdxWork : dis.wl.length < dis.st.workBuf.length := by rw [dis.st.workLen]; exact hCapLt
-  have hPre' : st'.PreservesMeta st0 := preservesMeta_trans hPreI
+  have hPre' : st'.PreservesMeta st0 := Lib.preservesMeta_trans hPreI
     (by simp [st', RtC0State.withWorkBuf, RtC0State.PreservesMeta])
   have hTake' : st'.workBuf.take (dis.wl ++ [c]).length = dis.wl ++ [c] := by
     rw [List.length_append, List.length_singleton]
@@ -485,327 +485,440 @@ public theorem lcnf_dec_ref_cold_wp (Γ : Env)
       (Q : Post lcnf_dec_ref_cold.rs) (X : XPost),
     lcnfDecRefColdSpec xs m Q X → Func.wp Γ lcnf_dec_ref_cold.body xs m Q X := by
   rintro ⟨rt, o, ⟨⟩⟩ m Q X hspec
-  dsimp only [lcnf_dec_ref_cold, lcnf_dec_ref_cold_body, Func.wp]
+  dsimp only [lcnf_dec_ref_cold, lcnf_dec_ref_cold_body, Func.wp] at Q ⊢
   dsimp only [lcnfDecRefColdSpec] at hspec
   rcases hspec with ⟨hEven, st, objs, R, hCap, hm, ⟨obj0, ho0, had0, hrc0⟩, hWfO, hClosedO,
     hRcSound, hCont⟩
   have hNodupO := lcnfHeap_nodup_addrs (hm_heap_left hm)
   obtain ⟨idx0, hidx0, rfl⟩ := List.mem_iff_getElem.mp ho0
-  subst had0; lc_hsteps_nogrp
-  · exfalso; exact workCap_ne_zero_of_lt hidx0 hCap (by
-      have := congrArg BitVec.toNat hc
-      simpa [RtC0State.withColdDecsInc, RtC0State.withColdDecs] using this)
-  · let st1 := RtC0State.withColdDecsInc st
-    have hWork0 : 0 < st1.workBuf.length := by rw [st1.workLen]; change 0 < st.workCap; omega
-    have hmWork1 : (rtC0Inv rt st1 ⋆ (lcnfHeap objs ⋆ R)) m := hm
-    refine head_wp_store rfl (by simp [st1, RtC0State.withColdDecsInc, RtC0State.withColdDecs])
-      (rtC0Inv_store_work hWork0 objs[idx0].addr hmWork1) (fun m2 hm2 => ?_)
-    let wb2 := st1.workBuf.set 0 objs[idx0].addr
-    let st2 := RtC0State.withWorkBuf st1 wb2 (by simpa [wb2] using st1.workLen)
-    have hm2' : (rtC0Inv rt st2 ⋆ lcnfHeap objs ⋆ R) m2 := by simpa [sep_assoc] using hm2
-    refine wp_while_state1 (fun ds : DecState => BitVec.ofNat 64 ds.wl.length)
-      (fun ds : DecState => ds.curObjs.length) (DecInv rt objs[idx0].addr objs st R)
-      (fun J hJ => ?_) (fun J ds mL hInv hIH => ?_)
-    · lc_hsteps!; refine hJ ⟨st2, objs, [objs[idx0].addr]⟩ m2 ?_
-      have hPre1 : st1.PreservesMeta st := by
-        simp [st1, RtC0State.withColdDecsInc, RtC0State.withColdDecs, RtC0State.PreservesMeta]
-      have hPre2 : st2.PreservesMeta st := preservesMeta_trans hPre1
-        (by simp [st2, RtC0State.withWorkBuf, RtC0State.PreservesMeta])
-      have hTake : st2.workBuf.take 1 = [objs[idx0].addr] :=
-        workBuf_init_take1 st1.workBuf hWork0 objs[idx0].addr
-      refine ⟨Nat.le_refl _, hPre2, rfl, hm2', hClosedO, hNodupO,
-        by dsimp only [st2, st1, RtC0State.withWorkBuf, RtC0State.withColdDecsInc,
-          RtC0State.withColdDecs]; change 1 ≤ st.workCap; omega,
-        by simp, hTake, hWfO, hRcSound.1, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-      · intro a ha; simp only [List.mem_singleton] at ha; subst ha
-        exact ⟨objs[idx0], List.getElem_mem hidx0, rfl, hrc0⟩
-      · intro y hy hyPos; simpa only [List.mem_singleton] using hRcSound.2 y hy hyPos
-      · intro o' ho'; refine ⟨o', ho', rfl, SameNonRc.refl o', ?_⟩
-        by_cases hz : o'.rc = 0#32
-        · exact Or.inl ⟨hz, hz⟩
-        · exact Or.inr ⟨objWf_rc_pos (hWfO o' ho') hz, objWf_rc_pos (hWfO o' ho') hz, Int.le_refl _⟩
-      · intro ox hoxM hox0; exact ⟨ox, hoxM, rfl, hox0⟩
-      · intro ox hoxM _ o' ho' ho'A; dsimp only at ho'
-        obtain rfl := nodup_addr_eq_of_mem hNodupO ho' hoxM ho'A
-        rw [freedObjs_self]; simp [nonPersistRefs]
-      · intro f hf; rw [freedObjs_self] at hf; simp at hf
-      · intro a ha; simp only [List.mem_singleton] at ha; subst ha
-        exact NonPersistReach.refl ⟨objs[idx0], List.getElem_mem hidx0, rfl, by simp [hrc0]⟩
-    · rcases hInv with ⟨hlenLe, hPreL, hRemL, hmL, hClosedL, hNodupL, hWlCap, hWlNodup, hWlTake,
-        hWfL, hPersL, hWlMem, hRcL, hRelL, hZeroL, hExactL, hFreeL, hWlReach⟩
-      have hWlLt64 : ds.wl.length < 2 ^ 64 := Nat.lt_of_le_of_lt hWlCap ds.st.hdr.s_work_cap.isLt
-      lc_hstep
-      by_cases hWlPos : 0 < ds.wl.length
-      · refine wp_jnz_true (by erw [bv64_ugt_zero_iff ds.wl.length hWlLt64]; exact hWlPos) ?_
-        have hWlNe : ds.wl ≠ [] := List.ne_nil_of_length_pos hWlPos
-        let sp' := ds.wl.length - 1
-        let xAddr := ds.wl[sp']; let wl' := ds.wl.take sp'
-        have hWlSplit : wl' ++ [xAddr] = ds.wl := nodup_take_last hWlNe
-        have hXNotIn : xAddr ∉ wl' := mem_not_in_take_last hWlNe hWlNodup
-        have hNodupWl' : wl'.Nodup := (List.nodup_append.mp (hWlSplit ▸ hWlNodup)).1
-        have hTake' : ds.st.workBuf.take sp' = wl' := by
-          calc ds.st.workBuf.take sp' = (ds.st.workBuf.take ds.wl.length).take sp' := by
-                  rw [List.take_take, Nat.min_eq_left (by omega)]
-            _ = wl' := by rw [hWlTake]
-        have hXInWl : xAddr ∈ ds.wl := List.getElem_mem _
-        obtain ⟨oxX, hxLM, hxLA, hxLRc1⟩ := hWlMem xAddr hXInWl
-        obtain ⟨idxX, hxC, rfl⟩ := List.mem_iff_getElem.mp hxLM
-        have hxWf := hWfL _ (List.getElem_mem hxC)
-        have hxNz : ds.curObjs[idxX].rc ≠ 0#32 := by simp [hxLRc1]
-        have hNpTot0 : nonPersistRefs ds.curObjs ds.curObjs[idxX].addr = 0 := by
-          have := hRcL _ (List.getElem_mem hxC) (by simp [hxLRc1])
-          simp only [hxLA ▸ hXInWl, ↓reduceIte, hxLRc1] at this
-          have h1 : (1#32 : BitVec 32).toNat = 1 := rfl; omega
-        have hNpErase0 : nonPersistRefs (ds.curObjs.eraseIdx idxX) ds.curObjs[idxX].addr = 0 := by
-          have := nonPersistRefs_focus ds.curObjs hxC ds.curObjs[idxX].addr
-          simp only [hxNz, ↓reduceIte] at this; omega
-        have hXNotInCf := nonPersistRefs_eq_zero_imp ds.curObjs ds.curObjs[idxX].addr hNpTot0
-          ds.curObjs[idxX] (List.getElem_mem hxC) hxNz
-        have hSpWork : sp' < ds.st.workBuf.length := by
-          rw [ds.st.workLen]; change sp' < ds.st.workCap; omega
-        have hWorkAtSp : ds.st.workBuf[sp'] = ds.curObjs[idxX].addr :=
-          (workBuf_pop_eq ds.st.workBuf ds.wl hWlTake (by rw [ds.st.workLen]; exact hWlCap)
-            (by omega)).trans hxLA.symm
-        lc_hsteps_nogrp; erw [bv64_sub1_mul8 hWlPos hWlLt64]
-        rw [show (RtC0State.withColdDecs st (st.hdr.s_st_cold_decs + 1)).hdr.s_work =
-            ds.st.hdr.s_work by simp [RtC0State.withColdDecs, hPreL.2.2.2.2.1]]
-        have hloadWork : loadVal mL i64 (ds.st.hdr.s_work + BitVec.ofNat 64 (8 * sp')) =
-            some ds.curObjs[idxX].addr := by
-          simpa only [hWorkAtSp] using rtC0Inv_load_work hSpWork (by simpa [sep_assoc] using hmL)
-        refine wp_load_of (v := ds.curObjs[idxX].addr) hloadWork ?_
-        refine wp_load_of (v := ds.curObjs[idxX].header)
-          (lcnfHeap_load_header hxC (hm_heap_left hmL)) ?_
-        lc_hsteps_nogrp
-        have hOfSub1 : BitVec.ofNat 64 ds.wl.length - 1#64 = BitVec.ofNat 64 sp' :=
-          bv64_ofNat_sub1 hWlPos hWlLt64
-        let len0 := ds.curObjs.length
-        refine wp_join_state (fun _ : Unit =>
-            (BitVec.ofNat 64 ds.curObjs[idxX].childFields.length,
-              objFieldsOff ds.curObjs[idxX], ()))
-          (fun _ m' => m' = mL) (fun _ _ m' hmEq => ?_) (fun K hK => ?_)
-        · subst hmEq
-          refine wp_while_state
-            (fun dis : DecInnerState => (BitVec.ofNat 64 dis.wl.length, BitVec.ofNat 64 dis.i, ()))
-            (fun dis : DecInnerState => ds.curObjs[idxX].childFields.length - dis.i)
-            (DecInnerInv rt objs[idx0].addr objs st R idxX ds.curObjs[idxX].addr len0)
-            (fun L hL => ?_) (fun L dis mI hInvI hIL => ?_)
-          · lc_hsteps!; erw [hOfSub1]
-            have hWl'Len : wl'.length = sp' := by dsimp [wl']; rw [List.length_take]; omega
-            rw [← hWl'Len]; refine hL ⟨ds.st, ds.curObjs, wl', 0⟩ m' ?_
-            refine ⟨rfl, hlenLe, hPreL, hRemL, hmL, hClosedL, hNodupL,
-              by dsimp only; rw [hWl'Len]; omega, hNodupWl',
-              by dsimp only; rw [hWl'Len]; exact hTake',
-              ⟨hxC, by dsimp only; omega, rfl, hxLRc1, hxLA ▸ hXNotIn, hNpErase0, hXNotInCf,
-                hWlReach _ (hxLA ▸ hXInWl)⟩, hWfL, hPersL, ?_, ?_, hRelL, hZeroL,
-              ?_, ?_, hFreeL, ?_⟩
-            · intro a ha; exact hWlMem a (hWlSplit ▸ List.mem_append_left [xAddr] ha)
-            · intro hx' y hy hyPos; have hy0 := hRcL y hy hyPos
-              have hFoc := nonPersistRefs_focus ds.curObjs hxC y.addr
-              simp only [hxNz, ↓reduceIte] at hFoc; dsimp only at hyPos ⊢; rw [List.drop_zero]
-              by_cases hyX : y.addr = ds.curObjs[idxX].addr
-              · have hyW : y.addr ∈ ds.wl := (hyX.trans hxLA) ▸ hXInWl
-                have hyW' : y.addr ∉ wl' := (hyX.trans hxLA) ▸ hXNotIn
-                simp only [hyW, hyW', ↓reduceIte] at hy0 ⊢; omega
-              · have hneX : y.addr ≠ xAddr := fun h => hyX (h.trans hxLA.symm)
-                have hIte := hWlSplit ▸ mem_append_singleton_ite hXNotIn y.addr
-                simp only [hneX, ↓reduceIte, Nat.add_zero] at hIte; rw [hIte] at hy0; omega
-            · intro hx' ox hoxM hoxPos o' ho' ho'A ho'Ne
-              have hEx := hExactL ox hoxM hoxPos o' ho' ho'A
-              have hneX : ox.addr ≠ xAddr := fun heq => ho'Ne (ho'A.trans (heq.trans hxLA.symm))
-              have hIte := hWlSplit ▸ mem_append_singleton_ite hXNotIn ox.addr
-              simp only [hneX, ↓reduceIte, Nat.add_zero] at hIte
-              simpa [List.take_zero, List.count_nil, Nat.add_zero, hIte] using hEx
-            · intro ox hoxM hoxA
-              have hoxPos : 0 < ox.rc.toInt := by
-                obtain ⟨o0, ho0M, ho0A, _, hrc⟩ := hRelL ds.curObjs[idxX] (List.getElem_mem hxC)
-                have := nodup_addr_eq_of_mem hNodupO hoxM ho0M (hoxA.trans ho0A.symm)
-                rcases hrc with ⟨_, hz⟩ | ⟨hpos, _⟩
-                · exact absurd (hz.symm.trans hxLRc1) (by decide)
-                · exact this ▸ hpos
-              have hEx := hExactL ox hoxM hoxPos ds.curObjs[idxX] (List.getElem_mem hxC) hoxA.symm
-              rw [hoxA, hxLRc1] at hEx; simp only [hxLA ▸ hXInWl, ↓reduceIte] at hEx
-              have h1 : (1#32 : BitVec 32).toNat = 1 := rfl; rw [h1] at hEx; dsimp only; omega
-            · intro a ha; exact hWlReach a (hWlSplit ▸ List.mem_append_left [xAddr] ha)
-          · have hAll := hInvI
-            rcases hInvI with ⟨hlenI, hlenLeI, hPreI, hRemI, hmI, hClosedI, hNodupI,
-              hWlICap, hWlINodup, hWlITake, ⟨hxI, hiLen, hxIA, hxIRc1, hxINotWl, hNpXI, hXNotCfI,
-                hReachXI⟩, hWfI, hPersI, hWlIMem, hRcI, hRelI, hZeroI, hExactI, hExactXI, hFreeI,
-              hWlReachI⟩
-            have hwfXI := hWfI _ (List.getElem_mem hxI)
-            have hiLt64 : dis.i < 2 ^ 64 := Nat.lt_of_le_of_lt hiLen (objWf_childFields_lt hwfXI)
-            have hcfLenLt64 : dis.curObjs[idxX].childFields.length < 2 ^ 64 :=
-              objWf_childFields_lt hwfXI
-            have hxICf : dis.curObjs[idxX].childFields = ds.curObjs[idxX].childFields := by
-              obtain ⟨oxX, _, hoxaX, hsameX, _⟩ := hRelI _ (List.getElem_mem hxI)
-              obtain ⟨ox0, _, hoxa0, hsame0, _⟩ := hRelL _ (List.getElem_mem hxC)
-              have := nodup_addr_eq_of_mem hNodupO ‹_› ‹_› (hoxaX.trans hxIA |>.trans hoxa0.symm)
-              rw [SameNonRc.childFields_eq hsameX, this, SameNonRc.childFields_eq hsame0]
-            have hWlILt64 : dis.wl.length < 2 ^ 64 :=
-              Nat.lt_of_le_of_lt hWlICap dis.st.hdr.s_work_cap.isLt
-            rw [← hxICf]; lc_hstep
-            have hUltIff := bv64_ult_iff dis.i dis.curObjs[idxX].childFields.length
-              hiLt64 hcfLenLt64
-            by_cases hiLt : dis.i < dis.curObjs[idxX].childFields.length
-            · refine wp_jnz_true (hUltIff.mpr hiLt) ?_
-              let c := dis.curObjs[idxX].childFields[dis.i]
-              lc_hsteps_nogrp; erw [bv64_8_mul dis.i]
-              have hloadC : loadVal mI i64 (dis.curObjs[idxX].addr +
-                  objFieldsOff dis.curObjs[idxX] + BitVec.ofNat 64 (8 * dis.i)) = some c :=
-                lcnfHeap_load_child hxI hwfXI (hm_heap_left hmI) hiLt
-              have hxIOff : objFieldsOff dis.curObjs[idxX] = objFieldsOff ds.curObjs[idxX] := by
-                obtain ⟨oxX, _, hoxaX, hsameX, _⟩ := hRelI _ (List.getElem_mem hxI)
-                obtain ⟨ox0, _, hoxa0, hsame0, _⟩ := hRelL _ (List.getElem_mem hxC)
-                have := nodup_addr_eq_of_mem hNodupO ‹_› ‹_› (hoxaX.trans hxIA |>.trans hoxa0.symm)
-                simp [objFieldsOff, hsameX.2.2.2.1, this, hsame0.2.2.2.1]
-              rw [hxIOff, hxIA] at hloadC
-              refine wp_load_of (v := c) hloadC ?_
-              refine wp_join_state1
-                (fun disNext : DecInnerState => BitVec.ofNat 64 disNext.wl.length)
-                (fun disNext mNext => disNext.i = dis.i + 1 ∧
-                  DecInnerInv rt objs[idx0].addr objs st R idxX ds.curObjs[idxX].addr len0
-                    disNext mNext)
-                (fun Jjoin disNext mNext hJn => ?_) (fun Jjoin hJoin => ?_)
-              · rcases hJn with ⟨hiNext, hInvNext⟩; lc_hsteps!
-                erw [bv64_ofNat_add1 dis.i]; rw [← hiNext]
-                exact hIL disNext mNext (by rw [hiNext, ← hxICf]; omega) hInvNext
-              · lc_hsteps_nogrp
-                · have hcEven : c &&& 1#64 = 0#64 := hc
-                  obtain ⟨qC, hqCMem, hqCAddr⟩ := hClosedI _ (List.getElem_mem hxI) _
-                    (List.getElem_mem hiLt) hcEven
-                  obtain ⟨idxC, hidxC, rfl⟩ := List.mem_iff_getElem.mp hqCMem
-                  have hwfC := hWfI _ (List.getElem_mem hidxC)
-                  refine wp_load_of (v := dis.curObjs[idxC].header)
-                    (hqCAddr ▸ lcnfHeap_load_header hidxC (hm_heap_left hmI)) ?_
-                  lc_hsteps_nogrp
-                  refine wp_join_state1 (fun disNext : DecInnerState =>
-                      BitVec.ofNat 64 disNext.wl.length)
-                    (fun disNext mNext => disNext.i = dis.i + 1 ∧
-                      DecInnerInv rt objs[idx0].addr objs st R idxX ds.curObjs[idxX].addr len0
-                        disNext mNext)
-                    (fun Jjoin2 disNext mNext hJ2 => ?_) (fun Jjoin2 hJoin2 => ?_)
-                  · lc_hsteps!; exact hJoin disNext mNext hJ2
-                  · lc_hsteps_nogrp
-                    · have hCRc1 : dis.curObjs[idxC].rc = 1#32 := bv64_ofNat_eq_one_iff.mp (by
-                        first
-                        | (erw [← hdr_rc hwfC]; assumption)
-                        | (have h := ‹BitVec.ofNat 64
-                              (dis.curObjs[idxC].header &&& 4294967295#64).toNat = 1#64›
-                           erw [hdr_rc hwfC] at h; exact h))
-                      obtain ⟨_, hWorkLtCap, _⟩ := dec_push_inv hCap hAll hxI hiLt hidxC hqCAddr
-                        rfl hcEven hCRc1
-                      exfalso; exact work_overflow_absurd hWorkLtCap hWlILt64 rfl
-                        hPreI.2.2.2.2.2.1 (by simpa [RtC0State.withColdDecs] using hc)
-                    · have hCRc1 : dis.curObjs[idxC].rc = 1#32 := bv64_ofNat_eq_one_iff.mp (by
-                        first
-                        | (erw [← hdr_rc hwfC]; assumption)
-                        | (have h := ‹BitVec.ofNat 64
-                              (dis.curObjs[idxC].header &&& 4294967295#64).toNat = 1#64›
-                           erw [hdr_rc hwfC] at h; exact h))
-                      obtain ⟨_, hWorkLtCap, hPush⟩ := dec_push_inv hCap hAll hxI hiLt hidxC hqCAddr
-                        rfl hcEven hCRc1
-                      have hIdxWork : dis.wl.length < dis.st.workBuf.length := by
-                        rw [dis.st.workLen]; exact hWorkLtCap
-                      rw [hPreL.2.2.2.2.1.symm.trans hPreI.2.2.2.2.1]
-                      refine head_wp_store rfl (by erw [bv64_mul8_comm dis.wl.length]; rfl)
-                        (rtC0Inv_store_work hIdxWork c (by simpa [sep_assoc] using hmI))
-                        (fun mI2 hmI2 => ?_)
-                      let wbI2 := dis.st.workBuf.set dis.wl.length c
-                      let hlenI2 : wbI2.length = dis.st.hdr.s_work_cap.toNat := by
-                        simpa [wbI2] using dis.st.workLen
-                      lc_hsteps!; erw [bv64_ofNat_add1 dis.wl.length]
-                      rw [← show (dis.wl ++ [c]).length = dis.wl.length + 1 by simp]
-                      exact hJoin2 ⟨_, dis.curObjs, dis.wl ++ [c], dis.i + 1⟩ mI2
-                        ⟨rfl, hPush wbI2 hlenI2 mI2 rfl (by simpa [sep_assoc] using hmI2)⟩
-                    · have hCRc1 : dis.curObjs[idxC].rc ≠ 1#32 := fun h =>
-                        hc (by erw [hdr_rc hwfC, h]; rfl)
-                      erw [hdr_rc hwfC]
-                      refine wp_join_state0 (α := DecInnerState)
-                        (fun disNext mNext => disNext.i = dis.i + 1 ∧ disNext.wl = dis.wl ∧
-                          DecInnerInv rt objs[idx0].addr objs st R idxX ds.curObjs[idxX].addr len0
-                            disNext mNext)
-                        (fun Jjoin3 disNext mNext hJ3 => ?_) (fun Jjoin3 hJoin3 => ?_)
-                      · rcases hJ3 with ⟨hiN, hwlN, hInvN⟩; lc_hsteps!
-                        rw [← hwlN]; exact hJoin2 disNext mNext ⟨hiN, hInvN⟩
-                      · lc_hstep
-                        have hlt64 : dis.curObjs[idxC].rc.toNat < 2 ^ 64 :=
-                          Nat.lt_trans dis.curObjs[idxC].rc.isLt (by decide)
-                        by_cases hCGt1 : 1 < dis.curObjs[idxC].rc.toNat
-                        · refine wp_jnz_true (by simp [BitVec.ult, hCGt1]) ?_
-                          lc_hstep; have hlt := objWf_rc_lt hwfC
-                          refine wp_jnz_true (by simp [BitVec.ult, hlt]) ?_
-                          lc_hstep
-                          refine head_wp_store (lcnfObjHeader_sub1_wf dis.curObjs[idxC] hwfC hCGt1)
-                            rfl (hqCAddr ▸ lcnfHeap_store_rc hidxC (dis.curObjs[idxC].rc - 1#32)
-                              (hm_heap_left hmI)) (fun mI1 hmI1 => ?_)
-                          let curObjs' := dis.curObjs.set idxC
-                            (dis.curObjs[idxC].withRc (dis.curObjs[idxC].rc - 1#32))
-                          have hmI1' : (rtC0Inv rt dis.st ⋆ lcnfHeap curObjs' ⋆
-                              R) mI1 := hm_heap_unleft hmI1
-                          lc_hsteps!
-                          exact hJoin3 ⟨dis.st, curObjs', dis.wl, dis.i + 1⟩ mI1
-                            ⟨rfl, rfl, dec_sub1_inv hAll hxI hiLt hidxC hqCAddr rfl hCGt1 hmI1'⟩
-                        · refine wp_jnz_false (by simp [BitVec.ult, hCGt1]) ?_
-                          have hCRc0 : dis.curObjs[idxC].rc = 0#32 := (rc32_toNat_eq_zero_iff _).mp
-                            (by have : dis.curObjs[idxC].rc.toNat ≠ 1 :=
-                              fun h => hCRc1 ((rc32_toNat_eq_one_iff _).mp h); omega)
-                          lc_hsteps!
-                          refine hJoin3 ⟨dis.st, dis.curObjs, dis.wl, dis.i + 1⟩ mI ⟨rfl, rfl, ?_⟩
-                          refine dec_skip_inv hAll hxI hiLt rfl (fun y hy hyPos heq => ?_)
-                            (fun ox hox hoxPos heq => ?_)
-                          · rw [nodup_addr_eq_of_mem hNodupI hy (List.getElem_mem hidxC)
-                              (heq.trans hqCAddr.symm), hCRc0] at hyPos
-                            exact absurd hyPos (by decide)
-                          · obtain ⟨ox0, hox0M, hox0A, _, hrc0⟩ := hRelI _ (List.getElem_mem hidxC)
-                            obtain rfl := nodup_addr_eq_of_mem hNodupO hox hox0M
-                              (heq.trans (hqCAddr.symm.trans hox0A.symm))
-                            rcases hrc0 with ⟨hz, _⟩ | ⟨_, hp, _⟩
-                            · rw [hz] at hoxPos; exact absurd hoxPos (by decide)
-                            · rw [hCRc0] at hp; exact absurd hp (by decide)
-                · have hcEven : ¬c &&& 1#64 = 0#64 := hc
-                  refine hJoin ⟨dis.st, dis.curObjs, dis.wl, dis.i + 1⟩ mI ⟨rfl, ?_⟩
-                  exact dec_skip_inv hAll hxI hiLt rfl
-                    (fun y hy _ heq => hcEven
-                      ((show y.addr = c from heq) ▸ objWf_addr_even (hWfI y hy)))
-                    (fun ox hox _ heq => hcEven
-                      ((show ox.addr = c from heq) ▸ objWf_addr_even (hWfO ox hox)))
-            · have hiEq : dis.i = dis.curObjs[idxX].childFields.length := by omega
-              refine wp_jnz_false (by
-                cases h : (BitVec.ofNat 64 dis.i).ult
-                    (BitVec.ofNat 64 dis.curObjs[idxX].childFields.length)
-                · rfl
-                · exact absurd (hUltIff.mp h) hiLt) ?_
-              have hmFocus : (rtC0Inv rt dis.st ⋆ freeObjLayout dis.curObjs[idxX].addr
-                  dis.curObjs[idxX].totalBytes dis.curObjs[idxX].header ⋆
-                  (lcnfHeap (dis.curObjs.eraseIdx idxX) ⋆ R)) mI := by
-                have hf1 := hm_heap_left hmI
-                rw [lcnfHeap_focus dis.curObjs hxI, ← lcnfHeap_eraseIdx] at hf1
-                have hf2 : ((freeObjLayout dis.curObjs[idxX].addr dis.curObjs[idxX].totalBytes
-                      dis.curObjs[idxX].header ⋆ lcnfHeap (dis.curObjs.eraseIdx idxX)) ⋆
-                    (rtC0Inv rt dis.st ⋆ R)) mI :=
-                  sep_mono (fun _ h => sep_mono (fun _ h0 =>
-                    lcnfObjMem_to_freeObjLayout hwfXI h0) h) hf1
-                exact sep_cast hf2 (by ac_rfl)
-              rw [← hxIA]; simp only [wp]
-              refine ⟨(fun _ m' => J (BitVec.ofNat 64 dis.wl.length, ()) m'), X,
-                hFree (rt, dis.curObjs[idxX].addr, ()) mI _ X ?_,
-                (fun _ _ hp => hp), (fun _ _ _ _ hx => hx)⟩
-              simp only [lcnfFreeObjSpec, show (dis.curObjs[idxX].addr &&& 1#64 ≠ 0#64) = False by
-                simp [objWf_addr_even hwfXI], ↓reduceIte]
-              refine ⟨dis.st, dis.curObjs[idxX].header, dis.curObjs[idxX].totalBytes,
-                lcnfHeap (dis.curObjs.eraseIdx idxX) ⋆ R, hwfXI.1, hwfXI.2.1,
-                hwfXI.2.2.2.2.2.2.1, hwfXI.2.2.2.2.2.2.2.1, hwfXI.2.2.2.2.2.2.2.2.1, hmFocus,
-                fun st' m' hM' hR' hW' hm' => hIH ⟨st', dis.curObjs.eraseIdx idxX, dis.wl⟩ m'
-                  (by rw [List.length_eraseIdx_of_lt hxI, hlenI]
-                      change len0 - 1 < ds.curObjs.length; omega)
-                  (dec_free_inv hNodupO hWfO hAll hxI hiEq hM' hR' hW'
-                    (by simpa only [sep_assoc] using hm'))⟩
-        · exact tag_dispatch_wp hxC hxWf (hm_heap_left hmL) _ (hK () mL rfl)
-      · have hWl0 : ds.wl = [] := List.eq_nil_of_length_eq_zero (by omega)
-        refine wp_jnz_false (by rw [hWl0, List.length_nil]; decide) ?_; lc_hsteps!
-        exact hCont ds.st ds.curObjs mL hPreL hRemL
-          (dec_rel_of_inv ⟨objs[idx0], List.getElem_mem hidx0, rfl, hrc0⟩ hNodupO hWfO hClosedO
-            ⟨hlenLe, hPreL, hRemL, hmL, hClosedL, hNodupL, hWlCap, hWlNodup, hWlTake, hWfL, hPersL,
-              hWlMem, hRcL, hRelL, hZeroL, hExactL, hFreeL, hWlReach⟩ hWl0)
-          hmL
+  subst had0
+  have hmF := rtC0Inv_focus_hdr (R := lcnfHeap objs ⋆ R) (by rw [← sep_assoc]; exact hm)
+  clear hm
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      exfalso; exact workCap_ne_zero_of_lt hidx0 hCap (by
+        have := congrArg BitVec.toNat hc
+        simpa using this)
+    ftactic =>
+      rename_i m1p hm1p _
+      let st1 := RtC0State.withColdDecsInc st
+      have hWork0 : 0 < st1.workBuf.length := by rw [st1.workLen]; change 0 < st.workCap; omega
+      simp only [toRtHdrRec_set_s_st_cold_decs] at hm1p
+      have hmWork1 : (rtC0Inv rt st1 ⋆ (lcnfHeap objs ⋆ R)) m1p := by
+        apply rtC0Inv_withHdr_rec (st := st)
+        rw [sep_assoc]; exact hm1p
+      clear hm1p
+      refine FC.Head.head_wp_store rfl
+        (by simp [st1, RtC0State.withColdDecsInc, RtC0State.withColdDecs])
+        (rtC0Inv_store_work hWork0 objs[idx0].addr hmWork1) (fun m2 hm2 => ?_)
+      let wb2 := st1.workBuf.set 0 objs[idx0].addr
+      let st2 := RtC0State.withWorkBuf st1 wb2 (by simpa [wb2] using st1.workLen)
+      have hm2' : (rtC0Inv rt st2 ⋆ lcnfHeap objs ⋆ R) m2 := by simpa [sep_assoc] using hm2
+      clear hm2
+      refine rt_wp_while_state1 (fun ds : DecState => BitVec.ofNat 64 ds.wl.length)
+        (fun ds : DecState => ds.curObjs.length) (DecInv rt objs[idx0].addr objs st R)
+        (fun J hJ => ?_) (fun J ds mL hInv hIH => ?_)
+      · dsimp only [wp, vals, Arg.val]
+        refine hJ ⟨st2, objs, [objs[idx0].addr]⟩ m2 ?_
+        have hPre1 : st1.PreservesMeta st := by
+          simp [st1, RtC0State.withColdDecsInc, RtC0State.withColdDecs, RtC0State.PreservesMeta]
+        have hPre2 : st2.PreservesMeta st := Lib.preservesMeta_trans hPre1
+          (by simp [st2, RtC0State.withWorkBuf, RtC0State.PreservesMeta])
+        have hTake : st2.workBuf.take 1 = [objs[idx0].addr] :=
+          workBuf_init_take1 st1.workBuf hWork0 objs[idx0].addr
+        refine ⟨Nat.le_refl _, hPre2, rfl, hm2', hClosedO, hNodupO,
+          by dsimp only [st2, st1, RtC0State.withWorkBuf, RtC0State.withColdDecsInc,
+            RtC0State.withColdDecs]; change 1 ≤ st.workCap; omega,
+          by simp, hTake, hWfO, hRcSound.1, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+        · intro a ha; simp only [List.mem_singleton] at ha; subst ha
+          exact ⟨objs[idx0], List.getElem_mem hidx0, rfl, hrc0⟩
+        · intro y hy hyPos; simpa only [List.mem_singleton] using hRcSound.2 y hy hyPos
+        · intro o' ho'; refine ⟨o', ho', rfl, SameNonRc.refl o', ?_⟩
+          by_cases hz : o'.rc = 0#32
+          · exact Or.inl ⟨hz, hz⟩
+          · exact Or.inr ⟨objWf_rc_pos (hWfO o' ho') hz, objWf_rc_pos (hWfO o' ho') hz,
+              Int.le_refl _⟩
+        · intro ox hoxM hox0; exact ⟨ox, hoxM, rfl, hox0⟩
+        · intro ox hoxM _ o' ho' ho'A; dsimp only at ho'
+          obtain rfl := nodup_addr_eq_of_mem hNodupO ho' hoxM ho'A
+          rw [freedObjs_self]; simp [nonPersistRefs]
+        · intro f hf; rw [freedObjs_self] at hf; simp at hf
+        · intro a ha; simp only [List.mem_singleton] at ha; subst ha
+          exact NonPersistReach.refl ⟨objs[idx0], List.getElem_mem hidx0, rfl, by simp [hrc0]⟩
+      · rcases hInv with ⟨hlenLe, hPreL, hRemL, hmL, hClosedL, hNodupL, hWlCap, hWlNodup, hWlTake,
+          hWfL, hPersL, hWlMem, hRcL, hRelL, hZeroL, hExactL, hFreeL, hWlReach⟩
+        have hWlLt64 : ds.wl.length < 2 ^ 64 := Nat.lt_of_le_of_lt hWlCap ds.st.hdr.s_work_cap.isLt
+        have hmLH : Hide ((rtC0Inv rt ds.st ⋆ lcnfHeap ds.curObjs ⋆ R) mL) := ⟨hmL⟩
+        clear hmL
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            have hWlPos : 0 < ds.wl.length := by
+              rw [Nat.mod_eq_of_lt hWlLt64] at hc; omega
+            have hWlNe : ds.wl ≠ [] := List.ne_nil_of_length_pos hWlPos
+            let sp' := ds.wl.length - 1
+            let xAddr := ds.wl[sp']; let wl' := ds.wl.take sp'
+            have hWlSplit : wl' ++ [xAddr] = ds.wl := nodup_take_last hWlNe
+            have hXNotIn : xAddr ∉ wl' := mem_not_in_take_last hWlNe hWlNodup
+            have hNodupWl' : wl'.Nodup := (List.nodup_append.mp (hWlSplit ▸ hWlNodup)).1
+            have hTake' : ds.st.workBuf.take sp' = wl' := by
+              calc ds.st.workBuf.take sp' = (ds.st.workBuf.take ds.wl.length).take sp' := by
+                      rw [List.take_take, Nat.min_eq_left (by omega)]
+                _ = wl' := by rw [hWlTake]
+            have hXInWl : xAddr ∈ ds.wl := List.getElem_mem _
+            obtain ⟨oxX, hxLM, hxLA, hxLRc1⟩ := hWlMem xAddr hXInWl
+            obtain ⟨idxX, hxC, rfl⟩ := List.mem_iff_getElem.mp hxLM
+            have hxWf := hWfL _ (List.getElem_mem hxC)
+            have hxNz : ds.curObjs[idxX].rc ≠ 0#32 := by simp [hxLRc1]
+            have hNpTot0 : nonPersistRefs ds.curObjs ds.curObjs[idxX].addr = 0 := by
+              have := hRcL _ (List.getElem_mem hxC) (by simp [hxLRc1])
+              simp only [hxLA ▸ hXInWl, ↓reduceIte, hxLRc1] at this
+              have h1 : (1#32 : BitVec 32).toNat = 1 := rfl; omega
+            have hNpErase0 :
+                nonPersistRefs (ds.curObjs.eraseIdx idxX) ds.curObjs[idxX].addr = 0 := by
+              have := nonPersistRefs_focus ds.curObjs hxC ds.curObjs[idxX].addr
+              simp only [hxNz, ↓reduceIte] at this; omega
+            have hXNotInCf := nonPersistRefs_eq_zero_imp ds.curObjs ds.curObjs[idxX].addr hNpTot0
+              ds.curObjs[idxX] (List.getElem_mem hxC) hxNz
+            have hSpWork : sp' < ds.st.workBuf.length := by
+              rw [ds.st.workLen]; change sp' < ds.st.workCap; omega
+            have hWorkAtSp : ds.st.workBuf[sp'] = ds.curObjs[idxX].addr :=
+              (workBuf_pop_eq ds.st.workBuf ds.wl hWlTake (by rw [ds.st.workLen]; exact hWlCap)
+                (by omega)).trans hxLA.symm
+            erw [bv64_sub1_mul8 hWlPos hWlLt64]
+            rw [show st.hdr.s_work = ds.st.hdr.s_work from hPreL.2.2.2.2.1]
+            have hloadWork : loadVal mL i64 (ds.st.hdr.s_work + BitVec.ofNat 64 (8 * sp')) =
+                some ds.curObjs[idxX].addr := by
+              simpa only [hWorkAtSp] using rtC0Inv_load_work hSpWork
+                (by simpa [sep_assoc] using hmLH.val)
+            refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ ds.curObjs[idxX].addr hloadWork ?_
+            refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ ds.curObjs[idxX].header
+              (lcnfHeap_load_header hxC (hm_heap_left hmLH.val)) ?_
+            sym =>
+              fsteps_nogrp
+              ftactic =>
+                have hOfSub1 : BitVec.ofNat 64 ds.wl.length - 1#64 = BitVec.ofNat 64 sp' :=
+                  bv64_ofNat_sub1 hWlPos hWlLt64
+                let len0 := ds.curObjs.length
+                refine wp_join_state (fun _ : Unit =>
+                    (BitVec.ofNat 64 ds.curObjs[idxX].childFields.length,
+                      objFieldsOff ds.curObjs[idxX], ()))
+                  (fun _ m' => m' = mL) (fun _ _ m' hmEq => ?_) (fun K hK => ?_)
+                · subst hmEq
+                  refine rt_wp_while_state
+                    (fun dis : DecInnerState =>
+                      (BitVec.ofNat 64 dis.wl.length, BitVec.ofNat 64 dis.i, ()))
+                    (fun dis : DecInnerState => ds.curObjs[idxX].childFields.length - dis.i)
+                    (DecInnerInv rt objs[idx0].addr objs st R idxX ds.curObjs[idxX].addr len0)
+                    (fun L hL => ?_) (fun L dis mI hInvI hIL => ?_)
+                  · dsimp only [wp, vals, Arg.val]; erw [hOfSub1]
+                    have hWl'Len : wl'.length = sp' := by dsimp [wl']; rw [List.length_take]; omega
+                    rw [← hWl'Len]; refine hL ⟨ds.st, ds.curObjs, wl', 0⟩ m' ?_
+                    refine ⟨rfl, hlenLe, hPreL, hRemL, hmLH.val, hClosedL, hNodupL,
+                      by dsimp only; rw [hWl'Len]; omega, hNodupWl',
+                      by dsimp only; rw [hWl'Len]; exact hTake',
+                      ⟨hxC, by dsimp only; omega, rfl, hxLRc1, hxLA ▸ hXNotIn, hNpErase0, hXNotInCf,
+                        hWlReach _ (hxLA ▸ hXInWl)⟩, hWfL, hPersL, ?_, ?_, hRelL, hZeroL,
+                      ?_, ?_, hFreeL, ?_⟩
+                    · intro a ha; exact hWlMem a (hWlSplit ▸ List.mem_append_left [xAddr] ha)
+                    · intro hx' y hy hyPos; have hy0 := hRcL y hy hyPos
+                      have hFoc := nonPersistRefs_focus ds.curObjs hxC y.addr
+                      simp only [hxNz, ↓reduceIte] at hFoc
+                      dsimp only at hyPos ⊢; rw [List.drop_zero]
+                      by_cases hyX : y.addr = ds.curObjs[idxX].addr
+                      · have hyW : y.addr ∈ ds.wl := (hyX.trans hxLA) ▸ hXInWl
+                        have hyW' : y.addr ∉ wl' := (hyX.trans hxLA) ▸ hXNotIn
+                        simp only [hyW, hyW', ↓reduceIte] at hy0 ⊢; omega
+                      · have hneX : y.addr ≠ xAddr := fun h => hyX (h.trans hxLA.symm)
+                        have hIte := hWlSplit ▸ mem_append_singleton_ite hXNotIn y.addr
+                        simp only [hneX, ↓reduceIte, Nat.add_zero] at hIte; rw [hIte] at hy0; omega
+                    · intro hx' ox hoxM hoxPos o' ho' ho'A ho'Ne
+                      have hEx := hExactL ox hoxM hoxPos o' ho' ho'A
+                      have hneX : ox.addr ≠ xAddr :=
+                        fun heq => ho'Ne (ho'A.trans (heq.trans hxLA.symm))
+                      have hIte := hWlSplit ▸ mem_append_singleton_ite hXNotIn ox.addr
+                      simp only [hneX, ↓reduceIte, Nat.add_zero] at hIte
+                      simpa [List.take_zero, List.count_nil, Nat.add_zero, hIte] using hEx
+                    · intro ox hoxM hoxA
+                      have hoxPos : 0 < ox.rc.toInt := by
+                        obtain ⟨o0, ho0M, ho0A, _, hrc⟩ :=
+                          hRelL ds.curObjs[idxX] (List.getElem_mem hxC)
+                        have := nodup_addr_eq_of_mem hNodupO hoxM ho0M (hoxA.trans ho0A.symm)
+                        rcases hrc with ⟨_, hz⟩ | ⟨hpos, _⟩
+                        · exact absurd (hz.symm.trans hxLRc1) (by decide)
+                        · exact this ▸ hpos
+                      have hEx := hExactL ox hoxM hoxPos ds.curObjs[idxX]
+                        (List.getElem_mem hxC) hoxA.symm
+                      rw [hoxA, hxLRc1] at hEx; simp only [hxLA ▸ hXInWl, ↓reduceIte] at hEx
+                      have h1 : (1#32 : BitVec 32).toNat = 1 := rfl; rw [h1] at hEx
+                      dsimp only; omega
+                    · intro a ha; exact hWlReach a (hWlSplit ▸ List.mem_append_left [xAddr] ha)
+                  · have hAllH : Hide (DecInnerInv rt objs[idx0].addr objs st R idxX
+                        ds.curObjs[idxX].addr len0 dis mI) := ⟨hInvI⟩
+                    rcases hInvI with ⟨hlenI, hlenLeI, hPreI, hRemI, hmI, hClosedI, hNodupI,
+                      hWlICap, hWlINodup, hWlITake, ⟨hxI, hiLen, hxIA, hxIRc1, hxINotWl, hNpXI,
+                        hXNotCfI, hReachXI⟩, hWfI, hPersI, hWlIMem, hRcI, hRelI, hZeroI, hExactI,
+                      hExactXI, hFreeI, hWlReachI⟩
+                    have hwfXI := hWfI _ (List.getElem_mem hxI)
+                    have hiLt64 : dis.i < 2 ^ 64 :=
+                      Nat.lt_of_le_of_lt hiLen (objWf_childFields_lt hwfXI)
+                    have hcfLenLt64 : dis.curObjs[idxX].childFields.length < 2 ^ 64 :=
+                      objWf_childFields_lt hwfXI
+                    have hxICf : dis.curObjs[idxX].childFields = ds.curObjs[idxX].childFields := by
+                      obtain ⟨oxX, _, hoxaX, hsameX, _⟩ := hRelI _ (List.getElem_mem hxI)
+                      obtain ⟨ox0, _, hoxa0, hsame0, _⟩ := hRelL _ (List.getElem_mem hxC)
+                      have := nodup_addr_eq_of_mem hNodupO ‹_› ‹_›
+                        (hoxaX.trans hxIA |>.trans hoxa0.symm)
+                      rw [SameNonRc.childFields_eq hsameX, this, SameNonRc.childFields_eq hsame0]
+                    have hWlILt64 : dis.wl.length < 2 ^ 64 :=
+                      Nat.lt_of_le_of_lt hWlICap dis.st.hdr.s_work_cap.isLt
+                    have hmIH : Hide ((rtC0Inv rt dis.st ⋆ lcnfHeap dis.curObjs ⋆ R) mI) := ⟨hmI⟩
+                    clear hmI
+                    rw [← hxICf]
+                    sym =>
+                      fsteps_nogrp
+                      ftactic =>
+                        have hiLt : dis.i < dis.curObjs[idxX].childFields.length := by
+                          rw [Nat.mod_eq_of_lt hiLt64, Nat.mod_eq_of_lt hcfLenLt64] at hc; exact hc
+                        let c := dis.curObjs[idxX].childFields[dis.i]
+                        erw [bv64_8_mul dis.i]
+                        have hloadC : loadVal mI i64 (dis.curObjs[idxX].addr +
+                            objFieldsOff dis.curObjs[idxX] +
+                            BitVec.ofNat 64 (8 * dis.i)) = some c :=
+                          lcnfHeap_load_child hxI hwfXI (hm_heap_left hmIH.val) hiLt
+                        have hxIOff : objFieldsOff dis.curObjs[idxX] =
+                            objFieldsOff ds.curObjs[idxX] := by
+                          obtain ⟨oxX, _, hoxaX, hsameX, _⟩ := hRelI _ (List.getElem_mem hxI)
+                          obtain ⟨ox0, _, hoxa0, hsame0, _⟩ := hRelL _ (List.getElem_mem hxC)
+                          have := nodup_addr_eq_of_mem hNodupO ‹_› ‹_›
+                            (hoxaX.trans hxIA |>.trans hoxa0.symm)
+                          simp [objFieldsOff, hsameX.2.2.2.1, this, hsame0.2.2.2.1]
+                        rw [hxIOff, hxIA] at hloadC
+                        refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ c hloadC ?_
+                        refine wp_join_state1
+                          (fun disNext : DecInnerState => BitVec.ofNat 64 disNext.wl.length)
+                          (fun disNext mNext => disNext.i = dis.i + 1 ∧
+                            DecInnerInv rt objs[idx0].addr objs st R idxX ds.curObjs[idxX].addr len0
+                              disNext mNext)
+                          (fun Jjoin disNext mNext hJn => ?_) (fun Jjoin hJoin => ?_)
+                        · rcases hJn with ⟨hiNext, hInvNext⟩
+                          sym =>
+                            fsteps_nogrp
+                            ftactic =>
+                              erw [bv64_ofNat_add1 dis.i]; rw [← hiNext]
+                              exact hIL disNext mNext (by rw [hiNext, ← hxICf]; omega) hInvNext
+                        · have hJoinH : Hide (∀ (st_1 : DecInnerState) (m' : Mem 64),
+                              st_1.i = dis.i + 1 ∧
+                              DecInnerInv rt objs[idx0].addr objs st R idxX ds.curObjs[idxX].addr
+                                len0 st_1 m' →
+                              Jjoin (BitVec.ofNat 64 st_1.wl.length, ()) m') := ⟨hJoin⟩
+                          clear hJoin
+                          sym =>
+                            fsteps_nogrp
+                            ftactic =>
+                              have hcEven : c &&& 1#64 = 0#64 := hc
+                              obtain ⟨qC, hqCMem, hqCAddr⟩ := hClosedI _ (List.getElem_mem hxI) _
+                                (List.getElem_mem hiLt) hcEven
+                              obtain ⟨idxC, hidxC, rfl⟩ := List.mem_iff_getElem.mp hqCMem
+                              have hwfC := hWfI _ (List.getElem_mem hidxC)
+                              refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ dis.curObjs[idxC].header
+                                (hqCAddr ▸ lcnfHeap_load_header hidxC (hm_heap_left hmIH.val)) ?_
+                              sym =>
+                                fsteps_nogrp
+                                ftactic =>
+                                  refine wp_join_state1 (fun disNext : DecInnerState =>
+                                      BitVec.ofNat 64 disNext.wl.length)
+                                    (fun disNext mNext => disNext.i = dis.i + 1 ∧
+                                      DecInnerInv rt objs[idx0].addr objs st R idxX
+                                        ds.curObjs[idxX].addr len0 disNext mNext)
+                                    (fun Jjoin2 disNext mNext hJ2 => ?_)
+                                    (fun Jjoin2 hJoin2 => ?_)
+                                  · dsimp only [wp, vals, Arg.val]
+                                    exact hJoinH.val disNext mNext hJ2
+                                  · have hJoin2H : Hide (∀ (st_1 : DecInnerState) (m' : Mem 64),
+                                        st_1.i = dis.i + 1 ∧
+                                        DecInnerInv rt objs[idx0].addr objs st R idxX
+                                          ds.curObjs[idxX].addr len0 st_1 m' →
+                                        Jjoin2 (BitVec.ofNat 64 st_1.wl.length, ()) m') :=
+                                      ⟨hJoin2⟩
+                                    clear hJoin2
+                                    sym =>
+                                      fsteps_nogrp
+                                      ftactic =>
+                                        have hCRc1 : dis.curObjs[idxC].rc = 1#32 :=
+                                          bv64_ofNat_eq_one_iff.mp (by
+                                            have h := (by assumption :
+                                              dis.curObjs[idxC].header &&& 4294967295#64 = 1#64)
+                                            erw [hdr_rc hwfC] at h; exact h)
+                                        obtain ⟨_, hWorkLtCap, _⟩ :=
+                                          dec_push_inv hCap hAllH.val hxI hiLt hidxC hqCAddr
+                                            rfl hcEven hCRc1
+                                        exfalso
+                                        exact work_overflow_absurd hWorkLtCap hWlILt64 rfl
+                                          hPreI.2.2.2.2.2.1 (by simpa using hc)
+                                      ftactic =>
+                                        have hCRc1 : dis.curObjs[idxC].rc = 1#32 :=
+                                          bv64_ofNat_eq_one_iff.mp (by
+                                            have h := (by assumption :
+                                              dis.curObjs[idxC].header &&& 4294967295#64 = 1#64)
+                                            erw [hdr_rc hwfC] at h; exact h)
+                                        obtain ⟨_, hWorkLtCap, hPush⟩ :=
+                                          dec_push_inv hCap hAllH.val hxI hiLt hidxC hqCAddr
+                                            rfl hcEven hCRc1
+                                        have hIdxWork : dis.wl.length < dis.st.workBuf.length := by
+                                          rw [dis.st.workLen]; exact hWorkLtCap
+                                        rw [show ds.st.hdr.s_work = dis.st.hdr.s_work from
+                                          hPreL.2.2.2.2.1.symm.trans hPreI.2.2.2.2.1]
+                                        refine FC.Head.head_wp_store rfl
+                                          (by erw [bv64_mul8_comm dis.wl.length]; rfl)
+                                          (rtC0Inv_store_work hIdxWork c
+                                            (by simpa [sep_assoc] using hmIH.val))
+                                          (fun mI2 hmI2 => ?_)
+                                        let wbI2 := dis.st.workBuf.set dis.wl.length c
+                                        let hlenI2 : wbI2.length = dis.st.hdr.s_work_cap.toNat := by
+                                          simpa [wbI2] using dis.st.workLen
+                                        have hmI2H : Hide ((rtC0Inv rt
+                                            (RtC0State.withWorkBuf dis.st wbI2 hlenI2) ⋆
+                                            lcnfHeap dis.curObjs ⋆ R) mI2) :=
+                                          ⟨by simpa [sep_assoc] using hmI2⟩
+                                        clear hmI2
+                                        sym =>
+                                          fsteps_nogrp
+                                          ftactic =>
+                                            erw [bv64_ofNat_add1 dis.wl.length]
+                                            rw [← show (dis.wl ++ [c]).length =
+                                              dis.wl.length + 1 by simp]
+                                            exact hJoin2H.val ⟨_, dis.curObjs, dis.wl ++ [c],
+                                              dis.i + 1⟩ mI2 ⟨rfl,
+                                                hPush wbI2 hlenI2 mI2 rfl hmI2H.val⟩
+                                      ftactic =>
+                                        have hCRc1 : dis.curObjs[idxC].rc ≠ 1#32 := fun h =>
+                                          hc (by erw [hdr_rc hwfC, h]; rfl)
+                                        erw [hdr_rc hwfC]
+                                        refine wp_join_state0 (α := DecInnerState)
+                                          (fun disNext mNext => disNext.i = dis.i + 1 ∧
+                                            disNext.wl = dis.wl ∧
+                                            DecInnerInv rt objs[idx0].addr objs st R idxX
+                                              ds.curObjs[idxX].addr len0 disNext mNext)
+                                          (fun Jjoin3 disNext mNext hJ3 => ?_)
+                                          (fun Jjoin3 hJoin3 => ?_)
+                                        · rcases hJ3 with ⟨hiN, hwlN, hInvN⟩
+                                          dsimp only [wp, vals, Arg.val]
+                                          rw [← hwlN]
+                                          exact hJoin2H.val disNext mNext ⟨hiN, hInvN⟩
+                                        · have hJoin3H : Hide (∀ (st_1 : DecInnerState)
+                                              (m' : Mem 64), st_1.i = dis.i + 1 ∧
+                                              st_1.wl = dis.wl ∧
+                                              DecInnerInv rt objs[idx0].addr objs st R idxX
+                                                ds.curObjs[idxX].addr len0 st_1 m' →
+                                              Jjoin3 () m') := ⟨hJoin3⟩
+                                          clear hJoin3
+                                          have hlt64 : dis.curObjs[idxC].rc.toNat < 2 ^ 64 :=
+                                            Nat.lt_trans dis.curObjs[idxC].rc.isLt (by decide)
+                                          have hlt := objWf_rc_lt hwfC
+                                          sym =>
+                                            fsteps_nogrp
+                                            ftactic =>
+                                              have hCGt1 : 1 < dis.curObjs[idxC].rc.toNat := by
+                                                have h := (by assumption :
+                                                  1 % 2 ^ 64 < dis.curObjs[idxC].rc.toNat % 2 ^ 64)
+                                                rwa [Nat.mod_eq_of_lt hlt64] at h
+                                              refine FC.Head.head_wp_store
+                                                (lcnfObjHeader_sub1_wf dis.curObjs[idxC] hwfC hCGt1)
+                                                rfl
+                                                (hqCAddr ▸ lcnfHeap_store_rc hidxC
+                                                  (dis.curObjs[idxC].rc - 1#32)
+                                                  (hm_heap_left hmIH.val))
+                                                (fun mI1 hmI1 => ?_)
+                                              let curObjs' := dis.curObjs.set idxC
+                                                (dis.curObjs[idxC].withRc
+                                                  (dis.curObjs[idxC].rc - 1#32))
+                                              have hmI1' : (rtC0Inv rt dis.st ⋆
+                                                  lcnfHeap curObjs' ⋆ R) mI1 := hm_heap_unleft hmI1
+                                              dsimp only [wp, vals, Arg.val]
+                                              exact hJoin3H.val
+                                                ⟨dis.st, curObjs', dis.wl, dis.i + 1⟩ mI1
+                                                ⟨rfl, rfl, dec_sub1_inv hAllH.val hxI hiLt hidxC
+                                                  hqCAddr rfl hCGt1 hmI1'⟩
+                                            ftactic =>
+                                              have hCRc0 : dis.curObjs[idxC].rc = 0#32 :=
+                                                (rc32_toNat_eq_zero_iff _).mp (by
+                                                  have h : ¬ 1 < dis.curObjs[idxC].rc.toNat := by
+                                                    have h0 := (by assumption :
+                                                      ¬ (1 % 2 ^ 64 <
+                                                        dis.curObjs[idxC].rc.toNat % 2 ^ 64))
+                                                    rwa [Nat.mod_eq_of_lt hlt64] at h0
+                                                  have : dis.curObjs[idxC].rc.toNat ≠ 1 :=
+                                                    fun h1 => hCRc1
+                                                      ((rc32_toNat_eq_one_iff _).mp h1)
+                                                  omega)
+                                              refine hJoin3H.val
+                                                ⟨dis.st, dis.curObjs, dis.wl, dis.i + 1⟩ mI
+                                                ⟨rfl, rfl, ?_⟩
+                                              refine dec_skip_inv hAllH.val hxI hiLt rfl
+                                                (fun y hy hyPos heq => ?_)
+                                                (fun ox hox hoxPos heq => ?_)
+                                              · rw [nodup_addr_eq_of_mem hNodupI hy
+                                                  (List.getElem_mem hidxC)
+                                                  (heq.trans hqCAddr.symm), hCRc0] at hyPos
+                                                exact absurd hyPos (by decide)
+                                              · obtain ⟨ox0, hox0M, hox0A, _, hrc0⟩ :=
+                                                  hRelI _ (List.getElem_mem hidxC)
+                                                obtain rfl := nodup_addr_eq_of_mem hNodupO hox hox0M
+                                                  (heq.trans (hqCAddr.symm.trans hox0A.symm))
+                                                rcases hrc0 with ⟨hz, _⟩ | ⟨_, hp, _⟩
+                                                · rw [hz] at hoxPos; exact absurd hoxPos (by decide)
+                                                · rw [hCRc0] at hp; exact absurd hp (by decide)
+                            ftactic =>
+                              have hcEven : ¬c &&& 1#64 = 0#64 := hc
+                              refine hJoinH.val ⟨dis.st, dis.curObjs, dis.wl, dis.i + 1⟩ mI
+                                ⟨rfl, ?_⟩
+                              exact dec_skip_inv hAllH.val hxI hiLt rfl
+                                (fun y hy _ heq => hcEven
+                                  ((show y.addr = c from heq) ▸ objWf_addr_even (hWfI y hy)))
+                                (fun ox hox _ heq => hcEven
+                                  ((show ox.addr = c from heq) ▸ objWf_addr_even (hWfO ox hox)))
+                      ftactic =>
+                        have hiEq : dis.i = dis.curObjs[idxX].childFields.length := by
+                          rw [Nat.mod_eq_of_lt hiLt64, Nat.mod_eq_of_lt hcfLenLt64] at hc; omega
+                        have hmFocus : (rtC0Inv rt dis.st ⋆ freeObjLayout dis.curObjs[idxX].addr
+                            dis.curObjs[idxX].totalBytes dis.curObjs[idxX].header ⋆
+                            (lcnfHeap (dis.curObjs.eraseIdx idxX) ⋆ R)) mI := by
+                          have hf1 := hm_heap_left hmIH.val
+                          rw [lcnfHeap_focus dis.curObjs hxI, ← lcnfHeap_eraseIdx] at hf1
+                          have hf2 : ((freeObjLayout dis.curObjs[idxX].addr
+                                dis.curObjs[idxX].totalBytes dis.curObjs[idxX].header ⋆
+                                lcnfHeap (dis.curObjs.eraseIdx idxX)) ⋆
+                              (rtC0Inv rt dis.st ⋆ R)) mI :=
+                            sep_mono (fun _ h => sep_mono (fun _ h0 =>
+                              lcnfObjMem_to_freeObjLayout hwfXI h0) h) hf1
+                          exact sep_cast hf2 (by ac_rfl)
+                        rw [← hxIA]; simp only [wp]
+                        refine ⟨(fun _ m' => J (BitVec.ofNat 64 dis.wl.length, ()) m'), X,
+                          hFree (rt, dis.curObjs[idxX].addr, ()) mI _ X ?_,
+                          (fun _ _ hp => hp), (fun _ _ _ _ hx => hx)⟩
+                        simp only [lcnfFreeObjSpec,
+                          show (dis.curObjs[idxX].addr &&& 1#64 ≠ 0#64) = False by
+                            simp [objWf_addr_even hwfXI], ↓reduceIte]
+                        refine ⟨dis.st, dis.curObjs[idxX].header, dis.curObjs[idxX].totalBytes,
+                          lcnfHeap (dis.curObjs.eraseIdx idxX) ⋆ R, hwfXI.1, hwfXI.2.1,
+                          hwfXI.2.2.2.2.2.2.1, hwfXI.2.2.2.2.2.2.2.1, hwfXI.2.2.2.2.2.2.2.2.1,
+                          hmFocus,
+                          fun st' m' hM' hR' hW' hm' => hIH ⟨st', dis.curObjs.eraseIdx idxX, dis.wl⟩
+                            m' (by rw [List.length_eraseIdx_of_lt hxI, hlenI]
+                                   change len0 - 1 < ds.curObjs.length; omega)
+                            (dec_free_inv hNodupO hWfO hAllH.val hxI hiEq hM' hR' hW'
+                              (by simpa only [sep_assoc] using hm'))⟩
+                · exact tag_dispatch_wp hxC hxWf (hm_heap_left hmLH.val) _ (hK () mL rfl)
+          ftactic =>
+            have hWl0 : ds.wl = [] := List.eq_nil_of_length_eq_zero (by
+              change ¬ 0 < ds.wl.length % 2 ^ 64 at hc
+              rw [Nat.mod_eq_of_lt hWlLt64] at hc; omega)
+            exact hCont ds.st ds.curObjs mL hPreL hRemL
+              (dec_rel_of_inv ⟨objs[idx0], List.getElem_mem hidx0, rfl, hrc0⟩ hNodupO hWfO hClosedO
+                ⟨hlenLe, hPreL, hRemL, hmLH.val, hClosedL, hNodupL, hWlCap, hWlNodup, hWlTake,
+                  hWfL, hPersL, hWlMem, hRcL, hRelL, hZeroL, hExactL, hFreeL, hWlReach⟩ hWl0)
+              hmLH.val
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt

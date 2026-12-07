@@ -82,7 +82,12 @@ open LeanQbe.T
       some (ca' ++ [armBinDirFlagsI .sub w d ra rb], maskNZCV, scr')
   | .and, .gpr (.reg ra), .imm cb =>
     let c64 := cb.setWidth 64
-    if armIsValidLogicalImm w c64 then
+    if cb == 0#n then
+      some ([armIselInsI (.ANDS_s (zr d w) (xzr w)
+        { reg := xzr w, amount := 0, shift := .LSL })], maskNZCV, scr)
+    else if cb == ~~~0#n then
+      some ([armIselInsI (.ANDS_s (zr d w) (zr ra w) (sh ra))], maskNZCV, scr)
+    else if armIsValidLogicalImm w c64 then
       let dir ← armLogicImmFlagsDirI .and w d ra (Int64.ofBitVec c64)
       some ([dir], maskNZCV, scr)
     else
@@ -90,7 +95,12 @@ open LeanQbe.T
       some (cb' ++ [armBinDirFlagsI .and w d ra rb], maskNZCV, scr')
   | .and, .imm ca, .gpr (.reg rb) =>
     let c64 := ca.setWidth 64
-    if armIsValidLogicalImm w c64 then
+    if ca == 0#n then
+      some ([armIselInsI (.ANDS_s (zr d w) (xzr w)
+        { reg := xzr w, amount := 0, shift := .LSL })], maskNZCV, scr)
+    else if ca == ~~~0#n then
+      some ([armIselInsI (.ANDS_s (zr d w) (zr rb w) (sh rb))], maskNZCV, scr)
+    else if armIsValidLogicalImm w c64 then
       let dir ← armLogicImmFlagsDirI .and w d rb (Int64.ofBitVec c64)
       some ([dir], maskNZCV, scr)
     else
@@ -445,8 +455,7 @@ def armOp {sig rs : List Ty} (code : OpCode sig rs) (pas : Tup (PArg Reg Empty A
     let cmpSeq ← match pb with
       | .gpr (.reg rb) =>
         if n == 8 || n == 16 then
-          some [armExt32I sgn n .X16 rb,
-            armIselInsI (.SUBS_s (xzr .W32) (zr .X17 .W32) (sh .X16))]
+          some [armExtCmpInstrI .W32 .X17 rb (armExtOfNarrow sgn n) .E0]
         else
           some [armIselInsI (.SUBS_s (xzr rw) (zr .X17 rw) (sh rb))]
       | .imm cb =>
@@ -471,7 +480,7 @@ def armOp {sig rs : List Ty} (code : OpCode sig rs) (pas : Tup (PArg Reg Empty A
     match pb with | .gpr (.reg _) => n == 32 || n == 64 | _ => false
   else
     match pb with
-    | .gpr (.reg _) => n == 32 || n == 64
+    | .gpr (.reg _) => true
     | .imm cb =>
       if n == 8 || n == 16 then
         let c32 := if armIsSignedCmp o then cb.signExtend 32 else cb.setWidth 32
@@ -610,7 +619,7 @@ Returns `some true` (`mem - pb`) for signed comparisons (`LDRSB`/`LDRSH`/`LDR`),
   | _, .bitcast _ _ _, _ | _, .ofBool _, _ | _, .neg _, _ | _, .not _, _ => true
   | _, .shl (.bits n), (.gpr (.reg _), .imm _, ())
   | _, .lshr (.bits n), (.gpr (.reg _), .imm _, ())
-  | _, .ashr (.bits n), (.gpr (.reg _), .imm _, ()) => n == 32 || n == 64
+  | _, .ashr (.bits n), (.gpr (.reg _), .imm _, ()) => [8, 16, 32, 64].contains n
   | _, _, _ => false
 
 /-- 8-op fast-path (`add`, `sub`, `mul`, `and`, `or`, `xor`, `cmp`, `select`) factored out of

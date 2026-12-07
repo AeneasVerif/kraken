@@ -671,8 +671,8 @@ private theorem armNeon_frameSpec_aux :
   label_spec := @fun h k l s post hget hrun => by
     letI := h
     have hsucc : Host.addrOf (k + 1) = Host.addrOf k := by
-      rw [Host.addrOf_succ hget]
-      change Host.addrOf k + Int64.ofNat 0 = Host.addrOf k
+      have hsz : Host.layout.size k = 0 := by unfold Kraken.Layout.size; rw [hget]
+      rw [Host.addrOf_succ hget, hsz]
       simp
     dsimp only [Machine.Run, armNeonMach] at hrun ⊢
     rwa [hsucc] at hrun

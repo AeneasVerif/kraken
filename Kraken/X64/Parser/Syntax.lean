@@ -139,9 +139,11 @@ declare_syntax_cat x64_shift_count
 syntax x64_imm : x64_shift_count
 syntax "%" noWs &"cl" : x64_shift_count
 
-/-- X64 memory addressing operand (`disp(%base, %idx, scale)` or bare displacement). -/
+/-- X64 memory addressing operand (`disp(%base, %idx, scale)`, `disp(, %idx, scale)` with no base
+    register, or bare displacement). -/
 declare_syntax_cat x64_mem
 syntax (x64_const)? "(" x64_reg_or_rip (", " x64_reg (", " num)?)? ")" : x64_mem
+syntax (x64_const)? "(" ", " x64_reg (", " num)? ")" : x64_mem
 syntax x64_const : x64_mem
 
 declare_syntax_cat x64_reg_or_mem
@@ -516,9 +518,6 @@ syntax withPosition(".quad"  ppSpace lineEq x64_const) ";"? : x64_directive
 
 /-- Embedding of directives -/
 syntax "⸨dir| " x64_directive " ⸩" : term
-
-/-- Embedding of sized directives -/
-syntax "⸨dir " term "| " x64_directive " ⸩" : term
 
 /-- X64 assembly program (sequence of directives). -/
 declare_syntax_cat x64_prog (behavior := both)

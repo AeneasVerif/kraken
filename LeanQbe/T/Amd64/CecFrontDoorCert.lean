@@ -66,7 +66,7 @@ theorem cecFd_x64_obj_sound (globals : List String) (lm : ElfLoweredModule)
       assembleX64With rc cecFdCert.code none = .ok (Asm.CodeBlob.mkChecked .x86_64 lm.bytes) ∧
       let blob := Asm.CodeBlob.mkChecked .x86_64 lm.bytes
       let layout := mkX64V2Layout rc cecFdCert.code baseAddr
-      let exe := Kraken.Layout.apply layout cecFdCert.code
+      let exe := layout.apply cecFdCert.code
       (∃ hsmall : exe.sizeBefore cecFdCert.code.length < 2 ^ 64,
         @_root_.Host.LabelsUnique (mkX64V2Host cecFdCert.code layout hsmall)) ∧
       Asm.CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf

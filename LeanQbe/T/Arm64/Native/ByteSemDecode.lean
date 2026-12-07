@@ -718,7 +718,7 @@ private theorem int64_ofInt_natCast (n : Nat) : Int64.ofInt (Int.ofNat n) = Int6
 
 public theorem evalConstInt_interp [Labels] (p : Std.Rco Int64) :
     ∀ {c : ConstExpr} {v : Int}, evalConstInt c = .ok v →
-      c.interp p = Int64.ofInt v
+      c.interp! p = Int64.ofInt v
   | .int64 i, _, h => by
     simp only [evalConstInt, Except.ok.injEq] at h
     subst h
@@ -733,7 +733,7 @@ public theorem evalConstInt_interp [Labels] (p : Std.Rco Int64) :
       | ok vb =>
         simp only [ha, hb, Except.ok.injEq] at h
         subst h
-        simp only [ConstExpr.interp, evalConstInt_interp p ha, evalConstInt_interp p hb]
+        simp only [ConstExpr.interp!, evalConstInt_interp p ha, evalConstInt_interp p hb]
         apply int64_eq_of_toBitVec_eq
         simp [Int64.toBitVec_add, Int64.toBitVec_ofInt, bv64_ofInt_add]
   | .sub a b, v, h => by
@@ -746,7 +746,7 @@ public theorem evalConstInt_interp [Labels] (p : Std.Rco Int64) :
       | ok vb =>
         simp only [ha, hb, Except.ok.injEq] at h
         subst h
-        simp only [ConstExpr.interp, evalConstInt_interp p ha, evalConstInt_interp p hb]
+        simp only [ConstExpr.interp!, evalConstInt_interp p ha, evalConstInt_interp p hb]
         apply int64_eq_of_toBitVec_eq
         simp [Int64.toBitVec_sub, Int64.toBitVec_ofInt, bv64_ofInt_sub]
   | .lo12 e, v, h => by
@@ -756,7 +756,7 @@ public theorem evalConstInt_interp [Labels] (p : Std.Rco Int64) :
     | ok ve =>
       simp only [he, Except.ok.injEq] at h
       subst h
-      simp only [ConstExpr.interp, evalConstInt_interp p he]
+      simp only [ConstExpr.interp!, evalConstInt_interp p he]
       have hbv : BitVec.ofInt 64 (Int64.ofInt ve).toInt = BitVec.ofInt 64 ve := by
         have h1 : (Int64.ofInt ve).toBitVec = BitVec.ofInt 64 ve := Int64.toBitVec_ofInt ve
         have h2 : BitVec.ofInt 64 (Int64.ofInt ve).toInt = (Int64.ofInt ve).toBitVec := by

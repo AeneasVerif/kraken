@@ -296,6 +296,7 @@ private theorem limbsVal_drop_take_add4 {xs : List (BitVec 64)} {n off k : Nat}
 
 /-! ## 2. Fused Double+Diagonal & Off-Diagonal Sub-Proofs -/
 
+set_option linter.unusedVariables false in
 private theorem mulSqrFused_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
     {a na b nb out : BitVec 64}
     {Q : Post [i64]} {X : XPost} {mSi : Mem 64}
@@ -313,11 +314,8 @@ private theorem mulSqrFused_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
       limbsVal (outXs'.take tn) = sq →
       (array64 out outXs' ⋆ (array64 a aXs ⋆ R)) m' →
       Q (BitVec.ofNat 64 tn, ()) m') :
-    wp Γ Q X (mulSqrFusedExpr a na b nb out) mSi := by
+    wp Γ Q X (mulSqrFusedExpr a na out) mSi := by
   unfold mulSqrFusedExpr
-  dsimp only [LeanQbe.T.FC.Ext.exprJnzT, LeanQbe.T.FC.Ext.exprJnzF, LeanQbe.T.FC.Ext.exprLetK,
-    LeanQbe.T.FC.Ext.exprLoadK, LeanQbe.T.FC.Ext.exprStoreK, LeanQbe.T.FC.Ext.exprGroupEntry,
-    LeanQbe.T.FC.Ext.exprGroupBody, LeanQbe.T.FC.Ext.blocks_get_here, cast_eq, ↓reduceDIte]
   -- out[2 * na - 1] = 0
   step_addr
   have h2naSub1 : 2#64 * na - 1#64 = BitVec.ofNat 64 (2 * na.toNat - 1) := by
@@ -461,11 +459,8 @@ private theorem mulSqrOffDiag_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec
       limbsVal (outXs'.take tn) = sq →
       (array64 out outXs' ⋆ (array64 a aXs ⋆ R)) m' →
       Q (BitVec.ofNat 64 tn, ()) m') :
-    wp Γ Q X (mulSqrOffDiagExpr a na b nb out) mR0 := by
+    wp Γ Q X (mulSqrOffDiagExpr a na out) mR0 := by
   unfold mulSqrOffDiagExpr
-  dsimp only [LeanQbe.T.FC.Ext.exprJnzT, LeanQbe.T.FC.Ext.exprJnzF, LeanQbe.T.FC.Ext.exprLetK,
-    LeanQbe.T.FC.Ext.exprLoadK, LeanQbe.T.FC.Ext.exprStoreK, LeanQbe.T.FC.Ext.exprGroupEntry,
-    LeanQbe.T.FC.Ext.exprGroupBody, LeanQbe.T.FC.Ext.blocks_get_here, cast_eq, ↓reduceDIte]
   have hlen0Eq : (na - 1#64).toNat = na.toNat - 1 := by
     rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by change 1 ≤ na.toNat; omega))]; rfl
   -- Outer off-diagonal loop `while (si + 1 < na)` (si = 1 .. na - 1)
@@ -729,11 +724,8 @@ public theorem mulSqr_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
       limbsVal (outXs'.take tn) = sq →
       (array64 out outXs' ⋆ (array64 a aXs ⋆ R)) m' →
       Q (BitVec.ofNat 64 tn, ()) m') :
-    wp Γ Q X (mulSqrExpr a na b nb out) m := by
+    wp Γ Q X (mulSqrExpr a na out) m := by
   unfold mulSqrExpr
-  dsimp only [LeanQbe.T.FC.Ext.exprJnzT, LeanQbe.T.FC.Ext.exprJnzF, LeanQbe.T.FC.Ext.exprLetK,
-    LeanQbe.T.FC.Ext.exprGroupEntry, LeanQbe.T.FC.Ext.exprGroupBody,
-    LeanQbe.T.FC.Ext.blocks_get_here, cast_eq, ↓reduceDIte]
   step_addr
   by_cases hna1 : na.toNat = 1
   · have hnaEq1 : na = 1#64 := BitVec.eq_of_toNat_eq (by simpa using hna1)

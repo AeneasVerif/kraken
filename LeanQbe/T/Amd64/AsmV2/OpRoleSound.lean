@@ -303,6 +303,8 @@ theorem encodePacket_decodes_of_desc {p : EncPacket} {d : XedFormDesc} {isOne is
   | .reg64B, o => o.reg? = some (resolveGpr 3 (env.get "REXB" * 8 + env.get "RM") true)
   | .reg64N, o =>
     o.reg? = some (resolveGpr 3 (15 - ((env.get "VEXDEST3" * 8 + env.get "VEXDEST210") % 16)) true)
+  | .xmmR, o => o.reg? = some (xmmNames.getD (env.get "REXR" * 8 + env.get "REG") "XMM0")
+  | .xmmB, o => o.reg? = some (xmmNames.getD (env.get "REXB" * 8 + env.get "RM") "XMM0")
   | .orAX, o => o.reg? = some (resolveGpr (env.get "EOSZ") 0 true)
   | .al, o => o.reg? = some "AL"
   | .cl, o => o.reg? = some "CL"

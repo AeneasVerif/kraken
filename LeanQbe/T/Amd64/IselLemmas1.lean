@@ -375,7 +375,7 @@ theorem setWidth_32_64 {n : Nat} (hn : n ≤ 32) (x : BitVec n) :
 theorem immBitsOp_interp [Labels] (w : Width) (c : BitVec w.bits) (s : MachineData)
     (p : Std.Rco Int64) (ret : w.type → MachineData → Effects) :
     (@Operand.interp w _ ⟨.W64⟩ (immBitsOp w c) s p ret) = ret c s := by
-  dsimp only [immBitsOp, Operand.interp, ConstExpr.interp]
+  dsimp only [immBitsOp, Operand.interp, ConstExpr.interp!]
   rw [Int64.toBitVec_ofBitVec, truncate_signExtend_64 (width_bits_le_64 w)]
 
 theorem updFlags_maskAll (s s' : MachineData) : x64Mach.UpdFlags x64CondReads s s' maskAll := by
@@ -660,10 +660,10 @@ theorem fallsTo_moviD (s : MachineData) (rd : Reg64) (c0 : BitVec 64) :
   unfold moviD moviI
   split
   · rename_i hfit
-    simp only [t_step_simp, ConstExpr.interp, Int64.toBitVec_ofBitVec,
+    simp only [t_step_simp, ConstExpr.interp!, Int64.toBitVec_ofBitVec,
       zeroExtend_truncate_of_fitsUImm32 hfit]
     exact hk _ rfl
-  · simp only [t_step_simp, ConstExpr.interp, Int64.toBitVec_ofBitVec,
+  · simp only [t_step_simp, ConstExpr.interp!, Int64.toBitVec_ofBitVec,
       BitVec.truncate_eq_setWidth, BitVec.setWidth_eq]
     exact hk _ rfl
 
@@ -1112,7 +1112,7 @@ theorem x64Gpr_jmp_spec {h : Host} {k j : Nat} {l : Sym} {s : MachineData}
   letI := h
   refine Host.eventually_of_interp_cps (List.isInfixAt_singleton.mp hc) ?_
   simp only [t_step_simp]
-  have hlab : Labels.label l = Host.addrOf j := hj
+  have hlab : Labels.label! l = Host.addrOf j := hj
   rw [hlab, Int64.ofBitVec_toBitVec, Int64.add_comm, Int64.sub_add_cancel]
   exact hk s (Machine.Frame.refl _ _ _ _ _) rfl
 
@@ -1477,7 +1477,8 @@ theorem x64Gpr_store_spec {h : Host} {k : Nat} {t : Ty} {pa : PArg Reg64 RegMm C
       refine _root_.Program.wp_singleton fun k' _ => ?_
       have htrunc : (Int64.ofNat b0.toNat).toBitVec.truncate 8 = BitVec.ofNat 8 b0.toNat := by
         cases b0 <;> rfl
-      simp only [t_step_simp, ConstExpr.interp, MachineData.store, Effects.All_require_write_access,
+      simp only [t_step_simp, ConstExpr.interp!, MachineData.store,
+        Effects.All_require_write_access,
         Width.bytes, haddr1 s1.regs (fun _ _ => rfl), hm1, hload1, htrunc]
       exact Or.inl ⟨trivial, trivial,
         x64_frame_of_eq (fun r hr => hr1 r (ne_of_not_mem_x64Scratch hr).1) hz1 hf1⟩
@@ -1769,7 +1770,7 @@ theorem atIdx_interp [Labels] (regs : Reg64s) (ri : Reg64) (sc : AddrScale)
     (off : Int64) (p : Std.Rco Int64) :
     (@AddrExpr.interp _ ⟨.W64⟩ (atIdx ri sc off) regs p).zeroExtend 64 =
       (regs.get64 ri <<< sc.shift) + off.toBitVec := by
-  simp only [AddrExpr.interp, BitVec.toAddressSize, BitVec.take, ConstExpr.interp,
+  simp only [AddrExpr.interp, BitVec.toAddressSize, BitVec.take, ConstExpr.interp!,
     BitVec.signed, BitVec.extractLsb'_eq_self, BitVec.zeroExtend_eq_setWidth,
     BitVec.setWidth_eq, Width.bits]
   rw [BitVec.ofInt_add, BitVec.ofInt_add, BitVec.ofInt_mul]

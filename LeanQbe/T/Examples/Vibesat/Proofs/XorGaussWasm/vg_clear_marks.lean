@@ -61,23 +61,23 @@ public theorem vg_clear_marks_wp (Γ : Env) :
           · ftactic =>
               have hi_lt : i.toNat < cnt.toNat := by assumption
               have htq_i : i.toNat < tq.length := by omega
-              have hidx4 : (i * 4#64).toNat / 4 = i.toNat := by bv_omega
+              have hidx4 : (i * 4#64).toNat / 4 = i.toNat := by wnf_omega
               have hv_lt : (tq[i.toNat]'htq_i).toNat < mrkCur.length := by
                 have h0 := hlt i.toNat hi_lt; flist at h0; omega
               have hidx_mrk : ((tq[i.toNat]'htq_i).setWidth 64).toNat =
-                  (tq[i.toNat]'htq_i).toNat := by bv_omega
+                  (tq[i.toNat]'htq_i).toNat := by wnf_omega
               sym =>
                 fsteps_nogrp
                 fjump (st := (i + 1#64, mrkCur.set (tq[i.toNat]'htq_i).toNat 0#8))
-                · ftactic => bv_omega
+                · ftactic => wnf_omega
                 · ftactic =>
-                    refine ⟨by bv_omega, by simp [hlen], ?_, ?_⟩
+                    refine ⟨by wnf_omega, by simp [hlen], ?_, ?_⟩
                     · intro j hj
-                      have hi_inc : (i + 1#64).toNat = i.toNat + 1 := by bv_omega
+                      have hi_inc : (i + 1#64).toNat = i.toNat + 1 := by wnf_omega
                       have hltj : j < i.toNat ∨ j = i.toNat := by omega
                       rcases hltj with hj' | rfl <;> flist <;> grind
                     · intro v hv hne
-                      have hi_inc : (i + 1#64).toNat = i.toNat + 1 := by bv_omega
+                      have hi_inc : (i + 1#64).toNat = i.toNat + 1 := by wnf_omega
                       have hne_cur : (tq[i.toNat]'htq_i).toNat ≠ v := by
                         have h1 := hne i.toNat (by omega); flist at h1; exact h1
                       flist; grind

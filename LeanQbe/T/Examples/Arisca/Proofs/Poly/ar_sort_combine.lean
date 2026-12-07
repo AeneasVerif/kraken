@@ -500,7 +500,7 @@ c0_subexpr! sortCombineCombineExpr from ar_sort_combine_body at
 private noncomputable def sortCombineJExitExpr (cx : Val i64) (n : Val i32)
     (pool qm aPtr bPtr qlPtr qhPtr : Val i64)
     (i k h0 j : Val i32) (l h : Val i64) (JC : Cont [i32, i32]) : Expr Val Cont [i32] :=
-  match sortCombineCombineExpr cx n pool qm aPtr bPtr 16#64 with
+  match sortCombineCombineExpr cx n pool qm aPtr bPtr with
   | @Expr.let_ _ _ _ [.bits 64] _ k1 => match k1 (cx + 472#64, ()) with
     | .store _ _ k2 => match k2 with
       | @Expr.let_ _ _ _ [.bits 64] _ k3 => match k3 (cx + 480#64, ()) with
@@ -613,7 +613,6 @@ private theorem sort_combine_j_exit (Γ : T.Env)
   subst qlPtr qhPtr
   dsimp only [sortCombineJExitExpr]
   delta sortCombineCombineExpr
-  dsimp only [Prod.fst, Prod.snd]
   ar_hfast_nogrp
   refine wp_join_group (fun (v : Tup Val [.bits 32]) mK =>
       CombineLoopInv s.modW s.qn.toNat srcPool qm ql qh aArr s.ql s.qh
@@ -707,7 +706,7 @@ private theorem sort_combine_combine_phase (Γ : T.Env)
             qm ql qh s.qn.toNat) →
       (arCtxMem cx s' ⋆ tMem s' tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆
         qMem s' qm qs ql' qh' ix' ix2' bx vqOff vq vqSkip ⋆ R) m' → Q (k, ⟨⟩) m') :
-    wp Γ Q X (sortCombineCombineExpr cx s.qn poolPtr s.qm aPtr bPtr 16#64) mW := by
+    wp Γ Q X (sortCombineCombineExpr cx s.qn poolPtr s.qm aPtr bPtr) mW := by
   let srcPool := if s.pc.toNat = 0 then pool0 else pool1
   have hl_s : ArCtxLengthsOk s :=
     arCtxMem_lengths4 (sep_cast hmW (by ac_rfl) :
@@ -719,7 +718,6 @@ private theorem sort_combine_combine_phase (Γ : T.Env)
   have ha_qcap : s.qcap.toNat ≤ aArr.length ∧ s.qcap.toNat ≤ bArr.length := by
     rcases hptrs with ⟨_, _, ha, hb⟩ | ⟨_, _, ha, hb⟩ <;> omega
   delta sortCombineCombineExpr
-  dsimp only [Prod.fst, Prod.snd]
   ar_hfast_nogrp
   let sMid : ArCtxState := { s with ix := aPtr, ix2 := bPtr }
   have hmMid : (arCtxMem cx sMid ⋆ array (t := i32) (s.pool.getD s.pc.toNat 0#64) srcPool ⋆
@@ -1095,7 +1093,7 @@ private theorem sort_combine_merge_phase (Γ : T.Env)
       · intro JL hJL; ar_hfast; exact hJL (s.qn.toNat + 2 * w.toNat) (0#64, ⟨⟩) mW
           ⟨bArr, rfl, by simp, rfl, by simp [Nat.min_eq_left (Nat.zero_le _)], hmW⟩
     · clear hc; rw [hRmerge] at hmW
-      change wp Γ Q X (sortCombineCombineExpr cx s.qn poolPtr s.qm aPtr bPtr _) mW
+      change wp Γ Q X (sortCombineCombineExpr cx s.qn poolPtr s.qm aPtr bPtr) mW
       exact sort_combine_combine_phase Γ hMcmp hCadd hpc hqn_le hqcap32 hqm_len hql_len hqh_len
         hix_len hix2_len hMasks hQmOk hpool_eq hRbase hfoc hptrs hpermA
         (sep_cast hmW (by ac_rfl)) hQ

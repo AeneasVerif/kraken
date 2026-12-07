@@ -1291,7 +1291,19 @@ namespace LeanQbe.T.Amd64.AsmV2
     1, false, false, false, [.mem]⟩, 17, 6, 0⟩,
   ⟨⟨⟨"NOP", false, [0x0F, 0x1F], none, some true, none,
     none, false, none, 0, .none⟩,
-    1, false, false, false, [.regvB]⟩, 17, 6, 1⟩
+    1, false, false, false, [.regvB]⟩, 17, 6, 1⟩,
+  ⟨⟨⟨"MOVUPS", false, [0x0F, 0x10], none, some false, none,
+    some false, false, none, 0, .none⟩,
+    1, false, false, false, [.xmmR, .mem]⟩, 17, 7, 0⟩,
+  ⟨⟨⟨"MOVUPS", false, [0x0F, 0x10], none, some true, none,
+    some false, false, none, 0, .none⟩,
+    1, false, false, false, [.xmmR, .xmmB]⟩, 17, 7, 1⟩,
+  ⟨⟨⟨"MOVUPS", false, [0x0F, 0x11], none, some false, none,
+    some false, false, none, 0, .none⟩,
+    1, false, false, false, [.mem, .xmmR]⟩, 17, 7, 2⟩,
+  ⟨⟨⟨"MOVUPS", false, [0x0F, 0x11], none, some true, none,
+    some false, false, none, 0, .none⟩,
+    1, false, false, false, [.xmmB, .xmmR]⟩, 17, 7, 3⟩
 ]
 
 

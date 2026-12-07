@@ -374,10 +374,21 @@ def delabMem (aw : Width) : X64DelabM (TSyntax `x64_mem) := do
         | _ => failure
       annotateStx stx
     | Option.none _ =>
-      unless aw == .W64 && idxOpt.isAppOfArity ``Option.none 1 do failure
-      let disp ← withNaryArg 2 delabConstExpr
-      if isBareConstAntiquot disp then failure
-      annotateStx (← `(x64_mem| $disp:x64_const))
+      match_expr idxOpt with
+      | Option.some _ idxExpr =>
+        let_expr AddrIndex.mk _ scaleExpr := idxExpr | failure
+        let some scale := evalWidth? scaleExpr | failure
+        let idxReg ← withNaryArg 1 (withAppArg (withNaryArg 0 (delabLowReg aw)))
+        let sc? := delabScale? scale
+        let disp? : Option (TSyntax `x64_const) ←
+          if isZeroDisp dispExpr then pure none else some <$> withNaryArg 2 delabConstExpr
+        annotateStx (← `(x64_mem| $[$disp?:x64_const]?(, $idxReg:x64_reg $[, $sc?:num]?)))
+      | Option.none _ =>
+        unless aw == .W64 do failure
+        let disp ← withNaryArg 2 delabConstExpr
+        if isBareConstAntiquot disp then failure
+        annotateStx (← `(x64_mem| $disp:x64_const))
+      | _ => failure
     | _ => failure
   | _ => failure
 
@@ -948,12 +959,15 @@ def delabDirective' : Delab := do
   let stx ← delabDirectiveCore
   `(⸨dir| $stx ⸩)
 
+/-- Output-only unexpander syntax for sized directives. -/
+syntax "⸨dir " term "| " x64_directive " ⸩" : term
+
 @[app_unexpander Kraken.Sized.mk]
 def sizedUnexpander : Unexpander
   | `($_ $dir $sz) => do
     let `(⸨dir| $dir⸩) := dir | throw ()
     let i ← match sz with
-      | `(Kraken.Layout.size $_ $i) | `(Layout.size $_ $i) | `(size $_ $i) => pure i
+      | `(Kraken.Layout.size $i) | `(Layout.size $i) | `(size $i) => pure i
       | _ => throw ()
     `(⸨dir $i | $dir ⸩)
   | _ => throw ()

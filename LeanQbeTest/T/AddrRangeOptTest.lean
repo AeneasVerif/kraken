@@ -585,8 +585,9 @@ theorem zextSignedZeroLoRangeFn_lateOpt_spec (Γ : Env) (x : BitVec 32) (m : Mem
 #print axioms LeanQbe.T.bv_range_and_s
 #print axioms LeanQbe.T.bv_range_or_u
 #print axioms LeanQbe.T.bv_range_or_s
-#print axioms LeanQbe.T.addrRangeSweep_wp
-#print axioms LeanQbe.T.addrRangeSweep_wf
+#print axioms LeanQbe.T.AddrRangeOpt.addrRangeOptFlat_wfCheck
+#print axioms LeanQbe.T.AddrRangeOpt.addrRangeOptFlat_callsOk
+#print axioms LeanQbe.T.AddrRangeOpt.addrRangeOptFlat_spec
 #print axioms LeanQbe.T.Func.addrRangeOpt_wf
 #print axioms LeanQbe.T.Func.addrRangeOpt_spec
 #print axioms LeanQbeTest.T.AddrRangeOptTest.addrShlAddLoop_zero_spec

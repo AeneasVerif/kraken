@@ -2,104 +2,115 @@
 
 _V6_MATCH_AND_LOWER_C = r"""
 /* ======================== SLOT RENUMBERING + KERNEL MATCHERS + LOWERING ======================== */
-static void renumber_slots_hot_zero(RawProg *rp, uint8_t *fn_zero, uint8_t *fn_sink, uint16_t *fn_stride) {
-    for (size_t fi = 0; fi < rp->n_fns; fi++) {
-        uint32_t ent = rp->fns[fi].entry, end = ent + rp->fns[fi].code_len;
-        if (end > rp->n_ops) end = (uint32_t)rp->n_ops;
-        uint16_t ns = rp->fns[fi].num_slots, ar = rp->fns[fi].arity;
-        if (ns >= 250) { fn_sink[fi] = 254; fn_zero[fi] = 255; fn_stride[fi] = ns + 2; continue; }
+static void renumber_slots_hot_zero_fn(RawProg *rp, size_t fi, uint16_t *io_ns, uint8_t *out_zero, uint8_t *out_sink, uint16_t *out_stride) {
+    uint32_t end = (uint32_t)rp->n_ops;
+    uint16_t ns = *io_ns, ar = rp->fns[fi].arity, frc = rp->fns[fi].ret_count;
+    if (ns >= 250) { *out_sink = 254; *out_zero = 255; *out_stride = ns + 2; return; }
 
-        uint8_t pinned[256] = {0}, written[256] = {0};
-        for (uint16_t s = 0; s < ar; s++) pinned[s] = 1;
-        for (uint32_t p = ent; p < end; p++) {
-            const RawOp *r = &rp->ops[p];
-            if (r->tag == RT_CALL && r->tgt < rp->n_fns) {
-                uint16_t car = rp->fns[r->tgt].arity, crc = rp->fns[r->tgt].ret_count;
-                if (car > 1) for (uint16_t k = 0; k < car && r->s0 + k < 256; k++) pinned[r->s0 + k] = 1;
-                if (crc > 1) for (uint16_t k = 0; k < crc && r->s1 + k < 256; k++) pinned[r->s1 + k] = 1;
-            } else if (r->tag == RT_RET) {
-                uint16_t frc = rp->fns[fi].ret_count;
-                if (frc > 1) for (uint16_t k = 0; k < frc && r->s0 + k < 256; k++) pinned[r->s0 + k] = 1;
+    uint8_t pinned[256] = {0}, written[256] = {0};
+    for (uint16_t s = 0; s < ar; s++) pinned[s] = 1;
+    for (uint32_t p = 0; p < end; p++) {
+        const RawOp *r = &rp->ops[p];
+        if (r->tag == RT_CALL && r->tgt < rp->n_fns) {
+            uint16_t car = rp->fns[r->tgt].arity, crc = rp->fns[r->tgt].ret_count;
+            if (car > 1) for (uint16_t k = 0; k < car && r->s0 + k < 256; k++) pinned[r->s0 + k] = 1;
+            if (crc > 1) for (uint16_t k = 0; k < crc && r->s1 + k < 256; k++) pinned[r->s1 + k] = 1;
+        } else if (r->tag == RT_RET) {
+            if (frc > 1) for (uint16_t k = 0; k < frc && r->s0 + k < 256; k++) pinned[r->s0 + k] = 1;
+        }
+    }
+    uint16_t total_s = ns + 2;
+    uint8_t *depth = (uint8_t *)calloc(end + 1, 1);
+    for (uint32_t p = 0; p < end; p++) {
+        if (raw_is_branch(rp->ops[p].tag) && rp->ops[p].tgt <= p)
+            for (uint32_t q = rp->ops[p].tgt; q <= p; q++) if (depth[q] < 4) depth[q]++;
+    }
+    uint64_t weight[256] = {0};
+    for (uint32_t p = 0; p < end; p++) {
+        uint64_t w = 1ULL << (depth[p] * 3);
+        Live256 od, ou; raw_op_defs_uses(rp, &rp->ops[p], &od, &ou);
+        for (int k = 0; k < 4; k++) {
+            uint64_t m = od.w[k] | ou.w[k];
+            while (m) { int b = __builtin_ctzll(m); weight[(k << 6) + b] += w; m &= m - 1; }
+            if (rp->ops[p].tag != RT_CALL) {
+                uint64_t dm = od.w[k];
+                while (dm) { int b = __builtin_ctzll(dm); written[(k << 6) + b] = 1; dm &= dm - 1; }
             }
         }
-        uint16_t total_s = ns + 2;
-        uint8_t *depth = (uint8_t *)calloc(end - ent + 1, 1);
-        for (uint32_t p = ent; p < end; p++) {
-            if (raw_is_branch(rp->ops[p].tag) && rp->ops[p].tgt >= ent && rp->ops[p].tgt <= p)
-                for (uint32_t q = rp->ops[p].tgt; q <= p; q++) if (depth[q - ent] < 4) depth[q - ent]++;
-        }
-        uint64_t weight[256] = {0};
-        for (uint32_t p = ent; p < end; p++) {
-            uint64_t w = 1ULL << (depth[p - ent] * 3);
-            Live256 od, ou; raw_op_defs_uses(rp, &rp->ops[p], &od, &ou);
-            for (int k = 0; k < 4; k++) {
-                uint64_t m = od.w[k] | ou.w[k];
-                while (m) { int b = __builtin_ctzll(m); weight[(k << 6) + b] += w; m &= m - 1; }
-                if (rp->ops[p].tag != RT_CALL) {
-                    uint64_t dm = od.w[k];
-                    while (dm) { int b = __builtin_ctzll(dm); written[(k << 6) + b] = 1; dm &= dm - 1; }
+    }
+    free(depth);
+    if (V6_ARM64_K8) {
+        for (uint16_t s = 0; s < ns; s++) if (!written[s] && weight[s] > 0) weight[s] += (1ULL << 40);
+    }
+
+    uint16_t free_dst[256], free_src[256];
+    int nd = 0, nsrc = 0;
+    for (uint16_t s = 0; s < total_s; s++) if (!pinned[s]) free_dst[nd++] = s;
+    for (uint16_t s = 0; s < ns; s++) if (!pinned[s]) free_src[nsrc++] = s;
+    for (int i = 0; i < nsrc; i++) {
+        int best = i;
+        for (int j = i + 1; j < nsrc; j++) if (weight[free_src[j]] > weight[free_src[best]]) best = j;
+        uint16_t t = free_src[i]; free_src[i] = free_src[best]; free_src[best] = t;
+    }
+    int z_idx = V6_ARM64_K8 ? (nd - 2) : ((nd >= 6) ? 4 : (nd - 2));
+    int sk_idx = z_idx + 1;
+    *out_zero = (uint8_t)free_dst[z_idx]; *out_sink = (uint8_t)free_dst[sk_idx];
+    *out_stride = total_s; *io_ns = total_s;
+
+    uint16_t perm[256];
+    for (uint16_t s = 0; s < 256; s++) perm[s] = s;
+    int di = 0;
+    for (int k = 0; k < nsrc; k++) {
+        while (di == z_idx || di == sk_idx) di++;
+        perm[free_src[k]] = free_dst[di++];
+    }
+    for (uint32_t p = 0; p < end; p++) {
+        RawOp *r = &rp->ops[p];
+        switch (r->tag) {
+            case RT_ADDM: case RT_SUBM: case RT_MULM: case RT_AND: case RT_OR: case RT_XOR:
+            case RT_SHLM: case RT_LSHR: case RT_ASHR: case RT_ROTL: case RT_ROTR:
+            case RT_CMP: case RT_UDIV: case RT_SDIV: case RT_UREM: case RT_SREM: case RT_UDIV0: case RT_SDIV0:
+            case RT_LD4X: case RT_LD1X: case RT_ST4X: case RT_ST1X:
+                r->s0 = perm[r->s0]; r->s1 = perm[r->s1]; r->s2 = perm[r->s2]; break;
+            case RT_NEGM: case RT_NOTM: case RT_ADDI: case RT_SUBI: case RT_MULI: case RT_ANDI: case RT_ORI: case RT_XORI:
+            case RT_SHLI: case RT_LSHRI: case RT_ASHRI: case RT_ROTLI: case RT_ROTRI:
+            case RT_MOV: case RT_ZEXT: case RT_SEXT: case RT_TRUNC: case RT_CMPI:
+            case RT_CLZ: case RT_CTZ: case RT_POPCNT: case RT_BSWAP:
+            case RT_LD1: case RT_LD2: case RT_LD4: case RT_LD8: case RT_LDBOOL: case RT_LD8D:
+            case RT_ST1: case RT_ST2: case RT_ST4: case RT_ST8: case RT_ST8D:
+            case RT_JEQ: case RT_JNE: case RT_JULT: case RT_JUGE: case RT_JVGT: case RT_JVGE: case RT_INCJLT:
+                r->s0 = perm[r->s0]; r->s1 = perm[r->s1]; break;
+            case RT_MOVI: case RT_JNZ: case RT_JEQI: case RT_JNEI: case RT_JTST: case RT_JNTST: case RT_JSGT8: case RT_JSLT8:
+                r->s0 = perm[r->s0]; break;
+            case RT_SELECT: case RT_UMULW: case RT_SMULW:
+                r->s0 = perm[r->s0]; r->s1 = perm[r->s1]; r->s2 = perm[r->s2]; r->s3 = perm[r->s3]; break;
+            case RT_ADDC: case RT_SUBB:
+                r->s0 = perm[r->s0]; r->s1 = perm[r->s1]; r->s2 = perm[r->s2]; r->s3 = perm[r->s3]; r->s4 = perm[r->s4]; break;
+            case RT_CALL:
+                if (r->tgt < rp->n_fns) {
+                    if (rp->fns[r->tgt].arity == 1) r->s0 = perm[r->s0];
+                    if (rp->fns[r->tgt].ret_count == 1) r->s1 = perm[r->s1];
                 }
+                break;
+            case RT_RET: if (frc == 1) r->s0 = perm[r->s0]; break;
+            case RT_LIMB_KERN: {
+                uint8_t kA = (r->aux1 >> 2) & 3, kB = (r->aux1 >> 4) & 3;
+                uint16_t pA = (uint16_t)(r->imm & 0xffffU), lA = (uint16_t)((r->imm >> 16) & 0xffffU);
+                uint16_t pB = (uint16_t)((r->imm >> 32) & 0xffffU), lB = (uint16_t)((r->imm >> 48) & 0xffffU);
+                r->s0 = perm[r->s0]; r->s1 = perm[r->s1]; r->s2 = perm[r->s2]; r->s3 = perm[r->s3];
+                if (kA >= 1) pA = perm[pA];
+                if (kA == 2) lA = perm[lA];
+                if (kB >= 1) pB = perm[pB];
+                if (kB == 2) lB = perm[lB];
+                r->imm = (uint64_t)pA | ((uint64_t)lA << 16) | ((uint64_t)pB << 32) | ((uint64_t)lB << 48);
+                break;
             }
+            default: break;
         }
-        free(depth);
-        /* On AArch64 K=8, boost read-only loop-hot slots so they land in s0..s7! */
-        if (V6_ARM64_K8) {
-            for (uint16_t s = 0; s < ns; s++) if (!written[s] && weight[s] > 0) weight[s] += (1ULL << 40);
-        }
-
-        uint16_t free_dst[256], free_src[256];
-        int nd = 0, nsrc = 0;
-        for (uint16_t s = 0; s < total_s; s++) if (!pinned[s]) free_dst[nd++] = s;
-        for (uint16_t s = 0; s < ns; s++) if (!pinned[s]) free_src[nsrc++] = s;
-        for (int i = 0; i < nsrc; i++) {
-            int best = i;
-            for (int j = i + 1; j < nsrc; j++) if (weight[free_src[j]] > weight[free_src[best]]) best = j;
-            uint16_t t = free_src[i]; free_src[i] = free_src[best]; free_src[best] = t;
-        }
-        int z_idx = V6_ARM64_K8 ? (nd - 2) : ((nd >= 6) ? 4 : (nd - 2));
-        int sk_idx = z_idx + 1;
-        fn_zero[fi] = (uint8_t)free_dst[z_idx]; fn_sink[fi] = (uint8_t)free_dst[sk_idx];
-        fn_stride[fi] = total_s; rp->fns[fi].num_slots = total_s;
-
-        uint16_t perm[256];
-        for (uint16_t s = 0; s < 256; s++) perm[s] = s;
-        int di = 0;
-        for (int k = 0; k < nsrc; k++) {
-            while (di == z_idx || di == sk_idx) di++;
-            perm[free_src[k]] = free_dst[di++];
-        }
-        for (uint32_t p = ent; p < end; p++) {
-            RawOp *r = &rp->ops[p];
-            switch (r->tag) {
-                case RT_ADDM: case RT_SUBM: case RT_MULM: case RT_AND: case RT_OR: case RT_XOR:
-                case RT_SHLM: case RT_LSHR: case RT_ASHR: case RT_ROTL: case RT_ROTR:
-                case RT_CMP: case RT_UDIV: case RT_SDIV: case RT_UREM: case RT_SREM: case RT_UDIV0: case RT_SDIV0:
-                case RT_LD4X: case RT_LD1X: case RT_ST4X: case RT_ST1X:
-                    r->s0 = perm[r->s0]; r->s1 = perm[r->s1]; r->s2 = perm[r->s2]; break;
-                case RT_NEGM: case RT_NOTM: case RT_ADDI: case RT_SUBI: case RT_MULI: case RT_ANDI: case RT_ORI: case RT_XORI:
-                case RT_SHLI: case RT_LSHRI: case RT_ASHRI: case RT_ROTLI: case RT_ROTRI:
-                case RT_MOV: case RT_ZEXT: case RT_SEXT: case RT_TRUNC: case RT_CMPI:
-                case RT_CLZ: case RT_CTZ: case RT_POPCNT: case RT_BSWAP:
-                case RT_LD1: case RT_LD2: case RT_LD4: case RT_LD8: case RT_LDBOOL: case RT_LD8D:
-                case RT_ST1: case RT_ST2: case RT_ST4: case RT_ST8: case RT_ST8D:
-                case RT_JEQ: case RT_JNE: case RT_JULT: case RT_JUGE: case RT_JVGT: case RT_JVGE: case RT_INCJLT:
-                    r->s0 = perm[r->s0]; r->s1 = perm[r->s1]; break;
-                case RT_MOVI: case RT_JNZ: case RT_JEQI: case RT_JNEI: case RT_JTST: case RT_JNTST: case RT_JSGT8: case RT_JSLT8:
-                    r->s0 = perm[r->s0]; break;
-                case RT_SELECT: case RT_UMULW: case RT_SMULW:
-                    r->s0 = perm[r->s0]; r->s1 = perm[r->s1]; r->s2 = perm[r->s2]; r->s3 = perm[r->s3]; break;
-                case RT_ADDC: case RT_SUBB:
-                    r->s0 = perm[r->s0]; r->s1 = perm[r->s1]; r->s2 = perm[r->s2]; r->s3 = perm[r->s3]; r->s4 = perm[r->s4]; break;
-                case RT_CALL:
-                    if (r->tgt < rp->n_fns) {
-                        if (rp->fns[r->tgt].arity == 1) r->s0 = perm[r->s0];
-                        if (rp->fns[r->tgt].ret_count == 1) r->s1 = perm[r->s1];
-                    }
-                    break;
-                case RT_RET: if (rp->fns[fi].ret_count == 1) r->s0 = perm[r->s0]; break;
-                default: break;
-            }
-        }
+    }
+    if (rp->kernels) {
+        for (size_t ki = 0; ki < rp->n_kernels; ki++)
+            if (rp->kernels[ki].valid) v6_map_kslots(&rp->kernels[ki], 0, perm);
     }
 }
 
@@ -125,39 +136,54 @@ static inline int raw_produces_u32(const RawOp *r) {
         default: return 0;
     }
 }
-static void rewrite_reads(RawOp *r, const uint8_t *cmap) {
+static inline uint8_t cm_get(const uint8_t *cmap, const uint64_t *dirty, uint16_t s) {
+    return (s < 256 && ((dirty[s >> 6] >> (s & 63)) & 1ULL)) ? cmap[s] : (uint8_t)s;
+}
+static void rewrite_reads(RawOp *r, const uint8_t *cmap, const uint64_t *dirty) {
     switch (r->tag) {
         case RT_ADDM: case RT_SUBM: case RT_MULM: case RT_AND: case RT_OR: case RT_XOR:
         case RT_SHLM: case RT_LSHR: case RT_ASHR: case RT_ROTL: case RT_ROTR:
         case RT_CMP: case RT_UDIV: case RT_SDIV: case RT_UREM: case RT_SREM: case RT_UDIV0: case RT_SDIV0:
-        case RT_LD4X: case RT_LD1X: r->s1 = cmap[r->s1]; r->s2 = cmap[r->s2]; break;
+        case RT_LD4X: case RT_LD1X: r->s1 = cm_get(cmap, dirty, r->s1); r->s2 = cm_get(cmap, dirty, r->s2); break;
         case RT_NEGM: case RT_NOTM: case RT_ADDI: case RT_SUBI: case RT_MULI: case RT_ANDI: case RT_ORI: case RT_XORI:
         case RT_SHLI: case RT_LSHRI: case RT_ASHRI: case RT_ROTLI: case RT_ROTRI:
         case RT_MOV: case RT_ZEXT: case RT_SEXT: case RT_TRUNC: case RT_CMPI:
         case RT_CLZ: case RT_CTZ: case RT_POPCNT: case RT_BSWAP:
-        case RT_LD1: case RT_LD2: case RT_LD4: case RT_LD8: case RT_LDBOOL: case RT_LD8D: r->s1 = cmap[r->s1]; break;
-        case RT_SELECT: r->s1 = cmap[r->s1]; r->s2 = cmap[r->s2]; r->s3 = cmap[r->s3]; break;
-        case RT_UMULW: case RT_SMULW: r->s2 = cmap[r->s2]; r->s3 = cmap[r->s3]; break;
-        case RT_ADDC: case RT_SUBB: r->s2 = cmap[r->s2]; r->s3 = cmap[r->s3]; r->s4 = cmap[r->s4]; break;
+        case RT_LD1: case RT_LD2: case RT_LD4: case RT_LD8: case RT_LDBOOL: case RT_LD8D: r->s1 = cm_get(cmap, dirty, r->s1); break;
+        case RT_SELECT: r->s1 = cm_get(cmap, dirty, r->s1); r->s2 = cm_get(cmap, dirty, r->s2); r->s3 = cm_get(cmap, dirty, r->s3); break;
+        case RT_UMULW: case RT_SMULW: r->s2 = cm_get(cmap, dirty, r->s2); r->s3 = cm_get(cmap, dirty, r->s3); break;
+        case RT_ADDC: case RT_SUBB: r->s2 = cm_get(cmap, dirty, r->s2); r->s3 = cm_get(cmap, dirty, r->s3); r->s4 = cm_get(cmap, dirty, r->s4); break;
         case RT_ST1: case RT_ST2: case RT_ST4: case RT_ST8: case RT_ST8D:
         case RT_JEQ: case RT_JNE: case RT_JULT: case RT_JUGE: case RT_JVGT: case RT_JVGE:
-            r->s0 = cmap[r->s0]; r->s1 = cmap[r->s1]; break;
-        case RT_ST4X: case RT_ST1X: r->s0 = cmap[r->s0]; r->s1 = cmap[r->s1]; r->s2 = cmap[r->s2]; break;
+            r->s0 = cm_get(cmap, dirty, r->s0); r->s1 = cm_get(cmap, dirty, r->s1); break;
+        case RT_ST4X: case RT_ST1X: r->s0 = cm_get(cmap, dirty, r->s0); r->s1 = cm_get(cmap, dirty, r->s1); r->s2 = cm_get(cmap, dirty, r->s2); break;
         case RT_JNZ: case RT_JEQI: case RT_JNEI: case RT_JTST: case RT_JNTST: case RT_JSGT8: case RT_JSLT8:
-            r->s0 = cmap[r->s0]; break;
-        case RT_INCJLT: r->s1 = cmap[r->s1]; break;
+            r->s0 = cm_get(cmap, dirty, r->s0); break;
+        case RT_INCJLT: r->s1 = cm_get(cmap, dirty, r->s1); break;
         default: break;
     }
 }
 
 static int v6_region_isolated(const RawProg *rp, uint32_t st, uint32_t len) {
     uint32_t en = st + len;
-    for (size_t fi = 0; fi < rp->n_fns; fi++)
-        if (rp->fns[fi].entry > st && rp->fns[fi].entry < en) return 0;
-    for (uint32_t p = 0; p < rp->n_ops; p++) {
+    for (uint32_t p = 0; p < (uint32_t)rp->n_ops; p++) {
         if (p >= st && p < en) continue;
         if (raw_is_branch(rp->ops[p].tag) && rp->ops[p].tgt > st && rp->ops[p].tgt < en) return 0;
     }
+    return 1;
+}
+
+static int v6_check_loop_wr(const RawProg *rp, const Live256 *lv_exit, uint32_t st, uint32_t len,
+                            const uint16_t *invs, int n_inv, const uint16_t *outs, int n_out) {
+    Live256 wr = {{0}};
+    for (uint32_t k = 0; k < len; k++) {
+        Live256 od, ou; raw_op_defs_uses(rp, &rp->ops[st + k], &od, &ou);
+        lv_or_into(&wr, &od);
+    }
+    for (int i = 0; i < n_inv; i++) if (lv_get(&wr, invs[i])) return 0;
+    Live256 allow = {{0}};
+    for (int i = 0; i < n_out; i++) lv_set(&allow, outs[i]);
+    for (int w = 0; w < 4; w++) if ((wr.w[w] & lv_exit->w[w] & ~allow.w[w]) != 0) return 0;
     return 1;
 }
 
@@ -301,6 +327,187 @@ static int try_emit_std_kernel(const RawProg *rp, const Live256 *live_out, uint3
     return 0;
 }
 
+static int try_emit_limb_addsub4_v6(const RawProg *rp, const Live256 *live_out, uint32_t st, uint32_t fn_end, UOp *u) {
+    if (st + 37 > fn_end) return 0;
+    const RawOp *o = &rp->ops[st];
+    if (o[35].tag!=RT_ADDI || o[35].imm!=4 || o[35].mask!=~0ULL || o[35].s0!=o[35].s1 ||
+        o[36].tag!=RT_JULT || o[36].tgt!=st || o[36].s0!=o[35].s0) return 0;
+    uint8_t op_tag = o[5].tag;
+    if (!((op_tag==RT_ADDC && o[5].aux1==64) || op_tag==RT_SUBB) || o[5].mask!=~0ULL) return 0;
+    uint16_t idx = o[35].s0, lim = o[36].s1;
+    if (o[0].tag!=RT_SHLI || o[0].aux1!=3 || o[0].mask!=~0ULL || o[0].s1!=idx ||
+        o[1].tag!=RT_ADDM || o[1].mask!=~0ULL || !((o[1].s1==o[0].s0)^(o[1].s2==o[0].s0)) ||
+        o[2].tag!=RT_LD8 || o[2].s1!=o[1].s0 ||
+        o[3].tag!=RT_ADDM || o[3].mask!=~0ULL || !((o[3].s1==o[0].s0)^(o[3].s2==o[0].s0)) ||
+        o[4].tag!=RT_LD8 || o[4].s1!=o[3].s0 ||
+        o[6].tag!=RT_ADDM || o[6].mask!=~0ULL || !((o[6].s1==o[0].s0)^(o[6].s2==o[0].s0)) ||
+        o[7].tag!=RT_ST8 || o[7].s0!=o[5].s0 || o[7].s1!=o[6].s0) return 0;
+    uint16_t abase = (o[1].s1==o[0].s0)?o[1].s2:o[1].s1, bbase = (o[3].s1==o[0].s0)?o[3].s2:o[3].s1, obase = (o[6].s1==o[0].s0)?o[6].s2:o[6].s1;
+    uint16_t va0 = o[2].s0, vb0 = o[4].s0, c0 = o[5].s4, ccur = o[5].s1;
+    if (op_tag==RT_ADDC ? !((o[5].s2==va0&&o[5].s3==vb0)||(o[5].s2==vb0&&o[5].s3==va0)) : !(o[5].s2==va0&&o[5].s3==vb0)) return 0;
+    for (uint32_t k = 1; k < 4; k++) {
+        const RawOp *l = &o[8 + (k - 1) * 9];
+        if (l[0].tag!=RT_ADDI || l[0].imm!=k || l[0].mask!=~0ULL || l[0].s1!=idx ||
+            l[1].tag!=RT_SHLI || l[1].aux1!=3 || l[1].mask!=~0ULL || l[1].s1!=l[0].s0 ||
+            l[2].tag!=RT_ADDM || l[2].mask!=~0ULL || !((l[2].s1==l[1].s0&&l[2].s2==abase)||(l[2].s2==l[1].s0&&l[2].s1==abase)) ||
+            l[3].tag!=RT_LD8 || l[3].s1!=l[2].s0 ||
+            l[4].tag!=RT_ADDM || l[4].mask!=~0ULL || !((l[4].s1==l[1].s0&&l[4].s2==bbase)||(l[4].s2==l[1].s0&&l[4].s1==bbase)) ||
+            l[5].tag!=RT_LD8 || l[5].s1!=l[4].s0 ||
+            l[6].tag!=op_tag || l[6].mask!=~0ULL || (op_tag==RT_ADDC && l[6].aux1!=64) || l[6].s4!=ccur ||
+            l[7].tag!=RT_ADDM || l[7].mask!=~0ULL || !((l[7].s1==l[1].s0&&l[7].s2==obase)||(l[7].s2==l[1].s0&&l[7].s1==obase)) ||
+            l[8].tag!=RT_ST8 || l[8].s0!=l[6].s0 || l[8].s1!=l[7].s0) return 0;
+        uint16_t vak = l[3].s0, vbk = l[5].s0;
+        if (op_tag==RT_ADDC ? !((l[6].s2==vak&&l[6].s3==vbk)||(l[6].s2==vbk&&l[6].s3==vak)) : !(l[6].s2==vak&&l[6].s3==vbk)) return 0;
+        ccur = l[6].s1;
+    }
+    if (ccur != c0 || idx == c0 || !v6_region_isolated(rp, st, 37)) return 0;
+    uint16_t invs[4] = {lim, abase, bbase, obase}, outs[2] = {idx, c0};
+    if (!v6_check_loop_wr(rp, &live_out[st + 36], st, 37, invs, 4, outs, 2)) return 0;
+    memset(u,0,sizeof(*u)); u->kind=UK_FALLBACK; u->fb_fn=h_limb_addsub4_loop; u->fb_slots=1; u->fb_broff=-1; u->out_slot=255;
+    u->payload[0]=(uint8_t)idx; u->payload[1]=(uint8_t)lim; u->payload[2]=(uint8_t)abase; u->payload[3]=(uint8_t)bbase;
+    u->payload[4]=(uint8_t)obase; u->payload[5]=(uint8_t)c0; u->payload[6]=(op_tag==RT_SUBB)?1:0;
+    return 37;
+}
+
+static int try_emit_limb_mul_v6(const RawProg *rp, const Live256 *live_out, uint32_t st, uint32_t fn_end, UOp *u) {
+    const RawOp *o = &rp->ops[st];
+    if (st + 9 > fn_end || o[0].tag!=RT_SHLI || o[0].aux1!=3 || o[0].mask!=~0ULL ||
+        o[1].tag!=RT_ADDM || o[1].mask!=~0ULL || !((o[1].s1==o[0].s0)^(o[1].s2==o[0].s0)) ||
+        o[2].tag!=RT_LD8 || o[2].s1!=o[1].s0 || o[3].tag!=RT_UMULW || o[3].aux1!=64 || o[3].mask!=~0ULL ||
+        !((o[3].s2==o[2].s0)^(o[3].s3==o[2].s0))) return 0;
+    uint32_t d = (o[4].tag==RT_MOVI && o[4].imm==0) ? 1 : 0;
+    uint16_t idx = o[0].s1, bbase = (o[1].s1==o[0].s0)?o[1].s2:o[1].s1, ai = (o[3].s2==o[2].s0)?o[3].s3:o[3].s2;
+    uint16_t lo0 = o[3].s0, hi0 = o[3].s1;
+    if (st + 9 + d > fn_end || o[4+d].tag!=RT_ADDC || o[4+d].aux1!=64 || o[4+d].mask!=~0ULL ||
+        !((o[4+d].s2==lo0)^(o[4+d].s3==lo0)) || o[5+d].tag!=RT_ADDM || o[5+d].mask!=~0ULL ||
+        !((o[5+d].s1==o[0].s0)^(o[5+d].s2==o[0].s0)) || o[6+d].tag!=RT_ST8 || o[6+d].s0!=o[4+d].s0 || o[6+d].s1!=o[5+d].s0) return 0;
+    uint16_t carry = (o[4+d].s2==lo0)?o[4+d].s3:o[4+d].s2, c0 = o[4+d].s1, z = o[4+d].s4;
+    uint16_t obase = (o[5+d].s1==o[0].s0)?o[5+d].s2:o[5+d].s1;
+    if (d && (z != o[4].s0 || z == idx || z == carry)) return 0;
+    /* 1x mul1 (9 or 10 ops) */
+    if (o[7+d].tag==RT_ADDC && o[7+d].aux1==64 && o[7+d].mask==~0ULL && o[7+d].s0==carry && o[7+d].s4==c0 &&
+        ((o[7+d].s2==hi0&&o[7+d].s3==z)||(o[7+d].s2==z&&o[7+d].s3==hi0)) &&
+        o[8+d].tag==RT_INCJLT && o[8+d].tgt==st && o[8+d].s0==idx) {
+        uint16_t lim = o[8+d].s1; uint32_t L = 9 + d;
+        if (idx!=carry && v6_region_isolated(rp, st, L)) {
+            uint16_t invs[5] = {lim, bbase, obase, ai, z}, outs[3] = {idx, carry, z};
+            if (v6_check_loop_wr(rp, &live_out[st+L-1], st, L, invs, d ? 4 : 5, outs, d ? 3 : 2)) {
+                memset(u,0,sizeof(*u)); u->kind=UK_FALLBACK; u->fb_fn=h_limb_mul1_loop; u->fb_slots=1; u->fb_broff=-1; u->out_slot=255;
+                u->payload[0]=(uint8_t)idx; u->payload[1]=(uint8_t)lim; u->payload[2]=(uint8_t)bbase; u->payload[3]=(uint8_t)obase;
+                u->payload[4]=(uint8_t)ai; u->payload[5]=(uint8_t)carry; u->payload[6]=(uint8_t)z; u->payload[7]=(uint8_t)d;
+                return (int)L;
+            }
+        }
+    }
+    /* 4x mul1 (34 or 35 ops) */
+    uint32_t L4 = 34 + d;
+    if (st + L4 <= fn_end) {
+        uint16_t hprev = hi0, cprev = c0;
+        for (uint32_t k = 1; k < 4; k++) {
+            const RawOp *l = &o[7 + d + (k - 1) * 8];
+            if (l[0].tag!=RT_ADDI || l[0].imm!=k || l[0].mask!=~0ULL || l[0].s1!=idx ||
+                l[1].tag!=RT_SHLI || l[1].aux1!=3 || l[1].mask!=~0ULL || l[1].s1!=l[0].s0 ||
+                l[2].tag!=RT_ADDM || l[2].mask!=~0ULL || !((l[2].s1==l[1].s0&&l[2].s2==bbase)||(l[2].s2==l[1].s0&&l[2].s1==bbase)) ||
+                l[3].tag!=RT_LD8 || l[3].s1!=l[2].s0 ||
+                l[4].tag!=RT_UMULW || l[4].aux1!=64 || l[4].mask!=~0ULL || !((l[4].s2==l[3].s0&&l[4].s3==ai)||(l[4].s3==l[3].s0&&l[4].s2==ai)) ||
+                l[5].tag!=RT_ADDC || l[5].aux1!=64 || l[5].mask!=~0ULL || l[5].s4!=cprev ||
+                !((l[5].s2==l[4].s0&&l[5].s3==hprev)||(l[5].s3==l[4].s0&&l[5].s2==hprev)) ||
+                l[6].tag!=RT_ADDM || l[6].mask!=~0ULL || !((l[6].s1==l[1].s0&&l[6].s2==obase)||(l[6].s2==l[1].s0&&l[6].s1==obase)) ||
+                l[7].tag!=RT_ST8 || l[7].s0!=l[5].s0 || l[7].s1!=l[6].s0) return 0;
+            hprev = l[4].s1; cprev = l[5].s1;
+        }
+        const RawOp *t = &o[31 + d];
+        if (t[0].tag==RT_ADDC && t[0].aux1==64 && t[0].mask==~0ULL && t[0].s0==carry && t[0].s4==cprev &&
+            ((t[0].s2==hprev&&t[0].s3==z)||(t[0].s2==z&&t[0].s3==hprev)) &&
+            t[1].tag==RT_ADDI && t[1].imm==4 && t[1].mask==~0ULL && t[1].s0==idx && t[1].s1==idx &&
+            t[2].tag==RT_JULT && t[2].tgt==st && t[2].s0==idx && idx!=carry && v6_region_isolated(rp, st, L4)) {
+            uint16_t lim = t[2].s1;
+            uint16_t invs[5] = {lim, bbase, obase, ai, z}, outs[3] = {idx, carry, z};
+            if (v6_check_loop_wr(rp, &live_out[st+L4-1], st, L4, invs, d ? 4 : 5, outs, d ? 3 : 2)) {
+                memset(u,0,sizeof(*u)); u->kind=UK_FALLBACK; u->fb_fn=h_limb_mul4_loop; u->fb_slots=1; u->fb_broff=-1; u->out_slot=255;
+                u->payload[0]=(uint8_t)idx; u->payload[1]=(uint8_t)lim; u->payload[2]=(uint8_t)bbase; u->payload[3]=(uint8_t)obase;
+                u->payload[4]=(uint8_t)ai; u->payload[5]=(uint8_t)carry; u->payload[6]=(uint8_t)z; u->payload[7]=(uint8_t)d;
+                return (int)L4;
+            }
+        }
+    }
+    return 0;
+}
+
+static int try_emit_mulsub_v6(const RawProg *rp, const Live256 *live_out, uint32_t st, uint32_t fn_end, UOp *u) {
+    const RawOp *o = &rp->ops[st];
+    if (st + 12 > fn_end || o[0].tag!=RT_SHLI || o[0].aux1!=3 || o[0].mask!=~0ULL ||
+        o[1].tag!=RT_ADDM || o[1].mask!=~0ULL || !((o[1].s1==o[0].s0)^(o[1].s2==o[0].s0)) ||
+        o[2].tag!=RT_LD8 || o[2].s1!=o[1].s0 || o[3].tag!=RT_UMULW || o[3].aux1!=64 || o[3].mask!=~0ULL ||
+        !((o[3].s2==o[2].s0)^(o[3].s3==o[2].s0)) ||
+        o[4].tag!=RT_ADDC || o[4].aux1!=64 || o[4].mask!=~0ULL || !((o[4].s2==o[3].s0)^(o[4].s3==o[3].s0))) return 0;
+    uint16_t idx = o[0].s1, bbase = (o[1].s1==o[0].s0)?o[1].s2:o[1].s1, qh = (o[3].s2==o[2].s0)?o[3].s3:o[3].s2;
+    uint16_t bo = (o[4].s2==o[3].s0)?o[4].s3:o[4].s2, z = o[4].s4;
+    /* 1x mulsub (12 ops) */
+    if (o[5].tag==RT_ADDM && o[5].mask==~0ULL && ((o[5].s1==o[0].s0)^(o[5].s2==o[0].s0)) &&
+        o[6].tag==RT_LD8 && o[6].s1==o[5].s0 &&
+        o[7].tag==RT_SUBB && o[7].mask==~0ULL && o[7].s2==o[6].s0 && o[7].s3==o[4].s0 && o[7].s4==z &&
+        o[8].tag==RT_ST8 && o[8].s0==o[7].s0 && o[8].s1==o[5].s0 &&
+        o[9].tag==RT_ADDC && o[9].aux1==64 && o[9].mask==~0ULL && o[9].s4==o[4].s1 &&
+        ((o[9].s2==o[3].s1&&o[9].s3==z)||(o[9].s2==z&&o[9].s3==o[3].s1)) &&
+        o[10].tag==RT_ADDC && o[10].aux1==64 && o[10].mask==~0ULL && o[10].s0==bo && o[10].s4==o[7].s1 &&
+        ((o[10].s2==o[9].s0&&o[10].s3==z)||(o[10].s2==z&&o[10].s3==o[9].s0)) &&
+        o[11].tag==RT_INCJLT && o[11].tgt==st && o[11].s0==idx && idx!=bo && v6_region_isolated(rp, st, 12)) {
+        uint16_t nb = o[11].s1, ubase = (o[5].s1==o[0].s0)?o[5].s2:o[5].s1;
+        uint16_t invs[5] = {nb, bbase, ubase, qh, z}, outs[2] = {idx, bo};
+        if (v6_check_loop_wr(rp, &live_out[st+11], st, 12, invs, 5, outs, 2)) {
+            memset(u,0,sizeof(*u)); u->kind=UK_FALLBACK; u->fb_fn=h_limb_mulsub1_loop; u->fb_slots=1; u->fb_broff=-1; u->out_slot=255;
+            u->payload[0]=(uint8_t)idx; u->payload[1]=(uint8_t)nb; u->payload[2]=(uint8_t)bbase; u->payload[3]=(uint8_t)ubase;
+            u->payload[4]=(uint8_t)qh; u->payload[5]=(uint8_t)bo; u->payload[6]=(uint8_t)z;
+            return 12;
+        }
+    }
+    /* 4x mulsub (44 ops) */
+    if (st + 44 <= fn_end) {
+        uint16_t shs[4], ps[4], hprev = o[3].s1, cprev = o[4].s1;
+        shs[0] = o[0].s0; ps[0] = o[4].s0;
+        for (uint32_t k = 1; k < 4; k++) {
+            const RawOp *l = &o[5 + (k - 1) * 6];
+            if (l[0].tag!=RT_ADDI || l[0].imm!=k || l[0].mask!=~0ULL || l[0].s1!=idx ||
+                l[1].tag!=RT_SHLI || l[1].aux1!=3 || l[1].mask!=~0ULL || l[1].s1!=l[0].s0 ||
+                l[2].tag!=RT_ADDM || l[2].mask!=~0ULL || !((l[2].s1==l[1].s0&&l[2].s2==bbase)||(l[2].s2==l[1].s0&&l[2].s1==bbase)) ||
+                l[3].tag!=RT_LD8 || l[3].s1!=l[2].s0 ||
+                l[4].tag!=RT_UMULW || l[4].aux1!=64 || l[4].mask!=~0ULL || !((l[4].s2==l[3].s0&&l[4].s3==qh)||(l[4].s3==l[3].s0&&l[4].s2==qh)) ||
+                l[5].tag!=RT_ADDC || l[5].aux1!=64 || l[5].mask!=~0ULL || l[5].s4!=cprev ||
+                !((l[5].s2==l[4].s0&&l[5].s3==hprev)||(l[5].s3==l[4].s0&&l[5].s2==hprev))) return 0;
+            shs[k] = l[1].s0; ps[k] = l[5].s0; hprev = l[4].s1; cprev = l[5].s1;
+        }
+        if (o[23].tag!=RT_ADDC || o[23].aux1!=64 || o[23].mask!=~0ULL || o[23].s4!=cprev ||
+            !((o[23].s2==hprev&&o[23].s3==z)||(o[23].s2==z&&o[23].s3==hprev))) return 0;
+        uint16_t chi = o[23].s0, ubase = 0xffff, brp = z;
+        for (uint32_t k = 0; k < 4; k++) {
+            const RawOp *l = &o[24 + k * 4];
+            if (l[0].tag!=RT_ADDM || l[0].mask!=~0ULL || !((l[0].s1==shs[k])^(l[0].s2==shs[k])) ||
+                l[1].tag!=RT_LD8 || l[1].s1!=l[0].s0 ||
+                l[2].tag!=RT_SUBB || l[2].mask!=~0ULL || l[2].s2!=l[1].s0 || l[2].s3!=ps[k] || l[2].s4!=brp ||
+                l[3].tag!=RT_ST8 || l[3].s0!=l[2].s0 || l[3].s1!=l[0].s0) return 0;
+            uint16_t ub = (l[0].s1==shs[k])?l[0].s2:l[0].s1;
+            if (k == 0) ubase = ub; else if (ub != ubase) return 0;
+            brp = l[2].s1;
+        }
+        if (o[40].tag==RT_ADDC && o[40].aux1==64 && o[40].mask==~0ULL && o[40].s0==bo && o[40].s4==brp &&
+            ((o[40].s2==chi&&o[40].s3==z)||(o[40].s2==z&&o[40].s3==chi)) &&
+            o[41].tag==RT_ADDI && o[41].imm==4 && o[41].mask==~0ULL && o[41].s0==idx && o[41].s1==idx &&
+            o[42].tag==RT_ADDI && o[42].imm==4 && o[42].mask==~0ULL && o[42].s1==idx &&
+            o[43].tag==RT_JUGE && o[43].tgt==st && o[43].s1==o[42].s0 && idx!=bo && v6_region_isolated(rp, st, 44)) {
+            uint16_t nb = o[43].s0;
+            uint16_t invs[5] = {nb, bbase, ubase, qh, z}, outs[2] = {idx, bo};
+            if (v6_check_loop_wr(rp, &live_out[st+43], st, 44, invs, 5, outs, 2)) {
+                memset(u,0,sizeof(*u)); u->kind=UK_FALLBACK; u->fb_fn=h_limb_mulsub4_loop; u->fb_slots=1; u->fb_broff=-1; u->out_slot=255;
+                u->payload[0]=(uint8_t)idx; u->payload[1]=(uint8_t)nb; u->payload[2]=(uint8_t)bbase; u->payload[3]=(uint8_t)ubase;
+                u->payload[4]=(uint8_t)qh; u->payload[5]=(uint8_t)bo; u->payload[6]=(uint8_t)z;
+                return 44;
+            }
+        }
+    }
+    return 0;
+}
+
 static int try_emit_limb_addc_cond_kernel(const RawProg *rp, const Live256 *live_out, uint32_t st, uint32_t fn_end, UOp *u) {
     if (st + 17 > fn_end) return 0;
     const RawOp *o = &rp->ops[st];
@@ -330,6 +537,82 @@ static int try_emit_limb_addc_cond_kernel(const RawProg *rp, const Live256 *live
 }
 
 static int try_emit_addmul1_v6(const RawProg *rp, const Live256 *live_out, uint32_t st, uint32_t fn_end, UOp *u) {
+    /* Form 0: 4x-unrolled 43-op & 1x 12/13-op UMULW+4xADDC loops (bn_mul / bn_sqr) */
+    if (st + 12 <= fn_end) {
+        const RawOp *o = &rp->ops[st];
+        if (o[0].tag==RT_SHLI && o[0].aux1==3 && o[0].mask==~0ULL &&
+            o[1].tag==RT_ADDM && o[1].mask==~0ULL && ((o[1].s1==o[0].s0)^(o[1].s2==o[0].s0)) &&
+            o[2].tag==RT_LD8 && o[2].s1==o[1].s0 && o[3].tag==RT_UMULW && o[3].aux1==64 && o[3].mask==~0ULL &&
+            ((o[3].s2==o[2].s0)^(o[3].s3==o[2].s0))) {
+            uint32_t d = (o[4].tag==RT_MOVI && o[4].imm==0) ? 1 : 0;
+            uint16_t idx = o[0].s1, bbase = (o[1].s1==o[0].s0)?o[1].s2:o[1].s1, ai = (o[3].s2==o[2].s0)?o[3].s3:o[3].s2;
+            uint16_t lo0 = o[3].s0, hi0 = o[3].s1;
+            if (st + 12 + d <= fn_end && o[4+d].tag==RT_ADDC && o[4+d].aux1==64 && o[4+d].mask==~0ULL &&
+                ((o[4+d].s2==lo0)^(o[4+d].s3==lo0)) &&
+                o[5+d].tag==RT_ADDM && o[5+d].mask==~0ULL && ((o[5+d].s1==o[0].s0)^(o[5+d].s2==o[0].s0)) &&
+                o[6+d].tag==RT_LD8 && o[6+d].s1==o[5+d].s0 &&
+                o[7+d].tag==RT_ADDC && o[7+d].aux1==64 && o[7+d].mask==~0ULL && o[7+d].s4==o[4+d].s4 &&
+                ((o[7+d].s2==o[6+d].s0&&o[7+d].s3==o[4+d].s0)||(o[7+d].s2==o[4+d].s0&&o[7+d].s3==o[6+d].s0)) &&
+                o[8+d].tag==RT_ST8 && o[8+d].s0==o[7+d].s0 && o[8+d].s1==o[5+d].s0) {
+                uint16_t carry = (o[4+d].s2==lo0)?o[4+d].s3:o[4+d].s2, ca0 = o[4+d].s1, cb0 = o[7+d].s1, z = o[4+d].s4;
+                uint16_t obase = (o[5+d].s1==o[0].s0)?o[5+d].s2:o[5+d].s1;
+                if (!d || (z == o[4].s0 && z != idx && z != carry)) {
+                    /* 12-op or 13-op 1x addmul1 */
+                    uint32_t L1 = 12 + d;
+                    if (o[9+d].tag==RT_ADDC && o[9+d].aux1==64 && o[9+d].mask==~0ULL && o[9+d].s4==ca0 &&
+                        ((o[9+d].s2==hi0&&o[9+d].s3==z)||(o[9+d].s2==z&&o[9+d].s3==hi0)) &&
+                        o[10+d].tag==RT_ADDC && o[10+d].aux1==64 && o[10+d].mask==~0ULL && o[10+d].s0==carry && o[10+d].s4==cb0 &&
+                        ((o[10+d].s2==o[9+d].s0&&o[10+d].s3==z)||(o[10+d].s2==z&&o[10+d].s3==o[9+d].s0)) &&
+                        o[11+d].tag==RT_INCJLT && o[11+d].tgt==st && o[11+d].s0==idx && idx!=carry && v6_region_isolated(rp, st, L1)) {
+                        uint16_t lim = o[11+d].s1;
+                        uint16_t invs[5] = {lim, bbase, obase, ai, z}, outs[3] = {idx, carry, z};
+                        if (v6_check_loop_wr(rp, &live_out[st+L1-1], st, L1, invs, d ? 4 : 5, outs, d ? 3 : 2)) {
+                            memset(u,0,sizeof(*u)); u->kind=UK_FALLBACK; u->fb_fn=h_limb_addmul1_z_loop; u->fb_slots=1; u->fb_broff=-1; u->out_slot=255;
+                            u->payload[0]=(uint8_t)idx; u->payload[1]=(uint8_t)lim; u->payload[2]=(uint8_t)bbase; u->payload[3]=(uint8_t)obase;
+                            u->payload[4]=(uint8_t)ai; u->payload[5]=(uint8_t)carry; u->payload[6]=(uint8_t)z; u->payload[7]=(uint8_t)d;
+                            return (int)L1;
+                        }
+                    }
+                    /* 43-op 4x addmul1 */
+                    if (!d && st + 43 <= fn_end) {
+                        uint16_t hprev = hi0, cap = ca0, cbp = cb0;
+                        int ok4 = 1;
+                        for (uint32_t k = 1; k < 4 && ok4; k++) {
+                            const RawOp *l = &o[9 + (k - 1) * 10];
+                            if (l[0].tag!=RT_ADDI || l[0].imm!=k || l[0].mask!=~0ULL || l[0].s1!=idx ||
+                                l[1].tag!=RT_SHLI || l[1].aux1!=3 || l[1].mask!=~0ULL || l[1].s1!=l[0].s0 ||
+                                l[2].tag!=RT_ADDM || l[2].mask!=~0ULL || !((l[2].s1==l[1].s0&&l[2].s2==bbase)||(l[2].s2==l[1].s0&&l[2].s1==bbase)) ||
+                                l[3].tag!=RT_LD8 || l[3].s1!=l[2].s0 ||
+                                l[4].tag!=RT_UMULW || l[4].aux1!=64 || l[4].mask!=~0ULL || !((l[4].s2==l[3].s0&&l[4].s3==ai)||(l[4].s3==l[3].s0&&l[4].s2==ai)) ||
+                                l[5].tag!=RT_ADDC || l[5].aux1!=64 || l[5].mask!=~0ULL || l[5].s4!=cap ||
+                                !((l[5].s2==l[4].s0&&l[5].s3==hprev)||(l[5].s3==l[4].s0&&l[5].s2==hprev)) ||
+                                l[6].tag!=RT_ADDM || l[6].mask!=~0ULL || !((l[6].s1==l[1].s0&&l[6].s2==obase)||(l[6].s2==l[1].s0&&l[6].s1==obase)) ||
+                                l[7].tag!=RT_LD8 || l[7].s1!=l[6].s0 ||
+                                l[8].tag!=RT_ADDC || l[8].aux1!=64 || l[8].mask!=~0ULL || l[8].s4!=cbp ||
+                                !((l[8].s2==l[7].s0&&l[8].s3==l[5].s0)||(l[8].s3==l[7].s0&&l[8].s2==l[5].s0)) ||
+                                l[9].tag!=RT_ST8 || l[9].s0!=l[8].s0 || l[9].s1!=l[6].s0) { ok4 = 0; break; }
+                            hprev = l[4].s1; cap = l[5].s1; cbp = l[8].s1;
+                        }
+                        if (ok4 && o[39].tag==RT_ADDC && o[39].aux1==64 && o[39].mask==~0ULL && o[39].s4==cap &&
+                            ((o[39].s2==hprev&&o[39].s3==z)||(o[39].s2==z&&o[39].s3==hprev)) &&
+                            o[40].tag==RT_ADDC && o[40].aux1==64 && o[40].mask==~0ULL && o[40].s0==carry && o[40].s4==cbp &&
+                            ((o[40].s2==o[39].s0&&o[40].s3==z)||(o[40].s2==z&&o[40].s3==o[39].s0)) &&
+                            o[41].tag==RT_ADDI && o[41].imm==4 && o[41].mask==~0ULL && o[41].s0==idx && o[41].s1==idx &&
+                            o[42].tag==RT_JULT && o[42].tgt==st && o[42].s0==idx && idx!=carry && v6_region_isolated(rp, st, 43)) {
+                            uint16_t lim = o[42].s1;
+                            uint16_t invs[5] = {lim, bbase, obase, ai, z}, outs[2] = {idx, carry};
+                            if (v6_check_loop_wr(rp, &live_out[st+42], st, 43, invs, 5, outs, 2)) {
+                                memset(u,0,sizeof(*u)); u->kind=UK_FALLBACK; u->fb_fn=h_limb_addmul4_loop; u->fb_slots=1; u->fb_broff=-1; u->out_slot=255;
+                                u->payload[0]=(uint8_t)idx; u->payload[1]=(uint8_t)lim; u->payload[2]=(uint8_t)bbase; u->payload[3]=(uint8_t)obase;
+                                u->payload[4]=(uint8_t)ai; u->payload[5]=(uint8_t)carry; u->payload[6]=(uint8_t)z;
+                                return 43;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     /* Form A: 17-op branchless ifOpt trunc(1) form */
     if (st + 17 <= fn_end) {
         const RawOp *o = &rp->ops[st];
@@ -498,7 +781,8 @@ static int try_emit_scan_kernel(const RawProg *rp, const Live256 *live_out, uint
     return 0;
 }
 
-static void emit_fallback_uop(const RawProg *rp, const RawOp *r, uint32_t fi, const uint16_t *fn_stride, UOp *u) {
+static void emit_fallback_uop(const RawProg *rp, const RawOp *r, uint16_t stride, UOp *u) {
+    (void)rp;
     memset(u, 0, sizeof(*u)); u->kind = UK_FALLBACK; u->fb_slots = 1; u->fb_broff = -1; u->out_slot = 255;
     uint8_t *b = u->payload;
     switch (r->tag) {
@@ -557,18 +841,21 @@ static void emit_fallback_uop(const RawProg *rp, const RawOp *r, uint32_t fi, co
         case RT_JNTST: u->fb_fn=h_c_jntst64; b[0]=r->s0; put_u64(b+8,r->imm); u->fb_slots=2; u->fb_broff=4; u->br_tgt=r->tgt; break;
         case RT_JVGT: u->fb_fn=h_c_jvgt; b[0]=r->s0; b[1]=r->s1; u->fb_broff=4; u->br_tgt=r->tgt; break;
         case RT_JVGE: u->fb_fn=h_c_jvge; b[0]=r->s0; b[1]=r->s1; u->fb_broff=4; u->br_tgt=r->tgt; break;
-        case RT_CALL: {
-            uint16_t stride = (fi < rp->n_fns) ? fn_stride[fi] : 256;
+        case RT_CALL:
             u->fb_fn=h_call; b[0]=r->s0; b[1]=r->s1; b[2]=(uint8_t)(stride&0xff); b[3]=(uint8_t)(stride>>8); put_u32(b+4,r->tgt); break;
-        }
         case RT_RET: u->fb_fn=h_ret; b[0]=r->s0; break;
+        case RT_LIMB_KERN:
+            u->fb_fn=h_limb_desc_loop; u->fb_slots=2; u->fb_broff=12; u->br_tgt=r->tgt;
+            b[0]=(uint8_t)r->s0; b[1]=(uint8_t)r->s1; b[2]=(uint8_t)r->s2; b[3]=(uint8_t)r->s3; b[4]=r->aux1;
+            b[5]=(uint8_t)(r->imm&0xffU); b[6]=(uint8_t)((r->imm>>16)&0xffU);
+            b[7]=(uint8_t)((r->imm>>32)&0xffU); b[8]=(uint8_t)((r->imm>>48)&0xffU); break;
         default: u->fb_fn=h_c_trap; break;
     }
 }
 
 static inline int fits_i32(uint64_t x) { return (int64_t)x >= -0x80000000LL && (int64_t)x <= 0x7fffffffLL; }
 
-static size_t lower_bb_to_uops(const RawProg *rp, uint32_t fi, const uint16_t *fn_stride,
+static size_t lower_bb_to_uops(const RawProg *rp, uint16_t stride,
                                const RawOp *seq, const Live256 *lv, size_t n, uint8_t sink, uint8_t zero, UOp *uops) {
     size_t nu = 0;
     for (size_t i = 0; i < n; ) {
@@ -718,6 +1005,15 @@ static size_t lower_bb_to_uops(const RawProg *rp, uint32_t fi, const uint16_t *f
                     if (op==0||op==1) { u->kind=UK_JEQ_RI32; u->payload[0]=r0->s1; u->payload[1]=(op==1); put_u32(u->payload+8,(uint32_t)r0->imm); u->br_tgt=seq[i+1].tgt; }
                     else { u->kind=UK_JLT_RI32; u->payload[0]=r0->s1; u->payload[1]=(op==5||op==3); u->payload[2]=(op==3||op==4); put_u32(u->payload+8,(uint32_t)r0->imm); u->br_tgt=seq[i+1].tgt; }
                     nu++; i+=2; continue;
+                } else if (op >= 2) {
+                    if (op == 2) { u->kind=UK_JULT_RI64; u->payload[0]=r0->s1; put_u64(u->payload+8, r0->imm); u->br_tgt=seq[i+1].tgt; nu++; i+=2; continue; }
+                    if (op == 3) {
+                        if (r0->imm == ~0ULL) { u->kind=UK_JMP; u->br_tgt=seq[i+1].tgt; }
+                        else { u->kind=UK_JULT_RI64; u->payload[0]=r0->s1; put_u64(u->payload+8, r0->imm + 1); u->br_tgt=seq[i+1].tgt; }
+                        nu++; i+=2; continue;
+                    }
+                    if (op == 4) { u->kind=UK_JUGT_RI64; u->payload[0]=r0->s1; put_u64(u->payload+8, r0->imm); u->br_tgt=seq[i+1].tgt; nu++; i+=2; continue; }
+                    if (op == 5) { u->kind=UK_JUGT_RI64; u->payload[0]=r0->s1; put_u64(u->payload+8, r0->imm - 1); u->br_tgt=seq[i+1].tgt; nu++; i+=2; continue; }
                 }
             }
             if (r0->tag==RT_CMPI && r0->aux2==56 && op>=6 && op<=9) {
@@ -796,32 +1092,52 @@ static size_t lower_bb_to_uops(const RawProg *rp, uint32_t fi, const uint16_t *f
             case RT_JMP: u->kind=UK_JMP; u->br_tgt=r0->tgt; break;
             default: break;
         }
-        if (u->kind == UK_FALLBACK) emit_fallback_uop(rp, r0, fi, fn_stride, u);
+        if (u->kind == UK_FALLBACK) emit_fallback_uop(rp, r0, stride, u);
         nu++; i += 1;
     }
     return nu;
 }
 
-static size_t opt_and_lower_single_bb(const RawProg *rp, uint32_t fi, const uint16_t *fn_stride,
+static size_t opt_and_lower_single_bb(const RawProg *rp, uint16_t stride,
                                       RawOp *bb_seq, Live256 *bb_lv, uint8_t *dead_buf, size_t slen,
                                       uint8_t sink, uint8_t zero, UOp *out_uops) {
-    uint8_t cmap[256], is_u32[256] = {0};
-    for (int s = 0; s < 256; s++) cmap[s] = (uint8_t)s;
+    uint8_t cmap[256];
+    uint64_t cmap_dirty_w[4] = {0, 0, 0, 0}, is_u32_w[4] = {0, 0, 0, 0};
     for (size_t k = 0; k < slen; k++) {
         RawOp *r = &bb_seq[k];
-        if (r->tag != RT_CALL && r->tag != RT_RET) rewrite_reads(r, cmap);
-        if (r->tag == RT_TRUNC && r->mask == 0xffffffffULL && is_u32[r->s1]) r->tag = RT_MOV;
+        if ((cmap_dirty_w[0] | cmap_dirty_w[1] | cmap_dirty_w[2] | cmap_dirty_w[3]) &&
+            r->tag != RT_CALL && r->tag != RT_RET && r->tag != RT_LIMB_KERN) {
+            rewrite_reads(r, cmap, cmap_dirty_w);
+        }
+        if (r->tag == RT_TRUNC && r->mask == 0xffffffffULL && ((is_u32_w[r->s1 >> 6] >> (r->s1 & 63)) & 1ULL)) r->tag = RT_MOV;
         Live256 od, ou; raw_op_defs_uses(rp, r, &od, &ou);
         for (int w = 0; w < 4; w++) {
             uint64_t m = od.w[w];
             while (m) {
                 int ds = (w << 6) + __builtin_ctzll(m);
-                for (int s = 0; s < 256; s++) if (cmap[s] == ds) cmap[s] = (uint8_t)s;
-                cmap[ds] = (uint8_t)ds; is_u32[ds] = 0; m &= m - 1;
+                if (cmap_dirty_w[0] | cmap_dirty_w[1] | cmap_dirty_w[2] | cmap_dirty_w[3]) {
+                    for (int dw = 0; dw < 4; dw++) {
+                        uint64_t dm = cmap_dirty_w[dw];
+                        while (dm) {
+                            int b = __builtin_ctzll(dm);
+                            int s = (dw << 6) + b;
+                            if (cmap[s] == ds) cmap_dirty_w[dw] &= ~(1ULL << b);
+                            dm &= dm - 1;
+                        }
+                    }
+                }
+                cmap_dirty_w[ds >> 6] &= ~(1ULL << (ds & 63));
+                is_u32_w[ds >> 6] &= ~(1ULL << (ds & 63));
+                m &= m - 1;
             }
         }
-        if (r->tag == RT_MOV || r->tag == RT_ZEXT) { cmap[r->s0] = cmap[r->s1]; is_u32[r->s0] = is_u32[r->s1]; }
-        else if (raw_produces_u32(r)) is_u32[r->s0] = 1;
+        if (r->tag == RT_MOV || r->tag == RT_ZEXT) {
+            uint8_t dst = (uint8_t)r->s0, src = cm_get(cmap, cmap_dirty_w, r->s1);
+            if (src != dst) { cmap[dst] = src; cmap_dirty_w[dst >> 6] |= (1ULL << (dst & 63)); }
+            else cmap_dirty_w[dst >> 6] &= ~(1ULL << (dst & 63));
+            if ((is_u32_w[r->s1 >> 6] >> (r->s1 & 63)) & 1ULL) is_u32_w[dst >> 6] |= (1ULL << (dst & 63));
+            else is_u32_w[dst >> 6] &= ~(1ULL << (dst & 63));
+        } else if (raw_produces_u32(r)) is_u32_w[r->s0 >> 6] |= (1ULL << (r->s0 & 63));
     }
     /* Local cmp-sinking: sink RT_CMP/RT_CMPI past 1..3 pure ops right up to RT_SELECT */
     for (size_t k = 0; k + 2 < slen; k++) {
@@ -871,6 +1187,6 @@ static size_t opt_and_lower_single_bb(const RawProg *rp, uint32_t fi, const uint
         if ((cur->tag==RT_AND||cur->tag==RT_OR||cur->tag==RT_XOR) && cur->s2==pd && cur->s1!=pd) { uint16_t t=cur->s1; cur->s1=cur->s2; cur->s2=t; }
         else if ((cur->tag==RT_JEQ||cur->tag==RT_JNE) && cur->s1==pd && cur->s0!=pd) { uint16_t t=cur->s0; cur->s0=cur->s1; cur->s1=t; }
     }
-    return lower_bb_to_uops(rp, fi, fn_stride, bb_seq, bb_lv, slen, sink, zero, out_uops);
+    return lower_bb_to_uops(rp, stride, bb_seq, bb_lv, slen, sink, zero, out_uops);
 }
 """
