@@ -68,6 +68,7 @@ globs = [
   "LeanQbe.T.Amd64.Examples.BenchWindow",
   "LeanQbe.T.Amd64.Examples.NativeCollatz",
   "LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs",
+  "LeanQbe.T.Amd64.Examples.NativeGrindLinarith",
   "LeanQbe.T.Amd64.Examples.NativeLratBytes",
   "LeanQbe.T.Amd64.Frame",
   "LeanQbe.T.Amd64.FrameLemmas",
