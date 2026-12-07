@@ -1410,7 +1410,15 @@ class TestNativeStaticGuard(unittest.TestCase):
                 "`axiomInfo` / `AxiomVal` / `addDeclWithoutChecking` outside the allowlist",
             ),
             (
-                {"scripts/AuditAxioms.lean": "def main : IO Unit := pure ()\n"},
+                {"attest/LeanQbeAttest.lean": good_hook + "meta def badHook := setInterpHook none\n"},
+                "forbidden sealed `.interp` hook identifier `setInterpHook`",
+            ),
+            (
+                {"LeanQbe/T/BypassHook.lean": "module\ndef h : InterpHookFn := sorry\n"},
+                "forbidden sealed `.interp` hook identifier `InterpHookFn`",
+            ),
+            (
+                {"LeanQbeTest/T/CompilerCoverageFixture.lean": "def main : IO Unit := pure ()\n"},
                 "stale `axiomInfo` allowlist entry",
             ),
             (
@@ -1432,7 +1440,7 @@ class TestNativeStaticGuard(unittest.TestCase):
             {
                 "bv_decide_qbe/BvDecideQbe/FFI.lean": "module\ndef f := addDecl <| .axiomDecl x\n",
                 "bv_decide_qbe/BvDecideQbe/Prover.lean": "module\ndef g := ctx.axiomDeclRange?\n",
-                "scripts/AuditAxioms.lean": "def f := fun | .axiomInfo _ => 1 | _ => 0\n",
+                "LeanQbeTest/T/CompilerCoverageFixture.lean": "def f := fun | .axiomInfo _ => 1 | _ => 0\n",
             }
         )
         self.assertEqual(ok_allow.returncode, 0, ok_allow.stdout + ok_allow.stderr)
@@ -1546,6 +1554,15 @@ class TestNativeStaticGuard(unittest.TestCase):
                     )
                 },
                 "forbidden token in TCB_RUNTIME_ENCODE",
+            ),
+            (
+                {
+                    "LeanQbe/T/Native/ExecConfigElab.lean": good_exec_elab.replace(
+                        "-- END TCB_RUNTIME_ENCODE",
+                        "def tryInterpHook : Nat := 0\n-- END TCB_RUNTIME_ENCODE",
+                    )
+                },
+                "forbidden sealed `.interp` hook identifier `tryInterpHook`",
             ),
             (
                 {

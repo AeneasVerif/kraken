@@ -32,7 +32,6 @@ inductive ExecPolicy where
 inductive ExecMechanism where
   | native (arch : NativeArch)
   | interp
-  | interpHook
   | kernel
   deriving Repr, BEq, DecidableEq, Inhabited
 
@@ -300,11 +299,6 @@ initialize registerBuiltinAttribute {
 /-- Dynamic scratch read-slice descriptors `(scratchIdx, byteOffset, byteLen)` for `probeExec`. -/
 abbrev ProbeSlices := Array (Nat × Nat × Nat)
 
-/-- Trust-bearing `.interp` accelerator hook `(uc, flatNat, fn, abi, inputs) ↦ (rc, outs)`.
-Minted observations are tagged `_interp_hook_obs` with existential fuel. -/
-abbrev InterpHookFn :=
-  Name → Nat → String → NativeAbi → Array ByteArray → IO (Option (UInt64 × Array ByteArray))
-
 -- BEGIN TCB_RUNTIME_ENCODE
 -- Trusted runtime-to-term helpers connected to `LeanQbeAttest` observation axioms;
 -- guarded by `native/check.sh` (line cap and same bans as `attest/LeanQbeAttest.lean`).
@@ -350,21 +344,6 @@ def kCheckProbes (a : NativeAbi) (r? : Option ProbeSlices) (k : Bool) : MetaM Pr
     if a.scratch.size ≤ j || a.scratch[j]! < o + l then throwError "attest: bad probe {j}"
   if k && !(r?.isNone || rs == defRs) then throwError "attest: .kernelOnly slice mismatch"
   return rs
-
-/-- Try a trust-bearing `.interp` hook after verifying `unit ≡ mkConst uc` and ABI output shapes.
-Returns `.inl res` (`mechanism := .interpHook`) on hit or `.inr flatNat` on miss. -/
-def tryInterpHook (h? : Option InterpHookFn) (env : Environment) (unit : Lean.Expr) (uc : Name)
-    (fnNatE : Lean.Expr) (fn : String) (abi : NativeAbi) (ins : Array ByteArray) :
-    MetaM (Sum ExecResult Nat) := do
-  let chk (r : UInt64 × Array ByteArray) : MetaM ExecResult := do
-    unless r.2.size == abi.outs.size && (r.2.zip abi.outs).all fun (b, (_, l)) => b.size == l do
-      throwError "attest: interp hook output shape mismatch"
-    return { rc := r.1, outputs := r.2, mechanism := .interpHook }
-  let ok := uc != .anonymous && (Kernel.isDefEq env {} unit (mkConst uc) matches .ok true)
-  if ok then if let some r ← h?.elim (pure none) (· uc 0 fn abi ins) then return .inl (← chk r)
-  let n ← kNatLit env fnNatE
-  match ← h?.elim (pure none) (· (if ok then uc else .anonymous) n fn abi ins) with
-  | some r => return .inl (← chk r) | none => return .inr n
 
 -- END TCB_RUNTIME_ENCODE
 

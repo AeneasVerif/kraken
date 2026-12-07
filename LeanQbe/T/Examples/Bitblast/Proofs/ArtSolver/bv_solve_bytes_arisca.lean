@@ -1119,7 +1119,7 @@ public theorem bv_solve_bytes_arisca_wp (Γ : Env)
     (hFill : Γ.Has "bv_fill_miter_olit" bvFillMiterOlitSpec)
     (hArisca : Γ.Has "arisca_full_solve_and_check_aig" ariscaFullSolveAndCheckAigSpec) :
     bvSolveBytesAriscaSpec.Le (Func.wp Γ bv_solve_bytes_arisca_body) := by
-  rintro ⟨progPtr, progLen, vmCtx, fuel, workPtr, workCap, ⟨⟩⟩ mem Q X
+  rintro ⟨progPtr, _progLen, vmCtx, fuel, workPtr, workCap, ⟨⟩⟩ mem Q X
     ⟨progBytes, memBase, memLen, memCap, R, hplen, hwmem, hQ⟩
   obtain ⟨hlen_cap, hm⟩ := wasmMemInv_split_host hwmem
   let Rw := R ⋆ wasmHostFrame vmCtx memBase memLen memCap
