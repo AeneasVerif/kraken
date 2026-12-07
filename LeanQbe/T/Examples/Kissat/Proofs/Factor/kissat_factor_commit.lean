@@ -193,7 +193,7 @@ private theorem phase4_unwatch_one {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     wp Γ Q X (.call (as := [i64, i32, i32]) (bs := []) "kissat_factor_unwatch_large"
       (.var hp, .var lit, .var cref, ()) fun _ => k) m := by
   have hm_a := commitMem_to_arrSet rfl (fun _ _ _ => rfl) pkg.mem
-  refine C0HeadStep.head_wp_call (vs := (hp, lit, cref, ())) rfl (hUwArr _ _ _ _ ?_)
+  refine FC.Head.head_wp_call (vs := (hp, lit, cref, ())) rfl (hUwArr _ _ _ _ ?_)
   refine ⟨h, vs, R, by decide, by decide, watchHdrBounds_of_factor pkg.st.bounds, pkg.st.lens,
     pkg.st.wit.watches.layout, hm_a, ?_⟩
   intro wvec' wstk' wu' m' h' vs' hl' _ _ _ hfw' hm'
@@ -711,7 +711,7 @@ private theorem commit_init_and_stores_step {Γ : Env} {Q : Post [Ty.bool]} {X :
         intro a ha; have := hc1.lens a ha; cases a <;> cases h1 <;> exact this
       clear hm5
       have hInitArr := initFreshVarCommit_of_spec hInitFresh
-      refine C0HeadStep.head_wp_call
+      refine FC.Head.head_wp_call
         (vs := (hp, BitVec.setWidth 32 h1.cur_vars, ())) rfl (hInitArr _ _ _ _ ?_)
       refine ⟨h1c, vs1, R, hb1c, ?_, hlen1c, ?_, ?_⟩
       · change (BitVec.setWidth 32 h1.cur_vars).toNat < (h1.cur_vars + 1#64).toNat
@@ -1167,7 +1167,7 @@ private theorem commit_pre_step {Γ : Env} {Q : Post [Ty.bool]} {X : XPost} {m :
         exact commitState_to_Q hc0 false (fun h => absurd h Bool.false_ne_true)
           (commitMem_to_arrSet rfl (fun _ _ _ => rfl) hcm0) hQ
     · ftactic =>
-        refine C0HeadStep.head_wp_call (vs := (h0.scratch_cap, ())) rfl (hCap _ _ _ _ ?_)
+        refine FC.Head.head_wp_call (vs := (h0.scratch_cap, ())) rfl (hCap _ _ _ _ ?_)
         dsimp only [factorStepsCapSpec]
         let sc := BitVec.ofNat 32 (factorStepsCap h0.scratch_cap.toNat)
         have hsc_ne0 : sc ≠ 0#32 := by

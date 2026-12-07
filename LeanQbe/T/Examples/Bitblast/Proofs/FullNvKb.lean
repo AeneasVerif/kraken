@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.BenchmarkCertKit
 public import LeanQbe.T.Examples.Bitblast.FidelityPlanBridge
+public import LeanQbe.T.Examples.Bitblast.Proofs.FullNvKbMod
 public import LeanQbe.T.Examples.Kissat.Src.Full
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Full
 public import LeanQbe.T.NvKit.InterpPin
@@ -193,37 +194,7 @@ public theorem nvAbsorpSlab_rel : nvAbsorpSlab.Rel nvAbsorpMem := by
   · simp only [hlt, ↓reduceIte]
     exact List.getElem?_eq_none (by omega)
 
-/-! ## 3. Closed `kbPlanLinkedMod` (`KLinked.kbMod`) & Kernel `t_kernel_rfl` Witness -/
-
-/-- Arch-free closed linked module matching `KLinked.kbMod` when instantiated at
-`kissatUnsatPkg`. -/
-@[expose] public def kbPlanLinkedMod (pkg : KissatUnsatPkg) : Module :=
-  bitblastPlanLinkedModOfPkg pkg fullPlan
-
-/-- Canonical linked environment for `kbPlanLinkedMod pkg`. -/
-@[expose] public def kbPlanLinkedEnv (pkg : KissatUnsatPkg) : Env :=
-  bitblastLinkedEnvOfPkg pkg
-
-private theorem hDisjBool :
-    (kissatModule.fns.map Fn.name).all
-      (fun s => !(bitblastModule.fns.map Fn.name).contains s) = true := by
-  t_kernel_rfl
-
-private theorem hDisjKissat :
-    ∀ s ∈ kissatModule.fns.map Fn.name, s ∉ bitblastModule.fns.map Fn.name := by
-  intro s hs hbb
-  have h1 := List.all_eq_true.mp hDisjBool s hs
-  rw [List.contains_iff_mem.mpr hbb] at h1
-  cases h1
-
-public theorem kbPlanLinked_moduleOk (pkg : KissatUnsatPkg)
-    (hEntry : pkg.entryFn = "kissat_solve_bytes") (hmod : pkg.mod = kissatModule) :
-    ModuleOk (kbPlanLinkedEnv pkg) (kbPlanLinkedMod pkg) := by
-  have hExt : pkg.mod.externs = [] := by rw [hmod]; rfl
-  have hEx : pkg.mod.exits = [] := by rw [hmod]; rfl
-  have hDisj : ∀ s ∈ pkg.mod.fns.map Fn.name, s ∉ bitblastModule.fns.map Fn.name := by
-    rw [hmod]; exact hDisjKissat
-  exact bitblastPlanLinkedEnv_moduleOk pkg fullPlan hEntry hExt hEx hDisj
+/-! ## 3. Kernel `t_kernel_rfl` Non-Vacuity Witness on `kbPlanLinkedMod` -/
 
 /-- Pre-reified flat table for `kbPlanLinkedMod` (`64` Bitblast fns + `454` pre-reified Kissat
 segment fns from `InlSeg.allFlatFns allSegs`). -/

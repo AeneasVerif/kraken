@@ -14,12 +14,11 @@ public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.C0HeadStep
-meta import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ProofKit
 meta import LeanQbe.T.Logic.ProofKit
 import Kraken.Mem
 import Kraken.Separation
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 
 /-!
 # Verification and DIMACS Round-Trip Proofs for `ExportCnfFmt`
@@ -51,7 +50,6 @@ open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.ProofKit
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ByteArrayDecimal
 open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Kissat LeanQbe.T.Examples.Kissat.Ref

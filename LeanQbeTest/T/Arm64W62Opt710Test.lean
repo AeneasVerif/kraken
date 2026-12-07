@@ -123,8 +123,9 @@ def scrReuseStoreFn : Fn :=
 
 #guard armChk [scrReuseStoreFn]
 #guard insnCount (armCode [scrReuseStoreFn]) < insnCount (armCodeOff [scrReuseStoreFn])
-#guard countDirs isLdrPoolDir (armCode [scrReuseStoreFn]) == 1 &&
-  countDirs isLdrPoolDir (armCodeOff [scrReuseStoreFn]) == 3
+#guard countDirs isLdrPoolDir (armCode [scrReuseStoreFn]) == 0 &&
+  countDirs isMovkDir (armCode [scrReuseStoreFn]) == 3 &&
+  countDirs isMovkDir (armCodeOff [scrReuseStoreFn]) == 9
 
 /-- Repeated 64-bit constant in straight-line `xor` ops reuses `.X17` across instructions. -/
 def scrReuseAluFn : Fn :=
@@ -170,9 +171,9 @@ def preferRegImmFn : Fn :=
         .ret (.var s, .var k, ()))⟩
 
 #guard armChk [preferRegImmFn]
-#guard countDirs isLdrPoolDir (armCode [preferRegImmFn]) == 2
-#guard countDirs isLdrPoolDir (armCode [preferRegImmFn]) <
-  countDirs isLdrPoolDir (armCodeOff [preferRegImmFn])
+#guard countDirs isLdrPoolDir (armCode [preferRegImmFn]) == 0
+#guard countDirs isMovkDir (armCode [preferRegImmFn]) <
+  countDirs isMovkDir (armCodeOff [preferRegImmFn])
 #guard insnCount (armCode [preferRegImmFn]) < insnCount (armCodeOff [preferRegImmFn])
 
 /-! ## 5. `OPT-10a`: Canonical Zero-Extension Elision & Cross-Block `.gprZ` -/

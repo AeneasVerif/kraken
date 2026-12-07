@@ -71,7 +71,6 @@ open LeanQbe.T.Examples.Native.CecFrontDoorProc
 open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Proofs.Full
-open LeanQbe.T.Examples.Kissat.Build.Inl.Full
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Ref.BVProg
 open LeanQbe.T.Examples.Bitblast.Spec

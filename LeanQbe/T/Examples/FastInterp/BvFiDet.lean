@@ -15,6 +15,7 @@ import LeanQbe.T.FastInterp.DetBridgeLemmas
 import LeanQbe.T.FastInterp.LayoutLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 
 /-!
 # Theorem B Agreement Bridge for Bitblast (`FastInterp.BvFiDet`)

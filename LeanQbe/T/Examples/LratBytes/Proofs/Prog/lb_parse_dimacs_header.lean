@@ -7,8 +7,6 @@ module
 public import LeanQbe.T.Examples.LratBytesProg
 public import LeanQbe.T.Examples.LratBytes.Spec.Prog.lb_parse_dimacs_header
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.DimacsScan
-import LeanQbe.T.Logic.C0HeadStep
-meta import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -29,7 +27,6 @@ open Std Std.ExtHashMap Std.Sat
 open Kraken.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.LratBytes

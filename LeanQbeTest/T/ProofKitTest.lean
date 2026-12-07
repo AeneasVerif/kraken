@@ -3,9 +3,10 @@ module
 import LeanQbe.T.Frontend.C0
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Logic.ProofKit
 meta import LeanQbe.T.Frontend.C0
+meta import LeanQbe.T.Logic.FrameCalc.HeadCore
 meta import LeanQbe.T.Logic.ProofKit
 
 /-!
@@ -166,7 +167,7 @@ private theorem sum_arr64_spec (Γ : Env) (p : BitVec 64) (xs : List (BitVec 64)
     (hQ : ∀ m', (array64 p xs ⋆ R) m' → Q (prefixSum64 xs n.toNat, ()) m') :
     Func.wp Γ sum_arr64.body (p, n, ()) m Q X := by
   dsimp only [Func.wp, sum_arr64, sum_arr64_body]
-  c0_hsteps_nogrp
+  c0_hstraight
   refine wp_while_cursor64 (β := BitVec 64) (α := BitVec 64) 0 n.toNat xs
     (fun acc => (acc, ()))
     (fun idx acc => acc = prefixSum64 xs idx)
@@ -180,14 +181,21 @@ private theorem sum_arr64_spec (Γ : Env) (p : BitVec 64) (xs : List (BitVec 64)
     have hlen := hcur.hi_le
     have hacc := hcur.inv
     have hidx64 : idx < 2 ^ 64 := by have := n.isLt; omega
-    c0_hsteps
-    · have hback_step := hback (idx + 1) (acc + xs[idx]) ml (by omega)
-        (hcur.step (by c0_bv_omega)
-          (by rw [hacc, prefixSum64_succ xs (hcur.idx_lt_length (by c0_bv_omega))]))
+    c0_hsplit
+    · have hlt : idx < n.toNat := by c0_bv_omega
+      have hidx_len : idx < xs.length := hcur.idx_lt_length hlt
+      have hi_bv : (BitVec.ofNat 64 idx).toNat < xs.length := by
+        rw [ArrayCursorInv.toNat_ofNat_lt hidx64]; exact hidx_len
+      c0_hstraight
+      refine FC.Head.head_wp_load rfl (c0_load_array64 hmem hi_bv) ?_
+      c0_hsteps
+      have hback_step := hback (idx + 1) (acc + xs[idx]'hidx_len) ml (by omega)
+        (hcur.step hlt (by rw [hacc, prefixSum64_succ xs hidx_len]))
         hmem
       simpa only [ArrayCursorInv.ofNat_add_one, ArrayCursorInv.toNat_ofNat_lt hidx64]
         using hback_step
-    · obtain ⟨rfl, hacc_done⟩ := hcur.done (by c0_bv_omega)
+    · c0_hsteps
+      obtain ⟨rfl, hacc_done⟩ := hcur.done (by c0_bv_omega)
       subst hacc_done
       exact hQ ml hmem
 
@@ -199,7 +207,7 @@ private theorem inc_arr32_spec (Γ : Env) (p : BitVec 64) (xs₀ : List (Val i32
       OutsideSliceAgrees 0 n.toNat xs₀ xs → (array p xs ⋆ R) m' → Q () m') :
     Func.wp Γ inc_arr32.body (p, n, ()) m Q X := by
   dsimp only [Func.wp, inc_arr32, inc_arr32_body]
-  c0_hsteps_nogrp
+  c0_hstraight
   refine wp_while_mut_cursor64 (β := Val i32) (α := Unit) 0 n.toNat xs₀
     (fun _ => ())
     (fun idx xs _ => ∀ k < idx, xs[k]? = some (xs₀[k]?.getD 0#32 + 1#32))
@@ -215,9 +223,17 @@ private theorem inc_arr32_spec (Γ : Env) (p : BitVec 64) (xs₀ : List (Val i32
     have hlen_eq := hcur.len_eq
     have hinv := hcur.inv
     have hidx64 : idx < 2 ^ 64 := by have := n.isLt; omega
-    c0_hsteps
+    c0_hsplit
     · have hlt : idx < n.toNat := by c0_bv_omega
       have hidx_len : idx < xs.length := hcur.idx_lt_length hlt
+      have hi_bv : (BitVec.ofNat 64 idx).toNat < xs.length := by
+        rw [ArrayCursorInv.toNat_ofNat_lt hidx64]; exact hidx_len
+      c0_hstraight
+      refine FC.Head.head_wp_load rfl (c0_load_array hmem hi_bv rfl (by decide)) ?_
+      c0_hstraight
+      refine FC.Head.head_wp_store rfl rfl (c0_store_array _ hmem hi_bv rfl (by decide)) ?_
+      intro ml' hmem'
+      c0_hsteps
       have hinv' : ∀ k < idx + 1,
           (xs.set idx (xs[idx] + 1#32))[k]? = some (xs₀[k]?.getD 0#32 + 1#32) := by
         intro k hk
@@ -232,11 +248,12 @@ private theorem inc_arr32_spec (Γ : Env) (p : BitVec 64) (xs₀ : List (Val i32
         · rw [List.getElem?_set_ne (Ne.symm hkx)]
           exact hinv k (by omega)
       rw [ArrayCursorInv.ofNat_add_one]
-      refine hback (idx + 1) (xs.set idx (xs[idx] + 1#32)) () _ (by omega)
+      refine hback (idx + 1) (xs.set idx (xs[idx] + 1#32)) () ml' (by omega)
         (hcur.step_set hlt (xs[idx] + 1#32) hinv') ?_
-      simp only [ArrayCursorInv.toNat_ofNat_lt hidx64] at *
-      assumption
-    · obtain ⟨rfl, hlen_done, hout_done, hinv_done⟩ := hcur.done (by c0_bv_omega)
+      dsimp only [Arg.val_var, OfNat.ofNat] at hmem'
+      simpa only [ArrayCursorInv.toNat_ofNat_lt hidx64] using hmem'
+    · c0_hsteps
+      obtain ⟨rfl, hlen_done, hout_done, hinv_done⟩ := hcur.done (by c0_bv_omega)
       exact hQ xs ml hlen_done hinv_done hout_done hmem
 
 #print axioms bv_c0_preserves_eq

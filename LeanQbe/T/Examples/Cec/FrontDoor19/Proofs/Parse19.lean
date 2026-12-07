@@ -16,7 +16,6 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.TailrecLoop
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.Arith
 
 /-!
@@ -32,7 +31,6 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Cec.FrontDoor19.Proofs
 
 open LeanQbe.T
-open LeanQbe.T.ProofKit
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Cec.Spec (bytesMem)
@@ -169,9 +167,9 @@ public theorem fd19_hdr_tail_wp (Γ : Env)
                       (v.toNat :: acc) := by
                   rw [hParse, hRemEq, parseHdr19Tail_step_field hNlNone hSpSome hDecSome]
                   rfl
-                have hRemSub : (rem - 1).toNat = rem.toNat - 1 := by c0_bv_omega [hRemPos, hRem]
+                have hRemSub : (rem - 1).toNat = rem.toNat - 1 := by bv_omega
                 have hIdxAdd : (idx + 1).toNat = idx.toNat + 1 := by
-                  c0_bv_omega [hRemPos, hRem, hIdx]
+                  bv_omega
                 refine wp_join_group (ts := [i32])
                   (fun (ans', ()) m' =>
                     ans'.toNat = (v.toNat :: acc).reverse.getD target.toNat 0 ∧
@@ -196,7 +194,7 @@ public theorem fd19_hdr_tail_wp (Γ : Env)
                     refine ⟨v.toNat :: acc,
                       ⟨by rw [hRemSub]; omega,
                        by rw [hIdxAdd, hRemSub]; omega,
-                       by simp [hAccLen],
+                       by simp [hAccLen]; omega,
                        hAns',
                        by rw [hRemSub]; exact hPNext,
                        hmNext⟩,
@@ -223,7 +221,10 @@ public theorem fd19_hdr_tail_wp (Γ : Env)
         fsteps_nogrp
         · ftactic =>
             intro _
-            have hRem0 : rem.toNat = 0 := by omega
+            have hRem0 : rem.toNat = 0 := by
+              have h : ¬ 0#32 < rem := ‹_›
+              rw [BitVec.lt_def] at h
+              change ¬ 0 < rem.toNat at h; omega
             have hCh : parseCh (bs.take n.toNat) pCur.toNat 10 =
                 some pNl.toNat := hNlT ‹okNl = true›
             have hDone : parseHdr19Tail (bs.take n.toNat) pos.toNat 4 [] =
@@ -237,7 +238,10 @@ public theorem fd19_hdr_tail_wp (Γ : Env)
         · ftactic => intro h; cases h
         · ftactic =>
             intro _
-            have hRem0 : rem.toNat = 0 := by omega
+            have hRem0 : rem.toNat = 0 := by
+              have h : ¬ 0#32 < rem := ‹_›
+              rw [BitVec.lt_def] at h
+              change ¬ 0 < rem.toNat at h; omega
             rw [hParse, hRem0]
             unfold parseHdr19Tail
             have hFail : parseCh (bs.take n.toNat) pCur.toNat 10 = none := by
@@ -275,7 +279,7 @@ public theorem fd19_skip_lits_wp (Γ : Env)
           · ftactic =>
               have hKLtN : k.toNat < cnt.toNat := ‹k.toNat < cnt.toNat›
               have hKAdd : (k + 1).toNat = k.toNat + 1 := by
-                have := cnt.isLt; c0_bv_omega [hKLtN]
+                have := cnt.isLt; bv_omega
               have hRem : cnt.toNat - k.toNat = (cnt.toNat - (k.toNat + 1)) + 1 := by omega
               have hDec : parseDec (bs.take n.toNat) pCur.toNat =
                   some (UInt32.ofBitVec lit1, p1.toNat) := hNumT ‹ok1 = true›
@@ -292,7 +296,7 @@ public theorem fd19_skip_lits_wp (Γ : Env)
                 exact parseLitSecAux_step_nat hDec hLitMax hCh10
               refine ⟨acc.push (UInt32.ofBitVec lit1),
                 ⟨by rw [hKAdd]; omega,
-                 by simp [hAcc],
+                 by simp [hAcc]; omega,
                  by rw [hKAdd]; exact hPNext,
                  hm⟩,
                 by rw [hKAdd]; omega⟩
@@ -342,7 +346,7 @@ public theorem fd19_sum_sizes_wp (Γ : Env)
           · ftactic =>
               have hKLtN : k.toNat < cnt.toNat := ‹k.toNat < cnt.toNat›
               have hKAdd : (k + 1).toNat = k.toNat + 1 := by
-                have := cnt.isLt; c0_bv_omega [hKLtN]
+                have := cnt.isLt; bv_omega
               have hRem : cnt.toNat - k.toNat = (cnt.toNat - (k.toNat + 1)) + 1 := by omega
               have hDec : parseDec (bs.take n.toNat) pCur.toNat =
                   some (UInt32.ofBitVec sz1, p1.toNat) := hNumT ‹ok1 = true›
@@ -363,7 +367,7 @@ public theorem fd19_sum_sizes_wp (Γ : Env)
                     acc.foldl (· + ·) 0 + sz1.toNat := by
                   simp
                 rw [hF, ← hSum]
-                c0_bv_omega [hNoOv]
+                bv_omega
               have hPNext : parseJusticeSizesAux (bs.take n.toNat) cnt.toNat pos.toNat #[] =
                   parseJusticeSizesAux (bs.take n.toNat) (cnt.toNat - (k.toNat + 1)) p2.toNat
                     (acc.push sz1.toNat) := by
@@ -371,7 +375,7 @@ public theorem fd19_sum_sizes_wp (Γ : Env)
                 exact parseJusticeSizesAux_step hDec hCh10
               refine ⟨acc.push sz1.toNat,
                 ⟨by rw [hKAdd]; omega,
-                 by simp [hAcc],
+                 by simp [hAcc]; omega,
                  fun x hx => by
                    simp only [Array.toList_push, List.mem_append, List.mem_singleton] at hx
                    rcases hx with h | rfl
@@ -1135,7 +1139,7 @@ public theorem fd19_skip_props_wp (Γ : Env)
   have hML : (2 * bufM + 1).toNat = 2 * bufHdr.M + 1 := by
     have hMax : bufHdr.M ≤ fdAigerMaxMNat := hBufM
     unfold fdAigerMaxMNat at hMax
-    c0_bv_omega [hSideM]
+    bv_omega
   have hMemSwap : ∀ (ctxP : Mem 64 → Prop) m',
       (ctxP ⋆ bytesMem bufPtr bufBs ⋆ otherMem ⋆ R_arena ⋆ R) m' ↔
         (bytesMem s.aig0_ptr aig0Bs ⋆ bytesMem s.aig1_ptr aig1Bs ⋆ ctxP ⋆ R_arena ⋆ R) m' := by
@@ -1244,9 +1248,13 @@ public theorem fd19_skip_props_wp (Γ : Env)
                                         (parseAigerHdr19_field_eq hBufTake hHdrSide
                                           (hFT ‹okF = true›)).2.2 rfl
                                       have hBCnt : (BitVec.setWidth 64 valB).toNat = bufHdr.B := by
-                                        simp [BitVec.toNat_setWidth, hB_eq]
+                                        rw [BitVec.toNat_setWidth,
+                                          Nat.mod_eq_of_lt (Nat.lt_trans valB.isLt (by decide)),
+                                          hB_eq]
                                       have hFCnt : (BitVec.setWidth 64 valF).toNat = bufHdr.F := by
-                                        simp [BitVec.toNat_setWidth, hF_eq]
+                                        rw [BitVec.toNat_setWidth,
+                                          Nat.mod_eq_of_lt (Nat.lt_trans valF.isLt (by decide)),
+                                          hF_eq]
                                       obtain ⟨bad, hBad⟩ := hS1T ‹okS1 = true›
                                       rw [hBufTake, hBCnt] at hBad
                                       obtain ⟨jSizes, hJSz, hJSum⟩ := hSumT ‹okSum = true›
@@ -1283,9 +1291,13 @@ public theorem fd19_skip_props_wp (Γ : Env)
                                         (parseAigerHdr19_field_eq hBufTake hHdrSide
                                           (hFT ‹okF = true›)).2.2 rfl
                                       have hBCnt : (BitVec.setWidth 64 valB).toNat = bufHdr.B := by
-                                        simp [BitVec.toNat_setWidth, hB_eq]
+                                        rw [BitVec.toNat_setWidth,
+                                          Nat.mod_eq_of_lt (Nat.lt_trans valB.isLt (by decide)),
+                                          hB_eq]
                                       have hFCnt : (BitVec.setWidth 64 valF).toNat = bufHdr.F := by
-                                        simp [BitVec.toNat_setWidth, hF_eq]
+                                        rw [BitVec.toNat_setWidth,
+                                          Nat.mod_eq_of_lt (Nat.lt_trans valF.isLt (by decide)),
+                                          hF_eq]
                                       obtain ⟨bad, hBad⟩ := hS1T ‹okS1 = true›
                                       rw [hBufTake, hBCnt] at hBad
                                       obtain ⟨jSizes, hJSz, hJSum⟩ := hSumT ‹okSum = true›

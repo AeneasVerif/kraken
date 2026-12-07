@@ -22,7 +22,6 @@ import LeanQbe.T.Examples.Cec.Proofs.Driver.Basic
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
 import LeanQbe.T.Examples.Cec.Proofs.Common.Arena
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -1168,9 +1167,20 @@ public theorem cec_check_equiv_art_cut_aux_wp (Γ : Env)
                 (wHi.toNat + (1#64).toNat) % 2 ^ 64 / 2 ^ (1 : Nat) * (8#64).toNat +
                 (8#64).toNat *
                   (((1#64).toNat + nCut.toNat + nCone.toNat + nAux.toNat) % 2 ^ 64)) % 2 ^ 64 := by
-            rw [← hdimCapEq]; assumption
+            have h := hc
+            rw [hdimCapEq] at h
+            have hwHi64 : wHi.toNat < 2 ^ 64 := Nat.lt_trans wHi.isLt (by decide)
+            have hdc64 : s.dimacs_cap.toNat < 2 ^ 64 := Nat.lt_trans s.dimacs_cap.isLt (by decide)
+            have hsum64 : (wLo.toNat + wHi.toNat) % 2 ^ 32 < 2 ^ 64 :=
+              Nat.lt_trans (Nat.mod_lt _ (by decide)) (by decide)
+            simp only [BitVec.toNat_add, BitVec.toNat_setWidth,
+              BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one,
+              Nat.mod_eq_of_lt hwHi64, Nat.mod_eq_of_lt hdc64,
+              Nat.mod_eq_of_lt hsum64] at h ⊢
+            bv_omega
           have h4raw : ¬ s.new_len.toNat ≤ (nCut.toNat + nCone.toNat) % 2 ^ 64 := by
-            rw [← hnl5]; assumption
+            rw [← hnl5]
+            bv_omega
           obtain ⟨hwHi1, hwLo128, hwHi128, hwTot128, hcutConeLt, hneedLe⟩ :=
             aux_unpack_bounds (wLo := wLo) (wHi := wHi) (nCut := nCut) (nCone := nCone)
               (nAux := nAux) hnewCapBd hnewLeCap hnew1 (by assumption) (by assumption)

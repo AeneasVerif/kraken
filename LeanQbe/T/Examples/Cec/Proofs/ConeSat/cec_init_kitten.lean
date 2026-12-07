@@ -13,7 +13,6 @@ import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
 import LeanQbe.T.Examples.Cec.Proofs.Common.Arena
 import LeanQbe.T.Examples.Cec.Proofs.ConeSat.KittenBridge
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.Basic
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -34,7 +33,6 @@ namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.ProofKit
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Internal

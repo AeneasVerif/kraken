@@ -1,0 +1,6 @@
+(set-logic ALL)
+(declare-const p Int)
+(declare-const q Int)
+(assert (not (=> (= (+ (* 6 p) (* 9 q)) 15) (=> (<= (- (* 4 p) (* 3 q)) 1) (=> (>= (+ (* 5 p) (* 2 q)) 8) (=> (>= p 0) (=> (<= q 6) false)))))))
+(check-sat)
+(get-proof)

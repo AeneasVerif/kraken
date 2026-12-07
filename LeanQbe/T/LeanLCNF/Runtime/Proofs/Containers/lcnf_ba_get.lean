@@ -8,7 +8,8 @@ public import LeanQbe.T.LeanLCNF.LcnfC0Containers
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.lcnf_ba_get
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.L3aHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 import Kraken.Separation
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 
@@ -26,8 +27,8 @@ open LeanQbe.T.C0Step
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
-local macro "r2_step" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; c0_step))
-local macro "r2_steps" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; c0_steps))
+local macro "r2_step" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; lc_hcstep))
+local macro "r2_steps" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; lc_hsteps))
 
 /-- `Γ`-parametric WP soundness proof for `lcnf_ba_get` against `lcnfBaGetSpec`. -/
 public theorem lcnf_ba_get_wp (Γ : Env) :
@@ -41,7 +42,7 @@ public theorem lcnf_ba_get_wp (Γ : Env) :
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hsz64]
   dsimp only [Func.wp, lcnf_ba_get_body]
   change LeanQbe.T.wp _ _ _ _ _
-  c0_step
+  lc_hcstep
   apply wp_load_of (ba_load_sz hcanon hm)
   let iNat :=
     if unboxed ≠ 0#64 then idx.toNat

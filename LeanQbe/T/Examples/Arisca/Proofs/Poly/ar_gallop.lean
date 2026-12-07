@@ -11,7 +11,8 @@ import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
@@ -30,7 +31,6 @@ open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Arisca.Spec
@@ -49,7 +49,7 @@ public theorem ar_gallop_wp (Γ : T.Env)
       poolPtr + BitVec.setWidth 64 idx32 * 4 = poolPtr + BitVec.ofNat 64 (4 * idx32.toNat) := by
     intro idx32; congr 1; apply BitVec.eq_of_toNat_eq
     simp [BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mul_comm _ 4]
-  c0_hsteps
+  ar_hsteps
   refine wp_loop_group (fun rem ⟨base, step, ⟨⟩⟩ m' =>
       m' = m ∧ lo.toNat ≤ base.toNat ∧ base.toNat ≤ n.toNat ∧
       1 ≤ step.toNat ∧ step.toNat ≤ 2 * (n.toNat + 1) ∧
@@ -64,16 +64,16 @@ public theorem ar_gallop_wp (Γ : T.Env)
         rw [hp_add, show (1#64 : BitVec 64).toNat = 1 from rfl]; omega
       rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr hle), hp_add,
         show (1#64 : BitVec 64).toNat = 1 from rfl]
-    try c0_hsteps
+    try ar_hsteps
     · -- `p >= n` -> binary search `[base, n]`
-      c0_hsteps
+      ar_hsteps
       refine wp_loop_group (fun lrem ⟨l, h, ⟨⟩⟩ m2 =>
           m2 = m ∧ lo.toNat ≤ l.toNat ∧ l.toNat ≤ h.toNat ∧ h.toNat ≤ n.toNat ∧
           lrem = h.toNat - l.toNat)
         ?_ ?_
       · intro J2 lrem ⟨l, h, ⟨⟩⟩ m2 hrec2 ⟨hm2, hlo_l, hl_h, hh_n, hlrem⟩
         subst m2
-        try c0_hsteps
+        try ar_hsteps
         · have hl_lt_h : l.toNat < h.toNat := hc
           have hmid_lt : (l + ((h - l) >>> 1#64)).toNat =
               l.toNat + (h.toNat - l.toNat) / 2 := by
@@ -86,7 +86,7 @@ public theorem ar_gallop_wp (Γ : T.Env)
             rw [BitVec.toNat_add, h2, Nat.mod_eq_of_lt hhl]
           have hmid_n : (l + ((h - l) >>> 1#64)).toNat < n.toNat := by omega
           have hmid_tm : (l + ((h - l) >>> 1#64)).toNat < tmArr.length := by omega
-          c0_hsteps
+          ar_hsteps
           have hmidOk := (hTmOk _ hmid_n).1
           have hmid_val : (tmArr[(l + ((h - l) >>> 1#64)).toNat]'hmid_tm).toNat =
               (tmArr.getD (l + ((h - l) >>> 1#64)).toNat 0#32).toNat := by
@@ -114,13 +114,13 @@ public theorem ar_gallop_wp (Γ : T.Env)
                   exact hrec2 (l.toNat + (h.toNat - l.toNat) / 2 - l.toNat)
                     (l, l + ((h - l) >>> 1#64), ⟨⟩) m (by omega)
                     ⟨rfl, hlo_l, by omega, by omega, by rw [hmid_lt]⟩
-        · c0_hsteps
+        · ar_hsteps
           have hl_ret : (l.setWidth 32).toNat = l.toNat := by
             have := n.isLt
             rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
           exact hQ (l.setWidth 32) (by omega) (by omega)
       · intro J2 hJ2
-        c0_hsteps
+        ar_hsteps
         have hn64 : (n.setWidth 64).toNat = n.toNat := by
           have := n.isLt; rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
         exact hJ2 (n.toNat - base.toNat) (base, n.setWidth 64, ⟨⟩) m
@@ -135,7 +135,7 @@ public theorem ar_gallop_wp (Γ : T.Env)
         have hlt := Nat.lt_of_not_le hc
         rw [h1] at hlt; omega
       have hp_tm : (base + step - 1#64).toNat < tmArr.length := by omega
-      c0_hsteps
+      ar_hsteps
       have hpOk := (hTmOk _ hp_lt_n).1
       have hp_val : (tmArr[(base + step - 1#64).toNat]'hp_tm).toNat =
           (tmArr.getD (base + step - 1#64).toNat 0#32).toNat := by
@@ -147,7 +147,7 @@ public theorem ar_gallop_wp (Γ : T.Env)
           (by framecalc), fun cmp _ => ?_⟩)
       · dsimp only [Arg.val]; rw [← hp_val]; exact hptr_eq _
       · dsimp only [Arg.val]; exact hqPtr
-      · c0_hsteps
+      · ar_hsteps
         · have hp1 : (base + step - 1#64 + 1#64).toNat = base.toNat + step.toNat := by
             have := n.isLt
             rw [BitVec.toNat_add, hp_nat, show (1#64 : BitVec 64).toNat = 1 from rfl,
@@ -163,14 +163,14 @@ public theorem ar_gallop_wp (Γ : T.Env)
           rw [hp1, hshl]
           exact ⟨by omega, by omega, by omega, by omega, rfl⟩
         · -- `!(cmp < 0)` -> binary search `[base, p]`
-          c0_hsteps
+          ar_hsteps
           refine wp_loop_group (fun lrem ⟨l, h, ⟨⟩⟩ m2 =>
               m2 = m ∧ lo.toNat ≤ l.toNat ∧ l.toNat ≤ h.toNat ∧ h.toNat ≤ n.toNat ∧
               lrem = h.toNat - l.toNat)
             ?_ ?_
           · intro J2 lrem ⟨l, h, ⟨⟩⟩ m2 hrec2 ⟨hm2, hlo_l, hl_h, hh_n, hlrem⟩
             subst m2
-            try c0_hsteps
+            try ar_hsteps
             · have hl_lt_h : l.toNat < h.toNat := hc
               have hmid_lt : (l + ((h - l) >>> 1#64)).toNat =
                   l.toNat + (h.toNat - l.toNat) / 2 := by
@@ -183,7 +183,7 @@ public theorem ar_gallop_wp (Γ : T.Env)
                 rw [BitVec.toNat_add, h2, Nat.mod_eq_of_lt hhl]
               have hmid_n : (l + ((h - l) >>> 1#64)).toNat < n.toNat := by omega
               have hmid_tm : (l + ((h - l) >>> 1#64)).toNat < tmArr.length := by omega
-              c0_hsteps
+              ar_hsteps
               have hmidOk := (hTmOk _ hmid_n).1
               have hmid_val : (tmArr[(l + ((h - l) >>> 1#64)).toNat]'hmid_tm).toNat =
                   (tmArr.getD (l + ((h - l) >>> 1#64)).toNat 0#32).toNat := by
@@ -212,19 +212,19 @@ public theorem ar_gallop_wp (Γ : T.Env)
                       exact hrec2 (l.toNat + (h.toNat - l.toNat) / 2 - l.toNat)
                         (l, l + ((h - l) >>> 1#64), ⟨⟩) m (by omega)
                         ⟨rfl, hlo_l, by omega, by omega, by rw [hmid_lt]⟩
-            · c0_hsteps
+            · ar_hsteps
               have hl_ret : (l.setWidth 32).toNat = l.toNat := by
                 have := n.isLt
                 rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
               exact hQ (l.setWidth 32) (by omega) (by omega)
           · intro J2 hJ2
-            c0_hsteps
+            ar_hsteps
             exact hJ2 ((base.toNat + step.toNat - 1) - base.toNat)
               (base, base + step - 1#64, ⟨⟩) m
               ⟨rfl, hlo_b, by omega, by omega, by rw [hp_nat]⟩
     · exact absurd hc (by decide)
   · intro J hJ
-    c0_hsteps
+    ar_hsteps
     have hlo64 : (lo.setWidth 64).toNat = lo.toNat := by
       have := lo.isLt; rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
     have h1_64 : (1#64 : BitVec 64).toNat = 1 := rfl

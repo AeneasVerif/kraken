@@ -465,23 +465,6 @@ public theorem bv_marksPtr_bounds {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
 
 /-! ### Unary Stepping Helpers for `bv_solve_bytes_body` -/
 
-@[local c0_load] private theorem pre_load_array32_mul4 {base : BitVec 64} {idx : BitVec 32}
-    {xs : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
-    (hi : idx.toNat < xs.length) (hm : (array (t := i32) base xs ⋆ R) m) :
-    loadVal m i32 (base + idx.setWidth 64 * 4) = some (xs.getD idx.toNat 0#32) := by
-  have heq : base + idx.setWidth 64 * 4 = base + BitVec.ofNat 64 (4 * idx.toNat) := by
-    congr 1; apply BitVec.eq_of_toNat_eq
-    have := idx.isLt
-    simp only [BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
-      show (4 : BitVec 64).toNat = 4 from rfl,
-      Nat.mod_eq_of_lt (by omega : idx.toNat < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : idx.toNat * 4 < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : 4 * idx.toNat < 2 ^ 64)]
-    omega
-  rw [heq]
-  have hr := loadVal_array (t := i32) (by decide) hi hm
-  simpa [Ty.bytes, Ty.size, list_getD_eq_getElem xs 0#32 hi] using hr
-
 public theorem bv_solve_bytes_exec_early {M : Module} (hnd : M.namesNodup)
     (hCore : ∀ fn ∈ bbCoreModule.fns, fn ∈ M.fns) (_hSolveMem : bvSolveBytesFn ∈ M.fns)
     {progPtr workPtr fuel : BitVec 64} {progBytes workInit : List UInt8}
@@ -524,7 +507,7 @@ public theorem bv_solve_bytes_exec_early {M : Module} (hnd : M.namesNodup)
         c0_hsplit
         · exact absurd hc hw_ne
         · clear hc; c0_hstraight
-          refine head_wp_jnz rfl
+          refine FC.Head.head_wp_jnz rfl
             (fun hc => False.elim (bv64_sub_max_contra workPtr (BitVec.ofNat 64 workInit.length) hc
               (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hw_fit)))
             (fun hc => ?_)
@@ -601,7 +584,7 @@ public theorem bv_solve_bytes_exec_early {M : Module} (hnd : M.namesNodup)
                 have hm_st : (bytes workPtr workInit ⋆ (bytes progPtr progBytes ⋆ R)) m' := by
                   framecalc using hm
                 obtain ⟨hok, hm_fin⟩ := store_bytes_u64_head (v := 0#64) (by omega) (by omega) hm_st
-                refine head_wp_store
+                refine FC.Head.head_wp_store
                   (P := bytes workPtr (Int.toBytes 8 (0#64 : BitVec 64).toInt ++ workInit.drop 8))
                   (R := bytes progPtr progBytes ⋆ R) rfl rfl ⟨hok, hm_fin⟩ fun m_end hm_end => ?_
                 c0_hstraight
@@ -614,7 +597,7 @@ public theorem bv_solve_bytes_exec_early {M : Module} (hnd : M.namesNodup)
               have hm_st : (bytes workPtr workInit ⋆ (bytes progPtr progBytes ⋆ R)) m_v := by
                 framecalc using hm
               obtain ⟨hok, hm_fin⟩ := store_bytes_u64_head (v := 0#64) (by omega) (by omega) hm_st
-              refine head_wp_store
+              refine FC.Head.head_wp_store
                 (P := bytes workPtr (Int.toBytes 8 (0#64 : BitVec 64).toInt ++ workInit.drop 8))
                 (R := bytes progPtr progBytes ⋆ R) rfl rfl ⟨hok, hm_fin⟩ fun m_end hm_end => ?_
               c0_hstraight
@@ -794,13 +777,13 @@ private theorem load_slice_off_root {h : BitVec 64} {s : BVHdrState}
     (hlt : s.root_node.toNat < so.length)
     (hm : (bvHdrMem h s ⋆ (array (t := i32) s.slice_off_ptr so ⋆ R)) m) :
     loadVal m i32 (s.slice_off_ptr + s.root_node.setWidth 64 * 4#64) =
-      some (so[s.root_node.toNat]'hlt) := by
+      some (so.getD s.root_node.toNat 0#32) := by
   have heq : s.root_node.setWidth 64 * 4#64 = BitVec.ofNat 64 (i32.bytes * s.root_node.toNat) := by
     apply BitVec.eq_of_toNat_eq
     have hi := s.root_node.isLt
     change ((s.root_node.setWidth 64).toNat * 4) % 2 ^ 64 = (4 * s.root_node.toNat) % 2 ^ 64
     rw [BitVec.toNat_setWidth]; omega
-  rw [heq]
+  rw [heq, ← list_getD_eq_getElem so 0#32 hlt]
   exact loadVal_array (t := i32) (by decide) hlt (by framecalc using hm)
 
 local macro "step_hdr_load" lem:term : tactic =>
@@ -843,7 +826,7 @@ public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
       c0_hsplit
       · exact absurd hc hw_ne
       · clear hc; c0_hstraight
-        refine head_wp_jnz rfl
+        refine FC.Head.head_wp_jnz rfl
           (fun hc => False.elim (bv64_sub_max_contra workPtr (BitVec.ofNat 64 workInit.length) hc
             (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hw_fit)))
           (fun hc => ?_)
@@ -950,7 +933,7 @@ public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
                 · clear hc
                   obtain ⟨bs, hbs_len, hst, hm_fin⟩ := bv_solve_bytes_store_val_blast (v := 0#64)
                     hc_wb (by rw [hc_av]; exact h128) (by rw [hc_av]; omega) hok_ev hm_ev hF2
-                  refine head_wp_store rfl rfl ⟨hst, hm_fin⟩ fun m_end hm_end => ?_
+                  refine FC.Head.head_wp_store rfl rfl ⟨hst, hm_fin⟩ fun m_end hm_end => ?_
                   c0_hstraight
                   exact hQ_br _ _
                     (by simp [Int.toBytes_length, List.length_drop]; rw [hbs_len, hc_av]; omega)
@@ -973,11 +956,7 @@ public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
                     obtain ⟨bs, hlen, _, hm_bs⟩ := bvBlastMemAt_to_workBytes hc_wb
                       (by rw [hc_av]; exact h128) (by rw [hc_av]; omega) hok_ev hm_f
                     exact hQ_br bs m2 (by rw [hlen, hc_av]) hm_bs
-                  · have hget_eq : ∀ h, so'[hdr_ev.root_node.toNat]'h =
-                        so'.getD hdr_ev.root_node.toNat 0#32 :=
-                      fun h => list_getD_eq_getElem so' 0#32 h
-                    rw [hget_eq] at hc
-                    exact absurd hroot0 hc
+                  · exact absurd hroot0 hc
                 · cases hc
               · cases hc
             · refine ⟨_, _, hstep_init hinit, fun r m1 ⟨hr_i, hF1⟩ => ?_, fun _ _ _ _ hx => hx⟩
@@ -988,12 +967,9 @@ public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
                 subst hr_e; c0_hsplit
                 · clear hc
                   have hm2_load := hload_root hc_wb hok_ev hso_lt hm_ev hF2
-                  have hget_eq : ∀ h, so'[hdr_ev.root_node.toNat]'h =
-                      so'.getD hdr_ev.root_node.toNat 0#32 :=
-                    fun h => list_getD_eq_getElem so' 0#32 h
                   step_root_lit hm2_load hso_lt
                   c0_hsplit
-                  · rw [hget_eq, hroot1] at hc
+                  · rw [hroot1] at hc
                     exact absurd hc (by decide)
                   · clear hc; c0_hstraight
                     c0_hsplit
@@ -1001,13 +977,12 @@ public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
                       obtain ⟨bs, hbs_len, hst, hm_fin⟩ := bv_solve_bytes_store_val_blast
                         (v := bvTrivialSatMagic) hc_wb (by rw [hc_av]; exact h128)
                         (by rw [hc_av]; omega) hok_ev hm_ev hF2
-                      refine head_wp_store rfl rfl ⟨hst, hm_fin⟩ fun m_end hm_end => ?_
+                      refine FC.Head.head_wp_store rfl rfl ⟨hst, hm_fin⟩ fun m_end hm_end => ?_
                       c0_hstraight
                       exact hQ_br _ _
                         (by simp [Int.toBytes_length, List.length_drop]; rw [hbs_len, hc_av]; omega)
                         (by rw [List.take_left' (Int.toBytes_length 8 _)]) hm_end
-                    · rw [hget_eq] at hc
-                      exact absurd hroot1 hc
+                    · exact absurd hroot1 hc
                 · cases hc
               · cases hc
             · refine ⟨_, _, hstep_init hinit, fun r m1 ⟨hr_i, hF1⟩ => ?_, fun _ _ _ _ hx => hx⟩
@@ -1018,17 +993,12 @@ public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
                 subst hr_e; c0_hsplit
                 · clear hc
                   have hm2_load := hload_root hc_wb hok_ev hso_lt hm_ev hF2
-                  have hget_eq : ∀ h, so'[hdr_ev.root_node.toNat]'h =
-                      so'.getD hdr_ev.root_node.toNat 0#32 :=
-                    fun h => list_getD_eq_getElem so' 0#32 h
                   step_root_lit hm2_load hso_lt
                   c0_hsplit
-                  · rw [hget_eq] at hc
-                    exact absurd hc hne0
+                  · exact absurd hc hne0
                   · clear hc; c0_hstraight
                     c0_hsplit
-                    · rw [hget_eq] at hc
-                      exact absurd hc hne1
+                    · exact absurd hc hne1
                     · clear hc
                       obtain ⟨_, _, _, _, hmptr_bv, hmptr_toNat, _⟩ :=
                         bv_marksPtr_bounds hok_ev haig haig_len_eq (hc_wb ▸ hc_av ▸ hw_fit)
@@ -1054,7 +1024,7 @@ public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
                       step_hdr_load (load_hdr_aig_ptr hm2_load)
                       step_hdr_load (load_hdr_aig_len hm2_load)
                       rw [hmptr_bv]
-                      refine head_wp_store (P := Eq (storeMem m_ev_sub i64 (workPtr + 64#64)
+                      refine FC.Head.head_wp_store (P := Eq (storeMem m_ev_sub i64 (workPtr + 64#64)
                           marksPtr)) (R := Eq m_rest) rfl rfl
                         ⟨storeOk_frame hF2 hok_mp_sub, storeMem_frame hF2 hok_mp_sub marksPtr⟩
                         fun m_mp hF_mp => ?_
@@ -1077,7 +1047,7 @@ public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
                         · obtain ⟨bs, hbs_len, hst0, hm_fin⟩ := bv_solve_bytes_store_val_blast
                             (v := 0#64) hc_wb (by rw [hc_av]; exact h128) (by rw [hc_av]; omega)
                             hok_mp hm_mp_blast hF_ml
-                          refine head_wp_store rfl rfl ⟨hst0, hm_fin⟩ fun m_end hm_end => ?_
+                          refine FC.Head.head_wp_store rfl rfl ⟨hst0, hm_fin⟩ fun m_end hm_end => ?_
                           c0_hstraight
                           exact hQ_oom _ _
                             (by
@@ -1121,7 +1091,6 @@ public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
                                     hdr_ev.work_end.toNat - marksPtr.toNat := by omega
                               omega
                             clear hc hm_hdr_mp
-                            rw [hget_eq]
                             rcases cbr with ⟨hoom, _⟩ |
                                 ⟨f_coi, f_dim, m_coi_sub, m_dim_sub, hdr_dim, _, hcoi, hdim,
                                   hm_dim, hQ_br⟩ |
@@ -1163,7 +1132,7 @@ public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
                                   framecalc using hm_bs
                                 obtain ⟨hst, hm_fin⟩ := store_bytes_u64_head (v := 0#64)
                                   (by omega) (by omega) hm_st
-                                refine head_wp_store
+                                refine FC.Head.head_wp_store
                                   (P := bytes workPtr (Int.toBytes 8 (0#64 : BitVec 64).toInt ++
                                     bs.drop 8))
                                   (R := bytes progPtr progBytes ⋆ Eq m_rest) rfl rfl ⟨hst, hm_fin⟩
@@ -1204,7 +1173,8 @@ public theorem bv_solve_bytes_exec_post_init {M : Module} (hnd : M.namesNodup)
                                 obtain ⟨hok_sub_w, _⟩ := store_hdr_work_base 0#64 hm_dim_sub_hdr
                                 step_hdr_load (load_hdr_dimacs_start hm_dim_f)
                                 step_hdr_load (load_hdr_dimacs_len hm_dim_f)
-                                refine head_wp_store (P := Eq (storeMem m_dim_sub i64 workPtr 0#64))
+                                refine FC.Head.head_wp_store
+                                    (P := Eq (storeMem m_dim_sub i64 workPtr 0#64))
                                     (R := Eq m_rest) rfl rfl
                                   ⟨storeOk_frame hF4 hok_sub_w, storeMem_frame hF4 hok_sub_w 0#64⟩
                                   fun m_k hF_k => ?_

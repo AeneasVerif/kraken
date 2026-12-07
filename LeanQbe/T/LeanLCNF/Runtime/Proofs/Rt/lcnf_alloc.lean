@@ -9,10 +9,11 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt.lcnf_alloc
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Lib.AllocCompat
 import LeanQbe.T.LeanLCNF.Runtime.Spec.RtState
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt.L1Helpers
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtAccessors
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.C0StepAttr
 meta import LeanQbe.T.Logic.C0StepAttr
 import LeanQbe.T.Logic.ProofKit
@@ -195,10 +196,10 @@ private theorem alloc_bump_check_wp {Γ : Env} {rt : BitVec 64} {st : RtC0State}
           .let_ (Op.mk (.add i64) (.var rt, .imm 33552, ())) fun p_18 =>
           .store (.var p_17.fst) (.var p_18.fst) (.jump J (.var ld, ()))))) m := by
   dsimp only [rtCore] at hm
-  iterate 4 c0_hstep
+  iterate 4 lc_hstep
   refine wp_join_group (fun _ _ => False) (fun _ _ _ hf => False.elim hf) ?_
   intro _Js _hJs
-  c0_hsteps_nogrp
+  lc_hsteps_nogrp
   · exfalso; have := st.curLeEnd; omega
   · exfalso
     have hcur : st.hdr.s_cur.toNat ≤ st.hdr.s_end.toNat := st.curLeEnd
@@ -244,7 +245,7 @@ public theorem lcnf_alloc_rem_wp (Γ : Env) :
     c0_bv_omega
   have hbyMax : bytes < rtMaxObjBytes := hmax
   dsimp [Func.wp, lcnf_alloc_body]
-  c0_hsteps_nogrp
+  lc_hsteps_nogrp
   · exfalso; unfold rtMinObjBytes align8 at hmin; omega
   have hbyBv' : sz + 7#64 &&& 18446744073709551608#64 = bytesBV := hbyBv
   have hclsBV : bytesBV >>> OfNat.ofNat 3 = BitVec.ofNat 64 (bytes / 8) := by
@@ -257,7 +258,7 @@ public theorem lcnf_alloc_rem_wp (Γ : Env) :
   · rintro Jret ⟨st', p⟩ m' ⟨hpNz, hpAl, hMeta, hRem, hRem2, hm'⟩
     unfold rtC0Inv at hm'
     (try dsimp only [rtCore] at *)
-    c0_hsteps
+    lc_hsteps
     · refine hQ p { st' with hdr := { st'.hdr with
           s_st_allocs := st'.hdr.s_st_allocs + 1#64
           s_st_bytes := bytesBV + st'.hdr.s_st_bytes
@@ -279,7 +280,7 @@ public theorem lcnf_alloc_rem_wp (Γ : Env) :
       have hbyEq : 8 * (bytes / 8) = bytes := align8_div8_mul8 hbyMod
       have hflLt : (BitVec.ofNat 64 (bytes / 8)).toNat < st.freeList.length := by
         rw [hflLen, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hsmall
-      c0_hsteps_nogrp
+      lc_hsteps_nogrp
       refine wp_join_group (fun (q : Tup Val [i64]) m' =>
           ∃ st' : RtC0State, q.fst ≠ 0#64 ∧ q.fst.toNat % 8 = 0 ∧ st'.PreservesMeta st ∧
             st'.rem ≤ st.rem ∧ st.rem - bytes ≤ st'.rem ∧
@@ -289,7 +290,7 @@ public theorem lcnf_alloc_rem_wp (Γ : Env) :
       intro Jp hJp
       by_cases hpz : st.freeList[bytes / 8]'(by rw [hflLen]; exact hsmall) = 0#64
       · simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : bytes / 8 < 2 ^ 64)]
-        rw [hpz]; c0_hstep; c0_hstep
+        rw [hpz]; lc_hstep; lc_hstep
         have hmPull : (smallPoolsAt st.freeList st.smallPools rtNumClasses ⋆
             (rtCore rt st st.freeList st.hdr ⋆
               largeFreeList st.hdr.s_large_free st.largeNodes ⋆
@@ -316,7 +317,7 @@ public theorem lcnf_alloc_rem_wp (Γ : Env) :
           smallPoolsAt_pop hflLen hcls2 (by unfold rtNumClasses; omega) (hpEq ▸ hpNe) hmPull
         rw [← hpEq] at hmPop ⊢
         dsimp only [rtCore] at hmPop
-        c0_hsteps_nogrp
+        lc_hsteps_nogrp
         let fl' := st.freeList.set (bytes / 8) (listHeadPtr rest)
         let pools' : Nat → List (BitVec 64) :=
           fun i => if i = bytes / 8 then rest else st.smallPools i
@@ -357,7 +358,7 @@ public theorem lcnf_alloc_rem_wp (Γ : Env) :
           (fun i hi => by dsimp [pools']; split <;> first | contradiction | rfl) hmPre
         unfold rtC0Inv; dsimp only [st', fl', hdr']; exact sep_cast hre (by unfold rtCore; ac_rfl)
     · have hge512 : 512 ≤ bytes := by omega
-      c0_hsteps_nogrp
+      lc_hsteps_nogrp
       refine wp_join_group (fun (xs : Tup Val [i64, i64, i64]) m' =>
           ∃ st' : RtC0State,
             (if xs.fst = 0#64 then
@@ -384,13 +385,13 @@ public theorem lcnf_alloc_rem_wp (Γ : Env) :
               · omega
               · exact absurd heq (hNone x hx)
               · exact hrem
-            c0_hstep; c0_hstep
+            lc_hstep; lc_hstep
             exact alloc_bump_check_wp hbyMax hbyMod hrem hm'
               (fun p st1 m1 hp1 hp2 hM hR hR' hm1 =>
                 hJbump (p, ()) m1 ⟨st1, hp1, hp2, hM, hR, hR', hm1⟩)
           · simp only [hx0, ↓reduceIte] at hCase
             rcases hCase with ⟨hpAl, hM, hR, hR', hm'⟩
-            c0_hsteps_nogrp
+            lc_hsteps_nogrp
             exact hJbump (xs.fst, ()) m' ⟨st', hx0, hpAl, hM, hR, hR', hm'⟩) ?_
       · intro Jout hJout
         let Rest_lg : Mem 64 → Prop := rtCore rt st st.freeList st.hdr ⋆
@@ -420,7 +421,7 @@ public theorem lcnf_alloc_rem_wp (Γ : Env) :
               largeFreeList st.hdr.s_large_free st.largeNodes ⋆
               region st.hdr.s_cur st.rem ⋆ R) ml :=
             sep_cast hraw (by dsimp only [Rest_lg]; (try unfold rtCore); ac_rfl)
-          c0_hsteps_nogrp
+          lc_hsteps_nogrp
           exact hJout (0#64, prev, 0#64, ()) _
             ⟨st, by simp only [↓reduceIte]; exact ⟨trivial, hallNe, by simpa using hm'⟩⟩
         · have hnext : lcur = largeSegNext 0#64 sfx :=
@@ -450,9 +451,9 @@ public theorem lcnf_alloc_rem_wp (Γ : Env) :
                   cell64 (lcur + 16#64) (BitVec.ofNat 64 b) ⋆ region lcur 8 ⋆
                   region (lcur + 24#64) (b - 24) ⋆ largeSeg nxt 0#64 rest ⋆ Rest_lg) ml := by
                 unfold largeFreeNode at htmp; exact sep_cast htmp (by ac_rfl)
-              c0_hsteps_nogrp
+              lc_hsteps_nogrp
               · have hbEq : b = bytes := bv64_eq_lt_max hbMax hbyMax ‹_›
-                subst hbEq; dsimp only [Rest_lg] at *; (try dsimp only [rtCore] at *); c0_hsteps
+                subst hbEq; dsimp only [Rest_lg] at *; (try dsimp only [rtCore] at *); lc_hsteps
                 let st' : RtC0State :=
                   { st with
                     hdr := { st.hdr with
@@ -527,9 +528,9 @@ public theorem lcnf_alloc_rem_wp (Γ : Env) :
                   region (prv + 24#64) (prvB - 24) ⋆ region lcur 8 ⋆
                   region (lcur + 24#64) (b - 24) ⋆ largeSeg nxt 0#64 rest ⋆ Rest_lg) ml := by
                 unfold largeFreeNode at hsplit0; framecalc using hsplit0
-              c0_hsteps_nogrp
+              lc_hsteps_nogrp
               · have hbEq : b = bytes := bv64_eq_lt_max hbMax hbyMax ‹_›
-                subst hbEq; dsimp only [Rest_lg] at *; (try dsimp only [rtCore] at *); c0_hsteps
+                subst hbEq; dsimp only [Rest_lg] at *; (try dsimp only [rtCore] at *); lc_hsteps
                 let st' : RtC0State :=
                   { st with
                     hdr := { st.hdr with s_st_reused := st.hdr.s_st_reused + 1#64 }

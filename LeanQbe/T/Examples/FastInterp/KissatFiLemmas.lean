@@ -9,8 +9,8 @@ public import LeanQbe.T.Examples.FastInterp.KitLemmas
 public import LeanQbe.T.Det.Frame
 public import LeanQbe.T.Examples.Kissat.Spec.UnsatPkg
 import LeanQbe.T.Frontend.C0.ProjectElab
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 
 /-!
 # Kissat FastInterp Base-0 Wrapper Proofs (`FastInterp.KissatFiLemmas`)
@@ -34,7 +34,6 @@ namespace LeanQbe.T.Examples.FastInterp
 open Std.Sat
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.Frontend.C0
 open LeanQbe.T.Examples.Kissat.DetReloc
 open LeanQbe.T.Examples.Kissat.Ref

@@ -9,7 +9,8 @@ public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ApplyVq
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
@@ -32,7 +33,6 @@ open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Arisca.Spec
@@ -56,7 +56,7 @@ public theorem wp_load_arr8_u32 {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : X
     rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt hi64, show (i8 : Ty).bytes = 1 from rfl, Nat.one_mul,
       Nat.mod_eq_of_lt hi64]
-  exact head_wp_load ha' (loadVal_array (t := i8) (i := i.toNat) (by decide) hi hm) hk
+  exact FC.Head.head_wp_load ha' (loadVal_array (t := i8) (i := i.toNat) (by decide) hi hm) hk
 
 public theorem polyEval_range_congr (nOut : Nat) (σ : Nat → Bool)
     (p1 p2 m1 m2 : List (BitVec 32)) (l1 l2 h1 h2 : List (BitVec 64)) (lo n : Nat)
@@ -798,7 +798,7 @@ public theorem apply_outer_exit_wp (Γ : T.Env)
       fun s2 tm0_2 tm1_2 ts0_2 tl0_2 th0_2 ts1_2 tl1_2 th1_2 ql_2 qh_2 ix_2 ix2_2 m2
         htc2 htn2 htn_cap2 hs2 htm0_2 htm1_2 hts0_2 htl0_2 hth0_2 hts1_2 htl1_2 hth1_2
         hql_2 hqh_2 hix_cases _ _ _ hSl2 hSo2 hSi2 hW2 hSy2 hEv2 hm2 => by
-        c0_hsteps_nogrp
+        ar_hsteps_nogrp
         have hs2_eq : s2 = { s0 with
             tc := s2.tc, tn := s2.tn, pc := s2.pc, ptop := s2.ptop,
             qn := s2.qn, ix := s2.ix, ix2 := s2.ix2 } := by

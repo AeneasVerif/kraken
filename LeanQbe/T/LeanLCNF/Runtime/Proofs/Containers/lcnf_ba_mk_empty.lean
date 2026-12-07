@@ -8,7 +8,8 @@ public import LeanQbe.T.LeanLCNF.LcnfC0Containers
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.lcnf_ba_mk_empty
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.r2_alloc_sarray
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 import Kraken.Separation
 
 /-!
@@ -50,7 +51,7 @@ public theorem lcnf_ba_mk_empty_wp (Γ : Env)
         rw [hcEq]; exact ⟨Nat.zero_le _, hvalid⟩
       rw [ite_eq_left_of_eq_true _ _ (eq_true h0c)]
       refine ⟨st, R, by rw [hcEq]; exact hav, hm, fun p st' m1 hp0 hp8 hpr hrem _ hm1 => ?_⟩
-      c0_steps
+      lc_hsteps
       have hmObj : (rtC0Inv rt st' ⋆
           lcnfObjMem (mkBaObj p 1#32 (if (cap &&& 1#64) ≠ 0#64 then (cap >>> 1).toNat else 0) []) ⋆
           R) m1 := by
@@ -81,7 +82,7 @@ public theorem lcnf_ba_mk_empty_wp (Γ : Env)
       rw [ite_eq_right_of_eq_false _ _ (eq_false hnot)]
       exact hSpec
   · intro J hJ
-    c0_steps
+    lc_hsteps
     · apply hJ
       refine ⟨rfl, ?_⟩
       dsimp only [c64]

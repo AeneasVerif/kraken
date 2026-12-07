@@ -11,10 +11,10 @@ import LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver.Basic
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
 import LeanQbe.T.Wasm.BulkSafety
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 
 /-!
@@ -33,7 +33,7 @@ namespace LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver
 open Std Std.ExtHashMap
 open Std.Tactic.BVDecide
 open LeanQbe.T LeanQbe.T.Wasm
-open LeanQbe.T.C0Step LeanQbe.T.C0HeadStep
+open LeanQbe.T.C0Step
 open LeanQbe.T.ProofKit LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Bitblast.Src.ArtSolver

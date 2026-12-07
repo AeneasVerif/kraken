@@ -34,7 +34,7 @@ open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.NvKit LeanQbe.T.BenchmarkCertKit
 open LeanQbe.T.Examples.NvBridgeKit
 open LeanQbe.T.Examples.Kissat.Src.Full
-open LeanQbe.T.Examples.Kissat.Build.Inl.Full
+open LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan
 open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Seq
 open LeanQbe.T.Examples.Cec.Spec (bytesMem)

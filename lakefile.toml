@@ -55,6 +55,8 @@ globs = [
   "LeanQbe.T.Amd64.IselLemmas5",
   "LeanQbe.T.Amd64.IselLemmas6",
   "LeanQbe.T.Amd64.IselLemmasBitcnt",
+  "LeanQbe.T.Amd64.IselLemmasMask",
+  "LeanQbe.T.Amd64.IselLemmasTestScr",
   "LeanQbe.T.Amd64.IselStepRules",
   "LeanQbe.T.Amd64.IselVec",
   "LeanQbe.T.Amd64.IselVecLemmas1",
@@ -129,6 +131,9 @@ globs = [
   "LeanQbe.T.Arm64.IselShift",
   "LeanQbe.T.Arm64.IselShiftLemmas",
   "LeanQbe.T.Arm64.IselStepRules",
+  "LeanQbe.T.Arm64.IselVec",
+  "LeanQbe.T.Arm64.IselVecLemmas1",
+  "LeanQbe.T.Arm64.IselVecLemmas2",
   "LeanQbe.T.Arm64.LinkRec",
   "LeanQbe.T.Arm64.Litmus",
   "LeanQbe.T.Arm64.LratBytes",
@@ -139,6 +144,8 @@ globs = [
   "LeanQbe.T.Arm64.TargLegal",
   "LeanQbe.T.Arm64.TargLemmas",
   "LeanQbe.T.Arm64.UnionFind",
+  "LeanQbe.T.Arm64.VecTarg",
+  "LeanQbe.T.Arm64.VecTargLemmas",
   "LeanQbe.T.Arm64.WasmBulkOracle",
 ]
 
@@ -150,6 +157,12 @@ globs = [
   "LeanQbeTest.T.KissatFidelityCompileGuardX64",
   "LeanQbeTest.T.KissatFidelityCompileGuardArm64",
 ]
+
+# Optional fine-grained CPC proof-checker library (`LeanQbe.T.Examples.Cpc.*`).
+[[lean_lib]]
+name = "LeanQbeCpc"
+roots = []
+globs = ["LeanQbe.T.Examples.Cpc.+"]
 
 # Generic: must never import Kraken.X64 or Kraken.AArch64 (directly or transitively).
 [[lean_lib]]

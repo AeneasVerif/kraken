@@ -9,7 +9,8 @@ public import LeanQbe.T.Examples.Arisca.Src.Header
 import LeanQbe.T.Examples.Arisca.Proofs.Header.Basic
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Arith
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.C0StepAttr
 meta import LeanQbe.T.Logic.C0StepAttr
 
@@ -31,7 +32,7 @@ open LeanQbe.T.Examples.Arisca.Src.Header
 public theorem ar_cadd_wp (Γ : Env) :
     ∀ xs m Q X, arCaddSpec xs m Q X → Func.wp Γ ar_cadd_body xs m Q X := by
   rintro ⟨cx, al, ah, bl, bh, ⟨⟩⟩ m Q X ⟨s, R, hmasks, hm, hQ⟩
-  c0_hsteps
+  ar_hsteps
   · try clear J hJ
     refine hQ _ _ ?_
     rw [coeff128_mask hmasks, coeff128_add_of_nat]

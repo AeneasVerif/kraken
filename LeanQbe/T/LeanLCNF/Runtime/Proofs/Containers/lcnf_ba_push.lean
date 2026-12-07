@@ -9,7 +9,8 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.lcnf_ba_push
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.r2_ensure_excl_ba
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.L3aHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 import Kraken.Separation
 
 /-!
@@ -71,7 +72,7 @@ public theorem lcnf_ba_push_wp (Γ : Env)
     have hDataPre : rPre.scalarData = baObj.scalarData := rfl
     rw [hAddrPre, hSizePre, hCapPre, hDataPre] at hm1S
     change LeanQbe.T.wp _ _ _ _ _
-    c0_step
+    lc_hcstep
     have hloadR : loadVal m1 i64 (r + 8#64) = some (BitVec.ofNat 64 baObj.arrSize) := by
       exact r2_c0_load_cell64_add8 (a := r)
         (R := cell64 r rPre.header ⋆ cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
@@ -80,7 +81,7 @@ public theorem lcnf_ba_push_wp (Γ : Env)
             (baAllocBytes newCap - (24 + baObj.scalarData.length)) ⋆
           rtC0Inv rt st' ⋆ oldKeep ⋆ R) (sep_cast hm1S (by ac_rfl))
     apply wp_load_of hloadR
-    c0_step
+    lc_hcstep
     have hremPos : 0 < baAllocBytes newCap - (24 + baObj.scalarData.length) := by
       rw [show (1 : BitVec 64) = 1#64 from rfl] at *
       have := baAllocBytes_ge newCap; unfold baAllocBytes align8 at *; rw [hlenEq]; omega
@@ -102,7 +103,7 @@ public theorem lcnf_ba_push_wp (Γ : Env)
     rw [← hptrEq] at hstB
     apply wp_store_sep hstB
     intro m2 hm2
-    c0_step
+    lc_hcstep
     have hmCell8 : (cell64 (r + 8#64) (BitVec.ofNat 64 baObj.arrSize) ⋆
         (cell64 r rPre.header ⋆
           cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
@@ -115,7 +116,7 @@ public theorem lcnf_ba_push_wp (Γ : Env)
     have hstSz := r2_c0_store_cell64_add8 (BitVec.ofNat 64 baObj.arrSize + 1#64) hmCell8
     apply wp_store_sep hstSz
     intro m3 hm3
-    c0_steps
+    lc_hsteps
     let newData := baObj.scalarData ++ [UInt8.ofNat b.toNat]
     let rObj := mkBaObj r 1#32 newCap newData
     have hlenNew : newData.length = baObj.arrSize + 1 := by simp [newData, hlenEq]

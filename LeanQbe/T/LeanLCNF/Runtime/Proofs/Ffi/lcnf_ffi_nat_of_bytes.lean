@@ -10,14 +10,13 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt.lcnf_alloc
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.r2_mem_copy_bytes
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.Basic
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.FfiTactics
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Cow
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Ffi
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -34,7 +33,6 @@ set_option framecalc.check true
 namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi
 
 open LeanQbe.T
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
 open LeanQbe.T.LeanLCNF.Runtime.Spec
@@ -44,19 +42,12 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
-local macro "ffi2_steps" : tactic =>
-  `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; c0_hsteps))
+local macro "ffi2_steps" : tactic => `(tactic| ffi_hsteps)
 local macro "ffi2_call" h:ident : tactic =>
-  `(tactic| (refine LeanQbe.T.wp_call_of_spec _ _ ($h _ _ _ _ ?_); try c0_let_simp))
+  `(tactic| refine LeanQbe.T.wp_call_of_spec _ _ ($h _ _ _ _ ?_))
 
 private theorem cell_i8_0_eq (a : BitVec 64) : cell (t := i8) a 0#8 = bytes a [(0 : UInt8)] := rfl
 private theorem cell_i8_1_eq (a : BitVec 64) : cell (t := i8) a 1#8 = bytes a [(1 : UInt8)] := rfl
-
-@[local c0_load] private theorem ffi_c0_load_bytes_bv {a i : BitVec 64} {bs : List UInt8}
-    {R : Mem 64 → Prop} {m : Mem 64} (h : (bytes a bs ⋆ R) m)
-    (hi : i.toNat < bs.length) (hlen : bs.length ≤ 2 ^ 64) :
-    loadVal m i8 (a + i) = some (BitVec.ofNat 8 (bs[i.toNat]'hi).toNat) :=
-  r2_load_bytes_bv h hi hlen
 
 private theorem bv64_or_byte_shift {a k b : Nat} (hk : k < 8) (ha : a < 2 ^ (8 * k))
     (hb : b < 256) :
@@ -231,6 +222,8 @@ public theorem lcnf_ffi_nat_of_bytes_wp (Γ : Env)
           (i := BitVec.ofNat 64 k)
           (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hltSrc)
           (by omega)
+        try c0_hstep
+        refine FC.Head.head_wp_load rfl hload ?_
         ffi2_steps
         simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : k < 2 ^ 64)]
         have htake : srcData.take (k + 1) = srcData.take k ++ [srcData[k]] := by

@@ -546,9 +546,13 @@ theorem bv64_mask16_eq {k : Nat} (hk : k < 65536) :
     Nat.mod_eq_of_lt (by omega : k < 2 ^ 64), Nat.and_two_pow_sub_one_eq_mod _ 16,
     Nat.mod_eq_of_lt hk]
 
-private theorem chunk16_lt (n s : Nat) : (n >>> s) &&& 0xFFFF < 65536 := by
+theorem chunk16_lt (n s : Nat) : (n >>> s) &&& 0xFFFF < 65536 := by
   rw [Nat.and_two_pow_sub_one_eq_mod _ 16]
   exact Nat.mod_lt _ (by decide)
+
+theorem xor_0xFFFF_lt {k : Nat} (hk : k < 65536) : k ^^^ 0xFFFF < 65536 := by
+  rw [← Nat.mod_eq_of_lt hk]
+  exact Nat.xor_lt_two_pow (n := 16) (Nat.mod_lt k (by decide)) (by decide)
 
 private theorem bv64_getLsbD_testBit (v : BitVec 64) (j : Nat) :
     v.getLsbD j = v.toNat.testBit j := rfl
@@ -785,6 +789,271 @@ theorem movk_not_pair_comp {c : BitVec 64} {k1 k2 s1 s2 : Nat}
           (Nat.pow_le_pow_right (by omega : 1 ≤ 2) (by omega : 16 ≤ i - s2)))
       rw [hxorf, hk2f]; simp [hij]
   · simp [decide_eq_true (by omega : i < s2)]
+
+private theorem bv64_mask16_sh_getLsbD {s i : Nat} (hi : i < 64) :
+    (0xFFFF#64 <<< s).getLsbD i = decide (s ≤ i ∧ i - s < 16) := by
+  simp only [BitVec.getLsbD_shiftLeft, hi, decide_true, Bool.true_and]
+  by_cases hsi : s ≤ i
+  · simp only [decide_eq_false (by omega : ¬ i < s), Bool.not_false, Bool.true_and, hsi, true_and,
+      bv64_mask16_getLsbD (by omega : i - s < 64)]
+  · simp [hsi, show i < s by omega]
+
+private theorem bv64_chunk16_out_getLsbD {k s i : Nat} (hk : k < 65536) (hi : i < 64)
+    (hout : ¬(s ≤ i ∧ i - s < 16)) :
+    (BitVec.ofNat 64 k <<< s).getLsbD i = false := by
+  simp only [BitVec.getLsbD_shiftLeft, hi, decide_true, Bool.true_and]
+  by_cases hsi : s ≤ i
+  · have hge : 16 ≤ i - s := by omega
+    simp only [decide_eq_false (by omega : ¬ i < s), Bool.not_false, Bool.true_and,
+      BitVec.getLsbD_ofNat, show i - s < 64 by omega, decide_true, Bool.true_and]
+    exact Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hk
+      (Nat.pow_le_pow_right (by decide : 0 < 2) hge))
+  · simp [show i < s by omega]
+
+theorem movk_not_step (x : BitVec 64) {k s : Nat} (hk : k < 65536) :
+    ((~~~x &&& ~~~(0xFFFF#64 <<< s)) ||| (BitVec.ofNat 64 (k ^^^ 0xFFFF) <<< s)) =
+      ~~~((x &&& ~~~(0xFFFF#64 <<< s)) ||| (BitVec.ofNat 64 k <<< s)) := by
+  have hk' : k ^^^ 0xFFFF < 65536 := by
+    rw [← Nat.mod_eq_of_lt hk]
+    exact Nat.xor_lt_two_pow (n := 16) (Nat.mod_lt k (by decide)) (by decide)
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_not, hi, decide_true,
+    Bool.true_and, bv64_mask16_sh_getLsbD hi]
+  by_cases hsi : s ≤ i ∧ i - s < 16
+  · have hxor : (BitVec.ofNat 64 (k ^^^ 0xFFFF)).getLsbD (i - s) =
+        !(BitVec.ofNat 64 k).getLsbD (i - s) := by
+      simp only [BitVec.getLsbD_ofNat, show i - s < 64 by omega, decide_true, Bool.true_and,
+        Nat.testBit_xor, testBit_0xFFFF, hsi.2, Bool.xor_true]
+    simp only [hsi.1, hsi.2, and_self, decide_true, Bool.not_true, Bool.and_false, Bool.false_or,
+      BitVec.getLsbD_shiftLeft, hi, decide_eq_false (by omega : ¬ i < s), Bool.not_false,
+      Bool.true_and, hxor]
+  · rw [bv64_chunk16_out_getLsbD hk hi hsi, bv64_chunk16_out_getLsbD hk' hi hsi]
+    simp [hsi]
+
+private theorem movk_triple_bits {v : BitVec 64} {s1 s2 s3 : Nat}
+    (hz : ∀ s, s ∈ [0, 16, 32, 48] → s ≠ s1 → s ≠ s2 → s ≠ s3 → (v.toNat >>> s) &&& 0xFFFF = 0) :
+    let k1 := (v.toNat >>> s1) &&& 0xFFFF
+    let k2 := (v.toNat >>> s2) &&& 0xFFFF
+    let k3 := (v.toNat >>> s3) &&& 0xFFFF
+    let r1 := BitVec.ofNat 64 k1 <<< s1
+    let r2 := (r1 &&& ~~~(0xFFFF#64 <<< s2)) ||| (BitVec.ofNat 64 k2 <<< s2)
+    ((r2 &&& ~~~(0xFFFF#64 <<< s3)) ||| (BitVec.ofNat 64 k3 <<< s3)) = v := by
+  dsimp only
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_not, hi, decide_true,
+    Bool.true_and, bv64_mask16_sh_getLsbD hi]
+  by_cases h3 : s3 ≤ i ∧ i - s3 < 16
+  · simp only [h3.1, h3.2, and_self, decide_true, Bool.not_true, Bool.and_false, Bool.false_or,
+      BitVec.getLsbD_shiftLeft, hi, decide_eq_false (by omega : ¬ i < s3), Bool.not_false,
+      Bool.true_and, chunk16_getLsbD_eq v s3 (i - s3) (by omega), show s3 + (i - s3) = i by omega,
+      ↓reduceIte]
+  · rw [bv64_chunk16_out_getLsbD (chunk16_lt _ _) hi h3]
+    simp only [h3, decide_false, Bool.not_false, Bool.and_true, Bool.or_false]
+    by_cases h2 : s2 ≤ i ∧ i - s2 < 16
+    · simp only [h2.1, h2.2, and_self, decide_true, Bool.not_true, Bool.and_false, Bool.false_or,
+        BitVec.getLsbD_shiftLeft, hi, decide_eq_false (by omega : ¬ i < s2), Bool.not_false,
+        Bool.true_and, chunk16_getLsbD_eq v s2 (i - s2) (by omega),
+        show s2 + (i - s2) = i by omega, ↓reduceIte]
+    · rw [bv64_chunk16_out_getLsbD (chunk16_lt _ _) hi h2]
+      simp only [h2, decide_false, Bool.not_false, Bool.and_true, Bool.or_false]
+      by_cases h1 : s1 ≤ i ∧ i - s1 < 16
+      · simp only [BitVec.getLsbD_shiftLeft, hi, decide_true, Bool.true_and,
+          decide_eq_false (by omega : ¬ i < s1), Bool.not_false,
+          chunk16_getLsbD_eq v s1 (i - s1) (by omega), h1.2, show s1 + (i - s1) = i by omega,
+          and_self, ↓reduceIte]
+      · rw [bv64_chunk16_out_getLsbD (chunk16_lt _ _) hi h1]
+        rcases chunk16_mem_range i hi with ⟨s, hsm, hsl, hsu⟩
+        have hv0 := chunk16_zero_bit (j := i - s)
+          (hz s hsm (fun e => h1 ⟨e ▸ hsl, by omega⟩) (fun e => h2 ⟨e ▸ hsl, by omega⟩)
+            (fun e => h3 ⟨e ▸ hsl, by omega⟩)) (by omega) (by omega)
+        rw [show s + (i - s) = i by omega] at hv0; exact hv0.symm
+
+theorem armMovz3_eq {v : BitVec 64} {k1 k2 k3 : Nat} {sh1 sh2 sh3 : MovShift .W64}
+    (h : armNonZeroChunks v = [(k1, sh1), (k2, sh2), (k3, sh3)]) :
+    k1 < 65536 ∧ k2 < 65536 ∧ k3 < 65536 ∧
+      let r1 := BitVec.ofNat 64 k1 <<< sh1.toNat
+      let r2 := (r1 &&& ~~~(0xFFFF#64 <<< sh2.toNat)) ||| (BitVec.ofNat 64 k2 <<< sh2.toNat)
+      ((r2 &&& ~~~(0xFFFF#64 <<< sh3.toNat)) ||| (BitVec.ofNat 64 k3 <<< sh3.toNat)) = v := by
+  dsimp only [armNonZeroChunks] at h
+  let p0 := v.toNat &&& 0xFFFF
+  let p1 := (v.toNat >>> 16) &&& 0xFFFF
+  let p2 := (v.toNat >>> 32) &&& 0xFFFF
+  let p3 := (v.toNat >>> 48) &&& 0xFFFF
+  have hp0 : p0 = (v.toNat >>> 0) &&& 0xFFFF := by simp [p0]
+  have go : ∀ (sh1' sh2' sh3' : MovShift .W64) (s1 s2 s3 : Nat),
+      sh1 = sh1' → sh2 = sh2' → sh3 = sh3' →
+      sh1'.toNat = s1 → sh2'.toNat = s2 → sh3'.toNat = s3 →
+      k1 = (v.toNat >>> s1) &&& 0xFFFF → k2 = (v.toNat >>> s2) &&& 0xFFFF →
+      k3 = (v.toNat >>> s3) &&& 0xFFFF →
+      (∀ s, s ∈ [0, 16, 32, 48] → s ≠ s1 → s ≠ s2 → s ≠ s3 → (v.toNat >>> s) &&& 0xFFFF = 0) →
+      k1 < 65536 ∧ k2 < 65536 ∧ k3 < 65536 ∧
+        let r1 := BitVec.ofNat 64 k1 <<< sh1.toNat
+        let r2 := (r1 &&& ~~~(0xFFFF#64 <<< sh2.toNat)) ||| (BitVec.ofNat 64 k2 <<< sh2.toNat)
+        ((r2 &&& ~~~(0xFFFF#64 <<< sh3.toNat)) ||| (BitVec.ofNat 64 k3 <<< sh3.toNat)) = v := by
+    rintro sh1' sh2' sh3' s1 s2 s3 rfl rfl rfl rfl rfl rfl rfl rfl rfl hz
+    exact ⟨chunk16_lt _ _, chunk16_lt _ _, chunk16_lt _ _, movk_triple_bits hz⟩
+  have hz_close : ∀ (s1 s2 s3 : Nat),
+      (s1 ≠ 0 → s2 ≠ 0 → s3 ≠ 0 → p0 = 0) → (s1 ≠ 16 → s2 ≠ 16 → s3 ≠ 16 → p1 = 0) →
+      (s1 ≠ 32 → s2 ≠ 32 → s3 ≠ 32 → p2 = 0) → (s1 ≠ 48 → s2 ≠ 48 → s3 ≠ 48 → p3 = 0) →
+      ∀ s, s ∈ [0, 16, 32, 48] → s ≠ s1 → s ≠ s2 → s ≠ s3 → (v.toNat >>> s) &&& 0xFFFF = 0 := by
+    intro s1 s2 s3 z0 z1 z2 z3 s hm hn1 hn2 hn3
+    rcases (by simpa using hm : s = 0 ∨ s = 16 ∨ s = 32 ∨ s = 48) with rfl | rfl | rfl | rfl
+    · exact hp0 ▸ z0 hn1.symm hn2.symm hn3.symm
+    · exact z1 hn1.symm hn2.symm hn3.symm
+    · exact z2 hn1.symm hn2.symm hn3.symm
+    · exact z3 hn1.symm hn2.symm hn3.symm
+  by_cases h0 : p0 = 0 <;> by_cases h1 : p1 = 0 <;>
+    by_cases h2 : p2 = 0 <;> by_cases h3 : p3 = 0 <;>
+    simp only [p0, p1, p2, p3] at h0 h1 h2 h3 <;>
+    simp [List.filter_nil, h0, h1, h2, h3] at h
+  · rcases h with ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩
+    exact go .LSL16 .LSL32 .LSL48 16 32 48 rfl rfl rfl rfl rfl rfl
+      rfl rfl rfl (hz_close 16 32 48 (fun _ _ _ => h0) (fun e _ _ => absurd rfl e)
+        (fun _ e _ => absurd rfl e) (fun _ _ e => absurd rfl e))
+  · rcases h with ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩
+    exact go .LSL0 .LSL32 .LSL48 0 32 48 rfl rfl rfl rfl rfl rfl
+      hp0 rfl rfl (hz_close 0 32 48 (fun e _ _ => absurd rfl e) (fun _ _ _ => h1)
+        (fun _ e _ => absurd rfl e) (fun _ _ e => absurd rfl e))
+  · rcases h with ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩
+    exact go .LSL0 .LSL16 .LSL48 0 16 48 rfl rfl rfl rfl rfl rfl
+      hp0 rfl rfl (hz_close 0 16 48 (fun e _ _ => absurd rfl e) (fun _ e _ => absurd rfl e)
+        (fun _ _ _ => h2) (fun _ _ e => absurd rfl e))
+  · rcases h with ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩
+    exact go .LSL0 .LSL16 .LSL32 0 16 32 rfl rfl rfl rfl rfl rfl
+      hp0 rfl rfl (hz_close 0 16 32 (fun e _ _ => absurd rfl e) (fun _ e _ => absurd rfl e)
+        (fun _ _ e => absurd rfl e) (fun _ _ _ => h3))
+
+theorem armMovz4_eq (v : BitVec 64) :
+    let k0 := v.toNat &&& 0xFFFF
+    let k1 := (v.toNat >>> 16) &&& 0xFFFF
+    let k2 := (v.toNat >>> 32) &&& 0xFFFF
+    let k3 := (v.toNat >>> 48) &&& 0xFFFF
+    k0 < 65536 ∧ k1 < 65536 ∧ k2 < 65536 ∧ k3 < 65536 ∧
+      let r0 := BitVec.ofNat 64 k0 <<< 0
+      let r1 := (r0 &&& ~~~(0xFFFF#64 <<< 16)) ||| (BitVec.ofNat 64 k1 <<< 16)
+      let r2 := (r1 &&& ~~~(0xFFFF#64 <<< 32)) ||| (BitVec.ofNat 64 k2 <<< 32)
+      ((r2 &&& ~~~(0xFFFF#64 <<< 48)) ||| (BitVec.ofNat 64 k3 <<< 48)) = v := by
+  have hp0 : v.toNat &&& 0xFFFF = (v.toNat >>> 0) &&& 0xFFFF := by simp
+  refine ⟨hp0 ▸ chunk16_lt v.toNat 0, chunk16_lt _ _, chunk16_lt _ _, chunk16_lt _ _, ?_⟩
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_not, hi, decide_true,
+    Bool.true_and, bv64_mask16_sh_getLsbD hi]
+  by_cases h3 : 48 ≤ i ∧ i - 48 < 16
+  · simp only [h3.1, h3.2, and_self, decide_true, Bool.not_true, Bool.and_false, Bool.false_or,
+      BitVec.getLsbD_shiftLeft, hi, decide_eq_false (by omega : ¬ i < 48), Bool.not_false,
+      Bool.true_and, chunk16_getLsbD_eq v 48 (i - 48) (by omega), show 48 + (i - 48) = i by omega,
+      ↓reduceIte]
+  · rw [bv64_chunk16_out_getLsbD (chunk16_lt _ _) hi h3]
+    simp only [h3, decide_false, Bool.not_false, Bool.and_true, Bool.or_false]
+    by_cases h2 : 32 ≤ i ∧ i - 32 < 16
+    · simp only [h2.1, h2.2, and_self, decide_true, Bool.not_true, Bool.and_false, Bool.false_or,
+        BitVec.getLsbD_shiftLeft, hi, decide_eq_false (by omega : ¬ i < 32), Bool.not_false,
+        Bool.true_and, chunk16_getLsbD_eq v 32 (i - 32) (by omega),
+        show 32 + (i - 32) = i by omega, ↓reduceIte]
+    · rw [bv64_chunk16_out_getLsbD (chunk16_lt _ _) hi h2]
+      simp only [h2, decide_false, Bool.not_false, Bool.and_true, Bool.or_false]
+      by_cases h1 : 16 ≤ i ∧ i - 16 < 16
+      · simp only [h1.1, h1.2, and_self, decide_true, Bool.not_true, Bool.and_false, Bool.false_or,
+          BitVec.getLsbD_shiftLeft, hi, decide_eq_false (by omega : ¬ i < 16), Bool.not_false,
+          Bool.true_and, chunk16_getLsbD_eq v 16 (i - 16) (by omega),
+          show 16 + (i - 16) = i by omega, ↓reduceIte]
+      · rw [bv64_chunk16_out_getLsbD (chunk16_lt _ _) hi h1]
+        have hi16 : i < 16 := by omega
+        simp only [h1, decide_false, Bool.not_false, Bool.and_true, Bool.or_false,
+          BitVec.shiftLeft_zero, hp0, chunk16_getLsbD_eq v 0 i hi, hi16, Nat.zero_add, hi,
+          and_self, ↓reduceIte]
+
+private theorem orElse_eq_some {α : Type} {a b : Option α} {x : α}
+    (h : (a <|> b) = some x) : a = some x ∨ b = some x := by
+  cases a with
+  | some y => exact Or.inl (by simpa using h)
+  | none => exact Or.inr (by simpa using h)
+
+private theorem armTryOrrMovk1?_spec {d : XReg} {c base : BitVec 64} {sh : MovShift .W64}
+    {is : List Instr} (h : armTryOrrMovk1? d c base sh = some is) :
+    ∃ base' k sh', k < 65536 ∧ is = [armOrrImm64I d base', armMovkI d k sh'] ∧
+      ((base' &&& ~~~(0xFFFF#64 <<< sh'.toNat)) ||| (BitVec.ofNat 64 k <<< sh'.toNat)) = c := by
+  dsimp only [armTryOrrMovk1?] at h
+  split at h
+  · rename_i hcond; cases h
+    simp only [Bool.and_eq_true, beq_iff_eq] at hcond
+    exact ⟨base, (c.toNat >>> sh.toNat) &&& 0xFFFF, sh, chunk16_lt _ _, rfl, hcond.2⟩
+  · cases h
+
+theorem armMovImmOrrMovk1_spec {d : XReg} {c : BitVec 64} {is : List Instr}
+    (h : armMovImmOrrMovk1? d c = some is) :
+    ∃ base k sh, k < 65536 ∧ is = [armOrrImm64I d base, armMovkI d k sh] ∧
+      ((base &&& ~~~(0xFFFF#64 <<< sh.toNat)) ||| (BitVec.ofNat 64 k <<< sh.toNat)) = c := by
+  dsimp only [armMovImmOrrMovk1?] at h
+  have lane : ∀ sh opp (pe zf : Bool),
+      ((if pe = true then armTryOrrMovk1? d c (armSetChunk16 c sh opp) sh else none) <|>
+       (if zf = true then
+         armTryOrrMovk1? d c (armSetChunk16 c sh 0) sh <|>
+         armTryOrrMovk1? d c (armSetChunk16 c sh 0xFFFF) sh
+        else none)) = some is →
+      ∃ base k sh', k < 65536 ∧ is = [armOrrImm64I d base, armMovkI d k sh'] ∧
+        ((base &&& ~~~(0xFFFF#64 <<< sh'.toNat)) ||| (BitVec.ofNat 64 k <<< sh'.toNat)) = c := by
+    intro sh opp pe zf hl
+    rcases orElse_eq_some hl with h1 | h2
+    · split at h1
+      · exact armTryOrrMovk1?_spec h1
+      · cases h1
+    · split at h2
+      · rcases orElse_eq_some h2 with h2a | h2b
+        · exact armTryOrrMovk1?_spec h2a
+        · exact armTryOrrMovk1?_spec h2b
+      · cases h2
+  rcases orElse_eq_some h with h0 | h
+  · exact lane .LSL0 _ _ _ h0
+  · rcases orElse_eq_some h with h1 | h
+    · exact lane .LSL16 _ _ _ h1
+    · rcases orElse_eq_some h with h2 | h3
+      · exact lane .LSL32 _ _ _ h2
+      · exact lane .LSL48 _ _ _ h3
+
+private theorem armTryOrrMovk2?_spec {d : XReg} {c base : BitVec 64}
+    {sh1 sh2 : MovShift .W64} {is : List Instr}
+    (h : armTryOrrMovk2? d c base sh1 sh2 = some is) :
+    ∃ base' k1 k2 sh1' sh2', k1 < 65536 ∧ k2 < 65536 ∧
+      is = [armOrrImm64I d base', armMovkI d k1 sh1', armMovkI d k2 sh2'] ∧
+      let r1 := (base' &&& ~~~(0xFFFF#64 <<< sh1'.toNat)) ||| (BitVec.ofNat 64 k1 <<< sh1'.toNat)
+      ((r1 &&& ~~~(0xFFFF#64 <<< sh2'.toNat)) ||| (BitVec.ofNat 64 k2 <<< sh2'.toNat)) = c := by
+  dsimp only [armTryOrrMovk2?] at h
+  split at h
+  · rename_i hcond; cases h
+    simp only [Bool.and_eq_true, beq_iff_eq] at hcond
+    exact ⟨base, (c.toNat >>> sh1.toNat) &&& 0xFFFF, (c.toNat >>> sh2.toNat) &&& 0xFFFF,
+      sh1, sh2, chunk16_lt _ _, chunk16_lt _ _, rfl, hcond.2⟩
+  · cases h
+
+theorem armMovImmOrrMovk2_spec {d : XReg} {c : BitVec 64} {is : List Instr}
+    (h : armMovImmOrrMovk2? d c = some is) :
+    ∃ base k1 k2 sh1 sh2, k1 < 65536 ∧ k2 < 65536 ∧
+      is = [armOrrImm64I d base, armMovkI d k1 sh1, armMovkI d k2 sh2] ∧
+      let r1 := (base &&& ~~~(0xFFFF#64 <<< sh1.toNat)) ||| (BitVec.ofNat 64 k1 <<< sh1.toNat)
+      ((r1 &&& ~~~(0xFFFF#64 <<< sh2.toNat)) ||| (BitVec.ofNat 64 k2 <<< sh2.toNat)) = c := by
+  dsimp only [armMovImmOrrMovk2?] at h
+  have br : ∀ (p : Bool) base sh1 sh2,
+      (if p = true then armTryOrrMovk2? d c base sh1 sh2 else none) = some is →
+      ∃ base' k1 k2 sh1' sh2', k1 < 65536 ∧ k2 < 65536 ∧
+        is = [armOrrImm64I d base', armMovkI d k1 sh1', armMovkI d k2 sh2'] ∧
+        let r1 := (base' &&& ~~~(0xFFFF#64 <<< sh1'.toNat)) ||| (BitVec.ofNat 64 k1 <<< sh1'.toNat)
+        ((r1 &&& ~~~(0xFFFF#64 <<< sh2'.toNat)) ||| (BitVec.ofNat 64 k2 <<< sh2'.toNat)) = c := by
+    intro p base sh1 sh2 hb
+    split at hb
+    · exact armTryOrrMovk2?_spec hb
+    · cases hb
+  rcases orElse_eq_some h with h1 | h
+  · exact br _ _ _ _ h1
+  · rcases orElse_eq_some h with h2 | h
+    · exact br _ _ _ _ h2
+    · rcases orElse_eq_some h with h3 | h
+      · exact br _ _ _ _ h3
+      · rcases orElse_eq_some h with h4 | h
+        · exact br _ _ _ _ h4
+        · rcases orElse_eq_some h with h5 | h6
+          · exact br _ _ _ _ h5
+          · exact br _ _ _ _ h6
 
 theorem bv64_take32_unsigned (v : BitVec 64) :
     (v.take 32).unsigned = ((v.setWidth 32).setWidth 64).unsigned := by

@@ -3,7 +3,8 @@ module
 public import LeanQbe.T.Frontend.C0.Parser
 public import LeanQbe.T.Frontend.C0.Layout
 public import LeanQbe.T.Frontend.C0.Elab
-public import LeanQbe.T.Logic.C0Step
+public import LeanQbe.T.Logic.C0StepRules
+public import LeanQbe.T.Logic.FrameCalc
 public meta import LeanQbe.T.Frontend.C0.Parser
 public meta import LeanQbe.T.Frontend.C0.Layout
 public meta import LeanQbe.T.Frontend.C0.Elab
@@ -32,10 +33,10 @@ from a single combined C0 source string so struct definitions are never duplicat
 
 Field `0` is addressed by `p` itself, matching the lowering of `s->f₀`. The store lemmas update the
 state with a record update, so frames over the unchanged fields are free: proofs and invariants
-talk about `{ s with f := v }` and never list the other fields. `c0_step` finds these lemmas through
-the `S.At` footprint of the current separation-logic hypotheses. Generated proofs only use
-`loadVal_cell` / `store_cell` and `c0_frame` (AC frame matching), so they depend on the standard
-axioms only.
+talk about `{ s with f := v }` and never list the other fields. `fstep` / `c0_hstep` find these
+lemmas through the `S.At` footprint of the current separation-logic hypotheses. Generated proofs
+only use `loadVal_cell` / `store_cell` and `framecalc` (AC frame matching), so they depend on the
+standard axioms only.
 -/
 
 set_option autoImplicit false
@@ -132,7 +133,7 @@ meta def layoutCommands (S : String) (size : Nat) (fs : List LayoutField) : List
     s!"@[c0_load] theorem {sQ}.{q ("load_" ++ f.name)} {hyps}\n" ++
     s!"    (h : ({sQ}.At p s ⋆ R) m) :\n" ++
     s!"    LeanQbe.T.loadVal m (.bits {f.bits}) {addrOf f} = some s.{q f.name} := by\n" ++
-    s!"  unfold {sQ}.At at h; exact LeanQbe.T.loadVal_cell (by decide) (by c0_frame)"
+    s!"  unfold {sQ}.At at h; exact LeanQbe.T.loadVal_cell (by decide) (by framecalc using h)"
   let upd (f : LayoutField) :=
     if fs.length == 1 then s!"\{ {q f.name} := v }" else s!"\{ s with {q f.name} := v }"
   let stores := fs.map fun f =>
@@ -144,8 +145,8 @@ meta def layoutCommands (S : String) (size : Nat) (fs : List LayoutField) : List
     s!"        (LeanQbe.T.storeMem m (.bits {f.bits}) {a} v) := by\n" ++
     s!"  unfold {sQ}.At at h ⊢\n" ++
     s!"  obtain ⟨hok, h'⟩ := LeanQbe.T.store_cell (t := .bits {f.bits}) (a := {a}) v " ++
-    s!"(by decide)\n    (show (LeanQbe.T.cell {a} s.{q f.name} ⋆ _) m by c0_frame)\n" ++
-    s!"  exact ⟨hok, by dsimp only; c0_frame⟩"
+    s!"(by decide)\n    (show (LeanQbe.T.cell {a} s.{q f.name} ⋆ _) m by framecalc using h)\n" ++
+    s!"  exact ⟨hok, by dsimp only; framecalc using h'⟩"
   [struct, sizeDef, atDef] ++ loads ++ stores
 
 /-- Parse and elaborate one generated command. -/

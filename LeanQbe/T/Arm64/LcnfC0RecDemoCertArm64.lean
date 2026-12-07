@@ -4,6 +4,7 @@ public import LeanQbe.T.Arm64.LcnfC0FullCertArm64
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.LeanLCNF.LcnfC0RecDemoProof
 public import LeanQbe.T.MainCertScc
+import LeanQbe.T.MainCertSccElab
 meta import Lean
 meta import LeanQbe.T.MainCertScc
 meta import LeanQbe.T.Arm64.Isa
@@ -46,12 +47,6 @@ compile_linked_budget_scc! recDemoArm64ProgCert armTarget armLayout armLegalTarg
   (exportBounds := [(recDemoListSumName, recDemoExportBound)])
   (ext := rtC0CoreArm64AllExt) (extSigs := rtC0CoreMod.fns.map Fn.sig)
   (exits := rtExitSyms) (nX := 64) (flat := true)
-
-/-- Lift of the `80`-function acyclic runtime `rtC0CoreArm64Cert` into `LinkedCertScc`. -/
-@[expose] noncomputable def rtC0CoreSccCertArm64 :
-    LinkedCertScc armTarget armLayout armLegalTarget armLabelClean
-      rtC0CoreMod [] rtExitSyms 64 2048 [] :=
-  LinkedCertScc.ofLinkedCert rtC0CoreArm64Cert rfl (by t_kernel_rfl)
 
 /-- Full `81`-function AAPCS64 AArch64 `LinkedCertScc` combining `rtC0CoreArm64Cert` (`80` fns)
 and `recDemoArm64ProgCert` (`1` `.recBudgetSCC` fn, `bound = 768`, `maxBound = 2048`). -/

@@ -1,0 +1,7 @@
+(set-logic QF_NIA)
+(declare-const x Int)
+(declare-const y Int)
+(assert (<= 7 (* x y)))
+(assert (not (<= 7 (* y x))))
+(check-sat)
+(get-proof)

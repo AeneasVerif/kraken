@@ -3,12 +3,15 @@ module
 public import LeanQbe.T.Main
 public import LeanQbe.T.Driver
 public import LeanQbe.T.Asm.Elf64
+public import LeanQbe.T.TopoSort
+public import LeanQbe.T.Wasm.Pipeline
 
 /-!
-# Shared Emitter & Arch-Dispatch Boilerplate (`bv_decide_qbe/c/EmitCommon`)
+# Shared Emitter & Parameterized Arch Dispatch (`bv_decide_qbe/c/EmitCommon`)
 
-Deduplicates host-arch detection/dispatch, `compileModule` / parallel `compileFnFlat`,
-and ELF64 `.o` / `.s` emission error-handling across `bv_decide_qbe/c/emit_*.lean`.
+Deduplicates topological Wasm32 lowering (`withTopoGuest`), `compileModule` / parallel
+`compileFnFlat`, export validation, ELF64 `.o` / `.s` emission, and target-scoped `lean --stdin`
+invocation across `bv_decide_qbe/c/EmitX64.lean` and `bv_decide_qbe/c/EmitArm64.lean`.
 -/
 
 set_option autoImplicit false
@@ -17,75 +20,34 @@ public section
 
 namespace EmitCommon
 
-open LeanQbe.T
+open LeanQbe.T LeanQbe.T.Wasm
 
-private def detectHostArch : IO String := do
-  let out ← IO.Process.output { cmd := "uname", args := #["-m"] }
-  let m := out.stdout.trimAscii.toString
-  if m == "aarch64" || m == "arm64" then pure "arm64"
-  else if m == "x86_64" || m == "amd64" then pure "x64"
-  else throw (IO.userError s!"unsupported host arch: {m}")
+/-- Per-target build specification inside an architecture emitter (`EmitX64` / `EmitArm64`). -/
+structure TargetSpec where
+  name : String
+  extraImports : List String := []
+  extExpr : String := "[]"
+  fnsExpr : String
+  hintsExpr : String := "[]"
+  exports : List String
+  relocCheckExpr : String := "EmitCommon.expectNoRelocs"
+  supportsAsm : Bool := true
+  supportsWasm : Bool := false
 
-private def normalizeArch (a : String) : IO String := do
-  let al := a.toLower
-  if al == "x64" || al == "amd64" || al == "x86_64" then pure "x64"
-  else if al == "arm64" || al == "aarch64" then pure "arm64"
-  else throw (IO.userError s!"unknown --arch '{a}' (expected x64 | arm64)")
-
-private def findScript (dir? : Option String) (name : String) : IO System.FilePath := do
-  let cands := (dir?.toArray.map (System.FilePath.mk ·)) ++
-    #[System.FilePath.mk "c", System.FilePath.mk "bv_decide_qbe" / "c"]
-  for d in cands do
-    if ← (d / name).pathExists then return d / name
-  throw (IO.userError s!"cannot locate {name}")
-
-private partial def parseDispatchArgs (usage : String) (allowWasm needsWasm : Bool)
-    (arch? dir? wasm? out? : Option String) :
-    List String → IO (Option String × Option String × Option String × String)
-  | [] =>
-    match out?, needsWasm, wasm? with
-    | some o, false, w => pure (arch?, dir?, w, o)
-    | some o, true, some w => pure (arch?, dir?, some w, o)
-    | _, _, _ => throw (IO.userError usage)
-  | "--arch" :: a :: rest =>
-    parseDispatchArgs usage allowWasm needsWasm (some a) dir? wasm? out? rest
-  | "--dir" :: d :: rest =>
-    parseDispatchArgs usage allowWasm needsWasm arch? (some d) wasm? out? rest
-  | "--wasm" :: w :: rest =>
-    if !(allowWasm || needsWasm) then throw (IO.userError "unknown flag: --wasm")
-    else parseDispatchArgs usage allowWasm needsWasm arch? dir? (some w) out? rest
-  | "-o" :: o :: rest =>
-    parseDispatchArgs usage allowWasm needsWasm arch? dir? wasm? (some o) rest
-  | o :: rest =>
-    if o.startsWith "-" then throw (IO.userError s!"unknown flag: {o}")
-    else parseDispatchArgs usage allowWasm needsWasm arch? dir? wasm? (some o) rest
-
-/-- Parse `[--arch x64|arm64] [--dir <c_dir>] [--wasm <in.wasm>] [-o] <out>` and invoke
-`<stem>_{x64,arm64}.lean` under `lean --run`. -/
-def dispatchMain (tool stem : String) (allowWasm : Bool := false) (needsWasm : Bool := false)
-    (args : List String) : IO Unit := do
-  let usage :=
-    if needsWasm then
-      s!"usage: {tool}.lean [--arch x64|arm64] [--dir <c_dir>] --wasm <in.wasm> [-o] <out.o>"
-    else if allowWasm then
-      s!"usage: {tool}.lean [--arch x64|arm64] [--dir <c_dir>] [--wasm <in.wasm>] [-o] <out.o>"
-    else
-      let ext := if stem.endsWith "_asm" then "out.s" else "out.o"
-      s!"usage: {tool}.lean [--arch x64|arm64] [--dir <c_dir>] [-o] <{ext}>"
-  let (arch?, dir?, wasm?, outPath) ←
-    parseDispatchArgs usage allowWasm needsWasm none none none none args
-  let arch ← match arch? with
-    | some a => normalizeArch a
-    | none => detectHostArch
-  let script ← findScript dir? s!"{stem}_{arch}.lean"
-  let childArgs :=
-    match wasm? with
-    | some w => #["--run", script.toString, w, outPath]
-    | none => #["--run", script.toString, outPath]
-  let child ← IO.Process.output { cmd := "lean", args := childArgs }
-  if child.exitCode != 0 then
-    throw (IO.userError
-      s!"{tool} ({arch}) failed (exit {child.exitCode}):\n{child.stderr}{child.stdout}")
+/-- Architecture-specific emitter configuration (`x64` / `arm64`). -/
+structure ArchSpec where
+  arch : String
+  scriptName : String
+  isaImport : String
+  isaExpr : String
+  ltExpr : String
+  nX : Nat
+  elfLowerImport : String
+  lowerFn : String
+  emitFn : String
+  asmImport : String
+  asmFormatExpr : String
+  targets : List TargetSpec
 
 /-- Compile `fns` in parallel using `Driver.compileFnFlatWith` (`copyWiden := false` for
 `AsmV2` ELF compatibility when falling back past stale offline hints). -/
@@ -134,6 +96,37 @@ def expectOnlyReloc (sym : String) (rs : List LeanQbe.T.Asm.ElfReloc) : Except S
     .error s!"expected only '{sym}' relocs, got {rs.map (·.sym)}"
   else .ok ()
 
+/-- Sanity-check non-empty function list, unique function names, and exported ABI symbols. -/
+def validateExports (tag : String) (fns : List Fn) (exports : List String) : IO Unit := do
+  if fns.isEmpty then
+    throw (IO.userError s!"{tag}: empty function list")
+  let names := fns.map (·.name)
+  if names.eraseDups.length != names.length then
+    throw (IO.userError s!"{tag}: duplicate function name in module")
+  for exp in exports do
+    if !names.contains exp then
+      throw (IO.userError s!"{tag}: missing exported function '{exp}'")
+
+/-- Decode, normalize, lower, and topologically sort a checked-bounds Wasm32 guest module. -/
+def withTopoGuest (tag wasmPath : String) (k : List Fn → IO Unit) : IO Unit := do
+  let bs ← IO.FS.readBinFile wasmPath
+  -- Strict checked-bounds Wasm32 lowering (`decodeNormalizeAndLowerWasm`, `.checked` mode only).
+  let cfg : WNormConfig := { maxParams := 4, resetSpOnExportedEntry := true }
+  match decodeNormalizeAndLowerWasm cfg bs with
+  | .error e => throw (IO.userError s!"{tag} decodeNormalizeAndLowerWasm failed: {e}")
+  | .ok (wm, mod) =>
+    if wm.funcs.isEmpty || wm.funcs.length != mod.fns.length ||
+        !wm.funcs.any (·.name == "arisca_wasm_solve_aig") then
+      throw (IO.userError
+        s!"{tag} unexpected shape: wm={wm.funcs.length}, mod={mod.fns.length}")
+    match topoSortFns mod.fns with
+    | .error e => throw (IO.userError e)
+    | .ok topoFns =>
+      let topoMod : Module := { mod with fns := topoFns }
+      if !topoMod.checkAcyclic then
+        throw (IO.userError s!"{tag} failed Module.checkAcyclic")
+      k topoFns
+
 /-- Run lowering, relocation validation, and ELF64 serialization, writing `outPath`. -/
 def emitElfFile {LM : Type} (tag outPath : String)
     (lower : Except String LM) (relocsOf : LM → List LeanQbe.T.Asm.ElfReloc)
@@ -149,5 +142,184 @@ def emitElfFile {LM : Type} (tag outPath : String)
     | .ok bytes => pure bytes
     | .error e => throw (IO.userError s!"{tag} emitElf64 failed: {e}")
   IO.FS.writeBinFile outPath elf
+
+private structure CliOpts where
+  help : Bool := false
+  dryRun : Bool := false
+  target? : Option String := none
+  mode? : Option String := none
+  wasm? : Option String := none
+  out? : Option String := none
+  pos : List String := []
+
+private partial def parseCli (usage : String) (o : CliOpts) : List String → IO CliOpts
+  | [] => pure o
+  | "-h" :: _ | "--help" :: _ => pure { o with help := true }
+  | "--dry-run" :: rest => parseCli usage { o with dryRun := true } rest
+  | "--obj" :: rest => parseCli usage { o with mode? := some "obj" } rest
+  | "--asm" :: rest => parseCli usage { o with mode? := some "asm" } rest
+  | "--target" :: t :: rest => parseCli usage { o with target? := some t } rest
+  | "--mode" :: m :: rest => parseCli usage { o with mode? := some m } rest
+  | "--wasm" :: w :: rest => parseCli usage { o with wasm? := some w } rest
+  | "-o" :: out :: rest => parseCli usage { o with out? := some out } rest
+  | flag :: rest =>
+    if flag.startsWith "-" then
+      throw (IO.userError s!"unknown flag: {flag}\n{usage}")
+    else
+      parseCli usage { o with pos := o.pos ++ [flag] } rest
+
+private def buildChildScript (arch : ArchSpec) (tgt : TargetSpec)
+    (mode outPath : String) (wasm? : Option String) : String :=
+  let tag := s!"{arch.arch} {tgt.name}"
+  let expsLit := reprStr tgt.exports
+  if mode == "asm" then
+    let imps := ["EmitCommon", arch.isaImport, arch.asmImport] ++ tgt.extraImports
+    let impLines := String.join (imps.map fun m => s!"import {m}\n")
+    impLines ++
+    "\nset_option autoImplicit false\n\n" ++
+    "private def runEmit : IO Unit := do\n" ++
+    s!"  let fns := {tgt.fnsExpr}\n" ++
+    s!"  let hints := {tgt.hintsExpr}\n" ++
+    s!"  let globals : List String := {expsLit}\n" ++
+    s!"  EmitCommon.validateExports {reprStr tag} fns globals\n" ++
+    "  EmitCommon.emitAsmFile\n" ++
+    s!"    {arch.isaExpr} {arch.ltExpr} {arch.nX} {tgt.extExpr}\n" ++
+    s!"    fns hints globals ({arch.asmFormatExpr}) \"usage\" [{reprStr outPath}]\n\n" ++
+    "#eval runEmit\n"
+  else
+    match wasm? with
+    | some wasmPath =>
+      let imps := ["EmitCommon", arch.isaImport, arch.elfLowerImport]
+      let impLines := String.join (imps.map fun m => s!"import {m}\n")
+      impLines ++
+      "\nset_option autoImplicit false\n\n" ++
+      "private def runEmit : IO Unit := do\n" ++
+      s!"  EmitCommon.withTopoGuest {reprStr tag} {reprStr wasmPath} fun topoFns => do\n" ++
+      s!"    let exports : List String := {expsLit}\n" ++
+      s!"    EmitCommon.validateExports {reprStr tag} topoFns exports\n" ++
+      "    let dirs ← EmitCommon.compileFnsParallel\n" ++
+      s!"      {arch.isaExpr} {arch.ltExpr} topoFns {reprStr tag}\n" ++
+      s!"    EmitCommon.emitElfFile {reprStr tag} {reprStr outPath}\n" ++
+      s!"      ({arch.lowerFn} (topoFns.map (·.name)) dirs false true)\n" ++
+      s!"      (·.relocs) ({tgt.relocCheckExpr})\n" ++
+      s!"      ({arch.emitFn} · (some exports))\n\n" ++
+      "#eval runEmit\n"
+    | none =>
+      let imps := ["EmitCommon", arch.isaImport, arch.elfLowerImport] ++ tgt.extraImports
+      let impLines := String.join (imps.map fun m => s!"import {m}\n")
+      impLines ++
+      "\nset_option autoImplicit false\n\n" ++
+      "private def runEmit : IO Unit := do\n" ++
+      s!"  let fns := {tgt.fnsExpr}\n" ++
+      s!"  let hints := {tgt.hintsExpr}\n" ++
+      s!"  let exports : List String := {expsLit}\n" ++
+      s!"  EmitCommon.validateExports {reprStr tag} fns exports\n" ++
+      "  let dirs ← EmitCommon.compileModDirs\n" ++
+      s!"    {arch.isaExpr} {arch.ltExpr} {arch.nX} {tgt.extExpr} fns hints {reprStr tag}\n" ++
+      s!"  EmitCommon.emitElfFile {reprStr tag} {reprStr outPath}\n" ++
+      s!"    ({arch.lowerFn} (fns.map (·.name)) dirs false true)\n" ++
+      s!"    (·.relocs) ({tgt.relocCheckExpr})\n" ++
+      s!"    ({arch.emitFn} · (some exports))\n\n" ++
+      "#eval runEmit\n"
+
+private def runLeanStdin (src : String) : IO (UInt32 × String × String) := do
+  let child ← IO.Process.spawn {
+    cmd := (← IO.appPath).toString
+    args := #["--stdin"]
+    stdin := .piped
+    stdout := .piped
+    stderr := .piped
+  }
+  let child ← do
+    let (stdin, child) ← child.takeStdin
+    stdin.putStr src
+    stdin.flush
+    pure child
+  let outTask ← IO.asTask child.stdout.readToEnd
+  let errTask ← IO.asTask child.stderr.readToEnd
+  let rc ← child.wait
+  let out ← IO.ofExcept outTask.get
+  let err ← IO.ofExcept errTask.get
+  pure (rc, out, err)
+
+/-- Shared target table parameterized by `archDir` (`"Amd64"` or `"Arm64"`). -/
+def standardTargets (archDir : String) : List TargetSpec :=
+  [ { name := "kissat"
+      extraImports := [s!"LeanQbe.T.Examples.Bitblast.Build.{archDir}.KEmitData"]
+      fnsExpr := s!"LeanQbe.T.Examples.Bitblast.Build.{archDir}.KEmitData.fns"
+      hintsExpr := s!"LeanQbe.T.Examples.Bitblast.Build.{archDir}.KEmitData.hints"
+      exports := ["bv_solve_bytes"] }
+  , { name := "arisca"
+      extraImports :=
+        [ "LeanQbe.T.Examples.Arisca.WasmFull.Module"
+        , s!"LeanQbe.T.Examples.Bitblast.Build.{archDir}.AEmitData" ]
+      extExpr := "[(LeanQbe.T.Examples.Arisca.WasmFull.wasmGuestExtern.sig, 30720)]"
+      fnsExpr := s!"LeanQbe.T.Examples.Bitblast.Build.{archDir}.AEmitData.fns"
+      hintsExpr := s!"LeanQbe.T.Examples.Bitblast.Build.{archDir}.AEmitData.hints"
+      exports :=
+        [ "bv_solve_bytes_arisca"
+        , "arisca_full_solve_and_check_aig"
+        , "arisca_full_solve_and_check_bytes"
+        , "arisca_check_bytes" ]
+      relocCheckExpr := "EmitCommon.expectOnlyReloc \"arisca_wasm_solve_aig\"" }
+  , { name := "arisca_guest"
+      extraImports :=
+        [ "LeanQbe.T.Examples.Arisca.Build.GuestEmit"
+        , s!"LeanQbe.T.Examples.Arisca.Build.Oracle.{archDir}.WasmGuestHints" ]
+      fnsExpr := "LeanQbe.T.Examples.Arisca.Build.GuestEmit.fns"
+      hintsExpr := s!"LeanQbe.T.Examples.Arisca.Build.Oracle.{archDir}.WasmGuestHints.hints"
+      exports := ["arisca_wasm_solve_aig"]
+      supportsAsm := false
+      supportsWasm := true }
+  , { name := "cec"
+      extraImports := [s!"LeanQbe.T.Examples.Cec.Build.{archDir}.EmitData"]
+      fnsExpr := s!"LeanQbe.T.Examples.Cec.Build.{archDir}.EmitData.fns"
+      hintsExpr := s!"LeanQbe.T.Examples.Cec.Build.{archDir}.EmitData.hints"
+      exports :=
+        [ "cec_init_ctx"
+        , "cec_run_ctx"
+        , "cec_check_bytes"
+        , "cec_eval_orig_cex"
+        , "cec_compute_layout" ] } ]
+
+/-- Shared CLI entrypoint for `EmitX64.lean` and `EmitArm64.lean`. -/
+def runArchMain (arch : ArchSpec) (args : List String) : IO Unit := do
+  let targetNames := String.intercalate "|" (arch.targets.map (·.name))
+  let usage :=
+    s!"usage: {arch.scriptName} [--target] <{targetNames}> " ++
+    "[--mode obj|asm | --obj | --asm] [--wasm <in.wasm>] [--dry-run] [-o] <out>"
+  let opts ← parseCli usage {} args
+  if opts.help then
+    IO.println usage
+    return ()
+  let (tgtName, mode?, wasm?, outPath) ← match opts.target?, opts.out?, opts.pos with
+    | some t, some o, [] => pure (t, opts.mode?, opts.wasm?, o)
+    | some t, none, [o] => pure (t, opts.mode?, opts.wasm?, o)
+    | some t, none, [a, o] =>
+      if opts.mode?.isNone && (a == "obj" || a == "asm") then
+        pure (t, some a, opts.wasm?, o)
+      else if opts.wasm?.isNone && t == "arisca_guest" then
+        pure (t, opts.mode?, some a, o)
+      else throw (IO.userError usage)
+    | none, some o, [t] => pure (t, opts.mode?, opts.wasm?, o)
+    | none, none, [t, o] => pure (t, opts.mode?, opts.wasm?, o)
+    | none, none, [t, m, o] => pure (t, some m, opts.wasm?, o)
+    | _, _, _ => throw (IO.userError usage)
+  let some tgt := arch.targets.find? (·.name == tgtName)
+    | throw (IO.userError s!"unknown target '{tgtName}' (expected {targetNames})")
+  let mode := mode?.getD "obj"
+  if mode != "obj" && mode != "asm" then
+    throw (IO.userError s!"unknown mode '{mode}' (expected obj | asm)")
+  if mode == "asm" && !tgt.supportsAsm then
+    throw (IO.userError s!"target '{tgt.name}' does not support asm mode")
+  if wasm?.isSome && (!tgt.supportsWasm || mode != "obj") then
+    throw (IO.userError s!"--wasm is only supported for arisca_guest in obj mode")
+  let src := buildChildScript arch tgt mode outPath wasm?
+  if opts.dryRun then
+    IO.print src
+    return ()
+  let (rc, out, err) ← runLeanStdin src
+  if rc != 0 then
+    throw (IO.userError s!"{arch.arch} {tgt.name} ({mode}) failed (exit {rc}):\n{err}{out}")
 
 end EmitCommon

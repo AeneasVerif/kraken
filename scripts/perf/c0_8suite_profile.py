@@ -525,7 +525,7 @@ def main (args : List String) : IO Unit := do
                             ["leanc", "-c", "-O2", "-DLEAN_EXPORTING", str(csrc), "-o", str(ko)],
                             cwd=root,
                             env=clean_env,
-                            timeout=120.0,
+                            timeout=600.0,
                         )
                         for csrc, ko in cc_jobs
                     ]
@@ -535,9 +535,9 @@ def main (args : List String) : IO Unit := do
             emit_c = emit_obj_dir / f"EmitCensus_{arch}.c"
             emit_o = emit_obj_dir / f"EmitCensus_{arch}.o"
             clean_env = {k: v for k, v in os.environ.items() if k not in ("CC", "LEAN_CC")}
-            _run(["lake", "env", "lean", "-R", str(work_dir), "-c", str(emit_c), str(emit_lean)], cwd=root, timeout=180.0)
-            _run(["leanc", "-c", "-O2", str(emit_c), "-o", str(emit_o)], cwd=root, env=clean_env, timeout=120.0)
-            _run(["leanc", "-o", str(emit_bin), *emit_objs, str(emit_o)], cwd=root, env=clean_env, timeout=180.0)
+            _run(["lake", "env", "lean", "-R", str(work_dir), "-c", str(emit_c), str(emit_lean)], cwd=root, timeout=600.0)
+            _run(["leanc", "-c", "-O2", str(emit_c), "-o", str(emit_o)], cwd=root, env=clean_env, timeout=600.0)
+            _run(["leanc", "-o", str(emit_bin), *emit_objs, str(emit_o)], cwd=root, env=clean_env, timeout=600.0)
 
         _run([
             str(emit_bin),

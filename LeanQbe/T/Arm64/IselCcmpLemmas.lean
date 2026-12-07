@@ -704,7 +704,7 @@ end ParserChecks
 theorem armCcmp_pureB {prevCond isOr co n pa pb dstCond c cl}
     (h : armCcmp prevCond isOr co n pa pb = some (dstCond, c, cl)) : PureB c := by
   rcases Option.map_eq_some_iff.mp h with ⟨⟨_, ci, _⟩, h1, h2⟩
-  cases h2; refine PureIns.emitClean (n := 3) ?_
+  cases h2; refine PureIns.emitClean (n := 5) ?_
   dsimp only [armCcmpIns] at h1; split at h1; · cases h1
   cases pa <;> cases pb <;> try (apply empty_elim_pure; assumption)
   all_goals try cases ‹Reg›
