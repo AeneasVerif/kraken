@@ -23,8 +23,16 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.FC
 
-attribute [scoped grind hom] BitVec.toNat_ofNat BitVec.toInt_eq_toNat_bmod BitVec.toInt_ofInt
+public theorem extractLsb'_zero_eq_setWidth {w : Nat} (n : Nat) (x : BitVec w) :
+    x.extractLsb' 0 n = x.setWidth n := by
+  apply BitVec.eq_of_toNat_eq
+  simp [BitVec.extractLsb'_toNat]
+
+attribute [scoped grind hom fallback] BitVec.toInt_eq_toNat_bmod
+attribute [scoped grind hom] BitVec.toNat_ofNat BitVec.toInt_ofInt
   BitVec.extractLsb'_eq_self Int64.toInt_ofNat Int64.toInt_zero
+  BitVec.toNat_not BitVec.zeroExtend_eq_setWidth BitVec.truncate_eq_setWidth
+  BitVec.extractLsb'_toNat extractLsb'_zero_eq_setWidth
 
 end LeanQbe.T.FC
 

@@ -497,4 +497,65 @@ public theorem wasmMemInv_merge_array64 {vmCtx memBase memLen memCap : BitVec 64
   have hmM := region_merge_window hfit hcap hmReg
   exact ⟨hLenCap, by framecalc using hmM⟩
 
+/-! ## 4. Variable-Stride Contiguous `regionSeq` Splitting & Merging -/
+
+/-- Sep-star of a variable-stride list of `(addr, byteLen)` regions. -/
+@[expose] public def regionSeq : List (BitVec 64 × Nat) → Mem 64 → Prop
+  | [] => emp
+  | (a, n) :: rs => region a n ⋆ regionSeq rs
+
+@[simp] public theorem regionSeq_nil : regionSeq [] = emp := rfl
+
+@[simp] public theorem regionSeq_cons (a : BitVec 64) (n : Nat)
+    (rs : List (BitVec 64 × Nat)) :
+    regionSeq ((a, n) :: rs) = (region a n ⋆ regionSeq rs) := rfl
+
+/-- Contiguity predicate stating that `rs` partitions `[a, a + sum)` without gaps. -/
+@[expose] public def Contig (a : BitVec 64) : List (BitVec 64 × Nat) → Prop
+  | [] => True
+  | (b, n) :: rs => b = a ∧ Contig (b + BitVec.ofNat 64 n) rs
+
+@[simp] public theorem Contig_nil (a : BitVec 64) : Contig a [] = True := rfl
+
+@[simp] public theorem Contig_cons (a b : BitVec 64) (n : Nat)
+    (rs : List (BitVec 64 × Nat)) :
+    Contig a ((b, n) :: rs) = (b = a ∧ Contig (b + BitVec.ofNat 64 n) rs) := rfl
+
+private theorem emp_eq_region_zero (a : BitVec 64) : (emp : Mem 64 → Prop) = region a 0 :=
+  funext fun m => propext ⟨region_zero_of_emp a 0 rfl m, region_len0 a 0 rfl m⟩
+
+/-- Exact propositional equality between a contiguous `regionSeq` and a single merged `region`. -/
+public theorem regionSeq_eq_region {a : BitVec 64} {rs : List (BitVec 64 × Nat)} {total : Nat}
+    (hcon : Contig a rs) (hsum : (rs.map Prod.snd).sum = total) (hfit : total ≤ 2 ^ 64) :
+    regionSeq rs = region a total := by
+  subst hsum
+  induction rs generalizing a with
+  | nil => exact emp_eq_region_zero a
+  | cons p rest ih =>
+    rcases p with ⟨b, n⟩
+    rcases hcon with ⟨rfl, hrest⟩
+    simp only [regionSeq_cons, List.map_cons, List.sum_cons] at hfit ⊢
+    rw [ih hrest (by omega)]
+    exact region_merge_eq rfl hfit
+
+/-- Split `(region a total ⋆ R) m` into a variable-stride contiguous `(regionSeq rs ⋆ R) m`. -/
+public theorem region_split_many {a : BitVec 64} {rs : List (BitVec 64 × Nat)} {total : Nat}
+    (hcon : Contig a rs) (hsum : (rs.map Prod.snd).sum = total) (hfit : total ≤ 2 ^ 64)
+    {R : Mem 64 → Prop} {m : Mem 64} (hm : (region a total ⋆ R) m) :
+    (regionSeq rs ⋆ R) m := by
+  rwa [regionSeq_eq_region hcon hsum hfit]
+
+/-- Merge a variable-stride contiguous `(regionSeq rs ⋆ R) m` back into `(region a total ⋆ R) m`. -/
+public theorem region_merge_many {a : BitVec 64} {rs : List (BitVec 64 × Nat)} {total : Nat}
+    (hcon : Contig a rs) (hsum : (rs.map Prod.snd).sum = total) (hfit : total ≤ 2 ^ 64)
+    {R : Mem 64 → Prop} {m : Mem 64} (hm : (regionSeq rs ⋆ R) m) :
+    (region a total ⋆ R) m := by
+  rwa [← regionSeq_eq_region hcon hsum hfit]
+
+/-- Unframed collapse of a contiguous `regionSeq` into `region a (rs.map Prod.snd).sum`. -/
+public theorem regionSeq_to_region (a : BitVec 64) (rs : List (BitVec 64 × Nat))
+    (hcon : Contig a rs) (hfit : (rs.map Prod.snd).sum ≤ 2 ^ 64) {m : Mem 64}
+    (hm : regionSeq rs m) : region a (rs.map Prod.snd).sum m := by
+  rwa [← regionSeq_eq_region hcon rfl hfit]
+
 end LeanQbe.T.FC.SliceCarve

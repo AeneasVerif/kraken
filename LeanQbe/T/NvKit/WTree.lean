@@ -1493,6 +1493,17 @@ theorem WSlab.loadVal_of_load {s : WSlab} {m : Mem 64} (hrel : s.Rel m)
   have hbv : BitVec.ofNat w v.toNat = v := BitVec.eq_of_toNat_eq (by simp)
   rw [hlv, hv, hbv]
 
+theorem WTree.getByteNat_lt (d : Nat) (t : WTree) (off : Nat) :
+    WTree.getByteNat d t off < 256 :=
+  getWordByteNat_lt _ _
+
+attribute [simp, grind hom] WTree.getBytesAux_length
+attribute [grind hom] WTree.getByte_toNat
+attribute [grind hom_pred] getWordByteNat_lt WTree.getByteNat_lt WTree.octIdx_lt
+attribute [simp, grind =] WTree.get_zero WTree.getByte_zero getWordByteNat_eq
+attribute [grind =] WTree.get_set_self WTree.get_set_ne WTree.getByte_setBytesAux_in
+grind_pattern WTree.get_lt => WTree.Wf d t, WTree.get d t idx
+
 end
 
 end LeanQbe.T.NvKit
