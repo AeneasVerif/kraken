@@ -5,11 +5,11 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.MainCertSeg
-public import LeanQbe.T.MainCertFlat
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Examples.Arisca.Build.WasmFullFlat
 public import LeanQbe.T.Examples.Arisca.WasmFull.Module
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.WasmFull
+import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertSegElab
 import LeanQbe.T.FlatLemmas
 meta import Lean

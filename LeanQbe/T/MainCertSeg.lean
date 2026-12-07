@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.MainCertSegApi
-public import LeanQbe.T.MainCertFlat
 public import LeanQbe.T.MainCertInlineProof
 public import LeanQbe.T.InlinePlanLemmas
 
@@ -13,8 +12,9 @@ public import LeanQbe.T.InlinePlanLemmas
 # Subsystem-Aligned Compilation Certificate Assembler & `inlinePlan` Bridges (`MainCertSeg`)
 
 Re-exports the lightweight `MainCertSegApi` (`SegChunks`, `CheckedSegGroup`,
-`LinkedCert.{ofSegs, ofCheckedSegGroups}`) and `MainCertFlat` bridges alongside end-to-end
-source-level soundness and `TargetInit` `Eventually` lifts over `Module.inlinePlan`:
+`LinkedCert.{ofSegs, ofCheckedSegGroups}`) alongside end-to-end source-level soundness and
+`TargetInit` `Eventually` lifts over `Module.inlinePlan` (with zero public dependency on
+`MainCertFlat` / `MainFlat` / `OptFlat*`):
 
 * `LinkedCert.fnSpec_*_inlinePlan` and `LinkedCert.eventually_*_inlinePlan`: end-to-end
   source-level soundness and `TargetInit` `Eventually` lifts over `Module.inlinePlan`.
