@@ -2177,12 +2177,12 @@ theorem armCmpZeroJcc_nonpair {co n r l c cl}
       | _ => dsimp only at h'; cases h'
 
 theorem armMulwOpIns_pure {isSigned n pa pb dlo dhi ci cl}
-    (h : armMulwOpIns isSigned n pa pb dlo dhi = some (ci, cl)) : PureIns 7 ci := by
+    (h : armMulwOpIns isSigned n pa pb dlo dhi = some (ci, cl)) : PureIns 11 ci := by
   dsimp only [armMulwOpIns] at h; split at h; · cases h
   cases isSigned <;> pure_ins h
 
 theorem armFunnelOpIns_pure {isLeft n pa pb pc d ci cl}
-    (h : armFunnelOpIns isLeft n pa pb pc d = some (ci, cl)) : PureIns 10 ci := by
+    (h : armFunnelOpIns isLeft n pa pb pc d = some (ci, cl)) : PureIns 16 ci := by
   dsimp only [armFunnelOpIns] at h; split at h; · cases h
   cases pc <;> cases isLeft <;> try (apply empty_elim_pure; assumption)
   all_goals try cases ‹Reg›
@@ -2217,7 +2217,7 @@ local macro "arm_op_dst1" dsts:ident h:ident : tactic =>
     all_goals (try dsimp only at $h:ident); pure_ins $h:ident))
 
 theorem armOpIns_pure {sig rs} {code : OpCode sig rs} {pas dsts vh ci cl}
-    (h : armOpIns code pas dsts vh = some (ci, cl)) : PureIns 10 ci := by
+    (h : armOpIns code pas dsts vh = some (ci, cl)) : PureIns 16 ci := by
   dsimp only [armOpIns] at h
   cases code with
   | copy t | and t | or t | xor t =>

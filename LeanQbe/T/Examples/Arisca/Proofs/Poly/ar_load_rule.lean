@@ -15,7 +15,8 @@ import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_add_q
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
@@ -38,7 +39,6 @@ open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Arisca.Spec
@@ -694,7 +694,7 @@ public theorem ar_load_rule_wp (Γ : T.Env)
   have hv_sw : (BitVec.setWidth 64 v).toNat = v.toNat := by c0_bv_omega
   have hro_eq : ruleOff[v.toNat]'(by omega) = off := (getD_eq_getElem ruleOff 0#32 (by omega)).symm
   have hrn_eq : ruleN[v.toNat]'(by omega) = cnt := (getD_eq_getElem ruleN 0#32 (by omega)).symm
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   · exact loadRule_false_exit (s := s) (R := R) (sep_cast hm (by ac_rfl)) rfl
       ⟨rfl, rfl, rfl, rfl, rfl⟩
       (htBack _ srcTm srcTs srcTl srcTh srcPool rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl)
@@ -750,7 +750,7 @@ public theorem ar_load_rule_wp (Γ : T.Env)
       let sC : ArCtxState := { s with tn := 0#32, ptop := BitVec.ofNat 64 pt, qn := 0#32 }
       have hpt_toNat : (BitVec.ofNat 64 pt).toNat = pt := by
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       · have hi_lt : iV.toNat < cnt.toNat := by rw [← hrn_eq]; exact hc
         have hro_cnt : off.toNat + cnt.toNat ≤ s.rs_n.toNat := hoff_cnt
         have hrs_i : off.toNat + iV.toNat < s.rs_n.toNat := by omega
@@ -778,7 +778,7 @@ public theorem ar_load_rule_wp (Γ : T.Env)
         rw [← hmOff_eq] at hmSlice hmOk32
         have hm_len_pool : mOff < rsPool.length := by have := hmSlice.1; omega
         have hm_sw : (BitVec.setWidth 64 mOff32).toNat = mOff := by c0_bv_omega
-        c0_hsteps_nogrp
+        ar_hsteps_nogrp
         let Rrsp := arCtxMem cx sC ⋆ array (t := i32) (s.pool.getD s.pc.toNat 0#64) poolC ⋆
           array (t := i32) (s.tm.getD s.tc.toNat 0#64) tmC ⋆
           array64 (s.ts.getD s.tc.toNat 0#64) tsC ⋆
@@ -823,7 +823,7 @@ public theorem ar_load_rule_wp (Γ : T.Env)
               (by subst sF; rfl) (by subst sF; rfl) (by subst sF; rfl) (by subst sF; rfl)
               htmC_len htsC_len htlC_len hthC_len hpoolC_len htBack
               (by dsimp only [Rloop] at hmF; exact hmF))
-        c0_hsteps_nogrp
+        ar_hsteps_nogrp
         · exact hfail_pack sC rfl hmL
         · have hpt_add : pt + mlen.toNat + 1 ≤ s.pcap.toNat := by
             have hi_eq : (BitVec.setWidth 64 mOff32).toNat = mOff32.toNat := by
@@ -842,7 +842,7 @@ public theorem ar_load_rule_wp (Γ : T.Env)
                   array64 (s.tl.getD s.tc.toNat 0#64) tlC ⋆
                   array64 (s.th.getD s.tc.toNat 0#64) thC ⋆ Rloop) mJ) ?_ ?_
           · intro Jj remj ⟨jV, ⟨⟩⟩ mJ hrecj ⟨hj_le, _, poolJ, hpoolJ_len, hOld, hCopied, hmJ⟩
-            c0_hsteps_nogrp
+            ar_hsteps_nogrp
             · have hj_ml : jV.toNat ≤ mlen.toNat := hc
               have hj_rs : mOff + jV.toNat < rsPool.length := by
                 have := hmSlice.2; rw [← hmlen_eq] at this; omega
@@ -883,7 +883,7 @@ public theorem ar_load_rule_wp (Γ : T.Env)
               intro mJ' hmJ'
               dsimp only [Rcopy, Rloop] at hmJ'
               have hjp1 : (jV + 1#32).toNat = jV.toNat + 1 := bv32_succ_toNat (by omega)
-              c0_hsteps
+              ar_hsteps
               refine hrecj (mlen.toNat + 1 - (jV + 1#32).toNat) (jV + 1#32, ⟨⟩) mJ' (by omega)
                 ⟨by rw [hjp1]; omega, rfl,
                   poolJ.set (pt + jV.toNat) (rsPool[mOff + jV.toNat]'hj_rs),
@@ -925,7 +925,7 @@ public theorem ar_load_rule_wp (Γ : T.Env)
                 (sep_cast hmJ (by dsimp only [RtmJ]; ac_rfl)) ?_
               intro m1 hm1
               dsimp only [RtmJ] at hm1
-              c0_hsteps_nogrp
+              ar_hsteps_nogrp
               let RsigJ := arCtxMem cx sC ⋆ array (t := i32) (s.pool.getD s.pc.toNat 0#64) poolJ ⋆
                 array (t := i32) (s.tm.getD s.tc.toNat 0#64)
                   (tmC.set iV.toNat (BitVec.ofNat 32 pt)) ⋆
@@ -950,7 +950,7 @@ public theorem ar_load_rule_wp (Γ : T.Env)
                 (sep_cast hm1 (by dsimp only [RtsJ]; ac_rfl)) ?_
               intro m2 hm2
               dsimp only [RtsJ] at hm2
-              c0_hsteps_nogrp
+              ar_hsteps_nogrp
               let Rrsl := arCtxMem cx sC ⋆ array (t := i32) (s.pool.getD s.pc.toNat 0#64) poolJ ⋆
                 array (t := i32) (s.tm.getD s.tc.toNat 0#64)
                   (tmC.set iV.toNat (BitVec.ofNat 32 pt)) ⋆
@@ -974,7 +974,7 @@ public theorem ar_load_rule_wp (Γ : T.Env)
                 (sep_cast hm2 (by dsimp only [RtlJ]; ac_rfl)) ?_
               intro m3 hm3
               dsimp only [RtlJ] at hm3
-              c0_hsteps_nogrp
+              ar_hsteps_nogrp
               let Rrsh := arCtxMem cx sC ⋆ array (t := i32) (s.pool.getD s.pc.toNat 0#64) poolJ ⋆
                 array (t := i32) (s.tm.getD s.tc.toNat 0#64)
                   (tmC.set iV.toNat (BitVec.ofNat 32 pt)) ⋆
@@ -1010,7 +1010,7 @@ public theorem ar_load_rule_wp (Γ : T.Env)
                   Nat.mod_eq_of_lt (by omega : pt + mlen.toNat < 2 ^ 64),
                   Nat.mod_eq_of_lt (by omega : pt + mlen.toNat + 1 < 2 ^ 64)]
               have hip1 : (iV + 1#32).toNat = iV.toNat + 1 := bv32_succ_toNat (by omega)
-              c0_hsteps
+              ar_hsteps
               have hstep := loadRule_step_pack hPrev hSigC hWords hi_tm hi_ts hi_tl hi_th
                 hmOff_eq hmlen_eq hmlen32 hpt_add hpcap32 hOld hCopied' hofi_rsl hofi_rsh
                 hofi_eq hsig
@@ -1026,12 +1026,12 @@ public theorem ar_load_rule_wp (Γ : T.Env)
               · dsimp only [mlen] at hpt'_eq; rw [hpt'_eq] at hm
                 exact sep_cast hm (by dsimp only [sC, Rloop]; ac_rfl)
           · intro Jj hJj
-            c0_hsteps
+            ar_hsteps
             exact hJj (mlen.toNat + 1) (0#32, ⟨⟩) mL
               ⟨Nat.zero_le _, rfl, poolC, rfl, fun _ _ => rfl,
                 fun _ hr => absurd hr (Nat.not_lt_zero _), hmL⟩
       · have hi_done : iV.toNat = cnt.toNat := by simp only [hrn_eq] at hc; c0_bv_omega
-        c0_hsteps
+        ar_hsteps
         simp only [hv_sw, hrn_eq] at hm
         have hm_exit : (arCtxMem cx
             { s with tn := ruleN.getD v.toNat 0#32, ptop := BitVec.ofNat 64 pt, qn := 0#32 } ⋆
@@ -1049,7 +1049,7 @@ public theorem ar_load_rule_wp (Γ : T.Env)
           htmC_len htsC_len htlC_len hthC_len hpoolC_len hPrev hSigC hWords hRules hRulesSorted
           htBack hm_exit hQ
     · intro J hJ
-      c0_hsteps
+      ar_hsteps
       have hm_init : (arCtxMem cx { s with tn := 0#32, ptop := BitVec.ofNat 64 0, qn := 0#32 } ⋆
           array (t := i32) (s.pool.getD s.pc.toNat 0#64) srcPool ⋆
           array (t := i32) (s.tm.getD s.tc.toNat 0#64) srcTm ⋆

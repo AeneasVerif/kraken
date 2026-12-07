@@ -10,10 +10,7 @@ public import LeanQbe.T.Examples.Cec.Src.ArtBridge
 import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.Basic
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
-import LeanQbe.T.Logic.C0Step
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.TailrecLoop
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -30,7 +27,6 @@ namespace LeanQbe.T.Examples.Cec.Proofs.ArtBridge
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.ProofKit
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Cec.Spec
 open LeanQbe.T.Examples.Cec.Spec.Header
@@ -81,7 +77,7 @@ public theorem cec_art_read_targets_wp (Γ : Env)
             fsteps
             · tactic =>
                 have hjLt : j.toNat < w.toNat := by bv_omega
-                c0_call hHint
+                apply wp_call_of_spec; apply hHint
                 dsimp only [vals, Arg.val]
                 have hptrEq : sL.hints_ptr = s.hints_ptr := by rw [hsEq]
                 refine ⟨sL, hintsBs,

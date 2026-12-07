@@ -8,8 +8,6 @@ public import LeanQbe.T.Examples.GrindCheckers.CC.Program
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.C0Step
-meta import LeanQbe.T.Logic.C0HeadStep
 
 /-!
 # `GrindCheckers.CC.Proofs1`: FrameCalc WP Proofs for CC Primitives

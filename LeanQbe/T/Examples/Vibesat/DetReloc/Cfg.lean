@@ -66,10 +66,10 @@ def wasmExtRelocSig : RelocSig :=
 def vibesatSolveBytesWasmSig : RelocSig :=
   mkSig [kInBase, .scal (.regCap 0 0), kWork, .scal (.baseCap 1 0), kScal, kOptVmCtx] [kScal]
 
-/-! ## 3. Vibesat-Only `22`-Function Phase Table & Entry Table -/
+/-! ## 3. Vibesat-Only `24`-Function Phase Table & Entry Table -/
 
-/-- `22` new phase signatures: `vibesat_wasm_xorgauss` guest entry + `18` `XorGaussWasm` host fns +
-`3` `Vibesat.Src.Search` phase fns. -/
+/-- `24` new phase signatures: `vibesat_wasm_xorgauss` guest entry + `18` `XorGaussWasm` host fns +
+`2` `Cardinality` host fns + `3` `Vibesat.Src.Search` phase fns. -/
 def vibesatNewPhaseTbl : SigTable := [
   ("vibesat_wasm_xorgauss", wasmExtRelocSig),
   ("vg_rd32", mkSig [kWasmPtr, kScal] [kScal]),
@@ -90,6 +90,8 @@ def vibesatNewPhaseTbl : SigTable := [
   ("vibesat_commit_vxg1", mkSig [kHdr, kWasmPtr, kWasmOptOff, kScal, kScal] [kScal]),
   ("vibesat_xorgauss_wasm_fuel", mkSig [kHdr, kOptVmCtx, kScal] [kScal]),
   ("vibesat_xorgauss_wasm", mkSig [kHdr, kOptVmCtx] [kScal]),
+  ("vibesat_card_uf_find", mkSig [kDataPtr, kScal] [kScal]),
+  ("vibesat_card_refute", hdrScalSig 0 1),
   ("vibesat_preprocess_m6", mkSig [kHdr, kOptVmCtx] [kScal]),
   ("vibesat_simplify_m6", hdrScalSig 3 1),
   ("vibesat_search_m6", hdrScalSig 1 1)
@@ -105,6 +107,11 @@ def vibesatEntryTbl : SigTable :=
   kissatEntryWrapperSigs ++ vibesatBasePhaseTbl
 
 theorem vibesatRelocCfg_numRegions : vibesatRelocCfg.numRegions = 5 := rfl
+
+theorem vibesat_lt_numRegions {r : Nat} (h : r < 5) : r < vibesatRelocCfg.numRegions :=
+  vibesatRelocCfg_numRegions.symm ▸ h
+
+theorem vibesatRelocCfg_maxAlignLog2 : 2 ^ vibesatRelocCfg.maxAlignLog2 = 64 := by decide
 
 end
 

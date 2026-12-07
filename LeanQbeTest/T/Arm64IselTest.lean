@@ -685,7 +685,7 @@ def spProg : List Directive :=
 
 theorem spProg_small : (iselLayout.apply spProg).sizeBefore spProg.length < 2 ^ 64 :=
   by
-  have : (iselLayout.apply spProg).sizeBefore spProg.length = 48 := by
+  have : (iselLayout.apply spProg).sizeBefore spProg.length = 60 := by
     simp only [Kraken.LayoutSpec.apply_eq, Kraken.Executable.sizeBefore, Kraken.LayoutSpec.size]
     decide
   omega
@@ -883,7 +883,7 @@ theorem armZeroUpper32_rfl :
 #guard (armGpr.movi (.reg .X0) (~~~0x1234#64)).length == 1
 #guard (armGpr.movi (.reg .X0) 0x1234_0000_5678#64).length == 2
 #guard (armGpr.movi (.reg .X0) (~~~0x1234_0000_5678#64)).length == 2
-#guard (armGpr.movi (.reg .X0) 0x0123_4567_89AB_CDEF#64).length == 1
+#guard (armGpr.movi (.reg .X0) 0x0123_4567_89AB_CDEF#64).length == 4
 #guard ((armGpr.op (.add i64) (.gpr (.reg .X1), .imm 0x4000#64, ())
   (.gpr (.reg .X0), ()) .default).elim [] Prod.fst).length == 1
 #guard ((armGpr.op (.sub i32) (.gpr (.reg .X1), .imm 0xFFF000#32, ())

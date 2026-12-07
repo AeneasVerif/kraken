@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Proofs.Analyze.Deps
 public import LeanQbe.T.Examples.Kissat.Spec.Learn.kissat_one_literal_on_conflict_level
 public import LeanQbe.T.Examples.Kissat.Spec.Learn.kissat_learn_clause
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -27,6 +28,7 @@ open Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Lib
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Learn
@@ -537,12 +539,14 @@ public theorem acReasonsSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 �
   dsimp only
   intro hpst hm'
   let h' := analyzeReasonsHdr h mcl' ticks'
-  let vs' : ArrVals := { vs with mark := mrk', work_stk1 := ws1' }
+  let vs' : ArrVals := (vs.set .mark mrk').set .work_stk1 ws1'
   have hf : RestoreBumpHdrFrame h h' := ⟨rfl, rfl, rfl⟩
   have hrest_eq : ArrSet h' analyzeReasonsRestTags vs' = ArrSet h analyzeReasonsRestTags vs := by
     rw [ArrSet.congr_hdr (h := h') (h' := h) rfl]
-    exact ArrSet.congr_vals fun a ha => by
-      cases a <;> first | rfl | exact absurd ha (by decide)
+    exact ArrSet.congr_vals fun _ ha =>
+      have hn := of_decide_eq_true (List.mem_filter.mp ha).2
+      (ArrVals.get_set_of_not_mem (a := .work_stk1) (by decide) hn).trans <|
+        ArrVals.get_set_of_not_mem (a := .mark) (by decide) hn
   have hl0' := analyzeLengthsOk_congr_hdr (h' := h') hf hpst.mcl_le hi.lengths
   have hl' : AnalyzeLengthsOk h' vs' :=
     ⟨⟨⟨⟨hl0'.max_vars_lt, hl0'.arena_cap_lt, hl0'.wcap_lt, hl0'.delayed_cap_lt, hl0'.scratch_cap_lt,
@@ -568,7 +572,7 @@ public theorem acReasonsSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 �
      hpst.mrk_zero, hi.lit_mark_zero⟩
   refine hQ h' ext' vs' m' hf rfl rfl rfl rfl hi' hpst.probing_zero ?_
   rw [analyzeMem_carve_reasons, hrest_eq, ← hF hp h h' rfl rfl]
-  simpa only [h', vs', sep_assoc] using hm'
+  simpa only [h', vs', ArrVals.set, sep_assoc] using hm'
 
 public theorem acHdrVoidSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 → Prop} {ea : List Ty}
     (hF : ∀ hp h h', h.CfgEq h' → h'.cur_vars = h.cur_vars → F hp h = F hp h') :
@@ -730,11 +734,12 @@ public theorem acResetSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 →
     by simpa only [sep_assoc] using hm, ?_⟩
   intro mrk' m' hml hpres _ hm'
   let h' := h.set_min_clr_len 0#64
-  let vs' := { vs with mark := mrk' }
+  let vs' := vs.set .mark mrk'
   have hrest_eq : ArrSet h' analyzeResetRestTags vs' = ArrSet h analyzeResetRestTags vs := by
     rw [ArrSet.congr_hdr (h := h') (h' := h) rfl]
-    exact ArrSet.congr_vals fun a ha => by
-      cases a <;> first | rfl | exact absurd ha (by decide)
+    exact ArrSet.congr_vals fun _ ha =>
+      ArrVals.get_set_of_not_mem (a := .mark) (by decide)
+        (of_decide_eq_true (List.mem_filter.mp ha).2)
   have hl0' := analyzeLengthsOk_congr_hdr (h := h) (h' := h') ⟨rfl, rfl, rfl⟩
     (by change (0#64 : BitVec 64).toNat ≤ _; exact Nat.zero_le _) hi.lengths
   have hl' : AnalyzeLengthsOk h' vs' :=
@@ -758,7 +763,8 @@ public theorem acResetSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 →
        rfl rfl (reduceSparseCoreInvW_congr_hdr (h := h) (h' := h') rfl hi.core),
      hi.frame_dec_ok, fun v hv => hpres v hv (hi.mrk_zero v hv), hi.lit_mark_zero⟩
   refine hQ mrk' m' hi' ?_
+  change (AnalyzeMem hp h' ext vs' ⋆ F hp h' ⋆ R) m'
   rw [analyzeMem_carve_reset, hrest_eq, ← hF hp h h' rfl rfl]
-  simpa only [h', vs', FullHdr.set_min_clr_len, sep_assoc] using hm'
+  simpa only [h', vs', ArrVals.set, FullHdr.set_min_clr_len, sep_assoc] using hm'
 
 end LeanQbe.T.Examples.Kissat.Proofs.Analyze

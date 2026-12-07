@@ -11,7 +11,7 @@ public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
@@ -37,7 +37,6 @@ namespace LeanQbe.T.Examples.Arisca.Proofs.Poly
 open Std
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Arisca.Spec
@@ -741,7 +740,7 @@ public theorem wp_load_arr8_idx {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : X
     (ha : a.val = base + BitVec.setWidth 64 i) (hi : i.toNat < xs.length)
     (hm : (array (t := i8) base xs ⋆ R) m)
     (hk : wp Γ Q X (k (xs[i.toNat])) m) : wp Γ Q X (.load i8 a k) m :=
-  head_wp_load rfl (loadVal_arr8_idx ha hi hm) hk
+  FC.Head.head_wp_load rfl (loadVal_arr8_idx ha hi hm) hk
 
 public theorem wp_store_arr64_abs {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {v : Arg Val i64} {a : Arg Val i64} {val : BitVec 64}
@@ -754,7 +753,7 @@ public theorem wp_store_arr64_abs {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X :
   have ha' : a.val = base + BitVec.ofNat 64 (8 * idx.toNat) := by
     rw [ha]; congr 1; apply BitVec.eq_of_toNat_eq
     simp [BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mul_comm idx.toNat 8]
-  exact head_wp_store hv ha' (store_array64 val hi hm) hk
+  exact FC.Head.head_wp_store hv ha' (store_array64 val hi hm) hk
 
 private theorem arr32_add_idx_addr (base off64 : BitVec 64) (idx : BitVec 32) :
     base + off64 * 4 + BitVec.setWidth 64 idx * 4 =
@@ -769,7 +768,7 @@ public theorem wp_load_arr32_add {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : 
     (hi : off64.toNat + idx.toNat < xs.length) (hm : (array (t := i32) base xs ⋆ R) m)
     (hk : wp Γ Q X (k (xs[off64.toNat + idx.toNat])) m) : wp Γ Q X (.load i32 a k) m := by
   rw [arr32_add_idx_addr] at ha
-  exact head_wp_load ha (loadVal_array (t := i32) (by decide) hi hm) hk
+  exact FC.Head.head_wp_load ha (loadVal_array (t := i32) (by decide) hi hm) hk
 
 public theorem wp_store_arr32_add {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {v : Arg Val i32} {a : Arg Val i64} {val : BitVec 32}
@@ -780,7 +779,7 @@ public theorem wp_store_arr32_add {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X :
     (hk : ∀ m', (array (t := i32) base (xs.set (off64.toNat + idx.toNat) val) ⋆ R) m' →
       wp Γ Q X k m') : wp Γ Q X (.store v a k) m := by
   rw [arr32_add_idx_addr] at ha
-  exact head_wp_store hv ha (store_array (t := i32) val (by decide) hi hm) hk
+  exact FC.Head.head_wp_store hv ha (store_array (t := i32) val (by decide) hi hm) hk
 
 public theorem wp_store_arr32_add0 {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {v : Arg Val i32} {a : Arg Val i64} {val : BitVec 32}
@@ -793,7 +792,7 @@ public theorem wp_store_arr32_add0 {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X 
     have hz : BitVec.signExtend 64 0#32 = 0#64 := by decide
     rw [ha, hz, BitVec.zero_mul, BitVec.add_zero]
     congr 1; apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_mul, Nat.mul_comm off64.toNat 4]
-  exact head_wp_store hv ha' (store_array (t := i32) val (by decide) hi hm) hk
+  exact FC.Head.head_wp_store hv ha' (store_array (t := i32) val (by decide) hi hm) hk
 
 /-! ## 4. Pass 2 Slice / Sortedness & Pass 4 `CombineRInv` Lemmas -/
 

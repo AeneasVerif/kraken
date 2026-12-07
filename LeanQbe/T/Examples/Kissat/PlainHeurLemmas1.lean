@@ -1,7 +1,7 @@
 module
 
 public import LeanQbe.T.Examples.Kissat.PlainSpec
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Examples.Kissat.PlainStepTactics
 
 /-!
 # Kissat `D-Plain` Arithmetic, Arena, and Watch-Stack Proofs — Part 1

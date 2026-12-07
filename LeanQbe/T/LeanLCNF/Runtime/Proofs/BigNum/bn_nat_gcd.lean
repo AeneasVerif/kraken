@@ -18,7 +18,6 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.LimbHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2cHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
@@ -26,6 +25,9 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import Kraken.Mem
 import Kraken.Separation
+import LeanQbe.T.Logic.FrameCalc.Std.Join
+import LeanQbe.T.Logic.FrameCalc.HeadCore
+meta import LeanQbe.T.Logic.FrameCalc.HeadCore
 
 /-!
 # FrameCalc WP Proof for `bn_nat_gcd` (`Runtime.Proofs.BigNum.bn_nat_gcd`)
@@ -127,13 +129,13 @@ public theorem bn_nat_gcd_wp (Γ : Env)
   apply bn_nat_len_call_wp Γ hLen hnb (by framecalc using hm)
   apply wp_join_group (fun _ _ => False)
   · rintro _ _ _ hF; exact hF.elim
-  · intro _ _; c0_step
-    refine l2c_wp_jnz_false Γ (bv64_ult_ofNat_false (by decide) (by omega) hna_max) ?_; c0_step
+  · intro _ _; c0_hstraight
+    refine l2c_wp_jnz_false Γ (bv64_ult_ofNat_false (by decide) (by omega) hna_max) ?_; c0_hstraight
     refine l2c_wp_jnz_false Γ (bv64_ult_ofNat_false (by decide) (by omega) hnb_max) ?_
     let NonBothZero : Tup Val [] → Mem 64 → Prop := fun _ mG =>
       ¬ (aVal = 0 ∧ bVal = 0) ∧ (bigNumRtInv rt st scr scrLimbs ⋆ lcnfHeap objs ⋆ R) mG
     apply wp_join_group NonBothZero
-    · rintro _ ⟨⟩ mG ⟨hnot00, hmG⟩; c0_step
+    · rintro _ ⟨⟩ mG ⟨hnot00, hmG⟩; c0_hstraight
       by_cases ha0 : aVal = 0
       · have hna0 : na = 0 := by dsimp [na]; rw [ha0, limbLenNat_zero]
         have hb0 : bVal ≠ 0 := fun hb => hnot00 ⟨ha0, hb⟩
@@ -148,7 +150,7 @@ public theorem bn_nat_gcd_wp (Γ : Env)
         exact bn_nat_gcd_single_wp hReq hLoad hFrom hwf hnb hgcd_b.1 hgcd_b.2
           (by rw [ha0, Nat.gcd_zero_left]) hmG hpost
       · have hna_pos : 0 < na := limbLenNat_pos_iff.mpr (Nat.pos_of_ne_zero ha0)
-        refine l2c_wp_jnz_false Γ (bv64_beq0_ofNat_false (by omega) hna_pos) ?_; c0_step
+        refine l2c_wp_jnz_false Γ (bv64_beq0_ofNat_false (by omega) hna_pos) ?_; c0_hstraight
         by_cases hb0 : bVal = 0
         · have hnb0 : nb = 0 := by dsimp [nb]; rw [hb0, limbLenNat_zero]
           have hgcd_a : na ≤ scrLimbs.length ∧ (2 ^ 63 ≤ aVal →
@@ -179,7 +181,7 @@ public theorem bn_nat_gcd_wp (Γ : Env)
             y.1 = BitVec.ofNat 64 maxn ∧ mJ = mG
           apply wp_join_group MaxJoin
           · rintro _ ⟨maxnBV, ⟨⟩⟩ mJ ⟨hmaxBV, rfl⟩
-            dsimp only at hmaxBV ⊢; rw [hmaxBV]; c0_step
+            dsimp only at hmaxBV ⊢; rw [hmaxBV]; c0_hstraight
             unfold bigNumRtInv at hmG
             apply bn_require_scratch_call_wp Γ hReq
               (cap := BitVec.ofNat 64 scrLimbs.length) hscr0
@@ -189,7 +191,7 @@ public theorem bn_nat_gcd_wp (Γ : Env)
                 Nat.mod_eq_of_lt (show 4 * maxn < 2 ^ 64 by unfold mpzMaxLimbs at hmaxn_max; omega)]
                   exact h4max)
               (by framecalc using hmG)
-            c0_step
+            c0_hstraight
             let bufA := scr
             let bufB := scr + 8#64 * BitVec.ofNat 64 maxn
             let bufQ := scr + 16#64 * BitVec.ofNat 64 maxn
@@ -338,7 +340,7 @@ public theorem bn_nat_gcd_wp (Γ : Env)
                 rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
               apply bn_cmp_call_wp Γ hCmp (aXs := sA1) (bXs := sB1)
                 (by rw [hna_to]; omega) (by rw [hnb_to]; omega) (by framecalc using hmG2)
-              rw [hna_to, hnb_to, hsA1_val, hsB1_val]; c0_step; c0_step
+              rw [hna_to, hnb_to, hsA1_val, hsB1_val]; c0_hstraight; c0_hstep
               · -- `aVal < bVal`: pointer swap `(na, nb, u, v) ← (nb, na, bufB, bufA)`
                 have hlt_ab : aVal < bVal := Nat.lt_of_not_ge fun hge => by
                   have hcmp_f : (cmpResult64 aVal bVal).slt 0#64 = false := by
@@ -348,7 +350,7 @@ public theorem bn_nat_gcd_wp (Γ : Env)
                 refine ⟨bVal, aVal, sB1, sA1, Nat.pos_of_ne_zero hb0, Nat.le_of_lt hlt_ab,
                   Nat.gcd_comm bVal aVal, rfl, rfl, Nat.le_max_right na nb, Nat.le_max_left na nb,
                   by omega, by omega, hsB1_val, hsA1_val, hPermBase.swap_uv, ?_⟩
-                dsimp only [R_loop]; framecalc using hmG2
+                dsimp only [Arg.val, R_loop]; framecalc using hmG2
               · -- `bVal ≤ aVal`: keep `(na, nb, bufA, bufB)`
                 have hge_ab : bVal ≤ aVal := Nat.le_of_not_lt fun hlt => by
                   have hcmp_t : (cmpResult64 aVal bVal).slt 0#64 = true := by
@@ -358,8 +360,8 @@ public theorem bn_nat_gcd_wp (Γ : Env)
                 refine ⟨aVal, bVal, sA1, sB1, Nat.pos_of_ne_zero ha0, hge_ab,
                   rfl, rfl, rfl, Nat.le_max_left na nb, Nat.le_max_right na nb,
                   by omega, by omega, hsA1_val, hsB1_val, hPermBase, ?_⟩
-                dsimp only [R_loop]; framecalc using hmG2
-          · intro Jmax hJmax; c0_step
+                dsimp only [Arg.val, R_loop]; framecalc using hmG2
+          · intro Jmax hJmax; c0_hstraight
             by_cases hgt : na > nb
             · refine l2c_wp_jnz_true Γ (bv64_ult_ofNat_true (by omega) (by omega) hgt) ?_
               rw [wp_jump]; apply hJmax
@@ -369,10 +371,10 @@ public theorem bn_nat_gcd_wp (Γ : Env)
                 (Nat.le_of_not_lt hgt)) ?_; rw [wp_jump]; apply hJmax
               exact ⟨by dsimp only [vals, Arg.val, maxn, na, nb]
                         rw [Nat.max_eq_right (Nat.le_of_not_lt hgt)], rfl⟩
-    · intro J hJ; dsimp only; c0_step
+    · intro J hJ; dsimp only; c0_hstraight
       by_cases ha0 : aVal = 0
       · have hna0 : na = 0 := by dsimp [na]; rw [ha0, limbLenNat_zero]
-        refine l2c_wp_jnz_true Γ (by simp [na, hna0]) ?_; c0_step
+        refine l2c_wp_jnz_true Γ (by simp [na, hna0]) ?_; c0_hstraight
         by_cases hb0 : bVal = 0
         · have hnb0 : nb = 0 := by dsimp [nb]; rw [hb0, limbLenNat_zero]
           refine l2c_wp_jnz_true Γ (by simp [nb, hnb0]) ?_; rw [wp_ret]

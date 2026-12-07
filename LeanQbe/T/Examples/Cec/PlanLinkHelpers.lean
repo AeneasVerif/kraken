@@ -28,7 +28,7 @@ open LeanQbe.T.Examples.Cec.Spec.Driver (cecCheckBytesSpec)
 open LeanQbe.T.Examples.Cec.Proofs.Full (cecCheckBytesFn)
 open LeanQbe.T.Examples.Cec.KissatLink
 open LeanQbe.T.Examples.Kissat.Src.Full
-open LeanQbe.T.Examples.Kissat.Build.Inl.Full
+open LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan
 
 /-- Eliminate `Env.ofTable tbl` at a unique entry `e ∈ tbl` whose table names are duplicate-free. -/
 theorem ofTable_elim_nodup {tbl : List SpecEntry} {e : SpecEntry}

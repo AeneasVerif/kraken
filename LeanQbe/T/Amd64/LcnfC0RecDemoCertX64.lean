@@ -1,3 +1,7 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
 module
 
 public import LeanQbe.T.Amd64.LcnfC0FullCertX64
@@ -16,18 +20,10 @@ meta import LeanQbe.T.MainHints
 /-!
 # SysV x86-64 `compile_linked_budget_scc!` Certificate for `RecDemo.listSum`
 
-First real-target (`x64Target`) structurally recursive Lean `LCNF` program certified through
-`compile_linked_budget_scc!` (`maxFrame = 32`, `minEntry = 256`, depth `D = 16`,
-`exportBound = 768 ≤ 2048`) and compositionally appended onto `LinkedCertScc.ofLinkedCert
-rtC0CoreCert` (`80` pure-C0 runtime functions, `exits = ["lcnf_panic"]`, `nX = 64`):
-
-1. `recDemoX64ProgCert`: `1`-chunk `.recBudgetSCC` user certificate with `ext := rtC0CoreAllExt`.
-2. `recDemoX64Cert`: closed `81`-function `LinkedCertScc` (`maxBound = 2048`,
-   `bound recDemoListSumName = 768`).
-3. `recDemoX64_listSum_fnSpec`: source-level `x64Target.Defined` + `x64Target.FnSpec` via
-   `LinkedCertScc.fnSpec_host_src_of_le`.
-4. `recDemoX64_listSum_10_20_30_run` & `recDemoX64_listSum_nil_run`: closed concrete x86-64
-   `Eventually` machine execution witnesses (`[10, 20, 30] → boxNat 60 = 121#64`, `[] → 1#64`).
+Structurally recursive Lean `LCNF` program certified through `compile_linked_budget_scc!`
+(`maxFrame = 32`, `minEntry = 256`, depth `D = 16`, `exportBound = 768 ≤ 2048`) and
+compositionally appended onto `rtC0CoreSccCertX64` (`80` pure-C0 runtime functions,
+`exits = ["lcnf_panic"]`, `nX = 64`).
 -/
 
 set_option autoImplicit false
@@ -47,14 +43,8 @@ compile_linked_budget_scc! recDemoX64ProgCert x64Target x64Layout x64LegalTarget
   (ext := rtC0CoreAllExt) (extSigs := rtC0CoreMod.fns.map Fn.sig)
   (exits := rtExitSyms) (nX := 64) (flat := true)
 
-/-- Lift of the `80`-function acyclic runtime `rtC0CoreCert` into `LinkedCertScc`. -/
-@[expose] noncomputable def rtC0CoreSccCertX64 :
-    LinkedCertScc x64Target x64Layout x64LegalTarget x64LabelClean
-      rtC0CoreMod [] rtExitSyms 64 2048 [] :=
-  LinkedCertScc.ofLinkedCert rtC0CoreCert rfl (by t_kernel_rfl)
-
-/-- Full `81`-function SysV x86-64 `LinkedCertScc` combining `rtC0CoreCert` (`80` fns) and
-`recDemoX64ProgCert` (`1` `.recBudgetSCC` fn, `bound = 768`, `maxBound = 2048`). -/
+/-- Full `81`-function SysV x86-64 `LinkedCertScc` combining `rtC0CoreCert` (`80` fns)
+and `recDemoX64ProgCert` (`1` `.recBudgetSCC` fn, `bound = 768`, `maxBound = 2048`). -/
 @[expose] noncomputable def recDemoX64Cert :
     LinkedCertScc x64Target x64Layout x64LegalTarget x64LabelClean
       recDemoLinkedMod [] rtExitSyms 64 (Nat.max 2048 recDemoExportBound) [] :=
@@ -79,7 +69,7 @@ theorem recDemoX64_listSum_fnSpec :
         (recDemoX64Cert.bound recDemoListSumName) 64 :=
   recDemoCert_listSum_fnSpec recDemoX64Cert (by decide) (by decide) recDemoX64_listSum_sem
 
-/-! ## 3. Closed Concrete x86-64 `Eventually` Execution Witnesses -/
+/-! ## 3. Closed Concrete SysV x86-64 `Eventually` Execution Witnesses -/
 
 /-- Closed x86-64 machine execution (`Eventually (step1 recDemoX64Cert.host.exe)`) of
 `RecDemo.listSum` on concrete `[10, 20, 30]` (`72` bytes @ `0x1000#64`), returning
@@ -91,9 +81,12 @@ theorem recDemoX64_listSum_10_20_30_run :
       ⟨x64Init.initState (as := [i64, i64]) (recDemoX64Cert.bound recDemoListSumName)
           recList3Bytes (0#64, 0x1000#64, ()),
         Labels.label recDemoListSumName⟩ :=
-  recDemoCert_listSum_eventually recDemoX64Cert x64Init (by decide) (by decide) (by decide)
-    recDemoX64_listSum_sem recList3Bytes 0#64 0x1000#64 [10, 20, 30]
-    (by rw [recList3Bytes_length]; decide) (by decide) (by decide) recList3_listNatAt (by decide)
+  eventually_weaken _ _ _ _
+    (fun st ⟨hpc, hrax⟩ => ⟨hpc, by simpa [x64Init, RecDemo.listSum] using hrax⟩)
+    (recDemoCert_listSum_eventually recDemoX64Cert x64Init (by decide) (by decide) (by decide)
+      recDemoX64_listSum_sem recList3Bytes 0#64 0x1000#64 [10, 20, 30]
+      (by rw [recList3Bytes_length]; decide) (by decide) (by decide) recList3_listNatAt
+      (by decide))
 
 /-- Closed x86-64 machine execution (`Eventually (step1 recDemoX64Cert.host.exe)`) of
 `RecDemo.listSum` on `[]` (`1#64`), returning `boxNat 0 = 1#64` in `%rax`. -/
@@ -104,8 +97,10 @@ theorem recDemoX64_listSum_nil_run :
       ⟨x64Init.initState (as := [i64, i64]) (recDemoX64Cert.bound recDemoListSumName)
           [] (0#64, 1#64, ()),
         Labels.label recDemoListSumName⟩ :=
-  recDemoCert_listSum_eventually recDemoX64Cert x64Init (by decide) (by decide) (by decide)
-    recDemoX64_listSum_sem [] 0#64 1#64 []
-    (by decide) (by decide) (by decide) recListNil_listNatAt (by decide)
+  eventually_weaken _ _ _ _
+    (fun st ⟨hpc, hrax⟩ => ⟨hpc, by simpa [x64Init, RecDemo.listSum] using hrax⟩)
+    (recDemoCert_listSum_eventually recDemoX64Cert x64Init (by decide) (by decide) (by decide)
+      recDemoX64_listSum_sem [] 0#64 1#64 []
+      (by decide) (by decide) (by decide) recListNil_listNatAt (by decide))
 
 end LeanQbe.T.Amd64

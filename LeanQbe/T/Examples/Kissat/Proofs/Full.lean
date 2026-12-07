@@ -26,12 +26,12 @@ import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
-# Closed `454`-Function FrameCalc V2 Certificate & Dual SAT+UNSAT Package (`Proofs.Full`)
+# Closed `418`-Function FrameCalc V2 Certificate & Dual SAT+UNSAT Package (`Proofs.Full`)
 
-Assembles all `454 / 454` functions of `Src.Full.kissatModule` (`441` in `FullLeaf` + `8` in
+Assembles all `418 / 418` functions of `Src.Full.kissatModule` (`405` in `FullLeaf` + `8` in
 `PropSearch` + `5` in `Search`) into `full_moduleOk : ModuleOk fullEnv kissatModule` with
 `0` `Kissat.Proof.*` imports, `0` `public section`, and `<= std3` axioms:
-1. Re-exports `fullLeafFns` (`449` non-`Search` fns), `fullLeafSpecs`, `kissatFns_split`,
+1. Re-exports `fullLeafFns` (`413` non-`Search` fns), `fullLeafSpecs`, `kissatFns_split`,
    `leafTableImpl`, and `leafSat_searchDeps` for `Vibesat.Proofs.Full`.
 2. Closes `full_moduleOk` with dual SAT+UNSAT rows (`Spec.Search.dualSpecs`), exporting both
    `kissatDualPkg : Spec.KissatDualPkg` and `kissatUnsatPkg : Spec.KissatUnsatPkg`.
@@ -52,19 +52,19 @@ open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
-/-! ## 1. `449`-Function Leaf Table & `Search.deps` Exports (for `Vibesat` & `Search`) -/
+/-! ## 1. `413`-Function Leaf Table & `Search.deps` Exports (for `Vibesat` & `Search`) -/
 
-/-- All `40` non-`Search` C0 subsystems (`449` functions = `prePropLeafFns ++ PropSearch ++
+/-- All `40` non-`Search` C0 subsystems (`413` functions = `prePropLeafFns ++ PropSearch ++
 postPropLeafFns`). -/
 @[expose] public def fullLeafFns : List Fn :=
   FullLeaf.prePropLeafFns ++ Src.PropSearch.fns ++ FullLeaf.postPropLeafFns
 
-/-- Exact split of `Src.Full.kissatModule.fns` into `449` leaf functions and `5` `Search` fns. -/
+/-- Exact split of `Src.Full.kissatModule.fns` into `413` leaf functions and `5` `Search` fns. -/
 public theorem kissatFns_split :
     Src.Full.kissatModule.fns = fullLeafFns ++ Src.Search.fns :=
   FullLeaf.kissatFns_split_parts
 
-/-- Combined `449`-row specification table matching `fullLeafFns` 1-to-1. -/
+/-- Combined `413`-row specification table matching `fullLeafFns` 1-to-1. -/
 @[expose] public def fullLeafSpecs : List SpecEntry :=
   FullLeaf.prePropLeafSpecs ++ Spec.PropSearch.specs ++ FullLeaf.postPropLeafSpecs
 
@@ -127,7 +127,7 @@ private theorem propSearchBridgeDeps_sat {Γ : Env} (hProp : Γ.Sat Spec.PropSea
     dense_searchPropagate_le, walk_propBeyond_le
   ]
 
-/-- Closed `TableImpl` over all `449` non-`Search` functions (`40` subsystems). -/
+/-- Closed `TableImpl` over all `413` non-`Search` functions (`40` subsystems). -/
 public theorem leafTableImpl (Γ : Env) (hLeaf : Γ.Sat fullLeafSpecs) :
     TableImpl Γ fullLeafFns fullLeafSpecs := by
   have hPre : Γ.Sat FullLeaf.prePropLeafSpecs := hLeaf.left.left
@@ -149,14 +149,14 @@ public theorem leafSat_searchDeps {Γ : Env} (hLeaf : Γ.Sat fullLeafSpecs) :
       search_searchPropagate_le
   exact FullLeaf.leafSat_searchDeps hBase hFlush hSearchProp
 
-/-! ## 2. Closed `454`-Function `ModuleOk` & Dual SAT+UNSAT Package -/
+/-! ## 2. Closed `418`-Function `ModuleOk` & Dual SAT+UNSAT Package -/
 
-/-- Complete `454`-row specification table matching `Src.Full.kissatModule.fns` 1-to-1,
+/-- Complete `418`-row specification table matching `Src.Full.kissatModule.fns` 1-to-1,
 with dual SAT+UNSAT contracts (`Spec.Search.dualSpecs`) at the top level. -/
 @[expose] public def fullSpecs : List SpecEntry :=
   fullLeafSpecs ++ Spec.Search.dualSpecs
 
-/-- Canonical `454`-function host environment for `Src.Full.kissatModule`. -/
+/-- Canonical `418`-function host environment for `Src.Full.kissatModule`. -/
 @[expose] public def fullEnv : Env :=
   Env.ofTable fullSpecs
 
@@ -195,7 +195,7 @@ public theorem fullEnv_noExit :
   fun f _ args m Q X X' h =>
     Env.ofTable_noExit fullSpecs_noExit f.name f.as f.rs args m Q X X' h
 
-/-- Combined `TableImpl` across all `41` `Src.*` modules (`454` functions). -/
+/-- Combined `TableImpl` across all `41` `Src.*` modules (`418` functions). -/
 public theorem fullTableImpl (Γ : Env) (hSat : Γ.Sat fullSpecs) :
     TableImpl Γ kissatModule.fns fullSpecs := by
   have hL : Γ.Sat fullLeafSpecs := hSat.left
@@ -204,7 +204,7 @@ public theorem fullTableImpl (Γ : Env) (hSat : Γ.Sat fullSpecs) :
   exact TableImpl.append_sigs (leafTableImpl Γ hL) fullLeafSpecs_sigs
     (Proofs.Search.dualCert Γ (leafSat_searchDeps hL) hS)
 
-/-- Closed `ModuleOk fullEnv Src.Full.kissatModule` (`454 / 454` functions, `0` `Proof.*`). -/
+/-- Closed `ModuleOk fullEnv Src.Full.kissatModule` (`418 / 418` functions, `0` `Proof.*`). -/
 public theorem full_moduleOk : ModuleOk fullEnv kissatModule :=
   ModuleOk.ofCanonicalTrie kissatModule_checkAcyclicTrie kissatModule_allWf fullSpecs_names
     fullTableImpl
@@ -240,7 +240,7 @@ public theorem fullEnv_solve_bytes_of {a : Tup Val [i64, i64, i64, i64, i64]} {m
     fullEnv "kissat_solve_bytes" [i64, i64, i64, i64, i64] [i64] a m Q X :=
   fullEnv_solve_bytes_dual_of (Spec.solveBytesSpec_le_dual a m Q X h)
 
-/-- Canonical dual SAT+UNSAT solver package for all `454` functions of `kissatModule`. -/
+/-- Canonical dual SAT+UNSAT solver package for all `418` functions of `kissatModule`. -/
 @[expose] public def kissatDualPkg : KissatDualPkg where
   mod := kissatModule
   inlPolicy := Src.InlPolicy.kissatInlPolicy
@@ -270,7 +270,7 @@ public theorem fullEnv_solve_bytes_of {a : Tup Val [i64, i64, i64, i64, i64]} {m
 @[expose] public def kissatUnsatPkg : KissatUnsatPkg :=
   kissatDualPkg.toKissatUnsatPkg
 
-/-- Dual SAT+UNSAT arch-free WP soundness for `kissat_solve_bytes` (`454` functions). -/
+/-- Dual SAT+UNSAT arch-free WP soundness for `kissat_solve_bytes` (`418` functions). -/
 public theorem full_solve_bytes_dual_sound
     {cnf_ptr work_ptr fuel : BitVec 64} {cnfBytes : List UInt8}
     {wlen : Nat} {R : Mem 64 → Prop} {m : Mem 64}

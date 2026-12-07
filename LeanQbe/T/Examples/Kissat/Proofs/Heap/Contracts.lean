@@ -34,8 +34,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Heap
 /-- Exact `3`-array footprint of VSIDS binary max-heap operations (`[.heap, .pos, .score]`). -/
 @[expose] public def heapArrs : List ArrayFieldTag := [.heap, .pos, .score]
 
-public theorem heapArrs_nodup : heapArrs.Nodup := by decide
-
 private theorem heapMem_eq_arrSet (hp : BitVec 64) (h : FullHdr) (vs : ArrVals) :
     HeapMem hp h vs.heap vs.pos vs.score = (Eq (h.At hp) ⋆ ArrSet h heapArrs vs) := by
   simp only [HeapMem, heapArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp, sep_assoc]
@@ -64,12 +62,7 @@ public theorem pushHeapC_le : pushHeapC.toSpec.Le pushHeapSpec := by
   rw [← heapMem_eq_arrSet]
   exact hm'
 
-public theorem pushHeapC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : heapArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (pushHeapC.onFootprint big F W).Le pushHeapSpec :=
-  pushHeapC.widen_le pushHeapC_le hsub hnd heapArrs_nodup
-    (fun _ _ _ _ _ _ _ hp => hp.1) hF
+arr_contract_bundle! pushHeapC for pushHeapSpec
 
 /-- Canonical `ArrContract` for `kissat_pop_heap(h)`. -/
 @[expose] public def popHeapC : ArrContract [i64] [i64] Unit where
@@ -97,12 +90,7 @@ public theorem popHeapC_le : popHeapC.toSpec.Le popHeapSpec := by
   rw [← heapMem_eq_arrSet]
   exact hm'
 
-public theorem popHeapC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : heapArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (popHeapC.onFootprint big F W).Le popHeapSpec :=
-  popHeapC.widen_le popHeapC_le hsub hnd heapArrs_nodup
-    (fun _ _ _ _ _ _ _ hp => hp.1) hF
+arr_contract_bundle! popHeapC for popHeapSpec
 
 /-- Canonical `ArrContract` for `kissat_bubble_up(h, v)`. -/
 @[expose] public def bubbleUpC : ArrContract [i64, i32] [] Unit where
@@ -127,12 +115,7 @@ public theorem bubbleUpC_le : bubbleUpC.toSpec.Le bubbleUpSpec := by
   rw [← heapMem_eq_arrSet]
   exact hm'
 
-public theorem bubbleUpC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : heapArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (bubbleUpC.onFootprint big F W).Le bubbleUpSpec :=
-  bubbleUpC.widen_le bubbleUpC_le hsub hnd heapArrs_nodup
-    (fun _ _ _ _ _ _ _ hp => hp.1) hF
+arr_contract_bundle! bubbleUpC for bubbleUpSpec
 
 /-- Canonical `ArrContract` for `kissat_bubble_down(h, v)`. -/
 @[expose] public def bubbleDownC : ArrContract [i64, i32] [] Unit where
@@ -157,11 +140,6 @@ public theorem bubbleDownC_le : bubbleDownC.toSpec.Le bubbleDownSpec := by
   rw [← heapMem_eq_arrSet]
   exact hm'
 
-public theorem bubbleDownC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : heapArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (bubbleDownC.onFootprint big F W).Le bubbleDownSpec :=
-  bubbleDownC.widen_le bubbleDownC_le hsub hnd heapArrs_nodup
-    (fun _ _ _ _ _ _ _ hp => hp.1) hF
+arr_contract_bundle! bubbleDownC for bubbleDownSpec
 
 end LeanQbe.T.Examples.Kissat.Proofs.Heap

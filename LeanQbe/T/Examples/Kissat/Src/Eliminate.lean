@@ -889,10 +889,9 @@ u64 kissat_eliminate_variables(FullHdr *h, u64 res_lim) {
 bool kissat_has_elim_candidates(FullHdr *h) {
   u64 cv = h->cur_vars;
   u32 *fl = (u32 *)h->flags;
-  i8 *vals = (i8 *)h->values;
   u64 v = 0ULL;
   while (v < cv) {
-    if ((fl[v] & 1u) != 0u && vals[v << 1] == (i8)0 && (fl[v] & (8u | 16u)) != 0u) {
+    if ((fl[v] & 1u) != 0u && (fl[v] & (8u | 16u)) != 0u) {
       return true;
     }
     v = v + 1ULL;

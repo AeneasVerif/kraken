@@ -11,7 +11,10 @@
 # `compileModule` (= `fullCert.code` by `fid_{x64,arm64}_emit_eq`), lowers it to an ELF64 `.o`
 # with the `<Arch>/AsmV2` emitter (`loopAlign := true`, `bindDefinedGlobalsLocally := true`),
 # asserts `relocs = []` (the premise of `fid_{x64,arm64}_obj_sound_aligned`), links `kissat_cli.c`,
-# checks the `.text` bytes occur verbatim in the binary, and writes `<output_bin>.text.sha256`.
+# runs a strict ELF64 verifier (`readelf`/`objdump`: global `PT_LOAD` W^X, NX `GNU_STACK`,
+# exact `GLOBAL FUNC kissat_solve_bytes` symbol binding, verbatim `.text` bytes at the mapped
+# `R E` `PT_LOAD` file offset, and `main` -> `kissat_solve_bytes` call target), and writes
+# `<output_bin>.text.sha256`.
 #
 # 1. `lake build`s the solver module `LeanQbe.T.Examples.Kissat.<Module>` and the code generator
 #    (skipped when `STAGE_LEAN_PATH` is set).
@@ -45,6 +48,203 @@ SAVE_ASM=""
 ALLOW_UNCERTIFIED=0
 EMIT=asm
 INLINE_FLAG=0
+VERIFY_ELF=0
+VERIFY_BIN=""
+VERIFY_TEXT=""
+VERIFY_ENTRY=""
+
+verify_certified_elf() {
+  local bin="$1" text="$2" entry_off="$3" arch="$4"
+  command -v readelf >/dev/null 2>&1 || {
+    echo "ERROR: readelf is required to verify certified ELF binary '$bin'" >&2
+    return 1
+  }
+  local hdr phdrs syms
+  hdr="$(readelf -hW "$bin")" || { echo "ERROR: readelf -hW failed on $bin" >&2; return 1; }
+  phdrs="$(readelf -lW "$bin")" || { echo "ERROR: readelf -lW failed on $bin" >&2; return 1; }
+  syms="$(readelf -sW "$bin")" || { echo "ERROR: readelf -sW failed on $bin" >&2; return 1; }
+
+  local host_arch objdump_bin="" disasm="" require_disasm=0
+  host_arch="$(uname -m)"
+  if { [ "$arch" = x64 ] && [ "$host_arch" = x86_64 ]; } || \
+     { [ "$arch" = arm64 ] && [ "$host_arch" = aarch64 ]; }; then
+    require_disasm=1
+  fi
+  if [ -n "${OBJDUMP:-}" ] && command -v "$OBJDUMP" >/dev/null 2>&1; then
+    objdump_bin="$OBJDUMP"
+  elif [ "$require_disasm" = 1 ] && command -v objdump >/dev/null 2>&1; then
+    objdump_bin="objdump"
+  elif [ "$arch" = arm64 ] && command -v aarch64-linux-gnu-objdump >/dev/null 2>&1; then
+    objdump_bin="aarch64-linux-gnu-objdump"
+  elif [ "$arch" = x64 ] && command -v x86_64-linux-gnu-objdump >/dev/null 2>&1; then
+    objdump_bin="x86_64-linux-gnu-objdump"
+  elif command -v llvm-objdump >/dev/null 2>&1; then
+    objdump_bin="llvm-objdump"
+  fi
+  if [ -n "$objdump_bin" ]; then
+    disasm="$("$objdump_bin" -d --disassemble=main "$bin")" || {
+      echo "ERROR: $objdump_bin -d --disassemble=main failed on $bin" >&2
+      return 1
+    }
+  elif [ "$require_disasm" = 1 ]; then
+    echo "ERROR: objdump is required to verify main -> kissat_solve_bytes call on native $arch" >&2
+    return 1
+  else
+    echo "NOTE: cross-arch objdump not found for $arch on $host_arch; skipping disassembly check" >&2
+  fi
+
+  python3 - "$bin" "$text" "$entry_off" "$arch" "$hdr" "$phdrs" "$syms" "$disasm" <<'PY'
+import re
+import sys
+
+bin_path, text_path, entry_s, arch, hdr, phdrs, syms, disasm = sys.argv[1:9]
+entry_off = int(entry_s, 0)
+text = open(text_path, "rb").read()
+binary = open(bin_path, "rb").read()
+
+def fail(msg: str) -> None:
+    sys.stderr.write(f"ERROR: certified ELF verification failed: {msg}\n")
+    sys.exit(1)
+
+if not text:
+    fail("certified .text byte blob is empty")
+if entry_off < 0 or entry_off >= len(text):
+    fail(f"entry offset {entry_off:#x} out of range for .text ({len(text)} B)")
+
+# 1. ELF64 little-endian executable/PIE header and machine check.
+if not re.search(r"^\s*Class:\s+ELF64\b", hdr, re.M):
+    fail("binary is not ELF64")
+if not re.search(r"^\s*Data:\s+2's complement, little endian\b", hdr, re.M):
+    fail("binary is not little-endian ELF")
+if not re.search(r"^\s*Type:\s+(EXEC|DYN)\b", hdr, re.M):
+    fail("binary is neither ET_EXEC nor ET_DYN")
+want_mach = "X86-64" if arch == "x64" else "AArch64"
+if not re.search(rf"^\s*Machine:\s+.*{re.escape(want_mach)}\b", hdr, re.M):
+    fail(f"ELF machine does not match expected arch {arch} ({want_mach})")
+
+# 2. Program headers: global PT_LOAD W^X and non-executable GNU_STACK.
+ph_re = re.compile(
+    r"^\s*(LOAD|GNU_STACK)\s+"
+    r"(0x[0-9a-fA-F]+)\s+(0x[0-9a-fA-F]+)\s+(0x[0-9a-fA-F]+)\s+"
+    r"(0x[0-9a-fA-F]+)\s+(0x[0-9a-fA-F]+)\s+"
+    r"([RWE ]+?)\s+(0x[0-9a-fA-F]+)\s*$"
+)
+pt_loads = []
+for line in phdrs.splitlines():
+    m = ph_re.match(line)
+    if not m:
+        continue
+    ptype = m.group(1)
+    p_offset = int(m.group(2), 16)
+    p_vaddr = int(m.group(3), 16)
+    p_filesz = int(m.group(5), 16)
+    p_memsz = int(m.group(6), 16)
+    flags = "".join(m.group(7).split())
+    if ptype == "GNU_STACK":
+        if "E" in flags:
+            fail(f"GNU_STACK segment is executable (flags={flags!r})")
+    elif ptype == "LOAD":
+        if "W" in flags and "E" in flags:
+            fail(
+                f"W^X violation: PT_LOAD at vaddr={p_vaddr:#x} has both W and E "
+                f"(flags={flags!r})"
+            )
+        pt_loads.append((p_offset, p_vaddr, p_filesz, p_memsz, flags))
+
+if not pt_loads:
+    fail("no PT_LOAD segments found in readelf -lW output")
+
+# 3. Exact symbol table binding in .symtab.
+sym_re = re.compile(
+    r"^\s*\d+:\s+([0-9a-fA-F]+)\s+(\d+|0x[0-9a-fA-F]+)\s+"
+    r"(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s*$"
+)
+in_symtab = False
+kissat_syms = []
+main_syms = []
+for line in syms.splitlines():
+    if line.startswith("Symbol table "):
+        in_symtab = "'.symtab'" in line
+        continue
+    if not in_symtab:
+        continue
+    m = sym_re.match(line)
+    if not m:
+        continue
+    val = int(m.group(1), 16)
+    stype, sbind, svis, sndx, sname = m.group(3), m.group(4), m.group(5), m.group(6), m.group(7)
+    if sname == "kissat_solve_bytes":
+        kissat_syms.append((val, stype, sbind, svis, sndx))
+    elif sname == "main":
+        main_syms.append((val, stype, sbind, svis, sndx))
+
+if len(kissat_syms) != 1:
+    fail(f"expected unique 'kissat_solve_bytes' in .symtab, found {kissat_syms!r}")
+sym_vaddr, stype, sbind, _svis, sndx = kissat_syms[0]
+if stype != "FUNC" or sbind != "GLOBAL" or not sndx.isdigit() or int(sndx) <= 0:
+    fail(
+        f"invalid kissat_solve_bytes binding: type={stype!r} bind={sbind!r} ndx={sndx!r} "
+        f"(expected FUNC GLOBAL defined section)"
+    )
+if sym_vaddr < entry_off:
+    fail(f"kissat_solve_bytes vaddr {sym_vaddr:#x} < entry_off {entry_off:#x}")
+if not any(t == "FUNC" and n.isdigit() and int(n) > 0 for _, t, _, _, n in main_syms):
+    fail(f"expected defined FUNC 'main' in .symtab, found {main_syms!r}")
+
+# 4. Exact PT_LOAD R+E (non-W) placement and verbatim byte match at mapped file offset.
+text_vaddr = sym_vaddr - entry_off
+text_end = text_vaddr + len(text)
+containing = [
+    seg for seg in pt_loads
+    if seg[1] <= text_vaddr and text_end <= seg[1] + seg[3]
+]
+if len(containing) != 1:
+    fail(
+        f"expected .text [{text_vaddr:#x}, {text_end:#x}) in a unique PT_LOAD segment, "
+        f"matched {len(containing)}"
+    )
+p_offset, p_vaddr, p_filesz, _p_memsz, flags = containing[0]
+if "R" not in flags or "E" not in flags or "W" in flags:
+    fail(
+        f"containing PT_LOAD at vaddr={p_vaddr:#x} has flags={flags!r} "
+        f"(expected R+E and non-writable)"
+    )
+rel_off = text_vaddr - p_vaddr
+if rel_off + len(text) > p_filesz:
+    fail(
+        f".text extends past PT_LOAD p_filesz ({rel_off + len(text):#x} > {p_filesz:#x})"
+    )
+text_foff = p_offset + rel_off
+if text_foff + len(text) > len(binary):
+    fail(f"mapped .text file range [{text_foff:#x}, {text_foff + len(text):#x}) exceeds EOF")
+if binary[text_foff : text_foff + len(text)] != text:
+    fail(
+        f"bytes at mapped file offset {text_foff:#x} (vaddr {text_vaddr:#x}) "
+        f"do not match certified .text"
+    )
+if binary.count(text) != 1:
+    fail(f"certified .text byte sequence occurs {binary.count(text)} times (expected 1)")
+
+# 5. Disassembly call-target verification: main directly calls kissat_solve_bytes at sym_vaddr.
+if disasm:
+    if arch == "x64":
+        call_re = re.compile(rf"\bcallq?\s+(?:0x)?0*{sym_vaddr:x}\s+<kissat_solve_bytes>")
+    else:
+        call_re = re.compile(rf"\bbl\s+(?:0x)?0*{sym_vaddr:x}\s+<kissat_solve_bytes>")
+    if not call_re.search(disasm):
+        fail(
+            f"objdump disassembly of main has no direct call to "
+            f"{sym_vaddr:#x} <kissat_solve_bytes>"
+        )
+
+print(
+    f"verified ELF64 ({arch}): PT_LOAD W^X OK ({len(pt_loads)} LOAD segs), "
+    f"kissat_solve_bytes={sym_vaddr:#x} (GLOBAL FUNC), "
+    f".text [{text_vaddr:#x}, {text_end:#x}) == file@{text_foff:#x} ({len(text)} B, R+E, ¬W)"
+    + (", main->kissat_solve_bytes call OK" if disasm else "")
+)
+PY
+}
 
 usage() {
   echo "usage: bash bench/kissat/build_solver.sh" \
@@ -70,6 +270,12 @@ while [ $# -gt 0 ]; do
       esac
       shift 2 ;;
     --allow-uncertified|--allow-uncertified-codegen) ALLOW_UNCERTIFIED=1; shift ;;
+    --verify-elf)
+      [ $# -ge 4 ] || {
+        echo "ERROR: --verify-elf requires <bin> <text> <entry_off>" >&2
+        exit 2
+      }
+      VERIFY_ELF=1; VERIFY_BIN="$2"; VERIFY_TEXT="$3"; VERIFY_ENTRY="$4"; shift 4 ;;
     --debug|-g) DEBUG=1; shift ;;
     --keep-asm) KEEP_ASM=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -88,6 +294,11 @@ case "${ARCH,,}" in
   arm64|aarch64) ARCH=arm64; ARCH_DIR=Arm64; SUFFIX="-arm64" ;;
   *) echo "ERROR: unknown arch '$ARCH' (expected x64 | arm64)" >&2; exit 2 ;;
 esac
+
+if [ "$VERIFY_ELF" = 1 ]; then
+  verify_certified_elf "$VERIFY_BIN" "$VERIFY_TEXT" "$VERIFY_ENTRY" "$ARCH"
+  exit $?
+fi
 
 case "$EMIT" in
   asm) ;;
@@ -308,15 +519,7 @@ PY
     bench/kissat/kissat_cli.c "$TMP/solver.o" -o "$TMP/kissat-leanqbe" 2>"$TMP/cc.log" || {
       cat "$TMP/cc.log" >&2; exit 1; }
   grep -v -e 'SFrame' "$TMP/cc.log" >&2 || true
-  python3 - "$TMP/solver.text" "$TMP/kissat-leanqbe" <<'PY' || {
-import sys
-text = open(sys.argv[1], "rb").read()
-binary = open(sys.argv[2], "rb").read()
-sys.exit(0 if text and binary.count(text) == 1 else 1)
-PY
-    echo "ERROR: certified .text bytes do not occur exactly once in the linked binary" >&2
-    exit 1
-  }
+  verify_certified_elf "$TMP/kissat-leanqbe" "$TMP/solver.text" "$ENTRY_OFF" "$ARCH" || exit 1
   TEXT_SHA="$(sha256sum "$TMP/solver.text" | cut -d' ' -f1)"
   TEXT_LEN="$(wc -c <"$TMP/solver.text" | tr -d ' ')"
   mkdir -p "$(dirname "$OUTPUT")"

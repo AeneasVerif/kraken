@@ -1,0 +1,1034 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Frontend.C0.Syntax
+public import LeanQbe.T.Frontend.C0.Layout
+public import LeanQbe.T.Frontend.C0.Cpp.Syntax
+public import Std.Data.HashMap
+public import Std.Data.HashSet
+
+/-!
+# C++0 Namespace Resolution, Symbol Table & Deterministic Mangling (`Mangle`)
+
+Pass 1 of the C++0 pipeline, shared across PR-CPP-1, PR-CPP-2 (`ClassRaii`),
+PR-CPP-3 (`OverloadStd`), and PR-CPP-4 (`Lower`):
+
+* Flattens `namespace a::b` and reopened namespaces with deterministic `ns__name` mangling
+  (never leading `_`, so `PrintC.baseMangle` preserves symbols verbatim).
+* Enforces `extern "C"` unmangled linkage (forbidding `T&`, `auto`, builtin templates, and
+  overloading in `extern "C"` signatures).
+* Resolves `using namespace`, `using ns::sym`, `using Alias = T`, `typedef`, `enum class`,
+  and `constexpr` constants (with ambiguity detection across `using namespace` sets).
+* Computes preliminary SysV LP64 layouts via `C0.Layout.layoutAggregate` so `ConstRef`
+  immediately distinguishes `≤ 8B` register handles from `> 8B` memory-backed structs.
+* Exposes `SymbolTable`, prefix-free `mangleType`, `mangleFnName`, and scope lookup helpers.
+-/
+
+set_option autoImplicit false
+
+public section
+
+namespace LeanQbe.T.Frontend.C0.Cpp
+
+open LeanQbe.T.Frontend.C0
+
+/-! ## Deterministic Mangling Helpers -/
+
+/-- Canonical namespace-qualified stem (`["a", "b", "f"]` -> `"a__b__f"`). -/
+def manglePath (path : List String) : String :=
+  String.intercalate "__" path
+
+/-- Prefix-free injective type tag used when mangling overloaded functions/methods. -/
+partial def mangleType (qt : QualType) : String :=
+  match qt.ty with
+  | .void => "v"
+  | .bool => "b"
+  | .int false w => s!"u{w}"
+  | .int true w => s!"i{w}"
+  | .f64 => "f64"
+  | .ptr e => if e.isConst then s!"cp_{mangleType e}" else s!"p_{mangleType e}"
+  | .ref e => if e.isConst then s!"cr_{mangleType e}" else s!"r_{mangleType e}"
+  | .array e len? => s!"arr_{len?.getD 0}_{mangleType e}"
+  | .named p _ | .structTag p _ | .unionTag p _ | .enumTag p _ => s!"s_{manglePath p}"
+  | .anonAggregate _ _ => "anon"
+  | .tuple ts => s!"tup_{ts.length}_{String.intercalate "_" (ts.map mangleType)}"
+  | .optional e => s!"opt_{mangleType e}"
+  | .expected ok err => s!"exp_{mangleType ok}_{mangleType err}"
+  | .span e => s!"sp_{mangleType e}"
+  | .auto => "auto"
+  | .nullptrTy => "np"
+
+/-- Mangled suffix for overloadable operators (used by PR-CPP-3). -/
+def mangleOpName : OverloadOp → String
+  | .eq => "op_eq"
+  | .ne => "op_ne"
+  | .lt => "op_lt"
+  | .le => "op_le"
+  | .gt => "op_gt"
+  | .ge => "op_ge"
+  | .add => "op_add"
+  | .sub => "op_sub"
+  | .mul => "op_mul"
+  | .div => "op_div"
+  | .mod => "op_mod"
+  | .bitand => "op_bitand"
+  | .bitor => "op_bitor"
+  | .bitxor => "op_bitxor"
+  | .shl => "op_shl"
+  | .shr => "op_shr"
+  | .index => "op_index"
+  | .unaryNeg => "op_neg"
+  | .unaryBitnot => "op_bitnot"
+  | .unaryLognot => "op_lognot"
+  | .unaryDeref => "op_deref"
+  | .convBool => "op_bool"
+
+/-- Compute final emitted C0 function name (`extern "C"` stays unmangled; non-overloaded
+functions keep clean `stem`; overloaded sets append prefix-free parameter type tags). -/
+def mangleFnName (stem : String) (paramTys : List QualType)
+    (isOverloaded : Bool) (isExternC : Bool) : String :=
+  if isExternC || !isOverloaded then stem
+  else if paramTys.isEmpty then s!"{stem}__void"
+  else s!"{stem}__{String.intercalate "_" (paramTys.map mangleType)}"
+
+/-! ## Shared Symbol Table Structures -/
+
+/-- Storage/ABI classification for classes and structs. -/
+inductive ClassKind : Type
+  | regHandle (byteSize : Nat)
+  | sroa (scalarFields : List (String × QualType))
+  | memOnly
+  deriving Repr, BEq, Inhabited
+
+/-- Resolved field metadata on a `ClassInfo`. -/
+structure FieldInfo : Type where
+  name : String
+  ty : QualType
+  bitWidth : Option Nat := none
+  access : Access := .public_
+  deriving Repr, BEq, Inhabited
+
+/-- Resolved member function metadata (populated by PR-CPP-2 `ClassRaii`). -/
+structure MethodInfo : Type where
+  mangledName : String
+  className : String
+  methodName : String
+  retTy : QualType
+  params : List ParamDecl
+  access : Access := .public_
+  isConst : Bool := false
+  isStatic : Bool := false
+  isInline : Bool := false
+  deriving Repr, BEq, Inhabited
+
+/-- Resolved constructor metadata (populated by PR-CPP-2 `ClassRaii`). -/
+structure CtorInfo : Type where
+  mangledName : String
+  className : String
+  params : List ParamDecl
+  access : Access := .public_
+  isExplicit : Bool := false
+  isDeleted : Bool := false
+  deriving Repr, BEq, Inhabited
+
+/-- Resolved class/struct/union metadata shared across all C++0 passes. -/
+structure ClassInfo : Type where
+  canonName : String
+  nsPath : List String := []
+  rawName : String := ""
+  isClass : Bool := false
+  isUnion : Bool := false
+  kind : ClassKind := .memOnly
+  sizeBytes : Nat := 0
+  alignBytes : Nat := 1
+  fieldLocs : List (String × FieldLoc) := []
+  fields : List FieldInfo := []
+  ctors : List CtorInfo := []
+  hasUserDtor : Bool := false
+  hasSubobjDtor : Bool := false
+  dtorMangledName : Option String := none
+  methods : Std.HashMap String (List MethodInfo) := {}
+  operators : List (OverloadOp × MethodInfo) := []
+  consts : Std.HashMap String (QualType × Int) := {}
+  typeAliases : Std.HashMap String QualType := {}
+  deriving Inhabited
+
+/-- Resolved `enum` / `enum class` metadata. -/
+structure EnumInfo : Type where
+  canonName : String
+  isScoped : Bool
+  baseTy : QualType
+  items : Std.HashMap String Int := {}
+  deriving Inhabited
+
+/-- Resolved free function metadata. -/
+structure FnInfo : Type where
+  mangledName : String
+  stem : String
+  nsPath : List String := []
+  rawName : String := ""
+  retTy : QualType
+  params : List ParamDecl
+  isExternC : Bool := false
+  isStatic : Bool := false
+  isInline : Bool := false
+  hasDef : Bool := false
+  deriving Repr, BEq, Inhabited
+
+/-- Active `using` directives in a namespace or lexical block. -/
+structure ScopeUsings : Type where
+  usingNamespaces : List (List String) := []
+  symbolImports : Std.HashMap String (List String) := {}
+  typeAliases : Std.HashMap String QualType := {}
+  deriving Inhabited
+
+/-- Unified symbol table shared by PR-CPP-1, PR-CPP-2, PR-CPP-3, and PR-CPP-4. -/
+structure SymbolTable : Type where
+  classes : Std.HashMap String ClassInfo := {}
+  enums : Std.HashMap String EnumInfo := {}
+  typedefs : Std.HashMap String QualType := {}
+  consts : Std.HashMap String (QualType × Int) := {}
+  constTables : Std.HashMap String (QualType × Nat) := {}
+  fnOverloads : Std.HashMap String (List FnInfo) := {}
+  fnByMangled : Std.HashMap String FnInfo := {}
+  freeOperators : List (OverloadOp × FnInfo) := []
+  nsTypes : Std.HashMap String (Std.HashMap String QualType) := {}
+  nsClasses : Std.HashMap String (Std.HashMap String String) := {}
+  nsEnums : Std.HashMap String (Std.HashMap String String) := {}
+  nsConsts : Std.HashMap String (Std.HashMap String (QualType × Int)) := {}
+  nsFns : Std.HashMap String (Std.HashMap String String) := {}
+  nsUsings : Std.HashMap String ScopeUsings := {}
+  externCNames : Std.HashSet String := {}
+  fnEnclosingNs : Std.HashMap String (List String) := {}
+  fnScopeUsings : Std.HashMap String ScopeUsings := {}
+  deriving Inhabited
+
+/-! ## Scope & Using Helpers -/
+
+/-- Return enclosing namespace prefixes from innermost `ns` out to global `[]`. -/
+def enclosingNsPrefixes (ns : List String) : List (List String) := Id.run do
+  let mut res : List (List String) := []
+  let mut cur := ns
+  for _ in [:ns.length] do
+    res := res ++ [cur]
+    cur := cur.dropLast
+  return res ++ [[]]
+
+/-- Merge two `ScopeUsings` (inner overrides outer on maps; namespaces unioned). -/
+def ScopeUsings.merge (outer inner : ScopeUsings) : ScopeUsings := Id.run do
+  let mut nsList := inner.usingNamespaces
+  for p in outer.usingNamespaces do
+    if !nsList.contains p then nsList := nsList ++ [p]
+  let mut syms := outer.symbolImports
+  for (k, v) in inner.symbolImports.toList do
+    syms := syms.insert k v
+  let mut aliases := outer.typeAliases
+  for (k, v) in inner.typeAliases.toList do
+    aliases := aliases.insert k v
+  return { usingNamespaces := nsList, symbolImports := syms, typeAliases := aliases }
+
+/-- Collect active `ScopeUsings` visible from namespace `curNs` (merging outer to inner). -/
+def SymbolTable.activeUsings (sym : SymbolTable) (curNs : List String) : ScopeUsings :=
+  let prefixes := (enclosingNsPrefixes curNs).reverse
+  prefixes.foldl (fun acc p =>
+    match sym.nsUsings.get? (manglePath p) with
+    | some u => acc.merge u
+    | none => acc) {}
+
+private def lookupUniqueInUsingNs {α : Type} [BEq α] (label : String) (name : String)
+    (usingNs : List (List String)) (lookup : List String → Option α) :
+    Except String (Option α) := do
+  let mut hits : List (List String × α) := []
+  for ns in usingNs do
+    if let some v := lookup ns then
+      if !hits.any (fun (_, prev) => prev == v) then
+        hits := hits ++ [(ns, v)]
+  match hits with
+  | [] => pure none
+  | [(_, v)] => pure (some v)
+  | _ =>
+    let nsStrs := hits.map fun (p, _) => String.intercalate "::" p
+    throw (s!"ambiguous unqualified {label} '{name}' via 'using namespace' " ++
+      s!"(found in: {String.intercalate ", " nsStrs})")
+
+private def resolveQualifiedTarget {α : Type} (curNs : List String) (isGlobal : Bool)
+    (path : List String) (lookupInNs : List String → String → Option α) : Option α :=
+  match path.reverse with
+  | [] => none
+  | last :: revInit =>
+    let nsRel := revInit.reverse
+    if isGlobal then
+      lookupInNs nsRel last
+    else
+      (enclosingNsPrefixes curNs).findSome? fun pfx => lookupInNs (pfx ++ nsRel) last
+
+private def lookupDirectType (sym : SymbolTable) (ns : List String) (nm : String) :
+    Option QualType :=
+  let key := manglePath ns
+  if let some cls := (sym.nsClasses.get? key).bind (·.get? nm) then
+    let isU := (sym.classes.get? cls).map (·.isUnion) |>.getD false
+    some (QualType.plain (if isU then .unionTag [cls] false else .structTag [cls] false))
+  else if let some enm := (sym.nsEnums.get? key).bind (·.get? nm) then
+    some (QualType.plain (.enumTag [enm] false))
+  else
+    (sym.nsTypes.get? key).bind (·.get? nm)
+
+/-- Resolve a type name (qualified or unqualified) in scope `(curNs, usings)`. -/
+def resolveNamedTypeInScope (sym : SymbolTable) (curNs : List String) (usings : ScopeUsings)
+    (path : List String) (isGlobal : Bool) : Except String (Option QualType) := do
+  if isGlobal || path.length > 1 then
+    pure (resolveQualifiedTarget curNs isGlobal path (lookupDirectType sym))
+  else
+    let some nm := path.head? | return none
+    if let some t := usings.typeAliases.get? nm then
+      return some t
+    if let some targetPath := usings.symbolImports.get? nm then
+      if let some t := resolveQualifiedTarget [] true targetPath (lookupDirectType sym) then
+        return some t
+    for pfx in enclosingNsPrefixes curNs do
+      if let some t := lookupDirectType sym pfx nm then
+        return some t
+    lookupUniqueInUsingNs "type" nm usings.usingNamespaces fun ns =>
+      lookupDirectType sym ns nm
+
+/-- Resolve all named types, aliases, and nested qualifiers inside `qt` in scope. -/
+partial def resolveTypeInScope (sym : SymbolTable) (curNs : List String) (usings : ScopeUsings)
+    (qt : QualType) (fuel : Nat := 64) : Except String QualType := do
+  if fuel == 0 then
+    throw s!"cyclic type alias while resolving {repr qt}"
+  let mergeC (c1 : Bool) (t : QualType) : QualType := { t with isConst := c1 || t.isConst }
+  match qt.ty with
+  | .void | .bool | .int _ _ | .f64 | .auto | .nullptrTy => pure qt
+  | .ptr e =>
+    let e' ← resolveTypeInScope sym curNs usings e (fuel - 1)
+    pure { ty := .ptr e', isConst := qt.isConst }
+  | .ref e =>
+    let e' ← resolveTypeInScope sym curNs usings e (fuel - 1)
+    pure { ty := .ref e', isConst := false }
+  | .array e len? =>
+    let e' ← resolveTypeInScope sym curNs usings e (fuel - 1)
+    pure { ty := .array e' len?, isConst := qt.isConst }
+  | .tuple ts =>
+    let ts' ← ts.mapM fun t => resolveTypeInScope sym curNs usings t (fuel - 1)
+    pure { ty := .tuple ts', isConst := qt.isConst }
+  | .optional e =>
+    let e' ← resolveTypeInScope sym curNs usings e (fuel - 1)
+    pure { ty := .optional e', isConst := qt.isConst }
+  | .expected ok err =>
+    let ok' ← resolveTypeInScope sym curNs usings ok (fuel - 1)
+    let err' ← resolveTypeInScope sym curNs usings err (fuel - 1)
+    pure { ty := .expected ok' err', isConst := qt.isConst }
+  | .span e =>
+    let e' ← resolveTypeInScope sym curNs usings e (fuel - 1)
+    pure { ty := .span e', isConst := qt.isConst }
+  | .anonAggregate isU flds =>
+    let flds' ← flds.mapM fun f => do
+      pure { f with ty := ← resolveTypeInScope sym curNs usings f.ty (fuel - 1) }
+    pure { ty := .anonAggregate isU flds', isConst := qt.isConst }
+  | .named path isG =>
+    if !isG && path.length == 1 && sym.classes.contains path.head! then
+      let ci := sym.classes.get! path.head!
+      let tag := if ci.isUnion then CppType.unionTag [ci.canonName] false
+        else CppType.structTag [ci.canonName] false
+      return { ty := tag, isConst := qt.isConst }
+    if !isG && path.length == 1 && sym.enums.contains path.head! then
+      return { ty := .enumTag path false, isConst := qt.isConst }
+    match ← resolveNamedTypeInScope sym curNs usings path isG with
+    | some resolved =>
+      let merged := mergeC qt.isConst resolved
+      if merged == qt then pure merged
+      else resolveTypeInScope sym curNs usings merged (fuel - 1)
+    | none =>
+      throw s!"unknown type '{if isG then "::" else ""}{String.intercalate "::" path}'"
+  | .structTag path isG =>
+    if !isG && path.length == 1 && sym.classes.contains path.head! then
+      return qt
+    match ← resolveNamedTypeInScope sym curNs usings path isG with
+    | some resolved => pure (mergeC qt.isConst resolved)
+    | none =>
+      throw s!"unknown struct/class '{String.intercalate "::" path}'"
+  | .unionTag path isG =>
+    if !isG && path.length == 1 && sym.classes.contains path.head! then
+      return qt
+    match ← resolveNamedTypeInScope sym curNs usings path isG with
+    | some resolved => pure (mergeC qt.isConst resolved)
+    | none =>
+      throw s!"unknown union '{String.intercalate "::" path}'"
+  | .enumTag path isG =>
+    if !isG && path.length == 1 && sym.enums.contains path.head! then
+      return qt
+    match ← resolveNamedTypeInScope sym curNs usings path isG with
+    | some resolved => pure (mergeC qt.isConst resolved)
+    | none =>
+      throw s!"unknown enum '{String.intercalate "::" path}'"
+
+/-- Resolve a class/struct canonical name in scope. -/
+def resolveClassInScope (sym : SymbolTable) (curNs : List String) (usings : ScopeUsings)
+    (path : List String) (isGlobal : Bool) : Except String (Option String) := do
+  let lookup (ns : List String) (nm : String) : Option String :=
+    (sym.nsClasses.get? (manglePath ns)).bind (·.get? nm)
+  if isGlobal || path.length > 1 then
+    pure (resolveQualifiedTarget curNs isGlobal path lookup)
+  else
+    let some nm := path.head? | return none
+    if let some targetPath := usings.symbolImports.get? nm then
+      if let some c := resolveQualifiedTarget [] true targetPath lookup then
+        return some c
+    for pfx in enclosingNsPrefixes curNs do
+      if let some c := lookup pfx nm then
+        return some c
+    lookupUniqueInUsingNs "class" nm usings.usingNamespaces fun ns => lookup ns nm
+
+/-- Resolve an enum canonical name in scope. -/
+def resolveEnumInScope (sym : SymbolTable) (curNs : List String) (usings : ScopeUsings)
+    (path : List String) (isGlobal : Bool) : Except String (Option String) := do
+  let lookup (ns : List String) (nm : String) : Option String :=
+    (sym.nsEnums.get? (manglePath ns)).bind (·.get? nm)
+  if isGlobal || path.length > 1 then
+    pure (resolveQualifiedTarget curNs isGlobal path lookup)
+  else
+    let some nm := path.head? | return none
+    if let some targetPath := usings.symbolImports.get? nm then
+      if let some e := resolveQualifiedTarget [] true targetPath lookup then
+        return some e
+    for pfx in enclosingNsPrefixes curNs do
+      if let some e := lookup pfx nm then
+        return some e
+    lookupUniqueInUsingNs "enum" nm usings.usingNamespaces fun ns => lookup ns nm
+
+/-- Resolve a compile-time constant (`EnumClass::Item`, `Cls::CONST`, `ns::CONST`, or
+unqualified `CONST` via enclosing namespaces + `using`). -/
+def resolveConstInScope (sym : SymbolTable) (curNs : List String) (usings : ScopeUsings)
+    (path : List String) (isGlobal : Bool) : Except String (Option (QualType × Int)) := do
+  let lookupNsConst (ns : List String) (nm : String) : Option (QualType × Int) :=
+    (sym.nsConsts.get? (manglePath ns)).bind (·.get? nm)
+  if path.length >= 2 then
+    let ownerPath := path.dropLast
+    let itemNm := path.getLast!
+    -- Check `Enum::Item` (scoped or unscoped enum)
+    if let some enmCanon ← resolveEnumInScope sym curNs usings ownerPath isGlobal then
+      if let some einfo := sym.enums.get? enmCanon then
+        if let some v := einfo.items.get? itemNm then
+          let ty : QualType :=
+            if einfo.isScoped then QualType.mkConst (.enumTag [enmCanon] false)
+            else { einfo.baseTy with isConst := true }
+          return some (ty, v)
+    -- Check `Class::STATIC_CONST`
+    if let some clsCanon ← resolveClassInScope sym curNs usings ownerPath isGlobal then
+      if let some cinfo := sym.classes.get? clsCanon then
+        if let some cv := cinfo.consts.get? itemNm then
+          return some cv
+    -- Check `ns::CONST`
+    pure (resolveQualifiedTarget curNs isGlobal path lookupNsConst)
+  else
+    let some nm := path.head? | return none
+    if isGlobal then
+      return lookupNsConst [] nm
+    if let some targetPath := usings.symbolImports.get? nm then
+      if let some cv := resolveQualifiedTarget [] true targetPath lookupNsConst then
+        return some cv
+    for pfx in enclosingNsPrefixes curNs do
+      if let some cv := lookupNsConst pfx nm then
+        return some cv
+    lookupUniqueInUsingNs "constant" nm usings.usingNamespaces fun ns => lookupNsConst ns nm
+
+/-- Resolve a free function stem (or unmangled `extern "C"` name) in scope. -/
+def resolveFnStemInScope (sym : SymbolTable) (curNs : List String) (usings : ScopeUsings)
+    (path : List String) (isGlobal : Bool) : Except String (Option String) := do
+  let lookup (ns : List String) (nm : String) : Option String :=
+    (sym.nsFns.get? (manglePath ns)).bind (·.get? nm)
+  if isGlobal || path.length > 1 then
+    pure (resolveQualifiedTarget curNs isGlobal path lookup)
+  else
+    let some nm := path.head? | return none
+    if let some targetPath := usings.symbolImports.get? nm then
+      if let some f := resolveQualifiedTarget [] true targetPath lookup then
+        return some f
+    for pfx in enclosingNsPrefixes curNs do
+      if let some f := lookup pfx nm then
+        return some f
+    lookupUniqueInUsingNs "function" nm usings.usingNamespaces fun ns => lookup ns nm
+
+/-! ## Preliminary C0 Layout Environment & Compile-Time Constant Evaluation -/
+
+/-- Convert a resolved `QualType` to raw `C0Type` for layout computation (`sizeof`/`offsetof`). -/
+partial def qualTypeToLayoutC0Type (sym : SymbolTable) (qt : QualType) : Except String C0Type := do
+  match qt.ty with
+  | .void => pure .void
+  | .bool => pure .bool
+  | .int s w => pure (.int s w)
+  | .f64 => pure .f64
+  | .ptr e => pure (.ptr (← qualTypeToLayoutC0Type sym e))
+  | .ref e => pure (.ptr (← qualTypeToLayoutC0Type sym e))
+  | .array e len? => pure (.array (← qualTypeToLayoutC0Type sym e) len?)
+  | .structTag [nm] _ | .named [nm] _ =>
+    if let some ci := sym.classes.get? nm then
+      pure (if ci.isUnion then .unionRef nm else .structRef nm)
+    else if let some ei := sym.enums.get? nm then
+      qualTypeToLayoutC0Type sym ei.baseTy
+    else pure (.structRef nm)
+  | .unionTag [nm] _ => pure (.unionRef nm)
+  | .enumTag [nm] _ =>
+    match sym.enums.get? nm with
+    | some ei => qualTypeToLayoutC0Type sym ei.baseTy
+    | none => pure .i32
+  | .anonAggregate isU flds =>
+    let c0Flds ← flds.mapM fun f => do
+      pure { name := f.name, ty := ← qualTypeToLayoutC0Type sym f.ty, bitWidth := f.bitWidth }
+    pure (.anonAggregate isU c0Flds)
+  | .tuple ts => pure (.tuple (← ts.mapM (qualTypeToLayoutC0Type sym)))
+  | .optional e =>
+    let et ← qualTypeToLayoutC0Type sym e
+    pure (.anonAggregate false [{ name := some "has_val", ty := .u8 },
+      { name := some "val", ty := et }])
+  | .expected ok err =>
+    let ot ← qualTypeToLayoutC0Type sym ok
+    let et ← qualTypeToLayoutC0Type sym err
+    if ot == .void then
+      pure (.anonAggregate false [{ name := some "ok", ty := .u8 },
+        { name := some "err", ty := et }])
+    else
+      pure (.anonAggregate false [{ name := some "ok", ty := .u8 },
+        { name := some "val", ty := ot }, { name := some "err", ty := et }])
+  | .span e =>
+    let et ← qualTypeToLayoutC0Type sym e
+    pure (.anonAggregate false [{ name := some "data", ty := .ptr et },
+      { name := some "len", ty := .u64 }])
+  | other => throw s!"cannot compute C0 layout for type {repr other}"
+
+/-- Build a `C0.LayoutEnv` from all structs/classes/unions registered so far in `sym`. -/
+def buildCppLayoutEnv (sym : SymbolTable) : LayoutEnv := Id.run do
+  let mut structs : Std.HashMap String AggregateLayout := {}
+  let mut unions : Std.HashMap String AggregateLayout := {}
+  for (nm, ci) in sym.classes.toList do
+    if ci.sizeBytes > 0 || !ci.fields.isEmpty then
+      let lay : AggregateLayout := {
+        isUnion := ci.isUnion, size := ci.sizeBytes, align := ci.alignBytes
+        fields := ci.fieldLocs
+      }
+      if ci.isUnion then unions := unions.insert nm lay
+      else structs := structs.insert nm lay
+  return { structs, unions }
+
+/-- Evaluate a C++0 integer constant expression in scope `(curNs, usings)`. -/
+partial def evalCppConstInt (sym : SymbolTable) (curNs : List String) (usings : ScopeUsings)
+    (extraConsts : Std.HashMap String Int := {}) : CppExpr → Except String Int
+  | .intLit v _ _ => pure v
+  | .boolLit b => pure (if b then 1 else 0)
+  | .var nm =>
+    if let some v := extraConsts.get? nm then pure v
+    else do
+      match ← resolveConstInScope sym curNs usings [nm] false with
+      | some (_, v) => pure v
+      | none => throw s!"unknown constant '{nm}' in constant integer expression"
+  | .qualVar path isG => do
+    match ← resolveConstInScope sym curNs usings path isG with
+    | some (_, v) => pure v
+    | none => throw s!"unknown constant '{String.intercalate "::" path}' in constant expression"
+  | .cast _ e | .staticCast _ e | .reinterpretCast _ e =>
+    evalCppConstInt sym curNs usings extraConsts e
+  | .sizeofTy ty => do
+    let rty ← resolveTypeInScope sym curNs usings ty
+    let c0ty ← qualTypeToLayoutC0Type sym rty
+    let (sz, _) ← typeSizeAlign (buildCppLayoutEnv sym) c0ty
+    pure (Int.ofNat sz)
+  | .offsetof ty fld => do
+    let rty ← resolveTypeInScope sym curNs usings ty
+    let c0ty ← qualTypeToLayoutC0Type sym rty
+    let off ← fieldByteOffset (buildCppLayoutEnv sym) c0ty fld
+    pure (Int.ofNat off)
+  | .unary .neg e => do pure (-(← evalCppConstInt sym curNs usings extraConsts e))
+  | .unary .pos e => evalCppConstInt sym curNs usings extraConsts e
+  | .unary .bitnot e => do
+    let v ← evalCppConstInt sym curNs usings extraConsts e
+    pure (-(v + 1))
+  | .unary .lognot e => do
+    let v ← evalCppConstInt sym curNs usings extraConsts e
+    pure (if v == 0 then 1 else 0)
+  | .binary .logand a b => do
+    let va ← evalCppConstInt sym curNs usings extraConsts a
+    if va == 0 then pure 0
+    else do
+      let vb ← evalCppConstInt sym curNs usings extraConsts b
+      pure (if vb != 0 then 1 else 0)
+  | .binary .logor a b => do
+    let va ← evalCppConstInt sym curNs usings extraConsts a
+    if va != 0 then pure 1
+    else do
+      let vb ← evalCppConstInt sym curNs usings extraConsts b
+      pure (if vb != 0 then 1 else 0)
+  | .binary op a b => do
+    let va ← evalCppConstInt sym curNs usings extraConsts a
+    let vb ← evalCppConstInt sym curNs usings extraConsts b
+    evalConstBinOp op va vb
+  | .ternary c t e => do
+    let vc ← evalCppConstInt sym curNs usings extraConsts c
+    if vc != 0 then evalCppConstInt sym curNs usings extraConsts t
+    else evalCppConstInt sym curNs usings extraConsts e
+  | other => throw s!"unsupported expression in C++0 constant integer expression: {repr other}"
+
+/-! ## `extern "C"` & Signature Validation -/
+
+private partial def checkExternCType (fnName : String) (qt : QualType) : Except String Unit :=
+  match qt.ty with
+  | .ref _ =>
+    throw s!"extern \"C\" function '{fnName}' cannot use C++ reference type 'T&' in its signature"
+  | .optional _ | .expected _ _ | .span _ =>
+    throw s!"extern \"C\" function '{fnName}' cannot use C++ template type in its signature"
+  | .auto =>
+    throw s!"extern \"C\" function '{fnName}' cannot use 'auto' in its signature"
+  | .ptr inner => checkExternCType fnName inner
+  | .tuple ts => ts.forM (checkExternCType fnName)
+  | _ => pure ()
+
+private def inferConstexprAutoType (sym : SymbolTable) (curNs : List String)
+    (usings : ScopeUsings) (e : CppExpr) (val : Int) : QualType :=
+  match e with
+  | .boolLit _ => QualType.mkConst .bool
+  | .intLit v suf isDec =>
+    match intLitType v suf isDec with
+    | .int s w => QualType.mkConst (.int s w)
+    | _ => QualType.mkConst CppType.i32
+  | .qualVar path isG =>
+    match resolveConstInScope sym curNs usings path isG with
+    | .ok (some (ty, _)) => { ty with isConst := true }
+    | _ => QualType.mkConst (if val >= -(2^31) && val < 2^31 then CppType.i32 else CppType.i64)
+  | _ =>
+    if val >= -(2^31) && val < 2^31 then QualType.mkConst CppType.i32
+    else QualType.mkConst CppType.i64
+
+private def isSimpleSroaScalar (sym : SymbolTable) (qt : QualType) : Bool :=
+  match qt.ty with
+  | .bool | .int _ _ | .ptr _ => true
+  | .enumTag _ _ => true
+  | .structTag [nm] _ =>
+    match sym.classes.get? nm with
+    | some ci => ci.sizeBytes == 1 || ci.sizeBytes == 2 || ci.sizeBytes == 4 || ci.sizeBytes == 8
+    | none => false
+  | _ => false
+
+private def classifyClassKind (sym : SymbolTable) (isUnion : Bool) (sizeBytes : Nat)
+    (fields : List FieldInfo) : ClassKind :=
+  if !isUnion && (sizeBytes == 1 || sizeBytes == 2 || sizeBytes == 4 || sizeBytes == 8) then
+    .regHandle sizeBytes
+  else if !isUnion && !fields.isEmpty && fields.length ≤ 7 &&
+      fields.all (fun f => f.bitWidth.isNone && isSimpleSroaScalar sym f.ty) then
+    .sroa (fields.map fun f => (f.name, f.ty))
+  else
+    .memOnly
+
+private def paramSigsEqual (a b : List ParamDecl) : Bool :=
+  a.length == b.length &&
+  (a.zip b).all fun (pa, pb) => pa.ty == pb.ty
+
+/-! ## Pass 1 Driver: `resolveNamespacesAndCollect` -/
+
+private structure CollectState where
+  sym : SymbolTable := {}
+  flatDecls : List CppDecl := []
+
+private abbrev CollectM := StateT CollectState (Except String)
+
+private def addNsEntry {α : Type} (m : Std.HashMap String (Std.HashMap String α))
+    (nsKey k : String) (v : α) : Std.HashMap String (Std.HashMap String α) :=
+  let sub := m.getD nsKey {}
+  m.insert nsKey (sub.insert k v)
+
+private def resolveNamespacePath (curNs : List String) (path : List String)
+    (isGlobal : Bool) : List String :=
+  if isGlobal then path else curNs ++ path
+
+private partial def collectDecls (curNs : List String) (inExternC : Bool)
+    (decls : List CppDecl) : CollectM Unit := do
+  for d in decls do
+    collectOne curNs inExternC d
+where
+  collectOne (curNs : List String) (inExternC : Bool) : CppDecl → CollectM Unit
+    | .namespaceDecl path inner =>
+      collectDecls (curNs ++ path) inExternC inner
+    | .externCDecl inner =>
+      collectDecls curNs true inner
+    | .pragma p =>
+      modify fun st => { st with flatDecls := st.flatDecls ++ [.pragma p] }
+    | .staticAssert c msg => do
+      let st ← get
+      let activeU := st.sym.activeUsings curNs
+      let v ← MonadExcept.ofExcept (evalCppConstInt st.sym curNs activeU {} c)
+      if v == 0 then
+        throw s!"static assertion failed: \"{msg}\""
+      modify fun st =>
+        { st with flatDecls := st.flatDecls ++ [.staticAssert (.intLit 1 .none true) msg] }
+    | .usingDecl u => do
+      let nsKey := manglePath curNs
+      let st ← get
+      let curU := st.sym.nsUsings.getD nsKey {}
+      let activeU := st.sym.activeUsings curNs
+      match u with
+      | .namespaceDirective path isG =>
+        let tgt :=
+          if isG then path
+          else
+            -- Check if `path` exists as a child of an enclosing namespace; else treat as root path
+            let cand? := (enclosingNsPrefixes curNs).findSome? fun pfx =>
+              let full := pfx ++ path
+              let k := manglePath full
+              if st.sym.nsFns.contains k || st.sym.nsTypes.contains k ||
+                 st.sym.nsClasses.contains k || st.sym.nsEnums.contains k ||
+                 st.sym.nsConsts.contains k then some full
+              else none
+            cand?.getD path
+        let curU' := {
+          curU with
+          usingNamespaces :=
+            if curU.usingNamespaces.contains tgt then curU.usingNamespaces
+            else curU.usingNamespaces ++ [tgt]
+        }
+        modify fun st =>
+          { st with sym := { st.sym with nsUsings := st.sym.nsUsings.insert nsKey curU' } }
+      | .symbolImport path isG =>
+        let some shortNm := path.getLast? | throw "empty 'using' symbol import"
+        let fullPath := resolveNamespacePath (if isG then [] else curNs) path isG
+        let resolvedPath :=
+          if isG then path
+          else
+            let cand? := (enclosingNsPrefixes curNs).findSome? fun pfx =>
+              let nsP := pfx ++ path.dropLast
+              let k := manglePath nsP
+              if ((st.sym.nsFns.get? k).bind (·.get? shortNm)).isSome ||
+                 ((st.sym.nsClasses.get? k).bind (·.get? shortNm)).isSome ||
+                 ((st.sym.nsEnums.get? k).bind (·.get? shortNm)).isSome ||
+                 ((st.sym.nsTypes.get? k).bind (·.get? shortNm)).isSome ||
+                 ((st.sym.nsConsts.get? k).bind (·.get? shortNm)).isSome then
+                some (pfx ++ path)
+              else none
+            cand?.getD fullPath
+        let curU' := { curU with symbolImports := curU.symbolImports.insert shortNm resolvedPath }
+        modify fun st =>
+          { st with sym := { st.sym with nsUsings := st.sym.nsUsings.insert nsKey curU' } }
+      | .typeAlias alias target =>
+        let rty ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU target)
+        let canonAlias := manglePath (curNs ++ [alias])
+        modify fun st => {
+          st with
+          sym := {
+            st.sym with
+            nsTypes := addNsEntry st.sym.nsTypes nsKey alias rty
+            typedefs := st.sym.typedefs.insert canonAlias rty
+          }
+        }
+    | .typedefDecl alias target => do
+      let nsKey := manglePath curNs
+      let st ← get
+      let activeU := st.sym.activeUsings curNs
+      let rty ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU target)
+      let canonAlias := manglePath (curNs ++ [alias])
+      modify fun st => {
+        st with
+        sym := {
+          st.sym with
+          nsTypes := addNsEntry st.sym.nsTypes nsKey alias rty
+          typedefs := st.sym.typedefs.insert canonAlias rty
+        }
+      }
+    | .enumDecl ed => do
+      let nsKey := manglePath curNs
+      let st ← get
+      let activeU := st.sym.activeUsings curNs
+      let baseTy ← match ed.baseTy with
+        | some bt =>
+          let r ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU bt)
+          match r.ty with
+          | .int _ _ => pure r
+          | _ => throw s!"enum underlying type must be an integer type, got {repr r}"
+        | none => pure (QualType.plain CppType.i32)
+      let mut itemsMap : Std.HashMap String Int := {}
+      let mut localConsts : Std.HashMap String Int := {}
+      let mut nextVal : Int := 0
+      for it in ed.items do
+        let v ← match it.val with
+          | some e => MonadExcept.ofExcept (evalCppConstInt st.sym curNs activeU localConsts e)
+          | none => pure nextVal
+        itemsMap := itemsMap.insert it.name v
+        localConsts := localConsts.insert it.name v
+        nextVal := v + 1
+      let rawName := ed.name.getD "__anon_enum"
+      let canonName := manglePath (curNs ++ [rawName])
+      let einfo : EnumInfo := { canonName, isScoped := ed.isScoped, baseTy, items := itemsMap }
+      modify fun st => Id.run do
+        let mut s := st.sym
+        if ed.name.isSome then
+          s := {
+            s with
+            enums := s.enums.insert canonName einfo
+            nsEnums := addNsEntry s.nsEnums nsKey rawName canonName
+          }
+        if !ed.isScoped then
+          for it in ed.items do
+            let v := itemsMap.getD it.name 0
+            let cty := { baseTy with isConst := true }
+            let cCanon := manglePath (curNs ++ [it.name])
+            s := {
+              s with
+              nsConsts := addNsEntry s.nsConsts nsKey it.name (cty, v)
+              consts := s.consts.insert cCanon (cty, v)
+            }
+        return { st with sym := s }
+    | .constexprDecl cd => do
+      let nsKey := manglePath curNs
+      let st ← get
+      let activeU := st.sym.activeUsings curNs
+      let val ← MonadExcept.ofExcept (evalCppConstInt st.sym curNs activeU {} cd.init)
+      let ty ←
+        if cd.ty.ty == .auto then
+          pure (inferConstexprAutoType st.sym curNs activeU cd.init val)
+        else
+          let r ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU cd.ty)
+          pure { r with isConst := true }
+      let canon := manglePath (curNs ++ [cd.name])
+      modify fun st => {
+        st with
+        sym := {
+          st.sym with
+          nsConsts := addNsEntry st.sym.nsConsts nsKey cd.name (ty, val)
+          consts := st.sym.consts.insert canon (ty, val)
+        }
+      }
+    | .classDecl cd => do
+      let nsKey := manglePath curNs
+      let canonName := manglePath (curNs ++ [cd.name])
+      -- Pre-register class name so self-referential pointer fields resolve cleanly
+      modify fun st =>
+        let prev? := st.sym.classes.get? canonName
+        let initCi : ClassInfo := prev?.getD {
+          canonName, nsPath := curNs, rawName := cd.name
+          isClass := cd.isClass, isUnion := cd.isUnion
+        }
+        {
+          st with
+          sym := {
+            st.sym with
+            classes := st.sym.classes.insert canonName initCi
+            nsClasses := addNsEntry st.sym.nsClasses nsKey cd.name canonName
+          }
+        }
+      if cd.isForwardDecl then return
+      let st ← get
+      let activeU := st.sym.activeUsings curNs
+      -- Resolve class-scoped type aliases and static constexprs
+      let mut clsAliases : Std.HashMap String QualType := {}
+      let mut clsUsings := activeU
+      for (anm, aty) in cd.typeAliases do
+        let rty ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs clsUsings aty)
+        clsAliases := clsAliases.insert anm rty
+        clsUsings := { clsUsings with typeAliases := clsUsings.typeAliases.insert anm rty }
+      let mut clsConsts : Std.HashMap String (QualType × Int) := {}
+      let mut extraC : Std.HashMap String Int := {}
+      for c in cd.consts do
+        let v ← MonadExcept.ofExcept (evalCppConstInt st.sym curNs clsUsings extraC c.init)
+        let ty ←
+          if c.ty.ty == .auto then
+            pure (inferConstexprAutoType st.sym curNs clsUsings c.init v)
+          else
+            let r ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs clsUsings c.ty)
+            pure { r with isConst := true }
+        clsConsts := clsConsts.insert c.name (ty, v)
+        extraC := extraC.insert c.name v
+      -- Resolve field types
+      let mut resFields : List CppFieldDecl := []
+      let mut fieldInfos : List FieldInfo := []
+      let mut c0FieldDecls : List FieldDecl := []
+      for f in cd.fields do
+        let rty ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs clsUsings f.ty)
+        resFields := resFields ++ [{ f with ty := rty }]
+        if let some fnm := f.name then
+          fieldInfos := fieldInfos ++ [{
+            name := fnm, ty := rty, bitWidth := f.bitWidth, access := f.access
+          }]
+        let c0ty ← MonadExcept.ofExcept (qualTypeToLayoutC0Type st.sym rty)
+        c0FieldDecls := c0FieldDecls ++ [{ name := f.name, ty := c0ty, bitWidth := f.bitWidth }]
+      -- Compute SysV LP64 size/alignment via C0.Layout.layoutAggregate
+      let lenv := buildCppLayoutEnv st.sym
+      let (szBytes, alBytes, fLocs) ←
+        if c0FieldDecls.isEmpty then pure (1, 1, [])
+        else
+          let lay ← MonadExcept.ofExcept (layoutAggregate lenv cd.isUnion c0FieldDecls)
+          pure (lay.size, lay.align, lay.fields)
+      let kind := classifyClassKind st.sym cd.isUnion szBytes fieldInfos
+      let ci : ClassInfo := {
+        canonName, nsPath := curNs, rawName := cd.name
+        isClass := cd.isClass, isUnion := cd.isUnion
+        kind, sizeBytes := szBytes, alignBytes := alBytes, fieldLocs := fLocs
+        fields := fieldInfos
+        hasUserDtor := cd.dtor.isSome
+        consts := clsConsts, typeAliases := clsAliases
+      }
+      let flatCd : ClassDecl := { cd with name := canonName, fields := resFields }
+      modify fun st => {
+        st with
+        sym := { st.sym with classes := st.sym.classes.insert canonName ci }
+        flatDecls := st.flatDecls ++ [.classDecl flatCd]
+      }
+    | .fnDecl fd => do
+      let isExtC := inExternC || fd.isExternC
+      let nsKey := manglePath curNs
+      let st ← get
+      let activeU := st.sym.activeUsings curNs
+      -- Out-of-line member function: resolve class path and defer to PR-CPP-2 `ClassRaii`
+      if let some qc := fd.qualClass then
+        let clsOpt ← MonadExcept.ofExcept (resolveClassInScope st.sym curNs activeU qc false)
+        let clsCanon ← match clsOpt with
+          | some c => pure c
+          | none =>
+            let qStr := String.intercalate "::" qc
+            throw s!"unknown class '{qStr}' in out-of-line method '{fd.name}'"
+        let retTy ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU fd.retTy)
+        let params ← fd.params.mapM fun p => do
+          let pty ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU p.ty)
+          pure { p with ty := pty }
+        let fd' := { fd with qualClass := some [clsCanon], retTy, params }
+        modify fun st => { st with flatDecls := st.flatDecls ++ [.fnDecl fd'] }
+        return
+      -- Free function
+      let retTy ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU fd.retTy)
+      if retTy.hasAuto then
+        throw s!"C++0 does not allow 'auto' in return type of '{fd.name}'"
+      let params ← fd.params.mapM fun p => do
+        let pty ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU p.ty)
+        if pty.hasAuto then
+          throw s!"C++0 does not allow 'auto' in parameter type of '{fd.name}'"
+        pure { p with ty := pty }
+      if isExtC then
+        MonadExcept.ofExcept (checkExternCType fd.name retTy)
+        for p in params do
+          MonadExcept.ofExcept (checkExternCType fd.name p.ty)
+      let stem := if isExtC then fd.name else manglePath (curNs ++ [fd.name])
+      let existing := st.sym.fnOverloads.getD stem []
+      let sameIdx? := existing.findIdx? fun prev => paramSigsEqual prev.params params
+      if isExtC then
+        if sameIdx?.isNone && !existing.isEmpty then
+          throw s!"extern \"C\" function '{fd.name}' cannot be overloaded"
+      else if st.sym.externCNames.contains stem then
+        if sameIdx?.isNone && !existing.isEmpty then
+          throw s!"cannot overload extern \"C\" function '{fd.name}'"
+      let fd' : FnDecl := {
+        fd with name := stem, isExternC := isExtC, retTy, params
+      }
+      let newInfo : FnInfo := {
+        mangledName := stem, stem, nsPath := curNs, rawName := fd.name
+        retTy, params, isExternC := isExtC, isStatic := fd.isStatic
+        isInline := fd.isInline, hasDef := fd.body.isSome
+      }
+      let updatedList := match sameIdx? with
+        | some idx =>
+          existing.set idx { newInfo with hasDef := existing[idx]!.hasDef || fd.body.isSome }
+        | none => existing ++ [newInfo]
+      modify fun st =>
+        let sym1 := {
+          st.sym with
+          fnOverloads := st.sym.fnOverloads.insert stem updatedList
+          nsFns :=
+            let m1 := addNsEntry st.sym.nsFns nsKey fd.name stem
+            if isExtC then addNsEntry m1 "" fd.name stem else m1
+          externCNames := if isExtC then st.sym.externCNames.insert stem else st.sym.externCNames
+          fnEnclosingNs := st.sym.fnEnclosingNs.insert stem curNs
+          fnScopeUsings := st.sym.fnScopeUsings.insert stem activeU
+        }
+        { st with sym := sym1, flatDecls := st.flatDecls ++ [.fnDecl fd'] }
+    | .operatorDecl od => do
+      let st ← get
+      let activeU := st.sym.activeUsings curNs
+      let retTy ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU od.retTy)
+      let params ← od.params.mapM fun p => do
+        pure { p with ty := ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU p.ty) }
+      let od' := { od with retTy, params }
+      modify fun st => { st with flatDecls := st.flatDecls ++ [.operatorDecl od'] }
+    | .outOfLineCtor qc ctor => do
+      let st ← get
+      let activeU := st.sym.activeUsings curNs
+      let clsOpt ← MonadExcept.ofExcept (resolveClassInScope st.sym curNs activeU qc false)
+      let clsCanon ← match clsOpt with
+        | some c => pure c
+        | none => throw s!"unknown class '{String.intercalate "::" qc}' in out-of-line constructor"
+      let params ← ctor.params.mapM fun p => do
+        pure { p with ty := ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU p.ty) }
+      modify fun st =>
+        { st with flatDecls := st.flatDecls ++ [.outOfLineCtor [clsCanon] { ctor with params }] }
+    | .outOfLineDtor qc dtor => do
+      let st ← get
+      let activeU := st.sym.activeUsings curNs
+      let clsOpt ← MonadExcept.ofExcept (resolveClassInScope st.sym curNs activeU qc false)
+      let clsCanon ← match clsOpt with
+        | some c => pure c
+        | none => throw s!"unknown class '{String.intercalate "::" qc}' in out-of-line destructor"
+      modify fun st => { st with flatDecls := st.flatDecls ++ [.outOfLineDtor [clsCanon] dtor] }
+    | .constTable td => do
+      let nsKey := manglePath curNs
+      let st ← get
+      let activeU := st.sym.activeUsings curNs
+      let elemTy ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU td.elemTy)
+      let canon := manglePath (curNs ++ [td.name])
+      let tblLen := match td.strInit with
+        | some s => s.length + 1
+        | none => td.init.length
+      let td' := { td with elemTy, name := canon }
+      modify fun st => {
+        st with
+        sym := {
+          st.sym with
+          constTables := st.sym.constTables.insert canon (elemTy, tblLen)
+          nsFns := addNsEntry st.sym.nsFns nsKey td.name canon
+        }
+        flatDecls := st.flatDecls ++ [.constTable td']
+      }
+
+/-- Finalize mangled names across all collected free function overload sets. -/
+private def finalizeFunctionMangling (st : CollectState) : CollectState := Id.run do
+  let mut newOverloads : Std.HashMap String (List FnInfo) := {}
+  let mut byMangled : Std.HashMap String FnInfo := {}
+  let mut fnNs := st.sym.fnEnclosingNs
+  let mut fnUs := st.sym.fnScopeUsings
+  for (stem, ovs) in st.sym.fnOverloads.toList do
+    let isOv := ovs.length > 1
+    let mut updated : List FnInfo := []
+    for info in ovs do
+      let mName := mangleFnName stem (info.params.map (·.ty)) isOv info.isExternC
+      let info' := { info with mangledName := mName }
+      updated := updated ++ [info']
+      byMangled := byMangled.insert mName info'
+      if let some ns := st.sym.fnEnclosingNs.get? stem then
+        fnNs := fnNs.insert mName ns
+      if let some us := st.sym.fnScopeUsings.get? stem then
+        fnUs := fnUs.insert mName us
+    newOverloads := newOverloads.insert stem updated
+  let flatDecls' := st.flatDecls.map fun d =>
+    match d with
+    | .fnDecl fd =>
+      if fd.qualClass.isSome then d
+      else
+        let ovs := newOverloads.getD fd.name []
+        let isOv := ovs.length > 1
+        let mName := mangleFnName fd.name (fd.params.map (·.ty)) isOv fd.isExternC
+        .fnDecl { fd with name := mName }
+    | other => other
+  return {
+    sym := {
+      st.sym with
+      fnOverloads := newOverloads
+      fnByMangled := byMangled
+      fnEnclosingNs := fnNs
+      fnScopeUsings := fnUs
+    }
+    flatDecls := flatDecls'
+  }
+
+/-- Pass 1 entry point: flatten namespaces, resolve `using`/aliases/`enum class`/`constexpr`,
+validate `extern "C"`, compute SysV LP64 struct layouts, and build the shared `SymbolTable`. -/
+def resolveNamespacesAndCollect (unit : CppUnit) : Except String (CppUnit × SymbolTable) := do
+  let (_, st) ← (collectDecls [] false unit.decls).run {}
+  let st' := finalizeFunctionMangling st
+  pure ({ decls := st'.flatDecls }, st'.sym)
+
+end LeanQbe.T.Frontend.C0.Cpp

@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import LeanQbe.T.Det.BoundaryKit
 public import LeanQbe.T.Examples.Vibesat.DetReloc.Check
 public import LeanQbe.T.Examples.Vibesat.DetReloc.SolverSpec
 public import LeanQbe.T.Examples.Kissat.DetReloc.PlacementHelpers
@@ -193,12 +194,8 @@ theorem vibesatPlacementOfBuffers_sameSize (carve : Bool)
     (inPtr₁ workPtr₁ inPtr₂ workPtr₂ : BitVec 64) (inLen wlen : Nat) :
     ∀ r < vibesatRelocCfg.numRegions,
       (vibesatPlacementOfBuffers carve inPtr₁ workPtr₁ inLen wlen).size r =
-        (vibesatPlacementOfBuffers carve inPtr₂ workPtr₂ inLen wlen).size r := by
-  intro r hr
-  rw [vibesatRelocCfg_numRegions] at hr
-  match r with
-  | 0 | 1 | 2 | 3 | 4 => rfl
-  | n + 5 => omega
+        (vibesatPlacementOfBuffers carve inPtr₂ workPtr₂ inLen wlen).size r :=
+  Det.BoundaryKit.placement_size_eq_5 vibesatRelocCfg_numRegions rfl rfl rfl rfl rfl
 
 private theorem vibesat_totalRegionSize {carve : Bool} (inPtr workPtr : BitVec 64)
     {inLen wlen : Nat} (hsh : VibesatCarveShape carve wlen) :
@@ -443,6 +440,12 @@ theorem vibesatPlacementOfBuffers_valid {carve : Bool} {inPtr workPtr : BitVec 6
           have hdi : slotDisjoint d.toNat inPtr inLen = true := hds.2.1
           have hdw : slotDisjoint d.toNat workPtr wlen = true := hds.2.2
           simp only [slotDisjoint, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at hdi hdw
+          have h_iw : ∀ a b, a < inLen → b < wlen → inPtr.toNat + a ≠ workPtr.toNat + b := by
+            intro a b ha hb; rcases hdj with h0 | h0 | hlt | hlt <;> omega
+          have h_id : ∀ a b, a < inLen → b < 64 → inPtr.toNat + a ≠ d.toNat + b := by
+            intro a b ha hb; rcases hdi with (h0 | hlt) | hlt <;> omega
+          have h_wd : ∀ a b, a < wlen → b < 64 → workPtr.toNat + a ≠ d.toNat + b := by
+            intro a b ha hb; rcases hdw with (h0 | hlt) | hlt <;> omega
           have hbandF : ∀ (r : Nat), r < 5 → ∀ (o : Nat),
               o < (vibesatPlacementOfBuffers false inPtr workPtr inLen wlen).size r →
               (r = 0 ∧ ((vibesatPlacementOfBuffers false inPtr workPtr inLen wlen).base 0 +
@@ -468,21 +471,38 @@ theorem vibesatPlacementOfBuffers_valid {carve : Bool} {inPtr workPtr : BitVec 6
           rcases hbandF r1 hr1 o1 ho1 with
             ⟨rfl, hp1, ho1'⟩ | ⟨rfl, hp1, ho1'⟩ | ⟨rfl, hp1, ho1'⟩ | ⟨rfl, hp1, ho1'⟩ <;>
           rcases hbandF r2 hr2 o2 ho2 with
-            ⟨rfl, hp2, ho2'⟩ | ⟨rfl, hp2, ho2'⟩ | ⟨rfl, hp2, ho2'⟩ | ⟨rfl, hp2, ho2'⟩ <;>
-          first
-          | exact absurd rfl hne
-          | (rw [hp1, hp2] at hpeq_nat
-             rcases hdj with h0 | h0 | hlt | hlt <;>
-             rcases hdi with (h0i | hle1) | hle1 <;>
-             rcases hdw with (h0w | hle2) | hle2 <;>
-             omega) }
+            ⟨rfl, hp2, ho2'⟩ | ⟨rfl, hp2, ho2'⟩ | ⟨rfl, hp2, ho2'⟩ | ⟨rfl, hp2, ho2'⟩
+          · exact absurd rfl hne
+          · rw [hp1, hp2] at hpeq_nat; exact h_iw o1 o2 ho1' (by omega) hpeq_nat
+          · rw [hp1, hp2] at hpeq_nat
+            exact h_iw o1 (3456 + o2) ho1' (by omega) (by omega)
+          · rw [hp1, hp2] at hpeq_nat
+            exact h_id o1 (32 + o2) ho1' (by omega) (by omega)
+          · rw [hp1, hp2] at hpeq_nat; exact h_iw o2 o1 ho2' (by omega) hpeq_nat.symm
+          · exact absurd rfl hne
+          · rw [hp1, hp2] at hpeq_nat; omega
+          · rw [hp1, hp2] at hpeq_nat
+            exact h_wd o1 (32 + o2) (by omega) (by omega) (by omega)
+          · rw [hp1, hp2] at hpeq_nat
+            exact h_iw o2 (3456 + o1) ho2' (by omega) (by omega)
+          · rw [hp1, hp2] at hpeq_nat; omega
+          · exact absurd rfl hne
+          · rw [hp1, hp2] at hpeq_nat
+            exact h_wd (3456 + o1) (32 + o2) (by omega) (by omega) (by omega)
+          · rw [hp1, hp2] at hpeq_nat
+            exact h_id o2 (32 + o1) ho2' (by omega) (by omega)
+          · rw [hp1, hp2] at hpeq_nat
+            exact h_wd o2 (32 + o1) (by omega) (by omega) (by omega)
+          · rw [hp1, hp2] at hpeq_nat
+            exact h_wd (3456 + o2) (32 + o1) (by omega) (by omega) (by omega)
+          · exact absurd rfl hne }
 
 theorem vibesatPlacementOfBuffers_relocMidFit {carve : Bool} {inPtr workPtr : BitVec 64}
     {inLen wlen : Nat} (hbuf : DetBuffersFit inPtr workPtr inLen wlen)
     (hsh : VibesatCarveShape carve wlen) :
     RelocMidFit vibesatRelocCfg (vibesatPlacementOfBuffers carve inPtr workPtr inLen wlen) := by
   have hsum := vibesat_totalRegionSize (inLen := inLen) inPtr workPtr hsh
-  have hA : 2 ^ vibesatRelocCfg.maxAlignLog2 = 64 := by decide
+  have hA := vibesatRelocCfg_maxAlignLog2
   have hN : vibesatRelocCfg.numRegions = 5 := rfl
   have hrs : relocSlack = 2 ^ 40 := rfl
   have h56 := hbuf.tot56
@@ -501,7 +521,7 @@ theorem vibesatPlacementOfBuffers_scalRel_regCap {carve : Bool}
   have hvn : (BitVec.ofNat 64 inLen).toNat = inLen := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hilt]
   simp only [ScalRel, hvn]
-  exact ⟨by decide, Nat.zero_le _, Nat.le_refl _⟩
+  exact ⟨vibesat_lt_numRegions (by decide), Nat.zero_le _, Nat.le_refl _⟩
 
 theorem vibesatPlacementOfBuffers_scalRel_baseCap1 {carve : Bool}
     {inPtr₁ workPtr₁ inPtr₂ workPtr₂ : BitVec 64} {inLen wlen kissatAvail : Nat}
@@ -518,7 +538,7 @@ theorem vibesatPlacementOfBuffers_scalRel_baseCap1 {carve : Bool}
   have hsum := vibesat_totalRegionSize (inLen := inLen) inPtr₁ workPtr₁ hsh
   have hfit1 := hbuf₁.workHeadroom; have hfit2 := hbuf₂.workHeadroom
   simp only [ScalRel, hvn, hsum]
-  refine ⟨by decide, Nat.zero_le _, ?_, ?_, ?_⟩
+  refine ⟨vibesat_lt_numRegions (by decide), Nat.zero_le _, ?_, ?_, ?_⟩
   · cases carve <;> simp only [↓reduceIte, Bool.false_eq_true] <;> omega
   · change workPtr₁.toNat + kissatAvail + 1 < 2 ^ 64; omega
   · change workPtr₂.toNat + kissatAvail + 1 < 2 ^ 64; omega
@@ -578,7 +598,8 @@ theorem vibesatScalarBytesEq_of_memRel {carve : Bool}
     exact (Bool.and_eq_true _ _ |>.mp hsc).1
   by_cases h3 : off < 3456
   · have hsc1 := (vibesat_isScalarByte_1_iff h3).mpr hk_sc
-    exact hm.scalarBytes 1 (by decide) off (by change off < 3456; exact h3) hsc1
+    exact hm.scalarBytes 1 (vibesat_lt_numRegions (by decide)) off
+      (by change off < 3456; exact h3) hsc1
   · by_cases hcarve : carve = true
     · subst hcarve
       have hs := hsh.2 rfl
@@ -591,7 +612,7 @@ theorem vibesatScalarBytesEq_of_memRel {carve : Bool}
           change (workPtr₂ + 3456#64) + BitVec.ofNat 64 (off - 3456) = _
           rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, show 3456 + (off - 3456) = off by omega]
         rw [← ha1, ← ha2]
-        exact hm.scalarBytes 2 (by decide) (off - 3456)
+        exact hm.scalarBytes 2 (vibesat_lt_numRegions (by decide)) (off - 3456)
           (by change off - 3456 < vibesatWasmMemOff wlen - 3456; omega) rfl
       · by_cases h_vm : off < vibesatVmBaseOff wlen
         · have ha1 : ρ₁.base 3 + BitVec.ofNat 64 (off - vibesatWasmMemOff wlen) =
@@ -607,7 +628,7 @@ theorem vibesatScalarBytesEq_of_memRel {carve : Bool}
             rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, show vibesatWasmMemOff wlen +
               (off - vibesatWasmMemOff wlen) = off by omega]
           rw [← ha1, ← ha2]
-          exact hm.scalarBytes 3 (by decide) (off - vibesatWasmMemOff wlen)
+          exact hm.scalarBytes 3 (vibesat_lt_numRegions (by decide)) (off - vibesatWasmMemOff wlen)
             (by change off - vibesatWasmMemOff wlen <
               vibesatVmBaseOff wlen - vibesatWasmMemOff wlen; omega) rfl
         · have h_ge8 : vibesatVmBaseOff wlen + 8 ≤ off := by
@@ -632,7 +653,7 @@ theorem vibesatScalarBytesEq_of_memRel {carve : Bool}
             rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, show vibesatVmBaseOff wlen +
               (off - vibesatVmBaseOff wlen) = off by omega]
           rw [← ha1, ← ha2]
-          exact hm.scalarBytes 4 (by decide) (off - vibesatVmBaseOff wlen)
+          exact hm.scalarBytes 4 (vibesat_lt_numRegions (by decide)) (off - vibesatVmBaseOff wlen)
             (by change off - vibesatVmBaseOff wlen < wlen - vibesatVmBaseOff wlen; omega)
             (vibesat_isScalarByte_4 (by omega))
     · have hcf : carve = false := Bool.eq_false_iff.mpr hcarve
@@ -644,7 +665,7 @@ theorem vibesatScalarBytesEq_of_memRel {carve : Bool}
         change (workPtr₂ + 3456#64) + BitVec.ofNat 64 (off - 3456) = _
         rw [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc, show 3456 + (off - 3456) = off by omega]
       rw [← ha1, ← ha2]
-      exact hm.scalarBytes 2 (by decide) (off - 3456)
+      exact hm.scalarBytes 2 (vibesat_lt_numRegions (by decide)) (off - 3456)
         (by change off - 3456 < wlen - 3456; omega) rfl
 
 theorem vibesat_extractSolverModel_eq_of_memRel {carve : Bool}
@@ -686,14 +707,16 @@ theorem vibesat_extractSolverModel_eq_of_memRel {carve : Bool}
       simp only [show 2304 ≤ 2304 + k by omega, show 2304 + k < 3456 by omega,
         Bool.and_self, show (2304 + k - 2304) / 8 = 0 by omega]
       decide
-    have hm_eq := hm.scalarBytes 1 (by decide) (2304 + k) (by change 2304 + k < 3456; omega) hsc1
+    have hm_eq := hm.scalarBytes 1 (vibesat_lt_numRegions (by decide)) (2304 + k)
+      (by change 2304 + k < 3456; omega) hsc1
     rw [List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega)]
     exact (h1.symm.trans hm_eq).trans h2
   obtain ⟨vp1, hlv1, hv1_eq⟩ := readU64LE_eq_loadVal hfit1 hw1 (by omega : 2368 + 8 ≤ wOut₁.length)
   obtain ⟨vp2, hlv2, hv2_eq⟩ := readU64LE_eq_loadVal hfit2 hw2 (by omega : 2368 + 8 ≤ wOut₂.length)
-  have hq296 : fullM6HdrDesc.slotKind 296 ≠ .scal := by decide
-  have hvrel := hm.ptrSlots 1 (by decide) fullM6HdrDesc rfl 296 hq296 vp1 vp2 hlv1 hlv2
   have hsk296 : fullM6HdrDesc.slotKind 296 = .ptr 2 false := by decide
+  have hq296 : fullM6HdrDesc.slotKind 296 ≠ .scal := by rw [hsk296]; decide
+  have hvrel := hm.ptrSlots 1 (vibesat_lt_numRegions (by decide)) fullM6HdrDesc rfl 296 hq296
+    vp1 vp2 hlv1 hlv2
   rw [hsk296] at hvrel
   have hvp_shift : vp2 - workPtr₂ = vp1 - workPtr₁ := by
     rcases hvrel with ⟨_, hv2⟩
@@ -743,7 +766,8 @@ theorem vibesat_extractSolverModel_eq_of_memRel {carve : Bool}
         simp only [Bool.false_eq_true, ↓reduceIte] at hvals_hi
       · change (vp1 - workPtr₁).toNat + k - 3456 < wlen - 3456; omega
       · change (vp1 - workPtr₁).toNat + k - 3456 < vibesatWasmMemOff wlen - 3456; omega
-    have hm_eq := hm.scalarBytes 2 (by decide) ((vp1 - workPtr₁).toNat + k - 3456) hsub2 rfl
+    have hm_eq := hm.scalarBytes 2 (vibesat_lt_numRegions (by decide))
+      ((vp1 - workPtr₁).toNat + k - 3456) hsub2 rfl
     rw [ha1, ha2] at hm_eq
     exact (h1.symm.trans hm_eq).trans h2
   · rw [List.getElem?_eq_none (by omega), List.getElem?_eq_none (by omega)]

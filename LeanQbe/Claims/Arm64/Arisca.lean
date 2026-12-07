@@ -198,11 +198,14 @@ theorem arm64_accept_mul2_nonvacuous : letI : Host := ariscaHost
       (ariscaArm64Cert.bound "arisca_check_bytes")) (ariscaArm64Cert.bound "arisca_check_bytes") ⋆
       emp)) ⟨ariscaMul2State0, Labels.label "arisca_check_bytes"⟩ := by
   have hb : ariscaArm64Cert.bound "arisca_check_bytes" = 720 := ariscaArm64_entry_bound
-  have hStack : (arm64BenchAbi.entryFrame ariscaMul2State0 0x1234 720 ⋆ emp) (armInitMem 720 []) :=
-    by have hs := armInitMem_entry 720 [] (by decide) (by decide)
-       rw [← eq_nil_At 0x1000#64, emp_sep] at hs; exact sep_mono (fun _ he => by dsimp only
-        [Target.Entry, armTarget, armFrameTarget, armFramePreds] at he
-        rw [region_zero, sep_emp] at he; exact he) hs
+  have hStack :
+      (arm64BenchAbi.entryFrame ariscaMul2State0 0x1234 720 ⋆ emp) (armInitMem 720 []) := by
+    have hs := armInitMem_entry 720 [] (by decide) (by decide)
+    rw [← eq_nil_At 0x1000#64, emp_sep] at hs
+    refine sep_mono (fun _ he => ?_) hs
+    dsimp only [Target.Entry, armTarget, armFrameTarget, armFramePreds] at he
+    rw [region_zero, sep_emp] at he
+    exact he
   have hDisj : (nvMul2Payload.At nvMul2AigPtr).inter (armInitMem 720 []) = ∅ :=
     disjoint_symm (mem_At_inter_empty (stackZeros 720 ++ []) nvMul2Payload
       (0x1000#64 - BitVec.ofNat 64 720) nvMul2AigPtr

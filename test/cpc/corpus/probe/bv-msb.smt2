@@ -1,0 +1,6 @@
+(set-logic QF_BV)
+(declare-const x (_ BitVec 8))
+(assert (= x #xff))
+(assert (not (= ((_ extract 7 7) x) #b1)))
+(check-sat)
+(get-proof)

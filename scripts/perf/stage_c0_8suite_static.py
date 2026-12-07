@@ -467,66 +467,37 @@ def stage_fixtures(root: pathlib.Path, suites: list[str], out_dir: pathlib.Path)
 
 
 def ensure_export_objs(root: pathlib.Path, arches: list[str], work_dir: pathlib.Path, jobs: int) -> None:
-    """Restore/build missing `.c.o.export` IR objects via `build_bounded.sh` (hits Lake cache)."""
-    imports = [
-        "import Lean",
-        "import LeanQbe.T.MainInline",
-        "import LeanQbe.T.Driver",
+    """Ensure fresh `.olean` and `.c` IR artifacts for all target modules via `build_bounded.sh`."""
+    del work_dir
+    targets = [
+        "LeanQbe.T.MainInline",
+        "LeanQbe.T.Driver",
     ]
     for arch in arches:
         if arch == "x86_64":
-            imports.extend(["import LeanQbe.T.Amd64.Isa", "import LeanQbe.T.Amd64.PrintATTAlign"])
+            targets.extend(["LeanQbe.T.Amd64.Isa", "LeanQbe.T.Amd64.PrintATTAlign"])
         else:
-            imports.extend(["import LeanQbe.T.Arm64.Isa", "import LeanQbe.T.Arm64.PrintAlign"])
-    imports.extend([
-        "import LeanQbe.T.Examples.Native.Collatz",
-        "import LeanQbe.T.Examples.LratBytes.Spec.Lib.Module",
-        "import LeanQbe.T.Examples.UnionFindProg",
-        "import LeanQbe.T.LeanLCNF.LcnfC0Full",
-        "import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass",
-        "import LeanQbe.T.Examples.Arisca.Src.Module",
-        "import LeanQbe.T.Examples.FastInterp.AriscaFi",
-        "import LeanQbe.T.Examples.Bitblast.Src.Full",
-        "import LeanQbe.T.Examples.FastInterp.BvFi",
-        "import LeanQbe.T.Examples.Cec.Src.Module",
-        "import LeanQbe.T.Examples.FastInterp.CecFi",
-        "import LeanQbe.T.Examples.Kissat.Src.Full",
-        "import LeanQbe.T.Examples.Kissat.Src.InlPolicy",
+            targets.extend(["LeanQbe.T.Arm64.Isa", "LeanQbe.T.Arm64.PrintAlign"])
+    targets.extend([
+        "LeanQbe.T.Examples.Native.Collatz",
+        "LeanQbe.T.Examples.LratBytes.Spec.Lib.Module",
+        "LeanQbe.T.Examples.UnionFindProg",
+        "LeanQbe.T.LeanLCNF.LcnfC0Full",
+        "LeanQbe.T.Examples.FastInterp.BigNumFiPrepass",
+        "LeanQbe.T.Examples.Arisca.Src.Module",
+        "LeanQbe.T.Examples.FastInterp.AriscaFi",
+        "LeanQbe.T.Examples.Bitblast.Src.Full",
+        "LeanQbe.T.Examples.FastInterp.BvFi",
+        "LeanQbe.T.Examples.Cec.Src.Module",
+        "LeanQbe.T.Examples.FastInterp.CecFi",
+        "LeanQbe.T.Examples.Kissat.Src.Full",
+        "LeanQbe.T.Examples.Kissat.Src.InlPolicy",
     ])
-    probe = work_dir / "ExportObjProbe.lean"
-    probe.write_text(
-        "\n".join([
-            *dict.fromkeys(imports),
-            "open Lean in",
-            "#eval show CoreM Unit from do",
-            '  for n in (← getEnv).header.moduleNames do IO.println s!"MOD {n}"',
-            "",
-        ]),
-        encoding="utf-8",
-    )
-    res = subprocess.run(
-        ["lake", "env", "lean", str(probe)],
-        cwd=str(root),
-        capture_output=True,
-        text=True,
-        timeout=180.0,
-        check=False,
-    )
-    if res.returncode != 0:
-        return
-    kir = root / ".lake/build/ir"
-    mods = [ln[4:].strip() for ln in res.stdout.splitlines() if ln.startswith("MOD ")]
-    missing = [
-        f"+{m}:o"
-        for m in mods
-        if m.startswith(("LeanQbe", "Kraken"))
-        and not (kir / f"{m.replace('.', '/')}.c.o.export").is_file()
-    ]
-    if not missing:
-        return
+    unique_targets = list(dict.fromkeys(targets))
     subprocess.run(
         ["bash", str(root / "scripts/beam_bounded.sh"), "stop"],
         cwd=str(root),
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         check=False,
     )
@@ -535,7 +506,7 @@ def ensure_export_objs(root: pathlib.Path, arches: list[str], work_dir: pathlib.
             "env", "-u", "C_INCLUDE_PATH", "-u", "CPATH",
             "bash", str(root / "scripts/build_bounded.sh"),
             "-j", str(min(8, max(1, jobs))), "-m", "24G", "-t", "1200", "--wfail",
-            *missing,
+            *unique_targets,
         ],
         cwd=root,
         timeout=1200.0,

@@ -15,7 +15,8 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -48,7 +49,7 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
-local macro "l4b_steps" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; c0_steps))
+local macro "l4b_steps" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; lc_hsteps))
 local elab "l4b_to_group" : tactic => do
   let _ ← Lean.Elab.Tactic.tryTactic
     (Lean.Elab.Tactic.evalTactic (← `(tactic| change LeanQbe.T.wp _ _ _ _ _)))
@@ -58,7 +59,7 @@ local elab "l4b_to_group" : tactic => do
       (← `(tactic| refine LeanQbe.T.wp_unroll_group fun _ _ => ?_))
     if isGrp then st0.restore; break
     let gs0 ← Lean.Elab.Tactic.getGoals
-    let ok ← Lean.Elab.Tactic.tryTactic (Lean.Elab.Tactic.evalTactic (← `(tactic| c0_step)))
+    let ok ← Lean.Elab.Tactic.tryTactic (Lean.Elab.Tactic.evalTactic (← `(tactic| lc_hcstep)))
     if !ok then st0.restore; break
     if (← Lean.Elab.Tactic.getGoals).length > gs0.length then st0.restore; break
 
@@ -553,7 +554,7 @@ public theorem lcnf_string_append_wp (Γ : Env)
         have hge : 268435415 - p2.length ≤ p1.length := by
           dsimp only [p1, p2] at hov ⊢; unfold strMaxCap at hov; omega
         l4b_to_group
-        c0_step
+        lc_hcstep
         · exfalso
           dsimp only [p2] at hp2Lt hp2_64
           rw [Nat.mod_eq_of_lt hp2_64] at hc
@@ -588,7 +589,7 @@ public theorem lcnf_string_append_wp (Γ : Env)
         have hcapTo : (BitVec.ofNat 64 s1Obj.cap).toNat = s1Obj.cap := by
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcap1Lt]
         l4b_to_group
-        c0_step
+        lc_hcstep
         · exfalso
           dsimp only [p2] at hp2Lt hp2_64
           rw [Nat.mod_eq_of_lt hp2_64] at hc
@@ -614,9 +615,9 @@ public theorem lcnf_string_append_wp (Γ : Env)
             have hrc1 : s1Obj.rc = 1#32 := hinp.1
             have hcapOk : newSz + 1 ≤ s1Obj.cap := hinp.2
             have hmask1 : (s1Obj.header &&& 4294967295#64) = 1#64 := by rw [hrc1Eq, hrc1]; rfl
-            c0_let_simp
+            lc_hstraight
             refine LeanQbe.T.wp_unroll_group fun J hJ => ?_
-            try c0_let_simp
+            try lc_hstraight
             l4b_to_group
             try simp only [hnewSzEq]
             rw [show (32 : BitVec 64) = 32#64 from rfl]
@@ -638,10 +639,10 @@ public theorem lcnf_string_append_wp (Γ : Env)
               Nat.lt_of_le_of_lt hcapBnd.2 (by unfold strMaxCap; decide)
             have hnewCapTo : (BitVec.ofNat 64 newCap).toNat = newCap := by
               rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnewCapLt64]
-            c0_let_simp
+            lc_hstraight
             refine LeanQbe.T.wp_unroll_group fun J hJ => ?_
-            try c0_let_simp
-            c0_step
+            try lc_hstraight
+            lc_hcstep
             all_goals
               first
               | (have hcRc : (s1Obj.header &&& 4294967295#64) = 1#64 := by
@@ -656,9 +657,9 @@ public theorem lcnf_string_append_wp (Γ : Env)
                    exact hnotLe
                  rw [hnewSzEq, show (1 : BitVec 64) = 1#64 from rfl, hfl]
                  apply l4b_wp_jnz_false
-                 apply hJ () m; simp only [Blocks.get]; c0_let_simp
+                 lc_hstraight
                  try simp only [hnewSzEq])
-              | (apply hJ () m; simp only [Blocks.get]; c0_let_simp
+              | (try lc_hstraight
                  try simp only [hnewSzEq])
             all_goals
               refine wp_join_group
@@ -667,8 +668,8 @@ public theorem lcnf_string_append_wp (Γ : Env)
               · intro _ ⟨nc, ⟨⟩⟩ m1 ⟨rfl, hnc⟩
                 subst hnc
                 change LeanQbe.T.wp _ _ _ _ _
-                try simp only [hnewSzEq]
-                c0_let_simp
+                lc_hstraight
+                try rw [hnewSzEq]
                 refine LeanQbe.T.wp_call_of_spec _ _ (hr2b_str_alloc_cap _ _ _ _ ?_)
                 dsimp only [r2bStrAllocCapSpec, vals, Tup.map, Arg.val]
                 have hvalid : newSz < strMaxCap ∧ newSz < newCap ∧ newCap ≤ strMaxCap :=

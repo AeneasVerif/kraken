@@ -2103,7 +2103,7 @@ theorem armLeaArithZext_noLab {base? : Option Reg} {idx : Reg} {shift : Nat}
 
 theorem armMulHi_pureB {isSigned n pa pb rd c cl}
     (h : armMulHi isSigned n pa pb rd = some (c, cl)) : PureB c :=
-  PureB.of_emitCleanPair h (n := 6) fun _ _ h1 => by
+  PureB.of_emitCleanPair h (n := 10) fun _ _ h1 => by
     dsimp only [armMulHiIns] at h1; split at h1; · cases h1
     cases rd <;> cases isSigned <;> pure_ins h1
 

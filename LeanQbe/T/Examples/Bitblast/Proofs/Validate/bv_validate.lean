@@ -10,8 +10,8 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Validate.bv_count_atoms
 public import LeanQbe.T.Examples.Bitblast.Spec.Validate.bv_validate_node
 public import LeanQbe.T.Examples.Bitblast.Src.Validate
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Bvp1
-import LeanQbe.T.Logic.C0Step
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0StepRules
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.ProofKit
 
@@ -28,8 +28,12 @@ namespace LeanQbe.T.Examples.Bitblast.Proofs.Validate
 
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
+
+local macro "val_call" h:term : tactic =>
+  `(tactic| (
+    c0_hcall $h
+    all_goals try simp only [BitVec.reduceToNat, Nat.reduceMod]))
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.Validate
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib
@@ -126,7 +130,7 @@ public theorem bv_validate_wp (Γ : Env)
       · have hand0 : (progLen &&& 3#64).toNat = 0 := congrArg BitVec.toNat hc
         clear hc
         c0_hstraight
-        refine head_wp_jnz rfl (fun hc => ?_) (fun hc => ?_)
+        refine FC.Head.head_wp_jnz rfl (fun hc => ?_) (fun hc => ?_)
         · dsimp only [Arg.val, Prod.fst] at hc
           c0_hstraight
           exact hQ false ⟨fun h => absurd h Bool.false_ne_true,
@@ -138,9 +142,9 @@ public theorem bv_validate_wp (Γ : Env)
           clear hc
           c0_hstraight
           have hfit : progPtr.toNat + progBytes.length < 2 ^ 64 := by omega
-          c0_call hRead; refine ⟨progBytes, R, hfit, by c0_bv_omega [hlen32], hm, ?_⟩
+          val_call hRead; refine ⟨progBytes, R, hfit, by c0_bv_omega [hlen32], hm, ?_⟩
           c0_hstraight
-          c0_call hRead; refine ⟨progBytes, R, hfit, by c0_bv_omega [hlen32], hm, ?_⟩
+          val_call hRead; refine ⟨progBytes, R, hfit, by c0_bv_omega [hlen32], hm, ?_⟩
           c0_hstraight
           c0_hsplit
           · c0_hstraight
@@ -168,13 +172,13 @@ public theorem bv_validate_wp (Γ : Env)
                 exact hc'
               clear hc
               c0_hstraight
-              c0_call hRead; refine ⟨progBytes, R, hfit, by c0_bv_omega [hlen32], hm, ?_⟩
+              val_call hRead; refine ⟨progBytes, R, hfit, by c0_bv_omega [hlen32], hm, ?_⟩
               c0_hstraight
-              c0_call hRead; refine ⟨progBytes, R, hfit, by c0_bv_omega [hlen32], hm, ?_⟩
+              val_call hRead; refine ⟨progBytes, R, hfit, by c0_bv_omega [hlen32], hm, ?_⟩
               c0_hstraight
-              c0_call hRead; refine ⟨progBytes, R, hfit, by c0_bv_omega [hlen32], hm, ?_⟩
+              val_call hRead; refine ⟨progBytes, R, hfit, by c0_bv_omega [hlen32], hm, ?_⟩
               c0_hstraight
-              c0_call hRead; refine ⟨progBytes, R, hfit, by c0_bv_omega [hlen32], hm, ?_⟩
+              val_call hRead; refine ⟨progBytes, R, hfit, by c0_bv_omega [hlen32], hm, ?_⟩
               c0_hstraight
               c0_hsplit
               · c0_hstraight
@@ -226,7 +230,7 @@ public theorem bv_validate_wp (Γ : Env)
                         5 * u32At progBytes 3) = progBytes.length := by
                       c0_bv_omega [hplen, htot_lt, hc]
                     clear hc
-                    c0_call hCount
+                    val_call hCount
                     refine ⟨progBytes, R, hfit, by simp [BitVec.toNat_ofNat]; omega, hm, ?_⟩
                     c0_hsteps_nogrp
                     · exact hQ false ⟨fun h => absurd h Bool.false_ne_true,
@@ -260,7 +264,7 @@ public theorem bv_validate_wp (Γ : Env)
                       · intro J i ml ⟨hml, hi_le, hi_ok⟩ ih
                         subst hml
                         c0_hstraight
-                        refine head_wp_jnz rfl (fun hc => ?_) (fun hc => ?_)
+                        refine FC.Head.head_wp_jnz rfl (fun hc => ?_) (fun hc => ?_)
                         · dsimp only [Arg.val, Prod.fst] at hc
                           have hi_lt : i < u32At progBytes 3 := by
                             have hi_32 : (BitVec.ofNat 32 i).toNat = i := by
@@ -272,16 +276,20 @@ public theorem bv_validate_wp (Γ : Env)
                             exact hult
                           clear hc
                           c0_hstraight
-                          c0_call hNode
+                          val_call hNode
                           refine ⟨progBytes, R, hfit, ?_, ?_, hm, ?_⟩
                           · rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnv_lt,
                               Nat.mod_eq_of_lt hnc_lt]
                             exact hnw
-                          · rw [hnw]; unfold nodesOff
+                          · have hnw' : (8 + (BitVec.ofNat 32 (u32At progBytes 2)).setWidth 64 <<<
+                                @OfNat.ofNat Nat 1 (instOfNatNat 1) +
+                                (BitVec.ofNat 32 (u32At progBytes 4)).setWidth 64).toNat =
+                                nodesOff (u32At progBytes 2) (u32At progBytes 4) := hnw
+                            rw [hnw']; unfold nodesOff
                             rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : i < 2 ^ 32)]
                             omega
                           · c0_hstraight
-                            refine head_wp_jnz rfl (fun hc => ?_) (fun hc => ?_)
+                            refine FC.Head.head_wp_jnz rfl (fun hc => ?_) (fun hc => ?_)
                             · dsimp only [Arg.val, Prod.fst] at hc
                               c0_hstraight
                               rw [show (BitVec.ofNat 32 i + 1 : BitVec 32) =
@@ -316,11 +324,17 @@ public theorem bv_validate_wp (Γ : Env)
                           clear hc
                           subst hi_eq
                           c0_hstraight
-                          c0_call hRead
+                          val_call hRead
+                          have hro_eq' : (8 + (BitVec.ofNat 32 (u32At progBytes 2)).setWidth 64 <<<
+                              @OfNat.ofNat Nat 1 (instOfNatNat 1) +
+                              (BitVec.ofNat 32 (u32At progBytes 4)).setWidth 64 +
+                              (BitVec.ofNat 32 (u32At progBytes 5)).setWidth 64 * 5).toNat =
+                              nodesOff (u32At progBytes 2) (u32At progBytes 4) +
+                              5 * u32At progBytes 5 := hro_eq
                           refine ⟨progBytes, R, hfit, ?_, hm, ?_⟩
-                          · rw [hro_eq]; unfold nodesOff; omega
+                          · rw [hro_eq']; unfold nodesOff; omega
                           c0_hstraight
-                          rw [hro_eq]
+                          rw [hro_eq']
                           refine hQ _ ⟨fun h => ?_, fun ⟨_, _, hv⟩ => ?_⟩
                           · refine ⟨hpptr, hfit, ⟨hlen32, hmod4, hmagic, hver, hnn_pos, hrt_lt,
                               htot, hatoms, hi_ok, ?_⟩⟩

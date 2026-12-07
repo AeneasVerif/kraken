@@ -890,8 +890,8 @@ theorem bv_solve_bytes_reloc_of_overlay {M : Module}
       hp_fit₁ hw_fit₁ (by omega) (bytes_disjoint_intervals hp_f1 hw_f1 hm₁)
     have hV₂ := bvPlacement_valid (.optPtr 2 true) hp_ne₂ hw_ne₂ halign₂ h128
       hp_fit₂ hw_fit₂ (by omega) (bytes_disjoint_intervals hp_f2 hw_f2 hm₂)
-    have hsz : ∀ r < bvPreMarkCfg.numRegions, ρ₁.size r = ρ₂.size r := fun r _ => by
-      match r with | 0 | 1 | 2 | _ + 3 => rfl
+    have hsz : ∀ r < bvPreMarkCfg.numRegions, ρ₁.size r = ρ₂.size r :=
+      mkBvPlacement_size_eq (.optPtr 2 true)
     have hvp_pre : ValidPair bvPreMarkCfg ρ₁ ρ₂ := ⟨hV₁, hV₂, hsz⟩
     have hfit_pre := bvPlacement_midFit (.optPtr 2 true) (progPtr := progPtr₁) (workPtr := workPtr₁)
       h128 htot56

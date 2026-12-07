@@ -1220,7 +1220,7 @@ private theorem cw_unwatch_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
         fl' ⋆ array (t := i32) h.arena vs1.arena) := by
       cases h; simp only [ArrSet.cons, ArrSet.nil, sep_emp, arrAtom]; rfl
     rw [hfa_eq']; exact hm_f
-  refine C0HeadStep.head_wp_call (vs := (hp, lit, cref, ())) rfl (hu _ _ _ _ ?_)
+  refine FC.Head.head_wp_call (vs := (hp, lit, cref, ())) rfl (hu _ _ _ _ ?_)
   refine ⟨h.set_wusable wu_cur, vs1', R, by decide, by decide,
     cw_watchHdrBounds_of_factor st1.bounds, arrLensOk_set_same_len st1.lens hfl_len,
     st1.wit.watches.layout, hm_u, ?_⟩

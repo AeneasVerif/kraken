@@ -286,6 +286,23 @@ public theorem bn_mul_sound :
     ∀ xs m Q X, bnMulSpec xs m Q X → Func.wp rtR1Env bn_mul_body xs m Q X :=
   bn_mul_wp rtR1Env (has_bn_zero rtR1Env_sat) (has_bn_trim rtR1Env_sat)
 
+public theorem bn_mul_sqr_sound :
+    ∀ (a na out : BitVec 64) (m : Mem 64) (Q : Post [i64]) (X : XPost)
+      (aXs outXs : List (BitVec 64)) (R : Mem 64 → Prop),
+      let sq := limbsVal (aXs.take na.toNat) * limbsVal (aXs.take na.toNat)
+      let tn := limbLenNat sq
+      na.toNat ≤ aXs.length →
+      na.toNat + na.toNat ≤ outXs.length → na.toNat + na.toNat < 2 ^ 64 →
+      (array64 a aXs ⋆ array64 out outXs ⋆ R) m →
+      (∀ outXs' m', outXs'.length = outXs.length → tn ≤ outXs.length →
+        limbsVal (outXs'.take tn) = sq →
+        (array64 a aXs ⋆ array64 out outXs' ⋆ R) m' →
+        Q (BitVec.ofNat 64 tn, ()) m') →
+      Func.wp rtR1Env bn_mul_body (a, na, a, na, out, ()) m Q X :=
+  fun a na out m Q X aXs outXs R hna hnout hsum hm hQ =>
+    bn_mul_sqr_wp rtR1Env (has_bn_trim rtR1Env_sat) (a, na, a, na, out, ()) m Q X
+      ⟨rfl, rfl, aXs, outXs, R, hna, hnout, hsum, hm, hQ⟩
+
 public theorem bn_bitwise_sound :
     ∀ xs m Q X, bnBitwiseSpec xs m Q X → Func.wp rtR1Env bn_bitwise_body xs m Q X :=
   bn_bitwise_wp rtR1Env (has_bn_trim rtR1Env_sat)

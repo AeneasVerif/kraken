@@ -1,0 +1,6 @@
+(set-logic ALL)
+(declare-const x Int)
+(declare-const y Int)
+(assert (not (=> (= (+ (* 6 x) (* 9 y)) 12) (=> (>= (- (* 4 x) (* 2 y)) 1) (=> (<= (+ (* 5 x) (* 10 y)) 7) (=> (>= x 0) (=> (<= x 4) (=> (>= (- (* 8 x) (* 5 y)) (- 3)) false))))))))
+(check-sat)
+(get-proof)

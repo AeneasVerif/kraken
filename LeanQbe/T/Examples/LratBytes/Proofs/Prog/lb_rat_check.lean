@@ -9,16 +9,12 @@ public import LeanQbe.T.Examples.LratBytes.Spec.Prog.lb_rat_check
 public import LeanQbe.T.Examples.LratBytes.Spec.Prog.lb_rat_exhaustive
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WorkState
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.Leb128
-import LeanQbe.T.Examples.LratBytes.Proofs.Lib.C0Rules
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.RatSound
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.PropState
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WsAccessors
-import Kraken.SeparationTactics
 import Kraken.Separation
-import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.ProofKit
-meta import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.FrameCalc
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # WP Soundness Proof for `lb_rat_check` (`LratBytes.Proofs.Prog.lb_rat_check`)
@@ -34,7 +30,7 @@ open Std.Tactic.BVDecide.LRAT.Internal
 open Kraken.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
-open LeanQbe.T.ProofKit
+open LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.LratBytes
 
@@ -358,7 +354,7 @@ public theorem lb_rat_check_wp (Γ : Env)
           · have hexh := hex_nz_iff.mp hnz
             simp only [hexh, ↓reduceIte] at hpure
             refine backtrack_spec (by omega) (hback _ hm_ex) (fun m_bt hm_bt => ?_)
-            have hstore := c0_store_ws_72
+            have hstore := store_ws_cur
               (cur' := prf_ptr + BitVec.ofNat 64 (prfBytes.length - bs'.length))
               (backtrack_wsRupRest_to_ws hsum htbl hpu hm_bt)
             wp_unfold
@@ -436,7 +432,7 @@ public theorem lb_rat_check_wp (Γ : Env)
                 (fun Jrext ⟨i, te_r, assign_r, extTrail_r, tf_r⟩ m_r
                     ⟨hi_r, hclean_r, hm_r, hext_pure⟩ ihr => by
                   dsimp only [Blocks.get_here] at *; wp_unfold
-                  refine zeroTerm_jnz_step hi_r h32 hne0 (by ecancel)
+                  refine zeroTerm_jnz_step hi_r h32 hne0 (by framecalc using hm_r)
                     (fun hlt => ?_) (fun heq => ?_)
                   · have hlit := hval_d dlits[i] (List.getElem_mem hlt)
                     rw [sext32 _ hlit.1, List.drop_eq_getElem_cons hlt] at *

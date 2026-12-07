@@ -361,13 +361,4 @@ elab_rules : tactic
 
 end FC.HeadCore
 
-namespace LeanQbe.T.C0HeadStep
-abbrev HeadStepConfig := FC.HeadCore.HeadStepConfig
-abbrev HeadStepRes := FC.HeadCore.HeadStepRes
-abbrev headStepOnceRes (cfg : HeadStepConfig := {}) := FC.HeadCore.headStepOnceRes cfg
-abbrev headStepOnce (cfg : HeadStepConfig := {}) := FC.HeadCore.headStepOnce cfg
-abbrev headSteps (cfg : HeadStepConfig := {}) (fuel : Nat := 10000) :=
-  FC.HeadCore.headSteps cfg fuel
-end LeanQbe.T.C0HeadStep
-
 end

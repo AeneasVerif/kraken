@@ -315,10 +315,4 @@ partial def sepClauses (e : Lean.Expr) : List Lean.Expr :=
 
 end FC.Head
 
-namespace LeanQbe.T.C0HeadStep
-abbrev reduceSmall := FC.Head.reduceSmall
-abbrev peelBlocksGet := FC.Head.peelBlocksGet
-abbrev reduceHeadExpr := FC.Head.reduceHeadExpr
-end LeanQbe.T.C0HeadStep
-
 end

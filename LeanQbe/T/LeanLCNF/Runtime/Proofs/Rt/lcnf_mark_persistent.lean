@@ -8,11 +8,12 @@ public import LeanQbe.T.LeanLCNF.LcnfC0Rt
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt.lcnf_mark_persistent
 import LeanQbe.T.LeanLCNF.Runtime.Spec.RtState
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt.L1Helpers
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtAccessors
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.FrameCalc
@@ -36,7 +37,7 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0HeadStep
+open FC.Head
 open LeanQbe.T.ProofKit
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Spec
@@ -179,7 +180,7 @@ public theorem lcnf_mark_persistent_wp (Γ : Env) :
   dsimp only [lcnfMarkPersistentSpec] at hspec
   by_cases hOdd : o &&& 1#64 ≠ 0#64
   · obtain ⟨_, _, _, hQ⟩ := show ∃ st R, (rtC0Inv rt st ⋆ R) m ∧ Q () m by simpa [hOdd] using hspec
-    c0_hsteps_nogrp; exact hQ
+    lc_hsteps_nogrp; exact hQ
   · have hEven : o &&& 1#64 = 0#64 := Classical.not_not.mp hOdd
     obtain ⟨st, objs, R, hCap, hm, ⟨obj0, ho0, had0⟩, hWfO, hClosedO, hCont⟩ := show
         ∃ st objs R, objs.length ≤ st.workCap ∧ (rtC0Inv rt st ⋆ lcnfHeap objs ⋆ R) m ∧
@@ -189,9 +190,9 @@ public theorem lcnf_mark_persistent_wp (Γ : Env) :
       simpa [hOdd] using hspec
     have hNodupO := lcnfHeap_nodup_addrs (hm_heap_left hm)
     obtain ⟨idx0, hidx0, rfl⟩ := List.mem_iff_getElem.mp ho0
-    subst had0; c0_hsteps_nogrp
+    subst had0; lc_hsteps_nogrp
     · refine wp_load_of (v := objs[idx0].header) (lcnfHeap_load_header hidx0 (hm_heap_left hm)) ?_
-      c0_hsteps_nogrp
+      lc_hsteps_nogrp
       · have hRc0 : objs[idx0].rc = 0#32 := by
           erw [hdr_rc (hWfO _ (List.getElem_mem hidx0))] at hc
           exact bv64_ofNat_eq_zero_iff.mp hc
@@ -203,15 +204,14 @@ public theorem lcnf_mark_persistent_wp (Γ : Env) :
           (lcnfHeap_store_rc hidx0 0#32 (hm_heap_left hm)) (fun m1 hm1 => ?_)
         let objs1 := objs.set idx0 (objs[idx0].withRc 0#32)
         have hm1' : (rtC0Inv rt st ⋆ lcnfHeap objs1 ⋆ R) m1 := hm_heap_unleft hm1
-        c0_hsteps_nogrp
+        lc_hsteps_nogrp
         · exfalso; exact workCap_ne_zero_of_lt hidx0 hCap (by
             have := congrArg BitVec.toNat hc
             simpa [RtC0State.withPersistInc, RtC0State.withPersist] using this)
         · let st1 := RtC0State.withPersistInc st
           have hWork0 : 0 < st1.workBuf.length := by
             rw [st1.workLen]; change 0 < st.workCap; omega
-          have hmWork1 : (rtC0Inv rt st1 ⋆ (lcnfHeap objs1 ⋆ R)) m := by
-            rw [sep_emp] at hm; exact hm
+          have hmWork1 : (rtC0Inv rt st1 ⋆ (lcnfHeap objs1 ⋆ R)) m := hm
           refine head_wp_store rfl (by simp [st1, RtC0State.withPersistInc, RtC0State.withPersist])
             (rtC0Inv_store_work hWork0 objs[idx0].addr hmWork1) (fun m2 hm2 => ?_)
           let wb2 := st1.workBuf.set 0 objs[idx0].addr
@@ -220,7 +220,7 @@ public theorem lcnf_mark_persistent_wp (Γ : Env) :
           refine wp_while_state1 (fun ms : MarkState => BitVec.ofNat 64 ms.wl.length)
             (markMeasure objs) (MarkInv rt objs[idx0].addr objs st R)
             (fun J hJ => ?_) (fun J ms mL hInv hIH => ?_)
-          · c0_hsteps!; refine hJ ⟨st2, objs1, [objs[idx0].addr]⟩ m2 ?_
+          · lc_hsteps!; refine hJ ⟨st2, objs1, [objs[idx0].addr]⟩ m2 ?_
             have hPre1 : st1.PreservesMeta st := by
               simp [st1, RtC0State.withPersistInc, RtC0State.withPersist, RtC0State.PreservesMeta]
             have hPre2 : st2.PreservesMeta st := preservesMeta_trans hPre1
@@ -252,7 +252,7 @@ public theorem lcnf_mark_persistent_wp (Γ : Env) :
               hPer, hWlMem, hClosedOthers⟩
             have hWlLt64 : ms.wl.length < 2 ^ 64 :=
               Nat.lt_of_le_of_lt hWlCap ms.st.hdr.s_work_cap.isLt
-            c0_hstep; by_cases hWlPos : 0 < ms.wl.length
+            lc_hstep; by_cases hWlPos : 0 < ms.wl.length
             · refine wp_jnz_true (by erw [bv64_ugt_zero_iff ms.wl.length hWlLt64]; exact hWlPos) ?_
               have hWlNe : ms.wl ≠ [] := List.ne_nil_of_length_pos hWlPos
               let sp' := ms.wl.length - 1
@@ -273,7 +273,7 @@ public theorem lcnf_mark_persistent_wp (Γ : Env) :
                 rw [ms.st.workLen]; change sp' < ms.st.workCap; omega
               have hWorkAtSp := workBuf_pop_eq ms.st.workBuf ms.wl hWlTake
                 (by rw [ms.st.workLen]; exact hWlCap) (by omega : sp' < ms.wl.length)
-              c0_hsteps_nogrp; erw [bv64_sub1_mul8 hWlPos hWlLt64]
+              lc_hsteps_nogrp; erw [bv64_sub1_mul8 hWlPos hWlLt64]
               rw [show (RtC0State.withPersist st (st.hdr.s_st_persistent + 1)).hdr.s_work =
                 ms.st.hdr.s_work by simp [RtC0State.withPersist, hPreL.2.2.2.2.1]]
               have hloadWork : loadVal mL i64 (ms.st.hdr.s_work + BitVec.ofNat 64 (8 * sp')) =
@@ -283,7 +283,7 @@ public theorem lcnf_mark_persistent_wp (Γ : Env) :
               refine wp_load_of (v := xAddr) hloadWork ?_
               refine wp_load_of (v := ms.curObjs[idxX].header)
                 (hxAddrC ▸ lcnfHeap_load_header hxC (hm_heap_left hmL)) ?_
-              c0_hsteps_nogrp
+              lc_hsteps_nogrp
               have hOfSub1 : BitVec.ofNat 64 ms.wl.length - 1#64 = BitVec.ofNat 64 sp' :=
                 bv64_ofNat_sub1 hWlPos hWlLt64
               let u0 := unmarkedCount ms.curObjs; let w0 := ms.wl.length
@@ -297,7 +297,7 @@ public theorem lcnf_mark_persistent_wp (Γ : Env) :
                   (fun mis : MarkInnerState => objs[idxX].childFields.length - mis.i)
                   (MarkInnerInv rt objs[idx0].addr objs st R idxX u0 w0)
                   (fun L hL => ?_) (fun L mis mI hInvI hIL => ?_)
-                · c0_hsteps!; erw [hOfSub1]
+                · lc_hsteps!; erw [hOfSub1]
                   have hWl'Len : wl'.length = sp' := by dsimp [wl']; rw [List.length_take]; omega
                   rw [← hWl'Len]; refine hL ⟨ms.st, ms.curObjs, wl', 0⟩ m' ?_
                   refine ⟨hlenC, hPreL, hRemL, hmL, hClosedC, by dsimp only; rw [hWl'Len]; omega,
@@ -330,13 +330,13 @@ public theorem lcnf_mark_persistent_wp (Γ : Env) :
                     (SameNonRc.childFields_eq hxSame).trans hxICf.symm
                   have hWlILt64 : mis.wl.length < 2 ^ 64 :=
                     Nat.lt_of_le_of_lt hWlICap mis.st.hdr.s_work_cap.isLt
-                  rw [hMsCf]; c0_hstep
+                  rw [hMsCf]; lc_hstep
                   have hUltIff := bv64_ult_iff mis.i mis.curObjs[idxX].childFields.length
                     hiLt64 hcfLenLt64
                   by_cases hiLt : mis.i < mis.curObjs[idxX].childFields.length
                   · refine wp_jnz_true (hUltIff.mpr hiLt) ?_
                     let c := mis.curObjs[idxX].childFields[mis.i]
-                    c0_hsteps_nogrp; erw [bv64_8_mul mis.i]
+                    lc_hsteps_nogrp; erw [bv64_8_mul mis.i]
                     have hloadC : loadVal mI i64 (mis.curObjs[idxX].addr +
                         objFieldsOff mis.curObjs[idxX] + BitVec.ofNat 64 (8 * mis.i)) = some c :=
                       lcnfHeap_load_child hxIC (hPerI idxX hxIO hxIC).2.1 (hm_heap_left hmI) hiLt
@@ -352,10 +352,10 @@ public theorem lcnf_mark_persistent_wp (Γ : Env) :
                       (fun misNext mNext => misNext.i = mis.i + 1 ∧
                         MarkInnerInv rt objs[idx0].addr objs st R idxX u0 w0 misNext mNext)
                       (fun Jjoin misNext mNext hJn => ?_) (fun Jjoin hJoin => ?_)
-                    · rcases hJn with ⟨hiNext, hInvNext⟩; c0_hsteps!
+                    · rcases hJn with ⟨hiNext, hInvNext⟩; lc_hsteps!
                       erw [bv64_ofNat_add1 mis.i]; rw [← hiNext]
                       exact hIL misNext mNext (by rw [hiNext, ← hxICf]; omega) hInvNext
-                    · c0_hsteps_nogrp
+                    · lc_hsteps_nogrp
                       · have hcEven : c &&& 1#64 = 0#64 := hc
                         obtain ⟨qC, hqCMem, hqCAddr⟩ := hClosedI _ (List.getElem_mem hxIC) _
                           (List.getElem_mem hiLt) hcEven
@@ -369,8 +369,8 @@ public theorem lcnf_mark_persistent_wp (Γ : Env) :
                           (fun misNext mNext => misNext.i = mis.i + 1 ∧
                             MarkInnerInv rt objs[idx0].addr objs st R idxX u0 w0 misNext mNext)
                           (fun Jjoin2 misNext mNext hJ2 => ?_) (fun Jjoin2 hJoin2 => ?_)
-                        · c0_hsteps!; exact hJoin misNext mNext hJ2
-                        · c0_hsteps_nogrp
+                        · lc_hsteps!; exact hJoin misNext mNext hJ2
+                        · lc_hsteps_nogrp
                           · have hCRc0 : mis.curObjs[idxC].rc ≠ 0#32 := fun hz =>
                               hc (by erw [hdr_rc hwfC, hz]; rfl)
                             have hCOrigNz : objs[idxC].rc ≠ 0#32 := by
@@ -404,14 +404,13 @@ public theorem lcnf_mark_persistent_wp (Γ : Env) :
                             let curObjs' := mis.curObjs.set idxC (mis.curObjs[idxC].withRc 0#32)
                             have hmI1' : (rtC0Inv rt mis.st ⋆ lcnfHeap curObjs' ⋆ R) mI1 :=
                               hm_heap_unleft hmI1
-                            c0_hsteps_nogrp
+                            lc_hsteps_nogrp
                             · exfalso; exact work_overflow_absurd hWorkLtCap hWlILt64 rfl
                                 hPreI.2.2.2.2.2.1 (by simpa [RtC0State.withPersist] using hc)
                             · let stI1 := RtC0State.withPersistInc mis.st
                               have hIdxWork : mis.wl.length < stI1.workBuf.length := by
                                 rw [stI1.workLen]; exact hWorkLtCap
-                              have hmWork1 : (rtC0Inv rt stI1 ⋆ (lcnfHeap curObjs' ⋆ R)) m := by
-                                rw [sep_emp] at hm; exact hm
+                              have hmWork1 : (rtC0Inv rt stI1 ⋆ (lcnfHeap curObjs' ⋆ R)) m := hm
                               rw [hPreL.2.2.2.2.1.symm.trans hPreI.2.2.2.2.1]
                               refine head_wp_store rfl (by erw [bv64_mul8_comm mis.wl.length]; rfl)
                                 (rtC0Inv_store_work hIdxWork c hmWork1) (fun mI2 hmI2 => ?_)
@@ -420,7 +419,7 @@ public theorem lcnf_mark_persistent_wp (Γ : Env) :
                                 (by simpa [wbI2] using stI1.workLen)
                               have hmI2' : (rtC0Inv rt stI2 ⋆ lcnfHeap curObjs' ⋆ R) mI2 := by
                                 simpa [sep_assoc] using hmI2
-                              c0_hsteps!; erw [bv64_ofNat_add1 mis.wl.length]
+                              lc_hsteps!; erw [bv64_ofNat_add1 mis.wl.length]
                               rw [← show (mis.wl ++ [c]).length = mis.wl.length + 1 by simp]
                               refine hJoin2 ⟨stI2, curObjs', mis.wl ++ [c], mis.i + 1⟩ mI2 ⟨rfl, ?_⟩
                               have h1 : stI1.PreservesMeta mis.st := by
@@ -533,7 +532,7 @@ public theorem lcnf_mark_persistent_wp (Γ : Env) :
                           (BitVec.ofNat 64 mis.curObjs[idxX].childFields.length)
                       · rfl
                       · exact absurd (hUltIff.mp h) hiLt) ?_
-                    c0_hsteps!
+                    lc_hsteps!
                     have hInvNext : MarkInv rt objs[idx0].addr objs st R
                         ⟨mis.st, mis.curObjs, mis.wl⟩ mI :=
                       ⟨hlenI, hPreI, hRemI, hmI, hClosedI, hWlICap, hWlINodup, hWlITake,
@@ -554,7 +553,7 @@ public theorem lcnf_mark_persistent_wp (Γ : Env) :
                     · rw [huEq]; omega
               · rw [← hxAddrC]; exact tag_dispatch_wp hxC hxWf (hm_heap_left hmL) _ (hK () mL rfl)
             · have hWl0 : ms.wl = [] := List.eq_nil_of_length_eq_zero (by omega)
-              refine wp_jnz_false (by rw [hWl0, List.length_nil]; decide) ?_; c0_hsteps!
+              refine wp_jnz_false (by rw [hWl0, List.length_nil]; decide) ?_; lc_hsteps!
               exact hCont ms.st ms.curObjs mL hPreL hRemL
                 (mark_rel_of_inv hWfO hClosedO hNodupO ⟨hlenC, hPreL, hRemL, hmL, hClosedC,
                   hWlCap, hWlNodup, hWlTake, hPer, hWlMem, hClosedOthers⟩ hWl0) hmL

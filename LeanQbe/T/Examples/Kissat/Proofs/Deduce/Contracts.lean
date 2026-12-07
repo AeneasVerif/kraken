@@ -38,16 +38,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Tiers
 open LeanQbe.T.Examples.Kissat.Spec.Deduce
 
-/-! ## 1. Nodup Witnesses -/
-
-public theorem anaLitArrs_nodup : anaLitArrs.Nodup := by decide
-public theorem resetAnaArrs_nodup : resetAnaArrs.Nodup := by decide
-public theorem otfsSubsumeArrs_nodup : otfsSubsumeArrs.Nodup := by decide
-public theorem otfsBinArrs_nodup : otfsBinArrs.Nodup := by decide
-public theorem otfsLargeArrs_nodup : otfsLargeArrs.Nodup := by decide
-public theorem analyzeRsnArrs_nodup : analyzeRsnArrs.Nodup := by decide
-public theorem deduceArrs_nodup : deduceArrs.Nodup := by decide
-
 /-! ## 2. Mark, Analysis & Subsume Contracts -/
 
 /-- Canonical `ArrContract` for `kissat_reset_analyzed(h)` (`2` arrays). -/
@@ -72,11 +62,7 @@ public theorem resetAnalyzedC_le : resetAnalyzedC.toSpec.Le resetAnalyzedSpec :=
   intro mrk' m' h' vs' hlen hzero hcov hmzero hm'
   exact hPost () h' vs' m' ⟨rfl, rfl, rfl, hlen, hzero, hcov, hmzero⟩ hm'
 
-public theorem resetAnalyzedC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : resetAnaArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (resetAnalyzedC.onFootprint big F W).Le resetAnalyzedSpec := by
-  arr_widen resetAnalyzedC using resetAnalyzedC_le
+arr_contract_bundle! resetAnalyzedC for resetAnalyzedSpec
 
 /-- Canonical `ArrContract` for `kissat_analyze_literal(h, lit, skip_var)` (`4` arrays). -/
 @[expose] public def analyzeLiteralC : ArrContract [i64, i32, i32] [.bool] Unit where
@@ -143,11 +129,7 @@ public theorem analyzeLiteralC_le : analyzeLiteralC.toSpec.Le analyzeLiteralSpec
     ⟨rfl, ⟨mcl', tc', tl', ant', res', rfl⟩, rfl, hok', hcov',
       htl1, htl2, htl3, htc', hant, hres, htc_eq, hmrk_p, htmp_p, hnew, hj, hok_imp⟩ hm'
 
-public theorem analyzeLiteralC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : anaLitArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (analyzeLiteralC.onFootprint big F W).Le analyzeLiteralSpec := by
-  arr_widen analyzeLiteralC using analyzeLiteralC_le
+arr_contract_bundle! analyzeLiteralC for analyzeLiteralSpec
 
 /-- Canonical `ArrContract` for `kissat_on_the_fly_subsume` (`1` array). -/
 @[expose] public def otfsSubsumeC :
@@ -182,11 +164,7 @@ public theorem otfsSubsumeC_le : otfsSubsumeC.toSpec.Le otfsSubsumeSpec := by
   intro arena' ag' ni' nr' m' h' vs' hok' hinv' hrefs hlits hm'
   exact hPost () h' vs' m' ⟨rfl, ⟨ag', nr', ni', rfl⟩, hok', hinv', hrefs, hlits⟩ hm'
 
-public theorem otfsSubsumeC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : otfsSubsumeArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (otfsSubsumeC.onFootprint big F W).Le otfsSubsumeSpec := by
-  arr_widen otfsSubsumeC using otfsSubsumeC_le
+arr_contract_bundle! otfsSubsumeC for otfsSubsumeSpec
 
 /-! ## 3. OTFS Strengthen Contracts (`binary`, `large`) -/
 
@@ -234,11 +212,7 @@ public theorem binaryOtfsC_le : binaryOtfsC.toSpec.Le binaryOtfsSpec := by
   exact hPost (ok, ()) h' vs' m'
     ⟨hpres.cfg, hpres, hok', rfl, hinv', hrefs, hgu, hsw, hngarb, hok_imp⟩ hm'
 
-public theorem binaryOtfsC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : otfsBinArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (binaryOtfsC.onFootprint big F W).Le binaryOtfsSpec := by
-  arr_widen binaryOtfsC using binaryOtfsC_le
+arr_contract_bundle! binaryOtfsC for binaryOtfsSpec
 
 /-- Canonical `ArrContract` for `kissat_large_on_the_fly_strengthen` (`7` arrays). -/
 @[expose] public def largeOtfsC :
@@ -289,11 +263,7 @@ public theorem largeOtfsC_le : largeOtfsC.toSpec.Le largeOtfsSpec := by
   exact hPost (ok, ()) h' vs' m'
     ⟨hpres.cfg, hpres, hok', rfl, hinv', hrefs, hgu, hsw', hngarb, hok_imp⟩ hm'
 
-public theorem largeOtfsC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop} {W : FullHdr → ArrVals → Prop}
-    (hsub : otfsLargeArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (largeOtfsC.onFootprint big F W).Le largeOtfsSpec := by
-  arr_widen largeOtfsC using largeOtfsC_le
+arr_contract_bundle! largeOtfsC for largeOtfsSpec
 
 /-! ## 4. `M6ArrContract` Operations (`analyze_reason`, `deduce_first_uip_clause`) -/
 
@@ -372,12 +342,7 @@ public theorem analyzeReasonC_le : analyzeReasonC.toSpec.Le analyzeReasonSpec :=
       htl1, htl2, htc', hrefs, hcls, hmrk, htmp, hnew, hj, hnodup, htc_eq, hres_eq,
       hok_imp⟩ hm'
 
-public theorem analyzeReasonC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop}
-    {W : FullHdr → List (BitVec 64) → ArrVals → Prop}
-    (hsub : analyzeRsnArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (analyzeReasonC.onFootprint big F W).Le analyzeReasonSpec := by
-  m6_arr_widen analyzeReasonC using analyzeReasonC_le
+m6_arr_contract_bundle! analyzeReasonC for analyzeReasonSpec
 
 /-- Canonical `M6ArrContract` for `kissat_deduce_first_uip_clause(h)` (`14` arrays + `M6`). -/
 @[expose] public def deduceFirstUipC :
@@ -392,6 +357,7 @@ public theorem analyzeReasonC_widen {big : List ArrayFieldTag}
     h.CfgEq h' ∧
     DeduceHdrFrame h h' ∧ M6Geom hp ext' ∧ M6ExtW2aRel ext ext' ∧
     DeduceLengthsOk h' vs' ∧
+    (∀ a, a ∉ deduceArrs → vs' a = vs a) ∧
     arenaClauseRefs h' vs'.arena = arenaClauseRefs h vs.arena ∧
     vs'.glue_used[23]? = vs.glue_used[23]? ∧
     (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 20#64) ∧
@@ -418,15 +384,10 @@ public theorem deduceFirstUipC_le : deduceFirstUipC.toSpec.Le deduceFirstUipSpec
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨⟨F0, F_cur, cut⟩, h, ext, vs, R, ⟨hinv, hsw, hcl, hcon⟩, hm, _, hPost⟩
   dsimp [deduceFirstUipC] at hm hPost
   refine ⟨F0, F_cur, cut, h, ext, vs, R, hinv, hsw, hcl, hcon, hm, ?_⟩
-  intro r h' ext' vs' m' hfr hm6 hrel hlen _ hrefs hgu hret h20 h0 h1 h2 hm'
+  intro r h' ext' vs' m' hfr hm6 hrel hlen hun hrefs hgu hret h20 h0 h1 h2 hm'
   exact hPost (r, ()) h' ext' vs' m'
-    ⟨hfr.cfg, hfr, hm6, hrel, hlen, hrefs, hgu, hret, h20, h0, h1, h2⟩ hm'
+    ⟨hfr.cfg, hfr, hm6, hrel, hlen, hun, hrefs, hgu, hret, h20, h0, h1, h2⟩ hm'
 
-public theorem deduceFirstUipC_widen {big : List ArrayFieldTag}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop}
-    {W : FullHdr → List (BitVec 64) → ArrVals → Prop}
-    (hsub : deduceArrs ⊆ big) (hnd : big.Nodup) (hF : FrameCfgStable F) :
-    (deduceFirstUipC.onFootprint big F W).Le deduceFirstUipSpec := by
-  m6_arr_widen deduceFirstUipC using deduceFirstUipC_le
+m6_arr_contract_bundle! deduceFirstUipC for deduceFirstUipSpec
 
 end LeanQbe.T.Examples.Kissat.Proofs.Deduce

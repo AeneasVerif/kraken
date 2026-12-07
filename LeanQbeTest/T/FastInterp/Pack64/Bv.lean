@@ -21,7 +21,7 @@ meta import LeanQbe.T.Examples.FastInterp.BvFi
 meta import LeanQbe.T.Examples.FastInterp.Kit
 meta import LeanQbe.T.Examples.FastInterp.KitLemmas
 meta import LeanQbe.T.Examples.Bitblast.Ref.BVProg
-meta import LeanQbe.T.Examples.Bitblast.Proofs.FullNvKb
+meta import LeanQbe.T.Examples.Bitblast.Proofs.FullNvKbMod
 meta import LeanQbe.T.Examples.Bitblast.FidelityPlanBridge
 meta import LeanQbe.T.Examples.Kissat.Proofs.Full
 

@@ -7,7 +7,6 @@ module
 public import LeanQbe.T.Main
 public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Examples.Kissat.Src.Full
-public import LeanQbe.T.Examples.Kissat.Build.Inl.Full
 public import LeanQbe.T.Examples.Bitblast.Src.Split
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.FEmitData
 public import LeanQbe.T.Examples.Bitblast.Build.Oracle.Amd64.Core
