@@ -15,7 +15,8 @@ typedef struct {
   size_t len;
 } guarded_buf_t;
 
-static inline guarded_buf_t alloc_guarded(const uint8_t *init, size_t len, int writable) {
+static inline guarded_buf_t alloc_guarded_thp(
+    const uint8_t *init, size_t len, int writable, int disable_thp) {
   size_t pg = (size_t)sysconf(_SC_PAGESIZE);
   size_t data_pages = ((len == 0 ? 1 : len) + pg - 1) / pg;
   size_t total = (data_pages + 2) * pg;
@@ -23,11 +24,15 @@ static inline guarded_buf_t alloc_guarded(const uint8_t *init, size_t len, int w
       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
   assert(base != MAP_FAILED);
   uint8_t *mid = base + pg;
+#if defined(__linux__) && defined(MADV_NOHUGEPAGE)
+  if (disable_thp) {
+    (void)madvise(mid, data_pages * pg, MADV_NOHUGEPAGE);
+  }
+#else
+  (void)disable_thp;
+#endif
   int rc = mprotect(mid, data_pages * pg, PROT_READ | PROT_WRITE);
   assert(rc == 0);
-#ifdef MADV_NOHUGEPAGE
-  (void)madvise(mid, data_pages * pg, MADV_NOHUGEPAGE);
-#endif
   uint8_t *ptr = mid + data_pages * pg - len;
   size_t prefix = (size_t)(ptr - mid);
   if (prefix > 0) {
@@ -43,6 +48,10 @@ static inline guarded_buf_t alloc_guarded(const uint8_t *init, size_t len, int w
   }
   guarded_buf_t g = { base, total, ptr, len };
   return g;
+}
+
+static inline guarded_buf_t alloc_guarded(const uint8_t *init, size_t len, int writable) {
+  return alloc_guarded_thp(init, len, writable, 1);
 }
 
 static inline void free_guarded(guarded_buf_t g) {

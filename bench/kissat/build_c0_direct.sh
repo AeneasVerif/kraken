@@ -208,6 +208,7 @@ main_stf = obj_dir / "bench_main.sha256"
 main_cur = hashlib.sha256(
     f"{main_key}\n".encode("utf-8")
     + (root / "bench/kissat/bench_main.c").read_bytes()
+    + (root / "bench/kissat/work_sizing.h").read_bytes()
     + (root / "test/kissat/kissat_verify.h").read_bytes()
     + (root / "test/guarded_buf.h").read_bytes()
 ).hexdigest()

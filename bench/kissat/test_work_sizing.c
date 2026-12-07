@@ -1,3 +1,4 @@
+#define _DEFAULT_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #include <assert.h>
 #include <stdint.h>
@@ -184,12 +185,244 @@ static void test_oom_detection(void) {
   free(buf);
 }
 
+typedef enum {
+  MOCK_OOM_INIT_M6 = 0,
+  MOCK_OOM_RUNTIME_M6 = 1,
+  MOCK_OOM_RUNTIME_PLAIN = 2
+} mock_oom_mode_t;
+
+typedef struct {
+  size_t threshold_bytes;
+  uint64_t ok_verdict;
+  mock_oom_mode_t oom_mode;
+  size_t attempts[8];
+  int nh_flags[8];
+  size_t n_attempts;
+  size_t active_bytes;
+  size_t peak_bytes;
+} mock_solver_ctx_t;
+
+static uint64_t mock_solve_bytes(
+    const uint8_t *cnf_ptr, uint64_t cnf_len,
+    uint8_t *work_ptr, uint64_t work_len, uint64_t fuel,
+    mock_solver_ctx_t *ctx) {
+  (void)cnf_ptr;
+  (void)cnf_len;
+  assert(work_ptr != NULL);
+  assert(ctx->n_attempts < 8u);
+
+  /* Touch workspace to materialize VMA page flags for /proc/self/smaps inspection. */
+  work_ptr[0] = 0u;
+#if defined(__linux__)
+  ctx->nh_flags[ctx->n_attempts] = vma_has_nh_flag(work_ptr);
+#else
+  ctx->nh_flags[ctx->n_attempts] = -1;
+#endif
+  ctx->attempts[ctx->n_attempts] = (size_t)work_len;
+  ctx->n_attempts++;
+
+  if (fuel == 0ULL) {
+    return 0ULL;
+  }
+  uintptr_t wp = (uintptr_t)work_ptr;
+  size_t pad = (wp & 7u) ? (size_t)(8u - (wp & 7u)) : 0u;
+  assert((size_t)work_len >= pad + (KISSAT_M6_EXT_WORDS + KISSAT_HDR_MIN_WORDS) * 8u);
+  uint8_t *p = work_ptr + pad;
+  uint8_t *m6_hdr = p + KISSAT_M6_EXT_WORDS * 8u;
+
+  if ((size_t)work_len < ctx->threshold_bytes) {
+    if (ctx->oom_mode == MOCK_OOM_INIT_M6) {
+      wr_u64(m6_hdr, 0u, 30000ULL);
+      wr_u64(m6_hdr, 1u, 1ULL);
+    } else if (ctx->oom_mode == MOCK_OOM_RUNTIME_M6) {
+      wr_u64(p, 0u, KISSAT_M6_HDR_MAGIC);
+      wr_u64(m6_hdr, KISSAT_HDR_VALUES_WORD, (uint64_t)(uintptr_t)(m6_hdr + 1152u));
+      wr_u64(m6_hdr, KISSAT_HDR_OOM_WORD, 1ULL);
+    } else {
+      wr_u64(p, KISSAT_HDR_VALUES_WORD, (uint64_t)(uintptr_t)(p + 768u));
+      wr_u64(p, KISSAT_HDR_OOM_WORD, 1ULL);
+    }
+    return 0ULL;
+  }
+
+  if (ctx->oom_mode != MOCK_OOM_RUNTIME_PLAIN) {
+    wr_u64(p, 0u, KISSAT_M6_HDR_MAGIC);
+    wr_u64(m6_hdr, KISSAT_HDR_VALUES_WORD, (uint64_t)(uintptr_t)(m6_hdr + 1152u));
+    wr_u64(m6_hdr, KISSAT_HDR_OOM_WORD, 0ULL);
+  } else {
+    wr_u64(p, KISSAT_HDR_VALUES_WORD, (uint64_t)(uintptr_t)(p + 768u));
+    wr_u64(p, KISSAT_HDR_OOM_WORD, 0ULL);
+  }
+  return ctx->ok_verdict;
+}
+
+static uint64_t run_adaptive_retry_sim(
+    size_t cnf_len, size_t max_work_bytes, uint64_t fuel, mock_solver_ctx_t *ctx) {
+  size_t pg = (size_t)sysconf(_SC_PAGESIZE);
+  size_t work_len = kissat_initial_work_bytes(cnf_len, max_work_bytes);
+  uint64_t r = 0ULL;
+  const uint8_t dummy_cnf = 0u;
+
+  for (;;) {
+    assert(work_len > 0u);
+    assert(work_len <= max_work_bytes);
+    size_t data = ((work_len + pg - 1u) / pg) * pg;
+    size_t total = data + 2u * pg;
+    uint8_t *base = mmap(NULL, total, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    assert(base != MAP_FAILED);
+    assert(kissat_apply_work_thp_policy(base + pg, data, work_len) == 0);
+    assert(mprotect(base + pg, data, PROT_READ | PROT_WRITE) == 0);
+    uint8_t *work_ptr = base + pg + data - work_len;
+
+    ctx->active_bytes += work_len;
+    if (ctx->active_bytes > ctx->peak_bytes) ctx->peak_bytes = ctx->active_bytes;
+    assert(ctx->active_bytes <= max_work_bytes);
+
+    r = mock_solve_bytes(&dummy_cnf, (uint64_t)cnf_len, work_ptr, (uint64_t)work_len, fuel, ctx);
+    int oom_retry = kissat_work_failed_oom(work_ptr, work_len, r);
+    size_t next_len = oom_retry ? kissat_next_work_bytes(work_len, max_work_bytes) : 0u;
+
+    assert(munmap(base, total) == 0);
+    ctx->active_bytes -= work_len;
+
+    if (!oom_retry || next_len == 0u) break;
+    work_len = next_len;
+  }
+  assert(ctx->active_bytes == 0u);
+  return r;
+}
+
+static void test_adaptive_retry_loop(void) {
+  /* 1. Small CNF starts at 4 MiB with MADV_NOHUGEPAGE and 4x-grows to 16 MiB (no nh). */
+  {
+    mock_solver_ctx_t ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.threshold_bytes = 12u * MiB;
+    ctx.ok_verdict = 20ULL;
+    ctx.oom_mode = MOCK_OOM_RUNTIME_M6;
+    uint64_t got = run_adaptive_retry_sim(512u, 64u * MiB, 1000ULL, &ctx);
+    assert(got == 20ULL);
+    assert(ctx.n_attempts == 2u);
+    assert(ctx.attempts[0] == 4u * MiB);
+    assert(ctx.attempts[1] == 16u * MiB);
+    assert(ctx.peak_bytes == 16u * MiB);
+#if defined(__linux__)
+    if (ctx.nh_flags[0] >= 0) assert(ctx.nh_flags[0] == 1);
+    if (ctx.nh_flags[1] >= 0) assert(ctx.nh_flags[1] == 0);
+#endif
+  }
+
+  /* 2. Init-time OOM retries 4 MiB -> 16 MiB -> 64 MiB and matches direct 64 MiB verdict. */
+  {
+    mock_solver_ctx_t ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.threshold_bytes = 40u * MiB;
+    ctx.ok_verdict = 10ULL;
+    ctx.oom_mode = MOCK_OOM_INIT_M6;
+    uint64_t got = run_adaptive_retry_sim(1024u, 64u * MiB, 1000ULL, &ctx);
+    assert(got == 10ULL);
+    assert(ctx.n_attempts == 3u);
+    assert(ctx.attempts[0] == 4u * MiB);
+    assert(ctx.attempts[1] == 16u * MiB);
+    assert(ctx.attempts[2] == 64u * MiB);
+    assert(ctx.peak_bytes == 64u * MiB);
+#if defined(__linux__)
+    if (ctx.nh_flags[0] >= 0) assert(ctx.nh_flags[0] == 1);
+    if (ctx.nh_flags[1] >= 0) assert(ctx.nh_flags[1] == 0);
+    if (ctx.nh_flags[2] >= 0) assert(ctx.nh_flags[2] == 0);
+#endif
+  }
+
+  /* 3. PlainHdr runtime OOM retries cleanly to 16 MiB and succeeds. */
+  {
+    mock_solver_ctx_t ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.threshold_bytes = 10u * MiB;
+    ctx.ok_verdict = 10ULL;
+    ctx.oom_mode = MOCK_OOM_RUNTIME_PLAIN;
+    uint64_t got = run_adaptive_retry_sim(256u, 64u * MiB, 1000ULL, &ctx);
+    assert(got == 10ULL);
+    assert(ctx.n_attempts == 2u);
+    assert(ctx.attempts[0] == 4u * MiB);
+    assert(ctx.attempts[1] == 16u * MiB);
+  }
+
+  /* 4. Strict --work-mb 8 cap: 4 MiB -> 8 MiB (both <16 MiB -> nh=1), never exceeds 8 MiB. */
+  {
+    mock_solver_ctx_t ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.threshold_bytes = 12u * MiB;
+    ctx.ok_verdict = 20ULL;
+    ctx.oom_mode = MOCK_OOM_RUNTIME_M6;
+    uint64_t got = run_adaptive_retry_sim(512u, 8u * MiB, 1000ULL, &ctx);
+    assert(got == 0ULL);
+    assert(ctx.n_attempts == 2u);
+    assert(ctx.attempts[0] == 4u * MiB);
+    assert(ctx.attempts[1] == 8u * MiB);
+    assert(ctx.peak_bytes == 8u * MiB);
+#if defined(__linux__)
+    if (ctx.nh_flags[0] >= 0) assert(ctx.nh_flags[0] == 1);
+    if (ctx.nh_flags[1] >= 0) assert(ctx.nh_flags[1] == 1);
+#endif
+  }
+
+  /* 5. Strict --work-mb 1 cap: starts at 1 MiB (nh=1), stops at 1 MiB without retry. */
+  {
+    mock_solver_ctx_t ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.threshold_bytes = 2u * MiB;
+    ctx.ok_verdict = 10ULL;
+    ctx.oom_mode = MOCK_OOM_INIT_M6;
+    uint64_t got = run_adaptive_retry_sim(512u, 1u * MiB, 1000ULL, &ctx);
+    assert(got == 0ULL);
+    assert(ctx.n_attempts == 1u);
+    assert(ctx.attempts[0] == 1u * MiB);
+    assert(ctx.peak_bytes == 1u * MiB);
+#if defined(__linux__)
+    if (ctx.nh_flags[0] >= 0) assert(ctx.nh_flags[0] == 1);
+#endif
+  }
+
+  /* 6. Large CNF with --work-mb 256 starts at 64 MiB (init cap) and grows to 256 MiB. */
+  {
+    mock_solver_ctx_t ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.threshold_bytes = 128u * MiB;
+    ctx.ok_verdict = 20ULL;
+    ctx.oom_mode = MOCK_OOM_RUNTIME_M6;
+    uint64_t got = run_adaptive_retry_sim(2u * MiB, 256u * MiB, 1000ULL, &ctx);
+    assert(got == 20ULL);
+    assert(ctx.n_attempts == 2u);
+    assert(ctx.attempts[0] == 64u * MiB);
+    assert(ctx.attempts[1] == 256u * MiB);
+    assert(ctx.peak_bytes == 256u * MiB);
+#if defined(__linux__)
+    if (ctx.nh_flags[0] >= 0) assert(ctx.nh_flags[0] == 0);
+    if (ctx.nh_flags[1] >= 0) assert(ctx.nh_flags[1] == 0);
+#endif
+  }
+
+  /* 7. Non-OOM UNKNOWN (fuel=0) must NOT retry. */
+  {
+    mock_solver_ctx_t ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.threshold_bytes = 1u * MiB;
+    ctx.ok_verdict = 10ULL;
+    ctx.oom_mode = MOCK_OOM_RUNTIME_M6;
+    uint64_t got = run_adaptive_retry_sim(512u, 64u * MiB, 0ULL, &ctx);
+    assert(got == 0ULL);
+    assert(ctx.n_attempts == 1u);
+    assert(ctx.attempts[0] == 4u * MiB);
+  }
+}
+
 int main(void) {
   test_pow2ceil();
   test_initial_work_bytes();
   test_next_work_bytes();
   test_thp_policy();
   test_oom_detection();
+  test_adaptive_retry_loop();
   puts("PASS: test_work_sizing");
   return 0;
 }
