@@ -57,6 +57,7 @@ open LeanQbe.T
 open LeanQbe.T.FastInterp
 open LeanQbe.T.Examples.FastInterp
 open LeanQbe.T.Examples.LratBytes
+open LeanQbe.T.Examples.Kissat.Src.Full (kissatModule)
 open LeanQbe.T.Examples.Kissat.Proofs.Full
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Proofs.FullNvKb
@@ -295,7 +296,8 @@ private theorem ks_pack64_sound {prog : Prog}
         let rcSatSafe := runFastInterpRc V satBs ByteArray.empty work trivial h2
         let plan := scanSuperOps V.P
         let fusedCount := plan.foldl (fun acc b => if b != 0 then acc + 1 else acc) 0
-        P.fns.size == 455 && checkPacked V.P pp && verifySuperScan V.P plan &&
+        P.fns.size == kissatModule.fns.length + 1 &&
+          checkPacked V.P pp && verifySuperScan V.P plan &&
           verifySuperWords V.P pp.words && fusedCount > 100 && pp.consts.size < 256 * 8 &&
           rcPhpPack == 20 && rcPhpPack == rcPhpSafe &&
           rcSatPack == 10 && rcSatPack == rcSatSafe

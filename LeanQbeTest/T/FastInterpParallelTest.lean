@@ -49,6 +49,7 @@ open LeanQbe.T
 open LeanQbe.T.FastInterp
 open LeanQbe.T.Examples.FastInterp
 open LeanQbe.T.Examples.LratBytes
+open LeanQbe.T.Examples.Kissat.Src.Full (kissatModule)
 open LeanQbe.T.Examples.Kissat.Proofs.Full
 
 private def toBA (xs : List UInt8) : ByteArray :=
@@ -168,7 +169,7 @@ private def checkSameCompiled (plan? : Option InlPlan) (M : Module)
   let Mser := fiPrepass kissatFiPlan kissatFiMod
   let Mpar := fiPrepassPar kissatFiPlan kissatFiMod defaultParWorkers defaultParThreshold
   let sameMeta :=
-    Mpar.fns.length == 455 &&
+    Mpar.fns.length == kissatModule.fns.length + 1 &&
     Mpar.fns.length == Mser.fns.length &&
     Mpar.fns.map Fn.name == Mser.fns.map Fn.name
   match hC : compilePar Mpar defaultParWorkers defaultParThreshold,
@@ -179,7 +180,7 @@ private def checkSameCompiled (plan? : Option InlPlan) (M : Module)
     let p2Par := fusePar p1Par defaultParWorkers defaultParThreshold
     let p2Ser := FastInterp.fuse p1Ser
     let eqProgs := p0Par == p0Ser && p1Par == p1Ser && p2Par == p2Ser &&
-      p0Par.code.size == 129816 && p1Par.code.size == 109507 && p2Par.code.size == 73188
+      p0Par.code.size == 130939 && p1Par.code.size == 110786 && p2Par.code.size == 74733
     have hM' : Mpar = fiPrepass kissatFiPlan kissatFiMod :=
       fiPrepassPar_eq kissatFiPlan kissatFiMod defaultParWorkers defaultParThreshold
     have hCSeq : FastInterp.compile Mpar = .ok p0Par :=

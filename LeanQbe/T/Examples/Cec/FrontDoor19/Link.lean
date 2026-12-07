@@ -43,7 +43,7 @@ open LeanQbe.T.Examples.Cec.FrontDoor19.Src.Module
 open LeanQbe.T.Examples.Cec.FrontDoor19.Spec
 open LeanQbe.T.Examples.Cec.FrontDoor19.Proofs.Full
 open LeanQbe.T.Examples.Kissat.Src.Full
-open LeanQbe.T.Examples.Kissat.Build.Inl.Full
+open LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan
 
 /-! ## 1. Closed `584`-Fn Linked Module & Environment -/
 

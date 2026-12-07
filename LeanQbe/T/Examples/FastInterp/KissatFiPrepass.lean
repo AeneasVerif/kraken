@@ -8,7 +8,7 @@ public import LeanQbe.T.FastInterp.Entry
 public import LeanQbe.T.FastInterp.IrPrepass
 public import LeanQbe.T.FastInterp.IrPrepassLemmas
 public import LeanQbe.T.Examples.FastInterp.SolverInstances
-public import LeanQbe.T.Examples.Kissat.Build.Inl.Full
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan
 public import LeanQbe.T.Examples.Kissat.Proofs.Full
 
 /-!
@@ -39,7 +39,7 @@ open LeanQbe.T.FastInterp
 open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Proofs.Full
-open LeanQbe.T.Examples.Kissat.Build.Inl.Full
+open LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan
 
 /-! ## 1. Parametric Kissat Dual IR-Prepass Wiring -/
 
@@ -102,20 +102,27 @@ preserving `base` order so `planFor` finds the merged callee list on the first m
   let newCallers := dedupSyms [] ((extra.map Prod.fst).filter fun k => !baseSyms.contains k)
   mergedBase ++ newCallers.map fun k => (k, dedupSyms [] (extraTargetsFor extra k))
 
-/-- Additional FastInterp-tuned inlining edges atop `fullPlan` (purely under `W0i` flat
-`ByteArray` frames, leaving native `FullInlPolicy` / `Kissat/Src` untouched). Measured on
-18-CNF Kissat: inlining integer-only Kitten (`kitten_move_to_front`, `kitten_propagate`,
-`kitten_analyze`) and Minimize (`kissat_minimize_mark`, `kissat_shrink_lower_literal`) leaves
-keeps `compile_ms` neutral while cutting `runSafe_ms`, whereas `f64u_*` callees are kept
-out-of-line (bloating code without improving `runSafe_ms` absent a 64-bit constant pool). -/
-@[expose] public def kissatFiExtraPlan : InlPlan :=
-  [ ("kitten_analyze", ["kitten_move_to_front"])
+/-- Shared FastInterp-only pure-bytecode `InlPlan` additions across `kissat`, `bitblast`, and
+`cec` (purely under `Pack64VM` bytecode frames, leaving native `FullInlPolicy` / `Kissat/Src`
+untouched): 6 existing Kissat winners plus Tier A hot-edge extensions (`numSlots < 256`,
+`fiGrpDepth ≤ 14`). -/
+@[expose] public def kissatBackendFiExtra : InlPlan :=
+  [ ("kitten_analyze", ["kitten_move_to_front", "kitten_analyze_clause"])
   , ("kitten_solve", ["kitten_propagate", "kitten_analyze"])
   , ("kissat_minimize_literal", ["kissat_minimize_mark"])
   , ("kissat_shrink_lower_literal", ["kissat_minimize_mark"])
   , ("kissat_shrink_block", ["kissat_minimize_mark", "kissat_shrink_lower_literal"])
   , ("kissat_shrink_and_minimize_impl", ["kissat_minimize_mark"])
+  , ("kissat_sweep_add_imported_clause", ["kitten_add_clause"])
+  , ("kissat_parse_clause", ["kissat_next_lit", "kissat_activate_literal"])
+  , ("f64u_mul", ["f64u_round_pack"])
+  , ("f64u_sub", ["f64u_round_pack"])
+  , ("kissat_new_clause", ["kissat_mark_added_literal"])
   ]
+
+/-- FastInterp-only `InlPlan` additions on top of `fullPlan` for `kissatFiMod`. -/
+@[expose] public def kissatFiExtraPlan : InlPlan :=
+  kissatBackendFiExtra
 
 /-- Merged FastInterp-only `InlPlan` for `kissatFiMod` (`fullPlan` extended with measured
 FastInterp winners). -/

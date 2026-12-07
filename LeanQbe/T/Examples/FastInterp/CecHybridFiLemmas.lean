@@ -53,7 +53,7 @@ open LeanQbe.T.Examples.Bitblast.Proofs.AriscaFull
 open LeanQbe.T.Examples.Bitblast.Proofs.AriscaNative
 open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Kissat.Proofs.Full
-open LeanQbe.T.Examples.Kissat.Build.Inl.Full
+open LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan
 open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Src.HybModule
 open LeanQbe.T.Examples.Cec.Spec
@@ -442,6 +442,8 @@ public theorem cec_hyb_check_fi_wp (Γ : Env)
     have hm_top : (bytes 0#64 bs1 ⋆ (bytes p2 bs2 ⋆ region po n.toNat ⋆ R)) m :=
       sep_cast hm (by ac_rfl)
     c0_hstraight
+    refine wp_load_of (v := readU64LE bs1 0)
+      (loadVal_bytes_u64_zero_readU64LE (by omega) (by omega) hm_top) ?_
     rw [hyb_wp_group]
     intro Js hJs
     rw [hyb_closed_cons] at hJs
@@ -492,6 +494,8 @@ public theorem cec_hyb_check_fi_wp (Γ : Env)
           have har_nat : arWorkCap.toNat = hostRem.toNat - workCap.toNat := by
             dsimp only [arWorkCap]; rw [BitVec.toNat_sub_of_le hwk_le]
           c0_hstraight
+          refine wp_load_of (v := readU64LE bs1 8)
+            (loadVal_bytes_u64_readU64LE (off := 8) (by omega) (by omega) hm_top) ?_
           rw [hyb_wp_group]
           intro JsF hJsF
           rw [hyb_closed_cons] at hJsF

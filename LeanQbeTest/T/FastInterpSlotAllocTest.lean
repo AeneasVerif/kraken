@@ -39,11 +39,12 @@ Verifies `PR-FI8b1` (`LeanQbe.T.FastInterp.SlotAlloc`, `SlotAllocWfLemmas`, `Slo
    (`zext -> 0`), shrinks `numSlots`, and unlocks `ld4x` + `incjlt` when `fuse (slotAlloc P)` runs.
 4. Real `455`-function `kissatFiOptDualMod`:
    - Opaque theorem instantiation `kissatOptDual_slotAlloc_fuse_sound` (zero kernel unfolding).
-   - Live `#guard` verifying `455/455` functions pass `allocFn` + `checkFnSlotAlloc`, exact
-     `sumSlots` (`26101 -> 8058`), `maxSlots` (`266 -> 80`), `numSlots ≤ 16` (`75 -> 269`),
-     `.zext` (`4383 -> 9`), `.mov` (`17849 -> 2986`), `SA+FUSE` code size (`98078 -> 73188`),
-     `divConstFlat` reduction (`.udiv = 8`, `.urem = 3`),
-     preserved `ld`/`st` superinstructions + `817` `incjlt`s, and live verified
+   - Live `#guard` verifying `kissatFiMod.fns.length` functions pass `allocFn` +
+     `checkFnSlotAlloc`, exact
+     `sumSlots` (`26472 -> 7964`), `maxSlots` (`346 -> 80`), `numSlots ≤ 16` (`78 -> 274`),
+     `.zext` (`4547 -> 8`), `.mov` (`17488 -> 2935`), `SA+FUSE` code size (`99438 -> 74733`),
+     `divConstFlat` reduction (`.udiv = 13`, `.urem = 3`),
+     preserved `ld`/`st` superinstructions + `854` `incjlt`s, and live verified
      `runFastInterpRc` on `php_4_3.cnf -> 20` and `r3sat_75_320_sat.cnf -> 10`.
 5. Single-line `#print axioms` audit (`<= std3`) on EVERY exported theorem/def in
    `SlotAllocWfLemmas` and `SlotAllocLemmas`.
@@ -510,19 +511,19 @@ private def noFallbackCheck (P Psa : Prog) : Bool := Id.run do
     let vSa := v0.slotAllocWith Psa rfl
     let vSaF := vSa.fuseWith PsaF rfl
     let statsOk :=
-      P.fns.size == 455 &&
+      P.fns.size == LeanQbe.T.Examples.Kissat.Src.Full.kissatModule.fns.length + 1 &&
       noFallbackCheck P Psa &&
-      sumSlots P == 26101 && sumSlots Psa == 8058 &&
-      maxSlots P == 266 && maxSlots Psa == 80 &&
-      countLe16 P == 75 && countLe16 Psa == 269 &&
-      countZext P.code == 4383 && countZext Psa.code == 9 &&
-      countMov P.code == 17849 && countMov Psa.code == 2986 &&
-      P.code.size == 129816 && Psa.code.size == 109507 &&
-      Pf.code.size == 98078 && PsaF.code.size == 73188 &&
-      countUdiv PsaF.code == 8 && countUrem PsaF.code == 3 &&
+      sumSlots P == 26472 && sumSlots Psa == 7964 &&
+      maxSlots P == 346 && maxSlots Psa == 80 &&
+      countLe16 P == 78 && countLe16 Psa == 274 &&
+      countZext P.code == 4547 && countZext Psa.code == 8 &&
+      countMov P.code == 17488 && countMov Psa.code == 2935 &&
+      P.code.size == 130939 && Psa.code.size == 110786 &&
+      Pf.code.size == 99438 && PsaF.code.size == 74733 &&
+      countUdiv PsaF.code == 13 && countUrem PsaF.code == 3 &&
       countLdSuper PsaF.code == countLdSuper Pf.code &&
-      countStSuper Pf.code == 1265 && countStSuper PsaF.code == 1596 &&
-      countIncJlt PsaF.code == 817
+      countStSuper Pf.code == 1266 && countStSuper PsaF.code == 1594 &&
+      countIncJlt PsaF.code == 854
     let phpBs := kissatFiInput1 100000000 (mkPhpDimacs 4 3).toUTF8
     let satBs := kissatFiInput1 100000000 r3sat75_320_sat.toUTF8
     let work := 2 * 1024 * 1024

@@ -329,6 +329,7 @@ public import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_init_workspace_bytes
 public import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_solve_bytes
 public import LeanQbe.T.Examples.Bitblast.Proofs.Full
 public import LeanQbe.T.Examples.Bitblast.Proofs.FullNvKb
+public import LeanQbe.T.Examples.Bitblast.Proofs.FullNvKbMod
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Bvp1
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Driver0Helpers
@@ -691,6 +692,7 @@ public import LeanQbe.T.Examples.Cec.Proofs.Header.cec_read_cone
 public import LeanQbe.T.Examples.Cec.Proofs.Header.cec_subst_lit
 public import LeanQbe.T.Examples.Cec.Proofs.HybFull
 public import LeanQbe.T.Examples.Cec.Ref.Miter
+public import LeanQbe.T.Examples.Cec.Ref.NvPayloads
 public import LeanQbe.T.Examples.Cec.Ref.Wire
 public import LeanQbe.T.Examples.Cec.Seq.Aiger
 public import LeanQbe.T.Examples.Cec.Seq.Aiger19

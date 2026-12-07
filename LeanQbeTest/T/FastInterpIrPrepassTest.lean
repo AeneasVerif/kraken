@@ -53,6 +53,7 @@ open LeanQbe.T.C0HeadStep
 open LeanQbe.T.FastInterp
 open LeanQbe.T.Examples.FastInterp
 open LeanQbe.T.Examples.LratBytes
+open LeanQbe.T.Examples.Kissat.Src.Full (kissatModule)
 open LeanQbe.T.Examples.Kissat.Proofs.Full
 open LeanQbe.T.Examples.Native.Collatz
 
@@ -801,8 +802,8 @@ private def php32CnfStr : String :=
     let work := 256 * 1024
     let checks :=
       pfBase == 6 && pfBefore == pfBase + 6 && pfAfter == 0 &&
-      pRaw.fns.size == 455 && pRaw.wf &&
-      pOpt.fns.size == 455 && pOpt.wf &&
+      pRaw.fns.size == kissatModule.fns.length + 1 && pRaw.wf &&
+      pOpt.fns.size == kissatModule.fns.length + 1 && pOpt.wf &&
       pFlat == pOpt &&
       !hasTrap pRaw.code && !hasTrap pOpt.code &&
       hasMulI (fnCodeSlice pRaw "kissat_solve_fi") &&
