@@ -371,14 +371,16 @@ def opCopyBitsIns (w : Width) (pa : PArg Reg64 RegMm CondCode (.bits w.bits)) (r
     some (pre ++ [x64InsI w (.not (.reg (regW w rd)))], maskNone)
   | .vec _  => none
 
-/-- Non-destructive 3-address `lea` for `add`/`sub` reg+imm (`ra != rd`) at `W32`/`W64`. -/
+/-- Non-destructive 3-address `lea` for `add`/`sub` reg+imm (`ra != rd`), using 32-bit `lea` for
+8/16-bit widths (`W8`/`W16`) and `w` for `W32`/`W64`. -/
 @[expose]
 def opBinLeaImm? (w : Width) (k : AluBinKind) (ra : Reg64) (cb : BitVec w.bits) (rd : Reg64) :
     Option (List Instr × FlagMask) :=
-  if (w == .W32 || w == .W64) && ra != rd && (k == .add || k == .sub) then
+  if ra != rd && (k == .add || k == .sub) then
+    let lw : Width := if w == .W64 then .W64 else .W32
     let off64 : BitVec 64 := (if k == .add then cb else -cb).signExtend 64
     if fitsImm32 off64 then
-      some ([x64InsI w (.lea (regW w rd) (atDisp ra (Int64.ofBitVec off64)))], maskNone)
+      some ([x64InsI lw (.lea (regW lw rd) (atDisp ra (Int64.ofBitVec off64)))], maskNone)
     else none
   else none
 

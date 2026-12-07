@@ -1518,7 +1518,7 @@ def isLeaDeferCand {sig ts : List Ty} (shr : Bool) (selNeg : Bool := false)
     shr && (Nat.beq w 32 || Nat.beq w 64)
   | [.bits 64], .zext 32 64 => true
   | [.bits w], .neg (.bits _) => selNeg && [8, 16, 32, 64].contains w
-  | [.bits w], .mul (.bits _) => mulAdd && (Nat.beq w 32 || Nat.beq w 64)
+  | [.bits w], .mul (.bits _) => Nat.beq w 64 || (mulAdd && Nat.beq w 32)
   | _, _ => false
 
 /-- Lookahead deferring shift/add/sub arithmetic feeding a single-use `tryLeaArith` consumer.

@@ -605,6 +605,34 @@ private theorem recordDef_rs {defs : Trie DefFact} {sig rs : List Ty} {code : Op
   | sext _ n | zext _ n | trunc _ n => exact ⟨n, rfl⟩
   | _ => simp [recordDef] at hd
 
+private theorem recordMulVarImm_ok {G : VCtx} {nv x : Nat} {vx c : BitVec 64} {df : DefFact}
+    (hlt : ∀ p ∈ G, p.2.2 < nv) (hmx : ⟨i64, vx, x⟩ ∈ G)
+    (hd : recordMulVarImm x c = some df) :
+    DefOk (⟨i64, vx * c, nv⟩ :: G) nv df := by
+  unfold recordMulVarImm at hd
+  have hm3 : vx * 3#64 = vx + (vx <<< 1) + 0#64 := by
+    simp only [BitVec.shiftLeft_eq_mul_twoPow]; bv_omega
+  have hm5 : vx * 5#64 = vx + (vx <<< 2) + 0#64 := by
+    simp only [BitVec.shiftLeft_eq_mul_twoPow]; bv_omega
+  have hm9 : vx * 9#64 = vx + (vx <<< 3) + 0#64 := by
+    simp only [BitVec.shiftLeft_eq_mul_twoPow]; bv_omega
+  split at hd
+  · rename_i hc; simp only [beq_iff_eq] at hc; subst hc; cases hd
+    refine ⟨fun v hv => ?_, ⟨vx * 3#64, List.mem_cons_self⟩⟩
+    cases mem_cons_top hlt hv
+    exact ⟨vx, vx, List.mem_cons_of_mem _ hmx, List.mem_cons_of_mem _ hmx, hm3⟩
+  · split at hd
+    · rename_i hc; simp only [beq_iff_eq] at hc; subst hc; cases hd
+      refine ⟨fun v hv => ?_, ⟨vx * 5#64, List.mem_cons_self⟩⟩
+      cases mem_cons_top hlt hv
+      exact ⟨vx, vx, List.mem_cons_of_mem _ hmx, List.mem_cons_of_mem _ hmx, hm5⟩
+    · split at hd
+      · rename_i hc; simp only [beq_iff_eq] at hc; subst hc; cases hd
+        refine ⟨fun v hv => ?_, ⟨vx * 9#64, List.mem_cons_self⟩⟩
+        cases mem_cons_top hlt hv
+        exact ⟨vx, vx, List.mem_cons_of_mem _ hmx, List.mem_cons_of_mem _ hmx, hm9⟩
+      · cases hd
+
 theorem wp_recordDef {G : VCtx} {nv : Nat} {defs : Trie DefFact}
     (hdefs : ∀ x d, defs.find? x = some d → DefOk G x d)
     {sig rs : List Ty} {code : OpCode sig rs}
@@ -925,10 +953,36 @@ theorem wp_recordDef {G : VCtx} {nv : Nat} {defs : Trie DefFact}
     | bits n =>
       rcases args with ⟨a, b, ⟨⟩⟩
       cases a with
-      | imm _ => simp [recordDef] at hd
-      | var x =>
+      | imm c =>
         cases b with
         | imm _ => simp [recordDef] at hd
+        | var x =>
+          simp only [recordDef] at hd
+          split at hd
+          · rename_i hn
+            simp only [Nat.beq_eq] at hn; subst hn
+            simp only [BitVec.setWidth_eq] at hd
+            rcases hrel with _ | ⟨h1, _ | ⟨h2, -⟩⟩
+            cases h1 with | imm => cases h2 with | var hmx =>
+            simp only [OpCode.wp_mul, vals, Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true,
+              ite_false, Tup.zip, Tup.levels] at hwp ⊢
+            refine ⟨hwp, by simp, ?_⟩
+            simpa [BitVec.mul_comm] using recordMulVarImm_ok hlt hmx hd
+          · cases hd
+      | var x =>
+        cases b with
+        | imm c =>
+          simp only [recordDef] at hd
+          split at hd
+          · rename_i hn
+            simp only [Nat.beq_eq] at hn; subst hn
+            simp only [BitVec.setWidth_eq] at hd
+            rcases hrel with _ | ⟨h1, _ | ⟨h2, -⟩⟩
+            cases h1 with | var hmx => cases h2 with | imm =>
+            simp only [OpCode.wp_mul, vals, Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true,
+              ite_false, Tup.zip, Tup.levels] at hwp ⊢
+            exact ⟨hwp, by simp, recordMulVarImm_ok hlt hmx hd⟩
+          · cases hd
         | var y =>
           simp only [recordDef] at hd
           split at hd
