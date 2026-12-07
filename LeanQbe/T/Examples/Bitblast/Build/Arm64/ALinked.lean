@@ -3,7 +3,7 @@ module
 public import LeanQbe.T.Arm64.Isa
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.Arm64.AriscaCertWasmFull
-public import LeanQbe.T.MainCertSeg
+public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Examples.Arisca.WasmFull.Module
 public import LeanQbe.T.Examples.Bitblast.Src.Split
 public import LeanQbe.T.Examples.Bitblast.Src.ArtSolver
