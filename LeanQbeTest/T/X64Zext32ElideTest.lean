@@ -185,6 +185,64 @@ meta def directLower? (f : Fn) : Option (List Directive) :=
 #guard (directLower? (directCopyJoinFn 8)).isSome
 #guard (directLower? (directCopyJoinFn 16)).isSome
 
+/-- X5-hints: loop-carried `u32` index feeding `zext 32 64` array addressing inside the loop body
+and updated across `.call` (`i32` ABI return) + `.select i32` + `.add i32` back-edges emits zero
+redundant `movl %eX, %eX` self zero-extensions. -/
+meta def loopCallSelectZext64Fn : Fn :=
+  ⟨"loopCallSelectZext64", [i64, i32], [i64], fun _ _ (base, n, ()) =>
+    loop1 (ts := [i32, i64])
+      (fun loop (idx, acc, ()) =>
+        .let_ (op2 (.cmp .ult i32) (.var idx) (.var n)) fun (c, ()) =>
+        .jnz (.var c)
+          (.let_ (op1 (.zext 32 64) (.var idx)) fun (idx64, ()) =>
+           .let_ (op2 (.shl i64) (.var idx64) (.imm (2 : BitVec 64))) fun (off, ()) =>
+           .let_ (op2 (.add i64) (.var base) (.var off)) fun (ptr, ()) =>
+           .load i32 (.var ptr) fun v =>
+           .let_ (op1 (.zext 32 64) (.var v)) fun (v64, ()) =>
+           .let_ (op2 (.add i64) (.var acc) (.var v64)) fun (acc', ()) =>
+           .call (as := [i32]) (bs := [i32]) "step_u32" (.var v, ()) fun (cRet, ()) =>
+           .let_ (op2 (.add i32) (.var idx) (.imm (1 : BitVec 32))) fun (nx, ()) =>
+           .let_ (op2 (.cmp .ult i32) (.var cRet) (.var nx)) fun (pickNx, ()) =>
+           .let_ (op3 (.select i32) (.var pickNx) (.var nx) (.var cRet)) fun (nextIdx, ()) =>
+           .jump loop (.var nextIdx, .var acc', ()))
+          (.ret (.var acc, ())))
+      (fun loop => .jump loop (.imm (0 : BitVec 32), .imm (0 : BitVec 64), ()))⟩
+
+/-- X5-hints: nested outer + inner loops carrying `u32` indices across both back-edges and indexing
+64-bit pointers via `zext 32 64` emit zero redundant `movl %eX, %eX` self zero-extensions. -/
+meta def nestedLoopBackEdgeZext64Fn : Fn :=
+  ⟨"nestedLoopBackEdgeZext64", [i64, i32, i32], [i64], fun _ _ (base, n, m, ()) =>
+    loop1 (ts := [i32, i64])
+      (fun outer (i, acc, ()) =>
+        .let_ (op2 (.cmp .ult i32) (.var i) (.var n)) fun (ci, ()) =>
+        .jnz (.var ci)
+          (loop1 (ts := [i32, i64])
+            (fun inner (j, iacc, ()) =>
+              .let_ (op2 (.cmp .ult i32) (.var j) (.var m)) fun (cj, ()) =>
+              .jnz (.var cj)
+                (.let_ (op2 (.add i32) (.var i) (.var j)) fun (ij, ()) =>
+                 .let_ (op1 (.zext 32 64) (.var ij)) fun (ij64, ()) =>
+                 .let_ (op2 (.shl i64) (.var ij64) (.imm (2 : BitVec 64))) fun (off, ()) =>
+                 .let_ (op2 (.add i64) (.var base) (.var off)) fun (ptr, ()) =>
+                 .load i32 (.var ptr) fun w =>
+                 .let_ (op1 (.zext 32 64) (.var w)) fun (w64, ()) =>
+                 .let_ (op2 (.add i64) (.var iacc) (.var w64)) fun (iacc', ()) =>
+                 .let_ (op2 (.add i32) (.var j) (.imm (1 : BitVec 32))) fun (j', ()) =>
+                 .jump inner (.var j', .var iacc', ()))
+                (.let_ (op2 (.add i32) (.var i) (.imm (1 : BitVec 32))) fun (i', ()) =>
+                 .jump outer (.var i', .var iacc, ())))
+            (fun inner => .jump inner (.imm (0 : BitVec 32), .var acc, ())))
+          (.ret (.var acc, ())))
+      (fun outer => .jump outer (.imm (0 : BitVec 32), .imm (0 : BitVec 64), ()))⟩
+
+meta def stepU32Fn : Fn :=
+  ⟨"step_u32", [i32], [i32], fun _ _ (v, ()) =>
+    .let_ (op2 (.add i32) (.var v) (.imm (1 : BitVec 32))) fun (r, ()) => .ret (.var r, ())⟩
+
+#guard x64Chk [stepU32Fn, loopCallSelectZext64Fn] && x64Chk [nestedLoopBackEdgeZext64Fn]
+#guard countDirs isSelfMov32 (x64Code [stepU32Fn, loopCallSelectZext64Fn]) == 0
+#guard countDirs isSelfMov32 (x64Code [nestedLoopBackEdgeZext64Fn]) == 0
+
 /-! ## 4. Axiom Audit -/
 
 #print axioms LeanQbe.T.Rega.lowerFn_correct
