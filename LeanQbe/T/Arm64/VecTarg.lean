@@ -336,7 +336,20 @@ private theorem armTestJcc_nonNeon {neg : Bool} {n : Nat} {r : Reg} {mask : BitV
     | SP => cases hci
     | reg x =>
       cases hsb : armSingleBit? n mask with
-      | none => rw [hsb] at hci; cases hci
+      | none =>
+        rw [hsb] at hci
+        by_cases h1 : (n == 64 && mask == BitVec.ofNat n 0xFFFFFFFF) = true
+        · simp only [h1, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hci
+          rcases hci with ⟨rfl, rfl⟩
+          intro d hd; simp only [emitClean_cons, emitClean_nil, List.mem_singleton] at hd
+          subst hd; cases neg <;> exact ⟨rfl, rfl⟩
+        · simp only [h1, Bool.false_eq_true, ↓reduceIte] at hci
+          by_cases h2 : ((n == 32 || n == 64) && mask == ~~~0#n) = true
+          · simp only [h2, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hci
+            rcases hci with ⟨rfl, rfl⟩
+            intro d hd; simp only [emitClean_cons, emitClean_nil, List.mem_singleton] at hd
+            subst hd; cases neg <;> exact ⟨rfl, rfl⟩
+          · simp only [h2, Bool.false_eq_true, ↓reduceIte, reduceCtorEq] at hci
       | some k =>
         rw [hsb] at hci; simp only [Option.some.injEq, Prod.mk.injEq] at hci
         rcases hci with ⟨rfl, rfl⟩
