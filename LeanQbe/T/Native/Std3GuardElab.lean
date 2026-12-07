@@ -114,7 +114,9 @@ private def isTrustedDefStub (initMods stdDataMods : Std.HashSet Name) (env : En
     (initMods.contains m && isPureInitStubModule m) ||
     (stdDataMods.contains m &&
       (m.toString.startsWith "Std.Data." || m.toString.startsWith "Std.Internal.List.")) ||
-    (m == `LeanQbe.T.MainLemmas && c == `LeanQbe.T.stackZeros)
+    (m == `LeanQbe.T.MainLemmas && c == `LeanQbe.T.stackZeros) ||
+    (m == `Kraken.Mem && (c == `List.At || c == `Mem.loadBytes || c == `Mem.loadInt ||
+      c == `Mem.storeBytes || c == `Mem.storeInt))
   | none => false
 
 private def isImpureInitDecl (c : Name) : Bool :=
