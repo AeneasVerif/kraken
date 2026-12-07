@@ -848,6 +848,10 @@ public import LeanQbe.T.Examples.Cec.WitnessLinkedBridge
 public import LeanQbe.T.Examples.ChaCha
 public import LeanQbe.T.Examples.ChaChaProg
 public import LeanQbe.T.Examples.Cpc.Audit
+public import LeanQbe.T.Examples.Cpc.Dag.Eval
+public import LeanQbe.T.Examples.Cpc.Dag.Sound
+public import LeanQbe.T.Examples.Cpc.Dag.Typing
+public import LeanQbe.T.Examples.Cpc.Dag.View
 public import LeanQbe.T.Examples.Cpc.Outer.Lep
 public import LeanQbe.T.Examples.Cpc.Rare.Bytecode
 public import LeanQbe.T.Examples.Cpc.Rare.BytecodeLemmas
