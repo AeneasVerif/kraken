@@ -21,7 +21,6 @@ import LeanQbe.T.Examples.Cec.Proofs.Driver.Basic
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
 import LeanQbe.T.Examples.Cec.Proofs.Common.Arena
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -904,22 +903,23 @@ public theorem cec_check_equiv_art_cut_wp (Γ : Env)
                 8 * (1 + nCut.toNat + nCone.toNat) ≤ s.dimacs_cap.toNat := by
             have hcapBd : s.new_cap.toNat ≤ 71303168 := by
               unfold cecMaxNodesNat cecMaxOutNat at hnewCapBd; omega
-            have hneedRaw : ¬ s3.dimacs_cap.toNat <
-                ((32 : BitVec 64).toNat + (16 : BitVec 64).toNat * w.toNat +
-                  (w.toNat + (1 : BitVec 64).toNat) % 2 ^ 64 /
-                    2 ^ (1 : Nat) * (8 : BitVec 64).toNat +
-                  (8 : BitVec 64).toNat *
-                    (((1 : BitVec 64).toNat + nCut.toNat + nCone.toNat) % 2 ^ 64)) % 2 ^ 64 := by
-              assumption
+            have hneedRaw := hc
             rw [hdimCapEq] at hneedRaw
-            change ¬ s.dimacs_cap.toNat <
-                (32 + 16 * w.toNat + (w.toNat + 1) % 2 ^ 64 / 2 * 8 +
-                  8 * ((1 + nCut.toNat + nCone.toNat) % 2 ^ 64)) % 2 ^ 64 at hneedRaw
-            rw [Nat.mod_eq_of_lt (by omega : w.toNat + 1 < 2 ^ 64),
-              Nat.mod_eq_of_lt (by omega : 1 + nCut.toNat + nCone.toNat < 2 ^ 64),
-              Nat.mod_eq_of_lt (by omega :
-                32 + 16 * w.toNat + (w.toNat + 1) / 2 * 8 +
-                  8 * (1 + nCut.toNat + nCone.toNat) < 2 ^ 64)] at hneedRaw
+            have hw64 : w.toNat < 2 ^ 64 := Nat.lt_trans w.isLt (by decide)
+            have hdc64 : s.dimacs_cap.toNat < 2 ^ 64 := Nat.lt_trans s.dimacs_cap.isLt (by decide)
+            have hw1_64 : w.toNat + 1 < 2 ^ 64 := by omega
+            simp only [BitVec.toNat_add, BitVec.toNat_setWidth,
+              BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one,
+              Nat.mod_eq_of_lt hw64, Nat.mod_eq_of_lt hdc64,
+              show (32 : BitVec 64).toNat = 32 from rfl,
+              show (16 : BitVec 64).toNat = 16 from rfl,
+              show (8 : BitVec 64).toNat = 8 from rfl,
+              show (1 : BitVec 64).toNat = 1 from rfl,
+              Nat.mod_eq_of_lt hw1_64] at hneedRaw
+            have htot64 : 1 + nCut.toNat + nCone.toNat < 2 ^ 64 := by omega
+            have hall64 : 32 + 16 * w.toNat + (w.toNat + 1) / 2 * 8 +
+                8 * (1 + nCut.toNat + nCone.toNat) < 2 ^ 64 := by omega
+            rw [Nat.mod_eq_of_lt htot64, Nat.mod_eq_of_lt hall64] at hneedRaw
             omega
           have hdimLen3 : b.dimBs.length = s.dimacs_cap.toNat :=
             hex.1.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
@@ -1084,9 +1084,22 @@ public theorem cec_check_equiv_art_cut_wp (Γ : Env)
                 (aigVal := s3.dimacs_buf + 32#64 + 8#64 * w.setWidth 64 +
                   8#64 * w.setWidth 64 + ((w.setWidth 64 + 1#64) >>> 1) * 8#64)
                 (olitVal := s3.dimacs_buf + 32#64 + 8#64 * w.setWidth 64)
-                (by rw [hdimBufEq]; apply BitVec.eq_of_toNat_eq
-                    simp [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_setWidth,
-                      BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow])
+                (by rw [hdimBufEq]
+                    have h8w : 8#64 * w.setWidth 64 = BitVec.ofNat 64 (8 * w.toNat) := by
+                      apply BitVec.eq_of_toNat_eq
+                      simp [BitVec.toNat_mul, BitVec.toNat_setWidth]
+                    have hpad : ((w.setWidth 64 + 1#64) >>> 1) * 8#64 =
+                        BitVec.ofNat 64 (((w.toNat + 1) / 2) * 8) := by
+                      apply BitVec.eq_of_toNat_eq
+                      simp only [BitVec.toNat_mul, BitVec.toNat_ushiftRight, BitVec.toNat_add,
+                        BitVec.toNat_setWidth, Nat.shiftRight_eq_div_pow, Nat.pow_one,
+                        BitVec.toNat_ofNat]
+                      have := w.isLt
+                      rw [Nat.mod_eq_of_lt (by omega : w.toNat < 2 ^ 64),
+                        Nat.mod_eq_of_lt (by omega : 1 < 2 ^ 64),
+                        Nat.mod_eq_of_lt (by omega : w.toNat + 1 < 2 ^ 64),
+                        Nat.mod_eq_of_lt (by omega : 8 < 2 ^ 64)]
+                    rw [h8w, hpad])
                 (by rw [hdimBufEq]; apply BitVec.eq_of_toNat_eq
                     simp [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_setWidth])
                 hw128 hcutConeLt hconeInv ho1L

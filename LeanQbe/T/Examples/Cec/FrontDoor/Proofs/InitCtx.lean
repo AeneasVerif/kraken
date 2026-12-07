@@ -11,7 +11,7 @@ import LeanQbe.T.Logic.FrameCalc.WnfTactics
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std
 import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
 import LeanQbe.T.Logic.Arith
 
 /-!
@@ -26,7 +26,6 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Cec.FrontDoor.Proofs
 
 open LeanQbe.T
-open LeanQbe.T.ProofKit
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Cec.Spec (bytesMem)
@@ -81,54 +80,6 @@ private theorem parseAigerHdr_bounds {bs : List UInt8} {hdr : AigerHdr} {pos : N
     · cases h14
   · cases h
 
-private theorem bv64_and7_eq0_mod8 {x : BitVec 64} (h : (x &&& 7#64) = 0#64) :
-    x.toNat % 8 = 0 := by
-  have hLsb : ∀ k < 3, x.getLsbD k = false := by
-    intro k hk
-    have h0 := congrArg (fun v : BitVec 64 => v.getLsbD k) h
-    have h7 : (7#64 : BitVec 64).getLsbD k = true := by
-      rcases (by omega : k = 0 ∨ k = 1 ∨ k = 2) with rfl | rfl | rfl <;> decide
-    simpa [BitVec.getLsbD_and, h7] using h0
-  have hShr : x = (x >>> 3) <<< 3 := by
-    apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    simp only [BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ushiftRight]
-    by_cases h3 : i < 3
-    · have hnd : ¬ 3 ≤ i := by omega
-      simp [hnd, hLsb i h3]
-    · have hlt : ¬ i < 3 := h3
-      have hi' : 3 + (i - 3) = i := by omega
-      simp [hlt, hi, hi']
-  have hN := congrArg BitVec.toNat hShr
-  simp only [BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight,
-    Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow, show (2 ^ 3 : Nat) = 8 by decide] at hN
-  have hLt : (x.toNat / 8) * 8 < 2 ^ 64 := by omega
-  rw [Nat.mod_eq_of_lt hLt] at hN
-  omega
-
-private theorem bv64_and_f8_le (x : BitVec 64) :
-    (x &&& 0xFFFFFFFFFFFFFFF8#64).toNat ≤ x.toNat := by
-  have hMask : (x &&& 0xFFFFFFFFFFFFFFF8#64) = (x >>> 3) <<< 3 := by
-    apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    simp only [BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ushiftRight]
-    have hM : ∀ k < 64, (0xFFFFFFFFFFFFFFF8#64 : BitVec 64).getLsbD k = decide (3 ≤ k) := by
-      decide
-    rw [hM i hi]
-    by_cases h3 : i < 3
-    · have hd : decide (3 ≤ i) = false := decide_eq_false (by omega)
-      simp [hd, h3]
-    · have hd : decide (3 ≤ i) = true := decide_eq_true (by omega)
-      have hlt : ¬ i < 3 := h3
-      have hi' : 3 + (i - 3) = i := by omega
-      simp [hd, hlt, hi, hi']
-  rw [hMask]
-  simp only [BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight,
-    Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow, show (2 ^ 3 : Nat) = 8 by decide]
-  have hLt : (x.toNat / 8) * 8 < 2 ^ 64 := by omega
-  rw [Nat.mod_eq_of_lt hLt]
-  omega
-
 private theorem fd_rejoin_work_ctx {wPtr wCap ctxPtr : BitVec 64}
     {workPre : List UInt8} {s : FdCtxState} {R : Mem 64 → Prop} {m : Mem 64}
     (hWle : wPtr.toNat ≤ ctxPtr.toNat)
@@ -140,39 +91,13 @@ private theorem fd_rejoin_work_ctx {wPtr wCap ctxPtr : BitVec 64}
         (wPtr.toNat + wCap.toNat - (ctxPtr.toNat + fdCtxBytesNat)) ⋆ R) m) :
     ∃ workBs' : List UInt8,
       workBs'.length = wCap.toNat ∧ (bytesMem wPtr workBs' ⋆ R) m := by
-  have hmCx : (fdCtxMem ctxPtr s ⋆ (bytesMem wPtr workPre ⋆
+  have hmReg : (region ctxPtr fdCtxBytesNat ⋆ (bytesMem wPtr workPre ⋆
       region (ctxPtr + BitVec.ofNat 64 fdCtxBytesNat)
-        (wPtr.toNat + wCap.toNat - (ctxPtr.toNat + fdCtxBytesNat)) ⋆ R)) m := by
-    framecalc using hm
-  obtain ⟨ctxBs, hCtxLen, hm1⟩ := fdCtxMem_to_bytesMem_frame
-    (R := bytesMem wPtr workPre ⋆ region (ctxPtr + BitVec.ofNat 64 fdCtxBytesNat)
-      (wPtr.toNat + wCap.toNat - (ctxPtr.toNat + fdCtxBytesNat)) ⋆ R) hmCx
-  have hCtxPtr : ctxPtr = wPtr + BitVec.ofNat 64 workPre.length := by
-    c0_bv_omega [hWle, hCtxLe, hNoWrap, hPreLen]
-  have hm2 : ((bytesMem wPtr workPre ⋆ bytesMem (wPtr + BitVec.ofNat 64 workPre.length) ctxBs) ⋆
-      (region (ctxPtr + BitVec.ofNat 64 fdCtxBytesNat)
-        (wPtr.toNat + wCap.toNat - (ctxPtr.toNat + fdCtxBytesNat)) ⋆ R)) m := by
-    rw [← hCtxPtr]; framecalc using hm1
-  rw [← bytesMem_append] at hm2
-  have hPreCtxLen : (workPre ++ ctxBs).length = ctxPtr.toNat - wPtr.toNat + fdCtxBytesNat := by
-    simp [hPreLen, hCtxLen]
-  have hTailPtr : ctxPtr + BitVec.ofNat 64 fdCtxBytesNat =
-      wPtr + BitVec.ofNat 64 (workPre ++ ctxBs).length := by
-    c0_bv_omega [hWle, hCtxLe, hNoWrap, hPreCtxLen]
-  rw [hTailPtr] at hm2
-  let tailLen := wPtr.toNat + wCap.toNat - (ctxPtr.toNat + fdCtxBytesNat)
-  have hTailLe : tailLen ≤ 2 ^ 64 := by omega
-  have hm3 : ((bytesMem wPtr (workPre ++ ctxBs) ⋆
-      region (wPtr + BitVec.ofNat 64 (workPre ++ ctxBs).length) tailLen) ⋆ R) m := by
-    dsimp only [tailLen]; framecalc using hm2
-  rcases sep_iff.mp hm3 with ⟨mL, mR, hunLR, hdLR, hmL, hR⟩
-  rcases sep_iff.mp hmL with ⟨m1, m2, hun12, hd12, hm1', hm2'⟩
-  obtain ⟨tailBs, hTailLen, hTailMem⟩ := region_to_bytesMem hTailLe hm2'
-  have hmL' : bytesMem wPtr ((workPre ++ ctxBs) ++ tailBs) mL := by
-    rw [bytesMem_append]
-    exact sep_iff.mpr ⟨m1, m2, hun12, hd12, hm1', hTailMem⟩
-  exact ⟨(workPre ++ ctxBs) ++ tailBs, by simp [hTailLen]; omega,
-    sep_iff.mpr ⟨mL, mR, hunLR, hdLR, hmL', hR⟩⟩
+        (wPtr.toNat + wCap.toNat - (ctxPtr.toNat + fdCtxBytesNat)) ⋆ R)) m :=
+    sep_mono (P := fdCtxMem ctxPtr s) (fun _ h => fdCtxMem_to_region h) (by framecalc using hm)
+  exact bytesMem_glue_region_frame (wPtr := wPtr) (cx := ctxPtr) (sz := fdCtxBytesNat)
+    (wCap := wCap.toNat) (workPre := workPre) (m := m) hWle hCtxLe hNoWrap hPreLen
+    (by framecalc using hmReg)
 
 private theorem fd_countFreeBefore_le (entries : Array RMapEntry) (k : Nat) :
     countFreeBefore entries k ≤ min k entries.size := by
@@ -301,21 +226,21 @@ private theorem fd_init_ok_of_steps
   unfold aigerMaxM fdCecMaxOutNat at *
   have hp0Lt : pos0 < 2 ^ 64 := by have := d.aig0_len.isLt; omega
   have hp1Lt : pos1 < 2 ^ 64 := by have := d.aig1_len.isLt; omega
-  have hsP0 : s5.pos0.toNat = pos0 := by rw [hp0, hs4Eq, hs3Eq, hs2Eq]; simp
-  have hsP1 : s5.pos1.toNat = pos1 := by rw [hp1, hs4Eq, hs3Eq]; simp
-  have hsM0 : s5.M0.toNat = hdr0.M := by rw [hm0, hs4Eq, hs3Eq, hs2Eq]; simp
-  have hsI0 : s5.I0.toNat = hdr0.I := by rw [hi0, hs4Eq, hs3Eq, hs2Eq]; simp
-  have hsL0 : s5.L0.toNat = hdr0.L := by rw [hl0, hs4Eq, hs3Eq, hs2Eq]; simp
-  have hsO0 : s5.O0.toNat = hdr0.O := by rw [ho0, hs4Eq, hs3Eq, hs2Eq]; simp
-  have hsA0 : s5.A0.toNat = hdr0.A := by rw [ha0, hs4Eq, hs3Eq, hs2Eq]; simp
-  have hsM1 : s5.M1.toNat = hdr1.M := by rw [hm1, hs4Eq, hs3Eq]; simp
-  have hsI1 : s5.I1.toNat = hdr1.I := by rw [hi1, hs4Eq, hs3Eq]; simp
-  have hsL1 : s5.L1.toNat = hdr1.L := by rw [hl1, hs4Eq, hs3Eq]; simp
-  have hsO1 : s5.O1.toNat = hdr1.O := by rw [ho1, hs4Eq, hs3Eq]; simp
-  have hsA1 : s5.A1.toNat = hdr1.A := by rw [ha1, hs4Eq, hs3Eq]; simp
-  have hsNF : s5.n_free.toNat = rm.nFree := by rw [hnf, hs4Eq]; simp
-  have hsNM : s5.n_mapped.toNat = fdNMapped rm := by rw [hnm, hs4Eq]; simp
-  have hsNP : s5.n_pi_const.toNat = rm.piConsts.length := by rw [hnpc, hs4Eq]; simp
+  have hsP0 : s5.pos0.toNat = pos0 := by rw [hp0, hs4Eq, hs3Eq, hs2Eq]; simp; omega
+  have hsP1 : s5.pos1.toNat = pos1 := by rw [hp1, hs4Eq, hs3Eq]; simp; omega
+  have hsM0 : s5.M0.toNat = hdr0.M := by rw [hm0, hs4Eq, hs3Eq, hs2Eq]; simp; omega
+  have hsI0 : s5.I0.toNat = hdr0.I := by rw [hi0, hs4Eq, hs3Eq, hs2Eq]; simp; omega
+  have hsL0 : s5.L0.toNat = hdr0.L := by rw [hl0, hs4Eq, hs3Eq, hs2Eq]; simp; omega
+  have hsO0 : s5.O0.toNat = hdr0.O := by rw [ho0, hs4Eq, hs3Eq, hs2Eq]; simp; omega
+  have hsA0 : s5.A0.toNat = hdr0.A := by rw [ha0, hs4Eq, hs3Eq, hs2Eq]; simp; omega
+  have hsM1 : s5.M1.toNat = hdr1.M := by rw [hm1, hs4Eq, hs3Eq]; simp; omega
+  have hsI1 : s5.I1.toNat = hdr1.I := by rw [hi1, hs4Eq, hs3Eq]; simp; omega
+  have hsL1 : s5.L1.toNat = hdr1.L := by rw [hl1, hs4Eq, hs3Eq]; simp; omega
+  have hsO1 : s5.O1.toNat = hdr1.O := by rw [ho1, hs4Eq, hs3Eq]; simp; omega
+  have hsA1 : s5.A1.toNat = hdr1.A := by rw [ha1, hs4Eq, hs3Eq]; simp; omega
+  have hsNF : s5.n_free.toNat = rm.nFree := by rw [hnf, hs4Eq]; simp; omega
+  have hsNM : s5.n_mapped.toNat = fdNMapped rm := by rw [hnm, hs4Eq]; simp; omega
+  have hsNP : s5.n_pi_const.toNat = rm.piConsts.length := by rw [hnpc, hs4Eq]; simp; omega
   have hsPiM : s5.n_pi_m.toNat = hdr0.I + hdr0.L + rm.nFree := by
     rw [hPiM, ← hi0, ← hl0, ← hnf, hsI0, hsL0, hsNF]
   have hsGM : s5.n_gates_m.toNat = hdr0.A + hdr1.A := by
@@ -414,7 +339,7 @@ private theorem fd_init_after_scan (Γ : Env)
     (hRmap : parseRMap rmapBs hdr0.I hdr0.L hdr1.L = some rm)
     (hFreeMap : rm.nFree + fdNMapped rm = hdr1.L)
     (hIEq : hdr0.I = hdr1.I) (hOEq : hdr0.O = hdr1.O) (hOBd : hdr0.O ≤ fdCecMaxOutNat)
-    (hO0Lt : hdr0.O < 2 ^ 32)
+    (_hO0Lt : hdr0.O < 2 ^ 32)
     (hA0Len : aig0Bs.length = d.aig0_len.toNat) (hA1Len : aig1Bs.length = d.aig1_len.toNat)
     (hRmLen : rmapBs.length = d.rmap_len.toNat)
     (hA0Nz : d.aig0_ptr ≠ 0#64) (hA1Nz : d.aig1_ptr ≠ 0#64)
@@ -470,7 +395,7 @@ private theorem fd_init_after_scan (Γ : Env)
     rw [hs4Eq, hs3Eq]; simp [BitVec.toNat_ofNat]; omega
   have hSOEq : s4.O1 = s4.O0 := by rw [hs4Eq, hs3Eq, hs2Eq]; simp [hOEq]
   have hSOBd : s4.O0.toNat ≤ fdCecMaxOutNat := by
-    rw [hs4Eq, hs3Eq, hs2Eq]; simp [BitVec.toNat_ofNat]; exact hOBd
+    rw [hs4Eq, hs3Eq, hs2Eq]; simp [BitVec.toNat_ofNat]; unfold fdCecMaxOutNat at hOBd ⊢; omega
   have hWle' : s4.work_ptr.toNat ≤ cxPtr.toNat := by rwa [hs4_wp]
   have hCtxLe' : cxPtr.toNat + fdCtxBytesNat ≤ s4.work_ptr.toNat + s4.work_cap.toNat := by
     rwa [hs4_wp, hs4_wc]
@@ -678,18 +603,11 @@ public theorem fd_init_ctx_wp (Γ : Env)
     hQFail wb m' hl (by framecalc using hm')
   sym =>
     fsteps_nogrp
-    · ftactic => exact hQFail workBs m hWCapLen hm
-    · ftactic => exact hQFail workBs m hWCapLen hm
-    · ftactic => exact hQFail workBs m hWCapLen hm
-    · ftactic => exact hQFail workBs m hWCapLen hm
-    · ftactic => exact hQFail workBs m hWCapLen hm
-    · ftactic => exact hQFail workBs m hWCapLen hm
-    · ftactic => exact hQFail workBs m hWCapLen hm
-    · ftactic => exact hQFail workBs m hWCapLen hm
-    · ftactic => exact hQFail workBs m hWCapLen hm
-    · tactic =>
+    all_goals try (ftactic => exact hQFail workBs m hWCapLen hm)
+    tactic =>
         have hWPtrNz : d.work_ptr ≠ 0#64 := ‹_›
-        have hWAlign : d.work_ptr.toNat % 8 = 0 := bv64_and7_eq0_mod8 ‹(d.work_ptr &&& 7#64) = 0#64›
+        have hWAlign : d.work_ptr.toNat % 8 = 0 :=
+          RegionBytes.bv64_mod8_zero_of_and7 ‹(d.work_ptr &&& 7#64) = 0#64›
         have hWCapGe : fdCtxBytesNat ≤ d.work_cap.toNat := by
           have : ¬ d.work_cap < 200#64 := ‹_›
           rw [BitVec.lt_def, show (200#64 : BitVec 64).toNat = 200 from rfl] at this
@@ -706,7 +624,7 @@ public theorem fd_init_ctx_wp (Γ : Env)
           rw [BitVec.toNat_add, Nat.mod_eq_of_lt hNoWrap]
         let alignedEnd := (d.work_ptr + d.work_cap) &&& 0xFFFFFFFFFFFFFFF8#64
         have hAlEndLe : alignedEnd.toNat ≤ d.work_ptr.toNat + d.work_cap.toNat := by
-          rw [← hWEndEq]; exact bv64_and_f8_le _
+          rw [← hWEndEq]; exact RegionBytes.bv64_and_f8_le _
         have hW200 : (d.work_ptr + 200#64).toNat = d.work_ptr.toNat + 200 := by
           rw [BitVec.toNat_add, show (200#64 : BitVec 64).toNat = 200 from rfl,
             Nat.mod_eq_of_lt (by unfold fdCtxBytesNat at hWCapGe; omega)]
@@ -757,8 +675,8 @@ public theorem fd_init_ctx_wp (Γ : Env)
           have hPreLen : workPre.length = cxPtr.toNat - d.work_ptr.toNat := by
             simp [workPre, List.length_take]; omega
           have hPrePlusCtx : preLen + fdCtxBytesNat ≤ workBs.length := by omega
-          have hPtrCx : d.work_ptr + BitVec.ofNat 64 preLen = cxPtr := by
-            c0_bv_omega [hWle, hCtxLe, hNoWrap]
+          have hPtrCx : d.work_ptr + BitVec.ofNat 64 preLen = cxPtr :=
+            ptr_add_sub_cancel_toNat hWle
           have hPtrTail : cxPtr + BitVec.ofNat 64 fdCtxBytesNat =
               d.work_ptr + BitVec.ofNat 64 preLen + BitVec.ofNat 64 fdCtxBytesNat := by
             rw [hPtrCx]

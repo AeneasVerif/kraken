@@ -192,6 +192,7 @@ public import LeanQbe.T.Logic.FrameCalc.Std.List
 public import LeanQbe.T.Logic.FrameCalc.Std.Loop
 public import LeanQbe.T.Logic.FrameCalc.Std.RecordSupport
 public import LeanQbe.T.Logic.FrameCalc.Std.Region
+public import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
 public import LeanQbe.T.Logic.FrameCalc.Std.Store
 public import LeanQbe.T.Logic.FrameCalc.Steps
 public import LeanQbe.T.Logic.FrameCalc.Tactic

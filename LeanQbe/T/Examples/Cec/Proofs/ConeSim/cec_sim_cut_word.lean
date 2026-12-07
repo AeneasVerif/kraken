@@ -6,7 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Cec.Spec.ConeSim.cec_sim_cut_word
 public import LeanQbe.T.Examples.Cec.Src.ConeSim
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -23,7 +22,6 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSim
 
 open LeanQbe.T
-open LeanQbe.T.ProofKit
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Cec.Spec
 open LeanQbe.T.Examples.Cec.Spec.ConeSim
