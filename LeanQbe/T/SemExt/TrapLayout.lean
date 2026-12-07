@@ -1,12 +1,12 @@
 module
 
-public import Kraken.Layout
+public import Kraken.LayoutSpec
 
 /-!
 # Generic Same-Address Sentinel Trap Layout (`sem-ext` `Host.trapAt` Core)
 
 Constructs a layout-preserving sentinel program `trapProgAtAddr` over any generic
-`Kraken.Layout Instr Const` without modifying `Kraken/*`:
+`Kraken.LayoutSpec Instr Const` without modifying `Kraken/*`:
 
 * Replaces every positive-size directive sitting at `targetAddr` with an equal-sized `.word sz c0`
   data directive (which traps to `.unimplemented` when fetched as an instruction).
@@ -28,21 +28,21 @@ variable {Instr Const : Type}
 
 /-- Replace every positive-size directive at `targetAddr` with an equal-sized `.word sz zeroConst`
 sentinel directive, preserving all byte offsets and label definitions. -/
-def trapProgAtAddr [l : Kraken.Layout Instr Const] (zeroConst : Const)
+def trapProgAtAddr {l : Kraken.LayoutSpec Instr Const} (zeroConst : Const)
     (prog : Kraken.Program Instr Const) (targetAddr : Int64) : Kraken.Program Instr Const :=
   let e := l.apply prog
   prog.mapIdx fun idx d =>
     let sz := l.size d idx
     if e.addrOf idx == targetAddr && decide (0 < sz) then .word sz zeroConst else d
 
-theorem trapProgAtAddr_length [l : Kraken.Layout Instr Const] (zeroConst : Const)
+theorem trapProgAtAddr_length {l : Kraken.LayoutSpec Instr Const} (zeroConst : Const)
     (prog : Kraken.Program Instr Const) (targetAddr : Int64) :
-    (trapProgAtAddr zeroConst prog targetAddr).length = prog.length := by
+    (trapProgAtAddr (l := l) zeroConst prog targetAddr).length = prog.length := by
   simp [trapProgAtAddr]
 
-theorem trapProgAtAddr_getElem? [l : Kraken.Layout Instr Const] (zeroConst : Const)
+theorem trapProgAtAddr_getElem? {l : Kraken.LayoutSpec Instr Const} (zeroConst : Const)
     (prog : Kraken.Program Instr Const) (targetAddr : Int64) (idx : Nat) :
-    (trapProgAtAddr zeroConst prog targetAddr)[idx]? =
+    (trapProgAtAddr (l := l) zeroConst prog targetAddr)[idx]? =
       prog[idx]?.map fun d =>
         let sz := l.size d idx
         if (l.apply prog).addrOf idx == targetAddr && decide (0 < sz) then
@@ -50,7 +50,7 @@ theorem trapProgAtAddr_getElem? [l : Kraken.Layout Instr Const] (zeroConst : Con
         else d := by
   simp [trapProgAtAddr, List.getElem?_mapIdx]
 
-theorem trapProgAtAddr_size_eq [l : Kraken.Layout Instr Const] (zeroConst : Const)
+theorem trapProgAtAddr_size_eq {l : Kraken.LayoutSpec Instr Const} (zeroConst : Const)
     (prog : Kraken.Program Instr Const) (targetAddr : Int64) (idx : Nat)
     (d : Kraken.Directive Instr Const) :
     l.size
@@ -61,32 +61,32 @@ theorem trapProgAtAddr_size_eq [l : Kraken.Layout Instr Const] (zeroConst : Cons
   · rfl
   · rfl
 
-theorem trapProgAtAddr_map_size [l : Kraken.Layout Instr Const] (zeroConst : Const)
+theorem trapProgAtAddr_map_size {l : Kraken.LayoutSpec Instr Const} (zeroConst : Const)
     (prog : Kraken.Program Instr Const) (targetAddr : Int64) :
-    (l.apply (trapProgAtAddr zeroConst prog targetAddr)).program.map (·.size) =
+    (l.apply (trapProgAtAddr (l := l) zeroConst prog targetAddr)).program.map (·.size) =
       (l.apply prog).program.map (·.size) := by
   apply List.ext_getElem?
   intro i
-  simp only [List.getElem?_map, Kraken.Layout.apply, List.getElem?_mapIdx,
+  simp only [List.getElem?_map, Kraken.LayoutSpec.apply_getElem?,
     trapProgAtAddr_getElem?, Option.map_map]
   cases prog[i]? with
   | none => rfl
   | some d =>
     simp only [Option.map_some, Function.comp_apply]
-    exact congrArg some (trapProgAtAddr_size_eq zeroConst prog targetAddr i d)
+    exact congrArg some (trapProgAtAddr_size_eq (l := l) zeroConst prog targetAddr i d)
 
-theorem trapProgAtAddr_sizeBefore [l : Kraken.Layout Instr Const] (zeroConst : Const)
+theorem trapProgAtAddr_sizeBefore {l : Kraken.LayoutSpec Instr Const} (zeroConst : Const)
     (prog : Kraken.Program Instr Const) (targetAddr : Int64) (k : Nat) :
-    (l.apply (trapProgAtAddr zeroConst prog targetAddr)).sizeBefore k =
+    (l.apply (trapProgAtAddr (l := l) zeroConst prog targetAddr)).sizeBefore k =
       (l.apply prog).sizeBefore k := by
   simp only [Kraken.Executable.sizeBefore, List.map_take,
-    trapProgAtAddr_map_size zeroConst prog targetAddr]
+    trapProgAtAddr_map_size (l := l) zeroConst prog targetAddr]
 
-theorem trapProgAtAddr_addrOf [l : Kraken.Layout Instr Const] (zeroConst : Const)
+theorem trapProgAtAddr_addrOf {l : Kraken.LayoutSpec Instr Const} (zeroConst : Const)
     (prog : Kraken.Program Instr Const) (targetAddr : Int64) (k : Nat) :
-    (l.apply (trapProgAtAddr zeroConst prog targetAddr)).addrOf k =
+    (l.apply (trapProgAtAddr (l := l) zeroConst prog targetAddr)).addrOf k =
       (l.apply prog).addrOf k := by
-  have hs := trapProgAtAddr_sizeBefore zeroConst prog targetAddr k
+  have hs := trapProgAtAddr_sizeBefore (l := l) zeroConst prog targetAddr k
   dsimp only [Kraken.Executable.addrOf]
   rw [hs]
   rfl
@@ -103,15 +103,15 @@ private theorem findSome?_eq_of_map_eq {α β : Type} (f : α → Option β) :
     | some _ => rfl
     | none => exact findSome?_eq_of_map_eq f h.2
 
-private theorem apply_program_getElem? [l : Kraken.Layout Instr Const]
+private theorem apply_program_getElem? {l : Kraken.LayoutSpec Instr Const}
     (p : Kraken.Program Instr Const) (i : Nat) :
-    (l.apply p).program[i]? = p[i]?.map (fun d => { directive := d, size := l.size d i }) := by
-  simp [Kraken.Layout.apply, List.getElem?_mapIdx]
+    (l.apply p).program[i]? = p[i]?.map (fun d => { directive := d, size := l.size d i }) :=
+  Kraken.LayoutSpec.apply_getElem? l p i
 
 theorem trapProgAtAddr_findLabel [DecidableEq Instr] [DecidableEq Const]
-    [l : Kraken.Layout Instr Const] (zeroConst : Const)
+    {l : Kraken.LayoutSpec Instr Const} (zeroConst : Const)
     (prog : Kraken.Program Instr Const) (targetAddr : Int64) (lab : Kraken.Label) :
-    ((l.apply (trapProgAtAddr zeroConst prog targetAddr)).withAddresses.findSome?
+    ((l.apply (trapProgAtAddr (l := l) zeroConst prog targetAddr)).withAddresses.findSome?
       fun {directive, addr, ..} => if directive = .label lab then some addr else none) =
     ((l.apply prog).withAddresses.findSome?
       fun {directive, addr, ..} => if directive = .label lab then some addr else none) := by
@@ -124,7 +124,7 @@ theorem trapProgAtAddr_findLabel [DecidableEq Instr] [DecidableEq Const]
   | none => rfl
   | some d =>
     simp only [Option.map_some, Function.comp_apply,
-      trapProgAtAddr_addrOf zeroConst prog targetAddr i]
+      trapProgAtAddr_addrOf (l := l) zeroConst prog targetAddr i]
     by_cases hlab : d = .label lab
     · subst hlab
       have hsz : l.size (.label lab : Kraken.Directive Instr Const) i = 0 := rfl
@@ -186,19 +186,20 @@ private theorem withAddresses_length (e : Kraken.Executable Instr Const) :
   have h := congrArg List.length (Kraken.Executable.withAddresses_map_snd e.program e.startAddr)
   simpa using h
 
-theorem trapProgAtAddr_directivesAtAddress_ne [l : Kraken.Layout Instr Const] (zeroConst : Const)
+theorem trapProgAtAddr_directivesAtAddress_ne {l : Kraken.LayoutSpec Instr Const}
+    (zeroConst : Const)
     (prog : Kraken.Program Instr Const) (targetAddr a : Int64) (hne : a ≠ targetAddr) :
-    (l.apply (trapProgAtAddr zeroConst prog targetAddr)).directivesAtAddress a =
+    (l.apply (trapProgAtAddr (l := l) zeroConst prog targetAddr)).directivesAtAddress a =
       (l.apply prog).directivesAtAddress a := by
   dsimp only [Kraken.Executable.directivesAtAddress]
   apply takeWhile_toSized_of_addrMatchExcept
   apply dropWhile_addrMatchExcept
   apply addrMatchExcept_of_getElem?
   · rw [withAddresses_length, withAddresses_length]
-    simp [Kraken.Layout.apply, trapProgAtAddr_length]
+    simp [Kraken.LayoutSpec.apply_eq, trapProgAtAddr_length]
   · intro i x y hx hy
     rw [Kraken.Executable.getElem?_withAddresses_eq] at hx hy
-    simp only [Kraken.Layout.apply, List.getElem?_mapIdx, trapProgAtAddr_getElem?,
+    simp only [Kraken.LayoutSpec.apply_getElem?, trapProgAtAddr_getElem?,
       Option.map_map] at hx hy
     cases hd : prog[i]? with
     | none => rw [hd] at hy; cases hy
@@ -206,13 +207,11 @@ theorem trapProgAtAddr_directivesAtAddress_ne [l : Kraken.Layout Instr Const] (z
       rw [hd] at hx hy
       simp only [Option.map_some, Function.comp_apply, Option.some.injEq] at hx hy
       subst hx; subst hy
-      have haddr : (l.apply (trapProgAtAddr zeroConst prog targetAddr)).addrOf i =
-          (l.apply prog).addrOf i := trapProgAtAddr_addrOf zeroConst prog targetAddr i
-      dsimp only [Kraken.Layout.apply] at haddr
+      have haddr : (l.apply (trapProgAtAddr (l := l) zeroConst prog targetAddr)).addrOf i =
+          (l.apply prog).addrOf i := trapProgAtAddr_addrOf (l := l) zeroConst prog targetAddr i
       refine ⟨haddr, fun hya => ?_⟩
       have hne_i : ((l.apply prog).addrOf i == targetAddr) = false :=
         beq_eq_false_iff_ne.mpr (fun he => hne (hya.symm.trans he))
-      dsimp only [Kraken.Layout.apply] at hne_i
       simp [hne_i, haddr]
 
 end

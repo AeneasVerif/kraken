@@ -49,7 +49,7 @@ theorem armJnzGprInv_spec {fn : Reg → Bool → Sym → List Directive × FlagM
   dsimp only [armGpr] at hfn
   cases hfn
   letI := h
-  have hl' : Labels.label l = Host.addrOf j := hl
+  have hl' : Labels.label! l = Host.addrOf j := hl
   have stepBr : ∀ {k' : Nat} {x : XReg} {s' : MachineData} {post' : MachineState → Prop},
       [Kraken.Directive.instr (armJnzBit0I inv x l)].IsInfixAt Host.prog k' →
       ((s'.regs.getXReg x).toBitVec.setWidth 32).getLsbD 0 = b →
@@ -328,7 +328,7 @@ theorem armLogicImmFlagsDir_wp [Host] {n : Nat} (hn : n = 32 ∨ n = 64)
   simp only [armLogicImmFlagsDirI, Option.some.injEq] at hdir; subst hdir
   refine armDirFallsTo_wp fun {_} p next jmp Q hkQ => by
     rcases hn with rfl | rfl <;>
-      (simp only [armIselInsI, armWidthOf, t_step_simp, ConstExpr.interp,
+      (simp only [armIselInsI, armWidthOf, t_step_simp, ConstExpr.interp!,
          int64_toInt_ofBitVec_setWidth, RegWidth.bits, MemWidth.bits,
          StatusFlags.from_result, BitVec.zero];
        exact hkQ _ ⟨rfl, rfl, rfl⟩)

@@ -32,6 +32,7 @@ set_option autoImplicit false
 set_option framecalc.check true
 
 open Std Std.ExtHashMap Kraken.AArch64.Parser
+open Kraken (WellFormedLayout)
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
 open scoped LeanQbe.T.FC
 
@@ -238,16 +239,15 @@ def arm_ldr_str_prog : Program := ⸨prog|
 ⸩
 
 fc_budget 7500 in
-theorem arm_ldr_str_correct [layout : Layout] (s₀ : MachineData)
+theorem arm_ldr_str_correct [layout : WellFormedLayout arm_ldr_str_prog] (s₀ : MachineData)
     (r : ArmRec) (R : DataMem → Prop)
     (hsp_align : s₀.regs.SP.toBitVec % 16#64 = 0#64)
     (h_mem : (bytes s₀.regs.SP.toBitVec (ArmRec.toBytes r) ⋆ R) s₀.dmem) :
-    Eventually (straightlineStep (layout arm_ldr_str_prog))
+    Eventually (step1 arm_ldr_str_prog.toExecutable)
       (fun s' =>
         s'.1.regs.X0 = UInt64.ofBitVec r.b ∧
         (bytes s₀.regs.SP.toBitVec (ArmRec.toBytes { r with a := r.b }) ⋆ R) s'.1.dmem)
       ⟨s₀, layout.start⟩ := by
-  apply step_cps
   kprologue arm_ldr_str_prog with s₀
   simp only at h_mem hsp_align
   have h_ext64 (x : BitVec 64) : BitVec.extractLsb' 0 64 x = x := by
@@ -284,15 +284,15 @@ def arm_ldr_only_prog : Program := ⸨prog|
 -- goal whose E-graph has the initial pure hypotheses (`hpq`), so `framecalc` in the same
 -- `sym =>` block can alias `p` with `SP` without re-internalising `lctx`.
 fc_budget 7000 in
-theorem arm_ldr_kframe_preserves_egraph [layout : Layout] (s₀ : MachineData)
+theorem arm_ldr_kframe_preserves_egraph [layout : WellFormedLayout arm_ldr_only_prog]
+    (s₀ : MachineData)
     (r : ArmRec) (p : BitVec 64) (R : DataMem → Prop)
     (hpq : p = s₀.regs.SP.toBitVec)
     (hsp_align : s₀.regs.SP.toBitVec % 16#64 = 0#64)
     (h_mem : (bytes s₀.regs.SP.toBitVec (ArmRec.toBytes r) ⋆ R) s₀.dmem) :
-    Eventually (straightlineStep (layout arm_ldr_only_prog))
+    Eventually (step1 arm_ldr_only_prog.toExecutable)
       (fun s' => (bytes p (ArmRec.toBytes r) ⋆ R) s'.1.dmem)
       ⟨s₀, layout.start⟩ := by
-  apply step_cps
   kprologue arm_ldr_only_prog with s₀
   simp only at h_mem hsp_align hpq
   have h_ext64 (x : BitVec 64) : BitVec.extractLsb' 0 64 x = x := by
@@ -318,15 +318,15 @@ def arm_x0_ldr_str_prog : Program := ⸨prog|
 -- both target predicates and `Mem.storeInt`; `kframe` + `Addr.peelAddr` + `extractLsb'_zero_self`
 -- handle it directly without any manual `simp [ext64_self]` steps.
 fc_budget 7500 in
-theorem arm_x0_ldr_str_correct [layout : Layout] (s₀ : MachineData)
+theorem arm_x0_ldr_str_correct [layout : WellFormedLayout arm_x0_ldr_str_prog]
+    (s₀ : MachineData)
     (r : ArmRec) (R : DataMem → Prop)
     (h_mem : (Eq (r.At s₀.regs.X0.toBitVec) ⋆ R) s₀.dmem) :
-    Eventually (straightlineStep (layout arm_x0_ldr_str_prog))
+    Eventually (step1 arm_x0_ldr_str_prog.toExecutable)
       (fun s' =>
         s'.1.regs.X1 = UInt64.ofBitVec r.b ∧
         (Eq ({ r with a := r.b }.At s₀.regs.X0.toBitVec) ⋆ R) s'.1.dmem)
       ⟨s₀, layout.start⟩ := by
-  apply step_cps
   kprologue arm_x0_ldr_str_prog with s₀
   simp only at h_mem
   sym =>
@@ -349,11 +349,11 @@ def arm_stp_ldp_prog : Program := ⸨prog|
 ⸩
 
 fc_budget 9000 in
-theorem arm_stp_ldp_correct [layout : Layout] (s₀ : MachineData)
+theorem arm_stp_ldp_correct [layout : WellFormedLayout arm_stp_ldp_prog] (s₀ : MachineData)
     (r : ArmRec) (R : DataMem → Prop)
     (hsp_align : s₀.regs.SP.toBitVec % 16#64 = 0#64)
     (h_mem : (bytes s₀.regs.SP.toBitVec (ArmRec.toBytes r) ⋆ R) s₀.dmem) :
-    Eventually (straightlineStep (layout arm_stp_ldp_prog))
+    Eventually (step1 arm_stp_ldp_prog.toExecutable)
       (fun s' =>
         s'.1.regs.X3 = s₀.regs.X1 ∧
         s'.1.regs.X4 = s₀.regs.X2 ∧
@@ -361,7 +361,6 @@ theorem arm_stp_ldp_correct [layout : Layout] (s₀ : MachineData)
           (ArmRec.toBytes { r with a := s₀.regs.X1.toBitVec, b := s₀.regs.X2.toBitVec }) ⋆ R)
           s'.1.dmem)
       ⟨s₀, layout.start⟩ := by
-  apply step_cps
   kprologue arm_stp_ldp_prog with s₀
   simp only at h_mem hsp_align
   have h_ext64 (x : BitVec 64) : BitVec.extractLsb' 0 64 x = x := by
@@ -399,17 +398,16 @@ def arm_str_w_prog : Program := ⸨prog|
 ⸩
 
 fc_budget 7000 in
-theorem arm_str_w_correct [layout : Layout] (s₀ : MachineData)
+theorem arm_str_w_correct [layout : WellFormedLayout arm_str_w_prog] (s₀ : MachineData)
     (r : ArmRec) (R : DataMem → Prop)
     (hsp_align : s₀.regs.SP.toBitVec % 16#64 = 0#64)
     (h_mem : (bytes s₀.regs.SP.toBitVec (ArmRec.toBytes r) ⋆ R) s₀.dmem) :
-    Eventually (straightlineStep (layout arm_str_w_prog))
+    Eventually (step1 arm_str_w_prog.toExecutable)
       (fun s' =>
         (bytes s₀.regs.SP.toBitVec
           (ArmRec.toBytes { r with c := BitVec.extractLsb' 0 32 s₀.regs.X1.toBitVec }) ⋆ R)
           s'.1.dmem)
       ⟨s₀, layout.start⟩ := by
-  apply step_cps
   kprologue arm_str_w_prog with s₀
   simp only at h_mem hsp_align
   have h_ext64 (x : BitVec 64) : BitVec.extractLsb' 0 64 x = x := by

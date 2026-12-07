@@ -89,15 +89,17 @@ eight in-bounds bytes of `text` that hold `v` in little-endian order. -/
     | .ok v => some (Int.toBytes n v)
     | .error _ => none
 
-/-- Constant 4-byte-per-instruction `Kraken.Layout` for AArch64 starting at `baseAddr`. -/
-@[expose, instance_reducible] public def mkArm64V2Layout (baseAddr : Int64) : _root_.Layout where
+/-- Constant 4-byte-per-instruction `Kraken.LayoutSpec` for AArch64 starting at `baseAddr`. -/
+@[expose, instance_reducible] public def mkArm64V2Layout (baseAddr : Int64) :
+    Kraken.LayoutSpec _root_.Instr ConstExpr where
   start := baseAddr
   instrSize := fun _ => 4
   instrSize_pos := fun _ => by decide
 
 /-- Construct a Kraken AArch64 `_root_.Host` from `prog`, `layout`, and `< 2^64` byte bound. -/
-@[reducible, expose] public def mkArm64V2Host (prog : _root_.Program) (layout : _root_.Layout)
-    (hsmall : (Kraken.Layout.apply layout prog).sizeBefore prog.length < 2 ^ 64) :
+@[reducible, expose] public def mkArm64V2Host (prog : _root_.Program)
+    (layout : Kraken.LayoutSpec _root_.Instr ConstExpr)
+    (hsmall : (layout.apply prog).sizeBefore prog.length < 2 ^ 64) :
     _root_.Host :=
   _root_.Host.ofLayout prog layout hsmall
 
@@ -455,14 +457,14 @@ private theorem assembleArm64_definedLabels_nodup {dirs : _root_.Program} {choic
   | .word n _ => n
 
 private theorem arm64V2Layout_size_eq (baseAddr : Int64) (d : _root_.Directive) (i : Nat) :
-    @Kraken.Layout.size _ _ (mkArm64V2Layout baseAddr) d i = arm64DirSize d := by
+    (mkArm64V2Layout baseAddr).size d i = arm64DirSize d := by
   cases d <;> rfl
 
 private theorem arm64V2Layout_mapIdx_map_size (baseAddr : Int64) :
     ∀ (p : _root_.Program) (s : Nat),
       (p.mapIdx fun i d =>
         ({ directive := d
-           size := @Kraken.Layout.size _ _ (mkArm64V2Layout baseAddr) d (s + i) } :
+           size := (mkArm64V2Layout baseAddr).size d (s + i) } :
           Kraken.Sized _root_.Directive)).map (·.size) = p.map arm64DirSize
   | [], _ => rfl
   | d :: rest, s => by
@@ -474,9 +476,9 @@ private theorem arm64V2Layout_mapIdx_map_size (baseAddr : Int64) :
 
 private theorem arm64V2Layout_sizeBefore_eq_sum (baseAddr : Int64) (p : _root_.Program)
     (k : Nat) :
-    (Kraken.Layout.apply (mkArm64V2Layout baseAddr) p).sizeBefore k =
+    ((mkArm64V2Layout baseAddr).apply p).sizeBefore k =
       ((p.take k).map arm64DirSize).sum := by
-  dsimp only [Kraken.Executable.sizeBefore, Kraken.Layout.apply]
+  rw [Kraken.Executable.sizeBefore, Kraken.LayoutSpec.apply_eq]
   have h := arm64V2Layout_mapIdx_map_size baseAddr p 0
   simp only [Nat.zero_add] at h
   rw [List.map_take, h, ← List.map_take]
@@ -954,8 +956,8 @@ private theorem assembleArm64_codeBlob_refines_small {dirs : _root_.Program}
     (h : assembleArm64 dirs choices = .ok ablob) (hsz63 : ablob.bytes.size < 2 ^ 63)
     (baseAddr : Int64) :
     let prog : _root_.Program := arm64AssembledProg choices dirs ablob
-    let layout : _root_.Layout := mkArm64V2Layout baseAddr
-    let exe := Kraken.Layout.apply layout prog
+    let layout : Kraken.LayoutSpec _root_.Instr ConstExpr := mkArm64V2Layout baseAddr
+    let exe := layout.apply prog
     Kraken.Executable.sizeBefore exe prog.length = ablob.bytes.size ∧
     Kraken.Executable.sizeBefore exe prog.length < 2 ^ 64 := by
   intro prog layout exe
@@ -985,8 +987,8 @@ private theorem assembleArm64_codeBlob_refines {dirs : _root_.Program} {choices 
     {ablob : Arm64CodeBlob} (h : assembleArm64 dirs choices = .ok ablob)
     (hsz63 : ablob.bytes.size < 2 ^ 63) (baseAddr : Int64) (dig : UInt64) :
     let prog : _root_.Program := arm64AssembledProg choices dirs ablob
-    let layout : _root_.Layout := mkArm64V2Layout baseAddr
-    let exe := Kraken.Layout.apply layout prog
+    let layout : Kraken.LayoutSpec _root_.Instr ConstExpr := mkArm64V2Layout baseAddr
+    let exe := layout.apply prog
     let blob : LeanQbe.T.Asm.CodeBlob := ⟨.aarch64, ablob.bytes, dig⟩
     (∀ (i j : Nat) (l : Kraken.Label), prog[i]? = some (Kraken.Directive.label l) →
       prog[j]? = some (Kraken.Directive.label l) → i = j) ∧
@@ -1036,7 +1038,7 @@ private theorem assembleArm64_codeBlob_refines {dirs : _root_.Program} {choices 
     obtain ⟨_, _, _, _, hlab⟩ := hsym sym off hl
     exact hlab
   refine ⟨hu, hsym, hbytesLen.symm, hsmall, fun i hi => ?_⟩
-  have hszAny : ∀ d idx, @Kraken.Layout.size _ _ (mkArm64V2Layout baseAddr) d idx =
+  have hszAny : ∀ d idx, (mkArm64V2Layout baseAddr).size d idx =
       arm64DirSize d :=
     fun d idx => arm64V2Layout_size_eq baseAddr d idx
   by_cases hi1 : i < (expandArm64Nops choices dirs).length
@@ -1056,7 +1058,7 @@ private theorem assembleArm64_codeBlob_refines {dirs : _root_.Program} {choices 
         (0 + (((expandArm64Nops choices dirs).take i).map arm64DirSize).sum) := by
       change baseAddr + Int64.ofNat (Kraken.Executable.sizeBefore exe i) = _; rw [hoff]
     dsimp only [exe, blob] at href hpcEq hoff ⊢
-    simp only [hszAny, hpcEq, hoff, hget]
+    simp only [hpcEq, hoff, hget]
     cases hdir : (expandArm64Nops choices dirs)[i] <;> simp only [hdir] at href ⊢ <;> exact href
   · let j := i - (expandArm64Nops choices dirs).length
     have hj : j < (arm64PoolTailByteArrays ablob).length := by
@@ -1088,7 +1090,7 @@ private theorem assembleArm64_codeBlob_refines {dirs : _root_.Program} {choices 
       rw [hexact, arm64PoolTailByteArrays_flatMap, List.append_assoc]
     have hsl := byteArrays_slice_eq (arm64PoolTailByteArrays ablob) codeBuf.data.toList ablob.bytes
       hbytesEq j hj
-    have hszEq : @Kraken.Layout.size _ _ layout prog[i] i =
+    have hszEq : layout.size prog[i] i =
         (arm64PoolTailByteArrays ablob)[j].size := by
       rw [arm64V2Layout_size_eq, hget]; rfl
     dsimp only
@@ -1112,12 +1114,12 @@ public structure Arm64V2CodeLoaded (DecodeRel : Arm64V2DecodeRel)
   arch_eq : img.arch = .aarch64
   blob_digest_ok : (LeanQbe.T.Asm.CodeBlob.mkChecked .aarch64 img.text).verifyDigest = true
   fits_addr : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64
-  layout_start : @Kraken.Layout.start _ _ h.layout = baseAddr
+  layout_start : h.layout.start = baseAddr
   labels_unique : @_root_.Host.LabelsUnique h
   refines_prog : ∃ (labelsNat : String → Option Nat) (poolAddr : UInt64 → Option Nat),
     Arm64PoolSound img.text poolAddr ∧
     LeanQbe.T.Asm.CodeBlobRefinesProg (DecodeRel baseAddr labelsNat poolAddr) 4 arm64EvalWord
-      arm64LabelsOf h.prog h.layout (LeanQbe.T.Asm.CodeBlob.mkChecked .aarch64 img.text)
+      arm64LabelsOf h.prog h.layout.toSpec (LeanQbe.T.Asm.CodeBlob.mkChecked .aarch64 img.text)
   entry_addr : ∀ e ∈ img.entries,
     ∃ k : Nat, h.prog[k]? = some (.label e.1) ∧
       Kraken.Executable.sizeBefore h.exe k = e.2 ∧
@@ -1146,7 +1148,7 @@ public theorem Arm64V2CodeLoaded.mono {DecodeRel₁ DecodeRel₂ : Arm64V2Decode
 public theorem Arm64V2CodeLoaded.text_size_eq {DecodeRel : Arm64V2DecodeRel}
     {img : CodeImage} {baseAddr : Int64} {h : _root_.Host}
     (hload : Arm64V2CodeLoaded DecodeRel img baseAddr h) :
-    img.text.size = Kraken.Executable.sizeBefore (Kraken.Layout.apply h.layout h.prog)
+    img.text.size = Kraken.Executable.sizeBefore (Kraken.Layout.apply h.prog h.layout)
       h.prog.length :=
   let ⟨_, _, _, href⟩ := hload.refines_prog
   href.1
@@ -1172,7 +1174,7 @@ public theorem Arm64V2CodeLoaded.entry_label_eq {DecodeRel : Arm64V2DecodeRel}
   let hspec := (assembleArm64CodeImage_spec choices globals dirs img hbuild).choose_spec
   have hsz63 : ablob.bytes.size < 2 ^ 63 := by rw [hspec.2.1]; exact hspec.2.2.2.2.1
   let prog := arm64AssembledProg choices dirs ablob
-  have hsmall : (Kraken.Layout.apply (mkArm64V2Layout baseAddr) prog).sizeBefore
+  have hsmall : ((mkArm64V2Layout baseAddr).apply prog).sizeBefore
       prog.length < 2 ^ 64 :=
     (assembleArm64_codeBlob_refines_small hspec.1 hsz63 baseAddr).2
   mkArm64V2Host prog (mkArm64V2Layout baseAddr) hsmall
@@ -1187,7 +1189,7 @@ public theorem arm64V2HostOfBuild_loaded (choices : RelaxChoices) (globals : Lis
     let h := arm64V2HostOfBuild choices globals dirs img hbuild baseAddr
     let ablob := (assembleArm64CodeImage_spec choices globals dirs img hbuild).choose
     h.prog = arm64AssembledProg choices dirs ablob ∧
-    h.layout = mkArm64V2Layout baseAddr ∧
+    h.layout.toSpec = mkArm64V2Layout baseAddr ∧
     Arm64V2CodeLoaded ArmXmlKrakenDecodeRel img baseAddr h := by
   let ablob := (assembleArm64CodeImage_spec choices globals dirs img hbuild).choose
   have hspec := (assembleArm64CodeImage_spec choices globals dirs img hbuild).choose_spec

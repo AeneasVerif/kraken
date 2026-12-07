@@ -249,12 +249,12 @@ private theorem directivesInterp_append_inert_of_size_zero (h : _root_.Host) :
       (∀ c ∈ l₁, c ∈ Kraken.Executable.program (@Host.exe h) ∧ c.size = 0) →
       (@_root_.Directives.interp (_root_.Executable.labels (@Host.exe h)) (l₁ ++ l₂) data pc ret) =
         (@_root_.Directives.interp (_root_.Executable.labels (@Host.exe h)) l₂ data pc ret) :=
-  LeanQbe.T.Native.directivesInterp_append_inert_of_size_zero h.layout h.prog (@Host.exe h)
+  LeanQbe.T.Native.directivesInterp_append_inert_of_size_zero h.prog h.layout (@Host.exe h)
     (@Host.exe_getElem? h)
     (@_root_.Directives.interp (_root_.Executable.labels (@Host.exe h)))
-    (fun k d _ds data pc ret hsz =>
-      @inert_of_size_zero h.layout (_root_.Executable.labels (@Host.exe h)) k d hsz data
-        ⟨pc, pc + Int64.ofNat (@Kraken.Layout.size _ _ h.layout d k)⟩ _ ret)
+    (fun k d _ds data pc ret hpk hsz =>
+      @inert_of_size_zero h.prog h.layout (_root_.Executable.labels (@Host.exe h)) k d hpk hsz data
+        ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ _ ret)
 
 private theorem directivesInterp_inert_of_size_zero (h : _root_.Host)
     (ds : List (Kraken.Sized _root_.Directive)) (data : MachineData) (pc : Int64)
@@ -262,13 +262,13 @@ private theorem directivesInterp_inert_of_size_zero (h : _root_.Host)
     (hall : ∀ c ∈ ds, c ∈ Kraken.Executable.program (@Host.exe h) ∧ c.size = 0) :
     (@_root_.Directives.interp (_root_.Executable.labels (@Host.exe h)) ds data pc ret) =
       ret pc data :=
-  LeanQbe.T.Native.directivesInterp_inert_of_size_zero h.layout h.prog (@Host.exe h)
+  LeanQbe.T.Native.directivesInterp_inert_of_size_zero h.prog h.layout (@Host.exe h)
     (@Host.exe_getElem? h)
     (@_root_.Directives.interp (_root_.Executable.labels (@Host.exe h)))
     (fun _ _ _ => rfl)
-    (fun k d _ds data pc ret hsz =>
-      @inert_of_size_zero h.layout (_root_.Executable.labels (@Host.exe h)) k d hsz data
-        ⟨pc, pc + Int64.ofNat (@Kraken.Layout.size _ _ h.layout d k)⟩ _ ret)
+    (fun k d _ds data pc ret hpk hsz =>
+      @inert_of_size_zero h.prog h.layout (_root_.Executable.labels (@Host.exe h)) k d hpk hsz data
+        ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ _ ret)
     ds data pc ret hall
 
 private theorem host_addrOf_eq_base_add
@@ -286,7 +286,7 @@ private theorem stepB_eq_host_step_of_pos_dir
     (hload : X64V2CodeLoaded XedKrakenDecodeRel img baseAddr h)
     (hno : noBareRelLabelProg h.prog = true)
     {st : MachineState} {Q : MachineState → Prop}
-    (hstep : @step1 h.layout (@Host.exe h) st Q)
+    (hstep : step1 (@Host.exe h) st Q)
     {k : Nat} {c : Kraken.Sized _root_.Directive}
     (hcProg : (Kraken.Executable.program (@Host.exe h))[k]? = some c)
     (hcPos : 0 < c.size)
@@ -299,7 +299,7 @@ private theorem stepB_eq_host_step_of_pos_dir
     intro x hx
     have hxDs : x ∈ Kraken.Executable.directivesAtAddress exe (@Host.addrOf h k) := by
       rw [hds]; simp [hx]
-    exact ⟨Kraken.Executable.mem_of_mem_directivesAtAddress hxDs, hpre0 x hx⟩
+    exact ⟨mem_program_of_mem_directivesAtAddress hxDs, hpre0 x hx⟩
   have hhk := @Host.exe_getElem? h k
   rw [hcProg] at hhk
   cases hpk : h.prog[k]? with
@@ -312,12 +312,12 @@ private theorem stepB_eq_host_step_of_pos_dir
     have hstepEq :
         _root_.Executable.step exe st .done =
           @_root_.Directives.interp (_root_.Executable.labels exe)
-            [{ directive := d, size := @Kraken.Layout.size _ _ h.layout d k }] st.data st.pc
+            [{ directive := d, size := h.layout.size k }] st.data st.pc
             (fun pc' s' => .done ⟨s', pc'⟩) := by
       unfold _root_.Executable.step
       rw [hpc, hds]
       exact directivesInterp_append_inert_of_size_zero h pre
-        [{ directive := d, size := @Kraken.Layout.size _ _ h.layout d k }]
+        [{ directive := d, size := h.layout.size k }]
         st.data (@Host.addrOf h k) _ hpreMem
     rw [hstepEq]
     rcases hload.refines_prog with ⟨htotText, _, href⟩
@@ -329,45 +329,50 @@ private theorem stepB_eq_host_step_of_pos_dir
     have hdk : h.prog[k] = d := (List.getElem?_eq_some_iff.mp hpk).2
     cases d with
     | label lbl =>
-      have hz : @Kraken.Layout.size _ _ h.layout (.label lbl) k = 0 := rfl
-      change 0 < @Kraken.Layout.size _ _ h.layout (.label lbl) k at hcPos
+      have hz : h.layout.size k = 0 := by unfold Kraken.Layout.size; rw [hpk]
+      change 0 < h.layout.size k at hcPos
       omega
     | byteArray bs =>
-      have hbsPos : 0 < bs.size := hcPos
+      have hbsPos : 0 < bs.size := by
+        have hszB : h.layout.size k = bs.size := by unfold Kraken.Layout.size; rw [hpk]
+        change 0 < h.layout.size k at hcPos
+        omega
       have hneEmpty : bs.isEmpty = false := by
         cases hbs : bs.size with
         | zero => omega
         | succ _ => simp [ByteArray.isEmpty, hbs]
       have hunimpl : (@_root_.Directives.interp (_root_.Executable.labels exe)
-          [{ directive := .byteArray bs
-             size := @Kraken.Layout.size _ _ h.layout (.byteArray bs) k }]
+          [{ directive := .byteArray bs, size := h.layout.size k }]
           st.data st.pc (fun pc' s' => .done ⟨s', pc'⟩)) =
           .unimplemented s!"Unimplemented: execution reached data block at {st.pc}" := by
         simp [_root_.Directives.interp, _root_.Directive.interp, hneEmpty]
-      have hfail : (@step1 h.layout exe st Q) = False := by
+      have hfail : step1 exe st Q = False := by
         change (_root_.Executable.step exe st .done).All Q = False
         rw [hstepEq, hunimpl]; rfl
       exact False.elim (hfail ▸ hstep)
     | word bytes e =>
       have hne0 : bytes ≠ 0 := by
-        change 0 < bytes at hcPos
+        have hszW : h.layout.size k = bytes := by unfold Kraken.Layout.size; rw [hpk]
+        change 0 < h.layout.size k at hcPos
         omega
       have hunimpl : (@_root_.Directives.interp (_root_.Executable.labels exe)
-          [{ directive := .word bytes e
-             size := @Kraken.Layout.size _ _ h.layout (.word bytes e) k }]
+          [{ directive := .word bytes e, size := h.layout.size k }]
           st.data st.pc (fun pc' s' => .done ⟨s', pc'⟩)) =
           .unimplemented s!"Unimplemented: execution reached data word at {st.pc}" := by
         cases bytes with
         | zero => exact absurd rfl hne0
         | succ _ => rfl
-      have hfail : (@step1 h.layout exe st Q) = False := by
+      have hfail : step1 exe st Q = False := by
         change (_root_.Executable.step exe st .done).All Q = False
         rw [hstepEq, hunimpl]; rfl
       exact False.elim (hfail ▸ hstep)
     | instr ins =>
       simp only [hdk] at hrefK
+      have hszEq : h.layout.size k = h.layout.toSpec.size (.instr ins) k := by
+        unfold Kraken.Layout.size Kraken.LayoutSpec.size; rw [hpk]
+      rw [← hszEq] at hrefK
       rcases hrefK with ⟨hsz1, hsz15, htailFn⟩
-      let sz := @Kraken.Layout.size _ _ h.layout (.instr ins) k
+      let sz := h.layout.size k
       have hnoff : Kraken.Executable.sizeBefore exe (k + 1) =
           Kraken.Executable.sizeBefore exe k + sz := by
         have hsu := Kraken.Executable.sizeBefore_succ exe hcProg
@@ -402,7 +407,7 @@ private theorem stepB_eq_host_step_of_pos_dir
             img.text.extract off stop :=
         byteArray_extract_append img.text (Nat.le_add_right off sz) hstop hstopLe
       have htail := htailFn (img.text.extract (off + sz) stop).data.toList
-      have haddrEq : (@Kraken.Layout.apply _ _ h.layout h.prog).addrOf k =
+      have haddrEq : (h.layout.toSpec.apply h.prog).addrOf k =
           baseAddr + Int64.ofNat off := host_addrOf_eq_base_add hload k
       rw [haddrEq] at htail
       dsimp only [CodeBlob.mkChecked] at htail
@@ -411,7 +416,7 @@ private theorem stepB_eq_host_step_of_pos_dir
           (img.text.extract (off + sz) stop).data.toList)
         sz ins (baseAddr + Int64.ofNat off) (x64LabelsOf exe) at htail
       obtain ⟨x, dec, hdecX, hdecK, hlenDec, hinterp⟩ :=
-        decodeToKraken_of_decodeRel ⟨x64LabelsOf exe⟩ hnoIns htail
+        decodeToKraken_of_decodeRel (_root_.Executable.labels exe) hnoIns htail
       rw [hsliceEq] at hdecX
       have hsliceLen : 1 ≤ dec.len ∧ dec.len ≤ (img.text.extract off stop).size := by
         rw [ByteArray.size_extract]; omega
@@ -423,12 +428,11 @@ private theorem stepB_eq_host_step_of_pos_dir
           (@_root_.Directives.interp (_root_.Executable.labels exe)
             [{ directive := .instr ins, size := sz }]
             st.data st.pc (fun pc' s' => Effects.done ⟨s', pc'⟩)) =
-            (@_root_.Instr.interp ⟨x64LabelsOf exe⟩ ins st.data
+            (@_root_.Instr.interp (_root_.Executable.labels exe) ins st.data
               ⟨st.pc, st.pc + Int64.ofNat sz⟩
               (fun data' => Effects.done ⟨data', st.pc + Int64.ofNat sz⟩)
               (fun tgt data' => Effects.done ⟨data', tgt⟩)) := by
         simp only [_root_.Directives.interp, _root_.Directive.interp]
-        rfl
       have hright :
           stepB img baseAddr st .done =
             (@_root_.Instr.interp (decLabels dec st.pc) dec.instr st.data
@@ -463,13 +467,13 @@ private noncomputable def x64ByteSemBridge :
   hLoaded := x64LoadedOk XedKrakenDecodeRel
   ProgClean := fun p => noBareRelLabelProg p = true
   byteSem := byteSem
-  stepDone := fun h st => letI := h.layout; _root_.Executable.step (@Host.exe h) st .done
+  stepDone := fun h st => _root_.Executable.step (@Host.exe h) st .done
   stepBDone := fun img baseAddr st => stepB img baseAddr st .done
   doneEff := Effects.done
   effAll := fun e P => Effects.All P e
   effReach := x64EffectsReach
-  layoutOf := @Host.layout
   progOf := @Host.prog
+  layoutOf := @Host.layout
   exeOf := @Host.exe
   addrOf := @Host.addrOf
   hStep1 := fun _ _ _ => rfl

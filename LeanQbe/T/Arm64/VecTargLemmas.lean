@@ -85,7 +85,7 @@ theorem armNeonLabelClean : Rega.LabelClean armNeonTarget.toIsa where
 /-! ## 2. Concrete Kraken AArch64 NEON `TargetLayout` -/
 
 /-- Uniform AArch64 NEON layout: 4 bytes per instruction, 0 bytes per label, base `0x1000`. -/
-@[expose, instance_reducible] def armNeonUniformLayout : Layout where
+@[expose, instance_reducible] def armNeonUniformLayout : LayoutSpec where
   start := 0x1000
   instrSize _ := 4
   instrSize_pos _ := by decide
@@ -124,7 +124,7 @@ private theorem size_map_armNeonUniformLayout :
 theorem armNeonUniformLayout_small (p : List Directive) (h : armNeonProgSmall p = true) :
     (armNeonUniformLayout.apply p).sizeBefore p.length < 2 ^ 64 := by
   have hs : (armNeonUniformLayout.apply p).sizeBefore p.length = (p.map armNeonDirSize).sum := by
-    simp only [Kraken.Executable.sizeBefore, Kraken.Layout.apply]
+    simp only [Kraken.Executable.sizeBefore, Kraken.LayoutSpec.apply_eq]
     rw [List.take_of_length_le (by simp)]
     simpa using congrArg List.sum (size_map_armNeonUniformLayout p 0)
   rw [hs]
@@ -699,7 +699,7 @@ private theorem dirClean_preserves_v8_15_x18 {d : Directive} (hc : Native.dirCle
 private theorem maskOutsideHost_getElem?_label {h : Host} {k len i : Nat} {l : Sym}
     (hget : (maskOutsideHost h k len).prog[i]? = some (.label l)) :
     h.prog[i]? = some (.label l) := by
-  change (maskProgOutside h.layout h.prog k len)[i]? = some (.label l) at hget
+  change (maskProgOutside h.layout.toSpec h.prog k len)[i]? = some (.label l) at hget
   rw [maskProgOutside_getElem?] at hget
   cases hp : h.prog[i]? with
   | none => rw [hp] at hget; cases hget
@@ -707,7 +707,7 @@ private theorem maskOutsideHost_getElem?_label {h : Host} {k len i : Nat} {l : S
     rw [hp, Option.map_some, Option.some.injEq] at hget
     cases d with
     | label l' =>
-      have : maskDirOutside h.layout k len i (.label l') = .label l' := by
+      have : maskDirOutside h.layout.toSpec k len i (.label l') = .label l' := by
         dsimp only [maskDirOutside]; split <;> rfl
       rw [this] at hget; cases hget; rfl
     | instr _ | byteArray _ | word _ _ =>
@@ -725,7 +725,7 @@ private theorem armNeon_d8_d15_preserved_mask {h : Host} {k : Nat} {code : List 
     (hinf : code.IsInfixAt h.prog k) (hclean : Native.abiClean code = true)
     {s : MachineData} {hi : VReg → BitVec 384} {pc : Int64} {P : ArmNeonState → Prop}
     (hev : Eventually (armNeonStep (maskOutsideHost h k code.length)) P ⟨⟨s, hi⟩, pc⟩) :
-    Eventually (@step1 h.layout (@Host.exe h))
+    Eventually (step1 (@Host.exe h))
       (fun st' => P ⟨⟨st'.data, hi⟩, st'.pc⟩ ∧
         (∀ v ∈ armVecCalleeSaved, st'.data.vregs.get128 v = s.vregs.get128 v) ∧
         (∀ v ∈ armVecCalleeSaved,

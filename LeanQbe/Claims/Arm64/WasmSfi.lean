@@ -59,7 +59,7 @@ section KeyDefinitions
 
 /-- Single AArch64 omnisemantic step `step1 e s post` evaluates `Executable.step` under
 `Effects.All`. -/
-theorem step1_def [Layout] (e : Executable) (s : MachineState) (post : MachineState → Prop) :
+theorem step1_def (e : Executable) (s : MachineState) (post : MachineState → Prop) :
     step1 e s post ↔ (Executable.step e s .done).All post := Iff.rfl
 
 end KeyDefinitions

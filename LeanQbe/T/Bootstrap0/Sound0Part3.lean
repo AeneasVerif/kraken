@@ -327,7 +327,7 @@ private theorem fallsTo_shMaskCl0 (imm : UInt64) (s : MachineData) :
             ((((s.regs.get64 .rcx).setWidth 32) &&& BitVec.ofNat 32 imm.toNat).setWidth 64),
           status := status' }) := by
   intro _ _ _ _ _ hk
-  simp only [t_step_simp, ConstExpr.interp, Effects.All, Reg64s.set,
+  simp only [t_step_simp, ConstExpr.interp!, Effects.All, Reg64s.set,
     BitVec.zeroExtend_eq_setWidth]
   intro _
   have htr : (Int64.ofNat imm.toNat).toBitVec.truncate 32 = BitVec.ofNat 32 imm.toNat := by

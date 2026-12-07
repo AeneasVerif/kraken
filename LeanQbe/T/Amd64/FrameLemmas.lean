@@ -38,7 +38,7 @@ theorem x64FrameSize_mod (ns : Nat) : x64FrameSize ns % 16 = 8 := by
 theorem x64AtSpR10_interp [Labels] (regs : Reg64s) (p : Std.Rco Int64) :
     (@AddrExpr.interp _ ⟨.W64⟩ x64AtSpR10 regs p).zeroExtend 64 =
       regs.get64 .rsp + regs.get64 .r10 := by
-  simp only [AddrExpr.interp, BitVec.toAddressSize, BitVec.take, Width.bytes, ConstExpr.interp,
+  simp only [AddrExpr.interp, BitVec.toAddressSize, BitVec.take, Width.bytes, ConstExpr.interp!,
     Int64.toInt_zero, Int.add_zero, BitVec.signed, BitVec.extractLsb'_eq_self,
     BitVec.zeroExtend, BitVec.setWidth_eq]
   rw [show (↑(1 : Nat) : Int) = 1 from rfl, Int.mul_one]
@@ -596,7 +596,6 @@ private theorem x64Call_spec {h : Host} {k : Nat} {sym : Sym} {s : MachineData}
   refine Host.eventually_of_interp_cps (List.isInfixAt_singleton.mp hc) ?_
   dsimp only [x64CallD]; simp only [t_step_simp, Width.bytesv, Width.bytes, Width.bits]
   sym => kstep; kframe; kstep; tactic =>
-  rw [Int64.ofBitVec_toBitVec, Int64.add_comm, Int64.sub_add_cancel]
   exact x64Call_cont rfl (frame_upd_regs (fun _ hr =>
     get64_set64_of_not_mem List.mem_cons_self hr) rfl (Or.inl rfl)) (by framecalc) hk
 
@@ -647,7 +646,7 @@ theorem x64SymAddr_spec {h : Host} {k : Nat} {sym : Sym} {rd : Reg64} {s : Machi
           disp := .sub (.label sym) .after_current_instruction } s.regs
         ⟨Host.addrOf k, Host.addrOf (k + 1)⟩).zeroExtend 64 =
         (Labels.label sym).toBitVec := by
-    simp only [AddrExpr.interp, ConstExpr.interp,
+    simp only [AddrExpr.interp, ConstExpr.interp!,
       BitVec.zeroExtend_eq_setWidth, BitVec.setWidth_eq, Int.add_zero]
     rw [BitVec.ofInt_add]
     simp only [← Int64.toInt_toBitVec, BitVec.ofInt_toInt, ← Int64.toBitVec_add]

@@ -68,12 +68,12 @@ theorem x64V2Cert_codeBlob_sound
     (Γ : Env) (hwf : ∀ f ∈ certMod.fns, f.Wf)
     (hwp : ∀ f ∈ certMod.fns, ∀ xs m Q X, Γ f.name f.as f.rs xs m Q X → Func.wp Γ f.body xs m Q X) :
     ∃ (effProg : _root_.Program) (k₀ : Nat) (h : _root_.Host),
-      h.prog = effProg ∧ h.layout = mkX64V2Layout rc effProg baseAddr ∧
+      h.prog = effProg ∧ h.layout.toSpec = mkX64V2Layout rc effProg baseAddr ∧
       x64V2Cert.code.IsInfixAt h.prog k₀ ∧
       blob.arch = .x86_64 ∧ blob.verifyDigest = true ∧
       @_root_.Host.LabelsUnique h ∧
       CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf
-        effProg h.layout blob ∧
+        effProg h.layout.toSpec blob ∧
       (∀ f ∈ certMod.fns,
         x64Target.Defined h f.name ∧
         x64Target.FnSpec h f.name
@@ -87,12 +87,12 @@ theorem x64V2Scc_codeBlob_sound
     (hasm : assembleX64With rc x64V2Scc.code entry? = .ok blob) (baseAddr : Int64)
     (hwf : ∀ f ∈ certMod.fns, f.Wf) :
     ∃ (effProg : _root_.Program) (k₀ : Nat) (h : _root_.Host),
-      h.prog = effProg ∧ h.layout = mkX64V2Layout rc effProg baseAddr ∧
+      h.prog = effProg ∧ h.layout.toSpec = mkX64V2Layout rc effProg baseAddr ∧
       x64V2Scc.code.IsInfixAt h.prog k₀ ∧
       blob.arch = .x86_64 ∧ blob.verifyDigest = true ∧
       @_root_.Host.LabelsUnique h ∧
       CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf
-        effProg h.layout blob ∧
+        effProg h.layout.toSpec blob ∧
       (∀ f ∈ certMod.fns,
         x64Target.Defined h f.name ∧
         x64Target.FnSpec h f.name

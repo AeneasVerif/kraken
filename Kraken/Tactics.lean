@@ -8,6 +8,24 @@ Core tactics and theorems for stepping through Kraken assembly proofs.
 
 public import Kraken.Attribute
 import Kraken.Layout
+import Kraken.OmniSemantics
+
+public section
+
+attribute [ksimp]
+  BitVec.add_zero
+  BitVec.ofInt_add
+  BitVec.ofInt_ofNat
+  BitVec.ofInt_toInt
+  BitVec.ofNat_uInt64ToNat
+  BitVec.setWidth_eq
+  Nat.shiftRight_zero
+  UInt64.sub_add_cancel
+  UInt64.toBitVec_ofNat
+  UInt64.toBitVec_sub
+  UInt64.toNat_toBitVec
+
+end
 
 public meta section
 
@@ -80,17 +98,14 @@ elab_rules : tactic
           `(rcasesPat| $id:ident)
       let statePat ← `(rcasesPat| ⟨$[$statePats],*⟩)
 
-      let straightlineStepId := mkIdent `straightlineStep
-      let execStraightlineId := mkIdent `Executable.straightline
+      let step1Id := mkIdent `step1
 
       evalTactic (← `(tactic|
         (let ss := $s
-         change ($straightlineStepId:ident _ ⟨ss, _⟩ _)
+         change (Eventually ($step1Id:ident (Kraken.Layout.apply $p _)) _
+           ⟨ss, (Kraken.Layout.apply $p _).startAddr⟩)
          obtain $statePat:rcasesPat := $s
-         delta $p
-         dsimp only [$straightlineStepId:ident, $execStraightlineId:ident]
-         rw [Executable.directivesFromStart]
-         simp [List.mapIdx, List.mapIdx.go])))
+         rw [← Kraken.Executable.addrOf_zero])))
 
 --------------------------------------------------------------------------------
 
@@ -147,7 +162,7 @@ private def isSymbolicRegAccessor (env : Environment) (f : Expr) (args : Array E
       false
   | none => false
 
-def kdeltaBetaOnly (targets : NameSet) (maxInstrCount : Option (IO.Ref Nat)) : DSimproc :=
+def kdeltaBetaOnly (targets : NameSet) : DSimproc :=
   fun e => do
   -- This focuses on application nodes.
   unless e.isApp && e.getAppFn'.constName?.any targets.contains do return .rfl
@@ -161,54 +176,25 @@ def kdeltaBetaOnly (targets : NameSet) (maxInstrCount : Option (IO.Ref Nat)) : D
   -- argument position, which we know for a fact happens quite a bunch in our
   -- semantics. Concretely: `f (let x = ... in arg)` => `let x = ... in f arg`.
   peelArgsLets args 0 #[] #[] fun (args : Array Expr) (fvars : Array Expr) => do
-
-    if f.isConstOf `Effects.All && args[1]!.isApp && args[1]!.getAppFn'.isConstOf `Directives.interp then
-      -- We optionally track how many times we've hit Directives.interp -- this tracks how
-      -- many instructions we've stepped through.
-      if (← maxInstrCount.mapM (·.get)) = .some 0 then
-        return .rfl
-      maxInstrCount.forM (fun r => r.modify (· - 1))
-
-      -- Finding a node of the form `Effects.All ... (Directives.interp ...)`
-      -- means that we are ready to step through. We manually force reduction of
-      -- Directives.interp (since it is *not* is our list of targets), then let
-      -- everything simplify until we're called again.
-      let some arg1 ← Meta.unfoldDefinition? args[1]! true | throwError "can't unfold Directives.interp"
-      let e := mkAppN f (args.set! 1 arg1)
-      let e' ← shareCommon e
-      let e'' ← mkLetFVars fvars e'
-      return .step e''
-      -- TODO: we could here have a post := in the simproc that forces the
-      -- result to be .step ... (done := true) to prevent the next unrolling of
-      -- Directives.interp from being applied. This would essentially allow
-      -- implementing a kstep1 tactic (and leave it to done := false to keep
-      -- stepping until something blocks).
-
-      -- Essentially this behavior allows us to keep reducing and stepping,
-      -- until we have no steps left to apply and YET the goal has landed us
-      -- back on something that is neither Effects.All ... (Directives.interp
-      -- ...), nor Effects.All ... (require_exec_access ...), handled in the
-      -- case below.
+    -- Application, *sans* the let-bindings in the arguments.
+    let e_rebuilt := mkAppN f args
+    -- Remember that `Meta.unfoldDefinition` is "smart" and wants to see the whole
+    -- application node `f ...` before deciding whether it's worth doing a step of
+    -- delta and replacing `f` with its definition.
+    -- Avoid expanding 16-/31-way register table matches on symbolic register variables.
+    if !isSymbolicRegAccessor (← getEnv) f args then
+      if let some e' ← Meta.unfoldDefinition? e_rebuilt true then
+        let e' ← shareCommon e'
+        let e'' ← betaRevS e'.getAppFn e'.getAppRevArgs
+        let e'' ← mkLetFVars fvars e''
+        return .step e''
+    if fvars.size > 0 then
+      -- Can't reduce application, but we should at least hoist the lets!
+      let e ← mkLetFVars fvars e_rebuilt
+      return .step e
     else
-      -- Application, *sans* the let-bindings in the arguments.
-      let e_rebuilt := mkAppN f args
-      -- Remember that `Meta.unfoldDefinition` is "smart" and wants to see the whole
-      -- application node `f ...` before deciding whether it's worth doing a step of
-      -- delta and replacing `f` with its definition.
-      -- Avoid expanding 16-/31-way register table matches on symbolic register variables.
-      if !isSymbolicRegAccessor (← getEnv) f args then
-        if let some e' ← Meta.unfoldDefinition? e_rebuilt true then
-          let e' ← shareCommon e'
-          let e'' ← betaRevS e'.getAppFn e'.getAppRevArgs
-          let e'' ← mkLetFVars fvars e''
-          return .step e''
-      if fvars.size > 0 then
-        -- Can't reduce application, but we should at least hoist the lets!
-        let e ← mkLetFVars fvars e_rebuilt
-        return .step e
-      else
-        -- Really nothing to do here.
-        return .rfl
+      -- Really nothing to do here.
+      return .rfl
 
 def gimmickId (p: Prop): Prop := p
 
@@ -266,6 +252,7 @@ def kbeta: DSimproc := fun e => do
 def kdsimpProj : DSimproc := fun e => do
   let f := e.getAppFn
   let .const declName _ := f | return .rfl
+  if declName == `Labels.label? then return .rfl
   let some _projInfo ← getProjectionFnInfo? declName | return .rfl
   let reduceProjCont? (e? : Option Expr) : DSimpM Result := do
     match e? with
@@ -366,15 +353,14 @@ partial def evalSymKStep : Grind.GrindTactic :=
     )
     pure { goal with mvarId }
 
-  -- Apply the debug gimmick. We actually *do* expect the goal to be in this form (see comment in
-  -- kdeltaBetaOnly).
+  -- Apply the debug gimmick. We actually *do* expect the goal to be in this form.
   let goal ← insertGimmick goal
 
   let env ← getEnv
 
   let declsForDSimp := kstepExtension.getState env
   let maxInstrCount ← maxSteps?.mapM (IO.mkRef ·)
-  let kdsimpDecls := kdeltaBetaOnly declsForDSimp maxInstrCount
+  let kdsimpDecls := kdeltaBetaOnly declsForDSimp
 
   -- https://lean-lang.org/doc/api/Lean/Meta/Sym/Simp/SimpM.html
   -- note the "contextual ite handling" --> are we doing this?
@@ -391,178 +377,274 @@ partial def evalSymKStep : Grind.GrindTactic :=
       | .goal _ goal => pure goal
     pure (← insertGimmick goal)
 
+  let rec getListElem? (xs : Expr) (i : Nat) : MetaM (Option Expr) := do
+    let xs ← whnf xs
+    match_expr xs with
+    | List.cons _ hd tl =>
+      match i with
+      | 0 => return some hd
+      | i + 1 => getListElem? tl i
+    | _ => return none
+
+  let rec findLabelIdx? (xs : Expr) (lbl : Expr) (i : Nat) : MetaM (Option Nat) := do
+    let xs ← whnf xs
+    match_expr xs with
+    | List.cons _ hd tl =>
+      let hd ← whnf hd
+      match_expr hd with
+      | Kraken.Directive.label _ _ l =>
+        if ← isDefEq l lbl then
+          return some i
+        else
+          findLabelIdx? tl lbl (i + 1)
+      | _ => findLabelIdx? tl lbl (i + 1)
+    | _ => return none
+
+  let rec getEffectsState (e : Expr) : Option Expr :=
+    match e with
+    | .letE _ _ _ body _ => getEffectsState body
+    | .mdata _ e => getEffectsState e
+    | _ =>
+      if e.isApp && e.getAppFn.isConstOf `Effects.All && e.getAppArgs.size == 2 then
+        some e.getAppArgs[1]!
+      else
+        none
+
+  let resolveLabel? (goal : Grind.Goal) : Grind.GrindTacticM (Option Grind.Goal) := do
+    let goalT ← goal.withContext do instantiateMVars (← goal.mvarId.getType)
+    let_expr gimmickId goalT' := goalT | return none
+    let some labelApp := goalT'.find? (fun e =>
+      e.isAppOfArity `Labels.label! 2 &&
+      (e.getArg! 0).isAppOfArity `Executable.labels 1 &&
+      ((e.getArg! 0).getArg! 0).isAppOfArity ``Kraken.Layout.apply 4 &&
+      !(e.getArg! 1).hasLooseBVars)
+    | return none
+    let labelsInst := labelApp.getArg! 0
+    let lblExpr := labelApp.getArg! 1
+    let exe := labelsInst.getArg! 0
+    let_expr Kraken.Layout.apply instrType constType p l := exe | return none
+    let some k ← goal.withContext (findLabelIdx? p lblExpr 0) | return none
+    let goal ← goal.withContext do
+      let isLabelPred ← mkAppOptM ``Kraken.Directive.isLabel #[some instrType, some constType, some lblExpr]
+      let findIdxExpr ← mkAppM ``List.findIdx? #[isLabelPred, p]
+      let someK ← mkAppM ``Option.some #[mkNatLit k]
+      let hkType ← mkEq findIdxExpr someK
+      let hkProof ← mkExpectedTypeHint (← mkEqRefl someK) hkType
+      let heq ← mkAppOptM `label?_eq_some_addrOf
+        #[some p, some l, some lblExpr, some (mkNatLit k), some hkProof]
+      let heq ← mkAppM `Labels.label!_of_label? #[heq]
+      let r ← goal.mvarId.rewrite (← goal.mvarId.getType) heq false
+      let eNew ← Grind.liftSymM <| Sym.preprocessExpr r.eNew
+      let mvarId ← goal.mvarId.replaceTargetEq eNew r.eqProof
+      return { goal with mvarId }
+    return some goal
+
+  let stepAt? (goal : Grind.Goal) : Grind.GrindTacticM (Option Grind.Goal) := do
+    if (← maxInstrCount.mapM (·.get)) == some 0 then
+      return none
+    let goalT ← goal.withContext do instantiateMVars (← goal.mvarId.getType)
+    let_expr gimmickId goalT' := goalT | return none
+    let_expr Eventually _ trans post state := goalT' | return none
+    unless trans.isAppOfArity `step1 1 do return none
+    let exe := trans.getArg! 0
+    let_expr Kraken.Layout.apply _ _ p _ := exe | return none
+    unless state.isAppOfArity `MachineState.mk 2 do return none
+    let s := state.getArg! 0
+    let pc := state.getArg! 1
+    let_expr Kraken.Executable.addrOf _ _ pcExe kExpr := pc | return none
+    let some k := kExpr.nat? <|> kExpr.rawNatLit? | return none
+    let some d ← goal.withContext do
+      unless ← isDefEq pcExe exe do return none
+      getListElem? p k
+    | return none
+    unless d.isAppOfArity ``Kraken.Directive.label 3 do
+      maxInstrCount.forM (·.modify (· - 1))
+    let goal ← removeGimmick goal
+    let goal ← goal.withContext do
+      let someD ← mkAppM ``Option.some #[d]
+      let getElemExpr ← mkAppM ``GetElem?.getElem? #[p, mkNatLit k]
+      let hdType ← mkEq getElemExpr someD
+      let hdProof ← mkExpectedTypeHint (← mkEqRefl someD) hdType
+      let stepFn ← mkAppOptM `step_at
+        #[some p, none, some (mkNatLit k), some d, some hdProof, some post, some s]
+      let .forallE _ hType _ _ ← inferType stepFn | throwError "kstep: unexpected step_at type"
+      let hType' ← Grind.liftSymM <| Sym.preprocessExpr hType
+      let mvarNew ← mkFreshExprMVar hType'
+      goal.mvarId.assign (mkApp stepFn mvarNew)
+      return { goal with mvarId := mvarNew.mvarId! }
+    some <$> insertGimmick goal
+
   -- MAIN LOOP
   let rec go (goal: Grind.Goal): Grind.GrindTacticM (Grind.Goal × List Grind.Goal) := do
     -- STEP 1: dsimp
-    let goal ← do
-      let mvarId ← goal.mvarId.replaceTargetDefEq (← Grind.liftGrindM $
+    let goal ← goal.withContext do
+      let mvarId ← goal.mvarId.replaceTargetDefEq (← Grind.liftGrindM <|
+        Sym.dsimp
+          (config := { maxSteps := 1000000 })
+          (methods := { pre := klog >> kdsimpDecls >> kdsimpMatch >> kdsimpProj >> kbeta })
+          (← goal.mvarId.getType))
+      let mvarId ← mvarId.replaceTargetDefEq (← Grind.liftGrindM <|
         Sym.dsimp
           (config := { maxSteps := 1000000 })
           (methods := {
             pre := klog >> evalGround >> kdsimpDecls >> kdsimpMatch >> kdsimpProj >> kbeta })
-          (← goal.mvarId.getType))
+          (← mvarId.getType))
       introsIf ({ goal with mvarId })
 
     if config.debug then
-      logInfo m!"MAIN LOOP, after step 1: {goal.mvarId}"
-
-    -- TEMPORARY: trying to simplify binders in the goal
-    /- let goal ← Meta.letToHave goal -/
-    /- let goal ← Grind.liftGrindM $ shareCommon goal -/
-    /- let mvarId ← mvarId.replaceTargetDefEq goal -/
+      goal.withContext do
+        logInfo m!"MAIN LOOP, after step 1: {goal.mvarId}"
 
     -- STEP 2: simp
-    let (keepGoingSimp, goal) ← Grind.liftGrindM $ do
-      let simpResult ← Sym.simpGoal goal.mvarId simpMethods
-      match simpResult with
-      | .noProgress => pure (false, goal)
-      | .goal mvarId => pure (true, { goal with mvarId })
-      | .closed => throwError "unexpected"
+    let (keepGoingSimp, goal) ← goal.withContext do
+      Grind.liftGrindM do
+        let simpResult ← Sym.simpGoal goal.mvarId simpMethods
+        match simpResult with
+        | .noProgress => pure (false, goal)
+        | .goal mvarId => pure (true, { goal with mvarId })
+        | .closed => throwError "unexpected"
     if config.debug then
-      let t ← goal.mvarId.getType
-      logInfo m!"MAIN LOOP, after step 2: {t}"
+      goal.withContext do
+        let t ← goal.mvarId.getType
+        logInfo m!"MAIN LOOP, after step 2: {t}"
+
+    if let some goal' ← resolveLabel? goal then
+      return ← go goal'
+
+    if let some goal' ← stepAt? goal then
+      return ← go goal'
 
     -- STEP 3: spec lemmas
-    let goalState ← do
+    goal.withContext do
       let goalT ← goal.mvarId.getType
       let_expr gimmickId goalT' := goalT | throwError "missing gimmick"
       let goalT' ← instantiateMVars goalT'
-      let rec getEffectsState (e : Expr) : Option Expr :=
-        match e with
-        | .letE _ _ _ body _ => getEffectsState body
-        | .mdata _ e => getEffectsState e
-        | _ =>
-          if e.isApp && e.getAppFn.isConstOf `Effects.All && e.getAppArgs.size == 2 then
-            some e.getAppArgs[1]!
-          else
-            none
       -- No more Effects.All in the goal -- return to the user (we might be done,
       -- or realistically, we might need to debug).
-      let some state := getEffectsState goalT' | return (goal, [])
-      pure state
+      let some goalState := getEffectsState goalT' | return (goal, [])
 
-    let (keepGoingSpec, goal) ←
-      match Sym.getMatch (← getMCtx) specTree goalState with
-      | #[ thmName ] =>
-        if config.debug then
-          logInfo m!"Found a spec lemma: {thmName}"
-        let (goal, subGoals) ← rwTarget goal false (mkConst thmName)
-        if config.debug then
-          logInfo m!"{subGoals.length} subgoals generated"
+      let (keepGoingSpec, goal) ←
+        match Sym.getMatch (← getMCtx) specTree goalState with
+        | #[ thmName ] =>
+          if config.debug then
+            logInfo m!"Found a spec lemma: {thmName}"
+          let (goal, subGoals) ← rwTarget goal false (mkConst thmName)
+          if config.debug then
+            logInfo m!"{subGoals.length} subgoals generated"
 
-        let subGoals ← subGoals.mapM fun (subGoal: Grind.Goal) => do
-          -- Try simp -- who knows, one might get lucky
-          let simpResult ← Grind.liftGrindM (Sym.simpGoal subGoal.mvarId simpMethods)
-          match simpResult with
-          | .noProgress => pure subGoal
-          | .goal mvarId => pure { subGoal with mvarId }
-          | .closed => pure subGoal
+          let subGoals ← subGoals.mapM fun (subGoal: Grind.Goal) => do
+            -- Try simp -- who knows, one might get lucky
+            let simpResult ← Grind.liftGrindM (Sym.simpGoal subGoal.mvarId simpMethods)
+            match simpResult with
+            | .noProgress => pure subGoal
+            | .goal mvarId => pure { subGoal with mvarId }
+            | .closed => pure subGoal
 
-        -- Found a spec lemma, which will generate subgoals; for now, subgoals (if not solved
-        -- already!) are solved via `exact` (which may pick any hypothesis in the context, beware),
-        -- or grind.
-        let solveIfNotAlready: Grind.Goal → Grind.GrindTacticM Bool := fun subGoal => do
-          -- Already solved this subgoal; skip
-          if ← subGoal.mvarId.isAssigned then
-            if config.debug then
-              let t ← subGoal.mvarId.getType
-              logInfo m!"Already solved: {t}"
-            return false
+          -- Found a spec lemma, which will generate subgoals; for now, subgoals (if not solved
+          -- already!) are solved via `exact` (which may pick any hypothesis in the context,
+          -- beware), or grind.
+          let solveIfNotAlready: Grind.Goal → Grind.GrindTacticM Bool := fun subGoal => do
+            -- Already solved this subgoal; skip
+            if ← subGoal.mvarId.isAssigned then
+              if config.debug then
+                let t ← subGoal.mvarId.getType
+                logInfo m!"Already solved: {t}"
+              return false
 
-          -- Solvable with exact; we made progress
-          if ← withReducible subGoal.mvarId.assumptionCore then
-            if config.debug then
-              let t ← subGoal.mvarId.getType
-              let .some e ← getExprMVarAssignment? subGoal.mvarId | throwError "oh noes"
-              logInfo m!"Solved by exact: {t} by {e}"
-            return true
+            -- Solvable with exact; we made progress
+            if ← withReducible subGoal.mvarId.assumptionCore then
+              if config.debug then
+                let t ← subGoal.mvarId.getType
+                let .some e ← getExprMVarAssignment? subGoal.mvarId | throwError "oh noes"
+                logInfo m!"Solved by exact: {t} by {e}"
+              return true
 
-          -- Solvable with refl, maybe.
-          try
-            subGoal.mvarId.refl
-            if config.debug then
-              let t ← subGoal.mvarId.getType
-              logInfo m!"Solved by refl: {t}"
-            return true
-          catch _ => pure ()
+            -- Solvable with refl, maybe.
+            try
+              subGoal.mvarId.refl
+              if config.debug then
+                let t ← subGoal.mvarId.getType
+                logInfo m!"Solved by refl: {t}"
+              return true
+            catch _ => pure ()
 
-          -- Skip grind on spatial goals or goals with metavariables: grind cannot solve
-          -- separation-logic framing or instantiate unknown metavariables, and internalizing
-          -- the entire machine-state context only to fail is expensive.
-          let curTy ← instantiateMVars (← subGoal.mvarId.getType)
-          if curTy.hasExprMVar || curTy.getAppFn.isConstOf `Std.ExtHashMap.sep then
-            return false
+            -- Skip grind on spatial goals or goals with metavariables: grind cannot solve
+            -- separation-logic framing or instantiate unknown metavariables, and internalizing
+            -- the entire machine-state context only to fail is expensive.
+            let curTy ← instantiateMVars (← subGoal.mvarId.getType)
+            if curTy.hasExprMVar || curTy.getAppFn.isConstOf `Std.ExtHashMap.sep then
+              return false
 
-          -- Try solving with grind, roll back state otherwise (we don't want to
-          -- return the failed Grind state).
-          try
-            let subGoal ← Grind.liftGrindM subGoal.internalizeAll
-            match ← Grind.liftGrindM subGoal.grind with
-            | .closed =>
-                if config.debug then
-                  logInfo m!"Solved by grind: {curTy}"
-                return true
-            | .failed _ =>
-                if config.debug then
-                  logInfo m!"NOT solved by grind: {curTy}"
-                throwError "catch me"
-          catch _ =>
-            return false
+            -- Try solving with grind, roll back state otherwise (we don't want to
+            -- return the failed Grind state).
+            try
+              let subGoal ← Grind.liftGrindM subGoal.internalizeAll
+              match ← Grind.liftGrindM subGoal.grind with
+              | .closed =>
+                  if config.debug then
+                    logInfo m!"Solved by grind: {curTy}"
+                  return true
+              | .failed _ =>
+                  if config.debug then
+                    logInfo m!"NOT solved by grind: {curTy}"
+                  throwError "catch me"
+            catch _ =>
+              return false
 
-        -- For this reason, we try to be intentional about the order in which we solve subgoals:
-        -- solving the ⋆ separation logic predicate first allows making sensible decisions about
-        -- metavariables, rather than picking any random hypothesis in the context
-        let starGoal ← subGoals.findM? (fun g => do
-          let t ← g.mvarId.getType
-          if t.getAppFn.isConstOf `Std.ExtHashMap.sep then
-            if config.debug then
-              logInfo m!"Found sep goal: {t}"
-            return true
-          else
-            return false
-        )
+          -- For this reason, we try to be intentional about the order in which we solve subgoals:
+          -- solving the ⋆ separation logic predicate first allows making sensible decisions about
+          -- metavariables, rather than picking any random hypothesis in the context
+          let starGoal ← subGoals.findM? (fun g => do
+            let t ← g.mvarId.getType
+            if t.getAppFn.isConstOf `Std.ExtHashMap.sep then
+              if config.debug then
+                logInfo m!"Found sep goal: {t}"
+              return true
+            else
+              return false
+          )
 
-        -- If we couldn't solve the ⋆ goal, we are likely going to make bad
-        -- decisions and instantiate metavariables randomly. Abort.
-        if let some g := starGoal then
-          let solved ← solveIfNotAlready g
-          if not solved then
-            return (goal, subGoals)
+          -- If we couldn't solve the ⋆ goal, we are likely going to make bad
+          -- decisions and instantiate metavariables randomly. Abort.
+          if let some g := starGoal then
+            let solved ← solveIfNotAlready g
+            if not solved then
+              return (goal, subGoals)
 
-        -- Then, we repeatedly visit subgoals until we make no progress.
-        while ← (
-          subGoals.foldlM (fun progress subGoal => do
-            let r ← solveIfNotAlready subGoal
-            pure (r || progress)
-          ) false
-        ) do pure ()
+          -- Then, we repeatedly visit subgoals until we make no progress.
+          while ← (
+            subGoals.foldlM (fun progress subGoal => do
+              let r ← solveIfNotAlready subGoal
+              pure (r || progress)
+            ) false
+          ) do pure ()
 
-        -- Unsolved goals left? Return control to the user
-        let unsolvedGoals ← subGoals.filterMapM fun (g: Grind.Goal) => do
-          if ← g.mvarId.isAssigned then
-            return none
-          else
-            return some g
-        if config.debug then
-          unsolvedGoals.forM fun mvarId => do
-            let t ← mvarId.mvarId.getType
-            logInfo m!"Unsolved goal: {t}"
-        if unsolvedGoals.length > 0 then
-          return (goal, unsolvedGoals)
+          -- Unsolved goals left? Return control to the user
+          let unsolvedGoals ← subGoals.filterMapM fun (g: Grind.Goal) => do
+            if ← g.mvarId.isAssigned then
+              return none
+            else
+              return some g
+          if config.debug then
+            unsolvedGoals.forM fun mvarId => do
+              let t ← mvarId.mvarId.getType
+              logInfo m!"Unsolved goal: {t}"
+          if unsolvedGoals.length > 0 then
+            return (goal, unsolvedGoals)
 
-        pure (true, goal)
-      | #[] =>
-        pure (false, goal)
-      | _ =>
-        throwError "TODO"
+          pure (true, goal)
+        | #[] =>
+          pure (false, goal)
+        | _ =>
+          throwError "TODO"
 
-    if config.debug then
-      logInfo m!"kstep: keepGoing = {keepGoingSimp}"
+      if config.debug then
+        logInfo m!"kstep: keepGoing = {keepGoingSimp}"
 
-    if keepGoingSimp || keepGoingSpec then
-      go goal
-    else
-      pure (goal, [])
+      if keepGoingSimp || keepGoingSpec then
+        go goal
+      else
+        pure (goal, [])
 
   let (goal, subGoals) ← go goal
 

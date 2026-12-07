@@ -40,7 +40,7 @@ private theorem shiftMask_imm_eq (w : Width) (c : BitVec w.bits) :
   have h5 : (31 : Nat) = 2 ^ 5 - 1 := rfl
   have h6 : (63 : Nat) = 2 ^ 6 - 1 := rfl
   cases w <;>
-    simp only [ShiftCountExpr.interpMasked, ShiftCountExpr.interp, ConstExpr.interp,
+    simp only [ShiftCountExpr.interpMasked, ShiftCountExpr.interp, ConstExpr.interp!,
       BitVec.take, BitVec.extractLsb'_toNat, Int64.ofNat, Int64.toBitVec,
       BitVec.toNat_ofNat, Width.bits, Nat.shiftRight_zero, h5, h6,
       Nat.and_two_pow_sub_one_eq_mod] at hlt ⊢ <;> omega
@@ -177,7 +177,7 @@ private theorem wp_shiftMaskRcx [Host] {E : Int64 → MachineData → Prop}
           s' = { s with regs := regs0.set64 .rcx (s'.regs.get64 .rcx), status := st' }) := by
     intro m hm _ _ _ _ _ hk
     rcases hm with rfl | rfl <;>
-      (simp only [t_step_simp, ConstExpr.interp, Effects.All, Reg64s.set, hget]
+      (simp only [t_step_simp, ConstExpr.interp!, Effects.All, Reg64s.set, hget]
        intro _; refine hk _ ⟨_, ?_, rfl⟩)
     · have h7 : (Int64.toBitVec (Int64.ofInt (2 ^ 3 - 1))).truncate Width.W32.bits = 7#32 := by
         decide
@@ -321,7 +321,7 @@ private theorem fallsTo_rorxW_z (w : Width) (hw : w = .W32 ∨ w = .W64)
     rw [Nat.mod_eq_of_lt (Nat.lt_trans h256 (by decide)), Nat.mod_eq_of_lt h256]
   rcases hw with rfl | rfl <;>
     simp only [insW, regW, t_step_simp, MachineData.setReg, Reg64s.set,
-      Width.bits, ConstExpr.interp, htk] at hcnt ⊢
+      Width.bits, ConstExpr.interp!, htk] at hcnt ⊢
   · rw [show (32 - 1 : Nat) = 31 from rfl, h5, Nat.and_two_pow_sub_one_eq_mod,
       show (2 ^ 5 : Nat) = 32 from rfl, Nat.mod_eq_of_lt hcnt]
     exact hcont _ ⟨_, by simp, (fun _ => by simp), rfl⟩

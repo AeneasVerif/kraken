@@ -365,8 +365,10 @@ globs = [
 name = "KrakenFrameCalcDeps"
 roots = [
   "Kraken.Attribute",
+  "Kraken.ForLean",
   "Kraken.Layout",
   "Kraken.Mem",
+  "Kraken.OmniSemantics",
   "Kraken.Separation",
   "Kraken.SeparationMem",
   "Kraken.SeparationTactics",
@@ -422,7 +424,6 @@ globs = [
   "Kraken.Bedrock2.Test.LratTrim",
   "Kraken.Bedrock2.Test.LratTrimSpec",
   "Kraken.Data.List.Infix",
-  "Kraken.OmniSemantics",
 ]
 
 [[lean_lib]]

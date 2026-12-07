@@ -1099,7 +1099,7 @@ theorem mkAddImm64_all_iff [Labels] (rd rn : XReg) (imm : Int64) (s : MachineDat
     ((mkAddImm64 rd rn imm).interp s p next jmp).All post ↔
       (next (wr s rd ((s.regs.getXReg rn).toBitVec + BitVec.ofInt 64 imm.toInt))).All post := by
   simp only [mkAddImm64, _root_.Directive.interp, Instr.interp, Operation.interp,
-    ExtOrImmReg.interp, ConstExpr.interp, MachineData.setRegOrSp, Reg64s.setRegOrSp_reg64,
+    ExtOrImmReg.interp, ConstExpr.interp!, MachineData.setRegOrSp, Reg64s.setRegOrSp_reg64,
     Reg64s.getRegOrSp_reg64, RegWidth.bits, Effects.All, wr]
 
 theorem mkSubImm64_all_iff [Labels] (rd rn : XReg) (imm : Int64) (s : MachineData)
@@ -1108,7 +1108,7 @@ theorem mkSubImm64_all_iff [Labels] (rd rn : XReg) (imm : Int64) (s : MachineDat
     ((mkSubImm64 rd rn imm).interp s p next jmp).All post ↔
       (next (wr s rd ((s.regs.getXReg rn).toBitVec - BitVec.ofInt 64 imm.toInt))).All post := by
   simp only [mkSubImm64, _root_.Directive.interp, Instr.interp, Operation.interp,
-    ExtOrImmReg.interp, ConstExpr.interp, MachineData.setRegOrSp, Reg64s.setRegOrSp_reg64,
+    ExtOrImmReg.interp, ConstExpr.interp!, MachineData.setRegOrSp, Reg64s.setRegOrSp_reg64,
     Reg64s.getRegOrSp_reg64, RegWidth.bits, Effects.All, wr]
 
 private theorem shiftAnchor_addr_eq (xbv : BitVec 64) (o anchor : Int64) :

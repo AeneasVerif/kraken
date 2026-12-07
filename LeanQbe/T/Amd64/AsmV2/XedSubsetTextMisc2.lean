@@ -996,6 +996,29 @@ namespace LeanQbe.T.Amd64.AsmV2
     "OPERANDS  : REG0=GPRv_B():r",
     "IFORM     : NOP_GPRv_0F1F",
     "}"
+  ]),
+  ("MOVUPS", [
+    "{",
+    "ICLASS    : MOVUPS",
+    "CPL       : 3",
+    "CATEGORY  : DATAXFER",
+    "EXTENSION : SSE",
+    "EXCEPTIONS: SSE_TYPE_4M",
+    "ATTRIBUTES :",
+    "PATTERN   : 0x0F 0x10 no_refining_prefix MOD[mm] MOD!=3 REG[rrr] RM[nnn]  MODRM()",
+    "OPERANDS  : REG0=XMM_R():w:ps MEM0:r:ps",
+    "",
+    "PATTERN   : 0x0F 0x10 no_refining_prefix MOD[0b11] MOD=3 REG[rrr] RM[nnn]",
+    "OPERANDS  : REG0=XMM_R():w:ps REG1=XMM_B():r:ps",
+    "IFORM     : MOVUPS_XMMps_XMMps_0F10",
+    "",
+    "PATTERN   : 0x0F 0x11 no_refining_prefix MOD[mm] MOD!=3 REG[rrr] RM[nnn]  MODRM()",
+    "OPERANDS  : MEM0:w:ps REG0=XMM_R():r:ps",
+    "",
+    "PATTERN   : 0x0F 0x11 no_refining_prefix MOD[0b11] MOD=3 REG[rrr] RM[nnn]",
+    "OPERANDS  : REG0=XMM_B():w:ps REG1=XMM_R():r:ps",
+    "IFORM     : MOVUPS_XMMps_XMMps_0F11",
+    "}"
   ])
 ]
 

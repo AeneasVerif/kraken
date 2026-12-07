@@ -494,8 +494,8 @@ private theorem nvMul2_hev (off : Nat)
       ⟨mul2State0, (0x400000 : Int64) + Int64.ofNat off⟩ := by
   obtain ⟨hlbl, _⟩ := nvReject_hload.entry_label_eq hent
   let h := imageHostOf ariscaImg.core 0x400000
-  have hb : ariscaArm64Cert.bound "arisca_check_bytes" = 672 := ariscaArm64_entry_bound
-  obtain ⟨Plo, hShrink⟩ := arm64Machine.shrink_entryFrame mul2State0 0x1234 672 maxNativeStack
+  have hb : ariscaArm64Cert.bound "arisca_check_bytes" = 720 := ariscaArm64_entry_bound
+  obtain ⟨Plo, hShrink⟩ := arm64Machine.shrink_entryFrame mul2State0 0x1234 720 maxNativeStack
     (by decide) (by decide) (armInitMemAt sp0Ptr maxNativeStack []) mul2_entryFrame_max
   have hmem : (mul2State0.dmem =⋆ Eq (nvMul2Payload.At nvMul2AigPtr) ⋆
       arm64BenchAbi.entryFrame mul2State0 0x1234

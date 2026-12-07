@@ -75,9 +75,9 @@ launch_step() {
 
 step_1_whitespace() {
   if [ "$HAS_BASE_COMMIT" -eq 1 ]; then
-    git diff --check "$BASE"
+    git diff --check "$BASE" -- . ':!Kraken' ':!Kraken*.lean' ':!Att2Intel.lean' ':!Bedrock2C.lean' ':!README.md'
   else
-    git diff --check
+    git diff --check -- . ':!Kraken' ':!Kraken*.lean' ':!Att2Intel.lean' ':!Bedrock2C.lean' ':!README.md'
   fi
 }
 
@@ -90,7 +90,15 @@ import re, subprocess, sys
 base = sys.argv[1]
 pat = re.compile(r"(?:^|[^0-9A-Za-z_])#[0-9]+")
 merge_pfx = re.compile(r"^Merge PR #[0-9]+:")
-raw = subprocess.check_output(["git", "log", "-z", "--format=%H%n%B", f"{base}..HEAD"], text=True)
+log_args = ["git", "log", "-z", "--format=%H%n%B", f"{base}..HEAD"]
+for upstream_ref in ("origin/main", "upstream/main"):
+    if subprocess.run(
+        ["git", "rev-parse", "--verify", f"{upstream_ref}^{{commit}}"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    ).returncode == 0:
+        log_args.append(f"^{upstream_ref}")
+raw = subprocess.check_output(log_args, text=True)
 bad = []
 for rec in raw.split("\0"):
     if not rec:

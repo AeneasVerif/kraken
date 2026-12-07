@@ -217,8 +217,8 @@ theorem hasFormSpec_adx (isO w64 mem : Bool) :
   has_form_spec_mem [ruleChunk17]
 
 private theorem descExpectedMemWidth_std {d : XedFormDesc}
-    (hic : d.key.iclass ∉ ["LEA", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
-      "MOVSXD", "MOVSX", "MOVZX"]) :
+    (hic : d.key.iclass ∉ ["LEA", "MOVUPS", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX",
+      "MULX", "MOVSXD", "MOVSX", "MOVZX"]) :
     descExpectedMemWidth d = match d.key.opcodes with
       | [0x0F, b] =>
         if b == 0x18 && d.key.regFixed?.isSome then "mprefetch"
@@ -230,15 +230,16 @@ private theorem descExpectedMemWidth_std {d : XedFormDesc}
         if b.toNat < 0x40 && (b.toNat % 8 == 0 || b.toNat % 8 == 2) then "b" else "v"
       | _ => "v" := by
   simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hic
-  rcases hic with ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩
+  rcases hic with ⟨h1, hm, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩
   unfold descExpectedMemWidth
   rw [beq_false_of_ne h1, ite_eq_right Bool.false_ne_true,
+    beq_false_of_ne hm, ite_eq_right Bool.false_ne_true,
     ite_eq_right (by simp [h2, h3, h4, h5, h6, h7, h8]),
     beq_false_of_ne h9, ite_eq_right Bool.false_ne_true,
     beq_false_of_ne h10, beq_false_of_ne h11]; rfl
 
 private theorem rmGrpDesc_memWidth {ic : String} {grp : Nat} {op8 opV : UInt8}
-    (hic : ic ∉ ["LEA", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
+    (hic : ic ∉ ["LEA", "MOVUPS", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
       "MOVSXD", "MOVSX", "MOVZX"])
     (hop8 : op8 = 0xF6 ∨ op8 = 0xFE) (hopV : opV = 0xF7 ∨ opV = 0xFF) (w8 isMem : Bool) :
     descExpectedMemWidth (rmGrpDesc ic grp op8 opV w8 isMem) = (if w8 then "b" else "v") := by
@@ -246,7 +247,7 @@ private theorem rmGrpDesc_memWidth {ic : String} {grp : Nat} {op8 opV : UInt8}
   rcases hop8 with rfl | rfl <;> rcases hopV with rfl | rfl <;> cases w8 <;> rfl
 
 private theorem shiftDesc_memWidth {ic : String} (grp : Nat) (w8 isMem isCl isOne : Bool)
-    (hic : ic ∉ ["LEA", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
+    (hic : ic ∉ ["LEA", "MOVUPS", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
       "MOVSXD", "MOVSX", "MOVZX"]) :
     descExpectedMemWidth (shiftDesc ic grp w8 isMem isCl isOne) = (if w8 then "b" else "v") := by
   rw [descExpectedMemWidth_std hic]
@@ -254,7 +255,7 @@ private theorem shiftDesc_memWidth {ic : String} (grp : Nat) (w8 isMem isCl isOn
 
 private theorem doubleShiftDesc_memWidth {ic : String} {opCl opImm : UInt8}
     (isMem isCl : Bool)
-    (hic : ic ∉ ["LEA", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
+    (hic : ic ∉ ["LEA", "MOVUPS", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
       "MOVSXD", "MOVSX", "MOVZX"])
     (hopCl : ¬(0x90 ≤ opCl.toNat ∧ opCl.toNat ≤ 0x9F))
     (hopImm : ¬(0x90 ≤ opImm.toNat ∧ opImm.toNat ≤ 0x9F)) :
@@ -276,7 +277,7 @@ private theorem bmi2Desc_memWidth {ic : String} {pp : Nat} {w64 isMem : Bool}
   rcases hic with rfl | rfl | rfl <;> cases w64 <;> rfl
 
 private theorem bitcntDesc_memWidth {ic : String} {op2 : UInt8} (isMem : Bool)
-    (hic : ic ∉ ["LEA", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
+    (hic : ic ∉ ["LEA", "MOVUPS", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
       "MOVSXD", "MOVSX", "MOVZX"])
     (hop2 : ¬(0x90 ≤ op2.toNat ∧ op2.toNat ≤ 0x9F)) :
     descExpectedMemWidth (bitcntDesc ic op2 isMem) = "v" := by
@@ -477,7 +478,7 @@ theorem rmGrp_body_len_eq (ic : String) (grp : BitVec 3) (op8 opV : UInt8) (w : 
 theorem encodeRmGrp_sound {ic : String} {grp : BitVec 3} {op8 opV : UInt8}
     {w : Width} {rm : RegOrMem w} {resRip : Nat → ConstExpr → Except String (BitVec 32)}
     {p : EncPacket} {pc : Int64} {labels : Kraken.Label → Int64} (tail : List UInt8)
-    (hic : ic ∉ ["LEA", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
+    (hic : ic ∉ ["LEA", "MOVUPS", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
       "MOVSXD", "MOVSX", "MOVZX"])
     (hhas : ∀ isMem, hasFormSpec (rmGrpDesc ic grp.toNat op8 opV (w == .W8) isMem) = true)
     (hop8 : isOpcodeHeadByte op8 = true ∧ op8 ≠ 0x0F ∧ (op8 = 0xF6 ∨ op8 = 0xFE))
@@ -598,7 +599,7 @@ theorem shift_body_len_eq (ic : String) (grp : BitVec 3) (w : Width) (dst : Dst 
 theorem encodeShiftOp_sound {ic : String} {grp : BitVec 3} {w : Width} {dst : Dst w}
     {cnt : ShiftCountExpr} {resRip : Nat → ConstExpr → Except String (BitVec 32)}
     {p : EncPacket} {pc : Int64} {labels : Kraken.Label → Int64} (tail : List UInt8)
-    (hic : ic ∉ ["LEA", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
+    (hic : ic ∉ ["LEA", "MOVUPS", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
       "MOVSXD", "MOVSX", "MOVZX"])
     (hhas : ∀ w8 isMem isCl isOne, hasFormSpec (shiftDesc ic grp.toNat w8 isMem isCl isOne) = true)
     (h : encodeShiftOp ic grp w dst cnt resRip = .ok p)
@@ -809,7 +810,7 @@ theorem encodeDoubleShiftOp_sound {ic : String} {opCl opImm : UInt8}
     {w : Width} {dst : Dst w} {src : Reg w} {cnt : ShiftCountExpr}
     {resRip : Nat → ConstExpr → Except String (BitVec 32)} {p : EncPacket}
     {pc : Int64} {labels : Kraken.Label → Int64} (tail : List UInt8)
-    (hic : ic ∉ ["LEA", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
+    (hic : ic ∉ ["LEA", "MOVUPS", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
       "MOVSXD", "MOVSX", "MOVZX"])
     (hhas : ∀ isMem isCl, hasFormSpec (doubleShiftDesc ic opCl opImm isMem isCl) = true)
     (hopCl : opCl ≠ 0x38 ∧ opCl ≠ 0x3A ∧ ¬(0x90 ≤ opCl.toNat ∧ opCl.toNat ≤ 0x9F))
@@ -1086,7 +1087,7 @@ theorem encodeBitcntOp_sound {ic : String} {op2 : UInt8} {w : Width}
     {dst : Reg w} {src : RegOrMem w} {rd : Reg64}
     {resRip : Nat → ConstExpr → Except String (BitVec 32)} {p : EncPacket}
     {pc : Int64} {labels : Kraken.Label → Int64} (tail : List UInt8)
-    (hic : ic ∉ ["LEA", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
+    (hic : ic ∉ ["LEA", "MOVUPS", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
       "MOVSXD", "MOVSX", "MOVZX"])
     (hhas : ∀ isMem, hasFormSpec (bitcntDesc ic op2 isMem) = true)
     (hop2 : op2 ≠ 0x38 ∧ op2 ≠ 0x3A ∧ ¬(0x90 ≤ op2.toNat ∧ op2.toNat ≤ 0x9F))

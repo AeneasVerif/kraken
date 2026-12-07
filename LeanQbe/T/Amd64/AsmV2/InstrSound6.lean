@@ -50,7 +50,29 @@ theorem encodeNonBranchPacket_len_eq
     (h2 : encodeNonBranchPacket rr2 ins = .ok p2) :
     (encodePacket p1).length = (encodePacket p2).length := by
   cases ins with
-  | avx _ _ _ => simp [encodeNonBranchPacket] at h1
+  | avx az aw op =>
+    cases az with
+    | W8 | W16 | W32 => simp [encodeNonBranchPacket] at h1
+    | W64 =>
+      cases aw with
+      | W256 | W512 => simp [encodeNonBranchPacket] at h1
+      | W128 =>
+        cases op with
+        | movups d s =>
+          unfold encodeNonBranchPacket encodeMovups at h1 h2
+          match d, s with
+          | .avx (.xmm rd), .avx (.xmm rs) =>
+            cases hd : xmmToReg64? rd <;> simp [hd] at h1 h2
+            cases hs : xmmToReg64? rs <;> simp [hs] at h1 h2
+            subst h1; subst h2; rfl
+          | .avx (.xmm rd), .mem a =>
+            cases hd : xmmToReg64? rd <;> simp [hd] at h1 h2
+            exact withRipEst_ok_len_invariant (movups_mem_body_len_eq false _ a) h1 h2
+          | .mem a, .avx (.xmm rs) =>
+            cases hs : xmmToReg64? rs <;> simp [hs] at h1 h2
+            exact withRipEst_ok_len_invariant (movups_mem_body_len_eq true _ a) h1 h2
+          | .mem _, .mem _ => cases h1
+        | _ => simp [encodeNonBranchPacket] at h1
   | regular aw w op =>
     cases aw with
     | W8 | W16 | W32 => simp [encodeNonBranchPacket] at h1
@@ -479,7 +501,26 @@ private theorem encodeNonBranchPacket_ok_zero_of_ok
     (h : encodeNonBranchPacket rr ins = .ok p) :
     ∃ p0, encodeNonBranchPacket (fun _ _ => .ok 0#32) ins = .ok p0 := by
   cases ins with
-  | avx _ _ _ => unfold encodeNonBranchPacket at h; cases h
+  | avx az aw op =>
+    cases az with
+    | W8 | W16 | W32 => unfold encodeNonBranchPacket at h; cases h
+    | W64 =>
+      cases aw with
+      | W256 | W512 => unfold encodeNonBranchPacket at h; cases h
+      | W128 =>
+        cases op with
+        | movups d s =>
+          unfold encodeNonBranchPacket encodeMovups at h ⊢
+          match d, s with
+          | .avx (.xmm _), .avx (.xmm _) => exact ⟨p, h⟩
+          | .avx (.xmm rd), .mem _ =>
+            cases hd : xmmToReg64? rd <;> simp [hd] at h ⊢
+            exact withRipEst_ok_zero_of_ok h
+          | .mem _, .avx (.xmm rs) =>
+            cases hs : xmmToReg64? rs <;> simp [hs] at h ⊢
+            exact withRipEst_ok_zero_of_ok h
+          | .mem _, .mem _ => cases h
+        | _ => unfold encodeNonBranchPacket at h; cases h
   | regular aw w op =>
     cases aw with
     | W8 | W16 | W32 => unfold encodeNonBranchPacket at h; cases h
@@ -551,7 +592,16 @@ theorem encodeNonBranchPacket_sound
     (hrip : RipResInv resRip pc (encodePacket p).length labels) :
     XedKrakenDecodeRel (encodePacket p ++ tail) (encodePacket p).length ins pc labels := by
   cases ins with
-  | avx _ _ _ => unfold encodeNonBranchPacket at h; cases h
+  | avx az aw op =>
+    cases az with
+    | W8 | W16 | W32 => unfold encodeNonBranchPacket at h; cases h
+    | W64 =>
+      cases aw with
+      | W256 | W512 => unfold encodeNonBranchPacket at h; cases h
+      | W128 =>
+        cases op with
+        | movups _ _ => exact encodeMovups_sound tail h hrip
+        | _ => unfold encodeNonBranchPacket at h; cases h
   | regular aw w op =>
     cases aw with
     | W8 | W16 | W32 => unfold encodeNonBranchPacket at h; cases h

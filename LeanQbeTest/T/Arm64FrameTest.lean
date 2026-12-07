@@ -318,7 +318,7 @@ theorem armSpCorner_spec {h : Host} {k i : Nat} {s : MachineData} {v : Val i8}
 
 /-! ## 4. Concrete `Host.ofLayout` caller → `bl "callee"` → callee → `ret` test -/
 
-@[instance_reducible] def testLayout : Layout where
+@[instance_reducible] def testLayout : LayoutSpec where
   start := 0x20000
   instrSize _ := 4
   instrSize_pos _ := by decide
@@ -329,12 +329,12 @@ def callerCalleeProg : List Directive :=
   [armFrame.label "callee"] ++ armEchoProg 1
 
 theorem callerCallee_small :
-    (Kraken.Layout.apply testLayout callerCalleeProg).sizeBefore callerCalleeProg.length < 2 ^ 64 :=
+    (testLayout.apply callerCalleeProg).sizeBefore callerCalleeProg.length < 2 ^ 64 :=
       by
-  have : (Kraken.Layout.apply testLayout callerCalleeProg).sizeBefore callerCalleeProg.length =
+  have : (testLayout.apply callerCalleeProg).sizeBefore callerCalleeProg.length =
     56 := by
-    simp [Kraken.Layout.apply, Kraken.Executable.sizeBefore, Kraken.Layout.size, callerCalleeProg,
-      armEchoProg]
+    simp [Kraken.LayoutSpec.apply_eq, Kraken.Executable.sizeBefore, Kraken.LayoutSpec.size,
+      callerCalleeProg, armEchoProg]
     decide
   omega
 

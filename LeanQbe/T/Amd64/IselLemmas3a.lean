@@ -410,7 +410,7 @@ private theorem fallsTo_movi64 (s : MachineData) (rd : Reg64) (c0 : BitVec 64) :
       (.instr (x64InsI .W64 (.mov (.reg (q rd)) (.imm (.int64 (Int64.ofBitVec c0))))))
       s (· = { s with regs := s.regs.set64 rd c0 }) := by
   intro _ _ _ _ _ hk
-  simp only [t_step_simp, ConstExpr.interp, Int64.toBitVec_ofBitVec,
+  simp only [t_step_simp, ConstExpr.interp!, Int64.toBitVec_ofBitVec,
     BitVec.truncate_eq_setWidth, BitVec.setWidth_eq]
   exact hk _ rfl
 

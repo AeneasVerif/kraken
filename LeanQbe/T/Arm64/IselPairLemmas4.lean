@@ -30,7 +30,7 @@ open LeanQbe.T
 /-! ## 1. `unitHost`, `PairAddr`, `PairHost`, `ChunkPos`, `mapChunksPos`, `pairAddrOf` -/
 
 /-- Synthetic 1-byte-per-instruction layout for local straight-line evaluation. -/
-@[instance_reducible] def unitLayout : Kraken.Layout Instr ConstExpr where
+@[instance_reducible] def unitLayout : Kraken.LayoutSpec Instr ConstExpr where
   start := 0
   instrSize _ := 1
   instrSize_pos _ := by decide
@@ -38,7 +38,7 @@ open LeanQbe.T
 private theorem unitLayout_sizeBefore_aux (n : Nat) (l : List Directive)
     (hl : ∀ d ∈ l, isPureDir d = true) (k : Nat) (hk : k ≤ l.length) :
     ((l.mapIdx fun idx d =>
-      ({ directive := d, size := @Kraken.Layout.size Instr ConstExpr unitLayout d (n + idx) } :
+      ({ directive := d, size := unitLayout.size d (n + idx) } :
         Kraken.Sized Directive)).take k |>.map (·.size)).sum = k := by
   induction l generalizing n k with
   | nil => simp [Nat.le_zero.mp hk]
@@ -53,21 +53,21 @@ private theorem unitLayout_sizeBefore_aux (n : Nat) (l : List Directive)
         have hk' : k' ≤ rest.length := Nat.le_of_succ_le_succ hk
         have hih := ih (n + 1) (fun x hx => hl x (List.mem_cons_of_mem _ hx)) k' hk'
         simp only [List.mapIdx_cons, List.take_succ_cons, List.map_cons, List.sum_cons,
-          Kraken.Layout.size]
+          Kraken.LayoutSpec.size]
         have hshift :
             (rest.mapIdx fun idx d =>
               ({ directive := d,
-                 size := @Kraken.Layout.size Instr ConstExpr unitLayout d (n + 1 + idx) } :
+                 size := unitLayout.size d (n + 1 + idx) } :
                 Kraken.Sized Directive)) =
             (rest.mapIdx fun idx d =>
               ({ directive := d,
-                 size := @Kraken.Layout.size Instr ConstExpr unitLayout d (n + (idx + 1)) } :
+                 size := unitLayout.size d (n + (idx + 1)) } :
                 Kraken.Sized Directive)) := by
           congr 1; funext idx d; simp [show n + 1 + idx = n + (idx + 1) from by omega]
         change unitLayout.instrSize (n + 0) +
           ((rest.mapIdx fun idx d =>
             ({ directive := d,
-               size := @Kraken.Layout.size Instr ConstExpr unitLayout d (n + (idx + 1)) } :
+               size := unitLayout.size d (n + (idx + 1)) } :
               Kraken.Sized Directive)).take k' |>.map (·.size)).sum = k' + 1
         rw [← hshift, hih]
         have hsz : unitLayout.instrSize (n + 0) = 1 := rfl
@@ -76,7 +76,7 @@ private theorem unitLayout_sizeBefore_aux (n : Nat) (l : List Directive)
 private theorem unitLayout_sizeBefore_le (c : List Directive) (hc : ∀ d ∈ c, isPureDir d = true)
     (k : Nat) (hk : k ≤ c.length) : (unitLayout.apply c).sizeBefore k = k := by
   have h := unitLayout_sizeBefore_aux 0 c hc k hk
-  simpa [Kraken.Executable.sizeBefore, Kraken.Layout.apply] using h
+  simpa [Kraken.Executable.sizeBefore, Kraken.LayoutSpec.apply_eq] using h
 
 /-- Construct a Kraken `Host` for a pure straight-line directive list `c` of bounded length. -/
 @[instance_reducible] def unitHost (c : List Directive) (hc : ∀ d ∈ c, isPureDir d = true)
@@ -86,7 +86,8 @@ private theorem unitLayout_sizeBefore_le (c : List Directive) (hc : ∀ d ∈ c,
 
 theorem unitHost_size {c : List Directive} (hc : ∀ d ∈ c, isPureDir d = true)
     (hlen : c.length < 2 ^ 64) {i : Nat} {d : Directive} (hi : c[i]? = some d) :
-    (unitHost c hc hlen).layout.size d i = 1 := by
+    (unitHost c hc hlen).layout.size i = 1 := by
+  rw [Kraken.LayoutSpec.toLayout_size unitLayout hi]
   have hd := hc d (List.mem_of_getElem? hi)
   cases d with
   | label _ | byteArray _ | word _ _ => simp [isPureDir] at hd
@@ -144,7 +145,7 @@ theorem host_addrOf_instr_inj (h : Host) {i j : Nat} {d1 d2 : Instr}
   · have hs1 : Host.exe.sizeBefore (i + 1) =
         Host.exe.sizeBefore i + Host.layout.instrSize i := by
       have hc : Host.exe.program[i]? = some ⟨.instr d1, Host.layout.instrSize i⟩ := by
-        rw [Host.exe_getElem?, hi]; rfl
+        rw [Host.exe_getElem?, hi]; simp [Kraken.Layout.size, hi]
       exact Kraken.Executable.sizeBefore_succ Host.exe hc
     have hpos : 0 < Host.layout.instrSize i := Host.layout.instrSize_pos i
     have hmono : Host.exe.sizeBefore (i + 1) ≤ Host.exe.sizeBefore j :=
@@ -154,7 +155,7 @@ theorem host_addrOf_instr_inj (h : Host) {i j : Nat} {d1 d2 : Instr}
   · have hs2 : Host.exe.sizeBefore (j + 1) =
         Host.exe.sizeBefore j + Host.layout.instrSize j := by
       have hc : Host.exe.program[j]? = some ⟨.instr d2, Host.layout.instrSize j⟩ := by
-        rw [Host.exe_getElem?, hj]; rfl
+        rw [Host.exe_getElem?, hj]; simp [Kraken.Layout.size, hj]
       exact Kraken.Executable.sizeBefore_succ Host.exe hc
     have hpos : 0 < Host.layout.instrSize j := Host.layout.instrSize_pos j
     have hmono : Host.exe.sizeBefore (j + 1) ≤ Host.exe.sizeBefore i :=
@@ -972,7 +973,7 @@ theorem effects_all_mono {eff : Effects} {P Q : MachineState → Prop}
   | require_write_access _ _ _ ih => exact ih () h
   | require_exec_access _ _ ih => exact ih () h
 
-theorem step1_mono [Layout] {e : Executable} {st : MachineState} {P Q : MachineState → Prop}
+theorem step1_mono {e : Executable} {st : MachineState} {P Q : MachineState → Prop}
     (h : step1 e st P) (hm : ∀ st', P st' → Q st') : step1 e st Q :=
   effects_all_mono h hm
 
@@ -1063,11 +1064,13 @@ private theorem eventually_of_interpList (hp : PairHost) {P : MachineState → P
   | cons d rest ih =>
     have hdP := hpure d List.mem_cons_self
     have hrestP : ∀ x ∈ rest, isPureDir x = true := fun x hx => hpure x (List.mem_cons_of_mem _ hx)
-    have hpos : 0 < Host.layout.size d k := by
+    have hdk : hp.base.prog[k]? = some d := by simpa using hprog 0 (by simp)
+    have hpos : 0 < Host.layout.size k := by
+      dsimp only [Kraken.Layout.size]
+      rw [hdk]
       cases d with
       | label _ | byteArray _ | word _ _ => simp [isPureDir] at hdP
       | instr _ => exact Host.layout.instrSize_pos _
-    have hdk : hp.base.prog[k]? = some d := by simpa using hprog 0 (by simp)
     have hsplit :
         (d.interp s ⟨Host.addrOf k, Host.addrOf (k + 1)⟩
           (fun s₁ => .done ⟨s₁, Host.addrOf (k + 1)⟩)
@@ -1219,8 +1222,8 @@ private theorem arm_of_eventually_pair_aux (hp : PairHost) {P : MachineState →
             have hp_at : hp.base.prog[hp.k0 + pIdx]? = some dp :=
               pairChunks_out_prog hp (chunkOutPos_getElem_paired hc)
             obtain ⟨_, _, ip, rfl⟩ := pairStep_isInstr hpair
-            have hpos : 0 < Host.layout.size (.instr ip) (hp.k0 + pIdx) :=
-              Host.layout.instrSize_pos _
+            have hpos : 0 < Host.layout.size (hp.k0 + pIdx) := by
+              dsimp only [Kraken.Layout.size]; rw [hp_at]; exact Host.layout.instrSize_pos _
             have hcomp :
                 (d1.interp d ⟨a, Host.addrOf (hp.k0 + pIdx + 1)⟩
                   (fun s₁ => .done ⟨s₁, Host.addrOf (hp.k0 + pIdx + 1)⟩)
@@ -1264,10 +1267,10 @@ private theorem arm_of_eventually_pair_aux (hp : PairHost) {P : MachineState →
             have hp_at2 : hp.base.prog[hp.k0 + pIdx + 1]? = some dp2 := by
               simpa [Nat.add_assoc] using pairChunks_out_prog hp ho2
             obtain ⟨_, _, _, ⟨ip1, hdp1⟩, ⟨ip2, hdp2⟩⟩ := pairStep3_isInstr hpair3
-            have hpos1 : 0 < Host.layout.size dp1 (hp.k0 + pIdx) := by
-              rw [hdp1]; exact Host.layout.instrSize_pos _
-            have hpos2 : 0 < Host.layout.size dp2 (hp.k0 + pIdx + 1) := by
-              rw [hdp2]; exact Host.layout.instrSize_pos _
+            have hpos1 : 0 < Host.layout.size (hp.k0 + pIdx) := by
+              dsimp only [Kraken.Layout.size]; rw [hp_at1, hdp1]; exact Host.layout.instrSize_pos _
+            have hpos2 : 0 < Host.layout.size (hp.k0 + pIdx + 1) := by
+              dsimp only [Kraken.Layout.size]; rw [hp_at2, hdp2]; exact Host.layout.instrSize_pos _
             have hcomp :
                 (d1.interp d ⟨a, Host.addrOf (hp.k0 + pIdx + 2)⟩
                   (fun s₁ => .done ⟨s₁, Host.addrOf (hp.k0 + pIdx + 2)⟩)
@@ -1628,7 +1631,8 @@ theorem origProg_pure_step {hp : PairHost} {idx : Nat} {d : Directive}
       dsimp only [pairMach, pairStep, hostStep]
       simp only [pairAddrOf, hlt0, ↓reduceIte]
       left
-      have hpos : 0 < Host.layout.size (.instr ins) idx := Host.layout.instrSize_pos _
+      have hpos : 0 < Host.layout.size idx := by
+        dsimp only [Kraken.Layout.size]; rw [hprog]; exact Host.layout.instrSize_pos _
       rw [Host.step1_iff_interp hprog hpos]
       exact (isPureDir_all_iff_labels L (Executable.labels Host.exe) hpure' sd ⟨a0, a1⟩
         ⟨Host.addrOf idx, Host.addrOf (idx + 1)⟩
@@ -1742,8 +1746,8 @@ theorem origProg_pure_step {hp : PairHost} {idx : Nat} {d : Directive}
               dsimp only [pairMach, pairStep, hostStep]
               simp only [pairAddrOf, hlt0, ↓reduceIte, hoff_eq, hm]
               left
-              have hpos : 0 < Host.layout.size (.instr ins) (hp.k0 + pIdx) :=
-                Host.layout.instrSize_pos _
+              have hpos : 0 < Host.layout.size (hp.k0 + pIdx) := by
+                dsimp only [Kraken.Layout.size]; rw [hprog]; exact Host.layout.instrSize_pos _
               rw [Host.step1_iff_interp hprog hpos]
               exact (isPureDir_all_iff_labels L (Executable.labels Host.exe) hpure' sd ⟨a0, a1⟩
                 ⟨Host.addrOf (hp.k0 + pIdx), Host.addrOf (hp.k0 + pIdx + 1)⟩
@@ -1845,7 +1849,8 @@ theorem origProg_pure_step {hp : PairHost} {idx : Nat} {d : Directive}
         dsimp only [pairMach, pairStep, hostStep]
         simp only [pairAddrOf, hlt0, ↓reduceIte, hoff_eq, hm0, hj_eq]
         left
-        have hpos : 0 < Host.layout.size (.instr ins) j := Host.layout.instrSize_pos _
+        have hpos : 0 < Host.layout.size j := by
+          dsimp only [Kraken.Layout.size]; rw [hprog]; exact Host.layout.instrSize_pos _
         rw [Host.step1_iff_interp hprog hpos]
         exact (isPureDir_all_iff_labels L (Executable.labels Host.exe) hpure' sd ⟨a0, a1⟩
           ⟨Host.addrOf j, Host.addrOf (j + 1)⟩
@@ -1895,7 +1900,7 @@ theorem lift_local_fallsTo {hp : PairHost} {k : Nat} {c : List Directive}
       have hget_orig : (origProg hp)[k + i]? = some c[i] := by
         simpa [hget_c] using List.isInfixAt_iff_getElem?.mp hc i hlt
       have hd_pure := hpure c[i] (List.getElem_mem hlt)
-      have hpos : 0 < Host.layout.size c[i] i := by
+      have hpos : 0 < Host.layout.size i := by
         rw [unitHost_size hpure hlen hget_c]; decide
       have hs' : step1 Host.exe ⟨st'.data, Host.addrOf i⟩ mid_p := by
         rcases st' with ⟨sd, sp⟩; cases hpc; exact hs
@@ -2153,7 +2158,7 @@ theorem origProg_label_spec {hp : PairHost} {k : Nat} {l : Sym}
   obtain ⟨hbase, hstep, ha0, ha1⟩ := origProg_single_step hk rfl (Or.inl rfl)
   letI := hp.base
   have had : Host.addrOf (baseIdxOf hp k + 1) = Host.addrOf (baseIdxOf hp k) := by
-    rw [Host.addrOf_succ hbase]; simp [Kraken.Layout.size]
+    rw [Host.addrOf_succ hbase]; simp [Kraken.Layout.size, hbase]
   change Eventually (pairMach.step hp) post ⟨s, pairAddrOf hp k⟩
   change Eventually (pairMach.step hp) post ⟨s, pairAddrOf hp (k + 1)⟩ at hrun
   rw [ha1, hstep, had] at hrun

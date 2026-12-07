@@ -33,21 +33,41 @@ public theorem eventually_host_pc_eq_of_step_done {S Addr : Type} {Eff : Type _}
       exact hallDone st Q hs
     exact eventually_host_pc_eq_of_step_done hstep1 hallDone hP (hcont st hq) hdone
 
+public theorem mem_program_of_mem_directivesAtAddress {Instr Const : Type}
+    {exe : Kraken.Executable Instr Const} {pc : Int64}
+    {c : Kraken.Sized (Kraken.Directive Instr Const)}
+    (hc : c ∈ Kraken.Executable.directivesAtAddress exe pc) :
+    c ∈ Kraken.Executable.program exe := by
+  obtain ⟨x, hxTake, rfl⟩ := List.mem_map.mp hc
+  obtain ⟨_, hxDrop⟩ := mem_takeWhile_pred _ hxTake
+  have hxIn := mem_dropWhile_mem _ hxDrop
+  obtain ⟨k, hk, hxk⟩ := List.getElem_of_mem hxIn
+  have hget := Kraken.Executable.getElem?_withAddresses_eq exe k
+  rw [List.getElem?_eq_getElem hk, hxk] at hget
+  cases hpk : (Kraken.Executable.program exe)[k]? with
+  | none => rw [hpk] at hget; cases hget
+  | some c' =>
+    rw [hpk] at hget
+    simp only [Option.map_some, Option.some.injEq] at hget
+    have hsz : x.toSized = c' := congrArg (·.toSized) hget
+    rw [hsz]
+    exact List.mem_of_getElem? hpk
+
 public theorem directivesInterp_append_inert_of_size_zero
     {Instr Const Data : Type} {Eff : Type _}
-    (layout : Kraken.Layout Instr Const)
     (prog : Kraken.Program Instr Const)
+    (layout : Kraken.Layout prog)
     (exe : Kraken.Executable Instr Const)
     (hExeGet : ∀ k, (Kraken.Executable.program exe)[k]? =
-      Option.map (fun d => Kraken.Sized.mk d (layout.size d k)) prog[k]?)
+      Option.map (fun d => Kraken.Sized.mk d (layout.size k)) prog[k]?)
     (interp : List (Kraken.Sized (Kraken.Directive Instr Const)) →
       Data → Int64 → (Int64 → Data → Eff) → Eff)
     (hStepInert : ∀ (k : Nat) (d : Kraken.Directive Instr Const)
       (ds : List (Kraken.Sized (Kraken.Directive Instr Const)))
       (data : Data) (pc : Int64) (ret : Int64 → Data → Eff),
-      layout.size d k = 0 →
-      interp (Kraken.Sized.mk d (layout.size d k) :: ds) data pc ret =
-        interp ds data (pc + Int64.ofNat (layout.size d k)) ret) :
+      prog[k]? = some d → layout.size k = 0 →
+      interp (Kraken.Sized.mk d (layout.size k) :: ds) data pc ret =
+        interp ds data (pc + Int64.ofNat (layout.size k)) ret) :
     ∀ (l₁ l₂ : List (Kraken.Sized (Kraken.Directive Instr Const)))
       (data : Data) (pc : Int64) (ret : Int64 → Data → Eff),
       (∀ c ∈ l₁, c ∈ Kraken.Executable.program exe ∧ c.size = 0) →
@@ -63,34 +83,34 @@ public theorem directivesInterp_append_inert_of_size_zero
     | some d =>
       rw [hpk] at hk'
       simp only [Option.map_some, Option.some.injEq] at hk'
-      have hcd : c = Kraken.Sized.mk d (layout.size d k) := by rw [hk']
-      have hlsz : layout.size d k = 0 := by rw [hk'] at hcSz; exact hcSz
+      have hcd : c = Kraken.Sized.mk d (layout.size k) := by rw [hk']
+      have hlsz : layout.size k = 0 := by rw [hk'] at hcSz; exact hcSz
       dsimp only [List.cons_append]
-      rw [hcd, hStepInert k d (ds ++ l₂) data pc ret hlsz, hlsz, int64_add_ofNat_zero]
-      exact directivesInterp_append_inert_of_size_zero layout prog exe hExeGet interp hStepInert
+      rw [hcd, hStepInert k d (ds ++ l₂) data pc ret hpk hlsz, hlsz, int64_add_ofNat_zero]
+      exact directivesInterp_append_inert_of_size_zero prog layout exe hExeGet interp hStepInert
         ds l₂ data pc ret (fun x hx => hall x (List.mem_cons_of_mem _ hx))
 
 public theorem directivesInterp_inert_of_size_zero
     {Instr Const Data : Type} {Eff : Type _}
-    (layout : Kraken.Layout Instr Const)
     (prog : Kraken.Program Instr Const)
+    (layout : Kraken.Layout prog)
     (exe : Kraken.Executable Instr Const)
     (hExeGet : ∀ k, (Kraken.Executable.program exe)[k]? =
-      Option.map (fun d => Kraken.Sized.mk d (layout.size d k)) prog[k]?)
+      Option.map (fun d => Kraken.Sized.mk d (layout.size k)) prog[k]?)
     (interp : List (Kraken.Sized (Kraken.Directive Instr Const)) →
       Data → Int64 → (Int64 → Data → Eff) → Eff)
     (hNil : ∀ data pc ret, interp [] data pc ret = ret pc data)
     (hStepInert : ∀ (k : Nat) (d : Kraken.Directive Instr Const)
       (ds : List (Kraken.Sized (Kraken.Directive Instr Const)))
       (data : Data) (pc : Int64) (ret : Int64 → Data → Eff),
-      layout.size d k = 0 →
-      interp (Kraken.Sized.mk d (layout.size d k) :: ds) data pc ret =
-        interp ds data (pc + Int64.ofNat (layout.size d k)) ret)
+      prog[k]? = some d → layout.size k = 0 →
+      interp (Kraken.Sized.mk d (layout.size k) :: ds) data pc ret =
+        interp ds data (pc + Int64.ofNat (layout.size k)) ret)
     (ds : List (Kraken.Sized (Kraken.Directive Instr Const)))
     (data : Data) (pc : Int64) (ret : Int64 → Data → Eff)
     (hall : ∀ c ∈ ds, c ∈ Kraken.Executable.program exe ∧ c.size = 0) :
     interp ds data pc ret = ret pc data := by
-  have h1 := directivesInterp_append_inert_of_size_zero layout prog exe hExeGet interp hStepInert
+  have h1 := directivesInterp_append_inert_of_size_zero prog layout exe hExeGet interp hStepInert
     ds [] data pc ret hall
   simpa only [List.append_nil, hNil] using h1
 
@@ -242,8 +262,8 @@ public structure ByteSemBridge (Instr Const : Type) (Eff : Type _) where
   doneEff : mach.abi.T.mach.State → Eff
   effAll : Eff → (mach.abi.T.mach.State → Prop) → Prop
   effReach : mach.abi.T.mach.State → Eff → Prop
-  layoutOf : mach.abi.T.mach.Host → Kraken.Layout Instr Const
   progOf : mach.abi.T.mach.Host → Kraken.Program Instr Const
+  layoutOf : (h : mach.abi.T.mach.Host) → Kraken.Layout (progOf h)
   exeOf : mach.abi.T.mach.Host → Kraken.Executable Instr Const
   addrOf : mach.abi.T.mach.Host → Nat → Int64
   hStep1 : ∀ h st Q, mach.abi.T.mach.step h st Q = effAll (stepDone h st) Q
@@ -252,7 +272,7 @@ public structure ByteSemBridge (Instr Const : Type) (Eff : Type _) where
   hReachSound : ∀ eff P st', effReach st' eff → effAll eff P → P st'
   hExeProgLen : ∀ h, (Kraken.Executable.program (exeOf h)).length = (progOf h).length
   hExeGetElem : ∀ h k, (Kraken.Executable.program (exeOf h))[k]? =
-    Option.map (fun d => Kraken.Sized.mk d ((layoutOf h).size d k)) (progOf h)[k]?
+    Option.map (fun d => Kraken.Sized.mk d ((layoutOf h).size k)) (progOf h)[k]?
   hLoadTextSize : ∀ {img baseAddr h},
     CodeLoaded img baseAddr h → (Kraken.Executable.program (exeOf h)).length = (progOf h).length →
     Kraken.Executable.sizeBefore (exeOf h) (Kraken.Executable.program (exeOf h)).length =
@@ -332,7 +352,7 @@ public theorem stepB_eq_host_step_of_eventually {Instr Const : Type} {Eff : Type
   let ds := Kraken.Executable.directivesAtAddress exe pcI
   by_cases hall0 : ∀ c ∈ ds, c.size = 0
   · have hmem : ∀ c ∈ ds, c ∈ Kraken.Executable.program exe ∧ c.size = 0 :=
-      fun c hc => ⟨Kraken.Executable.mem_of_mem_directivesAtAddress hc, hall0 c hc⟩
+      fun c hc => ⟨mem_program_of_mem_directivesAtAddress hc, hall0 c hc⟩
     have hdone : B.stepDone h st = B.doneEff st := B.hStepInertDone h st ds hmem rfl
     have hpcRa : B.mach.abi.T.mach.pc st = B.mach.toAddr ra :=
       eventually_host_pc_eq_of_step_done (B.hStep1 h) B.hallDone hP hev hdone

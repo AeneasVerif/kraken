@@ -30,6 +30,7 @@ set_option framecalc.check true
 namespace LeanQbeTest.T.FrameCalc.RecordX64KStepBenchTest
 
 open Std Std.ExtHashMap Kraken.X64.Parser
+open Kraken (WellFormedLayout)
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
 open scoped LeanQbe.T.FC
 
@@ -119,10 +120,11 @@ def x64_dimacs_upd_prog : Program := ⸨prog|
   movq %rcx, 24(%rdi)
 ⸩
 
-theorem x64_dimacs_upd_correct [layout : Layout] (s₀ : MachineData)
+theorem x64_dimacs_upd_correct [layout : WellFormedLayout x64_dimacs_upd_prog]
+    (s₀ : MachineData)
     (d : KissatDimacs) (R : DataMem → Prop)
     (h_mem : (Eq (d.At s₀.regs.rdi.toBitVec) ⋆ R) s₀.dmem) :
-    Eventually (straightlineStep (layout x64_dimacs_upd_prog))
+    Eventually (step1 x64_dimacs_upd_prog.toExecutable)
       (fun s' =>
         s'.1.regs.rax = UInt64.ofBitVec (d.mv + 1#64) ∧
         s'.1.regs.rcx = UInt64.ofBitVec d.nc ∧
@@ -130,7 +132,6 @@ theorem x64_dimacs_upd_correct [layout : Layout] (s₀ : MachineData)
             s₀.regs.rdi.toBitVec) ⋆ R)
           s'.1.dmem)
       ⟨s₀, layout.start⟩ := by
-  apply step_cps
   kprologue x64_dimacs_upd_prog with s₀
   simp only at h_mem
   sym =>
@@ -155,17 +156,17 @@ def x64_ar_region_prog : Program := ⸨prog|
   movq 8(%rdi), %r10
 ⸩
 
-theorem x64_ar_region_correct [layout : Layout] (s₀ : MachineData)
+theorem x64_ar_region_correct [layout : WellFormedLayout x64_ar_region_prog]
+    (s₀ : MachineData)
     (R : DataMem → Prop)
     (h_mem : (region s₀.regs.rdi.toBitVec 32 ⋆ R) s₀.dmem) :
-    Eventually (straightlineStep (layout x64_ar_region_prog))
+    Eventually (step1 x64_ar_region_prog.toExecutable)
       (fun s' =>
         s'.1.regs.r10 = s₀.regs.rdx ∧
         (region s₀.regs.rdi.toBitVec 32 ⋆ R) s'.1.dmem)
       ⟨s₀, layout.start⟩ := by
   obtain ⟨d0, hd0⟩ := ArAigDesc.of_region_frame h_mem
   clear h_mem
-  apply step_cps
   kprologue x64_ar_region_prog with s₀
   simp only at hd0
   sym =>
@@ -187,17 +188,16 @@ def x64_bst_prog : Program := ⸨prog|
   movq (%rdi), %r8
 ⸩
 
-theorem x64_bst_correct [layout : Layout] (s₀ : MachineData)
+theorem x64_bst_correct [layout : WellFormedLayout x64_bst_prog] (s₀ : MachineData)
     (b : BstNode) (R : DataMem → Prop)
     (h_mem : (Eq (b.At s₀.regs.rdi.toBitVec) ⋆ R) s₀.dmem) :
-    Eventually (straightlineStep (layout x64_bst_prog))
+    Eventually (step1 x64_bst_prog.toExecutable)
       (fun s' =>
         s'.1.regs.r8 = UInt64.ofBitVec b.left ∧
         (Eq (({ b with key := b.key + 1#32, right := s₀.regs.rsi.toBitVec } : BstNode).At
             s₀.regs.rdi.toBitVec) ⋆ R)
           s'.1.dmem)
       ⟨s₀, layout.start⟩ := by
-  apply step_cps
   kprologue x64_bst_prog with s₀
   simp only at h_mem
   sym =>
@@ -218,17 +218,17 @@ def x64_outer_dimacs_prog : Program := ⸨prog|
   movq 8(%rdi), %rcx
 ⸩
 
-theorem x64_outer_dimacs_correct [layout : Layout] (s₀ : MachineData)
+theorem x64_outer_dimacs_correct [layout : WellFormedLayout x64_outer_dimacs_prog]
+    (s₀ : MachineData)
     (o : OuterDimacs) (R : DataMem → Prop)
     (h_mem : (Eq (o.At s₀.regs.rdi.toBitVec) ⋆ R) s₀.dmem) :
-    Eventually (straightlineStep (layout x64_outer_dimacs_prog))
+    Eventually (step1 x64_outer_dimacs_prog.toExecutable)
       (fun s' =>
         s'.1.regs.rcx = UInt64.ofBitVec o.d.nc ∧
         (Eq (({ o with d := { o.d with mv := o.d.mv + 1#64 }, arena_cap := s₀.regs.rsi.toBitVec }
             : OuterDimacs).At s₀.regs.rdi.toBitVec) ⋆ R)
           s'.1.dmem)
       ⟨s₀, layout.start⟩ := by
-  apply step_cps
   kprologue x64_outer_dimacs_prog with s₀
   simp only at h_mem
   sym =>
