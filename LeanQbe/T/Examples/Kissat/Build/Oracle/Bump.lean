@@ -11,7 +11,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Bump
 open LeanQbe.T
 
 @[expose] def plan : InlPlan := [
-  ("kissat_bump_variable", ["kissat_rescale_scores", "kissat_bubble_up", "f64u_add"]),
+  ("kissat_bump_variable", ["kissat_rescale_scores", "kissat_bubble_up"]),
   ("kissat_bump_score_increment", ["kissat_rescale_scores"]),
   ("kissat_move_to_front", ["kissat_reassign_queue_stamps"]),
   ("kissat_sort_bump_queue", ["kissat_bump_queue_sift"]),
