@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.BenchmarkCertKit
+public import LeanQbe.T.Native.Portable
 import LeanQbe.T.InlineLemmas
 
 /-!
@@ -21,6 +22,8 @@ combinators unifying dual-arch Kraken assembly claims and machine-state non-vacu
   `Target.Entry`, `Target.Exit`, `Target.Restored`, and `Target.FnSpec`.
 * Generic `LinkedCert` bridges: `emit_eq_of_linkedCert`, `fnSpec_noExit_of_linkedCert`,
   `nv_run_of_fnSpec`, and `nv_run_of_linkedCert`.
+* `DualArchCert`: arch-parametric dual-ISA (`x86-64` & `AArch64`) `Realization` certificate
+  bundle (`DualArchCert.dual_spec`, `DualArchCert.obs_eq_of_single_out`).
 -/
 
 set_option autoImplicit false
@@ -28,7 +31,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.ArchClaimBundle
 
 open Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.BenchmarkCertKit
+open LeanQbe.T LeanQbe.T.BenchmarkCertKit LeanQbe.T.Native
 
 public section
 
@@ -341,6 +344,70 @@ theorem nv_run_of_moduleOk {T : Target} [PostPairOk T] {L : TargetLayout T}
 
 end
 
+@[expose] public section
+
+/-- Generic arch-parametric dual-ISA (`x86-64` & `AArch64`) `Realization` certificate bundle
+for a verified `QbeUnit`. -/
+structure DualArchCert (x64Sem arm64Sem : NativeSem) (U : QbeUnit) where
+  hx64Arch   : x64Sem.arch = .x86_64
+  harm64Arch : arm64Sem.arch = .aarch64
+  x64Real    : Realization x64Sem U
+  arm64Real  : Realization arm64Sem U
+
+end
+
+public section
+
+namespace DualArchCert
+
+/-- Lift any `QbeCallSpec` over `U` simultaneously to `CodeImage.Spec` on both `x86-64` and
+`AArch64`. -/
+theorem dual_spec {x64Sem arm64Sem : NativeSem} {U : QbeUnit}
+    (C : DualArchCert x64Sem arm64Sem U) {fn : Sym} {abi : NativeAbi}
+    {dom : NativeDom} {post : NativePost}
+    (hx : fn ∈ C.x64Real.exports) (ha : fn ∈ C.arm64Real.exports)
+    (hspec : QbeCallSpec U fn abi dom post) :
+    C.x64Real.image.Spec x64Sem dom fn abi post ∧
+    C.arm64Real.image.Spec arm64Sem dom fn abi post :=
+  ⟨C.x64Real.lift hx hspec, C.arm64Real.lift ha hspec⟩
+
+private theorem array_size1_eq {α : Type} [Inhabited α] {a b : Array α}
+    (ha : a.size = 1) (hb : b.size = 1) (h0 : a[0]! = b[0]!) : a = b := by
+  rcases a with ⟨la⟩; rcases b with ⟨lb⟩
+  rcases la with _ | ⟨x, _ | _⟩ <;> simp at ha
+  rcases lb with _ | ⟨y, _ | _⟩ <;> simp at hb
+  have hxy : x = y := by simpa using h0
+  subst hxy; rfl
+
+/-- Generic single-output `NativeObs` equality from `rc ∈ {0, 1}`, matching `rc = 1 ↔ P`
+acceptance predicate, deterministic `rc = 0` fallback bytes, and deterministic `rc = 1` output
+bytes. -/
+theorem obs_eq_of_single_out {obsX obsA : NativeObs} {P : Prop} {zeroBs : List UInt8}
+    (hszX : obsX.outs.size = 1) (hszA : obsA.outs.size = 1)
+    (hrcX : obsX.rc = 0#64 ∨ obsX.rc = 1#64) (hrcA : obsA.rc = 0#64 ∨ obsA.rc = 1#64)
+    (h0X : obsX.rc = 0#64 → obsX.outs[0]! = zeroBs)
+    (h0A : obsA.rc = 0#64 → obsA.outs[0]! = zeroBs)
+    (hiffX : obsX.rc = 1#64 ↔ P) (hiffA : obsA.rc = 1#64 ↔ P)
+    (h1eq : obsX.rc = 1#64 → obsA.rc = 1#64 → obsX.outs[0]! = obsA.outs[0]!) :
+    obsX = obsA := by
+  have hrc_eq : obsX.rc = obsA.rc := by
+    rcases hrcX with hx0 | hx1 <;> rcases hrcA with ha0 | ha1
+    · rw [hx0, ha0]
+    · exact absurd (hiffX.mpr (hiffA.mp ha1)) (by rw [hx0]; decide)
+    · exact absurd (hiffA.mpr (hiffX.mp hx1)) (by rw [ha0]; decide)
+    · rw [hx1, ha1]
+  have hout0_eq : obsX.outs[0]! = obsA.outs[0]! := by
+    rcases hrcX with hx0 | hx1
+    · rw [h0X hx0, h0A (hrc_eq ▸ hx0)]
+    · exact h1eq hx1 (hrc_eq ▸ hx1)
+  rcases obsX with ⟨rc1, outs1⟩; rcases obsA with ⟨rc2, outs2⟩
+  dsimp only at hrc_eq hszX hszA hout0_eq
+  rw [hrc_eq, array_size1_eq hszX hszA hout0_eq]
+
+end DualArchCert
+
+end
+
 /-- info: 'LeanQbe.T.Examples.ArchClaimBundle.Target_Defined_def' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
@@ -395,5 +462,15 @@ end
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.Examples.ArchClaimBundle.nv_run_of_moduleOk
+
+/-- info: 'LeanQbe.T.Examples.ArchClaimBundle.DualArchCert.dual_spec' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.Examples.ArchClaimBundle.DualArchCert.dual_spec
+
+/-- info: 'LeanQbe.T.Examples.ArchClaimBundle.DualArchCert.obs_eq_of_single_out' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.Examples.ArchClaimBundle.DualArchCert.obs_eq_of_single_out
 
 end LeanQbe.T.Examples.ArchClaimBundle
