@@ -243,6 +243,8 @@ public inductive FiPassKind
   | dceP
   | simplifyGroupPlan
   | divConst
+  | memLoad
+  | assumeBits
   | licm
   | loopRotate
   | condThread
@@ -259,6 +261,8 @@ public inductive FiPassKind
   | .dceP, tf => OptFlatCfg.dcePFlat as tf
   | .simplifyGroupPlan, tf => OptFlatSimplifyGroup.simplifyGroupPlanFlat as tf
   | .divConst, tf => OptFlatMem.divConstFlat as tf
+  | .memLoad, tf => OptFlatMem.memLoadFlat as tf
+  | .assumeBits, tf => OptFlatMem.assumeBitsFlat as tf
   | .licm, tf => OptFlatLoop.licmFlat as tf
   | .loopRotate, tf => fiLoopRotateFlat as tf
   | .condThread, tf => fiCondThreadFlat as tf
@@ -274,12 +278,15 @@ public inductive FiPassKind
   [.stripPrefetch, .fold, .copy, .gvn, .dceP]
 
 /-- Deduplicated FastInterp IR pre-pass list: strips `.prefetch` + dead address calculations
-first, runs pre-loop `fold → copy → dceP`, CFG/loop passes (`simplifyGroupPlan → divConst →
-licm → loopRotate → condThread → tailDup → simplifyGroupPlan`), and single final
-`gvn → fold → dceP` (`2x fold`, `1x copy`, `1x gvn`, `2x dceP`). -/
+first, runs pre-loop `fold → copy → dceP`, CFG/loop/memory passes (`simplifyGroupPlan → divConst →
+licm → memLoad → loopRotate → condThread → tailDup → simplifyGroupPlan`), and single final
+`gvn → fold → dceP` (`2x fold`, `1x copy`, `1x memLoad`, `1x gvn`, `2x dceP`). Running `memLoad`
+right after `licm` (before `loopRotate → condThread`) forwards dominating stores/loads before loop
+header rotation and condition threading; `assumeBits` is exposed on `FiPassKind` and omitted here
+after A/B measurement (`< 0.01%` dispatch reduction across all 8 suites). -/
 @[expose] public def fiPrepassPasses : List FiPassKind :=
   [ .stripPrefetch, .fold, .copy, .dceP
-  , .simplifyGroupPlan, .divConst, .licm, .loopRotate, .condThread
+  , .simplifyGroupPlan, .divConst, .licm, .memLoad, .loopRotate, .condThread
   , .tailDup, .simplifyGroupPlan
   , .gvn, .fold, .dceP
   ]
