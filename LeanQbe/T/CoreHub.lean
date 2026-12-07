@@ -408,6 +408,9 @@ public import LeanQbe.T.Std.Alloc.Spec.SizeClass
 public import LeanQbe.T.Std.Alloc.Src.Header
 public import LeanQbe.T.Std.Alloc.Src.HeaderElab
 public import LeanQbe.T.Std.Alloc.Src.PageBuddy
+public import LeanQbe.T.Std.Containers.GenContainers
+public import LeanQbe.T.Std.Containers.GenMap
+public import LeanQbe.T.Std.Containers.GenVec
 public import LeanQbe.T.StepSimp
 public import LeanQbe.T.TFlatShiftKit
 public import LeanQbe.T.TFlatShiftKitLemmas
