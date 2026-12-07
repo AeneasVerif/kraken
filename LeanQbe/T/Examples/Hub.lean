@@ -1032,6 +1032,10 @@ public import LeanQbe.T.Examples.Quartz.Backend.FastEncode
 public import LeanQbe.T.Examples.Quartz.Backend.FastLower
 public import LeanQbe.T.Examples.Quartz.Backend.PdrBridge
 public import LeanQbe.T.Examples.Quartz.Backend.WordNetlist
+public import LeanQbe.T.Examples.Quartz.Elab.EnumElab
+public import LeanQbe.T.Examples.Quartz.Elab.Notation
+public import LeanQbe.T.Examples.Quartz.Elab.PackageElab
+public import LeanQbe.T.Examples.Quartz.Elab.StructElab
 public import LeanQbe.T.Examples.Quartz.Emit.Cpp
 public import LeanQbe.T.Examples.Quartz.Emit.Sv
 public import LeanQbe.T.Examples.Quartz.Syntax
