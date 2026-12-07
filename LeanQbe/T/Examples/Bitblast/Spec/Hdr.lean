@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Bitblast.Ref.Aig
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.Rules
+import LeanQbe.T.Frontend.C0.RecordBytesElab
 
 /-!
 # Bitblast Workspace State, Heap Predicates & AIG/Header Frame Invariants (`Spec.Hdr`)
@@ -30,30 +31,34 @@ open LeanQbe.T.Examples.Bitblast.Ref
 
 public section
 
-/-- Logical mirror of the `128`-byte C0 `BVHdr` struct (`10` `u64` fields + `12` `u32` fields). -/
-structure BVHdrState where
-  work_base : BitVec 64
-  work_end : BitVec 64
-  prog_ptr : BitVec 64
-  aig_ptr : BitVec 64
-  ht_ptr : BitVec 64
-  atom_base_ptr : BitVec 64
-  slice_off_ptr : BitVec 64
-  lits_ptr : BitVec 64
-  marks_ptr : BitVec 64
-  dimacs_start : BitVec 64
-  n_vars : BitVec 32
-  n_nodes : BitVec 32
-  n_cwords : BitVec 32
-  root_node : BitVec 32
-  num_atoms : BitVec 32
-  aig_len : BitVec 32
-  aig_cap : BitVec 32
-  ht_mask : BitVec 32
-  lits_len : BitVec 32
-  lits_cap : BitVec 32
-  oom : BitVec 32
-  dimacs_len : BitVec 32
+/- Logical mirror of the `128`-byte C0 `BVHdr` struct (`10` `u64` fields + `12` `u32` fields),
+with `c0_record_bytes!` `BVHdrState.At`, `toBytes`, field setters, and `@[fc_bytes]` lenses. -/
+c0_record_bytes! [BVHdrState] "
+typedef struct {
+  u64 work_base;
+  u64 work_end;
+  u64 prog_ptr;
+  u64 aig_ptr;
+  u64 ht_ptr;
+  u64 atom_base_ptr;
+  u64 slice_off_ptr;
+  u64 lits_ptr;
+  u64 marks_ptr;
+  u64 dimacs_start;
+  u32 n_vars;
+  u32 n_nodes;
+  u32 n_cwords;
+  u32 root_node;
+  u32 num_atoms;
+  u32 aig_len;
+  u32 aig_cap;
+  u32 ht_mask;
+  u32 lits_len;
+  u32 lits_cap;
+  u32 oom;
+  u32 dimacs_len;
+} BVHdrState;
+"
 
 /-- Project `BVHdrState` onto the shared generated `Spec.BVHdr` record. -/
 abbrev BVHdrState.toBVHdr (s : BVHdrState) : Spec.BVHdr :=
@@ -83,6 +88,20 @@ abbrev toBVHdrState (s : Spec.BVHdr) : BVHdrState :=
 /-- Exact `128`-byte separation predicate for `BVHdr` at `h`. -/
 @[expose] def bvHdrMem (h : BitVec 64) (s : BVHdrState) : Mem 64 → Prop :=
   array64 h s.u64s ⋆ array (t := i32) (h + 80) s.u32s
+
+/-- Bridge equating `bvHdrMem h s` with `c0_record_bytes!` `Eq (s.At h)`. -/
+theorem bvHdrMem_eq_BVHdrState_At (h : BitVec 64) (s : BVHdrState) :
+    bvHdrMem h s = Eq (s.At h) := by
+  unfold bvHdrMem BVHdrState.u64s BVHdrState.u32s BVHdrState.At BVHdrState.toBytes
+  have hb4 : i32.bytes = 4 := rfl
+  have hw4 : ∀ v : BitVec 32, BitVec.setWidth (8 * i32.bytes) (toBits i32 v) = v :=
+    BitVec.setWidth_eq
+  simp only [array64, array, cell64, cell, Std.ExtHashMap.sep_emp,
+    Std.ExtHashMap.sep_assoc, BitVec.add_assoc, hw4, hb4]
+  repeat rw [Mem.At_append_sep _ _ _
+    (by simp only [List.length_append, Int.toBytes_length]; decide)]
+  simp only [List.length_append, Int.toBytes_length, Std.ExtHashMap.sep_assoc, BitVec.add_assoc]
+  rfl
 
 /-- Packed `u64` encoding `(lhs | (rhs << 32))` of an AIG gate in `aig[idx]`. -/
 @[expose] def packAigGate (lhs rhs : UInt32) : BitVec 64 :=

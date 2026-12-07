@@ -9,11 +9,7 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_mk_and
 public import LeanQbe.T.Examples.Bitblast.Src.Aig
 import LeanQbe.T.Examples.Bitblast.Proofs.Aig.Basic
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `bv_aig_ite` (`Proofs.Aig.bv_aig_ite`)
@@ -24,39 +20,30 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Aig
 
-open LeanQbe.T
-open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open LeanQbe.T LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.Aig
 open LeanQbe.T.Examples.Bitblast.Src.Aig
 open LeanQbe.T.Examples.Bitblast.Ref
-
-private theorem aigBin_eval_ite (c t f : Bool) :
-    (!(!(c && t) && !(!c && f))) = cond c t f := by
-  cases c <;> cases t <;> cases f <;> rfl
 
 /-- WP soundness proof for `bv_aig_ite` against `bvAigIteSpec`. -/
 public theorem bv_aig_ite_wp (Γ : Env)
     (hMkAnd : Γ.Has "bv_mk_and" bvMkAndSpec) :
     ∀ xs m Q X, bvAigIteSpec xs m Q X → Func.wp Γ bv_aig_ite_body xs m Q X := by
   rintro ⟨h, c, t, f, ⟨⟩⟩ m Q X ⟨hdr, g, aw, ht, R, hinv, hbd, hm, hQ⟩
-  rw [Func.wp]
-  delta bv_aig_ite_body
   sym =>
     fsteps
     · ftactic =>
         have hc1 : c = 1#32 := by bv_omega
         subst hc1
         exact hQ t hdr g aw ht m (Modifies.refl _ hdr) (Aig.extends_rfl g) (by omega)
-          hinv (fun h => h) (fun h0 _ _ => h0)
-          (fun h0 => ⟨(hbd h0).2.1, fun ρ => by simp⟩) hm
+          hinv (fun h => h) (fun h0 _ _ => h0) (fun h0 => ⟨(hbd h0).2.1, fun _ => by simp⟩) hm
     · ftactic =>
         have hc0 : c = 0#32 := by bv_omega
         subst hc0
         exact hQ f hdr g aw ht m (Modifies.refl _ hdr) (Aig.extends_rfl g) (by omega)
-          hinv (fun h => h) (fun h0 _ _ => h0)
-          (fun h0 => ⟨(hbd h0).2.2, fun ρ => by simp⟩) hm
+          hinv (fun h => h) (fun h0 _ _ => h0) (fun h0 => ⟨(hbd h0).2.2, fun _ => by simp⟩) hm
     · ftactic =>
         have htf : t = f := by bv_omega
         subst htf
@@ -109,9 +96,9 @@ public theorem bv_aig_ite_wp (Γ : Env)
                         Classical.byContradiction fun hne => hoom1_1 hne h1
                       have ⟨hc_bd, _, hf_bd⟩ := hbd h0
                       have hc' : ((UInt32.ofBitVec c) >>> 1).toNat < g.A + 1 + g.nodes.size := by
-                        rw [u32_ofBv_shr1_toNat, ← hinv.aig_len_eq]; exact hc_bd
+                        rwa [u32_ofBv_shr1_toNat, ← hinv.aig_len_eq]
                       have hf' : ((UInt32.ofBitVec f) >>> 1).toNat < g.A + 1 + g.nodes.size := by
-                        rw [u32_ofBv_shr1_toNat, ← hinv.aig_len_eq]; exact hf_bd
+                        rwa [u32_ofBv_shr1_toNat, ← hinv.aig_len_eq]
                       have hr1' :
                           ((UInt32.ofBitVec r1) >>> 1).toNat < g1.A + 1 + g1.nodes.size := by
                         rw [u32_ofBv_shr1_toNat, ← hinv1.aig_len_eq]; exact (heval1 h1).1
@@ -120,6 +107,9 @@ public theorem bv_aig_ite_wp (Γ : Env)
                       rw [evalLit_ofBv_xor1, (heval3 h3).2 ρ, evalLit_ofBv_xor1, evalLit_ofBv_xor1,
                         Aig.evalLit_extend_node hext2 hr1', (heval1 h1).2 ρ, (heval2 h2).2 ρ,
                         evalLit_ofBv_xor1, Aig.evalLit_extend_node hext1 hc',
-                        Aig.evalLit_extend_node hext1 hf', aigBin_eval_ite]
+                        Aig.evalLit_extend_node hext1 hf']
+                      cases g.evalLit ρ (UInt32.ofBitVec c) <;>
+                        cases g.evalLit ρ (UInt32.ofBitVec t) <;>
+                        cases g.evalLit ρ (UInt32.ofBitVec f) <;> rfl
 
 end LeanQbe.T.Examples.Bitblast.Proofs.Aig

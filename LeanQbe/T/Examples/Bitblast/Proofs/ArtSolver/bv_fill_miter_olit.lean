@@ -6,18 +6,13 @@ module
 
 public import LeanQbe.T.Examples.Bitblast.Spec.ArtSolver.bv_fill_miter_olit
 public import LeanQbe.T.Examples.Bitblast.Src.ArtSolver
-import LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver.Basic
-import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `bv_fill_miter_olit` (`Proofs.ArtSolver.bv_fill_miter_olit`)
 
 Proves `Γ`-parametric `Func.wp` soundness for `bv_fill_miter_olit` against
-`bvFillMiterOlitSpec` (`set_option framecalc.check true`, `0` `public section`).
+`bvFillMiterOlitSpec`.
 -/
 
 set_option autoImplicit false
@@ -26,10 +21,8 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver
 
 open Std.ExtHashMap
-open LeanQbe.T
-open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
-open LeanQbe.T.ProofKit
+open LeanQbe.T LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Spec.ArtSolver
 open LeanQbe.T.Examples.Bitblast.Src.ArtSolver
 
@@ -48,6 +41,14 @@ private def fillOlitInv (olitPtr litsPtr : BitVec 64) (lhsOff rhsOff ew : BitVec
 private theorem getD_eq_getElem_i32 (xs : List (BitVec 32)) {i : Nat} (hi : i < xs.length) :
     xs.getD i 0#32 = xs[i]'hi := by
   simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi]
+
+private theorem getD_set_ne (xs : List (BitVec 32)) {i p : Nat} (v : BitVec 32) (h : i ≠ p) :
+    (xs.set i v).getD p 0#32 = xs.getD p 0#32 := by
+  simp [List.getD_eq_getElem?_getD, List.getElem?_set_ne h]
+
+private theorem getD_set_self (xs : List (BitVec 32)) {i : Nat} (v : BitVec 32)
+    (hi : i < xs.length) : (xs.set i v).getD i 0#32 = v := by
+  simp [List.getD_eq_getElem?_getD, List.getElem?_set_self hi]
 
 /-- FrameCalc WP soundness proof for `bv_fill_miter_olit` against `bvFillMiterOlitSpec`. -/
 public theorem bv_fill_miter_olit_wp (Γ : Env) :
@@ -72,25 +73,23 @@ public theorem bv_fill_miter_olit_wp (Γ : Env) :
           fsteps
           · ftactic =>
               have hj_lt : j.toNat < ew.toNat := by bv_omega
-              have hlhs_lt : (lhsOff + j).toNat < litsPool.length := by
-                rw [BitVec.toNat_add, Nat.mod_eq_of_lt hnw_l]; omega
+              have hlhs_idx : (lhsOff + j).toNat = lhsOff.toNat + j.toNat := by
+                rw [BitVec.toNat_add, Nat.mod_eq_of_lt hnw_l]
+              have hrhs_idx : (rhsOff + j).toNat = rhsOff.toNat + j.toNat := by
+                rw [BitVec.toNat_add, Nat.mod_eq_of_lt hnw_r]
+              have hew_idx : (ew + j).toNat = ew.toNat + j.toNat := by
+                rw [BitVec.toNat_add, Nat.mod_eq_of_lt hnw_e]
+              have hlhs_lt : (lhsOff + j).toNat < litsPool.length := by omega
               have hdst1_lt : j.toNat < ob.length := by omega
-              have hrhs_lt : (rhsOff + j).toNat < litsPool.length := by
-                rw [BitVec.toNat_add, Nat.mod_eq_of_lt hnw_r]; omega
+              have hrhs_lt : (rhsOff + j).toNat < litsPool.length := by omega
               have hdst2_lt : (ew + j).toNat <
                   (ob.set j.toNat (litsPool[(lhsOff + j).toNat]'hlhs_lt)).length := by
-                rw [List.length_set, BitVec.toNat_add, Nat.mod_eq_of_lt hnw_e]; omega
+                rw [List.length_set]; omega
               sym =>
                 fsteps
                 ftactic =>
                   have hj1 : (j + 1#32).toNat = j.toNat + 1 := by
                     have := ew.isLt; bv_omega
-                  have hlhs_idx : (lhsOff + j).toNat = lhsOff.toNat + j.toNat := by
-                    rw [BitVec.toNat_add, Nat.mod_eq_of_lt hnw_l]
-                  have hrhs_idx : (rhsOff + j).toNat = rhsOff.toNat + j.toNat := by
-                    rw [BitVec.toNat_add, Nat.mod_eq_of_lt hnw_r]
-                  have hew_idx : (ew + j).toNat = ew.toNat + j.toNat := by
-                    rw [BitVec.toNat_add, Nat.mod_eq_of_lt hnw_e]
                   let vL := litsPool[(lhsOff + j).toNat]'hlhs_lt
                   let vR := litsPool[(rhsOff + j).toNat]'hrhs_lt
                   let ob1 := ob.set j.toNat vL
@@ -100,40 +99,21 @@ public theorem bv_fill_miter_olit_wp (Γ : Env) :
                   have hvR_eq : vR = litsPool.getD (rhsOff.toNat + j.toNat) 0#32 := by
                     dsimp only [vR]; rw [← getD_eq_getElem_i32 litsPool hrhs_lt, hrhs_idx]
                   refine ih (j + 1#32, ob2) _ (by dsimp only; omega)
-                    ⟨by omega, by simp [ob2, ob1, hob_len], ?_, ?_, ?_⟩
+                    ⟨by omega, by simp [ob2, ob1, hob_len], ?_, ?_, by framecalc⟩
                   · intro p hp
-                    have hne2 : (ew + j).toNat ≠ p := by rw [hew_idx]; omega
-                    have hne1 : j.toNat ≠ p := by omega
                     dsimp only [ob2, ob1]
-                    rw [List.getD_eq_getElem?_getD, List.getElem?_set_ne hne2,
-                      List.getElem?_set_ne hne1, ← List.getD_eq_getElem?_getD]
+                    rw [getD_set_ne _ _ (by omega), getD_set_ne _ _ (by omega)]
                     exact hout p hp
                   · intro k hk
                     by_cases hkj : k = j.toNat
-                    · subst hkj
-                      have hne12 : (ew + j).toNat ≠ j.toNat := by rw [hew_idx]; omega
-                      constructor
-                      · dsimp only [ob2, ob1]
-                        rw [List.getD_eq_getElem?_getD, List.getElem?_set_ne hne12,
-                          List.getElem?_set_self hdst1_lt, Option.getD_some, hvL_eq]
-                      · dsimp only [ob2, ob1]
-                        rw [← hew_idx, List.getD_eq_getElem?_getD,
-                          List.getElem?_set_self hdst2_lt, Option.getD_some, hvR_eq]
-                    · have hne1a : j.toNat ≠ k := by omega
-                      have hne2a : (ew + j).toNat ≠ k := by rw [hew_idx]; omega
-                      have hne1b : j.toNat ≠ ew.toNat + k := by omega
-                      have hne2b : (ew + j).toNat ≠ ew.toNat + k := by rw [hew_idx]; omega
-                      have hprev := hin k (by omega)
-                      constructor
-                      · dsimp only [ob2, ob1]
-                        rw [List.getD_eq_getElem?_getD, List.getElem?_set_ne hne2a,
-                          List.getElem?_set_ne hne1a, ← List.getD_eq_getElem?_getD]
-                        exact hprev.1
-                      · dsimp only [ob2, ob1]
-                        rw [List.getD_eq_getElem?_getD, List.getElem?_set_ne hne2b,
-                          List.getElem?_set_ne hne1b, ← List.getD_eq_getElem?_getD]
-                        exact hprev.2
-                  · framecalc
+                    · subst hkj; dsimp only [ob2, ob1]
+                      exact ⟨by rw [getD_set_ne _ _ (by omega), getD_set_self _ _ hdst1_lt, hvL_eq],
+                        by rw [← hew_idx, getD_set_self _ _ hdst2_lt, hvR_eq]⟩
+                    · have hprev := hin k (by omega); dsimp only [ob2, ob1]
+                      exact ⟨by rw [getD_set_ne _ _ (by omega), getD_set_ne _ _ (by omega)];
+                                exact hprev.1,
+                        by rw [getD_set_ne _ _ (by omega), getD_set_ne _ _ (by omega)];
+                           exact hprev.2⟩
           · ftactic =>
               have hj_eq : j.toNat = ew.toNat := by bv_omega
               exact hQ ob ml hob_len hout (hj_eq ▸ hin) hml

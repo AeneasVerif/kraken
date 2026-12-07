@@ -39,8 +39,8 @@ public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsCoreHelpers
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsShiftMulSpecs
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsShiftMulHelpers
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpopHelpers
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.ProofKitRules
 
 /-!
 # Full 32-Op `ParsedBVP1` Decoders & Dispatch Helpers (`Proofs.Lib.DriverParsed`)
@@ -52,7 +52,6 @@ namespace LeanQbe.T.Examples.Bitblast.Proofs.Lib
 
 open Std Std.Tactic.BVDecide
 open LeanQbe.T
-open LeanQbe.T.ProofKit.U32Kit (bv32_setWidth64_toNat)
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.OpsCore

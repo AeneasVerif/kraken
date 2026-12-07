@@ -11,10 +11,7 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_aig_xor
 public import LeanQbe.T.Examples.Bitblast.Src.OpsCore
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsCore.Basic
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsCoreHelpers
-import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `bv_full_adder_carry` (`Proofs.OpsCore.bv_full_adder_carry`)
@@ -25,16 +22,14 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsCore
 
-open LeanQbe.T
+open LeanQbe.T LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.Aig
 open LeanQbe.T.Examples.Bitblast.Spec.OpsCore
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Src.OpsCore
-open scoped LeanQbe.T.FC
-
-attribute [local framecalc] bvHdrMem_eq_bytes
 
 private theorem fac_oom_exit {h : BitVec 64} {a b cin : BitVec 32}
     {hdr hdr1 : BVHdrState} {g g1 : Ref.Aig} {aig1 : List (BitVec 64)} {ht1 : List (BitVec 32)}
@@ -81,19 +76,21 @@ public theorem bv_full_adder_carry_wp (Γ : Env)
     · ftactic =>
         have h0 : hdr.oom = 0#32 := hc; clear hc
         obtain ⟨ha0, hb0, hc0⟩ := hbnd h0
-        c0_hcall hAigXor
+        refine wp_call_of_spec _ _ (hAigXor _ _ _ _ ?_)
+        dsimp only [vals_cons, vals_nil, Arg.val_var, Arg.val_imm]
         refine ⟨hdr, g, aigW, htS, R, hinv0, fun _ => ⟨ha0, hb0⟩, hm, ?_⟩
-        intro p1 hdr1 g1 aig1 ht1 m1 hfr1 hgg1 hsz1 hinv1 _ hok1 hpost1 hm1
+        intro p1 hdr1 g1 aig1 ht1 m1 hfr1 hgg1 hsz1 hinv1 _ hok1 hpost1 hm1; dsimp only
       fsteps
       · tactic => exact fac_oom_exit (k := 3) (by decide) hfr1 hgg1 hsz1 hinv1 hc hok1 hm1 hQ
       · ftactic =>
           have h01 : hdr1.oom = 0#32 := hc; clear hc
           obtain ⟨hp1_lt, hp1_ev⟩ := hpost1 h01
           have hlen1 := aigInv_aigLen_mono hinv0 hinv1 hgg1
-          c0_hcall hMkAnd
+          refine wp_call_of_spec _ _ (hMkAnd _ _ _ _ ?_)
+          dsimp only [vals_cons, vals_nil, Arg.val_var, Arg.val_imm]
           refine ⟨hdr1, g1, aig1, ht1, R, hinv1,
             fun _ => ⟨hp1_lt, Nat.lt_of_lt_of_le hc0 hlen1⟩, hm1, ?_⟩
-          intro c2 hdr2 g2 aig2 ht2 m2 hfr2 hgg2 hsz2 hinv2 _ hok2 hpost2 hm2
+          intro c2 hdr2 g2 aig2 ht2 m2 hfr2 hgg2 hsz2 hinv2 _ hok2 hpost2 hm2; dsimp only
         fsteps
         · tactic =>
             refine fac_oom_exit (k := 4) (by decide) (hfr1.trans hfr2)
@@ -106,11 +103,12 @@ public theorem bv_full_adder_carry_wp (Γ : Env)
             have h02 : hdr2.oom = 0#32 := hc; clear hc
             obtain ⟨hc2_lt, hc2_ev⟩ := hpost2 h02
             have hlen2 := aigInv_aigLen_mono hinv1 hinv2 hgg2
-            c0_hcall hMkAnd
+            refine wp_call_of_spec _ _ (hMkAnd _ _ _ _ ?_)
+            dsimp only [vals_cons, vals_nil, Arg.val_var, Arg.val_imm]
             refine ⟨hdr2, g2, aig2, ht2, R, hinv2,
               fun _ => ⟨Nat.lt_of_lt_of_le ha0 (Nat.le_trans hlen1 hlen2),
                 Nat.lt_of_lt_of_le hb0 (Nat.le_trans hlen1 hlen2)⟩, hm2, ?_⟩
-            intro c1 hdr3 g3 aig3 ht3 m3 hfr3 hgg3 hsz3 hinv3 _ hok3 hpost3 hm3
+            intro c1 hdr3 g3 aig3 ht3 m3 hfr3 hgg3 hsz3 hinv3 _ hok3 hpost3 hm3; dsimp only
           fsteps
           · tactic =>
               have hgg12 := Ref.Aig.extends_trans hgg1 hgg2
@@ -124,10 +122,11 @@ public theorem bv_full_adder_carry_wp (Γ : Env)
               have h03 : hdr3.oom = 0#32 := hc; clear hc
               obtain ⟨hc1_lt, hc1_ev⟩ := hpost3 h03
               have hlen3 := aigInv_aigLen_mono hinv2 hinv3 hgg3
-              c0_hcall hAigOr
+              refine wp_call_of_spec _ _ (hAigOr _ _ _ _ ?_)
+              dsimp only [vals_cons, vals_nil, Arg.val_var, Arg.val_imm]
               refine ⟨hdr3, g3, aig3, ht3, R, hinv3,
                 fun _ => ⟨Nat.lt_of_lt_of_le hc2_lt hlen3, hc1_lt⟩, hm3, ?_⟩
-              intro res hdr4 g4 aig4 ht4 m4 hfr4 hgg4 hsz4 hinv4 _ hok4 hpost4 hm4
+              intro res hdr4 g4 aig4 ht4 m4 hfr4 hgg4 hsz4 hinv4 _ hok4 hpost4 hm4; dsimp only
             fsteps
             · tactic =>
                 have hgg123 := Ref.Aig.extends_trans (Ref.Aig.extends_trans hgg1 hgg2) hgg3

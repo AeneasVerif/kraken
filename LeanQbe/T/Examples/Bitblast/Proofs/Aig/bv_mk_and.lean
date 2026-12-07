@@ -10,13 +10,10 @@ public import LeanQbe.T.Examples.Bitblast.Src.Aig
 import LeanQbe.T.Examples.Bitblast.Proofs.Aig.Basic
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
-import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Logic.FrameCalc.Std.Join
+import LeanQbe.T.Logic.FrameCalc.Std.Loop
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # WP Soundness Proof for `bv_mk_and` (`Proofs.Aig.bv_mk_and`)
@@ -30,11 +27,9 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Aig
 
-open LeanQbe.T
-open LeanQbe.T.C0Step
-open LeanQbe.T.ProofKit
+open LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext
 open LeanQbe.T.ProofUtil
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open Std.ExtHashMap
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.Aig
@@ -43,26 +38,19 @@ open LeanQbe.T.Examples.Bitblast.Src
 open LeanQbe.T.Examples.Bitblast.Src.Aig
 open LeanQbe.T.Examples.Bitblast.Ref
 
-attribute [local framecalc] bvHdrMem_eq_bytes
-
 private theorem packAigGate_zext_shl32 (l r : BitVec 32) :
     l.setWidth 64 ||| (r.setWidth 64 <<< 32) =
       packAigGate (UInt32.ofBitVec l) (UInt32.ofBitVec r) := rfl
 
 private theorem bv32_shl1_shr1_toNat {x : BitVec 32} (hx : x.toNat < 2 ^ 31) :
     ((x <<< 1) >>> 1).toNat = x.toNat := by
-  rw [bv_c0_toNat_ushiftRight_nat, bv_c0_toNat_shiftLeft_nat, Nat.pow_one,
-    Nat.mod_eq_of_lt (by omega)]
-  omega
+  wnf_omega
 
 private theorem u32_ofBv_shl1 {x : BitVec 32} (hx : x.toNat < 2 ^ 31) :
     UInt32.ofBitVec (x <<< 1) = UInt32.ofNat (2 * x.toNat) := by
-  apply UInt32.toBitVec_inj.mp
-  apply BitVec.eq_of_toNat_eq
-  change (x <<< 1).toNat = (UInt32.ofNat (2 * x.toNat)).toNat
-  rw [UInt32.toNat_ofNat', bv_c0_toNat_shiftLeft_nat, Nat.pow_one,
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  omega
+  apply UInt32.toBitVec_inj.mp; apply BitVec.eq_of_toNat_eq
+  change (x <<< 1).toNat = (BitVec.ofNat 32 (2 * x.toNat)).toNat
+  wnf_omega
 
 private theorem evalLit_two_mul_node (g : Aig) (ρ : Nat → Bool) {idx : BitVec 32}
     (hidx : idx.toNat < 2 ^ 31) :
@@ -71,14 +59,10 @@ private theorem evalLit_two_mul_node (g : Aig) (ρ : Nat → Bool) {idx : BitVec
   have hlsr : ((UInt32.ofBitVec (idx <<< 1)) >>> 1).toNat = idx.toNat := by
     rw [u32_ofBv_shr1_toNat, bv32_shl1_shr1_toNat hidx]
   have hand : (UInt32.ofBitVec (idx <<< 1) &&& 1) = 0 := by
-    apply UInt32.toBitVec_inj.mp
-    apply BitVec.eq_of_toNat_eq
+    apply UInt32.toBitVec_inj.mp; apply BitVec.eq_of_toNat_eq
     change ((idx <<< 1) &&& 1#32).toNat = 0
-    rw [bv_c0_toNat_and_one_32, bv_c0_toNat_shiftLeft_nat, Nat.pow_one,
-      Nat.mod_eq_of_lt (show idx.toNat * 2 < 2 ^ 32 by omega)]
-    omega
-  rw [hlsr, hand]
-  simp
+    rw [bv32_and1_toNat]; wnf_omega
+  rw [hlsr, hand]; simp
 
 private theorem evalLit_hit_gate {g : Aig} (hwf : g.Wf) (ρ : Nat → Bool) {idx l r : BitVec 32}
     {i : Nat} (hi : i < g.nodes.size) (hidx : idx.toNat = g.A + 1 + i)
@@ -180,7 +164,9 @@ private theorem bv_mk_and_push_post {Q : Post [i32]} {h : Val i64} {lhs rhs l r 
     (fun _ _ _ => hoom0) (fun _ => ⟨?_, fun ρ => ?_⟩) ?_
   · have : (hdr.aig_len <<< 1 >>> 1).toNat = hdr.aig_len.toNat :=
       bv32_shl1_shr1_toNat hlen_lt_31
-    c0_bv_omega [this, hlen_plus1_lt32]
+    dsimp only
+    have h1 : (hdr.aig_len + 1#32).toNat = hdr.aig_len.toNat + 1 := by bv_omega
+    omega
   · have hres_eq : UInt32.ofBitVec (hdr.aig_len <<< 1) = res.2 := by
       rw [u32_ofBv_shl1 hlen_lt_31, hinv.aig_len_eq]
       rfl
@@ -266,7 +252,7 @@ private theorem bv_mk_and_hit_post {Q : Post [i32]} {h : Val i64} {lhs rhs l r i
     (Modifies.refl _ hdr) (Aig.extends_rfl g) (Nat.le_succ _) hinv
     (fun h => absurd hoom0 h) (fun _ _ _ => hoom0) (fun _ => ⟨?_, fun ρ => ?_⟩) hm
   · have hshr := bv32_shl1_shr1_toNat hidx_31
-    c0_bv_omega [hshr, hidx_lt]
+    omega
   · rw [evalLit_hit_gate hinv.wf ρ hi_lt hidx_eq hidx_31 hl_eq hr_eq, heval_lr]
 
 /-- WP soundness proof for `bv_mk_and` against `bvMkAndSpec`. -/
@@ -352,13 +338,11 @@ public theorem bv_mk_and_wp (Γ : Env)
                 refine wp_join0 (fun _ => False) (fun _ _ h => h.elim) (fun J' hJ' => ?_)
                 sym =>
                   fsteps_nogrp
+                  fcall hHash
+                  fsteps_nogrp
                   ftactic =>
-                    clear hJ'
-                    c0_hcall hHash
-                    intro h0_hash
-                    sym =>
-                      fsteps_nogrp
-                      ftactic =>
+                        clear hJ'
+                        rename_i h0_hash
                         have hmask_h0 : (h0_hash &&& hdr.ht_mask).toNat < htSlots.length :=
                           hinv.ht_mask_lt h0_hash
                         refine wp_while_break_state
@@ -378,14 +362,6 @@ public theorem bv_mk_and_wp (Γ : Env)
                             ftactic =>
                               have hlen_gt : hdr.num_atoms.toNat + 1 ≤ hdr.aig_len.toNat := by
                                 have := hinv.num_atoms_eq; have := hinv.aig_len_eq; omega
-                              have hna1_eq : (hdr.num_atoms + 1#32).toNat = g.A + 1 := by
-                                have := hinv.num_atoms_eq; have := hinv.aig_len_eq
-                                c0_bv_omega [this]
-                              have hng_eq :
-                                  (hdr.aig_len - (hdr.num_atoms + 1#32)).toNat =
-                                    g.nodes.size := by
-                                have := hinv.num_atoms_eq; have := hinv.aig_len_eq
-                                c0_bv_omega [this, hna1_eq]
                               have hcap_lt_dim : hdr.aig_cap.toNat < bvDimacsBound :=
                                 hinv.aig_cap_eq ▸ hinv.aig_cap_lt
                               have hdim_val : bvDimacsBound = 268435456 := rfl
@@ -454,15 +430,14 @@ public theorem bv_mk_and_wp (Γ : Env)
                                 have hprobe_lt : probe.toNat < 64 := by bv_omega
                                 refine wp_join0 (fun ml' => ml' = m) ?_ ?_
                                 · intro _ ml' hml'
-                                  subst ml'
-                                  c0_hsteps
-                                  have hslot'_lt :
-                                      ((slot + (probe + 1#32)) &&& hdr.ht_mask).toNat <
-                                        htSlots.length :=
-                                    hinv.ht_mask_lt (slot + (probe + 1#32))
-                                  exact hL ((slot + (probe + 1#32)) &&& hdr.ht_mask, probe + 1#32)
-                                    m (by c0_bv_omega [hprobe_lt])
-                                    ⟨rfl, hslot'_lt, by c0_bv_omega [hprobe_lt]⟩
+                                  subst ml'; rw [Blocks.get_here]
+                                  sym =>
+                                    fsteps
+                                    ftactic =>
+                                      have hslot'_lt := hinv.ht_mask_lt (slot + (probe + 1#32))
+                                      exact hL
+                                        ((slot + (probe + 1#32)) &&& hdr.ht_mask, probe + 1#32)
+                                        m (by bv_omega) ⟨rfl, hslot'_lt, by bv_omega⟩
                                 · intro Jmiss hJmiss
                                   have haig_len_aw : hdr.aig_len.toNat ≤ aigWords.length := by
                                     have := hinv.aig_len_eq; omega
@@ -496,12 +471,15 @@ public theorem bv_mk_and_wp (Γ : Env)
                             · ftactic =>
                                 exact hB (slot, h0_hash &&& hdr.ht_mask, probe) m ⟨rfl, hmask_h0⟩
                         · intro B L hB hL
-                          c0_hsteps
-                          exact hL (h0_hash &&& hdr.ht_mask, 0#32) m
-                            ⟨rfl, hmask_h0, by dsimp only; decide⟩
+                          sym =>
+                            fsteps
+                            ftactic =>
+                              exact hL (h0_hash &&& hdr.ht_mask, 0#32) m
+                                ⟨rfl, hmask_h0, by dsimp only; decide⟩
         · intro J hJ
-          c0_hstraight; c0_hsplit
-          · c0_hsteps; exact hJ (rhs, lhs) ⟨hr_bd, hl_bd, fun ρ => Bool.and_comm _ _⟩
-          · c0_hsteps; exact hJ (lhs, rhs) ⟨hl_bd, hr_bd, fun _ => rfl⟩
+          sym =>
+            fsteps
+            · ftactic => exact hJ (rhs, lhs) ⟨hr_bd, hl_bd, fun _ => Bool.and_comm _ _⟩
+            · ftactic => exact hJ (lhs, rhs) ⟨hl_bd, hr_bd, fun _ => rfl⟩
 
 end LeanQbe.T.Examples.Bitblast.Proofs.Aig

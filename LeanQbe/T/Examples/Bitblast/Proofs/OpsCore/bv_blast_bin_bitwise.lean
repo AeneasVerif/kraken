@@ -13,11 +13,7 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_aig_xor
 public import LeanQbe.T.Examples.Bitblast.Src.OpsCore
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsCore.Basic
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsCoreHelpers
-import LeanQbe.T.Logic.FrameCalc.Std.Loop
-import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `bv_blast_bin_bitwise` (`Proofs.OpsCore.bv_blast_bin_bitwise`)
@@ -28,16 +24,14 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsCore
 
-open LeanQbe.T
+open LeanQbe.T LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.Aig
 open LeanQbe.T.Examples.Bitblast.Spec.OpsCore
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Src.OpsCore
-open scoped LeanQbe.T.FC
-
-attribute [local framecalc] bvHdrMem_eq_bytes
 
 private structure BitwiseSt where
   j : BitVec 32
@@ -122,21 +116,22 @@ private theorem bitwise_gate_branch {Γ : Env} {Q : Post [i32]} {X : XPost} {J :
       hinv.2.2.2.2.2.2.2.2.1 _ (by omega)
     rw [hpa, hpb]
     exact ⟨Nat.lt_of_lt_of_le (hwfA _ hlt) hlen0, Nat.lt_of_lt_of_le (hwfB _ hlt) hlen0⟩
-  c0_hcall hFn
-  · refine ⟨st.hdr, st.g, st.aigW, st.htS, array (t := i32) st.hdr.lits_ptr st.xs ⋆ R,
-      hinv.2.2.2.2.2.2.1, hbnd, by framecalc, ?_⟩
-    intro ret hdr' g' aigW' htS' m' hfr hgg' hsz' hinv' hoom' hok' hpost' hm'
-    sym =>
-      fsteps
-      · ftactic =>
-          have _ := hfr.lits_ptr
-          refine ⟨hdr', g', aigW', htS', hinv.2.1.trans hfr.mono,
-            hfr.lits_len.trans rfl, hgg', by omega, hinv', hoom', ?_, ?_, ?_⟩
-          · intro ho hcap hgmax; exact hok' ho (by omega) (by omega)
-          · intro ho0
-            obtain ⟨hrb, hev⟩ := hpost' ho0
-            exact ⟨hrb, fun ρ => by rw [← hop_fn]; exact hev ρ⟩
-        fframe
+  refine wp_call_of_spec _ _ (hFn _ _ _ _ ?_)
+  dsimp only [vals_cons, vals_nil, Arg.val_var, Arg.val_imm]
+  refine ⟨st.hdr, st.g, st.aigW, st.htS, array (t := i32) st.hdr.lits_ptr st.xs ⋆ R,
+    hinv.2.2.2.2.2.2.1, hbnd, by framecalc, ?_⟩
+  intro ret hdr' g' aigW' htS' m' hfr hgg' hsz' hinv' hoom' hok' hpost' hm'; dsimp only
+  sym =>
+    fsteps
+    · ftactic =>
+        have _ := hfr.lits_ptr
+        refine ⟨hdr', g', aigW', htS', hinv.2.1.trans hfr.mono,
+          hfr.lits_len.trans rfl, hgg', by omega, hinv', hoom', ?_, ?_, ?_⟩
+        · intro ho hcap hgmax; exact hok' ho (by omega) (by omega)
+        · intro ho0
+          obtain ⟨hrb, hev⟩ := hpost' ho0
+          exact ⟨hrb, fun ρ => by rw [← hop_fn]; exact hev ρ⟩
+      fframe
 
 private theorem bitwiseInv_step {a_off b_off w op : BitVec 32}
     {hdr0 : BVHdrState} {g0 : Ref.Aig} {aig0 : List (BitVec 64)} {ht0 : List (BitVec 32)}
