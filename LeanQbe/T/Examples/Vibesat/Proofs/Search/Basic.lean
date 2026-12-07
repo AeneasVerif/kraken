@@ -14,7 +14,7 @@ public import LeanQbe.T.Logic.FrameCalc
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
-import LeanQbe.T.Logic.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -40,7 +40,7 @@ open Std Std.Sat Std.ExtHashMap Kraken.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.Wasm
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -106,42 +106,18 @@ public theorem wasmOptFrame_pull (vmCtx memBase memLen memCap : BitVec 64)
 /-! ## 2. `BitVec 64`, `region`, and `KissatDimacs` Helpers -/
 
 public theorem bv_and_not_mask_le (x mask : BitVec 64) {k : Nat}
-    (hk : k < 64) (hm : mask = -(BitVec.ofNat 64 (2 ^ k))) :
+    (_hk : k < 64) (hm : mask = -(BitVec.ofNat 64 (2 ^ k))) :
     (x &&& mask).toNat ≤ x.toNat ∧ x.toNat - (2 ^ k - 1) ≤ (x &&& mask).toNat := by
-  have hx : BitVec.ofNat 64 x.toNat = x := by apply BitVec.eq_of_toNat_eq; simp
-  have h1 := bv_align_pow2 (x := x.toNat) hk x.isLt
-  rw [hx, ← hm] at h1
-  rw [h1]
-  have hpow : 0 < 2 ^ k := Nat.two_pow_pos k
-  have hlt : (x.toNat / 2 ^ k) * 2 ^ k < 2 ^ 64 := by
-    have := Nat.div_mul_le_self x.toNat (2 ^ k)
-    have := x.isLt
-    omega
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
-  have hdm : (x.toNat / 2 ^ k) * 2 ^ k + x.toNat % 2 ^ k = x.toNat := by
-    rw [Nat.mul_comm]
-    exact Nat.div_add_mod x.toNat (2 ^ k)
-  have hmod := Nat.mod_lt x.toNat hpow
-  generalize (x.toNat / 2 ^ k) * 2 ^ k = d at *
-  generalize x.toNat % 2 ^ k = r at *
-  generalize 2 ^ k = q at *
-  omega
+  subst hm
+  have hmod : x.toNat % 2 ^ k < 2 ^ k := Nat.mod_lt x.toNat (Nat.two_pow_pos k)
+  wnf_omega
 
 public theorem bv64_ugt_sub_allOnes_false (a b : BitVec 64)
     (hfit : a.toNat + b.toNat < 2 ^ 64) :
     (~~~0#64 - a).ult b = false := by
-  have hle : a ≤ ~~~0#64 := by
-    rw [BitVec.le_def]
-    have hlt := a.isLt
-    have h1 : (~~~0#64 : BitVec 64).toNat = 2 ^ 64 - 1 := by decide
-    omega
-  have hsub : (~~~0#64 - a).toNat = 2 ^ 64 - 1 - a.toNat := by
-    rw [BitVec.toNat_sub_of_le hle]
-    have h1 : (~~~0#64 : BitVec 64).toNat = 2 ^ 64 - 1 := by decide
-    omega
   change decide ((~~~0#64 - a) < b) = false
-  rw [decide_eq_false_iff_not, BitVec.lt_def, hsub]
-  omega
+  rw [decide_eq_false_iff_not]
+  wnf_omega
 
 public theorem base_mod8_eq0 {work_ptr : BitVec 64} {wlen : Nat}
     (hfit : alignPad work_ptr + m6HdrTotalBytes ≤ wlen)
@@ -149,13 +125,8 @@ public theorem base_mod8_eq0 {work_ptr : BitVec 64} {wlen : Nat}
     (work_ptr + BitVec.ofNat 64 (alignPad work_ptr)).toNat % 8 = 0 := by
   have hpad : alignPad work_ptr < 8 := alignPad_lt8 work_ptr
   have htotal : m6HdrTotalBytes = 3456 := rfl
-  have hbase : (work_ptr + BitVec.ofNat 64 (alignPad work_ptr)).toNat =
-      work_ptr.toNat + alignPad work_ptr := by
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat]
-    omega
-  rw [hbase]
-  unfold alignPad
-  omega
+  unfold alignPad at hpad hfit ⊢
+  wnf_omega
 
 public theorem region24_to_cells3 {a : BitVec 64} {m : Mem 64} (h : region a 24 m) :
     ∃ v0 v1 v2 : BitVec 64,

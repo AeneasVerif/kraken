@@ -84,8 +84,7 @@ public theorem vibesat_card_uf_find_wp (Γ : Env) :
                 have hget : par[rc.toNat] = BitVec.ofNat 32 rc.toNat := by
                   rw [List.getElem?_eq_getElem hrc_par] at hpar
                   exact Option.some.inj hpar
-                have hof : BitVec.ofNat 32 rc.toNat = rc := by
-                  apply BitVec.eq_of_toNat_eq; bv_omega
+                have hof : BitVec.ofNat 32 rc.toNat = rc := by wnf_omega
                 exact hne (hget.trans hof)
               | @step _ y _ d' _ hy_lt _ hpar hrest =>
                 have hget : par[rc.toNat] = BitVec.ofNat 32 y := by

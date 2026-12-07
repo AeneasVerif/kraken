@@ -36,7 +36,7 @@ namespace LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm
 open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
@@ -53,17 +53,7 @@ open LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
 public theorem trunc16_rdU16At_toNat (wmem : List UInt8) (off : Nat) :
     (BitVec.setWidth 32 (BitVec.truncate 16 (rdU16At wmem off))).toNat =
       (rdU16At wmem off).toNat := by
-  unfold rdU16At
-  have h0 : (rdU8 wmem off).toNat < 256 := (rdU8 wmem off).toNat_lt
-  have h1 : (rdU8 wmem (off + 1)).toNat < 256 := (rdU8 wmem (off + 1)).toNat_lt
-  have hlt : (BitVec.ofNat 32 ((rdU8 wmem off).toNat + 256 * (rdU8 wmem (off + 1)).toNat)).toNat <
-      65536 := by
-    rw [BitVec.toNat_ofNat]
-    exact Nat.lt_of_le_of_lt (Nat.mod_le _ _) (by omega)
-  change (BitVec.setWidth 32 (BitVec.setWidth 16
-    (BitVec.ofNat 32 ((rdU8 wmem off).toNat + 256 * (rdU8 wmem (off + 1)).toNat)))).toNat = _
-  rw [BitVec.toNat_setWidth, BitVec.toNat_setWidth, Nat.mod_eq_of_lt hlt,
-    Nat.mod_eq_of_lt (by omega)]
+  unfold rdU16At; wnf_omega
 
 public theorem pairwise_lt_len_le {xs : List Nat} {n : Nat}
     (hp : xs.Pairwise (· < ·)) (hlt : ∀ v ∈ xs, v < n) : xs.length ≤ n := by
@@ -82,32 +72,7 @@ public theorem pairwise_lt_len_le {xs : List Nat} {n : Nat}
     simp; omega
 
 public theorem bv32_shl1_lor_bit (v b : BitVec 32) (hv : v.toNat < 2 ^ 30) (hb : b.toNat ≤ 1) :
-    ((v <<< 1) ||| b).toNat = 2 * v.toNat + b.toNat := by
-  have hb01 : b = 0#32 ∨ b = 1#32 := by
-    by_cases h0 : b.toNat = 0
-    · exact Or.inl (BitVec.eq_of_toNat_eq (by simpa using h0))
-    · exact Or.inr (BitVec.eq_of_toNat_eq (by simp; omega))
-  have hshl : (v <<< 1).toNat = 2 * v.toNat := by
-    rw [BitVec.toNat_shiftLeft]; simp; omega
-  have hlor : (2 * v.toNat) ||| b.toNat = 2 * v.toNat + b.toNat := by
-    apply Nat.eq_of_testBit_eq
-    intro i
-    cases i with
-    | zero =>
-      rw [Nat.testBit_or]
-      rcases hb01 with rfl | rfl <;> simp [Nat.testBit_zero]
-    | succ i =>
-      have hbs : b.toNat.testBit (i + 1) = false := by
-        rw [Nat.testBit_eq_decide_div_mod_eq, Nat.div_eq_of_lt (by
-          have := Nat.one_le_two_pow (n := i); rw [Nat.pow_succ]; omega)]
-        rfl
-      rw [Nat.testBit_or, hbs, Bool.or_false]
-      rcases hb01 with rfl | rfl
-      · simp
-      · rw [Nat.testBit_succ, Nat.testBit_succ, show (1#32).toNat = 1 from rfl,
-          show (2 * v.toNat + 1) / 2 = v.toNat by omega,
-          show (2 * v.toNat) / 2 = v.toNat by omega]
-  rw [BitVec.toNat_or, hshl, hlor]
+    ((v <<< 1) ||| b).toNat = 2 * v.toNat + b.toNat := by wnf_omega
 
 public theorem commitStep_outK1_sound {F_cur : List (List Nat)}
     {rhs : BitVec 8} {v0 : BitVec 32}
@@ -116,20 +81,11 @@ public theorem commitStep_outK1_sound {F_cur : List (List Nat)}
     (cnfOfClauses F_cur).EntailsClause
       (cnfClause [((v0 <<< 1) ||| (BitVec.ofNat 32 rhs.toNat ^^^ 1#32)).toNat]) := by
   have he := entails_unit_of_xorVarsSound hxs
+  have hr01 : rhs = 0#8 ∨ rhs = 1#8 := by wnf_omega
   have hbit : (BitVec.ofNat 32 rhs.toNat ^^^ 1#32).toNat ≤ 1 := by
-    by_cases h0 : rhs = 0#8
-    · subst h0; simp
-    · have h1 : rhs = 1#8 := BitVec.eq_of_toNat_eq (by
-        have : rhs.toNat ≠ 0 := fun h => h0 (BitVec.eq_of_toNat_eq (by simpa using h))
-        simp; omega)
-      subst h1; simp
+    rcases hr01 with rfl | rfl <;> decide
   rw [bv32_shl1_lor_bit v0 _ hv0 hbit]
-  by_cases h0 : rhs = 0#8
-  · subst h0; simpa [mkLit] using he
-  · have h1 : rhs = 1#8 := BitVec.eq_of_toNat_eq (by
-      have : rhs.toNat ≠ 0 := fun h => h0 (BitVec.eq_of_toNat_eq (by simpa using h))
-      simp; omega)
-    subst h1; simpa [mkLit] using he
+  rcases hr01 with rfl | rfl <;> simpa [mkLit] using he
 
 public theorem commitStep_outK2_sound {F_cur : List (List Nat)}
     {v0 v1 : Nat} {rhs : BitVec 8}
@@ -146,23 +102,19 @@ public theorem commitStep_outK2_sound {F_cur : List (List Nat)}
   have hbins := entails_bins_of_xorVarsSound hxs
   have hv0' : (BitVec.ofNat 32 v0).toNat = v0 := Nat.mod_eq_of_lt (by omega)
   have hv1' : (BitVec.ofNat 32 v1).toNat = v1 := Nat.mod_eq_of_lt (by omega)
-  rw [bv32_shl1_lor_bit _ 0#32 (by omega) (by decide),
-    bv32_shl1_lor_bit _ 1#32 (by omega) (by decide), hv0']
-  by_cases h0 : rhs = 0#8
-  · subst h0
-    dsimp only
+  rw [bv32_shl1_lor_bit _ 0#32 (by wnf_omega) (by decide),
+    bv32_shl1_lor_bit _ 1#32 (by wnf_omega) (by decide), hv0']
+  have h01 : rhs = 0#8 ∨ rhs = 1#8 := by wnf_omega
+  rcases h01 with rfl | rfl
+  · dsimp only
     simp only [ne_eq, not_true_eq_false, ↓reduceIte]
-    rw [bv32_shl1_lor_bit (BitVec.ofNat 32 v1) 1#32 (by omega) (by decide),
-      bv32_shl1_lor_bit (BitVec.ofNat 32 v1) 0#32 (by omega) (by decide), hv1']
+    rw [bv32_shl1_lor_bit (BitVec.ofNat 32 v1) 1#32 (by wnf_omega) (by decide),
+      bv32_shl1_lor_bit (BitVec.ofNat 32 v1) 0#32 (by wnf_omega) (by decide), hv1']
     simpa [mkLit] using hbins
-  · have h1 : rhs = 1#8 := BitVec.eq_of_toNat_eq (by
-      have : rhs.toNat ≠ 0 := fun h => h0 (BitVec.eq_of_toNat_eq (by simpa using h))
-      simp; omega)
-    subst h1
-    dsimp only
+  · dsimp only
     simp only [ne_eq, BitVec.reduceEq, not_false_eq_true, ↓reduceIte]
-    rw [bv32_shl1_lor_bit (BitVec.ofNat 32 v1) 0#32 (by omega) (by decide),
-      bv32_shl1_lor_bit (BitVec.ofNat 32 v1) 1#32 (by omega) (by decide), hv1']
+    rw [bv32_shl1_lor_bit (BitVec.ofNat 32 v1) 0#32 (by wnf_omega) (by decide),
+      bv32_shl1_lor_bit (BitVec.ofNat 32 v1) 1#32 (by wnf_omega) (by decide), hv1']
     simpa [mkLit] using And.intro hbins.2 hbins.1
 
 public theorem commitStep_mask_clause_eq {ovs : List Nat} {m : BitVec 32}
@@ -189,7 +141,7 @@ public theorem commitStep_mask_clause_eq {ovs : List Nat} {m : BitVec 32}
       rw [BitVec.toNat_and]; simp [Nat.and_one_is_mod]; omega
     have hbv : (BitVec.ofNat 32 (ovs[j]?.getD 0)).toNat = ovs[j]?.getD 0 :=
       Nat.mod_eq_of_lt (by omega)
-    rw [bv32_shl1_lor_bit _ _ (by omega) hb_le, hbv]
+    rw [bv32_shl1_lor_bit _ _ (by wnf_omega) hb_le, hbv]
     have hbit : ((m >>> j) &&& 1#32).toNat = (m.toNat >>> j) % 2 := by
       rw [BitVec.toNat_and, BitVec.toNat_ushiftRight]
       simp [Nat.and_one_is_mod]
@@ -269,38 +221,13 @@ public theorem xgHdrInv_set_tmp {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : B
     {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals} {tmp' : List (BitVec 32)}
     (hx : XgHdrInv F0 F_cur hp h ext vs) (hlen : tmp'.length = h.max_vars.toNat) :
     XgHdrInv F0 F_cur hp h ext (vs.set .tmp_lits tmp') :=
-  { geom := hx.geom
-    bounds := hx.bounds
+  { hx with
     lens := fun a ha => by
       by_cases htl : a = .tmp_lits
-      · subst htl; change tmp'.length = h.max_vars.toNat; exact hlen
-      · rw [ArrVals.get_set_ne vs htl tmp']
-        exact hx.lens a ha
+      · subst htl; exact hlen
+      · rw [ArrVals.get_set_ne vs htl tmp']; exact hx.lens a ha
     inv :=
-      { witness :=
-          { ext_sound := hx.inv.witness.ext_sound
-            inconsistent_sound := hx.inv.witness.inconsistent_sound
-            arena := hx.inv.witness.arena
-            watches := hx.inv.witness.watches
-            cur_level_le := hx.inv.witness.cur_level_le
-            trail_lits_lt := hx.inv.witness.trail_lits_lt
-            trail_vars_nodup := hx.inv.witness.trail_vars_nodup
-            vals_domain := hx.inv.witness.vals_domain
-            vals_neg_iff := hx.inv.witness.vals_neg_iff
-            trail_vals_true := hx.inv.witness.trail_vals_true
-            vals_pos_on_trail := hx.inv.witness.vals_pos_on_trail
-            vals_lvl_le := hx.inv.witness.vals_lvl_le
-            dec_earliest := hx.inv.witness.dec_earliest
-            levels_inhabited := hx.inv.witness.levels_inhabited
-            vals_level0_sound := hx.inv.witness.vals_level0_sound
-            trail_pos_inv := hx.inv.witness.trail_pos_inv
-            vals_level0_rsn_none := hx.inv.witness.vals_level0_rsn_none
-            frame_trail_lt := hx.inv.witness.frame_trail_lt
-            frame_trail_mono := hx.inv.witness.frame_trail_mono
-            frame_trail_before_lt := hx.inv.witness.frame_trail_before_lt
-            reason_inv := hx.inv.witness.reason_inv
-            reason_lit_mem := hx.inv.witness.reason_lit_mem
-            srch_ok := hx.inv.witness.srch_ok }
+      { witness := { hx.inv.witness with ext_sound := hx.inv.witness.ext_sound }
         watch_ok := hx.inv.watch_ok
         frame_dec_ok := hx.inv.frame_dec_ok
         marks_clear := hx.inv.marks_clear
@@ -308,8 +235,7 @@ public theorem xgHdrInv_set_tmp {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : B
         last_learned := hx.inv.last_learned
         extend_len_le := hx.inv.extend_len_le
         dense_zero := hx.inv.dense_zero
-        swp_sched_len_le := hx.inv.swp_sched_len_le }
-    level0 := hx.level0 }
+        swp_sched_len_le := hx.inv.swp_sched_len_le } }
 
 /-- Setting `h.inconsistent = 1#64` preserves `SearchHdrBounds`, `ArrLensOk`, `cur_level = 0`,
 and `fuel` when `(cnfOfClauses F_cur).Unsat`. -/
