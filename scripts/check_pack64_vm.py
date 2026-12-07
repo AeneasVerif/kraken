@@ -54,6 +54,8 @@ ALLOWED_VM_CALL_SUBSTRS = (
     "CallBank_execRet",
     "VM_vmMulHi64",
     "stepPackCold",
+    "stepPackLimb",
+    "stepPackNatDiv",
 )
 
 ALLOWED_COLD_ONLY_SUBSTRS = (
@@ -72,7 +74,7 @@ ALLOWED_LEAN_RUNTIME_RE = re.compile(
 )
 
 SYM_HEADER_RE = re.compile(r"^[0-9a-fA-F]+\s+<([^>]+)>:\s*$")
-X86_INDIRECT_JMP_RE = re.compile(r"\bjmpq?\s+\*%")
+X86_INDIRECT_JMP_RE = re.compile(r"\bjmpq?\s+\*(?:%|\()")
 ARM64_INDIRECT_BR_RE = re.compile(r"\bbr\s+x[0-9]+")
 X86_RELOC_RE = re.compile(r"\bR_X86_64_(?:PLT32|PC32|GOTPCREL|GOTPCRELX|REX_GOTPCRELX)\s+(\S+)")
 X86_DIRECT_CALL_JMP_RE = re.compile(r"\b(?:callq?|jmpq?)\s+[0-9a-fA-F]+\s+<([^>+]+)")
@@ -260,28 +262,25 @@ def analyze_pack64_source(
     if len(sec_lits) != len(set(sec_lits)):
         errors.append(f"{source_name}: duplicate opcode literal in stepPackSecondary")
     all_lits = set(prim_lits) | set(sec_lits)
-    bad_hi = sorted(op for op in all_lits if op >= 127 and op != 255)
-    if bad_hi and not (bad_hi == [127] and 255 not in all_lits):
+    bad_range = sorted(op for op in all_lits if op < 0 or op > 255)
+    if bad_range:
         errors.append(
-            f"{source_name}: opcode(s) {bad_hi} violate 128-way table domain "
-            "(expected 0..126 plus cold escape 255 -> 127)"
-        )
-    if 127 in all_lits and 255 in all_lits:
-        errors.append(
-            f"{source_name}: opcodes 127 and 255 collide under 128-way `op & 127` dispatch"
+            f"{source_name}: opcode(s) {bad_range} violate 256-way uint8 table domain (0..255)"
         )
 
     return SourceCheckResult(prim_lits, prim_wild, sec_lits, errors)
 
 
 def parse_section_rodata_sizes(objdump_h: str) -> dict[str, int]:
-    """Parse `.rodata.<sym>` section sizes from `objdump -h` output."""
+    """Parse `.rodata.<sym>` and `.data.rel.ro.<sym>._p64_jt` jump-table section sizes."""
     sizes: dict[str, int] = {}
-    pat = re.compile(r"^\s*\d+\s+\.rodata\.(\S+)\s+([0-9a-fA-F]+)\b")
+    pat = re.compile(r"^\s*\d+\s+\.(?:rodata|data\.rel\.ro)\.(\S+)\s+([0-9a-fA-F]+)\b")
     for line in objdump_h.splitlines():
         m = pat.match(line)
         if m:
-            sizes[m.group(1)] = int(m.group(2), 16)
+            sym = re.sub(r"\._p64_jt$", "", m.group(1))
+            sz = int(m.group(2), 16)
+            sizes[sym] = max(sizes.get(sym, 0), sz)
     return sizes
 
 
@@ -339,7 +338,12 @@ def _extract_called_symbols(sym: str, lines: list[str], arch: str) -> list[str]:
         m = X86_RELOC_RE.search(ln) if arch == "x86_64" else ARM64_CALL_RE.search(ln)
         if m:
             tgt = _normalize_sym(m.group(1))
-            if tgt.startswith(".rodata") or tgt.startswith(".text") or tgt == sym:
+            if (
+                tgt.startswith(".rodata")
+                or tgt.startswith(".text")
+                or tgt.startswith(".data.rel.ro")
+                or tgt == sym
+            ):
                 continue
             targets.append(tgt)
             continue
