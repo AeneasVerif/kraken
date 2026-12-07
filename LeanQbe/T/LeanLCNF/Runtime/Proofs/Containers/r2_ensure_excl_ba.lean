@@ -12,7 +12,8 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt.lcnf_free_obj
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.L3aHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Cow
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 import Kraken.Separation
 
 /-!
@@ -94,9 +95,9 @@ public theorem r2_ensure_excl_ba_wp (Γ : Env)
   dsimp only [Func.wp, r2_ensure_excl_ba_body]
   change LeanQbe.T.wp _ _ _ _ _
   apply wp_load_of (ba_load_header_mid hm)
-  c0_step
+  lc_hcstep
   apply wp_load_of (ba_load_sz_mid hcanon hm)
-  c0_step
+  lc_hcstep
   apply wp_load_of (ba_load_cap_mid hcanon hm)
   refine ensureExclCore_wp (init := 8) (maxc := baMaxCap) (by decide) (by decide) (by decide)
     hcanon.2.2.2.2.2.2.2.1 hcanon.2.2.2.2.2.2.2.2
@@ -129,7 +130,7 @@ public theorem r2_ensure_excl_ba_wp (Γ : Env)
   · rw [hncTo]; exact hav hslowRc
   rw [hncTo] at hm1
   change LeanQbe.T.wp _ _ _ _ _
-  c0_steps
+  lc_hsteps
   have hlenData : baObj.scalarData.length = (BitVec.ofNat 64 baObj.arrSize).toNat := by
     rw [hszTo]; exact hcanon.2.2.2.2.2.2.1.symm
   have hfitRem : baAllocBytes newCap - 24 ≤ 2 ^ 64 := by

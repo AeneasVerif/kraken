@@ -149,13 +149,9 @@ public import LeanQbe.T.Logic.ByteArrayDecimal
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.BytesUnaligned
 public import LeanQbe.T.Logic.C0Grind
-public import LeanQbe.T.Logic.C0HeadStep
-public import LeanQbe.T.Logic.C0HeadStepRules
-public import LeanQbe.T.Logic.C0HeadStepTactics
 public import LeanQbe.T.Logic.C0Step
 public import LeanQbe.T.Logic.C0StepAttr
 public import LeanQbe.T.Logic.C0StepRules
-public import LeanQbe.T.Logic.C0StepTactics
 public import LeanQbe.T.Logic.C0Switch
 public import LeanQbe.T.Logic.Cells
 public import LeanQbe.T.Logic.ControlComb

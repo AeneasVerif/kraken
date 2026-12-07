@@ -13,14 +13,13 @@ public import LeanQbe.T.Examples.Cec.Src.ConeSim
 import LeanQbe.T.Examples.Cec.Proofs.ConeSim.Basic
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
-import LeanQbe.T.Logic.C0Step
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.TailrecLoop
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalc.Std.Join
 
 /-!
 # WP Soundness Proof for `cec_check_equiv_sim` (`Cec.Proofs.ConeSim.cec_check_equiv_sim`)
@@ -218,7 +217,7 @@ private theorem wp_sim_chunks_tail {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       "cec_clear_local" (Arg.var s.work_base, Arg.var nv, ()) fun _ =>
                       Expr.ret (Arg.imm (t := .bool) false, ())) mF := by
                 intro dimBsF mF hbufsF hmF
-                c0_call hClear
+                cec_call hClear
                 have hclr_pre : (cecCtxMem s1.work_base s1 ⋆
                     array (t := i32) s1.node_to_local n2l1 ⋆
                     array (t := i32) s1.local_to_node l2n1 ⋆
@@ -254,7 +253,7 @@ private theorem wp_sim_chunks_tail {Γ : Env} {Q : Post [.bool]} {X : XPost}
                           array (t := i32) s.subst sub ⋆ bytesMem s.hints_ptr hintsBs ⋆ R)) ml := by
                       unfold coneSatMem at hml; framecalc using hml
                     rw [hs1_wb] at hm_ch
-                    c0_call hChunk
+                    cec_call hChunk
                     dsimp only [vals, Arg.val]
                     have hdimLenL : dimBsL.length = s1.dimacs_cap.toNat := hbufsL.2.2.2.2.2.1
                     have hdimFitL : dimBsL.length ≤ 2 ^ 64 := by
@@ -312,7 +311,7 @@ private theorem wp_sim_chunks_tail {Γ : Env} {Q : Post [.bool]} {X : XPost}
                         rw [← hsim.1]
                         exact conePartialMap_lookup_v_lt hsim.2.1 s.new_cap.isLt hvrN2l hvrEq hvrNe
                       exact cut_sim_sound hsim.2.2.2.2.2 hvlEq hvlLt hvrEq hvrLt hall ρ
-                    c0_call hClear
+                    cec_call hClear
                     dsimp only [vals, Arg.val]
                     have hclr_pre : (cecCtxMem s1.work_base s1 ⋆
                         array (t := i32) s1.node_to_local n2l1 ⋆
@@ -447,7 +446,7 @@ public theorem cec_check_equiv_sim_wp (Γ : Env)
               sym =>
                 fsteps
                 tactic =>
-                  c0_call hMap
+                  cec_call hMap
                   dsimp only [vals, Arg.val]
                   refine ⟨s, newW, n2l, l2n, cone, hintsBs, ng, _,
                     by have := haig.2.1; have := haig.2.2.1; omega,
@@ -517,7 +516,7 @@ public theorem cec_check_equiv_sim_wp (Γ : Env)
                               (fun _ () ml hml_eq => by
                                 symm at hml_eq; subst hml_eq
                                 dsimp only [Blocks.get]
-                                c0_call hClear
+                                cec_call hClear
                                 dsimp only [vals, Arg.val]
                                 have hpm1 : ConePartialMap s1.new_len.toNat s1.new_cap.toNat
                                     nv.toNat n2l1 l2n1 := by
@@ -606,7 +605,7 @@ public theorem cec_check_equiv_sim_wp (Γ : Env)
                     have hrefSub : (refLit >>> 1).toNat < sub.length := by
                       have := hsubInv.1; have := hsubInv.2.2.1; omega
                     obtain ⟨w, hw, hwBd⟩ := hsubInv.2.2.2.2.2 _ hrefCur
-                    c0_call hSubstLit
+                    cec_call hSubstLit
                     dsimp only [vals, Arg.val]
                     refine ⟨sub, w, _, hrefSub, hw, (by framecalc using hm_at), ?_⟩
                     have hrwNat : ((w ^^^ (refLit &&& 1#32)) >>> 1).toNat < s.new_len.toNat :=

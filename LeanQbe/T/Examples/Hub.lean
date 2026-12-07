@@ -142,6 +142,7 @@ public import LeanQbe.T.Examples.Arisca.Proofs.Header.ar_next_word
 public import LeanQbe.T.Examples.Arisca.Proofs.Header.ar_rd32
 public import LeanQbe.T.Examples.Arisca.Proofs.Header.u64_mul128
 public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Arith
+public import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
 public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Driver
 public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Poly

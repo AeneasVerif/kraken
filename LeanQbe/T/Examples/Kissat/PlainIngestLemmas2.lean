@@ -4,12 +4,12 @@ public import LeanQbe.T.Examples.Kissat.PlainIngestLemmas1
 import LeanQbe.T.Frontend.C0.RecordBytesElab
 meta import LeanQbe.T.Frontend.C0.RecordBytesElab
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import Lean.Elab.Tactic
-meta import LeanQbe.T.Logic.C0HeadStep
 import Kraken.Separation
+import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.FrameCalc.Std.Join
 
 /-!
 # Soundness Proofs for Kissat `D-Plain` Tables & Initialization (`Stage 3`, Part 2)
@@ -179,7 +179,7 @@ private meta def piShallowRun (stopOnMem : Bool) : Lean.Elab.Tactic.TacticM Unit
   let isStop (ty : Lean.Expr) : Bool :=
     let ty := ty.consumeMData.headBeta
     if ty.isAppOf ``LeanQbe.T.wp && ty.getAppNumArgs == 6 then
-      let e := LeanQbe.T.C0HeadStep.peelBlocksGet (ty.getArg! 4).consumeMData.headBeta
+      let e := FC.Head.peelBlocksGet (ty.getArg! 4).consumeMData.headBeta
       e.isAppOf ``LeanQbe.T.Expr.jnz || e.isAppOf ``LeanQbe.T.Expr.group ||
         (stopOnMem && (e.isAppOf ``LeanQbe.T.Expr.store || e.isAppOf ``LeanQbe.T.Expr.load))
     else false
@@ -198,7 +198,7 @@ private meta def piShallowRun (stopOnMem : Bool) : Lean.Elab.Tactic.TacticM Unit
       if ← g.withContext (do pure (isStop (← Lean.instantiateMVars (← g.getType)))) then break
       let s ← Lean.Elab.Tactic.saveState; Lean.Elab.Tactic.setGoals [g]
       let ok ← try
-        LeanQbe.T.C0HeadStep.headStepOnce { unrollGroup := false, splitJnz := false }
+        FC.HeadCore.headStepOnce { unrollGroup := false, splitJnz := false }
       catch _ => s.restore; pure false
       Lean.Elab.Tactic.setGoals ((← Lean.Elab.Tactic.getUnsolvedGoals) ++ gs.tail!)
       if !ok then break

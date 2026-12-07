@@ -13,7 +13,8 @@ import LeanQbe.T.Examples.Arisca.Proofs.Lib.Arith
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
@@ -36,7 +37,6 @@ open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Arisca.Spec
@@ -233,7 +233,7 @@ private theorem buildR_pass2_S_wp (Γ : T.Env)
   · rintro Js remS ⟨rpS, nS_cur, jU, S, ⟨⟩⟩ mS hrecS
       ⟨rmS, rlS, rhS, rpoolS, hS_le, hremS, hrmS, hrlS, hrhS, hrpoolS, hnS_cur,
         hrpS_bd, hSlS, hSortedS, hWS, hSbS, hEvS, hmS⟩
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     · have hS_pow : S.toNat < 2 ^ f_tgt := by
         have hf_lt : fF.toNat < 64 := by rw [hfF_eq]; exact Nat.lt_of_le_of_lt hf_max (by decide)
         have hpow_lt : 2 ^ fF.toNat < 2 ^ 64 := Nat.pow_lt_pow_right (by decide : 1 < 2) hf_lt
@@ -270,13 +270,13 @@ private theorem buildR_pass2_S_wp (Γ : T.Env)
       have hrpS_lt : rpS.toNat < rpoolJ.length := by omega
       dsimp only [buildRPass2JAfterExpr, buildRPass2JExpr, buildRPass2SBranches,
         buildRPass2SExpr, buildRPass2P2Exit, buildRPass2EntryExpr]
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       let rpool1 := rpoolJ.set rpS.toNat (kJ - 1#32)
       refine wp_join_group (fun ⟨fvu, ⟨⟩⟩ mFvu =>
           mFvu = m ∧ fvu = if fv_b then 1#32 else 0#32) ?_ ?_
       · rintro Jfv ⟨fvu, ⟨⟩⟩ mFvu ⟨hmFvu, hfvu⟩
         cases hmFvu; cases hfvu
-        c0_hsteps_nogrp
+        ar_hsteps_nogrp
         refine wp_join_group (fun ⟨lFin, hFin, ⟨⟩⟩ mFin =>
             mFin = m ∧ coeff128 s.modW lFin hFin =
               if (stEnd.2.2 ^^^ (if fv_b then 1 else 0)) % 2 = 1 then
@@ -285,7 +285,7 @@ private theorem buildR_pass2_S_wp (Γ : T.Env)
           ?_ ?_
         · rintro Jlh ⟨lFin, hFin, ⟨⟩⟩ mFin ⟨hmFin, hCoeff⟩
           cases hmFin
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           have hnS64 : (nS_cur.setWidth 64).toNat = nS_cur.toNat := by
             rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt
               (lt_trans nS_cur.isLt (by decide : 2 ^ 32 < 2 ^ 64))]
@@ -356,10 +356,10 @@ private theorem buildR_pass2_S_wp (Γ : T.Env)
             rw [hn_next, hS_next, hdone.2.2.2.2.2.2 σ, hpe_eqS σ hσ, hEvS σ hσ,
               List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil, BitVec.add_assoc]
         · intro Jlh hJlh
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           · have hpar_cond : (stEnd.2.2 ^^^ (if fv_b then 1 else 0)) % 2 = 1 :=
               pass2_S_par_odd hparJ (by assumption)
-            c0_hsteps_nogrp
+            ar_hsteps_nogrp
             have hmJ'' : (arCtxMem cx s ⋆ array (t := i32) s.rm rmS ⋆ array64 s.rl rlS ⋆
                 array64 s.rh rhS ⋆ array (t := i32) s.rpool rpool1 ⋆ Rro) m := by
               have hzero : rpS.toNat + (BitVec.ofNat (OfNat.ofNat 64) (OfNat.ofNat 0)).toNat =
@@ -368,7 +368,7 @@ private theorem buildR_pass2_S_wp (Γ : T.Env)
               have hm0' := hm; rw [hzero] at hm0'
               dsimp only [rpool1, Rro]
               framecalc using hm0'
-            refine head_wp_call ?_ (hCneg (cx, cl, ch, ⟨⟩) m _ _
+            refine FC.Head.head_wp_call ?_ (hCneg (cx, cl, ch, ⟨⟩) m _ _
               ⟨s, array (t := i32) s.rm rmS ⋆ array64 s.rl rlS ⋆ array64 s.rh rhS ⋆
                 array (t := i32) s.rpool rpool1 ⋆ Rro,
                 hMasks, (by framecalc using hmJ''), fun lo hi hcoeff => ?_⟩)
@@ -382,7 +382,7 @@ private theorem buildR_pass2_S_wp (Γ : T.Env)
               fsteps_nogrp
               ftactic => exact ⟨rfl, by simp [hpar_cond]⟩
       · intro Jfv hJfv
-        c0_hsteps_nogrp
+        ar_hsteps_nogrp
         · have ht : fv_b = true := by assumption
           exact hJfv _ _ ⟨rfl, by simp [ht]⟩
         · have hf : fv_b = false := by assumption
@@ -467,7 +467,7 @@ public theorem buildR_pass2_wp (Γ : T.Env)
     rm2 rl2 rh2 R
   have hm0 : (arCtxMem cx s ⋆ array (t := i32) s.rm rm ⋆ array64 s.rl rl ⋆ array64 s.rh rh ⋆
       array (t := i32) s.rpool rpool ⋆ Rro) m := hm
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   · exact hFalse
   · exact hFalse
   · have hbt_rcap : bt.toNat ≤ s.rcap.toNat := by c0_bv_omega
@@ -517,7 +517,7 @@ public theorem buildR_pass2_wp (Γ : T.Env)
             hSortedC, hWC, hSbC, hEvC, hmC⟩
         have hbt_pref := ruleBt8_mono flippedArr rsPool rsM off.toNat iC.toNat cnt.toNat hi_le
         have hbw_pref := ruleBw8_mono flippedArr rsPool rsM off.toNat iC.toNat cnt.toNat hi_le
-        c0_hsteps_nogrp
+        ar_hsteps_nogrp
         · have hi_lt : iC.toNat < cnt.toNat := hc
           have hidx_rs : (off + iC).toNat = off.toNat + iC.toNat := by
             rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega : off.toNat + iC.toNat < 2 ^ 32)]
@@ -581,23 +581,23 @@ public theorem buildR_pass2_wp (Γ : T.Env)
                 array64 s.rh rhC ⋆ array (t := i32) s.rpool rpoolC ⋆ rrM)
               (by simp) (by simpa using hidx_lt_rsM)
               (by dsimp only [Rro] at hmC; rw [hrrM] at hmC; framecalc) ?_
-            rw [hmOff_elem]; c0_hsteps_nogrp
+            rw [hmOff_elem]; ar_hsteps_nogrp
             refine wp_load_arr32_idx (off := 0) (i := mOffBv) (base := s.rs_pool) (xs := rsPool)
               (R := arCtxMem cx s ⋆ array (t := i32) s.rm rmC ⋆ array64 s.rl rlC ⋆
                 array64 s.rh rhC ⋆ array (t := i32) s.rpool rpoolC ⋆ rrP)
               (by simp) (by simpa using hmOff_lt_pool)
               (by dsimp only [Rro] at hmC; rw [hrrP] at hmC; framecalc) ?_
-            rw [hmlen_elem]; c0_hsteps_nogrp
+            rw [hmlen_elem]; ar_hsteps_nogrp
             refine wp_load_arr64_idx (i := off + iC) (base := s.rs_l) (xs := rsL)
               (R := arCtxMem cx s ⋆ array (t := i32) s.rm rmC ⋆ array64 s.rl rlC ⋆
                 array64 s.rh rhC ⋆ array (t := i32) s.rpool rpoolC ⋆ rrL)
               rfl hidx_lt_rsL (by dsimp only [Rro] at hmC; rw [hrrL] at hmC; framecalc) ?_
-            c0_hsteps_nogrp
+            ar_hsteps_nogrp
             refine wp_load_arr64_idx (i := off + iC) (base := s.rs_h) (xs := rsH)
               (R := arCtxMem cx s ⋆ array (t := i32) s.rm rmC ⋆ array64 s.rl rlC ⋆
                 array64 s.rh rhC ⋆ array (t := i32) s.rpool rpoolC ⋆ rrH)
               rfl hidx_lt_rsH (by dsimp only [Rro] at hmC; rw [hrrH] at hmC; framecalc) ?_
-            c0_hsteps_nogrp
+            ar_hsteps_nogrp
             let cl := rsL[(off + iC).toNat]'hidx_lt_rsL
             let ch := rsH[(off + iC).toNat]'hidx_lt_rsH
             refine wp_loop_group (fun remF ⟨fF, jF, ⟨⟩⟩ mF =>
@@ -610,7 +610,7 @@ public theorem buildR_pass2_wp (Γ : T.Env)
               cases hmF
               have hfF_le : fF.toNat ≤ jF.toNat - 1 := by
                 rw [hfF]; exact Nat.le_trans (flipCount_le_length _ _) (by simp [Nat.min_le_left])
-              c0_hsteps_nogrp
+              ar_hsteps_nogrp
               · have hjF_le_m : jF.toNat ≤ mlenBv.toNat := hc
                 have hmF_lt : mOffBv.toNat + jF.toNat < rsPool.length := by omega
                 have hxj_eq : (rsPool[mOffBv.toNat + jF.toNat]'hmF_lt).toNat =
@@ -635,7 +635,7 @@ public theorem buildR_pass2_wp (Γ : T.Env)
                     array64 s.rh rhC ⋆ array (t := i32) s.rpool rpoolC ⋆ rrP)
                   rfl (by rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]; exact hmF_lt)
                   (by dsimp only [Rro] at hmC; rw [hrrP] at hmC; framecalc) ?_
-                c0_hsteps_nogrp
+                ar_hsteps_nogrp
                 let xF := rsPool[(BitVec.setWidth 64 mOffBv).toNat + jF.toNat]'(by
                   rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]; exact hmF_lt)
                 have hxF_eq : xF = rsPool[mOffBv.toNat + jF.toNat]'hmF_lt := by
@@ -650,18 +650,18 @@ public theorem buildR_pass2_wp (Γ : T.Env)
                       ((symListAt rsPool mOffBv.toNat).take jF.toNat))
                   ?_ ?_
                 · rintro Jfc ⟨fF', ⟨⟩⟩ mF' ⟨hmF', hfF'⟩
-                  cases hmF'; c0_hsteps_nogrp
+                  cases hmF'; ar_hsteps_nogrp
                   exact hrecF (mlenBv.toNat + 1 - (jF + 1#32).toNat) (fF', jF + 1#32, ⟨⟩) mC
                     (by omega) ⟨rfl, by omega, by omega, rfl, by
                       rw [hjF1_nat, Nat.add_sub_cancel]; exact hfF'⟩
                 · intro Jfc hJfc
-                  c0_hsteps_nogrp
+                  ar_hsteps_nogrp
                   · refine wp_load_arr8_idx (base := s.flipped) (i := xF >>> 1#32)
                       (xs := flippedArr)
                       (R := arCtxMem cx s ⋆ array (t := i32) s.rm rmC ⋆ array64 s.rl rlC ⋆
                         array64 s.rh rhC ⋆ array (t := i32) s.rpool rpoolC ⋆ rrFl)
                       rfl hxF_half (by dsimp only [Rro] at hmC; rw [hrrFl] at hmC; framecalc) ?_
-                    c0_hsteps_nogrp
+                    ar_hsteps_nogrp
                     · have hfl_cond :=
                         flipCond_true_bv flippedArr xF hxF_half (by assumption) (by assumption)
                       have hfF_add1 : (fF + 1#32).toNat = fF.toNat + 1 := by
@@ -703,7 +703,7 @@ public theorem buildR_pass2_wp (Γ : T.Env)
                 have hrpC_bd' : rpC.toNat + 2 ^ f_tgt * (mlenBv.toNat + 1) ≤ s.rpcap.toNat := by
                   have hbw' := hbw_step; have hbw'' := hbw_step_le; dsimp only [f_tgt] at hbw' ⊢
                   omega
-                c0_hsteps_nogrp
+                ar_hsteps_nogrp
                 refine buildR_pass2_S_wp Γ (Ji := Ji) hCneg (v := v) (off := off) (cnt := cnt)
                   (fv_b := fv_b) (any := any) (bt := bt) (bw := bw) (iC := iC) (rpC := rpC)
                   (nC := nC) (cl := cl) (ch := ch) (fF := fF) (jF := jF) hnn_bd hfl_len hMasks
@@ -721,7 +721,7 @@ public theorem buildR_pass2_wp (Γ : T.Env)
                     Nat.mod_eq_of_lt (by omega : iC.toNat + 1 < 2 ^ 32)]
                 dsimp only [buildRPass2SBranches, buildRPass2SExpr, buildRPass2P2Exit,
                   buildRPass2EntryExpr]
-                c0_hsteps_nogrp
+                ar_hsteps_nogrp
                 refine hrec (cnt.toNat - (iC + 1#32).toNat) (iC + 1#32, rpS, nS_cur, ⟨⟩)
                   mS (by omega) ?_
                 refine ⟨rmS, rlS, rhS, rpoolS, by omega, by rw [hi1_nat], hrmS, hrlS, hrhS,
@@ -772,14 +772,14 @@ public theorem buildR_pass2_wp (Γ : T.Env)
       by_cases hfv : fv_b
       · have hfv_eq : fv_b = true := by simp [hfv]
         subst hfv_eq; dsimp only
-        refine head_wp_jnz (vc := true) rfl (fun _ => ?_) (fun h => by cases h)
+        refine FC.Head.head_wp_jnz (vc := true) rfl (fun _ => ?_) (fun h => by cases h)
         have hbt1 : 1 ≤ bt.toNat := by rw [hBt]; simp
         have hbw1 : 1 ≤ bw.toNat := by rw [hBw]; simp
         have hrp_lt0 : 0 < rpool.length := Nat.lt_of_lt_of_le hbw1 (by omega)
         have hrm_lt0 : 0 < rm.length := Nat.lt_of_lt_of_le hbt1 (by omega)
         have hrl_lt0 : 0 < rl.length := Nat.lt_of_lt_of_le hbt1 (by omega)
         have hrh_lt0 : 0 < rh.length := Nat.lt_of_lt_of_le hbt1 (by omega)
-        c0_hsteps_nogrp
+        ar_hsteps_nogrp
         have hzero : (BitVec.ofNat (OfNat.ofNat 64) (OfNat.ofNat 0)).toNat = 0 := rfl
         have hm1 : (arCtxMem cx s ⋆ array (t := i32) s.rm (rm.set 0 0#32) ⋆
             array64 s.rl (rl.set 0 (1#64 &&& s.mlo)) ⋆ array64 s.rh (rh.set 0 0#64) ⋆
@@ -797,7 +797,7 @@ public theorem buildR_pass2_wp (Γ : T.Env)
           fun σ => by simpa [BitVec.toNat_ofNat] using hok.2.2.2.2 σ, hm1⟩
       · have hfv_eq : fv_b = false := Bool.eq_false_iff.mpr hfv
         subst hfv_eq; dsimp only
-        refine head_wp_jnz (vc := false) rfl (fun h => by cases h) (fun _ => ?_)
+        refine FC.Head.head_wp_jnz (vc := false) rfl (fun h => by cases h) (fun _ => ?_)
         sym =>
           fsteps_nogrp
           ftactic =>

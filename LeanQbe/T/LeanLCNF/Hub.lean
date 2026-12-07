@@ -117,6 +117,7 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.r2_inc_obj
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.r2_mem_copy_bytes
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.Basic
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.FfiTactics
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.lcnf_ffi_ba_len
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.lcnf_ffi_ba_of_bytes
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.lcnf_ffi_ba_ptr
@@ -136,6 +137,7 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumNv
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.ContainersNv
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Cow

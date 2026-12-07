@@ -10,10 +10,10 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtAccessors
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
-import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
-import LeanQbe.T.Logic.C0StepAttr
-meta import LeanQbe.T.Logic.C0StepAttr
+public import LeanQbe.T.Logic.C0StepRules
+public import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.FrameCalc
@@ -40,7 +40,6 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Spec
@@ -441,12 +440,12 @@ public theorem tag_dispatch_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
                     (Expr.jump Js.fst (Arg.imm 0, Arg.imm 8, ()))))) m := by
   have htagN : (objs[idx].header >>> 56).toNat = objs[idx].tag := hdr_tag_toNat hwf
   have htagLt : objs[idx].tag < 256 := hwf.2.2.2.2.2.1
-  c0_hstep
+  lc_hstep
   by_cases hClo : objs[idx].tag = closureTag
   · refine wp_jnz_true (bv64_tag_eq _ (by decide) (htagN.trans hClo)) ?_
-    c0_hsteps_nogrp
+    lc_hsteps_nogrp
     refine wp_load_of (v := objs[idx].cloMeta) (lcnfHeap_load_cloMeta hidx hClo hm) ?_
-    c0_hsteps!
+    lc_hsteps!
     have hwfClo := hwf.2.2.2.2.2.2.2.2.2
     simp only [hClo, ↓reduceIte] at hwfClo
     have hnf : (objs[idx].cloMeta >>> 16#64 &&& 65535#64) =
@@ -461,28 +460,28 @@ public theorem tag_dispatch_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
     refine wp_join_state (fun p : BitVec 64 × BitVec 64 => (p.1, p.2, ()))
       (fun p m' => p.1 = BitVec.ofNat 64 objs[idx].childFields.length ∧
         p.2 = objFieldsOff objs[idx] ∧ m' = m)
-      (fun _ _ m' ⟨h1, h2, hm'⟩ => by c0_hsteps!; rw [h1, h2, hm']; exact hJ) (fun K hK => ?_)
-    c0_hstep
+      (fun _ _ m' ⟨h1, h2, hm'⟩ => by lc_hsteps!; rw [h1, h2, hm']; exact hJ) (fun K hK => ?_)
+    lc_hstep
     by_cases hArr : objs[idx].tag = arrayTag
     · refine wp_jnz_true (bv64_tag_eq _ (by decide) (htagN.trans hArr)) ?_
-      c0_hsteps_nogrp
+      lc_hsteps_nogrp
       refine wp_load_of (v := BitVec.ofNat 64 objs[idx].fields.length)
         (lcnfHeap_load_arrSize hidx hArr hm) ?_
-      c0_hsteps!
+      lc_hsteps!
       exact hK (BitVec.ofNat 64 objs[idx].fields.length, 24#64) m
         ⟨by simp [LcnfObj.childFields, hArr], by simp [objFieldsOff, hArr], rfl⟩
     · refine wp_jnz_false (bv64_tag_ne _ (by decide) (fun h => hArr (htagN.symm.trans h))) ?_
       refine wp_join_state (fun p : BitVec 64 × BitVec 64 => (p.1, p.2, ()))
         (fun p m' => p.1 = BitVec.ofNat 64 objs[idx].childFields.length ∧
           p.2 = objFieldsOff objs[idx] ∧ m' = m)
-        (fun _ _ m' hp => by c0_hsteps!; exact hK _ m' hp) (fun K2 hK2 => ?_)
-      c0_hstep
+        (fun _ _ m' hp => by lc_hsteps!; exact hK _ m' hp) (fun K2 hK2 => ?_)
+      lc_hstep
       have hTagVal : objs[idx].header >>> BitVec.signExtend 64 56#32 =
           BitVec.ofNat 64 objs[idx].tag := by
         rw [sext_56]; exact hdr_tag hwf
       by_cases hCtor : objs[idx].tag ≤ 244
       · refine wp_jnz_true (by rw [hTagVal]; simp [BitVec.ule]; omega) ?_
-        c0_hsteps!
+        lc_hsteps!
         have hwfC := hwf.2.2.2.2.2.2.2.2.2
         have hs1 : objs[idx].tag ≠ sarrayTag := by simp [sarrayTag]; omega
         have hs2 : objs[idx].tag ≠ stringTag := by simp [stringTag]; omega
@@ -495,7 +494,7 @@ public theorem tag_dispatch_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
             hwfC.2.1]
         exact hK2 (_, 8#64) m ⟨hoth, by simp [objFieldsOff, hClo, hArr], rfl⟩
       · refine wp_jnz_false (by rw [hTagVal]; simp [BitVec.ule]; omega) ?_
-        c0_hsteps!
+        lc_hsteps!
         exact hK2 (0#64, 8#64) m ⟨by simp [LcnfObj.childFields, hCtor, hClo, hArr],
           by simp [objFieldsOff, hClo, hArr], rfl⟩
 

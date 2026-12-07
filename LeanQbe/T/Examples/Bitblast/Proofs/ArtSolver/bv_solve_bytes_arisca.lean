@@ -17,7 +17,7 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.DriverHelpers
 import LeanQbe.T.Examples.Arisca.Proofs.Module.Basic
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
@@ -38,7 +38,7 @@ namespace LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver
 open Std Std.ExtHashMap
 open Std.Tactic.BVDecide
 open LeanQbe.T LeanQbe.T.Wasm
-open LeanQbe.T.C0Step LeanQbe.T.C0HeadStep
+open LeanQbe.T.C0Step
 open LeanQbe.T.ProofKit LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Bitblast.Src
@@ -89,7 +89,7 @@ private theorem ba_bv32_mul4_add_eq (base : BitVec 64) (idx : BitVec 32) :
     Nat.mod_eq_of_lt (by omega : 4 * idx.toNat < 2 ^ 64)]
   omega
 
-@[local c0_load] private theorem ba_load_array32_mul4 {base : BitVec 64} {idx : BitVec 32}
+private theorem ba_load_array32_mul4 {base : BitVec 64} {idx : BitVec 32}
     {xs : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
     (hi : idx.toNat < xs.length) (hm : (array (t := i32) base xs ⋆ R) m) :
     loadVal m i32 (base + idx.setWidth 64 * 4) = some (xs.getD idx.toNat 0#32) := by
@@ -803,12 +803,14 @@ public theorem bv_solve_bytes_arisca_wp (Γ : Env)
     · clear hc; c0_hstraight; c0_hsplit
       · c0_hstraight; exact hret0 mem hm_rw
       · clear hc; c0_hstraight
-        refine head_wp_jnz rfl (fun _ => by c0_hstraight; exact hret0 mem hm_rw) (fun hc => ?_)
+        refine FC.Head.head_wp_jnz rfl (fun _ => by c0_hstraight; exact hret0 mem hm_rw)
+          (fun hc => ?_)
         dsimp only [Arg.val, Prod.fst] at hc
         have hplen_fit := bv64_ult_sub_max_toNat progPtr progLen hc
         have hprog_fit : progPtr.toNat + progBytes.length < 2 ^ 64 := hplen ▸ hplen_fit
         clear hc; c0_hstraight
-        refine head_wp_jnz rfl (fun _ => by c0_hstraight; exact hret0 mem hm_rw) (fun hc => ?_)
+        refine FC.Head.head_wp_jnz rfl (fun _ => by c0_hstraight; exact hret0 mem hm_rw)
+          (fun hc => ?_)
         dsimp only [Arg.val, Prod.fst] at hc
         have hwc_fit := bv64_ult_sub_max_toNat workPtr workCap hc
         have hcap_64 : workCap.toNat ≤ 2 ^ 64 := by omega
@@ -899,11 +901,15 @@ public theorem bv_solve_bytes_arisca_wp (Γ : Env)
                     rw [hcfg_wb] at hm2_hdr; dsimp only [workBase] at hm2_hdr
                     have hm2_so := ba_blast_focus_so_fc hinv'.ws_ok.hdr_so hm2_blast
                     c0_hstraight
+                    refine FC.Head.head_wp_load rfl (load_hdr_slice_off_ptr_ofNat hm2_hdr) ?_
+                    c0_hstraight
+                    refine FC.Head.head_wp_load rfl (load_hdr_root_node_ofNat hm2_hdr) ?_
+                    c0_hstraight
+                    refine FC.Head.head_wp_load rfl (ba_load_array32_mul4 hrt_len hm2_so) ?_
+                    c0_hstraight
                     let rootLit := so'.getD hdr'.root_node.toNat 0#32
-                    have hrt_get : so'[hdr'.root_node.toNat]'hrt_len = rootLit :=
-                      list_getD_eq_getElem so' 0#32 hrt_len
                     c0_hsplit
-                    · have hr0 : rootLit = 0#32 := hrt_get ▸ hc
+                    · have hr0 : rootLit = 0#32 := hc
                       have hroot_nd : NodeDenotes progBytes nodes g' so' lp'
                           hdr'.lits_len.toNat (u32At progBytes 5) :=
                         hinv'.prefix_ok hoom' _ (by rw [hinv'.nn_eq]; exact hp.valid.root_lt)
@@ -927,6 +933,12 @@ public theorem bv_solve_bytes_arisca_wp (Γ : Env)
                       obtain ⟨hrb, heb2, heb3, hlb1⟩ := ba_node_read4_idxs hnv_eq hinv'.nc_eq
                         hinv'.root_eq heq_lt_r hp.valid.root_lt hlhs_lt hp.valid.total_len
                         (by omega)
+                      refine FC.Head.head_wp_load rfl (load_hdr_n_vars_ofNat hm2_hdr) ?_
+                      c0_hstraight
+                      refine FC.Head.head_wp_load rfl (load_hdr_n_cwords_ofNat hm2_hdr) ?_
+                      c0_hstraight
+                      refine FC.Head.head_wp_load rfl (load_hdr_root_node_ofNat hm2_hdr) ?_
+                      c0_hstraight
                       ba_call hRead
                       refine ⟨progBytes, R_read, hprog_fit, hrb.2,
                         by dsimp only [R_read]; exact sep_ac hm2_in, ?_⟩
@@ -947,10 +959,16 @@ public theorem bv_solve_bytes_arisca_wp (Γ : Env)
                       rw [← hlhs_bv]; ba_call hRead
                       refine ⟨progBytes, R_read, hprog_fit, hlb1.2,
                         by dsimp only [R_read]; exact sep_ac hm2_in, ?_⟩
-                      dsimp only; rw [hlb1.1]; c0_hstraight; c0_hsplit
+                      dsimp only; rw [hlb1.1]; c0_hstraight
+                      refine FC.Head.head_wp_load rfl (load_hdr_num_atoms_ofNat hm2_hdr) ?_
+                      c0_hstraight
+                      refine FC.Head.head_wp_load rfl (load_hdr_aig_len_ofNat hm2_hdr) ?_
+                      c0_hstraight; c0_hsplit
                       · c0_hstraight; exact hfail_col
                       · have haig_ge_I1 := ba_haig_ge_I1 hdr'.num_atoms hdr'.aig_len hc
-                        clear hc; c0_hstraight; c0_hsplit
+                        clear hc; c0_hstraight
+                        refine FC.Head.head_wp_load rfl (load_hdr_aig_len_ofNat hm2_hdr) ?_
+                        c0_hstraight; c0_hsplit
                         · c0_hstraight; exact hfail_col
                         · let I32 := hdr'.num_atoms; let A32 := hdr'.aig_len - (I32 + 1#32)
                           have hI1_lt : I32.toNat + 1 ≤ hdr'.aig_len.toNat := haig_ge_I1
@@ -1017,7 +1035,17 @@ public theorem bv_solve_bytes_arisca_wp (Γ : Env)
                                 hinv'.aig_inv.aig_len_eq
                               have haig_le_aw : hdr'.aig_len.toNat ≤ aw'.length := by
                                 rw [haig_len_eq]; exact hinv'.aig_inv.aig_len_le_cap
-                              c0_hstraight; clear hm2_hdr hm2_so
+                              c0_hstraight
+                              refine FC.Head.head_wp_load rfl
+                                (load_hdr_lits_ptr_ofNat hm2_hdr) ?_
+                              c0_hstraight
+                              refine FC.Head.head_wp_load rfl
+                                (ba_load_array32_mul4 hlhs_bv_lt hm2_so) ?_
+                              c0_hstraight
+                              refine FC.Head.head_wp_load rfl
+                                (ba_load_array32_mul4 hrhs_bv_lt hm2_so) ?_
+                              c0_hstraight
+                              clear hm2_hdr hm2_so
                               obtain ⟨olit0, aigP0, olitP0, M0, I0, A0, O0, holit0_len, hm_ar⟩ :=
                                 ba_blast_to_arisca_mem hinv'.ws_ok hub_le_max hmax_le hbb_ge
                                   halign_le hdesc_eq rfl rfl rfl haig_le_aw hw128 hcap_64
@@ -1029,14 +1057,18 @@ public theorem bv_solve_bytes_arisca_wp (Γ : Env)
                                 Nat.le_trans hlhs_lits (hinv'.ws_ok.lits_len ▸ hinv'.lits_le_cap)
                               have hrhs_lp : rhsOff.toNat + miterWidth progBytes ≤ lp'.length :=
                                 Nat.le_trans hrhs_lits (hinv'.ws_ok.lits_len ▸ hinv'.lits_le_cap)
-                              have hl_get := ba_u32_getElem_eq
-                                (by unfold miterLhsNode
-                                    simpa [u32Bound] using u32At_lt progBytes _)
-                                hlhs_lt_len
-                              have hr_get := ba_u32_getElem_eq
-                                (by unfold miterRhsNode
-                                    simpa [u32Bound] using u32At_lt progBytes _)
-                                hrhs_lt_len
+                              have hl_get :
+                                  so'.getD (BitVec.ofNat 32 (miterLhsNode progBytes)).toNat 0#32 =
+                                    lhsOff := by
+                                dsimp only [lhsOff]
+                                rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt
+                                  (by unfold miterLhsNode; exact u32At_lt progBytes _)]
+                              have hr_get :
+                                  so'.getD (BitVec.ofNat 32 (miterRhsNode progBytes)).toNat 0#32 =
+                                    rhsOff := by
+                                dsimp only [rhsOff]
+                                rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt
+                                  (by unfold miterRhsNode; exact u32At_lt progBytes _)]
                               let R_ar_prefix := baArTail cfg hdr' ab so' aw' ht'
                                 workPtr workBase usedBb padNat progPtr progBytes
                               let R_ar_tail := R_ar_prefix ⋆ Rw
@@ -1073,6 +1105,54 @@ public theorem bv_solve_bytes_arisca_wp (Γ : Env)
                                   ((usedBb + 7#64) &&& ~~~7#64)) =
                                   (workPtr + BitVec.ofNat 64 ((8 - BitVec.toNat workPtr % 8) % 8) +
                                     (usedBb + 7 &&& ~~~7)) from rfl] at hm3_desc
+                              have hm3_hdr : (bvHdrMem
+                                  (workPtr + BitVec.ofNat 64 ((8 - BitVec.toNat workPtr % 8) % 8))
+                                  hdr' ⋆
+                                  (arAigDescMem (workPtr + BitVec.ofNat 64
+                                    ((8 - BitVec.toNat workPtr % 8) % 8) +
+                                    (usedBb + 7 &&& ~~~7)) aigP0 olitP0 M0 I0 A0 O0 ⋆
+                                    array64 cfg.aig_ptr (aw'.take hdr'.aig_len.toNat) ⋆
+                                    array (t := i32) olitPtr olit1 ⋆ region arWork arAvail ⋆
+                                    (array64 (cfg.aig_ptr + BitVec.ofNat 64
+                                      (8 * hdr'.aig_len.toNat))
+                                      (aw'.drop hdr'.aig_len.toNat) ⋆
+                                      region (workBase + usedBb)
+                                        ((((usedBb + 7#64) &&& ~~~7#64).toNat) - usedBb.toNat) ⋆
+                                      array (t := i32) (cfg.work_base + 128) ab ⋆
+                                      region
+                                        (cfg.work_base + BitVec.ofNat 64 (128 + 4 * cfg.n_vars))
+                                        (cfg.atom_bytes - 4 * cfg.n_vars) ⋆
+                                      array (t := i32) (cfg.work_base + BitVec.ofNat 64
+                                        (128 + cfg.atom_bytes)) so' ⋆
+                                      region (cfg.work_base + BitVec.ofNat 64
+                                        (128 + cfg.atom_bytes + 4 * cfg.n_nodes))
+                                        (cfg.slice_bytes - 4 * cfg.n_nodes) ⋆
+                                      array (t := i32) cfg.ht_ptr ht' ⋆
+                                      region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
+                                        (cfg.lits_bytes - 4 * cfg.lits_cap) ⋆
+                                      region workPtr padNat ⋆ bytes progPtr progBytes ⋆ Rw) ⋆
+                                    array (t := i32) cfg.lits_ptr lp')) m3 := by
+                                rw [hcfg_wb]
+                                dsimp only [workBase, padNat]
+                                framecalc using hm3_desc
+                              refine FC.Head.head_wp_load rfl (load_hdr_aig_ptr_ofNat hm3_hdr) ?_
+                              refine FC.Head.head_wp_store rfl rfl (store_desc_aig _ hm3_desc)
+                                fun _ hm => ?_
+                              c0_hstraight
+                              refine FC.Head.head_wp_store rfl rfl (store_desc_olit _ hm)
+                                fun _ hm => ?_
+                              c0_hstraight
+                              refine FC.Head.head_wp_store rfl rfl (store_desc_M _ hm)
+                                fun _ hm => ?_
+                              c0_hstraight
+                              refine FC.Head.head_wp_store rfl rfl (store_desc_I _ hm)
+                                fun _ hm => ?_
+                              c0_hstraight
+                              refine FC.Head.head_wp_store rfl rfl (store_desc_A _ hm)
+                                fun _ hm => ?_
+                              c0_hstraight
+                              refine FC.Head.head_wp_store rfl rfl (store_desc_O _ hm)
+                                fun _ hm => ?_
                               c0_hstraight
                               let M32 := I32 + A32
                               let O32 := 2#32 * BitVec.ofNat 32 (miterWidth progBytes)

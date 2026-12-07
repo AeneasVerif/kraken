@@ -8,8 +8,7 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_write_dimacs_hdr
 public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_write_dec
 public import LeanQbe.T.Examples.Bitblast.Src.Tseitin
 import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.Basic
-import LeanQbe.T.Logic.C0Step
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
@@ -32,7 +31,6 @@ open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.LratBytes
@@ -89,13 +87,13 @@ public theorem bv_write_dimacs_hdr_wp (Γ : Env)
   sym =>
     fsteps
     ftactic =>
-      c0_call hWriteDec
+      c0_hcall hWriteDec
       refine ⟨_, (by change (p + 6#64).toNat + bs_mv.length < 2 ^ 64; bv_omega),
         (by framecalc), fun m2 hm2 => ?_⟩
       dsimp only
     fsteps
     ftactic =>
-      c0_call hWriteDec
+      c0_hcall hWriteDec
       refine ⟨_, (by change (p + 6#64 + BitVec.ofNat 64 bs_mv.length + 1#64).toNat +
           bs_nc.length < 2 ^ 64; bv_omega),
         (by framecalc), fun m3 hm3 => ?_⟩

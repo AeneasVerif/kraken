@@ -20,9 +20,9 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Internal.Basic
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
 import Kraken.Mem
 import Kraken.Separation
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 
 /-!
 # Verified Simplified-CNF Exporter — Shard E3 Concrete `Mem 64` Non-Vacuity (`<= std3`)

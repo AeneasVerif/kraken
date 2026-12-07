@@ -16,7 +16,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Search.SolveBytesHelpers
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 
@@ -38,7 +37,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Vibesat.DetReloc
 
 open Std Std.Sat Std.ExtHashMap Kraken.Bedrock2.Test
-open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.C0HeadStep LeanQbe.T.C0Step
+open LeanQbe.T LeanQbe.T.Wasm
 open LeanQbe.T.FC LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC ProofUtil
 open LeanQbe.T.Examples.Kissat

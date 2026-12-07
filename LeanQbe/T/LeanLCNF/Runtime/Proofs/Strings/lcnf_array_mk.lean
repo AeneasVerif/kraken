@@ -13,7 +13,8 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4cHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Cow
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -65,7 +66,7 @@ public theorem lcnf_array_mk_wp (Γ : Env)
   · intro J remLen xs1 m1 hJ hInv
     rcases hInv with ⟨n, cur, remElems, rfl, rfl, hleLen, hkCap, hrem, hcur, hmEq1⟩
     rw [hmEq1]
-    c0_steps
+    lc_hsteps
     · have heven : cur &&& 1#64 = 0#64 := by assumption
       have hcap : (33554428#64).toNat ≤
           (BitVec.ofNat 64 (elems.length - remElems.length)).toNat := by assumption
@@ -112,7 +113,7 @@ public theorem lcnf_array_mk_wp (Γ : Env)
       rw [haddr] at hmemLoad
       have hld16 := r2b_c0_load_cell64_raw16 hmemLoad
       apply wp_load_of (v := nxt) (by simpa [Arg.val_var, lift2] using hld16)
-      c0_steps
+      lc_hsteps
       apply hJ tl.length (BitVec.ofNat 64 (elems.length - remElems.length) + 1#64, nxt, ()) m
       · rw [← hrem, hremEq]; simp
       · have htlLe : tl.length ≤ elems.length := by rw [hremEq] at hleLen; simp at hleLen; omega
@@ -148,7 +149,7 @@ public theorem lcnf_array_mk_wp (Γ : Env)
       refine ⟨st, lcnfHeap objs ⋆ R, hfreeSpec,
         (by framecalc [-FC.cell64_eq_bytes, -FC.region_open]),
         fun arr st1 m1 ha0 ha8 hpr1 hrem1 _ hm1 => ?_⟩
-      c0_steps
+      lc_hsteps
       refine wp_loop_group
         (Inv := fun remLen2 xs2 m2 =>
           ∃ cur2 i2 filled remElems2 st2 objs2,
@@ -172,7 +173,7 @@ public theorem lcnf_array_mk_wp (Γ : Env)
       · intro J2 remLen2 xs2 m2 hJ2 hInv2
         rcases hInv2 with ⟨cur2, i2, filled, remElems2, st2, objs2,
           rfl, hsplit, rfl, hrem2, hpr2, hremLe2, rfl, hlist2, hwf2, hev2, hm2⟩
-        c0_steps
+        lc_hsteps
         · have heven2 : cur2 &&& 1#64 = 0#64 := by assumption
           obtain ⟨hd, tl, nxt, node2, hremEq2, hmem2, haddr2, hcan2, hf2, hnext2⟩ :=
             (isListInHeap_and1 hlist2).1 heven2
@@ -205,7 +206,7 @@ public theorem lcnf_array_mk_wp (Γ : Env)
           rw [haddr2] at hmLoadHd
           have hld8 := r2b_c0_load_cell64_raw8 hmLoadHd
           apply wp_load_of (v := hd) (by simpa [Arg.val_var, lift2] using hld8)
-          c0_steps
+          lc_hsteps
           have hhdMem : hd ∈ elems := by rw [hsplit, hremEq2]; simp
           have hmIncPre : (lcnfHeap (incElemsList filled objs) ⋆
               (rtC0Inv rt st2 ⋆ cell64 arr arrHeaderWord ⋆
@@ -217,7 +218,7 @@ public theorem lcnf_array_mk_wp (Γ : Env)
             framecalc [-FC.cell64_eq_bytes, -FC.region_open]
           refine l4c_wp_call_r2_inc_obj hr2_inc_obj hd hwf2 (hev2 hd hhdMem) hmIncPre
             fun m3 hm3 => ?_
-          c0_steps
+          lc_hsteps
           have hltLen : filled.length < elems.length := by
             have : elems.length = filled.length + remElems2.length := by rw [hsplit]; simp
             rw [hremEq2] at this; simp at this; omega
@@ -240,7 +241,7 @@ public theorem lcnf_array_mk_wp (Γ : Env)
           rw [wp_store]
           simp only [Arg.val_var]
           refine ⟨hstOk, ?_⟩
-          c0_steps
+          lc_hsteps
           let objs3 := incObjList hd (incElemsList filled objs)
           have hlist3 : IsListInHeap objs3 cur2 (hd :: tl) :=
             hremEq2 ▸ isListInHeap_incObjList hd hlist2
@@ -277,7 +278,7 @@ public theorem lcnf_array_mk_wp (Γ : Env)
           rw [haddr3] at hmLoadNxt
           have hld16' := r2b_c0_load_cell64_raw16 hmLoadNxt
           apply wp_load_of (v := nxt') (by simpa [Arg.val_var, lift2] using hld16')
-          c0_steps
+          lc_hsteps
           apply hJ2 tl.length
             (nxt', BitVec.ofNat 64 filled.length + 1, ())
             (storeMem m3 i64 (arr + 24 + 8 * BitVec.ofNat 64 filled.length) hd)
@@ -323,7 +324,7 @@ public theorem lcnf_array_mk_wp (Γ : Env)
               rw [hst2wc, hst1wc]
               exact ⟨hwc, hlc, hrs⟩)
             hmArrObj fun st' objs' m' hpr' hrem' hdec' hm' => ?_
-          c0_steps
+          lc_hsteps
           have hcanon : ArrCanon (mkArrObj arr (1#32) elems.length elems) :=
             mkArrObj_canon ha0 ha8 (by decide) (Nat.le_refl _) hkCap
           exact hpostSpec arr st' objs' m' ha0 ha8
@@ -331,14 +332,14 @@ public theorem lcnf_array_mk_wp (Γ : Env)
             (Nat.le_trans (Nat.le_of_eq hrem') (Nat.le_trans hremLe2 hrem1))
             hcanon hdec' (by framecalc [-FC.cell64_eq_bytes, -FC.region_open])
       · intro J2 hJ2
-        c0_steps
+        lc_hsteps
         refine hJ2 elems.length (list, 0#64, ()) m1 ⟨list, 0#64, [], elems, st1, objs, rfl, rfl,
           rfl, rfl, RtC0State.PreservesMeta.refl st1, Nat.le_refl _,
           (incElemsList.eq_1 objs).symm, hlist, hwf, helemv, ?_⟩
         rw [List.length_nil, Nat.sub_zero]
         framecalc [-FC.cell64_eq_bytes, -FC.region_open]
   · intro J hJ
-    c0_steps
+    lc_hsteps
     exact hJ elems.length (0#64, list, ()) m ⟨0#64, list, elems, rfl, by simp, Nat.le_refl _,
       by simp, rfl, hlist, rfl⟩
 

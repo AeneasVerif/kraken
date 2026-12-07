@@ -8,11 +8,12 @@ public import LeanQbe.T.LeanLCNF.LcnfC0Rt
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt.lcnf_free_obj
 import LeanQbe.T.LeanLCNF.Runtime.Spec.RtState
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt.L1Helpers
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtAccessors
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.C0StepAttr
 meta import LeanQbe.T.Logic.C0StepAttr
 import LeanQbe.T.Logic.ProofKit
@@ -202,11 +203,11 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
   dsimp [Func.wp, lcnf_free_obj_body]
   dsimp [lcnfFreeObjSpec] at hspec
   split at hspec
-  · rcases hspec with ⟨st, R, hm, hQ⟩; c0_hsteps; exact hQ
+  · rcases hspec with ⟨st, R, hm, hQ⟩; lc_hsteps; exact hQ
   · rcases hspec with ⟨st, hdr, bytes, R, hoNz, hoAl, hmin, hmax, hmod, hm, hQ⟩
     have hm0 : (cell64 o hdr ⋆ (rtC0Inv rt st ⋆ freeObjBody o bytes hdr ⋆ R)) m := by
       framecalc using hm
-    c0_hsteps_nogrp
+    lc_hsteps_nogrp
     · refine wp_join_state1 (fun _ : Unit => BitVec.ofNat 64 bytes)
         (fun () m' => (rtC0Inv rt st ⋆ freeObjLayout o bytes hdr ⋆ R) m') ?_ ?_
       · intro _ () m1 hm1
@@ -214,7 +215,7 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
         intro _J0 _hJ0
         have hm0' : (cell64 o hdr ⋆ (rtC0Inv rt st ⋆ freeObjBody o bytes hdr ⋆ R)) m1 := by
           framecalc using hm1
-        c0_hsteps_nogrp
+        lc_hsteps_nogrp
         · exfalso; unfold rtMaxObjBytes at hmax
           exact hc (bv_and7_eq_zero_of_mod8 (by simp [hmod]))
         · exfalso; unfold rtMinObjBytes rtMaxObjBytes at *
@@ -226,7 +227,7 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
             stTmp.PreservesMeta st ∧ stTmp.rem = st.rem ∧ stTmp.workBuf = st.workBuf ∧
             (rtC0Inv rt stTmp ⋆ R) m2) ?_ ?_
         · intro _ stTmp m2 ⟨hMeta, hRem, hWb, hmem⟩
-          unfold rtC0Inv at hmem; c0_hsteps
+          unfold rtC0Inv at hmem; lc_hsteps
           refine hQ { stTmp with hdr := { stTmp.hdr with
               s_st_frees := stTmp.hdr.s_st_frees + 1#64
               s_st_live := stTmp.hdr.s_st_live - 1#64 } } _
@@ -261,10 +262,10 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
               rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hlen
             have hgetOld : st.freeList.getD (bytes / 8) 0#64 = st.freeList[bytes / 8]'hlen := by
               simp [List.getD_eq_getElem?_getD, hlen]
-            (try dsimp only [rtCore] at *); c0_hsteps
+            (try dsimp only [rtCore] at *); lc_hsteps
             · try rw [hclsBv]
               try rw [hclsBvNat]
-              (try dsimp only [rtCore] at *); c0_hsteps
+              (try dsimp only [rtCore] at *); lc_hsteps
               refine hJepi (rtWithFreeSmall st (bytes / 8) o) m ⟨by state_frame, rfl, rfl, ?_⟩
               have hmIn : (((region o 8 ⋆ cell64 (o + 8#64) (st.freeList[bytes / 8]'hlen)) ⋆
                   region (o + 16#64) (8 * (bytes / 8) - 16)) ⋆
@@ -307,7 +308,7 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
                 (fun _ h => ⟨largeSeg_hd_eq_next h, trivial⟩) hmLg)).1
             have hnotSmall : (BitVec.ofNat 64 bytes >>> 3).ult 64#64 = false := by
               simp [BitVec.ult, Nat.shiftRight_eq_div_pow]; omega
-            (try dsimp only [rtCore] at *); c0_hsteps
+            (try dsimp only [rtCore] at *); lc_hsteps
             · exfalso
               rw [Nat.mod_eq_of_lt hb, show (64 : Nat) % 2 ^ 64 = 64 from rfl,
                 show (2 : Nat) ^ (OfNat.ofNat 3 : Nat) = 8 from rfl] at hc; omega
@@ -334,11 +335,11 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
           have hm1 : (cell64 (o + 16#64) w16 ⋆ (rtC0Inv rt st ⋆ cell64 o hdr ⋆
               region (o + 8#64) 8 ⋆ region (o + 24#64) (bytes - 24) ⋆ R)) m :=
             sep_cast h1 (by ac_rfl)
-          c0_hsteps_nogrp
+          lc_hsteps_nogrp
           · have hby24 : 24#64 + 8#64 * w16 = BitVec.ofNat 64 bytes := by bv_omega
             rw [hby24]; exact hJsw () _ hmKeep
           · exfalso; exact absurd (tag_bv_eq ht246 (by decide)) hc
-        · c0_hsteps_nogrp
+        · lc_hsteps_nogrp
           · exfalso; exact tag_ne_of_bv_eq ht246 (by decide) hc
           · refine wp_join_state1 (fun _ : Unit => BitVec.ofNat 64 bytes)
               (fun () m' => (rtC0Inv rt st ⋆ freeObjLayout o bytes hdr ⋆ R) m')
@@ -351,12 +352,12 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
               have hm1 : (cell64 (o + 16#64) w16 ⋆ (rtC0Inv rt st ⋆ cell64 o hdr ⋆
                   region (o + 8#64) 8 ⋆ region (o + 24#64) (bytes - 24) ⋆ R)) m :=
                 sep_cast h1 (by ac_rfl)
-              c0_hsteps_nogrp
+              lc_hsteps_nogrp
               · rw [show (hdr >>> OfNat.ofNat 48 : BitVec 64) = hdr >>> BitVec.signExtend 64 48#32
                   from rfl, free_sarray_szEq hw1 hby]
                 exact hJsw () _ hmKeep
               · exfalso; exact absurd (tag_bv_eq ht248 (by decide)) hc
-            · c0_hsteps_nogrp
+            · lc_hsteps_nogrp
               · exfalso; exact tag_ne_of_bv_eq ht248 (by decide) hc
               · refine wp_join_state1 (fun _ : Unit => BitVec.ofNat 64 bytes)
                   (fun () m' => (rtC0Inv rt st ⋆ freeObjLayout o bytes hdr ⋆ R) m')
@@ -369,13 +370,13 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
                   have hm1 : (cell64 (o + 16#64) w16 ⋆ (rtC0Inv rt st ⋆ cell64 o hdr ⋆
                       region (o + 8#64) 8 ⋆ region (o + 24#64) (bytes - 24) ⋆ R)) m :=
                     sep_cast h1 (by ac_rfl)
-                  c0_hsteps_nogrp
+                  lc_hsteps_nogrp
                   · rw [show 32#64 + w16 = BitVec.ofNat 64 (32 + w16.toNat) by bv_omega,
                       show (18446744073709551608#64 : BitVec 64) = ~~~7#64 from by decide,
                       bv64_align8_ofNat (by omega), ← hby]
                     exact hJsw () _ hmKeep
                   · exfalso; exact absurd (tag_bv_eq ht249 (by decide)) hc
-                · c0_hsteps_nogrp
+                · lc_hsteps_nogrp
                   · exfalso; exact tag_ne_of_bv_eq ht249 (by decide) hc
                   · refine wp_join_state1 (fun _ : Unit => BitVec.ofNat 64 bytes)
                       (fun () m' => (rtC0Inv rt st ⋆ freeObjLayout o bytes hdr ⋆ R) m')
@@ -388,7 +389,7 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
                       obtain ⟨w8, _, hby, h1⟩ := sep_mid_exists_pure hm
                       have hm1 : (cell64 (o + 8#64) w8 ⋆ (rtC0Inv rt st ⋆ cell64 o hdr ⋆
                           region (o + 16#64) (bytes - 16) ⋆ R)) m := sep_cast h1 (by ac_rfl)
-                      c0_hsteps_nogrp
+                      lc_hsteps_nogrp
                       · rw [free_mpz_szEq (by unfold rtMaxObjBytes at hmax; omega) hby]
                         exact hJsw () _ hmKeep
                       · exfalso; exact absurd (tag_bv_eq ht250 (by decide)) hc
@@ -400,7 +401,7 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
                             (cell64 o hdr ⋆ region (o + 8#64) (bytes - 8)) m) ⋆
                             (rtC0Inv rt st ⋆ R)) m := sep_cast hm (by ac_rfl)
                         exact (sep_pure_l.mp hm').1
-                      c0_hsteps_nogrp
+                      lc_hsteps_nogrp
                       · exfalso; exact tag_ne_of_bv_eq ht250 (by decide) hc
                       · rw [show (hdr >>> 32 &&& 65535#64) = BitVec.ofNat 64 bytes by
                           unfold rtMaxObjBytes at hmax; bv_omega]

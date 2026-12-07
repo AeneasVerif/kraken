@@ -10,7 +10,8 @@ import LeanQbe.T.Examples.Arisca.Proofs.Lib.Driver
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.SlabChain
@@ -32,7 +33,6 @@ namespace LeanQbe.T.Examples.Arisca.Proofs.Driver
 open Std Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Arisca
@@ -485,10 +485,10 @@ public theorem main_apply_step (Γ : LeanQbe.T.Env)
       Rcur ⋆ bytes s0.art artBytes ⋆ bytes aig aigBytes ⋆ R) mB := by
     dsimp only [Rrest] at hmB; exact sep_cast hmB (by ac_rfl)
   cases okB
-  · refine head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
-    c0_hstraight
+  · refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
+    ar_hstraight
     exact hFail sB dB mB hdLenB hsB hix_sw0 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hmB'
-  · refine head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
+  · refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
     obtain ⟨hSlB, hSortB, hSigB, hTotB, _, hEvB⟩ := hokB rfl
     exact hkTrue sB dB mB hdLenB hsB hix_sw0 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
       hpcB htcB (by rw [← hs_tcap]; exact htnB) (by rw [← hs_pcap]; exact hptB)

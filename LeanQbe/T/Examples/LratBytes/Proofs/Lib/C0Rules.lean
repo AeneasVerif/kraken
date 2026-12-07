@@ -5,11 +5,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.LratBytes.Spec.Prog.Base
-import LeanQbe.T.Logic.C0HeadStep
-meta import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ProofKit
 meta import LeanQbe.T.Logic.ProofKit
 import Kraken.Separation
+import LeanQbe.T.Logic.C0StepRules
 
 /-!
 # Shared `bv_c0` and `word8Array` `c0_load`/`c0_store` Rules (`LratBytes.Proofs.Lib.C0Rules`)
@@ -22,7 +21,6 @@ namespace LeanQbe.T.Examples.LratBytes
 open Kraken.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.ProofKit
-open LeanQbe.T.C0HeadStep
 
 @[scoped bv_c0] public theorem bv_c0_list_length_nil {α : Type _} :
     ([] : List α).length = 0 := rfl

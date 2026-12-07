@@ -3,7 +3,6 @@ module
 public import PolyNorm.Program
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.C0Step
 
 /-!
 # `PolyNorm.Proofs`: the C0 normalizer satisfies its contracts

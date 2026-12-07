@@ -11,12 +11,10 @@ import LeanQbe.T.Logic.BytesUnaligned
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.C0Step
-meta import LeanQbe.T.Logic.C0HeadStep
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 
 /-!
@@ -37,7 +35,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.GrindCheckers.WasmHost
 
-open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.C0HeadStep
+open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC
 open LeanQbe.T.Wasm LeanQbe.T.Wasm.HostGuestLink
 open scoped LeanQbe.T.FC
 

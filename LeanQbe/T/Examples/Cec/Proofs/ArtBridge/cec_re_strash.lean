@@ -16,8 +16,6 @@ import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
 import LeanQbe.T.Examples.Cec.Proofs.Common.Arena
 import LeanQbe.T.Examples.Cec.Model.Strash
-import LeanQbe.T.Logic.C0Step
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.TailrecLoop
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
@@ -375,7 +373,7 @@ public theorem cec_re_strash_wp (Γ : Env)
                                               rw [hdec, hDecHi]
                                               fcall hSubst
                                               · rw [← hsub12] at hm2At
-                                                c0_call hMkAnd
+                                                cec_call hMkAnd
                                                 dsimp only [vals, Arg.val]
                                                 refine ⟨s2, bL.newW, bL.ht, ngL,
                                                   array64 s2.orig_aig bL.origW ⋆

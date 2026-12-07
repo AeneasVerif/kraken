@@ -31,8 +31,8 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Cec.Proofs.Driver
 
 open LeanQbe.T
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.FC
+open FC.Head
 open scoped LeanQbe.T.FC
 open Std.ExtHashMap
 open LeanQbe.T.Examples.Cec.Src.Driver

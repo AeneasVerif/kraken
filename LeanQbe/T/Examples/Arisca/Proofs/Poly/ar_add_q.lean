@@ -15,7 +15,8 @@ import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
@@ -37,7 +38,6 @@ open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Arisca.Spec
@@ -176,11 +176,11 @@ public theorem ar_add_q_wp (Γ : T.Env)
       array (t := i32) s.partner partnerArr ⋆ array (t := i32) s.qm qm ⋆
       array64 s.qs qs ⋆ array64 s.ql ql ⋆ array64 s.qh qh ⋆ (restT ⋆ R)) m := by
     have hm0 := hm; rw [htEq] at hm0; framecalc using hm0
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   refine wp_join_group (fun (_ : Tup Val []) m0 => m0 = m ∧ ¬ (l = 0#64 ∧ h = 0#64)) ?_ ?_
   · intro Js _ m0 ⟨hm0, _hne⟩
     cases hm0
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     · refine hQ false s pool0 pool1 qm qs ql qh m hqn_le hpt_le rfl rfl rfl rfl rfl rfl rfl
         (by split <;> rfl) (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl, rfl⟩)
         (fun h => by cases h) hm
@@ -210,7 +210,7 @@ public theorem ar_add_q_wp (Γ : T.Env)
         hpt_len (by dsimp only [Rq]; framecalc using hm_u) ?_
       intro m1 hm1
       dsimp only [Rq, Arg.val] at hm1
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       refine wp_join_group (fun (_ : Tup Val []) m2 =>
         ∃ pA : List (BitVec 32), pA.length = srcPool.length ∧
           (∀ idx < s.ptop.toNat, pA.getD idx 0#32 = srcPool.getD idx 0#32) ∧
@@ -220,7 +220,7 @@ public theorem ar_add_q_wp (Γ : T.Env)
             array (t := i32) s.partner partnerArr ⋆ array (t := i32) s.qm qm ⋆
             array64 s.qs qs ⋆ array64 s.ql ql ⋆ array64 s.qh qh ⋆ (restT ⋆ R)) m2) ?_ ?_
       · intro J2 _ m2 ⟨pA, hp1_len', hpref1, hp1_0, hp1_1, hm2⟩
-        c0_hsteps_nogrp
+        ar_hsteps_nogrp
         refine wp_join_group (fun (_ : Tup Val []) m3 =>
           ∃ pB : List (BitVec 32), pB.length = srcPool.length ∧
             (∀ idx < s.ptop.toNat, pB.getD idx 0#32 = srcPool.getD idx 0#32) ∧
@@ -231,7 +231,7 @@ public theorem ar_add_q_wp (Γ : T.Env)
               array (t := i32) s.partner partnerArr ⋆ array (t := i32) s.qm qm ⋆
               array64 s.qs qs ⋆ array64 s.ql ql ⋆ array64 s.qh qh ⋆ (restT ⋆ R)) m3) ?_ ?_
         · intro J3 _ m3 ⟨pB, hp2_len', hpref2, hp2_0, hp2_1, hp2_2, hm3⟩
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           have houtPtr : (s.pool[s.pc.toNat]'(by rw [hl_s.pool]; exact hpc)) + s.ptop * 4 =
               s.pool.getD s.pc.toNat 0#64 + BitVec.ofNat 64 (4 * s.ptop.toNat) := by
             rw [hpool_pc]; congr 1; c0_bv_omega
@@ -275,7 +275,7 @@ public theorem ar_add_q_wp (Γ : T.Env)
           refine arMvanish_forall_of_spec Γ hMvan houtPtr hmo2 (by rw [hp2_0]; omega)
             (by omega) hNonEmpty hPart hm3_van fun ok hvan => ?_
           dsimp only [Rvan] at hm3_van
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           · have hsy : symListAt pB s.ptop.toNat = addQSyms len.toNat s0.toNat s1.toNat :=
               addQSyms_symListAt pB s.ptop.toNat len s0 s1 hlen_le2 hp2_0 hp2_1 hp2_2
             have htP := htBack s pB rfl rfl rfl rfl rfl hp2_len'
@@ -317,7 +317,7 @@ public theorem ar_add_q_wp (Γ : T.Env)
             have hpt_add : (s.ptop + (BitVec.setWidth 64 len + 1#64)).toNat =
                 s.ptop.toNat + len.toNat + 1 := by c0_bv_omega
             have hqn_add : (s.qn + 1#32).toNat = s.qn.toNat + 1 := by c0_bv_omega
-            c0_hsteps_nogrp
+            ar_hsteps_nogrp
             let s' : ArCtxState :=
               { s with qn := s.qn + 1#32, ptop := s.ptop + (BitVec.setWidth 64 len + 1#64) }
             let qm' := qm.set s.qn.toNat (s.ptop.setWidth 32)
@@ -422,7 +422,7 @@ public theorem ar_add_q_wp (Γ : T.Env)
               rw [hprev]; dsimp only [srcPool]
               exact congrArg (_ + ·) (by simp only [termEval, hsy, hql_n, hqh_n])
         · intro Jc hJc
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           · have h2le : 2 ≤ len.toNat := by c0_bv_omega
             have hpt2 : (s.ptop + 2#64).toNat = s.ptop.toNat + 2 := by c0_bv_omega
             refine wp_store_arr32_abs (base := s.pool.getD s.pc.toNat 0#64) (xs := pA)
@@ -431,7 +431,7 @@ public theorem ar_add_q_wp (Γ : T.Env)
               (by omega) (by dsimp only [Rq]; framecalc using hm2) ?_
             intro m3 hm3
             dsimp only [Rq, Arg.val] at hm3
-            c0_hsteps
+            ar_hsteps
             refine hJc ⟨⟩ m3 ⟨pA.set (s.ptop + 2#64).toNat s1, by simp [hp1_len'],
               fun idx hidx => by
                 rw [getD_set_eq _ 0#32 s1 (by omega), ite_eq_right (by omega)]
@@ -442,10 +442,10 @@ public theorem ar_add_q_wp (Γ : T.Env)
               fun _ => by rw [hpt2, getD_set_eq _ 0#32 s1 (by omega), ite_eq_left rfl],
               by framecalc using hm3⟩
           · have hn2 : ¬ 2 ≤ len.toNat := by c0_bv_omega
-            c0_hsteps
+            ar_hsteps
             exact hJc ⟨⟩ m2 ⟨pA, hp1_len', hpref1, hp1_0, hp1_1, fun h2 => absurd h2 hn2, hm2⟩
       · intro J1 hJ1
-        c0_hsteps_nogrp
+        ar_hsteps_nogrp
         · have h1le : 1 ≤ len.toNat := by c0_bv_omega
           have hpt1 : (s.ptop + 1#64).toNat = s.ptop.toNat + 1 := by c0_bv_omega
           refine wp_store_arr32_abs (base := s.pool.getD s.pc.toNat 0#64)
@@ -454,7 +454,7 @@ public theorem ar_add_q_wp (Γ : T.Env)
             (by simp; omega) (by dsimp only [Rq]; framecalc using hm1) ?_
           intro m2 hm2
           dsimp only [Rq, Arg.val] at hm2
-          c0_hsteps
+          ar_hsteps
           refine hJ1 ⟨⟩ m2 ⟨(srcPool.set s.ptop.toNat len).set (s.ptop + 1#64).toNat s0,
             by simp,
             fun idx hidx => by
@@ -465,21 +465,21 @@ public theorem ar_add_q_wp (Γ : T.Env)
             fun _ => by rw [hpt1, getD_set_eq _ 0#32 s0 (by simp; omega), ite_eq_left rfl],
             by framecalc using hm2⟩
         · have hn1 : ¬ 1 ≤ len.toNat := by c0_bv_omega
-          c0_hsteps
+          ar_hsteps
           refine hJ1 ⟨⟩ m1 ⟨srcPool.set s.ptop.toNat len, by simp,
             fun idx hidx => by rw [getD_set_eq _ 0#32 len hpt_len, ite_eq_right (by omega)],
             by rw [getD_set_eq _ 0#32 len hpt_len, ite_eq_left rfl],
             fun h1 => absurd h1 hn1, by framecalc using hm1⟩
   · intro Js hJs
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     · have hl0 : l = 0#64 := ‹l = 0#64›
       have hh0 : h = 0#64 := hc
-      c0_hsteps
+      ar_hsteps
       refine hQ true s pool0 pool1 qm qs ql qh m hqn_le hpt_le rfl rfl rfl rfl rfl rfl rfl
         (by split <;> rfl) (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl, rfl⟩) (fun _ => ?_) hm
       refine ⟨hQmOk, hQmSorted, hQmSig, hQwords, fun σ _ => ?_⟩
       simp [hl0, hh0, coeff128]
-    · c0_hsteps; exact hJs ⟨⟩ m ⟨rfl, fun ⟨_, hh0⟩ => hc hh0⟩
-    · c0_hsteps; exact hJs ⟨⟩ m ⟨rfl, fun ⟨hl0, _⟩ => hc hl0⟩
+    · ar_hsteps; exact hJs ⟨⟩ m ⟨rfl, fun ⟨_, hh0⟩ => hc hh0⟩
+    · ar_hsteps; exact hJs ⟨⟩ m ⟨rfl, fun ⟨hl0, _⟩ => hc hl0⟩
 
 end LeanQbe.T.Examples.Arisca.Proofs.Poly

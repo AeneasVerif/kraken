@@ -6,8 +6,6 @@ module
 
 public import LeanQbe.T.Examples.LratBytes.Spec.Prog.Base
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WorkState
-import LeanQbe.T.Logic.C0HeadStep
-meta import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -29,7 +27,6 @@ open Kraken.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.ProofKit
-open LeanQbe.T.C0HeadStep
 open scoped LeanQbe.T.FC
 
 public theorem workState_collapse {B R : Mem 64 → Prop} {c : WorkCfg} {poolUsed poolRem : Nat}

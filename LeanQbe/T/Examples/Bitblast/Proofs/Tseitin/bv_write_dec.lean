@@ -8,8 +8,7 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_write_dec
 public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_dec_len
 public import LeanQbe.T.Examples.Bitblast.Src.Tseitin
 import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.Basic
-import LeanQbe.T.Logic.C0Step
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
@@ -32,7 +31,6 @@ namespace LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.LratBytes
@@ -45,7 +43,7 @@ public theorem bv_write_dec_wp (Γ : Env)
     ∀ xs m Q X, bvWriteDecSpec xs m Q X → Func.wp Γ bv_write_dec_body xs m Q X := by
   rintro ⟨p, v, ⟨⟩⟩ m Q X ⟨R, hfit, hm, hQ⟩
   c0_hstraight
-  c0_call hDecLen
+  c0_hcall hDecLen
   unfold bvDecLenSpec
   dsimp only
   c0_hsteps_nogrp
@@ -121,7 +119,7 @@ public theorem bv_write_dec_wp (Γ : Env)
             omega
         have hst := store_region_tail_byte hk_pos hk64 dv (by omega) hml
         rw [← hptr_sub] at hst
-        refine head_wp_store rfl rfl hst (fun ml' hml' => ?_)
+        refine FC.Head.head_wp_store rfl rfl hst (fun ml' hml' => ?_)
         · rw [hdv_eq] at hml'
           c0_hsteps_nogrp
           have hlen_suf' : (dig :: suf).length = suf.length + 1 := rfl

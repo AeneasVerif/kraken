@@ -8,8 +8,9 @@ public import LeanQbe.T.LeanLCNF.LcnfC0Ffi
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi.lcnf_ffi_carve_scratch
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.Basic
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.FfiTactics
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Ffi
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 
 /-!
 # WP Soundness Proof for `lcnf_ffi_carve_scratch` (`Runtime.Proofs.Ffi.lcnf_ffi_carve_scratch`)
@@ -20,12 +21,10 @@ set_option autoImplicit false
 namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi
 
 open LeanQbe.T
-open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
-local macro "ffi_steps" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; c0_hsteps))
+local macro "ffi_steps" : tactic => `(tactic| ffi_hsteps)
 
 /-- Canonical `Γ`-parametric WP soundness proof for `lcnf_ffi_carve_scratch`. -/
 public theorem lcnf_ffi_carve_scratch_wp (Γ : Env) :

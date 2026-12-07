@@ -14,7 +14,8 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Cow
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -100,7 +101,7 @@ private theorem array_replicate_fill_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     ?_ ?_
   · intro Jfill remCnt xsL mL hJfill hInvL
     rcases hInvL with ⟨filled, rfl, hrepl, hleL, rfl, hmL⟩
-    c0_steps
+    lc_hsteps
     · have hlt : (BitVec.ofNat 64 filled.length).toNat < cntBv.toNat := by assumption
       have hltNat : filled.length < cntBv.toNat := by
         have h1 : (BitVec.ofNat 64 filled.length).toNat < cntBv.toNat := hlt
@@ -123,7 +124,7 @@ private theorem array_replicate_fill_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       rw [wp_store]
       simp only [Arg.val_var]
       refine ⟨hstOk, ?_⟩
-      c0_steps
+      lc_hsteps
       apply hJfill (cntBv.toNat - (filled ++ [v]).length)
         (BitVec.ofNat 64 filled.length + 1, ())
         (storeMem mL i64 (arr + 24 + 8 * BitVec.ofNat 64 filled.length) v)
@@ -150,7 +151,7 @@ private theorem array_replicate_fill_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         framecalc [-FC.cell64_eq_bytes, -FC.region_open]
       exact hdone mL (mkArrObj_mem_of_filled (List.length_replicate) hmArrDone)
   · intro Jfill hJfill
-    c0_steps
+    lc_hsteps
     have hz64 : BitVec.ofNat 64 0 = 0#64 := rfl
     exact hJfill cntBv.toNat (0#64, ()) mJ ⟨[], rfl, rfl, Nat.zero_le _, rfl, by
       rw [List.length_nil, Nat.mul_zero, hz64, BitVec.add_zero, Nat.sub_zero, array64_nil]
@@ -168,7 +169,7 @@ public theorem lcnf_array_replicate_wp (Γ : Env)
   unfold lcnfArrayReplicateSpec at hspec
   dsimp only at hspec
   unfold lcnf_array_replicate_body Func.wp
-  c0_steps
+  lc_hsteps
   · have hn0 : n &&& 1#64 = 0#64 := by assumption
     rw [ite_eq_left (Or.inl hn0)] at hspec
     exact hspec
@@ -210,8 +211,8 @@ public theorem lcnf_array_replicate_wp (Γ : Env)
     change (rtC0Inv rt st1 ⋆ cell64 arr arrHeaderWord ⋆ cell64 (arr + 8#64) cntBv ⋆
       cell64 (arr + 16#64) cntBv ⋆ region (arr + 24#64) (8 * cnt) ⋆
       (lcnfHeap objs ⋆ R)) m1 at hm1
-    c0_step
-    c0_step
+    lc_hcstep
+    lc_hcstep
     · have hzeroBv : cntBv = 0#64 := by assumption
       have hcnt0 : cnt = 0 := by simp [cnt, hzeroBv]
       have hmArr0 : (rtC0Inv rt st1 ⋆ lcnfHeap objs ⋆
@@ -230,7 +231,7 @@ public theorem lcnf_array_replicate_wp (Γ : Env)
           framecalc [-FC.cell64_eq_bytes, -FC.region_open]
         have hmObj := mkArrObj_mem_of_filled (List.length_replicate) hm1'
         framecalc [-FC.cell64_eq_bytes, -FC.region_open]
-      c0_steps
+      lc_hsteps
       refine l4c_wp_call_r2_dec_obj hr2_dec_obj rt v hwf
         (fun himm => by
           have hv0 : v ≠ 0#64 := fun h => himm (Or.inl h)
@@ -241,7 +242,7 @@ public theorem lcnf_array_replicate_wp (Γ : Env)
           rw [workCap_eq_of_preservesMeta hpr1]
           exact ⟨hwc, hlc, hrs⟩)
         hmArr0 fun st' objs' m' hpr' hrem' hdec' hm' => ?_
-      c0_steps
+      lc_hsteps
       exact hpostSpec arr st' objs' m' ha0 ha8 (RtC0State.PreservesMeta.trans hpr1 hpr')
         (Nat.le_trans (Nat.le_of_eq hrem') hrem1) (hcanon arr ha0 ha8)
         (fun _ => hdec') (fun h1 => by omega) (fun hgt => by omega)
@@ -265,14 +266,14 @@ public theorem lcnf_array_replicate_wp (Γ : Env)
       · intro Jouter xs0 mJ hP
         rcases xs0 with ⟨⟩
         rcases hP with ⟨stJ, objsJ, hprJ, hremJ, h1J, hgtJ, hmJ⟩
-        c0_steps
+        lc_hsteps
         exact array_replicate_fill_wp
           (R' := rtC0Inv rt stJ ⋆ lcnfHeap objsJ ⋆ R)
           hregLe (by framecalc [-FC.cell64_eq_bytes, -FC.region_open]) fun mF hmF =>
           hpostSpec arr stJ objsJ mF ha0 ha8 hprJ hremJ (hcanon arr ha0 ha8)
             (fun h0 => by omega) h1J hgtJ (by framecalc [-FC.cell64_eq_bytes, -FC.region_open])
       · intro Jouter hJouter
-        c0_steps
+        lc_hsteps
         · have hcntGt1 : 1 < cnt := by
             have hgt1 : (1#64).toNat < (n >>> (1 : Nat)).toNat := by assumption
             simpa [cnt, cntBv, BitVec.toNat_ofNat] using hgt1
@@ -294,11 +295,11 @@ public theorem lcnf_array_replicate_wp (Γ : Env)
           have hldHdr := r2_lcnfObjMem_load_header hmLdHdr
           rw [hoa] at hldHdr
           apply wp_load_of (v := o.header) (by simpa [Arg.val_var, lift2] using hldHdr)
-          c0_step; c0_step
+          lc_hcstep; lc_hcstep
           rw [wp_jnz]
           dsimp only [Arg.val_var]
           refine ⟨fun hrcNe0B => ?_, fun hrcIs0B => ?_⟩
-          · c0_step
+          · lc_hcstep
             rw [wp_jnz]
             dsimp only [Arg.val_var]
             refine ⟨?_, ?_⟩
@@ -328,14 +329,14 @@ public theorem lcnf_array_replicate_wp (Γ : Env)
               have hvalEq : o.header + (cntBv - 1#64) =
                   (o.withRc (o.rc + BitVec.ofNat 32 (cnt - 1))).header := by
                 rw [hdeltaBv]; exact hdrEq
-              c0_let_simp
+              lc_hstraight
               rw [wp_store]
               simp only [Arg.val_var]
               rw [hoa] at hstOk
               refine ⟨hstOk, ?_⟩
               change wp Γ Q X _ (storeMem m1 i64 v (o.header + (cntBv - 1#64)))
               rw [hvalEq]
-              repeat c0_step
+              repeat lc_hcstep
               have hmSt1' : (lcnfObjMem (o.withRc (o.rc + BitVec.ofNat 32 (cnt - 1))) ⋆
                   (lcnfHeap (objs.take iO) ⋆ lcnfHeap (objs.drop (iO + 1)) ⋆ rtC0Inv rt st1 ⋆
                     cell64 arr arrHeaderWord ⋆ cell64 (arr + 8#64) cntBv ⋆
@@ -388,7 +389,7 @@ public theorem lcnf_array_replicate_wp (Γ : Env)
                 hlenWc, (by framecalc [-FC.cell64_eq_bytes, -FC.region_open]),
                 ⟨o, ho, hoa⟩, hwf, hlc,
                 fun st2 objs2 m2 hpr2 hrem2 hmark hm2 => ?_⟩
-              repeat c0_step
+              repeat lc_hcstep
               refine hJouter () _ ⟨st2, objs2, RtC0State.PreservesMeta.trans hpr1 hpr2,
                 Nat.le_trans (Nat.le_of_eq hrem2) hrem1, fun h1 => by omega,
                 fun _ => ?_, by framecalc [-FC.cell64_eq_bytes, -FC.region_open]⟩
@@ -399,7 +400,7 @@ public theorem lcnf_array_replicate_wp (Γ : Env)
                   · exact hoRcNe h0
                   · omega)]
                 exact hmark⟩
-          · c0_steps
+          · lc_hsteps
             have hrcIs0 : (o.header &&& 4294967295#64) = 0#64 := by
               have h1 : (o.header &&& 4294967295#64 != 0#64) = false := by
                 simpa using hrcIs0B

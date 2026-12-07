@@ -7,9 +7,9 @@ module
 public import LeanQbe.T.LeanLCNF.LcnfC0Ffi
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi.lcnf_ffi_sentinel_byte_idx
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 
 /-!
 # WP Soundness Proof for `lcnf_ffi_sentinel_byte_idx`
@@ -20,7 +20,6 @@ set_option autoImplicit false
 namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi
 
 open LeanQbe.T
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi
 
 local macro "ffi2_steps" : tactic =>

@@ -6,6 +6,8 @@ module
 
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi.Base
 public import LeanQbe.T.Logic.C0StepRules
+public import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Ffi
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtAccessors
@@ -208,5 +210,50 @@ public theorem ffi_nat_wrap_sz_rhs_eq (len : BitVec 64)
   change (16 + 8 * ((len.toNat / 8 + 1) % 2 ^ 64) + 16) % 2 ^ 64 = natSAllocBytes len.toNat + 16
   unfold natSAllocBytes natSLimbCount
   rw [ite_eq_right (by omega : ¬ len.toNat ≤ 7), Nat.mod_eq_of_lt hnl, Nat.mod_eq_of_lt hsz]
+
+public theorem ffi_wp_load_rt_cur {rs Γ Q X m} {a : Arg Val i64} {rt : BitVec 64}
+    {st : RtC0State} {R : Mem 64 → Prop} {k : BitVec 64 → Expr Val Cont rs}
+    (ha : a.val = rt + 33552) (hm : (rtC0Inv rt st ⋆ R) m)
+    (hk : wp Γ Q X (k st.hdr.s_cur) m) : wp Γ Q X (.load i64 a k) m :=
+  ⟨st.hdr.s_cur, ha ▸ ffi_load_rt_cur hm, hk⟩
+
+public theorem ffi_wp_load_rt_end {rs Γ Q X m} {a : Arg Val i64} {rt : BitVec 64}
+    {st : RtC0State} {R : Mem 64 → Prop} {k : BitVec 64 → Expr Val Cont rs}
+    (ha : a.val = rt + 33560) (hm : (rtC0Inv rt st ⋆ R) m)
+    (hk : wp Γ Q X (k st.hdr.s_end) m) : wp Γ Q X (.load i64 a k) m :=
+  ⟨st.hdr.s_end, ha ▸ ffi_load_rt_end hm, hk⟩
+
+public theorem ffi_wp_load_scratch {rs Γ Q X m} {a : Arg Val i64} {rt scr : BitVec 64}
+    {R : Mem 64 → Prop} {k : BitVec 64 → Expr Val Cont rs}
+    (ha : a.val = rt + 33672) (hm : (cell64 (rt + 33672#64) scr ⋆ R) m)
+    (hk : wp Γ Q X (k scr) m) : wp Γ Q X (.load i64 a k) m :=
+  ⟨scr, ha ▸ ffi_load_scratch hm, hk⟩
+
+public theorem ffi_wp_load_scratch_cap {rs Γ Q X m} {a : Arg Val i64} {rt cap : BitVec 64}
+    {R : Mem 64 → Prop} {k : BitVec 64 → Expr Val Cont rs}
+    (ha : a.val = rt + 33680) (hm : (cell64 (rt + 33680#64) cap ⋆ R) m)
+    (hk : wp Γ Q X (k cap) m) : wp Γ Q X (.load i64 a k) m :=
+  ⟨cap, ha ▸ ffi_load_scratch_cap hm, hk⟩
+
+public theorem ffi_wp_load_ba_len {rs Γ Q X m} {a : Arg Val i64} {baObj : LcnfObj}
+    {R : Mem 64 → Prop} {k : BitVec 64 → Expr Val Cont rs}
+    (hm : (lcnfObjMem baObj ⋆ R) m) (hc : BaCanon baObj) (ha : a.val = baObj.addr + 8)
+    (hk : wp Γ Q X (k (BitVec.ofNat 64 baObj.scalarData.length)) m) :
+    wp Γ Q X (.load i64 a k) m :=
+  ⟨BitVec.ofNat 64 baObj.scalarData.length, ha ▸ ffi_load_ba_len hc hm, hk⟩
+
+public theorem ffi_wp_load_mpz_meta {rs Γ Q X m} {a : Arg Val i64} {o : LcnfObj}
+    {R : Mem 64 → Prop} {k : BitVec 64 → Expr Val Cont rs}
+    (hm : (lcnfObjMem o ⋆ R) m) (htag : o.tag = mpzTag) (ha : a.val = o.addr + 8)
+    (hk : wp Γ Q X (k o.mpzMeta) m) : wp Γ Q X (.load i64 a k) m :=
+  ⟨o.mpzMeta, ha ▸ ffi_load_mpz_meta htag hm, hk⟩
+
+public theorem ffi_wp_store_array64_zero {rs Γ Q X m} {v : Arg Val i64} {a : Arg Val i64}
+    {val addr : BitVec 64} {xs : List (BitVec 64)} {R : Mem 64 → Prop} {k : Expr Val Cont rs}
+    (hv : v.val = val) (ha : a.val = addr)
+    (hm : (array64 addr xs ⋆ R) m) (h0 : 0 < xs.length)
+    (hk : ∀ m', (array64 addr (xs.set 0 val) ⋆ R) m' → wp Γ Q X k m') :
+    wp Γ Q X (.store v a k) m :=
+  FC.Head.head_wp_store hv ha (ffi_store_array64_zero val hm h0) hk
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi

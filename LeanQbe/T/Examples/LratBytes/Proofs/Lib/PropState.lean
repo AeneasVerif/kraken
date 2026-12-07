@@ -11,8 +11,6 @@ public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.C0Rules
 public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.RupSound
 import Kraken.SeparationTactics
 import Kraken.Separation
-import LeanQbe.T.Logic.C0HeadStep
-meta import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.ProofKit
 meta import LeanQbe.T.Logic.ProofKit
@@ -38,7 +36,6 @@ open Kraken.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.ProofKit
-open LeanQbe.T.C0HeadStep
 open scoped LeanQbe.T.FC
 
 @[local grind hom]

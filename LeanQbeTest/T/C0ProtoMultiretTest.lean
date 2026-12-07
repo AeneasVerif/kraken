@@ -5,12 +5,14 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 import LeanQbe.T.Frontend.C0
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.PrintCpp
 import LeanQbeTest.T.Common.C0TestKit
 meta import LeanQbe.T.Frontend.C0
-meta import LeanQbe.T.Logic.C0HeadStep
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbeTest.T.Common.C0TestKit
 
@@ -39,7 +41,8 @@ section
 namespace LeanQbeTest.T.C0ProtoMultiretTest
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.Frontend.C0 LeanQbe.T.C0Step LeanQbe.T.C0HeadStep
+open LeanQbe.T LeanQbe.T.Frontend.C0 LeanQbe.T.FC
+open scoped LeanQbe.T.FC
 open LeanQbeTest.T.Common.C0TestKit
 
 /-! ## 1. Shared C99 / C++20 / C0 Source (`c0.h` Parity + `c0_hcall` WP) -/
@@ -234,22 +237,28 @@ theorem scan_step4_wp (Γ : Env) :
   · have hge : ¬ pos.toNat < n.toNat := by simpa [BitVec.ule] using hc
     simp only [hge, ↓reduceIte] at hQ
     exact hQ
-  · have hlt : pos.toNat < n.toNat := by omega
+  · have hlt : pos.toNat < n.toNat := by
+      have : ¬ n.toNat ≤ pos.toNat := by simpa [BitVec.ule] using hc
+      omega
     have hi : pos.toNat < bs.length := by omega
     have hget : bs[pos.toNat]?.getD 0#8 = bs[pos.toNat]'hi := by
       rw [List.getElem?_eq_getElem hi, Option.getD_some]
-    have hb : bs[pos.toNat]'hi = 35#8 := (bv8_setWidth32_eq (by omega)).mp hc
-    simp only [hlt, ↓reduceIte, hget, hb, beq_self_eq_true] at hQ
-    exact hQ
-  · have hlt : pos.toNat < n.toNat := by omega
-    have hi : pos.toNat < bs.length := by omega
-    have hget : bs[pos.toNat]?.getD 0#8 = bs[pos.toNat]'hi := by
-      rw [List.getElem?_eq_getElem hi, Option.getD_some]
-    have hb : bs[pos.toNat]'hi ≠ 35#8 := fun heq =>
-      hc ((bv8_setWidth32_eq (n := 35) (by decide)).mpr heq)
-    have hbeq : (bs[pos.toNat]'hi == 35#8) = false := beq_false_of_ne hb
-    simp only [hlt, ↓reduceIte, hget, hbeq, Bool.false_eq_true] at hQ
-    exact hQ
+    simp only [hlt, ↓reduceIte, hget] at hQ
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          dsimp only [OfNat.ofNat] at *
+          simp only [Nat.div_one] at *
+          have hb : bs[pos.toNat]'hi = 35#8 := by bv_omega
+          simp only [hb, beq_self_eq_true, ↓reduceIte] at hQ
+          exact hQ
+      · ftactic =>
+          dsimp only [OfNat.ofNat] at *
+          simp only [Nat.div_one] at *
+          have hb : bs[pos.toNat]'hi ≠ 35#8 := by bv_omega
+          have hbeq : (bs[pos.toNat]'hi == 35#8) = false := beq_false_of_ne hb
+          simp only [hbeq, Bool.false_eq_true, ↓reduceIte] at hQ
+          simpa [Nat.div_one] using hQ
 
 def runTie4LvalsSpec : Spec [i64, i64, i64, i64] [i64] :=
   fun (buf, n, pos, hp, ()) m Q _ =>
@@ -277,36 +286,40 @@ theorem run_tie4_lvals_wp (Γ : Env)
     ∀ a m Q X, runTie4LvalsSpec a m Q X → Func.wp Γ run_tie4_lvals_body a m Q X := by
   rintro ⟨buf, n, pos, hp, ⟨⟩⟩ m Q X ⟨bs, h, R, hm, hlen, hQ⟩
   unfold Func.wp run_tie4_lvals_body
-  c0_hsteps_nogrp
-  c0_hcall hScan
-  refine ⟨bs, (ScanHdr.At hp h ⋆ R), (by simpa [sep_assoc] using hm), hlen, ?_⟩
-  by_cases hlt : pos.toNat < n.toNat
-  · have hi : pos.toNat < bs.length := by omega
-    have hget : bs[pos.toNat]?.getD 0#8 = bs[pos.toNat]'hi := by
-      rw [List.getElem?_eq_getElem hi, Option.getD_some]
-    simp only [hlt, ↓reduceIte, hget] at hQ ⊢
-    by_cases hb : bs[pos.toNat]'hi == 35#8
-    · simp only [hb, ↓reduceIte] at hQ ⊢
-      c0_hsteps!
-      all_goals (try contradiction)
-      exact hQ _ (by
-        dsimp only [OfNat.ofNat] at hm ⊢
-        simp only [ScanHdr.At, sep_emp, BitVec.ofNat_eq_ofNat] at hm ⊢
-        c0_frame)
-    · simp only [hb, Bool.false_eq_true, ↓reduceIte] at hQ ⊢
-      c0_hsteps!
-      all_goals (try contradiction)
-      exact hQ _ (by
-        dsimp only [OfNat.ofNat] at hm ⊢
-        simp only [ScanHdr.At, sep_emp, BitVec.ofNat_eq_ofNat] at hm ⊢
-        c0_frame)
-  · simp only [hlt, ↓reduceIte] at hQ ⊢
-    c0_hsteps!
-    all_goals (try contradiction)
-    exact hQ _ (by
-      dsimp only [OfNat.ofNat] at hm ⊢
-      simp only [ScanHdr.At, sep_emp, BitVec.ofNat_eq_ofNat, BitVec.sub_self] at hm ⊢
-      c0_frame)
+  dsimp only [OfNat.ofNat] at hm
+  simp only [ScanHdr.At, BitVec.ofNat_eq_ofNat] at hm
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      c0_hcall hScan
+      refine ⟨bs, _, (by framecalc), hlen, ?_⟩
+      by_cases hlt : pos.toNat < n.toNat
+      · have hi : pos.toNat < bs.length := by omega
+        have hget : bs[pos.toNat]?.getD 0#8 = bs[pos.toNat]'hi := by
+          rw [List.getElem?_eq_getElem hi, Option.getD_some]
+        simp only [hlt, ↓reduceIte, hget] at hQ ⊢
+        by_cases hb : bs[pos.toNat]'hi == 35#8
+        · simp only [hb, ↓reduceIte] at hQ ⊢
+          sym =>
+            fsteps
+            ftactic =>
+              dsimp only [OfNat.ofNat]
+              simp only [ScanHdr.At, BitVec.ofNat_eq_ofNat]
+              framecalc
+        · simp only [hb, Bool.false_eq_true, ↓reduceIte] at hQ ⊢
+          sym =>
+            fsteps
+            ftactic =>
+              dsimp only [OfNat.ofNat]
+              simp only [ScanHdr.At, BitVec.ofNat_eq_ofNat]
+              framecalc
+      · simp only [hlt, ↓reduceIte] at hQ ⊢
+        sym =>
+          fsteps
+          ftactic =>
+            dsimp only [OfNat.ofNat]
+            simp only [ScanHdr.At, BitVec.ofNat_eq_ofNat, BitVec.sub_self]
+            framecalc
 
 #print axioms scan_step4_wp
 #print axioms run_tie4_lvals_wp
@@ -460,8 +473,9 @@ theorem scan3_tup_wp (Γ : Env) :
     have hget : bs[pos.toNat]?.getD 0#8 = bs[pos.toNat]'hi := by
       rw [List.getElem?_eq_getElem hi, Option.getD_some]
     simp only [hlt, ↓reduceIte, hget] at hQ
-    c0_hsteps
-    exact hQ
+    sym =>
+      fsteps
+      ftactic => simpa [Nat.div_one] using hQ
 
 theorem scan4_tup_wp (Γ : Env) :
     ∀ a m Q X, scan4TupSpec a m Q X → Func.wp Γ scan4_tup_body a m Q X := by
@@ -478,8 +492,9 @@ theorem scan4_tup_wp (Γ : Env) :
     have hget : bs[pos.toNat]?.getD 0#8 = bs[pos.toNat]'hi := by
       rw [List.getElem?_eq_getElem hi, Option.getD_some]
     simp only [hlt, ↓reduceIte, hget] at hQ
-    c0_hsteps
-    exact hQ
+    sym =>
+      fsteps
+      ftactic => simpa [Nat.div_one] using hQ
 
 private theorem sep_assoc5_pull (a b c d e p r : Mem 64 → Prop) {m : Mem 64}
     (h : (a ⋆ (b ⋆ (c ⋆ (d ⋆ (e ⋆ (p ⋆ r)))))) m) :
@@ -527,26 +542,26 @@ theorem ergo_mixed_calls_wp (Γ : Env)
   have hg2 : bs[(pos + 1#64).toNat + 1]?.getD 0#8 = bs[(pos + 1#64).toNat + 1]'hpos2 := by
     rw [List.getElem?_eq_getElem hpos2, Option.getD_some]
   unfold Func.wp ergo_mixed_calls_body
+  dsimp only [OfNat.ofNat] at hm
+  simp only [ErgoHdr.At, BitVec.ofNat_eq_ofNat] at hm
   c0_hcall hScan3
-  refine ⟨bs, (ErgoHdr.At hp h ⋆ R), (by simpa [sep_assoc] using hm), hlen, ?_⟩
+  refine ⟨bs, _, (by framecalc), hlen, ?_⟩
   simp only [hlt, ↓reduceIte, hg0]
   c0_hcall hBounds3
-  refine ⟨bs, (ErgoHdr.At hp h ⋆ R), (by simpa [sep_assoc] using hm), hlen, ?_⟩
+  refine ⟨bs, _, (by framecalc), hlen, ?_⟩
   simp only [hnext, and_self, ↓reduceIte, hg1, hg2]
-  c0_hsteps!
-  all_goals (try contradiction)
-  c0_hcall hScan4
-  refine ⟨bs, (ErgoHdr.At hp { h with start := nextPos, len := lo + hi } ⋆ R), (by
-    dsimp only [nextPos, lo, hi, OfNat.ofNat] at hm ⊢
-    simp only [ErgoHdr.At, sep_emp, BitVec.ofNat_eq_ofNat, sep_assoc] at hm ⊢
-    exact sep_assoc5_pull _ _ _ _ _ _ _ hm), hlen, ?_⟩
-  simp only [hlt, ↓reduceIte, hg0]
-  c0_hsteps!
-  all_goals (try contradiction)
-  exact hQ _ (by
-    dsimp only [h', nextPos, val, v0, lo, hi, tag', OfNat.ofNat] at hm ⊢
-    simp only [ErgoHdr.At, sep_emp, BitVec.ofNat_eq_ofNat, sep_assoc] at hm ⊢
-    first | exact hm | exact sep_assoc5_pull _ _ _ _ _ _ _ hm)
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      c0_hcall hScan4
+      refine ⟨bs, _, (by framecalc), hlen, ?_⟩
+      simp only [hlt, ↓reduceIte, hg0]
+      sym =>
+        fsteps
+        ftactic =>
+          dsimp only [h', nextPos, val, v0, lo, hi, tag', OfNat.ofNat]
+          simp only [ErgoHdr.At, BitVec.ofNat_eq_ofNat]
+          framecalc
 
 #print axioms scan3_tup_wp
 #print axioms scan4_tup_wp

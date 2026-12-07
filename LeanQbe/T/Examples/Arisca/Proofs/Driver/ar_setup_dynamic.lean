@@ -11,7 +11,8 @@ import LeanQbe.T.Examples.Arisca.Proofs.Driver.D2Geom
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.C0StepAttr
 meta import LeanQbe.T.Logic.C0StepAttr
 import LeanQbe.T.Logic.FrameCalc
@@ -40,7 +41,6 @@ namespace LeanQbe.T.Examples.Arisca.Proofs.Driver
 open Std Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
@@ -256,76 +256,76 @@ private theorem dyn_alloc_qr_wp (Γ : T.Env)
     tm := (s0.tm.set 0 p5).set 1 p9, ts := (s0.ts.set 0 p6).set 1 p10,
     tl := (s0.tl.set 0 p7).set 1 p11, th := (s0.th.set 0 p8).set 1 p12,
     pcap := cap * 12, pool := (s0.pool.set 0 p13).set 1 p14, qcap := cap.setWidth 32 }
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   delta dynTailExpr
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   c0_hcall (dyn_alloc_step Γ hAlloc hm hwpos hfit rfl rfl hb14 ht14)
   intro p15 tp15 m15 hb15 ht15 hd15 hm15
   have hok15 := dyn_step_chain hd15 hok14 h4cap_nat rfl
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   let s16 : ArCtxState := { s15 with top := tp15, qm := p15 }
   have hm : _ := dyn_ctx_bind (s' := s16) rfl hm
   try clear m; clear hb14 ht14 hd15
   c0_hcall (dyn_alloc_step Γ hAlloc hm hwpos hfit rfl rfl hb15 ht15)
   intro p16 tp16 m16 hb16 ht16 hd16 hm16
   have hok16 := dyn_step_chain hd16 hok15 h8cap_nat (by rw [ha8_al])
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   let s17 : ArCtxState := { s16 with top := tp16, qs := p16 }
   have hm : _ := dyn_ctx_bind (s' := s17) rfl hm
   try clear m15; clear hb15 ht15 hd16
   c0_hcall (dyn_alloc_step Γ hAlloc hm hwpos hfit rfl rfl hb16 ht16)
   intro p17 tp17 m17 hb17 ht17 hd17 hm17
   have hok17 := dyn_step_chain hd17 hok16 h8cap_nat (by rw [ha8_al])
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   let s18 : ArCtxState := { s17 with top := tp17, ql := p17 }
   have hm : _ := dyn_ctx_bind (s' := s18) rfl hm
   try clear m16; clear hb16 ht16 hd17
   c0_hcall (dyn_alloc_step Γ hAlloc hm hwpos hfit rfl rfl hb17 ht17)
   intro p18 tp18 m18 hb18 ht18 hd18 hm18
   have hok18 := dyn_step_chain hd18 hok17 h8cap_nat (by rw [ha8_al])
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   let s19 : ArCtxState := { s18 with top := tp18, qh := p18 }
   have hm : _ := dyn_ctx_bind (s' := s19) rfl hm
   try clear m17; clear hb17 ht17 hd18
   c0_hcall (dyn_alloc_step Γ hAlloc hm hwpos hfit rfl rfl hb18 ht18)
   intro p19 tp19 m19 hb19 ht19 hd19 hm19
   have hok19 := dyn_step_chain hd19 hok18 h4cap_nat rfl
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   let s20 : ArCtxState := { s19 with top := tp19, ix := p19 }
   have hm : _ := dyn_ctx_bind (s' := s20) rfl hm
   try clear m18; clear hb18 ht18 hd19
   c0_hcall (dyn_alloc_step Γ hAlloc hm hwpos hfit rfl rfl hb19 ht19)
   intro p20 tp20 m20 hb20 ht20 hd20 hm20
   have hok20 := dyn_step_chain hd20 hok19 h4cap_nat rfl
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   let s21 : ArCtxState := { s20 with top := tp20, ix2 := p20 }
   have hm : _ := dyn_ctx_bind (s' := s21) rfl hm
   try clear m19; clear hb19 ht19 hd20
   c0_hcall (dyn_alloc_step Γ hAlloc hm hwpos hfit rfl rfl hb20 ht20)
   intro p21 tp21 m21 hb21 ht21 hd21 hm21
   have hok21 := dyn_step_chain hd21 hok20 h4cap_nat rfl
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   let s22 : ArCtxState := { s21 with top := tp21, bx := p21 }
   have hm : _ := dyn_ctx_bind (s' := s22) rfl hm
   try clear m20; clear hb20 ht20 hd21
   c0_hcall (dyn_alloc_step Γ hAlloc hm hwpos hfit rfl rfl hb21 ht21)
   intro p22 tp22 m22 hb22 ht22 hd22 hm22
   have hok22 := dyn_step_chain hd22 hok21 h4vo_nat rfl
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   let s23 : ArCtxState := { s22 with top := tp22, vq_off := p22 }
   have hm : _ := dyn_ctx_bind (s' := s23) rfl hm
   try clear m21; clear hb21 ht21 hd22
   c0_hcall (dyn_alloc_step Γ hAlloc hm hwpos hfit rfl rfl hb22 ht22)
   intro p23 tp23 m23 hb23 ht23 hd23 hm23
   have hok23 := dyn_step_chain hd23 hok22 h4pw_nat (by rw [hap_al])
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   let s24 : ArCtxState := { s23 with top := tp23, vq := p23 }
   have hm : _ := dyn_ctx_bind (s' := s24) rfl hm
   try clear m22; clear hb22 ht22 hd23
   c0_hcall (dyn_alloc_step Γ hAlloc hm hwpos hfit rfl rfl hb23 ht23)
   intro p24 tp24 m24 hb24 ht24 hd24 hm24
   have hok24 := dyn_step_chain hd24 hok23 rfl rfl
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   let s25 : ArCtxState := { s0 with
     top := tp24, rs_cap := cap.setWidth 32, rs_pcap := cap * 12,
     rs_m := p1, rs_l := p2, rs_h := p3, rs_pool := p4, tcap := cap.setWidth 32,
@@ -340,42 +340,42 @@ private theorem dyn_alloc_qr_wp (Γ : T.Env)
   c0_hcall (dyn_alloc_step Γ hAlloc hm hwpos hfit rfl rfl hb24 ht24)
   intro p25 tp25 m25 hb25 ht25 hd25 hm25
   have hok25 := dyn_step_chain hd25 hok24 h4cap_nat rfl
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   let s26 : ArCtxState := { s25 with top := tp25, rm := p25 }
   have hm : _ := dyn_ctx_bind (s' := s26) rfl hm
   try clear m24; clear hb24 ht24 hd25
   c0_hcall (dyn_alloc_step Γ hAlloc hm hwpos hfit rfl rfl hb25 ht25)
   intro p26 tp26 m26 hb26 ht26 hd26 hm26
   have hok26 := dyn_step_chain hd26 hok25 h8cap_nat (by rw [ha8_al])
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   let s27 : ArCtxState := { s26 with top := tp26, rl := p26 }
   have hm : _ := dyn_ctx_bind (s' := s27) rfl hm
   try clear m25; clear hb25 ht25 hd26
   c0_hcall (dyn_alloc_step Γ hAlloc hm hwpos hfit rfl rfl hb26 ht26)
   intro p27 tp27 m27 hb27 ht27 hd27 hm27
   have hok27 := dyn_step_chain hd27 hok26 h8cap_nat (by rw [ha8_al])
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   let s28 : ArCtxState := { s27 with top := tp27, rh := p27 }
   have hm : _ := dyn_ctx_bind (s' := s28) rfl hm
   try clear m26; clear hb26 ht26 hd27
   c0_hcall (dyn_alloc_step Γ hAlloc hm hwpos hfit rfl rfl hb27 ht27)
   intro p28 tp28 m28 hb28 ht28 hd28 hm28
   have hok28 := dyn_step_chain hd28 hok27 h4cap_nat rfl
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   let s29 : ArCtxState := { s28 with top := tp28, rm2 := p28 }
   have hm : _ := dyn_ctx_bind (s' := s29) rfl hm
   try clear m27; clear hb27 ht27 hd28
   c0_hcall (dyn_alloc_step Γ hAlloc hm hwpos hfit rfl rfl hb28 ht28)
   intro p29 tp29 m29 hb29 ht29 hd29 hm29
   have hok29 := dyn_step_chain hd29 hok28 h8cap_nat (by rw [ha8_al])
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   let s30 : ArCtxState := { s29 with top := tp29, rl2 := p29 }
   have hm : _ := dyn_ctx_bind (s' := s30) rfl hm
   try clear m28; clear hb28 ht28 hd29
   c0_hcall (dyn_alloc_step Γ hAlloc hm hwpos hfit rfl rfl hb29 ht29)
   intro p30 tp30 m30 hb30 ht30 hd30 hm30
   have hok30 := dyn_step_chain hd30 hok29 h8cap_nat (by rw [ha8_al])
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   let s31 : ArCtxState := { s30 with top := tp30, rh2 := p30 }
   have hm : _ := dyn_ctx_bind (s' := s31) rfl hm
   try clear m29; clear hb29 ht29 hd30
@@ -395,7 +395,7 @@ private theorem dyn_alloc_qr_wp (Γ : T.Env)
     rh2 := p30 }
   have hm : _ := dyn_ctx_bind (s' := s31b) rfl hm31
   clear hm31
-  refine head_wp_store rfl rfl (store_rpool p31 hm) fun m32 hm32 => ?_
+  refine FC.Head.head_wp_store rfl rfl (store_rpool p31 hm) fun m32 hm32 => ?_
   let s32 : ArCtxState := { s0 with
     top := tp31, rs_cap := cap.setWidth 32, rs_pcap := cap * 12,
     rs_m := p1, rs_l := p2, rs_h := p3, rs_pool := p4, tcap := cap.setWidth 32,
@@ -430,101 +430,101 @@ private theorem dyn_alloc_qr_wp (Γ : T.Env)
   have hl32_tl : s32.tl.length = 2 := by simp [s32, hlens.tl]
   have hl32_th : s32.th.length = 2 := by simp [s32, hlens.th]
   have hl32_pool : s32.pool.length = 2 := by simp [s32, hlens.pool]
-  c0_hsplit_nobound; · exact head_wp_ret rfl hFail32
+  ar_hsplit_nobound; · exact FC.Head.head_wp_ret rfl hFail32
   have hp1_ne : p1 ≠ 0#64 := by intro h; apply hc; simpa using h
-  clear hc; c0_hsplit_nobound; · exact head_wp_ret rfl hFail32
+  clear hc; ar_hsplit_nobound; · exact FC.Head.head_wp_ret rfl hFail32
   have hp2_ne : p2 ≠ 0#64 := by intro h; apply hc; simpa using h
-  clear hc; c0_hsplit_nobound; · exact head_wp_ret rfl hFail32
+  clear hc; ar_hsplit_nobound; · exact FC.Head.head_wp_ret rfl hFail32
   have hp3_ne : p3 ≠ 0#64 := by intro h; apply hc; simpa using h
-  clear hc; c0_hsplit_nobound; · exact head_wp_ret rfl hFail32
+  clear hc; ar_hsplit_nobound; · exact FC.Head.head_wp_ret rfl hFail32
   have hp4_ne : p4 ≠ 0#64 := by intro h; apply hc; simpa using h
-  clear hc; c0_hsplit_nobound; · exact head_wp_ret rfl hFail32
+  clear hc; ar_hsplit_nobound; · exact FC.Head.head_wp_ret rfl hFail32
   have hp5_ne : p5 ≠ 0#64 := by
     intro h; apply hc; rw [hget0 _ _ hl32_tm]
     · dsimp only [s32]; rw [getD_set2_0 hlens.tm]; simpa using h
     · decide
-  clear hc; c0_hsplit_nobound; · exact head_wp_ret rfl hFail32
+  clear hc; ar_hsplit_nobound; · exact FC.Head.head_wp_ret rfl hFail32
   have hp6_ne : p6 ≠ 0#64 := by
     intro h; apply hc; rw [hget0 _ _ hl32_ts]
     · dsimp only [s32]; rw [getD_set2_0 hlens.ts]; simpa using h
     · decide
-  clear hc; c0_hsplit_nobound; · exact head_wp_ret rfl hFail32
+  clear hc; ar_hsplit_nobound; · exact FC.Head.head_wp_ret rfl hFail32
   have hp7_ne : p7 ≠ 0#64 := by
     intro h; apply hc; rw [hget0 _ _ hl32_tl]
     · dsimp only [s32]; rw [getD_set2_0 hlens.tl]; simpa using h
     · decide
-  clear hc; c0_hsplit_nobound; · exact head_wp_ret rfl hFail32
+  clear hc; ar_hsplit_nobound; · exact FC.Head.head_wp_ret rfl hFail32
   have hp8_ne : p8 ≠ 0#64 := by
     intro h; apply hc; rw [hget0 _ _ hl32_th]
     · dsimp only [s32]; rw [getD_set2_0 hlens.th]; simpa using h
     · decide
-  clear hc; c0_hsplit_nobound; · exact head_wp_ret rfl hFail32
+  clear hc; ar_hsplit_nobound; · exact FC.Head.head_wp_ret rfl hFail32
   have hp9_ne : p9 ≠ 0#64 := by
     intro h; apply hc; rw [hget1 _ _ hl32_tm]
     · dsimp only [s32]; rw [getD_set2_1 hlens.tm]; simpa using h
     · decide
-  clear hc; c0_hsplit_nobound; · exact head_wp_ret rfl hFail32
+  clear hc; ar_hsplit_nobound; · exact FC.Head.head_wp_ret rfl hFail32
   have hp10_ne : p10 ≠ 0#64 := by
     intro h; apply hc; rw [hget1 _ _ hl32_ts]
     · dsimp only [s32]; rw [getD_set2_1 hlens.ts]; simpa using h
     · decide
-  clear hc; c0_hsplit_nobound; · exact head_wp_ret rfl hFail32
+  clear hc; ar_hsplit_nobound; · exact FC.Head.head_wp_ret rfl hFail32
   have hp11_ne : p11 ≠ 0#64 := by
     intro h; apply hc; rw [hget1 _ _ hl32_tl]
     · dsimp only [s32]; rw [getD_set2_1 hlens.tl]; simpa using h
     · decide
-  clear hc; c0_hsplit_nobound; · exact head_wp_ret rfl hFail32
+  clear hc; ar_hsplit_nobound; · exact FC.Head.head_wp_ret rfl hFail32
   have hp12_ne : p12 ≠ 0#64 := by
     intro h; apply hc; rw [hget1 _ _ hl32_th]
     · dsimp only [s32]; rw [getD_set2_1 hlens.th]; simpa using h
     · decide
-  clear hc; c0_hsplit_nobound; · exact head_wp_ret rfl hFail32
+  clear hc; ar_hsplit_nobound; · exact FC.Head.head_wp_ret rfl hFail32
   have hp13_ne : p13 ≠ 0#64 := by
     intro h; apply hc; rw [hget0 _ _ hl32_pool]
     · dsimp only [s32]; rw [getD_set2_0 hlens.pool]; simpa using h
     · decide
-  clear hc; c0_hsplit_nobound; · exact head_wp_ret rfl hFail32
+  clear hc; ar_hsplit_nobound; · exact FC.Head.head_wp_ret rfl hFail32
   have hp14_ne : p14 ≠ 0#64 := by
     intro h; apply hc; rw [hget1 _ _ hl32_pool]
     · dsimp only [s32]; rw [getD_set2_1 hlens.pool]; simpa using h
     · decide
   clear hc; clear hk0m hk0d hk1m hk1d hget0 hget1 hl32_tm hl32_ts hl32_tl hl32_th hl32_pool
-  c0_hsplit_nobound; · exact head_wp_ret rfl hFail32
+  ar_hsplit_nobound; · exact FC.Head.head_wp_ret rfl hFail32
   have hp15_ne : p15 ≠ 0#64 := by intro h; apply hc; simpa using h
-  clear hc; c0_hsplit_nobound; · exact head_wp_ret rfl hFail32
+  clear hc; ar_hsplit_nobound; · exact FC.Head.head_wp_ret rfl hFail32
   have hp16_ne : p16 ≠ 0#64 := by intro h; apply hc; simpa using h
-  clear hc; c0_hsplit_nobound; · exact head_wp_ret rfl hFail32
+  clear hc; ar_hsplit_nobound; · exact FC.Head.head_wp_ret rfl hFail32
   have hp17_ne : p17 ≠ 0#64 := by intro h; apply hc; simpa using h
-  clear hc; c0_hsplit_nobound; · exact head_wp_ret rfl hFail32
+  clear hc; ar_hsplit_nobound; · exact FC.Head.head_wp_ret rfl hFail32
   have hp18_ne : p18 ≠ 0#64 := by intro h; apply hc; simpa using h
-  clear hc; c0_hsplit_nobound; · exact head_wp_ret rfl hFail32
+  clear hc; ar_hsplit_nobound; · exact FC.Head.head_wp_ret rfl hFail32
   have hp19_ne : p19 ≠ 0#64 := by intro h; apply hc; simpa using h
-  clear hc; c0_hsplit_nobound; · exact head_wp_ret rfl hFail32
+  clear hc; ar_hsplit_nobound; · exact FC.Head.head_wp_ret rfl hFail32
   have hp20_ne : p20 ≠ 0#64 := by intro h; apply hc; simpa using h
-  clear hc; c0_hsplit_nobound; · exact head_wp_ret rfl hFail32
+  clear hc; ar_hsplit_nobound; · exact FC.Head.head_wp_ret rfl hFail32
   have hp21_ne : p21 ≠ 0#64 := by intro h; apply hc; simpa using h
-  clear hc; c0_hsplit_nobound; · exact head_wp_ret rfl hFail32
+  clear hc; ar_hsplit_nobound; · exact FC.Head.head_wp_ret rfl hFail32
   have hp22_ne : p22 ≠ 0#64 := by intro h; apply hc; simpa using h
-  clear hc; c0_hsplit_nobound; · exact head_wp_ret rfl hFail32
+  clear hc; ar_hsplit_nobound; · exact FC.Head.head_wp_ret rfl hFail32
   have hp23_ne : p23 ≠ 0#64 := by intro h; apply hc; simpa using h
-  clear hc; c0_hsplit_nobound; · exact head_wp_ret rfl hFail32
+  clear hc; ar_hsplit_nobound; · exact FC.Head.head_wp_ret rfl hFail32
   have hp24_ne : p24 ≠ 0#64 := by intro h; apply hc; simpa using h
-  clear hc; c0_hsplit_nobound; · exact head_wp_ret rfl hFail32
+  clear hc; ar_hsplit_nobound; · exact FC.Head.head_wp_ret rfl hFail32
   have hp25_ne : p25 ≠ 0#64 := by intro h; apply hc; simpa using h
-  clear hc; c0_hsplit_nobound; · exact head_wp_ret rfl hFail32
+  clear hc; ar_hsplit_nobound; · exact FC.Head.head_wp_ret rfl hFail32
   have hp26_ne : p26 ≠ 0#64 := by intro h; apply hc; simpa using h
-  clear hc; c0_hsplit_nobound; · exact head_wp_ret rfl hFail32
+  clear hc; ar_hsplit_nobound; · exact FC.Head.head_wp_ret rfl hFail32
   have hp27_ne : p27 ≠ 0#64 := by intro h; apply hc; simpa using h
-  clear hc; c0_hsplit_nobound; · exact head_wp_ret rfl hFail32
+  clear hc; ar_hsplit_nobound; · exact FC.Head.head_wp_ret rfl hFail32
   have hp28_ne : p28 ≠ 0#64 := by intro h; apply hc; simpa using h
-  clear hc; c0_hsplit_nobound; · exact head_wp_ret rfl hFail32
+  clear hc; ar_hsplit_nobound; · exact FC.Head.head_wp_ret rfl hFail32
   have hp29_ne : p29 ≠ 0#64 := by intro h; apply hc; simpa using h
-  clear hc; c0_hsplit_nobound; · exact head_wp_ret rfl hFail32
+  clear hc; ar_hsplit_nobound; · exact FC.Head.head_wp_ret rfl hFail32
   have hp30_ne : p30 ≠ 0#64 := by intro h; apply hc; simpa using h
-  clear hc; c0_hsplit_nobound; · exact head_wp_ret rfl hFail32
+  clear hc; ar_hsplit_nobound; · exact FC.Head.head_wp_ret rfl hFail32
   have hp31_ne : p31 ≠ 0#64 := by intro h; apply hc; simpa using h
   clear hc
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   have hall31 : (ok14 && (p15 != 0#64) && (p16 != 0#64) && (p17 != 0#64) && (p18 != 0#64) &&
       (p19 != 0#64) && (p20 != 0#64) && (p21 != 0#64) && (p22 != 0#64) && (p23 != 0#64) &&
       (p24 != 0#64) && (p25 != 0#64) && (p26 != 0#64) && (p27 != 0#64) && (p28 != 0#64) &&
@@ -673,34 +673,34 @@ private theorem dyn_alloc_t2_wp (Γ : T.Env)
     tm := (s0.tm.set 0 p5).set 1 p9, ts := s0.ts.set 0 p6,
     tl := s0.tl.set 0 p7, th := s0.th.set 0 p8 }
   delta dynT2Expr
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   c0_hcall (dyn_alloc_step Γ hAlloc hm hwpos hfit rfl rfl hb9 ht9)
   intro p10 tp10 m10 hb10 ht10 hd10 hm10
   have hok10 := dyn_step_chain hd10 hok9 h8cap_nat (by rw [ha8_al])
   have hst10 := dyn_store_ts1 p10 hm10
-  refine head_wp_store rfl (by rw [BitVec.add_assoc]; rfl) hst10 fun _ hm10 => ?_
+  refine FC.Head.head_wp_store rfl (by rw [BitVec.add_assoc]; rfl) hst10 fun _ hm10 => ?_
   let s11 : ArCtxState := { s10 with top := tp10, ts := s10.ts.set 1 p10 }
   have hm10 : _ := dyn_ctx_bind (s' := s11) rfl hm10
   try clear hb9 ht9 hd10
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   c0_hcall (dyn_alloc_step Γ hAlloc hm10 hwpos hfit rfl rfl hb10 ht10)
   intro p11 tp11 m11 hb11 ht11 hd11 hm11
   have hok11 := dyn_step_chain hd11 hok10 h8cap_nat (by rw [ha8_al])
   have hst11 := dyn_store_tl1 p11 hm11
-  refine head_wp_store rfl (by rw [BitVec.add_assoc]; rfl) hst11 fun _ hm11 => ?_
+  refine FC.Head.head_wp_store rfl (by rw [BitVec.add_assoc]; rfl) hst11 fun _ hm11 => ?_
   let s12 : ArCtxState := { s11 with top := tp11, tl := s11.tl.set 1 p11 }
   have hm11 : _ := dyn_ctx_bind (s' := s12) rfl hm11
   try clear m10; clear hm10 hb10 ht10 hd11
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   c0_hcall (dyn_alloc_step Γ hAlloc hm11 hwpos hfit rfl rfl hb11 ht11)
   intro p12 tp12 m12 hb12 ht12 hd12 hm12
   have hok12 := dyn_step_chain hd12 hok11 h8cap_nat (by rw [ha8_al])
   have hst12 := dyn_store_th1 p12 hm12
-  refine head_wp_store rfl (by rw [BitVec.add_assoc]; rfl) hst12 fun _ hm12 => ?_
+  refine FC.Head.head_wp_store rfl (by rw [BitVec.add_assoc]; rfl) hst12 fun _ hm12 => ?_
   let s13a : ArCtxState := { s12 with top := tp12, th := s12.th.set 1 p12 }
   have hm12 : _ := dyn_ctx_bind (s' := s13a) rfl hm12
   try clear m11; clear hm11 hb11 ht11 hd12
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   let s13 : ArCtxState := { s13a with pcap := cap * 12 }
   have hm : _ := dyn_ctx_bind (s' := s13) rfl hm
   clear hm12
@@ -708,20 +708,20 @@ private theorem dyn_alloc_t2_wp (Γ : T.Env)
   intro p13 tp13 m13 hb13 ht13 hd13 hm13
   have hok13 := dyn_step_chain hd13 hok12 h4pw_nat (by rw [hap_al])
   have hst13 := dyn_store_pool0 p13 hm13
-  refine head_wp_store rfl (by simp) hst13 fun _ hm13 => ?_
+  refine FC.Head.head_wp_store rfl (by simp) hst13 fun _ hm13 => ?_
   let s14 : ArCtxState := { s13 with top := tp13, pool := s13.pool.set 0 p13 }
   have hm13 : _ := dyn_ctx_bind (s' := s14) rfl hm13
   try clear m12; clear hb12 ht12 hd13
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   c0_hcall (dyn_alloc_step Γ hAlloc hm13 hwpos hfit rfl rfl hb13 ht13)
   intro p14 tp14 m14 hb14 ht14 hd14 hm14
   have hok14 := dyn_step_chain hd14 hok13 h4pw_nat (by rw [hap_al])
   have hst14 := dyn_store_pool1 p14 hm14
-  refine head_wp_store rfl (by rw [BitVec.add_assoc]; rfl) hst14 fun _ hm14 => ?_
+  refine FC.Head.head_wp_store rfl (by rw [BitVec.add_assoc]; rfl) hst14 fun _ hm14 => ?_
   let s15a : ArCtxState := { s14 with top := tp14, pool := s14.pool.set 1 p14 }
   have hm14 : _ := dyn_ctx_bind (s' := s15a) rfl hm14
   try clear m13; clear hm13 hb13 ht13 hd14
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   let s15 : ArCtxState := { s0 with
     top := tp14, rs_cap := cap.setWidth 32, rs_pcap := cap * 12,
     rs_m := p1, rs_l := p2, rs_h := p3, rs_pool := p4, tcap := cap.setWidth 32,
@@ -771,24 +771,24 @@ public theorem ar_setup_dynamic_wp (Γ : T.Env)
         region (s0.w + s0.top) (s0.wlen.toNat - s0.top.toNat) ⋆ R)).mp hm' |>.1
   rw [Func.wp]
   conv => arg 4; whnf
-  c0_hsplit_nobound
-  · c0_hsteps
+  ar_hsplit_nobound
+  · ar_hsteps
     exact hQ false m (Or.inl ⟨rfl, s0, rfl, rfl, dyn_fail_wrap hfit hbase0 htop0 hm⟩)
   · have htop_le : s0.top.toNat ≤ s0.wlen.toNat := by c0_bv_omega [hc]
     clear hc
-    c0_hsplit_nobound
-    · c0_hsteps
+    ar_hsplit_nobound
+    · ar_hsteps
       exact hQ false m (Or.inl ⟨rfl, s0, rfl, rfl, dyn_fail_wrap hfit hbase0 htop_le hm⟩)
     · have hrem4096 : 4096 ≤ s0.wlen.toNat - s0.top.toNat := by c0_bv_omega [hc]
       clear hc
-      c0_hstraight
+      ar_hstraight
       refine wp_join_group (fun (v : Tup Val [i64]) mC =>
           mC = m ∧ v.1.toNat ≤ 300000000 ∧
           401 * v.1.toNat + 4096 ≤ s0.wlen.toNat - s0.top.toNat) ?_ ?_
       · rintro Jcap ⟨cap, ⟨⟩⟩ mC ⟨hmC, hcapMax, hcapRem⟩; cases hmC
         dsimp only at hcapMax hcapRem
-        c0_hsplit_nobound
-        · c0_hsteps
+        ar_hsplit_nobound
+        · ar_hsteps
           exact hQ false m (Or.inl ⟨rfl, s0, rfl, rfl, dyn_fail_wrap hfit hbase0 htop_le hm⟩)
         · have hcap16 : 16 ≤ cap.toNat := by c0_bv_omega [hc]
           clear hc
@@ -817,7 +817,7 @@ public theorem ar_setup_dynamic_wp (Γ : T.Env)
           have havs_8 : avs % 8 = 0 := align8_mod _
           have ha8_al : align8 a8 = a8 := by unfold align8; omega
           have hap_al : align8 ap = ap := by unfold align8; omega
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           let s1 : ArCtxState := { s0 with rs_cap := cap.setWidth 32, rs_pcap := cap * 12 }
           have hm0' : (arCtxMem cx s1 ⋆ (region (s0.w + BitVec.ofNat 64 baseTop)
               (s1.top.toNat - baseTop) ⋆ (region (s0.w + s1.top)
@@ -827,28 +827,28 @@ public theorem ar_setup_dynamic_wp (Γ : T.Env)
           c0_hcall (dyn_alloc_step Γ hAlloc hm0' hwpos hfit rfl rfl hbase0 htop_le)
           intro p1 tp1 m1 hb1 ht1 hd1 hm1
           have hok1 := dyn_step_init hd1 (by rfl : align8 s1.top.toNat = t0) h4cap_nat rfl
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           let s2 : ArCtxState := { s1 with top := tp1, rs_m := p1 }
           have hm : _ := dyn_ctx_bind (s' := s2) rfl hm
           clear hd1 hm0'
           c0_hcall (dyn_alloc_step Γ hAlloc hm hwpos hfit rfl rfl hb1 ht1)
           intro p2 tp2 m2 hb2 ht2 hd2 hm2
           have hok2 := dyn_step_chain hd2 hok1 h8cap_nat (by rw [ha8_al])
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           let s3 : ArCtxState := { s2 with top := tp2, rs_l := p2 }
           have hm : _ := dyn_ctx_bind (s' := s3) rfl hm
           try clear m1; clear hb1 ht1 hd2
           c0_hcall (dyn_alloc_step Γ hAlloc hm hwpos hfit rfl rfl hb2 ht2)
           intro p3 tp3 m3 hb3 ht3 hd3 hm3
           have hok3 := dyn_step_chain hd3 hok2 h8cap_nat (by rw [ha8_al])
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           let s4 : ArCtxState := { s3 with top := tp3, rs_h := p3 }
           have hm : _ := dyn_ctx_bind (s' := s4) rfl hm
           try clear m2; clear hb2 ht2 hd3
           c0_hcall (dyn_alloc_step Γ hAlloc hm hwpos hfit rfl rfl hb3 ht3)
           intro p4 tp4 m4 hb4 ht4 hd4 hm4
           have hok4 := dyn_step_chain hd4 hok3 h4pw_nat (by rw [hap_al])
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           let s5 : ArCtxState :=
             { s4 with top := tp4, rs_pool := p4, tcap := cap.setWidth 32 }
           have hm : _ := dyn_ctx_bind (s' := s5) rfl hm
@@ -857,43 +857,43 @@ public theorem ar_setup_dynamic_wp (Γ : T.Env)
           intro p5 tp5 m5 hb5 ht5 hd5 hm5
           have hok5 := dyn_step_chain hd5 hok4 h4cap_nat rfl
           have hst5 := dyn_store_tm0 p5 hm5
-          refine head_wp_store rfl (by simp) hst5 fun _ hm5 => ?_
+          refine FC.Head.head_wp_store rfl (by simp) hst5 fun _ hm5 => ?_
           let s6 : ArCtxState := { s5 with top := tp5, tm := s5.tm.set 0 p5 }
           have hm5 : _ := dyn_ctx_bind (s' := s6) rfl hm5
           try clear m4; clear hb4 ht4 hd5
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           c0_hcall (dyn_alloc_step Γ hAlloc hm5 hwpos hfit rfl rfl hb5 ht5)
           intro p6 tp6 m6 hb6 ht6 hd6 hm6
           have hok6 := dyn_step_chain hd6 hok5 h8cap_nat (by rw [ha8_al])
           have hst6 := dyn_store_ts0 p6 hm6
-          refine head_wp_store rfl (by simp) hst6 fun _ hm6 => ?_
+          refine FC.Head.head_wp_store rfl (by simp) hst6 fun _ hm6 => ?_
           let s7 : ArCtxState := { s6 with top := tp6, ts := s6.ts.set 0 p6 }
           have hm6 : _ := dyn_ctx_bind (s' := s7) rfl hm6
           try clear m5; clear hm5 hb5 ht5 hd6
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           c0_hcall (dyn_alloc_step Γ hAlloc hm6 hwpos hfit rfl rfl hb6 ht6)
           intro p7 tp7 m7 hb7 ht7 hd7 hm7
           have hok7 := dyn_step_chain hd7 hok6 h8cap_nat (by rw [ha8_al])
           have hst7 := dyn_store_tl0 p7 hm7
-          refine head_wp_store rfl (by simp) hst7 fun _ hm7 => ?_
+          refine FC.Head.head_wp_store rfl (by simp) hst7 fun _ hm7 => ?_
           let s8 : ArCtxState := { s7 with top := tp7, tl := s7.tl.set 0 p7 }
           have hm7 : _ := dyn_ctx_bind (s' := s8) rfl hm7
           try clear m6; clear hm6 hb6 ht6 hd7
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           c0_hcall (dyn_alloc_step Γ hAlloc hm7 hwpos hfit rfl rfl hb7 ht7)
           intro p8 tp8 m8 hb8 ht8 hd8 hm8
           have hok8 := dyn_step_chain hd8 hok7 h8cap_nat (by rw [ha8_al])
           have hst8 := dyn_store_th0 p8 hm8
-          refine head_wp_store rfl (by simp) hst8 fun _ hm8 => ?_
+          refine FC.Head.head_wp_store rfl (by simp) hst8 fun _ hm8 => ?_
           let s9 : ArCtxState := { s8 with top := tp8, th := s8.th.set 0 p8 }
           have hm8 : _ := dyn_ctx_bind (s' := s9) rfl hm8
           try clear m7; clear hm7 hb7 ht7 hd8
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           c0_hcall (dyn_alloc_step Γ hAlloc hm8 hwpos hfit rfl rfl hb8 ht8)
           intro p9 tp9 m9 hb9 ht9 hd9 hm9
           have hok9 := dyn_step_chain hd9 hok8 h4cap_nat rfl
           have hst9 := dyn_store_tm1 p9 hm9
-          refine head_wp_store rfl (by rw [BitVec.add_assoc]; rfl) hst9 fun _ hm9 => ?_
+          refine FC.Head.head_wp_store rfl (by rw [BitVec.add_assoc]; rfl) hst9 fun _ hm9 => ?_
           let s10 : ArCtxState := { s9 with top := tp9, tm := s9.tm.set 1 p9 }
           have hm9 : _ := dyn_ctx_bind (s' := s10) rfl hm9
           try clear m8; clear hm8 hb8 ht8 hd9
@@ -920,13 +920,13 @@ public theorem ar_setup_dynamic_wp (Γ : T.Env)
             2 ^ 64 = 401 := by decide
         have hnum : (2 ^ 64 - 4096 + (2 ^ 64 - s0.top.toNat + s0.wlen.toNat)) % 2 ^ 64 =
             s0.wlen.toNat - s0.top.toNat - 4096 := by have := s0.wlen.isLt; omega
-        c0_hsplit_nobound
-        · c0_hsteps
+        ar_hsplit_nobound
+        · ar_hsteps
           refine hJcap (300000000#64, ⟨⟩) m ⟨rfl, by decide, ?_⟩
           dsimp only; simp only [BitVec.reduceToNat] at hc; rw [hunit, hnum] at hc
           have h3e8 : (300000000#64 : BitVec 64).toNat = 300000000 := rfl
           have := Nat.div_mul_le_self (s0.wlen.toNat - s0.top.toNat - 4096) 401; omega
-        · c0_hsteps
+        · ar_hsteps
           simp only [BitVec.reduceToNat] at hc; rw [hunit, hnum] at hc
           have hle : (s0.wlen.toNat - s0.top.toNat - 4096) / 401 ≤ 300000000 :=
             Nat.le_of_not_lt hc

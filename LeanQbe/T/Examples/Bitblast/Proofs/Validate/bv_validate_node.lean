@@ -9,8 +9,8 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Validate.bv_read_u32
 public import LeanQbe.T.Examples.Bitblast.Src.Validate
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Bvp1
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Validate0
-import LeanQbe.T.Logic.C0Step
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0StepRules
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Logic.ProofKit
 
 /-!
@@ -25,7 +25,6 @@ namespace LeanQbe.T.Examples.Bitblast.Proofs.Validate
 
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.Validate
@@ -38,7 +37,7 @@ private theorem bv32_lit_23 : (23 : BitVec 32).toNat = 23 := rfl
 local macro "vn_read_with" hRead:ident progBytes:ident R:ident hfit:ident hm:ident
     hok:ident : tactic =>
   `(tactic| (
-    c0_call $hRead
+    c0_hcall $hRead
     refine ⟨$progBytes, $R, $hfit, ($hok).2, $hm, ?_⟩
     dsimp only
     rw [($hok).1]
