@@ -125,6 +125,46 @@ private theorem addrExpr_checkSP_eq (s : MachineData) {a a' : AddrExpr} (hb : a'
   unfold AddrExpr.checkSPAlignment
   rw [hb]
 
+private theorem unscaledAddrExpr_eval_eq {labels dummy : Kraken.Label → Int64}
+    (s : MachineData) (p : Std.Rco Int64) {u u' : UnscaledAddrExpr}
+    (h : normUnscaledAddrExpr u = some u') :
+    u'.base = u.base ∧
+      @UnscaledAddrExpr.eval ⟨labels⟩ u s p = @UnscaledAddrExpr.eval ⟨dummy⟩ u' s p := by
+  rcases u with ⟨base, imm⟩
+  simp only [normUnscaledAddrExpr, bind, Option.bind] at h
+  cases hc : normConstExpr imm with
+  | none => rw [hc] at h; cases h
+  | some imm' =>
+    rw [hc] at h; dsimp only at h; injection h with hu; subst hu
+    have hci := @constExpr_interp_eq_of_norm labels dummy p imm imm' hc
+    exact ⟨rfl, by simp only [UnscaledAddrExpr.eval, hci]⟩
+
+private theorem unscaledAddrExpr_checkSP_eq (s : MachineData) {u u' : UnscaledAddrExpr}
+    (hb : u'.base = u.base) (ok : Unit → Effects) :
+    u.checkSPAlignment s ok = u'.checkSPAlignment s ok := by
+  unfold UnscaledAddrExpr.checkSPAlignment
+  rw [hb]
+
+private theorem unscaledAddrExpr_interpLoad_eq {labels dummy : Kraken.Label → Int64}
+    {w : MemWidth} (s : MachineData) (p : Std.Rco Int64) {u u' : UnscaledAddrExpr}
+    (h : normUnscaledAddrExpr u = some u') (ret : w.type → MachineData → Effects) :
+    @UnscaledAddrExpr.interpLoad ⟨labels⟩ w u s p ret =
+      @UnscaledAddrExpr.interpLoad ⟨dummy⟩ w u' s p ret := by
+  obtain ⟨hb, hev⟩ := unscaledAddrExpr_eval_eq (labels := labels) (dummy := dummy) s p h
+  unfold UnscaledAddrExpr.interpLoad
+  rw [unscaledAddrExpr_checkSP_eq s hb]
+  congr 1; funext _; rw [hev]
+
+private theorem unscaledAddrExpr_interpStore_eq {labels dummy : Kraken.Label → Int64}
+    {w : MemWidth} (s : MachineData) (p : Std.Rco Int64) {u u' : UnscaledAddrExpr}
+    (h : normUnscaledAddrExpr u = some u') (val : w.type) (next : MachineData → Effects) :
+    @UnscaledAddrExpr.interpStore ⟨labels⟩ w u s p val next =
+      @UnscaledAddrExpr.interpStore ⟨dummy⟩ w u' s p val next := by
+  obtain ⟨hb, hev⟩ := unscaledAddrExpr_eval_eq (labels := labels) (dummy := dummy) s p h
+  unfold UnscaledAddrExpr.interpStore
+  rw [unscaledAddrExpr_checkSP_eq s hb]
+  congr 1; funext _; rw [hev]
+
 private theorem addrExpr_interpLoad_eq {labels dummy : Kraken.Label → Int64}
     {w : MemWidth} (s : MachineData) (p : Std.Rco Int64) {a a' : AddrExpr}
     (h : normAddrExpr a = some a') (ret : w.type → MachineData → Effects) :
@@ -446,8 +486,23 @@ public theorem instr_interp_eq_of_normInstr
     | some a' =>
       rw [ha] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
       rfl
-  | LDUR _ _ | STUR _ _ | LDURB _ _ | STURB _ _ | LDURSB _ _ | LDURH _ _ | STURH _ _
-  | LDURSH _ _ | LDURSW _ _ | LDPSW _ _ _ | ADC _ _ _ | SBC _ _ _ | SMSUBL _ _ _ _
+  | LDUR rt u | LDURB rt u | LDURSB rt u | LDURH rt u | LDURSH rt u | LDURSW rt u =>
+    simp only [normInstr, bind, Option.bind] at hnorm
+    cases hu : normUnscaledAddrExpr u with
+    | none => rw [hu] at hnorm; cases hnorm
+    | some u' =>
+      rw [hu] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
+      simp only [_root_.Instr.interp, Operation.interp]
+      rw [unscaledAddrExpr_interpLoad_eq s p hu]
+  | STUR rt u | STURB rt u | STURH rt u =>
+    simp only [normInstr, bind, Option.bind] at hnorm
+    cases hu : normUnscaledAddrExpr u with
+    | none => rw [hu] at hnorm; cases hnorm
+    | some u' =>
+      rw [hu] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
+      simp only [_root_.Instr.interp, Operation.interp]
+      rw [unscaledAddrExpr_interpStore_eq s p hu]
+  | LDPSW _ _ _ | ADC _ _ _ | SBC _ _ _ | SMSUBL _ _ _ _
   | UMSUBL _ _ _ _ | BIC_s _ _ _ | EON_s _ _ _ | BICS_s _ _ _ | BFM _ _ _ _ | REV32 _ _
   | CCMN_reg _ _ _ _ =>
     simp [normInstr] at hnorm
