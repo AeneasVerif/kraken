@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.FastInterp.Pack64VMStep
 public import LeanQbe.T.FastInterp.Pack64LimbLemmas
 public import LeanQbe.T.FastInterp.Pack64NatDivLemmas
+public import LeanQbe.T.FastInterp.Pack64StdKernelLemmas
 public import LeanQbe.T.FastInterp.VM
 public import LeanQbe.T.FastInterp.CallBankLiveLemmas
 import LeanQbe.T.FastInterp.AVMFrameLemmas
@@ -243,7 +244,8 @@ local macro "pack_br_op" hm:term:max hpcB:term:max hdec:term:max hal:term:max : 
 set_option linter.unusedSimpArgs false in
 private theorem stepPackSecondary_sound (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (env : PackEnv)
-    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs⟩) (w : ByteArray) (hw : w = pp.words)
+    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩)
+    (w : ByteArray) (hw : w = pp.words)
     (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
     (hp : PackHaltsByte P pcByte hi mem bank)
     (hf : pcByte.toNat + 8 ≤ w.size)
@@ -422,10 +424,16 @@ private theorem stepPackSecondary_sound (P : Prog) (pp : PackedProg)
   · next hOp => pack_op hm hpcB (dec_op125 hOp (hdecBase 125 hOp rfl))
   · next hOp => pack_op hm hpcB (dec_op126 hOp (hdecBase 126 hOp rfl))
   · next hOp =>
-    exact stepPackLimb_sound P pp hchk ⟨pp.fns, pp.consts, pp.cold, pp.limbs⟩ rfl pp.words rfl
+    exact stepPackLimb_sound P pp hchk
+      ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩ rfl pp.words rfl
       pcByte hi mem bank hp hf hOp
   · next hOp =>
-    exact stepPackNatDiv_sound P pp hchk ⟨pp.fns, pp.consts, pp.cold, pp.limbs⟩ rfl pp.words rfl
+    exact stepPackNatDiv_sound P pp hchk
+      ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩ rfl pp.words rfl
+      pcByte hi mem bank hp hf hOp
+  · next hOp =>
+    exact stepPackLimbStd_sound P pp hchk
+      ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩ rfl pp.words rfl
       pcByte hi mem bank hp hf hOp
   · exfalso
     rcases hsec with ⟨hgt, hne⟩
@@ -442,11 +450,12 @@ private theorem stepPackSecondary_sound (P : Prog) (pp : PackedProg)
             exact absurd h (by assumption)
     have hdec := decodeBase_of_op_byte hchk rfl hpc hpcB hf rfl hns
     have hval := decodeWord_op_valid hdec
-    rcases hval with ⟨hlt, _⟩ | h128 | h129 | h255
+    rcases hval with ⟨hlt, _⟩ | h128 | h129 | h130 | h255
     · simp only [u8_eq_iff, UInt8.reduceToNat, imp_false] at *
       omega
     · exact absurd h128 (by assumption)
     · exact absurd h129 (by assumption)
+    · exact absurd h130 (by assumption)
     · exact absurd h255 hne
 
 /-- Unified semantic step soundness (`PackStepSpec`): `stepPacked` preserves `pcByte = pc * 8`,
@@ -455,7 +464,8 @@ preserves `VM.runSafeSlow` across base ops, STLF-free superops, `128 = LimbKerne
 `129 = NatDivKernel`. -/
 public theorem stepPacked_sound (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (env : PackEnv)
-    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs⟩) (w : ByteArray) (hw : w = pp.words)
+    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩)
+    (w : ByteArray) (hw : w = pp.words)
     (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
     (hp : PackHaltsByte P pcByte hi mem bank) :
     PackStepSpec P pcByte hi mem bank
@@ -545,11 +555,12 @@ public theorem stepPacked_sound (P : Prog) (pp : PackedProg)
     subst hpcSame
     have hdec := hdecBase 255 hOp rfl
     exact ⟨stepBank P ⟨pcByte >>> 3, hi, mem, bank⟩ hc,
-      stepPackCold_eq_bankOutToByte (env := ⟨pp.fns, pp.consts, pp.cold, pp.limbs⟩)
+      stepPackCold_eq_bankOutToByte (env := ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩)
         (checkMeta_fns_eq hm) hc (decodeWord_cold_bound hOp hdec)
         (decodeWord_cold_ins hOp hdec) _,
       PackedStepRel.one hc _ rfl⟩
-  · exact stepPackSecondary_sound P pp hchk ⟨pp.fns, pp.consts, pp.cold, pp.limbs⟩ rfl pp.words rfl
+  · exact stepPackSecondary_sound P pp hchk
+      ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩ rfl pp.words rfl
       pcByte hi mem bank hp _ ⟨by
         simp only [u8_eq_iff, UInt8.reduceToNat, imp_false] at *; omega,
         by assumption⟩
@@ -559,7 +570,8 @@ end
 `mem`, `bank`). Terminates well-foundedly on `PackHaltsByte` via `stepPacked_sound`. -/
 @[expose] public def runPackedLoop (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (env : PackEnv)
-    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs⟩) (w : ByteArray) (hw : w = pp.words)
+    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩)
+    (w : ByteArray) (hw : w = pp.words)
     (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
     (h : PackHaltsByte P pcByte hi mem bank) : List UInt64 × ByteArray :=
   match hres : stepPacked P pp hchk env henv w hw pcByte hi mem bank h with
@@ -645,7 +657,7 @@ dirty-frame `CallBank` reuse automatically whenever `pp.dirtyOk = true` and `stk
     (hchk : checkPacked P pp = true) (pc : USize) (_lo : Unit)
     (hi mem : ByteArray) (stk : List VM.SavedFrame) (retCount : UInt16)
     (h : VM.SafeHalts P ⟨pc, hi, mem, stk, retCount⟩) : List UInt64 × ByteArray :=
-  let env : PackEnv := ⟨pp.fns, pp.consts, pp.cold, pp.limbs⟩
+  let env : PackEnv := ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩
   let pcByte : USize := pc <<< 3
   if hdir : pp.dirtyOk = true then
     match stk, h with

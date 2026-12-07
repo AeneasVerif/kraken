@@ -180,7 +180,7 @@ private theorem runLimbKernelRot_congr (op : CarryOp) (kA kB : LimbSrcKind)
   desc.sIdx.toNat < ns ∧ desc.sLim.toNat < ns ∧ desc.sCarry.toNat < ns ∧ desc.sOut.toNat < ns ∧
   LimbSrcInBounds ns desc.srcA ∧ LimbSrcInBounds ns desc.srcB
 
-private theorem frameLiveRel_set2 {ns : UInt16} {row row' : Array Bool} {af : List UInt64}
+public theorem frameLiveRel_set2 {ns : UInt16} {row row' : Array Bool} {af : List UInt64}
     {hi : ByteArray} (hrel : FrameLiveRel ns row af hi) (hrow' : row'.size = ns.toNat)
     {s0 s1 : Slot} (hs0 : s0.toNat < ns.toNat) (hs1 : s1.toNat < ns.toNat) (v0 v1 : UInt64)
     (hok0 : Frame.SlotOk hi s0) (hok1 : Frame.SlotOk hi s1) (hsz : hi.size < USize.size)
@@ -489,7 +489,7 @@ public theorem limbKernel_hi_avm_equiv {P : Prog} {fn : FnInfo} {slice : Array I
 /-! ## 2. Total-Domain `MemTotal` Lifting & `execLimbKernelAVM` Totality -/
 
 /-- Memory `m : Mem 64` is total on all byte addresses `[0, sz)`. -/
-private def MemTotal (sz : Nat) (m : Mem 64) : Prop :=
+@[expose] public def MemTotal (sz : Nat) (m : Mem 64) : Prop :=
   ∀ p : BitVec 64, p.toNat < sz → (m.get? p).isSome
 
 private theorem memRefines_at0 (mem : ByteArray) (hsz : mem.size < USize.size) :
@@ -603,7 +603,7 @@ private theorem loadInt_isSome_of_memTotal {sz : Nat} {m : Mem 64}
   | none => rw [hl] at hb; cases hb
   | some bs => rfl
 
-private theorem memLoad_false_isSome_of_memTotal {sz : Nat} {m : Mem 64}
+public theorem memLoad_false_isSome_of_memTotal {sz : Nat} {m : Mem 64}
     (hsz : sz < USize.size) (htot : MemTotal sz m) {addr mask : UInt64} {k : Nat}
     (hfit : addr.toNat + k ≤ sz) :
     (AVM.memLoad m k false addr mask).isSome := by
@@ -613,7 +613,7 @@ private theorem memLoad_false_isSome_of_memTotal {sz : Nat} {m : Mem 64}
   | none => rw [hi] at hl; cases hl
   | some v => rfl
 
-private theorem memStore_isSome_of_memTotal {sz : Nat} {m : Mem 64}
+public theorem memStore_isSome_of_memTotal {sz : Nat} {m : Mem 64}
     (hsz : sz < USize.size) (htot : MemTotal sz m) {addr val : UInt64} {k : Nat}
     (hfit : addr.toNat + k ≤ sz) :
     ∃ m', AVM.memStore m k addr val = some m' ∧ MemTotal sz m' := by
@@ -1443,7 +1443,7 @@ private theorem checkLimbDescInFn_sound {P : Prog} {fn : FnInfo} {desc : LimbKer
   · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
     exact ⟨h.1.1, h.1.2, h.2⟩
 
-private theorem array_uget_congr_arr {α : Type} {a b : Array α} (h : a = b)
+public theorem array_uget_congr_arr {α : Type} {a b : Array α} (h : a = b)
     (i : USize) (j : Nat) (hij : i.toNat = j) (hi : i.toNat < a.size) (hj : j < b.size) :
     a.uget i hi = b[j]'hj := by
   subst h; subst hij; rfl
@@ -1480,7 +1480,7 @@ private theorem execLimbKernelAVM_pc {desc : LimbKernelDesc} {fnEntry : Nat}
       | some _ => rw [hl] at hexec; cases hexec; rfl
     · simp only [hlt, ↓reduceIte] at hexec; cases hexec; rfl
 
-private theorem frameLiveAgree_of_frameRel_liveRel {ns : UInt16} {row : Array Bool}
+public theorem frameLiveAgree_of_frameRel_liveRel {ns : UInt16} {row : Array Bool}
     {af : List UInt64} {hiA hiB : ByteArray}
     (hfr : FrameRel ns af hiA) (hlr : FrameLiveRel ns row af hiB) :
     FrameLiveAgree ns row hiA hiB :=
@@ -1488,10 +1488,128 @@ private theorem frameLiveAgree_of_frameRel_liveRel {ns : UInt16} {row : Array Bo
     fun _ hs hlive hA hB hszA hszB =>
       (hlr.get hs hlive hB hszB).trans (hfr.get hs hA hszA).symm⟩
 
+/-- Generic AVM-to-`PackStepSpec` lifting combinator for dirty-frame 64-bit macro-op kernels
+(`LimbAddKernel`, `ScanKernel`, etc.), reusing `avm_run_of_safeHaltsIn` and
+`vm_refines_halts_exact`. -/
+public theorem packStepSpec_of_avm_liveRel {P : Prog} {pp : PackedProg}
+    (hchk : checkPacked P pp = true) {pcByte : USize} {hi mem hi' mem' : ByteArray}
+    {bank : CallBank} (hp : PackHaltsByte P pcByte hi mem bank)
+    (hdir : bank.dirtyOk = true) (h64 : System.Platform.numBits = 64)
+    (hwf : P.wf = true) {fnIdx headerOff exitOff : Nat} (hfn : fnIdx < P.fns.size)
+    (hpcHdr : (pcByte >>> 3).toNat = P.fns[fnIdx].entry.toNat + headerOff)
+    (hexitLtFn : exitOff < P.fns[fnIdx].codeLen.toNat)
+    (hexitLtCode : P.fns[fnIdx].entry.toNat + exitOff < P.code.size)
+    (huniqHdr : checkFnEntryUnique P fnIdx (pcByte >>> 3).toNat = true)
+    (hmemSz' : mem'.size = mem.size)
+    (hstep : ∀ (a0 : AVM.State),
+      a0.pc = P.fns[fnIdx].entry.toNat + headerOff →
+      FrameLiveRel P.fns[fnIdx].numSlots (fnLiveRow P fnIdx headerOff) a0.frame hi →
+      MemRefines mem a0.mem →
+      MemTotal mem.size a0.mem →
+      ∃ k a', 0 < k ∧ (∀ r, AVM.run P (k + r) a0 = AVM.run P r a') ∧
+        a'.pc = P.fns[fnIdx].entry.toNat + exitOff ∧
+        a'.stk = a0.stk ∧ a'.retCount = a0.retCount ∧
+        MemRefines mem' a'.mem ∧
+        FrameLiveRel P.fns[fnIdx].numSlots (fnLiveRow P fnIdx exitOff) a'.frame hi') :
+    PackStepSpec P pcByte hi mem bank
+      (.next ((UInt32.ofNat (P.fns[fnIdx].entry.toNat + exitOff)).toUSize <<< 3)
+        hi' mem' bank) := by
+  have hm := (checkPacked_sound hchk).1
+  have hs := packHaltsByte_bankSafe hm hp
+  intro pc n s hpcEq hn hsr
+  have hpcSame : pc = pcByte >>> 3 := by
+    rw [hpcEq, pack_pcByte_shr3 hm (packHaltsAt_bankHalts ⟨s, hn, hsr⟩).bankSafe.hpc]
+  subst hpcSame
+  unfold PackStateRel at hsr
+  simp only [hdir, ↓reduceIte] at hsr
+  obtain ⟨hg, hlive⟩ := hsr
+  rcases hlive with ⟨hpcS, hmemS, hrcS, hbankOk, hstkLive, idx, hidx, hgeI, hltI, hfnRc, hag⟩
+  dsimp only at hpcS hmemS hrcS hbankOk hstkLive hag
+  have hidxEq : idx = fnIdx :=
+    checkFnEntryUnique_eq huniqHdr hidx (by rw [hpcS]; exact hgeI) (by rw [hpcS]; exact hltI)
+  subst idx
+  have hpcNat : s.pc.toNat = P.fns[fnIdx].entry.toNat + headerOff := by
+    rw [← hpcS]; exact hpcHdr
+  have hoffHdr : s.pc.toNat - P.fns[fnIdx].entry.toNat = headerOff := by omega
+  rw [hoffHdr] at hag
+  obtain ⟨astk, hstkRel⟩ := stackOfLive_exists hstkLive
+  let a0 : AVM.State :=
+    { pc := s.pc.toNat
+      frame := frameOfHi P.fns[fnIdx].numSlots s.hi hag.2.1 hag.hiA_lt
+      retCount := s.retCount.toNat
+      mem := s.mem.data.toList.At 0#64
+      stk := astk }
+  have hfr0 : FrameRel P.fns[fnIdx].numSlots a0.frame s.hi :=
+    frameOfHi_rel P.fns[fnIdx].numSlots s.hi hag.2.1 hag.hiA_lt
+  have href0 : MemRefines s.mem a0.mem := memRefines_at0 s.mem (hmemS ▸ hs.hmem)
+  have htot0 : MemTotal s.mem.size a0.mem := memTotal_at0 s.mem (hmemS ▸ hs.hmem)
+  have hsr0 : StateRel P a0 s :=
+    ⟨hg.2.1, rfl, hmemS ▸ hs.hmem, href0, rfl,
+      ⟨P.fns[fnIdx], Array.getElem_mem_toList hfn, hfr0, hgeI, hltI,
+        by dsimp only [a0]; rw [hfnRc]⟩, hstkRel⟩
+  have hflr0 : FrameLiveRel P.fns[fnIdx].numSlots (fnLiveRow P fnIdx headerOff) a0.frame hi :=
+    FrameLiveRel.of_frameRel_agree hfr0 hag
+  obtain ⟨mFinal, hrunA0, hrefFinal, htotFinal, hszFinal⟩ :=
+    avm_run_of_safeHaltsIn h64 hwf hn hsr0 htot0
+  obtain ⟨k, a', hkPos, hrunK, hpcA', hstkA', hrcA', hrefA', hflrA'⟩ :=
+    hstep a0 hpcNat hflr0 (by rw [hmemS]; exact href0) (by rw [hmemS]; exact htot0)
+  have hkLe : k ≤ n := by
+    rcases Nat.lt_or_ge n k with hgt | hle
+    · exfalso
+      have hdoneK := avm_run_done_mono (by omega : n + 1 ≤ k) hrunA0
+      have h0 := hrunK 0
+      rw [Nat.add_zero] at h0
+      rw [h0] at hdoneK
+      cases hdoneK
+    · exact hle
+  let mRem := n - k
+  have hmRemLt : mRem < n := by omega
+  have hrunA' : AVM.run P (mRem + 1) a' =
+      .done (VM.runSafeSlow P s.pc s.hi s.mem s.stk s.retCount ⟨n, hn⟩).1 mFinal := by
+    have hkm : k + (mRem + 1) = n + 1 := by omega
+    rw [← hrunK (mRem + 1), hkm]
+    exact hrunA0
+  let pcExit : USize := (UInt32.ofNat (P.fns[fnIdx].entry.toNat + exitOff)).toUSize
+  have hpcExitToNat : pcExit.toNat = P.fns[fnIdx].entry.toNat + exitOff := by
+    have hcodeLt := hg.code_lt
+    dsimp only [pcExit]
+    rw [UInt32.toNat_toUSize, UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+  obtain ⟨hiS', hfrS'⟩ := hiOfFrame_exists P.fns[fnIdx].numSlots a'.frame hflrA'.1
+  let s' : VM.State := ⟨pcExit, hiS', mem', s.stk, s.retCount⟩
+  have hmemSzS : mem'.size = s.mem.size := hmemSz'.trans (congrArg ByteArray.size hmemS)
+  have hsrS' : StateRel P a' s' :=
+    ⟨hg.2.1, hpcA'.trans hpcExitToNat.symm, by rw [hmemSzS]; exact hmemS ▸ hs.hmem,
+      hrefA', hrcA',
+      ⟨P.fns[fnIdx], Array.getElem_mem_toList hfn, hfrS', by omega,
+        by rw [hpcA']; exact Nat.add_lt_add_left hexitLtFn _,
+        by rw [hrcA']; dsimp only [a0]; rw [hfnRc]⟩,
+      by rw [hstkA', hrcA']; exact hstkRel⟩
+  obtain ⟨m, hm', hmLe, hres1, hresRef, hresSz⟩ := vm_refines_halts_exact hwf hsrS' hrunA'
+  have hres2 : (VM.runSafeSlow P s'.pc s'.hi s'.mem s'.stk s'.retCount ⟨m, hm'⟩).2 =
+      (VM.runSafeSlow P s.pc s.hi s.mem s.stk s.retCount ⟨n, hn⟩).2 :=
+    mem_eq_of_refines_total (hmemS ▸ hs.hmem) htotFinal hresRef hrefFinal
+      (hresSz.trans hmemSzS) hszFinal
+  have hslowEq : VM.runSafeSlow P s'.pc s'.hi s'.mem s'.stk s'.retCount ⟨m, hm'⟩ =
+      VM.runSafeSlow P s.pc s.hi s.mem s.stk s.retCount ⟨n, hn⟩ :=
+    Prod.ext hres1 hres2
+  have hliveS' : LiveStateRel P s' ⟨pcExit, hi', mem', bank⟩ :=
+    ⟨rfl, rfl, hrcS, hbankOk, hstkLive, fnIdx, hfn,
+      by dsimp only [s']; omega,
+      by dsimp only [s']; rw [hpcExitToNat]; exact Nat.add_lt_add_left hexitLtFn _,
+      hfnRc,
+      by
+        dsimp only [s']
+        have hoffEx : pcExit.toNat - P.fns[fnIdx].entry.toNat = exitOff := by omega
+        rw [hoffEx]
+        exact frameLiveAgree_of_frameRel_liveRel hfrS' hflrA'⟩
+  have hpackS' : PackStateRel P s' ⟨pcExit, hi', mem', bank⟩ := by
+    unfold PackStateRel; simp only [hdir, ↓reduceIte]; exact ⟨hg, hliveS'⟩
+  exact ⟨pcExit, m, s', hm', pack_pc_shl3_u pcExit, by omega, hpackS', hmemSz', hslowEq⟩
+
 /-- Soundness of `stepPackLimb` (`opcode 128`) under `PackStepSpec` (`<= std3`). -/
 public theorem stepPackLimb_sound (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (env : PackEnv)
-    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs⟩)
+    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩)
     (w : ByteArray) (hw : w = pp.words)
     (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
     (hp : PackHaltsByte P pcByte hi mem bank)

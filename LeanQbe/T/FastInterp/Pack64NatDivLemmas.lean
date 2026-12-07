@@ -1028,7 +1028,7 @@ private theorem copySlice_zero {src dst : ByteArray} {db : Slot} {rc : UInt16} (
 agnostic, supporting both `dirtyOk = true` and `dirtyOk = false`). -/
 public theorem stepPackNatDiv_sound (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (env : PackEnv)
-    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs⟩)
+    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩)
     (w : ByteArray) (hw : w = pp.words)
     (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
     (hp : PackHaltsByte P pcByte hi mem bank)
