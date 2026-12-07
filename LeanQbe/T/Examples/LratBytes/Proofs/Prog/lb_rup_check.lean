@@ -10,22 +10,13 @@ public import LeanQbe.T.Examples.LratBytes.Spec.Prog.lb_rat_exhaustive
 public import LeanQbe.T.Examples.LratBytes.Spec.Prog.lb_rat_check
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WorkState
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.Leb128
-import LeanQbe.T.Examples.LratBytes.Proofs.Lib.C0Rules
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.RupSound
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.RatSound
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.PropState
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WsAccessors
-import Kraken.SeparationTactics
 import Kraken.Separation
-import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.ProofKit
-meta import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.HeadCore
 
 /-!
 # WP Soundness Proof for `lb_rup_check` (`LratBytes.Proofs.Prog.lb_rup_check`)
@@ -41,18 +32,9 @@ open Std.Tactic.BVDecide.LRAT.Internal
 open Kraken.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
-open LeanQbe.T.ProofKit
-open LeanQbe.T.FC
+open LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.LratBytes
-
-@[local framecalc norm] private theorem fc_word8Array_eq_array64
-    (a : BitVec 64) (xs : List (BitVec 64)) :
-    word8Array a xs = array64 a xs :=
-  (array64_eq_word8Array a xs).symm
-
-@[local grind hom] private theorem hdrWords_length (c : WorkCfg) (pcur cur : BitVec 64) :
-    (c.hdrWords pcur cur).length = 10 := rfl
 
 private structure RupState where
   idx : Nat
@@ -165,7 +147,7 @@ public theorem lb_rup_check_wp (Γ : Env)
   rintro _ m Q X ⟨c, id, c_ptr, prf_ptr, prfBytes, idx0, poolUsed, poolRem, clits, ptrs,
     table, PoolUsed, R, rfl, hid_cap, hprf_fit, hidx0, hvalid_c, ⟨R_c, hpu_c⟩, hm, hQ⟩
   unfold lbRupCheck Func.wp
-  obtain ⟨hsum, htbl, hpu, hm_u⟩ := workState_sep.mp (sep_ac hm :
+  obtain ⟨hsum, htbl, hpu, hm_u⟩ := workState_sep.mp (by framecalc using hm :
     (WorkState c poolUsed poolRem (prf_ptr + BitVec.ofNat 64 idx0) ptrs table PoolUsed ⋆
       (Eq (prfBytes.At prf_ptr) ⋆ R)) m)
   clear hm
@@ -176,14 +158,15 @@ public theorem lb_rup_check_wp (Γ : Env)
     have htb : c.tRaw ≤ c.tBytes := by unfold WorkCfg.tBytes; omega
     unfold WorkCfg.activeBytes WorkCfg.tRaw at *; omega
   have htraw : c.tRaw = 4 * (c.mv + 1) := rfl
+  rw [word8Array_hdrWords_eq_At] at hm_u
   sym =>
     fsteps_nogrp
     ftactic =>
-      simp only [WorkCfg.hdrWords, List.getElem_cons_succ, List.getElem_cons_zero,
-        Nat.reduceDiv]
+      rw [← word8Array_hdrWords_eq_At] at hm_u
+      dsimp only [WorkCfg.toWsState]
       refine wp_join0 (fun m' => clauseCheckPure c.mv id clits table (prfBytes.drop idx0) = none ∧
           (Eq (prfBytes.At prf_ptr) ⋆ region c.hdr c.activeBytes ⋆ R) m')
-        (fun _ m' ⟨hnone, hreg⟩ => by c0_hstraight; grind) ?_
+        (fun _ m' ⟨hnone, hreg⟩ => by wp_unfold; dsimp only [vals, Arg.val]; grind) ?_
       intro Jfail hJfail
       let RupTail : Mem 64 → Prop :=
         wsRupRest c pcur cur0 ptrs poolRem ⋆ (Eq (prfBytes.At prf_ptr) ⋆ R)
@@ -216,13 +199,13 @@ public theorem lb_rup_check_wp (Γ : Env)
                 ⟨fuel - 1, by dsimp at hfuel_gt; omega⟩
               dsimp only [Blocks.get_here] at *
               refine rupHintStep hid_cap hprf_fit htbl hidx hm'
-                (fun hnone => goFail
-                  (by rw [consumeHintsAux.eq_2, hnone] at hpure; exact hpure) hm')
+                (fun hnone =>
+                  goFail (by rw [consumeHintsAux.eq_2, hnone] at hpure; exact hpure) hm')
                 (fun bs' hleb hbs' hidx'_le => by
                   rw [consumeHintsAux.eq_2, hleb] at hpure
                   have hmv_lt := c.hmv; unfold dimacsBound at hmv_lt
                   refine backtrack_spec (by omega) hm' (fun m_bt hm_bt => ?_)
-                  have hstore := c0_store_ws_72
+                  have hstore := store_ws_cur
                     (cur' := prf_ptr + BitVec.ofNat 64 (prfBytes.length - bs'.length))
                     (backtrack_wsRupRest_to_ws hsum htbl hpu hm_bt)
                   wp_unfold; refine ⟨hstore.1, ?_⟩
@@ -289,14 +272,7 @@ public theorem lb_rup_check_wp (Γ : Env)
                   have hstart_iff : (prf_ptr + BitVec.ofNat 64 idx = cur0) ↔ idx = idx0 := by
                     dsimp only [cur0]
                     constructor
-                    · intro heq
-                      have hto := congrArg BitVec.toNat heq
-                      simp only [BitVec.toNat_add, BitVec.toNat_ofNat,
-                        Nat.mod_eq_of_lt (by omega : idx < 2 ^ 64),
-                        Nat.mod_eq_of_lt (by omega : idx0 < 2 ^ 64),
-                        Nat.mod_eq_of_lt (by omega : prf_ptr.toNat + idx < 2 ^ 64),
-                        Nat.mod_eq_of_lt (by omega : prf_ptr.toNat + idx0 < 2 ^ 64)] at hto
-                      omega
+                    · intro heq; have := hprf_fit; c0_grind
                     · rintro rfl; rfl
                   wp_unfold
                   refine ⟨fun hsat => ?_, fun hnsat => ?_⟩
@@ -340,7 +316,7 @@ public theorem lb_rup_check_wp (Γ : Env)
                         simp only [hexh, ↓reduceIte] at hpure
                         have hmv_lt := c.hmv; unfold dimacsBound at hmv_lt
                         refine backtrack_spec (by omega) (hback _ hm_ex) (fun m_bt hm_bt => ?_)
-                        have hstore := c0_store_ws_72
+                        have hstore := store_ws_cur
                           (cur' := prf_ptr + BitVec.ofNat 64 (prfBytes.length - bs'.length))
                           (backtrack_wsRupRest_to_ws hsum htbl hpu hm_bt)
                         wp_unfold; refine ⟨hstore.1, ?_⟩
@@ -409,8 +385,8 @@ public theorem lb_rup_check_wp (Γ : Env)
                   rcases hbad with hge | hnone
                   · simp only [hge, ↓reduceIte] at hpure; exact hpure
                   · simp only [hnone, ite_self] at hpure; exact hpure) hm')
-                (fun u_pred bs' alits R_a hleb hlt hbs' hidx'_le
-                    heven haid hsome hvalid_a _ hpu_a => by
+                (fun u_pred bs' alits R_a hleb hlt hbs' hidx'_le heven haid hsome
+                    hvalid_a _ hpu_a => by
                   unfold clausePhase2Aux at hpure; rw [hleb] at hpure; dsimp only at hpure
                   have heven_b : ((u_pred + 1) % 2 != 0) = false := by simp [heven]
                   simp only [heven_b, Bool.false_eq_true, ↓reduceIte, haid, hsome] at hpure
@@ -418,7 +394,7 @@ public theorem lb_rup_check_wp (Γ : Env)
                   have hstep : idx < idx' := (readLeb128Pure_drop hidx hleb).2.2.2.1
                   refine wp_join_state (fun st : IdoneSt => (st.unit, st.te, ()))
                     (fun st m'' =>
-                        rupInnerPure c.mv alits 0 (assignBytes c.mv assign) trail.length =
+                      rupInnerPure c.mv alits 0 (assignBytes c.mv assign) trail.length =
                         some (st.unit, assignBytes c.mv st.assign, st.trail.length) ∧
                       (PState c.mv c.vb c.tb st.te st.assign st.trail st.tf (c.mv + 1) ⋆
                         (PoolUsed ⋆ RupTail)) m'')

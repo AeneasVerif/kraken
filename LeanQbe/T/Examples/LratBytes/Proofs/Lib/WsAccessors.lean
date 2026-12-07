@@ -5,16 +5,25 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.LratBytes.Spec.Prog.Base
-import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WorkState
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
+public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WorkState
+public import LeanQbe.T.Logic.Bytes
+public import LeanQbe.T.Logic.Cells
+public import LeanQbe.T.Logic.Arith
+public import LeanQbe.T.Logic.C0Grind
+public import LeanQbe.T.Logic.FrameCalc
+public import LeanQbe.T.Logic.FrameCalc.Std.C0
+public import LeanQbe.T.Logic.FrameCalc.C0Stepper
+public import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
+import LeanQbe.T.Frontend.C0.RecordBytesElab
+meta import Lean.Elab.Command
+meta import LeanQbe.T.Frontend.C0.RecordBytesElab
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.ProofKit
-meta import LeanQbe.T.Logic.ProofKit
-import Kraken.Separation
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
-# Shared `WorkState` Header & Clause-Table Accessors (`LratBytes.Proofs.Lib.WsAccessors`)
+# Shared `WsState` `c0_record_bytes!` Layout, `FrameCalc` Prelude & Accessors
+(`LratBytes.Proofs.Lib.WsAccessors`)
 -/
 
 set_option autoImplicit false
@@ -23,11 +32,138 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.LratBytes
 
 open Std Std.ExtHashMap
+open Std.Tactic.BVDecide.LRAT.Internal
 open Kraken.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
-open LeanQbe.T.ProofKit
 open scoped LeanQbe.T.FC
+
+/-! ## 1. `c0_record_bytes!` for 80-Byte Workspace Header (`WsState`) -/
+
+open Lean Elab Command LeanQbe.T.Frontend.C0 in
+run_cmd
+  withScope (fun sc => { sc with isPublic := true }) do
+    elabC0RecordBytes (some ["WsState"]) "
+typedef struct {
+  u64 mv;
+  u64 nc;
+  u64 cap;
+  u64 vb;
+  u64 tb;
+  u64 tlim;
+  u64 cb;
+  u64 plim;
+  u64 pcur;
+  u64 cur;
+} WsState;
+"
+
+@[expose] public def WsState.toWords (s : WsState) : List (BitVec 64) :=
+  [s.mv, s.nc, s.cap, s.vb, s.tb, s.tlim, s.cb, s.plim, s.pcur, s.cur]
+
+@[expose] public def WorkCfg.toWsState (c : WorkCfg) (pcur cur : BitVec 64) : WsState :=
+  ⟨BitVec.ofNat 64 c.mv, BitVec.ofNat 64 c.nc, BitVec.ofNat 64 c.cap,
+   c.vb, c.tb, c.tlim, c.cb, c.plim, pcur, cur⟩
+
+@[simp] public theorem toWsState_toWords (c : WorkCfg) (pcur cur : BitVec 64) :
+    (c.toWsState pcur cur).toWords = c.hdrWords pcur cur := rfl
+
+public theorem word8Array_wsState_eq_At (a : BitVec 64) (s : WsState) :
+    word8Array a s.toWords = Eq (s.At a) := by
+  rw [← array64_eq_word8Array]
+  unfold WsState.toWords WsState.At WsState.toBytes
+  simp only [array64_cons, array64_nil, sep_emp, cell64]
+  repeat rw [Mem.At_append_sep _ _ _
+    (by simp only [List.length_append, Int.toBytes_length]; decide)]
+  simp only [List.length_append, Int.toBytes_length, sep_assoc, BitVec.add_assoc]
+  rfl
+
+public theorem word8Array_hdrWords_eq_At (c : WorkCfg) (pcur cur : BitVec 64) :
+    word8Array c.hdr (c.hdrWords pcur cur) = Eq ((c.toWsState pcur cur).At c.hdr) :=
+  word8Array_wsState_eq_At c.hdr (c.toWsState pcur cur)
+
+@[scoped framecalc] public theorem fc_word8Array_eq_array64
+    (a : BitVec 64) (xs : List (BitVec 64)) :
+    word8Array a xs = array64 a xs :=
+  (array64_eq_word8Array a xs).symm
+
+/-! ## 2. Non-Legacy Loop & Branch Combinators (`FrameCalc.Std.Loop` Bridges) -/
+
+public theorem wp_jnz_decide {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {c : Arg Val .bool} {e₁ e₂ : Expr Val Cont rs} (P : Prop) [Decidable P]
+    (hc : c.val = decide P)
+    (ht : P → wp Γ Q X e₁ m) (hf : ¬P → wp Γ Q X e₂ m) :
+    wp Γ Q X (.jnz c e₁ e₂) m :=
+  ⟨fun h => ht (of_decide_eq_true (hc ▸ h)), fun h => hf (of_decide_eq_false (hc ▸ h))⟩
+
+public theorem wp_while_state {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {bodies : Tup Cont [ts] → Blocks Val Cont rs [ts]}
+    {entry : Tup Cont [ts] → Expr Val Cont rs}
+    {α : Type _} (proj : α → Tup Val ts) (μ : α → Nat) (Inv : α → Mem 64 → Prop)
+    (hentry : ∀ (J : Cont ts), (∀ st m', Inv st m' → J (proj st) m') →
+      wp Γ Q X (entry (J, ())) m)
+    (hbody : ∀ (J : Cont ts) (st : α) (m' : Mem 64), Inv st m' →
+      (∀ st' m'', μ st' < μ st → Inv st' m'' → J (proj st') m'') →
+      wp Γ Q X (Blocks.get (bodies (J, ())) .here (proj st)) m') :
+    wp Γ Q X (.group (sig := [ts]) bodies entry) m :=
+  wp_while_record_mem proj μ Inv hentry hbody
+
+public theorem wp_while_state0 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {bodies : Tup Cont [[]] → Blocks Val Cont rs [[]]}
+    {entry : Tup Cont [[]] → Expr Val Cont rs}
+    {α : Type _} (μ : α → Nat) (Inv : α → Mem 64 → Prop)
+    (hentry : ∀ (J : Cont []), (∀ st m', Inv st m' → J () m') →
+      wp Γ Q X (entry (J, ())) m)
+    (hbody : ∀ (J : Cont []) (st : α) (m' : Mem 64), Inv st m' →
+      (∀ st' m'', μ st' < μ st → Inv st' m'' → J () m'') →
+      wp Γ Q X (Blocks.get (bodies (J, ())) .here ()) m') :
+    wp Γ Q X (.group (sig := [[]]) bodies entry) m :=
+  wp_while_record_mem (fun _ : α => ()) μ Inv hentry hbody
+
+public theorem wp_while_state1 {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64}
+    {bodies : Tup Cont [[t]] → Blocks Val Cont rs [[t]]}
+    {entry : Tup Cont [[t]] → Expr Val Cont rs}
+    {α : Type _} (proj : α → Val t) (μ : α → Nat) (Inv : α → Mem 64 → Prop)
+    (hentry : ∀ (J : Cont [t]), (∀ st m', Inv st m' → J (proj st, ()) m') →
+      wp Γ Q X (entry (J, ())) m)
+    (hbody : ∀ (J : Cont [t]) (st : α) (m' : Mem 64), Inv st m' →
+      (∀ st' m'', μ st' < μ st → Inv st' m'' → J (proj st', ()) m'') →
+      wp Γ Q X (Blocks.get (bodies (J, ())) .here (proj st, ())) m') :
+    wp Γ Q X (.group (sig := [[t]]) bodies entry) m :=
+  wp_while_record_mem (fun st => (proj st, ())) μ Inv hentry hbody
+
+public theorem wp_while_state_pure {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64}
+    {bodies : Tup Cont [ts] → Blocks Val Cont rs [ts]}
+    {entry : Tup Cont [ts] → Expr Val Cont rs}
+    {α : Type _} (proj : α → Tup Val ts) (μ : α → Nat) (Inv : α → Prop)
+    (hentry : ∀ (J : Cont ts), (∀ st, Inv st → J (proj st) m) →
+      wp Γ Q X (entry (J, ())) m)
+    (hbody : ∀ (J : Cont ts) (st : α), Inv st →
+      (∀ st', μ st' < μ st → Inv st' → J (proj st') m) →
+      wp Γ Q X (Blocks.get (bodies (J, ())) .here (proj st)) m) :
+    wp Γ Q X (.group (sig := [ts]) bodies entry) m :=
+  wp_while_record_pure proj μ Inv hentry hbody
+
+/-! ## 3. `WorkState` Separation, Header-Record Unpacking & Clause-Table Helpers -/
+
+public theorem workState_at_sep {c : WorkCfg} {poolUsedInts poolRemInts : Nat} {cur : BitVec 64}
+    {ptrs : List (BitVec 64)} {table : List (Option (List (BitVec 64)))}
+    {PoolUsed F : Mem 64 → Prop} {m : Mem 64} :
+    (WorkState c poolUsedInts poolRemInts cur ptrs table PoolUsed ⋆ F) m ↔
+      poolUsedInts + poolRemInts = c.poolInts ∧
+      TableRel c.mv c.cap ptrs table PoolUsed ∧
+      (∀ f, PoolUsed f → region c.pbase (4 * poolUsedInts) f) ∧
+      ((Eq ((c.toWsState (c.pbase + BitVec.ofNat 64 (4 * poolUsedInts)) cur).At c.hdr) ⋆
+        byte1Array c.vb (assignBytes c.mv Assignment.empty) ⋆
+        region (c.vb + BitVec.ofNat 64 (c.mv + 1)) (c.vBytes - (c.mv + 1)) ⋆
+        region c.tb c.tRaw ⋆
+        region c.tlim (c.tBytes - c.tRaw) ⋆
+        array64 c.cb ptrs ⋆
+        PoolUsed ⋆
+        region (c.pbase + BitVec.ofNat 64 (4 * poolUsedInts)) (4 * poolRemInts)) ⋆ F) m := by
+  rw [workState_sep, word8Array_hdrWords_eq_At, fc_word8Array_eq_array64]
 
 public theorem workState_collapse {B R : Mem 64 → Prop} {c : WorkCfg} {poolUsed poolRem : Nat}
     {cur : BitVec 64} {ptrs : List (BitVec 64)} {table : List (Option (List (BitVec 64)))}
@@ -55,42 +191,7 @@ public theorem workState_tableRel {B R : Mem 64 → Prop} {c : WorkCfg} {poolUse
     TableRel c.mv c.cap ptrs table PoolUsed :=
   (workState_sep.mp (sep_l_pull2 hm)).2.1
 
-public theorem workState_load_hdr {F : Mem 64 → Prop} {c : WorkCfg} {poolUsed poolRem : Nat}
-    {cur : BitVec 64} {ptrs : List (BitVec 64)} {table : List (Option (List (BitVec 64)))}
-    {PoolUsed : Mem 64 → Prop} {m : Mem 64} (i : Nat) (hi : i < 10)
-    (hm : (WorkState c poolUsed poolRem cur ptrs table PoolUsed ⋆ F) m) :
-    loadVal m i64 (c.hdr + BitVec.ofNat 64 (8 * i)) =
-      some ((c.hdrWords (c.pbase + BitVec.ofNat 64 (4 * poolUsed)) cur)[i]'
-        (by simpa [WorkCfg.hdrWords] using hi)) :=
-  loadl_hdr i hi (by simpa only [sep_assoc] using (workState_sep.mp hm).2.2.2) rfl
-
-@[scoped c0_load] public theorem c0_load_ws_8
-    {F c poolUsed poolRem cur ptrs table PoolUsed m}
-    (hm : (WorkState c poolUsed poolRem cur ptrs table PoolUsed ⋆ F) m) :
-    loadVal m i64 (c.hdr + 8) = some (BitVec.ofNat 64 c.nc) := workState_load_hdr 1 (by decide) hm
-
-@[scoped c0_load] public theorem c0_load_ws_16
-    {F c poolUsed poolRem cur ptrs table PoolUsed m}
-    (hm : (WorkState c poolUsed poolRem cur ptrs table PoolUsed ⋆ F) m) :
-    loadVal m i64 (c.hdr + 16) = some (BitVec.ofNat 64 c.cap) := workState_load_hdr 2 (by decide) hm
-
-@[scoped c0_load] public theorem c0_load_ws_48
-    {F c poolUsed poolRem cur ptrs table PoolUsed m}
-    (hm : (WorkState c poolUsed poolRem cur ptrs table PoolUsed ⋆ F) m) :
-    loadVal m i64 (c.hdr + 48) = some c.cb := workState_load_hdr 6 (by decide) hm
-
-@[scoped c0_load] public theorem c0_load_ws_64
-    {F c poolUsed poolRem cur ptrs table PoolUsed m}
-    (hm : (WorkState c poolUsed poolRem cur ptrs table PoolUsed ⋆ F) m) :
-    loadVal m i64 (c.hdr + 64) = some (c.pbase + BitVec.ofNat 64 (4 * poolUsed)) :=
-  workState_load_hdr 8 (by decide) hm
-
-@[scoped c0_load] public theorem c0_load_ws_72
-    {F c poolUsed poolRem cur ptrs table PoolUsed m}
-    (hm : (WorkState c poolUsed poolRem cur ptrs table PoolUsed ⋆ F) m) :
-    loadVal m i64 (c.hdr + 72) = some cur := workState_load_hdr 9 (by decide) hm
-
-@[scoped c0_store] public theorem c0_store_ws_72
+public theorem store_ws_cur
     {F c poolUsed poolRem cur cur' ptrs table PoolUsed m}
     (hm : (WorkState c poolUsed poolRem cur ptrs table PoolUsed ⋆ F) m) :
     storeOk m i64 (c.hdr + 72) ∧

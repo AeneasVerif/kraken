@@ -939,7 +939,6 @@ public import LeanQbe.T.Examples.LitmusProgsLemmas
 public import LeanQbe.T.Examples.LitmusProgsProg
 public import LeanQbe.T.Examples.LratBytes
 public import LeanQbe.T.Examples.LratBytes.Proofs.LegacyEnv
-public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.C0Rules
 public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.CheckSound
 public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.DimacsRoundTrip
 public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.DimacsScan
