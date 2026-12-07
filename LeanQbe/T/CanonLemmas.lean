@@ -327,6 +327,36 @@ theorem OpRel.canonLet_wp {G : Ctx (CanonVal Val) Val} (hG : CanonGood G) (b : N
       exact ⟨hw, hG.freshCanonVals _ b⟩
     · rw [ha.cnout_val hG, hb.cnout_val hG]
       exact OpCode.wp_mono _ _ (fun ys hys => ⟨hys, hG.freshCanonVals ys b⟩) hw
+  | addc n =>
+    rcases args₁ with ⟨a₁, b₁, c₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, c₂, ⟨⟩⟩
+    rcases hargs with _ | ⟨ha, _ | ⟨hb, _ | ⟨hc, _⟩⟩⟩
+    dsimp only [OpCode.canonLet, Op.wp, op3, vals]
+    split
+    · simp only [OpCode.wp_addc, ha.cnout_val hG, hb.cnout_val hG, hc.cnout_val hG,
+        BitVec.add_comm b₂.val a₂.val, Nat.add_comm b₂.val.toNat a₂.val.toNat] at hw ⊢
+      exact ⟨hw, hG.freshCanonVals _ b⟩
+    · rw [ha.cnout_val hG, hb.cnout_val hG, hc.cnout_val hG]
+      exact OpCode.wp_mono _ _ (fun ys hys => ⟨hys, hG.freshCanonVals ys b⟩) hw
+  | umulw n =>
+    rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
+    rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
+    dsimp only [OpCode.canonLet, Op.wp, op2, vals]
+    split
+    · simp only [OpCode.wp_umulw, ha.cnout_val hG, hb.cnout_val hG,
+        BitVec.mul_comm b₂.val a₂.val, Nat.mul_comm b₂.val.toNat a₂.val.toNat] at hw ⊢
+      exact ⟨hw, hG.freshCanonVals _ b⟩
+    · rw [ha.cnout_val hG, hb.cnout_val hG]
+      exact OpCode.wp_mono _ _ (fun ys hys => ⟨hys, hG.freshCanonVals ys b⟩) hw
+  | smulw n =>
+    rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
+    rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
+    dsimp only [OpCode.canonLet, Op.wp, op2, vals]
+    split
+    · simp only [OpCode.wp_smulw, ha.cnout_val hG, hb.cnout_val hG,
+        BitVec.mul_comm b₂.val a₂.val, Int.mul_comm b₂.val.toInt a₂.val.toInt] at hw ⊢
+      exact ⟨hw, hG.freshCanonVals _ b⟩
+    · rw [ha.cnout_val hG, hb.cnout_val hG]
+      exact OpCode.wp_mono _ _ (fun ys hys => ⟨hys, hG.freshCanonVals ys b⟩) hw
   | _ =>
     all_goals
       (dsimp only [OpCode.canonLet, Op.wp]
@@ -677,6 +707,24 @@ theorem OpRel.canonLet_rel {G' : Ctx V₁ V₂} {G : Ctx (CanonVal V₁) (CanonV
     · exact ⟨.mk (.cmp o.swap t) (.cons (hb.cnout hG) (.cons (ha.cnout hG) .nil)),
         fun xs₁ xs₂ => TRel.freshCanonVals_rel xs₁ xs₂ b⟩
     · exact ⟨.mk (.cmp o t) (.cons (ha.cnout hG) (.cons (hb.cnout hG) .nil)),
+        fun xs₁ xs₂ => TRel.freshCanonVals_rel xs₁ xs₂ b⟩
+  | addc n =>
+    rcases args₁ with ⟨a₁, b₁, c₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, c₂, ⟨⟩⟩
+    rcases hargs with _ | ⟨ha, _ | ⟨hb, _ | ⟨hc, _⟩⟩⟩
+    dsimp only [OpCode.canonLet]; rw [shouldSwap_eq hG ha hb]
+    split
+    · exact ⟨.mk (.addc n) (.cons (hb.cnout hG) (.cons (ha.cnout hG) (.cons (hc.cnout hG) .nil))),
+        fun xs₁ xs₂ => TRel.freshCanonVals_rel xs₁ xs₂ b⟩
+    · exact ⟨.mk (.addc n) (.cons (ha.cnout hG) (.cons (hb.cnout hG) (.cons (hc.cnout hG) .nil))),
+        fun xs₁ xs₂ => TRel.freshCanonVals_rel xs₁ xs₂ b⟩
+  | umulw n | smulw n =>
+    rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
+    rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
+    dsimp only [OpCode.canonLet]; rw [shouldSwap_eq hG ha hb]
+    split
+    · exact ⟨.mk _ (.cons (hb.cnout hG) (.cons (ha.cnout hG) .nil)),
+        fun xs₁ xs₂ => TRel.freshCanonVals_rel xs₁ xs₂ b⟩
+    · exact ⟨.mk _ (.cons (ha.cnout hG) (.cons (hb.cnout hG) .nil)),
         fun xs₁ xs₂ => TRel.freshCanonVals_rel xs₁ xs₂ b⟩
   | _ =>
     all_goals

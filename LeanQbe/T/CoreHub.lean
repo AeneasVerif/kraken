@@ -69,6 +69,8 @@ public import LeanQbe.T.FlatInterp
 public import LeanQbe.T.FlatLemmas
 public import LeanQbe.T.Fold
 public import LeanQbe.T.FoldLemmas
+public import LeanQbe.T.FoldLemmas0
+public import LeanQbe.T.FoldLemmas1
 public import LeanQbe.T.FoldSimpKit
 public import LeanQbe.T.GroupLfpLemmas
 public import LeanQbe.T.Gvn
