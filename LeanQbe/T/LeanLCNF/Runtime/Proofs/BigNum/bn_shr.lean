@@ -11,7 +11,6 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_trim
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -30,7 +29,6 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open Std Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Ref
@@ -205,7 +203,9 @@ public theorem bn_shr_wp (Γ : Env)
               sym =>
                 fsteps
                 · tactic =>
-                    have hi1Lt : iNat + 1 < nres := by c0_bv_omega
+                    have hi1Lt : iNat + 1 < nres := by
+                      rw [show (1 : BitVec 64).toNat = 1 from rfl] at hc
+                      bv_omega
                     have hwsi : (ws + BitVec.ofNat 64 iNat).toNat = ws.toNat + iNat := by
                       bv_omega
                     have hwsi1 : (ws + BitVec.ofNat 64 iNat + 1#64).toNat =

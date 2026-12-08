@@ -1,0 +1,23 @@
+# One per line: <module to import> <fully qualified constant>.
+# CPC PR 1.1: 42-fn C0 CPC Pass-1 DAG validator WP, ModuleOk, NativeProcs, Spec6At, & evalSound (<= std3).
+# Note: `cpcValidate_fastinterp_sound` uses `runFastInterpPackedRc` (4 @[extern c inline] ByteArrayLE
+# helpers) and is kernel-guarded directly in `Cpc.Proofs.Validate.Cert` (`Lean.collectAxioms <= std3`).
+LeanQbe.T.Examples.Cpc.Proofs.Validate.Top LeanQbe.T.Examples.Cpc.Proofs.Validate.cpc_validate_prob_wp
+LeanQbe.T.Examples.Cpc.Proofs.Validate.Top LeanQbe.T.Examples.Cpc.Proofs.Validate.cpc_validate_cert_core_wp
+LeanQbe.T.Examples.Cpc.Proofs.Validate.Top LeanQbe.T.Examples.Cpc.Proofs.Validate.cpc_validate_cert_wp
+LeanQbe.T.Examples.Cpc.Proofs.Validate.Top LeanQbe.T.Examples.Cpc.Proofs.Validate.cpc_validate_dag_wp
+LeanQbe.T.Examples.Cpc.Proofs.Validate.Cert LeanQbe.T.Examples.Cpc.Proofs.Validate.cpcValidate_tableImpl
+LeanQbe.T.Examples.Cpc.Proofs.Validate.Cert LeanQbe.T.Examples.Cpc.Proofs.Validate.cpcValidateModule_ok
+LeanQbe.T.Examples.Cpc.Proofs.Validate.Cert LeanQbe.T.Examples.Cpc.Proofs.Validate.cpcValidateUnit
+LeanQbe.T.Examples.Cpc.Proofs.Validate.Cert LeanQbe.T.Examples.Cpc.Proofs.Validate.cpcValidateInterpReal
+LeanQbe.T.Examples.Cpc.Proofs.Validate.Cert LeanQbe.T.Examples.Cpc.Proofs.Validate.cpc_validate_prob_mem
+LeanQbe.T.Examples.Cpc.Proofs.Validate.Cert LeanQbe.T.Examples.Cpc.Proofs.Validate.cpc_validate_cert_mem
+LeanQbe.T.Examples.Cpc.Proofs.Validate.Cert LeanQbe.T.Examples.Cpc.Proofs.Validate.cpc_validate_dag_mem
+LeanQbe.T.Examples.Cpc.Proofs.Validate.Cert LeanQbe.T.Examples.Cpc.Proofs.Validate.cpcValidateProb_callSpec
+LeanQbe.T.Examples.Cpc.Proofs.Validate.Cert LeanQbe.T.Examples.Cpc.Proofs.Validate.cpcValidateCert_callSpec
+LeanQbe.T.Examples.Cpc.Proofs.Validate.Cert LeanQbe.T.Examples.Cpc.Proofs.Validate.cpcValidateDag_callSpec
+LeanQbe.T.Examples.Cpc.Proofs.Validate.Cert LeanQbe.T.Examples.Cpc.Proofs.Validate.cpcValidateDagDom_of_len_le
+LeanQbe.T.Examples.Cpc.Proofs.Validate.Cert LeanQbe.T.Examples.Cpc.Proofs.Validate.cpcValidateDagDom_empty
+LeanQbe.T.Examples.Cpc.Proofs.Validate.Cert LeanQbe.T.Examples.Cpc.Proofs.Validate.cpcValidateDagProc_consistent
+LeanQbe.T.Examples.Cpc.Proofs.Validate.Cert LeanQbe.T.Examples.Cpc.Proofs.Validate.cpcValidate_spec6At
+LeanQbe.T.Examples.Cpc.Proofs.Validate.Cert LeanQbe.T.Examples.Cpc.Proofs.Validate.cpcValidateDag_post_evalSound
