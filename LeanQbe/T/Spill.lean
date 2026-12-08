@@ -349,9 +349,11 @@ def gatherAtFastGo {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Arra
     let contM := max 1 (mult - guardM)
     let asymM := max 1 (mult / 4)
     let mainM := max 1 (mult - asymM)
-    let isWideCold := Nat.ble 12 c.nGpr && inLoop && Nat.ble (10 * baseMult) loopMult
-    let coldCallM := if isWideCold then max 1 (mult / 64) else exitM
-    let coldAsymM := if isWideCold then max 1 (mult / 64) else asymM
+    let isWide := Nat.ble 12 c.nGpr
+    let isWideCold := isWide && inLoop && Nat.ble (10 * baseMult) loopMult
+    let isNarrowCold := !isWide && inLoop && Nat.ble (100 * baseMult) loopMult
+    let coldCallM := if isWideCold || isNarrowCold then max 1 (mult / 64) else exitM
+    let coldAsymM := if isWideCold || isNarrowCold then max 1 (mult / 64) else asymM
     let tt := isTrivialTerm t; let te := isTrivialTerm e
     let info := jnzMap.getD ip ⟨false, false, false, false, [], [], false, false⟩
     let (mT, mE) :=
@@ -379,14 +381,18 @@ def gatherAtFastGo {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Arra
               if Nat.ble 2 mult then (halfM + 1, max 1 (mult - (halfM + 1))) else (1, 1)
             if fastContT && !fastContE then fastContM
             else if fastContE && !fastContT then (fastContM.2, fastContM.1)
-            else if isWideCold && !lt && info.coldCallT && !info.coldCallE && !isExitTerm e then
+            else if (isWideCold || isNarrowCold) && !lt && info.coldCallT && !info.coldCallE &&
+                !isExitTerm e then
               (if te then (coldCallM, keepM) else (coldAsymM, mainM))
-            else if isWideCold && !le && info.coldCallE && !info.coldCallT && !isExitTerm t then
+            else if (isWideCold || isNarrowCold) && !le && info.coldCallE && !info.coldCallT &&
+                !isExitTerm t then
               (if tt then (keepM, coldCallM) else (mainM, coldAsymM))
             else if !lt && !le && ct && !ce && !isExitTerm e && (!isWideCold || !te) then
-              (if te then (coldCallM, keepM) else (coldAsymM, mainM))
+              (if te then (if isWideCold then coldCallM else exitM, keepM)
+               else (if isWideCold then coldAsymM else asymM, mainM))
             else if !lt && !le && ce && !ct && !isExitTerm t && (!isWideCold || !tt) then
-              (if tt then (keepM, coldCallM) else (mainM, coldAsymM))
+              (if tt then (keepM, if isWideCold then coldCallM else exitM)
+               else (mainM, if isWideCold then coldAsymM else asymM))
             else if tt && !te || te && !tt then
               let innerW? : Option (Nat × Nat) :=
                 if !c.cfg.backEdgeCoal then none
@@ -526,9 +532,10 @@ def gatherAtFastB {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Array
       else mult
     let loopMult' := if Nat.ble 1 extraDepth || dropped then mB0 else loopMult
     let mB :=
-      if Nat.ble 12 c.nGpr && !isLoop && !lps'.isEmpty && isColdCallArm b then
+      if !isLoop && !lps'.isEmpty && isColdCallArm b &&
+          Nat.ble ((if Nat.ble 12 c.nGpr then 10 else 100) * baseMult) loopMult' then
         let inW0 := if 0 < acc.inWArr.size then acc.inWArr.getD l 0 else acc.inW.getD l 0
-        if Nat.beq inW0 0 && Nat.ble (10 * baseMult) loopMult' then max 1 (mB0 / 32)
+        if Nat.beq inW0 0 then max 1 (mB0 / 32)
         else if Nat.blt 0 inW0 && Nat.ble (2 * inW0) mB0 then max 1 (min inW0 (mB0 / 32))
         else mB0
       else mB0
@@ -1070,22 +1077,22 @@ def colorOneFast {I : Isa} (c : Ctx I) (p : ColorPre I) :
   let isWide := Nat.ble 12 c.nGpr
   let isLoopX := p.loopCallArr.getD x false
   let hasOpUse := p.opUseArr.getD x false
-  let isLoopInv := isWide && isLoopX && (p.varBlksArr.getD x []).any fun b =>
+  let isLoopInv := isLoopX && (p.varBlksArr.getD x []).any fun b =>
     c.loops.getD b false && (p.lTrieSets.getD b {}).contains x
   let canEager := isX && !isBp &&
     (Nat.ble (dw + 1) cw ||
-      (isWide && isLoopX && (Nat.ble dw baseMult || (isLoopInv && Nat.ble (8 * dw) wx))))
+      (isLoopX && (Nat.ble dw baseMult || (isLoopInv && Nat.ble (8 * dw) wx))))
   let splitCost := if canEager then dw + cw else 2 * cw
   let slotCost := wx + if p.isFnParamArr.getD x false then baseMult else 0
   let lazyColdBad :=
-    isWide && isX && !canEager && isLoopX && Nat.blt wx (16 * baseMult)
+    isX && !canEager && isLoopX && Nat.blt wx (16 * baseMult)
   let splitOk := Nat.ble (splitCost + 1) slotCost && !lazyColdBad
   let hasSpareCs := c.cfg.backEdgeCoal && Nat.blt (usedCs.length + remNeedCs) c.csIds.length
   let yieldCsForLoopBp :=
     isWide && canEager && splitOk && !hasSpareCs && Nat.blt cw (8 * baseMult) &&
       !Nat.ble (160 * baseMult) slotCost
   let blockCheapWide :=
-    isWide && isLoopX && hasOpUse && (!canEager || (hasSpareCs && !yieldCsForLoopBp))
+    isLoopX && hasOpUse && (!isWide || !canEager || (hasSpareCs && !yieldCsForLoopBp))
   let cheapSplit := isX && splitOk &&
     (yieldCsForLoopBp ||
       (!blockCheapWide &&

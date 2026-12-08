@@ -1335,7 +1335,7 @@ private def promoteHotLoopSlots (I : Isa) (isWide : Bool) (tys : Trie Ty)
     (entry0 : Trie (Entry I.Reg I.VReg I.Cond)) (nslots0 : Nat)
     (evSlots0 : Std.HashMap Nat Nat) :
     Trie (Entry I.Reg I.VReg I.Cond) × Nat :=
-  let maxSz := if isWide then 24 else 2
+  let maxSz := if isWide then 24 else 16
   let (eOut, nsOut, _) := loopHdrsInner.foldl (fun (curEntry, curNs, curEvs) (sz, hdr, loopBlks) =>
     if sz > maxSz || !(loopBlks.all fun b => (curEntry.find? b).isSome) then
       (curEntry, curNs, curEvs)
