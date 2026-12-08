@@ -903,29 +903,30 @@ public theorem bveCommitResolventsSpecWith_emp_of_spec {Γ : Env}
 @[expose] public def elimHeapUpdateSpecWith (F : ElimExtraFrame) :
     Spec [i64, i64, i32] [] :=
   fun (hp, _hlen, _v, ()) m Q _ =>
-    ∃ (h : FullHdr) (wvec wstk qs ws1 : List (BitVec 32)) (sc ss : List (BitVec 64))
+    ∃ (h : FullHdr) (wvec wstk qs ws1 ws2 : List (BitVec 32)) (sc ss : List (BitVec 64))
       (R : Mem 64 → Prop),
       ElimHeapPushOk h wvec wstk qs ws1 sc ss ∧
+      ws2.length = 2 * h.max_vars.toNat ∧
       WatchStackLayout h.cur_vars.toNat h.wlen.toNat wvec wstk ∧
       (Eq (h.At hp) ⋆ array (t := i32) h.watch_vec wvec ⋆
         array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.q_stamp qs ⋆
         array64 h.score sc ⋆ array (t := i32) h.work_stk1 ws1 ⋆
-        array64 h.sim_sig ss ⋆ F hp h ⋆ R) m ∧
+        array (t := i32) h.work_stk2 ws2 ⋆ array64 h.sim_sig ss ⋆ F hp h ⋆ R) m ∧
       ∀ (ws1' : List (BitVec 32)) (ss' : List (BitVec 64)) (m' : Mem 64),
         ws1'.length = 2 * h.max_vars.toNat →
         ss'.length = h.max_vars.toNat →
         (Eq (h.At hp) ⋆ array (t := i32) h.watch_vec wvec ⋆
           array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.q_stamp qs ⋆
           array64 h.score sc ⋆ array (t := i32) h.work_stk1 ws1' ⋆
-          array64 h.sim_sig ss' ⋆ F hp h ⋆ R) m' →
+          array (t := i32) h.work_stk2 ws2 ⋆ array64 h.sim_sig ss' ⋆ F hp h ⋆ R) m' →
         Q () m'
 
 public theorem elimHeapUpdateSpecWith_emp_of_spec {Γ : Env}
     (h : Γ.Has "kissat_elim_heap_update" elimHeapUpdateSpec) :
     Γ.Has "kissat_elim_heap_update" (elimHeapUpdateSpecWith elimEmpFrame) := by
-  rintro ⟨hp, hlen, v, ⟨⟩⟩ m Q X ⟨hdr, wvec, wstk, qs, ws1, sc, ss, R, hok, hlay, hm, hQ⟩
+  rintro ⟨hp, hlen, v, ⟨⟩⟩ m Q X ⟨hdr, wvec, wstk, qs, ws1, ws2, sc, ss, R, hok, hws2, hlay, hm, hQ⟩
   exact h (hp, hlen, v, ()) m Q X
-    ⟨hdr, wvec, wstk, qs, ws1, sc, ss, R, hok, hlay,
+    ⟨hdr, wvec, wstk, qs, ws1, ws2, sc, ss, R, hok, hws2, hlay,
       by simpa only [elimEmpFrame, sep_emp] using hm,
       fun ws1' ss' m' l1 l2 hm' =>
         hQ ws1' ss' m' l1 l2 (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
@@ -974,14 +975,15 @@ public theorem bveFlushUnitsWhileConnectedSpecWith_emp_of_spec {Γ : Env}
 @[expose] public def elimHeapPushSpecWith (F : ElimExtraFrame) :
     Spec [i64, i64, i32] [i64] :=
   fun (hp, hlen, _v, ()) m Q _ =>
-    ∃ (h : FullHdr) (wvec wstk qs ws1 : List (BitVec 32)) (sc ss : List (BitVec 64))
+    ∃ (h : FullHdr) (wvec wstk qs ws1 ws2 : List (BitVec 32)) (sc ss : List (BitVec 64))
       (R : Mem 64 → Prop),
       ElimHeapPushOk h wvec wstk qs ws1 sc ss ∧
+      ws2.length = 2 * h.max_vars.toNat ∧
       WatchStackLayout h.cur_vars.toNat h.wlen.toNat wvec wstk ∧
       (Eq (h.At hp) ⋆ array (t := i32) h.watch_vec wvec ⋆
         array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.q_stamp qs ⋆
         array64 h.score sc ⋆ array (t := i32) h.work_stk1 ws1 ⋆
-        array64 h.sim_sig ss ⋆ F hp h ⋆ R) m ∧
+        array64 h.sim_sig ss ⋆ array (t := i32) h.work_stk2 ws2 ⋆ F hp h ⋆ R) m ∧
       ∀ (hlen' : BitVec 64) (ws1' : List (BitVec 32)) (ss' : List (BitVec 64)) (m' : Mem 64),
         ws1'.length = 2 * h.max_vars.toNat →
         ss'.length = h.max_vars.toNat →
@@ -989,18 +991,19 @@ public theorem bveFlushUnitsWhileConnectedSpecWith_emp_of_spec {Γ : Env}
         (Eq (h.At hp) ⋆ array (t := i32) h.watch_vec wvec ⋆
           array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.q_stamp qs ⋆
           array64 h.score sc ⋆ array (t := i32) h.work_stk1 ws1' ⋆
-          array64 h.sim_sig ss' ⋆ F hp h ⋆ R) m' →
+          array64 h.sim_sig ss' ⋆ array (t := i32) h.work_stk2 ws2 ⋆ F hp h ⋆ R) m' →
         Q (hlen', ()) m'
 
 public theorem elimHeapPushSpecWith_emp_of_spec {Γ : Env}
     (h : Γ.Has "kissat_elim_heap_push" elimHeapPushSpec) :
     Γ.Has "kissat_elim_heap_push" (elimHeapPushSpecWith elimEmpFrame) := by
-  rintro ⟨hp, hlen, v, ⟨⟩⟩ m Q X ⟨hdr, wvec, wstk, qs, ws1, sc, ss, R, hok, hlay, hm, hQ⟩
+  rintro ⟨hp, hlen, v, ⟨⟩⟩ m Q X ⟨hdr, wvec, wstk, qs, ws1, ws2, sc, ss, R, hok, hws2, hlay, hm, hQ⟩
   exact h (hp, hlen, v, ()) m Q X
-    ⟨hdr, wvec, wstk, qs, ws1, sc, ss, R, hok, hlay,
-      by simpa only [elimEmpFrame, sep_emp] using hm,
+    ⟨hdr, wvec, wstk, qs, ws1, sc, ss, some ws2, R, hok, hws2, hlay,
+      by simpa only [elimEmpFrame, bveOccFrame, sep_emp] using hm,
       fun hlen' ws1' ss' m' l1 l2 hbd hm' =>
-        hQ hlen' ws1' ss' m' l1 l2 hbd (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
+        hQ hlen' ws1' ss' m' l1 l2 hbd
+          (by simpa only [elimEmpFrame, bveOccFrame, sep_emp] using hm')⟩
 
 @[expose] public def eliminateVariableSpecWith (F : ElimExtraFrame) :
     Spec [i64, i32] [i64] :=

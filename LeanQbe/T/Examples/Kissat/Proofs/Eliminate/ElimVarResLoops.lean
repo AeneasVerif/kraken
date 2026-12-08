@@ -48,8 +48,9 @@ open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 c0_subexpr! computable evResLoopsSub from kissat_eliminate_variable_body at
   [to_jnz, jnzF, to_group, body 0, body 0, body 0, body 0, body 0, body 0, body 0,
-   to_group, entry, body 0, body 0, to_jnz 2, jnzF, body 0, to_group, body 0, body 0, body 0,
-   to_group, entry, to_jnz, jnzT, to_group, body 0, to_jnz 2, jnzF, to_group]
+   to_group, entry, body 0, body 0, to_jnz 2, jnzF, body 0, to_group, body 0, body 0,
+   entry, to_jnz, jnzF, to_jnz, jnzF, to_group, entry, to_jnz, jnzT, to_group, body 0,
+   to_jnz 2, jnzF, to_group]
 c0_subexpr! evResGroupsSub from evResLoopsSub at
   [body 0, body 0, body 0, body 0, body 0, body 0, body 0, body 0, body 0]
 c0_subexpr! evResMidLoopSub from evResLoopsSub at
@@ -70,52 +71,50 @@ public noncomputable abbrev evResUnitBodyExpr (hp vals cv2 rs1 : BitVec 64) (ul 
     (J466 : Cont []) : Expr Val Cont [i64] :=
   evResUnitBodySub hp vals cv2 rs1 ul (J466, ())
 
-public noncomputable abbrev evResCopyBodyExpr (scr tmp wvec cv2 rlen p_sz : BitVec 64) (sz32 :
-  BitVec 32)
+public noncomputable abbrev evResCopyBodyExpr (scr tmp rlen p_sz : BitVec 64) (sz32 : BitVec 32)
     (fitO c0sat : Bool) (b433 : Tup Val [i64, i64, i64, i64, i64, i32]) (rc1 cls1 : BitVec 64)
     (J451 : Cont [i64, i64, i64, .bool, i64, .bool, i32]) : Expr Val Cont [i64] :=
-  evResCopyBodySub scr tmp wvec cv2 fitO c0sat b433.fst b433.snd.snd.fst
+  evResCopyBodySub scr tmp fitO c0sat b433.fst b433.snd.snd.fst
     b433.snd.snd.snd.snd.snd.fst (J451, ()) cls1 rlen rc1 p_sz sz32
 
-public noncomputable abbrev evResPairExpr (hp scap scr vals tmp wvec cv2 lim_cls : BitVec 64)
+public noncomputable abbrev evResPairExpr (hp scap scr vals tmp cv2 lim_cls : BitVec 64)
     (a_lit c0 c1 : BitVec 32) (fitO c0sat : Bool)
     (b433 : Tup Val [i64, i64, i64, i64, i64, i32])
     (J430 : Cont [i64, i64, i64, .bool, i64, i64, .bool, i32])
     (J432 : Cont [i64, i64, i64, i64, i64, i32])
     (J447 : Cont [i64, i64, i64, .bool, i64, i64, .bool, i32]) : Expr Val Cont [i64] :=
-  evResPairSub hp scap scr vals tmp wvec cv2 lim_cls a_lit fitO c0 c0sat
+  evResPairSub hp scap scr vals tmp cv2 lim_cls a_lit fitO c0 c0sat
     (J430, ()) (J432, ()) b433.fst b433.snd.fst b433.snd.snd.fst b433.snd.snd.snd.fst
     b433.snd.snd.snd.snd.fst b433.snd.snd.snd.snd.snd.fst c1 (J447, ())
 
-public noncomputable abbrev evResInnerLoopExpr (hp scap scr vals tmp wvec ar cv2 lim_cls : BitVec
-  64)
+public noncomputable abbrev evResInnerLoopExpr (hp scap scr vals tmp ar cv2 lim_cls : BitVec 64)
     (a_lit b_off b_n b_mask gr c0 : BitVec 32) (gf c0sat : Bool)
     (b413 : Tup Val [i64, i64, i64, .bool, i64, i64, i32])
     (J420 : Cont [i64, i64, i64, .bool, i64, i64]) : Expr Val Cont [i64] :=
-  evResInnerLoopSub hp scap scr vals tmp wvec cv2 lim_cls gf ar gr a_lit b_off b_n b_mask
+  evResInnerLoopSub hp scap scr vals tmp cv2 lim_cls gf ar gr a_lit b_off b_n b_mask
     b413.fst b413.snd.fst b413.snd.snd.fst b413.snd.snd.snd.fst b413.snd.snd.snd.snd.fst
     b413.snd.snd.snd.snd.snd.fst (J420, ()) c0 c0sat
 
-public noncomputable abbrev evResMidLoopExpr (hp scap scr vals tmp wvec ar cv2 lim_cls : BitVec 64)
+public noncomputable abbrev evResMidLoopExpr (hp scap scr vals tmp ar cv2 lim_cls : BitVec 64)
     (a_off a_n a_mask a_lit b_off b_n b_mask : BitVec 32) (gf : Bool)
     (b391 : Tup Val [i64, i64, i64, .bool, i64, i64, i32])
     (J390 : Cont [i64, i64, i64, .bool, i64, i64, i32]) : Expr Val Cont [i64] :=
-  evResMidLoopSub hp scap scr vals tmp wvec cv2 lim_cls gf ar (J390, ())
+  evResMidLoopSub hp scap scr vals tmp cv2 lim_cls gf ar (J390, ())
     b391.fst b391.snd.fst b391.snd.snd.fst b391.snd.snd.snd.fst b391.snd.snd.snd.snd.fst
     b391.snd.snd.snd.snd.snd.fst b391.snd.snd.snd.snd.snd.snd.fst
     a_off a_n a_mask a_lit b_off b_n b_mask
 
-public noncomputable abbrev evResGroupsExpr (hp scap scr vals tmp wvec ar res_sz0 r_off cv2
+public noncomputable abbrev evResGroupsExpr (hp scap scr vals tmp ar res_sz0 r_off cv2
     lim_cls : BitVec 64) (a0_off a0_n a0_mask a0_lit b0_off b0_n b0_mask b0_lit ngroups : BitVec 32)
-    (fit0 gf : Bool) (Jtail : Cont [i64, i64, i64, .bool]) : Expr Val Cont [i64] :=
-  evResGroupsSub hp scap r_off scr vals tmp wvec cv2 fit0 lim_cls (Jtail, ()) gf res_sz0 ar
+    (gf : Bool) (Jtail : Cont [i64, i64, i64, .bool]) : Expr Val Cont [i64] :=
+  evResGroupsSub hp scap r_off scr vals tmp cv2 lim_cls (Jtail, ()) gf res_sz0 ar
     a0_off a0_n a0_mask a0_lit b0_off b0_n b0_mask b0_lit ngroups
 
-public abbrev evResLoopsExpr (hp scap scr vals tmp wvec ar res_sz0 r_off cv2
+public abbrev evResLoopsExpr (hp scap scr vals tmp ar res_sz0 r_off cv2
     lim_cls : BitVec 64) (pl nl np nn neg_off pos_mask neg_mask : BitVec 32)
-    (fit0 swap0 gf rg : Bool) (Jtail : Cont [i64, i64, i64, .bool]) : Expr Val Cont [i64] :=
-  evResLoopsSub hp scap neg_off pos_mask neg_mask r_off scr vals tmp wvec cv2 pl nl np nn
-    fit0 lim_cls (Jtail, ()) swap0 gf rg res_sz0 ar
+    (swap0 gf rg : Bool) (Jtail : Cont [i64, i64, i64, .bool]) : Expr Val Cont [i64] :=
+  evResLoopsSub hp scap neg_off pos_mask neg_mask r_off scr vals tmp cv2 pl nl np nn
+    lim_cls (Jtail, ()) swap0 gf rg res_sz0 ar
 
 /-! ## 2. Pure Helpers, Unit-Resolvent & Copy Sub-Proofs -/
 
@@ -159,6 +158,16 @@ private theorem ev_set_res_sz_inc_tv {F : ElimExtraFrame} (hF : ElimFrameOk F) {
             ArrSet h (elimVarArrs.filter (· ∉ evTmpValArrs)) vs) ⋆ (F hp h ⋆ R))) := by ac_rfl
     exact hre ▸ hm'
   exact ev_set_res_sz_inc hF hs huns hm4
+
+private theorem ev_set_res_sz_oom {F : ElimExtraFrame} (hF : ElimFrameOk F) {F0 : CNF Nat}
+    {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
+    {R : Mem 64 → Prop} {m m' : Mem 64} (hs : ElimVarInv F F0 F_cur hp h0 vs0 R h vs m)
+    {v : BitVec 64}
+    (hm' : (Eq (((h.set_res_sz v).set_oom 1#64).At hp) ⋆
+      (ArrSet h elimVarArrs vs ⋆ (F hp h ⋆ R))) m') :
+    ElimVarInv F F0 F_cur hp h0 vs0 R ((h.set_res_sz v).set_oom 1#64) vs m' :=
+  elimVar_set_scalar hF hs rfl rfl rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
+    (Nat.le_refl _) rfl rfl hs.cap.extend_len_le hs.cap.tmp_len_le rfl rfl hm'
 
 private theorem ev_res_unit_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrameOk F)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp r_off rpI rs1 : BitVec 64}
@@ -276,8 +285,8 @@ private theorem ev_res_copy_wp {Γ : Env} {F : ElimExtraFrame}
       EvResState F F0 F_cur hp r_off h0 vs0 vs2 vsG R rp' hP vs' m' →
       vs'.arena = vsP.arena → vs'.values = vsP.values →
       J451 (rp', rc1, we', fitO, cls1, c0sat, j, ()) m') :
-    wp Γ Q X (evResCopyBodyExpr h0.scratch_buf h0.tmp_lits h0.watch_vec
-      (h0.cur_vars <<< (1 : Nat)) rlen (h0.scratch_buf + rpI * 4#64) (rlen.setWidth 32)
+    wp Γ Q X (evResCopyBodyExpr h0.scratch_buf h0.tmp_lits
+      rlen (h0.scratch_buf + rpI * 4#64) (rlen.setWidth 32)
       fitO c0sat (rpI, rcI, weI, rsI, clsI, j, ()) rc1 cls1 J451) mP := by
   dsimp only [evResCopyBodyExpr]
   have hsP := hstP.inv
@@ -285,7 +294,6 @@ private theorem ev_res_copy_wp {Γ : Env} {F : ElimExtraFrame}
     have := hsP.cap.scratch_cap_lt; rwa [hstP.scap] at this
   have hscrlP : vsP.scratch_buf.length = hP.scratch_cap.toNat := hsP.lens .scratch_buf (by decide)
   have htmplP : vsP.tmp_lits.length = hP.max_vars.toNat := hsP.lens .tmp_lits (by decide)
-  have hwvlP : vsP.watch_vec.length = 4 * hP.max_vars.toNat := hsP.lens .watch_vec (by decide)
   have hmvP : hP.max_vars.toNat < 2 * dimacsBound := hsP.bounds.max_vars_lt
   have hcvP_le : hP.cur_vars.toNat ≤ hP.max_vars.toNat := hsP.bounds.cur_vars_le
   have hscr_pP : hP.scratch_buf = h0.scratch_buf := congrArg FullHdrCfg.scratch_buf hsP.frame.cfg
@@ -334,30 +342,17 @@ private theorem ev_res_copy_wp {Γ : Env} {F : ElimExtraFrame}
           have hk_lt : k.toNat < rlen.toNat := by omega
           have hk1_nat : (k + 1#32).toNat = k.toNat + 1 := by
             rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-          refine wp_join_state (ts := [i64]) (α := BitVec 64) (fun x => (x, ()))
-            (fun _ m' => m' = mK1) ?_ ?_
-          · rintro _ weK' m' hm'
-            subst m'; rw [Blocks.get_here]; dsimp only
-            sym =>
-             fsteps_nogrp
-             ftactic =>
-              refine hCopy (weK', k + 1#32, pk1) mK1 (by dsimp only; omega)
-                ⟨by omega, hpk1_len.trans hsk_len,
-                 fun idx hi => by
-                   rw [hpk1_eq, List.getElem?_set_ne (by omega)]; exact hsk_pre idx hi,
-                 by rw [hpk1_eq, List.getElem?_set_ne (by omega)]; exact hsk_sz,
-                 fun t ht => ?_, hmK1⟩
-              by_cases htk : t = k.toNat
-              · subst htk
-                rw [hpk1_eq, show rpI.toNat + 1 + k.toNat = rpI.toNat + k.toNat + 1 by omega,
-                  List.getElem?_set_self (by omega), List.getElem?_eq_getElem (by omega)]
-              · rw [hpk1_eq, List.getElem?_set_ne (by omega)]; exact hsk_cp t (by omega)
-          · intro _ hJwe
-            sym =>
-             fsteps_nogrp
-             · ftactic => exact rfl
-             · ftactic => exact rfl
-             · ftactic => exact rfl
+          refine hCopy (weK + 4#64, k + 1#32, pk1) mK1 (by dsimp only; omega)
+            ⟨by omega, hpk1_len.trans hsk_len,
+             fun idx hi => by
+               rw [hpk1_eq, List.getElem?_set_ne (by omega)]; exact hsk_pre idx hi,
+             by rw [hpk1_eq, List.getElem?_set_ne (by omega)]; exact hsk_sz,
+             fun t ht => ?_, hmK1⟩
+          by_cases htk : t = k.toNat
+          · subst htk
+            rw [hpk1_eq, show rpI.toNat + 1 + k.toNat = rpI.toNat + k.toNat + 1 by omega,
+              List.getElem?_set_self (by omega), List.getElem?_eq_getElem (by omega)]
+          · rw [hpk1_eq, List.getElem?_set_ne (by omega)]; exact hsk_cp t (by omega)
        · ftactic =>
           rename_i hc
           have hk_eq : k.toNat = rlen.toNat := by omega
@@ -447,7 +442,7 @@ private theorem ev_res_pair_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrameOk
       EvResState F F0 F_cur hp r_off h0 vs0 vs2 vsG R rp' h' vs' m' →
       EvC0Ok F_cur h0.cur_vars.toNat h0.arena_len.toNat vs'.arena vs'.values a_lit c0 →
       J447 (rp', rc', we', fit', rs', cls', false, j, ()) m') :
-    wp Γ Q X (evResPairExpr hp h0.scratch_cap h0.scratch_buf h0.values h0.tmp_lits h0.watch_vec
+    wp Γ Q X (evResPairExpr hp h0.scratch_cap h0.scratch_buf h0.values h0.tmp_lits
       (h0.cur_vars <<< (1 : Nat)) lim_cls a_lit c0 c1 fitO false
       (rpI, rcI, weI, rsI, clsI, j, ()) J430 J432 J447) mI := by
   dsimp only [evResPairExpr]
@@ -614,7 +609,11 @@ private theorem ev_res_pair_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrameOk
            · ftactic =>
               exact hJ430 rpI (rcI + 1#64) weI false (rsI + 1#64) (clsI + 1#64) false hP vsP mP hstP
            · ftactic =>
-              exact hJ430 rpI (rcI + 1#64) weI false (rsI + 1#64) (clsI + 1#64) false hP vsP mP hstP
+              rename_i mO1 hmO1 mO2 hmO2
+              have hsO := ev_set_res_sz_oom hF hsP hmO2
+              exact hQ 2#64 _ _ _ hsO.frame hsO.bounds hsO.lens hsO.wit hsO.lm hsO.tmk hsO.nodup
+                (fun _ => hstP.hhi) hsO.refs_mono (Or.inr (Or.inl rfl)) (fun h => by cases h)
+                hsO.gu23 hsO.mem
            · ftactic =>
               have hrl_le100 : rlen.toNat ≤ 100 := by
                 have hc : ¬ (100#64 : BitVec 64).toNat < hP.tmp_len.toNat := by assumption
@@ -665,7 +664,7 @@ private theorem ev_res_inner_loop_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimF
       EvResState F F0 F_cur hp r_off h0 vs0 vs2 vsG R rp' h' vs' m' →
       J420 (rp', rc', we', fit', rs', cls', ()) m') :
     wp Γ Q X (evResInnerLoopExpr hp h0.scratch_cap h0.scratch_buf h0.values h0.tmp_lits
-      h0.watch_vec h0.arena (h0.cur_vars <<< (1 : Nat)) lim_cls a_lit b_off b_n b_mask gr c0 gf
+      h0.arena (h0.cur_vars <<< (1 : Nat)) lim_cls a_lit b_off b_n b_mask gr c0 gf
       c0sat (rpO, rcO, weO, fitO, rsO, clsO, i, ()) J420) mS := by
   dsimp only [evResInnerLoopExpr]
   have hsc0_lt : h0.scratch_cap.toNat < dimacsBound := by
@@ -923,7 +922,7 @@ private theorem ev_res_mid_loop_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFra
       (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       EvResState F F0 F_cur hp r_off h0 vs0 vs2 vsG R rp' h' vs' m' →
       J390 (rp', rc', we', fit', rs', cls', gr + 1#32, ()) m') :
-    wp Γ Q X (evResMidLoopExpr hp h0.scratch_cap h0.scratch_buf h0.values h0.tmp_lits h0.watch_vec
+    wp Γ Q X (evResMidLoopExpr hp h0.scratch_cap h0.scratch_buf h0.values h0.tmp_lits
       h0.arena (h0.cur_vars <<< (1 : Nat)) lim_cls a_off a_n a_mask a_lit b_off b_n b_mask gf
       (rp0, rc0, we0, fit0, rs0, cls0, gr, ()) J390) mM := by
   dsimp only [evResMidLoopExpr]
@@ -1065,7 +1064,7 @@ private theorem ev_res_mid_loop_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFra
 
 private theorem ev_res_groups_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrameOk F)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp res_sz0 r_off lim_cls : BitVec 64}
-    {a0_off a0_n a0_mask a0_lit b0_off b0_n b0_mask b0_lit ngroups : BitVec 32} {fit0 gf : Bool}
+    {a0_off a0_n a0_mask a0_lit b0_off b0_n b0_mask b0_lit ngroups : BitVec 32} {gf : Bool}
     {h0 hG : FullHdr} {vs0 vs2 vsG : ArrVals} {R : Mem 64 → Prop} {mG : Mem 64}
     {Q : Post [i64]} {X : XPost} {Jtail : Cont [i64, i64, i64, .bool]}
     (hDec : Γ.Has "kissat_dec_clause_count" (decClauseCountSpecWith F))
@@ -1092,9 +1091,9 @@ private theorem ev_res_groups_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrame
       (mT : Mem 64),
       EvResState F F0 F_cur hp r_off h0 vs0 vs2 vsG R rp hT vsT mT →
       Jtail (rp, r_cnt, w_est, fit, ()) mT) :
-    wp Γ Q X (evResGroupsExpr hp h0.scratch_cap h0.scratch_buf h0.values h0.tmp_lits h0.watch_vec
+    wp Γ Q X (evResGroupsExpr hp h0.scratch_cap h0.scratch_buf h0.values h0.tmp_lits
       h0.arena res_sz0 r_off (h0.cur_vars <<< (1 : Nat)) lim_cls a0_off a0_n a0_mask a0_lit
-      b0_off b0_n b0_mask b0_lit ngroups fit0 gf Jtail) mG := by
+      b0_off b0_n b0_mask b0_lit ngroups gf Jtail) mG := by
   dsimp only [evResGroupsExpr]
   refine wp_while_state (ts := [i64, i64, i64, .bool, i64, i64, i32])
     (α := BitVec 64 × BitVec 64 × BitVec 64 × Bool × BitVec 64 × BitVec 64 × BitVec 32 ×
@@ -1107,7 +1106,7 @@ private theorem ev_res_groups_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrame
     sym =>
      fsteps_nogrp
      ftactic =>
-      exact hInit (r_off, 0#64, 0#64, fit0, res_sz0, 0#64, 0#32, hG, vsG) mG ⟨hstG, Nat.zero_le _⟩
+      exact hInit (r_off, 0#64, 0#64, true, res_sz0, 0#64, 0#32, hG, vsG) mG ⟨hstG, Nat.zero_le _⟩
   · rintro _ ⟨rp, rc, we, fit, rs, cls, gr, hM, vsM⟩ mM ⟨hstM, hgr_le⟩ hGrp
     rw [Blocks.get_here]; dsimp only
     have hsM := hstM.inv
@@ -1173,7 +1172,7 @@ private theorem ev_res_groups_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrame
 
 public theorem elimVar_res_loops_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrameOk F)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp res_sz0 r_off lim_cls : BitVec 64}
-    {v pl nl np nn neg_off pos_mask neg_mask : BitVec 32} {fit0 swap0 gf rg : Bool}
+    {v pl nl np nn neg_off pos_mask neg_mask : BitVec 32} {swap0 gf rg : Bool}
     {h0 hG : FullHdr} {vs0 vs2 vsG : ArrVals} {R : Mem 64 → Prop} {mG : Mem 64}
     {Q : Post [i64]} {X : XPost} {Jtail : Cont [i64, i64, i64, .bool]}
     (hDec : Γ.Has "kissat_dec_clause_count" (decClauseCountSpecWith F))
@@ -1230,9 +1229,9 @@ public theorem elimVar_res_loops_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFr
       r_off.toNat ≤ rp.toNat → rp.toNat ≤ h0.scratch_cap.toNat →
       ResBufOk F_cur h0.cur_vars.toNat vsT.scratch_buf rp.toNat r_off.toNat →
       Jtail (rp, r_cnt, w_est, fit, ()) mT) :
-    wp Γ Q X (evResLoopsExpr hp h0.scratch_cap h0.scratch_buf h0.values h0.tmp_lits h0.watch_vec
+    wp Γ Q X (evResLoopsExpr hp h0.scratch_cap h0.scratch_buf h0.values h0.tmp_lits
       h0.arena res_sz0 r_off (h0.cur_vars <<< (1 : Nat)) lim_cls pl nl np nn neg_off pos_mask
-      neg_mask fit0 swap0 gf rg Jtail) mG := by
+      neg_mask swap0 gf rg Jtail) mG := by
   dsimp only [evResLoopsExpr]
   have hstG : EvResState F F0 F_cur hp r_off h0 vs0 vs2 vsG R r_off hG vsG mG :=
     ⟨hsG, hrefsG, halG, hcvG, hscG, fun _ _ => rfl, hhiG, Nat.le_refl _, hr_off_le, .nil⟩

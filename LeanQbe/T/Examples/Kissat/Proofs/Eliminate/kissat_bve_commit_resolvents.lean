@@ -493,6 +493,20 @@ private theorem commit_call_addBin {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat
     (by unfold CommitMem
         rw [ArrSet.carve addBinArrs (by decide) (by decide) (by decide), hrem]; framecalc)
 
+private theorem commit_after_ws2 {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h0 hL : FullHdr} {vs0 vsL : ArrVals} {ws2' : List (BitVec 32)}
+    (hst : CommitStateOk F0 F_cur h0 vs0 hL vsL)
+    (hws2' : ws2'.length = 2 * hL.max_vars.toNat) :
+    CommitStateOk F0 F_cur h0 vs0 hL { vsL with work_stk2 := ws2' } :=
+  ⟨hst.frame, hst.bounds,
+   fun a ha => by
+     have h0 := hst.arr_lens a ha
+     cases a <;> simp only [ArrVals.get, expectedArrLen] at h0 ⊢ <;>
+       first | exact h0 | exact hws2',
+   coreWitnessInv_congr hst.witness rfl rfl rfl rfl rfl rfl hst.witness.inconsistent_sound
+     rfl rfl rfl rfl rfl rfl rfl rfl rfl,
+   hst.nodup, hst.refs_mono, hst.scr_eq, hst.gu23⟩
+
 private theorem commit_call_heapUpd {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp hlen : BitVec 64} {v : BitVec 32}
     {h0 hL : FullHdr} {vs0 vsL : ArrVals} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost}
@@ -507,21 +521,23 @@ private theorem commit_call_heapUpd {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Na
       (Arg.var hp, Arg.var hlen, Arg.var v, PUnit.unit) k) mL := by
   refine wp_call_of_spec _ _ (hUpd _ mL _ X ?_)
   dsimp only [elimHeapUpdateSpecWith, vals, Arg.val]
-  refine ⟨hL, vsL.watch_vec, vsL.watch_stk, vsL.q_stamp, vsL.work_stk1, vsL.score, vsL.sim_sig,
+  refine ⟨hL, vsL.watch_vec, vsL.watch_stk, vsL.q_stamp, vsL.work_stk1, vsL.work_stk2,
+    vsL.score, vsL.sim_sig,
     ArrSet hL (bveCommitArrs.filter (· ∉
-      ([.watch_vec, .watch_stk, .q_stamp, .score, .work_stk1, .sim_sig] :
+      ([.watch_vec, .watch_stk, .q_stamp, .score, .work_stk1, .work_stk2, .sim_sig] :
         List ArrayFieldTag))) vsL ⋆ R,
     ⟨⟨hst.bounds.max_vars_lt, hst.bounds.wcap_lt, hst.bounds.cur_vars_le, hst.bounds.wlen_le,
       hst.arr_lens .watch_vec (by decide), hst.arr_lens .watch_stk (by decide),
       hst.arr_lens .q_stamp (by decide), hst.arr_lens .score (by decide)⟩,
      ⟨hst.bounds.max_vars_lt, hst.bounds.cur_vars_le,
       hst.arr_lens .work_stk1 (by decide), hst.arr_lens .sim_sig (by decide)⟩⟩,
+    hst.arr_lens .work_stk2 (by decide),
     modeWatchesInv_layout hst.witness.watches,
     by unfold CommitMem at hmL; framecalc, fun ws1' ss' m1 hws1' hss' hm1 => ?_⟩
   let vs1 := { vsL with work_stk1 := ws1', sim_sig := ss' }
   exact hk vs1 m1 rfl (commit_after_heap_upd hst hws1' hss')
     (by unfold CommitMem
-        fcarve [.watch_vec, .watch_stk, .q_stamp, .score, .work_stk1, .sim_sig]
+        fcarve [.watch_vec, .watch_stk, .q_stamp, .score, .work_stk1, .work_stk2, .sim_sig]
         simp only [vs1, ArrSet.cons, ArrSet.nil, arrAtom]; framecalc)
 
 private theorem commit_call_mark {Γ : Env} {F : ElimExtraFrame} {hp : BitVec 64}
@@ -713,6 +729,8 @@ private theorem commit_ps_loop_wp (Γ : Env) (F : ElimExtraFrame) (hF : ElimFram
     (hcr_lt_ar : hL.arena_len.toNat < arK.length)
     (har0_eq : hA.arena = h0.arena) (harA_eq : hL.arena = hA.arena)
     (hvsA_ar : vsA.arena = arK)
+    (harK_lits : ∀ j < nsz.toNat,
+      (arK[hL.arena_len.toNat + 3 + j]?.getD 0#32).toNat < 2 * h0.cur_vars.toNat)
     (href_al : hL.arena_len.toNat ∈ arenaClauseRefs arK hA.arena_len.toNat)
     (hstA : CommitStateOk F0 F_cur h0 vs0 hA vsA)
     (hmA_c : CommitMem F hp hA vsA R mK) :
@@ -778,8 +796,48 @@ private theorem commit_ps_loop_wp (Γ : Env) (F : ElimExtraFrame) (hF : ElimFram
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    exact hPs (kP + 1#32, hP1, vsP1) mP1 (by dsimp only; omega)
-                      ⟨by omega, halP_eq, harP_eq, hstP1, hmP1_c⟩
+                    have hlk_lt : (arK[hL.arena_len.toNat + kP.toNat + 3]'harP_idx).toNat <
+                        2 * hP1.cur_vars.toNat := by
+                      have h1 := harK_lits kP.toNat hkP_lt
+                      have hidx_eq : hL.arena_len.toNat + 3 + kP.toNat =
+                          hL.arena_len.toNat + kP.toNat + 3 := by omega
+                      rw [hidx_eq, List.getElem?_eq_getElem harP_idx, Option.getD_some] at h1
+                      rw [hstP1.frame.hdr.cur_vars]; exact h1
+                    refine wp_join_state0 (α := List (BitVec 32))
+                      (fun ws2' m2 => ws2'.length = 2 * hP1.max_vars.toNat ∧
+                        CommitMem F hp hP1 { vsP1 with work_stk2 := ws2' } R m2)
+                      (fun _ ws2' m2 ⟨hws2', hm2⟩ => by
+                        rw [Blocks.get_here]
+                        sym =>
+                          fsteps_nogrp
+                          ftactic =>
+                            exact hPs (kP + 1#32, hP1, { vsP1 with work_stk2 := ws2' }) m2
+                              (by dsimp only; omega)
+                              ⟨by omega, halP_eq, harP_eq, commit_after_ws2 hstP1 hws2', hm2⟩)
+                      (fun _ hJo => ?_)
+                    have hws2_l : vsP1.work_stk2.length = 2 * hP1.max_vars.toNat :=
+                      hstP1.arr_lens .work_stk2 (by decide)
+                    have hmxP1 := hstP1.bounds.max_vars_lt; unfold dimacsBound at hmxP1
+                    have hcvP1 := hstP1.bounds.cur_vars_le
+                    have hmO := hmP1_c
+                    clear hmP1_c
+                    unfold CommitMem at hmO
+                    rw [arrSet_eq_wsAt hP1 bveCommitArrs bveCommitArrs_nodup] at hmO
+                    focus_slice .work_stk2 at hmO
+                    dsimp only [ArrVals.get] at hmO
+                    sym =>
+                      fsteps_nogrp
+                      · ftactic =>
+                          rename_i m2 ws2' hws2' hpk_l hm2
+                          unfocus_slice at hm2
+                          rw [wsAt_eq_arrSet hP1 bveCommitArrs bveCommitArrs_nodup] at hm2
+                          dsimp only [SetLens.set, id] at hm2
+                          exact hJo ws2' m2 ⟨hpk_l.trans hws2_l, by
+                            dsimp only [ArrVals.set] at hm2; framecalc⟩
+                      · ftactic =>
+                          unfocus_slice at hmO
+                          rw [wsAt_eq_arrSet hP1 bveCommitArrs bveCommitArrs_nodup] at hmO
+                          exact hJo vsP1.work_stk2 mP1 ⟨hws2_l, by framecalc⟩
                 · ftactic =>
                     have hmG0 := hmP1_c
                     unfold CommitMem at hmG0
@@ -971,7 +1029,7 @@ private theorem commit_cp_loop_wp (Γ : Env) (F : ElimExtraFrame) (hF : ElimFram
             have := hb0.cur_vars_le; omega
           exact commit_ps_loop_wp Γ F hF hPush hUpd hRet hStep2 hStep2_ok hb0 hhidx_lt
             (hacL ▸ hcap_ok) hdm0 hnsz_ge3 hsz_lt31 hcr_lt31 harK_len (by omega) har0_eq harA_eq
-            rfl href_al hstA hmK
+            rfl (fun j hj => by rw [hlits j (by omega)]; exact hflt_lt j hj) href_al hstA hmK
 
 private theorem commit_post_flt_else1_wp (Γ : Env) (F : ElimExtraFrame) (hF : ElimFrameOk F)
     (hBin : Γ.Has "kissat_new_binary_clause" (addBinTopSpecWith F))
@@ -1020,21 +1078,37 @@ private theorem commit_post_flt_else1_wp (Γ : Env) (F : ElimExtraFrame) (hF : E
         have h0_lt : 0 < tmpF.length := by omega
         have h1_lt : 1 < tmpF.length := by omega
         have hmTmp := hmF_c
+        clear hmF_c
         unfold CommitMem at hmTmp
         rw [← ArrSet.congr_hdr hcfgL,
             arrSet_eq_wsAt h0 bveCommitArrs bveCommitArrs_nodup] at hmTmp
-        focus_slice .tmp_lits at hmTmp
+        focus_slice [.tmp_lits, .watch_vec] at hmTmp
         dsimp only [ArrVals.get] at hmTmp
+        have hmx0 := hb0.max_vars_lt; unfold dimacsBound at hmx0
+        have hcv0 := hb0.cur_vars_le
+        have hpwvL : hL.watch_vec = h0.watch_vec := congrArg FullHdrCfg.watch_vec hcfgL
+        have hwvL_l : vsL.watch_vec.length = 4 * h0.max_vars.toNat := by
+          rw [← hmvL]; exact hstF.arr_lens .watch_vec (by decide)
+        have hl0_lt : (tmpF[0]'h0_lt).toNat < 2 * h0.cur_vars.toNat := by
+          have h := hflt_lt 0 (by omega)
+          rwa [List.getElem?_eq_getElem h0_lt, Option.getD_some] at h
+        have hl1_lt : (tmpF[1]'h1_lt).toNat < 2 * h0.cur_vars.toNat := by
+          have h := hflt_lt 1 (by omega)
+          rwa [List.getElem?_eq_getElem h1_lt, Option.getD_some] at h
+        rw [← hpwvL] at hmTmp
         sym =>
           fsteps_nogrp
           ftactic =>
-            clear hmTmp
+            rw [hpwvL] at hmTmp
+            unfocus_slice at hmTmp
+            rw [wsAt_eq_arrSet h0 bveCommitArrs bveCommitArrs_nodup,
+                ArrSet.congr_hdr hcfgL] at hmTmp
             have hbin_ent : (cnfOfClauses F_cur).EntailsClause
                 (cnfClause [(tmpF[0]'h0_lt).toNat, (tmpF[1]'h1_lt).toNat]) := by
               rw [hnsz2] at hflt_ent
               simpa [List.range_succ, List.getElem?_eq_getElem h0_lt,
                 List.getElem?_eq_getElem h1_lt] using hflt_ent
-            refine commit_call_addBin hBin hstF hmF_c hbin_ent
+            refine commit_call_addBin hBin hstF (by unfold CommitMem; framecalc) hbin_ent
               (fun br h1 vs1 m1 hst1 huns1 hm1 => ?_)
             sym =>
               fsteps_nogrp
@@ -1044,31 +1118,121 @@ private theorem commit_post_flt_else1_wp (Γ : Env) (F : ElimExtraFrame) (hF : E
               · ftactic =>
                   exact hRet 2#64 h1 vs1 m1 hst1 (Or.inr (Or.inl rfl)) (fun h => by cases h) hm1
               · ftactic =>
-                  have hmS1 := hm1
-                  unfold CommitMem at hmS1
-                  rw [← ArrSet.congr_hdr hst1.frame.hdr.cfg,
-                      arrSet_eq_wsAt h0 bveCommitArrs bveCommitArrs_nodup] at hmS1
-                  focus_slice .scratch_buf at hmS1
-                  dsimp only [ArrVals.get] at hmS1
-                  rw [hst1.scr_eq] at hmS1
-                  sym =>
-                    fsteps_nogrp
-                    ftactic =>
-                      clear hmS1
-                      refine commit_call_heapUpd hUpd hst1 hm1 (fun vs2 m2 _ hst2 hm2 => ?_)
-                      have hmS2 := hm2
-                      unfold CommitMem at hmS2
-                      rw [← ArrSet.congr_hdr hst2.frame.hdr.cfg,
-                          arrSet_eq_wsAt h0 bveCommitArrs bveCommitArrs_nodup] at hmS2
-                      focus_slice .scratch_buf at hmS2
-                      dsimp only [ArrVals.get] at hmS2
-                      rw [hst2.scr_eq] at hmS2
-                      sym =>
-                        fsteps_nogrp
-                        ftactic =>
-                          clear hmS2
-                          refine commit_call_heapUpd hUpd hst2 hm2 (fun vs3 m3 _ hst3 hm3 =>
-                            hStep2 (kB, h1, vs3) m3 ⟨hst3, hm3⟩)
+                  have hcv1 : h1.cur_vars = h0.cur_vars := hst1.frame.hdr.cur_vars
+                  have hmv1 : h1.max_vars = h0.max_vars :=
+                    congrArg FullHdrCfg.max_vars hst1.frame.hdr.cfg
+                  have hpwv1 : h1.watch_vec = h0.watch_vec :=
+                    congrArg FullHdrCfg.watch_vec hst1.frame.hdr.cfg
+                  have hwv1_l : vs1.watch_vec.length = 4 * h0.max_vars.toNat := by
+                    rw [← hmv1]; exact hst1.arr_lens .watch_vec (by decide)
+                  have hws2_1l : vs1.work_stk2.length = 2 * h0.max_vars.toNat := by
+                    rw [← hmv1]; exact hst1.arr_lens .work_stk2 (by decide)
+                  refine wp_join_state0 (α := List (BitVec 32))
+                    (fun ws2' m1' => ws2'.length = 2 * h1.max_vars.toNat ∧
+                      CommitMem F hp h1 { vs1 with work_stk2 := ws2' } R m1')
+                    (fun _ ws2' m1' ⟨hws2', hm1'⟩ => ?_)
+                    (fun _ hJocc => ?_)
+                  · rw [Blocks.get_here]
+                    let vs1' := { vs1 with work_stk2 := ws2' }
+                    have hst1' := commit_after_ws2 hst1 hws2'
+                    have hmS1 := hm1'
+                    unfold CommitMem at hmS1
+                    rw [← ArrSet.congr_hdr hst1'.frame.hdr.cfg,
+                        arrSet_eq_wsAt h0 bveCommitArrs bveCommitArrs_nodup] at hmS1
+                    focus_slice .scratch_buf at hmS1
+                    dsimp only [ArrVals.get] at hmS1
+                    rw [hst1'.scr_eq] at hmS1
+                    sym =>
+                      fsteps_nogrp
+                      ftactic =>
+                        clear hmS1
+                        refine commit_call_heapUpd hUpd hst1' hm1' (fun vs2 m2 _ hst2 hm2 => ?_)
+                        have hmS2 := hm2
+                        unfold CommitMem at hmS2
+                        rw [← ArrSet.congr_hdr hst2.frame.hdr.cfg,
+                            arrSet_eq_wsAt h0 bveCommitArrs bveCommitArrs_nodup] at hmS2
+                        focus_slice .scratch_buf at hmS2
+                        dsimp only [ArrVals.get] at hmS2
+                        rw [hst2.scr_eq] at hmS2
+                        sym =>
+                          fsteps_nogrp
+                          ftactic =>
+                            clear hmS2
+                            refine commit_call_heapUpd hUpd hst2 hm2 (fun vs3 m3 _ hst3 hm3 =>
+                              hStep2 (kB, h1, vs3) m3 ⟨hst3, hm3⟩)
+                  · have hmO := hm1
+                    clear hm1
+                    unfold CommitMem at hmO
+                    rw [arrSet_eq_wsAt h1 bveCommitArrs bveCommitArrs_nodup] at hmO
+                    focus_slice [.watch_vec, .work_stk2] at hmO
+                    dsimp only [ArrVals.get] at hmO
+                    sym =>
+                      fsteps_nogrp
+                      · ftactic =>
+                          refine wp_join_state0 (α := List (BitVec 32))
+                            (fun ws2a mA => ws2a.length = 2 * h1.max_vars.toNat ∧
+                              CommitMem F hp h1 { vs1 with work_stk2 := ws2a } R mA)
+                            (fun _ ws2a mA ⟨hws2a, hmA⟩ => ?_)
+                            (fun _ hJa => ?_)
+                          · rw [Blocks.get_here]
+                            refine wp_join_state0 (α := List (BitVec 32))
+                              (fun ws2b mB => ws2b.length = 2 * h1.max_vars.toNat ∧
+                                CommitMem F hp h1 { vs1 with work_stk2 := ws2b } R mB)
+                              (fun _ ws2b mB hinvB => by
+                                rw [Blocks.get_here]; exact hJocc ws2b mB hinvB)
+                              (fun _ hJb => ?_)
+                            have hmA2 := hmA
+                            clear hmA
+                            unfold CommitMem at hmA2
+                            rw [arrSet_eq_wsAt h1 bveCommitArrs bveCommitArrs_nodup] at hmA2
+                            focus_slice [.watch_vec, .work_stk2] at hmA2
+                            dsimp only [ArrVals.get] at hmA2
+                            sym =>
+                              fsteps_nogrp
+                              · ftactic =>
+                                  refine wp_join_state0 (α := List (BitVec 32))
+                                    (fun ws2b mB => ws2b.length = 2 * h1.max_vars.toNat ∧
+                                      CommitMem F hp h1 { vs1 with work_stk2 := ws2b } R mB)
+                                    (fun _ ws2b mB hinvB => by
+                                      rw [Blocks.get_here]; exact hJb ws2b mB hinvB)
+                                    (fun _ hJb2 => ?_)
+                                  sym =>
+                                    fsteps_nogrp
+                                    · ftactic =>
+                                        rename_i mB ws2b hws2b hpk_l hmB
+                                        unfocus_slice at hmB
+                                        rw [wsAt_eq_arrSet h1 bveCommitArrs
+                                          bveCommitArrs_nodup] at hmB
+                                        dsimp only [SetLens.set, id] at hmB
+                                        exact hJb2 ws2b mB ⟨hpk_l.trans hws2a, by
+                                          dsimp only [ArrVals.set] at hmB; framecalc⟩
+                                    · ftactic =>
+                                        unfocus_slice at hmA2
+                                        rw [wsAt_eq_arrSet h1 bveCommitArrs
+                                          bveCommitArrs_nodup] at hmA2
+                                        exact hJb2 ws2a mA ⟨hws2a, by framecalc⟩
+                              · ftactic =>
+                                  unfocus_slice at hmA2
+                                  rw [wsAt_eq_arrSet h1 bveCommitArrs
+                                    bveCommitArrs_nodup] at hmA2
+                                  exact hJb ws2a mA ⟨hws2a, by framecalc⟩
+                          · sym =>
+                              fsteps_nogrp
+                              · ftactic =>
+                                  rename_i mA ws2a hws2a hpk_l hmA
+                                  unfocus_slice at hmA
+                                  rw [wsAt_eq_arrSet h1 bveCommitArrs bveCommitArrs_nodup] at hmA
+                                  dsimp only [SetLens.set, id] at hmA
+                                  exact hJa ws2a mA ⟨hpk_l.trans (hmv1.symm ▸ hws2_1l), by
+                                    dsimp only [ArrVals.set] at hmA; framecalc⟩
+                              · ftactic =>
+                                  unfocus_slice at hmO
+                                  rw [wsAt_eq_arrSet h1 bveCommitArrs bveCommitArrs_nodup] at hmO
+                                  exact hJa vs1.work_stk2 m1 ⟨hmv1.symm ▸ hws2_1l, by framecalc⟩
+                      · ftactic =>
+                          unfocus_slice at hmO
+                          rw [wsAt_eq_arrSet h1 bveCommitArrs bveCommitArrs_nodup] at hmO
+                          exact hJocc vs1.work_stk2 m1 ⟨hmv1.symm ▸ hws2_1l, by framecalc⟩
     · ftactic =>
         have hnsz_ge3 : 3 ≤ nsz.toNat := by
           have h2n : ¬nsz = 2#32 := by assumption

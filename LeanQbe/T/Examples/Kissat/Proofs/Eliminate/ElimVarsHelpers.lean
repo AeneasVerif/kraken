@@ -51,6 +51,7 @@ c0_arr_set_lens!
 @[expose] public def elimMclrArrs : List ArrayFieldTag := [.min_clr]
 @[expose] public def elimWs1Arrs : List ArrayFieldTag := [.work_stk1]
 @[expose] public def elimFlArrs : List ArrayFieldTag := [.flags]
+@[expose] public def elimOccArrs : List ArrayFieldTag := [.watch_vec, .watch_stk, .work_stk2]
 
 /-! ## 2. Arithmetic & BitVector Helpers -/
 
@@ -169,6 +170,16 @@ public theorem elimVars_carve_scr {F : ElimExtraFrame} {F0 : CNF Nat}
         (F hp h ⋆ R)))) m := by
   have _ := hs.mem; framecalc
 
+public theorem elimVars_carve_occ {F : ElimExtraFrame} {F0 : CNF Nat}
+    {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
+    {R : Mem 64 → Prop} {m : Mem 64}
+    (hs : ElimVarsInv F F0 F_cur hp h0 vs0 R h vs m) :
+    (Eq (h.At hp) ⋆ (array (t := i32) h.watch_vec vs.watch_vec ⋆
+      (array (t := i32) h.watch_stk vs.watch_stk ⋆
+        (array (t := i32) h.work_stk2 vs.work_stk2 ⋆
+          (ArrSet h (elimVarsArrs.filter (· ∉ elimOccArrs)) vs ⋆ (F hp h ⋆ R)))))) m := by
+  have _ := hs.mem; framecalc
+
 /-- Generic non-structural scalar header field update on `ElimVarsInv`. -/
 public theorem elimVars_set_scalar {F : ElimExtraFrame} (hF : ElimFrameOk F)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h h' : FullHdr}
@@ -242,6 +253,23 @@ public theorem elimVars_update_ws1 {F : ElimExtraFrame} {F0 : CNF Nat}
      rfl rfl rfl rfl rfl rfl rfl rfl rfl,
    hs.lm, hs.tmk, hs.nodup, hs.ll, hs.dense, hs.gu23,
    by fcarve [.work_stk1]; simp only [ArrSet.cons, ArrSet.nil, arrAtom]; framecalc⟩
+
+public theorem elimVars_update_ws2 {F : ElimExtraFrame} {F0 : CNF Nat}
+    {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
+    {R : Mem 64 → Prop} {m m' : Mem 64}
+    (hs : ElimVarsInv F F0 F_cur hp h0 vs0 R h vs m)
+    {ws2' : List (BitVec 32)} (hlen : ws2'.length = 2 * h.max_vars.toNat)
+    (hm' : (Eq (h.At hp) ⋆ (array (t := i32) h.watch_vec vs.watch_vec ⋆
+      (array (t := i32) h.watch_stk vs.watch_stk ⋆
+        (array (t := i32) h.work_stk2 ws2' ⋆
+          (ArrSet h (elimVarsArrs.filter (· ∉ elimOccArrs)) vs ⋆ (F hp h ⋆ R)))))) m') :
+    ElimVarsInv F F0 F_cur hp h0 vs0 R h { vs with work_stk2 := ws2' } m' :=
+  ⟨hs.frame, hs.bounds, hs.cap, arrLensOk_set hs.lens .work_stk2 ws2' hlen,
+   coreWitnessInv_congr hs.wit rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
+     rfl rfl rfl rfl rfl rfl rfl rfl rfl,
+   hs.lm, hs.tmk, hs.nodup, hs.ll, hs.dense, hs.gu23,
+   by fcarve [.watch_vec, .watch_stk, .work_stk2]
+      simp only [ArrSet.cons, ArrSet.nil, arrAtom]; framecalc⟩
 
 public theorem elimVars_update_flags {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -422,15 +450,17 @@ public theorem elimVars_call_push {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}
     have hmw := hs.wit.watches; unfold ModeWatchesInv at hmw
     rw [ite_eq_right_iff.mpr (fun hd => absurd hd hs.dense)] at hmw; exact hmw.1
   refine ⟨h, vs.watch_vec, vs.watch_stk, vs.q_stamp, vs.work_stk1, vs.score, vs.sim_sig,
+    some vs.work_stk2,
     ArrSet h (elimVarsArrs.filter (· ∉
-      ([.watch_vec, .watch_stk, .q_stamp, .score, .work_stk1, .sim_sig] :
+      ([.watch_vec, .watch_stk, .q_stamp, .score, .work_stk1, .work_stk2, .sim_sig] :
         List ArrayFieldTag))) vs ⋆ F hp h ⋆ R,
     ⟨⟨hs.bounds.max_vars_lt, hs.bounds.wcap_lt, hs.bounds.cur_vars_le, hs.bounds.wlen_le,
       hs.lens .watch_vec (by decide), hs.lens .watch_stk (by decide),
       hs.lens .q_stamp (by decide), hs.lens .score (by decide)⟩,
      ⟨hs.bounds.max_vars_lt, hs.bounds.cur_vars_le,
       hs.lens .work_stk1 (by decide), hs.lens .sim_sig (by decide)⟩⟩,
-    hlay, by framecalc, fun hlen' ws1' ss' m' hws1 hss hle hm' => ?_⟩
+    hs.lens .work_stk2 (by decide), hlay, by dsimp only [bveOccFrame]; framecalc,
+    fun hlen' ws1' ss' m' hws1 hss hle hm' => ?_⟩
   let vs' := (vs.set .work_stk1 ws1').set .sim_sig ss'
   exact hK hlen' vs' m' (hle hhlen)
     ⟨hs.frame, hs.bounds, hs.cap,
@@ -438,7 +468,8 @@ public theorem elimVars_call_push {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}
      coreWitnessInv_congr hs.wit rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
        rfl rfl rfl rfl rfl rfl rfl rfl rfl,
      hs.lm, hs.tmk, hs.nodup, hs.ll, hs.dense, hs.gu23,
-     by fcarve [.watch_vec, .watch_stk, .q_stamp, .score, .work_stk1, .sim_sig]
+     by dsimp only [bveOccFrame] at hm'
+        fcarve [.watch_vec, .watch_stk, .q_stamp, .score, .work_stk1, .work_stk2, .sim_sig]
         simp only [vs', ArrVals.set, ArrSet.cons, ArrSet.nil, arrAtom]; framecalc⟩ rfl
 
 public theorem elimVars_call_pop {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}

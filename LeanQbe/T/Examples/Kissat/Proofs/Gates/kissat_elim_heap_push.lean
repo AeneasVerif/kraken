@@ -42,7 +42,7 @@ public theorem kissat_elim_heap_push_wp (Γ : Env)
     (hDown : Γ.Has "kissat_elim_heap_down" elimHeapDownSpec) :
     ∀ a m Q X, elimHeapPushSpec a m Q X →
       Func.wp Γ kissat_elim_heap_push_body a m Q X := by
-  rintro ⟨hp, hlen, v, ⟨⟩⟩ m0 Q X ⟨h, wvec, wstk, qs, ws1, sc, ss, R, hb, hlay, hm0, hQ⟩
+  rintro ⟨hp, hlen, v, ⟨⟩⟩ m0 Q X ⟨h, wvec, wstk, qs, ws1, sc, ss, ws2, R, hb, hocc, hlay, hm0, hQ⟩
   have hsc := hb.score
   have hhp := hb.heap
   have hmx := hhp.max_vars_lt
@@ -58,9 +58,9 @@ public theorem kissat_elim_heap_push_wp (Γ : Env)
     · ftactic =>
         refine wp_call_of_spec _ _ (hScore _ _ _ X ?_)
         dsimp only [eliminateVariableScoreSpec, vals, Arg.val]
-        refine ⟨h, wvec, wstk, qs, sc,
+        refine ⟨h, wvec, wstk, qs, sc, ws2,
           array (t := i32) h.work_stk1 ws1 ⋆ array64 h.sim_sig ss ⋆ R,
-          hsc, hlay, by framecalc, fun nk => ?_⟩
+          hsc, hocc, hlay, by framecalc, fun nk => ?_⟩
         have hv_lt : v.toNat < h.cur_vars.toNat := by grind
         have hlen_le : hlen.toNat ≤ h.cur_vars.toNat := by grind
         have hmv_v : h.max_vars.toNat + v.toNat < ws1.length := by omega
@@ -71,7 +71,7 @@ public theorem kissat_elim_heap_push_wp (Γ : Env)
             (Eq (h.At hp) ⋆ array (t := i32) h.watch_vec wvec ⋆
               array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.q_stamp qs ⋆
               array64 h.score sc ⋆ array (t := i32) h.work_stk1 ws1' ⋆
-              array64 h.sim_sig ss' ⋆ R) m1
+              array64 h.sim_sig ss' ⋆ bveOccFrame h ws2 ⋆ R) m1
         sym =>
           fsteps_nogrp
           ftactic =>
@@ -97,7 +97,8 @@ public theorem kissat_elim_heap_push_wp (Γ : Env)
                         refine ⟨h, ws1b, ss1,
                           array (t := i32) h.watch_vec wvec ⋆
                             array (t := i32) h.watch_stk wstk ⋆
-                            array (t := i32) h.q_stamp qs ⋆ array64 h.score sc ⋆ R,
+                            array (t := i32) h.q_stamp qs ⋆ array64 h.score sc ⋆
+                            bveOccFrame h ws2 ⋆ R,
                           ⟨hhp.max_vars_lt, hcv, by omega, by omega⟩, by framecalc,
                           fun ws1' m2 hws1' hm2 => ?_⟩
                         rw [wp_ret]
@@ -123,7 +124,8 @@ public theorem kissat_elim_heap_push_wp (Γ : Env)
                             refine ⟨h, ws1, ss1,
                               array (t := i32) h.watch_vec wvec ⋆
                                 array (t := i32) h.watch_stk wstk ⋆
-                                array (t := i32) h.q_stamp qs ⋆ array64 h.score sc ⋆ R,
+                                array (t := i32) h.q_stamp qs ⋆ array64 h.score sc ⋆
+                                bveOccFrame h ws2 ⋆ R,
                               ⟨hhp.max_vars_lt, hcv, hws1, hss1_len⟩, by framecalc,
                               fun ws1' m2 hws1' hm2 => ?_⟩
                             rw [wp_jump]
@@ -141,7 +143,7 @@ public theorem kissat_elim_heap_push_wp (Γ : Env)
                                     array (t := i32) h.watch_vec wvec ⋆
                                       array (t := i32) h.watch_stk wstk ⋆
                                       array (t := i32) h.q_stamp qs ⋆
-                                      array64 h.score sc ⋆ R,
+                                      array64 h.score sc ⋆ bveOccFrame h ws2 ⋆ R,
                                     ⟨hhp.max_vars_lt, hcv, hws1, hss1_len⟩, by framecalc,
                                     fun ws1' m2 hws1' hm2 => ?_⟩
                                   rw [wp_jump]

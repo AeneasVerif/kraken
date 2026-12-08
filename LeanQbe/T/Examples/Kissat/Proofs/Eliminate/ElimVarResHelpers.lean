@@ -749,16 +749,18 @@ public theorem elimVar_call_heap_push {Γ : Env} {F : ElimExtraFrame} {F0 : CNF 
   have hlay : WatchStackLayout h.cur_vars.toNat h.wlen.toNat vs.watch_vec vs.watch_stk := by
     have hm0 := hs.wit.watches; unfold ModeWatchesInv at hm0
     rw [ite_eq_right_iff.mpr (fun hd => absurd hd hs.dense)] at hm0; exact hm0.layout
-  refine ⟨h, vs.watch_vec, vs.watch_stk, vs.q_stamp, vs.work_stk1, vs.score, vs.sim_sig,
+  refine ⟨h, vs.watch_vec, vs.watch_stk, vs.q_stamp, vs.work_stk1, vs.work_stk2, vs.score,
+    vs.sim_sig,
     ArrSet h (elimVarArrs.filter (· ∉
-      ([.watch_vec, .watch_stk, .q_stamp, .score, .work_stk1, .sim_sig] :
+      ([.watch_vec, .watch_stk, .q_stamp, .score, .work_stk1, .work_stk2, .sim_sig] :
         List ArrayFieldTag))) vs ⋆ R,
     ⟨⟨hs.bounds.max_vars_lt, hs.bounds.wcap_lt, hs.bounds.cur_vars_le, hs.bounds.wlen_le,
       hs.lens .watch_vec (by decide), hs.lens .watch_stk (by decide),
       hs.lens .q_stamp (by decide), hs.lens .score (by decide)⟩,
      ⟨hs.bounds.max_vars_lt, hs.bounds.cur_vars_le,
       hs.lens .work_stk1 (by decide), hs.lens .sim_sig (by decide)⟩⟩,
-    hlay, by framecalc, fun hlen' ws1' ss' m' hws1 hss hle hm' => ?_⟩
+    hs.lens .work_stk2 (by decide), hlay, by framecalc,
+    fun hlen' ws1' ss' m' hws1 hss hle hm' => ?_⟩
   let vs' : ArrVals := { vs with work_stk1 := ws1', sim_sig := ss' }
   exact hK hlen' vs' m' (hle hhlen)
     ⟨hs.frame, hs.bounds, hs.cap,
@@ -766,7 +768,7 @@ public theorem elimVar_call_heap_push {Γ : Env} {F : ElimExtraFrame} {F0 : CNF 
      coreWitnessInv_congr hs.wit rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
        rfl rfl rfl rfl rfl rfl rfl rfl rfl,
      hs.lm, hs.tmk, hs.nodup, hs.refs_mono, hs.dense, hs.gu23,
-     by fcarve [.watch_vec, .watch_stk, .q_stamp, .score, .work_stk1, .sim_sig]
+     by fcarve [.watch_vec, .watch_stk, .q_stamp, .score, .work_stk1, .work_stk2, .sim_sig]
         simp only [vs', ArrSet.cons, ArrSet.nil, arrAtom]; framecalc⟩
     rfl rfl rfl rfl rfl rfl
 

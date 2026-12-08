@@ -170,24 +170,36 @@ public theorem kissat_bve_elim_clause_wp (Γ : Env)
         framecalc
     · ftactic =>
         let hdr := ar0[cr.toNat]'(by omega)
+        let h0 := h.set_ant_sz 0#64
         refine wp_call_of_spec _ _ (hDec _ _ _ X ?_)
         dsimp only [decClauseCountSpec, vals, Arg.val]
-        refine ⟨h,
+        refine ⟨h0,
           array (t := i8) h.values vals0 ⋆ array (t := i32) h.flags fl0 ⋆
             array (t := i32) h.arena ar0 ⋆ array (t := i32) h.watch_vec wv0 ⋆
             array (t := i32) h.watch_stk ws0 ⋆ array (t := i32) h.q_stamp qs0 ⋆
             array64 h.score sc0 ⋆ array (t := i32) h.work_stk1 ws10 ⋆
             array64 h.sim_sig ss0 ⋆ array (t := i32) h.scratch_buf scr0 ⋆ R,
           by framecalc, fun m1 hm1 => ?_⟩
-        let h1 := decClauseCountHdr h hdr
-        have hrel01 : GatesBveHdrRel h h1 := decClauseCountHdr_rel h hdr
+        let h1 := decClauseCountHdr h0 hdr
+        have hrel01 : GatesBveHdrRel h0 h1 := decClauseCountHdr_rel h0 hdr
         rcases hrel01 with ⟨ag1, ni1, nr1, h1_eq⟩
-        have hrel01' : GatesBveHdrRel h h1 := ⟨ag1, ni1, nr1, h1_eq⟩
+        have hrel01' : GatesBveHdrRel h0 h1 := ⟨ag1, ni1, nr1, h1_eq⟩
         let h2 := h1.set_arena_garbage (h1.arena_garbage + 3#64 + sz.setWidth 64)
-        have hrel02 : GatesBveHdrRel h h2 :=
+        have hrel02_0 : GatesBveHdrRel h0 h2 :=
           set_arena_garbage_of_hdrRel hrel01' _
-        have hcfg02 : h.CfgEq h2 := gatesBveHdrRel_cfgEq hrel02
-        have hb2 : GatesBveBounds h2 := gatesBveHdrRel_bounds hb hrel02
+        have h2_ant : h2.ant_sz = 0#64 := by
+          rcases hrel02_0 with ⟨ag2, ni2, nr2, h2_eq⟩
+          rw [h2_eq]; rfl
+        have hrel02_rest : GatesBveHdrRel h (h2.set_ant_sz h.ant_sz) := by
+          rcases hrel02_0 with ⟨ag2, ni2, nr2, h2_eq⟩
+          refine ⟨ag2, ni2, nr2, ?_⟩
+          rw [h2_eq]
+          cases h; rfl
+        have hcfg02_rest : h.CfgEq (h2.set_ant_sz h.ant_sz) :=
+          gatesBveHdrRel_cfgEq hrel02_rest
+        have hb0 : GatesBveBounds h0 :=
+          ⟨hb.1, hb.2, hb.3, hb.4, hb.5, hb.6, hb.7, hb.8⟩
+        have hb2 : GatesBveBounds h2 := gatesBveHdrRel_bounds hb0 hrel02_0
         have h2_ptr : h2.values = h.values ∧ h2.flags = h.flags ∧ h2.arena = h.arena ∧
             h2.watch_vec = h.watch_vec ∧ h2.watch_stk = h.watch_stk ∧ h2.q_stamp = h.q_stamp ∧
             h2.score = h.score ∧ h2.work_stk1 = h.work_stk1 ∧ h2.sim_sig = h.sim_sig ∧
@@ -195,7 +207,7 @@ public theorem kissat_bve_elim_clause_wp (Γ : Env)
             h2.max_vars = h.max_vars ∧ h2.wcap = h.wcap ∧ h2.wlen = h.wlen ∧
             h2.arena_cap = h.arena_cap ∧ h2.arena_len = h.arena_len ∧
             h2.scratch_cap = h.scratch_cap := by
-          rcases hrel02 with ⟨ag2, ni2, nr2, h2_eq⟩
+          rcases hrel02_0 with ⟨ag2, ni2, nr2, h2_eq⟩
           rw [h2_eq]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
             rfl, rfl, rfl⟩
         let ar1 := ar0.set cr.toNat (hdr ||| 0x00080000#32)
@@ -292,7 +304,9 @@ public theorem kissat_bve_elim_clause_wp (Γ : Env)
                                     fsteps_nogrp
                                     · ftactic =>
                                         have huv_lt : uv.toNat < h.cur_vars.toNat := by
-                                          simp only [decClauseCountHdr_cur_vars] at *; grind
+                                          have h0_cv : h0.cur_vars = h.cur_vars := rfl
+                                          simp only [decClauseCountHdr_cur_vars, h0_cv] at *
+                                          grind
                                         have huv_fl : uv.toNat < fli.length := by omega
                                         sym =>
                                           fsteps_nogrp
@@ -332,12 +346,13 @@ public theorem kissat_bve_elim_clause_wp (Γ : Env)
                                                     refine wp_call_of_spec _ _
                                                       (hPush _ _ _ X ?_)
                                                     dsimp only [elimHeapPushSpec, vals, Arg.val]
-                                                    refine ⟨h2, wv0, ws0, qs0, ws1i, sc0, ssi,
+                                                    refine ⟨h2, wv0, ws0, qs0, ws1i, sc0, ssi, none,
                                                       array (t := i8) h2.values vals0 ⋆
                                                         array (t := i32) h2.flags fl' ⋆
                                                         array (t := i32) h2.arena ar1 ⋆
                                                         array (t := i32) h2.scratch_buf scri ⋆ R,
-                                                      ?_, hlay2, by framecalc,
+                                                      ?_, by simp [BveOccOk, h2_ant], hlay2,
+                                                      by dsimp only [bveOccFrame]; framecalc,
                                                       fun hlen' ws1' ss' m4 hws1' hss' hhlen'
                                                         hm4 => ?_⟩
                                                     · refine ⟨⟨hb2.max_vars_lt, hb2.wcap_lt,
@@ -352,6 +367,7 @@ public theorem kissat_bve_elim_clause_wp (Γ : Env)
                                                       · rw [hb2_mv]; exact hws1i
                                                       · rw [hb2_mv]; exact hssi
                                                     · rw [hb2_mv] at hws1' hss'
+                                                      dsimp only [bveOccFrame] at hm4
                                                       sym =>
                                                         fsteps_nogrp
                                                         ftactic =>
@@ -414,34 +430,38 @@ public theorem kissat_bve_elim_clause_wp (Γ : Env)
                   · ftactic =>
                       let vsf := ((((vs.set .arena ar1).set .flags fli).set .scratch_buf scri).set
                         .work_stk1 ws1i).set .sim_sig ssi
+                      let h2f := h2.set_ant_sz h.ant_sz
                       have hfli_len : fli.length = h.max_vars.toNat := hfl_rel.1.trans hfl_len
                       have hscri_len : scri.length = h.scratch_cap.toNat :=
                         hscr_fr.1.trans hscr_len
-                      have hlenf : ArrLensOk h2 bveElimClauseArrs vsf := by
+                      have hlenf : ArrLensOk h2f bveElimClauseArrs vsf := by
                         refine arrLensOk_set (arrLensOk_set (arrLensOk_set (arrLensOk_set
                           (arrLensOk_set
-                            (arrLensOk_subset_congr_hdr hcfg02 (fun _ hx => hx) hlen)
+                            (arrLensOk_subset_congr_hdr hcfg02_rest (fun _ hx => hx) hlen)
                             .arena ar1 ?_)
                           .flags fli ?_)
                           .scratch_buf scri ?_)
                           .work_stk1 ws1i ?_)
                           .sim_sig ssi ?_
-                        · dsimp only [expectedArrLen]
+                        · change ar1.length = h2.arena_cap.toNat
                           rw [h2_ptr.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact har1_len
-                        · dsimp only [expectedArrLen]
+                        · change fli.length = h2.max_vars.toNat
                           rw [h2_ptr.2.2.2.2.2.2.2.2.2.2.2.1]; exact hfli_len
-                        · dsimp only [expectedArrLen]
+                        · change scri.length = h2.scratch_cap.toNat
                           rw [h2_ptr.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2]; exact hscri_len
-                        · dsimp only [expectedArrLen]
+                        · change ws1i.length = 2 * h2.max_vars.toNat
                           rw [h2_ptr.2.2.2.2.2.2.2.2.2.2.2.1]; exact hws1i
-                        · dsimp only [expectedArrLen]
+                        · change ssi.length = h2.max_vars.toNat
                           rw [h2_ptr.2.2.2.2.2.2.2.2.2.2.2.1]; exact hssi
-                      refine hQ h2 vsf mi hrel02 hlenf rfl rfl rfl rfl rfl hfl_rel hgarb hscr_fr
-                        hhidx_le ?_
-                      rw [bveElimClauseArrs]
-                      simp only [ArrSet.cons, ArrSet.nil, arrAtom]
-                      dsimp only [vsf, ArrVals.set]
-                      framecalc
+                      sym =>
+                        fsteps_nogrp
+                        ftactic =>
+                          refine hQ h2f vsf _ hrel02_rest hlenf rfl rfl rfl rfl rfl hfl_rel hgarb
+                            hscr_fr hhidx_le ?_
+                          rw [bveElimClauseArrs]
+                          simp only [ArrSet.cons, ArrSet.nil, arrAtom]
+                          dsimp only [vsf, ArrVals.set, h2f]
+                          framecalc
               · intro J hJ
                 simp only [wp_jump]
                 exact hJ sz.toNat (0#32, ()) m2 ⟨by simp, rfl, fl0, scr0, ws10, ss0,
@@ -451,12 +471,16 @@ public theorem kissat_bve_elim_clause_wp (Γ : Env)
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    have h16 : 16384 ≤ h.scratch_cap.toNat := by
-                      simp only [decClauseCountHdr_scratch_cap] at *; grind
-                    exact ⟨by simp [bveHeapIdx, h16], by rw [← hpk_ar_eq]; framecalc⟩
+                    rename_i hc
+                    rw [decClauseCountHdr_scratch_cap] at hc
+                    have h16 : 16384 ≤ h.scratch_cap.toNat := hc
+                    exact ⟨by simp [bveHeapIdx, h16],
+                      by rw [← hpk_ar_eq]; simpa only [Std.ExtHashMap.sep_assoc] using hm_post⟩
                 · ftactic =>
-                    have h16 : ¬ 16384 ≤ h.scratch_cap.toNat := by
-                      simp only [decClauseCountHdr_scratch_cap] at *; grind
-                    exact ⟨by simp [bveHeapIdx, h16], by rw [← hpk_ar_eq]; framecalc⟩
+                    rename_i hc
+                    rw [decClauseCountHdr_scratch_cap] at hc
+                    have h16 : ¬ 16384 ≤ h.scratch_cap.toNat := hc
+                    exact ⟨by simp [bveHeapIdx, h16],
+                      by rw [← hpk_ar_eq]; simpa only [Std.ExtHashMap.sep_assoc] using hm_post⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Gates

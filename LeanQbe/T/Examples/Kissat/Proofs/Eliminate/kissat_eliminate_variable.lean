@@ -91,9 +91,10 @@ private theorem ev_finish_hhi {F : ElimExtraFrame} {F0 : CNF Nat}
     hr huns hs.gu23 hs.mem
 
 private abbrev evPureWeakenExpr (p : Tup Val [i64, i32]) (pl nl neg_off np nn : BitVec 32)
-    (ext_ok : Bool) (Jnonpure : Cont []) : Expr Val Cont [i64] :=
-  Expr.jnz (Arg.var ext_ok) (Expr.group (fun _Js => Blocks.cons (fun (_p_37 : Tup Val []) =>
-    Expr.group (fun _Js => Blocks.cons (fun (_p_38 : Tup Val []) => Expr.let_ (Op.mk (OpCode.add
+    (ext_ok : Bool) (kRest : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
+  Expr.group (fun _Js => Blocks.cons (fun (_p_37 : Tup Val []) =>
+    Expr.jnz (Arg.var ext_ok)
+    (Expr.group (fun _Js => Blocks.cons (fun (_p_38 : Tup Val []) => Expr.let_ (Op.mk (OpCode.add
     i64) (Arg.var p.fst, Arg.imm 760, ())) fun p => Expr.store (t := i64) (Arg.imm 1) (Arg.var
     p.fst) (Expr.ret (Arg.imm 2, ()))) Blocks.nil) fun Js => Expr.group (fun _Js_2 => Blocks.cons
     (fun (_p_38 : Tup Val []) => Expr.group (fun _Js => Blocks.cons (fun (_p_39 : Tup Val []) =>
@@ -111,15 +112,18 @@ private abbrev evPureWeakenExpr (p : Tup Val [i64, i32]) (pl nl neg_off np nn : 
     (Arg.var p_38.fst) (Expr.call (as := [i64, i32, i32, i32]) (bs := [.bool])
     "kissat_bve_weaken_unit" (Arg.var p.fst, Arg.var pl, Arg.imm 0, Arg.var np, ()) fun p =>
     Expr.jnz (Arg.var p.fst) (Expr.jump Js_2.fst ()) (Expr.jump Js.fst ())) (Expr.jump Js_2.fst
-    ())) Blocks.nil) fun Js_2 => Expr.let_ (Op.mk (OpCode.cmp CmpOp.eq i32 Ty.bool rfl) (Arg.var
+    ()))
+    (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var p.fst, Arg.imm 760, ())) fun p =>
+     Expr.store (t := i64) (Arg.imm 1) (Arg.var p.fst) (Expr.ret (Arg.imm 2, ())))) Blocks.nil)
+  fun Js_2 => Expr.let_ (Op.mk (OpCode.cmp CmpOp.eq i32 Ty.bool rfl) (Arg.var
     np, Arg.imm 0, ())) fun p => Expr.jnz (Arg.var p.fst) (Expr.jump Js_2.fst ()) (Expr.let_
     (Op.mk (OpCode.cmp CmpOp.eq i32 Ty.bool rfl) (Arg.var nn, Arg.imm 0, ())) fun p => Expr.jnz
-    (Arg.var p.fst) (Expr.jump Js_2.fst ()) (Expr.jump Jnonpure ()))) (Expr.jump Jnonpure ())
+    (Arg.var p.fst) (Expr.jump Js_2.fst ()) kRest)
 
 private theorem ev_pure_weaken_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrameOk F)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {v pl nl neg_off np nn : BitVec 32}
     {ext_ok : Bool} {h0 h2 : FullHdr} {vs0 vs2 : ArrVals} {R : Mem 64 → Prop} {m2 : Mem 64}
-    {Q : Post [i64]} {X : XPost} {Jnonpure : Cont []}
+    {Q : Post [i64]} {X : XPost} {kRest : Expr Val Cont [i64]}
     (hWU : Γ.Has "kissat_bve_weaken_unit" (bveWeakenUnitSpecWith F))
     (hDeact : Γ.Has "kissat_deactivate_variable" (deactivateVariableSpecWith F))
     (hs2 : ElimVarInv F F0 F_cur hp h0 vs0 R h2 vs2 m2)
@@ -150,21 +154,28 @@ private theorem ev_pure_weaken_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFram
       (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       vs'.glue_used[23]? = vs0.glue_used[23]? →
       (Eq (h'.At hp) ⋆ ArrSet h' elimVarArrs vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m')
-    (hJnp : Jnonpure () m2) :
-    wp Γ Q X (evPureWeakenExpr (hp, v, ()) pl nl neg_off np nn ext_ok Jnonpure) m2 := by
+    (hRest : wp Γ Q X kRest m2) :
+    wp Γ Q X (evPureWeakenExpr (hp, v, ()) pl nl neg_off np nn ext_ok kRest) m2 := by
   dsimp only [evPureWeakenExpr]
   have hbhi2 : bveHeapIdx h2 = bveHeapIdx h0 := by simp only [bveHeapIdx, hsc2]
   have hscr_len2 : vs2.scratch_buf.length = h2.scratch_cap.toNat :=
     hs2.lens .scratch_buf (by decide)
-  cases ext_ok with
-  | false => sym => fsteps_nogrp
-  | true =>
-    sym =>
-     fsteps_nogrp
-     ftactic =>
-      refine wp_join_state (ts := []) (α := Unit) (fun _ => ()) (fun _ m' => m' = m2) ?_ ?_
-      · rintro _ ⟨⟩ m' hm'
-        subst m'; rw [Blocks.get_here]
+  refine wp_join_state (ts := []) (α := Unit) (fun _ => ()) (fun _ m' => m' = m2) ?_ ?_
+  · rintro _ ⟨⟩ m' hm'
+    subst m'; rw [Blocks.get_here]
+    cases ext_ok with
+    | false =>
+      have hm2_4 := ev_sep_lr4.mpr hs2.mem
+      sym =>
+       fsteps_nogrp
+       ftactic =>
+        rename_i mFin hmFin
+        exact ev_finish_hhi hQ (ev_set_oom hF hs2 hmFin) (fun _ => hhi2) 2#64
+          (Or.inr (Or.inl rfl)) (fun h => by cases h)
+    | true =>
+      sym =>
+       fsteps_nogrp
+       ftactic =>
         refine wp_join_state (ts := []) (α := FullHdr × ArrVals) (fun _ => ())
           (fun (hO, vsO) mO =>
             ElimVarInv F F0 F_cur hp h0 vs0 R hO vsO mO ∧
@@ -258,17 +269,18 @@ private theorem ev_pure_weaken_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFram
              · ftactic =>
                 exact hJmid (h2, vs2) m2
                   ⟨hs2, ⟨rfl, fun _ _ _ => rfl⟩, hhi2, by rw [hal2], hcv2, hsc2⟩
-      · intro _ hJdo
-        sym =>
-         fsteps_nogrp
-         · ftactic => exact hJdo () m2 rfl
-         · ftactic => exact hJdo () m2 rfl
+  · intro _ hJdo
+    sym =>
+     fsteps_nogrp
+     · ftactic => exact hJdo () m2 rfl
+     · ftactic => exact hJdo () m2 rfl
+     · ftactic => exact hRest
 
-private abbrev evGatesAndResExpr (p : Tup Val [i64, i32]) (ld scr vals tmp wvec : BitVec 64)
+private abbrev evGatesAndResExpr (p : Tup Val [i64, i32]) (ld scr vals tmp : BitVec 64)
     (pl nl neg_off pos_mask neg_mask gf_idx rg_idx np nn : BitVec 32)
-    (r_off cv2 lim_cls : BitVec 64) (use_m8 ext_ok : Bool)
+    (r_off cv2 lim_cls : BitVec 64) (use_m8 : Bool)
     (Jtail : Cont [i64, i64, i64, .bool]) : Expr Val Cont [i64] :=
-  Expr.jnz (Arg.var ext_ok)
+  Expr.jnz (Arg.imm true)
     (Expr.let_ (Op.mk (OpCode.cmp CmpOp.ugt i32 Ty.bool rfl) (Arg.var np, Arg.var nn, ()))
       fun p345 =>
     Expr.group (fun _Js_2 => Blocks.cons (fun (_p_43 : Tup Val []) =>
@@ -302,8 +314,8 @@ private abbrev evGatesAndResExpr (p : Tup Val [i64, i32]) (ld scr vals tmp wvec 
           Expr.load i64 (Arg.var p_60.fst) fun ld_13 =>
           Expr.let_ (Op.mk (OpCode.add i64) (Arg.var p.fst, Arg.imm 112, ())) fun p_61 =>
           Expr.load i64 (Arg.var p_61.fst) fun ld_14 =>
-          evResLoopsExpr p.fst ld scr vals tmp wvec ld_14 ld_13 r_off cv2 lim_cls pl nl np nn
-            neg_off pos_mask neg_mask ext_ok p345.fst p_55.fst p_59.fst Jtail))) Blocks.nil)
+          evResLoopsExpr p.fst ld scr vals tmp ld_14 ld_13 r_off cv2 lim_cls pl nl np nn
+            neg_off pos_mask neg_mask p345.fst p_55.fst p_59.fst Jtail))) Blocks.nil)
       fun Js =>
       Expr.jnz (Arg.var use_m8)
         (Expr.call (as := [i64, i32, i32, i32, .bool]) (bs := []) "kissat_find_gates_dir"
@@ -317,11 +329,11 @@ private abbrev evGatesAndResExpr (p : Tup Val [i64, i32]) (ld scr vals tmp wvec 
            Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p_fd.fst, Arg.imm 4, ())) fun p_fe =>
            Expr.let_ (Op.mk (OpCode.add i64) (Arg.var scr, Arg.var p_fe.fst, ())) fun p_ff =>
            Expr.store (Arg.imm (t := i32) 0) (Arg.var p_ff.fst) (Expr.jump Js.fst ()))))
-    (Expr.jump Jtail (Arg.var r_off, Arg.imm 0, Arg.imm 0, Arg.var ext_ok, ()))
+    (Expr.jump Jtail (Arg.var r_off, Arg.imm 0, Arg.imm 0, Arg.imm true, ()))
 
 private theorem ev_gates_and_res_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrameOk F)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp lim_cls : BitVec 64} {v pl nl np nn : BitVec 32}
-    {use_m8 ext_ok : Bool} {h0 h2 : FullHdr} {vs0 vs2 : ArrVals} {R : Mem 64 → Prop} {m2 : Mem 64}
+    {use_m8 : Bool} {h0 h2 : FullHdr} {vs0 vs2 : ArrVals} {R : Mem 64 → Prop} {m2 : Mem 64}
     {Q : Post [i64]} {X : XPost} {Jtail : Cont [i64, i64, i64, .bool]}
     (hDec : Γ.Has "kissat_dec_clause_count" (decClauseCountSpecWith F))
     (hPush : Γ.Has "kissat_elim_heap_push" (elimHeapPushSpecWith F))
@@ -375,31 +387,16 @@ private theorem ev_gates_and_res_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFr
         (if use_m8 then (4192#32 : BitVec 32).setWidth 64 else 1088#64).toNat →
       Jtail (rp, r_cnt, w_est, fit, ()) mT) :
     wp Γ Q X (evGatesAndResExpr (hp, v, ()) h0.scratch_cap h0.scratch_buf h0.values h0.tmp_lits
-      h0.watch_vec pl nl (if use_m8 then 2001#32 else 512#32)
+      pl nl (if use_m8 then 2001#32 else 512#32)
       (if use_m8 then 4002#32 else 1024#32) (if use_m8 then 4066#32 else 1040#32)
       (if use_m8 then 4130#32 else 1056#32) (if use_m8 then 4131#32 else 1057#32) np nn
       (if use_m8 then (4192#32).setWidth 64 else 1088#64) (h0.cur_vars <<< (1 : Nat))
-      lim_cls use_m8 ext_ok Jtail) m2 := by
+      lim_cls use_m8 Jtail) m2 := by
   dsimp only [evGatesAndResExpr]
   let neg_off : BitVec 32 := if use_m8 then 2001#32 else 512#32
-  let r_off : BitVec 64 := if use_m8 then (4192#32).setWidth 64 else 1088#64
-  cases ext_ok with
-  | false =>
-    sym =>
-     fsteps_nogrp
-     ftactic =>
-      have hr_off_le : r_off.toNat ≤ h0.scratch_cap.toNat := by
-        cases hm8 : use_m8 <;>
-          simp only [r_off, hm8, ↓reduceIte, Bool.false_eq_true] at huse_bounds ⊢ <;>
-          first
-          | (rw [FC.bv32_setWidth64_toNat]; change 4192 ≤ _; omega)
-          | (change 1088 ≤ _; omega)
-      exact hJtail r_off 0#64 0#64 false h2 vs2 m2 hs2 (by rw [hal2]) hal2 hcv2 hsc2
-        (fun _ _ => rfl) (fun _ _ => rfl) hhi2 (Nat.le_refl _) hr_off_le .nil
-  | true =>
-    sym =>
-     fsteps_nogrp
-     ftactic =>
+  sym =>
+   fsteps_nogrp
+   ftactic =>
       let GInv : (FullHdr × ArrVals) → Mem 64 → Prop :=
         fun (hG, vsG) mG =>
           ElimVarInv F F0 F_cur hp h0 vs0 R hG vsG mG ∧
@@ -826,78 +823,72 @@ public theorem kissat_eliminate_variable_wp_framed {Γ : Env} {F : ElimExtraFram
                             · rintro _ ext_ok m' hm'
                               subst m'
                               rw [Blocks.get_here]
-                              refine wp_join_state (ts := []) (α := Unit) (fun _ => ())
-                                (fun _ m' => m' = m2) ?_ ?_
-                              · rintro _ ⟨⟩ m' hm'
-                                subst m'
-                                rw [Blocks.get_here]
-                                have hm2_4b := ev_sep_lr4.mpr hs2.mem
-                                sym =>
-                                 fsteps_nogrp
-                                 ftactic =>
-                                  let PreTailInv : (BitVec 64 × BitVec 64 × BitVec 64 × Bool ×
-                                      FullHdr × ArrVals) → Mem 64 → Prop :=
-                                    fun (rp, r_cnt, w_est, fit, hT, vsT) mT =>
-                                      ElimVarInv F F0 F_cur hp h0 vs0 R hT vsT mT ∧
-                                      arenaClauseRefs vsT.arena hT.arena_len.toNat =
-                                        arenaClauseRefs vs2.arena h0.arena_len.toNat ∧
-                                      hT.arena_len = h0.arena_len ∧
-                                      hT.cur_vars = h0.cur_vars ∧
-                                      hT.scratch_cap = h0.scratch_cap ∧
-                                      (∀ i < np.toNat,
-                                        vsT.scratch_buf[i]? = vs2.scratch_buf[i]?) ∧
-                                      (∀ j < nn.toNat,
-                                        vsT.scratch_buf[neg_off.toNat + j]? =
-                                          vs2.scratch_buf[neg_off.toNat + j]?) ∧
-                                      (vsT.scratch_buf[bveHeapIdx hT]?.getD 0#32).toNat ≤
-                                        hT.cur_vars.toNat ∧
-                                      r_off.toNat ≤ rp.toNat ∧
-                                      rp.toNat ≤ h0.scratch_cap.toNat ∧
-                                      ResBufOk F_cur h0.cur_vars.toNat vsT.scratch_buf
-                                        rp.toNat r_off.toNat
-                                  refine wp_join_state (ts := [i64, i64, i64, .bool])
-                                    (α := BitVec 64 × BitVec 64 × BitVec 64 × Bool ×
-                                      FullHdr × ArrVals)
-                                    (fun s => (s.1, s.2.1, s.2.2.1, s.2.2.2.1, ()))
-                                    PreTailInv ?_ ?_
-                                  · rintro _ ⟨rp, r_cnt, w_est, fit, hT, vsT⟩ mT
-                                      ⟨hsT, hrefsT, halT, hcvT, hscT, hpsT, hnsT, hhiT,
-                                       hr_lo, hr_hi, hresT⟩
-                                    rw [Blocks.get_here]; dsimp only
-                                    have hbhiT : bveHeapIdx hT = bveHeapIdx h0 := by
-                                      simp only [bveHeapIdx, hscT]
-                                    refine elimVar_tail_wp hF hDef hWC hWU hDeact hCom hsT
-                                      (by rw [hscT]; omega) hhiT hv0
-                                      (by rw [hpl_toNat]; omega) (by rw [hnl_toNat]; omega)
-                                      (by rw [hscT]; exact hnp_bd) (by rw [hscT]; exact hnn_bd)
-                                      (by rw [hbhiT]; exact hnp_hi) (by rw [hbhiT]; exact hnn_hi)
-                                      (fun i hi => by
-                                        rw [hcvT, hpsT i hi]
-                                        exact bveWeakItemOk_congr_refs
-                                          (bveWeakItemOk_of_entry (hnp_ok.2 i hi)) hrefsT)
-                                      (fun j hj => by
-                                        rw [hcvT, hnsT j hj]
-                                        exact bveWeakItemOk_congr_refs
-                                          (bveWeakItemOk_of_entry (hnn_ok.2 j hj)) hrefsT)
-                                      hr_lo (by rw [hscT]; exact hr_hi)
-                                      (by rw [hcvT]; exact hresT) hQ
-                                  · intro _ hJtail
-                                    refine ev_gates_and_res_wp hF hDec hPush hFGD hGP hAsn
-                                      hs2 hal20 hcv20 hsc20 hscap_ge huse_bounds hhi2' hv0
-                                      hpl_toNat hnl_toNat hnp_ok.1 hnn_ok.1 hnp_ok.2 hnn_ok.2
-                                      hQ ?_
-                                    intro rp r_cnt w_est fit hT vsT mT hsT hrefsT halT hcvT hscT
-                                      hpsT hnsT hhiT hr_lo hr_hi hresT
-                                    exact hJtail (rp, r_cnt, w_est, fit, hT, vsT) mT
-                                      ⟨hsT, hrefsT, halT, hcvT, hscT, hpsT, hnsT, hhiT, hr_lo,
-                                       hr_hi, hresT⟩
-                              · intro _ hJnonpure
-                                exact ev_pure_weaken_wp hF hWU hDeact hs2 hal20 hcv20 hsc20
-                                  hscap_ge hhi2' hv0 (by rw [hpl_toNat]; omega)
-                                  (by rw [hnl_toNat]; omega) hnp_bd hnn_bd hnp_hi hnn_hi
-                                  (fun i hi => bveWeakItemOk_of_entry (hnp_ok.2 i hi))
-                                  (fun j hj => bveWeakItemOk_of_entry (hnn_ok.2 j hj))
-                                  hQ (hJnonpure () m2 rfl)
+                              refine ev_pure_weaken_wp hF hWU hDeact hs2 hal20 hcv20 hsc20
+                                hscap_ge hhi2' hv0 (by rw [hpl_toNat]; omega)
+                                (by rw [hnl_toNat]; omega) hnp_bd hnn_bd hnp_hi hnn_hi
+                                (fun i hi => bveWeakItemOk_of_entry (hnp_ok.2 i hi))
+                                (fun j hj => bveWeakItemOk_of_entry (hnn_ok.2 j hj)) hQ ?_
+                              have hm2_4b := ev_sep_lr4.mpr hs2.mem
+                              sym =>
+                               fsteps_nogrp
+                               ftactic =>
+                                let PreTailInv : (BitVec 64 × BitVec 64 × BitVec 64 × Bool ×
+                                    FullHdr × ArrVals) → Mem 64 → Prop :=
+                                  fun (rp, r_cnt, w_est, fit, hT, vsT) mT =>
+                                    ElimVarInv F F0 F_cur hp h0 vs0 R hT vsT mT ∧
+                                    arenaClauseRefs vsT.arena hT.arena_len.toNat =
+                                      arenaClauseRefs vs2.arena h0.arena_len.toNat ∧
+                                    hT.arena_len = h0.arena_len ∧
+                                    hT.cur_vars = h0.cur_vars ∧
+                                    hT.scratch_cap = h0.scratch_cap ∧
+                                    (∀ i < np.toNat,
+                                      vsT.scratch_buf[i]? = vs2.scratch_buf[i]?) ∧
+                                    (∀ j < nn.toNat,
+                                      vsT.scratch_buf[neg_off.toNat + j]? =
+                                        vs2.scratch_buf[neg_off.toNat + j]?) ∧
+                                    (vsT.scratch_buf[bveHeapIdx hT]?.getD 0#32).toNat ≤
+                                      hT.cur_vars.toNat ∧
+                                    r_off.toNat ≤ rp.toNat ∧
+                                    rp.toNat ≤ h0.scratch_cap.toNat ∧
+                                    ResBufOk F_cur h0.cur_vars.toNat vsT.scratch_buf
+                                      rp.toNat r_off.toNat
+                                refine wp_join_state (ts := [i64, i64, i64, .bool])
+                                  (α := BitVec 64 × BitVec 64 × BitVec 64 × Bool ×
+                                    FullHdr × ArrVals)
+                                  (fun s => (s.1, s.2.1, s.2.2.1, s.2.2.2.1, ()))
+                                  PreTailInv ?_ ?_
+                                · rintro _ ⟨rp, r_cnt, w_est, fit, hT, vsT⟩ mT
+                                    ⟨hsT, hrefsT, halT, hcvT, hscT, hpsT, hnsT, hhiT,
+                                     hr_lo, hr_hi, hresT⟩
+                                  rw [Blocks.get_here]; dsimp only
+                                  have hbhiT : bveHeapIdx hT = bveHeapIdx h0 := by
+                                    simp only [bveHeapIdx, hscT]
+                                  refine elimVar_tail_wp (ext_ok := ext_ok) hF hDef hWC hWU
+                                    hDeact hCom hsT
+                                    (by rw [hscT]; omega) hhiT hv0
+                                    (by rw [hpl_toNat]; omega) (by rw [hnl_toNat]; omega)
+                                    (by rw [hscT]; exact hnp_bd) (by rw [hscT]; exact hnn_bd)
+                                    (by rw [hbhiT]; exact hnp_hi) (by rw [hbhiT]; exact hnn_hi)
+                                    (fun i hi => by
+                                      rw [hcvT, hpsT i hi]
+                                      exact bveWeakItemOk_congr_refs
+                                        (bveWeakItemOk_of_entry (hnp_ok.2 i hi)) hrefsT)
+                                    (fun j hj => by
+                                      rw [hcvT, hnsT j hj]
+                                      exact bveWeakItemOk_congr_refs
+                                        (bveWeakItemOk_of_entry (hnn_ok.2 j hj)) hrefsT)
+                                    hr_lo (by rw [hscT]; exact hr_hi)
+                                    (by rw [hcvT]; exact hresT) hQ
+                                · intro _ hJtail
+                                  refine ev_gates_and_res_wp hF hDec hPush hFGD hGP hAsn
+                                    hs2 hal20 hcv20 hsc20 hscap_ge huse_bounds hhi2' hv0
+                                    hpl_toNat hnl_toNat hnp_ok.1 hnn_ok.1 hnp_ok.2 hnn_ok.2
+                                    hQ ?_
+                                  intro rp r_cnt w_est fit hT vsT mT hsT hrefsT halT hcvT hscT
+                                    hpsT hnsT hhiT hr_lo hr_hi hresT
+                                  exact hJtail (rp, r_cnt, w_est, fit, hT, vsT) mT
+                                    ⟨hsT, hrefsT, halT, hcvT, hscT, hpsT, hnsT, hhiT, hr_lo,
+                                     hr_hi, hresT⟩
                             · intro _ hJek
                               sym =>
                                fsteps_nogrp
