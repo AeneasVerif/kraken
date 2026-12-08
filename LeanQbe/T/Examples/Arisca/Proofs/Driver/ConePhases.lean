@@ -9,17 +9,7 @@ public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_next_word
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_apply
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_store_rule
 public import LeanQbe.T.Examples.Arisca.Proofs.Driver.Driver1Helpers
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.Arith
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
-import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
-meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
-import LeanQbe.T.Logic.C0StepAttr
-meta import LeanQbe.T.Logic.C0StepAttr
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import Kraken.Separation
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
 
 /-!
 # Cone Reducer Shared Invariants, Call Steps & Loop WP (`Arisca.Proofs.Driver.ConePhases`)
@@ -30,15 +20,15 @@ helper call steps (`cone_store_step`, `cone_apply_step`), and inner loop WP `ar_
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Driver
 
-open Std
 open LeanQbe.T
-open LeanQbe.T.C0Step
-open LeanQbe.T.ProofKit
-open LeanQbe.T.ProofUtil
-open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Arisca.Proofs.Lib
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.C0Grind LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca
 open LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Header
@@ -46,8 +36,38 @@ open LeanQbe.T.Examples.Arisca.Spec.Poly
 open LeanQbe.T.Examples.Arisca.Spec.Driver
 open LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Src.Driver
-open LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca.Proofs.Poly
+
+local macro "c0_omega" : tactic =>
+  `(tactic| c0_grind [FC.C0Stepper.normIdx_toNat_OfNat])
+
+public theorem cone_wp_call {Γ : LeanQbe.T.Env} {rs as bs : List Ty} {Q : Post rs} {X : XPost}
+    {f : Sym} {args : Tup (Arg Val) as} {k : Tup Val bs → Expr Val Cont rs} {m : Mem 64}
+    (h : Γ f as bs (vals args) m (fun r m' => wp Γ Q X (k r) m') X) :
+    wp Γ Q X (.call f args k) m :=
+  ⟨_, X, h, fun _ _ hp => hp, fun _ _ _ _ he => he⟩
+
+public theorem cone_wp_jnz_true {Γ : LeanQbe.T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {c : Arg Val .bool} {t f : Expr Val Cont rs} {m : Mem 64}
+    (hc : c.val = true) (ht : wp Γ Q X t m) :
+    wp Γ Q X (.jnz c t f) m :=
+  ⟨fun _ => ht, fun hf => (by cases hc.symm.trans hf)⟩
+
+public theorem cone_wp_jnz_false {Γ : LeanQbe.T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {c : Arg Val .bool} {t f : Expr Val Cont rs} {m : Mem 64}
+    (hc : c.val = false) (hf : wp Γ Q X f m) :
+    wp Γ Q X (.jnz c t f) m :=
+  ⟨fun ht => (by cases hc.symm.trans ht), fun _ => hf⟩
+
+private theorem cone_unpack_cur {A B C D E F G H I : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ I) m) :
+    (A ⋆ C ⋆ D ⋆ (B ⋆ E ⋆ F ⋆ G ⋆ H ⋆ I)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem cone_repack_cur {A B C D E F G H I : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ C ⋆ D ⋆ (B ⋆ E ⋆ F ⋆ G ⋆ H ⋆ I)) m) :
+    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ I) m :=
+  sep_cast h (by ac_rfl)
 
 /-- Bundled term-pool (`tMem`) and queue (`qMem`) backing arrays for `ar_do_cone`. -/
 public structure ConeArrs where
@@ -277,6 +297,23 @@ private theorem cone_rs_merge {s sA : ArCtxState} {cx : Val i64} {artBytes : Lis
     | _ => .ret (Arg.imm false, ())
   | _ => .ret (Arg.imm false, ())
 
+private def coneFindJnz : Nat → Expr Val Cont [.bool] → Expr Val Cont [.bool]
+  | 0, e => e
+  | _ + 1, e@(.jnz _ _ _) => e
+  | n + 1, e => coneFindJnz n (coneStepIgnore e)
+
+private def coneAfterNwExpr (cx : Val i64) (root k i v : Val i32) (okL : Val .bool)
+    (J : Cont [.bool, i32]) : Expr Val Cont [.bool] :=
+  match coneLoopExpr cx root k with
+  | .group (sig := [[.bool, .bits 32]]) bL _ =>
+    match coneFindJnz 5 (Blocks.get (bL (J, ())) .here (okL, i, ())) with
+    | .jnz _ (@Expr.call _ _ _ _ _ [.bool, .bits 32] _ kNw) _ =>
+      match kNw (true, v, ()) with
+      | .jnz _ t _ => t
+      | e => e
+    | e => e
+  | e => e
+
 private theorem cone_store_step {Γ : LeanQbe.T.Env}
     (hStore : Γ.Has "ar_store_rule" arStoreRuleSpec)
     {cx : Val i64} {root : BitVec 32} {s sL : ArCtxState} {artBytes : List UInt8}
@@ -339,7 +376,7 @@ private theorem cone_store_step {Γ : LeanQbe.T.Env}
     framecalc using hmL
   have hpt_pool : sL.ptop.toNat ≤ (if sL.pc.toNat = 0 then aL.pool0 else aL.pool1).length := by
     split <;> omega
-  apply wp_call_of_spec
+  apply cone_wp_call; dsimp only [vals, Arg.val]
   refine hStore _ _ _ _ ⟨sL, ruleOff, ruleN, rsM, rsL, rsH, rsPool,
     aL.tm0, aL.tm1, aL.ts0, aL.tl0, aL.th0, aL.ts1, aL.tl1, aL.th1, aL.pool0, aL.pool1,
     Valid, Rstore, hpcL, htcL, by rw [hsL]; dsimp only; exact hroot_lt,
@@ -363,7 +400,7 @@ private theorem cone_store_step {Γ : LeanQbe.T.Env}
     hm_store,
     fun okS s' ruleOff' ruleN' rsM' rsL' rsH' rsPool' m'
       hrsn' hrspt' hs'_eq hro' hrn' hrsm' hrsl' hrsh' hrsp' hokS hm' => ?_⟩
-  ar_hsteps_nogrp
+  dsimp only [wp, vals, Arg.val]
   have hs'_s : ConeSame s s' := by rw [hs'_eq, hsL]
   have hm'_fin : (arCtxMem cx s' ⋆ bytes s'.art artBytes ⋆
       array (t := i32) s'.rule_off ruleOff' ⋆ array (t := i32) s'.rule_n ruleN' ⋆
@@ -374,7 +411,7 @@ private theorem cone_store_step {Γ : LeanQbe.T.Env}
       (vq := aL.vq) (vqSkip := aL.vqSkip) (by rw [hs'_eq]) (by rw [hs'_eq]) (by rw [hs'_eq])
       (by rw [hs'_eq]) (by rw [hs'_eq]) (by rw [hs'_eq]) (by rw [hs'_eq])
       (by rw [hs'_eq]) (by rw [hs'_eq]) (by rw [hs'_eq])
-    simp only [Arg.val, Rstore, ConeArrs.tMemOf, ConeArrs.qMemOf] at hm' ⊢
+    simp only [Rstore, ConeArrs.tMemOf, ConeArrs.qMemOf] at hm' ⊢
     rw [show s'.art = s.art by rw [hs'_s], show s'.partner = s.partner by rw [hs'_s], h3]
     framecalc using hm'
   exact hQ okS s' ruleOff' ruleN' rsM' rsL' rsH' rsPool' aL m'
@@ -477,7 +514,7 @@ private theorem cone_apply_step {Γ : LeanQbe.T.Env}
     (hQ : ConeQ cx s artBytes ruleOff ruleN partnerArr rsM rsPool rsL rsH a0 Valid R Q) :
     wp Γ Q X (@Expr.call Val Cont [.bool] "ar_apply" [i64, i32] [.bool]
       (Arg.var cx, Arg.var sym, ()) fun p =>
-      Expr.jnz (Arg.var p.fst) kTrue (Expr.ret (Arg.imm false, ())) ) m := by
+      Expr.jnz (Arg.var p.fst) kTrue (Expr.ret (Arg.imm false, ()))) m := by
   have ⟨htm0_l, htm1_l, hts0_l, htl0_l, hth0_l, hts1_l, htl1_l, hth1_l, hp0_l, hp1_l,
     hqs_l, hql_l, hqh_l, hqm_l, hix_l, hix2_l, hbx_l, hvqo_l, hvq_l, hvqs_l,
     htbx_l, hix_eq⟩ := hcap0
@@ -510,7 +547,7 @@ private theorem cone_apply_step {Γ : LeanQbe.T.Env}
     simp only [Rapply, ConeArrs.tMemOf, ConeArrs.qMemOf] at hm ⊢
     rw [hcur1, hcur2, hcur3, hcur4]
     framecalc using hm
-  apply wp_call_of_spec
+  apply cone_wp_call; dsimp only [vals, Arg.val]
   refine hApply _ _ _ _ ⟨sAp, aL.tm0, aL.tm1, aL.ts0, aL.tl0, aL.th0, aL.ts1, aL.tl1, aL.th1,
     aL.pool0, aL.pool1, aL.qm, aL.qs, aL.ql, aL.qh, aL.ix, aL.ix2, aL.bx, aL.vqOff, aL.vq,
     aL.vqSkip, partnerArr, rsM.drop off, rsL.drop off, rsH.drop off, rsPool, Valid, Rapply,
@@ -564,20 +601,396 @@ private theorem cone_apply_step {Γ : LeanQbe.T.Env}
     · exact Or.inr ⟨h3.trans h1, h4.trans h2⟩
     · exact Or.inl ⟨h3.trans h2, h4.trans h1⟩
   cases hok_v : okA
-  · dsimp only
-    refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
-    ar_hstraight
+  · apply cone_wp_jnz_false rfl
     have hrsA : sA.rs_n = s.rs_n ∧ sA.rs_ptop = s.rs_ptop := by rw [hsA_s]; exact ⟨rfl, rfl⟩
     exact hQ false sA ruleOff ruleN rsM rsL rsH rsPool aA mA
       hpcA htcA (by rw [hrsA.1]; exact hrsn_le) (by rw [hrsA.2]; exact hrspt_le)
       (fun _ => hposA') (by dsimp only [ConeSame]; rw [hrsA.1, hrsA.2]; exact hsA_s)
       rfl rfl rfl rfl rfl rfl hlenA hixA_s (fun h => by cases h) hmA_repack
-  · dsimp only
-    refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
+  · apply cone_wp_jnz_true rfl
     obtain ⟨hSlA, hSortedA, hSigA, hTotA, hSyA, hPolyA⟩ := hokA hok_v
     exact hkTrue sA aA mA hpcA htcA htnA' hptA' hposA' hsA_s hlenA hixA_s
       hSlA hSortedA hSigA hTotA (fun hSb => hSyA s.n_nets.toNat (hSyL hSb) (hSyR hSb))
       hPolyA hmA_repack
+
+private theorem cone_apply_v_wp {Γ : LeanQbe.T.Env}
+    (hApply : Γ.Has "ar_apply" arApplySpec)
+    {cx : Val i64} {v off cnt : BitVec 32} {s sL sV : ArCtxState} {artBytes : List UInt8}
+    {ruleOff ruleN partnerArr rsM rsPool : List (BitVec 32)} {rsL rsH : List (BitVec 64)}
+    {a0 aL : ConeArrs} {Valid : (Nat → Bool) → Prop} {R : Mem 64 → Prop} {m' : Mem 64}
+    {Q : Tup Val [.bool] → Mem 64 → Prop} {X : XPost} {kTrue : Expr Val Cont [.bool]}
+    {σ0 : Nat → Bool}
+    (hV0 : Valid σ0)
+    (hpcL : sL.pc.toNat < 2) (htcL : sL.tc.toNat < 2)
+    (htnL : sL.tn.toNat ≤ s.tcap.toNat) (htcap30 : s.tcap.toNat < 2 ^ 30)
+    (hqcap16 : 16 ≤ s.qcap.toNat) (hqcap32 : s.qcap.toNat + 16 < 2 ^ 32)
+    (hptL : sL.ptop.toNat ≤ s.pcap.toNat) (hpcap32 : s.pcap.toNat < 2 ^ 32)
+    (hnnets30 : s.n_nets.toNat ≤ 0x3FFFFFFF) (h2nnets32 : 2 * s.n_nets.toNat < 2 ^ 32)
+    (hrsn_le : s.rs_n.toNat ≤ s.rs_cap.toNat) (hrspt_le : s.rs_ptop.toNat ≤ s.rs_pcap.toNat)
+    (hsV_pos : sV.pos.toNat ≤ s.nw.toNat) (hsL : ConeTQSame s sL)
+    (hsV_s : sV = { s with
+        pos := sV.pos, tc := sL.tc, tn := sL.tn, pc := sL.pc,
+        ptop := sL.ptop, qn := sL.qn, ix := sL.ix, ix2 := sL.ix2,
+        cur_rm := sL.cur_rm, cur_rl := sL.cur_rl, cur_rh := sL.cur_rh,
+        cur_rp := sL.cur_rp, cur_nr := sL.cur_nr })
+    (hcap0 : ConeArrs.CapOk s a0) (hlenL : ConeArrs.LenEq aL a0)
+    (hmasks : MasksOk s.modW s.mlo s.mhi) (hrpcap4g : s.rs_pcap.toNat ≤ 4000000000)
+    (hTotWords : monoTotalWords rsPool rsM s.rs_n.toNat ≤ s.rs_ptop.toNat)
+    (hRsOk : ∀ r < s.rs_n.toNat,
+      (rsPool.getD (rsM.getD r 0#32).toNat 0#32).toNat + 1 < 2 ^ 32)
+    (hRsSorted : RulesSorted rsPool rsM s.rs_n.toNat)
+    (hValRep : ∀ σ, Valid σ →
+      PartnerRep σ s.n_nets.toNat partnerArr ∧
+      RulesRep s.modW σ s ruleOff ruleN rsM rsL rsH rsPool)
+    (hixL : (sL.ix = s.ix ∧ sL.ix2 = s.ix2) ∨ (sL.ix = s.ix2 ∧ sL.ix2 = s.ix))
+    (hSlL : ∀ r < sL.tn.toNat,
+      MonoSliceOk (if sL.pc.toNat = 0 then aL.pool0 else aL.pool1)
+        ((if sL.tc.toNat = 0 then aL.tm0 else aL.tm1).getD r 0#32).toNat sL.ptop.toNat ∧
+      ((if sL.pc.toNat = 0 then aL.pool0 else aL.pool1).getD
+        ((if sL.tc.toNat = 0 then aL.tm0 else aL.tm1).getD r 0#32).toNat 0#32).toNat + 1 < 2 ^ 32)
+    (hSortedL : ∀ r < sL.tn.toNat,
+      MonoSorted (if sL.pc.toNat = 0 then aL.pool0 else aL.pool1)
+        ((if sL.tc.toNat = 0 then aL.tm0 else aL.tm1).getD r 0#32).toNat)
+    (hSigL : SigOk (if sL.pc.toNat = 0 then aL.pool0 else aL.pool1)
+      (if sL.tc.toNat = 0 then aL.tm0 else aL.tm1)
+      (if sL.tc.toNat = 0 then aL.ts0 else aL.ts1) sL.tn.toNat)
+    (hTotL : monoTotalWords (if sL.pc.toNat = 0 then aL.pool0 else aL.pool1)
+      (if sL.tc.toNat = 0 then aL.tm0 else aL.tm1) sL.tn.toNat ≤ sL.ptop.toNat)
+    (hSyL : SymsBound rsPool rsM s.rs_n.toNat s.n_nets.toNat →
+      SymsBound (if sL.pc.toNat = 0 then aL.pool0 else aL.pool1)
+        (if sL.tc.toNat = 0 then aL.tm0 else aL.tm1) sL.tn.toNat s.n_nets.toNat)
+    (hv_lt : v.toNat < s.n_nets.toNat) (hv_ne : ruleN.getD v.toNat 0#32 ≠ cNone32)
+    (hoff_eq : off.toNat = (ruleOff.getD v.toNat 0#32).toNat)
+    (hcnt_eq : cnt.toNat = (ruleN.getD v.toNat 0#32).toNat)
+    (hbd0 : (ruleOff.getD v.toNat 0#32).toNat + (ruleN.getD v.toNat 0#32).toNat ≤ s.rs_n.toNat)
+    (hoff_lt_m : off.toNat ≤ rsM.length) (hoff_lt_l : off.toNat ≤ rsL.length)
+    (hoff_lt_h : off.toNat ≤ rsH.length)
+    (hmAp : (arCtxMem cx
+        { sV with
+          cur_rm := sV.rs_m + BitVec.setWidth 64 off * 4#64,
+          cur_rl := sV.rs_l + BitVec.setWidth 64 off * 8#64,
+          cur_rh := sV.rs_h + BitVec.setWidth 64 off * 8#64,
+          cur_rp := sV.rs_pool,
+          cur_nr := cnt } ⋆
+      array (t := i32) sV.rule_off ruleOff ⋆ array (t := i32) sV.rule_n ruleN ⋆
+      (bytes sV.art artBytes ⋆ array (t := i32) sV.partner partnerArr ⋆
+        rsMem sV rsM rsL rsH rsPool ⋆ aL.tMemOf sV ⋆ aL.qMemOf sV ⋆ R)) m')
+    (hkTrue : ∀ sA (aA : ConeArrs) mA,
+      sA.pc.toNat < 2 → sA.tc.toNat < 2 →
+      sA.tn.toNat ≤ s.tcap.toNat → sA.ptop.toNat ≤ s.pcap.toNat →
+      sA.pos.toNat ≤ s.nw.toNat → ConeTQSame s sA → ConeArrs.LenEq aA a0 →
+      ((sA.ix = s.ix ∧ sA.ix2 = s.ix2) ∨ (sA.ix = s.ix2 ∧ sA.ix2 = s.ix)) →
+      (∀ r < sA.tn.toNat,
+        MonoSliceOk (if sA.pc.toNat = 0 then aA.pool0 else aA.pool1)
+          ((if sA.tc.toNat = 0 then aA.tm0 else aA.tm1).getD r 0#32).toNat sA.ptop.toNat ∧
+        ((if sA.pc.toNat = 0 then aA.pool0 else aA.pool1).getD
+          ((if sA.tc.toNat = 0 then aA.tm0 else aA.tm1).getD r 0#32).toNat 0#32).toNat + 1 <
+          2 ^ 32) →
+      (∀ r < sA.tn.toNat,
+        MonoSorted (if sA.pc.toNat = 0 then aA.pool0 else aA.pool1)
+          ((if sA.tc.toNat = 0 then aA.tm0 else aA.tm1).getD r 0#32).toNat) →
+      SigOk (if sA.pc.toNat = 0 then aA.pool0 else aA.pool1)
+        (if sA.tc.toNat = 0 then aA.tm0 else aA.tm1)
+        (if sA.tc.toNat = 0 then aA.ts0 else aA.ts1) sA.tn.toNat →
+      monoTotalWords (if sA.pc.toNat = 0 then aA.pool0 else aA.pool1)
+        (if sA.tc.toNat = 0 then aA.tm0 else aA.tm1) sA.tn.toNat ≤ sA.ptop.toNat →
+      (SymsBound rsPool rsM s.rs_n.toNat s.n_nets.toNat →
+        SymsBound (if sA.pc.toNat = 0 then aA.pool0 else aA.pool1)
+          (if sA.tc.toNat = 0 then aA.tm0 else aA.tm1) sA.tn.toNat s.n_nets.toNat) →
+      (∀ σ, Valid σ →
+        polyEval s.modW σ (if sA.pc.toNat = 0 then aA.pool0 else aA.pool1)
+          (if sA.tc.toNat = 0 then aA.tm0 else aA.tm1)
+          (if sA.tc.toNat = 0 then aA.tl0 else aA.tl1)
+          (if sA.tc.toNat = 0 then aA.th0 else aA.th1) sA.tn.toNat =
+        polyEval s.modW σ (if sL.pc.toNat = 0 then aL.pool0 else aL.pool1)
+          (if sL.tc.toNat = 0 then aL.tm0 else aL.tm1)
+          (if sL.tc.toNat = 0 then aL.tl0 else aL.tl1)
+          (if sL.tc.toNat = 0 then aL.th0 else aL.th1) sL.tn.toNat) →
+      (arCtxMem cx sA ⋆ bytes sA.art artBytes ⋆ array (t := i32) sA.rule_off ruleOff ⋆
+        array (t := i32) sA.rule_n ruleN ⋆ array (t := i32) sA.partner partnerArr ⋆
+        rsMem sA rsM rsL rsH rsPool ⋆ aA.tMemOf sA ⋆ aA.qMemOf sA ⋆ R) mA →
+      wp Γ Q X kTrue mA)
+    (hQ : ConeQ cx s artBytes ruleOff ruleN partnerArr rsM rsPool rsL rsH a0 Valid R Q) :
+    wp Γ Q X (@Expr.call Val Cont [.bool] "ar_apply" [i64, i32] [.bool]
+      (Arg.var cx, Arg.var (2#32 * v), ()) fun p =>
+      Expr.jnz (Arg.var p.fst) kTrue (Expr.ret (Arg.imm false, ()))) m' := by
+  have hoff_adr4 : BitVec.setWidth 64 off * 4#64 = BitVec.ofNat 64 (4 * off.toNat) := by
+    apply BitVec.eq_of_toNat_eq
+    simp [BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mul_comm off.toNat 4]
+  have hoff_adr8 : BitVec.setWidth 64 off * 8#64 = BitVec.ofNat 64 (8 * off.toNat) := by
+    apply BitVec.eq_of_toNat_eq
+    simp [BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mul_comm off.toNat 8]
+  have h2v_toNat : (2#32 * v).toNat = 2 * v.toNat := by
+    rw [BitVec.toNat_mul, show (2#32 : BitVec 32).toNat = 2 from rfl,
+      Nat.mod_eq_of_lt (by omega)]
+  let sAp := { sV with
+    cur_rm := sV.rs_m + BitVec.setWidth 64 off * 4#64,
+    cur_rl := sV.rs_l + BitVec.setWidth 64 off * 8#64,
+    cur_rh := sV.rs_h + BitVec.setWidth 64 off * 8#64,
+    cur_rp := sV.rs_pool,
+    cur_nr := cnt }
+  have hsAp_s : sAp = { s with
+      pos := sV.pos, tc := sL.tc, tn := sL.tn, pc := sL.pc,
+      ptop := sL.ptop, qn := sL.qn, ix := sL.ix, ix2 := sL.ix2,
+      cur_rm := sAp.cur_rm, cur_rl := sAp.cur_rl, cur_rh := sAp.cur_rh,
+      cur_rp := sAp.cur_rp, cur_nr := sAp.cur_nr } := by
+    dsimp only [sAp]; rw [hsV_s]
+  have hValRepV : ∀ σ, Valid σ →
+      RulesRep sV.modW σ sV ruleOff ruleN rsM rsL rsH rsPool := fun σ hV => by
+    rw [show sV.modW = s.modW by rw [hsV_s]; rfl]
+    exact cone_rulesRep_eq (s := s) (s' := sV) (by rw [hsV_s]) (by rw [hsV_s])
+      (by rw [hsV_s]) (by rw [hsV_s]) (by rw [hsV_s]) (hValRep σ hV).2
+  have hcurR : ∀ σ, Valid σ → CurRRep sAp.modW σ sAp.cur_nr.toNat
+      (2#32 * v).toNat (rsM.drop off.toNat) (rsL.drop off.toNat)
+      (rsH.drop off.toNat) rsPool := fun σ hV => by
+    dsimp only [sAp]; rw [h2v_toNat, hcnt_eq, hoff_eq]
+    exact curRRep_of_rulesRep_drop (hValRepV σ hV) (by rw [hsV_s]; exact hv_lt) hv_ne
+  have hcurSorted : ∀ r < sAp.cur_nr.toNat,
+      MonoSorted rsPool ((rsM.drop off.toNat).getD r 0#32).toNat := fun r hr => by
+    dsimp only [sAp] at hr
+    have hdrop : (rsM.drop off.toNat).getD r 0#32 = rsM.getD (off.toNat + r) 0#32 := by
+      simp [List.getD_eq_getElem?_getD, List.getElem?_drop]
+    rw [hdrop]; exact hRsSorted _ (by omega)
+  have hcurOk : ∀ r < sAp.cur_nr.toNat,
+      (rsPool.getD ((rsM.drop off.toNat).getD r 0#32).toNat 0#32).toNat + 1 <
+        2 ^ 32 := fun r hr => by
+    dsimp only [sAp] at hr
+    have hdrop : (rsM.drop off.toNat).getD r 0#32 = rsM.getD (off.toNat + r) 0#32 := by
+      simp [List.getD_eq_getElem?_getD, List.getElem?_drop]
+    rw [hdrop]; exact hRsOk _ (by omega)
+  have hcurTot : monoTotalWords rsPool (rsM.drop off.toNat) sAp.cur_nr.toNat ≤ 4000000000 := by
+    dsimp only [sAp]
+    have h1 := monoTotalWords_drop_le (pool := rsPool) (rsM := rsM)
+      (off := off.toNat) (cnt := cnt.toNat) (n := s.rs_n.toNat) (by omega)
+    omega
+  have hsAp_s' : ConeTQSame s sAp := by rw [hsAp_s]
+  refine cone_apply_step hApply (by rw [hsAp_s]; exact hpcL)
+    (by rw [hsAp_s]; exact htcL) (by rw [hsAp_s]; exact htnL)
+    htcap30 hqcap16 hqcap32 (by rw [hsAp_s]; exact hptL) hpcap32
+    hnnets30 h2nnets32 hrsn_le hrspt_le (by rw [hsAp_s]; exact hsV_pos)
+    hsAp_s' hoff_lt_m hoff_lt_l hoff_lt_h
+    (by dsimp only [sAp]; rw [show sV.rs_m = s.rs_m by rw [hsV_s], hoff_adr4])
+    (by dsimp only [sAp]; rw [show sV.rs_l = s.rs_l by rw [hsV_s], hoff_adr8])
+    (by dsimp only [sAp]; rw [show sV.rs_h = s.rs_h by rw [hsV_s], hoff_adr8])
+    (by dsimp only [sAp]; rw [hsV_s]) hcap0 hlenL hmasks ⟨σ0, hV0⟩
+    (fun σ hV => (hValRep σ hV).1) hcurR hcurSorted hcurOk hcurTot
+    (fun r hr => by
+      rw [show sAp.pc = sL.pc by rw [hsAp_s], show sAp.tc = sL.tc by rw [hsAp_s],
+        show sAp.ptop = sL.ptop by rw [hsAp_s]]
+      exact hSlL r (by rw [show sL.tn = sAp.tn by rw [hsAp_s]]; exact hr))
+    (fun r hr => by
+      rw [show sAp.pc = sL.pc by rw [hsAp_s], show sAp.tc = sL.tc by rw [hsAp_s]]
+      exact hSortedL r (by rw [show sL.tn = sAp.tn by rw [hsAp_s]]; exact hr))
+    (by rw [show sAp.pc = sL.pc by rw [hsAp_s], show sAp.tc = sL.tc by rw [hsAp_s],
+          show sAp.tn = sL.tn by rw [hsAp_s]]; exact hSigL)
+    (by rw [hsAp_s]; exact hTotL)
+    (by rw [show sAp.pc = sL.pc by rw [hsAp_s], show sAp.tc = sL.tc by rw [hsAp_s],
+          show sAp.tn = sL.tn by rw [hsAp_s]]; exact hSyL)
+    (fun hSb r hr x hx => by
+      dsimp only [sAp] at hr; rw [hcnt_eq] at hr
+      have hdrop : (rsM.drop off.toNat).getD r 0#32 = rsM.getD (off.toNat + r) 0#32 := by
+        simp [List.getD_eq_getElem?_getD, List.getElem?_drop]
+      rw [hdrop] at hx; exact hSb (off.toNat + r) (by omega) x hx)
+    (by rw [show sAp.ix = sL.ix by rw [hsAp_s, hsL],
+      show sAp.ix2 = sL.ix2 by rw [hsAp_s, hsL]]; exact hixL)
+    (by
+      have hqAp : aL.qMemOf sAp = aL.qMemOf sV :=
+        cone_qMem_eq rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+      have htAp : aL.tMemOf sAp = aL.tMemOf sV := by simp only [tMem]; rfl
+      have hrsAp : rsMem sAp rsM rsL rsH rsPool = rsMem sV rsM rsL rsH rsPool := by
+        simp only [rsMem]; rfl
+      rw [show sAp.art = sV.art from rfl, show sAp.rule_off = sV.rule_off from rfl,
+        show sAp.rule_n = sV.rule_n from rfl, show sAp.partner = sV.partner from rfl,
+        hrsAp, hqAp, htAp]
+      exact cone_repack_cur hmAp)
+    (fun sA aA mA hpcA htcA htnA hptA hposA hsA_s hlenA hixA_s
+      hSlA hSortedA hSigA hTotA hSyA hPolyA hmA =>
+      hkTrue sA aA mA hpcA htcA htnA hptA hposA hsA_s hlenA hixA_s
+        hSlA hSortedA hSigA hTotA hSyA
+        (fun σ hV => by
+          have hP := hPolyA σ hV
+          rwa [show sAp.modW = s.modW by rw [hsAp_s]; rfl,
+            show sAp.pc = sL.pc by rw [hsAp_s], show sAp.tc = sL.tc by rw [hsAp_s],
+            show sAp.tn = sL.tn by rw [hsAp_s]] at hP)
+        hmA) hQ
+
+private theorem cone_repack_ap {cx : Val i64} {sV : ArCtxState}
+    {rm rl rh rp : BitVec 64} {nr : BitVec 32}
+    {ruleOff ruleN : List (BitVec 32)} {Rstep : Mem 64 → Prop} {m' : Mem 64}
+    (hm : (bytes cx (((((sV.toArCtx.set_cur_rm rm).set_cur_rl rl).set_cur_rh rh).set_cur_rp
+        rp).set_cur_nr nr).toBytes ⋆
+      (array (t := i32) sV.rule_off ruleOff ⋆ (array (t := i32) sV.rule_n ruleN ⋆ Rstep))) m')
+    (hl : ArCtxLengthsOk sV) :
+    (arCtxMem cx { sV with cur_rm := rm, cur_rl := rl, cur_rh := rh, cur_rp := rp, cur_nr := nr } ⋆
+      array (t := i32) sV.rule_off ruleOff ⋆ array (t := i32) sV.rule_n ruleN ⋆ Rstep) m' := by
+  have hl' : ArCtxLengthsOk
+      { sV with cur_rm := rm, cur_rl := rl, cur_rh := rh, cur_rp := rp, cur_nr := nr } := by
+    simp only [arCtxLengthsOk_iff] at hl ⊢; exact hl
+  framecalc using hm
+
+private theorem cone_step_v_wp {Γ : LeanQbe.T.Env}
+    (hApply : Γ.Has "ar_apply" arApplySpec)
+    {cx : Val i64} {root k i v : BitVec 32} {okL : Bool} {J : Cont [.bool, i32]}
+    {s sL sV : ArCtxState} {artBytes : List UInt8}
+    {ruleOff ruleN partnerArr rsM rsPool : List (BitVec 32)} {rsL rsH : List (BitVec 64)}
+    {a0 aL : ConeArrs} {Valid : (Nat → Bool) → Prop} {R : Mem 64 → Prop} {mV : Mem 64}
+    {Q : Tup Val [.bool] → Mem 64 → Prop} {X : XPost} {σ0 : Nat → Bool}
+    (hV0 : Valid σ0) (hRep0 : RulesRep s.modW σ0 s ruleOff ruleN rsM rsL rsH rsPool)
+    (hro_len : s.n_nets.toNat ≤ ruleOff.length) (hrn_len : s.n_nets.toNat ≤ ruleN.length)
+    (hrsm_len : s.rs_cap.toNat ≤ rsM.length) (hrsl_len : s.rs_cap.toNat ≤ rsL.length)
+    (hrsh_len : s.rs_cap.toNat ≤ rsH.length)
+    (hi_lt : i.toNat < k.toNat) (hip1 : (i + 1).toNat = i.toNat + 1)
+    (hpcL : sL.pc.toNat < 2) (htcL : sL.tc.toNat < 2)
+    (htnL : sL.tn.toNat ≤ s.tcap.toNat) (htcap30 : s.tcap.toNat < 2 ^ 30)
+    (hqcap16 : 16 ≤ s.qcap.toNat) (hqcap32 : s.qcap.toNat + 16 < 2 ^ 32)
+    (hptL : sL.ptop.toNat ≤ s.pcap.toNat) (hpcap32 : s.pcap.toNat < 2 ^ 32)
+    (hnnets30 : s.n_nets.toNat ≤ 0x3FFFFFFF) (h2nnets32 : 2 * s.n_nets.toNat < 2 ^ 32)
+    (hrsn_le : s.rs_n.toNat ≤ s.rs_cap.toNat) (hrspt_le : s.rs_ptop.toNat ≤ s.rs_pcap.toNat)
+    (hsV_pos : sV.pos.toNat ≤ s.nw.toNat) (hsL : ConeTQSame s sL)
+    (hsV_eq : sV = { sL with pos := sL.pos + 1 })
+    (hsV_s : sV = { s with
+        pos := sV.pos, tc := sL.tc, tn := sL.tn, pc := sL.pc,
+        ptop := sL.ptop, qn := sL.qn, ix := sL.ix, ix2 := sL.ix2,
+        cur_rm := sL.cur_rm, cur_rl := sL.cur_rl, cur_rh := sL.cur_rh,
+        cur_rp := sL.cur_rp, cur_nr := sL.cur_nr })
+    (hcap0 : ConeArrs.CapOk s a0) (hlenL : ConeArrs.LenEq aL a0)
+    (hmasks : MasksOk s.modW s.mlo s.mhi) (hrpcap4g : s.rs_pcap.toNat ≤ 4000000000)
+    (hTotWords : monoTotalWords rsPool rsM s.rs_n.toNat ≤ s.rs_ptop.toNat)
+    (hRsOk : ∀ r < s.rs_n.toNat,
+      (rsPool.getD (rsM.getD r 0#32).toNat 0#32).toNat + 1 < 2 ^ 32)
+    (hRsSorted : RulesSorted rsPool rsM s.rs_n.toNat)
+    (hValRep : ∀ σ, Valid σ →
+      PartnerRep σ s.n_nets.toNat partnerArr ∧
+      RulesRep s.modW σ s ruleOff ruleN rsM rsL rsH rsPool)
+    (hixL : (sL.ix = s.ix ∧ sL.ix2 = s.ix2) ∨ (sL.ix = s.ix2 ∧ sL.ix2 = s.ix))
+    (hSlL : ∀ r < sL.tn.toNat,
+      MonoSliceOk (if sL.pc.toNat = 0 then aL.pool0 else aL.pool1)
+        ((if sL.tc.toNat = 0 then aL.tm0 else aL.tm1).getD r 0#32).toNat sL.ptop.toNat ∧
+      ((if sL.pc.toNat = 0 then aL.pool0 else aL.pool1).getD
+        ((if sL.tc.toNat = 0 then aL.tm0 else aL.tm1).getD r 0#32).toNat 0#32).toNat + 1 < 2 ^ 32)
+    (hSortedL : ∀ r < sL.tn.toNat,
+      MonoSorted (if sL.pc.toNat = 0 then aL.pool0 else aL.pool1)
+        ((if sL.tc.toNat = 0 then aL.tm0 else aL.tm1).getD r 0#32).toNat)
+    (hSigL : SigOk (if sL.pc.toNat = 0 then aL.pool0 else aL.pool1)
+      (if sL.tc.toNat = 0 then aL.tm0 else aL.tm1)
+      (if sL.tc.toNat = 0 then aL.ts0 else aL.ts1) sL.tn.toNat)
+    (hTotL : monoTotalWords (if sL.pc.toNat = 0 then aL.pool0 else aL.pool1)
+      (if sL.tc.toNat = 0 then aL.tm0 else aL.tm1) sL.tn.toNat ≤ sL.ptop.toNat)
+    (hSyL : SymsBound rsPool rsM s.rs_n.toNat s.n_nets.toNat →
+      SymsBound (if sL.pc.toNat = 0 then aL.pool0 else aL.pool1)
+        (if sL.tc.toNat = 0 then aL.tm0 else aL.tm1) sL.tn.toNat s.n_nets.toNat)
+    (hPolyL : ∀ σ, Valid σ →
+      polyEval s.modW σ (if sL.pc.toNat = 0 then aL.pool0 else aL.pool1)
+        (if sL.tc.toNat = 0 then aL.tm0 else aL.tm1)
+        (if sL.tc.toNat = 0 then aL.tl0 else aL.tl1)
+        (if sL.tc.toNat = 0 then aL.th0 else aL.th1) sL.tn.toNat =
+          bv s.modW (σ (2 * root.toNat)))
+    (hmV' : (arCtxMem cx sV ⋆ bytes sV.art artBytes ⋆
+      array (t := i32) sV.rule_off ruleOff ⋆ array (t := i32) sV.rule_n ruleN ⋆
+      array (t := i32) sV.partner partnerArr ⋆ rsMem sV rsM rsL rsH rsPool ⋆
+      aL.tMemOf sV ⋆ aL.qMemOf sV ⋆ R) mV)
+    (hrec : ∀ (n' : Nat) (ys : Tup Val [.bool, i32]) (m2 : Mem 64),
+      n' < k.toNat - i.toNat →
+      (match ys with
+       | (_ok, i', PUnit.unit) =>
+         i'.toNat ≤ k.toNat ∧ n' = k.toNat - i'.toNat ∧
+         ∃ (sL' : ArCtxState) (aL' : ConeArrs),
+           let curPool := if sL'.pc.toNat = 0 then aL'.pool0 else aL'.pool1
+           let curTm := if sL'.tc.toNat = 0 then aL'.tm0 else aL'.tm1
+           let curTs := if sL'.tc.toNat = 0 then aL'.ts0 else aL'.ts1
+           let curTl := if sL'.tc.toNat = 0 then aL'.tl0 else aL'.tl1
+           let curTh := if sL'.tc.toNat = 0 then aL'.th0 else aL'.th1
+           sL'.pc.toNat < 2 ∧ sL'.tc.toNat < 2 ∧
+           sL'.tn.toNat ≤ s.tcap.toNat ∧ sL'.ptop.toNat ≤ s.pcap.toNat ∧
+           sL'.pos.toNat ≤ s.nw.toNat ∧ ConeTQSame s sL' ∧ ConeArrs.LenEq aL' a0 ∧
+           ((sL'.ix = s.ix ∧ sL'.ix2 = s.ix2) ∨ (sL'.ix = s.ix2 ∧ sL'.ix2 = s.ix)) ∧
+           (∀ r < sL'.tn.toNat,
+             MonoSliceOk curPool (curTm.getD r 0#32).toNat sL'.ptop.toNat ∧
+             (curPool.getD (curTm.getD r 0#32).toNat 0#32).toNat + 1 < 2 ^ 32) ∧
+           (∀ r < sL'.tn.toNat, MonoSorted curPool (curTm.getD r 0#32).toNat) ∧
+           SigOk curPool curTm curTs sL'.tn.toNat ∧
+           monoTotalWords curPool curTm sL'.tn.toNat ≤ sL'.ptop.toNat ∧
+           (SymsBound rsPool rsM s.rs_n.toNat s.n_nets.toNat →
+             SymsBound curPool curTm sL'.tn.toNat s.n_nets.toNat) ∧
+           (∀ σ, Valid σ →
+             polyEval s.modW σ curPool curTm curTl curTh sL'.tn.toNat =
+               bv s.modW (σ (2 * root.toNat))) ∧
+           (arCtxMem cx sL' ⋆ bytes sL'.art artBytes ⋆
+             array (t := i32) sL'.rule_off ruleOff ⋆ array (t := i32) sL'.rule_n ruleN ⋆
+             array (t := i32) sL'.partner partnerArr ⋆ rsMem sL' rsM rsL rsH rsPool ⋆
+             aL'.tMemOf sL' ⋆ aL'.qMemOf sL' ⋆ R) m2) →
+      J ys m2)
+    (hQ : ConeQ cx s artBytes ruleOff ruleN partnerArr rsM rsPool rsL rsH a0 Valid R Q) :
+    wp Γ Q X (coneAfterNwExpr cx root k i v okL J) mV := by
+  have hsV_len : ArCtxLengthsOk sV := by ar_ctx_lengths
+  have hfailV : ∀ m' s', s' = { sV with
+      cur_rm := s'.cur_rm, cur_rl := s'.cur_rl, cur_rh := s'.cur_rh,
+      cur_rp := s'.cur_rp, cur_nr := s'.cur_nr } →
+      (arCtxMem cx s' ⋆ bytes s'.art artBytes ⋆
+        array (t := i32) s'.rule_off ruleOff ⋆ array (t := i32) s'.rule_n ruleN ⋆
+        array (t := i32) s'.partner partnerArr ⋆ rsMem s' rsM rsL rsH rsPool ⋆
+        aL.tMemOf s' ⋆ aL.qMemOf s' ⋆ R) m' →
+      Q (false, ⟨⟩) m' := by
+    intro m' s' hs' hm'
+    exact hQ false s' ruleOff ruleN rsM rsL rsH rsPool aL m'
+      (by rw [hs', hsV_s]; exact hpcL) (by rw [hs', hsV_s]; exact htcL)
+      (by rw [hs', hsV_s]; exact hrsn_le) (by rw [hs', hsV_s]; exact hrspt_le)
+      (fun _ => by rw [hs']; exact hsV_pos)
+      (by rw [hs', hsV_s]) rfl rfl rfl rfl rfl rfl hlenL
+      (by rw [show s'.ix = sL.ix by rw [hs', hsV_eq],
+        show s'.ix2 = sL.ix2 by rw [hs', hsV_eq]]; exact hixL)
+      (fun h => by cases h) hm'
+  have hsV_nnets : sV.n_nets = s.n_nets := by rw [hsV_s]
+  have hmV'_orig : Unit → _ := fun _ => hmV'
+  have hmV_step := cone_unpack_cur hmV'
+  generalize hRstep : (bytes sV.art artBytes ⋆ array (t := i32) sV.partner partnerArr ⋆
+    rsMem sV rsM rsL rsH rsPool ⋆ aL.tMemOf sV ⋆ aL.qMemOf sV ⋆ R) = Rstep at hmV_step
+  clear hmV'
+  dsimp only [coneAfterNwExpr, coneFindJnz, coneLoopExpr, coneFindLoop, coneStepIgnore]
+  sym =>
+    fsteps_nogrp
+    · ftactic => exact hfailV mV sV (by cases sV; rfl) (hmV'_orig ())
+    · ftactic => exact hfailV mV sV (by cases sV; rfl) (hmV'_orig ())
+    · ftactic => exact hfailV mV sV (by cases sV; rfl) (hmV'_orig ())
+    · ftactic =>
+        clear hmV'_orig
+        have hv_lt : v.toNat < s.n_nets.toNat := by
+          have h1 : ¬ sV.n_nets.toNat ≤ v.toNat := by c0_omega
+          rw [hsV_nnets] at h1; omega
+        have hv_rn : v.toNat < ruleN.length := by omega
+        have hv_ro : v.toNat < ruleOff.length := by omega
+        have hv_ne : ruleN.getD v.toNat 0#32 ≠ cNone32 := by
+          rw [d_getD_eq_getElem ruleN 0#32 hv_rn]
+          simpa [cNone32] using (by assumption : ruleN[v.toNat]'hv_rn ≠ _)
+        let off := ruleOff[v.toNat]'hv_ro
+        let cnt := ruleN[v.toNat]'hv_rn
+        have hoff_eq : off.toNat = (ruleOff.getD v.toNat 0#32).toNat := by
+          dsimp only [off]; rw [d_getD_eq_getElem ruleOff 0#32 hv_ro]
+        have hcnt_eq : cnt.toNat = (ruleN.getD v.toNat 0#32).toNat := by
+          dsimp only [cnt]; rw [d_getD_eq_getElem ruleN 0#32 hv_rn]
+        have hbd0 := (hRep0.2.2.2.2.2.2.2.2.2 v.toNat hv_lt hv_ne).1
+        have hoff_lt_m : off.toNat ≤ rsM.length := by rw [hoff_eq]; omega
+        have hoff_lt_l : off.toNat ≤ rsL.length := by rw [hoff_eq]; omega
+        have hoff_lt_h : off.toNat ≤ rsH.length := by rw [hoff_eq]; omega
+        refine cone_apply_v_wp hApply hV0 hpcL htcL htnL htcap30 hqcap16 hqcap32 hptL
+          hpcap32 hnnets30 h2nnets32 hrsn_le hrspt_le hsV_pos hsL hsV_s hcap0 hlenL
+          hmasks hrpcap4g hTotWords hRsOk hRsSorted hValRep hixL hSlL hSortedL hSigL
+          hTotL hSyL hv_lt hv_ne hoff_eq hcnt_eq hbd0 hoff_lt_m hoff_lt_l hoff_lt_h
+          (by
+            rw [hRstep]
+            dsimp only [off, cnt]
+            first
+              | exact cone_repack_ap (by assumption) hsV_len
+              | (clear hRstep hsV_s hsV_eq hsL hRep0 hValRep hSlL hSortedL hSigL hTotL
+                   hSyL hPolyL hcap0 hlenL hrec hQ; framecalc))
+          (fun sA aA mA hpcA htcA htnA hptA hposA hsA_s hlenA hixA_s
+            hSlA hSortedA hSigA hTotA hSyA hPolyA hmA => by
+            apply FC.Head.head_wp_add rfl rfl
+            apply FC.Head.head_wp_jump rfl rfl
+            exact hrec (k.toNat - (i + 1).toNat) (true, i + 1, ⟨⟩) mA (by omega)
+              ⟨by omega, rfl, sA, aA, hpcA, htcA, htnA, hptA, hposA, hsA_s, hlenA,
+               hixA_s, hSlA, hSortedA, hSigA, hTotA, hSyA,
+               fun σ hV => (hPolyA σ hV).trans (hPolyL σ hV), hmA⟩) hQ
 
 /-- Inner rewrite-step loop WP proof for `ar_do_cone`. -/
 public theorem ar_do_cone_loop_wp {Γ : LeanQbe.T.Env}
@@ -672,8 +1085,8 @@ public theorem ar_do_cone_loop_wp {Γ : LeanQbe.T.Env}
           array (t := i32) sL.rule_off ruleOff ⋆ array (t := i32) sL.rule_n ruleN ⋆
           array (t := i32) sL.partner partnerArr ⋆ rsMem sL rsM rsL rsH rsPool ⋆
           aL.tMemOf sL ⋆ aL.qMemOf sL ⋆ R) mL) ?_ ?_
-  · intro J rem ⟨_okL, i, ⟨⟩⟩ mL hrec
-      ⟨hi_le, _, sL, aL, hpcL, htcL, htnL, hptL, hposL, hsL, hlenL, hixL,
+  · intro J rem ⟨okL, i, ⟨⟩⟩ mL hrec
+      ⟨hi_le, hrem_eq, sL, aL, hpcL, htcL, htnL, hptL, hposL, hsL, hlenL, hixL,
        hSlL, hSortedL, hSigL, hTotL, hSyL, hPolyL, hmL⟩
     have hsL_art : sL.art = s.art := by rw [hsL]
     have hsL_nw : sL.nw = s.nw := by rw [hsL]
@@ -681,243 +1094,79 @@ public theorem ar_do_cone_loop_wp {Γ : LeanQbe.T.Env}
       array (t := i32) sL.rule_off ruleOff ⋆ array (t := i32) sL.rule_n ruleN ⋆
       array (t := i32) sL.partner partnerArr ⋆ rsMem sL rsM rsL rsH rsPool ⋆
       aL.tMemOf sL ⋆ aL.qMemOf sL ⋆ R
-    ar_hsteps_nogrp
-    · have hi_lt : i.toNat < k.toNat := hc; clear hc
-      have hip1 := bv32_add1_toNat (by omega : i.toNat + 1 < 2 ^ 32)
-      dsimp only [Arg.val]; apply wp_call_of_spec
-      refine hNW _ _ _ _ ⟨sL, artBytes, RnwL,
-        by rw [hsL_art]; exact hart64, by rw [hsL_nw]; exact hnw4,
-        by
-          simp only [Arg.val, RnwL, ConeArrs.tMemOf, ConeArrs.qMemOf] at hmL ⊢
-          framecalc using hmL,
-        fun okV v sV mV hifV hmV => ?_⟩
-      dsimp only [Arg.val] at hmV
-      cases hokV : okV
-      · rw [hokV] at hifV
-        dsimp only
-        refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
-        ar_hstraight
-        have hsV_eq : sV = sL := by
-          by_cases hlt : sL.pos.toNat < sL.nw.toNat <;> simp only [hlt, ↓reduceIte] at hifV
-          · cases hifV.1
-          · exact hifV.2.2
-        have hmV' : (arCtxMem cx sV ⋆ bytes sV.art artBytes ⋆
-            array (t := i32) sV.rule_off ruleOff ⋆ array (t := i32) sV.rule_n ruleN ⋆
-            array (t := i32) sV.partner partnerArr ⋆ rsMem sV rsM rsL rsH rsPool ⋆
-            aL.tMemOf sV ⋆ aL.qMemOf sV ⋆ R) mV := by
-          rw [hsV_eq] at hmV ⊢
-          simp only [RnwL, ConeArrs.tMemOf, ConeArrs.qMemOf] at hmV ⊢
-          framecalc using hmV
-        exact hQ false sV ruleOff ruleN rsM rsL rsH rsPool aL mV
-          (by rw [hsV_eq]; exact hpcL) (by rw [hsV_eq]; exact htcL)
-          (by rw [hsV_eq, hsL]; exact hrsn_le) (by rw [hsV_eq, hsL]; exact hrspt_le)
-          (fun _ => by rw [hsV_eq]; exact hposL) (by rw [hsV_eq, hsL])
-          rfl rfl rfl rfl rfl rfl hlenL
-          (by rw [show sV.ix = sL.ix by rw [hsV_eq], show sV.ix2 = sL.ix2 by rw [hsV_eq]]
-              exact hixL)
-          (fun h => by cases h) hmV'
-      · rw [hokV] at hifV
-        dsimp only
-        refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
-        have hpos_ltV : sL.pos.toNat < sL.nw.toNat := by
-          by_cases hlt : sL.pos.toNat < sL.nw.toNat <;> simp only [hlt, ↓reduceIte] at hifV
-          · exact hlt
-          · cases hifV.1
-        simp only [hpos_ltV, ↓reduceIte] at hifV
-        rcases hifV with ⟨_, _, hsV_eq⟩
-        have hsV_pos : sV.pos.toNat ≤ s.nw.toNat := by
-          have := s.nw.isLt; rw [hsL_nw] at hpos_ltV
-          rw [hsV_eq, hsL_nw, BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-            Nat.mod_eq_of_lt (by omega)]; omega
-        have hsV_s : sV = { s with
-            pos := sV.pos, tc := sL.tc, tn := sL.tn, pc := sL.pc,
-            ptop := sL.ptop, qn := sL.qn, ix := sL.ix, ix2 := sL.ix2,
-            cur_rm := sL.cur_rm, cur_rl := sL.cur_rl, cur_rh := sL.cur_rh,
-            cur_rp := sL.cur_rp, cur_nr := sL.cur_nr } := by
-          rw [hsV_eq, hsL]
-        have hmV' : (arCtxMem cx sV ⋆ bytes sV.art artBytes ⋆
-            array (t := i32) sV.rule_off ruleOff ⋆ array (t := i32) sV.rule_n ruleN ⋆
-            array (t := i32) sV.partner partnerArr ⋆ rsMem sV rsM rsL rsH rsPool ⋆
-            aL.tMemOf sV ⋆ aL.qMemOf sV ⋆ R) mV := by
-          dsimp only [RnwL] at hmV
-          rw [cone_rbase_pos_eq (s := sL) (s' := sV) (by rw [hsV_eq])] at hmV
-          rw [show sV.art = sL.art by rw [hsV_eq]]
-          simp only [ConeArrs.tMemOf, ConeArrs.qMemOf] at hmV ⊢
-          framecalc using hmV
-        have hfailV : ∀ m' s', s' = { sV with
-            cur_rm := s'.cur_rm, cur_rl := s'.cur_rl, cur_rh := s'.cur_rh,
-            cur_rp := s'.cur_rp, cur_nr := s'.cur_nr } →
-            (arCtxMem cx s' ⋆ bytes s'.art artBytes ⋆
-              array (t := i32) s'.rule_off ruleOff ⋆ array (t := i32) s'.rule_n ruleN ⋆
-              array (t := i32) s'.partner partnerArr ⋆ rsMem s' rsM rsL rsH rsPool ⋆
-              aL.tMemOf s' ⋆ aL.qMemOf s' ⋆ R) m' →
-            Q (false, ⟨⟩) m' := by
-          intro m' s' hs' hm'
-          exact hQ false s' ruleOff ruleN rsM rsL rsH rsPool aL m'
-            (by rw [hs', hsV_s]; exact hpcL) (by rw [hs', hsV_s]; exact htcL)
-            (by rw [hs', hsV_s]; exact hrsn_le) (by rw [hs', hsV_s]; exact hrspt_le)
-            (fun _ => by rw [hs']; exact hsV_pos)
-            (by rw [hs', hsV_s]) rfl rfl rfl rfl rfl rfl hlenL
-            (by rw [show s'.ix = sL.ix by rw [hs', hsV_eq],
-              show s'.ix2 = sL.ix2 by rw [hs', hsV_eq]]; exact hixL)
-            (fun h => by cases h) hm'
-        ar_hstraight
-        ar_hstep
-        · exact hfailV mV sV (by cases sV; rfl) hmV'
-        · have hv_lt : v.toNat < s.n_nets.toNat := by
-            have h1 : ¬ sV.n_nets.toNat ≤ v.toNat := hc
-            have h2 : sV.n_nets.toNat = s.n_nets.toNat := by rw [hsV_s]
-            omega
-          have hv_rn : (BitVec.setWidth 64 v).toNat < ruleN.length := by
-            rw [bv64_sw_toNat]; omega
-          have hv_ro : (BitVec.setWidth 64 v).toNat < ruleOff.length := by
-            rw [bv64_sw_toNat]; omega
-          ar_hstraight
-          ar_hstep
-          · exact hfailV mV sV (by cases sV; rfl) hmV'
-          · ar_hstraight
-            ar_hstep
-            · exact hfailV mV sV (by cases sV; rfl) hmV'
-            ar_hstraight
-            dsimp only
-            ar_hstraight
-            have hv_ne : ruleN.getD v.toNat 0#32 ≠ cNone32 := by
-              rw [getD_eq_getElem ruleN 0#32 (by omega)]
-              have h1 : ruleN[(BitVec.setWidth 64 v).toNat]'hv_rn ≠ 0xFFFFFFFF#32 := ‹_›
-              simp only [bv64_sw_toNat] at h1; exact h1
-            let off := ruleOff[(BitVec.setWidth 64 v).toNat]'hv_ro
-            let cnt := ruleN[(BitVec.setWidth 64 v).toNat]'hv_rn
-            have hoff_eq : off.toNat = (ruleOff.getD v.toNat 0#32).toNat := by
-              dsimp only [off]
-              rw [getD_eq_getElem ruleOff 0#32 (by omega)]; simp only [bv64_sw_toNat]
-            have hcnt_eq : cnt.toNat = (ruleN.getD v.toNat 0#32).toNat := by
-              dsimp only [cnt]
-              rw [getD_eq_getElem ruleN 0#32 (by omega)]; simp only [bv64_sw_toNat]
-            have hbd0 := (hRep0.2.2.2.2.2.2.2.2.2 v.toNat hv_lt hv_ne).1
-            have hoff_lt_m : off.toNat ≤ rsM.length := by rw [hoff_eq]; omega
-            have hoff_lt_l : off.toNat ≤ rsL.length := by rw [hoff_eq]; omega
-            have hoff_lt_h : off.toNat ≤ rsH.length := by rw [hoff_eq]; omega
-            have hoff_adr4 : BitVec.setWidth 64 off * 4#64 = BitVec.ofNat 64 (4 * off.toNat) := by
-              apply BitVec.eq_of_toNat_eq
-              simp [BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mul_comm off.toNat 4]
-            have hoff_adr8 : BitVec.setWidth 64 off * 8#64 = BitVec.ofNat 64 (8 * off.toNat) := by
-              apply BitVec.eq_of_toNat_eq
-              simp [BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mul_comm off.toNat 8]
-            have h2v_toNat : (2#32 * v).toNat = 2 * v.toNat := by
-              rw [BitVec.toNat_mul, show (2#32 : BitVec 32).toNat = 2 from rfl,
-                Nat.mod_eq_of_lt (by omega)]
-            let sAp := { sV with
-              cur_rm := sV.rs_m + BitVec.setWidth 64 off * 4#64,
-              cur_rl := sV.rs_l + BitVec.setWidth 64 off * 8#64,
-              cur_rh := sV.rs_h + BitVec.setWidth 64 off * 8#64,
-              cur_rp := sV.rs_pool,
-              cur_nr := cnt }
-            have hsAp_s : sAp = { s with
+    have hmL_s : Unit → _ := fun _ => hmL; clear hmL
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hmL := hmL_s (); clear hmL_s
+          have hi_lt : i.toNat < k.toNat := by c0_omega
+          have hip1 : (i + 1).toNat = i.toNat + 1 := by c0_omega
+          apply cone_wp_call; dsimp only [vals, Arg.val]
+          refine hNW _ _ _ _ ⟨sL, artBytes, RnwL,
+            by rw [hsL_art]; exact hart64, by rw [hsL_nw]; exact hnw4,
+            sep_cast hmL (by dsimp only [RnwL]; ac_rfl),
+            fun okV v sV mV hifV hmV => ?_⟩
+          cases hokV : okV
+          · rw [hokV] at hifV
+            apply cone_wp_jnz_false rfl
+            have hsV_eq : sV = sL := by
+              by_cases hlt : sL.pos.toNat < sL.nw.toNat <;> simp only [hlt, ↓reduceIte] at hifV
+              · cases hifV.1
+              · exact hifV.2.2
+            have hmV' : (arCtxMem cx sV ⋆ bytes sV.art artBytes ⋆
+                array (t := i32) sV.rule_off ruleOff ⋆ array (t := i32) sV.rule_n ruleN ⋆
+                array (t := i32) sV.partner partnerArr ⋆ rsMem sV rsM rsL rsH rsPool ⋆
+                aL.tMemOf sV ⋆ aL.qMemOf sV ⋆ R) mV := by
+              rw [hsV_eq] at hmV ⊢
+              exact sep_cast hmV (by dsimp only [RnwL, ConeArrs.tMemOf, ConeArrs.qMemOf]; ac_rfl)
+            exact hQ false sV ruleOff ruleN rsM rsL rsH rsPool aL mV
+              (by rw [hsV_eq]; exact hpcL) (by rw [hsV_eq]; exact htcL)
+              (by rw [hsV_eq, hsL]; exact hrsn_le) (by rw [hsV_eq, hsL]; exact hrspt_le)
+              (fun _ => by rw [hsV_eq]; exact hposL) (by rw [hsV_eq, hsL])
+              rfl rfl rfl rfl rfl rfl hlenL
+              (by rw [show sV.ix = sL.ix by rw [hsV_eq], show sV.ix2 = sL.ix2 by rw [hsV_eq]]
+                  exact hixL)
+              (fun h => by cases h) hmV'
+          · rw [hokV] at hifV
+            apply cone_wp_jnz_true rfl
+            have hpos_ltV : sL.pos.toNat < sL.nw.toNat := by
+              by_cases hlt : sL.pos.toNat < sL.nw.toNat <;> simp only [hlt, ↓reduceIte] at hifV
+              · exact hlt
+              · cases hifV.1
+            simp only [hpos_ltV, ↓reduceIte] at hifV
+            rcases hifV with ⟨_, _, hsV_eq⟩
+            have hsV_pos : sV.pos.toNat ≤ s.nw.toNat := by
+              have := s.nw.isLt; rw [hsL_nw] at hpos_ltV
+              rw [hsV_eq, hsL_nw, BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
+                Nat.mod_eq_of_lt (by omega)]; omega
+            have hsV_s : sV = { s with
                 pos := sV.pos, tc := sL.tc, tn := sL.tn, pc := sL.pc,
                 ptop := sL.ptop, qn := sL.qn, ix := sL.ix, ix2 := sL.ix2,
-                cur_rm := sAp.cur_rm, cur_rl := sAp.cur_rl, cur_rh := sAp.cur_rh,
-                cur_rp := sAp.cur_rp, cur_nr := sAp.cur_nr } := by
-              dsimp only [sAp]; rw [hsV_s]
-            have hValRepV : ∀ σ, Valid σ →
-                RulesRep sV.modW σ sV ruleOff ruleN rsM rsL rsH rsPool := fun σ hV => by
-              rw [show sV.modW = s.modW by rw [hsV_s]; rfl]
-              exact cone_rulesRep_eq (s := s) (s' := sV) (by rw [hsV_s]) (by rw [hsV_s])
-                (by rw [hsV_s]) (by rw [hsV_s]) (by rw [hsV_s]) (hValRep σ hV).2
-            have hcurR : ∀ σ, Valid σ → CurRRep sAp.modW σ sAp.cur_nr.toNat
-                (2#32 * v).toNat (rsM.drop off.toNat) (rsL.drop off.toNat)
-                (rsH.drop off.toNat) rsPool := fun σ hV => by
-              dsimp only [sAp]; rw [h2v_toNat, hcnt_eq, hoff_eq]
-              exact curRRep_of_rulesRep_drop (hValRepV σ hV) (by rw [hsV_s]; exact hv_lt) hv_ne
-            have hcurSorted : ∀ r < sAp.cur_nr.toNat,
-                MonoSorted rsPool ((rsM.drop off.toNat).getD r 0#32).toNat := fun r hr => by
-              dsimp only [sAp] at hr
-              have hdrop : (rsM.drop off.toNat).getD r 0#32 =
-                  rsM.getD (off.toNat + r) 0#32 := by
-                simp [List.getD_eq_getElem?_getD, List.getElem?_drop]
-              rw [hdrop]; exact hRsSorted _ (by omega)
-            have hcurOk : ∀ r < sAp.cur_nr.toNat,
-                (rsPool.getD ((rsM.drop off.toNat).getD r 0#32).toNat 0#32).toNat + 1 < 2 ^ 32 :=
-              fun r hr => by
-              dsimp only [sAp] at hr
-              have hdrop : (rsM.drop off.toNat).getD r 0#32 =
-                  rsM.getD (off.toNat + r) 0#32 := by
-                simp [List.getD_eq_getElem?_getD, List.getElem?_drop]
-              rw [hdrop]; exact hRsOk _ (by omega)
-            have hcurTot : monoTotalWords rsPool (rsM.drop off.toNat) sAp.cur_nr.toNat ≤
-                4000000000 := by
-              dsimp only [sAp]
-              have h1 := monoTotalWords_drop_le (pool := rsPool) (rsM := rsM)
-                (off := off.toNat) (cnt := cnt.toNat) (n := s.rs_n.toNat) (by omega)
-              omega
-            dsimp only [Arg.val] at hm
-            rw [show (4 : BitVec 64) = 4#64 from rfl, show (8 : BitVec 64) = 8#64 from rfl,
-              show (ruleOff[(BitVec.setWidth 64 v).toNat]'hv_ro) = off from rfl,
-              show (ruleN[(BitVec.setWidth 64 v).toNat]'hv_rn) = cnt from rfl,
-              show ({ sV with
-                cur_rm := sV.rs_m + BitVec.setWidth 64 off * 4#64,
-                cur_rl := sV.rs_l + BitVec.setWidth 64 off * 8#64,
-                cur_rh := sV.rs_h + BitVec.setWidth 64 off * 8#64,
-                cur_rp := sV.rs_pool, cur_nr := cnt } : ArCtxState) = sAp from rfl] at hm
-            have hqAp : aL.qMemOf sV = aL.qMemOf sAp :=
-              cone_qMem_eq rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-            have htAp : aL.tMemOf sV = aL.tMemOf sAp := by simp only [tMem]; rfl
-            have hrsAp : rsMem sV rsM rsL rsH rsPool = rsMem sAp rsM rsL rsH rsPool := by
-              simp only [rsMem]; rfl
-            rw [show sV.art = sAp.art from rfl, show sV.rule_off = sAp.rule_off from rfl,
-              show sV.rule_n = sAp.rule_n from rfl, show sV.partner = sAp.partner from rfl,
-              hrsAp, hqAp, htAp] at hm
-            have hsAp_s' : ConeTQSame s sAp := by rw [hsAp_s]
-            refine cone_apply_step hApply (by rw [hsAp_s]; exact hpcL) (by rw [hsAp_s]; exact htcL)
-              (by rw [hsAp_s]; exact htnL) htcap30 hqcap16 hqcap32
-              (by rw [hsAp_s]; exact hptL) hpcap32 hnnets30 h2nnets32 hrsn_le hrspt_le
-              (by rw [hsAp_s]; exact hsV_pos) hsAp_s' hoff_lt_m hoff_lt_l hoff_lt_h
-              (by dsimp only [sAp]; rw [show sV.rs_m = s.rs_m by rw [hsV_s], hoff_adr4])
-              (by dsimp only [sAp]; rw [show sV.rs_l = s.rs_l by rw [hsV_s], hoff_adr8])
-              (by dsimp only [sAp]; rw [show sV.rs_h = s.rs_h by rw [hsV_s], hoff_adr8])
-              (by dsimp only [sAp]; rw [hsV_s])
-              hcap0 hlenL
-              hmasks ⟨σ0, hV0⟩ (fun σ hV => (hValRep σ hV).1) hcurR hcurSorted hcurOk hcurTot
-              (fun r hr => by
-                rw [show sAp.pc = sL.pc by rw [hsAp_s], show sAp.tc = sL.tc by rw [hsAp_s],
-                  show sAp.ptop = sL.ptop by rw [hsAp_s]]
-                exact hSlL r (by rw [show sL.tn = sAp.tn by rw [hsAp_s]]; exact hr))
-              (fun r hr => by
-                rw [show sAp.pc = sL.pc by rw [hsAp_s], show sAp.tc = sL.tc by rw [hsAp_s]]
-                exact hSortedL r (by rw [show sL.tn = sAp.tn by rw [hsAp_s]]; exact hr))
-              (by rw [show sAp.pc = sL.pc by rw [hsAp_s], show sAp.tc = sL.tc by rw [hsAp_s],
-                    show sAp.tn = sL.tn by rw [hsAp_s]]; exact hSigL)
-              (by rw [hsAp_s]; exact hTotL)
-              (by rw [show sAp.pc = sL.pc by rw [hsAp_s], show sAp.tc = sL.tc by rw [hsAp_s],
-                    show sAp.tn = sL.tn by rw [hsAp_s]]; exact hSyL)
-              (fun hSb r hr x hx => by
-                dsimp only [sAp] at hr
-                rw [hcnt_eq] at hr
-                have hdrop : (rsM.drop off.toNat).getD r 0#32 =
-                    rsM.getD (off.toNat + r) 0#32 := by
-                  simp [List.getD_eq_getElem?_getD, List.getElem?_drop]
-                rw [hdrop] at hx
-                exact hSb (off.toNat + r) (by omega) x hx)
-              (by rw [show sAp.ix = sL.ix by rw [hsAp_s, hsL],
-                show sAp.ix2 = sL.ix2 by rw [hsAp_s, hsL]]; exact hixL)
-              (by
-                simp only [ConeArrs.tMemOf, ConeArrs.qMemOf] at hm ⊢
-                framecalc using hm)
-              (fun sA aA mA hpcA htcA htnA hptA hposA hsA_s hlenA hixA_s
-                hSlA hSortedA hSigA hTotA hSyA hPolyA hmA => by
-                ar_hstraight
-                refine hrec (k.toNat - (i + 1).toNat) (true, i + 1, ⟨⟩) mA (by omega)
-                  ⟨by omega, rfl, sA, aA, hpcA, htcA, htnA, hptA, hposA, hsA_s, hlenA, hixA_s,
-                   hSlA, hSortedA, hSigA, hTotA, hSyA, fun σ hV => ?_, hmA⟩
-                have hP := hPolyA σ hV
-                rw [show sAp.modW = s.modW by rw [hsAp_s]; rfl,
-                  show sAp.pc = sL.pc by rw [hsAp_s], show sAp.tc = sL.tc by rw [hsAp_s],
-                  show sAp.tn = sL.tn by rw [hsAp_s]] at hP
-                exact hP.trans (hPolyL σ hV)) hQ
-    · exact cone_store_step hStore hpcL htcL htnL hposL hptL hsL hixL
-        htcap30 hpcap32 hrcap30 hrpcap32 hroot_lt hcap0 hlenL
-        hTotWords hRsOk hRsSorted ⟨σ0, hV0⟩ hValRep hSlL hSortedL hTotL hSyL hPolyL hmL hQ
-  · intro J hJ; ar_hstraight
-    refine hJ k.toNat (true, 0#32, ⟨⟩) m3 ⟨Nat.zero_le _, Nat.sub_zero _, s3, a3,
+                cur_rm := sL.cur_rm, cur_rl := sL.cur_rl, cur_rh := sL.cur_rh,
+                cur_rp := sL.cur_rp, cur_nr := sL.cur_nr } := by
+              rw [hsV_eq, hsL]
+            have hmV' : (arCtxMem cx sV ⋆ bytes sV.art artBytes ⋆
+                array (t := i32) sV.rule_off ruleOff ⋆ array (t := i32) sV.rule_n ruleN ⋆
+                array (t := i32) sV.partner partnerArr ⋆ rsMem sV rsM rsL rsH rsPool ⋆
+                aL.tMemOf sV ⋆ aL.qMemOf sV ⋆ R) mV := by
+              dsimp only [RnwL] at hmV
+              rw [cone_rbase_pos_eq (s := sL) (s' := sV) (by rw [hsV_eq])] at hmV
+              rw [show sV.art = sL.art by rw [hsV_eq]]
+              exact sep_cast hmV (by dsimp only [ConeArrs.tMemOf, ConeArrs.qMemOf]; ac_rfl)
+            change wp Γ Q X (coneAfterNwExpr cx root k i v okL J) mV
+            exact cone_step_v_wp hApply hV0 hRep0 hro_len hrn_len hrsm_len hrsl_len hrsh_len
+              hi_lt hip1 hpcL htcL htnL htcap30 hqcap16 hqcap32 hptL hpcap32 hnnets30 h2nnets32
+              hrsn_le hrspt_le hsV_pos hsL hsV_eq hsV_s hcap0 hlenL hmasks hrpcap4g hTotWords
+              hRsOk hRsSorted hValRep hixL hSlL hSortedL hSigL hTotL hSyL hPolyL hmV'
+              (fun n' ys m2 hlt hys => hrec n' ys m2 (by rw [hrem_eq]; exact hlt) hys) hQ
+      · ftactic =>
+          have hmL := hmL_s (); clear hmL_s
+          exact cone_store_step hStore hpcL htcL htnL hposL hptL hsL hixL
+            htcap30 hpcap32 hrcap30 hrpcap32 hroot_lt hcap0 hlenL
+            hTotWords hRsOk hRsSorted ⟨σ0, hV0⟩ hValRep hSlL hSortedL hTotL hSyL hPolyL hmL hQ
+  · intro J hJ
+    apply FC.Head.head_wp_jump rfl rfl
+    exact hJ k.toNat (true, 0#32, ⟨⟩) m3 ⟨Nat.zero_le _, Nat.sub_zero _, s3, a3,
       by rw [hs3_s]; exact hpc, by rw [hs3_s]; exact htc,
       by rw [hs3_s]; exact htn3, by rw [hs3_s]; exact hpt3,
       by rw [hs3_s]; exact hpos3, by rw [hs3_s], hlen3,

@@ -7,11 +7,8 @@ module
 public import LeanQbe.T.Examples.Arisca.Spec.Parse.ar_pvarint
 public import LeanQbe.T.Examples.Arisca.Src.Parse
 import LeanQbe.T.Examples.Arisca.Proofs.Parse.Basic
-import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.Arith
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # WP Soundness Proof for `ar_pvarint` (`Arisca.Proofs.Parse.ar_pvarint`)
@@ -19,13 +16,15 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Parse
 
 open LeanQbe.T
-open LeanQbe.T.ProofKit
-open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Arisca.Proofs.Lib
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.C0Grind LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca
 open LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Parse
@@ -95,7 +94,7 @@ private theorem pvar_bv_step (x : BitVec 64) (c : BitVec 8) (i : BitVec 32)
       ((BitVec.setWidth 64 (7#32 * i)).toNat % 64))
     x'.toNat = Nat.lor x.toNat (Nat.shiftLeft (Nat.land c.toNat 127) (7 * i.toNat)) ∧
     x'.toNat < 2 ^ (7 * (i.toNat + 1)) := by
-  have hi7 : (7#32 * i).toNat = 7 * i.toNat := by c0_bv_omega [hi]
+  have hi7 : (7#32 * i).toNat = 7 * i.toNat := by bv_omega
   have hc7 : (c.setWidth 32 &&& 0x7F#32).toNat = Nat.land c.toNat 127 := by
     have hlt256 := c.isLt
     rw [BitVec.toNat_and, BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega : c.toNat < 2 ^ 32)]
@@ -108,7 +107,7 @@ private theorem pvar_bv_step (x : BitVec 64) (c : BitVec 8) (i : BitVec 32)
   have hsext : (BitVec.signExtend 64 (c.setWidth 32 &&& 0x7F#32)).toNat = Nat.land c.toNat 127 := by
     rw [BitVec.toNat_signExtend, hmsb]
     simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_zero]
-    rw [bv_c0_toNat_setWidth_of_le (c.setWidth 32 &&& 0x7F#32) (by decide), hc7]
+    rw [FC.Ext.bv64_setWidth32_toNat (c.setWidth 32 &&& 0x7F#32), hc7]
   have hsh_lt : Nat.land c.toNat 127 * 2 ^ (7 * i.toNat) < 2 ^ (7 * (i.toNat + 1)) := by
     have hpow : 2 ^ (7 * (i.toNat + 1)) = 128 * 2 ^ (7 * i.toNat) := by
       rw [Nat.mul_add, Nat.mul_one, Nat.pow_add, Nat.mul_comm]
@@ -120,15 +119,12 @@ private theorem pvar_bv_step (x : BitVec 64) (c : BitVec 8) (i : BitVec 32)
     show (Nat.land c.toNat 127) <<< (7 * i.toNat) < 2 ^ 64
     rw [Nat.shiftLeft_eq]; exact hsh_lt64
   have himod : (BitVec.setWidth 64 (7#32 * i)).toNat % 64 = 7 * i.toNat := by
-    rw [bv_c0_toNat_setWidth_of_le _ (by decide), hi7, Nat.mod_eq_of_lt (by omega)]
+    rw [FC.Ext.bv64_setWidth32_toNat, hi7, Nat.mod_eq_of_lt (by omega)]
   have hsh : (BitVec.signExtend 64 (c.setWidth 32 &&& 0x7F#32) <<<
       ((BitVec.setWidth 64 (7#32 * i)).toNat % 64)).toNat =
       Nat.shiftLeft (Nat.land c.toNat 127) (7 * i.toNat) := by
-    rw [bv_c0_toNat_shiftLeft_nat, hsext, himod,
-      show Nat.land c.toNat 127 * 2 ^ (7 * i.toNat) =
-        Nat.shiftLeft (Nat.land c.toNat 127) (7 * i.toNat) from
-        (Nat.shiftLeft_eq (Nat.land c.toNat 127) (7 * i.toNat)).symm,
-      Nat.mod_eq_of_lt hsh_lt64']
+    rw [BitVec.toNat_shiftLeft, hsext, himod, Nat.shiftLeft_eq, Nat.mod_eq_of_lt hsh_lt64]
+    exact (Nat.shiftLeft_eq _ _).symm
   have hlor : (x ||| (BitVec.signExtend 64 (c.setWidth 32 &&& 0x7F#32) <<<
       ((BitVec.setWidth 64 (7#32 * i)).toNat % 64))).toNat =
       Nat.lor x.toNat (Nat.shiftLeft (Nat.land c.toNat 127) (7 * i.toNat)) := by
@@ -194,7 +190,7 @@ public theorem ar_pvarint_wp (Γ : LeanQbe.T.Env) :
   sym =>
     fsteps_nogrp
     tactic =>
-      refine c0_while_state (α := PvarSt)
+      refine wp_while_record_mem (α := PvarSt)
         (fun st => (st.p, st.x, st.i, ()))
         (fun st => 5 - st.i.toNat)
         (fun st m' => m' = m ∧ st.i.toNat ≤ 5 ∧
@@ -238,13 +234,14 @@ public theorem ar_pvarint_wp (Γ : LeanQbe.T.Env) :
                   exact u8_and_128_eq_zero _ hc8_and
                 have hx'_le : x'.toNat ≤ 0xFFFFFFFF := by
                   simp +zetaDelta only [FC.ofInt_ofBytes_take1_getD] at hc
+                  have h127 : BitVec.ofNat (OfNat.ofNat 32) (OfNat.ofNat 127) = 0x7F#32 := rfl
                   have hsh_eq : ((BitVec.setWidth 64 (7#32 * st.i)).toNat % 64) =
-                      ((7#32 : BitVec 32).toNat * st.i.toNat % 2 ^ 32 % 64) := by
-                    c0_bv_omega [hi5]
-                  have : ¬ 0xFFFFFFFF < x'.toNat := by
-                    dsimp only [x', c8]; rw [hsh_eq]; exact hc
-                  omega
-                have hp'_eq : (st.p + 1#64).toNat = st.p.toNat + 1 := by c0_bv_omega [hlt_pn]
+                      ((7 : BitVec 32).toNat * st.i.toNat % 2 ^ 32 % 2 ^ 64 % 64) := by
+                    bv_omega
+                  rw [h127, ← hsh_eq,
+                    show BitVec.toNat (4294967295 : BitVec 64) = 0xFFFFFFFF from rfl] at hc
+                  dsimp only [x', c8]; omega
+                have hp'_eq : (st.p + 1#64).toNat = st.p.toNat + 1 := by bv_omega
                 have hv32 : (x'.setWidth 32).toNat = x'.toNat := by
                   rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
                 simp +zetaDelta only [FC.ofInt_ofBytes_take1_getD]
@@ -276,8 +273,8 @@ public theorem ar_pvarint_wp (Γ : LeanQbe.T.Env) :
                     Nat.mod_eq_of_lt (by omega : (bs[st.p.toNat]'hlt_bs).toNat < 2 ^ 32),
                     show (0x80#32 : BitVec 32).toNat = 128 from rfl] at hc8_ne
                   exact u8_and_128_ne_zero _ hc8_ne
-                have hp'_eq : (st.p + 1#64).toNat = st.p.toNat + 1 := by c0_bv_omega [hlt_pn]
-                have hi'_eq : (st.i + 1#32).toNat = st.i.toNat + 1 := by c0_bv_omega [hi5]
+                have hp'_eq : (st.p + 1#64).toNat = st.p.toNat + 1 := by bv_omega
+                have hi'_eq : (st.i + 1#32).toNat = st.i.toNat + 1 := by bv_omega
                 simp +zetaDelta only [FC.ofInt_ofBytes_take1_getD]
                 refine hJ ⟨st.p + 1#64, x', st.i + 1#32⟩ m' (by rw [hi'_eq]; omega)
                   ⟨rfl, by rw [hi'_eq]; omega, by rw [hp'_eq, hi'_eq]; omega,

@@ -8,8 +8,7 @@ public import LeanQbe.T.Examples.Arisca.Spec.Driver.ar_dlit
 public import LeanQbe.T.Examples.Arisca.Spec.Driver.ar_dzero
 public import LeanQbe.T.Examples.Arisca.Src.Driver
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.Driver0Helpers
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `ar_dlit` (`Arisca.Proofs.Driver.ar_dlit`)
@@ -17,12 +16,15 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Driver
 
 open LeanQbe.T
-open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Arisca.Proofs.Lib
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.C0Grind LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca.Spec.Driver
 open LeanQbe.T.Examples.Arisca.Src.Driver
 
@@ -31,18 +33,17 @@ public theorem ar_dlit_wp (Γ : LeanQbe.T.Env)
     (hDzero : Γ.Has "ar_dzero" arDzeroSpec) :
     ∀ xs m Q X, arDlitSpec xs m Q X → Func.wp Γ ar_dlit_body xs m Q X := by
   rintro ⟨dPtr, j, neg, ⟨⟩⟩ m Q X ⟨d0, R, hlen0, hj4, hm, hQ⟩
-  unfold Func.wp ar_dlit_body
+  have hshl_toNat : ((1 : BitVec 32) <<< (j.toNat % 32)).toNat = 2 ^ j.toNat := by
+    rw [BitVec.toNat_shiftLeft, show (1 : BitVec 32).toNat = 1 from rfl,
+      Nat.mod_eq_of_lt (by omega : j.toNat < 32), Nat.shiftLeft_eq, Nat.one_mul,
+      Nat.mod_eq_of_lt (Nat.lt_trans (two_pow_lt_16 hj4) (by decide))]
+  have hshl_lt : ((1 : BitVec 32) <<< (j.toNat % 32)).toNat < 16 := by
+    rw [hshl_toNat]; exact two_pow_lt_16 hj4
   sym =>
     fsteps_nogrp
+    fcall hDzero
     ftactic =>
-      c0_hcall hDzero
-      refine ⟨d0, R, hlen0, hm, fun d1 m1 hlen1 hdrop1 hz1 _ hm1 => ?_⟩
-      have hshl_toNat : ((1 : BitVec 32) <<< (j.toNat % 32)).toNat = 2 ^ j.toNat := by
-        rw [BitVec.toNat_shiftLeft, show (1 : BitVec 32).toNat = 1 from rfl,
-          Nat.mod_eq_of_lt (by omega : j.toNat < 32), Nat.shiftLeft_eq, Nat.one_mul,
-          Nat.mod_eq_of_lt (Nat.lt_trans (two_pow_lt_16 hj4) (by decide))]
-      have hshl_lt : ((1 : BitVec 32) <<< (j.toNat % 32)).toNat < 16 := by
-        rw [hshl_toNat]; exact two_pow_lt_16 hj4
+      rename_i d1 m1 hlen1 hdrop1 hz1 _
       have h0_lt : 0 < d1.length := by omega
       have hshl_d1 : ((1 : BitVec 32) <<< (j.toNat % 32)).toNat < d1.length := by omega
       have hshl_d2 : ((1 : BitVec 32) <<< (j.toNat % 32)).toNat < (d1.set 0 1#64).length := by

@@ -7,23 +7,17 @@ module
 public import LeanQbe.T.Examples.Arisca.Spec.Ctx
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.SlabChain
-import LeanQbe.T.Logic.SlabLayout
 import LeanQbe.T.Logic.Cells
-import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.FrameCalc.HeadCore
-import LeanQbe.T.Logic.C0StepAttr
-meta import LeanQbe.T.Logic.C0StepAttr
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 import Kraken.Separation
 
 /-!
-# `ArCtx` Region Equivalence & `@[c0_load]` / `@[c0_store]` Accessors (`Arisca.Proofs.Lib.Ctx`)
+# `ArCtx` Region & `c0_record_bytes!` Equivalence (`Arisca.Proofs.Lib.Ctx`)
 
-`SlabChain`-backed `region cx 776 ↔ ∃ s, arCtxMem cx s` conversions and global `@[c0_load]` /
-`@[c0_store]` accessors for all scalar and embedded-array fields of `ArCtx`.
+`SlabChain`-backed `region cx 776 ↔ ∃ s, arCtxMem cx s` conversions and `c0_record_bytes!`
+(`Spec.ArCtx`) bijection / `FrameCalc` bridges for `ArCtxState`.
 
 Zero `Src.*` imports, zero `Proof.*` imports, zero `public section`, `framecalc.check = true`.
 -/
@@ -35,52 +29,11 @@ namespace LeanQbe.T.Examples.Arisca.Proofs.Lib
 
 open Std Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0Step
-open LeanQbe.T.ProofKit
-open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Arisca.Spec
 open Kraken.Bedrock2.Test
 
-/-! ## 2. `ArCtx` Length Preservation & `SlabChain` Region Equivalence -/
-
-
-private def pBlk0 : List Bool := [false, false, false, false]
-private def pGLmask : List Bool := [false, false, false, true]
-private def pGTin : List Bool := [false, false, true, false]
-private def pGTto : List Bool := [false, false, true, true]
-private def pBlk1 : List Bool := [false, true, false, false]
-private def pTm : List Bool := [false, true, false, true]
-private def pTs : List Bool := [false, true, true, false]
-private def pTl : List Bool := [false, true, true, true, false]
-private def pTh : List Bool := [false, true, true, true, true]
-private def pPool : List Bool := [true, false, false, false]
-private def pBlk2 : List Bool := [true, false, false, true]
-private def pU32Blk : List Bool := [true, false, true, false]
-private def pGOuts : List Bool := [true, false, true, true]
-private def pGInnet : List Bool := [true, true, false, false]
-private def pGInneg : List Bool := [true, true, false, true]
-private def pGLnode : List Bool := [true, true, true, false]
-private def pGVs : List Bool := [true, true, true, true, false]
-private def pPadEnd : List Bool := [true, true, true, true, true]
-
-private theorem lengths_same {s s' : ArCtxState} (h : ArCtxLengthsOk s)
-    (h1 : s'.g_lmask.length = s.g_lmask.length := by rfl)
-    (h2 : s'.g_tin.length = s.g_tin.length := by rfl)
-    (h3 : s'.g_tto.length = s.g_tto.length := by rfl)
-    (h4 : s'.tm.length = s.tm.length := by rfl)
-    (h5 : s'.ts.length = s.ts.length := by rfl)
-    (h6 : s'.tl.length = s.tl.length := by rfl)
-    (h7 : s'.th.length = s.th.length := by rfl)
-    (h8 : s'.pool.length = s.pool.length := by rfl)
-    (h9 : s'.g_outs.length = s.g_outs.length := by rfl)
-    (h10 : s'.g_innet.length = s.g_innet.length := by rfl)
-    (h11 : s'.g_inneg.length = s.g_inneg.length := by rfl)
-    (h12 : s'.g_lnode.length = s.g_lnode.length := by rfl)
-    (h13 : s'.g_vs.length = s.g_vs.length := by rfl) : ArCtxLengthsOk s' :=
-  ⟨h1.trans h.g_lmask, h2.trans h.g_tin, h3.trans h.g_tto, h4.trans h.tm, h5.trans h.ts,
-   h6.trans h.tl, h7.trans h.th, h8.trans h.pool, h9.trans h.g_outs, h10.trans h.g_innet,
-   h11.trans h.g_inneg, h12.trans h.g_lnode, h13.trans h.g_vs⟩
+/-! ## 1. `ArCtx` `SlabChain` Region Equivalence -/
 
 private def arCtxSegs (s : ArCtxState) (hl : ArCtxLengthsOk s) : List SlabSeg :=
   [ SlabSeg.ofArray64 s.blk0 26 rfl
@@ -120,970 +73,261 @@ public theorem arCtxMem_to_region {cx : BitVec 64} {s : ArCtxState} {m : Mem 64}
   rw [arCtxTree_eval_eq_slab cx s hl] at ht
   exact SlabChain.to_region_eq (arCtxSegs_totalBytes s hl) (by decide) ht
 
-private def arCtxLayout : List (Option Nat × SlabSegKind) :=
-  [ (none, .array 8 26), (some 208, .array 8 6), (some 256, .array 8 3), (some 280, .array 8 2),
-    (some 296, .array 8 6), (some 344, .array 8 2), (some 360, .array 8 2), (some 376, .array 8 2),
-    (some 392, .array 8 2), (some 408, .array 8 2), (some 424, .array 8 24),
-    (some 616, .array 4 21), (some 700, .array 4 2), (some 708, .array 4 3),
-    (some 720, .array 4 3), (some 732, .array 4 6), (some 756, .array 4 4), (some 772, .cell 4) ]
-
 private theorem map_range_getD {α : Type _} (l : List α) (d : α) (n : Nat) (h : l.length = n) :
     (List.range n).map (fun i => l.getD i d) = l := by
   apply List.ext_getElem (by simp [h])
   intro i h1 h2
   simp [List.getD_eq_getElem?_getD, h2]
 
+/-! ## 2. `c0_record_bytes!` (`Spec.ArCtx`) Bijection & `FrameCalc` Bridges -/
+
+@[simp, grind =] public theorem mkC0Arr_toList {α : Type} (n : Nat) (d : α) (xs : List α)
+    (h : xs.length = n) : (mkC0Arr n d xs).toList = xs :=
+  map_range_getD xs d n h
+
+@[simp, grind =] public theorem mkC0Arr_get {α : Type} [Inhabited α] (n : Nat) (d : α)
+    (xs : List α) (i : Nat) (hi : i < n) : (mkC0Arr n d xs).get i = xs.getD i d := by
+  simp [FC.C0Arr.get, mkC0Arr, List.getD_eq_getElem?_getD, hi]
+
+@[simp, grind =] public theorem mkC0Arr_set {α : Type} (n : Nat) (d : α) (xs : List α)
+    (i : Nat) (v : α) (h : xs.length = n) :
+    mkC0Arr n d (xs.set i v) = (mkC0Arr n d xs).set i v := by
+  apply FC.C0Arr.ext
+  rw [mkC0Arr_toList n d (xs.set i v) (by simp [h]), FC.C0Arr.toList_set, mkC0Arr_toList n d xs h]
+
+@[simp, grind =] public theorem arCtxLengthsOk_iff (s : ArCtxState) :
+    ArCtxLengthsOk s ↔
+      s.g_lmask.length = 6 ∧ s.g_tin.length = 3 ∧ s.g_tto.length = 2 ∧
+      s.tm.length = 2 ∧ s.ts.length = 2 ∧ s.tl.length = 2 ∧ s.th.length = 2 ∧
+      s.pool.length = 2 ∧ s.g_outs.length = 2 ∧ s.g_innet.length = 3 ∧
+      s.g_inneg.length = 3 ∧ s.g_lnode.length = 6 ∧ s.g_vs.length = 4 := by
+  constructor
+  · intro h
+    exact ⟨h.g_lmask, h.g_tin, h.g_tto, h.tm, h.ts, h.tl, h.th, h.pool,
+      h.g_outs, h.g_innet, h.g_inneg, h.g_lnode, h.g_vs⟩
+  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩
+    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩
+
+public theorem arCtxLengthsOk_toArCtxState (r : ArCtx) : ArCtxLengthsOk (toArCtxState r) :=
+  ⟨r.g_lmask.length_toList, r.g_tin.length_toList, r.g_tto.length_toList,
+   r.tm.length_toList, r.ts.length_toList, r.tl.length_toList, r.th.length_toList,
+   r.pool.length_toList, r.g_outs.length_toList, r.g_innet.length_toList,
+   r.g_inneg.length_toList, r.g_lnode.length_toList, r.g_vs.length_toList⟩
+
+@[simp] public theorem toArCtxState_toArCtx {s : ArCtxState} (hl : ArCtxLengthsOk s) :
+    toArCtxState s.toArCtx = s := by
+  cases s
+  simp only [toArCtxState, ArCtxState.toArCtx,
+    mkC0Arr_toList _ _ _ hl.g_lmask, mkC0Arr_toList _ _ _ hl.g_tin,
+    mkC0Arr_toList _ _ _ hl.g_tto, mkC0Arr_toList _ _ _ hl.tm,
+    mkC0Arr_toList _ _ _ hl.ts, mkC0Arr_toList _ _ _ hl.tl,
+    mkC0Arr_toList _ _ _ hl.th, mkC0Arr_toList _ _ _ hl.pool,
+    mkC0Arr_toList _ _ _ hl.g_outs, mkC0Arr_toList _ _ _ hl.g_innet,
+    mkC0Arr_toList _ _ _ hl.g_inneg, mkC0Arr_toList _ _ _ hl.g_lnode,
+    mkC0Arr_toList _ _ _ hl.g_vs]
+
+@[simp] public theorem toArCtx_toArCtxState (r : ArCtx) : (toArCtxState r).toArCtx = r := by
+  have hmk : ∀ {α : Type} {n : Nat} (d : α) (a : FC.C0Arr α n), mkC0Arr n d a.toList = a :=
+    fun {_ n} d a => FC.C0Arr.ext (mkC0Arr_toList n d a.toList a.length_toList)
+  cases r
+  simp only [ArCtxState.toArCtx, toArCtxState, hmk]
+
+private theorem array64_eq_bytes (a : BitVec 64) (xs : List (BitVec 64))
+    (hfit : 8 * xs.length ≤ 2 ^ 64) :
+    array64 a xs = bytes a (bytesOf (t := i64) xs) := by
+  have hb8 : i64.bytes = 8 := by decide
+  funext m; apply propext; constructor
+  · intro hm; rw [array64_eq_array] at hm
+    exact (array_eq_bytesOf (t := i64) a xs (hb8 ▸ hfit) hm).symm
+  · intro hm; rw [← hm, array64_eq_array]
+    exact array_bytes (t := i64) a xs (hb8 ▸ hfit)
+
+private theorem array_i32_eq_bytes (a : BitVec 64) (xs : List (BitVec 32))
+    (hfit : 4 * xs.length ≤ 2 ^ 64) :
+    array (t := i32) a xs = bytes a (bytesOf (t := i32) xs) := by
+  have hb4 : i32.bytes = 4 := by decide
+  funext m; apply propext; constructor
+  · intro hm; exact (array_eq_bytesOf (t := i32) a xs (hb4 ▸ hfit) hm).symm
+  · intro hm; rw [← hm]; exact array_bytes (t := i32) a xs (hb4 ▸ hfit)
+
+private theorem bytes_append_sep_eq (a : BitVec 64) (xs ys : List UInt8)
+    (hfit : xs.length + ys.length ≤ 2 ^ 64) :
+    (bytes a xs ⋆ bytes (a + BitVec.ofNat 64 xs.length) ys) = bytes a (xs ++ ys) :=
+  (Mem.At_append_sep xs ys a hfit).symm
+
+private theorem cell_i32_eq_bytes (a : BitVec 64) (v : BitVec 32) :
+    cell (t := i32) a v = bytes a (Int.toBytes 4 v.toInt) := rfl
+
+private theorem arCtx_c0Arr64 (a : BitVec 64) {n : Nat} (xs : FC.C0Arr (BitVec 64) n)
+    (hfit : 8 * n ≤ 2 ^ 64) :
+    array64 a xs.toList = bytes a (FC.c0ArrToBytes (FC.c0ScalarToBytes 8 64) xs) :=
+  (FC.bytes_c0Arr_i64_eq_array64 a xs hfit).symm
+
+private theorem arCtx_c0Arr32 (a : BitVec 64) {n : Nat} (xs : FC.C0Arr (BitVec 32) n)
+    (hfit : 4 * n ≤ 2 ^ 64) :
+    array (t := i32) a xs.toList = bytes a (FC.c0ArrToBytes (FC.c0ScalarToBytes 4 32) xs) :=
+  (FC.bytes_c0Arr_i32_eq_array a xs hfit).symm
+
+private theorem merge_at_cx (cx off : BitVec 64) (xs ys : List UInt8) (kx ky : Nat)
+    (hx : xs.length = kx) (hy : ys.length = ky)
+    (hoff : off = BitVec.ofNat 64 kx) (hfit : kx + ky ≤ 2 ^ 64) :
+    (bytes cx xs ⋆ bytes (cx + off) ys) = bytes cx (xs ++ ys) := by
+  subst hx hy; rw [hoff]; exact bytes_append_sep_eq cx xs ys hfit
+
+private theorem arCtxTree_toArCtxState_eq_bytes (cx : BitVec 64) (r : ArCtx) :
+    (arCtxTree cx (toArCtxState r)).eval = bytes cx r.toBytes := by
+  have hb8 : i64.bytes = 8 := rfl
+  have hb4 : i32.bytes = 4 := rfl
+  let s := toArCtxState r
+  let b0 := bytesOf (t := i64) s.blk0
+  let b1 := FC.c0ArrToBytes (FC.c0ScalarToBytes 8 64) r.g_lmask
+  let b2 := FC.c0ArrToBytes (FC.c0ScalarToBytes 8 64) r.g_tin
+  let b3 := FC.c0ArrToBytes (FC.c0ScalarToBytes 8 64) r.g_tto
+  let b4 := bytesOf (t := i64) s.blk1
+  let b5 := FC.c0ArrToBytes (FC.c0ScalarToBytes 8 64) r.tm
+  let b6 := FC.c0ArrToBytes (FC.c0ScalarToBytes 8 64) r.ts
+  let b7 := FC.c0ArrToBytes (FC.c0ScalarToBytes 8 64) r.tl
+  let b8 := FC.c0ArrToBytes (FC.c0ScalarToBytes 8 64) r.th
+  let b9 := FC.c0ArrToBytes (FC.c0ScalarToBytes 8 64) r.pool
+  let b10 := bytesOf (t := i64) s.blk2
+  let b11 := bytesOf (t := i32) s.u32Blk
+  let b12 := FC.c0ArrToBytes (FC.c0ScalarToBytes 4 32) r.g_outs
+  let b13 := FC.c0ArrToBytes (FC.c0ScalarToBytes 4 32) r.g_innet
+  let b14 := FC.c0ArrToBytes (FC.c0ScalarToBytes 4 32) r.g_inneg
+  let b15 := FC.c0ArrToBytes (FC.c0ScalarToBytes 4 32) r.g_lnode
+  let b16 := FC.c0ArrToBytes (FC.c0ScalarToBytes 4 32) r.g_vs
+  let b17 := Int.toBytes 4 r.pad_end.toInt
+  have hl0 : b0.length = 208 := by dsimp only [b0]; rw [bytesOf_length, hb8]; rfl
+  have hl1 : b1.length = 48 := FC.c0ArrToBytes_bits_length 8 64 6 r.g_lmask
+  have hl2 : b2.length = 24 := FC.c0ArrToBytes_bits_length 8 64 3 r.g_tin
+  have hl3 : b3.length = 16 := FC.c0ArrToBytes_bits_length 8 64 2 r.g_tto
+  have hl4 : b4.length = 48 := by dsimp only [b4]; rw [bytesOf_length, hb8]; rfl
+  have hl5 : b5.length = 16 := FC.c0ArrToBytes_bits_length 8 64 2 r.tm
+  have hl6 : b6.length = 16 := FC.c0ArrToBytes_bits_length 8 64 2 r.ts
+  have hl7 : b7.length = 16 := FC.c0ArrToBytes_bits_length 8 64 2 r.tl
+  have hl8 : b8.length = 16 := FC.c0ArrToBytes_bits_length 8 64 2 r.th
+  have hl9 : b9.length = 16 := FC.c0ArrToBytes_bits_length 8 64 2 r.pool
+  have hl10 : b10.length = 192 := by dsimp only [b10]; rw [bytesOf_length, hb8]; rfl
+  have hl11 : b11.length = 84 := by dsimp only [b11]; rw [bytesOf_length, hb4]; rfl
+  have hl12 : b12.length = 8 := FC.c0ArrToBytes_bits_length 4 32 2 r.g_outs
+  have hl13 : b13.length = 12 := FC.c0ArrToBytes_bits_length 4 32 3 r.g_innet
+  have hl14 : b14.length = 12 := FC.c0ArrToBytes_bits_length 4 32 3 r.g_inneg
+  have hl15 : b15.length = 24 := FC.c0ArrToBytes_bits_length 4 32 6 r.g_lnode
+  have hl16 : b16.length = 16 := FC.c0ArrToBytes_bits_length 4 32 4 r.g_vs
+  have hl17 : b17.length = 4 := Int.toBytes_length 4 r.pad_end.toInt
+  have h1 : (arCtxTree cx s).eval =
+      bytes cx b0 ⋆ bytes (cx + 208) b1 ⋆ bytes (cx + 256) b2 ⋆ bytes (cx + 280) b3 ⋆
+      bytes (cx + 296) b4 ⋆ bytes (cx + 344) b5 ⋆ bytes (cx + 360) b6 ⋆ bytes (cx + 376) b7 ⋆
+      bytes (cx + 392) b8 ⋆ bytes (cx + 408) b9 ⋆ bytes (cx + 424) b10 ⋆ bytes (cx + 616) b11 ⋆
+      bytes (cx + 700) b12 ⋆ bytes (cx + 708) b13 ⋆ bytes (cx + 720) b14 ⋆ bytes (cx + 732) b15 ⋆
+      bytes (cx + 756) b16 ⋆ bytes (cx + 772) b17 := by
+    dsimp only [arCtxTree, SepTree.eval]
+    rw [array64_eq_bytes cx s.blk0 (by simp [ArCtxState.blk0]),
+      array64_eq_bytes (cx + 296) s.blk1 (by simp [ArCtxState.blk1]),
+      array64_eq_bytes (cx + 424) s.blk2 (by simp [ArCtxState.blk2]),
+      array_i32_eq_bytes (cx + 616) s.u32Blk (by simp [ArCtxState.u32Blk])]
+    change (bytes cx b0 ⋆ array64 (cx + 208) r.g_lmask.toList ⋆
+      (array64 (cx + 256) r.g_tin.toList ⋆ array64 (cx + 280) r.g_tto.toList) ⋆
+      (bytes (cx + 296) b4 ⋆ array64 (cx + 344) r.tm.toList ⋆
+        (array64 (cx + 360) r.ts.toList ⋆ (array64 (cx + 376) r.tl.toList ⋆
+          array64 (cx + 392) r.th.toList))) ⋆
+      (array64 (cx + 408) r.pool.toList ⋆ bytes (cx + 424) b10 ⋆
+        (bytes (cx + 616) b11 ⋆ array (t := i32) (cx + 700) r.g_outs.toList) ⋆
+        (array (t := i32) (cx + 708) r.g_innet.toList ⋆
+          array (t := i32) (cx + 720) r.g_inneg.toList ⋆
+          (array (t := i32) (cx + 732) r.g_lnode.toList ⋆
+            (array (t := i32) (cx + 756) r.g_vs.toList ⋆
+              cell (t := i32) (cx + 772) r.pad_end))))) = _
+    rw [arCtx_c0Arr64 (cx + 208) r.g_lmask (by decide),
+      arCtx_c0Arr64 (cx + 256) r.g_tin (by decide),
+      arCtx_c0Arr64 (cx + 280) r.g_tto (by decide),
+      arCtx_c0Arr64 (cx + 344) r.tm (by decide),
+      arCtx_c0Arr64 (cx + 360) r.ts (by decide),
+      arCtx_c0Arr64 (cx + 376) r.tl (by decide),
+      arCtx_c0Arr64 (cx + 392) r.th (by decide),
+      arCtx_c0Arr64 (cx + 408) r.pool (by decide),
+      arCtx_c0Arr32 (cx + 700) r.g_outs (by decide),
+      arCtx_c0Arr32 (cx + 708) r.g_innet (by decide),
+      arCtx_c0Arr32 (cx + 720) r.g_inneg (by decide),
+      arCtx_c0Arr32 (cx + 732) r.g_lnode (by decide),
+      arCtx_c0Arr32 (cx + 756) r.g_vs (by decide),
+      cell_i32_eq_bytes (cx + 772) r.pad_end]
+    simp only [← sep_assoc]; rfl
+  change (arCtxTree cx s).eval = bytes cx r.toBytes
+  rw [h1]
+  rw [merge_at_cx cx 208 b0 b1 208 48 hl0 hl1 rfl (by decide)]
+  rw [merge_at_cx cx 256 _ b2 256 24 (by simp [hl0, hl1]) hl2 rfl (by decide)]
+  rw [merge_at_cx cx 280 _ b3 280 16 (by simp [hl0, hl1, hl2]) hl3 rfl (by decide)]
+  rw [merge_at_cx cx 296 _ b4 296 48 (by simp [hl0, hl1, hl2, hl3]) hl4 rfl (by decide)]
+  rw [merge_at_cx cx 344 _ b5 344 16 (by simp [hl0, hl1, hl2, hl3, hl4]) hl5 rfl (by decide)]
+  rw [merge_at_cx cx 360 _ b6 360 16 (by simp [hl0, hl1, hl2, hl3, hl4, hl5]) hl6 rfl (by decide)]
+  rw [merge_at_cx cx 376 _ b7 376 16
+    (by simp [hl0, hl1, hl2, hl3, hl4, hl5, hl6]) hl7 rfl (by decide)]
+  rw [merge_at_cx cx 392 _ b8 392 16
+    (by simp [hl0, hl1, hl2, hl3, hl4, hl5, hl6, hl7]) hl8 rfl (by decide)]
+  rw [merge_at_cx cx 408 _ b9 408 16
+    (by simp [hl0, hl1, hl2, hl3, hl4, hl5, hl6, hl7, hl8]) hl9 rfl (by decide)]
+  rw [merge_at_cx cx 424 _ b10 424 192
+    (by simp [hl0, hl1, hl2, hl3, hl4, hl5, hl6, hl7, hl8, hl9]) hl10 rfl (by decide)]
+  rw [merge_at_cx cx 616 _ b11 616 84
+    (by simp [hl0, hl1, hl2, hl3, hl4, hl5, hl6, hl7, hl8, hl9, hl10]) hl11 rfl (by decide)]
+  rw [merge_at_cx cx 700 _ b12 700 8
+    (by simp [hl0, hl1, hl2, hl3, hl4, hl5, hl6, hl7, hl8, hl9, hl10, hl11]) hl12 rfl (by decide)]
+  rw [merge_at_cx cx 708 _ b13 708 12
+    (by simp [hl0, hl1, hl2, hl3, hl4, hl5, hl6, hl7, hl8, hl9, hl10, hl11, hl12])
+    hl13 rfl (by decide)]
+  rw [merge_at_cx cx 720 _ b14 720 12
+    (by simp [hl0, hl1, hl2, hl3, hl4, hl5, hl6, hl7, hl8, hl9, hl10, hl11, hl12, hl13])
+    hl14 rfl (by decide)]
+  rw [merge_at_cx cx 732 _ b15 732 24
+    (by simp [hl0, hl1, hl2, hl3, hl4, hl5, hl6, hl7, hl8, hl9, hl10, hl11, hl12, hl13, hl14])
+    hl15 rfl (by decide)]
+  rw [merge_at_cx cx 756 _ b16 756 16
+    (by simp [hl0, hl1, hl2, hl3, hl4, hl5, hl6, hl7, hl8, hl9, hl10, hl11, hl12, hl13, hl14, hl15])
+    hl16 rfl (by decide)]
+  rw [merge_at_cx cx 772 _ b17 772 4
+    (by simp [hl0, hl1, hl2, hl3, hl4, hl5, hl6, hl7, hl8, hl9, hl10, hl11,
+              hl12, hl13, hl14, hl15, hl16])
+    hl17 rfl (by decide)]
+  refine congrArg (bytes cx) ?_
+  dsimp only [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17,
+    s, toArCtxState, ArCtxState.blk0, ArCtxState.blk1, ArCtxState.blk2, ArCtxState.u32Blk,
+    ArCtx.toBytes, bytesOf, toBits, Ty.bytes, Ty.size]
+  simp only [List.flatMap_cons, List.flatMap_nil, List.append_assoc, List.append_nil,
+    BitVec.setWidth_eq, Nat.reduceAdd, Nat.reduceDiv, Nat.reduceMul]
+
+public theorem arCtxTree_eval_eq_bytes (cx : BitVec 64) (s : ArCtxState) (hl : ArCtxLengthsOk s) :
+    (arCtxTree cx s).eval = bytes cx s.toArCtx.toBytes := by
+  conv => lhs; rw [← toArCtxState_toArCtx hl]
+  exact arCtxTree_toArCtxState_eq_bytes cx s.toArCtx
+
+public theorem arCtxMem_eq_bytes {cx : BitVec 64} {s : ArCtxState} (hl : ArCtxLengthsOk s) :
+    arCtxMem cx s = bytes cx s.toArCtx.toBytes := by
+  funext m
+  exact propext ⟨fun h => (arCtxTree_eval_eq_bytes cx s hl ▸ h.2),
+    fun h => ⟨hl, arCtxTree_eval_eq_bytes cx s hl ▸ h⟩⟩
+
+public theorem arCtxMem_eq_At {cx : BitVec 64} {s : ArCtxState} (hl : ArCtxLengthsOk s) :
+    arCtxMem cx s = Eq (s.toArCtx.At cx) :=
+  arCtxMem_eq_bytes hl
+
+public theorem arCtxMem_lengths {cx : BitVec 64} {s : ArCtxState} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (arCtxMem cx s ⋆ R) m) : ArCtxLengthsOk s :=
+  (sep_pure_l.mp hm).1
+
+public theorem arCtxMem_to_bytes_rule (cx : BitVec 64) (s : ArCtxState) (m : Mem 64)
+    (hm : arCtxMem cx s m) : ArCtxLengthsOk s ∧ bytes cx s.toArCtx.toBytes m :=
+  ⟨hm.1, (congrFun (arCtxMem_eq_bytes hm.1) m).mp hm⟩
+
+public theorem arCtxMem_of_bytes_rule (cx : BitVec 64) (s : ArCtxState) (hl : ArCtxLengthsOk s)
+    (m : Mem 64) (hm : bytes cx s.toArCtx.toBytes m) : arCtxMem cx s m :=
+  (congrFun (arCtxMem_eq_bytes hl) m).mpr hm
+
 public theorem region_to_arCtxMem {cx : BitVec 64} {m : Mem 64} (hm : region cx 776 m) :
     ∃ s : ArCtxState, arCtxMem cx s m := by
-  obtain ⟨vs, hvs⟩ := SlabSegKind.of_region_flat (base := cx) (xs := arCtxLayout)
-    (by simp [arCtxLayout, SlabSegKind.Contiguous, SlabSegKind.stride]) rfl (by decide) hm
-  dsimp only [arCtxLayout, List.map] at vs hvs
-  rcases vs with _ | ⟨b0, _ | ⟨g_lmask, _ | ⟨g_tin, _ | ⟨g_tto, _ | ⟨b1, _ | ⟨tm, _ | ⟨ts, _ |
-      ⟨tl, _ | ⟨th, _ | ⟨pool, _ | ⟨b2, _ | ⟨u32b, _ | ⟨g_outs, _ | ⟨g_innet, _ | ⟨g_inneg, _ |
-      ⟨g_lnode, _ | ⟨g_vs, _ | ⟨pad_end, _ | _⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
-  let s : ArCtxState :=
-    { w := b0.1.getD 0 0#64, wlen := b0.1.getD 1 0#64, top := b0.1.getD 2 0#64,
-      mlo := b0.1.getD 3 0#64, mhi := b0.1.getD 4 0#64, aig := b0.1.getD 5 0#64,
-      aig_pad := b0.1.getD 6 0#64, olit := b0.1.getD 7 0#64, art := b0.1.getD 8 0#64,
-      nw := b0.1.getD 9 0#64, pos := b0.1.getD 10 0#64, bind := b0.1.getD 11 0#64,
-      in_net := b0.1.getD 12 0#64, out_ref := b0.1.getD 13 0#64, rule_off := b0.1.getD 14 0#64,
-      rule_n := b0.1.getD 15 0#64, partner := b0.1.getD 16 0#64, flipped := b0.1.getD 17 0#64,
-      stk_n := b0.1.getD 18 0#64, stk_p := b0.1.getD 19 0#64, memo_n := b0.1.getD 20 0#64,
-      memo_v := b0.1.getD 21 0#64, dense := b0.1.getD 22 0#64, gsy := b0.1.getD 23 0#64,
-      gcl := b0.1.getD 24 0#64, gch := b0.1.getD 25 0#64,
-      g_lmask := g_lmask.1, g_tin := g_tin.1, g_tto := g_tto.1,
-      rs_m := b1.1.getD 0 0#64, rs_l := b1.1.getD 1 0#64, rs_h := b1.1.getD 2 0#64,
-      rs_pool := b1.1.getD 3 0#64, rs_ptop := b1.1.getD 4 0#64, rs_pcap := b1.1.getD 5 0#64,
-      tm := tm.1, ts := ts.1, tl := tl.1, th := th.1, pool := pool.1,
-      ptop := b2.1.getD 0 0#64, pcap := b2.1.getD 1 0#64, qm := b2.1.getD 2 0#64,
-      qs := b2.1.getD 3 0#64, ql := b2.1.getD 4 0#64, qh := b2.1.getD 5 0#64,
-      ix := b2.1.getD 6 0#64, ix2 := b2.1.getD 7 0#64, bx := b2.1.getD 8 0#64,
-      vq_off := b2.1.getD 9 0#64, vq := b2.1.getD 10 0#64, vq_skip := b2.1.getD 11 0#64,
-      rm := b2.1.getD 12 0#64, rm2 := b2.1.getD 13 0#64, rl := b2.1.getD 14 0#64,
-      rh := b2.1.getD 15 0#64, rl2 := b2.1.getD 16 0#64, rh2 := b2.1.getD 17 0#64,
-      rpool := b2.1.getD 18 0#64, rpcap := b2.1.getD 19 0#64, cur_rm := b2.1.getD 20 0#64,
-      cur_rl := b2.1.getD 21 0#64, cur_rh := b2.1.getD 22 0#64, cur_rp := b2.1.getD 23 0#64,
-      n_out := u32b.1.getD 0 0#32, M := u32b.1.getD 1 0#32, I := u32b.1.getD 2 0#32,
-      A := u32b.1.getD 3 0#32, O := u32b.1.getD 4 0#32, spec := u32b.1.getD 5 0#32,
-      n_in := u32b.1.getD 6 0#32, n_nets := u32b.1.getD 7 0#32, n_gates := u32b.1.getD 8 0#32,
-      n_cones := u32b.1.getD 9 0#32, n_main := u32b.1.getD 10 0#32, rs_n := u32b.1.getD 11 0#32,
-      rs_cap := u32b.1.getD 12 0#32, tc := u32b.1.getD 13 0#32, tn := u32b.1.getD 14 0#32,
-      tcap := u32b.1.getD 15 0#32, pc := u32b.1.getD 16 0#32, qn := u32b.1.getD 17 0#32,
-      qcap := u32b.1.getD 18 0#32, rcap := u32b.1.getD 19 0#32, cur_nr := u32b.1.getD 20 0#32,
-      g_outs := g_outs.1, g_innet := g_innet.1, g_inneg := g_inneg.1,
-      g_lnode := g_lnode.1, g_vs := g_vs.1, pad_end }
-  have hl : ArCtxLengthsOk s :=
-    ⟨g_lmask.2, g_tin.2, g_tto.2, tm.2, ts.2, tl.2, th.2, pool.2,
-     g_outs.2, g_innet.2, g_inneg.2, g_lnode.2, g_vs.2⟩
-  refine ⟨s, hl, ?_⟩
-  have hblk0 : s.blk0 = b0.1 := map_range_getD b0.1 0#64 26 b0.2
-  have hblk1 : s.blk1 = b1.1 := map_range_getD b1.1 0#64 6 b1.2
-  have hblk2 : s.blk2 = b2.1 := map_range_getD b2.1 0#64 24 b2.2
-  have hu32 : s.u32Blk = u32b.1 := map_range_getD u32b.1 0#32 21 u32b.2
-  simp only [SlabSegKind.evalFlat, SlabChain.flatAddr, SlabSegKind.pred] at hvs
-  dsimp only [arCtxTree, SepTree.eval]
-  rw [hblk0, hblk1, hblk2, hu32]
-  clear hm hl
-  framecalc using hvs
-
-/-! ## 4. Global `@[c0_load]` / `@[c0_store]` Accessors for `ArCtx` -/
-
-section ArCtxAccessors
-variable {cx : BitVec 64} {s : ArCtxState} {R : Mem 64 → Prop} {m : Mem 64}
-
-private theorem arCtx_split (hm : (arCtxMem cx s ⋆ R) m) :
-    ArCtxLengthsOk s ∧ ((arCtxTree cx s).eval ⋆ R) m :=
-  sep_pure_l.mp hm
-
-private theorem arCtx_mk (hl : ArCtxLengthsOk s) (hm : ((arCtxTree cx s).eval ⋆ R) m) :
-    (arCtxMem cx s ⋆ R) m :=
-  sep_pure_l.mpr ⟨hl, hm⟩
-
-private theorem add_ofNat_assoc (a : BitVec 64) (c k : Nat) :
-    (a + BitVec.ofNat 64 c) + BitVec.ofNat 64 k = a + BitVec.ofNat 64 (c + k) := by
-  rw [ptr_add_ofNat]
-
-private theorem load_blk0 (i : Nat) (hi : i < 26) (off : BitVec 64)
-    (hoff : off = BitVec.ofNat 64 (8 * i)) (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + off) = some (s.blk0[i]'(by simpa [ArCtxState.blk0] using hi)) := by
-  rw [hoff]
-  exact sepTree_hdr_get (p := pBlk0) rfl i (by simpa [ArCtxState.blk0] using hi) (arCtx_split hm).2
-
-private theorem store_blk0 (i : Nat) (hi : i < 26) (off : BitVec 64)
-    (hoff : off = BitVec.ofNat 64 (8 * i)) (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m)
-    (s' : ArCtxState) (hb : s'.blk0 = s.blk0.set i v)
-    (hrest : (arCtxTree cx s).set pBlk0 (array64 cx s'.blk0) = arCtxTree cx s')
-    (hl' : ArCtxLengthsOk s') :
-    storeOk m i64 (cx + off) ∧ (arCtxMem cx s' ⋆ R) (storeMem m i64 (cx + off) v) := by
-  have ⟨_, ht⟩ := arCtx_split hm
-  rw [hoff]
-  obtain ⟨hok, hm'⟩ := sepTree_hdr_put (p := pBlk0) rfl i (by simpa [ArCtxState.blk0] using hi)
-    v hb (congrArg SepTree.eval hrest) ht
-  exact ⟨hok, arCtx_mk hl' hm'⟩
-
-private theorem load_blk1 (i : Nat) (hi : i < 6) (off : BitVec 64)
-    (hoff : off = BitVec.ofNat 64 (296 + 8 * i)) (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + off) = some (s.blk1[i]'(by simpa [ArCtxState.blk1] using hi)) := by
-  have h := sepTree_hdr_get (p := pBlk1) (t := arCtxTree cx s) rfl i
-    (by simpa [ArCtxState.blk1] using hi) (arCtx_split hm).2
-  rwa [show (cx + 296 : BitVec 64) = cx + BitVec.ofNat 64 296 from rfl,
-    add_ofNat_assoc, ← hoff] at h
-
-private theorem store_blk1 (i : Nat) (hi : i < 6) (off : BitVec 64)
-    (hoff : off = BitVec.ofNat 64 (296 + 8 * i)) (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m)
-    (s' : ArCtxState) (hb : s'.blk1 = s.blk1.set i v)
-    (hrest : (arCtxTree cx s).set pBlk1 (array64 (cx + 296) s'.blk1) = arCtxTree cx s')
-    (hl' : ArCtxLengthsOk s') :
-    storeOk m i64 (cx + off) ∧ (arCtxMem cx s' ⋆ R) (storeMem m i64 (cx + off) v) := by
-  have ⟨_, ht⟩ := arCtx_split hm
-  obtain ⟨hok, hm'⟩ := sepTree_hdr_put (p := pBlk1) (t := arCtxTree cx s) rfl i
-    (by simpa [ArCtxState.blk1] using hi) v hb (congrArg SepTree.eval hrest) ht
-  rw [show (cx + 296 : BitVec 64) = cx + BitVec.ofNat 64 296 from rfl,
-    add_ofNat_assoc, ← hoff] at hok hm'
-  exact ⟨hok, arCtx_mk hl' hm'⟩
-
-private theorem load_blk2 (i : Nat) (hi : i < 24) (off : BitVec 64)
-    (hoff : off = BitVec.ofNat 64 (424 + 8 * i)) (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + off) = some (s.blk2[i]'(by simpa [ArCtxState.blk2] using hi)) := by
-  have h := sepTree_hdr_get (p := pBlk2) (t := arCtxTree cx s) rfl i
-    (by simpa [ArCtxState.blk2] using hi) (arCtx_split hm).2
-  rwa [show (cx + 424 : BitVec 64) = cx + BitVec.ofNat 64 424 from rfl,
-    add_ofNat_assoc, ← hoff] at h
-
-private theorem store_blk2 (i : Nat) (hi : i < 24) (off : BitVec 64)
-    (hoff : off = BitVec.ofNat 64 (424 + 8 * i)) (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m)
-    (s' : ArCtxState) (hb : s'.blk2 = s.blk2.set i v)
-    (hrest : (arCtxTree cx s).set pBlk2 (array64 (cx + 424) s'.blk2) = arCtxTree cx s')
-    (hl' : ArCtxLengthsOk s') :
-    storeOk m i64 (cx + off) ∧ (arCtxMem cx s' ⋆ R) (storeMem m i64 (cx + off) v) := by
-  have ⟨_, ht⟩ := arCtx_split hm
-  obtain ⟨hok, hm'⟩ := sepTree_hdr_put (p := pBlk2) (t := arCtxTree cx s) rfl i
-    (by simpa [ArCtxState.blk2] using hi) v hb (congrArg SepTree.eval hrest) ht
-  rw [show (cx + 424 : BitVec 64) = cx + BitVec.ofNat 64 424 from rfl,
-    add_ofNat_assoc, ← hoff] at hok hm'
-  exact ⟨hok, arCtx_mk hl' hm'⟩
-
-private theorem load_u32 (i : Nat) (hi : i < 21) (off : BitVec 64)
-    (hoff : off = BitVec.ofNat 64 (616 + 4 * i)) (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + off) = some (s.u32Blk[i]'(by simpa [ArCtxState.u32Blk] using hi)) := by
-  have h := sepTree_arr_get (p := pU32Blk) (t := arCtxTree cx s) rfl (by decide)
-    (by simpa [ArCtxState.u32Blk] using hi) (arCtx_split hm).2
-  simp only [Ty.bytes, Ty.size] at h
-  rwa [show (cx + 616 : BitVec 64) = cx + BitVec.ofNat 64 616 from rfl,
-    add_ofNat_assoc, ← hoff] at h
-
-private theorem store_u32 (i : Nat) (hi : i < 21) (off : BitVec 64)
-    (hoff : off = BitVec.ofNat 64 (616 + 4 * i)) (v : BitVec 32) (hm : (arCtxMem cx s ⋆ R) m)
-    (s' : ArCtxState) (hb : s'.u32Blk = s.u32Blk.set i v)
-    (hrest : (arCtxTree cx s).set pU32Blk (array (t := i32) (cx + 616) s'.u32Blk) =
-      arCtxTree cx s')
-    (hl' : ArCtxLengthsOk s') :
-    storeOk m i32 (cx + off) ∧ (arCtxMem cx s' ⋆ R) (storeMem m i32 (cx + off) v) := by
-  have ⟨_, ht⟩ := arCtx_split hm
-  have heq : ((arCtxTree cx s).set pU32Blk
-      (array (t := i32) (cx + 616) (s.u32Blk.set i v))).eval = (arCtxTree cx s').eval := by
-    rw [← hb, hrest]
-  obtain ⟨hok, hm'⟩ := sepTree_arr_put (p := pU32Blk) (t := arCtxTree cx s) rfl (by decide)
-    v (by simpa [ArCtxState.u32Blk] using hi) heq ht
-  simp only [Ty.bytes, Ty.size] at hok hm'
-  rw [show (cx + 616 : BitVec 64) = cx + BitVec.ofNat 64 616 from rfl,
-    add_ofNat_assoc, ← hoff] at hok hm'
-  exact ⟨hok, arCtx_mk hl' hm'⟩
-
-/-! ### `blk0` scalar accessors (`+0 .. +200`) -/
-
-@[c0_load] public theorem load_w (hm : (arCtxMem cx s ⋆ R) m) : loadVal m i64 cx = some s.w :=
-  (BitVec.add_zero cx) ▸ load_blk0 0 (by decide) 0 rfl hm
-@[c0_load] public theorem load_w_off0 (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 0) = some s.w := load_blk0 0 (by decide) 0 rfl hm
-@[c0_load] public theorem load_wlen (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 8) = some s.wlen := load_blk0 1 (by decide) 8 rfl hm
-@[c0_load] public theorem load_top (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 16) = some s.top := load_blk0 2 (by decide) 16 rfl hm
-@[c0_load] public theorem load_mlo (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 24) = some s.mlo := load_blk0 3 (by decide) 24 rfl hm
-@[c0_load] public theorem load_mhi (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 32) = some s.mhi := load_blk0 4 (by decide) 32 rfl hm
-@[c0_load] public theorem load_aig (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 40) = some s.aig := load_blk0 5 (by decide) 40 rfl hm
-@[c0_load] public theorem load_aig_pad (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 48) = some s.aig_pad := load_blk0 6 (by decide) 48 rfl hm
-@[c0_load] public theorem load_olit (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 56) = some s.olit := load_blk0 7 (by decide) 56 rfl hm
-@[c0_load] public theorem load_art (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 64) = some s.art := load_blk0 8 (by decide) 64 rfl hm
-@[c0_load] public theorem load_nw (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 72) = some s.nw := load_blk0 9 (by decide) 72 rfl hm
-@[c0_load] public theorem load_pos (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 80) = some s.pos := load_blk0 10 (by decide) 80 rfl hm
-@[c0_load] public theorem load_bind (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 88) = some s.bind := load_blk0 11 (by decide) 88 rfl hm
-@[c0_load] public theorem load_in_net (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 96) = some s.in_net := load_blk0 12 (by decide) 96 rfl hm
-@[c0_load] public theorem load_out_ref (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 104) = some s.out_ref := load_blk0 13 (by decide) 104 rfl hm
-@[c0_load] public theorem load_rule_off (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 112) = some s.rule_off := load_blk0 14 (by decide) 112 rfl hm
-@[c0_load] public theorem load_rule_n (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 120) = some s.rule_n := load_blk0 15 (by decide) 120 rfl hm
-@[c0_load] public theorem load_partner (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 128) = some s.partner := load_blk0 16 (by decide) 128 rfl hm
-@[c0_load] public theorem load_flipped (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 136) = some s.flipped := load_blk0 17 (by decide) 136 rfl hm
-@[c0_load] public theorem load_stk_n (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 144) = some s.stk_n := load_blk0 18 (by decide) 144 rfl hm
-@[c0_load] public theorem load_stk_p (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 152) = some s.stk_p := load_blk0 19 (by decide) 152 rfl hm
-@[c0_load] public theorem load_memo_n (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 160) = some s.memo_n := load_blk0 20 (by decide) 160 rfl hm
-@[c0_load] public theorem load_memo_v (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 168) = some s.memo_v := load_blk0 21 (by decide) 168 rfl hm
-@[c0_load] public theorem load_dense (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 176) = some s.dense := load_blk0 22 (by decide) 176 rfl hm
-@[c0_load] public theorem load_gsy (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 184) = some s.gsy := load_blk0 23 (by decide) 184 rfl hm
-@[c0_load] public theorem load_gcl (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 192) = some s.gcl := load_blk0 24 (by decide) 192 rfl hm
-@[c0_load] public theorem load_gch (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 200) = some s.gch := load_blk0 25 (by decide) 200 rfl hm
-
-@[c0_store] public theorem store_w (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 cx ∧ (arCtxMem cx { s with w := v } ⋆ R) (storeMem m i64 cx v) := by
-  simpa [BitVec.add_zero] using
-    store_blk0 0 (by decide) 0 rfl v hm { s with w := v } rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_w_off0 (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 0) ∧ (arCtxMem cx { s with w := v } ⋆ R) (storeMem m i64 (cx + 0) v) :=
-  store_blk0 0 (by decide) 0 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_wlen (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 8) ∧ (arCtxMem cx { s with wlen := v } ⋆ R) (storeMem m i64 (cx + 8) v) :=
-  store_blk0 1 (by decide) 8 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_top (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 16) ∧ (arCtxMem cx { s with top := v } ⋆ R) (storeMem m i64 (cx + 16) v) :=
-  store_blk0 2 (by decide) 16 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_mlo (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 24) ∧ (arCtxMem cx { s with mlo := v } ⋆ R) (storeMem m i64 (cx + 24) v) :=
-  store_blk0 3 (by decide) 24 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_mhi (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 32) ∧ (arCtxMem cx { s with mhi := v } ⋆ R) (storeMem m i64 (cx + 32) v) :=
-  store_blk0 4 (by decide) 32 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_aig (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 40) ∧
-      (arCtxMem cx { s with aig := v } ⋆ R) (storeMem m i64 (cx + 40) v) :=
-  store_blk0 5 (by decide) 40 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_aig_pad (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 48) ∧
-      (arCtxMem cx { s with aig_pad := v } ⋆ R) (storeMem m i64 (cx + 48) v) :=
-  store_blk0 6 (by decide) 48 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_olit (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 56) ∧
-      (arCtxMem cx { s with olit := v } ⋆ R) (storeMem m i64 (cx + 56) v) :=
-  store_blk0 7 (by decide) 56 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_art (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 64) ∧ (arCtxMem cx { s with art := v } ⋆ R) (storeMem m i64 (cx + 64) v) :=
-  store_blk0 8 (by decide) 64 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_nw (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 72) ∧ (arCtxMem cx { s with nw := v } ⋆ R) (storeMem m i64 (cx + 72) v) :=
-  store_blk0 9 (by decide) 72 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_pos (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 80) ∧ (arCtxMem cx { s with pos := v } ⋆ R) (storeMem m i64 (cx + 80) v) :=
-  store_blk0 10 (by decide) 80 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_bind (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 88) ∧
-      (arCtxMem cx { s with bind := v } ⋆ R) (storeMem m i64 (cx + 88) v) :=
-  store_blk0 11 (by decide) 88 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_in_net (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 96) ∧
-      (arCtxMem cx { s with in_net := v } ⋆ R) (storeMem m i64 (cx + 96) v) :=
-  store_blk0 12 (by decide) 96 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_out_ref (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 104) ∧
-      (arCtxMem cx { s with out_ref := v } ⋆ R) (storeMem m i64 (cx + 104) v) :=
-  store_blk0 13 (by decide) 104 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_rule_off (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 112) ∧
-      (arCtxMem cx { s with rule_off := v } ⋆ R) (storeMem m i64 (cx + 112) v) :=
-  store_blk0 14 (by decide) 112 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_rule_n (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 120) ∧
-      (arCtxMem cx { s with rule_n := v } ⋆ R) (storeMem m i64 (cx + 120) v) :=
-  store_blk0 15 (by decide) 120 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_partner (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 128) ∧
-      (arCtxMem cx { s with partner := v } ⋆ R) (storeMem m i64 (cx + 128) v) :=
-  store_blk0 16 (by decide) 128 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_flipped (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 136) ∧
-      (arCtxMem cx { s with flipped := v } ⋆ R) (storeMem m i64 (cx + 136) v) :=
-  store_blk0 17 (by decide) 136 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_stk_n (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 144) ∧
-      (arCtxMem cx { s with stk_n := v } ⋆ R) (storeMem m i64 (cx + 144) v) :=
-  store_blk0 18 (by decide) 144 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_stk_p (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 152) ∧
-      (arCtxMem cx { s with stk_p := v } ⋆ R) (storeMem m i64 (cx + 152) v) :=
-  store_blk0 19 (by decide) 152 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_memo_n (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 160) ∧
-      (arCtxMem cx { s with memo_n := v } ⋆ R) (storeMem m i64 (cx + 160) v) :=
-  store_blk0 20 (by decide) 160 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_memo_v (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 168) ∧
-      (arCtxMem cx { s with memo_v := v } ⋆ R) (storeMem m i64 (cx + 168) v) :=
-  store_blk0 21 (by decide) 168 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_dense (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 176) ∧
-      (arCtxMem cx { s with dense := v } ⋆ R) (storeMem m i64 (cx + 176) v) :=
-  store_blk0 22 (by decide) 176 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_gsy (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 184) ∧
-      (arCtxMem cx { s with gsy := v } ⋆ R) (storeMem m i64 (cx + 184) v) :=
-  store_blk0 23 (by decide) 184 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_gcl (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 192) ∧
-      (arCtxMem cx { s with gcl := v } ⋆ R) (storeMem m i64 (cx + 192) v) :=
-  store_blk0 24 (by decide) 192 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_gch (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 200) ∧
-      (arCtxMem cx { s with gch := v } ⋆ R) (storeMem m i64 (cx + 200) v) :=
-  store_blk0 25 (by decide) 200 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-
-/-! ### `blk1` & `blk2` scalar accessors (`+296 .. +336`, `+424 .. +608`) -/
-
-@[c0_load] public theorem load_rs_m (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 296) = some s.rs_m := load_blk1 0 (by decide) 296 rfl hm
-@[c0_load] public theorem load_rs_l (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 304) = some s.rs_l := load_blk1 1 (by decide) 304 rfl hm
-@[c0_load] public theorem load_rs_h (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 312) = some s.rs_h := load_blk1 2 (by decide) 312 rfl hm
-@[c0_load] public theorem load_rs_pool (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 320) = some s.rs_pool := load_blk1 3 (by decide) 320 rfl hm
-@[c0_load] public theorem load_rs_ptop (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 328) = some s.rs_ptop := load_blk1 4 (by decide) 328 rfl hm
-@[c0_load] public theorem load_rs_pcap (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 336) = some s.rs_pcap := load_blk1 5 (by decide) 336 rfl hm
-
-@[c0_store] public theorem store_rs_m (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 296) ∧
-      (arCtxMem cx { s with rs_m := v } ⋆ R) (storeMem m i64 (cx + 296) v) :=
-  store_blk1 0 (by decide) 296 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_rs_l (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 304) ∧
-      (arCtxMem cx { s with rs_l := v } ⋆ R) (storeMem m i64 (cx + 304) v) :=
-  store_blk1 1 (by decide) 304 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_rs_h (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 312) ∧
-      (arCtxMem cx { s with rs_h := v } ⋆ R) (storeMem m i64 (cx + 312) v) :=
-  store_blk1 2 (by decide) 312 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_rs_pool (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 320) ∧
-      (arCtxMem cx { s with rs_pool := v } ⋆ R) (storeMem m i64 (cx + 320) v) :=
-  store_blk1 3 (by decide) 320 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_rs_ptop (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 328) ∧
-      (arCtxMem cx { s with rs_ptop := v } ⋆ R) (storeMem m i64 (cx + 328) v) :=
-  store_blk1 4 (by decide) 328 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_rs_pcap (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 336) ∧
-      (arCtxMem cx { s with rs_pcap := v } ⋆ R) (storeMem m i64 (cx + 336) v) :=
-  store_blk1 5 (by decide) 336 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-
-@[c0_load] public theorem load_ptop (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 424) = some s.ptop := load_blk2 0 (by decide) 424 rfl hm
-@[c0_load] public theorem load_pcap (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 432) = some s.pcap := load_blk2 1 (by decide) 432 rfl hm
-@[c0_load] public theorem load_qm (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 440) = some s.qm := load_blk2 2 (by decide) 440 rfl hm
-@[c0_load] public theorem load_qs (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 448) = some s.qs := load_blk2 3 (by decide) 448 rfl hm
-@[c0_load] public theorem load_ql (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 456) = some s.ql := load_blk2 4 (by decide) 456 rfl hm
-@[c0_load] public theorem load_qh (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 464) = some s.qh := load_blk2 5 (by decide) 464 rfl hm
-@[c0_load] public theorem load_ix (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 472) = some s.ix := load_blk2 6 (by decide) 472 rfl hm
-@[c0_load] public theorem load_ix2 (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 480) = some s.ix2 := load_blk2 7 (by decide) 480 rfl hm
-@[c0_load] public theorem load_bx (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 488) = some s.bx := load_blk2 8 (by decide) 488 rfl hm
-@[c0_load] public theorem load_vq_off (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 496) = some s.vq_off := load_blk2 9 (by decide) 496 rfl hm
-@[c0_load] public theorem load_vq (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 504) = some s.vq := load_blk2 10 (by decide) 504 rfl hm
-@[c0_load] public theorem load_vq_skip (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 512) = some s.vq_skip := load_blk2 11 (by decide) 512 rfl hm
-@[c0_load] public theorem load_rm (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 520) = some s.rm := load_blk2 12 (by decide) 520 rfl hm
-@[c0_load] public theorem load_rm2 (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 528) = some s.rm2 := load_blk2 13 (by decide) 528 rfl hm
-@[c0_load] public theorem load_rl (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 536) = some s.rl := load_blk2 14 (by decide) 536 rfl hm
-@[c0_load] public theorem load_rh (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 544) = some s.rh := load_blk2 15 (by decide) 544 rfl hm
-@[c0_load] public theorem load_rl2 (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 552) = some s.rl2 := load_blk2 16 (by decide) 552 rfl hm
-@[c0_load] public theorem load_rh2 (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 560) = some s.rh2 := load_blk2 17 (by decide) 560 rfl hm
-@[c0_load] public theorem load_rpool (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 568) = some s.rpool := load_blk2 18 (by decide) 568 rfl hm
-@[c0_load] public theorem load_rpcap (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 576) = some s.rpcap := load_blk2 19 (by decide) 576 rfl hm
-@[c0_load] public theorem load_cur_rm (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 584) = some s.cur_rm := load_blk2 20 (by decide) 584 rfl hm
-@[c0_load] public theorem load_cur_rl (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 592) = some s.cur_rl := load_blk2 21 (by decide) 592 rfl hm
-@[c0_load] public theorem load_cur_rh (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 600) = some s.cur_rh := load_blk2 22 (by decide) 600 rfl hm
-@[c0_load] public theorem load_cur_rp (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 608) = some s.cur_rp := load_blk2 23 (by decide) 608 rfl hm
-
-@[c0_store] public theorem store_ptop (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 424) ∧
-      (arCtxMem cx { s with ptop := v } ⋆ R) (storeMem m i64 (cx + 424) v) :=
-  store_blk2 0 (by decide) 424 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_pcap (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 432) ∧
-      (arCtxMem cx { s with pcap := v } ⋆ R) (storeMem m i64 (cx + 432) v) :=
-  store_blk2 1 (by decide) 432 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_qm (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 440) ∧ (arCtxMem cx { s with qm := v } ⋆ R) (storeMem m i64 (cx + 440) v) :=
-  store_blk2 2 (by decide) 440 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_qs (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 448) ∧ (arCtxMem cx { s with qs := v } ⋆ R) (storeMem m i64 (cx + 448) v) :=
-  store_blk2 3 (by decide) 448 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_ql (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 456) ∧ (arCtxMem cx { s with ql := v } ⋆ R) (storeMem m i64 (cx + 456) v) :=
-  store_blk2 4 (by decide) 456 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_qh (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 464) ∧ (arCtxMem cx { s with qh := v } ⋆ R) (storeMem m i64 (cx + 464) v) :=
-  store_blk2 5 (by decide) 464 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_ix (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 472) ∧ (arCtxMem cx { s with ix := v } ⋆ R) (storeMem m i64 (cx + 472) v) :=
-  store_blk2 6 (by decide) 472 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_ix2 (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 480) ∧
-      (arCtxMem cx { s with ix2 := v } ⋆ R) (storeMem m i64 (cx + 480) v) :=
-  store_blk2 7 (by decide) 480 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_bx (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 488) ∧ (arCtxMem cx { s with bx := v } ⋆ R) (storeMem m i64 (cx + 488) v) :=
-  store_blk2 8 (by decide) 488 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_vq_off (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 496) ∧
-      (arCtxMem cx { s with vq_off := v } ⋆ R) (storeMem m i64 (cx + 496) v) :=
-  store_blk2 9 (by decide) 496 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_vq (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 504) ∧ (arCtxMem cx { s with vq := v } ⋆ R) (storeMem m i64 (cx + 504) v) :=
-  store_blk2 10 (by decide) 504 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_vq_skip (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 512) ∧
-      (arCtxMem cx { s with vq_skip := v } ⋆ R) (storeMem m i64 (cx + 512) v) :=
-  store_blk2 11 (by decide) 512 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_rm (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 520) ∧ (arCtxMem cx { s with rm := v } ⋆ R) (storeMem m i64 (cx + 520) v) :=
-  store_blk2 12 (by decide) 520 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_rm2 (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 528) ∧
-      (arCtxMem cx { s with rm2 := v } ⋆ R) (storeMem m i64 (cx + 528) v) :=
-  store_blk2 13 (by decide) 528 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_rl (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 536) ∧ (arCtxMem cx { s with rl := v } ⋆ R) (storeMem m i64 (cx + 536) v) :=
-  store_blk2 14 (by decide) 536 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_rh (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 544) ∧ (arCtxMem cx { s with rh := v } ⋆ R) (storeMem m i64 (cx + 544) v) :=
-  store_blk2 15 (by decide) 544 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_rl2 (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 552) ∧
-      (arCtxMem cx { s with rl2 := v } ⋆ R) (storeMem m i64 (cx + 552) v) :=
-  store_blk2 16 (by decide) 552 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_rh2 (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 560) ∧
-      (arCtxMem cx { s with rh2 := v } ⋆ R) (storeMem m i64 (cx + 560) v) :=
-  store_blk2 17 (by decide) 560 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_rpool (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 568) ∧
-      (arCtxMem cx { s with rpool := v } ⋆ R) (storeMem m i64 (cx + 568) v) :=
-  store_blk2 18 (by decide) 568 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_rpcap (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 576) ∧
-      (arCtxMem cx { s with rpcap := v } ⋆ R) (storeMem m i64 (cx + 576) v) :=
-  store_blk2 19 (by decide) 576 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_cur_rm (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 584) ∧
-      (arCtxMem cx { s with cur_rm := v } ⋆ R) (storeMem m i64 (cx + 584) v) :=
-  store_blk2 20 (by decide) 584 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_cur_rl (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 592) ∧
-      (arCtxMem cx { s with cur_rl := v } ⋆ R) (storeMem m i64 (cx + 592) v) :=
-  store_blk2 21 (by decide) 592 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_cur_rh (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 600) ∧
-      (arCtxMem cx { s with cur_rh := v } ⋆ R) (storeMem m i64 (cx + 600) v) :=
-  store_blk2 22 (by decide) 600 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_cur_rp (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 608) ∧
-      (arCtxMem cx { s with cur_rp := v } ⋆ R) (storeMem m i64 (cx + 608) v) :=
-  store_blk2 23 (by decide) 608 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-
-/-! ### `u32` scalar accessors (`+616 .. +696`, `+772`) -/
-
-@[c0_load] public theorem load_n_out (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 616) = some s.n_out := load_u32 0 (by decide) 616 rfl hm
-@[c0_load] public theorem load_M (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 620) = some s.M := load_u32 1 (by decide) 620 rfl hm
-@[c0_load] public theorem load_I (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 624) = some s.I := load_u32 2 (by decide) 624 rfl hm
-@[c0_load] public theorem load_A (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 628) = some s.A := load_u32 3 (by decide) 628 rfl hm
-@[c0_load] public theorem load_O (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 632) = some s.O := load_u32 4 (by decide) 632 rfl hm
-@[c0_load] public theorem load_spec (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 636) = some s.spec := load_u32 5 (by decide) 636 rfl hm
-@[c0_load] public theorem load_n_in (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 640) = some s.n_in := load_u32 6 (by decide) 640 rfl hm
-@[c0_load] public theorem load_n_nets (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 644) = some s.n_nets := load_u32 7 (by decide) 644 rfl hm
-@[c0_load] public theorem load_n_gates (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 648) = some s.n_gates := load_u32 8 (by decide) 648 rfl hm
-@[c0_load] public theorem load_n_cones (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 652) = some s.n_cones := load_u32 9 (by decide) 652 rfl hm
-@[c0_load] public theorem load_n_main (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 656) = some s.n_main := load_u32 10 (by decide) 656 rfl hm
-@[c0_load] public theorem load_rs_n (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 660) = some s.rs_n := load_u32 11 (by decide) 660 rfl hm
-@[c0_load] public theorem load_rs_cap (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 664) = some s.rs_cap := load_u32 12 (by decide) 664 rfl hm
-@[c0_load] public theorem load_tc (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 668) = some s.tc := load_u32 13 (by decide) 668 rfl hm
-@[c0_load] public theorem load_tn (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 672) = some s.tn := load_u32 14 (by decide) 672 rfl hm
-@[c0_load] public theorem load_tcap (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 676) = some s.tcap := load_u32 15 (by decide) 676 rfl hm
-@[c0_load] public theorem load_pc (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 680) = some s.pc := load_u32 16 (by decide) 680 rfl hm
-@[c0_load] public theorem load_qn (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 684) = some s.qn := load_u32 17 (by decide) 684 rfl hm
-@[c0_load] public theorem load_qcap (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 688) = some s.qcap := load_u32 18 (by decide) 688 rfl hm
-@[c0_load] public theorem load_rcap (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 692) = some s.rcap := load_u32 19 (by decide) 692 rfl hm
-@[c0_load] public theorem load_cur_nr (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 696) = some s.cur_nr := load_u32 20 (by decide) 696 rfl hm
-@[c0_load] public theorem load_pad_end (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 772) = some s.pad_end :=
-  sepTree_cell_get (p := pPadEnd) rfl (by decide) (arCtx_split hm).2
-
-@[c0_store] public theorem store_n_out (v : BitVec 32) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 616) ∧
-      (arCtxMem cx { s with n_out := v } ⋆ R) (storeMem m i32 (cx + 616) v) :=
-  store_u32 0 (by decide) 616 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_M (v : BitVec 32) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 620) ∧ (arCtxMem cx { s with M := v } ⋆ R) (storeMem m i32 (cx + 620) v) :=
-  store_u32 1 (by decide) 620 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_I (v : BitVec 32) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 624) ∧ (arCtxMem cx { s with I := v } ⋆ R) (storeMem m i32 (cx + 624) v) :=
-  store_u32 2 (by decide) 624 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_A (v : BitVec 32) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 628) ∧ (arCtxMem cx { s with A := v } ⋆ R) (storeMem m i32 (cx + 628) v) :=
-  store_u32 3 (by decide) 628 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_O (v : BitVec 32) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 632) ∧ (arCtxMem cx { s with O := v } ⋆ R) (storeMem m i32 (cx + 632) v) :=
-  store_u32 4 (by decide) 632 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_spec (v : BitVec 32) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 636) ∧
-      (arCtxMem cx { s with spec := v } ⋆ R) (storeMem m i32 (cx + 636) v) :=
-  store_u32 5 (by decide) 636 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_n_in (v : BitVec 32) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 640) ∧
-      (arCtxMem cx { s with n_in := v } ⋆ R) (storeMem m i32 (cx + 640) v) :=
-  store_u32 6 (by decide) 640 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_n_nets (v : BitVec 32) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 644) ∧
-      (arCtxMem cx { s with n_nets := v } ⋆ R) (storeMem m i32 (cx + 644) v) :=
-  store_u32 7 (by decide) 644 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_n_gates (v : BitVec 32) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 648) ∧
-      (arCtxMem cx { s with n_gates := v } ⋆ R) (storeMem m i32 (cx + 648) v) :=
-  store_u32 8 (by decide) 648 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_n_cones (v : BitVec 32) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 652) ∧
-      (arCtxMem cx { s with n_cones := v } ⋆ R) (storeMem m i32 (cx + 652) v) :=
-  store_u32 9 (by decide) 652 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_n_main (v : BitVec 32) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 656) ∧
-      (arCtxMem cx { s with n_main := v } ⋆ R) (storeMem m i32 (cx + 656) v) :=
-  store_u32 10 (by decide) 656 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_rs_n (v : BitVec 32) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 660) ∧
-      (arCtxMem cx { s with rs_n := v } ⋆ R) (storeMem m i32 (cx + 660) v) :=
-  store_u32 11 (by decide) 660 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_rs_cap (v : BitVec 32) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 664) ∧
-      (arCtxMem cx { s with rs_cap := v } ⋆ R) (storeMem m i32 (cx + 664) v) :=
-  store_u32 12 (by decide) 664 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_tc (v : BitVec 32) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 668) ∧ (arCtxMem cx { s with tc := v } ⋆ R) (storeMem m i32 (cx + 668) v) :=
-  store_u32 13 (by decide) 668 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_tn (v : BitVec 32) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 672) ∧ (arCtxMem cx { s with tn := v } ⋆ R) (storeMem m i32 (cx + 672) v) :=
-  store_u32 14 (by decide) 672 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_tcap (v : BitVec 32) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 676) ∧
-      (arCtxMem cx { s with tcap := v } ⋆ R) (storeMem m i32 (cx + 676) v) :=
-  store_u32 15 (by decide) 676 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_pc (v : BitVec 32) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 680) ∧ (arCtxMem cx { s with pc := v } ⋆ R) (storeMem m i32 (cx + 680) v) :=
-  store_u32 16 (by decide) 680 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_qn (v : BitVec 32) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 684) ∧ (arCtxMem cx { s with qn := v } ⋆ R) (storeMem m i32 (cx + 684) v) :=
-  store_u32 17 (by decide) 684 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_qcap (v : BitVec 32) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 688) ∧
-      (arCtxMem cx { s with qcap := v } ⋆ R) (storeMem m i32 (cx + 688) v) :=
-  store_u32 18 (by decide) 688 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_rcap (v : BitVec 32) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 692) ∧
-      (arCtxMem cx { s with rcap := v } ⋆ R) (storeMem m i32 (cx + 692) v) :=
-  store_u32 19 (by decide) 692 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_cur_nr (v : BitVec 32) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 696) ∧
-      (arCtxMem cx { s with cur_nr := v } ⋆ R) (storeMem m i32 (cx + 696) v) :=
-  store_u32 20 (by decide) 696 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] public theorem store_pad_end (v : BitVec 32) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 772) ∧
-      (arCtxMem cx { s with pad_end := v } ⋆ R) (storeMem m i32 (cx + 772) v) := by
-  have ⟨hl, ht⟩ := arCtx_split hm
-  obtain ⟨hok, hm'⟩ := sepTree_cell_put (p := pPadEnd) v rfl (by decide) rfl ht
-  exact ⟨hok, arCtx_mk (lengths_same hl) hm'⟩
-
-/-! ### Embedded `u64` & `u32` array helpers & `@[c0_load]` / `@[c0_store]` accessors -/
-
-private theorem load_arr64_u32 (p : List Bool) (off : BitVec 64) (xs : List (BitVec 64))
-    (n : Nat) (hget : (arCtxTree cx s).get p = array64 (cx + off) xs) (hxs : xs.length = n)
-    {i : BitVec 32} (hi : i.toNat < n) (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + off + i.setWidth 64 * 8) = some (xs[i.toNat]'(by omega)) := by
-  have hf := SepTree.focus p (arCtx_split hm).2
-  rw [hget] at hf
-  exact c0_load_array64_u32 (a := cx + off) (i := i) hf (by omega)
-
-private theorem load_arr64_off (p : List Bool) (off k : BitVec 64) (xs : List (BitVec 64))
-    (n : Nat) (hget : (arCtxTree cx s).get p = array64 (cx + off) xs) (hxs : xs.length = n)
-    (hk : k.toNat % 8 = 0) (hi : k.toNat / 8 < n) (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + off + k) = some (xs[k.toNat / 8]'(by omega)) := by
-  have hk_eq : k = BitVec.ofNat 64 (8 * (k.toNat / 8)) := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by have := k.isLt; omega)]; omega
-  have hf := SepTree.focus p (arCtx_split hm).2
-  rw [hget] at hf
-  conv => lhs; rw [hk_eq]
-  exact loadVal_array64 (i := k.toNat / 8) (by omega) hf
-
-private theorem store_arr64_u32 (p : List Bool) (off : BitVec 64) (xs : List (BitVec 64))
-    (n : Nat) (hget : (arCtxTree cx s).get p = array64 (cx + off) xs) (hxs : xs.length = n)
-    {i : BitVec 32} (v : BitVec 64) (hi : i.toNat < n) (hm : (arCtxMem cx s ⋆ R) m)
-    (s' : ArCtxState)
-    (heq : (arCtxTree cx s).set p (array64 (cx + off) (xs.set i.toNat v)) = arCtxTree cx s')
-    (hl' : ArCtxLengthsOk s') :
-    storeOk m i64 (cx + off + i.setWidth 64 * 8) ∧
-      (arCtxMem cx s' ⋆ R) (storeMem m i64 (cx + off + i.setWidth 64 * 8) v) := by
-  have hf := SepTree.focus p (arCtx_split hm).2
-  rw [hget] at hf
-  obtain ⟨hok, hm'⟩ := c0_store_array64_u32 (a := cx + off) (i := i) v hf (by omega)
-  exact ⟨hok, arCtx_mk hl' (SepTree.unfocus_eq p (congrArg SepTree.eval heq) hm')⟩
-
-private theorem store_arr64_off (p : List Bool) (off k : BitVec 64) (xs : List (BitVec 64))
-    (n : Nat) (hget : (arCtxTree cx s).get p = array64 (cx + off) xs) (hxs : xs.length = n)
-    (hk : k.toNat % 8 = 0) (v : BitVec 64) (hi : k.toNat / 8 < n) (hm : (arCtxMem cx s ⋆ R) m)
-    (s' : ArCtxState)
-    (heq : (arCtxTree cx s).set p (array64 (cx + off) (xs.set (k.toNat / 8) v)) = arCtxTree cx s')
-    (hl' : ArCtxLengthsOk s') :
-    storeOk m i64 (cx + off + k) ∧
-      (arCtxMem cx s' ⋆ R) (storeMem m i64 (cx + off + k) v) := by
-  have hk_eq : k = BitVec.ofNat 64 (8 * (k.toNat / 8)) := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by have := k.isLt; omega)]; omega
-  have hf := SepTree.focus p (arCtx_split hm).2
-  rw [hget] at hf
-  have hst := store_array64 (i := k.toNat / 8) v (by omega) hf
-  rw [← hk_eq] at hst
-  exact ⟨hst.1, arCtx_mk hl' (SepTree.unfocus_eq p (congrArg SepTree.eval heq) hst.2)⟩
-
-private theorem load_arr32_u32 (p : List Bool) (off : BitVec 64) (xs : List (BitVec 32))
-    (n : Nat) (hget : (arCtxTree cx s).get p = array (t := i32) (cx + off) xs)
-    (hxs : xs.length = n) {i : BitVec 32} (hi : i.toNat < n) (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + off + i.setWidth 64 * 4) = some (xs[i.toNat]'(by omega)) := by
-  have hf := SepTree.focus p (arCtx_split hm).2
-  rw [hget] at hf
-  exact c0_load_array32_u32 (a := cx + off) (i := i) hf (by omega)
-
-private theorem load_arr32_off (p : List Bool) (off k : BitVec 64) (xs : List (BitVec 32))
-    (n : Nat) (hget : (arCtxTree cx s).get p = array (t := i32) (cx + off) xs)
-    (hxs : xs.length = n) (hk : k.toNat % 4 = 0) (hi : k.toNat / 4 < n)
-    (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + off + k) = some (xs[k.toNat / 4]'(by omega)) := by
-  have hk_eq : k = BitVec.ofNat 64 (4 * (k.toNat / 4)) := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by have := k.isLt; omega)]; omega
-  have hf := SepTree.focus p (arCtx_split hm).2
-  rw [hget] at hf
-  conv => lhs; rw [hk_eq]
-  exact loadVal_array (t := i32) (i := k.toNat / 4) (by decide) (by omega) hf
-
-private theorem store_arr32_u32 (p : List Bool) (off : BitVec 64) (xs : List (BitVec 32))
-    (n : Nat) (hget : (arCtxTree cx s).get p = array (t := i32) (cx + off) xs)
-    (hxs : xs.length = n) {i : BitVec 32} (v : BitVec 32) (hi : i.toNat < n)
-    (hm : (arCtxMem cx s ⋆ R) m) (s' : ArCtxState)
-    (heq : (arCtxTree cx s).set p (array (t := i32) (cx + off) (xs.set i.toNat v)) =
-      arCtxTree cx s')
-    (hl' : ArCtxLengthsOk s') :
-    storeOk m i32 (cx + off + i.setWidth 64 * 4) ∧
-      (arCtxMem cx s' ⋆ R) (storeMem m i32 (cx + off + i.setWidth 64 * 4) v) := by
-  have hf := SepTree.focus p (arCtx_split hm).2
-  rw [hget] at hf
-  obtain ⟨hok, hm'⟩ := c0_store_array32_u32 (a := cx + off) (i := i) v hf (by omega)
-  exact ⟨hok, arCtx_mk hl' (SepTree.unfocus_eq p (congrArg SepTree.eval heq) hm')⟩
-
-private theorem store_arr32_off (p : List Bool) (off k : BitVec 64) (xs : List (BitVec 32))
-    (n : Nat) (hget : (arCtxTree cx s).get p = array (t := i32) (cx + off) xs)
-    (hxs : xs.length = n) (hk : k.toNat % 4 = 0) (v : BitVec 32) (hi : k.toNat / 4 < n)
-    (hm : (arCtxMem cx s ⋆ R) m) (s' : ArCtxState)
-    (heq : (arCtxTree cx s).set p (array (t := i32) (cx + off) (xs.set (k.toNat / 4) v)) =
-      arCtxTree cx s')
-    (hl' : ArCtxLengthsOk s') :
-    storeOk m i32 (cx + off + k) ∧
-      (arCtxMem cx s' ⋆ R) (storeMem m i32 (cx + off + k) v) := by
-  have hk_eq : k = BitVec.ofNat 64 (4 * (k.toNat / 4)) := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by have := k.isLt; omega)]; omega
-  have hf := SepTree.focus p (arCtx_split hm).2
-  rw [hget] at hf
-  have hst := store_array (t := i32) (i := k.toNat / 4) v (by decide) (by omega) hf
-  have hty : i32.bytes = 4 := by decide
-  rw [hty, ← hk_eq] at hst
-  exact ⟨hst.1, arCtx_mk hl' (SepTree.unfocus_eq p (congrArg SepTree.eval heq) hst.2)⟩
-
--- `g_lmask[6]` (+208)
-@[c0_load] public theorem load_g_lmask_u32 {i : BitVec 32} (hi : i.toNat < 6)
-    (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 208 + i.setWidth 64 * 8) =
-      some (s.g_lmask[i.toNat]'(by have := (arCtx_split hm).1.g_lmask; omega)) :=
-  load_arr64_u32 pGLmask 208 s.g_lmask 6 rfl (arCtx_split hm).1.g_lmask hi hm
-
-@[c0_store] public theorem store_g_lmask_u32 {i : BitVec 32} (v : BitVec 64) (hi : i.toNat < 6)
-    (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 208 + i.setWidth 64 * 8) ∧
-      (arCtxMem cx { s with g_lmask := s.g_lmask.set i.toNat v } ⋆ R)
-        (storeMem m i64 (cx + 208 + i.setWidth 64 * 8) v) :=
-  store_arr64_u32 pGLmask 208 s.g_lmask 6 rfl (arCtx_split hm).1.g_lmask v hi hm _ rfl
-    (lengths_same (arCtx_split hm).1 (h1 := by simp [(arCtx_split hm).1.g_lmask]))
-
--- `g_tin[3]` (+256)
-@[c0_load] public theorem load_g_tin_u32 {i : BitVec 32} (hi : i.toNat < 3)
-    (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 256 + i.setWidth 64 * 8) =
-      some (s.g_tin[i.toNat]'(by have := (arCtx_split hm).1.g_tin; omega)) :=
-  load_arr64_u32 pGTin 256 s.g_tin 3 rfl (arCtx_split hm).1.g_tin hi hm
-
-@[c0_store] public theorem store_g_tin_u32 {i : BitVec 32} (v : BitVec 64) (hi : i.toNat < 3)
-    (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 256 + i.setWidth 64 * 8) ∧
-      (arCtxMem cx { s with g_tin := s.g_tin.set i.toNat v } ⋆ R)
-        (storeMem m i64 (cx + 256 + i.setWidth 64 * 8) v) :=
-  store_arr64_u32 pGTin 256 s.g_tin 3 rfl (arCtx_split hm).1.g_tin v hi hm _ rfl
-    (lengths_same (arCtx_split hm).1 (h2 := by simp [(arCtx_split hm).1.g_tin]))
-
--- `g_tto[2]` (+280)
-@[c0_load] public theorem load_g_tto_u32 {i : BitVec 32} (hi : i.toNat < 2)
-    (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 280 + i.setWidth 64 * 8) =
-      some (s.g_tto[i.toNat]'(by have := (arCtx_split hm).1.g_tto; omega)) :=
-  load_arr64_u32 pGTto 280 s.g_tto 2 rfl (arCtx_split hm).1.g_tto hi hm
-
-@[c0_load] public theorem load_g_tto_off
-    {k : BitVec 64} (hk : k.toNat % 8 = 0) (hi : k.toNat / 8 < 2)
-    (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 280 + k) =
-      some (s.g_tto[k.toNat / 8]'(by have := (arCtx_split hm).1.g_tto; omega)) :=
-  load_arr64_off pGTto 280 k s.g_tto 2 rfl (arCtx_split hm).1.g_tto hk hi hm
-
-@[c0_store] public theorem store_g_tto_u32 {i : BitVec 32} (v : BitVec 64) (hi : i.toNat < 2)
-    (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 280 + i.setWidth 64 * 8) ∧
-      (arCtxMem cx { s with g_tto := s.g_tto.set i.toNat v } ⋆ R)
-        (storeMem m i64 (cx + 280 + i.setWidth 64 * 8) v) :=
-  store_arr64_u32 pGTto 280 s.g_tto 2 rfl (arCtx_split hm).1.g_tto v hi hm _ rfl
-    (lengths_same (arCtx_split hm).1 (h3 := by simp [(arCtx_split hm).1.g_tto]))
-
--- `tm[2]` (+344), `ts[2]` (+360), `tl[2]` (+376), `th[2]` (+392), `pool[2]` (+408)
-@[c0_load] public theorem load_tm_u32 {i : BitVec 32} (hi : i.toNat < 2)
-    (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 344 + i.setWidth 64 * 8) =
-      some (s.tm[i.toNat]'(by have := (arCtx_split hm).1.tm; omega)) :=
-  load_arr64_u32 pTm 344 s.tm 2 rfl (arCtx_split hm).1.tm hi hm
-
-@[c0_store] public theorem store_tm_off
-    {k : BitVec 64} (hk : k.toNat % 8 = 0) (hi : k.toNat / 8 < 2)
-    (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 344 + k) ∧
-      (arCtxMem cx { s with tm := s.tm.set (k.toNat / 8) v } ⋆ R)
-        (storeMem m i64 (cx + 344 + k) v) :=
-  store_arr64_off pTm 344 k s.tm 2 rfl (arCtx_split hm).1.tm hk v hi hm _ rfl
-    (lengths_same (arCtx_split hm).1 (h4 := by simp [(arCtx_split hm).1.tm]))
-
-@[c0_load] public theorem load_ts_u32 {i : BitVec 32} (hi : i.toNat < 2)
-    (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 360 + i.setWidth 64 * 8) =
-      some (s.ts[i.toNat]'(by have := (arCtx_split hm).1.ts; omega)) :=
-  load_arr64_u32 pTs 360 s.ts 2 rfl (arCtx_split hm).1.ts hi hm
-
-@[c0_store] public theorem store_ts_off
-    {k : BitVec 64} (hk : k.toNat % 8 = 0) (hi : k.toNat / 8 < 2)
-    (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 360 + k) ∧
-      (arCtxMem cx { s with ts := s.ts.set (k.toNat / 8) v } ⋆ R)
-        (storeMem m i64 (cx + 360 + k) v) :=
-  store_arr64_off pTs 360 k s.ts 2 rfl (arCtx_split hm).1.ts hk v hi hm _ rfl
-    (lengths_same (arCtx_split hm).1 (h5 := by simp [(arCtx_split hm).1.ts]))
-
-@[c0_load] public theorem load_tl_u32 {i : BitVec 32} (hi : i.toNat < 2)
-    (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 376 + i.setWidth 64 * 8) =
-      some (s.tl[i.toNat]'(by have := (arCtx_split hm).1.tl; omega)) :=
-  load_arr64_u32 pTl 376 s.tl 2 rfl (arCtx_split hm).1.tl hi hm
-
-@[c0_store] public theorem store_tl_off
-    {k : BitVec 64} (hk : k.toNat % 8 = 0) (hi : k.toNat / 8 < 2)
-    (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 376 + k) ∧
-      (arCtxMem cx { s with tl := s.tl.set (k.toNat / 8) v } ⋆ R)
-        (storeMem m i64 (cx + 376 + k) v) :=
-  store_arr64_off pTl 376 k s.tl 2 rfl (arCtx_split hm).1.tl hk v hi hm _ rfl
-    (lengths_same (arCtx_split hm).1 (h6 := by simp [(arCtx_split hm).1.tl]))
-
-@[c0_load] public theorem load_th_u32 {i : BitVec 32} (hi : i.toNat < 2)
-    (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 392 + i.setWidth 64 * 8) =
-      some (s.th[i.toNat]'(by have := (arCtx_split hm).1.th; omega)) :=
-  load_arr64_u32 pTh 392 s.th 2 rfl (arCtx_split hm).1.th hi hm
-
-@[c0_store] public theorem store_th_off
-    {k : BitVec 64} (hk : k.toNat % 8 = 0) (hi : k.toNat / 8 < 2)
-    (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 392 + k) ∧
-      (arCtxMem cx { s with th := s.th.set (k.toNat / 8) v } ⋆ R)
-        (storeMem m i64 (cx + 392 + k) v) :=
-  store_arr64_off pTh 392 k s.th 2 rfl (arCtx_split hm).1.th hk v hi hm _ rfl
-    (lengths_same (arCtx_split hm).1 (h7 := by simp [(arCtx_split hm).1.th]))
-
-@[c0_load] public theorem load_pool_u32 {i : BitVec 32} (hi : i.toNat < 2)
-    (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 408 + i.setWidth 64 * 8) =
-      some (s.pool[i.toNat]'(by have := (arCtx_split hm).1.pool; omega)) :=
-  load_arr64_u32 pPool 408 s.pool 2 rfl (arCtx_split hm).1.pool hi hm
-
-@[c0_store] public theorem store_pool_off
-    {k : BitVec 64} (hk : k.toNat % 8 = 0) (hi : k.toNat / 8 < 2)
-    (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i64 (cx + 408 + k) ∧
-      (arCtxMem cx { s with pool := s.pool.set (k.toNat / 8) v } ⋆ R)
-        (storeMem m i64 (cx + 408 + k) v) :=
-  store_arr64_off pPool 408 k s.pool 2 rfl (arCtx_split hm).1.pool hk v hi hm _ rfl
-    (lengths_same (arCtx_split hm).1 (h8 := by simp [(arCtx_split hm).1.pool]))
-
--- `g_outs[2]` (+700), `g_innet[3]` (+708), `g_inneg[3]` (+720), `g_lnode[6]` (+732),
--- `g_vs[4]` (+756)
-@[c0_load] public theorem load_g_outs_u32 {i : BitVec 32} (hi : i.toNat < 2)
-    (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 700 + i.setWidth 64 * 4) =
-      some (s.g_outs[i.toNat]'(by have := (arCtx_split hm).1.g_outs; omega)) :=
-  load_arr32_u32 pGOuts 700 s.g_outs 2 rfl (arCtx_split hm).1.g_outs hi hm
-
-@[c0_load] public theorem load_g_outs_off
-    {k : BitVec 64} (hk : k.toNat % 4 = 0) (hi : k.toNat / 4 < 2)
-    (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 700 + k) =
-      some (s.g_outs[k.toNat / 4]'(by have := (arCtx_split hm).1.g_outs; omega)) :=
-  load_arr32_off pGOuts 700 k s.g_outs 2 rfl (arCtx_split hm).1.g_outs hk hi hm
-
-@[c0_store] public theorem store_g_outs_u32 {i : BitVec 32} (v : BitVec 32) (hi : i.toNat < 2)
-    (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 700 + i.setWidth 64 * 4) ∧
-      (arCtxMem cx { s with g_outs := s.g_outs.set i.toNat v } ⋆ R)
-        (storeMem m i32 (cx + 700 + i.setWidth 64 * 4) v) :=
-  store_arr32_u32 pGOuts 700 s.g_outs 2 rfl (arCtx_split hm).1.g_outs v hi hm _ rfl
-    (lengths_same (arCtx_split hm).1 (h9 := by simp [(arCtx_split hm).1.g_outs]))
-
-@[c0_load] public theorem load_g_innet_u32 {i : BitVec 32} (hi : i.toNat < 3)
-    (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 708 + i.setWidth 64 * 4) =
-      some (s.g_innet[i.toNat]'(by have := (arCtx_split hm).1.g_innet; omega)) :=
-  load_arr32_u32 pGInnet 708 s.g_innet 3 rfl (arCtx_split hm).1.g_innet hi hm
-
-@[c0_store] public theorem store_g_innet_u32 {i : BitVec 32} (v : BitVec 32) (hi : i.toNat < 3)
-    (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 708 + i.setWidth 64 * 4) ∧
-      (arCtxMem cx { s with g_innet := s.g_innet.set i.toNat v } ⋆ R)
-        (storeMem m i32 (cx + 708 + i.setWidth 64 * 4) v) :=
-  store_arr32_u32 pGInnet 708 s.g_innet 3 rfl (arCtx_split hm).1.g_innet v hi hm _ rfl
-    (lengths_same (arCtx_split hm).1 (h10 := by simp [(arCtx_split hm).1.g_innet]))
-
-@[c0_load] public theorem load_g_inneg_u32 {i : BitVec 32} (hi : i.toNat < 3)
-    (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 720 + i.setWidth 64 * 4) =
-      some (s.g_inneg[i.toNat]'(by have := (arCtx_split hm).1.g_inneg; omega)) :=
-  load_arr32_u32 pGInneg 720 s.g_inneg 3 rfl (arCtx_split hm).1.g_inneg hi hm
-
-@[c0_load] public theorem load_g_inneg_off
-    {k : BitVec 64} (hk : k.toNat % 4 = 0) (hi : k.toNat / 4 < 3)
-    (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 720 + k) =
-      some (s.g_inneg[k.toNat / 4]'(by have := (arCtx_split hm).1.g_inneg; omega)) :=
-  load_arr32_off pGInneg 720 k s.g_inneg 3 rfl (arCtx_split hm).1.g_inneg hk hi hm
-
-@[c0_store] public theorem store_g_inneg_u32 {i : BitVec 32} (v : BitVec 32) (hi : i.toNat < 3)
-    (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 720 + i.setWidth 64 * 4) ∧
-      (arCtxMem cx { s with g_inneg := s.g_inneg.set i.toNat v } ⋆ R)
-        (storeMem m i32 (cx + 720 + i.setWidth 64 * 4) v) :=
-  store_arr32_u32 pGInneg 720 s.g_inneg 3 rfl (arCtx_split hm).1.g_inneg v hi hm _ rfl
-    (lengths_same (arCtx_split hm).1 (h11 := by simp [(arCtx_split hm).1.g_inneg]))
-
-@[c0_load] public theorem load_g_lnode_u32 {i : BitVec 32} (hi : i.toNat < 6)
-    (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 732 + i.setWidth 64 * 4) =
-      some (s.g_lnode[i.toNat]'(by have := (arCtx_split hm).1.g_lnode; omega)) :=
-  load_arr32_u32 pGLnode 732 s.g_lnode 6 rfl (arCtx_split hm).1.g_lnode hi hm
-
-@[c0_store] public theorem store_g_lnode_u32 {i : BitVec 32} (v : BitVec 32) (hi : i.toNat < 6)
-    (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 732 + i.setWidth 64 * 4) ∧
-      (arCtxMem cx { s with g_lnode := s.g_lnode.set i.toNat v } ⋆ R)
-        (storeMem m i32 (cx + 732 + i.setWidth 64 * 4) v) :=
-  store_arr32_u32 pGLnode 732 s.g_lnode 6 rfl (arCtx_split hm).1.g_lnode v hi hm _ rfl
-    (lengths_same (arCtx_split hm).1 (h12 := by simp [(arCtx_split hm).1.g_lnode]))
-
-@[c0_load] public theorem load_g_vs_u32 {i : BitVec 32} (hi : i.toNat < 4)
-    (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + 756 + i.setWidth 64 * 4) =
-      some (s.g_vs[i.toNat]'(by have := (arCtx_split hm).1.g_vs; omega)) :=
-  load_arr32_u32 pGVs 756 s.g_vs 4 rfl (arCtx_split hm).1.g_vs hi hm
-
-@[c0_store] public theorem store_g_vs_u32 {i : BitVec 32} (v : BitVec 32) (hi : i.toNat < 4)
-    (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 756 + i.setWidth 64 * 4) ∧
-      (arCtxMem cx { s with g_vs := s.g_vs.set i.toNat v } ⋆ R)
-        (storeMem m i32 (cx + 756 + i.setWidth 64 * 4) v) :=
-  store_arr32_u32 pGVs 756 s.g_vs 4 rfl (arCtx_split hm).1.g_vs v hi hm _ rfl
-    (lengths_same (arCtx_split hm).1 (h13 := by simp [(arCtx_split hm).1.g_vs]))
-
-@[c0_store] public theorem store_g_vs_off
-    {k : BitVec 64} (hk : k.toNat % 4 = 0) (hi : k.toNat / 4 < 4)
-    (v : BitVec 32) (hm : (arCtxMem cx s ⋆ R) m) :
-    storeOk m i32 (cx + 756 + k) ∧
-      (arCtxMem cx { s with g_vs := s.g_vs.set (k.toNat / 4) v } ⋆ R)
-        (storeMem m i32 (cx + 756 + k) v) :=
-  store_arr32_off pGVs 756 k s.g_vs 4 rfl (arCtx_split hm).1.g_vs hk v hi hm _ rfl
-    (lengths_same (arCtx_split hm).1 (h13 := by simp [(arCtx_split hm).1.g_vs]))
-
-end ArCtxAccessors
+  obtain ⟨r, hr⟩ := ArCtx.of_region hm
+  refine ⟨toArCtxState r, ?_⟩
+  rw [arCtxMem_eq_bytes (arCtxLengthsOk_toArCtxState r), toArCtx_toArCtxState]
+  exact hr
 
 end LeanQbe.T.Examples.Arisca.Proofs.Lib

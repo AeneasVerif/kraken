@@ -7,12 +7,7 @@ module
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_build_R
 public import LeanQbe.T.Examples.Arisca.Src.Poly
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.RHelpers
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
-meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
-import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
 
@@ -26,21 +21,21 @@ subset expansion and flip checks, and the FrameCalc WP lemma `buildR_pass2_J_wp`
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Poly
 
 open Std
 open LeanQbe.T
-open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
-open LeanQbe.T.C0Step
-open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
+open LeanQbe.T.Examples.Arisca.Proofs.Lib
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.C0Grind LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Header
 open LeanQbe.T.Examples.Arisca.Spec.Poly
 open LeanQbe.T.Examples.Arisca.Src.Poly
-open LeanQbe.T.Examples.Arisca.Proofs.Lib
 
 /-! ## 1. Pass 2 AST Extractors -/
 
@@ -457,18 +452,6 @@ private theorem pass2_J_keep_step {flippedArr : List (BitVec 8)} {rsPool : List 
         (expandStep flippedArr S) ([], 0, 0)).1.length - 1) by omega]
   exact haccJ_eq _ (Nat.sub_lt hlen_pos Nat.one_pos)
 
-private theorem pass2_J_last_lt (rpoolJ : List (BitVec 32)) (rpS : Nat)
-    {kJ : BitVec 32} {acc : List Nat}
-    (hkJ : kJ.toNat = acc.length + 1)
-    (hrpS_len : rpS + (acc.length + 1) ≤ rpoolJ.length) (hk1 : 1 < kJ.toNat) :
-    rpS + (kJ - 1#32).toNat < rpoolJ.length ∧
-      (2 ^ 32 - BitVec.toNat (1 : BitVec 32) + kJ.toNat) % 2 ^ 32 = (kJ - 1#32).toNat ∧
-      0 < acc.length := by
-  have h132 : (1#32 : BitVec 32).toNat = 1 := rfl
-  have hs : (kJ - 1#32).toNat = kJ.toNat - 1 := by
-    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [h132]; omega)), h132]
-  exact ⟨by omega, by rw [hs, show BitVec.toNat (1 : BitVec 32) = 1 from rfl]; omega, by omega⟩
-
 /-! ## 3. Pass 2 Inner `j` Loop WP (`buildR_pass2_J_wp`) -/
 
 public theorem buildR_pass2_J_wp (Γ : T.Env)
@@ -519,14 +502,6 @@ public theorem buildR_pass2_J_wp (Γ : T.Env)
     wp Γ Q X (buildRPass2JExpr Ji Js cx s.rs_pool (s.rs_pool + BitVec.setWidth 64 mOffBv * 4)
       (1#64 <<< ((fF.setWidth 64).toNat % 64)) s.rpool (s.rpool + rpS * 4) v off cnt fv_b any
       bt bw iC rpC nC mOffBv mlenBv cl ch fF jF rpS nS_cur jU S) mS := by
-  let Rro := buildRPass2Ro s ruleOff ruleN rsM rsL rsH rsPool flippedArr rmLen rpoolLen
-    rm2 rl2 rh2 R
-  obtain ⟨rrP, hrrP⟩ := buildRPass2Ro_rsPool (s := s) (ruleOff := ruleOff) (ruleN := ruleN)
-    (rsM := rsM) (rsL := rsL) (rsH := rsH) (rsPool := rsPool) (flippedArr := flippedArr)
-    (rmLen := rmLen) (rpoolLen := rpoolLen) (rm2 := rm2) (rl2 := rl2) (rh2 := rh2) (R := R)
-  obtain ⟨rrFl, hrrFl⟩ := buildRPass2Ro_flipped (s := s) (ruleOff := ruleOff) (ruleN := ruleN)
-    (rsM := rsM) (rsL := rsL) (rsH := rsH) (rsPool := rsPool) (flippedArr := flippedArr)
-    (rmLen := rmLen) (rpoolLen := rpoolLen) (rm2 := rm2) (rl2 := rl2) (rh2 := rh2) (R := R)
   dsimp only [buildRPass2JExpr, buildRPass2SBranches, buildRPass2SExpr, buildRPass2P2Exit,
     buildRPass2EntryExpr]
   refine wp_loop_group (fun remJ ⟨jJ, kJ, fiJ, parJ, ⟨⟩⟩ mJ =>
@@ -541,284 +516,295 @@ public theorem buildR_pass2_J_wp (Γ : T.Env)
         (∀ idx < rpS.toNat, rpoolJ.getD idx 0#32 = rpoolS.getD idx 0#32) ∧
         (∀ p < st.1.length, (rpoolJ.getD (rpS.toNat + 1 + p) 0#32).toNat = st.1.getD p 0) ∧
         (arCtxMem cx s ⋆ array (t := i32) s.rm rmS ⋆ array64 s.rl rlS ⋆ array64 s.rh rhS ⋆
-          array (t := i32) s.rpool rpoolJ ⋆ Rro) mJ)
+          array (t := i32) s.rpool rpoolJ ⋆
+          buildRPass2Ro s ruleOff ruleN rsM rsL rsH rsPool flippedArr rmLen rpoolLen
+            rm2 rl2 rh2 R) mJ)
     ?_ ?_
   · rintro Jj remJ ⟨jJ, kJ, fiJ, parJ, ⟨⟩⟩ mJ hrecJ
       ⟨rpoolJ, hjJ1, hjJle, hremJ, hrpoolJ, hkJ, haccJ_le, hfiJ, hfiJ_bd,
         hparJ, hprefJ, haccJ_eq, hmJ⟩
-    ar_hsteps_nogrp
-    · have hjJ_le_m : jJ.toNat ≤ mlenBv.toNat := hc
-      clear hc
-      have hmJ_lt : mOffBv.toNat + jJ.toNat < rsPool.length := by omega
-      have hxj_eq : (rsPool[mOffBv.toNat + jJ.toNat]'hmJ_lt).toNat =
-          (rsPool.getD (mOffBv.toNat + jJ.toNat) 0#32).toNat :=
-        congrArg BitVec.toNat (getD_eq_getElem rsPool 0#32 hmJ_lt).symm
-      have htake_j : (symListAt rsPool mOffBv.toNat).take jJ.toNat =
-          (symListAt rsPool mOffBv.toNat).take (jJ.toNat - 1) ++
-            [(rsPool[mOffBv.toNat + jJ.toNat]'hmJ_lt).toNat] := by
-        rw [hxj_eq]; exact symListAt_take_succ hjJ1 (by rw [← hmlen_eq]; exact hjJ_le_m)
-      have hxj_mem : (rsPool[mOffBv.toNat + jJ.toNat]'hmJ_lt).toNat ∈
-          symListAt rsPool mOffBv.toNat := by
-        simp only [symListAt, ← hmlen_eq, List.mem_map, List.mem_range]
-        refine ⟨jJ.toNat - 1, by omega, ?_⟩
-        rw [show mOffBv.toNat + 1 + (jJ.toNat - 1) = mOffBv.toNat + jJ.toNat by omega, ← hxj_eq]
-      have hxj_half : (rsPool[mOffBv.toNat + jJ.toNat]'hmJ_lt).toNat / 2 < flippedArr.length :=
-        Nat.lt_of_lt_of_le (hxs_bd _ hxj_mem) hfl_len
-      refine wp_load_arr32_add (base := s.rs_pool) (off64 := BitVec.setWidth 64 mOffBv)
-        (idx := jJ) (xs := rsPool)
-        (R := arCtxMem cx s ⋆ array (t := i32) s.rm rmS ⋆ array64 s.rl rlS ⋆
-          array64 s.rh rhS ⋆ array (t := i32) s.rpool rpoolJ ⋆ rrP)
-        (by rfl) (by rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]; exact hmJ_lt)
-        (by dsimp only [Rro] at hmJ; rw [hrrP] at hmJ; framecalc) ?_
-      ar_hsteps_nogrp
-      let xJ := rsPool[(BitVec.setWidth 64 mOffBv).toNat + jJ.toNat]'(by
-        rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]; exact hmJ_lt)
-      have hxJ_eq : xJ = rsPool[mOffBv.toNat + jJ.toNat]'hmJ_lt := by
-        dsimp only [xJ]; simp [BitVec.toNat_setWidth]
-      have hxJ_half : (xJ >>> 1#32).toNat < flippedArr.length := by
-        rw [bv32_shr1_toNat, hxJ_eq]; exact hxj_half
-      let stPrev := (symListAt rsPool mOffBv.toNat |>.take (jJ.toNat - 1)).foldl
-        (expandStep flippedArr S.toNat) ([], 0, 0)
-      have htake_fc : flipCount flippedArr ((symListAt rsPool mOffBv.toNat).take jJ.toNat) =
-          flipCount flippedArr ((symListAt rsPool mOffBv.toNat).take (jJ.toNat - 1)) +
-            (if flipCond flippedArr xJ.toNat then 1 else 0) := by
-        rw [htake_j, flipCount_append, flipCount_cons, flipCount_nil, ← hxJ_eq]; simp
-      have hjJ1_nat : (jJ + 1#32).toNat = jJ.toNat + 1 := by
-        rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-          Nat.mod_eq_of_lt (by omega : jJ.toNat + 1 < 2 ^ 32)]
-      have hfc_pref : flipCount flippedArr
-          ((symListAt rsPool mOffBv.toNat).take (jJ.toNat - 1)) ≤
-          flipCount flippedArr (symListAt rsPool mOffBv.toNat) := by
-        conv => rhs; rw [← List.take_append_drop (jJ.toNat - 1) (symListAt rsPool mOffBv.toNat)]
-        rw [flipCount_append]; omega
-      have hfiJ_64 : fiJ.toNat < 64 := by have : arRMaxF = 24 := rfl; omega
-      refine wp_join_group (fun ⟨jP, fiP, parP, xP, ⟨⟩⟩ mP =>
-          mP = mJ ∧
-          let stNext := expandStep flippedArr S.toNat stPrev xJ.toNat
-          jP = jJ ∧ fiP.toNat = stNext.2.1 ∧
-          stNext.2.1 ≤ flipCount flippedArr ((symListAt rsPool mOffBv.toNat).take jJ.toNat) ∧
-          parP.toNat = stNext.2.2 % 2 ∧
-          dedupPush stPrev.1 xP.toNat = stNext.1 ∧
-          (kJ.toNat > 1 → (rpoolJ.getD (rpS.toNat + (kJ - 1#32).toNat) 0#32).toNat =
-            stPrev.1.getD (stPrev.1.length - 1) 0))
-        ?_ ?_
-      · rintro Jp ⟨jP, fiP, parP, xP, ⟨⟩⟩ mP ⟨hmP, hjP, hfiP, hfiP_bd, hparP, hdedup, hlastK⟩
-        cases hmP; cases hjP
-        let stNext := (symListAt rsPool mOffBv.toNat |>.take jJ.toNat).foldl
-          (expandStep flippedArr S.toNat) ([], 0, 0)
-        have hstNext_eq : expandStep flippedArr S.toNat stPrev xJ.toNat = stNext := by
-          dsimp only [stNext, stPrev]
-          rw [htake_j, List.foldl_append, List.foldl_cons, List.foldl_nil, hxJ_eq]
-        rw [hstNext_eq] at hfiP hfiP_bd hparP hdedup
-        have hstep_len : stNext.1.length ≤ jJ.toNat := by
-          dsimp only [stNext]
-          have h1 := expandFold_len_le flippedArr S.toNat
-            ((symListAt rsPool mOffBv.toNat).take jJ.toNat) [] 0 0
-          simp only [List.length_nil, Nat.zero_add, List.length_take] at h1; omega
-        ar_hsteps_nogrp
-        refine wp_join_group (fun (_ : Tup Val []) mK =>
-            mK = mJ ∧ ¬ (1 < kJ.toNat ∧ stPrev.1.getLast? = some xP.toNat))
-          ?_ ?_
-        · rintro Jk _ mK ⟨hmK, hnotdup⟩
-          cases hmK
-          have hps := pass2_dedup_slice_ok (rpool := rpoolJ) (rp := rpS.toNat)
-            (mlen := mlenBv.toNat) (acc := stPrev.1) (x := xP)
-            (by omega) (by dsimp only [stPrev]; omega) haccJ_eq
-          have hnotlast : ¬ stPrev.1.getLast? = some xP.toNat := by
-            intro h
-            by_cases hk1 : 1 < kJ.toNat
-            · exact hnotdup ⟨hk1, h⟩
-            · have hlen0 : stPrev.1.length = 0 := by dsimp only [stPrev]; omega
-              rw [List.length_eq_zero_iff.mp hlen0] at h; simp at h
-          dsimp only at hps; rw [ite_eq_right hnotlast, hdedup] at hps
-          have hidx_store : rpS.toNat + kJ.toNat < rpoolJ.length := by omega
-          have hkk1 : (kJ + 1#32).toNat = kJ.toNat + 1 := by
+    have hmOff64 : (BitVec.setWidth 64 mOffBv).toNat = mOffBv.toNat := by
+      rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
+    sym =>
+      peel_blocks; fstep; fstep
+      · fsteps_nogrp
+        ftactic =>
+          have hjJ_le_m : jJ.toNat ≤ mlenBv.toNat := by wnf_omega
+          have hmJ_lt : mOffBv.toNat + jJ.toNat < rsPool.length := by omega
+          have hxj_eq : (rsPool[mOffBv.toNat + jJ.toNat]'hmJ_lt).toNat =
+              (rsPool.getD (mOffBv.toNat + jJ.toNat) 0#32).toNat :=
+            congrArg BitVec.toNat (getD_eq_getElem rsPool 0#32 hmJ_lt).symm
+          have htake_j : (symListAt rsPool mOffBv.toNat).take jJ.toNat =
+              (symListAt rsPool mOffBv.toNat).take (jJ.toNat - 1) ++
+                [(rsPool[mOffBv.toNat + jJ.toNat]'hmJ_lt).toNat] := by
+            rw [hxj_eq]; exact symListAt_take_succ hjJ1 (by rw [← hmlen_eq]; exact hjJ_le_m)
+          have hxj_mem : (rsPool[mOffBv.toNat + jJ.toNat]'hmJ_lt).toNat ∈
+              symListAt rsPool mOffBv.toNat := by
+            simp only [symListAt, ← hmlen_eq, List.mem_map, List.mem_range]
+            refine ⟨jJ.toNat - 1, by omega, ?_⟩
+            rw [show mOffBv.toNat + 1 + (jJ.toNat - 1) = mOffBv.toNat + jJ.toNat by omega,
+              ← hxj_eq]
+          have hxj_half : (rsPool[mOffBv.toNat + jJ.toNat]'hmJ_lt).toNat / 2 < flippedArr.length :=
+            Nat.lt_of_lt_of_le (hxs_bd _ hxj_mem) hfl_len
+          let xJ := rsPool[mOffBv.toNat + jJ.toNat]'hmJ_lt
+          have hxJ_eq : xJ = rsPool[mOffBv.toNat + jJ.toNat]'hmJ_lt := rfl
+          have hxJ_half : (xJ >>> 1#32).toNat < flippedArr.length := by
+            rw [bv32_shr1_toNat]; exact hxj_half
+          let stPrev := (symListAt rsPool mOffBv.toNat |>.take (jJ.toNat - 1)).foldl
+            (expandStep flippedArr S.toNat) ([], 0, 0)
+          have htake_fc : flipCount flippedArr ((symListAt rsPool mOffBv.toNat).take jJ.toNat) =
+              flipCount flippedArr ((symListAt rsPool mOffBv.toNat).take (jJ.toNat - 1)) +
+                (if flipCond flippedArr xJ.toNat then 1 else 0) := by
+            rw [htake_j, flipCount_append, flipCount_cons, flipCount_nil]; simp [xJ]
+          have hjJ1_nat : (jJ + 1#32).toNat = jJ.toNat + 1 := by
             rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-              Nat.mod_eq_of_lt (by omega : kJ.toNat + 1 < 2 ^ 32)]
-          have hk64 : (kJ.setWidth 64).toNat = kJ.toNat := by
-            rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
-          ar_hsteps_nogrp
-          have hmJ' : (arCtxMem cx s ⋆ array (t := i32) s.rm rmS ⋆ array64 s.rl rlS ⋆
-              array64 s.rh rhS ⋆
-              array (t := i32) s.rpool (rpoolJ.set (rpS.toNat + kJ.toNat) xP) ⋆ Rro) m := by
-            rw [← hk64]; framecalc
-          refine hrecJ (mlenBv.toNat + 1 - (jJ + 1#32).toNat)
-            (jJ + 1#32, kJ + 1#32, fiP, parP, ⟨⟩) _ (by omega) ?_
-          refine ⟨rpoolJ.set (rpS.toNat + kJ.toNat) xP, by omega, by omega, rfl,
-            by simp [hrpoolJ], ?_, ?_, ?_, ?_, ?_, ?_, ?_, hmJ'⟩
-          · rw [hjJ1_nat, Nat.add_sub_cancel]; refine hkk1.trans ?_
-            change kJ.toNat + 1 = stNext.1.length + 1
-            rw [hkJ, ← hdedup]
-            simp only [dedupPush, ite_eq_right hnotlast, List.length_append, List.length_singleton]
-            dsimp only [stPrev]
-          · rw [hjJ1_nat, Nat.add_sub_cancel]; exact hstep_len
-          · rw [hjJ1_nat, Nat.add_sub_cancel]; exact hfiP
-          · rw [hjJ1_nat, Nat.add_sub_cancel]; exact hfiP_bd
-          · rw [hjJ1_nat, Nat.add_sub_cancel]; exact hparP
-          · intro idx hidx
-            rw [← hprefJ idx hidx, getD_set_eq rpoolJ 0#32 xP hidx_store, ite_eq_right (by omega)]
-          · rw [hjJ1_nat, Nat.add_sub_cancel]
-            intro p hp
-            rw [hkJ, show rpS.toNat + ((List.foldl (expandStep flippedArr S.toNat) ([], 0, 0)
-              (List.take (jJ.toNat - 1) (symListAt rsPool mOffBv.toNat))).1.length + 1) =
-              rpS.toNat + 1 + stPrev.1.length from by dsimp only [stPrev]; omega]
-            exact hps.2.2.2 p hp
-        · intro Jk hJk
-          ar_hsteps_nogrp
-          · obtain ⟨hk1_lt, hidx_k1, hlen_pos⟩ := pass2_J_last_lt rpoolJ rpS.toNat hkJ
-              (by omega) ‹1 < kJ.toNat›
-            have hlast_eq : (rpoolJ[rpS.toNat + (kJ - 1#32).toNat]'hk1_lt).toNat =
-                stPrev.1.getD (stPrev.1.length - 1) 0 := by
-              rw [← getD_eq_getElem rpoolJ 0#32 hk1_lt]; exact hlastK ‹1 < kJ.toNat›
-            have hc' : rpoolJ.getD (rpS.toNat + (kJ - 1#32).toNat) 0#32 = xP := by
-              rw [← hidx_k1, getD_eq_getElem rpoolJ 0#32 (by rw [hidx_k1]; exact hk1_lt)]
-              exact hc
-            have hdup : stPrev.1.getLast? = some xP.toNat := by
-              rw [list_getLast?_some_eq stPrev.1 0 hlen_pos, ← hlast_eq,
-                ← getD_eq_getElem rpoolJ 0#32 hk1_lt]
-              exact congrArg some (congrArg BitVec.toNat hc')
-            have hps := pass2_dedup_slice_ok (rpool := rpoolJ) (rp := rpS.toNat)
-              (mlen := mlenBv.toNat) (acc := stPrev.1) (x := xP)
-              (by omega) (by dsimp only [stPrev]; omega) haccJ_eq
-            dsimp only at hps; rw [ite_eq_left hdup, hdedup] at hps
-            refine hrecJ (mlenBv.toNat + 1 - (jJ + 1#32).toNat)
-              (jJ + 1#32, kJ, fiP, parP, ⟨⟩) mJ (by omega) ?_
-            refine ⟨rpoolJ, by omega, by omega, rfl, hrpoolJ, ?_, ?_, ?_, ?_, ?_, hprefJ, ?_, hmJ⟩
-            · rw [hjJ1_nat, Nat.add_sub_cancel, ← hdedup, dedupPush, ite_eq_left hdup]
-              dsimp only [stPrev] at hkJ ⊢; exact hkJ
-            · rw [hjJ1_nat, Nat.add_sub_cancel]; exact hstep_len
-            · rw [hjJ1_nat, Nat.add_sub_cancel]; exact hfiP
-            · rw [hjJ1_nat, Nat.add_sub_cancel]; exact hfiP_bd
-            · rw [hjJ1_nat, Nat.add_sub_cancel]; exact hparP
-            · rw [hjJ1_nat, Nat.add_sub_cancel]; exact hps.2.2.2
-          · obtain ⟨hk1_lt, hidx_k1, hlen_pos⟩ := pass2_J_last_lt rpoolJ rpS.toNat hkJ
-              (by omega) ‹1 < kJ.toNat›
-            have hlast_eq : (rpoolJ[rpS.toNat + (kJ - 1#32).toNat]'hk1_lt).toNat =
-                stPrev.1.getD (stPrev.1.length - 1) 0 := by
-              rw [← getD_eq_getElem rpoolJ 0#32 hk1_lt]; exact hlastK ‹1 < kJ.toNat›
-            refine hJk _ _ ⟨rfl, fun ⟨_, hgl⟩ => ?_⟩
-            rw [list_getLast?_some_eq stPrev.1 0 hlen_pos, ← hlast_eq,
-              ← getD_eq_getElem rpoolJ 0#32 hk1_lt] at hgl
-            have hneg_getD : ¬ rpoolJ.getD (rpS.toNat + (kJ - 1#32).toNat) 0#32 = xP := by
-              rw [← hidx_k1, getD_eq_getElem rpoolJ 0#32 (by rw [hidx_k1]; exact hk1_lt)]
-              assumption
-            exact hneg_getD (BitVec.eq_of_toNat_eq (Option.some.inj hgl))
-          · have hnotlt : ¬ 1 < kJ.toNat := fun h =>
-              (by assumption : ¬ (1#32 < kJ)) (BitVec.lt_def.mpr h)
-            exact hJk _ _ ⟨rfl, fun ⟨hk_gt1, _⟩ => hnotlt hk_gt1⟩
-      · intro Jp hJp
-        ar_hsteps_nogrp
-        · refine wp_load_arr8_idx (base := s.flipped) (i := xJ >>> 1#32) (xs := flippedArr)
-            (R := arCtxMem cx s ⋆ array (t := i32) s.rm rmS ⋆ array64 s.rl rlS ⋆
-              array64 s.rh rhS ⋆ array (t := i32) s.rpool rpoolJ ⋆ rrFl)
-            rfl hxJ_half (by dsimp only [Rro] at hmJ; rw [hrrFl] at hmJ; framecalc) ?_
-          ar_hsteps_nogrp
-          · have hfl_cond := flipCond_true_bv flippedArr xJ hxJ_half (by assumption) (by assumption)
-            have hfiJ1_nat : (fiJ + 1#32).toNat = fiJ.toNat + 1 := by
-              rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-                Nat.mod_eq_of_lt (by omega : fiJ.toNat + 1 < 2 ^ 32)]
-            have hbit0 : (S.toNat / 2 ^ stPrev.2.1) % 2 = 0 := by
-              have hzero : BitVec.setWidth 32 ((S >>> (fiJ.toNat % 64)) &&& 1#64) = 0#32 := by
-                assumption
-              have h1 := congrArg BitVec.toNat hzero
-              rw [BitVec.toNat_setWidth, bv_c0_toNat_and_one_64, bv_c0_toNat_ushiftRight_nat,
-                Nat.mod_eq_of_lt hfiJ_64] at h1
-              dsimp only [stPrev]; rw [← hfiJ]; simpa using h1
-            have hstep : expandStep flippedArr S.toNat stPrev xJ.toNat =
-                (stPrev.1, stPrev.2.1 + 1, stPrev.2.2) := by
-              simp [expandStep, hfl_cond, hbit0]
-            refine hrecJ (mlenBv.toNat + 1 - (jJ + 1#32).toNat)
-              (jJ + 1#32, kJ, fiJ + 1#32, parJ, ⟨⟩) mJ (by omega) ?_
-            refine ⟨rpoolJ, by omega, by omega, rfl, hrpoolJ, ?_, ?_, ?_, ?_, ?_, hprefJ, ?_, hmJ⟩
-            all_goals rw [hjJ1_nat, Nat.add_sub_cancel, htake_j, List.foldl_append,
-              List.foldl_cons, List.foldl_nil]
-            · change kJ.toNat = (expandStep _ _ stPrev xJ.toNat).1.length + 1
-              rw [hstep]; exact hkJ
-            · change (expandStep _ _ stPrev xJ.toNat).1.length ≤ jJ.toNat
-              rw [hstep]; dsimp only [stPrev]; omega
-            · change (fiJ + 1#32).toNat = (expandStep _ _ stPrev xJ.toNat).2.1
-              rw [hstep, hfiJ1_nat, hfiJ]
-            · rw [← hxJ_eq, hstep]; dsimp only [stPrev] at hfiJ_bd ⊢
-              rw [hxJ_eq, ← htake_j, htake_fc, hfl_cond]; simp only [↓reduceIte]; omega
-            · change parJ.toNat = (expandStep _ _ stPrev xJ.toNat).2.2 % 2
-              rw [hstep]; exact hparJ
-            · rw [← hxJ_eq]; change ∀ p < (expandStep _ _ stPrev xJ.toNat).1.length, _
-              rw [hstep]; exact haccJ_eq
-          · have hfl_cond := flipCond_true_bv flippedArr xJ hxJ_half (by assumption) (by assumption)
-            have hfiJ1_nat : (fiJ + 1#32).toNat = fiJ.toNat + 1 := by
-              rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-                Nat.mod_eq_of_lt (by omega : fiJ.toNat + 1 < 2 ^ 32)]
-            have hbit1 : (S.toNat / 2 ^ stPrev.2.1) % 2 ≠ 0 := by
-              have hnz : ¬ BitVec.setWidth 32 ((S >>> (fiJ.toNat % 64)) &&& 1#64) = 0#32 := by
-                assumption
-              intro h0; apply hnz; apply BitVec.eq_of_toNat_eq
-              rw [BitVec.toNat_setWidth, bv_c0_toNat_and_one_64, bv_c0_toNat_ushiftRight_nat,
-                Nat.mod_eq_of_lt hfiJ_64]
-              dsimp only [stPrev] at h0; rw [← hfiJ] at h0; simp [h0]
-            have hxJ1_nat : (xJ + 1#32).toNat = xJ.toNat + 1 := by
-              have hmod2 : xJ.toNat % 2 = 0 := (bv32_and1_eq_zero_iff xJ).mp (by assumption)
-              have hbd32 : xJ.toNat / 2 < 0x3FFFFFFF := by
-                rw [hxJ_eq]; exact Nat.lt_of_lt_of_le (hxs_bd _ hxj_mem) hnn_bd
-              rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-                Nat.mod_eq_of_lt (by omega : xJ.toNat + 1 < 2 ^ 32)]
-            have hpar1_nat : (parJ ^^^ 1#32).toNat = (stPrev.2.2 ^^^ 1) % 2 := by
-              rw [BitVec.toNat_xor, show (1#32 : BitVec 32).toNat = 1 from rfl, hparJ,
-                nat_xor1_mod2]
-              have hmod1 : stPrev.2.2 % 2 = 0 ∨ stPrev.2.2 % 2 = 1 := by omega
-              dsimp only [stPrev] at hmod1
-              rcases hmod1 with hp | hp <;> rw [hp] <;> rfl
+              Nat.mod_eq_of_lt (by omega : jJ.toNat + 1 < 2 ^ 32)]
+          have hfc_pref : flipCount flippedArr
+              ((symListAt rsPool mOffBv.toNat).take (jJ.toNat - 1)) ≤
+              flipCount flippedArr (symListAt rsPool mOffBv.toNat) := by
+            conv => rhs; rw [← List.take_append_drop (jJ.toNat - 1) (symListAt rsPool mOffBv.toNat)]
+            rw [flipCount_append]; omega
+          have hfiJ_64 : fiJ.toNat < 64 := by have : arRMaxF = 24 := rfl; omega
+          refine wp_join_group (fun ⟨jP, fiP, parP, xP, ⟨⟩⟩ mP =>
+              mP = mJ ∧
+              let stNext := expandStep flippedArr S.toNat stPrev xJ.toNat
+              jP = jJ ∧ fiP.toNat = stNext.2.1 ∧
+              stNext.2.1 ≤ flipCount flippedArr ((symListAt rsPool mOffBv.toNat).take jJ.toNat) ∧
+              parP.toNat = stNext.2.2 % 2 ∧
+              dedupPush stPrev.1 xP.toNat = stNext.1 ∧
+              (kJ.toNat > 1 → (rpoolJ.getD (rpS.toNat + (kJ - 1#32).toNat) 0#32).toNat =
+                stPrev.1.getD (stPrev.1.length - 1) 0))
+            ?_ ?_
+          · rintro Jp ⟨jP, fiP, parP, xP, ⟨⟩⟩ mP ⟨hmP, hjP, hfiP, hfiP_bd, hparP, hdedup, hlastK⟩
+            cases hmP; cases hjP
+            let stNext := (symListAt rsPool mOffBv.toNat |>.take jJ.toNat).foldl
+              (expandStep flippedArr S.toNat) ([], 0, 0)
+            have hstNext_eq : expandStep flippedArr S.toNat stPrev xJ.toNat = stNext := by
+              dsimp only [stNext, stPrev]
+              rw [htake_j, List.foldl_append, List.foldl_cons, List.foldl_nil]
+            rw [hstNext_eq] at hfiP hfiP_bd hparP hdedup
+            have hstep_len : stNext.1.length ≤ jJ.toNat := by
+              dsimp only [stNext]
+              have h1 := expandFold_len_le flippedArr S.toNat
+                ((symListAt rsPool mOffBv.toNat).take jJ.toNat) [] 0 0
+              simp only [List.length_nil, Nat.zero_add, List.length_take] at h1; omega
+            refine wp_join_group (fun (_ : Tup Val []) mK =>
+                mK = mJ ∧ ¬ (1 < kJ.toNat ∧ stPrev.1.getLast? = some xP.toNat))
+              ?_ ?_
+            · rintro Jk _ mK ⟨hmK, hnotdup⟩
+              cases hmK
+              have hps := pass2_dedup_slice_ok (rpool := rpoolJ) (rp := rpS.toNat)
+                (mlen := mlenBv.toNat) (acc := stPrev.1) (x := xP)
+                (by omega) (by dsimp only [stPrev]; omega) haccJ_eq
+              have hnotlast : ¬ stPrev.1.getLast? = some xP.toNat := by
+                intro h
+                by_cases hk1 : 1 < kJ.toNat
+                · exact hnotdup ⟨hk1, h⟩
+                · have hlen0 : stPrev.1.length = 0 := by dsimp only [stPrev]; omega
+                  rw [List.length_eq_zero_iff.mp hlen0] at h; simp at h
+              dsimp only at hps; rw [ite_eq_right hnotlast, hdedup] at hps
+              have hidx_store : rpS.toNat + kJ.toNat < rpoolJ.length := by omega
+              have hkk1 : (kJ + 1#32).toNat = kJ.toNat + 1 := by
+                rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
+                  Nat.mod_eq_of_lt (by omega : kJ.toNat + 1 < 2 ^ 32)]
+              have hk64 : (kJ.setWidth 64).toNat = kJ.toNat := by
+                rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
+              sym =>
+                fsteps_nogrp
+                ftactic =>
+                  refine hrecJ (mlenBv.toNat + 1 - (jJ + 1#32).toNat)
+                    (jJ + 1#32, kJ + 1#32, fiP, parP, ⟨⟩) _ (by omega) ?_
+                  refine ⟨rpoolJ.set (rpS.toNat + kJ.toNat) xP, by omega, by omega, rfl,
+                    by simp [hrpoolJ], ?_, ?_, ?_, ?_, ?_, ?_, ?_, by framecalc⟩
+                  · rw [hjJ1_nat, Nat.add_sub_cancel]; refine hkk1.trans ?_
+                    change kJ.toNat + 1 = stNext.1.length + 1
+                    rw [hkJ, ← hdedup]
+                    simp only [dedupPush, ite_eq_right hnotlast, List.length_append,
+                      List.length_singleton]
+                    dsimp only [stPrev]
+                  · rw [hjJ1_nat, Nat.add_sub_cancel]; exact hstep_len
+                  · rw [hjJ1_nat, Nat.add_sub_cancel]; exact hfiP
+                  · rw [hjJ1_nat, Nat.add_sub_cancel]; exact hfiP_bd
+                  · rw [hjJ1_nat, Nat.add_sub_cancel]; exact hparP
+                  · intro idx hidx
+                    rw [← hprefJ idx hidx, getD_set_eq rpoolJ 0#32 xP hidx_store,
+                      ite_eq_right (by omega)]
+                  · rw [hjJ1_nat, Nat.add_sub_cancel]
+                    intro p hp
+                    rw [hkJ,
+                      show rpS.toNat + ((List.foldl (expandStep flippedArr S.toNat) ([], 0, 0)
+                      (List.take (jJ.toNat - 1) (symListAt rsPool mOffBv.toNat))).1.length + 1) =
+                      rpS.toNat + 1 + stPrev.1.length from by dsimp only [stPrev]; omega]
+                    exact hps.2.2.2 p hp
+            · intro Jk hJk
+              sym =>
+                fsteps_nogrp
+                · ftactic =>
+                    have hk_gt1 : 1 < kJ.toNat := ‹(1 : BitVec 32).toNat < kJ.toNat›
+                    have h132 : (1#32 : BitVec 32).toNat = 1 := rfl
+                    have hk_sub : (kJ - 1#32).toNat = kJ.toNat - 1 := by
+                      rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [h132]; omega)), h132]
+                    have hk1_lt : rpS.toNat + (kJ - 1#32).toNat < rpoolJ.length := by omega
+                    have hlen_pos : 0 < stPrev.1.length := by dsimp only [stPrev]; omega
+                    have hlast_eq : (rpoolJ[rpS.toNat + (kJ - 1#32).toNat]'hk1_lt).toNat =
+                        stPrev.1.getD (stPrev.1.length - 1) 0 := by
+                      rw [← getD_eq_getElem rpoolJ 0#32 hk1_lt]; exact hlastK hk_gt1
+                    have hc' : rpoolJ.getD (rpS.toNat + (kJ - 1#32).toNat) 0#32 = xP := by
+                      rw [getD_eq_getElem rpoolJ 0#32 hk1_lt]
+                      simpa only [hk_sub]
+                    have hdup : stPrev.1.getLast? = some xP.toNat := by
+                      rw [list_getLast?_some_eq stPrev.1 0 hlen_pos, ← hlast_eq,
+                        ← getD_eq_getElem rpoolJ 0#32 hk1_lt]
+                      exact congrArg some (congrArg BitVec.toNat hc')
+                    have hps := pass2_dedup_slice_ok (rpool := rpoolJ) (rp := rpS.toNat)
+                      (mlen := mlenBv.toNat) (acc := stPrev.1) (x := xP)
+                      (by omega) (by dsimp only [stPrev]; omega) haccJ_eq
+                    dsimp only at hps; rw [ite_eq_left hdup, hdedup] at hps
+                    refine hrecJ (mlenBv.toNat + 1 - (jJ + 1#32).toNat)
+                      (jJ + 1#32, kJ, fiP, parP, ⟨⟩) mJ (by omega) ?_
+                    refine ⟨rpoolJ, by omega, by omega, rfl, hrpoolJ, ?_, ?_, ?_, ?_, ?_, hprefJ,
+                      ?_, hmJ⟩
+                    · rw [hjJ1_nat, Nat.add_sub_cancel, ← hdedup, dedupPush, ite_eq_left hdup]
+                      dsimp only [stPrev] at hkJ ⊢; exact hkJ
+                    · rw [hjJ1_nat, Nat.add_sub_cancel]; exact hstep_len
+                    · rw [hjJ1_nat, Nat.add_sub_cancel]; exact hfiP
+                    · rw [hjJ1_nat, Nat.add_sub_cancel]; exact hfiP_bd
+                    · rw [hjJ1_nat, Nat.add_sub_cancel]; exact hparP
+                    · rw [hjJ1_nat, Nat.add_sub_cancel]; exact hps.2.2.2
+                · ftactic =>
+                    have hk_gt1 : 1 < kJ.toNat := ‹(1 : BitVec 32).toNat < kJ.toNat›
+                    have h132 : (1#32 : BitVec 32).toNat = 1 := rfl
+                    have hk_sub : (kJ - 1#32).toNat = kJ.toNat - 1 := by
+                      rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [h132]; omega)), h132]
+                    have hk1_lt : rpS.toNat + (kJ - 1#32).toNat < rpoolJ.length := by omega
+                    have hlen_pos : 0 < stPrev.1.length := by dsimp only [stPrev]; omega
+                    have hlast_eq : (rpoolJ[rpS.toNat + (kJ - 1#32).toNat]'hk1_lt).toNat =
+                        stPrev.1.getD (stPrev.1.length - 1) 0 := by
+                      rw [← getD_eq_getElem rpoolJ 0#32 hk1_lt]; exact hlastK hk_gt1
+                    refine ⟨rfl, fun ⟨_, hgl⟩ => ?_⟩
+                    rw [list_getLast?_some_eq stPrev.1 0 hlen_pos, ← hlast_eq,
+                      ← getD_eq_getElem rpoolJ 0#32 hk1_lt] at hgl
+                    have hneg_getD : ¬ rpoolJ.getD (rpS.toNat + (kJ - 1#32).toNat) 0#32 = xP := by
+                      rw [getD_eq_getElem rpoolJ 0#32 hk1_lt]
+                      simpa only [hk_sub]
+                    exact hneg_getD (BitVec.eq_of_toNat_eq (Option.some.inj hgl))
+                · ftactic =>
+                    have hnotlt : ¬ 1 < kJ.toNat := ‹¬ (1 : BitVec 32).toNat < kJ.toNat›
+                    exact ⟨rfl, fun ⟨hk_gt1, _⟩ => hnotlt hk_gt1⟩
+          · intro Jp hJp
+            have hxJ_half' : xJ.toNat / 2 < flippedArr.length := hxj_half
+            have hmod64 : fiJ.toNat % 2 ^ 64 % 64 = fiJ.toNat := by
+              rw [Nat.mod_eq_of_lt (by omega : fiJ.toNat < 2 ^ 64), Nat.mod_eq_of_lt hfiJ_64]
             sym =>
               fsteps_nogrp
-              ftactic =>
-                have h132 : (1#32 : BitVec 32).toNat = 1 := rfl
-                refine ⟨rfl, rfl,
-                  hfiJ1_nat.trans (by simp [expandStep, hfl_cond, hbit1, stPrev, hfiJ]),
-                  ?_, ?_, ?_, ?_⟩
-                · simp [expandStep, hfl_cond, hbit1, htake_fc]
-                  dsimp only [stPrev] at hfiJ_bd ⊢; omega
-                · simp [expandStep, hfl_cond, hbit1, hpar1_nat]
-                · change dedupPush stPrev.1 (xJ + 1#32).toNat =
-                    (expandStep flippedArr S.toNat stPrev xJ.toNat).1
-                  simp [expandStep, hfl_cond, hbit1, hxJ1_nat]
-                · intro hk1
-                  have hk_sub : (kJ - 1#32).toNat = kJ.toNat - 1 := by
-                    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [h132]; omega)), h132]
-                  rw [hk_sub, hkJ, Nat.add_sub_cancel]
-                  have hlen_pos : 0 < stPrev.1.length := by dsimp only [stPrev] at hkJ ⊢; omega
-                  rw [show rpS.toNat + stPrev.1.length = rpS.toNat + 1 + (stPrev.1.length - 1) by
-                    omega]
-                  exact haccJ_eq (stPrev.1.length - 1)
-                    (by dsimp only [stPrev] at hlen_pos; exact Nat.sub_lt hlen_pos Nat.one_pos)
-          · have hfl_cond := flipCond_false_nz_bv flippedArr xJ hxJ_half (by assumption)
-            sym =>
-              fsteps_nogrp
-              ftactic =>
-                exact ⟨rfl, rfl,
-                  pass2_J_keep_step hfl_cond hkJ hfiJ hfiJ_bd hparJ htake_fc haccJ_eq rfl⟩
-        · have hfl_cond : flipCond flippedArr xJ.toNat = false :=
-            flipCond_false_odd_bv flippedArr xJ (by
-              rw [hxJ_eq]; simpa [hxJ_eq] using ‹¬ _ &&& 1#32 = 0#32›)
-          sym =>
-            fsteps_nogrp
-            ftactic =>
-              exact ⟨rfl, rfl,
-                pass2_J_keep_step hfl_cond hkJ hfiJ hfiJ_bd hparJ htake_fc haccJ_eq rfl⟩
-    · have hjJ_eq : jJ.toNat = mlenBv.toNat + 1 := by
-        have := BitVec.not_le.mp hc; omega
-      have htake_all : (symListAt rsPool mOffBv.toNat).take (jJ.toNat - 1) =
-          symListAt rsPool mOffBv.toNat := by
-        rw [hjJ_eq, Nat.add_sub_cancel]
-        apply List.take_of_length_le
-        simp only [symListAt, ← hmlen_eq, List.length_map, List.length_range, le_refl]
-      let stEnd := (symListAt rsPool mOffBv.toNat).foldl
-        (expandStep flippedArr S.toNat) ([], 0, 0)
-      have hstEnd_len : stEnd.1.length ≤ mlenBv.toNat := by
-        dsimp only [stEnd]; rw [← htake_all]; exact Nat.le_trans haccJ_le (by omega)
-      exact hAfterJ jJ kJ fiJ parJ rpoolJ mJ hjJ_eq hrpoolJ
-        (by rw [htake_all] at hkJ; exact hkJ) hstEnd_len
-        (by rw [htake_all] at hparJ; exact hparJ) hprefJ
-        (fun p hp => by rw [← htake_all] at hp ⊢; exact haccJ_eq p hp)
-        hmJ
+              · ftactic =>
+                  have hfl_cond :=
+                    flipCond_true_bv flippedArr xJ hxJ_half (by simpa [xJ]) (by simpa [xJ])
+                  have hfiJ1_nat : (fiJ + 1#32).toNat = fiJ.toNat + 1 := by
+                    rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
+                      Nat.mod_eq_of_lt (by omega : fiJ.toNat + 1 < 2 ^ 32)]
+                  have hbit0 : (S.toNat / 2 ^ stPrev.2.1) % 2 = 0 := by
+                    have h1 := congrArg BitVec.toNat
+                      (by assumption :
+                        BitVec.setWidth 32 ((S >>> (fiJ.toNat % 2 ^ 64 % 64)) &&& 1) = 0)
+                    rw [hmod64, BitVec.toNat_setWidth, BitVec.toNat_and,
+                      show (1 : BitVec 64).toNat = 1 from rfl, Nat.and_one_is_mod,
+                      BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
+                      Nat.mod_eq_of_lt (lt_trans (Nat.mod_lt _ (by decide)) (by decide))] at h1
+                    dsimp only [stPrev]; rw [← hfiJ]; exact h1
+                  have hstep : expandStep flippedArr S.toNat stPrev xJ.toNat =
+                      (stPrev.1, stPrev.2.1 + 1, stPrev.2.2) := by
+                    simp [expandStep, hfl_cond, hbit0]
+                  refine hrecJ (mlenBv.toNat + 1 - (jJ + 1#32).toNat)
+                    (jJ + 1#32, kJ, fiJ + 1#32, parJ, ⟨⟩) mJ (by omega) ?_
+                  refine ⟨rpoolJ, by omega, by omega, rfl, hrpoolJ, ?_, ?_, ?_, ?_, ?_, hprefJ,
+                    ?_, hmJ⟩
+                  all_goals rw [hjJ1_nat, Nat.add_sub_cancel, htake_j, List.foldl_append,
+                    List.foldl_cons, List.foldl_nil]
+                  · change kJ.toNat = (expandStep _ _ stPrev xJ.toNat).1.length + 1
+                    rw [hstep]; exact hkJ
+                  · change (expandStep _ _ stPrev xJ.toNat).1.length ≤ jJ.toNat
+                    rw [hstep]; dsimp only [stPrev]; omega
+                  · change (fiJ + 1#32).toNat = (expandStep _ _ stPrev xJ.toNat).2.1
+                    rw [hstep, hfiJ1_nat, hfiJ]
+                  · rw [← hxJ_eq, hstep]; dsimp only [stPrev] at hfiJ_bd ⊢
+                    rw [hxJ_eq, ← htake_j, htake_fc, hfl_cond]; simp only [↓reduceIte]; omega
+                  · change parJ.toNat = (expandStep _ _ stPrev xJ.toNat).2.2 % 2
+                    rw [hstep]; exact hparJ
+                  · rw [← hxJ_eq]; change ∀ p < (expandStep _ _ stPrev xJ.toNat).1.length, _
+                    rw [hstep]; exact haccJ_eq
+              · ftactic =>
+                  have hfl_cond :=
+                    flipCond_true_bv flippedArr xJ hxJ_half (by simpa [xJ]) (by simpa [xJ])
+                  have hfiJ1_nat : (fiJ + 1#32).toNat = fiJ.toNat + 1 := by
+                    rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
+                      Nat.mod_eq_of_lt (by omega : fiJ.toNat + 1 < 2 ^ 32)]
+                  have hbit1 : (S.toNat / 2 ^ stPrev.2.1) % 2 ≠ 0 := by
+                    have hnz : ¬ BitVec.setWidth 32 ((S >>> (fiJ.toNat % 2 ^ 64 % 64)) &&& 1) = 0 :=
+                      by assumption
+                    intro h0; apply hnz; apply BitVec.eq_of_toNat_eq
+                    rw [hmod64, BitVec.toNat_setWidth, BitVec.toNat_and,
+                      show (1 : BitVec 64).toNat = 1 from rfl, Nat.and_one_is_mod,
+                      BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+                    dsimp only [stPrev] at h0; rw [← hfiJ] at h0; simp [h0]
+                  have hxJ1_nat : (xJ + 1#32).toNat = xJ.toNat + 1 := by
+                    have hmod2 : xJ.toNat % 2 = 0 :=
+                      (bv32_and1_eq_zero_iff xJ).mp (by simpa [xJ])
+                    have hbd32 : xJ.toNat / 2 < 0x3FFFFFFF :=
+                      Nat.lt_of_lt_of_le (hxs_bd _ hxj_mem) hnn_bd
+                    rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
+                      Nat.mod_eq_of_lt (by omega : xJ.toNat + 1 < 2 ^ 32)]
+                  have hpar1_nat : (parJ ^^^ 1#32).toNat = (stPrev.2.2 ^^^ 1) % 2 := by
+                    rw [BitVec.toNat_xor, show (1#32 : BitVec 32).toNat = 1 from rfl, hparJ,
+                      nat_xor1_mod2]
+                    have hmod1 : stPrev.2.2 % 2 = 0 ∨ stPrev.2.2 % 2 = 1 := by omega
+                    dsimp only [stPrev] at hmod1
+                    rcases hmod1 with hp | hp <;> rw [hp] <;> rfl
+                  have h132 : (1#32 : BitVec 32).toNat = 1 := rfl
+                  refine ⟨rfl, rfl,
+                    hfiJ1_nat.trans (by simp [expandStep, hfl_cond, hbit1, stPrev, hfiJ]),
+                    ?_, ?_, ?_, ?_⟩
+                  · simp [expandStep, hfl_cond, hbit1, htake_fc]
+                    dsimp only [stPrev] at hfiJ_bd ⊢; omega
+                  · simp [expandStep, hfl_cond, hbit1, hpar1_nat]
+                  · change dedupPush stPrev.1 (xJ + 1#32).toNat =
+                      (expandStep flippedArr S.toNat stPrev xJ.toNat).1
+                    simp [expandStep, hfl_cond, hbit1, hxJ1_nat]
+                  · intro hk1
+                    have hk_sub : (kJ - 1#32).toNat = kJ.toNat - 1 := by
+                      rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [h132]; omega)), h132]
+                    rw [hk_sub, hkJ, Nat.add_sub_cancel]
+                    have hlen_pos : 0 < stPrev.1.length := by dsimp only [stPrev] at hkJ ⊢; omega
+                    rw [show rpS.toNat + stPrev.1.length = rpS.toNat + 1 + (stPrev.1.length - 1) by
+                      omega]
+                    exact haccJ_eq (stPrev.1.length - 1)
+                      (by dsimp only [stPrev] at hlen_pos; exact Nat.sub_lt hlen_pos Nat.one_pos)
+              · ftactic =>
+                  have hfl_cond := flipCond_false_nz_bv flippedArr xJ hxJ_half (by simpa [xJ])
+                  exact ⟨rfl, rfl,
+                    pass2_J_keep_step hfl_cond hkJ hfiJ hfiJ_bd hparJ htake_fc haccJ_eq rfl⟩
+              · ftactic =>
+                  have hfl_cond : flipCond flippedArr xJ.toNat = false :=
+                    flipCond_false_odd_bv flippedArr xJ (by simpa [xJ])
+                  exact ⟨rfl, rfl,
+                    pass2_J_keep_step hfl_cond hkJ hfiJ hfiJ_bd hparJ htake_fc haccJ_eq rfl⟩
+      · fstep; fstep; fstep; fstep
+        ftactic =>
+          have hjJ_eq : jJ.toNat = mlenBv.toNat + 1 := by wnf_omega
+          have htake_all : (symListAt rsPool mOffBv.toNat).take (jJ.toNat - 1) =
+              symListAt rsPool mOffBv.toNat := by
+            rw [hjJ_eq, Nat.add_sub_cancel]
+            apply List.take_of_length_le
+            simp only [symListAt, ← hmlen_eq, List.length_map, List.length_range, le_refl]
+          let stEnd := (symListAt rsPool mOffBv.toNat).foldl
+            (expandStep flippedArr S.toNat) ([], 0, 0)
+          have hstEnd_len : stEnd.1.length ≤ mlenBv.toNat := by
+            dsimp only [stEnd]; rw [← htake_all]; exact Nat.le_trans haccJ_le (by omega)
+          exact hAfterJ jJ kJ fiJ parJ rpoolJ mJ hjJ_eq hrpoolJ
+            (by rw [htake_all] at hkJ; exact hkJ) hstEnd_len
+            (by rw [htake_all] at hparJ; exact hparJ) hprefJ
+            (fun p hp => by rw [← htake_all] at hp ⊢; exact haccJ_eq p hp)
+            hmJ
   · intro J hJ
     sym =>
       fsteps_nogrp

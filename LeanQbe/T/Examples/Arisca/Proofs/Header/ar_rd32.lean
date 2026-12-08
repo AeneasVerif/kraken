@@ -6,8 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_rd32
 public import LeanQbe.T.Examples.Arisca.Src.Header
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `ar_rd32` (`Arisca.Proofs.Header.ar_rd32`)
@@ -15,12 +14,15 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Header
 
 open LeanQbe.T
-open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Arisca.Proofs.Lib
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.C0Grind LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca.Spec.Header
 open LeanQbe.T.Examples.Arisca.Src.Header
 
@@ -79,10 +81,9 @@ private theorem u32LE_bv32 (b0 b1 b2 b3 : UInt8) :
 public theorem ar_rd32_wp (Γ : Env) :
     ∀ xs m Q X, arRd32Spec xs m Q X → Func.wp Γ ar_rd32_body xs m Q X := by
   rintro ⟨p, ⟨⟩⟩ m Q X ⟨base, bs, off, R, rfl, hfit, hlen, hm, hQ⟩
-  unfold Func.wp ar_rd32_body
   sym =>
     fsteps
-    tactic =>
+    ftactic =>
       refine Eq.mpr ?_ hQ
       congr 2
       simp +zetaDelta only [FC.ofInt_ofBytes_take1_getD]

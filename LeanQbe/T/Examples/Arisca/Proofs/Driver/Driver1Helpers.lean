@@ -7,10 +7,8 @@ module
 public import LeanQbe.T.Examples.Arisca.Spec.Driver.Base
 public import LeanQbe.T.Examples.Arisca.Proofs.Driver.Driver0Helpers
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
 import Kraken.Separation
 
 /-!
@@ -28,8 +26,8 @@ namespace LeanQbe.T.Examples.Arisca.Proofs.Driver
 
 open Std
 open LeanQbe.T
-open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
+open scoped LeanQbe.T.FC.Wnf
 open LeanQbe.T.Examples.Arisca (Aig tOf tOf_bit tOf_lt xmask xmask_bit)
 open LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Header
@@ -220,12 +218,13 @@ public theorem all_mask_testBit {nl : BitVec 32} (hnl1 : 1 ≤ nl.toNat) (hnl6 :
     have hpow_le : 2 ^ nl.toNat ≤ 32 :=
       Nat.pow_le_pow_right (by decide) (by omega : nl.toNat ≤ 5)
     have h1sh : (1#32 <<< nl).toNat = 2 ^ nl.toNat := by
-      rw [bv_c0_toNat_shiftLeft_bv, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.one_mul,
-        Nat.mod_eq_of_lt (by omega)]
+      rw [BitVec.shiftLeft_eq', BitVec.toNat_shiftLeft, show (1#32 : BitVec 32).toNat = 1 from rfl,
+        Nat.shiftLeft_eq, Nat.one_mul, Nat.mod_eq_of_lt (by omega)]
     have hsw : (BitVec.setWidth 64 (1#32 <<< nl)).toNat = 2 ^ nl.toNat := by
       rw [bv64_sw_toNat, h1sh]
     have h2sh : (1#64 <<< BitVec.setWidth 64 (1#32 <<< nl)).toNat = 2 ^ (2 ^ nl.toNat) := by
-      rw [bv_c0_toNat_shiftLeft_bv, hsw, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.one_mul,
+      rw [BitVec.shiftLeft_eq', BitVec.toNat_shiftLeft, hsw,
+        show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.shiftLeft_eq, Nat.one_mul,
         Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) (by omega : 2 ^ nl.toNat < 64))]
     have hpos : (1#64 : BitVec 64).toNat ≤ (1#64 <<< BitVec.setWidth 64 (1#32 <<< nl)).toNat := by
       rw [show (1#64 : BitVec 64).toNat = 1 from rfl, h2sh]; exact Nat.one_le_pow _ _ (by decide)

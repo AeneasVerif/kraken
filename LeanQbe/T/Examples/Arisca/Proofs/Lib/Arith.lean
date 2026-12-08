@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Arisca.Spec.Header.Base
-import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.Arith
 
 /-!
@@ -16,8 +15,6 @@ proofs (zero `Src.*` imports, zero `Proof.*` imports, zero `public section`).
 -/
 
 set_option autoImplicit false
-
-open LeanQbe.T.ProofKit
 
 namespace LeanQbe.T.Examples.Arisca.Spec.Header
 
@@ -36,10 +33,10 @@ public theorem MasksOk.of_set_masks (n_out : BitVec 32)
       simp only [h64, ↓reduceIte, maskVal64, Nat.min_eq_left (by omega : n_out.toNat ≤ 64)]
       apply BitVec.eq_of_toNat_eq
       have hsh : (1#64 <<< n_out.setWidth 64).toNat = 2 ^ n_out.toNat := by
-        rw [bv_c0_toNat_shiftLeft_bv, BitVec.toNat_setWidth,
+        rw [BitVec.shiftLeft_eq', BitVec.toNat_shiftLeft, BitVec.toNat_setWidth,
           show (1#64).toNat = 1 from rfl,
           Nat.mod_eq_of_lt (by omega : n_out.toNat < 2 ^ 64),
-          Nat.one_mul,
+          Nat.shiftLeft_eq, Nat.one_mul,
           Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) hlt)]
       have hpos : (1#64).toNat ≤ (1#64 <<< n_out.setWidth 64).toNat := by
         rw [show (1#64).toNat = 1 from rfl, hsh]; exact Nat.one_le_pow _ _ (by decide)
@@ -56,12 +53,12 @@ public theorem MasksOk.of_set_masks (n_out : BitVec 32)
         have hlt : n_out.toNat - 64 < 64 := by omega
         simp only [h128, ↓reduceIte, Nat.min_eq_left (by omega : n_out.toNat - 64 ≤ 64)]
         apply BitVec.eq_of_toNat_eq
-        have hsub : (n_out - 64#32).toNat = n_out.toNat - 64 := by c0_bv_omega [h64]
+        have hsub : (n_out - 64#32).toNat = n_out.toNat - 64 := by bv_omega
         have hsh : (1#64 <<< (n_out - 64#32).setWidth 64).toNat = 2 ^ (n_out.toNat - 64) := by
-          rw [bv_c0_toNat_shiftLeft_bv, BitVec.toNat_setWidth, hsub,
+          rw [BitVec.shiftLeft_eq', BitVec.toNat_shiftLeft, BitVec.toNat_setWidth, hsub,
             show (1#64).toNat = 1 from rfl,
             Nat.mod_eq_of_lt (by omega : n_out.toNat - 64 < 2 ^ 64),
-            Nat.one_mul,
+            Nat.shiftLeft_eq, Nat.one_mul,
             Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) hlt)]
         have hpos : (1#64).toNat ≤ (1#64 <<< (n_out - 64#32).setWidth 64).toNat := by
           rw [show (1#64).toNat = 1 from rfl, hsh]; exact Nat.one_le_pow _ _ (by decide)

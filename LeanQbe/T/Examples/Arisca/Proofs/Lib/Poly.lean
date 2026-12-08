@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_mvanish
-import LeanQbe.T.Logic.ProofKit
 
 /-!
 # Shared Polynomial Spec-Lifting & `PermN` Lemmas (`Arisca.Proofs.Lib.Poly`)
@@ -21,8 +20,6 @@ Zero `Src.*` imports, zero `Proof.*` imports, zero hub imports, zero `public sec
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Arisca.Spec.Poly
-
-open LeanQbe.T.ProofUtil
 
 private theorem getD_eq_getElem_p {α : Type} (xs : List α) (d : α) {i : Nat} (hi : i < xs.length) :
     xs.getD i d = xs[i] := by
