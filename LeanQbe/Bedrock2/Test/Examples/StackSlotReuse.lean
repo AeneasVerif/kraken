@@ -2,8 +2,6 @@ module
 
 public import LeanQbe.Bedrock2.SemanticsLemmas
 import LeanQbe.Bedrock2.Notation
-import Std.Tactic.BVDecide
-meta import Std.Tactic.BVDecide.Reflect
 meta import LeanQbe.Bedrock2.CPrinter
 
 @[expose] public section
@@ -61,9 +59,22 @@ theorem same_slot_ok {w : Nat} (hw : w = 32 ∨ w = 64) {ext : ExtSpec w} {e : E
     fun h => absurd h (by obtain rfl | rfl := hw <;> decide)
   simp [Expr.eval, interpBinop]
   clear hdone
-  obtain rfl | rfl := hw <;> bv_decide
+  obtain rfl | rfl := hw <;>
+    (have hxy : x ≠ y := fun h => by simp [h] at hv
+     have hsub : x - y = y - x := Classical.byContradiction fun h => by simp [h] at hv'
+     have hd0 : x - y ≠ 0 := by grind
+     have hd2 : (x - y) + (x - y) = 0 := by grind
+     generalize x - y = d at hd0 hd2 ⊢
+     clear hv hv' hxy hsub x y
+     intro hlt
+     simp [BitVec.ult] at hlt
+     bv_omega)
 
 #guard (cModuleForWidth 32 [addrs, same_slot] []).isOk
 #guard (cModuleForWidth 64 [addrs, same_slot] []).isOk
+
+/-- info: 'LeanQbe.Bedrock2.Test.Examples.same_slot_ok' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms same_slot_ok
 
 end LeanQbe.Bedrock2.Test.Examples
