@@ -6,8 +6,8 @@ module
 
 public import LeanQbe.T.Examples.Cpc.Wire.Format
 public import LeanQbe.T.Examples.Cpc.Wire.Opcodes
-public import LeanQbe.T.Examples.Cpc.Wire.Decode
-public import LeanQbe.T.Examples.Cpc.Wire.Wf
+public import LeanQbe.T.Examples.Cpc.Wire.Codec
+public import LeanQbe.T.Examples.Cpc.Wire.WfCore
 public import LeanQbe.T.Examples.Cpc.Ref.Validate
 public import LeanQbe.T.Examples.Cpc.Ref.Replay
 

@@ -53,6 +53,8 @@ structure DagView where
   nodeConst : Nat → Option Int
   /-- Optional sort tag of `id` (nodes with `nodeBitWidth id > 0` always resolve to `.bv`). -/
   nodeSort : Nat → SortTag := fun _ => .other 0
+  /-- Raw wire `SortId` of `id` (prevents `SortTag.seq`/compound sort conflation, `S4-21`). -/
+  nodeSortId : Nat → Nat := fun _ => 0
   /-- Optional variadic `nil(op, sort)` predicate for 0-child `APPV` matches. -/
   nodeIsNil : UInt16 → Nat → Bool := fun op id =>
     nodeOp id == op && (nodeArgs id).size == 0 && (nodeConst id).isNone
@@ -540,7 +542,8 @@ def guardEval (dag : DagView) (σ : Subst) (g : Guard) : Bool :=
         match σ.terms r2 with
         | some t2 =>
           dag.effectiveSort t == dag.effectiveSort t2 &&
-            dag.nodeBitWidth t == dag.nodeBitWidth t2
+            dag.nodeBitWidth t == dag.nodeBitWidth t2 &&
+            dag.nodeSortId t == dag.nodeSortId t2
         | none => false
   | .numv rn r =>
     match σ.terms r, σ.nums rn with

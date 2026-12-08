@@ -114,6 +114,7 @@ def toRareDagView (d : Dag.DagView) : DagView :=
     nodeBitWidth := d.nodeBitWidth
     nodeConst := rareNodeConst d
     nodeSort := fun nid => sortTagOfSmtSort (d.nodeSort nid)
+    nodeSortId := d.nodeSortId
     nodeIsNil := rareNodeIsNil d }
 
 /-! ## 2. Theory-Model Instantiation & Pattern Denotation -/
@@ -1140,7 +1141,7 @@ public theorem guardEval_imp_semGuardHolds {d : Dag.DagView} (hwf : d.Wf) (M : M
       peel1 hg => t2 ht2; simp only [Bool.and_eq_true, beq_iff_eq] at hg
       refine ⟨d.evalDagNode M t2 env, by dsimp only [Subst.toSemInst]; rw [ht2]; rfl, ?_⟩
       rw [hsort, dag_evalDagNode_sort_all hwf M t2 env, hbwEq t, hbwEq t2]
-      exact ⟨by simpa [heffEq t, heffEq t2] using hg.1, by simpa [toRareDagView] using hg.2⟩
+      exact ⟨by simpa [heffEq t, heffEq t2] using hg.1.1, by simpa [toRareDagView] using hg.1.2⟩
   | numv rn r =>
     unfold guardEval at hg; peel1 hg => t ht; peel1 hg => n hn
     simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hg

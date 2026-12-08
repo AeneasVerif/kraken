@@ -581,6 +581,15 @@ private meta def runRealCorpusValidation : IO Unit := do
       | .error e => throw (IO.userError s!"Stage1 phase1Holes failed on {cpcPath}: {e}")
     assertIo (validateStructuralBytes compP1.in0 compP1.cert).isSome
       s!"validateStructuralBytes (phase1Holes) failed on {cpcPath}"
+    if compP1.nLemmas == 0 then
+      if let some p1 := decodeProbBytes compP1.prob then
+        if let some c1 := decodeCertBytes compP1.cert then
+          if p1.nodes.all (fun nr => (NodeOp.ofUInt16? nr.op).isSome) &&
+              c1.nodesX.all (fun nr => (NodeOp.ofUInt16? nr.op).isSome) then
+            assertIo (decodeProbWfBytes compP1.prob).isSome
+              s!"canonical decodeProbWfBytes failed on hole-free Stage1 bundle {cpcPath}"
+            assertIo (validateDagTables p1 c1).isSome
+              s!"canonical Ref.validateDagTables failed on hole-free Stage1 bundle {cpcPath}"
 
   assertIo (maxSeenDepth ≥ 16)
     s!"expected nested scopes of depth >= 16 across corpus, saw maxDepth={maxSeenDepth}"

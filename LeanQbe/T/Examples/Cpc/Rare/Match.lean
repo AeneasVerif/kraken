@@ -195,7 +195,8 @@ def execGuardInstr (dag : DagView) (regs : Subst) (ins : Instr) : Option Subst :
             match regs.terms r2 with
             | some t2 =>
               if dag.effectiveSort t == dag.effectiveSort t2 &&
-                  dag.nodeBitWidth t == dag.nodeBitWidth t2 then
+                  dag.nodeBitWidth t == dag.nodeBitWidth t2 &&
+                  dag.nodeSortId t == dag.nodeSortId t2 then
                 some regs
               else none
             | none => none
@@ -630,7 +631,8 @@ private theorem execGuardInstr_compileGuard_sound {dag : DagView} {regs regs' : 
               dsimp only at h
               by_cases hc :
                   (dag.effectiveSort t == dag.effectiveSort t2 &&
-                    dag.nodeBitWidth t == dag.nodeBitWidth t2) = true
+                    dag.nodeBitWidth t == dag.nodeBitWidth t2 &&
+                    dag.nodeSortId t == dag.nodeSortId t2) = true
               · simp only [hc, ↓reduceIte, Option.some.injEq] at h
                 subst h
                 exact ⟨regs.sub_refl, by simp [guardEval, ht, ht2, hc]⟩

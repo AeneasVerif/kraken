@@ -4,15 +4,17 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-import LeanQbe.T.Examples.Cpc.Stage1.Lexer
-import LeanQbe.T.Examples.Cpc.Stage1.SExpr
+import LeanQbe.T.Examples.Cpc.Script.Parse
+import LeanQbe.T.Examples.Cpc.Wire.WfCore
+import LeanQbe.T.Examples.Cpc.Ref.Validate
 import LeanQbe.T.Examples.Cpc.Stage1.HashCons
 import LeanQbe.T.Examples.Cpc.Stage1.CpcParse
 import LeanQbe.T.Examples.Cpc.Stage1.Holes
 import LeanQbe.T.Examples.Cpc.Stage1.Lower
 import LeanQbe.T.Examples.Cpc.Stage1.Emit
-meta import LeanQbe.T.Examples.Cpc.Stage1.Lexer
-meta import LeanQbe.T.Examples.Cpc.Stage1.SExpr
+meta import LeanQbe.T.Examples.Cpc.Script.Parse
+meta import LeanQbe.T.Examples.Cpc.Wire.WfCore
+meta import LeanQbe.T.Examples.Cpc.Ref.Validate
 meta import LeanQbe.T.Examples.Cpc.Stage1.HashCons
 meta import LeanQbe.T.Examples.Cpc.Stage1.CpcParse
 meta import LeanQbe.T.Examples.Cpc.Stage1.Holes
@@ -47,26 +49,17 @@ private def isOk {α : Type} : Except String α → Bool
   | .ok _ => true
   | .error _ => false
 
--- Streaming lexer: comments, quoted symbols, string escapes (`""`, `\uXXXX`, `\u{XXXXX}`)
-#guard
-  match tokenizeString
-    "; header comment\n(declare-const |x y| String) \"a\"\"\\u0042\\u{1F600}\"" with
-  | .ok toks =>
-    toks == #[ .lparen, .symbol "declare-const", .quotedSym "x y", .symbol "String", .rparen
-             , .strLit #[0x61, 0x22, 0x42, 0x1F600] ]
-  | .error _ => false
-
--- Lexer fail-closed rejections
-#guard isErr (tokenizeString "\"unclosed string")
-#guard isErr (tokenizeString "|unclosed quoted")
-#guard isErr (tokenizeString "|backslash\\forbidden|")
-#guard isErr (tokenizeString ":")
-#guard isErr (tokenizeString "\"\\u{30000}\"")
-#guard isErr (tokenizeAll (ByteArray.mk #[0xFF, 0xFE]))
-
--- Non-recursive S-expression parser rejections
-#guard isErr (parseAllSExprsString "(a (b c)")
-#guard isErr (parseAllSExprsString "(a b))")
+-- Canonical `Cpc.Script.Parse` lexer & S-expression fail-closed rejections
+#guard match LeanQbe.T.Examples.Cpc.Script.parseSExprs "(a (b c)" with
+  | .error _ => true | .ok _ => false
+#guard match LeanQbe.T.Examples.Cpc.Script.parseSExprs "(a b))" with
+  | .error _ => true | .ok _ => false
+#guard match LeanQbe.T.Examples.Cpc.Script.tokenizeBytes "\"unclosed string".toUTF8 with
+  | .error _ => true | .ok _ => false
+#guard match LeanQbe.T.Examples.Cpc.Script.tokenizeBytes "|unclosed quoted".toUTF8 with
+  | .error _ => true | .ok _ => false
+#guard isErr (compileCpcString "(declare-const x String) (assert (= x \"\\u{30000}\"))")
+#guard isErr (compileCpcString ":")
 
 -- Fail-closed command parser rejections (zero silent drops!)
 #guard isErr (compileCpcString "")
@@ -112,7 +105,9 @@ private def isOk {α : Type} : Except String α → Bool
     c.nLemmas == 0 &&
     c.nSteps == 3 &&
     c.endsInFalse &&
-    isOk (validateCpc1Bytes c.in0 c.cert)
+    isOk (validateCpc1Bytes c.in0 c.cert) &&
+    (LeanQbe.T.Examples.Cpc.Wire.decodeProbWfBytes c.prob).isSome &&
+    (LeanQbe.T.Examples.Cpc.Ref.validateByteArrays c.in0 c.cert).isSome
 
 /-! ## 2. Live 352-Proof Corpus, `bv_bvult-large-triv`, & 1k..100k Linear-Scaling Suite -/
 

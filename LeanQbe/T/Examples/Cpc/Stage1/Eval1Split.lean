@@ -62,17 +62,9 @@ private def normRatVal (isNeg : Bool) (numMag denMag : Nat) : Option EvalVal :=
     let g := Nat.gcd numMag denMag
     some (.rat isNeg (numMag / g) (denMag / g))
 
-private def decodeRatLimbs? (op : NodeOp) (limbs : Array UInt64) : Option EvalVal := do
-  if limbs.isEmpty then
-    some (.rat false 0 1)
-  else
-    let pLen := limbs[0]!.toNat
-    if pLen == 0 || 1 + pLen >= limbs.size then
-      none
-    else
-      let pMag := limbsLEToNat (limbs.extract 1 (1 + pLen))
-      let qMag := limbsLEToNat (limbs.extract (1 + pLen) limbs.size)
-      normRatVal (op == .ratNeg) pMag qMag
+private def decodeRatLimbs? (limbs : Array UInt64) : Option EvalVal := do
+  let q ← Wire.limbsToRat? limbs.toList
+  normRatVal (q.num < 0) q.num.natAbs q.den
 
 /-- Decode `tid` when it is already a canonical constant literal node (`bool`, `int`,
 `rat`, `bv`, `char`, `str`, `seq.empty` of `Char`). -/
@@ -83,7 +75,7 @@ public def decodeLitVal? (arena : DagArena) (tid : UInt32) : Option EvalVal := d
   | .boolFalse, .inline0 => some (.bool false)
   | .intPos, .literal limbs => some (.int (limbsLEToNat limbs : Int))
   | .intNeg, .literal limbs => some (.int (-(limbsLEToNat limbs : Int)))
-  | .ratPos, .literal limbs | .ratNeg, .literal limbs => decodeRatLimbs? node.op limbs
+  | .ratPos, .literal limbs | .ratNeg, .literal limbs => decodeRatLimbs? limbs
   | .bvLit, .literal limbs =>
     let sd ← arena.sortDesc? node.sortId
     match sd with

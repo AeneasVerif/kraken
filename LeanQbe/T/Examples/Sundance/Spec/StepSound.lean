@@ -5,15 +5,16 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Sundance.Spec.SmtExt
+public import LeanQbe.T.Examples.Cpc.Rules.Cnf
+public import LeanQbe.T.Examples.Cpc.Rules.SubCheckers
+public import LeanQbe.T.Examples.Cpc.Rules.Datatypes
+public import LeanQbe.T.Examples.Cpc.Rules.Quant
 public import LeanQbe.T.Examples.LratBytes.Ref.Format
 public import LeanQbe.T.Examples.GrindCheckers.CC.Wire
 public import LeanQbe.T.Examples.GrindCheckers.Linarith.Wire
 public import LeanQbe.T.Examples.GrindCheckers.BvPoly.Spec
 public import LeanQbe.T.Examples.Bitblast.Ref.BVProg
 import Init.Omega
-import Init.Data.BitVec.Lemmas
-import Init.GrindInstances.Ring.Int
-import Init.Grind.Ordered.Int
 
 /-!
 # Sundance L0 Step-Soundness Bridges (`Sundance.Spec.StepSound`)
@@ -53,38 +54,16 @@ open LeanQbe.T.Examples.GrindCheckers
 
 @[expose] public section
 
-/-! ## 1. Clause Evaluation & 22 Tseitin CNF Axiom Rules (`0x0040..0x0054`) -/
+/-! ## 1. Clause Evaluation & 21 Tseitin CNF Axiom Rules (`0x0040..0x0054`) -/
 
 /-- A disjunction of Boolean DAG literals holds in `(dag, M, ρ)` iff some literal holds. -/
 noncomputable def evalClause {sig : Sig} (dag : DagTable) (M : Model sig) (ρ : VarEnv M)
     (lits : List TermId) : Prop :=
   ∃ tid ∈ lits, evalBoolNode dag M ρ tid
 
-/-- Semantic specification of the 22 propositional Tseitin CNF axiom rules (`0x0040..0x0054`)
-expressed over component propositions `(p, q, r)` and variadic conjunction/disjunction `ps`. -/
-def TseitinRuleProp : StepOp → List Prop → Prop → Prop → Prop → Prop
-  | .cnfAndPos,      ps, p, _, _ => Core.smtAndN ps → (p ∈ ps → p)
-  | .cnfAndNeg,      ps, _, _, _ => Core.smtAndN ps ∨ ∃ p ∈ ps, ¬ p
-  | .cnfOrPos,       ps, _, _, _ => ¬ Core.smtOrN ps ∨ ∃ p ∈ ps, p
-  | .cnfOrNeg,       ps, p, _, _ => p ∈ ps → (Core.smtOrN ps ∨ ¬ p)
-  | .cnfImpliesPos,  _,  p, q, _ => ¬ Core.smtImp p q ∨ ¬ p ∨ q
-  | .cnfImpliesNeg1, _,  p, q, _ => Core.smtImp p q ∨ p
-  | .cnfImpliesNeg2, _,  p, q, _ => Core.smtImp p q ∨ ¬ q
-  | .cnfEquivPos1,   _,  p, q, _ => ¬ (p = q) ∨ ¬ p ∨ q
-  | .cnfEquivPos2,   _,  p, q, _ => ¬ (p = q) ∨ p ∨ ¬ q
-  | .cnfEquivNeg1,   _,  p, q, _ => (p = q) ∨ p ∨ q
-  | .cnfEquivNeg2,   _,  p, q, _ => (p = q) ∨ ¬ p ∨ ¬ q
-  | .cnfXorPos1,     _,  p, q, _ => ¬ Core.smtXor p q ∨ p ∨ q
-  | .cnfXorPos2,     _,  p, q, _ => ¬ Core.smtXor p q ∨ ¬ p ∨ ¬ q
-  | .cnfXorNeg1,     _,  p, q, _ => Core.smtXor p q ∨ ¬ p ∨ q
-  | .cnfXorNeg2,     _,  p, q, _ => Core.smtXor p q ∨ p ∨ ¬ q
-  | .cnfItePos1,     _,  c, t, e => ¬ Core.smtIte c t e ∨ ¬ c ∨ t
-  | .cnfItePos2,     _,  c, t, e => ¬ Core.smtIte c t e ∨ c ∨ e
-  | .cnfItePos3,     _,  c, t, e => ¬ Core.smtIte c t e ∨ t ∨ e
-  | .cnfIteNeg1,     _,  c, t, e => Core.smtIte c t e ∨ ¬ c ∨ ¬ t
-  | .cnfIteNeg2,     _,  c, t, e => Core.smtIte c t e ∨ c ∨ ¬ e
-  | .cnfIteNeg3,     _,  c, t, e => Core.smtIte c t e ∨ ¬ t ∨ ¬ e
-  | _,               _,  _, _, _ => False
+export LeanQbe.T.Examples.Cpc.Rules (
+  TseitinRuleProp curryStep curryApply LfkUnsatWitness OrderUnsatWitness litMapLookup
+)
 
 /-- A DAG conclusion `concl` is justified by a Tseitin CNF rule `opc` when `isTseitinStepOp opc`
 and `concl` semantically denotes a valid instance of `TseitinRuleProp opc`. -/
@@ -95,10 +74,6 @@ def TseitinDagValid (dag : DagTable) (opc : StepOp) (concl : TermId) : Prop :=
       (TseitinRuleProp opc ps p q r → evalBoolNode dag M ρ concl)
 
 /-! ## 2. `StepOp.subLrat` (`0x0083`) -> `LratBytes` (`Std.Sat.CNF`) -/
-
-/-- Look up the DAG `TermId` mapped to DIMACS variable `v` in `litMap`. -/
-def litMapLookup (litMap : Array LitMapEntry) (v : Nat) : Option TermId :=
-  (litMap.find? fun e => e.varId.toNat == v).map LitMapEntry.termId
 
 /-- Classical Boolean assignment induced by `(dag, M, ρ)` through `litMap`. -/
 noncomputable def litMapAssign {sig : Sig} (dag : DagTable) (M : Model sig) (ρ : VarEnv M)
@@ -122,20 +97,7 @@ def LitMapDimacsConsistent (dag : DagTable) (litMap : Array LitMapEntry)
     (∀ prem ∈ premises, evalBoolNode dag M ρ prem) →
     ∀ cl ∈ cnf.clauses.toList, ∃ l ∈ cl.literals, dimacsLitHolds dag M ρ litMap l
 
-/-! ## 3. `StepOp.subCc` (`0x0082`) -> `GrindCheckers.CC.Wire` + $k$-ary Currying -/
-
-/-- Left-associated curried application step matching `CC01`'s `APP1`/`APP2` encoding of
-arbitrary-arity `symApp f(t₁, ..., tₖ)` over `FunVal`. -/
-def curryStep {R : Type} {U D : Nat → Type} {σ : SmtSort} {rest : List SmtSort} {cod : SmtSort}
-    (f : FunVal R U D (σ :: rest) cod) (x : Value R U D σ) : FunVal R U D rest cod :=
-  f x
-
-/-- Left-associated curried application of `f` across all arguments in `args`. -/
-def curryApply {R : Type} {U D : Nat → Type} :
-    {dom : List SmtSort} → {cod : SmtSort} →
-    FunVal R U D dom cod → ArgsVal R U D dom → Value R U D cod
-  | [],      _, v, .nil       => v
-  | _ :: _,  _, f, .cons x xs => curryApply (curryStep f x) xs
+/-! ## 3. `StepOp.subCc` (`0x0082`) -> `GrindCheckers.CC.Wire` -/
 
 /-- Semantic correspondence between a `CC01` word stream `ps` and a DAG UF conflict clause
 in model `M`. -/
@@ -149,34 +111,7 @@ def CcClauseBridge {sig : Sig} {Sorts : Nat → Type} (dag : DagTable) (M : Mode
       CC.hypsHoldK ctx (CC.stream32 ps) ∧
       CC.denoteGoalLhsK ctx (CC.stream32 ps) ≠ CC.denoteGoalRhsK ctx (CC.stream32 ps)))
 
-/-! ## 4. `StepOp.subLfk` (`0x0084`, `LFK1` & `ORD1`) -> `GrindCheckers.Linarith.Wire` -/
-
-/-- Exact Farkas refutation witness matching `GrindCheckers.Linarith.LfkUnsatWitness`
-definitionally (`0` `Frontend.C0` / `LfkProgram` imports needed!). -/
-def LfkUnsatWitness (pws : List (BitVec 64)) : Prop :=
-  ∃ (nVars : Nat) (hs : List Linarith.LinHyp) (ws : List Int) (endOff : Nat),
-    2 ≤ pws.length ∧
-    Linarith.decodeHyps pws ((pws.getD 1 0#64).toNat % 2 ^ 32) 2 = some (hs, endOff) ∧
-    hs.length = ws.length ∧
-    (∀ h ∈ hs, ∀ t ∈ h.terms, t.var < nVars) ∧
-    (∀ i (hi : i < hs.length), (hs[i]'hi).kind ≠ .eq → 0 ≤ ws.getD i 0) ∧
-    (∃ i, ∃ (hi : i < hs.length), (hs[i]'hi).kind = .lt ∧ 0 < ws.getD i 0) ∧
-    (∀ v < nVars, Linarith.weightedCoeff hs ws v = 0)
-
-/-- Exact Bellman-Ford negative-cycle witness matching `GrindCheckers.Linarith.OrderUnsatWitness`
-definitionally (`0` `Frontend.C0` / `OrderProgram` imports needed!). -/
-def OrderUnsatWitness (ws : List (BitVec 64)) : Prop :=
-  ∃ (nVars nEdges : Nat) (dist : List Int),
-    let edges := Linarith.decodeEdges ws 2 nEdges
-    2 + 2 * nEdges ≤ ws.length ∧
-    (ws.getD 1 0#64).toNat = nEdges ∧
-    (∀ e ∈ edges, e.u < nVars ∧ e.v < nVars) ∧
-    (∀ u < nVars, ∀ t len w, len < nVars → Nonempty (Linarith.Walk edges u t len w) →
-      dist.getD u 0 ≤ w) ∧
-    (∃ e ∈ edges, ∃ t len dv du,
-      Nonempty (Linarith.Walk edges e.v t len dv) ∧ du ≤ dist.getD e.u 0 ∧ dv + e.k < du)
-
-/-! ## 5. LIA/LIRA Branch-and-Bound Tree (`StepOp.subLia`, `flags = 0`) & Tightening -/
+/-! ## 4. LIA/LIRA Branch-and-Bound Tree (`StepOp.subLia`, `flags = 0`) & Tightening -/
 
 /-- Decode the integer split bound `k : Int` referenced by a `BbTreeNode.splitInt` record. -/
 def bbSplitBound (lits : Array UInt64) (node : BbTreeNode) : Int :=
@@ -284,156 +219,13 @@ end -- @[expose] public section
 
 /-! ## 8. L0 Soundness Theorems (`<= std3`) -/
 
-/-! ### 8.1 All 22 Tseitin CNF Axiom Rules (`0x0040..0x0054`) -/
+/-! ### 8.1 All 21 Tseitin CNF Axiom Rules (`0x0040..0x0054`) -/
 
-/-- **Soundness of all 22 Tseitin CNF axiom rules (`0x0040..0x0054`) (`<= std3`).** -/
+/-- **Soundness of all 21 Tseitin CNF axiom rules (`0x0040..0x0054`) (`<= std3`).** -/
 public theorem tseitin_rule_prop_valid (opc : StepOp) (hopc : isTseitinStepOp opc = true)
     (ps : List Prop) (p q r : Prop) :
-    TseitinRuleProp opc ps p q r := by
-  cases opc <;> first | cases hopc | dsimp only [TseitinRuleProp]
-  · -- cnfAndPos
-    intro hand hp
-    exact (Core.andN_iff ps).mp hand p hp
-  · -- cnfAndNeg
-    cases Classical.em (Core.smtAndN ps) with
-    | inl h => exact Or.inl h
-    | inr h =>
-      apply Or.inr
-      apply Classical.byContradiction
-      intro hne
-      apply h
-      refine (Core.andN_iff ps).mpr fun x hx => ?_
-      apply Classical.byContradiction
-      intro hnx
-      exact hne ⟨x, hx, hnx⟩
-  · -- cnfOrPos
-    cases Classical.em (Core.smtOrN ps) with
-    | inl h => exact Or.inr ((Core.orN_iff ps).mp h)
-    | inr h => exact Or.inl h
-  · -- cnfOrNeg
-    intro hp
-    cases Classical.em p with
-    | inl h => exact Or.inl ((Core.orN_iff ps).mpr ⟨p, hp, h⟩)
-    | inr h => exact Or.inr h
-  · -- cnfImpliesPos
-    cases Classical.em (Core.smtImp p q) with
-    | inr h => exact Or.inl h
-    | inl h =>
-      cases Classical.em p with
-      | inl hp => exact Or.inr (Or.inr (h hp))
-      | inr hnp => exact Or.inr (Or.inl hnp)
-  · -- cnfImpliesNeg1
-    cases Classical.em p with
-    | inl hp => exact Or.inr hp
-    | inr hnp => exact Or.inl fun hp => (hnp hp).elim
-  · -- cnfImpliesNeg2
-    cases Classical.em q with
-    | inl hq => exact Or.inl fun _ => hq
-    | inr hnq => exact Or.inr hnq
-  · -- cnfEquivPos1
-    cases Classical.em (p = q) with
-    | inr h => exact Or.inl h
-    | inl h =>
-      cases Classical.em p with
-      | inl hp => exact Or.inr (Or.inr (h ▸ hp))
-      | inr hnp => exact Or.inr (Or.inl hnp)
-  · -- cnfEquivPos2
-    cases Classical.em (p = q) with
-    | inr h => exact Or.inl h
-    | inl h =>
-      cases Classical.em q with
-      | inl hq => exact Or.inr (Or.inl (h ▸ hq))
-      | inr hnq => exact Or.inr (Or.inr hnq)
-  · -- cnfEquivNeg1
-    cases Classical.em p with
-    | inl hp => exact Or.inr (Or.inl hp)
-    | inr hnp =>
-      cases Classical.em q with
-      | inl hq => exact Or.inr (Or.inr hq)
-      | inr hnq => exact Or.inl (propext ⟨fun hp => (hnp hp).elim, fun hq => (hnq hq).elim⟩)
-  · -- cnfEquivNeg2
-    cases Classical.em p with
-    | inr hnp => exact Or.inr (Or.inl hnp)
-    | inl hp =>
-      cases Classical.em q with
-      | inr hnq => exact Or.inr (Or.inr hnq)
-      | inl hq => exact Or.inl (propext ⟨fun _ => hq, fun _ => hp⟩)
-  · -- cnfXorPos1
-    cases Classical.em (Core.smtXor p q) with
-    | inr h => exact Or.inl h
-    | inl h =>
-      rcases h with ⟨hp, _⟩ | ⟨_, hq⟩
-      · exact Or.inr (Or.inl hp)
-      · exact Or.inr (Or.inr hq)
-  · -- cnfXorPos2
-    cases Classical.em (Core.smtXor p q) with
-    | inr h => exact Or.inl h
-    | inl h =>
-      rcases h with ⟨_, hnq⟩ | ⟨hnp, _⟩
-      · exact Or.inr (Or.inr hnq)
-      · exact Or.inr (Or.inl hnp)
-  · -- cnfXorNeg1
-    cases Classical.em p with
-    | inr hnp => exact Or.inr (Or.inl hnp)
-    | inl hp =>
-      cases Classical.em q with
-      | inl hq => exact Or.inr (Or.inr hq)
-      | inr hnq => exact Or.inl (Or.inl ⟨hp, hnq⟩)
-  · -- cnfXorNeg2
-    cases Classical.em p with
-    | inl hp => exact Or.inr (Or.inl hp)
-    | inr hnp =>
-      cases Classical.em q with
-      | inr hnq => exact Or.inr (Or.inr hnq)
-      | inl hq => exact Or.inl (Or.inr ⟨hnp, hq⟩)
-  · -- cnfItePos1
-    cases Classical.em p with
-    | inr hnp => exact Or.inr (Or.inl hnp)
-    | inl hp =>
-      cases Classical.em q with
-      | inl hq => exact Or.inr (Or.inr hq)
-      | inr hnq => exact Or.inl fun h => hnq (by rwa [Core.ite_of_pos hp] at h)
-  · -- cnfItePos2
-    cases Classical.em p with
-    | inl hp => exact Or.inr (Or.inl hp)
-    | inr hnp =>
-      cases Classical.em r with
-      | inl hr => exact Or.inr (Or.inr hr)
-      | inr hnr => exact Or.inl fun h => hnr (by rwa [Core.ite_of_neg hnp] at h)
-  · -- cnfItePos3
-    cases Classical.em p with
-    | inl hp =>
-      cases Classical.em q with
-      | inl hq => exact Or.inr (Or.inl hq)
-      | inr hnq => exact Or.inl fun h => hnq (by rwa [Core.ite_of_pos hp] at h)
-    | inr hnp =>
-      cases Classical.em r with
-      | inl hr => exact Or.inr (Or.inr hr)
-      | inr hnr => exact Or.inl fun h => hnr (by rwa [Core.ite_of_neg hnp] at h)
-  · -- cnfIteNeg1
-    cases Classical.em p with
-    | inr hnp => exact Or.inr (Or.inl hnp)
-    | inl hp =>
-      cases Classical.em q with
-      | inr hnq => exact Or.inr (Or.inr hnq)
-      | inl hq => exact Or.inl (by rw [Core.ite_of_pos hp]; exact hq)
-  · -- cnfIteNeg2
-    cases Classical.em p with
-    | inl hp => exact Or.inr (Or.inl hp)
-    | inr hnp =>
-      cases Classical.em r with
-      | inr hnr => exact Or.inr (Or.inr hnr)
-      | inl hr => exact Or.inl (by rw [Core.ite_of_neg hnp]; exact hr)
-  · -- cnfIteNeg3
-    cases Classical.em p with
-    | inl hp =>
-      cases Classical.em q with
-      | inr hnq => exact Or.inr (Or.inl hnq)
-      | inl hq => exact Or.inl (by rw [Core.ite_of_pos hp]; exact hq)
-    | inr hnp =>
-      cases Classical.em r with
-      | inr hnr => exact Or.inr (Or.inr hnr)
-      | inl hr => exact Or.inl (by rw [Core.ite_of_neg hnp]; exact hr)
+    TseitinRuleProp opc ps p q r :=
+  Cpc.Rules.tseitin_rule_prop_valid opc hopc ps p q r
 
 /-- Unified DAG-level Tseitin soundness theorem (`0x0040..0x0054`, `<= std3`). -/
 public theorem tseitin_22_sound {dag : DagTable} {opc : StepOp} {concl : TermId}
@@ -500,34 +292,26 @@ public theorem subLrat_premises_sound (dag : DagTable) (litMap : Array LitMapEnt
 
 /-! ### 8.3 `StepOp.subCc` (`0x0082`) -> `GrindCheckers.CC.Wire` + $k$-ary Currying -/
 
-/-- Left-associated currying computes `FunVal.apply` identically for all arities `k ≥ 0`. -/
 public theorem curryApply_eq_funVal_apply {R : Type} {U D : Nat → Type} :
     {dom : List SmtSort} → {cod : SmtSort} →
     (f : FunVal R U D dom cod) → (args : ArgsVal R U D dom) →
-    curryApply f args = FunVal.apply f args
-  | [],     _, _, .nil       => rfl
-  | _ :: _, _, f, .cons x xs => curryApply_eq_funVal_apply (f x) xs
+    curryApply f args = FunVal.apply f args :=
+  Cpc.Rules.curryApply_eq_funVal_apply
 
-/-- Congruence of left-associated curried application. -/
 public theorem curryApply_congr {R : Type} {U D : Nat → Type}
     {dom : List SmtSort} {cod : SmtSort}
     {f g : FunVal R U D dom cod} {a b : ArgsVal R U D dom}
-    (hf : f = g) (ha : a = b) : curryApply f a = curryApply g b := by
-  subst hf; subst ha; rfl
+    (hf : f = g) (ha : a = b) : curryApply f a = curryApply g b :=
+  Cpc.Rules.curryApply_congr hf ha
 
-/-- **Soundness of `StepOp.subCc` (`0x0082`, equality goal mode `nDiseqs = 0`) (`<= std3`):**
-Directly invokes `GrindCheckers.CC.CcCheckValid.sound_eq`! -/
 public theorem subCc_eq_sound {Sorts : Nat → Type} (ctx : CC.Context Sorts)
     {ps : List (BitVec 32)}
     (hvalid : CC.CcCheckValid ps)
     (hnd : (ps.getD 3 0#32).toNat = 0)
     (hhyps : CC.hypsHoldK ctx (CC.stream32 ps)) :
-    CC.denoteGoalLhsK ctx (CC.stream32 ps) = CC.denoteGoalRhsK ctx (CC.stream32 ps) := by
-  have h := CC.CcCheckValid.sound_eq ctx 0 hvalid hnd (by simpa using hhyps)
-  simpa using h
+    CC.denoteGoalLhsK ctx (CC.stream32 ps) = CC.denoteGoalRhsK ctx (CC.stream32 ps) :=
+  Cpc.Rules.subCc_eq_sound ctx hvalid hnd hhyps
 
-/-- **Soundness of `StepOp.subCc` (`0x0082`, refutation mode `nDiseqs > 0`) (`<= std3`):**
-Directly invokes `GrindCheckers.CC.CcCheckValid.sound_diseq`! -/
 public theorem subCc_diseq_sound {Sorts : Nat → Type} (ctx : CC.Context Sorts)
     {ps : List (BitVec 32)}
     (hvalid : CC.CcCheckValid ps)
@@ -535,10 +319,8 @@ public theorem subCc_diseq_sound {Sorts : Nat → Type} (ctx : CC.Context Sorts)
     (hhyps : CC.hypsHoldK ctx (CC.stream32 ps))
     (hdiseqs : CC.diseqsHoldK ctx (CC.stream32 ps)) :
     False :=
-  CC.CcCheckValid.sound_diseq ctx 0 hvalid hnd (by simpa using hhyps) (by simpa using hdiseqs)
+  Cpc.Rules.subCc_diseq_sound ctx hvalid hnd hhyps hdiseqs
 
-/-- Clause-level UF bridge theorem for `StepOp.subCc`: `CC.CcCheckValid ps` + `CcClauseBridge`
-directly establishes `evalBoolNode dag M ρ concl`! -/
 public theorem subCc_clause_sound {sig : Sig} {Sorts : Nat → Type}
     (dag : DagTable) (M : Model sig) (ρ : VarEnv M)
     (ps : List (BitVec 32)) (ctx : CC.Context Sorts) (concl : TermId)
@@ -555,96 +337,63 @@ public theorem subCc_clause_sound {sig : Sig} {Sorts : Nat → Type}
 
 /-! ### 8.4 `StepOp.subLfk` (`0x0084`, `LFK1` & `ORD1`) -> `GrindCheckers.Linarith.Wire` -/
 
-/-- **Soundness of `StepOp.subLfk` (`flags = 0`, `LFK1`) over `Int` (`<= std3`):**
-Directly invokes `GrindCheckers.Linarith.farkas_unsat_sound`! -/
 public theorem subLfk_int_sound (pws : List (BitVec 64)) (ctx : Lean.Grind.Linarith.Context Int)
     (hs : List Linarith.LinHyp) (endOff : Nat)
     (hwit : LfkUnsatWitness pws)
     (hdec : Linarith.decodeHyps pws ((pws.getD 1 0#64).toNat % 2 ^ 32) 2 = some (hs, endOff))
     (hhyps : Linarith.hypsHold ctx hs) :
-    False := by
-  rcases hwit with ⟨nVars, hs', ws, endOff', _, hdec', hlen, hvars, hnn, hstrict, hzero⟩
-  rw [hdec] at hdec'
-  cases hdec'
-  exact Linarith.farkas_unsat_sound ctx nVars hs ws hlen hvars hnn hstrict hzero hhyps
+    False :=
+  Cpc.Rules.subLfk_int_sound pws ctx hs endOff hwit hdec hhyps
 
-/-- **Soundness of `StepOp.subLfk` (`flags = 0`, `LFK1`) over any `RealField R` (`<= std3`):**
-Directly invokes `GrindCheckers.Linarith.farkas_unsat_sound` polymorphic over `[RealField R]`! -/
 public theorem subLfk_real_sound {R : Type} [RealField R]
     (pws : List (BitVec 64)) (ctx : Lean.Grind.Linarith.Context R)
     (hs : List Linarith.LinHyp) (endOff : Nat)
     (hwit : LfkUnsatWitness pws)
     (hdec : Linarith.decodeHyps pws ((pws.getD 1 0#64).toNat % 2 ^ 32) 2 = some (hs, endOff))
     (hhyps : Linarith.hypsHold ctx hs) :
-    False := by
-  rcases hwit with ⟨nVars, hs', ws, endOff', _, hdec', hlen, hvars, hnn, hstrict, hzero⟩
-  rw [hdec] at hdec'
-  cases hdec'
-  exact Linarith.farkas_unsat_sound ctx nVars hs ws hlen hvars hnn hstrict hzero hhyps
+    False :=
+  Cpc.Rules.subLfk_real_sound pws ctx hs endOff hwit hdec hhyps
 
-/-- **Soundness of `StepOp.subLfk` (`flags = 1`, `ORD1`) over `Int` (`<= std3`):**
-Directly invokes `GrindCheckers.Linarith.bellman_ford_unsat_sound`! -/
 public theorem subOrd_int_sound (ws : List (BitVec 64)) (ctx : Lean.Grind.Linarith.Context Int)
     (nEdges : Nat)
     (hwit : OrderUnsatWitness ws)
     (hne : (ws.getD 1 0#64).toNat = nEdges)
     (hhyps : Linarith.orderHypsHold ctx (Linarith.decodeEdges ws 2 nEdges)) :
-    False := by
-  rcases hwit with ⟨nVars, nEdges', dist, _, hne', hvalid, hbound, hneg⟩
-  have heq : nEdges' = nEdges := hne'.symm.trans hne
-  subst heq
-  exact Linarith.bellman_ford_unsat_sound ctx nVars
-    (Linarith.decodeEdges ws 2 nEdges') dist hvalid hbound hneg hhyps
+    False :=
+  Cpc.Rules.subOrd_int_sound ws ctx nEdges hwit hne hhyps
 
-/-- **Soundness of `StepOp.subLfk` (`flags = 1`, `ORD1`) over any `RealField R` (`<= std3`):**
-Directly invokes `GrindCheckers.Linarith.bellman_ford_unsat_sound`! -/
 public theorem subOrd_real_sound {R : Type} [RealField R]
     (ws : List (BitVec 64)) (ctx : Lean.Grind.Linarith.Context R)
     (nEdges : Nat)
     (hwit : OrderUnsatWitness ws)
     (hne : (ws.getD 1 0#64).toNat = nEdges)
     (hhyps : Linarith.orderHypsHold ctx (Linarith.decodeEdges ws 2 nEdges)) :
-    False := by
-  rcases hwit with ⟨nVars, nEdges', dist, _, hne', hvalid, hbound, hneg⟩
-  have heq : nEdges' = nEdges := hne'.symm.trans hne
-  subst heq
-  exact Linarith.bellman_ford_unsat_sound ctx nVars
-    (Linarith.decodeEdges ws 2 nEdges') dist hvalid hbound hneg hhyps
+    False :=
+  Cpc.Rules.subOrd_real_sound ws ctx nEdges hwit hne hhyps
 
 /-! ### 8.5 Integer Tightening (`0x0093..0x0095`) & B&B Split Tree (`StepOp.subLia`, `0x0087`) -/
 
-/-- `StepOp.intTightUb` (`0x0093`): `a < b ↔ a + 1 ≤ b` on `Int`. -/
 public theorem intTightUb_sound (a b : Int) : Ints.intLt a b ↔ Ints.intLe (a + 1) b :=
-  Ints.intLe_tight_of_lt a b
+  Cpc.Rules.intTightUb_sound a b
 
-/-- `StepOp.intTightLb` (`0x0094`): `¬ (x ≤ k) ↔ k + 1 ≤ x` on `Int`. -/
-public theorem intTightLb_sound (x k : Int) : ¬ Ints.intLe x k ↔ Ints.intLe (k + 1) x := by
-  unfold Ints.intLe
-  omega
+public theorem intTightLb_sound (x k : Int) : ¬ Ints.intLe x k ↔ Ints.intLe (k + 1) x :=
+  Cpc.Rules.intTightLb_sound x k
 
-/-- `StepOp.arithTrichotomy` (`0x0095`) on `Int`. -/
 public theorem arithTrichotomy_int_sound (a b : Int) :
-    Ints.intLt a b ∨ a = b ∨ Ints.intLt b a := by
-  unfold Ints.intLt
-  omega
+    Ints.intLt a b ∨ a = b ∨ Ints.intLt b a :=
+  Cpc.Rules.arithTrichotomy_int_sound a b
 
-/-- `StepOp.arithTrichotomy` (`0x0095`) on any `RealField R`. -/
 public theorem arithTrichotomy_real_sound {R : Type} [RealField R] (x y : R) :
     Reals.realLt x y ∨ x = y ∨ Reals.realLt y x :=
-  Reals.realTrichotomy x y
+  Cpc.Rules.arithTrichotomy_real_sound x y
 
-/-- Integer Branch-and-Bound split completeness on `Int`: `x ≤ k ∨ k + 1 ≤ x`. -/
-public theorem int_split_complete (x k : Int) : x ≤ k ∨ k + 1 ≤ x := by
-  omega
+public theorem int_split_complete (x k : Int) : x ≤ k ∨ k + 1 ≤ x :=
+  Cpc.Rules.int_split_complete x k
 
-/-- Mixed LIRA Branch-and-Bound split completeness on `RealField R` when `RealField.isInt x`. -/
 public theorem real_isInt_split_complete {R : Type} [RealField R] {x : R}
     (hint : RealField.isInt x) (k : Int) :
-    x ≤ RealField.ofInt k ∨ RealField.ofInt (k + 1) ≤ x := by
-  rcases (RealField.isInt_iff_exists x).mp hint with ⟨n, rfl⟩
-  rcases int_split_complete n k with hle | hge
-  · exact Or.inl (RealField.ofInt_le_iff.mpr hle)
-  · exact Or.inr (RealField.ofInt_le_iff.mpr hge)
+    x ≤ RealField.ofInt k ∨ RealField.ofInt (k + 1) ≤ x :=
+  Cpc.Rules.real_isInt_split_complete hint k
 
 /-- **Soundness of Iterative LIA/LIRA Branch-and-Bound (`StepOp.subLia`, `flags = 0`) (`<= std3`):**
 Proved by strong induction on post-order topological node index `idx < nodes.size`, using
@@ -780,13 +529,11 @@ public theorem subArt_words_sound {sig : Sig} (dag : DagTable) (M : Model sig) (
 
 /-! ### 8.8 Algebraic Datatype Rules (`StepOp.dtSplit`..`dtConsEq`, `0x00D0..0x00D8`) -/
 
-/-- `StepOp.dtSplit` / `StepOp.dtTesterSplit` (`0x00D0`, `0x00D7`): exhaustiveness. -/
 public theorem dtSplit_sound {sig : Sig} {dts : List DtDecl} {M : Model sig}
     (hdt : DtModelAxioms sig dts M) {d : DtDecl} (hd : d ∈ dts) (x : M.D d.dtId) :
     ∃ c ∈ d.ctors, isCtorVal M d.dtId c.ctorSym x :=
-  hdt.exhaustive d hd x
+  Cpc.Rules.dtSplit_sound hdt hd x
 
-/-- `StepOp.dtInjective` (`0x00D1`): constructor injectivity. -/
 public theorem dtInjective_sound {sig : Sig} {dts : List DtDecl} {M : Model sig}
     (hdt : DtModelAxioms sig dts M) {d : DtDecl} (hd : d ∈ dts) {c : DtCtorDecl}
     (hcMem : c ∈ d.ctors)
@@ -796,9 +543,8 @@ public theorem dtInjective_sound {sig : Sig} {dts : List DtDecl} {M : Model sig}
     (heq : castSortVal hret (M.symApply ⟨c.ctorSym, hc⟩ a₁) =
            castSortVal hret (M.symApply ⟨c.ctorSym, hc⟩ a₂)) :
     a₁ = a₂ :=
-  hdt.injective d hd c hcMem hc hret a₁ a₂ heq
+  Cpc.Rules.dtInjective_sound hdt hd hcMem hc hret heq
 
-/-- `StepOp.dtClash` (`0x00D2`): distinct constructors produce distinct values. -/
 public theorem dtClash_sound {sig : Sig} {dts : List DtDecl} {M : Model sig}
     (hdt : DtModelAxioms sig dts M) {d : DtDecl} (hd : d ∈ dts)
     {c₁ c₂ : DtCtorDecl} (h1 : c₁ ∈ d.ctors) (h2 : c₂ ∈ d.ctors) (hne : c₁.ctorSym ≠ c₂.ctorSym)
@@ -810,9 +556,8 @@ public theorem dtClash_sound {sig : Sig} {dts : List DtDecl} {M : Model sig}
     (a₂ : M.Args (sig.funs.get ⟨c₂.ctorSym, hc₂⟩).args) :
     castSortVal hr₁ (M.symApply ⟨c₁.ctorSym, hc₁⟩ a₁) ≠
       castSortVal hr₂ (M.symApply ⟨c₂.ctorSym, hc₂⟩ a₂) :=
-  hdt.disjoint d hd c₁ h1 c₂ h2 hne hc₁ hr₁ a₁ hc₂ hr₂ a₂
+  Cpc.Rules.dtClash_sound hdt hd h1 h2 hne hc₁ hr₁ a₁ hc₂ hr₂ a₂
 
-/-- `StepOp.dtCollapseSelector` (`0x00D3`): `sel_j (ctor a_0 ... a_{k-1}) = a_j`. -/
 public theorem dtCollapseSelector_sound {sig : Sig} {dts : List DtDecl} {M : Model sig}
     (hdt : DtModelAxioms sig dts M) {d : DtDecl} (hd : d ∈ dts)
     {c : DtCtorDecl} (hcMem : c ∈ d.ctors)
@@ -827,59 +572,46 @@ public theorem dtCollapseSelector_sound {sig : Sig} {dts : List DtDecl} {M : Mod
     castSortVal hcod (M.symApply ⟨selSym, hsel⟩
       (hdom ▸ ArgsVal.cons (castSortVal hret (M.symApply ⟨c.ctorSym, hc⟩ args)) ArgsVal.nil)) =
       argsValGet args j :=
-  hdt.selector d hd c hcMem hc hret j selSym hselMem hsel hdom hcod args
+  Cpc.Rules.dtCollapseSelector_sound hdt hd hcMem hc hret j hselMem hsel hdom hcod args
 
-/-- `StepOp.dtCollapseTester` (`0x00D4`, positive case): `is_c (c args)` holds. -/
 public theorem dtCollapseTester_pos_sound {sig : Sig} (M : Model sig) {dtId ctorSym : Nat}
     (hc : ctorSym < sig.funs.length)
     (hret : (sig.funs.get ⟨ctorSym, hc⟩).ret = .dt dtId)
     (args : M.Args (sig.funs.get ⟨ctorSym, hc⟩).args) :
     isCtorVal M dtId ctorSym (castSortVal hret (M.symApply ⟨ctorSym, hc⟩ args)) :=
-  ⟨hc, hret, args, rfl⟩
+  Cpc.Rules.dtCollapseTester_pos_sound M hc hret args
 
-/-- `StepOp.dtCollapseTester` (`0x00D4`, negative case): `c₁ ≠ c₂ → ¬ is_{c₁} (c₂ args)`. -/
 public theorem dtCollapseTester_neg_sound {sig : Sig} {dts : List DtDecl} {M : Model sig}
     (hdt : DtModelAxioms sig dts M) {d : DtDecl} (hd : d ∈ dts)
     {c₁ c₂ : DtCtorDecl} (h1 : c₁ ∈ d.ctors) (h2 : c₂ ∈ d.ctors) (hne : c₁.ctorSym ≠ c₂.ctorSym)
     (hc₂ : c₂.ctorSym < sig.funs.length)
     (hr₂ : (sig.funs.get ⟨c₂.ctorSym, hc₂⟩).ret = .dt d.dtId)
     (a₂ : M.Args (sig.funs.get ⟨c₂.ctorSym, hc₂⟩).args) :
-    ¬ isCtorVal M d.dtId c₁.ctorSym (castSortVal hr₂ (M.symApply ⟨c₂.ctorSym, hc₂⟩ a₂)) := by
-  rintro ⟨hc₁, hr₁, a₁, heq⟩
-  exact hdt.disjoint d hd c₁ h1 c₂ h2 hne hc₁ hr₁ a₁ hc₂ hr₂ a₂ heq
+    ¬ isCtorVal M d.dtId c₁.ctorSym (castSortVal hr₂ (M.symApply ⟨c₂.ctorSym, hc₂⟩ a₂)) :=
+  Cpc.Rules.dtCollapseTester_neg_sound hdt hd h1 h2 hne hc₂ hr₂ a₂
 
-/-- `StepOp.dtCycle` (`0x00D6`): occurs-check refutes any nonempty proper subterm cycle. -/
 public theorem dtCycle_sound {sig : Sig} {dts : List DtDecl} {M : Model sig}
     (hdt : DtModelAxioms sig dts M) {dtId : Nat} {x y : M.D dtId}
     (hcyc : DtSubtermChain M dts ⟨dtId, x⟩ ⟨dtId, y⟩) :
-    x ≠ y := by
-  intro heq
-  subst heq
-  exact dtSubtermChain_irrefl hdt ⟨dtId, x⟩ hcyc
+    x ≠ y :=
+  Cpc.Rules.dtCycle_sound hdt hcyc
 
-/-- `StepOp.dtTesterSplit` (`0x00D7`): disjunction of constructor testers covers `M.D d.dtId`. -/
 public theorem dtTesterSplit_sound {sig : Sig} {dts : List DtDecl} {M : Model sig}
     (hdt : DtModelAxioms sig dts M) {d : DtDecl} (hd : d ∈ dts) (x : M.D d.dtId) :
-    Core.smtOrN (d.ctors.map fun c => isCtorVal M d.dtId c.ctorSym x) := by
-  rcases hdt.exhaustive d hd x with ⟨c, hc, his⟩
-  exact (Core.orN_iff _).mpr ⟨isCtorVal M d.dtId c.ctorSym x, List.mem_map.mpr ⟨c, hc, rfl⟩, his⟩
+    Core.smtOrN (d.ctors.map fun c => isCtorVal M d.dtId c.ctorSym x) :=
+  Cpc.Rules.dtTesterSplit_sound hdt hd x
 
-/-- `StepOp.dtConsEq` (`0x00D8`): when `isCtorVal M d.dtId c.ctorSym x` holds, `x` is
-reconstructed identically from its constructor applied to its underlying arguments. -/
 public theorem dtConsEq_sound {sig : Sig} {dts : List DtDecl} {M : Model sig}
-    (_hdt : DtModelAxioms sig dts M) {d : DtDecl} {c : DtCtorDecl} {x : M.D d.dtId}
+    (hdt : DtModelAxioms sig dts M) {d : DtDecl} {c : DtCtorDecl} {x : M.D d.dtId}
     (his : isCtorVal M d.dtId c.ctorSym x) :
     ∃ (hc : c.ctorSym < sig.funs.length)
       (hret : (sig.funs.get ⟨c.ctorSym, hc⟩).ret = .dt d.dtId)
       (args : M.Args (sig.funs.get ⟨c.ctorSym, hc⟩).args),
-      x = castSortVal hret (M.symApply ⟨c.ctorSym, hc⟩ args) := by
-  rcases his with ⟨hc, hret, args, heq⟩
-  exact ⟨hc, hret, args, heq.symm⟩
+      x = castSortVal hret (M.symApply ⟨c.ctorSym, hc⟩ args) :=
+  Cpc.Rules.dtConsEq_sound hdt his
 
 /-! ### 8.9 Quantifier Instantiation (`0x00C0`) & Skolemization (`0x00C1`, `0x00C2`) -/
 
-/-- `StepOp.instantiate` (`0x00C0`):
-`(or (not (forall vs body)) body[args])` is valid (`<= std3`). -/
 public theorem qi_inst_sound {sig : Sig} (M : Model sig) (vs : List (Nat × SmtSort))
     (body : VarEnv M → Prop) (ρ : VarEnv M) (args : M.Args (vs.map Prod.snd)) :
     ¬ evalForall M vs body ρ ∨ body (ρ.updateList vs args) := by
@@ -887,20 +619,13 @@ public theorem qi_inst_sound {sig : Sig} (M : Model sig) (vs : List (Nat × SmtS
   | inl hall => exact Or.inr (hall args)
   | inr hnot => exact Or.inl hnot
 
-/-- `StepOp.skolemize` / `StepOp.skolemIntro` (`0x00C1`, `0x00C2`):
-For any existential formula `∃ (x : σ), P x`, a fresh Skolem constant in `extendSig sig [const σ]`
-preserves satisfiability (`<= std3`). -/
 public theorem skolem_conservativity {sig : Sig} {P : Model sig → Prop} {σ : SmtSort}
     (body : (M : Model sig) → M.Val σ → Prop)
     (hex : ∀ M : Model sig, P M → ∃ v : M.Val σ, body M v)
     (hunsat : ∀ (M : Model sig) (v : M.Val σ), P M → body M v → False) :
-    Cpc.SmtLib2.Unsat sig P := by
-  intro M hPM
-  rcases hex M hPM with ⟨v, hv⟩
-  exact hunsat M v hPM hv
+    Cpc.SmtLib2.Unsat sig P :=
+  Cpc.Rules.skolem_conservativity body hex hunsat
 
-/-- Model-extension Skolem conservativity theorem: extending `sig` with a fresh Skolem constant
-`sk : σ` realizing `∃ v : M.Val σ, body M v` is equisatisfiable with `P` (`<= std3`). -/
 public theorem skolem_ext_conservativity {sig : Sig} {P : Model sig → Prop} {σ : SmtSort}
     (body : (M : Model sig) → M.Val σ → Prop)
     (Q : Model (extendSig sig [FunSig.const σ]) → Prop)
@@ -914,10 +639,8 @@ public theorem skolem_ext_conservativity {sig : Sig} {P : Model sig → Prop} {�
         castFunVal hget.symm v)))
     (hex : ∀ M : Model sig, P M → ∃ v : M.Val σ, body M v)
     (hunsatExt : Cpc.SmtLib2.Unsat (extendSig sig [FunSig.const σ]) Q) :
-    Cpc.SmtLib2.Unsat sig P := by
-  intro M hPM
-  rcases hex M hPM with ⟨v, hv⟩
-  exact hunsatExt _ (hlink M v hPM hv)
+    Cpc.SmtLib2.Unsat sig P :=
+  Cpc.Rules.skolem_ext_conservativity body Q hlink hex hunsatExt
 
 /-! ### 8.10 Top-Level Certificate Replay Soundness (`SundanceUnsat`) -/
 

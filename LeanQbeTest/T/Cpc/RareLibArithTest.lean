@@ -897,6 +897,7 @@ private theorem toRareDagView_libCTestDag :
           else if n == 0 || n == 1 || n == 5 || n == 13 then .int
           else if n == 7 || n == 8 || n == 9 || n == 10 || n == 14 then .real
           else .bool
+        nodeSortId := libCTestDag.nodeSortId
         nodeIsNil := rareNodeIsNil libCTestDag } := by
   simp only [toRareDagView]
   congr 1

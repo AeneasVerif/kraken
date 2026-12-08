@@ -526,6 +526,7 @@ private theorem toRareDagView_rareTestDag :
           if n == 4 || n == 5 || n == 6 then .bv
           else if n == 8 || n == 9 || n == 10 then .int
           else .bool
+        nodeSortId := rareTestDag.nodeSortId
         nodeIsNil := rareNodeIsNil rareTestDag } := by
   simp only [toRareDagView]
   congr 1

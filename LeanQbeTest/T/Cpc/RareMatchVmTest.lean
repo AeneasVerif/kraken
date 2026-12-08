@@ -656,6 +656,7 @@ private abbrev bvKernelRareView : Rare.DagView :=
     nodeBitWidth := fun n => if n == 0 || n == 1 || n == 2 then 8 else 0
     nodeConst := fun n => if n == 1 then some 0 else none
     nodeSort := fun n => if n == 0 || n == 1 || n == 2 then .bv else .bool
+    nodeSortId := (Dag.DagView.mk bvKernelProb bvKernelCert).nodeSortId
     nodeIsNil := rareNodeIsNil ⟨bvKernelProb, bvKernelCert⟩ }
 
 private theorem toRareDagView_bvKernel :
@@ -817,9 +818,9 @@ private theorem bvKernel_execRewrite_eq (M : Model (Rules.dagSig bvKernelProb bv
     decide
   have hsortEq : Rules.dagNodeSort bvKernelProb bvKernelCert (2 : UInt32).toNat =
       Rules.dagNodeSort bvKernelProb bvKernelCert (0 : UInt32).toNat := by
-    have hRs : Rules.dagResolvedSorts bvKernelProb bvKernelCert = bvKernelSorts := rfl
-    unfold Rules.dagNodeSort Rules.dagSortOf
-    rw [hRs]
+    change (Dag.DagView.mk bvKernelProb bvKernelCert).nodeSort 2 =
+      (Dag.DagView.mk bvKernelProb bvKernelCert).nodeSort 0
+    rw [bvKernelDag_nodeSort 2, bvKernelDag_nodeSort 0]
     rfl
   exact execRareRewrite_sound (vd := bvKernelVd) (rr := vmRuleBvAddZero.rw)
     hdag hdec vmRuleBvAddZero.theoryWf vmRuleBvAddZero.sound
@@ -827,21 +828,21 @@ private theorem bvKernel_execRewrite_eq (M : Model (Rules.dagSig bvKernelProb bv
 
 /-- Direct kernel instantiation of `Ref.rareMatchesWords_holds` on `bvKernelProb`. -/
 private theorem bvKernel_words_holds
-    (M : Model (Dag.DagView.mk bvKernelProb (stripCertSteps bvKernelCert)).sig)
+    (M : Model (Dag.DagView.mk bvKernelProb (Rules.stripCertSteps bvKernelCert)).sig)
     (env : VarEnv M.R M.U M.D) :
-    (Dag.DagView.mk bvKernelProb (stripCertSteps bvKernelCert)).holdsNode M 3 env := by
-  have hwf : (Dag.DagView.mk bvKernelProb (stripCertSteps bvKernelCert)).Wf := by
+    (Dag.DagView.mk bvKernelProb (Rules.stripCertSteps bvKernelCert)).holdsNode M 3 env := by
+  have hwf : (Dag.DagView.mk bvKernelProb (Rules.stripCertSteps bvKernelCert)).Wf := by
     rw [Dag.DagView.wf_iff_validateTables]
-    have hcw' : (stripCertSteps bvKernelCert).wellFramedB = true := by decide
+    have hcw' : (Rules.stripCertSteps bvKernelCert).wellFramedB = true := by decide
     refine ⟨bvKernelSorts, bvKernelSyms, bvKernelNodes, ?_, rfl⟩
     unfold Dag.DagView.validateTables?
     simp only [hcw', Bool.not_true, Bool.false_eq_true, ↓reduceIte, bind, Option.bind,
       bvKernel_validateProbTables]
     rfl
   have hmatch : RareMatchesWords ruleBvAddZeroWords
-      ⟨bvKernelProb, stripCertSteps bvKernelCert⟩ 3 #[] #[] := by
+      ⟨bvKernelProb, Rules.stripCertSteps bvKernelCert⟩ 3 #[] #[] := by
     unfold RareMatchesWords rareMatchesWordsB
-    have hrv : toRareDagView ⟨bvKernelProb, stripCertSteps bvKernelCert⟩ = bvKernelRareView :=
+    have hrv : toRareDagView ⟨bvKernelProb, Rules.stripCertSteps bvKernelCert⟩ = bvKernelRareView :=
       toRareDagView_bvKernel
     rw [hrv]
     decide

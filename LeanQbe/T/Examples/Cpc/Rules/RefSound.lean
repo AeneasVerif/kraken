@@ -152,17 +152,12 @@ theorem validateBytes_sound {in0 cert : List UInt8} {vd : ValidatedDag} {rom : L
 
 private theorem vd_nodeRec?_eq (vd : ValidatedDag) (tid : Nat) :
     vd.nodeRec? tid = dagNodeRec? vd.prob vd.cert tid := by
-  unfold ValidatedDag.nodeRec? dagNodeRec? dagNodeAt?
-  by_cases h1 : tid < vd.prob.nodes.size
-  · simp [h1]
-  · simp only [h1, ↓reduceDIte]
-    by_cases h2 : tid - vd.prob.nodes.size < vd.cert.nodesX.size
-    · simp [h2]
-    · simp [h2]
+  unfold ValidatedDag.nodeRec? dagNodeRec? Dag.DagView.nodeRec?
+  rfl
 
 private theorem vd_isFalseNode_eq (vd : ValidatedDag) (tid : TermId) :
     vd.isFalseNode tid = isFalseNodeB vd.prob vd.cert tid := by
-  unfold ValidatedDag.isFalseNode isFalseNodeB
+  unfold ValidatedDag.isFalseNode isFalseNodeB Dag.DagView.isFalseNodeB
   rw [vd_nodeRec?_eq]
   rfl
 

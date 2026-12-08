@@ -517,16 +517,6 @@ def NodeOp.all : List NodeOp :=
    .reNone, .reAll, .reAllChar, .reConcat, .reUnion, .reInter,
    .reStar, .rePlus, .reOpt, .reComp, .reRange, .reDiff]
 
-theorem NodeOp.ofUInt16?_toUInt16 (op : NodeOp) :
-    NodeOp.ofUInt16? op.toUInt16 = some op := by
-  cases op <;> rfl
-
-theorem NodeOp.toUInt16_injective {a b : NodeOp}
-    (h : a.toUInt16 = b.toUInt16) : a = b := by
-  have h' := congrArg NodeOp.ofUInt16? h
-  rw [NodeOp.ofUInt16?_toUInt16, NodeOp.ofUInt16?_toUInt16] at h'
-  exact Option.some.inj h'
-
 /-! ## 2. Proof Step Opcodes (`StepOp`, `u16`) -/
 
 /-- Proof step opcode (`StepHeader.opc`, `u16`). Append-only; `0x0000` is invalid and there is
@@ -1035,18 +1025,6 @@ def StepOp.all : List StepOp :=
    .stringDecompose, .stringExt, .stringConcatEq, .stringReduction,
    .reUnfoldPos, .reUnfoldNeg]
 
-theorem StepOp.ofUInt16?_toUInt16 (op : StepOp) :
-    StepOp.ofUInt16? op.toUInt16 = some op := by
-  cases op <;> rfl
-
-theorem StepOp.toUInt16_injective {a b : StepOp}
-    (h : a.toUInt16 = b.toUInt16) : a = b := by
-  have h' := congrArg StepOp.ofUInt16? h
-  rw [StepOp.ofUInt16?_toUInt16, StepOp.ofUInt16?_toUInt16] at h'
-  exact Option.some.inj h'
-
-theorem StepOp.ofUInt16?_zero : StepOp.ofUInt16? 0 = none := rfl
-
 /-! ## 3. RARE Pattern-Checker VM ISA (`RareOp`, Ruling 4) -/
 
 /-- The 17 `cpc_rare_vm` opcodes (`0x00..0x10`, Ruling 4). -/
@@ -1116,16 +1094,6 @@ def RareOp.all : List RareOp :=
   [.endOp, .concl, .prem, .var, .app, .appv, .list, .const, .num, .numx,
    .bvlit, .bvx, .sort, .numv, .width, .gnum, .glit]
 
-theorem RareOp.ofUInt8?_toUInt8 (op : RareOp) :
-    RareOp.ofUInt8? op.toUInt8 = some op := by
-  cases op <;> rfl
-
-theorem RareOp.toUInt8_injective {a b : RareOp}
-    (h : a.toUInt8 = b.toUInt8) : a = b := by
-  have h' := congrArg RareOp.ofUInt8? h
-  rw [RareOp.ofUInt8?_toUInt8, RareOp.ofUInt8?_toUInt8] at h'
-  exact Option.some.inj h'
-
 /-- RARE RPN numeric expression sub-opcodes (Ruling 4). -/
 inductive RareExprOp where
   | pushr | pushi | add | sub | mul | pow2 | div | mod
@@ -1152,10 +1120,6 @@ def RareExprOp.ofUInt8? : UInt8 → Option RareExprOp
   | 7 => some .mod
   | _ => none
 
-theorem RareExprOp.ofUInt8?_toUInt8 (op : RareExprOp) :
-    RareExprOp.ofUInt8? op.toUInt8 = some op := by
-  cases op <;> rfl
-
 /-- RARE numeric guard relation codes (`GNUM`, Ruling 4). -/
 inductive RareRel where
   | eq | ne | lt | le
@@ -1173,10 +1137,6 @@ def RareRel.ofUInt8? : UInt8 → Option RareRel
   | 2 => some .lt
   | 3 => some .le
   | _ => none
-
-theorem RareRel.ofUInt8?_toUInt8 (r : RareRel) :
-    RareRel.ofUInt8? r.toUInt8 = some r := by
-  cases r <;> rfl
 
 /-- RARE wide-literal predicate codes (`GLIT`, Ruling 4). -/
 inductive RareLitPred where
@@ -1204,10 +1164,6 @@ def RareLitPred.ofUInt8? : UInt8 → Option RareLitPred
   | 7 => some .eqNum
   | _ => none
 
-theorem RareLitPred.ofUInt8?_toUInt8 (p : RareLitPred) :
-    RareLitPred.ofUInt8? p.toUInt8 = some p := by
-  cases p <;> rfl
-
 /-- RARE computed bit-vector literal kinds (`BVX`, Ruling 4). -/
 inductive RareBvxKind where
   | val | zero | ones | pow2 | negPow2
@@ -1227,10 +1183,6 @@ def RareBvxKind.ofUInt8? : UInt8 → Option RareBvxKind
   | 3 => some .pow2
   | 4 => some .negPow2
   | _ => none
-
-theorem RareBvxKind.ofUInt8?_toUInt8 (k : RareBvxKind) :
-    RareBvxKind.ofUInt8? k.toUInt8 = some k := by
-  cases k <;> rfl
 
 /-- RARE sort guard kinds (`SORT`, Ruling 4). -/
 inductive RareSortGuard where
@@ -1253,9 +1205,5 @@ def RareSortGuard.ofUInt8? : UInt8 → Option RareSortGuard
   | 4 => some .same
   | 5 => some .seq
   | _ => none
-
-theorem RareSortGuard.ofUInt8?_toUInt8 (g : RareSortGuard) :
-    RareSortGuard.ofUInt8? g.toUInt8 = some g := by
-  cases g <;> rfl
 
 end LeanQbe.T.Examples.Cpc.Wire

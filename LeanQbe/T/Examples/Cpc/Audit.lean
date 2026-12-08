@@ -130,7 +130,8 @@ private def isCompilerAuxConst (c : Name) : Bool :=
     s == "casesOn" || s == "recOn" || s == "brecOn" || s == "below" ||
     s == "binductionOn" || s == "ctorIdx" || s == "toCtorIdx" || s == "elim" ||
     s == "sizeOf_spec" || s == "inj" || s == "injEq" ||
-    s.startsWith "match_" || s.startsWith "proof_" || s.startsWith "eq_"
+    s.startsWith "match_" || s.startsWith "proof_" || s.startsWith "eq_" ||
+    s.startsWith "congr_eq_"
   | _ => true
 
 private def shouldAuditConst (env : Environment) (c : Name) : Bool :=
