@@ -40,6 +40,8 @@ structure LayoutOps (D Cond : Type) where
   isColdCall : D → Bool
   hasMem : D → Bool
   isRelocatable : D → Bool
+  dirDecEq? : Option (DecidableEq D) := by
+    first | exact some inferInstance | exact none
 
 /-- Original terminator of a parsed basic block (preserving exact directive reconstruction). -/
 inductive OrigTerm (Cond : Type) where
@@ -887,11 +889,310 @@ def emitOneBlock {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C))
     b.lbls.map ops.mkLabel ++ synDirs ++ b.body ++ termDirs
   else []
 
-/-- Emit the complete laid-out directive list for a validated `order` and `flipMask`. -/
+/-- Structural `Decidable` equality on `List D` given `decEq : DecidableEq D`. -/
+def decEqList {D : Type} (decEq : DecidableEq D) : (xs ys : List D) → Decidable (xs = ys)
+  | [], [] => isTrue rfl
+  | [], _ :: _ => isFalse fun h => by cases h
+  | _ :: _, [] => isFalse fun h => by cases h
+  | x :: xs, y :: ys =>
+    match decEq x y, decEqList decEq xs ys with
+    | isTrue hxy, isTrue hxs => isTrue (by rw [hxy, hxs])
+    | isFalse hxy, _ => isFalse fun h => by injection h with h1 _; exact hxy h1
+    | _, isFalse hxs => isFalse fun h => by injection h with _ h2; exact hxs h2
+
+/-- Pure `Bool` equality on `List D` backed by `decEqList`. -/
+def dirListEq {D : Type} (decEq : DecidableEq D) (xs ys : List D) : Bool :=
+  match decEqList decEq xs ys with
+  | isTrue _ => true
+  | isFalse _ => false
+
+/-- Build `nextArr[u] = v` for adjacent `u :: v :: _` in `ord` (`n` if none). -/
+def buildNextInOrder (n : Nat) : List Nat → Array Nat → Array Nat
+  | u :: v :: rest, arr =>
+    let arr' := if h : u < arr.size then arr.set u v else arr
+    buildNextInOrder n (v :: rest) arr'
+  | _, arr => arr
+
+/-- Check whether two blocks in the same target bucket have identical straightline bodies
+(and identical literal `.jmp` target whenever the body ends in a call). -/
+def blocksCanShareRep {D C : Type} (ops : LayoutOps D C) (decEq : DecidableEq D)
+    (bs : Array (RawBlock D C)) (b1 b2 : Nat) : Bool :=
+  if h : b1 < bs.size ∧ b2 < bs.size then
+    let blk1 := bs[b1]
+    let blk2 := bs[b2]
+    blk1.body.length == blk2.body.length &&
+    dirListEq decEq blk1.body blk2.body &&
+    if blockEndsInCall ops blk1 then
+      match blk1.term, blk2.term with
+      | .jmp t1, .jmp t2 => t1 == t2
+      | .fallthrough true, .fallthrough true => true
+      | _, _ => false
+    else true
+  else false
+
+/-- Partition a single target bucket (ordered as in `curKept`) into equivalence classes of
+size `≥ 2`. -/
+def groupBucketClasses {D C : Type} (ops : LayoutOps D C) (decEq : DecidableEq D)
+    (bs : Array (RawBlock D C)) :
+    Nat → List Nat → List (List Nat) → List (List Nat)
+  | 0, _, classes => classes
+  | _, [], classes => classes
+  | fuel + 1, b :: rest, classes =>
+    let (same, diff) := rest.partition (blocksCanShareRep ops decEq bs b)
+    let classes' := if same.isEmpty then classes else (b :: same) :: classes
+    groupBucketClasses ops decEq bs fuel diff classes'
+
+/-- Select canonical kept representative for equivalence class `cls`:
+1. Any call-continuation block (`isCallContArr[b] = true`, which cannot be dropped);
+2. Any self-target block (`b == key`);
+3. Any block already placed immediately before `key` (`nextInKept[b] == key`, eliding `jmp`);
+4. Otherwise the first block in `cls`. -/
+def pickClassCanon (isCallContArr : Array Bool) (nextInKept : Array Nat)
+    (n key : Nat) (cls : List Nat) : Nat :=
+  match cls.find? (fun b => isCallContArr[b]?.getD false) with
+  | some c => c
+  | none =>
+    if key < n then
+      match cls.find? (fun b => b == key) with
+      | some c => c
+      | none =>
+        match cls.find? (fun b => nextInKept[b]?.getD n == key) with
+        | some c => c
+        | none => cls.headD 0
+    else cls.headD 0
+
+/-- Execute one target-bucketed tail-block deduplication round over `(curRep, curKept)`. -/
+def dedupRound {D C : Type} (ops : LayoutOps D C) (decEq : DecidableEq D)
+    (bs : Array (RawBlock D C)) (isCallContArr : Array Bool) (tgtHint : Array Nat)
+    (curRep : Array Nat) (curKept : List Nat) : Array Nat × List Nat × Bool :=
+  let n := bs.size
+  let nextInKept := buildNextInOrder n curKept (Array.replicate n n)
+  let bucketsRev : Array (List Nat) :=
+    curKept.foldl (fun acc bid =>
+      if bid == 0 then acc
+      else
+        let rt := tgtHint[bid]?.getD (n + 1)
+        if rt ≤ n then
+          let key := if rt < n then curRep[rt]?.getD rt else n
+          if hk : key < acc.size then acc.set key (bid :: acc[key]) else acc
+        else acc) (Array.replicate (n + 1) [])
+  let (stepRep, changed) :=
+    foldRange 0 (n + 1) ((List.range n).toArray, false) fun key (sr, ch) =>
+      let bktRev := bucketsRev[key]?.getD []
+      match bktRev with
+      | [] | [_] => (sr, ch)
+      | _ =>
+        let bkt := bktRev.reverse
+        let classes := groupBucketClasses ops decEq bs bkt.length bkt []
+        classes.foldl (fun (sr1, ch1) cls =>
+          let canon := pickClassCanon isCallContArr nextInKept n key cls
+          cls.foldl (fun (sr2, ch2) b =>
+            if b != canon && !(isCallContArr[b]?.getD false) && b < sr2.size then
+              (sr2.set! b canon, true)
+            else (sr2, ch2)) (sr1, ch1)) (sr, ch)
+  if !changed then (curRep, curKept, false)
+  else
+    let newRep : Array Nat := Array.ofFn fun (i : Fin n) =>
+      let r1 := curRep[i.1]?.getD i.1
+      stepRep[r1]?.getD r1
+    let newKept := curKept.filter fun b => newRep[b]?.getD b == b
+    (newRep, newKept, true)
+
+/-- List of canonical representatives (`rep[i] == i`) in `0..n-1`. -/
+def canonRepsList (n : Nat) (rep : Array Nat) : List Nat :=
+  (List.range n).filter fun i => if hr : i < rep.size then rep[i] == i else false
+
+/-- Check `keptOrder` has no duplicates and every element `< n` satisfies `rep[i] == i`. -/
+def isKeptPermAux (n : Nat) (rep : Array Nat) : List Nat → Array Bool → Bool
+  | [], _ => true
+  | i :: rest, seen =>
+    if h : i < seen.size then
+      if seen[i] || !(if hr : i < rep.size then rep[i] == i else false) then false
+      else isKeptPermAux n rep rest (seen.set i true)
+    else false
+
+/-- Verified `O(1)` unconditional target-block resolver using `tgtHint`. -/
+def verifiedUncondTarget? {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C))
+    (tgtHint : Array Nat) (bid : Nat) : Option Nat :=
+  if h : bid < bs.size then
+    let b := bs[bid]
+    if blockEndsInCall ops b then none
+    else
+      match b.term with
+      | .jmp tgt =>
+        if hh : bid < tgtHint.size then
+          let t := tgtHint[bid]
+          if ht : t < bs.size then
+            if bs[t].allLbls.contains tgt then some t else none
+          else none
+        else none
+      | .fallthrough false =>
+        if bid + 1 < bs.size then some (bid + 1) else none
+      | _ => none
+  else none
+
+/-- Check that `rep[bid]` is a valid canonical representative for `bid`. -/
+def checkOneRep {D C : Type} (ops : LayoutOps D C) (decEq : DecidableEq D)
+    (bs : Array (RawBlock D C)) (rep tgtHint : Array Nat) (bid : Nat) : Bool :=
+  if h : bid < bs.size ∧ bid < rep.size then
+    let c := rep[bid]
+    if hc : c < bs.size ∧ c < rep.size then
+      if rep[c] != c then false
+      else if bid == c then true
+      else
+        0 < bid &&
+        0 < c &&
+        !bs[bid].body.isEmpty &&
+        dirListEq decEq bs[bid].body bs[c].body &&
+        match bs[bid].term, bs[c].term with
+        | .fallthrough true, .fallthrough true => true
+        | .jmp t1, .jmp t2 =>
+          if t1 == t2 then true
+          else
+            match verifiedUncondTarget? ops bs tgtHint bid,
+                  verifiedUncondTarget? ops bs tgtHint c with
+            | some tb, some tc =>
+              if htb : tb < rep.size then
+                if htc : tc < rep.size then rep[tb] == rep[tc] else false
+              else false
+            | _, _ => false
+        | _, _ =>
+          match verifiedUncondTarget? ops bs tgtHint bid,
+                verifiedUncondTarget? ops bs tgtHint c with
+          | some tb, some tc =>
+            if htb : tb < rep.size then
+              if htc : tc < rep.size then rep[tb] == rep[tc] else false
+            else false
+          | _, _ => false
+    else false
+  else false
+
+/-- Validate deduplicated `(rep, keptOrder)` against `bs` and `tgtHint` in `O(n)`. -/
+def checkDedup {D C : Type} (ops : LayoutOps D C) (decEq : DecidableEq D)
+    (bs : Array (RawBlock D C)) (rep tgtHint : Array Nat) (keptOrder : List Nat) : Bool :=
+  let n := bs.size
+  rep.size == n &&
+  tgtHint.size == n &&
+  keptOrder.head? == some 0 &&
+  keptOrder.length == (canonRepsList n rep).length &&
+  isKeptPermAux n rep keptOrder (Array.replicate n false) &&
+  checkPermAux ops bs keptOrder &&
+  (List.range n).all (checkOneRep ops decEq bs rep tgtHint)
+
+/-- Run up to `3` rounds of tail-block & copy-trampoline deduplication and validate via
+`checkDedup`. Returns `none` when no duplicate blocks exist or `ops.dirDecEq? = none`. -/
+def tryPlanDedup {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C))
+    (order : List Nat) : Option (Array Nat × List Nat) :=
+  match ops.dirDecEq? with
+  | none => none
+  | some decEq =>
+    let n := bs.size
+    if n ≤ 2 then none
+    else
+      let lmap := buildLabelMap bs
+      let isCallContArr : Array Bool := Array.ofFn fun (i : Fin n) =>
+        let bid := i.1
+        if _ : 0 < bid then
+          let prev := bs[bid - 1]'(by omega)
+          match prev.term with
+          | .fallthrough false => blockEndsInCall ops prev
+          | _ => false
+        else false
+      let tgtHint : Array Nat := Array.ofFn fun (i : Fin n) =>
+        let bid := i.1
+        let b := bs[bid]
+        if bid == 0 || b.body.isEmpty then n + 1
+        else
+          match b.term with
+          | .fallthrough true => n
+          | .jmp tgt =>
+            match lookupBid lmap tgt with
+            | some v => if v < n then v else n + 1
+            | none => n + 1
+          | .fallthrough false =>
+            if bid + 1 < n && !blockEndsInCall ops b then bid + 1 else n + 1
+          | _ => n + 1
+      let initRep := (List.range n).toArray
+      let (finalRep, finalKept, anyMerged) :=
+        fixIter 3 (initRep, order, false) fun (r, k, anyM) =>
+          let (r', k', ch) := dedupRound ops decEq bs isCallContArr tgtHint r k
+          ((r', k', anyM || ch), ch)
+      if !anyMerged then none
+      else if checkDedup ops decEq bs finalRep tgtHint finalKept then
+        some (finalRep, finalKept)
+      else none
+
+/-- Accumulate merged non-self block IDs `i != rep[i]` into `acc[rep[i]]` in ascending order. -/
+def addExtraBids : Nat → Array Nat → Array (List Nat) → Array (List Nat)
+  | 0, _, acc => acc
+  | i + 1, rep, acc =>
+    let acc' :=
+      if hr : i < rep.size then
+        let c := rep[i]
+        if hc : i != c ∧ c < acc.size then acc.set c (i :: acc[c])
+        else acc
+      else acc
+    addExtraBids i rep acc'
+
+/-- Build per-canonical-block `(origLblsArr, synLblsArr, allLblsArr)` in `O(n)`. -/
+def buildMergedLabelArrays {D C : Type} (bs : Array (RawBlock D C)) (rep : Array Nat) :
+    Array (List Sym) × Array (List Sym) × Array (List Sym) :=
+  let n := bs.size
+  let extras := addExtraBids n rep (Array.replicate n [])
+  let origArr : Array (List Sym) := Array.ofFn fun (i : Fin n) =>
+    let c : Nat := i.1
+    let ex := if h : c < extras.size then extras[c] else []
+    (c :: ex).flatMap fun m => if hm : m < bs.size then bs[m].lbls else []
+  let synArr : Array (List Sym) := Array.ofFn fun (i : Fin n) =>
+    let c : Nat := i.1
+    let ex := if h : c < extras.size then extras[c] else []
+    (c :: ex).filterMap fun m => if hm : m < bs.size then bs[m].synLbl? else none
+  let allArr : Array (List Sym) := Array.ofFn fun (i : Fin n) =>
+    origArr[i.1]'(by simp [origArr]) ++ synArr[i.1]'(by simp [synArr])
+  (origArr, synArr, allArr)
+
+/-- Compute `(emittedTerm, referencedLabels)` along `keptOrder` using merged `allLblsArr`. -/
+def collectTermsDedup {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C))
+    (allLblsArr : Array (List Sym)) (flipMask : BlockMask := 0) :
+    List Nat → List (Nat × List D) × List Sym
+  | [] => ([], [])
+  | [bid] =>
+    let (td, refs) := emitTermWithRefs ops bs bid [] flipMask
+    ([(bid, td)], refs)
+  | bid :: nxt :: rest =>
+    let nextLbls := if h : nxt < allLblsArr.size then allLblsArr[nxt] else []
+    let (td, refs) := emitTermWithRefs ops bs bid nextLbls flipMask
+    let (tailTerms, tailRefs) := collectTermsDedup ops bs allLblsArr flipMask (nxt :: rest)
+    ((bid, td) :: tailTerms, refs ++ tailRefs)
+
+/-- Emit directives for one kept canonical block `(c, termDirs)` including labels of all blocks
+merged into `c`. -/
+def emitOneBlockDedup {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C))
+    (origLblsArr synLblsArr : Array (List Sym))
+    (usedRefs : List Sym) (c : Nat) (termDirs : List D) : List D :=
+  if h : c < bs.size then
+    let origLs := if ho : c < origLblsArr.size then origLblsArr[c] else bs[c].lbls
+    let synLs := if hs : c < synLblsArr.size then synLblsArr[c] else []
+    let usedSyns := synLs.filter fun s => usedRefs.contains s
+    (origLs ++ usedSyns).map ops.mkLabel ++ bs[c].body ++ termDirs
+  else []
+
+/-- Emit laid-out directives for a validated deduplicated `(rep, keptOrder)`. -/
+def emitPermDedup {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C))
+    (rep : Array Nat) (keptOrder : List Nat) (flipMask : BlockMask := 0) : List D :=
+  let (origArr, synArr, allArr) := buildMergedLabelArrays bs rep
+  let (terms, usedRefs) := collectTermsDedup ops bs allArr flipMask keptOrder
+  terms.flatMap fun (c, td) => emitOneBlockDedup ops bs origArr synArr usedRefs c td
+
+/-- Emit the complete laid-out directive list for a validated `order` and `flipMask`, applying
+verified identical tail-block and copy-trampoline deduplication when available. -/
 def emitPerm {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C))
     (order : List Nat) (flipMask : BlockMask := 0) : List D :=
-  let (terms, usedRefs) := collectTerms ops bs flipMask order
-  terms.flatMap fun (bid, td) => emitOneBlock ops bs usedRefs bid td
+  match tryPlanDedup ops bs order with
+  | some (rep, keptOrder) => emitPermDedup ops bs rep keptOrder flipMask
+  | none =>
+    let (terms, usedRefs) := collectTerms ops bs flipMask order
+    terms.flatMap fun (bid, td) => emitOneBlock ops bs usedRefs bid td
 
 /-- Top-level verified block-placement & branch-polarity layout pass.
 Falls back to `dirs` unchanged whenever `dirs` is trivial (`≤ 2` blocks), non-relocatable,

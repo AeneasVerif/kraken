@@ -629,6 +629,732 @@ theorem isPermAux_complete {order : List Nat} {n : Nat}
   have hlt : ∀ x ∈ order, x < n := fun x hx => (hb x hx).1
   exact ⟨hlt, hnd, mem_of_nodup_length_lt order n hlen hnd hlt⟩
 
+/-! ## 4b. Tail-Block Deduplication Checker & Merged-Label Soundness -/
+
+/-- Total canonical-representative lookup (`rep[i]` for `i < rep.size`, identity otherwise). -/
+@[expose] def repAt (rep : Array Nat) (i : Nat) : Nat :=
+  if hr : i < rep.size then rep[i] else i
+
+/-- Block `u` has unconditional non-call control flow to block `t`. -/
+@[expose] def UncondTargetSpec {D C : Type} (bs : Array (RawBlock D C))
+    (u : Nat) (_hu : u < bs.size) (t : Nat) : Prop :=
+  ∃ ht : t < bs.size,
+    (∃ lbl, bs[u].term = .jmp lbl ∧ lbl ∈ bs[t].allLbls) ∨
+    (bs[u].term = .fallthrough false ∧ t = u + 1)
+
+/-- Validated deduplication witness `(rep, keptOrder)` over `bs`. -/
+structure DedupValid {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C))
+    (rep : Array Nat) (keptOrder : List Nat) : Prop where
+  rep_size : rep.size = bs.size
+  kept_lt : ∀ c ∈ keptOrder, c < bs.size
+  kept_canon : ∀ c ∈ keptOrder, repAt rep c = c
+  kept_nodup : keptOrder.Nodup
+  canon_in_kept : ∀ c < bs.size, repAt rep c = c → c ∈ keptOrder
+  cpAux : checkPermAux ops bs keptOrder = true
+  rep_lt : ∀ b < bs.size, repAt rep b < bs.size
+  rep_idem : ∀ b < bs.size, repAt rep (repAt rep b) = repAt rep b
+  merged : ∀ b (hb : b < bs.size), repAt rep b ≠ b →
+    ∃ hc : repAt rep b < bs.size,
+      0 < b ∧ 0 < repAt rep b ∧
+      0 < bs[b].body.length ∧
+      bs[b].body = bs[repAt rep b].body ∧
+      ((bs[b].term = .fallthrough true ∧ bs[repAt rep b].term = .fallthrough true) ∨
+       (∃ t, bs[b].term = .jmp t ∧ bs[repAt rep b].term = .jmp t) ∨
+       (blockEndsInCall ops bs[b] = false ∧
+        blockEndsInCall ops bs[repAt rep b] = false ∧
+        ∃ tb tc,
+          UncondTargetSpec bs b hb tb ∧
+          UncondTargetSpec bs (repAt rep b) hc tc ∧
+          repAt rep tb = repAt rep tc))
+
+theorem dirListEq_eq_true {D : Type} {decEq : DecidableEq D} {xs ys : List D}
+    (h : dirListEq decEq xs ys = true) : xs = ys := by
+  unfold dirListEq at h
+  split at h
+  · assumption
+  · cases h
+
+private theorem isKeptPermAux_sound (rep : Array Nat) :
+    ∀ (ord : List Nat) (n : Nat) (seen : Array Bool),
+      seen.size = n →
+      isKeptPermAux n rep ord seen = true →
+      (∀ x ∈ ord, x < n ∧ repAt rep x = x ∧ seen[x]! = false) ∧ ord.Nodup := by
+  intro ord
+  induction ord with
+  | nil => intro n seen _ _; exact ⟨by simp, List.nodup_nil⟩
+  | cons i rest ih =>
+    intro n seen hsz hp
+    unfold isKeptPermAux at hp
+    by_cases hlt : i < seen.size
+    · simp only [hlt, ↓reduceDIte] at hp
+      by_cases hbad : (seen[i] || !(if hr : i < rep.size then rep[i] == i else false)) = true
+      · simp [hbad] at hp
+      · simp only [hbad, Bool.false_eq_true, ↓reduceIte] at hp
+        simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false] at hbad
+        rcases hbad with ⟨hns, hcanon_b⟩
+        have hfl : seen[i] = false := Bool.eq_false_iff.mpr hns
+        have hcanon : repAt rep i = i := by
+          unfold repAt
+          by_cases hr : i < rep.size
+          · simp only [hr, ↓reduceDIte] at hcanon_b ⊢; exact beq_iff_eq.mp hcanon_b
+          · simp [hr] at hcanon_b
+        have hlt_n : i < n := by omega
+        have ⟨hrest, hnd⟩ := ih n (seen.set i true) (by simp [hsz]) hp
+        refine ⟨fun x hx => ?_, List.nodup_cons.mpr ⟨fun hmem => ?_, hnd⟩⟩
+        · rcases List.mem_cons.mp hx with hxi | hx'
+          · subst hxi
+            exact ⟨hlt_n, hcanon, by rw [getElem!_pos seen x hlt]; exact hfl⟩
+          · have ⟨hxlt, hxc, hxseen⟩ := hrest x hx'
+            have hne : x ≠ i := by
+              intro heq; subst heq
+              have hget : (seen.set x true)[x]! = true := by
+                rw [getElem!_pos (seen.set x true) x (by simp [hlt]), Array.getElem_set_self]
+              rw [hget] at hxseen; cases hxseen
+            have hxlt' : x < seen.size := by omega
+            have hget : (seen.set i true)[x]! = seen[x]! := by
+              rw [getElem!_pos (seen.set i true) x (by simp [hxlt']),
+                  getElem!_pos seen x hxlt', Array.getElem_set_ne (h := Ne.symm hne)]
+            rw [hget] at hxseen
+            exact ⟨hxlt, hxc, hxseen⟩
+        · have ⟨_, _, hiseen⟩ := hrest i hmem
+          have hget : (seen.set i true)[i]! = true := by
+            rw [getElem!_pos (seen.set i true) i (by simp [hlt]), Array.getElem_set_self]
+          rw [hget] at hiseen; cases hiseen
+    · simp [hlt] at hp
+
+private theorem isKeptPermAux_complete {keptOrder : List Nat} {n : Nat} {rep : Array Nat}
+    (hrep_sz : rep.size = n)
+    (hlen : keptOrder.length = (canonRepsList n rep).length)
+    (hp : isKeptPermAux n rep keptOrder (Array.replicate n false) = true) :
+    (∀ c ∈ keptOrder, c < n) ∧
+    (∀ c ∈ keptOrder, repAt rep c = c) ∧
+    keptOrder.Nodup ∧
+    (∀ c < n, repAt rep c = c → c ∈ keptOrder) := by
+  have ⟨hb, hnd⟩ := isKeptPermAux_sound rep keptOrder n (Array.replicate n false) (by simp) hp
+  have hlt : ∀ c ∈ keptOrder, c < n := fun c hc => (hb c hc).1
+  have hcan : ∀ c ∈ keptOrder, repAt rep c = c := fun c hc => (hb c hc).2.1
+  refine ⟨hlt, hcan, hnd, fun c hc hrc => ?_⟩
+  by_cases hm : c ∈ keptOrder
+  · exact hm
+  · exfalso
+    have hmem_cr : ∀ x < n, repAt rep x = x → x ∈ canonRepsList n rep := fun x hx hrx => by
+      unfold canonRepsList
+      rw [List.mem_filter]
+      have hxr : x < rep.size := by omega
+      simp only [repAt, hxr, ↓reduceDIte] at hrx
+      exact ⟨List.mem_range.mpr hx, by simp [hxr, hrx]⟩
+    have hc_in : c ∈ canonRepsList n rep := hmem_cr c hc hrc
+    have hsub : ∀ x ∈ keptOrder, x ∈ (canonRepsList n rep).erase c := fun x hx =>
+      (List.mem_erase_of_ne (fun heq => by subst heq; exact hm hx)).mpr
+        (hmem_cr x (hlt x hx) (hcan x hx))
+    have hle := nodup_length_le_of_subset keptOrder ((canonRepsList n rep).erase c) hnd hsub
+    have hlen_er := List.length_erase_of_mem hc_in
+    have hpos : 0 < (canonRepsList n rep).length := List.length_pos_of_mem hc_in
+    omega
+
+private theorem verifiedUncondTarget?_sound {D C : Type} {ops : LayoutOps D C}
+    {bs : Array (RawBlock D C)} {tgtHint : Array Nat} {u t : Nat}
+    (h : verifiedUncondTarget? ops bs tgtHint u = some t) :
+    ∃ hu : u < bs.size, blockEndsInCall ops bs[u] = false ∧ UncondTargetSpec bs u hu t := by
+  unfold verifiedUncondTarget? at h
+  by_cases hu : u < bs.size
+  · simp only [hu, ↓reduceDIte] at h
+    by_cases hec : blockEndsInCall ops bs[u] = true
+    · simp [hec] at h
+    · have hecf : blockEndsInCall ops bs[u] = false := Bool.eq_false_iff.mpr hec
+      simp only [hecf, Bool.false_eq_true, ↓reduceIte] at h
+      refine ⟨hu, hecf, ?_⟩
+      cases htm : bs[u].term with
+      | jmp tgt =>
+        simp only [htm] at h
+        by_cases hh : u < tgtHint.size
+        · simp only [hh, ↓reduceDIte] at h
+          by_cases ht : tgtHint[u] < bs.size
+          · simp only [ht, ↓reduceDIte] at h
+            by_cases hl : bs[tgtHint[u]].allLbls.contains tgt = true
+            · simp only [hl, ↓reduceIte, Option.some.injEq] at h
+              subst h
+              exact ⟨ht, Or.inl ⟨tgt, htm, by simpa [List.contains_eq_mem] using hl⟩⟩
+            · simp only [hl] at h; cases h
+          · simp [ht] at h
+        · simp [hh] at h
+      | fallthrough nf =>
+        simp only [htm] at h
+        cases nf with
+        | true => cases h
+        | false =>
+          by_cases hu1 : u + 1 < bs.size
+          · simp only [hu1, ↓reduceIte, Option.some.injEq] at h
+            subst h
+            exact ⟨hu1, Or.inr ⟨htm, rfl⟩⟩
+          · simp [hu1] at h
+      | condFall _ _ => simp [htm] at h
+      | condJmp _ _ _ => simp [htm] at h
+  · simp [hu] at h
+
+private theorem checkOneRep_sound {D C : Type} {ops : LayoutOps D C} {decEq : DecidableEq D}
+    {bs : Array (RawBlock D C)} {rep tgtHint : Array Nat} (hrep_sz : rep.size = bs.size)
+    {b : Nat} (hb : b < bs.size)
+    (hok : checkOneRep ops decEq bs rep tgtHint b = true) :
+    repAt rep b < bs.size ∧
+    repAt rep (repAt rep b) = repAt rep b ∧
+    (repAt rep b ≠ b →
+      ∃ hc : repAt rep b < bs.size,
+        0 < b ∧ 0 < repAt rep b ∧
+        0 < bs[b].body.length ∧
+        bs[b].body = bs[repAt rep b].body ∧
+        ((bs[b].term = .fallthrough true ∧ bs[repAt rep b].term = .fallthrough true) ∨
+         (∃ t, bs[b].term = .jmp t ∧ bs[repAt rep b].term = .jmp t) ∨
+         (blockEndsInCall ops bs[b] = false ∧
+          blockEndsInCall ops bs[repAt rep b] = false ∧
+          ∃ tb tc,
+            UncondTargetSpec bs b hb tb ∧
+            UncondTargetSpec bs (repAt rep b) hc tc ∧
+            repAt rep tb = repAt rep tc))) := by
+  have hbr : b < rep.size := by omega
+  unfold checkOneRep at hok
+  simp only [hb, hbr, and_self, ↓reduceDIte] at hok
+  have hrep_eq : repAt rep b = rep[b] := by simp [repAt, hbr]
+  by_cases hc_both : rep[b] < bs.size ∧ rep[b] < rep.size
+  · simp only [hc_both.1, hc_both.2, and_self, ↓reduceDIte] at hok
+    have hc : repAt rep b < bs.size := by rw [hrep_eq]; exact hc_both.1
+    by_cases hne_c : (rep[rep[b]] != rep[b]) = true
+    · simp [hne_c] at hok
+    · simp only [hne_c, Bool.false_eq_true, ↓reduceIte] at hok
+      have hidem : repAt rep (repAt rep b) = repAt rep b := by
+        rw [hrep_eq]
+        simp only [repAt, hc_both.2, ↓reduceDIte]
+        cases hq : rep[rep[b]] == rep[b]
+        · simp [bne, hq] at hne_c
+        · exact beq_iff_eq.mp hq
+      refine ⟨hc, hidem, fun hne => ?_⟩
+      have hbeq_f : (b == rep[b]) = false := by
+        rw [hrep_eq] at hne
+        exact beq_eq_false_iff_ne.mpr (Ne.symm hne)
+      simp only [hbeq_f, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq] at hok
+      rcases hok with ⟨⟨⟨⟨hb_pos, hc_pos⟩, hne_body⟩, hbody_eq⟩, hterm_ok⟩
+      have hbody_pos : 0 < bs[b].body.length := by
+        cases hbd : bs[b].body with
+        | nil => simp [hbd] at hne_body
+        | cons _ _ => simp
+      have hbody : bs[b].body = bs[repAt rep b].body := by
+        simpa only [hrep_eq] using dirListEq_eq_true hbody_eq
+      refine ⟨hc, hb_pos, by simpa only [hrep_eq] using hc_pos, hbody_pos, hbody, ?_⟩
+      have hcas : ∀ (hv1 : Option Nat) (hv2 : Option Nat),
+          hv1 = verifiedUncondTarget? ops bs tgtHint b →
+          hv2 = verifiedUncondTarget? ops bs tgtHint (repAt rep b) →
+          (match hv1, hv2 with
+           | some tb, some tc =>
+             if htb : tb < rep.size then
+               if htc : tc < rep.size then rep[tb] == rep[tc] else false
+             else false
+           | _, _ => false) = true →
+          blockEndsInCall ops bs[b] = false ∧
+          blockEndsInCall ops bs[repAt rep b] = false ∧
+          ∃ tb tc,
+            UncondTargetSpec bs b hb tb ∧
+            UncondTargetSpec bs (repAt rep b) hc tc ∧
+            repAt rep tb = repAt rep tc := by
+        intro hv1 hv2 he1 he2 hm
+        cases hv1 with
+        | none => cases hm
+        | some tb =>
+          cases hv2 with
+          | none => cases hm
+          | some tc =>
+            dsimp only at hm
+            by_cases htb : tb < rep.size
+            · simp only [htb, ↓reduceDIte] at hm
+              by_cases htc : tc < rep.size
+              · simp only [htc, ↓reduceDIte] at hm
+                obtain ⟨_, hecb, hspb⟩ := verifiedUncondTarget?_sound he1.symm
+                obtain ⟨_, hecc, hspc⟩ := verifiedUncondTarget?_sound he2.symm
+                refine ⟨hecb, hecc, tb, tc, hspb, hspc, ?_⟩
+                simp only [repAt, htb, htc, ↓reduceDIte]
+                exact beq_iff_eq.mp hm
+              · simp [htc] at hm
+            · simp [htb] at hm
+      simp only [← hrep_eq] at hterm_ok
+      cases htm1 : bs[b].term with
+      | fallthrough nf1 =>
+        rw [htm1] at hterm_ok
+        cases nf1 with
+        | true =>
+          cases htm2 : bs[repAt rep b].term with
+          | fallthrough nf2 =>
+            rw [htm2] at hterm_ok
+            cases nf2 with
+            | true => exact Or.inl ⟨rfl, rfl⟩
+            | false => exact Or.inr (Or.inr (hcas _ _ rfl rfl hterm_ok))
+          | jmp _ | condFall _ _ | condJmp _ _ _ =>
+            rw [htm2] at hterm_ok
+            exact Or.inr (Or.inr (hcas _ _ rfl rfl hterm_ok))
+        | false =>
+          exact Or.inr (Or.inr (hcas _ _ rfl rfl (by
+            cases htm2 : bs[repAt rep b].term <;> rw [htm2] at hterm_ok <;> exact hterm_ok)))
+      | jmp t1 =>
+        rw [htm1] at hterm_ok
+        cases htm2 : bs[repAt rep b].term with
+        | jmp t2 =>
+          rw [htm2] at hterm_ok
+          by_cases htt : (t1 == t2) = true
+          · exact Or.inr (Or.inl ⟨t1, rfl, (beq_iff_eq.mp htt) ▸ rfl⟩)
+          · simp only [htt, Bool.false_eq_true, ↓reduceIte] at hterm_ok
+            exact Or.inr (Or.inr (hcas _ _ rfl rfl hterm_ok))
+        | fallthrough _ | condFall _ _ | condJmp _ _ _ =>
+          rw [htm2] at hterm_ok
+          exact Or.inr (Or.inr (hcas _ _ rfl rfl hterm_ok))
+      | condFall _ _ | condJmp _ _ _ =>
+        rw [htm1] at hterm_ok
+        exact Or.inr (Or.inr (hcas _ _ rfl rfl (by
+          cases htm2 : bs[repAt rep b].term <;> rw [htm2] at hterm_ok <;> exact hterm_ok)))
+  · rw [dite_eq_right_of_eq_false (eq_false hc_both)] at hok; cases hok
+
+theorem dedupValid_of_checkDedup {D C : Type} {ops : LayoutOps D C} {decEq : DecidableEq D}
+    {bs : Array (RawBlock D C)} {rep tgtHint : Array Nat} {keptOrder : List Nat}
+    (h : checkDedup ops decEq bs rep tgtHint keptOrder = true) :
+    DedupValid ops bs rep keptOrder := by
+  unfold checkDedup at h
+  simp only [Bool.and_eq_true, beq_iff_eq] at h
+  rcases h with ⟨⟨⟨⟨⟨⟨hrep_sz, _⟩, _⟩, hlen⟩, hkp⟩, hcpAux⟩, hall_rep⟩
+  have ⟨hlt, hcan, hnd, hcin⟩ := isKeptPermAux_complete hrep_sz hlen hkp
+  have hone : ∀ b (hb : b < bs.size), _ := fun b hb =>
+    checkOneRep_sound hrep_sz hb (List.all_eq_true.mp hall_rep b (List.mem_range.mpr hb))
+  exact {
+    rep_size := hrep_sz
+    kept_lt := hlt
+    kept_canon := hcan
+    kept_nodup := hnd
+    canon_in_kept := hcin
+    cpAux := hcpAux
+    rep_lt := fun b hb => (hone b hb).1
+    rep_idem := fun b hb => (hone b hb).2.1
+    merged := fun b hb hne => (hone b hb).2.2 hne
+  }
+
+theorem tryPlanDedup_sound {D C : Type} {ops : LayoutOps D C}
+    {bs : Array (RawBlock D C)} {order : List Nat} {rep : Array Nat} {keptOrder : List Nat}
+    (h : tryPlanDedup ops bs order = some (rep, keptOrder)) :
+    DedupValid ops bs rep keptOrder := by
+  unfold tryPlanDedup at h
+  cases hdec : ops.dirDecEq? with
+  | none => rw [hdec] at h; cases h
+  | some decEq =>
+    rw [hdec] at h
+    dsimp only at h
+    by_cases hn : bs.size ≤ 2
+    · simp [hn] at h
+    · simp only [hn, ↓reduceIte] at h
+      split at h
+      · cases h
+      · split at h
+        · rename_i hcd
+          simp only [Option.some.injEq, Prod.mk.injEq] at h
+          rcases h with ⟨rfl, rfl⟩
+          exact dedupValid_of_checkDedup hcd
+        · cases h
+
+private theorem repAt_range (n i : Nat) : repAt (List.range n).toArray i = i := by
+  unfold repAt
+  by_cases hi : i < (List.range n).toArray.size
+  · simp only [hi, ↓reduceDIte, List.getElem_toArray, List.getElem_range]
+  · simp only [hi, ↓reduceDIte]
+
+theorem dedupValid_id {D C : Type} {ops : LayoutOps D C}
+    {bs : Array (RawBlock D C)} {order : List Nat}
+    (hcp : checkPerm ops bs order = true) :
+    DedupValid ops bs (List.range bs.size).toArray order := by
+  simp only [checkPerm, Bool.and_eq_true, beq_iff_eq] at hcp
+  rcases hcp with ⟨⟨⟨holen, _⟩, hperm⟩, hcpAux⟩
+  have ⟨hlt, hnd, hall⟩ := isPermAux_complete holen hperm
+  exact {
+    rep_size := by simp
+    kept_lt := hlt
+    kept_canon := fun c _ => repAt_range bs.size c
+    kept_nodup := hnd
+    canon_in_kept := fun c hc _ => hall c hc
+    cpAux := hcpAux
+    rep_lt := fun b hb => by rw [repAt_range]; exact hb
+    rep_idem := fun b _ => by rw [repAt_range, repAt_range]
+    merged := fun b _ hne => False.elim (hne (repAt_range bs.size b))
+  }
+
+private theorem addExtraBids_size :
+    ∀ (k : Nat) (rep : Array Nat) (acc : Array (List Nat)),
+      (addExtraBids k rep acc).size = acc.size
+  | 0, _, acc => rfl
+  | i + 1, rep, acc => by
+    unfold addExtraBids
+    have hsz :
+        (if hr : i < rep.size then
+          let c := rep[i]
+          if hc : i != c ∧ c < acc.size then acc.set c (i :: acc[c]) else acc
+         else acc).size = acc.size := by
+      split
+      · dsimp only; split <;> simp
+      · rfl
+    rw [addExtraBids_size i rep _, hsz]
+
+private theorem addExtraBids_id (n : Nat) :
+    ∀ (k : Nat), k ≤ n → ∀ (acc : Array (List Nat)),
+      addExtraBids k (List.range n).toArray acc = acc
+  | 0, _, _ => rfl
+  | i + 1, hle, acc => by
+    unfold addExtraBids
+    have hi : i < (List.range n).toArray.size := by simp; omega
+    have hget : ((List.range n).toArray)[i]'hi = i := by simp
+    have hne_f : ¬((i != ((List.range n).toArray)[i]'hi) = true ∧
+        ((List.range n).toArray)[i]'hi < acc.size) := by
+      rw [hget]; simp
+    simp only [hi, ↓reduceDIte, hne_f]
+    exact addExtraBids_id n i (by omega) acc
+
+private theorem addExtraBids_mem_bang (rep : Array Nat) :
+    ∀ (k : Nat) (acc : Array (List Nat)) (c : Nat),
+      c < acc.size → k ≤ rep.size →
+      ∀ m, m ∈ (addExtraBids k rep acc)[c]! ↔
+        (m < k ∧ m ≠ c ∧ repAt rep m = c) ∨ m ∈ acc[c]!
+  | 0, _, _, _, _, _ => by simp [addExtraBids]
+  | i + 1, acc, c, hc, hle, m => by
+    unfold addExtraBids
+    have hi : i < rep.size := by omega
+    simp only [hi, ↓reduceDIte]
+    by_cases hcond : (i != rep[i]) = true ∧ rep[i] < acc.size
+    · simp only [hcond.1, hcond.2, and_self, ↓reduceDIte]
+      rw [addExtraBids_mem_bang rep i (acc.set rep[i] (i :: acc[rep[i]])) c
+        (by simp [hc]) (by omega) m]
+      have hset_mem : m ∈ (acc.set rep[i] (i :: acc[rep[i]]))[c]! ↔
+          (m = i ∧ i ≠ c ∧ repAt rep i = c) ∨ m ∈ acc[c]! := by
+        rw [getElem!_pos (acc.set rep[i] (i :: acc[rep[i]])) c (by simp [hc]),
+            getElem!_pos acc c hc]
+        by_cases hrc : rep[i] = c
+        · subst hrc
+          have hne_ic : i ≠ rep[i] := bne_iff_ne.mp hcond.1
+          rw [Array.getElem_set_self]
+          simp only [List.mem_cons]
+          have hri : repAt rep i = rep[i] := by simp [repAt, hi]
+          exact ⟨fun h => h.elim (fun hm => Or.inl ⟨hm, hne_ic, hri⟩) Or.inr,
+                 fun h => h.elim (fun ⟨hm, _, _⟩ => Or.inl hm) Or.inr⟩
+        · rw [Array.getElem_set_ne (pj := hc) (h := hrc)]
+          have hri_ne : ¬(repAt rep i = c) := by simp [repAt, hi, hrc]
+          simp only [hri_ne, and_false, false_or]
+      rw [hset_mem]
+      constructor
+      · rintro (⟨hmk, hmc, hrm⟩ | (⟨rfl, hic, hri⟩ | hma))
+        · exact Or.inl ⟨by omega, hmc, hrm⟩
+        · exact Or.inl ⟨by omega, hic, hri⟩
+        · exact Or.inr hma
+      · rintro (⟨hmk, hmc, hrm⟩ | hma)
+        · by_cases hmi : m = i
+          · subst hmi; exact Or.inr (Or.inl ⟨rfl, hmc, hrm⟩)
+          · exact Or.inl ⟨by omega, hmc, hrm⟩
+        · exact Or.inr (Or.inr hma)
+    · rw [dite_eq_right_of_eq_false (eq_false hcond)]
+      rw [addExtraBids_mem_bang rep i acc c hc (by omega) m]
+      constructor
+      · rintro (⟨hmk, hmc, hrm⟩ | hma)
+        · exact Or.inl ⟨by omega, hmc, hrm⟩
+        · exact Or.inr hma
+      · rintro (⟨hmk, hmc, hrm⟩ | hma)
+        · by_cases hmi : m = i
+          · exfalso; subst hmi
+            simp only [repAt, hi, ↓reduceDIte] at hrm
+            exact hcond ⟨bne_iff_ne.mpr (hrm ▸ hmc), hrm ▸ hc⟩
+          · exact Or.inl ⟨by omega, hmc, hrm⟩
+        · exact Or.inr hma
+
+private theorem addExtraBids_mem (rep : Array Nat)
+    (k : Nat) (acc : Array (List Nat)) (c : Nat) (hc : c < acc.size)
+    (hle : k ≤ rep.size) (m : Nat) :
+    m ∈ (addExtraBids k rep acc)[c]'(by rw [addExtraBids_size]; exact hc) ↔
+      (m < k ∧ m ≠ c ∧ repAt rep m = c) ∨ m ∈ acc[c]'hc := by
+  have h1 : (addExtraBids k rep acc)[c]'(by rw [addExtraBids_size]; exact hc) =
+      (addExtraBids k rep acc)[c]! :=
+    (getElem!_pos (addExtraBids k rep acc) c (by rw [addExtraBids_size]; exact hc)).symm
+  have h2 : acc[c]'hc = acc[c]! := (getElem!_pos acc c hc).symm
+  rw [h1, h2]
+  exact addExtraBids_mem_bang rep k acc c hc hle m
+
+private theorem addExtraBids_nodup_bang (rep : Array Nat) :
+    ∀ (k : Nat) (acc : Array (List Nat)),
+      k ≤ rep.size →
+      (∀ c < acc.size, (acc[c]!).Nodup ∧ ∀ x ∈ acc[c]!, k ≤ x) →
+      ∀ c < acc.size, ((addExtraBids k rep acc)[c]!).Nodup
+  | 0, _, _, hacc, c, hc => (hacc c hc).1
+  | idx + 1, acc, hle, hacc, c, hc => by
+    unfold addExtraBids
+    have hi : idx < rep.size := by omega
+    simp only [hi, ↓reduceDIte]
+    by_cases hcond : (idx != rep[idx]) = true ∧ rep[idx] < acc.size
+    · simp only [hcond.1, hcond.2, and_self, ↓reduceDIte]
+      refine addExtraBids_nodup_bang rep idx (acc.set rep[idx] (idx :: acc[rep[idx]])) (by omega)
+        (fun d hd => ?_) c (by simp [hc])
+      have hd0 : d < acc.size := by simp at hd; exact hd
+      rw [getElem!_pos (acc.set rep[idx] (idx :: acc[rep[idx]])) d hd]
+      by_cases hrd : rep[idx] = d
+      · subst hrd
+        rw [Array.getElem_set_self]
+        have ⟨hnd_d, hge_d⟩ := hacc rep[idx] hd0
+        rw [getElem!_pos acc rep[idx] hd0] at hnd_d hge_d
+        refine ⟨List.nodup_cons.mpr ⟨fun hm => by have := hge_d idx hm; omega, hnd_d⟩,
+          fun x hx => ?_⟩
+        rcases List.mem_cons.mp hx with hxeq | hx'
+        · omega
+        · have := hge_d x hx'; omega
+      · rw [Array.getElem_set_ne (pj := hd0) (h := hrd), ← getElem!_pos acc d hd0]
+        have ⟨hnd_d, hge_d⟩ := hacc d hd0
+        exact ⟨hnd_d, fun x hx => by have := hge_d x hx; omega⟩
+    · rw [dite_eq_right_of_eq_false (eq_false hcond)]
+      exact addExtraBids_nodup_bang rep idx acc (by omega)
+        (fun d hd => ⟨(hacc d hd).1, fun x hx => by have := (hacc d hd).2 x hx; omega⟩) c hc
+
+private theorem addExtraBids_nodup (rep : Array Nat)
+    (k : Nat) (acc : Array (List Nat)) (hle : k ≤ rep.size)
+    (hacc : ∀ c (hc : c < acc.size), (acc[c]'hc).Nodup ∧ ∀ x ∈ acc[c]'hc, k ≤ x)
+    (c : Nat) (hc : c < acc.size) :
+    ((addExtraBids k rep acc)[c]'(by rw [addExtraBids_size]; exact hc)).Nodup := by
+  have h1 : (addExtraBids k rep acc)[c]'(by rw [addExtraBids_size]; exact hc) =
+      (addExtraBids k rep acc)[c]! :=
+    (getElem!_pos (addExtraBids k rep acc) c (by rw [addExtraBids_size]; exact hc)).symm
+  rw [h1]
+  refine addExtraBids_nodup_bang rep k acc hle (fun d hd => ?_) c hc
+  rw [getElem!_pos acc d hd]
+  exact hacc d hd
+
+theorem mergedOrigArr_size {D C : Type} (bs : Array (RawBlock D C)) (rep : Array Nat) :
+    (buildMergedLabelArrays bs rep).1.size = bs.size := by
+  simp [buildMergedLabelArrays]
+
+theorem mergedSynArr_size {D C : Type} (bs : Array (RawBlock D C)) (rep : Array Nat) :
+    (buildMergedLabelArrays bs rep).2.1.size = bs.size := by
+  simp [buildMergedLabelArrays]
+
+theorem mergedAllArr_size {D C : Type} (bs : Array (RawBlock D C)) (rep : Array Nat) :
+    (buildMergedLabelArrays bs rep).2.2.size = bs.size := by
+  simp [buildMergedLabelArrays]
+
+theorem mergedOrigArr_mem_iff {D C : Type} {bs : Array (RawBlock D C)} {rep : Array Nat}
+    (hrep_sz : rep.size = bs.size) {c : Nat} (hc : c < bs.size) (hcan : repAt rep c = c)
+    (l : Sym) :
+    l ∈ (buildMergedLabelArrays bs rep).1[c]'(by rw [mergedOrigArr_size]; exact hc) ↔
+      ∃ (m : Nat) (hm : m < bs.size), repAt rep m = c ∧ l ∈ bs[m].lbls := by
+  dsimp only [buildMergedLabelArrays]
+  have hex_sz : (addExtraBids bs.size rep (Array.replicate bs.size [])).size = bs.size := by
+    rw [addExtraBids_size]; simp
+  simp only [Array.getElem_ofFn, hex_sz, hc, ↓reduceDIte, List.mem_flatMap]
+  have hmem_ex : ∀ m,
+      m ∈ c :: (addExtraBids bs.size rep (Array.replicate bs.size []))[c]'(by omega) ↔
+        m < bs.size ∧ repAt rep m = c := fun m => by
+    rw [List.mem_cons,
+      addExtraBids_mem rep bs.size (Array.replicate bs.size []) c (by simp [hc]) (by omega) m]
+    simp only [Array.getElem_replicate, List.not_mem_nil, or_false]
+    constructor
+    · rintro (rfl | ⟨hmlt, _, hrm⟩)
+      · exact ⟨hc, hcan⟩
+      · exact ⟨hmlt, hrm⟩
+    · rintro ⟨hmlt, hrm⟩
+      by_cases hmc : m = c
+      · exact Or.inl hmc
+      · exact Or.inr ⟨hmlt, hmc, hrm⟩
+  constructor
+  · rintro ⟨m, hm_in, hl_in⟩
+    have ⟨hmlt, hrm⟩ := (hmem_ex m).mp hm_in
+    simp only [hmlt, ↓reduceDIte] at hl_in
+    exact ⟨m, hmlt, hrm, hl_in⟩
+  · rintro ⟨m, hmlt, hrm, hl_in⟩
+    exact ⟨m, (hmem_ex m).mpr ⟨hmlt, hrm⟩, by simp [hmlt, hl_in]⟩
+
+theorem mergedSynArr_mem_iff {D C : Type} {bs : Array (RawBlock D C)} {rep : Array Nat}
+    (hrep_sz : rep.size = bs.size) {c : Nat} (hc : c < bs.size) (hcan : repAt rep c = c)
+    (s : Sym) :
+    s ∈ (buildMergedLabelArrays bs rep).2.1[c]'(by rw [mergedSynArr_size]; exact hc) ↔
+      ∃ (m : Nat) (hm : m < bs.size), repAt rep m = c ∧ bs[m].synLbl? = some s := by
+  dsimp only [buildMergedLabelArrays]
+  have hex_sz : (addExtraBids bs.size rep (Array.replicate bs.size [])).size = bs.size := by
+    rw [addExtraBids_size]; simp
+  simp only [Array.getElem_ofFn, hex_sz, hc, ↓reduceDIte, List.mem_filterMap]
+  have hmem_ex : ∀ m,
+      m ∈ c :: (addExtraBids bs.size rep (Array.replicate bs.size []))[c]'(by omega) ↔
+        m < bs.size ∧ repAt rep m = c := fun m => by
+    rw [List.mem_cons,
+      addExtraBids_mem rep bs.size (Array.replicate bs.size []) c (by simp [hc]) (by omega) m]
+    simp only [Array.getElem_replicate, List.not_mem_nil, or_false]
+    constructor
+    · rintro (rfl | ⟨hmlt, _, hrm⟩)
+      · exact ⟨hc, hcan⟩
+      · exact ⟨hmlt, hrm⟩
+    · rintro ⟨hmlt, hrm⟩
+      by_cases hmc : m = c
+      · exact Or.inl hmc
+      · exact Or.inr ⟨hmlt, hmc, hrm⟩
+  constructor
+  · rintro ⟨m, hm_in, hs_in⟩
+    have ⟨hmlt, hrm⟩ := (hmem_ex m).mp hm_in
+    simp only [hmlt, ↓reduceDIte] at hs_in
+    exact ⟨m, hmlt, hrm, hs_in⟩
+  · rintro ⟨m, hmlt, hrm, hs_in⟩
+    exact ⟨m, (hmem_ex m).mpr ⟨hmlt, hrm⟩, by simp [hmlt, hs_in]⟩
+
+theorem mergedAllArr_mem_iff {D C : Type} {bs : Array (RawBlock D C)} {rep : Array Nat}
+    (hrep_sz : rep.size = bs.size) {c : Nat} (hc : c < bs.size) (hcan : repAt rep c = c)
+    (l : Sym) :
+    l ∈ (buildMergedLabelArrays bs rep).2.2[c]'(by rw [mergedAllArr_size]; exact hc) ↔
+      ∃ (m : Nat) (hm : m < bs.size), repAt rep m = c ∧ l ∈ bs[m].allLbls := by
+  have heq : (buildMergedLabelArrays bs rep).2.2[c]'(by rw [mergedAllArr_size]; exact hc) =
+      (buildMergedLabelArrays bs rep).1[c]'(by rw [mergedOrigArr_size]; exact hc) ++
+      (buildMergedLabelArrays bs rep).2.1[c]'(by rw [mergedSynArr_size]; exact hc) := by
+    simp [buildMergedLabelArrays]
+  rw [heq, List.mem_append, mergedOrigArr_mem_iff hrep_sz hc hcan,
+    mergedSynArr_mem_iff hrep_sz hc hcan]
+  constructor
+  · rintro (⟨m, hm, hrm, hl⟩ | ⟨m, hm, hrm, hs⟩)
+    · exact ⟨m, hm, hrm, by unfold RawBlock.allLbls; cases bs[m].synLbl? <;> simp [hl]⟩
+    · exact ⟨m, hm, hrm, by unfold RawBlock.allLbls; simp [hs]⟩
+  · rintro ⟨m, hm, hrm, hall⟩
+    unfold RawBlock.allLbls at hall
+    cases hs : bs[m].synLbl? with
+    | none => rw [hs] at hall; exact Or.inl ⟨m, hm, hrm, hall⟩
+    | some s' =>
+      rw [hs] at hall
+      rcases List.mem_append.mp hall with hl | hsing
+      · exact Or.inl ⟨m, hm, hrm, hl⟩
+      · simp only [List.mem_singleton] at hsing; subst hsing
+        exact Or.inr ⟨m, hm, hrm, hs⟩
+
+theorem collectTermsDedup_length {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C))
+    (allArr : Array (List Sym)) (flipMask : BlockMask) :
+    ∀ (ord : List Nat), (collectTermsDedup ops bs allArr flipMask ord).1.length = ord.length
+  | [] => rfl
+  | [_] => rfl
+  | _ :: nxt :: rest => by
+    simp only [collectTermsDedup, List.length_cons]
+    exact congrArg Nat.succ (collectTermsDedup_length ops bs allArr flipMask (nxt :: rest))
+
+theorem collectTermsDedup_bids {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C))
+    (allArr : Array (List Sym)) (flipMask : BlockMask) :
+    ∀ (ord : List Nat), (collectTermsDedup ops bs allArr flipMask ord).1.map Prod.fst = ord
+  | [] => rfl
+  | [_] => rfl
+  | _ :: nxt :: rest => by
+    simp only [collectTermsDedup, List.map_cons, List.cons.injEq, true_and]
+    exact collectTermsDedup_bids ops bs allArr flipMask (nxt :: rest)
+
+theorem collectTermsDedup_getElem {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C))
+    (allArr : Array (List Sym)) (flipMask : BlockMask) :
+    ∀ (ord : List Nat) (pos : Nat) (hpos : pos < ord.length),
+      let nextLbls : List Sym :=
+        match ord[pos + 1]? with
+        | some nxt => if h : nxt < allArr.size then allArr[nxt] else []
+        | none => []
+      let er := emitTermWithRefs ops bs ord[pos] nextLbls flipMask
+      (collectTermsDedup ops bs allArr flipMask ord).1[pos]'(by
+          rw [collectTermsDedup_length]; exact hpos) =
+        (ord[pos], er.1) ∧
+      ∀ r ∈ er.2, r ∈ (collectTermsDedup ops bs allArr flipMask ord).2
+  | [], _, hpos => by simp at hpos
+  | [_], 0, _ => by
+    simp only [collectTermsDedup, List.getElem_cons_zero, List.getElem?_cons_succ,
+      List.getElem?_nil]
+    exact ⟨trivial, fun _ hr => hr⟩
+  | [_], _ + 1, hpos => by simp at hpos
+  | _ :: nxt :: rest, 0, _ => by
+    simp only [collectTermsDedup, List.getElem_cons_zero, List.getElem?_cons_succ,
+      List.getElem?_cons_zero]
+    exact ⟨trivial, fun r hr => List.mem_append_left _ hr⟩
+  | _ :: nxt :: rest, pos + 1, hpos => by
+    simp only [collectTermsDedup, List.getElem_cons_succ, List.getElem?_cons_succ]
+    have ⟨h1, h2⟩ :=
+      collectTermsDedup_getElem ops bs allArr flipMask (nxt :: rest) pos (by simpa using hpos)
+    exact ⟨h1, fun r hr => List.mem_append_right _ (h2 r hr)⟩
+
+private theorem emitPerm_none_eq_emitPermDedup_id {D C : Type} (ops : LayoutOps D C)
+    (bs : Array (RawBlock D C)) (order : List Nat) (flipMask : BlockMask) :
+    (let (terms, usedRefs) := collectTerms ops bs flipMask order
+     terms.flatMap fun (bid, td) => emitOneBlock ops bs usedRefs bid td) =
+    emitPermDedup ops bs (List.range bs.size).toArray order flipMask := by
+  let idRep := (List.range bs.size).toArray
+  let mla := buildMergedLabelArrays bs idRep
+  have hex_id : addExtraBids bs.size idRep (Array.replicate bs.size []) =
+      Array.replicate bs.size [] :=
+    addExtraBids_id bs.size bs.size (Nat.le_refl _) _
+  have horig_at : ∀ c (hc : c < bs.size),
+      mla.1[c]'(by rw [mergedOrigArr_size]; exact hc) = bs[c].lbls := fun c hc => by
+    dsimp only [mla, buildMergedLabelArrays]
+    simp [Array.getElem_ofFn, hex_id]
+  have hsyn_at : ∀ c (hc : c < bs.size),
+      mla.2.1[c]'(by rw [mergedSynArr_size]; exact hc) =
+        (match bs[c].synLbl? with | some s => [s] | none => []) := fun c hc => by
+    dsimp only [mla, buildMergedLabelArrays]
+    simp only [Array.getElem_ofFn, hex_id, Array.size_replicate, hc, ↓reduceDIte,
+      Array.getElem_replicate, List.filterMap_cons, List.filterMap_nil]
+    cases bs[c].synLbl? <;> rfl
+  have hall_at : ∀ c (hc : c < bs.size),
+      mla.2.2[c]'(by rw [mergedAllArr_size]; exact hc) = bs[c].allLbls := fun c hc => by
+    have heq : mla.2.2[c]'(by rw [mergedAllArr_size]; exact hc) =
+        mla.1[c]'(by rw [mergedOrigArr_size]; exact hc) ++
+        mla.2.1[c]'(by rw [mergedSynArr_size]; exact hc) := by
+      simp [mla, buildMergedLabelArrays]
+    rw [heq, horig_at c hc, hsyn_at c hc]
+    unfold RawBlock.allLbls
+    cases bs[c].synLbl? <;> simp
+  have hct_eq : ∀ (ord : List Nat),
+      collectTerms ops bs flipMask ord = collectTermsDedup ops bs mla.2.2 flipMask ord := by
+    intro ord
+    induction ord with
+    | nil => rfl
+    | cons b rest ih =>
+      cases rest with
+      | nil => rfl
+      | cons nxt rest2 =>
+        simp only [collectTerms, collectTermsDedup]
+        have hnl : (if h : nxt < bs.size then bs[nxt].allLbls else []) =
+            (if h : nxt < mla.2.2.size then mla.2.2[nxt] else []) := by
+          by_cases h : nxt < bs.size
+          · have h' : nxt < mla.2.2.size := by rw [mergedAllArr_size]; exact h
+            simp only [h, h', ↓reduceDIte, hall_at nxt h]
+          · have h' : ¬(nxt < mla.2.2.size) := by rw [mergedAllArr_size]; exact h
+            simp only [h, h', ↓reduceDIte]
+        rw [hnl, ih]
+  have hblk_eq : ∀ (usedRefs : List Sym) (bid : Nat) (td : List D),
+      emitOneBlock ops bs usedRefs bid td =
+        emitOneBlockDedup ops bs mla.1 mla.2.1 usedRefs bid td := fun usedRefs bid td => by
+    unfold emitOneBlock emitOneBlockDedup
+    by_cases hb : bid < bs.size
+    · have ho : bid < mla.1.size := by rw [mergedOrigArr_size]; exact hb
+      have hs : bid < mla.2.1.size := by rw [mergedSynArr_size]; exact hb
+      simp only [hb, ho, hs, ↓reduceDIte, List.map_append, horig_at bid hb, hsyn_at bid hb]
+      congr 2; congr 1
+      cases bs[bid].synLbl? with
+      | none => rfl
+      | some s =>
+        simp only [List.filter_cons, List.filter_nil]
+        cases usedRefs.contains s <;> rfl
+    · simp [hb]
+  unfold emitPermDedup
+  change (let (terms, usedRefs) := collectTerms ops bs flipMask order
+          terms.flatMap fun (bid, td) => emitOneBlock ops bs usedRefs bid td) =
+         (let (terms, usedRefs) := collectTermsDedup ops bs mla.2.2 flipMask order
+          terms.flatMap fun (c, td) => emitOneBlockDedup ops bs mla.1 mla.2.1 usedRefs c td)
+  rw [← hct_eq order]
+  rcases collectTerms ops bs flipMask order with ⟨terms, usedRefs⟩
+  dsimp only
+  congr 1; funext ⟨bid, td⟩; exact hblk_eq usedRefs bid td
+
+theorem emitPerm_exists_dedup {D C : Type} {ops : LayoutOps D C}
+    {bs : Array (RawBlock D C)} {order : List Nat} {flipMask : BlockMask}
+    (hcp : checkPerm ops bs order = true) :
+    ∃ (rep : Array Nat) (keptOrder : List Nat),
+      DedupValid ops bs rep keptOrder ∧
+      emitPerm ops bs order flipMask = emitPermDedup ops bs rep keptOrder flipMask := by
+  unfold emitPerm
+  cases htp : tryPlanDedup ops bs order with
+  | some p =>
+    rcases p with ⟨rep, keptOrder⟩
+    exact ⟨rep, keptOrder, tryPlanDedup_sound htp, rfl⟩
+  | none =>
+    exact ⟨(List.range bs.size).toArray, order, dedupValid_id hcp,
+      emitPerm_none_eq_emitPermDedup_id ops bs order flipMask⟩
+
 /-! ## 5. Label Hygiene Theorems (`layoutDirs_label_mem_*`, `layoutDirs_labelsUnique`) -/
 
 private theorem emitTermWithRefs_noLab {D C : Type} {ops : LayoutOps D C} (hlaw : LayoutOpsLaw ops)
@@ -662,76 +1388,60 @@ private theorem emitTermWithRefs_noLab {D C : Type} {ops : LayoutOps D C} (hlaw 
         · split <;> simp [hlaw.labelOf_mkCond, hlaw.labelOf_mkJmp]
   · simp
 
-private theorem collectTerms_bids {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C))
+private theorem collectTermsDedup_noLab {D C : Type} {ops : LayoutOps D C}
+    (hlaw : LayoutOpsLaw ops) (bs : Array (RawBlock D C)) (allArr : Array (List Sym))
     (flipMask : BlockMask) :
-    ∀ (order : List Nat), (collectTerms ops bs flipMask order).1.map Prod.fst = order
-  | [] => rfl
-  | [_] => rfl
-  | _ :: nxt :: rest => by
-    simp only [collectTerms, List.map_cons, List.cons.injEq, true_and]
-    exact collectTerms_bids ops bs flipMask (nxt :: rest)
-
-private theorem collectTerms_noLab {D C : Type} {ops : LayoutOps D C} (hlaw : LayoutOpsLaw ops)
-    (bs : Array (RawBlock D C)) (flipMask : BlockMask) :
-    ∀ (order : List Nat), ∀ p ∈ (collectTerms ops bs flipMask order).1,
+    ∀ (ord : List Nat), ∀ p ∈ (collectTermsDedup ops bs allArr flipMask ord).1,
       ∀ d ∈ p.2, ops.labelOf? d = none
-  | [] => by simp [collectTerms]
+  | [] => by simp [collectTermsDedup]
   | [bid] => by
     intro p hp d hd
-    simp only [collectTerms, List.mem_singleton] at hp; subst hp
+    simp only [collectTermsDedup, List.mem_singleton] at hp; subst hp
     exact emitTermWithRefs_noLab hlaw bs bid [] flipMask d hd
   | bid :: nxt :: rest => by
     intro p hp d hd
-    simp only [collectTerms, List.mem_cons] at hp
+    simp only [collectTermsDedup, List.mem_cons] at hp
     rcases hp with rfl | hp'
     · exact emitTermWithRefs_noLab hlaw bs bid _ flipMask d hd
-    · exact collectTerms_noLab hlaw bs flipMask (nxt :: rest) p hp' d hd
+    · exact collectTermsDedup_noLab hlaw bs allArr flipMask (nxt :: rest) p hp' d hd
 
-private theorem collectLabels_emitOneBlock {D C : Type} {ops : LayoutOps D C}
+private theorem collectLabels_emitOneBlockDedup {D C : Type} {ops : LayoutOps D C}
     (hlaw : LayoutOpsLaw ops) {defined : List Sym}
     {bs : Array (RawBlock D C)} (hclean : ∀ i (hi : i < bs.size), BlockClean ops defined bs[i])
-    (usedRefs : List Sym) {bid : Nat} (hbid : bid < bs.size) {td : List D}
+    (origArr synArr : Array (List Sym)) (ho_sz : origArr.size = bs.size)
+    (hs_sz : synArr.size = bs.size) (usedRefs : List Sym)
+    {c : Nat} (hc : c < bs.size) {td : List D}
     (htd : ∀ d ∈ td, ops.labelOf? d = none) :
-    collectLabels ops (emitOneBlock ops bs usedRefs bid td) =
-      bs[bid].lbls ++
-        match bs[bid].synLbl? with
-        | some s => if usedRefs.contains s then [s] else []
-        | none => [] := by
-  unfold emitOneBlock
-  simp only [hbid, ↓reduceDIte]
-  rw [collectLabels_append, collectLabels_append, collectLabels_append,
-    collectLabels_map_mkLabel hlaw,
-    collectLabels_eq_nil_of_none ops bs[bid].body (fun d hd => ((hclean bid hbid).1 d hd).1),
+    collectLabels ops (emitOneBlockDedup ops bs origArr synArr usedRefs c td) =
+      origArr[c]'(ho_sz ▸ hc) ++ (synArr[c]'(hs_sz ▸ hc)).filter (usedRefs.contains ·) := by
+  unfold emitOneBlockDedup
+  have ho : c < origArr.size := ho_sz ▸ hc
+  have hs : c < synArr.size := hs_sz ▸ hc
+  simp only [hc, ho, hs, ↓reduceDIte]
+  rw [collectLabels_append, collectLabels_append, collectLabels_map_mkLabel hlaw,
+    collectLabels_eq_nil_of_none ops bs[c].body (fun d hd => ((hclean c hc).1 d hd).1),
     collectLabels_eq_nil_of_none ops td htd, List.append_nil, List.append_nil]
-  congr 1
-  cases bs[bid].synLbl? with
-  | none => rfl
-  | some s =>
-    simp only
-    by_cases hc : usedRefs.contains s = true
-    · simp only [hc, ↓reduceIte, collectLabels, hlaw.labelOf_mkLabel]
-    · simp only [Bool.eq_false_iff.mpr hc, Bool.false_eq_true, ↓reduceIte, collectLabels]
 
-private theorem collectLabels_emitPerm_sub {D C : Type} {ops : LayoutOps D C}
+private theorem collectLabels_emitPermDedup_sub {D C : Type} {ops : LayoutOps D C}
     (hlaw : LayoutOpsLaw ops) {defined : List Sym}
     {bs : Array (RawBlock D C)} (hclean : ∀ i (hi : i < bs.size), BlockClean ops defined bs[i])
-    (usedRefs : List Sym) :
+    (origArr synArr : Array (List Sym)) (ho_sz : origArr.size = bs.size)
+    (hs_sz : synArr.size = bs.size) (usedRefs : List Sym) :
     ∀ (ts : List (Nat × List D)),
       (∀ p ∈ ts, p.1 < bs.size ∧ ∀ d ∈ p.2, ops.labelOf? d = none) →
-      collectLabels ops (ts.flatMap fun (bid, td) => emitOneBlock ops bs usedRefs bid td) =
-        ts.flatMap fun (bid, _) =>
-          if h : bid < bs.size then
-            bs[bid].lbls ++
-              match bs[bid].synLbl? with
-              | some s => if usedRefs.contains s then [s] else []
-              | none => []
+      collectLabels ops
+          (ts.flatMap fun (c, td) => emitOneBlockDedup ops bs origArr synArr usedRefs c td) =
+        ts.flatMap fun (c, _) =>
+          if hc : c < bs.size then
+            origArr[c]'(ho_sz ▸ hc) ++ (synArr[c]'(hs_sz ▸ hc)).filter (usedRefs.contains ·)
           else []
   | [], _ => rfl
-  | (bid, td) :: rest, hts => by
-    have ⟨hbid, htd⟩ := hts (bid, td) List.mem_cons_self
+  | (c, td) :: rest, hts => by
+    have ⟨hc, htd⟩ := hts (c, td) List.mem_cons_self
     simp only [List.flatMap_cons, collectLabels_append,
-      collectLabels_emitOneBlock hlaw hclean usedRefs hbid htd, hbid, ↓reduceDIte]
-    rw [collectLabels_emitPerm_sub hlaw hclean usedRefs rest
+      collectLabels_emitOneBlockDedup hlaw hclean origArr synArr ho_sz hs_sz usedRefs hc htd,
+      hc, ↓reduceDIte]
+    rw [collectLabels_emitPermDedup_sub hlaw hclean origArr synArr ho_sz hs_sz usedRefs rest
       (fun p hp => hts p (List.mem_cons_of_mem _ hp))]
 
 /-- Helper: `l` belongs to a block's labels iff `l ∈ bs[bid].lbls` for some `bid < bs.size`. -/
@@ -773,7 +1483,6 @@ theorem layoutDirs_label_mem_of_mem {D C : Type} {ops : LayoutOps D C} (hlaw : L
         (collectLabels ops (d0 :: rest)) [] [] [] (d0 :: rest))).toArray with ⟨order, flipMask⟩
       split; · exact hm
       rename_i hcp
-      have hnd := eq_true_of_not_bang hnd
       have hcp := eq_true_of_not_bang hcp
       let defined := collectLabels ops (d0 :: rest)
       let rawBlocks := parseBlocksAux ops defined [] [] [] (d0 :: rest)
@@ -792,9 +1501,10 @@ theorem layoutDirs_label_mem_of_mem {D C : Type} {ops : LayoutOps D C} (hlaw : L
         rw [hget, assignSynLabels_getElem fn base 0 rawBlocks i hi']
         have hci := hcleanRaw rawBlocks[i] (List.getElem_mem hi')
         split <;> exact hci
-      simp only [checkPerm, Bool.and_eq_true, beq_iff_eq] at hcp
-      rcases hcp with ⟨⟨⟨holen, _⟩, hperm⟩, _⟩
-      have ⟨hlt, _, hall⟩ := isPermAux_complete holen hperm
+      obtain ⟨rep, keptOrder, hdv, hemit⟩ :=
+        emitPerm_exists_dedup (ops := ops) (bs := bs) (order := order) (flipMask := flipMask) hcp
+      change ops.mkLabel l ∈ emitPerm ops bs order flipMask
+      rw [hemit, ← collectLabels_mem_iff hlaw]
       have hl_def : l ∈ defined := (collectLabels_mem_iff hlaw _ l).mpr hm
       have hlbls_eq : bs.toList.flatMap (·.lbls) = defined := by
         have h1 := collectLabels_flatMap_origDirs hlaw rawBlocks hcleanRaw
@@ -802,24 +1512,34 @@ theorem layoutDirs_label_mem_of_mem {D C : Type} {ops : LayoutOps D C} (hlaw : L
         simpa [bs, blocksList, assignSynLabels_lbls] using h1.symm
       rw [← hlbls_eq] at hl_def
       obtain ⟨bid, hbid, hmem_bid⟩ := (mem_flatMap_lbls_iff bs l).mp hl_def
-      have hbid_ord : bid ∈ order := hall bid hbid
-      rw [← collectLabels_mem_iff hlaw]
-      unfold emitPerm
-      let ct := collectTerms ops bs flipMask order
+      let c := repAt rep bid
+      have hc_lt : c < bs.size := hdv.rep_lt bid hbid
+      have hc_can : repAt rep c = c := hdv.rep_idem bid hbid
+      have hc_ord : c ∈ keptOrder := hdv.canon_in_kept c hc_lt hc_can
+      unfold emitPermDedup
+      let mla := buildMergedLabelArrays bs rep
+      let ct := collectTermsDedup ops bs mla.2.2 flipMask keptOrder
+      have ho_sz : mla.1.size = bs.size := mergedOrigArr_size bs rep
+      have hs_sz : mla.2.1.size = bs.size := mergedSynArr_size bs rep
       have hts : ∀ p ∈ ct.1, p.1 < bs.size ∧ ∀ d ∈ p.2, ops.labelOf? d = none := fun p hp => by
-        have h1 : p.1 ∈ order := by
-          rw [← collectTerms_bids ops bs flipMask order]; exact List.mem_map_of_mem hp
-        exact ⟨hlt p.1 h1, collectTerms_noLab hlaw bs flipMask order p hp⟩
-      change l ∈ collectLabels ops (ct.1.flatMap fun (bid, td) => emitOneBlock ops bs ct.2 bid td)
-      rw [collectLabels_emitPerm_sub hlaw hcleanBs ct.2 ct.1 hts, List.mem_flatMap]
-      have hmem_p : ∃ td, (bid, td) ∈ ct.1 := by
-        rw [← collectTerms_bids ops bs flipMask order] at hbid_ord
-        rcases List.mem_map.mp hbid_ord with ⟨⟨b', td⟩, hmp, hbeq⟩
+        have h1 : p.1 ∈ keptOrder := by
+          rw [← collectTermsDedup_bids ops bs mla.2.2 flipMask keptOrder]
+          exact List.mem_map_of_mem hp
+        exact ⟨hdv.kept_lt p.1 h1,
+          collectTermsDedup_noLab hlaw bs mla.2.2 flipMask keptOrder p hp⟩
+      change l ∈ collectLabels ops
+        (ct.1.flatMap fun (c', td) => emitOneBlockDedup ops bs mla.1 mla.2.1 ct.2 c' td)
+      rw [collectLabels_emitPermDedup_sub hlaw hcleanBs mla.1 mla.2.1 ho_sz hs_sz ct.2 ct.1 hts,
+        List.mem_flatMap]
+      have hmem_p : ∃ td, (c, td) ∈ ct.1 := by
+        rw [← collectTermsDedup_bids ops bs mla.2.2 flipMask keptOrder] at hc_ord
+        rcases List.mem_map.mp hc_ord with ⟨⟨b', td⟩, hmp, hbeq⟩
         simp only at hbeq; subst hbeq; exact ⟨td, hmp⟩
       rcases hmem_p with ⟨td, hmp⟩
-      refine ⟨(bid, td), hmp, ?_⟩
-      simp only [hbid, ↓reduceDIte, List.mem_append]
-      exact Or.inl hmem_bid
+      refine ⟨(c, td), hmp, ?_⟩
+      simp only [hc_lt, ↓reduceDIte, List.mem_append]
+      exact Or.inl ((mergedOrigArr_mem_iff hdv.rep_size hc_lt hc_can l).mpr ⟨bid, hbid, rfl,
+        hmem_bid⟩)
 
 /-- Every label in `layoutDirs ops dirs` is either already in `dirs` or a fresh synthetic label
 `Rega.lname fn a` (where `dirs` starts with `ops.mkLabel fn`). -/
@@ -866,24 +1586,36 @@ theorem layoutDirs_label_mem_or_syn {D C : Type} {ops : LayoutOps D C} (hlaw : L
       rw [hget, assignSynLabels_getElem fn base 0 rawBlocks i hi']
       have hci := hcleanRaw rawBlocks[i] (List.getElem_mem hi')
       split <;> exact hci
-    simp only [checkPerm, Bool.and_eq_true, beq_iff_eq] at hcp
-    rcases hcp with ⟨⟨⟨holen, _⟩, hperm⟩, _⟩
-    have ⟨hlt, _, _⟩ := isPermAux_complete holen hperm
-    rw [← collectLabels_mem_iff hlaw] at hm
-    unfold emitPerm at hm
-    let ct := collectTerms ops bs flipMask order
+    obtain ⟨rep, keptOrder, hdv, hemit⟩ :=
+      emitPerm_exists_dedup (ops := ops) (bs := bs) (order := order) (flipMask := flipMask) hcp
+    change ops.mkLabel l ∈ emitPerm ops bs order flipMask at hm
+    rw [hemit, ← collectLabels_mem_iff hlaw] at hm
+    unfold emitPermDedup at hm
+    let mla := buildMergedLabelArrays bs rep
+    let ct := collectTermsDedup ops bs mla.2.2 flipMask keptOrder
+    have ho_sz : mla.1.size = bs.size := mergedOrigArr_size bs rep
+    have hs_sz : mla.2.1.size = bs.size := mergedSynArr_size bs rep
     have hts : ∀ p ∈ ct.1, p.1 < bs.size ∧ ∀ d ∈ p.2, ops.labelOf? d = none := fun p hp => by
-      have h1 : p.1 ∈ order := by
-        rw [← collectTerms_bids ops bs flipMask order]; exact List.mem_map_of_mem hp
-      exact ⟨hlt p.1 h1, collectTerms_noLab hlaw bs flipMask order p hp⟩
+      have h1 : p.1 ∈ keptOrder := by
+        rw [← collectTermsDedup_bids ops bs mla.2.2 flipMask keptOrder]
+        exact List.mem_map_of_mem hp
+      exact ⟨hdv.kept_lt p.1 h1,
+        collectTermsDedup_noLab hlaw bs mla.2.2 flipMask keptOrder p hp⟩
     change l ∈ collectLabels ops
-      (ct.1.flatMap fun (bid, td) => emitOneBlock ops bs ct.2 bid td) at hm
-    rw [collectLabels_emitPerm_sub hlaw hcleanBs ct.2 ct.1 hts, List.mem_flatMap] at hm
-    rcases hm with ⟨⟨bid, td⟩, hmp, hmem⟩
-    have hbid : bid < bs.size := (hts (bid, td) hmp).1
-    simp only [hbid, ↓reduceDIte, List.mem_append] at hmem
+      (ct.1.flatMap fun (c, td) => emitOneBlockDedup ops bs mla.1 mla.2.1 ct.2 c td) at hm
+    rw [collectLabels_emitPermDedup_sub hlaw hcleanBs mla.1 mla.2.1 ho_sz hs_sz ct.2 ct.1 hts,
+      List.mem_flatMap] at hm
+    rcases hm with ⟨⟨c, td⟩, hmp, hmem⟩
+    have hc_ord : c ∈ keptOrder := by
+      rw [← collectTermsDedup_bids ops bs mla.2.2 flipMask keptOrder]
+      exact List.mem_map_of_mem hmp
+    have hc_lt : c < bs.size := hdv.kept_lt c hc_ord
+    have hc_can : repAt rep c = c := hdv.kept_canon c hc_ord
+    simp only [hc_lt, ↓reduceDIte, List.mem_append] at hmem
     rcases hmem with hl_orig | hl_syn
     · left
+      obtain ⟨bid, hbid, _, hl_bid⟩ :=
+        (mergedOrigArr_mem_iff hdv.rep_size hc_lt hc_can l).mp hl_orig
       rw [← collectLabels_mem_iff hlaw]
       have hlbls_eq : bs.toList.flatMap (·.lbls) = defined := by
         have h1 := collectLabels_flatMap_origDirs hlaw rawBlocks hcleanRaw
@@ -891,20 +1623,21 @@ theorem layoutDirs_label_mem_or_syn {D C : Type} {ops : LayoutOps D C} (hlaw : L
         simpa [bs, blocksList, assignSynLabels_lbls] using h1.symm
       change l ∈ defined
       rw [← hlbls_eq]
-      exact (mem_flatMap_lbls_iff bs l).mpr ⟨bid, hbid, hl_orig⟩
+      exact (mem_flatMap_lbls_iff bs l).mpr ⟨bid, hbid, hl_bid⟩
     · right
+      have hl_syn' := (List.mem_filter.mp hl_syn).1
+      obtain ⟨bid, hbid, _, hs_bid⟩ :=
+        (mergedSynArr_mem_iff hdv.rep_size hc_lt hc_can l).mp hl_syn'
       have hi' : bid < rawBlocks.length := by
         simpa [bs, blocksList, assignSynLabels_length] using hbid
       have hget : bs[bid] = blocksList[bid]'(by simpa [bs] using hbid) := rfl
-      rw [hget, assignSynLabels_getElem fn base 0 rawBlocks bid hi'] at hl_syn
+      rw [hget, assignSynLabels_getElem fn base 0 rawBlocks bid hi'] at hs_bid
       by_cases hemp : rawBlocks[bid].lbls.isEmpty = true
-      · simp only [hemp, ↓reduceIte] at hl_syn
-        split at hl_syn
-        · simp only [List.mem_singleton] at hl_syn; exact ⟨base + 0 + bid, hl_syn⟩
-        · cases hl_syn
-      · simp only [hemp, Bool.false_eq_true, ↓reduceIte] at hl_syn
-        rw [hsynNone rawBlocks[bid] (List.getElem_mem hi')] at hl_syn
-        cases hl_syn
+      · simp only [hemp, ↓reduceIte, Option.some.injEq] at hs_bid
+        exact ⟨base + 0 + bid, hs_bid.symm⟩
+      · simp only [hemp, Bool.false_eq_true, ↓reduceIte] at hs_bid
+        rw [hsynNone rawBlocks[bid] (List.getElem_mem hi')] at hs_bid
+        cases hs_bid
 
 private theorem nodup_flatMap_disj {α β : Type} {xs : List α} {f : α → List β}
     (hnd : xs.Nodup)
@@ -925,6 +1658,26 @@ private theorem nodup_flatMap_disj {α β : Type} {xs : List α} {f : α → Lis
     rcases List.mem_flatMap.mp hbr with ⟨y, hy, hby⟩
     have hne : a ≠ y := fun heq => hnd.1 (heq ▸ hy)
     exact hdisj a List.mem_cons_self y (List.mem_cons_of_mem a hy) hne b hba hby
+
+private theorem nodup_filter_of_nodup {α : Type} (p : α → Bool) {xs : List α} (h : xs.Nodup) :
+    (xs.filter p).Nodup := by
+  induction xs with
+  | nil => exact List.nodup_nil
+  | cons a rest ih =>
+    rw [List.nodup_cons] at h
+    simp only [List.filter_cons]
+    split
+    · exact List.nodup_cons.mpr ⟨fun hm => h.1 (List.mem_filter.mp hm).1, ih h.2⟩
+    · exact ih h.2
+
+private theorem filterMap_eq_flatMap_opt {α β : Type} (f : α → Option β) :
+    ∀ (xs : List α), xs.filterMap f = xs.flatMap (fun x => match f x with
+      | some y => [y]
+      | none => [])
+  | [] => rfl
+  | x :: rest => by
+    simp only [List.filterMap_cons, List.flatMap_cons]
+    cases f x <;> simp [filterMap_eq_flatMap_opt f rest]
 
 /-- Helper: if `(bs.toList.flatMap (·.lbls)).Nodup`, then each `bs[i].lbls` is `Nodup` and distinct
 blocks have disjoint `lbls`. -/
@@ -1014,9 +1767,6 @@ theorem layoutDirs_labelsUnique {D C : Type} {ops : LayoutOps D C} (hlaw : Layou
         rw [hget, assignSynLabels_getElem fn base 0 rawBlocks i hi']
         have hci := hcleanRaw rawBlocks[i] (List.getElem_mem hi')
         split <;> exact hci
-      simp only [checkPerm, Bool.and_eq_true, beq_iff_eq] at hcp
-      rcases hcp with ⟨⟨⟨holen, _⟩, hperm⟩, _⟩
-      have ⟨hlt, hnd_ord, _⟩ := isPermAux_complete holen hperm
       have hlbls_eq : bs.toList.flatMap (·.lbls) = defined := by
         have h1 := collectLabels_flatMap_origDirs hlaw rawBlocks hcleanRaw
         rw [hrec] at h1
@@ -1040,107 +1790,149 @@ theorem layoutDirs_labelsUnique {D C : Type} {ops : LayoutOps D C} (hlaw : Layou
           exact ⟨hs.symm, hfresh_i⟩
         · simp only [hemp, Bool.false_eq_true, ↓reduceIte] at hs
           rw [hsynNone rawBlocks[i] (List.getElem_mem hi')] at hs; cases hs
-      unfold emitPerm
-      let ct := collectTerms ops bs flipMask order
+      obtain ⟨rep, keptOrder, hdv, hemit⟩ :=
+        emitPerm_exists_dedup (ops := ops) (bs := bs) (order := order) (flipMask := flipMask) hcp
+      change (collectLabels ops (emitPerm ops bs order flipMask)).Nodup
+      rw [hemit]
+      unfold emitPermDedup
+      let mla := buildMergedLabelArrays bs rep
+      let ct := collectTermsDedup ops bs mla.2.2 flipMask keptOrder
+      have ho_sz : mla.1.size = bs.size := mergedOrigArr_size bs rep
+      have hs_sz : mla.2.1.size = bs.size := mergedSynArr_size bs rep
       have hts : ∀ p ∈ ct.1, p.1 < bs.size ∧ ∀ d ∈ p.2, ops.labelOf? d = none := fun p hp => by
-        have h1 : p.1 ∈ order := by
-          rw [← collectTerms_bids ops bs flipMask order]; exact List.mem_map_of_mem hp
-        exact ⟨hlt p.1 h1, collectTerms_noLab hlaw bs flipMask order p hp⟩
+        have h1 : p.1 ∈ keptOrder := by
+          rw [← collectTermsDedup_bids ops bs mla.2.2 flipMask keptOrder]
+          exact List.mem_map_of_mem hp
+        exact ⟨hdv.kept_lt p.1 h1,
+          collectTermsDedup_noLab hlaw bs mla.2.2 flipMask keptOrder p hp⟩
       change (collectLabels ops
-        (ct.1.flatMap fun (bid, td) => emitOneBlock ops bs ct.2 bid td)).Nodup
-      rw [collectLabels_emitPerm_sub hlaw hcleanBs ct.2 ct.1 hts]
-      -- Notice the inner function only depends on `p.1`; rewrite via `List.flatMap_map`!
-      have hfm : (ct.1.flatMap fun (bid, _) =>
-          if h : bid < bs.size then
-            bs[bid].lbls ++
-              match bs[bid].synLbl? with
-              | some s => if ct.2.contains s then [s] else []
-              | none => []
+        (ct.1.flatMap fun (c, td) => emitOneBlockDedup ops bs mla.1 mla.2.1 ct.2 c td)).Nodup
+      rw [collectLabels_emitPermDedup_sub hlaw hcleanBs mla.1 mla.2.1 ho_sz hs_sz ct.2 ct.1 hts]
+      have hfm : (ct.1.flatMap fun (c, _) =>
+          if hc : c < bs.size then
+            mla.1[c]'(ho_sz ▸ hc) ++ (mla.2.1[c]'(hs_sz ▸ hc)).filter (ct.2.contains ·)
           else []) =
-        order.flatMap fun bid =>
-          if h : bid < bs.size then
-            bs[bid].lbls ++
-              match bs[bid].synLbl? with
-              | some s => if ct.2.contains s then [s] else []
-              | none => []
+        keptOrder.flatMap fun c =>
+          if hc : c < bs.size then
+            mla.1[c]'(ho_sz ▸ hc) ++ (mla.2.1[c]'(hs_sz ▸ hc)).filter (ct.2.contains ·)
           else [] := by
-        rw [← collectTerms_bids ops bs flipMask order, List.flatMap_map]
+        rw [← collectTermsDedup_bids ops bs mla.2.2 flipMask keptOrder, List.flatMap_map]
       rw [hfm]
-      refine nodup_flatMap_disj hnd_ord ?_ ?_
-      · intro bid hbid_m
-        have hbid : bid < bs.size := hlt bid hbid_m
-        simp only [hbid, ↓reduceDIte, List.nodup_append]
-        refine ⟨hnd_each bid hbid, ?_, ?_⟩
-        · cases bs[bid].synLbl? with
-          | none => exact List.nodup_nil
-          | some s =>
-            simp only
-            by_cases hc : ct.2.contains s = true
-            · simp only [hc, ↓reduceIte]; simp
-            · simp only [Bool.eq_false_iff.mpr hc, Bool.false_eq_true, ↓reduceIte]
-              exact List.nodup_nil
-        · intro l hl l' hs heq
+      let extras := addExtraBids bs.size rep (Array.replicate bs.size [])
+      have hex_sz : extras.size = bs.size := by dsimp only [extras]; rw [addExtraBids_size]; simp
+      have hmems_nd : ∀ c (hc : c < bs.size), repAt rep c = c →
+          (c :: extras[c]'(hex_sz ▸ hc)).Nodup ∧
+          (∀ m ∈ c :: extras[c]'(hex_sz ▸ hc), m < bs.size ∧ repAt rep m = c) := by
+        intro c hc hcan
+        have hnd_ex : (extras[c]'(hex_sz ▸ hc)).Nodup := by
+          dsimp only [extras]
+          exact addExtraBids_nodup rep bs.size (Array.replicate bs.size [])
+            (by have := hdv.rep_size; omega)
+            (fun d _ => ⟨by simp, by simp⟩) c (by simp [hc])
+        have hc_not : c ∉ extras[c]'(hex_sz ▸ hc) := by
+          intro hm
+          dsimp only [extras] at hm
+          have := (addExtraBids_mem rep bs.size (Array.replicate bs.size []) c (by simp [hc])
+            (by have := hdv.rep_size; omega) c).mp hm
+          rcases this with ⟨_, hne, _⟩ | hnil
+          · exact hne rfl
+          · simp at hnil
+        refine ⟨List.nodup_cons.mpr ⟨hc_not, hnd_ex⟩, fun m hm => ?_⟩
+        rcases List.mem_cons.mp hm with rfl | hm'
+        · exact ⟨hc, hcan⟩
+        · dsimp only [extras] at hm'
+          have := (addExtraBids_mem rep bs.size (Array.replicate bs.size []) c (by simp [hc])
+            (by have := hdv.rep_size; omega) m).mp hm'
+          rcases this with ⟨hmlt, _, hrm⟩ | hnil
+          · exact ⟨hmlt, hrm⟩
+          · simp at hnil
+      refine nodup_flatMap_disj hdv.kept_nodup ?_ ?_
+      · intro c hc_ord
+        have hc : c < bs.size := hdv.kept_lt c hc_ord
+        have hcan : repAt rep c = c := hdv.kept_canon c hc_ord
+        have ⟨hm_nd, hm_prop⟩ := hmems_nd c hc hcan
+        simp only [hc, ↓reduceDIte, List.nodup_append]
+        refine ⟨?_, ?_, ?_⟩
+        · have horig_def : mla.1[c]'(ho_sz ▸ hc) =
+              (c :: extras[c]'(hex_sz ▸ hc)).flatMap
+                (fun m => if hm : m < bs.size then bs[m].lbls else []) := by
+            have hex_sz' :
+                (addExtraBids bs.size rep (Array.replicate bs.size [])).size = bs.size := hex_sz
+            dsimp only [mla, extras, buildMergedLabelArrays]
+            simp only [Array.getElem_ofFn, hex_sz', hc, ↓reduceDIte]
+          rw [horig_def]
+          refine nodup_flatMap_disj hm_nd (fun m hm => ?_) (fun m1 hm1 m2 hm2 hne l hl1 hl2 => ?_)
+          · have hmlt := (hm_prop m hm).1
+            simp only [hmlt, ↓reduceDIte]; exact hnd_each m hmlt
+          · have hm1lt := (hm_prop m1 hm1).1
+            have hm2lt := (hm_prop m2 hm2).1
+            simp only [hm1lt, hm2lt, ↓reduceDIte] at hl1 hl2
+            exact hdisj_each m1 m2 hm1lt hm2lt hne l hl1 hl2
+        · apply nodup_filter_of_nodup
+          have hsyn_def : mla.2.1[c]'(hs_sz ▸ hc) =
+              (c :: extras[c]'(hex_sz ▸ hc)).filterMap
+                (fun m => if hm : m < bs.size then bs[m].synLbl? else none) := by
+            have hex_sz' :
+                (addExtraBids bs.size rep (Array.replicate bs.size [])).size = bs.size := hex_sz
+            dsimp only [mla, extras, buildMergedLabelArrays]
+            simp only [Array.getElem_ofFn, hex_sz', hc, ↓reduceDIte]
+          rw [hsyn_def, filterMap_eq_flatMap_opt]
+          refine nodup_flatMap_disj hm_nd (fun m hm => ?_) (fun m1 hm1 m2 hm2 hne s hs1 hs2 => ?_)
+          · have hmlt := (hm_prop m hm).1
+            simp only [hmlt, ↓reduceDIte]
+            cases bs[m].synLbl? <;> simp
+          · have hm1lt := (hm_prop m1 hm1).1
+            have hm2lt := (hm_prop m2 hm2).1
+            simp only [hm1lt, hm2lt, ↓reduceDIte] at hs1 hs2
+            cases h1 : bs[m1].synLbl? with
+            | none => simp [h1] at hs1
+            | some s1 =>
+              cases h2 : bs[m2].synLbl? with
+              | none => simp [h2] at hs2
+              | some s2 =>
+                simp only [h1, h2, List.mem_singleton] at hs1 hs2
+                have ⟨he1, _⟩ := hsyn_info m1 hm1lt s1 h1
+                have ⟨he2, _⟩ := hsyn_info m2 hm2lt s2 h2
+                have hss : s1 = s2 := hs1.symm.trans hs2
+                rw [← hss] at he2
+                have := Rega.lname_inj (he1.symm.trans he2)
+                exact hne (by omega)
+        · intro l hl s hs heq
           subst heq
-          cases hsb : bs[bid].synLbl? with
-          | none => simp [hsb] at hs
-          | some s =>
-            simp only [hsb] at hs
-            by_cases hc : ct.2.contains s = true
-            · simp only [hc, ↓reduceIte, List.mem_singleton] at hs
-              have ⟨_, hnot⟩ := hsyn_info bid hbid s hsb
-              have hmem_d : s ∈ defined := by
-                rw [← hlbls_eq, ← hs]; exact (mem_flatMap_lbls_iff bs l).mpr ⟨bid, hbid, hl⟩
-              exact hnot hmem_d
-            · simp only [Bool.eq_false_iff.mpr hc, Bool.false_eq_true, ↓reduceIte,
-                List.not_mem_nil] at hs
+          obtain ⟨m1, hm1lt, _, hl1⟩ := (mergedOrigArr_mem_iff hdv.rep_size hc hcan l).mp hl
+          obtain ⟨m2, hm2lt, _, hs2⟩ :=
+            (mergedSynArr_mem_iff hdv.rep_size hc hcan l).mp (List.mem_filter.mp hs).1
+          have ⟨_, hnot⟩ := hsyn_info m2 hm2lt l hs2
+          exact hnot (by rw [← hlbls_eq]; exact (mem_flatMap_lbls_iff bs l).mpr ⟨m1, hm1lt, hl1⟩)
       · intro x hx y hy hne l hlx hly
-        have hxlt : x < bs.size := hlt x hx
-        have hylt : y < bs.size := hlt y hy
+        have hxlt : x < bs.size := hdv.kept_lt x hx
+        have hylt : y < bs.size := hdv.kept_lt y hy
+        have hxcan : repAt rep x = x := hdv.kept_canon x hx
+        have hycan : repAt rep y = y := hdv.kept_canon y hy
         simp only [hxlt, hylt, ↓reduceDIte, List.mem_append] at hlx hly
         rcases hlx with hlx1 | hlx2 <;> rcases hly with hly1 | hly2
-        · exact hdisj_each x y hxlt hylt hne l hlx1 hly1
-        · cases hsy : bs[y].synLbl? with
-          | none => simp [hsy] at hly2
-          | some s =>
-            simp only [hsy] at hly2
-            by_cases hc : ct.2.contains s = true
-            · simp only [hc, ↓reduceIte, List.mem_singleton] at hly2
-              have ⟨_, hnot⟩ := hsyn_info y hylt s hsy
-              exact hnot (by
-                rw [← hlbls_eq, ← hly2]; exact (mem_flatMap_lbls_iff bs l).mpr ⟨x, hxlt, hlx1⟩)
-            · simp only [Bool.eq_false_iff.mpr hc, Bool.false_eq_true, ↓reduceIte,
-                List.not_mem_nil] at hly2
-        · cases hsx : bs[x].synLbl? with
-          | none => simp [hsx] at hlx2
-          | some s =>
-            simp only [hsx] at hlx2
-            by_cases hc : ct.2.contains s = true
-            · simp only [hc, ↓reduceIte, List.mem_singleton] at hlx2
-              have ⟨_, hnot⟩ := hsyn_info x hxlt s hsx
-              exact hnot (by
-                rw [← hlbls_eq, ← hlx2]; exact (mem_flatMap_lbls_iff bs l).mpr ⟨y, hylt, hly1⟩)
-            · simp only [Bool.eq_false_iff.mpr hc, Bool.false_eq_true, ↓reduceIte,
-                List.not_mem_nil] at hlx2
-        · cases hsx : bs[x].synLbl? with
-          | none => simp [hsx] at hlx2
-          | some sx =>
-            cases hsy : bs[y].synLbl? with
-            | none => simp [hsy] at hly2
-            | some sy =>
-              simp only [hsx] at hlx2; simp only [hsy] at hly2
-              by_cases hcx : ct.2.contains sx = true
-              · by_cases hcy : ct.2.contains sy = true
-                · simp only [hcx, hcy, ↓reduceIte, List.mem_singleton] at hlx2 hly2
-                  have ⟨h1, _⟩ := hsyn_info x hxlt sx hsx
-                  have ⟨h2, _⟩ := hsyn_info y hylt sy hsy
-                  have hxy : sx = sy := hlx2.symm.trans hly2
-                  rw [← hxy] at h2
-                  have heq := Rega.lname_inj (h1.symm.trans h2)
-                  exact hne (by omega)
-                · simp only [Bool.eq_false_iff.mpr hcy, Bool.false_eq_true, ↓reduceIte,
-                    List.not_mem_nil] at hly2
-              · simp only [Bool.eq_false_iff.mpr hcx, Bool.false_eq_true, ↓reduceIte,
-                  List.not_mem_nil] at hlx2
+        · obtain ⟨mx, hmx, hrmx, hl_mx⟩ := (mergedOrigArr_mem_iff hdv.rep_size hxlt hxcan l).mp hlx1
+          obtain ⟨my, hmy, hrmy, hl_my⟩ := (mergedOrigArr_mem_iff hdv.rep_size hylt hycan l).mp hly1
+          have hne_m : mx ≠ my := fun he => hne (hrmx.symm.trans (he ▸ hrmy))
+          exact hdisj_each mx my hmx hmy hne_m l hl_mx hl_my
+        · obtain ⟨mx, hmx, _, hl_mx⟩ := (mergedOrigArr_mem_iff hdv.rep_size hxlt hxcan l).mp hlx1
+          obtain ⟨my, hmy, _, hs_my⟩ :=
+            (mergedSynArr_mem_iff hdv.rep_size hylt hycan l).mp (List.mem_filter.mp hly2).1
+          have ⟨_, hnot⟩ := hsyn_info my hmy l hs_my
+          exact hnot (by rw [← hlbls_eq]; exact (mem_flatMap_lbls_iff bs l).mpr ⟨mx, hmx, hl_mx⟩)
+        · obtain ⟨mx, hmx, _, hs_mx⟩ :=
+            (mergedSynArr_mem_iff hdv.rep_size hxlt hxcan l).mp (List.mem_filter.mp hlx2).1
+          obtain ⟨my, hmy, _, hl_my⟩ := (mergedOrigArr_mem_iff hdv.rep_size hylt hycan l).mp hly1
+          have ⟨_, hnot⟩ := hsyn_info mx hmx l hs_mx
+          exact hnot (by rw [← hlbls_eq]; exact (mem_flatMap_lbls_iff bs l).mpr ⟨my, hmy, hl_my⟩)
+        · obtain ⟨mx, hmx, hrmx, hs_mx⟩ :=
+            (mergedSynArr_mem_iff hdv.rep_size hxlt hxcan l).mp (List.mem_filter.mp hlx2).1
+          obtain ⟨my, hmy, hrmy, hs_my⟩ :=
+            (mergedSynArr_mem_iff hdv.rep_size hylt hycan l).mp (List.mem_filter.mp hly2).1
+          have ⟨he1, _⟩ := hsyn_info mx hmx l hs_mx
+          have ⟨he2, _⟩ := hsyn_info my hmy l hs_my
+          have hm_eq : mx = my := by have := Rega.lname_inj (he1.symm.trans he2); omega
+          exact hne (hrmx.symm.trans (hm_eq ▸ hrmy))
 
 end BlockLayout
 end LeanQbe.T
