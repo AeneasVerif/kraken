@@ -2080,6 +2080,417 @@ public theorem matchCopyBody_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
   | _, _, .hlt, _, _, _, hm, _ => by unfold matchCopyBody at hm; cases hm
   | _, _, .group .., _, _, _, hm, _ => by unfold matchCopyBody at hm; cases hm
 
+/-! ## Section 5: `widenFillVec16Single` & `copyWidenTF` WF Preservation -/
+
+public theorem matchAddImm64_ts {targetIdx : Nat} {targetOff : BitVec 64} {ts : List Ty}
+    {op : Op K ts} (h : matchAddImm64 targetIdx targetOff op = true) : ts = [i64] := by
+  rcases op with ⟨code, args⟩
+  cases code with
+  | add t =>
+    dsimp only [matchAddImm64] at h; split at h
+    · next ht => rw [ht]
+    · cases h
+  | _ => simp [matchAddImm64] at h
+
+private theorem checkArg_var_iff {G : List Ty} {t : Ty} {idx : Nat} :
+    checkArg G t (.var idx) = true ↔ listGet? G idx = some t := by
+  dsimp only [checkArg]
+  cases h : listGet? G idx with
+  | none => simp
+  | some ty => cases hdec : tyDecEq ty t <;> simp_all
+
+private theorem listGet?_append_lt {α : Type} :
+    ∀ (l1 l2 : List α) (i : Nat), i < l1.length → listGet? (l1 ++ l2) i = listGet? l1 i
+  | [], _, _, hi => by simp at hi
+  | _ :: _, _, 0, _ => rfl
+  | _ :: xs, l2, i + 1, hi =>
+    listGet?_append_lt xs l2 i (by simp only [List.length_cons] at hi; omega)
+
+public theorem matchStepTail_eq_some {rs : List Ty} {w iIdx : Nat} {step : BitVec w} {tf : TFlat rs}
+    (hm : matchStepTail w tf = some (iIdx, step)) :
+    tf = .let_ (op2 (.add (.bits w)) (.var iIdx) (.imm step))
+      (.jump (ts := [.bits w]) 0 (.var 0, ())) ∨
+    tf = .let_ (op2 (.add (.bits w)) (.imm step) (.var iIdx))
+      (.jump (ts := [.bits w]) 0 (.var 0, ())) := by
+  unfold matchStepTail at hm
+  split at hm
+  · next t1 op t3 a3 =>
+    split at hm
+    · next heq =>
+      rw [Bool.and_eq_true, beq_iff_eq, beq_iff_eq] at heq; rcases heq with ⟨rfl, rfl⟩
+      split at hm
+      · rcases op with ⟨code, args⟩
+        dsimp only at hm
+        cases code with
+        | add t =>
+          rcases args with ⟨a, b, ⟨⟩⟩
+          have hm' : (if ht : Ty.bits w = Ty.bits w then
+              let (a', b', ()) := ht ▸ (a, b, ())
+              match a', b' with
+              | .var iIdx, .imm step => some (iIdx, step)
+              | .imm step, .var iIdx => some (iIdx, step)
+              | _, _ => none
+            else none) = some (iIdx, step) := hm
+          rw [dite_eq_left rfl] at hm'
+          cases a <;> cases b <;> dsimp only at hm' <;> try (cases hm'; done)
+          · cases hm'; exact Or.inl rfl
+          · cases hm'; exact Or.inr rfl
+        | _ => dsimp only at hm; cases hm
+      · cases hm
+    · cases hm
+  · cases hm
+
+private theorem matchStepTail_wf {rs : List Ty} {w iIdx : Nat} {step : BitVec w}
+    {G : List Ty} {D : List (List Ty)} {tf : TFlat rs}
+    (hwf : tf.wfCheck G D = true) (hm : matchStepTail w tf = some (iIdx, step)) :
+    listGet? G iIdx = some (.bits w) := by
+  rcases matchStepTail_eq_some hm with rfl | rfl <;>
+    (dsimp only [op2] at hwf; rw [wfCheck_let_eq, Bool.and_eq_true, checkArgs_pair_eq,
+      Bool.and_eq_true] at hwf)
+  · exact checkArg_var_iff.mp hwf.1.1
+  · exact checkArg_var_iff.mp hwf.1.2
+
+private theorem matchContigI64Stores_wf {rs : List Ty} {w ptrIdx halfN iIdx : Nat}
+    {fill64 : BitVec 64} {step : BitVec w} {D : List (List Ty)} :
+    ∀ (k : Nat) (tf : TFlat rs) (GTemps GBase : List Ty),
+      1 ≤ k → k ≤ 64 → GTemps.length = k - 1 →
+      tf.wfCheck (GTemps ++ GBase) D = true →
+      matchContigI64Stores w fill64 ptrIdx k tf = some (halfN, iIdx, step) →
+      2 ≤ halfN ∧ halfN ≤ 32 ∧
+        (2 * halfN - 1 ≤ iIdx → listGet? GBase (iIdx - (2 * halfN - 1)) = some (.bits w))
+  | k, .let_ (ts := ts) op (.store (t := t) v a rest), GTemps, GBase, hk, hk64, hlen, hwf, hm => by
+    dsimp only [matchContigI64Stores] at hm; split at hm
+    · next ht =>
+      subst ht; cases v with
+      | var _ => cases hm
+      | imm c =>
+        cases a with
+        | imm _ => cases hm
+        | var idx =>
+          cases idx with
+          | succ _ => cases hm
+          | zero =>
+            have hm' : (if (k < 64 && matchAddImm64 (ptrIdx + (k - 1))
+                (BitVec.ofNat 64 (8 * k)) op && (c == fill64)) = true then
+                matchContigI64Stores w fill64 ptrIdx (k + 1) rest else none) =
+                some (halfN, iIdx, step) := hm
+            split at hm'
+            · next hcond =>
+              simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond
+              rw [wfCheck_let_eq, Bool.and_eq_true, wfCheck_store_eq,
+                Bool.and_eq_true, Bool.and_eq_true] at hwf
+              have hts := matchAddImm64_ts hcond.1.2; subst hts
+              exact matchContigI64Stores_wf (k + 1) rest (i64 :: GTemps) GBase
+                (by omega) (by omega) (by simp [hlen]; omega) hwf.2.2 hm'
+            · cases hm'
+    · cases hm
+  | k, .let_ (ts := ts) op (.jump (ts := tsJ) j argsJ), GTemps, GBase, hk, hk64, hlen, hwf, hm => by
+    dsimp only [matchContigI64Stores] at hm; split at hm
+    · next hcond =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
+      rcases Option.map_eq_some_iff.mp hm with ⟨⟨iIdx', step'⟩, hst, heq⟩; cases heq
+      have hget := matchStepTail_wf hwf hst
+      refine ⟨by omega, by omega, fun hge => ?_⟩
+      rw [listGet?_append_drop GTemps GBase iIdx' (by omega),
+        show iIdx' - GTemps.length = iIdx' - (2 * (k / 2) - 1) by omega] at hget
+      exact hget
+    · cases hm
+  | k, .let_ _ (.let_ ..), _, _, _, _, _, _, hm | k, .let_ _ (.load ..), _, _, _, _, _, _, hm
+  | k, .let_ _ (.call ..), _, _, _, _, _, _, hm | k, .let_ _ (.jnz ..), _, _, _, _, _, _, hm
+  | k, .let_ _ (.ret ..), _, _, _, _, _, _, hm | k, .let_ _ (.exit ..), _, _, _, _, _, _, hm
+  | k, .let_ _ .hlt, _, _, _, _, _, _, hm | k, .let_ _ (.group ..), _, _, _, _, _, _, hm
+  | k, .load .., _, _, _, _, _, _, hm | k, .store .., _, _, _, _, _, _, hm
+  | k, .call .., _, _, _, _, _, _, hm | k, .jnz .., _, _, _, _, _, _, hm
+  | k, .jump .., _, _, _, _, _, _, hm | k, .ret .., _, _, _, _, _, _, hm
+  | k, .exit .., _, _, _, _, _, _, hm | k, .hlt, _, _, _, _, _, _, hm
+  | k, .group .., _, _, _, _, _, _, hm => by
+    dsimp only [matchContigI64Stores] at hm; split at hm
+    · rcases Option.map_eq_some_iff.mp hm with ⟨⟨_, _⟩, hst, _⟩; simp [matchStepTail] at hst
+    · cases hm
+
+private theorem wfCheck_mkV4i32StoreChainGo {rs : List Ty} {D : List (List Ty)}
+    (vfill0 ptr0 : Nat) :
+    ∀ (m r : Nat) (tail : TFlat rs) (G : List Ty),
+      1 ≤ m → listGet? G (ptr0 + (m - 1)) = some i64 →
+      listGet? G (vfill0 + (m - 1)) = some v4i32 →
+      (∀ GAdd : List Ty, GAdd.length = r → tail.wfCheck (GAdd ++ G) D = true) →
+      (mkV4i32StoreChainGo vfill0 ptr0 m r tail).wfCheck G D = true
+  | _, 0, _, _, _, _, _, htail => htail [] rfl
+  | m, r + 1, tail, G, hm, hp, hv, htail => by
+    dsimp only [mkV4i32StoreChainGo, op2]
+    rw [wfCheck_let_eq, Bool.and_eq_true, checkArgs_pair_eq, Bool.and_eq_true,
+      wfCheck_store_eq, Bool.and_eq_true, Bool.and_eq_true]
+    refine ⟨⟨checkArg_var_iff.mpr hp, rfl⟩, ⟨⟨?_, rfl⟩, ?_⟩⟩
+    · apply checkArg_var_iff.mpr
+      rw [pushTypes_cons_eq, pushTypes_nil_eq, show vfill0 + m = (vfill0 + (m - 1)) + 1 by omega]
+      exact hv
+    · refine wfCheck_mkV4i32StoreChainGo vfill0 ptr0 (m + 1) r tail (i64 :: G) (by omega) ?_ ?_ ?_
+      · rw [show ptr0 + (m + 1 - 1) = (ptr0 + (m - 1)) + 1 by omega]; exact hp
+      · rw [show vfill0 + (m + 1 - 1) = (vfill0 + (m - 1)) + 1 by omega]; exact hv
+      · intro GAdd hlen
+        have h := htail (GAdd ++ [i64]) (by simp [hlen]); rwa [List.append_assoc] at h
+
+private theorem wfCheck_mkV4i32StoreChain {rs : List Ty} {D : List (List Ty)}
+    {vfill0 ptr0 halfN : Nat} {tail : TFlat rs} {G : List Ty}
+    (hPos : 1 ≤ halfN) (hp : listGet? G ptr0 = some i64) (hv : listGet? G vfill0 = some v4i32)
+    (htail : ∀ GAdd : List Ty, GAdd.length = halfN - 1 → tail.wfCheck (GAdd ++ G) D = true) :
+    (mkV4i32StoreChain vfill0 ptr0 halfN tail).wfCheck G D = true := by
+  obtain ⟨r, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : halfN ≠ 0)
+  dsimp only [mkV4i32StoreChain]; rw [wfCheck_store_eq, Bool.and_eq_true, Bool.and_eq_true]
+  exact ⟨⟨checkArg_var_iff.mpr hv, checkArg_var_iff.mpr hp⟩,
+    wfCheck_mkV4i32StoreChainGo vfill0 ptr0 1 r tail G (by omega)
+      (by simpa using hp) (by simpa using hv) (by simpa using htail)⟩
+
+private theorem wfCheck_buildFillVec16Prefix {rs : List Ty} {w hdrDepth : Nat}
+    {sp : FillVec16Spec} {GExtra GOuter : List Ty} {D : List (List Ty)} :
+    ∀ (t : TFlat rs) (GLocal : List Ty) (preDepth : Nat),
+      GLocal.length = 1 + hdrDepth + preDepth → listGet? GExtra 0 = some v4i32 →
+      t.wfCheck (GLocal ++ GOuter) ([.bits w] :: D) = true →
+      matchFillVec16Prefix w hdrDepth preDepth t = some sp →
+      sp.w = w ∧ sp.hdrDepth = hdrDepth ∧
+        (buildFillVec16Prefix sp GExtra.length GLocal.length t).wfCheck
+          (GLocal ++ (GExtra ++ GOuter)) ([.bits w] :: D) = true
+  | .let_ (ts := ts) op k, GLocal, preDepth, hlen, hv0, hwf, hm => by
+    dsimp only [matchFillVec16Prefix] at hm; split at hm
+    · rw [wfCheck_let_eq, Bool.and_eq_true] at hwf; dsimp only [buildFillVec16Prefix]
+      have hsub := wfCheck_buildFillVec16Prefix k (pushTypes ts GLocal) (preDepth + ts.length)
+        (by rw [pushTypes_length]; omega) hv0 (by rw [← pushTypes_append]; exact hwf.2) hm
+      refine ⟨hsub.1, hsub.2.1, ?_⟩
+      rw [wfCheck_let_eq, Bool.and_eq_true]
+      refine ⟨by rw [checkArgs_shiftTupAbove]; exact hwf.1, ?_⟩
+      rw [pushTypes_append, show GLocal.length + ts.length = (pushTypes ts GLocal).length by
+        rw [pushTypes_length, Nat.add_comm]]
+      exact hsub.2.2
+    · cases hm
+  | .store (t := t0) v a rest, GLocal, preDepth, hlen, hv0, hwf, hm => by
+    dsimp only [matchFillVec16Prefix] at hm; split at hm
+    · next ht =>
+      subst ht; cases v with
+      | var _ => cases hm
+      | imm fill64 =>
+        cases a with
+        | imm _ => cases hm
+        | var ptrIdx =>
+          by_cases hptr : ptrIdx < 1 + hdrDepth + preDepth
+          · dsimp only [K] at hptr
+            cases hmc : matchContigI64Stores w fill64 ptrIdx 1 rest with
+            | none =>
+              have h1 : (if ptrIdx < 1 + hdrDepth + preDepth then _ else none) = some sp := hm
+              rw [ite_eq_left hptr, hmc] at h1; cases h1
+            | some r =>
+              rcases r with ⟨halfN, iIdx, step⟩
+              have hm' : (if 2 * halfN - 1 ≤ iIdx && iIdx < 2 * halfN - 1 + preDepth + hdrDepth + 1
+                  then some { w, hdrDepth, preDepth, ptrIdx, fill64, halfN, iIdx, step }
+                  else none) = some sp := by
+                have h1 : (if ptrIdx < 1 + hdrDepth + preDepth then
+                    match matchContigI64Stores w fill64 ptrIdx 1 rest with
+                    | some (halfN, iIdx, step) =>
+                      if 2 * halfN - 1 ≤ iIdx && iIdx < 2 * halfN - 1 + preDepth + hdrDepth + 1
+                      then some { w, hdrDepth, preDepth, ptrIdx, fill64, halfN, iIdx, step }
+                      else none
+                    | none => none
+                  else none) = some sp := hm
+                rw [ite_eq_left hptr, hmc] at h1; exact h1
+              split at hm'
+              · next hiBnd =>
+                cases hm'; simp only [Bool.and_eq_true, decide_eq_true_eq] at hiBnd
+                rw [wfCheck_store_eq, Bool.and_eq_true, Bool.and_eq_true] at hwf
+                have hptrGet : listGet? GLocal ptrIdx = some i64 := by
+                  have hg := checkArg_var_iff.mp hwf.1.2
+                  rwa [listGet?_append_lt GLocal GOuter ptrIdx (by omega)] at hg
+                have hmcWf := matchContigI64Stores_wf 1 rest [] (GLocal ++ GOuter)
+                  (by omega) (by omega) rfl hwf.2 hmc
+                have h2 := hmcWf.1
+                have hiGet : listGet? GLocal (iIdx - (2 * halfN - 1)) = some (.bits w) := by
+                  have hg := hmcWf.2.2 hiBnd.1
+                  rwa [listGet?_append_lt GLocal GOuter _ (by omega)] at hg
+                refine ⟨rfl, rfl, ?_⟩
+                dsimp only [buildFillVec16Prefix]
+                refine wfCheck_mkV4i32StoreChain (by omega) ?_ ?_ ?_
+                · rw [listGet?_append_lt GLocal _ ptrIdx (by omega)]; exact hptrGet
+                · rw [listGet?_append_drop GLocal _ GLocal.length (Nat.le_refl _), Nat.sub_self,
+                    listGet?_append_lt GExtra GOuter 0
+                      (by cases GExtra with | nil => cases hv0 | cons _ _ => exact Nat.succ_pos _)]
+                  exact hv0
+                · intro GAdd hAdd
+                  dsimp only [op2]
+                  rw [wfCheck_let_eq, Bool.and_eq_true, checkArgs_pair_eq, Bool.and_eq_true,
+                    wfCheck_jump_eq, Bool.and_eq_true]
+                  refine ⟨⟨?_, rfl⟩,
+                    ⟨by dsimp only [listGet?]; cases listTyDecEq [.bits w] [.bits w] with
+                        | isTrue _ => rfl | isFalse h => exact absurd rfl h, ?_⟩⟩
+                  · apply checkArg_var_iff.mpr
+                    rw [listGet?_append_drop GAdd _ _ (by omega),
+                      show iIdx - halfN - GAdd.length = iIdx - (2 * halfN - 1) by omega,
+                      listGet?_append_lt GLocal _ _ (by omega)]
+                    exact hiGet
+                  · dsimp only [checkArgs]; rw [Bool.and_true]
+                    exact checkArg_var_iff.mpr rfl
+              · cases hm'
+          · exfalso
+            have h1 : (if ptrIdx < 1 + hdrDepth + preDepth then _ else none) = some sp := hm
+            rw [ite_eq_right hptr] at h1; cases h1
+    · cases hm
+  | .load .., _, _, _, _, _, hm | .call .., _, _, _, _, _, hm | .jnz .., _, _, _, _, _, hm
+  | .jump .., _, _, _, _, _, hm | .ret .., _, _, _, _, _, hm | .exit .., _, _, _, _, _, hm
+  | .hlt, _, _, _, _, _, hm | .group .., _, _, _, _, _, hm => by
+    dsimp only [matchFillVec16Prefix] at hm; cases hm
+
+private theorem wfCheck_buildFillVec16Body {rs : List Ty} {w : Nat}
+    {sp : FillVec16Spec} {GExtra GOuter : List Ty} {D : List (List Ty)} :
+    ∀ (body : TFlat rs) (GLocal : List Ty) (hdrDepth : Nat),
+      GLocal.length = 1 + hdrDepth → listGet? GExtra 0 = some v4i32 →
+      body.wfCheck (GLocal ++ GOuter) ([.bits w] :: D) = true →
+      matchFillVec16Header w hdrDepth body = some sp →
+      sp.w = w ∧
+        (buildFillVec16Body sp GExtra.length GLocal.length body).wfCheck
+          (GLocal ++ (GExtra ++ GOuter)) ([.bits w] :: D) = true
+  | .let_ (ts := ts) op k, GLocal, hdrDepth, hlen, hv0, hwf, hm => by
+    dsimp only [matchFillVec16Header] at hm; split at hm
+    · rw [wfCheck_let_eq, Bool.and_eq_true] at hwf; dsimp only [buildFillVec16Body]
+      have hsub := wfCheck_buildFillVec16Body k (pushTypes ts GLocal) (hdrDepth + ts.length)
+        (by rw [pushTypes_length]; omega) hv0 (by rw [← pushTypes_append]; exact hwf.2) hm
+      refine ⟨hsub.1, ?_⟩; rw [wfCheck_let_eq, Bool.and_eq_true]
+      refine ⟨by rw [checkArgs_shiftTupAbove]; exact hwf.1, ?_⟩
+      rw [pushTypes_append, show GLocal.length + ts.length = (pushTypes ts GLocal).length by
+        rw [pushTypes_length, Nat.add_comm]]
+      exact hsub.2
+    · cases hm
+  | .jnz c t e, GLocal, hdrDepth, hlen, hv0, hwf, hm => by
+    dsimp only [matchFillVec16Header] at hm; split at hm
+    · rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at hwf
+      have hp := wfCheck_buildFillVec16Prefix t GLocal 0 hlen hv0 hwf.1.2 hm
+      dsimp only [buildFillVec16Body]; rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true]
+      refine ⟨hp.1, ⟨⟨by rw [checkArg_shiftArgAbove]; exact hwf.1.1, hp.2.2⟩,
+        by rw [wfCheck_shiftTFlat]; exact hwf.2⟩⟩
+    · cases hm
+  | .load .., _, _, _, _, _, hm | .store .., _, _, _, _, _, hm | .call .., _, _, _, _, _, hm
+  | .jump .., _, _, _, _, _, hm | .ret .., _, _, _, _, _, hm | .exit .., _, _, _, _, _, hm
+  | .hlt, _, _, _, _, _, hm | .group .., _, _, _, _, _, hm => by
+    dsimp only [matchFillVec16Header] at hm; cases hm
+
+private theorem wfCheck_buildFillVec16EntryPrefix {rs : List Ty} {w hdrDepth : Nat}
+    {sp : FillVec16Spec} {initArg : Arg K (.bits sp.w)} {vecBody : TFlat rs}
+    {GOuter : List Ty} {D : List (List Ty)} (hspW : sp.w = w)
+    (hInit : checkArg GOuter (.bits sp.w) initArg = true)
+    (hVec : ∀ GExtra : List Ty, GExtra.length = 1 + sp.hdrDepth + sp.preDepth + 2 →
+      listGet? GExtra 0 = some v4i32 →
+      vecBody.wfCheck ([.bits sp.w] ++ (GExtra ++ GOuter)) ([.bits sp.w] :: D) = true) :
+    ∀ (t : TFlat rs) (GLocal : List Ty) (preDepth : Nat),
+      GLocal.length = 1 + hdrDepth + preDepth →
+      t.wfCheck (GLocal ++ GOuter) ([.bits w] :: D) = true →
+      matchFillVec16Prefix w hdrDepth preDepth t = some sp →
+      (buildFillVec16EntryPrefix sp initArg vecBody (1 + sp.hdrDepth + sp.preDepth + 2) t).wfCheck
+        (GLocal ++ GOuter) D = true
+  | .let_ (ts := ts) op k, GLocal, preDepth, hlen, hwf, hm => by
+    dsimp only [matchFillVec16Prefix] at hm; split at hm
+    · rw [wfCheck_let_eq, Bool.and_eq_true] at hwf; dsimp only [buildFillVec16EntryPrefix]
+      rw [wfCheck_let_eq, Bool.and_eq_true, pushTypes_append]
+      exact ⟨hwf.1, wfCheck_buildFillVec16EntryPrefix hspW hInit hVec k (pushTypes ts GLocal)
+        (preDepth + ts.length) (by rw [pushTypes_length]; omega)
+        (by rw [← pushTypes_append]; exact hwf.2) hm⟩
+    · cases hm
+  | .store (t := t0) v a rest, GLocal, preDepth, hlen, hwf, hm => by
+    dsimp only [matchFillVec16Prefix] at hm; split at hm
+    · next ht =>
+      subst ht; cases v with
+      | var _ => cases hm
+      | imm fill64 =>
+        cases a with
+        | imm _ => cases hm
+        | var ptrIdx =>
+          dsimp only at hm; split at hm
+          · cases hmc : matchContigI64Stores w fill64 ptrIdx 1 rest with
+            | none => rw [hmc] at hm; cases hm
+            | some r =>
+              rcases r with ⟨halfN, iIdx, step⟩; rw [hmc] at hm; dsimp only at hm; split at hm
+              · cases hm; rw [wfCheck_store_eq, Bool.and_eq_true, Bool.and_eq_true] at hwf
+                have hptrOk : checkArg (GLocal ++ GOuter) i64 (.var ptrIdx) = true := hwf.1.2
+                dsimp only [buildFillVec16EntryPrefix, op2]
+                rw [wfCheck_store_eq, Bool.and_eq_true, Bool.and_eq_true,
+                  wfCheck_let_eq, Bool.and_eq_true, checkArgs_pair_eq, Bool.and_eq_true,
+                  wfCheck_store_eq, Bool.and_eq_true, Bool.and_eq_true,
+                  wfCheck_load_eq, Bool.and_eq_true, wfCheck_group_eq, Bool.and_eq_true,
+                  wfCheckB_cons_eq, wfCheckB_nil_eq, Bool.and_true,
+                  wfCheck_jump_eq, Bool.and_eq_true]
+                let GExtra := v4i32 :: i64 :: GLocal
+                have hExtraLen : GExtra.length = 1 + hdrDepth + preDepth + 2 := by
+                  simp [GExtra, hlen]
+                refine ⟨⟨rfl, hptrOk⟩, ⟨⟨hptrOk, rfl⟩, ⟨⟨rfl, rfl⟩,
+                  ⟨hptrOk, ⟨hVec GExtra hExtraLen rfl,
+                    ⟨by dsimp only [pushTypes, listGet?]; cases listTyDecEq [.bits w] [.bits w] with
+                        | isTrue _ => rfl | isFalse h => exact absurd rfl h, ?_⟩⟩⟩⟩⟩⟩
+                dsimp only [checkArgs]; rw [Bool.and_true]
+                change checkArg (GExtra ++ GOuter) (.bits w)
+                  (tArgShift (1 + hdrDepth + preDepth + 2) initArg) = true
+                rw [← hExtraLen, wfCheck_tArgShift]; exact hInit
+              · cases hm
+          · cases hm
+    · cases hm
+  | .load .., _, _, _, _, hm | .call .., _, _, _, _, hm | .jnz .., _, _, _, _, hm
+  | .jump .., _, _, _, _, hm | .ret .., _, _, _, _, hm | .exit .., _, _, _, _, hm
+  | .hlt, _, _, _, _, hm | .group .., _, _, _, _, hm => by
+    dsimp only [matchFillVec16Prefix] at hm; cases hm
+
+private theorem wfCheck_buildFillVec16Entry {rs : List Ty} {w : Nat}
+    {sp : FillVec16Spec} {initArg : Arg K (.bits sp.w)} {vecBody : TFlat rs}
+    {GOuter : List Ty} {D : List (List Ty)} (hspW : sp.w = w)
+    (hInit : checkArg GOuter (.bits sp.w) initArg = true)
+    (hVec : ∀ GExtra : List Ty, GExtra.length = 1 + sp.hdrDepth + sp.preDepth + 2 →
+      listGet? GExtra 0 = some v4i32 →
+      vecBody.wfCheck ([.bits sp.w] ++ (GExtra ++ GOuter)) ([.bits sp.w] :: D) = true) :
+    ∀ (body : TFlat rs) (GLocal : List Ty) (hdrDepth : Nat),
+      GLocal.length = 1 + hdrDepth →
+      body.wfCheck (GLocal ++ GOuter) ([.bits w] :: D) = true →
+      matchFillVec16Header w hdrDepth body = some sp →
+      (buildFillVec16Entry sp initArg vecBody (1 + sp.hdrDepth + sp.preDepth + 2) body).wfCheck
+        (GLocal ++ GOuter) D = true
+  | .let_ (ts := ts) op k, GLocal, hdrDepth, hlen, hwf, hm => by
+    dsimp only [matchFillVec16Header] at hm; split at hm
+    · rw [wfCheck_let_eq, Bool.and_eq_true] at hwf; dsimp only [buildFillVec16Entry]
+      rw [wfCheck_let_eq, Bool.and_eq_true, pushTypes_append]
+      exact ⟨hwf.1, wfCheck_buildFillVec16Entry hspW hInit hVec k (pushTypes ts GLocal)
+        (hdrDepth + ts.length) (by rw [pushTypes_length]; omega)
+        (by rw [← pushTypes_append]; exact hwf.2) hm⟩
+    · cases hm
+  | .jnz c t e, GLocal, hdrDepth, hlen, hwf, hm => by
+    dsimp only [matchFillVec16Header] at hm; split at hm
+    · next hcond =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at hcond
+      rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at hwf
+      dsimp only [buildFillVec16Entry]; rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true]
+      refine ⟨⟨hwf.1.1, wfCheck_buildFillVec16EntryPrefix hspW hInit hVec t GLocal 0 hlen
+        hwf.1.2 hm⟩, ?_⟩
+      have hu := wfCheck_unshiftLabelsTFlat (GLocal ++ GOuter) [.bits w] [] D e hcond.1
+      simpa using hu.trans hwf.2
+    · cases hm
+  | .load .., _, _, _, _, hm | .store .., _, _, _, _, hm | .call .., _, _, _, _, hm
+  | .jump .., _, _, _, _, hm | .ret .., _, _, _, _, hm | .exit .., _, _, _, _, hm
+  | .hlt, _, _, _, _, hm | .group .., _, _, _, _, hm => by
+    dsimp only [matchFillVec16Header] at hm; cases hm
+
+public theorem wfCheck_widenFillVec16Single {cfg : CopyWidenConfig} {rs : List Ty}
+    {ts0 : List Ty} {body k g : TFlat rs} {G : List Ty} {D : List (List Ty)}
+    (hwfB : body.wfCheck (pushTypes ts0 G) (ts0 :: D) = true)
+    (hwfK : k.wfCheck G (ts0 :: D) = true)
+    (h : widenFillVec16Single cfg ts0 body k = some g) :
+    g.wfCheck G D = true := by
+  obtain ⟨sp, initArg, rfl, rfl, hm, rfl⟩ := widenFillVec16Single_eq_some h
+  rw [wfCheck_jump_eq, Bool.and_eq_true] at hwfK
+  have hInit : checkArg G (.bits sp.w) initArg = true := by
+    dsimp only [checkArgs] at hwfK; exact (Bool.and_eq_true _ _ |>.mp hwfK.2).1
+  have hVec : ∀ GExtra : List Ty, GExtra.length = 1 + sp.hdrDepth + sp.preDepth + 2 →
+      listGet? GExtra 0 = some v4i32 →
+      (buildFillVec16Body sp (1 + sp.hdrDepth + sp.preDepth + 2) 1 body).wfCheck
+        ([.bits sp.w] ++ (GExtra ++ G)) ([.bits sp.w] :: D) = true := by
+    intro GExtra hlen hv0
+    have hb := wfCheck_buildFillVec16Body (GExtra := GExtra) (GOuter := G) (D := D)
+      body [.bits sp.w] 0 rfl hv0 hwfB hm
+    rw [← hlen]; exact hb.2
+  have hEnt := wfCheck_buildFillVec16Entry (GOuter := G) (D := D) rfl hInit hVec
+    body [.bits sp.w] 0 rfl hwfB hm
+  exact wfCheck_letBindTup (ts := [.bits sp.w]) (initArg, ()) [] G _ hwfK.2 hEnt
+
 end CopyWiden
 
 end LeanQbe.T

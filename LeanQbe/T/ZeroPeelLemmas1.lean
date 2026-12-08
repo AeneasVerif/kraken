@@ -941,7 +941,7 @@ public theorem wfCheck_mkStoreChain {rs : List Ty} (fill64 : BitVec 64)
 
 public theorem wfCheck_mkWideBody {rs : List Ty} {GOuter : List Ty} {DOuter : List (List Ty)}
     {spec : FillSpec} {unrollN : Nat} (hunroll : 0 < unrollN)
-    (hBound : checkArg GOuter i64 spec.bound = true)
+    (hLim : listGet? GOuter 0 = some i64)
     (hBase : checkArg GOuter i64 spec.base = true)
     (hOff : spec.off?.all (checkArg GOuter i64) = true) :
     (mkWideBody (rs := rs) spec unrollN).wfCheck
@@ -949,16 +949,12 @@ public theorem wfCheck_mkWideBody {rs : List Ty} {GOuter : List Ty} {DOuter : Li
   dsimp only [mkWideBody]
   rw [wfCheck_let_eq]; dsimp only [op2]
   rw [checkArgs_pair_eq, Bool.and_eq_true, Bool.and_eq_true]
-  have hbnd : checkArg (i64 :: GOuter) i64 (tArgShift [i64].length spec.bound) = true := by
-    change checkArg ([i64] ++ GOuter) i64 (tArgShift [i64].length spec.bound) = true
-    rw [wfCheck_tArgShift [i64] GOuter spec.bound]; exact hBound
-  refine ⟨⟨hbnd, by dsimp only [checkArg, pushTypes, listGet?]; rfl⟩, ?_⟩
-  rw [wfCheck_let_eq]; dsimp only [op2]
-  rw [checkArgs_pair_eq, Bool.and_eq_true, Bool.and_eq_true]
-  refine ⟨⟨by dsimp only [checkArg, pushTypes, listGet?]; rfl, rfl⟩, ?_⟩
+  have hlim1 : checkArg (i64 :: GOuter) i64 (.var 1) = true := by
+    dsimp only [checkArg, listGet?]; rw [hLim]; rfl
+  refine ⟨⟨by dsimp only [checkArg, pushTypes, listGet?]; rfl, hlim1⟩, ?_⟩
   rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true]
-  have hjFalse : (TFlat.jump (rs := rs) (ts := [i64]) 1 (Arg.var 2, ())).wfCheck
-      ([.bool, i64, i64] ++ GOuter) ([i64] :: [i64] :: DOuter) = true := by
+  have hjFalse : (TFlat.jump (rs := rs) (ts := [i64]) 1 (Arg.var 1, ())).wfCheck
+      ([.bool, i64] ++ GOuter) ([i64] :: [i64] :: DOuter) = true := by
     rw [wfCheck_jump_eq]; dsimp only [listGet?, checkArgs, checkArg]
     rw [Bool.and_eq_true, Bool.and_true]; exact ⟨rfl, rfl⟩
   refine ⟨⟨by dsimp only [checkArg, pushTypes, listGet?]; rfl, ?_⟩, hjFalse⟩
@@ -1014,19 +1010,19 @@ public theorem wfCheck_mkWideBody {rs : List Ty} {GOuter : List Ty} {DOuter : Li
       exact hBaseAt (d + 1) (.var 0) (i64 :: GPre) hlen1 (by omega) h0 hi1
   cases hoff : spec.off? with
   | none =>
-    exact hShiftAt 3 (.var 2) [.bool, i64, i64] rfl (by omega)
+    exact hShiftAt 2 (.var 1) [.bool, i64] rfl (by omega)
       (by dsimp only [checkArg, listGet?]; rfl) rfl
   | some off =>
     rw [wfCheck_let_eq]; dsimp only [op2]
     rw [checkArgs_pair_eq, Bool.and_eq_true, Bool.and_eq_true]
-    have hvar2 : checkArg ([.bool, i64, i64] ++ GOuter) i64 (.var 2) = true := by
+    have hvar1 : checkArg ([.bool, i64] ++ GOuter) i64 (.var 1) = true := by
       dsimp only [checkArg, listGet?]; rfl
-    have hoff' : checkArg ([.bool, i64, i64] ++ GOuter) i64 (tArgShift 3 off) = true := by
-      have h3 : ([.bool, i64, i64] : List Ty).length = 3 := rfl
-      rw [← h3, wfCheck_tArgShift]
+    have hoff' : checkArg ([.bool, i64] ++ GOuter) i64 (tArgShift 2 off) = true := by
+      have h2 : ([.bool, i64] : List Ty).length = 2 := rfl
+      rw [← h2, wfCheck_tArgShift]
       simpa [hoff] using hOff
-    refine ⟨⟨hvar2, hoff'⟩, ?_⟩
-    exact hShiftAt 4 (.var 0) [i64, .bool, i64, i64] rfl (by omega)
+    refine ⟨⟨hvar1, hoff'⟩, ?_⟩
+    exact hShiftAt 3 (.var 0) [i64, .bool, i64] rfl (by omega)
       (by dsimp only [checkArg, listGet?]; rfl) rfl
 
 public theorem wfCheck_mkWideWrapper {rs : List Ty} {GOuter : List Ty} {DOuter : List (List Ty)}
@@ -1038,29 +1034,44 @@ public theorem wfCheck_mkWideWrapper {rs : List Ty} {GOuter : List Ty} {DOuter :
     (mkWideWrapper (rs := rs) spec unrollN initArg).wfCheck
       GOuter ([i64] :: DOuter) = true := by
   dsimp only [mkWideWrapper]
-  rw [wfCheck_group_eq, wfCheckB_cons_eq, wfCheckB_nil_eq, Bool.and_eq_true, Bool.and_eq_true]
-  refine ⟨⟨wfCheck_mkWideBody hunroll hBound hBase hOff, rfl⟩, ?_⟩
+  have hSh : ∀ (GPre : List Ty) (a : Arg K i64), checkArg GOuter i64 a = true →
+      checkArg (GPre ++ GOuter) i64 (tArgShift GPre.length a) = true := fun GPre a ha => by
+    rw [wfCheck_tArgShift GPre GOuter a]; exact ha
+  have hJmp0 : ∀ (GPre : List Ty),
+      (TFlat.jump (rs := rs) (ts := [i64]) 0 (tArgShift GPre.length initArg, ())).wfCheck
+        (GPre ++ GOuter) ([i64] :: DOuter) = true := fun GPre => by
+    rw [wfCheck_jump_eq]; dsimp only [listGet?, checkArgs]
+    rw [Bool.and_eq_true, Bool.and_true]; exact ⟨rfl, hSh GPre initArg hInit⟩
   rw [wfCheck_let_eq]; dsimp only [op2]
   rw [checkArgs_pair_eq, Bool.and_eq_true, Bool.and_eq_true]
   refine ⟨⟨hInit, hBound⟩, ?_⟩
   rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true]
-  have hshiftInit : checkArg (pushTypes [.bool] GOuter) i64 (tArgShift 1 initArg) = true := by
-    rw [pushTypes_cons_eq, pushTypes_nil_eq]
-    change checkArg ([Ty.bool] ++ GOuter) i64
-      (tArgShift ([Ty.bool] : List Ty).length initArg) = true
-    rw [wfCheck_tArgShift]
-    exact hInit
-  have hj0 : (TFlat.jump (rs := rs) (ts := [i64]) 0 (tArgShift 1 initArg, ())).wfCheck
-      (pushTypes [.bool] GOuter) (pushTypes [[i64]] ([i64] :: DOuter)) = true := by
-    rw [wfCheck_jump_eq]; dsimp only [pushTypes, listGet?, checkArgs]
-    rw [Bool.and_eq_true, Bool.and_true]
-    exact ⟨rfl, by rw [pushTypes_cons_eq, pushTypes_nil_eq] at hshiftInit; exact hshiftInit⟩
-  have hj1 : (TFlat.jump (rs := rs) (ts := [i64]) 1 (tArgShift 1 initArg, ())).wfCheck
-      (pushTypes [.bool] GOuter) (pushTypes [[i64]] ([i64] :: DOuter)) = true := by
-    rw [wfCheck_jump_eq]; dsimp only [pushTypes, listGet?, checkArgs]
-    rw [Bool.and_eq_true, Bool.and_true]
-    exact ⟨rfl, by rw [pushTypes_cons_eq, pushTypes_nil_eq] at hshiftInit; exact hshiftInit⟩
-  exact ⟨⟨by dsimp only [pushTypes, checkArg, listGet?]; rfl, hj0⟩, hj1⟩
+  refine ⟨⟨by dsimp only [pushTypes, checkArg, listGet?]; rfl, ?_⟩, hJmp0 [.bool]⟩
+  rw [wfCheck_let_eq]; dsimp only [op2]
+  rw [checkArgs_pair_eq, Bool.and_eq_true, Bool.and_eq_true]
+  refine ⟨⟨hSh [.bool] spec.bound hBound, hSh [.bool] initArg hInit⟩, ?_⟩
+  rw [wfCheck_let_eq]; dsimp only [op2]
+  rw [checkArgs_pair_eq, Bool.and_eq_true, Bool.and_eq_true]
+  refine ⟨⟨by dsimp only [pushTypes, checkArg, listGet?]; rfl, rfl⟩, ?_⟩
+  rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true]
+  refine ⟨⟨by dsimp only [pushTypes, checkArg, listGet?]; rfl, ?_⟩, hJmp0 [.bool, i64, .bool]⟩
+  rw [wfCheck_let_eq]; dsimp only [op2]
+  rw [checkArgs_pair_eq, Bool.and_eq_true, Bool.and_eq_true]
+  refine ⟨⟨hSh [.bool, i64, .bool] spec.bound hBound, rfl⟩, ?_⟩
+  rw [wfCheck_group_eq, wfCheckB_cons_eq, wfCheckB_nil_eq, Bool.and_eq_true, Bool.and_eq_true]
+  have hBase4 : checkArg ([i64, .bool, i64, .bool] ++ GOuter) i64 (tArgShift 4 spec.base) = true :=
+    hSh [i64, .bool, i64, .bool] spec.base hBase
+  have hOff4 : (spec.off?.map (tArgShift 4)).all
+      (checkArg ([i64, .bool, i64, .bool] ++ GOuter) i64) = true := by
+    cases hoff : spec.off? with
+    | none => rfl
+    | some off =>
+      dsimp only [Option.map, Option.all]
+      exact hSh [i64, .bool, i64, .bool] off (by simpa [hoff] using hOff)
+  refine ⟨⟨wfCheck_mkWideBody hunroll rfl hBase4 hOff4, rfl⟩, ?_⟩
+  rw [wfCheck_jump_eq]; dsimp only [pushTypes, listGet?, checkArgs]
+  rw [Bool.and_eq_true, Bool.and_true]
+  exact ⟨rfl, hSh [i64, .bool, i64, .bool] initArg hInit⟩
 
 
 /-! ## Stack, Tuple & Store-Chain Semantic Helpers -/

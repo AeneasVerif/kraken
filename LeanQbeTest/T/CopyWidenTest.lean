@@ -189,6 +189,37 @@ def nonCopyArithLoop : Func [i64, i64, i64] [i64] := fun _ _ (dst, src, n, ()) =
         (.ret (.var i, ())))
     (fun loop => .jump loop (.imm 0, ()))
 
+/-- `ZeroPeel`-shaped 8-store `i64` constant-fill loop (`64B/iter`), vectorized by
+`CopyWiden.widenFillVec16Single` to `1 × movups` load + `4 × movups` stores when
+`useVec16 := true`. -/
+@[expose] public def fillWide8U64 : Func [i64, i64, i64] [i64] :=
+  fun _ _ (dst, init, lim, ()) =>
+  loop1 (ts := [i64])
+    (fun loop (i, ()) =>
+      .let_ (op2 (.ule i64) (.var i) (.var lim)) fun (cond, ()) =>
+      .jnz (.var cond)
+        (.let_ (op2 (.shl i64) (.var i) (.imm 3)) fun (off, ()) =>
+         .let_ (op2 (.add i64) (.var dst) (.var off)) fun (p0, ()) =>
+         .store (t := i64) (.imm 0x0102030405060708#64) (.var p0)
+           (.let_ (op2 (.add i64) (.var p0) (.imm 8)) fun (p1, ()) =>
+            .store (t := i64) (.imm 0x0102030405060708#64) (.var p1)
+              (.let_ (op2 (.add i64) (.var p0) (.imm 16)) fun (p2, ()) =>
+               .store (t := i64) (.imm 0x0102030405060708#64) (.var p2)
+                 (.let_ (op2 (.add i64) (.var p0) (.imm 24)) fun (p3, ()) =>
+                  .store (t := i64) (.imm 0x0102030405060708#64) (.var p3)
+                    (.let_ (op2 (.add i64) (.var p0) (.imm 32)) fun (p4, ()) =>
+                     .store (t := i64) (.imm 0x0102030405060708#64) (.var p4)
+                       (.let_ (op2 (.add i64) (.var p0) (.imm 40)) fun (p5, ()) =>
+                        .store (t := i64) (.imm 0x0102030405060708#64) (.var p5)
+                          (.let_ (op2 (.add i64) (.var p0) (.imm 48)) fun (p6, ()) =>
+                           .store (t := i64) (.imm 0x0102030405060708#64) (.var p6)
+                             (.let_ (op2 (.add i64) (.var p0) (.imm 56)) fun (p7, ()) =>
+                              .store (t := i64) (.imm 0x0102030405060708#64) (.var p7)
+                                (.let_ (op2 (.add i64) (.var i) (.imm 8)) fun (i', ()) =>
+                                 .jump loop (.var i', ()))))))))))
+        (.ret (.var i, ())))
+    (fun loop => .jump loop (.var init, ()))
+
 /-! ## 2. Structural Widening & AST Shape Checks -/
 
 mutual
@@ -202,6 +233,19 @@ private def countLoadTy {rs : List Ty} (ty : Ty) : TFlat rs → Nat
 private def countLoadTyB {rs : List Ty} (ty : Ty) : {sig : List (List Ty)} → TBlocks rs sig → Nat
   | _, .nil => 0
   | _, .cons b bs => countLoadTy ty b + countLoadTyB ty bs
+end
+
+mutual
+private def countStoreTy {rs : List Ty} (ty : Ty) : TFlat rs → Nat
+  | .let_ _ k | .load _ _ k | .call _ _ _ k => countStoreTy ty k
+  | .store (t := t) _ _ k => (if t == ty then 1 else 0) + countStoreTy ty k
+  | .jnz _ t e => countStoreTy ty t + countStoreTy ty e
+  | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
+  | .group bs k => countStoreTyB ty bs + countStoreTy ty k
+
+private def countStoreTyB {rs : List Ty} (ty : Ty) : {sig : List (List Ty)} → TBlocks rs sig → Nat
+  | _, .nil => 0
+  | _, .cons b bs => countStoreTy ty b + countStoreTyB ty bs
 end
 
 #guard tflatLoops (TFlat.copyWidenWith { useVec16 := true } (reifyFunc copy1U32)) == 2
@@ -232,6 +276,14 @@ end
 #guard tflatLoops (TFlat.copyWidenWith { maxFnSize := 1 } (reifyFunc copy4Arisca)) == 1
 #guard tflatLoops (TFlat.copyWidenWith { useVec16 := true } (reifyFunc nonUnitStepLoop)) == 1
 #guard tflatLoops (TFlat.copyWidenWith { useVec16 := true } (reifyFunc nonCopyArithLoop)) == 1
+
+-- Constant-fill `v4i32` widening (`widenFillVec16Single`): 1 load + 4 stores (`useVec16 := true`)
+#guard countLoadTy v4i32 (TFlat.copyWidenWith { useVec16 := true } (reifyFunc fillWide8U64)) == 1
+#guard countStoreTy v4i32 (TFlat.copyWidenWith { useVec16 := true } (reifyFunc fillWide8U64)) == 4
+#guard countLoadTy v4i32 (TFlat.copyWidenWith { useVec16 := false } (reifyFunc fillWide8U64)) == 0
+#guard countStoreTy v4i32 (TFlat.copyWidenWith { useVec16 := false } (reifyFunc fillWide8U64)) == 0
+#guard Func.checkTFlat (Func.copyWidenWith { useVec16 := true } fillWide8U64) == true
+#guard Func.checkTFlat (Func.copyWidenWith { useVec16 := false } fillWide8U64) == true
 
 /-! ## 3. Concrete Execution: Disjoint Fast Path & Overlapping Fallback Path -/
 
@@ -313,11 +365,32 @@ private def check4Arisca (useVec16 : Bool) (dm ds dl dh sm ss sl sh : BitVec 64)
 #guard check4Arisca true  0x1004#64 0x2040#64 0x2080#64 0x20C0#64
                           0x1000#64 0x1040#64 0x1080#64 0x10C0#64 0 0 4  -- dm overlaps sm
 
+-- Constant-fill `v4i32` widening concrete parity (0, 1, 2, 3 wide iterations)
+private def checkFillWide8 (init lim : Nat) : Bool :=
+  let m0 := seedMemRange 0x2000#64 256 0xAA ∅
+  let args : Tup Val [i64, i64, i64] :=
+    (0x2000#64, BitVec.ofNat 64 init, BitVec.ofNat 64 lim, ())
+  let rOrig := interpFunc emptyMod 800 fillWide8U64 args m0
+  let rWide := interpFunc emptyMod 800
+    (Func.copyWidenWith { useVec16 := true } fillWide8U64) args m0
+  sameResult [(0x2000#64, 256)] rOrig rWide
+
+#guard checkFillWide8 16 8   -- 0 iterations (skip)
+#guard checkFillWide8 0 0    -- 1 iteration (64B)
+#guard checkFillWide8 0 8    -- 2 iterations (128B)
+#guard checkFillWide8 0 16   -- 3 iterations (192B)
+#guard checkFillWide8 8 16   -- non-zero init (2 iterations, 128B)
+
 /-! ## 4. Formal `Wf`, `Module.copyWiden_ok`, and Standard-Axiom Audit -/
 
 theorem copy1U32_wf : copy1U32.Wf := by t_wf_reify
 theorem copy2U64_wf : copy2U64.Wf := by t_wf_reify
 theorem copy4Arisca_wf : copy4Arisca.Wf := by t_wf_reify
+theorem fillWide8U64_wf : fillWide8U64.Wf := by t_wf_reify
+
+theorem fillWide8U64_widen_wf_vec :
+    (Func.copyWidenWith { useVec16 := true } fillWide8U64).Wf :=
+  Func.copyWidenWith_wf { useVec16 := true } fillWide8U64_wf
 
 theorem copy4Arisca_widen_wf_vec :
     (Func.copyWidenWith { useVec16 := true } copy4Arisca).Wf :=

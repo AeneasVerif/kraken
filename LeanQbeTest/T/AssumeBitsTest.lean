@@ -191,6 +191,59 @@ def keepTest : Func [i32, i32] [i32] := fun _ _ (x, y, ()) =>
 theorem keepTest_ab : Func.assumeBits keepTest = keepTest := by
   t_kernel_rfl
 
+/-! ## 3b. Nonzero (`nz`) propagation (`lshr`, `select`, `or`, `cmp` against `0`) -/
+
+/-- LRAT `lb_check_prf` `'d'` loop shape: `u != 0` and `(u & 1) == 0` imply `(u >>> 1) != 0`,
+so `(u >>> 1) == 0` folds to `false`. -/
+def lratDelShiftNz : Func [i64] [i64] := fun _ _ (u, ()) =>
+  .let_ (op2 (.eq i64) (.var u) (.imm 0)) fun (isZ, ()) =>
+  .jnz (.var isZ) (.ret (.imm 0, ()))
+    (.let_ (op2 (.and i64) (.var u) (.imm 1)) fun (lsb, ()) =>
+     .let_ (op2 (.ne i64) (.var lsb) (.imm 0)) fun (isOdd, ()) =>
+     .jnz (.var isOdd) (.ret (.imm 1, ()))
+       (.let_ (op2 (.lshr i64) (.var u) (.imm 1)) fun (cid, ()) =>
+        .let_ (op2 (.eq i64) (.var cid) (.imm 0)) fun (bad, ()) =>
+        .jnz (.var bad) (.ret (.imm 2, ())) (.ret (.var cid, ()))))
+
+theorem lratDelShiftNz_ab : Func.assumeBits lratDelShiftNz = fun _ _ (u, ()) =>
+    .let_ (op2 (.eq i64) (.var u) (.imm 0)) fun (isZ, ()) =>
+    .jnz (.var isZ) (.ret (.imm 0, ()))
+      (.let_ (op2 (.and i64) (.var u) (.imm 1)) fun (lsb, ()) =>
+       .let_ (op2 (.ne i64) (.var lsb) (.imm 0)) fun (isOdd, ()) =>
+       .jnz (.var isOdd) (.ret (.imm 1, ()))
+         (.let_ (op2 (.lshr i64) (.var u) (.imm 1)) fun (cid, ()) =>
+          .jnz (.imm false) (.ret (.imm 2, ())) (.ret (.var cid, ())))) := by
+  t_kernel_rfl
+
+theorem lratDelShiftNz_ab_wf : (Func.assumeBits lratDelShiftNz).Wf :=
+  Func.assumeBits_wf (by t_wf_reify)
+
+/-- `select c 2 1` and `x | 4` are nonzero, so `!= 0` folds to `true` and `== 0` to `false`. -/
+def selectOrNz : Func [.bool, i64] [.bool, .bool] := fun _ _ (c, x, ()) =>
+  .let_ (op3 (.select i64) (.var c) (.imm 2) (.imm 1)) fun (s, ()) =>
+  .let_ (op2 (.ne i64) (.var s) (.imm 0)) fun (cs, ()) =>
+  .let_ (op2 (.or i64) (.var x) (.imm 4)) fun (o, ()) =>
+  .let_ (op2 (.eq i64) (.var o) (.imm 0)) fun (co, ()) =>
+  .ret (.var cs, .var co, ())
+
+theorem selectOrNz_ab : Func.assumeBits selectOrNz = fun _ _ (c, x, ()) =>
+    .let_ (op3 (.select i64) (.var c) (.imm 2) (.imm 1)) fun (_s, ()) =>
+    .let_ (op2 (.or i64) (.var x) (.imm 4)) fun (_o, ()) =>
+    .ret (.imm true, .imm false, ()) := by
+  t_kernel_rfl
+
+/-- Negative case: `u != 0` alone does NOT imply `(u >>> 1) != 0` (e.g. `u = 1`). -/
+def lshrKeepNz : Func [i64] [.bool] := fun _ _ (u, ()) =>
+  .let_ (op2 (.ne i64) (.var u) (.imm 0)) fun (nz, ()) =>
+  .jnz (.var nz)
+    (.let_ (op2 (.lshr i64) (.var u) (.imm 1)) fun (cid, ()) =>
+     .let_ (op2 (.eq i64) (.var cid) (.imm 0)) fun (bad, ()) =>
+     .ret (.var bad, ()))
+    (.ret (.imm true, ()))
+
+theorem lshrKeepNz_ab : Func.assumeBits lshrKeepNz = lshrKeepNz := by
+  t_kernel_rfl
+
 /-! ## 4. Soundness instantiations -/
 
 theorem signTest_wf : signTest.Wf := by t_wf_reify
@@ -258,6 +311,8 @@ def plainHotDeltas : List (Nat × Bool) :=
 #assert_std3 LeanQbe.T.Func.assumeBits_correct
 #assert_std3 LeanQbe.T.Func.assumeBits_callsOk
 #assert_std3 LeanQbeTest.T.AssumeBitsTest.propLitL5_ab
+#assert_std3 LeanQbeTest.T.AssumeBitsTest.lratDelShiftNz_ab
+#assert_std3 LeanQbeTest.T.AssumeBitsTest.lratDelShiftNz_ab_wf
 #assert_std3 LeanQbeTest.T.AssumeBitsTest.signTest_ab_spec
 #assert_std3 LeanQbeTest.T.AssumeBitsTest.propLitL5_ab_callsOk
 
