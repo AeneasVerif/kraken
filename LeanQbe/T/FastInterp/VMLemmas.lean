@@ -1146,7 +1146,7 @@ public theorem stepSafe_eq_dstep {P : Prog} {a : AVM.State} {c : VM.State}
     obtain ⟨hs, h_ug, a', c', hd, hstep, hrel'⟩ :=
       stepSafe_eq_dstep_alu2 hwf hrel hfn hfr hle hlt hr _ hget hins_wf hnottrap' trivial
     refine ⟨hs, by rw [hd, hstep]; exact hrel'⟩
-  case ld4x | st4x | ld1x | st1x | ld8d | st8d
+  case ld4x | st4x | ld1x | st1x | ld8d | st8d | ld8x | st8x | ld4d | st4d | ld1d | st1d
      | jeq | jne | jult | juge | jeqI | jneI | jtst | jntst
      | jvgt | jvge | jsgt8 | jslt8 | incjlt =>
     obtain ⟨hs, h_ug, a', c', hd, hstep, hrel'⟩ :=

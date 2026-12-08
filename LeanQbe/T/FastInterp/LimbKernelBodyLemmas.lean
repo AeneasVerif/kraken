@@ -685,7 +685,7 @@ private theorem arr_getD_replicate {α : Type _} (n k : Nat) (v d : α) (hk : k 
   rw [arr_getD_eq_getElem?, Array.getElem?_replicate]
   simp [hk]
 
-private theorem getD_ne_unk_lt {arr : Array SymVal} {k : Nat}
+private theorem limb_getD_ne_unk_lt {arr : Array SymVal} {k : Nat}
     (h : arr.getD k .unk ≠ .unk) : k < arr.size :=
   Classical.byContradiction fun hk => h (arr_getD_ge (Nat.le_of_not_lt hk))
 
@@ -894,7 +894,7 @@ public theorem symVal_get_eq {ns : Nat} {sIdx : Slot} {f0 : List UInt64} {m0 : M
     (hrel : SymStateRel ns sIdx f0 m0 st s)
     (hget : st.slots.getD a.toNat .unk = sv) (hne : sv ≠ .unk) :
     a.toNat < ns ∧ ∃ v, evalSymVal st sIdx f0 m0 sv = some v ∧ AVM.frameGet s.frame a = v := by
-  have haS : a.toNat < st.slots.size := getD_ne_unk_lt (by simpa [hget] using hne)
+  have haS : a.toNat < st.slots.size := limb_getD_ne_unk_lt (by simpa [hget] using hne)
   have ha : a.toNat < ns := hrel.static.slotsSz ▸ haS
   have hm := hrel.slotMatch a.toNat ha
   rw [hget] at hm

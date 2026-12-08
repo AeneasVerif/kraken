@@ -49,9 +49,10 @@ def instrDef0? : Instr → Option Slot
   | .udiv d .. | .sdiv d .. | .urem d .. | .srem d .. | .udiv0 d .. | .sdiv0 d ..
   | .clz d .. | .ctz d .. | .popcnt d .. | .bswap d ..
   | .ld1 d .. | .ld2 d .. | .ld4 d .. | .ld8 d .. | .ldBool d ..
-  | .ld4x d .. | .ld1x d .. | .ld8d d .. | .incjlt d .. =>
+  | .ld4x d .. | .ld1x d .. | .ld8d d .. | .ld8x d .. | .ld4d d .. | .ld1d d .. | .incjlt d .. =>
     some d
   | .st1 .. | .st2 .. | .st4 .. | .st8 .. | .st4x .. | .st1x .. | .st8d ..
+  | .st8x .. | .st4d .. | .st1d ..
   | .jmp _ | .jnz .. | .call .. | .ret _ | .trap
   | .jeq .. | .jne .. | .jult .. | .juge ..
   | .jeqI .. | .jneI .. | .jtst .. | .jntst ..
@@ -144,6 +145,12 @@ def remapSlots (src : Slot → Slot) (d0 d1 argB retB resB : Slot) : Instr → I
   | .st1x v b i disp => .st1x (src v) (src b) (src i) disp
   | .ld8d _ b disp m => .ld8d d0 (src b) disp m
   | .st8d v b disp => .st8d (src v) (src b) disp
+  | .ld8x _ b i disp m => .ld8x d0 (src b) (src i) disp m
+  | .st8x v b i disp => .st8x (src v) (src b) (src i) disp
+  | .ld4d _ b disp m => .ld4d d0 (src b) disp m
+  | .st4d v b disp => .st4d (src v) (src b) disp
+  | .ld1d _ b disp m => .ld1d d0 (src b) disp m
+  | .st1d v b disp => .st1d (src v) (src b) disp
   | .jeq a b tgt => .jeq (src a) (src b) tgt
   | .jne a b tgt => .jne (src a) (src b) tgt
   | .jult a b tgt => .jult (src a) (src b) tgt
@@ -166,7 +173,8 @@ def slotReqOf (fns : Array FnInfo) (retCount : Nat) : Instr → Nat
   | .rotl d a b _ _ | .rotr d a b _ _
   | .cmp _ d a b _ | .udiv d a b | .sdiv d a b _ _
   | .urem d a b | .srem d a b _ _ | .udiv0 d a b | .sdiv0 d a b _ _
-  | .ld4x d a b _ _ | .st4x d a b _ | .ld1x d a b _ _ | .st1x d a b _ =>
+  | .ld4x d a b _ _ | .st4x d a b _ | .ld1x d a b _ _ | .st1x d a b _
+  | .ld8x d a b _ _ | .st8x d a b _ =>
     max (d.toNat + 1) (max (a.toNat + 1) (b.toNat + 1))
   | .negM d a _ | .notM d a _ | .addI d a _ _ | .subI d a _ _ | .mulI d a _ _
   | .andI d a _ | .orI d a _ | .xorI d a _
@@ -176,7 +184,8 @@ def slotReqOf (fns : Array FnInfo) (retCount : Nat) : Instr → Nat
   | .clz d a _ | .ctz d a _ | .popcnt d a | .bswap d a _
   | .ld1 d a _ | .ld2 d a _ | .ld4 d a _ | .ld8 d a _ | .ldBool d a
   | .st1 d a | .st2 d a | .st4 d a | .st8 d a
-  | .ld8d d a _ _ | .st8d d a _
+  | .ld8d d a _ _ | .st8d d a _ | .ld4d d a _ _ | .st4d d a _
+  | .ld1d d a _ _ | .st1d d a _
   | .jeq d a _ | .jne d a _ | .jult d a _ | .juge d a _
   | .jvgt d a _ | .jvge d a _ | .incjlt d a _ =>
     max (d.toNat + 1) (a.toNat + 1)

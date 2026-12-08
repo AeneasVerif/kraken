@@ -712,6 +712,39 @@ and `doSt4`/`doSt8` join points, and applying the 40-bit BasicAA store mask when
     let vb := Frame.get hi b h.2.1 hhi
     let addr := vb + disp
     doSt8 addr vv (h.2.2 hhi h.2.1)
+  | .ld8x d b i disp m, h =>
+    let vb := Frame.get hi b h.2.1 hhi
+    let vi := Frame.get hi i h.2.2.1 hhi
+    let addr := vb + (vi <<< 3) + disp
+    let v := (ld8 mem addr.toUSize (h.2.2.2 hhi h.2.1 h.2.2.1) hmem) &&& m
+    set1 d v h.1
+  | .st8x v b i disp, h =>
+    let vv := Frame.get hi v h.1 hhi
+    let vb := Frame.get hi b h.2.1 hhi
+    let vi := Frame.get hi i h.2.2.1 hhi
+    let addr := vb + (vi <<< 3) + disp
+    doSt8 addr vv (h.2.2.2 hhi h.2.1 h.2.2.1)
+  | .ld4d d b disp m, h =>
+    let vb := Frame.get hi b h.2.1 hhi
+    let addr := vb + disp
+    let v := (ld4 mem addr.toUSize (h.2.2 hhi h.2.1) hmem) &&& m
+    set1 d v h.1
+  | .st4d v b disp, h =>
+    let vv := Frame.get hi v h.1 hhi
+    let vb := Frame.get hi b h.2.1 hhi
+    let addr := vb + disp
+    doSt4 addr vv (h.2.2 hhi h.2.1)
+  | .ld1d d b disp m, h =>
+    let vb := Frame.get hi b h.2.1 hhi
+    let addr := vb + disp
+    let v := (ld1 mem addr.toUSize (h.2.2 hhi h.2.1)) &&& m
+    set1 d v h.1
+  | .st1d v b disp, h =>
+    let vv := Frame.get hi v h.1 hhi
+    let vb := Frame.get hi b h.2.1 hhi
+    let addr := vb + disp
+    let mem' := st1 mem addr.toUSize vv (h.2.2 hhi h.2.1)
+    .next (pc + 1) hi mem' ctl
   | .jeq a b tgt, h =>
     let va := Frame.get hi a h.1 hhi
     let vb := Frame.get hi b h.2 hhi
@@ -859,6 +892,9 @@ private theorem stepSafeAux_mem_size (P : Prog) (fns : Array FnInfo) (hfns : fns
   case st4x => exact vm_st4_size _ _ _ (hins.2.2.2 hhi hins.2.1 hins.2.2.1) hmem
   case st1x => exact Array.size_uset _
   case st8d => exact vm_st8_size _ _ _ (hins.2.2 hhi hins.2.1) hmem
+  case st8x => exact vm_st8_size _ _ _ (hins.2.2.2 hhi hins.2.1 hins.2.2.1) hmem
+  case st4d => exact vm_st4_size _ _ _ (hins.2.2 hhi hins.2.1) hmem
+  case st1d => exact Array.size_uset _
   case umulw d0 d1 a b n m =>
     dsimp only [stepSafeAux]
     by_cases h64 : (n == 64) = true

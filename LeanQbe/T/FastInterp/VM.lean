@@ -71,10 +71,10 @@ private theorem instrSafe_of_bytePrefix {P : Prog} {pc : USize}
       exact h.2.2.2 hszA h.2.1 h.2.2.1⟩
   | .ld1 .. | .ld2 .. | .ld4 .. | .ld8 .. | .ldBool ..
   | .st1 .. | .st2 .. | .st4 .. | .st8 ..
-  | .ld8d .. | .st8d .. => fun h =>
+  | .ld8d .. | .st8d .. | .ld4d .. | .st4d .. | .ld1d .. | .st1d .. => fun h =>
     ⟨hp.slotOk h.1, hp.slotOk h.2.1, fun hhiB haB => by
       rw [bp_get hp hszA hhiB h.2.1 haB]; exact h.2.2 hszA h.2.1⟩
-  | .ld4x .. | .st4x .. | .ld1x .. | .st1x .. => fun h =>
+  | .ld4x .. | .st4x .. | .ld1x .. | .st1x .. | .ld8x .. | .st8x .. => fun h =>
     ⟨hp.slotOk h.1, hp.slotOk h.2.1, hp.slotOk h.2.2.1, fun hhiB hbB hiB => by
       rw [bp_get hp hszA hhiB h.2.1 hbB, bp_get hp hszA hhiB h.2.2.1 hiB]
       exact h.2.2.2 hszA h.2.1 h.2.2.1⟩
@@ -425,6 +425,27 @@ private theorem stepSafeAux_prefix {P : Prog} (pc : USize) (hiA hiB mem : ByteAr
     rw [ld1_congr heq (hinsB.2.2.2 hhiB hinsB.2.1 hinsB.2.2.1)
       (hinsA.2.2.2 hhiA hinsA.2.1 hinsA.2.2.1)]
     exact ⟨rfl, hbp.set_pres _ hinsA.1 hinsB.1 hhiA hhiB, rfl, hstk, rfl, hpool⟩
+  case ld8x d b i disp m =>
+    have heq : (Frame.get hiB b hinsB.2.1 hhiB +
+        (Frame.get hiB i hinsB.2.2.1 hhiB <<< 3) + disp).toUSize =
+        (Frame.get hiA b hinsA.2.1 hhiA +
+        (Frame.get hiA i hinsA.2.2.1 hhiA <<< 3) + disp).toUSize := by
+      rw [hg b hinsA.2.1 hinsB.2.1, hg i hinsA.2.2.1 hinsB.2.2.1]
+    rw [ld8_congr heq (hinsB.2.2.2 hhiB hinsB.2.1 hinsB.2.2.1)
+      (hinsA.2.2.2 hhiA hinsA.2.1 hinsA.2.2.1) hmem]
+    exact ⟨rfl, hbp.set_pres _ hinsA.1 hinsB.1 hhiA hhiB, rfl, hstk, rfl, hpool⟩
+  case ld4d d b disp m =>
+    have heq : (Frame.get hiB b hinsB.2.1 hhiB + disp).toUSize =
+        (Frame.get hiA b hinsA.2.1 hhiA + disp).toUSize := by
+      rw [hg b hinsA.2.1 hinsB.2.1]
+    rw [ld4_congr heq (hinsB.2.2 hhiB hinsB.2.1) (hinsA.2.2 hhiA hinsA.2.1) hmem]
+    exact ⟨rfl, hbp.set_pres _ hinsA.1 hinsB.1 hhiA hhiB, rfl, hstk, rfl, hpool⟩
+  case ld1d d b disp m =>
+    have heq : (Frame.get hiB b hinsB.2.1 hhiB + disp).toUSize =
+        (Frame.get hiA b hinsA.2.1 hhiA + disp).toUSize := by
+      rw [hg b hinsA.2.1 hinsB.2.1]
+    rw [ld1_congr heq (hinsB.2.2 hhiB hinsB.2.1) (hinsA.2.2 hhiA hinsA.2.1)]
+    exact ⟨rfl, hbp.set_pres _ hinsA.1 hinsB.1 hhiA hhiB, rfl, hstk, rfl, hpool⟩
   case st1 =>
     have heq : (Frame.get hiB _ hinsB.2.1 hhiB).toUSize =
         (Frame.get hiA _ hinsA.2.1 hhiA).toUSize :=
@@ -477,6 +498,29 @@ private theorem stepSafeAux_prefix {P : Prog} (pc : USize) (hiA hiB mem : ByteAr
       rw [hg b hinsA.2.1 hinsB.2.1, hg i hinsA.2.2.1 hinsB.2.2.1]
     rw [hg v hinsA.1, st1_congr _ heq (hinsB.2.2.2 hhiB hinsB.2.1 hinsB.2.2.1)
       (hinsA.2.2.2 hhiA hinsA.2.1 hinsA.2.2.1)]
+    exact ⟨rfl, hbp, rfl, hstk, rfl, hpool⟩
+  case st8x v b i disp =>
+    simp only [Bool.false_eq_true, ↓reduceDIte]
+    have heq : (Frame.get hiB b hinsB.2.1 hhiB +
+        (Frame.get hiB i hinsB.2.2.1 hhiB <<< 3) + disp).toUSize =
+        (Frame.get hiA b hinsA.2.1 hhiA +
+        (Frame.get hiA i hinsA.2.2.1 hhiA <<< 3) + disp).toUSize := by
+      rw [hg b hinsA.2.1 hinsB.2.1, hg i hinsA.2.2.1 hinsB.2.2.1]
+    rw [hg v hinsA.1, st8_congr _ heq (hinsB.2.2.2 hhiB hinsB.2.1 hinsB.2.2.1)
+      (hinsA.2.2.2 hhiA hinsA.2.1 hinsA.2.2.1) hmem]
+    exact ⟨rfl, hbp, rfl, hstk, rfl, hpool⟩
+  case st4d v b disp =>
+    simp only [Bool.false_eq_true, ↓reduceDIte]
+    have heq : (Frame.get hiB b hinsB.2.1 hhiB + disp).toUSize =
+        (Frame.get hiA b hinsA.2.1 hhiA + disp).toUSize := by
+      rw [hg b hinsA.2.1 hinsB.2.1]
+    rw [hg v hinsA.1, st4_congr _ heq (hinsB.2.2 hhiB hinsB.2.1) (hinsA.2.2 hhiA hinsA.2.1) hmem]
+    exact ⟨rfl, hbp, rfl, hstk, rfl, hpool⟩
+  case st1d v b disp =>
+    have heq : (Frame.get hiB b hinsB.2.1 hhiB + disp).toUSize =
+        (Frame.get hiA b hinsA.2.1 hhiA + disp).toUSize := by
+      rw [hg b hinsA.2.1 hinsB.2.1]
+    rw [hg v hinsA.1, st1_congr _ heq (hinsB.2.2 hhiB hinsB.2.1) (hinsA.2.2 hhiA hinsA.2.1)]
     exact ⟨rfl, hbp, rfl, hstk, rfl, hpool⟩
   case jvgt b i tgt =>
     have heq : (Frame.get hiB b hinsB.1 hhiB + Frame.get hiB i hinsB.2.1 hhiB).toUSize =

@@ -8,7 +8,7 @@ public import LeanQbe.T.FastInterp.Instr
 public import LeanQbe.T.FastInterp.Descr
 public import LeanQbe.T.FastInterp.Mem
 public import LeanQbe.T.FastInterp.Frame
-public import LeanQbe.T.FastInterp.Fuse
+public import LeanQbe.T.FastInterp.FuseLive
 public import LeanQbe.T.FastInterp.MemKernel
 
 /-!

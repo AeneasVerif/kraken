@@ -1781,7 +1781,7 @@ public theorem packLoopInv_op_prop {env : PackEnv} {w : ByteArray} {pcByte : USi
   obtain ⟨ins0, hd, _⟩ := packLoopInv_decBase inv hOp hns
   exact hf_q ins0 hd
 
-/-- Secondary hot-first dispatch (remaining 90 packed opcodes after the 42 primary arms). -/
+/-- Secondary hot-first dispatch (remaining 96 packed opcodes after the 42 primary arms). -/
 @[expose, always_inline] public def stepPackSecondary (env : PackEnv) (w : ByteArray)
     (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
     (inv : PackLoopInv env w pcByte hi mem bank)
@@ -1803,6 +1803,38 @@ public theorem packLoopInv_op_prop {env : PackEnv} {w : ByteArray} {pcByte : USi
     let vlim := Frame.get hi' lim hlim (hsz' ▸ hhi)
     if vi < vlim then .next (pimm w o hf hz).toUSize hi' mem bank
     else .next (pcByte + 8) hi' mem bank
+  | 137 =>
+    have h := packLoopInv_op_safe inv hOp rfl (fun _ => dec_op137 hOp)
+    let addr := pg2 w o hf hz hi hhi h.2.1 + (pg3 w o hf hz hi hhi h.2.2.1 <<< 3) +
+      (pimm w o hf hz).toUInt64
+    packSet1 pcByte hi mem bank hhi (ps1 w o hf hz)
+      (ld8 mem addr.toUSize (h.2.2.2 hhi h.2.1 h.2.2.1) hmem) h.1
+  | 138 =>
+    have h := packLoopInv_op_safe inv hOp rfl (fun _ => dec_op138 hOp)
+    let vv := pg1 w o hf hz hi hhi h.1
+    let addr := pg2 w o hf hz hi hhi h.2.1 + (pg3 w o hf hz hi hhi h.2.2.1 <<< 3) +
+      (pimm w o hf hz).toUInt64
+    .next (pcByte + 8) hi (st8 mem addr.toUSize vv (h.2.2.2 hhi h.2.1 h.2.2.1) hmem) bank
+  | 139 =>
+    have h := packLoopInv_op_safe inv hOp rfl (fun _ => dec_op139 hOp)
+    let addr := pg2 w o hf hz hi hhi h.2.1 + (pimm w o hf hz).toUInt64
+    packSet1 pcByte hi mem bank hhi (ps1 w o hf hz)
+      (ld4 mem addr.toUSize (h.2.2 hhi h.2.1) hmem) h.1
+  | 140 =>
+    have h := packLoopInv_op_safe inv hOp rfl (fun _ => dec_op140 hOp)
+    let vv := pg1 w o hf hz hi hhi h.1
+    let addr := pg2 w o hf hz hi hhi h.2.1 + (pimm w o hf hz).toUInt64
+    .next (pcByte + 8) hi (st4 mem addr.toUSize vv (h.2.2 hhi h.2.1) hmem) bank
+  | 141 =>
+    have h := packLoopInv_op_safe inv hOp rfl (fun _ => dec_op141 hOp)
+    let addr := pg2 w o hf hz hi hhi h.2.1 + (pimm w o hf hz).toUInt64
+    packSet1 pcByte hi mem bank hhi (ps1 w o hf hz)
+      (ld1 mem addr.toUSize (h.2.2 hhi h.2.1)) h.1
+  | 142 =>
+    have h := packLoopInv_op_safe inv hOp rfl (fun _ => dec_op142 hOp)
+    let vv := pg1 w o hf hz hi hhi h.1
+    let addr := pg2 w o hf hz hi hhi h.2.1 + (pimm w o hf hz).toUInt64
+    .next (pcByte + 8) hi (st1 mem addr.toUSize vv (h.2.2 hhi h.2.1)) bank
   | 18 =>
     have h := packLoopInv_op_safe inv hOp rfl (fun _ => dec_op18 hOp)
     let addr := pg2 w o hf hz hi hhi h.2.1 + (pimm w o hf hz).toUInt64
@@ -1840,6 +1872,9 @@ public theorem packLoopInv_op_prop {env : PackEnv} {w : ByteArray} {pcByte : USi
     have h := packLoopInv_op_safe inv hOp rfl (fun _ => dec_op78 hOp)
     let v := if pg2 w o hf hz hi hhi h.2 < (pimm w o hf hz).toUInt64 then 1 else 0
     packSet1 pcByte hi mem bank hhi (ps1 w o hf hz) v h.1
+  | 36 =>
+    stepSuperPairInv env w pcByte hi mem bank inv hf .mov .jmp rfl
+      ⟨⟨36, .pair .mov .jmp⟩, by rw [hOp]; rfl, rfl⟩
   | 34 =>
     have hcb := packLoopInv_op_prop inv hOp rfl (fun _ => dec_op34_bound hOp)
     have h : Frame.SlotOk hi (ps1 w o hf hz) :=
@@ -1864,9 +1899,6 @@ public theorem packLoopInv_op_prop {env : PackEnv} {w : ByteArray} {pcByte : USi
   | 62 =>
     stepSuperPairInv env w pcByte hi mem bank inv hf .ld4x .addI64 rfl
       ⟨⟨62, .pair .ld4x .addI64⟩, by rw [hOp]; rfl, rfl⟩
-  | 36 =>
-    stepSuperPairInv env w pcByte hi mem bank inv hf .mov .jmp rfl
-      ⟨⟨36, .pair .mov .jmp⟩, by rw [hOp]; rfl, rfl⟩
   | 60 =>
     stepSuperTripleInv env w pcByte hi mem bank inv hf .addM64 .ld8 .subb rfl rfl
       ⟨⟨60, .triple .addM64 .ld8 .subb⟩, by rw [hOp]; rfl, rfl⟩

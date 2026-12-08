@@ -687,9 +687,11 @@ def instrReqSlots (fnMeta : Array (Nat × Nat)) (retCount : Nat) : Instr → Nat
     | none => 0
     | some (arity, rCnt) => max (argBase.toNat + arity) (retBase.toNat + rCnt)
   | .ret resBase => resBase.toNat + retCount
-  | .ld4x d b i _ _ | .st4x d b i _ | .ld1x d b i _ _ | .st1x d b i _ =>
+  | .ld4x d b i _ _ | .st4x d b i _ | .ld1x d b i _ _ | .st1x d b i _
+  | .ld8x d b i _ _ | .st8x d b i _ =>
     max (d.toNat + 1) (max (b.toNat + 1) (i.toNat + 1))
-  | .ld8d d b _ _ | .st8d d b _
+  | .ld8d d b _ _ | .st8d d b _ | .ld4d d b _ _ | .st4d d b _
+  | .ld1d d b _ _ | .st1d d b _
   | .jeq d b _ | .jne d b _ | .jult d b _ | .juge d b _
   | .jvgt d b _ | .jvge d b _ | .incjlt d b _ =>
     max (d.toNat + 1) (b.toNat + 1)

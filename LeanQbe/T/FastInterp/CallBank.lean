@@ -1147,14 +1147,14 @@ private theorem stepSafeAux_mem_size_nonCallRet (P : Prog) (pc : USize) (hi mem 
   cases ins <;> dsimp only [VM.stepSafeAux]
   case call | ret => simp [isCallOrRet] at hcr
   case trap => exact False.elim hins
-  case st1 | st1x => exact Array.size_uset _
+  case st1 | st1x | st1d => exact Array.size_uset _
   case st2 =>
     simp only [Bool.false_eq_true, ↓reduceDIte]
     unfold st2; dsimp only; simp only [ByteArray.uset, ByteArray.size, Array.size_uset]
-  case st4 | st4x =>
+  case st4 | st4x | st4d =>
     simp only [Bool.false_eq_true, ↓reduceDIte]
     unfold st4; exact ByteArray.size_usetUInt32LE ..
-  case st8 | st8d =>
+  case st8 | st8d | st8x =>
     simp only [Bool.false_eq_true, ↓reduceDIte]
     unfold st8; exact ByteArray.size_usetUInt64LE ..
   case umulw dlo dhi a b n m =>

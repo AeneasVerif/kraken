@@ -332,6 +332,12 @@ def Instr.sem : Instr → Descr
   | .st1x v b i disp => .stx 1 0 v b i disp
   | .ld8d d b disp m => .ldd 8 d b disp m
   | .st8d v b disp => .std 8 v b disp
+  | .ld8x d b i disp m => .ldx 8 3 d b i disp m
+  | .st8x v b i disp => .stx 8 3 v b i disp
+  | .ld4d d b disp m => .ldd 4 d b disp m
+  | .st4d v b disp => .std 4 v b disp
+  | .ld1d d b disp m => .ldd 1 d b disp m
+  | .st1d v b disp => .std 1 v b disp
   | .jeq a b tgt => .brc (· == ·) a b tgt
   | .jne a b tgt => .brc (· != ·) a b tgt
   | .jult a b tgt => .brc (· < ·) a b tgt

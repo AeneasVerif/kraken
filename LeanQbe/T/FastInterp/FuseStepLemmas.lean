@@ -471,7 +471,7 @@ private theorem step_succ_of_not_term {P : Prog} (ctx : FuseCtx P) {idx : Nat}
     rw [← isTerm_eq_isTerminator, hnt] at hc_fn
     cases hc_fn
 
-private def descrWf (fns : Array FnInfo) (caller : FnInfo) : Descr → Bool
+@[expose] public def descrWf (fns : Array FnInfo) (caller : FnInfo) : Descr → Bool
   | .const d _ => d.toNat < caller.numSlots.toNat
   | .un _ d a | .binI _ d a _ | .ld _ _ d a _ | .ldd _ d a _ _ =>
     d.toNat < caller.numSlots.toNat && a.toNat < caller.numSlots.toNat
@@ -503,7 +503,8 @@ private def descrWf (fns : Array FnInfo) (caller : FnInfo) : Descr → Bool
       retBase.toNat + callee.retCount.toNat ≤ caller.numSlots.toNat
   | .ret resBase => resBase.toNat + caller.retCount.toNat ≤ caller.numSlots.toNat
 
-private def descrUse (fns : Array FnInfo) (caller : FnInfo) (d : Descr) (p : Nat → Bool) : Bool :=
+@[expose] public def descrUse (fns : Array FnInfo) (caller : FnInfo)
+    (d : Descr) (p : Nat → Bool) : Bool :=
   match d with
   | .const _ _ | .br none _ | .trap => true
   | .un _ _ a | .binI _ _ a _ | .ld _ _ _ a _ | .ldd _ _ a _ _
@@ -519,7 +520,7 @@ private def descrUse (fns : Array FnInfo) (caller : FnInfo) (d : Descr) (p : Nat
     | some callee => rangeAll argBase.toNat callee.arity.toNat p
   | .ret resBase => rangeAll resBase.toNat caller.retCount.toNat p
 
-private def descrDef (fns : Array FnInfo) (d : Descr) (v : Nat) : Bool :=
+@[expose] public def descrDef (fns : Array FnInfo) (d : Descr) (v : Nat) : Bool :=
   match d with
   | .const dst _ | .un _ dst _ | .bin _ dst _ _ | .binI _ dst _ _
   | .binTrap _ dst _ _ | .tern _ dst _ _ _ | .ld _ _ dst _ _
@@ -547,7 +548,7 @@ private def descrDef (fns : Array FnInfo) (d : Descr) (v : Nat) : Bool :=
   | .br none _ | .ret _ | .trap => true
   | _ => false
 
-private theorem ins_wf_descr {fns : Array FnInfo} {caller : FnInfo} {ins : Instr}
+public theorem ins_wf_descr {fns : Array FnInfo} {caller : FnInfo} {ins : Instr}
     (h : ins.wf fns caller = true) : descrWf fns caller ins.sem = true := by
   cases ins with
   | call fnIdx argBase retBase =>
@@ -555,7 +556,7 @@ private theorem ins_wf_descr {fns : Array FnInfo} {caller : FnInfo} {ins : Instr
   | _ =>
     dsimp only [Instr.wf, Instr.sem, descrWf] at h ⊢ <;> simp_all [Bool.and_eq_true]
 
-private theorem ins_use_descr {fns : Array FnInfo} {caller : FnInfo} {ins : Instr} {p : Nat → Bool}
+public theorem ins_use_descr {fns : Array FnInfo} {caller : FnInfo} {ins : Instr} {p : Nat → Bool}
     (h : forEachUse fns caller ins p = true) : descrUse fns caller ins.sem p = true := by
   cases ins with
   | call fnIdx argBase retBase =>
@@ -563,7 +564,7 @@ private theorem ins_use_descr {fns : Array FnInfo} {caller : FnInfo} {ins : Inst
   | _ =>
     dsimp only [forEachUse, Instr.sem, descrUse] at h ⊢ <;> exact h
 
-private theorem ins_def_descr (fns : Array FnInfo) (ins : Instr) (v : Nat) :
+public theorem ins_def_descr (fns : Array FnInfo) (ins : Instr) (v : Nat) :
     isDefSlot fns ins v = descrDef fns ins.sem v := by
   cases ins <;> rfl
 

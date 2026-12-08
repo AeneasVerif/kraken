@@ -1181,6 +1181,54 @@ public theorem dec_op136 {words consts : ByteArray} {cold : Array Instr}
         (ps3 words off hoff hsz) (ps4 words off hoff hsz) := by
   dec_op_tac hop hdec
 
+public theorem dec_op137 {words consts : ByteArray} {cold : Array Instr}
+    {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
+    {ins : Instr} (hop : pb0 words hoff = 137)
+    (hdec : decodeWord words consts cold off hoff hsz = some ins) :
+    ins = Instr.ld8x (ps1 words off hoff hsz) (ps2 words off hoff hsz) (ps3 words off hoff hsz)
+        (pimm words off hoff hsz).toUInt64 0xffffffffffffffff := by
+  dec_op_tac hop hdec
+
+public theorem dec_op138 {words consts : ByteArray} {cold : Array Instr}
+    {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
+    {ins : Instr} (hop : pb0 words hoff = 138)
+    (hdec : decodeWord words consts cold off hoff hsz = some ins) :
+    ins = Instr.st8x (ps1 words off hoff hsz) (ps2 words off hoff hsz) (ps3 words off hoff hsz)
+        (pimm words off hoff hsz).toUInt64 := by
+  dec_op_tac hop hdec
+
+public theorem dec_op139 {words consts : ByteArray} {cold : Array Instr}
+    {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
+    {ins : Instr} (hop : pb0 words hoff = 139)
+    (hdec : decodeWord words consts cold off hoff hsz = some ins) :
+    ins = Instr.ld4d (ps1 words off hoff hsz) (ps2 words off hoff hsz)
+        (pimm words off hoff hsz).toUInt64 0xffffffff := by
+  dec_op_tac hop hdec
+
+public theorem dec_op140 {words consts : ByteArray} {cold : Array Instr}
+    {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
+    {ins : Instr} (hop : pb0 words hoff = 140)
+    (hdec : decodeWord words consts cold off hoff hsz = some ins) :
+    ins = Instr.st4d (ps1 words off hoff hsz) (ps2 words off hoff hsz)
+        (pimm words off hoff hsz).toUInt64 := by
+  dec_op_tac hop hdec
+
+public theorem dec_op141 {words consts : ByteArray} {cold : Array Instr}
+    {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
+    {ins : Instr} (hop : pb0 words hoff = 141)
+    (hdec : decodeWord words consts cold off hoff hsz = some ins) :
+    ins = Instr.ld1d (ps1 words off hoff hsz) (ps2 words off hoff hsz)
+        (pimm words off hoff hsz).toUInt64 0xff := by
+  dec_op_tac hop hdec
+
+public theorem dec_op142 {words consts : ByteArray} {cold : Array Instr}
+    {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
+    {ins : Instr} (hop : pb0 words hoff = 142)
+    (hdec : decodeWord words consts cold off hoff hsz = some ins) :
+    ins = Instr.st1d (ps1 words off hoff hsz) (ps2 words off hoff hsz)
+        (pimm words off hoff hsz).toUInt64 := by
+  dec_op_tac hop hdec
+
 /-- If `words` decodes at byte `off` under `k.opcode`, it equals `decodeBaseWord k`. -/
 public theorem decodeBaseWord_of_decodeWord {words consts : ByteArray} {cold : Array Instr}
     {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
