@@ -23,7 +23,9 @@ $$\text{asm } A \xrightarrow{\text{Kraken.Parser.parse}} \text{AST} \xrightarrow
     `LDR =imm`, pre/post-indexed `STP`/`LDP` `[sp, #-sz]!` `mem2reg`, and `B`/`B.cond`/`CBZ`/`TBZ`
     CFGs).
 - **Lean Batch CLI Runners & Unit Tests:**
-  - `tools/roundtrip_audit/RoundtripX64.lean` & `RoundtripArm64.lean`
+  - `tools/roundtrip_audit/RoundtripX64.lean` & `RoundtripArm64.lean` (`oracle1`, `batch`, `census`,
+    and `dump_c` subcommands covering baseline 6 suites + expanded `Ed25519`, `X25519`, `P256Ecc`,
+    `Sha512`, `Codecs` [CRC32C, LZ4, UTF-8], and `Hare` compiled modules across x86-64 & AArch64)
   - `LeanQbeTest/T/AsmRoundtripMvpTest.lean`, `AsmRoundtripMvpX64Test.lean`,
     `AsmRoundtripMvpArm64Test.lean`
 - **Splitter, Scorer & 3-Oracle Audit Driver:**
