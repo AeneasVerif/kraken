@@ -96,25 +96,41 @@ private theorem runPackedLoop_refines_runSafeSlow_in (P : Prog) (pp : PackedProg
       pcByte = pc * 8 →
       (hn : VM.SafeHaltsIn P n s) →
       PackStateRel P s ⟨pc, hi, mem, bank⟩ →
-      ∀ (hs : VM.SafeHalts P s) (hc : PackHaltsByte P pcByte hi mem bank),
-        runPackedLoop P pp hchk env henv w hw pcByte hi mem bank hc =
+      ∀ (hs : VM.SafeHalts P s) (inv : PackLoopInv env w pcByte hi mem bank),
+        runPackedLoop env w pcByte hi mem bank inv =
         VM.runSafeSlow P s.pc s.hi s.mem s.stk s.retCount hs := by
   intro n
   induction n using Nat.strongRecOn with
   | ind n ih =>
-    intro s pcByte pc hi mem bank hpcB hn hsr hs hc
+    intro s pcByte pc hi mem bank hpcB hn hsr hs inv
     rw [runPackedLoop]
     dsimp only
-    have hspec := stepPacked_sound P pp hchk env henv w hw pcByte hi mem bank hc
-    have hsp := hspec pc n s hpcB hn hsr
+    have hc : PackHaltsByte P pcByte hi mem bank := ⟨pc, n, hpcB, s, hn, hsr⟩
+    have hspec := stepPacked_sound P pp hchk env henv w hw pcByte hi mem bank hc inv
     split
     · next rs mem' heq =>
-      rw [heq] at hsp
-      exact hsp.1
+      rw [heq] at hspec
+      exact (hspec pc n s hpcB hn hsr).1
     · next pcByte' hi' mem' bank' heq =>
-      rw [heq] at hsp
-      obtain ⟨pc', m, s', hm, hpcB', hmn, hsr', _, hrun⟩ := hsp
+      rw [heq] at hspec
+      obtain ⟨pc', m, s', hm, hpcB', hmn, hsr', _, hrun⟩ := hspec pc n s hpcB hn hsr
       exact (ih m hmn s' pcByte' pc' hi' mem' bank' hpcB' hm hsr' ⟨m, hm⟩ _).trans hrun
+    · next heq =>
+      rw [heq] at hspec
+      obtain ⟨pcByte', hi', bank', inv', _hlt, hcallSpec, hcallEq⟩ :=
+        CallBank.execCallK_spec hchk env henv w hw pcByte hi mem bank inv hspec _
+      rw [hcallEq]
+      obtain ⟨pc', m, s', hm, hpcB', hmn, hsr', _, hrun⟩ := hcallSpec pc n s hpcB hn hsr
+      exact (ih m hmn s' pcByte' pc' hi' mem bank' hpcB' hm hsr' ⟨m, hm⟩ inv').trans hrun
+    · next heq =>
+      rw [heq] at hspec
+      rcases CallBank.execRetK_spec hchk env henv w hw pcByte hi mem bank inv hspec _ with
+        ⟨rs, mem', hretSpec, hretEq⟩ | ⟨pcByte', hi', mem', bank', inv', _hlt, hretSpec, hretEq⟩
+      · rw [hretEq]
+        exact (hretSpec pc n s hpcB hn hsr).1
+      · rw [hretEq]
+        obtain ⟨pc', m, s', hm, hpcB', hmn, hsr', _, hrun⟩ := hretSpec pc n s hpcB hn hsr
+        exact (ih m hmn s' pcByte' pc' hi' mem' bank' hpcB' hm hsr' ⟨m, hm⟩ inv').trans hrun
 
 /-- Multi-step refinement between `runPackedLoop` (over pre-scaled `pcByte = pc * 8`, `CallBank` +
 dirty-frame reuse, STLF-free superops, `LimbKernel`, and `NatDivKernel`) and `VM.runSafeSlow`. -/
@@ -126,12 +142,12 @@ public theorem runPackedLoop_refines_runSafeSlow (P : Prog) (pp : PackedProg)
     (hpcB : pcByte = pc * 8)
     (hsr : PackStateRel P s ⟨pc, hi, mem, bank⟩)
     (hs : VM.SafeHalts P s)
-    (hc : PackHaltsByte P pcByte hi mem bank) :
-    runPackedLoop P pp hchk env henv w hw pcByte hi mem bank hc =
+    (inv : PackLoopInv env w pcByte hi mem bank) :
+    runPackedLoop env w pcByte hi mem bank inv =
     VM.runSafeSlow P s.pc s.hi s.mem s.stk s.retCount hs := by
   obtain ⟨n, hn⟩ := hs
   exact runPackedLoop_refines_runSafeSlow_in P pp hchk env henv w hw n s pcByte pc hi mem bank
-    hpcB hn hsr ⟨n, hn⟩ hc
+    hpcB hn hsr ⟨n, hn⟩ inv
 
 /-- Unconditional multi-step refinement between `runPackedSafe` (automatically enabling dirty-frame
 `CallBank` reuse when `pp.dirtyOk = true`) and the reference spec `VM.runSafeSlow` (no `< 2^40`
@@ -222,24 +238,40 @@ private theorem runPackedLoop_mem_size_in (P : Prog) (pp : PackedProg)
       pcByte = pc * 8 →
       (hn : VM.SafeHaltsIn P n s) →
       PackStateRel P s ⟨pc, hi, mem, bank⟩ →
-      ∀ (hc : PackHaltsByte P pcByte hi mem bank),
-        (runPackedLoop P pp hchk env henv w hw pcByte hi mem bank hc).2.size = mem.size := by
+      ∀ (inv : PackLoopInv env w pcByte hi mem bank),
+        (runPackedLoop env w pcByte hi mem bank inv).2.size = mem.size := by
   intro n
   induction n using Nat.strongRecOn with
   | ind n ih =>
-    intro s pcByte pc hi mem bank hpcB hn hsr hc
+    intro s pcByte pc hi mem bank hpcB hn hsr inv
     rw [runPackedLoop]
     dsimp only
-    have hspec := stepPacked_sound P pp hchk env henv w hw pcByte hi mem bank hc
-    have hsp := hspec pc n s hpcB hn hsr
+    have hc : PackHaltsByte P pcByte hi mem bank := ⟨pc, n, hpcB, s, hn, hsr⟩
+    have hspec := stepPacked_sound P pp hchk env henv w hw pcByte hi mem bank hc inv
     split
     · next rs mem' heq =>
-      rw [heq] at hsp
-      exact hsp.2
+      rw [heq] at hspec
+      exact (hspec pc n s hpcB hn hsr).2
     · next pcByte' hi' mem' bank' heq =>
-      rw [heq] at hsp
-      obtain ⟨pc', m, s', hm, hpcB', hmn, hsr', hsz', _⟩ := hsp
+      rw [heq] at hspec
+      obtain ⟨pc', m, s', hm, hpcB', hmn, hsr', hsz', _⟩ := hspec pc n s hpcB hn hsr
       exact (ih m hmn s' pcByte' pc' hi' mem' bank' hpcB' hm hsr' _).trans hsz'
+    · next heq =>
+      rw [heq] at hspec
+      obtain ⟨pcByte', hi', bank', inv', _hlt, hcallSpec, hcallEq⟩ :=
+        CallBank.execCallK_spec hchk env henv w hw pcByte hi mem bank inv hspec _
+      rw [hcallEq]
+      obtain ⟨pc', m, s', hm, hpcB', hmn, hsr', hsz', _⟩ := hcallSpec pc n s hpcB hn hsr
+      exact (ih m hmn s' pcByte' pc' hi' mem bank' hpcB' hm hsr' inv').trans hsz'
+    · next heq =>
+      rw [heq] at hspec
+      rcases CallBank.execRetK_spec hchk env henv w hw pcByte hi mem bank inv hspec _ with
+        ⟨rs, mem', hretSpec, hretEq⟩ | ⟨pcByte', hi', mem', bank', inv', _hlt, hretSpec, hretEq⟩
+      · rw [hretEq]
+        exact (hretSpec pc n s hpcB hn hsr).2
+      · rw [hretEq]
+        obtain ⟨pc', m, s', hm, hpcB', hmn, hsr', hsz', _⟩ := hretSpec pc n s hpcB hn hsr
+        exact (ih m hmn s' pcByte' pc' hi' mem' bank' hpcB' hm hsr' inv').trans hsz'
 
 /-- Memory-size preservation for `runPackedSafe` (zero reallocation of linear memory). -/
 public theorem runPackedSafe_mem_size (P : Prog) (pp : PackedProg)
@@ -247,13 +279,17 @@ public theorem runPackedSafe_mem_size (P : Prog) (pp : PackedProg)
     (stk : List VM.SavedFrame) (retCount : UInt16)
     (h : VM.SafeHalts P ⟨pc, hi, mem, stk, retCount⟩) :
     (runPackedSafe P pp hchk pc _lo hi mem stk retCount h).2.size = mem.size := by
-  have hr : ∀ (bank : CallBank) (hc : PackHaltsByte P (pc <<< 3) hi mem bank),
-      (runPackedLoop P pp hchk ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩ rfl
-        pp.words rfl (pc <<< 3) hi mem bank hc).2.size = mem.size := fun bank hc => by
-    obtain ⟨pc0, n, hpc0, s0, hn0, hsr0⟩ := hc
-    exact runPackedLoop_mem_size_in P pp hchk
-      ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩ rfl
-      pp.words rfl n s0 (pc <<< 3) pc0 hi mem bank hpc0 hn0 hsr0 ⟨pc0, n, hpc0, s0, hn0, hsr0⟩
+  have hr : ∀ (bank : CallBank)
+      (inv : PackLoopInv ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩
+        pp.words (pc <<< 3) hi mem bank),
+      (runPackedLoop ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩
+        pp.words (pc <<< 3) hi mem bank inv).2.size = mem.size :=
+    fun bank inv => by
+      obtain ⟨P', pp', hchk', henv', hw', pc0, n, hpc0, s0, hn0, hsr0⟩ := inv
+      exact runPackedLoop_mem_size_in P' pp' hchk'
+        ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩ henv'
+        pp.words hw' n s0 (pc <<< 3) pc0 hi mem bank hpc0 hn0 hsr0
+        ⟨P', pp', hchk', henv', hw', pc0, n, hpc0, s0, hn0, hsr0⟩
   unfold runPackedSafe
   dsimp only
   split

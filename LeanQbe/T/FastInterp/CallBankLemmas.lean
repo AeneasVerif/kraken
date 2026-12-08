@@ -128,7 +128,7 @@ public theorem growCtl_bytePrefix {ctl : ByteArray} {d : USize}
   · have hgrow : growCtl ctl d =
         ctl ++ zeroBytes ((if (d + 1) * 16 + 256 ≤ callBankMaxDepth * 16
           then (d + 1) * 16 + 256 else callBankMaxDepth * 16).toNat - ctl.size) := by
-      unfold growCtl; simp only [hle, ↓reduceIte]
+      unfold growCtl growCtlSlow; simp only [hle, ↓reduceIte]
     rw [hgrow] at hsz' ⊢
     refine ⟨by rw [ByteArray.size_append]; omega, hsz', fun i hi1 hi2 => ?_⟩
     rw [ByteArray.getElem_append_left hi1]
@@ -374,7 +374,7 @@ private theorem array_uset_getD_eq {α : Type} (xs : Array α) (i : USize) (v d 
 private theorem growFrames_getD_old (frames : Array ByteArray) (need : USize) {k : Nat}
     (hk : k < frames.size) :
     (growFrames frames need).getD k ByteArray.empty = frames.getD k ByteArray.empty := by
-  unfold growFrames
+  unfold growFrames growFramesSlow
   split
   · rfl
   · simp [Array.getD_eq_getD_getElem?, Array.getElem?_push_lt hk]
@@ -395,7 +395,7 @@ private theorem growFrames_elem_lt (frames : Array ByteArray) (need : USize)
     ∀ i (hi : i < (growFrames frames need).size),
       (growFrames frames need)[i].size < USize.size := by
   intro i hi
-  unfold growFrames at hi ⊢
+  unfold growFrames growFramesSlow at hi ⊢
   by_cases hlt : need < frames.usize
   · simp only [hlt, ↓reduceIte] at hi ⊢
     exact hok i hi
@@ -514,7 +514,7 @@ public theorem CallBank.execCall_spec (fns : Array FnInfo) (pc : USize)
       have hd1_nat : (depth + 1).toNat = depth.toNat + 1 := callBank_usize_add1 hd_lt
       let frames0 := growFrames frames (depth + 1)
       have hd1_lt : (depth + 1).toNat < frames0.size := by
-        unfold frames0 growFrames
+        unfold frames0 growFrames growFramesSlow
         split
         · next h =>
           have hmod : frames.usize.toNat = frames.size % USize.size := by simp [Array.usize]

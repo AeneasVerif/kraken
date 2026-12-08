@@ -42,6 +42,9 @@ public abbrev natDivOpcode : UInt8 := 129
 `stdKernelOpcode`). -/
 public abbrev memKernelOpcode : UInt8 := stdKernelOpcode
 
+/-- Packed opcode for conditional `Instr.select d c a b` (`136`, reserving `131..135`). -/
+public abbrev selectOpcode : UInt8 := 136
+
 /-- Packed 8-byte little-endian FastInterp program with deduplicated 64-bit constant pool,
 cold `Instr` fallback table, validated `LimbKernelDesc` & `StdKernelEntry` side-tables, and
 uninit-entry dirty-frame eligibility flag (`0` proof dependencies, `M1`-clean). -/
@@ -351,6 +354,9 @@ for branch/jump opcodes, optional `b4`/`b5` for 5-slot/pool ops, `128` = `LimbKe
       some (cold.uget imm32.toUSize (pack_u32_toUSize_lt h))
     else
       none
+  | 136 =>
+    let s4 := ps4 words off hoff hsz
+    some (.select s1 s2 s3 s4)
   | 255 =>
     if h : imm32.toNat < cold.size then
       some (cold.uget imm32.toUSize (pack_u32_toUSize_lt h))
@@ -881,12 +887,14 @@ public theorem decodeWord_stdKernel_eq {words consts : ByteArray} {cold : Array 
   · next hc => cases hdec; exact ⟨hc, rfl⟩
   · cases hdec
 
-/-- Every valid `decodeWord` opcode is `< 127` (not a superop), `128`, `129`, `130`, or `255`. -/
+/-- Every valid `decodeWord` opcode is `< 127` (not a superop), `128`, `129`, `130`, `136`, or
+`255`. -/
 public theorem decodeWord_op_valid {words consts : ByteArray} {cold : Array Instr}
     {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
     {ins : Instr} (hdec : decodeWord words consts cold off hoff hsz = some ins) :
     ((pb0 words hoff).toNat < 127 ∧ superDescOfOp? (pb0 words hoff) = none) ∨
-    pb0 words hoff = 128 ∨ pb0 words hoff = 129 ∨ pb0 words hoff = 130 ∨ pb0 words hoff = 255 := by
+    pb0 words hoff = 128 ∨ pb0 words hoff = 129 ∨ pb0 words hoff = 130 ∨
+    pb0 words hoff = 136 ∨ pb0 words hoff = 255 := by
   unfold decodeWord at hdec
   dsimp only at hdec
   split at hdec <;>
@@ -1594,6 +1602,10 @@ private def encodeOne (st : PackSt) (ins : Instr) : PackSt :=
     if sOk b && sOk i then pushBr st ins 112 b.toUInt8 i.toUInt8 0 tgt else pushCold st ins
   | .jsgt8 a tgt =>
     if sOk a then pushBr st ins 113 a.toUInt8 0 0 tgt else pushCold st ins
+  | .select d c a b =>
+    if sOk d && sOk c && sOk a && sOk b then
+      pushWord5 st 136 d.toUInt8 c.toUInt8 a.toUInt8 b.toUInt8 0
+    else pushCold st ins
   | _ => pushCold st ins
 
 @[inline] private def writeWordAt (w : ByteArray) (pc : Nat)
