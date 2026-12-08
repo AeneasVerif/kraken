@@ -36,7 +36,8 @@ private def let1 {V : Ty → Type} {L : List Ty → Type} {rs sig : List Ty} {r 
   .let_ { code := c, args := args } (fun (v, _) => k v)
 
 private def let2 {V : Ty → Type} {L : List Ty → Type} {rs sig : List Ty} {r1 r2 : Ty}
-    (c : OpCode sig [r1, r2]) (args : Tup (Arg V) sig) (k : V r1 → V r2 → Expr V L rs) : Expr V L rs :=
+    (c : OpCode sig [r1, r2]) (args : Tup (Arg V) sig)
+    (k : V r1 → V r2 → Expr V L rs) : Expr V L rs :=
   .let_ { code := c, args := args } (fun (v1, v2, _) => k v1 v2)
 
 -- ============================================================================
@@ -81,8 +82,11 @@ private def mkTrivialFn (name : Sym) : Fn where
 
 #guard (ppModule [mkTrivialFn "dup", mkTrivialFn "dup"]).isOk == false
 
-#guard match buildSymMap [mkTrivialFn "foo.bar", mkTrivialFn "foo_bar", mkTrivialFn "foo_bar_2"] with
-  | .ok m => m "foo.bar" == "foo_bar" && m "foo_bar" == "foo_bar_2" && m "foo_bar_2" == "foo_bar_2_2"
+#guard match buildSymMap
+    [mkTrivialFn "foo.bar", mkTrivialFn "foo_bar", mkTrivialFn "foo_bar_2"] with
+  | .ok m =>
+    m "foo.bar" == "foo_bar" && m "foo_bar" == "foo_bar_2" &&
+      m "foo_bar_2" == "foo_bar_2_2"
   | .error _ => false
 
 -- ============================================================================
@@ -103,7 +107,8 @@ def fnBoolEdge : Fn where
     let1 (.shl .bool) (.var a, .var b, PUnit.unit) fun shlKeep =>
       .ret (.var slt, .var sle, .var sgt, .var ult, .var xorAdd, .var shlKeep, PUnit.unit)
 
-/-- Test `sdiv0` including `(INT64_MIN, -1)` and `(x, 0)`, plus `udiv0` and UB `sdiv`/`udiv`/`srem`. -/
+/-- Test `sdiv0` including `(INT64_MIN, -1)` and `(x, 0)`, plus `udiv0` and UB
+`sdiv`/`udiv`/`srem`. -/
 def fnDivEdge : Fn where
   name := "div_edge"
   as := [i64, i64, Ty.bits 4]
@@ -119,14 +124,18 @@ def fnDivEdge : Fn where
             .ret (.var sd0, .var ud0, .var sdiv4MinNeg1, .var sr, PUnit.unit))
          (let1 (.cmp .eq (Ty.bits 4)) (.var mode, .imm 1#4, PUnit.unit) fun isSdivUb =>
           .jnz (.var isSdivUb)
-            (let1 (.sdiv 64) (.var a, .var b, PUnit.unit) fun r => .ret (.var r, .imm 0#64, .imm 0#4, .imm 0#64, PUnit.unit))
+            (let1 (.sdiv 64) (.var a, .var b, PUnit.unit) fun r =>
+              .ret (.var r, .imm 0#64, .imm 0#4, .imm 0#64, PUnit.unit))
             (let1 (.cmp .eq (Ty.bits 4)) (.var mode, .imm 2#4, PUnit.unit) fun isSremUb =>
              .jnz (.var isSremUb)
-               (let1 (.srem 64) (.var a, .var b, PUnit.unit) fun r => .ret (.var r, .imm 0#64, .imm 0#4, .imm 0#64, PUnit.unit))
-               (let1 (.udiv 64) (.var a, .var b, PUnit.unit) fun r => .ret (.var r, .imm 0#64, .imm 0#4, .imm 0#64, PUnit.unit)))))
+               (let1 (.srem 64) (.var a, .var b, PUnit.unit) fun r =>
+                 .ret (.var r, .imm 0#64, .imm 0#4, .imm 0#64, PUnit.unit))
+               (let1 (.udiv 64) (.var a, .var b, PUnit.unit) fun r =>
+                 .ret (.var r, .imm 0#64, .imm 0#4, .imm 0#64, PUnit.unit)))))
       .hlt
 
-/-- Test shifts with `s = 0`, `s = width`, `s > width`, negative `ashr`, `rotl`, `rotr`, `fshl`, `fshr`. -/
+/-- Test shifts with `s = 0`, `s = width`, `s > width`, negative `ashr`, `rotl`, `rotr`, `fshl`,
+`fshr`. -/
 def fnShiftEdge : Fn where
   name := "shift_edge"
   as := [i64, i64]
@@ -141,7 +150,8 @@ def fnShiftEdge : Fn where
     let1 (.fshr 64) (.imm 0xFEDCBA9876543210#64, .var x, .var s, PUnit.unit) fun v7 =>
       .ret (.var v1, .var v2, .var v3, .var v4, .var v5, .var v6, .var v7, PUnit.unit)
 
-/-- Test packed `Ty.pair` store/load (`pair .bool i8`, `pair .bool .bool`, lane-wise `add`/`cmp`/`bswap`). -/
+/-- Test packed `Ty.pair` store/load (`pair .bool i8`, `pair .bool .bool`, lane-wise
+`add`/`cmp`/`bswap`). -/
 def fnPairEdge : Fn where
   name := "pair_edge"
   as := [i64, i64]
@@ -156,7 +166,8 @@ def fnPairEdge : Fn where
     let1 (.bswap (.pair i16 i16)) (.imm (0x1234#16, 0x5678#16), PUnit.unit) fun pSwap =>
       .ret (.var loaded1, .var loaded2, .var pAdd, .var pCmp, .var pSwap, PUnit.unit)
 
-/-- Test `jnz c k .hlt`: returns `x + 42` if `c`, else `.hlt` (traps by default, throws if `-DTQBE_CATCH_UB`). -/
+/-- Test `jnz c k .hlt`: returns `x + 42` if `c`, else `.hlt` (traps by default, throws if
+`-DTQBE_CATCH_UB`). -/
 def fnJnzHlt : Fn where
   name := "jnz_hlt"
   as := [.bool, i64]
@@ -194,7 +205,8 @@ def fnWideBitOps : Fn where
             .var uLo, .var uHi, .var sLo, .var sHi,
             .var clzV, .var ctzV, .var clsV, .var popV, PUnit.unit)
 
-/-- Test parallel block-parameter swap loop `loop (a, b) -> (b, a+b)` (Fibonacci) and dead block suppression. -/
+/-- Test parallel block-parameter swap loop `loop (a, b) -> (b, a+b)` (Fibonacci) and dead block
+suppression. -/
 def fnParallelSwapAndDead : Fn where
   name := "fib_swap"
   as := [i64]
@@ -224,7 +236,8 @@ def fnSpin : Fn where
     loop1 (ts := [i64]) (fun lbl (v, _) => .jump (ts := [i64]) lbl (.var v, PUnit.unit))
       (fun lbl => .jump (ts := [i64]) lbl (.var x, PUnit.unit))
 
-/-- Mutually recursive `even` / `odd` plus keyword/shadowing/dot-collision calls and 0-ret callee. -/
+/-- Mutually recursive `even` / `odd` plus keyword/shadowing/dot-collision calls and 0-ret
+callee. -/
 def fnEven : Fn where
   name := "even"
   as := [i64]
@@ -305,7 +318,8 @@ def fnCallKeywords : Fn where
     .call "v0" (as := [i64]) (bs := [i64]) (.var b, PUnit.unit) fun (c, _) =>
       .ret (.var ev, .var c, PUnit.unit)
 
-/-- Test float32/float64 operations (`fadd`, `ffma`, `fsqrt`, `fcmp`, `fcvt`, `fptoui`, `fptosi`, `uitofp`, `sitofp`). -/
+/-- Test float32/float64 operations (`fadd`, `ffma`, `fsqrt`, `fcmp`, `fcvt`, `fptoui`, `fptosi`,
+`uitofp`, `sitofp`). -/
 def fnFloatStd : Fn where
   name := "float_std"
   as := [Ty.float .s, Ty.float .d, Ty.float .d, Ty.float .d]
@@ -320,7 +334,8 @@ def fnFloatStd : Fn where
     let1 (.fptosi .d 64) (.var d1, PUnit.unit) fun s64 =>
       .ret (.var fmaV, .var sqrtV, .var cmpNe, .var cmpEq, .var u64, .var s64, PUnit.unit)
 
-/-- Test SIMD shuffles & SHA256 (`shufd`, `shufb`, `alignr`, `blendw`, `sha256rnds2`, `sha256msg1`, `sha256msg2`). -/
+/-- Test SIMD shuffles & SHA256 (`shufd`, `shufb`, `alignr`, `blendw`, `sha256rnds2`,
+`sha256msg1`, `sha256msg2`). -/
 def fnSimdSha : Fn where
   name := "simd_sha"
   as := [v4i32, v4i32, v4i32]
@@ -393,7 +408,8 @@ def fnFloatHalfQuad : Fn where
     let1 (.fptoui .q 128) (.var q2, PUnit.unit) fun u128 =>
       .ret (.var hSum, .var qFma, .var qSqrt, .var u128, PUnit.unit)
 
-/-- Test dynamic UB op paths (invalid `zext`, non-bit int ops, invalid float/bswap/shufd) guarded behind branches. -/
+/-- Test dynamic UB op paths (invalid `zext`, non-bit int ops, invalid float/bswap/shufd) guarded
+behind branches. -/
 def fnDeadDynamicUb : Fn where
   name := "dead_dynamic_ub"
   as := [Ty.bits 8]
@@ -408,15 +424,18 @@ def fnDeadDynamicUb : Fn where
           let1 (.zext 32 64) (.var v, PUnit.unit) fun r => .ret (.var r, PUnit.unit))
          (let1 (.cmp .eq (Ty.bits 8)) (.var which, .imm 2#8, PUnit.unit) fun m2 =>
           .jnz (.var m2)
-            (let1 (.add (Ty.float .d)) (.imm 0#64, .imm 0#64, PUnit.unit) fun _ => .ret (.imm 0#64, PUnit.unit))
+            (let1 (.add (Ty.float .d)) (.imm 0#64, .imm 0#64, PUnit.unit) fun _ =>
+              .ret (.imm 0#64, PUnit.unit))
             (let1 (.cmp .eq (Ty.bits 8)) (.var which, .imm 3#8, PUnit.unit) fun m3 =>
              .jnz (.var m3)
-               (let1 (.fadd i64) (.imm 1#64, .imm 2#64, PUnit.unit) fun r => .ret (.var r, PUnit.unit))
+               (let1 (.fadd i64) (.imm 1#64, .imm 2#64, PUnit.unit) fun r =>
+                 .ret (.var r, PUnit.unit))
                (let1 (.cmp .eq (Ty.bits 8)) (.var which, .imm 4#8, PUnit.unit) fun m4 =>
                 .jnz (.var m4)
-                  (let1 (.bswap (.pair (Ty.bits 4) (Ty.bits 4))) (.imm (1#4, 2#4), PUnit.unit) fun _ =>
-                    .ret (.imm 0#64, PUnit.unit))
-                  (let1 (.shufd i64 0#8) (.imm 5#64, PUnit.unit) fun r => .ret (.var r, PUnit.unit))))))
+                  (let1 (.bswap (.pair (Ty.bits 4) (Ty.bits 4)))
+                    (.imm (1#4, 2#4), PUnit.unit) fun _ => .ret (.imm 0#64, PUnit.unit))
+                  (let1 (.shufd i64 0#8) (.imm 5#64, PUnit.unit) fun r =>
+                    .ret (.var r, PUnit.unit))))))
 
 /-- Test `exit` with escaped target name, 0 args, and `f128`/`bool`/`bits 0`/`pair` payload args. -/
 def fnExitEdge : Fn where
@@ -426,17 +445,25 @@ def fnExitEdge : Fn where
   body := fun _ _ (emptyExit, qv, _) =>
     .jnz (.var emptyExit)
       (.exit "abort_zero" (as := []) PUnit.unit)
-      (.exit "ext\"line\n1" (as := [Ty.float .q, .bool, Ty.bits 0, .pair .bool i8]) (.var qv, .imm true, .imm 0#0, .imm (true, 0xAB#8), PUnit.unit))
+      (.exit "ext\"line\n1"
+        (as := [Ty.float .q, .bool, Ty.bits 0, .pair .bool i8])
+        (.var qv, .imm true, .imm 0#0, .imm (true, 0xAB#8), PUnit.unit))
 
 /-- Test elementwise float `pair` operations (`fadd`, `fcmp`, `blend`) and `ternlog` 0xE8. -/
 def fnFloatPairAndTernlog : Fn where
   name := "float_pair_ternlog"
   as := [.pair (Ty.float .s) (Ty.float .d), .pair (Ty.float .s) (Ty.float .d), i64, i64, i64]
-  rs := [.pair (Ty.float .s) (Ty.float .d), .pair .bool .bool, .pair (Ty.float .s) (Ty.float .d), i64]
+  rs :=
+    [ .pair (Ty.float .s) (Ty.float .d)
+    , .pair .bool .bool
+    , .pair (Ty.float .s) (Ty.float .d)
+    , i64
+    ]
   body := fun _ _ (p0, p1, a, b, c, _) =>
     let1 (.fadd (.pair (Ty.float .s) (Ty.float .d))) (.var p0, .var p1, PUnit.unit) fun fpSum =>
     let1 (.fcmp .gt (.pair (Ty.float .s) (Ty.float .d))) (.var p0, .var p1, PUnit.unit) fun fpGt =>
-    let1 (.blend (.pair (Ty.float .s) (Ty.float .d))) (.var fpGt, .var p0, .var p1, PUnit.unit) fun fpBlend =>
+    let1 (.blend (.pair (Ty.float .s) (Ty.float .d))) (.var fpGt, .var p0, .var p1, PUnit.unit)
+      fun fpBlend =>
     let1 (.ternlog i64 0xE8#8) (.var a, .var b, .var c, PUnit.unit) fun maj3 =>
       .ret (.var fpSum, .var fpGt, .var fpBlend, .var maj3, PUnit.unit)
 
@@ -448,7 +475,8 @@ def fnQuadHugeFptoui : Fn where
   body := fun _ _ (q, _) =>
     let1 (.fptoui .q 64) (.var q, PUnit.unit) fun r => .ret (.var r, PUnit.unit)
 
-/-- Regression test for 6-block diamond DAG reachability (`0->[1..4], 4->[1..3], 3->[1..2], 2->[1]` + `5`). -/
+/-- Regression test for 6-block diamond DAG reachability (`0->[1..4], 4->[1..3], 3->[1..2], 2->[1]`
++ `5`). -/
 def fnDagReachable : Fn where
   name := "dag_reachable"
   as := [i64]
@@ -503,9 +531,12 @@ def fnExitEscapes : Fn where
     .exit "ext\x01abc\x017café€" (as := []) PUnit.unit
 
 #guard (String.splitOn (ppFn (fn := fnDagReachable)) "L_5:").length == 2
-#guard (String.splitOn (ppFn (fn := fnExitEscapes)) "\"ext\\001abc\\0017caf\\303\\251\\342\\202\\254\"").length == 2
+#guard
+  let expected := "\"ext\\001abc\\0017caf\\303\\251\\342\\202\\254\""
+  (String.splitOn (ppFn (fn := fnExitEscapes)) expected).length == 2
 
-/-- Extended pre-`Legal` test suite covering non-legalized types (`bits 0`, `bits 128`, `Fmt.h`, `Fmt.q`) and escaping/CFG regressions. -/
+/-- Extended pre-`Legal` test suite covering non-legalized types (`bits 0`, `bits 128`, `Fmt.h`,
+`Fmt.q`) and escaping/CFG regressions. -/
 def extPreFns : List Fn :=
   [ fnBits0And128
   , fnFloatHalfQuad
