@@ -450,6 +450,8 @@ syntax withPosition(x64_shift_op ppSpace lineEq x64_operand) : x64_instr
 syntax withPosition(x64_shift_op ppSpace lineEq x64_shift_count ", " lineEq x64_operand) : x64_instr
 syntax withPosition(x64_shd_op ppSpace lineEq x64_shift_count ", " lineEq x64_reg ", " lineEq x64_operand) : x64_instr
 syntax withPosition(x64_bswap_op ppSpace lineEq x64_reg) : x64_instr
+syntax withPosition(&"bsr" ppSpace lineEq x64_reg ", " lineEq x64_reg) : x64_instr
+syntax withPosition(&"bsrq" ppSpace lineEq x64_reg ", " lineEq x64_reg) : x64_instr
 syntax withPosition(x64_push_op ppSpace lineEq x64_operand) : x64_instr
 syntax withPosition(x64_pop_op ppSpace lineEq x64_operand) : x64_instr
 syntax x64_string_op : x64_instr

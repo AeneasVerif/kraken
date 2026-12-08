@@ -893,6 +893,12 @@ set_option maxHeartbeats 1000000
             ++ a.extractLsb' 32 8 ++ a.extractLsb' 40 8 ++ a.extractLsb' 48 8 ++ a.drop 56
       next (s.setReg dst (v.setWidth _))
     | _ => undefined (fun v => next (s.setReg dst v))
+  | .bsr dst src =>
+    if w != .W64 then unimplemented "only 64-bit BSR is supported" else
+    let value := s.regs.get src
+    let zf := value == 0
+    let s := if zf then s else s.setReg dst (BitVec.ofNat w.bits 63 - value.clz)
+    undefined fun status : StatusFlags => next { s with status := { status with zf } }
   | .jcc cc l =>
     if cc.interp s.status
     then jmp (label! l) s

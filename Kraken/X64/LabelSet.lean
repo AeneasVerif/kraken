@@ -45,7 +45,7 @@ def Operation.usedLabels {w} : Operation w → List Label
   | .shld d _ c | .shrd d _ c => d.usedLabels ++ c.usedLabels
   | .jcc _ l => [l]
   | .jmp t | .call t => t.usedLabels
-  | .movs _ | .stos _ | .bswap _ | .cld | .std | .ret | .nop _ | .nopalign _ _ => []
+  | .movs _ | .stos _ | .bswap _ | .bsr _ _ | .cld | .std | .ret | .nop _ | .nopalign _ _ => []
 
 def AvxOperation.usedLabels {w} : AvxOperation w → List Label
   | .movups d m | .vmovups d m | .movaps d m | .subps d m | .addps d m | .movdqu d m

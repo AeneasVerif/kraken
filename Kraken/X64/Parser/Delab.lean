@@ -716,6 +716,10 @@ private def delabOperation (aw : Width) (w? : Option Width) : X64DelabM (TSyntax
     let op := mkSuffixed `x64_bswap_op "bswap" ""
     let dst ← withNaryArg 1 delabReg
     `(x64_instr| $op:x64_bswap_op $dst:x64_reg)
+  | Operation.bsr _ _ _ =>
+    let dst ← withNaryArg 1 delabReg
+    let src ← withNaryArg 2 delabReg
+    `(x64_instr| bsrq $src:x64_reg, $dst:x64_reg)
   -- Stack push / pop
   | Operation.push _ _ =>
     let op := mkSuffixed `x64_push_op "push" sfx

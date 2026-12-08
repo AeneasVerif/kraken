@@ -809,6 +809,12 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
       let mk := mkConst ``Operation.bswap
       let dst ← elabReg dst
       mkAppWidth mk #[dst]
+  | `(x64_instr| bsr $src:x64_reg, $dst:x64_reg)
+  | `(x64_instr| bsrq $src:x64_reg, $dst:x64_reg) =>
+    mkRegularInstr (width? := some .W64) do
+      let dst ← elabReg dst
+      let src ← elabReg src
+      mkAppWidth (mkConst ``Operation.bsr) #[dst, src]
   | `(x64_instr| $op:x64_push_op $src:x64_operand) =>
     let width? ← evalSuffixWidth? op
     mkRegularInstr (width? := width?) (ifUndetermined := some .W64) do

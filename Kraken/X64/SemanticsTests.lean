@@ -74,6 +74,32 @@ private def busy : MachineData :=
 #guard (runOp .std busy >>= runOp .std) == some { busy with df := true }
 #guard (runOp .std busy >>= runOp .cld) == some busy
 
+private def checkBsr (dst src : Reg64) (before : MachineData) (result : BitVec 64)
+    (zf : Bool) : Bool :=
+  let : Labels := ⟨fun _ => none⟩
+  let : AddressSize := ⟨.W64⟩
+  let op : Operation .W64 := .bsr (.low dst .W64) (.low src .W64)
+  match op.interp ⟨0, 3⟩ before (fun s => .done ⟨s, 3⟩) (fun _ _ => .unimplemented "jump") with
+  | @Effects.undefined _ .statusFlags next =>
+    (List.range 64).all fun i =>
+      let flags : StatusFlags := NondetSupportingType.from_hash (UInt64.ofNat i)
+      match next flags with
+      | .done after =>
+        after.pc == 3 &&
+        after.data == { before with
+          regs := before.regs.set (.low dst .W64) result
+          status := { flags with zf } }
+      | _ => false
+  | _ => false
+
+#guard checkBsr .rcx .rdx { busy with regs := { rax := 7, rcx := 0x0123456789abcdef }, df := true }
+  0x0123456789abcdef true
+#guard checkBsr .rdx .rdx busy 0 true
+#guard (List.range 64).all fun k =>
+  checkBsr .rcx .rdx { busy with regs := { rax := 7, rdx := UInt64.ofNat ((1#64 <<< k) ||| 1).toNat } }
+    (BitVec.ofNat 64 k) false
+#guard checkBsr .r15 .r15 { busy with regs := { rax := 7, r15 := 0x8000000000000001 } } 63 false
+
 /-! `interp!` and `jcc` resolve labels through the `Labels` instance. -/
 
 @[instance_reducible] private def known : Labels := ⟨fun l => if l == "known" then some 16 else none⟩

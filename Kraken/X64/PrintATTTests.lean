@@ -58,6 +58,7 @@ def corpus : List String := [
   "shrw $2, %ax", "sarl %cl, %eax", "shldq $4, %rax, %rbx", "shrd %cl, %ax, (%rsp)",
   "rolq $1, %rax", "rorb %cl, %al", "rclq $1, %rax", "rcrl %cl, (%rsp)",
   "bswap %eax", "bswapq %rax",
+  "bsrq %r15, %rax", "bsr %rsi, %rsi",
   -- flag control
   "cld", "std",
   -- control flow
@@ -91,6 +92,14 @@ def corpus : List String := [
 /-- info: [] -/
 #guard_msgs in
 #eval corpus.filterM (fun s => (!·) <$> roundtrips s)
+
+run_meta do
+  for s in ["bsr %eax, %ebx", "bsrq %rax, %ebx", "bsrw %ax, %bx", "bsrq (%rax), %rbx"] do
+    let accepted ← try
+      let _ ← Meta.parse s
+      pure true
+    catch _ => pure false
+    assert! !accepted
 
 -- Data words keep their symbolic value.
 run_meta do
