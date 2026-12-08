@@ -206,9 +206,6 @@ theorem ladderLoopLeak_add2 (out : BitVec 64) (k : Nat) :
 
 attribute [local irreducible] feSqrNBodyLeak ladderLoopLeak
 
-private theorem ct_onLet {sig rs : List Ty} (c : OpCode sig rs) (xs : Tup Val sig)
-    (tr : LeakTrace) (k : LeakTrace → Prop) :
-    ObsSem.ct.onLet c xs tr k = (OpCode.isDoitSafe c = true ∧ k tr) := rfl
 private theorem ct_onLoad (t : Ty) (a : BitVec 64) (tr : LeakTrace) (k : LeakTrace → Prop) :
     ObsSem.ct.onLoad t a tr k = k (tr ++ [.load t a]) := rfl
 private theorem ct_onStore {t : Ty} (a : BitVec 64) (v : Val t) (tr : LeakTrace)
