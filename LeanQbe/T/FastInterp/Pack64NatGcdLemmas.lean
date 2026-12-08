@@ -473,4 +473,211 @@ public theorem stepPackNatGcd_refines (P0 P : Prog) (pp : PackedProg)
       (fun _ => hlive3) href hwfRt hna hnb hok hmInv hs.hhi hs.hmem hs.hbank hstk hbstep
     cases outBank <;> exact href'
 
+/-! ## 4. Zero-Alloc CPS `natGcdBankStepCPS` & Unified `.natGcd` Dispatcher Wiring (`<= std3`) -/
+
+/-- Zero-alloc CPS refinement for `natGcdBankStepCPS` (`<= std3`): whenever `natGcdBankStep`
+succeeds on a validated canonical `bn_nat_gcd` entry, `natGcdBankStepCPS` invokes `kDone` or
+`kNext` directly (zero `Option`/`BankOut` allocation) with full `NatGcdStepRefines` refinement. -/
+public theorem natGcdBankStepCPS_refines {α : Type} (P0 P : Prog) (pp : PackedProg)
+    {idx0 : Nat} {info0 : FnInfo} {map0 : Array UInt32} {nm : String}
+    (h0 : BnNatGcdAt P0 idx0 info0)
+    (hmap0 : checkBnNatGcdCanonWith P0 map0 = true)
+    (hroot0 : map0[0]? = some (UInt32.ofNat idx0)) (hidx0Lt : idx0 < 65536)
+    (hchk : checkPacked P pp = true) (w : ByteArray) (hw : w = pp.words)
+    (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
+    (hp : PackHaltsByte P pcByte hi mem bank)
+    (hf : pcByte.toNat + 8 ≤ w.size) (hOp : pb0 w hf = stdKernelOpcode)
+    (hstk : match bank.toStack with
+      | [] => True
+      | s :: _ => s.hi.size < USize.size ∧ Frame.SliceOk s.hi s.retBase bank.retCount)
+    {kIdx : Nat} (hk : kIdx < pp.stdKernels.size)
+    (hkEq : (pfn23 w pcByte hf (hw ▸ checkMeta_words_lt (checkPacked_sound hchk).1)).toNat = kIdx)
+    (hdesc : (pp.stdKernels[kIdx]'hk).desc = .natGcd)
+    (hfind : P.findFn nm = some (pp.stdKernels[kIdx]'hk).fnIdx.toNat)
+    {n : Nat} {s0 : VM.State} {rt a b : UInt64} {aStk : List AVM.SavedFrame}
+    {st : RtC0State} {scr : BitVec 64} {scrLimbs : List (BitVec 64)}
+    {objs : List LcnfObj} {aVal bVal : Nat} {R : Mem 64 → Prop} {m : Mem 64}
+    (hn : VM.SafeHaltsIn P n s0)
+    (hs0_hi : s0.hi.size < USize.size) (hs0_mem : s0.mem.size < USize.size)
+    (hrc : s0.retCount = 1)
+    (hfr : ∀ (hfn : (pp.stdKernels[kIdx]'hk).fnIdx.toNat < P.fns.size),
+      FrameRel (P.fns[(pp.stdKernels[kIdx]'hk).fnIdx.toNat]'hfn).numSlots
+        (AVM.initFrame (P.fns[(pp.stdKernels[kIdx]'hk).fnIdx.toNat]'hfn).numSlots.toNat [rt, a, b])
+        s0.hi)
+    (hstkR : StackRel P 1 aStk s0.stk)
+    (hpsr : PackStateRel P s0 ⟨pcByte >>> 3, hi, mem, bank⟩)
+    (href : MemRefines s0.mem m)
+    (hwfRt : BigNumRtWf rt.toBitVec st scr scrLimbs)
+    (hna : natRep a.toBitVec aVal objs) (hnb : natRep b.toBitVec bVal objs)
+    (hok : natGcdOk aVal bVal scrLimbs.length st)
+    (hmInv : (bigNumRtInv rt.toBitVec st scr scrLimbs ⋆ lcnfHeap objs ⋆ R) m)
+    {outBank : BankOut}
+    (hbstep : natGcdBankStep hi mem bank
+      (packHaltsByte_bankSafe (checkPacked_sound hchk).1 hp).hhi
+      (packHaltsByte_bankSafe (checkPacked_sound hchk).1 hp).hmem
+      (packHaltsByte_bankSafe (checkPacked_sound hchk).1 hp).hbank hstk = some outBank)
+    (kFail : Unit → α)
+    (kDone : (rs : List UInt64) → (mem' : ByteArray) →
+      natGcdBankStep hi mem bank
+        (packHaltsByte_bankSafe (checkPacked_sound hchk).1 hp).hhi
+        (packHaltsByte_bankSafe (checkPacked_sound hchk).1 hp).hmem
+        (packHaltsByte_bankSafe (checkPacked_sound hchk).1 hp).hbank hstk = some (.done rs mem') →
+      α)
+    (kNext : (pc' : USize) → (hi' mem' : ByteArray) → (bank' : CallBank) →
+      natGcdBankStep hi mem bank
+        (packHaltsByte_bankSafe (checkPacked_sound hchk).1 hp).hhi
+        (packHaltsByte_bankSafe (checkPacked_sound hchk).1 hp).hmem
+        (packHaltsByte_bankSafe (checkPacked_sound hchk).1 hp).hbank hstk =
+          some (.next pc' hi' mem' bank') →
+      α) :
+    match outBank with
+    | .done rs mem' =>
+      (∃ h : natGcdBankStep hi mem bank
+          (packHaltsByte_bankSafe (checkPacked_sound hchk).1 hp).hhi
+          (packHaltsByte_bankSafe (checkPacked_sound hchk).1 hp).hmem
+          (packHaltsByte_bankSafe (checkPacked_sound hchk).1 hp).hbank hstk = some (.done rs mem'),
+        natGcdBankStepCPS hi mem bank
+          (packHaltsByte_bankSafe (checkPacked_sound hchk).1 hp).hhi
+          (packHaltsByte_bankSafe (checkPacked_sound hchk).1 hp).hmem
+          (packHaltsByte_bankSafe (checkPacked_sound hchk).1 hp).hbank hstk kFail kDone kNext =
+        kDone rs mem' h) ∧
+      ∃ resVM memVM,
+        (∀ (hsh : VM.SafeHalts P s0),
+          VM.runSafeSlow P s0.pc s0.hi s0.mem s0.stk s0.retCount hsh = ([resVM], memVM)) ∧
+        NatGcdStepRefines rt.toBitVec st scr scrLimbs objs aVal bVal R s0.mem.size
+          (.done rs mem') (.done [resVM] memVM)
+    | .next pc' hi' mem' bank' =>
+      (∃ h : natGcdBankStep hi mem bank
+          (packHaltsByte_bankSafe (checkPacked_sound hchk).1 hp).hhi
+          (packHaltsByte_bankSafe (checkPacked_sound hchk).1 hp).hmem
+          (packHaltsByte_bankSafe (checkPacked_sound hchk).1 hp).hbank hstk =
+            some (.next pc' hi' mem' bank'),
+        natGcdBankStepCPS hi mem bank
+          (packHaltsByte_bankSafe (checkPacked_sound hchk).1 hp).hhi
+          (packHaltsByte_bankSafe (checkPacked_sound hchk).1 hp).hmem
+          (packHaltsByte_bankSafe (checkPacked_sound hchk).1 hp).hbank hstk kFail kDone kNext =
+        kNext pc' hi' mem' bank' h) ∧
+      ∃ (mStep : Nat) (sFast sVM : VM.State),
+        mStep < n ∧ VM.SafeHaltsIn P mStep sVM ∧
+        PackStateRel P sFast ⟨pc', hi', mem', bank'⟩ ∧
+        NatGcdStepRefines rt.toBitVec st scr scrLimbs objs aVal bVal R s0.mem.size
+          (.next sFast) (.next sVM) := by
+  have href := (stepPackNatGcd_refines P0 P pp h0 hmap0 hroot0 hidx0Lt hchk
+    ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩ rfl w hw pcByte hi mem bank hp hf hOp
+    hstk hk hkEq hdesc hfind hn hs0_hi hs0_mem hrc hfr hstkR hpsr href hwfRt hna hnb hok hmInv
+    hbstep).2
+  have hcps := natGcdBankStepCPS_eq hi mem bank
+    (packHaltsByte_bankSafe (checkPacked_sound hchk).1 hp).hhi
+    (packHaltsByte_bankSafe (checkPacked_sound hchk).1 hp).hmem
+    (packHaltsByte_bankSafe (checkPacked_sound hchk).1 hp).hbank hstk kFail kDone kNext
+  cases outBank with
+  | done rs mem' =>
+    rw [← optBankOutDispatch_done kFail kDone kNext hbstep] at hcps
+    exact ⟨⟨hbstep, hcps⟩, href⟩
+  | next pc' hi' mem' bank' =>
+    rw [← optBankOutDispatch_next kFail kDone kNext hbstep] at hcps
+    exact ⟨⟨hbstep, hcps⟩, href⟩
+
+/-- Separation-logic unified opcode `130` dispatcher wiring `.natGcd` (`subop = 5`) directly to
+`stepPackNatGcd` (and `.float64` (`subop = 8`) directly to `stepPackFloat64`), delegating all
+other 7 subops identically to `stepPackLimbStd`. -/
+public def stepPackLimbStdWithNatGcd (P : Prog) (pp : PackedProg)
+    (hchk : checkPacked P pp = true) (env : PackEnv)
+    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩)
+    (w : @& ByteArray) (hw : w = pp.words)
+    (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
+    (hp : PackHaltsByte P pcByte hi mem bank)
+    (hf : pcByte.toNat + 8 ≤ w.size) (hOp : pb0 w hf = stdKernelOpcode)
+    (hstk : match bank.toStack with
+      | [] => True
+      | s :: _ => s.hi.size < USize.size ∧ Frame.SliceOk s.hi s.retBase bank.retCount) :
+    BankOut :=
+  have hm := (checkPacked_sound hchk).1
+  have hz : w.size < packWordsLimit := hw ▸ checkMeta_words_lt hm
+  have hpcB := packHaltsByte_pcByte hm hp
+  have hs := packHaltsByte_bankSafe hm hp
+  have hf' : ((pcByte >>> 3) * 8).toNat + 8 ≤ pp.words.size := by rw [← hw, ← hpcB]; exact hf
+  have hOp' : @pb0 pp.words ((pcByte >>> 3) * 8) hf' = stdKernelOpcode := by
+    subst hw; exact (pb0_off_eq hpcB.symm hf' hf).trans hOp
+  have hstd := checkPacked_stdKernel_sound hchk hs.hpc hOp'
+  let kIdxU := (pfn23 w pcByte hf hz).toUSize
+  have hk : kIdxU.toNat < env.stdKernels.size := by
+    have h1 : (pfn23 w pcByte hf hz).toNat < env.stdKernels.size := by
+      subst henv; subst hw; rw [pfn23_off_eq hpcB hf hf' hz]; exact hstd.1
+    simpa [kIdxU, UInt16.toNat_toUSize] using h1
+  match (env.stdKernels.uget kIdxU hk).desc with
+  | .natGcd => stepPackNatGcd P pp hchk env henv w hw pcByte hi mem bank hp hf hOp hstk
+  | .float64 op => stepPackFloat64 P pp hchk env henv w hw op pcByte hi mem bank hp hf hOp hstk
+  | _ => stepPackLimbStd P pp hchk env henv w hw pcByte hi mem bank hp hf hOp
+
+/-- End-to-end separation-logic soundness of `stepPackLimbStdWithNatGcd` on validated `.natGcd`
+entries (`<= std3`): executes `stepPackNatGcd` directly (never falling through to `coldFallback`
+when guards succeed) and refines `VM.runSafeSlow` under `NatGcdStepRefines`. -/
+public theorem stepPackLimbStdWithNatGcd_natGcd_refines (P0 P : Prog) (pp : PackedProg)
+    {idx0 : Nat} {info0 : FnInfo} {map0 : Array UInt32} {nm : String}
+    (h0 : BnNatGcdAt P0 idx0 info0)
+    (hmap0 : checkBnNatGcdCanonWith P0 map0 = true)
+    (hroot0 : map0[0]? = some (UInt32.ofNat idx0)) (hidx0Lt : idx0 < 65536)
+    (hchk : checkPacked P pp = true) (env : PackEnv)
+    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩)
+    (w : ByteArray) (hw : w = pp.words)
+    (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
+    (hp : PackHaltsByte P pcByte hi mem bank)
+    (hf : pcByte.toNat + 8 ≤ w.size) (hOp : pb0 w hf = stdKernelOpcode)
+    (hstk : match bank.toStack with
+      | [] => True
+      | s :: _ => s.hi.size < USize.size ∧ Frame.SliceOk s.hi s.retBase bank.retCount)
+    {kIdx : Nat} (hk : kIdx < pp.stdKernels.size)
+    (hkEq : (pfn23 w pcByte hf (hw ▸ checkMeta_words_lt (checkPacked_sound hchk).1)).toNat = kIdx)
+    (hdesc : (pp.stdKernels[kIdx]'hk).desc = .natGcd)
+    (hfind : P.findFn nm = some (pp.stdKernels[kIdx]'hk).fnIdx.toNat)
+    {n : Nat} {s0 : VM.State} {rt a b : UInt64} {aStk : List AVM.SavedFrame}
+    {st : RtC0State} {scr : BitVec 64} {scrLimbs : List (BitVec 64)}
+    {objs : List LcnfObj} {aVal bVal : Nat} {R : Mem 64 → Prop} {m : Mem 64}
+    (hn : VM.SafeHaltsIn P n s0)
+    (hs0_hi : s0.hi.size < USize.size) (hs0_mem : s0.mem.size < USize.size)
+    (hrc : s0.retCount = 1)
+    (hfr : ∀ (hfn : (pp.stdKernels[kIdx]'hk).fnIdx.toNat < P.fns.size),
+      FrameRel (P.fns[(pp.stdKernels[kIdx]'hk).fnIdx.toNat]'hfn).numSlots
+        (AVM.initFrame (P.fns[(pp.stdKernels[kIdx]'hk).fnIdx.toNat]'hfn).numSlots.toNat [rt, a, b])
+        s0.hi)
+    (hstkR : StackRel P 1 aStk s0.stk)
+    (hpsr : PackStateRel P s0 ⟨pcByte >>> 3, hi, mem, bank⟩)
+    (href : MemRefines s0.mem m)
+    (hwfRt : BigNumRtWf rt.toBitVec st scr scrLimbs)
+    (hna : natRep a.toBitVec aVal objs) (hnb : natRep b.toBitVec bVal objs)
+    (hok : natGcdOk aVal bVal scrLimbs.length st)
+    (hmInv : (bigNumRtInv rt.toBitVec st scr scrLimbs ⋆ lcnfHeap objs ⋆ R) m)
+    {outBank : BankOut}
+    (hbstep : natGcdBankStep hi mem bank
+      (packHaltsByte_bankSafe (checkPacked_sound hchk).1 hp).hhi
+      (packHaltsByte_bankSafe (checkPacked_sound hchk).1 hp).hmem
+      (packHaltsByte_bankSafe (checkPacked_sound hchk).1 hp).hbank hstk = some outBank) :
+    stepPackLimbStdWithNatGcd P pp hchk env henv w hw pcByte hi mem bank hp hf hOp hstk =
+      bankOutToByte outBank ∧
+    match outBank with
+    | .done rs mem' =>
+      ∃ resVM memVM,
+        (∀ (hsh : VM.SafeHalts P s0),
+          VM.runSafeSlow P s0.pc s0.hi s0.mem s0.stk s0.retCount hsh = ([resVM], memVM)) ∧
+        NatGcdStepRefines rt.toBitVec st scr scrLimbs objs aVal bVal R s0.mem.size
+          (.done rs mem') (.done [resVM] memVM)
+    | .next pc' hi' mem' bank' =>
+      ∃ (mStep : Nat) (sFast sVM : VM.State),
+        mStep < n ∧ VM.SafeHaltsIn P mStep sVM ∧
+        PackStateRel P sFast ⟨pc', hi', mem', bank'⟩ ∧
+        NatGcdStepRefines rt.toBitVec st scr scrLimbs objs aVal bVal R s0.mem.size
+          (.next sFast) (.next sVM) := by
+  have href := stepPackNatGcd_refines P0 P pp h0 hmap0 hroot0 hidx0Lt hchk env henv w hw pcByte
+    hi mem bank hp hf hOp hstk hk hkEq hdesc hfind hn hs0_hi hs0_mem hrc hfr hstkR hpsr href
+    hwfRt hna hnb hok hmInv hbstep
+  refine ⟨?_, href.2⟩
+  unfold stepPackLimbStdWithNatGcd
+  have hdescE : (env.stdKernels[(pfn23 w pcByte hf
+      (hw ▸ checkMeta_words_lt (checkPacked_sound hchk).1)).toUSize.toNat]'(by
+        subst henv; simpa [UInt16.toNat_toUSize, hkEq] using hk)).desc = .natGcd := by
+    subst henv; simp only [UInt16.toNat_toUSize, hkEq]; exact hdesc
+  simp only [Array.uget, hdescE]
+  exact href.1
+
 end LeanQbe.T.FastInterp

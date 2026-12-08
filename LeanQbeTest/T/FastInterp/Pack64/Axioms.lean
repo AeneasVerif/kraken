@@ -528,4 +528,81 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.stepSuperTripleInv_sound
 
+/-- info:
+'LeanQbe.T.FastInterp.stepPackLimbK_spec'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.stepPackLimbK_spec
+
+/-- info:
+'LeanQbe.T.FastInterp.stepPackNatDivK_spec'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.stepPackNatDivK_spec
+
+/-- info:
+'LeanQbe.T.FastInterp.stepPackLimbStdK_spec'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.stepPackLimbStdK_spec
+
+/-- info:
+'LeanQbe.T.FastInterp.float64_hstk'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.float64_hstk
+
+/-- info:
+'LeanQbe.T.FastInterp.float64_packStepSpec'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.float64_packStepSpec
+
+/-- info:
+'LeanQbe.T.FastInterp.float64BankStepCPS_eq'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.float64BankStepCPS_eq
+
+/-- info:
+'LeanQbe.T.FastInterp.execScanKernelHiCPS_eq'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.execScanKernelHiCPS_eq
+
+/-- info:
+'LeanQbe.T.FastInterp.execIndirectScanHiCPS_eq'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.execIndirectScanHiCPS_eq
+
+/-- info:
+'LeanQbe.T.FastInterp.execLeb128KernelHiCPS_eq'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.execLeb128KernelHiCPS_eq
+
+/-- info:
+'LeanQbe.T.FastInterp.execMemKernelHiCPS_eq'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.execMemKernelHiCPS_eq
+
+/-- info:
+'LeanQbe.T.FastInterp.execSortShiftHiCPS_eq'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.execSortShiftHiCPS_eq
+
 end LeanQbeTest.T.FastInterp.Pack64.Axioms

@@ -103,6 +103,27 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 #print axioms LeanQbe.T.FastInterp.stepPacked_sound
 
 /-- info:
+'LeanQbe.T.FastInterp.natGcdBankStepCPS_eq'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.natGcdBankStepCPS_eq
+
+/-- info:
+'LeanQbe.T.FastInterp.natGcdBankStepCPS_refines'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.natGcdBankStepCPS_refines
+
+/-- info:
+'LeanQbe.T.FastInterp.stepPackLimbStdWithNatGcd_natGcd_refines'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.stepPackLimbStdWithNatGcd_natGcd_refines
+
+/-- info:
 'LeanQbe.T.FastInterp.runPackedSafe_refines_runSafeSlow'
 depends on axioms: [propext, Classical.choice, Quot.sound]
 -/

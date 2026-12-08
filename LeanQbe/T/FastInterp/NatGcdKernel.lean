@@ -484,6 +484,16 @@ public theorem natGcd_slot_lt3_ok {hi : ByteArray} (h24 : 24 ≤ hi.size) (i : U
     (hi3 : i.toNat < 3) : Frame.SlotOk hi i := by
   unfold Frame.SlotOk; omega
 
+public theorem natGcd_usize24_le_iff {hi : ByteArray} (hhi : hi.size < USize.size) :
+    (24 : USize) ≤ hi.usize ↔ 24 ≤ hi.size := by
+  have husz : 2 ^ 32 ≤ USize.size := USize.le_size
+  have h24 : (24 : USize).toNat = 24 := by
+    change (USize.ofNat 24).toNat = 24
+    rw [USize.toNat_ofNat', ← USize.size_eq_two_pow, Nat.mod_eq_of_lt (by omega)]
+  have hhiU : hi.usize.toNat = hi.size := by
+    rw [ByteArray.usize, USize.toNat_ofNat', ← USize.size_eq_two_pow, Nat.mod_eq_of_lt hhi]
+  rw [USize.le_iff_toNat_le, h24, hhiU]
+
 /-- Whole-function guarded `bn_nat_gcd` fast step on concrete `VM.State`.
 Reads `(rt, a, b)` from slots `0..2` of `s.hi`, checks `s.retCount == 1`, executes
 `natGcdMemFast`, and returns `[res]` on empty stack or writes `res` into `saved.hi[saved.retBase]`
@@ -538,6 +548,148 @@ for wiring into pure-bytecode `Pack64VM`. Returns `none` to fall through to orig
         some (CallBank.execRet hi1 mem' bank 0 hhi1 hbank hres hstk)
     else none
   else none
+
+/-- Zero-allocation CPS `bn_nat_gcd` fast step over `CallBank` (`0` `BankOut` boxes, pure `USize`
+frame-size check, direct `CallBank.execRetCPS` tail continuation). -/
+@[expose, inline] public def natGcdBankStepCPS {α : Type} (hi mem : ByteArray) (bank : CallBank)
+    (hhi : hi.size < USize.size) (hmem : mem.size < USize.size) (hbank : CallBankOk bank)
+    (hstk : match bank.toStack with
+      | [] => True
+      | s :: _ => s.hi.size < USize.size ∧ Frame.SliceOk s.hi s.retBase bank.retCount)
+    (kFail : Unit → α)
+    (kDone : (rs : List UInt64) → (mem' : ByteArray) →
+      natGcdBankStep hi mem bank hhi hmem hbank hstk = some (.done rs mem') → α)
+    (kNext : (pc' : USize) → (hi' mem' : ByteArray) → (bank' : CallBank) →
+      natGcdBankStep hi mem bank hhi hmem hbank hstk = some (.next pc' hi' mem' bank') → α) : α :=
+  if h24U : (24 : USize) ≤ hi.usize then
+    if hrc : bank.retCount = 1 then
+      have h24 : 24 ≤ hi.size := (natGcd_usize24_le_iff hhi).mp h24U
+      let rt := Frame.get hi 0 (natGcd_slot_lt3_ok h24 0 (by decide)) hhi
+      let a  := Frame.get hi 1 (natGcd_slot_lt3_ok h24 1 (by decide)) hhi
+      let b  := Frame.get hi 2 (natGcd_slot_lt3_ok h24 2 (by decide)) hhi
+      match hm : natGcdMemFast mem hmem rt a b with
+      | none => kFail ()
+      | some (res, mem') =>
+        let hi1 := Frame.set hi 0 res (natGcd_slot_lt3_ok h24 0 (by decide)) hhi
+        have hsz1 : hi1.size = hi.size := Frame.set_size hi 0 res _ hhi
+        have hhi1 : hi1.size < USize.size := hsz1 ▸ hhi
+        have hres : Frame.SliceOk hi1 0 bank.retCount := by
+          rw [hrc]
+          refine ⟨by decide, fun i hi1lt => ?_⟩
+          have hi0 : i = 0 := by change i < 1 at hi1lt; omega
+          subst hi0
+          rw [hsz1]; change (0 + 0) * 8 + 7 < hi.size; omega
+        CallBank.execRetCPS hi1 mem' bank 0 hhi1 hbank hres hstk
+          (fun rs mem'' hret =>
+            kDone rs mem'' (by
+              unfold natGcdBankStep
+              simp only [h24, hrc, ↓reduceDIte]
+              dsimp only [rt, a, b] at hm
+              rw [hm]
+              exact congrArg some hret))
+          (fun pc' hi' mem'' bank' hret =>
+            kNext pc' hi' mem'' bank' (by
+              unfold natGcdBankStep
+              simp only [h24, hrc, ↓reduceDIte]
+              dsimp only [rt, a, b] at hm
+              rw [hm]
+              exact congrArg some hret))
+    else kFail ()
+  else kFail ()
+
+/-- Dependent CPS eliminator over `Option BankOut` (proof-only helper for CPS specs). -/
+@[expose] public def optBankOutDispatch {α : Type} (o : Option BankOut)
+    (kFail : Unit → α)
+    (kDone : (rs : List UInt64) → (mem' : ByteArray) → o = some (.done rs mem') → α)
+    (kNext : (pc' : USize) → (hi' mem' : ByteArray) → (bank' : CallBank) →
+      o = some (.next pc' hi' mem' bank') → α) : α :=
+  @Option.casesOn BankOut (fun x => o = x → α) o (fun _ => kFail ())
+    (fun b => @BankOut.casesOn (fun y => o = some y → α) b
+      (fun rs mem' h => kDone rs mem' h)
+      (fun pc' hi' mem' bank' h => kNext pc' hi' mem' bank' h)) rfl
+
+public theorem optBankOutDispatch_none {α : Type} {o : Option BankOut}
+    (kFail : Unit → α)
+    (kDone : (rs : List UInt64) → (mem' : ByteArray) → o = some (.done rs mem') → α)
+    (kNext : (pc' : USize) → (hi' mem' : ByteArray) → (bank' : CallBank) →
+      o = some (.next pc' hi' mem' bank') → α)
+    (h : o = none) :
+    kFail () = optBankOutDispatch o kFail kDone kNext := by
+  subst h; rfl
+
+public theorem optBankOutDispatch_done {α : Type} {o : Option BankOut}
+    (kFail : Unit → α)
+    (kDone : (rs : List UInt64) → (mem' : ByteArray) → o = some (.done rs mem') → α)
+    (kNext : (pc' : USize) → (hi' mem' : ByteArray) → (bank' : CallBank) →
+      o = some (.next pc' hi' mem' bank') → α)
+    {rs : List UInt64} {mem' : ByteArray} (h : o = some (.done rs mem')) :
+    kDone rs mem' h = optBankOutDispatch o kFail kDone kNext := by
+  subst h; rfl
+
+public theorem optBankOutDispatch_next {α : Type} {o : Option BankOut}
+    (kFail : Unit → α)
+    (kDone : (rs : List UInt64) → (mem' : ByteArray) → o = some (.done rs mem') → α)
+    (kNext : (pc' : USize) → (hi' mem' : ByteArray) → (bank' : CallBank) →
+      o = some (.next pc' hi' mem' bank') → α)
+    {pc' : USize} {hi' mem' : ByteArray} {bank' : CallBank}
+    (h : o = some (.next pc' hi' mem' bank')) :
+    kNext pc' hi' mem' bank' h = optBankOutDispatch o kFail kDone kNext := by
+  subst h; rfl
+
+public theorem bankOut_cases_opt {α : Type} {o : Option BankOut} {out : BankOut}
+    (hEq : o = some out)
+    (kFail : Unit → α)
+    (kDone : (rs : List UInt64) → (mem' : ByteArray) → o = some (.done rs mem') → α)
+    (kNext : (pc' : USize) → (hi' mem' : ByteArray) → (bank' : CallBank) →
+      o = some (.next pc' hi' mem' bank') → α)
+    (fD : (rs : List UInt64) → (mem' : ByteArray) → out = .done rs mem' → α)
+    (fN : (pc' : USize) → (hi' mem' : ByteArray) → (bank' : CallBank) →
+      out = .next pc' hi' mem' bank' → α)
+    (hD : ∀ rs mem' h, fD rs mem' h = kDone rs mem' (hEq.trans (congrArg some h)))
+    (hN : ∀ pc' hi' mem' bank' h,
+      fN pc' hi' mem' bank' h = kNext pc' hi' mem' bank' (hEq.trans (congrArg some h))) :
+    @BankOut.casesOn (fun x => out = x → α) out fD fN rfl =
+      optBankOutDispatch o kFail kDone kNext := by
+  subst hEq
+  cases out with
+  | done rs mem' => exact (hD rs mem' rfl).trans (optBankOutDispatch_done kFail kDone kNext rfl)
+  | next pc' hi' mem' bank' =>
+    exact (hN pc' hi' mem' bank' rfl).trans (optBankOutDispatch_next kFail kDone kNext rfl)
+
+public theorem natGcdBankStepCPS_eq {α : Type} (hi mem : ByteArray) (bank : CallBank)
+    (hhi : hi.size < USize.size) (hmem : mem.size < USize.size) (hbank : CallBankOk bank)
+    (hstk : match bank.toStack with
+      | [] => True
+      | s :: _ => s.hi.size < USize.size ∧ Frame.SliceOk s.hi s.retBase bank.retCount)
+    (kFail : Unit → α)
+    (kDone : (rs : List UInt64) → (mem' : ByteArray) →
+      natGcdBankStep hi mem bank hhi hmem hbank hstk = some (.done rs mem') → α)
+    (kNext : (pc' : USize) → (hi' mem' : ByteArray) → (bank' : CallBank) →
+      natGcdBankStep hi mem bank hhi hmem hbank hstk = some (.next pc' hi' mem' bank') → α) :
+    natGcdBankStepCPS hi mem bank hhi hmem hbank hstk kFail kDone kNext =
+      optBankOutDispatch (natGcdBankStep hi mem bank hhi hmem hbank hstk) kFail kDone kNext := by
+  unfold natGcdBankStepCPS
+  by_cases h24 : 24 ≤ hi.size
+  · have h24U : (24 : USize) ≤ hi.usize := (natGcd_usize24_le_iff hhi).mpr h24
+    simp only [h24U, ↓reduceDIte]
+    by_cases hrc : bank.retCount = 1
+    · simp only [hrc, ↓reduceDIte]
+      split
+      · next hm =>
+        exact optBankOutDispatch_none kFail kDone kNext
+          (by unfold natGcdBankStep; simp only [h24, hrc, ↓reduceDIte]; rw [hm])
+      · next res mem' hm =>
+        rw [CallBank.execRetCPS_eq]
+        exact bankOut_cases_opt
+          (by unfold natGcdBankStep; simp only [h24, hrc, ↓reduceDIte]; rw [hm])
+          kFail kDone kNext _ _ (fun _ _ _ => rfl) (fun _ _ _ _ _ => rfl)
+    · simp only [hrc, ↓reduceDIte]
+      exact optBankOutDispatch_none kFail kDone kNext
+        (by unfold natGcdBankStep; simp only [h24, hrc, ↓reduceDIte])
+  · have h24U : ¬ (24 : USize) ≤ hi.usize := fun h => h24 ((natGcd_usize24_le_iff hhi).mp h)
+    simp only [h24U, ↓reduceDIte]
+    exact optBankOutDispatch_none kFail kDone kNext
+      (by unfold natGcdBankStep; simp only [h24, ↓reduceDIte])
 
 /-! ## 5. Decidable Structural Recognizer & Call-Closure Validator (`checkBnNatGcdSlice`) -/
 

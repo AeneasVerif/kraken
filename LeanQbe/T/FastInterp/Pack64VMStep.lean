@@ -61,6 +61,7 @@ public inductive PackOut where
   | next (pc : USize) (hi mem : ByteArray) (bank : CallBank)
   | doCall
   | doRet
+  | doKernel
 
 @[expose, always_inline] public def PackOut.ofBankOut : BankOut → PackOut
   | .done rs mem => .done rs mem
@@ -949,6 +950,8 @@ and records the opcode witness (`70` / `68`) on `.doCall`/`.doRet`. -/
   | .next pcByte' hi' mem' bank' => PackStepSpec P pcByte hi mem bank (.next pcByte' hi' mem' bank')
   | .doCall => ∃ hf : pcByte.toNat + 8 ≤ w.size, pb0 w hf = 70
   | .doRet => ∃ hf : pcByte.toNat + 8 ≤ w.size, pb0 w hf = 68
+  | .doKernel => ∃ hf : pcByte.toNat + 8 ≤ w.size,
+      pb0 w hf = limbOpcode ∨ pb0 w hf = natDivOpcode ∨ pb0 w hf = stdKernelOpcode
 
 public theorem PackStepOutSpec.of_bankOut {P : Prog} {w : ByteArray} {pcByte : USize}
     {hi mem : ByteArray} {bank : CallBank} {out : BankOut}
@@ -2160,12 +2163,9 @@ public theorem packLoopInv_op_prop {env : PackEnv} {w : ByteArray} {pcByte : USi
       if packSext64 sh (pimm w o hf hz).toUInt64 ≤ packSext64 sh (pg2 w o hf hz hi hhi h.2)
       then 1 else 0
     packSet1 pcByte hi mem bank hhi (ps1 w o hf hz) v h.1
-  | 128 =>
-    PackOut.ofBankOut (stepPackLimbInv env w pcByte hi mem bank inv hf hOp)
-  | 129 =>
-    PackOut.ofBankOut (stepPackNatDivInv env w pcByte hi mem bank inv hf hOp)
-  | 130 =>
-    PackOut.ofBankOut (stepPackLimbStdInv env w pcByte hi mem bank inv hf hOp)
+  | 128 => .doKernel
+  | 129 => .doKernel
+  | 130 => .doKernel
   | 136 =>
     have h := packLoopInv_op_safe inv hOp rfl (fun _ => dec_op136 hOp)
     let vc := pg2 w o hf hz hi hhi h.2.1

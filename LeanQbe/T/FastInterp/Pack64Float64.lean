@@ -232,9 +232,19 @@ public theorem float64_slot_lt2_ok {hi : ByteArray} (h16 : 16 ≤ hi.size) (i : 
     (hi2 : i.toNat < 2) : Frame.SlotOk hi i := by
   unfold Frame.SlotOk; omega
 
+public theorem float64_usize16_le_iff {hi : ByteArray} (hhi : hi.size < USize.size) :
+    (16 : USize) ≤ hi.usize ↔ 16 ≤ hi.size := by
+  have husz : 2 ^ 32 ≤ USize.size := USize.le_size
+  have h16 : (16 : USize).toNat = 16 := by
+    change (USize.ofNat 16).toNat = 16
+    rw [USize.toNat_ofNat', ← USize.size_eq_two_pow, Nat.mod_eq_of_lt (by omega)]
+  have hhiU : hi.usize.toNat = hi.size := by
+    rw [ByteArray.usize, USize.toNat_ofNat', ← USize.size_eq_two_pow, Nat.mod_eq_of_lt hhi]
+  rw [USize.le_iff_toNat_le, h16, hhiU]
+
 @[expose] public section
 
-/-! ## 2. Whole-Function `CallBank` Fast Step (`float64BankStep`) -/
+/-! ## 2. Whole-Function `CallBank` Fast Step (`float64BankStep` & `float64BankStepCPS`) -/
 
 /-- Whole-function guarded `Float64` fast step over `CallBank` (`BankCfg` / `BankOut`).
 Reads `(a, b)` from slots `0..1`, checks `bank.retCount = 1`, computes `op.eval a b`, writes it
@@ -262,6 +272,89 @@ def float64BankStep (op : Float64Op) (hi mem : ByteArray) (bank : CallBank)
       some (CallBank.execRet hi1 mem bank 0 hhi1 hbank hres hstk)
     else none
   else none
+
+/-- Zero-allocation CPS `Float64` fast step over `CallBank` (`0` `Option`/`BankOut` boxes,
+pure `USize` frame-size check, direct `CallBank.execRetCPS` tail continuation). -/
+@[inline] def float64BankStepCPS {α : Type} (op : Float64Op) (hi mem : ByteArray) (bank : CallBank)
+    (hhi : hi.size < USize.size) (hbank : CallBankOk bank)
+    (hstk : 16 ≤ hi.size → bank.retCount = 1 →
+      match bank.toStack with
+      | [] => True
+      | s :: _ => s.hi.size < USize.size ∧ Frame.SliceOk s.hi s.retBase bank.retCount)
+    (kFail : Unit → α)
+    (kDone : (rs : List UInt64) → (mem' : ByteArray) →
+      (h16 : 16 ≤ hi.size) → (hrc : bank.retCount = 1) →
+      float64BankStep op hi mem bank hhi hbank (hstk h16 hrc) = some (.done rs mem') → α)
+    (kNext : (pc' : USize) → (hi' mem' : ByteArray) → (bank' : CallBank) →
+      (h16 : 16 ≤ hi.size) → (hrc : bank.retCount = 1) →
+      float64BankStep op hi mem bank hhi hbank (hstk h16 hrc) =
+        some (.next pc' hi' mem' bank') → α) : α :=
+  if h16U : (16 : USize) ≤ hi.usize then
+    if hrc : bank.retCount = 1 then
+      have h16 : 16 ≤ hi.size := (float64_usize16_le_iff hhi).mp h16U
+      let a := Frame.get hi 0 (float64_slot_lt2_ok h16 0 (by decide)) hhi
+      let b := Frame.get hi 1 (float64_slot_lt2_ok h16 1 (by decide)) hhi
+      let res := op.eval a b
+      let hi1 := Frame.set hi 0 res (float64_slot_lt2_ok h16 0 (by decide)) hhi
+      have hsz1 : hi1.size = hi.size := Frame.set_size hi 0 res _ hhi
+      have hhi1 : hi1.size < USize.size := hsz1 ▸ hhi
+      have hres : Frame.SliceOk hi1 0 bank.retCount := by
+        rw [hrc]
+        refine ⟨by decide, fun i hilt => ?_⟩
+        have hi0 : i = 0 := by change i < 1 at hilt; omega
+        subst hi0
+        rw [hsz1]; change (0 + 0) * 8 + 7 < hi.size; omega
+      CallBank.execRetCPS hi1 mem bank 0 hhi1 hbank hres (hstk h16 hrc)
+        (fun rs mem' hret =>
+          kDone rs mem' h16 hrc (by
+            unfold float64BankStep; simp only [h16, hrc, ↓reduceDIte]; exact congrArg some hret))
+        (fun pc' hi' mem' bank' hret =>
+          kNext pc' hi' mem' bank' h16 hrc (by
+            unfold float64BankStep; simp only [h16, hrc, ↓reduceDIte]; exact congrArg some hret))
+    else kFail ()
+  else kFail ()
+
+end
+
+public theorem float64BankStepCPS_eq {α : Type} (op : Float64Op) (hi mem : ByteArray)
+    (bank : CallBank) (hhi : hi.size < USize.size) (hbank : CallBankOk bank)
+    (hstk : 16 ≤ hi.size → bank.retCount = 1 →
+      match bank.toStack with
+      | [] => True
+      | s :: _ => s.hi.size < USize.size ∧ Frame.SliceOk s.hi s.retBase bank.retCount)
+    (kFail : Unit → α)
+    (kDone : (rs : List UInt64) → (mem' : ByteArray) →
+      (h16 : 16 ≤ hi.size) → (hrc : bank.retCount = 1) →
+      float64BankStep op hi mem bank hhi hbank (hstk h16 hrc) = some (.done rs mem') → α)
+    (kNext : (pc' : USize) → (hi' mem' : ByteArray) → (bank' : CallBank) →
+      (h16 : 16 ≤ hi.size) → (hrc : bank.retCount = 1) →
+      float64BankStep op hi mem bank hhi hbank (hstk h16 hrc) =
+        some (.next pc' hi' mem' bank') → α) :
+    float64BankStepCPS op hi mem bank hhi hbank hstk kFail kDone kNext =
+      if h16 : 16 ≤ hi.size then
+        if hrc : bank.retCount = 1 then
+          optBankOutDispatch (float64BankStep op hi mem bank hhi hbank (hstk h16 hrc))
+            kFail (fun rs m h => kDone rs m h16 hrc h)
+            (fun p h' m b h => kNext p h' m b h16 hrc h)
+        else kFail ()
+      else kFail () := by
+  unfold float64BankStepCPS
+  by_cases h16 : 16 ≤ hi.size
+  · have h16U : (16 : USize) ≤ hi.usize := (float64_usize16_le_iff hhi).mpr h16
+    simp only [h16U, h16, ↓reduceDIte]
+    by_cases hrc : bank.retCount = 1
+    · simp only [hrc, ↓reduceDIte]
+      rw [CallBank.execRetCPS_eq]
+      exact bankOut_cases_opt
+        (by unfold float64BankStep; simp only [h16, hrc, ↓reduceDIte])
+        kFail (fun rs m h => kDone rs m h16 hrc h)
+        (fun p h' m b h => kNext p h' m b h16 hrc h)
+        _ _ (fun _ _ _ => rfl) (fun _ _ _ _ _ => rfl)
+    · simp only [hrc, ↓reduceDIte]
+  · have h16U : ¬ (16 : USize) ≤ hi.usize := fun h => h16 ((float64_usize16_le_iff hhi).mp h)
+    simp only [h16U, h16, ↓reduceDIte]
+
+@[expose] public section
 
 /-! ## 3. Canonical 0-Based Call Closures for `f64u_add` & `f64u_mul` -/
 
