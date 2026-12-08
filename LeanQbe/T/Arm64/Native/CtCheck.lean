@@ -36,12 +36,24 @@ open LeanQbe.T.Arm64.AsmV2.NativeBridge LeanQbe.T.Native
 extends `opClean` by rejecting `SDIV`/`UDIV`, indirect `BLR`/`BR`, `.lit (.addr _)`, and
 non-label branch/call targets. -/
 @[expose] public def ctOpClean {w : RegWidth} (op : Operation w) : Bool :=
+  opClean op &&
   match op with
   | .SDIV .. | .UDIV .. | .BLR .. | .BR .. => false
-  | .LDR _ (.lit (.addr _)) | .LDRSW _ (.lit (.addr _)) => false
+  | .LDR _ s | .LDRSW _ s =>
+      match s with | .addr _ => true | .lit l => match l with | .addr _ => false | .pool _ => true
   | .B t | .B_cond _ t | .BL t | .CBZ _ t | .CBNZ _ t | .TBZ _ _ t | .TBNZ _ _ t =>
       (branchTargetLabel t).isSome
-  | _ => opClean op
+  | .LDP .. | .LDPSW .. | .LDRB .. | .LDRH .. | .LDURB .. | .LDURH .. | .LDRSB .. | .LDRSH ..
+  | .STR .. | .STP .. | .STRB .. | .STRH .. | .ADD_e .. | .SUB_e .. | .AND_i .. | .ORR_i ..
+  | .EOR_i .. | .LDURSW .. | .SMULH .. | .UMULH .. | .SMADDL .. | .UMADDL .. | .SMSUBL ..
+  | .UMSUBL .. | .REV32 .. | .ADR .. | .ADRP .. | .LDUR .. | .LDURSB .. | .LDURSH ..
+  | .ADD_s .. | .ADDS_e .. | .ADDS_s .. | .SUB_s .. | .SUBS_e .. | .SUBS_s .. | .ADC ..
+  | .ADCS .. | .SBC .. | .SBCS .. | .MADD .. | .MSUB .. | .AND_s .. | .ANDS_i .. | .ANDS_s ..
+  | .ORR_s .. | .ORN_s .. | .EOR_s .. | .EON_s .. | .BIC_s .. | .BICS_s .. | .BFM ..
+  | .SBFM .. | .UBFM .. | .CLZ .. | .CLS .. | .RBIT .. | .REV .. | .REV16 .. | .EXTR ..
+  | .MOVZ .. | .MOVK .. | .MOVN .. | .LSLV .. | .LSRV .. | .ASRV .. | .RORV .. | .CSEL ..
+  | .CSINC .. | .CSINV .. | .CSNEG .. | .STUR .. | .STURB .. | .STURH .. | .CCMP_reg ..
+  | .CCMP_imm .. | .CCMN_reg .. | .CCMN_imm .. | .RET .. | .NOP | .PRFM .. | .NEON .. => true
 
 /-- Constant-time cleanliness for a single AArch64 Kraken directive. -/
 @[expose] public def ctDirClean : Arm64Dir → Bool
@@ -53,9 +65,8 @@ non-label branch/call targets. -/
 @[expose] public def ctOpCleanProg (prog : List Arm64Dir) : Bool := prog.all ctDirClean
 
 public theorem ctOpClean_implies_opClean {w : RegWidth} (op : Operation w)
-    (h : ctOpClean op = true) : opClean op = true := by
-  unfold ctOpClean at h
-  split at h <;> first | exact absurd h Bool.false_ne_true | rfl | exact h
+    (h : ctOpClean op = true) : opClean op = true :=
+  (Bool.and_eq_true _ _).mp h |>.1
 #assert_std3 ctOpClean_implies_opClean
 
 public theorem ctOpCleanProg_implies_abiClean (prog : List Arm64Dir)
@@ -293,7 +304,7 @@ private theorem findLabelIdx_getElem? {prog : List Arm64Dir} {lbl : Kraken.Label
   rw [List.getElem?_eq_getElem hlt]
   cases hd : prog[j] with
   | label l =>
-    rw [hd] at hpred; simp only [isLabelDir, beq_iff_eq] at hpred; subst hpred; rfl
+    rw [hd] at hpred; dsimp only [isLabelDir] at hpred; rw [beq_iff_eq] at hpred; subst hpred; rfl
   | instr _ | byteArray _ | word _ _ => rw [hd] at hpred; cases hpred
 
 private theorem nonSpLowEq_weaken_same {sp₀ : BitVec 64} {scrBases : List (BitVec 64)}
@@ -737,7 +748,7 @@ public theorem ctLowEq_of_arm64ConformingCalls
         ((hargEq i h6 s₁).symm.trans (hconf₁.args_in i hi h6))
         ((hargEq i h6 s₂).symm.trans (hconf₂.args_in i hi h6))
     · have hnone : abi.args[i]? = none := Array.getElem?_eq_none (Nat.le_of_not_lt hi)
-      simp [nativeArgTaint, hnone, TaintVal]
+      dsimp only [nativeArgTaint]; rw [hnone]; trivial
   have hra1 : s₁.regs.X30.toBitVec = ra.toBitVec := by
     have h : s₁.regs.X30 = ra.toUInt64 := hconf₁.stack_pre.1
     rw [h]; rfl
@@ -757,7 +768,7 @@ public theorem ctLowEq_of_arm64ConformingCalls
       exact hcs _ (by simp)
     | X30 => exact ⟨hra1, hra2⟩
     | X6 | X7 | X8 | X9 | X10 | X11 | X12 | X13 | X14 | X15 | X16 | X17 | X18 => trivial
-  · simp [CtEnv.ofNativeAbi, TaintVal, hsp]
+  · dsimp only [CtEnv.ofNativeAbi, TaintVal]; simp [hsp]
   · intro hp; cases hp
   · have hm₁ : ((arenaMem inBufs₁ ⋆ arenaMem scrBufs) ⋆
         region (sp₀ - BitVec.ofNat 64 maxNativeStack) maxNativeStack ⋆ R₁) s₁.dmem :=
