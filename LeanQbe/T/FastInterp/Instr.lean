@@ -158,6 +158,18 @@ inductive Instr where
   | ld8d (d b : Slot) (disp m : UInt64)
   /-- Displaced 8-byte store `[b + disp] := v`. -/
   | st8d (v b : Slot) (disp : UInt64)
+  /-- Scaled 8-byte little-endian load `[b + (i <<< 3) + disp] &&& m`. -/
+  | ld8x (d b i : Slot) (disp m : UInt64)
+  /-- Scaled 8-byte store `[b + (i <<< 3) + disp] := v`. -/
+  | st8x (v b i : Slot) (disp : UInt64)
+  /-- Displaced 4-byte little-endian load `[b + disp] &&& m`. -/
+  | ld4d (d b : Slot) (disp m : UInt64)
+  /-- Displaced 4-byte store `[b + disp] := v`. -/
+  | st4d (v b : Slot) (disp : UInt64)
+  /-- Displaced 1-byte little-endian load `[b + disp] &&& m`. -/
+  | ld1d (d b : Slot) (disp m : UInt64)
+  /-- Displaced 1-byte store `[b + disp] := v`. -/
+  | st1d (v b : Slot) (disp : UInt64)
   /-- Conditional branch if `a == b`. -/
   | jeq (a b : Slot) (tgt : UInt32)
   /-- Conditional branch if `a != b`. -/
@@ -275,9 +287,11 @@ def Instr.wf (fns : Array FnInfo) (caller : FnInfo) (ins : Instr) : Bool :=
   | .ret resBase =>
     resBase.toNat + caller.retCount.toNat ≤ ns
   | .trap => true
-  | .ld4x d b i _ _ | .st4x d b i _ | .ld1x d b i _ _ | .st1x d b i _ =>
+  | .ld4x d b i _ _ | .st4x d b i _ | .ld1x d b i _ _ | .st1x d b i _
+  | .ld8x d b i _ _ | .st8x d b i _ =>
     ok3 d b i
-  | .ld8d d b _ _ | .st8d d b _ =>
+  | .ld8d d b _ _ | .st8d d b _ | .ld4d d b _ _ | .st4d d b _
+  | .ld1d d b _ _ | .st1d d b _ =>
     ok2 d b
   | .jeq a b tgt | .jne a b tgt | .jult a b tgt | .juge a b tgt
   | .jvgt a b tgt | .jvge a b tgt | .incjlt a b tgt =>

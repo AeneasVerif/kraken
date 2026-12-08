@@ -45,6 +45,24 @@ public abbrev memKernelOpcode : UInt8 := stdKernelOpcode
 /-- Packed opcode for conditional `Instr.select d c a b` (`136`, reserving `131..135`). -/
 public abbrev selectOpcode : UInt8 := 136
 
+/-- Packed opcode for scaled 8-byte load `Instr.ld8x d b i disp (-1)` (`137`). -/
+public abbrev ld8xOpcode : UInt8 := 137
+
+/-- Packed opcode for scaled 8-byte store `Instr.st8x v b i disp` (`138`). -/
+public abbrev st8xOpcode : UInt8 := 138
+
+/-- Packed opcode for displaced 4-byte load `Instr.ld4d d b disp 0xffffffff` (`139`). -/
+public abbrev ld4dOpcode : UInt8 := 139
+
+/-- Packed opcode for displaced 4-byte store `Instr.st4d v b disp` (`140`). -/
+public abbrev st4dOpcode : UInt8 := 140
+
+/-- Packed opcode for displaced 1-byte load `Instr.ld1d d b disp 0xff` (`141`). -/
+public abbrev ld1dOpcode : UInt8 := 141
+
+/-- Packed opcode for displaced 1-byte store `Instr.st1d v b disp` (`142`). -/
+public abbrev st1dOpcode : UInt8 := 142
+
 /-- Packed 8-byte little-endian FastInterp program with deduplicated 64-bit constant pool,
 cold `Instr` fallback table, validated `LimbKernelDesc` & `StdKernelEntry` side-tables, and
 uninit-entry dirty-frame eligibility flag (`0` proof dependencies, `M1`-clean). -/
@@ -357,6 +375,12 @@ for branch/jump opcodes, optional `b4`/`b5` for 5-slot/pool ops, `128` = `LimbKe
   | 136 =>
     let s4 := ps4 words off hoff hsz
     some (.select s1 s2 s3 s4)
+  | 137 => some (.ld8x s1 s2 s3 imm32.toUInt64 0xffffffffffffffff)
+  | 138 => some (.st8x s1 s2 s3 imm32.toUInt64)
+  | 139 => some (.ld4d s1 s2 imm32.toUInt64 0xffffffff)
+  | 140 => some (.st4d s1 s2 imm32.toUInt64)
+  | 141 => some (.ld1d s1 s2 imm32.toUInt64 0xff)
+  | 142 => some (.st1d s1 s2 imm32.toUInt64)
   | 255 =>
     if h : imm32.toNat < cold.size then
       some (cold.uget imm32.toUSize (pack_u32_toUSize_lt h))
@@ -887,14 +911,14 @@ public theorem decodeWord_stdKernel_eq {words consts : ByteArray} {cold : Array 
   · next hc => cases hdec; exact ⟨hc, rfl⟩
   · cases hdec
 
-/-- Every valid `decodeWord` opcode is `< 127` (not a superop), `128`, `129`, `130`, `136`, or
-`255`. -/
+/-- Every valid `decodeWord` opcode is `< 127` (not a superop), `128`, `129`, `130`, `136..142`,
+or `255`. -/
 public theorem decodeWord_op_valid {words consts : ByteArray} {cold : Array Instr}
     {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
     {ins : Instr} (hdec : decodeWord words consts cold off hoff hsz = some ins) :
     ((pb0 words hoff).toNat < 127 ∧ superDescOfOp? (pb0 words hoff) = none) ∨
     pb0 words hoff = 128 ∨ pb0 words hoff = 129 ∨ pb0 words hoff = 130 ∨
-    pb0 words hoff = 136 ∨ pb0 words hoff = 255 := by
+    (136 ≤ (pb0 words hoff).toNat ∧ (pb0 words hoff).toNat ≤ 142) ∨ pb0 words hoff = 255 := by
   unfold decodeWord at hdec
   dsimp only at hdec
   split at hdec <;>
@@ -1605,6 +1629,30 @@ private def encodeOne (st : PackSt) (ins : Instr) : PackSt :=
   | .select d c a b =>
     if sOk d && sOk c && sOk a && sOk b then
       pushWord5 st 136 d.toUInt8 c.toUInt8 a.toUInt8 b.toUInt8 0
+    else pushCold st ins
+  | .ld8x d b i disp m =>
+    if sOk d && sOk b && sOk i && disp ≤ 0xffffffff && m == 0xffffffffffffffff then
+      pushWord st 137 d.toUInt8 b.toUInt8 i.toUInt8 disp.toUInt32
+    else pushCold st ins
+  | .st8x v b i disp =>
+    if sOk v && sOk b && sOk i && disp ≤ 0xffffffff then
+      pushWord st 138 v.toUInt8 b.toUInt8 i.toUInt8 disp.toUInt32
+    else pushCold st ins
+  | .ld4d d b disp m =>
+    if sOk d && sOk b && disp ≤ 0xffffffff && m == 0xffffffff then
+      pushWord st 139 d.toUInt8 b.toUInt8 0 disp.toUInt32
+    else pushCold st ins
+  | .st4d v b disp =>
+    if sOk v && sOk b && disp ≤ 0xffffffff then
+      pushWord st 140 v.toUInt8 b.toUInt8 0 disp.toUInt32
+    else pushCold st ins
+  | .ld1d d b disp m =>
+    if sOk d && sOk b && disp ≤ 0xffffffff && m == 0xff then
+      pushWord st 141 d.toUInt8 b.toUInt8 0 disp.toUInt32
+    else pushCold st ins
+  | .st1d v b disp =>
+    if sOk v && sOk b && disp ≤ 0xffffffff then
+      pushWord st 142 v.toUInt8 b.toUInt8 0 disp.toUInt32
     else pushCold st ins
   | _ => pushCold st ins
 

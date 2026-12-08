@@ -1195,6 +1195,82 @@ private theorem avm_step_not_trap_of_safeStep {P : Prog} {a : AVM.State} {c : VM
     rw [hst]
     exact ⟨(fun h => by cases h), (fun _ he => by cases he; exact htot'),
       (fun _ _ he => by cases he)⟩
+  | ld8x d b i disp m =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.sem, AVM.dstep]
+    have hfit := hins.2.2.2 hs.hhi hins.2.1 hins.2.2.1
+    rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
+    rw [hslot_eq b hins.2.1 hinsWf.1.2, hslot_eq i hins.2.2.1 hinsWf.2]
+    have hml := memLoad_false_isSome_of_memTotal hmemSz htot
+      (addr := Frame.get c.hi b hins.2.1 hs.hhi + (Frame.get c.hi i hins.2.2.1 hs.hhi <<< 3) + disp)
+      (mask := m) (k := 8) (by omega)
+    cases h : AVM.memLoad a.mem 8 false _ m with
+    | none => rw [h] at hml; cases hml
+    | some _ =>
+      exact ⟨(fun h => by cases h), (fun _ he => by cases he; exact htot),
+        (fun _ _ he => by cases he)⟩
+  | st8x v b i disp =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.sem, AVM.dstep]
+    have hfit := hins.2.2.2 hs.hhi hins.2.1 hins.2.2.1
+    rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
+    rw [hslot_eq b hins.2.1 hinsWf.1.2, hslot_eq i hins.2.2.1 hinsWf.2]
+    obtain ⟨m', hst, htot'⟩ := memStore_isSome_of_memTotal hmemSz htot
+      (addr := Frame.get c.hi b hins.2.1 hs.hhi + (Frame.get c.hi i hins.2.2.1 hs.hhi <<< 3) + disp)
+      (val := AVM.frameGet a.frame v) (k := 8) (by omega)
+    rw [hst]
+    exact ⟨(fun h => by cases h), (fun _ he => by cases he; exact htot'),
+      (fun _ _ he => by cases he)⟩
+  | ld4d d b disp m =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.sem, AVM.dstep]
+    have hfit := hins.2.2 hs.hhi hins.2.1
+    rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
+    rw [hslot_eq b hins.2.1 hinsWf.2]
+    have hml := memLoad_false_isSome_of_memTotal hmemSz htot
+      (addr := Frame.get c.hi b hins.2.1 hs.hhi + disp) (mask := m) (k := 4) (by omega)
+    cases h : AVM.memLoad a.mem 4 false _ m with
+    | none => rw [h] at hml; cases hml
+    | some _ =>
+      exact ⟨(fun h => by cases h), (fun _ he => by cases he; exact htot),
+        (fun _ _ he => by cases he)⟩
+  | st4d v b disp =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.sem, AVM.dstep]
+    have hfit := hins.2.2 hs.hhi hins.2.1
+    rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
+    rw [hslot_eq b hins.2.1 hinsWf.2]
+    obtain ⟨m', hst, htot'⟩ := memStore_isSome_of_memTotal hmemSz htot
+      (addr := Frame.get c.hi b hins.2.1 hs.hhi + disp)
+      (val := AVM.frameGet a.frame v) (k := 4) (by omega)
+    rw [hst]
+    exact ⟨(fun h => by cases h), (fun _ he => by cases he; exact htot'),
+      (fun _ _ he => by cases he)⟩
+  | ld1d d b disp m =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.sem, AVM.dstep]
+    have hfit := hins.2.2 hs.hhi hins.2.1
+    rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
+    rw [hslot_eq b hins.2.1 hinsWf.2]
+    have hml := memLoad_false_isSome_of_memTotal hmemSz htot
+      (addr := Frame.get c.hi b hins.2.1 hs.hhi + disp) (mask := m) (k := 1) (by omega)
+    cases h : AVM.memLoad a.mem 1 false _ m with
+    | none => rw [h] at hml; cases hml
+    | some _ =>
+      exact ⟨(fun h => by cases h), (fun _ he => by cases he; exact htot),
+        (fun _ _ he => by cases he)⟩
+  | st1d v b disp =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.sem, AVM.dstep]
+    have hfit := hins.2.2 hs.hhi hins.2.1
+    rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
+    rw [hslot_eq b hins.2.1 hinsWf.2]
+    obtain ⟨m', hst, htot'⟩ := memStore_isSome_of_memTotal hmemSz htot
+      (addr := Frame.get c.hi b hins.2.1 hs.hhi + disp)
+      (val := AVM.frameGet a.frame v) (k := 1) (by omega)
+    rw [hst]
+    exact ⟨(fun h => by cases h), (fun _ he => by cases he; exact htot'),
+      (fun _ _ he => by cases he)⟩
   | jvge b i tgt | jvgt b i tgt =>
     simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
     dsimp only [Instr.sem, AVM.dstep]

@@ -26,8 +26,12 @@ public import LeanQbe.T.FastInterp.EnvRelLemmas
 public import LeanQbe.T.FastInterp.Frame
 public import LeanQbe.T.FastInterp.FrameLemmas
 public import LeanQbe.T.FastInterp.Fuse
+public import LeanQbe.T.FastInterp.FuseAmode
+public import LeanQbe.T.FastInterp.FuseAmodeFoldLemmas
+public import LeanQbe.T.FastInterp.FuseAmodeLemmas
 public import LeanQbe.T.FastInterp.FuseChunkLemmas
 public import LeanQbe.T.FastInterp.FuseLemmas
+public import LeanQbe.T.FastInterp.FuseLive
 public import LeanQbe.T.FastInterp.FuseLiveLemmas
 public import LeanQbe.T.FastInterp.FuseStepLemmas
 public import LeanQbe.T.FastInterp.IndirectScanKernel
@@ -83,6 +87,7 @@ public import LeanQbe.T.FastInterp.Pack64StdKernel
 public import LeanQbe.T.FastInterp.Pack64StdKernelLemmas
 public import LeanQbe.T.FastInterp.Pack64VM
 public import LeanQbe.T.FastInterp.Pack64VMStep
+public import LeanQbe.T.FastInterp.Pack64VMStepSound
 public import LeanQbe.T.FastInterp.ParallelCompile
 public import LeanQbe.T.FastInterp.ProgClosed
 public import LeanQbe.T.FastInterp.Realization

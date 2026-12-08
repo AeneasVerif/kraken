@@ -862,10 +862,11 @@ private theorem instrSafe_of_bankPrefix {P : Prog} {s : VM.State} {c : BankCfg}
   case sdiv | srem =>
     refine ⟨hslot _ hins.1, hslot _ hins.2.1, hslot _ hins.2.2.1, fun _ ha hb => ?_⟩
     rw [hg _ hins.2.1 ha, hg _ hins.2.2.1 hb]; exact hins.2.2.2 hhiA hins.2.1 hins.2.2.1
-  case ld1 | ld2 | ld4 | ld8 | ldBool | ld8d | st1 | st2 | st4 | st8 | st8d =>
+  case ld1 | ld2 | ld4 | ld8 | ldBool | ld8d | ld4d | ld1d
+     | st1 | st2 | st4 | st8 | st8d | st4d | st1d =>
     refine ⟨hslot _ hins.1, hslot _ hins.2.1, fun _ ha => ?_⟩
     rw [hg _ hins.2.1 ha]; exact hins.2.2 hhiA hins.2.1
-  case ld4x | ld1x | st4x | st1x =>
+  case ld4x | ld1x | ld8x | st4x | st1x | st8x =>
     refine ⟨hslot _ hins.1, hslot _ hins.2.1, hslot _ hins.2.2.1, fun _ hb hi => ?_⟩
     rw [hg _ hins.2.1 hb, hg _ hins.2.2.1 hi]; exact hins.2.2.2 hhiA hins.2.1 hins.2.2.1
   case jvgt | jvge =>
@@ -1029,6 +1030,27 @@ public theorem stepSafeAux_nonCallRet_prefix {P : Prog} (pc : USize) (hiA hiB me
     rw [ld1_congr heq (hinsB.2.2.2 hhiB hinsB.2.1 hinsB.2.2.1)
       (hinsA.2.2.2 hhiA hinsA.2.1 hinsA.2.2.1)]
     exact ⟨rfl, hbp.set_pres _ hinsA.1 hinsB.1 hhiA hhiB, rfl⟩
+  case ld8x d b i disp m =>
+    have heq : (Frame.get hiB b hinsB.2.1 hhiB +
+        (Frame.get hiB i hinsB.2.2.1 hhiB <<< 3) + disp).toUSize =
+        (Frame.get hiA b hinsA.2.1 hhiA +
+        (Frame.get hiA i hinsA.2.2.1 hhiA <<< 3) + disp).toUSize := by
+      rw [hg b hinsA.2.1 hinsB.2.1, hg i hinsA.2.2.1 hinsB.2.2.1]
+    rw [ld8_congr heq (hinsB.2.2.2 hhiB hinsB.2.1 hinsB.2.2.1)
+      (hinsA.2.2.2 hhiA hinsA.2.1 hinsA.2.2.1) hmem]
+    exact ⟨rfl, hbp.set_pres _ hinsA.1 hinsB.1 hhiA hhiB, rfl⟩
+  case ld4d d b disp m =>
+    have heq : (Frame.get hiB b hinsB.2.1 hhiB + disp).toUSize =
+        (Frame.get hiA b hinsA.2.1 hhiA + disp).toUSize := by
+      rw [hg b hinsA.2.1 hinsB.2.1]
+    rw [ld4_congr heq (hinsB.2.2 hhiB hinsB.2.1) (hinsA.2.2 hhiA hinsA.2.1) hmem]
+    exact ⟨rfl, hbp.set_pres _ hinsA.1 hinsB.1 hhiA hhiB, rfl⟩
+  case ld1d d b disp m =>
+    have heq : (Frame.get hiB b hinsB.2.1 hhiB + disp).toUSize =
+        (Frame.get hiA b hinsA.2.1 hhiA + disp).toUSize := by
+      rw [hg b hinsA.2.1 hinsB.2.1]
+    rw [ld1_congr heq (hinsB.2.2 hhiB hinsB.2.1) (hinsA.2.2 hhiA hinsA.2.1)]
+    exact ⟨rfl, hbp.set_pres _ hinsA.1 hinsB.1 hhiA hhiB, rfl⟩
   case st1 =>
     have heq : (Frame.get hiB _ hinsB.2.1 hhiB).toUSize =
         (Frame.get hiA _ hinsA.2.1 hhiA).toUSize :=
@@ -1081,6 +1103,29 @@ public theorem stepSafeAux_nonCallRet_prefix {P : Prog} (pc : USize) (hiA hiB me
       rw [hg b hinsA.2.1 hinsB.2.1, hg i hinsA.2.2.1 hinsB.2.2.1]
     rw [hg v hinsA.1, st1_congr _ heq (hinsB.2.2.2 hhiB hinsB.2.1 hinsB.2.2.1)
       (hinsA.2.2.2 hhiA hinsA.2.1 hinsA.2.2.1)]
+    exact ⟨rfl, hbp, rfl⟩
+  case st8x v b i disp =>
+    simp only [Bool.false_eq_true, ↓reduceDIte]
+    have heq : (Frame.get hiB b hinsB.2.1 hhiB +
+        (Frame.get hiB i hinsB.2.2.1 hhiB <<< 3) + disp).toUSize =
+        (Frame.get hiA b hinsA.2.1 hhiA +
+        (Frame.get hiA i hinsA.2.2.1 hhiA <<< 3) + disp).toUSize := by
+      rw [hg b hinsA.2.1 hinsB.2.1, hg i hinsA.2.2.1 hinsB.2.2.1]
+    rw [hg v hinsA.1, st8_congr _ heq (hinsB.2.2.2 hhiB hinsB.2.1 hinsB.2.2.1)
+      (hinsA.2.2.2 hhiA hinsA.2.1 hinsA.2.2.1) hmem]
+    exact ⟨trivial, hbp, rfl⟩
+  case st4d v b disp =>
+    simp only [Bool.false_eq_true, ↓reduceDIte]
+    have heq : (Frame.get hiB b hinsB.2.1 hhiB + disp).toUSize =
+        (Frame.get hiA b hinsA.2.1 hhiA + disp).toUSize := by
+      rw [hg b hinsA.2.1 hinsB.2.1]
+    rw [hg v hinsA.1, st4_congr _ heq (hinsB.2.2 hhiB hinsB.2.1) (hinsA.2.2 hhiA hinsA.2.1) hmem]
+    exact ⟨trivial, hbp, rfl⟩
+  case st1d v b disp =>
+    have heq : (Frame.get hiB b hinsB.2.1 hhiB + disp).toUSize =
+        (Frame.get hiA b hinsA.2.1 hhiA + disp).toUSize := by
+      rw [hg b hinsA.2.1 hinsB.2.1]
+    rw [hg v hinsA.1, st1_congr _ heq (hinsB.2.2 hhiB hinsB.2.1) (hinsA.2.2 hhiA hinsA.2.1)]
     exact ⟨rfl, hbp, rfl⟩
   case jvgt b i tgt =>
     have heq : (Frame.get hiB b hinsB.1 hhiB + Frame.get hiB i hinsB.2.1 hhiB).toUSize =

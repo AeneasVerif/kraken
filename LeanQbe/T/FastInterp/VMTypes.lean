@@ -197,6 +197,32 @@ namespace VM
     Frame.SlotOk s.hi v ∧ Frame.SlotOk s.hi b ∧
       ∀ (hhi : s.hi.size < USize.size) (hb : Frame.SlotOk s.hi b),
         (Frame.get s.hi b hb hhi + disp).toUSize.toNat + 7 < s.mem.size
+  | .ld8x d b i disp _ =>
+    Frame.SlotOk s.hi d ∧ Frame.SlotOk s.hi b ∧ Frame.SlotOk s.hi i ∧
+      ∀ (hhi : s.hi.size < USize.size) (hb : Frame.SlotOk s.hi b) (hi : Frame.SlotOk s.hi i),
+        (Frame.get s.hi b hb hhi + (Frame.get s.hi i hi hhi <<< 3) +
+          disp).toUSize.toNat + 7 < s.mem.size
+  | .st8x v b i disp =>
+    Frame.SlotOk s.hi v ∧ Frame.SlotOk s.hi b ∧ Frame.SlotOk s.hi i ∧
+      ∀ (hhi : s.hi.size < USize.size) (hb : Frame.SlotOk s.hi b) (hi : Frame.SlotOk s.hi i),
+        (Frame.get s.hi b hb hhi + (Frame.get s.hi i hi hhi <<< 3) +
+          disp).toUSize.toNat + 7 < s.mem.size
+  | .ld4d d b disp _ =>
+    Frame.SlotOk s.hi d ∧ Frame.SlotOk s.hi b ∧
+      ∀ (hhi : s.hi.size < USize.size) (hb : Frame.SlotOk s.hi b),
+        (Frame.get s.hi b hb hhi + disp).toUSize.toNat + 3 < s.mem.size
+  | .st4d v b disp =>
+    Frame.SlotOk s.hi v ∧ Frame.SlotOk s.hi b ∧
+      ∀ (hhi : s.hi.size < USize.size) (hb : Frame.SlotOk s.hi b),
+        (Frame.get s.hi b hb hhi + disp).toUSize.toNat + 3 < s.mem.size
+  | .ld1d d b disp _ =>
+    Frame.SlotOk s.hi d ∧ Frame.SlotOk s.hi b ∧
+      ∀ (hhi : s.hi.size < USize.size) (hb : Frame.SlotOk s.hi b),
+        (Frame.get s.hi b hb hhi + disp).toUSize.toNat < s.mem.size
+  | .st1d v b disp =>
+    Frame.SlotOk s.hi v ∧ Frame.SlotOk s.hi b ∧
+      ∀ (hhi : s.hi.size < USize.size) (hb : Frame.SlotOk s.hi b),
+        (Frame.get s.hi b hb hhi + disp).toUSize.toNat < s.mem.size
   | .jeq a b _ | .jne a b _ | .jult a b _ | .juge a b _ | .incjlt a b _ =>
     Frame.SlotOk s.hi a ∧ Frame.SlotOk s.hi b
   | .jeqI a _ _ | .jneI a _ _ | .jtst a _ _ | .jntst a _ _ | .jsgt8 a _ | .jslt8 a _ =>

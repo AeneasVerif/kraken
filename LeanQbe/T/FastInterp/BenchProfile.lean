@@ -58,11 +58,12 @@ private def isMemInstr : Instr → Bool
   | .ld1 .. | .ld2 .. | .ld4 .. | .ld8 .. | .ldBool ..
   | .st1 .. | .st2 .. | .st4 .. | .st8 ..
   | .ld4x .. | .st4x .. | .ld1x .. | .st1x ..
-  | .ld8d .. | .st8d .. => true
+  | .ld8d .. | .st8d .. | .ld8x .. | .st8x .. | .ld4d .. | .st4d .. | .ld1d .. | .st1d .. => true
   | _ => false
 
 private def isFusedInstr : Instr → Bool
   | .ld4x .. | .st4x .. | .ld1x .. | .st1x .. | .ld8d .. | .st8d ..
+  | .ld8x .. | .st8x .. | .ld4d .. | .st4d .. | .ld1d .. | .st1d ..
   | .jeq .. | .jne .. | .jult .. | .juge ..
   | .jeqI .. | .jneI .. | .jtst .. | .jntst ..
   | .jvgt .. | .jvge .. | .jsgt8 .. | .jslt8 .. | .incjlt .. => true
@@ -162,7 +163,7 @@ private structure ProfResult where
   biCounts : Array UInt64
   triCounts : Array UInt64
 
-private def profNOps : Nat := 87
+private def profNOps : Nat := 93
 
 private def profOpNames : Array String :=
   #[ "jmp", "jnz", "jeq", "jne", "jult", "juge", "jeqI", "jneI", "jtst", "jntst"
@@ -176,7 +177,8 @@ private def profOpNames : Array String :=
    , "addc", "subb", "umulw", "smulw", "udiv", "sdiv", "urem", "srem", "udiv0", "sdiv0"
    , "clz", "ctz", "popcnt", "bswap"
    , "ld1", "ld2", "ld4", "ld8", "ldBool", "st1", "st2", "st4", "st8"
-   , "ld4x", "st4x", "ld1x", "st1x", "ld8d", "st8d" ]
+   , "ld4x", "st4x", "ld1x", "st1x", "ld8d", "st8d"
+   , "ld8x", "st8x", "ld4d", "st4d", "ld1d", "st1d" ]
 
 private def profOpId (ins : Instr) : Nat :=
   let m64 : UInt64 := 0xffffffffffffffff
@@ -207,6 +209,8 @@ private def profOpId (ins : Instr) : Nat :=
   | .st1 .. => 77 | .st2 .. => 78 | .st4 .. => 79 | .st8 .. => 80
   | .ld4x .. => 81 | .st4x .. => 82 | .ld1x .. => 83 | .st1x .. => 84
   | .ld8d .. => 85 | .st8d .. => 86
+  | .ld8x .. => 87 | .st8x .. => 88 | .ld4d .. => 89 | .st4d .. => 90
+  | .ld1d .. => 91 | .st1d .. => 92
 
 private def isCtrlBreak : Instr → Bool
   | .jmp _ | .call .. | .ret _ | .trap => true

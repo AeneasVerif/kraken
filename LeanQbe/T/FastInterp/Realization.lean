@@ -1039,6 +1039,44 @@ private def checkInstrSafe (P : Prog) (s : VM.State) (hhi : s.hi.size < USize.si
         some ⟨⟨hs.1, hs.2, fun _ _ => hb⟩⟩
       else none
     else none
+  | .ld8x d b i disp _ =>
+    if hs : Frame.SlotOk s.hi d ∧ Frame.SlotOk s.hi b ∧ Frame.SlotOk s.hi i then
+      if hb : (Frame.get s.hi b hs.2.1 hhi + (Frame.get s.hi i hs.2.2 hhi <<< 3) +
+          disp).toUSize.toNat + 7 < s.mem.size then
+        some ⟨⟨hs.1, hs.2.1, hs.2.2, fun _ _ _ => hb⟩⟩
+      else none
+    else none
+  | .st8x v b i disp =>
+    if hs : Frame.SlotOk s.hi v ∧ Frame.SlotOk s.hi b ∧ Frame.SlotOk s.hi i then
+      if hb : (Frame.get s.hi b hs.2.1 hhi + (Frame.get s.hi i hs.2.2 hhi <<< 3) +
+          disp).toUSize.toNat + 7 < s.mem.size then
+        some ⟨⟨hs.1, hs.2.1, hs.2.2, fun _ _ _ => hb⟩⟩
+      else none
+    else none
+  | .ld4d d b disp _ =>
+    if hs : Frame.SlotOk s.hi d ∧ Frame.SlotOk s.hi b then
+      if hb : (Frame.get s.hi b hs.2 hhi + disp).toUSize.toNat + 3 < s.mem.size then
+        some ⟨⟨hs.1, hs.2, fun _ _ => hb⟩⟩
+      else none
+    else none
+  | .st4d v b disp =>
+    if hs : Frame.SlotOk s.hi v ∧ Frame.SlotOk s.hi b then
+      if hb : (Frame.get s.hi b hs.2 hhi + disp).toUSize.toNat + 3 < s.mem.size then
+        some ⟨⟨hs.1, hs.2, fun _ _ => hb⟩⟩
+      else none
+    else none
+  | .ld1d d b disp _ =>
+    if hs : Frame.SlotOk s.hi d ∧ Frame.SlotOk s.hi b then
+      if hb : (Frame.get s.hi b hs.2 hhi + disp).toUSize.toNat < s.mem.size then
+        some ⟨⟨hs.1, hs.2, fun _ _ => hb⟩⟩
+      else none
+    else none
+  | .st1d v b disp =>
+    if hs : Frame.SlotOk s.hi v ∧ Frame.SlotOk s.hi b then
+      if hb : (Frame.get s.hi b hs.2 hhi + disp).toUSize.toNat < s.mem.size then
+        some ⟨⟨hs.1, hs.2, fun _ _ => hb⟩⟩
+      else none
+    else none
   | .jvgt b i _ | .jvge b i _ =>
     if hs : Frame.SlotOk s.hi b ∧ Frame.SlotOk s.hi i then
       if hb : (Frame.get s.hi b hs.1 hhi + Frame.get s.hi i hs.2 hhi).toUSize.toNat <

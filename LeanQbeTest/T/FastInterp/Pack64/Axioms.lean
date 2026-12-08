@@ -10,6 +10,7 @@ import LeanQbe.T.FastInterp.Pack64VM
 import LeanQbe.T.FastInterp.Pack64Lemmas
 import LeanQbe.T.FastInterp.Entry
 import LeanQbe.T.FastInterp.AttestBridge
+import LeanQbe.T.FastInterp.FuseLemmas
 
 /-!
 # FastInterp Pack64 Axiom Audit (`Pack64.Axioms`)
@@ -618,5 +619,75 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.execSortShiftHiCPS_eq
+
+/-- info:
+'LeanQbe.T.FastInterp.dec_op137'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.dec_op137
+
+/-- info:
+'LeanQbe.T.FastInterp.dec_op138'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.dec_op138
+
+/-- info:
+'LeanQbe.T.FastInterp.dec_op139'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.dec_op139
+
+/-- info:
+'LeanQbe.T.FastInterp.dec_op140'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.dec_op140
+
+/-- info:
+'LeanQbe.T.FastInterp.dec_op141'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.dec_op141
+
+/-- info:
+'LeanQbe.T.FastInterp.dec_op142'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.dec_op142
+
+/-- info:
+'LeanQbe.T.FastInterp.foldAmodeProg_sound'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.foldAmodeProg_sound
+
+/-- info:
+'LeanQbe.T.FastInterp.elimDeadProg1_sound'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.elimDeadProg1_sound
+
+/-- info:
+'LeanQbe.T.FastInterp.fuseAmode_sound'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.fuseAmode_sound
+
+/-- info:
+'LeanQbe.T.FastInterp.fuse_sound'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.fuse_sound
 
 end LeanQbeTest.T.FastInterp.Pack64.Axioms

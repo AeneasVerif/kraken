@@ -146,7 +146,7 @@ def instrUses (fns : Array FnInfo) (caller : FnInfo) (ins : Instr) : List Nat :=
   | .udiv _ a b | .sdiv _ a b _ _ | .urem _ a b | .srem _ a b _ _
   | .udiv0 _ a b | .sdiv0 _ a b _ _
   | .st1 a b | .st2 a b | .st4 a b | .st8 a b
-  | .ld4x _ a b _ _ | .ld1x _ a b _ _ | .st8d a b _
+  | .ld4x _ a b _ _ | .ld1x _ a b _ _ | .ld8x _ a b _ _ | .st8d a b _ | .st4d a b _ | .st1d a b _
   | .jeq a b _ | .jne a b _ | .jult a b _ | .juge a b _
   | .jvgt a b _ | .jvge a b _ | .incjlt a b _ =>
     [a.toNat, b.toNat]
@@ -156,12 +156,12 @@ def instrUses (fns : Array FnInfo) (caller : FnInfo) (ins : Instr) : List Nat :=
   | .cmpI _ _ a _ _ | .zext _ a | .sext _ a _ _ | .trunc _ a _
   | .clz _ a _ | .ctz _ a _ | .popcnt _ a | .bswap _ a _
   | .ld1 _ a _ | .ld2 _ a _ | .ld4 _ a _ | .ld8 _ a _ | .ldBool _ a
-  | .ld8d _ a _ _ | .jnz a _ | .jeqI a _ _ | .jneI a _ _
+  | .ld8d _ a _ _ | .ld4d _ a _ _ | .ld1d _ a _ _ | .jnz a _ | .jeqI a _ _ | .jneI a _ _
   | .jtst a _ _ | .jntst a _ _ | .jsgt8 a _ | .jslt8 a _ =>
     [a.toNat]
   | .select _ c a b => [c.toNat, a.toNat, b.toNat]
   | .addc _ _ a b c _ _ | .subb _ _ a b c _
-  | .st4x a b c _ | .st1x a b c _ => [a.toNat, b.toNat, c.toNat]
+  | .st4x a b c _ | .st1x a b c _ | .st8x a b c _ => [a.toNat, b.toNat, c.toNat]
   | .movI _ _ | .jmp _ | .trap => []
   | .call fnIdx argBase _ =>
     match fns[fnIdx.toNat]? with

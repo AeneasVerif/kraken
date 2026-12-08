@@ -846,7 +846,7 @@ public theorem cleanProgJmpsPar_eq (P : Prog)
 @[expose] public def fusePar (P : Prog)
     (workers : Nat := defaultParWorkers) (threshold : Nat := defaultParThreshold) : Prog :=
   if !P.wf || !progClosed P || P.fns.size == 0 then P
-  else cleanProgJmpsPar (fuseCorePar P workers threshold) workers threshold
+  else fuseAmode (cleanProgJmpsPar (fuseCorePar P workers threshold) workers threshold)
 
 /-- `fusePar` returns the exact bit-identical `Prog` as `FastInterp.fuse P`. -/
 public theorem fusePar_eq (P : Prog)

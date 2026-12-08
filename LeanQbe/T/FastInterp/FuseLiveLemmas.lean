@@ -661,19 +661,115 @@ public theorem cleanProgJmps_closed (P : Prog) (hc : P.closed = true) :
     · next h => simp only [Bool.and_eq_true] at h; rw [← progClosed_eq_closed]; exact h.2
     · exact hc
 
+private theorem foldAmodeProg_wf_aux (P : Prog) (prot : Array (Array Bool)) (wholeFn : Array Bool)
+    (hwf : P.wf = true) : (foldAmodeProg P prot wholeFn).wf = true := by
+  unfold foldAmodeProg
+  split
+  · exact hwf
+  · dsimp only
+    split
+    · exact hwf
+    · split
+      · next h => exact ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp h).1).2
+      · exact hwf
+
+private theorem foldAmodeProg_closed_aux (P : Prog) (prot : Array (Array Bool))
+    (wholeFn : Array Bool) (hc : P.closed = true) :
+    (foldAmodeProg P prot wholeFn).closed = true := by
+  unfold foldAmodeProg
+  split
+  · exact hc
+  · dsimp only
+    split
+    · exact hc
+    · split
+      · next h => rw [← progClosed_eq_closed]; exact ((Bool.and_eq_true _ _).mp h).2
+      · exact hc
+
+private theorem elimDeadProg1_wf_aux (P : Prog) (prot : Array (Array Bool)) (wholeFn : Array Bool)
+    (hwf : P.wf = true) : (elimDeadProg1 P prot wholeFn).1.wf = true := by
+  unfold elimDeadProg1
+  split
+  · exact hwf
+  · dsimp only
+    split
+    · exact hwf
+    · split
+      · next h => simp only [Bool.and_eq_true] at h; exact h.1
+      · exact hwf
+
+private theorem elimDeadProg1_closed_aux (P : Prog) (prot : Array (Array Bool))
+    (wholeFn : Array Bool) (hc : P.closed = true) :
+    (elimDeadProg1 P prot wholeFn).1.closed = true := by
+  unfold elimDeadProg1
+  split
+  · exact hc
+  · dsimp only
+    split
+    · exact hc
+    · split
+      · next h => simp only [Bool.and_eq_true] at h; rw [← progClosed_eq_closed]; exact h.2
+      · exact hc
+
+private theorem fuseAmode_step_eq_aux (P : Prog) :
+    fuseAmode P = P ∨
+    ∃ (prot : Array (Array Bool)) (wholeFn : Array Bool)
+      (P1 : Prog) (r2 r3 r4 : Prog × Array (Array Bool) × Bool),
+      P1 = foldAmodeProg P prot wholeFn ∧
+      r2 = elimDeadProg1 P1 prot wholeFn ∧
+      r3 = elimDeadProg1 r2.1 r2.2.1 wholeFn ∧
+      r4 = elimDeadProg1 r3.1 r3.2.1 wholeFn ∧
+      (fuseAmode P = r2.1 ∨ fuseAmode P = r3.1 ∨ fuseAmode P = r4.1) := by
+  unfold fuseAmode
+  split
+  · exact Or.inl rfl
+  · right
+    refine ⟨(computeKernelProt P).1, (computeKernelProt P).2, _, _, _, _, rfl, rfl, rfl, rfl, ?_⟩
+    dsimp only
+    split
+    · exact Or.inl rfl
+    · split
+      · exact Or.inr (Or.inl rfl)
+      · exact Or.inr (Or.inr rfl)
+
+private theorem fuseAmode_wf_aux (P : Prog) (hwf : P.wf = true) : (fuseAmode P).wf = true := by
+  rcases fuseAmode_step_eq_aux P with h | ⟨prot, wholeFn, P1, r2, r3, r4, hP1, hr2, hr3, hr4, h⟩
+  · rw [h]; exact hwf
+  · have h1 : P1.wf = true := hP1 ▸ foldAmodeProg_wf_aux P prot wholeFn hwf
+    have h2 : r2.1.wf = true := hr2 ▸ elimDeadProg1_wf_aux P1 prot wholeFn h1
+    have h3 : r3.1.wf = true := hr3 ▸ elimDeadProg1_wf_aux r2.1 r2.2.1 wholeFn h2
+    have h4 : r4.1.wf = true := hr4 ▸ elimDeadProg1_wf_aux r3.1 r3.2.1 wholeFn h3
+    rcases h with h | h | h <;> rw [h]
+    · exact h2
+    · exact h3
+    · exact h4
+
+private theorem fuseAmode_closed_aux (P : Prog) (hc : P.closed = true) :
+    (fuseAmode P).closed = true := by
+  rcases fuseAmode_step_eq_aux P with h | ⟨prot, wholeFn, P1, r2, r3, r4, hP1, hr2, hr3, hr4, h⟩
+  · rw [h]; exact hc
+  · have h1 : P1.closed = true := hP1 ▸ foldAmodeProg_closed_aux P prot wholeFn hc
+    have h2 : r2.1.closed = true := hr2 ▸ elimDeadProg1_closed_aux P1 prot wholeFn h1
+    have h3 : r3.1.closed = true := hr3 ▸ elimDeadProg1_closed_aux r2.1 r2.2.1 wholeFn h2
+    have h4 : r4.1.closed = true := hr4 ▸ elimDeadProg1_closed_aux r3.1 r3.2.1 wholeFn h3
+    rcases h with h | h | h <;> rw [h]
+    · exact h2
+    · exact h3
+    · exact h4
+
 /-- `fuse` preserves `Prog.wf`. -/
 public theorem fuse_wf (P : Prog) (hwf : P.wf = true) : (fuse P).wf = true := by
   unfold fuse
   split
   · exact hwf
-  · exact cleanProgJmps_wf (fuseCore P) (fuseCore_wf P hwf)
+  · exact fuseAmode_wf_aux _ (cleanProgJmps_wf (fuseCore P) (fuseCore_wf P hwf))
 
 /-- `fuse` preserves `Prog.closed`. -/
 public theorem fuse_closed (P : Prog) (hc : P.closed = true) : (fuse P).closed = true := by
   unfold fuse
   split
   · exact hc
-  · exact cleanProgJmps_closed (fuseCore P) (fuseCore_closed P hc)
+  · exact fuseAmode_closed_aux _ (cleanProgJmps_closed (fuseCore P) (fuseCore_closed P hc))
 
 /-! ## 4. Algebraic & Comparison Equivalence Helpers -/
 

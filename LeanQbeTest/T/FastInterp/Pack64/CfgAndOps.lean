@@ -7,9 +7,11 @@ module
 import LeanQbe.T.FastInterp.Pack64
 import LeanQbe.T.FastInterp.CallBank
 import LeanQbe.T.FastInterp.CallBankLemmas
+import LeanQbe.T.FastInterp.Fuse
 meta import LeanQbe.T.FastInterp.Pack64
 meta import LeanQbe.T.FastInterp.CallBank
 meta import LeanQbe.T.FastInterp.CallBankLemmas
+meta import LeanQbe.T.FastInterp.Fuse
 
 /-!
 # FastInterp Pack64 CFG-Safety, Dirty-Frame & Promoted Opcodes (`Pack64.CfgAndOps`)
@@ -283,5 +285,91 @@ private def testCheckCallRet (fns : Array FnInfo) (src mem : ByteArray)
       (testSliceOk hsrcSz 1 7 (by decide)) (by decide) (by decide)
       (testSliceOk hsrcSz 2 1 (by decide))
   argsOk && retsOk && cpsOk
+
+/-! ## 6. Packed CISC Address-Mode Opcodes (`137..142`) & `FuseAmode` (FI-ROAD-6a) -/
+
+#guard
+  let m64 : UInt64 := 0xffffffffffffffff
+  let m32 : UInt64 := 0xffffffff
+  let m8 : UInt64 := 0xff
+  let pAmode : Prog := {
+    code := #[
+      .ld8x 0 1 2 16 m64,
+      .st8x 0 1 2 24,
+      .ld4d 3 1 8 m32,
+      .st4d 3 1 12,
+      .ld1d 4 1 3 m8,
+      .st1d 4 1 5,
+      .ret 0]
+    fns := #[⟨0, 7, 3, 1, 5⟩]
+    fnNames := #["amode137_142"] }
+  let pp := packProg pAmode
+  let opsOk :=
+    pp.words[0]! == ld8xOpcode &&
+    pp.words[8]! == st8xOpcode &&
+    pp.words[16]! == ld4dOpcode &&
+    pp.words[24]! == st4dOpcode &&
+    pp.words[32]! == ld1dOpcode &&
+    pp.words[40]! == st1dOpcode
+  -- Tampering op 137 -> reserved op 135 or swapping 137 -> 138 must be rejected by `checkPacked`.
+  let pBad135 := { pp with words := pp.words.set! 0 135 }
+  let pBadSwap := { pp with words := pp.words.set! 0 st8xOpcode }
+  -- Out-of-range disp (`>= 2^32`) or high slot (`>= 256`) cleanly falls back to `coldOpcode = 255`.
+  let pCold : Prog := {
+    code := #[.ld8x 0 1 2 0xfffffffffffffff8 m64, .st4d 0 256 4, .ret 0]
+    fns := #[⟨0, 3, 3, 1, 257⟩]
+    fnNames := #["amodeCold"] }
+  let ppCold := packProg pCold
+  checkPacked pAmode pp && pp.cold.isEmpty && opsOk &&
+    !checkPacked pAmode pBad135 && !checkPacked pAmode pBadSwap &&
+    checkPacked pCold ppCold && ppCold.words[0]! == coldOpcode &&
+    ppCold.words[8]! == coldOpcode && ppCold.cold.size == 2
+
+#guard
+  -- Multi-use shared `shlI 3` + 2 `addM` + `ld8` + `st8` collapses via `fuseAmode` into
+  -- `ld8x` + `st8x`, deleting BOTH dead `addM`s AND the shared dead `shlI 3` (6 -> 3 ops).
+  let m64 : UInt64 := 0xffffffffffffffff
+  let pShared : Prog := {
+    code := #[
+      .shlI 3 2 3 m64,
+      .addM 4 0 3 m64,
+      .ld8 5 4 m64,
+      .addM 6 1 3 m64,
+      .st8 5 6,
+      .ret 5]
+    fns := #[⟨0, 6, 3, 1, 7⟩]
+    fnNames := #["copy_elem"] }
+  let pf := fuseAmode pShared
+  let ppf := packProg pf
+  -- Profitability guard: when the address slot `4` is live (`ret 4`), do NOT fold `ld8`!
+  let pLiveAddr : Prog := {
+    code := #[
+      .shlI 3 2 3 m64,
+      .addM 4 0 3 m64,
+      .ld8 5 4 m64,
+      .ret 4]
+    fns := #[⟨0, 4, 3, 1, 6⟩]
+    fnNames := #["keep_live_addr"] }
+  let pfLive := fuseAmode pLiveAddr
+  -- Semantic parity on concrete 64-byte memory: copy `mem[0 + 2*8]` -> `mem[32 + 2*8]`.
+  let baseMem := (List.range 64).foldl
+    (fun m i => m.insert (BitVec.ofNat 64 i) (0 : UInt8)) ∅
+  let mem0 :=
+    match AVM.memStore baseMem 8 16 0x1122334455667788 with
+    | some m => m
+    | none => baseMem
+  let rOrig := AVM.run pShared 32 (AVM.init pShared "copy_elem" [0, 32, 2] mem0)
+  let rFused := AVM.run pf 32 (AVM.init pf "copy_elem" [0, 32, 2] mem0)
+  let semOk := match rOrig, rFused with
+    | .done rs1 m1, .done rs2 m2 =>
+      rs1 == [0x1122334455667788] && rs2 == rs1 &&
+      AVM.memLoad m1 8 false 48 m64 == some 0x1122334455667788 &&
+      AVM.memLoad m2 8 false 48 m64 == some 0x1122334455667788 &&
+      AVM.memLoad m2 8 false 16 m64 == some 0x1122334455667788
+    | _, _ => false
+  pf.wf && progClosed pf && pf.code.size == 3 &&
+    pf.code[0]! == .ld8x 5 0 2 0 m64 && pf.code[1]! == .st8x 5 1 2 0 &&
+    checkPacked pf ppf && ppf.cold.isEmpty &&
+    pfLive.code == pLiveAddr.code && semOk
 
 end LeanQbeTest.T.FastInterp.Pack64.CfgAndOps

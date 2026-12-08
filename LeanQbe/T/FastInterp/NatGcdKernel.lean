@@ -11,7 +11,7 @@ public import LeanQbe.T.FastInterp.Mem
 public import LeanQbe.T.FastInterp.Frame
 public import LeanQbe.T.FastInterp.VMTypes
 public import LeanQbe.T.FastInterp.CallBank
-public import LeanQbe.T.FastInterp.Fuse
+public import LeanQbe.T.FastInterp.FuseLive
 public import LeanQbe.T.FastInterp.NatDivKernel
 
 /-!

@@ -528,17 +528,17 @@ private theorem instrSafe_of_live {P : Prog} {s : VM.State} {c : BankCfg}
     refine ⟨hslot _ hwf.1.1.1, hslot _ hwf.1.1.2, hslot _ hwf.1.2, fun _ ha hb => ?_⟩
     rw [hg _ hwf.1.1.2 huse.1 hins.2.1 ha, hg _ hwf.1.2 huse.2 hins.2.2.1 hb]
     exact hins.2.2.2 hhiA hins.2.1 hins.2.2.1
-  case ld1 | ld2 | ld4 | ld8 | ldBool | ld8d =>
+  case ld1 | ld2 | ld4 | ld8 | ldBool | ld8d | ld4d | ld1d =>
     refine ⟨hslot _ hwf.1, hslot _ hwf.2, fun _ ha => ?_⟩
     rw [hg _ hwf.2 huse hins.2.1 ha]; exact hins.2.2 hhiA hins.2.1
-  case st1 | st2 | st4 | st8 | st8d =>
+  case st1 | st2 | st4 | st8 | st8d | st4d | st1d =>
     refine ⟨hslot _ hwf.1, hslot _ hwf.2, fun _ ha => ?_⟩
     rw [hg _ hwf.2 huse.2 hins.2.1 ha]; exact hins.2.2 hhiA hins.2.1
-  case ld4x | ld1x =>
+  case ld4x | ld1x | ld8x =>
     refine ⟨hslot _ hwf.1.1, hslot _ hwf.1.2, hslot _ hwf.2, fun _ hb hi => ?_⟩
     rw [hg _ hwf.1.2 huse.1 hins.2.1 hb, hg _ hwf.2 huse.2 hins.2.2.1 hi]
     exact hins.2.2.2 hhiA hins.2.1 hins.2.2.1
-  case st4x | st1x =>
+  case st4x | st1x | st8x =>
     refine ⟨hslot _ hwf.1.1, hslot _ hwf.1.2, hslot _ hwf.2, fun _ hb hi => ?_⟩
     rw [hg _ hwf.1.2 huse.1.2 hins.2.1 hb, hg _ hwf.2 huse.2 hins.2.2.1 hi]
     exact hins.2.2.2 hhiA hins.2.1 hins.2.2.1
@@ -746,8 +746,10 @@ private theorem stepMem_live {P : Prog} {idx : Nat} (hg : ProgLiveGate P)
     (hinsA : VM.InstrSafe P ⟨pc, hiA, mem, [], 0⟩ ins)
     (hinsB : VM.InstrSafe P ⟨pc, hiB, mem, [], 0⟩ ins)
     (hmemOp : ins matches .ld1 .. | .ld2 .. | .ld4 .. | .ld8 .. | .ldBool ..
-      | .ld8d .. | .ld4x .. | .ld1x .. | .st1 .. | .st2 .. | .st4 .. | .st8 ..
-      | .st8d .. | .st4x .. | .st1x .. | .jvgt .. | .jvge .. | .incjlt ..) :
+      | .ld8d .. | .ld4x .. | .ld1x .. | .ld8x .. | .ld4d .. | .ld1d ..
+      | .st1 .. | .st2 .. | .st4 .. | .st8 ..
+      | .st8d .. | .st4x .. | .st1x .. | .st8x .. | .st4d .. | .st1d ..
+      | .jvgt .. | .jvge .. | .incjlt ..) :
     LiveStepGoal P idx hidx
       (VM.stepSafeAux P P.fns rfl pc hiA mem ⟨[], [], 0, 0⟩
         hmem hag.hiA_lt (fun _ hx => by cases hx) false (fun h => Bool.noConfusion h) ins hinsA)
@@ -847,6 +849,36 @@ private theorem stepMem_live {P : Prog} {idx : Nat} (hg : ProgLiveGate P)
     rw [hoff]
     exact hag.set hsz' _ hinsA.1 hinsB.1 hhiA hhiB fun v hv hr' hne =>
       hprop v hv hr' (by dsimp only [isDefSlot]; exact beq_false_of_ne hne)
+  case ld8x d b i disp m =>
+    have heq : (Frame.get hiB b hinsB.2.1 hhiB +
+        (Frame.get hiB i hinsB.2.2.1 hhiB <<< 3) + disp).toUSize =
+        (Frame.get hiA b hinsA.2.1 hhiA +
+        (Frame.get hiA i hinsA.2.2.1 hhiA <<< 3) + disp).toUSize := by
+      rw [hget b hwf.1.2 huse.1 hinsA.2.1 hinsB.2.1, hget i hwf.2 huse.2 hinsA.2.2.1 hinsB.2.2.1]
+    rw [ld8_congr heq (hinsB.2.2.2 hhiB hinsB.2.1 hinsB.2.2.1)
+      (hinsA.2.2.2 hhiA hinsA.2.1 hinsA.2.2.1) hmem]
+    refine ⟨rfl, rfl, by omega, by omega, ?_⟩
+    rw [hoff]
+    exact hag.set hsz' _ hinsA.1 hinsB.1 hhiA hhiB fun v hv hr' hne =>
+      hprop v hv hr' (by dsimp only [isDefSlot]; exact beq_false_of_ne hne)
+  case ld4d d b disp m =>
+    have heq : (Frame.get hiB b hinsB.2.1 hhiB + disp).toUSize =
+        (Frame.get hiA b hinsA.2.1 hhiA + disp).toUSize := by
+      rw [hget b hwf.2 huse hinsA.2.1 hinsB.2.1]
+    rw [ld4_congr heq (hinsB.2.2 hhiB hinsB.2.1) (hinsA.2.2 hhiA hinsA.2.1) hmem]
+    refine ⟨rfl, rfl, by omega, by omega, ?_⟩
+    rw [hoff]
+    exact hag.set hsz' _ hinsA.1 hinsB.1 hhiA hhiB fun v hv hr' hne =>
+      hprop v hv hr' (by dsimp only [isDefSlot]; exact beq_false_of_ne hne)
+  case ld1d d b disp m =>
+    have heq : (Frame.get hiB b hinsB.2.1 hhiB + disp).toUSize =
+        (Frame.get hiA b hinsA.2.1 hhiA + disp).toUSize := by
+      rw [hget b hwf.2 huse hinsA.2.1 hinsB.2.1]
+    rw [ld1_congr heq (hinsB.2.2 hhiB hinsB.2.1) (hinsA.2.2 hhiA hinsA.2.1)]
+    refine ⟨rfl, rfl, by omega, by omega, ?_⟩
+    rw [hoff]
+    exact hag.set hsz' _ hinsA.1 hinsB.1 hhiA hhiB fun v hv hr' hne =>
+      hprop v hv hr' (by dsimp only [isDefSlot]; exact beq_false_of_ne hne)
   case st1 =>
     have heq : (Frame.get hiB _ hinsB.2.1 hhiB).toUSize =
         (Frame.get hiA _ hinsA.2.1 hhiA).toUSize :=
@@ -920,6 +952,39 @@ private theorem stepMem_live {P : Prog} {idx : Nat} (hg : ProgLiveGate P)
     rw [hget v hwf.1.1 huse.1.1 hinsA.1 hinsB.1,
       st1_congr _ heq (hinsB.2.2.2 hhiB hinsB.2.1 hinsB.2.2.1)
         (hinsA.2.2.2 hhiA hinsA.2.1 hinsA.2.2.1)]
+    refine ⟨rfl, rfl, by omega, by omega, ?_⟩
+    rw [hoff]
+    exact hag.mono hsz' fun v hv hr' => hprop v hv hr' rfl
+  case st8x v b i disp =>
+    simp only [Bool.false_eq_true, ↓reduceDIte]
+    have heq : (Frame.get hiB b hinsB.2.1 hhiB +
+        (Frame.get hiB i hinsB.2.2.1 hhiB <<< 3) + disp).toUSize =
+        (Frame.get hiA b hinsA.2.1 hhiA +
+        (Frame.get hiA i hinsA.2.2.1 hhiA <<< 3) + disp).toUSize := by
+      rw [hget b hwf.1.2 huse.1.2 hinsA.2.1 hinsB.2.1,
+        hget i hwf.2 huse.2 hinsA.2.2.1 hinsB.2.2.1]
+    rw [hget v hwf.1.1 huse.1.1 hinsA.1 hinsB.1,
+      st8_congr _ heq (hinsB.2.2.2 hhiB hinsB.2.1 hinsB.2.2.1)
+        (hinsA.2.2.2 hhiA hinsA.2.1 hinsA.2.2.1) hmem]
+    refine ⟨trivial, rfl, by omega, by omega, ?_⟩
+    rw [hoff]
+    exact hag.mono hsz' fun v hv hr' => hprop v hv hr' rfl
+  case st4d v b disp =>
+    simp only [Bool.false_eq_true, ↓reduceDIte]
+    have heq : (Frame.get hiB b hinsB.2.1 hhiB + disp).toUSize =
+        (Frame.get hiA b hinsA.2.1 hhiA + disp).toUSize := by
+      rw [hget b hwf.2 huse.2 hinsA.2.1 hinsB.2.1]
+    rw [hget v hwf.1 huse.1 hinsA.1 hinsB.1,
+      st4_congr _ heq (hinsB.2.2 hhiB hinsB.2.1) (hinsA.2.2 hhiA hinsA.2.1) hmem]
+    refine ⟨trivial, rfl, by omega, by omega, ?_⟩
+    rw [hoff]
+    exact hag.mono hsz' fun v hv hr' => hprop v hv hr' rfl
+  case st1d v b disp =>
+    have heq : (Frame.get hiB b hinsB.2.1 hhiB + disp).toUSize =
+        (Frame.get hiA b hinsA.2.1 hhiA + disp).toUSize := by
+      rw [hget b hwf.2 huse.2 hinsA.2.1 hinsB.2.1]
+    rw [hget v hwf.1 huse.1 hinsA.1 hinsB.1,
+      st1_congr _ heq (hinsB.2.2 hhiB hinsB.2.1) (hinsA.2.2 hhiA hinsA.2.1)]
     refine ⟨rfl, rfl, by omega, by omega, ?_⟩
     rw [hoff]
     exact hag.mono hsz' fun v hv hr' => hprop v hv hr' rfl
@@ -1022,8 +1087,9 @@ private theorem stepSafeAux_nonCallRet_live {P : Prog} {idx : Nat} (hg : ProgLiv
   case ashr | rotl | rotr | rotlI | rotrI | udiv | sdiv | urem | srem
      | udiv0 | sdiv0 | clz | ctz | popcnt | bswap =>
     exact stepCold_live hg hidx hk hpc_eq hiA hiB mem hmem hag _ hins_eq hinsA hinsB (by simp)
-  case ld1 | ld2 | ld4 | ld8 | ldBool | ld8d | ld4x | ld1x
-     | st1 | st2 | st4 | st8 | st8d | st4x | st1x | jvgt | jvge | incjlt =>
+  case ld1 | ld2 | ld4 | ld8 | ldBool | ld8d | ld4x | ld1x | ld8x | ld4d | ld1d
+     | st1 | st2 | st4 | st8 | st8d | st4x | st1x | st8x | st4d | st1d
+     | jvgt | jvge | incjlt =>
     exact stepMem_live hg hidx hk hpc_eq hiA hiB mem hmem hag _ hins_eq hinsA hinsB (by simp)
   case jmp tgt =>
     dsimp only [LiveStepGoal, VM.stepSafeAux, Instr.wf] at hwf ⊢

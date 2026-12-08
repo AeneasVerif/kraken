@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.FastInterp.CleanJmpCfgLemmas
 public import LeanQbe.T.FastInterp.FuseChunkLemmas
+public import LeanQbe.T.FastInterp.FuseAmodeLemmas
 
 /-!
 # Soundness of Superinstruction Fusion (`LeanQbe.T.FastInterp.FuseLemmas`)
@@ -1399,8 +1400,11 @@ public theorem fuse_sound {P : Prog} {fn : String} {args : List UInt64} {m m' : 
   unfold fuse
   split
   · exact ⟨n, hrun⟩
-  · obtain ⟨n1, hrun1⟩ := fuseCore_sound hwf hrun
-    exact cleanProgJmps_sound hrun1
+  · have hwf1 : (cleanProgJmps (fuseCore P)).wf = true :=
+      cleanProgJmps_wf (fuseCore P) (fuseCore_wf P hwf)
+    obtain ⟨n1, hrun1⟩ := fuseCore_sound hwf hrun
+    obtain ⟨n2, hrun2⟩ := cleanProgJmps_sound hrun1
+    exact fuseAmode_sound hwf1 hrun2
 
 /-- `fuse P` preserves function indices, signatures (`arity`, `retCount`), and frame slot
 counts (`numSlots`). -/
@@ -1418,6 +1422,9 @@ public theorem fuse_fn_spec (P : Prog) (name : String) {idx : Nat} {fn : FnInfo}
   · obtain ⟨hfind1, hfn1, har1, hrc1, hns1⟩ := fuseCore_fn_spec P name hfind hfn
     obtain ⟨hfind2, hfn2, har2, hrc2, hns2⟩ :=
       cleanProgJmps_fn_spec (fuseCore P) name hfind1 hfn1
-    exact ⟨hfind2, hfn2, har2.trans har1, hrc2.trans hrc1, hns2.trans hns1⟩
+    obtain ⟨hfind3, hfn3, har3, hrc3, hns3⟩ :=
+      fuseAmode_fn_spec (cleanProgJmps (fuseCore P)) name hfind2 hfn2
+    exact ⟨hfind3, hfn3, har3.trans (har2.trans har1), hrc3.trans (hrc2.trans hrc1),
+      hns3.trans (hns2.trans hns1)⟩
 
 end LeanQbe.T.FastInterp

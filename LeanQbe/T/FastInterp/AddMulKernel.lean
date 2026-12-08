@@ -9,7 +9,7 @@ public import LeanQbe.T.FastInterp.Word
 public import LeanQbe.T.FastInterp.Descr
 public import LeanQbe.T.FastInterp.Mem
 public import LeanQbe.T.FastInterp.Frame
-public import LeanQbe.T.FastInterp.Fuse
+public import LeanQbe.T.FastInterp.FuseLive
 
 /-!
 # Generic Verified `AddMulKernel` BigNum Multiply-Add Loop Accelerator

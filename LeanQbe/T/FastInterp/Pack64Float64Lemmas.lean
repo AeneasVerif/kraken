@@ -1294,15 +1294,7 @@ private theorem vm_stepAux_pure_mem {P : Prog} {a : AVM.State} {c : VM.State}
     exfalso; apply hnt
     unfold AVM.step; rw [hcode]; dsimp only [Instr.sem, AVM.dstep]
     rw [hempty, f64Empty_memStore_none (by decide)]
-  | st8d v b disp =>
-    exfalso; apply hnt
-    unfold AVM.step; rw [hcode]; dsimp only [Instr.sem, AVM.dstep]
-    rw [hempty, f64Empty_memStore_none (by decide)]
-  | st4x v b i disp =>
-    exfalso; apply hnt
-    unfold AVM.step; rw [hcode]; dsimp only [Instr.sem, AVM.dstep]
-    rw [hempty, f64Empty_memStore_none (by decide)]
-  | st1x v b i disp =>
+  | st8d _ _ _ | st4d _ _ _ | st1d _ _ _ | st4x _ _ _ _ | st1x _ _ _ _ | st8x _ _ _ _ =>
     exfalso; apply hnt
     unfold AVM.step; rw [hcode]; dsimp only [Instr.sem, AVM.dstep]
     rw [hempty, f64Empty_memStore_none (by decide)]
