@@ -6,17 +6,15 @@ module
 
 public import LeanQbe.T.Examples.Arisca.Spec.Sem
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.SlabLayout
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-import Kraken.Separation
 
 /-!
-# Semantic Invariant, Polynomial, & Workspace Slab Lemmas (`Arisca.Proofs.Lib.Sem`)
+# Semantic Invariants, Polynomial, & Workspace Slab Lemmas (`Arisca.Proofs.Lib.Sem`)
 
 Shared soundness lemmas over `Arisca.Spec.Sem` (`AigRep`, `cSig`, `BindRep`, `monoValL`,
-`symListAt`, `MonoSorted`, `SigOk`, `polyEval*`, `arrayPad_*`, `region_pop_alloc_*`).
+`symListAt`, `MonoSorted`, `SigOk`, `polyEval*`, `region_to_array_u*`, `region_pop_alloc_u8`).
 
 Zero `Src.*` imports, zero `Proof.*` imports, zero `public section`, `framecalc.check = true`.
 -/
@@ -37,7 +35,7 @@ open LeanQbe.Bedrock2.Test
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Lib
 
-public theorem cSig_even (g : Aig) (ρ : Nat → Bool) (bindArr : List (BitVec 32)) (v : Nat) :
+private theorem cSig_even (g : Aig) (ρ : Nat → Bool) (bindArr : List (BitVec 32)) (v : Nat) :
     cSig g ρ bindArr (2 * v) = g.litVal ρ (bindArr.getD v 0#32).toNat := by
   simp [cSig, show (2 * v) / 2 = v by omega, show (2 * v) % 2 = 0 by omega]
 
@@ -45,31 +43,6 @@ public theorem cSig_odd (g : Aig) (ρ : Nat → Bool) (bindArr : List (BitVec 32
     cSig g ρ bindArr (2 * v + 1) = !(cSig g ρ bindArr (2 * v)) := by
   simp [cSig, show (2 * v + 1) / 2 = v by omega, show (2 * v) / 2 = v by omega,
     show (2 * v + 1) % 2 = 1 by omega, show (2 * v) % 2 = 0 by omega]
-
-public theorem cSig_flip (g : Aig) (ρ : Nat → Bool) (bindArr : List (BitVec 32)) (x : Nat) :
-    cSig g ρ bindArr (2 * x + 1) = !(cSig g ρ bindArr (2 * x)) :=
-  cSig_odd g ρ bindArr x
-
-public theorem cSig_half_mod (g : Aig) (ρ : Nat → Bool) (bindArr : List (BitVec 32)) (x : Nat) :
-    cSig g ρ bindArr x = (cSig g ρ bindArr (2 * (x / 2)) ^^ (x % 2 == 1)) := by
-  rw [cSig_even]; rfl
-
-public theorem aigOfArrays_rep {M I : Nat} {aig : List (BitVec 64)} {olit : List (BitVec 32)}
-    (hlen : I + 1 ≤ aig.length) :
-    AigArraysRep (aigOfArrays M I aig olit) aig olit := by
-  refine { aig_len := ?_, olit_len := ?_, ands_eq := ?_, olit_eq := ?_ }
-  · simp [aigOfArrays, List.length_drop]; omega
-  · simp [aigOfArrays]
-  · intro j hj
-    simp only [aigOfArrays, List.length_map, List.length_drop] at hj
-    simp only [aigOfArrays, List.getD_eq_getElem?_getD, List.getElem?_map,
-      List.getElem?_drop, List.getElem?_eq_getElem (by omega : I + 1 + j < aig.length)]
-    exact Or.inl ⟨rfl, rfl⟩
-  · intro j hj
-    simp only [aigOfArrays, List.length_map] at hj
-    simp only [aigOfArrays, List.getD_eq_getElem?_getD, List.getElem?_map,
-      List.getElem?_eq_getElem hj]
-    simp
 
 end LeanQbe.T.Examples.Arisca.Proofs.Lib
 
@@ -97,12 +70,7 @@ public theorem AigRep.nodeVal_and {g : Aig} {aig : List (BitVec 64)} {olit : Lis
   · rw [hl, hh]
   · rw [hl, hh, Bool.and_comm]
 
-public theorem AigRep.toArrays {g : Aig} {aig : List (BitVec 64)} {olit : List (BitVec 32)}
-    (ha : AigRep g aig olit) : AigArraysRep g aig olit :=
-  { aig_len := ha.aig_len, olit_len := ha.olit_len,
-    ands_eq := ha.ands_eq, olit_eq := ha.olit_eq }
-
-public theorem BindRep.in_sig {s : ArCtxState} {g : Aig} {bindArr inNetArr outRefArr
+private theorem BindRep.in_sig {s : ArCtxState} {g : Aig} {bindArr inNetArr outRefArr
     : List (BitVec 32)}
     (hb : BindRep s g bindArr inNetArr outRefArr) (hns : s.spec ≠ 2#32) (ρ : Nat → Bool)
     {i : Nat} (hi : i < s.n_in.toNat) :
@@ -291,7 +259,7 @@ public theorem BindRep.miterOut_bit {s : ArCtxState} {g : Aig}
 
 end LeanQbe.T.Examples.Arisca.Spec
 
-/-! ## 3. `sp0TargetEval`, Polynomial, & `SlabChain` Helpers -/
+/-! ## 3. `sp0TargetEval` & Polynomial Helpers -/
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Lib
 
@@ -352,12 +320,6 @@ public theorem monoValL_eq_decide (σ : Nat → Bool) (xs : List Nat) :
     rw [monoValL_cons, ih]
     cases hx : σ x <;> simp [hx]
 
-public theorem monoValL_eq_of_mem_iff {σ : Nat → Bool} {xs ys : List Nat}
-    (h : ∀ s, s ∈ xs ↔ s ∈ ys) : monoValL σ xs = monoValL σ ys := by
-  rw [monoValL_eq_decide, monoValL_eq_decide]
-  congr 1
-  exact propext ⟨fun hx s hs => hx s ((h s).mpr hs), fun hy s hs => hy s ((h s).mp hs)⟩
-
 public theorem monoValL_false_of_mem {σ : Nat → Bool} {xs : List Nat} {s : Nat}
     (hm : s ∈ xs) (hs : σ s = false) : monoValL σ xs = false := by
   rw [monoValL_eq_decide, decide_eq_false_iff_not]
@@ -400,30 +362,16 @@ public theorem monoSorted_two {pool : List (BitVec 32)} {off : Nat}
   have hj1 : j = 1 := by omega
   subst hi0; subst hj1; simpa using hlt
 
-public theorem sigOk_not_and_zero {pool tm : List (BitVec 32)} {ts : List (BitVec 64)} {n i : Nat}
-    (hs : SigOk pool tm ts n) (hi : i < n) (sym : BitVec 32)
-    (hz : (ts.getD i 0#64 &&& sigBit sym) = 0#64) :
-    sym.toNat ∉ symListAt pool (tm.getD i 0#32).toNat := by
-  intro hmem
-  have hne := hs i hi sym.toNat hmem
-  rw [BitVec.ofNat_toNat] at hne
-  exact hne hz
-
 public theorem sigOk_empty (pool tm : List (BitVec 32)) (ts : List (BitVec 64)) :
     SigOk pool tm ts 0 := fun _ hi => absurd hi (Nat.not_lt_zero _)
 
-public theorem foldl_add_init {α : Type} {w : Nat} (f : α → BitVec w) :
+private theorem foldl_add_init {α : Type} {w : Nat} (f : α → BitVec w) :
     ∀ (l : List α) (init : BitVec w),
       l.foldl (fun acc x => acc + f x) init = init + l.foldl (fun acc x => acc + f x) 0#w
   | [], init => by simp
   | x :: xs, init => by
     simp only [List.foldl_cons, BitVec.zero_add]
     rw [foldl_add_init f xs (init + f x), foldl_add_init f xs (f x), BitVec.add_assoc]
-
-public theorem foldl_add_append {α : Type} {w : Nat} (f : α → BitVec w) (l1 l2 : List α) :
-    (l1 ++ l2).foldl (fun acc x => acc + f x) 0#w =
-      l1.foldl (fun acc x => acc + f x) 0#w + l2.foldl (fun acc x => acc + f x) 0#w := by
-  rw [List.foldl_append, foldl_add_init f l2]
 
 public theorem foldl_add_perm {α : Type} {w : Nat} (f : α → BitVec w) {l1 l2 : List α}
     (hp : l1.Perm l2) :
@@ -492,52 +440,7 @@ public theorem polyEvalIdxOf_add (nOut : Nat) (σ : Nat → Bool) (pool mOff : L
     rw [← Nat.add_assoc, polyEvalIdxOf_succ, polyEvalIdxOf_succ, ih, BitVec.add_assoc,
       show lo + (a + b) = lo + a + b by omega]
 
-public theorem polyEvalIdxOf_perm (nOut : Nat) (σ : Nat → Bool) (pool mOff : List (BitVec 32))
-    (cl ch : List (BitVec 64)) {ix1 ix2 : List (BitVec 32)} {n : Nat}
-    (hp : ((List.range n).map (fun k => (ix1.getD k 0#32).toNat)).Perm
-      ((List.range n).map (fun k => (ix2.getD k 0#32).toNat))) :
-    polyEvalIdxOf nOut σ pool mOff cl ch ix1 0 n =
-      polyEvalIdxOf nOut σ pool mOff cl ch ix2 0 n := by
-  have h1 : ∀ ix : List (BitVec 32), polyEvalIdxOf nOut σ pool mOff cl ch ix 0 n =
-      ((List.range n).map (fun k => (ix.getD k 0#32).toNat)).foldl
-        (fun acc idx => acc + termEval nOut σ pool mOff cl ch idx) 0#nOut := by
-    intro ix; simp [polyEvalIdxOf, List.foldl_map]
-  rw [h1 ix1, h1 ix2]
-  exact foldl_add_perm (termEval nOut σ pool mOff cl ch) hp
-
-public theorem polyEvalIdxOf_id (nOut : Nat) (σ : Nat → Bool) (pool mOff : List (BitVec 32))
-    (cl ch : List (BitVec 64)) (ix : List (BitVec 32)) (n : Nat)
-    (hid : ∀ k < n, (ix.getD k 0#32).toNat = k) :
-    polyEvalIdxOf nOut σ pool mOff cl ch ix 0 n = polyEval nOut σ pool mOff cl ch n := by
-  induction n with
-  | zero => rfl
-  | succ n ih =>
-    rw [polyEvalIdxOf_succ, polyEval, polyEvalRange_succ,
-      ih (fun k hk => hid k (Nat.lt_succ_of_lt hk)), Nat.zero_add,
-      hid n (Nat.lt_succ_self n)]
-    rfl
-
-/-! ## 6. `SlabChain` Alignment & Heap Collapse Helpers -/
-
-public theorem arrayPad_eq_array {ty : Ty} {ptr : BitVec 64} {xs : List (Val ty)}
-    (h : (ty.bytes * xs.length) % 8 = 0) :
-    arrayPad ty ptr xs = array (t := ty) ptr xs := by
-  unfold arrayPad SlabSeg.ofArrayAlign8 SlabSeg.ofArray
-  dsimp only
-  have ha : align8 (ty.bytes * xs.length) = ty.bytes * xs.length := by unfold align8; omega
-  rw [ha, Nat.sub_self, region_zero, sep_emp]
-
-public theorem arrayPad_eq_array64 (ptr : BitVec 64) (xs : List (BitVec 64)) :
-    arrayPad i64 ptr xs = array64 ptr xs := by
-  rw [arrayPad_eq_array (by simp [Ty.bytes, Ty.size]), array64_eq_array]
-
-public theorem align8_add_mul8 {a b : Nat} (ha : a % 8 = 0) :
-    align8 (a + b) = a + align8 b := by
-  unfold align8; omega
-
-public theorem align8_sub_add_mul8 {a b : Nat} (ha : a % 8 = 0) :
-    align8 (a + b) - (a + b) = align8 b - b := by
-  rw [align8_add_mul8 ha]; omega
+/-! ## 6. Region Array & Heap Collapse Helpers -/
 
 public theorem region_to_array_u8 {a : BitVec 64} (n : Nat) (hn : n ≤ 2 ^ 64) {f : Mem 64}
     (hf : region a n f) : ∃ xs : List (BitVec 8), xs.length = n ∧ array (t := i8) a xs f :=
@@ -552,50 +455,6 @@ public theorem region_to_array_u64 {a : BitVec 64} (n : Nat) (hn : 8 * n ≤ 2 ^
     (hf : region a (8 * n) f) : ∃ xs : List (BitVec 64), xs.length = n ∧ array64 a xs f :=
   region_to_array64 n hn hf
 
-public theorem arrayPad_to_region {ty : Ty} {ptr : BitVec 64} {xs : List (Val ty)} {m : Mem 64}
-    (hfit : align8 (ty.bytes * xs.length) ≤ 2 ^ 64)
-    (hm : arrayPad ty ptr xs m) :
-    region ptr (align8 (ty.bytes * xs.length)) m :=
-  (SlabSeg.ofArrayAlign8 ty xs (ty.bytes * xs.length) rfl).toReg ptr m hfit hm
-
-public theorem region_merge_pad_u8 {a : BitVec 64} {xs : List (BitVec 8)} {R : Mem 64 → Prop}
-    {m : Mem 64}
-    (h : (array (t := i8) a xs ⋆ region (a + BitVec.ofNat 64 xs.length)
-      (align8 xs.length - xs.length) ⋆ R) m) :
-    (arrayPad i8 a xs ⋆ R) m := by
-  simpa [arrayPad, SlabSeg.ofArrayAlign8, SlabSeg.ofArray, Ty.bytes, Ty.size, sep_assoc] using h
-
-public theorem region_merge_pad_u32 {a : BitVec 64} {xs : List (BitVec 32)} {R : Mem 64 → Prop}
-    {m : Mem 64}
-    (h : (array (t := i32) a xs ⋆ region (a + BitVec.ofNat 64 (4 * xs.length))
-      (align8 (4 * xs.length) - 4 * xs.length) ⋆ R) m) :
-    (arrayPad i32 a xs ⋆ R) m := by
-  simpa [arrayPad, SlabSeg.ofArrayAlign8, SlabSeg.ofArray, Ty.bytes, Ty.size, sep_assoc] using h
-
-private theorem region_pop_alloc_gen {α : Type} (stride : Nat)
-    (arr : BitVec 64 → List α → Mem 64 → Prop)
-    (hconv : ∀ (a : BitVec 64) (n : Nat), stride * n ≤ 2 ^ 64 →
-      ∀ {m : Mem 64}, region a (stride * n) m → ∃ xs : List α, xs.length = n ∧ arr a xs m)
-    {w : BitVec 64} {top rem : Nat} {m : Mem 64} {R : Mem 64 → Prop} (n : Nat)
-    (hfit : align8 top - top + stride * n ≤ rem) (hle64 : rem ≤ 2 ^ 64)
-    (h : (region (w + BitVec.ofNat 64 top) rem ⋆ R) m) :
-    ∃ xs : List α, xs.length = n ∧
-      (region (w + BitVec.ofNat 64 top) (align8 top - top) ⋆
-       arr (w + BitVec.ofNat 64 (align8 top)) xs ⋆
-       region (w + BitVec.ofNat 64 (align8 top + stride * n))
-         (rem - (align8 top - top + stride * n)) ⋆ R) m := by
-  have hge := align8_ge top
-  have hsplit :
-      (region (w + BitVec.ofNat 64 (align8 top)) (stride * n) ⋆
-       (region (w + BitVec.ofNat 64 top) (align8 top - top) ⋆
-        region (w + BitVec.ofNat 64 (align8 top + stride * n))
-          (rem - (align8 top - top + stride * n)) ⋆ R)) m := by
-    framecalc
-  obtain ⟨xs, hlen, harr⟩ := FC.sep_ex_l
-    (Q := fun xs => arr (w + BitVec.ofNat 64 (align8 top)) xs)
-    (fun _ hr => hconv _ n (by omega) hr) hsplit
-  exact ⟨xs, hlen, by clear h hsplit; framecalc [-LeanQbe.T.FC.region_open]⟩
-
 public theorem region_pop_alloc_u8 {w : BitVec 64} {top rem : Nat} {m : Mem 64} {R : Mem 64 → Prop}
     (n : Nat) (hfit : align8 top - top + n ≤ rem) (hle64 : rem ≤ 2 ^ 64)
     (h : (region (w + BitVec.ofNat 64 top) rem ⋆ R) m) :
@@ -603,31 +462,16 @@ public theorem region_pop_alloc_u8 {w : BitVec 64} {top rem : Nat} {m : Mem 64} 
       (region (w + BitVec.ofNat 64 top) (align8 top - top) ⋆
        array (t := i8) (w + BitVec.ofNat 64 (align8 top)) xs ⋆
        region (w + BitVec.ofNat 64 (align8 top + n)) (rem - (align8 top - top + n)) ⋆ R) m := by
-  simpa only [Nat.one_mul] using
-    region_pop_alloc_gen 1 (array (t := i8))
-      (fun _ k hk _ hm => region_to_array_u8 k (by omega) (by simpa using hm))
-      n (by simpa using hfit) hle64 h
-
-public theorem region_pop_alloc_u32 {w : BitVec 64} {top rem : Nat} {m : Mem 64} {R : Mem 64 → Prop}
-    (n : Nat) (hfit : align8 top - top + 4 * n ≤ rem) (hle64 : rem ≤ 2 ^ 64)
-    (h : (region (w + BitVec.ofNat 64 top) rem ⋆ R) m) :
-    ∃ xs : List (BitVec 32), xs.length = n ∧
-      (region (w + BitVec.ofNat 64 top) (align8 top - top) ⋆
-       array (t := i32) (w + BitVec.ofNat 64 (align8 top)) xs ⋆
-       region (w + BitVec.ofNat 64 (align8 top + 4 * n))
-         (rem - (align8 top - top + 4 * n)) ⋆ R) m :=
-  region_pop_alloc_gen 4 (array (t := i32)) (fun _ k hk _ hm => region_to_array_u32 k hk hm)
-    n hfit hle64 h
-
-public theorem region_pop_alloc_u64 {w : BitVec 64} {top rem : Nat} {m : Mem 64} {R : Mem 64 → Prop}
-    (n : Nat) (hfit : align8 top - top + 8 * n ≤ rem) (hle64 : rem ≤ 2 ^ 64)
-    (h : (region (w + BitVec.ofNat 64 top) rem ⋆ R) m) :
-    ∃ xs : List (BitVec 64), xs.length = n ∧
-      (region (w + BitVec.ofNat 64 top) (align8 top - top) ⋆
-       array64 (w + BitVec.ofNat 64 (align8 top)) xs ⋆
-       region (w + BitVec.ofNat 64 (align8 top + 8 * n))
-         (rem - (align8 top - top + 8 * n)) ⋆ R) m :=
-  region_pop_alloc_gen 8 array64 (fun _ k hk _ hm => region_to_array_u64 k hk hm)
-    n hfit hle64 h
+  have hge := align8_ge top
+  have hsplit :
+      (region (w + BitVec.ofNat 64 (align8 top)) n ⋆
+       (region (w + BitVec.ofNat 64 top) (align8 top - top) ⋆
+        region (w + BitVec.ofNat 64 (align8 top + n))
+          (rem - (align8 top - top + n)) ⋆ R)) m := by
+    framecalc
+  obtain ⟨xs, hlen, _⟩ := FC.sep_ex_l
+    (Q := fun xs => array (t := i8) (w + BitVec.ofNat 64 (align8 top)) xs)
+    (fun _ hr => region_to_array_u8 n (by omega) hr) hsplit
+  exact ⟨xs, hlen, by clear h hsplit; framecalc [-LeanQbe.T.FC.region_open]⟩
 
 end LeanQbe.T.Examples.Arisca.Proofs.Lib

@@ -2,47 +2,27 @@ module
 
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.Bedrock2.Test.LratTrimCheckProof
-import Kraken.Mem
-import Kraken.Separation
 
 /-!
 # Zero-terminated arrays of 32-bit integers for `LeanQbe.T`
 
-Typed-IR separation predicates and lemmas for `ZeroTermInts` and `zeroTermGet`.
+Typed-IR separation-logic lemmas for `ZeroTermInts`.
 -/
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T
 
 open Std Std.ExtHashMap
 open LeanQbe.Bedrock2.Test
 
-theorem load_zeroTerm {p : BitVec 64} {xs : List (BitVec 64)} {i : Nat}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hi : i ≤ xs.length) (h : (ZeroTermInts p xs ⋆ R) m) :
-    loadVal m i32 (p + BitVec.ofNat 64 (4 * i)) = some ((zeroTermGet xs i).setWidth 32) := by
-  unfold zeroTermGet; split
-  · rename_i hlt
-    rw [zeroTermInts_focus_elem p xs hlt, sep_assoc] at h
-    exact load_int4 h
-  · obtain rfl : i = xs.length := by omega
-    rw [zeroTermInts_focus_end p xs, sep_assoc] at h
-    exact load_int4 h
-
 theorem load_zeroTerm_head {p : BitVec 64} {xs : List (BitVec 64)}
     {R : Mem 64 → Prop} {m : Mem 64} (h : (ZeroTermInts p xs ⋆ R) m) :
     loadVal m i32 p = some (((xs ++ [0])[0]'(by simp)).setWidth 32) := by
   rw [zeroTermInts_split_head p xs, sep_assoc] at h
   exact load_int4 h
-
-theorem zeroTermGet_isInt32 {xs : List (BitVec 64)} (h32 : ∀ x ∈ xs, IsInt32 x) (i : Nat) :
-    IsInt32 (zeroTermGet xs i) := by
-  unfold zeroTermGet; split
-  · exact h32 _ (List.getElem_mem _)
-  · exact isInt32_zero
 
 theorem zeroTerm_jnz_step {p : BitVec 64} {xs : List (BitVec 64)} {i : Nat}
     {R : Mem 64 → Prop} {m : Mem 64} {T E : BitVec 32 → Prop}
@@ -52,20 +32,15 @@ theorem zeroTerm_jnz_step {p : BitVec 64} {xs : List (BitVec 64)} {i : Nat}
     (hz : i = xs.length → E 0#32) :
     ∃ v, loadVal m i32 (p + BitVec.ofNat 64 (4 * i)) = some v ∧
       ((v ≠ 0#32 → T v) ∧ (v = 0#32 → E v)) := by
-  refine ⟨(zeroTermGet xs i).setWidth 32, load_zeroTerm hi hm, fun hne => ?_, fun heq => ?_⟩
-  · have hnz64 : zeroTermGet xs i ≠ 0 := by
-      intro hz0
-      apply hne
-      simp [hz0]
-    have hlt := (zeroTermGet_ne_zero_iff hi hne0).1 hnz64
-    simpa [zeroTermGet, hlt] using hnz hlt
-  · have hz64 : zeroTermGet xs i = 0 := by
-      have hi32 := zeroTermGet_isInt32 h32 i
-      have hsext := sext32 (zeroTermGet xs i) hi32
-      rw [heq] at hsext
-      simpa using hsext.symm
-    obtain rfl := (zeroTermGet_eq_zero_iff hi hne0).1 hz64
-    simpa [zeroTermGet] using hz rfl
+  by_cases hlt : i < xs.length
+  · rw [zeroTermInts_focus_elem p xs hlt, sep_assoc] at hm
+    refine ⟨xs[i].setWidth 32, load_int4 hm, fun _ => hnz hlt, fun heq => ?_⟩
+    have hsext := sext32 xs[i] (h32 _ (List.getElem_mem hlt))
+    rw [heq] at hsext
+    exact absurd (by simpa using hsext.symm) (hne0 _ (List.getElem_mem hlt))
+  · obtain rfl : i = xs.length := by omega
+    rw [zeroTermInts_focus_end p xs, sep_assoc] at hm
+    exact ⟨0#32, load_int4 hm, fun hne => absurd rfl hne, fun _ => hz rfl⟩
 
 theorem zeroTermInts_to_region {a : BitVec 64} {xs : List (BitVec 64)} {f : Mem 64}
     (h : 4 * (xs.length + 1) ≤ 2 ^ 64) (hf : ZeroTermInts a xs f) :
