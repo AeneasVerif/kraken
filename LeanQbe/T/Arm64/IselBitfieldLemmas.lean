@@ -37,11 +37,11 @@ open LeanQbe.T
 theorem armBfWidth?_eq {w : Nat} {rw : RegWidth}
     (h : armBfWidth? w = some rw) :
     (w = 32 ∧ rw = .W32) ∨ (w = 64 ∧ rw = .W64) := by
-  cases w with
-  | zero => simp [armBfWidth?] at h
-  | succ n =>
-    unfold armBfWidth? at h
-    split at h <;> simp_all
+  unfold armBfWidth? at h
+  split at h
+  · left; exact ⟨rfl, (Option.some.inj h).symm⟩
+  · right; exact ⟨rfl, (Option.some.inj h).symm⟩
+  · cases h
 
 /-- Characterize `armBitfieldBoundsOk` as exact arithmetic inequalities. -/
 theorem armBitfieldBoundsOk_iff {w lsb width : Nat} :
@@ -367,12 +367,13 @@ theorem armBitfield?_eq_some {op : ArmBitfieldOp} {w : Nat} {rn : Reg} {lsb widt
     | none => simp [hw] at hci
     | some rw =>
       cases rn with
-      | SP => simp [hw, armBfRegX?] at hci
+      | SP => rw [hw] at hci; cases hci
       | reg n =>
         cases rd with
-        | SP => simp [hw, armBfRegX?] at hci
+        | SP => rw [hw] at hci; cases hci
         | reg d =>
-          simp only [hw, armBfRegX?, Option.some.injEq, Prod.mk.injEq] at hci
+          dsimp only [armBfRegX?] at hci
+          simp only [hw, Option.some.injEq, Prod.mk.injEq] at hci
           rcases hci with ⟨rfl, rfl⟩
           exact ⟨rw, n, d, hok', rfl, rfl, rfl,
             by simp [emitClean_cons, emitClean_nil, armBitfieldDirI], rfl⟩
@@ -390,24 +391,27 @@ theorem armBitfieldDir_wp [Host] (op : ArmBitfieldOp) (rw : RegWidth) (rd rn : X
   · -- UBFX
     cases rw <;>
       exact armDirFallsTo_wp fun {_} p next jmp Q hk => by
-        simp only [armBitfieldDirI, armBitfieldInstrI, armUbfxInstrI, armIselInsI, t_step_simp,
-          RegWidth.bits, MemWidth.bits]
+        dsimp only [armBitfieldDirI, armBitfieldInstrI, armUbfxInstrI, armIselInsI]
+        simp only [t_step_simp, RegWidth.bits, MemWidth.bits]
         rw [evalUBFM_ubfx _ _ hw1 hle]
-        exact hk _ (by simp [ArmBitfieldOp.eval, wr, RegWidth.bits, MemWidth.bits])
+        dsimp only [ArmBitfieldOp.eval] at hk
+        exact hk _ (by simp [wr, RegWidth.bits, MemWidth.bits])
   · -- SBFX
     cases rw <;>
       exact armDirFallsTo_wp fun {_} p next jmp Q hk => by
-        simp only [armBitfieldDirI, armBitfieldInstrI, armSbfxInstrI, armIselInsI, t_step_simp,
-          RegWidth.bits, MemWidth.bits]
+        dsimp only [armBitfieldDirI, armBitfieldInstrI, armSbfxInstrI, armIselInsI]
+        simp only [t_step_simp, RegWidth.bits, MemWidth.bits]
         rw [evalSBFM_sbfx _ _ hw1 hle]
-        exact hk _ (by simp [ArmBitfieldOp.eval, wr, RegWidth.bits, MemWidth.bits])
+        dsimp only [ArmBitfieldOp.eval] at hk
+        exact hk _ (by simp [wr, RegWidth.bits, MemWidth.bits])
   · -- UBFIZ
     cases rw <;>
       exact armDirFallsTo_wp fun {_} p next jmp Q hk => by
-        simp only [armBitfieldDirI, armBitfieldInstrI, armUbfizInstrI, armIselInsI, t_step_simp,
-          RegWidth.bits, MemWidth.bits]
+        dsimp only [armBitfieldDirI, armBitfieldInstrI, armUbfizInstrI, armIselInsI]
+        simp only [t_step_simp, RegWidth.bits, MemWidth.bits]
         rw [evalUBFM_ubfiz _ _ hw1 hle]
-        exact hk _ (by simp [ArmBitfieldOp.eval, wr, RegWidth.bits, MemWidth.bits])
+        dsimp only [ArmBitfieldOp.eval] at hk
+        exact hk _ (by simp [wr, RegWidth.bits, MemWidth.bits])
 
 /-- Full WP theorem for `armBitfield?` with `GprHoldsZ` and `rd :: armScratch` framing. -/
 theorem armBitfield_wp [Host] {op : ArmBitfieldOp} {w : Nat} {rn : Reg} {lsb width : Nat}
@@ -674,17 +678,19 @@ theorem armBitfieldInsertDir_wp [Host] (op : ArmBitfieldInsertOp) (rw : RegWidth
   · -- BFI
     cases rw <;>
       exact armDirFallsTo_wp fun {_} p next jmp Q hk => by
-        simp only [armBitfieldInsertDirI, armBitfieldInsertInstrI, armBfiInstrI, armIselInsI,
-          t_step_simp, RegWidth.bits, MemWidth.bits]
+        dsimp only [armBitfieldInsertDirI, armBitfieldInsertInstrI, armBfiInstrI, armIselInsI]
+        simp only [t_step_simp, RegWidth.bits, MemWidth.bits]
         rw [evalBFM_bfi _ _ _ hw1 hle]
-        exact hk _ (by simp [ArmBitfieldInsertOp.eval, wr, RegWidth.bits, MemWidth.bits])
+        dsimp only [ArmBitfieldInsertOp.eval] at hk
+        exact hk _ (by simp [wr, RegWidth.bits, MemWidth.bits])
   · -- BFXIL
     cases rw <;>
       exact armDirFallsTo_wp fun {_} p next jmp Q hk => by
-        simp only [armBitfieldInsertDirI, armBitfieldInsertInstrI, armBfxilInstrI, armIselInsI,
-          t_step_simp, RegWidth.bits, MemWidth.bits]
+        dsimp only [armBitfieldInsertDirI, armBitfieldInsertInstrI, armBfxilInstrI, armIselInsI]
+        simp only [t_step_simp, RegWidth.bits, MemWidth.bits]
         rw [evalBFM_bfxil _ _ _ hw1 hle]
-        exact hk _ (by simp [ArmBitfieldInsertOp.eval, wr, RegWidth.bits, MemWidth.bits])
+        dsimp only [ArmBitfieldInsertOp.eval] at hk
+        exact hk _ (by simp [wr, RegWidth.bits, MemWidth.bits])
 
 /-- Helper: reading register `r` after `wr s d v` when `r ≠ d` returns the old value. -/
 private theorem getXReg_wr_ne (s : MachineData) (d r : XReg) (v : BitVec 64) (hne : r ≠ d) :
@@ -738,15 +744,16 @@ theorem armBitfieldInsert_wp [Host] {op : ArmBitfieldInsertOp} {w : Nat} {rdst r
       subst hbits
       have hw64 : rw.bits ≤ 64 := by cases rw <;> decide
       cases rdst with
-      | SP => simp [hw, armBfRegX?] at hci
+      | SP => rw [hw] at hci; cases hci
       | reg dst =>
         cases rsrc with
-        | SP => simp [hw, armBfRegX?] at hci
+        | SP => rw [hw] at hci; cases hci
         | reg src =>
           cases rd with
-          | SP => simp [hw, armBfRegX?] at hci
+          | SP => rw [hw] at hci; cases hci
           | reg d =>
-            simp only [hw, armBfRegX?] at hci
+            dsimp only [armBfRegX?] at hci
+            simp only [hw] at hci
             have hvd : (s.regs.getXReg dst).toBitVec.setWidth rw.bits = vdst := by
               simpa [armMach, get_reg, GprHolds] using hdst.2
             have hvs : (s.regs.getXReg src).toBitVec.setWidth rw.bits = vsrc := by
@@ -1324,10 +1331,10 @@ theorem armBfmPackWord_roundtrip {w : RegWidth} (rd rn : RegOrZr w) {immr imms :
         (BitVec.ofNat 32 (AsmV2.regZrCode rn) <<< 5) |||
         BitVec.ofNat 32 (AsmV2.regZrCode rd) := by
     cases w <;>
-      simp [armBfmPackWord, armBfmXmlRow, armBfmFieldEnv, AsmV2.mkBitfield, AsmV2.packWord,
-        AsmV2.packFields, AsmV2.FieldEnv.fget,
-        Nat.mod_eq_of_lt hlt64.1, Nat.mod_eq_of_lt hlt64.2,
-        Nat.mod_eq_of_lt hrn, Nat.mod_eq_of_lt hrd]
+      (dsimp only [armBfmPackWord, armBfmXmlRow, armBfmFieldEnv, AsmV2.mkBitfield, AsmV2.packWord,
+        AsmV2.packFields, AsmV2.FieldEnv.fget]
+       simp [Nat.mod_eq_of_lt hlt64.1, Nat.mod_eq_of_lt hlt64.2,
+         Nat.mod_eq_of_lt hrn, Nat.mod_eq_of_lt hrd])
   have hgetBit : ∀ (v n lo i : Nat), v < 2 ^ n → lo + n ≤ 32 → i < 32 →
       (BitVec.ofNat 32 v <<< lo).getLsbD i =
         if lo ≤ i ∧ i < lo + n then v.testBit (i - lo) else false := by
@@ -1446,7 +1453,8 @@ theorem armBfmPackWord_roundtrip {w : RegWidth} (rd rn : RegOrZr w) {immr imms :
   have hcond : AsmV2.evalCond (armBfmXmlRow w).cond (armBfmFieldEnv rd rn immr imms) = true := by
     cases w
     · have hw32 : (RegWidth.W32 == RegWidth.W32) = true := rfl
-      simp only [armBfmXmlRow, AsmV2.mkBitfield, hw32, ↓reduceIte, AsmV2.evalCond, armBfmFieldEnv,
+      dsimp only [armBfmXmlRow, AsmV2.mkBitfield]
+      simp only [hw32, ↓reduceIte, AsmV2.evalCond, armBfmFieldEnv,
         AsmV2.FieldEnv.fget, Bool.and_eq_true, decide_eq_true_eq, reduceCtorEq]
       simp only [RegWidth.bits, MemWidth.bits] at hr hs
       exact ⟨hr, hs⟩
@@ -1621,7 +1629,9 @@ end ParserChecks
 theorem isBitfieldPureInstr_imp_isPureInstr {i : Instr} (h : isBitfieldPureInstr i = true) :
     isPureInstr i = true := by
   rcases i with ⟨w, op⟩
-  cases op <;> simp_all [isBitfieldPureInstr, isBitfieldPureOp, isPureInstr, isPureOp]
+  cases op with
+  | UBFM _ _ _ _ | SBFM _ _ _ _ | BFM _ _ _ _ | ORR_s _ _ _ => rfl
+  | _ => cases h
 
 /-- `BitfieldPureB` implies `IselPure.PureB`. -/
 theorem BitfieldPureB_imp_PureB {c : List Directive} (h : BitfieldPureB c) : PureB c := by

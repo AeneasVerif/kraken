@@ -409,7 +409,8 @@ theorem pairCand_comm_list_iff [Labels] {c : PairCand} {mid : List Directive}
     have hd := h d List.mem_cons_self
     have hrest : ∀ x ∈ rest, dirCommutesWithCand c x = true :=
       fun x hx => h x (List.mem_cons_of_mem _ hx)
-    simp only [List.cons_append, interpList]
+    simp only [List.cons_append]
+    dsimp only [interpList]
     rw [dirCommutesWithCand_effects_iff hd s p _ jmp post]
     exact isPureDir_all_iff (dirCommutesWithCand_isPureDir hd) s p p _ _ jmp jmp post post
       fun s' => ih hrest s'
@@ -448,7 +449,7 @@ theorem pairGapSplit_effects_iff [Labels] {orig : List Directive} {sink : Bool} 
               · rename_i hall
                 simp only [Option.some.injEq, Prod.mk.injEq] at h
                 rcases h with ⟨rfl, rfl, hmeq⟩; subst hmeq
-                rw [htail]; simp only [↓reduceIte, interpList]
+                rw [htail]; simp only [↓reduceIte]; dsimp only [interpList]
                 have hmid : ∀ x ∈ midRev.reverse, dirCommutesWithCand c2 x = true :=
                   fun x hx => List.all_eq_true.mp hall x hx
                 rw [isPureDir_all_iff (pairCand_isPureDir hc1) s p p
@@ -457,7 +458,7 @@ theorem pairGapSplit_effects_iff [Labels] {orig : List Directive} {sink : Bool} 
                   jmp jmp post post fun s1 => by
                     rw [hd2]
                     exact (pairCand_comm_list_iff hmid s1 p next jmp post).symm]
-                simp only [interpList]
+                dsimp only [interpList]
                 exact pairStep_effects_iff hs p p p s _ jmp jmp jmp post
               · split at h
                 · rename_i hall
@@ -476,7 +477,7 @@ theorem pairGapSplit_effects_iff [Labels] {orig : List Directive} {sink : Bool} 
                   rw [hd1, pairCand_comm_list_iff hmid, ← hd1]
                   rw [interpList_append_all_iff hmp, interpList_append_all_iff hmp]
                   exact interpList_all_congr hmp s p p _ _ jmp jmp post post fun s1 => by
-                    simp only [interpList]
+                    dsimp only [interpList]
                     exact pairStep_effects_iff hs p p p s1 next jmp jmp jmp post
                 · cases h
   · cases h
@@ -497,7 +498,7 @@ theorem pairLocalAux_effects_iff [Labels] (fuel : Nat) (ds : List Directive)
       dsimp only [pairLocalAux]
       split
       · rename_i dp hs
-        simp only [interpList]
+        dsimp only [interpList]
         rw [pairStep_effects_iff hs p p p s _ jmp jmp jmp post]
         exact isPureDir_all_iff (pairStep_dp_isPureDir hs) s p p _ _ jmp jmp post post fun s' =>
           ih rest
@@ -534,7 +535,7 @@ theorem pairLocalAux_effects_iff [Labels] (fuel : Nat) (ds : List Directive)
                   interpList_append_all_iff (pairLocalAux_isPureDir fuel mid hgp.2)]
                 rw [← ih mid hgp.2]
                 exact interpList_all_congr hgp.2 s p p _ _ jmp jmp post post fun s1 => by
-                  simp only [List.singleton_append, interpList]
+                  simp only [List.singleton_append]; dsimp only [interpList]
                   exact isPureDir_all_iff hgp.1 s1 p p _ _ jmp jmp post post fun s2 =>
                     ih _ hdrop s2 next
               · have hsplit : (interpList (d1 :: d2 :: rest) s p next jmp).All post ↔
@@ -542,7 +543,7 @@ theorem pairLocalAux_effects_iff [Labels] (fuel : Nat) (ds : List Directive)
                       s p next jmp).All post := by rw [List.take_append_drop]
                 rw [hsplit, interpList_append_all_iff htake]
                 rw [pairGapSplit_effects_iff hg]
-                simp only [↓reduceIte, interpList]
+                simp only [↓reduceIte]; dsimp only [interpList]
                 exact isPureDir_all_iff hgp.1 s p p _ _ jmp jmp post post fun s1 => by
                   rw [← interpList_append_all_iff hgp.2]
                   exact ih (mid ++ (d1 :: d2 :: rest).drop len)
@@ -669,10 +670,7 @@ theorem addIdxExpr_all_iff [Labels] {d : Directive} {rd rb ri : XReg} {zext : Bo
           rcases Option.map_eq_some_iff.mp h with ⟨a, ha, heq⟩
           simp only [Prod.mk.injEq] at heq
           rcases heq with ⟨rfl, rfl, rfl, rfl, rfl⟩
-          cases eamt <;> simp only [extToMemExt?, Option.some.injEq] at ha
-          all_goals try (cases ha; done)
-          all_goals
-            subst ha
+          cases eamt <;> dsimp only [extToMemExt?] at ha <;> cases ha <;>
             simp only [_root_.Directive.interp, Instr.interp, Operation.interp, ExtOrImmReg.interp,
               ExtRegExpr.interp, BitVec.apply_extend, MachineData.setRegOrSp,
               Reg64s.setRegOrSp_reg64, Reg64s.getRegOrSp_reg64, Reg64s.getRegOrZr64,
@@ -762,7 +760,7 @@ theorem dirNoWriteReg_interp_inv [Labels] {d : Directive} {xs : List XReg}
             exact ⟨h1, i1, hi1, i2, hi2, (hnext _ (hpres _ _)).mpr hp⟩
       | none =>
         cases ho : otherLoadRW? d with
-        | none => simp [dirNoWriteReg, ha, hc, hpm, ho] at h0
+        | none => dsimp only [dirNoWriteReg] at h0; rw [ha, hc, hpm, ho] at h0; cases h0
         | some p2 =>
           rcases p2 with ⟨rds, wr?⟩
           obtain ⟨sp⟩ := otherLoadRW_step ho
@@ -793,7 +791,7 @@ private theorem interpList_noWrite_inv [Labels] {ds : List Directive} {xs : List
   induction ds generalizing s with
   | nil => exact hnext s (fun _ _ => rfl)
   | cons d rest ih =>
-    simp only [interpList]
+    dsimp only [interpList]
     refine dirNoWriteReg_interp_inv (h d List.mem_cons_self) hne s p _ _ jmp post fun s1 h1 => ?_
     exact ih (fun y hy => h y (List.mem_cons_of_mem _ hy)) s1 fun s2 h2 =>
       hnext s2 fun x hx => (h2 x hx).trans (h1 x hx)
@@ -888,7 +886,7 @@ theorem pairDupAddIdx_effects_iff [Labels] {orig out : List Directive}
                             (interpList (dAdd1 :: (preRev.reverse ++ tailOut))
                               s p next jmp).All post) := by
                         intro tailOut htail
-                        rw [hrest]; simp only [interpList]
+                        rw [hrest]; dsimp only [interpList]
                         rw [addIdxExpr_all_iff ha1, addIdxExpr_all_iff ha1]
                         rw [interpList_append_all_iff hpreP, interpList_append_all_iff hpreP]
                         refine interpList_noWrite_inv hpreNW (by simp) _ p _ _ jmp post
@@ -927,7 +925,7 @@ theorem pairDupAddIdx_effects_iff [Labels] {orig out : List Directive}
                                     (interpList [dMem1, dAdd2, dMem2] s1 p next jmp).All post ↔
                                     (interpList [dMem1, rebaseCandDir b1 (.store w2 sr2 b2 o2),
                                       mkMov64 rd2 rd1] s1 p next jmp).All post := by
-                                  simp only [interpList]
+                                  dsimp only [interpList]
                                   refine dirNoWriteReg_interp_inv hm1NW (by simp) s1 p _ _ jmp post
                                     fun s2 hs2 => ?_
                                   have hinv2 : idxAddrVal s2.regs rb1 ri1 z1 a1 =
@@ -943,7 +941,7 @@ theorem pairDupAddIdx_effects_iff [Labels] {orig out : List Directive}
                                     getRegOrZr_setXReg_of_noConflict _ _ _ _
                                       (by simpa [Bool.not_eq_true'] using hns2),
                                     RegOrSp.low.injEq, reduceCtorEq, false_implies, true_and]
-                                rw [hmid]; simp only [interpList]
+                                rw [hmid]; dsimp only [interpList]
                                 exact pairStep_effects_iff hps p p p s1 _ jmp jmp jmp post
                               · split at h
                                 · rename_i hns1
@@ -954,7 +952,7 @@ theorem pairDupAddIdx_effects_iff [Labels] {orig out : List Directive}
                                       (interpList [mkMov64 rd2 rd1, dMem1,
                                         rebaseCandDir b1 (.store w2 sr2 b2 o2)]
                                           s1 p next jmp).All post := by
-                                    simp only [interpList]
+                                    dsimp only [interpList]
                                     rw [mkMov64_all_iff, hd1, hd2]
                                     simp only [PairCand.toDir, rebaseCandDir, b1]
                                     rw [str_unindexed_all_iff, str_unindexed_all_iff]
@@ -967,7 +965,7 @@ theorem pairDupAddIdx_effects_iff [Labels] {orig out : List Directive}
                                       show idxAddrVal s1.regs rb1 ri1 z1 a1 =
                                         (s1.regs.getXReg rd1).toBitVec from hinv1.symm,
                                       RegOrSp.low.injEq, reduceCtorEq, false_implies, true_and]
-                                  rw [hmid]; simp only [interpList]
+                                  rw [hmid]; dsimp only [interpList]
                                   rw [mkMov64_all_iff, mkMov64_all_iff]
                                   exact pairStep_effects_iff hps p p p _ next jmp jmp jmp post
                                 · cases h
@@ -994,7 +992,7 @@ theorem pairDupAddIdx_effects_iff [Labels] {orig out : List Directive}
                                     (interpList [dMem1, dAdd2, dMem2] s1 p next jmp).All post ↔
                                     (interpList [dMem1, rebaseCandDir b1 (.load w2 dr2 b2 o2)]
                                       s1 p next jmp).All post := by
-                                  simp only [interpList]
+                                  dsimp only [interpList]
                                   refine dirNoWriteReg_interp_inv hm1NW (by simp) s1 p _ _ jmp post
                                     fun s2 hs2 => ?_
                                   have hinv2 : idxAddrVal s2.regs rb1 ri1 z1 a1 =
@@ -1009,7 +1007,7 @@ theorem pairDupAddIdx_effects_iff [Labels] {orig out : List Directive}
                                     Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec,
                                     setRegOrZr_setXReg_same_of_conflict _ _ _ _ _ hkill,
                                     RegOrSp.low.injEq, reduceCtorEq, false_implies, true_and]
-                                rw [hmid]; simp only [interpList]
+                                rw [hmid]; dsimp only [interpList]
                                 exact pairStep_effects_iff hps p p p s1 next jmp jmp jmp post
                               · rename_i hnkill
                                 have hnkillF : regOrZrConflictsBase dr2 b2 = false :=
@@ -1023,7 +1021,7 @@ theorem pairDupAddIdx_effects_iff [Labels] {orig out : List Directive}
                                       (interpList [dMem1, dAdd2, dMem2] s1 p next jmp).All post ↔
                                       (interpList [dMem1, rebaseCandDir b1 (.load w2 dr2 b2 o2),
                                         mkMov64 rd2 rd1] s1 p next jmp).All post := by
-                                    simp only [interpList]
+                                    dsimp only [interpList]
                                     refine dirNoWriteReg_interp_inv hm1NW (by simp) s1 p _ _ jmp
                                       post fun s2 hs2 => ?_
                                     have hinv2 : idxAddrVal s2.regs rb1 ri1 z1 a1 =
@@ -1039,7 +1037,7 @@ theorem pairDupAddIdx_effects_iff [Labels] {orig out : List Directive}
                                       getXReg_setRegOrZr_of_noConflict _ _ _ _ hnr12.2,
                                       setXReg_setRegOrZr_comm _ _ _ _ _ hnkillF,
                                       RegOrSp.low.injEq, reduceCtorEq, false_implies, true_and]
-                                  rw [hmid]; simp only [interpList]
+                                  rw [hmid]; dsimp only [interpList]
                                   exact pairStep_effects_iff hps p p p s1 _ jmp jmp jmp post
                                 · split at h
                                   · rename_i hnr1b2
@@ -1052,7 +1050,7 @@ theorem pairDupAddIdx_effects_iff [Labels] {orig out : List Directive}
                                         (interpList [mkMov64 rd2 rd1, dMem1,
                                           rebaseCandDir b1 (.load w2 dr2 b2 o2)]
                                             s1 p next jmp).All post := by
-                                      simp only [interpList]
+                                      dsimp only [interpList]
                                       rw [mkMov64_all_iff, hd1, hd2]
                                       simp only [PairCand.toDir, rebaseCandDir, b1]
                                       rw [ldr_unindexed_all_iff, ldr_unindexed_all_iff]
@@ -1082,7 +1080,7 @@ theorem pairDupAddIdx_effects_iff [Labels] {orig out : List Directive}
                                         UInt64.toBitVec_ofBitVec,
                                         setXReg_setRegOrZr_comm _ _ _ _ _ hnr1b2F,
                                         RegOrSp.low.injEq, reduceCtorEq, false_implies, true_and]
-                                    rw [hmid]; simp only [interpList]
+                                    rw [hmid]; dsimp only [interpList]
                                     rw [mkMov64_all_iff, mkMov64_all_iff]
                                     exact pairStep_effects_iff hps p p p _ next jmp jmp jmp post
                                   · cases h
@@ -1261,7 +1259,7 @@ private theorem interpList_noReadReg_eq_except [Labels] {mid : List Directive} {
   induction mid generalizing s v with
   | nil => exact hnext s v
   | cons d rest ih =>
-    simp only [interpList]
+    dsimp only [interpList]
     exact dirNoReadReg_eq_except (h d List.mem_cons_self) s v p _ _ jmp post fun s1 v1 =>
       ih (fun x hx => h x (List.mem_cons_of_mem _ hx)) s1 v1
 
@@ -1279,14 +1277,26 @@ private theorem dirKillsReg_sim [Labels] {d : Directive} {ra : XReg}
       simp only [ha] at h
       cases hc : pairCand? d with
       | some c =>
-        rw [pairCand_toDir hc] at ha; cases c <;> simp [PairCand.toDir, aluRW?] at ha
+        rw [pairCand_toDir hc] at ha
+        cases c <;> (dsimp only [PairCand.toDir, aluRW?] at ha; cases ha)
       | none =>
         simp only [hc] at h
         cases ho : otherLoadRW? d with
         | none => simp [ho] at h
         | some _ =>
-          revert ho; fun_cases otherLoadRW? d <;> intro ho
-          all_goals first | contradiction | (simp [aluRW?] at ha; done)
+          cases d with
+          | label _ | byteArray _ | word _ _ => dsimp only [otherLoadRW?] at ho; cases ho
+          | instr ins =>
+            rcases ins with ⟨w, op⟩
+            cases op with
+            | LDRB _ _ | LDRSB _ _ | LDRH _ _ | LDRSH _ _ =>
+              dsimp only [aluRW?] at ha; cases ha
+            | LDRSW _ src | LDR _ src =>
+              cases src <;>
+                first
+                | (dsimp only [aluRW?] at ha; cases ha)
+                | (dsimp only [otherLoadRW?] at ho; cases ho)
+            | _ => dsimp only [otherLoadRW?] at ho; cases ho
     | some rw_r =>
       simp only [ha, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at h
       rcases h with ⟨rfl, hnr⟩
@@ -1301,7 +1311,9 @@ private theorem dirKillsReg_sim [Labels] {d : Directive} {ra : XReg}
         simp only [hc] at h
         cases ho : otherLoadRW? d with
         | none => simp [ho] at h
-        | some _ => rw [pairCand_toDir hc] at ho; simp [PairCand.toDir, otherLoadRW?] at ho
+        | some _ =>
+          rw [pairCand_toDir hc] at ho
+          dsimp only [PairCand.toDir, otherLoadRW?] at ho; cases ho
       | load w dst b o =>
         simp only [hc, Bool.and_eq_true] at h
         rw [pairCand_toDir hc]
@@ -1353,7 +1365,7 @@ private theorem shiftAnchorDir_sim_other [Labels] {ra xb : XReg} {anchor : Int64
       rcases hval with ⟨rfl, _⟩
       have hsrc : regOrZrConflictsBase src (.low (.reg ra) .W64) = false := by
         cases ha : aluRW? d with
-        | some _ => rw [hd] at ha; simp [PairCand.toDir, aluRW?] at ha
+        | some _ => rw [hd] at ha; dsimp only [PairCand.toDir, aluRW?] at ha; cases ha
         | none =>
           simp only [dirNoReadReg, ha, hc, Bool.and_eq_true, Bool.not_eq_true'] at hnr
           exact hnr.1
@@ -1367,7 +1379,7 @@ private theorem shiftAnchorDir_sim_other [Labels] {ra xb : XReg} {anchor : Int64
       rcases hval with ⟨⟨rfl, _⟩, hnb⟩
       have hdst : regOrZrConflictsBase dst (.low (.reg ra) .W64) = false := by
         cases ha : aluRW? d with
-        | some _ => rw [hd] at ha; simp [PairCand.toDir, aluRW?] at ha
+        | some _ => rw [hd] at ha; dsimp only [PairCand.toDir, aluRW?] at ha; cases ha
         | none =>
           simp only [dirNoWriteReg, ha, hc, Bool.not_eq_true'] at hnw; exact hnw
       rw [hd]; simp only [beq_self_regOrSp, ↓reduceIte, PairCand.toDir]
@@ -1405,7 +1417,7 @@ private theorem shiftAnchorList_sim_other [Labels] {ra xb : XReg} {anchor : Int6
   induction ds generalizing s with
   | nil => rfl
   | cons d rest ih =>
-    simp only [List.map_cons, interpList]
+    simp only [List.map_cons]; dsimp only [interpList]
     rw [shiftAnchorDir_sim_other hne (hval d List.mem_cons_self) (hnt d List.mem_cons_self)]
     exact isPureDir_all_iff (validAnchorElem_isPureDir (hval d List.mem_cons_self))
       s p p _ _ jmp jmp post post fun s1 =>
@@ -1484,7 +1496,7 @@ private theorem shiftAnchorList_sim_self [Labels] {xb : XReg} {anchor : Int64}
   | cons d rest ih =>
     have hd_ok := hds d List.mem_cons_self
     have hd_p := validAnchorSelfElem_isPureDir hd_ok
-    simp only [List.map_cons, interpList]
+    simp only [List.map_cons]; dsimp only [interpList]
     rw [shiftAnchorDir_sim_self hd_ok]
     exact isPureDir_all_iff hd_p s p p _ _ jmp jmp post post fun s1 =>
       ih (fun x hx => hds x (List.mem_cons_of_mem _ hx)) s1 next
@@ -1564,7 +1576,7 @@ theorem pairAnchorSelf_effects_iff [Labels] {orig out : List Directive}
                                   (shiftAnchorDir ra ra anchor))
                                   (wr s ra ((s.regs.getXReg ra).toBitVec +
                                     BitVec.ofInt 64 anchor.toInt)) p next jmp).All post := by
-                              simp only [interpList]
+                              dsimp only [interpList]
                               rw [mkAddImm64_all_iff, ← pairLocal2_effects_iff _ hshP, horig]
                             rw [hrhs, horig]
                             simp only [List.map_append, List.map_cons, List.map_nil]
@@ -1575,8 +1587,8 @@ theorem pairAnchorSelf_effects_iff [Labels] {orig out : List Directive}
                             rw [shiftAnchorList_sim_self hinitS]
                             refine interpList_all_congr hinitP s p p _ _ jmp jmp post post
                               fun s1 => ?_
-                            simp only [interpList, shiftAnchorDir, hcL, beq_self_regOrSp,
-                              ↓reduceIte]
+                            dsimp only [interpList]
+                            simp only [shiftAnchorDir, hcL, beq_self_regOrSp, ↓reduceIte]
                             rw [hdL]; dsimp only [PairCand.toDir]
                             rw [ldr_unindexed_all_iff, ldr_unindexed_all_iff]
                             simp only [Reg64s.getRegOrSp_reg64, Reg64s.getXReg_setXReg_same,
@@ -1618,7 +1630,7 @@ theorem pairAnchorSelf_effects_iff [Labels] {orig out : List Directive}
                                   (shiftAnchorDir ra xb anchor))
                                   (wr s ra ((s.regs.getXReg xb).toBitVec +
                                     BitVec.ofInt 64 anchor.toInt)) p next jmp).All post := by
-                              simp only [interpList]
+                              dsimp only [interpList]
                               rw [mkAddImm64_all_iff, ← pairLocal2_effects_iff _ hshP, horig]
                             rw [hrhs, horig]
                             simp only [List.map_append, List.map_cons, List.map_nil]
@@ -1629,8 +1641,8 @@ theorem pairAnchorSelf_effects_iff [Labels] {orig out : List Directive}
                             rw [shiftAnchorList_sim_other hne2 hinitV hinitNT]
                             refine interpList_all_congr hinitP s p p _ _ jmp jmp post post
                               fun s1 => ?_
-                            simp only [interpList, shiftAnchorDir, hcL, beq_self_regOrSp,
-                              ↓reduceIte]
+                            dsimp only [interpList]
+                            simp only [shiftAnchorDir, hcL, beq_self_regOrSp, ↓reduceIte]
                             rw [hdL]; dsimp only [PairCand.toDir]
                             rw [ldr_unindexed_all_iff, ldr_unindexed_all_iff]
                             simp only [Reg64s.getRegOrSp_reg64, Reg64s.getXReg_setXReg_same,
@@ -1688,7 +1700,7 @@ private theorem pairAnchorKilledAux_effects_iff [Labels] {pref : List Directive}
             split at h
             · simp only [Option.some.injEq] at h; subst h
               rw [← hcat]
-              simp only [List.append_assoc, interpList]
+              simp only [List.append_assoc]; dsimp only [interpList]
               rw [mkAddImm64_all_iff, interpList_append_all_iff hclP,
                 interpList_append_all_iff (pairLocal2_isPureDir _ hshP),
                 ← pairLocal2_effects_iff _ hshP,
@@ -1697,7 +1709,7 @@ private theorem pairAnchorKilledAux_effects_iff [Labels] {pref : List Directive}
               rw [interpList_append_all_iff hmidP, interpList_append_all_iff hmidP]
               refine (interpList_noReadReg_eq_except hmidNR' s1 _ p _ _ jmp post
                 fun s2 v2 => ?_).symm
-              simp only [List.singleton_append, interpList]
+              simp only [List.singleton_append]; dsimp only [interpList]
               exact dirKillsReg_sim hkill s2 v2 p _ jmp post
             · cases h
         · cases h
@@ -1770,13 +1782,14 @@ theorem pairAnchorRev_effects_iff [Labels] {orig out : List Directive}
                       isPureDir d = true := by
                     intro d hd; obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hd
                     exact shiftAnchorDir_isPureDir xb xb anchor (hP y hy)
-                  simp only [interpList]
+                  dsimp only [interpList]
                   rw [mkAddImm64_all_iff,
                     interpList_append_all_iff (pairLocal2_isPureDir _ hshP),
                     ← pairLocal2_effects_iff _ hshP,
                     shiftAnchorList_sim_self hS]
                   refine interpList_all_congr hP s p p _ _ jmp jmp post post fun s1 => ?_
-                  simp only [interpList, mkSubImm64_all_iff, wr, Reg64s.getXReg_setXReg_same,
+                  dsimp only [interpList]
+                  simp only [mkSubImm64_all_iff, wr, Reg64s.getXReg_setXReg_same,
                     UInt64.toBitVec_ofBitVec, Reg64s.setXReg_setXReg_same]
                   have hsub : ((s1.regs.getXReg xb).toBitVec + BitVec.ofInt 64 anchor.toInt) -
                       BitVec.ofInt 64 anchor.toInt = (s1.regs.getXReg xb).toBitVec := by bv_omega

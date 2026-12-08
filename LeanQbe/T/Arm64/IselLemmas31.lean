@@ -1330,9 +1330,13 @@ theorem armAddcOpIns_pure {n pa pb cin d cout vh ci cl}
         dsimp only at hm
         first | cases hm | pure_ins hm
         all_goals first
-          | (subst hm; exact ⟨by simp, by simpa [isPureInstr, isPureOp] using armImm12?_pure ‹_›⟩)
+          | (subst hm; exact ⟨by simp, fun i hi => by
+              rcases List.mem_singleton.mp hi with rfl
+              dsimp only [isPureInstr, isPureOp]; exact armImm12?_pure ‹_›⟩)
           | (simp only [List.nil_append, List.append_nil]
-             exact ⟨by simp, by simp [isPureInstr, isPureOp, isPureExtOrImm]⟩)
+             exact ⟨by simp, fun i hi => by
+               simp only [List.mem_cons, List.mem_append, List.not_mem_nil, or_false] at hi
+               rcases hi with rfl | (rfl | rfl) <;> rfl⟩)
     | gpr r => cases r with
       | SP => simp at hm
       | reg _ =>
@@ -1344,7 +1348,9 @@ theorem armAddcOpIns_pure {n pa pb cin d cout vh ci cl}
           first | cases hm | pure_ins hm
           all_goals
             simp only [List.append_nil]
-            exact ⟨by simp, by simp [isPureInstr, isPureOp, isPureCE, isPureExtOrImm]⟩
+            exact ⟨by simp, fun i hi => by
+              simp only [List.mem_cons, List.mem_append, List.not_mem_nil, or_false] at hi
+              rcases hi with (rfl | rfl) | rfl <;> rfl⟩
   exact hm'.append hp'
 
 theorem armSubbOpIns_pure {n pa pb bin d bout vh ci cl}
@@ -1369,9 +1375,13 @@ theorem armSubbOpIns_pure {n pa pb bin d bout vh ci cl}
         dsimp only at hm
         first | cases hm | pure_ins hm
         all_goals first
-          | (subst hm; exact ⟨by simp, by simpa [isPureInstr, isPureOp] using armImm12?_pure ‹_›⟩)
+          | (subst hm; exact ⟨by simp, fun i hi => by
+              rcases List.mem_singleton.mp hi with rfl
+              dsimp only [isPureInstr, isPureOp]; exact armImm12?_pure ‹_›⟩)
           | (simp only [List.nil_append, List.append_nil]
-             exact ⟨by simp, by simp [isPureInstr, isPureOp, isPureExtOrImm]⟩)
+             exact ⟨by simp, fun i hi => by
+               simp only [List.mem_cons, List.mem_append, List.not_mem_nil, or_false] at hi
+               rcases hi with rfl | (rfl | rfl) <;> rfl⟩)
     | gpr r => cases r with
       | SP => simp at hm
       | reg _ =>
@@ -1383,7 +1393,9 @@ theorem armSubbOpIns_pure {n pa pb bin d bout vh ci cl}
           first | cases hm | pure_ins hm
           all_goals
             simp only [List.append_nil]
-            exact ⟨by simp, by simp [isPureInstr, isPureOp, isPureExtOrImm]⟩
+            exact ⟨by simp, fun i hi => by
+              simp only [List.mem_cons, List.mem_append, List.not_mem_nil, or_false] at hi
+              rcases hi with (rfl | rfl) | rfl <;> rfl⟩
   exact hm'.append hp'
 
 end LeanQbe.T.Arm64

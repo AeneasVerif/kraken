@@ -40,7 +40,8 @@ theorem reachIn_emitMovI_zero {P : Prog} {info : FnInfo}
       (∀ k, k < vs.length → frame'[k]? = s.frame[k]?) := by
   have hwf0 := codeSliceAt_wf hwf hcode hlo (by simpa only [List.length_singleton] using hhi)
     (List.mem_singleton.mpr rfl)
-  simp only [Instr.wf, decide_eq_true_eq] at hwf0
+  dsimp only [Instr.wf] at hwf0
+  simp only [decide_eq_true_eq] at hwf0
   rw [u16_toNat_ofNat_lt (by omega)] at hwf0
   have hget := codeSliceAt_singleton_get hcode
   let frame' := AVM.frameSet s.frame (UInt16.ofNat vs.length) 0
@@ -75,8 +76,8 @@ theorem reachIn_emitMovI2_zero {P : Prog} {info : FnInfo}
   have hwf1 := codeSliceAt_idx_wf hwf hcode hlo
     (by simpa only [List.length_cons, List.length_nil] using hhi)
     (i := 1) (by simp)
-  simp only [List.getElem_cons_zero, List.getElem_cons_succ, Instr.wf, decide_eq_true_eq]
-    at hwf0 hwf1
+  dsimp only [List.getElem_cons_zero, List.getElem_cons_succ, Instr.wf] at hwf0 hwf1
+  simp only [decide_eq_true_eq] at hwf0 hwf1
   rw [u16_toNat_ofNat_lt (by omega)] at hwf0
   rw [u16_toNat_ofNat_lt (by omega)] at hwf1
   have hc0 := codeSliceAt_append_left (xs := [.movI (UInt16.ofNat vs.length) 0])
@@ -128,7 +129,8 @@ theorem reachIn_emitMoveArg {P : Prog} {info : FnInfo}
   | var i =>
     dsimp only [emitMoveArg, jumpSrcOfArg, emitSrcMove] at hcode hhi
     have hwf0 := codeSliceAt_wf hwf hcode hlo hhi (List.mem_singleton.mpr rfl)
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf0
+    dsimp only [Instr.wf] at hwf0
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf0
     rw [u16_toNat_ofNat_lt (by omega)] at hwf0
     have hget := codeSliceAt_singleton_get hcode
     have hl := envRel_lookupV hrel (by omega) hev
@@ -145,7 +147,8 @@ theorem reachIn_emitMoveArg {P : Prog} {info : FnInfo}
     have hce := Option.some.inj hev; subst c
     dsimp only [emitMoveArg, jumpSrcOfArg, emitSrcMove] at hcode hhi
     have hwf0 := codeSliceAt_wf hwf hcode hlo hhi (List.mem_singleton.mpr rfl)
-    simp only [Instr.wf, decide_eq_true_eq] at hwf0
+    dsimp only [Instr.wf] at hwf0
+    simp only [decide_eq_true_eq] at hwf0
     have hget := codeSliceAt_singleton_get hcode
     rw [u16_toNat_ofNat_lt (by omega)] at hwf0
     have hdstep : AVM.dstep P (Instr.movI (UInt16.ofNat vs.length) (encVal va)).sem s =
@@ -693,7 +696,8 @@ theorem reachIn_emitCmp {P : Prog} {info : FnInfo}
       dsimp only [emitCmp] at hcode hhi ⊢
       dsimp only [evalArg] at hevb; have hce := Option.some.inj hevb; subst c
       have hwf0 := codeSliceAt_wf hwf hcode hlo hhi (List.mem_singleton.mpr rfl)
-      simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf0
+      dsimp only [Instr.wf] at hwf0
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf0
       rw [u16_toNat_ofNat_lt (by omega)] at hwf0
       have hdstep : AVM.dstep P (Instr.cmpI (cmpCode o) (UInt16.ofNat vs.length)
           (slotOf vs.length i) (encVal vb) sh).sem s =
@@ -708,7 +712,8 @@ theorem reachIn_emitCmp {P : Prog} {info : FnInfo}
     | var j =>
       dsimp only [emitCmp] at hcode hhi ⊢
       have hwf0 := codeSliceAt_wf hwf hcode hlo hhi (List.mem_singleton.mpr rfl)
-      simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf0
+      dsimp only [Instr.wf] at hwf0
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf0
       rw [u16_toNat_ofNat_lt (by omega)] at hwf0
       have hdstep : AVM.dstep P (Instr.cmp (cmpCode o) (UInt16.ofNat vs.length)
           (slotOf vs.length i) (slotOf vs.length j) sh).sem s =
@@ -726,7 +731,8 @@ theorem reachIn_emitCmp {P : Prog} {info : FnInfo}
       dsimp only [emitCmp] at hcode hhi ⊢
       dsimp only [evalArg] at heva; have hce := Option.some.inj heva; subst c
       have hwf0 := codeSliceAt_wf hwf hcode hlo hhi (List.mem_singleton.mpr rfl)
-      simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf0
+      dsimp only [Instr.wf] at hwf0
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf0
       rw [u16_toNat_ofNat_lt (by omega)] at hwf0
       have hdstep : AVM.dstep P (Instr.cmpI (cmpCode o.swap) (UInt16.ofNat vs.length)
           (slotOf vs.length j) (encVal va) sh).sem s =
@@ -744,8 +750,8 @@ theorem reachIn_emitCmp {P : Prog} {info : FnInfo}
       have hce1 := Option.some.inj heva; subst c
       have hce2 := Option.some.inj hevb; subst c2
       have hwf1 := codeSliceAt_idx_wf hwf hcode hlo hhi (i := 1) (by simp)
-      simp only [List.getElem_cons_zero, List.getElem_cons_succ, Instr.wf,
-        Bool.and_eq_true, decide_eq_true_eq] at hwf1
+      dsimp only [List.getElem_cons_zero, List.getElem_cons_succ, Instr.wf] at hwf1
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf1
       rw [u16_toNat_ofNat_lt (by omega)] at hwf1
       have hc0 := codeSliceAt_append_left (xs := [.movI (UInt16.ofNat vs.length) (encVal va)])
         (ys := [.cmpI (cmpCode o) (UInt16.ofNat vs.length) (UInt16.ofNat vs.length) (encVal vb) sh])
@@ -795,7 +801,8 @@ private theorem materializeArg_step_wf {P : Prog} {info : FnInfo}
     dsimp only [materializeArg, argImmCost] at hcode hhi ⊢
     have hwf0 := codeSliceAt_wf hwf hcode hlo
       (by simp only [List.length_singleton]; omega) (List.mem_singleton.mpr rfl)
-    simp only [Instr.wf, decide_eq_true_eq] at hwf0
+    dsimp only [Instr.wf] at hwf0
+    simp only [decide_eq_true_eq] at hwf0
     rw [u16_toNat_ofNat_lt (by omega)] at hwf0
     omega
 

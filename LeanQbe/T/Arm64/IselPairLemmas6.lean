@@ -38,7 +38,7 @@ private theorem filterMap_dirLabel_nil_of_instrs {ds : List Directive}
   | nil => rfl
   | cons d rest ih =>
     obtain ⟨i, rfl⟩ := h d List.mem_cons_self
-    simp only [List.filterMap_cons, dirLabelOf?]
+    dsimp only [List.filterMap_cons, dirLabelOf?]
     exact ih fun x hx => h x (List.mem_cons_of_mem _ hx)
 
 private theorem chunkList_filterMap_label (cs : List PairChunk) :
@@ -50,15 +50,18 @@ private theorem chunkList_filterMap_label (cs : List PairChunk) :
     simp only [List.flatMap_cons, List.filterMap_append]
     cases c with
     | single d =>
-      cases d <;> simp [PairChunk.out, PairChunk.orig, dirLabelOf?, ih]
+      cases d <;> dsimp only [PairChunk.out, PairChunk.orig, List.filterMap_cons,
+        List.filterMap_nil, dirLabelOf?] <;> simp [ih]
     | paired d1 d2 dp h =>
       obtain ⟨⟨i1, rfl⟩, ⟨i2, rfl⟩, ⟨ip, rfl⟩⟩ := pairStep_isInstr h
-      simp only [PairChunk.out, PairChunk.orig, List.filterMap_cons, List.filterMap_nil,
-        dirLabelOf?, List.nil_append, ih]
+      dsimp only [PairChunk.out, PairChunk.orig, List.filterMap_cons, List.filterMap_nil,
+        dirLabelOf?]
+      simp only [List.nil_append, ih]
     | paired3 d1 d2 d3 dp1 dp2 h =>
       obtain ⟨⟨i1, rfl⟩, ⟨i2, rfl⟩, ⟨i3, rfl⟩, ⟨ip1, rfl⟩, ⟨ip2, rfl⟩⟩ := pairStep3_isInstr h
-      simp only [PairChunk.out, PairChunk.orig, List.filterMap_cons, List.filterMap_nil,
-        dirLabelOf?, List.nil_append, ih]
+      dsimp only [PairChunk.out, PairChunk.orig, List.filterMap_cons, List.filterMap_nil,
+        dirLabelOf?]
+      simp only [List.nil_append, ih]
     | block orig out h =>
       obtain ⟨_, _, horig, hout, _⟩ := pairBlock_props h
       simp only [PairChunk.out, PairChunk.orig,
@@ -76,15 +79,21 @@ theorem label_mem_pairDirs_iff (ds : List Directive) (l : String) :
     Kraken.Directive.label l ∈ pairDirs ds ↔ Kraken.Directive.label l ∈ ds := by
   have h1 : Kraken.Directive.label l ∈ pairDirs ds ↔
       l ∈ (pairDirs ds).filterMap dirLabelOf? := by
-    simp only [List.mem_filterMap, dirLabelOf?]
+    rw [List.mem_filterMap]
     constructor
     · intro hl; exact ⟨.label l, hl, rfl⟩
-    · rintro ⟨d, hd, hdl⟩; cases d <;> simp_all
+    · rintro ⟨d, hd, hdl⟩
+      cases d with
+      | label s => cases hdl; exact hd
+      | _ => cases hdl
   have h2 : Kraken.Directive.label l ∈ ds ↔ l ∈ ds.filterMap dirLabelOf? := by
-    simp only [List.mem_filterMap, dirLabelOf?]
+    rw [List.mem_filterMap]
     constructor
     · intro hl; exact ⟨.label l, hl, rfl⟩
-    · rintro ⟨d, hd, hdl⟩; cases d <;> simp_all
+    · rintro ⟨d, hd, hdl⟩
+      cases d with
+      | label s => cases hdl; exact hd
+      | _ => cases hdl
   rw [h1, h2, pairDirs_filterMap_label ds]
 
 private theorem filterMap_dirLabel_pos {xs : List Directive} {l : String} :
@@ -95,7 +104,7 @@ private theorem filterMap_dirLabel_pos {xs : List Directive} {l : String} :
   · rintro ⟨d, hd, hdl⟩
     cases d with
     | label s =>
-      simp only [dirLabelOf?, Option.some.injEq] at hdl; subst hdl
+      dsimp only [dirLabelOf?] at hdl; simp only [Option.some.injEq] at hdl; subst hdl
       exact List.getElem?_of_mem hd
     | _ => cases hdl
   · rintro ⟨k, hk⟩; exact ⟨.label l, List.mem_of_getElem? hk, rfl⟩
@@ -114,19 +123,25 @@ private theorem filterMap_dirLabel_ge2 {xs : List Directive} {i j : Nat} {l : St
       | succ j' =>
         simp only [List.getElem?_cons_zero, Option.some.injEq] at hi; rcases hi with rfl
         have hpos := filterMap_dirLabel_pos.mpr ⟨j', hj⟩
-        simp only [List.filterMap_cons, dirLabelOf?, List.count_cons, beq_self_eq_true, ↓reduceIte]
+        dsimp only [List.filterMap_cons, dirLabelOf?]
+        simp only [List.count_cons, beq_self_eq_true, ↓reduceIte]
         omega
     | succ i' =>
       cases j with
       | zero =>
         simp only [List.getElem?_cons_zero, Option.some.injEq] at hj; rcases hj with rfl
         have hpos := filterMap_dirLabel_pos.mpr ⟨i', hi⟩
-        simp only [List.filterMap_cons, dirLabelOf?, List.count_cons, beq_self_eq_true, ↓reduceIte]
+        dsimp only [List.filterMap_cons, dirLabelOf?]
+        simp only [List.count_cons, beq_self_eq_true, ↓reduceIte]
         omega
       | succ j' =>
         simp only [List.getElem?_cons_succ] at hi hj
         have := ih hi hj (fun h => hne (congrArg Nat.succ h))
-        cases d <;> simp only [List.filterMap_cons, dirLabelOf?, List.count_cons] <;> omega
+        cases d with
+        | label _ =>
+          dsimp only [List.filterMap_cons, dirLabelOf?]
+          simp only [List.count_cons]; omega
+        | _ => dsimp only [List.filterMap_cons, dirLabelOf?]; omega
 
 private theorem filterMap_dirLabel_le1 {xs : List Directive} {l : String}
     (hu : ∀ (i j : Nat), xs[i]? = some (Kraken.Directive.label l) →
@@ -140,14 +155,16 @@ private theorem filterMap_dirLabel_le1 {xs : List Directive} {l : String}
       by_cases hs : s = l
       · subst hs
         by_cases hnz : (ds.filterMap dirLabelOf?).count s = 0
-        · simp [dirLabelOf?, hnz]
+        · dsimp only [List.filterMap_cons, dirLabelOf?]
+          simp [hnz]
         · rcases filterMap_dirLabel_pos.mp (Nat.pos_of_ne_zero hnz) with ⟨k, hk⟩
           exact absurd (hu 0 (k + 1) rfl hk) (Nat.zero_ne_add_one k)
       · have ih' := ih fun i j hi hj => Nat.succ.inj (hu (i + 1) (j + 1) hi hj)
-        simp [dirLabelOf?, List.count_cons, beq_false_of_ne hs, ih']
+        dsimp only [List.filterMap_cons, dirLabelOf?]
+        simp [List.count_cons, beq_false_of_ne hs, ih']
     | _ =>
-      exact (by simpa [List.filterMap_cons, dirLabelOf?] using ih fun i j hi hj =>
-        Nat.succ.inj (hu (i + 1) (j + 1) hi hj))
+      dsimp only [List.filterMap_cons, dirLabelOf?]
+      exact ih fun i j hi hj => Nat.succ.inj (hu (i + 1) (j + 1) hi hj)
 
 theorem pairDirs_labelsUnique (ds : List Directive)
     (hu : ∀ (i j : Nat) (l : String), ds[i]? = some (Kraken.Directive.label l) →
@@ -170,20 +187,20 @@ theorem isPureCE_interp_labels (L1 L2 : Labels) {e : ConstExpr} (h : isPureCE e 
   induction e with
   | int64 _ => rfl
   | add a b iha ihb =>
-    simp only [isPureCE, Bool.and_eq_true] at h
+    dsimp only [isPureCE] at h
+    simp only [Bool.and_eq_true] at h
     simp only [ConstExpr.interp!, iha h.1, ihb h.2]
   | sub a b iha ihb =>
-    simp only [isPureCE, Bool.and_eq_true] at h
+    dsimp only [isPureCE] at h
+    simp only [Bool.and_eq_true] at h
     simp only [ConstExpr.interp!, iha h.1, ihb h.2]
   | pg_hi21 a iha =>
-    simp only [isPureCE] at h
+    dsimp only [isPureCE] at h
     simp only [ConstExpr.interp!, iha h]
   | lo12 a iha =>
-    simp only [isPureCE] at h
+    dsimp only [isPureCE] at h
     simp only [ConstExpr.interp!, iha h]
-  | label _ => simp [isPureCE] at h
-  | before_current_instruction => simp [isPureCE] at h
-  | after_current_instruction => simp [isPureCE] at h
+  | label _ | before_current_instruction | after_current_instruction => cases h
 
 theorem isPureCE_interp [L : Labels] {e : ConstExpr} (h : isPureCE e = true)
     (p1 p2 : Std.Rco Int64) : e.interp! p1 = e.interp! p2 :=
@@ -195,7 +212,7 @@ theorem isPureExtOrImm_interp_labels (L1 L2 : Labels) {w : RegWidth} {e : ExtOrI
   cases e with
   | ext _ => rfl
   | imm i =>
-    simp only [isPureExtOrImm] at h
+    dsimp only [isPureExtOrImm] at h
     simp only [ExtOrImmReg.interp, isPureCE_interp_labels L1 L2 h p1 p2]
 
 private theorem isPureAddrExpr_eval_labels (L1 L2 : Labels) {a : AddrExpr}
@@ -205,7 +222,7 @@ private theorem isPureAddrExpr_eval_labels (L1 L2 : Labels) {a : AddrExpr}
   cases off with
   | reg _ => rfl
   | imm i =>
-    simp only [isPureAddrExpr] at h
+    dsimp only [isPureAddrExpr] at h
     simp only [AddrExpr.eval, isPureCE_interp_labels L1 L2 h p1 p2]
 
 private theorem isPureUnscaledAddr_eval_labels (L1 L2 : Labels) {a : UnscaledAddrExpr}
@@ -305,9 +322,9 @@ private theorem literal_interpLoad_congr_labels (L1 L2 : Labels) {l : Literal}
     (letI := L1; l.interpLoad (w := w) s p1 r1).All P1 ↔
       (letI := L2; l.interpLoad (w := w) s p2 r2).All P2 := by
   cases l with
-  | addr _ => simp [isPureLit] at hl
+  | addr _ => cases hl
   | pool lp =>
-    simp only [isPureLit] at hl
+    dsimp only [isPureLit] at hl
     simp only [Literal.interpLoad, isPureCE_interp_labels L1 L2 hl p1 p2]
     exact hr _ s
 
@@ -330,10 +347,10 @@ theorem isPureDir_all_iff_labels (L1 L2 : Labels) {d : Directive} (hd : isPureDi
     (letI := L1; d.interp s p1 next1 jmp1).All P1 ↔
       (letI := L2; d.interp s p2 next2 jmp2).All P2 := by
   cases d with
-  | label _ | byteArray _ | word _ _ => simp [isPureDir] at hd
+  | label _ | byteArray _ | word _ _ => cases hd
   | instr ins =>
     rcases ins with ⟨w, op⟩
-    simp only [isPureDir, isPureInstr] at hd
+    dsimp only [isPureDir, isPureInstr] at hd
     simp only [_root_.Directive.interp, Instr.interp, Effects.All]
     cases op with
     | LDR dst src =>
@@ -380,7 +397,7 @@ theorem isPureDir_all_iff_labels (L1 L2 : Labels) {d : Directive} (hd : isPureDi
       exact hnext _
     | ADR _ _ | ADRP _ _ | B _ | B_cond _ _ | BL _ | BLR _ | BR _ | RET _
     | CBZ _ _ | CBNZ _ _ | TBZ _ _ _ | TBNZ _ _ _ | NEON _ =>
-      simp [isPureOp] at hd
+      cases hd
     | _ =>
       exact hnext _
 
