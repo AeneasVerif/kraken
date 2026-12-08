@@ -12,7 +12,7 @@ import LeanQbe.T.FlatLemmas
 /-!
 # Sharded Kernel-Verified `bv2XorTwice` CDCL NV Witness (`Bitblast.NvCdcl.FullNvCdcl`)
 
-Composes the 22 checkpointed `NvKit.Shard` shards (`161,696` IR steps, `<= 14,144` steps/shard,
+Composes the 21 checkpointed `NvKit.Shard` shards (`156604` IR steps, `<= 14573` steps/shard,
 `<= 3.6 GiB` RSS) with the zero-hypothesis 184-function `bvCdclUTbl_compiles` certificate to
 establish a closed, arch-free, `<= std3` CDCL non-vacuity witness for `bv_solve_bytes` on
 `bv2XorTwice` (`¬(((x ^ (x <<< 1#2)) ^ (x <<< 1#2)) = x)`, `w = 2`, `184` B, `8,192` B workspace,
@@ -57,21 +57,21 @@ public section
   [bvCdclProgPtr.toNat, bvCdclProgLen.toNat, bvCdclWorkPtr.toNat, bvCdclWorkCap.toNat,
     bvCdclFuel.toNat]
 
-/-- Final post-state `WSlab` of `bv_solve_bytes` on `bv2XorTwice` (identical to `shard22Out`). -/
-@[expose] def bvCdclOutSlab : WSlab := shard22Out
+/-- Final post-state `WSlab` of `bv_solve_bytes` on `bv2XorTwice` (identical to `shard21Out`). -/
+@[expose] def bvCdclOutSlab : WSlab := shard21Out
 
-private theorem shard23_eval :
-    interpUMemo 4 bvCdclUTbl [shard22Memo] 533 [] (pushListRev bvCdclUArgs []) uf_517
+private theorem shard22_eval :
+    interpUMemo 3 bvCdclUTbl [shard21Memo] 532 [] (pushListRev bvCdclUArgs []) uf_481
       bvCdclInitSlab = some ([20], bvCdclOutSlab) := by
   t_kernel_rfl
 
 /-- Top-level checkpointed `USlabRun` certificate for `bv_solve_bytes` on `bv2XorTwice` (`rc = 20`,
-`161,696` IR steps across 22 checkpointed shards). -/
+`156604` IR steps across 21 checkpointed shards). -/
 theorem fullBvCdcl_run :
     USlabRun kbRawMod "bv_solve_bytes" [i64, i64, i64, i64, i64] [i64]
       bvCdclUArgs bvCdclInitSlab [20] bvCdclOutSlab :=
-  USlabRun.of_interpUMemo_singleton bvCdclUTbl_compiles (e := shard22Memo)
-    rfl shard22_run (fnId := 517) (by t_kernel_rfl) rfl shard23_eval
+  USlabRun.of_interpUMemo_singleton bvCdclUTbl_compiles (e := shard21Memo)
+    rfl shard21_run (fnId := 481) (by t_kernel_rfl) rfl shard22_eval
 
 private theorem bvCdcl_out_base : bvCdclOutSlab.base = bvCdclProgPtr.toNat := by t_kernel_rfl
 private theorem bvCdcl_out_len : bvCdclOutSlab.len = 8376 := by t_kernel_rfl

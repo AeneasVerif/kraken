@@ -13,7 +13,7 @@ import LeanQbe.T.FlatLemmas
 # Signatures, Prefix Membership & Kissat Leaf Lifting for `kbRawMod` (`Bitblast.NvCdcl.Sigs`)
 
 Defines `kbRawMod := { fns := kissatModule.fns ++ bitblastModule.fns, externs := [], exits := [] }`,
-`kbSigs := kissatSigs ++ bitblastSigs` (`518` entries), and proves `utblOkAt_lift_kissat` so all
+`kbSigs := kissatSigs ++ bitblastSigs` (`482` entries), and proves `utblOkAt_lift_kissat` so all
 certified Kissat `UTbl` leaves in `Kissat.NvCdcl.UTblLeaf1..6` lift to `kbRawMod` in O(1) without
 re-certifying (`<= std3`, `0` `Kissat.Proof.*` / `Bitblast.Proofs.*` imports).
 -/
@@ -31,47 +31,46 @@ open LeanQbe.T.Examples.Bitblast.Src.Full
 
 public section
 
-/-- Un-inlined linked `Kissat + Bitblast` module (`454 + 64 = 518` fns, `0` externs, `0` exits). -/
+/-- Un-inlined linked `Kissat + Bitblast` module (`418 + 64 = 482` fns, `0` externs, `0` exits). -/
 @[expose] def kbRawMod : Module :=
   { fns := kissatModule.fns ++ bitblastModule.fns, externs := [], exits := [] }
 
 /-- Literal `64`-entry signature table matching `Bitblast.Src.Full.bitblastModule.fns` 1-to-1. -/
 @[expose] def bitblastSigs : List SigEntry :=
   [("bv_read_u32", [i64, i64], [i32]), ("bv_count_atoms", [i64, i32], [i64]), ("bv_validate_node",
-  [i64, i64, i32, i32, i32], [.bool]), ("bv_validate", [i64, i64], [.bool]), ("bv_hash_pair",
-  [i32, i32], [i32]), ("bv_aig_init", [i64, i64, i32, i64, i32, i32], []), ("bv_mk_and", [i64,
-  i32, i32], [i32]), ("bv_aig_not", [i32], [i32]), ("bv_aig_or", [i64, i32, i32], [i32]),
-  ("bv_aig_xor", [i64, i32, i32], [i32]), ("bv_aig_beq", [i64, i32, i32], [i32]), ("bv_aig_ite",
-  [i64, i32, i32, i32], [i32]), ("bv_lits_mark", [i64], [i32]), ("bv_lits_release", [i64, i32],
-  []), ("bv_lits_alloc", [i64, i32], [i32]), ("bv_coi_mark", [i64, i32], []), ("bv_dec_len",
-  [i32], [i64]), ("bv_lit_bytes", [i32], [i64]), ("bv_write_dec", [i64, i32], [i64]),
-  ("bv_write_lit", [i64, i32], [i64]), ("bv_write_dimacs_hdr", [i64, i32, i32], [i64]),
-  ("bv_write_clause_end", [i64], [i64]), ("bv_dimacs_write", [i64, i32], [.bool]), ("bv_slice_ok",
-  [i64, i32, i32], [.bool]), ("bv_blast_extract", [i64, i32, i32, i32, i32], [i32]),
-  ("bv_blast_append", [i64, i32, i32, i32, i32], [i32]), ("bv_blast_not", [i64, i32, i32], [i32]),
-  ("bv_blast_bin_bitwise", [i64, i32, i32, i32, i32], [i32]), ("bv_blast_and", [i64, i32, i32,
-  i32], [i32]), ("bv_blast_or", [i64, i32, i32, i32], [i32]), ("bv_blast_xor", [i64, i32, i32,
-  i32], [i32]), ("bv_full_adder_carry", [i64, i32, i32, i32], [i32]), ("bv_blast_add", [i64, i32,
-  i32, i32], [i32]), ("bv_blast_eq", [i64, i32, i32, i32], [i32]), ("bv_blast_ult", [i64, i32,
-  i32, i32], [i32]), ("bv_blast_get_lsb_d", [i64, i32, i32, i32], [i32]), ("bv_copy_lits", [i64,
-  i32, i32, i32], []), ("bv_blast_replicate", [i64, i32, i32, i32], [i32]), ("bv_blast_rotl",
-  [i64, i32, i32, i32], [i32]), ("bv_blast_rotr", [i64, i32, i32, i32], [i32]), ("bv_blast_ashrc",
-  [i64, i32, i32, i32], [i32]), ("bv_blast_reverse", [i64, i32, i32], [i32]),
-  ("bv_blast_shift_var", [i64, i32, i32, i32, i32, i32], [i32]), ("bv_blast_shl", [i64, i32, i32,
-  i32, i32], [i32]), ("bv_blast_ushr", [i64, i32, i32, i32, i32], [i32]), ("bv_blast_ashr", [i64,
-  i32, i32, i32, i32], [i32]), ("bv_blast_mul", [i64, i32, i32, i32], [i32]), ("bv_blast_clz",
-  [i64, i32, i32], [i32]), ("bv_blast_ite_into", [i64, i32, i32, i32, i32, i32], [.bool]),
-  ("bv_blast_ite_slice", [i64, i32, i32, i32, i32], [i32]), ("bv_blast_sub_with_borrow", [i64,
-  i32, i32, i32, i32], [i32]), ("bv_blast_udiv_umod", [i64, i32, i32, i32, i32], [i32]),
-  ("bv_blast_udiv", [i64, i32, i32, i32], [i32]), ("bv_blast_umod", [i64, i32, i32, i32], [i32]),
-  ("bv_blast_add_into", [i64, i32, i32, i32, i32], [.bool]), ("bv_blast_cpop_layer", [i64, i32,
-  i32, i32, i32], [.bool]), ("bv_blast_cpop", [i64, i32, i32], [i32]), ("bv_eval_ops_core", [i64,
-  i32], [.bool]), ("bv_eval_ops_shift_mul", [i64, i32], [.bool]), ("bv_eval_ops_div_cpop", [i64,
-  i32], [.bool]), ("bv_eval_node", [i64, i32], [.bool]), ("bv_eval_program", [i64], [.bool]),
-  ("bv_init_workspace", [i64, i64, i64, i64], [.bool]), ("bv_solve_bytes", [i64, i64, i64, i64,
-  i64], [i64])]
+  [i64, i64, i32, i32, i32], [.bool]), ("bv_validate", [i64, i64], [.bool]), ("bv_hash_pair", [i32,
+  i32], [i32]), ("bv_aig_init", [i64, i64, i32, i64, i32, i32], []), ("bv_mk_and", [i64, i32, i32],
+  [i32]), ("bv_aig_not", [i32], [i32]), ("bv_aig_or", [i64, i32, i32], [i32]), ("bv_aig_xor", [i64,
+  i32, i32], [i32]), ("bv_aig_beq", [i64, i32, i32], [i32]), ("bv_aig_ite", [i64, i32, i32, i32],
+  [i32]), ("bv_lits_mark", [i64], [i32]), ("bv_lits_release", [i64, i32], []), ("bv_lits_alloc",
+  [i64, i32], [i32]), ("bv_coi_mark", [i64, i32], []), ("bv_dec_len", [i32], [i64]),
+  ("bv_lit_bytes", [i32], [i64]), ("bv_write_dec", [i64, i32], [i64]), ("bv_write_lit", [i64, i32],
+  [i64]), ("bv_write_dimacs_hdr", [i64, i32, i32], [i64]), ("bv_write_clause_end", [i64], [i64]),
+  ("bv_dimacs_write", [i64, i32], [.bool]), ("bv_slice_ok", [i64, i32, i32], [.bool]),
+  ("bv_blast_extract", [i64, i32, i32, i32, i32], [i32]), ("bv_blast_append", [i64, i32, i32, i32,
+  i32], [i32]), ("bv_blast_not", [i64, i32, i32], [i32]), ("bv_blast_bin_bitwise", [i64, i32, i32,
+  i32, i32], [i32]), ("bv_blast_and", [i64, i32, i32, i32], [i32]), ("bv_blast_or", [i64, i32, i32,
+  i32], [i32]), ("bv_blast_xor", [i64, i32, i32, i32], [i32]), ("bv_full_adder_carry", [i64, i32,
+  i32, i32], [i32]), ("bv_blast_add", [i64, i32, i32, i32], [i32]), ("bv_blast_eq", [i64, i32, i32,
+  i32], [i32]), ("bv_blast_ult", [i64, i32, i32, i32], [i32]), ("bv_blast_get_lsb_d", [i64, i32,
+  i32, i32], [i32]), ("bv_copy_lits", [i64, i32, i32, i32], []), ("bv_blast_replicate", [i64, i32,
+  i32, i32], [i32]), ("bv_blast_rotl", [i64, i32, i32, i32], [i32]), ("bv_blast_rotr", [i64, i32,
+  i32, i32], [i32]), ("bv_blast_ashrc", [i64, i32, i32, i32], [i32]), ("bv_blast_reverse", [i64,
+  i32, i32], [i32]), ("bv_blast_shift_var", [i64, i32, i32, i32, i32, i32], [i32]),
+  ("bv_blast_shl", [i64, i32, i32, i32, i32], [i32]), ("bv_blast_ushr", [i64, i32, i32, i32, i32],
+  [i32]), ("bv_blast_ashr", [i64, i32, i32, i32, i32], [i32]), ("bv_blast_mul", [i64, i32, i32,
+  i32], [i32]), ("bv_blast_clz", [i64, i32, i32], [i32]), ("bv_blast_ite_into", [i64, i32, i32,
+  i32, i32, i32], [.bool]), ("bv_blast_ite_slice", [i64, i32, i32, i32, i32], [i32]),
+  ("bv_blast_sub_with_borrow", [i64, i32, i32, i32, i32], [i32]), ("bv_blast_udiv_umod", [i64, i32,
+  i32, i32, i32], [i32]), ("bv_blast_udiv", [i64, i32, i32, i32], [i32]), ("bv_blast_umod", [i64,
+  i32, i32, i32], [i32]), ("bv_blast_add_into", [i64, i32, i32, i32, i32], [.bool]),
+  ("bv_blast_cpop_layer", [i64, i32, i32, i32, i32], [.bool]), ("bv_blast_cpop", [i64, i32, i32],
+  [i32]), ("bv_eval_ops_core", [i64, i32], [.bool]), ("bv_eval_ops_shift_mul", [i64, i32],
+  [.bool]), ("bv_eval_ops_div_cpop", [i64, i32], [.bool]), ("bv_eval_node", [i64, i32], [.bool]),
+  ("bv_eval_program", [i64], [.bool]), ("bv_init_workspace", [i64, i64, i64, i64], [.bool]),
+  ("bv_solve_bytes", [i64, i64, i64, i64, i64], [i64])]
 
-/-- Combined `518`-entry signature table matching `kbRawMod.fns` 1-to-1. -/
+/-- Combined `482`-entry signature table matching `kbRawMod.fns` 1-to-1. -/
 @[expose] def kbSigs : List SigEntry := kissatSigs ++ bitblastSigs
 
 private abbrev bpfx_0 := Src.Validate.fns
