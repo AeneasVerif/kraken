@@ -24,13 +24,11 @@ for `Cpc.Rare.Bytecode`:
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Examples.Cpc.Rare
 
 /-! ## 1. Little-Endian Byte ↔ `UInt32` Word Round-Trip -/
 
-theorem byteListToWordsLE_wordsToByteListLE :
+public theorem byteListToWordsLE_wordsToByteListLE :
     ∀ (ws : List UInt32), byteListToWordsLE (wordsToByteListLE ws) = some ws
   | [] => rfl
   | w :: ws => by
@@ -45,13 +43,13 @@ theorem byteListToWordsLE_wordsToByteListLE :
     rw [hw, byteListToWordsLE_wordsToByteListLE ws]
     rfl
 
-theorem bytesToWordsLE_wordsToBytesLE (ws : List UInt32) :
+public theorem bytesToWordsLE_wordsToBytesLE (ws : List UInt32) :
     bytesToWordsLE (wordsToBytesLE ws) = some ws := by
   simp [bytesToWordsLE, wordsToBytesLE, byteListToWordsLE_wordsToByteListLE]
 
 /-! ## 2. `pack4x8` / `pack2x8u16` Byte-Lane Projection Lemmas -/
 
-theorem u32_toNat_ofNat {n : Nat} (h : n < 4294967296) :
+public theorem u32_toNat_ofNat {n : Nat} (h : n < 4294967296) :
     (UInt32.ofNat n).toNat = n := by
   simp only [UInt32.toNat_ofNat']
   exact Nat.mod_eq_of_lt h
@@ -62,31 +60,31 @@ private theorem pack4x8_toNat {b0 b1 b2 b3 : Nat}
   unfold pack4x8
   exact u32_toNat_ofNat (by omega)
 
-theorem pack4x8_b0 {b0 b1 b2 b3 : Nat}
+public theorem pack4x8_b0 {b0 b1 b2 b3 : Nat}
     (h0 : b0 < 256) (h1 : b1 < 256) (h2 : b2 < 256) (h3 : b3 < 256) :
     (pack4x8 b0 b1 b2 b3).toNat % 256 = b0 := by
   rw [pack4x8_toNat h0 h1 h2 h3]
   omega
 
-theorem pack4x8_b1 {b0 b1 b2 b3 : Nat}
+public theorem pack4x8_b1 {b0 b1 b2 b3 : Nat}
     (h0 : b0 < 256) (h1 : b1 < 256) (h2 : b2 < 256) (h3 : b3 < 256) :
     ((pack4x8 b0 b1 b2 b3).toNat / 256) % 256 = b1 := by
   rw [pack4x8_toNat h0 h1 h2 h3]
   omega
 
-theorem pack4x8_b2 {b0 b1 b2 b3 : Nat}
+public theorem pack4x8_b2 {b0 b1 b2 b3 : Nat}
     (h0 : b0 < 256) (h1 : b1 < 256) (h2 : b2 < 256) (h3 : b3 < 256) :
     ((pack4x8 b0 b1 b2 b3).toNat / 65536) % 256 = b2 := by
   rw [pack4x8_toNat h0 h1 h2 h3]
   omega
 
-theorem pack4x8_b3 {b0 b1 b2 b3 : Nat}
+public theorem pack4x8_b3 {b0 b1 b2 b3 : Nat}
     (h0 : b0 < 256) (h1 : b1 < 256) (h2 : b2 < 256) (h3 : b3 < 256) :
     (pack4x8 b0 b1 b2 b3).toNat / 16777216 = b3 := by
   rw [pack4x8_toNat h0 h1 h2 h3]
   omega
 
-theorem pack4x8_hi16_zero {b0 b1 : Nat} (h0 : b0 < 256) (h1 : b1 < 256) :
+public theorem pack4x8_hi16_zero {b0 b1 : Nat} (h0 : b0 < 256) (h1 : b1 < 256) :
     (pack4x8 b0 b1 0 0).toNat / 65536 = 0 := by
   rw [pack4x8_toNat h0 h1 (by omega) (by omega)]
   omega
@@ -97,19 +95,19 @@ private theorem pack2x8u16_toNat {b0 b1 hi16 : Nat}
   unfold pack2x8u16
   exact u32_toNat_ofNat (by omega)
 
-theorem pack2x8u16_b0 {b0 b1 hi16 : Nat}
+public theorem pack2x8u16_b0 {b0 b1 hi16 : Nat}
     (h0 : b0 < 256) (h1 : b1 < 256) (hhi : hi16 < 65536) :
     (pack2x8u16 b0 b1 hi16).toNat % 256 = b0 := by
   rw [pack2x8u16_toNat h0 h1 hhi]
   omega
 
-theorem pack2x8u16_b1 {b0 b1 hi16 : Nat}
+public theorem pack2x8u16_b1 {b0 b1 hi16 : Nat}
     (h0 : b0 < 256) (h1 : b1 < 256) (hhi : hi16 < 65536) :
     ((pack2x8u16 b0 b1 hi16).toNat / 256) % 256 = b1 := by
   rw [pack2x8u16_toNat h0 h1 hhi]
   omega
 
-theorem pack2x8u16_hi16 {b0 b1 hi16 : Nat}
+public theorem pack2x8u16_hi16 {b0 b1 hi16 : Nat}
     (h0 : b0 < 256) (h1 : b1 < 256) (hhi : hi16 < 65536) :
     (pack2x8u16 b0 b1 hi16).toNat / 65536 = hi16 := by
   rw [pack2x8u16_toNat h0 h1 hhi]
@@ -132,14 +130,18 @@ private theorem decodeOneExprOpFields_append (op : ExprOp) (hop : op.wf = true)
       decodeOneExprOpFields (n % 256) ((n / 256) % 256) (n / 65536) tail = some (op, rest) := by
   cases op with
   | pushr rn =>
-    have hrn : rn < maxNumRegs := by simpa [ExprOp.wf] using hop
+    have hrn : rn < maxNumRegs := of_decide_eq_true hop
     have hrn256 : rn < 256 := by unfold maxNumRegs at hrn; omega
     have hlt := wireExprOp_lt .pushr
-    simp only [encodeExprOpWords, List.cons_append, List.nil_append]
+    dsimp only [encodeExprOpWords]
+    rw [List.cons_append, List.nil_append]
+    dsimp only
     rw [pack4x8_b0 hlt hrn256 (by omega) (by omega),
         pack4x8_b1 hlt hrn256 (by omega) (by omega),
         pack4x8_hi16_zero hlt hrn256]
-    simp [decodeOneExprOpFields, hlt, Wire.RareExprOp.ofUInt8?_toUInt8, hrn]
+    unfold decodeOneExprOpFields
+    rw [ite_eq_right (by decide)]
+    exact ite_eq_left hrn
   | pushi imm =>
     have himm : imm.toNat < 18446744073709551616 := imm.toBitVec.isLt
     have hlt := wireExprOp_lt .pushi
@@ -149,64 +151,22 @@ private theorem decodeOneExprOpFields_append (op : ExprOp) (hop : op.wf = true)
       u32_toNat_ofNat (by omega)
     have hs : imm.toNat % 4294967296 + (imm.toNat / 4294967296) * 4294967296 = imm.toNat := by
       omega
-    simp only [encodeExprOpWords, List.cons_append, List.nil_append]
+    dsimp only [encodeExprOpWords]
+    simp only [List.cons_append, List.nil_append]
     rw [pack4x8_b0 hlt (by omega) (by omega) (by omega),
         pack4x8_b1 hlt (by omega) (by omega) (by omega),
         pack4x8_hi16_zero hlt (by omega)]
     unfold decodeOneExprOpFields
+    rw [ite_eq_right (by decide), UInt8.ofNat_toNat, Wire.RareExprOp.ofUInt8?_toUInt8]
     dsimp only
-    simp only [hlt, decide_true, Bool.not_true, bne_self_eq_false, Bool.false_or,
-      Bool.false_eq_true, ↓reduceIte, UInt8.ofNat_toNat, Wire.RareExprOp.ofUInt8?_toUInt8,
-      beq_self_eq_true]
-    rw [hlo, hhiw, hs, UInt64.ofNat_toNat]
-  | add =>
-    have hlt := wireExprOp_lt .add
-    simp only [encodeExprOpWords, List.cons_append, List.nil_append]
-    rw [pack4x8_b0 hlt (by omega) (by omega) (by omega),
-        pack4x8_b1 hlt (by omega) (by omega) (by omega),
-        pack4x8_hi16_zero hlt (by omega)]
-    simp [decodeOneExprOpFields, hlt, Wire.RareExprOp.ofUInt8?_toUInt8]
-  | sub =>
-    have hlt := wireExprOp_lt .sub
-    simp only [encodeExprOpWords, List.cons_append, List.nil_append]
-    rw [pack4x8_b0 hlt (by omega) (by omega) (by omega),
-        pack4x8_b1 hlt (by omega) (by omega) (by omega),
-        pack4x8_hi16_zero hlt (by omega)]
-    simp [decodeOneExprOpFields, hlt, Wire.RareExprOp.ofUInt8?_toUInt8]
-  | mul =>
-    have hlt := wireExprOp_lt .mul
-    simp only [encodeExprOpWords, List.cons_append, List.nil_append]
-    rw [pack4x8_b0 hlt (by omega) (by omega) (by omega),
-        pack4x8_b1 hlt (by omega) (by omega) (by omega),
-        pack4x8_hi16_zero hlt (by omega)]
-    simp [decodeOneExprOpFields, hlt, Wire.RareExprOp.ofUInt8?_toUInt8]
-  | pow2 =>
-    have hlt := wireExprOp_lt .pow2
-    simp only [encodeExprOpWords, List.cons_append, List.nil_append]
-    rw [pack4x8_b0 hlt (by omega) (by omega) (by omega),
-        pack4x8_b1 hlt (by omega) (by omega) (by omega),
-        pack4x8_hi16_zero hlt (by omega)]
-    simp [decodeOneExprOpFields, hlt, Wire.RareExprOp.ofUInt8?_toUInt8]
-  | div =>
-    have hlt := wireExprOp_lt .div
-    simp only [encodeExprOpWords, List.cons_append, List.nil_append]
-    rw [pack4x8_b0 hlt (by omega) (by omega) (by omega),
-        pack4x8_b1 hlt (by omega) (by omega) (by omega),
-        pack4x8_hi16_zero hlt (by omega)]
-    simp [decodeOneExprOpFields, hlt, Wire.RareExprOp.ofUInt8?_toUInt8]
-  | mod =>
-    have hlt := wireExprOp_lt .mod
-    simp only [encodeExprOpWords, List.cons_append, List.nil_append]
-    rw [pack4x8_b0 hlt (by omega) (by omega) (by omega),
-        pack4x8_b1 hlt (by omega) (by omega) (by omega),
-        pack4x8_hi16_zero hlt (by omega)]
-    simp [decodeOneExprOpFields, hlt, Wire.RareExprOp.ofUInt8?_toUInt8]
+    rw [ite_eq_left (beq_self_eq_true 0), hlo, hhiw, hs, UInt64.ofNat_toNat]
+  | add | sub | mul | pow2 | div | mod => rfl
 
 private theorem encodeExprOpWords_ne_nil (op : ExprOp) (tail : List UInt32) :
     encodeExprOpWords op ++ tail ≠ [] := by
-  cases op <;> simp [encodeExprOpWords]
+  cases op <;> intro h <;> cases h
 
-theorem decodeExprWords_append :
+public theorem decodeExprWords_append :
     ∀ (e : List ExprOp),
       e.all ExprOp.wf = true →
       ∀ (rest : List UInt32),
@@ -219,7 +179,8 @@ theorem decodeExprWords_append :
     let tail := encodeExprWords ops ++ rest
     have h1 := decodeOneExprOpFields_append op hop tail
     have hne := encodeExprOpWords_ne_nil op tail
-    simp only [List.length_cons, encodeExprWords, List.append_assoc]
+    dsimp only [List.length, encodeExprWords]
+    rw [List.append_assoc]
     change decodeExprWords (ops.length + 1) (encodeExprOpWords op ++ tail) =
       some (op :: ops, rest)
     cases hws : encodeExprOpWords op ++ tail with
@@ -238,75 +199,87 @@ private theorem decodeBvxKind_encodeBvxKind (k : BvxKind) :
   cases k <;> rfl
 
 private theorem encodeBvxKind_lt (k : BvxKind) : encodeBvxKind k < 256 := by
-  cases k <;> simp [encodeBvxKind, bvxKindToWire, Wire.RareBvxKind.toUInt8] <;> omega
+  cases k <;> decide
 
 private theorem decodeNumRel_encodeNumRel (r : NumRel) :
     decodeNumRel (encodeNumRel r) = some r := by
   cases r <;> rfl
 
 private theorem encodeNumRel_lt (r : NumRel) : encodeNumRel r < 256 := by
-  cases r <;> simp [encodeNumRel, numRelToWire, Wire.RareRel.toUInt8] <;> omega
+  cases r <;> decide
 
 private theorem decodeLitPred_encodeLitPred (p : LitPred) :
     decodeLitPred (encodeLitPred p) = some p := by
   cases p <;> rfl
 
 private theorem encodeLitPred_lt (p : LitPred) : encodeLitPred p < 256 := by
-  cases p <;> simp [encodeLitPred, litPredToWire, Wire.RareLitPred.toUInt8] <;> omega
+  cases p <;> decide
 
 private theorem decodeSortGuard_encodeSortGuard {kind : SortGuard} (hw : kind.wf = true) :
     let (kt, arg) := encodeSortGuard kind
     kt < 256 ∧ arg < 256 ∧ decodeSortGuard kt arg = some kind := by
   cases kind with
   | bool | int | real | seq =>
-    simp [encodeSortGuard, decodeSortGuard, Wire.RareSortGuard.toUInt8,
-      Wire.RareSortGuard.ofUInt8?]
+    exact ⟨by decide, by decide, rfl⟩
   | bv rw =>
-    have hrw : rw < maxNumRegs := by simpa [SortGuard.wf] using hw
-    have hrw16 : rw < 16 := by simpa [maxNumRegs] using hrw
-    refine ⟨?_, by omega, ?_⟩
-    · simp [Wire.RareSortGuard.toUInt8]
-    · simp [decodeSortGuard, Wire.RareSortGuard.toUInt8,
-        Wire.RareSortGuard.ofUInt8?, maxNumRegs, hrw16]
+    have hrw : rw < maxNumRegs := of_decide_eq_true hw
+    have hrw256 : rw < 256 := by unfold maxNumRegs at hrw; omega
+    refine ⟨by decide, hrw256, ?_⟩
+    unfold decodeSortGuard
+    rw [ite_eq_left (by decide)]
+    exact ite_eq_left hrw
   | same r2 =>
-    have hr2 : r2 < maxTermRegs := by simpa [SortGuard.wf] using hw
-    have hr32 : r2 < 32 := by simpa [maxTermRegs] using hr2
-    refine ⟨?_, by omega, ?_⟩
-    · simp [Wire.RareSortGuard.toUInt8]
-    · simp [decodeSortGuard, Wire.RareSortGuard.toUInt8,
-        Wire.RareSortGuard.ofUInt8?, maxTermRegs, hr32]
+    have hr2 : r2 < maxTermRegs := of_decide_eq_true hw
+    have hr256 : r2 < 256 := by unfold maxTermRegs at hr2; omega
+    refine ⟨by decide, hr256, ?_⟩
+    unfold decodeSortGuard
+    rw [ite_eq_left (by decide)]
+    exact ite_eq_left hr2
 
-theorem decodeOneInstrWords_append (ins : Instr) (hwf : ins.wordWf = true)
+public theorem decodeOneInstrWords_append (ins : Instr) (hwf : ins.wordWf = true)
     (rest : List UInt32) :
     decodeOneInstrWords (encodeInstrWords ins ++ rest) = some (ins, rest) := by
   cases ins with
   | end_ => rfl
   | concl => rfl
   | prem k =>
-    have hk : k < 256 := by simpa [Instr.wordWf] using hwf
+    have hk : k < 256 := of_decide_eq_true hwf
     have hlt := wireOp_lt .prem
-    simp only [encodeInstrWords, List.cons_append, List.nil_append, decodeOneInstrWords, opcPrem]
+    dsimp only [encodeInstrWords, opcPrem]
+    rw [List.cons_append, List.nil_append]
+    dsimp only [decodeOneInstrWords]
     rw [pack4x8_b0 hlt hk (by omega) (by omega),
         pack4x8_b1 hlt hk (by omega) (by omega),
         pack4x8_hi16_zero hlt hk]
-    simp [decodeOneInstrFields, hlt, Wire.RareOp.ofUInt8?_toUInt8]
+    unfold decodeOneInstrFields
+    rw [ite_eq_right (by decide)]
+    rfl
   | var slot =>
-    have hs : slot < 256 := by simpa [Instr.wordWf] using hwf
+    have hs : slot < 256 := of_decide_eq_true hwf
     have hlt := wireOp_lt .var
-    simp only [encodeInstrWords, List.cons_append, List.nil_append, decodeOneInstrWords, opcVar]
+    dsimp only [encodeInstrWords, opcVar]
+    rw [List.cons_append, List.nil_append]
+    dsimp only [decodeOneInstrWords]
     rw [pack4x8_b0 hlt hs (by omega) (by omega),
         pack4x8_b1 hlt hs (by omega) (by omega),
         pack4x8_hi16_zero hlt hs]
-    simp [decodeOneInstrFields, hlt, Wire.RareOp.ofUInt8?_toUInt8]
+    unfold decodeOneInstrFields
+    rw [ite_eq_right (by decide)]
+    rfl
   | app op n =>
-    have hn : n < 256 := by simpa [Instr.wordWf] using hwf
+    have hn : n < 256 := of_decide_eq_true hwf
     have hop : op.toNat < 65536 := op.toBitVec.isLt
     have hlt := wireOp_lt .app
-    simp only [encodeInstrWords, List.cons_append, List.nil_append, decodeOneInstrWords, opcApp]
+    dsimp only [encodeInstrWords, opcApp]
+    rw [List.cons_append, List.nil_append]
+    dsimp only [decodeOneInstrWords]
     rw [pack2x8u16_b0 hlt hn hop, pack2x8u16_b1 hlt hn hop, pack2x8u16_hi16 hlt hn hop]
-    simp [decodeOneInstrFields, hlt, Wire.RareOp.ofUInt8?_toUInt8, UInt16.ofNat_toNat]
+    unfold decodeOneInstrFields
+    rw [ite_eq_right (by decide), UInt8.ofNat_toNat, Wire.RareOp.ofUInt8?_toUInt8]
+    dsimp only
+    rw [UInt16.ofNat_toNat]
   | appv op m se =>
-    have hmLt : m < 128 := by simpa [Instr.wordWf] using hwf
+    have hmLt : m < 128 := of_decide_eq_true hwf
     have hop : op.toNat < 65536 := op.toBitVec.isLt
     let b1 := m + if se then 128 else 0
     have hb1 : b1 < 256 := by cases se <;> dsimp [b1] <;> omega
@@ -318,170 +291,233 @@ theorem decodeOneInstrWords_append (ins : Instr) (hwf : ins.wordWf = true)
       · dsimp [b1]; simp only [decide_eq_true_eq]; omega
     change decodeOneInstrWords (pack2x8u16 opcAppv b1 op.toNat :: rest) =
       some (.appv op m se, rest)
-    simp only [decodeOneInstrWords, opcAppv]
+    dsimp only [decodeOneInstrWords, opcAppv]
     rw [pack2x8u16_b0 hlt hb1 hop, pack2x8u16_b1 hlt hb1 hop, pack2x8u16_hi16 hlt hb1 hop]
-    simp [decodeOneInstrFields, hlt, Wire.RareOp.ofUInt8?_toUInt8, hm, hse, UInt16.ofNat_toNat]
+    unfold decodeOneInstrFields
+    rw [ite_eq_right (by decide), UInt8.ofNat_toNat, Wire.RareOp.ofUInt8?_toUInt8]
+    dsimp only
+    rw [hm, hse, UInt16.ofNat_toNat]
   | list l =>
-    have hl : l < maxListRegs := by simpa [Instr.wordWf] using hwf
+    have hl : l < maxListRegs := of_decide_eq_true hwf
     have hl256 : l < 256 := by unfold maxListRegs at hl; omega
     have hlt := wireOp_lt .list
-    simp only [encodeInstrWords, List.cons_append, List.nil_append, decodeOneInstrWords, opcList]
+    dsimp only [encodeInstrWords, opcList]
+    rw [List.cons_append, List.nil_append]
+    dsimp only [decodeOneInstrWords]
     rw [pack4x8_b0 hlt hl256 (by omega) (by omega),
         pack4x8_b1 hlt hl256 (by omega) (by omega),
         pack4x8_hi16_zero hlt hl256]
-    simp [decodeOneInstrFields, hlt, Wire.RareOp.ofUInt8?_toUInt8, hl]
+    unfold decodeOneInstrFields
+    rw [ite_eq_right (by decide), UInt8.ofNat_toNat, Wire.RareOp.ofUInt8?_toUInt8]
+    dsimp only
+    simp only [hl, decide_true, beq_self_eq_true, Bool.and_self, ↓reduceIte]
   | const c =>
     have hc : c.toNat < 65536 := c.toBitVec.isLt
     have hlt := wireOp_lt .const
-    simp only [encodeInstrWords, List.cons_append, List.nil_append, decodeOneInstrWords, opcConst]
+    dsimp only [encodeInstrWords, opcConst]
+    rw [List.cons_append, List.nil_append]
+    dsimp only [decodeOneInstrWords]
     rw [pack2x8u16_b0 hlt (by omega) hc,
         pack2x8u16_b1 hlt (by omega) hc,
         pack2x8u16_hi16 hlt (by omega) hc]
-    simp [decodeOneInstrFields, hlt, Wire.RareOp.ofUInt8?_toUInt8, UInt16.ofNat_toNat]
+    unfold decodeOneInstrFields
+    rw [ite_eq_right (by decide), UInt8.ofNat_toNat, Wire.RareOp.ofUInt8?_toUInt8]
+    dsimp only
+    rw [ite_eq_left (beq_self_eq_true 0), UInt16.ofNat_toNat]
   | num r =>
-    have hr : r < maxTermRegs := by simpa [Instr.wordWf] using hwf
+    have hr : r < maxTermRegs := of_decide_eq_true hwf
     have hr256 : r < 256 := by unfold maxTermRegs at hr; omega
     have hlt := wireOp_lt .num
-    simp only [encodeInstrWords, List.cons_append, List.nil_append, decodeOneInstrWords, opcNum]
+    dsimp only [encodeInstrWords, opcNum]
+    rw [List.cons_append, List.nil_append]
+    dsimp only [decodeOneInstrWords]
     rw [pack4x8_b0 hlt hr256 (by omega) (by omega),
         pack4x8_b1 hlt hr256 (by omega) (by omega),
         pack4x8_hi16_zero hlt hr256]
-    simp [decodeOneInstrFields, hlt, Wire.RareOp.ofUInt8?_toUInt8, hr]
+    unfold decodeOneInstrFields
+    rw [ite_eq_right (by decide), UInt8.ofNat_toNat, Wire.RareOp.ofUInt8?_toUInt8]
+    dsimp only
+    simp only [hr, decide_true, beq_self_eq_true, Bool.and_self, ↓reduceIte]
   | numx e =>
-    simp only [Instr.wordWf, exprWf, Bool.and_eq_true] at hwf
+    dsimp only [Instr.wordWf, exprWf] at hwf
+    simp only [Bool.and_eq_true] at hwf
     rcases hwf with ⟨hlen0, hall⟩
-    have hlen : e.length < 256 := by simpa using hlen0
+    have hlen : e.length < 256 := of_decide_eq_true hlen0
     have hlt := wireOp_lt .numx
-    simp only [encodeInstrWords, List.cons_append, decodeOneInstrWords, opcNumx]
+    dsimp only [encodeInstrWords, opcNumx]
+    rw [List.cons_append]
+    dsimp only [decodeOneInstrWords]
     rw [pack4x8_b0 hlt hlen (by omega) (by omega),
         pack4x8_b1 hlt hlen (by omega) (by omega),
         pack4x8_hi16_zero hlt hlen]
-    simp [decodeOneInstrFields, hlt, Wire.RareOp.ofUInt8?_toUInt8,
-      decodeExprWords_append e hall rest]
+    unfold decodeOneInstrFields
+    rw [ite_eq_right (by decide), UInt8.ofNat_toNat, Wire.RareOp.ofUInt8?_toUInt8]
+    dsimp only
+    rw [ite_eq_left (beq_self_eq_true 0), decodeExprWords_append e hall rest]
   | bvlit rv rw =>
-    simp only [Instr.wordWf, Bool.and_eq_true] at hwf
+    dsimp only [Instr.wordWf] at hwf
+    simp only [Bool.and_eq_true] at hwf
     rcases hwf with ⟨hrv0, hrw0⟩
-    have hrv : rv < maxTermRegs := by simpa using hrv0
-    have hrw : rw < maxNumRegs := by simpa using hrw0
+    have hrv : rv < maxTermRegs := of_decide_eq_true hrv0
+    have hrw : rw < maxNumRegs := of_decide_eq_true hrw0
     have hrv256 : rv < 256 := by unfold maxTermRegs at hrv; omega
     have hrw256 : rw < 256 := by unfold maxNumRegs at hrw; omega
     have hlt := wireOp_lt .bvlit
-    simp only [encodeInstrWords, List.cons_append, List.nil_append, decodeOneInstrWords,
-      opcBvlit]
+    dsimp only [encodeInstrWords, opcBvlit]
+    rw [List.cons_append, List.nil_append]
+    dsimp only [decodeOneInstrWords]
     rw [pack4x8_b0 hlt hrv256 hrw256 (by omega),
         pack4x8_b1 hlt hrv256 hrw256 (by omega),
         pack4x8_b2 hlt hrv256 hrw256 (by omega),
         pack4x8_b3 hlt hrv256 hrw256 (by omega)]
-    simp [decodeOneInstrFields, hlt, Wire.RareOp.ofUInt8?_toUInt8, hrv, hrw]
+    unfold decodeOneInstrFields
+    rw [ite_eq_right (by decide), UInt8.ofNat_toNat, Wire.RareOp.ofUInt8?_toUInt8]
+    dsimp only
+    simp only [hrv, hrw, decide_true, beq_self_eq_true, Bool.and_self, ↓reduceIte]
   | bvx k e1 e2 =>
-    simp only [Instr.wordWf, exprWf, Bool.and_eq_true] at hwf
+    dsimp only [Instr.wordWf, exprWf] at hwf
+    simp only [Bool.and_eq_true] at hwf
     rcases hwf with ⟨⟨hl10, ha1⟩, ⟨hl20, ha2⟩⟩
-    have hl1 : e1.length < 256 := by simpa using hl10
-    have hl2 : e2.length < 256 := by simpa using hl20
+    have hl1 : e1.length < 256 := of_decide_eq_true hl10
+    have hl2 : e2.length < 256 := of_decide_eq_true hl20
     have hk := encodeBvxKind_lt k
     have hlt := wireOp_lt .bvx
-    simp only [encodeInstrWords, List.cons_append, List.append_assoc, decodeOneInstrWords, opcBvx]
+    dsimp only [encodeInstrWords, opcBvx]
+    rw [List.cons_append, List.append_assoc]
+    dsimp only [decodeOneInstrWords]
     rw [pack4x8_b0 hlt hk hl1 hl2,
         pack4x8_b1 hlt hk hl1 hl2,
         pack4x8_b2 hlt hk hl1 hl2,
         pack4x8_b3 hlt hk hl1 hl2]
-    simp [decodeOneInstrFields, hlt, Wire.RareOp.ofUInt8?_toUInt8, decodeBvxKind_encodeBvxKind,
-      decodeExprWords_append e1 ha1 (encodeExprWords e2 ++ rest),
-      decodeExprWords_append e2 ha2 rest]
+    unfold decodeOneInstrFields
+    rw [ite_eq_right (by decide), UInt8.ofNat_toNat, Wire.RareOp.ofUInt8?_toUInt8]
+    dsimp only
+    rw [decodeBvxKind_encodeBvxKind,
+      decodeExprWords_append e1 ha1 (encodeExprWords e2 ++ rest)]
+    dsimp only
+    rw [decodeExprWords_append e2 ha2 rest]
   | sort r kind =>
-    simp only [Instr.wordWf, Bool.and_eq_true] at hwf
+    dsimp only [Instr.wordWf] at hwf
+    simp only [Bool.and_eq_true] at hwf
     rcases hwf with ⟨hr0, hkw⟩
-    have hr : r < maxTermRegs := by simpa using hr0
+    have hr : r < maxTermRegs := of_decide_eq_true hr0
     have hr256 : r < 256 := by unfold maxTermRegs at hr; omega
     have hsg := decodeSortGuard_encodeSortGuard hkw
     rcases hks : encodeSortGuard kind with ⟨kt, arg⟩
     rw [hks] at hsg
     rcases hsg with ⟨hkt, harg, hdec⟩
     have hlt := wireOp_lt .sort
-    simp only [encodeInstrWords, hks, List.cons_append, List.nil_append, decodeOneInstrWords,
-      opcSort]
+    dsimp only [encodeInstrWords, opcSort]
+    rw [hks, List.cons_append, List.nil_append]
+    dsimp only [decodeOneInstrWords]
     rw [pack4x8_b0 hlt hr256 hkt harg,
         pack4x8_b1 hlt hr256 hkt harg,
         pack4x8_b2 hlt hr256 hkt harg,
         pack4x8_b3 hlt hr256 hkt harg]
-    simp [decodeOneInstrFields, hlt, Wire.RareOp.ofUInt8?_toUInt8, hr, hdec]
+    unfold decodeOneInstrFields
+    rw [ite_eq_right (by decide), UInt8.ofNat_toNat, Wire.RareOp.ofUInt8?_toUInt8]
+    dsimp only
+    rw [ite_eq_left hr, hdec]
   | numv rn r =>
-    simp only [Instr.wordWf, Bool.and_eq_true] at hwf
+    dsimp only [Instr.wordWf] at hwf
+    simp only [Bool.and_eq_true] at hwf
     rcases hwf with ⟨hrn0, hr0⟩
-    have hrn : rn < maxNumRegs := by simpa using hrn0
-    have hr : r < maxTermRegs := by simpa using hr0
+    have hrn : rn < maxNumRegs := of_decide_eq_true hrn0
+    have hr : r < maxTermRegs := of_decide_eq_true hr0
     have hrn256 : rn < 256 := by unfold maxNumRegs at hrn; omega
     have hr256 : r < 256 := by unfold maxTermRegs at hr; omega
     have hlt := wireOp_lt .numv
-    simp only [encodeInstrWords, List.cons_append, List.nil_append, decodeOneInstrWords, opcNumv]
+    dsimp only [encodeInstrWords, opcNumv]
+    rw [List.cons_append, List.nil_append]
+    dsimp only [decodeOneInstrWords]
     rw [pack4x8_b0 hlt hrn256 hr256 (by omega),
         pack4x8_b1 hlt hrn256 hr256 (by omega),
         pack4x8_b2 hlt hrn256 hr256 (by omega),
         pack4x8_b3 hlt hrn256 hr256 (by omega)]
-    simp [decodeOneInstrFields, hlt, Wire.RareOp.ofUInt8?_toUInt8, hrn, hr]
+    unfold decodeOneInstrFields
+    rw [ite_eq_right (by decide), UInt8.ofNat_toNat, Wire.RareOp.ofUInt8?_toUInt8]
+    dsimp only
+    simp only [hrn, hr, decide_true, beq_self_eq_true, Bool.and_self, ↓reduceIte]
   | width rn r =>
-    simp only [Instr.wordWf, Bool.and_eq_true] at hwf
+    dsimp only [Instr.wordWf] at hwf
+    simp only [Bool.and_eq_true] at hwf
     rcases hwf with ⟨hrn0, hr0⟩
-    have hrn : rn < maxNumRegs := by simpa using hrn0
-    have hr : r < maxTermRegs := by simpa using hr0
+    have hrn : rn < maxNumRegs := of_decide_eq_true hrn0
+    have hr : r < maxTermRegs := of_decide_eq_true hr0
     have hrn256 : rn < 256 := by unfold maxNumRegs at hrn; omega
     have hr256 : r < 256 := by unfold maxTermRegs at hr; omega
     have hlt := wireOp_lt .width
-    simp only [encodeInstrWords, List.cons_append, List.nil_append, decodeOneInstrWords,
-      opcWidth]
+    dsimp only [encodeInstrWords, opcWidth]
+    rw [List.cons_append, List.nil_append]
+    dsimp only [decodeOneInstrWords]
     rw [pack4x8_b0 hlt hrn256 hr256 (by omega),
         pack4x8_b1 hlt hrn256 hr256 (by omega),
         pack4x8_b2 hlt hrn256 hr256 (by omega),
         pack4x8_b3 hlt hrn256 hr256 (by omega)]
-    simp [decodeOneInstrFields, hlt, Wire.RareOp.ofUInt8?_toUInt8, hrn, hr]
+    unfold decodeOneInstrFields
+    rw [ite_eq_right (by decide), UInt8.ofNat_toNat, Wire.RareOp.ofUInt8?_toUInt8]
+    dsimp only
+    simp only [hrn, hr, decide_true, beq_self_eq_true, Bool.and_self, ↓reduceIte]
   | gnum rel e1 e2 =>
-    simp only [Instr.wordWf, exprWf, Bool.and_eq_true] at hwf
+    dsimp only [Instr.wordWf, exprWf] at hwf
+    simp only [Bool.and_eq_true] at hwf
     rcases hwf with ⟨⟨hl10, ha1⟩, ⟨hl20, ha2⟩⟩
-    have hl1 : e1.length < 256 := by simpa using hl10
-    have hl2 : e2.length < 256 := by simpa using hl20
+    have hl1 : e1.length < 256 := of_decide_eq_true hl10
+    have hl2 : e2.length < 256 := of_decide_eq_true hl20
     have hrel := encodeNumRel_lt rel
     have hlt := wireOp_lt .gnum
-    simp only [encodeInstrWords, List.cons_append, List.append_assoc, decodeOneInstrWords,
-      opcGnum]
+    dsimp only [encodeInstrWords, opcGnum]
+    rw [List.cons_append, List.append_assoc]
+    dsimp only [decodeOneInstrWords]
     rw [pack4x8_b0 hlt hrel hl1 hl2,
         pack4x8_b1 hlt hrel hl1 hl2,
         pack4x8_b2 hlt hrel hl1 hl2,
         pack4x8_b3 hlt hrel hl1 hl2]
-    simp [decodeOneInstrFields, hlt, Wire.RareOp.ofUInt8?_toUInt8, decodeNumRel_encodeNumRel,
-      decodeExprWords_append e1 ha1 (encodeExprWords e2 ++ rest),
-      decodeExprWords_append e2 ha2 rest]
+    unfold decodeOneInstrFields
+    rw [ite_eq_right (by decide), UInt8.ofNat_toNat, Wire.RareOp.ofUInt8?_toUInt8]
+    dsimp only
+    rw [decodeNumRel_encodeNumRel,
+      decodeExprWords_append e1 ha1 (encodeExprWords e2 ++ rest)]
+    dsimp only
+    rw [decodeExprWords_append e2 ha2 rest]
   | glit pred r e =>
-    simp only [Instr.wordWf, exprWf, Bool.and_eq_true] at hwf
+    dsimp only [Instr.wordWf, exprWf] at hwf
+    simp only [Bool.and_eq_true] at hwf
     rcases hwf with ⟨hr0, ⟨hle0, hae⟩⟩
-    have hr : r < maxTermRegs := by simpa using hr0
-    have hle : e.length < 256 := by simpa using hle0
+    have hr : r < maxTermRegs := of_decide_eq_true hr0
+    have hle : e.length < 256 := of_decide_eq_true hle0
     have hr256 : r < 256 := by unfold maxTermRegs at hr; omega
     have hpred := encodeLitPred_lt pred
     have hlt := wireOp_lt .glit
-    simp only [encodeInstrWords, List.cons_append, decodeOneInstrWords, opcGlit]
+    dsimp only [encodeInstrWords, opcGlit]
+    rw [List.cons_append]
+    dsimp only [decodeOneInstrWords]
     rw [pack4x8_b0 hlt hpred hr256 hle,
         pack4x8_b1 hlt hpred hr256 hle,
         pack4x8_b2 hlt hpred hr256 hle,
         pack4x8_b3 hlt hpred hr256 hle]
-    simp [decodeOneInstrFields, hlt, Wire.RareOp.ofUInt8?_toUInt8, hr, decodeLitPred_encodeLitPred,
-      decodeExprWords_append e hae rest]
+    unfold decodeOneInstrFields
+    rw [ite_eq_right (by decide), UInt8.ofNat_toNat, Wire.RareOp.ofUInt8?_toUInt8]
+    dsimp only
+    rw [ite_eq_left hr, decodeLitPred_encodeLitPred, decodeExprWords_append e hae rest]
 
 private theorem encodeInstrWords_len_pos (ins : Instr) :
     1 ≤ (encodeInstrWords ins).length := by
-  cases ins <;> simp [encodeInstrWords]
+  cases ins <;> exact Nat.succ_le_succ (Nat.zero_le _)
 
 private theorem encodeInstrsWords_len_ge :
     ∀ (inss : List Instr), inss.length ≤ (encodeInstrsWords inss).length
   | [] => Nat.le_refl 0
   | ins :: rest => by
-    simp only [List.length_cons, encodeInstrsWords, List.length_append]
+    dsimp only [List.length, encodeInstrsWords]
+    rw [List.length_append]
     have h1 := encodeInstrWords_len_pos ins
     have h2 := encodeInstrsWords_len_ge rest
     omega
 
 private theorem encodeInstrWords_ne_nil (ins : Instr) (tail : List UInt32) :
     encodeInstrWords ins ++ tail ≠ [] := by
-  cases ins <;> simp [encodeInstrWords]
+  cases ins <;> intro h <;> cases h
 
 private theorem decodeInstrsWordsGo_encodeInstrsWords :
     ∀ (inss : List Instr) (fuel : Nat),
@@ -490,21 +526,22 @@ private theorem decodeInstrsWordsGo_encodeInstrsWords :
       decodeInstrsWordsGo fuel (encodeInstrsWords inss) = some inss
   | [], 0, _, _ => rfl
   | [], _ + 1, _, _ => rfl
-  | _ :: _, 0, _, hlen => by simp at hlen
+  | _ :: _, 0, _, hlen => by cases hlen
   | ins :: rest, fuel + 1, hwf, hlen => by
     simp only [List.all_cons, Bool.and_eq_true] at hwf
     rcases hwf with ⟨hins, hrest⟩
     simp only [List.length_cons] at hlen
     have hne := encodeInstrWords_ne_nil ins (encodeInstrsWords rest)
-    simp only [encodeInstrsWords]
+    dsimp only [encodeInstrsWords]
     cases hws : encodeInstrWords ins ++ encodeInstrsWords rest with
     | nil => exact False.elim (hne hws)
     | cons w wsTail =>
-      simp only [decodeInstrsWordsGo, ← hws,
-        decodeOneInstrWords_append ins hins (encodeInstrsWords rest),
-        decodeInstrsWordsGo_encodeInstrsWords rest fuel hrest (by omega)]
+      dsimp only [decodeInstrsWordsGo]
+      rw [← hws, decodeOneInstrWords_append ins hins (encodeInstrsWords rest)]
+      dsimp only
+      rw [decodeInstrsWordsGo_encodeInstrsWords rest fuel hrest (by omega)]
 
-theorem decodeInstrsWords_encodeInstrsWords (inss : List Instr)
+public theorem decodeInstrsWords_encodeInstrsWords (inss : List Instr)
     (hwf : inss.all Instr.wordWf = true) :
     decodeInstrsWords (encodeInstrsWords inss) = some inss :=
   decodeInstrsWordsGo_encodeInstrsWords inss (encodeInstrsWords inss).length hwf
@@ -514,48 +551,79 @@ theorem decodeInstrsWords_encodeInstrsWords (inss : List Instr)
 
 private theorem compileGuard_wordWf {g : Guard} (hg : g.wf = true) :
     (compileGuard g).wordWf = true := by
-  cases g <;> simpa [compileGuard, Instr.wordWf, Guard.wf] using hg
+  cases g <;> exact hg
 
 private theorem decompileGuard_compileGuard {g : Guard} (hg : g.wf = true) :
     decompileGuard (compileGuard g) = some g := by
-  cases g <;> simp [compileGuard, decompileGuard, hg]
+  cases g <;> (dsimp only [compileGuard, decompileGuard]; rw [ite_eq_left hg])
+
+private theorem ite_some_eq {α : Type} {c : Bool} {x y : α}
+    (h : (if c = true then some x else none) = some y) : y = x ∧ c = true := by
+  cases c
+  · cases h
+  · injection h with h; exact ⟨h.symm, rfl⟩
 
 private theorem compileGuard_of_decompileGuard {ins : Instr} {g : Guard}
     (h : decompileGuard ins = some g) :
     compileGuard g = ins ∧ g.wf = true := by
-  cases ins <;> simp [decompileGuard] at h
-  all_goals
-    rcases h with ⟨hg, rfl⟩
-    exact ⟨rfl, hg⟩
+  cases ins <;> dsimp only [decompileGuard] at h <;>
+    first
+    | cases h
+    | (obtain ⟨rfl, hg⟩ := ite_some_eq h; exact ⟨rfl, hg⟩)
 
 private theorem compilePat_wordWf :
     ∀ (p : Pat) (inAppv : Bool),
       p.wfIn inAppv = true → (compilePat p).all Instr.wordWf = true
   | .var r, _, h => by
-    have hr : r < maxTermRegs := by simpa [Pat.wfIn] using h
+    have hr : r < maxTermRegs := of_decide_eq_true h
     have hr256 : r < 256 := by unfold maxTermRegs at hr; omega
-    simpa [compilePat, Instr.wordWf] using hr256
+    dsimp only [compilePat, List.all, Instr.wordWf]
+    simp only [hr256, decide_true, Bool.and_self]
   | .wild w, _, h => by
-    have hw : w < maxWildSlots := by simpa [Pat.wfIn] using h
+    have hw : w < maxWildSlots := of_decide_eq_true h
     have hw256 : wildSlotBias + w < 256 := by unfold wildSlotBias maxWildSlots at *; omega
-    simpa [compilePat, Instr.wordWf] using hw256
+    dsimp only [compilePat, List.all, Instr.wordWf]
+    simp only [hw256, decide_true, Bool.and_self]
   | .app _ args, _, h => by
-    simp only [Pat.wfIn, Bool.and_eq_true] at h
-    simp [compilePat, Instr.wordWf, h.1, compilePatList_wordWf args false h.2]
+    dsimp only [Pat.wfIn] at h
+    simp only [Bool.and_eq_true] at h
+    dsimp only [compilePat, List.all, Instr.wordWf]
+    rw [h.1, compilePatList_wordWf args false h.2]
+    rfl
   | .appv _ _ items, _, h => by
-    simp only [Pat.wfIn, Bool.and_eq_true] at h
-    simp [compilePat, Instr.wordWf, h.1, compilePatList_wordWf items true h.2]
+    dsimp only [Pat.wfIn] at h
+    simp only [Bool.and_eq_true] at h
+    dsimp only [compilePat, List.all, Instr.wordWf]
+    rw [h.1, compilePatList_wordWf items true h.2]
+    rfl
   | .list _, _, h => by
-    simp only [Pat.wfIn, Bool.and_eq_true] at h
-    simp [compilePat, Instr.wordWf, h.2]
+    dsimp only [Pat.wfIn] at h
+    simp only [Bool.and_eq_true] at h
+    dsimp only [compilePat, List.all, Instr.wordWf]
+    rw [h.2]; rfl
   | .const _, _, _ => rfl
-  | .num _, _, h => by simpa [compilePat, Instr.wordWf, Pat.wfIn] using h
-  | .numx _, _, h => by simpa [compilePat, Instr.wordWf, Pat.wfIn] using h
-  | .bvlit _ _, _, h => by simpa [compilePat, Instr.wordWf, Pat.wfIn] using h
-  | .bvx _ _ _, _, h => by simpa [compilePat, Instr.wordWf, Pat.wfIn] using h
+  | .num _, _, h => by
+    dsimp only [Pat.wfIn] at h
+    dsimp only [compilePat, List.all, Instr.wordWf]
+    rw [h]; rfl
+  | .numx _, _, h => by
+    dsimp only [Pat.wfIn] at h
+    dsimp only [compilePat, List.all, Instr.wordWf]
+    rw [h]; rfl
+  | .bvlit _ _, _, h => by
+    dsimp only [Pat.wfIn] at h
+    dsimp only [compilePat, List.all, Instr.wordWf]
+    rw [h]; rfl
+  | .bvx _ _ _, _, h => by
+    dsimp only [Pat.wfIn] at h
+    dsimp only [compilePat, List.all, Instr.wordWf]
+    rw [h]; rfl
   | .withGuard g body, _, h => by
-    simp only [Pat.wfIn, Bool.and_eq_true] at h
-    simp [compilePat, compileGuard_wordWf h.1, compilePat_wordWf body false h.2]
+    dsimp only [Pat.wfIn] at h
+    simp only [Bool.and_eq_true] at h
+    dsimp only [compilePat, List.all]
+    rw [compileGuard_wordWf h.1, compilePat_wordWf body false h.2]
+    rfl
 where
   compilePatList_wordWf :
       ∀ (ps : List Pat) (flag : Bool),
@@ -563,9 +631,11 @@ where
         (compilePat.compilePatList ps).all Instr.wordWf = true
     | [], _, _ => rfl
     | p :: ps, flag, h => by
-      simp only [Pat.wfIn.argsInWf, Bool.and_eq_true] at h
-      simp [compilePat.compilePatList, List.all_append,
-        compilePat_wordWf p flag h.1, compilePatList_wordWf ps flag h.2]
+      dsimp only [Pat.wfIn.argsInWf] at h
+      simp only [Bool.and_eq_true] at h
+      dsimp only [compilePat.compilePatList]
+      rw [List.all_append, compilePat_wordWf p flag h.1, compilePatList_wordWf ps flag h.2]
+      rfl
 
 private theorem compilePrems_wordWf :
     ∀ (idx : Nat) (ps : List Pat),
@@ -576,12 +646,15 @@ private theorem compilePrems_wordWf :
   | idx, p :: ps, hlen, hwf => by
     simp only [List.length_cons] at hlen
     simp only [List.all_cons, Bool.and_eq_true] at hwf
-    have hidx : idx < 256 := by omega
-    simp [compilePrems, List.all_append, Instr.wordWf, hidx,
-      compilePat_wordWf p false hwf.1,
+    have hidx : decide (idx < 256) = true := decide_eq_true (by omega)
+    dsimp only [compilePrems]
+    rw [List.all_append]
+    dsimp only [List.all, Instr.wordWf]
+    rw [hidx, compilePat_wordWf p false hwf.1,
       compilePrems_wordWf (idx + 1) ps (by omega) hwf.2]
+    rfl
 
-theorem compileRuleInstrs_wordWf {r : Rule} (hwf : r.wf = true) :
+public theorem compileRuleInstrs_wordWf {r : Rule} (hwf : r.wf = true) :
     (compileRuleInstrs r).all Instr.wordWf = true := by
   simp only [Rule.wf, Bool.and_eq_true] at hwf
   rcases hwf with ⟨⟨⟨⟨⟨⟨hc, hplen0⟩, hpall⟩, _⟩, hgall⟩, _⟩, _⟩
@@ -591,9 +664,12 @@ theorem compileRuleInstrs_wordWf {r : Rule} (hwf : r.wf = true) :
     refine List.all_eq_true.mpr ?_
     intro g hgmem
     exact compileGuard_wordWf (List.all_eq_true.mp hgall g hgmem)
-  simp [compileRuleInstrs, List.all_append, Instr.wordWf,
-    compilePat_wordWf r.concl false hc,
+  unfold compileRuleInstrs
+  simp only [List.all_append, List.all_cons, List.all_nil, Bool.and_true]
+  dsimp only [Instr.wordWf]
+  rw [compilePat_wordWf r.concl false hc,
     compilePrems_wordWf 0 r.prems (by omega) hpall, hgwf]
+  rfl
 
 private theorem decompilePatGo_compilePat :
     ∀ (p : Pat) (inAppv : Bool) (fuel : Nat) (rest : List Instr),
@@ -601,64 +677,97 @@ private theorem decompilePatGo_compilePat :
       (compilePat p).length ≤ fuel →
       decompilePatGo fuel inAppv (compilePat p ++ rest) = some (p, rest)
   | .var r, _, _ + 1, _, hwf, _ => by
-    have hr : r < maxTermRegs := by simpa [Pat.wfIn] using hwf
-    simp [compilePat, decompilePatGo, hr]
-  | .var _, _, 0, _, _, hfuel => by simp [compilePat] at hfuel
+    have hr : r < maxTermRegs := of_decide_eq_true hwf
+    dsimp only [compilePat]
+    rw [List.cons_append, List.nil_append]
+    dsimp only [decompilePatGo]
+    exact ite_eq_left hr
+  | .var _, _, 0, _, _, hfuel => by cases hfuel
   | .wild w, _, _ + 1, _, hwf, _ => by
-    have hw : w < maxWildSlots := by simpa [Pat.wfIn] using hwf
+    have hw : w < maxWildSlots := of_decide_eq_true hwf
     have hnot : ¬ (wildSlotBias + w < maxTermRegs) := by
       unfold wildSlotBias maxTermRegs; omega
-    have hlo : wildSlotBias ≤ wildSlotBias + w := by omega
-    have hhi : wildSlotBias + w < wildSlotBias + maxWildSlots := by omega
+    have hlo : decide (wildSlotBias ≤ wildSlotBias + w) = true := decide_eq_true (by omega)
+    have hhi : decide (wildSlotBias + w < wildSlotBias + maxWildSlots) = true :=
+      decide_eq_true (by omega)
     have hsub : wildSlotBias + w - wildSlotBias = w := by omega
-    simp [compilePat, decompilePatGo, hnot, hlo, hhi, hsub]
-  | .wild _, _, 0, _, _, hfuel => by simp [compilePat] at hfuel
+    dsimp only [compilePat]
+    rw [List.cons_append, List.nil_append]
+    dsimp only [decompilePatGo]
+    rw [ite_eq_right hnot, hlo, hhi, ite_eq_left (Bool.and_self true), hsub]
+  | .wild _, _, 0, _, _, hfuel => by cases hfuel
   | .app op args, _, fuel + 1, rest, hwf, hfuel => by
-    simp only [Pat.wfIn, Bool.and_eq_true] at hwf
-    have hn : args.length < 256 := by simpa using hwf.1
-    simp only [compilePat, List.length_cons] at hfuel
+    dsimp only [Pat.wfIn] at hwf
+    simp only [Bool.and_eq_true] at hwf
+    have hn : args.length < 256 := of_decide_eq_true hwf.1
+    dsimp only [compilePat, List.length] at hfuel
     have hlist := decompilePatListGo_compilePatList args false fuel rest hwf.2 (by omega)
-    simp [compilePat, decompilePatGo, hn, hlist]
-  | .app _ _, _, 0, _, _, hfuel => by simp [compilePat] at hfuel
+    dsimp only [compilePat]
+    rw [List.cons_append]
+    dsimp only [decompilePatGo]
+    rw [ite_eq_left hn, hlist]
+  | .app _ _, _, 0, _, _, hfuel => by cases hfuel
   | .appv op se items, _, fuel + 1, rest, hwf, hfuel => by
-    simp only [Pat.wfIn, Bool.and_eq_true] at hwf
-    have hm : items.length < 128 := by simpa using hwf.1
-    simp only [compilePat, List.length_cons] at hfuel
+    dsimp only [Pat.wfIn] at hwf
+    simp only [Bool.and_eq_true] at hwf
+    have hm : items.length < 128 := of_decide_eq_true hwf.1
+    dsimp only [compilePat, List.length] at hfuel
     have hlist := decompilePatListGo_compilePatList items true fuel rest hwf.2 (by omega)
-    simp [compilePat, decompilePatGo, hm, hlist]
-  | .appv _ _ _, _, 0, _, _, hfuel => by simp [compilePat] at hfuel
+    dsimp only [compilePat]
+    rw [List.cons_append]
+    dsimp only [decompilePatGo]
+    rw [ite_eq_left hm, hlist]
+  | .appv _ _ _, _, 0, _, _, hfuel => by cases hfuel
   | .list l, _, _ + 1, _, hwf, _ => by
-    simp only [Pat.wfIn, Bool.and_eq_true] at hwf
-    have hl : l < maxListRegs := by simpa using hwf.2
-    simp [compilePat, decompilePatGo, hwf.1, hl]
-  | .list _, _, 0, _, _, hfuel => by simp [compilePat] at hfuel
-  | .const _, _, _ + 1, _, _, _ => by
-    simp [compilePat, decompilePatGo]
-  | .const _, _, 0, _, _, hfuel => by simp [compilePat] at hfuel
+    dsimp only [Pat.wfIn] at hwf
+    dsimp only [compilePat]
+    rw [List.cons_append, List.nil_append]
+    dsimp only [decompilePatGo]
+    exact ite_eq_left hwf
+  | .list _, _, 0, _, _, hfuel => by cases hfuel
+  | .const _, _, _ + 1, _, _, _ => rfl
+  | .const _, _, 0, _, _, hfuel => by cases hfuel
   | .num r, _, _ + 1, _, hwf, _ => by
-    have hr : r < maxTermRegs := by simpa [Pat.wfIn] using hwf
-    simp [compilePat, decompilePatGo, hr]
-  | .num _, _, 0, _, _, hfuel => by simp [compilePat] at hfuel
+    have hr : r < maxTermRegs := of_decide_eq_true hwf
+    dsimp only [compilePat]
+    rw [List.cons_append, List.nil_append]
+    dsimp only [decompilePatGo]
+    exact ite_eq_left hr
+  | .num _, _, 0, _, _, hfuel => by cases hfuel
   | .numx _, _, _ + 1, _, hwf, _ => by
-    simp only [Pat.wfIn] at hwf
-    simp [compilePat, decompilePatGo, hwf]
-  | .numx _, _, 0, _, _, hfuel => by simp [compilePat] at hfuel
+    dsimp only [Pat.wfIn] at hwf
+    dsimp only [compilePat]
+    rw [List.cons_append, List.nil_append]
+    dsimp only [decompilePatGo]
+    exact ite_eq_left hwf
+  | .numx _, _, 0, _, _, hfuel => by cases hfuel
   | .bvlit rv rw, _, _ + 1, _, hwf, _ => by
-    simp only [Pat.wfIn, Bool.and_eq_true] at hwf
-    have hrv : rv < maxTermRegs := by simpa using hwf.1
-    have hrw : rw < maxNumRegs := by simpa using hwf.2
-    simp [compilePat, decompilePatGo, hrv, hrw]
-  | .bvlit _ _, _, 0, _, _, hfuel => by simp [compilePat] at hfuel
+    dsimp only [Pat.wfIn] at hwf
+    dsimp only [compilePat]
+    rw [List.cons_append, List.nil_append]
+    dsimp only [decompilePatGo]
+    exact ite_eq_left hwf
+  | .bvlit _ _, _, 0, _, _, hfuel => by cases hfuel
   | .bvx _ _ _, _, _ + 1, _, hwf, _ => by
-    simp only [Pat.wfIn, Bool.and_eq_true] at hwf
-    simp [compilePat, decompilePatGo, hwf.1, hwf.2]
-  | .bvx _ _ _, _, 0, _, _, hfuel => by simp [compilePat] at hfuel
+    dsimp only [Pat.wfIn] at hwf
+    dsimp only [compilePat]
+    rw [List.cons_append, List.nil_append]
+    dsimp only [decompilePatGo]
+    exact ite_eq_left hwf
+  | .bvx _ _ _, _, 0, _, _, hfuel => by cases hfuel
   | .withGuard g body, _, fuel + 1, rest, hwf, hfuel => by
-    simp only [Pat.wfIn, Bool.and_eq_true] at hwf
-    simp only [compilePat, List.length_cons] at hfuel
+    dsimp only [Pat.wfIn] at hwf
+    simp only [Bool.and_eq_true] at hwf
+    dsimp only [compilePat, List.length] at hfuel
     have hbody := decompilePatGo_compilePat body false fuel rest hwf.2 (by omega)
-    cases g <;> simp [compilePat, compileGuard, decompilePatGo, decompileGuard, hwf.1, hbody]
-  | .withGuard _ _, _, 0, _, _, hfuel => by simp [compilePat] at hfuel
+    dsimp only [compilePat]
+    rw [List.cons_append]
+    cases g <;> (
+      dsimp only [compileGuard, decompilePatGo, decompileGuard]
+      rw [ite_eq_left hwf.1]
+      dsimp only
+      rw [hbody])
+  | .withGuard _ _, _, 0, _, _, hfuel => by cases hfuel
 where
   decompilePatListGo_compilePatList :
       ∀ (ps : List Pat) (flag : Bool) (fuel : Nat) (rest : List Instr),
@@ -668,12 +777,17 @@ where
           (compilePat.compilePatList ps ++ rest) = some (ps, rest)
     | [], _, _, _, _, _ => rfl
     | p :: ps, flag, fuel, rest, hwf, hfuel => by
-      simp only [Pat.wfIn.argsInWf, Bool.and_eq_true] at hwf
-      simp only [compilePat.compilePatList, List.length_append] at hfuel
+      dsimp only [Pat.wfIn.argsInWf] at hwf
+      simp only [Bool.and_eq_true] at hwf
+      dsimp only [compilePat.compilePatList] at hfuel
+      rw [List.length_append] at hfuel
       have hp := decompilePatGo_compilePat p flag fuel
         (compilePat.compilePatList ps ++ rest) hwf.1 (by omega)
       have hps := decompilePatListGo_compilePatList ps flag fuel rest hwf.2 (by omega)
-      simp [compilePat.compilePatList, List.append_assoc, parseMany, hp, hps]
+      dsimp only [compilePat.compilePatList, List.length, parseMany]
+      rw [List.append_assoc, hp]
+      dsimp only
+      rw [hps]
 
 private theorem decompileGuardsEnd_map :
     ∀ (gs : List Guard),
@@ -683,7 +797,11 @@ private theorem decompileGuardsEnd_map :
   | g :: gs, hwf => by
     simp only [List.all_cons, Bool.and_eq_true] at hwf
     have ih := decompileGuardsEnd_map gs hwf.2
-    cases g <;> simp [compileGuard, decompileGuardsEnd, decompileGuard, hwf.1, ih]
+    dsimp only [List.map]
+    rw [List.cons_append]
+    cases g <;> (
+      dsimp only [compileGuard, decompileGuardsEnd, decompileGuard]
+      rw [ite_eq_left hwf.1, ih])
 
 private theorem decompilePremsGo_compilePrems :
     ∀ (ps : List Pat) (idx fuel : Nat) (gs : List Guard),
@@ -695,18 +813,22 @@ private theorem decompilePremsGo_compilePrems :
   | [], _, _ + 1, [], _, _ => rfl
   | [], _, _ + 1, g :: _, _, _ => by
     cases g <;> rfl
-  | _ :: _, _, 0, _, _, hfuel => by simp [compilePrems] at hfuel
+  | _ :: _, _, 0, _, _, hfuel => by cases hfuel
   | p :: ps, idx, fuel + 1, gs, hwf, hfuel => by
     simp only [List.all_cons, Bool.and_eq_true] at hwf
-    simp only [compilePrems, List.cons_append, List.append_assoc, List.length_cons,
+    dsimp only [compilePrems] at hfuel ⊢
+    simp only [List.cons_append, List.append_assoc, List.length_cons,
       List.length_append] at hfuel ⊢
     have hp := decompilePatGo_compilePat p false fuel
       (compilePrems (idx + 1) ps ++ (gs.map compileGuard ++ [.end_])) hwf.1 (by omega)
     have hps := decompilePremsGo_compilePrems ps (idx + 1) fuel gs hwf.2 (by omega)
-    simp [decompilePremsGo, hp, hps]
+    dsimp only [decompilePremsGo]
+    rw [ite_eq_left (beq_self_eq_true idx), hp]
+    dsimp only
+    rw [hps]
 
 /-- Instruction-level round-trip: `decompileRuleInstrs (compileRuleInstrs r) = some r`. -/
-theorem decompileRuleInstrs_compileRuleInstrs (r : Rule) (hwf : r.wf = true) :
+public theorem decompileRuleInstrs_compileRuleInstrs (r : Rule) (hwf : r.wf = true) :
     decompileRuleInstrs (compileRuleInstrs r) = some r := by
   have hwf0 := hwf
   simp only [Rule.wf, Bool.and_eq_true] at hwf0
@@ -744,10 +866,11 @@ theorem decompileRuleInstrs_compileRuleInstrs (r : Rule) (hwf : r.wf = true) :
   rw [hprems]
   dsimp only
   rw [hguards]
-  simp [hwf]
+  dsimp only
+  exact ite_eq_left hwf
 
 /-- Main 17-op bytecode codec round-trip theorem (`<= std3`). -/
-theorem decode_encode (r : Rule) (hwf : r.wf = true) :
+public theorem decode_encode (r : Rule) (hwf : r.wf = true) :
     decodeRule (encodeRule r) = some r := by
   unfold decodeRule encodeRule
   rw [bytesToWordsLE_wordsToBytesLE]
@@ -757,7 +880,7 @@ theorem decode_encode (r : Rule) (hwf : r.wf = true) :
   exact decompileRuleInstrs_compileRuleInstrs r hwf
 
 /-- Round-trip theorem for equational `RewriteRule` (`lhs => rhs`) bytecode encoding. -/
-theorem decodeRewrite_encodeRewrite (rw : RewriteRule) (eqOp : UInt16)
+public theorem decodeRewrite_encodeRewrite (rw : RewriteRule) (eqOp : UInt16)
     (hname : rw.name = "") (hwf : rw.wf eqOp = true) :
     decodeRewriteRule (encodeRewriteRule rw eqOp) eqOp = some rw := by
   unfold decodeRewriteRule encodeRewriteRule RewriteRule.wf at *
@@ -766,7 +889,8 @@ theorem decodeRewrite_encodeRewrite (rw : RewriteRule) (eqOp : UInt16)
   | mk nm l r ps gs =>
     dsimp at hname
     subst hname
-    simp [RewriteRule.toRule]
+    dsimp only [RewriteRule.toRule]
+    exact ite_eq_left (beq_self_eq_true eqOp)
 
 private theorem compilePat_of_decompileGuard_step {fuel : Nat} {ins : Instr}
     {tail rest : List Instr} {p : Pat}
@@ -781,12 +905,12 @@ private theorem compilePat_of_decompileGuard_step {fuel : Nat} {ins : Instr}
       | none => none) = some (p, rest)) :
     compilePat p ++ rest = ins :: tail := by
   cases hg : decompileGuard ins with
-  | none => rw [hg] at h; simp at h
+  | none => rw [hg] at h; cases h
   | some g =>
     rw [hg] at h
     dsimp only at h
     cases hb : decompilePatGo fuel false tail with
-    | none => rw [hb] at h; simp at h
+    | none => rw [hb] at h; cases h
     | some pr =>
       rw [hb] at h
       rcases pr with ⟨body, rest'⟩
@@ -794,123 +918,120 @@ private theorem compilePat_of_decompileGuard_step {fuel : Nat} {ins : Instr}
       injection h with hEq
       injection hEq with hp hr
       subst hp hr
-      simp [compilePat, hg? g hg, hbody body rest' hb]
+      dsimp only [compilePat]
+      rw [List.cons_append, hg? g hg, hbody body rest' hb]
 
 private theorem compilePat_of_decompilePatGo :
     ∀ (fuel : Nat) (inAppv : Bool) (code rest : List Instr) (p : Pat),
       decompilePatGo fuel inAppv code = some (p, rest) →
       compilePat p ++ rest = code
-  | 0, _, _, _, _, h => by simp [decompilePatGo] at h
-  | _ + 1, _, [], _, _, h => by simp [decompilePatGo] at h
+  | 0, _, _, _, _, h => by cases h
+  | _ + 1, _, [], _, _, h => by cases h
   | fuel + 1, inAppv, ins :: tail, rest, p, h => by
     cases ins with
     | var slot =>
-      simp only [decompilePatGo] at h
+      dsimp only [decompilePatGo] at h
       by_cases hs1 : slot < maxTermRegs
-      · simp only [hs1, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨rfl, rfl⟩
-        rfl
-      · simp only [hs1, ↓reduceIte] at h
+      · rw [ite_eq_left hs1] at h
+        injection h with hEq; injection hEq with hp hr; subst hp hr; rfl
+      · rw [ite_eq_right hs1] at h
         by_cases hs2 : (wildSlotBias ≤ slot && slot < wildSlotBias + maxWildSlots) = true
-        · simp only [hs2, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
-          rcases h with ⟨rfl, rfl⟩
+        · rw [ite_eq_left hs2] at h
+          injection h with hEq; injection hEq with hp hr; subst hp hr
           simp only [Bool.and_eq_true, decide_eq_true_eq] at hs2
           have hadd : wildSlotBias + (slot - wildSlotBias) = slot := by omega
-          simp [compilePat, hadd]
-        · simp [hs2] at h
+          dsimp only [compilePat]
+          rw [hadd]; rfl
+        · rw [ite_eq_right hs2] at h; cases h
     | app op n =>
-      simp only [decompilePatGo] at h
+      dsimp only [decompilePatGo] at h
       by_cases hn : n < 256
-      · simp only [hn, ↓reduceIte] at h
+      · rw [ite_eq_left hn] at h
         cases hl : parseMany (decompilePatGo fuel false) n tail with
-        | none => rw [hl] at h; simp at h
+        | none => rw [hl] at h; cases h
         | some pr =>
           rw [hl] at h
           rcases pr with ⟨args, rest'⟩
-          simp only [Option.some.injEq, Prod.mk.injEq] at h
-          rcases h with ⟨rfl, rfl⟩
+          dsimp only at h
+          injection h with hEq; injection hEq with hp hr; subst hp hr
           obtain ⟨hlen, hcomp⟩ := compilePatList_of_decompilePatListGo fuel false n tail args
             rest' hl
-          simp [compilePat, hlen, hcomp]
-      · simp [hn] at h
+          dsimp only [compilePat]
+          rw [List.cons_append, hlen, hcomp]
+      · rw [ite_eq_right hn] at h; cases h
     | appv op m se =>
-      simp only [decompilePatGo] at h
+      dsimp only [decompilePatGo] at h
       by_cases hm : m < 128
-      · simp only [hm, ↓reduceIte] at h
+      · rw [ite_eq_left hm] at h
         cases hl : parseMany (decompilePatGo fuel true) m tail with
-        | none => rw [hl] at h; simp at h
+        | none => rw [hl] at h; cases h
         | some pr =>
           rw [hl] at h
           rcases pr with ⟨items, rest'⟩
-          simp only [Option.some.injEq, Prod.mk.injEq] at h
-          rcases h with ⟨rfl, rfl⟩
+          dsimp only at h
+          injection h with hEq; injection hEq with hp hr; subst hp hr
           obtain ⟨hlen, hcomp⟩ := compilePatList_of_decompilePatListGo fuel true m tail items
             rest' hl
-          simp [compilePat, hlen, hcomp]
-      · simp [hm] at h
+          dsimp only [compilePat]
+          rw [List.cons_append, hlen, hcomp]
+      · rw [ite_eq_right hm] at h; cases h
     | list l =>
-      simp only [decompilePatGo] at h
+      dsimp only [decompilePatGo] at h
       by_cases hc : (inAppv && decide (l < maxListRegs)) = true
-      · simp only [hc, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨rfl, rfl⟩
-        rfl
-      · simp [hc] at h
+      · rw [ite_eq_left hc] at h
+        injection h with hEq; injection hEq with hp hr; subst hp hr; rfl
+      · rw [ite_eq_right hc] at h; cases h
     | const c =>
-      simp only [decompilePatGo, Option.some.injEq, Prod.mk.injEq] at h
-      rcases h with ⟨rfl, rfl⟩
-      rfl
+      dsimp only [decompilePatGo] at h
+      injection h with hEq; injection hEq with hp hr; subst hp hr; rfl
     | num r =>
-      simp only [decompilePatGo] at h
+      dsimp only [decompilePatGo] at h
       by_cases hc : r < maxTermRegs
-      · simp only [hc, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨rfl, rfl⟩
-        rfl
-      · simp [hc] at h
+      · rw [ite_eq_left hc] at h
+        injection h with hEq; injection hEq with hp hr; subst hp hr; rfl
+      · rw [ite_eq_right hc] at h; cases h
     | numx e =>
-      simp only [decompilePatGo] at h
+      dsimp only [decompilePatGo] at h
       by_cases hc : exprWf e = true
-      · simp only [hc, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨rfl, rfl⟩
-        rfl
-      · simp [hc] at h
+      · rw [ite_eq_left hc] at h
+        injection h with hEq; injection hEq with hp hr; subst hp hr; rfl
+      · rw [ite_eq_right hc] at h; cases h
     | bvlit rv rw =>
-      simp only [decompilePatGo] at h
+      dsimp only [decompilePatGo] at h
       by_cases hc : (decide (rv < maxTermRegs) && decide (rw < maxNumRegs)) = true
-      · simp only [hc, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨rfl, rfl⟩
-        rfl
-      · simp [hc] at h
+      · rw [ite_eq_left hc] at h
+        injection h with hEq; injection hEq with hp hr; subst hp hr; rfl
+      · rw [ite_eq_right hc] at h; cases h
     | bvx k e1 e2 =>
-      simp only [decompilePatGo] at h
+      dsimp only [decompilePatGo] at h
       by_cases hc : (exprWf e1 && exprWf e2) = true
-      · simp only [hc, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨rfl, rfl⟩
-        rfl
-      · simp [hc] at h
+      · rw [ite_eq_left hc] at h
+        injection h with hEq; injection hEq with hp hr; subst hp hr; rfl
+      · rw [ite_eq_right hc] at h; cases h
     | end_ | concl | prem _ =>
-      simp [decompilePatGo] at h
+      cases h
     | sort r kind =>
-      simp only [decompilePatGo] at h
+      dsimp only [decompilePatGo] at h
       exact compilePat_of_decompileGuard_step
         (fun _ hg => (compileGuard_of_decompileGuard hg).1)
         (fun b r' hb => compilePat_of_decompilePatGo fuel false tail r' b hb) h
     | numv rn r =>
-      simp only [decompilePatGo] at h
+      dsimp only [decompilePatGo] at h
       exact compilePat_of_decompileGuard_step
         (fun _ hg => (compileGuard_of_decompileGuard hg).1)
         (fun b r' hb => compilePat_of_decompilePatGo fuel false tail r' b hb) h
     | width rn r =>
-      simp only [decompilePatGo] at h
+      dsimp only [decompilePatGo] at h
       exact compilePat_of_decompileGuard_step
         (fun _ hg => (compileGuard_of_decompileGuard hg).1)
         (fun b r' hb => compilePat_of_decompilePatGo fuel false tail r' b hb) h
     | gnum rel e1 e2 =>
-      simp only [decompilePatGo] at h
+      dsimp only [decompilePatGo] at h
       exact compilePat_of_decompileGuard_step
         (fun _ hg => (compileGuard_of_decompileGuard hg).1)
         (fun b r' hb => compilePat_of_decompilePatGo fuel false tail r' b hb) h
     | glit pred r e =>
-      simp only [decompilePatGo] at h
+      dsimp only [decompilePatGo] at h
       exact compilePat_of_decompileGuard_step
         (fun _ hg => (compileGuard_of_decompileGuard hg).1)
         (fun b r' hb => compilePat_of_decompilePatGo fuel false tail r' b hb) h
@@ -921,19 +1042,19 @@ where
         parseMany (decompilePatGo fuel flag) count code = some (ps, rest) →
         ps.length = count ∧ compilePat.compilePatList ps ++ rest = code
     | _, _, 0, code, ps, rest, h => by
-      simp only [parseMany, Option.some.injEq, Prod.mk.injEq] at h
-      rcases h with ⟨rfl, rfl⟩
+      dsimp only [parseMany] at h
+      injection h with hEq; injection hEq with hps hr; subst hps hr
       exact ⟨rfl, rfl⟩
     | fuel, flag, count + 1, code, ps, rest, h => by
-      simp only [parseMany] at h
+      dsimp only [parseMany] at h
       cases hp : decompilePatGo fuel flag code with
-      | none => rw [hp] at h; simp at h
+      | none => rw [hp] at h; cases h
       | some pr1 =>
         rw [hp] at h
         rcases pr1 with ⟨p, rest1⟩
         dsimp only at h
         cases hps : parseMany (decompilePatGo fuel flag) count rest1 with
-        | none => rw [hps] at h; simp at h
+        | none => rw [hps] at h; cases h
         | some pr2 =>
           rw [hps] at h
           rcases pr2 with ⟨psTail, rest2⟩
@@ -944,7 +1065,7 @@ where
           have hc1 := compilePat_of_decompilePatGo fuel flag code rest1 p hp
           obtain ⟨hlen, hc2⟩ := compilePatList_of_decompilePatListGo fuel flag count rest1
             psTail rest2 hps
-          refine ⟨by simp [hlen], ?_⟩
+          refine ⟨congrArg Nat.succ hlen, ?_⟩
           unfold compilePat.compilePatList
           rw [List.append_assoc, hc2, hc1]
 
@@ -952,27 +1073,27 @@ private theorem compilePrems_of_decompilePremsGo :
     ∀ (fuel idx : Nat) (code rest : List Instr) (ps : List Pat),
       decompilePremsGo fuel idx code = some (ps, rest) →
       compilePrems idx ps ++ rest = code
-  | 0, _, _, _, _, h => by simp [decompilePremsGo] at h
+  | 0, _, _, _, _, h => by cases h
   | _ + 1, _, [], rest, ps, h => by
-    simp only [decompilePremsGo, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩
+    dsimp only [decompilePremsGo] at h
+    injection h with hEq; injection hEq with hps hr; subst hps hr
     rfl
   | fuel + 1, idx, ins :: tail, rest, ps, h => by
     cases ins with
     | prem k =>
-      simp only [decompilePremsGo] at h
+      dsimp only [decompilePremsGo] at h
       by_cases hk : (k == idx) = true
-      · simp only [hk, ↓reduceIte] at h
+      · rw [ite_eq_left hk] at h
         simp only [beq_iff_eq] at hk
         subst hk
         cases hp : decompilePatGo fuel false tail with
-        | none => rw [hp] at h; simp at h
+        | none => rw [hp] at h; cases h
         | some pr1 =>
           rw [hp] at h
           rcases pr1 with ⟨p, rest1⟩
           dsimp only at h
           cases hps : decompilePremsGo fuel (k + 1) rest1 with
-          | none => rw [hps] at h; simp at h
+          | none => rw [hps] at h; cases h
           | some pr2 =>
             rw [hps] at h
             rcases pr2 with ⟨psTail, rest2⟩
@@ -985,10 +1106,10 @@ private theorem compilePrems_of_decompilePremsGo :
             unfold compilePrems
             simp only [List.cons_append, List.append_assoc]
             rw [hc2, hc1]
-      · simp [hk] at h
+      · rw [ite_eq_right hk] at h; cases h
     | _ =>
-      simp only [decompilePremsGo, Option.some.injEq, Prod.mk.injEq] at h
-      rcases h with ⟨rfl, rfl⟩
+      dsimp only [decompilePremsGo] at h
+      injection h with hEq; injection hEq with hps hr; subst hps hr
       rfl
 
 private theorem compileGuard_step_of_decompileGuardsEnd {ins : Instr}
@@ -1000,35 +1121,37 @@ private theorem compileGuard_step_of_decompileGuardsEnd {ins : Instr}
       | _, _ => none) = some gs) :
     gs.map compileGuard ++ [.end_] = ins :: rest := by
   cases hg : decompileGuard ins with
-  | none => rw [hg] at h; simp at h
+  | none => rw [hg] at h; cases h
   | some g =>
     rw [hg] at h
     cases hgs : decompileGuardsEnd rest with
-    | none => rw [hgs] at h; simp at h
+    | none => rw [hgs] at h; cases h
     | some gsTail =>
       rw [hgs] at h
       dsimp only at h
       injection h with hEq
       subst hEq
-      simp [(compileGuard_of_decompileGuard hg).1, hrec gsTail hgs]
+      dsimp only [List.map]
+      rw [List.cons_append, (compileGuard_of_decompileGuard hg).1, hrec gsTail hgs]
 
 private theorem compileGuards_of_decompileGuardsEnd :
     ∀ (code : List Instr) (gs : List Guard),
       decompileGuardsEnd code = some gs →
       gs.map compileGuard ++ [.end_] = code
-  | [], _, h => by simp [decompileGuardsEnd] at h
+  | [], _, h => by cases h
   | ins :: rest, gs, h => by
     cases ins with
     | end_ =>
       cases rest with
       | nil =>
-        simp only [decompileGuardsEnd, List.isEmpty_nil, ↓reduceIte, Option.some.injEq] at h
+        dsimp only [decompileGuardsEnd] at h
+        injection h with h
         subst h
         rfl
-      | cons _ _ => simp [decompileGuardsEnd] at h
+      | cons _ _ => cases h
     | concl | prem _ | var _ | app _ _ | appv _ _ _ | list _ | const _ | num _ | numx _
     | bvlit _ _ | bvx _ _ _ =>
-      simp [decompileGuardsEnd, decompileGuard] at h
+      cases h
     | sort _ _ =>
       exact compileGuard_step_of_decompileGuardsEnd
         (fun gsTail hgs => compileGuards_of_decompileGuardsEnd rest gsTail hgs) h
@@ -1047,13 +1170,13 @@ private theorem compileGuards_of_decompileGuardsEnd :
 
 /-- Soundness of `decompileRuleInstrs`: any decoded `Rule` is well-formed and compiles back
 to the exact input instruction stream `code`. -/
-theorem compileRuleInstrs_of_decompileRuleInstrs {code : List Instr} {r : Rule}
+public theorem compileRuleInstrs_of_decompileRuleInstrs {code : List Instr} {r : Rule}
     (h : decompileRuleInstrs code = some r) :
     compileRuleInstrs r = code ∧ r.wf = true := by
   cases code with
-  | nil => simp [decompileRuleInstrs] at h
+  | nil => cases h
   | cons first rest =>
-    cases first <;> try (simp [decompileRuleInstrs] at h)
+    cases first <;> try cases h
     let fuel := (Instr.concl :: rest).length + 1
     have h0 :
         (match decompilePatGo fuel false rest with
@@ -1068,24 +1191,25 @@ theorem compileRuleInstrs_of_decompileRuleInstrs {code : List Instr} {r : Rule}
             | none => none
           | none => none) = some r := h
     cases hc : decompilePatGo fuel false rest with
-    | none => rw [hc] at h0; simp at h0
+    | none => rw [hc] at h0; cases h0
     | some pr1 =>
       rw [hc] at h0
       rcases pr1 with ⟨concl, rest1⟩
       dsimp only at h0
       cases hp : decompilePremsGo fuel 0 rest1 with
-      | none => rw [hp] at h0; simp at h0
+      | none => rw [hp] at h0; cases h0
       | some pr2 =>
         rw [hp] at h0
         rcases pr2 with ⟨prems, rest2⟩
         dsimp only at h0
         cases hg : decompileGuardsEnd rest2 with
-        | none => rw [hg] at h0; simp at h0
+        | none => rw [hg] at h0; cases h0
         | some guards =>
           rw [hg] at h0
           dsimp only at h0
           by_cases hwf : ({ concl := concl, prems := prems, guards := guards } : Rule).wf = true
-          · simp only [hwf, ↓reduceIte, Option.some.injEq] at h0
+          · rw [ite_eq_left hwf] at h0
+            injection h0 with h0
             subst h0
             have h1 := compilePat_of_decompilePatGo fuel false rest rest1 concl hc
             have h2 := compilePrems_of_decompilePremsGo fuel 0 rest1 rest2 prems hp
@@ -1095,8 +1219,6 @@ theorem compileRuleInstrs_of_decompileRuleInstrs {code : List Instr} {r : Rule}
             dsimp only
             simp only [List.cons_append, List.append_assoc]
             rw [h3, h2, h1]
-          · simp [hwf] at h0
+          · rw [ite_eq_right hwf] at h0; cases h0
 
 end LeanQbe.T.Examples.Cpc.Rare
-
-end

@@ -11,8 +11,6 @@ Proves `natPrim_sound` across all 21 `isPhase1NatPrim` operations using `LowerSo
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T
@@ -20,11 +18,34 @@ open LeanQbe.T.LeanLCNF
 open LeanQbe.T.Frontend.C0
 open Std.ExtHashMap
 
+private theorem isPhase1NatPrim_0_false {op : String} {retTy : LcTy}
+    (h : isPhase1NatPrim op 0 retTy = true) : False := by
+  delta isPhase1NatPrim isPhase1NatPrim.match_1 at h
+  revert h
+  repeat (
+    refine dite_true_imp (fun hc ht => ?_) (fun _ => ?_)
+    subst hc; cases ht)
+  intro h; cases h
+
+private theorem isPhase1NatPrim_3_false {op : String} {k : Nat} {retTy : LcTy}
+    (h : isPhase1NatPrim op (k + 3) retTy = true) : False := by
+  delta isPhase1NatPrim isPhase1NatPrim.match_1 at h
+  revert h
+  repeat (
+    refine dite_true_imp (fun hc ht => ?_) (fun _ => ?_)
+    subst hc; cases ht)
+  intro h; cases h
+
 private theorem isPhase1NatPrim_1_mem {op : String} {retTy : LcTy}
     (h : isPhase1NatPrim op 1 retTy = true) :
     op = "pred" ∨ op = "log2" ∨ op = "reprFast" := by
-  unfold isPhase1NatPrim at h
-  split at h <;> simp_all
+  delta isPhase1NatPrim isPhase1NatPrim.match_1 at h
+  revert h
+  repeat (
+    refine dite_true_imp (fun hc ht => ?_) (fun _ => ?_)
+    subst hc
+    first | cases ht | simp only [true_or, or_true])
+  intro h; cases h
 
 private theorem isPhase1NatPrim_2_mem {op : String} {retTy : LcTy}
     (h : isPhase1NatPrim op 2 retTy = true) :
@@ -32,8 +53,34 @@ private theorem isPhase1NatPrim_2_mem {op : String} {retTy : LcTy}
     op = "shiftRight" ∨ op = "land" ∨ op = "lor" ∨ op = "xor" ∨ op = "shiftLeft" ∨
     op = "pow" ∨ op = "gcd" ∨ op = "decEq" ∨ op = "beq" ∨ op = "decLt" ∨
     op = "blt" ∨ op = "decLe" ∨ op = "ble" := by
-  unfold isPhase1NatPrim at h
-  split at h <;> simp_all
+  delta isPhase1NatPrim isPhase1NatPrim.match_1 at h
+  revert h
+  repeat (
+    refine dite_true_imp (fun hc ht => ?_) (fun _ => ?_)
+    subst hc
+    first | cases ht | simp only [true_or, or_true])
+  intro h; cases h
+
+private theorem natBinFast_of_tag0 {op : String} {va vb : BitVec 64}
+    (hsc0 : ((va &&& vb) &&& 1#64) = 0#64) : natBinFast? op va vb = none := by
+  unfold natBinFast?
+  rw [ite_eq_left (beq_iff_eq.mpr hsc0)]
+
+private theorem hnatPrimWp_of_bin {rt : BitVec 64} {op : String} {wa wb : Word}
+    {K : HPost} {X : HXPost} {σ : HState} {code resW : Nat} {isBits : Bool}
+    (hinfo : natBinSlowInfo? op = some (code, resW, isBits)) :
+    HNatPrimWp rt op [wa, wb] K X σ =
+      match wa.toBV64?, wb.toBV64? with
+      | some a, some b =>
+        match natBinFast? op a b with
+        | some w => K w σ
+        | none =>
+          if isBits = true then HNatBitsSlowWp rt code a b resW K σ
+          else HNatArithSlowWp rt code a b resW K σ
+      | _, _ => False := by
+  unfold HNatPrimWp
+  rw [hinfo]
+  rfl
 
 private theorem natPrim_shr_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg aArg bArg : LArg}
@@ -68,8 +115,7 @@ private theorem natPrim_shr_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List 
         fun _ => pure_mono _)
     hkMono hrt hnrt haEv haId hbEv hbId ?_ ?_ ?_
   · intro hsc0
-    have hnone : natBinFast? "shiftRight" va vb = none := by simp [natBinFast?, hsc0]
-    rw [hnone] at hwp
+    rw [natBinFast_of_tag0 hsc0] at hwp
     exact natBitsSlow_specR0 (by decide) hinv hm hwp
   · intro hsc j body _ _ J' ρ2 _ _ _ hbody _ ha2 hb2 hna2 _ _ hj
     refine lshr64_wp hbody hb2 (LArg.eval_imm_self ρ2 i64 1#64) ?_
@@ -88,7 +134,9 @@ private theorem natPrim_shr_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List 
     have hsome : natBinFast? "shiftRight" va vb =
         some (Word.i64 (if (vb >>> 1).toNat < 63 then
           (((va >>> ((vb >>> 1).toNat + 1)) <<< 1) ||| 1#64) else 1#64)) := by
-      simp [natBinFast?, hsc]
+      unfold natBinFast?
+      rw [beq_false_of_ne hsc]
+      rfl
     rw [hsome] at hwp
     refine wp_jnz hokEv ?_ ?_
     · intro hokT
@@ -161,8 +209,7 @@ private theorem natPrim_shl_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List 
         fun _ => bind_mono hslow fun _ => pure_mono _)
     hkMono hrt hnrt haEv haId hbEv hbId ?_ ?_ ?_
   · intro hsc0
-    have hnone : natBinFast? "shiftLeft" va vb = none := by simp [natBinFast?, hsc0]
-    rw [hnone] at hwp
+    rw [natBinFast_of_tag0 hsc0] at hwp
     exact natBitsSlow_specR0 (by decide) hinv hm hwp
   · intro hsc j body n2 _ J' ρ2 slow _ hslowEq hbody hagr20 ha2 hb2 hna2 _ hslowR hj
     refine lshr64_wp hbody hb2 (LArg.eval_imm_self ρ2 i64 1#64) ?_
@@ -244,7 +291,14 @@ private theorem natPrim_shl_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List 
       rw [htop63] at hok2Ev
       rw [hok2Eq] at hok2Ev
       have hiff := bv64_shl_fast_iff (va >>> 1) (vb >>> 1) (bv64_shr1_lt va) hy63
-      have hy63' : vb.toNat >>> 1 < 63 := by simpa [BitVec.toNat_ushiftRight] using hy63
+      have hshlDef : natBinFast? "shiftLeft" va vb =
+          (if (decide ((vb >>> 1).toNat < 63) &&
+              decide ((va >>> 1).toNat <<< (vb >>> 1).toNat < 2 ^ 63)) = true then
+            some (Word.i64 (BitVec.ofNat 64 (2 * ((va >>> 1).toNat <<< (vb >>> 1).toNat) + 1)))
+          else none) := by
+        unfold natBinFast?
+        rw [ite_eq_right (fun h => hsc (beq_iff_eq.mp h))]
+        rfl
       have hslowM : LMMono slow := hslowEq ▸ call1_mono fun _ => convW_mono fun _ => pure_mono _
       have hnw : n2 + 8 ≤ nBox :=
         (boxSmall_mono fun _ => pure_mono _) (n2 + 8) boxedE nBox hboxedE
@@ -256,12 +310,11 @@ private theorem natPrim_shl_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List 
         · intro hok2T
           have h2 : zVal >>> 63 = 0#64 := of_decide_eq_true hok2T
           have hltShl : (va >>> 1).toNat <<< (vb >>> 1).toNat < 2 ^ 63 := hiff.mp ⟨h1, h2⟩
-          have hltShl' : va.toNat >>> 1 <<< (vb.toNat >>> 1) < 2 ^ 63 := by
-            simpa [BitVec.toNat_ushiftRight] using hltShl
           have hsome : natBinFast? "shiftLeft" va vb =
               some (Word.i64 (BitVec.ofNat 64
                 (2 * ((va >>> 1).toNat <<< (vb >>> 1).toNat) + 1))) := by
-            simp [natBinFast?, hsc, hy63', hltShl']
+            rw [hshlDef]
+            simp only [hy63, hltShl, decide_true, Bool.and_self, ↓reduceIte]
           rw [hsome] at hwp
           have hz9 : LArg.eval ρ9 i64 zArg = some zVal :=
             (hagr9.eval (argIdsBelow_mono (by omega) hzId)).trans
@@ -284,10 +337,10 @@ private theorem natPrim_shl_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List 
           have h2 : ¬ (zVal >>> 63 = 0#64) := of_decide_eq_false hok2F
           have hnot : ¬ ((va >>> 1).toNat <<< (vb >>> 1).toNat < 2 ^ 63) := fun h =>
             h2 (hiff.mpr h).2
-          have hnot' : ¬ (va.toNat >>> 1 <<< (vb.toNat >>> 1) < 2 ^ 63) := by
-            simpa [BitVec.toNat_ushiftRight] using hnot
           have hnone : natBinFast? "shiftLeft" va vb = none := by
-            simp [natBinFast?, hsc, hy63', hnot']
+            rw [hshlDef]
+            simp only [hy63, hnot, decide_true, decide_false, Bool.and_false,
+              Bool.false_eq_true, ↓reduceIte]
           rw [hnone] at hwp
           exact hslowR _ nS2 sE2 ρ9 J' (by omega) hsE2 hagr90
             (JEnvAgreeBelow.refl _ J') (natBitsSlow_specR0 (by decide) hinv hm hwp)
@@ -295,19 +348,22 @@ private theorem natPrim_shl_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List 
         have h1 : ¬ (zVal >>> (vb >>> 1).toNat = va >>> 1) := of_decide_eq_false hok1F
         have hnot : ¬ ((va >>> 1).toNat <<< (vb >>> 1).toNat < 2 ^ 63) := fun h =>
           h1 (hiff.mpr h).1
-        have hnot' : ¬ (va.toNat >>> 1 <<< (vb.toNat >>> 1) < 2 ^ 63) := by
-          simpa [BitVec.toNat_ushiftRight] using hnot
         have hnone : natBinFast? "shiftLeft" va vb = none := by
-          simp [natBinFast?, hsc, hy63', hnot']
+          rw [hshlDef]
+          simp only [hy63, hnot, decide_true, decide_false, Bool.and_false,
+            Bool.false_eq_true, ↓reduceIte]
         rw [hnone] at hwp
         exact hslowR _ nS1 sE1 ρ9 J' (by omega) hsE1 hagr90
           (JEnvAgreeBelow.refl _ J') (natBitsSlow_specR0 (by decide) hinv hm hwp)
     · intro hokF
-      have hny63 : ¬ (vb.toNat >>> 1 < 63) := by
-        have hnot : ¬ (vb >>> 1 < 63#64) := of_decide_eq_false hokF
-        simpa [BitVec.lt_def, BitVec.toNat_ushiftRight] using hnot
+      have hny63 : ¬ ((vb >>> 1).toNat < 63) := of_decide_eq_false hokF
       have hnone : natBinFast? "shiftLeft" va vb = none := by
-        simp [natBinFast?, hsc, hny63]
+        unfold natBinFast?
+        rw [ite_eq_right (fun h => hsc (beq_iff_eq.mp h))]
+        change (if (decide ((vb >>> 1).toNat < 63) &&
+            decide ((va >>> 1).toNat <<< (vb >>> 1).toNat < 2 ^ 63)) = true then _ else none) =
+          none
+        simp only [hny63, decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
       rw [hnone] at hwp
       have hslowM : LMMono slow := hslowEq ▸ call1_mono fun _ => convW_mono fun _ => pure_mono _
       have hshMono : LMMono (lshr64 aArg (imm64 1) fun x => shl64 x yArg fun z =>
@@ -327,7 +383,7 @@ private theorem natPrim_shl_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List 
   · intro r ek ρ' J' nr nk vr σ' m' hnr hek hr hagr hJagr hrEv hinv' hm' hK
     exact hk r ek ρ' J' nr nk 64 vr σ' m' (by omega) hek hr hagr hJagr hrEv hinv' hm' hK
 
-theorem natPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
+public theorem natPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg : LArg} {op : String} {args : List LArg}
     {retTy : LcTy} {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
     {ρ : Frontend.C0.VEnv} {J : JEnv} {mem : Mem 64} {rt : BitVec 64} {σ : HState}
@@ -348,14 +404,16 @@ theorem natPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
       K ⟨.bits rw, vr⟩ σ' → LExpr.wp Γ QT XT ek ρ' J' m') :
     LExpr.wp Γ QT XT e ρ J mem := by
   rcases args with _ | ⟨aArg, _ | ⟨bArg, _ | ⟨_, _⟩⟩⟩
-  · simp [isPhase1NatPrim] at hprim
+  · exact False.elim (isPhase1NatPrim_0_false hprim)
   · rcases ws with _ | ⟨wa, _ | _⟩
-    · simp [EvalWordArgs] at hargsEv
+    · cases hargsEv.1
     · have haId : argIdsBelow aArg n := hargsIds aArg List.mem_cons_self
       have haW : EvalWordArg ρ aArg wa := hargsEv.2 (aArg, wa) List.mem_cons_self
       rcases isPhase1NatPrim_1_mem hprim with rfl | rfl | rfl
       · exact natPrim_pred_wp hΓ hrun hkMono hrt hnrt haId haW hinv hm hwp hk
-      · simp only [HNatPrimWp, natBinSlowInfo?] at hwp
+      · change (match wa.toBV64? with
+          | some a => HNatBitsSlowWp rt 19 a 1#64 64 K σ
+          | none => False) at hwp
         cases hwa : wa.toBV64? with
         | none => rw [hwa] at hwp; exact False.elim hwp
         | some _ =>
@@ -377,7 +435,9 @@ theorem natPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
           intro r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK
           exact hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J)
             hrEv hinv' hm' hK
-      · simp only [HNatPrimWp, natBinSlowInfo?] at hwp
+      · change (match wa.toBV64? with
+          | some n => HNatReprFastWp n K X σ
+          | none => False) at hwp
         cases hwa : wa.toBV64? with
         | none => rw [hwa] at hwp; exact False.elim hwp
         | some _ =>
@@ -388,10 +448,10 @@ theorem natPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
           intro r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK
           exact hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J)
             hrEv hinv' hm' hK
-    · simp [EvalWordArgs] at hargsEv
+    · cases hargsEv.1
   · rcases ws with _ | ⟨wa, _ | ⟨wb, _ | _⟩⟩
-    · simp [EvalWordArgs] at hargsEv
-    · simp [EvalWordArgs] at hargsEv
+    · cases hargsEv.1
+    · cases hargsEv.1
     · have haId : argIdsBelow aArg n := hargsIds aArg List.mem_cons_self
       have hbId : argIdsBelow bArg n := hargsIds bArg (List.mem_cons_of_mem _ List.mem_cons_self)
       have haW : EvalWordArg ρ aArg wa := hargsEv.2 (aArg, wa) List.mem_cons_self
@@ -408,7 +468,7 @@ theorem natPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
           first
           | exact fun _ => absurd rfl hpow
           | exact fun _ => absurd rfl hgcd
-          | simp [HNatPrimWp, natBinSlowInfo?, hwa]
+          | (intro hwp; rw [hnatPrimWp_of_bin rfl, hwa] at hwp; exact False.elim hwp)
       cases hwb : wb.toBV64?
       · revert hwp
         rcases isPhase1NatPrim_2_mem hprim with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
@@ -416,14 +476,14 @@ theorem natPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
           first
           | exact fun _ => absurd rfl hpow
           | exact fun _ => absurd rfl hgcd
-          | simp [HNatPrimWp, natBinSlowInfo?, hwa, hwb]
+          | (intro hwp; rw [hnatPrimWp_of_bin rfl, hwa, hwb] at hwp; exact False.elim hwp)
       rename_i va vb
       rcases isPhase1NatPrim_2_mem hprim with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
           rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
         first
         | exact False.elim (hpow rfl)
         | exact False.elim (hgcd rfl)
-        | simp only [HNatPrimWp, natBinSlowInfo?, hwa, hwb] at hwp
+        | (rw [hnatPrimWp_of_bin rfl, hwa, hwb] at hwp; dsimp only at hwp)
       · exact natPrim_add_wp hΓ hrun hkMono hrt hnrt (haW.toBV64? hwa) haId
           (hbW.toBV64? hwb) hbId hinv hm hwp hk
       · exact natPrim_sub_wp hΓ hrun hkMono hrt hnrt (haW.toBV64? hwa) haId
@@ -441,14 +501,14 @@ theorem natPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
           (fun _ _ _ => and64_mono fun _ => pure_mono _) hkMono
           hrt hnrt (haW.toBV64? hwa) haId (hbW.toBV64? hwb) hbId
           (fun hsc0 => by
-            rw [show natBinFast? "land" va vb = none by simp [natBinFast?, hsc0]] at hwp
+            rw [natBinFast_of_tag0 hsc0] at hwp
             exact natBitsSlow_specR0 (by decide) hinv hm hwp)
           (fun hsc j _ _ _ J' ρ2 _ _ _ hbody _ ha2 hb2 _ _ _ hj => by
             refine and64_wp hbody ha2 hb2 fun rArg ek1 ρ1 hek1 _ _ hrEv => ?_
             rw [lm_pure_run] at hek1; injection hek1 with hp
             have hej : j rArg = ek1 := congrArg Prod.fst hp; subst hej
             rw [show natBinFast? "land" va vb = some (Word.i64 (va &&& vb)) by
-              simp [natBinFast?, hsc]] at hwp
+              unfold natBinFast?; rw [beq_false_of_ne hsc]; rfl] at hwp
             exact hj J' rArg ρ1 mem (va &&& vb) σ (JEnvAgreeBelow.refl _ J') hrEv hinv hm hwp)
           fun r ek ρ' J' nr nk vr σ' m' _ hek hr hagr hJagr hrEv hinv' hm' hK =>
             hk r ek ρ' J' nr nk 64 vr σ' m' (by omega) hek hr hagr hJagr hrEv hinv' hm' hK
@@ -457,14 +517,14 @@ theorem natPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
           (fun _ _ _ => or64_mono fun _ => pure_mono _) hkMono
           hrt hnrt (haW.toBV64? hwa) haId (hbW.toBV64? hwb) hbId
           (fun hsc0 => by
-            rw [show natBinFast? "lor" va vb = none by simp [natBinFast?, hsc0]] at hwp
+            rw [natBinFast_of_tag0 hsc0] at hwp
             exact natBitsSlow_specR0 (by decide) hinv hm hwp)
           (fun hsc j _ _ _ J' ρ2 _ _ _ hbody _ ha2 hb2 _ _ _ hj => by
             refine or64_wp hbody ha2 hb2 fun rArg ek1 ρ1 hek1 _ _ hrEv => ?_
             rw [lm_pure_run] at hek1; injection hek1 with hp
             have hej : j rArg = ek1 := congrArg Prod.fst hp; subst hej
             rw [show natBinFast? "lor" va vb = some (Word.i64 (va ||| vb)) by
-              simp [natBinFast?, hsc]] at hwp
+              unfold natBinFast?; rw [beq_false_of_ne hsc]; rfl] at hwp
             exact hj J' rArg ρ1 mem (va ||| vb) σ (JEnvAgreeBelow.refl _ J') hrEv hinv hm hwp)
           fun r ek ρ' J' nr nk vr σ' m' _ hek hr hagr hJagr hrEv hinv' hm' hK =>
             hk r ek ρ' J' nr nk 64 vr σ' m' (by omega) hek hr hagr hJagr hrEv hinv' hm' hK
@@ -473,7 +533,7 @@ theorem natPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
           (fun _ _ _ => op1_mono fun _ => or64_mono fun _ => pure_mono _) hkMono
           hrt hnrt (haW.toBV64? hwa) haId (hbW.toBV64? hwb) hbId
           (fun hsc0 => by
-            rw [show natBinFast? "xor" va vb = none by simp [natBinFast?, hsc0]] at hwp
+            rw [natBinFast_of_tag0 hsc0] at hwp
             exact natBitsSlow_specR0 (by decide) hinv hm hwp)
           (fun hsc j _ n2 _ J' ρ2 _ _ _ hbody _ ha2 hb2 _ _ _ hj => by
             refine op1_wp hbody (evalArgs_cons ha2 (evalArgs_cons hb2 (evalArgs_nil ρ2))) ?_
@@ -483,7 +543,7 @@ theorem natPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
             rw [lm_pure_run] at hek2; injection hek2 with hp
             have hej : j rArg = ek2 := congrArg Prod.fst hp; subst hej
             rw [show natBinFast? "xor" va vb = some (Word.i64 ((va ^^^ vb) ||| 1#64)) by
-              simp [natBinFast?, hsc]] at hwp
+              unfold natBinFast?; rw [beq_false_of_ne hsc]; rfl] at hwp
             exact hj J' rArg ρ3 mem ((va ^^^ vb) ||| 1#64) σ (JEnvAgreeBelow.refl _ J') hrEv hinv
               hm hwp)
           fun r ek ρ' J' nr nk vr σ' m' _ hek hr hagr hJagr hrEv hinv' hm' hK =>
@@ -497,10 +557,12 @@ theorem natPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
         try rw [show natBinFast? "ble" va vb = natBinFast? "decLe" va vb from rfl] at hwp
         exact tagBin_cmp_wp hΓ (by decide)
           (fun h => by
-            simp [natBinFast?, CmpOp.evalBits, BitVec.ult, BitVec.ule, BitVec.lt_def,
-              BitVec.le_def, h])
+            unfold natBinFast?; rw [ite_eq_right (fun h0 => h (beq_iff_eq.mp h0))]
+            simp only [CmpOp.evalBits, BitVec.ult, BitVec.ule, BitVec.lt_def, BitVec.le_def,
+              decide_eq_true_eq]
+            try rfl)
           hrun hkMono hrt hnrt (haW.toBV64? hwa) haId (hbW.toBV64? hwb) hbId hinv hm hwp hk)
-    · simp [EvalWordArgs] at hargsEv
-  · simp [isPhase1NatPrim] at hprim
+    · cases hargsEv.1
+  · exact False.elim (isPhase1NatPrim_3_false hprim)
 
 end LeanQbe.T.LeanLCNF.Sem
