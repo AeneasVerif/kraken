@@ -13,7 +13,6 @@ public import LeanQbe.T.Examples.FiatCrypto.Sat.SatKSpec
 public import LeanQbe.T.Examples.FiatCrypto.P256.P256ADXSpec
 public import LeanQbe.T.Examples.FiatCrypto.P256.P256AddSubSpec
 public import LeanQbe.T.Examples.FiatCrypto.P256Ecc.Program
-import LeanQbe.T.Examples.Native.Curve25519Limbs
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Arith
 import LeanQbe.T.FlatLemmas
@@ -42,7 +41,6 @@ namespace LeanQbe.T.Examples.FiatCrypto.P256Ecc
 open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.Native
 open LeanQbe.T.Examples.Bignum
-open LeanQbe.T.Examples.Native.Curve25519Limbs
 open LeanQbe.T.Examples.FiatCrypto.Kit
 open LeanQbe.T.Examples.FiatCrypto.Sat
 open LeanQbe.T.Examples.FiatCrypto.P256

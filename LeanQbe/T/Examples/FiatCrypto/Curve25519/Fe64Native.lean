@@ -35,21 +35,13 @@ open LeanQbe.T.Examples.FiatCrypto.Sat
 
 /-! ## 1. Byte-Buffer Wrappers (`fe64_*_limbs`) & Native Contracts -/
 
-def fe64CallVoid3K {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (callee : Sym) (a b c : V i64) (k : Expr V L rs) : Expr V L rs :=
-  fiatCallVoid3K callee a b c k
-
-def fe64CallVoid2K {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (callee : Sym) (a b : V i64) (k : Expr V L rs) : Expr V L rs :=
-  fiatCallVoid2K callee a b k
-
 def fe64BinLimbsBody (callee : Sym) : Func [i64, i64, i64, i64, i64] [i64] :=
   fun {_ _} (out, pa, alen, pb, blen, ()) =>
     .let_ (Op.mk (OpCode.eq i64) (.var alen, .imm 32#64, ())) fun (oka, ()) =>
     .jnz (.var oka)
       (.let_ (Op.mk (OpCode.eq i64) (.var blen, .imm 32#64, ())) fun (okb, ()) =>
        .jnz (.var okb)
-         (fe64CallVoid3K callee out pa pb (.ret (.imm 1#64, ())))
+         (callVoid3K callee out pa pb (.ret (.imm 1#64, ())))
          (.ret (.imm 0#64, ())))
       (.ret (.imm 0#64, ()))
 
@@ -57,7 +49,7 @@ def fe64UnaryLimbsBody (callee : Sym) : Func [i64, i64, i64] [i64] :=
   fun {_ _} (out, pa, alen, ()) =>
     .let_ (Op.mk (OpCode.eq i64) (.var alen, .imm 32#64, ())) fun (oka, ()) =>
     .jnz (.var oka)
-      (fe64CallVoid2K callee out pa (.ret (.imm 1#64, ())))
+      (callVoid2K callee out pa (.ret (.imm 1#64, ())))
       (.ret (.imm 0#64, ()))
 
 def fe64MulLimbsFn : Fn :=
@@ -173,7 +165,7 @@ private theorem fe64BinLimbs_wp (Γ : Env) (callee : Sym)
       have hm' : (array64 out out0 ⋆ array64 pa (decodeLimbs64 4 in0) ⋆
           array64 pb (decodeLimbs64 4 in1) ⋆ R) m := by
         rw [← hAtA, ← hAtB, ← hAtOut]; exact sep_ac hm
-      dsimp only [fe64CallVoid3K, fiatCallVoid3K, wp, vals, Arg.val]
+      dsimp only [callVoid3K, wp, vals, Arg.val]
       refine ⟨_, fun _ _ _ _ => False, hCallee (out, pa, pb, ()) m _ _
         ⟨decodeLimbs64 4 in0, decodeLimbs64 4 in1, out0, R, decodeLimbs64_length 4 in0,
           decodeLimbs64_length 4 in1, List.length_replicate, trivial, hm',
@@ -214,7 +206,7 @@ private theorem fe64UnaryLimbs_wp (Γ : Env) (callee : Sym)
       rw [array64_eq_bytes64_At out out0 (by simp [out0]), bytes64_replicate_zero]
     have hm' : (array64 out out0 ⋆ array64 pa (decodeLimbs64 4 in0) ⋆ R) m := by
       rw [← hAtA, ← hAtOut]; exact sep_ac hm
-    dsimp only [fe64CallVoid2K, fiatCallVoid2K, wp, vals, Arg.val]
+    dsimp only [callVoid2K, wp, vals, Arg.val]
     refine ⟨_, fun _ _ _ _ => False, hCallee (out, pa, ()) m _ _
       ⟨decodeLimbs64 4 in0, out0, R, decodeLimbs64_length 4 in0, List.length_replicate,
         trivial, hm', fun rs m' hrs hrel hm'' => ?_⟩,

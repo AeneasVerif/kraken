@@ -38,22 +38,7 @@ open LeanQbe.T.Examples.FiatCrypto.Sat
 
 def ltP256K {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (x0 x1 x2 x3 : V i64) (k : V .bool → Expr V L rs) : Expr V L rs :=
-  tqbe {
-    %d0:l, %w0:b = subb %x0, imm ⟨P256ADX.p256_0⟩, false
-    %d1:l, %w1:b = subb %x1, imm ⟨P256ADX.p256_1⟩, %w0
-    %d2:l, %w2:b = subb %x2, imm ⟨P256ADX.p256_2⟩, %w1
-    %d3:l, %w3:b = subb %x3, imm ⟨P256ADX.p256_3⟩, %w2
-    ⟨k w3⟩
-  }
-
-def callVoid2K {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (callee : Sym) (a b : V i64) (k : Expr V L rs) : Expr V L rs :=
-  .call (as := [i64, i64]) (bs := []) callee (Arg.var a, Arg.var b, ()) (fun _ => k)
-
-def callVoid3K {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (callee : Sym) (a b c : V i64) (k : Expr V L rs) : Expr V L rs :=
-  .call (as := [i64, i64, i64]) (bs := []) callee (Arg.var a, Arg.var b, Arg.var c, ())
-    (fun _ => k)
+  ltLimbs4K P256ADX.p256_0 P256ADX.p256_1 P256ADX.p256_2 P256ADX.p256_3 x0 x1 x2 x3 k
 
 def p256MulLimbsFn : Fn :=
   tqbe $p256_mul_limbs(%out:l, %pa:l, %alen:l, %pb:l, %blen:l) -> l {
