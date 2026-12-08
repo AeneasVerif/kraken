@@ -9,12 +9,12 @@ public import LeanQbe.T.Examples.Cec.Ref.Miter
 public import LeanQbe.T.Examples.Cec.Ref.Wire
 
 /-!
-# `O(N)` `ByteArray` Equivalence & `@[csimp]` Registration (`Cec.Model.WireFast`)
+# `O(N)` `ByteArray` Equivalence Lemmas (`Cec.Model.WireFast`)
 
 Proves unconditional equivalence (`<= std3`) between the `O(N)` `ByteArray`-indexed decoders
 (`*BA` / `*Fast` in `Cec.Ref.Wire`) and the `List UInt8` specification decoders (`rd32LE`,
 `rd32List`, `rdNatList`, `parseGates`, `parseOutPairs`, `parseCecProb`, `parseCeh2Payload`,
-`parseCeh2OpsAux`, `parseCecHints`), and registers `@[csimp]` replacements for compiled code.
+`parseCeh2OpsAux`, `parseCecHints`), without registering `@[csimp]` compiler overrides.
 -/
 
 set_option autoImplicit false
@@ -720,46 +720,46 @@ theorem parseCecHintsBA_eq (ba : ByteArray) :
           rw [hlen]
     · rfl
 
-/-! ## 3. `@[csimp]` Compiler Replacements (`<= std3`) -/
+/-! ## 3. Equational Replacement Lemmas (`<= std3`, no `@[csimp]`) -/
 
-/-- `@[csimp]` compiler replacement of `parseCecProb` with `O(N)` `parseCecProbFast`. -/
-@[csimp] theorem parseCecProb_csimp : @parseCecProb = @parseCecProbFast := by
+/-- Unconditional equivalence between `parseCecProb` and `O(N)` `parseCecProbFast`. -/
+theorem parseCecProb_csimp : @parseCecProb = @parseCecProbFast := by
   funext bs
   simpa [parseCecProbFast, ByteArray.data, List.toList_toArray] using
     (parseCecProbBA_eq ⟨bs.toArray⟩).symm
 
-/-- `@[csimp]` compiler replacement of `parseCecHints` with `O(N)` `parseCecHintsFast`. -/
-@[csimp] theorem parseCecHints_csimp : @parseCecHints = @parseCecHintsFast := by
+/-- Unconditional equivalence between `parseCecHints` and `O(N)` `parseCecHintsFast`. -/
+theorem parseCecHints_csimp : @parseCecHints = @parseCecHintsFast := by
   funext bs
   simpa [parseCecHintsFast, ByteArray.data, List.toList_toArray] using
     (parseCecHintsBA_eq ⟨bs.toArray⟩).symm
 
-/-- `@[csimp]` compiler replacement of `rd32List` with `O(N)` `rd32ListFast`. -/
-@[csimp] theorem rd32List_csimp : @rd32List = @rd32ListFast := by
+/-- Unconditional equivalence between `rd32List` and `O(N)` `rd32ListFast`. -/
+theorem rd32List_csimp : @rd32List = @rd32ListFast := by
   funext bs k pos acc
   simpa [rd32ListFast, ByteArray.data, List.toList_toArray] using
     (rd32ListBA_eq ⟨bs.toArray⟩ k pos acc).symm
 
-/-- `@[csimp]` compiler replacement of `rdNatList` with `O(N)` `rdNatListFast`. -/
-@[csimp] theorem rdNatList_csimp : @rdNatList = @rdNatListFast := by
+/-- Unconditional equivalence between `rdNatList` and `O(N)` `rdNatListFast`. -/
+theorem rdNatList_csimp : @rdNatList = @rdNatListFast := by
   funext bs k pos acc
   simpa [rdNatListFast, ByteArray.data, List.toList_toArray] using
     (rdNatListBA_eq ⟨bs.toArray⟩ k pos acc).symm
 
-/-- `@[csimp]` compiler replacement of `parseGates` with `O(N)` `parseGatesFast`. -/
-@[csimp] theorem parseGates_csimp : @parseGates = @parseGatesFast := by
+/-- Unconditional equivalence between `parseGates` and `O(N)` `parseGatesFast`. -/
+theorem parseGates_csimp : @parseGates = @parseGatesFast := by
   funext bs nPi total pos idx acc
   simpa [parseGatesFast, ByteArray.data, List.toList_toArray] using
     (parseGatesBA_eq ⟨bs.toArray⟩ nPi total pos idx acc).symm
 
-/-- `@[csimp]` compiler replacement of `parseOutPairs` with `O(N)` `parseOutPairsFast`. -/
-@[csimp] theorem parseOutPairs_csimp : @parseOutPairs = @parseOutPairsFast := by
+/-- Unconditional equivalence between `parseOutPairs` and `O(N)` `parseOutPairsFast`. -/
+theorem parseOutPairs_csimp : @parseOutPairs = @parseOutPairsFast := by
   funext bs origLen k pos acc
   simpa [parseOutPairsFast, ByteArray.data, List.toList_toArray] using
     (parseOutPairsBA_eq ⟨bs.toArray⟩ origLen k pos acc).symm
 
-/-- `@[csimp]` compiler replacement of `parseCeh2OpsAux` with `O(N)` `parseCeh2OpsAuxFast`. -/
-@[csimp] theorem parseCeh2OpsAux_csimp : @parseCeh2OpsAux = @parseCeh2OpsAuxFast := by
+/-- Unconditional equivalence between `parseCeh2OpsAux` and `O(N)` `parseCeh2OpsAuxFast`. -/
+theorem parseCeh2OpsAux_csimp : @parseCeh2OpsAux = @parseCeh2OpsAuxFast := by
   funext bs k pos acc
   simpa [parseCeh2OpsAuxFast, ByteArray.data, List.toList_toArray] using
     (parseCeh2OpsAuxBA_eq ⟨bs.toArray⟩ k pos acc).symm
