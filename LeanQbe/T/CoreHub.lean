@@ -286,6 +286,7 @@ public import LeanQbe.T.Logic.Rep.Array
 public import LeanQbe.T.Logic.Rep.Core
 public import LeanQbe.T.Logic.Rep.FrameCalcTactics
 public import LeanQbe.T.Logic.Rep.Functor
+public import LeanQbe.T.Logic.Rep.OpsRep
 public import LeanQbe.T.Logic.Rep.Owned
 public import LeanQbe.T.Logic.Rep.RecordElab
 public import LeanQbe.T.Logic.Rep.Slice
@@ -523,6 +524,7 @@ public import LeanQbe.T.Std.Containers.Proofs.Arena
 public import LeanQbe.T.Std.Containers.Proofs.Cert
 public import LeanQbe.T.Std.Containers.Proofs.HashMap
 public import LeanQbe.T.Std.Containers.Proofs.Vec
+public import LeanQbe.T.Std.Containers.RepSpec
 public import LeanQbe.T.Std.Containers.Spec.Arena
 public import LeanQbe.T.Std.Containers.Spec.HashMap
 public import LeanQbe.T.Std.Containers.Spec.Vec
