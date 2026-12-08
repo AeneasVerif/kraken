@@ -5,12 +5,11 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.GrindCheckers.Linarith.LfkProgram
-public import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.Rules
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # `GrindCheckers.Linarith.LfkProofsI128`: Fast-Path `i64`/`i128` WP Proofs for `LFK1`

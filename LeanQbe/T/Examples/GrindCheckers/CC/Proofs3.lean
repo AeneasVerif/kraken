@@ -6,8 +6,10 @@ module
 
 public import LeanQbe.T.Examples.GrindCheckers.CC.Proofs2
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # `GrindCheckers.CC.Proofs3`: Driver WP Proofs, `ccEnv`, & `ccModule_ok`
@@ -23,7 +25,8 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.GrindCheckers.CC
 
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
-open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.GrindCheckers
+open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 
 /-! ## 1. Local Arithmetic & Separation Helpers -/
 
@@ -795,11 +798,11 @@ public theorem cc_solve_bytes_wp (Γ : Env)
         rename_i hpMod hc0 hwMod hpBound
         have hpDiv : pb.length = 4 * (plen >>> 2#64).toNat := by
           rw [toNat_shr2, ← hpl]
-          have hm4 := toNat_mod4_of_and3 plen hpMod
+          have hm4 := Common.toNat_mod4_of_and3 plen hpMod
           omega
         have hwDiv : wb.length = 4 * (wlen >>> 2#64).toNat := by
           rw [toNat_shr2, ← hwl]
-          have hm4 := toNat_mod4_of_and3 wlen hwMod
+          have hm4 := Common.toNat_mod4_of_and3 wlen hwMod
           omega
         obtain ⟨ps, hpsLen, hpsBytes⟩ := exists_words32 _ pb hpDiv
         obtain ⟨ws, hwsLen, hwsBytes⟩ := exists_words32 _ wb hwDiv

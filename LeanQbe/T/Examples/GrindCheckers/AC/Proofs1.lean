@@ -5,9 +5,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.GrindCheckers.AC.Program
-import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # `GrindCheckers.AC.Proofs1`: FrameCalc WP proofs for AC normalization & sorting primitives
@@ -23,8 +24,9 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.GrindCheckers.AC
 
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
+open LeanQbe.T.Examples.GrindCheckers
 open LeanQbe.T.Examples.GrindCheckers.Common
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 
 /-! ## 1. Pure List & Slice32 Helpers -/
 

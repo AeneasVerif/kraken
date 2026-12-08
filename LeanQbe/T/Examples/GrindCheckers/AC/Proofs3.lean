@@ -5,9 +5,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.GrindCheckers.AC.Proofs2
-import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # `GrindCheckers.AC.Proofs3`: WP proofs for `ac_check_mode1`, `ac_check_bytes`, & `ModuleOk`
@@ -22,8 +23,9 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.GrindCheckers.AC
 
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
+open LeanQbe.T.Examples.GrindCheckers
 open LeanQbe.T.Examples.GrindCheckers.Common
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 
 private theorem toNat_shr2 (x : BitVec 64) : (x >>> (2 : BitVec 64)).toNat = x.toNat / 4 := by
   change x.toNat >>> 2 = x.toNat / 4
@@ -32,11 +34,6 @@ private theorem toNat_shr2 (x : BitVec 64) : (x >>> (2 : BitVec 64)).toNat = x.t
 private theorem toNat_shr4 (x : BitVec 64) : (x >>> (4 : BitVec 64)).toNat = x.toNat / 16 := by
   change x.toNat >>> 4 = x.toNat / 16
   rw [Nat.shiftRight_eq_div_pow]
-
-private theorem toNat_mod4_of_and3 (x : BitVec 64) (h : x &&& 3 = 0) : x.toNat % 4 = 0 := by
-  have h1 := congrArg BitVec.toNat h
-  change x.toNat &&& (2 ^ 2 - 1) = 0 at h1
-  rwa [Nat.and_two_pow_sub_one_eq_mod] at h1
 
 private theorem toNat_mod16_of_and15 (x : BitVec 64) (h : x &&& 15 = 0) : x.toNat % 16 = 0 := by
   have h1 := congrArg BitVec.toNat h
@@ -366,8 +363,8 @@ private theorem check_bytes_setup {prob cert work plen clen wlen : BitVec 64}
         array (t := i32) (work + BitVec.ofNat 64 (8 * (wlen >>> (4 : BitVec 64)).toNat)) s2 ⋆
         array (t := i32) (work + BitVec.ofNat 64 (12 * (wlen >>> (4 : BitVec 64)).toNat)) s3 ⋆
         R) mem := by
-  have hpMod := toNat_mod4_of_and3 plen hpAlign
-  have hcMod := toNat_mod4_of_and3 clen hcAlign
+  have hpMod := Common.toNat_mod4_of_and3 plen hpAlign
+  have hcMod := Common.toNat_mod4_of_and3 clen hcAlign
   have hwMod := toNat_mod16_of_and15 wlen hwAlign
   have hpShr := toNat_shr2 plen
   have hcShr := toNat_shr2 clen

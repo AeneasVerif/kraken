@@ -1099,6 +1099,7 @@ public import LeanQbe.T.Examples.GrindCheckers.CommRing.Wire
 public import LeanQbe.T.Examples.GrindCheckers.Common.Elab
 public import LeanQbe.T.Examples.GrindCheckers.Common.Encode
 public import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
+public import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 public import LeanQbe.T.Examples.GrindCheckers.Common.Wire32
 public import LeanQbe.T.Examples.GrindCheckers.Common.Wire64
 public import LeanQbe.T.Examples.GrindCheckers.Cutsat.CertGen

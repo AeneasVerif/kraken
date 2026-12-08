@@ -7,9 +7,10 @@ module
 public import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsBnHelpers
 import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsFastLoad
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # FrameCalc WP Proof for `lia_load_prob_bn` (`GrindCheckers.Cutsat.ProofsBnLoad`)

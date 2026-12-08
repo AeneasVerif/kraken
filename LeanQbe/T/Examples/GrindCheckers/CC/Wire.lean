@@ -105,7 +105,7 @@ private theorem nat_beq_false_iff (a b : Nat) : Nat.beq a b = false ↔ a ≠ b 
     | false => rfl
     | true => exact absurd (Nat.eq_of_beq_eq_true hb) hne
 
-private theorem getK_empty {α : Type u} (dflt : α) (j : Nat) :
+@[simp, grind =] theorem BinTrie.getK_empty {α : Type u} (dflt : α) (j : Nat) :
     BinTrie.getK dflt .empty j = dflt := rfl
 
 private theorem getK_node_zero {α : Type u} (dflt w : α) (l r : BinTrie α) :
@@ -180,8 +180,8 @@ theorem BinTrie.getK_setAuxK {α : Type u} (dflt v : α) :
       rw [setAuxK_succ_zero]
       cases t with
       | empty =>
-        rw [getK_node_split, getK_empty]
-        by_cases hj : j = 0 <;> simp [hj, getK_empty]
+        rw [getK_node_split, BinTrie.getK_empty]
+        by_cases hj : j = 0 <;> simp [hj]
       | node w l r =>
         rw [getK_node_split, getK_node_split]
         by_cases hj : j = 0 <;> simp [hj]
@@ -197,20 +197,20 @@ theorem BinTrie.getK_setAuxK {α : Type u} (dflt v : α) :
         · rw [setAuxK_succ_even dflt v (m + 1) i t hi0 hev]
           cases t with
           | empty =>
-            rw [getK_node_split, getK_empty]
+            rw [getK_node_split, BinTrie.getK_empty]
             by_cases hj0 : j = 0
-            · simp [hj0, Ne.symm hi0, getK_empty]
+            · simp [hj0, Ne.symm hi0]
             · by_cases hjev : j % 2 = 0
               · have ih := BinTrie.getK_setAuxK dflt v (m + 1) (i / 2) (j / 2)
                   .empty (by omega) hiDiv
-                rw [getK_empty] at ih
+                rw [BinTrie.getK_empty] at ih
                 rw [ih]
                 by_cases hji : j = i
                 · subst hji; simp [hi0, hev]
                 · have hdivNe : j / 2 ≠ i / 2 := by omega
-                  simp [hj0, hjev, hji, hdivNe, getK_empty]
+                  simp [hj0, hjev, hji, hdivNe]
               · have hne : j ≠ i := by omega
-                simp [hj0, hjev, getK_empty, hne]
+                simp [hj0, hjev, hne]
           | node w l r =>
             rw [getK_node_split, getK_node_split]
             by_cases hj0 : j = 0
@@ -258,7 +258,7 @@ theorem BinTrie.getK_setAuxK {α : Type u} (dflt v : α) :
                 · have hdivNe : j / 2 ≠ i / 2 := by omega
                   simp [hj0, hjev, hji, hdivNe]
 
-theorem BinTrie.getK_setK {α : Type u} (dflt v : α) {i : Nat} (hi : i < 2 ^ 32)
+@[simp, grind =] theorem BinTrie.getK_setK {α : Type u} (dflt v : α) {i : Nat} (hi : i < 2 ^ 32)
     (j : Nat) (t : BinTrie α) :
     (BinTrie.setK dflt v i t).getK dflt j = if j = i then v else t.getK dflt j :=
   BinTrie.getK_setAuxK dflt v 33 i j t (by decide) hi
