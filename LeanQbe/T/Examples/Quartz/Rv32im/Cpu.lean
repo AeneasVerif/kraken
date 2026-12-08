@@ -17,6 +17,8 @@ public import LeanQbe.T.Examples.Quartz.Backend.FlattenLemmas
 public import LeanQbe.T.Examples.Cec.Netlist.Syntax
 public import LeanQbe.T.Examples.Quartz.Rv32im.Isa
 public import LeanQbe.T.Examples.Quartz.Rv32im.MulDiv
+import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
+meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 
 /-!
 # Complete RV32IM Hardware CPU, Decoder, and Silicon-Ready Netlists (`Rv32im.Cpu`)
@@ -74,20 +76,16 @@ def rv32imMDecToSpec (v : rv32imMDecOutTy.interp) : Bool × MulDivOp :=
 /-- Combinational Quartz body recognizing RV32M instructions (`opcode=0x33, funct7=0x01`). -/
 def rv32imMDecBody {var fn} (instr : QExpr var fn (.bits 32)) :
     QEExpr var fn rv32imMDecOutTy :=
-  .letE "mdec_opc" (qSlice 0 7 instr) fun opc =>
-  .letE "mdec_f7" (qSlice 25 7 instr) fun f7 =>
-  .letE "mdec_f3" (qSlice 12 3 instr) fun f3 =>
-  .letE "mdec_isM"
-    (qAnd (qEqConst (.var opc) opcOp) (qEqConst (.var f7) funct7MulDiv)) fun isM =>
-  qBindSetField "Rv32imMDec" [] "isMulDiv" [("mulDivOp", .bits 3)]
-    (.const rv32imMDecOutTy.default) (.var isM) fun s0 =>
-  qBindSetField "Rv32imMDec" [("isMulDiv", .bool)] "mulDivOp" []
-    (.var s0) (.var f3) fun s1 =>
-  .ret (.var s1)
+  (quartz|
+    let opc := $instr[6:0]
+    let f7 := $instr[31:25]
+    let f3 := $instr[14:12]
+    let isM := (opc == const(opcOp)) && (f7 == const(funct7MulDiv))
+    { isMulDiv := isM, mulDivOp := f3 })
 
 /-- Packable `QFns` package for the RV32M control decoder (`32 → 4`). -/
 def rv32imMDecFns {var fn} : QFns var fn (.bits 32) rv32imMDecOutTy :=
-  .retFn "rv32imMDec" "instr" fun instr => rv32imMDecBody (.var instr)
+  .retFn "rv32imMDec" "instr" fun instr => rv32imMDecBody (quartz| instr)
 
 def mgB (y a : Nat) : CombNetDriver := ⟨y, .net a⟩
 def mgN (y a : Nat) : CombNetDriver := ⟨y, .not (.net a)⟩
@@ -131,20 +129,15 @@ def rv32imDecToSpec (v : rv32imDecOutTy.interp) : DecodedRv32im :=
 /-- Complete RV32IM combinational decoder calling `rv32iDecodeBody` and `rv32imMDecBody`. -/
 def rv32imDecodeBody {var fn} (instr : QExpr var fn (.bits 32)) :
     QEExpr var fn rv32imDecOutTy :=
-  .letE "im_instr" instr fun iv =>
-  .bind "im_base" (rv32iDecodeBody (.var iv)) fun baseDec =>
-  .bind "im_mdec" (rv32imMDecBody (.var iv)) fun mDec =>
-  qBindSetField "Rv32imDec" [] "base" [("isMulDiv", .bool), ("mulDivOp", .bits 3)]
-    (.const rv32imDecOutTy.default) (.var baseDec) fun s0 =>
-  qBindSetField "Rv32imDec" [("base", rv32iDecOutTy)] "isMulDiv" [("mulDivOp", .bits 3)]
-    (.var s0) (.get pMDecIsMulDiv (.var mDec) .tt) fun s1 =>
-  qBindSetField "Rv32imDec" [("base", rv32iDecOutTy), ("isMulDiv", .bool)] "mulDivOp" []
-    (.var s1) (.get pMDecOp (.var mDec) .tt) fun s2 =>
-  .ret (.var s2)
+  (quartz|
+    let iv := $instr
+    let baseDec := $(rv32iDecodeBody (quartz| iv))
+    let mDec := $(rv32imMDecBody (quartz| iv))
+    { base := baseDec, isMulDiv := mDec.isMulDiv, mulDivOp := mDec.mulDivOp })
 
 /-- Packable `QFns` package for the complete RV32IM instruction decoder. -/
 def rv32imDecodeFns {var fn} : QFns var fn (.bits 32) rv32imDecOutTy :=
-  .retFn "rv32imDecode" "instr" fun instr => rv32imDecodeBody (.var instr)
+  .retFn "rv32imDecode" "instr" fun instr => rv32imDecodeBody (quartz| instr)
 
 /-! ## 3. Full 32-Register RV32IM Single-Cycle & EX/WB-Bypass Cores -/
 
@@ -160,106 +153,103 @@ def rv32imExecStepBody {var fn}
     (brFn : fn (.pair (.bits 3) (.pair (.bits 32) (.bits 32))) .bool)
     (mulDivFn : fn (.pair (.bits 3) (.pair (.bits 32) (.bits 32))) (.bits 32)) :
     QEExpr var fn (.pair rv32iCoreStateTy rv32iCoreOutTy) :=
-  .letE "pc" (.get pStPc (.var st) .tt) fun pc =>
-  .letE "regs" (.get pStRegs (.var st) .tt) fun regs =>
-  .letE "dec" (.call decFn (.var instr)) fun dec =>
-  .letE "mdec" (.call mdecFn (.var instr)) fun mdec =>
-  .letE "rs1" (.get pDecRs1 (.var dec) .tt) fun rs1 =>
-  .letE "rs2" (.get pDecRs2 (.var dec) .tt) fun rs2 =>
-  .letE "rd" (.get pDecRd (.var dec) .tt) fun rd =>
-  .letE "imm" (.get pDecImm (.var dec) .tt) fun imm =>
-  .letE "fwdValid" (qAnd fwdWe (qNot (qEqConst fwdRd 0#5))) fun fwdValid =>
-  .letE "rv1" (qReadRegFwd32 regs rs1 (.var fwdValid) fwdRd fwdData) fun rv1 =>
-  .letE "rv2" (qReadRegFwd32 regs rs2 (.var fwdValid) fwdRd fwdData) fun rv2 =>
-  .letE "opB" (.ite (.get pDecUseImm (.var dec) .tt) (.var imm) (.var rv2)) fun opB =>
-  .letE "aluOut" (.call aluFn
-    (.binop .mkPair (.get pDecAluOp (.var dec) .tt) (.binop .mkPair (.var rv1) (.var opB))))
-    fun aluOut =>
-  .letE "mdOut" (.call mulDivFn
-    (.binop .mkPair (.get pMDecOp (.var mdec) .tt) (.binop .mkPair (.var rv1) (.var rv2))))
-    fun mdOut =>
-  .letE "execRes"
-    (.ite (.get pMDecIsMulDiv (.var mdec) .tt) (.var mdOut) (.var aluOut)) fun execRes =>
-  .letE "brCond" (.call brFn
-    (.binop .mkPair (.get pDecBranchOp (.var dec) .tt) (.binop .mkPair (.var rv1) (.var rv2))))
-    fun brCond =>
-  .letE "brTaken" (qAnd (.get pDecIsBranch (.var dec) .tt) (.var brCond)) fun brTaken =>
-  .letE "pc4" (.binop .add (.var pc) (.const 4#32)) fun pc4 =>
-  .letE "pcImm" (.binop .add (.var pc) (.var imm)) fun pcImm =>
-  .letE "jalrTgt" (.binop .and (.binop .add (.var rv1) (.var imm)) (.const 0xFFFFFFFE#32))
-    fun jalrTgt =>
-  .letE "nextPcStep" (.ite (.get pDecIsJal (.var dec) .tt) (.var pcImm)
-    (.ite (.get pDecIsJalr (.var dec) .tt) (.var jalrTgt)
-    (.ite (.var brTaken) (.var pcImm) (.var pc4)))) fun nextPcStep =>
-  .letE "wbDataStep" (.ite (.get pDecIsLui (.var dec) .tt) (.var imm)
-    (.ite (.get pDecIsAuipc (.var dec) .tt) (.var pcImm)
-    (.ite (qOr (.get pDecIsJal (.var dec) .tt) (.get pDecIsJalr (.var dec) .tt))
-      (.var pc4) (.var execRes)))) fun wbDataStep =>
-  .letE "regWe" (.get pDecRegWe (.var dec) .tt) fun regWe =>
-  .letE "nextPc" (.ite (.var rst) (.const 0#32) (.var nextPcStep)) fun nextPc =>
-  .letE "aluOutOut" (.ite (.var rst) (.const 0#32) (.var execRes)) fun aluOutOut =>
-  .letE "wbDataOut" (.ite (.var rst) (.const 0#32) (.var wbDataStep)) fun wbDataOut =>
-  .letE "brTakenOut" (.ite (.var rst) (.const 0#1) (.var brTaken)) fun brTakenOut =>
-  .letE "wbRdOut" (.ite (.var rst) (.const 0#5) (.var rd)) fun wbRdOut =>
-  .letE "wbWeOut" (.ite (.var rst) (.const 0#1) (.var regWe)) fun wbWeOut =>
-  .bind "stNext"
-    (.ite (.var rst)
-      (.ret (.const rv32iCoreStateTy.default))
-      (.bind "st1" (.upd pStPc .tt (.var st) (.var nextPcStep)) fun st1 =>
-       .ite (.var regWe)
-         (.upd pStRegElem (.binop .mkPair (.var rd) .tt) (.var st1) (.var wbDataStep))
-         (.ret (.var st1))))
-    fun stNext =>
-  .bind "out" (qMkCoreOut32 (.var aluOutOut) (.var wbDataOut) (.var nextPc) (.var pc)
-    (.var brTakenOut) (.var wbRdOut) (.var wbWeOut)) fun out =>
-  .ret (.binop .mkPair (.var stNext) (.var out))
+  (quartz|
+    let pc := st.pc
+    let regs := st.regs
+    let dec := decFn(instr)
+    let mdec := mdecFn(instr)
+    let rs1 := dec.rs1
+    let rs2 := dec.rs2
+    let rd := dec.rd
+    let imm := dec.imm
+    let fwdValid := $fwdWe && ~~~($fwdRd == 0#5)
+    let rv1 := $(qReadRegFwd32 regs rs1 (quartz| fwdValid) fwdRd fwdData)
+    let rv2 := $(qReadRegFwd32 regs rs2 (quartz| fwdValid) fwdRd fwdData)
+    let opB := if dec.useImm then imm else rv2
+    let aluOut := aluFn(dec.aluOp, rv1, opB)
+    let mdOut := mulDivFn(mdec.mulDivOp, rv1, rv2)
+    let execRes := if mdec.isMulDiv then mdOut else aluOut
+    let brCond := brFn(dec.branchOp, rv1, rv2)
+    let brTaken := dec.isBranch && brCond
+    let pc4 := pc + 4#32
+    let pcImm := pc + imm
+    let jalrTgt := (rv1 + imm) &&& 0xFFFFFFFE#32
+    let nextPcStep :=
+      if dec.isJal then pcImm
+      else if dec.isJalr then jalrTgt
+      else if brTaken then pcImm
+      else pc4
+    let wbDataStep :=
+      if dec.isLui then imm
+      else if dec.isAuipc then pcImm
+      else if (dec.isJal || dec.isJalr) then pc4
+      else execRes
+    let regWe := dec.regWe
+    let nextPc := if rst then 0#32 else nextPcStep
+    let aluOutOut := if rst then 0#32 else execRes
+    let wbDataOut := if rst then 0#32 else wbDataStep
+    let brTakenOut := if rst then 0#1 else brTaken
+    let wbRdOut := if rst then 0#5 else rd
+    let wbWeOut := if rst then 0#1 else regWe
+    let stNext :=
+      if rst then const(rv32iCoreStateTy.default)
+      else
+        let st1 := { st with pc := nextPcStep }
+        if regWe then
+          let regs1 := st1.regs[rd := wbDataStep]
+          { st1 with regs := regs1 }
+        else st1
+    let out := $(qMkCoreOut32 (quartz| aluOutOut) (quartz| wbDataOut) (quartz| nextPc)
+      (quartz| pc) (quartz| brTakenOut) (quartz| wbRdOut) (quartz| wbWeOut))
+    (stNext, out))
 
 /-- Next-state + output `QFns` for the architectural 32-register RV32IM single-cycle core. -/
 def rv32imCoreStep (var : QType → Type) (fn : QType → QType → Type) :
     QFns var fn (.pair rv32iCoreStateTy rv32iCoreInTy)
       (.pair rv32iCoreStateTy rv32iCoreOutTy) :=
-  .letFn "dec" "i" (fun i => rv32iDecodeBody (.var i)) fun decFn =>
-  .letFn "mdec" "mi" (fun mi => rv32imMDecBody (.var mi)) fun mdecFn =>
+  .letFn "dec" "i" (fun i => rv32iDecodeBody (quartz| i)) fun decFn =>
+  .letFn "mdec" "mi" (fun mi => rv32imMDecBody (quartz| mi)) fun mdecFn =>
   .letFn "alu" "ai" (fun (ai : var (.pair (.bits 4) (.pair (.bits 32) (.bits 32)))) =>
-    rv32iAluBody (qfst (.var ai)) (qfst (qsnd (.var ai))) (qsnd (qsnd (.var ai))))
+    rv32iAluBody (quartz| ai.1) (quartz| ai.2.1) (quartz| ai.2.2))
     fun aluFn =>
   .letFn "br" "bi" (fun (bi : var (.pair (.bits 3) (.pair (.bits 32) (.bits 32)))) =>
-    rv32iBranchBody (qfst (.var bi)) (qfst (qsnd (.var bi))) (qsnd (qsnd (.var bi))))
+    rv32iBranchBody (quartz| bi.1) (quartz| bi.2.1) (quartz| bi.2.2))
     fun brFn =>
   .letFn "muldiv" "mdi" (fun (mdi : var (.pair (.bits 3) (.pair (.bits 32) (.bits 32)))) =>
-    rv32imMulDivBody (qfst (.var mdi)) (qfst (qsnd (.var mdi))) (qsnd (qsnd (.var mdi))))
+    rv32imMulDivBody (quartz| mdi.1) (quartz| mdi.2.1) (quartz| mdi.2.2))
     fun mulDivFn =>
   .retFn "rv32im_core_step" "si" fun si =>
-    .letE "st" (qfst (.var si)) fun st =>
-    .letE "inp" (qsnd (.var si)) fun inp =>
-    .letE "rst" (.get pCoreInRst (.var inp) .tt) fun rst =>
-    .letE "instr" (.get pCoreInInstr (.var inp) .tt) fun instr =>
-    rv32imExecStepBody st rst instr (.const 0#1) (.const 0#5) (.const 0#32)
-      decFn mdecFn aluFn brFn mulDivFn
+    (quartz|
+      let st := si.1
+      let inp := si.2
+      let rst := inp.rst
+      let instr := inp.instr
+      $(rv32imExecStepBody st rst instr (quartz| 0#1) (quartz| 0#5) (quartz| 0#32)
+        decFn mdecFn aluFn brFn mulDivFn))
 
 /-- Next-state + output `QFns` for the 32-register EX/WB-bypass forwarding RV32IM core. -/
 def rv32imFwdCoreStep (var : QType → Type) (fn : QType → QType → Type) :
     QFns var fn (.pair rv32iCoreStateTy rv32iFwdInTy)
       (.pair rv32iCoreStateTy rv32iCoreOutTy) :=
-  .letFn "dec" "i" (fun i => rv32iDecodeBody (.var i)) fun decFn =>
-  .letFn "mdec" "mi" (fun mi => rv32imMDecBody (.var mi)) fun mdecFn =>
+  .letFn "dec" "i" (fun i => rv32iDecodeBody (quartz| i)) fun decFn =>
+  .letFn "mdec" "mi" (fun mi => rv32imMDecBody (quartz| mi)) fun mdecFn =>
   .letFn "alu" "ai" (fun (ai : var (.pair (.bits 4) (.pair (.bits 32) (.bits 32)))) =>
-    rv32iAluBody (qfst (.var ai)) (qfst (qsnd (.var ai))) (qsnd (qsnd (.var ai))))
+    rv32iAluBody (quartz| ai.1) (quartz| ai.2.1) (quartz| ai.2.2))
     fun aluFn =>
   .letFn "br" "bi" (fun (bi : var (.pair (.bits 3) (.pair (.bits 32) (.bits 32)))) =>
-    rv32iBranchBody (qfst (.var bi)) (qfst (qsnd (.var bi))) (qsnd (qsnd (.var bi))))
+    rv32iBranchBody (quartz| bi.1) (quartz| bi.2.1) (quartz| bi.2.2))
     fun brFn =>
   .letFn "muldiv" "mdi" (fun (mdi : var (.pair (.bits 3) (.pair (.bits 32) (.bits 32)))) =>
-    rv32imMulDivBody (qfst (.var mdi)) (qfst (qsnd (.var mdi))) (qsnd (qsnd (.var mdi))))
+    rv32imMulDivBody (quartz| mdi.1) (quartz| mdi.2.1) (quartz| mdi.2.2))
     fun mulDivFn =>
   .retFn "rv32im_fwd_core_step" "si" fun si =>
-    .letE "st" (qfst (.var si)) fun st =>
-    .letE "inp" (qsnd (.var si)) fun inp =>
-    .letE "rst" (.get pFwdInRst (.var inp) .tt) fun rst =>
-    .letE "instr" (.get pFwdInInstr (.var inp) .tt) fun instr =>
-    rv32imExecStepBody st rst instr
-      (.get pFwdInWe (.var inp) .tt) (.get pFwdInRd (.var inp) .tt)
-      (.get pFwdInData (.var inp) .tt) decFn mdecFn aluFn brFn mulDivFn
+    (quartz|
+      let st := si.1
+      let inp := si.2
+      let rst := inp.rst
+      let instr := inp.instr
+      $(rv32imExecStepBody st rst instr (quartz| inp.fwdWe) (quartz| inp.fwdRd)
+        (quartz| inp.fwdData) decFn mdecFn aluFn brFn mulDivFn))
 
 /-- Full 32-register RV32IM single-cycle Quartz `QSeqModule`. -/
 def rv32imCore : QSeqModule rv32iCoreInTy rv32iCoreStateTy rv32iCoreOutTy where
@@ -491,114 +481,99 @@ def rv32imStrictDecToSpec (v : rv32imStrictDecOutTy.interp) : StrictDecodedRv32i
 /-- Strict combinational Quartz RV32IM control-flag decoder body (`32 → rv32imStrictCtrlTy`). -/
 def rv32imStrictCtrlBody {var fn} (instr : QExpr var fn (.bits 32)) :
     QEExpr var fn rv32imStrictCtrlTy :=
-  .letE "sc_i" instr fun iv =>
-  .letE "sc_opc" (qSlice 0 7 (.var iv)) fun opc =>
-  .letE "sc_rd" (qSlice 7 5 (.var iv)) fun rdF =>
-  .letE "sc_f3" (qSlice 12 3 (.var iv)) fun f3F =>
-  .letE "sc_f7" (qSlice 25 7 (.var iv)) fun f7F =>
-  let f7z := qEqConst (.var f7F) 0x00#7
-  let f7a := qEqConst (.var f7F) 0x20#7
-  let f7za := qOr f7z f7a
-  let isOp := qEqConst (.var opc) opcOp
-  let isOpI := qEqConst (.var opc) opcOpImm
-  let f3_0 := qEqConst (.var f3F) 0#3
-  let f3_1 := qEqConst (.var f3F) 1#3
-  let f3_2 := qEqConst (.var f3F) 2#3
-  let f3_3 := qEqConst (.var f3F) 3#3
-  let f3_4 := qEqConst (.var f3F) 4#3
-  let f3_5 := qEqConst (.var f3F) 5#3
-  let isOpV := qAnd isOp
-    (qOr (qAnd (qOr f3_0 f3_5) f7za) (qAnd (qAnd (qNot f3_0) (qNot f3_5)) f7z))
-  let isOpIV := qAnd isOpI (.ite f3_1 f7z (.ite f3_5 f7za (.const 1#1)))
-  let isBr := qAnd (qAnd (qEqConst (.var opc) opcBranch) (qNot f3_2)) (qNot f3_3)
-  let isLui := qEqConst (.var opc) opcLui
-  let isAuipc := qEqConst (.var opc) opcAuipc
-  let isJal := qEqConst (.var opc) opcJal
-  let isJalr := qAnd (qEqConst (.var opc) opcJalr) f3_0
-  let isLoad := qAnd (qEqConst (.var opc) opcLoad)
-    (qOr f3_0 (qOr f3_1 (qOr f3_2 (qOr f3_4 f3_5))))
-  let isStore := qAnd (qEqConst (.var opc) opcStore) (qOr f3_0 (qOr f3_1 f3_2))
-  let isFence := qAnd (qEqConst (.var opc) opcMiscMem) f3_0
-  let isEcall := qEqConst (.var iv) instrEcall
-  let isEbreak := qEqConst (.var iv) instrEbreak
-  let isM := qAnd isOp (qEqConst (.var f7F) funct7MulDiv)
-  let isValid := qOr isOpV (qOr isOpIV (qOr isBr (qOr isLui (qOr isAuipc (qOr isJal
-    (qOr isJalr (qOr isLoad (qOr isStore (qOr isFence
-      (qOr isEcall (qOr isEbreak isM)))))))))))
-  let isIll := qNot isValid
-  let opOrImm := qOr isOpV isOpIV
-  let useAlt := qAnd (qOr (qAnd isOpV f3_0) (qAnd opOrImm f3_5)) f7a
-  let aluOpV := .ite opOrImm (qCat useAlt (.var f3F)) (.const 0#4)
-  let brOpV := .ite isBr (.var f3F) (.const 0#3)
-  let regWeV := qAnd
-    (qOr opOrImm (qOr isLui (qOr isAuipc (qOr isJal (qOr isJalr (qOr isLoad isM))))))
-    (qNot (qEqConst (.var rdF) 0#5))
-  .bind "c0" (.upd pSCtrlAluOp .tt (.const rv32imStrictCtrlTy.default) aluOpV) fun c0 =>
-  .bind "c1" (.upd pSCtrlBrOp .tt (.var c0) brOpV) fun c1 =>
-  .bind "c2" (.upd pSCtrlUseImm .tt (.var c1) isOpIV) fun c2 =>
-  .bind "c3" (.upd pSCtrlIsBranch .tt (.var c2) isBr) fun c3 =>
-  .bind "c4" (.upd pSCtrlIsLui .tt (.var c3) isLui) fun c4 =>
-  .bind "c5" (.upd pSCtrlIsAuipc .tt (.var c4) isAuipc) fun c5 =>
-  .bind "c6" (.upd pSCtrlIsJal .tt (.var c5) isJal) fun c6 =>
-  .bind "c7" (.upd pSCtrlIsJalr .tt (.var c6) isJalr) fun c7 =>
-  .bind "c8" (.upd pSCtrlIsLoad .tt (.var c7) isLoad) fun c8 =>
-  .bind "c9" (.upd pSCtrlIsStore .tt (.var c8) isStore) fun c9 =>
-  .bind "c10" (.upd pSCtrlIsFence .tt (.var c9) isFence) fun c10 =>
-  .bind "c11" (.upd pSCtrlIsEcall .tt (.var c10) isEcall) fun c11 =>
-  .bind "c12" (.upd pSCtrlIsEbreak .tt (.var c11) isEbreak) fun c12 =>
-  .bind "c13" (.upd pSCtrlIsIllegal .tt (.var c12) isIll) fun c13 =>
-  .bind "c14" (.upd pSCtrlRegWe .tt (.var c13) regWeV) fun c14 =>
-  .bind "c15" (.upd pSCtrlIsMulDiv .tt (.var c14) isM) fun c15 =>
-  .bind "c16" (.upd pSCtrlMulDivOp .tt (.var c15) (.var f3F)) fun c16 =>
-  .ret (.var c16)
+  (quartz|
+    let iv := $instr
+    let opc := iv[6:0]
+    let rdF := iv[11:7]
+    let f3F := iv[14:12]
+    let f7F := iv[31:25]
+    $(let f7z := (quartz| f7F == 0x00#7)
+      let f7a := (quartz| f7F == 0x20#7)
+      let f7za := (quartz| $f7z || $f7a)
+      let isOp := (quartz| opc == const(opcOp))
+      let isOpI := (quartz| opc == const(opcOpImm))
+      let f3_0 := (quartz| f3F == 0#3)
+      let f3_1 := (quartz| f3F == 1#3)
+      let f3_2 := (quartz| f3F == 2#3)
+      let f3_3 := (quartz| f3F == 3#3)
+      let f3_4 := (quartz| f3F == 4#3)
+      let f3_5 := (quartz| f3F == 5#3)
+      let isOpV := (quartz|
+        $isOp && ((($f3_0 || $f3_5) && $f7za) || ((~~~$f3_0 && ~~~$f3_5) && $f7z)))
+      let isOpIV := (quartz|
+        $isOpI && (if $f3_1 then $f7z else if $f3_5 then $f7za else 1#1))
+      let isBr := (quartz| ((opc == const(opcBranch)) && ~~~$f3_2) && ~~~$f3_3)
+      let isLui := (quartz| opc == const(opcLui))
+      let isAuipc := (quartz| opc == const(opcAuipc))
+      let isJal := (quartz| opc == const(opcJal))
+      let isJalr := (quartz| (opc == const(opcJalr)) && $f3_0)
+      let isLoad := (quartz|
+        (opc == const(opcLoad)) && ($f3_0 || $f3_1 || $f3_2 || $f3_4 || $f3_5))
+      let isStore := (quartz| (opc == const(opcStore)) && ($f3_0 || $f3_1 || $f3_2))
+      let isFence := (quartz| (opc == const(opcMiscMem)) && $f3_0)
+      let isEcall := (quartz| iv == const(instrEcall))
+      let isEbreak := (quartz| iv == const(instrEbreak))
+      let isM := (quartz| $isOp && (f7F == const(funct7MulDiv)))
+      let isValid := (quartz|
+        $isOpV || $isOpIV || $isBr || $isLui || $isAuipc || $isJal ||
+        $isJalr || $isLoad || $isStore || $isFence || $isEcall || $isEbreak || $isM)
+      let isIll := (quartz| ~~~$isValid)
+      let opOrImm := (quartz| $isOpV || $isOpIV)
+      let useAlt := (quartz| (($isOpV && $f3_0) || ($opOrImm && $f3_5)) && $f7a)
+      let aluOpV := (quartz| if $opOrImm then ($useAlt ++ f3F) else 0#4)
+      let brOpV := (quartz| if $isBr then f3F else 0#3)
+      let regWeV := (quartz|
+        ($opOrImm || $isLui || $isAuipc || $isJal || $isJalr || $isLoad || $isM) &&
+        ~~~(rdF == 0#5))
+      (quartz|
+        { aluOp := $aluOpV, branchOp := $brOpV, useImm := $isOpIV, isBranch := $isBr,
+          isLui := $isLui, isAuipc := $isAuipc, isJal := $isJal, isJalr := $isJalr,
+          isLoad := $isLoad, isStore := $isStore, isFence := $isFence,
+          isEcall := $isEcall, isEbreak := $isEbreak, isIllegal := $isIll,
+          regWe := $regWeV, isMulDiv := $isM, mulDivOp := f3F })))
 
 /-- Strict combinational Quartz RV32IM operand/immediate decoder body (`32 → rv32imStrictOpsTy`). -/
 def rv32imStrictOpsBody {var fn} (instr : QExpr var fn (.bits 32)) :
     QEExpr var fn rv32imStrictOpsTy :=
-  .letE "so_i" instr fun iv =>
-  .letE "so_opc" (qSlice 0 7 (.var iv)) fun opc =>
-  .letE "so_rd" (qSlice 7 5 (.var iv)) fun rdF =>
-  .letE "so_f3" (qSlice 12 3 (.var iv)) fun f3F =>
-  .letE "so_rs1" (qSlice 15 5 (.var iv)) fun rs1F =>
-  .letE "so_rs2" (qSlice 20 5 (.var iv)) fun rs2F =>
-  .letE "so_f7" (qSlice 25 7 (.var iv)) fun f7F =>
-  let f3_0 := qEqConst (.var f3F) 0#3
-  let f3_1 := qEqConst (.var f3F) 1#3
-  let f3_2 := qEqConst (.var f3F) 2#3
-  let f3_3 := qEqConst (.var f3F) 3#3
-  let isLui := qEqConst (.var opc) opcLui
-  let isAuipc := qEqConst (.var opc) opcAuipc
-  let isJal := qEqConst (.var opc) opcJal
-  let isBr := qAnd (qAnd (qEqConst (.var opc) opcBranch) (qNot f3_2)) (qNot f3_3)
-  let isStore := qAnd (qEqConst (.var opc) opcStore) (qOr f3_0 (qOr f3_1 f3_2))
-  let immIExpr := .unop (.resize true) (qSlice 20 12 (.var iv))
-  let immSExpr := .unop (.resize true) (qCat (.var f7F) (.var rdF))
-  let immBExpr := .unop (.resize true)
-    (qCat (qCat (qCat (qCat (qBit 31 (.var iv)) (qBit 7 (.var iv)))
-      (qSlice 25 6 (.var iv))) (qSlice 8 4 (.var iv))) (.const 0#1))
-  let immUExpr := qCat (qSlice 12 20 (.var iv)) (.const 0#12)
-  let immJExpr := .unop (.resize true)
-    (qCat (qCat (qCat (qCat (qBit 31 (.var iv)) (qSlice 12 8 (.var iv)))
-      (qBit 20 (.var iv))) (qSlice 21 10 (.var iv))) (.const 0#1))
-  let immV := .ite (qOr isLui isAuipc) immUExpr
-    (.ite isJal immJExpr (.ite isBr immBExpr (.ite isStore immSExpr immIExpr)))
-  .bind "o0" (.upd pSOpsMemF3 .tt (.const rv32imStrictOpsTy.default) (.var f3F)) fun o0 =>
-  .bind "o1" (.upd pSOpsRd .tt (.var o0) (.var rdF)) fun o1 =>
-  .bind "o2" (.upd pSOpsRs1 .tt (.var o1) (.var rs1F)) fun o2 =>
-  .bind "o3" (.upd pSOpsRs2 .tt (.var o2) (.var rs2F)) fun o3 =>
-  .bind "o4" (.upd pSOpsImm .tt (.var o3) immV) fun o4 =>
-  .ret (.var o4)
+  (quartz|
+    let iv := $instr
+    let opc := iv[6:0]
+    let rdF := iv[11:7]
+    let f3F := iv[14:12]
+    let rs1F := iv[19:15]
+    let rs2F := iv[24:20]
+    let f7F := iv[31:25]
+    $(let f3_0 := (quartz| f3F == 0#3)
+      let f3_1 := (quartz| f3F == 1#3)
+      let f3_2 := (quartz| f3F == 2#3)
+      let f3_3 := (quartz| f3F == 3#3)
+      let isLui := (quartz| opc == const(opcLui))
+      let isAuipc := (quartz| opc == const(opcAuipc))
+      let isJal := (quartz| opc == const(opcJal))
+      let isBr := (quartz| ((opc == const(opcBranch)) && ~~~$f3_2) && ~~~$f3_3)
+      let isStore := (quartz| (opc == const(opcStore)) && ($f3_0 || $f3_1 || $f3_2))
+      let immIExpr := (quartz| sext(32, iv[31:20]))
+      let immSExpr := (quartz| sext(32, f7F ++ rdF))
+      let immBExpr := (quartz|
+        sext(32, ((((iv[31] ++ iv[7]) ++ iv[30:25]) ++ iv[11:8]) ++ 0#1)))
+      let immUExpr := (quartz| iv[31:12] ++ 0#12)
+      let immJExpr := (quartz|
+        sext(32, ((((iv[31] ++ iv[19:12]) ++ iv[20]) ++ iv[30:21]) ++ 0#1)))
+      let immV := (quartz|
+        if ($isLui || $isAuipc) then $immUExpr
+        else if $isJal then $immJExpr
+        else if $isBr then $immBExpr
+        else if $isStore then $immSExpr
+        else $immIExpr)
+      (quartz|
+        { memFunct3 := f3F, rd := rdF, rs1 := rs1F, rs2 := rs2F, imm := $immV })))
 
 /-- Packable `QFns` package for the strict RV32IM decoder (modular `.letFn` ctrl + ops). -/
 def rv32imStrictDecodeFns {var fn} : QFns var fn (.bits 32) rv32imStrictDecOutTy :=
-  .letFn "sdec_ctrl" "i" (fun i => rv32imStrictCtrlBody (.var i)) fun ctrlFn =>
-  .letFn "sdec_ops" "i" (fun i => rv32imStrictOpsBody (.var i)) fun opsFn =>
+  .letFn "sdec_ctrl" "i" (fun i => rv32imStrictCtrlBody (quartz| i)) fun ctrlFn =>
+  .letFn "sdec_ops" "i" (fun i => rv32imStrictOpsBody (quartz| i)) fun opsFn =>
   .retFn "rv32imStrictDecode" "instr" fun instr =>
-    .bind "d0"
-      (.upd pSDecCtrl .tt (.const rv32imStrictDecOutTy.default) (.call ctrlFn (.var instr)))
-      fun d0 =>
-    .bind "d1" (.upd pSDecOps .tt (.var d0) (.call opsFn (.var instr))) fun d1 =>
-    .ret (.var d1)
+    (quartz| { ctrl := ctrlFn(instr), ops := opsFn(instr) })
 
 /-- Input port type for the full memory-bus & trap-equipped RV32IM CPU. -/
 def rv32imFullInTy : QType :=
@@ -750,17 +725,20 @@ def applyMemBusWrite (mem : Mem32) (o : Rv32FullOut) : Mem32 :=
 /-- Hardware `memLoadExtract` circuit formatting a 32-bit `memRData` word per `funct3`. -/
 def qMemLoadExtract {var fn} (f3 : QExpr var fn (.bits 3)) (w : QExpr var fn (.bits 32)) :
     QExpr var fn (.bits 32) :=
-  .ite (qEqConst f3 0#3) (.unop (.resize true) (qSlice 0 8 w))
-    (.ite (qEqConst f3 1#3) (.unop (.resize true) (qSlice 0 16 w))
-      (.ite (qEqConst f3 4#3) (.unop (.resize false) (qSlice 0 8 w))
-        (.ite (qEqConst f3 5#3) (.unop (.resize false) (qSlice 0 16 w)) w)))
+  (quartz|
+    match $f3 with
+    | 0#3 => sext(32, $w[7:0])
+    | 1#3 => sext(32, $w[15:0])
+    | 4#3 => zext(32, $w[7:0])
+    | 5#3 => zext(32, $w[15:0])
+    | _ => $w)
 
 /-- Hardware natural-alignment checker matching `Rv32iSpec.memAddrMisaligned`. -/
 def qMemAddrMisaligned {var fn} (width : QExpr var fn (.bits 2)) (addr : QExpr var fn (.bits 32)) :
     QExpr var fn .bool :=
-  qOr
-    (qAnd (qEqConst width 1#2) (qNot (qEqConst (qSlice 0 1 addr) 0#1)))
-    (qAnd (qEqConst width 2#2) (qNot (qEqConst (qSlice 0 2 addr) 0#2)))
+  (quartz|
+    (($width == 1#2) && ~~~($addr[0] == 0#1)) ||
+    (($width == 2#2) && ~~~($addr[1:0] == 0#2)))
 
 /-- Hardware `rv32imMemTrapOutTy` builder. -/
 def qMkMemTrapOut {var fn}
@@ -768,15 +746,9 @@ def qMkMemTrapOut {var fn}
     (memWidth : QExpr var fn (.bits 2)) (trap : QExpr var fn .bool)
     (trapCause : QExpr var fn (.bits 4)) (trapVal : QExpr var fn (.bits 32)) :
     QEExpr var fn rv32imMemTrapOutTy :=
-  .bind "mt0" (.upd pMTMemReq .tt (.const rv32imMemTrapOutTy.default) memReq) fun m0 =>
-  .bind "mt1" (.upd pMTMemWe .tt (.var m0) memWe) fun m1 =>
-  .bind "mt2" (.upd pMTMemAddr .tt (.var m1) memAddr) fun m2 =>
-  .bind "mt3" (.upd pMTMemWData .tt (.var m2) memWData) fun m3 =>
-  .bind "mt4" (.upd pMTMemWidth .tt (.var m3) memWidth) fun m4 =>
-  .bind "mt5" (.upd pMTTrap .tt (.var m4) trap) fun m5 =>
-  .bind "mt6" (.upd pMTTrapCause .tt (.var m5) trapCause) fun m6 =>
-  .bind "mt7" (.upd pMTTrapVal .tt (.var m6) trapVal) fun m7 =>
-  .ret (.var m7)
+  (quartz|
+    { memReq := $memReq, memWe := $memWe, memAddr := $memAddr, memWData := $memWData,
+      memWidth := $memWidth, trap := $trap, trapCause := $trapCause, trapVal := $trapVal })
 
 /-- Input bundle for the modular RV32IM trap detection subunit `rv32imTrapBody`. -/
 def rv32imTrapInTy : QType :=
@@ -856,44 +828,38 @@ def pTOutVal : QPath :=
 
 /-- Modular RV32IM precise trap priority encoder (`rv32imTrapInTy → rv32imTrapOutTy`). -/
 def rv32imTrapBody {var fn} (ti : var rv32imTrapInTy) : QEExpr var fn rv32imTrapOutTy :=
-  let pc := QExpr.get pTInPc (.var ti) .tt
-  let instr := QExpr.get pTInInstr (.var ti) .tt
-  let memAddr := QExpr.get pTInMemAddr (.var ti) .tt
-  let rawNextPc := QExpr.get pTInRawNextPc (.var ti) .tt
-  let memWidth := QExpr.get pTInMemWidth (.var ti) .tt
-  let isIll := QExpr.get pTInIsIll (.var ti) .tt
-  let isEcall := QExpr.get pTInIsEcall (.var ti) .tt
-  let isEbreak := QExpr.get pTInIsEbreak (.var ti) .tt
-  let isLoad := QExpr.get pTInIsLoad (.var ti) .tt
-  let isStore := QExpr.get pTInIsStore (.var ti) .tt
-  let isJumpOrBr := QExpr.get pTInIsJumpOrBr (.var ti) .tt
-  .letE "tr_pcMis" (qNot (qEqConst (qSlice 0 2 pc) 0#2)) fun pcMis =>
-  .letE "tr_addrMis" (qMemAddrMisaligned memWidth memAddr) fun addrMis =>
-  .letE "tr_loadMis" (qAnd isLoad (.var addrMis)) fun loadMis =>
-  .letE "tr_storeMis" (qAnd isStore (.var addrMis)) fun storeMis =>
-  .letE "tr_tgtMis"
-    (qAnd isJumpOrBr (qNot (qEqConst (qSlice 0 2 rawNextPc) 0#2))) fun tgtMis =>
-  let trapRaw := qOr (.var pcMis) (qOr isIll (qOr isEcall (qOr isEbreak
-    (qOr (.var loadMis) (qOr (.var storeMis) (.var tgtMis))))))
-  let trapCause :=
-    .ite (.var pcMis) (.const mcauseInstrAddrMisaligned)
-      (.ite isIll (.const mcauseIllegalInstr)
-        (.ite isEcall (.const mcauseEcallM)
-          (.ite isEbreak (.const mcauseBreakpoint)
-            (.ite (.var loadMis) (.const mcauseLoadAddrMisaligned)
-              (.ite (.var storeMis) (.const mcauseStoreAddrMisaligned)
-                (.ite (.var tgtMis) (.const mcauseInstrAddrMisaligned) (.const 0#4)))))))
-  let trapVal :=
-    .ite (.var pcMis) pc
-      (.ite isIll instr
-        (.ite isEcall (.const 0#32)
-          (.ite isEbreak pc
-            (.ite (qOr (.var loadMis) (.var storeMis)) memAddr
-              (.ite (.var tgtMis) rawNextPc (.const 0#32))))))
-  .bind "t0" (.upd pTOutTrap .tt (.const rv32imTrapOutTy.default) trapRaw) fun t0 =>
-  .bind "t1" (.upd pTOutCause .tt (.var t0) trapCause) fun t1 =>
-  .bind "t2" (.upd pTOutVal .tt (.var t1) trapVal) fun t2 =>
-  .ret (.var t2)
+  (quartz|
+    let pcMis := ~~~(ti.pc[1:0] == 0#2)
+    let addrMis := $(qMemAddrMisaligned (quartz| ti.memWidth) (quartz| ti.memAddr))
+    let loadMis := ti.isLoad && addrMis
+    let storeMis := ti.isStore && addrMis
+    let tgtMis := ti.isJumpOrBr && ~~~(ti.rawNextPc[1:0] == 0#2)
+    $(let trapRaw := (quartz|
+        pcMis || ti.isIll || ti.isEcall || ti.isEbreak || loadMis || storeMis || tgtMis)
+      let cMis : QExpr var fn (.bits 4) := (quartz| const(mcauseInstrAddrMisaligned))
+      let cIll : QExpr var fn (.bits 4) := (quartz| const(mcauseIllegalInstr))
+      let cEcall : QExpr var fn (.bits 4) := (quartz| const(mcauseEcallM))
+      let cEbreak : QExpr var fn (.bits 4) := (quartz| const(mcauseBreakpoint))
+      let cLoad : QExpr var fn (.bits 4) := (quartz| const(mcauseLoadAddrMisaligned))
+      let cStore : QExpr var fn (.bits 4) := (quartz| const(mcauseStoreAddrMisaligned))
+      let trapCause : QExpr var fn (.bits 4) := (quartz|
+        if pcMis then $cMis
+        else if ti.isIll then $cIll
+        else if ti.isEcall then $cEcall
+        else if ti.isEbreak then $cEbreak
+        else if loadMis then $cLoad
+        else if storeMis then $cStore
+        else if tgtMis then $cMis
+        else 0#4)
+      let trapVal : QExpr var fn (.bits 32) := (quartz|
+        if pcMis then ti.pc
+        else if ti.isIll then ti.instr
+        else if ti.isEcall then 0#32
+        else if ti.isEbreak then ti.pc
+        else if (loadMis || storeMis) then ti.memAddr
+        else if tgtMis then ti.rawNextPc
+        else 0#32)
+      (quartz| { trap := $trapRaw, trapCause := $trapCause, trapVal := $trapVal })))
 
 /-- Pack `rv32imTrapInTy` fields. -/
 def qMkTrapIn {var fn}
@@ -901,18 +867,10 @@ def qMkTrapIn {var fn}
     (memWidth : QExpr var fn (.bits 2))
     (isIll isEcall isEbreak isLoad isStore isJumpOrBr : QExpr var fn .bool) :
     QEExpr var fn rv32imTrapInTy :=
-  .bind "ti0" (.upd pTInPc .tt (.const rv32imTrapInTy.default) pc) fun a0 =>
-  .bind "ti1" (.upd pTInInstr .tt (.var a0) instr) fun a1 =>
-  .bind "ti2" (.upd pTInMemAddr .tt (.var a1) memAddr) fun a2 =>
-  .bind "ti3" (.upd pTInRawNextPc .tt (.var a2) rawNextPc) fun a3 =>
-  .bind "ti4" (.upd pTInMemWidth .tt (.var a3) memWidth) fun a4 =>
-  .bind "ti5" (.upd pTInIsIll .tt (.var a4) isIll) fun a5 =>
-  .bind "ti6" (.upd pTInIsEcall .tt (.var a5) isEcall) fun a6 =>
-  .bind "ti7" (.upd pTInIsEbreak .tt (.var a6) isEbreak) fun a7 =>
-  .bind "ti8" (.upd pTInIsLoad .tt (.var a7) isLoad) fun a8 =>
-  .bind "ti9" (.upd pTInIsStore .tt (.var a8) isStore) fun a9 =>
-  .bind "ti10" (.upd pTInIsJumpOrBr .tt (.var a9) isJumpOrBr) fun a10 =>
-  .ret (.var a10)
+  (quartz|
+    { pc := $pc, instr := $instr, memAddr := $memAddr, rawNextPc := $rawNextPc,
+      memWidth := $memWidth, isIll := $isIll, isEcall := $isEcall, isEbreak := $isEbreak,
+      isLoad := $isLoad, isStore := $isStore, isJumpOrBr := $isJumpOrBr })
 
 /-- Full strict memory-bus & trap-equipped RV32IM single-cycle execution body (shallow PHOAS
 depth via modular `ctrlFn`/`opsFn`/`aluFn`/`brFn`/`mulDivFn`/`trapFn` helpers). -/
@@ -926,98 +884,90 @@ def rv32imFullExecStepBody {var fn}
     (mulDivFn : fn (.pair (.bits 3) (.pair (.bits 32) (.bits 32))) (.bits 32))
     (trapFn : fn rv32imTrapInTy rv32imTrapOutTy) :
     QEExpr var fn (.pair rv32imFullStateTy rv32imFullOutTy) :=
-  .letE "pc" (.get pFStPc (.var st) .tt) fun pc =>
-  .letE "regs" (.get pFStRegs (.var st) .tt) fun regs =>
-  .letE "ctrl" (.call ctrlFn (.var instr)) fun ctrl =>
-  .letE "ops" (.call opsFn (.var instr)) fun ops =>
-  .letE "rs1" (.get pSOpsRs1 (.var ops) .tt) fun rs1 =>
-  .letE "rs2" (.get pSOpsRs2 (.var ops) .tt) fun rs2 =>
-  .letE "rd" (.get pSOpsRd (.var ops) .tt) fun rd =>
-  .letE "imm" (.get pSOpsImm (.var ops) .tt) fun imm =>
-  .letE "rv1" (qReadRegFwd32 regs rs1 (.const 0#1) (.const 0#5) (.const 0#32)) fun rv1 =>
-  .letE "rv2" (qReadRegFwd32 regs rs2 (.const 0#1) (.const 0#5) (.const 0#32)) fun rv2 =>
-  let opB := QExpr.ite (.get pSCtrlUseImm (.var ctrl) .tt) (.var imm) (.var rv2)
-  let aluOut := QExpr.call aluFn
-    (.binop .mkPair (.get pSCtrlAluOp (.var ctrl) .tt) (.binop .mkPair (.var rv1) opB))
-  let mdOut := QExpr.call mulDivFn
-    (.binop .mkPair (.get pSCtrlMulDivOp (.var ctrl) .tt)
-      (.binop .mkPair (.var rv1) (.var rv2)))
-  .letE "execRes"
-    (.ite (.get pSCtrlIsMulDiv (.var ctrl) .tt) mdOut aluOut) fun execRes =>
-  let brCond := QExpr.call brFn
-    (.binop .mkPair (.get pSCtrlBrOp (.var ctrl) .tt) (.binop .mkPair (.var rv1) (.var rv2)))
-  .letE "brTakenRaw" (qAnd (.get pSCtrlIsBranch (.var ctrl) .tt) brCond) fun brTakenRaw =>
-  let pc4 := QExpr.binop .add (.var pc) (.const 4#32)
-  let pcImm := QExpr.binop .add (.var pc) (.var imm)
-  let memAddr := QExpr.binop .add (.var rv1) (.var imm)
-  let memF3 := QExpr.get pSOpsMemF3 (.var ops) .tt
-  let memWidth := qSlice 0 2 memF3
-  let jalrTgt := QExpr.binop .and memAddr (.const 0xFFFFFFFE#32)
-  .letE "rawNextPc"
-    (.ite (.get pSCtrlIsJal (.var ctrl) .tt) pcImm
-      (.ite (.get pSCtrlIsJalr (.var ctrl) .tt) jalrTgt
-        (.ite (.var brTakenRaw) pcImm pc4))) fun rawNextPc =>
-  let isJumpOrBr := qOr (.get pSCtrlIsJal (.var ctrl) .tt)
-    (qOr (.get pSCtrlIsJalr (.var ctrl) .tt) (.var brTakenRaw))
-  .bind "trapIn"
-    (qMkTrapIn (.var pc) (.var instr) memAddr (.var rawNextPc) memWidth
-      (.get pSCtrlIsIllegal (.var ctrl) .tt) (.get pSCtrlIsEcall (.var ctrl) .tt)
-      (.get pSCtrlIsEbreak (.var ctrl) .tt) (.get pSCtrlIsLoad (.var ctrl) .tt)
-      (.get pSCtrlIsStore (.var ctrl) .tt) isJumpOrBr) fun trapIn =>
-  .letE "trOut" (.call trapFn (.var trapIn)) fun trOut =>
-  let trapRaw := QExpr.get pTOutTrap (.var trOut) .tt
-  let trapCauseRaw := QExpr.get pTOutCause (.var trOut) .tt
-  let trapValRaw := QExpr.get pTOutVal (.var trOut) .tt
-  let loadData := qMemLoadExtract memF3 (.var memRData)
-  .letE "wbDataStep"
-    (.ite (.get pSCtrlIsLui (.var ctrl) .tt) (.var imm)
-      (.ite (.get pSCtrlIsAuipc (.var ctrl) .tt) pcImm
-        (.ite (qOr (.get pSCtrlIsJal (.var ctrl) .tt) (.get pSCtrlIsJalr (.var ctrl) .tt))
-          pc4 (.ite (.get pSCtrlIsLoad (.var ctrl) .tt) loadData (.var execRes)))))
-    fun wbDataStep =>
-  let notTrap := qNot trapRaw
-  .letE "effRegWe" (qAnd notTrap (.get pSCtrlRegWe (.var ctrl) .tt)) fun effRegWe =>
-  let effMemReq := qAnd notTrap
-    (qOr (.get pSCtrlIsLoad (.var ctrl) .tt) (.get pSCtrlIsStore (.var ctrl) .tt))
-  let effMemWe := qAnd notTrap (.get pSCtrlIsStore (.var ctrl) .tt)
-  let effBrTaken := qAnd notTrap (.var brTakenRaw)
-  let mtvec := QExpr.get pFStMtvec (.var st) .tt
-  let nextPcStep := QExpr.ite trapRaw mtvec (.var rawNextPc)
-  let nextMepc := QExpr.ite trapRaw (.var pc) (.get pFStMepc (.var st) .tt)
-  let nextMcause := QExpr.ite trapRaw trapCauseRaw (.get pFStMcause (.var st) .tt)
-  let nextMtval := QExpr.ite trapRaw trapValRaw (.get pFStMtval (.var st) .tt)
-  .bind "stNext"
-    (.ite (.var rst)
-      (.upd pFStMtvec .tt (.const rv32imFullStateTy.default) mtvec)
-      (.bind "s1" (.upd pFStPc .tt (.var st) nextPcStep) fun s1 =>
-       .bind "s2" (.upd pFStMepc .tt (.var s1) nextMepc) fun s2 =>
-       .bind "s3" (.upd pFStMcause .tt (.var s2) nextMcause) fun s3 =>
-       .bind "s4" (.upd pFStMtval .tt (.var s3) nextMtval) fun s4 =>
-       .bind "s5" (.upd pFStTrapped .tt (.var s4) trapRaw) fun s5 =>
-       .ite (.var effRegWe)
-         (.upd pFStRegElem (.binop .mkPair (.var rd) .tt) (.var s5) (.var wbDataStep))
-         (.ret (.var s5))))
-    fun stNext =>
-  .bind "coreOut" (qMkCoreOut32
-    (.ite (.var rst) (.const 0#32) (.var execRes))
-    (.ite (.var rst) (.const 0#32) (.var wbDataStep))
-    (.ite (.var rst) (.const 0#32) nextPcStep)
-    (.var pc)
-    (.ite (.var rst) (.const 0#1) effBrTaken)
-    (.ite (.var rst) (.const 0#5) (.var rd))
-    (.ite (.var rst) (.const 0#1) (.var effRegWe))) fun coreOut =>
-  .bind "busOut" (qMkMemTrapOut
-    (.ite (.var rst) (.const 0#1) effMemReq)
-    (.ite (.var rst) (.const 0#1) effMemWe)
-    (.ite (.var rst) (.const 0#32) memAddr)
-    (.ite (.var rst) (.const 0#32) (.var rv2))
-    (.ite (.var rst) (.const 0#2) memWidth)
-    (.ite (.var rst) (.const 0#1) trapRaw)
-    (.ite (.var rst) (.const 0#4) trapCauseRaw)
-    (.ite (.var rst) (.const 0#32) trapValRaw)) fun busOut =>
-  .bind "o0" (.upd pFOutCore .tt (.const rv32imFullOutTy.default) (.var coreOut)) fun o0 =>
-  .bind "o1" (.upd pFOutBus .tt (.var o0) (.var busOut)) fun outV =>
-  .ret (.binop .mkPair (.var stNext) (.var outV))
+  (quartz|
+    let pc := st.pc
+    let regs := st.regs
+    let ctrl := ctrlFn(instr)
+    let ops := opsFn(instr)
+    let rs1 := ops.rs1
+    let rs2 := ops.rs2
+    let rd := ops.rd
+    let imm := ops.imm
+    let rv1 := $(qReadRegFwd32 regs rs1 (quartz| 0#1) (quartz| 0#5) (quartz| 0#32))
+    let rv2 := $(qReadRegFwd32 regs rs2 (quartz| 0#1) (quartz| 0#5) (quartz| 0#32))
+    $(let opB := (quartz| if ctrl.useImm then imm else rv2)
+      let aluOut := (quartz| aluFn(ctrl.aluOp, rv1, $opB))
+      let mdOut := (quartz| mulDivFn(ctrl.mulDivOp, rv1, rv2))
+      let brCond := (quartz| brFn(ctrl.branchOp, rv1, rv2))
+      let pc4 := (quartz| pc + 4#32)
+      let pcImm := (quartz| pc + imm)
+      let memAddr := (quartz| rv1 + imm)
+      let memF3 := (quartz| ops.memFunct3)
+      let memWidth := (quartz| $memF3[1:0])
+      let jalrTgt := (quartz| $memAddr &&& 0xFFFFFFFE#32)
+      (quartz|
+        let execRes := if ctrl.isMulDiv then $mdOut else $aluOut
+        let brTakenRaw := ctrl.isBranch && $brCond
+        let rawNextPc :=
+          if ctrl.isJal then $pcImm
+          else if ctrl.isJalr then $jalrTgt
+          else if brTakenRaw then $pcImm
+          else $pc4
+        $(let isJumpOrBr := (quartz| ctrl.isJal || ctrl.isJalr || brTakenRaw)
+          (quartz|
+            let trapIn := $(qMkTrapIn (quartz| pc) (quartz| instr) memAddr
+              (quartz| rawNextPc) memWidth (quartz| ctrl.isIllegal) (quartz| ctrl.isEcall)
+              (quartz| ctrl.isEbreak) (quartz| ctrl.isLoad) (quartz| ctrl.isStore) isJumpOrBr)
+            let trOut := trapFn(trapIn)
+            $(let trapRaw := (quartz| trOut.trap)
+              let trapCauseRaw := (quartz| trOut.trapCause)
+              let trapValRaw := (quartz| trOut.trapVal)
+              let loadData := (quartz| $(qMemLoadExtract memF3 (quartz| memRData)))
+              let notTrap := (quartz| ~~~$trapRaw)
+              let effMemReq := (quartz| $notTrap && (ctrl.isLoad || ctrl.isStore))
+              let effMemWe := (quartz| $notTrap && ctrl.isStore)
+              let effBrTaken := (quartz| $notTrap && brTakenRaw)
+              let mtvec := (quartz| st.mtvec)
+              let nextPcStep := (quartz| if $trapRaw then $mtvec else rawNextPc)
+              let nextMepc := (quartz| if $trapRaw then pc else st.mepc)
+              let nextMcause := (quartz| if $trapRaw then $trapCauseRaw else st.mcause)
+              let nextMtval := (quartz| if $trapRaw then $trapValRaw else st.mtval)
+              (quartz|
+                let wbDataStep :=
+                  if ctrl.isLui then imm
+                  else if ctrl.isAuipc then $pcImm
+                  else if (ctrl.isJal || ctrl.isJalr) then $pc4
+                  else if ctrl.isLoad then $loadData
+                  else execRes
+                let effRegWe := $notTrap && ctrl.regWe
+                let stNext :=
+                  if rst then { const(rv32imFullStateTy.default) with mtvec := $mtvec }
+                  else
+                    let st1 := { st with pc := $nextPcStep, mepc := $nextMepc,
+                      mcause := $nextMcause, mtval := $nextMtval, trapped := $trapRaw }
+                    if effRegWe then
+                      let regs1 := st1.regs[rd := wbDataStep]
+                      { st1 with regs := regs1 }
+                    else st1
+                let coreOut := $(qMkCoreOut32
+                  (quartz| if rst then 0#32 else execRes)
+                  (quartz| if rst then 0#32 else wbDataStep)
+                  (quartz| if rst then 0#32 else $nextPcStep)
+                  (quartz| pc)
+                  (quartz| if rst then 0#1 else $effBrTaken)
+                  (quartz| if rst then 0#5 else rd)
+                  (quartz| if rst then 0#1 else effRegWe))
+                let busOut := $(qMkMemTrapOut
+                  (quartz| if rst then 0#1 else $effMemReq)
+                  (quartz| if rst then 0#1 else $effMemWe)
+                  (quartz| if rst then 0#32 else $memAddr)
+                  (quartz| if rst then 0#32 else rv2)
+                  (quartz| if rst then 0#2 else $memWidth)
+                  (quartz| if rst then 0#1 else $trapRaw)
+                  (quartz| if rst then 0#4 else $trapCauseRaw)
+                  (quartz| if rst then 0#32 else $trapValRaw))
+                let outV : rv32imFullOutTy := { core := coreOut, bus := busOut }
+                (stNext, outV))))))))
 
 /-- Synchronous all-zero reset tree for `rv32imFullCore`. -/
 def rv32imFullReset : QResetTree rv32imFullStateTy :=
@@ -1034,32 +984,36 @@ def rv32imFullReset : QResetTree rv32imFullStateTy :=
 def rv32imFullBadX0 (var : QType → Type) (fn : QType → QType → Type) :
     QFns var fn (.pair rv32imFullStateTy rv32imFullInTy) .bool :=
   .retFn "rv32im_full_bad_x0" "si" fun si =>
-    .ret (qNot (qEqConst (.get pFStRegElem (qfst (.var si)) (.binop .mkPair (.const 0#5) .tt))
-      0#32))
+    (quartz|
+      let st := si.1
+      let x0 := st.regs[0#5]
+      ~~~(x0 == 0#32))
 
 /-- Next-state + output `QFns` for the full memory-bus & trap-equipped RV32IM CPU. -/
 def rv32imFullCoreStep (var : QType → Type) (fn : QType → QType → Type) :
     QFns var fn (.pair rv32imFullStateTy rv32imFullInTy)
       (.pair rv32imFullStateTy rv32imFullOutTy) :=
-  .letFn "sdec_ctrl" "i" (fun i => rv32imStrictCtrlBody (.var i)) fun ctrlFn =>
-  .letFn "sdec_ops" "i" (fun i => rv32imStrictOpsBody (.var i)) fun opsFn =>
+  .letFn "sdec_ctrl" "i" (fun i => rv32imStrictCtrlBody (quartz| i)) fun ctrlFn =>
+  .letFn "sdec_ops" "i" (fun i => rv32imStrictOpsBody (quartz| i)) fun opsFn =>
   .letFn "alu" "ai" (fun (ai : var (.pair (.bits 4) (.pair (.bits 32) (.bits 32)))) =>
-    rv32iAluBody (qfst (.var ai)) (qfst (qsnd (.var ai))) (qsnd (qsnd (.var ai))))
+    rv32iAluBody (quartz| ai.1) (quartz| ai.2.1) (quartz| ai.2.2))
     fun aluFn =>
   .letFn "br" "bi" (fun (bi : var (.pair (.bits 3) (.pair (.bits 32) (.bits 32)))) =>
-    rv32iBranchBody (qfst (.var bi)) (qfst (qsnd (.var bi))) (qsnd (qsnd (.var bi))))
+    rv32iBranchBody (quartz| bi.1) (quartz| bi.2.1) (quartz| bi.2.2))
     fun brFn =>
   .letFn "muldiv" "mdi" (fun (mdi : var (.pair (.bits 3) (.pair (.bits 32) (.bits 32)))) =>
-    rv32imMulDivBody (qfst (.var mdi)) (qfst (qsnd (.var mdi))) (qsnd (qsnd (.var mdi))))
+    rv32imMulDivBody (quartz| mdi.1) (quartz| mdi.2.1) (quartz| mdi.2.2))
     fun mulDivFn =>
   .letFn "trapu" "ti" (fun ti => rv32imTrapBody ti) fun trapFn =>
   .retFn "rv32im_full_core_step" "si" fun si =>
-    .letE "st" (qfst (.var si)) fun st =>
-    .letE "inp" (qsnd (.var si)) fun inp =>
-    .letE "rst" (.get pFullInRst (.var inp) .tt) fun rst =>
-    .letE "instr" (.get pFullInInstr (.var inp) .tt) fun instr =>
-    .letE "memRData" (.get pFullInMemRData (.var inp) .tt) fun memRData =>
-    rv32imFullExecStepBody st rst instr memRData ctrlFn opsFn aluFn brFn mulDivFn trapFn
+    (quartz|
+      let st := si.1
+      let inp := si.2
+      let rst := inp.rst
+      let instr := inp.instr
+      let memRData := inp.memRData
+      $(rv32imFullExecStepBody st rst instr memRData
+        ctrlFn opsFn aluFn brFn mulDivFn trapFn))
 
 /-- Full strict memory-bus & trap-equipped 32-register RV32IM Quartz `QSeqModule`. -/
 def rv32imFullCore : QSeqModule rv32imFullInTy rv32imFullStateTy rv32imFullOutTy where
@@ -1153,7 +1107,7 @@ theorem rv32imMDecBody_equiv_spec (instr : BitVec 32) :
     cases x <;> cases y <;> rfl
   dsimp only [rv32imMDecBody, rv32imMDecToSpec, isMulDivInstr,
     instrOpcode, instrFunct7, instrFunct3,
-    qBindSetField, qSlice, qAnd, qEqConst, QEExpr.interp, QExpr.interp,
+    QEExpr.interp, QExpr.interp,
     QPath.upd, QType.structUpdAt, rv32imMDecOutTy, QType.default, QType.defaultStruct,
     QUnop.interp, QBinop.interp]
   rw [hAndOfBool, ofBool_bne_zero]
@@ -1171,8 +1125,8 @@ theorem rv32imDecodeFns_equiv_spec (instr : BitVec 32) :
     simpa [rv32iDecodeFns, QFns.interp] using rv32iDecodeFns_equiv_spec instr
   have hm := rv32imMDecBody_equiv_spec instr
   dsimp only [rv32imDecodeFns, rv32imDecodeBody, rv32imDecToSpec, decodeRv32im, QFns.interp,
-    qBindSetField, QEExpr.interp, QExpr.interp, QPath.get, QPath.upd,
-    QType.structGetAt, QType.structUpdAt, pMDecIsMulDiv, pMDecOp,
+    QEExpr.interp, QExpr.interp, QPath.get, QPath.upd,
+    QType.structGetAt, QType.structUpdAt,
     rv32imDecOutTy, QType.default, QType.defaultStruct]
   rcases hmd : (rv32imMDecBody (var := QType.interp) (fn := QType.interpFn) (.var instr)).interp
     with ⟨isM, opBv, u⟩
@@ -1239,12 +1193,8 @@ theorem rv32imStrictDecodeFns_equiv_spec (instr : BitVec 32) :
   dsimp only [rv32imStrictDecodeFns, rv32imStrictCtrlBody, rv32imStrictOpsBody,
     rv32imStrictDecToSpec, decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr,
     QFns.interp, instrOpcode, instrRd, instrFunct3, instrRs1, instrRs2, instrFunct7,
-    immI, immS, immB, immU, immJ, qSlice, qBit, qAnd, qOr, qNot, qEqConst, qCat,
+    immI, immS, immB, immU, immJ,
     QEExpr.interp, QExpr.interp, QPath.upd, QType.structUpdAt,
-    pSCtrlAluOp, pSCtrlBrOp, pSCtrlUseImm, pSCtrlIsBranch, pSCtrlIsLui, pSCtrlIsAuipc,
-    pSCtrlIsJal, pSCtrlIsJalr, pSCtrlIsLoad, pSCtrlIsStore, pSCtrlIsFence, pSCtrlIsEcall,
-    pSCtrlIsEbreak, pSCtrlIsIllegal, pSCtrlRegWe, pSCtrlIsMulDiv, pSCtrlMulDivOp,
-    pSOpsMemF3, pSOpsRd, pSOpsRs1, pSOpsRs2, pSOpsImm, pSDecCtrl, pSDecOps,
     rv32imStrictCtrlTy, rv32imStrictOpsTy, rv32imStrictDecOutTy,
     QType.default, QType.defaultStruct, QUnop.interp, QBinop.interp]
   simp only [show (1#1 : BitVec 1) = BitVec.ofBool true from rfl,
