@@ -51,6 +51,7 @@ static constexpr u32 ATOM_BOOL      = 0u;
 static constexpr u32 ATOM_EQ        = 1u;
 static constexpr u32 ATOM_DT_TESTER = 2u;
 static constexpr u32 ATOM_QUANT     = 3u;
+static constexpr u32 OP_XOR         = 0x000Bu;
 
 struct AtomInfo {
   u32 kind;
@@ -176,6 +177,7 @@ bool cdclt_init_state(CdclTState * st, u8 * buf, u64 cap,
   if (!pf_init(st->pf, &st->arena, cap_terms, max_lvls)) { return false; }
   if (!ematch_init(st->em, &st->arena, cap_terms * 2u, 64u, 256u, cap_dag)) { return false; }
   if (!dtq_init(st->dq, &st->arena, cap_terms, cap_dag, max_lvls)) { return false; }
+  st->dq->dag = st->dag;
 
   u32 cap_ext = cap_clauses * 8u;
   u32 cap_steps_w = cap_clauses * 8u;
@@ -309,6 +311,18 @@ i32 cdclt_mk_dt_tester_lit_eid(CdclTState * st, u32 ctor_idx, u32 term_eid) {
   return lit;
 }
 
+static inline void cdclt_queue_ext_unit(CdclTState * st, i32 lit) {
+  if (lit == 0) {
+    st->root_unsat = 1u;
+    return;
+  }
+  if (2u > st->cap_ext_lits - st->ext_write_pos) { return; }
+  u32 w = st->ext_write_pos;
+  st->ext_lits[w] = lit;
+  st->ext_lits[w + 1u] = 0;
+  st->ext_write_pos = w + 2u;
+}
+
 i32 cdclt_intern_formula_lit(CdclTState * st, u32 tid) {
   i32 sign = 1;
   u32 cur = tid;
@@ -330,6 +344,16 @@ i32 cdclt_intern_formula_lit(CdclTState * st, u32 tid) {
   NodeRec const & nd = st->dag->nodes[cur];
   u32 op = node_op(nd);
   u32 ar = node_ar(nd);
+  if (op == OP_BOOL_TRUE && ar == AR_INLINE0) {
+    i32 v = cdclt_new_var(st, ATOM_BOOL, CPC_NONE_ID, 0u, cur);
+    if (v != 0) { cdclt_queue_ext_unit(st, v); }
+    return sign * v;
+  }
+  if (op == OP_BOOL_FALSE && ar == AR_INLINE0) {
+    i32 v = cdclt_new_var(st, ATOM_BOOL, CPC_NONE_ID, 0u, cur);
+    if (v != 0) { cdclt_queue_ext_unit(st, -v); }
+    return sign * v;
+  }
   if (op == OP_EQ && ar == AR_INLINE2) {
     u32 le = eg_import_dag_term(st->eg, st->dag, nd.a0);
     u32 re = eg_import_dag_term(st->eg, st->dag, nd.a1);
@@ -337,6 +361,14 @@ i32 cdclt_intern_formula_lit(CdclTState * st, u32 tid) {
     if (le == CPC_NONE_ID || re == CPC_NONE_ID) { return 0; }
     i32 v = cdclt_mk_eq_lit_eids(st, le, re);
     return sign * v;
+  }
+  if (op == OP_DISTINCT && ar == AR_INLINE2) {
+    u32 le = eg_import_dag_term(st->eg, st->dag, nd.a0);
+    u32 re = eg_import_dag_term(st->eg, st->dag, nd.a1);
+    pf_sync_from_egraph(st->pf, st->eg);
+    if (le == CPC_NONE_ID || re == CPC_NONE_ID) { return 0; }
+    i32 v = cdclt_mk_eq_lit_eids(st, le, re);
+    return -sign * v;
   }
   if (op == OP_SYM_APP && ar == AR_SYM_APP && nd.a1 == 2u) {
     u32 sym_id = st->dag->pool[nd.a0];
@@ -350,7 +382,8 @@ i32 cdclt_intern_formula_lit(CdclTState * st, u32 tid) {
       }
     }
   }
-  if (op == OP_SYM_APP && nd.sort_id == st->dag->bool_sort) {
+  if ((op == OP_SYM_APP || (op == OP_SYM_REF && ar == AR_SYM_REF)) &&
+      nd.sort_id == st->dag->bool_sort) {
     u32 peid = eg_import_dag_term(st->eg, st->dag, cur);
     u32 teid = eg_import_dag_term(st->eg, st->dag, st->dag->true_term);
     pf_sync_from_egraph(st->pf, st->eg);
@@ -506,7 +539,8 @@ i32 cdclt_tseitin_encode(CdclTState * st, u32 root_tid) {
         st->scratch_tids[sp] = nd.a0;
         sp = sp + 1u;
       }
-    } else if ((op == OP_AND || op == OP_OR || op == OP_IMPLIES) && ar == AR_INLINE2) {
+    } else if ((op == OP_AND || op == OP_OR || op == OP_IMPLIES || op == OP_XOR) &&
+               ar == AR_INLINE2) {
       if (st->tseitin_done[nd.a0] == static_cast<u8>(0u) && sp < st->cap_vars) {
         st->scratch_tids[sp] = nd.a0;
         sp = sp + 1u;
@@ -515,7 +549,9 @@ i32 cdclt_tseitin_encode(CdclTState * st, u32 root_tid) {
         st->scratch_tids[sp] = nd.a1;
         sp = sp + 1u;
       }
-    } else if (op == OP_OR && ar == AR_POOLED) {
+    } else if (((op == OP_AND || op == OP_OR || op == OP_XOR) && ar == AR_POOLED) ||
+               (op == OP_ITE && ar == AR_POOLED && nd.a1 == 3u &&
+                nd.sort_id == st->dag->bool_sort)) {
       for (u32 j = 0u; j < nd.a1 && sp < st->cap_vars; j = j + 1u) {
         u32 c = st->dag->pool[nd.a0 + j];
         if (st->tseitin_done[c] == static_cast<u8>(0u)) {
@@ -537,6 +573,7 @@ i32 cdclt_tseitin_encode(CdclTState * st, u32 root_tid) {
       i32 la = st->tseitin_lits[nd.a0];
       i32 lb = st->tseitin_lits[nd.a1];
       i32 g = cdclt_new_var(st, ATOM_BOOL, CPC_NONE_ID, 0u, sub);
+      if (g == 0 || la == 0 || lb == 0) { return 0; }
       st->scratch_lits[0u] = -g; st->scratch_lits[1u] = la;
       cdclt_queue_ext_clause(st, st->scratch_lits, 2u);
       st->scratch_lits[0u] = -g; st->scratch_lits[1u] = lb;
@@ -544,10 +581,38 @@ i32 cdclt_tseitin_encode(CdclTState * st, u32 root_tid) {
       st->scratch_lits[0u] = g; st->scratch_lits[1u] = -la; st->scratch_lits[2u] = -lb;
       cdclt_queue_ext_clause(st, st->scratch_lits, 3u);
       st->tseitin_lits[sub] = g;
+    } else if (op == OP_AND && ar == AR_POOLED) {
+      if (nd.a1 == 0u) {
+        i32 g = cdclt_new_var(st, ATOM_BOOL, CPC_NONE_ID, 0u, sub);
+        if (g == 0) { return 0; }
+        cdclt_queue_ext_unit(st, g);
+        st->tseitin_lits[sub] = g;
+      } else if (nd.a1 == 1u) {
+        st->tseitin_lits[sub] = st->tseitin_lits[st->dag->pool[nd.a0]];
+      } else {
+        if (nd.a1 + 1u > st->cap_vars) { return 0; }
+        i32 g = cdclt_new_var(st, ATOM_BOOL, CPC_NONE_ID, 0u, sub);
+        if (g == 0) { return 0; }
+        for (u32 j = 0u; j < nd.a1; j = j + 1u) {
+          i32 lj = st->tseitin_lits[st->dag->pool[nd.a0 + j]];
+          if (lj == 0) { return 0; }
+          st->scratch_lits[0u] = -g; st->scratch_lits[1u] = lj;
+          cdclt_queue_ext_clause(st, st->scratch_lits, 2u);
+        }
+        st->scratch_lits[0u] = g;
+        u32 clen = 1u;
+        for (u32 j = 0u; j < nd.a1 && clen < st->cap_vars; j = j + 1u) {
+          st->scratch_lits[clen] = -st->tseitin_lits[st->dag->pool[nd.a0 + j]];
+          clen = clen + 1u;
+        }
+        cdclt_queue_ext_clause(st, st->scratch_lits, clen);
+        st->tseitin_lits[sub] = g;
+      }
     } else if ((op == OP_OR || op == OP_IMPLIES) && ar == AR_INLINE2) {
       i32 la = (op == OP_IMPLIES) ? -st->tseitin_lits[nd.a0] : st->tseitin_lits[nd.a0];
       i32 lb = st->tseitin_lits[nd.a1];
       i32 g = cdclt_new_var(st, ATOM_BOOL, CPC_NONE_ID, 0u, sub);
+      if (g == 0 || la == 0 || lb == 0) { return 0; }
       st->scratch_lits[0u] = -g; st->scratch_lits[1u] = la; st->scratch_lits[2u] = lb;
       cdclt_queue_ext_clause(st, st->scratch_lits, 3u);
       st->scratch_lits[0u] = g; st->scratch_lits[1u] = -la;
@@ -557,6 +622,7 @@ i32 cdclt_tseitin_encode(CdclTState * st, u32 root_tid) {
       st->tseitin_lits[sub] = g;
     } else if (op == OP_OR && ar == AR_POOLED) {
       i32 g = cdclt_new_var(st, ATOM_BOOL, CPC_NONE_ID, 0u, sub);
+      if (g == 0) { return 0; }
       st->scratch_lits[0u] = -g;
       u32 clen = 1u;
       for (u32 j = 0u; j < nd.a1 && clen < st->cap_vars; j = j + 1u) {
@@ -569,6 +635,67 @@ i32 cdclt_tseitin_encode(CdclTState * st, u32 root_tid) {
         st->scratch_lits[0u] = g; st->scratch_lits[1u] = -lj;
         cdclt_queue_ext_clause(st, st->scratch_lits, 2u);
       }
+      st->tseitin_lits[sub] = g;
+    } else if (op == OP_XOR && ar == AR_INLINE2) {
+      i32 la = st->tseitin_lits[nd.a0];
+      i32 lb = st->tseitin_lits[nd.a1];
+      i32 g = cdclt_new_var(st, ATOM_BOOL, CPC_NONE_ID, 0u, sub);
+      if (g == 0 || la == 0 || lb == 0) { return 0; }
+      st->scratch_lits[0u] = -g; st->scratch_lits[1u] = la;  st->scratch_lits[2u] = lb;
+      cdclt_queue_ext_clause(st, st->scratch_lits, 3u);
+      st->scratch_lits[0u] = -g; st->scratch_lits[1u] = -la; st->scratch_lits[2u] = -lb;
+      cdclt_queue_ext_clause(st, st->scratch_lits, 3u);
+      st->scratch_lits[0u] = g;  st->scratch_lits[1u] = -la; st->scratch_lits[2u] = lb;
+      cdclt_queue_ext_clause(st, st->scratch_lits, 3u);
+      st->scratch_lits[0u] = g;  st->scratch_lits[1u] = la;  st->scratch_lits[2u] = -lb;
+      cdclt_queue_ext_clause(st, st->scratch_lits, 3u);
+      st->tseitin_lits[sub] = g;
+    } else if (op == OP_XOR && ar == AR_POOLED) {
+      if (nd.a1 == 0u) {
+        i32 g = cdclt_new_var(st, ATOM_BOOL, CPC_NONE_ID, 0u, sub);
+        if (g == 0) { return 0; }
+        cdclt_queue_ext_unit(st, -g);
+        st->tseitin_lits[sub] = g;
+      } else if (nd.a1 == 1u) {
+        st->tseitin_lits[sub] = st->tseitin_lits[st->dag->pool[nd.a0]];
+      } else {
+        i32 acc = st->tseitin_lits[st->dag->pool[nd.a0]];
+        for (u32 j = 1u; j < nd.a1; j = j + 1u) {
+          i32 lj = st->tseitin_lits[st->dag->pool[nd.a0 + j]];
+          u32 gtid = (j + 1u == nd.a1) ? sub : CPC_NONE_ID;
+          i32 g = cdclt_new_var(st, ATOM_BOOL, CPC_NONE_ID, 0u, gtid);
+          if (g == 0 || acc == 0 || lj == 0) { return 0; }
+          st->scratch_lits[0u] = -g; st->scratch_lits[1u] = acc;  st->scratch_lits[2u] = lj;
+          cdclt_queue_ext_clause(st, st->scratch_lits, 3u);
+          st->scratch_lits[0u] = -g; st->scratch_lits[1u] = -acc; st->scratch_lits[2u] = -lj;
+          cdclt_queue_ext_clause(st, st->scratch_lits, 3u);
+          st->scratch_lits[0u] = g;  st->scratch_lits[1u] = -acc; st->scratch_lits[2u] = lj;
+          cdclt_queue_ext_clause(st, st->scratch_lits, 3u);
+          st->scratch_lits[0u] = g;  st->scratch_lits[1u] = acc;  st->scratch_lits[2u] = -lj;
+          cdclt_queue_ext_clause(st, st->scratch_lits, 3u);
+          acc = g;
+        }
+        st->tseitin_lits[sub] = acc;
+      }
+    } else if (op == OP_ITE && ar == AR_POOLED && nd.a1 == 3u &&
+               nd.sort_id == st->dag->bool_sort) {
+      i32 lc = st->tseitin_lits[st->dag->pool[nd.a0]];
+      i32 lt = st->tseitin_lits[st->dag->pool[nd.a0 + 1u]];
+      i32 le = st->tseitin_lits[st->dag->pool[nd.a0 + 2u]];
+      i32 g = cdclt_new_var(st, ATOM_BOOL, CPC_NONE_ID, 0u, sub);
+      if (g == 0 || lc == 0 || lt == 0 || le == 0) { return 0; }
+      st->scratch_lits[0u] = -lc; st->scratch_lits[1u] = -g; st->scratch_lits[2u] = lt;
+      cdclt_queue_ext_clause(st, st->scratch_lits, 3u);
+      st->scratch_lits[0u] = -lc; st->scratch_lits[1u] = g;  st->scratch_lits[2u] = -lt;
+      cdclt_queue_ext_clause(st, st->scratch_lits, 3u);
+      st->scratch_lits[0u] = lc;  st->scratch_lits[1u] = -g; st->scratch_lits[2u] = le;
+      cdclt_queue_ext_clause(st, st->scratch_lits, 3u);
+      st->scratch_lits[0u] = lc;  st->scratch_lits[1u] = g;  st->scratch_lits[2u] = -le;
+      cdclt_queue_ext_clause(st, st->scratch_lits, 3u);
+      st->scratch_lits[0u] = -g;  st->scratch_lits[1u] = lt; st->scratch_lits[2u] = le;
+      cdclt_queue_ext_clause(st, st->scratch_lits, 3u);
+      st->scratch_lits[0u] = g;   st->scratch_lits[1u] = -lt; st->scratch_lits[2u] = -le;
+      cdclt_queue_ext_clause(st, st->scratch_lits, 3u);
       st->tseitin_lits[sub] = g;
     } else {
       st->tseitin_lits[sub] = cdclt_intern_formula_lit(st, sub);
@@ -623,7 +750,7 @@ void cdclt_notify_assignment(CdclTState * st, i32 lit) {
         cdclt_record_uf_conflict(st);
       }
     }
-  } else if (at.kind == ATOM_DT_TESTER && lit > 0) {
+  } else if (at.kind == ATOM_DT_TESTER) {
     if (!dt_notify_tester(st->dq, st->eg, st->pf, at.lhs_eid, at.rhs_or_ctor, lit)) {
       cdclt_flush_dt_lemmas(st);
     }
@@ -672,7 +799,7 @@ static inline bool cdclt_check_dt_splits(CdclTState * st) {
   if (dq->n_dt_sorts == 0u) { return false; }
   for (u32 eid = 0u; eid < st->eg->n_terms; eid = eid + 1u) {
     if (dq->split_emitted[eid] != 0u) { continue; }
-    if (dt_find_ctor_idx(dq, st->eg->node_sym[eid]) != CPC_NONE_ID) {
+    if (dt_eid_ctor_idx(dq, st->eg, eid) != CPC_NONE_ID) {
       dq->split_emitted[eid] = 1u;
       continue;
     }
@@ -683,7 +810,8 @@ static inline bool cdclt_check_dt_splits(CdclTState * st) {
     u32 r = eg_find(st->eg, eid);
     bool has_active_ctor = false;
     for (u32 k = 0u; k < dq->n_tester_asns; k = k + 1u) {
-      if (eg_find(st->eg, dq->tester_asns[k].term_eid) == r) {
+      if (dq->tester_asns[k].tester_lit > 0 &&
+          eg_find(st->eg, dq->tester_asns[k].term_eid) == r) {
         has_active_ctor = true;
         break;
       }
@@ -693,7 +821,7 @@ static inline bool cdclt_check_dt_splits(CdclTState * st) {
       u32 guard = 0u;
       while (guard <= st->eg->n_terms) {
         guard = guard + 1u;
-        if (dt_find_ctor_idx(dq, st->eg->node_sym[cur]) != CPC_NONE_ID) {
+        if (dt_eid_ctor_idx(dq, st->eg, cur) != CPC_NONE_ID) {
           has_active_ctor = true;
           break;
         }
@@ -720,7 +848,9 @@ static inline bool cdclt_check_dt_splits(CdclTState * st) {
 }
 
 bool cdclt_cb_check_found_model(CdclTState * st) {
-  if (st->ext_read_pos < st->ext_write_pos) { return false; }
+  if (st->ext_read_pos < st->ext_write_pos || st->trail_notified < st->trail_len) {
+    return false;
+  }
   if (!dt_check_eclasses(st->dq, st->eg, st->pf)) {
     cdclt_flush_dt_lemmas(st);
     return false;
@@ -787,10 +917,11 @@ static inline void sat_full_backtrack(CdclTState * st, u32 target_lvl) {
     st->trail_notified = lim;
   }
   cdclt_notify_backtrack(st, target_lvl);
-  for (u32 i = st->trail_notified; i < st->trail_len; i = i + 1u) {
-    cdclt_notify_assignment(st, st->sat_trail[i]);
+  while (st->trail_notified < st->trail_len && st->ext_read_pos == st->ext_write_pos) {
+    i32 nlit = st->sat_trail[st->trail_notified];
+    st->trail_notified = st->trail_notified + 1u;
+    cdclt_notify_assignment(st, nlit);
   }
-  st->trail_notified = st->trail_len;
 }
 
 static inline u32 sat_append_cdb_clause(CdclTState * st, const i32 * lits, u32 n_lits) {

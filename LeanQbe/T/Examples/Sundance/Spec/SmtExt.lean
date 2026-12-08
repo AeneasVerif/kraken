@@ -1171,6 +1171,43 @@ theorem evalDagNode_inline2 {sig : Sig} (dag : DagTable) (M : Model sig) (ρ : V
   conv => lhs; unfold evalDagNode
   simp [hn, hop, hs, har, h0, h1, hnidx]
 
+/-- Unfolding lemma for `resolveSort` on a `SortKind.bv` record with nonzero width. -/
+theorem resolveSort_bv {sorts : Array SortRec} {id : Nat} {r : SortRec}
+    (hr : sorts[id]? = some r) (hk : r.kind = .bv) (hw : 0 < r.a.toNat) :
+    resolveSort sorts id = some (.bv r.a.toNat) := by
+  conv => lhs; unfold resolveSort
+  simp [hr, hk, hw]
+
+/-- Unfolding lemma for `evalDagNode` on a 0-ary `funSym` `ArityCode.symRef` node. -/
+theorem evalDagNode_symRef_fun {sig : Sig} (dag : DagTable) (M : Model sig) (ρ : VarEnv M)
+    {i : Nat} {n : NodeRec} {resSort : SmtSort} {sr : SymRec}
+    (hn : dag.nodes[i]? = some n)
+    (hop : NodeOp.ofUInt16? n.op = some .symRef)
+    (hs : resolveSort dag.sorts n.sortId.toNat = some resSort)
+    (har : n.ar = .symRef)
+    (ha1 : n.a1 = 0)
+    (hsym : dag.syms[n.a0.toNat]? = some sr)
+    (harity : sr.arity = 0)
+    (hret : sr.retSort = n.sortId)
+    (hkind : (sr.kind == .varSym) = false) :
+    evalDagNode dag M ρ i = evalSymApply M n.a0.toNat [] := by
+  conv => lhs; unfold evalDagNode
+  have hne : (NodeOp.symRef != NodeOp.symRef) = false := by decide
+  simp [hn, hop, hs, har, ha1, hsym, harity, hret, hkind, hne]
+
+/-- Unfolding lemma for `evalDagNode` on a `NodeOp.bvLit` (`ArityCode.literal`) node. -/
+theorem evalDagNode_bvLit {sig : Sig} (dag : DagTable) (M : Model sig) (ρ : VarEnv M)
+    {i : Nat} {n : NodeRec} {w : Nat}
+    (hn : dag.nodes[i]? = some n)
+    (hop : NodeOp.ofUInt16? n.op = some .bvLit)
+    (hs : resolveSort dag.sorts n.sortId.toNat = some (.bv w))
+    (har : n.ar = .literal)
+    (hsz : n.a0.toNat + n.a1.toNat ≤ dag.lits.size) :
+    evalDagNode dag M ρ i =
+      some ⟨.bv w, BitVec.ofNat w (decodeLimbsNat dag.lits n.a0.toNat n.a1.toNat)⟩ := by
+  conv => lhs; unfold evalDagNode
+  simp [hn, hop, hs, har, hsz]
+
 end
 
 end LeanQbe.T.Examples.Sundance.Spec
