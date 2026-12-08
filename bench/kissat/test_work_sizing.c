@@ -33,32 +33,49 @@ static void test_pow2ceil(void) {
 }
 
 static void test_initial_work_bytes(void) {
+  assert(KISSAT_WORK_DEFAULT_MB == 512ULL);
+  assert(KISSAT_WORK_CNF_SCALE == 64u);
   assert(kissat_initial_work_bytes(1024u, 0u) == 0u);
 
-  /* Below 16 MiB floor (<= 32 KiB * 512) -> clamped up to 16 MiB. */
-  assert(kissat_initial_work_bytes(0u, 64u * MiB) == 16u * MiB);
-  assert(kissat_initial_work_bytes(741u, 64u * MiB) == 16u * MiB);
-  assert(kissat_initial_work_bytes(8u * KiB, 64u * MiB) == 16u * MiB);
-  assert(kissat_initial_work_bytes(16u * KiB, 64u * MiB) == 16u * MiB);
-  assert(kissat_initial_work_bytes(24u * KiB, 64u * MiB) == 16u * MiB);
-  assert(kissat_initial_work_bytes(32u * KiB, 64u * MiB) == 16u * MiB);
+  /* Below 16 MiB floor (<= 256 KiB * 64) -> clamped up to 16 MiB. */
+  size_t def_max = (size_t)KISSAT_WORK_DEFAULT_MB * MiB;
+  assert(kissat_initial_work_bytes(0u, def_max) == 16u * MiB);
+  assert(kissat_initial_work_bytes(741u, def_max) == 16u * MiB);
+  assert(kissat_initial_work_bytes(8u * KiB, def_max) == 16u * MiB);
+  assert(kissat_initial_work_bytes(64u * KiB, def_max) == 16u * MiB);
+  assert(kissat_initial_work_bytes(128u * KiB, def_max) == 16u * MiB);
+  assert(kissat_initial_work_bytes(256u * KiB, def_max) == 16u * MiB);
 
-  /* Smooth power-of-2 steps above 32 KiB * 512 = 16 MiB up to 64 MiB cap. */
-  assert(kissat_initial_work_bytes(32u * KiB + 1u, 64u * MiB) == 32u * MiB);
-  assert(kissat_initial_work_bytes(48u * KiB, 64u * MiB) == 32u * MiB);
-  assert(kissat_initial_work_bytes(64u * KiB, 64u * MiB) == 32u * MiB);
-  assert(kissat_initial_work_bytes(64u * KiB + 1u, 64u * MiB) == 64u * MiB);
-  assert(kissat_initial_work_bytes(1u * MiB, 64u * MiB) == 64u * MiB);
-  assert(kissat_initial_work_bytes(32u * MiB, 64u * MiB) == 64u * MiB);
+  /* Smooth power-of-2 steps above 256 KiB * 64 = 16 MiB all the way to max_work_bytes. */
+  assert(kissat_initial_work_bytes(256u * KiB + 1u, def_max) == 32u * MiB);
+  assert(kissat_initial_work_bytes(384u * KiB, def_max) == 32u * MiB);
+  assert(kissat_initial_work_bytes(512u * KiB, def_max) == 32u * MiB);
+  assert(kissat_initial_work_bytes(512u * KiB + 1u, def_max) == 64u * MiB);
+  assert(kissat_initial_work_bytes(1u * MiB, def_max) == 64u * MiB);
+  assert(kissat_initial_work_bytes(1u * MiB + 1u, def_max) == 128u * MiB);
+  assert(kissat_initial_work_bytes(2u * MiB, def_max) == 128u * MiB);
+  assert(kissat_initial_work_bytes(2u * MiB + 1u, def_max) == 256u * MiB);
+  assert(kissat_initial_work_bytes(4u * MiB, def_max) == 256u * MiB);
+  assert(kissat_initial_work_bytes(4u * MiB + 1u, def_max) == 512u * MiB);
+  assert(kissat_initial_work_bytes(8u * MiB, def_max) == 512u * MiB);
+  assert(kissat_initial_work_bytes(16u * MiB, def_max) == 512u * MiB);
+  assert(kissat_initial_work_bytes(32u * MiB, def_max) == 512u * MiB);
+  assert(kissat_initial_work_bytes((size_t)-1, def_max) == 512u * MiB);
+
+  /* Higher --work-mb (e.g. 1024 / 2048 MiB) scales past 512 MiB without a 64 MiB ceiling. */
+  assert(kissat_initial_work_bytes(8u * MiB + 1u, 2048u * MiB) == 1024u * MiB);
+  assert(kissat_initial_work_bytes(15u * MiB, 2048u * MiB) == 1024u * MiB);
+  assert(kissat_initial_work_bytes(16u * MiB + 1u, 2048u * MiB) == 2048u * MiB);
+  assert(kissat_initial_work_bytes(32u * MiB, 2048u * MiB) == 2048u * MiB);
   assert(kissat_initial_work_bytes((size_t)-1, 64u * MiB) == 64u * MiB);
 
-  /* Respect explicit max_work_bytes < 16 MiB (e.g. --work-mb 1) and > 64 MiB. */
+  /* Respect explicit max_work_bytes < 16 MiB (e.g. --work-mb 1) and intermediate caps. */
   assert(kissat_initial_work_bytes(100u, 1u * MiB) == 1u * MiB);
+  assert(kissat_initial_work_bytes(100u, 4u * MiB) == 4u * MiB);
   assert(kissat_initial_work_bytes(12u * KiB, 8u * MiB) == 8u * MiB);
   assert(kissat_initial_work_bytes(12u * KiB, 16u * MiB) == 16u * MiB);
-  assert(kissat_initial_work_bytes(48u * KiB, 16u * MiB) == 16u * MiB);
-  assert(kissat_initial_work_bytes(100u, 512u * MiB) == 16u * MiB);
-  assert(kissat_initial_work_bytes(32u * MiB, 512u * MiB) == 64u * MiB);
+  assert(kissat_initial_work_bytes(512u * KiB, 16u * MiB) == 16u * MiB);
+  assert(kissat_initial_work_bytes(12u * MiB, 64u * MiB) == 64u * MiB);
 }
 
 static void test_next_work_bytes(void) {
@@ -66,6 +83,11 @@ static void test_next_work_bytes(void) {
   assert(kissat_next_work_bytes(16u * MiB, 64u * MiB) == 64u * MiB);
   assert(kissat_next_work_bytes(64u * MiB, 64u * MiB) == 0u);
   assert(kissat_next_work_bytes(32u * MiB, 64u * MiB) == 64u * MiB);
+  assert(kissat_next_work_bytes(64u * MiB, 512u * MiB) == 256u * MiB);
+  assert(kissat_next_work_bytes(256u * MiB, 512u * MiB) == 512u * MiB);
+  assert(kissat_next_work_bytes(512u * MiB, 512u * MiB) == 0u);
+  assert(kissat_next_work_bytes(256u * MiB, 2048u * MiB) == 1024u * MiB);
+  assert(kissat_next_work_bytes(1024u * MiB, 2048u * MiB) == 2048u * MiB);
   assert(kissat_next_work_bytes(1u * MiB, 1u * MiB) == 0u);
   assert(kissat_next_work_bytes(4u * MiB, 0u) == 0u);
   assert(kissat_next_work_bytes(0u, 32u * MiB) == 16u * MiB);
@@ -384,14 +406,14 @@ static void test_adaptive_retry_loop(void) {
 #endif
   }
 
-  /* 6. Large CNF with --work-mb 256 starts at 64 MiB (init cap) and grows to 256 MiB. */
+  /* 6. 1 MiB CNF starts at 64 MiB (K=64) and 4x-grows to 256 MiB on OOM. */
   {
     mock_solver_ctx_t ctx;
     memset(&ctx, 0, sizeof(ctx));
     ctx.threshold_bytes = 128u * MiB;
     ctx.ok_verdict = 20ULL;
     ctx.oom_mode = MOCK_OOM_RUNTIME_M6;
-    uint64_t got = run_adaptive_retry_sim(2u * MiB, 256u * MiB, 1000ULL, &ctx);
+    uint64_t got = run_adaptive_retry_sim(1u * MiB, 512u * MiB, 1000ULL, &ctx);
     assert(got == 20ULL);
     assert(ctx.n_attempts == 2u);
     assert(ctx.attempts[0] == 64u * MiB);
@@ -400,6 +422,23 @@ static void test_adaptive_retry_loop(void) {
 #if defined(__linux__)
     if (ctx.nh_flags[0] >= 0) assert(ctx.nh_flags[0] == 0);
     if (ctx.nh_flags[1] >= 0) assert(ctx.nh_flags[1] == 0);
+#endif
+  }
+
+  /* 6b. Large 12 MiB CNF starts directly at 512 MiB (no 64 MiB starvation ceiling). */
+  {
+    mock_solver_ctx_t ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.threshold_bytes = 512u * MiB;
+    ctx.ok_verdict = 20ULL;
+    ctx.oom_mode = MOCK_OOM_RUNTIME_M6;
+    uint64_t got = run_adaptive_retry_sim(12u * MiB, 512u * MiB, 1000ULL, &ctx);
+    assert(got == 20ULL);
+    assert(ctx.n_attempts == 1u);
+    assert(ctx.attempts[0] == 512u * MiB);
+    assert(ctx.peak_bytes == 512u * MiB);
+#if defined(__linux__)
+    if (ctx.nh_flags[0] >= 0) assert(ctx.nh_flags[0] == 0);
 #endif
   }
 

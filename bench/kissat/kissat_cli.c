@@ -58,8 +58,8 @@ static void unmap_guarded(guarded_map_t *m) {
 
 /* Maps `len` bytes (copied from `init` if non-NULL) between two PROT_NONE guard pages, ending
  * at the upper guard page (or at `base + pg` when `len == 0` so no PROT_NONE pointer is formed).
- * Applies MADV_NOHUGEPAGE only below 16 MiB via `kissat_apply_work_thp_policy` so small
- * workspaces avoid 2 MiB THP page-zeroing latency while >=16 MiB workspaces keep default THP.
+ * Applies MADV_NOHUGEPAGE only below 64 MiB via `kissat_apply_work_thp_policy` so small
+ * workspaces avoid 2 MiB THP page-zeroing latency while >=64 MiB workspaces keep default THP.
  * Returns a zeroed `guarded_map_t` on failure. */
 static guarded_map_t map_guarded(const uint8_t *init, size_t len, int writable) {
   guarded_map_t m = {NULL, 0u, NULL, 0u};
@@ -138,7 +138,7 @@ static void print_dimacs_model(const int8_t *vals, uint64_t mv) {
 #endif
 
 int main(int argc, char **argv) {
-  uint64_t work_mb = 64, fuel = 1000000000000000ULL;
+  uint64_t work_mb = KISSAT_WORK_DEFAULT_MB, fuel = 1000000000000000ULL;
   int no_model = 0;
   const char *path = NULL;
   for (int i = 1; i < argc; i++) {
