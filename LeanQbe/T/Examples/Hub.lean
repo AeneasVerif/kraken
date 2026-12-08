@@ -982,6 +982,10 @@ public import LeanQbe.T.Examples.Crypto.Ed25519.Proofs
 public import LeanQbe.T.Examples.Crypto.Ed25519.Proofs1
 public import LeanQbe.T.Examples.Crypto.Ed25519.ProofsCT
 public import LeanQbe.T.Examples.Crypto.Ed25519.Spec
+public import LeanQbe.T.Examples.Crypto.HmacHkdf.Cert
+public import LeanQbe.T.Examples.Crypto.HmacHkdf.Program
+public import LeanQbe.T.Examples.Crypto.HmacHkdf.Proofs
+public import LeanQbe.T.Examples.Crypto.HmacHkdf.Spec
 public import LeanQbe.T.Examples.Crypto.Sha256.Cert
 public import LeanQbe.T.Examples.Crypto.Sha256.Program
 public import LeanQbe.T.Examples.Crypto.Sha256.Proofs
