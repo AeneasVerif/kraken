@@ -70,3 +70,15 @@ LeanQbe.T.FastInterp.Frame LeanQbe.T.FastInterp.Frame.usize_16_toNat
 LeanQbe.T.FastInterp.Frame LeanQbe.T.FastInterp.Frame.usize_24_toNat
 LeanQbe.T.FastInterp.Frame LeanQbe.T.FastInterp.Frame.usize_32_toNat
 LeanQbe.T.FastInterp.Frame LeanQbe.T.FastInterp.Frame.usize_40_toNat
+# FI-RAW-1c: AddMulKernel (mul_1/addmul_1 1x/4x) 0 @[extern] theorems (<= std3).
+# Note: AddMulKernel.frameSet_slotOk + concrete VM theorems (checkAddMulAt_{localSteps,packedStepRel,vmStepSafe}_sound)
+# reference @[extern c inline] ByteArrayLE primitives and are #assert_std3/#print axioms-guarded in FastInterpAddMulKernelTest.
+LeanQbe.T.FastInterp.AddMulKernel LeanQbe.T.FastInterp.addMulHi64_eq_mulHi64
+LeanQbe.T.FastInterp.AddMulKernel LeanQbe.T.FastInterp.usize_byteArray_toNat
+LeanQbe.T.FastInterp.AddMulKernel LeanQbe.T.FastInterp.slotOkFast_sound
+LeanQbe.T.FastInterp.AddMulKernel LeanQbe.T.FastInterp.usize_add8_toNat
+LeanQbe.T.FastInterp.AddMulKernel LeanQbe.T.FastInterp.usize_sub1_toNat
+LeanQbe.T.FastInterp.AddMulKernel LeanQbe.T.FastInterp.checkAddMulBoundsU_spec
+LeanQbe.T.FastInterp.AddMulKernelLemmas LeanQbe.T.FastInterp.addMulDesc_eq_of_beq
+LeanQbe.T.FastInterp.AddMulKernelLemmas LeanQbe.T.FastInterp.checkAddMulSideTable_sound
+LeanQbe.T.FastInterp.AddMulKernelLemmas LeanQbe.T.FastInterp.checkAddMulAt_avm_sound
