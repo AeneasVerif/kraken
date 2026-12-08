@@ -11,15 +11,19 @@ public import LeanQbe.T.Examples.Cpc.Wire.Decode
 public import LeanQbe.T.Examples.Cpc.Wire.Wf
 public import LeanQbe.T.Examples.Cpc.Dag.View
 public import LeanQbe.T.Examples.Cpc.Dag.Typing
-public import LeanQbe.T.Examples.Cpc.Src.Header
-public import LeanQbe.T.Examples.Cpc.Src.Validate
-public import LeanQbe.T.Examples.Cpc.Spec.Validate
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.Base
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.NodeLit
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.DecodeProj
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.TypingBridge
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.WorkCarve
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.StepInv
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Header
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.HeaderLemmas
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Validate
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Core
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Inv
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SpecMeta
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.Base
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.NodeLit
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.DecodeProj
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.TypingBridge
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.WorkCarve
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.StepInv
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -46,13 +50,14 @@ and generic rule steps), preserving `RawStepLoopInv`.
 set_option autoImplicit false
 set_option framecalc.check true
 
-namespace LeanQbe.T.Examples.Cpc.Proofs.Validate
+namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
 
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC
 open LeanQbe.T.FC.RegionBytes LeanQbe.T.FC.Index64 LeanQbe.T.FC.BytesU32 LeanQbe.T.FC.Ext
 open LeanQbe.T.Examples.Cpc.SmtLib2 LeanQbe.T.Examples.Cpc.Wire LeanQbe.T.Examples.Cpc.Dag
-open LeanQbe.T.Examples.Cpc.Src LeanQbe.T.Examples.Cpc.Src.Validate
-open LeanQbe.T.Examples.Cpc.Spec.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Src LeanQbe.T.Examples.Cpc.CheckCore.Src.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Spec LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 open scoped LeanQbe.T.FC
 
 /-! ## 1. `O(1)` Call, Comparison, & Branch-Closing Helpers for `cpc_validate_one_step` -/
@@ -224,6 +229,7 @@ private theorem finish_one_step_factOnly
       (np ≠ 0#64 → ∃ ws' : CpcWork,
         RawStepLoopInv in0Ptr in0Len certPtr certLen workPtr workLen cert
           p c allNodes (stepIdx.toNat + 1) np.toNat ws' ∧
+        RawOneStepTransition p c allNodes stepIdx.toNat ws ws' ∧
         (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆
           CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws' ⋆ R) m1) →
       Q (np, ()) m1)
@@ -251,6 +257,9 @@ private theorem finish_one_step_factOnly
         ((decodeRawFacts ws.fact stepIdx.toNat).push (some s.header.concl))
         (decodeRawScopes ws.scope ws.state.cur_depth.toNat)
         (c.steps.toList.drop (stepIdx.toNat + 1)))
+    (hTrans : RawOneStepTransition p c allNodes stepIdx.toNat ws
+      (Ws.Store.set (S := cpcWorkSchema workPtr wl (workLen.toNat - wl.scratchOff))
+        ws .fact (ws.fact.set stepIdx.toNat shConcl)))
     (hmFact' : (array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff)
         (ws.fact.set stepIdx.toNat shConcl) ⋆
       (bytes workPtr ws.state.toBytes ⋆
@@ -281,7 +290,7 @@ private theorem finish_one_step_factOnly
       pos.toNat + (4 + s.header.nPrem.toNat + s.header.nArg.toNat) by omega]; exact hnextPosEnc)
     (by rw [hnextPosNat]; exact hwalkNext) hstepEval
   dsimp only at hinv'; rw [hwl] at hinv'
-  exact ⟨ws', hinv', sep_cast hmWs' (by ac_rfl)⟩
+  exact ⟨ws', hinv', hTrans, sep_cast hmWs' (by ac_rfl)⟩
 
 private theorem finish_one_step_push
     {in0Ptr in0Len certPtr certLen workPtr workLen : BitVec 64}
@@ -294,6 +303,7 @@ private theorem finish_one_step_push
       (np ≠ 0#64 → ∃ ws' : CpcWork,
         RawStepLoopInv in0Ptr in0Len certPtr certLen workPtr workLen cert
           p c allNodes (stepIdx.toNat + 1) np.toNat ws' ∧
+        RawOneStepTransition p c allNodes stepIdx.toNat ws ws' ∧
         (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆
           CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws' ⋆ R) m1) →
       Q (np, ()) m1)
@@ -362,7 +372,16 @@ private theorem finish_one_step_push
       pos.toNat + 4 + s.header.nPrem.toNat + s.header.nArg.toNat by omega]; exact hwalkNext)
     hstepOp hflagsZero hsFrame hconclLtAll hconclBool hpremsOkB hpremsEmpty hargsEmpty
   dsimp only at hinv'; rw [hwl] at hinv'
-  exact ⟨ws', hinv', sep_cast hmWs' (by ac_rfl)⟩
+  have hsAt : c.steps[stepIdx.toNat]? = some s := by
+    have hltL : stepIdx.toNat < c.steps.size := by
+      have h1 := congrArg List.length hdrop
+      simp only [List.length_drop, Array.length_toList, List.length_cons] at h1; omega
+    have h0 : (c.steps.toList.drop stepIdx.toNat).head? = some s := by rw [hdrop]; rfl
+    rw [List.head?_drop, Array.getElem?_toList] at h0; exact h0
+  have hTrans := rawOneStepTransition_push (p := p) (wl := wl) (workPtr := workPtr)
+    (workLen := workLen) hsAt hstepLtFact hinvOrig.2.2.2.2.1 hdLtMax hconclNeNone hconclW
+    hstepOp hflagsZero hsFrame hconclLtAll hconclBool hpremsOkB hpremsEmpty hargsEmpty
+  exact ⟨ws', hinv', hTrans, sep_cast hmWs' (by ac_rfl)⟩
 
 private theorem finish_one_step_pop
     {in0Ptr in0Len certPtr certLen workPtr workLen : BitVec 64}
@@ -375,6 +394,7 @@ private theorem finish_one_step_pop
       (np ≠ 0#64 → ∃ ws' : CpcWork,
         RawStepLoopInv in0Ptr in0Len certPtr certLen workPtr workLen cert
           p c allNodes (stepIdx.toNat + 1) np.toNat ws' ∧
+        RawOneStepTransition p c allNodes stepIdx.toNat ws ws' ∧
         (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆
           CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws' ⋆ R) m1) →
       Q (np, ()) m1)
@@ -450,7 +470,14 @@ private theorem finish_one_step_pop
     (by rw [hpos5Nat]; exact hwalkNext) hstepOp hflagsZero hsFrame hconclLtAll hconclBool
     hpremsOkB hpremsOne hargsEmpty hprem0Arg hprem0LtS hprem0NeNone htop2Lt hprem0LtF himpOk
   dsimp only at hinv'; rw [hwl] at hinv'
-  exact ⟨ws', hinv', sep_cast hmWs' (by ac_rfl)⟩
+  have hsAt : c.steps[stepIdx.toNat]? = some s := by
+    have h0 : (c.steps.toList.drop stepIdx.toNat).head? = some s := by rw [hdrop]; rfl
+    rw [List.head?_drop, Array.getElem?_toList] at h0; exact h0
+  have hTrans := rawOneStepTransition_pop (wl := wl) (workPtr := workPtr) (workLen := workLen)
+    hsAt hstepLtFact hcdPos hinvOrig.2.2.2.2.2.2.2.2.1 hconclNeNone hconclW
+    hstepOp hflagsZero hsFrame hconclLtAll hconclBool hpremsOkB hpremsOne hargsEmpty
+    hprem0Arg hprem0LtS hprem0NeNone htop2Lt hprem0LtF himpOk
+  exact ⟨ws', hinv', hTrans, sep_cast hmWs' (by ac_rfl)⟩
 
 private theorem nonctrl_step_props {s : StepRec} {sh : CpcStepHdr} {stepOp : StepOp}
     {pos : BitVec 64} {sw : UInt32}
@@ -1022,7 +1049,11 @@ public theorem cpc_validate_one_step_wp (Γ : Env)
     exact finish_one_step_factOnly hwl hQ hinvOrig hstepLt hstepLtFact hconclLt hconclNeNone
       hconclW hdrop (by rw [hpos5Raw]; omega) hnextPosEnc hwalkNext
       (validateCertStepsLoop_assume hstepOp hflagsZero hsFrame hconclLtAll hconclBool hpremsOkB
-        (by rw [hcd0]; rfl) (by omega) (by omega) hslotArg hslotLtA hassMatch) hmFact'
+        (by rw [hcd0]; rfl) (by omega) (by omega) hslotArg hslotLtA hassMatch)
+      (rawOneStepTransition_assume (Array.getElem?_eq_getElem hstepLtA) hstepLtFact hconclNeNone
+        hconclW hstepOp hflagsZero hsFrame hconclLtAll hconclBool hpremsOkB hcd0
+        (hsPremSz.trans hnp0) (hsArgSz.trans hna1) hslotArg hslotLtA (beq_iff_eq.mp hassMatch))
+        hmFact'
   -- 7. Branch 2: `LEMMA` (`0x0002u`)
   try c0_hstraight
   refine wp_jnz_split' (fun hop2 => ?_) (fun hnot2 => ?_)
@@ -1053,7 +1084,11 @@ public theorem cpc_validate_one_step_wp (Γ : Env)
     exact finish_one_step_factOnly hwl hQ hinvOrig hstepLt hstepLtFact hconclLt hconclNeNone
       hconclW hdrop (by rw [hpos5Raw]; omega) hnextPosEnc hwalkNext
       (validateCertStepsLoop_lemma hstepOp hflagsZero hsFrame hconclLtAll hconclBool hpremsOkB
-        (by omega) (by omega) hslotArg hslotLtL hlemMatch) hmFact'
+        (by omega) (by omega) hslotArg hslotLtL hlemMatch)
+      (rawOneStepTransition_lemma (Array.getElem?_eq_getElem hstepLtA) hstepLtFact hconclNeNone
+        hconclW hstepOp hflagsZero hsFrame hconclLtAll hconclBool hpremsOkB
+        (hsPremSz.trans hnp0) (hsArgSz.trans hna1) hslotArg hslotLtL (beq_iff_eq.mp hlemMatch))
+        hmFact'
   -- 8. Branch 3: `PUSH` (`0x0003u`)
   try c0_hstraight
   refine wp_jnz_split' (fun hop3 => ?_) (fun hnot3 => ?_)
@@ -1139,6 +1174,8 @@ public theorem cpc_validate_one_step_wp (Γ : Env)
     exact finish_one_step_factOnly hwl hQ hinvOrig hstepLt hstepLtFact hconclLt hconclNeNone
       hconclW hdrop hnextPosNat hnextPosEnc hwalkNext
       (validateCertStepsLoop_nonctrl hstepOp hnotCtrl hflagsZero hsFrame
-        hconclLtAll hconclBool hpremsOkB) hmFact'
+        hconclLtAll hconclBool hpremsOkB)
+      (rawOneStepTransition_nonctrl (Array.getElem?_eq_getElem hstepLtA) hstepLtFact hconclNeNone
+        hconclW hstepOp hnotCtrl hflagsZero hsFrame hconclLtAll hconclBool hpremsOkB) hmFact'
 
-end LeanQbe.T.Examples.Cpc.Proofs.Validate
+end LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate

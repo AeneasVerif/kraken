@@ -4,9 +4,13 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Cpc.Src.Header
-public import LeanQbe.T.Examples.Cpc.Src.Validate
-public import LeanQbe.T.Examples.Cpc.Spec.Validate
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Header
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.HeaderLemmas
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Validate
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Core
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Inv
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SpecMeta
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
@@ -36,7 +40,7 @@ Proves `<= std3` (`set_option framecalc.check true`, `0` `maxHeartbeats` bumps):
 set_option autoImplicit false
 set_option framecalc.check true
 
-namespace LeanQbe.T.Examples.Cpc.Proofs.Validate
+namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
 
 open Std.ExtHashMap
 open LeanQbe.T
@@ -46,9 +50,10 @@ open LeanQbe.T.FC.Index64
 open LeanQbe.T.FC.BytesU32
 open LeanQbe.T.FC.Ext
 open LeanQbe.T.Examples.Cpc.Wire
-open LeanQbe.T.Examples.Cpc.Src
-open LeanQbe.T.Examples.Cpc.Src.Validate
-open LeanQbe.T.Examples.Cpc.Spec.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Src
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Spec LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 open scoped LeanQbe.T.FC
 
 /-! ## 1. `BitVec` Alignment, Wraparound, and `c0_record_bytes!` Slice Focus Helpers -/
@@ -259,7 +264,7 @@ private theorem align8_mod4 (n : Nat) : Wire.align8 n % 4 = 0 := by
   have h8 := Wire.align8_mod n
   omega
 
-private theorem probHeader_layout_props (ph : ProbHeader) (hdt0 : ph.nDt = 0) :
+private theorem probHeader_layout_props (ph : ProbHeader) :
     let lay := ph.layout
     lay.sortOff = 64 ∧
     lay.symOff = 64 + 16 * ph.nSorts.toNat ∧
@@ -274,7 +279,7 @@ private theorem probHeader_layout_props (ph : ProbHeader) (hdt0 : ph.nDt = 0) :
     lay.lemmaOff = Wire.align8 (lay.assertOff + 4 * ph.nAsserts.toNat) ∧
     lay.lemmaOff % 4 = 0 ∧
     lay.lemmaOff + 4 * ph.nLemmas.toNat ≤ lay.totalBytes ∧
-    lay.totalBytes = Wire.align8 (lay.lemmaOff + 4 * ph.nLemmas.toNat) := by
+    lay.dtOff = Wire.align8 (lay.lemmaOff + 4 * ph.nLemmas.toNat) := by
   dsimp only [ProbHeader.layout, probHeaderBytes, recordBytes]
   have hs : Wire.align8 (64 + ph.nSorts.toNat * 16) = 64 + 16 * ph.nSorts.toNat := by
     simp only [Wire.align8]; omega
@@ -292,16 +297,23 @@ private theorem probHeader_layout_props (ph : ProbHeader) (hdt0 : ph.nDt = 0) :
         ph.nPool.toNat * 4) + 8 * ph.nLit.toNat := by
     simp only [Wire.align8]; omega
   rw [hl]
-  have hdt : ph.nDt.toNat = 0 := by rw [hdt0]; rfl
-  rw [hdt, Nat.zero_mul, Nat.add_zero, Wire.align8_idemp]
   simp only [Nat.mul_comm _ 4]
   let pOff := 64 + 16 * (ph.nSorts.toNat + ph.nSyms.toNat + ph.nNodes.toNat)
   have hm_p : pOff % 4 = 0 := by dsimp only [pOff]; omega
   have hm_l : (Wire.align8 (pOff + 4 * ph.nPool.toNat) + 8 * ph.nLit.toNat) % 4 = 0 := by
     have h1 := align8_mod4 (pOff + 4 * ph.nPool.toNat)
     omega
+  have hlemLeDt : Wire.align8 (Wire.align8 (pOff + 4 * ph.nPool.toNat) + 8 * ph.nLit.toNat +
+      4 * ph.nAsserts.toNat) + 4 * ph.nLemmas.toNat ≤
+      Wire.align8 (Wire.align8 (Wire.align8 (pOff + 4 * ph.nPool.toNat) + 8 * ph.nLit.toNat +
+        4 * ph.nAsserts.toNat) + 4 * ph.nLemmas.toNat) := Wire.align8_ge _
+  have hdtLeTot : Wire.align8 (Wire.align8 (Wire.align8 (pOff + 4 * ph.nPool.toNat) +
+      8 * ph.nLit.toNat + 4 * ph.nAsserts.toNat) + 4 * ph.nLemmas.toNat) ≤
+      Wire.align8 (Wire.align8 (Wire.align8 (Wire.align8 (pOff + 4 * ph.nPool.toNat) +
+        8 * ph.nLit.toNat + 4 * ph.nAsserts.toNat) + 4 * ph.nLemmas.toNat) + 4 * ph.nDt.toNat) :=
+    Nat.le_trans (Nat.le_add_right _ _) (Wire.align8_ge _)
   refine ⟨trivial, trivial, trivial, trivial, hm_p, Wire.align8_ge _, trivial, trivial, hm_l,
-    Wire.align8_ge _, trivial, align8_mod4 _, Wire.align8_ge _, trivial⟩
+    Wire.align8_ge _, trivial, align8_mod4 _, Nat.le_trans hlemLeDt hdtLeTot, trivial⟩
 
 public theorem probLayout_bounds {in0 : List UInt8} (hpf : RawProbFramed in0) :
     let ph := (probHdrAt in0).toWire
@@ -319,13 +331,37 @@ public theorem probLayout_bounds {in0 : List UInt8} (hpf : RawProbFramed in0) :
     lay.lemmaOff = Wire.align8 (lay.assertOff + 4 * ph.nAsserts.toNat) ∧
     lay.lemmaOff % 4 = 0 ∧
     lay.lemmaOff + 4 * ph.nLemmas.toNat ≤ lay.totalBytes ∧
-    lay.totalBytes = Wire.align8 (lay.lemmaOff + 4 * ph.nLemmas.toNat) ∧
+    lay.dtOff = Wire.align8 (lay.lemmaOff + 4 * ph.nLemmas.toNat) ∧
     lay.totalBytes ≤ in0.length := by
   dsimp only
-  rcases hpf with ⟨_, _, hdt0, _, _, _, _, htotLen, _, _, _⟩
-  rcases probHeader_layout_props (probHdrAt in0).toWire hdt0 with
+  rcases hpf with ⟨_, _, _, _, _, _, _, htotLen, _, _, _⟩
+  rcases probHeader_layout_props (probHdrAt in0).toWire with
     ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14⟩
   exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, by omega⟩
+
+public theorem probLayout_dt_bounds {in0 : List UInt8} (hpf : RawProbFramed in0) :
+    let ph := (probHdrAt in0).toWire
+    let lay := ph.layout
+    lay.dtOff % 8 = 0 ∧
+    lay.dtOff % 4 = 0 ∧
+    lay.lemmaOff + 4 * ph.nLemmas.toNat ≤ lay.dtOff ∧
+    lay.dtOff + 4 * ph.nDt.toNat ≤ lay.totalBytes ∧
+    lay.totalBytes = Wire.align8 (lay.dtOff + 4 * ph.nDt.toNat) ∧
+    lay.totalBytes ≤ in0.length := by
+  dsimp only
+  have hpb := probLayout_bounds hpf; dsimp only at hpb
+  have hdt8 : (probHdrAt in0).toWire.layout.dtOff % 8 = 0 := Wire.align8_mod _
+  have hdt4 : (probHdrAt in0).toWire.layout.dtOff % 4 = 0 := by omega
+  have hlemLeDt : (probHdrAt in0).toWire.layout.lemmaOff +
+      4 * (probHdrAt in0).toWire.nLemmas.toNat ≤ (probHdrAt in0).toWire.layout.dtOff := by
+    rw [hpb.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact Wire.align8_ge _
+  have htotEq : (probHdrAt in0).toWire.layout.totalBytes =
+      Wire.align8 ((probHdrAt in0).toWire.layout.dtOff + 4 * (probHdrAt in0).toWire.nDt.toNat) := by
+    simp only [ProbHeader.layout, Nat.mul_comm _ 4]
+  have hdtLeTot : (probHdrAt in0).toWire.layout.dtOff + 4 * (probHdrAt in0).toWire.nDt.toNat ≤
+      (probHdrAt in0).toWire.layout.totalBytes := by
+    rw [htotEq]; exact Wire.align8_ge _
+  exact ⟨hdt8, hdt4, hlemLeDt, hdtLeTot, htotEq, hpb.2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
 
 private theorem certHeader_layout_props (ch : CertHeader) :
     let lay := ch.layout
@@ -1130,4 +1166,4 @@ public theorem cpc_op_child_at_wp (Γ : Env)
                   simp only [h1, h2, ↓reduceIte] at hQ
                   exact hQ
 
-end LeanQbe.T.Examples.Cpc.Proofs.Validate
+end LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate

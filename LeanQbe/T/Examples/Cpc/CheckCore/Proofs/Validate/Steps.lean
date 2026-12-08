@@ -11,14 +11,18 @@ public import LeanQbe.T.Examples.Cpc.Wire.Decode
 public import LeanQbe.T.Examples.Cpc.Wire.Wf
 public import LeanQbe.T.Examples.Cpc.Dag.View
 public import LeanQbe.T.Examples.Cpc.Dag.Typing
-public import LeanQbe.T.Examples.Cpc.Src.Header
-public import LeanQbe.T.Examples.Cpc.Src.Validate
-public import LeanQbe.T.Examples.Cpc.Spec.Validate
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.Base
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.DecodeProj
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.WorkCarve
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.StepInv
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.OneStep
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Header
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.HeaderLemmas
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Validate
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Core
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Inv
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SpecMeta
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.Base
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.DecodeProj
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.WorkCarve
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.StepInv
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.OneStep
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -50,13 +54,14 @@ Proves `cpc_validate_steps_wp` (`<= std3`, `set_option framecalc.check true`,
 set_option autoImplicit false
 set_option framecalc.check true
 
-namespace LeanQbe.T.Examples.Cpc.Proofs.Validate
+namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
 
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC
 open LeanQbe.T.FC.RegionBytes LeanQbe.T.FC.Index64 LeanQbe.T.FC.BytesU32 LeanQbe.T.FC.Ext
 open LeanQbe.T.Examples.Cpc.SmtLib2 LeanQbe.T.Examples.Cpc.Wire LeanQbe.T.Examples.Cpc.Dag
-open LeanQbe.T.Examples.Cpc.Src LeanQbe.T.Examples.Cpc.Src.Validate
-open LeanQbe.T.Examples.Cpc.Spec.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Src LeanQbe.T.Examples.Cpc.CheckCore.Src.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Spec LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 open scoped LeanQbe.T.FC
 
 local macro "step_cert_hdr5" ch:ident hm:term : tactic =>
@@ -244,7 +249,7 @@ public theorem cpc_validate_steps_wp (Γ : Env)
         rw [hzero hz]; c0_hfast_nogrp_nobound
         exact collapseErr hinvCopy hmL
       · have hnz' : nextPos ≠ 0#64 := of_decide_eq_false (by dsimp [Arg.val] at hnzB; exact hnzB)
-        rcases hnz hnz' with ⟨ws', hinv', hm'⟩
+        rcases hnz hnz' with ⟨ws', hinv', _, hm'⟩
         c0_hfast_nogrp_nobound
         have hsucc : (stepIdx + 1#32).toNat = stepIdx.toNat + 1 := by
           rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
@@ -320,4 +325,4 @@ public theorem cpc_validate_steps_wp (Γ : Env)
           hfTake, hscopeLen, hmarkLen, hmarkTake, hAt⟩) hmWsFin
       exact ⟨hloopDone, sep_cast hmReadyOut (by ac_rfl)⟩
 
-end LeanQbe.T.Examples.Cpc.Proofs.Validate
+end LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate

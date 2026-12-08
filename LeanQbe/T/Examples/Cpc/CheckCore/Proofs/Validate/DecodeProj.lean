@@ -8,10 +8,14 @@ public import LeanQbe.T.Examples.Cpc.Wire.Format
 public import LeanQbe.T.Examples.Cpc.Wire.Opcodes
 public import LeanQbe.T.Examples.Cpc.Wire.Decode
 public import LeanQbe.T.Examples.Cpc.Dag.View
-public import LeanQbe.T.Examples.Cpc.Src.Header
-public import LeanQbe.T.Examples.Cpc.Spec.Validate
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.Base
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.DecodeBridge
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Header
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.HeaderLemmas
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Core
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Inv
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SpecMeta
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.Base
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.DecodeBridge
 import LeanQbe.T.Logic.FrameCalc.Std.BytesBase
 import LeanQbe.T.Logic.FrameCalc.Std.BytesU32
 import Init.Omega
@@ -27,14 +31,15 @@ assume decoded `Prob` / `Cert` values without `RawCertTablesValid`).
 
 set_option autoImplicit false
 
-namespace LeanQbe.T.Examples.Cpc.Proofs.Validate
+namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
 
 open LeanQbe.T.FC
 open LeanQbe.T.FC.BytesU32
 open LeanQbe.T.Examples.Cpc.Wire
 open LeanQbe.T.Examples.Cpc.Dag
-open LeanQbe.T.Examples.Cpc.Src
-open LeanQbe.T.Examples.Cpc.Spec.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Src
+open LeanQbe.T.Examples.Cpc.CheckCore.Spec LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 
 /-! ## 1. Header Round-Trip Helpers & `encodeAlignedChunks` Slice Lemmas -/
 
@@ -675,4 +680,4 @@ public theorem cert_step_at_pos_of_decodeCert {cert : List UInt8} {c : Cert}
     have hEq := Option.some.inj hw
     rw [hEq]; congr 1; congr 1; omega
 
-end LeanQbe.T.Examples.Cpc.Proofs.Validate
+end LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate

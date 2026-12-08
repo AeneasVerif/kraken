@@ -4,12 +4,16 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Cpc.Src.Header
-public import LeanQbe.T.Examples.Cpc.Src.Validate
-public import LeanQbe.T.Examples.Cpc.Spec.Validate
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.Base
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.SortSym
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.NodeLit
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Header
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.HeaderLemmas
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Validate
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Core
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Inv
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SpecMeta
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.Base
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.SortSym
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.NodeLit
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
@@ -37,7 +41,7 @@ Proves `<= std3` (`set_option framecalc.check true`, `0` `maxHeartbeats` bumps) 
 set_option autoImplicit false
 set_option framecalc.check true
 
-namespace LeanQbe.T.Examples.Cpc.Proofs.Validate
+namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
 
 open Std.ExtHashMap
 open LeanQbe.T
@@ -47,9 +51,10 @@ open LeanQbe.T.FC.Index64
 open LeanQbe.T.FC.BytesU32
 open LeanQbe.T.FC.Ext
 open LeanQbe.T.Examples.Cpc.Wire
-open LeanQbe.T.Examples.Cpc.Src
-open LeanQbe.T.Examples.Cpc.Src.Validate
-open LeanQbe.T.Examples.Cpc.Spec.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Src
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Spec LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 open scoped LeanQbe.T.FC
 
 /-! ## 1. Packed Sort Decomposition & Validated BitVec-Width Helpers -/
@@ -833,9 +838,22 @@ public theorem cpc_check_node_sym_wp (Γ : Env)
 
 /-! ## 4. `cpc_all_children_spack_wp` & `cpc_sum_bv_children_wp` -/
 
+public theorem rawOpNodeCtx_of_rawNodeCtxUpTo {isCert : Bool} {in0Ptr certPtr : BitVec 64}
+    {in0 cert : List UInt8} {selfId : Nat}
+    (hctx : RawNodeCtxUpTo isCert in0Ptr in0 certPtr cert selfId) :
+    RawOpNodeCtx isCert in0Ptr in0 certPtr cert selfId := by
+  refine ⟨hctx.1, rawNodeCtxUpTo_self_lt hctx,
+    fun s hs hbv => rawNodeCtxUpTo_bv_width_pos hctx hs hbv, fun k hk => ?_⟩
+  refine ⟨(rawNodeCtxUpTo_child_spack hctx hk).2, fun har4 _ ha1 => ?_⟩
+  have hok := rawNodeCtxUpTo_child_natLit hctx hk
+  rcases hok.2.2 with ⟨h56, _⟩ | ⟨_, hlitOk⟩ | ⟨h3, _, _⟩
+  · rcases h56 with h5 | h6 <;> rw [har4] at * <;> exact absurd (by assumption) (by decide)
+  · have h1 := hlitOk.1; rw [ha1] at h1; exact h1
+  · rw [har4] at h3; simp at h3
+
 private theorem rawOpFramed_step_child {isCert : Bool} {in0Ptr certPtr : BitVec 64}
     {in0 cert : List UInt8} {selfId : Nat} {j cnt : BitVec 32}
-    (hctx : RawNodeCtxUpTo isCert in0Ptr in0 certPtr cert selfId)
+    (hctx : RawOpNodeCtx isCert in0Ptr in0 certPtr cert selfId)
     (hfr : RawOpFramedAt isCert in0 cert selfId)
     (hcnt : cnt.toNat =
       if ((rawNodeRec in0 cert selfId).op_ar >>> 16) = 3#32 then
@@ -896,7 +914,8 @@ private theorem rawOpFramed_step_child {isCert : Bool} {in0Ptr certPtr : BitVec 
     rw [List.mem_range, ← hcnt]
     exact hj
   have hcidLt := rawOpFramed_children_lt hfr _ hmem
-  rcases rawNodeCtxUpTo_child_spack hctx hcidLt with ⟨hcidB, hcidS⟩
+  have hcidB : _ < rawNodeBound isCert in0 cert := Nat.lt_trans hcidLt hctx.2.1
+  have hcidS := (hctx.2.2.2 _ hcidLt).1
   exact ⟨harGe1, harLe3, h3Imp, hmem, hcidB, hcidS⟩
 
 public theorem cpc_all_children_spack_wp (Γ : Env)
@@ -912,7 +931,7 @@ public theorem cpc_all_children_spack_wp (Γ : Env)
   have herr0 : Q (0#64, ()) m :=
     hQ 0#64 (Or.inl rfl) (fun h => absurd h (by decide))
   have hdag := hctx.1
-  have hselfLt := rawNodeCtxUpTo_self_lt hctx
+  have hselfLt := hctx.2.1
   have hlpB := rawLocalPoolLit_bounds_proj hdag
   dsimp only at hlpB
   have hhm : CtxBox ((cpcBufs isCert in0Ptr in0 certPtr cert ⋆ R) m) := hm
@@ -1036,7 +1055,7 @@ public theorem cpc_sum_bv_children_wp (Γ : Env)
   have herr0 : Q (0#64, ()) m :=
     hQ 0#64 (fun h => absurd rfl h)
   have hdag := hctx.1
-  have hselfLt := rawNodeCtxUpTo_self_lt hctx
+  have hselfLt := hctx.2.1
   have hlpB := rawLocalPoolLit_bounds_proj hdag
   dsimp only at hlpB
   have hhm : CtxBox ((cpcBufs (isCertW != 0#32) in0Ptr in0 certPtr cert ⋆ R) m) := hm
@@ -1123,7 +1142,7 @@ public theorem cpc_sum_bv_children_wp (Γ : Env)
                       all_goals try exact herr0
                       let cidJ := (rawOpChildAt poolBs (poolOff / 4) ar nr.a0 nr.a1 j.toNat).toNat
                       have hbvJ : (rawNodeSpack in0 cert cidJ >>> 32) = 3#64 := by assumption
-                      have hwPos : 1 ≤ wOf j.toNat := rawNodeCtxUpTo_bv_width_pos hctx hcidS hbvJ
+                      have hwPos : 1 ≤ wOf j.toNat := hctx.2.2.1 _ hcidS hbvJ
                       have hwLt : wOf j.toNat < 2 ^ 32 :=
                         (BitVec.setWidth 32 (rawNodeSpack in0 cert cidJ)).isLt
                       have hmaxV : maxBvWidth = 268435456 := rfl
@@ -1194,4 +1213,4 @@ public theorem cpc_sum_bv_children_wp (Γ : Env)
                     assumption
                   simp [hne3]
 
-end LeanQbe.T.Examples.Cpc.Proofs.Validate
+end LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate

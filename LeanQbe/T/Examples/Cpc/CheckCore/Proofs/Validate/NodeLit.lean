@@ -4,11 +4,15 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Cpc.Src.Header
-public import LeanQbe.T.Examples.Cpc.Src.Validate
-public import LeanQbe.T.Examples.Cpc.Spec.Validate
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.Base
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.SortSym
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Header
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.HeaderLemmas
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Validate
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Core
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Inv
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SpecMeta
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.Base
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.SortSym
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
@@ -38,7 +42,7 @@ Proves `<= std3` (`set_option framecalc.check true`, `0` `maxHeartbeats` bumps):
 set_option autoImplicit false
 set_option framecalc.check true
 
-namespace LeanQbe.T.Examples.Cpc.Proofs.Validate
+namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
 
 open Std.ExtHashMap
 open LeanQbe.T
@@ -48,9 +52,10 @@ open LeanQbe.T.FC.Index64
 open LeanQbe.T.FC.BytesU32
 open LeanQbe.T.FC.Ext
 open LeanQbe.T.Examples.Cpc.Wire
-open LeanQbe.T.Examples.Cpc.Src
-open LeanQbe.T.Examples.Cpc.Src.Validate
-open LeanQbe.T.Examples.Cpc.Spec.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Src
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Spec LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 open scoped LeanQbe.T.FC
 
 /-! ## 1. `RawNodeCtxUpTo` & `PROB` Closure Byte-Level Helpers -/
@@ -676,14 +681,8 @@ public theorem cpc_node_nat_lit_wp (Γ : Env)
                 rw [hdecF] at hnodeOk
                 have ha0Lt : (rawNodeRec in0 cert nid.toNat).a0.toNat + 1 ≤
                     (probHdrAt in0).toWire.nLit.toNat := by
-                  rcases hnodeOk.2.2 with ⟨h56, _⟩ | ⟨_, hlitOk⟩ | ⟨h3, _, _⟩
-                  · rcases h56 with h5 | h6 <;> rw [har4] at * <;>
-                      exact absurd (by assumption) (by decide)
-                  · have h1 := hlitOk.1
-                    dsimp only [rawLocalPoolLit] at h1
-                    rw [ha1_eq1] at h1
-                    exact h1
-                  · rw [har4] at h3; simp at h3
+                  have h1 := hnodeOk har4 hop4 ha1_eq1
+                  exact h1
                 rcases hdag with ⟨hpf, hin0Fit, _⟩
                 have hpb := probLayout_bounds hpf
                 dsimp only at hpb
@@ -769,14 +768,8 @@ public theorem cpc_node_nat_lit_wp (Γ : Env)
                 rw [hdecT] at hnodeOk
                 have ha0Lt : (rawNodeRec in0 cert nid.toNat).a0.toNat + 1 ≤
                     (certHdrAt cert).toWire.nLitX.toNat := by
-                  rcases hnodeOk.2.2 with ⟨h56, _⟩ | ⟨_, hlitOk⟩ | ⟨h3, _, _⟩
-                  · rcases h56 with h5 | h6 <;> rw [har4] at * <;>
-                      exact absurd (by assumption) (by decide)
-                  · have h1 := hlitOk.1
-                    dsimp only [rawLocalPoolLit] at h1
-                    rw [ha1_eq1] at h1
-                    exact h1
-                  · rw [har4] at h3; simp at h3
+                  have h1 := hnodeOk har4 hop4 ha1_eq1
+                  exact h1
                 clear hmBoth Rboth
                 obtain ⟨Rall, hmAll⟩ :=
                   focus_probHdr_certHdr_and_certNodeRec hdag hgeN hnid hhm.elim
@@ -977,4 +970,4 @@ public theorem cpc_check_node_lit_wp (Γ : Env)
       · exact herr0
 
 
-end LeanQbe.T.Examples.Cpc.Proofs.Validate
+end LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate

@@ -4,13 +4,17 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Cpc.Src.Header
-public import LeanQbe.T.Examples.Cpc.Src.Validate
-public import LeanQbe.T.Examples.Cpc.Spec.Validate
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.Base
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.SortSym
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.NodeLit
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.NodeSym
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Header
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.HeaderLemmas
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Validate
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Core
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Inv
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SpecMeta
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.Base
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.SortSym
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.NodeLit
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.NodeSym
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
@@ -40,7 +44,7 @@ Proves `<= std3` (`set_option framecalc.check true`, `0` `maxHeartbeats` bumps):
 set_option autoImplicit false
 set_option framecalc.check true
 
-namespace LeanQbe.T.Examples.Cpc.Proofs.Validate
+namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
 
 open Std.ExtHashMap
 open LeanQbe.T
@@ -50,9 +54,10 @@ open LeanQbe.T.FC.Index64
 open LeanQbe.T.FC.BytesU32
 open LeanQbe.T.FC.Ext
 open LeanQbe.T.Examples.Cpc.Wire
-open LeanQbe.T.Examples.Cpc.Src
-open LeanQbe.T.Examples.Cpc.Src.Validate
-open LeanQbe.T.Examples.Cpc.Spec.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Src
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Spec LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 open scoped LeanQbe.T.FC
 
 /-! ## 1. Structural `rawOpChildren` Helpers (`cnt = 0, 1, 2, 3, ≥ 1`) -/
@@ -74,7 +79,7 @@ public theorem rawOpChildren_cnt0 {poolBs : List UInt8} {poolWordOff : Nat} {nr 
 
 public theorem rawOpChildren_cnt1 {isCert : Bool} {in0Ptr certPtr : BitVec 64}
     {in0 cert : List UInt8} {selfId : Nat}
-    (hctx : RawNodeCtxUpTo isCert in0Ptr in0 certPtr cert selfId)
+    (hctx : RawOpNodeCtx isCert in0Ptr in0 certPtr cert selfId)
     (hfr : RawOpFramedAt isCert in0 cert selfId)
     (h1 : rawOpCnt (rawNodeRec in0 cert selfId) = 1) :
     let nr := rawNodeRec in0 cert selfId
@@ -87,7 +92,8 @@ public theorem rawOpChildren_cnt1 {isCert : Bool} {in0Ptr certPtr : BitVec 64}
   unfold rawOpCnt at h1
   rcases hfr.2.2 with ⟨har, _⟩ | ⟨har, ha0Lt, _⟩ | ⟨har, _⟩ | ⟨har, ha1Ge3, _⟩
   · rw [har] at h1; simp at h1
-  · rcases rawNodeCtxUpTo_child_spack hctx ha0Lt with ⟨hb, hs⟩
+  · have hb := Nat.lt_trans ha0Lt hctx.2.1
+    have hs := (hctx.2.2.2 _ ha0Lt).1
     refine ⟨har, ?_, hb, hs⟩
     unfold rawOpChildren; dsimp only
     simp [har, rawOpChildAt]
@@ -96,7 +102,7 @@ public theorem rawOpChildren_cnt1 {isCert : Bool} {in0Ptr certPtr : BitVec 64}
 
 public theorem rawOpChildren_cnt2 {isCert : Bool} {in0Ptr certPtr : BitVec 64}
     {in0 cert : List UInt8} {selfId : Nat}
-    (hctx : RawNodeCtxUpTo isCert in0Ptr in0 certPtr cert selfId)
+    (hctx : RawOpNodeCtx isCert in0Ptr in0 certPtr cert selfId)
     (hfr : RawOpFramedAt isCert in0 cert selfId)
     (h2 : rawOpCnt (rawNodeRec in0 cert selfId) = 2) :
     let nr := rawNodeRec in0 cert selfId
@@ -112,8 +118,8 @@ public theorem rawOpChildren_cnt2 {isCert : Bool} {in0Ptr certPtr : BitVec 64}
   rcases hfr.2.2 with ⟨har, _⟩ | ⟨har, _⟩ | ⟨har, ha0Lt, ha1Lt⟩ | ⟨har, ha1Ge3, _⟩
   · rw [har] at h2; simp at h2
   · rw [har] at h2; simp at h2
-  · rcases rawNodeCtxUpTo_child_spack hctx ha0Lt with ⟨hb0, hs0⟩
-    rcases rawNodeCtxUpTo_child_spack hctx ha1Lt with ⟨hb1, hs1⟩
+  · have hb0 := Nat.lt_trans ha0Lt hctx.2.1; have hs0 := (hctx.2.2.2 _ ha0Lt).1
+    have hb1 := Nat.lt_trans ha1Lt hctx.2.1; have hs1 := (hctx.2.2.2 _ ha1Lt).1
     refine ⟨har, ?_, hb0, hs0, hb1, hs1⟩
     unfold rawOpChildren; dsimp only
     have hr2 : List.range 2 = [0, 1] := rfl
@@ -122,7 +128,7 @@ public theorem rawOpChildren_cnt2 {isCert : Bool} {in0Ptr certPtr : BitVec 64}
 
 public theorem rawOpFramed_child_k {isCert : Bool} {in0Ptr certPtr : BitVec 64}
     {in0 cert : List UInt8} {selfId k : Nat}
-    (hctx : RawNodeCtxUpTo isCert in0Ptr in0 certPtr cert selfId)
+    (hctx : RawOpNodeCtx isCert in0Ptr in0 certPtr cert selfId)
     (hfr : RawOpFramedAt isCert in0 cert selfId)
     (hk : k < rawOpCnt (rawNodeRec in0 cert selfId)) :
     let nr := rawNodeRec in0 cert selfId
@@ -173,7 +179,8 @@ public theorem rawOpFramed_child_k {isCert : Bool} {in0Ptr certPtr : BitVec 64}
     apply List.mem_map_of_mem
     rw [List.mem_range]; exact hk
   have hcidLt := rawOpFramed_children_lt hfr _ hmem
-  rcases rawNodeCtxUpTo_child_spack hctx hcidLt with ⟨hb, hs⟩
+  have hb := Nat.lt_trans hcidLt hctx.2.1
+  have hs := (hctx.2.2.2 _ hcidLt).1
   exact ⟨harGe1, harLe3, h3Imp, hmem, hb, hs⟩
 
 public theorem rawOpChildren_cnt3 (poolBs : List UInt8) (poolWordOff : Nat) (nr : CpcNodeRec)
@@ -250,7 +257,7 @@ public theorem cpc_check_op_core_wp (Γ : Env)
   have herr0 : Q (0#64, ()) m :=
     hQ 0#64 (Or.inl rfl) (fun h => absurd h (by decide))
   have hdag := hctx.1
-  have hselfLt := rawNodeCtxUpTo_self_lt hctx
+  have hselfLt := hctx.2.1
   have hlpB := rawLocalPoolLit_bounds_proj hdag
   dsimp only at hlpB
   have hhm : CtxBox ((cpcBufs (isCertW != 0#32) in0Ptr in0 certPtr cert ⋆ R) m) := hm
@@ -515,7 +522,7 @@ public theorem cpc_check_op_int_wp (Γ : Env)
   have herr0 : Q (0#64, ()) m :=
     hQ 0#64 (Or.inl rfl) (fun h => absurd h (by decide))
   have hdag := hctx.1
-  have hselfLt := rawNodeCtxUpTo_self_lt hctx
+  have hselfLt := hctx.2.1
   have hhm : CtxBox ((cpcBufs (isCertW != 0#32) in0Ptr in0 certPtr cert ⋆ R) m) := hm
   clear hm
   let nr := rawNodeRec in0 cert selfId.toNat
@@ -687,7 +694,7 @@ public theorem cpc_check_op_bv_simple_wp (Γ : Env)
   have herr0 : Q (0#64, ()) m :=
     hQ 0#64 (Or.inl rfl) (fun h => absurd h (by decide))
   have hdag := hctx.1
-  have hselfLt := rawNodeCtxUpTo_self_lt hctx
+  have hselfLt := hctx.2.1
   have hlpB := rawLocalPoolLit_bounds_proj hdag
   dsimp only at hlpB
   have hhm : CtxBox ((cpcBufs (isCertW != 0#32) in0Ptr in0 certPtr cert ⋆ R) m) := hm
@@ -963,4 +970,4 @@ public theorem cpc_check_op_bv_simple_wp (Γ : Env)
               · tactic => exact rawOpCnt_of_shiftr16_eq3 (by assumption)
               · tactic => exact rawOpCnt_of_shiftr16_ne3 (by assumption)
 
-end LeanQbe.T.Examples.Cpc.Proofs.Validate
+end LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate

@@ -4,10 +4,14 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Cpc.Src.Header
-public import LeanQbe.T.Examples.Cpc.Src.Validate
-public import LeanQbe.T.Examples.Cpc.Spec.Validate
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.Base
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Header
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.HeaderLemmas
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Validate
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Core
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Inv
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SpecMeta
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.Base
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
@@ -34,7 +38,7 @@ Proves `<= std3` (`set_option framecalc.check true`, `0` `maxHeartbeats` bumps) 
 set_option autoImplicit false
 set_option framecalc.check true
 
-namespace LeanQbe.T.Examples.Cpc.Proofs.Validate
+namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
 
 open Std.ExtHashMap
 open LeanQbe.T
@@ -44,9 +48,10 @@ open LeanQbe.T.FC.Index64
 open LeanQbe.T.FC.BytesU32
 open LeanQbe.T.FC.Ext
 open LeanQbe.T.Examples.Cpc.Wire
-open LeanQbe.T.Examples.Cpc.Src
-open LeanQbe.T.Examples.Cpc.Src.Validate
-open LeanQbe.T.Examples.Cpc.Spec.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Src
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Spec LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 open scoped LeanQbe.T.FC
 
 /-! ## 1. `BitVec` Offset, Odd-Padding Alignment, & `O(1)` Header-Slice Load Helpers -/
@@ -624,11 +629,12 @@ private theorem rawProbFramed_of_hdr {in0 : List UInt8} {ph : CpcProbHdr}
       u32AtBytes in0 (lay.assertOff / 4 + ph.n_asserts.toNat) = 0)
     (hp3 : ph.n_lemmas.toNat % 2 = 1 →
       u32AtBytes in0 (lay.lemmaOff / 4 + ph.n_lemmas.toNat) = 0) :
-    RawProbFramed in0 := by
+    RawProbFramed in0 ∧ (probHdrAt in0).toWire.nDt = 0 := by
   unfold RawProbFramed
   dsimp only
   rw [hph, hlay]
-  exact ⟨hge, hhv, hdt0, hns, hny, hnn, hpb, htot, hp1, hp2, hp3⟩
+  exact ⟨⟨hge, hhv, fun hodd => by rw [hdt0] at hodd; simp at hodd,
+    hns, hny, hnn, hpb, htot, hp1, hp2, hp3⟩, hdt0⟩
 
 private theorem rawCertFramed_of_hdr {cert : List UInt8} {ch : CpcCertHdr}
     {lay : CertSectionLayout} (hch : certHdrAt cert = ch) (hlay : ch.toWire.layout = lay)
@@ -666,7 +672,8 @@ public theorem cpc_prob_hdr_ok_wp (Γ : Env)
   rcases exists_probHdr_focus hge64N hfitLe hm with ⟨ph, hphEq, hmHdr⟩
   have hhm : CtxBox ((bytes in0Ptr in0 ⋆ R) m) := hm
   have hhQ : CtxBox (∀ r, (r = 0#64 ∨ r = 1#64) →
-    (r = 1#64 → in0Ptr.toNat + in0.length < 2 ^ 64 ∧ RawProbFramed in0) → Q (r, ()) m) := hQ
+    (r = 1#64 → in0Ptr.toNat + in0.length < 2 ^ 64 ∧ RawProbFramed in0 ∧
+      (probHdrAt in0).toWire.nDt = 0) → Q (r, ()) m) := hQ
   clear hm hQ
   iterate 10
     (step_prob_load ph hmHdr; (try c0_hfast_nogrp_nobound); all_goals try exact herr0)
@@ -1183,4 +1190,4 @@ public theorem cpc_cert_hdr_ok_wp (Γ : Env)
       exact absurd (show ch.n_pool_x &&& 1#32 = 0#32 by assumption)
         (bv32_and1_ne0_of_odd hodd)
 
-end LeanQbe.T.Examples.Cpc.Proofs.Validate
+end LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate

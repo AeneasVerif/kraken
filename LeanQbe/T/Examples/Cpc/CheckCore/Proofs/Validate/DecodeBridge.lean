@@ -7,9 +7,13 @@ module
 public import LeanQbe.T.Examples.Cpc.Wire.Format
 public import LeanQbe.T.Examples.Cpc.Wire.Opcodes
 public import LeanQbe.T.Examples.Cpc.Wire.Decode
-public import LeanQbe.T.Examples.Cpc.Src.Header
-public import LeanQbe.T.Examples.Cpc.Spec.Validate
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.Base
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Header
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.HeaderLemmas
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Core
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Inv
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SpecMeta
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.Base
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc.Std.BytesBase
 import LeanQbe.T.Logic.FrameCalc.Std.Index64
@@ -26,15 +30,16 @@ Pure `<= std3` forward decoding bridge proving that C0 Pass-1 byte-level validat
 
 set_option autoImplicit false
 
-namespace LeanQbe.T.Examples.Cpc.Proofs.Validate
+namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
 
 open LeanQbe.T
 open LeanQbe.T.FC
 open LeanQbe.T.FC.Index64
 open LeanQbe.T.FC.BytesU32
 open LeanQbe.T.Examples.Cpc.Wire
-open LeanQbe.T.Examples.Cpc.Src
-open LeanQbe.T.Examples.Cpc.Spec.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Src
+open LeanQbe.T.Examples.Cpc.CheckCore.Spec LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 
 /-! ## 1. 8-Byte Alignment, `pad8Count`, and Primitive Slice Decoders -/
 
@@ -488,7 +493,16 @@ private theorem decodeStepsLoop_of_rawStepsWalk {bs : List UInt8} {stepOff stepW
 
 /-! ## 5. Forward Top-Level Decoding (`RawProbValid` → `splitIn0`, `RawCertTablesValid`) -/
 
-public theorem splitIn0_of_rawProbValid {in0 : List UInt8} (hv : RawProbValid in0) :
+public theorem splitIn0_of_rawProbFramed_recs {in0 : List UInt8}
+    (hpf : RawProbFramed in0)
+    (hSortW : ∀ i < (probHdrAt in0).toWire.nSorts.toNat,
+      ∃ r : SortRec, (sortRecAt in0 (64 + 16 * i)).toWire? = some r)
+    (hSymW : ∀ i < (probHdrAt in0).toWire.nSyms.toNat,
+      ∃ r : SymRec,
+        (symRecAt in0 ((probHdrAt in0).toWire.layout.symOff + 16 * i)).toWire? = some r)
+    (hNodeW : ∀ i < (probHdrAt in0).toWire.nNodes.toNat,
+      ∃ r : NodeRec,
+        (nodeRecAt in0 ((probHdrAt in0).toWire.layout.nodeOff + 16 * i)).toWire? = some r) :
     ∃ (p : Prob) (rom : List UInt8),
       splitIn0 in0 = some (p, rom) ∧
       p.header = (probHdrAt in0).toWire ∧
@@ -507,8 +521,9 @@ public theorem splitIn0_of_rawProbValid {in0 : List UInt8} (hv : RawProbValid in
       (∀ i (hi : i < p.asserts.size),
         p.asserts[i] = UInt32.ofNat (u32AtBytes in0 (p.header.layout.assertOff / 4 + i))) ∧
       (∀ i (hi : i < p.lemmas.size),
-        p.lemmas[i] = UInt32.ofNat (u32AtBytes in0 (p.header.layout.lemmaOff / 4 + i))) := by
-  rcases hv with ⟨hpf, hSorts, hSyms, hNodes, _, _⟩
+        p.lemmas[i] = UInt32.ofNat (u32AtBytes in0 (p.header.layout.lemmaOff / 4 + i))) ∧
+      (∀ i (hi : i < p.dt.size),
+        p.dt[i] = UInt32.ofNat (u32AtBytes in0 (p.header.layout.dtOff / 4 + i))) := by
   have hpb := probLayout_bounds hpf
   dsimp only at hpb
   have htotLe : (probHdrAt in0).toWire.layout.totalBytes ≤ in0.length := by
@@ -531,8 +546,7 @@ public theorem splitIn0_of_rawProbValid {in0 : List UInt8} (hv : RawProbValid in
       (sortRecAt in0 (64 + 16 * i)).toWire? = some (getSort i) ∧
       SortRec.ofBytesLE? ((in0.drop (64 + i * 16)).take 16) = some (getSort i) := by
     intro i hi
-    have hok := hSorts i hi; rw [hpb.1] at hok
-    rcases CpcSortRec.toWire?_of_rawOneSortOk hok with ⟨r, hr, _⟩
+    rcases hSortW i hi with ⟨r, hr⟩
     have hget : getSort i = r := by dsimp [getSort]; rw [hr]; rfl
     rw [hget]
     refine ⟨hr, ?_⟩
@@ -546,8 +560,7 @@ public theorem splitIn0_of_rawProbValid {in0 : List UInt8} (hv : RawProbValid in
         ((in0.drop ((probHdrAt in0).toWire.layout.symOff + i * 16)).take 16) =
         some (getSym i) := by
     intro i hi
-    have hr := CpcSymRec.toWire?_of_rawOneSymOk (hSyms i hi)
-    rcases Exists.intro (p := fun r => _ = some r) _ hr with ⟨r, hr⟩
+    rcases hSymW i hi with ⟨r, hr⟩
     have hget : getSym i = r := by dsimp [getSym]; rw [hr]; rfl
     rw [hget]
     refine ⟨hr, ?_⟩
@@ -561,18 +574,7 @@ public theorem splitIn0_of_rawProbValid {in0 : List UInt8} (hv : RawProbValid in
         ((in0.drop ((probHdrAt in0).toWire.layout.nodeOff + i * 16)).take 16) =
         some (getNode i) := by
     intro i hi
-    have h1 : RawOneNodeOk false in0 [] i := by simpa using hNodes i hi
-    have hnr : rawNodeRec in0 [] i =
-        nodeRecAt in0 ((probHdrAt in0).toWire.layout.nodeOff + 16 * i) := by
-      unfold rawNodeRec; dsimp only
-      simp only [hi, ↓reduceIte]
-      congr 1; omega
-    have harLe6 :
-        ((nodeRecAt in0
-          ((probHdrAt in0).toWire.layout.nodeOff + 16 * i)).op_ar >>> 16).toNat ≤ 6 := by
-      rw [← hnr]; exact h1.2.1
-    rcases CpcNodeRec.toWire?_of_ar_le6 harLe6 with ⟨_, _, hr⟩
-    rcases Exists.intro (p := fun r => _ = some r) _ hr with ⟨r, hr⟩
+    rcases hNodeW i hi with ⟨r, hr⟩
     have hget : getNode i = r := by dsimp [getNode]; rw [hr]; rfl
     rw [hget]
     refine ⟨hr, ?_⟩
@@ -628,27 +630,24 @@ public theorem splitIn0_of_rawProbValid {in0 : List UInt8} (hv : RawProbValid in
   have hdAsserts := decodeAlignedChunks_u32_drop in0 hass8 (probHdrAt in0).toWire.nAsserts.toNat
     (by rw [hlemAl]; omega) hpf.2.2.2.2.2.2.2.2.2.1
   rw [hlemAl] at hdAsserts
+  have hdtB := probLayout_dt_bounds hpf
+  dsimp only at hdtB
   have hlem8 : (probHdrAt in0).toWire.layout.lemmaOff % 8 = 0 := Wire.align8_mod _
   have hdtAl :
       Wire.align8 ((probHdrAt in0).toWire.layout.lemmaOff +
         (probHdrAt in0).toWire.nLemmas.toNat * 4) =
       (probHdrAt in0).toWire.layout.dtOff := rfl
-  have hdt0 : (probHdrAt in0).toWire.nDt.toNat = 0 := by rw [hpf.2.2.1]; rfl
-  have htotEqDt : (probHdrAt in0).toWire.layout.totalBytes =
-      (probHdrAt in0).toWire.layout.dtOff := by
-    have hdt8 : (probHdrAt in0).toWire.layout.dtOff % 8 = 0 := Wire.align8_mod _
-    change Wire.align8 ((probHdrAt in0).toWire.layout.dtOff +
-      (probHdrAt in0).toWire.nDt.toNat * 4) = _
-    rw [hdt0, Nat.zero_mul, Nat.add_zero]
-    unfold Wire.align8; omega
   have hdLemmas := decodeAlignedChunks_u32_drop in0 hlem8 (probHdrAt in0).toWire.nLemmas.toNat
-    (by rw [hdtAl, ← htotEqDt]; exact htotLe) hpf.2.2.2.2.2.2.2.2.2.2
+    (by rw [hdtAl]; omega) hpf.2.2.2.2.2.2.2.2.2.2
   rw [hdtAl] at hdLemmas
-  have hdDt :
-      decodeAlignedChunks 4 u32OfBytesLE? (probHdrAt in0).toWire.nDt.toNat
-        (in0.drop (probHdrAt in0).toWire.layout.dtOff) =
-      some ([], in0.drop (probHdrAt in0).toWire.layout.totalBytes) := by
-    rw [hdt0, htotEqDt]; rfl
+  have hdt8 : (probHdrAt in0).toWire.layout.dtOff % 8 = 0 := hdtB.1
+  have htotAl :
+      Wire.align8 ((probHdrAt in0).toWire.layout.dtOff +
+        (probHdrAt in0).toWire.nDt.toNat * 4) =
+      (probHdrAt in0).toWire.layout.totalBytes := rfl
+  have hdDt := decodeAlignedChunks_u32_drop in0 hdt8 (probHdrAt in0).toWire.nDt.toNat
+    (by rw [htotAl]; exact htotLe) hpf.2.2.1
+  rw [htotAl] at hdDt
   have hbadF :
       (!(probHdrAt in0).toWire.headerValid ||
         (probHdrAt in0).toWire.probBytes.toNat !=
@@ -669,7 +668,9 @@ public theorem splitIn0_of_rawProbValid {in0 : List UInt8} (hv : RawProbValid in
       lemmas  := ((List.range (probHdrAt in0).toWire.nLemmas.toNat).map
         (fun i => UInt32.ofNat
           (u32AtBytes in0 ((probHdrAt in0).toWire.layout.lemmaOff / 4 + i)))).toArray
-      dt      := #[] }
+      dt      := ((List.range (probHdrAt in0).toWire.nDt.toNat).map
+        (fun i => UInt32.ofNat
+          (u32AtBytes in0 ((probHdrAt in0).toWire.layout.dtOff / 4 + i)))).toArray }
   have hdPfx :
       decodeProbPrefix in0 =
         some (pOut, in0.drop (probHdrAt in0).toWire.layout.totalBytes) := by
@@ -715,7 +716,7 @@ public theorem splitIn0_of_rawProbValid {in0 : List UInt8} (hv : RawProbValid in
     unfold splitIn0; rw [hdPfx]; simp [hromLen]
   rcases eq_append_of_splitIn0 hsp with ⟨hwf, _, _⟩
   refine ⟨pOut, in0.drop (probHdrAt in0).toWire.layout.totalBytes,
-    hsp, rfl, hwf, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    hsp, rfl, hwf, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro i hi; dsimp only [pOut] at hi ⊢
     simp only [List.size_toArray, List.length_map, List.length_range] at hi
     simpa using (hSortAt i hi).1
@@ -729,9 +730,58 @@ public theorem splitIn0_of_rawProbValid {in0 : List UInt8} (hv : RawProbValid in
   · intro i hi; dsimp only [pOut] at hi ⊢; simp [getLit]
   · intro i hi; dsimp only [pOut] at hi ⊢; simp
   · intro i hi; dsimp only [pOut] at hi ⊢; simp
+  · intro i hi; dsimp only [pOut] at hi ⊢; simp
 
-public theorem decodeCert_of_rawCertTablesValid {in0 cert : List UInt8}
-    (hv : RawCertTablesValid in0 cert) :
+public theorem splitIn0_of_rawProbValid {in0 : List UInt8} (hv : RawProbValid in0) :
+    ∃ (p : Prob) (rom : List UInt8),
+      splitIn0 in0 = some (p, rom) ∧
+      p.header = (probHdrAt in0).toWire ∧
+      p.WellFramed ∧
+      rom = in0.drop p.header.layout.totalBytes ∧
+      (∀ i (hi : i < p.sorts.size),
+        (sortRecAt in0 (64 + 16 * i)).toWire? = some p.sorts[i]) ∧
+      (∀ i (hi : i < p.syms.size),
+        (symRecAt in0 (p.header.layout.symOff + 16 * i)).toWire? = some p.syms[i]) ∧
+      (∀ i (hi : i < p.nodes.size),
+        (nodeRecAt in0 (p.header.layout.nodeOff + 16 * i)).toWire? = some p.nodes[i]) ∧
+      (∀ i (hi : i < p.pool.size),
+        p.pool[i] = UInt32.ofNat (u32AtBytes in0 (p.header.layout.poolOff / 4 + i))) ∧
+      (∀ i (hi : i < p.lits.size),
+        p.lits[i] = UInt64.ofBitVec (u64AtByteOff in0 p.header.layout.litOff i)) ∧
+      (∀ i (hi : i < p.asserts.size),
+        p.asserts[i] = UInt32.ofNat (u32AtBytes in0 (p.header.layout.assertOff / 4 + i))) ∧
+      (∀ i (hi : i < p.lemmas.size),
+        p.lemmas[i] = UInt32.ofNat (u32AtBytes in0 (p.header.layout.lemmaOff / 4 + i))) := by
+  rcases hv with ⟨hpf, hSorts, hSyms, hNodes, _, _, _⟩
+  have hpb := probLayout_bounds hpf
+  rcases splitIn0_of_rawProbFramed_recs hpf
+    (fun i hi => by
+      have hok := hSorts i hi; rw [hpb.1] at hok
+      rcases CpcSortRec.toWire?_of_rawOneSortOk hok with ⟨r, hr, _⟩; exact ⟨r, hr⟩)
+    (fun i hi => ⟨_, CpcSymRec.toWire?_of_rawOneSymOk (hSyms i hi)⟩)
+    (fun i hi => by
+      have h1 : RawOneNodeOk false in0 [] i := by simpa using hNodes i hi
+      have hnr : rawNodeRec in0 [] i =
+          nodeRecAt in0 ((probHdrAt in0).toWire.layout.nodeOff + 16 * i) := by
+        unfold rawNodeRec; dsimp only; simp only [hi, ↓reduceIte]; congr 1; omega
+      have harLe6 : ((nodeRecAt in0
+          ((probHdrAt in0).toWire.layout.nodeOff + 16 * i)).op_ar >>> 16).toNat ≤ 6 := by
+        rw [← hnr]; exact h1.2.1
+      rcases CpcNodeRec.toWire?_of_ar_le6 harLe6 with ⟨_, _, hr⟩
+      exact ⟨_, hr⟩) with
+    ⟨p, rom, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, _⟩
+  exact ⟨p, rom, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩
+
+public theorem decodeCert_of_rawCertFramed_recs {cert : List UInt8}
+    (hcf : RawCertFramed cert)
+    (hSortXW : ∀ i < (certHdrAt cert).toWire.nSortsX.toNat,
+      ∃ r : SortRec, (sortRecAt cert (64 + 16 * i)).toWire? = some r)
+    (hSymXW : ∀ i < (certHdrAt cert).toWire.nSymsX.toNat,
+      ∃ r : SymRec,
+        (symRecAt cert ((certHdrAt cert).toWire.layout.symXOff + 16 * i)).toWire? = some r)
+    (hNodeXW : ∀ i < (certHdrAt cert).toWire.nNodesX.toNat,
+      ∃ r : NodeRec,
+        (nodeRecAt cert ((certHdrAt cert).toWire.layout.nodeXOff + 16 * i)).toWire? = some r) :
     ∃ c : Cert,
       decodeCert cert = some c ∧
       c.header = (certHdrAt cert).toWire ∧
@@ -746,7 +796,6 @@ public theorem decodeCert_of_rawCertTablesValid {in0 cert : List UInt8}
         c.poolX[i] = UInt32.ofNat (u32AtBytes cert (c.header.layout.poolXOff / 4 + i))) ∧
       (∀ i (hi : i < c.litsX.size),
         c.litsX[i] = UInt64.ofBitVec (u64AtByteOff cert c.header.layout.litXOff i)) := by
-  rcases hv with ⟨_, hcf, _, _, _, hSortsX, hSymsX, hNodesX⟩
   have hcb := certLayout_bounds hcf
   dsimp only at hcb
   have hhdrSplit : cert =
@@ -767,8 +816,7 @@ public theorem decodeCert_of_rawCertTablesValid {in0 cert : List UInt8}
       (sortRecAt cert (64 + 16 * i)).toWire? = some (getSortX i) ∧
       SortRec.ofBytesLE? ((cert.drop (64 + i * 16)).take 16) = some (getSortX i) := by
     intro i hi
-    have hok := hSortsX i hi; rw [hcb.1] at hok
-    rcases CpcSortRec.toWire?_of_rawOneSortOk hok with ⟨r, hr, _⟩
+    rcases hSortXW i hi with ⟨r, hr⟩
     have hget : getSortX i = r := by dsimp [getSortX]; rw [hr]; rfl
     rw [hget]
     refine ⟨hr, ?_⟩
@@ -782,8 +830,7 @@ public theorem decodeCert_of_rawCertTablesValid {in0 cert : List UInt8}
         ((cert.drop ((certHdrAt cert).toWire.layout.symXOff + i * 16)).take 16) =
         some (getSymX i) := by
     intro i hi
-    have hr := CpcSymRec.toWire?_of_rawOneSymOk (hSymsX i hi)
-    rcases Exists.intro (p := fun r => _ = some r) _ hr with ⟨r, hr⟩
+    rcases hSymXW i hi with ⟨r, hr⟩
     have hget : getSymX i = r := by dsimp [getSymX]; rw [hr]; rfl
     rw [hget]
     refine ⟨hr, ?_⟩
@@ -797,20 +844,7 @@ public theorem decodeCert_of_rawCertTablesValid {in0 cert : List UInt8}
         ((cert.drop ((certHdrAt cert).toWire.layout.nodeXOff + i * 16)).take 16) =
         some (getNodeX i) := by
     intro i hi
-    have h1 := hNodesX i hi
-    have hnr : rawNodeRec in0 cert ((probHdrAt in0).toWire.nNodes.toNat + i) =
-        nodeRecAt cert ((certHdrAt cert).toWire.layout.nodeXOff + 16 * i) := by
-      unfold rawNodeRec; dsimp only
-      have hnotLt : ¬ (probHdrAt in0).toWire.nNodes.toNat + i <
-          (probHdrAt in0).toWire.nNodes.toNat := by omega
-      simp only [hnotLt, ↓reduceIte]
-      congr 1; omega
-    have harLe6 :
-        ((nodeRecAt cert
-          ((certHdrAt cert).toWire.layout.nodeXOff + 16 * i)).op_ar >>> 16).toNat ≤ 6 := by
-      rw [← hnr]; exact h1.2.1
-    rcases CpcNodeRec.toWire?_of_ar_le6 harLe6 with ⟨_, _, hr⟩
-    rcases Exists.intro (p := fun r => _ = some r) _ hr with ⟨r, hr⟩
+    rcases hNodeXW i hi with ⟨r, hr⟩
     have hget : getNodeX i = r := by dsimp [getNodeX]; rw [hr]; rfl
     rw [hget]
     refine ⟨hr, ?_⟩
@@ -964,4 +998,41 @@ public theorem decodeCert_of_rawCertTablesValid {in0 cert : List UInt8}
   · intro i hi; dsimp only [cOut] at hi ⊢; simp
   · intro i hi; dsimp only [cOut] at hi ⊢; simp [getLitX]
 
-end LeanQbe.T.Examples.Cpc.Proofs.Validate
+public theorem decodeCert_of_rawCertTablesValid {in0 cert : List UInt8}
+    (hv : RawCertTablesValid in0 cert) :
+    ∃ c : Cert,
+      decodeCert cert = some c ∧
+      c.header = (certHdrAt cert).toWire ∧
+      c.WellFramed ∧
+      (∀ i (hi : i < c.sortsX.size),
+        (sortRecAt cert (64 + 16 * i)).toWire? = some c.sortsX[i]) ∧
+      (∀ i (hi : i < c.symsX.size),
+        (symRecAt cert (c.header.layout.symXOff + 16 * i)).toWire? = some c.symsX[i]) ∧
+      (∀ i (hi : i < c.nodesX.size),
+        (nodeRecAt cert (c.header.layout.nodeXOff + 16 * i)).toWire? = some c.nodesX[i]) ∧
+      (∀ i (hi : i < c.poolX.size),
+        c.poolX[i] = UInt32.ofNat (u32AtBytes cert (c.header.layout.poolXOff / 4 + i))) ∧
+      (∀ i (hi : i < c.litsX.size),
+        c.litsX[i] = UInt64.ofBitVec (u64AtByteOff cert c.header.layout.litXOff i)) := by
+  rcases hv with ⟨_, hcf, _, _, _, hSortsX, hSymsX, hNodesX⟩
+  have hcb := certLayout_bounds hcf
+  exact decodeCert_of_rawCertFramed_recs hcf
+    (fun i hi => by
+      have hok := hSortsX i hi; rw [hcb.1] at hok
+      rcases CpcSortRec.toWire?_of_rawOneSortOk hok with ⟨r, hr, _⟩; exact ⟨r, hr⟩)
+    (fun i hi => ⟨_, CpcSymRec.toWire?_of_rawOneSymOk (hSymsX i hi)⟩)
+    (fun i hi => by
+      have h1 := hNodesX i hi
+      have hnr : rawNodeRec in0 cert ((probHdrAt in0).toWire.nNodes.toNat + i) =
+          nodeRecAt cert ((certHdrAt cert).toWire.layout.nodeXOff + 16 * i) := by
+        unfold rawNodeRec; dsimp only
+        have hnotLt : ¬ (probHdrAt in0).toWire.nNodes.toNat + i <
+            (probHdrAt in0).toWire.nNodes.toNat := by omega
+        simp only [hnotLt, ↓reduceIte]; congr 1; omega
+      have harLe6 : ((nodeRecAt cert
+          ((certHdrAt cert).toWire.layout.nodeXOff + 16 * i)).op_ar >>> 16).toNat ≤ 6 := by
+        rw [← hnr]; exact h1.2.1
+      rcases CpcNodeRec.toWire?_of_ar_le6 harLe6 with ⟨_, _, hr⟩
+      exact ⟨_, hr⟩)
+
+end LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate

@@ -11,11 +11,15 @@ public import LeanQbe.T.Examples.Cpc.Wire.Decode
 public import LeanQbe.T.Examples.Cpc.Wire.Wf
 public import LeanQbe.T.Examples.Cpc.Dag.View
 public import LeanQbe.T.Examples.Cpc.Dag.Typing
-public import LeanQbe.T.Examples.Cpc.Src.Header
-public import LeanQbe.T.Examples.Cpc.Spec.Validate
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.Base
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.NodeSym
-public import LeanQbe.T.Examples.Cpc.Proofs.Validate.DecodeBridge
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Header
+public import LeanQbe.T.Examples.Cpc.CheckCore.Src.HeaderLemmas
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Core
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Inv
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SpecMeta
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.Base
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.NodeSym
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.DecodeBridge
 import LeanQbe.T.Logic.FrameCalc.Std.Index64
 import LeanQbe.T.Logic.FrameCalc.Std.BytesU32
 import Init.Omega
@@ -30,21 +34,23 @@ literal/pool extractors, and `RawOp{Core,Int,BvSimple,BvIdx}Ok` to `Wire.Wf`
 
 set_option autoImplicit false
 
-namespace LeanQbe.T.Examples.Cpc.Proofs.Validate
+namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
 
 open LeanQbe.T.FC.Index64
 open LeanQbe.T.FC.BytesU32
 open LeanQbe.T.Examples.Cpc.SmtLib2
 open LeanQbe.T.Examples.Cpc.Wire
 open LeanQbe.T.Examples.Cpc.Dag
-open LeanQbe.T.Examples.Cpc.Src
-open LeanQbe.T.Examples.Cpc.Spec.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Src
+open LeanQbe.T.Examples.Cpc.CheckCore.Spec LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 
 /-! ## 1. `phase1SortPack` Injectivity & Characterization -/
 
 @[expose] public def phase1SortPack : SmtSort → Option (BitVec 64)
   | .bool     => some 0#64
   | .int      => some 0x0000000100000000#64
+  | .real     => some 0x0000000200000000#64
   | .bv w     =>
     if 1 ≤ w ∧ w < maxBvWidth then
       some ((3#64 <<< 32) ||| BitVec.ofNat 64 w)
@@ -53,6 +59,11 @@ open LeanQbe.T.Examples.Cpc.Spec.Validate
   | .usort id =>
     if id < 2 ^ 32 then
       some ((5#64 <<< 32) ||| BitVec.ofNat 64 id)
+    else
+      none
+  | .dt id =>
+    if id < 2 ^ 32 then
+      some ((9#64 <<< 32) ||| BitVec.ofNat 64 id)
     else
       none
   | _ => none
@@ -71,12 +82,16 @@ public theorem phase1SortPack_tag_lo {s : SmtSort} {sp : BitVec 64}
     (h : phase1SortPack s = some sp) :
     (s = .bool ∧ sp = 0#64 ∧ (sp >>> 32) = 0#64) ∨
     (s = .int ∧ sp = 0x0000000100000000#64 ∧ (sp >>> 32) = 1#64) ∨
+    (s = .real ∧ sp = 0x0000000200000000#64 ∧ (sp >>> 32) = 2#64) ∨
     (∃ w, 1 ≤ w ∧ w < maxBvWidth ∧ s = .bv w ∧
       sp = (3#64 <<< 32) ||| BitVec.ofNat 64 w ∧
       (sp >>> 32) = 3#64 ∧ (BitVec.setWidth 32 sp).toNat = w) ∨
     (∃ id, id < 2 ^ 32 ∧ s = .usort id ∧
       sp = (5#64 <<< 32) ||| BitVec.ofNat 64 id ∧
-      (sp >>> 32) = 5#64 ∧ (BitVec.setWidth 32 sp).toNat = id) := by
+      (sp >>> 32) = 5#64 ∧ (BitVec.setWidth 32 sp).toNat = id) ∨
+    (∃ id, id < 2 ^ 32 ∧ s = .dt id ∧
+      sp = (9#64 <<< 32) ||| BitVec.ofNat 64 id ∧
+      (sp >>> 32) = 9#64 ∧ (BitVec.setWidth 32 sp).toNat = id) := by
   cases s with
   | bool =>
     simp only [phase1SortPack, Option.some.injEq] at h
@@ -84,6 +99,9 @@ public theorem phase1SortPack_tag_lo {s : SmtSort} {sp : BitVec 64}
   | int =>
     simp only [phase1SortPack, Option.some.injEq] at h
     subst h; exact Or.inr (Or.inl ⟨rfl, rfl, rfl⟩)
+  | real =>
+    simp only [phase1SortPack, Option.some.injEq] at h
+    subst h; exact Or.inr (Or.inr (Or.inl ⟨rfl, rfl, rfl⟩))
   | bv w =>
     simp only [phase1SortPack] at h
     split at h
@@ -91,7 +109,7 @@ public theorem phase1SortPack_tag_lo {s : SmtSort} {sp : BitVec 64}
       simp only [Option.some.injEq] at h; subst h
       have hw32 : w < 2 ^ 32 := by have hwM : w < 268435456 := hcond.2; omega
       rcases pack32_hi_lo 3#32 hw32 with ⟨hhi, hlo⟩
-      exact Or.inr (Or.inr (Or.inl ⟨w, hcond.1, hcond.2, rfl, rfl, hhi, hlo⟩))
+      exact Or.inr (Or.inr (Or.inr (Or.inl ⟨w, hcond.1, hcond.2, rfl, rfl, hhi, hlo⟩)))
     · cases h
   | usort id =>
     simp only [phase1SortPack] at h
@@ -99,20 +117,31 @@ public theorem phase1SortPack_tag_lo {s : SmtSort} {sp : BitVec 64}
     · rename_i hcond
       simp only [Option.some.injEq] at h; subst h
       rcases pack32_hi_lo 5#32 hcond with ⟨hhi, hlo⟩
-      exact Or.inr (Or.inr (Or.inr ⟨id, hcond, rfl, rfl, hhi, hlo⟩))
+      exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨id, hcond, rfl, rfl, hhi, hlo⟩))))
     · cases h
-  | real | array _ _ | seq _ | char | regLan | dt _ =>
+  | dt id =>
+    simp only [phase1SortPack] at h
+    split at h
+    · rename_i hcond
+      simp only [Option.some.injEq] at h; subst h
+      rcases pack32_hi_lo 9#32 hcond with ⟨hhi, hlo⟩
+      exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨id, hcond, rfl, rfl, hhi, hlo⟩))))
+    · cases h
+  | array _ _ | seq _ | char | regLan =>
     simp [phase1SortPack] at h
 
 public theorem phase1SortPack_inj {s1 s2 : SmtSort} {sp : BitVec 64}
     (h1 : phase1SortPack s1 = some sp) (h2 : phase1SortPack s2 = some sp) :
     s1 = s2 := by
   rcases phase1SortPack_tag_lo h1 with
-    ⟨rfl, _, ht1⟩ | ⟨rfl, _, ht1⟩ | ⟨w1, _, _, rfl, _, ht1, hl1⟩ | ⟨i1, _, rfl, _, ht1, hl1⟩ <;>
+    ⟨rfl, _, ht1⟩ | ⟨rfl, _, ht1⟩ | ⟨rfl, _, ht1⟩ | ⟨w1, _, _, rfl, _, ht1, hl1⟩ |
+    ⟨i1, _, rfl, _, ht1, hl1⟩ | ⟨d1, _, rfl, _, ht1, hl1⟩ <;>
   rcases phase1SortPack_tag_lo h2 with
-    ⟨rfl, _, ht2⟩ | ⟨rfl, _, ht2⟩ | ⟨w2, _, _, rfl, _, ht2, hl2⟩ | ⟨i2, _, rfl, _, ht2, hl2⟩
+    ⟨rfl, _, ht2⟩ | ⟨rfl, _, ht2⟩ | ⟨rfl, _, ht2⟩ | ⟨w2, _, _, rfl, _, ht2, hl2⟩ |
+    ⟨i2, _, rfl, _, ht2, hl2⟩ | ⟨d2, _, rfl, _, ht2, hl2⟩
   all_goals try rfl
   all_goals try (rw [ht1] at ht2; exact absurd ht2 (by decide))
+  · rw [← hl1, hl2]
   · rw [← hl1, hl2]
   · rw [← hl1, hl2]
 
@@ -134,6 +163,15 @@ public theorem phase1SortPack_eq_int_iff {s : SmtSort} {sp : BitVec 64}
   · rintro rfl
     exact Option.some.inj h.symm
 
+public theorem phase1SortPack_eq_real_iff {s : SmtSort} {sp : BitVec 64}
+    (h : phase1SortPack s = some sp) :
+    sp = 0x0000000200000000#64 ↔ s = .real := by
+  constructor
+  · intro hsp; subst hsp
+    exact phase1SortPack_inj h rfl
+  · rintro rfl
+    exact Option.some.inj h.symm
+
 public theorem phase1SortPack_bv_tag_iff {s : SmtSort} {sp : BitVec 64}
     (h : phase1SortPack s = some sp) :
     (sp >>> 32) = 3#64 ↔
@@ -143,14 +181,37 @@ public theorem phase1SortPack_bv_tag_iff {s : SmtSort} {sp : BitVec 64}
   constructor
   · intro htag
     rcases phase1SortPack_tag_lo h with
-      ⟨_, _, ht⟩ | ⟨_, _, ht⟩ | ⟨w, h1, h2, hs, hsp, _, hlo⟩ | ⟨_, _, _, _, ht, _⟩
+      ⟨_, _, ht⟩ | ⟨_, _, ht⟩ | ⟨_, _, ht⟩ | ⟨w, h1, h2, hs, hsp, _, hlo⟩ |
+      ⟨_, _, _, _, ht, _⟩ | ⟨_, _, _, _, ht, _⟩
+    · rw [htag] at ht; exact absurd ht (by decide)
     · rw [htag] at ht; exact absurd ht (by decide)
     · rw [htag] at ht; exact absurd ht (by decide)
     · exact ⟨w, h1, h2, hs, hlo, hsp⟩
     · rw [htag] at ht; exact absurd ht (by decide)
+    · rw [htag] at ht; exact absurd ht (by decide)
   · rintro ⟨w, _, hwM, _, _, rfl⟩
     have hw32 : w < 2 ^ 32 := by change w < 268435456 at hwM; omega
     exact (pack32_hi_lo 3#32 hw32).1
+
+public theorem phase1SortPack_dt_tag_iff {s : SmtSort} {sp : BitVec 64}
+    (h : phase1SortPack s = some sp) :
+    (sp >>> 32) = 9#64 ↔
+      ∃ d, d < 2 ^ 32 ∧ s = .dt d ∧
+        (BitVec.setWidth 32 sp).toNat = d ∧
+        sp = (9#64 <<< 32) ||| BitVec.ofNat 64 d := by
+  constructor
+  · intro htag
+    rcases phase1SortPack_tag_lo h with
+      ⟨_, _, ht⟩ | ⟨_, _, ht⟩ | ⟨_, _, ht⟩ | ⟨_, _, _, _, _, ht, _⟩ |
+      ⟨_, _, _, _, ht, _⟩ | ⟨d, hd, hs, hsp, _, hlo⟩
+    · rw [htag] at ht; exact absurd ht (by decide)
+    · rw [htag] at ht; exact absurd ht (by decide)
+    · rw [htag] at ht; exact absurd ht (by decide)
+    · rw [htag] at ht; exact absurd ht (by decide)
+    · rw [htag] at ht; exact absurd ht (by decide)
+    · exact ⟨d, hd, hs, hlo, hsp⟩
+  · rintro ⟨d, hd, _, _, rfl⟩
+    exact (pack32_hi_lo 9#32 hd).1
 
 public theorem phase1SortPack_mkBv {w : Nat} (hw1 : 1 ≤ w) (hwM : w < maxBvWidth) :
     phase1SortPack (.bv w) = some ((3#64 <<< 32) ||| BitVec.ofNat 64 w) := by
@@ -993,4 +1054,4 @@ public theorem checkOpTypingB_of_rawOpBvIdxOk {in0 cert : List UInt8}
     · exact ⟨.bvRotateRight, rfl, rfl, rfl,
         by simp [checkOpTypingB, hKLt, hBvLt, hsK, hsBv, hnSome]⟩
 
-end LeanQbe.T.Examples.Cpc.Proofs.Validate
+end LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
