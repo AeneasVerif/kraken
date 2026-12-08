@@ -19,8 +19,9 @@ Routes x86-64 ELF64 `ET_REL` `.o` emission directly through `Amd64/AsmV2.Codec` 
    `Codec.assembleX64With` directly (`lowerDirectives_aligned_assemble` /
    `ElfLowerSound.lowerDirectives_closed_sound_aligned`).
 3. When external relocations exist, layers monotone `relaxLoop`, Option-A `1..15`B `encodeNop`
-   (`.p2align 4` entries / `.p2align 5,,12` loop headers), and `R_X86_64_PLT32` / `R_X86_64_PC32`
-   relocation recording on top of `Codec`.
+   (`.p2align 4` entries, `.p2align 5,,12` no-fall/nested-scan/multi-backedge headers,
+   `.p2align 5` small-innermost/tiny-fallthrough headers), and `R_X86_64_PLT32` /
+   `R_X86_64_PC32` relocation recording on top of `Codec`.
 -/
 
 set_option autoImplicit false
@@ -431,13 +432,32 @@ public def relaxLoop (fuel : Nat) (loopAlign : Bool) (loopHdrs : Std.HashSet Str
     Except String ElfLoweredModule := do
   let definedLabels ← scanDefinedLabels dirs
   let globalSet ← buildGlobalSet globals definedLabels
-  let loopHdrs : Std.HashSet String :=
+  let noFallHdrs : Std.HashSet String :=
     if loopAlign then
-      (LeanQbe.T.Amd64.detectLoopHeaders dirs).foldl (fun s l => s.insert l) {}
+      (LeanQbe.T.Amd64.detectNoFallLoopHeaders dirs).foldl (fun s l => s.insert l) {}
+    else {}
+  let tinyFallHdrs : Std.HashSet String :=
+    if loopAlign then
+      (LeanQbe.T.Amd64.detectTinyFallLoopHeaders dirs).foldl (fun s l => s.insert l) {}
+    else {}
+  let nestedScanHdrs : Std.HashSet String :=
+    if loopAlign then
+      (LeanQbe.T.Amd64.detectNestedScanLoopHeaders dirs).foldl (fun s l => s.insert l) {}
+    else {}
+  let multiBackHdrs : Std.HashSet String :=
+    if loopAlign then
+      (LeanQbe.T.Amd64.detectMultiBackEdgeLoopHeaders dirs).foldl (fun s l => s.insert l) {}
     else {}
   let smallHdrs : Std.HashSet String :=
     if loopAlign then
-      (LeanQbe.T.Amd64.detectSmallInnerLoopHeaders dirs).foldl (fun s l => s.insert l) {}
+      (LeanQbe.T.Amd64.detectSmallInnerLoopHeaders dirs).foldl
+        (fun s l => s.insert l) tinyFallHdrs
+    else {}
+  let loopHdrs : Std.HashSet String :=
+    if loopAlign then
+      let s := smallHdrs.fold (fun acc l => acc.insert l) noFallHdrs
+      let s := nestedScanHdrs.fold (fun acc l => acc.insert l) s
+      multiBackHdrs.fold (fun acc l => acc.insert l) s
     else {}
   let isExtSym : String → Bool := fun sym =>
     (!bindDefinedGlobalsLocally && globalSet.contains sym) || !definedLabels.contains sym

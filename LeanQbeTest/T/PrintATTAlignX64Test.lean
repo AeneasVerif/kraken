@@ -1,6 +1,7 @@
 module
 
 import LeanQbe.T.Amd64.PrintATTAlign
+import LeanQbe.T.Amd64.AsmV2.ElfLower
 import LeanQbe.T.Amd64.DebugAsm
 import LeanQbe.T.Amd64.Isa
 import LeanQbe.T.Examples.LitmusProgsProg
@@ -12,6 +13,7 @@ import LeanQbe.T.Notation
 import Kraken.X64.PrintATT
 import LeanQbe.T.MainHints
 meta import LeanQbe.T.Amd64.PrintATTAlign
+meta import LeanQbe.T.Amd64.AsmV2.ElfLower
 meta import LeanQbe.T.Amd64.DebugAsm
 meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Examples.LitmusProgsProg
@@ -31,11 +33,14 @@ Unit and compiled-IR `#guard` checks for `LeanQbe.T.Amd64.PrintATTAlign`:
 * `toATTAligned` emits `.p2align 4` before non-local function-entry labels (and never `.p2align 5`
   or `.p2align 4` on local `.L*` labels);
 * backward `.jcc`, `.jmp (.rel (.label _))`, and `.jmp (.rel (.sub (.label _) ...))` emit
-  `.p2align 5,,12` immediately before the target loop-header label only;
+  `.p2align 5,,12` immediately before zero-fallthrough, nested call-free scan (`<= 12` insns),
+  and `>= 3`-backedge call-free fallthrough loop-header labels;
 * mixed forward + multiple backward jumps to the same loop header emit exactly one loop `.p2align`;
 * real compiled `LeanQbe.T` programs (`sumto`, `chacha20Block`, `mul4x4`, `lratBytesFns`)
-  align entries (`.p2align 4`) and loop headers (`.p2align 5,,12`) while leaving straight-line
-  `mul4x4` free of loop alignment.
+  align entries (`.p2align 4`) and loop headers while leaving straight-line `mul4x4` free of loop
+  alignment;
+* `AsmV2.ElfLower.lowerDirectives` agrees with `toATTAligned` on `tinyFall`, `nestedScan`, and
+  `multiBackEdge` padding.
 -/
 
 set_option autoImplicit false
@@ -299,10 +304,19 @@ private def collatzMiniFn : Fn := tqbe $collatz_mini(%n:l, %fuel:l) -> l {
 #guard countAligns (toATTAligned mul4x4Code) == 0
 #guard countEntryAligns (toATTAligned mul4x4Code) == 1
 
+private def unionAllLen (lists : List (List Label)) : Nat :=
+  (lists.foldl (fun acc xs => acc ++ xs.filter (fun l => !acc.contains l)) []).length
+
 #guard (detectLoopHeaders lratCode).length >= 20
 #guard allAlignsBeforeLabels (toATTAligned lratCode)
+#guard !(detectNestedScanLoopHeaders lratCode).isEmpty
+#guard !(detectMultiBackEdgeLoopHeaders lratCode).isEmpty
 #guard countAligns (toATTAligned lratCode) ==
-  unionLen (detectNoFallLoopHeaders lratCode) (detectTinyFallLoopHeaders lratCode)
+  unionAllLen
+    [ detectNoFallLoopHeaders lratCode
+    , detectTinyFallLoopHeaders lratCode
+    , detectNestedScanLoopHeaders lratCode
+    , detectMultiBackEdgeLoopHeaders lratCode ]
 #guard countEntryAligns (toATTAligned lratCode) == LeanQbe.T.Examples.LratBytes.lratBytesFns.length
 
 -- 7. DebugAsm alignment parity (non-leaf loop function).
@@ -390,5 +404,177 @@ private def tailCallParityCheck (fns : List Fn) : Bool :=
 
 #guard tailCallParityCheck [myEvenFn, myOddFn]
 #guard tailCallParityCheck [mySelfTailFn]
+
+-- 9. W7-2: Nested scan loops (<= 12 insns, conditional & jmp-backedge), multi-backedge (>= 3)
+--    fallthrough loops, negative guards (adjacent label / post-call / epilogue / >12 insns),
+--    and AsmV2/ElfLower parity.
+private def mkCall (l : Label) : Directive :=
+  .instr (.regular .W64 .W64 (.call (.rel (.label l))))
+
+private def nestedScanCondProg : List Directive :=
+  [ .label "fn"
+  , .label ".Lfn.outer"
+  ] ++ List.replicate 18 mkNop ++
+  [ .label ".Lfn.scan"
+  ] ++ List.replicate 5 mkNop ++
+  [ mkJcc .c ".Lfn.scan"
+  , mkJcc .nz ".Lfn.outer"
+  , mkRet ]
+
+private def nestedScanJmpProg : List Directive :=
+  [ .label "fn"
+  , .label ".Lfn.outer"
+  ] ++ List.replicate 18 mkNop ++
+  [ .label ".Lfn.ins"
+  ] ++ List.replicate 8 mkNop ++
+  [ mkJcc .c ".Lfn.out"
+  , mkNop
+  , mkJcc .ae ".Lfn.out"
+  , mkJmpSub ".Lfn.ins"
+  , .label ".Lfn.out"
+  , mkJcc .nz ".Lfn.outer"
+  , mkRet ]
+
+private def nestedScanNegProg : List Directive :=
+  [ .label "fn"
+  , .label ".Lfn.outer"
+  , mkNop
+  -- >12 insns (13 insns) nested fallthrough
+  , .label ".Lfn.big13"
+  ] ++ List.replicate 12 mkNop ++
+  [ mkJcc .c ".Lfn.big13"
+  -- call inside nested loop
+  , mkNop
+  , .label ".Lfn.call"
+  , mkCall "ext_helper"
+  , mkJcc .nz ".Lfn.call"
+  -- internal jmp strictly before backedge
+  , mkNop
+  , .label ".Lfn.ijmp"
+  , mkJcc .z ".Lfn.ijmp_t"
+  , mkJmpSub ".Lfn.ijmp_t"
+  , .label ".Lfn.ijmp_t"
+  , mkJcc .nz ".Lfn.ijmp"
+  -- immediately after call
+  , mkCall "ext_helper"
+  , .label ".Lfn.aftercall"
+  , mkNop
+  , mkJcc .nz ".Lfn.aftercall"
+  -- immediately after another label
+  , .label ".Lfn.prevlbl"
+  , .label ".Lfn.adj"
+  , mkNop
+  , mkJcc .nz ".Lfn.adj"
+  , mkJcc .nz ".Lfn.outer"
+  , mkRet ]
+
+private def multiBackProg : List Directive :=
+  [ .label "fn"
+  ] ++ List.replicate 28 mkNop ++
+  [ .label ".Lfn.hot"
+  ] ++ List.replicate 10 mkNop ++
+  [ mkJcc .c ".Lfn.hot"
+  , mkNop
+  , mkJcc .nz ".Lfn.hot"
+  , mkNop
+  , mkJcc .a ".Lfn.hot"
+  , mkRet ]
+
+private def multiBackNegProg : List Directive :=
+  [ .label "fn"
+  , mkNop
+  -- 2-backedge (>12 insns) fallthrough stays FallNOP=0
+  , .label ".Lfn.two"
+  ] ++ List.replicate 12 mkNop ++
+  [ mkJcc .c ".Lfn.two"
+  , mkJcc .nz ".Lfn.two"
+  -- 3-backedge epilogue trampoline (ret inside span, 0 jcc) is excluded
+  , mkNop
+  , .label ".Lfn.epi"
+  , mkRet
+  , mkJmpSub ".Lfn.epi"
+  , mkJmpSub ".Lfn.epi"
+  , mkJmpSub ".Lfn.epi"
+  -- 3-backedge post-call join block is excluded
+  , mkCall "ext_helper"
+  , .label ".Lfn.postcall"
+  , mkNop
+  , mkJcc .c ".Lfn.postcall"
+  , mkJcc .nz ".Lfn.postcall"
+  , mkJcc .a ".Lfn.postcall"
+  -- 3-backedge (>8 insns) adjacent label is excluded
+  , .label ".Lfn.prevlbl"
+  , .label ".Lfn.adj3"
+  ] ++ List.replicate 8 mkNop ++
+  [ mkJcc .c ".Lfn.adj3"
+  , mkJcc .nz ".Lfn.adj3"
+  , mkJcc .a ".Lfn.adj3"
+  , mkRet ]
+
+#guard detectNestedScanLoopHeaders nestedScanCondProg == [".Lfn.scan"]
+#guard countOuterAligns (toATTAligned nestedScanCondProg) == 1
+#guard countInnerAligns (toATTAligned nestedScanCondProg) == 0
+#guard allAlignsBeforeLabels (toATTAligned nestedScanCondProg)
+
+#guard detectNestedScanLoopHeaders nestedScanJmpProg == [".Lfn.ins"]
+#guard countOuterAligns (toATTAligned nestedScanJmpProg) == 1
+#guard countInnerAligns (toATTAligned nestedScanJmpProg) == 0
+#guard allAlignsBeforeLabels (toATTAligned nestedScanJmpProg)
+
+#guard detectNestedScanLoopHeaders nestedScanNegProg == []
+#guard countAligns (toATTAligned nestedScanNegProg) == 0
+
+#guard detectMultiBackEdgeLoopHeaders multiBackProg == [".Lfn.hot"]
+#guard countOuterAligns (toATTAligned multiBackProg) == 1
+#guard countInnerAligns (toATTAligned multiBackProg) == 0
+#guard allAlignsBeforeLabels (toATTAligned multiBackProg)
+#guard
+  let asm8 := toATTWithAlign (some loopAlignDirective) multiBackProg
+    (some entryAlignDirective) (some innerLoopAlignDirective)
+    PrintAlignCommon.defaultTinyFallLoopMaxInsns
+    PrintAlignCommon.defaultNestedScanLoopMaxInsns
+    PrintAlignCommon.defaultMultiBackEdgeMin
+    (some ".p2align 5,,8")
+  (asm8.splitOn "\n").any (fun l => l.trimAscii.toString == ".p2align 5,,8")
+
+#guard detectMultiBackEdgeLoopHeaders multiBackNegProg == []
+#guard countAligns (toATTAligned multiBackNegProg) == 0
+
+private def elfLabelOffset? (dirs : List Directive) (lbl : String) : Option Nat :=
+  match LeanQbe.T.Amd64.AsmV2.lowerDirectives ["fn"] dirs true true with
+  | .error _ => none
+  | .ok lm => (lm.labels.find? (fun l => l.name == lbl)).map (·.offset)
+
+private def tinyFallElfProg : List Directive :=
+  [ .label "fn"
+  ] ++ List.replicate 5 mkNop ++
+  [ .label ".Lfn.tiny"
+  , mkNop
+  , mkJcc .nz ".Lfn.tiny"
+  , mkRet ]
+
+private def nestedScanElfProg (pfxNops : Nat) : List Directive :=
+  [ .label "fn"
+  , .label ".Lfn.outer"
+  ] ++ List.replicate pfxNops mkNop ++
+  [ .label ".Lfn.scan"
+  ] ++ List.replicate 5 mkNop ++
+  [ mkJcc .c ".Lfn.scan"
+  , mkJcc .nz ".Lfn.outer"
+  , mkRet ]
+
+private def oneBackLongProg : List Directive :=
+  [ .label "fn"
+  ] ++ List.replicate 28 mkNop ++
+  [ .label ".Lfn.one"
+  ] ++ List.replicate 13 mkNop ++
+  [ mkJcc .nz ".Lfn.one"
+  , mkRet ]
+
+#guard elfLabelOffset? tinyFallElfProg ".Lfn.tiny" == some 32
+#guard elfLabelOffset? (nestedScanElfProg 24) ".Lfn.scan" == some 32
+#guard elfLabelOffset? (nestedScanElfProg 16) ".Lfn.scan" == some 16
+#guard elfLabelOffset? multiBackProg ".Lfn.hot" == some 32
+#guard elfLabelOffset? oneBackLongProg ".Lfn.one" == some 28
 
 end LeanQbeTest.T.PrintATTAlignX64Test
