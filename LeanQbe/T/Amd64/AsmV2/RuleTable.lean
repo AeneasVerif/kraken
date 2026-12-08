@@ -13,9 +13,9 @@ without triggering kernel `maxRecDepth` on the full `292`-element array.
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Amd64.AsmV2
+
+public section
 
 /-! ## 1. Schema Types (`ImmShape`, `XedFormKey`, `OpRole`, `XedFormDesc`) -/
 
@@ -67,42 +67,36 @@ structure XedRuleEntry where
   formIdx : Nat
   deriving DecidableEq, Repr, Inhabited
 
-@[expose] def eqImmShape : ImmShape → ImmShape → Bool
-  | .none, .none => true | .one, .one => true | .simm8, .simm8 => true
-  | .uimm8, .uimm8 => true | .simmz, .simmz => true | .uimmv, .uimmv => true
-  | .brdisp8, .brdisp8 => true | .brdisp32, .brdisp32 => true
-  | _, _ => false
+@[expose] def eqImmShape (a b : ImmShape) : Bool :=
+  a.ctorIdx == b.ctorIdx
 
 theorem eqImmShape_eq_true_iff (a b : ImmShape) : eqImmShape a b = true ↔ a = b := by
-  cases a <;> cases b <;> simp [eqImmShape]
+  dsimp only [eqImmShape]
+  rw [beq_iff_eq]
+  exact ⟨fun h => by rw [← ImmShape.ofNat_ctorIdx a, ← ImmShape.ofNat_ctorIdx b, h],
+    congrArg ImmShape.ctorIdx⟩
 
-@[expose] def eqOpRole : OpRole → OpRole → Bool
-  | .mem, .mem => true
-  | .reg8R, .reg8R => true | .reg8B, .reg8B => true | .reg8SB, .reg8SB => true
-  | .regvR, .regvR => true | .regvB, .regvB => true | .regvSB, .regvSB => true
-  | .reg16R, .reg16R => true | .reg16B, .reg16B => true
-  | .reg32R, .reg32R => true | .reg32B, .reg32B => true | .reg32N, .reg32N => true
-  | .reg64R, .reg64R => true | .reg64B, .reg64B => true | .reg64N, .reg64N => true
-  | .regzR, .regzR => true | .regzB, .regzB => true
-  | .xmmR, .xmmR => true | .xmmB, .xmmB => true | .xmmN, .xmmN => true
-  | .ymmR, .ymmR => true | .ymmB, .ymmB => true | .ymmN, .ymmN => true
-  | .orAX, .orAX => true | .al, .al => true | .cl, .cl => true
-  | .imm, .imm => true | .relbr, .relbr => true
-  | _, _ => false
+@[expose] def eqOpRole (a b : OpRole) : Bool :=
+  a.ctorIdx == b.ctorIdx
 
 theorem eqOpRole_eq_true_iff (a b : OpRole) : eqOpRole a b = true ↔ a = b := by
-  cases a <;> cases b <;> simp [eqOpRole]
+  dsimp only [eqOpRole]
+  rw [beq_iff_eq]
+  exact ⟨fun h => by rw [← OpRole.ofNat_ctorIdx a, ← OpRole.ofNat_ctorIdx b, h],
+    congrArg OpRole.ctorIdx⟩
 
-@[expose] def eqRoleList : List OpRole → List OpRole → Bool
-  | [], [] => true
-  | a :: as, b :: bs => eqOpRole a b && eqRoleList as bs
-  | _, _ => false
+@[expose] def eqRoleList (xs ys : List OpRole) : Bool :=
+  match xs with
+  | [] => match ys with | [] => true | _ :: _ => false
+  | a :: as => match ys with | [] => false | b :: bs => eqOpRole a b && eqRoleList as bs
 
 theorem eqRoleList_eq_true_iff : ∀ a b : List OpRole, eqRoleList a b = true ↔ a = b
-  | [], [] => by simp [eqRoleList]
-  | _ :: _, [] | [], _ :: _ => by simp [eqRoleList]
+  | [], [] => by dsimp only [eqRoleList]; exact ⟨fun _ => rfl, fun _ => rfl⟩
+  | _ :: _, [] => by dsimp only [eqRoleList]; exact ⟨fun h => by (cases h), fun h => by (cases h)⟩
+  | [], _ :: _ => by dsimp only [eqRoleList]; exact ⟨fun h => by (cases h), fun h => by (cases h)⟩
   | a :: as, b :: bs => by
-    simp [eqRoleList, eqOpRole_eq_true_iff, eqRoleList_eq_true_iff as bs]
+    dsimp only [eqRoleList]
+    rw [Bool.and_eq_true, eqOpRole_eq_true_iff, eqRoleList_eq_true_iff as bs, List.cons.injEq]
 
 @[expose] def eqFormKey (a b : XedFormKey) : Bool :=
   (a.iclass == b.iclass) && (a.isVex == b.isVex) && (a.opcodes == b.opcodes) &&
@@ -113,7 +107,8 @@ theorem eqRoleList_eq_true_iff : ∀ a b : List OpRole, eqRoleList a b = true �
 theorem eqFormKey_eq_true_iff (a b : XedFormKey) : eqFormKey a b = true ↔ a = b := by
   rcases a with ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11⟩
   rcases b with ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11⟩
-  simp [eqFormKey, eqImmShape_eq_true_iff, and_assoc]
+  dsimp only [eqFormKey]
+  simp only [Bool.and_eq_true, beq_iff_eq, eqImmShape_eq_true_iff, XedFormKey.mk.injEq, and_assoc]
 
 @[expose] def eqFormDesc (a b : XedFormDesc) : Bool :=
   eqFormKey a.key b.key && (a.mapNo == b.mapNo) && (a.hasDf64 == b.hasDf64) &&
@@ -122,7 +117,9 @@ theorem eqFormKey_eq_true_iff (a b : XedFormKey) : eqFormKey a b = true ↔ a = 
 theorem eqFormDesc_eq_true_iff (a b : XedFormDesc) : eqFormDesc a b = true ↔ a = b := by
   rcases a with ⟨ak, a1, a2, a3, a4, a5⟩
   rcases b with ⟨bk, b1, b2, b3, b4, b5⟩
-  simp [eqFormDesc, eqFormKey_eq_true_iff, eqRoleList_eq_true_iff, and_assoc]
+  dsimp only [eqFormDesc]
+  simp only [Bool.and_eq_true, beq_iff_eq, eqFormKey_eq_true_iff, eqRoleList_eq_true_iff,
+    XedFormDesc.mk.injEq, and_assoc]
 
 /-! ## 2. Structural `XedForm` Checker (`extractFormDesc`) -/
 
@@ -455,13 +452,18 @@ structure PatScanState where
           | none => false
           | some d => eqFormDesc d e.desc && formMemWidthsOk form e.desc
 
-@[expose] def chunkPrefixSum : List (List (String × List String)) → Nat → Nat
-  | [], _ => 0
-  | _ :: _, 0 => 0
-  | c :: rest, k + 1 => c.length + chunkPrefixSum rest k
+@[expose] def chunkPrefixSum (cs : List (List (String × List String))) (idx : Nat) : Nat :=
+  match cs with
+  | [] => 0
+  | c :: rest =>
+    match idx with
+    | 0 => 0
+    | k + 1 => c.length + chunkPrefixSum rest k
 
 @[expose] def entryBlkIdx (e : XedRuleEntry) : Nat :=
   chunkPrefixSum xedSubsetRawChunks e.chunkIdx + e.blkInChunk
+
+end
 
 private theorem getElem?_flatten_chunks :
     ∀ (cs : List (List (String × List String))) (ci bi : Nat)
@@ -471,12 +473,14 @@ private theorem getElem?_flatten_chunks :
   | [], ci, _, hlt, _ => by cases hlt
   | c :: rest, 0, bi, _, hbi => by
     have hbi' : bi < c.length := hbi
-    simp only [chunkPrefixSum, Nat.zero_add, List.flatten_cons, List.map_append]
+    dsimp only [chunkPrefixSum]
+    simp only [Nat.zero_add, List.flatten_cons, List.map_append]
     rw [List.getElem?_append_left (by simp [hbi']), List.getElem?_map,
       List.getElem?_eq_getElem hbi']
     rfl
   | c :: rest, ci + 1, bi, hlt, hbi => by
-    simp only [chunkPrefixSum, List.flatten_cons, List.map_append]
+    dsimp only [chunkPrefixSum]
+    simp only [List.flatten_cons, List.map_append]
     have hlt' : ci < rest.length := Nat.lt_of_succ_lt_succ hlt
     have hle : (c.map fun p => (p.1, xedJoinLines p.2)).length ≤
         c.length + (chunkPrefixSum rest ci + bi) := by
@@ -488,6 +492,8 @@ private theorem getElem?_flatten_chunks :
     rw [hsub]
     exact getElem?_flatten_chunks rest ci bi hlt' hbi
 
+public section
+
 theorem checkEntryAgainstChunk_sound {ci : Nat} (hci : ci < xedSubsetRawChunks.length)
     {e : XedRuleEntry} (hchunk : e.chunkIdx = ci)
     (hok : checkEntryAgainstChunk (xedSubsetRawChunks[ci]'hci) e = true) :
@@ -496,7 +502,7 @@ theorem checkEntryAgainstChunk_sound {ci : Nat} (hci : ci < xedSubsetRawChunks.l
       form ∈ forms ∧
       extractFormDesc form = some e.desc ∧
       formMemWidthsOk form e.desc = true := by
-  unfold checkEntryAgainstChunk at hok
+  dsimp only [checkEntryAgainstChunk] at hok
   cases hblk : (xedSubsetRawChunks[ci]'hci)[e.blkInChunk]? with
   | none => rw [hblk] at hok; cases hok
   | some p =>
@@ -533,7 +539,7 @@ theorem checkEntryAgainstChunk_sound {ci : Nat} (hci : ci < xedSubsetRawChunks.l
             have hflat := getElem?_flatten_chunks xedSubsetRawChunks ci e.blkInChunk hci hbi
             rw [heq] at hflat
             have hidxEq : entryBlkIdx e = chunkPrefixSum xedSubsetRawChunks ci + e.blkInChunk := by
-              simp [entryBlkIdx, hchunk]
+              dsimp only [entryBlkIdx]; rw [hchunk]
             have hltFlat := (List.getElem?_eq_some_iff.mp hflat).1
             have hlt : entryBlkIdx e < xedSubsetBlocks.size := by
               show entryBlkIdx e <
@@ -551,9 +557,12 @@ theorem checkEntryAgainstChunk_sound {ci : Nat} (hci : ci < xedSubsetRawChunks.l
                 exact hk hlt hltFlat hidxEq
               rw [hidxEq', h2]
             have hp2 : parseXedBlock (xedSubsetBlocks[entryBlkIdx e]'hlt).2 = .ok forms := by
-              have hjn := parseXedBlock_xedJoinLines a rest (by simpa [rawBlockNoNewline] using hno)
+              dsimp only [rawBlockNoNewline] at hno
+              have hjn := parseXedBlock_xedJoinLines a rest hno
               rw [hblkVal, hjn]
               exact hp
             exact ⟨hlt, forms, form, hp2, List.mem_of_getElem? hf, hdesc, hmw⟩
+
+end
 
 end LeanQbe.T.Amd64.AsmV2
