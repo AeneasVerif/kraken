@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
 public import LeanQbe.T.Examples.Cec.Ref.Miter
+public import LeanQbe.T.Examples.Cec.Seq.AigGrind
 public import LeanQbe.T.Examples.Cec.Seq.Model
 public import LeanQbe.T.Examples.Cec.Seq.StepMiter
 public import LeanQbe.T.Examples.Cec.Seq.Compose
@@ -37,6 +38,7 @@ namespace LeanQbe.T.Examples.Cec.Seq
 
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Cec.Ref
+open scoped LeanQbe.T.Examples.Cec.Seq.AigGrind
 
 @[expose] public section
 
@@ -175,27 +177,16 @@ theorem ofAig_mono (nIn nOut nReg nX : Nat) (g : Aig)
     (nextLits : Fin nReg → UInt32) (outLits : Fin nOut → UInt32)
     (initOk : TriBits nReg → Prop) (assume : TriBits nIn → TriBits nReg → Prop) :
     (ofAig nIn nOut nReg nX g nextLits outLits initOk assume).Mono := by
-  refine ⟨fun _ _ => triRefines_refl _, fun _ _ => triRefines_refl _, ?_, ?_⟩
-  · intro inp₁ inp₂ st₁ st₂ x₁ x₂ hi hs hx i
-    apply aigEvalLitTri_mono
-    intro k
-    split
-    · exact hi _
-    · split
-      · exact hs _
-      · split
-        · exact hx _
-        · exact triRefines_refl _
-  · intro inp₁ inp₂ st₁ st₂ x₁ x₂ hi hs hx j
-    apply aigEvalLitTri_mono
-    intro k
-    split
-    · exact hi _
-    · split
-      · exact hs _
-      · split
-        · exact hx _
-        · exact triRefines_refl _
+  refine ⟨fun _ _ => triRefines_refl _, fun _ _ => triRefines_refl _, ?_, ?_⟩ <;>
+    (intro _ _ _ _ _ _ hi hs hx _
+     refine aigEvalLitTri_mono g (fun k => ?_) _
+     split
+     · exact hi _
+     · split
+       · exact hs _
+       · split
+         · exact hx _
+         · exact triRefines_refl _)
 
 end TernaryCircuit
 
@@ -279,24 +270,21 @@ theorem triRel_ofBits_iff {nRegSpec nRegImpl : Nat} (rc : RegCorr nRegSpec nRegI
     (sG : Bits nRegSpec) (sI : Bits nRegImpl)
     (hInv : rc.stateInv sG sI) :
     rc.TriRel (TriBits.ofBits sG) sI ↔ rc.Rel sG sI := by
-  constructor
-  · intro h
-    refine ⟨fun i => ?_, hInv⟩
-    have hi := h i
-    cases hm : rc.bitMap i with
-    | free => trivial
-    | constVal v => simpa [hm] using hi
-    | goldBit idx inv =>
-      simp only [hm] at hi
-      cases inv <;> simp at hi <;> simpa using hi
-  · intro h i
-    have hi := h.1 i
-    cases hm : rc.bitMap i with
-    | free => trivial
-    | constVal v => simpa [hm] using hi
-    | goldBit idx inv =>
-      simp only [hm] at hi ⊢
-      cases inv <;> simp [hi]
+  have hBit (i : Fin nRegImpl) :
+      (match rc.bitMap i with
+       | .goldBit idx inv =>
+         Refines (if inv then triNot (Tri.ofBool (sG idx)) else Tri.ofBool (sG idx)) (sI i)
+       | .constVal val => sI i = val
+       | .free => True) ↔
+      (match rc.bitMap i with
+       | .goldBit idx inv => sI i = (sG idx ^^ inv)
+       | .constVal val => sI i = val
+       | .free => True) := by
+    cases rc.bitMap i with
+    | free => exact Iff.rfl
+    | constVal _ => exact Iff.rfl
+    | goldBit _ inv => cases inv <;> simp
+  exact ⟨fun h => ⟨fun i => (hBit i).mp (h i), hInv⟩, fun h i => (hBit i).mpr (h.1 i)⟩
 
 end RegCorr
 
@@ -411,12 +399,8 @@ private theorem evalLit_of_gate_conj_t {g : Aig} (hwf : g.Wf) (ρ : Nat → Bool
     (hg : g.nodes[i] = (a, b))
     (hlit : (lit >>> 1).toNat = g.A + 1 + i ∧ (lit &&& 1) = 0) :
     g.evalLit ρ lit = (g.evalLit ρ a && g.evalLit ρ b) := by
-  unfold Aig.evalLit
-  rw [hlit.1, hlit.2]
-  have hgate := Aig.evalNode_gate hwf ρ hi
-  rw [hg] at hgate
-  simp [hgate]
-  rfl
+  conv => lhs; unfold Aig.evalLit
+  rw [hlit.1, hlit.2, Aig.evalNode_gate hwf ρ hi, hg]; simp
 
 /-- Soundness of `MiterChecksDefPair`: under `MiterEquiv m`, whenever `guardLit` and `defLit`
 both hold, `lhs` and `rhs` evaluate identically. -/
@@ -426,16 +410,14 @@ theorem miterChecksDefPair_sound {m : CecMiter} (hwf : m.orig.Wf) (hm : MiterEqu
     (hdef : m.orig.evalLit ρ defLit = true) :
     m.orig.evalLit ρ lhs = m.orig.evalLit ρ rhs := by
   cases hchk with
-  | refl h => subst h; rfl
+  | refl h => exact h ▸ rfl
   | constFalseDef h => subst h; simp at hdef
   | constTrueDef _ hsub => exact miterChecksPair_sound hwf hm hsub hguard
-  | andGuard effGuard iG hiG hG hLitG hsub =>
-    have heff : m.orig.evalLit ρ effGuard = true := by
-      rw [evalLit_of_gate_conj_t hwf ρ hiG hG hLitG, hguard, hdef]; rfl
-    exact miterChecksPair_sound hwf hm hsub heff
-  | semantic effGuard heff hsub =>
-    have hge : m.orig.evalLit ρ effGuard = true := by rw [heff, hguard, hdef]; rfl
-    exact miterChecksPair_sound hwf hm hsub hge
+  | andGuard _ _ hiG hG hLitG hsub =>
+    exact miterChecksPair_sound hwf hm hsub
+      (by rw [evalLit_of_gate_conj_t hwf ρ hiG hG hLitG, hguard, hdef]; rfl)
+  | semantic _ heff hsub =>
+    exact miterChecksPair_sound hwf hm hsub (by rw [heff, hguard, hdef]; rfl)
 
 /-- Specification linking a 2-valued combinational dual-rail AIG miter `m : CecMiter` (as
 checked by the verified combinational CEC kernel) to a 3-valued `spec : TernaryCircuit` and
@@ -514,48 +496,29 @@ theorem dualRail_stepMiter_sound {spec : TernaryCircuit} {impl : SeqCircuit}
     DualRailStepMiterHolds spec impl hIn hOut rc.TriRel Inv := by
   intro inpS inpI sS sI hInR hAS hAI hR hInv
   have hguard := hdr.guard_ok inpS inpI sS sI hInR hAS hAI hR hInv
-  refine ⟨?_, ?_, ?_⟩
-  · intro j
-    have hsp := hdr.specOut_ok inpS inpI sS sI j hInR hAS hAI hR hInv
-    have him := hdr.implOut_ok inpS inpI sS sI (j.cast hOut.symm) hInR hAS hAI hR hInv
-    rw [← hsp]
-    by_cases hdef : m.orig.evalLit (hdr.encodeEnv inpS inpI sS sI) (hdr.specOutDefLits j) = true
+  refine ⟨fun j => ?_, fun i => ?_, ?_⟩
+  · rw [← hdr.specOut_ok inpS inpI sS sI j hInR hAS hAI hR hInv]
+    cases hdef : m.orig.evalLit (hdr.encodeEnv inpS inpI sS sI) (hdr.specOutDefLits j)
+    · simp [evalDrPair, DualRail.decode, hdef]
     · have heq := miterChecksDefPair_sound hdr.origWf hm (hdr.out_pairs j) hguard hdef
-      simp only [evalDrPair, DualRail.decode, hdef, ↓reduceIte, refines_ofBool, Bits.cast]
-      rw [heq, him]
-    · have hdf : m.orig.evalLit (hdr.encodeEnv inpS inpI sS sI) (hdr.specOutDefLits j) = false :=
-        Bool.eq_false_iff.mpr hdef
-      simp [evalDrPair, DualRail.decode, hdf]
-  · intro i
-    have hreg := hdr.reg_pairs i
+      have him := hdr.implOut_ok inpS inpI sS sI (j.cast hOut.symm) hInR hAS hAI hR hInv
+      simp [evalDrPair, DualRail.decode, hdef, Bits.cast, heq, him]
+  · have hreg := hdr.reg_pairs i
     cases hbm : rc.bitMap i with
     | free => trivial
     | constVal val =>
       rw [hbm] at hreg
-      dsimp only
       have heq := miterChecksPair_sound hdr.origWf hm hreg hguard
       rw [hdr.implNext_ok inpS inpI sS sI i hInR hAS hAI hR hInv] at heq
-      cases val <;> simp at heq <;> exact heq
+      cases val <;> simpa using heq
     | goldBit idx inv =>
-      rw [hbm] at hreg
-      dsimp only
-      have hsp := hdr.specNext_ok inpS inpI sS sI idx hInR hAS hAI hR hInv
-      have him := hdr.implNext_ok inpS inpI sS sI i hInR hAS hAI hR hInv
-      rw [← hsp]
-      by_cases hdef : m.orig.evalLit (hdr.encodeEnv inpS inpI sS sI)
-          (hdr.specNextDefLits idx) = true
+      rw [hbm] at hreg; dsimp only
+      rw [← hdr.specNext_ok inpS inpI sS sI idx hInR hAS hAI hR hInv]
+      cases hdef : m.orig.evalLit (hdr.encodeEnv inpS inpI sS sI) (hdr.specNextDefLits idx)
+      · cases inv <;> simp [evalDrPair, DualRail.decode, hdef]
       · have heq := miterChecksDefPair_sound hdr.origWf hm hreg hguard hdef
-        rw [him] at heq
-        cases inv
-        · simp only [Bool.false_eq_true, ↓reduceIte] at heq ⊢
-          simp only [evalDrPair, DualRail.decode, hdef, ↓reduceIte, refines_ofBool]
-          exact heq.symm
-        · simp only [↓reduceIte, Aig.evalLit_xor_one] at heq ⊢
-          simp only [evalDrPair, DualRail.decode, hdef, ↓reduceIte, triNot_ofBool, refines_ofBool]
-          exact heq.symm
-      · have hdf : m.orig.evalLit (hdr.encodeEnv inpS inpI sS sI)
-            (hdr.specNextDefLits idx) = false := Bool.eq_false_iff.mpr hdef
-        cases inv <;> simp [evalDrPair, DualRail.decode, hdf]
+        rw [hdr.implNext_ok inpS inpI sS sI i hInR hAS hAI hR hInv] at heq
+        cases inv <;> simp_all [evalDrPair, DualRail.decode, Aig.evalLit_xor_one]
   · have heq := miterChecksPair_sound hdr.origWf hm hdr.inv_pair hguard
     rw [Aig.evalLit_one] at heq
     exact hdr.invNext_ok inpS inpI sS sI hInR hAS hAI hR hInv heq
@@ -676,31 +639,20 @@ theorem dualRail_cex_implies_witness {spec : TernaryCircuit} {impl : SeqCircuit}
   refine ⟨d.1, d.2.1, d.2.2.1, d.2.2.2, hval.1, hval.2.1, hval.2.2.1, hval.2.2.2.1,
     hval.2.2.2.2, ?_⟩
   rcases hdisj with ⟨j, hdef, hne⟩ | ⟨i, hreg⟩ | hinv
-  · left
-    have hdo := hbr.decode_out_ok ρ j hguard
-    refine ⟨j, m.orig.evalLit ρ (hbr.specOutValLits j), ?_, ?_⟩
-    · have hs := hdo.1
-      simp only [evalDrPair, DualRail.decode, hdef, ↓reduceIte] at hs
-      exact hs.symm
-    · rw [← hdo.2]; exact hne.symm
-  · right; left
-    refine ⟨i, ?_⟩
+  · rcases hbr.decode_out_ok ρ j hguard with ⟨hs, hi⟩
+    simp only [evalDrPair, DualRail.decode, hdef, ↓reduceIte] at hs
+    exact Or.inl ⟨j, _, hs.symm, hi ▸ hne.symm⟩
+  · refine Or.inr (Or.inl ⟨i, ?_⟩)
     cases hbm : rc.bitMap i with
     | free => simp [hbm] at hreg
-    | constVal val =>
-      simp only [hbm] at hreg ⊢
-      rw [← hbr.decode_implNext_ok ρ i hguard]
-      exact hreg
-    | goldBit idx inv =>
+    | constVal _ =>
+      simp only [hbm] at hreg ⊢; rwa [← hbr.decode_implNext_ok ρ i hguard]
+    | goldBit idx _ =>
       simp only [hbm] at hreg ⊢
       have hs := hbr.decode_specNext_ok ρ idx hguard
-      have hi := hbr.decode_implNext_ok ρ i hguard
-      refine ⟨m.orig.evalLit ρ (hbr.specNextValLits idx), ?_, ?_⟩
-      · simp only [evalDrPair, DualRail.decode, hreg.1, ↓reduceIte] at hs
-        exact hs.symm
-      · rw [← hi]; exact hreg.2.symm
-  · right; right
-    exact hbr.decode_inv_ok ρ hguard hinv
+      simp only [evalDrPair, DualRail.decode, hreg.1, ↓reduceIte] at hs
+      exact ⟨_, hs.symm, hbr.decode_implNext_ok ρ i hguard ▸ hreg.2.symm⟩
+  · exact Or.inr (Or.inr (hbr.decode_inv_ok ρ hguard hinv))
 
 /-- Any `DualRailCexWitness` refutes `DualRailStepMiterHolds`. -/
 theorem dualRail_witness_refutes_stepMiter {spec : TernaryCircuit} {impl : SeqCircuit}
@@ -713,20 +665,13 @@ theorem dualRail_witness_refutes_stepMiter {spec : TernaryCircuit} {impl : SeqCi
   rcases hw with ⟨inpS, inpI, sS, sI, hInR, hAS, hAI, hR, hInv, hbad⟩
   have hok := hstep inpS inpI sS sI hInR hAS hAI hR hInv
   rcases hbad with ⟨j, b, hsp, hne⟩ | ⟨i, hreg⟩ | hnoinv
-  · have hr := hok.1 j
-    rw [hsp, refines_ofBool] at hr
-    exact hne (by simpa [Bits.cast] using hr)
+  · have hr := hok.1 j; simp [hsp, Bits.cast] at hr; exact hne hr
   · have hr := hok.2.1 i
     cases hbm : rc.bitMap i with
     | free => simp [hbm] at hreg
-    | constVal val =>
-      simp only [hbm] at hreg hr
-      exact hreg hr
-    | goldBit idx inv =>
-      simp only [hbm] at hreg hr
-      rcases hreg with ⟨b, hsp, hne⟩
-      rw [hsp] at hr
-      cases inv <;> simp_all
+    | constVal _ => simp only [hbm] at hreg hr; exact hreg hr
+    | goldBit _ inv =>
+      simp only [hbm] at hreg hr; rcases hreg with ⟨_, hsp, _⟩; cases inv <;> simp_all
   · exact hnoinv hok.2.2
 
 /-- Counterexample soundness: `MiterNonEquiv m` refutes `DualRailStepMiterHolds` (witnessing
@@ -1403,61 +1348,30 @@ theorem compose_equiv_lifts_to_ternaryRefines {k : Nat} {ifaces : Fin k → Blac
     change trI k ⟨i.val, i.isLt⟩ = ib (i.cast hIn) at h1
     exact h1
   let trG : Nat → Bits (composeCircuit sysG).nIn := fun k => (htrEx k).choose
-  have htrS : ∀ k, trS k = TriBits.ofBits (trG k) := fun k => (htrEx k).choose_spec.1
-  have htrI : ∀ k, trI k = Bits.cast hIn.symm (trG k) := fun k => (htrEx k).choose_spec.2
-  have htrSFun : trS = fun k => TriBits.ofBits (trG k) := funext htrS
-  have htrIFun : trI = fun k => Bits.cast hIn.symm (trG k) := funext htrI
+  have htrSFun : trS = fun k => TriBits.ofBits (trG k) :=
+    funext fun k => (htrEx k).choose_spec.1
+  have htrIFun : trI = fun k => Bits.cast hIn.symm (trG k) :=
+    funext fun k => (htrEx k).choose_spec.2
+  have hOfBitsInj {n : Nat} {u v : Bits n} (h : TriBits.ofBits u = TriBits.ofBits v) : u = v :=
+    funext fun i => Tri.ofBool_injective (congrFun h i)
   have hAssG : ∀ k, (composeCircuit sysG).assume (trG k)
-      (stateAt (composeCircuit sysG) stG0 trG k) := by
-    intro k
+      (stateAt (composeCircuit sysG) stG0 trG k) := fun k => by
     rcases hAssS k with ⟨ib, sb, hib, hsb, has⟩
-    have hibEq : ib = trG k := by
-      funext i; exact Tri.ofBool_injective (congrFun (hib.symm.trans (htrS k)) i)
-    subst hibEq
-    have hstEq : (composeCircuit sysG).toTernary.stateAt (TriBits.ofBits stG0) trS k =
-        TriBits.ofBits (stateAt (composeCircuit sysG) stG0 trG k) := by
-      rw [htrSFun]; exact (composeCircuit sysG).toTernary_stateAt stG0 trG k
-    have hsbEq : sb = stateAt (composeCircuit sysG) stG0 trG k := by
-      funext i; exact Tri.ofBool_injective (congrFun (hsb.symm.trans hstEq) i)
-    subst hsbEq
-    exact has
-  have hAssI' : ∀ k, (composeCircuit sysI).assume (Bits.cast hIn.symm (trG k))
-      (stateAt (composeCircuit sysI) sI0 (fun m => Bits.cast hIn.symm (trG m)) k) := by
-    intro k
-    have hk := hAssI k
-    rw [htrIFun] at hk
-    exact hk
-  have hTrace := heq stG0 sI0 hInitG0 hInitI ⟨hRG0, hIG0⟩ trG hAssG hAssI' t
-  have hst_t : (composeCircuit sysG).toTernary.stateAt (TriBits.ofBits stG0) trS t =
-      TriBits.ofBits (stateAt (composeCircuit sysG) stG0 trG t) :=
-    (congrArg (fun x => (composeCircuit sysG).toTernary.stateAt (TriBits.ofBits stG0) x t)
-      htrSFun).trans ((composeCircuit sysG).toTernary_stateAt stG0 trG t)
-  have hOutS : ((composeCircuit sysG).toTernary.runTrace (TriBits.ofBits stG0) trS t).2 =
-      TriBits.ofBits ((composeCircuit sysG).outFn (trG t)
-        (stateAt (composeCircuit sysG) stG0 trG t)) := by
-    dsimp only [TernaryCircuit.runTrace]
-    rw [hst_t, htrS t]
-    exact (composeCircuit sysG).toTernary_outFn (trG t)
-      (stateAt (composeCircuit sysG) stG0 trG t)
-  have hOutI : Bits.cast hOut (runTrace (composeCircuit sysI) sI0 trI t).2 =
-      Bits.cast hOut (runTrace (composeCircuit sysI) sI0
-        (fun m => Bits.cast hIn.symm (trG m)) t).2 :=
-    congrArg (fun x => Bits.cast hOut (runTrace (composeCircuit sysI) sI0 x t).2) htrIFun
-  intro j
-  have h1 : ((composeCircuit sysG).toTernary.runTrace (TriBits.ofBits stG0) trS t).2 j =
-      Tri.ofBool ((composeCircuit sysG).outFn (trG t)
-        (stateAt (composeCircuit sysG) stG0 trG t) j) :=
-    congrFun hOutS j
-  have h2 : Bits.cast hOut (runTrace (composeCircuit sysI) sI0 trI t).2 j =
-      Bits.cast hOut (runTrace (composeCircuit sysI) sI0
-        (fun m => Bits.cast hIn.symm (trG m)) t).2 j :=
-    congrFun hOutI j
-  have h3 : Bits.cast hOut (runTrace (composeCircuit sysI) sI0
-        (fun m => Bits.cast hIn.symm (trG m)) t).2 j =
-      (composeCircuit sysG).outFn (trG t) (stateAt (composeCircuit sysG) stG0 trG t) j :=
-    congrFun hTrace j
-  exact (refines_def_iff _ _).mpr fun b hb =>
-    (h2.trans h3).trans (Tri.ofBool_injective (hb.symm.trans h1)).symm
+    have hsb' := ((composeCircuit sysG).toTernary_stateAt stG0 trG k).symm.trans
+      (htrSFun ▸ hsb)
+    have hib' := (congrFun htrSFun k).symm.trans hib
+    exact hOfBitsInj hib' ▸ hOfBitsInj hsb' ▸ has
+  rw [htrIFun] at hAssI ⊢
+  rw [htrSFun]
+  have hTrace := heq stG0 sI0 hInitG0 hInitI ⟨hRG0, hIG0⟩ trG hAssG hAssI t
+  have hOutEq : ((composeCircuit sysG).toTernary.runTrace (TriBits.ofBits stG0)
+        (fun k => TriBits.ofBits (trG k)) t).2 =
+      TriBits.ofBits ((runTrace (composeCircuit sysG) stG0 trG t).2) := by
+    dsimp only [TernaryCircuit.runTrace, runTrace]
+    exact (congrArg ((composeCircuit sysG).toTernary.outFn _)
+      ((composeCircuit sysG).toTernary_stateAt stG0 trG t)).trans
+      ((composeCircuit sysG).toTernary_outFn _ _)
+  exact hOutEq.symm ▸ hTrace.symm ▸ vecRefines_ofBits _
 
 end
 

@@ -93,32 +93,9 @@ termination_by n
     let rest ← parseLineList p ls
     .ok (a :: rest)
 
-/-- Decidable check for a safe token (non-empty, no whitespace, no `#`, no `\`). -/
-@[expose] public def isSafeTok (s : String) : Bool :=
-  !s.isEmpty && s.toList.all (fun c => !isAsciiWs c && c != '#' && c != '\\')
-
-/-- Decidable check for a safe plain token (also no `/` or `:`). -/
-@[expose] public def isSafePlainTok (s : String) : Bool :=
-  isSafeTok s && s.toList.all (fun c => c != '/' && c != ':')
-
-/-- Token with no ASCII whitespace, `#`, or `\`. -/
-@[expose] public def SafeTok (s : String) : Prop :=
-  CanonicalTok s ∧ '#' ∉ s.toList ∧ '\\' ∉ s.toList
-
-/-- Token also free of `/` and `:`. -/
-@[expose] public def SafePlainTok (s : String) : Prop :=
-  SafeTok s ∧ '/' ∉ s.toList ∧ ':' ∉ s.toList
-
-public theorem safeTok_of_isSafeTok {s : String} (h : isSafeTok s = true) : SafeTok s := by
-  unfold isSafeTok at h
-  rw [Bool.and_eq_true, Bool.not_eq_true', String.isEmpty_eq_false_iff, List.all_eq_true] at h
-  obtain ⟨hne, hall⟩ := h
-  refine ⟨⟨hne, fun c hc => ?_⟩, fun hm => ?_, fun hm => ?_⟩
-  · have := hall c hc
-    rw [Bool.and_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at this
-    exact this.1.1
-  · have := hall '#' hm; simp at this
-  · have := hall '\\' hm; simp at this
+export LeanQbe.T.Examples.Xed.Spec.Lex
+  (isSafeTok isSafePlainTok SafeTok SafePlainTok
+   safeTok_of_isSafeTok safePlainTok_of_isSafePlainTok)
 
 public theorem parseDigit_digitChar {d : Nat} (hd : d < 10) :
     parseDigit? (digitChar d) = some d := by
@@ -126,14 +103,11 @@ public theorem parseDigit_digitChar {d : Nat} (hd : d < 10) :
   | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 => rfl
   | _ + 10 => omega
 
-private theorem digitChar_safe_aux (d : Nat) :
-    isAsciiWs (digitChar d) = false ∧ digitChar d ≠ '#' ∧
-    digitChar d ≠ '\\' ∧ digitChar d ≠ '\n' ∧ digitChar d ≠ '\r' ∧
-    digitChar d ≠ '/' ∧ digitChar d ≠ ':' ∧ digitChar d ≠ '-' := by
+private theorem digitChar_is_digit (d : Nat) :
+    ('0' ≤ digitChar d && digitChar d ≤ '9') = true := by
   match d with
   | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 => decide
-  | _ + 10 => change isAsciiWs '9' = false ∧ '9' ≠ '#' ∧ '9' ≠ '\\' ∧ '9' ≠ '\n' ∧
-      '9' ≠ '\r' ∧ '9' ≠ '/' ∧ '9' ≠ ':' ∧ '9' ≠ '-'; decide
+  | _ + 10 => change ('0' ≤ '9' && '9' ≤ '9') = true; decide
 
 private theorem parseDecAux_append (acc : Nat) (xs ys : List Char) :
     parseDecAux acc (xs ++ ys) =
@@ -210,186 +184,54 @@ public theorem prettyNat_chars (n : Nat) :
   · intro c hc; simp only [List.mem_singleton] at hc; exact ⟨0, hc⟩
   · exact natToDecCharsPos_chars n
 
-public theorem prettyNat_safe (n : Nat) : SafePlainTok (prettyNat n) := by
-  have hne : prettyNat n ≠ "" := by
-    intro h
-    have hp := parseNat_prettyNat n
-    rw [h] at hp; simp [parseNat?] at hp
-  have hchars := prettyNat_chars n
-  refine ⟨⟨⟨hne, ?_⟩, ?_, ?_⟩, ?_, ?_⟩
-  · intro c hc; obtain ⟨d, rfl⟩ := hchars c hc; exact (digitChar_safe_aux d).1
-  · intro hm; obtain ⟨d, hd⟩ := hchars '#' hm; exact (digitChar_safe_aux d).2.1 hd.symm
-  · intro hm; obtain ⟨d, hd⟩ := hchars '\\' hm; exact (digitChar_safe_aux d).2.2.1 hd.symm
-  · intro hm; obtain ⟨d, hd⟩ := hchars '/' hm; exact (digitChar_safe_aux d).2.2.2.2.2.1 hd.symm
-  · intro hm; obtain ⟨d, hd⟩ := hchars ':' hm; exact (digitChar_safe_aux d).2.2.2.2.2.2.1 hd.symm
-
-public theorem prettyNat_no_minus (n : Nat) : '-' ∉ (prettyNat n).toList := by
+public theorem prettyNat_not_mem (n : Nat) (c : Char)
+    (h : ('0' ≤ c && c ≤ '9') = false := by decide) : c ∉ (prettyNat n).toList := by
   intro hm
-  obtain ⟨d, hd⟩ := prettyNat_chars n '-' hm
-  exact (digitChar_safe_aux d).2.2.2.2.2.2.2 hd.symm
+  obtain ⟨d, rfl⟩ := prettyNat_chars n c hm
+  rw [digitChar_is_digit d] at h
+  contradiction
+
+public theorem prettyNat_no_minus (n : Nat) : '-' ∉ (prettyNat n).toList :=
+  prettyNat_not_mem n '-'
+
+public theorem prettyNat_safe (n : Nat) : SafePlainTok (prettyNat n) := by
+  have hne : prettyNat n ≠ "" := fun h => by simpa [h, parseNat?] using parseNat_prettyNat n
+  refine ⟨⟨⟨hne, fun c hc => ?_⟩, prettyNat_not_mem n '#', prettyNat_not_mem n '\\'⟩,
+    prettyNat_not_mem n '/', prettyNat_not_mem n ':'⟩
+  obtain ⟨d, rfl⟩ := prettyNat_chars n c hc
+  match d with
+  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 => decide
+  | _ + 10 => change isAsciiWs '9' = false; decide
 
 public theorem parseInt_prettyInt (i : Int) : parseInt? (prettyInt i) = some i := by
   unfold parseInt? prettyInt
-  by_cases hlt : i < 0
-  · simp only [hlt, ↓reduceIte]
-    have hstr : ("-" ++ prettyNat i.natAbs).toList = '-' :: (prettyNat i.natAbs).toList := by
-      rw [String.toList_append]; simp
-    rw [hstr]
-    simp only [beq_self_eq_true, ↓reduceIte]
-    have hp := parseNat_prettyNat i.natAbs
-    unfold parseNat? at hp
+  by_cases hlt : i < 0 <;> simp only [hlt, ↓reduceIte]
+  · have hp := parseNat_prettyNat i.natAbs
+    rw [String.toList_append]
     cases hcs : (prettyNat i.natAbs).toList with
-    | nil => rw [hcs] at hp; contradiction
+    | nil => simp [parseNat?, hcs] at hp
     | cons c cs =>
-      rw [hcs] at hp
-      simp only [hp]
-      have hi : -(i.natAbs : Int) = i := by omega
-      exact congrArg some hi
-  · simp only [hlt, ↓reduceIte]
-    have hp := parseNat_prettyNat i.toNat
-    unfold parseNat? at hp
+      simp [parseNat?, hcs] at hp
+      simpa [hp] using (by omega : -(i.natAbs : Int) = i)
+  · have hp := parseNat_prettyNat i.toNat
     cases hcs : (prettyNat i.toNat).toList with
-    | nil => rw [hcs] at hp; contradiction
+    | nil => simp [parseNat?, hcs] at hp
     | cons c cs =>
-      have hnc : c ≠ '-' :=
-        fun hc => prettyNat_no_minus i.toNat (hcs ▸ hc ▸ List.mem_cons_self)
-      have hbeq : (c == '-') = false := beq_eq_false_iff_ne.mpr hnc
-      dsimp only
-      rw [hbeq]
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [hcs] at hp
-      change (parseDecAux 0 (c :: cs)).map (fun n => (n : Int)) = some i
-      have hp' : parseDecAux 0 (c :: cs) = some i.toNat := hp
-      rw [hp']
-      have hi : (i.toNat : Int) = i := by omega
-      exact congrArg (fun x => some (x : Int)) hi
+      have hne : (c == '-') = false := beq_false_of_ne
+        (fun hc => prettyNat_no_minus i.toNat (hcs ▸ hc ▸ List.mem_cons_self))
+      simp [parseNat?, hcs] at hp
+      simpa [hne, hp] using (by omega : (i.toNat : Int) = i)
 
 public theorem prettyInt_safe (i : Int) : SafePlainTok (prettyInt i) := by
   unfold prettyInt
   split
-  · have hs := prettyNat_safe i.natAbs
-    have hne : ("-" ++ prettyNat i.natAbs) ≠ "" := by
-      intro h; have h0 := congrArg String.toList h
-      rw [String.toList_append] at h0; simp at h0
-    have hmem : ∀ c ∈ ("-" ++ prettyNat i.natAbs).toList,
-        c = '-' ∨ c ∈ (prettyNat i.natAbs).toList := by
-      intro c hc; rw [String.toList_append] at hc; simpa using hc
-    refine ⟨⟨⟨hne, ?_⟩, ?_, ?_⟩, ?_, ?_⟩
-    · intro c hc; rcases hmem c hc with rfl | hc'
-      · decide
-      · exact hs.1.1.2 c hc'
-    · intro hm; rcases hmem '#' hm with h1 | h2
-      · contradiction
-      · exact hs.1.2.1 h2
-    · intro hm; rcases hmem '\\' hm with h1 | h2
-      · contradiction
-      · exact hs.1.2.2 h2
-    · intro hm; rcases hmem '/' hm with h1 | h2
-      · contradiction
-      · exact hs.2.1 h2
-    · intro hm; rcases hmem ':' hm with h1 | h2
-      · contradiction
-      · exact hs.2.2 h2
-  · exact prettyNat_safe i.toNat
-
-private theorem not_ws_implies_no_nl_cr {s : String} (h : CanonicalTok s) :
-    '\n' ∉ s.toList ∧ '\r' ∉ s.toList :=
-  ⟨fun hm => by have := h.2 '\n' hm; contradiction,
-   fun hm => by have := h.2 '\r' hm; contradiction⟩
-
-private theorem joinSpaces_first_last (ts : List String) (hne : ts ≠ [])
-    (h : ∀ t ∈ ts, SafeTok t) :
-    ∃ c cs, (joinWith " " ts).toList = c :: cs ∧ isAsciiWs c = false ∧
-      ∀ d, (joinWith " " ts).toList.getLast? = some d →
-        isAsciiWs d = false ∧ d ≠ '\\' := by
-  induction ts with
-  | nil => exact False.elim (hne rfl)
-  | cons t rest ih =>
-    have ht := h t List.mem_cons_self
-    cases rest with
-    | nil =>
-      unfold joinWith
-      cases htl : t.toList with
-      | nil => exact False.elim (ht.1.1 (by rw [← String.ofList_toList (s := t), htl]))
-      | cons c cs =>
-        refine ⟨c, cs, rfl, ht.1.2 c (htl ▸ List.mem_cons_self), fun d hd => ?_⟩
-        have hd_mem : d ∈ c :: cs := List.mem_of_getLast? hd
-        exact ⟨ht.1.2 d (htl ▸ hd_mem), fun hdl => ht.2.2 (htl ▸ hdl ▸ hd_mem)⟩
-    | cons t2 rs =>
-      have hrest : ∀ x ∈ (t2 :: rs), SafeTok x := fun x hx => h x (List.mem_cons_of_mem t hx)
-      obtain ⟨c2, cs2, heq2, _, hlast2⟩ := ih (by simp) hrest
-      unfold joinWith
-      cases htl : t.toList with
-      | nil => exact False.elim (ht.1.1 (by rw [← String.ofList_toList (s := t), htl]))
-      | cons c cs =>
-        have hcat : (t ++ " " ++ joinWith " " (t2 :: rs)).toList =
-            c :: (cs ++ ' ' :: (c2 :: cs2)) := by
-          rw [String.toList_append, String.toList_append, htl, heq2]
-          simp
-        refine ⟨c, cs ++ ' ' :: (c2 :: cs2), hcat, ht.1.2 c (htl ▸ List.mem_cons_self),
-          fun d hd => ?_⟩
-        rw [hcat] at hd
-        have hlast_app : (c :: (cs ++ ' ' :: c2 :: cs2)).getLast? =
-            (c2 :: cs2).getLast? := by
-          have heq_app : c :: (cs ++ ' ' :: c2 :: cs2) =
-              (c :: (cs ++ [' '])) ++ (c2 :: cs2) := by simp
-          rw [heq_app, List.getLast?_append]
-          rfl
-        rw [hlast_app] at hd
-        exact hlast2 d (heq2 ▸ hd)
-
-private theorem joinSpaces_mem_props (ts : List String) (h : ∀ t ∈ ts, SafeTok t) :
-    '#' ∉ (joinWith " " ts).toList ∧ '\n' ∉ (joinWith " " ts).toList ∧
-    '\r' ∉ (joinWith " " ts).toList := by
-  induction ts with
-  | nil => simp [joinWith]
-  | cons t rest ih =>
-    have ht := h t List.mem_cons_self
-    have hn := not_ws_implies_no_nl_cr ht.1
-    cases rest with
-    | nil => exact ⟨ht.2.1, hn.1, hn.2⟩
-    | cons t2 rs =>
-      have ih1 := ih (fun x hx => h x (List.mem_cons_of_mem t hx))
-      unfold joinWith
-      simp only [String.toList_append, List.mem_append]
-      refine ⟨?_, ?_, ?_⟩
-      · rintro ((h1a | h1b) | h2)
-        · exact ht.2.1 h1a
-        · contradiction
-        · exact ih1.1 h2
-      · rintro ((h1a | h1b) | h2)
-        · exact hn.1 h1a
-        · contradiction
-        · exact ih1.2.1 h2
-      · rintro ((h1a | h1b) | h2)
-        · exact hn.2 h1a
-        · contradiction
-        · exact ih1.2.2 h2
+  · exact safePlainTok_append (safePlainTok_of_isSafePlainTok (by decide)) (prettyNat_safe _)
+  · exact prettyNat_safe _
 
 /-- Joining a non-empty `SafeTok` list with `" "` yields a `CanonicalLine`. -/
 public theorem joinSpaces_canonicalLine {toks : List String} (hne : toks ≠ [])
-    (h : ∀ t ∈ toks, SafeTok t) : CanonicalLine (joinWith " " toks) := by
-  obtain ⟨c, cs, hlist, hch, hlast⟩ := joinSpaces_first_last toks hne h
-  obtain ⟨hhash, hnl, hcr⟩ := joinSpaces_mem_props toks h
-  have hne_str : joinWith " " toks ≠ "" := fun he => by
-    have := congrArg String.toList he; rw [hlist] at this; contradiction
-  have htrim : trimAscii (joinWith " " toks) = joinWith " " toks := by
-    unfold trimAscii dropTrailingWs
-    rw [hlist, dropLeadingWs_of_hd hch]
-    cases hrev : (c :: cs).reverse with
-    | nil =>
-      have := congrArg List.reverse hrev; simp at this
-    | cons r rs =>
-      have hl_eq : (c :: cs).getLast? = some r := by
-        rw [List.getLast?_eq_head?_reverse, hrev]; rfl
-      have hr : isAsciiWs r = false := (hlast r (hlist ▸ hl_eq)).1
-      rw [dropLeadingWs_of_hd hr, ← hrev, List.reverse_reverse, ← hlist, String.ofList_toList]
-  have hnbs : ¬ endsWithBackslash (joinWith " " toks) := by
-    unfold endsWithBackslash
-    intro hbs
-    have heq := beq_iff_eq.mp hbs
-    exact (hlast '\\' heq).2 rfl
-  exact ⟨hne_str, hhash, hnl, hcr, htrim, hnbs⟩
+    (h : ∀ t ∈ toks, SafeTok t) : CanonicalLine (joinWith " " toks) :=
+  joinWith_canonicalLine hne (fun t ht => CanonicalLine.of_safeTok (h t ht))
 
 public theorem parseLineList_pretty {α : Type} (wf : α → Prop)
     (p : String → Except String α) (pr : α → String)
@@ -408,14 +250,24 @@ public theorem parseLineList_pretty {α : Type} (wf : α → Prop)
     have hrest : ∀ y ∈ xs, wf y := fun y hy => hxs y (List.mem_cons_of_mem x hy)
     simp only [List.map_cons, parseLineList, hLine x hx, ih hrest, bind, Except.bind]
 
-/-- Deduplicates `tokSplit (joinWith " " toks) = toks` setup in line round-trip proofs. -/
-local macro "xed_tok_roundtrip" toks:term "," t:ident ht:ident " => " safeTac:tactic :
-    tactic => `(tactic| (
-  have htoks : ∀ $t:ident ∈ $toks, CanonicalTok $t := by
-    intro $t:ident $ht:ident
-    simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at $ht:ident
-    $safeTac
-  rw [tokSplit_join_canonical _ htoks]))
+private theorem tokSplit_join_safe {toks : List String} (h : ∀ t ∈ toks, SafeTok t) :
+    tokSplit (joinWith " " toks) = toks :=
+  tokSplit_join_canonical toks (fun t ht => (h t ht).1)
+
+private theorem safeToks3 {a b c : String} (ha : SafeTok a) (hb : SafeTok b) (hc : SafeTok c) :
+    ∀ t ∈ [a, b, c], SafeTok t := by
+  simp [ha, hb, hc]
+
+private theorem parseTokLines_pretty {α : Type} {wf : α → Prop}
+    {p : String → Except String α} {toks : α → List String}
+    (hLine : ∀ a, wf a → p (joinWith " " (toks a)) = .ok a)
+    (hNe : ∀ a, wf a → toks a ≠ [])
+    (hSafe : ∀ a, wf a → ∀ t ∈ toks a, SafeTok t)
+    (xs : List α) (hxs : ∀ a ∈ xs, wf a) :
+    parseLineList p (preprocessString false
+      (joinWith "\n" (xs.map fun a => joinWith " " (toks a)))) = .ok xs :=
+  parseLineList_pretty wf p (fun a => joinWith " " (toks a)) hLine
+    (fun a ha => joinSpaces_canonicalLine (hNe a ha) (hSafe a ha)) xs hxs
 
 -- ============================================================================
 -- 2. `all-state.txt` Parser & Pretty-Printer
@@ -445,26 +297,22 @@ local macro "xed_tok_roundtrip" toks:term "," t:ident ht:ident " => " safeTac:ta
 @[expose] public def StateMacroWf (m : StateMacro) : Prop :=
   SafeTok m.name ∧ m.tokens ≠ [] ∧ ∀ t ∈ m.tokens, SafeTok t
 
+private theorem stateToks_safe {m : StateMacro} (hm : StateMacroWf m) :
+    ∀ t ∈ m.name :: m.tokens, SafeTok t :=
+  List.forall_mem_cons.mpr ⟨hm.1, hm.2.2⟩
+
 public theorem parseStateLine_pretty (m : StateMacro) (hm : StateMacroWf m) :
     parseStateLine (prettyStateLine m) = .ok m := by
   unfold parseStateLine prettyStateLine
-  xed_tok_roundtrip (m.name :: m.tokens), t ht =>
-    (rcases ht with rfl | ht' <;> first | exact hm.1.1 | exact (hm.2.2 t ht').1)
-  rcases m with ⟨nm, toks⟩
-  cases toks with
-  | nil => exact False.elim (hm.2.1 rfl)
-  | cons v vs => rfl
+  rw [tokSplit_join_safe (stateToks_safe hm)]
+  rcases m with ⟨nm, _ | ⟨v, vs⟩⟩
+  · exact False.elim (hm.2.1 rfl)
+  · rfl
 
 public theorem parseState_pretty (ms : List StateMacro) (hms : ∀ m ∈ ms, StateMacroWf m) :
-    parseState (prettyState ms) = .ok ms := by
-  apply parseLineList_pretty StateMacroWf parseStateLine prettyStateLine parseStateLine_pretty
-  · intro m hm
-    apply joinSpaces_canonicalLine (by simp)
-    intro t ht
-    rcases List.mem_cons.mp ht with rfl | ht'
-    · exact hm.1
-    · exact hm.2.2 t ht'
-  · exact hms
+    parseState (prettyState ms) = .ok ms :=
+  parseTokLines_pretty parseStateLine_pretty (fun _ _ => by simp)
+    (fun _ hm => stateToks_safe hm) ms hms
 
 -- ============================================================================
 -- 3. `all-fields.txt` Parser & Pretty-Printer
@@ -537,17 +385,18 @@ public theorem parseState_pretty (ms : List StateMacro) (hms : ∀ m ∈ ms, Sta
 @[expose] public def FieldDeclWf (f : FieldDecl) : Prop :=
   SafeTok f.name ∧ SafeTok f.ctype
 
-private theorem fieldConstToks_safe :
-    SafeTok "SCALAR" ∧
-    (∀ v, SafeTok (prettyFieldVis v)) ∧
-    (∀ p, SafeTok (prettyFieldPrint p)) ∧
-    (∀ s, SafeTok (prettyFieldScope s)) ∧
-    (∀ io, SafeTok (prettyFieldIo io)) := by
-  refine ⟨safeTok_of_isSafeTok (by decide),
-    fun v => by cases v <;> exact safeTok_of_isSafeTok (by decide),
-    fun p => by cases p <;> exact safeTok_of_isSafeTok (by decide),
-    fun s => by cases s <;> exact safeTok_of_isSafeTok (by decide),
-    fun io => by cases io <;> exact safeTok_of_isSafeTok (by decide)⟩
+private theorem fieldToks_safe {f : FieldDecl} (hf : FieldDeclWf f) :
+    ∀ t ∈ [f.name, "SCALAR", f.ctype, prettyNat f.bits, prettyFieldVis f.vis,
+      prettyFieldPrint f.printMode, prettyFieldScope f.scope,
+      prettyFieldIo f.decIo, prettyFieldIo f.encIo], SafeTok t := by
+  simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
+  refine ⟨hf.1, safeTok_of_isSafeTok (by decide), hf.2, (prettyNat_safe f.bits).1,
+    ?_, ?_, ?_, ?_, ?_⟩
+  · cases f.vis <;> exact safeTok_of_isSafeTok (by decide)
+  · cases f.printMode <;> exact safeTok_of_isSafeTok (by decide)
+  · cases f.scope <;> exact safeTok_of_isSafeTok (by decide)
+  · cases f.decIo <;> exact safeTok_of_isSafeTok (by decide)
+  · cases f.encIo <;> exact safeTok_of_isSafeTok (by decide)
 
 private theorem parseFieldVis_pretty (v : FieldVis) :
     parseFieldVis (prettyFieldVis v) = .ok v := by cases v <;> rfl
@@ -564,45 +413,14 @@ private theorem parseFieldIo_pretty (io : FieldIo) :
 public theorem parseFieldLine_pretty (f : FieldDecl) (hf : FieldDeclWf f) :
     parseFieldLine (prettyFieldLine f) = .ok f := by
   unfold parseFieldLine prettyFieldLine
-  have hct := fieldConstToks_safe
-  have htoks : ∀ t ∈ [f.name, "SCALAR", f.ctype, prettyNat f.bits, prettyFieldVis f.vis,
-      prettyFieldPrint f.printMode, prettyFieldScope f.scope,
-      prettyFieldIo f.decIo, prettyFieldIo f.encIo], CanonicalTok t := by
-    intro t ht
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact hf.1.1
-    · exact hct.1.1
-    · exact hf.2.1
-    · exact (prettyNat_safe f.bits).1.1
-    · exact (hct.2.1 f.vis).1
-    · exact (hct.2.2.1 f.printMode).1
-    · exact (hct.2.2.2.1 f.scope).1
-    · exact (hct.2.2.2.2 f.decIo).1
-    · exact (hct.2.2.2.2 f.encIo).1
-  rw [tokSplit_join_canonical _ htoks]
-  simp only [parseNat_prettyNat, parseFieldVis_pretty, parseFieldPrint_pretty,
+  rw [tokSplit_join_safe (fieldToks_safe hf)]
+  simp [parseNat_prettyNat, parseFieldVis_pretty, parseFieldPrint_pretty,
     parseFieldScope_pretty, parseFieldIo_pretty, bind, Except.bind]
 
 public theorem parseFields_pretty (fs : List FieldDecl) (hfs : ∀ f ∈ fs, FieldDeclWf f) :
-    parseFields (prettyFields fs) = .ok fs := by
-  apply parseLineList_pretty FieldDeclWf parseFieldLine prettyFieldLine parseFieldLine_pretty
-  · intro f hf
-    apply joinSpaces_canonicalLine (by simp)
-    intro t ht
-    have hct := fieldConstToks_safe
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact hf.1
-    · exact hct.1
-    · exact hf.2
-    · exact (prettyNat_safe f.bits).1
-    · exact hct.2.1 f.vis
-    · exact hct.2.2.1 f.printMode
-    · exact hct.2.2.2.1 f.scope
-    · exact hct.2.2.2.2 f.decIo
-    · exact hct.2.2.2.2 f.encIo
-  · exact hfs
+    parseFields (prettyFields fs) = .ok fs :=
+  parseTokLines_pretty parseFieldLine_pretty (fun _ _ => by simp)
+    (fun _ hf => fieldToks_safe hf) fs hfs
 
 -- ============================================================================
 -- 4. `all-registers.txt` Parser & Pretty-Printer
@@ -699,28 +517,24 @@ private theorem parseRegWidth_pretty (w : RegWidth) :
   cases w with
   | pair32_64 | na => rfl
   | fixed n =>
-    unfold parseRegWidth prettyRegWidth
-    have hna : (prettyNat n == "NA") = false := beq_eq_false_iff_ne.mpr (fun h => by
-      have hp := parseNat_prettyNat n; rw [h] at hp; contradiction)
-    have h32 : (prettyNat n == "32/64") = false := beq_eq_false_iff_ne.mpr (fun h => by
-      have hp := parseNat_prettyNat n; rw [h] at hp; contradiction)
-    simp [hna, h32, parseNat_prettyNat]
+    have hna : (prettyNat n == "NA") = false :=
+      beq_false_of_ne (fun h => (prettyNat_not_mem n 'N') (by rw [h]; decide))
+    have h32 : (prettyNat n == "32/64") = false :=
+      beq_false_of_ne (fun h => (prettyNat_not_mem n '/') (by rw [h]; decide))
+    simp [parseRegWidth, prettyRegWidth, hna, h32, parseNat_prettyNat]
 
 private theorem parseEnclosing_pretty (e1 : String) (e2 : Option String)
     (h1 : SafePlainTok e1) (h2 : ∀ s, e2 = some s → SafePlainTok s) :
     parseEnclosing (prettyEnclosing e1 e2) = .ok (e1, e2) := by
   cases e2 with
   | none =>
-    unfold parseEnclosing prettyEnclosing splitOnChar
-    rw [splitOnChar_go_nil '/' e1.toList h1.2.1, String.ofList_toList]
+    have h := splitOnChar_joinWith '/' [e1] (by simp) (by simpa using h1.2.1)
+    unfold joinWith at h
+    simp [parseEnclosing, prettyEnclosing, h]
   | some s2 =>
-    have hs2 := h2 s2 rfl
-    unfold parseEnclosing prettyEnclosing splitOnChar
-    rw [String.toList_append, String.toList_append]
-    have hsl : ("/" : String).toList = ['/'] := by decide
-    rw [hsl, List.append_assoc, List.singleton_append]
-    rw [splitOnChar_go_cons_sep '/' e1.toList s2.toList h1.2.1, String.ofList_toList]
-    rw [splitOnChar_go_nil '/' s2.toList hs2.2.1, String.ofList_toList]
+    have h := splitOnChar_joinWith '/' [e1, s2] (by simp) (by simp [h1.2.1, (h2 s2 rfl).2.1])
+    change splitOnChar '/' (e1 ++ "/" ++ s2) = [e1, s2] at h
+    simp [parseEnclosing, prettyEnclosing, h]
 
 private theorem prettyEnclosing_safe (e1 : String) (e2 : Option String)
     (h1 : SafePlainTok e1) (h2 : ∀ s, e2 = some s → SafePlainTok s) :
@@ -728,105 +542,45 @@ private theorem prettyEnclosing_safe (e1 : String) (e2 : Option String)
   cases e2 with
   | none => exact h1.1
   | some s2 =>
-    have hs2 := h2 s2 rfl
-    unfold prettyEnclosing
-    have hne : e1 ++ "/" ++ s2 ≠ "" := by
-      intro h; have h0 := congrArg String.toList h
-      rw [String.toList_append, String.toList_append] at h0; simp at h0
-    have hmem : ∀ c ∈ (e1 ++ "/" ++ s2).toList,
-        c ∈ e1.toList ∨ c = '/' ∨ c ∈ s2.toList := by
-      intro c hc; rw [String.toList_append, String.toList_append] at hc
-      simp only [List.mem_append] at hc
-      rcases hc with (h1' | hslash) | h2'
-      · exact Or.inl h1'
-      · have hst : ("/" : String).toList = ['/'] := by decide
-        rw [hst] at hslash; simp only [List.mem_singleton] at hslash
-        exact Or.inr (Or.inl hslash)
-      · exact Or.inr (Or.inr h2')
-    refine ⟨⟨hne, ?_⟩, ?_, ?_⟩
-    · intro c hc; rcases hmem c hc with ha | rfl | hb
-      · exact h1.1.1.2 c ha
-      · decide
-      · exact hs2.1.1.2 c hb
-    · intro hm; rcases hmem '#' hm with ha | h1' | hb
-      · exact h1.1.2.1 ha
-      · contradiction
-      · exact hs2.1.2.1 hb
-    · intro hm; rcases hmem '\\' hm with ha | h1' | hb
-      · exact h1.1.2.2 ha
-      · contradiction
-      · exact hs2.1.2.2 hb
-
-private theorem regWidth_safe (w : RegWidth) : SafeTok (prettyRegWidth w) := by
-  cases w with
-  | fixed n => exact (prettyNat_safe n).1
-  | pair32_64 => exact safeTok_of_isSafeTok (by decide)
-  | na => exact safeTok_of_isSafeTok (by decide)
+    exact safeTok_append (safeTok_append h1.1 (safeTok_of_isSafeTok (by decide))) (h2 s2 rfl).1
 
 private theorem prettyRegToks_safe (r : RegDecl) (hr : RegDeclWf r) :
     prettyRegToks r ≠ [] ∧ ∀ t ∈ prettyRegToks r, SafeTok t := by
   rcases hr with ⟨hn, hc, he1, he2, hk, hp, _, _, _, _⟩
+  have hw : SafeTok (prettyRegWidth r.width) := by
+    cases r.width with
+    | fixed n => exact (prettyNat_safe n).1
+    | pair32_64 | na => exact safeTok_of_isSafeTok (by decide)
   unfold prettyRegToks
   split <;> refine ⟨by simp, ?_⟩ <;>
-    (intro t ht
-     simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at ht
-     first
-     | (rcases ht with (rfl | rfl | rfl) | (rfl | rfl | rfl | rfl))
-     | (rcases ht with (rfl | rfl | rfl) | (rfl | rfl | rfl))
-     | (rcases ht with (rfl | rfl | rfl) | (rfl | rfl))
-     | (rcases ht with (rfl | rfl | rfl) | rfl)
-     | (rcases ht with rfl | rfl | rfl)) <;>
-    first | exact hn | exact hc | exact regWidth_safe r.width |
-      exact prettyEnclosing_safe _ r.enclSecondary (he1 _ ‹_›) he2 |
-      exact (prettyNat_safe _).1 | exact hk _ ‹_› | exact hp _ ‹_›
+    simp only [List.forall_mem_append, List.mem_cons, List.not_mem_nil, or_false,
+      forall_eq_or_imp, forall_eq]
+  · exact ⟨⟨hn, hc, hw⟩, prettyEnclosing_safe _ _ (he1 _ ‹_›) he2,
+      (prettyNat_safe _).1, hk _ ‹_›, hp _ ‹_›⟩
+  · exact ⟨⟨hn, hc, hw⟩, prettyEnclosing_safe _ _ (he1 _ ‹_›) he2,
+      (prettyNat_safe _).1, hk _ ‹_›⟩
+  · exact ⟨⟨hn, hc, hw⟩, prettyEnclosing_safe _ _ (he1 _ ‹_›) he2, (prettyNat_safe _).1⟩
+  · exact ⟨⟨hn, hc, hw⟩, prettyEnclosing_safe _ _ (he1 _ ‹_›) he2⟩
+  · exact ⟨hn, hc, hw⟩
 
 public theorem parseRegLine_pretty (r : RegDecl) (hr : RegDeclWf r) :
     parseRegLine (prettyRegLine r) = .ok r := by
   have ⟨_, hts⟩ := prettyRegToks_safe r hr
   rcases hr with ⟨_, _, he1, he2, _, _, hse, hre, hkr, hpk⟩
   unfold parseRegLine prettyRegLine
-  rw [tokSplit_join_canonical _ (fun t ht => (hts t ht).1)]
-  rcases r with ⟨nm, cls, w, encl, encl2, rid, kind, pr⟩
-  cases encl with
-  | none =>
-    simp only [Option.isSome_none, Bool.false_eq_true, imp_false, Bool.not_eq_true] at hse hre
-    cases encl2 <;> try contradiction
-    cases rid <;> try contradiction
-    cases kind with
-    | some _ => simp only [Option.isSome_some, true_implies] at hkr; contradiction
-    | none =>
-      cases pr with
-      | some _ => simp only [Option.isSome_some, true_implies] at hpk; contradiction
-      | none => simp [prettyRegToks, parseRegWidth_pretty, bind, Except.bind]
-  | some e1 =>
-    cases rid with
-    | none =>
-      simp only [Option.isSome_none, Bool.false_eq_true, imp_false, Bool.not_eq_true] at hkr
-      cases kind <;> try contradiction
-      cases pr with
-      | some _ => simp only [Option.isSome_some, true_implies] at hpk; contradiction
-      | none =>
-        simp [prettyRegToks, parseRegWidth_pretty, bind, Except.bind,
-          parseEnclosing_pretty e1 encl2 (he1 e1 rfl) he2]
-    | some n =>
-      cases kind with
-      | none =>
-        simp only [Option.isSome_none, Bool.false_eq_true, imp_false, Bool.not_eq_true] at hpk
-        cases pr <;> try contradiction
-        simp [prettyRegToks, parseRegWidth_pretty, parseNat_prettyNat, bind, Except.bind,
-          parseEnclosing_pretty e1 encl2 (he1 e1 rfl) he2]
-      | some k =>
-        cases pr <;>
-          simp [prettyRegToks, parseRegWidth_pretty, parseNat_prettyNat, bind, Except.bind,
-            parseEnclosing_pretty e1 encl2 (he1 e1 rfl) he2]
+  rw [tokSplit_join_safe hts]
+  rcases r with ⟨nm, cls, w, _ | e1, encl2, _ | n, _ | k, _ | p⟩
+  · cases encl2 <;> simp_all [prettyRegToks, parseRegWidth_pretty, bind, Except.bind]
+  all_goals
+    try (simp at hse hre hkr hpk; done)
+  all_goals
+    simp [prettyRegToks, parseRegWidth_pretty, parseNat_prettyNat,
+      parseEnclosing_pretty _ _ (he1 _ rfl) he2, bind, Except.bind]
 
 public theorem parseRegisters_pretty (rs : List RegDecl) (hrs : ∀ r ∈ rs, RegDeclWf r) :
-    parseRegisters (prettyRegisters rs) = .ok rs := by
-  apply parseLineList_pretty RegDeclWf parseRegLine prettyRegLine parseRegLine_pretty
-  · intro r hr
-    have ⟨hne, hts⟩ := prettyRegToks_safe r hr
-    exact joinSpaces_canonicalLine hne hts
-  · exact hrs
+    parseRegisters (prettyRegisters rs) = .ok rs :=
+  parseTokLines_pretty parseRegLine_pretty (fun r hr => (prettyRegToks_safe r hr).1)
+    (fun r hr => (prettyRegToks_safe r hr).2) rs hrs
 
 -- ============================================================================
 -- 5. `all-widths.txt`, `all-extra-widths.txt`, `all-element-types.txt`, `all-pointer-names.txt`
@@ -884,114 +638,40 @@ public theorem parseRegisters_pretty (rs : List RegDecl) (hrs : ∀ r ∈ rs, Re
 private theorem prettyWidthAtom_safe (a : WidthAtom) : SafeTok (prettyWidthAtom a) := by
   cases a with
   | bytes n => exact (prettyNat_safe n).1
-  | bits n =>
-    unfold prettyWidthAtom
-    have hs := prettyNat_safe n
-    have hne : prettyNat n ++ "bits" ≠ "" := by
-      intro h; have h0 := congrArg String.toList h
-      rw [String.toList_append] at h0; simp at h0
-    have hmem : ∀ c ∈ (prettyNat n ++ "bits").toList,
-        c ∈ (prettyNat n).toList ∨ c ∈ ("bits" : String).toList := by
-      intro c hc; rw [String.toList_append] at hc; exact List.mem_append.mp hc
-    refine ⟨⟨hne, ?_⟩, ?_, ?_⟩
-    · intro c hc; rcases hmem c hc with h1 | h2
-      · exact hs.1.1.2 c h1
-      · have h2' : c = 'b' ∨ c = 'i' ∨ c = 't' ∨ c = 's' := by
-          have hb : ("bits" : String).toList = ['b', 'i', 't', 's'] := by decide
-          rw [hb] at h2; simpa using h2
-        rcases h2' with rfl | rfl | rfl | rfl <;> decide
-    · intro hm; rcases hmem '#' hm with h1 | h2
-      · exact hs.1.2.1 h1
-      · contradiction
-    · intro hm; rcases hmem '\\' hm with h1 | h2
-      · exact hs.1.2.2 h1
-      · contradiction
+  | bits n => exact safeTok_append (prettyNat_safe n).1 (safeTok_of_isSafeTok (by decide))
 
-private theorem digitChar_ne_s (d : Nat) : 's' ≠ digitChar d := by
-  match d with
-  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 => decide
-  | _ + 10 => change 's' ≠ '9'; decide
-
-@[local grind =] private theorem parseWidthAtom_pretty (a : WidthAtom) :
+private theorem parseWidthAtom_pretty (a : WidthAtom) :
     parseWidthAtom (prettyWidthAtom a) = .ok a := by
+  unfold parseWidthAtom prettyWidthAtom
   cases a with
   | bytes n =>
-    unfold parseWidthAtom prettyWidthAtom endsWithStr
-    have hnb : ((prettyNat n).toList.reverse.take ("bits" : String).toList.length ==
-        ("bits" : String).toList.reverse) = false := by
-      rw [beq_eq_false_iff_ne]; intro heq
-      have hhd : ("bits" : String).toList.reverse = ['s', 't', 'i', 'b'] := by decide
-      have hlen : ("bits" : String).toList.length = 4 := by decide
-      rw [hhd, hlen] at heq
-      have hmem : 's' ∈ (prettyNat n).toList.reverse.take 4 := by rw [heq]; simp
-      have hmem' : 's' ∈ (prettyNat n).toList :=
-        List.mem_reverse.mp (List.mem_of_mem_take hmem)
-      obtain ⟨d, hd⟩ := prettyNat_chars n 's' hmem'
-      exact digitChar_ne_s d hd
-    simp only [hnb, Bool.false_eq_true, ↓reduceIte, parseNat_prettyNat]
+    rw [endsWithStr_false_of_char_not_mem (c := 's') (by decide) (prettyNat_not_mem n 's')]
+    simp [parseNat_prettyNat]
   | bits n =>
-    unfold parseWidthAtom prettyWidthAtom endsWithStr
-    have hrev : (prettyNat n ++ "bits").toList.reverse =
-        ['s', 't', 'i', 'b'] ++ (prettyNat n).toList.reverse := by
-      rw [String.toList_append, List.reverse_append]; rfl
-    have hend : ((prettyNat n ++ "bits").toList.reverse.take ("bits" : String).toList.length ==
-        ("bits" : String).toList.reverse) = true := by
-      have hl : ("bits" : String).toList.length = 4 := by decide
-      have hrev_bits : ("bits" : String).toList.reverse = ['s', 't', 'i', 'b'] := by decide
-      rw [hrev, hl, hrev_bits]
-      simp
-    simp only [hend, ↓reduceIte]
-    have htake : ((prettyNat n ++ "bits").toList.take
-        ((prettyNat n ++ "bits").toList.length - 4)) = (prettyNat n).toList := by
-      rw [String.toList_append, List.length_append]
-      have hl : ("bits" : String).toList.length = 4 := by decide
-      rw [hl, Nat.add_sub_cancel, List.take_left]
-    rw [htake, String.ofList_toList, parseNat_prettyNat]
+    rw [endsWithStr_eq]
+    simp [String.toList_append, String.ofList_toList, parseNat_prettyNat]
+
+private theorem widthToks_safe {w : WidthDecl} (hw : WidthDeclWf w) :
+    prettyWidthToks w ≠ [] ∧ ∀ t ∈ prettyWidthToks w, SafeTok t := by
+  unfold prettyWidthToks
+  cases w.scaled with
+  | none =>
+    simp [hw.1, hw.2, prettyWidthAtom_safe]
+  | some p =>
+    rcases p with ⟨w32, w64⟩
+    simp [hw.1, hw.2, prettyWidthAtom_safe]
 
 public theorem parseWidthLine_pretty (w : WidthDecl) (hw : WidthDeclWf w) :
     parseWidthLine (prettyWidthLine w) = .ok w := by
   unfold parseWidthLine prettyWidthLine
-  rcases w with ⟨nm, xt, w16, sc⟩
-  cases sc with
-  | none =>
-    dsimp only [prettyWidthToks]
-    xed_tok_roundtrip [nm, xt, prettyWidthAtom w16], t ht =>
-      (rcases ht with rfl | rfl | rfl <;>
-        first | exact hw.1.1 | exact hw.2.1 | exact (prettyWidthAtom_safe w16).1)
-    simp [parseWidthAtom_pretty, bind, Except.bind]
-  | some p =>
-    rcases p with ⟨w32, w64⟩
-    dsimp only [prettyWidthToks]
-    xed_tok_roundtrip [nm, xt, prettyWidthAtom w16, prettyWidthAtom w32, prettyWidthAtom w64],
-      t ht =>
-      (rcases ht with rfl | rfl | rfl | rfl | rfl <;>
-        first | exact hw.1.1 | exact hw.2.1 | exact (prettyWidthAtom_safe w16).1 |
-          exact (prettyWidthAtom_safe w32).1 | exact (prettyWidthAtom_safe w64).1)
-    simp [parseWidthAtom_pretty, bind, Except.bind]
+  rw [tokSplit_join_safe (widthToks_safe hw).2]
+  rcases w with ⟨nm, xt, w16, _ | ⟨w32, w64⟩⟩ <;>
+    simp [prettyWidthToks, parseWidthAtom_pretty, bind, Except.bind]
 
 public theorem parseWidths_pretty (ws : List WidthDecl) (hws : ∀ w ∈ ws, WidthDeclWf w) :
-    parseWidths (prettyWidths ws) = .ok ws := by
-  apply parseLineList_pretty WidthDeclWf parseWidthLine prettyWidthLine parseWidthLine_pretty
-  · intro w hw
-    cases hsc : w.scaled with
-    | none =>
-      apply joinSpaces_canonicalLine (by simp [prettyWidthToks, hsc])
-      intro t ht; simp only [prettyWidthToks, hsc, List.mem_cons, List.not_mem_nil, or_false] at ht
-      rcases ht with rfl | rfl | rfl
-      · exact hw.1
-      · exact hw.2
-      · exact prettyWidthAtom_safe w.w16
-    | some p =>
-      rcases p with ⟨w32, w64⟩
-      apply joinSpaces_canonicalLine (by simp [prettyWidthToks, hsc])
-      intro t ht; simp only [prettyWidthToks, hsc, List.mem_cons, List.not_mem_nil, or_false] at ht
-      rcases ht with rfl | rfl | rfl | rfl | rfl
-      · exact hw.1
-      · exact hw.2
-      · exact prettyWidthAtom_safe w.w16
-      · exact prettyWidthAtom_safe w32
-      · exact prettyWidthAtom_safe w64
-  · exact hws
+    parseWidths (prettyWidths ws) = .ok ws :=
+  parseTokLines_pretty parseWidthLine_pretty (fun _ hw => (widthToks_safe hw).1)
+    (fun _ hw => (widthToks_safe hw).2) ws hws
 
 -- `all-extra-widths.txt`
 
@@ -1030,29 +710,22 @@ public theorem parseWidths_pretty (ws : List WidthDecl) (hws : ∀ w ∈ ws, Wid
 @[expose] public def ExtraWidthDeclWf (e : ExtraWidthDecl) : Prop :=
   SafeTok e.name ∧ SafeTok e.width
 
+private theorem extraWidthKind_safe (k : ExtraWidthKind) :
+    SafeTok (prettyExtraWidthKind k) := by
+  cases k <;> exact safeTok_of_isSafeTok (by decide)
+
 public theorem parseExtraWidthLine_pretty (e : ExtraWidthDecl) (he : ExtraWidthDeclWf e) :
     parseExtraWidthLine (prettyExtraWidthLine e) = .ok e := by
   unfold parseExtraWidthLine prettyExtraWidthLine
-  have hk : SafeTok (prettyExtraWidthKind e.kind) := by
-    cases e.kind <;> exact safeTok_of_isSafeTok (by decide)
-  xed_tok_roundtrip [prettyExtraWidthKind e.kind, e.name, e.width], t ht =>
-    (rcases ht with rfl | rfl | rfl <;> first | exact hk.1 | exact he.1.1 | exact he.2.1)
-  rcases e with ⟨k, nm, w⟩
-  cases k <;> simp [prettyExtraWidthKind, parseExtraWidthKind, bind, Except.bind]
+  rw [tokSplit_join_safe (safeToks3 (extraWidthKind_safe e.kind) he.1 he.2)]
+  rcases e with ⟨k, _, _⟩
+  cases k <;> rfl
 
 public theorem parseExtraWidths_pretty (es : List ExtraWidthDecl)
     (hes : ∀ e ∈ es, ExtraWidthDeclWf e) :
-    parseExtraWidths (prettyExtraWidths es) = .ok es := by
-  apply parseLineList_pretty ExtraWidthDeclWf parseExtraWidthLine
-    prettyExtraWidthLine parseExtraWidthLine_pretty
-  · intro e he
-    apply joinSpaces_canonicalLine (by simp)
-    intro t ht; simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl
-    · cases e.kind <;> exact safeTok_of_isSafeTok (by decide)
-    · exact he.1
-    · exact he.2
-  · exact hes
+    parseExtraWidths (prettyExtraWidths es) = .ok es :=
+  parseTokLines_pretty parseExtraWidthLine_pretty (fun _ _ => by simp)
+    (fun e he => safeToks3 (extraWidthKind_safe e.kind) he.1 he.2) es hes
 
 -- `all-element-types.txt`
 
@@ -1083,24 +756,13 @@ public theorem parseExtraWidths_pretty (es : List ExtraWidthDecl)
 public theorem parseElemTypeLine_pretty (e : ElemType) (he : ElemTypeWf e) :
     parseElemTypeLine (prettyElemTypeLine e) = .ok e := by
   unfold parseElemTypeLine prettyElemTypeLine
-  xed_tok_roundtrip [e.name, e.baseType, prettyNat e.bits], t ht =>
-    (rcases ht with rfl | rfl | rfl <;>
-      first | exact he.1.1 | exact he.2.1 | exact (prettyNat_safe e.bits).1.1)
-  dsimp only
+  rw [tokSplit_join_safe (safeToks3 he.1 he.2 (prettyNat_safe e.bits).1)]
   simp [parseNat_prettyNat]
 
 public theorem parseElemTypes_pretty (es : List ElemType) (hes : ∀ e ∈ es, ElemTypeWf e) :
-    parseElemTypes (prettyElemTypes es) = .ok es := by
-  apply parseLineList_pretty ElemTypeWf parseElemTypeLine
-    prettyElemTypeLine parseElemTypeLine_pretty
-  · intro e he
-    apply joinSpaces_canonicalLine (by simp)
-    intro t ht; simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl
-    · exact he.1
-    · exact he.2
-    · exact (prettyNat_safe e.bits).1
-  · exact hes
+    parseElemTypes (prettyElemTypes es) = .ok es :=
+  parseTokLines_pretty parseElemTypeLine_pretty (fun _ _ => by simp)
+    (fun e he => safeToks3 he.1 he.2 (prettyNat_safe e.bits).1) es hes
 
 -- `all-pointer-names.txt`
 
@@ -1130,22 +792,12 @@ public theorem parseElemTypes_pretty (es : List ElemType) (hes : ∀ e ∈ es, E
 public theorem parsePtrNameLine_pretty (p : PtrName) (hp : PtrNameWf p) :
     parsePtrNameLine (prettyPtrNameLine p) = .ok p := by
   unfold parsePtrNameLine prettyPtrNameLine
-  xed_tok_roundtrip [prettyNat p.bytes, p.intelName, p.attSuffix], t ht =>
-    (rcases ht with rfl | rfl | rfl <;>
-      first | exact (prettyNat_safe p.bytes).1.1 | exact hp.1.1 | exact hp.2.1)
-  dsimp only
+  rw [tokSplit_join_safe (safeToks3 (prettyNat_safe p.bytes).1 hp.1 hp.2)]
   simp [parseNat_prettyNat]
 
 public theorem parsePtrNames_pretty (ps : List PtrName) (hps : ∀ p ∈ ps, PtrNameWf p) :
-    parsePtrNames (prettyPtrNames ps) = .ok ps := by
-  apply parseLineList_pretty PtrNameWf parsePtrNameLine prettyPtrNameLine parsePtrNameLine_pretty
-  · intro p hp
-    apply joinSpaces_canonicalLine (by simp)
-    intro t ht; simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl
-    · exact (prettyNat_safe p.bytes).1
-    · exact hp.1
-    · exact hp.2
-  · exact hps
+    parsePtrNames (prettyPtrNames ps) = .ok ps :=
+  parseTokLines_pretty parsePtrNameLine_pretty (fun _ _ => by simp)
+    (fun p hp => safeToks3 (prettyNat_safe p.bytes).1 hp.1 hp.2) ps hps
 
 end LeanQbe.T.Examples.Xed.Spec.MetaParser1

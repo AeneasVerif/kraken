@@ -31,19 +31,8 @@ open LeanQbe.T.Examples.Xed.Spec.MetaParser1
 -- 1. Small String & Hex Helpers
 -- ============================================================================
 
-/-- Check whether `s` starts with prefix `pre`. -/
-@[expose] public def startsWithStr (s pre : String) : Bool :=
-  s.toList.take pre.toList.length == pre.toList
-
-/-- Strip prefix `pre` if present. -/
-@[expose] public def stripPrefixStr (pre s : String) : Option String :=
-  if startsWithStr s pre then some (String.ofList (s.toList.drop pre.toList.length)) else none
-
-/-- Strip suffix `suf` if present. -/
-@[expose] public def stripSuffixStr (suf s : String) : Option String :=
-  if endsWithStr s suf then
-    some (String.ofList (s.toList.take (s.toList.length - suf.toList.length)))
-  else none
+export LeanQbe.T.Examples.Xed.Spec.Lex
+  (startsWithStr stripPrefixStr stripSuffixStr)
 
 /-- Parse one ASCII hexadecimal digit. -/
 @[expose] public def parseHexDigit? (c : Char) : Option Nat :=
@@ -91,15 +80,14 @@ public theorem parseHexDigit_hexChar {d : Nat} (hd : d < 16) :
   | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 => rfl
   | _ + 16 => omega
 
-private theorem hexChar_safe_aux (d : Nat) :
-    isAsciiWs (hexChar d) = false ∧ hexChar d ≠ '#' ∧ hexChar d ≠ '\\' ∧
-    hexChar d ≠ '/' ∧ hexChar d ≠ ':' ∧ hexChar d ≠ '\'' ∧ hexChar d ≠ '"' := by
+private def isHexOutChar (c : Char) : Bool :=
+  c == 'x' || ('0' ≤ c && c ≤ '9') || ('A' ≤ c && c ≤ 'F')
+
+private theorem hexChar_isHexOut (d : Nat) :
+    isAsciiWs (hexChar d) = false ∧ isHexOutChar (hexChar d) = true := by
   match d with
   | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 => decide
-  | _ + 16 =>
-    change isAsciiWs 'F' = false ∧ 'F' ≠ '#' ∧ 'F' ≠ '\\' ∧
-      'F' ≠ '/' ∧ 'F' ≠ ':' ∧ 'F' ≠ '\'' ∧ 'F' ≠ '"'
-    decide
+  | _ + 16 => change isAsciiWs 'F' = false ∧ isHexOutChar 'F' = true; decide
 
 private theorem parseHexAux_append (acc : Nat) (xs ys : List Char) :
     parseHexAux acc (xs ++ ys) =
@@ -168,66 +156,38 @@ private theorem natToHexCharsPos_chars (n : Nat) :
       · simp only [List.mem_singleton] at hc2
         exact ⟨n % 16, hc2⟩
 
+private theorem prettyHexNat_char_props (n : Nat) :
+    ∀ c ∈ (prettyHexNat n).toList, isAsciiWs c = false ∧ isHexOutChar c = true := by
+  unfold prettyHexNat natToHexChars
+  rw [String.toList_ofList]
+  intro c hc
+  rcases List.mem_cons.mp hc with rfl | hc1
+  · decide
+  · rcases List.mem_cons.mp hc1 with rfl | hc2
+    · decide
+    · split at hc2
+      · simp only [List.mem_singleton] at hc2; subst hc2; decide
+      · obtain ⟨d, rfl⟩ := natToHexCharsPos_chars n c hc2
+        exact hexChar_isHexOut d
+
 public theorem prettyHexNat_safe (n : Nat) :
     SafePlainTok (prettyHexNat n) ∧ '\'' ∉ (prettyHexNat n).toList ∧
       '"' ∉ (prettyHexNat n).toList := by
-  have hchars : ∀ c ∈ (natToHexChars n), ∃ d, c = hexChar d := by
-    unfold natToHexChars
-    cases Classical.em (n = 0) with
-    | inl hz => simp [hz]; exact ⟨0, rfl⟩
-    | inr hn => simp [hn]; exact natToHexCharsPos_chars n
-  have hne : prettyHexNat n ≠ "" := by
-    intro h; have hp := parseHexNat_prettyHexNat n; rw [h] at hp; simp [parseHexNat?] at hp
-  have hlist : (prettyHexNat n).toList = '0' :: 'x' :: natToHexChars n := by
-    unfold prettyHexNat; rw [String.toList_ofList]
-  have hws : ∀ c ∈ (prettyHexNat n).toList, isAsciiWs c = false := by
-    intro c hc; rw [hlist] at hc
-    rcases List.mem_cons.mp hc with rfl | hc'
-    · decide
-    · rcases List.mem_cons.mp hc' with rfl | hm
-      · decide
-      · obtain ⟨d, rfl⟩ := hchars c hm; exact (hexChar_safe_aux d).1
-  have hneC : ∀ ch : Char, (∀ d, hexChar d ≠ ch) → ch ≠ '0' → ch ≠ 'x' →
-      ch ∉ (prettyHexNat n).toList := by
-    intro ch hd h0 hx hm; rw [hlist] at hm
-    rcases List.mem_cons.mp hm with h | hm'
-    · exact h0 h
-    · rcases List.mem_cons.mp hm' with h | hm''
-      · exact hx h
-      · obtain ⟨d, hch⟩ := hchars ch hm''; exact hd d hch.symm
-  exact ⟨⟨⟨⟨hne, hws⟩,
-    hneC '#' (fun d => (hexChar_safe_aux d).2.1) (by decide) (by decide),
-    hneC '\\' (fun d => (hexChar_safe_aux d).2.2.1) (by decide) (by decide)⟩,
-    hneC '/' (fun d => (hexChar_safe_aux d).2.2.2.1) (by decide) (by decide),
-    hneC ':' (fun d => (hexChar_safe_aux d).2.2.2.2.1) (by decide) (by decide)⟩,
-    hneC '\'' (fun d => (hexChar_safe_aux d).2.2.2.2.2.1) (by decide) (by decide),
-    hneC '"' (fun d => (hexChar_safe_aux d).2.2.2.2.2.2) (by decide) (by decide)⟩
+  have hne : prettyHexNat n ≠ "" := fun h => by
+    simpa [h, parseHexNat?] using parseHexNat_prettyHexNat n
+  have hnot (c : Char) (hc : isHexOutChar c = false) : c ∉ (prettyHexNat n).toList :=
+    fun hm => by rw [(prettyHexNat_char_props n c hm).2] at hc; contradiction
+  exact ⟨⟨⟨⟨hne, fun c hm => (prettyHexNat_char_props n c hm).1⟩,
+    hnot '#' (by decide), hnot '\\' (by decide)⟩,
+    hnot '/' (by decide), hnot ':' (by decide)⟩,
+    hnot '\'' (by decide), hnot '"' (by decide)⟩
 
 -- ============================================================================
 -- 2. Common Prefix / Suffix / Split Inversion Lemmas
 -- ============================================================================
 
-@[grind =] public theorem startsWithStr_eq (a b : String) :
-    startsWithStr (a ++ b) a = true := by
-  unfold startsWithStr
-  simp [String.toList_append]
-
-@[grind =] public theorem stripPrefixStr_eq (a b : String) :
-    stripPrefixStr a (a ++ b) = some b := by
-  unfold stripPrefixStr
-  rw [startsWithStr_eq]
-  simp [String.toList_append, String.ofList_toList]
-
-@[grind =] public theorem endsWithStr_eq (a suf : String) :
-    endsWithStr (a ++ suf) suf = true := by
-  unfold endsWithStr
-  simp [String.toList_append, List.reverse_append]
-
-@[grind =] public theorem stripSuffixStr_eq (a suf : String) :
-    stripSuffixStr suf (a ++ suf) = some a := by
-  unfold stripSuffixStr
-  rw [endsWithStr_eq]
-  simp [String.toList_append, List.length_append, String.ofList_toList]
+export LeanQbe.T.Examples.Xed.Spec.Lex
+  (startsWithStr_eq stripPrefixStr_eq endsWithStr_eq stripSuffixStr_eq)
 
 public theorem startsWithStr_false_of_ne_len {s pre : String}
     (hne : s.toList.take pre.toList.length ≠ pre.toList) :
@@ -240,209 +200,32 @@ public theorem startsWithStr_ne_head {a b : String} (ca cb : Char) (csa csb : Li
   apply startsWithStr_false_of_ne_len
   rw [ha, hb]; simp [hne]
 
-private theorem splitFirstChars_pref (sep lhs rest : List Char)
-    (hcross : ∀ i, i < lhs.length → ((lhs ++ rest).drop i).take sep.length ≠ sep)
-    (acc : List Char) :
-    splitFirstChars sep acc (lhs ++ rest) =
-      splitFirstChars sep (lhs.reverse ++ acc) rest := by
-  induction lhs generalizing acc with
-  | nil => rfl
-  | cons c xs ih =>
-    have hd0 : ((c :: xs ++ rest).take sep.length) ≠ sep := by
-      simpa using hcross 0 (by simp)
-    have hxs : ∀ i, i < xs.length → ((xs ++ rest).drop i).take sep.length ≠ sep := by
-      intro i hi; simpa [List.drop_succ_cons] using hcross (i + 1) (by simp; omega)
-    simp only [List.cons_append, splitFirstChars]
-    have hif : ((c :: (xs ++ rest)).take sep.length == sep) = false := beq_false_of_ne hd0
-    rw [hif]
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    rw [ih hxs (c :: acc)]
-    simp [List.append_assoc]
-
 public theorem splitFirstChars_hit_exact (sep lhs rhs : List Char)
     (hne : sep ≠ [])
     (hcross : ∀ i, i < lhs.length → ((lhs ++ sep ++ rhs).drop i).take sep.length ≠ sep) :
     splitFirstChars sep [] (lhs ++ sep ++ rhs) =
       some (String.ofList lhs, String.ofList rhs) := by
-  have hno' : ∀ i, i < lhs.length →
-      ((lhs ++ (sep ++ rhs)).drop i).take sep.length ≠ sep := by
-    intro i hi; simpa [List.append_assoc] using hcross i hi
-  rw [List.append_assoc, splitFirstChars_pref sep lhs (sep ++ rhs) hno' []]
-  cases hsep : sep with
-  | nil => exact False.elim (hne hsep)
-  | cons s ss =>
-    simp only [List.cons_append, splitFirstChars, List.append_nil, List.reverse_reverse,
-      List.length_cons, List.drop_succ_cons]
-    have ht : (s :: (ss ++ rhs)).take (ss.length + 1) = s :: ss := by simp
-    rw [ht]
-    simp
-
-private theorem dropLeadingWs_le_len (cs : List Char) :
-    (dropLeadingWs cs).length ≤ cs.length := by
-  induction cs with
-  | nil => simp [dropLeadingWs]
-  | cons c cs ih =>
-    simp only [dropLeadingWs]
-    cases isAsciiWs c <;> simp <;> omega
+  suffices ∀ acc, splitFirstChars sep acc (lhs ++ (sep ++ rhs)) =
+      some (String.ofList (acc.reverse ++ lhs), String.ofList rhs) by
+    simpa [List.append_assoc] using this []
+  intro acc
+  induction lhs generalizing acc with
+  | nil =>
+    cases sep with
+    | nil => exact False.elim (hne rfl)
+    | cons s ss => simp [splitFirstChars]
+  | cons c xs ih =>
+    have hd0 : (c :: (xs ++ (sep ++ rhs))).take sep.length ≠ sep := by
+      simpa [List.append_assoc] using hcross 0 (by simp)
+    simp only [List.cons_append, splitFirstChars, beq_false_of_ne hd0, Bool.false_eq_true,
+      ↓reduceIte]
+    simpa [List.append_assoc] using ih (fun i hi => by
+      simpa [List.append_assoc] using hcross (i + 1) (by simp; omega)) (c :: acc)
 
 @[grind =] public theorem splitFirstStr_single_hit (sep : Char) (a b : String)
     (ha : sep ∉ a.toList) :
-    splitFirstStr (String.ofList [sep]) (a ++ String.ofList [sep] ++ b) = some (a, b) := by
-  unfold splitFirstStr
-  have hne : (String.ofList [sep]).isEmpty = false :=
-    String.isEmpty_eq_false_iff.mpr (fun h => by
-      have := congrArg (fun x : String => x.toList) h; simp at this)
-  rw [hne]
-  simp only [Bool.false_eq_true, ↓reduceIte, String.toList_ofList]
-  have h1 : (a ++ String.ofList [sep] ++ b).toList = a.toList ++ [sep] ++ b.toList := by
-    rw [String.toList_append, String.toList_append, String.toList_ofList]
-  rw [h1]
-  have hno : ∀ i, i < a.toList.length → (a.toList.drop i).take 1 ≠ [sep] := by
-    intro i hi heq
-    have hmem : sep ∈ (a.toList.drop i).take 1 := by rw [heq]; simp
-    exact ha (List.mem_of_mem_drop (List.mem_of_mem_take hmem))
-  have hcross : ∀ i, i < a.toList.length →
-      ((a.toList ++ [sep] ++ b.toList).drop i).take 1 ≠ [sep] := by
-    intro i hi heq
-    rw [List.append_assoc, List.drop_append_of_le_length (Nat.le_of_lt hi)] at heq
-    have hsub : ((a.toList.drop i ++ ([sep] ++ b.toList)).take 1) = (a.toList.drop i).take 1 := by
-      apply List.take_append_of_le_length; simp [List.length_drop]; omega
-    rw [hsub] at heq
-    exact hno i hi heq
-  simpa [String.ofList_toList] using
-    splitFirstChars_hit_exact [sep] a.toList b.toList (by simp) hcross
-
-private theorem trimAscii_of_canonicalTok {t : String} (ht : CanonicalTok t) :
-    trimAscii t = t :=
-  trimAscii_of_no_ws ht.2
-
-private theorem trimAscii_space_right {s : String} (hs : trimAscii s = s) (hne : s ≠ "") :
-    trimAscii (s ++ " ") = s := by
-  unfold trimAscii dropTrailingWs
-  cases hsl : s.toList with
-  | nil => exact False.elim (hne (by rw [← String.ofList_toList (s := s), hsl]))
-  | cons c cs =>
-    have hnon : ∀ d, s.toList.getLast? = some d → isAsciiWs d = false := by
-      intro d hd
-      cases hdw : isAsciiWs d with
-      | false => rfl
-      | true =>
-        have hr : ∃ rs, (c :: cs).reverse = d :: rs := by
-          cases hrev : (c :: cs).reverse with
-          | nil => have := congrArg List.reverse hrev; simp at this
-          | cons r rs =>
-            have hg : (c :: cs).getLast? = some r := by
-              rw [List.getLast?_eq_head?_reverse, hrev]; rfl
-            rw [hsl] at hd; rw [hd] at hg; injection hg with eq; exact ⟨rs, eq ▸ rfl⟩
-        obtain ⟨rs, hrs⟩ := hr
-        have hc : isAsciiWs c = false := by
-          cases hcw : isAsciiWs c with
-          | false => rfl
-          | true =>
-            have heq := congrArg (fun x : String => x.toList.length) hs
-            unfold trimAscii dropTrailingWs at heq
-            rw [String.toList_ofList, hsl] at heq
-            have h1 : (dropLeadingWs (c :: cs)).length < (c :: cs).length := by
-              simp only [dropLeadingWs, hcw, ↓reduceIte]
-              have := dropLeadingWs_le_len cs; simp; omega
-            have h2 := dropLeadingWs_le_len (dropLeadingWs (c :: cs)).reverse
-            rw [List.length_reverse] at *; omega
-        have heq := congrArg (fun x : String => x.toList.length) hs
-        unfold trimAscii dropTrailingWs at heq
-        rw [String.toList_ofList, hsl, dropLeadingWs_of_hd hc] at heq
-        have hlen1 : (dropLeadingWs (c :: cs).reverse).length < (c :: cs).length := by
-          rw [hrs]; simp only [dropLeadingWs, hdw, ↓reduceIte]
-          have := dropLeadingWs_le_len rs
-          have hl : (c :: cs).length = (d :: rs).length := by rw [← hrs, List.length_reverse]
-          simp at hl ⊢; omega
-        rw [List.length_reverse] at heq; omega
-    have hc : isAsciiWs c = false := by
-      cases hcw : isAsciiWs c with
-      | false => rfl
-      | true =>
-        have heq := congrArg (fun x : String => x.toList.length) hs
-        unfold trimAscii dropTrailingWs at heq
-        rw [String.toList_ofList, hsl] at heq
-        have h1 : (dropLeadingWs (c :: cs)).length < (c :: cs).length := by
-          simp only [dropLeadingWs, hcw, ↓reduceIte]
-          have := dropLeadingWs_le_len cs; simp; omega
-        have h2 := dropLeadingWs_le_len (dropLeadingWs (c :: cs)).reverse
-        rw [List.length_reverse] at *; omega
-    rw [String.toList_append, hsl, show (" " : String).toList = [' '] by decide]
-    have hdl : dropLeadingWs (c :: cs ++ [' ']) = c :: cs ++ [' '] := by
-      rw [List.cons_append]; exact dropLeadingWs_of_hd hc
-    rw [hdl, List.reverse_append, List.reverse_singleton, List.singleton_append]
-    simp only [dropLeadingWs, show isAsciiWs ' ' = true by decide, ↓reduceIte]
-    have hlast : (c :: cs).reverse = (c :: cs).reverse := rfl
-    cases hrev : (c :: cs).reverse with
-    | nil => have := congrArg List.reverse hrev; simp at this
-    | cons r rs =>
-      have hg : (c :: cs).getLast? = some r := by rw [List.getLast?_eq_head?_reverse, hrev]; rfl
-      have hr : isAsciiWs r = false := hnon r (hsl ▸ hg)
-      rw [dropLeadingWs_of_hd hr, ← hrev, List.reverse_reverse, ← hsl, String.ofList_toList]
-
-private theorem trimAscii_space_left {s : String} (hs : trimAscii s = s) (hne : s ≠ "") :
-    trimAscii (" " ++ s) = s := by
-  have h1 : trimAscii (" " ++ s) =
-      String.ofList (dropTrailingWs (dropLeadingWs (' ' :: s.toList))) := by
-    unfold trimAscii; rw [String.toList_append]; simp
-  rw [h1]
-  simp only [dropLeadingWs, show isAsciiWs ' ' = true by decide, ↓reduceIte]
-  cases hsl : s.toList with
-  | nil => exact False.elim (hne (by rw [← String.ofList_toList (s := s), hsl]))
-  | cons c cs =>
-    have hc : isAsciiWs c = false := by
-      cases hcw : isAsciiWs c with
-      | false => rfl
-      | true =>
-        have heq := congrArg (fun x : String => x.toList.length) hs
-        unfold trimAscii dropTrailingWs at heq
-        rw [String.toList_ofList, hsl] at heq
-        have hlt : (dropLeadingWs (c :: cs)).length < (c :: cs).length := by
-          simp only [dropLeadingWs, hcw, ↓reduceIte]
-          have := dropLeadingWs_le_len cs; simp; omega
-        have hle := dropLeadingWs_le_len (dropLeadingWs (c :: cs)).reverse
-        rw [List.length_reverse] at *; omega
-    have hdl : dropLeadingWs (c :: cs) = c :: cs := dropLeadingWs_of_hd hc
-    have ht : String.ofList (dropTrailingWs (c :: cs)) = s := by
-      have ht0 : trimAscii s = String.ofList (dropTrailingWs (dropLeadingWs s.toList)) := rfl
-      rw [hsl, hdl] at ht0; rw [← ht0, hs]
-    rw [hdl]; exact ht
-
-private theorem splitFirstStr_arrow_hit (a b : String) (ha : '-' ∉ a.toList) :
-    splitFirstStr "->" (a ++ " -> " ++ b) = some (a ++ " ", " " ++ b) := by
-  unfold splitFirstStr
-  have hne : ("->" : String).isEmpty = false := by decide
-  rw [hne]
-  simp only [Bool.false_eq_true, ↓reduceIte]
-  have hstr : (a ++ " -> " ++ b).toList =
-      (a.toList ++ [' ']) ++ ['-', '>'] ++ (' ' :: b.toList) := by
-    rw [String.toList_append, String.toList_append]; simp [List.append_assoc]
-  rw [hstr]
-  have hno_char : '-' ∉ a.toList ++ [' '] := by simp [ha]
-  have hno : ∀ i, i < (a.toList ++ [' ']).length →
-      ((a.toList ++ [' ']).drop i).take 2 ≠ ['-', '>'] := by
-    intro i hi heq
-    have hmem : '-' ∈ ((a.toList ++ [' ']).drop i).take 2 := by rw [heq]; simp
-    exact hno_char (List.mem_of_mem_drop (List.mem_of_mem_take hmem))
-  have hcross : ∀ i, i < (a.toList ++ [' ']).length →
-      (((a.toList ++ [' ']) ++ ['-', '>'] ++ (' ' :: b.toList)).drop i).take 2 ≠ ['-', '>'] := by
-    intro i hi heq
-    rw [List.append_assoc, List.drop_append_of_le_length (Nat.le_of_lt hi)] at heq
-    have hhead : ((a.toList ++ [' ']).drop i ++ (['-', '>'] ++ ' ' :: b.toList)).head? =
-        some ((a.toList ++ [' '])[i]) := by
-      rw [List.head?_eq_getElem?]
-      rw [List.getElem?_append_left (by rw [List.length_drop]; omega)]
-      rw [List.getElem?_drop, Nat.add_zero, List.getElem?_eq_getElem hi]
-    have hfirst := congrArg List.head? heq
-    simp only [List.head?_take] at hfirst
-    rw [hhead] at hfirst
-    injection hfirst with hc
-    exact hno_char (hc ▸ List.getElem_mem hi)
-  have hsep_list : ("->" : String).toList = ['-', '>'] := by decide
-  rw [hsep_list]
-  simpa [String.ofList_toList] using
-    splitFirstChars_hit_exact ['-', '>'] (a.toList ++ [' ']) (' ' :: b.toList) (by simp) hcross
+    splitFirstStr (String.ofList [sep]) (a ++ String.ofList [sep] ++ b) = some (a, b) :=
+  splitFirstStr_of_head_not_mem (by simp) ha
 
 -- ============================================================================
 -- 3. Conversion Table Parser (`all-conversion-table.txt`)
@@ -544,179 +327,77 @@ decreasing_by
   SafePlainTok t.argField ∧ ')' ∉ t.argField.toList ∧
   ∀ e ∈ t.entries, ConvEntryWf e
 
-private theorem not_endsWith_coloncolon_of_last {s : String} {last : Char}
-    (hlast : s.toList.getLast? = some last) (hne : last ≠ ':') :
-    endsWithStr s "::" = false := by
-  unfold endsWithStr
-  apply beq_false_of_ne
-  intro htake
-  cases hsl : s.toList with
-  | nil => rw [hsl] at hlast; cases hlast
-  | cons c cs =>
-    cases hrev : (c :: cs).reverse with
-    | nil => have := congrArg List.reverse hrev; simp at this
-    | cons r rs =>
-      have hg : s.toList.getLast? = some r := by
-        rw [hsl, List.getLast?_eq_head?_reverse, hrev]; rfl
-      rw [hlast] at hg; injection hg with eq
-      have h1 : s.toList.reverse = last :: rs := by rw [hsl, hrev, eq]
-      rw [h1] at htake
-      have hhd := congrArg List.head? htake
-      simp at hhd
-      exact hne hhd
-
 public theorem canonicalLine_of_bounds {s : String}
     (hne : s ≠ "") (hh : '#' ∉ s.toList) (hn : '\n' ∉ s.toList) (hr : '\r' ∉ s.toList)
     (hhead : ∀ c, s.toList.head? = some c → isAsciiWs c = false)
     (hlast : ∀ d, s.toList.getLast? = some d → isAsciiWs d = false ∧ d ≠ '\\') :
     CanonicalLine s := by
-  have htrim : trimAscii s = s := by
-    unfold trimAscii dropTrailingWs
-    cases hsl : s.toList with
-    | nil => exact False.elim (hne (by rw [← String.ofList_toList (s := s), hsl]))
-    | cons c cs =>
-      have hc := hhead c (by rw [hsl]; rfl)
-      rw [dropLeadingWs_of_hd hc]
-      cases hrev : (c :: cs).reverse with
-      | nil => have := congrArg List.reverse hrev; simp at this
-      | cons d rs =>
-        have hgl : s.toList.getLast? = some d := by
-          rw [hsl, List.getLast?_eq_head?_reverse, hrev]; rfl
-        have hd := (hlast d hgl).1
-        rw [dropLeadingWs_of_hd hd, ← hrev, List.reverse_reverse, ← hsl, String.ofList_toList]
-  have hnbs : ¬ endsWithBackslash s := by
-    unfold endsWithBackslash
-    intro hbs
-    have heq := beq_iff_eq.mp hbs
-    exact (hlast '\\' heq).2 rfl
-  exact ⟨hne, hh, hn, hr, htrim, hnbs⟩
-
-private theorem getLast_append_nonempty {α : Type} (xs : List α) {y : α} (ys : List α)
-    (hy : ys.getLast? = some y) : (xs ++ ys).getLast? = some y := by
-  rw [List.getLast?_append, hy]; rfl
-
-private theorem head_append_nonempty {α : Type} {x : α} (xs ys : List α)
-    (hx : xs.head? = some x) : (xs ++ ys).head? = some x := by
-  cases xs with
-  | nil => cases hx
-  | cons a _ => simpa using hx
-
-private theorem safeTok_bounds {s : String} (hs : SafeTok s) :
-    (∀ c, s.toList.head? = some c → isAsciiWs c = false) ∧
-    (∀ d, s.toList.getLast? = some d → isAsciiWs d = false ∧ d ≠ '\\') := by
-  refine ⟨fun c hc => hs.1.2 c (List.mem_of_head? hc), fun d hd => ?_⟩
-  have hm := List.mem_of_getLast? hd
-  exact ⟨hs.1.2 d hm, fun eq => hs.2.2 (eq ▸ hm)⟩
+  refine ⟨hne, hh, hn, hr, trimAscii_of_ends ?_ ?_, fun hbs => ?_⟩
+  · cases hl : s.toList with | nil => trivial | cons c _ => exact hhead c (by simp [hl])
+  · cases hr' : s.toList.reverse with
+    | nil => trivial
+    | cons d _ => exact (hlast d (by rw [List.getLast?_eq_head?_reverse, hr']; rfl)).1
+  · exact (hlast '\\' (beq_iff_eq.mp hbs)).2 rfl
 
 private theorem parseConvEntry_pretty (e : ConvEntry) (he : ConvEntryWf e) :
     parseConvEntry (prettyConvEntry e) = .ok e ∧ CanonicalLine (prettyConvEntry e) ∧
       endsWithStr (prettyConvEntry e) "::" = false := by
-  obtain ⟨hk_safe, hk_no_minus, hv⟩ := he
-  have hk_ne := hk_safe.1.1.1
-  have hk_trim := trimAscii_of_canonicalTok hk_safe.1.1
-  have hk_no_hash := hk_safe.1.2.1
-  have hk_no_nl : '\n' ∉ e.key.toList := fun h => by
-    have := hk_safe.1.1.2 '\n' h; revert this; decide
-  have hk_no_cr : '\r' ∉ e.key.toList := fun h => by
-    have := hk_safe.1.1.2 '\r' h; revert this; decide
-  have hk_b := safeTok_bounds hk_safe.1
   rcases e with ⟨k, val⟩
-  dsimp only at hk_safe hk_no_minus hv hk_ne hk_trim hk_no_hash hk_no_nl hk_no_cr hk_b
-  cases hkn : k.toList with
-  | nil => exact False.elim (hk_ne (by rw [← String.ofList_toList (s := k), hkn]))
-  | cons kc kcs =>
-    have hkh : k.toList.head? = some kc := by rw [hkn]; rfl
-    cases val with
-    | none =>
-      have hparse : parseConvEntry (prettyConvEntry ⟨k, none⟩) = .ok ⟨k, none⟩ := by
-        unfold prettyConvEntry parseConvEntry
-        dsimp only
-        have hs : k ++ " -> error" = k ++ " -> " ++ "error" := by
-          rw [String.append_assoc]; rfl
-        rw [hs, splitFirstStr_arrow_hit k "error" hk_no_minus]
-        dsimp only
-        rw [trimAscii_space_right hk_trim hk_ne,
-          trimAscii_space_left (by decide) (by decide)]
-        have hne : k.isEmpty = false := String.isEmpty_eq_false_iff.mpr hk_ne
-        simp [hne]
-      have hlast_err : (k ++ " -> error").toList.getLast? = some 'r' := by
-        rw [String.toList_append]
-        exact getLast_append_nonempty _ _ (by decide)
-      have hcan : CanonicalLine (prettyConvEntry ⟨k, none⟩) := by
-        unfold prettyConvEntry; dsimp only
-        apply canonicalLine_of_bounds
-        · intro h; have := congrArg String.length h; simp [String.length_append] at this
-        · rw [String.toList_append]; simp [hk_no_hash]
-        · rw [String.toList_append]; simp [hk_no_nl]
-        · rw [String.toList_append]; simp [hk_no_cr]
-        · intro c hc
-          rw [String.toList_append, head_append_nonempty _ _ hkh] at hc
-          exact hk_b.1 c (hkh.trans hc)
-        · intro d hd
-          rw [hlast_err] at hd; injection hd with eq; subst eq; decide
-      have hnend : endsWithStr (prettyConvEntry ⟨k, none⟩) "::" = false := by
-        unfold prettyConvEntry; dsimp only
-        exact not_endsWith_coloncolon_of_last hlast_err (by decide)
-      exact ⟨hparse, hcan, hnend⟩
-    | some s =>
-      obtain ⟨hs_q, hs_hash, hs_nl, hs_cr⟩ := hv
-      have hparse : parseConvEntry (prettyConvEntry ⟨k, some s⟩) = .ok ⟨k, some s⟩ := by
-        unfold prettyConvEntry parseConvEntry
-        dsimp only
-        have hs : k ++ " -> '" ++ s ++ "'" = k ++ " -> " ++ ("'" ++ s ++ "'") := by
-          simp only [show (" -> '" : String) = " -> " ++ "'" from rfl, String.append_assoc]
-        rw [hs, splitFirstStr_arrow_hit k ("'" ++ s ++ "'") hk_no_minus]
-        dsimp only
-        rw [trimAscii_space_right hk_trim hk_ne]
-        have hsq_list : ("'" ++ s ++ "'").toList = '\'' :: (s.toList ++ ['\'']) := by
-          rw [String.toList_append, String.toList_append]; simp
-        have hsq_last : ("'" ++ s ++ "'").toList.getLast? = some '\'' := by
-          rw [String.toList_append, String.toList_append]
-          exact getLast_append_nonempty _ _ (by decide)
-        have hsq_trim : trimAscii ("'" ++ s ++ "'") = "'" ++ s ++ "'" := by
-          apply (canonicalLine_of_bounds
-            (by intro h; have := congrArg (fun x : String => x.toList.length) h
-                rw [hsq_list] at this; simp at this)
-            (by rw [String.toList_append, String.toList_append]; simp [hs_hash])
-            (by rw [String.toList_append, String.toList_append]; simp [hs_nl])
-            (by rw [String.toList_append, String.toList_append]; simp [hs_cr])
-            (fun c hc => by rw [hsq_list] at hc; injection hc with eq; subst eq; decide)
-            (fun d hd => by rw [hsq_last] at hd; injection hd with eq; subst eq; decide)).2.2.2.2.1
-        rw [trimAscii_space_left hsq_trim
-          (by intro h; have := congrArg (fun x : String => x.toList.length) h
-              rw [hsq_list] at this; simp at this)]
-        have hne : k.isEmpty = false := String.isEmpty_eq_false_iff.mpr hk_ne
-        have hnot_err : ("'" ++ s ++ "'" == "error") = false := by
-          apply beq_false_of_ne; intro heq
-          have := congrArg (fun x : String => x.toList.head?) heq
-          rw [String.toList_append, String.toList_append] at this
-          simp at this
-        simp only [hne, Bool.false_eq_true, ↓reduceIte, hnot_err]
-        rw [String.toList_append, String.toList_append]
-        simp [String.ofList_toList]
-      have hlast_q : (k ++ " -> '" ++ s ++ "'").toList.getLast? = some '\'' := by
-        rw [String.toList_append, String.toList_append]
-        exact getLast_append_nonempty _ _ (by decide)
-      have hcan : CanonicalLine (prettyConvEntry ⟨k, some s⟩) := by
-        unfold prettyConvEntry; dsimp only
-        apply canonicalLine_of_bounds
-        · intro h; have := congrArg String.length h; simp [String.length_append] at this
-        · rw [String.toList_append, String.toList_append, String.toList_append]
-          simp [hk_no_hash, hs_hash]
-        · rw [String.toList_append, String.toList_append, String.toList_append]
-          simp [hk_no_nl, hs_nl]
-        · rw [String.toList_append, String.toList_append, String.toList_append]
-          simp [hk_no_cr, hs_cr]
-        · intro c hc
-          rw [String.toList_append, String.toList_append, String.toList_append,
-            List.append_assoc, List.append_assoc, head_append_nonempty _ _ hkh] at hc
-          exact hk_b.1 c (hkh.trans hc)
-        · intro d hd
-          rw [hlast_q] at hd; injection hd with eq; subst eq; decide
-      have hnend : endsWithStr (prettyConvEntry ⟨k, some s⟩) "::" = false := by
-        unfold prettyConvEntry; dsimp only
-        exact not_endsWith_coloncolon_of_last hlast_q (by decide)
-      exact ⟨hparse, hcan, hnend⟩
+  obtain ⟨hk_safe, hk_no_minus, hv⟩ := he
+  dsimp only at hk_safe hk_no_minus hv
+  have hcanK : CanonicalLine k := CanonicalLine.of_safeTok hk_safe.1
+  have hno_m : '-' ∉ (k ++ " ").toList := by
+    rw [String.toList_append]; simp [hk_no_minus]
+  have hk_ne : k.isEmpty = false := String.isEmpty_eq_false_iff.mpr hk_safe.1.1.1
+  cases val with
+  | none =>
+    unfold prettyConvEntry; dsimp only
+    refine ⟨?_, ?_, ?_⟩
+    · have hsp : splitFirstStr "->" (k ++ " -> error") = some (k ++ " ", " error") := by
+        rw [show (" -> error" : String) = " " ++ "->" ++ " error" from rfl,
+          ← String.append_assoc, ← String.append_assoc]
+        exact splitFirstStr_of_head_not_mem (c := '-') (by decide) hno_m
+      unfold parseConvEntry
+      rw [hsp]; dsimp only
+      rw [trimAscii_space_append hcanK]
+      have herr : trimAscii " error" = "error" := by decide
+      simp [herr, hk_ne]
+    · rw [show (" -> error" : String) = " -> " ++ "error" from rfl, ← String.append_assoc]
+      exact hcanK.append_mid CanonicalLine.of_decide
+    · rw [endsWithStr_append_right (by decide)]; decide
+  | some s =>
+    obtain ⟨_, hs_hash, hs_nl, hs_cr⟩ := hv
+    have hs_all : s.toList.all (fun c => c != '#' && c != '\n' && c != '\r') = true := by
+      rw [List.all_eq_true]
+      intro c hc
+      have h1 : c ≠ '#' := fun h => hs_hash (h ▸ hc)
+      have h2 : c ≠ '\n' := fun h => hs_nl (h ▸ hc)
+      have h3 : c ≠ '\r' := fun h => hs_cr (h ▸ hc)
+      simp [h1, h2, h3]
+    have hcanQ : CanonicalLine ("'" ++ s ++ "'") :=
+      CanonicalLine.append_mid CanonicalLine.of_decide CanonicalLine.of_decide hs_all
+    unfold prettyConvEntry; dsimp only
+    refine ⟨?_, ?_, ?_⟩
+    · have hsp : splitFirstStr "->" (k ++ " -> '" ++ s ++ "'") =
+          some (k ++ " ", " " ++ ("'" ++ s ++ "'")) := by
+        have heq : k ++ " -> '" ++ s ++ "'" = (k ++ " ") ++ "->" ++ (" " ++ ("'" ++ s ++ "'")) := by
+          simp only [show (" -> '" : String) = " " ++ ("->" ++ (" " ++ "'")) from rfl,
+            String.append_assoc]
+        rw [heq]
+        exact splitFirstStr_of_head_not_mem (c := '-') (by decide) hno_m
+      unfold parseConvEntry
+      rw [hsp]; dsimp only
+      rw [trimAscii_space_append hcanK, trimAscii_space_prepend, hcanQ.2.2.2.2.1]
+      have hnot_err : ("'" ++ s ++ "'" == "error") = false :=
+        beq_false_of_ne fun heq => by
+          have := congrArg (·.toList.head?) heq
+          simp [String.toList_append] at this
+      simp [hk_ne, hnot_err, String.toList_append, String.ofList_toList]
+    · have heq : k ++ " -> '" ++ s ++ "'" = k ++ " -> " ++ ("'" ++ s ++ "'") := by
+        simp only [show (" -> '" : String) = " -> " ++ "'" from rfl, String.append_assoc]
+      rw [heq]
+      exact hcanK.append_mid hcanQ
+    · unfold endsWithStr; simp [String.toList_append]
 
 private theorem collectNonHeaders_exact (body rest : List String)
     (hbody : ∀ b ∈ body, endsWithStr b "::" = false)
@@ -726,117 +407,61 @@ private theorem collectNonHeaders_exact (body rest : List String)
   | nil =>
     cases rest with
     | nil => rfl
-    | cons r rs =>
-      dsimp only at hrest
-      simp only [List.nil_append, collectNonHeaders, hrest, ↓reduceIte]
+    | cons r rs => simp [collectNonHeaders, hrest]
   | cons b bs ih =>
-    have hb := hbody b List.mem_cons_self
-    have hbs : ∀ x ∈ bs, endsWithStr x "::" = false :=
-      fun x hx => hbody x (List.mem_cons_of_mem b hx)
-    simp only [List.cons_append, collectNonHeaders, hb, Bool.false_eq_true, ↓reduceIte, ih hbs]
+    simp [collectNonHeaders, hbody b List.mem_cons_self,
+      ih (fun x hx => hbody x (List.mem_cons_of_mem b hx))]
 
 private theorem parseConvHeader_pretty (t : ConvTable) (ht : ConvTableWf t) :
     parseConvHeader (prettyConvHeader t) = .ok (t.name, t.argField) ∧
       CanonicalLine (prettyConvHeader t) ∧
       endsWithStr (prettyConvHeader t) "::" = true := by
-  obtain ⟨hn_safe, hn_par, ha_safe, ha_par, _⟩ := ht
-  have hno_par : '(' ∉ t.name.toList := hn_par
-  have h1 : prettyConvHeader t = t.name ++ String.ofList ['('] ++ (t.argField ++ ")::") := by
-    unfold prettyConvHeader; rw [show String.ofList ['('] = "(" by decide]
-    simp [String.append_assoc]
-  have hparse : parseConvHeader (prettyConvHeader t) = .ok (t.name, t.argField) := by
-    unfold parseConvHeader
-    have hsplit : splitFirstStr "(" (prettyConvHeader t) = some (t.name, t.argField ++ ")::") := by
-      rw [h1, show ("(" : String) = String.ofList ['('] by decide]
-      exact splitFirstStr_single_hit '(' t.name (t.argField ++ ")::") hno_par
-    rw [hsplit]
+  obtain ⟨hn_safe, hn_par, ha_safe, _, _⟩ := ht
+  unfold prettyConvHeader
+  refine ⟨?_, ?_, ?_⟩
+  · unfold parseConvHeader
+    rw [show t.name ++ "(" ++ t.argField ++ ")::" = t.name ++ "(" ++ (t.argField ++ ")::") by
+        simp [String.append_assoc],
+      splitFirstStr_of_head_not_mem (c := '(') (by decide) hn_par]
     dsimp only
-    rw [stripSuffixStr_eq t.argField ")::" ]
-    dsimp only
-    rw [String.isEmpty_eq_false_iff.mpr hn_safe.1.1.1,
+    rw [stripSuffixStr_eq]
+    simp [String.isEmpty_eq_false_iff.mpr hn_safe.1.1.1,
       String.isEmpty_eq_false_iff.mpr ha_safe.1.1.1]
-    rfl
-  have hcan : CanonicalLine (prettyConvHeader t) := by
-    unfold prettyConvHeader
-    have hn_nl : '\n' ∉ t.name.toList := fun h => by
-      have := hn_safe.1.1.2 '\n' h; revert this; decide
-    have hn_cr : '\r' ∉ t.name.toList := fun h => by
-      have := hn_safe.1.1.2 '\r' h; revert this; decide
-    have ha_nl : '\n' ∉ t.argField.toList := fun h => by
-      have := ha_safe.1.1.2 '\n' h; revert this; decide
-    have ha_cr : '\r' ∉ t.argField.toList := fun h => by
-      have := ha_safe.1.1.2 '\r' h; revert this; decide
-    have hnb : t.name.toList ≠ [] := by
-      intro h; exact hn_safe.1.1.1 (by rw [← String.ofList_toList (s := t.name), h])
-    cases hnl : t.name.toList with
-    | nil => exact False.elim (hnb hnl)
-    | cons nc ncs =>
-      have hnh : t.name.toList.head? = some nc := by rw [hnl]; rfl
-      apply canonicalLine_of_bounds
-      · intro h; have := congrArg String.length h; simp [String.length_append] at this
-      · rw [String.toList_append, String.toList_append, String.toList_append]
-        simp [hn_safe.1.2.1, ha_safe.1.2.1]
-      · rw [String.toList_append, String.toList_append, String.toList_append]
-        simp [hn_nl, ha_nl]
-      · rw [String.toList_append, String.toList_append, String.toList_append]
-        simp [hn_cr, ha_cr]
-      · intro c hc
-        rw [String.toList_append, String.toList_append, String.toList_append,
-          List.append_assoc, List.append_assoc, head_append_nonempty _ _ hnh] at hc
-        exact (safeTok_bounds hn_safe.1).1 c (hnh.trans hc)
-      · intro d hd
-        have hl : (t.name ++ "(" ++ t.argField ++ ")::").toList.getLast? = some ':' := by
-          rw [String.toList_append, String.toList_append, String.toList_append]
-          exact getLast_append_nonempty _ _ (by decide)
-        rw [hl] at hd; injection hd with eq; subst eq; decide
-  have hend : endsWithStr (prettyConvHeader t) "::" = true := by
-    unfold prettyConvHeader
-    have : t.name ++ "(" ++ t.argField ++ ")::" = (t.name ++ "(" ++ t.argField) ++ ")::" := by
-      simp [String.append_assoc]
-    have : endsWithStr ((t.name ++ "(" ++ t.argField ++ ")") ++ "::") "::" = true :=
-      endsWithStr_eq _ "::"
-    simpa [String.append_assoc] using this
-  exact ⟨hparse, hcan, hend⟩
-
-private theorem parseConvEntries_pretty (es : List ConvEntry)
-    (hes : ∀ e ∈ es, ConvEntryWf e) :
-    parseLineList parseConvEntry (es.map prettyConvEntry) = .ok es := by
-  induction es with
-  | nil => rfl
-  | cons e es ih =>
-    have he := (parseConvEntry_pretty e (hes e List.mem_cons_self)).1
-    have hrest := ih (fun x hx => hes x (List.mem_cons_of_mem e hx))
-    simp only [List.map_cons, parseLineList, he, hrest, bind, Except.bind]
+  · exact ((CanonicalLine.of_safeTok hn_safe.1).append_mid
+      (CanonicalLine.of_safeTok ha_safe.1)).append CanonicalLine.of_decide
+  · rw [endsWithStr_append_right (by decide)]; decide
 
 private theorem parseConvLines_pretty (ts : List ConvTable) (hts : ∀ t ∈ ts, ConvTableWf t) :
     parseConvLines (ts.flatMap fun t => prettyConvHeader t :: t.entries.map prettyConvEntry) =
       .ok ts := by
+  have hent (es : List ConvEntry) (hes : ∀ e ∈ es, ConvEntryWf e) :
+      parseLineList parseConvEntry (es.map prettyConvEntry) = .ok es := by
+    induction es with
+    | nil => rfl
+    | cons e es ih =>
+      simp [parseLineList, (parseConvEntry_pretty e (hes e List.mem_cons_self)).1,
+        ih (fun x hx => hes x (List.mem_cons_of_mem e hx)), bind, Except.bind]
   induction ts with
   | nil => rw [List.flatMap_nil, parseConvLines.eq_1]
   | cons t ts ih =>
     have ht := hts t List.mem_cons_self
     have hts' : ∀ x ∈ ts, ConvTableWf x := fun x hx => hts x (List.mem_cons_of_mem t hx)
-    have hhdr := parseConvHeader_pretty t ht
     have hbody_ne : ∀ b ∈ t.entries.map prettyConvEntry, endsWithStr b "::" = false := by
-      intro b hb
-      obtain ⟨e, he, rfl⟩ := List.mem_map.mp hb
+      intro b hb; obtain ⟨e, he, rfl⟩ := List.mem_map.mp hb
       exact (parseConvEntry_pretty e (ht.2.2.2.2 e he)).2.2
     have hrest_hdr :
         match ts.flatMap (fun u => prettyConvHeader u :: u.entries.map prettyConvEntry) with
         | [] => True
         | r :: _ => endsWithStr r "::" = true := by
       cases ts with
-      | nil => simp
-      | cons u us =>
-        simp only [List.flatMap_cons, List.cons_append]
-        exact (parseConvHeader_pretty u (hts' u List.mem_cons_self)).2.2
+      | nil => trivial
+      | cons u _ => exact (parseConvHeader_pretty u (hts' u List.mem_cons_self)).2.2
     simp only [List.flatMap_cons, List.cons_append]
     rw [parseConvLines.eq_2]
     dsimp only
-    rw [hhdr.1]
-    simp only [bind, Except.bind]
-    rw [collectNonHeaders_exact _ _ hbody_ne hrest_hdr]
-    rw [parseConvEntries_pretty t.entries ht.2.2.2.2, ih hts']
+    rw [(parseConvHeader_pretty t ht).1]
+    simp only [bind, Except.bind, collectNonHeaders_exact _ _ hbody_ne hrest_hdr,
+      hent t.entries ht.2.2.2.2, ih hts']
 
 public theorem parseConvTables_pretty (ts : List ConvTable) (hts : ∀ t ∈ ts, ConvTableWf t) :
     parseConvTables (prettyConvTables ts) = .ok ts := by
@@ -936,276 +561,108 @@ public theorem parseConvTables_pretty (ts : List ConvTable) (hts : ∀ t ∈ ts,
   SafePlainTok c.name ∧ ∀ e ∈ c.exprs, ChipExprWf e
 
 @[grind .] public theorem safeTok_append {a b : String} (ha : SafeTok a) (hb : SafeTok b) :
-    SafeTok (a ++ b) := by
-  have hne : a ++ b ≠ "" := fun heq => ha.1.1 (by simpa using heq : a = "" ∧ b = "").1
-  refine ⟨⟨hne, fun c hc => ?_⟩, fun hm => ?_, fun hm => ?_⟩
-  all_goals
-    rw [String.toList_append, List.mem_append] at *
-    rcases ‹_ ∨ _› with h1 | h2
-    · first | exact ha.1.2 c h1 | exact ha.2.1 h1 | exact ha.2.2 h1
-    · first | exact hb.1.2 c h2 | exact hb.2.1 h2 | exact hb.2.2 h2
+    SafeTok (a ++ b) :=
+  Lex.safeTok_append ha hb
 
 @[grind .] public theorem safePlainTok_append {a b : String}
     (ha : SafePlainTok a) (hb : SafePlainTok b) :
-    SafePlainTok (a ++ b) := by
-  refine ⟨safeTok_append ha.1 hb.1, fun hm => ?_, fun hm => ?_⟩
-  all_goals
-    rw [String.toList_append, List.mem_append] at hm
-    rcases hm with h1 | h2
-    · first | exact ha.2.1 h1 | exact ha.2.2 h1
-    · first | exact hb.2.1 h2 | exact hb.2.2 h2
-
-private theorem safeTok_of_decide {s : String} (h : isSafeTok s = true) : SafeTok s :=
-  safeTok_of_isSafeTok h
+    SafePlainTok (a ++ b) :=
+  Lex.safePlainTok_append ha hb
 
 private theorem parseChipExpr_pretty (e : ChipExpr) (he : ChipExprWf e) :
     parseChipExpr (prettyChipExpr e) = .ok e ∧ SafeTok (prettyChipExpr e) := by
   cases e with
   | allOf chip =>
-    obtain ⟨hs, hpar⟩ := he
-    have hsafe : SafeTok (prettyChipExpr (.allOf chip)) :=
-      safeTok_append (safeTok_append (safeTok_of_decide (by decide)) hs)
-        (safeTok_of_decide (by decide))
-    refine ⟨?_, hsafe⟩
-    unfold prettyChipExpr parseChipExpr; dsimp only
+    refine ⟨?_, safeTok_append (safeTok_append (safeTok_of_isSafeTok (by decide)) he.1)
+      (safeTok_of_isSafeTok (by decide))⟩
     have hsp : stripPrefixStr "ALL_OF(" ("ALL_OF(" ++ chip ++ ")") = some (chip ++ ")") := by
-      have h1 : "ALL_OF(" ++ chip ++ ")" = "ALL_OF(" ++ (chip ++ ")") := by rw [String.append_assoc]
-      rw [h1, stripPrefixStr_eq]
+      rw [String.append_assoc, stripPrefixStr_eq]
+    unfold prettyChipExpr parseChipExpr; dsimp only
     rw [hsp]; dsimp only
     rw [stripSuffixStr_eq]
-    simp [String.isEmpty_eq_false_iff.mpr hs.1.1]
+    simp [String.isEmpty_eq_false_iff.mpr he.1.1.1]
   | commonSubset c1 c2 =>
-    obtain ⟨h1, hc1, hp1, h2, hp2⟩ := he
-    have hsafe : SafeTok (prettyChipExpr (.commonSubset c1 c2)) :=
-      safeTok_append
-        (safeTok_append
-          (safeTok_append
-            (safeTok_append (safeTok_of_decide (by decide)) h1)
-            (safeTok_of_decide (by decide)))
-          h2)
-        (safeTok_of_decide (by decide))
-    refine ⟨?_, hsafe⟩
-    unfold prettyChipExpr parseChipExpr; dsimp only
-    have hpre : startsWithStr ("COMMON_SUBSET(" ++ c1 ++ "," ++ c2 ++ ")") "ALL_OF(" = false :=
-      startsWithStr_ne_head 'C' 'A' _ _
-        (by rw [String.toList_append, String.toList_append, String.toList_append]; rfl)
-        rfl (by decide)
-    have hno_all :
-        stripPrefixStr "ALL_OF(" ("COMMON_SUBSET(" ++ c1 ++ "," ++ c2 ++ ")") = none := by
-      unfold stripPrefixStr; simp [hpre]
-    rw [hno_all]; dsimp only
+    obtain ⟨h1, hc1, _, h2, _⟩ := he
+    refine ⟨?_, safeTok_append (safeTok_append (safeTok_append
+      (safeTok_append (safeTok_of_isSafeTok (by decide)) h1) (safeTok_of_isSafeTok (by decide))) h2)
+      (safeTok_of_isSafeTok (by decide))⟩
+    have hno : stripPrefixStr "ALL_OF(" ("COMMON_SUBSET(" ++ c1 ++ "," ++ c2 ++ ")") = none := by
+      simp [stripPrefixStr, startsWithStr, String.toList_append]
     have hsp : stripPrefixStr "COMMON_SUBSET(" ("COMMON_SUBSET(" ++ c1 ++ "," ++ c2 ++ ")") =
-        some (c1 ++ "," ++ c2 ++ ")") := by
-      have h1 : "COMMON_SUBSET(" ++ c1 ++ "," ++ c2 ++ ")" =
-          "COMMON_SUBSET(" ++ (c1 ++ "," ++ c2 ++ ")") := by
-        simp only [String.append_assoc]
-      rw [h1, stripPrefixStr_eq]
+        some ((c1 ++ "," ++ c2) ++ ")") := by
+      rw [show "COMMON_SUBSET(" ++ c1 ++ "," ++ c2 ++ ")" =
+        "COMMON_SUBSET(" ++ ((c1 ++ "," ++ c2) ++ ")") by simp [String.append_assoc],
+        stripPrefixStr_eq]
+    unfold prettyChipExpr parseChipExpr; dsimp only
+    rw [hno]; dsimp only
     rw [hsp]; dsimp only
-    have hsuf : stripSuffixStr ")" (c1 ++ "," ++ c2 ++ ")") = some (c1 ++ "," ++ c2) := by
-      have : c1 ++ "," ++ c2 ++ ")" = (c1 ++ "," ++ c2) ++ ")" := rfl
-      rw [this]; exact stripSuffixStr_eq _ ")"
-    rw [hsuf]; dsimp only
-    have hcomma : splitFirstStr "," (c1 ++ "," ++ c2) = some (c1, c2) := by
-      rw [show ("," : String) = String.ofList [','] by decide]
-      exact splitFirstStr_single_hit ',' c1 c2 hc1
-    rw [hcomma]
+    rw [stripSuffixStr_eq]; dsimp only
+    rw [splitFirstStr_of_head_not_mem (c := ',') (by decide) hc1]
     simp [String.isEmpty_eq_false_iff.mpr h1.1.1, String.isEmpty_eq_false_iff.mpr h2.1.1]
   | notExt ext =>
-    obtain ⟨hs, hpar⟩ := he
-    have hsafe : SafeTok (prettyChipExpr (.notExt ext)) :=
-      safeTok_append (safeTok_append (safeTok_of_decide (by decide)) hs)
-        (safeTok_of_decide (by decide))
-    refine ⟨?_, hsafe⟩
-    unfold prettyChipExpr parseChipExpr; dsimp only
-    have h1 : startsWithStr ("NOT(" ++ ext ++ ")") "ALL_OF(" = false :=
-      startsWithStr_ne_head 'N' 'A' _ _ (by rw [String.toList_append]; rfl) rfl (by decide)
-    have h2 : startsWithStr ("NOT(" ++ ext ++ ")") "COMMON_SUBSET(" = false :=
-      startsWithStr_ne_head 'N' 'C' _ _ (by rw [String.toList_append]; rfl) rfl (by decide)
+    refine ⟨?_, safeTok_append (safeTok_append (safeTok_of_isSafeTok (by decide)) he.1)
+      (safeTok_of_isSafeTok (by decide))⟩
     have hna : stripPrefixStr "ALL_OF(" ("NOT(" ++ ext ++ ")") = none := by
-      unfold stripPrefixStr; simp [h1]
+      simp [stripPrefixStr, startsWithStr, String.toList_append]
     have hnc : stripPrefixStr "COMMON_SUBSET(" ("NOT(" ++ ext ++ ")") = none := by
-      unfold stripPrefixStr; simp [h2]
-    rw [hna]; dsimp only; rw [hnc]; dsimp only
+      simp [stripPrefixStr, startsWithStr, String.toList_append]
     have hsp : stripPrefixStr "NOT(" ("NOT(" ++ ext ++ ")") = some (ext ++ ")") := by
-      have hstr : "NOT(" ++ ext ++ ")" = "NOT(" ++ (ext ++ ")") := by rw [String.append_assoc]
-      rw [hstr, stripPrefixStr_eq]
+      rw [String.append_assoc, stripPrefixStr_eq]
+    unfold prettyChipExpr parseChipExpr; dsimp only
+    rw [hna]; dsimp only; rw [hnc]; dsimp only
     rw [hsp]; dsimp only
     rw [stripSuffixStr_eq]
-    simp [String.isEmpty_eq_false_iff.mpr hs.1.1]
+    simp [String.isEmpty_eq_false_iff.mpr he.1.1.1]
   | lit ext =>
     obtain ⟨hs, hna, hnc, hnn⟩ := he
     refine ⟨?_, hs⟩
-    unfold prettyChipExpr parseChipExpr; dsimp only
-    have f1 : stripPrefixStr "ALL_OF(" ext = none := by
-      unfold stripPrefixStr; simp [Bool.eq_false_iff.mpr hna]
-    have f2 : stripPrefixStr "COMMON_SUBSET(" ext = none := by
-      unfold stripPrefixStr; simp [Bool.eq_false_iff.mpr hnc]
-    have f3 : stripPrefixStr "NOT(" ext = none := by
-      unfold stripPrefixStr; simp [Bool.eq_false_iff.mpr hnn]
-    rw [f1]; dsimp only; rw [f2]; dsimp only; rw [f3]; dsimp only
-    simp [String.isEmpty_eq_false_iff.mpr hs.1.1]
-
-private theorem list_mapM_except_eq {α β : Type} (f : α → Except String β) (g : α → β)
-    (xs : List α) (h : ∀ x ∈ xs, f x = .ok (g x)) :
-    xs.mapM f = .ok (xs.map g) := by
-  induction xs with
-  | nil => rfl
-  | cons x xs ih =>
-    have hx := h x List.mem_cons_self
-    have hxs := ih (fun y hy => h y (List.mem_cons_of_mem x hy))
-    simp only [List.mapM_cons, hx, hxs, List.map_cons, bind, Except.bind, pure, Except.pure]
+    unfold prettyChipExpr parseChipExpr stripPrefixStr; dsimp only
+    simp [Bool.eq_false_iff.mpr hna, Bool.eq_false_iff.mpr hnc, Bool.eq_false_iff.mpr hnn,
+      String.isEmpty_eq_false_iff.mpr hs.1.1]
 
 private theorem parseChipLine_pretty (c : ChipDecl) (hc : ChipDeclWf c) :
     parseChipLine (prettyChipDecl c) = .ok c ∧ CanonicalLine (prettyChipDecl c) := by
-  obtain ⟨hn, hex⟩ := hc
-  have hn_ne := hn.1.1.1
-  have hn_trim := trimAscii_of_canonicalTok hn.1.1
-  have hn_col : ':' ∉ c.name.toList := hn.2.2
-  have hn_nl : '\n' ∉ c.name.toList := fun hm => by
-    have := hn.1.1.2 '\n' hm; revert this; decide
-  have hn_cr : '\r' ∉ c.name.toList := fun hm => by
-    have := hn.1.1.2 '\r' hm; revert this; decide
-  have hn_b := safeTok_bounds hn.1
   rcases c with ⟨nm, exprs⟩
-  dsimp only at hn hex hn_ne hn_trim hn_col hn_nl hn_cr hn_b
-  cases hnl : nm.toList with
-  | nil => exact False.elim (hn_ne (by rw [← String.ofList_toList (s := nm), hnl]))
-  | cons nc ncs =>
-    have hnh : nm.toList.head? = some nc := by rw [hnl]; rfl
-    cases exprs with
-    | nil =>
-      have hparse : parseChipLine (prettyChipDecl ⟨nm, []⟩) = .ok ⟨nm, []⟩ := by
-        unfold prettyChipDecl parseChipLine
-        simp only [List.isEmpty_nil, ↓reduceIte]
-        have hs : nm ++ ":" = nm ++ String.ofList [':'] ++ "" := by
-          rw [show String.ofList [':'] = ":" by decide]; simp
-        rw [hs]
-        have hhit := splitFirstStr_single_hit ':' nm "" hn_col
-        rw [show String.ofList [':'] = ":" by decide] at hhit
-        rw [hhit]
-        dsimp only
-        rw [hn_trim]
-        have hne : nm.isEmpty = false := String.isEmpty_eq_false_iff.mpr hn_ne
-        simp [hne, tokSplit, tokSplitChars]
-      have hcan : CanonicalLine (prettyChipDecl ⟨nm, []⟩) := by
-        unfold prettyChipDecl; simp only [List.isEmpty_nil, ↓reduceIte]
-        apply canonicalLine_of_bounds
-        · intro h; have := congrArg String.length h; simp [String.length_append] at this
-        · rw [String.toList_append]; simp [hn.1.2.1]
-        · rw [String.toList_append]; simp [hn_nl]
-        · rw [String.toList_append]; simp [hn_cr]
-        · intro ch hch
-          rw [String.toList_append, head_append_nonempty _ _ hnh] at hch
-          exact hn_b.1 ch (hnh.trans hch)
-        · intro d hd
-          have hl : (nm ++ ":").toList.getLast? = some ':' := by
-            rw [String.toList_append]; exact getLast_append_nonempty _ _ (by decide)
-          rw [hl] at hd; injection hd with eq; subst eq; decide
-      exact ⟨hparse, hcan⟩
-    | cons e es =>
-      let toks := (e :: es).map prettyChipExpr
-      have htoks_ne : toks ≠ [] := by simp [toks]
-      have htoks_safe : ∀ t ∈ toks, SafeTok t := by
-        intro t ht
-        obtain ⟨x, hx, rfl⟩ := List.mem_map.mp ht
-        exact (parseChipExpr_pretty x (hex x hx)).2
-      have hcan_rhs := joinSpaces_canonicalLine htoks_ne htoks_safe
-      have hsplit_rhs : tokSplit (" " ++ joinWith " " toks) = toks := by
-        have hws : (" " ++ joinWith " " toks).toList = ' ' :: (joinWith " " toks).toList := by
-          rw [String.toList_append]; simp
-        unfold tokSplit
-        rw [hws]
-        simp only [tokSplitChars, show isAsciiWs ' ' = true by decide, ↓reduceIte]
-        exact tokSplit_join_canonical toks (fun t ht => (htoks_safe t ht).1)
-      have hparse : parseChipLine (prettyChipDecl ⟨nm, e :: es⟩) = .ok ⟨nm, e :: es⟩ := by
-        unfold prettyChipDecl parseChipLine
-        simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte]
-        have hstr : nm ++ ": " ++ joinWith " " toks =
-            nm ++ ":" ++ (" " ++ joinWith " " toks) := by
-          rw [show (": " : String) = ":" ++ " " from rfl,
-            ← String.append_assoc, String.append_assoc]
-        change parseChipLine (nm ++ ": " ++ joinWith " " toks) = .ok ⟨nm, e :: es⟩
-        rw [hstr]
-        unfold parseChipLine
-        have hhit := splitFirstStr_single_hit ':' nm (" " ++ joinWith " " toks) hn_col
-        rw [show String.ofList [':'] = ":" by decide] at hhit
-        rw [hhit]
-        dsimp only
-        rw [hn_trim, hsplit_rhs]
-        have hne : nm.isEmpty = false := String.isEmpty_eq_false_iff.mpr hn_ne
-        simp only [hne, Bool.false_eq_true, ↓reduceIte]
-        have hm : toks.mapM parseChipExpr = .ok (e :: es) := by
-          have hok : (e :: es).mapM (fun x => parseChipExpr (prettyChipExpr x)) =
-              .ok ((e :: es).map id) :=
-            list_mapM_except_eq (fun x => parseChipExpr (prettyChipExpr x)) id (e :: es)
-              (fun x hx => (parseChipExpr_pretty x (hex x hx)).1)
-          have hmap : toks.mapM parseChipExpr =
-              (e :: es).mapM (fun x => parseChipExpr (prettyChipExpr x)) := by
-            simp only [toks, List.mapM_map]; rfl
-          rw [hmap, hok]
-          simp
-        rw [hm]
-        rfl
-      have hcan : CanonicalLine (prettyChipDecl ⟨nm, e :: es⟩) := by
-        unfold prettyChipDecl; simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte]
-        change CanonicalLine (nm ++ ": " ++ joinWith " " toks)
-        obtain ⟨hr_ne, hr_hh, hr_hn, hr_hr, _, hr_bs⟩ := hcan_rhs
-        have hlast_r : ∀ d, (joinWith " " toks).toList.getLast? = some d →
-            isAsciiWs d = false ∧ d ≠ '\\' := by
-          intro d hd
-          have hlast_tok : ∀ ts, ts ≠ [] → (∀ t ∈ ts, SafeTok t) →
-              ∀ x, (joinWith " " ts).toList.getLast? = some x → isAsciiWs x = false := by
-            intro ts hts_ne hts_safe x hx
-            induction ts with
-            | nil => exact False.elim (hts_ne rfl)
-            | cons t ts ih =>
-              cases ts with
-              | nil =>
-                simp only [joinWith] at hx
-                exact (safeTok_bounds (hts_safe t List.mem_cons_self)).2 x hx |>.1
-              | cons u us =>
-                have hjw : joinWith " " (t :: u :: us) = t ++ " " ++ joinWith " " (u :: us) := rfl
-                have hsub : (joinWith " " (t :: u :: us)).toList =
-                    t.toList ++ " ".toList ++ (joinWith " " (u :: us)).toList := by
-                  rw [hjw, String.toList_append, String.toList_append]
-                rw [hsub, List.append_assoc, List.getLast?_append] at hx
-                cases hgl : (joinWith " " (u :: us)).toList.getLast? with
-                | none =>
-                  exfalso
-                  have hu := (joinSpaces_canonicalLine (by simp)
-                    (fun z hz => hts_safe z (List.mem_cons_of_mem t hz))).1
-                  have hnil : (joinWith " " (u :: us)).toList = [] :=
-                    List.getLast?_eq_none_iff.mp hgl
-                  exact hu (by rw [← String.ofList_toList (s := joinWith " " (u :: us)), hnil])
-                | some y =>
-                  rw [List.getLast?_append, hgl] at hx
-                  have hx' : some y = some x := hx
-                  injection hx' with hyx
-                  subst hyx
-                  exact ih (by simp) (fun z hz => hts_safe z (List.mem_cons_of_mem t hz)) hgl
-          exact ⟨hlast_tok toks htoks_ne htoks_safe d hd, fun eq => by
-            subst eq; exact hr_bs (by unfold endsWithBackslash; exact beq_iff_eq.mpr hd)⟩
-        have hgl_append : ∀ d, (nm ++ ": " ++ joinWith " " toks).toList.getLast? = some d →
-            (joinWith " " toks).toList.getLast? = some d := by
-          intro d hd
-          rw [String.toList_append, List.getLast?_append] at hd
-          cases hgl : (joinWith " " toks).toList.getLast? with
-          | none =>
-            exfalso; apply hr_ne
-            have hnil : (joinWith " " toks).toList = [] := List.getLast?_eq_none_iff.mp hgl
-            rw [← String.ofList_toList (s := joinWith " " toks), hnil]
-          | some y => rw [hgl] at hd; simpa using hd
-        apply canonicalLine_of_bounds
-        · intro h; have := congrArg String.length h; simp [String.length_append] at this
-        · rw [String.toList_append, String.toList_append]; simp [hn.1.2.1, hr_hh]
-        · rw [String.toList_append, String.toList_append]; simp [hn_nl, hr_hn]
-        · rw [String.toList_append, String.toList_append]; simp [hn_cr, hr_hr]
-        · intro c hc
-          rw [String.toList_append, String.toList_append, List.append_assoc,
-            head_append_nonempty _ _ hnh] at hc
-          exact hn_b.1 c (hnh.trans hc)
-        · intro d hd; exact hlast_r d (hgl_append d hd)
-      exact ⟨hparse, hcan⟩
+  obtain ⟨hn, hex⟩ := hc
+  dsimp only at hn hex
+  have hcanN : CanonicalLine nm := CanonicalLine.of_safeTok hn.1
+  have hneN : nm.isEmpty = false := String.isEmpty_eq_false_iff.mpr hn.1.1.1
+  cases exprs with
+  | nil =>
+    unfold prettyChipDecl
+    simp only [List.isEmpty_nil, ↓reduceIte]
+    refine ⟨?_, hcanN.append CanonicalLine.of_decide⟩
+    unfold parseChipLine
+    rw [show nm ++ ":" = nm ++ ":" ++ "" by simp,
+      splitFirstStr_of_head_not_mem (c := ':') (by decide) hn.2.2]
+    simp [hcanN.2.2.2.2.1, hneN, tokSplit, tokSplitChars]
+  | cons e es =>
+    let toks := (e :: es).map prettyChipExpr
+    have htoks_safe : ∀ t ∈ toks, SafeTok t := by
+      intro t ht; obtain ⟨x, hx, rfl⟩ := List.mem_map.mp ht
+      exact (parseChipExpr_pretty x (hex x hx)).2
+    unfold prettyChipDecl
+    simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte]
+    refine ⟨?_, hcanN.append_mid (joinSpaces_canonicalLine (by simp) htoks_safe)⟩
+    have hsp : splitFirstStr ":" (nm ++ ": " ++ joinWith " " toks) =
+        some (nm, " " ++ joinWith " " toks) := by
+      rw [show (": " : String) = ":" ++ " " from rfl, ← String.append_assoc, String.append_assoc]
+      exact splitFirstStr_of_head_not_mem (c := ':') (by decide) hn.2.2
+    change parseChipLine (nm ++ ": " ++ joinWith " " toks) = .ok ⟨nm, e :: es⟩
+    unfold parseChipLine
+    rw [hsp]; dsimp only
+    have hsplit : tokSplit (" " ++ joinWith " " toks) = toks := by
+      unfold tokSplit
+      rw [String.toList_append]
+      have hsp : (" " : String).toList = [' '] := by decide
+      rw [hsp, List.singleton_append]
+      simp only [tokSplitChars, show isAsciiWs ' ' = true by decide, ↓reduceIte]
+      exact tokSplit_join_canonical toks fun t ht => (htoks_safe t ht).1
+    rw [hcanN.2.2.2.2.1, hneN, hsplit]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [list_mapM_ok_id parseChipExpr prettyChipExpr (e :: es)
+      (fun x hx => (parseChipExpr_pretty x (hex x hx)).1)]
+    rfl
 
 public theorem parseChipDecls_pretty (cs : List ChipDecl) (hcs : ∀ c ∈ cs, ChipDeclWf c) :
     parseChipDecls (prettyChipDecls cs) = .ok cs := by

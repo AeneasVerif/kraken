@@ -376,45 +376,32 @@ public section
 
 /-! ### BitVec Packing Helpers -/
 
+local macro "bv_bit_grind" : tactic =>
+  `(tactic| (
+    try (apply BitVec.eq_of_getLsbD_eq; intro _i _hi)
+    grind [BitVec.getLsbD_setWidth, BitVec.getLsbD_cast]))
+
 public theorem bv_extract_append_lo {w1 w2 : Nat} (hi : BitVec w1) (lo : BitVec w2) :
-    (hi ++ lo).extractLsb' 0 w2 = lo := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hiLt; simp [BitVec.getLsbD_append, hiLt]
+    (hi ++ lo).extractLsb' 0 w2 = lo := by bv_bit_grind
 
 public theorem bv_extract_append_hi {w1 w2 : Nat} (hi : BitVec w1) (lo : BitVec w2) :
-    (hi ++ lo).extractLsb' w2 w1 = hi := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hiLt
-  simp [BitVec.getLsbD_append, hiLt, show ¬ (w2 + i < w2) by omega]
+    (hi ++ lo).extractLsb' w2 w1 = hi := by bv_bit_grind
 
 public theorem bv_append_extract_hi_lo {w1 w2 : Nat} (bv : BitVec (w1 + w2)) :
-    bv.extractLsb' w2 w1 ++ bv.extractLsb' 0 w2 = bv := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hiLt
-  simp only [BitVec.getLsbD_append, BitVec.getLsbD_extractLsb', Nat.zero_add]
-  by_cases h : i < w2
-  · simp [h]
-  · simp [h, show i - w2 < w1 by omega, show w2 + (i - w2) = i by omega]
+    bv.extractLsb' w2 w1 ++ bv.extractLsb' 0 w2 = bv := by bv_bit_grind
 
 public theorem bv_getLsbD_append_zero1 {s : Nat} (p : BitVec s) :
-    (0#1 ++ p).getLsbD s = false := by
-  simp only [BitVec.getLsbD_append, Nat.lt_irrefl, ↓reduceIte, Nat.sub_self]; rfl
+    (0#1 ++ p).getLsbD s = false := by bv_bit_grind
 
 public theorem bv_getLsbD_append_one1 {s : Nat} (p : BitVec s) :
-    (1#1 ++ p).getLsbD s = true := by
-  simp only [BitVec.getLsbD_append, Nat.lt_irrefl, ↓reduceIte, Nat.sub_self]; rfl
+    (1#1 ++ p).getLsbD s = true := by bv_bit_grind
 
 public theorem bv_extract_append_setWidth {w s : Nat} (h : w ≤ s)
     (tag : BitVec 1) (v : BitVec w) :
-    (tag ++ v.setWidth s).extractLsb' 0 w = v := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hiLt
-  simp [BitVec.getLsbD_append, hiLt, Nat.lt_of_lt_of_le hiLt h]
+    (tag ++ v.setWidth s).extractLsb' 0 w = v := by bv_bit_grind
 
 public theorem bv_tag_append_extract {s : Nat} (bv : BitVec (1 + s)) :
-    (if bv.getLsbD s then 1#1 else 0#1) ++ bv.extractLsb' 0 s = bv := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hiLt
-  simp only [BitVec.getLsbD_append, BitVec.getLsbD_extractLsb', Nat.zero_add]
-  by_cases h : i < s
-  · simp [h]
-  · have : i = s := by omega
-    subst this; cases hb : bv.getLsbD i <;> simp
+    (if bv.getLsbD s then 1#1 else 0#1) ++ bv.extractLsb' 0 s = bv := by bv_bit_grind
 
 /-! ### `QType.unpack_pack` and `QType.pack_unpack_of_valid` -/
 
@@ -467,15 +454,11 @@ theorem QType.pack_unpack_of_valid {t : QType} {bv : BitVec t.size} (h : t.Packe
   h
 
 theorem QType.packedValid_pack (t : QType) (v : t.interp) :
-    t.PackedValid (t.pack v) := by
-  unfold QType.PackedValid
-  rw [QType.unpack_pack]
+    t.PackedValid (t.pack v) :=
+  congrArg t.pack (QType.unpack_pack t v)
 
 theorem QType.pack_inj {t : QType} {v1 v2 : t.interp} (h : t.pack v1 = t.pack v2) : v1 = v2 := by
-  have h1 := QType.unpack_pack t v1
-  have h2 := QType.unpack_pack t v2
-  rw [h] at h1
-  exact h1.symm.trans h2
+  simpa only [QType.unpack_pack] using congrArg t.unpack h
 
 private theorem packArrayWith_unpackArrayWith {t : QType}
     (packElem : t.interp → BitVec t.size)
@@ -483,15 +466,10 @@ private theorem packArrayWith_unpackArrayWith {t : QType}
     (hinv : ∀ bv, packElem (unpackElem bv) = bv) :
     ∀ (n : Nat) (bv : BitVec (t.size * n)),
       QType.packArrayWith packElem n (QType.unpackArrayWith unpackElem n bv) = bv
-  | 0, bv => by
-      apply BitVec.eq_of_getLsbD_eq
-      intro i hi
-      simp only [Nat.mul_zero] at hi
-      omega
+  | 0, _ => by bv_bit_grind
   | n + 1, bv => by
-      simp only [QType.unpackArrayWith, QType.packArrayWith]
-      rw [packArrayWith_unpackArrayWith packElem unpackElem hinv n, hinv]
-      exact bv_append_extract_hi_lo bv
+      simp only [QType.unpackArrayWith, QType.packArrayWith,
+        packArrayWith_unpackArrayWith packElem unpackElem hinv n, hinv, bv_append_extract_hi_lo]
 
 mutual
   theorem QType.packedValid_of_hasNoPadding :
@@ -506,38 +484,10 @@ mutual
     | .either a b, h, bv => by
         simp only [QType.hasNoPadding, Bool.and_eq_true, beq_iff_eq] at h
         rcases h with ⟨⟨hsz, ha⟩, hb⟩
-        unfold QType.PackedValid
-        change (a.either b).pack ((a.either b).unpack bv) = (bv : BitVec (1 + max a.size b.size))
-        let bv' : BitVec (1 + max a.size b.size) := bv
-        have h1 := bv_tag_append_extract bv'
-        change (a.either b).pack
-          (if bv'.getLsbD (max a.size b.size) then Sum.inr (b.unpack (bv'.extractLsb' 0 b.size))
-           else Sum.inl (a.unpack (bv'.extractLsb' 0 a.size))) = bv'
-        cases htag : bv'.getLsbD (max a.size b.size)
-        · simp only [Bool.false_eq_true, ↓reduceIte, QType.pack]
-          rw [QType.packedValid_of_hasNoPadding ha]
-          rw [htag] at h1
-          simp only [Bool.false_eq_true, ↓reduceIte] at h1
-          have heq : (bv'.extractLsb' 0 a.size).setWidth (max a.size b.size) =
-              bv'.extractLsb' 0 (max a.size b.size) := by
-            apply BitVec.eq_of_getLsbD_eq
-            intro i hiLt
-            have hi : i < a.size := by omega
-            simp [hiLt, hi]
-          rw [heq]
-          exact h1
-        · simp only [↓reduceIte, QType.pack]
-          rw [QType.packedValid_of_hasNoPadding hb]
-          rw [htag] at h1
-          simp only [↓reduceIte] at h1
-          have heq : (bv'.extractLsb' 0 b.size).setWidth (max a.size b.size) =
-              bv'.extractLsb' 0 (max a.size b.size) := by
-            apply BitVec.eq_of_getLsbD_eq
-            intro i hiLt
-            have hi : i < b.size := by omega
-            simp [hiLt, hi]
-          rw [heq]
-          exact h1
+        unfold QType.PackedValid; dsimp only [QType.unpack, QType.size] at bv ⊢
+        split <;> dsimp only [QType.pack]
+        · rw [QType.packedValid_of_hasNoPadding hb]; bv_bit_grind
+        · rw [QType.packedValid_of_hasNoPadding ha]; bv_bit_grind
     | .struct _ fs, h, bv => QType.packedValidStruct_of_hasNoPadding h bv
     | .array t n, h, bv =>
         packArrayWith_unpackArrayWith t.pack t.unpack
@@ -547,16 +497,11 @@ mutual
       {fs : QStruct} → QType.hasNoPaddingStruct fs = true →
       (bv : BitVec (QType.sizeStruct fs)) →
       QType.packStruct fs (QType.unpackStruct fs bv) = bv
-    | [], _, bv => by
-        apply BitVec.eq_of_getLsbD_eq
-        intro i hi
-        simp only [QType.sizeStruct] at hi
-        omega
+    | [], _, _ => BitVec.eq_of_getLsbD_eq fun _ hi => nomatch hi
     | (_, t) :: rest, h, bv => by
         simp only [QType.hasNoPaddingStruct, Bool.and_eq_true] at h
         simp only [QType.unpackStruct, QType.packStruct]
-        rw [QType.packedValid_of_hasNoPadding h.1,
-            QType.packedValidStruct_of_hasNoPadding h.2]
+        rw [QType.packedValid_of_hasNoPadding h.1, QType.packedValidStruct_of_hasNoPadding h.2]
         exact bv_append_extract_hi_lo bv
 end
 
@@ -565,26 +510,8 @@ end
 theorem QStruct.fieldNamesDistinct_iff_nodup :
     ∀ (fs : QStruct), QStruct.fieldNamesDistinct fs = true ↔ (fs.map Prod.fst).Nodup
   | [] => by simp [QStruct.fieldNamesDistinct]
-  | (n, t) :: rest => by
-      simp only [QStruct.fieldNamesDistinct, Bool.and_eq_true, Bool.not_eq_true',
-        List.map_cons, List.nodup_cons, QStruct.fieldNamesDistinct_iff_nodup rest]
-      constructor
-      · rintro ⟨hnot, hnodup⟩
-        refine ⟨?_, hnodup⟩
-        intro hmem
-        rw [List.mem_map] at hmem
-        rcases hmem with ⟨p, hp, rfl⟩
-        have hany : rest.any (fun q => q.1 == p.1) = true :=
-          List.any_eq_true.mpr ⟨p, hp, beq_self_eq_true p.1⟩
-        rw [hany] at hnot
-        exact Bool.noConfusion hnot
-      · rintro ⟨hnotmem, hnodup⟩
-        refine ⟨?_, hnodup⟩
-        cases hany : rest.any (fun q => q.1 == n)
-        · rfl
-        · rcases List.any_eq_true.mp hany with ⟨p, hp, hpeq⟩
-          have heq : p.1 = n := beq_iff_eq.mp hpeq
-          exact False.elim (hnotmem (List.mem_map.mpr ⟨p, hp, heq⟩))
+  | (_, _) :: rest => by
+      simp [QStruct.fieldNamesDistinct, QStruct.fieldNamesDistinct_iff_nodup rest]; grind
 
 /-! ### `QResetTree.toResetBits` Length -/
 
@@ -704,77 +631,55 @@ theorem QFns.interp_rmap
 theorem interp_unapp0l {t : QType} (e : QExpr QType.interp QType.interpFn t) :
     (QExpr.unapp0l e).interp = e.interp := by
   cases e with
-  | binop op e1 e2 =>
+  | binop op _ _ =>
       cases op with
-      | app =>
-          rename_i n m
-          cases n with
-          | zero =>
-              simp only [QExpr.unapp0l, QExpr.interp, QUnop.interp, QBinop.interp]
-              apply BitVec.eq_of_getLsbD_eq
-              intro i hiLt
-              have hi : i < m := by omega
-              simp [hi]
-          | succ _ => rfl
+      | @app n _ =>
+          cases n
+          · simp only [QExpr.unapp0l, QExpr.interp, QUnop.interp, QBinop.interp]; bv_bit_grind
+          · rfl
       | _ => rfl
   | _ => rfl
 
 theorem interp_unapp0r {t : QType} (e : QExpr QType.interp QType.interpFn t) :
     (QExpr.unapp0r e).interp = e.interp := by
   cases e with
-  | binop op e1 e2 =>
+  | binop op _ _ =>
       cases op with
-      | app =>
-          rename_i n m
-          cases m with
-          | zero =>
-              simp only [QExpr.unapp0r, QExpr.interp, QUnop.interp, QBinop.interp]
-              apply BitVec.eq_of_getLsbD_eq
-              intro i hiLt
-              have hi : i < n := by omega
-              simp [hi]
-          | succ _ => rfl
+      | @app _ m =>
+          cases m
+          · simp only [QExpr.unapp0r, QExpr.interp, QUnop.interp, QBinop.interp]; bv_bit_grind
+          · rfl
       | _ => rfl
   | _ => rfl
 
 theorem interp_unresizesame {t : QType} (e : QExpr QType.interp QType.interpFn t) :
     (QExpr.unresizesame e).interp = e.interp := by
   cases e with
-  | unop op e1 =>
+  | unop op _ =>
       cases op with
       | resize signed =>
-          rename_i n m
-          simp only [QExpr.unresizesame]
-          split
-          · rename_i h
-            subst h
-            cases signed <;> simp [QExpr.interp, QUnop.interp]
+          simp only [QExpr.unresizesame]; split
+          · next h => subst h; cases signed <;> simp [QExpr.interp, QUnop.interp]
           · rfl
       | _ => rfl
   | _ => rfl
 
 theorem QFns.interp_simplifyForEmit {a b : QType}
     (fs : QFns QType.interp QType.interpFn a b) (x : a.interp) :
-    (QFns.simplifyForEmit fs).interp x = fs.interp x := by
-  apply QFns.interp_rmap
-  · intro _ e
-    rw [interp_unresizesame, interp_unapp0l, interp_unapp0r]
-  · intro _ _; rfl
-  · intro _ _ _ _; rfl
+    (QFns.simplifyForEmit fs).interp x = fs.interp x :=
+  QFns.interp_rmap _ _ _
+    (fun e => by rw [interp_unresizesame, interp_unapp0l, interp_unapp0r])
+    (fun _ => rfl) (fun _ _ => rfl) fs x
 
 /-! ### `QEExpr.pack` Soundness (`interp_eexpr_pack`) -/
 
 private theorem castBits_interp {w1 w2 : Nat} (h : w1 = w2)
     (e : QExpr QType.interp QType.interpFn (.bits w1)) :
-    (QExpr.castBits h e).interp = e.interp.cast h := by
-  subst h
-  rfl
+    (QExpr.castBits h e).interp = e.interp.cast h := by subst h; rfl
 
 private theorem castStruct_interp {name : String} {fs1 fs2 : QStruct} (h : fs1 = fs2)
     (e : QExpr QType.interp QType.interpFn (.struct name fs1)) :
-    (QExpr.castStruct h e).interp = (h ▸ e.interp : QType.interpStruct fs2) := by
-  subst h
-  rfl
+    (QExpr.castStruct h e).interp = (h ▸ e.interp : QType.interpStruct fs2) := by subst h; rfl
 
 private theorem structDrop_fst :
     ∀ (l : QStruct) {n : String} {t : QType} {r : QStruct}
@@ -833,10 +738,7 @@ private theorem lt_two_pow_indexWidth {n off : Nat} (h : off < n) :
     omega
 
 private theorem cast_comm_app {n m : Nat} (a : BitVec n) (b : BitVec m) :
-    ((b ++ a).cast (Nat.add_comm m n)).cast (Nat.add_comm n m) = b ++ a := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro i _
-  simp
+    ((b ++ a).cast (Nat.add_comm m n)).cast (Nat.add_comm n m) = b ++ a := by bv_bit_grind
 
 private theorem interp_eexpr_packArrayWith {t : QType}
     (packElem : QExpr QType.interp QType.interpFn t →
@@ -848,13 +750,10 @@ private theorem interp_eexpr_packArrayWith {t : QType}
         QType.packArrayWith t.pack k (e.interp.sliceFrom t.default off k)
   | _, 0, _ => rfl
   | off, k' + 1, hle => by
-      have hoff : off < n := by omega
       have hmod : off % 2 ^ QType.indexWidth n = off :=
-        Nat.mod_eq_of_lt (lt_two_pow_indexWidth hoff)
-      simp only [QEExpr.packArrayWith, QEExpr.interp]
-      rw [castBits_interp]
-      simp only [QExpr.interp, QBinop.interp, hpack,
-        interp_eexpr_packArrayWith packElem hpack n e (off + 1) k' (by omega),
+        Nat.mod_eq_of_lt (lt_two_pow_indexWidth (by omega))
+      simp only [QEExpr.packArrayWith, QEExpr.interp, castBits_interp, QExpr.interp, QBinop.interp,
+        hpack, interp_eexpr_packArrayWith packElem hpack n e (off + 1) k' (by omega),
         QPath.get, BitVec.toNat_ofNat, hmod, QVec.sliceFrom, QType.packArrayWith]
       exact cast_comm_app _ _
 
@@ -864,32 +763,20 @@ mutual
       (QEExpr.pack t e).interp = t.pack e.interp
     | .bits _, _ => rfl
     | .pair a b, e => by
-        simp only [QEExpr.pack, QEExpr.interp, QType.size]
-        rw [castBits_interp]
-        simp only [QExpr.interp, QBinop.interp, interp_eexpr_pack a, interp_eexpr_pack b,
-          QType.pack]
+        simp only [QEExpr.pack, QEExpr.interp, QType.size, castBits_interp, QExpr.interp,
+          QBinop.interp, interp_eexpr_pack a, interp_eexpr_pack b, QType.pack]
         exact cast_comm_app _ _
     | .either l r, e => by
         simp only [QEExpr.pack, QEExpr.interp, QType.size]
-        cases h : e.interp with
-        | inl v =>
-            dsimp only
-            rw [castBits_interp]
-            simp only [QExpr.interp, QUnop.interp, QBinop.interp,
-              interp_eexpr_pack l, QType.pack]
-            exact cast_comm_app _ _
-        | inr v =>
-            dsimp only
-            rw [castBits_interp]
-            simp only [QExpr.interp, QUnop.interp, QBinop.interp,
-              interp_eexpr_pack r, QType.pack]
-            exact cast_comm_app _ _
+        cases e.interp <;> dsimp only <;>
+          simp only [castBits_interp, QExpr.interp, QUnop.interp, QBinop.interp,
+            interp_eexpr_pack l, interp_eexpr_pack r, QType.pack] <;>
+          exact cast_comm_app _ _
     | .struct name fs, e => interp_eexpr_packStruct name [] fs e
     | .array t n, e => by
-        have h := interp_eexpr_packArrayWith (QEExpr.pack t) (interp_eexpr_pack t) n e 0 n
-          (by omega)
-        rw [sliceFrom_zero_eq] at h
-        exact h
+        dsimp only [QEExpr.pack, QType.pack, QType.size]
+        simpa only [sliceFrom_zero_eq] using
+          interp_eexpr_packArrayWith (QEExpr.pack t) (interp_eexpr_pack t) n e 0 n (by omega)
 
   theorem interp_eexpr_packStruct (name : String) (l : QStruct) :
       (r : QStruct) → (e : QExpr QType.interp QType.interpFn (.struct name (l ++ r))) →

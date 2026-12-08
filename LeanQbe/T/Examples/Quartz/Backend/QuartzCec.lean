@@ -72,6 +72,7 @@ open LeanQbe.T.Examples.Cec.Seq
 open LeanQbe.T.Examples.Cec.IndInv
 open LeanQbe.T.Examples.Cec.Netlist
 open LeanQbe.T.Examples.Quartz
+open scoped LeanQbe.T.Examples.Quartz.Grind
 
 @[expose] public section
 
@@ -86,33 +87,29 @@ def qtypeOfBits (t : QType) (bs : Bits t.size) : t.interp :=
   t.unpack (bitsToBitVec t.size bs)
 
 /-- Compile a combinational `QFns` package to `AigerSeq` (`L = 0`). -/
-def compileQFnsToAigSeq {In Out : QType} (fs : ∀ var fn, QFns var fn In Out) :
-    Option AigerSeq :=
+def compileQFnsToAigSeq {In Out : QType} (fs : ∀ var fn, QFns var fn In Out) : Option AigerSeq :=
   compileWordToAigSeq (flattenQFns fs)
 
 /-- Kernel-fast (`O(N)`) mirror of `compileQFnsToAigSeq`. -/
-def fastCompileQFnsToAigSeq {In Out : QType} (fs : ∀ var fn, QFns var fn In Out) :
-    Option AigerSeq :=
+def fastCompileQFnsToAigSeq {In Out : QType}
+    (fs : ∀ var fn, QFns var fn In Out) : Option AigerSeq :=
   fastRevCompileWordToAigSeq (flattenQFns fs)
 
 /-- Compile a sequential `QSeqModule` to `AigerSeq`. -/
-def compileQSeqToAigSeq {In State Out : QType} (m : QSeqModule In State Out) :
-    Option AigerSeq :=
+def compileQSeqToAigSeq {In State Out : QType} (m : QSeqModule In State Out) : Option AigerSeq :=
   compileWordToAigSeq (flattenQSeq m)
 
 /-- Kernel-fast (`O(N)`) mirror of `compileQSeqToAigSeq`. -/
-def fastCompileQSeqToAigSeq {In State Out : QType} (m : QSeqModule In State Out) :
-    Option AigerSeq :=
+def fastCompileQSeqToAigSeq {In State Out : QType}
+    (m : QSeqModule In State Out) : Option AigerSeq :=
   fastRevCompileWordToAigSeq (flattenQSeq m)
 
 /-- Compile a sequential `QSeqModule` (including `m.bads`) to `Aiger19`. -/
-def compileQSeqToAig19 {In State Out : QType} (m : QSeqModule In State Out) :
-    Option Aiger19 :=
+def compileQSeqToAig19 {In State Out : QType} (m : QSeqModule In State Out) : Option Aiger19 :=
   compileWordToAig19 (flattenQSeq m)
 
 /-- Kernel-fast (`O(N)`) mirror of `compileQSeqToAig19`. -/
-def fastCompileQSeqToAig19 {In State Out : QType} (m : QSeqModule In State Out) :
-    Option Aiger19 :=
+def fastCompileQSeqToAig19 {In State Out : QType} (m : QSeqModule In State Out) : Option Aiger19 :=
   fastRevCompileWordToAig19 (flattenQSeq m)
 
 /-- Typed Quartz security partition over `In`, `State`, and `Out` bit positions. -/
@@ -151,24 +148,36 @@ public section
 
 theorem qtypeOfBits_qtypeToBits (t : QType) (v : t.interp) :
     qtypeOfBits t (qtypeToBits t v) = v := by
-  unfold qtypeOfBits qtypeToBits
-  rw [bitsToBitVec_getLsbD, QType.unpack_pack]
+  unfold qtypeOfBits qtypeToBits; rw [bitsToBitVec_getLsbD, QType.unpack_pack]
 
 theorem sum_singleton (w : Nat) : [w].sum = w := by simp
 
 private theorem bits_cast_packBits_singleton {n : Nat} (t : QType)
-    (h1 : n = [t.size].sum) (h2 : n = t.size) (v : t.interp) :
-    Bits.cast h1.symm (packBits (ws := [t.size]) (t.pack v, ())) =
+    {h1 : [t.size].sum = n} (h2 : n = t.size) (v : t.interp) :
+    Bits.cast h1 (packBits (ws := [t.size]) (t.pack v, ())) =
       Bits.cast h2.symm (qtypeToBits t v) := by
-  subst h2
-  funext i
-  simp only [Bits.cast, packBits, qtypeToBits, Fin.val_cast, i.isLt, ↓reduceDIte]
+  subst h2; funext i; simp [packBits, qtypeToBits, i.isLt]
 
-private theorem unpackBits_singleton_eq_qtypeOfBits {n : Nat} (t : QType)
-    (h1 : n = [t.size].sum) (h2 : n = t.size) (bs : Bits n) :
-    t.unpack (unpackBits (ws := [t.size]) (Bits.cast h1 bs)).1 =
-      qtypeOfBits t (Bits.cast h2 bs) := by
-  rfl
+private theorem qtypeOfBits_of_unpackBits_singleton {n : Nat} {t : QType}
+    {h1 : n = [t.size].sum} {h2 : n = t.size} {bs : Bits n} {v : t.interp}
+    (heq : unpackBits (ws := [t.size]) (Bits.cast h1 bs) = (t.pack v, ())) :
+    qtypeOfBits t (Bits.cast h2 bs) = v :=
+  (congrArg (fun p : BitVec t.size × Unit => t.unpack p.1) heq :
+    qtypeOfBits t (Bits.cast h2 bs) = _).trans (QType.unpack_pack t v)
+
+private theorem quartzComb_out_of_wordComb {In Out : QType}
+    (fs : ∀ var fn, QFns var fn In Out) (hwf : QFns.Wf fs) {nI nO : Nat}
+    {outFn : Bits nI → Bits nO} {hIn' : [In.size].sum = nI} {hOut' : nO = [Out.size].sum}
+    (hIn : nI = In.size) (hOut : nO = Out.size)
+    (hword : ∀ ins : BitVecs [In.size],
+      unpackBits (Bits.cast hOut' (outFn (Bits.cast hIn' (packBits ins)))) =
+        (flattenQFns fs).evalComb ins)
+    (x : In.interp) :
+    qtypeOfBits Out (Bits.cast hOut (outFn (Bits.cast hIn.symm (qtypeToBits In x)))) =
+      (fs QType.interp QType.interpFn).interp x := by
+  have h := hword (In.pack x, ())
+  rw [flattenQFns_sound fs hwf x, bits_cast_packBits_singleton In hIn x] at h
+  exact qtypeOfBits_of_unpackBits_singleton h
 
 theorem fastCompileQFnsToAigSeq_eq {In Out : QType} (fs : ∀ var fn, QFns var fn In Out)
     {g : AigerSeq} (h : fastCompileQFnsToAigSeq fs = some g) :
@@ -187,13 +196,10 @@ theorem fastCompileQSeqToAig19_eq {In State Out : QType} (m : QSeqModule In Stat
 
 /-! ## 3. Combinational Quartz CEC & `Cec.Netlist` Equivalence (`quartzComb_eq_*`) -/
 
-/-- Zero-axiom (`<= std3`) combinational equivalence of two Quartz `QFns` specifications closed by
-`BvFraigVerify.verifyCecFraig`. -/
+/-- Zero-axiom (`<= std3`) combinational equivalence of two Quartz `QFns` specs via FRAIG. -/
 theorem quartzComb_eq_of_fraig {In Out : QType}
-    (fs1 fs2 : ∀ var fn, QFns var fn In Out)
-    (hwf1 : QFns.Wf fs1) (hwf2 : QFns.Wf fs2)
-    {g1 g2 : AigerSeq}
-    (hc1 : compileWordToAigSeq (flattenQFns fs1) = some g1)
+    (fs1 fs2 : ∀ var fn, QFns var fn In Out) (hwf1 : QFns.Wf fs1) (hwf2 : QFns.Wf fs2)
+    {g1 g2 : AigerSeq} (hc1 : compileWordToAigSeq (flattenQFns fs1) = some g1)
     (hc2 : compileWordToAigSeq (flattenQFns fs2) = some g2)
     (hchk : checkMergePairWf g1.toAig g1.outs.toList g2.toAig g2.outs.toList = true)
     (fuel : Nat) (steps : List FraigStep)
@@ -201,17 +207,14 @@ theorem quartzComb_eq_of_fraig {In Out : QType}
       (mergeMiterProb g1.toAig g1.outs.toList g2.toAig g2.outs.toList) steps = true) :
     ∀ x : In.interp,
       (fs1 QType.interp QType.interpFn).interp x =
-        (fs2 QType.interp QType.interpFn).interp x := by
-  intro x
+        (fs2 QType.interp QType.interpFn).interp x := fun x => by
   have heq := wordComb_eq_of_fraig (flattenQFns fs1) (flattenQFns fs2)
     (flattenQFns_checkWf fs1 hwf1) (flattenQFns_checkWf fs2 hwf2) hc1 hc2 hchk fuel steps hver
     (In.pack x, ())
   rw [flattenQFns_sound fs1 hwf1 x, flattenQFns_sound fs2 hwf2 x] at heq
   exact QType.pack_inj (congrArg Prod.fst heq)
 
-/-- Zero-axiom (`<= std3`) combinational equivalence between a Quartz `QFns` reference specification
-and a structural gate-level `ElabNetlist` (`Cec.Netlist.lowerElabToAig_sound`), closed by
-`BvFraigVerify.verifyCecFraig`. -/
+/-- Zero-axiom (`<= std3`) combinational equivalence between `QFns` and an `ElabNetlist`. -/
 theorem quartzComb_eq_netlist {In Out : QType}
     (fs : ∀ var fn, QFns var fn In Out) (hwf : QFns.Wf fs)
     {g : AigerSeq} (hc : compileWordToAigSeq (flattenQFns fs) = some g)
@@ -226,19 +229,13 @@ theorem quartzComb_eq_netlist {In Out : QType}
     ∀ (x : In.interp) (st : Bits nl.flops.size),
       qtypeOfBits Out (Bits.cast hOut
         (evalNetlistOut nl (Bits.cast hIn.symm (qtypeToBits In x)) st)) =
-        (fs QType.interp QType.interpFn).interp x := by
-  have hIn' : nl.piIds.size = [In.size].sum := hIn.trans (sum_singleton In.size).symm
-  have hOut' : nl.poSigs.size = [Out.size].sum := hOut.trans (sum_singleton Out.size).symm
-  intro x st
-  have hword := wordComb_eq_elabNetlist_of_fraig (flattenQFns fs) (flattenQFns_checkWf fs hwf)
-    hc hnlWf hlow hIn' hReg hOut' hchk fuel steps hver (In.pack x, ()) st
-  rw [flattenQFns_sound fs hwf x, bits_cast_packBits_singleton In hIn' hIn x] at hword
-  have hfst := congrArg (fun p => Out.unpack p.1) hword
-  dsimp only at hfst
-  rwa [unpackBits_singleton_eq_qtypeOfBits Out hOut' hOut, QType.unpack_pack] at hfst
+        (fs QType.interp QType.interpFn).interp x := fun x st =>
+  quartzComb_out_of_wordComb (outFn := fun b => evalNetlistOut nl b st) fs hwf hIn hOut
+    (fun ins => wordComb_eq_elabNetlist_of_fraig (flattenQFns fs) (flattenQFns_checkWf fs hwf) hc
+      hnlWf hlow (hIn.trans (sum_singleton _).symm) hReg (hOut.trans (sum_singleton _).symm) hchk
+      fuel steps hver ins st) x
 
-/-- Zero-axiom (`<= std3`) combinational equivalence between a Quartz `QFns` reference specification
-and a parsed structural `NetlistModule` (`lowerNetlist vmod lib = .ok lc`). -/
+/-- Zero-axiom (`<= std3`) combinational equivalence between `QFns` and lowered `NetlistModule`. -/
 theorem quartzComb_eq_loweredNetlist {In Out : QType}
     (fs : ∀ var fn, QFns var fn In Out) (hwf : QFns.Wf fs)
     {g : AigerSeq} (hc : compileWordToAigSeq (flattenQFns fs) = some g)
@@ -253,24 +250,37 @@ theorem quartzComb_eq_loweredNetlist {In Out : QType}
     ∀ (x : In.interp) (st : Bits lc.elabNet.flops.size),
       qtypeOfBits Out (Bits.cast hOut
         (evalNetlistOut lc.elabNet (Bits.cast hIn.symm (qtypeToBits In x)) st)) =
-        (fs QType.interp QType.interpFn).interp x := by
-  have hIn' : lc.elabNet.piIds.size = [In.size].sum := hIn.trans (sum_singleton In.size).symm
-  have hOut' : lc.elabNet.poSigs.size = [Out.size].sum := hOut.trans (sum_singleton Out.size).symm
-  intro x st
-  have hword := wordComb_eq_loweredNetlist_of_fraig (flattenQFns fs) (flattenQFns_checkWf fs hwf)
-    hc hlow hIn' hReg hOut' hchk fuel steps hver (In.pack x, ()) st
-  rw [flattenQFns_sound fs hwf x, bits_cast_packBits_singleton In hIn' hIn x] at hword
-  have hfst := congrArg (fun p => Out.unpack p.1) hword
-  dsimp only at hfst
-  rwa [unpackBits_singleton_eq_qtypeOfBits Out hOut' hOut, QType.unpack_pack] at hfst
+        (fs QType.interp QType.interpFn).interp x := fun x st =>
+  quartzComb_out_of_wordComb (outFn := fun b => evalNetlistOut lc.elabNet b st) fs hwf hIn hOut
+    (fun ins => wordComb_eq_loweredNetlist_of_fraig (flattenQFns fs) (flattenQFns_checkWf fs hwf)
+      hc hlow (hIn.trans (sum_singleton _).symm) hReg (hOut.trans (sum_singleton _).symm) hchk
+      fuel steps hver ins st) x
 
-/-! ## 4. Sequential Quartz → `Cec.Netlist` & `CecFrontDoor19` Equivalence
-  (`quartzSeq_traceEquiv_*`) -/
+/-! ## 4. Sequential Quartz → `Cec.Netlist` & `CecFrontDoor19` Equivalence -/
 
-/-- Zero-axiom (`<= std3`) single-step, `SeqCircuit` `TraceEquiv`, and multi-cycle `stateAt`/`outAt`
-equivalence between a Quartz `QSeqModule` reference specification and an elaborated structural
-gate-level standard-cell & DFF netlist (`Cec.Netlist.lowerElabToAig_sound`), closed by
-`BvFraigVerify.verifyCecFraig`. -/
+private theorem quartzSeq_step_of_wordStep {In State Out : QType}
+    (m : QSeqModule In State Out) (hwf : m.Wf) {nI nR nO : Nat}
+    {nextFn : Bits nI → Bits nR → Bits nR} {outFn : Bits nI → Bits nR → Bits nO}
+    {hIn1 : [In.size].sum = nI} {hReg1 : [State.size].sum = nR}
+    {hReg' : nR = [State.size].sum} {hOut' : nO = [Out.size].sum}
+    (hIn : nI = In.size) (hReg : nR = State.size) (hOut : nO = Out.size)
+    (hStep : ∀ ins regs,
+      unpackBits (Bits.cast hReg' (nextFn (Bits.cast hIn1 (packBits ins))
+        (Bits.cast hReg1 (packBits regs)))) = ((flattenQSeq m).step ins regs).1 ∧
+      unpackBits (Bits.cast hOut' (outFn (Bits.cast hIn1 (packBits ins))
+        (Bits.cast hReg1 (packBits regs)))) = ((flattenQSeq m).step ins regs).2)
+    (st : State.interp) (inp : In.interp) :
+    qtypeOfBits State (Bits.cast hReg (nextFn (Bits.cast hIn.symm (qtypeToBits In inp))
+      (Bits.cast hReg.symm (qtypeToBits State st)))) = (m.stepFn st inp).1 ∧
+    qtypeOfBits Out (Bits.cast hOut (outFn (Bits.cast hIn.symm (qtypeToBits In inp))
+      (Bits.cast hReg.symm (qtypeToBits State st)))) = (m.stepFn st inp).2 := by
+  obtain ⟨hN, hO⟩ := hStep (In.pack inp, ()) (State.pack st, ())
+  rw [flattenQSeq_sound m hwf st inp, bits_cast_packBits_singleton In hIn inp,
+    bits_cast_packBits_singleton State hReg st] at hN hO
+  exact ⟨qtypeOfBits_of_unpackBits_singleton hN, qtypeOfBits_of_unpackBits_singleton hO⟩
+
+/-- Zero-axiom (`<= std3`) single-step, `TraceEquiv`, and multi-cycle `stateAt`/`outAt` equivalence
+between a Quartz `QSeqModule` and an elaborated structural gate-level & DFF `ElabNetlist`. -/
 theorem quartzSeq_traceEquiv_netlist {In State Out : QType}
     (m : QSeqModule In State Out) (hwf : m.Wf)
     {g : AigerSeq} (hc : compileWordToAigSeq (flattenQSeq m) = some g)
@@ -305,42 +315,23 @@ theorem quartzSeq_traceEquiv_netlist {In State Out : QType}
       qtypeOfBits Out (Bits.cast hOut (Cec.Seq.runTrace circ
         (Bits.cast hReg.symm (qtypeToBits State s0))
         (fun t => Bits.cast hIn.symm (qtypeToBits In (inputs t))) k).2) = m.outAt s0 inputs k) := by
-  have hIn' : nl.piIds.size = [In.size].sum := hIn.trans (sum_singleton In.size).symm
-  have hReg' : nl.flops.size = [State.size].sum := hReg.trans (sum_singleton State.size).symm
-  have hOut' : nl.poSigs.size = [Out.size].sum := hOut.trans (sum_singleton Out.size).symm
   obtain ⟨hStep, hTE, hTrace⟩ := wordSeq_traceEquiv_elabNetlist_of_fraig (flattenQSeq m)
-    (flattenQSeq_checkWf m hwf) hc hnlWf hlow hIn' hReg' hOut' hOutSz hNextSz hchk fuel steps hver
-  refine ⟨fun st inp => ?_, hTE, fun s0 inputs k => ?_⟩
-  · obtain ⟨hN, hO⟩ := hStep (In.pack inp, ()) (State.pack st, ())
-    rw [flattenQSeq_sound m hwf st inp, bits_cast_packBits_singleton In hIn' hIn inp,
-      bits_cast_packBits_singleton State hReg' hReg st] at hN hO
-    have hN1 := congrArg (fun p => State.unpack p.1) hN
-    have hO1 := congrArg (fun p => Out.unpack p.1) hO
-    dsimp only at hN1 hO1
-    rw [unpackBits_singleton_eq_qtypeOfBits State hReg' hReg, QType.unpack_pack] at hN1
-    rw [unpackBits_singleton_eq_qtypeOfBits Out hOut' hOut, QType.unpack_pack] at hO1
-    exact ⟨hN1, hO1⟩
-  · let circ := mkElabSeqCircuit nl aig nextLits outLits
-    have hInC : circ.nIn = In.size := hIn
-    have hRegC : circ.nReg = State.size := hReg
-    have hOutC : circ.nOut = Out.size := hOut
-    have hInC' : circ.nIn = [In.size].sum := hIn'
-    have hRegC' : circ.nReg = [State.size].sum := hReg'
-    have hOutC' : circ.nOut = [Out.size].sum := hOut'
-    obtain ⟨hStK, hOutK⟩ :=
-      hTrace (State.pack s0, ()) (fun t => (In.pack (inputs t), ())) k
-    have htrEq : (fun t => Bits.cast hInC'.symm (packBits (ws := [In.size])
-        (In.pack (inputs t), ()))) =
-        (fun t => Bits.cast hInC.symm (qtypeToBits In (inputs t))) := by
-      funext t; exact bits_cast_packBits_singleton In hInC' hInC (inputs t)
-    have hs0Eq : Bits.cast hRegC'.symm (packBits (ws := [State.size]) (State.pack s0, ())) =
-        Bits.cast hRegC.symm (qtypeToBits State s0) :=
-      bits_cast_packBits_singleton State hRegC' hRegC s0
-    rw [WordModule.stepN, flattenQSeq_stateAt m hwf s0 inputs k, hs0Eq, htrEq] at hStK
-    rw [flattenQSeq_outAt m hwf s0 inputs k, hs0Eq, htrEq] at hOutK
-    have hSt1 := congrArg (fun p => State.unpack p.1) hStK
-    have hOut1 := congrArg (fun p => Out.unpack p.1) hOutK
-    exact ⟨hSt1.trans (QType.unpack_pack State _), hOut1.trans (QType.unpack_pack Out _)⟩
+    (flattenQSeq_checkWf m hwf) hc hnlWf hlow (hIn.trans (sum_singleton _).symm)
+    (hReg.trans (sum_singleton _).symm) (hOut.trans (sum_singleton _).symm) hOutSz hNextSz hchk
+    fuel steps hver
+  refine ⟨quartzSeq_step_of_wordStep m hwf hIn hReg hOut hStep, hTE, fun s0 inputs k => ?_⟩
+  obtain ⟨hStK, hOutK⟩ := hTrace (State.pack s0, ()) (fun t => (In.pack (inputs t), ())) k
+  let circ := mkElabSeqCircuit nl aig nextLits outLits
+  have htrEq := funext fun t =>
+    bits_cast_packBits_singleton (n := circ.nIn) In
+      (h1 := (hIn.trans (sum_singleton _).symm : circ.nIn = _).symm) (hIn : circ.nIn = _) (inputs t)
+  have hs0Eq :=
+    bits_cast_packBits_singleton (n := circ.nReg) State
+      (h1 := (hReg.trans (sum_singleton _).symm : circ.nReg = _).symm) (hReg : circ.nReg = _) s0
+  rw [WordModule.stepN, flattenQSeq_stateAt m hwf s0 inputs k, hs0Eq, htrEq] at hStK
+  rw [flattenQSeq_outAt m hwf s0 inputs k, hs0Eq, htrEq] at hOutK
+  exact ⟨qtypeOfBits_of_unpackBits_singleton (h2 := (hReg : circ.nReg = _)) hStK,
+    qtypeOfBits_of_unpackBits_singleton (h2 := (hOut : circ.nOut = _)) hOutK⟩
 
 /-- Zero-axiom (`<= std3`) sequential step & `TraceEquiv` between a Quartz `QSeqModule` and a
 parsed structural `NetlistModule` (`lowerNetlist vmod lib = .ok lc`). -/
@@ -370,22 +361,11 @@ theorem quartzSeq_traceEquiv_loweredNetlist {In State Out : QType}
       (hIn.trans (sum_singleton In.size).symm)
       (hOut.trans (sum_singleton Out.size).symm)
       (fun sG sI => Bits.cast (hReg.trans (sum_singleton State.size).symm) sI = sG) := by
-  have hIn' : lc.elabNet.piIds.size = [In.size].sum := hIn.trans (sum_singleton In.size).symm
-  have hReg' : lc.elabNet.flops.size = [State.size].sum :=
-    hReg.trans (sum_singleton State.size).symm
-  have hOut' : lc.elabNet.poSigs.size = [Out.size].sum := hOut.trans (sum_singleton Out.size).symm
   obtain ⟨hStep, hTE⟩ := wordSeq_traceEquiv_loweredNetlist_of_fraig (flattenQSeq m)
-    (flattenQSeq_checkWf m hwf) hc hlow hIn' hReg' hOut' hOutSz hNextSz hchk fuel steps hver
-  refine ⟨fun st inp => ?_, hTE⟩
-  obtain ⟨hN, hO⟩ := hStep (In.pack inp, ()) (State.pack st, ())
-  rw [flattenQSeq_sound m hwf st inp, bits_cast_packBits_singleton In hIn' hIn inp,
-    bits_cast_packBits_singleton State hReg' hReg st] at hN hO
-  have hN1 := congrArg (fun p => State.unpack p.1) hN
-  have hO1 := congrArg (fun p => Out.unpack p.1) hO
-  dsimp only at hN1 hO1
-  rw [unpackBits_singleton_eq_qtypeOfBits State hReg' hReg, QType.unpack_pack] at hN1
-  rw [unpackBits_singleton_eq_qtypeOfBits Out hOut' hOut, QType.unpack_pack] at hO1
-  exact ⟨hN1, hO1⟩
+    (flattenQSeq_checkWf m hwf) hc hlow (hIn.trans (sum_singleton In.size).symm)
+    (hReg.trans (sum_singleton State.size).symm) (hOut.trans (sum_singleton Out.size).symm)
+    hOutSz hNextSz hchk fuel steps hver
+  exact ⟨quartzSeq_step_of_wordStep m hwf hIn hReg hOut hStep, hTE⟩
 
 /-- Zero-axiom (`<= std3`) sequential `TraceEquiv` between two `QSeqModule`s under an `RMap`. -/
 theorem quartzSeq_traceEquiv_of_fraig {In State1 State2 Out : QType}
@@ -435,95 +415,73 @@ theorem quartzSeq_traceEquiv_from_reset_of_fd19Accept {In State Out : QType}
 
 /-! ## 5. Unbounded Inductive-Invariant Safety (`Cec.IndInv.Model` → `QSeqModule.badAt = false`) -/
 
-/-- Zero-axiom (`<= std3`) per-property unbounded safety theorem for a `QSeqModule`: verifying
-`indInvProb h inv = some p` with `verifyCecFraig` proves both `(flattenQSeq m).Safe inv.prop` and
-that `m.bads[inv.prop]` evaluates to `0#1` at every cycle `k : Nat` from any reset-valid initial
-state `s0`. -/
+private theorem quartzSeq_safeProp_of_wordSafe {In State Out : QType}
+    (m : QSeqModule In State Out) (hwf : m.Wf) {prop : Nat} (hprop : prop < m.bads.length)
+    (hSafe : (flattenQSeq m).Safe prop) :
+    (flattenQSeq m).Safe prop ∧
+    (∀ (k : Nat) (s0 : State.interp) (inputs : Nat → In.interp),
+      m.initState.matchesState s0 →
+      ((m.bads[prop]'hprop) QType.interp QType.interpFn).interp
+        (m.stateAt s0 inputs k, inputs k) = 0#1) := by
+  refine ⟨hSafe, fun k s0 inputs hinit => ?_⟩
+  have hbadF := hSafe k (State.pack s0, ()) (fun t => (In.pack (inputs t), ()))
+    (flattenQSeq_initOk_of_matchesState m s0 hinit)
+  rw [flattenQSeq_badAt m hwf s0 inputs hprop k] at hbadF
+  rcases QType.bool_cases (((m.bads[prop]'hprop) QType.interp QType.interpFn).interp
+      (m.stateAt s0 inputs k, inputs k)) with h0 | h1 <;> simp_all
+
+/-- Zero-axiom (`<= std3`) per-property unbounded safety theorem for a `QSeqModule`. -/
 theorem quartzSeq_safeProp_of_indInv {In State Out : QType}
     (m : QSeqModule In State Out) (hwf : m.Wf)
     {h : Aiger19} (hc : compileWordToAig19 (flattenQSeq m) = some h)
-    {inv : IndInv} (hInvChk : checkIndInvWf h.base.L inv = true)
-    (hprop : inv.prop < m.bads.length)
-    {p : CecProb} (hp : indInvProb h inv = some p)
-    (fuel : Nat) (steps : List FraigStep)
+    {inv : IndInv} (hInvChk : checkIndInvWf h.base.L inv = true) (hprop : inv.prop < m.bads.length)
+    {p : CecProb} (hp : indInvProb h inv = some p) (fuel : Nat) (steps : List FraigStep)
     (hver : verifyCecFraig fuel p steps = true) :
     (flattenQSeq m).Safe inv.prop ∧
     (∀ (k : Nat) (s0 : State.interp) (inputs : Nat → In.interp),
       m.initState.matchesState s0 →
       ((m.bads[inv.prop]'hprop) QType.interp QType.interpFn).interp
-        (m.stateAt s0 inputs k, inputs k) = 0#1) := by
-  have hpropSz : inv.prop < (flattenQSeq m).badSlots.size := by
-    rw [flattenQSeq_badSlots_size m hwf]; exact hprop
-  have hSafe := wordSeq_safe_of_indInv (flattenQSeq m) (flattenQSeq_checkWf m hwf)
-    hc hInvChk hpropSz hp fuel steps hver
-  refine ⟨hSafe, fun k s0 inputs hinit => ?_⟩
-  have hbadF := hSafe k (State.pack s0, ()) (fun t => (In.pack (inputs t), ()))
-    (flattenQSeq_initOk_of_matchesState m s0 hinit)
-  rw [flattenQSeq_badAt m hwf s0 inputs hprop k] at hbadF
-  rcases QType.bool_cases (((m.bads[inv.prop]'hprop) QType.interp QType.interpFn).interp
-      (m.stateAt s0 inputs k, inputs k)) with h0 | h1
-  · exact h0
-  · rw [h1] at hbadF; cases hbadF
+        (m.stateAt s0 inputs k, inputs k) = 0#1) :=
+  quartzSeq_safeProp_of_wordSafe m hwf hprop
+    (wordSeq_safe_of_indInv (flattenQSeq m) (flattenQSeq_checkWf m hwf)
+      hc hInvChk (by rwa [flattenQSeq_badSlots_size m hwf]) hp fuel steps hver)
 
-/-- Zero-axiom (`<= std3`) unbounded safety theorem for a single-property `QSeqModule`
-(`m.bads.length = 1`, `inv.prop = 0`): proves `(flattenQSeq m).Safe 0` AND
-`∀ k s0 inputs, m.initState.matchesState s0 → m.badAt s0 inputs k = false`! -/
+/-- Zero-axiom (`<= std3`) unbounded safety theorem for a single-property `QSeqModule`. -/
 theorem quartzSeq_safe_of_indInv {In State Out : QType}
-    (m : QSeqModule In State Out) (hwf : m.Wf)
-    (hbads1 : m.bads.length = 1)
+    (m : QSeqModule In State Out) (hwf : m.Wf) (hbads1 : m.bads.length = 1)
     {h : Aiger19} (hc : compileWordToAig19 (flattenQSeq m) = some h)
     {inv : IndInv} (hprop0 : inv.prop = 0) (hInvChk : checkIndInvWf h.base.L inv = true)
-    {p : CecProb} (hp : indInvProb h inv = some p)
-    (fuel : Nat) (steps : List FraigStep)
+    {p : CecProb} (hp : indInvProb h inv = some p) (fuel : Nat) (steps : List FraigStep)
     (hver : verifyCecFraig fuel p steps = true) :
     (flattenQSeq m).Safe 0 ∧
     (∀ (k : Nat) (s0 : State.interp) (inputs : Nat → In.interp),
       m.initState.matchesState s0 → m.badAt s0 inputs k = false) := by
   have hprop : inv.prop < m.bads.length := by omega
-  obtain ⟨hSafeW, hSafeQ⟩ :=
-    quartzSeq_safeProp_of_indInv m hwf hc hInvChk hprop hp fuel steps hver
+  obtain ⟨hSafeW, hSafeQ⟩ := quartzSeq_safeProp_of_indInv m hwf hc hInvChk hprop hp fuel steps hver
   refine ⟨hprop0 ▸ hSafeW, fun k s0 inputs hinit => ?_⟩
   have h0 := hSafeQ k s0 inputs hinit
   unfold QSeqModule.badAt
-  cases hb : m.bads with
-  | nil => simp [hb] at hbads1
-  | cons b0 rest =>
-      have hrest : rest = [] := by
-        cases rest with
-        | nil => rfl
-        | cons _ _ => simp [hb] at hbads1
-      subst hrest
-      have hget : m.bads[inv.prop]'hprop = b0 := by simp [hb, hprop0]
-      rw [hget] at h0
-      simp [h0]
+  rcases hb : m.bads with _ | ⟨b0, _ | _⟩
+  · simp [hb] at hbads1
+  · rw [show m.bads[inv.prop]'hprop = b0 by simp [hb, hprop0]] at h0; simp [h0]
+  · simp [hb] at hbads1
 
 /-- `CEC2` / `INV1` wire-certificate safety bridge for `QSeqModule` (`<= std3`). -/
 theorem quartzSeq_safeProp_of_indInv_cecAccept {In State Out : QType}
     (m : QSeqModule In State Out) (hwf : m.Wf)
     {h : Aiger19} (hc : compileWordToAig19 (flattenQSeq m) = some h)
-    {invBs : List UInt8} {inv : IndInv}
-    (hparseInv : parseIndInv invBs h.base.L = some inv)
-    (hprop : inv.prop < m.bads.length)
-    {p : CecProb} (hp : indInvProb h inv = some p)
+    {invBs : List UInt8} {inv : IndInv} (hparseInv : parseIndInv invBs h.base.L = some inv)
+    (hprop : inv.prop < m.bads.length) {p : CecProb} (hp : indInvProb h inv = some p)
     {probBs : List UInt8} (henc : probBs = encodeCecProbOf p)
     (hcec : ∃ p' : CecProb, parseCecProb probBs = some p' ∧ MiterEquiv p'.toMiter) :
     (flattenQSeq m).Safe inv.prop ∧
     (∀ (k : Nat) (s0 : State.interp) (inputs : Nat → In.interp),
       m.initState.matchesState s0 →
       ((m.bads[inv.prop]'hprop) QType.interp QType.interpFn).interp
-        (m.stateAt s0 inputs k, inputs k) = 0#1) := by
-  have hpropSz : inv.prop < (flattenQSeq m).badSlots.size := by
-    rw [flattenQSeq_badSlots_size m hwf]; exact hprop
-  have hSafe := wordSeq_safe_of_indInv_cecAccept (flattenQSeq m) (flattenQSeq_checkWf m hwf)
-    hc hparseInv hpropSz hp henc hcec
-  refine ⟨hSafe, fun k s0 inputs hinit => ?_⟩
-  have hbadF := hSafe k (State.pack s0, ()) (fun t => (In.pack (inputs t), ()))
-    (flattenQSeq_initOk_of_matchesState m s0 hinit)
-  rw [flattenQSeq_badAt m hwf s0 inputs hprop k] at hbadF
-  rcases QType.bool_cases (((m.bads[inv.prop]'hprop) QType.interp QType.interpFn).interp
-      (m.stateAt s0 inputs k, inputs k)) with h0 | h1
-  · exact h0
-  · rw [h1] at hbadF; cases hbadF
+        (m.stateAt s0 inputs k, inputs k) = 0#1) :=
+  quartzSeq_safeProp_of_wordSafe m hwf hprop
+    (wordSeq_safe_of_indInv_cecAccept (flattenQSeq m) (flattenQSeq_checkWf m hwf)
+      hc hparseInv (by rwa [flattenQSeq_badSlots_size m hwf]) hp henc hcec)
 
 /-! ## 6. 2-Copy Self-Composition Hardware Noninterference (`Cec.Seq.SelfComp`) -/
 
@@ -537,35 +495,24 @@ private theorem traceNonInterference_implies_quartzNonInterference {In State Out
   let bS1 : Bits c.nReg := packBits (ws := [State.size]) (State.pack s1, ())
   let bTr0 : Nat → Bits c.nIn := fun t => packBits (ws := [In.size]) (In.pack (tr0 t), ())
   let bTr1 : Nat → Bits c.nIn := fun t => packBits (ws := [In.size]) (In.pack (tr1 t), ())
-  have hInit0 : c.initOk bS0 := flattenQSeq_initOk_of_matchesState m s0 hs0
-  have hInit1 : c.initOk bS1 := flattenQSeq_initOk_of_matchesState m s1 hs1
-  have hReg01 : AgreeOn (qp.toSecPartition m).pubReg bS0 bS1 := by
-    intro i hi
+  have hReg01 : AgreeOn (qp.toSecPartition m).pubReg bS0 bS1 := fun i hi => by
     have hiLt : i.val < State.size := by
       have := i.isLt; simp [WordModule.toSeqCircuit] at this; omega
-    have hq := hAgReg ⟨i.val, hiLt⟩ hi
-    simpa [bS0, bS1, packBits, qtypeToBits, hiLt] using hq
-  have hPI01 : ∀ t, AgreeOn (qp.toSecPartition m).pubPI (bTr0 t) (bTr1 t) := by
-    intro t i hi
-    have hiLt : i.val < In.size := by
-      have := i.isLt; simp [WordModule.toSeqCircuit] at this; omega
-    have hq := hAgPI t ⟨i.val, hiLt⟩ hi
-    simpa [bTr0, bTr1, packBits, qtypeToBits, hiLt] using hq
-  have hAss0 : ∀ t, c.assume (bTr0 t) (Cec.Seq.stateAt c bS0 bTr0 t) :=
-    fun _ _ hcMem => nomatch hcMem
-  have hAss1 : ∀ t, c.assume (bTr1 t) (Cec.Seq.stateAt c bS1 bTr1 t) :=
-    fun _ _ hcMem => nomatch hcMem
-  have hObs := hTNI bS0 bS1 hInit0 hInit1 hReg01 trivial bTr0 bTr1 hPI01 hAss0 hAss1
+    simpa [bS0, bS1, packBits, qtypeToBits, hiLt] using hAgReg ⟨i.val, hiLt⟩ hi
+  have hPI01 : ∀ t, AgreeOn (qp.toSecPartition m).pubPI (bTr0 t) (bTr1 t) := fun t i hi => by
+    have hiLt : i.val < In.size := by have := i.isLt; simp [WordModule.toSeqCircuit] at this; omega
+    simpa [bTr0, bTr1, packBits, qtypeToBits, hiLt] using hAgPI t ⟨i.val, hiLt⟩ hi
+  have hObs := hTNI bS0 bS1 (flattenQSeq_initOk_of_matchesState m s0 hs0)
+    (flattenQSeq_initOk_of_matchesState m s1 hs1) hReg01 trivial bTr0 bTr1 hPI01
+    (fun _ _ hcMem => nomatch hcMem) (fun _ _ hcMem => nomatch hcMem)
     (fun _ => trivial) (fun _ => trivial) k
   intro j hj
-  have hjSum : j.val < c.nOut := by simp [c, WordModule.toSeqCircuit, j.isLt]
-  have hjEq := hObs ⟨j.val, hjSum⟩ hj
+  have hjEq := hObs ⟨j.val, by simp [WordModule.toSeqCircuit, j.isLt]⟩ hj
   rw [WordModule.toSeqCircuit_runTrace_snd (flattenQSeq m) [] (State.pack s0, ())
         (fun t => (In.pack (tr0 t), ())) k,
       WordModule.toSeqCircuit_runTrace_snd (flattenQSeq m) [] (State.pack s1, ())
         (fun t => (In.pack (tr1 t), ())) k,
-      flattenQSeq_outAt m hwf s0 tr0 k,
-      flattenQSeq_outAt m hwf s1 tr1 k] at hjEq
+      flattenQSeq_outAt m hwf s0 tr0 k, flattenQSeq_outAt m hwf s1 tr1 k] at hjEq
   simpa [packBits, qtypeToBits, j.isLt] using hjEq
 
 /-- Zero-axiom (`<= std3`) unbounded hardware noninterference theorem for a Quartz `QSeqModule`:
@@ -629,29 +576,15 @@ theorem quartzMul_eq_of_arisca {w outW : Nat}
         (fs QType.interp QType.interpFn).interp x := by
   intro ⟨a, b⟩
   have hmul := wordMul_eq_of_ariscaUnsigned hwf hL hI hO har b a
-  have hInEq :
-      Bits.cast (by simp [hI]) (packBits (ws := [w, w]) (b, a, ())) =
+  have hInEq : Bits.cast (by simp [hI]) (packBits (ws := [w, w]) (b, a, ())) =
       Bits.cast hI.symm (qtypeToBits (.pair (.bits w) (.bits w)) (a, b)) := by
-    funext i
-    dsimp only [Bits.cast, qtypeToBits]
-    change packBits (ws := [w, w]) (b, a, ()) ⟨i.val, _⟩ = (a ++ b).getLsbD i.val
-    by_cases hlt : i.val < w
-    · simp [packBits, BitVec.getLsbD_append, hlt]
-    · have := i.isLt
-      have hi2 : i.val - w < w := by omega
-      simp [packBits, BitVec.getLsbD_append, hlt, hi2]
+    funext i; have := i.isLt; dsimp only [Bits.cast, qtypeToBits, QType.pack]
+    simp [packBits]; grind
   rw [hInEq] at hmul
-  have hfst := congrArg Prod.fst hmul
-  have houtEq : (unpackBits (ws := [outW]) (Bits.cast (hO.trans (sum_singleton outW).symm)
-      (evalCombBits g (Bits.cast hI.symm (qtypeToBits (.pair (.bits w) (.bits w)) (a, b)))))).1 =
-      qtypeOfBits (.bits outW) (Bits.cast hO
-        (evalCombBits g (Bits.cast hI.symm (qtypeToBits (.pair (.bits w) (.bits w)) (a, b))))) :=
-    rfl
-  rw [houtEq] at hfst
-  rw [hfst, hspec a b]
+  rw [qtypeOfBits_of_unpackBits_singleton (t := .bits outW) (h2 := hO) hmul, hspec a b]
   apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_ofNat]
-  rw [← Nat.mul_mod, Nat.mul_comm]
+  simp only [BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_ofNat, ← Nat.mul_mod,
+    Nat.mul_comm]
 
 /-- `Arisca` `SPEC_MITER` (`spec = 2#32`) bridge for arbitrary combinational Quartz `QFns` specs
 (`outW ≤ 128`, including signed, unsigned, MAC, and mixed-width multipliers; `<= std3`):
@@ -671,11 +604,8 @@ theorem quartzComb_eq_of_ariscaMiter {In : QType} {outW : Nat}
           (fs QType.interp QType.interpFn).interp x := by
   obtain ⟨hI', hO, hword⟩ := wordComb_eq_of_ariscaMiter (flattenQFns fs)
     (flattenQFns_checkWf fs hwf) hw hc hg1 hm har
-  have hI : g1.I = In.size := hI'.trans (sum_singleton In.size)
-  refine ⟨hI, hO, fun x => ?_⟩
-  have hx := hword (In.pack x, ())
-  rw [flattenQFns_sound fs hwf x, bits_cast_packBits_singleton In hI' hI x] at hx
-  exact congrArg Prod.fst hx
+  exact ⟨hI'.trans (sum_singleton In.size), hO,
+    quartzComb_out_of_wordComb fs hwf (hI'.trans (sum_singleton In.size)) hO hword⟩
 
 end
 

@@ -150,21 +150,11 @@ to the general `O(|fields|²)` check for out-of-order fields. -/
 def checkPortLayout (totalBits : Nat) (fields : Array FieldSpan) : Bool :=
   checkContiguous totalBits fields || checkGeneralLayout totalBits fields
 
+@[local grind →]
 private theorem checkContiguousAux_pos_le {totalBits : Nat} {fields : Array FieldSpan}
     {rem idx pos : Nat} (h : checkContiguousAux totalBits fields rem idx pos = true) :
     pos ≤ totalBits := by
-  induction rem generalizing idx pos with
-  | zero =>
-    simp only [checkContiguousAux, beq_iff_eq] at h
-    omega
-  | succ rem' ih =>
-    unfold checkContiguousAux at h
-    split at h
-    · simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
-      have hrec := ih h.2
-      omega
-    · simp only [beq_iff_eq] at h
-      omega
+  induction rem generalizing idx pos <;> grind [checkContiguousAux]
 
 private theorem checkContiguousAux_bounds {totalBits : Nat} {fields : Array FieldSpan}
     {rem idx pos : Nat} (hrem : fields.size ≤ idx + rem)
@@ -172,19 +162,7 @@ private theorem checkContiguousAux_bounds {totalBits : Nat} {fields : Array Fiel
     {j : Nat} (hj1 : idx ≤ j) (hj2 : j < fields.size) :
     0 < fields[j].width ∧ pos ≤ fields[j].offset ∧
       fields[j].offset + fields[j].width ≤ totalBits := by
-  induction rem generalizing idx pos with
-  | zero => omega
-  | succ rem' ih =>
-    unfold checkContiguousAux at h
-    have hlt : idx < fields.size := Nat.lt_of_le_of_lt hj1 hj2
-    simp only [hlt, ↓reduceDIte, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
-    rcases h with ⟨⟨hw, hoff⟩, hrec⟩
-    by_cases heq : j = idx
-    · subst heq
-      have hle := checkContiguousAux_pos_le hrec
-      omega
-    · have hsub := ih (by omega) hrec (by omega)
-      omega
+  induction rem generalizing idx pos <;> grind [checkContiguousAux]
 
 private theorem checkContiguousAux_mono {totalBits : Nat} {fields : Array FieldSpan}
     {rem idx pos : Nat} (hrem : fields.size ≤ idx + rem)
@@ -195,14 +173,12 @@ private theorem checkContiguousAux_mono {totalBits : Nat} {fields : Array FieldS
   | zero => omega
   | succ rem' ih =>
     unfold checkContiguousAux at h
-    have hlt : idx < fields.size := by omega
-    simp only [hlt, ↓reduceDIte, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
-    rcases h with ⟨⟨hw, hoff⟩, hrec⟩
-    by_cases heq : j = idx
-    · subst heq
-      have hk' := checkContiguousAux_bounds (by omega) hrec (by omega) hk
-      omega
-    · exact ih (by omega) hrec (by omega)
+    if heq : j = idx then
+      subst heq
+      have := checkContiguousAux_bounds (fields := fields) (totalBits := totalBits)
+        (rem := rem') (idx := j + 1) (pos := pos + fields[j].width) (j := k)
+      grind
+    else grind
 
 private theorem checkContiguousAux_covers (totalBits : Nat) (fields : Array FieldSpan)
     (rem idx pos x : Nat) (hrem : fields.size ≤ idx + rem)
@@ -210,36 +186,24 @@ private theorem checkContiguousAux_covers (totalBits : Nat) (fields : Array Fiel
     (hx1 : pos ≤ x) (hx2 : x < totalBits) :
     ∃ j : Fin fields.size, idx ≤ j.val ∧ fields[j].contains x = true := by
   induction rem generalizing idx pos with
-  | zero =>
-    simp only [checkContiguousAux, beq_iff_eq] at h
-    omega
+  | zero => grind [checkContiguousAux]
   | succ rem' ih =>
     unfold checkContiguousAux at h
-    split at h
-    · rename_i hlt
-      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
-      rcases h with ⟨⟨hw, hoff⟩, hrec⟩
-      by_cases hIn : x < pos + fields[idx].width
-      · refine ⟨⟨idx, hlt⟩, Nat.le_refl _, ?_⟩
-        rw [FieldSpan.contains_iff]
-        change fields[idx].offset ≤ x ∧ x < fields[idx].offset + fields[idx].width
-        omega
-      · have hx1' : pos + fields[idx].width ≤ x := by omega
-        rcases ih (idx + 1) (pos + fields[idx].width) (by omega) hrec hx1' with ⟨j, hjle, hjc⟩
+    if hlt : idx < fields.size then
+      if x < pos + fields[idx].width then
+        exact ⟨⟨idx, hlt⟩, Nat.le_refl _, by grind [FieldSpan.contains]⟩
+      else
+        obtain ⟨j, hjle, hjc⟩ := ih (idx + 1) (pos + fields[idx].width)
+          (by omega) (by grind) (by omega)
         exact ⟨j, by omega, hjc⟩
-    · simp only [beq_iff_eq] at h
-      omega
+    else grind
 
 private theorem checkDisjointFromAux_sound {fields : Array FieldSpan}
     {j k b : Nat} (h : checkDisjointFromAux fields j k = true)
     (hj : j < fields.size) (hk : k ≤ b) (hb : b < fields.size) :
     fields[j].disjoint fields[b] = true := by
   unfold checkDisjointFromAux at h
-  have hkb : k < fields.size := Nat.lt_of_le_of_lt hk hb
-  simp only [hj, hkb, ↓reduceDIte, Bool.and_eq_true] at h
-  by_cases heq : b = k
-  · subst heq; exact h.1
-  · exact checkDisjointFromAux_sound h.2 hj (by omega) hb
+  if b = k then grind else exact checkDisjointFromAux_sound (k := k + 1) (by grind) hj (by omega) hb
 termination_by fields.size - k
 
 private theorem checkPairwiseDisjointAux_sound {fields : Array FieldSpan}
@@ -247,55 +211,28 @@ private theorem checkPairwiseDisjointAux_sound {fields : Array FieldSpan}
     (haj : j ≤ a) (hab : a < b) (hb : b < fields.size) :
     fields[a].disjoint fields[b] = true := by
   unfold checkPairwiseDisjointAux at h
-  have hj : j < fields.size := by omega
-  simp only [hj, ↓reduceDIte, Bool.and_eq_true] at h
-  by_cases heq : a = j
-  · subst heq
-    exact checkDisjointFromAux_sound h.1 hj hab hb
-  · exact checkPairwiseDisjointAux_sound h.2 (by omega) hab hb
+  if heq : a = j then
+    subst heq; exact checkDisjointFromAux_sound (k := a + 1) (by grind) (by omega) hab hb
+  else exact checkPairwiseDisjointAux_sound (j := j + 1) (by grind) (by omega) hab hb
 termination_by fields.size - j
 
 private theorem checkGeneralLayout_covers {totalBits : Nat} {fields : Array FieldSpan}
     (h : checkGeneralLayout totalBits fields = true) (x : Nat) (hx : x < totalBits) :
     ∃ j : Fin fields.size, fields[j].contains x = true := by
-  unfold checkGeneralLayout at h
-  simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
-  rcases h with ⟨⟨_, _⟩, hcov⟩
-  rcases hcov with hzero | ⟨h0, hstep⟩
+  simp only [checkGeneralLayout, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq,
+    Array.any_eq_true, Array.all_eq_true, decide_eq_true_eq] at h
+  rcases h with ⟨_, hzero | ⟨⟨j0, hj0, h0⟩, hstep⟩⟩
   · omega
   · induction x with
-    | zero =>
-      rw [Array.any_eq_true] at h0
-      rcases h0 with ⟨j, hjLt, hj⟩
-      simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hj
-      refine ⟨⟨j, hjLt⟩, ?_⟩
-      rw [FieldSpan.contains_iff]
-      change fields[j].offset ≤ 0 ∧ 0 < fields[j].offset + fields[j].width
-      omega
+    | zero => exact ⟨⟨j0, hj0⟩, by grind [FieldSpan.contains]⟩
     | succ x ih =>
-      rcases ih (by omega) with ⟨j, hj⟩
-      rw [FieldSpan.contains_iff] at hj
-      by_cases hlt : x + 1 < fields[j].offset + fields[j].width
-      · refine ⟨j, ?_⟩
-        rw [FieldSpan.contains_iff]
-        omega
-      · have hend : fields[j].offset + fields[j].width = x + 1 := by omega
-        rw [Array.all_eq_true] at hstep
-        have hstepJ := hstep j.val j.isLt
-        simp only [Bool.or_eq_true, decide_eq_true_eq] at hstepJ
-        change totalBits ≤ fields[j].offset + fields[j].width ∨ _ at hstepJ
-        rcases hstepJ with hge | hnext
-        · omega
-        · rw [Array.any_eq_true] at hnext
-          rcases hnext with ⟨g, hg, hgn⟩
-          simp only [Bool.and_eq_true, decide_eq_true_eq] at hgn
-          refine ⟨⟨g, hg⟩, ?_⟩
-          rw [FieldSpan.contains_iff]
-          have hOff : fields[(⟨g, hg⟩ : Fin fields.size)].offset = fields[g].offset := rfl
-          have hWid : fields[(⟨g, hg⟩ : Fin fields.size)].width = fields[g].width := rfl
-          have hjOff : fields[j.val].offset = fields[j].offset := rfl
-          have hjWid : fields[j.val].width = fields[j].width := rfl
-          omega
+      obtain ⟨j, hj⟩ := ih (by omega)
+      if x + 1 < fields[j].offset + fields[j].width then
+        exact ⟨j, by grind [FieldSpan.contains]⟩
+      else
+        rcases hstep j.val j.isLt with hge | ⟨g, hg, hgn⟩
+        · grind [FieldSpan.contains]
+        · exact ⟨⟨g, hg⟩, by grind [FieldSpan.contains]⟩
 
 /-- Verified field / bus layout partitioning `totalBits` port bits into disjoint, bounded,
 covering `FieldSpan` slices. -/
@@ -367,14 +304,7 @@ def empty : PortLayout 0 where
 /-- Single-bus layout covering all `n` bits (`n > 0`) as field `0`. -/
 def single (n : Nat) (hn : 0 < n) : PortLayout n where
   fields := #[⟨0, n⟩]
-  wf := by
-    unfold checkPortLayout checkContiguous checkContiguousAux
-    have h1 : decide (0 < n) = true := decide_eq_true hn
-    simp only [List.size_toArray, List.length_cons, List.length_nil, Nat.zero_add,
-      Nat.zero_lt_one, ↓reduceDIte, List.getElem_toArray, List.getElem_cons_zero, h1,
-      beq_self_eq_true, Bool.and_self, Bool.true_and]
-    unfold checkContiguousAux
-    simp
+  wf := by simp [checkPortLayout, checkContiguous, checkContiguousAux, hn]
 
 /-- Build contiguous field spans `[pos, pos + w)` from a list of positive widths. -/
 def mkSpans : List Nat → Nat → List FieldSpan
@@ -455,15 +385,12 @@ private theorem findFieldAux_some_spec {fields : Array FieldSpan} {bit idx : Nat
     {res : Fin fields.size} (h : findFieldAux fields bit idx = some res) :
     idx ≤ res.val ∧ fields[res].contains bit = true := by
   unfold findFieldAux at h
-  split at h
-  · rename_i hlt
+  if hlt : idx < fields.size then
+    simp only [hlt, ↓reduceDIte] at h
     split at h
-    · rename_i hcont
-      cases h
-      exact ⟨Nat.le_refl _, hcont⟩
-    · have hrec := findFieldAux_some_spec h
-      exact ⟨Nat.le_of_lt (Nat.lt_of_lt_of_le (Nat.lt_succ_self _) hrec.1), hrec.2⟩
-  · cases h
+    · grind
+    · have := findFieldAux_some_spec h; grind
+  else simp [hlt] at h
 termination_by fields.size - idx
 
 private theorem findFieldAux_complete {fields : Array FieldSpan} {bit idx : Nat}
@@ -474,14 +401,7 @@ private theorem findFieldAux_complete {fields : Array FieldSpan} {bit idx : Nat}
   simp only [hlt, ↓reduceDIte]
   split
   · rfl
-  · rename_i hnc
-    have hne : idx ≠ j.val := by
-      intro heq
-      have hjeq : (⟨idx, hlt⟩ : Fin fields.size) = j := Fin.ext heq
-      have hidx : fields[idx] = fields[j] := congrArg (fun x : Fin fields.size => fields[x]) hjeq
-      rw [hidx] at hnc
-      exact hnc hc
-    exact findFieldAux_complete (by omega) hc
+  · exact findFieldAux_complete (by grind) hc
 termination_by fields.size - idx
 
 /-- Total mapping from bit index `i : Fin totalBits` to its unique owning field index in
@@ -559,25 +479,12 @@ private theorem checkFieldAcyclicAux_sound {edges : Array FieldEdge} {ranks : Ar
       ∃ (hs : edges[k].src < ranks.size) (hd : edges[k].dst < ranks.size),
         ranks[edges[k].src] < ranks[edges[k].dst] := by
   induction rem generalizing idx with
-  | zero =>
-    intro k hk hlt
-    omega
+  | zero => omega
   | succ rem' ih =>
     intro k hk hlt
-    unfold checkFieldAcyclicAux at h
-    have hidx : idx < edges.size := Nat.lt_of_le_of_lt hk hlt
-    simp only [hidx, ↓reduceDIte, Bool.and_eq_true] at h
-    by_cases heq : k = idx
-    · subst heq
-      have hi := h.1
-      split at hi
-      · rename_i hs
-        split at hi
-        · rename_i hd
-          exact ⟨hs, hd, decide_eq_true_eq.mp hi⟩
-        · cases hi
-      · cases hi
-    · exact ih (by omega) h.2 k (by omega) hlt
+    simp [checkFieldAcyclicAux, show idx < edges.size by omega] at h
+    if heq : k = idx then exact heq ▸ h.1
+    else exact ih (idx := idx + 1) (by omega) h.2 k (by omega) hlt
 
 theorem checkFieldAcyclic_sound {edges : Array FieldEdge} {ranks : Array Nat}
     (h : checkFieldAcyclic edges ranks = true) :
@@ -657,18 +564,7 @@ def hasFieldEdgeAux (edges : Array FieldEdge) (target : FieldEdge)
 theorem hasFieldEdgeAux_sound {edges : Array FieldEdge} {target : FieldEdge}
     {rem idx : Nat} (h : hasFieldEdgeAux edges target rem idx = true) :
     target ∈ edges := by
-  induction rem generalizing idx with
-  | zero => cases h
-  | succ rem' ih =>
-    unfold hasFieldEdgeAux at h
-    split at h
-    · rename_i hlt
-      simp only [Bool.or_eq_true, beq_iff_eq] at h
-      rcases h with heq | hrec
-      · rw [← heq]
-        exact Array.getElem_mem hlt
-      · exact ih hrec
-    · cases h
+  induction rem generalizing idx <;> grind [hasFieldEdgeAux, Array.getElem_mem]
 
 /-- Build a `FieldDep` directly from an explicit list of field edges `edges`. -/
 def FieldDep.ofEdges {k : Nat} (inFields outFields : Fin k → Nat)

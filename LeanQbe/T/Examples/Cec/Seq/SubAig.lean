@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
-import LeanQbe.T.Examples.Cec.Seq.AigGrind
+public import LeanQbe.T.Examples.Cec.Seq.AigGrind
 
 /-!
 # Reusable Sub-AIG Embedding & Guarded Compare-Point Helpers (`Cec.Seq.SubAig`)
@@ -49,43 +49,13 @@ theorem evalLit_xor_and_one (g : Aig) (ρ : Nat → Bool) (base l : UInt32) :
 
 theorem evalLit_congr_atoms {g : Aig} {ρ1 ρ2 : Nat → Bool}
     (h : ∀ n, 1 ≤ n → n ≤ g.A → ρ1 n = ρ2 n) (l : UInt32) :
-    g.evalLit ρ1 l = g.evalLit ρ2 l := by
-  have hInit : Aig.initVals g.A ρ1 = Aig.initVals g.A ρ2 := by
-    apply Array.ext
-    · simp [Aig.initVals]
-    · intro i hi1 _
-      simp only [Aig.initVals, Array.getElem_ofFn]
-      split
-      · rfl
-      · next hne =>
-        have hiPos : 1 ≤ i := by
-          have : i ≠ 0 := by intro hz; subst hz; simp at hne
-          omega
-        have hiLe : i ≤ g.A := by
-          simp only [Aig.initVals, Array.size_ofFn] at hi1
-          omega
-        exact h i hiPos hiLe
-  simp [Aig.evalLit, Aig.evalNode, Aig.evalNodes, hInit]
+    g.evalLit ρ1 l = g.evalLit ρ2 l :=
+  AigGrind.evalLit_congr_atoms h l
 
 theorem eval_atom_two_mul {g : Aig} (ρ : Nat → Bool) {k : Nat}
     (h1 : 1 ≤ k) (hk : k ≤ g.A) (hb : 2 * (g.A + 1) < 4294967296) :
-    g.evalLit ρ (UInt32.ofNat (2 * k)) = ρ k := by
-  have h2k : (UInt32.ofNat (2 * k)).toNat = 2 * k := by
-    simp [UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by omega : 2 * k < 4294967296)]
-  have hlsr : ((UInt32.ofNat (2 * k)) >>> 1).toNat = k :=
-    lsr1_u32_two_mul_lt (by omega : k < g.A + 1) hb
-  have hand : ((UInt32.ofNat (2 * k)) &&& 1) = 0 := by
-    apply congrArg UInt32.ofBitVec
-    apply BitVec.eq_of_toNat_eq
-    change ((UInt32.ofNat (2 * k)) &&& 1).toNat = (0 : UInt32).toNat
-    rw [UInt32.toNat_and, show (1 : UInt32).toNat = 1 from rfl,
-      show (0 : UInt32).toNat = 0 from rfl, Nat.and_one_is_mod, h2k]
-    omega
-  unfold Aig.evalLit
-  rw [hlsr, hand]
-  have hne : ((0 : UInt32) != 0) = false := by decide
-  rw [hne, Bool.xor_false]
-  exact Aig.evalNode_atom g ρ h1 hk
+    g.evalLit ρ (UInt32.ofNat (2 * k)) = ρ k :=
+  AigGrind.evalLit_atom_two_mul g ρ h1 hk (by omega)
 
 /-! ## 2. Sub-AIG Embedding (`appendSubAig`) -/
 
@@ -108,28 +78,12 @@ private theorem lsr1_remapSubLit_lt {subA baseA baseN k bound : Nat}
     (hk : baseA + 1 + baseN + k ≤ bound) :
     ((remapSubLit subA baseA baseN atomLits l) >>> 1).toNat < bound := by
   dsimp only [remapSubLit]
-  have hneg : ∀ b : UInt32, ((b ^^^ (l &&& 1)) >>> 1).toNat = (b >>> 1).toNat := by
-    intro b
-    rcases u32_and_one_cases l with h0 | h1
-    · rw [h0]
-      have hz : b ^^^ 0 = b := by simp
-      rw [hz]
-    · rw [h1]; exact lsr1_xor_one_eq b
-  rw [hneg]
+  rw [AigGrind.u32_xor_and1_lsr1]
   split
-  · have h0 : ((0 : UInt32) >>> 1).toNat = 0 := by decide
-    rw [h0]
-    omega
-  · next hnz =>
-    split
-    · next hle =>
-      have h1 : 1 ≤ (l >>> 1).toNat := by omega
-      exact Nat.lt_of_lt_of_le (hAtoms _ h1 hle) (by omega)
-    · next hgt =>
-      have hsub : baseA + 1 + baseN + ((l >>> 1).toNat - (subA + 1)) <
-          baseA + 1 + baseN + k := by omega
-      rw [lsr1_u32_two_mul_lt hsub hbound]
-      omega
+  · aig_step_grind
+  · split
+    · exact Nat.lt_of_lt_of_le (hAtoms _ (by omega) ‹_›) (by omega)
+    · rw [lsr1_u32_two_mul_lt (N := baseA + 1 + baseN + k) (by omega) hbound]; omega
 
 /-- Append the first `k` gates of `sub` onto `g` starting at `baseN = g.nodes.size`. -/
 def appendSubAigAux (g sub : Aig) (atomLits : Nat → UInt32) (baseN : Nat) : Nat → Aig
@@ -153,43 +107,30 @@ private theorem appendSubAigAux_A (g sub : Aig) (atomLits : Nat → UInt32)
     (appendSubAigAux g sub atomLits baseN k).A = g.A := by
   induction k with
   | zero => rfl
-  | succ k ih =>
-    dsimp only [appendSubAigAux]
-    split
-    · simp only [Aig.pushNode]; exact ih
-    · exact ih
+  | succ k ih => dsimp only [appendSubAigAux]; split <;> aig_step_grind
 
 private theorem appendSubAigAux_size (g sub : Aig) (atomLits : Nat → UInt32)
     {k : Nat} (hk : k ≤ sub.nodes.size) :
     (appendSubAigAux g sub atomLits g.nodes.size k).nodes.size = g.nodes.size + k := by
   induction k with
-  | zero => simp [appendSubAigAux]
+  | zero => rfl
   | succ k ih =>
     have hk' : k < sub.nodes.size := hk
-    dsimp only [appendSubAigAux]
-    simp only [hk', ↓reduceDIte, Aig.pushNode, Array.size_push]
-    rw [ih (Nat.le_of_lt hk')]
-    omega
+    simp only [appendSubAigAux, hk', ↓reduceDIte, Aig.pushNode, Array.size_push,
+      ih (Nat.le_of_lt hk')]; omega
 
 private theorem appendSubAigAux_extends (g sub : Aig) (atomLits : Nat → UInt32)
     (baseN k : Nat) :
     g ≤ appendSubAigAux g sub atomLits baseN k := by
   induction k with
   | zero => exact Aig.extends_rfl g
-  | succ k ih =>
-    dsimp only [appendSubAigAux]
-    split
-    · exact Aig.extends_trans ih (Aig.pushNode_extends _ _ _)
-    · exact ih
+  | succ k ih => dsimp only [appendSubAigAux]; split <;> aig_step_grind
 
 private theorem appendSubAigAux_step_extends (g sub : Aig) (atomLits : Nat → UInt32)
     (baseN k : Nat) :
     appendSubAigAux g sub atomLits baseN k ≤
       appendSubAigAux g sub atomLits baseN (k + 1) := by
-  dsimp only [appendSubAigAux]
-  split
-  · exact Aig.pushNode_extends _ _ _
-  · exact Aig.extends_rfl _
+  dsimp only [appendSubAigAux]; split <;> aig_step_grind
 
 private theorem appendSubAigAux_wf {g sub : Aig} (hg : g.Wf) (hsub : sub.Wf)
     {atomLits : Nat → UInt32}
@@ -201,24 +142,13 @@ private theorem appendSubAigAux_wf {g sub : Aig} (hg : g.Wf) (hsub : sub.Wf)
   | zero => exact hg
   | succ k ih =>
     have hk' : k < sub.nodes.size := hk
-    have hwfPrev := ih (Nat.le_of_lt hk')
-    have hszPrev := appendSubAigAux_size g sub atomLits (Nat.le_of_lt hk')
-    have hAPrev := appendSubAigAux_A g sub atomLits g.nodes.size k
     have hgate := hsub k hk'
-    have hbK : 2 * (g.A + 1 + g.nodes.size + k) < 4294967296 := by omega
-    have h1 : ((remapSubLit sub.A g.A g.nodes.size atomLits (sub.nodes[k]'hk').1) >>> 1).toNat <
-        (appendSubAigAux g sub atomLits g.nodes.size k).A + 1 +
-          (appendSubAigAux g sub atomLits g.nodes.size k).nodes.size := by
-      rw [hAPrev, hszPrev]
-      exact lsr1_remapSubLit_lt hAtoms hgate.1 hbK (by omega)
-    have h2 : ((remapSubLit sub.A g.A g.nodes.size atomLits (sub.nodes[k]'hk').2) >>> 1).toNat <
-        (appendSubAigAux g sub atomLits g.nodes.size k).A + 1 +
-          (appendSubAigAux g sub atomLits g.nodes.size k).nodes.size := by
-      rw [hAPrev, hszPrev]
-      exact lsr1_remapSubLit_lt hAtoms hgate.2 hbK (by omega)
-    dsimp only [appendSubAigAux]
-    simp only [hk', ↓reduceDIte]
-    exact Aig.pushNode_wf hwfPrev h1 h2
+    have hAPrev := appendSubAigAux_A g sub atomLits g.nodes.size k
+    have hszPrev := appendSubAigAux_size g sub atomLits (Nat.le_of_lt hk')
+    simp only [appendSubAigAux, hk', ↓reduceDIte]
+    exact Aig.pushNode_wf (ih (Nat.le_of_lt hk'))
+      (by rw [hAPrev, hszPrev]; exact lsr1_remapSubLit_lt hAtoms hgate.1 (by omega) (by omega))
+      (by rw [hAPrev, hszPrev]; exact lsr1_remapSubLit_lt hAtoms hgate.2 (by omega) (by omega))
 
 private theorem evalLit_remapSubLit_eval {g sub : Aig} (hg : g.Wf) (hsub : sub.Wf)
     (ρ : Nat → Bool) {atomLits : Nat → UInt32}
@@ -237,27 +167,14 @@ private theorem evalLit_remapSubLit_eval {g sub : Aig} (hg : g.Wf) (hsub : sub.W
     dsimp only [remapSubLit]
     rw [evalLit_xor_and_one]
     split
-    · next hz =>
-      have hSubZero : sub.evalNode ρSub (l >>> 1).toNat = false := by
-        rw [hz]; exact Aig.evalNode_zero sub ρSub
-      have hG0 : g.evalLit ρ 0 = false := Aig.evalLit_zero g ρ
-      rw [hG0, Bool.false_xor]
-      unfold Aig.evalLit
-      rw [hSubZero, Bool.false_xor]
+    · next hz => unfold Aig.evalLit; rw [hz]; aig_step_grind
     · next hnz =>
       have hle : (l >>> 1).toNat ≤ sub.A := by omega
       have hge : 1 ≤ (l >>> 1).toNat := by omega
-      have hIf : (if (l >>> 1).toNat ≤ sub.A then atomLits (l >>> 1).toNat
-          else UInt32.ofNat (2 * (g.A + 1 + g.nodes.size + ((l >>> 1).toNat - (sub.A + 1))))) =
-          atomLits (l >>> 1).toNat := by simp only [hle, ↓reduceIte]
-      rw [hIf]
-      have hSubAt : sub.evalNode ρSub (l >>> 1).toNat =
-          g.evalLit ρ (atomLits (l >>> 1).toNat) := by
-        rw [Aig.evalNode_atom sub ρSub hge hle]
-        dsimp only [ρSub]
-        simp only [hge, hle, and_self, ↓reduceIte]
+      simp only [hle, ↓reduceIte]
       conv => rhs; unfold Aig.evalLit
-      rw [hSubAt]
+      rw [Aig.evalNode_atom sub ρSub hge hle]
+      simp only [ρSub, hge, hle, and_self, ↓reduceIte]
   | succ k ih =>
     intro gSucc ρSub l hl
     have hkLt : k < sub.nodes.size := hk
@@ -270,53 +187,34 @@ private theorem evalLit_remapSubLit_eval {g sub : Aig} (hg : g.Wf) (hsub : sub.W
     have hAK : gK.A = g.A := appendSubAigAux_A g sub atomLits g.nodes.size k
     have hWfK : gK.Wf := appendSubAigAux_wf hg hsub hAtoms hbound (Nat.le_of_lt hkLt)
     by_cases hlt : (l >>> 1).toNat < sub.A + 1 + k
-    · have hlBound :
-          ((remapSubLit sub.A g.A g.nodes.size atomLits l) >>> 1).toNat <
-            gK.A + 1 + gK.nodes.size := by
-        rw [hAK, hSzK]
-        exact lsr1_remapSubLit_lt hAtoms hlt (by omega) (by omega)
-      rw [Aig.evalLit_extend_node hExtK hlBound]
+    · rw [Aig.evalLit_extend_node hExtK (by
+          rw [hAK, hSzK]; exact lsr1_remapSubLit_lt hAtoms hlt (by omega) (by omega))]
       exact ihK l hlt
     · have heq : (l >>> 1).toNat = sub.A + 1 + k := by omega
-      have hnz : ¬ ((l >>> 1).toNat = 0) := by omega
-      have hngt : ¬ ((l >>> 1).toNat ≤ sub.A) := by omega
-      have hdiff : (l >>> 1).toNat - (sub.A + 1) = k := by omega
       have hgate := hsub k hkLt
-      have hbK : 2 * (gK.A + 1 + gK.nodes.size) < 4294967296 := by
-        rw [hAK, hSzK]; omega
       have h1 : ((remapSubLit sub.A g.A g.nodes.size atomLits (sub.nodes[k]'hkLt).1) >>> 1).toNat <
           gK.A + 1 + gK.nodes.size := by
-        rw [hAK, hSzK]
-        exact lsr1_remapSubLit_lt hAtoms hgate.1 (by omega) (by omega)
+        rw [hAK, hSzK]; exact lsr1_remapSubLit_lt hAtoms hgate.1 (by omega) (by omega)
       have h2 : ((remapSubLit sub.A g.A g.nodes.size atomLits (sub.nodes[k]'hkLt).2) >>> 1).toNat <
           gK.A + 1 + gK.nodes.size := by
-        rw [hAK, hSzK]
-        exact lsr1_remapSubLit_lt hAtoms hgate.2 (by omega) (by omega)
-      have hPush := Aig.pushNode_evalLit hWfK ρ h1 h2 hbK
+        rw [hAK, hSzK]; exact lsr1_remapSubLit_lt hAtoms hgate.2 (by omega) (by omega)
+      have hPush := Aig.pushNode_evalLit hWfK ρ h1 h2 (by rw [hAK, hSzK]; omega)
       have hGateNode : gSucc = (gK.pushNode
           (remapSubLit sub.A g.A g.nodes.size atomLits (sub.nodes[k]'hkLt).1)
           (remapSubLit sub.A g.A g.nodes.size atomLits (sub.nodes[k]'hkLt).2)).1 := by
-        dsimp only [gSucc, appendSubAigAux]
-        simp [hkLt, gK]
+        simp [gSucc, appendSubAigAux, hkLt, gK]
       have hPushOut : (gK.pushNode
           (remapSubLit sub.A g.A g.nodes.size atomLits (sub.nodes[k]'hkLt).1)
           (remapSubLit sub.A g.A g.nodes.size atomLits (sub.nodes[k]'hkLt).2)).2 =
           UInt32.ofNat (2 * (g.A + 1 + g.nodes.size + k)) := by
         simp [Aig.pushNode, hAK, hSzK, Nat.add_assoc]
-      have hRemapBase :
-          remapSubLit sub.A g.A g.nodes.size atomLits l =
-            (UInt32.ofNat (2 * (g.A + 1 + g.nodes.size + k))) ^^^ (l &&& 1) := by
-        dsimp only [remapSubLit]
-        simp only [hnz, ↓reduceIte, hngt, hdiff, Nat.add_assoc]
-      rw [hRemapBase, evalLit_xor_and_one, ← hPushOut, hGateNode, hPush]
-      rw [ihK (sub.nodes[k]'hkLt).1 hgate.1, ihK (sub.nodes[k]'hkLt).2 hgate.2]
-      have hSubGate := Aig.evalNode_gate hsub ρSub hkLt
-      have hSubLit : sub.evalLit ρSub l =
-          ((sub.evalLit ρSub (sub.nodes[k]'hkLt).1 &&
-            sub.evalLit ρSub (sub.nodes[k]'hkLt).2) ^^ ((l &&& 1) != 0)) := by
-        conv => lhs; unfold Aig.evalLit
-        rw [heq, hSubGate]
-      exact hSubLit.symm
+      have hRemapBase : remapSubLit sub.A g.A g.nodes.size atomLits l =
+          (UInt32.ofNat (2 * (g.A + 1 + g.nodes.size + k))) ^^^ (l &&& 1) := by
+        dsimp only [remapSubLit]; grind
+      rw [hRemapBase, evalLit_xor_and_one, ← hPushOut, hGateNode, hPush,
+        ihK _ hgate.1, ihK _ hgate.2]
+      conv => rhs; unfold Aig.evalLit
+      rw [heq, Aig.evalNode_gate hsub ρSub hkLt]
 
 theorem appendSubAig_wf {g sub : Aig} (hg : g.Wf) (hsub : sub.Wf)
     {atomLits : Nat → UInt32}
@@ -376,21 +274,14 @@ theorem pushGuardedPairs_A (g : Aig) (guardLit : UInt32)
     (pushGuardedPairs g guardLit pairs).1.A = g.A := by
   induction pairs generalizing g with
   | nil => rfl
-  | cons p rest ih =>
-    dsimp only [pushGuardedPairs]
-    rw [ih _]
-    rfl
+  | cons _ _ ih => dsimp only [pushGuardedPairs]; rw [ih]; rfl
 
 theorem pushGuardedPairs_size (g : Aig) (guardLit : UInt32)
     (pairs : List (UInt32 × UInt32)) :
     (pushGuardedPairs g guardLit pairs).1.nodes.size = g.nodes.size + 2 * pairs.length := by
   induction pairs generalizing g with
   | nil => simp [pushGuardedPairs]
-  | cons p rest ih =>
-    dsimp only [pushGuardedPairs, List.length_cons]
-    rw [ih _]
-    simp only [Aig.pushNode, Array.size_push]
-    omega
+  | cons _ _ ih => dsimp only [pushGuardedPairs, List.length_cons]; rw [ih]; aig_step_grind
 
 theorem pushGuardedPairs_extends (g : Aig) (guardLit : UInt32)
     (pairs : List (UInt32 × UInt32)) :
@@ -398,9 +289,12 @@ theorem pushGuardedPairs_extends (g : Aig) (guardLit : UInt32)
   induction pairs generalizing g with
   | nil => exact Aig.extends_rfl g
   | cons p rest ih =>
+    rcases p with ⟨lhs, rhs⟩
     dsimp only [pushGuardedPairs]
-    exact Aig.extends_trans (Aig.pushNode_extends _ _ _)
-      (Aig.extends_trans (Aig.pushNode_extends _ _ _) (ih _))
+    have := Aig.pushNode_extends g guardLit lhs
+    have := Aig.pushNode_extends (g.pushNode guardLit lhs).1 guardLit rhs
+    have := ih ((g.pushNode guardLit lhs).1.pushNode guardLit rhs).1
+    aig_step_grind
 
 theorem pushGuardedPairs_wf {g : Aig} (hwf : g.Wf) {guardLit : UInt32}
     (hgLit : (guardLit >>> 1).toNat < g.A + 1 + g.nodes.size)
@@ -412,22 +306,34 @@ theorem pushGuardedPairs_wf {g : Aig} (hwf : g.Wf) {guardLit : UInt32}
   induction pairs generalizing g with
   | nil => exact hwf
   | cons p rest ih =>
-    have hp := hpWf p List.mem_cons_self
-    let res1 := g.pushNode guardLit p.1
-    let res2 := res1.1.pushNode guardLit p.2
-    have hwf1 : res1.1.Wf := Aig.pushNode_wf hwf hgLit hp.1
-    have hgLit1 : (guardLit >>> 1).toNat < res1.1.A + 1 + res1.1.nodes.size := by
-      simp only [res1, Aig.pushNode, Array.size_push]; omega
-    have hr1 : (p.2 >>> 1).toNat < res1.1.A + 1 + res1.1.nodes.size := by
-      simp only [res1, Aig.pushNode, Array.size_push]; omega
-    have hwf2 : res2.1.Wf := Aig.pushNode_wf hwf1 hgLit1 hr1
+    have := hpWf p List.mem_cons_self
     dsimp only [pushGuardedPairs]
-    refine ih hwf2
-      (by simp only [Aig.pushNode, Array.size_push]; omega)
-      (fun q hq => ?_)
-    have hq0 := hpWf q (List.mem_cons_of_mem p hq)
-    simp only [Aig.pushNode, Array.size_push]
-    omega
+    exact ih (by aig_step_grind) (by aig_step_grind) fun q hq => by
+      have := hpWf q (List.mem_cons_of_mem p hq); aig_step_grind
+
+theorem pushGuardedPairs_outs_lt {g : Aig} {guardLit : UInt32}
+    {pairs : List (UInt32 × UInt32)}
+    (hpWf : ∀ p ∈ pairs,
+      (p.1 >>> 1).toNat < g.A + 1 + g.nodes.size ∧
+      (p.2 >>> 1).toNat < g.A + 1 + g.nodes.size)
+    (hgLit : (guardLit >>> 1).toNat < g.A + 1 + g.nodes.size)
+    (hbound : 2 * (g.A + 1 + g.nodes.size + 2 * pairs.length) < 4294967296)
+    {q : UInt32 × UInt32} (hq : q ∈ (pushGuardedPairs g guardLit pairs).2) :
+    (q.1 >>> 1).toNat < (pushGuardedPairs g guardLit pairs).1.A + 1 +
+      (pushGuardedPairs g guardLit pairs).1.nodes.size ∧
+    (q.2 >>> 1).toNat < (pushGuardedPairs g guardLit pairs).1.A + 1 +
+      (pushGuardedPairs g guardLit pairs).1.nodes.size := by
+  induction pairs generalizing g with
+  | nil => simp [pushGuardedPairs] at hq
+  | cons hd tl ih =>
+    dsimp only [pushGuardedPairs] at hq ⊢
+    simp only [List.length_cons] at hbound
+    let r2 := ((g.pushNode guardLit hd.1).1.pushNode guardLit hd.2).1
+    have hExt : r2 ≤ (pushGuardedPairs r2 guardLit tl).1 := pushGuardedPairs_extends _ _ _
+    rcases List.mem_cons.mp hq with rfl | hqTl
+    · aig_step_grind
+    · exact ih (fun p hp => by have := hpWf p (List.mem_cons_of_mem hd hp); aig_step_grind)
+        (by aig_step_grind) (by aig_step_grind) hqTl
 
 theorem pushGuardedPairs_spec {g : Aig} (hwf : g.Wf)
     (ρ : Nat → Bool) {guardLit : UInt32}
@@ -448,77 +354,61 @@ theorem pushGuardedPairs_spec {g : Aig} (hwf : g.Wf)
       (pushGuardedPairs g guardLit pairs).1.evalLit ρ q.2 =
         (g.evalLit ρ guardLit && g.evalLit ρ p.2)) := by
   induction pairs generalizing g with
-  | nil =>
-    exact ⟨fun _ hp => False.elim (List.not_mem_nil hp),
-      fun _ hq => by simp [pushGuardedPairs] at hq⟩
+  | nil => simp [pushGuardedPairs]
   | cons head rest ih =>
-    have hHead := hpWf head List.mem_cons_self
-    let res1 := g.pushNode guardLit head.1
-    let res2 := res1.1.pushNode guardLit head.2
-    have hwf1 : res1.1.Wf := Aig.pushNode_wf hwf hgLit hHead.1
-    have hgLit1 : (guardLit >>> 1).toNat < res1.1.A + 1 + res1.1.nodes.size := by
-      simp only [res1, Aig.pushNode, Array.size_push]; omega
-    have hr1 : (head.2 >>> 1).toNat < res1.1.A + 1 + res1.1.nodes.size := by
-      simp only [res1, Aig.pushNode, Array.size_push]; omega
-    have hwf2 : res2.1.Wf := Aig.pushNode_wf hwf1 hgLit1 hr1
-    have hExt01 : g ≤ res1.1 := Aig.pushNode_extends _ _ _
-    have hExt12 : res1.1 ≤ res2.1 := Aig.pushNode_extends _ _ _
-    have hExt02 : g ≤ res2.1 := Aig.extends_trans hExt01 hExt12
-    have hExt23 : res2.1 ≤ (pushGuardedPairs res2.1 guardLit rest).1 :=
-      pushGuardedPairs_extends res2.1 guardLit rest
-    have hExt13 : res1.1 ≤ (pushGuardedPairs res2.1 guardLit rest).1 :=
-      Aig.extends_trans hExt12 hExt23
-    have hb0 : 2 * (g.A + 1 + g.nodes.size) < 4294967296 := by
-      simp only [List.length_cons] at hbound; omega
-    have hb1 : 2 * (res1.1.A + 1 + res1.1.nodes.size) < 4294967296 := by
-      simp only [res1, Aig.pushNode, Array.size_push, List.length_cons] at hbound ⊢; omega
-    have hEv1 : (pushGuardedPairs res2.1 guardLit rest).1.evalLit ρ res1.2 =
-        (g.evalLit ρ guardLit && g.evalLit ρ head.1) := by
-      have hLit1 : (res1.2 >>> 1).toNat < res1.1.A + 1 + res1.1.nodes.size := by
-        rw [pushNode_out_lsr1 hb0]
-        simp only [res1, Aig.pushNode, Array.size_push]; omega
-      rw [Aig.evalLit_extend_node hExt13 hLit1]
-      exact Aig.pushNode_evalLit hwf ρ hgLit hHead.1 hb0
-    have hEv2 : (pushGuardedPairs res2.1 guardLit rest).1.evalLit ρ res2.2 =
-        (g.evalLit ρ guardLit && g.evalLit ρ head.2) := by
-      have hLit2 : (res2.2 >>> 1).toNat < res2.1.A + 1 + res2.1.nodes.size := by
-        rw [pushNode_out_lsr1 hb1]
-        simp only [res2, Aig.pushNode, Array.size_push]; omega
-      rw [Aig.evalLit_extend_node hExt23 hLit2]
-      have hP2 := Aig.pushNode_evalLit hwf1 ρ hgLit1 hr1 hb1
-      dsimp only at hP2
-      rw [hP2, Aig.evalLit_extend_node hExt01 hgLit, Aig.evalLit_extend_node hExt01 hHead.2]
-    have ihRes := ih hwf2
-      (by simp only [res2, res1, Aig.pushNode, Array.size_push]; omega)
-      (fun q hq => by
-        have hq0 := hpWf q (List.mem_cons_of_mem head hq)
-        simp only [res2, res1, Aig.pushNode, Array.size_push]; omega)
-      (by
-        simp only [res2, res1, Aig.pushNode, Array.size_push, List.length_cons] at hbound ⊢
-        omega)
+    rcases head with ⟨lhs, rhs⟩
+    have hHead := hpWf (lhs, rhs) List.mem_cons_self
+    simp only [List.length_cons] at hbound
+    dsimp only [pushGuardedPairs]
+    have hExt01 := Aig.pushNode_extends g guardLit lhs
+    have hExt12 := Aig.pushNode_extends (g.pushNode guardLit lhs).1 guardLit rhs
+    have hExt23 := pushGuardedPairs_extends
+      ((g.pushNode guardLit lhs).1.pushNode guardLit rhs).1 guardLit rest
+    have ihRes := ih (g := ((g.pushNode guardLit lhs).1.pushNode guardLit rhs).1)
+      (by aig_step_grind) (by aig_step_grind)
+      (fun q hq => by have := hpWf q (List.mem_cons_of_mem _ hq); aig_step_grind)
+      (by aig_step_grind)
+    clear ih
+    have hEv1 : (pushGuardedPairs ((g.pushNode guardLit lhs).1.pushNode guardLit rhs).1
+          guardLit rest).1.evalLit ρ (g.pushNode guardLit lhs).2 =
+        (g.evalLit ρ guardLit && g.evalLit ρ lhs) := by aig_step_grind
+    have hEv2 : (pushGuardedPairs ((g.pushNode guardLit lhs).1.pushNode guardLit rhs).1
+          guardLit rest).1.evalLit ρ ((g.pushNode guardLit lhs).1.pushNode guardLit rhs).2 =
+        (g.evalLit ρ guardLit && g.evalLit ρ rhs) := by aig_step_grind
     constructor
     · intro p hp
       rcases List.mem_cons.mp hp with rfl | hpRest
-      · exact ⟨(res1.2, res2.2), List.mem_cons_self, hEv1, hEv2⟩
+      · exact ⟨_, List.mem_cons_self, hEv1, hEv2⟩
       · rcases ihRes.1 p hpRest with ⟨q, hqMem, hq1, hq2⟩
-        have hp0 := hpWf p hp
-        refine ⟨q, List.mem_cons_of_mem _ hqMem, ?_, ?_⟩
-        · dsimp only [pushGuardedPairs]
-          rw [hq1, Aig.evalLit_extend_node hExt02 hgLit, Aig.evalLit_extend_node hExt02 hp0.1]
-        · dsimp only [pushGuardedPairs]
-          rw [hq2, Aig.evalLit_extend_node hExt02 hgLit, Aig.evalLit_extend_node hExt02 hp0.2]
+        have := hpWf p hp
+        exact ⟨q, List.mem_cons_of_mem _ hqMem, by aig_step_grind, by aig_step_grind⟩
     · intro q hq
-      dsimp only [pushGuardedPairs] at hq
       rcases List.mem_cons.mp hq with rfl | hqRest
-      · exact ⟨head, List.mem_cons_self, hEv1, hEv2⟩
+      · exact ⟨(lhs, rhs), List.mem_cons_self, hEv1, hEv2⟩
       · rcases ihRes.2 q hqRest with ⟨p, hpMem, hp1, hp2⟩
-        have hp0 := hpWf p (List.mem_cons_of_mem head hpMem)
-        refine ⟨p, List.mem_cons_of_mem head hpMem, ?_, ?_⟩
-        · dsimp only [pushGuardedPairs]
-          rw [hp1, Aig.evalLit_extend_node hExt02 hgLit, Aig.evalLit_extend_node hExt02 hp0.1]
-        · dsimp only [pushGuardedPairs]
-          rw [hp2, Aig.evalLit_extend_node hExt02 hgLit, Aig.evalLit_extend_node hExt02 hp0.2]
+        have := hpWf p (List.mem_cons_of_mem _ hpMem)
+        exact ⟨p, List.mem_cons_of_mem _ hpMem, by aig_step_grind, by aig_step_grind⟩
 
 end
 
 end LeanQbe.T.Examples.Cec.Seq
+
+namespace LeanQbe.T.Examples.Cec.Seq.AigGrind
+
+open LeanQbe.T.Examples.Cec.Seq
+
+attribute [scoped grind =]
+  appendSubAig_A
+  appendSubAig_size
+  pushGuardedPairs_A
+  pushGuardedPairs_size
+
+attribute [scoped grind .]
+  appendSubAig_extends
+  appendSubAig_wf
+  appendSubAig_remap_lt
+  pushGuardedPairs_extends
+  pushGuardedPairs_wf
+  pushGuardedPairs_outs_lt
+
+end LeanQbe.T.Examples.Cec.Seq.AigGrind

@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
 public import LeanQbe.T.Examples.Cec.Ref.Miter
+public import LeanQbe.T.Examples.Cec.Seq.AigGrind
 public import LeanQbe.T.Examples.Cec.Seq.Model
 public import LeanQbe.T.Examples.Cec.Seq.SubAig
 public import LeanQbe.T.Examples.Cec.Seq.SelfCompCore
@@ -31,6 +32,12 @@ namespace LeanQbe.T.Examples.Cec.Seq
 
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Cec.Ref
+open scoped LeanQbe.T.Examples.Cec.Seq.AigGrind
+
+local grind_pattern Aig.pushNode_extends => g.pushNode lhs rhs
+local grind_pattern appendSubAig_extends => appendSubAig g sub atomLits
+local grind_pattern pushGuardedPairs_extends => pushGuardedPairs g guardLit pairs
+local grind_pattern Aig.extends_trans => g₁ ≤ g₂, g₂ ≤ g₃
 
 @[expose] public section
 
@@ -189,20 +196,20 @@ def selfCompMiterBuild {c : SeqCircuit} {p : SecPartition c} (sa : SeqAig c p)
   let rawPairs := scComparePairs sa b.res0.2 b.res1.2
   match ia with
   | none =>
-    let (gOut, outs) := pushGuardedPairs b.gBase b.guardCore rawPairs
-    (⟨gOut, outs⟩, b.guardCore, none)
+    let pgp := pushGuardedPairs b.gBase b.guardCore rawPairs
+    (⟨pgp.1, pgp.2⟩, b.guardCore, none)
   | some inv =>
-    let (gC, remapInvCur) := appendSubAig b.gBase inv.aig (scInvCurAtomLits p)
-    let (gD, remapInvNext) := appendSubAig gC inv.aig
+    let cRes := appendSubAig b.gBase inv.aig (scInvCurAtomLits p)
+    let dRes := appendSubAig cRes.1 inv.aig
       (scInvNextAtomLits (fun i => b.res0.2 (sa.nextLits i))
                          (fun i => b.res1.2 (sa.nextLits i)))
-    let invCurLit := remapInvCur inv.invLit
-    let invNextLit := remapInvNext inv.invLit
-    let (gG, guardLit) := gD.pushNode b.guardCore invCurLit
-    let (gOut, outsBase) := pushGuardedPairs gG guardLit rawPairs
-    let (gFinal, invOutL) := gOut.pushNode guardLit invNextLit
-    let invPair := (invOutL, guardLit)
-    (⟨gFinal, outsBase ++ [invPair]⟩, guardLit, some invPair)
+    let invCurLit := cRes.2 inv.invLit
+    let invNextLit := dRes.2 inv.invLit
+    let gPush := dRes.1.pushNode b.guardCore invCurLit
+    let pgp := pushGuardedPairs gPush.1 gPush.2 rawPairs
+    let fPush := pgp.1.pushNode gPush.2 invNextLit
+    let invPair := (fPush.2, gPush.2)
+    (⟨fPush.1, pgp.2 ++ [invPair]⟩, gPush.2, some invPair)
 
 /-- Constructive 2-copy AIG self-composition step-miter without invariant. -/
 def selfCompMiter {c : SeqCircuit} {p : SecPartition c} (sa : SeqAig c p) : CecMiter :=
@@ -319,62 +326,34 @@ theorem scDecode_scEncode {c : SeqCircuit} (p : SecPartition c)
 private theorem scComparePairs_length_le {c : SeqCircuit} {p : SecPartition c}
     (sa : SeqAig c p) (r0 r1 : UInt32 → UInt32) :
     (scComparePairs sa r0 r1).length ≤ c.nOut + c.nReg := by
-  have hfm : ∀ {α β : Type} (l : List α) (f : α → Option β),
-      (l.filterMap f).length ≤ l.length := by
-    intro α β l f
-    induction l with
-    | nil => simp
-    | cons x xs ih =>
-      simp only [List.filterMap_cons, List.length_cons]
-      cases f x <;> simp <;> omega
   dsimp only [scComparePairs]
   rw [List.length_append]
-  have h1 := hfm (List.finRange c.nOut)
+  have h1 := List.length_filterMap_le
     (fun j => if p.obsPO j then some (r0 (sa.outLits j), r1 (sa.outLits j)) else none)
-  have h2 := hfm (List.finRange c.nReg)
+    (List.finRange c.nOut)
+  have h2 := List.length_filterMap_le
     (fun i => if p.pubReg i then some (r0 (sa.nextLits i), r1 (sa.nextLits i)) else none)
+    (List.finRange c.nReg)
   rw [List.length_finRange] at h1 h2
   omega
 
 private theorem scAtomLits0_lt {c : SeqCircuit} (A : Nat)
-    (hA : A = 2 * (c.nIn + c.nReg)) (hB : 2 * (A + 1) < 4294967296)
+    (hA : A = 2 * (c.nIn + c.nReg))
     (n : Nat) (h1 : 1 ≤ n) (h2 : n ≤ c.nIn + c.nReg) :
     (scAtomLits0 c.nIn c.nReg n >>> 1).toNat < A + 1 := by
-  simp only [scAtomLits0, h1, h2, and_self, ↓reduceIte]
-  rw [lsr1_u32_two_mul_lt (by omega : n < A + 1) hB]
-  omega
+  dsimp only [scAtomLits0]; aig_step_grind
 
 private theorem scAtomLits1_lt {c : SeqCircuit} (p : SecPartition c) (A N : Nat)
-    (hA : A = 2 * (c.nIn + c.nReg)) (hB : 2 * (A + 1) < 4294967296)
+    (hA : A = 2 * (c.nIn + c.nReg))
     (n : Nat) (h1 : 1 ≤ n) (h2 : n ≤ c.nIn + c.nReg) :
     (scAtomLits1 p n >>> 1).toNat < A + 1 + N := by
-  dsimp only [scAtomLits1]
-  by_cases hn1 : 1 ≤ n ∧ n ≤ c.nIn
-  · rw [dite_eq_left hn1]
-    by_cases hp : p.pubPI ⟨n - 1, by omega⟩ = true
-    · rw [ite_eq_left hp, lsr1_u32_two_mul_lt (by omega : n < A + 1) hB]; omega
-    · rw [ite_eq_right hp, lsr1_u32_two_mul_lt (by omega : c.nIn + c.nReg + n < A + 1) hB]; omega
-  · have hn2 : c.nIn + 1 ≤ n ∧ n ≤ c.nIn + c.nReg := by omega
-    rw [dite_eq_right hn1, dite_eq_left hn2]
-    by_cases hp : p.pubReg ⟨n - c.nIn - 1, by omega⟩ = true
-    · rw [ite_eq_left hp, lsr1_u32_two_mul_lt (by omega : n < A + 1) hB]; omega
-    · rw [ite_eq_right hp, lsr1_u32_two_mul_lt (by omega : c.nIn + c.nReg + n < A + 1) hB]; omega
+  dsimp only [scAtomLits1]; aig_step_grind
 
 private theorem scInvCurAtomLits_lt {c : SeqCircuit} (p : SecPartition c) (A N : Nat)
-    (hA : A = 2 * (c.nIn + c.nReg)) (hB : 2 * (A + 1) < 4294967296)
+    (hA : A = 2 * (c.nIn + c.nReg))
     (n : Nat) (h1 : 1 ≤ n) (h2 : n ≤ c.nReg + c.nReg) :
     (scInvCurAtomLits p n >>> 1).toNat < A + 1 + N := by
-  dsimp only [scInvCurAtomLits]
-  by_cases hn1 : 1 ≤ n ∧ n ≤ c.nReg
-  · rw [dite_eq_left hn1, lsr1_u32_two_mul_lt (by omega : c.nIn + n < A + 1) hB]; omega
-  · have hn2 : c.nReg + 1 ≤ n ∧ n ≤ c.nReg + c.nReg := by omega
-    rw [dite_eq_right hn1, dite_eq_left hn2]
-    by_cases hp : p.pubReg ⟨n - c.nReg - 1, by omega⟩ = true
-    · rw [ite_eq_left hp, lsr1_u32_two_mul_lt (by omega : c.nIn + 1 + (n - c.nReg - 1) < A + 1) hB]
-      omega
-    · rw [ite_eq_right hp, lsr1_u32_two_mul_lt
-        (by omega : c.nIn + c.nReg + c.nIn + 1 + (n - c.nReg - 1) < A + 1) hB]
-      omega
+  dsimp only [scInvCurAtomLits]; aig_step_grind
 
 private theorem sc_env0_eq_seqEnv_decode {c : SeqCircuit} (p : SecPartition c)
     (g : Aig) (hgA : g.A = 2 * (c.nIn + c.nReg))
@@ -382,13 +361,7 @@ private theorem sc_env0_eq_seqEnv_decode {c : SeqCircuit} (p : SecPartition c)
     (n : Nat) (h1 : 1 ≤ n) (h2 : n ≤ c.nIn + c.nReg) :
     g.evalLit ρ (scAtomLits0 c.nIn c.nReg n) =
       seqEnv (scDecode p ρ).1 (scDecode p ρ).2.2.1 n := by
-  simp only [scAtomLits0, h1, h2, and_self, ↓reduceIte]
-  rw [eval_atom_two_mul _ h1 (by omega) hb]
-  dsimp only [scDecode, seqEnv]
-  by_cases hn1 : 1 ≤ n ∧ n ≤ c.nIn
-  · rw [dite_eq_left hn1]; congr 1; omega
-  · have hn2 : c.nIn + 1 ≤ n ∧ n ≤ c.nIn + c.nReg := by omega
-    rw [dite_eq_right hn1, dite_eq_left hn2]; congr 1; omega
+  dsimp only [scAtomLits0, scDecode, seqEnv]; aig_step_grind
 
 private theorem sc_env1_eq_seqEnv_decode {c : SeqCircuit} (p : SecPartition c)
     (g : Aig) (hgA : g.A = 2 * (c.nIn + c.nReg))
@@ -396,24 +369,18 @@ private theorem sc_env1_eq_seqEnv_decode {c : SeqCircuit} (p : SecPartition c)
     (n : Nat) (h1 : 1 ≤ n) (h2 : n ≤ c.nIn + c.nReg) :
     g.evalLit ρ (scAtomLits1 p n) =
       seqEnv (scDecode p ρ).2.1 (scDecode p ρ).2.2.2 n := by
-  dsimp only [scAtomLits1]
+  dsimp only [scAtomLits1, scDecode, seqEnv]
   by_cases hn1 : 1 ≤ n ∧ n ≤ c.nIn
-  · rw [dite_eq_left hn1]
+  · rw [dite_eq_left hn1, dite_eq_left hn1]
     by_cases hp : p.pubPI ⟨n - 1, by omega⟩ = true
-    · rw [ite_eq_left hp, eval_atom_two_mul _ h1 (by omega) hb]
-      dsimp only [scDecode, seqEnv]; rw [dite_eq_left hn1, ite_eq_left hp]
-      congr 1; omega
-    · rw [ite_eq_right hp, eval_atom_two_mul _ (by omega) (by omega) hb]
-      dsimp only [scDecode, seqEnv]; rw [dite_eq_left hn1, ite_eq_right hp]
+    · rw [ite_eq_left hp, ite_eq_left hp, eval_atom_two_mul _ h1 (by omega) hb]; congr 1; omega
+    · rw [ite_eq_right hp, ite_eq_right hp, eval_atom_two_mul _ (by omega) (by omega) hb]
       congr 1; omega
   · have hn2 : c.nIn + 1 ≤ n ∧ n ≤ c.nIn + c.nReg := by omega
-    rw [dite_eq_right hn1, dite_eq_left hn2]
+    rw [dite_eq_right hn1, dite_eq_right hn1, dite_eq_left hn2, dite_eq_left hn2]
     by_cases hp : p.pubReg ⟨n - c.nIn - 1, by omega⟩ = true
-    · rw [ite_eq_left hp, eval_atom_two_mul _ h1 (by omega) hb]
-      dsimp only [scDecode, seqEnv]; rw [dite_eq_right hn1, dite_eq_left hn2, ite_eq_left hp]
-      congr 1; omega
-    · rw [ite_eq_right hp, eval_atom_two_mul _ (by omega) (by omega) hb]
-      dsimp only [scDecode, seqEnv]; rw [dite_eq_right hn1, dite_eq_left hn2, ite_eq_right hp]
+    · rw [ite_eq_left hp, ite_eq_left hp, eval_atom_two_mul _ h1 (by omega) hb]; congr 1; omega
+    · rw [ite_eq_right hp, ite_eq_right hp, eval_atom_two_mul _ (by omega) (by omega) hb]
       congr 1; omega
 
 private theorem sc_invCur_eq_pairStateEnv {c : SeqCircuit} (p : SecPartition c)
@@ -422,73 +389,33 @@ private theorem sc_invCur_eq_pairStateEnv {c : SeqCircuit} (p : SecPartition c)
     (n : Nat) (h1 : 1 ≤ n) (h2 : n ≤ c.nReg + c.nReg) :
     g.evalLit ρ (scInvCurAtomLits p n) =
       pairStateEnv (scDecode p ρ).2.2.1 (scDecode p ρ).2.2.2 n := by
-  dsimp only [scInvCurAtomLits]
+  dsimp only [scInvCurAtomLits, scDecode, pairStateEnv]
   by_cases hn1 : 1 ≤ n ∧ n ≤ c.nReg
-  · rw [dite_eq_left hn1, eval_atom_two_mul _ (by omega) (by omega) hb]
-    dsimp only [scDecode, pairStateEnv]; rw [dite_eq_left hn1]
+  · rw [dite_eq_left hn1, dite_eq_left hn1, eval_atom_two_mul _ (by omega) (by omega) hb]
     congr 1; omega
   · have hn2 : c.nReg + 1 ≤ n ∧ n ≤ c.nReg + c.nReg := by omega
-    rw [dite_eq_right hn1, dite_eq_left hn2]
+    rw [dite_eq_right hn1, dite_eq_right hn1, dite_eq_left hn2, dite_eq_left hn2]
     by_cases hp : p.pubReg ⟨n - c.nReg - 1, by omega⟩ = true
-    · rw [ite_eq_left hp, eval_atom_two_mul _ (by omega) (by omega) hb]
-      dsimp only [scDecode, pairStateEnv]; rw [dite_eq_right hn1, dite_eq_left hn2, ite_eq_left hp]
-    · rw [ite_eq_right hp, eval_atom_two_mul _ (by omega) (by omega) hb]
-      dsimp only [scDecode, pairStateEnv]; rw [dite_eq_right hn1, dite_eq_left hn2, ite_eq_right hp]
+    · rw [ite_eq_left hp, ite_eq_left hp, eval_atom_two_mul _ (by omega) (by omega) hb]
+    · rw [ite_eq_right hp, ite_eq_right hp, eval_atom_two_mul _ (by omega) (by omega) hb]
 
-private theorem pushGuardedPairs_outs_lt {g : Aig} {guardLit : UInt32}
-    {pairs : List (UInt32 × UInt32)}
-    (hpWf : ∀ p ∈ pairs,
-      (p.1 >>> 1).toNat < g.A + 1 + g.nodes.size ∧
-      (p.2 >>> 1).toNat < g.A + 1 + g.nodes.size)
-    (hgLit : (guardLit >>> 1).toNat < g.A + 1 + g.nodes.size)
-    (hbound : 2 * (g.A + 1 + g.nodes.size + 2 * pairs.length) < 4294967296)
-    {q : UInt32 × UInt32} (hq : q ∈ (pushGuardedPairs g guardLit pairs).2) :
-    (q.1 >>> 1).toNat < (pushGuardedPairs g guardLit pairs).1.A + 1 +
-      (pushGuardedPairs g guardLit pairs).1.nodes.size ∧
-    (q.2 >>> 1).toNat < (pushGuardedPairs g guardLit pairs).1.A + 1 +
-      (pushGuardedPairs g guardLit pairs).1.nodes.size := by
-  induction pairs generalizing g with
-  | nil => simp [pushGuardedPairs] at hq
-  | cons hd tl ih =>
-    dsimp only [pushGuardedPairs] at hq
-    let rA := g.pushNode guardLit hd.1
-    let rB := rA.1.pushNode guardLit hd.2
-    have hAA : rA.1.A = g.A := rfl
-    have hASz : rA.1.nodes.size = g.nodes.size + 1 := by simp [rA, Aig.pushNode]
-    have hBA : rB.1.A = g.A := rfl
-    have hBSz : rB.1.nodes.size = g.nodes.size + 2 := by simp [rB, rA, Aig.pushNode]
-    have hb0 : 2 * (g.A + 1 + g.nodes.size) < 4294967296 := by
-      simp only [List.length_cons] at hbound; omega
-    have hbA : 2 * (rA.1.A + 1 + rA.1.nodes.size) < 4294967296 := by
-      simp only [List.length_cons] at hbound; rw [hAA, hASz]; omega
-    rcases List.mem_cons.mp hq with rfl | hqTl
-    · have hAFin : (pushGuardedPairs rB.1 guardLit tl).1.A = rB.1.A :=
-        pushGuardedPairs_A _ _ _
-      have hSzFin : (pushGuardedPairs rB.1 guardLit tl).1.nodes.size =
-          rB.1.nodes.size + 2 * tl.length := pushGuardedPairs_size _ _ _
-      have hL1 : (rA.2 >>> 1).toNat < rB.1.A + 1 + rB.1.nodes.size := by
-        have h : (rA.2 >>> 1).toNat = g.A + 1 + g.nodes.size :=
-          pushNode_out_lsr1 hb0 (lhs := guardLit) (rhs := hd.1)
-        rw [hBA, hBSz]; omega
-      have hL2 : (rB.2 >>> 1).toNat < rB.1.A + 1 + rB.1.nodes.size := by
-        have h : (rB.2 >>> 1).toNat = rA.1.A + 1 + rA.1.nodes.size :=
-          pushNode_out_lsr1 hbA (lhs := guardLit) (rhs := hd.2)
-        rw [hAA, hASz] at h; rw [hBA, hBSz]; omega
-      change (rA.2 >>> 1).toNat < (pushGuardedPairs rB.1 guardLit tl).1.A + 1 +
-          (pushGuardedPairs rB.1 guardLit tl).1.nodes.size ∧
-        (rB.2 >>> 1).toNat < (pushGuardedPairs rB.1 guardLit tl).1.A + 1 +
-          (pushGuardedPairs rB.1 guardLit tl).1.nodes.size
-      rw [hAFin, hSzFin]
-      exact ⟨by omega, by omega⟩
-    · have hih1 : ∀ p ∈ tl,
-          (p.1 >>> 1).toNat < rB.1.A + 1 + rB.1.nodes.size ∧
-          (p.2 >>> 1).toNat < rB.1.A + 1 + rB.1.nodes.size := by
-        intro p hp; have := hpWf p (List.mem_cons_of_mem hd hp); rw [hBA, hBSz]; omega
-      have hih2 : (guardLit >>> 1).toNat < rB.1.A + 1 + rB.1.nodes.size := by
-        rw [hBA, hBSz]; omega
-      have hih3 : 2 * (rB.1.A + 1 + rB.1.nodes.size + 2 * tl.length) < 4294967296 := by
-        simp only [List.length_cons] at hbound; rw [hBA, hBSz]; omega
-      exact ih hih1 hih2 hih3 hqTl
+private theorem pushGuard3_spec {g0 g : Aig} (hext0 : g0 ≤ g) (hwf : g.Wf)
+    {a0 a1 p0 p1 : UInt32}
+    (ha0 : (a0 >>> 1).toNat < g0.A + 1 + g0.nodes.size)
+    (ha1 : (a1 >>> 1).toNat < g.A + 1 + g.nodes.size)
+    (hp0 : (p0 >>> 1).toNat < g0.A + 1 + g0.nodes.size)
+    (hp1 : (p1 >>> 1).toNat < g.A + 1 + g.nodes.size)
+    (hb : 2 * (g.A + 1 + g.nodes.size + 2) < 4294967296) :
+    let pA := g.pushNode a0 a1
+    let pB := pA.1.pushNode p0 p1
+    let pC := pB.1.pushNode pA.2 pB.2
+    pC.1.A = g.A ∧ pC.1.nodes.size = g.nodes.size + 3 ∧ pC.1.Wf ∧ g ≤ pC.1 ∧
+    (pC.2 >>> 1).toNat < pC.1.A + 1 + pC.1.nodes.size ∧
+    ∀ ρ, pC.1.evalLit ρ pC.2 =
+      ((g0.evalLit ρ a0 && g.evalLit ρ a1) && (g0.evalLit ρ p0 && g.evalLit ρ p1)) := by
+  dsimp only
+  exact ⟨by aig_step_grind, by aig_step_grind, by aig_step_grind, by aig_step_grind,
+    by aig_step_grind, fun ρ => by aig_step_grind⟩
 
 private theorem scBase_properties {c : SeqCircuit} {p : SecPartition c} (sa : SeqAig c p)
     (invNodes : Nat)
@@ -513,31 +440,16 @@ private theorem scBase_properties {c : SeqCircuit} {p : SecPartition c} (sa : Se
         c.assume (scDecode p ρ).1 (scDecode p ρ).2.2.1 ∧
         c.assume (scDecode p ρ).2.1 (scDecode p ρ).2.2.2 ∧
         p.pubAssume (scDecode p ρ).1 (scDecode p ρ).2.2.1 ∧
-        p.pubAssume (scDecode p ρ).2.1 (scDecode p ρ).2.2.2)) := by
+        p.pubAssume (scDecode p ρ).2.1 (scDecode p ρ).2.2.2) ∧
+      (∀ n, 1 ≤ n → n ≤ c.nReg + c.nReg →
+        (scBaseBuild sa).gBase.evalLit ρ (scInvCurAtomLits p n) =
+          pairStateEnv (scDecode p ρ).2.2.1 (scDecode p ρ).2.2.2 n)) := by
   dsimp only [scNodeBound] at hBound
   have hg0 : (scBaseBuild sa).g0 = { A := 2 * (c.nIn + c.nReg), nodes := #[] } := rfl
   have hres0 : (scBaseBuild sa).res0 =
       appendSubAig (scBaseBuild sa).g0 sa.aig (scAtomLits0 c.nIn c.nReg) := rfl
   have hres1 : (scBaseBuild sa).res1 =
       appendSubAig (scBaseBuild sa).res0.1 sa.aig (scAtomLits1 p) := rfl
-  have hgA : (scBaseBuild sa).gA =
-      ((scBaseBuild sa).res1.1.pushNode
-        ((scBaseBuild sa).res0.2 sa.assumeLit) ((scBaseBuild sa).res1.2 sa.assumeLit)).1 := rfl
-  have hgAss : (scBaseBuild sa).gAss =
-      ((scBaseBuild sa).res1.1.pushNode
-        ((scBaseBuild sa).res0.2 sa.assumeLit) ((scBaseBuild sa).res1.2 sa.assumeLit)).2 := rfl
-  have hgB : (scBaseBuild sa).gB =
-      ((scBaseBuild sa).gA.pushNode
-        ((scBaseBuild sa).res0.2 sa.pubAssumeLit)
-        ((scBaseBuild sa).res1.2 sa.pubAssumeLit)).1 := rfl
-  have hgPub : (scBaseBuild sa).gPub =
-      ((scBaseBuild sa).gA.pushNode
-        ((scBaseBuild sa).res0.2 sa.pubAssumeLit)
-        ((scBaseBuild sa).res1.2 sa.pubAssumeLit)).2 := rfl
-  have hgBase : (scBaseBuild sa).gBase =
-      ((scBaseBuild sa).gB.pushNode (scBaseBuild sa).gAss (scBaseBuild sa).gPub).1 := rfl
-  have hguardCore : (scBaseBuild sa).guardCore =
-      ((scBaseBuild sa).gB.pushNode (scBaseBuild sa).gAss (scBaseBuild sa).gPub).2 := rfl
   have hwf0 : (scBaseBuild sa).g0.Wf := fun _ hi => by simp [hg0] at hi
   have hb0 : 2 * ((scBaseBuild sa).g0.A + 1) < 4294967296 := by simp [hg0]; omega
   have hA1 : (scBaseBuild sa).res0.1.A = 2 * (c.nIn + c.nReg) := appendSubAig_A _ _ _
@@ -546,13 +458,11 @@ private theorem scBase_properties {c : SeqCircuit} {p : SecPartition c} (sa : Se
   have hAtoms0 : ∀ n, 1 ≤ n → n ≤ sa.aig.A →
       (scAtomLits0 c.nIn c.nReg n >>> 1).toNat <
         (scBaseBuild sa).g0.A + 1 + (scBaseBuild sa).g0.nodes.size := by
-    intro n h1 h2; rw [sa.atoms_ok] at h2
-    simpa [hg0] using scAtomLits0_lt (scBaseBuild sa).g0.A rfl hb0 n h1 h2
+    intro n h1 h2; simpa [hg0] using scAtomLits0_lt _ rfl n h1 (sa.atoms_ok ▸ h2)
   have hAtoms1 : ∀ n, 1 ≤ n → n ≤ sa.aig.A →
       (scAtomLits1 p n >>> 1).toNat <
         (scBaseBuild sa).res0.1.A + 1 + (scBaseBuild sa).res0.1.nodes.size := by
-    intro n h1 h2; rw [sa.atoms_ok] at h2; rw [hA1, hSz1]
-    exact scAtomLits1_lt p (2 * (c.nIn + c.nReg)) sa.aig.nodes.size rfl hb0 n h1 h2
+    intro n h1 h2; rw [hA1]; exact scAtomLits1_lt p _ _ rfl n h1 (sa.atoms_ok ▸ h2)
   have hwf1 : (scBaseBuild sa).res0.1.Wf :=
     appendSubAig_wf hwf0 sa.wf hAtoms0 (by simp [hg0]; omega)
   have hwf2 : (scBaseBuild sa).res1.1.Wf :=
@@ -561,142 +471,67 @@ private theorem scBase_properties {c : SeqCircuit} {p : SecPartition c} (sa : Se
     rw [hres1, appendSubAig_A, hA1]
   have hSz2 : (scBaseBuild sa).res1.1.nodes.size = 2 * sa.aig.nodes.size := by
     rw [hres1, appendSubAig_size, hSz1]; omega
-  have hr0Lt1 : ∀ l : UInt32, (l >>> 1).toNat < sa.aig.A + 1 + sa.aig.nodes.size →
+  have hr0Lt : ∀ l : UInt32, (l >>> 1).toNat < sa.aig.A + 1 + sa.aig.nodes.size →
       ((scBaseBuild sa).res0.2 l >>> 1).toNat <
         (scBaseBuild sa).res0.1.A + 1 + (scBaseBuild sa).res0.1.nodes.size :=
     fun l hl => appendSubAig_remap_lt hAtoms0 (by simp [hg0]; omega) hl
-  have hr1Lt2 : ∀ l : UInt32, (l >>> 1).toNat < sa.aig.A + 1 + sa.aig.nodes.size →
+  have hr1Lt : ∀ l : UInt32, (l >>> 1).toNat < sa.aig.A + 1 + sa.aig.nodes.size →
       ((scBaseBuild sa).res1.2 l >>> 1).toNat <
         (scBaseBuild sa).res1.1.A + 1 + (scBaseBuild sa).res1.1.nodes.size :=
     fun l hl => appendSubAig_remap_lt hAtoms1 (by rw [hA1, hSz1]; omega) hl
-  have hr0Lt2 : ∀ l : UInt32, (l >>> 1).toNat < sa.aig.A + 1 + sa.aig.nodes.size →
-      ((scBaseBuild sa).res0.2 l >>> 1).toNat <
-        (scBaseBuild sa).res1.1.A + 1 + (scBaseBuild sa).res1.1.nodes.size := by
-    intro l hl; have := hr0Lt1 l hl; rw [hA1, hSz1] at this; rw [hA2, hSz2]; omega
-  have hAA : (scBaseBuild sa).gA.A = 2 * (c.nIn + c.nReg) := by rw [hgA]; exact hA2
-  have hASz : (scBaseBuild sa).gA.nodes.size = 2 * sa.aig.nodes.size + 1 := by
-    rw [hgA]; simp only [Aig.pushNode, Array.size_push]; omega
-  have hBA : (scBaseBuild sa).gB.A = 2 * (c.nIn + c.nReg) := by rw [hgB]; exact hAA
-  have hBSz : (scBaseBuild sa).gB.nodes.size = 2 * sa.aig.nodes.size + 2 := by
-    rw [hgB]; simp only [Aig.pushNode, Array.size_push]; omega
-  have hwfA : (scBaseBuild sa).gA.Wf := by
-    rw [hgA]; exact Aig.pushNode_wf hwf2 (hr0Lt2 sa.assumeLit sa.assumeLit_wf)
-      (hr1Lt2 sa.assumeLit sa.assumeLit_wf)
-  have hwfB : (scBaseBuild sa).gB.Wf := by
-    rw [hgB]
-    exact Aig.pushNode_wf hwfA
-      (by rw [hAA, hASz]; have := hr0Lt2 sa.pubAssumeLit sa.pubAssumeLit_wf
-          rw [hA2, hSz2] at this; omega)
-      (by rw [hAA, hASz]; have := hr1Lt2 sa.pubAssumeLit sa.pubAssumeLit_wf
-          rw [hA2, hSz2] at this; omega)
-  have hb2 : 2 * ((scBaseBuild sa).res1.1.A + 1 + (scBaseBuild sa).res1.1.nodes.size) <
-      4294967296 := by rw [hA2, hSz2]; omega
-  have hbA : 2 * ((scBaseBuild sa).gA.A + 1 + (scBaseBuild sa).gA.nodes.size) < 4294967296 := by
-    rw [hAA, hASz]; omega
-  have hbB : 2 * ((scBaseBuild sa).gB.A + 1 + (scBaseBuild sa).gB.nodes.size) < 4294967296 := by
-    rw [hBA, hBSz]; omega
-  have hgAssLt : ((scBaseBuild sa).gAss >>> 1).toNat <
-      (scBaseBuild sa).gA.A + 1 + (scBaseBuild sa).gA.nodes.size := by
-    rw [hgAss, pushNode_out_lsr1 hb2, hAA, hASz, hA2, hSz2]; omega
-  have hgPubLt : ((scBaseBuild sa).gPub >>> 1).toNat <
-      (scBaseBuild sa).gB.A + 1 + (scBaseBuild sa).gB.nodes.size := by
-    rw [hgPub, pushNode_out_lsr1 hbA, hBA, hBSz, hAA, hASz]; omega
-  have hwfBase : (scBaseBuild sa).gBase.Wf := by
-    rw [hgBase]
-    exact Aig.pushNode_wf hwfB
-      (by rw [hBA, hBSz]; rw [hAA, hASz] at hgAssLt; omega) hgPubLt
-  have hABase : (scBaseBuild sa).gBase.A = 2 * (c.nIn + c.nReg) := by rw [hgBase]; exact hBA
-  have hSzBase : (scBaseBuild sa).gBase.nodes.size = 2 * sa.aig.nodes.size + 3 := by
-    rw [hgBase]; simp only [Aig.pushNode, Array.size_push]; omega
-  have hGuardLt : ((scBaseBuild sa).guardCore >>> 1).toNat <
-      (scBaseBuild sa).gBase.A + 1 + (scBaseBuild sa).gBase.nodes.size := by
-    rw [hguardCore, pushNode_out_lsr1 hbB, hABase, hSzBase, hBA, hBSz]; omega
+  have hExt01 : (scBaseBuild sa).g0 ≤ (scBaseBuild sa).res0.1 := appendSubAig_extends _ _ _
   have hExt12 : (scBaseBuild sa).res0.1 ≤ (scBaseBuild sa).res1.1 := appendSubAig_extends _ _ _
-  have hExt2A : (scBaseBuild sa).res1.1 ≤ (scBaseBuild sa).gA := by
-    rw [hgA]; exact Aig.pushNode_extends _ _ _
-  have hExtAB : (scBaseBuild sa).gA ≤ (scBaseBuild sa).gB := by
-    rw [hgB]; exact Aig.pushNode_extends _ _ _
-  have hExtBBase : (scBaseBuild sa).gB ≤ (scBaseBuild sa).gBase := by
-    rw [hgBase]; exact Aig.pushNode_extends _ _ _
-  have hExt1Base : (scBaseBuild sa).res0.1 ≤ (scBaseBuild sa).gBase :=
-    Aig.extends_trans hExt12 (Aig.extends_trans hExt2A (Aig.extends_trans hExtAB hExtBBase))
-  have hExt2Base : (scBaseBuild sa).res1.1 ≤ (scBaseBuild sa).gBase :=
-    Aig.extends_trans hExt2A (Aig.extends_trans hExtAB hExtBBase)
-  refine ⟨hABase, hSzBase, hwfBase, hGuardLt, fun l hl => ?_, fun ρ => ?_⟩
-  · exact ⟨by rw [hABase, hSzBase]; have := hr0Lt2 l hl; rw [hA2, hSz2] at this; omega,
-           by rw [hABase, hSzBase]; have := hr1Lt2 l hl; rw [hA2, hSz2] at this; omega⟩
-  · have hev0 : ∀ l : UInt32, (l >>> 1).toNat < sa.aig.A + 1 + sa.aig.nodes.size →
-        (scBaseBuild sa).gBase.evalLit ρ ((scBaseBuild sa).res0.2 l) =
-          sa.aig.evalLit (seqEnv (scDecode p ρ).1 (scDecode p ρ).2.2.1) l := by
-      intro l hl
-      rw [Aig.evalLit_extend_node hExt1Base (hr0Lt1 l hl)]
-      have hAp := appendSubAig_evalLit hwf0 sa.wf ρ hAtoms0 (by simp [hg0]; omega) hl
-      dsimp only at hAp
-      rw [hres0, hAp]
-      apply evalLit_congr_atoms
-      intro n h1 h2
-      simp only [h1, h2, and_self, ↓reduceIte]
-      rw [sa.atoms_ok] at h2
-      exact sc_env0_eq_seqEnv_decode p (scBaseBuild sa).g0 rfl hb0 ρ n h1 h2
-    have hev1 : ∀ l : UInt32, (l >>> 1).toNat < sa.aig.A + 1 + sa.aig.nodes.size →
-        (scBaseBuild sa).gBase.evalLit ρ ((scBaseBuild sa).res1.2 l) =
-          sa.aig.evalLit (seqEnv (scDecode p ρ).2.1 (scDecode p ρ).2.2.2) l := by
-      intro l hl
-      rw [Aig.evalLit_extend_node hExt2Base (hr1Lt2 l hl)]
-      have hAp := appendSubAig_evalLit hwf1 sa.wf ρ hAtoms1 (by rw [hA1, hSz1]; omega) hl
-      dsimp only at hAp
-      rw [hres1, hAp]
-      apply evalLit_congr_atoms
-      intro n h1 h2
-      simp only [h1, h2, and_self, ↓reduceIte]
-      rw [sa.atoms_ok] at h2
-      have hExt01 : (scBaseBuild sa).g0 ≤ (scBaseBuild sa).res0.1 := appendSubAig_extends _ _ _
-      have hLit1 : (scAtomLits1 p n >>> 1).toNat <
-          (scBaseBuild sa).g0.A + 1 + (scBaseBuild sa).g0.nodes.size := by
-        simpa [hg0] using scAtomLits1_lt p (2 * (c.nIn + c.nReg)) 0 rfl hb0 n h1 h2
-      rw [Aig.evalLit_extend_node hExt01 hLit1]
-      exact sc_env1_eq_seqEnv_decode p (scBaseBuild sa).g0 rfl hb0 ρ n h1 h2
-    refine ⟨fun l hl => ⟨hev0 l hl, hev1 l hl⟩, ?_⟩
-    have hP3 := Aig.pushNode_evalLit hwfB ρ
-      (lhs := (scBaseBuild sa).gAss) (rhs := (scBaseBuild sa).gPub)
-      (by rw [hBA, hBSz]; rw [hAA, hASz] at hgAssLt; omega) hgPubLt hbB
-    have hP2 := Aig.pushNode_evalLit hwfA ρ
-      (lhs := (scBaseBuild sa).res0.2 sa.pubAssumeLit)
-      (rhs := (scBaseBuild sa).res1.2 sa.pubAssumeLit)
-      (by rw [hAA, hASz]; have := hr0Lt2 sa.pubAssumeLit sa.pubAssumeLit_wf
-          rw [hA2, hSz2] at this; omega)
-      (by rw [hAA, hASz]; have := hr1Lt2 sa.pubAssumeLit sa.pubAssumeLit_wf
-          rw [hA2, hSz2] at this; omega) hbA
-    have hP1 := Aig.pushNode_evalLit hwf2 ρ
-      (lhs := (scBaseBuild sa).res0.2 sa.assumeLit)
-      (rhs := (scBaseBuild sa).res1.2 sa.assumeLit)
-      (hr0Lt2 sa.assumeLit sa.assumeLit_wf)
-      (hr1Lt2 sa.assumeLit sa.assumeLit_wf) hb2
-    rw [hgBase, hguardCore]
-    rw [hP3, Aig.evalLit_extend_node hExtAB hgAssLt,
-        hgA, hgAss, hP1, hgPub, hgB, hP2]
-    rw [Aig.evalLit_extend_node hExt2A (hr0Lt2 sa.pubAssumeLit sa.pubAssumeLit_wf),
-        Aig.evalLit_extend_node hExt2A (hr1Lt2 sa.pubAssumeLit sa.pubAssumeLit_wf)]
-    have hAss0' : (scBaseBuild sa).res1.1.evalLit ρ ((scBaseBuild sa).res0.2 sa.assumeLit) =
-        sa.aig.evalLit (seqEnv (scDecode p ρ).1 (scDecode p ρ).2.2.1) sa.assumeLit := by
-      rw [← Aig.evalLit_extend_node hExt2Base (hr0Lt2 sa.assumeLit sa.assumeLit_wf)]
-      exact hev0 sa.assumeLit sa.assumeLit_wf
-    have hAss1' : (scBaseBuild sa).res1.1.evalLit ρ ((scBaseBuild sa).res1.2 sa.assumeLit) =
-        sa.aig.evalLit (seqEnv (scDecode p ρ).2.1 (scDecode p ρ).2.2.2) sa.assumeLit := by
-      rw [← Aig.evalLit_extend_node hExt2Base (hr1Lt2 sa.assumeLit sa.assumeLit_wf)]
-      exact hev1 sa.assumeLit sa.assumeLit_wf
-    have hPub0' : (scBaseBuild sa).res1.1.evalLit ρ ((scBaseBuild sa).res0.2 sa.pubAssumeLit) =
-        sa.aig.evalLit (seqEnv (scDecode p ρ).1 (scDecode p ρ).2.2.1) sa.pubAssumeLit := by
-      rw [← Aig.evalLit_extend_node hExt2Base (hr0Lt2 sa.pubAssumeLit sa.pubAssumeLit_wf)]
-      exact hev0 sa.pubAssumeLit sa.pubAssumeLit_wf
-    have hPub1' : (scBaseBuild sa).res1.1.evalLit ρ ((scBaseBuild sa).res1.2 sa.pubAssumeLit) =
-        sa.aig.evalLit (seqEnv (scDecode p ρ).2.1 (scDecode p ρ).2.2.2) sa.pubAssumeLit := by
-      rw [← Aig.evalLit_extend_node hExt2Base (hr1Lt2 sa.pubAssumeLit sa.pubAssumeLit_wf)]
-      exact hev1 sa.pubAssumeLit sa.pubAssumeLit_wf
-    rw [hAss0', hAss1', hPub0', hPub1']
-    simp only [Bool.and_eq_true, sa.assume_ok, sa.pubAssume_ok]
-    exact ⟨fun ⟨⟨h1, h2⟩, ⟨h3, h4⟩⟩ => ⟨h1, h2, h3, h4⟩,
-           fun ⟨h1, h2, h3, h4⟩ => ⟨⟨h1, h2⟩, ⟨h3, h4⟩⟩⟩
+  have hev0_1 : ∀ (ρ : Nat → Bool) (l : UInt32),
+      (l >>> 1).toNat < sa.aig.A + 1 + sa.aig.nodes.size →
+      (scBaseBuild sa).res0.1.evalLit ρ ((scBaseBuild sa).res0.2 l) =
+        sa.aig.evalLit (seqEnv (scDecode p ρ).1 (scDecode p ρ).2.2.1) l := by
+    intro ρ l hl
+    rw [hres0, show (appendSubAig _ _ _).1.evalLit ρ _ = _ from
+      appendSubAig_evalLit hwf0 sa.wf ρ hAtoms0 (by simp [hg0]; omega) hl]
+    refine evalLit_congr_atoms (fun n h1 h2 => ?_) l
+    simp only [h1, h2, and_self, ↓reduceIte]
+    exact sc_env0_eq_seqEnv_decode p (scBaseBuild sa).g0 rfl hb0 ρ n h1 (sa.atoms_ok ▸ h2)
+  have hev1_2 : ∀ (ρ : Nat → Bool) (l : UInt32),
+      (l >>> 1).toNat < sa.aig.A + 1 + sa.aig.nodes.size →
+      (scBaseBuild sa).res1.1.evalLit ρ ((scBaseBuild sa).res1.2 l) =
+        sa.aig.evalLit (seqEnv (scDecode p ρ).2.1 (scDecode p ρ).2.2.2) l := by
+    intro ρ l hl
+    rw [hres1, show (appendSubAig _ _ _).1.evalLit ρ _ = _ from
+      appendSubAig_evalLit hwf1 sa.wf ρ hAtoms1 (by rw [hA1, hSz1]; omega) hl]
+    refine evalLit_congr_atoms (fun n h1 h2 => ?_) l
+    simp only [h1, h2, and_self, ↓reduceIte]
+    have hLit1 : (scAtomLits1 p n >>> 1).toNat <
+        (scBaseBuild sa).g0.A + 1 + (scBaseBuild sa).g0.nodes.size := by
+      simpa [hg0] using scAtomLits1_lt p _ 0 rfl n h1 (sa.atoms_ok ▸ h2)
+    rw [Aig.evalLit_extend_node hExt01 hLit1]
+    exact sc_env1_eq_seqEnv_decode p (scBaseBuild sa).g0 rfl hb0 ρ n h1 (sa.atoms_ok ▸ h2)
+  rcases pushGuard3_spec hExt12 hwf2 (hr0Lt _ sa.assumeLit_wf) (hr1Lt _ sa.assumeLit_wf)
+    (hr0Lt _ sa.pubAssumeLit_wf) (hr1Lt _ sa.pubAssumeLit_wf) (by rw [hA2, hSz2]; omega) with
+    ⟨hABase, hSzBase, hwfBase, hExt2Base, hGuardLt, hGuardEv⟩
+  change (scBaseBuild sa).gBase.A = _ at hABase
+  change (scBaseBuild sa).gBase.nodes.size = _ at hSzBase
+  change (scBaseBuild sa).gBase.Wf at hwfBase
+  change _ ≤ (scBaseBuild sa).gBase at hExt2Base
+  change ((scBaseBuild sa).guardCore >>> 1).toNat < _ at hGuardLt
+  have hExt1Base := Aig.extends_trans hExt12 hExt2Base
+  have hExt0Base := Aig.extends_trans hExt01 hExt1Base
+  refine ⟨hABase.trans hA2, by rw [hSzBase, hSz2], hwfBase, hGuardLt,
+    fun l hl => ⟨AigGrind.aig_extends_lit_lt hExt1Base (hr0Lt l hl),
+                 AigGrind.aig_extends_lit_lt hExt2Base (hr1Lt l hl)⟩,
+    fun ρ => ⟨fun l hl =>
+      ⟨(Aig.evalLit_extend_node hExt1Base (hr0Lt l hl)).trans (hev0_1 ρ l hl),
+       (Aig.evalLit_extend_node hExt2Base (hr1Lt l hl)).trans (hev1_2 ρ l hl)⟩, ?_, ?_⟩⟩
+  · have hEv := hGuardEv ρ
+    change (scBaseBuild sa).gBase.evalLit ρ (scBaseBuild sa).guardCore = _ at hEv
+    rw [hEv, hev0_1 ρ _ sa.assumeLit_wf, hev1_2 ρ _ sa.assumeLit_wf,
+        hev0_1 ρ _ sa.pubAssumeLit_wf, hev1_2 ρ _ sa.pubAssumeLit_wf]
+    simp only [Bool.and_eq_true, sa.assume_ok, sa.pubAssume_ok, and_assoc]
+  · intro n h1 h2
+    have hLit0 : (scInvCurAtomLits p n >>> 1).toNat <
+        (scBaseBuild sa).g0.A + 1 + (scBaseBuild sa).g0.nodes.size := by
+      simpa [hg0] using scInvCurAtomLits_lt p _ 0 rfl n h1 h2
+    rw [Aig.evalLit_extend_node hExt0Base hLit0]
+    exact sc_invCur_eq_pairStateEnv p (scBaseBuild sa).g0 rfl hb0 ρ n h1 h2
 
 private theorem scRawPairs_wf {c : SeqCircuit} {p : SecPartition c} (sa : SeqAig c p)
     {r0 r1 : UInt32 → UInt32} {bound : Nat}
@@ -746,6 +581,16 @@ private theorem scRawPairs_decode_leak {c : SeqCircuit} {p : SecPartition c}
       exact .pubNextReg i hiPub hDiff
     · simp [hiPub] at hi
 
+private theorem scComparePairs_mem_out {c : SeqCircuit} {p : SecPartition c} (sa : SeqAig c p)
+    (r0 r1 : UInt32 → UInt32) {j : Fin c.nOut} (hj : p.obsPO j = true) :
+    (r0 (sa.outLits j), r1 (sa.outLits j)) ∈ scComparePairs sa r0 r1 :=
+  List.mem_append.mpr (Or.inl (List.mem_filterMap.mpr ⟨j, List.mem_finRange j, by simp [hj]⟩))
+
+private theorem scComparePairs_mem_reg {c : SeqCircuit} {p : SecPartition c} (sa : SeqAig c p)
+    (r0 r1 : UInt32 → UInt32) {i : Fin c.nReg} (hi : p.pubReg i = true) :
+    (r0 (sa.nextLits i), r1 (sa.nextLits i)) ∈ scComparePairs sa r0 r1 :=
+  List.mem_append.mpr (Or.inr (List.mem_filterMap.mpr ⟨i, List.mem_finRange i, by simp [hi]⟩))
+
 /-- Well-formedness of `selfCompMiter`. -/
 theorem selfCompMiter_wf {c : SeqCircuit} {p : SecPartition c} (sa : SeqAig c p)
     (hBound : 2 * scNodeBound sa 0 < 4294967296) :
@@ -773,74 +618,31 @@ theorem selfCompMiter_eval {c : SeqCircuit} {p : SecPartition c}
       LeakKind c p inp0 inp1 s0 s1) := by
   rcases scBase_properties sa 0 hBound with
     ⟨hABase, hSzBase, hwfBase, hGuardCoreLt, hrLt, hEvBase⟩
-  rcases hEvBase ρ with ⟨hEvSub, hEvGuardCore⟩
+  rcases hEvBase ρ with ⟨hEvSub, hEvGuardCore, _⟩
   dsimp only [scNodeBound] at hBound
-  have hRawLen := scComparePairs_length_le sa (scBaseBuild sa).res0.2 (scBaseBuild sa).res1.2
+  let hRawLen := scComparePairs_length_le sa (scBaseBuild sa).res0.2 (scBaseBuild sa).res1.2
   have hPgp := pushGuardedPairs_spec hwfBase ρ hGuardCoreLt (scRawPairs_wf sa hrLt)
     (by rw [hABase, hSzBase]; omega)
   dsimp only [selfCompMiter, selfCompMiterBuild]
-  change
-    (∀ j : Fin c.nOut, p.obsPO j = true →
-      c.assume _ _ → c.assume _ _ → p.pubAssume _ _ → p.pubAssume _ _ →
-      ∃ q ∈ (pushGuardedPairs (scBaseBuild sa).gBase (scBaseBuild sa).guardCore
-          (scComparePairs sa (scBaseBuild sa).res0.2 (scBaseBuild sa).res1.2)).2,
-        (pushGuardedPairs (scBaseBuild sa).gBase (scBaseBuild sa).guardCore
-          (scComparePairs sa (scBaseBuild sa).res0.2 (scBaseBuild sa).res1.2)).1.evalLit
-          ρ q.1 = c.outFn _ _ j ∧
-        (pushGuardedPairs (scBaseBuild sa).gBase (scBaseBuild sa).guardCore
-          (scComparePairs sa (scBaseBuild sa).res0.2 (scBaseBuild sa).res1.2)).1.evalLit
-          ρ q.2 = c.outFn _ _ j) ∧
-    (∀ i : Fin c.nReg, p.pubReg i = true →
-      c.assume _ _ → c.assume _ _ → p.pubAssume _ _ → p.pubAssume _ _ →
-      ∃ q ∈ (pushGuardedPairs (scBaseBuild sa).gBase (scBaseBuild sa).guardCore
-          (scComparePairs sa (scBaseBuild sa).res0.2 (scBaseBuild sa).res1.2)).2,
-        (pushGuardedPairs (scBaseBuild sa).gBase (scBaseBuild sa).guardCore
-          (scComparePairs sa (scBaseBuild sa).res0.2 (scBaseBuild sa).res1.2)).1.evalLit
-          ρ q.1 = c.nextState _ _ i ∧
-        (pushGuardedPairs (scBaseBuild sa).gBase (scBaseBuild sa).guardCore
-          (scComparePairs sa (scBaseBuild sa).res0.2 (scBaseBuild sa).res1.2)).1.evalLit
-          ρ q.2 = c.nextState _ _ i) ∧
-    (MiterCounterexample
-      ⟨(pushGuardedPairs (scBaseBuild sa).gBase (scBaseBuild sa).guardCore
-          (scComparePairs sa (scBaseBuild sa).res0.2 (scBaseBuild sa).res1.2)).1,
-       (pushGuardedPairs (scBaseBuild sa).gBase (scBaseBuild sa).guardCore
-          (scComparePairs sa (scBaseBuild sa).res0.2 (scBaseBuild sa).res1.2)).2⟩ ρ →
-      c.assume _ _ ∧ c.assume _ _ ∧ p.pubAssume _ _ ∧ p.pubAssume _ _ ∧
-      LeakKind c p _ _ _ _)
   refine ⟨?_, ?_, ?_⟩
   · intro j hj hA0 hA1 hP0 hP1
-    have hMem : ((scBaseBuild sa).res0.2 (sa.outLits j),
-                 (scBaseBuild sa).res1.2 (sa.outLits j)) ∈
-        scComparePairs sa (scBaseBuild sa).res0.2 (scBaseBuild sa).res1.2 := by
-      dsimp only [scComparePairs]
-      exact List.mem_append.mpr (Or.inl (List.mem_filterMap.mpr
-        ⟨j, List.mem_finRange j, by simp [hj]⟩))
-    rcases hPgp.1 _ hMem with ⟨q, hqMem, hq1, hq2⟩
-    have hgTrue : (scBaseBuild sa).gBase.evalLit ρ (scBaseBuild sa).guardCore = true :=
-      hEvGuardCore.mpr ⟨hA0, hA1, hP0, hP1⟩
-    refine ⟨q, hqMem, ?_, ?_⟩
-    · rw [hq1, hgTrue, Bool.true_and, (hEvSub _ (sa.outLits_wf j)).1, sa.out_ok _ _ j hA0 hP0]
-    · rw [hq2, hgTrue, Bool.true_and, (hEvSub _ (sa.outLits_wf j)).2, sa.out_ok _ _ j hA1 hP1]
+    rcases hPgp.1 _ (scComparePairs_mem_out sa _ _ hj) with ⟨q, hqMem, hq1, hq2⟩
+    have hgTrue := hEvGuardCore.mpr ⟨hA0, hA1, hP0, hP1⟩
+    exact ⟨q, hqMem,
+      by rw [hq1, hgTrue, Bool.true_and, (hEvSub _ (sa.outLits_wf j)).1, sa.out_ok _ _ j hA0 hP0],
+      by rw [hq2, hgTrue, Bool.true_and, (hEvSub _ (sa.outLits_wf j)).2, sa.out_ok _ _ j hA1 hP1]⟩
   · intro i hi hA0 hA1 hP0 hP1
-    have hMem : ((scBaseBuild sa).res0.2 (sa.nextLits i),
-                 (scBaseBuild sa).res1.2 (sa.nextLits i)) ∈
-        scComparePairs sa (scBaseBuild sa).res0.2 (scBaseBuild sa).res1.2 := by
-      dsimp only [scComparePairs]
-      exact List.mem_append.mpr (Or.inr (List.mem_filterMap.mpr
-        ⟨i, List.mem_finRange i, by simp [hi]⟩))
-    rcases hPgp.1 _ hMem with ⟨q, hqMem, hq1, hq2⟩
-    have hgTrue : (scBaseBuild sa).gBase.evalLit ρ (scBaseBuild sa).guardCore = true :=
-      hEvGuardCore.mpr ⟨hA0, hA1, hP0, hP1⟩
-    refine ⟨q, hqMem, ?_, ?_⟩
-    · rw [hq1, hgTrue, Bool.true_and, (hEvSub _ (sa.nextLits_wf i)).1, sa.next_ok _ _ i hA0 hP0]
-    · rw [hq2, hgTrue, Bool.true_and, (hEvSub _ (sa.nextLits_wf i)).2, sa.next_ok _ _ i hA1 hP1]
+    rcases hPgp.1 _ (scComparePairs_mem_reg sa _ _ hi) with ⟨q, hqMem, hq1, hq2⟩
+    have hgTrue := hEvGuardCore.mpr ⟨hA0, hA1, hP0, hP1⟩
+    exact ⟨q, hqMem,
+      by rw [hq1, hgTrue, Bool.true_and, (hEvSub _ (sa.nextLits_wf i)).1, sa.next_ok _ _ i hA0 hP0],
+      by rw [hq2, hgTrue, Bool.true_and, (hEvSub _ (sa.nextLits_wf i)).2, sa.next_ok _ _ i hA1 hP1]⟩
   · rintro ⟨q, hqMem, hDiff⟩
     rcases hPgp.2 q hqMem with ⟨pair, hMem, hq1, hq2⟩
     rw [hq1, hq2] at hDiff
     have hgTrue : (scBaseBuild sa).gBase.evalLit ρ (scBaseBuild sa).guardCore = true := by
-      by_cases hg : (scBaseBuild sa).gBase.evalLit ρ (scBaseBuild sa).guardCore = true
-      · exact hg
-      · simp [hg] at hDiff
+      cases hg : (scBaseBuild sa).gBase.evalLit ρ (scBaseBuild sa).guardCore <;>
+        simp [hg] at hDiff ⊢
     have ⟨hA0, hA1, hP0, hP1⟩ := hEvGuardCore.mp hgTrue
     simp only [hgTrue, Bool.true_and] at hDiff
     exact ⟨hA0, hA1, hP0, hP1, scRawPairs_decode_leak sa ρ hEvSub hA0 hA1 hP0 hP1 hMem hDiff⟩
@@ -923,6 +725,58 @@ theorem selfCompMiter_cex_of_leak {c : SeqCircuit} {p : SecPartition c}
       ⟨q, hqMem, hq1, hq2⟩
     exact ⟨q, hqMem, by rw [hq1, hq2]; exact hDiff⟩
 
+private theorem pushInvMiterTail_spec {gBase gC gD : Aig}
+    (hextBC : gBase ≤ gC) (hextCD : gC ≤ gD) (hwfD : gD.Wf) (ρ : Nat → Bool)
+    {guardCore invCurLit invNextLit : UInt32}
+    (hCoreLt : (guardCore >>> 1).toNat < gBase.A + 1 + gBase.nodes.size)
+    (hCurLt : (invCurLit >>> 1).toNat < gC.A + 1 + gC.nodes.size)
+    (hNextLt : (invNextLit >>> 1).toNat < gD.A + 1 + gD.nodes.size)
+    {pairs : List (UInt32 × UInt32)}
+    (hpWf : ∀ p ∈ pairs,
+      (p.1 >>> 1).toNat < gBase.A + 1 + gBase.nodes.size ∧
+      (p.2 >>> 1).toNat < gBase.A + 1 + gBase.nodes.size)
+    (hb : 2 * (gD.A + 1 + gD.nodes.size + 1 + 2 * pairs.length) < 4294967296) :
+    let gPush := gD.pushNode guardCore invCurLit
+    let pgp := pushGuardedPairs gPush.1 gPush.2 pairs
+    let fPush := pgp.1.pushNode gPush.2 invNextLit
+    let guardVal := gBase.evalLit ρ guardCore && gC.evalLit ρ invCurLit
+    (∀ p ∈ pairs, ∃ q ∈ pgp.2,
+      fPush.1.evalLit ρ q.1 = (guardVal && gBase.evalLit ρ p.1) ∧
+      fPush.1.evalLit ρ q.2 = (guardVal && gBase.evalLit ρ p.2)) ∧
+    (∀ q ∈ pgp.2, ∃ p ∈ pairs,
+      fPush.1.evalLit ρ q.1 = (guardVal && gBase.evalLit ρ p.1) ∧
+      fPush.1.evalLit ρ q.2 = (guardVal && gBase.evalLit ρ p.2)) ∧
+    fPush.1.evalLit ρ fPush.2 = (guardVal && gD.evalLit ρ invNextLit) ∧
+    fPush.1.evalLit ρ gPush.2 = guardVal := by
+  dsimp only
+  have hRawWf : ∀ q ∈ pairs,
+      (q.1 >>> 1).toNat < (gD.pushNode guardCore invCurLit).1.A + 1 +
+        (gD.pushNode guardCore invCurLit).1.nodes.size ∧
+      (q.2 >>> 1).toNat < (gD.pushNode guardCore invCurLit).1.A + 1 +
+        (gD.pushNode guardCore invCurLit).1.nodes.size :=
+    fun q hq => by have := hpWf q hq; exact ⟨by aig_step_grind, by aig_step_grind⟩
+  have hwfG : (gD.pushNode guardCore invCurLit).1.Wf := by aig_step_grind
+  have hgLt : ((gD.pushNode guardCore invCurLit).2 >>> 1).toNat <
+      (gD.pushNode guardCore invCurLit).1.A + 1 +
+      (gD.pushNode guardCore invCurLit).1.nodes.size := by aig_step_grind
+  have hbG : 2 * ((gD.pushNode guardCore invCurLit).1.A + 1 +
+      (gD.pushNode guardCore invCurLit).1.nodes.size + 2 * pairs.length) < 4294967296 := by
+    aig_step_grind
+  have hPgp := pushGuardedPairs_spec hwfG ρ hgLt hRawWf hbG
+  have hwfOut := pushGuardedPairs_wf hwfG hgLt hRawWf
+  refine ⟨fun p hp => ?_, fun q hq => ?_, by clear hPgp hRawWf hpWf; aig_step_grind,
+    by clear hPgp hRawWf hpWf; aig_step_grind⟩
+  · rcases hPgp.1 p hp with ⟨q, hqMem, hq1, hq2⟩
+    have := pushGuardedPairs_outs_lt hRawWf hgLt hbG hqMem
+    have := hpWf p hp
+    clear hPgp hRawWf hpWf
+    exact ⟨q, hqMem, by aig_step_grind, by aig_step_grind⟩
+  · rcases hPgp.2 q hq with ⟨p, hpMem, hp1, hp2⟩
+    have := pushGuardedPairs_outs_lt hRawWf hgLt hbG hq
+    have := hpWf p hpMem
+    clear hPgp hRawWf hpWf
+    exact ⟨p, hpMem, by aig_step_grind, by aig_step_grind⟩
+
 private theorem selfCompMiterWithInv_eval {c : SeqCircuit} {p : SecPartition c}
     (sa : SeqAig c p) {Inv : Bits c.nReg → Bits c.nReg → Prop} (inv : InvAig c Inv)
     (hBound : 2 * scNodeBound sa inv.aig.nodes.size < 4294967296) (ρ : Nat → Bool) :
@@ -951,276 +805,134 @@ private theorem selfCompMiterWithInv_eval {c : SeqCircuit} {p : SecPartition c}
       Inv s0 s1 ∧ LeakOrInvKind c p Inv inp0 inp1 s0 s1) := by
   rcases scBase_properties sa inv.aig.nodes.size hBound with
     ⟨hABase, hSzBase, hwfBase, hGuardCoreLt, hrLt, hEvBase⟩
-  rcases hEvBase ρ with ⟨hEvSub, hEvGuardCore⟩
+  rcases hEvBase ρ with ⟨hEvSub, hEvGuardCore, hEvInvCurAtom⟩
+  dsimp only [selfCompMiterWithInv, selfCompMiterBuild]
   dsimp only [scNodeBound] at hBound
-  have hb0 : 2 * (2 * (c.nIn + c.nReg) + 1) < 4294967296 := by omega
-  let gC := (appendSubAig (scBaseBuild sa).gBase inv.aig (scInvCurAtomLits p)).1
-  let rCur := (appendSubAig (scBaseBuild sa).gBase inv.aig (scInvCurAtomLits p)).2
-  have hAC : gC.A = 2 * (c.nIn + c.nReg) := by rw [appendSubAig_A, hABase]
-  have hSzC : gC.nodes.size = 2 * sa.aig.nodes.size + 3 + inv.aig.nodes.size := by
+  generalize scBaseBuild sa = b at *
+  let cRes := appendSubAig b.gBase inv.aig (scInvCurAtomLits p)
+  have hAC : cRes.1.A = 2 * (c.nIn + c.nReg) := (appendSubAig_A _ _ _).trans hABase
+  have hSzC : cRes.1.nodes.size = 2 * sa.aig.nodes.size + 3 + inv.aig.nodes.size := by
     rw [appendSubAig_size, hSzBase]
   have hInvCurAtoms : ∀ n, 1 ≤ n → n ≤ inv.aig.A →
-      (scInvCurAtomLits p n >>> 1).toNat <
-        (scBaseBuild sa).gBase.A + 1 + (scBaseBuild sa).gBase.nodes.size := by
-    intro n h1 h2; rw [inv.atoms_ok] at h2; rw [hABase, hSzBase]
-    exact scInvCurAtomLits_lt p (2 * (c.nIn + c.nReg)) (2 * sa.aig.nodes.size + 3) rfl hb0 n h1 h2
-  have hwfC : gC.Wf := appendSubAig_wf hwfBase inv.wf hInvCurAtoms (by
-    rw [hABase, hSzBase]; omega)
-  let invNextMap := scInvNextAtomLits (fun i => (scBaseBuild sa).res0.2 (sa.nextLits i))
-    (fun i => (scBaseBuild sa).res1.2 (sa.nextLits i))
+      (scInvCurAtomLits p n >>> 1).toNat < b.gBase.A + 1 + b.gBase.nodes.size := by
+    intro n h1 h2; rw [hABase]
+    exact scInvCurAtomLits_lt p _ _ rfl n h1 (inv.atoms_ok ▸ h2)
+  have hbC : 2 * (b.gBase.A + 1 + b.gBase.nodes.size + inv.aig.nodes.size) < 4294967296 := by
+    rw [hABase, hSzBase]; omega
+  have hwfC : cRes.1.Wf := appendSubAig_wf hwfBase inv.wf hInvCurAtoms hbC
+  let invNextMap := scInvNextAtomLits (fun i => b.res0.2 (sa.nextLits i))
+    (fun i => b.res1.2 (sa.nextLits i))
   have hInvNextAtoms : ∀ n, 1 ≤ n → n ≤ inv.aig.A →
-      (invNextMap n >>> 1).toNat < gC.A + 1 + gC.nodes.size := by
+      (invNextMap n >>> 1).toNat < cRes.1.A + 1 + cRes.1.nodes.size := by
     intro n h1 h2; rw [inv.atoms_ok] at h2; dsimp only [invNextMap, scInvNextAtomLits]
     rw [hAC, hSzC]
-    by_cases hn1 : 1 ≤ n ∧ n ≤ c.nReg
-    · rw [dite_eq_left hn1]
-      have hlt := (hrLt _ (sa.nextLits_wf ⟨n - 1, by omega⟩)).1
-      rw [hABase, hSzBase] at hlt; omega
-    · have hn2 : c.nReg + 1 ≤ n ∧ n ≤ c.nReg + c.nReg := by omega
-      rw [dite_eq_right hn1, dite_eq_left hn2]
-      have hlt := (hrLt _ (sa.nextLits_wf ⟨n - c.nReg - 1, by omega⟩)).2
-      rw [hABase, hSzBase] at hlt; omega
-  let gD := (appendSubAig gC inv.aig invNextMap).1
-  let rNext := (appendSubAig gC inv.aig invNextMap).2
-  have hAD : gD.A = 2 * (c.nIn + c.nReg) := by rw [appendSubAig_A, hAC]
-  have hSzD : gD.nodes.size = 2 * sa.aig.nodes.size + 3 + inv.aig.nodes.size +
-      inv.aig.nodes.size := by rw [appendSubAig_size, hSzC]
-  have hwfD : gD.Wf := appendSubAig_wf hwfC inv.wf hInvNextAtoms (by rw [hAC, hSzC]; omega)
-  have hCurLtC : (rCur inv.invLit >>> 1).toNat < gC.A + 1 + gC.nodes.size :=
-    appendSubAig_remap_lt hInvCurAtoms (by rw [hABase, hSzBase]; omega) inv.invLit_wf
-  have hCurLtD : (rCur inv.invLit >>> 1).toNat < gD.A + 1 + gD.nodes.size := by
-    rw [hAC, hSzC] at hCurLtC; rw [hAD, hSzD]; omega
-  have hNextLtD : (rNext inv.invLit >>> 1).toNat < gD.A + 1 + gD.nodes.size :=
-    appendSubAig_remap_lt hInvNextAtoms (by rw [hAC, hSzC]; omega) inv.invLit_wf
-  let gG := (gD.pushNode (scBaseBuild sa).guardCore (rCur inv.invLit)).1
-  let guardLit := (gD.pushNode (scBaseBuild sa).guardCore (rCur inv.invLit)).2
-  have hwfG : gG.Wf := Aig.pushNode_wf hwfD
-    (by rw [hAD, hSzD]; rw [hABase, hSzBase] at hGuardCoreLt; omega) hCurLtD
-  have hbD : 2 * (gD.A + 1 + gD.nodes.size) < 4294967296 := by rw [hAD, hSzD]; omega
-  have hGuardLtG : (guardLit >>> 1).toNat < gG.A + 1 + gG.nodes.size := by
-    have h : (guardLit >>> 1).toNat = gD.A + 1 + gD.nodes.size :=
-      pushNode_out_lsr1 hbD (lhs := (scBaseBuild sa).guardCore) (rhs := rCur inv.invLit)
-    have hAG' : gG.A = gD.A := rfl
-    have hSzG' : gG.nodes.size = gD.nodes.size + 1 := by simp [gG, Aig.pushNode]
-    rw [hAG', hSzG']; omega
-  have hAG : gG.A = 2 * (c.nIn + c.nReg) := by simp only [gG, Aig.pushNode, hAD]
-  have hSzG : gG.nodes.size = gD.nodes.size + 1 := by simp only [gG, Aig.pushNode, Array.size_push]
-  have hRawLen := scComparePairs_length_le sa (scBaseBuild sa).res0.2 (scBaseBuild sa).res1.2
-  have hRawWfG : ∀ q ∈ scComparePairs sa (scBaseBuild sa).res0.2 (scBaseBuild sa).res1.2,
-      (q.1 >>> 1).toNat < gG.A + 1 + gG.nodes.size ∧
-      (q.2 >>> 1).toNat < gG.A + 1 + gG.nodes.size := by
-    intro q hq
-    refine scRawPairs_wf sa (fun l hl => ?_) q hq
-    have h0 := hrLt l hl; rw [hABase, hSzBase] at h0; rw [hAG, hSzG, hSzD]; omega
-  let pgp := pushGuardedPairs gG guardLit
-    (scComparePairs sa (scBaseBuild sa).res0.2 (scBaseBuild sa).res1.2)
-  have hwfOut : pgp.1.Wf := pushGuardedPairs_wf hwfG hGuardLtG hRawWfG
-  have hAOut : pgp.1.A = gG.A := pushGuardedPairs_A _ _ _
-  have hSzOut : pgp.1.nodes.size = gG.nodes.size +
-      2 * (scComparePairs sa (scBaseBuild sa).res0.2 (scBaseBuild sa).res1.2).length :=
-    pushGuardedPairs_size _ _ _
-  have hPgp := pushGuardedPairs_spec hwfG ρ hGuardLtG hRawWfG (by rw [hAG, hSzG, hSzD]; omega)
-  let gFinal := (pgp.1.pushNode guardLit (rNext inv.invLit)).1
-  let invOutL := (pgp.1.pushNode guardLit (rNext inv.invLit)).2
-  have hExtBaseC : (scBaseBuild sa).gBase ≤ gC := appendSubAig_extends _ _ _
-  have hExtCD : gC ≤ gD := appendSubAig_extends _ _ _
-  have hExtBaseD : (scBaseBuild sa).gBase ≤ gD := Aig.extends_trans hExtBaseC hExtCD
-  have hExtDG : gD ≤ gG := Aig.pushNode_extends _ _ _
-  have hExtBaseG : (scBaseBuild sa).gBase ≤ gG := Aig.extends_trans hExtBaseD hExtDG
-  have hExtGOut : gG ≤ pgp.1 := pushGuardedPairs_extends _ _ _
-  have hExtOutFinal : pgp.1 ≤ gFinal := Aig.pushNode_extends _ _ _
-  have hExtGFinal : gG ≤ gFinal := Aig.extends_trans hExtGOut hExtOutFinal
-  have hGuardLtOut : (guardLit >>> 1).toNat < pgp.1.A + 1 + pgp.1.nodes.size := by
-    rw [hAOut, hSzOut]; omega
-  have hNextLtOut : (rNext inv.invLit >>> 1).toNat < pgp.1.A + 1 + pgp.1.nodes.size := by
-    rw [hAD, hSzD] at hNextLtD
-    rw [hAOut, hSzOut, hAG, hSzG, hSzD]; omega
-  have hbOut : 2 * (pgp.1.A + 1 + pgp.1.nodes.size) < 4294967296 := by
-    rw [hAOut, hSzOut, hAG, hSzG, hSzD]; omega
-  have hInvCurEval : gC.evalLit ρ (rCur inv.invLit) = true ↔
+    split
+    · have h := (hrLt _ (sa.nextLits_wf ⟨n - 1, by omega⟩)).1; rw [hABase, hSzBase] at h; omega
+    · split
+      · have h := (hrLt _ (sa.nextLits_wf ⟨n - c.nReg - 1, by omega⟩)).2
+        rw [hABase, hSzBase] at h; omega
+      · omega
+  let dRes := appendSubAig cRes.1 inv.aig invNextMap
+  have hbD0 : 2 * (cRes.1.A + 1 + cRes.1.nodes.size + inv.aig.nodes.size) < 4294967296 := by
+    rw [hAC, hSzC]; omega
+  have hwfD : dRes.1.Wf := appendSubAig_wf hwfC inv.wf hInvNextAtoms hbD0
+  have hExtBC : b.gBase ≤ cRes.1 := appendSubAig_extends _ _ _
+  have hInvCurEval : cRes.1.evalLit ρ (cRes.2 inv.invLit) = true ↔
       Inv (scDecode p ρ).2.2.1 (scDecode p ρ).2.2.2 := by
-    have hAp := appendSubAig_evalLit hwfBase inv.wf ρ hInvCurAtoms
-      (by rw [hABase, hSzBase]; omega) inv.invLit_wf
-    dsimp only at hAp
-    have hEq : gC.evalLit ρ (rCur inv.invLit) =
+    rw [show cRes.1.evalLit ρ (cRes.2 inv.invLit) = _ from
+      appendSubAig_evalLit hwfBase inv.wf ρ hInvCurAtoms hbC inv.invLit_wf]
+    have hEq : inv.aig.evalLit (fun n => if 1 ≤ n ∧ n ≤ inv.aig.A then
+          b.gBase.evalLit ρ (scInvCurAtomLits p n) else false) inv.invLit =
         inv.aig.evalLit (pairStateEnv (scDecode p ρ).2.2.1 (scDecode p ρ).2.2.2) inv.invLit := by
-      rw [hAp]
-      apply evalLit_congr_atoms
-      intro n h1 h2
+      refine evalLit_congr_atoms (fun n h1 h2 => ?_) inv.invLit
       simp only [h1, h2, and_self, ↓reduceIte]
-      rw [inv.atoms_ok] at h2
-      have hExt0Base : (scBaseBuild sa).g0 ≤ (scBaseBuild sa).gBase :=
-        Aig.extends_trans (appendSubAig_extends _ _ _)
-          (Aig.extends_trans (appendSubAig_extends _ _ _)
-            (Aig.extends_trans (Aig.pushNode_extends _ _ _)
-              (Aig.extends_trans (Aig.pushNode_extends _ _ _) (Aig.pushNode_extends _ _ _))))
-      have hg0 : (scBaseBuild sa).g0 = { A := 2 * (c.nIn + c.nReg), nodes := #[] } := rfl
-      have hLit0 : (scInvCurAtomLits p n >>> 1).toNat <
-          (scBaseBuild sa).g0.A + 1 + (scBaseBuild sa).g0.nodes.size := by
-        simpa [hg0] using scInvCurAtomLits_lt p (2 * (c.nIn + c.nReg)) 0 rfl hb0 n h1 h2
-      rw [Aig.evalLit_extend_node hExt0Base hLit0]
-      exact sc_invCur_eq_pairStateEnv p (scBaseBuild sa).g0 rfl hb0 ρ n h1 h2
+      exact hEvInvCurAtom n h1 (inv.atoms_ok ▸ h2)
     rw [hEq, inv.inv_ok]
-  have hEvGuardG : gG.evalLit ρ guardLit = true ↔
+  have hGuardVal : (b.gBase.evalLit ρ b.guardCore && cRes.1.evalLit ρ (cRes.2 inv.invLit)) = true ↔
       c.assume (scDecode p ρ).1 (scDecode p ρ).2.2.1 ∧
       c.assume (scDecode p ρ).2.1 (scDecode p ρ).2.2.2 ∧
       p.pubAssume (scDecode p ρ).1 (scDecode p ρ).2.2.1 ∧
       p.pubAssume (scDecode p ρ).2.1 (scDecode p ρ).2.2.2 ∧
       Inv (scDecode p ρ).2.2.1 (scDecode p ρ).2.2.2 := by
-    have hPG := Aig.pushNode_evalLit hwfD ρ
-      (lhs := (scBaseBuild sa).guardCore) (rhs := rCur inv.invLit)
-      (by rw [hAD, hSzD]; rw [hABase, hSzBase] at hGuardCoreLt; omega) hCurLtD hbD
-    dsimp only [gG, guardLit] at hPG ⊢
-    rw [hPG, Aig.evalLit_extend_node hExtBaseD hGuardCoreLt,
-        Aig.evalLit_extend_node hExtCD hCurLtC, Bool.and_eq_true, hEvGuardCore, hInvCurEval]
-    exact ⟨fun ⟨⟨h1, h2, h3, h4⟩, h5⟩ => ⟨h1, h2, h3, h4, h5⟩,
-           fun ⟨h1, h2, h3, h4, h5⟩ => ⟨⟨h1, h2, h3, h4⟩, h5⟩⟩
+    rw [Bool.and_eq_true, hEvGuardCore, hInvCurEval]; simp only [and_assoc]
   have hInvNextEval :
       c.assume (scDecode p ρ).1 (scDecode p ρ).2.2.1 →
       c.assume (scDecode p ρ).2.1 (scDecode p ρ).2.2.2 →
       p.pubAssume (scDecode p ρ).1 (scDecode p ρ).2.2.1 →
       p.pubAssume (scDecode p ρ).2.1 (scDecode p ρ).2.2.2 →
-      (gD.evalLit ρ (rNext inv.invLit) = true ↔
+      (dRes.1.evalLit ρ (dRes.2 inv.invLit) = true ↔
         Inv (c.nextState (scDecode p ρ).1 (scDecode p ρ).2.2.1)
             (c.nextState (scDecode p ρ).2.1 (scDecode p ρ).2.2.2)) := by
     intro hA0 hA1 hP0 hP1
-    have hAp := appendSubAig_evalLit hwfC inv.wf ρ hInvNextAtoms
-      (by rw [hAC, hSzC]; omega) inv.invLit_wf
-    dsimp only at hAp
-    have hEq : gD.evalLit ρ (rNext inv.invLit) =
+    rw [show dRes.1.evalLit ρ (dRes.2 inv.invLit) = _ from
+      appendSubAig_evalLit hwfC inv.wf ρ hInvNextAtoms hbD0 inv.invLit_wf]
+    have hEq : inv.aig.evalLit (fun n => if 1 ≤ n ∧ n ≤ inv.aig.A then
+          cRes.1.evalLit ρ (invNextMap n) else false) inv.invLit =
         inv.aig.evalLit (pairStateEnv
           (c.nextState (scDecode p ρ).1 (scDecode p ρ).2.2.1)
           (c.nextState (scDecode p ρ).2.1 (scDecode p ρ).2.2.2)) inv.invLit := by
-      rw [hAp]
-      apply evalLit_congr_atoms
-      intro n h1 h2
+      refine evalLit_congr_atoms (fun n h1 h2 => ?_) inv.invLit
       simp only [h1, h2, and_self, ↓reduceIte]
       rw [inv.atoms_ok] at h2
       dsimp only [invNextMap, scInvNextAtomLits, pairStateEnv]
       by_cases hn1 : 1 ≤ n ∧ n ≤ c.nReg
       · rw [dite_eq_left hn1, dite_eq_left hn1]
-        have hlt := (hrLt _ (sa.nextLits_wf ⟨n - 1, by omega⟩)).1
-        rw [Aig.evalLit_extend_node hExtBaseC hlt,
-            (hEvSub _ (sa.nextLits_wf ⟨n - 1, by omega⟩)).1,
-            sa.next_ok _ _ _ hA0 hP0]
+        rw [Aig.evalLit_extend_node hExtBC (hrLt _ (sa.nextLits_wf ⟨n - 1, by omega⟩)).1,
+            (hEvSub _ (sa.nextLits_wf ⟨n - 1, by omega⟩)).1, sa.next_ok _ _ _ hA0 hP0]
       · have hn2 : c.nReg + 1 ≤ n ∧ n ≤ c.nReg + c.nReg := by omega
         rw [dite_eq_right hn1, dite_eq_right hn1, dite_eq_left hn2, dite_eq_left hn2]
-        have hlt := (hrLt _ (sa.nextLits_wf ⟨n - c.nReg - 1, by omega⟩)).2
-        rw [Aig.evalLit_extend_node hExtBaseC hlt,
-            (hEvSub _ (sa.nextLits_wf ⟨n - c.nReg - 1, by omega⟩)).2,
-            sa.next_ok _ _ _ hA1 hP1]
+        rw [Aig.evalLit_extend_node hExtBC (hrLt _ (sa.nextLits_wf ⟨n - c.nReg - 1, by omega⟩)).2,
+            (hEvSub _ (sa.nextLits_wf ⟨n - c.nReg - 1, by omega⟩)).2, sa.next_ok _ _ _ hA1 hP1]
     rw [hEq, inv.inv_ok]
-  have hPOut : ∀ {q : UInt32 × UInt32}, q ∈ pgp.2 →
-      (q.1 >>> 1).toNat < pgp.1.A + 1 + pgp.1.nodes.size ∧
-      (q.2 >>> 1).toNat < pgp.1.A + 1 + pgp.1.nodes.size :=
-    fun hqMem => pushGuardedPairs_outs_lt hRawWfG hGuardLtG (by rw [hAG, hSzG, hSzD]; omega) hqMem
-  dsimp only [selfCompMiterWithInv, selfCompMiterBuild]
-  change
-    (∀ j : Fin c.nOut, p.obsPO j = true →
-      c.assume _ _ → c.assume _ _ → p.pubAssume _ _ → p.pubAssume _ _ → Inv _ _ →
-      ∃ q ∈ pgp.2 ++ [(invOutL, guardLit)],
-        gFinal.evalLit ρ q.1 = c.outFn _ _ j ∧
-        gFinal.evalLit ρ q.2 = c.outFn _ _ j) ∧
-    (∀ i : Fin c.nReg, p.pubReg i = true →
-      c.assume _ _ → c.assume _ _ → p.pubAssume _ _ → p.pubAssume _ _ → Inv _ _ →
-      ∃ q ∈ pgp.2 ++ [(invOutL, guardLit)],
-        gFinal.evalLit ρ q.1 = c.nextState _ _ i ∧
-        gFinal.evalLit ρ q.2 = c.nextState _ _ i) ∧
-    (c.assume _ _ → c.assume _ _ → p.pubAssume _ _ → p.pubAssume _ _ → Inv _ _ →
-      ∃ q ∈ pgp.2 ++ [(invOutL, guardLit)],
-        (gFinal.evalLit ρ q.1 = true ↔ Inv (c.nextState _ _) (c.nextState _ _)) ∧
-        gFinal.evalLit ρ q.2 = true) ∧
-    (MiterCounterexample ⟨gFinal, pgp.2 ++ [(invOutL, guardLit)]⟩ ρ →
-      c.assume _ _ ∧ c.assume _ _ ∧ p.pubAssume _ _ ∧ p.pubAssume _ _ ∧
-      Inv _ _ ∧ LeakOrInvKind c p Inv _ _ _ _)
+  have hRawLen := scComparePairs_length_le sa b.res0.2 b.res1.2
+  have hAD : dRes.1.A = 2 * (c.nIn + c.nReg) := (appendSubAig_A _ _ _).trans hAC
+  have hSzD : dRes.1.nodes.size = 2 * sa.aig.nodes.size + 3 + 2 * inv.aig.nodes.size := by
+    rw [appendSubAig_size, hSzC]; omega
+  rcases pushInvMiterTail_spec hExtBC (appendSubAig_extends _ _ _) hwfD ρ hGuardCoreLt
+    (appendSubAig_remap_lt hInvCurAtoms hbC inv.invLit_wf)
+    (appendSubAig_remap_lt hInvNextAtoms hbD0 inv.invLit_wf)
+    (scRawPairs_wf sa hrLt) (by rw [hAD, hSzD]; omega) with
+    ⟨hFwd, hBwd, hEvInvOut, hEvGuardOut⟩
   refine ⟨?_, ?_, ?_, ?_⟩
   · intro j hj hA0 hA1 hP0 hP1 hInv
-    have hMem : ((scBaseBuild sa).res0.2 (sa.outLits j),
-                 (scBaseBuild sa).res1.2 (sa.outLits j)) ∈
-        scComparePairs sa (scBaseBuild sa).res0.2 (scBaseBuild sa).res1.2 := by
-      dsimp only [scComparePairs]
-      exact List.mem_append.mpr (Or.inl (List.mem_filterMap.mpr
-        ⟨j, List.mem_finRange j, by simp [hj]⟩))
-    rcases hPgp.1 _ hMem with ⟨q, hqMem, hq1, hq2⟩
-    have hgTrue : gG.evalLit ρ guardLit = true :=
-      hEvGuardG.mpr ⟨hA0, hA1, hP0, hP1, hInv⟩
-    have hqWf := hPOut hqMem
-    refine ⟨q, List.mem_append.mpr (Or.inl hqMem), ?_, ?_⟩
-    · rw [Aig.evalLit_extend_node hExtOutFinal hqWf.1, hq1, hgTrue, Bool.true_and,
-          Aig.evalLit_extend_node hExtBaseG (hrLt _ (sa.outLits_wf j)).1,
-          (hEvSub _ (sa.outLits_wf j)).1, sa.out_ok _ _ j hA0 hP0]
-    · rw [Aig.evalLit_extend_node hExtOutFinal hqWf.2, hq2, hgTrue, Bool.true_and,
-          Aig.evalLit_extend_node hExtBaseG (hrLt _ (sa.outLits_wf j)).2,
-          (hEvSub _ (sa.outLits_wf j)).2, sa.out_ok _ _ j hA1 hP1]
+    rcases hFwd _ (scComparePairs_mem_out sa _ _ hj) with ⟨q, hqMem, hq1, hq2⟩
+    have hgTrue := hGuardVal.mpr ⟨hA0, hA1, hP0, hP1, hInv⟩
+    exact ⟨q, List.mem_append.mpr (Or.inl hqMem),
+      by rw [hq1, hgTrue, Bool.true_and, (hEvSub _ (sa.outLits_wf j)).1, sa.out_ok _ _ j hA0 hP0],
+      by rw [hq2, hgTrue, Bool.true_and, (hEvSub _ (sa.outLits_wf j)).2, sa.out_ok _ _ j hA1 hP1]⟩
   · intro i hi hA0 hA1 hP0 hP1 hInv
-    have hMem : ((scBaseBuild sa).res0.2 (sa.nextLits i),
-                 (scBaseBuild sa).res1.2 (sa.nextLits i)) ∈
-        scComparePairs sa (scBaseBuild sa).res0.2 (scBaseBuild sa).res1.2 := by
-      dsimp only [scComparePairs]
-      exact List.mem_append.mpr (Or.inr (List.mem_filterMap.mpr
-        ⟨i, List.mem_finRange i, by simp [hi]⟩))
-    rcases hPgp.1 _ hMem with ⟨q, hqMem, hq1, hq2⟩
-    have hgTrue : gG.evalLit ρ guardLit = true :=
-      hEvGuardG.mpr ⟨hA0, hA1, hP0, hP1, hInv⟩
-    have hqWf := hPOut hqMem
+    rcases hFwd _ (scComparePairs_mem_reg sa _ _ hi) with ⟨q, hqMem, hq1, hq2⟩
+    have hgTrue := hGuardVal.mpr ⟨hA0, hA1, hP0, hP1, hInv⟩
     refine ⟨q, List.mem_append.mpr (Or.inl hqMem), ?_, ?_⟩
-    · rw [Aig.evalLit_extend_node hExtOutFinal hqWf.1, hq1, hgTrue, Bool.true_and,
-          Aig.evalLit_extend_node hExtBaseG (hrLt _ (sa.nextLits_wf i)).1,
-          (hEvSub _ (sa.nextLits_wf i)).1, sa.next_ok _ _ i hA0 hP0]
-    · rw [Aig.evalLit_extend_node hExtOutFinal hqWf.2, hq2, hgTrue, Bool.true_and,
-          Aig.evalLit_extend_node hExtBaseG (hrLt _ (sa.nextLits_wf i)).2,
-          (hEvSub _ (sa.nextLits_wf i)).2, sa.next_ok _ _ i hA1 hP1]
+    · rw [hq1, hgTrue, Bool.true_and, (hEvSub _ (sa.nextLits_wf i)).1, sa.next_ok _ _ i hA0 hP0]
+    · rw [hq2, hgTrue, Bool.true_and, (hEvSub _ (sa.nextLits_wf i)).2, sa.next_ok _ _ i hA1 hP1]
   · intro hA0 hA1 hP0 hP1 hInv
-    have hgTrueG : gG.evalLit ρ guardLit = true :=
-      hEvGuardG.mpr ⟨hA0, hA1, hP0, hP1, hInv⟩
-    have hgTrueFin : gFinal.evalLit ρ guardLit = true := by
-      rw [Aig.evalLit_extend_node hExtGFinal hGuardLtG]; exact hgTrueG
-    have hPInv := Aig.pushNode_evalLit hwfOut ρ hGuardLtOut hNextLtOut hbOut
-    have hExtDOut : gD ≤ pgp.1 := Aig.extends_trans hExtDG hExtGOut
-    refine ⟨(invOutL, guardLit), by simp, ?_, hgTrueFin⟩
-    dsimp only [gFinal, invOutL]
-    rw [hPInv, Aig.evalLit_extend_node hExtGOut hGuardLtG, hgTrueG, Bool.true_and,
-        Aig.evalLit_extend_node hExtDOut hNextLtD]
-    exact hInvNextEval hA0 hA1 hP0 hP1
+    have hgTrue := hGuardVal.mpr ⟨hA0, hA1, hP0, hP1, hInv⟩
+    refine ⟨_, List.mem_append.mpr (Or.inr List.mem_cons_self), ?_,
+      by rw [hEvGuardOut, hgTrue]⟩
+    rw [hEvInvOut, hgTrue, Bool.true_and]; exact hInvNextEval hA0 hA1 hP0 hP1
   · rintro ⟨q, hqMem, hDiff⟩
     rcases List.mem_append.mp hqMem with hqBase | hqInv
-    · have hqWf := hPOut hqBase
-      change gFinal.evalLit ρ q.1 ≠ gFinal.evalLit ρ q.2 at hDiff
-      rw [Aig.evalLit_extend_node hExtOutFinal hqWf.1,
-          Aig.evalLit_extend_node hExtOutFinal hqWf.2] at hDiff
-      rcases hPgp.2 q hqBase with ⟨pair, hMem, hq1, hq2⟩
+    · rcases hBwd q hqBase with ⟨pair, hMem, hq1, hq2⟩
+      change _ ≠ _ at hDiff
       rw [hq1, hq2] at hDiff
-      have hgTrue : gG.evalLit ρ guardLit = true := by
-        by_cases hg : gG.evalLit ρ guardLit = true
-        · exact hg
-        · simp [hg] at hDiff
-      have ⟨hA0, hA1, hP0, hP1, hInv⟩ := hEvGuardG.mp hgTrue
-      simp only [hgTrue, Bool.true_and] at hDiff
-      rcases scRawPairs_wf sa hrLt pair hMem with ⟨hp1, hp2⟩
-      rw [Aig.evalLit_extend_node hExtBaseG hp1, Aig.evalLit_extend_node hExtBaseG hp2] at hDiff
-      exact ⟨hA0, hA1, hP0, hP1, hInv,
-        .leak (scRawPairs_decode_leak sa ρ hEvSub hA0 hA1 hP0 hP1 hMem hDiff)⟩
-    · simp only [List.mem_singleton] at hqInv
-      subst hqInv
-      have hPInv := Aig.pushNode_evalLit hwfOut ρ hGuardLtOut hNextLtOut hbOut
-      have hExtDOut : gD ≤ pgp.1 := Aig.extends_trans hExtDG hExtGOut
-      change gFinal.evalLit ρ invOutL ≠ gFinal.evalLit ρ guardLit at hDiff
-      rw [show gFinal.evalLit ρ invOutL = _ from hPInv,
-          Aig.evalLit_extend_node hExtGFinal hGuardLtG,
-          Aig.evalLit_extend_node hExtGOut hGuardLtG,
-          Aig.evalLit_extend_node hExtDOut hNextLtD] at hDiff
-      have hgTrue : gG.evalLit ρ guardLit = true := by
-        by_cases hg : gG.evalLit ρ guardLit = true
-        · exact hg
-        · simp [hg] at hDiff
-      have ⟨hA0, hA1, hP0, hP1, hInv⟩ := hEvGuardG.mp hgTrue
-      simp only [hgTrue, Bool.true_and] at hDiff
-      have hNotInv : ¬ Inv (c.nextState (scDecode p ρ).1 (scDecode p ρ).2.2.1)
-          (c.nextState (scDecode p ρ).2.1 (scDecode p ρ).2.2.2) := by
-        intro hN
-        have hT := (hInvNextEval hA0 hA1 hP0 hP1).mpr hN
-        exact hDiff hT
-      exact ⟨hA0, hA1, hP0, hP1, hInv, .invViolated hNotInv⟩
+      rcases Bool.eq_false_or_eq_true
+          (b.gBase.evalLit ρ b.guardCore && cRes.1.evalLit ρ (cRes.2 inv.invLit)) with hgTrue | hgF
+      · have ⟨hA0, hA1, hP0, hP1, hInv⟩ := hGuardVal.mp hgTrue
+        rw [hgTrue, Bool.true_and, Bool.true_and] at hDiff
+        exact ⟨hA0, hA1, hP0, hP1, hInv,
+          .leak (scRawPairs_decode_leak sa ρ hEvSub hA0 hA1 hP0 hP1 hMem hDiff)⟩
+      · rw [hgF, Bool.false_and, Bool.false_and] at hDiff; exact absurd rfl hDiff
+    · simp only [List.mem_singleton] at hqInv; subst hqInv
+      change _ ≠ _ at hDiff
+      rw [hEvInvOut, hEvGuardOut] at hDiff
+      rcases Bool.eq_false_or_eq_true
+          (b.gBase.evalLit ρ b.guardCore && cRes.1.evalLit ρ (cRes.2 inv.invLit)) with hgTrue | hgF
+      · have ⟨hA0, hA1, hP0, hP1, hInv⟩ := hGuardVal.mp hgTrue
+        rw [hgTrue, Bool.true_and] at hDiff
+        exact ⟨hA0, hA1, hP0, hP1, hInv,
+          .invViolated fun hN => hDiff ((hInvNextEval hA0 hA1 hP0 hP1).mpr hN)⟩
+      · rw [hgF, Bool.false_and] at hDiff; exact absurd rfl hDiff
 
 /-- Generalized security theorem with inductive invariant `Inv` checked jointly as an extra
 compare point: a single `MiterEquiv` accept on `selfCompMiterWithInv sa inv` proves

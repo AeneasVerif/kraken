@@ -12,6 +12,7 @@ public import LeanQbe.T.Examples.Cec.Seq.Aiger
 public import LeanQbe.T.Examples.Cec.Seq.AigerMiter
 public import LeanQbe.T.Examples.Cec.Seq.Aiger19
 public import LeanQbe.T.Examples.Cec.Seq.KInductionCore
+import LeanQbe.T.Examples.Cec.Seq.AigGrind
 
 /-!
 # Pure `k`-Step BMC Unroller for AIGER 1.9 Safety (`Cec.Seq.AigerBmc`)
@@ -36,6 +37,8 @@ namespace LeanQbe.T.Examples.Cec.Seq
 
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Cec.Ref
+open LeanQbe.T.Examples.Cec.Seq.AigGrind
+open scoped LeanQbe.T.Examples.Cec.Seq.AigGrind
 
 @[expose] public section
 
@@ -314,27 +317,6 @@ theorem pib_add_le {g : Aiger19} {k t : Nat} (ht : t ≤ k) : pib g t + g.base.I
 
 /-! ### Literal helpers -/
 
-private theorem evalLit_xor_and1 (P : Aig) (ρ : Nat → Bool) (x l : UInt32) :
-    P.evalLit ρ (x ^^^ (l &&& 1)) = (P.evalLit ρ x ^^ ((l &&& 1) != 0)) := by
-  unfold Aig.evalLit
-  rw [u32_xor_and1_lsr1, u32_xor_and1_and1, Bool.xor_assoc]
-
-private theorem evalLit_ofNat_two_mul (P : Aig) (ρ : Nat → Bool) {n : Nat}
-    (hn : 2 * n < 2 ^ 32) : P.evalLit ρ (UInt32.ofNat (2 * n)) = P.evalNode ρ n := by
-  unfold Aig.evalLit
-  rw [u32_ofNat_two_mul_lsr1 hn, u32_ofNat_two_mul_and1 hn]
-  simp
-
-private theorem evalNode_of_getElem? {P : Aig} (hwf : P.Wf) (ρ : Nat → Bool) {n : Nat}
-    {a b : UInt32} (h : P.nodes[n]? = some (a, b)) :
-    P.evalNode ρ (P.A + 1 + n) = (P.evalLit ρ a && P.evalLit ρ b) := by
-  obtain ⟨hn, he⟩ := Array.getElem?_eq_some_iff.1 h
-  rw [Aig.evalNode_gate hwf ρ hn, he]
-
-private theorem lsr_lt_of_bd {g : Aiger19} {l : UInt32} (h : l.toNat ≤ 2 * g.base.M + 1) :
-    (l >>> 1).toNat < g.base.I + g.base.L + 1 + g.base.A := by
-  rw [u32_lsr1_toNat]; unfold AigerSeq.M at h; omega
-
 theorem cons_getD_bd {g : Aiger19} (hwf : g.Wf) (j : Nat) :
     (g.cons.getD j 0).toNat ≤ 2 * g.base.M + 1 := by
   unfold Array.getD; split
@@ -356,96 +338,61 @@ def nodeLit (I L : Nat) (lm : Array UInt32) (pib base v : Nat) : UInt32 :=
 
 theorem remap_eq (I L : Nat) (lm : Array UInt32) (pib base : Nat) (l : UInt32) :
     remap I L lm pib base l = nodeLit I L lm pib base (l >>> 1).toNat ^^^ (l &&& 1) := by
-  unfold remap nodeLit
-  simp only
-  split
-  · simp
-  · next h =>
-    by_cases h1 : (l >>> 1).toNat ≤ I <;> by_cases h2 : (l >>> 1).toNat ≤ I + L <;>
-      simp only [h1, h2, ↓reduceIte]
+  unfold remap nodeLit; simp only
+  repeat (first | rfl | simp | split)
 
 private theorem nodeLit_lsr_lt {I L : Nat} {lm : Array UInt32} {pib base v j : Nat}
     (hv : v < I + L + 1 + j) (hb : 0 < base) (hpib : pib + I ≤ base)
-    (hlm : ∀ j, (lm.getD j 0 >>> 1).toNat < base) (hbd : 2 * (base + j) < 2 ^ 32) :
+    (hlm : ∀ j, (lm.getD j 0 >>> 1).toNat < base) :
     (nodeLit I L lm pib base v >>> 1).toNat < base + j := by
-  unfold nodeLit
-  split
-  · show ((0 : UInt32) >>> 1).toNat < base + j
-    rw [u32_lsr1_toNat]; simp; omega
-  · split
-    · rw [u32_ofNat_two_mul_lsr1 (by omega)]; omega
-    · split
-      · have := hlm (v - I - 1); omega
-      · rw [u32_ofNat_two_mul_lsr1 (by omega)]; omega
+  grind [nodeLit]
 
 theorem remapAt_lsr_lt {g : Aiger19} {i k t j : Nat} {lm : Array UInt32} {l : UInt32}
     (hok : ok g i k = true) (ht : t ≤ k) (hj : j ≤ g.base.A)
     (hlm : ∀ j, (lm.getD j 0 >>> 1).toNat < base g k t)
     (hl : (l >>> 1).toNat < g.base.I + g.base.L + 1 + j) :
     (remapAt g k lm t l >>> 1).toNat < base g k t + j := by
+  have _ : ok g i k = true ∧ j ≤ g.base.A := ⟨hok, hj⟩
   rw [remapAt, remap_eq, u32_xor_and1_lsr1]
-  have h1 := base_add_blk_le (g := g) ht
-  have h2 := (ok_iff.1 hok).2.2
-  have h3 := pib_add_le (g := g) ht
-  have hblk : blk g = g.base.A + g.cons.size + 1 := rfl
-  refine nodeLit_lsr_lt hl (by unfold base; omega) h3 hlm ?_
-  unfold cecMaxNodes at h2; omega
+  exact nodeLit_lsr_lt hl (by unfold base; omega) (pib_add_le ht) hlm
 
 theorem guardEnd_lsr_lt {A base C : Nat} {gin : UInt32} (hgin : (gin >>> 1).toNat < base)
     (hbd : 2 * (base + A + C) < 2 ^ 32) :
     (guardEnd A base gin C >>> 1).toNat < base + A + C := by
-  unfold guardEnd; split
-  · omega
-  · rw [u32_ofNat_two_mul_lsr1 (by omega)]; omega
+  have _ := hbd; grind [guardEnd]
 
 theorem lmapAt_lsr_lt {g : Aiger19} (hwf : g.Wf) {i k : Nat} (hok : ok g i k = true) :
     ∀ t, t ≤ k → ∀ j, ((lmapAt g k t).getD j 0 >>> 1).toNat < base g k t
   | 0, _, j => by
-    have h2 := (ok_iff.1 hok).2.2
     have hsz := hwf.base_wf.latchReset_sz
-    have h1 := base_add_blk_le (g := g) (Nat.zero_le k)
-    simp only [lmapAt, lmap0, lmap0Of, Array.getD_eq_getD_getElem?, Array.getElem?_ofFn]
+    simp only [lmapAt, lmap0, lmap0Of]
     by_cases hj : j < g.base.latchReset.size
-    · simp only [hj, ↓reduceDIte, Option.getD_some]
-      cases g.base.latchReset[j] with
-      | zero => show ((0 : UInt32) >>> 1).toNat < _; rw [u32_lsr1_toNat]; simp [base]
-      | one => show ((1 : UInt32) >>> 1).toNat < _; rw [u32_lsr1_toNat]; simp [base]
-      | undef =>
-        simp only [lmap0Lit]
-        unfold cecMaxNodes at h2
-        have hb0 : base g k 0 = nPi g k + 1 := by simp [base]
-        have hnPi : nPi g k = (k + 1) * g.base.I + g.base.L := rfl
-        rw [u32_ofNat_two_mul_lsr1 (by omega)]
-        omega
-    · simp only [hj, ↓reduceDIte, Option.getD_none]
-      rw [u32_lsr1_toNat]; simp [base]
+    · rw [aig_array_ofFn_getD_lt _ _ hj]
+      cases g.base.latchReset[j] <;> grind [lmap0Lit, base, nPi]
+    · rw [aig_array_getD_of_size_le (by simp; omega)]; grind [base]
   | t + 1, ht, j => by
     have ih := lmapAt_lsr_lt hwf hok t (by omega)
-    simp only [lmapAt, lmapNext, Array.getD_eq_getD_getElem?, Array.getElem?_map]
+    simp only [lmapAt, lmapNext]
     rw [base_succ]
     by_cases hj : j < g.base.latchNext.size
-    · simp only [Array.getElem?_eq_getElem hj, Option.map_some, Option.getD_some]
-      have := remapAt_lsr_lt hok (by omega) (Nat.le_refl _) ih
-        (lsr_lt_of_bd (hwf.base_wf.latchNext_bd j hj))
-      have hblk : blk g = g.base.A + g.cons.size + 1 := rfl
-      omega
-    · simp only [Array.getElem?_eq_none (Nat.le_of_not_lt hj), Option.map_none,
-        Option.getD_none]
-      rw [u32_lsr1_toNat]; simp [base]; omega
+    · rw [aig_array_getD_eq_getElem (by simp [hj]), Array.getElem_map]
+      have hbd := hwf.base_wf.latchNext_bd j hj
+      have := remapAt_lsr_lt (l := g.base.latchNext[j]) hok (by omega) (Nat.le_refl _) ih
+        (by grind [AigerSeq.M])
+      grind [blk]
+    · rw [aig_array_getD_of_size_le (by simp; omega)]; grind [base]
 
 theorem guardIn_lsr_lt {g : Aiger19} {i k : Nat} (hok : ok g i k = true) :
     ∀ t, t ≤ k → (guardIn g k t >>> 1).toNat < base g k t
-  | 0, _ => by
-    show ((1 : UInt32) >>> 1).toNat < _; rw [u32_lsr1_toNat]; simp [base]
+  | 0, _ => by grind [guardIn, base]
   | t + 1, ht => by
     have ih := guardIn_lsr_lt hok t (by omega)
     have h1 := base_add_blk_le (g := g) (show t ≤ k by omega)
     have h2 := (ok_iff.1 hok).2.2
-    have hblk : blk g = g.base.A + g.cons.size + 1 := rfl
+    unfold cecMaxNodes at h2
     rw [guardIn, guardOut, base_succ]
-    have := guardEnd_lsr_lt (A := g.base.A) (C := g.cons.size) ih
-      (by unfold cecMaxNodes at h2; omega)
-    omega
+    have := guardEnd_lsr_lt (A := g.base.A) (C := g.cons.size) ih (by grind [blk])
+    grind [blk]
 
 private theorem frameGates_lsr_lt {g : Aiger19} (hwf : g.Wf) {i k t j : Nat}
     (hok : ok g i k = true) (ht : t ≤ k) (hj : j < blk g) {a b : UInt32}
@@ -465,24 +412,21 @@ private theorem frameGates_lsr_lt {g : Aiger19} (hwf : g.Wf) {i k t j : Nat}
     exact ⟨remapAt_lsr_lt hok ht (by omega) hlm hw.1,
       remapAt_lsr_lt hok ht (by omega) hlm hw.2.1⟩
   · obtain ⟨j', rfl⟩ : ∃ j', j = g.base.A + j' := ⟨j - g.base.A, by omega⟩
-    have hbd := remapAt_lsr_lt hok ht (Nat.le_refl _) hlm
-      (lsr_lt_of_bd (cons_getD_bd hwf j'))
+    have hcons := cons_getD_bd hwf j'
+    have hbd := remapAt_lsr_lt (l := g.cons.getD j' 0) hok ht (Nat.le_refl _) hlm
+      (by grind [AigerSeq.M])
     by_cases hjC : j' < g.cons.size
     · rw [frameGates_guard hwf hjC] at hab
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hab).symm
-      refine ⟨?_, by omega⟩
-      split
-      · omega
-      · rw [u32_ofNat_two_mul_lsr1 (by omega)]; omega
+      exact ⟨by grind, by omega⟩
     · obtain rfl : j' = g.cons.size := by omega
       rw [frameGates_bad hwf] at hab
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hab).symm
-      refine ⟨?_, ?_⟩
-      · have := guardEnd_lsr_lt (A := g.base.A) (C := g.cons.size) hgin (by omega)
-        unfold guardOut; omega
-      · have := remapAt_lsr_lt hok ht (Nat.le_refl _) hlm
-          (lsr_lt_of_bd (badLits_getD_bd hwf i))
-        omega
+      have hbad := badLits_getD_bd hwf i
+      have := guardEnd_lsr_lt (A := g.base.A) (C := g.cons.size) hgin (by omega)
+      have := remapAt_lsr_lt (l := g.badLits.getD i 0) hok ht (Nat.le_refl _) hlm
+        (by grind [AigerSeq.M])
+      grind [guardOut]
 
 theorem aig_wf {g : Aiger19} (hwf : g.Wf) {i k : Nat} (hok : ok g i k = true) :
     (aig g i k).Wf := by
@@ -544,9 +488,8 @@ theorem remap_eval {g : Aiger19} (hwf : g.Wf) {i k t : Nat} (hok : ok g i k = tr
       g.base.toAig.evalNode
         (AigerSeq.aigEnv (trOf g ρ t)
           (stateAt g.base.toSeqCircuit (initOf g k ρ) (trOf g ρ) t)) v by
-    intro l hl
-    rw [remapAt, remap_eq, evalLit_xor_and1, H _ hl]
-    rfl
+    intro l hl; rw [remapAt, remap_eq, evalLit_xor_and_one, H _ hl]
+    cases hb : ((l &&& 1) != 0) <;> (simp [AigerSeq.evalLit, Aig.evalLit, hb]; rfl)
   intro v
   induction v using Nat.strongRecOn with
   | _ v ih =>
@@ -557,29 +500,22 @@ theorem remap_eval {g : Aiger19} (hwf : g.Wf) {i k t : Nat} (hok : ok g i k = tr
   · next h0 =>
     split
     · next hI =>
-      rw [evalLit_ofNat_two_mul _ _ (by omega),
-        Aig.evalNode_atom _ _ (by omega) (by simp only [aig]; omega),
+      rw [evalLit_atom_two_mul _ _ (by omega) (by simp only [aig]; omega) (by omega),
         Aig.evalNode_atom _ _ (by omega) (by simp only [AigerSeq.toAig]; omega)]
       unfold AigerSeq.aigEnv
       simp only [show 1 ≤ v ∧ v ≤ g.base.I from ⟨by omega, hI⟩]
-      show ρ (pib g t + v - 1) = ρ (pib g t + (v - 1))
-      congr 1; omega
+      dsimp only [trOf]; congr 1; omega
     · split
       · next hI hL =>
         rw [hlm ⟨v - g.base.I - 1, by omega⟩,
           Aig.evalNode_atom _ _ (by omega) (by simp only [AigerSeq.toAig]; omega)]
-        unfold AigerSeq.aigEnv
         have hn : g.base.toSeqCircuit.nReg = g.base.L := rfl
-        split
-        · exfalso; omega
-        · split
-          · congr 1
-          · exfalso; omega
+        grind [AigerSeq.aigEnv]
       · next hI hL =>
         obtain ⟨j, rfl⟩ : ∃ j, v = g.base.I + g.base.L + 1 + j :=
           ⟨v - g.base.I - g.base.L - 1, by omega⟩
         have hj : j < g.base.ands.size := by omega
-        rw [evalLit_ofNat_two_mul _ _ (by omega)]
+        rw [evalNode_ofNat2_eq _ _ _ (by omega)]
         have hnode : base g k t + (g.base.I + g.base.L + 1 + j) - g.base.I - g.base.L - 1 =
             (aig g i k).A + 1 + (t * blk g + j) := by simp only [aig, base]; omega
         rw [hnode, evalNode_of_getElem? hPwf ρ (aig_getElem?_and hwf ht hj),
@@ -589,9 +525,8 @@ theorem remap_eval {g : Aiger19} (hwf : g.Wf) {i k t : Nat} (hok : ok g i k = tr
             (aig g i k).evalLit ρ (remapAt g k (lmapAt g k t) t l) =
               g.base.toAig.evalLit (AigerSeq.aigEnv (trOf g ρ t)
                 (stateAt g.base.toSeqCircuit (initOf g k ρ) (trOf g ρ) t)) l := by
-          intro l hl
-          rw [remapAt, remap_eq, evalLit_xor_and1, ih _ hl (by omega)]
-          rfl
+          intro l hl; rw [remapAt, remap_eq, evalLit_xor_and_one, ih _ hl (by omega)]
+          cases hb : ((l &&& 1) != 0) <;> simp [Aig.evalLit, hb]
         have hw := hwf.base_wf.ands_wf j hj
         rw [key _ hw.1, key _ hw.2.1]
         rfl
@@ -601,40 +536,19 @@ theorem lmapAt_eval {g : Aiger19} (hwf : g.Wf) {i k : Nat} (hok : ok g i k = tru
       (aig g i k).evalLit ρ ((lmapAt g k t).getD j.val 0) =
         stateAt g.base.toSeqCircuit (initOf g k ρ) (trOf g ρ) t j
   | 0, _, j => by
-    have hsz := hwf.base_wf.latchReset_sz
+    have hj : j.val < g.base.latchReset.size := by have := hwf.base_wf.latchReset_sz; omega
     have h2 := (ok_iff.1 hok).2.2
-    have h1 := base_add_blk_le (g := g) (Nat.zero_le k)
-    have hb0 : base g k 0 = nPi g k + 1 := by simp [base]
-    have hnPi : nPi g k = (k + 1) * g.base.I + g.base.L := rfl
-    unfold cecMaxNodes at h2
-    have hj : j.val < g.base.latchReset.size := by omega
-    have hl : (lmapAt g k 0).getD j.val 0 =
-        lmap0Lit (1 + (k + 1) * g.base.I) j.val g.base.latchReset[j.val] := by
-      simp [lmapAt, lmap0, lmap0Of, hj]
-    have hget : g.base.latchReset.getD j.val .undef = g.base.latchReset[j.val] := by simp [hj]
-    rw [hl]
-    show _ = initOf g k ρ j
-    unfold initOf
-    rw [hget]
-    cases g.base.latchReset[j.val] with
-    | zero => simp [lmap0Lit]
-    | one => simp [lmap0Lit]
-    | undef =>
-      simp only [lmap0Lit]
-      rw [evalLit_ofNat_two_mul _ _ (by omega),
-        Aig.evalNode_atom _ _ (by omega) (by simp only [aig]; omega)]
+    unfold cecMaxNodes nPi at h2
+    simp only [lmapAt, lmap0, lmap0Of, stateAt, initOf, hj, aig_array_ofFn_getD_lt,
+      aig_array_getD_eq_getElem, Fin.getElem_fin]
+    cases g.base.latchReset[j.val] <;> simp only [lmap0Lit, Aig.evalLit_zero, Aig.evalLit_one]
+    exact evalLit_atom_two_mul _ _ (by omega) (by simp [aig, nPi]; omega) (by omega)
   | t + 1, ht, j => by
     have ih := lmapAt_eval hwf hok ρ t (by omega)
-    have hsz := hwf.base_wf.latchNext_sz
-    have hj : j.val < g.base.latchNext.size := by omega
-    have hl : (lmapAt g k (t + 1)).getD j.val 0 =
-        remapAt g k (lmapAt g k t) t g.base.latchNext[j.val] := by
-      simp [lmapAt, lmapNext, hj]
-    rw [hl, remap_eval hwf hok (by omega) ρ ih _
-      (by have := hwf.base_wf.latchNext_bd j hj; rw [u32_lsr1_toNat]; omega)]
-    show _ = g.base.evalLit (trOf g ρ t)
-      (stateAt g.base.toSeqCircuit (initOf g k ρ) (trOf g ρ) t) (g.base.latchNext.getD j.val 0)
-    simp [hj]
+    have hj : j.val < g.base.latchNext.size := by have := hwf.base_wf.latchNext_sz; omega
+    have hbd := hwf.base_wf.latchNext_bd j hj
+    simpa [lmapAt, lmapNext, stateAt, AigerSeq.toSeqCircuit, hj] using
+      remap_eval hwf hok (by omega) ρ ih g.base.latchNext[j.val] (by grind)
 
 /-! ### Guard chain and bad-gate semantics -/
 
@@ -688,7 +602,7 @@ theorem guard_eval {g : Aiger19} (hwf : g.Wf) {i k t : Nat} (hok : ok g i k = tr
     simp only [Nat.succ_ne_zero, ↓reduceIte, Bool.and_eq_true]
     have e : base g k t + g.base.A + (j + 1) - 1 = base g k t + g.base.A + j := by omega
     have ih' := ih (Nat.lt_of_succ_lt hj)
-    rw [evalLit_ofNat_two_mul _ _ (by omega), e]
+    rw [evalNode_ofNat2_eq _ _ _ (by omega), e]
     constructor
     · rintro ⟨hn, hl⟩
       obtain ⟨hg, hc⟩ := ih'.1 hn
@@ -712,7 +626,7 @@ theorem guardOut_eval {g : Aiger19} (hwf : g.Wf) {i k t : Nat} (hok : ok g i k =
   split
   · next hC => simp [hC]
   · next hC =>
-    rw [evalLit_ofNat_two_mul _ _ (by omega),
+    rw [evalNode_ofNat2_eq _ _ _ (by omega),
       show base g k t + g.base.A + g.cons.size - 1 = base g k t + g.base.A + (g.cons.size - 1)
         by omega, guard_eval hwf hok ht ρ _ (by omega)]
     constructor
@@ -753,10 +667,10 @@ theorem out_eval {g : Aiger19} (hwf : g.Wf) {i k t : Nat} (hok : ok g i k = true
   have hnode : base g k t + blk g - 1 =
       (aig g i k).A + 1 + (t * blk g + (g.base.A + g.cons.size)) := by
     simp only [aig, base]; omega
-  rw [outLit, evalLit_ofNat_two_mul _ _ (by omega), hnode,
+  rw [outLit, evalNode_ofNat2_eq _ _ _ (by omega), hnode,
     evalNode_of_getElem? (aig_wf hwf hok) ρ hget,
     remap_eval hwf hok ht ρ (lmapAt_eval hwf hok ρ t ht) _
-      (by have := badLits_getD_bd hwf i; rw [u32_lsr1_toNat]; omega),
+      (by have := badLits_getD_bd hwf i; grind),
     Bool.and_eq_true, guardOut_eval hwf hok ht ρ, guardIn_eval hwf hok ρ t ht]
   constructor
   · rintro ⟨⟨hg, hc⟩, hb⟩

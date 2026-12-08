@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
 public import LeanQbe.T.Examples.Cec.Ref.Miter
 public import LeanQbe.T.Examples.Cec.Ref.Wire
-import LeanQbe.T.Examples.Cec.Seq.AigGrind
+public import LeanQbe.T.Examples.Cec.Seq.AigGrind
 
 /-!
 # Working-AIG Structural Hashing & `SubstOk` Soundness (`Cec.Model.Strash`)
@@ -103,70 +103,28 @@ public section
 theorem u32_lsr1_xor1 (l : UInt32) : ((l ^^^ 1) >>> 1).toNat = (l >>> 1).toNat :=
   Cec.Seq.AigGrind.u32_lsr1_xor1 l
 
-private theorem u32_xor1_and1_ne (l : UInt32) :
-    (((l ^^^ 1) &&& 1) != 0) = !((l &&& 1) != 0) :=
-  Cec.Seq.AigGrind.u32_xor1_and1 l
-
 theorem evalNode_ofNat2_eq {g : Aig} {ρ : Nat → Bool} {n : Nat} (hn : 2 * n < 2 ^ 32) :
     g.evalLit ρ (UInt32.ofNat (2 * n)) = g.evalNode ρ n :=
   Cec.Seq.AigGrind.evalNode_ofNat2_eq g ρ n hn
 
-private theorem setIfInBounds_getD {α : Type} (arr : Array α) (i j : Nat) (v d : α)
-    (hi : i < arr.size) :
-    (arr.set! i v).getD j d = if j = i then v else arr.getD j d := by
-  by_cases hji : j = i
-  · subst hji
-    simp [Array.set!_eq_setIfInBounds, Array.getD_eq_getD_getElem?, hi]
-  · simp [Array.set!_eq_setIfInBounds, Array.getD_eq_getD_getElem?, hji, Ne.symm hji]
-
-private theorem substLit_lsr1 (subst : Array UInt32) (l : UInt32) :
+theorem substLit_lsr1 (subst : Array UInt32) (l : UInt32) :
     (substLit subst l >>> 1).toNat = ((subst.getD (l >>> 1).toNat 0) >>> 1).toNat := by
-  unfold substLit
-  rcases Nat.mod_two_eq_zero_or_one l.toNat with hm | hm
-  · have h0 : (l &&& (1 : UInt32)) = 0 := by
-      apply UInt32.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
-      change (l &&& (1 : UInt32)).toNat = 0
-      rw [UInt32.toNat_and, show (1 : UInt32).toNat = 1 from rfl, Nat.and_one_is_mod, hm]
-    rw [h0, UInt32.xor_zero]
-  · have h1 : (l &&& (1 : UInt32)) = 1 := by
-      apply UInt32.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
-      change (l &&& (1 : UInt32)).toNat = 1
-      rw [UInt32.toNat_and, show (1 : UInt32).toNat = 1 from rfl, Nat.and_one_is_mod, hm]
-    rw [h1, u32_lsr1_xor1]
+  unfold substLit; rw [Cec.Seq.AigGrind.u32_xor_and1_lsr1]
 
 theorem substLit_bound {orig newAig : Aig} {subst : Array UInt32} {cur : Nat}
     (hok : SubstOk orig newAig subst cur) (l : UInt32) (hl : (l >>> 1).toNat < cur) :
     (substLit subst l >>> 1).toNat < newAig.A + 1 + newAig.nodes.size := by
-  rw [substLit_lsr1]
-  exact hok.subst_bd _ hl
+  rw [substLit_lsr1]; exact hok.subst_bd _ hl
 
 theorem substLit_eval {orig newAig : Aig} {subst : Array UInt32} {cur : Nat}
     (hok : SubstOk orig newAig subst cur) (l : UInt32)
     (hl : (l >>> 1).toNat < cur) (hcur : 2 * cur < 2 ^ 32) (ρ : Nat → Bool) :
     newAig.evalLit ρ (substLit subst l) = orig.evalLit ρ l := by
-  unfold substLit
   have hsb := hok.subst_ok (l >>> 1).toNat hl ρ
-  have h2n : 2 * (l >>> 1).toNat < 2 ^ 32 := by omega
-  rw [evalNode_ofNat2_eq h2n] at hsb
-  rcases Nat.mod_two_eq_zero_or_one l.toNat with hm | hm
-  · have h0 : (l &&& (1 : UInt32)) = 0 := by
-      apply UInt32.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
-      change (l &&& (1 : UInt32)).toNat = 0
-      rw [UInt32.toNat_and, show (1 : UInt32).toNat = 1 from rfl, Nat.and_one_is_mod, hm]
-    have h0b : ((l &&& 1) != 0) = false := by rw [h0]; rfl
-    rw [h0, UInt32.xor_zero, hsb]
-    unfold Aig.evalLit
-    rw [h0b]
-    simp
-  · have h1 : (l &&& (1 : UInt32)) = 1 := by
-      apply UInt32.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
-      change (l &&& (1 : UInt32)).toNat = 1
-      rw [UInt32.toNat_and, show (1 : UInt32).toNat = 1 from rfl, Nat.and_one_is_mod, hm]
-    have h1b : ((l &&& 1) != 0) = true := by rw [h1]; rfl
-    rw [h1, Aig.evalLit_xor_one, hsb]
-    unfold Aig.evalLit
-    rw [h1b]
-    simp
+  rw [evalNode_ofNat2_eq (by omega)] at hsb
+  unfold substLit
+  rw [Cec.Seq.AigGrind.evalLit_xor_and_one, hsb]
+  unfold Aig.evalLit; cases ((l &&& 1) != 0) <;> simp
 
 /-! ## 3. Pure `aigMkAnd` / `aigXor` / `aigOr` Correctness Lemmas -/
 
@@ -190,35 +148,8 @@ private theorem aigMkAnd_push_case (g : Aig) (l r : UInt32) (hint : Option Nat) 
       (r >>> 1).toNat < g.A + 1 + g.nodes.size →
       2 * (g.A + 1 + g.nodes.size) < 2 ^ 32 →
       res.1.evalLit ρ res.2 = (g.evalLit ρ l && g.evalLit ρ r)) := by
-  have hpush :
-      g ≤ (g.pushNode l r).1 ∧
-      (g.Wf → (l >>> 1).toNat < g.A + 1 + g.nodes.size →
-        (r >>> 1).toNat < g.A + 1 + g.nodes.size → (g.pushNode l r).1.Wf) ∧
-      (g.pushNode l r).1.nodes.size ≤ g.nodes.size + 1 ∧
-      ((l >>> 1).toNat < g.A + 1 + g.nodes.size →
-        (r >>> 1).toNat < g.A + 1 + g.nodes.size →
-        2 * (g.A + 1 + g.nodes.size) < 2 ^ 32 →
-        ((g.pushNode l r).2 >>> 1).toNat <
-          (g.pushNode l r).1.A + 1 + (g.pushNode l r).1.nodes.size) ∧
-      (g.Wf → ∀ ρ : Nat → Bool,
-        (l >>> 1).toNat < g.A + 1 + g.nodes.size →
-        (r >>> 1).toNat < g.A + 1 + g.nodes.size →
-        2 * (g.A + 1 + g.nodes.size) < 2 ^ 32 →
-        (g.pushNode l r).1.evalLit ρ (g.pushNode l r).2 =
-          (g.evalLit ρ l && g.evalLit ρ r)) := by
-    refine ⟨Aig.pushNode_extends g l r, fun hw hl hr => Aig.pushNode_wf hw hl hr, ?_, ?_, ?_⟩
-    · simp [Aig.pushNode]
-    · intro _ _ hbd
-      have h2 : (g.pushNode l r).2.toNat = 2 * (g.A + 1 + g.nodes.size) := by
-        simp [Aig.pushNode, UInt32.toNat_ofNat', Nat.mod_eq_of_lt hbd]
-      rw [UInt32.toNat_shiftRight, h2, show (1 : UInt32).toNat = 1 from rfl,
-        show 1 % 32 = 1 from rfl, Nat.shiftRight_eq_div_pow, Nat.pow_one]
-      simp only [Aig.pushNode, Array.size_push]
-      omega
-    · intro hw ρ hl hr hbd
-      exact Aig.pushNode_evalLit hw ρ hl hr hbd
   cases hint with
-  | none => exact hpush
+  | none => aig_step_grind
   | some idx =>
     dsimp only
     by_cases hchk : checkStrashHint g l r idx = true
@@ -227,20 +158,12 @@ private theorem aigMkAnd_push_case (g : Aig) (l r : UInt32) (hint : Option Nat) 
       split at hchk
       · next hlt =>
         simp only [Bool.and_eq_true, beq_iff_eq] at hchk
-        refine ⟨Aig.extends_rfl g, fun hw _ _ => hw, Nat.le_succ _, fun _ _ hbd => ?_,
-          fun hw ρ _ _ hbd => ?_⟩
-        · have h2i : 2 * idx < 2 ^ 32 := by omega
-          have hto : (UInt32.ofNat (2 * idx)).toNat = 2 * idx := by
-            rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt h2i]
-          rw [UInt32.toNat_shiftRight, hto, show (1 : UInt32).toNat = 1 from rfl,
-            show 1 % 32 = 1 from rfl, Nat.shiftRight_eq_div_pow, Nat.pow_one]
-          omega
-        · have h2i : 2 * idx < 2 ^ 32 := by omega
-          have hidx_eq : idx = g.A + 1 + (idx - (g.A + 1)) := by omega
-          rw [evalNode_ofNat2_eq h2i, hidx_eq, Aig.evalNode_gate hw ρ hlt.2, hchk.1, hchk.2]
-      · simp at hchk
-    · simp only [hchk, Bool.false_eq_true, ↓reduceIte]
-      exact hpush
+        refine ⟨Aig.extends_rfl g, fun hw _ _ => hw, Nat.le_succ _,
+          fun _ _ _ => by aig_step_grind, fun hw ρ _ _ _ => ?_⟩
+        rw [evalNode_ofNat2_eq (by omega), show idx = g.A + 1 + (idx - (g.A + 1)) by omega,
+          Aig.evalNode_gate hw ρ hlt.2, hchk.1, hchk.2]
+      · contradiction
+    · simp only [hchk, Bool.false_eq_true, ↓reduceIte]; aig_step_grind
 
 theorem aigMkAnd_props (g : Aig) (lhs rhs : UInt32) (hint : Option Nat) :
     let res := aigMkAnd g lhs rhs hint
@@ -258,55 +181,26 @@ theorem aigMkAnd_props (g : Aig) (lhs rhs : UInt32) (hint : Option Nat) :
       2 * (g.A + 1 + g.nodes.size) < 2 ^ 32 →
       res.1.evalLit ρ res.2 = (g.evalLit ρ lhs && g.evalLit ρ rhs)) := by
   unfold aigMkAnd
-  by_cases h0 : (lhs == 0 || rhs == 0) = true
-  · simp only [h0, ↓reduceIte]
-    refine ⟨Aig.extends_rfl g, Nat.le_succ _, fun hw _ _ => hw,
-      fun _ _ _ => by simp; omega, fun _ ρ _ _ _ => ?_⟩
-    rw [Aig.evalLit_zero]
-    rcases Bool.or_eq_true _ _ |>.mp h0 with h1 | h2
-    · rw [beq_iff_eq.mp h1, Aig.evalLit_zero]; rfl
-    · rw [beq_iff_eq.mp h2, Aig.evalLit_zero]; simp
-  · simp only [h0, Bool.false_eq_true, ↓reduceIte]
-    by_cases h1l : (lhs == 1) = true
-    · simp only [h1l, ↓reduceIte]
-      refine ⟨Aig.extends_rfl g, Nat.le_succ _, fun hw _ _ => hw, fun _ hr _ => hr,
-        fun _ ρ _ _ _ => ?_⟩
-      rw [beq_iff_eq.mp h1l, Aig.evalLit_one, Bool.true_and]
-    · simp only [h1l, Bool.false_eq_true, ↓reduceIte]
-      by_cases h1r : (rhs == 1) = true
-      · simp only [h1r, ↓reduceIte]
-        refine ⟨Aig.extends_rfl g, Nat.le_succ _, fun hw _ _ => hw, fun hl _ _ => hl,
-          fun _ ρ _ _ _ => ?_⟩
-        rw [beq_iff_eq.mp h1r, Aig.evalLit_one, Bool.and_true]
-      · simp only [h1r, Bool.false_eq_true, ↓reduceIte]
-        by_cases heq : (lhs == rhs) = true
-        · simp only [heq, ↓reduceIte]
-          refine ⟨Aig.extends_rfl g, Nat.le_succ _, fun hw _ _ => hw, fun hl _ _ => hl,
-            fun _ ρ _ _ _ => ?_⟩
-          rw [beq_iff_eq.mp heq, Bool.and_self]
-        · simp only [heq, Bool.false_eq_true, ↓reduceIte]
-          by_cases hcomp : (lhs == (rhs ^^^ 1)) = true
-          · simp only [hcomp, ↓reduceIte]
-            refine ⟨Aig.extends_rfl g, Nat.le_succ _, fun hw _ _ => hw,
-              fun _ _ _ => by simp; omega, fun _ ρ _ _ _ => ?_⟩
-            rw [beq_iff_eq.mp hcomp, Aig.evalLit_zero, Aig.evalLit_xor_one]
-            cases g.evalLit ρ rhs <;> rfl
-          · simp only [hcomp, Bool.false_eq_true, ↓reduceIte]
-            by_cases hgt : lhs > rhs
-            · simp only [hgt, ↓reduceIte]
-              have hp := aigMkAnd_push_case g rhs lhs hint
-              dsimp only at hp
-              refine ⟨hp.1, hp.2.2.1, fun hw hl hr => hp.2.1 hw hr hl,
-                fun hl hr hbd => hp.2.2.2.1 hr hl hbd,
-                fun hw ρ hl hr hbd =>
-                  (hp.2.2.2.2 hw ρ hr hl hbd).trans (Bool.and_comm _ _)⟩
-            · simp only [hgt, ↓reduceIte]
-              have hp := aigMkAnd_push_case g lhs rhs hint
-              dsimp only at hp
-              refine ⟨hp.1, hp.2.2.1, hp.2.1, hp.2.2.2.1, hp.2.2.2.2⟩
+  split; · aig_step_grind
+  split; · aig_step_grind
+  split; · aig_step_grind
+  split; · aig_step_grind
+  split; · aig_step_grind
+  by_cases hgt : lhs > rhs <;> simp only [hgt, ↓reduceIte]
+  · have hp := aigMkAnd_push_case g rhs lhs hint
+    dsimp only at hp
+    exact ⟨hp.1, hp.2.2.1, fun hw hl hr => hp.2.1 hw hr hl,
+      fun hl hr hbd => hp.2.2.2.1 hr hl hbd,
+      fun hw ρ hl hr hbd => (hp.2.2.2.2 hw ρ hr hl hbd).trans (Bool.and_comm _ _)⟩
+  · have hp := aigMkAnd_push_case g lhs rhs hint
+    dsimp only at hp
+    exact ⟨hp.1, hp.2.2.1, hp.2.1, hp.2.2.2.1, hp.2.2.2.2⟩
 
 theorem aigMkAnd_extends (g : Aig) (lhs rhs : UInt32) (hint : Option Nat) :
     g ≤ (aigMkAnd g lhs rhs hint).1 := (aigMkAnd_props g lhs rhs hint).1
+
+theorem aigMkAnd_A (g : Aig) (lhs rhs : UInt32) (hint : Option Nat) :
+    (aigMkAnd g lhs rhs hint).1.A = g.A := ((aigMkAnd_extends g lhs rhs hint).1).symm
 
 theorem aigMkAnd_size_le (g : Aig) (lhs rhs : UInt32) (hint : Option Nat) :
     (aigMkAnd g lhs rhs hint).1.nodes.size ≤ g.nodes.size + 1 :=
@@ -322,8 +216,8 @@ theorem aigMkAnd_bound {g : Aig} {lhs rhs : UInt32} (hint : Option Nat)
     (hl : (lhs >>> 1).toNat < g.A + 1 + g.nodes.size)
     (hr : (rhs >>> 1).toNat < g.A + 1 + g.nodes.size)
     (hbound : 2 * (g.A + 1 + g.nodes.size) < 2 ^ 32) :
-    let res := aigMkAnd g lhs rhs hint
-    (res.2 >>> 1).toNat < res.1.A + 1 + res.1.nodes.size :=
+    ((aigMkAnd g lhs rhs hint).2 >>> 1).toNat <
+      (aigMkAnd g lhs rhs hint).1.A + 1 + (aigMkAnd g lhs rhs hint).1.nodes.size :=
   (aigMkAnd_props g lhs rhs hint).2.2.2.1 hl hr hbound
 
 theorem aigMkAnd_evalLit {g : Aig} (hwf : g.Wf) (ρ : Nat → Bool) {lhs rhs : UInt32}
@@ -331,8 +225,8 @@ theorem aigMkAnd_evalLit {g : Aig} (hwf : g.Wf) (ρ : Nat → Bool) {lhs rhs : U
     (hl : (lhs >>> 1).toNat < g.A + 1 + g.nodes.size)
     (hr : (rhs >>> 1).toNat < g.A + 1 + g.nodes.size)
     (hbound : 2 * (g.A + 1 + g.nodes.size) < 2 ^ 32) :
-    let res := aigMkAnd g lhs rhs hint
-    res.1.evalLit ρ res.2 = (g.evalLit ρ lhs && g.evalLit ρ rhs) :=
+    (aigMkAnd g lhs rhs hint).1.evalLit ρ (aigMkAnd g lhs rhs hint).2 =
+      (g.evalLit ρ lhs && g.evalLit ρ rhs) :=
   (aigMkAnd_props g lhs rhs hint).2.2.2.2 hwf ρ hl hr hbound
 
 theorem aigMkAndStrash_props (g : Aig) (lhs rhs : UInt32) :
@@ -352,71 +246,43 @@ theorem aigMkAndStrash_props (g : Aig) (lhs rhs : UInt32) :
       res.1.evalLit ρ res.2 = (g.evalLit ρ lhs && g.evalLit ρ rhs)) :=
   aigMkAnd_props g lhs rhs _
 
-private theorem aigXor_core_ok (step : Aig → UInt32 → UInt32 → Aig × UInt32)
-    (hstep : ∀ g a b,
-      let res := step g a b
-      g ≤ res.1 ∧ res.1.nodes.size ≤ g.nodes.size + 1 ∧
-      (g.Wf → (a >>> 1).toNat < g.A + 1 + g.nodes.size →
-        (b >>> 1).toNat < g.A + 1 + g.nodes.size → res.1.Wf) ∧
-      ((a >>> 1).toNat < g.A + 1 + g.nodes.size →
-        (b >>> 1).toNat < g.A + 1 + g.nodes.size →
-        2 * (g.A + 1 + g.nodes.size) < 2 ^ 32 →
-        (res.2 >>> 1).toNat < res.1.A + 1 + res.1.nodes.size) ∧
-      (g.Wf → ∀ ρ : Nat → Bool,
-        (a >>> 1).toNat < g.A + 1 + g.nodes.size →
-        (b >>> 1).toNat < g.A + 1 + g.nodes.size →
-        2 * (g.A + 1 + g.nodes.size) < 2 ^ 32 →
-        res.1.evalLit ρ res.2 = (g.evalLit ρ a && g.evalLit ρ b)))
-    {g : Aig} (hwf : g.Wf) (ρ : Nat → Bool) {a b : UInt32}
-    (ha : (a >>> 1).toNat < g.A + 1 + g.nodes.size)
-    (hb : (b >>> 1).toNat < g.A + 1 + g.nodes.size)
-    (hbd : 2 * (g.A + 1 + g.nodes.size + 3) < 2 ^ 32) :
-    let (g1, nab) := step g a b
-    let (g2, naNb) := step g1 (a ^^^ 1) (b ^^^ 1)
-    let res := step g2 (nab ^^^ 1) (naNb ^^^ 1)
-    g ≤ res.1 ∧ res.1.Wf ∧ res.1.nodes.size ≤ g.nodes.size + 3 ∧
-    (res.2 >>> 1).toNat < res.1.A + 1 + res.1.nodes.size ∧
-    res.1.evalLit ρ res.2 = (g.evalLit ρ a != g.evalLit ρ b) := by
-  have p1 := hstep g a b
-  have he1 := p1.1
-  have hsz1 := p1.2.1
-  have hw1 := p1.2.2.1 hwf ha hb
-  have hbd1 := p1.2.2.2.1 ha hb (by omega)
-  have ha1 : ((a ^^^ 1) >>> 1).toNat < (step g a b).1.A + 1 + (step g a b).1.nodes.size := by
-    rw [u32_lsr1_xor1]; have := he1.1; have := he1.2.1; omega
-  have hb1 : ((b ^^^ 1) >>> 1).toNat < (step g a b).1.A + 1 + (step g a b).1.nodes.size := by
-    rw [u32_lsr1_xor1]; have := he1.1; have := he1.2.1; omega
-  have p2 := hstep (step g a b).1 (a ^^^ 1) (b ^^^ 1)
-  have he2 := p2.1
-  have hsz2 := p2.2.1
-  have hw2 := p2.2.2.1 hw1 ha1 hb1
-  have hbd2 := p2.2.2.2.1 ha1 hb1 (by have := he1.1; omega)
-  have hbd1' : (((step g a b).2 ^^^ 1) >>> 1).toNat <
-      (step (step g a b).1 (a ^^^ 1) (b ^^^ 1)).1.A + 1 +
-      (step (step g a b).1 (a ^^^ 1) (b ^^^ 1)).1.nodes.size := by
-    rw [u32_lsr1_xor1]; have := he2.1; have := he2.2.1; omega
-  have hbd2' : (((step (step g a b).1 (a ^^^ 1) (b ^^^ 1)).2 ^^^ 1) >>> 1).toNat <
-      (step (step g a b).1 (a ^^^ 1) (b ^^^ 1)).1.A + 1 +
-      (step (step g a b).1 (a ^^^ 1) (b ^^^ 1)).1.nodes.size := by
-    rw [u32_lsr1_xor1]; exact hbd2
-  have p3 := hstep (step (step g a b).1 (a ^^^ 1) (b ^^^ 1)).1
-    ((step g a b).2 ^^^ 1) ((step (step g a b).1 (a ^^^ 1) (b ^^^ 1)).2 ^^^ 1)
-  have h2bd2 : 2 * ((step (step g a b).1 (a ^^^ 1) (b ^^^ 1)).1.A + 1 +
-      (step (step g a b).1 (a ^^^ 1) (b ^^^ 1)).1.nodes.size) < 2 ^ 32 := by
-    have := he1.1; have := he2.1; omega
-  dsimp only
-  refine ⟨Aig.extends_trans he1 (Aig.extends_trans he2 p3.1),
-    p3.2.2.1 hw2 hbd1' hbd2', by have := p3.2.1; omega,
-    p3.2.2.2.1 hbd1' hbd2' h2bd2, ?_⟩
-  have ha0 : ((a ^^^ 1) >>> 1).toNat < g.A + 1 + g.nodes.size := by rw [u32_lsr1_xor1]; exact ha
-  have hb0 : ((b ^^^ 1) >>> 1).toNat < g.A + 1 + g.nodes.size := by rw [u32_lsr1_xor1]; exact hb
-  rw [p3.2.2.2.2 hw2 ρ hbd1' hbd2' h2bd2, Aig.evalLit_xor_one, Aig.evalLit_xor_one,
-    Aig.evalLit_extend_node he2 hbd1,
-    p2.2.2.2.2 hw1 ρ ha1 hb1 (by have := he1.1; omega),
-    p1.2.2.2.2 hwf ρ ha hb (by omega),
-    Aig.evalLit_extend_node he1 ha0, Aig.evalLit_extend_node he1 hb0,
-    Aig.evalLit_xor_one, Aig.evalLit_xor_one]
-  cases g.evalLit ρ a <;> cases g.evalLit ρ b <;> rfl
+end
+
+end LeanQbe.T.Examples.Cec.Model
+
+namespace LeanQbe.T.Examples.Cec.Seq.AigGrind
+
+open LeanQbe.T.Examples.Cec.Ref
+open LeanQbe.T.Examples.Cec.Model
+
+attribute [scoped grind =]
+  substLit_lsr1
+  aigMkAnd_A
+  aigMkAnd_evalLit
+
+attribute [scoped grind .]
+  aigMkAnd_extends
+  aigMkAnd_size_le
+  aigMkAnd_wf
+  aigMkAnd_bound
+
+scoped grind_pattern aigMkAnd_extends => aigMkAnd g lhs rhs hint
+scoped grind_pattern aigMkAnd_size_le => aigMkAnd g lhs rhs hint
+scoped grind_pattern aigMkAnd_wf => aigMkAnd g lhs rhs hint
+scoped grind_pattern aigMkAnd_bound => aigMkAnd g lhs rhs hint
+scoped grind_pattern substLit_bound => substLit subst l, SubstOk orig newAig subst cur
+scoped grind_pattern substLit_eval =>
+  newAig.evalLit ρ (substLit subst l), SubstOk orig newAig subst cur
+
+end LeanQbe.T.Examples.Cec.Seq.AigGrind
+
+namespace LeanQbe.T.Examples.Cec.Model
+
+open LeanQbe.T.Examples.Bitblast.Ref
+open LeanQbe.T.Examples.Cec.Ref
+open scoped LeanQbe.T.Examples.Cec.Seq.AigGrind
+
+public section
 
 theorem aigXor_ok {g : Aig} (hwf : g.Wf) (ρ : Nat → Bool) {a b : UInt32}
     (ha : (a >>> 1).toNat < g.A + 1 + g.nodes.size)
@@ -425,9 +291,8 @@ theorem aigXor_ok {g : Aig} (hwf : g.Wf) (ρ : Nat → Bool) {a b : UInt32}
     let res := aigXor g a b
     g ≤ res.1 ∧ res.1.Wf ∧ res.1.nodes.size ≤ g.nodes.size + 3 ∧
     (res.2 >>> 1).toNat < res.1.A + 1 + res.1.nodes.size ∧
-    res.1.evalLit ρ res.2 = (g.evalLit ρ a != g.evalLit ρ b) :=
-  aigXor_core_ok (fun g l r => aigMkAnd g l r none)
-    (fun g l r => aigMkAnd_props g l r none) hwf ρ ha hb hbd
+    res.1.evalLit ρ res.2 = (g.evalLit ρ a != g.evalLit ρ b) := by
+  dsimp only [aigXor]; aig_step_grind
 
 theorem aigXorStrash_ok {g : Aig} (hwf : g.Wf) (ρ : Nat → Bool) {a b : UInt32}
     (ha : (a >>> 1).toNat < g.A + 1 + g.nodes.size)
@@ -436,41 +301,8 @@ theorem aigXorStrash_ok {g : Aig} (hwf : g.Wf) (ρ : Nat → Bool) {a b : UInt32
     let res := aigXorStrash g a b
     g ≤ res.1 ∧ res.1.Wf ∧ res.1.nodes.size ≤ g.nodes.size + 3 ∧
     (res.2 >>> 1).toNat < res.1.A + 1 + res.1.nodes.size ∧
-    res.1.evalLit ρ res.2 = (g.evalLit ρ a != g.evalLit ρ b) :=
-  aigXor_core_ok aigMkAndStrash aigMkAndStrash_props hwf ρ ha hb hbd
-
-private theorem aigOr_core_ok (step : Aig → UInt32 → UInt32 → Aig × UInt32)
-    (hstep : ∀ g a b,
-      let res := step g a b
-      g ≤ res.1 ∧ res.1.nodes.size ≤ g.nodes.size + 1 ∧
-      (g.Wf → (a >>> 1).toNat < g.A + 1 + g.nodes.size →
-        (b >>> 1).toNat < g.A + 1 + g.nodes.size → res.1.Wf) ∧
-      ((a >>> 1).toNat < g.A + 1 + g.nodes.size →
-        (b >>> 1).toNat < g.A + 1 + g.nodes.size →
-        2 * (g.A + 1 + g.nodes.size) < 2 ^ 32 →
-        (res.2 >>> 1).toNat < res.1.A + 1 + res.1.nodes.size) ∧
-      (g.Wf → ∀ ρ : Nat → Bool,
-        (a >>> 1).toNat < g.A + 1 + g.nodes.size →
-        (b >>> 1).toNat < g.A + 1 + g.nodes.size →
-        2 * (g.A + 1 + g.nodes.size) < 2 ^ 32 →
-        res.1.evalLit ρ res.2 = (g.evalLit ρ a && g.evalLit ρ b)))
-    {g : Aig} (hwf : g.Wf) (ρ : Nat → Bool) {a b : UInt32}
-    (ha : (a >>> 1).toNat < g.A + 1 + g.nodes.size)
-    (hb : (b >>> 1).toNat < g.A + 1 + g.nodes.size)
-    (hbd : 2 * (g.A + 1 + g.nodes.size) < 2 ^ 32) :
-    let (g1, nand) := step g (a ^^^ 1) (b ^^^ 1)
-    let res := (g1, nand ^^^ 1)
-    g ≤ res.1 ∧ res.1.Wf ∧ res.1.nodes.size ≤ g.nodes.size + 1 ∧
-    (res.2 >>> 1).toNat < res.1.A + 1 + res.1.nodes.size ∧
-    res.1.evalLit ρ res.2 = (g.evalLit ρ a || g.evalLit ρ b) := by
-  have p := hstep g (a ^^^ 1) (b ^^^ 1)
-  have ha1 : ((a ^^^ 1) >>> 1).toNat < g.A + 1 + g.nodes.size := by rw [u32_lsr1_xor1]; exact ha
-  have hb1 : ((b ^^^ 1) >>> 1).toNat < g.A + 1 + g.nodes.size := by rw [u32_lsr1_xor1]; exact hb
-  dsimp only
-  refine ⟨p.1, p.2.2.1 hwf ha1 hb1, p.2.1,
-    by rw [u32_lsr1_xor1]; exact p.2.2.2.1 ha1 hb1 hbd, ?_⟩
-  rw [Aig.evalLit_xor_one, p.2.2.2.2 hwf ρ ha1 hb1 hbd, Aig.evalLit_xor_one, Aig.evalLit_xor_one]
-  cases g.evalLit ρ a <;> cases g.evalLit ρ b <;> rfl
+    res.1.evalLit ρ res.2 = (g.evalLit ρ a != g.evalLit ρ b) := by
+  dsimp only [aigXorStrash, aigMkAndStrash]; aig_step_grind
 
 theorem aigOr_ok {g : Aig} (hwf : g.Wf) (ρ : Nat → Bool) {a b : UInt32}
     (ha : (a >>> 1).toNat < g.A + 1 + g.nodes.size)
@@ -479,9 +311,8 @@ theorem aigOr_ok {g : Aig} (hwf : g.Wf) (ρ : Nat → Bool) {a b : UInt32}
     let res := aigOr g a b
     g ≤ res.1 ∧ res.1.Wf ∧ res.1.nodes.size ≤ g.nodes.size + 1 ∧
     (res.2 >>> 1).toNat < res.1.A + 1 + res.1.nodes.size ∧
-    res.1.evalLit ρ res.2 = (g.evalLit ρ a || g.evalLit ρ b) :=
-  aigOr_core_ok (fun g l r => aigMkAnd g l r none)
-    (fun g l r => aigMkAnd_props g l r none) hwf ρ ha hb hbd
+    res.1.evalLit ρ res.2 = (g.evalLit ρ a || g.evalLit ρ b) := by
+  unfold aigOr; dsimp only; aig_step_grind
 
 theorem aigOrStrash_ok {g : Aig} (hwf : g.Wf) (ρ : Nat → Bool) {a b : UInt32}
     (ha : (a >>> 1).toNat < g.A + 1 + g.nodes.size)
@@ -490,8 +321,8 @@ theorem aigOrStrash_ok {g : Aig} (hwf : g.Wf) (ρ : Nat → Bool) {a b : UInt32}
     let res := aigOrStrash g a b
     g ≤ res.1 ∧ res.1.Wf ∧ res.1.nodes.size ≤ g.nodes.size + 1 ∧
     (res.2 >>> 1).toNat < res.1.A + 1 + res.1.nodes.size ∧
-    res.1.evalLit ρ res.2 = (g.evalLit ρ a || g.evalLit ρ b) :=
-  aigOr_core_ok aigMkAndStrash aigMkAndStrash_props hwf ρ ha hb hbd
+    res.1.evalLit ρ res.2 = (g.evalLit ρ a || g.evalLit ρ b) := by
+  unfold aigOrStrash aigMkAndStrash; dsimp only; aig_step_grind
 
 /-! ## 4. Working-AIG Strash, Overwrite (`substUpdate`), & Miter Fold Soundness -/
 
@@ -499,46 +330,25 @@ theorem initSubst_ok {orig : Aig} (hwf : orig.Wf)
     (hbd : orig.A + 1 + orig.nodes.size < cecMaxNodes) :
     let (newAig, subst, cur) := initSubst orig
     SubstOk orig newAig subst cur ∧ newAig.nodes.size ≤ cur - (orig.A + 1) := by
+  unfold cecMaxNodes at hbd
   dsimp only [initSubst]
   refine ⟨⟨hwf, fun _ hi => by simp at hi, rfl, Nat.le_refl _, by omega, by simp, ?_, ?_⟩,
     by simp⟩
   · intro n hn
-    have hlt : n < orig.A + 1 + orig.nodes.size := by omega
-    simp only [Array.getD_eq_getD_getElem?, Array.getElem?_ofFn]
-    split
-    · split
-      · simp only [Option.getD_some]
-        have h2n : 2 * n < 2 ^ 32 := by unfold cecMaxNodes at hbd; omega
-        have hto : (UInt32.ofNat (2 * n)).toNat = 2 * n := by
-          rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt h2n]
-        rw [UInt32.toNat_shiftRight, hto, show (1 : UInt32).toNat = 1 from rfl,
-          show 1 % 32 = 1 from rfl, Nat.shiftRight_eq_div_pow, Nat.pow_one]
-        omega
-      · omega
-    · omega
+    rw [Cec.Seq.AigGrind.aig_array_ofFn_getD_lt _ _ (by omega)]
+    simp only [show n ≤ orig.A by omega, ↓reduceIte]
+    aig_step_grind
   · intro n hn ρ
-    have hlt : n < orig.A + 1 + orig.nodes.size := by omega
-    simp only [Array.getD_eq_getD_getElem?, Array.getElem?_ofFn]
-    split
-    · split
-      · simp only [Option.getD_some]
-        have h2n : 2 * n < 2 ^ 32 := by unfold cecMaxNodes at hbd; omega
-        rw [evalNode_ofNat2_eq h2n, evalNode_ofNat2_eq h2n]
-        by_cases hn0 : n = 0
-        · subst hn0; rw [Aig.evalNode_zero, Aig.evalNode_zero]
-        · rw [Aig.evalNode_atom _ _ (by omega) (by omega),
-            Aig.evalNode_atom _ _ (by omega) (by omega)]
-      · omega
-    · omega
+    rw [Cec.Seq.AigGrind.aig_array_ofFn_getD_lt _ _ (by omega)]
+    simp only [show n ≤ orig.A by omega, ↓reduceIte]
+    by_cases hn0 : n = 0 <;> aig_step_grind
 
 theorem substOk_extend {orig g g' : Aig} {subst : Array UInt32} {cur : Nat}
     (hok : SubstOk orig g subst cur) (hext : g ≤ g') (hwf' : g'.Wf) :
     SubstOk orig g' subst cur :=
-  ⟨hok.orig_wf, hwf', by rw [← hext.1, hok.atoms_eq], hok.cur_ge, hok.cur_le,
-    hok.subst_sz,
-    fun n hn => by have hb := hok.subst_bd n hn; obtain ⟨hA, hle, _⟩ := hext; omega,
-    fun n hn ρ => by
-      rw [Aig.evalLit_extend_node hext (hok.subst_bd n hn)]; exact hok.subst_ok n hn ρ⟩
+  ⟨hok.orig_wf, hwf', by aig_step_grind [hok.atoms_eq], hok.cur_ge, hok.cur_le, hok.subst_sz,
+    fun n hn => by have := hok.subst_bd n hn; aig_step_grind,
+    fun n hn ρ => by have := hok.subst_bd n hn; have := hok.subst_ok n hn ρ; aig_step_grind⟩
 
 /-- Soundness of overwriting `subst[target] := r_w` in working-AIG coordinates (no `just_ref`). -/
 theorem substUpdate_ok {orig newAig : Aig} {subst : Array UInt32} {cur : Nat}
@@ -551,12 +361,14 @@ theorem substUpdate_ok {orig newAig : Aig} {subst : Array UInt32} {cur : Nat}
   refine ⟨hok.orig_wf, hok.new_wf, hok.atoms_eq, hok.cur_ge, hok.cur_le,
     by simp [hok.subst_sz], ?_, ?_⟩
   · intro n hn
-    rw [setIfInBounds_getD _ _ _ _ _ hsz_lt]
+    simp only [Array.set!_eq_setIfInBounds,
+      Cec.Seq.AigGrind.aig_array_setIfInBounds_getD _ _ _ _ hsz_lt]
     split
     · exact hr_bd
     · exact hok.subst_bd n hn
   · intro n hn ρ
-    rw [setIfInBounds_getD _ _ _ _ _ hsz_lt]
+    simp only [Array.set!_eq_setIfInBounds,
+      Cec.Seq.AigGrind.aig_array_setIfInBounds_getD _ _ _ _ hsz_lt]
     split
     · next hnt => subst hnt; rw [← heq ρ]; exact hok.subst_ok n hn ρ
     · exact hok.subst_ok n hn ρ
@@ -586,8 +398,8 @@ theorem substUpdateList_ok {orig newAig : Aig} {cur : Nat}
       have hne : ts[j] ≠ t := fun h => hnodup.1 (h ▸ List.getElem_mem hj)
       have hlt : t < subst.size := by
         rw [hok.subst_sz]; have := hok.cur_le; have := ht_bd t (by simp); omega
-      rw [setIfInBounds_getD _ _ _ _ _ hlt]
-      simp only [hne, ↓reduceIte]
+      simp only [Array.set!_eq_setIfInBounds,
+        Cec.Seq.AigGrind.aig_array_setIfInBounds_getD _ _ _ _ hlt, hne, ↓reduceIte]
       exact heq (j + 1) (Nat.succ_lt_succ hj) ρ
 
 /-- Single forward strash step correctness in working-AIG coordinates. -/
@@ -602,49 +414,40 @@ theorem strashStep_ok {orig newAig : Aig} {subst : Array UInt32} {cur : Nat}
     newAig'.nodes.size ≤ cur' - (orig.A + 1) := by
   unfold cecMaxNodes at horig_bd
   have hcur_ge := hok.cur_ge
-  have hcur_bd : 2 * cur < 2 ^ 32 := by omega
   have hsz_lt : cur < subst.size := by rw [hok.subst_sz]; exact hlt
   have hi : cur - (orig.A + 1) < orig.nodes.size := by omega
-  have hgate : orig.nodes.getD (cur - (orig.A + 1)) (0, 0) =
-      orig.nodes[cur - (orig.A + 1)]'hi := by
-    simp [Array.getD_eq_getD_getElem?, hi]
   have hwf_gate := hok.orig_wf (cur - (orig.A + 1)) hi
   rw [show orig.A + 1 + (cur - (orig.A + 1)) = cur by omega] at hwf_gate
   have hl0 := substLit_bound hok _ hwf_gate.1
   have hl1 := substLit_bound hok _ hwf_gate.2
-  have hnew_bd : 2 * (newAig.A + 1 + newAig.nodes.size) < 2 ^ 32 := by
-    rw [hok.atoms_eq]; omega
+  have hnew_wf := hok.new_wf
+  have hatoms := hok.atoms_eq
+  have hnew_bd : 2 * (newAig.A + 1 + newAig.nodes.size) < 2 ^ 32 := by omega
   unfold strashStep
-  rw [hgate]
-  have hm := aigMkAnd_props newAig
-    (substLit subst (orig.nodes[cur - (orig.A + 1)]'hi).1)
-    (substLit subst (orig.nodes[cur - (orig.A + 1)]'hi).2) hint
-  dsimp only at hm ⊢
-  obtain ⟨hext, hmsz, hmwf, hmbd, hmev⟩ := hm
-  refine ⟨⟨hok.orig_wf, hmwf hok.new_wf hl0 hl1, by rw [← hext.1, hok.atoms_eq],
-      by omega, by omega, by simp [hok.subst_sz], ?_, ?_⟩, hext, by omega⟩
+  rw [Cec.Seq.AigGrind.aig_array_getD_eq_getElem hi]
+  dsimp only
+  refine ⟨⟨hok.orig_wf, by aig_step_grind, by aig_step_grind,
+      by omega, by omega, by simp [hok.subst_sz], ?_, ?_⟩, by aig_step_grind, by aig_step_grind⟩
   · intro n hn
-    rw [setIfInBounds_getD _ _ _ _ _ hsz_lt]
+    simp only [Array.set!_eq_setIfInBounds,
+      Cec.Seq.AigGrind.aig_array_setIfInBounds_getD _ _ _ _ hsz_lt]
     split
-    · exact hmbd hl0 hl1 hnew_bd
-    · have hnbd := hok.subst_bd n (by omega)
-      obtain ⟨hA, hle, _⟩ := hext
-      omega
+    · aig_step_grind
+    · have := hok.subst_bd n (by omega); aig_step_grind
   · intro n hn ρ
-    rw [setIfInBounds_getD _ _ _ _ _ hsz_lt]
+    simp only [Array.set!_eq_setIfInBounds,
+      Cec.Seq.AigGrind.aig_array_setIfInBounds_getD _ _ _ _ hsz_lt]
     split
     · next heq =>
-      have hn_eq : n = cur := heq
       subst heq
-      rw [hmev hok.new_wf ρ hl0 hl1 hnew_bd, substLit_eval hok _ hwf_gate.1 hcur_bd ρ,
-        substLit_eval hok _ hwf_gate.2 hcur_bd ρ]
+      have hev0 := substLit_eval hok _ hwf_gate.1 (by omega) ρ
+      have hev1 := substLit_eval hok _ hwf_gate.2 (by omega) ρ
       have heval0 := Aig.evalNode_gate hok.orig_wf ρ hi
-      have hcur_eq : orig.A + 1 + (n - (orig.A + 1)) = n := by omega
-      rw [hcur_eq] at heval0
-      rw [evalNode_ofNat2_eq hcur_bd, heval0]
-    · have hnbd := hok.subst_bd n (by omega)
-      rw [Aig.evalLit_extend_node hext hnbd]
-      exact hok.subst_ok n (by omega) ρ
+      rw [show orig.A + 1 + (n - (orig.A + 1)) = n by omega] at heval0
+      aig_step_grind
+    · have := hok.subst_bd n (by omega)
+      have := hok.subst_ok n (by omega) ρ
+      aig_step_grind
 
 /-- Multi-step forward strash range correctness (`strashRange`). -/
 theorem strashRange_ok {orig : Aig} (stopNode : Nat)
@@ -671,9 +474,8 @@ theorem strashRange_ok {orig : Aig} (stopNode : Nat)
       hsz (by omega) horig_bd
     dsimp only [strashStep] at h1
     have h2 := strashRange_ok stopNode hstop horig_bd _ _ (cur + 1) h1.1 h1.2.2
-    refine ⟨h2.1, Aig.extends_trans h1.2.1 h2.2.1, h2.2.2.1, fun _ => h2.2.2.2 (by omega)⟩
-  · next hge =>
-    exact ⟨hok, Aig.extends_rfl newAig, hsz, fun hle => by omega⟩
+    exact ⟨h2.1, Aig.extends_trans h1.2.1 h2.2.1, h2.2.2.1, fun _ => h2.2.2.2 (by omega)⟩
+  · exact ⟨hok, Aig.extends_rfl newAig, hsz, fun _ => by omega⟩
 termination_by stopNode - cur
 
 /-- Miter XOR-OR folding soundness over all output pairs. -/
@@ -698,39 +500,116 @@ theorem foldMiterXor_ok {orig g : Aig} (hwf : g.Wf) (ρ : Nat → Bool) {subst :
     exact ⟨Aig.extends_rfl g, hwf, by simp, hacc, by simp⟩
   | cons p rest ih =>
     rcases p with ⟨l, r⟩
-    have hlr := houts (l, r) (by simp)
-    have hsl := substLit_bound hok l hlr.1
-    have hsr := substLit_bound hok r hlr.2
-    have hlen_c : ((l, r) :: rest).length = rest.length + 1 := rfl
-    have hpx := aigXorStrash_ok hwf ρ hsl hsr (by omega)
-    dsimp only at hpx
-    obtain ⟨hex, hbx, hszx, hbdx, hevx⟩ := hpx
-    have hacc1 : (acc >>> 1).toNat <
-        (aigXorStrash g (substLit subst l) (substLit subst r)).1.A + 1 +
-        (aigXorStrash g (substLit subst l) (substLit subst r)).1.nodes.size := by
-      obtain ⟨hA, hle, _⟩ := hex; omega
-    have h2o : 2 * ((aigXorStrash g (substLit subst l) (substLit subst r)).1.A + 1 +
-        (aigXorStrash g (substLit subst l) (substLit subst r)).1.nodes.size) < 2 ^ 32 := by
-      obtain ⟨hA, _⟩ := hex; omega
-    have hpo := aigOrStrash_ok hbx ρ hacc1 hbdx h2o
-    dsimp only at hpo
-    obtain ⟨heo, hbo, hszo, hbdo, hevo⟩ := hpo
-    have hext12 := Aig.extends_trans hex heo
-    have hok2 := substOk_extend hok hext12 hbo
-    have hbd_ih : 2 * ((aigOrStrash (aigXorStrash g (substLit subst l) (substLit subst r)).1
-        acc (aigXorStrash g (substLit subst l) (substLit subst r)).2).1.A + 1 +
-        (aigOrStrash (aigXorStrash g (substLit subst l) (substLit subst r)).1
-          acc (aigXorStrash g (substLit subst l) (substLit subst r)).2).1.nodes.size +
-        4 * rest.length) < 2 ^ 32 := by
-      obtain ⟨hA1, _⟩ := hex; obtain ⟨hA2, _⟩ := heo; omega
-    have ih' := ih hbo hok2 _ (fun q hq => houts q (by simp [hq])) hbdo hbd_ih
+    have hlr := houts (l, r) List.mem_cons_self
+    simp only [List.length_cons] at hbd
+    obtain ⟨hex, hbx, hszx, hbdx, hevx⟩ :=
+      aigXorStrash_ok hwf ρ (substLit_bound hok l hlr.1) (substLit_bound hok r hlr.2) (by omega)
+    obtain ⟨heo, hbo, hszo, hbdo, hevo⟩ :=
+      aigOrStrash_ok hbx ρ (a := acc)
+        (b := (aigXorStrash g (substLit subst l) (substLit subst r)).2)
+        (by clear ih houts; aig_step_grind) hbdx (by clear ih houts; aig_step_grind)
+    have hext12 : g ≤ _ := Aig.extends_trans hex heo
+    have ih' := ih hbo (substOk_extend hok hext12 hbo) _
+      (fun q hq => houts q (List.mem_cons_of_mem _ hq)) hbdo
+      (by clear ih houts; aig_step_grind)
+    clear ih houts
     unfold foldMiterXor; dsimp only
-    refine ⟨Aig.extends_trans hext12 ih'.1, ih'.2.1,
-      by obtain ⟨_, _, hsz', _⟩ := ih'; omega, ih'.2.2.2.1, ?_⟩
-    rw [ih'.2.2.2.2, hevo, Aig.evalLit_extend_node hex hacc, hevx,
-      substLit_eval hok l hlr.1 hcur_bd ρ, substLit_eval hok r hlr.2 hcur_bd ρ]
-    simp only [List.any_cons, Bool.or_assoc]
+    refine ⟨Aig.extends_trans hext12 ih'.1, ih'.2.1, by aig_step_grind, ih'.2.2.2.1, ?_⟩
+    have := substLit_eval hok l hlr.1 hcur_bd ρ
+    have := substLit_eval hok r hlr.2 hcur_bd ρ
+    rw [ih'.2.2.2.2, List.any_cons]; aig_step_grind
+
+/-! ## 5. Individual `aigOr` / `aigXor` Projections for `AigGrind` -/
+
+theorem aigOr_extends (g : Aig) (a b : UInt32) : g ≤ (aigOr g a b).1 :=
+  aigMkAnd_extends g (a ^^^ 1) (b ^^^ 1) none
+
+theorem aigOr_A (g : Aig) (a b : UInt32) : (aigOr g a b).1.A = g.A :=
+  aigMkAnd_A g (a ^^^ 1) (b ^^^ 1) none
+
+theorem aigOr_size_le (g : Aig) (a b : UInt32) : (aigOr g a b).1.nodes.size ≤ g.nodes.size + 1 :=
+  aigMkAnd_size_le g (a ^^^ 1) (b ^^^ 1) none
+
+theorem aigOr_wf {g : Aig} (hwf : g.Wf) {a b : UInt32}
+    (ha : (a >>> 1).toNat < g.A + 1 + g.nodes.size)
+    (hb : (b >>> 1).toNat < g.A + 1 + g.nodes.size) : (aigOr g a b).1.Wf :=
+  aigMkAnd_wf hwf none (by aig_step_grind) (by aig_step_grind)
+
+theorem aigOr_bound {g : Aig} {a b : UInt32}
+    (ha : (a >>> 1).toNat < g.A + 1 + g.nodes.size)
+    (hb : (b >>> 1).toNat < g.A + 1 + g.nodes.size)
+    (hbd : 2 * (g.A + 1 + g.nodes.size) < 2 ^ 32) :
+    ((aigOr g a b).2 >>> 1).toNat < (aigOr g a b).1.A + 1 + (aigOr g a b).1.nodes.size := by
+  unfold aigOr; dsimp only; aig_step_grind
+
+theorem aigOr_evalLit {g : Aig} (hwf : g.Wf) (ρ : Nat → Bool) {a b : UInt32}
+    (ha : (a >>> 1).toNat < g.A + 1 + g.nodes.size)
+    (hb : (b >>> 1).toNat < g.A + 1 + g.nodes.size)
+    (hbd : 2 * (g.A + 1 + g.nodes.size) < 2 ^ 32) :
+    (aigOr g a b).1.evalLit ρ (aigOr g a b).2 = (g.evalLit ρ a || g.evalLit ρ b) :=
+  (aigOr_ok hwf ρ ha hb hbd).2.2.2.2
+
+theorem aigXor_extends (g : Aig) (a b : UInt32) : g ≤ (aigXor g a b).1 := by
+  dsimp only [aigXor]; aig_step_grind
+
+theorem aigXor_A (g : Aig) (a b : UInt32) : (aigXor g a b).1.A = g.A :=
+  ((aigXor_extends g a b).1).symm
+
+theorem aigXor_size_le (g : Aig) (a b : UInt32) : (aigXor g a b).1.nodes.size ≤ g.nodes.size + 3 :=
+  by dsimp only [aigXor]; aig_step_grind
+
+theorem aigXor_wf {g : Aig} (hwf : g.Wf) {a b : UInt32}
+    (ha : (a >>> 1).toNat < g.A + 1 + g.nodes.size)
+    (hb : (b >>> 1).toNat < g.A + 1 + g.nodes.size)
+    (hbd : 2 * (g.A + 1 + g.nodes.size + 3) < 2 ^ 32) : (aigXor g a b).1.Wf :=
+  (aigXor_ok hwf (fun _ => false) ha hb hbd).2.1
+
+theorem aigXor_bound {g : Aig} (hwf : g.Wf) {a b : UInt32}
+    (ha : (a >>> 1).toNat < g.A + 1 + g.nodes.size)
+    (hb : (b >>> 1).toNat < g.A + 1 + g.nodes.size)
+    (hbd : 2 * (g.A + 1 + g.nodes.size + 3) < 2 ^ 32) :
+    ((aigXor g a b).2 >>> 1).toNat < (aigXor g a b).1.A + 1 + (aigXor g a b).1.nodes.size :=
+  (aigXor_ok hwf (fun _ => false) ha hb hbd).2.2.2.1
+
+theorem aigXor_evalLit {g : Aig} (hwf : g.Wf) (ρ : Nat → Bool) {a b : UInt32}
+    (ha : (a >>> 1).toNat < g.A + 1 + g.nodes.size)
+    (hb : (b >>> 1).toNat < g.A + 1 + g.nodes.size)
+    (hbd : 2 * (g.A + 1 + g.nodes.size + 3) < 2 ^ 32) :
+    (aigXor g a b).1.evalLit ρ (aigXor g a b).2 = (g.evalLit ρ a != g.evalLit ρ b) :=
+  (aigXor_ok hwf ρ ha hb hbd).2.2.2.2
 
 end
 
 end LeanQbe.T.Examples.Cec.Model
+
+namespace LeanQbe.T.Examples.Cec.Seq.AigGrind
+
+open LeanQbe.T.Examples.Cec.Ref
+open LeanQbe.T.Examples.Cec.Model
+
+attribute [scoped grind =]
+  aigOr_A
+  aigOr_evalLit
+  aigXor_A
+  aigXor_evalLit
+
+attribute [scoped grind .]
+  aigOr_extends
+  aigOr_size_le
+  aigOr_wf
+  aigOr_bound
+  aigXor_extends
+  aigXor_size_le
+  aigXor_wf
+  aigXor_bound
+
+scoped grind_pattern aigOr_extends => aigOr g a b
+scoped grind_pattern aigOr_size_le => aigOr g a b
+scoped grind_pattern aigOr_wf => aigOr g a b
+scoped grind_pattern aigOr_bound => aigOr g a b
+scoped grind_pattern aigXor_extends => aigXor g a b
+scoped grind_pattern aigXor_size_le => aigXor g a b
+scoped grind_pattern aigXor_wf => aigXor g a b
+scoped grind_pattern aigXor_bound => aigXor g a b
+
+end LeanQbe.T.Examples.Cec.Seq.AigGrind

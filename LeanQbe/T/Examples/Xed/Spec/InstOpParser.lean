@@ -302,35 +302,6 @@ open LeanQbe.T.Examples.Xed.Spec.PatTokParser
   (fc.nothing = true → fc.flags = []) ∧
   (∀ p ∈ fc.flags, FlagTokenWf p.1)
 
--- Small reusable string/list lemmas
-
-private theorem append_ne_empty {a b : String} (ha : a ≠ "") : a ++ b ≠ "" :=
-  String.isEmpty_eq_false_iff.mp (isEmpty_append_false ha)
-
-private theorem digitChar_ne (d : Nat) (c : Char) (h : ¬('0' ≤ c ∧ c ≤ '9')) :
-    digitChar d ≠ c := by
-  have hd : '0' ≤ digitChar d ∧ digitChar d ≤ '9' := by
-    match d with
-    | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 => decide
-    | _ + 9 => simp only [digitChar]; decide
-  intro heq; subst heq; exact h hd
-
-private theorem stripPrefixStr_none_of_hd_ne {pre s : String}
-    (hpre : pre.toList ≠ []) (hs : s.toList ≠ [])
-    (hne : pre.toList.head hpre ≠ s.toList.head hs) :
-    stripPrefixStr pre s = none := by
-  unfold stripPrefixStr startsWithStr
-  cases hp : pre.toList with
-  | nil => exact False.elim (hpre hp)
-  | cons p ps =>
-    cases hst : s.toList with
-    | nil => exact False.elim (hs hst)
-    | cons c cs =>
-      have hpc : p ≠ c := by simpa [hp, hst] using hne
-      have hfalse : (List.take (p :: ps).length (c :: cs) == p :: ps) = false := by
-        simp [List.take_succ_cons, beq_eq_false_iff_ne.mpr (Ne.symm hpc)]
-      rw [hfalse]; rfl
-
 public theorem parseOpRw_pretty (rwMode : OpRw) : parseOpRw? (prettyOpRw rwMode) = some rwMode := by
   cases rwMode <;> rfl
 
@@ -343,210 +314,83 @@ public theorem parseMultiReg_pretty (m : MultiRegKind) :
   cases m with
   | source n =>
     unfold prettyMultiReg parseMultiReg?
-    dsimp only
-    have h1 : stripPrefixStr "MULTISOURCEDEST" ("MULTISOURCE" ++ prettyNat n) = none := by
-      unfold stripPrefixStr startsWithStr
-      have hlen : ("MULTISOURCEDEST" : String).toList.length = 15 := by decide
-      have hdigits := prettyNat_chars n
-      have hne : (("MULTISOURCE" ++ prettyNat n).toList.take 15 ==
-          ("MULTISOURCEDEST" : String).toList) = false := by
-        rw [String.toList_append]
-        have hm : ("MULTISOURCE" : String).toList =
-            ['M','U','L','T','I','S','O','U','R','C','E'] := by decide
-        have hd : ("MULTISOURCEDEST" : String).toList =
-            ['M','U','L','T','I','S','O','U','R','C','E','D','E','S','T'] := by decide
-        rw [hm, hd]
-        cases hpn : (prettyNat n).toList with
-        | nil => decide
-        | cons d ds =>
-          obtain ⟨k, hk⟩ := hdigits d (hpn ▸ List.mem_cons_self)
-          have hneD : d ≠ 'D' := hk ▸ digitChar_ne k 'D' (by decide)
-          simp [List.take_succ_cons, beq_eq_false_iff_ne.mpr hneD]
-      rw [hlen, hne]; rfl
-    rw [h1]
-    dsimp only
-    rw [stripPrefixStr_eq]
-    dsimp only
-    rw [parseNat_prettyNat]
-    rfl
+    rw [stripPrefixStr_none_of_char_not_mem (c := 'D') (by decide)
+      (by simp [String.toList_append, prettyNat_not_mem])]; dsimp only
+    rw [stripPrefixStr_eq]; dsimp only
+    rw [parseNat_prettyNat]; rfl
   | dest n =>
+    have hnoO : 'O' ∉ ("MULTIDEST" ++ prettyNat n).toList := by
+      simp [String.toList_append, prettyNat_not_mem]
     unfold prettyMultiReg parseMultiReg?
-    dsimp only
-    have h1 : stripPrefixStr "MULTISOURCEDEST" ("MULTIDEST" ++ prettyNat n) = none := by
-      unfold stripPrefixStr startsWithStr
-      rw [String.toList_append]
-      have h1' : ("MULTIDEST" : String).toList = ['M','U','L','T','I','D','E','S','T'] := by decide
-      have h2' : ("MULTISOURCEDEST" : String).toList =
-          ['M','U','L','T','I','S','O','U','R','C','E','D','E','S','T'] := by decide
-      rw [h1', h2']; simp [List.take_succ_cons]
-    have h2 : stripPrefixStr "MULTISOURCE" ("MULTIDEST" ++ prettyNat n) = none := by
-      unfold stripPrefixStr startsWithStr
-      rw [String.toList_append]
-      have h1' : ("MULTIDEST" : String).toList = ['M','U','L','T','I','D','E','S','T'] := by decide
-      have h2' : ("MULTISOURCE" : String).toList =
-          ['M','U','L','T','I','S','O','U','R','C','E'] := by decide
-      rw [h1', h2']; simp [List.take_succ_cons]
-    rw [h1]; dsimp only
-    rw [h2]; dsimp only
+    rw [stripPrefixStr_none_of_char_not_mem (c := 'O') (by decide) hnoO]; dsimp only
+    rw [stripPrefixStr_none_of_char_not_mem (c := 'O') (by decide) hnoO]; dsimp only
     rw [stripPrefixStr_eq]; dsimp only
-    rw [parseNat_prettyNat]
-    rfl
+    rw [parseNat_prettyNat]; rfl
   | sourceDest n =>
-    unfold prettyMultiReg parseMultiReg?
-    dsimp only
+    unfold prettyMultiReg parseMultiReg?; dsimp only
     rw [stripPrefixStr_eq]; dsimp only
-    rw [parseNat_prettyNat]
-    rfl
+    rw [parseNat_prettyNat]; rfl
 
 public theorem parseOpLhs_pretty (lhs : String) (rhs : OpRhs)
     (hl : OpIdentWf lhs) (hr : OpRhsWf rhs) :
     parseOpLhs (prettyOpLhs lhs rhs) = .ok (lhs, rhs) := by
   have hl_ne : lhs.isEmpty = false := String.isEmpty_eq_false_iff.mpr hl.1.1.1.1
-  have hl_noeq : '=' ∉ lhs.toList := hl.2.1
   cases rhs with
   | bare =>
     unfold prettyOpLhs parseOpLhs
-    dsimp only
-    have hnone := splitFirstStr_none_char '=' lhs hl_noeq
-    have heq : (String.ofList ['=']) = "=" := by decide
-    rw [heq] at hnone
-    rw [hnone]; dsimp only; rw [hl_ne]; rfl
+    rw [splitFirstStr_none_of_char_not_mem (c := '=') (by decide) hl.2.1]
+    simp [hl_ne]
   | nt nm =>
-    have hsp := splitFirstStr_single_hit '=' lhs (nm ++ "()") hl_noeq
-    have heq : (String.ofList ['=']) = "=" := by decide
-    rw [heq] at hsp
-    have hnm_ne : nm.isEmpty = false := String.isEmpty_eq_false_iff.mpr hr.1.1.1.1
-    have hne2 : (nm ++ "()").isEmpty = false := isEmpty_append_false hr.1.1.1.1
-    have hstr : prettyOpLhs lhs (.nt nm) = lhs ++ "=" ++ (nm ++ "()") := by
-      simp [prettyOpLhs, String.append_assoc]
-    rw [hstr]; unfold parseOpLhs
-    rw [hsp]; dsimp only; rw [hl_ne, hne2]
-    simp only [Bool.or_self, Bool.false_eq_true, ↓reduceIte]
-    rw [stripSuffixStr_eq nm "()"]; dsimp only; rw [hnm_ne]
-    rfl
+    rw [show prettyOpLhs lhs (.nt nm) = lhs ++ "=" ++ (nm ++ "()") by
+      simp [prettyOpLhs, String.append_assoc]]
+    unfold parseOpLhs
+    rw [splitFirstStr_of_head_not_mem (c := '=') (by decide) hl.2.1]; dsimp only
+    simp [hl_ne, isEmpty_append_false hr.1.1.1.1, stripSuffixStr_eq,
+      String.isEmpty_eq_false_iff.mpr hr.1.1.1.1]
   | reg nm =>
-    have hsp := splitFirstStr_single_hit '=' lhs ("XED_REG_" ++ nm) hl_noeq
-    have heq : (String.ofList ['=']) = "=" := by decide
-    rw [heq] at hsp
-    have hnm_ne : nm.isEmpty = false := String.isEmpty_eq_false_iff.mpr hr.1.1.1.1
-    have hne2 : ("XED_REG_" ++ nm).isEmpty = false := isEmpty_append_false (by decide)
-    have hnsuf : stripSuffixStr "()" ("XED_REG_" ++ nm) = none := by
-      have hrp : ')' ∉ ("XED_REG_" ++ nm).toList := by
-        rw [String.toList_append]
-        intro hm
-        cases List.mem_append.mp hm with
-        | inl h => exact absurd h (by decide)
-        | inr h => exact hr.2.2.2 h
-      unfold stripSuffixStr endsWithStr
-      cases hrev : ("XED_REG_" ++ nm).toList.reverse with
-      | nil => simp
-      | cons c cs =>
-        have hc_mem : c ∈ ("XED_REG_" ++ nm).toList :=
-          List.mem_reverse.mp (hrev ▸ List.mem_cons_self)
-        have hc : c ≠ ')' := fun he => hrp (he ▸ hc_mem)
-        have hpar : ("()" : String).toList.reverse = [')', '('] := by decide
-        have hlen : ("()" : String).toList.length = 2 := by decide
-        have hne_eq : (List.take 2 (c :: cs) == [')', '(']) = false := by
-          simp [List.take_succ_cons, beq_eq_false_iff_ne.mpr hc]
-        rw [hpar, hlen, hne_eq]; rfl
-    have hreg_eq : prettyOpLhs lhs (.reg nm) = lhs ++ "=" ++ ("XED_REG_" ++ nm) := by
+    have hnsuf : stripSuffixStr "()" ("XED_REG_" ++ nm) = none :=
+      stripSuffixStr_none_of_char_not_mem (c := ')') (by decide)
+        (by simp [String.toList_append, hr.2.2.2])
+    rw [show prettyOpLhs lhs (.reg nm) = lhs ++ "=" ++ ("XED_REG_" ++ nm) by
       unfold prettyOpLhs; dsimp only
-      have h1 : ("=XED_REG_" : String) = "=" ++ "XED_REG_" := by decide
-      rw [h1, ← String.append_assoc, String.append_assoc]
-    rw [hreg_eq]; unfold parseOpLhs
-    rw [hsp]; dsimp only; rw [hl_ne, hne2]
-    simp only [Bool.or_self, Bool.false_eq_true, ↓reduceIte]
-    rw [hnsuf]; dsimp only; rw [stripPrefixStr_eq]; dsimp only; rw [hnm_ne]; rfl
+      rw [show ("=XED_REG_" : String) = "=" ++ "XED_REG_" by decide]
+      simp only [String.append_assoc]]
+    unfold parseOpLhs
+    rw [splitFirstStr_of_head_not_mem (c := '=') (by decide) hl.2.1]; dsimp only
+    simp [hl_ne, isEmpty_append_false (a := "XED_REG_") (by decide), hnsuf, stripPrefixStr_eq,
+      String.isEmpty_eq_false_iff.mpr hr.1.1.1.1]
   | imm n =>
     unfold prettyOpLhs parseOpLhs
-    dsimp only
-    have hsp := splitFirstStr_single_hit '=' lhs (prettyNat n) hl_noeq
-    have heq : (String.ofList ['=']) = "=" := by decide
-    rw [heq] at hsp
-    have hpn_safe := prettyNat_safe n
-    have hne2 : (prettyNat n).isEmpty = false := String.isEmpty_eq_false_iff.mpr hpn_safe.1.1.1
-    have hdigits := prettyNat_chars n
-    have hnsuf : stripSuffixStr "()" (prettyNat n) = none := by
-      unfold stripSuffixStr endsWithStr
-      cases hrev : (prettyNat n).toList.reverse with
-      | nil => simp
-      | cons c cs =>
-        have hc_mem : c ∈ (prettyNat n).toList :=
-          List.mem_reverse.mp (hrev ▸ List.mem_cons_self)
-        obtain ⟨k, hk⟩ := hdigits c hc_mem
-        have hc : c ≠ ')' := hk ▸ digitChar_ne k ')' (by decide)
-        have hpar : ("()" : String).toList = ['(', ')'] := by decide
-        rw [hpar]
-        simp [List.take_succ_cons, beq_eq_false_iff_ne.mpr hc]
-    have hnpfx : stripPrefixStr "XED_REG_" (prettyNat n) = none := by
-      have hneL : (prettyNat n).toList ≠ [] := fun hl =>
-        hpn_safe.1.1.1 (by rw [← String.ofList_toList (s := prettyNat n), hl])
-      apply stripPrefixStr_none_of_hd_ne (by decide) hneL
-      have hhd_mem : (prettyNat n).toList.head hneL ∈ (prettyNat n).toList :=
-        List.head_mem hneL
-      obtain ⟨k, hk⟩ := hdigits _ hhd_mem
-      have hX : ("XED_REG_" : String).toList.head (by decide) = 'X' := by decide
-      rw [hX, hk]
-      exact Ne.symm (digitChar_ne k 'X' (by decide))
-    rw [hsp]; dsimp only; rw [hl_ne, hne2]
-    simp only [Bool.or_self, Bool.false_eq_true, ↓reduceIte]
-    rw [hnsuf]; dsimp only; rw [hnpfx]; dsimp only; rw [parseNat_prettyNat]
+    rw [splitFirstStr_of_head_not_mem (c := '=') (by decide) hl.2.1]; dsimp only
+    rw [hl_ne, String.isEmpty_eq_false_iff.mpr (prettyNat_safe n).1.1.1]
+    simp only [Bool.or_self, Bool.false_eq_true, ↓reduceIte,
+      stripSuffixStr_none_of_char_not_mem (suf := "()") (c := ')') (by decide)
+        (prettyNat_not_mem n ')'),
+      stripPrefixStr_none_of_char_not_mem (pre := "XED_REG_") (c := 'X') (by decide)
+        (prettyNat_not_mem n 'X'),
+      parseNat_prettyNat]
 
 private theorem prettyOpLhs_safePlain (lhs : String) (rhs : OpRhs)
     (hl : OpIdentWf lhs) (hr : OpRhsWf rhs) : SafePlainTok (prettyOpLhs lhs rhs) := by
-  have mkSafe := @safePlainTok_append
-  have safeEq : SafePlainTok "=" :=
-    ⟨⟨⟨by decide, by decide⟩, by decide, by decide⟩, by decide, by decide⟩
-  have safePar : SafePlainTok "()" :=
-    ⟨⟨⟨by decide, by decide⟩, by decide, by decide⟩, by decide, by decide⟩
-  have safeRegPfx : SafePlainTok "=XED_REG_" :=
-    ⟨⟨⟨by decide, by decide⟩, by decide, by decide⟩, by decide, by decide⟩
+  have mk := @Lex.safePlainTok_append
   cases rhs with
   | bare => exact hl.1
-  | nt nm => exact mkSafe (mkSafe (mkSafe hl.1 safeEq) hr.1) safePar
-  | reg nm => exact mkSafe (mkSafe hl.1 safeRegPfx) hr.1
-  | imm n => exact mkSafe (mkSafe hl.1 safeEq) (prettyNat_safe n)
+  | nt _ =>
+    exact mk (mk (mk hl.1 (safePlainTok_of_isSafePlainTok (by decide))) hr.1)
+      (safePlainTok_of_isSafePlainTok (by decide))
+  | reg _ => exact mk (mk hl.1 (safePlainTok_of_isSafePlainTok (by decide))) hr.1
+  | imm n => exact mk (mk hl.1 (safePlainTok_of_isSafePlainTok (by decide))) (prettyNat_safe n)
 
-private theorem parseOpVis_none_of_hd {s : String} {c : Char}
-    (hhead : s.toList.head? = some c) (hE : c ≠ 'E') (hI : c ≠ 'I') (hS : c ≠ 'S') :
+private theorem parseOpVis_none_of_mem_T {s : String} (h : 'T' ∈ s.toList) :
     parseOpVis? s = none := by
-  have hne : ∀ (k : String) (d : Char), k.toList.head? = some d → c ≠ d → s ≠ k := by
-    intro k d hk hcd heq
-    subst heq; rw [hhead] at hk; exact hcd (Option.some.inj hk)
-  have h1 : s ≠ "EXPL" := hne "EXPL" 'E' (by decide) hE
-  have h2 : s ≠ "IMPL" := hne "IMPL" 'I' (by decide) hI
-  have h3 : s ≠ "SUPP" := hne "SUPP" 'S' (by decide) hS
-  have h4 : s ≠ "ECOND" := hne "ECOND" 'E' (by decide) hE
+  have hne : ∀ k : String, 'T' ∉ k.toList → s ≠ k := fun k hk e => hk (e ▸ h)
   unfold parseOpVis?
   split
-  · exact False.elim (h1 rfl)
-  · exact False.elim (h2 rfl)
-  · exact False.elim (h3 rfl)
-  · exact False.elim (h4 rfl)
+  · exact False.elim (hne "EXPL" (by decide) rfl)
+  · exact False.elim (hne "IMPL" (by decide) rfl)
+  · exact False.elim (hne "SUPP" (by decide) rfl)
+  · exact False.elim (hne "ECOND" (by decide) rfl)
   · rfl
-
-private theorem head?_append_of_head? {a b : String} {c : Char}
-    (ha : a.toList.head? = some c) : (a ++ b).toList.head? = some c := by
-  rw [String.toList_append]
-  cases h : a.toList with
-  | nil => rw [h] at ha; cases ha
-  | cons x xs => rw [h] at ha; simpa using ha
-
-private theorem stripPrefixStr_none_of_head? {pre s : String} {p c : Char}
-    (hpre : pre.toList.head? = some p) (hs : s.toList.head? = some c) (hne : p ≠ c) :
-    stripPrefixStr pre s = none := by
-  cases hp : pre.toList with
-  | nil => rw [hp] at hpre; cases hpre
-  | cons p' ps =>
-    cases hst : s.toList with
-    | nil => rw [hst] at hs; cases hs
-    | cons c' cs =>
-      rw [hp] at hpre; rw [hst] at hs
-      injection hpre with hp_eq; injection hs with hc_eq
-      subst hp_eq hc_eq
-      unfold stripPrefixStr startsWithStr
-      rw [hp, hst]
-      simp [List.take_succ_cons, beq_eq_false_iff_ne.mpr (Ne.symm hne)]
 
 private def optTxtList : Option String → List String
   | some t => ["TXT=" ++ t]
@@ -572,32 +416,25 @@ private theorem parseOpMods_txt_multi (op : OpSpec)
     | some m =>
       have hne : (prettyMultiReg m).isEmpty = false := by
         cases m <;> exact isEmpty_append_false (by decide)
-      have hhdM : (prettyMultiReg m).toList.head? = some 'M' := by
-        cases m with
-        | source n => exact head?_append_of_head? (a := "MULTISOURCE") (c := 'M') (by decide)
-        | dest n => exact head?_append_of_head? (a := "MULTIDEST") (c := 'M') (by decide)
-        | sourceDest n =>
-          exact head?_append_of_head? (a := "MULTISOURCEDEST") (c := 'M') (by decide)
       have hnv : parseOpVis? (prettyMultiReg m) = none :=
-        parseOpVis_none_of_hd hhdM (by decide) (by decide) (by decide)
+        parseOpVis_none_of_mem_T (by cases m <;> simp [prettyMultiReg, String.toList_append])
       have hntxt : stripPrefixStr "TXT=" (prettyMultiReg m) = none :=
-        stripPrefixStr_none_of_head? (p := 'T') (by decide) hhdM (by decide)
-      unfold optMrList parseOpMods
+        stripPrefixStr_none_of_char_not_mem (c := '=') (by decide)
+          (by cases m <;> simp [prettyMultiReg, String.toList_append, prettyNat_not_mem])
+      unfold optMrList
+      rw [parseOpMods]
       simp only [hne, Bool.false_eq_true, ↓reduceIte, hnv, hntxt, parseMultiReg_pretty]
       rfl
   cases txtOpt with
   | none => simpa [optTxtList] using doMr op
   | some t =>
     have ht := htxtOpt t rfl
-    have ht_ne : t.isEmpty = false := String.isEmpty_eq_false_iff.mpr ht.1.1.1
-    have hm_ne : ("TXT=" ++ t).isEmpty = false := isEmpty_append_false (by decide)
-    have hhdT : ("TXT=" ++ t).toList.head? = some 'T' :=
-      head?_append_of_head? (a := "TXT=") (c := 'T') (by decide)
     have hnv : parseOpVis? ("TXT=" ++ t) = none :=
-      parseOpVis_none_of_hd hhdT (by decide) (by decide) (by decide)
+      parseOpVis_none_of_mem_T (by simp [String.toList_append])
     unfold optTxtList
     rw [List.singleton_append, parseOpMods]
-    simp only [hm_ne, Bool.false_eq_true, ↓reduceIte, hnv, stripPrefixStr_eq, ht_ne]
+    simp only [isEmpty_append_false (a := "TXT=") (by decide), Bool.false_eq_true, ↓reduceIte, hnv,
+      stripPrefixStr_eq, String.isEmpty_eq_false_iff.mpr ht.1.1.1]
     simpa using doMr { op with txtCvt := some t }
 
 private theorem prettyOpParts_safePlain (op : OpSpec) (hop : OpSpecWf op) :
@@ -613,145 +450,102 @@ private theorem prettyOpParts_safePlain (op : OpSpec) (hop : OpSpecWf op) :
     simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hp
     rcases hp with (((((rfl | rfl) | hvis) | hoc) | hxo) | htx) | hmr
     · exact prettyOpLhs_safePlain op.lhs op.rhs hl hr
-    · cases rwMode <;> exact ⟨⟨⟨by decide, by decide⟩, by decide, by decide⟩, by decide, by decide⟩
+    · cases rwMode <;> exact safePlainTok_of_isSafePlainTok (by decide)
     · cases hv : op.vis <;> simp [prettyOpVis?, hv] at hvis
-      all_goals
-        subst hvis
-        exact ⟨⟨⟨by decide, by decide⟩, by decide, by decide⟩, by decide, by decide⟩
+      all_goals subst hvis; exact safePlainTok_of_isSafePlainTok (by decide)
     · cases ho : op.oc2 with
-      | none => simp only [ho, List.not_mem_nil] at hoc
-      | some w =>
-        simp only [ho, List.mem_singleton] at hoc
-        rw [hoc]; exact (hoc2 w ho).1
+      | none => simp [ho] at hoc
+      | some w => simp only [ho, List.mem_singleton] at hoc; rw [hoc]; exact (hoc2 w ho).1
     · cases hx : op.xtype with
-      | none => simp only [hx, List.not_mem_nil] at hxo
-      | some x =>
-        simp only [hx, List.mem_singleton] at hxo
-        rw [hxo]; exact (hxt x hx).1
+      | none => simp [hx] at hxo
+      | some x => simp only [hx, List.mem_singleton] at hxo; rw [hxo]; exact (hxt x hx).1
     · cases ht : op.txtCvt with
       | none => simp [ht] at htx
       | some t =>
         simp [ht] at htx; subst htx
-        exact safePlainTok_append
-          ⟨⟨⟨by decide, by decide⟩, by decide, by decide⟩, by decide, by decide⟩ (htxt t ht)
+        exact Lex.safePlainTok_append (safePlainTok_of_isSafePlainTok (by decide)) (htxt t ht)
     · cases hm : op.multiReg with
       | none => simp [hm] at hmr
       | some m =>
         simp [hm] at hmr; subst hmr
-        have mkMr : ∀ pre n, SafePlainTok pre → SafePlainTok (pre ++ prettyNat n) :=
-          fun _ n hpre => safePlainTok_append hpre (prettyNat_safe n)
-        cases m with
-        | source n =>
-          exact mkMr "MULTISOURCE" n
-            ⟨⟨⟨by decide, by decide⟩, by decide, by decide⟩, by decide, by decide⟩
-        | dest n =>
-          exact mkMr "MULTIDEST" n
-            ⟨⟨⟨by decide, by decide⟩, by decide, by decide⟩, by decide, by decide⟩
-        | sourceDest n =>
-          exact mkMr "MULTISOURCEDEST" n
-            ⟨⟨⟨by decide, by decide⟩, by decide, by decide⟩, by decide, by decide⟩
+        cases m <;> exact Lex.safePlainTok_append
+          (safePlainTok_of_isSafePlainTok (by decide)) (prettyNat_safe _)
 
 public theorem prettyOpSpec_safeTok (op : OpSpec) (hop : OpSpecWf op) :
     SafeTok (prettyOpSpec op) := by
   have hparts := prettyOpParts_safePlain op hop
-  have hne : prettyOpParts op ≠ [] := by
-    unfold prettyOpParts; cases op.rw <;> simp
+  have hne : prettyOpParts op ≠ [] := by unfold prettyOpParts; cases op.rw <;> simp
   unfold prettyOpSpec
   have hcol : SafeTok ":" := safeTok_of_isSafeTok (by decide)
-  have hjoin : ∀ ps : List String, ps ≠ [] → (∀ p ∈ ps, SafePlainTok p) →
-      SafeTok (joinWith ":" ps) := by
-    intro ps
-    induction ps with
-    | nil => intro h; exact False.elim (h rfl)
-    | cons p rest ih =>
-      intro _ hp
-      cases rest with
-      | nil => exact (hp p List.mem_cons_self).1
-      | cons q qs =>
-        unfold joinWith
-        exact safeTok_append (safeTok_append (hp p List.mem_cons_self).1 hcol)
-          (ih (by simp) (fun x hx => hp x (List.mem_cons_of_mem p hx)))
-  exact hjoin (prettyOpParts op) hne hparts
+  suffices ∀ ps : List String, ps ≠ [] → (∀ p ∈ ps, SafePlainTok p) → SafeTok (joinWith ":" ps) from
+    this (prettyOpParts op) hne hparts
+  intro ps; induction ps with
+  | nil => intro h; exact False.elim (h rfl)
+  | cons p rest ih =>
+    intro _ hp
+    cases rest with
+    | nil => exact (hp p List.mem_cons_self).1
+    | cons q qs =>
+      exact Lex.safeTok_append (Lex.safeTok_append (hp p List.mem_cons_self).1 hcol)
+        (ih (by simp) (fun x hx => hp x (List.mem_cons_of_mem p hx)))
 
 /-- Lossless round-trip theorem for `OPERANDS:` tokens (`<= std3`). -/
 public theorem parseOpSpec_pretty (op : OpSpec) (hop : OpSpecWf op) :
     parseOpSpec (prettyOpSpec op) = .ok op := by
-  have hsafe := prettyOpSpec_safeTok op hop
-  have htok_ne : (prettyOpSpec op).isEmpty = false := String.isEmpty_eq_false_iff.mpr hsafe.1.1
+  have htok_ne := String.isEmpty_eq_false_iff.mpr (prettyOpSpec_safeTok op hop).1.1
   have hparts := prettyOpParts_safePlain op hop
   have hne : prettyOpParts op ≠ [] := by unfold prettyOpParts; cases op.rw <;> simp
-  have hsplit := splitOnChar_joinWith ':' (prettyOpParts op) hne (fun p hp => (hparts p hp).2.2)
-  have hcol : String.ofList [':'] = ":" := by decide
-  rw [hcol] at hsplit
+  have hsplit : splitOnChar ':' (joinWith ":" (prettyOpParts op)) = prettyOpParts op := by
+    simpa [show String.ofList [':'] = ":" by decide] using
+      splitOnChar_joinWith ':' (prettyOpParts op) hne (fun p hp => (hparts p hp).2.2)
   obtain ⟨hl, hr, hrwNone, hoc2None, hoc2, hxt, htxt⟩ := hop
   unfold parseOpSpec
   simp only [htok_ne, Bool.false_eq_true, ↓reduceIte]
-  unfold prettyOpSpec
-  rw [hsplit]
+  unfold prettyOpSpec; rw [hsplit]
   cases hrw : op.rw with
   | none =>
     obtain ⟨hv, ho, hx, ht, hm⟩ := hrwNone hrw
-    simp only [prettyOpParts, hrw]
-    rw [parseOpLhs_pretty op.lhs op.rhs hl hr]
-    simp only [bind, Except.bind]
+    simp only [prettyOpParts, hrw, parseOpLhs_pretty op.lhs op.rhs hl hr, bind, Except.bind]
     cases op; simp_all
   | some rwMode =>
-    simp only [prettyOpParts, hrw, List.cons_append, List.nil_append]
-    rw [parseOpLhs_pretty op.lhs op.rhs hl hr]
-    simp only [bind, Except.bind, parseOpRw_pretty]
+    simp only [prettyOpParts, hrw, List.cons_append, List.nil_append,
+      parseOpLhs_pretty op.lhs op.rhs hl hr, bind, Except.bind, parseOpRw_pretty]
     let base : OpSpec :=
       { lhs := op.lhs, rhs := op.rhs, rw := some rwMode, vis := .default,
         oc2 := none, xtype := none, txtCvt := none, multiReg := none }
     have stepVis : ∀ (rest : List String),
         parseOpMods base ((match prettyOpVis? op.vis with | some v => [v] | none => []) ++ rest) =
           parseOpMods { base with vis := op.vis } rest := by
+      intro rest; cases op.vis <;> simp [base, prettyOpVis?, parseOpMods, parseOpVis?]
+    have stepCode : ∀ (rest : List String),
+        parseOpMods { base with vis := op.vis }
+          ((match op.oc2 with | some w => [w] | none => []) ++
+           ((match op.xtype with | some x => [x] | none => []) ++ rest)) =
+          parseOpMods { base with vis := op.vis, oc2 := op.oc2, xtype := op.xtype } rest := by
       intro rest
-      cases hv : op.vis with
-      | default => rfl
-      | expl | impl | supp | econd =>
-        simp [prettyOpVis?, parseOpMods, parseOpVis?]
-    change parseOpMods base _ = _
-    rw [List.append_assoc, List.append_assoc, List.append_assoc, stepVis]
-    cases ho : op.oc2 with
-    | none =>
-      have hx : op.xtype = none := hoc2None ho
-      simp only [hx, List.nil_append]
-      have hfin := parseOpMods_txt_multi { base with vis := op.vis } op.txtCvt op.multiReg htxt
-      change parseOpMods { base with vis := op.vis }
-        (optTxtList op.txtCvt ++ optMrList op.multiReg) = _
-      rw [hfin]
-      cases op with | mk _ _ _ _ _ _ t m =>
-        simp only [base] at hrw ho hx ⊢; subst hrw ho hx; cases t <;> cases m <;> rfl
-    | some w =>
-      obtain ⟨hw_safe, hw_nv, hw_ntxt, hw_nmr⟩ := hoc2 w ho
-      have hw_ne : w.isEmpty = false := String.isEmpty_eq_false_iff.mpr hw_safe.1.1.1
-      simp only [List.singleton_append]
-      rw [parseOpMods]
-      simp only [hw_ne, Bool.false_eq_true, ↓reduceIte, hw_nv, hw_ntxt, hw_nmr]
-      cases hx : op.xtype with
-      | none =>
-        simp only [List.nil_append]
-        have hfin := parseOpMods_txt_multi { base with vis := op.vis, oc2 := some w }
-            op.txtCvt op.multiReg htxt
-        change parseOpMods { base with vis := op.vis, oc2 := some w }
-            (optTxtList op.txtCvt ++ optMrList op.multiReg) = _
-        rw [hfin]
-        cases op with | mk _ _ _ _ _ _ t m =>
-          simp only [base] at hrw ho hx ⊢; subst hrw ho hx; cases t <;> cases m <;> rfl
-      | some x =>
-        obtain ⟨hx_safe, hx_nv, hx_ntxt, hx_nmr⟩ := hxt x hx
-        have hx_ne : x.isEmpty = false := String.isEmpty_eq_false_iff.mpr hx_safe.1.1.1
+      cases ho : op.oc2 with
+      | none => simp [base, hoc2None ho]
+      | some w =>
+        obtain ⟨hw_s, hw_nv, hw_nt, hw_nm⟩ := hoc2 w ho
         simp only [List.singleton_append]
         rw [parseOpMods]
-        simp only [hx_ne, Bool.false_eq_true, ↓reduceIte, hx_nv, hx_ntxt, hx_nmr]
-        have hfin := parseOpMods_txt_multi
-            { base with vis := op.vis, oc2 := some w, xtype := some x }
-            op.txtCvt op.multiReg htxt
-        change parseOpMods { base with vis := op.vis, oc2 := some w, xtype := some x }
-            (optTxtList op.txtCvt ++ optMrList op.multiReg) = _
-        rw [hfin]
-        cases op with | mk _ _ _ _ _ _ t m =>
-          simp only [base] at hrw ho hx ⊢; subst hrw ho hx; cases t <;> cases m <;> rfl
+        simp only [base, String.isEmpty_eq_false_iff.mpr hw_s.1.1.1, Bool.false_eq_true, ↓reduceIte,
+          hw_nv, hw_nt, hw_nm]
+        cases hx : op.xtype with
+        | none => rfl
+        | some x =>
+          obtain ⟨hx_s, hx_nv, hx_nt, hx_nm⟩ := hxt x hx
+          simp only [List.singleton_append]
+          rw [parseOpMods]
+          simp only [String.isEmpty_eq_false_iff.mpr hx_s.1.1.1, Bool.false_eq_true, ↓reduceIte,
+            hx_nv, hx_nt, hx_nm]
+    change parseOpMods base _ = _
+    rw [List.append_assoc, List.append_assoc, List.append_assoc, stepVis, stepCode]
+    change parseOpMods { base with vis := op.vis, oc2 := op.oc2, xtype := op.xtype }
+      (optTxtList op.txtCvt ++ optMrList op.multiReg) = _
+    rw [parseOpMods_txt_multi _ op.txtCvt op.multiReg htxt]
+    cases op with | mk _ _ _ _ _ _ t m =>
+      simp only [base] at hrw ⊢; subst hrw; cases t <;> cases m <;> rfl
 
 -- ============================================================================
 -- 4. `FLAGS:` Round-Trip Proofs (`<= std3`)
@@ -764,484 +558,219 @@ public theorem parseFlagActionKind_pretty (a : FlagActionKind) :
 public theorem parseFlagPair_pretty (p : String × FlagActionKind) (hp : FlagTokenWf p.1) :
     parseFlagPair (prettyFlagPair p) = .ok p := by
   unfold prettyFlagPair parseFlagPair
-  have hsp := splitFirstStr_single_hit '-' p.1 (prettyFlagActionKind p.2) hp.2.2.2.2
-  have hdash : String.ofList ['-'] = "-" := by decide
-  rw [hdash] at hsp
-  have hne : p.1.isEmpty = false := String.isEmpty_eq_false_iff.mpr hp.1.1.1.1
-  rw [hsp]; dsimp only
-  simp only [hne, Bool.false_eq_true, ↓reduceIte, parseFlagActionKind_pretty]
+  rw [splitFirstStr_of_head_not_mem (c := '-') (by decide) hp.2.2.2.2]
+  simp [String.isEmpty_eq_false_iff.mpr hp.1.1.1.1, parseFlagActionKind_pretty]
 
-private theorem prettyFlagPair_canonicalTok (p : String × FlagActionKind) (hp : FlagTokenWf p.1) :
-    CanonicalTok (prettyFlagPair p) := by
-  have hdash_ok : ∀ c ∈ ("-" : String).toList, isAsciiWs c = false := by decide
-  have hact_ok : ∀ c ∈ (prettyFlagActionKind p.2).toList, isAsciiWs c = false := by
-    cases p.2 <;> decide
-  unfold prettyFlagPair
-  refine ⟨append_ne_empty (append_ne_empty hp.1.1.1.1), fun c hc => ?_⟩
-  rw [String.toList_append, String.toList_append] at hc
-  rcases List.mem_append.mp hc with h1 | h2
-  · rcases List.mem_append.mp h1 with h1a | h1b
-    · exact hp.1.1.1.2 c h1a
-    · exact hdash_ok c h1b
-  · exact hact_ok c h2
-
-private theorem prettyFlagPair_no_special (p : String × FlagActionKind) (hp : FlagTokenWf p.1) :
-    '[' ∉ (prettyFlagPair p).toList ∧ ']' ∉ (prettyFlagPair p).toList ∧
-    ',' ∉ (prettyFlagPair p).toList ∧ '#' ∉ (prettyFlagPair p).toList ∧
-    '\\' ∉ (prettyFlagPair p).toList ∧ '\n' ∉ (prettyFlagPair p).toList ∧
-    '\r' ∉ (prettyFlagPair p).toList := by
-  have act_ok : ∀ c ∈ (prettyFlagActionKind p.2).toList,
-      c ≠ '[' ∧ c ≠ ']' ∧ c ≠ ',' ∧ c ≠ '#' ∧ c ≠ '\\' ∧ c ≠ '\n' ∧ c ≠ '\r' := by
-    cases p.2 <;> decide
-  have dash_ok : ∀ c ∈ ("-" : String).toList,
-      c ≠ '[' ∧ c ≠ ']' ∧ c ≠ ',' ∧ c ≠ '#' ∧ c ≠ '\\' ∧ c ≠ '\n' ∧ c ≠ '\r' := by decide
-  have step : ∀ ch, (ch ∉ p.1.toList) → (∀ c ∈ ("-" : String).toList, c ≠ ch) →
-      (∀ c ∈ (prettyFlagActionKind p.2).toList, c ≠ ch) → ch ∉ (prettyFlagPair p).toList := by
-    intro ch h1 h2 h3 hm
-    unfold prettyFlagPair at hm
-    rw [String.toList_append, String.toList_append] at hm
-    rcases List.mem_append.mp hm with ha | hb
-    · rcases List.mem_append.mp ha with ha1 | ha2
-      · exact h1 ha1
-      · exact h2 ch ha2 rfl
-    · exact h3 ch hb rfl
-  refine ⟨step '[' hp.2.1 (fun c hc => (dash_ok c hc).1) (fun c hc => (act_ok c hc).1),
-          step ']' hp.2.2.1 (fun c hc => (dash_ok c hc).2.1) (fun c hc => (act_ok c hc).2.1),
-          step ',' hp.2.2.2.1 (fun c hc => (dash_ok c hc).2.2.1) (fun c hc => (act_ok c hc).2.2.1),
-          step '#' hp.1.1.2.1 (fun c hc => (dash_ok c hc).2.2.2.1)
-            (fun c hc => (act_ok c hc).2.2.2.1),
-          step '\\' hp.1.1.2.2 (fun c hc => (dash_ok c hc).2.2.2.2.1)
-            (fun c hc => (act_ok c hc).2.2.2.2.1),
-          step '\n' (fun hm => by have := hp.1.1.1.2 '\n' hm; simp [isAsciiWs] at this)
-            (fun c hc => (dash_ok c hc).2.2.2.2.2.1) (fun c hc => (act_ok c hc).2.2.2.2.2.1),
-          step '\r' (fun hm => by have := hp.1.1.1.2 '\r' hm; simp [isAsciiWs] at this)
-            (fun c hc => (dash_ok c hc).2.2.2.2.2.2) (fun c hc => (act_ok c hc).2.2.2.2.2.2)⟩
+private theorem prettyFlagPair_safeTok (p : String × FlagActionKind) (hp : FlagTokenWf p.1) :
+    SafeTok (prettyFlagPair p) := by
+  have hact : SafeTok (prettyFlagActionKind p.2) := by
+    cases p.2 <;> exact safeTok_of_isSafeTok (by decide)
+  exact Lex.safeTok_append (Lex.safeTok_append hp.1.1 (safeTok_of_isSafeTok (by decide))) hact
 
 private theorem joinWith_sp_no_char (ch : Char) (hsp : ch ≠ ' ') :
     ∀ (xs : List String), (∀ x ∈ xs, ch ∉ x.toList) → ch ∉ (joinWith " " xs).toList
   | [], _ => by simp [joinWith]
   | [x], hx => hx x List.mem_cons_self
   | x :: y :: rest, hx => by
-    unfold joinWith
-    rw [String.toList_append, String.toList_append]
-    intro hm
-    rcases List.mem_append.mp hm with h1 | h2
-    · rcases List.mem_append.mp h1 with h1a | h1b
-      · exact hx x List.mem_cons_self h1a
-      · have hspL : (" " : String).toList = [' '] := by decide
-        rw [hspL] at h1b; simp only [List.mem_singleton] at h1b; exact hsp h1b
-    · exact joinWith_sp_no_char ch hsp (y :: rest)
-        (fun z hz => hx z (List.mem_cons_of_mem x hz)) h2
+    change ch ∉ (x ++ " " ++ joinWith " " (y :: rest)).toList
+    simp only [String.toList_append, List.mem_append, not_or]
+    exact ⟨⟨hx x List.mem_cons_self, by intro h; simp at h; exact hsp h⟩,
+      joinWith_sp_no_char ch hsp (y :: rest) (fun z hz => hx z (List.mem_cons_of_mem x hz))⟩
 
-private theorem mapM_parseFlagPair_pretty :
-    ∀ (ps : List (String × FlagActionKind)), (∀ p ∈ ps, FlagTokenWf p.1) →
-      (ps.map prettyFlagPair).mapM parseFlagPair = .ok ps
-  | [], _ => rfl
-  | p :: ps, hp => by
-    have hp0 := parseFlagPair_pretty p (hp p List.mem_cons_self)
-    have hrest := mapM_parseFlagPair_pretty ps (fun x hx => hp x (List.mem_cons_of_mem p hx))
-    simp only [List.map_cons, List.mapM_cons, hp0, bind, Except.bind]
-    rw [hrest]; rfl
+private theorem flagClauseBody_rb_canonical (fc : FlagClause)
+    (hfls : ∀ p ∈ fc.flags, FlagTokenWf p.1) :
+    CanonicalLine ((if fc.nothing then "nothing"
+      else joinWith " " (fc.flags.map prettyFlagPair)) ++ "]") := by
+  cases fc.nothing with
+  | true => simp only [↓reduceIte]; exact CanonicalLine.of_decide
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    cases hf : fc.flags with
+    | nil => simp only [List.map_nil, joinWith, String.empty_append]; exact CanonicalLine.of_decide
+    | cons p ps =>
+      refine CanonicalLine.append (joinSpaces_canonicalLine (by simp) ?_) .of_decide
+      intro s hs; obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hs
+      exact prettyFlagPair_safeTok q (hfls q (hf ▸ hq))
 
-private theorem tokSplit_append_space (s : String) :
-    tokSplit (s ++ " ") = tokSplit s := by
-  unfold tokSplit
-  rw [String.toList_append]
-  have hsp : (" " : String).toList = [' '] := by decide
-  rw [hsp]
-  suffices ∀ cur cs, tokSplitChars cur (cs ++ [' ']) = tokSplitChars cur cs from this [] s.toList
-  intro cur cs
-  induction cs generalizing cur with
-  | nil =>
-    simp [tokSplitChars, isAsciiWs]
-  | cons c cs ih =>
-    simp only [List.cons_append, tokSplitChars]
-    split
-    · split
-      · exact ih []
-      · exact congrArg (_ :: ·) (ih [])
-    · exact ih (c :: cur)
+private theorem prettyFlagClause_canonicalLine (fc : FlagClause) (hfc : FlagClauseWf fc) :
+    CanonicalLine (prettyFlagClause fc) := by
+  obtain ⟨hmode, hcond, _, hfls⟩ := hfc
+  have hhdr : CanonicalLine
+      (match fc.cond with | none => fc.mode | some c => c ++ " " ++ fc.mode) := by
+    cases hc : fc.cond with
+    | none => exact CanonicalLine.of_safeTok hmode.1.1
+    | some c =>
+      exact CanonicalLine.append_mid (.of_safeTok (hcond c hc).1.1) (.of_safeTok hmode.1.1)
+  unfold prettyFlagClause
+  rw [String.append_assoc]
+  exact CanonicalLine.append_mid hhdr (flagClauseBody_rb_canonical fc hfls)
 
 public theorem prettyFlagClause_no_comma (fc : FlagClause) (hfc : FlagClauseWf fc) :
     ',' ∉ (prettyFlagClause fc).toList ∧ '#' ∉ (prettyFlagClause fc).toList ∧
     '\\' ∉ (prettyFlagClause fc).toList ∧ '\n' ∉ (prettyFlagClause fc).toList ∧
     '\r' ∉ (prettyFlagClause fc).toList := by
+  have hcl := prettyFlagClause_canonicalLine fc hfc
   obtain ⟨hmode, hcond, _, hfls⟩ := hfc
-  have body_no : ∀ ch, ch ≠ ' ' → (ch ∉ ("nothing" : String).toList) →
-      (∀ p ∈ fc.flags, ch ∉ (prettyFlagPair p).toList) →
-      ch ∉ (if fc.nothing then "nothing"
-            else joinWith " " (fc.flags.map prettyFlagPair)).toList := by
-    intro ch hsp hnoth hps
-    cases fc.nothing with
-    | true => simpa using hnoth
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      apply joinWith_sp_no_char ch hsp
-      intro s hs
-      rcases List.mem_map.mp hs with ⟨p, hp, rfl⟩
-      exact hps p hp
-  have hdr_no : ∀ ch, ch ≠ ' ' → ch ∉ fc.mode.toList →
-      (∀ c, fc.cond = some c → ch ∉ c.toList) →
-      ch ∉ (match fc.cond with | none => fc.mode | some c => c ++ " " ++ fc.mode).toList := by
-    intro ch hsp hm hc
-    cases hco : fc.cond with
-    | none => exact hm
-    | some c =>
-      simp only [String.toList_append]
-      intro hmem
-      rcases List.mem_append.mp hmem with h1 | h2
-      · rcases List.mem_append.mp h1 with h1a | h1b
-        · exact hc c hco h1a
-        · have hspL : (" " : String).toList = [' '] := by decide
-          rw [hspL] at h1b; simp only [List.mem_singleton] at h1b; exact hsp h1b
-      · exact hm h2
-  have combine : ∀ ch, ch ≠ ' ' → ch ≠ '[' → ch ≠ ']' → ch ∉ ("nothing" : String).toList →
+  have noCh : ∀ ch, ch ≠ ' ' → ch ≠ '[' → ch ≠ ']' → ch ∉ ("nothing" : String).toList →
       ch ∉ fc.mode.toList → (∀ c, fc.cond = some c → ch ∉ c.toList) →
       (∀ p ∈ fc.flags, ch ∉ (prettyFlagPair p).toList) →
       ch ∉ (prettyFlagClause fc).toList := by
-    intro ch hsp hlb hrb hn hm hc hps hmem
-    unfold prettyFlagClause at hmem
-    simp only [String.toList_append] at hmem
-    rcases List.mem_append.mp hmem with h1 | h2
-    · rcases List.mem_append.mp h1 with h1a | h1b
-      · rcases List.mem_append.mp h1a with h1a1 | h1a2
-        · exact hdr_no ch hsp hm hc h1a1
-        · have hL : (" [" : String).toList = [' ', '['] := by decide
-          rw [hL] at h1a2
-          rcases List.mem_cons.mp h1a2 with rfl | hrest
-          · exact hsp rfl
-          · simp only [List.mem_singleton] at hrest; exact hlb hrest
-      · exact body_no ch hsp hn hps h1b
-    · have hR : ("]" : String).toList = [']'] := by decide
-      rw [hR] at h2; simp only [List.mem_singleton] at h2; exact hrb h2
-  refine ⟨combine ',' (by decide) (by decide) (by decide) (by decide) hmode.2.2.2.1
-            (fun c hc => (hcond c hc).2.2.2.1)
-            (fun p hp => (prettyFlagPair_no_special p (hfls p hp)).2.2.1),
-          combine '#' (by decide) (by decide) (by decide) (by decide) hmode.1.1.2.1
-            (fun c hc => (hcond c hc).1.1.2.1)
-            (fun p hp => (prettyFlagPair_no_special p (hfls p hp)).2.2.2.1),
-          combine '\\' (by decide) (by decide) (by decide) (by decide) hmode.1.1.2.2
-            (fun c hc => (hcond c hc).1.1.2.2)
-            (fun p hp => (prettyFlagPair_no_special p (hfls p hp)).2.2.2.2.1),
-          combine '\n' (by decide) (by decide) (by decide) (by decide)
-            (fun hm => by have := hmode.1.1.1.2 '\n' hm; simp [isAsciiWs] at this)
-            (fun c hc hm => by have := (hcond c hc).1.1.1.2 '\n' hm; simp [isAsciiWs] at this)
-            (fun p hp => (prettyFlagPair_no_special p (hfls p hp)).2.2.2.2.2.1),
-          combine '\r' (by decide) (by decide) (by decide) (by decide)
-            (fun hm => by have := hmode.1.1.1.2 '\r' hm; simp [isAsciiWs] at this)
-            (fun c hc hm => by have := (hcond c hc).1.1.1.2 '\r' hm; simp [isAsciiWs] at this)
-            (fun p hp => (prettyFlagPair_no_special p (hfls p hp)).2.2.2.2.2.2)⟩
-
-private theorem first_not_ws_append (s suf : String) (hs : CanonicalTok s) :
-    FirstNotWsNe (s ++ suf).toList := by
-  rw [String.toList_append]
-  cases hcs : s.toList with
-  | nil => exact False.elim (hs.1 (by rw [← String.ofList_toList (s := s), hcs]))
-  | cons c cs => exact hs.2 c (hcs ▸ List.mem_cons_self)
-
-private theorem last_not_ws_rbracket (pre : String) :
-    FirstNotWsNe (pre ++ "]").toList.reverse := by
-  rw [String.toList_append]
-  have hR : ("]" : String).toList = [']'] := by decide
-  rw [hR, List.reverse_append]
-  simp [FirstNotWsNe, isAsciiWs]
+    intro ch hsp hlb hrb hn hm hc hps
+    have hhdr : ch ∉
+        (match fc.cond with | none => fc.mode | some c => c ++ " " ++ fc.mode).toList := by
+      cases hco : fc.cond with
+      | none => exact hm
+      | some c =>
+        simp only [String.toList_append, List.mem_append, not_or]
+        exact ⟨⟨hc c hco, by intro h; simp at h; exact hsp h⟩, hm⟩
+    have hbody : ch ∉ (if fc.nothing then "nothing"
+        else joinWith " " (fc.flags.map prettyFlagPair)).toList := by
+      cases fc.nothing with
+      | true => exact hn
+      | false =>
+        exact joinWith_sp_no_char ch hsp _ (fun s hs => by
+          obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hs; exact hps p hp)
+    unfold prettyFlagClause
+    simp only [String.toList_append, List.mem_append, not_or]
+    refine ⟨⟨⟨hhdr, ?_⟩, hbody⟩, by intro h; simp at h; exact hrb h⟩
+    rw [show (" [" : String).toList = [' ', '['] by decide]; simp [hsp, hlb]
+  have hcm : ',' ∉ (prettyFlagClause fc).toList :=
+    noCh ',' (by decide) (by decide) (by decide) (by decide) hmode.2.2.2.1
+      (fun c hc => (hcond c hc).2.2.2.1) (fun p hp => by
+        have hfn := (hfls p hp).2.2.2.1
+        have hfk : ',' ∉ (prettyFlagActionKind p.2).toList := by cases p.2 <;> decide
+        simp [prettyFlagPair, String.toList_append, hfn, hfk])
+  have hbs : '\\' ∉ (prettyFlagClause fc).toList :=
+    noCh '\\' (by decide) (by decide) (by decide) (by decide) hmode.1.1.2.2
+      (fun c hc => (hcond c hc).1.1.2.2)
+      (fun p hp => (prettyFlagPair_safeTok p (hfls p hp)).2.2)
+  exact ⟨hcm, hcl.2.1, hbs, hcl.2.2.1, hcl.2.2.2.1⟩
 
 public theorem prettyFlagClause_trim (fc : FlagClause) (hfc : FlagClauseWf fc) :
-    trimAscii (prettyFlagClause fc) = prettyFlagClause fc := by
-  apply trimAscii_of_ends
-  · apply firstNotWs_of_ne
-    unfold prettyFlagClause
-    cases hc : fc.cond with
-    | none =>
-      have h := first_not_ws_append fc.mode
-        (" [" ++ (if fc.nothing then "nothing"
-          else joinWith " " (fc.flags.map prettyFlagPair)) ++ "]")
-        hfc.1.1.1.1
-      simpa only [String.append_assoc] using h
-    | some c =>
-      have h := first_not_ws_append c
-        (" " ++ fc.mode ++ " [" ++
-          (if fc.nothing then "nothing" else joinWith " " (fc.flags.map prettyFlagPair)) ++ "]")
-        (hfc.2.1 c hc).1.1.1
-      simpa only [String.append_assoc] using h
-  · exact firstNotWs_of_ne (last_not_ws_rbracket _)
+    trimAscii (prettyFlagClause fc) = prettyFlagClause fc :=
+  (prettyFlagClause_canonicalLine fc hfc).2.2.2.2.1
 
 public theorem parseFlagClause_pretty (fc : FlagClause) (hfc : FlagClauseWf fc) :
     parseFlagClause (prettyFlagClause fc) = .ok fc := by
-  unfold parseFlagClause
-  dsimp only
+  unfold parseFlagClause; dsimp only
   rw [prettyFlagClause_trim fc hfc]
   obtain ⟨hmode, hcond, hnoth, hfls⟩ := hfc
   let hdr := match fc.cond with | none => fc.mode | some c => c ++ " " ++ fc.mode
   let body := if fc.nothing then "nothing" else joinWith " " (fc.flags.map prettyFlagPair)
   have hhdr_no_lb : '[' ∉ (hdr ++ " ").toList := by
-    rw [String.toList_append]
-    intro hm
-    cases List.mem_append.mp hm with
-    | inr h => exact absurd h (by decide)
-    | inl h =>
-      cases hc : fc.cond with
-      | none =>
-        have h' : '[' ∈ fc.mode.toList := by simpa [hdr, hc] using h
-        exact hmode.2.1 h'
-      | some c =>
-        have h' : '[' ∈ (c ++ " " ++ fc.mode).toList := by simpa [hdr, hc] using h
-        rw [String.toList_append, String.toList_append] at h'
-        rcases List.mem_append.mp h' with h1 | h3
-        · rcases List.mem_append.mp h1 with h1a | h2
-          · exact (hcond c hc).2.1 h1a
-          · exact absurd h2 (by decide)
-        · exact hmode.2.1 h3
-  have hstr : prettyFlagClause fc = (hdr ++ " ") ++ "[" ++ (body ++ "]") := by
-    unfold prettyFlagClause
-    have h1 : (" [" : String) = " " ++ "[" := by decide
-    simp only [hdr, body, h1, String.append_assoc]
-  rw [hstr]
-  have hsp := splitFirstStr_single_hit '[' (hdr ++ " ") (body ++ "]") hhdr_no_lb
-  have hlb : String.ofList ['['] = "[" := by decide
-  rw [hlb] at hsp
-  rw [hsp]
-  dsimp only
-  have htrim_rest : trimAscii (body ++ "]") = body ++ "]" := by
-    apply trimAscii_of_ends
-    · apply firstNotWs_of_ne
-      cases hb : fc.nothing with
-      | true =>
-        have hbn : body = "nothing" := by simp [body, hb]
-        rw [hbn]; exact first_not_ws_append "nothing" "]" ⟨by decide, by decide⟩
-      | false =>
-        cases hf : fc.flags with
-        | nil =>
-          have hbn : body = "" := by simp [body, hb, hf, joinWith]
-          rw [hbn]; simp [FirstNotWsNe, isAsciiWs]
-        | cons p ps =>
-          have hct := prettyFlagPair_canonicalTok p (hfls p (hf ▸ List.mem_cons_self))
-          have hbn : body = joinWith " " (prettyFlagPair p :: ps.map prettyFlagPair) := by
-            simp [body, hb, hf]
-          rw [hbn]
-          cases ps with
-          | nil =>
-            simpa [joinWith] using first_not_ws_append (prettyFlagPair p) "]" hct
-          | cons q qs =>
-            have h := first_not_ws_append (prettyFlagPair p)
-              (" " ++ joinWith " " (prettyFlagPair q :: qs.map prettyFlagPair) ++ "]") hct
-            simpa only [List.map_cons, joinWith, String.append_assoc] using h
-    · exact firstNotWs_of_ne (last_not_ws_rbracket body)
-  rw [htrim_rest, stripSuffixStr_eq body "]"]
-  dsimp only
+    cases hc : fc.cond with
+    | none => simp [hdr, hc, String.toList_append, hmode.2.1]
+    | some c => simp [hdr, hc, String.toList_append, (hcond c hc).2.1, hmode.2.1]
+  rw [show prettyFlagClause fc = (hdr ++ " ") ++ "[" ++ (body ++ "]") by
+    unfold prettyFlagClause; rw [show (" [" : String) = " " ++ "[" from rfl]
+    simp [hdr, body, String.append_assoc]]
+  rw [splitFirstStr_of_head_not_mem (c := '[') (by decide) hhdr_no_lb]; dsimp only
+  rw [(flagClauseBody_rb_canonical fc hfls).2.2.2.2.1, stripSuffixStr_eq body "]"]; dsimp only
   have hhdr_toks : tokSplit (hdr ++ " ") =
       match fc.cond with | none => [fc.mode] | some c => [c, fc.mode] := by
-    rw [tokSplit_append_space]
     cases hc : fc.cond with
     | none =>
-      have h1 := tokSplit_join_canonical [fc.mode] (by
-        intro t ht; simp only [List.mem_singleton] at ht; subst ht; exact hmode.1.1.1)
-      simpa [hdr, hc, joinWith] using h1
+      simpa [hdr, hc, tokSplit, tokSplitChars] using
+        tokSplit_cons_space (rest := "") hmode.1.1.1
     | some c =>
-      have h1 := tokSplit_join_canonical [c, fc.mode] (by
-        intro t ht; rcases List.mem_cons.mp ht with h | ht
-        · rw [h]; exact (hcond c hc).1.1.1
-        · simp only [List.mem_singleton] at ht; rw [ht]; exact hmode.1.1.1)
-      simpa [hdr, hc, joinWith, String.append_assoc] using h1
+      simp only [hdr, hc]
+      rw [show (c ++ " " ++ fc.mode) ++ " " = c ++ " " ++ (fc.mode ++ " ") by
+          simp [String.append_assoc],
+        tokSplit_cons_space (hcond c hc).1.1.1]
+      simpa [tokSplit, tokSplitChars] using tokSplit_cons_space (rest := "") hmode.1.1.1
   rw [hhdr_toks]
   cases hb : fc.nothing with
   | true =>
-    have hf0 : fc.flags = [] := hnoth hb
-    have hbn : body = "nothing" := by simp [body, hb]
+    have hf0 := hnoth hb
     have ht : tokSplit "nothing" = ["nothing"] := by decide
-    rw [hbn, ht]
-    simp only [beq_self_eq_true, ↓reduceIte]
-    cases fc with | mk cond mode flags nothing =>
-      simp only at hf0 hb; subst hf0 hb
-      cases cond <;> rfl
+    simp only [body, hb, ↓reduceIte, ht, beq_self_eq_true]
+    cases fc with | mk cond _ _ _ => simp only at hf0 hb; subst hf0 hb; cases cond <;> rfl
   | false =>
-    have hbn : body = joinWith " " (fc.flags.map prettyFlagPair) := by simp [body, hb]
     have htoks : tokSplit body = fc.flags.map prettyFlagPair := by
-      rw [hbn]
-      apply tokSplit_join_canonical
-      intro t ht
-      rcases List.mem_map.mp ht with ⟨p, hp, rfl⟩
-      exact prettyFlagPair_canonicalTok p (hfls p hp)
+      simp only [body, hb, Bool.false_eq_true, ↓reduceIte]
+      refine tokSplit_join_canonical _ fun t ht => ?_
+      obtain ⟨p, hp, rfl⟩ := List.mem_map.mp ht
+      exact (prettyFlagPair_safeTok p (hfls p hp)).1
     have hne_noth : (fc.flags.map prettyFlagPair == ["nothing"]) = false := by
       cases hf : fc.flags with
       | nil => decide
       | cons p ps =>
         cases ps with
         | nil =>
-          simp only [List.map_cons, List.map_nil]
           have hmem : '-' ∈ (prettyFlagPair p).toList := by
-            unfold prettyFlagPair
-            rw [String.toList_append, String.toList_append]
-            apply List.mem_append_left
-            apply List.mem_append_right
-            decide
-          have hne : prettyFlagPair p ≠ "nothing" := by
-            intro heq; rw [heq] at hmem; exact absurd hmem (by decide)
-          simp [beq_eq_false_iff_ne.mpr hne]
+            simp [prettyFlagPair, String.toList_append]
+          have hne : prettyFlagPair p ≠ "nothing" := fun heq => by
+            rw [heq] at hmem; exact absurd hmem (by decide)
+          simp [beq_false_of_ne hne]
         | cons _ _ => simp
     rw [htoks, hne_noth]
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    rw [mapM_parseFlagPair_pretty fc.flags hfls]
-    cases fc with | mk cond mode flags nothing =>
-      simp only at hb; subst hb
-      cases cond <;> rfl
-
-private theorem prettyFlagsSpec_last_not_ws :
-    ∀ (xs : List FlagClause), xs ≠ [] → FirstNotWsNe (prettyFlagsSpec xs).toList.reverse
-  | [], h => False.elim (h rfl)
-  | [x], _ => by
-    unfold prettyFlagsSpec joinWith prettyFlagClause
-    exact last_not_ws_rbracket _
-  | x :: y :: zs, _ => by
-    have ih := prettyFlagsSpec_last_not_ws (y :: zs) (by simp)
-    unfold prettyFlagsSpec at ih ⊢
-    simp only [List.map_cons, joinWith, String.toList_append, List.reverse_append] at ih ⊢
-    cases hR : (joinWith ", " (prettyFlagClause y :: zs.map prettyFlagClause)).toList.reverse with
-    | nil => rw [hR] at ih; exact False.elim ih
-    | cons ch restR => rw [hR] at ih; exact ih
+    simp only [Bool.false_eq_true, ↓reduceIte,
+      list_mapM_ok_id parseFlagPair prettyFlagPair fc.flags
+        (fun p hp => parseFlagPair_pretty p (hfls p hp))]
+    cases fc with | mk cond _ _ _ => simp only at hb; subst hb; cases cond <;> rfl
 
 public theorem prettyFlagsSpec_trim (cs : List FlagClause) (hcs : ∀ c ∈ cs, FlagClauseWf c) :
     trimAscii (prettyFlagsSpec cs) = prettyFlagsSpec cs := by
   cases cs with
   | nil => rfl
   | cons c rest =>
-    apply trimAscii_of_ends
-    · apply firstNotWs_of_ne
-      have hc0 := hcs c List.mem_cons_self
-      have hfirst : FirstNotWsNe (prettyFlagClause c).toList := by
-        unfold prettyFlagClause
-        cases hco : c.cond with
-        | none =>
-          have h := first_not_ws_append c.mode
-            (" [" ++ (if c.nothing then "nothing"
-              else joinWith " " (c.flags.map prettyFlagPair)) ++ "]")
-            hc0.1.1.1.1
-          simpa only [String.append_assoc] using h
-        | some cond =>
-          have h := first_not_ws_append cond
-            (" " ++ c.mode ++ " [" ++
-              (if c.nothing then "nothing" else joinWith " " (c.flags.map prettyFlagPair)) ++ "]")
-            (hc0.2.1 cond hco).1.1.1
-          simpa only [String.append_assoc] using h
-      cases rest with
-      | nil => exact hfirst
-      | cons c2 rest2 =>
-        unfold prettyFlagsSpec
-        simp only [List.map_cons, joinWith, String.toList_append]
-        cases hL : (prettyFlagClause c).toList with
-        | nil => rw [hL] at hfirst; exact False.elim hfirst
-        | cons ch _ => rw [hL] at hfirst; exact hfirst
-    · exact firstNotWs_of_ne (prettyFlagsSpec_last_not_ws (c :: rest) (by simp))
+    refine (joinWith_canonicalLine (sep := ", ") (by simp) ?_).2.2.2.2.1
+    intro s hs; obtain ⟨fc, hfc, rfl⟩ := List.mem_map.mp hs
+    exact prettyFlagClause_canonicalLine fc (hcs fc hfc)
 
-private theorem splitOnChar_comma_joinWith :
-    ∀ (xs : List String), xs ≠ [] → (∀ x ∈ xs, ',' ∉ x.toList) →
-      splitOnChar ',' (joinWith ", " xs) =
-        match xs with
-        | [] => []
-        | x :: rest => x :: rest.map (" " ++ ·)
-  | [], hne, _ => False.elim (hne rfl)
-  | [x], _, hx => by
-    unfold joinWith splitOnChar
-    rw [splitOnChar_go_nil ',' x.toList (hx x List.mem_cons_self), String.ofList_toList]
-    rfl
-  | x :: y :: rest, _, hx => by
-    have hx0 : ',' ∉ x.toList := hx x List.mem_cons_self
-    have hrest : ∀ z ∈ y :: rest, ',' ∉ z.toList :=
-      fun z hz => hx z (List.mem_cons_of_mem x hz)
-    have ih := splitOnChar_comma_joinWith (y :: rest) (by simp) hrest
-    unfold joinWith
-    unfold splitOnChar at ih ⊢
-    rw [String.toList_append, String.toList_append]
-    have hcs : (", " : String).toList = [',', ' '] := by decide
-    rw [hcs, List.append_assoc]
-    have hcons : [',', ' '] ++ (joinWith ", " (y :: rest)).toList =
-        ',' :: (' ' :: (joinWith ", " (y :: rest)).toList) := rfl
-    rw [hcons, splitOnChar_go_cons_sep ',' x.toList _ hx0, String.ofList_toList]
-    have hny : ',' ∉ (" " ++ y).toList := by
-      rw [String.toList_append]; intro hm
-      rcases List.mem_append.mp hm with h1 | h2
-      · exact absurd h1 (by decide)
-      · exact hrest y List.mem_cons_self h2
-    cases rest with
-    | nil =>
-      simp only [joinWith]
-      have hsp' : (' ' :: y.toList) = (" " ++ y).toList := by
-        rw [String.toList_append, show (" " : String).toList = [' '] from by decide]; rfl
-      rw [hsp', splitOnChar_go_nil ',' (" " ++ y).toList hny, String.ofList_toList]; rfl
-    | cons z zs =>
-      simp only [List.map_cons]
-      have hgo : splitOnChar.go ',' [] (' ' :: (joinWith ", " (y :: z :: zs)).toList) =
-          (" " ++ y) :: splitOnChar.go ',' [] (' ' :: (joinWith ", " (z :: zs)).toList) := by
-        simp only [joinWith, String.toList_append, hcs]
-        have hre : ' ' :: (y.toList ++ [',', ' '] ++ (joinWith ", " (z :: zs)).toList) =
-            (" " ++ y).toList ++ ',' :: (' ' :: (joinWith ", " (z :: zs)).toList) := by
-          rw [String.toList_append]; simp [List.append_assoc]
-        rw [hre, splitOnChar_go_cons_sep ',' (" " ++ y).toList _ hny, String.ofList_toList]
-      rw [hgo]
-      have ih_eq : splitOnChar.go ',' [] (joinWith ", " (y :: z :: zs)).toList =
-          y :: (" " ++ z) :: zs.map (" " ++ ·) := ih
-      simp only [joinWith, String.toList_append, hcs] at ih_eq
-      have hre2 : y.toList ++ [',', ' '] ++ (joinWith ", " (z :: zs)).toList =
-          y.toList ++ ',' :: (' ' :: (joinWith ", " (z :: zs)).toList) := by
-        simp [List.append_assoc]
-      rw [hre2, splitOnChar_go_cons_sep ',' y.toList _ (hrest y List.mem_cons_self),
-          String.ofList_toList] at ih_eq
-      injection ih_eq with _ htail
-      rw [htail]
+private theorem joinWith_comma_space_tail :
+    ∀ (y : String) (ys : List String),
+      joinWith "," ((" " ++ y) :: ys.map (" " ++ ·)) = " " ++ joinWith ", " (y :: ys)
+  | _, [] => rfl
+  | y, z :: zs => by
+    change (" " ++ y) ++ "," ++ joinWith "," ((" " ++ z) :: zs.map (" " ++ ·)) =
+      " " ++ (y ++ ", " ++ joinWith ", " (z :: zs))
+    rw [joinWith_comma_space_tail z zs]
+    simp only [String.append_assoc]
+    rw [← String.append_assoc (s₁ := ","), show ("," ++ " " : String) = ", " by decide]
+
+private theorem joinWith_comma_space_eq (x : String) :
+    ∀ (rest : List String),
+      joinWith ", " (x :: rest) = joinWith "," (x :: rest.map (" " ++ ·))
+  | [] => rfl
+  | y :: ys => by
+    change x ++ ", " ++ joinWith ", " (y :: ys) =
+      x ++ "," ++ joinWith "," ((" " ++ y) :: ys.map (" " ++ ·))
+    rw [joinWith_comma_space_tail y ys, show (", " : String) = "," ++ " " by decide]
+    simp only [String.append_assoc]
 
 /-- Lossless round-trip theorem for `FLAGS:` specs (`<= std3`). -/
 public theorem parseFlagsSpec_pretty (cs : List FlagClause)
     (hcs : ∀ c ∈ cs, FlagClauseWf c) :
     parseFlagsSpec (prettyFlagsSpec cs) = .ok cs := by
-  unfold parseFlagsSpec
-  dsimp only
+  unfold parseFlagsSpec; dsimp only
   rw [prettyFlagsSpec_trim cs hcs]
   cases cs with
   | nil => rfl
   | cons c rest =>
-    have hne_str : (prettyFlagsSpec (c :: rest)).isEmpty = false := by
-      rw [String.isEmpty_eq_false_iff]
-      intro h0
-      have hne_c : prettyFlagClause c ≠ "" := by
-        unfold prettyFlagClause
-        intro h1
-        have h2 := congrArg String.toList h1
-        simp [String.toList_append] at h2
-      cases rest with
-      | nil => exact hne_c (by simpa [prettyFlagsSpec, joinWith] using h0)
-      | cons c2 rest2 =>
-        have hne_all : prettyFlagClause c ++
-            (", " ++ joinWith ", " (prettyFlagClause c2 :: rest2.map prettyFlagClause)) ≠ "" :=
-          append_ne_empty hne_c
-        simp only [prettyFlagsSpec, List.map_cons, joinWith, String.append_assoc] at h0
-        exact hne_all h0
-    simp only [hne_str, Bool.false_eq_true, ↓reduceIte]
+    have hcl_all : CanonicalLine (prettyFlagsSpec (c :: rest)) := by
+      refine joinWith_canonicalLine (sep := ", ") (by simp) fun s hs => ?_
+      obtain ⟨fc, hfc, rfl⟩ := List.mem_map.mp hs
+      exact prettyFlagClause_canonicalLine fc (hcs fc hfc)
+    simp only [String.isEmpty_eq_false_iff.mpr hcl_all.1, Bool.false_eq_true, ↓reduceIte]
     unfold prettyFlagsSpec
-    have hsplit := splitOnChar_comma_joinWith ((c :: rest).map prettyFlagClause) (by simp) (by
-      intro x hx
-      rcases List.mem_map.mp hx with ⟨fc, hfc, rfl⟩
-      exact (prettyFlagClause_no_comma fc (hcs fc hfc)).1)
-    rw [hsplit]
-    simp only [List.map_cons, List.mapM_cons]
-    rw [parseFlagClause_pretty c (hcs c List.mem_cons_self)]
+    simp only [List.map_cons, joinWith_comma_space_eq, List.map_map]
+    have hsplit := splitOnChar_joinWith ','
+      (prettyFlagClause c :: rest.map ((" " ++ ·) ∘ prettyFlagClause)) (by simp) (fun p hp => by
+        rcases List.mem_cons.mp hp with rfl | hp
+        · exact (prettyFlagClause_no_comma c (hcs c List.mem_cons_self)).1
+        · obtain ⟨fc, hfc, rfl⟩ := List.mem_map.mp hp
+          dsimp only [Function.comp]
+          simp [String.toList_append,
+            (prettyFlagClause_no_comma fc (hcs fc (List.mem_cons_of_mem c hfc))).1])
+    rw [show String.ofList [','] = "," by decide] at hsplit
+    rw [hsplit, List.mapM_cons, parseFlagClause_pretty c (hcs c List.mem_cons_self)]
     simp only [bind, Except.bind]
-    have hmap : ∀ (xs : List FlagClause), (∀ x ∈ xs, FlagClauseWf x) →
-        ((xs.map prettyFlagClause).map (" " ++ ·)).mapM parseFlagClause = .ok xs := by
-      intro xs
-      induction xs with
-      | nil => intro _; rfl
-      | cons x ys ih =>
-        intro hxs
-        simp only [List.map_cons, List.mapM_cons]
-        have hx : parseFlagClause (" " ++ prettyFlagClause x) = .ok x := by
-          unfold parseFlagClause; dsimp only
-          rw [trimAscii_space_prepend]
-          exact parseFlagClause_pretty x (hxs x List.mem_cons_self)
-        rw [hx]
-        simp only [bind, Except.bind]
-        rw [ih (fun y hy => hxs y (List.mem_cons_of_mem x hy))]
-        rfl
-    rw [hmap rest (fun y hy => hcs y (List.mem_cons_of_mem c hy))]
+    rw [list_mapM_ok_id parseFlagClause ((" " ++ ·) ∘ prettyFlagClause) rest (fun fc hfc => by
+      dsimp only [Function.comp]
+      unfold parseFlagClause; dsimp only
+      rw [trimAscii_space_prepend]
+      exact parseFlagClause_pretty fc (hcs fc (List.mem_cons_of_mem c hfc)))]
     rfl
 
 end LeanQbe.T.Examples.Xed.Spec.InstOpParser

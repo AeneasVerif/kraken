@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Cec.Seq.Aiger
 public import LeanQbe.T.Examples.Cec.Seq.Aiger19
 public import LeanQbe.T.Examples.Cec.Seq.Aiger19Arisca
+import LeanQbe.T.Examples.Cec.Seq.AigGrind
 
 /-!
 # Canonical Binary AIGER 1.0/1.9 & `RMAP1` Encoders + Round-Trips (`Cec.Seq.AigerEncode`)
@@ -32,6 +33,7 @@ namespace LeanQbe.T.Examples.Cec.Seq
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Arisca
+open LeanQbe.T.Examples.Cec.Seq.AigGrind
 
 @[expose] public section
 
@@ -71,9 +73,6 @@ private theorem parseCh_at_prefix (pre post : List UInt8) (c : UInt8) :
   unfold parseCh
   have hlt : pre.length < (pre ++ c :: post).length := by simp
   simp only [hlt, ↓reduceDIte, getElem_mid, beq_self_eq_true, ↓reduceIte]
-
-private theorem option_some_bind {α β : Type} (x : α) (f : α → Option β) :
-    (some x >>= f) = f x := rfl
 
 private theorem valOfDigits_append (v : Nat) (xs ys : List Nat) :
     valOfDigits v (xs ++ ys) = valOfDigits (valOfDigits v xs) ys := by
@@ -442,60 +441,96 @@ private theorem parseLatchesAux_encodeLatchesGo (I M L : Nat)
               accR ++ (lrst.toList.drop idx).toArray,
               pre.length + (encodeLatchesGo I lnxt lrst k idx).length)
   | 0, idx, pre, post, accN, accR, hik => by
-    have heq : idx = L := by omega
-    subst heq
+    obtain rfl : idx = L := by omega
     dsimp only [encodeLatchesGo]
-    rw [List.append_nil, parseLatchesAux_step]
-    simp only [Nat.lt_irrefl, ↓reduceIte, List.length_nil, Nat.add_zero]
-    have hdN : lnxt.toList.drop idx = [] := by simp [← hszN]
-    have hdR : lrst.toList.drop idx = [] := by simp [← hszR]
-    rw [hdN, hdR]
-    have heN : ([] : List UInt32).toArray = #[] := rfl
-    have heR : ([] : List LatchReset).toArray = #[] := rfl
-    rw [heN, heR, Array.append_empty, Array.append_empty]
+    rw [List.append_nil, parseLatchesAux_step,
+      show lnxt.toList.drop idx = [] by simp [← hszN],
+      show lrst.toList.drop idx = [] by simp [← hszR]]
+    simp
   | k + 1, idx, pre, post, accN, accR, hik => by
     have hlt : idx < L := by omega
     have hltN : idx < lnxt.size := by omega
     have hltR : idx < lrst.size := by omega
     dsimp only [encodeLatchesGo]
-    have hgetN : lnxt.getD idx 0 = lnxt[idx] := by simp [Array.getD, hltN]
-    have hgetR : lrst.getD idx .zero = lrst[idx] := by simp [Array.getD, hltR]
-    rw [hgetN, hgetR]
+    rw [aig_array_getD_eq_getElem hltN, aig_array_getD_eq_getElem hltR]
     let tailBs := encodeLatchesGo I lnxt lrst k (idx + 1)
     have hnxt_bd : lnxt[idx].toNat ≤ 2 * M + 1 := hbd idx hltN
     have hnot_gt : ¬ (2 * M + 1 < lnxt[idx].toNat) := by omega
     have hdropN : accN.push lnxt[idx] ++ (lnxt.toList.drop (idx + 1)).toArray =
         accN ++ (lnxt.toList.drop idx).toArray := by
-      apply Array.toList_inj.mp
       have hltL : idx < lnxt.toList.length := by simpa using hltN
-      simp [Array.toList_append, List.drop_eq_getElem_cons hltL]
-    have hdropR : ∀ r : LatchReset, r = lrst[idx] →
+      exact Array.toList_inj.mp (by simp [Array.toList_append, List.drop_eq_getElem_cons hltL])
+    have hdropR (r : LatchReset) (hr : r = lrst[idx]) :
         accR.push r ++ (lrst.toList.drop (idx + 1)).toArray =
         accR ++ (lrst.toList.drop idx).toArray := by
-      intro r hr; subst hr
-      apply Array.toList_inj.mp
+      subst hr
       have hltL : idx < lrst.toList.length := by simpa using hltR
-      simp [Array.toList_append, List.drop_eq_getElem_cons hltL]
+      exact Array.toList_inj.mp (by simp [Array.toList_append, List.drop_eq_getElem_cons hltL])
+    have hSpaceCase (r : LatchReset) (rv : Nat) (hr : lrst[idx] = r) (hrv32 : rv < 2 ^ 32)
+        (henc : encodeLatchLine I idx lnxt[idx] r =
+          encodeDec lnxt[idx].toNat ++ [32] ++ encodeDec rv ++ [10])
+        (hlr : (if UInt32.ofNat rv == 0 then some LatchReset.zero
+                else if UInt32.ofNat rv == 1 then some LatchReset.one
+                else if (UInt32.ofNat rv).toNat == 2 * (I + 1 + idx) then some LatchReset.undef
+                else none) = some r) :
+        parseLatchesAux (pre ++ (encodeLatchLine I idx lnxt[idx] r ++ tailBs) ++ post) I M L idx
+          pre.length accN accR =
+        some (accN ++ (lnxt.toList.drop idx).toArray,
+              accR ++ (lrst.toList.drop idx).toArray,
+              pre.length + (encodeLatchLine I idx lnxt[idx] r ++ tailBs).length) := by
+      rw [henc, parseLatchesAux_step]; simp only [hlt, ↓reduceIte]
+      let rest1 := encodeDec rv ++ [10] ++ tailBs ++ post
+      have hrew1 : pre ++ ((encodeDec lnxt[idx].toNat ++ [32] ++ encodeDec rv ++ [10]) ++ tailBs) ++
+          post = pre ++ encodeDec lnxt[idx].toNat ++ 32 :: rest1 := by
+        dsimp only [rest1]; simp only [List.append_assoc, List.cons_append, List.nil_append]
+      obtain ⟨hd1, _⟩ := parseDec_encodeDec pre rest1 32 not_digit_32 lnxt[idx].toNat (by omega)
+      rw [hrew1, hd1]; dsimp (config := { zeta := false }) only []
+      rw [UInt32.ofNat_toNat]; simp only [hnot_gt, ↓reduceIte]
+      have hp1_eq : pre.length + (encodeDec lnxt[idx].toNat).length =
+          (pre ++ encodeDec lnxt[idx].toNat).length := by simp
+      have hp1_lt : (pre ++ encodeDec lnxt[idx].toNat).length <
+          (pre ++ encodeDec lnxt[idx].toNat ++ 32 :: rest1).length := by simp
+      rw [hp1_eq]; simp only [hp1_lt, ↓reduceDIte, getElem_mid]
+      simp only [show ((32 : UInt8) == 10) = false by decide, Bool.false_eq_true,
+        beq_self_eq_true, ↓reduceIte]
+      let pre2 := pre ++ encodeDec lnxt[idx].toNat ++ [32]
+      have hpre2_len : pre2.length = (pre ++ encodeDec lnxt[idx].toNat).length + 1 := by
+        dsimp only [pre2]; rw [List.length_append, List.length_singleton]
+      have hrew2 : (pre ++ encodeDec lnxt[idx].toNat) ++ 32 :: rest1 =
+          pre2 ++ encodeDec rv ++ 10 :: (tailBs ++ post) := by
+        dsimp only [pre2, rest1]; simp only [List.append_assoc, List.cons_append, List.nil_append]
+      obtain ⟨hd2, hc2⟩ := parseDec_encodeDec pre2 (tailBs ++ post) 10 not_digit_10 rv hrv32
+      rw [hrew2, ← hpre2_len, hd2]; dsimp (config := { zeta := false }) only []
+      rw [hc2]; dsimp (config := { zeta := false }) only []
+      rw [hlr]; dsimp (config := { zeta := false }) only []
+      let pre3 := pre2 ++ encodeDec rv ++ [10]
+      have hrew3 : pre2 ++ encodeDec rv ++ 10 :: (tailBs ++ post) = pre3 ++ tailBs ++ post := by
+        dsimp only [pre3]; simp only [List.append_assoc, List.cons_append, List.nil_append]
+      have hlen3 : pre3.length = pre2.length + (encodeDec rv).length + 1 := by
+        dsimp only [pre3]; simp only [List.length_append, List.length_singleton]
+      rw [hrew3, ← hlen3,
+        parseLatchesAux_encodeLatchesGo I M L lnxt lrst hszN hszR hbd hIL hM32 k (idx + 1)
+          pre3 post (accN.push lnxt[idx]) (accR.push r) (by omega)]
+      rw [hdropN, hdropR r hr.symm, hlen3, hpre2_len, ← hp1_eq]
+      dsimp only [tailBs]
+      simp only [List.length_append, List.length_singleton, Option.some.injEq, Prod.mk.injEq,
+        true_and]
+      omega
     cases hr : lrst[idx] with
     | zero =>
-      dsimp only [encodeLatchLine]
-      rw [parseLatchesAux_step]
-      simp only [hlt, ↓reduceIte]
+      dsimp only [encodeLatchLine]; rw [parseLatchesAux_step]; simp only [hlt, ↓reduceIte]
       have hrew1 : pre ++ ((encodeDec lnxt[idx].toNat ++ [10]) ++ tailBs) ++ post =
           pre ++ encodeDec lnxt[idx].toNat ++ 10 :: (tailBs ++ post) := by
         simp only [List.append_assoc, List.cons_append, List.nil_append]
       obtain ⟨hd, _⟩ := parseDec_encodeDec pre (tailBs ++ post) 10 not_digit_10
         lnxt[idx].toNat (by omega)
-      rw [hrew1, hd]
-      dsimp (config := { zeta := false }) only []
-      rw [UInt32.ofNat_toNat]
-      simp only [hnot_gt, ↓reduceIte]
+      rw [hrew1, hd]; dsimp (config := { zeta := false }) only []
+      rw [UInt32.ofNat_toNat]; simp only [hnot_gt, ↓reduceIte]
       have hp1_eq : pre.length + (encodeDec lnxt[idx].toNat).length =
           (pre ++ encodeDec lnxt[idx].toNat).length := by simp
       have hp1_lt : (pre ++ encodeDec lnxt[idx].toNat).length <
           (pre ++ encodeDec lnxt[idx].toNat ++ 10 :: (tailBs ++ post)).length := by simp
-      rw [hp1_eq]
-      simp only [hp1_lt, ↓reduceDIte, getElem_mid, beq_self_eq_true, ↓reduceIte]
+      rw [hp1_eq]; simp only [hp1_lt, ↓reduceDIte, getElem_mid, beq_self_eq_true, ↓reduceIte]
       have hrew2 : (pre ++ encodeDec lnxt[idx].toNat) ++ 10 :: (tailBs ++ post) =
           (pre ++ encodeDec lnxt[idx].toNat ++ [10]) ++ tailBs ++ post := by
         simp only [List.append_assoc, List.cons_append, List.nil_append]
@@ -511,116 +546,23 @@ private theorem parseLatchesAux_encodeLatchesGo (I M L : Nat)
         true_and]
       omega
     | one =>
-      dsimp only [encodeLatchLine]
-      rw [parseLatchesAux_step]
-      simp only [hlt, ↓reduceIte]
-      let rest1 := encodeDec 1 ++ [10] ++ tailBs ++ post
-      have hrew1 : pre ++ ((encodeDec lnxt[idx].toNat ++ [32] ++ encodeDec 1 ++ [10]) ++ tailBs) ++
-          post = pre ++ encodeDec lnxt[idx].toNat ++ 32 :: rest1 := by
-        dsimp only [rest1]; simp only [List.append_assoc, List.cons_append, List.nil_append]
-      obtain ⟨hd1, _⟩ := parseDec_encodeDec pre rest1 32 not_digit_32 lnxt[idx].toNat (by omega)
-      rw [hrew1, hd1]
-      dsimp (config := { zeta := false }) only []
-      rw [UInt32.ofNat_toNat]
-      simp only [hnot_gt, ↓reduceIte]
-      have hp1_eq : pre.length + (encodeDec lnxt[idx].toNat).length =
-          (pre ++ encodeDec lnxt[idx].toNat).length := by simp
-      have hp1_lt : (pre ++ encodeDec lnxt[idx].toNat).length <
-          (pre ++ encodeDec lnxt[idx].toNat ++ 32 :: rest1).length := by simp
-      rw [hp1_eq]
-      simp only [hp1_lt, ↓reduceDIte, getElem_mid]
-      have hne10 : ((32 : UInt8) == 10) = false := by decide
-      simp only [hne10, Bool.false_eq_true, beq_self_eq_true, ↓reduceIte]
-      let pre2 := pre ++ encodeDec lnxt[idx].toNat ++ [32]
-      have hpre2_len : pre2.length = (pre ++ encodeDec lnxt[idx].toNat).length + 1 := by
-        dsimp only [pre2]; rw [List.length_append, List.length_singleton]
-      have hrew2 : (pre ++ encodeDec lnxt[idx].toNat) ++ 32 :: rest1 =
-          pre2 ++ encodeDec 1 ++ 10 :: (tailBs ++ post) := by
-        dsimp only [pre2, rest1]; simp only [List.append_assoc, List.cons_append, List.nil_append]
-      obtain ⟨hd2, hc2⟩ := parseDec_encodeDec pre2 (tailBs ++ post) 10 not_digit_10
-        1 (by decide)
-      rw [hrew2, ← hpre2_len, hd2]
-      dsimp (config := { zeta := false }) only []
-      rw [hc2]
-      dsimp (config := { zeta := false }) only []
-      have h0_f : (UInt32.ofNat 1 == 0) = false := by decide
-      have h1_t : (UInt32.ofNat 1 == 1) = true := by decide
-      simp only [h0_f, h1_t, Bool.false_eq_true, ↓reduceIte]
-      let pre3 := pre2 ++ encodeDec 1 ++ [10]
-      have hrew3 : pre2 ++ encodeDec 1 ++ 10 :: (tailBs ++ post) = pre3 ++ tailBs ++ post := by
-        dsimp only [pre3]; simp only [List.append_assoc, List.cons_append, List.nil_append]
-      have hlen3 : pre3.length = pre2.length + (encodeDec 1).length + 1 := by
-        dsimp only [pre3]; simp only [List.length_append, List.length_singleton]
-      rw [hrew3, ← hlen3,
-        parseLatchesAux_encodeLatchesGo I M L lnxt lrst hszN hszR hbd hIL hM32 k (idx + 1)
-          pre3 post (accN.push lnxt[idx]) (accR.push .one) (by omega)]
-      rw [hdropN, hdropR .one hr.symm, hlen3, hpre2_len, ← hp1_eq]
-      simp only [List.length_append, List.length_singleton, Option.some.injEq, Prod.mk.injEq,
-        true_and]
-      omega
+      exact hSpaceCase .one 1 hr (by decide) rfl (by
+        simp only [show (UInt32.ofNat 1 == 0) = false by decide,
+          show (UInt32.ofNat 1 == 1) = true by decide, Bool.false_eq_true, ↓reduceIte])
     | undef =>
-      dsimp only [encodeLatchLine]
-      rw [parseLatchesAux_step]
-      simp only [hlt, ↓reduceIte]
-      have huval_lt32 : 2 * (I + 1 + idx) < 2 ^ 32 := by omega
-      let rest1 := encodeDec (2 * (I + 1 + idx)) ++ [10] ++ tailBs ++ post
-      have hrew1 :
-          pre ++ ((encodeDec lnxt[idx].toNat ++ [32] ++ encodeDec (2 * (I + 1 + idx)) ++ [10]) ++
-            tailBs) ++ post =
-          pre ++ encodeDec lnxt[idx].toNat ++ 32 :: rest1 := by
-        dsimp only [rest1]; simp only [List.append_assoc, List.cons_append, List.nil_append]
-      obtain ⟨hd1, _⟩ := parseDec_encodeDec pre rest1 32 not_digit_32 lnxt[idx].toNat (by omega)
-      rw [hrew1, hd1]
-      dsimp (config := { zeta := false }) only []
-      rw [UInt32.ofNat_toNat]
-      simp only [hnot_gt, ↓reduceIte]
-      have hp1_eq : pre.length + (encodeDec lnxt[idx].toNat).length =
-          (pre ++ encodeDec lnxt[idx].toNat).length := by simp
-      have hp1_lt : (pre ++ encodeDec lnxt[idx].toNat).length <
-          (pre ++ encodeDec lnxt[idx].toNat ++ 32 :: rest1).length := by simp
-      rw [hp1_eq]
-      simp only [hp1_lt, ↓reduceDIte, getElem_mid]
-      have hne10 : ((32 : UInt8) == 10) = false := by decide
-      simp only [hne10, Bool.false_eq_true, beq_self_eq_true, ↓reduceIte]
-      let pre2 := pre ++ encodeDec lnxt[idx].toNat ++ [32]
-      have hpre2_len : pre2.length = (pre ++ encodeDec lnxt[idx].toNat).length + 1 := by
-        dsimp only [pre2]; rw [List.length_append, List.length_singleton]
-      have hrew2 : (pre ++ encodeDec lnxt[idx].toNat) ++ 32 :: rest1 =
-          pre2 ++ encodeDec (2 * (I + 1 + idx)) ++ 10 :: (tailBs ++ post) := by
-        dsimp only [pre2, rest1]; simp only [List.append_assoc, List.cons_append, List.nil_append]
-      obtain ⟨hd2, hc2⟩ := parseDec_encodeDec pre2 (tailBs ++ post) 10 not_digit_10
-        (2 * (I + 1 + idx)) huval_lt32
-      rw [hrew2, ← hpre2_len, hd2]
-      dsimp (config := { zeta := false }) only []
-      rw [hc2]
-      dsimp (config := { zeta := false }) only []
-      have hu_toNat : (UInt32.ofNat (2 * (I + 1 + idx))).toNat = 2 * (I + 1 + idx) := by
-        rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt huval_lt32]
-      have h0_f : (UInt32.ofNat (2 * (I + 1 + idx)) == 0) = false := by
-        apply beq_false_of_ne; intro h0
-        have := congrArg UInt32.toNat h0
-        rw [hu_toNat, show (0 : UInt32).toNat = 0 from rfl] at this; omega
-      have h1_f : (UInt32.ofNat (2 * (I + 1 + idx)) == 1) = false := by
-        apply beq_false_of_ne; intro h1
-        have := congrArg UInt32.toNat h1
-        rw [hu_toNat, show (1 : UInt32).toNat = 1 from rfl] at this; omega
-      have hu_t : ((UInt32.ofNat (2 * (I + 1 + idx))).toNat == 2 * (I + 1 + idx)) = true :=
-        beq_iff_eq.mpr hu_toNat
-      simp only [h0_f, h1_f, hu_t, Bool.false_eq_true, ↓reduceIte]
-      let pre3 := pre2 ++ encodeDec (2 * (I + 1 + idx)) ++ [10]
-      have hrew3 : pre2 ++ encodeDec (2 * (I + 1 + idx)) ++ 10 :: (tailBs ++ post) =
-          pre3 ++ tailBs ++ post := by
-        dsimp only [pre3]; simp only [List.append_assoc, List.cons_append, List.nil_append]
-      have hlen3 : pre3.length =
-          pre2.length + (encodeDec (2 * (I + 1 + idx))).length + 1 := by
-        dsimp only [pre3]; simp only [List.length_append, List.length_singleton]
-      rw [hrew3, ← hlen3,
-        parseLatchesAux_encodeLatchesGo I M L lnxt lrst hszN hszR hbd hIL hM32 k (idx + 1)
-          pre3 post (accN.push lnxt[idx]) (accR.push .undef) (by omega)]
-      rw [hdropN, hdropR .undef hr.symm, hlen3, hpre2_len, ← hp1_eq]
-      simp only [List.length_append, List.length_singleton, Option.some.injEq, Prod.mk.injEq,
-        true_and]
-      omega
+      have hu32 : 2 * (I + 1 + idx) < 2 ^ 32 := by omega
+      have hu_nat : (UInt32.ofNat (2 * (I + 1 + idx))).toNat = 2 * (I + 1 + idx) := by
+        rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt hu32]
+      refine hSpaceCase .undef (2 * (I + 1 + idx)) hr hu32 rfl ?_
+      have h0 : (UInt32.ofNat (2 * (I + 1 + idx)) == 0) = false :=
+        beq_false_of_ne fun h => by
+          have := congrArg UInt32.toNat h
+          rw [hu_nat, show (0 : UInt32).toNat = 0 from rfl] at this; omega
+      have h1 : (UInt32.ofNat (2 * (I + 1 + idx)) == 1) = false :=
+        beq_false_of_ne fun h => by
+          have := congrArg UInt32.toNat h
+          rw [hu_nat, show (1 : UInt32).toNat = 1 from rfl] at this; omega
+      simp only [h0, h1, hu_nat, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]
 
 private theorem parseAigAndsAux_encodeAndsAux (I L total : Nat) (ands : Array (UInt32 × UInt32))
     (hsz : ands.size = total)
@@ -722,98 +664,65 @@ private theorem parseAigAndsAux_encodeAndsAux (I L total : Nat) (ands : Array (U
     simp only [List.length_append, Option.some.injEq, Prod.mk.injEq, true_and]
     omega
 
+private theorem parseDec_delim (bs pre post : List UInt8)
+    (c : UInt8) (hc : ¬ (48 ≤ c.toNat ∧ c.toNat ≤ 57)) (n : Nat) (hn : n < 2 ^ 32)
+    (hbs : bs = pre ++ encodeDec n ++ c :: post) :
+    parseDec bs pre.length = some (UInt32.ofNat n, pre.length + (encodeDec n).length) ∧
+    parseCh bs (pre.length + (encodeDec n).length) c =
+      some (pre ++ encodeDec n ++ [c]).length := by
+  subst hbs
+  obtain ⟨hd, hch⟩ := parseDec_encodeDec pre post c hc n hn
+  exact ⟨hd, by simpa [Nat.add_assoc] using hch⟩
+
 private theorem parseAigerHdr_encodeAigerHdr (post : List UInt8)
     {M I L O A : Nat} (hM : M ≤ aigerMaxM) (hsum : M = I + L + A) (hO : O < 2 ^ 32) :
     parseAigerHdr (encodeAigerHdr M I L O A ++ post) =
       some ({ M := M, I := I, L := L, O := O, A := A }, (encodeAigerHdr M I L O A).length) := by
   have hM32 : M < 2 ^ 32 := by unfold aigerMaxM at hM; omega
-  have hI32 : I < 2 ^ 32 := by omega
-  have hL32 : L < 2 ^ 32 := by omega
-  have hA32 : A < 2 ^ 32 := by omega
   let body := encodeDec M ++ [32] ++ encodeDec I ++ [32] ++
       encodeDec L ++ [32] ++ encodeDec O ++ [32] ++ encodeDec A ++ [10] ++ post
-  have hfull : encodeAigerHdr M I L O A ++ post = [97, 105, 103, 32] ++ body := by
-    dsimp only [encodeAigerHdr, body]; simp only [List.append_assoc]
-  unfold parseAigerHdr
-  simp only [bind, Option.bind]
-  rw [hfull]
-  have hp0 : parseCh ([97, 105, 103, 32] ++ body) 0 97 = some 1 :=
-    parseCh_at_prefix [] (105 :: 103 :: 32 :: body) 97
-  have hp1 : parseCh ([97, 105, 103, 32] ++ body) 1 105 = some 2 :=
-    parseCh_at_prefix [97] (103 :: 32 :: body) 105
-  have hp2 : parseCh ([97, 105, 103, 32] ++ body) 2 103 = some 3 :=
-    parseCh_at_prefix [97, 105] (32 :: body) 103
-  have hp3 : parseCh ([97, 105, 103, 32] ++ body) 3 32 = some 4 :=
-    parseCh_at_prefix [97, 105, 103] body 32
-  rw [hp0]; dsimp (config := { zeta := false }) only []
-  rw [hp1]; dsimp (config := { zeta := false }) only []
-  rw [hp2]; dsimp (config := { zeta := false }) only []
-  rw [hp3]; dsimp (config := { zeta := false }) only []
+  let full := [97, 105, 103, 32] ++ body
+  have hfull : encodeAigerHdr M I L O A ++ post = full := by
+    dsimp only [encodeAigerHdr, full, body]; simp only [List.append_assoc]
+  unfold parseAigerHdr; simp only [bind]; rw [hfull]
+  rw [show parseCh full 0 97 = some 1 from
+        parseCh_at_prefix [] (105 :: 103 :: 32 :: body) 97, Option.bind_some,
+      show parseCh full 1 105 = some 2 from
+        parseCh_at_prefix [97] (103 :: 32 :: body) 105, Option.bind_some,
+      show parseCh full 2 103 = some 3 from
+        parseCh_at_prefix [97, 105] (32 :: body) 103, Option.bind_some,
+      show parseCh full 3 32 = some 4 from
+        parseCh_at_prefix [97, 105, 103] body 32, Option.bind_some]
   let pfx0 : List UInt8 := [97, 105, 103, 32]
   let pfx1 := pfx0 ++ encodeDec M ++ [32]
   let pfx2 := pfx1 ++ encodeDec I ++ [32]
   let pfx3 := pfx2 ++ encodeDec L ++ [32]
   let pfx4 := pfx3 ++ encodeDec O ++ [32]
-  have hs0 : [97, 105, 103, 32] ++ body =
-      pfx0 ++ encodeDec M ++ 32 :: (encodeDec I ++ [32] ++ encodeDec L ++ [32] ++
-        encodeDec O ++ [32] ++ encodeDec A ++ [10] ++ post) := by
-    dsimp only [pfx0, body]; simp only [List.append_assoc, List.cons_append, List.nil_append]
-  obtain ⟨hdM, hcM⟩ := parseDec_encodeDec pfx0
-    (encodeDec I ++ [32] ++ encodeDec L ++ [32] ++ encodeDec O ++ [32] ++
-      encodeDec A ++ [10] ++ post) 32 not_digit_32 M hM32
-  have hl0 : pfx0.length = 4 := rfl
-  rw [hs0, ← hl0, hdM]; dsimp (config := { zeta := false }) only []
-  rw [hcM]; dsimp (config := { zeta := false }) only []
-  have hs1 : pfx0 ++ encodeDec M ++ 32 :: (encodeDec I ++ [32] ++ encodeDec L ++ [32] ++
-      encodeDec O ++ [32] ++ encodeDec A ++ [10] ++ post) =
-      pfx1 ++ encodeDec I ++ 32 :: (encodeDec L ++ [32] ++ encodeDec O ++ [32] ++
-        encodeDec A ++ [10] ++ post) := by
-    dsimp only [pfx1]; simp only [List.append_assoc, List.cons_append, List.nil_append]
-  have hl1 : pfx1.length = pfx0.length + (encodeDec M).length + 1 := by
-    dsimp only [pfx1]; simp only [List.length_append, List.length_singleton]
-  obtain ⟨hdI, hcI⟩ := parseDec_encodeDec pfx1
-    (encodeDec L ++ [32] ++ encodeDec O ++ [32] ++ encodeDec A ++ [10] ++ post)
-    32 not_digit_32 I hI32
-  rw [hs1, ← hl1, hdI]; dsimp (config := { zeta := false }) only []
-  rw [hcI]; dsimp (config := { zeta := false }) only []
-  have hs2 : pfx1 ++ encodeDec I ++ 32 :: (encodeDec L ++ [32] ++ encodeDec O ++ [32] ++
-      encodeDec A ++ [10] ++ post) =
-      pfx2 ++ encodeDec L ++ 32 :: (encodeDec O ++ [32] ++ encodeDec A ++ [10] ++ post) := by
-    dsimp only [pfx2]; simp only [List.append_assoc, List.cons_append, List.nil_append]
-  have hl2 : pfx2.length = pfx1.length + (encodeDec I).length + 1 := by
-    dsimp only [pfx2]; simp only [List.length_append, List.length_singleton]
-  obtain ⟨hdL, hcL⟩ := parseDec_encodeDec pfx2
-    (encodeDec O ++ [32] ++ encodeDec A ++ [10] ++ post) 32 not_digit_32 L hL32
-  rw [hs2, ← hl2, hdL]; dsimp (config := { zeta := false }) only []
-  rw [hcL]; dsimp (config := { zeta := false }) only []
-  have hs3 : pfx2 ++ encodeDec L ++ 32 :: (encodeDec O ++ [32] ++ encodeDec A ++ [10] ++ post) =
-      pfx3 ++ encodeDec O ++ 32 :: (encodeDec A ++ [10] ++ post) := by
-    dsimp only [pfx3]; simp only [List.append_assoc, List.cons_append, List.nil_append]
-  have hl3 : pfx3.length = pfx2.length + (encodeDec L).length + 1 := by
-    dsimp only [pfx3]; simp only [List.length_append, List.length_singleton]
-  obtain ⟨hdO, hcO⟩ := parseDec_encodeDec pfx3 (encodeDec A ++ [10] ++ post) 32 not_digit_32 O hO
-  rw [hs3, ← hl3, hdO]; dsimp (config := { zeta := false }) only []
-  rw [hcO]; dsimp (config := { zeta := false }) only []
-  have hs4 : pfx3 ++ encodeDec O ++ 32 :: (encodeDec A ++ [10] ++ post) =
-      pfx4 ++ encodeDec A ++ 10 :: post := by
-    dsimp only [pfx4]; simp only [List.append_assoc, List.cons_append, List.nil_append]
-  have hl4 : pfx4.length = pfx3.length + (encodeDec O).length + 1 := by
-    dsimp only [pfx4]; simp only [List.length_append, List.length_singleton]
-  obtain ⟨hdA, hcA⟩ := parseDec_encodeDec pfx4 post 10 not_digit_10 A hA32
-  rw [hs4, ← hl4, hdA]; dsimp (config := { zeta := false }) only []
-  rw [hcA]; dsimp (config := { zeta := false }) only []
-  have huM : (UInt32.ofNat M).toNat = M := by rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt hM32]
-  have huI : (UInt32.ofNat I).toNat = I := by rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt hI32]
-  have huL : (UInt32.ofNat L).toNat = L := by rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt hL32]
-  have huO : (UInt32.ofNat O).toNat = O := by rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt hO]
-  have huA : (UInt32.ofNat A).toNat = A := by rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt hA32]
-  rw [huM, huI, huL, huO, huA]
-  have hc1 : decide (M ≤ aigerMaxM) = true := decide_eq_true hM
-  have hc2 : (M == I + L + A) = true := beq_iff_eq.mpr hsum
-  simp only [hc1, hc2, Bool.and_self, ↓reduceIte]
-  rw [hl4, hl3, hl2, hl1, hl0]
-  dsimp only [encodeAigerHdr]
-  simp only [List.length_append, List.length_cons, List.length_nil]
+  let sfx3 := encodeDec A ++ 10 :: post
+  let sfx2 := encodeDec O ++ 32 :: sfx3
+  let sfx1 := encodeDec L ++ 32 :: sfx2
+  let sfx0 := encodeDec I ++ 32 :: sfx1
+  obtain ⟨hdM, hcM⟩ := parseDec_delim full pfx0 sfx0 32 not_digit_32 M hM32
+    (by simp [full, pfx0, sfx0, sfx1, sfx2, sfx3, body, List.append_assoc])
+  obtain ⟨hdI, hcI⟩ := parseDec_delim full pfx1 sfx1 32 not_digit_32 I (by omega)
+    (by simp [full, pfx1, pfx0, sfx1, sfx2, sfx3, body, List.append_assoc])
+  obtain ⟨hdL, hcL⟩ := parseDec_delim full pfx2 sfx2 32 not_digit_32 L (by omega)
+    (by simp [full, pfx2, pfx1, pfx0, sfx2, sfx3, body, List.append_assoc])
+  obtain ⟨hdO, hcO⟩ := parseDec_delim full pfx3 sfx3 32 not_digit_32 O hO
+    (by simp [full, pfx3, pfx2, pfx1, pfx0, sfx3, body, List.append_assoc])
+  obtain ⟨hdA, hcA⟩ := parseDec_delim full pfx4 post 10 not_digit_10 A (by omega)
+    (by simp [full, pfx4, pfx3, pfx2, pfx1, pfx0, body, List.append_assoc])
+  rw [show (4 : Nat) = pfx0.length from rfl, hdM, Option.bind_some]; dsimp only
+  rw [hcM, Option.bind_some, hdI, Option.bind_some]; dsimp only
+  rw [hcI, Option.bind_some, hdL, Option.bind_some]; dsimp only
+  rw [hcL, Option.bind_some, hdO, Option.bind_some]; dsimp only
+  rw [hcO, Option.bind_some, hdA, Option.bind_some]; dsimp only
+  rw [hcA, Option.bind_some]
+  simp only [UInt32.toNat_ofNat', Nat.mod_eq_of_lt hM32,
+    Nat.mod_eq_of_lt (show I < 2 ^ 32 by omega), Nat.mod_eq_of_lt (show L < 2 ^ 32 by omega),
+    Nat.mod_eq_of_lt hO, Nat.mod_eq_of_lt (show A < 2 ^ 32 by omega),
+    decide_eq_true hM, beq_iff_eq.mpr hsum, Bool.and_self, ↓reduceIte]
+  rfl
 
 /-- Exact round-trip for `encodeAigerSeq` on every well-formed `AigerSeq` (`g.O < 2^32`). -/
 theorem parseAigerSeq_encodeAigerSeq {g : AigerSeq} (hwf : g.Wf) (hO : g.O < 2 ^ 32) :
@@ -889,133 +798,13 @@ def encodeRMapFull (rm : RMap) : List UInt8 :=
   u32sLE (rm.entries.toList.map encodeRMapEntryWord) ++
   u32sLE (rm.piConsts.flatMap fun (pi, b) => [pi, if b then 1 else 0])
 
-private theorem u32LE_len_loc (n : Nat) : (u32LE n).length = 4 := rfl
-
-private theorem u32sLE_len_loc (ws : List Nat) : (u32sLE ws).length = 4 * ws.length := by
-  induction ws with
-  | nil => rfl
-  | cons _ rest ih =>
-    unfold u32sLE at ih ⊢
-    rw [List.flatMap_cons, List.length_append, u32LE_len_loc, ih]; simp; omega
-
-private theorem rd32LE_u32LE_loc (n : Nat) (hn : n < 2 ^ 32) (pfx sfx : List UInt8) :
-    rd32LE (pfx ++ u32LE n ++ sfx) pfx.length = some (UInt32.ofNat n, pfx.length + 4) := by
-  have hlen : pfx.length + 4 ≤ (pfx ++ u32LE n ++ sfx).length := by
-    simp [u32LE_len_loc]
-  unfold rd32LE
-  simp only [hlen, ↓reduceDIte, Option.some.injEq, Prod.mk.injEq, and_true]
-  have hb0 : (pfx ++ u32LE n ++ sfx)[pfx.length] = UInt8.ofNat (n &&& 0xFF) := by
-    rw [List.getElem_append_left (by simp [u32LE_len_loc]),
-      List.getElem_append_right (Nat.le_refl _)]
-    simp [u32LE]
-  have hb1 : (pfx ++ u32LE n ++ sfx)[pfx.length + 1] = UInt8.ofNat ((n >>> 8) &&& 0xFF) := by
-    rw [List.getElem_append_left (by simp [u32LE_len_loc]),
-      List.getElem_append_right (show pfx.length ≤ pfx.length + 1 by omega)]
-    simp [u32LE]
-  have hb2 : (pfx ++ u32LE n ++ sfx)[pfx.length + 2] = UInt8.ofNat ((n >>> 16) &&& 0xFF) := by
-    rw [List.getElem_append_left (by simp [u32LE_len_loc]),
-      List.getElem_append_right (show pfx.length ≤ pfx.length + 2 by omega)]
-    simp [u32LE]
-  have hb3 : (pfx ++ u32LE n ++ sfx)[pfx.length + 3] = UInt8.ofNat ((n >>> 24) &&& 0xFF) := by
-    rw [List.getElem_append_left (by simp [u32LE_len_loc]),
-      List.getElem_append_right (show pfx.length ≤ pfx.length + 3 by omega)]
-    simp [u32LE]
-  rw [hb0, hb1, hb2, hb3]
-  apply UInt32.eq_of_toBitVec_eq; apply BitVec.eq_of_getLsbD_eq; intro i hi
-  change ((UInt8.ofNat (n &&& 0xFF)).toUInt32.toBitVec |||
-    ((UInt8.ofNat ((n >>> 8) &&& 0xFF)).toUInt32.toBitVec <<< 8) |||
-    ((UInt8.ofNat ((n >>> 16) &&& 0xFF)).toUInt32.toBitVec <<< 16) |||
-    ((UInt8.ofNat ((n >>> 24) &&& 0xFF)).toUInt32.toBitVec <<< 24)).getLsbD i =
-    (UInt32.ofNat n).toBitVec.getLsbD i
-  have ht : ∀ (m k : Nat),
-      ((UInt8.ofNat m).toUInt32.toBitVec).getLsbD k =
-        if k < 8 then Nat.testBit (m % 256) k else false := by
-    intro m k
-    have hbv : (UInt8.ofNat m).toUInt32.toNat = m % 256 := by simp [UInt8.toUInt32]
-    change Nat.testBit (UInt8.ofNat m).toUInt32.toNat k = _
-    rw [hbv]
-    by_cases hk8 : k < 8
-    · simp [hk8]
-    · simp only [hk8, ↓reduceIte]
-      have hpow256 : 256 ≤ 2 ^ k := by
-        simpa [show (256 : Nat) = 2 ^ 8 from by decide] using
-          Nat.pow_le_pow_right (by omega : 1 ≤ 2) (Nat.le_of_not_lt hk8)
-      exact Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (Nat.mod_lt _ (by omega)) hpow256)
-  simp only [BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, ht]
-  have hn' : (UInt32.ofNat n).toBitVec.getLsbD i = Nat.testBit n i := by
-    change Nat.testBit (n % 2 ^ 32) i = _; rw [Nat.mod_eq_of_lt hn]
-  rw [hn']
-  have hbyte : ∀ (s k : Nat), k < 8 →
-      Nat.testBit (((n >>> s) &&& 0xFF) % 256) k = Nat.testBit n (s + k) := by
-    intro s k hk
-    rw [show (0xFF : Nat) = 2 ^ 8 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod,
-      Nat.mod_mod, Nat.testBit_mod_two_pow, decide_eq_true hk, Bool.true_and,
-      Nat.testBit_shiftRight]
-  have hi_cases : i < 8 ∨ (8 ≤ i ∧ i < 16) ∨ (16 ≤ i ∧ i < 24) ∨ (24 ≤ i ∧ i < 32) := by omega
-  rcases hi_cases with h | ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨h1, h2⟩
-  · have hb0' := hbyte 0 i h
-    simp only [Nat.shiftRight_zero, Nat.zero_add] at hb0'
-    simp only [hi, h, show i < 16 by omega, show i < 24 by omega, decide_true, ↓reduceIte,
-      Bool.not_true, Bool.and_false, Bool.false_and, Bool.or_false, hb0']
-  · have hb0' := hbyte 8 (i - 8) (by omega)
-    rw [show 8 + (i - 8) = i by omega] at hb0'
-    simp only [hi, show ¬ (i < 8) by omega, show i < 16 by omega, show i < 24 by omega,
-      show i - 8 < 8 by omega, decide_true, decide_false, ↓reduceIte, Bool.not_true,
-      Bool.not_false, Bool.true_and, Bool.and_false, Bool.false_and, Bool.false_or,
-      Bool.or_false, hb0']
-  · have hb0' := hbyte 16 (i - 16) (by omega)
-    rw [show 16 + (i - 16) = i by omega] at hb0'
-    simp only [hi, show ¬ (i < 8) by omega, show ¬ (i < 16) by omega, show i < 24 by omega,
-      show ¬ (i - 8 < 8) by omega, show i - 16 < 8 by omega, decide_true, decide_false,
-      ↓reduceIte, Bool.not_true, Bool.not_false, Bool.true_and, Bool.and_false, Bool.false_and,
-      Bool.false_or, Bool.or_false, hb0']
-  · have hb0' := hbyte 24 (i - 24) (by omega)
-    rw [show 24 + (i - 24) = i by omega] at hb0'
-    simp only [hi, show ¬ (i < 8) by omega, show ¬ (i < 16) by omega, show ¬ (i < 24) by omega,
-      show ¬ (i - 8 < 8) by omega, show ¬ (i - 16 < 8) by omega, show i - 24 < 8 by omega,
-      decide_true, decide_false, ↓reduceIte, Bool.not_false, Bool.true_and,
-      Bool.false_or, hb0']
-
-private theorem rd32List_u32sLE_loc (ws : List Nat) (hws : ∀ x ∈ ws, x < 2 ^ 32)
-    (pfx sfx : List UInt8) (acc : Array UInt32) :
-    rd32List (pfx ++ u32sLE ws ++ sfx) ws.length pfx.length acc =
-      some (acc ++ ws.toArray.map UInt32.ofNat, pfx.length + 4 * ws.length) := by
-  induction ws generalizing pfx acc with
-  | nil =>
-    simp only [u32sLE, List.flatMap_nil, List.append_nil, List.length_nil, rd32List, Nat.mul_zero,
-      Nat.add_zero]
-    have hempty : ([] : List Nat).toArray = #[] := rfl
-    rw [hempty, Array.map_empty, Array.append_empty]
-  | cons x xs ih =>
-    have hx : x < 2 ^ 32 := hws x (by simp)
-    have hxs : ∀ y ∈ xs, y < 2 ^ 32 := fun y hy => hws y (by simp [hy])
-    have heq : pfx ++ u32sLE (x :: xs) ++ sfx = pfx ++ u32LE x ++ (u32sLE xs ++ sfx) := by
-      simp only [u32sLE, List.flatMap_cons, List.append_assoc]
-    have heq2 : pfx ++ u32LE x ++ (u32sLE xs ++ sfx) =
-        (pfx ++ u32LE x) ++ u32sLE xs ++ sfx := by
-      simp only [List.append_assoc]
-    rw [heq, List.length_cons]
-    unfold rd32List
-    rw [rd32LE_u32LE_loc x hx pfx (u32sLE xs ++ sfx)]
-    dsimp (config := { zeta := false }) only []
-    have hlen : (pfx ++ u32LE x).length = pfx.length + 4 := by simp [u32LE_len_loc]
-    rw [heq2, ← hlen, ih hxs (pfx ++ u32LE x) (acc.push (UInt32.ofNat x))]
-    simp only [Option.some.injEq, Prod.mk.injEq]
-    refine ⟨?_, by rw [hlen]; omega⟩
-    apply Array.toList_inj.mp
-    simp [Array.toList_append]
-
 private theorem parseRMapEntriesAux_u32sLE (L0 : Nat) (hL0 : L0 ≤ 0x7FFFFFFE) (post : List UInt8) :
     ∀ (es : List RMapEntry) (pre : List UInt8) (acc : Array RMapEntry),
       (∀ e ∈ es, match e with | .goldBit idx _ => idx < L0 | _ => True) →
       parseRMapEntriesAux (pre ++ u32sLE (es.map encodeRMapEntryWord) ++ post)
         L0 es.length pre.length acc =
         some (acc ++ es.toArray, pre.length + 4 * es.length)
-  | [], pre, acc, _ => by
-    simp only [List.map_nil, u32sLE, List.flatMap_nil, List.append_nil, List.length_nil,
-      parseRMapEntriesAux, Nat.mul_zero, Nat.add_zero]
-    have hempty : ([] : List RMapEntry).toArray = #[] := rfl
-    rw [hempty, Array.append_empty]
+  | [], pre, acc, _ => by simp [u32sLE, parseRMapEntriesAux]
   | e :: es, pre, acc, hbd => by
     have he_bd := hbd e (by simp)
     have hes_bd : ∀ x ∈ es, match x with | .goldBit idx _ => idx < L0 | _ => True :=
@@ -1025,114 +814,53 @@ private theorem parseRMapEntriesAux_u32sLE (L0 : Nat) (hL0 : L0 ≤ 0x7FFFFFFE) 
       | free => decide
       | constVal b => cases b <;> decide
       | goldBit idx inv =>
-        have hidx_lt : idx < L0 := he_bd
-        cases inv <;> dsimp only [encodeRMapEntryWord] <;> omega
+        have : idx < L0 := he_bd; cases inv <;> dsimp [encodeRMapEntryWord] <;> omega
     let tailBs := u32sLE (es.map encodeRMapEntryWord)
     have hrew1 : pre ++ u32sLE ((e :: es).map encodeRMapEntryWord) ++ post =
         pre ++ u32LE (encodeRMapEntryWord e) ++ (tailBs ++ post) := by
-      dsimp only [tailBs]; simp only [List.map_cons, u32sLE, List.flatMap_cons, List.append_assoc]
-    rw [hrew1, List.length_cons]
-    unfold parseRMapEntriesAux
-    rw [rd32LE_u32LE_loc (encodeRMapEntryWord e) hw32 pre (tailBs ++ post)]
+      simp [tailBs, u32sLE, List.flatMap_cons, List.append_assoc]
+    rw [hrew1, List.length_cons]; unfold parseRMapEntriesAux
+    rw [rd32LE_u32LE (encodeRMapEntryWord e) hw32 pre (tailBs ++ post)]
     dsimp (config := { zeta := false }) only []
     let pre1 := pre ++ u32LE (encodeRMapEntryWord e)
-    have hlen1 : pre1.length = pre.length + 4 := by dsimp only [pre1]; simp [u32LE_len_loc]
-    have hrew2 :
-        pre ++ u32LE (encodeRMapEntryWord e) ++ (tailBs ++ post) = pre1 ++ tailBs ++ post := by
-      dsimp only [pre1]; simp only [List.append_assoc]
-    have harr : acc.push e ++ es.toArray = acc ++ (e :: es).toArray := by
-      apply Array.toList_inj.mp; simp [Array.toList_append]
+    have hlen1 : pre1.length = pre.length + 4 := by simp [pre1, u32LE_len]
+    have hstep (e' : RMapEntry) (he' : e' = e) :
+        parseRMapEntriesAux (pre ++ u32LE (encodeRMapEntryWord e) ++ (tailBs ++ post)) L0
+          es.length (pre.length + 4) (acc.push e') =
+        some (acc ++ (e :: es).toArray, pre.length + 4 * (es.length + 1)) := by
+      subst he'
+      have hrew2 : pre ++ u32LE (encodeRMapEntryWord e') ++ (tailBs ++ post) =
+          pre1 ++ tailBs ++ post := by simp [pre1, List.append_assoc]
+      rw [hrew2, ← hlen1, parseRMapEntriesAux_u32sLE L0 hL0 post es pre1 (acc.push e') hes_bd,
+        show acc.push e' ++ es.toArray = acc ++ (e' :: es).toArray from
+          Array.toList_inj.mp (by simp [Array.toList_append]), hlen1]
+      simp only [Option.some.injEq, Prod.mk.injEq, true_and]; omega
     cases e with
     | free =>
-      have hF : (UInt32.ofNat (encodeRMapEntryWord .free) == rmapFree) = true := rfl
-      simp only [hF, ↓reduceIte]
-      rw [hrew2, ← hlen1, parseRMapEntriesAux_u32sLE L0 hL0 post es pre1 (acc.push .free) hes_bd]
-      rw [harr, hlen1]; simp only [Option.some.injEq, Prod.mk.injEq, true_and]; omega
+      simp only [show (UInt32.ofNat (encodeRMapEntryWord .free) == rmapFree) = true from rfl,
+        ↓reduceIte]
+      exact hstep .free rfl
     | constVal b =>
-      cases b
-      · have hneF : (UInt32.ofNat (encodeRMapEntryWord (.constVal false)) == rmapFree) = false :=
-          rfl
-        have heq0 : (UInt32.ofNat (encodeRMapEntryWord (.constVal false)) == rmapConst0) = true :=
-          rfl
-        simp only [hneF, heq0, Bool.false_eq_true, ↓reduceIte]
-        rw [hrew2, ← hlen1,
-          parseRMapEntriesAux_u32sLE L0 hL0 post es pre1 (acc.push (.constVal false)) hes_bd]
-        rw [harr, hlen1]; simp only [Option.some.injEq, Prod.mk.injEq, true_and]; omega
-      · have hneF : (UInt32.ofNat (encodeRMapEntryWord (.constVal true)) == rmapFree) = false :=
-          rfl
-        have hne0 : (UInt32.ofNat (encodeRMapEntryWord (.constVal true)) == rmapConst0) = false :=
-          rfl
-        have heq1 : (UInt32.ofNat (encodeRMapEntryWord (.constVal true)) == rmapConst1) = true :=
-          rfl
-        simp only [hneF, hne0, heq1, Bool.false_eq_true, ↓reduceIte]
-        rw [hrew2, ← hlen1,
-          parseRMapEntriesAux_u32sLE L0 hL0 post es pre1 (acc.push (.constVal true)) hes_bd]
-        rw [harr, hlen1]; simp only [Option.some.injEq, Prod.mk.injEq, true_and]; omega
+      cases b <;> exact hstep _ rfl
     | goldBit idx inv =>
       have hidx_lt : idx < L0 := he_bd
-      cases inv
-      · dsimp only [encodeRMapEntryWord] at hw32 hrew2 pre1 ⊢
-        have hw_toNat : (UInt32.ofNat (2 * idx)).toNat = 2 * idx := by
-          rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt hw32]
-        have hneF : (UInt32.ofNat (2 * idx) == rmapFree) = false :=
-          beq_false_of_ne fun hc => by
-            have := congrArg UInt32.toNat hc
-            rw [hw_toNat, show rmapFree.toNat = 0xFFFFFFFF from rfl] at this; omega
-        have hne0 : (UInt32.ofNat (2 * idx) == rmapConst0) = false :=
-          beq_false_of_ne fun hc => by
-            have := congrArg UInt32.toNat hc
-            rw [hw_toNat, show rmapConst0.toNat = 0xFFFFFFFE from rfl] at this; omega
-        have hne1 : (UInt32.ofNat (2 * idx) == rmapConst1) = false :=
-          beq_false_of_ne fun hc => by
-            have := congrArg UInt32.toNat hc
-            rw [hw_toNat, show rmapConst1.toNat = 0xFFFFFFFD from rfl] at this; omega
-        simp only [hneF, hne0, hne1, Bool.false_eq_true, ↓reduceIte]
-        have hidx_eq : (UInt32.ofNat (2 * idx) >>> 1).toNat = idx := by
-          rw [u32_lsr1_toNat, hw_toNat]; omega
-        have hinv_eq : ((UInt32.ofNat (2 * idx) &&& 1) != 0) = false := by
-          rw [u32_and1_ne0]
-          change (UInt32.ofNat (2 * idx)).toBitVec.toNat.testBit 0 = false
-          rw [show (UInt32.ofNat (2 * idx)).toBitVec.toNat = 2 * idx from hw_toNat,
-            Nat.testBit_zero]
-          have hm : (2 * idx) % 2 = 0 := by omega
-          simp [hm]
-        have hnot_ge : ¬ (L0 ≤ idx) := by omega
-        rw [hidx_eq]
-        simp only [hnot_ge, ↓reduceIte, hinv_eq]
-        rw [hrew2, ← hlen1,
-          parseRMapEntriesAux_u32sLE L0 hL0 post es pre1 (acc.push (.goldBit idx false)) hes_bd]
-        rw [harr, hlen1]; simp only [Option.some.injEq, Prod.mk.injEq, true_and]; omega
-      · dsimp only [encodeRMapEntryWord] at hw32 hrew2 pre1 ⊢
-        have hw_toNat : (UInt32.ofNat (2 * idx + 1)).toNat = 2 * idx + 1 := by
-          rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt hw32]
-        have hneF : (UInt32.ofNat (2 * idx + 1) == rmapFree) = false :=
-          beq_false_of_ne fun hc => by
-            have := congrArg UInt32.toNat hc
-            rw [hw_toNat, show rmapFree.toNat = 0xFFFFFFFF from rfl] at this; omega
-        have hne0 : (UInt32.ofNat (2 * idx + 1) == rmapConst0) = false :=
-          beq_false_of_ne fun hc => by
-            have := congrArg UInt32.toNat hc
-            rw [hw_toNat, show rmapConst0.toNat = 0xFFFFFFFE from rfl] at this; omega
-        have hne1 : (UInt32.ofNat (2 * idx + 1) == rmapConst1) = false :=
-          beq_false_of_ne fun hc => by
-            have := congrArg UInt32.toNat hc
-            rw [hw_toNat, show rmapConst1.toNat = 0xFFFFFFFD from rfl] at this; omega
-        simp only [hneF, hne0, hne1, Bool.false_eq_true, ↓reduceIte]
-        have hidx_eq : (UInt32.ofNat (2 * idx + 1) >>> 1).toNat = idx := by
-          rw [u32_lsr1_toNat, hw_toNat]; omega
-        have hinv_eq : ((UInt32.ofNat (2 * idx + 1) &&& 1) != 0) = true := by
-          rw [u32_and1_ne0]
-          change (UInt32.ofNat (2 * idx + 1)).toBitVec.toNat.testBit 0 = true
-          rw [show (UInt32.ofNat (2 * idx + 1)).toBitVec.toNat = 2 * idx + 1 from hw_toNat,
-            Nat.testBit_zero]
-          have hm : (2 * idx + 1) % 2 = 1 := by omega
-          simp [hm]
-        have hnot_ge : ¬ (L0 ≤ idx) := by omega
-        rw [hidx_eq]
-        simp only [hnot_ge, ↓reduceIte, hinv_eq]
-        rw [hrew2, ← hlen1,
-          parseRMapEntriesAux_u32sLE L0 hL0 post es pre1 (acc.push (.goldBit idx true)) hes_bd]
-        rw [harr, hlen1]; simp only [Option.some.injEq, Prod.mk.injEq, true_and]; omega
+      have hw_nat : (UInt32.ofNat (encodeRMapEntryWord (.goldBit idx inv))).toNat =
+          2 * idx + if inv then 1 else 0 := by
+        rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt hw32]; cases inv <;> rfl
+      have hne (t : UInt32) (ht : 0xFFFFFFFD ≤ t.toNat) :
+          (UInt32.ofNat (encodeRMapEntryWord (.goldBit idx inv)) == t) = false :=
+        beq_false_of_ne fun hc => by
+          have := congrArg UInt32.toNat hc; rw [hw_nat] at this
+          cases inv <;> simp at this <;> omega
+      simp only [hne rmapFree (by decide), hne rmapConst0 (by decide), hne rmapConst1 (by decide),
+        Bool.false_eq_true, ↓reduceIte]
+      have hidx_eq : (UInt32.ofNat (encodeRMapEntryWord (.goldBit idx inv)) >>> 1).toNat = idx := by
+        rw [u32_lsr1_toNat, hw_nat]; cases inv <;> simp <;> omega
+      have hinv_eq :
+          ((UInt32.ofNat (encodeRMapEntryWord (.goldBit idx inv)) &&& 1) != 0) = inv := by
+        rw [u32_and1_bne0, hw_nat]; cases inv <;> simp <;> omega
+      rw [hidx_eq]; simp only [show ¬ (L0 ≤ idx) by omega, ↓reduceIte, hinv_eq]
+      exact hstep (.goldBit idx inv) rfl
 
 private theorem parseRMapPiConstsAux_u32sLE (I0 : Nat) (hI0 : I0 ≤ 2 ^ 32) :
     ∀ (pcs : List (Nat × Bool)) (pre : List UInt8) (prev : Option Nat) (acc : List (Nat × Bool)),
@@ -1142,108 +870,51 @@ private theorem parseRMapPiConstsAux_u32sLE (I0 : Nat) (hI0 : I0 ≤ 2 ^ 32) :
       parseRMapPiConstsAux (pre ++ u32sLE (pcs.flatMap fun (pi, b) => [pi, if b then 1 else 0]))
         I0 pcs.length pre.length prev acc =
         some (acc.reverse ++ pcs, pre.length + 8 * pcs.length)
-  | [], pre, prev, acc, _, _, _ => by
-    simp only [List.flatMap_nil, u32sLE, List.append_nil, List.length_nil, parseRMapPiConstsAux,
-      Nat.mul_zero, Nat.add_zero]
+  | [], pre, prev, acc, _, _, _ => by simp [u32sLE, parseRMapPiConstsAux]
   | (pi, b) :: pcs, pre, prev, acc, hbd, hpw, hprev => by
     rw [List.map_cons, List.pairwise_cons] at hpw
     have hpi_bd : pi < I0 := hbd (pi, b) (by simp)
     have hpi_32 : pi < 2 ^ 32 := by omega
-    have hpcs_bd : ∀ c ∈ pcs, c.1 < I0 := fun c hc => hbd c (by simp [hc])
-    have hprev' : ∀ c ∈ pcs, pi < c.1 := fun c hc => hpw.1 c.1 (List.mem_map_of_mem hc)
-    have hpi_nat : (UInt32.ofNat pi).toNat = pi := by
-      rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt hpi_32]
-    have hnot_ge : ¬ (I0 ≤ pi) := by omega
-    have hprev_one : ∀ p, prev = some p → p < pi := by
-      intro p hp; subst hp; exact hprev (pi, b) (by simp)
+    let bv : Nat := if b then 1 else 0
+    have hbv_32 : bv < 2 ^ 32 := by dsimp [bv]; cases b <;> decide
     let tailBs := u32sLE (pcs.flatMap fun (p, v) => [p, if v then 1 else 0])
-    cases b
-    · have hrew1 : pre ++ u32sLE (((pi, false) :: pcs).flatMap fun (p, v) =>
-          [p, if v then 1 else 0]) =
-          pre ++ u32LE pi ++ (u32LE 0 ++ tailBs) := by
-        change pre ++ u32sLE ([pi, 0] ++ pcs.flatMap fun (p, v) => [p, if v then 1 else 0]) =
-          pre ++ u32LE pi ++ (u32LE 0 ++ tailBs)
-        simp only [tailBs, u32sLE, List.flatMap_append, List.flatMap_cons, List.flatMap_nil,
-          List.append_nil, List.append_assoc]
-      rw [hrew1, List.length_cons]
-      unfold parseRMapPiConstsAux
-      rw [rd32LE_u32LE_loc pi hpi_32 pre (u32LE 0 ++ tailBs)]
-      dsimp (config := { zeta := false }) only []
-      let pre1 := pre ++ u32LE pi
-      have hlen1 : pre1.length = pre.length + 4 := by dsimp only [pre1]; simp [u32LE_len_loc]
-      have hrew2 : pre ++ u32LE pi ++ (u32LE 0 ++ tailBs) = pre1 ++ u32LE 0 ++ tailBs := by
-        dsimp only [pre1]; simp only [List.append_assoc]
-      rw [hrew2, ← hlen1, rd32LE_u32LE_loc 0 (by decide) pre1 tailBs]
-      dsimp (config := { zeta := false }) only []
-      rw [hpi_nat]
-      simp only [hnot_ge, ↓reduceIte]
-      have hz01 : ((UInt32.ofNat 0 != 0) && (UInt32.ofNat 0 != 1)) = false := by decide
-      have hz1 : (UInt32.ofNat 0 == 1) = false := by decide
-      rw [hz01, hz1]
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      suffices hnext :
-          parseRMapPiConstsAux (pre1 ++ u32LE 0 ++ tailBs) I0 pcs.length (pre1.length + 4)
-            (some pi) ((pi, false) :: acc) =
-          some (acc.reverse ++ (pi, false) :: pcs, pre.length + 8 * (pcs.length + 1)) by
-        clear hprev
-        rcases hpr : prev with _ | p
-        · exact hnext
-        · simp only [decide_eq_true (hprev_one p hpr), Bool.not_true, Bool.false_eq_true,
-            ↓reduceIte]
-          exact hnext
-      let pre2 := pre1 ++ u32LE 0
-      have hlen2 : pre2.length = pre1.length + 4 := by dsimp only [pre2]; simp [u32LE_len_loc]
-      have hrew3 : pre1 ++ u32LE 0 ++ tailBs = pre2 ++ tailBs := rfl
-      rw [hrew3, ← hlen2,
-        parseRMapPiConstsAux_u32sLE I0 hI0 pcs pre2 (some pi) ((pi, false) :: acc)
-          hpcs_bd hpw.2 hprev']
-      rw [hlen2, hlen1]
-      simp only [List.reverse_cons, List.append_assoc, List.singleton_append, Option.some.injEq,
-        Prod.mk.injEq, true_and]
-      omega
-    · have hrew1 : pre ++ u32sLE (((pi, true) :: pcs).flatMap fun (p, v) =>
-          [p, if v then 1 else 0]) =
-          pre ++ u32LE pi ++ (u32LE 1 ++ tailBs) := by
-        change pre ++ u32sLE ([pi, 1] ++ pcs.flatMap fun (p, v) => [p, if v then 1 else 0]) =
-          pre ++ u32LE pi ++ (u32LE 1 ++ tailBs)
-        simp only [tailBs, u32sLE, List.flatMap_append, List.flatMap_cons, List.flatMap_nil,
-          List.append_nil, List.append_assoc]
-      rw [hrew1, List.length_cons]
-      unfold parseRMapPiConstsAux
-      rw [rd32LE_u32LE_loc pi hpi_32 pre (u32LE 1 ++ tailBs)]
-      dsimp (config := { zeta := false }) only []
-      let pre1 := pre ++ u32LE pi
-      have hlen1 : pre1.length = pre.length + 4 := by dsimp only [pre1]; simp [u32LE_len_loc]
-      have hrew2 : pre ++ u32LE pi ++ (u32LE 1 ++ tailBs) = pre1 ++ u32LE 1 ++ tailBs := by
-        dsimp only [pre1]; simp only [List.append_assoc]
-      rw [hrew2, ← hlen1, rd32LE_u32LE_loc 1 (by decide) pre1 tailBs]
-      dsimp (config := { zeta := false }) only []
-      rw [hpi_nat]
-      simp only [hnot_ge, ↓reduceIte]
-      have ho01 : ((UInt32.ofNat 1 != 0) && (UInt32.ofNat 1 != 1)) = false := by decide
-      have ho1 : (UInt32.ofNat 1 == 1) = true := by decide
-      rw [ho01, ho1]
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      suffices hnext :
-          parseRMapPiConstsAux (pre1 ++ u32LE 1 ++ tailBs) I0 pcs.length (pre1.length + 4)
-            (some pi) ((pi, true) :: acc) =
-          some (acc.reverse ++ (pi, true) :: pcs, pre.length + 8 * (pcs.length + 1)) by
-        clear hprev
-        rcases hpr : prev with _ | p
-        · exact hnext
-        · simp only [decide_eq_true (hprev_one p hpr), Bool.not_true, Bool.false_eq_true,
-            ↓reduceIte]
-          exact hnext
-      let pre2 := pre1 ++ u32LE 1
-      have hlen2 : pre2.length = pre1.length + 4 := by dsimp only [pre2]; simp [u32LE_len_loc]
-      have hrew3 : pre1 ++ u32LE 1 ++ tailBs = pre2 ++ tailBs := rfl
-      rw [hrew3, ← hlen2,
-        parseRMapPiConstsAux_u32sLE I0 hI0 pcs pre2 (some pi) ((pi, true) :: acc)
-          hpcs_bd hpw.2 hprev']
-      rw [hlen2, hlen1]
-      simp only [List.reverse_cons, List.append_assoc, List.singleton_append, Option.some.injEq,
-        Prod.mk.injEq, true_and]
-      omega
+    have hrew1 : pre ++ u32sLE (((pi, b) :: pcs).flatMap fun (p, v) => [p, if v then 1 else 0]) =
+        pre ++ u32LE pi ++ (u32LE bv ++ tailBs) := by
+      change pre ++ u32sLE ([pi, bv] ++ pcs.flatMap fun (p, v) => [p, if v then 1 else 0]) = _
+      simp [tailBs, u32sLE, List.flatMap_cons, List.append_assoc]
+    rw [hrew1, List.length_cons]; unfold parseRMapPiConstsAux
+    rw [rd32LE_u32LE pi hpi_32 pre (u32LE bv ++ tailBs)]
+    dsimp (config := { zeta := false }) only []
+    let pre1 := pre ++ u32LE pi
+    have hlen1 : pre1.length = pre.length + 4 := by simp [pre1, u32LE_len]
+    have hrew2 : pre ++ u32LE pi ++ (u32LE bv ++ tailBs) = pre1 ++ u32LE bv ++ tailBs := by
+      simp [pre1, List.append_assoc]
+    rw [hrew2, ← hlen1, rd32LE_u32LE bv hbv_32 pre1 tailBs]
+    dsimp (config := { zeta := false }) only []
+    rw [show (UInt32.ofNat pi).toNat = pi by rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt hpi_32]]
+    have hbv01 : ((UInt32.ofNat bv != 0) && (UInt32.ofNat bv != 1)) = false := by
+      dsimp [bv]; cases b <;> decide
+    have hbv1 : (UInt32.ofNat bv == 1) = b := by dsimp [bv]; cases b <;> decide
+    simp only [show ¬ (I0 ≤ pi) by omega, hbv01, hbv1, Bool.false_eq_true, ↓reduceIte]
+    suffices hnext :
+        parseRMapPiConstsAux (pre1 ++ u32LE bv ++ tailBs) I0 pcs.length (pre1.length + 4)
+          (some pi) ((pi, b) :: acc) =
+        some (acc.reverse ++ (pi, b) :: pcs, pre.length + 8 * (pcs.length + 1)) by
+      rcases prev with _ | p
+      · exact hnext
+      · simp only [decide_eq_true (hprev (pi, b) (by simp)), Bool.not_true, Bool.false_eq_true,
+          ↓reduceIte]
+        exact hnext
+    let pre2 := pre1 ++ u32LE bv
+    have hlen2 : pre2.length = pre1.length + 4 := by simp [pre2, u32LE_len]
+    rw [show pre1 ++ u32LE bv ++ tailBs = pre2 ++ tailBs from rfl, ← hlen2,
+      parseRMapPiConstsAux_u32sLE I0 hI0 pcs pre2 (some pi) ((pi, b) :: acc)
+        (fun c hc => hbd c (by simp [hc])) hpw.2
+        (fun c hc => hpw.1 c.1 (List.mem_map_of_mem hc)),
+      hlen2, hlen1]
+    simp only [List.reverse_cons, List.append_assoc, List.singleton_append, Option.some.injEq,
+      Prod.mk.injEq, true_and]
+    omega
 
 private theorem flatMap_pi_len (pcs : List (Nat × Bool)) :
     (pcs.flatMap fun (pi, b) => [pi, if b then 1 else 0]).length = 2 * pcs.length := by
@@ -1261,7 +932,7 @@ theorem parseRMap_encodeRMapFull {rm : RMap} {I0 L0 L1 : Nat}
   let piBs := u32sLE (rm.piConsts.flatMap fun (pi, b) => [pi, if b then 1 else 0])
   have hbs_len : (encodeRMapFull rm).length = 16 + 4 * L1 + 8 * rm.piConsts.length := by
     dsimp only [encodeRMapFull]
-    simp only [List.length_append, u32sLE_len_loc, List.length_map, Array.length_toList,
+    simp only [List.length_append, u32sLE_len, List.length_map, Array.length_toList,
       hwf.entries_sz, flatMap_pi_len, List.length_cons, List.length_nil]
     omega
   unfold parseRMap
@@ -1277,22 +948,16 @@ theorem parseRMap_encodeRMapFull {rm : RMap} {I0 L0 L1 : Nat}
     · exact rmapVersion.toNat_lt
     · rw [hwf.entries_sz]; exact hL1
     · exact hNP
-  have hhdr_len : hdrW.length = 4 := rfl
-  have hrd := rd32List_u32sLE_loc hdrW hhdr_32 [] (entBs ++ piBs) #[]
-  simp only [List.length_nil, List.nil_append, Array.empty_append, hhdr_len] at hrd
+  have hrd := rd32List_u32sLE hdrW hhdr_32 [] (entBs ++ piBs) #[]
+  simp only [List.length_nil, List.nil_append, Array.empty_append,
+    show hdrW.length = 4 from rfl] at hrd
   have hrew0 : encodeRMapFull rm = u32sLE hdrW ++ (entBs ++ piBs) := by
     dsimp only [encodeRMapFull, hdrW, entBs, piBs]; simp only [List.append_assoc]
-  rw [hrew0, hrd]
-  dsimp (config := { zeta := false }) only []
+  rw [hrew0, hrd]; dsimp (config := { zeta := false }) only []
   have harr_eq : hdrW.toArray.map UInt32.ofNat =
-      #[rmapMagic, rmapVersion, UInt32.ofNat rm.entries.size, UInt32.ofNat rm.piConsts.length] := by
-    apply Array.toList_inj.mp
-    simp [hdrW]
+      #[rmapMagic, rmapVersion, UInt32.ofNat rm.entries.size, UInt32.ofNat rm.piConsts.length] :=
+    Array.toList_inj.mp (by simp [hdrW])
   rw [harr_eq]
-  have hg0 : (#[rmapMagic, rmapVersion, UInt32.ofNat rm.entries.size,
-      UInt32.ofNat rm.piConsts.length] : Array UInt32).getD 0 0 = rmapMagic := rfl
-  have hg1 : (#[rmapMagic, rmapVersion, UInt32.ofNat rm.entries.size,
-      UInt32.ofNat rm.piConsts.length] : Array UInt32).getD 1 0 = rmapVersion := rfl
   have hg2 : ((#[rmapMagic, rmapVersion, UInt32.ofNat rm.entries.size,
       UInt32.ofNat rm.piConsts.length] : Array UInt32).getD 2 0).toNat = L1 := by
     change (UInt32.ofNat rm.entries.size).toNat = L1
@@ -1301,30 +966,31 @@ theorem parseRMap_encodeRMapFull {rm : RMap} {I0 L0 L1 : Nat}
       UInt32.ofNat rm.piConsts.length] : Array UInt32).getD 3 0).toNat = rm.piConsts.length := by
     change (UInt32.ofNat rm.piConsts.length).toNat = rm.piConsts.length
     rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt hNP]
-  simp only [hg0, hg1, hg2, hg3, ← hrew0, hbs_len, beq_self_eq_true, Bool.and_self, ↓reduceIte]
+  simp only [show (#[rmapMagic, rmapVersion, UInt32.ofNat rm.entries.size,
+      UInt32.ofNat rm.piConsts.length] : Array UInt32).getD 0 0 = rmapMagic from rfl,
+    show (#[rmapMagic, rmapVersion, UInt32.ofNat rm.entries.size,
+      UInt32.ofNat rm.piConsts.length] : Array UInt32).getD 1 0 = rmapVersion from rfl,
+    hg2, hg3, ← hrew0, hbs_len, beq_self_eq_true, Bool.and_self, ↓reduceIte]
   let hdrBs := u32sLE hdrW
-  have hhdrBs_len : hdrBs.length = 16 := rfl
   have hent_len : rm.entries.toList.length = L1 := by simp [hwf.entries_sz]
   have hent_bd : ∀ e ∈ rm.entries.toList,
       match e with | .goldBit idx _ => idx < L0 | _ => True := by
     intro e he
     obtain ⟨i, hi, rfl⟩ := Array.getElem_of_mem (Array.mem_toList_iff.mp he)
     exact hwf.entries_bd i hi
-  have hrew1 : encodeRMapFull rm = hdrBs ++ entBs ++ piBs := rfl
-  rw [show (0 + 4 * 4 : Nat) = hdrBs.length from rfl, hrew1, ← hent_len,
+  rw [show (0 + 4 * 4 : Nat) = hdrBs.length from rfl,
+    show encodeRMapFull rm = hdrBs ++ entBs ++ piBs from rfl, ← hent_len,
     parseRMapEntriesAux_u32sLE L0 hL0 piBs rm.entries.toList hdrBs #[] hent_bd]
   dsimp (config := { zeta := false }) only []
   let pre2 := hdrBs ++ entBs
   have hlen2 : pre2.length = hdrBs.length + 4 * rm.entries.toList.length := by
-    simp only [pre2, entBs, List.length_append, u32sLE_len_loc, List.length_map]
-  have hrew2 : hdrBs ++ entBs ++ piBs = pre2 ++ piBs := rfl
-  rw [hrew2, ← hlen2,
+    simp only [pre2, entBs, List.length_append, u32sLE_len, List.length_map]
+  rw [show hdrBs ++ entBs ++ piBs = pre2 ++ piBs from rfl, ← hlen2,
     parseRMapPiConstsAux_u32sLE I0 hI0 rm.piConsts pre2 none [] hwf.pi_bd hwf.pi_sorted trivial]
   dsimp (config := { zeta := false }) only []
-  have htot : pre2.length + 8 * rm.piConsts.length =
-      16 + 4 * rm.entries.toList.length + 8 * rm.piConsts.length := by
-    rw [hlen2, hhdrBs_len]
-  rw [htot]
+  rw [show pre2.length + 8 * rm.piConsts.length =
+      16 + 4 * rm.entries.toList.length + 8 * rm.piConsts.length by
+    rw [hlen2]; rfl]
   simp only [Array.empty_append, Array.toArray_toList, List.reverse_nil, List.nil_append,
     beq_self_eq_true, ↓reduceIte]
 
