@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc WP Proof of `kissat_forward_subsume_during_elimination`
@@ -118,11 +119,21 @@ public theorem kissat_forward_subsume_during_elimination_wp_framed (Γ : Env)
                                           exact ⟨rfl, Or.inr (Or.inl rfl), fun h => by cases h⟩
                           · ftactic =>
                               refine sub_call_flush_large hFlushL hs3 hdm0 ?_
-                              intro h4 vs4 m4 hs4 hrr4
-                              have hm4 := hs4.mem
-                              sym =>
-                                fsteps_nogrp
-                                ftactic =>
+                              intro h4 vs40 m40 hs40 hrr40
+                              have hnlits4 : (h4.cur_vars <<< 1#64).toNat = 2 * h4.cur_vars.toNat :=
+                                Common.bv64_shl1_bv_lt63_toNat (by
+                                  have h1 := hs40.bounds.max_vars_lt
+                                  have h2 := hs40.bounds.cur_vars_le
+                                  unfold dimacsBound at h1; omega)
+                              have hm40 := hs40.mem
+                              sym => fsteps_nogrp; ftactic =>
+                                clear hm40
+                                refine sub_init_occ_inv hs40 hnlits4 ?_
+                                intro occ4 m4 hs4
+                                let vs4 := { vs40 with work_stk2 := occ4 }
+                                have hrr4 : vs4.red_refs = vs3.red_refs := hrr40
+                                have hm4 := hs4.mem
+                                sym => fsteps_nogrp; ftactic =>
                                   rename_i m4' hm4'
                                   have hs4' := sub_set_ant_sz hF 0#64 hs4 (sub_sep_lr.mp hm4')
                                   clear hm4 hm4'
@@ -137,7 +148,7 @@ public theorem kissat_forward_subsume_during_elimination_wp_framed (Γ : Env)
                                         (congrArg FullHdrCfg.red_cap hs3.frame.hdr.cfg).symm
                                     rw [hrc]; exact hncand_le
                                   let LoopInv : (BitVec 64 × BitVec 64 × FullHdr × ArrVals) →
-                                      Mem 64 → Prop := fun (iv, _rem, hL, vsL) mL =>
+                                      Mem 64 → Prop := fun (iv, _steps, hL, vsL) mL =>
                                     iv.toNat ≤ ncand.toNat ∧
                                     hL.red_refs = h4.red_refs ∧ hL.arena = h4.arena ∧
                                     vsL.red_refs = vs4.red_refs ∧
@@ -150,7 +161,7 @@ public theorem kissat_forward_subsume_during_elimination_wp_framed (Γ : Env)
                                     sym =>
                                       fsteps_nogrp
                                       ftactic =>
-                                        exact hJ (0#64, budget, h4.set_ant_sz 0#64, vs4) m4'
+                                        exact hJ (0#64, 0#64, h4.set_ant_sz 0#64, vs4) m4'
                                           ⟨Nat.zero_le _, rfl, rfl, rfl, hs4'⟩
                                   · rintro _ ⟨iv, remv, hL, vsL⟩ mL
                                       ⟨hiv_le, hrr_ptr, har_ptr, hrrL, hsL⟩ hJ
@@ -314,115 +325,124 @@ public theorem kissat_forward_subsume_during_elimination_wp_framed (Γ : Env)
                                                 sym =>
                                                   fsteps_nogrp
                                                   · ftactic =>
-                                                      refine wp_join_state1 (t := i64)
-                                                        (α := BitVec 64) id
-                                                        (fun _ mU => mU = mL2) ?_ ?_
-                                                      · intro _ _ mU hmU
-                                                        rw [Blocks.get_here]; dsimp only
-                                                        cases hmU
-                                                        refine wp_join_state1 (t := i64)
-                                                          (α := BitVec 64) id
-                                                          (fun _ mR => mR = mL2) ?_ ?_
-                                                        · intro _ rem' mR hmR
-                                                          rw [Blocks.get_here]; dsimp only
-                                                          cases hmR
-                                                          let ConnInv : (FullHdr × ArrVals) →
-                                                              Mem 64 → Prop := fun (hC, vsC) mC =>
-                                                            vsC.red_refs = vsL2.red_refs ∧
-                                                            SubsumeInv F F0 F_cur hp h0 vs0 R
-                                                              hC vsC mC
-                                                          refine wp_join_state0
-                                                            (α := FullHdr × ArrVals) ConnInv ?_ ?_
-                                                          · rintro _ ⟨hC, vsC⟩ mC ⟨hrrC, hsC⟩
-                                                            rw [Blocks.get_here]
-                                                            sym =>
-                                                              fsteps_nogrp
-                                                              ftactic =>
-                                                                have hiv1 : (iv + 1).toNat =
-                                                                    iv.toNat + 1 := by
-                                                                  have hrc2 := hs4.cap.red_cap_lt
-                                                                  unfold dimacsBound at hrc2
-                                                                  rw [BitVec.toNat_add]; simp; omega
-                                                                have hrr_ptrC :
-                                                                    hC.red_refs = h4.red_refs :=
-                                                                  (congrArg FullHdrCfg.red_refs
-                                                                    hsC.frame.hdr.cfg).trans
+                                                      have hcfg4 : hL2.CfgEq h4 :=
+                                                        hsL2.frame.hdr.cfg.symm.trans
+                                                          hs4.frame.hdr.cfg
+                                                      refine sub_sync_prop_occ_inv hsL2
+                                                        (congrArg FullHdrCfg.trail hcfg4)
+                                                        (congrArg FullHdrCfg.work_stk2 hcfg4)
+                                                        (congrArg FullHdrCfg.watch_vec hcfg4)
+                                                        (by change (h4.cur_vars <<< 1#64).toNat = _
+                                                            rw [hnlits4, hsL2.frame.hdr.cur_vars,
+                                                              ← hs4.frame.hdr.cur_vars]) ?_
+                                                      intro vsL3 mL3 hrrL3 hsL3
+                                                      have hmL3 := hsL3.mem
+                                                      sym =>
+                                                        fsteps_nogrp
+                                                        ftactic =>
+                                                          clear hmL3
+                                                          refine wp_join_state1 (t := i64)
+                                                            (α := BitVec 64) id
+                                                            (fun _ mR => mR = mL3) ?_ ?_
+                                                          · intro _ rem' mR hmR
+                                                            rw [Blocks.get_here]; dsimp only
+                                                            cases hmR
+                                                            let ConnInv : (FullHdr × ArrVals) →
+                                                                Mem 64 → Prop := fun (hC, vsC) mC =>
+                                                              vsC.red_refs = vsL3.red_refs ∧
+                                                              SubsumeInv F F0 F_cur hp h0 vs0 R
+                                                                hC vsC mC
+                                                            refine wp_join_state0
+                                                              (α := FullHdr × ArrVals) ConnInv ?_ ?_
+                                                            · rintro _ ⟨hC, vsC⟩ mC ⟨hrrC, hsC⟩
+                                                              rw [Blocks.get_here]
+                                                              sym =>
+                                                                fsteps_nogrp
+                                                                ftactic =>
+                                                                  have hiv1 : (iv + 1).toNat =
+                                                                      iv.toNat + 1 := by
+                                                                    have hrc2 := hs4.cap.red_cap_lt
+                                                                    unfold dimacsBound at hrc2
+                                                                    rw [BitVec.toNat_add]
+                                                                    simp; omega
+                                                                  have hrr_ptrC :
+                                                                      hC.red_refs = h4.red_refs :=
                                                                     (congrArg FullHdrCfg.red_refs
-                                                                      hs4.frame.hdr.cfg).symm
-                                                                have har_ptrC :
-                                                                    hC.arena = h4.arena :=
-                                                                  (congrArg FullHdrCfg.arena
-                                                                    hsC.frame.hdr.cfg).trans
+                                                                      hsC.frame.hdr.cfg).trans
+                                                                      (congrArg FullHdrCfg.red_refs
+                                                                        hs4.frame.hdr.cfg).symm
+                                                                  have har_ptrC :
+                                                                      hC.arena = h4.arena :=
                                                                     (congrArg FullHdrCfg.arena
-                                                                      hs4.frame.hdr.cfg).symm
-                                                                exact hJ (iv + 1, rem', hC, vsC) mC
-                                                                  (by dsimp only; rw [hiv1]; omega)
-                                                                  ⟨by rw [hiv1]; omega, hrr_ptrC,
-                                                                   har_ptrC,
-                                                                   hrrC.trans (hrrL2.trans hrrL),
-                                                                   hsC⟩
-                                                          · intro _ hConnJ
-                                                            have hcr_ref2 :
-                                                                (vsL.red_refs[iv.toNat]).toNat ∈
-                                                                  arenaClauseRefs vsL2.arena
-                                                                    hL2.arena_len.toNat := by
-                                                              rwa [hsL2.refs, ← hsL.refs]
-                                                            have hcr_lt2 :
-                                                                (vsL.red_refs[iv.toNat]).toNat <
-                                                                  vsL2.arena.length := by
-                                                              have hwf :=
-                                                                hsL2.wit.arena.refs_wf _ hcr_ref2
-                                                              have hal : vsL2.arena.length =
-                                                                  hL2.arena_cap.toNat :=
-                                                                hsL2.lens .arena (by decide)
-                                                              have hale := hsL2.bounds.arena_len_le
-                                                              omega
-                                                            have har_ptr2 :
-                                                                hL2.arena = h4.arena :=
-                                                              (congrArg FullHdrCfg.arena
-                                                                hsL2.frame.hdr.cfg).trans
+                                                                      hsC.frame.hdr.cfg).trans
+                                                                      (congrArg FullHdrCfg.arena
+                                                                        hs4.frame.hdr.cfg).symm
+                                                                  exact hJ (iv + 1, rem', hC, vsC)
+                                                                    mC
+                                                                    (by dsimp only
+                                                                        rw [hiv1]; omega)
+                                                                    ⟨by rw [hiv1]; omega, hrr_ptrC,
+                                                                     har_ptrC,
+                                                                     hrrC.trans (hrrL3.trans
+                                                                       (hrrL2.trans hrrL)),
+                                                                     hsC⟩
+                                                            · intro _ hConnJ
+                                                              have hcr_ref2 :
+                                                                  (vsL.red_refs[iv.toNat]).toNat ∈
+                                                                    arenaClauseRefs vsL3.arena
+                                                                      hL2.arena_len.toNat := by
+                                                                rwa [hsL3.refs, ← hsL.refs]
+                                                              have hcr_lt2 :
+                                                                  (vsL.red_refs[iv.toNat]).toNat <
+                                                                    vsL3.arena.length := by
+                                                                have hwf :=
+                                                                  hsL3.wit.arena.refs_wf _ hcr_ref2
+                                                                have hal : vsL3.arena.length =
+                                                                    hL2.arena_cap.toNat :=
+                                                                  hsL3.lens .arena (by decide)
+                                                                have hale :=
+                                                                  hsL3.bounds.arena_len_le
+                                                                omega
+                                                              have har_ptr2 :
+                                                                  hL2.arena = h4.arena :=
                                                                 (congrArg FullHdrCfg.arena
-                                                                  hs4.frame.hdr.cfg).symm
-                                                            have hmL2_c := hsL2.mem
-                                                            rw [ArrSet.carve (h := hL2)
-                                                              (as := forwardSubArrs) (vs := vsL2)
-                                                              subArenaArrs subArenaArrs_sub
-                                                              forwardSubArrs_nodup
-                                                              subArenaArrs_nodup] at hmL2_c
-                                                            simp only [subArenaArrs, ArrSet.cons,
-                                                              ArrSet.nil, arrAtom] at hmL2_c
-                                                            have hmL2_a := sub_sep_arr1.mp hmL2_c
-                                                            rw [har_ptr2] at hmL2_a
-                                                            clear hmL2_c
+                                                                  hsL3.frame.hdr.cfg).trans
+                                                                  (congrArg FullHdrCfg.arena
+                                                                    hs4.frame.hdr.cfg).symm
+                                                              have hmL3_c := hsL3.mem
+                                                              rw [ArrSet.carve (h := hL2)
+                                                                (as := forwardSubArrs) (vs := vsL3)
+                                                                subArenaArrs subArenaArrs_sub
+                                                                forwardSubArrs_nodup
+                                                                subArenaArrs_nodup] at hmL3_c
+                                                              simp only [subArenaArrs, ArrSet.cons,
+                                                                ArrSet.nil, arrAtom] at hmL3_c
+                                                              have hmL3_a := sub_sep_arr1.mp hmL3_c
+                                                              rw [har_ptr2] at hmL3_a
+                                                              clear hmL3_c
+                                                              sym =>
+                                                                fsteps_nogrp
+                                                                · ftactic =>
+                                                                    clear hmL3_a
+                                                                    refine sub_call_connect hConn
+                                                                      hsL3 hdm0 hcr_ref2 ?_
+                                                                    intro hC vsC mC hsC hrrC
+                                                                    exact hConnJ (hC, vsC) mC
+                                                                      ⟨hrrC, hsC⟩
+                                                                · ftactic =>
+                                                                    exact hConnJ (hL2, vsL3) mL3
+                                                                      ⟨rfl, hsL3⟩
+                                                                · ftactic =>
+                                                                    exact hConnJ (hL2, vsL3) mL3
+                                                                      ⟨rfl, hsL3⟩
+                                                                · ftactic =>
+                                                                    exact hConnJ (hL2, vsL3) mL3
+                                                                      ⟨rfl, hsL3⟩
+                                                          · intro _ _
                                                             sym =>
                                                               fsteps_nogrp
-                                                              · ftactic =>
-                                                                  clear hmL2_a
-                                                                  refine sub_call_connect hConn hsL2
-                                                                    hdm0 hcr_ref2 ?_
-                                                                  intro hC vsC mC hsC hrrC
-                                                                  exact hConnJ (hC, vsC) mC
-                                                                    ⟨hrrC, hsC⟩
-                                                              · ftactic =>
-                                                                  exact hConnJ (hL2, vsL2) mL2
-                                                                    ⟨rfl, hsL2⟩
-                                                              · ftactic =>
-                                                                  exact hConnJ (hL2, vsL2) mL2
-                                                                    ⟨rfl, hsL2⟩
-                                                              · ftactic =>
-                                                                  exact hConnJ (hL2, vsL2) mL2
-                                                                    ⟨rfl, hsL2⟩
-                                                        · intro _ _
-                                                          sym =>
-                                                            fsteps_nogrp
-                                                            · ftactic => exact rfl
-                                                            · ftactic => exact rfl
-                                                      · intro _ _
-                                                        have hmL2 := hsL2.mem
-                                                        sym =>
-                                                          fsteps_nogrp
-                                                          · ftactic => exact rfl
-                                                          · ftactic => exact rfl
+                                                              · ftactic => exact rfl
+                                                              · ftactic => exact rfl
                                                   · ftactic =>
                                                       have hf : okc = false := by
                                                         cases okc with

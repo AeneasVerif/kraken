@@ -53,43 +53,35 @@ private theorem connectSubsumer_sz_mask {sz : BitVec 32} (hlt : sz.toNat < 2 ^ 3
   simp
 
 private theorem connectSubsumer_ok_update {h : FullHdr}
-    {fl ar wvec wstk wsort wvec' wstk' wsort' : List (BitVec 32)}
+    {fl ar wvec wstk wsort occ wvec' wstk' wsort' occ' : List (BitVec 32)}
     {oom' wlen' wusable' : BitVec 64}
-    (hok : ConnectSubsumerOk h fl ar wvec wstk wsort)
+    (hok : ConnectSubsumerOk h fl ar wvec wstk wsort occ)
     (hwl' : wlen'.toNat ≤ h.wcap.toNat)
     (hwv' : wvec'.length = 4 * h.max_vars.toNat)
     (hws' : wstk'.length = h.wcap.toNat)
-    (hso' : wsort'.length = 2 * h.max_vars.toNat) :
+    (hso' : wsort'.length = 2 * h.max_vars.toNat)
+    (hocc' : occ'.length = 2 * h.max_vars.toNat) :
     ConnectSubsumerOk (((h.set_oom oom').set_wlen wlen').set_wusable wusable')
-      fl ar wvec' wstk' wsort' :=
+      fl ar wvec' wstk' wsort' occ' :=
   ⟨hok.max_vars_lt, hok.arena_cap_lt, hok.wcap_lt, hok.cur_vars_le, hok.arena_len_le,
-   hwl', hok.fl_len, hok.ar_len, hwv', hws', hso', hok.dense_nz⟩
+   hwl', hok.fl_len, hok.ar_len, hwv', hws', hso', hocc', hok.dense_nz⟩
 
-private theorem connectSubsumer_sep_push {P0 P1 P2 P3 P4 P5 P6 P7 : Mem 64 → Prop}
+private theorem connectSubsumer_sep_push {P0 P1 P2 P3 P4 P5 P6 P7 P8 : Mem 64 → Prop}
     {m : Mem 64} :
-    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7) m ↔
-    (P0 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ (P1 ⋆ P2 ⋆ P7)) m := by
-  have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7) =
-      (P0 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ (P1 ⋆ P2 ⋆ P7)) := by ac_rfl
-  rw [heq]
-
-private theorem connectSubsumer_sep_count {P0 P1 P2 P3 P4 P5 P6 P7 : Mem 64 → Prop}
-    {m : Mem 64} :
-    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7) m ↔
-    (P0 ⋆ P3 ⋆ P4 ⋆ P6 ⋆ (P1 ⋆ P2 ⋆ P5 ⋆ P7)) m := by
-  have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7) =
-      (P0 ⋆ P3 ⋆ P4 ⋆ P6 ⋆ (P1 ⋆ P2 ⋆ P5 ⋆ P7)) := by ac_rfl
+    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8) m ↔
+    (P0 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P7 ⋆ (P1 ⋆ P2 ⋆ P6 ⋆ P8)) m := by
+  have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8) =
+      (P0 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P7 ⋆ (P1 ⋆ P2 ⋆ P6 ⋆ P8)) := by ac_rfl
   rw [heq]
 
 /-- Framed FrameCalc WP soundness proof for `kissat_forward_connect_subsumer`. -/
 public theorem kissat_forward_connect_subsumer_wp_framed (Γ : Env)
     (F : FwdExtraFrame) (hF : FwdFrameOk F)
-    (hCount : Γ.Has "kissat_count_watches" (countWatchesSpecWith F))
     (hPush : Γ.Has "kissat_push_watch" (pushWatchSpecWith F)) :
     ∀ a m Q X, forwardConnectSubsumerSpecWith F a m Q X →
       Func.wp Γ kissat_forward_connect_subsumer_body a m Q X := by
   rintro ⟨hp, cref, ⟨⟩⟩ m Q X
-    ⟨h, F_cur, fl, ar, wvec, wstk, wsort, R, hok, ha, hw, href, hm, hQ⟩
+    ⟨h, F_cur, fl, ar, wvec, wstk, wsort, occ, R, hok, ha, hw, href, hm, hQ⟩
   have hmx : h.max_vars.toNat < 2 * dimacsBound := hok.max_vars_lt
   have hac : h.arena_cap.toNat < 2 * dimacsBound := hok.arena_cap_lt
   have hwc : h.wcap.toNat < 2 * dimacsBound := hok.wcap_lt
@@ -102,6 +94,7 @@ public theorem kissat_forward_connect_subsumer_wp_framed (Γ : Env)
   have hwv_len : wvec.length = 4 * h.max_vars.toNat := hok.wvec_len
   have hws_len : wstk.length = h.wcap.toNat := hok.wstk_len
   have hso_len : wsort.length = 2 * h.max_vars.toNat := hok.wsort_len
+  have hocc_len : occ.length = 2 * h.max_vars.toNat := hok.occ_len
   have hwf := ha.refs_wf cref.toNat href
   have hcr_lt : cref.toNat < ar.length := by omega
   have hcr2_lt : cref.toNat + 2 < ar.length := by omega
@@ -114,12 +107,12 @@ public theorem kissat_forward_connect_subsumer_wp_framed (Γ : Env)
   have hret_same : ∀ (m' : Mem 64),
       (Eq (h.At hp) ⋆ array (t := i32) h.flags fl ⋆ array (t := i32) h.arena ar ⋆
         array (t := i32) h.watch_vec wvec ⋆ array (t := i32) h.watch_stk wstk ⋆
-        array (t := i32) h.wsort wsort ⋆ F hp h ⋆ R) m' →
+        array (t := i32) h.wsort wsort ⋆ array (t := i32) h.work_stk2 occ ⋆ F hp h ⋆ R) m' →
       Q () m' := by
     intro m' hm'
     have hself : (((h.set_oom h.oom).set_wlen h.wlen).set_wusable h.wusable) = h := by
       cases h; rfl
-    have hq := hQ h.oom h.wlen h.wusable wvec wstk wsort m'
+    have hq := hQ h.oom h.wlen h.wusable wvec wstk wsort occ m'
     rw [hself] at hq
     exact hq hok hw hm'
   unfold Func.wp kissat_forward_connect_subsumer_body
@@ -172,7 +165,8 @@ public theorem kissat_forward_connect_subsumer_wp_framed (Γ : Env)
                         refine wp_call_of_spec _ _ (hPush _ m _ X ?_)
                         dsimp only [pushWatchSpecWith, vals, Arg.val]
                         refine ⟨h, wvec, wstk, wsort,
-                          array (t := i32) h.flags fl ⋆ array (t := i32) h.arena ar ⋆ R,
+                          array (t := i32) h.flags fl ⋆ array (t := i32) h.arena ar ⋆
+                            array (t := i32) h.work_stk2 occ ⋆ R,
                           hfl_ok, hw.layout,
                           fun h1 => by simp at h1,
                           fun _ => ⟨by simpa [hsz_m] using fwd_bv32_ne_sent_of_lt hsz_lt31,
@@ -188,15 +182,21 @@ public theorem kissat_forward_connect_subsumer_wp_framed (Γ : Env)
                               exact ⟨hl, hsz', hcpy, hw0, hw1 (by decide)⟩)
                             hfalse (by simpa using hnb)
                             (by simpa [hsz_m] using hsz_n) hcr_lt31 href
+                        have hbl_occ : bl.toNat < occ.length := by omega
+                        have hm_push := connectSubsumer_sep_push.mpr hm'
+                        clear hm'
                         sym =>
                           fsteps_nogrp
                           · ftactic =>
+                              rename_i mFin occ1 _ hocc1 hmFin
+                              have hocc1_len : occ1.length = 2 * h.max_vars.toNat := by
+                                rw [hocc1]; exact hocc_len
                               have hhdr_eq' : (((h.set_oom h.oom).set_wlen wlen').set_wusable
                                   wusable') = ((h.set_wlen wlen').set_wusable wusable') := by
                                 cases h; rfl
-                              refine hQ h.oom wlen' wusable' wvec' wstk' wsort' m'
-                                (connectSubsumer_ok_update hok hwl' hwv' hws' hso') hw' ?_
-                              rw [hhdr_eq']; exact connectSubsumer_sep_push.mpr hm'
+                              refine hQ h.oom wlen' wusable' wvec' wstk' wsort' occ1 mFin
+                                (connectSubsumer_ok_update hok hwl' hwv' hws' hso' hocc1_len) hw' ?_
+                              rw [hhdr_eq']; framecalc using hmFin
                           · ftactic =>
                               rename_i _ mFin hmFin
                               have hhdr_eq' : (((h.set_oom 1#64).set_wlen wlen').set_wusable
@@ -209,11 +209,10 @@ public theorem kissat_forward_connect_subsumer_wp_framed (Γ : Env)
                                 hF hp _ _ (by
                                   rw [hhdr_eq']
                                   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
-                              refine hQ 1#64 wlen' wusable' wvec' wstk' wsort' mFin
-                                (connectSubsumer_ok_update hok hwl' hwv' hws' hso') hw' ?_
+                              refine hQ 1#64 wlen' wusable' wvec' wstk' wsort' occ mFin
+                                (connectSubsumer_ok_update hok hwl' hwv' hws' hso' hocc_len) hw' ?_
                               rw [← hFeq, hhdr_eq']
-                              exact connectSubsumer_sep_push.mpr
-                                (by simpa only [sep_assoc] using hmFin)
+                              framecalc using hmFin
               · ftactic => exact hret_same m hm
               · ftactic => exact hret_same m hm
               · ftactic => exact hret_same m hm
@@ -266,17 +265,8 @@ public theorem kissat_forward_connect_subsumer_wp_framed (Γ : Env)
                         fsteps_nogrp
                         · ftactic => exact hB (bl, bd, false, iv) m ⟨rfl, hbl_lt⟩
                         · ftactic =>
-                            have hocc : OccCountOk wvec wstk ar[cref.toNat + iv.toNat + 3] := by
-                              rw [hl_eq]
-                              have hbd := hw.layout.bounds
-                                (ar[cref.toNat + 3 + iv.toNat]).toNat hl_lt
-                              exact ⟨by omega, by omega, by omega, by omega⟩
-                            refine wp_call_of_spec _ _ (hCount _ m _ X ?_)
-                            dsimp only [countWatchesSpecWith, vals, Arg.val]
-                            refine ⟨h, wvec, wstk,
-                              array (t := i32) h.flags fl ⋆ array (t := i32) h.arena ar ⋆
-                                array (t := i32) h.wsort wsort ⋆ R,
-                              hocc, connectSubsumer_sep_count.mp hm, fun r => ?_⟩
+                            have hl_occ : (ar[cref.toNat + iv.toNat + 3]).toNat < occ.length := by
+                              rw [hl_eq]; omega
                             sym =>
                               fsteps_nogrp
                               ftactic =>
@@ -290,13 +280,19 @@ public theorem kissat_forward_connect_subsumer_wp_framed (Γ : Env)
                                   sym =>
                                     fsteps_nogrp
                                     · ftactic =>
+                                        have hlt1 : ar[cref.toNat + iv.toNat + 3].toNat <
+                                            2 * h.cur_vars.toNat := by
+                                          rw [hl_eq]; exact hl_lt
                                         exact hJ2 (ar[cref.toNat + iv.toNat + 3],
-                                          BitVec.setWidth 32 r) m
-                                          ⟨rfl, fun _ => by rw [hl_eq]; exact hl_lt⟩
+                                          occ[(ar[cref.toNat + iv.toNat + 3]).toNat]) m
+                                          ⟨rfl, fun _ => hlt1⟩
                                     · ftactic =>
+                                        have hlt1 : ar[cref.toNat + iv.toNat + 3].toNat <
+                                            2 * h.cur_vars.toNat := by
+                                          rw [hl_eq]; exact hl_lt
                                         exact hJ2 (ar[cref.toNat + iv.toNat + 3],
-                                          BitVec.setWidth 32 r) m
-                                          ⟨rfl, fun _ => by rw [hl_eq]; exact hl_lt⟩
+                                          occ[(ar[cref.toNat + iv.toNat + 3]).toNat]) m
+                                          ⟨rfl, fun _ => hlt1⟩
                                     · ftactic => exact hJ2 (bl, bd) m ⟨rfl, hbl_lt⟩
                         · ftactic => exact hJ (bl, bd, true) m ⟨rfl, hbl_lt⟩
             · ftactic => exact hB (bl, bd, true, iv) m ⟨rfl, hbl_lt⟩
@@ -309,18 +305,17 @@ public theorem kissat_forward_connect_subsumer_wp_framed (Γ : Env)
 
 /-- Canonical FrameCalc WP soundness proof for `kissat_forward_connect_subsumer`. -/
 public theorem kissat_forward_connect_subsumer_wp (Γ : Env)
-    (hCount : Γ.Has "kissat_count_watches" countWatchesSpec)
     (hPush : Γ.Has "kissat_push_watch" pushWatchSpec) :
     ∀ a m Q X, forwardConnectSubsumerSpec a m Q X →
       Func.wp Γ kissat_forward_connect_subsumer_body a m Q X := by
   rintro ⟨hp, cref, ⟨⟩⟩ m Q X
-    ⟨h, F_cur, fl, ar, wvec, wstk, wsort, R, hok, ha, hw, href, hm, hQ⟩
+    ⟨h, F_cur, fl, ar, wvec, wstk, wsort, occ, R, hok, ha, hw, href, hm, hQ⟩
   exact kissat_forward_connect_subsumer_wp_framed Γ fwdEmpFrame fwdEmpFrame_ok
-    (countWatchesSpecWith_emp_of_spec hCount) hPush (hp, cref, ()) m Q X
-    ⟨h, F_cur, fl, ar, wvec, wstk, wsort, R, hok, ha, hw, href,
+    hPush (hp, cref, ()) m Q X
+    ⟨h, F_cur, fl, ar, wvec, wstk, wsort, occ, R, hok, ha, hw, href,
       by simpa only [fwdEmpFrame, sep_emp] using hm,
-      fun oom' wl' wu' wvec' wstk' wsort' m' hok' hw' hm' =>
-        hQ oom' wl' wu' wvec' wstk' wsort' m' hok' hw'
+      fun oom' wl' wu' wvec' wstk' wsort' occ' m' hok' hw' hm' =>
+        hQ oom' wl' wu' wvec' wstk' wsort' occ' m' hok' hw'
           (by simpa only [fwdEmpFrame, sep_emp] using hm')⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Forward

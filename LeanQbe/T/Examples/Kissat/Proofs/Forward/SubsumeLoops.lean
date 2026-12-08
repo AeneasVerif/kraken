@@ -68,6 +68,16 @@ public theorem sub_sep_rr3 {P0 P1 P2 P3 P4 P5 : Mem 64 → Prop} {m : Mem 64} :
   have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5) = (P1 ⋆ P2 ⋆ P3 ⋆ (P0 ⋆ P4 ⋆ P5)) := by ac_rfl
   rw [heq]
 
+public theorem sub_sep_occ2 {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64} :
+    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) m ↔ (P1 ⋆ P2 ⋆ (P0 ⋆ P3 ⋆ P4)) m := by
+  have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) = (P1 ⋆ P2 ⋆ (P0 ⋆ P3 ⋆ P4)) := by ac_rfl
+  rw [heq]
+
+public theorem sub_sep_trl3 {P0 P1 P2 P3 P4 P5 : Mem 64 → Prop} {m : Mem 64} :
+    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5) m ↔ (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ (P4 ⋆ P5)) m := by
+  have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5) = (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ (P4 ⋆ P5)) := by ac_rfl
+  rw [heq]
+
 public theorem sub_set_flags_from_fl_rr_ar {F : FwdExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
     {R : Mem 64 → Prop} {m m' : Mem 64} {fl' : List (BitVec 32)}
@@ -975,5 +985,242 @@ public theorem sub_react_arena_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                               exact hE2 (reactA, vsA.flags) mA1 ⟨hflA_len, hmA1'⟩
                       · ftactic => exact hAJ (reactA, vsA) mA hsA
       · ftactic => exact hCont reactA vsA mA hsA
+
+/-! ## 6. Helper 5: `occ` Cache Init & Flushed-Unit Sync Loops -/
+
+@[expose] public def subInitOccAst (occPtr wvPtr nlits : BitVec 64)
+    (cont : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
+  Expr.group (sig := [[i64]])
+    (fun Js =>
+      Blocks.cons
+        (fun p =>
+          Expr.let_ ⟨OpCode.cmp CmpOp.ult i64 .bool (by decide),
+            (Arg.var p.fst, Arg.var nlits, PUnit.unit)⟩ fun p_1 =>
+          Expr.jnz (Arg.var p_1.fst)
+            (Expr.let_ ⟨OpCode.mul i64,
+              (Arg.var p.fst, Arg.imm 4, PUnit.unit)⟩ fun p_2 =>
+            Expr.let_ ⟨OpCode.add i64,
+              (Arg.var occPtr, Arg.var p_2.fst, PUnit.unit)⟩ fun p_3 =>
+            Expr.let_ ⟨OpCode.sext 32 64, (Arg.imm 1, PUnit.unit)⟩ fun p_4 =>
+            Expr.let_ ⟨OpCode.shl i64,
+              (Arg.var p.fst, Arg.var p_4.fst, PUnit.unit)⟩ fun p_5 =>
+            Expr.let_ ⟨OpCode.add i64,
+              (Arg.var p_5.fst, Arg.imm 1, PUnit.unit)⟩ fun p_6 =>
+            Expr.let_ ⟨OpCode.mul i64,
+              (Arg.var p_6.fst, Arg.imm 4, PUnit.unit)⟩ fun p_7 =>
+            Expr.let_ ⟨OpCode.add i64,
+              (Arg.var wvPtr, Arg.var p_7.fst, PUnit.unit)⟩ fun p_8 =>
+            Expr.load (t := i32) (Arg.var p_8.fst) fun ld =>
+            Expr.store (t := i32) (Arg.var ld) (Arg.var p_3.fst)
+              (Expr.let_ ⟨OpCode.add i64,
+                (Arg.var p.fst, Arg.imm 1, PUnit.unit)⟩ fun p_9 =>
+              Expr.jump Js.fst (Arg.var p_9.fst, PUnit.unit)))
+            cont)
+        Blocks.nil)
+    fun Js => Expr.jump Js.fst (Arg.imm 0, PUnit.unit)
+
+private theorem sub_init_occ_wp (Γ : Env) (Q : Post [i64]) (X : XPost)
+    (occPtr wvPtr nlits : BitVec 64) (occ0 wv : List (BitVec 32)) (R_sub : Mem 64 → Prop)
+    (cont : Expr Val Cont [i64]) (m0 : Mem 64)
+    (hnl_occ : nlits.toNat ≤ occ0.length) (hnl_wv : 2 * nlits.toNat ≤ wv.length)
+    (hocc_lt : occ0.length < 2 ^ 62)
+    (hm0 : (array (t := i32) occPtr occ0 ⋆ array (t := i32) wvPtr wv ⋆ R_sub) m0)
+    (hCont : ∀ (occ' : List (BitVec 32)) (m' : Mem 64),
+      occ'.length = occ0.length →
+      (array (t := i32) occPtr occ' ⋆ array (t := i32) wvPtr wv ⋆ R_sub) m' →
+      wp Γ Q X cont m') :
+    wp Γ Q X (subInitOccAst occPtr wvPtr nlits cont) m0 := by
+  unfold subInitOccAst
+  let Inv : (BitVec 64 × List (BitVec 32)) → Mem 64 → Prop := fun (li, occ) m =>
+    li.toNat ≤ nlits.toNat ∧ occ.length = occ0.length ∧
+    (array (t := i32) occPtr occ ⋆ array (t := i32) wvPtr wv ⋆ R_sub) m
+  refine wp_while_state1 (t := i64) (α := BitVec 64 × List (BitVec 32)) (fun s => s.1)
+    (fun s => nlits.toNat - s.1.toNat) Inv ?_ ?_
+  · intro _ hJ
+    sym =>
+      fsteps_nogrp
+      ftactic => exact hJ (0#64, occ0) m0 ⟨Nat.zero_le _, rfl, hm0⟩
+  · rintro _ ⟨li, occ⟩ m ⟨hli_le, hlen, hm⟩ hJ
+    rw [Blocks.get_here]; dsimp only
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hli_lt : li.toNat < nlits.toNat := by assumption
+          have hli_occ : li.toNat < occ.length := by omega
+          have hli_wv : 2 * li.toNat + 1 < wv.length := by omega
+          have hli1 : (li + 1).toNat = li.toNat + 1 := by rw [BitVec.toNat_add]; simp; omega
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              rename_i m' occ' _ hocc'_len hm'
+              refine hJ (li + 1, occ') m' (by dsimp only; rw [hli1]; omega)
+                ⟨by rw [hli1]; omega, hocc'_len.trans hlen, by framecalc using hm'⟩
+      · ftactic => exact hCont occ m hlen hm
+
+public theorem sub_init_occ_inv {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {hp nlits : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
+    {R : Mem 64 → Prop} {m : Mem 64} {cont : Expr Val Cont [i64]}
+    (hs : SubsumeInv F F0 F_cur hp h0 vs0 R h vs m)
+    (hnlits : nlits.toNat = 2 * h.cur_vars.toNat)
+    (hK : ∀ (occ' : List (BitVec 32)) (m' : Mem 64),
+      SubsumeInv F F0 F_cur hp h0 vs0 R h { vs with work_stk2 := occ' } m' →
+      wp Γ Q X cont m') :
+    wp Γ Q X (subInitOccAst h.work_stk2 h.watch_vec nlits cont) m := by
+  have hocc_len : vs.work_stk2.length = 2 * h.max_vars.toNat := hs.lens .work_stk2 (by decide)
+  have hwv_len : vs.watch_vec.length = 4 * h.max_vars.toNat := hs.lens .watch_vec (by decide)
+  have hmv_lt := hs.bounds.max_vars_lt; unfold dimacsBound at hmv_lt
+  have hcv_le := hs.bounds.cur_vars_le
+  have hm := hs.mem
+  rw [ArrSet.carve (h := h) (as := forwardSubArrs) (vs := vs) subOccWvArrs
+    subOccWvArrs_sub forwardSubArrs_nodup subOccWvArrs_nodup] at hm
+  simp only [subOccWvArrs, ArrSet.cons, ArrSet.nil, arrAtom] at hm
+  refine sub_init_occ_wp Γ Q X h.work_stk2 h.watch_vec nlits vs.work_stk2 vs.watch_vec _ cont m
+    (by omega) (by omega) (by omega) (sub_sep_occ2.mp (sub_sep_arr2.mp hm)) ?_
+  intro occ' m' hlen' hm'
+  exact hK occ' m' (sub_set_occ hs (hlen'.trans hocc_len) (sub_sep_occ2.mpr hm'))
+
+@[expose] public def subSyncPropOccAst (hp trlPtr occPtr wvPtr nlits p0_init : BitVec 64)
+    (cont : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
+  Expr.group (sig := [[i64]])
+    (fun Js =>
+      Blocks.cons
+        (fun p =>
+          Expr.let_ ⟨OpCode.add i64, (Arg.var hp, Arg.imm 152, PUnit.unit)⟩ fun p_1 =>
+          Expr.load i64 (Arg.var p_1.fst) fun ld_prop =>
+          Expr.let_ ⟨OpCode.cmp CmpOp.ult i64 .bool (by decide),
+            (Arg.var p.fst, Arg.var ld_prop, PUnit.unit)⟩ fun p_2 =>
+          Expr.jnz (Arg.var p_2.fst)
+            (Expr.let_ ⟨OpCode.mul i64,
+              (Arg.var p.fst, Arg.imm 4, PUnit.unit)⟩ fun p_3 =>
+            Expr.let_ ⟨OpCode.add i64,
+              (Arg.var trlPtr, Arg.var p_3.fst, PUnit.unit)⟩ fun p_4 =>
+            Expr.load i32 (Arg.var p_4.fst) fun ul =>
+            Expr.group (sig := [[]])
+              (fun _ =>
+                Blocks.cons
+                  (fun _ =>
+                    Expr.let_ ⟨OpCode.add i64,
+                      (Arg.var p.fst, Arg.imm 1, PUnit.unit)⟩ fun p_5 =>
+                    Expr.jump Js.fst (Arg.var p_5.fst, PUnit.unit))
+                  Blocks.nil)
+              fun Js_if =>
+                Expr.let_ ⟨OpCode.zext 32 64, (Arg.var ul, PUnit.unit)⟩ fun p_6 =>
+                Expr.let_ ⟨OpCode.cmp CmpOp.ult i64 .bool (by decide),
+                  (Arg.var p_6.fst, Arg.var nlits, PUnit.unit)⟩ fun p_7 =>
+                Expr.jnz (Arg.var p_7.fst)
+                  (Expr.let_ ⟨OpCode.zext 32 64, (Arg.var ul, PUnit.unit)⟩ fun p_8 =>
+                  Expr.let_ ⟨OpCode.mul i64,
+                    (Arg.var p_8.fst, Arg.imm 4, PUnit.unit)⟩ fun p_9 =>
+                  Expr.let_ ⟨OpCode.add i64,
+                    (Arg.var occPtr, Arg.var p_9.fst, PUnit.unit)⟩ fun p_10 =>
+                  Expr.let_ ⟨OpCode.zext 32 64, (Arg.var ul, PUnit.unit)⟩ fun p_11 =>
+                  Expr.let_ ⟨OpCode.sext 32 64, (Arg.imm 1, PUnit.unit)⟩ fun p_12 =>
+                  Expr.let_ ⟨OpCode.shl i64,
+                    (Arg.var p_11.fst, Arg.var p_12.fst, PUnit.unit)⟩ fun p_13 =>
+                  Expr.let_ ⟨OpCode.add i64,
+                    (Arg.var p_13.fst, Arg.imm 1, PUnit.unit)⟩ fun p_14 =>
+                  Expr.let_ ⟨OpCode.mul i64,
+                    (Arg.var p_14.fst, Arg.imm 4, PUnit.unit)⟩ fun p_15 =>
+                  Expr.let_ ⟨OpCode.add i64,
+                    (Arg.var wvPtr, Arg.var p_15.fst, PUnit.unit)⟩ fun p_16 =>
+                  Expr.load i32 (Arg.var p_16.fst) fun ld_wv =>
+                  Expr.store (t := i32) (Arg.var ld_wv) (Arg.var p_10.fst)
+                    (Expr.jump Js_if.fst PUnit.unit))
+                  (Expr.jump Js_if.fst PUnit.unit))
+            cont)
+        Blocks.nil)
+    fun Js => Expr.jump Js.fst (Arg.var p0_init, PUnit.unit)
+
+private theorem sub_sync_prop_occ_wp (Γ : Env) (Q : Post [i64]) (X : XPost)
+    (hp trlPtr occPtr wvPtr nlits p0_init : BitVec 64) (h : FullHdr)
+    (trl occ0 wv : List (BitVec 32)) (R_sub : Mem 64 → Prop)
+    (cont : Expr Val Cont [i64]) (m0 : Mem 64)
+    (hprop_trl : h.propagated.toNat ≤ trl.length) (htrl_lt : trl.length < 2 ^ 62)
+    (hnl_occ : nlits.toNat ≤ occ0.length) (hnl_wv : 2 * nlits.toNat ≤ wv.length)
+    (hm0 : (Eq (h.At hp) ⋆ array (t := i32) trlPtr trl ⋆ array (t := i32) occPtr occ0 ⋆
+      array (t := i32) wvPtr wv ⋆ R_sub) m0)
+    (hCont : ∀ (occ' : List (BitVec 32)) (m' : Mem 64),
+      occ'.length = occ0.length →
+      (Eq (h.At hp) ⋆ array (t := i32) trlPtr trl ⋆ array (t := i32) occPtr occ' ⋆
+        array (t := i32) wvPtr wv ⋆ R_sub) m' →
+      wp Γ Q X cont m') :
+    wp Γ Q X (subSyncPropOccAst hp trlPtr occPtr wvPtr nlits p0_init cont) m0 := by
+  unfold subSyncPropOccAst
+  let JInv : List (BitVec 32) → Mem 64 → Prop := fun occ m =>
+    occ.length = occ0.length ∧
+    (Eq (h.At hp) ⋆ array (t := i32) trlPtr trl ⋆ array (t := i32) occPtr occ ⋆
+      array (t := i32) wvPtr wv ⋆ R_sub) m
+  let Inv : (BitVec 64 × List (BitVec 32)) → Mem 64 → Prop := fun (_pv, occ) m => JInv occ m
+  refine wp_while_state1 (t := i64) (α := BitVec 64 × List (BitVec 32)) (fun s => s.1)
+    (fun s => h.propagated.toNat - s.1.toNat) Inv ?_ ?_
+  · intro _ hJ
+    sym =>
+      fsteps_nogrp
+      ftactic => exact hJ (p0_init, occ0) m0 ⟨rfl, hm0⟩
+  · rintro _ ⟨pv, occ⟩ m ⟨hlen, hm⟩ hJ
+    rw [Blocks.get_here]; dsimp only
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hpv_lt : pv.toNat < h.propagated.toNat := by assumption
+          have hpv_trl : pv.toNat < trl.length := by omega
+          have hpv1 : (pv + 1).toNat = pv.toNat + 1 := by rw [BitVec.toNat_add]; simp; omega
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              refine wp_join_state0 (α := List (BitVec 32)) JInv ?_ ?_
+              · intro _ occ' m' ⟨hlen', hm'⟩
+                rw [Blocks.get_here]
+                sym =>
+                  fsteps_nogrp
+                  ftactic =>
+                    exact hJ (pv + 1, occ') m' (by dsimp only; rw [hpv1]; omega) ⟨hlen', hm'⟩
+              · intro _ hIf
+                sym =>
+                  fsteps_nogrp
+                  · ftactic =>
+                      have hul_lt : trl[pv.toNat].toNat < nlits.toNat := by
+                        grind [Common.bv32_setWidth64_toNat]
+                      have hul_occ : trl[pv.toNat].toNat < occ.length := by omega
+                      have hul_wv : 2 * trl[pv.toNat].toNat + 1 < wv.length := by omega
+                      sym =>
+                        fsteps_nogrp
+                        ftactic =>
+                          rename_i m' occ' _ hocc'_len hm'
+                          exact hIf occ' m' ⟨hocc'_len.trans hlen, by framecalc using hm'⟩
+                  · ftactic => exact hIf occ m ⟨hlen, hm⟩
+      · ftactic => exact hCont occ m hlen hm
+
+public theorem sub_sync_prop_occ_inv {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {hp trlPtr occPtr wvPtr nlits p0_init : BitVec 64}
+    {h0 h : FullHdr} {vs0 vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
+    {cont : Expr Val Cont [i64]}
+    (hs : SubsumeInv F F0 F_cur hp h0 vs0 R h vs m)
+    (htrl : trlPtr = h.trail) (hocc : occPtr = h.work_stk2) (hwv : wvPtr = h.watch_vec)
+    (hnlits : nlits.toNat = 2 * h.cur_vars.toNat)
+    (hK : ∀ (vs' : ArrVals) (m' : Mem 64),
+      vs'.red_refs = vs.red_refs →
+      SubsumeInv F F0 F_cur hp h0 vs0 R h vs' m' → wp Γ Q X cont m') :
+    wp Γ Q X (subSyncPropOccAst hp trlPtr occPtr wvPtr nlits p0_init cont) m := by
+  subst htrl; subst hocc; subst hwv
+  have htrl_len : vs.trail.length = h.max_vars.toNat := hs.lens .trail (by decide)
+  have hocc_len : vs.work_stk2.length = 2 * h.max_vars.toNat := hs.lens .work_stk2 (by decide)
+  have hwv_len : vs.watch_vec.length = 4 * h.max_vars.toNat := hs.lens .watch_vec (by decide)
+  have hmv_lt := hs.bounds.max_vars_lt; unfold dimacsBound at hmv_lt
+  have hcv_le := hs.bounds.cur_vars_le
+  have hte_le := hs.bounds.trail_end_le
+  have hpr_le := hs.bounds.propagated_le
+  have hm := hs.mem
+  rw [ArrSet.carve (h := h) (as := forwardSubArrs) (vs := vs) subTrlOccWvArrs
+    subTrlOccWvArrs_sub forwardSubArrs_nodup subTrlOccWvArrs_nodup] at hm
+  simp only [subTrlOccWvArrs, ArrSet.cons, ArrSet.nil, arrAtom] at hm
+  refine sub_sync_prop_occ_wp Γ Q X hp h.trail h.work_stk2 h.watch_vec nlits p0_init h
+    vs.trail vs.work_stk2 vs.watch_vec _ cont m (by omega) (by omega) (by omega) (by omega)
+    (sub_sep_trl3.mp (sub_sep_arr3.mp hm)) ?_
+  intro occ' m' hlen' hm'
+  exact hK { vs with work_stk2 := occ' } m' rfl
+    (sub_set_occ_trl hs (hlen'.trans hocc_len) (sub_sep_trl3.mpr hm'))
 
 end LeanQbe.T.Examples.Kissat.Proofs.Forward

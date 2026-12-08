@@ -45,6 +45,8 @@ open LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 @[expose] public def subRrArArrs : List ArrayFieldTag := [.red_refs, .arena]
 @[expose] public def subFlRrArArrs : List ArrayFieldTag := [.flags, .red_refs, .arena]
 @[expose] public def subFlArArrs : List ArrayFieldTag := [.flags, .arena]
+@[expose] public def subOccWvArrs : List ArrayFieldTag := [.work_stk2, .watch_vec]
+@[expose] public def subTrlOccWvArrs : List ArrayFieldTag := [.trail, .work_stk2, .watch_vec]
 
 public theorem subFlagsArrs_sub : subFlagsArrs ⊆ forwardSubArrs := by decide
 public theorem subFlagsArrs_nodup : subFlagsArrs.Nodup := by decide
@@ -56,6 +58,10 @@ public theorem subFlRrArArrs_sub : subFlRrArArrs ⊆ forwardSubArrs := by decide
 public theorem subFlRrArArrs_nodup : subFlRrArArrs.Nodup := by decide
 public theorem subFlArArrs_sub : subFlArArrs ⊆ forwardSubArrs := by decide
 public theorem subFlArArrs_nodup : subFlArArrs.Nodup := by decide
+public theorem subOccWvArrs_sub : subOccWvArrs ⊆ forwardSubArrs := by decide
+public theorem subOccWvArrs_nodup : subOccWvArrs.Nodup := by decide
+public theorem subTrlOccWvArrs_sub : subTrlOccWvArrs ⊆ forwardSubArrs := by decide
+public theorem subTrlOccWvArrs_nodup : subTrlOccWvArrs.Nodup := by decide
 
 public theorem sub_sep_arr1 {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64} :
     (P0 ⋆ ((P1 ⋆ emp) ⋆ P2) ⋆ P3 ⋆ P4) m ↔ (P0 ⋆ P1 ⋆ P3 ⋆ (P2 ⋆ P4)) m := by
@@ -131,6 +137,44 @@ public theorem sub_set_flags {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur : List (L
       rfl rfl rfl rfl rfl rfl rfl rfl rfl,
     hs.lm, hs.nodup, hs.refs, hs.gu23,
     by fcarve [.flags]; dsimp only [ArrSet.cons, ArrSet.nil, arrAtom, vs']; framecalc using hm'⟩
+
+public theorem sub_set_occ {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals} {R : Mem 64 → Prop} {m m' : Mem 64}
+    {occ' : List (BitVec 32)}
+    (hs : SubsumeInv F F0 F_cur hp h0 vs0 R h vs m)
+    (hocc' : occ'.length = 2 * h.max_vars.toNat)
+    (hm' : (Eq (h.At hp) ⋆ array (t := i32) h.work_stk2 occ' ⋆
+      array (t := i32) h.watch_vec vs.watch_vec ⋆ F hp h ⋆
+      (ArrSet h (forwardSubArrs.filter (· ∉ subOccWvArrs)) vs ⋆ R)) m') :
+    let vs' := { vs with work_stk2 := occ' }
+    SubsumeInv F F0 F_cur hp h0 vs0 R h vs' m' := by
+  intro vs'
+  exact ⟨hs.frame, hs.bounds, hs.cap, arrLensOk_set hs.lens .work_stk2 occ' hocc',
+    coreWitnessInv_congr hs.wit rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
+      rfl rfl rfl rfl rfl rfl rfl rfl rfl,
+    hs.lm, hs.nodup, hs.refs, hs.gu23,
+    by fcarve [.work_stk2, .watch_vec]
+       dsimp only [ArrSet.cons, ArrSet.nil, arrAtom, vs']
+       framecalc using hm'⟩
+
+public theorem sub_set_occ_trl {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals} {R : Mem 64 → Prop} {m m' : Mem 64}
+    {occ' : List (BitVec 32)}
+    (hs : SubsumeInv F F0 F_cur hp h0 vs0 R h vs m)
+    (hocc' : occ'.length = 2 * h.max_vars.toNat)
+    (hm' : (Eq (h.At hp) ⋆ array (t := i32) h.trail vs.trail ⋆
+      array (t := i32) h.work_stk2 occ' ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆ F hp h ⋆
+      (ArrSet h (forwardSubArrs.filter (· ∉ subTrlOccWvArrs)) vs ⋆ R)) m') :
+    let vs' := { vs with work_stk2 := occ' }
+    SubsumeInv F F0 F_cur hp h0 vs0 R h vs' m' := by
+  intro vs'
+  exact ⟨hs.frame, hs.bounds, hs.cap, arrLensOk_set hs.lens .work_stk2 occ' hocc',
+    coreWitnessInv_congr hs.wit rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
+      rfl rfl rfl rfl rfl rfl rfl rfl rfl,
+    hs.lm, hs.nodup, hs.refs, hs.gu23,
+    by fcarve [.trail, .work_stk2, .watch_vec]
+       dsimp only [ArrSet.cons, ArrSet.nil, arrAtom, vs']
+       framecalc using hm'⟩
 
 public theorem sub_set_ant_sz {F : FwdExtraFrame} (hF : FwdFrameOk F)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr}
@@ -450,18 +494,20 @@ public theorem sub_call_connect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
   have hm := hs.mem
   refine wp_call_of_spec _ _ (hConn _ m _ X ?_)
   dsimp only [forwardConnectSubsumerSpecWith, vals, Arg.val]
-  refine ⟨h, F_cur, vs.flags, vs.arena, vs.watch_vec, vs.watch_stk, vs.wsort, _,
+  refine ⟨h, F_cur, vs.flags, vs.arena, vs.watch_vec, vs.watch_stk, vs.wsort, vs.work_stk2, _,
     ⟨hs.bounds.max_vars_lt, hs.bounds.arena_cap_lt, hs.bounds.wcap_lt, hs.bounds.cur_vars_le,
      hs.bounds.arena_len_le, hs.bounds.wlen_le, hlens .flags (by decide),
      hlens .arena (by decide), hlens .watch_vec (by decide), hlens .watch_stk (by decide),
-     hlens .wsort (by decide), hdm⟩,
+     hlens .wsort (by decide), hlens .work_stk2 (by decide), hdm⟩,
     hs.wit.arena, hs.denseWatches hdm0, href, by framecalc using hm, ?_⟩
-  intro oom' wl' wu' wvec' wstk' wsort' m' hcok' hdw' hm'
+  intro oom' wl' wu' wvec' wstk' wsort' occ' m' hcok' hdw' hm'
   let h' := ((h.set_oom oom').set_wlen wl').set_wusable wu'
-  let vs' := { vs with watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
+  let vs' :=
+    { vs with watch_vec := wvec', watch_stk := wstk', wsort := wsort', work_stk2 := occ' }
   have hlen' : ArrLensOk h' forwardSubArrs vs' :=
-    arrLensOk_set (arrLensOk_set (arrLensOk_set hlens .watch_vec wvec' hcok'.wvec_len)
-      .watch_stk wstk' hcok'.wstk_len) .wsort wsort' hcok'.wsort_len
+    arrLensOk_set (arrLensOk_set (arrLensOk_set (arrLensOk_set hlens .watch_vec wvec'
+      hcok'.wvec_len) .watch_stk wstk' hcok'.wstk_len) .wsort wsort' hcok'.wsort_len)
+      .work_stk2 occ' hcok'.occ_len
   exact hK h' vs' m'
     ⟨hs.frame.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl,
        hs.frame.cur_level_zero⟩,
@@ -473,7 +519,7 @@ public theorem sub_call_connect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
        hs.wit.srch_ok,
      hs.lm, hs.nodup, hs.refs, hs.gu23,
      by rw [← ArrSet.congr_hdr (h := h) (h' := h') rfl]
-        fcarve [.flags, .arena, .watch_vec, .watch_stk, .wsort]
+        fcarve [.flags, .arena, .watch_vec, .watch_stk, .wsort, .work_stk2]
         dsimp only [ArrSet.cons, ArrSet.nil, arrAtom, vs']
         framecalc using hm'⟩ rfl
 
