@@ -21,7 +21,7 @@ and `LeanQbe.T.Asm.serializeCodeBlobElf64`:
    `max 8 inp.rodataAlign`), and `.note.GNU-stack` `sh_flags = 0` (non-executable stack).
 3. **Relocation Table (`.rela.text`)**: exact `24 * inp.relocs.length` size (`0` when closed
    `inp.relocs = []`), every `r ∈ inp.relocs` validated for machine compatibility, in-bounds
-   `r.offset ≤ inp.text.size`, valid symbol index, and exact 24-byte `Elf64_Rela` encoding.
+   4-byte slot `r.offset + 4 ≤ inp.text.size`, valid symbol index, and exact 24-byte `Elf64_Rela`.
 4. **Symbol & String Tables (`.symtab`, `.strtab`, `.shstrtab`)**: mandatory `STN_UNDEF`
    entry `0`, strict ELF64 ABI `STB_LOCAL` (`< sh_info`) before `STB_GLOBAL` (`≥ sh_info`)
    partition, exact 24-byte `Elf64_Sym` encoding (`STT_FUNC` in `.text`, `STT_OBJECT` in `.rodata`)
@@ -688,12 +688,13 @@ private theorem strTab_intern_sound (st : StrTab) (s : String) (hwf : StrTabWf s
         exact hasCStrAt_append (hwf.2.2 s' off' hget')
     · rw [Std.HashMap.get?_insert]; simp
 
-private theorem validateSymDef_ok {hasRodata : Bool} {rodataSize : Nat} {s : ElfSymDef}
-    (h : validateSymDef hasRodata rodataSize s = .ok ()) :
+private theorem validateSymDef_ok {hasRodata : Bool} {textSize rodataSize : Nat} {s : ElfSymDef}
+    (h : validateSymDef hasRodata textSize rodataSize s = .ok ()) :
     !s.name.isEmpty = true ∧
     (s.inRodata = true →
       hasRodata = true ∧ s.isDefined = true ∧ s.isFunc = false ∧
-      s.textOff + s.size ≤ rodataSize) := by
+      s.textOff + s.size ≤ rodataSize) ∧
+    (s.isDefined = true → s.inRodata = false → s.textOff + s.size ≤ textSize) := by
   unfold validateSymDef at h
   split at h
   · cases h
@@ -705,25 +706,29 @@ private theorem validateSymDef_ok {hasRodata : Bool} {rodataSize : Nat} {s : Elf
         · cases h
         · split at h
           · cases h
-          · refine ⟨by simp_all, fun hr => ?_⟩
-            simp_all [Nat.not_lt]
+          · split at h
+            · cases h
+            · refine ⟨by simp_all, fun hr => ?_, fun hd hn => ?_⟩
+              · simp_all [Nat.not_lt]
+              · simp_all [Nat.not_lt]
 
 /-- Helper: unfolding `for s in xs` inside `Except String` for `localSyms`/`globalSyms`. -/
-private def buildSymLoop1 (hasRodata : Bool) (rodataSize : Nat) (syms : List ElfSymDef)
-    (seen : Std.HashMap String Bool) (loc glob : List ElfSymDef) :
+private def buildSymLoop1 (hasRodata : Bool) (textSize rodataSize : Nat)
+    (syms : List ElfSymDef) (seen : Std.HashMap String Bool)
+    (loc glob : List ElfSymDef) :
     Except String (Std.HashMap String Bool × List ElfSymDef × List ElfSymDef) :=
   match syms with
   | [] => .ok (seen, loc, glob)
   | s :: rest => do
-    validateSymDef hasRodata rodataSize s
+    validateSymDef hasRodata textSize rodataSize s
     if seen.contains s.name then
       .error s!"Elf64: duplicate symbol '{s.name}'"
     else
       let seen' := seen.insert s.name true
       if s.isDefined && !s.isGlobal then
-        buildSymLoop1 hasRodata rodataSize rest seen' (loc ++ [s]) glob
+        buildSymLoop1 hasRodata textSize rodataSize rest seen' (loc ++ [s]) glob
       else
-        buildSymLoop1 hasRodata rodataSize rest seen' loc (glob ++ [s])
+        buildSymLoop1 hasRodata textSize rodataSize rest seen' loc (glob ++ [s])
 
 private def buildSymLoop2 (mach : ElfMach) (relocs : List ElfReloc)
     (seen : Std.HashMap String Bool) (glob : List ElfSymDef) :
@@ -778,10 +783,10 @@ private def buildIndexedSymsLoop (mkEnt : ElfSymDef → Nat → SymEntry) (xs : 
     let (off, st') := st.intern s.name
     buildIndexedSymsLoop mkEnt rest st' (ents.push (mkEnt s off)) (idxMap.insert s.name ents.size)
 
-private theorem forIn_loop1_eq (hasRodata : Bool) (rodataSize : Nat) (syms : List ElfSymDef)
-    (seen : Std.HashMap String Bool) (loc glob : List ElfSymDef) :
+private theorem forIn_loop1_eq (hasRodata : Bool) (textSize rodataSize : Nat)
+    (syms : List ElfSymDef) (seen : Std.HashMap String Bool) (loc glob : List ElfSymDef) :
     (forIn (m := Except String) syms (seen, loc, glob) fun s __s => do
-      validateSymDef hasRodata rodataSize s
+      validateSymDef hasRodata textSize rodataSize s
       if __s.fst.contains s.name = true then do
         throw s!"Elf64: duplicate symbol '{s.name}'"
         pure (ForInStep.yield (__s.fst, __s.snd.fst, __s.snd.snd))
@@ -789,13 +794,13 @@ private theorem forIn_loop1_eq (hasRodata : Bool) (rodataSize : Nat) (syms : Lis
         pure (ForInStep.yield (__s.fst.insert s.name true, __s.snd.fst ++ [s], __s.snd.snd))
       else
         pure (ForInStep.yield (__s.fst.insert s.name true, __s.snd.fst, __s.snd.snd ++ [s]))) =
-      buildSymLoop1 hasRodata rodataSize syms seen loc glob := by
+      buildSymLoop1 hasRodata textSize rodataSize syms seen loc glob := by
   induction syms generalizing seen loc glob with
   | nil => rfl
   | cons s rest ih =>
     rw [List.forIn_cons]
     simp only [buildSymLoop1]
-    cases hv : validateSymDef hasRodata rodataSize s with
+    cases hv : validateSymDef hasRodata textSize rodataSize s with
     | error e => simp [bind, Except.bind]
     | ok u =>
       simp only [bind, Except.bind]
@@ -918,7 +923,7 @@ private theorem nodup_snoc_right {loc glob : List ElfSymDef} {s : ElfSymDef}
   refine ⟨hNodup, by simp, fun a ha b hb heq => ?_⟩
   subst heq; simp only [List.mem_singleton] at hb; subst hb; exact hnotmem ha
 
-private theorem buildSymLoop1_inv (hasRodata : Bool) (rodataSize : Nat)
+private theorem buildSymLoop1_inv (hasRodata : Bool) (textSize rodataSize : Nat)
     (syms : List ElfSymDef)
     (seen seen' : Std.HashMap String Bool) (loc glob loc' glob' : List ElfSymDef)
     (hSeen : ∀ x, seen.contains x = true ↔ x ∈ loc.map (·.name) ++ glob.map (·.name))
@@ -928,7 +933,8 @@ private theorem buildSymLoop1_inv (hasRodata : Bool) (rodataSize : Nat)
     (hSymNul : ∀ s ∈ syms, hasNulByte s.name = false)
     (hLocNul : ∀ s ∈ loc, hasNulByte s.name = false)
     (hGlobNul : ∀ s ∈ glob, hasNulByte s.name = false)
-    (h : buildSymLoop1 hasRodata rodataSize syms seen loc glob = .ok (seen', loc', glob')) :
+    (h : buildSymLoop1 hasRodata textSize rodataSize syms seen loc glob =
+      .ok (seen', loc', glob')) :
     (∀ x, seen'.contains x = true ↔ x ∈ loc'.map (·.name) ++ glob'.map (·.name)) ∧
     (loc'.map (·.name) ++ glob'.map (·.name)).Nodup ∧
     (∀ s ∈ loc', s.isDefined = true ∧ s.isGlobal = false) ∧
@@ -937,6 +943,7 @@ private theorem buildSymLoop1_inv (hasRodata : Bool) (rodataSize : Nat)
       (s.inRodata = true →
         hasRodata = true ∧ s.isDefined = true ∧ s.isFunc = false ∧
         s.textOff + s.size ≤ rodataSize) ∧
+      (s.isDefined = true → s.inRodata = false → s.textOff + s.size ≤ textSize) ∧
       ((s.isDefined && !s.isGlobal) = true → s ∈ loc') ∧
       ((s.isDefined && !s.isGlobal) = false → s ∈ glob')) ∧
     (∀ s ∈ loc, s ∈ loc') ∧ (∀ s ∈ glob, s ∈ glob') ∧
@@ -952,11 +959,11 @@ private theorem buildSymLoop1_inv (hasRodata : Bool) (rodataSize : Nat)
     have hsNul := hSymNul s List.mem_cons_self
     have hrNul : ∀ t ∈ rest, hasNulByte t.name = false :=
       fun t ht => hSymNul t (List.mem_cons_of_mem _ ht)
-    cases hv : validateSymDef hasRodata rodataSize s with
+    cases hv : validateSymDef hasRodata textSize rodataSize s with
     | error e => simp [hv, bind, Except.bind] at h
     | ok u =>
       simp only [hv, bind, Except.bind] at h
-      have ⟨hne, hro⟩ := validateSymDef_ok hv
+      have ⟨hne, hro, htx⟩ := validateSymDef_ok hv
       by_cases hc : seen.contains s.name = true
       · simp [hc] at h
       · simp only [hc, Bool.false_eq_true, ↓reduceIte] at h
@@ -992,7 +999,7 @@ private theorem buildSymLoop1_inv (hasRodata : Bool) (rodataSize : Nat)
           refine ⟨r1, r2, r3, r4, ?_, fun x hx => r6 x (List.mem_append_left _ hx), r7, r8, r9⟩
           intro t ht
           rcases List.mem_cons.mp ht with rfl | htl
-          · exact ⟨hne, hro,
+          · exact ⟨hne, hro, htx,
               fun _ => r6 t (List.mem_append_right _ List.mem_cons_self),
               fun hf => absurd hlg (by simp [hf])⟩
           · exact r5 t htl
@@ -1013,7 +1020,7 @@ private theorem buildSymLoop1_inv (hasRodata : Bool) (rodataSize : Nat)
           refine ⟨r1, r2, r3, r4, ?_, r6, fun x hx => r7 x (List.mem_append_left _ hx), r8, r9⟩
           intro t ht
           rcases List.mem_cons.mp ht with rfl | htl
-          · exact ⟨hne, hro, fun ht' => absurd ht' hlg,
+          · exact ⟨hne, hro, htx, fun ht' => absurd ht' hlg,
               fun _ => r7 t (List.mem_append_right _ List.mem_cons_self)⟩
           · exact r5 t htl
 
@@ -1272,10 +1279,14 @@ theorem buildSymTab_sound (inp : Elf64Input) (entries : Array SymEntry) (shInfo 
       !r.sym.isEmpty = true ∧ hasNulByte r.sym = false ∧
       ∃ idx, 0 < idx ∧ idx < entries.size ∧ idxMap.get? r.sym = some idx ∧
         HasCStrAt strtab.bytes entries[idx]!.stName r.sym) ∧
-    (∀ ms ∈ inp.mapSyms, ms.name.isEmpty = false ∧ hasNulByte ms.name = false) ∧
+    (∀ ms ∈ inp.mapSyms,
+      ms.name.isEmpty = false ∧ hasNulByte ms.name = false ∧ ms.textOff ≤ inp.text.size) ∧
     (∀ s ∈ inp.syms, s.inRodata = true →
       inp.rodata.isEmpty = false ∧ s.isDefined = true ∧ s.isFunc = false ∧
-      s.textOff + s.size ≤ inp.rodata.size) := by
+      s.textOff + s.size ≤ inp.rodata.size) ∧
+    (∀ s ∈ inp.syms,
+      s.isDefined = true → s.inRodata = false → s.textOff + s.size ≤ inp.text.size) ∧
+    entries.size < 4294967296 ∧ strtab.bytes.size < 4294967296 := by
   unfold buildSymTab at h
   by_cases hsn : (inp.syms.any (fun s => hasNulByte s.name)) = true
   · simp [hsn, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at h
@@ -1283,22 +1294,28 @@ theorem buildSymTab_sound (inp : Elf64Input) (entries : Array SymEntry) (shInfo 
   by_cases hrn : (inp.relocs.any (fun r => hasNulByte r.sym)) = true
   · simp [hrn, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at h
   simp only [Bool.eq_false_iff.mpr hrn, Bool.false_eq_true, ↓reduceIte] at h
-  by_cases hmn : (inp.mapSyms.any (fun ms => ms.name.isEmpty || hasNulByte ms.name)) = true
+  by_cases hmn :
+      (inp.mapSyms.any (fun ms =>
+        ms.name.isEmpty || hasNulByte ms.name || ms.textOff > inp.text.size)) = true
   · simp [hmn, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at h
   simp only [Bool.eq_false_iff.mpr hmn, Bool.false_eq_true, ↓reduceIte] at h
   have hSymNul : ∀ s ∈ inp.syms, hasNulByte s.name = false := by
     intro s hs; exact Bool.eq_false_iff.mpr fun ht => hsn (List.any_eq_true.mpr ⟨s, hs, ht⟩)
   have hRelNul : ∀ r ∈ inp.relocs, hasNulByte r.sym = false := by
     intro r hr; exact Bool.eq_false_iff.mpr fun ht => hrn (List.any_eq_true.mpr ⟨r, hr, ht⟩)
-  have hMapOk : ∀ ms ∈ inp.mapSyms, ms.name.isEmpty = false ∧ hasNulByte ms.name = false := by
+  have hMapOk : ∀ ms ∈ inp.mapSyms,
+      ms.name.isEmpty = false ∧ hasNulByte ms.name = false ∧ ms.textOff ≤ inp.text.size := by
     intro ms hms
     refine ⟨Bool.eq_false_iff.mpr fun ht =>
         hmn (List.any_eq_true.mpr ⟨ms, hms, by simp [ht]⟩),
       Bool.eq_false_iff.mpr fun ht =>
-        hmn (List.any_eq_true.mpr ⟨ms, hms, by simp [ht]⟩)⟩
+        hmn (List.any_eq_true.mpr ⟨ms, hms, by simp [ht]⟩),
+      Nat.le_of_not_lt fun hgt =>
+        hmn (List.any_eq_true.mpr ⟨ms, hms, by simp [hgt]⟩)⟩
   simp only [forIn_loop1_eq, forIn_loop2_eq, forIn_mapSyms_eq, forIn_localSyms_eq,
     forIn_globalSyms_eq] at h
-  cases hl1 : buildSymLoop1 (!inp.rodata.isEmpty) inp.rodata.size inp.syms {} [] [] with
+  cases hl1 : buildSymLoop1 (!inp.rodata.isEmpty) inp.text.size inp.rodata.size
+      inp.syms {} [] [] with
   | error e => simp [hl1, bind, Except.bind] at h
   | ok p1 =>
     rcases p1 with ⟨seen1, loc, glob1⟩
@@ -1314,17 +1331,26 @@ theorem buildSymTab_sound (inp : Elf64Input) (entries : Array SymEntry) (shInfo 
             { stName := 0, stInfo := 3, stOther := 0, stShndx := 1, stValue := 0, stSize := 0 }]
         else
           #[{ stName := 0, stInfo := 0, stOther := 0, stShndx := 0, stValue := 0, stSize := 0 }]
-      have hEqFinal :
+      have hU32 :
           (let r1 := buildMapSymsLoop inp.mapSyms StrTab.empty initEnts
            let r2 := buildIndexedSymsLoop mkLocalSymEntry loc r1.1 r1.2 {}
            let r3 := buildIndexedSymsLoop mkGlobalSymEntry glob2 r2.1 r2.2.1 r2.2.2
-           (r3.2.1, r2.2.1.size, r3.1, r3.2.2)) = (entries, shInfo, strtab, idxMap) := by
+           (r3.2.1.size < 4294967296 ∧ r3.1.bytes.size < 4294967296) ∧
+           (r3.2.1, r2.2.1.size, r3.1, r3.2.2) = (entries, shInfo, strtab, idxMap)) := by
         cases hts : inp.emitTextSectionSym <;>
-          simpa [initEnts, hts] using h
+          simp only [initEnts, hts, Bool.false_eq_true, ↓reduceIte] at h ⊢
+        all_goals
+          split at h
+          · simp [throw, throwThe, MonadExceptOf.throw] at h
+          · rename_i hge
+            simp only [Bool.or_eq_true, decide_eq_true_eq, not_or, Nat.not_le] at hge
+            exact ⟨hge, Except.ok.inj h⟩
+      rcases hU32 with ⟨⟨hEntLt, hStrLt⟩, hEqFinal⟩
       simp only [Prod.mk.injEq] at hEqFinal
       rcases hEqFinal with ⟨rfl, rfl, rfl, rfl⟩
       have ⟨hSeen1, hNodup1, hLoc1, _, hSyms1, _, _, hLocNul1, hGlobNul1⟩ :=
-        buildSymLoop1_inv (!inp.rodata.isEmpty) inp.rodata.size inp.syms {} seen1 [] [] loc glob1
+        buildSymLoop1_inv (!inp.rodata.isEmpty) inp.text.size inp.rodata.size inp.syms
+          {} seen1 [] [] loc glob1
           (fun x => by simp) List.nodup_nil (fun _ hm => by cases hm) (fun _ hm => by cases hm)
           hSymNul (fun _ hm => by cases hm) (fun _ hm => by cases hm) hl1
       have ⟨_, hNodup2, hGlobSub, hGlobNul2, hRels2⟩ :=
@@ -1347,7 +1373,7 @@ theorem buildSymTab_sound (inp : Elf64Input) (entries : Array SymEntry) (shInfo 
         · rcases (by omega : i = 0 ∨ i = 1) with rfl | rfl <;>
             exact ⟨by simp [initEnts, hts, symBind], by simpa [initEnts, hts] using hStSz⟩
       have ⟨hwfM, hSzM, hPresM, hLocM⟩ := buildMapSymsLoop_inv inp.mapSyms StrTab.empty initEnts
-        strTab_empty_wf hInitLocal (fun ms hms => (hMapOk ms hms).2)
+        strTab_empty_wf hInitLocal (fun ms hms => (hMapOk ms hms).2.1)
       let r1 := buildMapSymsLoop inp.mapSyms StrTab.empty initEnts
       have hPosM : 0 < r1.2.size := by dsimp only [r1]; omega
       have ⟨hwfL, hSzL, hPresL, hLocL, hMapL, hSymsL, _⟩ :=
@@ -1377,10 +1403,12 @@ theorem buildSymTab_sound (inp : Elf64Input) (entries : Array SymEntry) (shInfo 
         fun i hlt => (hEntsG i hlt).1, hMapG, ?_, ?_, hMapOk,
         fun s hs hro => by
           have ht := (hSyms1 s hs).2.1 hro
-          exact ⟨by simpa using ht.1, ht.2⟩⟩
+          exact ⟨by simpa using ht.1, ht.2⟩,
+        fun s hs hd hn => (hSyms1 s hs).2.2.1 hd hn,
+        hEntLt, hStrLt⟩
       · rw [hPresG 0 (by omega), hPresL 0 (by omega), hPresM 0 hInitSz, hInit0]
       · intro s hs
-        have ⟨hne, _, hInLoc, hInGlob⟩ := hSyms1 s hs
+        have ⟨hne, _, _, hInLoc, hInGlob⟩ := hSyms1 s hs
         refine ⟨hne, hSymNul s hs, ?_⟩
         by_cases hlg : (s.isDefined && !s.isGlobal) = true
         · have hsl := hInLoc hlg
@@ -1415,8 +1443,8 @@ private def serializeRelasLoop (textSize : Nat) (idxMap : Std.HashMap String Nat
   match relocs with
   | [] => .ok acc
   | r :: rest =>
-    if r.offset > textSize then
-      .error s!"Elf64: relocation offset {r.offset} exceeds .text size {textSize}"
+    if r.offset + 4 > textSize then
+      .error s!"Elf64: reloc slot [{r.offset}, {r.offset + 4}) exceeds .text size {textSize}"
     else
       match idxMap.get? r.sym with
       | none => .error s!"Elf64: missing symbol index for '{r.sym}'"
@@ -1431,8 +1459,8 @@ private def serializeRelasLoop (textSize : Nat) (idxMap : Std.HashMap String Nat
 private theorem forIn_relas_eq (textSize : Nat) (idxMap : Std.HashMap String Nat)
     (relocs : List ElfReloc) (acc : ByteArray) :
     (forIn (m := Except String) relocs acc fun r __s =>
-      if r.offset > textSize then do
-        throw s!"Elf64: relocation offset {r.offset} exceeds .text size {textSize}"
+      if r.offset + 4 > textSize then do
+        throw s!"Elf64: reloc slot [{r.offset}, {r.offset + 4}) exceeds .text size {textSize}"
         match idxMap.get? r.sym with
         | some symIdx =>
           pure (ForInStep.yield (pushI64LE (pushU64LE (pushU64LE __s (UInt64.ofNat r.offset))
@@ -1454,7 +1482,7 @@ private theorem forIn_relas_eq (textSize : Nat) (idxMap : Std.HashMap String Nat
   | cons r rest ih =>
     rw [List.forIn_cons]
     simp only [serializeRelasLoop]
-    by_cases ho : r.offset > textSize
+    by_cases ho : r.offset + 4 > textSize
     · simp [ho, throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
     · simp only [ho, ↓reduceIte]
       cases hg : idxMap.get? r.sym with
@@ -1469,7 +1497,7 @@ private theorem serializeRelasLoop_sound (textSize : Nat) (idxMap : Std.HashMap 
     ∃ tail, out = acc ++ tail ∧ tail.size = 24 * relocs.length ∧
       ∀ (j : Nat) (hj : j < relocs.length),
         let r := relocs[j]
-        r.offset ≤ textSize ∧
+        r.offset + 4 ≤ textSize ∧
         ∃ symIdx, idxMap.get? r.sym = some symIdx ∧
           let rInfo : UInt64 :=
             (UInt64.ofNat symIdx <<< 32) ||| UInt64.ofNat (relocTypeCode r.kind)
@@ -1481,7 +1509,7 @@ private theorem serializeRelasLoop_sound (textSize : Nat) (idxMap : Std.HashMap 
     exact ⟨ByteArray.empty, (ba_append_empty _).symm, rfl, fun j hj => by simp at hj⟩
   | cons r rest ih =>
     simp only [serializeRelasLoop] at h
-    by_cases ho : r.offset > textSize
+    by_cases ho : r.offset + 4 > textSize
     · simp [ho] at h
     · simp only [ho, ↓reduceIte] at h
       cases hg : idxMap.get? r.sym with
@@ -1672,7 +1700,7 @@ structure Elf64SoundWitness (inp : Elf64Input) (elf : ByteArray) where
   rela_entries :
     ∀ (j : Nat) (hj : j < inp.relocs.length),
       let r := inp.relocs[j]
-      r.offset ≤ inp.text.size ∧
+      r.offset + 4 ≤ inp.text.size ∧
       validateRelocMach inp.mach r.kind = .ok () ∧
       ∃ symIdx < symEntries.size,
         0 < symIdx ∧
@@ -1716,6 +1744,16 @@ structure Elf64SoundWitness (inp : Elf64Input) (elf : ByteArray) where
     ∀ s ∈ inp.syms, s.inRodata = true →
       inp.rodata.isEmpty = false ∧ s.isDefined = true ∧ s.isFunc = false ∧
       s.textOff + s.size ≤ inp.rodata.size
+  /-- Every defined `.text` symbol lies within `[0, inp.text.size]`. -/
+  sym_text_wf :
+    ∀ s ∈ inp.syms,
+      s.isDefined = true → s.inRodata = false → s.textOff + s.size ≤ inp.text.size
+  /-- Every mapping symbol is non-empty, NUL-free, and within `[0, inp.text.size]`. -/
+  mapSyms_wf :
+    ∀ ms ∈ inp.mapSyms,
+      ms.name.isEmpty = false ∧ hasNulByte ms.name = false ∧ ms.textOff ≤ inp.text.size
+  /-- `.symtab` entry count and `.strtab` byte length fit without 32-bit truncation. -/
+  symtab_u32_bounds : symEntries.size < 4294967296 ∧ strtabBytes.size < 4294967296
   /-- Every relocation targeting a declared `s ∈ inp.syms` resolves to `s`'s `.symtab` entry. -/
   rela_sym_matches :
     ∀ (j : Nat) (hj : j < inp.relocs.length),
@@ -1859,7 +1897,7 @@ theorem serializeElf64_sound (inp : Elf64Input) (elf : ByteArray)
         simp only [hrel, hsecNul, Bool.false_eq_true, ↓reduceIte, pure, Except.pure] at h
         have hSymSnd := buildSymTab_sound inp symEntries symShInfo strtab idxMap hsym
         rcases hSymSnd with ⟨hStrWf, hShPos, hShLe, hUndef0, hLocLt, hGlobGe, _, hIdxBnd,
-          hSymDefs, hRelSyms, _, hSymRo⟩
+          hSymDefs, hRelSyms, hMapOk, hSymRo, hSymTex, hSymEntU32, hStrU32⟩
         have hRelSnd := serializeRelasLoop_sound inp.text.size idxMap inp.relocs
           ByteArray.empty relaTail hrel
         rcases hRelSnd with ⟨relaTail', hRelaEq, hRelaSz, hRelaAt⟩
@@ -2121,6 +2159,9 @@ theorem serializeElf64_sound (inp : Elf64Input) (elf : ByteArray)
             have heq : symEntries[idx]! = symEntries[idx] := by simp [hlt]
             exact ⟨idx, hlt, hLocIdx, hGlobIdx, hMatch, heq ▸ hSymEntryAt idx hlt, hCStr⟩,
           sym_rodata_wf := hSymRo,
+          sym_text_wf := hSymTex,
+          mapSyms_wf := hMapOk,
+          symtab_u32_bounds := ⟨hSymEntU32, hStrU32⟩,
           rela_sym_matches := fun j hj s hs heq => by
             have ⟨_, symIdx, hg, hsz', hext'⟩ := hRelaAt j hj
             have ⟨_, _, idxS, hltS, hgS, _, _, hMatch, hCStrS⟩ := hSymDefs s hs
