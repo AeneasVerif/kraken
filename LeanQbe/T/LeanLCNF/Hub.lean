@@ -39,11 +39,13 @@ public import LeanQbe.T.LeanLCNF.LcnfC0TreeDemoProof
 public import LeanQbe.T.LeanLCNF.Lower
 public import LeanQbe.T.LeanLCNF.Lower1
 public import LeanQbe.T.LeanLCNF.Mono.Basic
+public import LeanQbe.T.LeanLCNF.Mono.ExplicitBoxing
 public import LeanQbe.T.LeanLCNF.Mono.ExtractElab
 public import LeanQbe.T.LeanLCNF.Mono.InlineSpecialize
 public import LeanQbe.T.LeanLCNF.Mono.LambdaLifting
 public import LeanQbe.T.LeanLCNF.Mono.PullFunDecls
 public import LeanQbe.T.LeanLCNF.Mono.Sem
+public import LeanQbe.T.LeanLCNF.Mono.ToImpure
 public import LeanQbe.T.LeanLCNF.Mono.ToMono
 public import LeanQbe.T.LeanLCNF.Passes.Control.CasesOpt
 public import LeanQbe.T.LeanLCNF.Passes.Control.FloatLet
