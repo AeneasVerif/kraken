@@ -405,11 +405,11 @@ into a `ByteArray` without any `String` literals or closures. -/
 
 /-- Emit a list of `Directive`s as an AT&T assembly `String` (matching `Kraken.X64.toATT`). -/
 @[expose] def printAsm0 (p : List Directive) : String :=
-  String.fromUTF8! (printAmd64Asm0NoTrail p)
+  (String.fromUTF8? (printAmd64Asm0NoTrail p)).getD ""
 
 /-- Emit a full module (`.text\n`, `.globl` lines, and AT&T directives) as a `String`. -/
 @[expose] def printModule0 (fnNames : List String) (p : List Directive) : String :=
-  String.fromUTF8! (printDir0Asm0 fnNames p)
+  (String.fromUTF8? (printDir0Asm0 fnNames p)).getD ""
 
 /-! ## 5. Extracted Impure LCNF Module for `CheckLeanQbe0Clean` Verification -/
 

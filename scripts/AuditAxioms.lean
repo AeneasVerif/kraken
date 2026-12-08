@@ -97,7 +97,7 @@ private def isInitModule (initMods : Std.HashSet Name) (env : Environment) (c : 
 private def isPureInitStubModule (m : Name) : Bool :=
   let s := m.toString
   m == `Init.Prelude || m == `Init.Core || m == `Init.WFComputable || m == `Init.WFExtrinsicFix ||
-    s.startsWith "Init.Data." || s.startsWith "Init.Control.Lawful" ||
+    s.startsWith "Init.Data." || s.startsWith "Init.Grind." || s.startsWith "Init.Control.Lawful" ||
     m == `Init.Control.Basic || m == `Init.Control.Id || m == `Init.Control.Option ||
     m == `Init.Control.Except || m == `Init.Control.State || m == `Init.Control.Reader
 

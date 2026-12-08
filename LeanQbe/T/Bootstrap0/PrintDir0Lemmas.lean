@@ -543,8 +543,7 @@ private theorem toATT_nil_eq : Kraken.X64.toATT [] = "" := by
     dsimp only [printAmd64Asm0NoTrail, PrintAsm0.emitDirsNoTrailLoop]
     rw [emptyWithCapacity_eq_empty, toUTF8_empty]
   rw [he] at h
-  have h2 := congrArg String.fromUTF8! h.symm
-  rwa [fromUTF8!_toUTF8, fromUTF8!_toUTF8] at h2
+  exact String.toByteArray_inj.mp h.symm
 
 private theorem toATT_append_nonempty (xs ys : _root_.Program) (hxs : xs ≠ []) (hys : ys ≠ [])
     (hxsub : ∀ d' ∈ xs, DirSubset0 d') (hysub : ∀ d' ∈ ys, DirSubset0 d') :
@@ -563,8 +562,7 @@ private theorem toATT_append_nonempty (xs ys : _root_.Program) (hxs : xs ≠ [])
     rw [emptyWithCapacity_eq_empty]
     exact hsplit
   rw [hxy, hx, hy, ba_push_eq_append _ 0x0a "\n" rfl, ← toUTF8_append, ← toUTF8_append] at hxy2
-  have hstr := congrArg String.fromUTF8! hxy2
-  rwa [fromUTF8!_toUTF8, fromUTF8!_toUTF8] at hstr
+  exact String.toByteArray_inj.mp hxy2
 
 private theorem toAmd64Program_cons (symName : Sym0 → Sym) (d : Dir0) (ds : List Dir0) :
     toAmd64Program symName (d :: ds) = dir0ToAmd64 symName d ++ toAmd64Program symName ds :=
