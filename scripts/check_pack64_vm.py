@@ -35,7 +35,21 @@ import sys
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable
+from typing import Iterable, Sequence
+
+
+DEFAULT_WARM_IR_DIR = (
+    Path.home()
+    / ".cache"
+    / "lean-qbe"
+    / "warm-main-wt"
+    / ".lake"
+    / "build"
+    / "ir"
+    / "LeanQbe"
+    / "T"
+    / "FastInterp"
+)
 
 
 HOT_FUNC_PREFIXES = (
@@ -100,6 +114,25 @@ class ObjCheckResult:
     indirect_jmp_counts: dict[str, int]
     rodata_sizes: dict[str, int]
     errors: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class _GitFreshnessIndex:
+    is_git_repo: bool
+    repo_root: Path | None
+    dirty_paths: frozenset[str]
+    commit_times: dict[str, int]
+
+
+@dataclass(frozen=True)
+class ArtifactFreshness:
+    artifact: Path
+    source: Path
+    origin: str
+    stale: bool
+    artifact_mtime: float
+    source_mtime: float | None
+    reason: str = ""
 
 
 def strip_lean_comments_keep_layout(text: str) -> str:
@@ -491,29 +524,92 @@ def _find_first_file(root: Path, rels: tuple[str, ...]) -> Path | None:
     return None
 
 
-def find_built_objs(root: Path, explicit_objs: list[str] | None = None) -> list[Path]:
+def resolve_warm_ir_dir(warm_dir: Path | None = None) -> Path | None:
+    """Resolve `warm-main-wt` FastInterp IR dir from either a worktree root or IR dir."""
+    cand = warm_dir if warm_dir is not None else DEFAULT_WARM_IR_DIR
+    nested = cand / ".lake/build/ir/LeanQbe/T/FastInterp"
+    if nested.is_dir():
+        return nested
+    if cand.is_dir():
+        return cand
+    return None
+
+
+def _artifact_mtime(art_path: Path) -> float:
+    """Return effective build timestamp, honoring Lake `.trace` / `.hash` restore times."""
+    art_mtime = art_path.stat().st_mtime
+    for suffix in (".trace", ".hash"):
+        sidecar = art_path.with_name(art_path.name + suffix)
+        if sidecar.is_file():
+            try:
+                art_mtime = max(art_mtime, sidecar.stat().st_mtime)
+            except OSError:
+                pass
+    return art_mtime
+
+
+def _pick_newer_artifact(
+    local_cand: Path | None, warm_cand: Path | None
+) -> tuple[Path, str] | None:
+    if local_cand is not None and warm_cand is not None:
+        try:
+            if _artifact_mtime(warm_cand) > _artifact_mtime(local_cand):
+                return (warm_cand, "warm")
+        except OSError:
+            pass
+        return (local_cand, "local")
+    if local_cand is not None:
+        return (local_cand, "local")
+    if warm_cand is not None:
+        return (warm_cand, "warm")
+    return None
+
+
+def select_built_objs_with_origin(
+    root: Path,
+    explicit_objs: list[str] | None = None,
+    *,
+    allow_warm_fallback: bool = True,
+    warm_dir: Path | None = None,
+) -> list[tuple[Path, str]]:
+    """Select `(obj_path, origin)` per FastInterp module, preferring newer local vs warm."""
     if explicit_objs:
-        return [Path(p) for p in explicit_objs]
-    objs: list[Path] = []
-    step_obj = _find_first_file(
-        root,
-        (
-            ".lake/build/ir/LeanQbe/T/FastInterp/Pack64VMStep.c.o.export",
-            ".lake/build/ir/LeanQbe/T/FastInterp/Pack64VMStep.c.o",
-        ),
-    )
-    if step_obj is not None:
-        objs.append(step_obj)
-    vm_obj = _find_first_file(
-        root,
-        (
-            ".lake/build/ir/LeanQbe/T/FastInterp/Pack64VM.c.o.export",
-            ".lake/build/ir/LeanQbe/T/FastInterp/Pack64VM.c.o",
-        ),
-    )
-    if vm_obj is not None:
-        objs.append(vm_obj)
-    return objs
+        return [(Path(p), "explicit") for p in explicit_objs]
+    local_ir = root / ".lake/build/ir/LeanQbe/T/FastInterp"
+    warm_ir = resolve_warm_ir_dir(warm_dir) if allow_warm_fallback else None
+    if warm_ir is not None:
+        try:
+            if warm_ir.resolve() == local_ir.resolve():
+                warm_ir = None
+        except OSError:
+            pass
+    selected: list[tuple[Path, str]] = []
+    for target in ("Pack64VMStep", "Pack64VM"):
+        rels = (f"{target}.c.o.export", f"{target}.c.o")
+        local_cand = _find_first_file(local_ir, rels) if local_ir.is_dir() else None
+        warm_cand = _find_first_file(warm_ir, rels) if warm_ir is not None else None
+        picked = _pick_newer_artifact(local_cand, warm_cand)
+        if picked is not None:
+            selected.append(picked)
+    return selected
+
+
+def find_built_objs(
+    root: Path,
+    explicit_objs: list[str] | None = None,
+    *,
+    allow_warm_fallback: bool = False,
+    warm_dir: Path | None = None,
+) -> list[Path]:
+    return [
+        p
+        for p, _ in select_built_objs_with_origin(
+            root,
+            explicit_objs,
+            allow_warm_fallback=allow_warm_fallback,
+            warm_dir=warm_dir,
+        )
+    ]
 
 
 def find_built_obj(root: Path, explicit_obj: str | None) -> Path | None:
@@ -521,6 +617,231 @@ def find_built_obj(root: Path, explicit_obj: str | None) -> Path | None:
         return Path(explicit_obj)
     objs = find_built_objs(root, None)
     return objs[0] if objs else None
+
+
+def select_default_c_files_with_origin(
+    root: Path,
+    explicit_c_files: list[str] | None = None,
+    *,
+    allow_warm_fallback: bool = True,
+    warm_dir: Path | None = None,
+) -> list[tuple[Path, str]]:
+    """Select `(c_path, origin)` for `--compile-c`, preferring newer local vs warm."""
+    if explicit_c_files:
+        return [(Path(p), "explicit") for p in explicit_c_files]
+    local_ir = root / ".lake/build/ir/LeanQbe/T/FastInterp"
+    warm_ir = resolve_warm_ir_dir(warm_dir) if allow_warm_fallback else None
+    if warm_ir is not None:
+        try:
+            if warm_ir.resolve() == local_ir.resolve():
+                warm_ir = None
+        except OSError:
+            pass
+    selected: list[tuple[Path, str]] = []
+    for target in ("Pack64VMStep", "Pack64VM"):
+        fname = f"{target}.c"
+        local_cand = (local_ir / fname) if (local_ir / fname).is_file() else None
+        warm_cand = (
+            (warm_ir / fname) if warm_ir is not None and (warm_ir / fname).is_file() else None
+        )
+        picked = _pick_newer_artifact(local_cand, warm_cand)
+        if picked is not None:
+            selected.append(picked)
+    return selected
+
+
+def _load_git_freshness_index(root: Path, src_paths: Iterable[Path]) -> _GitFreshnessIndex:
+    """Collect dirty flags and `git log -1 %ct` timestamps for tracked Pack64VM sources."""
+    inside = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "--is-inside-work-tree"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if inside.returncode != 0 or inside.stdout.strip() != "true":
+        return _GitFreshnessIndex(False, None, frozenset(), {})
+    top = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "--show-toplevel"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if top.returncode != 0 or not top.stdout.strip():
+        return _GitFreshnessIndex(False, None, frozenset(), {})
+    repo_root = Path(top.stdout.strip()).resolve()
+
+    rels: list[str] = []
+    seen: set[str] = set()
+    for sp in src_paths:
+        try:
+            rel = sp.resolve().relative_to(repo_root).as_posix()
+        except ValueError:
+            continue
+        if rel not in seen:
+            seen.add(rel)
+            rels.append(rel)
+    if not rels:
+        return _GitFreshnessIndex(True, repo_root, frozenset(), {})
+
+    dirty: set[str] = set()
+    st_res = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo_root),
+            "-c",
+            "core.quotepath=false",
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "-uall",
+            "--",
+            *rels,
+        ],
+        capture_output=True,
+        check=False,
+    )
+    if st_res.returncode == 0:
+        tokens = st_res.stdout.split(b"\0")
+        idx = 0
+        while idx < len(tokens):
+            tok = tokens[idx]
+            idx += 1
+            if len(tok) < 4:
+                continue
+            code = tok[:2].decode("utf-8", errors="replace")
+            rel_s = tok[3:].decode("utf-8", errors="replace")
+            dirty.add(rel_s)
+            if (code[0] in ("R", "C") or code[1] in ("R", "C")) and idx < len(tokens):
+                if tokens[idx]:
+                    dirty.add(tokens[idx].decode("utf-8", errors="replace"))
+                idx += 1
+
+    commit_times: dict[str, int] = {}
+    for rel in rels:
+        if rel in dirty:
+            continue
+        for cmd in (
+            [
+                "git",
+                "-C",
+                str(repo_root),
+                "-c",
+                "core.quotepath=false",
+                "log",
+                "--first-parent",
+                "--diff-merges=first-parent",
+                "-s",
+                "-1",
+                "--format=%ct",
+                "--",
+                rel,
+            ],
+            [
+                "git",
+                "-C",
+                str(repo_root),
+                "-c",
+                "core.quotepath=false",
+                "log",
+                "-s",
+                "-1",
+                "--format=%ct",
+                "--",
+                rel,
+            ],
+        ):
+            proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+            if proc.returncode == 0:
+                ts_str = proc.stdout.strip()
+                if ts_str.isdigit():
+                    commit_times[rel] = int(ts_str)
+                break
+
+    return _GitFreshnessIndex(True, repo_root, frozenset(dirty), commit_times)
+
+
+def _expected_source_for_artifact(
+    art_path: Path, root: Path, lean_src: Path, explicit_src: str | None = None
+) -> Path:
+    name = art_path.name
+    if "Pack64VMStep" in name:
+        if explicit_src:
+            return lean_src
+        step_src = root / "LeanQbe/T/FastInterp/Pack64VMStep.lean"
+        return step_src if step_src.is_file() else lean_src
+    if (
+        name.startswith("Pack64VM.")
+        or name.startswith("Pack64VM_")
+        or "_Pack64VM." in name
+        or art_path.stem == "Pack64VM"
+    ):
+        vm_src = root / "LeanQbe/T/FastInterp/Pack64VM.lean"
+        return vm_src if vm_src.is_file() else lean_src
+    return lean_src
+
+
+def _source_freshness_mtime(
+    src_path: Path, git_idx: _GitFreshnessIndex
+) -> tuple[bool, float | None]:
+    if not src_path.is_file():
+        return (False, None)
+    if git_idx.is_git_repo and git_idx.repo_root is not None:
+        try:
+            rel = src_path.resolve().relative_to(git_idx.repo_root).as_posix()
+        except ValueError:
+            rel = None
+        if (
+            rel is not None
+            and rel not in git_idx.dirty_paths
+            and rel in git_idx.commit_times
+        ):
+            return (True, float(git_idx.commit_times[rel]))
+    try:
+        return (True, src_path.stat().st_mtime)
+    except OSError:
+        return (False, None)
+
+
+def check_artifacts_freshness(
+    root: Path,
+    artifacts: Sequence[tuple[Path, str]],
+    lean_src: Path,
+    explicit_src: str | None = None,
+) -> list[ArtifactFreshness]:
+    """Compare each `.c.o*` / `.c` artifact timestamp against its `.lean` source timestamp."""
+    if not artifacts:
+        return []
+    sources = [
+        _expected_source_for_artifact(art, root, lean_src, explicit_src)
+        for art, _ in artifacts
+    ]
+    git_idx = _load_git_freshness_index(root, sources)
+    results: list[ArtifactFreshness] = []
+    for (art, origin), src in zip(artifacts, sources):
+        art_mtime = _artifact_mtime(art)
+        src_exists, src_mtime = _source_freshness_mtime(src, git_idx)
+        if not src_exists:
+            results.append(
+                ArtifactFreshness(art, src, origin, True, art_mtime, None, "missing-source")
+            )
+        elif src_mtime is not None and art_mtime < src_mtime:
+            results.append(
+                ArtifactFreshness(
+                    art,
+                    src,
+                    origin,
+                    True,
+                    art_mtime,
+                    src_mtime,
+                    f"art={int(art_mtime)}<src={int(src_mtime)}",
+                )
+            )
+        else:
+            results.append(
+                ArtifactFreshness(art, src, origin, False, art_mtime, src_mtime, "")
+            )
+    return results
 
 
 def compile_pack64_c_to_obj(c_path: Path, out_obj: Path, root: Path) -> None:
@@ -570,15 +891,7 @@ def compile_pack64_c_to_obj(c_path: Path, out_obj: Path, root: Path) -> None:
 
 
 def _find_default_c_files(root: Path) -> list[Path]:
-    c_files: list[Path] = []
-    for rel in (
-        ".lake/build/ir/LeanQbe/T/FastInterp/Pack64VMStep.c",
-        ".lake/build/ir/LeanQbe/T/FastInterp/Pack64VM.c",
-    ):
-        cand = root / rel
-        if cand.is_file():
-            c_files.append(cand)
-    return c_files
+    return [p for p, _ in select_default_c_files_with_origin(root, allow_warm_fallback=False)]
 
 
 def run_check(argv: list[str] | None = None) -> int:
@@ -603,9 +916,29 @@ def run_check(argv: list[str] | None = None) -> int:
         "--compile-c", action="store_true", help="Compile Pack64VMStep.c / Pack64VM.c to inspect"
     )
     ap.add_argument(
+        "--warm-dir",
+        default=None,
+        help="Warm cache IR dir (or warm worktree root) for fresher `.c.o*` / `.c` selection",
+    )
+    ap.add_argument(
+        "--no-warm-fallback",
+        action="store_true",
+        help="Disable automatic selection of fresher artifacts from `--warm-dir`",
+    )
+    ap.add_argument(
         "--require-built",
         action="store_true",
-        help="Fail if required Pack64VMStep / Pack64VM object(s) are missing",
+        help="Fail if required Pack64VMStep / Pack64VM object(s) are missing or stale (unless --allow-stale)",
+    )
+    ap.add_argument(
+        "--require-fresh",
+        action="store_true",
+        help="Fail if any inspected `.c.o*` or `.c` artifact is stale relative to its `.lean` source",
+    )
+    ap.add_argument(
+        "--allow-stale",
+        action="store_true",
+        help="Allow stale objects under `--require-built` (overridden by `--require-fresh`)",
     )
     ap.add_argument(
         "--require-threaded",
@@ -624,8 +957,11 @@ def run_check(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     if args.require_threaded:
         args.require_built = True
+    fail_on_stale = args.require_fresh or (args.require_built and not args.allow_stale)
 
     root = Path(args.root).resolve() if args.root else Path(__file__).resolve().parent.parent
+    warm_dir = Path(args.warm_dir) if args.warm_dir else None
+    allow_warm = (not args.no_warm_fallback) and (not args.c_file)
     lean_src = find_lean_src(root, args.lean_src)
     has_split_src = (root / "LeanQbe/T/FastInterp/Pack64VMStep.lean").is_file()
     has_vm_src = (root / "LeanQbe/T/FastInterp/Pack64VM.lean").is_file()
@@ -653,24 +989,56 @@ def run_check(argv: list[str] | None = None) -> int:
         print(f"check_pack64_vm: SKIP source (missing `{lean_src}`)")
 
     with tempfile.TemporaryDirectory() as td:
-        obj_paths = find_built_objs(root, args.obj)
-        if args.compile_c or (not obj_paths and args.c_file):
-            c_paths = [Path(p) for p in args.c_file] if args.c_file else _find_default_c_files(root)
-            if not c_paths:
+        selected_objs = select_built_objs_with_origin(
+            root,
+            args.obj,
+            allow_warm_fallback=allow_warm,
+            warm_dir=warm_dir,
+        )
+        freshness_inputs: list[tuple[Path, str]] = []
+        selected_origins: list[str] = []
+        vm_ir_dir = root / ".lake/build/ir/LeanQbe/T/FastInterp"
+
+        if args.compile_c or (not selected_objs and args.c_file):
+            c_selected = select_default_c_files_with_origin(
+                root,
+                args.c_file,
+                allow_warm_fallback=allow_warm,
+                warm_dir=warm_dir,
+            )
+            if not c_selected:
                 print(
                     "ERROR: missing Pack64VMStep.c / Pack64VM.c for --compile-c",
                     file=sys.stderr,
                 )
                 return 1
             compiled: list[Path] = []
-            for idx, c_path in enumerate(c_paths):
+            for idx, (c_path, origin) in enumerate(c_selected):
                 if not c_path.is_file():
                     print(f"ERROR: missing C file `{c_path}` for --compile-c", file=sys.stderr)
                     return 1
                 out_obj = Path(td) / f"{idx}_{c_path.stem}.c.o"
                 compile_pack64_c_to_obj(c_path, out_obj, root)
                 compiled.append(out_obj)
+                freshness_inputs.append((c_path, origin))
+                selected_origins.append(origin)
             obj_paths = compiled
+        else:
+            obj_paths = [p for p, _ in selected_objs]
+            selected_origins = [origin for _, origin in selected_objs]
+            freshness_inputs = list(selected_objs)
+            if not args.obj:
+                seen_fresh_paths = {p for p, _ in freshness_inputs}
+                for obj_p, origin in selected_objs:
+                    sib_c: Path | None = None
+                    if obj_p.name.startswith("Pack64VMStep"):
+                        sib_c = obj_p.parent / "Pack64VMStep.c"
+                    elif obj_p.name.startswith("Pack64VM."):
+                        sib_c = obj_p.parent / "Pack64VM.c"
+                        vm_ir_dir = obj_p.parent
+                    if sib_c is not None and sib_c.is_file() and sib_c not in seen_fresh_paths:
+                        seen_fresh_paths.add(sib_c)
+                        freshness_inputs.append((sib_c, origin))
 
         missing_explicit = [p for p in obj_paths if not p.is_file()]
         if missing_explicit:
@@ -717,8 +1085,8 @@ def run_check(argv: list[str] | None = None) -> int:
             require_step = True
             require_loop = True
 
-        opt_c_path = root / ".lake/build/ir/LeanQbe/T/FastInterp/Pack64VM.opt.c"
-        raw_vm_c = root / ".lake/build/ir/LeanQbe/T/FastInterp/Pack64VM.c"
+        opt_c_path = vm_ir_dir / "Pack64VM.opt.c"
+        raw_vm_c = vm_ir_dir / "Pack64VM.c"
         is_threaded_build = args.compile_c or args.require_threaded or (
             not args.obj and opt_c_path.is_file()
         )
@@ -756,10 +1124,27 @@ def run_check(argv: list[str] | None = None) -> int:
             require_step_packed=require_step,
             require_run_loop=require_loop,
         )
+        freshness_res = check_artifacts_freshness(root, freshness_inputs, lean_src, args.lean_src)
+        stale_items = [f for f in freshness_res if f.stale]
+        origin_desc = "+".join(dict.fromkeys(selected_origins)) if selected_origins else "local"
+        stale_desc = ", ".join(
+            f"{f.artifact.name}[{f.origin}:{f.reason}]" for f in stale_items
+        )
+
         if bin_res.errors:
             for e in bin_res.errors:
                 print(f"ERROR: {e}", file=sys.stderr)
+            if stale_items:
+                print(f"ERROR: [STALE] stale Pack64VM artifact(s): {stale_desc}", file=sys.stderr)
             return 1
+        if stale_items and fail_on_stale:
+            hint = "" if args.require_fresh else " (rebuild or pass --allow-stale)"
+            print(
+                f"ERROR: [STALE] stale Pack64VM artifact(s): {stale_desc}{hint}",
+                file=sys.stderr,
+            )
+            return 1
+
         step_desc = ", ".join(
             f"{s.rsplit('_', 1)[-1] or s}:{bin_res.indirect_jmp_counts.get(s, 0)}"
             for s in bin_res.step_packed_syms
@@ -773,11 +1158,18 @@ def run_check(argv: list[str] | None = None) -> int:
             if s in bin_res.rodata_sizes
         }
         obj_names = " + ".join(p.name for p in obj_paths)
-        print(
-            f"check_pack64_vm: object OK ({obj_names}; "
-            f"hot_funcs={len(bin_res.checked_funcs)}, jmp*=[{step_desc}, {loop_desc}], "
-            f"rodata={ro_hex})"
-        )
+        if stale_items:
+            print(
+                f"check_pack64_vm: object [STALE] ({obj_names}; source={origin_desc}, "
+                f"stale=[{stale_desc}], hot_funcs={len(bin_res.checked_funcs)}, "
+                f"jmp*=[{step_desc}, {loop_desc}], rodata={ro_hex})"
+            )
+        else:
+            print(
+                f"check_pack64_vm: object OK ({obj_names}; source={origin_desc}, "
+                f"hot_funcs={len(bin_res.checked_funcs)}, jmp*=[{step_desc}, {loop_desc}], "
+                f"rodata={ro_hex})"
+            )
     return 0
 
 
