@@ -23,28 +23,6 @@ namespace LeanQbe.T.Bootstrap0
 open LeanQbe.T
 open LeanQbe.T.Amd64
 
-private theorem u32_ext_toNat5 {a b : UInt32} (h : a.toNat = b.toNat) : a = b :=
-  UInt32.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq h)
-
-private theorem u32_toNat_ofNat5 (n : Nat) : (UInt32.ofNat n).toNat = n % 2 ^ 32 := by
-  rw [← UInt32.toNat_toBitVec]
-  exact BitVec.toNat_ofNat n 32
-
-private theorem u32_sub1_toNat5 {x : UInt32} (hx : 0 < x.toNat) :
-    (x - 1).toNat = x.toNat - 1 := by
-  refine UInt32.toNat_sub_of_le x 1 ?_
-  exact UInt32.le_iff_toNat_le.mpr (by rw [UInt32.toNat_one]; exact hx)
-
-private theorem u32_add1_toNat5 {x : UInt32} (hx : x.toNat + 1 < 2 ^ 32) :
-    (x + 1).toNat = x.toNat + 1 := by
-  rw [UInt32.toNat_add, UInt32.toNat_one, Nat.mod_eq_of_lt hx]
-
-private theorem u32_eq_add_of_toNat5 {a b : UInt32} {m : Nat} (h : b.toNat = a.toNat + m)
-    (hlt : a.toNat + m < 2 ^ 32) : b = a + UInt32.ofNat m := by
-  apply u32_ext_toNat5
-  rw [h, UInt32.toNat_add, u32_toNat_ofNat5,
-    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hlt), Nat.mod_eq_of_lt hlt]
-
 theorem sameScopeSpineSum0_append {vid : UInt32} {ds : Nat} {nxt : UInt32} :
     ∀ (xs ys : List PreItem0),
       sameScopeSpineSum0 vid ds nxt (xs ++ ys) =
@@ -162,8 +140,8 @@ theorem prePushGroup0_spec (venv : List UInt32) :
     let st1 := (preBindLoop0 (tyLenU0 pts 0) nextSc venv st).2
     let item0 := PreItem0.mk b (pushFreshVids0 pts.length st.nextVid venv) nextSc
     have hnv1 : st1.nextVid = st.nextVid + UInt32.ofNat pts.length :=
-      u32_eq_add_of_toNat5 hbind.2.1 (by omega)
-    have hsc1 : (nextSc + 1).toNat = nextSc.toNat + 1 := u32_add1_toNat5 (by omega)
+      u32_eq_add_of_toNat hbind.2.1 (by omega)
+    have hsc1 : (nextSc + 1).toNat = nextSc.toNat + 1 := u32_add1_toNat (by omega)
     have ih := prePushGroup0_spec venv rest st1 (nextSc + 1) (item0 :: acc) hfit.2
       (by rw [hbind.2.1]; omega) (by rw [hsc1]; omega)
       (hbind.2.2.1.trans hbind.2.1.symm) (hbind.2.2.2.1.trans hbind.2.1.symm)
@@ -235,9 +213,9 @@ theorem preBlockItems0_ok {ctx : LegalCtx0} {vT : List Ty0} {lT' : List (List Ty
     have h0 := hmem (pts, b) List.mem_cons_self
     dsimp only at h0
     have hnv1 : (nv + UInt32.ofNat pts.length).toNat = nv.toNat + pts.length := by
-      rw [UInt32.toNat_add, u32_toNat_ofNat5,
+      rw [UInt32.toNat_add, u32_toNat_ofNat,
         Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-    have hsc1 : (sc + 1).toNat = sc.toNat + 1 := u32_add1_toNat5 (by omega)
+    have hsc1 : (sc + 1).toNat = sc.toNat + 1 := u32_add1_toNat (by omega)
     have ih := preBlockItems0_ok (lT' := lT') (bodies := rest)
       (nv := nv + UInt32.ofNat pts.length) (sc := sc + 1) hvlen
       (fun v hm => by rw [hnv1]; exact Nat.lt_of_lt_of_le (hvlt v hm) (Nat.le_add_right _ _))
@@ -250,7 +228,7 @@ theorem preBlockItems0_ok {ctx : LegalCtx0} {vT : List Ty0} {lT' : List (List Ty
       · intro v hm
         rcases (mem_pushFreshVids0 pts.length nv venv v).mp hm with h1 | ⟨j, hj, rfl⟩
         · exact Nat.lt_of_lt_of_le (hvlt v h1) (by omega)
-        · rw [UInt32.toNat_add, u32_toNat_ofNat5,
+        · rw [UInt32.toNat_add, u32_toNat_ofNat,
             Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
           omega
     refine ⟨fun p hp => ?_, fun p hp => ?_, List.nodup_cons.mpr ⟨fun hm => ?_, ih.2.2⟩⟩
@@ -514,7 +492,7 @@ private theorem preRunAux0_step_jnz {ctx : LegalCtx0} {N : Nat} {fuel nextSc : U
     rw [List.map_cons, List.length_cons, hnd_eq] at this
     dsimp only [workNodeCount0, nodeCount0] at this; omega
   have hsc1 : (nextSc + 1).toNat = nextSc.toNat + 1 :=
-    u32_add1_toNat5 (by have := hsc_ub_big; omega)
+    u32_add1_toNat (by have := hsc_ub_big; omega)
   have hsc2 : (nextSc + 2).toNat = nextSc.toNat + 2 := by
     rw [UInt32.toNat_add, show (2 : UInt32).toNat = 2 by decide,
       Nat.mod_eq_of_lt (by omega)]
@@ -697,7 +675,7 @@ private theorem preRunAux0_step_group {ctx : LegalCtx0} {N : Nat} {fuel nextSc :
     rw [hpg.1, List.append_nil, List.reverse_reverse]
   have hsc_res : res.nextScope.toNat = nextSc.toNat + bodies.length := hpg.2.1
   have hsc_out : (res.nextScope + 1).toNat = nextSc.toNat + bodies.length + 1 := by
-    rw [u32_add1_toNat5 (by omega)]; omega
+    rw [u32_add1_toNat (by omega)]; omega
   have hcnt_bs := preBlockItems0_counts cur.venv st.nextVid nextSc bodies
   have hbi := preBlockItems0_ok (lT' := legalAddSigs0 bodies lT)
     (nv := st.nextVid) (sc := nextSc) (maxVid := res.st.nextVid.toNat) hvlen hvlt
@@ -856,7 +834,7 @@ private theorem preRunAux0_step_group {ctx : LegalCtx0} {N : Nat} {fuel nextSc :
       have hnv_le' : st.nextVid.toNat ≤ res.st.nextVid.toNat := by
         rw [hpg.2.2.1]; exact Nat.le_add_right _ _
       have hlt32 : (UInt32.ofNat v).toNat < st.nextVid.toNat := by
-        rw [u32_toNat_ofNat5, Nat.mod_eq_of_lt (Nat.lt_trans hv (UInt32.toNat_lt _))]
+        rw [u32_toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hv (UInt32.toNat_lt _))]
         exact hv
       have hrest_eq := sameScopeSpineSum0_congr_nv (vid := UInt32.ofNat v)
         (ds := st.defScope.getD v 0) (work := rest) hlt32 hnv_le'
@@ -950,7 +928,7 @@ private theorem preRunAux0_step_lin {ctx : LegalCtx0} {N : Nat} {fuel nextSc : U
       with h0 | ⟨j, hj, rfl⟩
     · rw [hst1_nv]
       exact Nat.lt_of_lt_of_le (hvlt v h0) (Nat.le_add_right _ _)
-    · rw [UInt32.toNat_add, u32_toNat_ofNat5,
+    · rw [UInt32.toNat_add, u32_toNat_ofNat,
         Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
       omega
   have huses_b : ∀ v <
@@ -1069,12 +1047,12 @@ private theorem preRunAux0_step_lin {ctx : LegalCtx0} {N : Nat} {fuel nextSc : U
           (preBindLoop0 (linCnt0 cur.node) cur.scope cur.venv st1).2.nextVid.toNat =
           st.nextVid.toNat + (linCnt0 cur.node).toNat := by rw [hbind.2.1, hst1_nv]
       have hnv_lt32 : (UInt32.ofNat v).toNat < st.nextVid.toNat := by
-        rw [u32_toNat_ofNat5, Nat.mod_eq_of_lt (Nat.lt_trans hv (UInt32.toNat_lt _))]
+        rw [u32_toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hv (UInt32.toNat_lt _))]
         exact hv
       have hnv_out_eq :
           (preBindLoop0 (linCnt0 cur.node) cur.scope cur.venv st1).2.nextVid =
           st.nextVid + UInt32.ofNat (linCnt0 cur.node).toNat :=
-        u32_eq_add_of_toNat5 hnv_b2 (by rw [← hst1_nv]; exact hnv_b)
+        u32_eq_add_of_toNat hnv_b2 (by rw [← hst1_nv]; exact hnv_b)
       have hrest_eq : sameScopeSpineSum0 (UInt32.ofNat v) (st.defScope.getD v 0)
           (preBindLoop0 (linCnt0 cur.node) cur.scope cur.venv st1).2.nextVid rest =
           sameScopeSpineSum0 (UInt32.ofNat v) (st.defScope.getD v 0) st.nextVid rest :=
@@ -1150,7 +1128,7 @@ theorem preRunAux0_inv (ctx : LegalCtx0) :
         have := nodeCount0_pos cur.node; omega
       have hfne : fuel ≠ 0 := fun h => by
         have := congrArg UInt32.toNat h; simp at this; omega
-      have hN1 : (fuel - 1).toNat = fuel.toNat - 1 := u32_sub1_toNat5 (by omega)
+      have hN1 : (fuel - 1).toNat = fuel.toNat - 1 := u32_sub1_toNat (by omega)
       have hcur_ok := hinv.items_ok cur List.mem_cons_self
       obtain ⟨vT, lT, hvlen, hvlt, hwf, hfit, hnb⟩ := hcur_ok
       have hnd_vars : nodeArgsInVenv0 cur.venv.length cur.node := by
@@ -1242,7 +1220,7 @@ theorem compileFnPre0_inv {ctx : LegalCtx0} {fn : TFlatFn0}
     rw [hinit.1] at hm
     rcases (mem_pushFreshVids0 fn.as.length 0 [] v).mp hm with hf | ⟨k, hk, rfl⟩
     · nomatch hf
-    · rw [UInt32.zero_add, u32_toNat_ofNat5,
+    · rw [UInt32.zero_add, u32_toNat_ofNat,
         Nat.mod_eq_of_lt (Nat.lt_trans hk (by omega))]
       exact hk
   have hinv0 : PreWorkInv0 ctx 1 (preInit0 fn.as).2 [PreItem0.mk fn.body (preInit0 fn.as).1 0] := by
@@ -1280,8 +1258,8 @@ theorem compileFnPre0_inv {ctx : LegalCtx0} {fn : TFlatFn0}
   dsimp only [compileFnPre0]
   rw [← preRunAux0_snd_eq_preWorkLoop0]
   have hnv_init : (preInit0 fn.as).2.nextVid = UInt32.ofNat fn.as.length :=
-    u32_ext_toNat5 (by
-      rw [hinit.2.1, u32_toNat_ofNat5, Nat.mod_eq_of_lt (by omega)])
+    u32_ext_toNat (by
+      rw [hinit.2.1, u32_toNat_ofNat, Nat.mod_eq_of_lt (by omega)])
   refine ⟨hinit.1,
     by rw [hrun.1, hinit.2.1, List.map_singleton]
        dsimp only [workBinderCount0]; rw [Nat.add_zero],
@@ -1321,10 +1299,6 @@ theorem noLab0_nil : NoLab0 [] := fun _ h => nomatch h
 theorem noLab0_cons {d : Dir0} {xs : List Dir0} (hd : ∀ l, d ≠ .label l) (hxs : NoLab0 xs) :
     NoLab0 (d :: xs) := fun l hm =>
   (List.mem_cons.mp hm).elim (fun e => hd l e.symm) (hxs l)
-
-theorem noLab0_append {xs ys : List Dir0} (hx : NoLab0 xs) (hy : NoLab0 ys) :
-    NoLab0 (xs ++ ys) := fun l hm =>
-  (List.mem_append.mp hm).elim (hx l) (hy l)
 
 theorem noLab0_reverse {xs : List Dir0} (h : NoLab0 xs) : NoLab0 xs.reverse := fun l hm =>
   h l (List.mem_reverse.mp hm)
@@ -1633,14 +1607,14 @@ private theorem labOk0_bindRetsN0 {S : Label0 → Prop} (esc : Array Nat) :
       rem.toNat = n → LabOk0 S bl.st.revDirs →
       LabOk0 S (bindRetsN0 esc rem idx bl).st.revDirs
   | 0, rem, idx, bl, hr, h => by
-    have h0 : rem = 0 := u32_ext_toNat5 hr
+    have h0 : rem = 0 := u32_ext_toNat hr
     subst h0; rw [bindRetsN0.eq_def]; simp only [↓reduceDIte]; exact h
   | k + 1, rem, idx, bl, hr, h => by
     have hne : rem ≠ 0 := fun hz => by subst hz; simp at hr
     have hdef := bindRetsN0.eq_def esc rem idx bl
     simp only [hne, ↓reduceDIte] at hdef
     rw [hdef]
-    have hsub : (rem - 1).toNat = k := by rw [u32_sub1_toNat5 (by omega), hr]; omega
+    have hsub : (rem - 1).toNat = k := by rw [u32_sub1_toNat (by omega), hr]; omega
     apply labOk0_bindRetsN0 esc k (rem - 1) (idx + 1) _ hsub
     dsimp only [bindOneSlot0]
     split <;> dsimp only
@@ -1825,7 +1799,7 @@ private theorem regaPrepGroup0_labs :
     rcases p with ⟨pts, b⟩
     dsimp only [regaPrepGroup0, prepOneBlock0, prepOneBind0, prepFinishBlock0, prepUpdCtrl0]
     have hlbl1 : (gp.ctrl.nextLbl + 1).toNat = gp.ctrl.nextLbl.toNat + 1 :=
-      u32_add1_toNat5 (by simp only [List.length_cons] at hlt; omega)
+      u32_add1_toNat (by simp only [List.length_cons] at hlt; omega)
     have hbb_rd := bindBlockParams0_revDirs pts venv gp.st gp.free gp.nxt
     have hnin : gp.ctrl.nextLbl ∉ gp.metas.map GroupMeta0.lbl := fun hm => by
       obtain ⟨gm, hmem, he⟩ := List.mem_map.mp hm
@@ -1895,7 +1869,7 @@ theorem regaRunAux0_labInv (fnIdx : UInt32) :
         have := nodeCount0_pos cur.node; omega
       have hfne : fuel ≠ 0 := fun h => by
         have := congrArg UInt32.toNat h; simp at this; omega
-      have hN1 : (fuel - 1).toNat = fuel.toNat - 1 := u32_sub1_toNat5 (by omega)
+      have hN1 : (fuel - 1).toNat = fuel.toNat - 1 := u32_sub1_toNat (by omega)
       have hrest_bnd : ∀ t ∈ rest, t.lblId ≠ 0 →
           1 ≤ t.lblId.toNat ∧ t.lblId.toNat < ctrl.nextLbl.toNat := fun t ht =>
         hwk.2.2.1 t (List.mem_cons_of_mem _ ht)
@@ -2061,7 +2035,7 @@ theorem regaRunAux0_labInv (fnIdx : UInt32) :
           dsimp only [workNodeCount0, nodeCount0] at this
           omega
         have hadd1 : (ctrl.nextLbl + 1).toNat = ctrl.nextLbl.toNat + 1 :=
-          u32_add1_toNat5 (by omega)
+          u32_add1_toNat (by omega)
         have hnz_lbl : ctrl.nextLbl ≠ 0 := fun hz => by
           have := hpos_nl; simp [hz] at this
         have hc : ls.ctrl =
@@ -2236,18 +2210,6 @@ theorem regaRunAux0_labInv (fnIdx : UInt32) :
             intro he; have := congrArg UInt32.toNat he; dsimp only at this; omega
           · exact hnex q hq3 hqz
 
-private theorem compileFnFinish0_rev_eq (fn : TFlatFn0) (r : RegaSt0) :
-    let fSz := x64FrameSizeU0 r.maxSlots
-    revDirAux0 (emitSpAdj0 true fSz [.label (.sym fn.name)])
-      (patchEpilogues0 fSz (revDirAux0 r.revDirs []) []) =
-    .label (.sym fn.name) ::
-      ((emitSpAdj0 true fSz []).reverse ++
-        patchEpilogues0 fSz (revDirAux0 r.revDirs []) []) := by
-  intro fSz
-  rw [(emitSpAdj0_acc true fSz (Or.inl rfl) [.label (.sym fn.name)]).1,
-    revDirAux0_eq, List.reverse_append, List.reverse_singleton,
-    List.singleton_append, List.cons_append]
-
 private theorem compileFn0_tail_labOk0 (fnIdx : UInt32) (fn : TFlatFn0) (r : RegaSt0)
     (nextLbl : UInt32) (hnl : nextLbl.toNat < 2 ^ 31)
     (hlab : LabOk0 (fun l => ∃ j : UInt32, 1 ≤ j.toNat ∧ j.toNat < nextLbl.toNat ∧
@@ -2290,7 +2252,9 @@ private theorem compileFn0_labOk0_aux (fnIdx : UInt32) (fn : TFlatFn0) (esc uses
       ∃ j : UInt32, 1 ≤ j.toNat ∧ j.toNat < 2 ^ 31 ∧ l = .loc fnIdx j) dirs := by
   intro cap lblArr0 rega0 ctrl0 bl initTask regaOut fSz bodyFwd dirs
   dsimp only [dirs, bodyFwd, fSz]
-  rw [compileFnFinish0_rev_eq fn regaOut]
+  rw [(emitSpAdj0_acc true fSz (Or.inl rfl) [.label (.sym fn.name)]).1,
+    revDirAux0_eq, List.reverse_append, List.reverse_singleton,
+    List.singleton_append, List.cons_append]
   refine ⟨List.getElem?_cons_zero, ?_⟩
   have hbl_nl : NoLab0 bl.st.revDirs := noLab0_bindEntryArgs0 fn.as 0 [] rega0 noLab0_nil
   have hwk0 : WorkLabInv0 ctrl0.nextLbl [initTask] := by

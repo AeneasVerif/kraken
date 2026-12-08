@@ -14,7 +14,7 @@ import LeanQbe.T.Amd64.IselLemmas1
 import LeanQbe.T.Amd64.IselLemmas2
 import LeanQbe.T.Amd64.IselLemmas3
 import LeanQbe.T.Amd64.IselLemmas4
-import LeanQbe.T.Amd64.PrintAsm0Lemmas
+import LeanQbe.T.Bootstrap0.PrintDir0Lemmas
 
 /-!
 # Bootstrap Stage B (`Sound0Part1`): `PrintAsm0` Envelope, `Bridge0`, `Legal0`, & `Isel0`
@@ -41,70 +41,6 @@ open LeanQbe.T.Amd64
 open Std Std.ExtHashMap
 
 /-! ## 1. `PrintAsm0` Envelope & `Dir0` Forward-List Decomposition -/
-
-private theorem moviD_dirSubset0 (r : Reg64) (c : BitVec 64) : DirSubset0 (moviD r c) := by
-  dsimp only [moviD, moviI, DirSubset0]
-  split <;> simp [isDir0, isOp0, isRm0, isOpd0, isConst0]
-
-private theorem dir0ToAmd64_dirSubset0 (symName : Sym0 → Sym) (d0 : Dir0) :
-    ∀ d ∈ dir0ToAmd64 symName d0, DirSubset0 d := by
-  cases d0 with
-  | label _ | jmp _ | callSym _ | ret =>
-    intro d hd; simp only [dir0ToAmd64, List.mem_singleton] at hd; subst hd
-    simp [DirSubset0, isDir0, isOp0, isTarget0, isConst0, x64JmpD, x64CallD, x64RetD]
-  | jcc _ _ | setcc _ _ =>
-    intro d hd; simp only [dir0ToAmd64, List.mem_singleton] at hd; subst hd
-    simp [DirSubset0, isDir0, isOp0, isRm0]
-  | shMaskCl _ | testbRR _ _ | mulq _ | ldSlot _ _ | stSlot _ _ | ldSlotIdx _ _
-  | stSlotIdx _ _ =>
-    intro d hd; simp only [dir0ToAmd64, List.mem_singleton] at hd; subst hd
-    simp [DirSubset0, isDir0, isOp0, isRm0, isOpd0, isAddr0, isConst0]
-  | spAdd isSub _ | spAddReg isSub _ =>
-    cases isSub <;> intro d hd <;> simp only [dir0ToAmd64, List.mem_singleton] at hd <;>
-      subst hd <;> simp [DirSubset0, isDir0, isOp0, isRm0, isOpd0, isConst0, x64SubSpD,
-        x64AddSpD]
-  | movRR w _ _ | cmpRR w _ _ | cmovcc w _ _ _ =>
-    cases w <;> intro d hd <;> simp only [dir0ToAmd64, List.mem_singleton] at hd <;>
-      subst hd <;> simp [DirSubset0, isDir0, isOp0, isRm0, isOpd0, insW]
-  | unary w isNeg _ =>
-    cases w <;> cases isNeg <;> intro d hd <;>
-      simp only [dir0ToAmd64, List.mem_singleton] at hd <;> subst hd <;>
-      simp [DirSubset0, isDir0, isOp0, isRm0, insW]
-  | movRI rd imm =>
-    intro d hd; simp only [dir0ToAmd64, List.mem_singleton] at hd; subst hd
-    exact moviD_dirSubset0 _ _
-  | movzx32 w _ _ | ldMem w _ _ | stMem w _ _ =>
-    cases w <;> intro d hd <;> simp only [dir0ToAmd64, List.mem_singleton] at hd <;>
-      subst hd <;> simp [DirSubset0, isDir0, isOp0, isRm0, isOpd0, isAddr0, isConst0, insW]
-  | movsx wDst _ wSrc _ =>
-    cases wDst <;> cases wSrc <;> intro d hd <;>
-      simp only [dir0ToAmd64, List.mem_singleton] at hd <;> subst hd <;>
-      simp [DirSubset0, isDir0, isOp0, isRm0, isOpd0, insW]
-  | aluRR w k _ _ =>
-    cases w <;> cases k <;> intro d hd <;>
-      simp only [dir0ToAmd64, List.mem_singleton] at hd <;> subst hd <;>
-      simp [DirSubset0, isDir0, isOp0, isRm0, isOpd0, alu0ToOp, insW]
-  | shiftCl w k _ =>
-    cases w <;> cases k <;> intro d hd <;>
-      simp only [dir0ToAmd64, List.mem_singleton] at hd <;> subst hd <;>
-      simp [DirSubset0, isDir0, isOp0, isRm0, isCount0, shift0ToOp, insW]
-  | divCore w isS _ =>
-    cases w <;> cases isS <;> intro d hd <;>
-      simp only [dir0ToAmd64, List.mem_cons, List.not_mem_nil, or_false] at hd
-    all_goals
-      rcases hd with rfl | rfl | rfl
-      all_goals
-        first
-        | exact moviD_dirSubset0 _ _
-        | simp [DirSubset0, isDir0, isOp0, isRm0, isOpd0, isCount0, isConst0, insW]
-
-private theorem toAmd64Program_dirSubset0 (symName : Sym0 → Sym) (dirs : List Dir0) :
-    ∀ d ∈ toAmd64Program symName dirs, DirSubset0 d := by
-  intro d hd
-  dsimp only [toAmd64Program] at hd
-  rw [List.mem_flatMap] at hd
-  obtain ⟨d0, _, hd0⟩ := hd
-  exact dir0ToAmd64_dirSubset0 symName d0 d hd0
 
 /-- `PrintAsm0.printAsm0` matches `Kraken.X64.toATT` on every program emitted by `Bridge0`. -/
 theorem toAmd64Program_printAsm0 (symName : Sym0 → Sym) (dirs : List Dir0) :
@@ -210,13 +146,6 @@ theorem patchEpilogues0_append (bytes : UInt64) (xs ys : List Dir0) :
   | .b16, v => v.setWidth 64
   | .b32, v => v.setWidth 64
   | .b64, v => v
-
-theorem ty0ToTy_tyWidth0 (t : Ty0) (ht : t ≠ .bool) :
-    ty0ToTy t = .bits (tyWidth0 t).bits := by
-  cases t <;> first | exact absurd rfl ht | rfl
-
-theorem tyWidth0_bits_le (t : Ty0) : (tyWidth0 t).bits ≤ 64 := by
-  cases t <;> decide
 
 theorem abiGprHolds_ty0_iff (rv : BitVec 64) (t : Ty0) (v : Val (ty0ToTy t)) :
     AbiGprHolds rv (ty0ToTy t) v ↔ rv = toCanon64 t v := by
@@ -1355,20 +1284,6 @@ theorem bridge_tflatToTFlat0_wp {tbl : List (Sym × Sym0)} {Γ : Env}
   subst hrs
   exact bridge_tflatToTFlat0_wp_aux hsym tf tf0 htf hi vs ls Q X m hwp
 
-/-- `Bridge0.tblocksToList0` preserves `closed0` as `Closed`. -/
-theorem bridge_tblocksToList0_closed {tbl : List (Sym × Sym0)} {Γ : Env}
-    (hsym : ∀ s fid, lookupSymId? tbl s = some fid → symNameOf tbl fid = s)
-    {rs : List Ty} {rs0 : List Ty0} (hrs : ty0ListToTy rs0 = rs)
-    {sig : List (List Ty)} (bodies : TBlocks rs sig) (bs0 : List (List Ty0 × TFlat0))
-    (hbs : tblocksToList0 tbl bodies = .ok bs0) (hi : tblocksIdxLtU32 bodies = true)
-    (hsig : sig = bs0.map (fun p => ty0ListToTy p.1))
-    (vs : List ((t : Ty) × Val t)) (ls : List ((ts : List Ty) × Cont ts))
-    (Q : Post rs) (X : XPost) (Js : Tup Cont (bs0.map (fun p => ty0ListToTy p.1)))
-    (hcl : closed0 Γ (symNameOf tbl) rs0 vs ls (hrs ▸ Q) X bs0 Js) :
-    Closed Γ Q X (denoteB Val Cont bodies vs ls) (mapConts0 hsig Js) := by
-  subst hrs
-  exact bridge_tblocksToList0_closed_aux hsym bodies bs0 hbs hi hsig vs ls Q X Js hcl
-
 /-! ## 3. `Legal0` Validation Soundness & AST Worklist Step Bounds -/
 
 mutual
@@ -1584,15 +1499,6 @@ theorem pushTys0_eq_pushTypes (ts acc : List Ty0) : pushTys0 ts acc = pushTypes 
   induction ts generalizing acc with
   | nil => rfl
   | cons t rest ih => exact ih (t :: acc)
-
-theorem legalAddSigs0_eq_pushTypes (bodies : List (List Ty0 × TFlat0)) (acc : List (List Ty0)) :
-    legalAddSigs0 bodies acc = pushTypes (bodies.map Prod.fst) acc := by
-  induction bodies generalizing acc with
-  | nil => rfl
-  | cons p rest ih => exact ih (p.1 :: acc)
-
-private theorem nodeCount0_pos (n : TFlat0) : 0 < nodeCount0 n := by
-  cases n <;> dsimp only [nodeCount0] <;> omega
 
 private theorem legalWorkCount0_advance (cur : LegalItem0) (rest : List LegalItem0) :
     legalWorkCount0 (legalAdvance0 cur rest) + 1 = legalWorkCount0 (cur :: rest) := by

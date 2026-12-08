@@ -129,16 +129,6 @@ theorem workBinderCount0_append (xs ys : List TFlat0) :
   | nil => dsimp only [List.nil_append, workBinderCount0]; omega
   | cons x xs ih => dsimp only [List.cons_append, workBinderCount0]; rw [ih]; omega
 
-theorem workBinderCount0_map_snd (bs : List (List Ty0 × TFlat0)) :
-    workBinderCount0 (bs.map Prod.snd) ≤ blocksBinderCount0 bs := by
-  induction bs with
-  | nil => rw [List.map_nil]; dsimp only [workBinderCount0, blocksBinderCount0]; omega
-  | cons p rest ih =>
-    rcases p with ⟨pts, b⟩
-    rw [List.map_cons]
-    dsimp only [workBinderCount0, blocksBinderCount0]
-    omega
-
 theorem workMaxJumpArity0_append (xs ys : List TFlat0) :
     workMaxJumpArity0 (xs ++ ys) = max (workMaxJumpArity0 xs) (workMaxJumpArity0 ys) := by
   induction xs with
@@ -162,16 +152,6 @@ theorem workArgCount0_append (xs ys : List TFlat0) :
   induction xs with
   | nil => dsimp only [List.nil_append, workArgCount0]; omega
   | cons x xs ih => dsimp only [List.cons_append, workArgCount0]; rw [ih]; omega
-
-theorem workArgCount0_map_snd (bs : List (List Ty0 × TFlat0)) :
-    workArgCount0 (bs.map Prod.snd) = blocksArgCount0 bs := by
-  induction bs with
-  | nil => rfl
-  | cons p rest ih =>
-    rcases p with ⟨_, b⟩
-    rw [List.map_cons]
-    dsimp only [workArgCount0, blocksArgCount0]
-    rw [ih]
 
 /-- Decidable `UInt32` overflow-safety bounds for variables, slots, scopes, labels, and uses. -/
 @[expose] def TFlatFn0.boundsFitU32 (fn : TFlatFn0) : Bool :=
@@ -216,28 +196,23 @@ theorem TFlatModule0.okGuardsFull_fns_length {mod : TFlatModule0}
   simp only [TFlatModule0.okGuardsFull, Bool.and_eq_true, decide_eq_true_eq] at h
   exact h.1.1
 
-private theorem u32_ext_toNat {a b : UInt32} (h : a.toNat = b.toNat) : a = b :=
+theorem u32_ext_toNat {a b : UInt32} (h : a.toNat = b.toNat) : a = b :=
   UInt32.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq h)
 
-private theorem u32_toNat_ofNat (n : Nat) : (UInt32.ofNat n).toNat = n % 2 ^ 32 := by
+theorem u32_toNat_ofNat (n : Nat) : (UInt32.ofNat n).toNat = n % 2 ^ 32 := by
   rw [← UInt32.toNat_toBitVec]
   exact BitVec.toNat_ofNat n 32
 
-private theorem u32_sub1_toNat {x : UInt32} (hx : 0 < x.toNat) :
+theorem u32_sub1_toNat {x : UInt32} (hx : 0 < x.toNat) :
     (x - 1).toNat = x.toNat - 1 := by
   refine UInt32.toNat_sub_of_le x 1 ?_
   exact UInt32.le_iff_toNat_le.mpr (by rw [UInt32.toNat_one]; exact hx)
 
-private theorem u32_add1_toNat {x : UInt32} (hx : x.toNat + 1 < 2 ^ 32) :
+theorem u32_add1_toNat {x : UInt32} (hx : x.toNat + 1 < 2 ^ 32) :
     (x + 1).toNat = x.toNat + 1 := by
   rw [UInt32.toNat_add, UInt32.toNat_one, Nat.mod_eq_of_lt hx]
 
-private theorem u32_add_assoc (a b c : UInt32) : (a + b) + c = a + (b + c) := by
-  apply u32_ext_toNat
-  rw [UInt32.toNat_add, UInt32.toNat_add, UInt32.toNat_add, UInt32.toNat_add,
-    Nat.mod_add_mod, Nat.add_mod_mod, Nat.add_assoc]
-
-private theorem u32_add_zero (a : UInt32) : a + UInt32.ofNat 0 = a := by
+theorem u32_add_zero (a : UInt32) : a + UInt32.ofNat 0 = a := by
   apply u32_ext_toNat
   rw [UInt32.toNat_add, u32_toNat_ofNat]
   simp [Nat.mod_eq_of_lt (UInt32.toNat_lt a)]
@@ -249,7 +224,7 @@ private theorem u32_succ_add_ofNat (nxt : UInt32) (k : Nat) :
     u32_toNat_ofNat, u32_toNat_ofNat, Nat.mod_add_mod, Nat.add_mod_mod, Nat.add_assoc,
     Nat.add_comm 1 k, Nat.add_mod_mod]
 
-private theorem u32_eq_add_of_toNat {a b : UInt32} {m : Nat} (h : b.toNat = a.toNat + m)
+theorem u32_eq_add_of_toNat {a b : UInt32} {m : Nat} (h : b.toNat = a.toNat + m)
     (hlt : a.toNat + m < 2 ^ 32) : b = a + UInt32.ofNat m := by
   apply u32_ext_toNat
   rw [h, UInt32.toNat_add, u32_toNat_ofNat,
@@ -322,9 +297,6 @@ private theorem u32_ofNat_succ_add (x : UInt32) (k : Nat) :
 @[expose] def regaRunAux0 (fuel : UInt32) (esc : Array Nat) (st : RegaSt0) (ctrl : CtrlSt0)
     (work : List RegaTask0) : RegaSt0 × CtrlSt0 :=
   regaRunAuxNat0 fuel.toNat esc st ctrl work
-
-theorem preRunAux0_zero (nextSc : UInt32) (st : PreSt0) (work : List PreItem0) :
-    preRunAux0 0 nextSc st work = (nextSc, st) := rfl
 
 theorem regaRunAux0_zero (esc : Array Nat) (st : RegaSt0) (ctrl : CtrlSt0)
     (work : List RegaTask0) :
@@ -701,16 +673,6 @@ theorem regaRunAux0_split_and_fuel :
       have hmeq : (fuel - 1).toNat - workNodeCount0 (ls.work.map RegaTask0.node) =
           fuel.toNat - N := by omega
       rw [hmeq]
-
-theorem regaRunAux0_fuel_indep {f₁ f₂ : UInt32} {esc : Array Nat} {st : RegaSt0} {ctrl : CtrlSt0}
-    {w : List RegaTask0}
-    (hf₁ : workNodeCount0 (w.map RegaTask0.node) ≤ f₁.toNat)
-    (hf₂ : workNodeCount0 (w.map RegaTask0.node) ≤ f₂.toNat) :
-    regaRunAux0 f₁ esc st ctrl w = regaRunAux0 f₂ esc st ctrl w := by
-  have h1 := regaRunAux0_split_and_fuel (workNodeCount0 (w.map RegaTask0.node)) f₁ f₂ esc st ctrl
-    w [] rfl hf₁ hf₂
-  rw [List.append_nil] at h1
-  rw [h1, regaRunAux0_nil]
 
 theorem bindOneSlot0_revDirs (esc : Array Nat) (reg : Reg64) (st : RegaSt0)
     (free : List UInt32) (nxt : UInt32) :
@@ -1131,54 +1093,6 @@ theorem bindEntryArgs0_acc :
       rw [Array.size_push]
       simp [List.length_cons, Nat.add_assoc, Nat.add_comm 1]
 
-private theorem pushDImm0_spAdd_false (imm : UInt64) (acc : List Dir0) :
-    pushDImm0 1 .rsp imm acc = .spAdd false imm :: acc := by
-  simp [pushDImm0]
-
-theorem patchEpilogues0_stepTail0 (fSz : UInt64) (fnSym : Sym0) (as : List Ty0)
-    (args : List Arg0) (cur : RegaTask0) (st : RegaSt0) :
-    patchEpilogues0 fSz (emitFwd0 (stepTail0 fnSym as args cur st).revDirs) [] =
-      patchEpilogues0 fSz (emitFwd0 st.revDirs) [] ++
-        emitFwd0 (loadRegArgs0 ⟨false, true, cur.venv, st.vslot⟩ as args 0 []) ++
-        emitFwd0 (emitSpAdj0 false fSz []) ++ [.jmp (.sym fnSym)] := by
-  dsimp only [stepTail0]
-  rw [pushDImm0_spAdd_false]
-  obtain ⟨hl1, hl2⟩ := loadRegArgs0_acc ⟨false, true, cur.venv, st.vslot⟩ as args 0 st.revDirs
-  rw [hl1, emitFwd0_cons, emitFwd0_cons, emitFwd0_append, patchEpilogues0_append,
-    patchEpilogues0_append, patchEpilogues0_append]
-  have hsp : patchEpilogues0 fSz [.spAdd false 0] [] =
-      emitFwd0 (emitSpAdj0 false fSz []) := by
-    rw [patchEpilogues0_eq, List.flatMap_singleton, patchDir0, emitFwd0_revDirAux0]
-  have hjmp : patchEpilogues0 fSz [.jmp (.sym fnSym)] [] = [.jmp (.sym fnSym)] := by
-    rw [patchEpilogues0_eq, List.flatMap_singleton]; rfl
-  have hargs : patchEpilogues0 fSz
-      (emitFwd0 (loadRegArgs0 ⟨false, true, cur.venv, st.vslot⟩ as args 0 [])) [] =
-      emitFwd0 (loadRegArgs0 ⟨false, true, cur.venv, st.vslot⟩ as args 0 []) :=
-    patchEpilogues0_of_listNoSpZero0 fSz (listNoSpZero0_reverse hl2)
-  rw [hsp, hjmp, hargs]
-
-theorem patchEpilogues0_stepRet0 (fSz : UInt64) (vs : List Arg0) (cur : RegaTask0)
-    (st : RegaSt0) :
-    patchEpilogues0 fSz (emitFwd0 (stepRet0 vs cur st).revDirs) [] =
-      patchEpilogues0 fSz (emitFwd0 st.revDirs) [] ++
-        emitFwd0 (loadRegArgs0 ⟨true, false, cur.venv, st.vslot⟩ [] vs 0 []) ++
-        emitFwd0 (emitSpAdj0 false fSz []) ++ [.ret] := by
-  dsimp only [stepRet0]
-  rw [pushDImm0_spAdd_false]
-  obtain ⟨hl1, hl2⟩ := loadRegArgs0_acc ⟨true, false, cur.venv, st.vslot⟩ [] vs 0 st.revDirs
-  rw [hl1, emitFwd0_cons, emitFwd0_cons, emitFwd0_append, patchEpilogues0_append,
-    patchEpilogues0_append, patchEpilogues0_append]
-  have hsp : patchEpilogues0 fSz [.spAdd false 0] [] =
-      emitFwd0 (emitSpAdj0 false fSz []) := by
-    rw [patchEpilogues0_eq, List.flatMap_singleton, patchDir0, emitFwd0_revDirAux0]
-  have hret : patchEpilogues0 fSz [.ret] [] = [.ret] := by
-    rw [patchEpilogues0_eq, List.flatMap_singleton]; rfl
-  have hargs : patchEpilogues0 fSz
-      (emitFwd0 (loadRegArgs0 ⟨true, false, cur.venv, st.vslot⟩ [] vs 0 [])) [] =
-      emitFwd0 (loadRegArgs0 ⟨true, false, cur.venv, st.vslot⟩ [] vs 0 []) :=
-    patchEpilogues0_of_listNoSpZero0 fSz (listNoSpZero0_reverse hl2)
-  rw [hsp, hret, hargs]
-
 /-! ## 3. Arrays, `PrePass0` Invariants, & Exact Spine Occurrence Accounting -/
 
 private theorem arrGetU0_eq (arr : Array Nat) (i : UInt32) :
@@ -1186,17 +1100,17 @@ private theorem arrGetU0_eq (arr : Array Nat) (i : UInt32) :
   dsimp only [arrGetU0]
   rw [u32_toNat_ofNat]
 
-private theorem arrGetU0_of_lt (arr : Array Nat) (i : UInt32)
+theorem arrGetU0_of_lt (arr : Array Nat) (i : UInt32)
     (hlt : arr.getD i.toNat 0 < 2 ^ 32) :
     (arrGetU0 arr i).toNat = arr.getD i.toNat 0 := by
   rw [arrGetU0_eq, Nat.mod_eq_of_lt hlt]
 
-private theorem arrSetU0_size (arr : Array Nat) (i v : UInt32) :
+theorem arrSetU0_size (arr : Array Nat) (i v : UInt32) :
     (arrSetU0 arr i v).size = arr.size := by
   dsimp only [arrSetU0, Array.set!]
   exact Array.size_setIfInBounds
 
-private theorem arrSetU0_getD (arr : Array Nat) (i v : UInt32) (hi : i.toNat < arr.size)
+theorem arrSetU0_getD (arr : Array Nat) (i v : UInt32) (hi : i.toNat < arr.size)
     (j : Nat) :
     (arrSetU0 arr i v).getD j 0 = if j = i.toNat then v.toNat else arr.getD j 0 := by
   dsimp only [arrSetU0, Array.set!, Array.getD]
@@ -1216,7 +1130,7 @@ private theorem arrSetU0_getD (arr : Array Nat) (i v : UInt32) (hi : i.toNat < a
     have hne : j ≠ i.toNat := fun h => hj (h ▸ hi)
     simp [hne]
 
-private theorem arrPush_getD {α : Type} (arr : Array α) (x d : α) (j : Nat) :
+theorem arrPush_getD {α : Type} (arr : Array α) (x d : α) (j : Nat) :
     (arr.push x).getD j d =
       if j < arr.size then arr.getD j d else if j = arr.size then x else d := by
   dsimp only [Array.getD]
@@ -1231,9 +1145,6 @@ private theorem arrPush_getD {α : Type} (arr : Array α) (x d : α) (j : Nat) :
       exact Array.getElem_push_eq
     · have hge : ¬ j < (arr.push x).size := by rw [Array.size_push]; omega
       simp only [hj, heq, hge, ↓reduceDIte, ite_false]
-
-private theorem arrGetLL0_eq (arr : Array (List UInt32)) (i : UInt32) :
-    arrGetLL0 arr i = arr.getD i.toNat [] := rfl
 
 /-- Functional `venv` extension matching `preBindLoop0`, `bindRetsN0`, `bindBlockParams0`,
 and `bindEntryArgs0`. -/
@@ -1388,30 +1299,6 @@ theorem bindEntryArgs0_venv :
   | t :: rest, i, venv, st => by
     dsimp only [bindEntryArgs0, pushFreshVids0, List.length_cons]
     exact bindEntryArgs0_venv rest (i + 1) (st.nextVid :: venv) (bindOneEntryArg0 i t st)
-
-theorem bindRetsN0_venv (esc : Array Nat) :
-    ∀ (m : Nat) (rem idx : UInt32) (bl : BindListOut0),
-      rem.toNat = m →
-      (bindRetsN0 esc rem idx bl).venv = pushFreshVids0 m bl.st.nextVid bl.venv := by
-  intro m
-  induction m with
-  | zero =>
-    intro rem idx bl hr
-    have hr0 : rem = 0 := UInt32.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq hr)
-    subst hr0; rw [bindRetsN0_zero]; rfl
-  | succ k ih =>
-    intro rem idx bl hr
-    have hpos : 0 < rem.toNat := by omega
-    have hne : rem ≠ 0 := fun h => by simp [h] at hpos
-    have hsub : (rem - 1).toNat = k := by rw [u32_sub1_toNat hpos, hr]; omega
-    rw [bindRetsN0_succ esc hne]
-    let bo := bindOneSlot0 esc (abiRegAt0 true idx) bl.st bl.free bl.nxt
-    have hvid : bo.vid = bl.st.nextVid := (bindOneSlot0_revDirs _ _ _ _ _).2.2.2.2
-    have hnxt : bo.st.nextVid = bl.st.nextVid + 1 := by
-      dsimp only [bo, bindOneSlot0]; split <;> rfl
-    rw [ih (rem - 1) (idx + 1) ⟨bo.vid :: bl.venv, bo.st, bo.free, bo.nxt⟩ hsub]
-    dsimp only
-    rw [hvid, hnxt]; dsimp only [pushFreshVids0]
 
 theorem bindBlockParams0_venv :
     ∀ (pts : List Ty0) (venv : List UInt32) (st : RegaSt0) (free : List UInt32) (nxt : UInt32),
@@ -1648,7 +1535,7 @@ theorem wfNode0_nodeArgsInVenv0 {ctx : LegalCtx0} {venvT : List Ty0} {lenvT : Li
   | ret hvs => exact checkArgs0_lt hvs
   | hlt | group _ _ => trivial
 
-private theorem listGetD_mem {α : Type} :
+theorem listGetD_mem {α : Type} :
     ∀ {xs : List α} {i : Nat} {d : α}, i < xs.length → xs.getD i d ∈ xs
   | [], _, _, hi => absurd hi (Nat.not_lt_zero _)
   | _ :: _, 0, _, _ => List.mem_cons_self

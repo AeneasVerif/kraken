@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Bootstrap0.Bridge0
+public import LeanQbe.T.Bootstrap0.Bridge0Sound
 public import LeanQbe.T.Bootstrap0.Codec0
 public import LeanQbe.T.Bootstrap0.Codec0Kit
 public import LeanQbe.T.Bootstrap0.Codec0Lemmas

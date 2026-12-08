@@ -55,34 +55,6 @@ open LeanQbe.T.ByteArrayDecimal
       SymSliceMatch symBytes symOffs symName id
     | _ => True
 
-/-- Whole-table symbol validity for `nSyms` consecutive symbol IDs `0 .. nSyms - 1`. -/
-@[expose] public def SymTabOk (symBytes : ByteArray) (symOffs : Array Nat)
-    (symName : Sym0 → Sym) (nSyms : Nat) : Prop :=
-  symBytes.size < 2 ^ 64 ∧ symOffs.size < 2 ^ 64 ∧ 2 * nSyms ≤ symOffs.size ∧
-    ∀ sym : Sym0, sym.toNat < nSyms → SymSliceMatch symBytes symOffs symName sym
-
-/-- Decidable symbol-ID bound check for a single `Dir0`. -/
-@[expose] public def dir0SymsLt (d : Dir0) (nSyms : Nat) : Bool :=
-  match d with
-  | .label (.sym id) | .jmp (.sym id) | .jcc _ (.sym id) | .callSym id =>
-    decide (id.toNat < nSyms)
-  | _ => true
-
-/-- `SymTabOk` + `dir0SymsLt d nSyms = true` implies `Dir0SymsOk`. -/
-public theorem SymTabOk.dir0SymsOk {symBytes : ByteArray} {symOffs : Array Nat}
-    {symName : Sym0 → Sym} {nSyms : Nat} {d : Dir0}
-    (htab : SymTabOk symBytes symOffs symName nSyms)
-    (hbound : dir0SymsLt d nSyms = true) :
-    Dir0SymsOk symBytes symOffs symName d := by
-  refine ⟨htab.1, htab.2.1, ?_⟩
-  cases d with
-  | label l | jmp l | jcc _ l =>
-    cases l with
-    | sym id => exact htab.2.2.2 id (of_decide_eq_true hbound)
-    | loc _ _ => trivial
-  | callSym id => exact htab.2.2.2 id (of_decide_eq_true hbound)
-  | _ => trivial
-
 /-! ## 2. String Byte Copy & Decimal Formatting Equivalence (`PrintDir0` = `PrintAsm0`) -/
 
 private theorem emitStr_eq (ba : ByteArray) (s : String) :
@@ -361,10 +333,6 @@ private theorem eImmReg_eq (ba : ByteArray) (w : Width) (rd : Reg64) (imm : UInt
   rw [eWidth_eq_asm0, emitI64Dec_eq_asm0, int64_ofBitVec_ofNat_toUInt64, emitReg64_eq_asm0]
   cases w <;> rfl
 
-private theorem eSpSuffix_eq (ba : ByteArray) :
-    PrintDir0.eSpSuffix ba = (PrintAsm0.emitReg64 (ba.push 0x28) .W64 .rsp).push 0x29 := by
-  rfl
-
 private theorem emitI64Dec_nonneg (ba : ByteArray) (i : Int64) (u : UInt64)
     (hu : i.toUInt64 = u) (h : (u >>> 63 == 1) = false) :
     PrintAsm0.emitI64Dec ba i.toUInt64 = PrintAsm0.emitU64Dec ba u := by
@@ -574,7 +542,8 @@ private theorem toAmd64Program_ne_nil (symName : Sym0 → Sym) (d : Dir0) (ds : 
   intro h
   exact dir0ToAmd64_ne_nil symName d (List.append_eq_nil_iff.mp h).1
 
-private theorem toAmd64Program_dirSubset0 (symName : Sym0 → Sym) (ds : List Dir0) :
+/-- Every directive list produced by `Bridge0.toAmd64Program` lies in `PrintAsm0`'s `DirSubset0`. -/
+public theorem toAmd64Program_dirSubset0 (symName : Sym0 → Sym) (ds : List Dir0) :
     ∀ x ∈ toAmd64Program symName ds, DirSubset0 x := by
   intro x hx
   dsimp only [toAmd64Program] at hx

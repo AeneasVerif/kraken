@@ -72,23 +72,11 @@ appearance. -/
 def detectNoFallLoopHeaders (p : List Directive) : List Label :=
   PrintAlignCommon.detectNoFallLoopHeaders labelOf? jmpTarget? isUncondTerm p
 
-/-- Return whether `l` is a zero-fallthrough small-innermost call-free loop header in `p`. -/
-def isSmallInnerLoopHeader (p : List Directive) (l : Label)
-    (maxInsns : Nat := PrintAlignCommon.defaultSmallLoopMaxInsns) : Bool :=
-  (PrintAlignCommon.smallInnerLoopHeaderSet
-    labelOf? jmpTarget? isInsn isCall isUncondTerm p maxInsns).contains l
-
 /-- Return all zero-fallthrough small-innermost call-free loop-header labels in `p` in order. -/
 def detectSmallInnerLoopHeaders (p : List Directive)
     (maxInsns : Nat := PrintAlignCommon.defaultSmallLoopMaxInsns) : List Label :=
   PrintAlignCommon.detectSmallInnerLoopHeaders
     labelOf? jmpTarget? isInsn isCall isUncondTerm p maxInsns
-
-/-- Return whether `l` is a top-level tiny call-free scan loop header in `p`. -/
-def isTinyFallLoopHeader (p : List Directive) (l : Label)
-    (maxInsns : Nat := PrintAlignCommon.defaultTinyFallLoopMaxInsns) : Bool :=
-  (PrintAlignCommon.tinyFallLoopHeaderSet
-    labelOf? jmpTarget? isInsn isCall isUncondTerm p maxInsns).contains l
 
 /-- Return all top-level tiny call-free scan loop-header labels in `p` in order. -/
 def detectTinyFallLoopHeaders (p : List Directive)

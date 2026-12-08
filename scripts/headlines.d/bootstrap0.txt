@@ -2,9 +2,11 @@ LeanQbe.T.Bootstrap0.Sound0Part12 LeanQbe.T.Bootstrap0.compileFn0_defined
 LeanQbe.T.Bootstrap0.Sound0Part12 LeanQbe.T.Bootstrap0.compileFn0_fnSpec
 LeanQbe.T.Bootstrap0.Sound0 LeanQbe.T.Bootstrap0.compileModuleLoop0_sound
 LeanQbe.T.Bootstrap0.Sound0 LeanQbe.T.Bootstrap0.leanqbe0Compile_fnSpec
+LeanQbe.T.Bootstrap0.Sound0 LeanQbe.T.Bootstrap0.leanqbe0Compile_sound_linked_layout
 LeanQbe.T.Bootstrap0.Sound0 LeanQbe.T.Bootstrap0.leanqbe0Compile_sound_layout
 LeanQbe.T.Bootstrap0.Sound0 LeanQbe.T.Bootstrap0.leanqbe0Compile_singleFn_fnSpec
 LeanQbe.T.Bootstrap0.Sound0 LeanQbe.T.Bootstrap0.leanqbe0Compile_printAsm0
 LeanQbe.T.Bootstrap0.Sound0 LeanQbe.T.Bootstrap0.leanqbe0Compile_printModule0
-LeanQbe.T.Bootstrap0.Sound0 LeanQbe.T.Bootstrap0.bridge_leanqbe0Compile_fnSpec
-LeanQbe.T.Bootstrap0.Sound0 LeanQbe.T.Bootstrap0.bridge_leanqbe0Compile_layout
+LeanQbe.T.Bootstrap0.Bridge0Sound LeanQbe.T.Bootstrap0.bridge_leanqbe0Compile_fnSpec
+LeanQbe.T.Bootstrap0.Bridge0Sound LeanQbe.T.Bootstrap0.bridge_leanqbe0Compile_linked_layout
+LeanQbe.T.Bootstrap0.Bridge0Sound LeanQbe.T.Bootstrap0.bridge_leanqbe0Compile_layout

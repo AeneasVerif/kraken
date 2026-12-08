@@ -56,10 +56,6 @@ theorem u32_sub1_toNat {rem : UInt32} {n : Nat} (h : rem.toNat = n + 1) :
     rem ≠ 0 ∧ (rem - 1).toNat = n :=
   ⟨by c0_bv32_omega, by c0_bv32_omega⟩
 
-theorem u32_sub_ofNat {a b : Nat} (ha : a ≤ 0xffffffff) (hba : b ≤ a) :
-    UInt32.ofNat a - UInt32.ofNat b = UInt32.ofNat (a - b) := by
-  c0_bv32_omega
-
 theorem u32_sub_ofNat_toNat {fuel : UInt32} {n : Nat} (h : n ≤ fuel.toNat) :
     (fuel - UInt32.ofNat n).toNat = fuel.toNat - n := by
   c0_bv32_omega
@@ -472,33 +468,6 @@ theorem worklist_enc_bytes_of_steps {Item : Type}
     rw [hCons, ih, hStep]
 termination_by w => w
 
-theorem workloop_lin_push_of_steps {α φ ρ : Type}
-    (loop : UInt32 → ByteArray → Nat → List φ → ρ)
-    (applyResult : ByteArray → Nat → α → List φ → UInt32 → ρ)
-    (nodes : α → Nat) (bytes : α → List UInt8)
-    {ba : ByteArray} {pos pos1 : Nat} {f : φ} {t k : α}
-    {frames : List φ} {fuel : UInt32}
-    (hf : 1 + nodes k ≤ fuel.toNat)
-    (hnodes : nodes t = 1 + nodes k)
-    (hstep : loop fuel ba pos frames = loop (fuel - 1) ba pos1 (f :: frames))
-    (hih : loop (fuel - 1) ba pos1 (f :: frames) =
-      applyResult ba (pos1 + (bytes k).length) k (f :: frames) (fuel - 1))
-    (happly : applyResult ba (pos1 + (bytes k).length) k (f :: frames) (fuel - 1) =
-      applyResult ba (pos + (bytes t).length) t frames fuel) :
-    loop fuel ba pos frames = applyResult ba (pos + (bytes t).length) t frames fuel := by
-  have _ := hf; have _ := hnodes
-  rw [hstep, hih, happly]
-
-theorem workloop_leaf_of_steps {α φ ρ : Type}
-    (loop : UInt32 → ByteArray → Nat → List φ → ρ)
-    (applyResult : ByteArray → Nat → α → List φ → UInt32 → ρ)
-    {ba : ByteArray} {pos pos1 : Nat} {t : α} {frames : List φ} {fuel : UInt32}
-    (bytes : α → List UInt8)
-    (hstep : loop fuel ba pos frames = applyResult ba pos1 t frames fuel)
-    (hlen : pos1 = pos + (bytes t).length) :
-    loop fuel ba pos frames = applyResult ba (pos + (bytes t).length) t frames fuel := by
-  rw [hstep, hlen]
-
 end
 
 /-! ## 3. Meta Infrastructure: Tag/Slice Tactics & `emit_dir_equiv!` -/
@@ -535,12 +504,6 @@ elab_rules : tactic
 public theorem ite_none_eq_some {α} {c : Prop} [Decidable c] {a : Option α} {r : α}
     (h : (if c then a else none) = some r) : c ∧ a = some r := by
   by_cases hc : c <;> simp_all
-
-public theorem dite_none_eq_some {α} {c : Prop} [Decidable c] {a : c → Option α} {r : α}
-    (h : (if hc : c then a hc else none) = some r) : ∃ hc : c, a hc = some r := by
-  by_cases hc : c
-  · exact ⟨hc, by simpa [hc] using h⟩
-  · simp [hc] at h
 
 /-- Split `cases hv : e` inside `h : (match e with | none => none | ok ... => ...) = ...`. -/
 syntax "codec_match " ident " , " ident " , " ident " ← " term " at " ident : tactic

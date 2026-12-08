@@ -59,10 +59,6 @@ theorem u32_ofNat_toNat_lt10 {n : Nat} (h : n < 2 ^ 32) :
     (UInt32.ofNat n).toNat = n :=
   u32_ofNat_toNat_lt9 h
 
-theorem workNodeCount0_singleton (t : RegaTask0) :
-    workNodeCount0 ([t].map RegaTask0.node) = nodeCount0 t.node := by
-  rw [List.map_singleton]; dsimp only [workNodeCount0]; exact Nat.add_zero _
-
 theorem listGet?_eq_getElem10 {α : Type} :
     ∀ (xs : List α) (i : Nat) (hi : i < xs.length), listGet? xs i = some (xs[i]'hi)
   | [], _, hi => absurd hi (Nat.not_lt_zero _)
@@ -89,13 +85,6 @@ theorem regaRunAux0_nil_eq (fuel : UInt32) (esc : Array Nat) (st : RegaSt0)
     regaRunAux0 fuel esc st ctrl [] = (st, ctrl) :=
   regaRunAux0_nil fuel esc st ctrl
 
-theorem regaRunAux0_clean_maxSlots {fuel : UInt32} {esc : Array Nat} {st : RegaSt0}
-    {ctrl : CtrlSt0} {work : List RegaTask0} :
-    (regaRunAux0 fuel esc { st with revDirs := [] } ctrl work).1.maxSlots =
-      (regaRunAux0 fuel esc st ctrl work).1.maxSlots := by
-  have hr := regaRunAux0_revDirs_append fuel esc st ctrl work
-  rw [hr]
-
 theorem taskMetaOk0_args_live {ctx : LegalCtx0} {fnIdx : UInt32} {fnMaxJump : Nat}
     {preRes : PreSt0} {nextSc : UInt32} {preSt : PreSt0} {curPre : PreItem0}
     {restPre : List PreItem0} {seenJnz : Bool} {st : RegaSt0} {ctrl : CtrlSt0}
@@ -110,11 +99,6 @@ theorem taskMetaOk0_args_live {ctx : LegalCtx0} {fnIdx : UInt32} {fnMaxJump : Na
       LiveInTask0 preRes.escaped preSt st curPre cur (listGetU32 cur.venv idx).toNat :=
   fun a ha idx heq =>
     liveInTask0_of_nodeArg h (hargs_ok a ha idx heq) (hm_use a ha idx heq)
-
-theorem abiRegAt0_not_calleeSaved (useRet : Bool) (i : UInt32) :
-    ∀ r ∈ x64Frame.calleeSaved, r ≠ abiRegAt0 useRet i := by
-  intro r hr heq
-  exact calleeSaved_not_mem_scratchAndAbi r hr (heq ▸ abiRegAt0_mem_scratchAndAbi useRet i)
 
 theorem argsSlotVal64_mono {venv : List UInt32} {vslot : Array Nat}
     {σ σ' : List (BitVec 64)} (hlen : σ'.length = σ.length) :
@@ -251,22 +235,6 @@ theorem call_split_frame_region {sp0 : BitVec 64} {n bound xSz : Nat}
   rw [show n - xSz - 8 - bound + (bound + 8) = n - xSz from by omega] at h1
   rw [h1, h2]
   ac_rfl
-
-theorem abiRegs_in_scratchAndAbi (useRet : Bool) (n : Nat) :
-    ∀ r ∈ (.r10 :: (List.range n).map (fun j => abiRegAt0 useRet (UInt32.ofNat j))),
-      r ∈ x64ScratchAndAbi := by
-  intro r hr
-  simp only [List.mem_cons, List.mem_map] at hr
-  rcases hr with rfl | ⟨_, _, rfl⟩
-  · simp [x64ScratchAndAbi]
-  · exact abiRegAt0_mem_scratchAndAbi useRet _
-
-theorem x64Scratch_frame_rsp_cs {s1 s2 : MachineData}
-    (hfr : x64ScalarMach.Frame x64CondReads s1 s2 x64Scratch [] maskNone) :
-    s2.regs.get64 .rsp = s1.regs.get64 .rsp ∧
-    (∀ r ∈ x64Frame.calleeSaved, s2.regs.get64 r = s1.regs.get64 r) :=
-  ⟨hfr.1 .rsp (by simp [x64Scratch]), fun r hr =>
-    hfr.1 r (fun hm => calleeSaved_not_in_rsp_scratch r hr (List.mem_cons_of_mem _ hm))⟩
 
 theorem fnFrameInv0_weaken_scratchAndAbi {ns : UInt32} {s0 : MachineData} {ra0 : Int64}
     {n : Nat} {Rf : Mem 64 → Prop} {mCur : Mem 64} {s1 s2 : MachineData} {σ : List (BitVec 64)}
@@ -1434,17 +1402,6 @@ private theorem nodeArgsUses0_eq_zero_of_not_in_venv {v nextVid : Nat} {venv : L
   | group bs k => exact absurd hnd (hng bs k)
   | tailCall _ _ _ | jump _ _ | ret _ | exit _ _ _ | hlt =>
     rw [hnd] at hlin; simp [isTerm0] at hlin
-
-private theorem stepLinear0_work_head_ok (esc : Array Nat) (cur : RegaTask0) (st : RegaSt0)
-    (ctrl : CtrlSt0) (rest : List RegaTask0) :
-    let ls := stepLinear0 esc cur st ctrl rest
-    ls.work.length = rest.length + 1 ∧
-    ls.ctrl = ctrl ∧
-    let bl := bindRetsN0 esc (linCnt0 cur.node) 0
-      (relAndUpdateSt0 esc cur st (emitLinNode0 cur st))
-    ls.st = bl.st ∧
-    ls.work = RegaTask0.mk 0 (linK0 cur.node) bl.venv cur.lenv bl.free bl.nxt :: rest :=
-  ⟨by simp [stepLinear0, stepLinBindPush0, linBindPush0], rfl, rfl, rfl⟩
 
 private theorem regaStep0_lin_unfold (esc : Array Nat) (curPre : PreItem0) (preSt : PreSt0)
     (nextSc : UInt32) (pw₂ : List PreItem0) (st0 : RegaSt0) (ctrl : CtrlSt0) (cur : RegaTask0)

@@ -1,6 +1,7 @@
 module
 
 import LeanQbe.T.Bootstrap0.Sound0
+import LeanQbe.T.Bootstrap0.Bridge0Sound
 import LeanQbeBootstrap0Test.Dummies0
 import LeanQbe.T.Amd64.ScalarTarg
 import Kraken.X64.PrintATT
@@ -8,6 +9,7 @@ import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Bootstrap0.Sound0
+meta import LeanQbe.T.Bootstrap0.Bridge0Sound
 
 /-!
 # Verification Suite for Stage B Semantic Soundness (`Sound0Test`)
