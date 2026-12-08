@@ -723,7 +723,7 @@ public theorem deactivateVariableSpecWith_emp_of_spec {Γ : Env}
       M6Geom hp ext ∧ (Eq (hd.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ F hp hd ⋆ R) m ∧
       let clauses := hd.num_binary + hd.num_irred
       let bigbig : Bool :=
-        (100000#64).ult clauses && (clauses * 990#64).ule (hd.num_binary * 1000#64)
+        (100000#64).ult clauses && (clauses * 99#64).ule (hd.num_binary * 10000#64)
       let wm4 := wm4Read ext
       let wm4' := if bigbig then wm4 ||| 2#64 else wm4 &&& ~~~2#64
       ∀ ext' m',
