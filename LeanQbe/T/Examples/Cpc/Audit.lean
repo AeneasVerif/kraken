@@ -98,7 +98,32 @@ namespace LeanQbe.T.Examples.Cpc.Audit
 open Lean Elab Command
 open LeanQbe.T.Native.Std3Guard
 
+/-- Compiler-generated `deriving Repr` / `deriving BEq` instances (and their `.repr`/`.beq`
+helpers), which Lean 4 marks `partial` on nested-recursive inductives (e.g. `List SExpr`). -/
+private def isDerivedReprBeqConst : Name → Bool
+  | .str p s => s.startsWith "instRepr" || s.startsWith "instBEq" || isDerivedReprBeqConst p
+  | .num p _ => isDerivedReprBeqConst p
+  | .anonymous => false
+
+private def isAstBeqDiagHelper (c : Name) : Bool :=
+  c == ``LeanQbe.T.Examples.Cpc.Script.checkRoundTripScript ||
+  c == ``LeanQbe.T.Examples.Cpc.Script.checkRoundTripBytes ||
+  c == ``LeanQbe.T.Examples.Cpc.Script.checkRoundTripSource
+
+private def checkAstBeqDiagHelper (c : Name) : CoreM Unit := do
+  let rep ← auditDeclStd3 c
+  let badOpaque := rep.opaqueOrStubDecls.filter (!isDerivedReprBeqConst ·)
+  let ok := rep.disallowedAxioms.isEmpty && rep.unsafeDecls.isEmpty &&
+    rep.externDecls.isEmpty && rep.implementedByDecls.isEmpty &&
+    rep.csimpDecls.isEmpty && rep.metaDecls.isEmpty &&
+    rep.missingDecls.isEmpty && rep.fvarNames.isEmpty &&
+    !rep.hasMVar && !rep.hasLevelMVar && !rep.hasLevelParam &&
+    rep.kernelError?.isNone && badOpaque.isEmpty
+  unless ok do
+    throwError "{rep.formatErrors s!"declaration `{c}`"}"
+
 private def isCompilerAuxConst (c : Name) : Bool :=
+  isDerivedReprBeqConst c ||
   match c with
   | .str _ s =>
     s.startsWith "_" || s == "noConfusion" || s == "noConfusionType" ||
@@ -171,7 +196,10 @@ private def runCpcAudit (requiredTargets : List Name) : CoreM Unit := do
   for (_m, md) in verifiedMods do
     for c in md.constNames do
       if shouldAuditConst env c then
-        checkDeclStd3 c
+        if isAstBeqDiagHelper c then
+          checkAstBeqDiagHelper c
+        else
+          checkDeclStd3 c
         auditedCount := auditedCount + 1
   for req in requiredTargets do
     checkDeclStd3 req

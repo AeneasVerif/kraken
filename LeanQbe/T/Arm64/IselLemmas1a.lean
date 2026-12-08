@@ -144,19 +144,17 @@ theorem armMovImm3Chunk_wp [Host] (d : XReg) (c : BitVec 64) {is : List Instr}
   · rename_i k1 sh1 k2 sh2 k3 sh3 h3; cases h
     obtain ⟨hk1, hk2, hk3, heq⟩ := armMovz3_eq h3
     simp only [emitClean_cons, emitClean_nil, armMovzI, armMovkI]
-    isel_steps
-    · simp only [Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec, wr_wr_same, heq]
-    all_goals assumption
+    repeat (isel_step; try assumption)
+    simp only [Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec, wr_wr_same, heq]
   · split at h
     · rename_i k1 sh1 k2 sh2 k3 sh3 h3; cases h
       obtain ⟨hk1, hk2, hk3, heq⟩ := armMovz3_eq h3
+      have hk2' := xor_0xFFFF_lt hk2
+      have hk3' := xor_0xFFFF_lt hk3
       simp only [emitClean_cons, emitClean_nil, armMovnI, armMovkI]
-      isel_steps
-      · simp only [Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec, wr_wr_same]
-        rw [movk_not_step _ hk2, movk_not_step _ hk3, heq, BitVec.not_not]
-      · exact xor_0xFFFF_lt hk3
-      · exact xor_0xFFFF_lt hk2
-      · exact hk1
+      repeat (isel_step; try assumption)
+      simp only [Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec, wr_wr_same]
+      rw [movk_not_step _ hk2, movk_not_step _ hk3, heq, BitVec.not_not]
     · cases h
 
 theorem armMovImm_wp [Host] (d : XReg) (c : BitVec 64) (s : MachineData) :
@@ -166,48 +164,44 @@ theorem armMovImm_wp [Host] (d : XReg) (c : BitVec 64) (s : MachineData) :
   split
   · rename_i hc0; have hcz := beq_iff_eq.mp hc0; subst hcz
     simp only [emitClean_cons, emitClean_nil, armMovzI]
-    isel_steps; · simp [BitVec.shiftLeft_zero]
-    · decide
+    isel_step; · decide
+    simp
   · split
     · rename_i hcm1; have hcm := beq_iff_eq.mp hcm1; subst hcm
       simp only [emitClean_cons, emitClean_nil, armMovnI]
-      isel_steps; · simp [BitVec.shiftLeft_zero]
-      · decide
+      isel_step; · decide
+      simp
     · split
       · rename_i k sh h1; obtain ⟨hk, heq⟩ := armMovz1_eq h1
         simp only [emitClean_cons, emitClean_nil, armMovzI]
-        isel_steps; · simp [heq]
-        · exact hk
+        isel_step; · exact hk
+        simp [heq]
       · split
         · rename_i k sh h1; obtain ⟨hk, heq⟩ := armMovz1_eq h1
           simp only [emitClean_cons, emitClean_nil, armMovnI]
-          isel_steps; · rw [heq, BitVec.not_not]
-          · exact hk
+          isel_step; · exact hk
+          rw [heq, BitVec.not_not]
         · split
           · simp only [emitClean_cons, emitClean_nil, armOrrImm64I]; isel_steps; rfl
           · split
             · rename_i k1 sh1 k2 sh2 h2; obtain ⟨hk1, hk2, heq⟩ := armMovz2_eq h2
               simp only [emitClean_cons, emitClean_nil, armMovzI, armMovkI]
-              isel_steps
-              · simp only [Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec, wr_wr_same, heq]
-              all_goals assumption
+              repeat (isel_step; try assumption)
+              simp only [Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec, wr_wr_same, heq]
             · split
               · rename_i k1 sh1 k2 sh2 h2; obtain ⟨hk1, hk2, heq⟩ := armMovz2_eq h2
                 have hs2 : sh2.toNat < 64 := by cases sh2 <;> decide
+                have hk2' := xor_0xFFFF_lt hk2
                 simp only [emitClean_cons, emitClean_nil, armMovnI, armMovkI]
-                isel_steps
-                · simp only [Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec, wr_wr_same,
-                    movk_not_pair_comp hk2 hs2 heq]
-                · exact xor_0xFFFF_lt hk2
-                · exact hk1
+                repeat (isel_step; try assumption)
+                simp only [Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec, wr_wr_same,
+                  movk_not_pair_comp hk2 hs2 heq]
               · split
                 · rename_i is ho1
                   obtain ⟨base, k, sh, hk, rfl, heq⟩ := armMovImmOrrMovk1_spec ho1
                   simp only [emitClean_cons, emitClean_nil, armOrrImm64I, armMovkI]
-                  isel_steps
-                  · simp only [Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec, wr_wr_same,
-                      heq]
-                  · exact hk
+                  repeat (isel_step; try assumption)
+                  simp only [Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec, wr_wr_same, heq]
                 · split
                   · rename_i is h3; exact armMovImm3Chunk_wp d c h3 s
                   · split
@@ -215,16 +209,14 @@ theorem armMovImm_wp [Host] (d : XReg) (c : BitVec 64) (s : MachineData) :
                       obtain ⟨base, k1, k2, sh1, sh2, hk1, hk2, rfl, heq⟩ :=
                         armMovImmOrrMovk2_spec ho2
                       simp only [emitClean_cons, emitClean_nil, armOrrImm64I, armMovkI]
-                      isel_steps
-                      · simp only [Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec,
-                          wr_wr_same, heq]
-                      all_goals assumption
+                      repeat (isel_step; try assumption)
+                      simp only [Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec,
+                        wr_wr_same, heq]
                     · obtain ⟨hk0, hk1, hk2, hk3, heq⟩ := armMovz4_eq c
                       simp only [armMovImm4I, emitClean_cons, emitClean_nil, armMovzI, armMovkI]
-                      isel_steps
-                      · simp only [Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec,
-                          wr_wr_same, MovShift.toNat, heq]
-                      all_goals assumption
+                      repeat (isel_step; try assumption)
+                      simp only [Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec,
+                        wr_wr_same, MovShift.toNat, heq]
 
 theorem armImm12_some {n : Nat} {c : BitVec n} {ei : ExtOrImmReg}
     (_hn : n ≤ 64) (h : armImm12? c = some ei) :
