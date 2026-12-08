@@ -89,6 +89,52 @@ theorem ofNat_mask64_eq_allOnes {w : Nat} (hw : w ≤ 64) :
   rw [BitVec.getLsbD_ofNat, BitVec.testBit_toNat, mask64_getLsbD, BitVec.getLsbD_allOnes]
   simp [hi, hi64]
 
+theorem ndW_idx0_eq {s : RwState} {cap : Nat} (hCap : cap < 0x0FFFFFFF)
+    {x : BitVec 32} (hx : x.toNat < cap) (hLen : s.outNd.length = 5 * cap) (c : BitVec 32)
+    {hbi : x.toNat % 2 ^ 64 * (5 % 2 ^ 64) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 <
+      s.outNd.length}
+    (h : s.outNd[x.toNat % 2 ^ 64 * (5 % 2 ^ 64) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'hbi = c) :
+    ndW s.outNd (5 * x.toNat) = c.toNat := by
+  have h0 : x.toNat * 5 * 4 % 18446744073709551616 / 4 = 5 * x.toNat := by omega
+  rw [ndW_of_getElem (by omega)]
+  exact congrArg BitVec.toNat (by simpa [h0] using h)
+
+theorem ndW_idx1_eq {s : RwState} {cap : Nat} (hCap : cap < 0x0FFFFFFF)
+    {x : BitVec 32} (hx : x.toNat < cap) (hLen : s.outNd.length = 5 * cap) (c : BitVec 32)
+    {hbi : (x.toNat % 2 ^ 64 * (5 % 2 ^ 64) + 1) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 <
+      s.outNd.length}
+    (h : s.outNd[(x.toNat % 2 ^ 64 * (5 % 2 ^ 64) + 1) % 2 ^ 64 *
+      (4 % 2 ^ 64) % 2 ^ 64 / 4]'hbi = c) :
+    ndW s.outNd (5 * x.toNat + 1) = c.toNat := by
+  have h1 : (x.toNat % 18446744073709551616 * 5 + 1) * 4 %
+      18446744073709551616 / 4 = 5 * x.toNat + 1 := by omega
+  rw [ndW_of_getElem (by omega)]
+  exact congrArg BitVec.toNat (by simpa [h1] using h)
+
+theorem ndW_idx2_eq {s : RwState} {cap : Nat} (hCap : cap < 0x0FFFFFFF)
+    {x : BitVec 32} (hx : x.toNat < cap) (hLen : s.outNd.length = 5 * cap) (c : BitVec 32)
+    {hbi : (x.toNat % 2 ^ 64 * (5 % 2 ^ 64) + 2) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 <
+      s.outNd.length}
+    (h : s.outNd[(x.toNat % 2 ^ 64 * (5 % 2 ^ 64) + 2) % 2 ^ 64 *
+      (4 % 2 ^ 64) % 2 ^ 64 / 4]'hbi = c) :
+    ndW s.outNd (5 * x.toNat + 2) = c.toNat := by
+  have h2 : (x.toNat % 18446744073709551616 * 5 + 2) * 4 %
+      18446744073709551616 / 4 = 5 * x.toNat + 2 := by omega
+  rw [ndW_of_getElem (by omega)]
+  exact congrArg BitVec.toNat (by simpa [h2] using h)
+
+theorem ndW_idx3_eq {s : RwState} {cap : Nat} (hCap : cap < 0x0FFFFFFF)
+    {x : BitVec 32} (hx : x.toNat < cap) (hLen : s.outNd.length = 5 * cap) (c : BitVec 32)
+    {hbi : (x.toNat % 2 ^ 64 * (5 % 2 ^ 64) + 3) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 <
+      s.outNd.length}
+    (h : s.outNd[(x.toNat % 2 ^ 64 * (5 % 2 ^ 64) + 3) % 2 ^ 64 *
+      (4 % 2 ^ 64) % 2 ^ 64 / 4]'hbi = c) :
+    ndW s.outNd (5 * x.toNat + 3) = c.toNat := by
+  have h3 : (x.toNat % 18446744073709551616 * 5 + 3) * 4 %
+      18446744073709551616 / 4 = 5 * x.toNat + 3 := by omega
+  rw [ndW_of_getElem (by omega)]
+  exact congrArg BitVec.toNat (by simpa [h3] using h)
+
 /-! ## 2. Uniform BV Rewriter Contracts -/
 
 @[expose] def rwOptNotSpec : Spec [i64, i32, i32] [i32] :=
@@ -210,6 +256,386 @@ private theorem emit_bin_finish_wp {evalOp : ∀ {w : Nat}, BitVec w → BitVec 
     obtain ⟨_, hget1⟩ := hres1 hne1
     rw [hget1] at hget0; cases hget0
     exact ⟨hlt2, e', hget', fun env => by rw [hev' env, hev env]⟩
+
+private theorem reassoc_bin_const_wp {evalOp : ∀ {w : Nat}, BitVec w → BitVec w → BitVec w}
+    {cfg : RwCfg} {s : RwState} {w a : BitVec 32} {ea0 eb0 ex : BVExpr w.toNat}
+    {R : Mem 64 → Prop} {Q : Post [i32]} {X : XPost} {Γ : Env} {mem : Mem 64}
+    (hRaw : Γ.Has "rw_emit_raw" rwEmitRawSpec)
+    (hConst : Γ.Has "rw_emit_const64" rwEmitConst64Spec)
+    (hFin : Γ.Has "rw_finish_bv" rwFinishBvSpec)
+    (hBox : OptBinCtx evalOp cfg s w ea0 eb0 R Q) (hm : (RwMem cfg s ⋆ R) mem)
+    (opImm : Int) (bop : BVBinOp) (cval k0v k1v : BitVec 64)
+    (hlo : opAnd ≤ (BitVec.ofInt 32 opImm).toNat)
+    (hhi : (BitVec.ofInt 32 opImm).toNat ≤ opUmod)
+    (ha : a.toNat < s.nn) (hx_lt : ndW s.outNd (5 * a.toNat + 2) < a.toNat)
+    (hgx : s.ndMap.get? (ndW s.outNd (5 * a.toNat + 2)) = some (.bv w.toNat ex))
+    (hdec : ∀ (cw : BinTree Nat) (nm : BinTree ProgNode) (xi yi : Nat) (ey : BVExpr w.toNat),
+      nm.get? xi = some (.bv w.toNat ex) → nm.get? yi = some (.bv w.toNat ey) →
+      decodeNode cfg.vars cw nm (BitVec.ofInt 32 opImm).toNat w.toNat xi yi 0 =
+        some (.bv w.toNat (.bin ex bop ey)))
+    (hreassoc : ∀ (enc : BVExpr w.toNat),
+      (∀ env, enc.eval env = BitVec.ofNat w.toNat cval.toNat) →
+      ∀ env, (BVExpr.bin ex bop enc).eval env = evalOp (ea0.eval env) (eb0.eval env))
+    (hkb : ∀ env, KnownBitsSound w.toNat k0v k1v (evalOp (ea0.eval env) (eb0.eval env))) :
+    wp Γ Q X
+      (Expr.call (as := [i64, i32, i64]) (bs := [i32]) "rw_emit_const64"
+        (Arg.var cfg.stPtr, Arg.var w, Arg.var cval, ()) fun p =>
+        Expr.let_
+          { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
+            args := (Arg.var p.fst, Arg.imm 4294967295, ()) } fun p_1 =>
+          Expr.jnz (Arg.var p_1.fst) (Expr.ret (Arg.imm 4294967295, ()))
+            (Expr.let_
+              { sig := [i64, i64], code := OpCode.add i64,
+                args := (Arg.var (BitVec.setWidth 64 a * 5#64), Arg.imm 2, ()) } fun p_2 =>
+              Expr.let_
+                { sig := [i64, i64], code := OpCode.mul i64,
+                  args := (Arg.var p_2.fst, Arg.imm 4, ()) } fun p_3 =>
+                Expr.let_
+                  { sig := [i64, i64], code := OpCode.add i64,
+                    args := (Arg.var cfg.outNdPtr, Arg.var p_3.fst, ()) } fun p_4 =>
+                  Expr.load i32 (Arg.var p_4.fst) fun ld =>
+                    Expr.call (as := [i64, i32, i32, i32, i32, i32]) (bs := [i32]) "rw_emit_raw"
+                      (Arg.var cfg.stPtr, Arg.imm opImm, Arg.var w, Arg.var ld, Arg.var p.fst,
+                        Arg.imm 0, ()) fun p_5 =>
+                      Expr.call (as := [i64, i32, i32, i64, i64]) (bs := [i32]) "rw_finish_bv"
+                        (Arg.var cfg.stPtr, Arg.var p_5.fst, Arg.var w,
+                          Arg.var k0v, Arg.var k1v, ())
+                        fun p_6 => Expr.ret (Arg.var p_6.fst, ()))) mem := by
+  have hndCapLt := hBox.hCfg.ndCapLt; have hnnLe := hBox.hInv.nnLe
+  obtain ⟨_, _, _, _, _, hda2, hma2, _, _, _, _⟩ :=
+    rw_idx_arith hndCapLt (by omega : a.toNat < cfg.ndCap)
+  refine wp_call_of_spec _ _ (hConst (cfg.stPtr, w, cval, ()) mem _ X ?_)
+  refine ⟨cfg, s, R, rfl, hBox.hCfg, hBox.hInv, hm, ?_⟩
+  intro nc s1 m1 hInv1 hExt1 hm1 hres1
+  sym =>
+    fsteps_nogrp
+    · ftactic => exact hBox.hQ rwErr s1 m1 hInv1 hExt1 hm1 (fun h => (h rfl).elim)
+    · ftactic =>
+      obtain ⟨_, hnc_lt, enc, hgnc, hevnc⟩ := hres1 (by assumption)
+      have ha_lt1 : a.toNat < s1.nn := Nat.lt_of_lt_of_le ha hExt1.nnLe
+      have hndLen1 := hInv1.outNdLen; have hndLen := hBox.hInv.outNdLen
+      let xn := s1.outNd[5 * a.toNat + 2]'(by omega)
+      have hxn_eq : xn = s.outNd[5 * a.toNat + 2]'(by omega) := by
+        have hgd := (hExt1.ndEq a.toNat ha).1 2 (by omega)
+        simp only [List.getD_eq_getElem?_getD,
+          List.getElem?_eq_getElem (by omega : 5 * a.toNat + 2 < s1.outNd.length),
+          List.getElem?_eq_getElem (by omega : 5 * a.toNat + 2 < s.outNd.length),
+          Option.getD_some] at hgd
+        exact hgd
+      have hxn_nat : xn.toNat = ndW s.outNd (5 * a.toNat + 2) := by
+        rw [hxn_eq, ndW_of_getElem (by omega)]
+      have hxn_lt1 : xn.toNat < s1.nn := by have := hExt1.nnLe; rw [hxn_nat]; omega
+      have hgx1 : s1.ndMap.get? xn.toNat = some (.bv w.toNat ex) := by
+        rw [hxn_nat, (hExt1.ndEq _ (Nat.lt_trans hx_lt ha)).2]; exact hgx
+      have hBox1 : OptBinCtx evalOp cfg s1 w ea0 eb0 R Q :=
+        ⟨hBox.hCfg, hInv1, fun res s' m' hi he hm' hr =>
+          hBox.hQ res s' m' hi (hExt1.trans he) hm' hr⟩
+      have hnd2_eq : s1.outNd[((BitVec.setWidth 64 a * 5#64 +
+          2#64) * 4#64).toNat / 4]'(by rw [hda2]; omega) = xn := by simp only [hda2, xn]
+      have hre := hreassoc enc hevnc
+      unfold RwMem rwStWords at hm1
+      sym => fsteps_nogrp; ftactic =>
+      rw [hnd2_eq]
+      exact emit_bin_finish_wp hRaw hFin hBox1 hm1 (BitVec.ofInt 32 opImm) bop k0v k1v
+        hlo hhi hxn_lt1 hnc_lt hgx1 hgnc (hdec s1.cwMap s1.ndMap _ _ enc hgx1 hgnc) hre hkb
+
+private theorem ret_opt_not_wp {evalOp : ∀ {w : Nat}, BitVec w → BitVec w → BitVec w}
+    {cfg : RwCfg} {s : RwState} {w x : BitVec 32} {ea0 eb0 ex : BVExpr w.toNat}
+    {R : Mem 64 → Prop} {Q : Post [i32]} {X : XPost} {Γ : Env} {mem : Mem 64}
+    (hNot : Γ.Has "rw_opt_not" rwOptNotSpec)
+    (hBox : OptBinCtx evalOp cfg s w ea0 eb0 R Q) (hm : (RwMem cfg s ⋆ R) mem)
+    (hx : x.toNat < s.nn) (hgx : s.ndMap.get? x.toNat = some (.bv w.toNat ex))
+    (hev : ∀ env, ~~~(ex.eval env) = evalOp (ea0.eval env) (eb0.eval env)) :
+    wp Γ Q X (Expr.call (as := [i64, i32, i32]) (bs := [i32]) "rw_opt_not"
+      (Arg.var cfg.stPtr, Arg.var w, Arg.var x, ())
+      fun r => Expr.ret (Arg.var r.fst, ())) mem := by
+  refine wp_call_of_spec _ _ (hNot (cfg.stPtr, w, x, ()) mem _ X ?_)
+  refine ⟨cfg, s, ex, R, rfl, hBox.hCfg, hBox.hInv, hm, hx, hgx, ?_⟩
+  intro res s' m' hInv' hExt' hm' hres
+  sym => fsteps_nogrp; ftactic =>
+  refine hBox.hQ res s' m' hInv' hExt' hm' ?_
+  intro hne; obtain ⟨hlt, e', hget, hev'⟩ := hres hne
+  exact ⟨hlt, e', hget, fun env => by rw [hev' env, hev env]⟩
+
+private theorem wp_not_pair_check {cfg : RwCfg} {s : RwState} {a b : BitVec 32}
+    {R : Mem 64 → Prop} {Q : Post [i32]} {X : XPost} {Γ : Env} {mem : Mem 64}
+    {JZ J1 : Cont []}
+    (hCfg : RwCfgWf cfg) (hInv : OutDagInv cfg s) (hm : (RwMem cfg s ⋆ R) mem)
+    (ha : a.toNat < s.nn) (hb : b.toNat < s.nn)
+    (hHitA : ndW s.outNd (5 * a.toNat) = opNot → ndW s.outNd (5 * a.toNat + 2) = b.toNat →
+      JZ () mem)
+    (hHitB : ndW s.outNd (5 * b.toNat) = opNot → ndW s.outNd (5 * b.toNat + 2) = a.toNat →
+      JZ () mem)
+    (hMiss : J1 () mem) :
+    wp Γ Q X
+      (Expr.group (sig := [[]])
+        (fun _Js =>
+          Blocks.cons (ts := [])
+            (fun _ =>
+              Expr.let_
+                { sig := [i64, i64], code := OpCode.mul i64,
+                  args := (Arg.var (BitVec.setWidth 64 b * 5#64), Arg.imm 4, ()) } fun p1 =>
+                Expr.let_
+                  { sig := [i64, i64], code := OpCode.add i64,
+                    args := (Arg.var cfg.outNdPtr, Arg.var p1.fst, ()) } fun p2 =>
+                  Expr.load i32 (Arg.var p2.fst) fun ld0 =>
+                    Expr.let_
+                      { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
+                        args := (Arg.var ld0, Arg.imm 10, ()) } fun p3 =>
+                      Expr.jnz (Arg.var p3.fst)
+                        (Expr.let_
+                          { sig := [i64, i64], code := OpCode.add i64,
+                            args := (Arg.var (BitVec.setWidth 64 b * 5#64), Arg.imm 2, ()) }
+                          fun p4 =>
+                          Expr.let_
+                            { sig := [i64, i64], code := OpCode.mul i64,
+                              args := (Arg.var p4.fst, Arg.imm 4, ()) } fun p5 =>
+                            Expr.let_
+                              { sig := [i64, i64], code := OpCode.add i64,
+                                args := (Arg.var cfg.outNdPtr, Arg.var p5.fst, ()) } fun p6 =>
+                              Expr.load i32 (Arg.var p6.fst) fun ld2 =>
+                                Expr.let_
+                                  { sig := [i32, i32],
+                                    code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
+                                    args := (Arg.var ld2, Arg.var a, ()) } fun p7 =>
+                                  Expr.jnz (Arg.var p7.fst) (Expr.jump JZ ()) (Expr.jump J1 ()))
+                        (Expr.jump J1 ()))
+            Blocks.nil)
+        fun Js =>
+          Expr.let_
+            { sig := [i64, i64], code := OpCode.mul i64,
+              args := (Arg.var (BitVec.setWidth 64 a * 5#64), Arg.imm 4, ()) } fun p1 =>
+            Expr.let_
+              { sig := [i64, i64], code := OpCode.add i64,
+                args := (Arg.var cfg.outNdPtr, Arg.var p1.fst, ()) } fun p2 =>
+              Expr.load i32 (Arg.var p2.fst) fun ld0 =>
+                Expr.let_
+                  { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
+                    args := (Arg.var ld0, Arg.imm 10, ()) } fun p3 =>
+                  Expr.jnz (Arg.var p3.fst)
+                    (Expr.let_
+                      { sig := [i64, i64], code := OpCode.add i64,
+                        args := (Arg.var (BitVec.setWidth 64 a * 5#64), Arg.imm 2, ()) }
+                      fun p4 =>
+                      Expr.let_
+                        { sig := [i64, i64], code := OpCode.mul i64,
+                          args := (Arg.var p4.fst, Arg.imm 4, ()) } fun p5 =>
+                        Expr.let_
+                          { sig := [i64, i64], code := OpCode.add i64,
+                            args := (Arg.var cfg.outNdPtr, Arg.var p5.fst, ()) } fun p6 =>
+                          Expr.load i32 (Arg.var p6.fst) fun ld2 =>
+                            Expr.let_
+                              { sig := [i32, i32],
+                                code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
+                                args := (Arg.var ld2, Arg.var b, ()) } fun p7 =>
+                              Expr.jnz (Arg.var p7.fst) (Expr.jump JZ ()) (Expr.jump Js.fst ()))
+                    (Expr.jump Js.fst ())) mem := by
+  have hndCapLt := hCfg.ndCapLt; have hnnLe := hInv.nnLe; have hndLen := hInv.outNdLen
+  have haCap : a.toNat < cfg.ndCap := by omega
+  have hbCap : b.toNat < cfg.ndCap := by omega
+  obtain ⟨_, hda0, hma0, _, _, hda2, hma2, _, _, _, _⟩ := rw_idx_arith hndCapLt haCap
+  obtain ⟨_, hdb0, hmb0, _, _, hdb2, hmb2, _, _, _, _⟩ := rw_idx_arith hndCapLt hbCap
+  unfold RwMem rwStWords at hm
+  refine wp_join_state (ts := []) (fun _ : Unit => ()) (fun _ mN => mN = mem) ?_ ?_
+  · intro _JN _ mN rfl
+    sym =>
+      fsteps_nogrp
+      ftactic =>
+        exact hHitB (ndW_idx0_eq hndCapLt hbCap hndLen 10#32 (by assumption))
+          (ndW_idx2_eq hndCapLt hbCap hndLen a hc)
+  · intro JN hJN
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+        exact hHitA (ndW_idx0_eq hndCapLt haCap hndLen 10#32 (by assumption))
+          (ndW_idx2_eq hndCapLt haCap hndLen b hc)
+      · ftactic => exact hJN () mem rfl
+      · ftactic => exact hJN () mem rfl
+
+private theorem wp_absorb_bin_check {cfg : RwCfg} {s : RwState} {u v : BitVec 32}
+    {R : Mem 64 → Prop} {Q : Post [i32]} {X : XPost} {Γ : Env} {mem : Mem 64}
+    {J : Cont []}
+    (hCfg : RwCfgWf cfg) (hInv : OutDagInv cfg s) (hm : (RwMem cfg s ⋆ R) mem)
+    (opImm : Int) (hu : u.toNat < s.nn)
+    (hHit : ndW s.outNd (5 * u.toNat) = (BitVec.ofInt 32 opImm).toNat →
+      (ndW s.outNd (5 * u.toNat + 2) = v.toNat ∨ ndW s.outNd (5 * u.toNat + 3) = v.toNat) →
+      Q (v, ()) mem)
+    (hMiss : J () mem) :
+    wp Γ Q X
+      (Expr.let_
+        { sig := [i64, i64], code := OpCode.mul i64,
+          args := (Arg.var (BitVec.setWidth 64 u * 5#64), Arg.imm 4, ()) } fun p1 =>
+        Expr.let_
+          { sig := [i64, i64], code := OpCode.add i64,
+            args := (Arg.var cfg.outNdPtr, Arg.var p1.fst, ()) } fun p2 =>
+          Expr.load i32 (Arg.var p2.fst) fun ld0 =>
+            Expr.let_
+              { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
+                args := (Arg.var ld0, Arg.imm opImm, ()) } fun p3 =>
+              Expr.jnz (Arg.var p3.fst)
+                (Expr.let_
+                  { sig := [i64, i64], code := OpCode.add i64,
+                    args := (Arg.var (BitVec.setWidth 64 u * 5#64), Arg.imm 2, ()) } fun p4 =>
+                  Expr.let_
+                    { sig := [i64, i64], code := OpCode.mul i64,
+                      args := (Arg.var p4.fst, Arg.imm 4, ()) } fun p5 =>
+                    Expr.let_
+                      { sig := [i64, i64], code := OpCode.add i64,
+                        args := (Arg.var cfg.outNdPtr, Arg.var p5.fst, ()) } fun p6 =>
+                      Expr.load i32 (Arg.var p6.fst) fun ld2 =>
+                        Expr.let_
+                          { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
+                            args := (Arg.var ld2, Arg.var v, ()) } fun p7 =>
+                          Expr.jnz (Arg.var p7.fst) (Expr.ret (Arg.var v, ()))
+                            (Expr.let_
+                              { sig := [i64, i64], code := OpCode.add i64,
+                                args := (Arg.var (BitVec.setWidth 64 u * 5#64), Arg.imm 3, ()) }
+                              fun p8 =>
+                              Expr.let_
+                                { sig := [i64, i64], code := OpCode.mul i64,
+                                  args := (Arg.var p8.fst, Arg.imm 4, ()) } fun p9 =>
+                                Expr.let_
+                                  { sig := [i64, i64], code := OpCode.add i64,
+                                    args := (Arg.var cfg.outNdPtr, Arg.var p9.fst, ()) }
+                                  fun p10 =>
+                                  Expr.load i32 (Arg.var p10.fst) fun ld3 =>
+                                    Expr.let_
+                                      { sig := [i32, i32],
+                                        code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
+                                        args := (Arg.var ld3, Arg.var v, ()) } fun p11 =>
+                                      Expr.jnz (Arg.var p11.fst) (Expr.ret (Arg.var v, ()))
+                                        (Expr.jump J ())))
+                (Expr.jump J ())) mem := by
+  have hndCapLt := hCfg.ndCapLt; have hnnLe := hInv.nnLe; have hndLen := hInv.outNdLen
+  have huCap : u.toNat < cfg.ndCap := by omega
+  obtain ⟨_, hdu0, hmu0, _, _, hdu2, hmu2, hdu3, hmu3, _, _⟩ := rw_idx_arith hndCapLt huCap
+  unfold RwMem rwStWords at hm
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+      exact ndW_idx0_eq hndCapLt huCap hndLen (BitVec.ofInt 32 opImm) (by assumption)
+    · ftactic =>
+      exact .inl (ndW_idx2_eq hndCapLt huCap hndLen v hc)
+    · ftactic =>
+      exact ndW_idx0_eq hndCapLt huCap hndLen (BitVec.ofInt 32 opImm) (by assumption)
+    · ftactic =>
+      exact .inr (ndW_idx3_eq hndCapLt huCap hndLen v hc)
+
+private theorem wp_xor_cancel_check {cfg : RwCfg} {s : RwState} {w u v : BitVec 32}
+    {ea0 eb0 eu ev : BVExpr w.toNat}
+    {R : Mem 64 → Prop} {Q : Post [i32]} {X : XPost} {Γ : Env} {mem : Mem 64}
+    {J : Cont []}
+    (hBox : OptBinCtx (· ^^^ ·) cfg s w ea0 eb0 R Q) (hm : (RwMem cfg s ⋆ R) mem)
+    (hu : u.toNat < s.nn)
+    (hgu : s.ndMap.get? u.toNat = some (.bv w.toNat eu))
+    (hgv : s.ndMap.get? v.toNat = some (.bv w.toNat ev))
+    (hcomm : ∀ env, eu.eval env ^^^ ev.eval env = ea0.eval env ^^^ eb0.eval env)
+    (hMiss : J () mem) :
+    wp Γ Q X
+      (Expr.let_
+        { sig := [i64, i64], code := OpCode.mul i64,
+          args := (Arg.var (BitVec.setWidth 64 u * 5#64), Arg.imm 4, ()) } fun p1 =>
+        Expr.let_
+          { sig := [i64, i64], code := OpCode.add i64,
+            args := (Arg.var cfg.outNdPtr, Arg.var p1.fst, ()) } fun p2 =>
+          Expr.load i32 (Arg.var p2.fst) fun ld0 =>
+            Expr.let_
+              { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
+                args := (Arg.var ld0, Arg.imm 5, ()) } fun p3 =>
+              Expr.jnz (Arg.var p3.fst)
+                (Expr.let_
+                  { sig := [i64, i64], code := OpCode.add i64,
+                    args := (Arg.var (BitVec.setWidth 64 u * 5#64), Arg.imm 2, ()) } fun p4 =>
+                  Expr.let_
+                    { sig := [i64, i64], code := OpCode.mul i64,
+                      args := (Arg.var p4.fst, Arg.imm 4, ()) } fun p5 =>
+                    Expr.let_
+                      { sig := [i64, i64], code := OpCode.add i64,
+                        args := (Arg.var cfg.outNdPtr, Arg.var p5.fst, ()) } fun p6 =>
+                      Expr.load i32 (Arg.var p6.fst) fun ld2 =>
+                        Expr.let_
+                          { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
+                            args := (Arg.var ld2, Arg.var v, ()) } fun p7 =>
+                          Expr.jnz (Arg.var p7.fst)
+                            (Expr.let_
+                              { sig := [i64, i64], code := OpCode.add i64,
+                                args := (Arg.var (BitVec.setWidth 64 u * 5#64), Arg.imm 3, ()) }
+                              fun p8 =>
+                              Expr.let_
+                                { sig := [i64, i64], code := OpCode.mul i64,
+                                  args := (Arg.var p8.fst, Arg.imm 4, ()) } fun p9 =>
+                                Expr.let_
+                                  { sig := [i64, i64], code := OpCode.add i64,
+                                    args := (Arg.var cfg.outNdPtr, Arg.var p9.fst, ()) }
+                                  fun p10 =>
+                                  Expr.load i32 (Arg.var p10.fst) fun ld3 =>
+                                    Expr.ret (Arg.var ld3, ()))
+                            (Expr.let_
+                              { sig := [i64, i64], code := OpCode.add i64,
+                                args := (Arg.var (BitVec.setWidth 64 u * 5#64), Arg.imm 3, ()) }
+                              fun p8 =>
+                              Expr.let_
+                                { sig := [i64, i64], code := OpCode.mul i64,
+                                  args := (Arg.var p8.fst, Arg.imm 4, ()) } fun p9 =>
+                                Expr.let_
+                                  { sig := [i64, i64], code := OpCode.add i64,
+                                    args := (Arg.var cfg.outNdPtr, Arg.var p9.fst, ()) }
+                                  fun p10 =>
+                                  Expr.load i32 (Arg.var p10.fst) fun ld3 =>
+                                    Expr.let_
+                                      { sig := [i32, i32],
+                                        code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
+                                        args := (Arg.var ld3, Arg.var v, ()) } fun p11 =>
+                                      Expr.jnz (Arg.var p11.fst)
+                                        (Expr.let_
+                                          { sig := [i64, i64], code := OpCode.add i64,
+                                            args := (Arg.var (BitVec.setWidth 64 u * 5#64),
+                                              Arg.imm 2, ()) } fun p12 =>
+                                          Expr.let_
+                                            { sig := [i64, i64], code := OpCode.mul i64,
+                                              args := (Arg.var p12.fst, Arg.imm 4, ()) }
+                                            fun p13 =>
+                                            Expr.let_
+                                              { sig := [i64, i64], code := OpCode.add i64,
+                                                args := (Arg.var cfg.outNdPtr, Arg.var p13.fst,
+                                                  ()) } fun p14 =>
+                                              Expr.load i32 (Arg.var p14.fst) fun ld2' =>
+                                                Expr.ret (Arg.var ld2', ()))
+                                        (Expr.jump J ())))
+                (Expr.jump J ())) mem := by
+  have hndCapLt := hBox.hCfg.ndCapLt; have hnnLe := hBox.hInv.nnLe
+  have hndLen := hBox.hInv.outNdLen
+  have huCap : u.toNat < cfg.ndCap := by omega
+  obtain ⟨_, hdu0, hmu0, _, _, hdu2, hmu2, hdu3, hmu3, _, _⟩ := rw_idx_arith hndCapLt huCap
+  unfold RwMem rwStWords at hm
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+      have hop_x := ndW_idx0_eq hndCapLt huCap hndLen 5#32 (by assumption)
+      have harg := ndW_idx2_eq hndCapLt huCap hndLen v hc
+      obtain ⟨_, h3lt, e2, e3, hg2, hg3, _, _, hxor, _, _⟩ :=
+        outDag_inv_bin hBox.hInv hu hgu hop_x (by decide) (by decide)
+      rw [harg, hgv] at hg2; cases hg2
+      have h3nat : (s.outNd[((BitVec.setWidth 64 u * 5#64 + 3#64) * 4#64).toNat / 4]'(by
+          rw [hdu3]; omega)).toNat = ndW s.outNd (5 * u.toNat + 3) := by
+        rw [ndW_of_getElem (by omega)]; simp only [hdu3]
+      refine hBox.hQ _ s mem hBox.hInv (OutDagExt.refl s) hm ?_
+      intro _; rw [h3nat]
+      exact ⟨Nat.lt_trans h3lt hu, e3, hg3, fun env => by
+        rw [← hcomm env, hxor rfl env, BitVec.xor_comm (ev.eval env), rw_xor_cancel_right]⟩
+    · ftactic =>
+      have hop_x := ndW_idx0_eq hndCapLt huCap hndLen 5#32 (by assumption)
+      have harg := ndW_idx3_eq hndCapLt huCap hndLen v hc
+      obtain ⟨h2lt, _, e2, e3, hg2, hg3, _, _, hxor, _, _⟩ :=
+        outDag_inv_bin hBox.hInv hu hgu hop_x (by decide) (by decide)
+      rw [harg, hgv] at hg3; cases hg3
+      have h2nat : (s.outNd[((BitVec.setWidth 64 u * 5#64 + 2#64) * 4#64).toNat / 4]'(by
+          rw [hdu2]; omega)).toNat = ndW s.outNd (5 * u.toNat + 2) := by
+        rw [ndW_of_getElem (by omega)]; simp only [hdu2]
+      refine hBox.hQ _ s mem hBox.hInv (OutDagExt.refl s) hm ?_
+      intro _; rw [h2nat]
+      exact ⟨Nat.lt_trans h2lt hu, e2, hg2, fun env => by
+        rw [← hcomm env, hxor rfl env, rw_xor_cancel_right]⟩
 
 /-! ## 4. WP Proofs: `rw_opt_not`, `rw_opt_and`, `rw_opt_or`, `rw_opt_xor` -/
 
@@ -370,7 +796,6 @@ private theorem opt_xor_not_pair {cfg : RwCfg} {s : RwState} (hInv : OutDagInv c
   rw [harg, hgb] at hgb'; cases hgb'
   intro env; rw [hev env, BitVec.xor_comm, rw_xor_not_self]
 
-set_option maxHeartbeats 800000 in
 public theorem rw_opt_and_wp (Γ : Env)
     (hMask : Γ.Has "rw_mask64" rwMask64Spec)
     (hIsC : Γ.Has "rw_is_const" rwIsConstSpec)
@@ -581,168 +1006,56 @@ public theorem rw_opt_and_wp (Γ : Env)
                               sym =>
                                 fsteps_nogrp
                                 · ftactic =>
-                                  have htc1 : iscc1 = true := by assumption
-                                  have ⟨_, hfullc1⟩ := hiscc1 htc1
+                                  have ⟨_, hfullc1⟩ := hiscc1 (by assumption)
                                   have hc1_ok1 : c1n.toNat < s.ok1.length := by
                                     rw [hok1Len]; omega
                                   let c1v := s.ok1[c1n.toNat]'hc1_ok1 &&& m
                                   let cbv := s.ok1[b.toNat]'hb_ok1 &&& m
+                                  have hcvb := outDag_const_val hBox.hInv hb hw64 hgb hfullb
+                                  have hcvc1 := outDag_const_val hBox.hInv hc1_lt' hw64
+                                    (by rwa [hc1_nat]) hfullc1
                                   simp only [hc1_eq]
-                                  refine wp_call_of_spec _ _
-                                    (hConst (cfg.stPtr, w, c1v &&& cbv, ()) mJ3 _ X ?_)
-                                  refine ⟨cfg, s, R, rfl, hBox.hCfg, hBox.hInv, hm, ?_⟩
-                                  intro nc s1 m1 hInv1 hExt1 hm1 hres1
-                                  sym =>
-                                    fsteps_nogrp
-                                    · ftactic =>
-                                      exact hBox.hQ rwErr s1 m1 hInv1 hExt1 hm1
-                                        (fun h => (h rfl).elim)
-                                    · ftactic =>
-                                      have hne1 : nc ≠ rwErr := by assumption
-                                      obtain ⟨_, hnc_lt, enc, hgnc, hevnc⟩ := hres1 hne1
-                                      have ha_lt1 : a.toNat < s1.nn :=
-                                        Nat.lt_of_lt_of_le ha hExt1.nnLe
-                                      have hndLen1 : s1.outNd.length = 5 * cfg.ndCap :=
-                                        hInv1.outNdLen
-                                      let xn := s1.outNd[5 * a.toNat + 2]'(by omega)
-                                      have hxn_eq : xn = s.outNd[5 * a.toNat + 2]'(by omega) := by
-                                        have hgd := (hExt1.ndEq a.toNat ha).1 2 (by omega)
-                                        simp only [List.getD_eq_getElem?_getD,
-                                          List.getElem?_eq_getElem
-                                            (by omega : 5 * a.toNat + 2 < s1.outNd.length),
-                                          List.getElem?_eq_getElem
-                                            (by omega : 5 * a.toNat + 2 < s.outNd.length),
-                                          Option.getD_some] at hgd
-                                        exact hgd
-                                      have hxn_nat : xn.toNat = ndW s.outNd (5 * a.toNat + 2) := by
-                                        rw [hxn_eq, ndW_of_getElem (by omega)]
-                                      have hxn_lt1 : xn.toNat < s1.nn := by
-                                        have := hExt1.nnLe; rw [hxn_nat]; omega
-                                      have hgx1 :
-                                          s1.ndMap.get? xn.toNat = some (.bv w.toNat ex) := by
-                                        rw [hxn_nat, (hExt1.ndEq _ (Nat.lt_trans hx_lt ha)).2]
-                                        exact hgx
-                                      have hcvb := outDag_const_val hBox.hInv hb hw64 hgb hfullb
-                                      have hcvc1 := outDag_const_val hBox.hInv hc1_lt' hw64
-                                        (by rwa [hc1_nat]) hfullc1
-                                      have hreassoc : ∀ env,
-                                          (BVExpr.bin ex .and enc).eval env =
-                                            ea0.eval env &&& eb0.eval env := fun env => by
-                                        simp only [BVExpr.eval, BVBinOp.eval]
-                                        rw [hevnc env, ← hcomm env, hand_ev' env, hcvb env,
-                                          hcvc1 env]
-                                        apply BitVec.eq_of_getLsbD_eq; intro i hi
-                                        simp only [BitVec.getLsbD_and, BitVec.getLsbD_ofNat,
-                                          BitVec.testBit_toNat, hi, decide_true, Bool.true_and,
-                                          c1v, cbv, m, ok_getElem_eq_getD hc1_ok1,
-                                          ok_getElem_eq_getD hb_ok1]
-                                        cases (ex.eval env).getLsbD i <;>
-                                          cases (s.ok1.getD c1n.toNat 0#64).getLsbD i <;>
-                                          cases (s.ok1.getD b.toNat 0#64).getLsbD i <;>
-                                          cases (mask64 w.toNat).getLsbD i <;> rfl
-                                      have hBox1 : OptBinCtx (· &&& ·) cfg s1 w ea0 eb0 R Q :=
-                                        ⟨hBox.hCfg, hInv1, fun res s' m' hi he hm' hr =>
-                                          hBox.hQ res s' m' hi (hExt1.trans he) hm' hr⟩
-                                      have hnd2_eq : s1.outNd[((BitVec.setWidth 64 a * 5#64 +
-                                          2#64) * 4#64).toNat / 4]'(by rw [hda2]; omega) = xn := by
-                                        simp only [hda2, xn]
-                                      have hAux : s1.ndMap.get? xn.toNat = some (.bv w.toNat ex) ∧
-                                          s1.ndMap.get? nc.toNat = some (.bv w.toNat enc) ∧
-                                          (∀ env, (BVExpr.bin ex .and enc).eval env =
-                                            ea0.eval env &&& eb0.eval env) ∧
-                                          (∀ env, KnownBitsSound w.toNat k0 k1
-                                            (ea0.eval env &&& eb0.eval env)) :=
-                                        ⟨hgx1, hgnc, hreassoc, hkb_ab⟩
-                                      clear hm hInv1 hExt1 hres1 hgx1 hgnc hreassoc hkb_ab
-                                        hcvb hcvc1 hand_ev hand_ev' hc1_eq hc1_nat hc1_lt' hiscc1
-                                        hfullc1 hfullb hiscb hga hgb hcomm hBox
-                                      unfold RwMem rwStWords at hm1
-                                      sym => fsteps_nogrp; ftactic =>
-                                      obtain ⟨hgx1, hgnc, hreassoc, hkb_ab⟩ := hAux
-                                      rw [hk0_eq, hk1_eq, hnd2_eq]
-                                      exact emit_bin_finish_wp hRaw hFin hBox1 hm1 3#32 .and k0 k1
-                                        (by decide) (by decide) hxn_lt1 hnc_lt hgx1 hgnc
-                                        (by rw [show (3#32).toNat = 3 from rfl, decodeNode_3]
-                                            simp [mkBvBin, hgx1, hgnc])
-                                        hreassoc hkb_ab
+                                  rw [hk0_eq, hk1_eq]
+                                  exact reassoc_bin_const_wp hRaw hConst hFin hBox hm 3 .and
+                                    (c1v &&& cbv) k0 k1 (by decide) (by decide) ha hx_lt hgx
+                                    (fun cw nm xi yi ey hx' hy' => by
+                                      rw [show (BitVec.ofInt 32 3).toNat = 3 from rfl,
+                                        decodeNode_3]
+                                      simp [mkBvBin, hx', hy'])
+                                    (fun enc hevnc env => by
+                                      simp only [BVExpr.eval, BVBinOp.eval]
+                                      rw [hevnc env, ← hcomm env, hand_ev' env, hcvb env,
+                                        hcvc1 env]
+                                      apply BitVec.eq_of_getLsbD_eq; intro i hi
+                                      simp only [BitVec.getLsbD_and, BitVec.getLsbD_ofNat,
+                                        BitVec.testBit_toNat, hi, decide_true, Bool.true_and,
+                                        c1v, cbv, m, ok_getElem_eq_getD hc1_ok1,
+                                        ok_getElem_eq_getD hb_ok1]
+                                      cases (ex.eval env).getLsbD i <;>
+                                        cases (s.ok1.getD c1n.toNat 0#64).getLsbD i <;>
+                                        cases (s.ok1.getD b.toNat 0#64).getLsbD i <;>
+                                        cases (mask64 w.toNat).getLsbD i <;> rfl)
+                                    hkb_ab
                                 · ftactic => exact hJ5 () mJ3 rfl
                             · ftactic => exact hJ5 () mJ3 rfl
                             · ftactic => exact hJ5 () mJ3 rfl
                   · ftactic => exact hJ4 (0#64, 0#64) mJ3 ⟨rfl, fun _ => kb_top _ _⟩
             · intro J3 hJ3
-              sym =>
-                fsteps_nogrp
-                · ftactic =>
-                  obtain ⟨hga, hgb, hcomm⟩ := hSem
-                  have h0 : a.toNat * 5 * 4 % 18446744073709551616 / 4 = 5 * a.toNat := by omega
-                  have h2 : (a.toNat % 18446744073709551616 * 5 + 2) * 4 %
-                      18446744073709551616 / 4 = 5 * a.toNat + 2 := by omega
-                  rename_i hop_a
-                  have hop_or : ndW s.outNd (5 * a.toNat) = opOr := by
-                    rw [ndW_of_getElem (by omega)]
-                    exact congrArg BitVec.toNat (by simpa [h0] using hop_a)
-                  have harg : ndW s.outNd (5 * a.toNat + 2) = b.toNat := by
-                    rw [ndW_of_getElem (by omega)]
-                    exact congrArg BitVec.toNat (by simpa [h2] using hc)
-                  exact hBox.hQ b s mJ2 hBox.hInv (OutDagExt.refl s) hm
-                    (fun _ => ⟨hb, eb, hgb, fun env => by
-                      rw [← hcomm env, BitVec.and_comm]
-                      exact (opt_and_or_absorb hBox.hInv ha hgb hga hop_or (.inl harg) env).symm⟩)
-                · ftactic =>
-                  obtain ⟨hga, hgb, hcomm⟩ := hSem
-                  have h0 : a.toNat * 5 * 4 % 18446744073709551616 / 4 = 5 * a.toNat := by omega
-                  have h3 : (a.toNat % 18446744073709551616 * 5 + 3) * 4 %
-                      18446744073709551616 / 4 = 5 * a.toNat + 3 := by omega
-                  rename_i hop_a _
-                  have hop_or : ndW s.outNd (5 * a.toNat) = opOr := by
-                    rw [ndW_of_getElem (by omega)]
-                    exact congrArg BitVec.toNat (by simpa [h0] using hop_a)
-                  have harg : ndW s.outNd (5 * a.toNat + 3) = b.toNat := by
-                    rw [ndW_of_getElem (by omega)]
-                    exact congrArg BitVec.toNat (by simpa [h3] using hc)
-                  exact hBox.hQ b s mJ2 hBox.hInv (OutDagExt.refl s) hm
-                    (fun _ => ⟨hb, eb, hgb, fun env => by
-                      rw [← hcomm env, BitVec.and_comm]
-                      exact (opt_and_or_absorb hBox.hInv ha hgb hga hop_or (.inr harg) env).symm⟩)
-                · ftactic => exact hJ3 () mJ2 rfl
-                · ftactic => exact hJ3 () mJ2 rfl
+              obtain ⟨hga, hgb, hcomm⟩ := hSem
+              exact wp_absorb_bin_check hBox.hCfg hBox.hInv hm 4 ha
+                (fun hop harg => hBox.hQ b s mJ2 hBox.hInv (OutDagExt.refl s) hm (fun _ =>
+                  ⟨hb, eb, hgb, fun env => by
+                    rw [← hcomm env, BitVec.and_comm]
+                    exact (opt_and_or_absorb hBox.hInv ha hgb hga hop harg env).symm⟩))
+                (hJ3 () mJ2 rfl)
           · intro J2 hJ2
-            sym =>
-              fsteps_nogrp
-              · ftactic =>
-                obtain ⟨hga, hgb, hcomm⟩ := hSem
-                have h0 : b.toNat * 5 * 4 % 18446744073709551616 / 4 = 5 * b.toNat := by omega
-                have h2 : (b.toNat % 18446744073709551616 * 5 + 2) * 4 %
-                    18446744073709551616 / 4 = 5 * b.toNat + 2 := by omega
-                rename_i hop_b
-                have hop_or : ndW s.outNd (5 * b.toNat) = opOr := by
-                  rw [ndW_of_getElem (by omega)]
-                  exact congrArg BitVec.toNat (by simpa [h0] using hop_b)
-                have harg : ndW s.outNd (5 * b.toNat + 2) = a.toNat := by
-                  rw [ndW_of_getElem (by omega)]
-                  exact congrArg BitVec.toNat (by simpa [h2] using hc)
-                exact hBox.hQ a s mJ1 hBox.hInv (OutDagExt.refl s) hm
-                  (fun _ => ⟨ha, ea, hga, fun env => by
-                    rw [← hcomm env]
-                    exact (opt_and_or_absorb hBox.hInv hb hga hgb hop_or (.inl harg) env).symm⟩)
-              · ftactic =>
-                obtain ⟨hga, hgb, hcomm⟩ := hSem
-                have h0 : b.toNat * 5 * 4 % 18446744073709551616 / 4 = 5 * b.toNat := by omega
-                have h3 : (b.toNat % 18446744073709551616 * 5 + 3) * 4 %
-                    18446744073709551616 / 4 = 5 * b.toNat + 3 := by omega
-                rename_i hop_b _
-                have hop_or : ndW s.outNd (5 * b.toNat) = opOr := by
-                  rw [ndW_of_getElem (by omega)]
-                  exact congrArg BitVec.toNat (by simpa [h0] using hop_b)
-                have harg : ndW s.outNd (5 * b.toNat + 3) = a.toNat := by
-                  rw [ndW_of_getElem (by omega)]
-                  exact congrArg BitVec.toNat (by simpa [h3] using hc)
-                exact hBox.hQ a s mJ1 hBox.hInv (OutDagExt.refl s) hm
-                  (fun _ => ⟨ha, ea, hga, fun env => by
-                    rw [← hcomm env]
-                    exact (opt_and_or_absorb hBox.hInv hb hga hgb hop_or (.inr harg) env).symm⟩)
-              · ftactic => exact hJ2 () mJ1 rfl
-              · ftactic => exact hJ2 () mJ1 rfl
+            obtain ⟨hga, hgb, hcomm⟩ := hSem
+            exact wp_absorb_bin_check hBox.hCfg hBox.hInv hm 4 hb
+              (fun hop harg => hBox.hQ a s mJ1 hBox.hInv (OutDagExt.refl s) hm (fun _ =>
+                ⟨ha, ea, hga, fun env => by
+                  rw [← hcomm env]
+                  exact (opt_and_or_absorb hBox.hInv hb hga hgb hop harg env).symm⟩))
+              (hJ2 () mJ1 rfl)
         · intro J1 hJ1
           sym =>
             fsteps_nogrp
@@ -753,48 +1066,15 @@ public theorem rw_opt_and_wp (Γ : Env)
               · intro _JZ _ mZ ⟨rfl, hzero⟩
                 sym => fsteps_nogrp; ftactic => exact ret_const64_wp hConst hBox hm 0#64 hzero
               · intro JZ hJZ
-                refine wp_join_state (ts := []) (fun _ : Unit => ())
-                  (fun _ mN => mN = mJ) ?_ ?_
-                · intro _JN _ mN rfl
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic =>
-                      obtain ⟨hga, hgb, hcomm⟩ := hSem
-                      have h0 : b.toNat * 5 * 4 % 18446744073709551616 / 4 = 5 * b.toNat := by omega
-                      have h2 : (b.toNat % 18446744073709551616 * 5 + 2) * 4 %
-                          18446744073709551616 / 4 = 5 * b.toNat + 2 := by omega
-                      rename_i hop_b
-                      have hop_n : ndW s.outNd (5 * b.toNat) = opNot := by
-                        rw [ndW_of_getElem (by omega)]
-                        exact congrArg BitVec.toNat (by simpa [h0] using hop_b)
-                      have harg : ndW s.outNd (5 * b.toNat + 2) = a.toNat := by
-                        rw [ndW_of_getElem (by omega)]
-                        exact congrArg BitVec.toNat (by simpa [h2] using hc)
-                      exact hJZ () mN ⟨rfl, fun env => by
-                        rw [← hcomm env, BitVec.and_comm]
-                        exact opt_and_not_pair hBox.hInv hb ha hgb hga hop_n harg env⟩
-                    · ftactic => exact hJ1 () mN rfl
-                    · ftactic => exact hJ1 () mN rfl
-                · intro JN hJN
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic =>
-                      obtain ⟨hga, hgb, hcomm⟩ := hSem
-                      have h0 : a.toNat * 5 * 4 % 18446744073709551616 / 4 = 5 * a.toNat := by omega
-                      have h2 : (a.toNat % 18446744073709551616 * 5 + 2) * 4 %
-                          18446744073709551616 / 4 = 5 * a.toNat + 2 := by omega
-                      rename_i hop_a
-                      have hop_n : ndW s.outNd (5 * a.toNat) = opNot := by
-                        rw [ndW_of_getElem (by omega)]
-                        exact congrArg BitVec.toNat (by simpa [h0] using hop_a)
-                      have harg : ndW s.outNd (5 * a.toNat + 2) = b.toNat := by
-                        rw [ndW_of_getElem (by omega)]
-                        exact congrArg BitVec.toNat (by simpa [h2] using hc)
-                      exact hJZ () mJ ⟨rfl, fun env => by
-                        rw [← hcomm env]
-                        exact opt_and_not_pair hBox.hInv ha hb hga hgb hop_n harg env⟩
-                    · ftactic => exact hJN () mJ rfl
-                    · ftactic => exact hJN () mJ rfl
+                obtain ⟨hga, hgb, hcomm⟩ := hSem
+                exact wp_not_pair_check hBox.hCfg hBox.hInv hm ha hb
+                  (fun hop harg => hJZ () mJ ⟨rfl, fun env => by
+                    rw [← hcomm env]
+                    exact opt_and_not_pair hBox.hInv ha hb hga hgb hop harg env⟩)
+                  (fun hop harg => hJZ () mJ ⟨rfl, fun env => by
+                    rw [← hcomm env, BitVec.and_comm]
+                    exact opt_and_not_pair hBox.hInv hb ha hgb hga hop harg env⟩)
+                  (hJ1 () mJ rfl)
             · ftactic => exact hJ1 () mJ rfl
   · intro J hJ
     sym =>
@@ -805,7 +1085,6 @@ public theorem rw_opt_and_wp (Γ : Env)
       · ftactic =>
         exact hJ (a0, b0) mem ⟨rfl, ha0, hb0, ea0, eb0, hga0, hgb0, fun _ => rfl⟩
 
-set_option maxHeartbeats 800000 in
 public theorem rw_opt_or_wp (Γ : Env)
     (hMask : Γ.Has "rw_mask64" rwMask64Spec)
     (hIsC : Γ.Has "rw_is_const" rwIsConstSpec)
@@ -996,167 +1275,56 @@ public theorem rw_opt_or_wp (Γ : Env)
                               sym =>
                                 fsteps_nogrp
                                 · ftactic =>
-                                  have htc1 : iscc1 = true := by assumption
-                                  have ⟨_, hfullc1⟩ := hiscc1 htc1
-                                  have hc1_ok1 : c1n.toNat < s.ok1.length := by rw [hok1Len]; omega
+                                  have ⟨_, hfullc1⟩ := hiscc1 (by assumption)
+                                  have hc1_ok1 : c1n.toNat < s.ok1.length := by
+                                    rw [hok1Len]; omega
                                   let c1v := s.ok1[c1n.toNat]'hc1_ok1 &&& m
                                   let cbv := s.ok1[b.toNat]'hb_ok1 &&& m
+                                  have hcvb := outDag_const_val hBox.hInv hb hw64 hgb hfullb
+                                  have hcvc1 := outDag_const_val hBox.hInv hc1_lt' hw64
+                                    (by rwa [hc1_nat]) hfullc1
                                   simp only [hc1_eq]
-                                  refine wp_call_of_spec _ _
-                                    (hConst (cfg.stPtr, w, c1v ||| cbv, ()) mJ3 _ X ?_)
-                                  refine ⟨cfg, s, R, rfl, hBox.hCfg, hBox.hInv, hm, ?_⟩
-                                  intro nc s1 m1 hInv1 hExt1 hm1 hres1
-                                  sym =>
-                                    fsteps_nogrp
-                                    · ftactic =>
-                                      exact hBox.hQ rwErr s1 m1 hInv1 hExt1 hm1
-                                        (fun h => (h rfl).elim)
-                                    · ftactic =>
-                                      have hne1 : nc ≠ rwErr := by assumption
-                                      obtain ⟨_, hnc_lt, enc, hgnc, hevnc⟩ := hres1 hne1
-                                      have ha_lt1 : a.toNat < s1.nn :=
-                                        Nat.lt_of_lt_of_le ha hExt1.nnLe
-                                      have hndLen1 : s1.outNd.length = 5 * cfg.ndCap :=
-                                        hInv1.outNdLen
-                                      let xn := s1.outNd[5 * a.toNat + 2]'(by omega)
-                                      have hxn_eq : xn = s.outNd[5 * a.toNat + 2]'(by omega) := by
-                                        have hgd := (hExt1.ndEq a.toNat ha).1 2 (by omega)
-                                        simp only [List.getD_eq_getElem?_getD,
-                                          List.getElem?_eq_getElem
-                                            (by omega : 5 * a.toNat + 2 < s1.outNd.length),
-                                          List.getElem?_eq_getElem
-                                            (by omega : 5 * a.toNat + 2 < s.outNd.length),
-                                          Option.getD_some] at hgd
-                                        exact hgd
-                                      have hxn_nat : xn.toNat = ndW s.outNd (5 * a.toNat + 2) := by
-                                        rw [hxn_eq, ndW_of_getElem (by omega)]
-                                      have hxn_lt1 : xn.toNat < s1.nn := by
-                                        have := hExt1.nnLe; rw [hxn_nat]; omega
-                                      have hgx1 :
-                                          s1.ndMap.get? xn.toNat = some (.bv w.toNat ex) := by
-                                        rw [hxn_nat, (hExt1.ndEq _ (Nat.lt_trans hx_lt ha)).2]
-                                        exact hgx
-                                      have hcvb := outDag_const_val hBox.hInv hb hw64 hgb hfullb
-                                      have hcvc1 := outDag_const_val hBox.hInv hc1_lt' hw64
-                                        (by rwa [hc1_nat]) hfullc1
-                                      have hreassoc : ∀ env,
-                                          (BVExpr.bin ex .or enc).eval env =
-                                            ea0.eval env ||| eb0.eval env := fun env => by
-                                        simp only [BVExpr.eval, BVBinOp.eval]
-                                        rw [hevnc env, ← hcomm env, hor_ev' env, hcvb env,
-                                          hcvc1 env]
-                                        apply BitVec.eq_of_getLsbD_eq; intro i hi
-                                        simp only [BitVec.getLsbD_or, BitVec.getLsbD_ofNat,
-                                          BitVec.testBit_toNat, hi, decide_true, Bool.true_and,
-                                          c1v, cbv, m, ok_getElem_eq_getD hc1_ok1,
-                                          ok_getElem_eq_getD hb_ok1]
-                                        cases (ex.eval env).getLsbD i <;>
-                                          cases (s.ok1.getD c1n.toNat 0#64).getLsbD i <;>
-                                          cases (s.ok1.getD b.toNat 0#64).getLsbD i <;>
-                                          cases (mask64 w.toNat).getLsbD i <;> rfl
-                                      have hBox1 : OptBinCtx (· ||| ·) cfg s1 w ea0 eb0 R Q :=
-                                        ⟨hBox.hCfg, hInv1, fun res s' m' hi he hm' hr =>
-                                          hBox.hQ res s' m' hi (hExt1.trans he) hm' hr⟩
-                                      have hnd2_eq : s1.outNd[((BitVec.setWidth 64 a * 5#64 +
-                                          2#64) * 4#64).toNat / 4]'(by rw [hda2]; omega) = xn := by
-                                        simp only [hda2, xn]
-                                      have hAux : s1.ndMap.get? xn.toNat = some (.bv w.toNat ex) ∧
-                                          s1.ndMap.get? nc.toNat = some (.bv w.toNat enc) ∧
-                                          (∀ env, (BVExpr.bin ex .or enc).eval env =
-                                            ea0.eval env ||| eb0.eval env) ∧
-                                          (∀ env, KnownBitsSound w.toNat k0 k1
-                                            (ea0.eval env ||| eb0.eval env)) :=
-                                        ⟨hgx1, hgnc, hreassoc, hkb_ab⟩
-                                      clear hm hInv1 hExt1 hres1 hgx1 hgnc hreassoc hkb_ab
-                                        hcvb hcvc1 hor_ev hor_ev' hc1_eq hc1_nat hc1_lt' hiscc1
-                                        hfullc1 hfullb hiscb hga hgb hcomm hBox
-                                      unfold RwMem rwStWords at hm1
-                                      sym => fsteps_nogrp; ftactic =>
-                                      obtain ⟨hgx1, hgnc, hreassoc, hkb_ab⟩ := hAux
-                                      rw [hk0_eq, hk1_eq, hnd2_eq]
-                                      exact emit_bin_finish_wp hRaw hFin hBox1 hm1 4#32 .or k0 k1
-                                        (by decide) (by decide) hxn_lt1 hnc_lt hgx1 hgnc
-                                        (by rw [show (4#32).toNat = 4 from rfl, decodeNode_4]
-                                            simp [mkBvBin, hgx1, hgnc])
-                                        hreassoc hkb_ab
+                                  rw [hk0_eq, hk1_eq]
+                                  exact reassoc_bin_const_wp hRaw hConst hFin hBox hm 4 .or
+                                    (c1v ||| cbv) k0 k1 (by decide) (by decide) ha hx_lt hgx
+                                    (fun cw nm xi yi ey hx' hy' => by
+                                      rw [show (BitVec.ofInt 32 4).toNat = 4 from rfl,
+                                        decodeNode_4]
+                                      simp [mkBvBin, hx', hy'])
+                                    (fun enc hevnc env => by
+                                      simp only [BVExpr.eval, BVBinOp.eval]
+                                      rw [hevnc env, ← hcomm env, hor_ev' env, hcvb env,
+                                        hcvc1 env]
+                                      apply BitVec.eq_of_getLsbD_eq; intro i hi
+                                      simp only [BitVec.getLsbD_or, BitVec.getLsbD_ofNat,
+                                        BitVec.testBit_toNat, hi, decide_true, Bool.true_and,
+                                        c1v, cbv, m, ok_getElem_eq_getD hc1_ok1,
+                                        ok_getElem_eq_getD hb_ok1]
+                                      cases (ex.eval env).getLsbD i <;>
+                                        cases (s.ok1.getD c1n.toNat 0#64).getLsbD i <;>
+                                        cases (s.ok1.getD b.toNat 0#64).getLsbD i <;>
+                                        cases (mask64 w.toNat).getLsbD i <;> rfl)
+                                    hkb_ab
                                 · ftactic => exact hJ5 () mJ3 rfl
                             · ftactic => exact hJ5 () mJ3 rfl
                             · ftactic => exact hJ5 () mJ3 rfl
                   · ftactic => exact hJ4 (0#64, 0#64) mJ3 ⟨rfl, fun _ => kb_top _ _⟩
             · intro J3 hJ3
-              sym =>
-                fsteps_nogrp
-                · ftactic =>
-                  obtain ⟨hga, hgb, hcomm⟩ := hSem
-                  have h0 : a.toNat * 5 * 4 % 18446744073709551616 / 4 = 5 * a.toNat := by omega
-                  have h2 : (a.toNat % 18446744073709551616 * 5 + 2) * 4 %
-                      18446744073709551616 / 4 = 5 * a.toNat + 2 := by omega
-                  rename_i hop_a
-                  have hop_and : ndW s.outNd (5 * a.toNat) = opAnd := by
-                    rw [ndW_of_getElem (by omega)]
-                    exact congrArg BitVec.toNat (by simpa [h0] using hop_a)
-                  have harg : ndW s.outNd (5 * a.toNat + 2) = b.toNat := by
-                    rw [ndW_of_getElem (by omega)]
-                    exact congrArg BitVec.toNat (by simpa [h2] using hc)
-                  exact hBox.hQ b s mJ2 hBox.hInv (OutDagExt.refl s) hm
-                    (fun _ => ⟨hb, eb, hgb, fun env => by
-                      rw [← hcomm env, BitVec.or_comm]
-                      exact (opt_or_and_absorb hBox.hInv ha hgb hga hop_and (.inl harg) env).symm⟩)
-                · ftactic =>
-                  obtain ⟨hga, hgb, hcomm⟩ := hSem
-                  have h0 : a.toNat * 5 * 4 % 18446744073709551616 / 4 = 5 * a.toNat := by omega
-                  have h3 : (a.toNat % 18446744073709551616 * 5 + 3) * 4 %
-                      18446744073709551616 / 4 = 5 * a.toNat + 3 := by omega
-                  rename_i hop_a _
-                  have hop_and : ndW s.outNd (5 * a.toNat) = opAnd := by
-                    rw [ndW_of_getElem (by omega)]
-                    exact congrArg BitVec.toNat (by simpa [h0] using hop_a)
-                  have harg : ndW s.outNd (5 * a.toNat + 3) = b.toNat := by
-                    rw [ndW_of_getElem (by omega)]
-                    exact congrArg BitVec.toNat (by simpa [h3] using hc)
-                  exact hBox.hQ b s mJ2 hBox.hInv (OutDagExt.refl s) hm
-                    (fun _ => ⟨hb, eb, hgb, fun env => by
-                      rw [← hcomm env, BitVec.or_comm]
-                      exact (opt_or_and_absorb hBox.hInv ha hgb hga hop_and (.inr harg) env).symm⟩)
-                · ftactic => exact hJ3 () mJ2 rfl
-                · ftactic => exact hJ3 () mJ2 rfl
+              obtain ⟨hga, hgb, hcomm⟩ := hSem
+              exact wp_absorb_bin_check hBox.hCfg hBox.hInv hm 3 ha
+                (fun hop harg => hBox.hQ b s mJ2 hBox.hInv (OutDagExt.refl s) hm (fun _ =>
+                  ⟨hb, eb, hgb, fun env => by
+                    rw [← hcomm env, BitVec.or_comm]
+                    exact (opt_or_and_absorb hBox.hInv ha hgb hga hop harg env).symm⟩))
+                (hJ3 () mJ2 rfl)
           · intro J2 hJ2
-            sym =>
-              fsteps_nogrp
-              · ftactic =>
-                obtain ⟨hga, hgb, hcomm⟩ := hSem
-                have h0 : b.toNat * 5 * 4 % 18446744073709551616 / 4 = 5 * b.toNat := by omega
-                have h2 : (b.toNat % 18446744073709551616 * 5 + 2) * 4 %
-                    18446744073709551616 / 4 = 5 * b.toNat + 2 := by omega
-                rename_i hop_b
-                have hop_and : ndW s.outNd (5 * b.toNat) = opAnd := by
-                  rw [ndW_of_getElem (by omega)]
-                  exact congrArg BitVec.toNat (by simpa [h0] using hop_b)
-                have harg : ndW s.outNd (5 * b.toNat + 2) = a.toNat := by
-                  rw [ndW_of_getElem (by omega)]
-                  exact congrArg BitVec.toNat (by simpa [h2] using hc)
-                exact hBox.hQ a s mJ1 hBox.hInv (OutDagExt.refl s) hm
-                  (fun _ => ⟨ha, ea, hga, fun env => by
-                    rw [← hcomm env]
-                    exact (opt_or_and_absorb hBox.hInv hb hga hgb hop_and (.inl harg) env).symm⟩)
-              · ftactic =>
-                obtain ⟨hga, hgb, hcomm⟩ := hSem
-                have h0 : b.toNat * 5 * 4 % 18446744073709551616 / 4 = 5 * b.toNat := by omega
-                have h3 : (b.toNat % 18446744073709551616 * 5 + 3) * 4 %
-                    18446744073709551616 / 4 = 5 * b.toNat + 3 := by omega
-                rename_i hop_b _
-                have hop_and : ndW s.outNd (5 * b.toNat) = opAnd := by
-                  rw [ndW_of_getElem (by omega)]
-                  exact congrArg BitVec.toNat (by simpa [h0] using hop_b)
-                have harg : ndW s.outNd (5 * b.toNat + 3) = a.toNat := by
-                  rw [ndW_of_getElem (by omega)]
-                  exact congrArg BitVec.toNat (by simpa [h3] using hc)
-                exact hBox.hQ a s mJ1 hBox.hInv (OutDagExt.refl s) hm
-                  (fun _ => ⟨ha, ea, hga, fun env => by
-                    rw [← hcomm env]
-                    exact (opt_or_and_absorb hBox.hInv hb hga hgb hop_and (.inr harg) env).symm⟩)
-              · ftactic => exact hJ2 () mJ1 rfl
-              · ftactic => exact hJ2 () mJ1 rfl
+            obtain ⟨hga, hgb, hcomm⟩ := hSem
+            exact wp_absorb_bin_check hBox.hCfg hBox.hInv hm 3 hb
+              (fun hop harg => hBox.hQ a s mJ1 hBox.hInv (OutDagExt.refl s) hm (fun _ =>
+                ⟨ha, ea, hga, fun env => by
+                  rw [← hcomm env]
+                  exact (opt_or_and_absorb hBox.hInv hb hga hgb hop harg env).symm⟩))
+              (hJ2 () mJ1 rfl)
         · intro J1 hJ1
           sym =>
             fsteps_nogrp
@@ -1172,47 +1340,15 @@ public theorem rw_opt_or_wp (Γ : Env)
                 exact ret_const64_wp hConst hBox hm (mask64 w.toNat) (fun env => by
                   rw [hall env, ofNat_mask64_eq_allOnes hw64])
               · intro JZ hJZ
-                refine wp_join_state (ts := []) (fun _ : Unit => ()) (fun _ mN => mN = mJ) ?_ ?_
-                · intro _JN _ mN rfl
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic =>
-                      obtain ⟨hga, hgb, hcomm⟩ := hSem
-                      have h0 : b.toNat * 5 * 4 % 18446744073709551616 / 4 = 5 * b.toNat := by omega
-                      have h2 : (b.toNat % 18446744073709551616 * 5 + 2) * 4 %
-                          18446744073709551616 / 4 = 5 * b.toNat + 2 := by omega
-                      rename_i hop_b
-                      have hop_n : ndW s.outNd (5 * b.toNat) = opNot := by
-                        rw [ndW_of_getElem (by omega)]
-                        exact congrArg BitVec.toNat (by simpa [h0] using hop_b)
-                      have harg : ndW s.outNd (5 * b.toNat + 2) = a.toNat := by
-                        rw [ndW_of_getElem (by omega)]
-                        exact congrArg BitVec.toNat (by simpa [h2] using hc)
-                      exact hJZ () mN ⟨rfl, fun env => by
-                        rw [← hcomm env, BitVec.or_comm]
-                        exact opt_or_not_pair hBox.hInv hb ha hgb hga hop_n harg env⟩
-                    · ftactic => exact hJ1 () mN rfl
-                    · ftactic => exact hJ1 () mN rfl
-                · intro JN hJN
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic =>
-                      obtain ⟨hga, hgb, hcomm⟩ := hSem
-                      have h0 : a.toNat * 5 * 4 % 18446744073709551616 / 4 = 5 * a.toNat := by omega
-                      have h2 : (a.toNat % 18446744073709551616 * 5 + 2) * 4 %
-                          18446744073709551616 / 4 = 5 * a.toNat + 2 := by omega
-                      rename_i hop_a
-                      have hop_n : ndW s.outNd (5 * a.toNat) = opNot := by
-                        rw [ndW_of_getElem (by omega)]
-                        exact congrArg BitVec.toNat (by simpa [h0] using hop_a)
-                      have harg : ndW s.outNd (5 * a.toNat + 2) = b.toNat := by
-                        rw [ndW_of_getElem (by omega)]
-                        exact congrArg BitVec.toNat (by simpa [h2] using hc)
-                      exact hJZ () mJ ⟨rfl, fun env => by
-                        rw [← hcomm env]
-                        exact opt_or_not_pair hBox.hInv ha hb hga hgb hop_n harg env⟩
-                    · ftactic => exact hJN () mJ rfl
-                    · ftactic => exact hJN () mJ rfl
+                obtain ⟨hga, hgb, hcomm⟩ := hSem
+                exact wp_not_pair_check hBox.hCfg hBox.hInv hm ha hb
+                  (fun hop harg => hJZ () mJ ⟨rfl, fun env => by
+                    rw [← hcomm env]
+                    exact opt_or_not_pair hBox.hInv ha hb hga hgb hop harg env⟩)
+                  (fun hop harg => hJZ () mJ ⟨rfl, fun env => by
+                    rw [← hcomm env, BitVec.or_comm]
+                    exact opt_or_not_pair hBox.hInv hb ha hgb hga hop harg env⟩)
+                  (hJ1 () mJ rfl)
             · ftactic => exact hJ1 () mJ rfl
   · intro J hJ
     sym =>
@@ -1223,7 +1359,6 @@ public theorem rw_opt_or_wp (Γ : Env)
       · ftactic =>
         exact hJ (a0, b0) mem ⟨rfl, ha0, hb0, ea0, eb0, hga0, hgb0, fun _ => rfl⟩
 
-set_option maxHeartbeats 800000 in
 public theorem rw_opt_xor_wp (Γ : Env)
     (hMask : Γ.Has "rw_mask64" rwMask64Spec)
     (hIsC : Γ.Has "rw_is_const" rwIsConstSpec)
@@ -1352,21 +1487,14 @@ public theorem rw_opt_xor_wp (Γ : Env)
                                   change eb.eval env = 0#w.toNat ^^^ eb.eval env
                                   rw [BitVec.zero_xor]⟩)
                             · ftactic =>
-                              have hta : isca = true := by assumption
-                              have ⟨_, hfulla⟩ := hisca hta
+                              have ⟨_, hfulla⟩ := hisca (by assumption)
                               have hall : (s.ok1[a.toNat]'ha_ok1 &&& m) = m := by assumption
                               have hcva := outDag_const_val hBox.hInv ha hw64 hga hfulla
                               have hall' : (s.ok1.getD a.toNat 0#64 &&& m) = m := by
                                 simpa [ok_getElem_eq_getD ha_ok1] using hall
-                              refine wp_call_of_spec _ _ (hNot (cfg.stPtr, w, b, ()) mJ5 _ X ?_)
-                              refine ⟨cfg, s, eb, R, rfl, hBox.hCfg, hBox.hInv, hm, hb, hgb, ?_⟩
-                              intro res s' m' hInv' hExt' hm' hres
-                              sym => fsteps_nogrp; ftactic =>
-                              refine hBox.hQ res s' m' hInv' hExt' hm' ?_
-                              intro hne; obtain ⟨hlt, e', hget, hev⟩ := hres hne
-                              exact ⟨hlt, e', hget, fun env => by
-                                rw [hev env, ← hcomm env, hcva env, hall',
-                                  ofNat_mask64_eq_allOnes hw64, BitVec.xor_comm, rw_xor_allOnes]⟩
+                              exact ret_opt_not_wp hNot hBox hm hb hgb fun env => by
+                                rw [← hcomm env, hcva env, hall',
+                                  ofNat_mask64_eq_allOnes hw64, BitVec.xor_comm, rw_xor_allOnes]
                             · ftactic => exact hJ6 () mJ5 rfl
                             · ftactic => exact hJ6 () mJ5 rfl
                       · intro J5 hJ5
@@ -1378,8 +1506,7 @@ public theorem rw_opt_xor_wp (Γ : Env)
                         sym =>
                           fsteps_nogrp
                           · ftactic =>
-                            have htb : iscb = true := by assumption
-                            have ⟨_, hfullb⟩ := hiscb htb
+                            have ⟨_, hfullb⟩ := hiscb (by assumption)
                             have hz : (s.ok1[b.toNat]'hb_ok1 &&& m) = 0#64 := by assumption
                             have hcvb := outDag_const_val hBox.hInv hb hw64 hgb hfullb
                             have hz' : (s.ok1.getD b.toNat 0#64 &&& m) = 0#64 := by
@@ -1390,122 +1517,24 @@ public theorem rw_opt_xor_wp (Γ : Env)
                                 change ea.eval env = ea.eval env ^^^ 0#w.toNat
                                 rw [rw_xor_zero]⟩)
                           · ftactic =>
-                            have htb : iscb = true := by assumption
-                            have ⟨_, hfullb⟩ := hiscb htb
+                            have ⟨_, hfullb⟩ := hiscb (by assumption)
                             have hall : (s.ok1[b.toNat]'hb_ok1 &&& m) = m := by assumption
                             have hcvb := outDag_const_val hBox.hInv hb hw64 hgb hfullb
                             have hall' : (s.ok1.getD b.toNat 0#64 &&& m) = m := by
                               simpa [ok_getElem_eq_getD hb_ok1] using hall
-                            refine wp_call_of_spec _ _ (hNot (cfg.stPtr, w, a, ()) mJ3 _ X ?_)
-                            refine ⟨cfg, s, ea, R, rfl, hBox.hCfg, hBox.hInv, hm, ha, hga, ?_⟩
-                            intro res s' m' hInv' hExt' hm' hres
-                            sym => fsteps_nogrp; ftactic =>
-                            refine hBox.hQ res s' m' hInv' hExt' hm' ?_
-                            intro hne; obtain ⟨hlt, e', hget, hev⟩ := hres hne
-                            exact ⟨hlt, e', hget, fun env => by
-                              rw [hev env, ← hcomm env, hcvb env, hall',
-                                ofNat_mask64_eq_allOnes hw64, rw_xor_allOnes]⟩
+                            exact ret_opt_not_wp hNot hBox hm ha hga fun env => by
+                              rw [← hcomm env, hcvb env, hall',
+                                ofNat_mask64_eq_allOnes hw64, rw_xor_allOnes]
                           · ftactic => exact hJ5 () mJ3 rfl
                           · ftactic => exact hJ5 () mJ3 rfl
                 · ftactic => exact hJ4 (0#64, 0#64) mJ3 ⟨rfl, fun _ => kb_top _ _⟩
           · intro J3 hJ3
-            sym =>
-              fsteps_nogrp
-              · ftactic =>
-                obtain ⟨hga, hgb, hcomm⟩ := hSem
-                have h0 : b.toNat * 5 * 4 % 18446744073709551616 / 4 = 5 * b.toNat := by omega
-                have h2 : (b.toNat % 18446744073709551616 * 5 + 2) * 4 %
-                    18446744073709551616 / 4 = 5 * b.toNat + 2 := by omega
-                rename_i hop_b
-                have hop_x : ndW s.outNd (5 * b.toNat) = opXor := by
-                  rw [ndW_of_getElem (by omega)]
-                  exact congrArg BitVec.toNat (by simpa [h0] using hop_b)
-                have harg : ndW s.outNd (5 * b.toNat + 2) = a.toNat := by
-                  rw [ndW_of_getElem (by omega)]
-                  exact congrArg BitVec.toNat (by simpa [h2] using hc)
-                obtain ⟨_, h3lt, e2, e3, hg2, hg3, _, _, hxor, _, _⟩ :=
-                  outDag_inv_bin hBox.hInv hb hgb hop_x (by decide) (by decide)
-                rw [harg, hga] at hg2; cases hg2
-                have h3nat : (s.outNd[((BitVec.setWidth 64 b * 5#64 + 3#64) * 4#64).toNat / 4]'(by
-                    rw [hdb3]; omega)).toNat = ndW s.outNd (5 * b.toNat + 3) := by
-                  rw [ndW_of_getElem (by omega)]; simp only [hdb3]
-                refine hBox.hQ _ s mJ2 hBox.hInv (OutDagExt.refl s) hm ?_
-                intro _; rw [h3nat]
-                exact ⟨Nat.lt_trans h3lt hb, e3, hg3, fun env => by
-                  rw [← hcomm env, hxor rfl env, BitVec.xor_comm (ea.eval env),
-                    BitVec.xor_comm (ea.eval env) (e3.eval env), rw_xor_cancel_right]⟩
-              · ftactic =>
-                obtain ⟨hga, hgb, hcomm⟩ := hSem
-                have h0 : b.toNat * 5 * 4 % 18446744073709551616 / 4 = 5 * b.toNat := by omega
-                have h3 : (b.toNat % 18446744073709551616 * 5 + 3) * 4 %
-                    18446744073709551616 / 4 = 5 * b.toNat + 3 := by omega
-                rename_i hop_b _
-                have hop_x : ndW s.outNd (5 * b.toNat) = opXor := by
-                  rw [ndW_of_getElem (by omega)]
-                  exact congrArg BitVec.toNat (by simpa [h0] using hop_b)
-                have harg : ndW s.outNd (5 * b.toNat + 3) = a.toNat := by
-                  rw [ndW_of_getElem (by omega)]
-                  exact congrArg BitVec.toNat (by simpa [h3] using hc)
-                obtain ⟨h2lt, _, e2, e3, hg2, hg3, _, _, hxor, _, _⟩ :=
-                  outDag_inv_bin hBox.hInv hb hgb hop_x (by decide) (by decide)
-                rw [harg, hga] at hg3; cases hg3
-                have h2nat : (s.outNd[((BitVec.setWidth 64 b * 5#64 + 2#64) * 4#64).toNat / 4]'(by
-                    rw [hdb2]; omega)).toNat = ndW s.outNd (5 * b.toNat + 2) := by
-                  rw [ndW_of_getElem (by omega)]; simp only [hdb2]
-                refine hBox.hQ _ s mJ2 hBox.hInv (OutDagExt.refl s) hm ?_
-                intro _; rw [h2nat]
-                exact ⟨Nat.lt_trans h2lt hb, e2, hg2, fun env => by
-                  rw [← hcomm env, hxor rfl env, BitVec.xor_comm (ea.eval env),
-                    rw_xor_cancel_right]⟩
-              · ftactic => exact hJ3 () mJ2 rfl
-              · ftactic => exact hJ3 () mJ2 rfl
+            obtain ⟨hga, hgb, hcomm⟩ := hSem
+            exact wp_xor_cancel_check hBox hm hb hgb hga
+              (fun env => by rw [BitVec.xor_comm, hcomm env]) (hJ3 () mJ2 rfl)
         · intro J2 hJ2
-          sym =>
-            fsteps_nogrp
-            · ftactic =>
-              obtain ⟨hga, hgb, hcomm⟩ := hSem
-              have h0 : a.toNat * 5 * 4 % 18446744073709551616 / 4 = 5 * a.toNat := by omega
-              have h2 : (a.toNat % 18446744073709551616 * 5 + 2) * 4 %
-                  18446744073709551616 / 4 = 5 * a.toNat + 2 := by omega
-              rename_i hop_a
-              have hop_x : ndW s.outNd (5 * a.toNat) = opXor := by
-                rw [ndW_of_getElem (by omega)]
-                exact congrArg BitVec.toNat (by simpa [h0] using hop_a)
-              have harg : ndW s.outNd (5 * a.toNat + 2) = b.toNat := by
-                rw [ndW_of_getElem (by omega)]; exact congrArg BitVec.toNat (by simpa [h2] using hc)
-              obtain ⟨_, h3lt, e2, e3, hg2, hg3, _, _, hxor, _, _⟩ :=
-                outDag_inv_bin hBox.hInv ha hga hop_x (by decide) (by decide)
-              rw [harg, hgb] at hg2; cases hg2
-              have h3nat : (s.outNd[((BitVec.setWidth 64 a * 5#64 + 3#64) * 4#64).toNat / 4]'(by
-                  rw [hda3]; omega)).toNat = ndW s.outNd (5 * a.toNat + 3) := by
-                rw [ndW_of_getElem (by omega)]; simp only [hda3]
-              refine hBox.hQ _ s mJ1 hBox.hInv (OutDagExt.refl s) hm ?_
-              intro _; rw [h3nat]
-              exact ⟨Nat.lt_trans h3lt ha, e3, hg3, fun env => by
-                rw [← hcomm env, hxor rfl env, BitVec.xor_comm (eb.eval env), rw_xor_cancel_right]⟩
-            · ftactic =>
-              obtain ⟨hga, hgb, hcomm⟩ := hSem
-              have h0 : a.toNat * 5 * 4 % 18446744073709551616 / 4 = 5 * a.toNat := by omega
-              have h3 : (a.toNat % 18446744073709551616 * 5 + 3) * 4 %
-                  18446744073709551616 / 4 = 5 * a.toNat + 3 := by omega
-              rename_i hop_a _
-              have hop_x : ndW s.outNd (5 * a.toNat) = opXor := by
-                rw [ndW_of_getElem (by omega)]
-                exact congrArg BitVec.toNat (by simpa [h0] using hop_a)
-              have harg : ndW s.outNd (5 * a.toNat + 3) = b.toNat := by
-                rw [ndW_of_getElem (by omega)]; exact congrArg BitVec.toNat (by simpa [h3] using hc)
-              obtain ⟨h2lt, _, e2, e3, hg2, hg3, _, _, hxor, _, _⟩ :=
-                outDag_inv_bin hBox.hInv ha hga hop_x (by decide) (by decide)
-              rw [harg, hgb] at hg3; cases hg3
-              have h2nat : (s.outNd[((BitVec.setWidth 64 a * 5#64 + 2#64) * 4#64).toNat / 4]'(by
-                  rw [hda2]; omega)).toNat = ndW s.outNd (5 * a.toNat + 2) := by
-                rw [ndW_of_getElem (by omega)]; simp only [hda2]
-              refine hBox.hQ _ s mJ1 hBox.hInv (OutDagExt.refl s) hm ?_
-              intro _; rw [h2nat]
-              exact ⟨Nat.lt_trans h2lt ha, e2, hg2, fun env => by
-                rw [← hcomm env, hxor rfl env, rw_xor_cancel_right]⟩
-            · ftactic => exact hJ2 () mJ1 rfl
-            · ftactic => exact hJ2 () mJ1 rfl
+          obtain ⟨hga, hgb, hcomm⟩ := hSem
+          exact wp_xor_cancel_check hBox hm ha hga hgb hcomm (hJ2 () mJ1 rfl)
       · intro J1 hJ1
         sym =>
           fsteps_nogrp
@@ -1521,47 +1550,15 @@ public theorem rw_opt_xor_wp (Γ : Env)
               exact ret_const64_wp hConst hBox hm (mask64 w.toNat) (fun env => by
                 rw [hall env, ofNat_mask64_eq_allOnes hw64])
             · intro JZ hJZ
-              refine wp_join_state (ts := []) (fun _ : Unit => ()) (fun _ mN => mN = mJ0) ?_ ?_
-              · intro _JN _ mN rfl
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                    obtain ⟨hga, hgb, hcomm⟩ := hSem
-                    have h0 : b.toNat * 5 * 4 % 18446744073709551616 / 4 = 5 * b.toNat := by omega
-                    have h2 : (b.toNat % 18446744073709551616 * 5 + 2) * 4 %
-                        18446744073709551616 / 4 = 5 * b.toNat + 2 := by omega
-                    rename_i hop_b
-                    have hop_n : ndW s.outNd (5 * b.toNat) = opNot := by
-                      rw [ndW_of_getElem (by omega)]
-                      exact congrArg BitVec.toNat (by simpa [h0] using hop_b)
-                    have harg : ndW s.outNd (5 * b.toNat + 2) = a.toNat := by
-                      rw [ndW_of_getElem (by omega)]
-                      exact congrArg BitVec.toNat (by simpa [h2] using hc)
-                    exact hJZ () mN ⟨rfl, fun env => by
-                      rw [← hcomm env, BitVec.xor_comm]
-                      exact opt_xor_not_pair hBox.hInv hb ha hgb hga hop_n harg env⟩
-                  · ftactic => exact hJ1 () mN rfl
-                  · ftactic => exact hJ1 () mN rfl
-              · intro JN hJN
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                    obtain ⟨hga, hgb, hcomm⟩ := hSem
-                    have h0 : a.toNat * 5 * 4 % 18446744073709551616 / 4 = 5 * a.toNat := by omega
-                    have h2 : (a.toNat % 18446744073709551616 * 5 + 2) * 4 %
-                        18446744073709551616 / 4 = 5 * a.toNat + 2 := by omega
-                    rename_i hop_a
-                    have hop_n : ndW s.outNd (5 * a.toNat) = opNot := by
-                      rw [ndW_of_getElem (by omega)]
-                      exact congrArg BitVec.toNat (by simpa [h0] using hop_a)
-                    have harg : ndW s.outNd (5 * a.toNat + 2) = b.toNat := by
-                      rw [ndW_of_getElem (by omega)]
-                      exact congrArg BitVec.toNat (by simpa [h2] using hc)
-                    exact hJZ () mJ0 ⟨rfl, fun env => by
-                      rw [← hcomm env]
-                      exact opt_xor_not_pair hBox.hInv ha hb hga hgb hop_n harg env⟩
-                  · ftactic => exact hJN () mJ0 rfl
-                  · ftactic => exact hJN () mJ0 rfl
+              obtain ⟨hga, hgb, hcomm⟩ := hSem
+              exact wp_not_pair_check hBox.hCfg hBox.hInv hm ha hb
+                (fun hop harg => hJZ () mJ0 ⟨rfl, fun env => by
+                  rw [← hcomm env]
+                  exact opt_xor_not_pair hBox.hInv ha hb hga hgb hop harg env⟩)
+                (fun hop harg => hJZ () mJ0 ⟨rfl, fun env => by
+                  rw [← hcomm env, BitVec.xor_comm]
+                  exact opt_xor_not_pair hBox.hInv hb ha hgb hga hop harg env⟩)
+                (hJ1 () mJ0 rfl)
           · ftactic => exact hJ1 () mJ0 rfl
     · intro J0 hJ0
       sym =>

@@ -1,0 +1,7 @@
+# One per line: <module to import> <fully qualified constant>.
+# VibeBV Phase 1B BVP1 word-level rewriter & KnownBits pass headline soundness theorems (<= std3).
+LeanQbe.T.Examples.Bitblast.Rewrite.Proofs4a LeanQbe.T.Examples.Bitblast.Rewrite.rw_step_node_wp
+LeanQbe.T.Examples.Bitblast.Rewrite.Proofs4b LeanQbe.T.Examples.Bitblast.Rewrite.rw_dce_pack_wp
+LeanQbe.T.Examples.Bitblast.Rewrite.Proofs4c LeanQbe.T.Examples.Bitblast.Rewrite.bvp1_rewrite_bytes_wp
+LeanQbe.T.Examples.Bitblast.Rewrite.Proofs4c LeanQbe.T.Examples.Bitblast.Rewrite.rwModule_ok
+LeanQbe.T.Examples.Bitblast.Rewrite.Proofs4c LeanQbe.T.Examples.Bitblast.Rewrite.bvp1_rewrite_bytes_equiv
