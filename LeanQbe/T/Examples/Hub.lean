@@ -887,6 +887,7 @@ public import LeanQbe.T.Examples.Cpc.Dag.View
 public import LeanQbe.T.Examples.Cpc.Outer.Lep
 public import LeanQbe.T.Examples.Cpc.Rare.Bytecode
 public import LeanQbe.T.Examples.Cpc.Rare.BytecodeLemmas
+public import LeanQbe.T.Examples.Cpc.Rare.DecodeK
 public import LeanQbe.T.Examples.Cpc.Rare.Dsl
 public import LeanQbe.T.Examples.Cpc.Rare.Match
 public import LeanQbe.T.Examples.Cpc.Rare.Pat
