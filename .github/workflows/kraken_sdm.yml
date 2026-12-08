@@ -1,0 +1,47 @@
+name: KrakenSDM
+
+# Validation of Kraken's x64 semantics against Intel's executable spec (`KrakenSDM/README.md`).
+# Fixed seeds, so a run is reproducible.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  kraken-sdm:
+    name: KrakenSDM proofs, differential test and encoder check (Ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: No raised resource limits, no FormName.run/encoding unfolding
+        run: python3 tool/check-limits.py
+      - run: tool/get-sdm.sh
+      - run: python3 KrakenSDM/translate/generate.py
+      - uses: leanprover/lean-action@v1
+        with:
+          build-args: "KrakenSDM kraken_sdm_diff krakenrunner_x64"
+      # After the build: test_lowering checks translated code with `lake env lean` against the built
+      # `KrakenSDM.Env`.
+      - name: Translator unit tests
+        working-directory: KrakenSDM/translate
+        run: python3 -m unittest test_lowering test_translate
+      # The headline against the statement in KrakenSDMChallenge.lean (KrakenSDM/README.md,
+      # "Checking the headline independently"). Comparator sandboxes with bwrap, which needs
+      # unprivileged user namespaces; Ubuntu 24.04 restricts them through AppArmor.
+      - name: Install bubblewrap and allow unprivileged user namespaces
+        run: |
+          sudo apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: The headline against its challenge (lake comparator)
+        run: lake comparator
+      - name: Differential test against the spec model
+        run: LEAN_ABORT_ON_PANIC=1 lake exe kraken_sdm_diff 1 2000
+      - name: Encoder against as/objdump/ld
+        run: python3 tool/check-encodings.py 1 500
+      - name: Differential test on instructions from Kraken's fuzzer
+        run: KRAKEN_SDM_FUZZ="1 2000" LEAN_ABORT_ON_PANIC=1 lake env lean tool/fuzz-feed.lean
+      - name: Encoder against as/objdump/ld on instructions from Kraken's fuzzer
+        run: python3 tool/check-encodings.py --source fuzz 1 2000
+      - name: The generator is deterministic
+        run: python3 KrakenSDM/translate/generate.py --check

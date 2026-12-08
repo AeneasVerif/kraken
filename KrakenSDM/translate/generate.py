@@ -1,0 +1,149 @@
+"""Generate `KrakenSDM/Generated/{Types,Code}.lean` from Intel's spec.
+
+Usage (from the repository root, after `tool/get-sdm.sh`):
+
+    python3 KrakenSDM/translate/generate.py [--sdm tool/sdm] [--out KrakenSDM/Generated]
+
+The output is derived from Intel's spec and must not be committed (it is in `.gitignore`).
+Output is deterministic: the same spec commit and translator produce the same bytes.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+import lean_emit
+import sdm_data
+from isa_ast import TranslateError
+
+# Instruction files in scope, and which of their forms to translate. A form is translated if it is
+# valid in 64-bit mode, has no `lock` prefix (`GAPS.md`, GAP-3), and is not excluded by name here.
+SPIKE_FILES = ("ADD.xml", "SUB.xml", "SHLD.xml", "MUL.xml", "MULX.xml", "IMUL.xml", "ADCX.xml", "ADOX.xml", "PADDB-PADDW-PADDD-PADDQ.xml", "Jcc.xml",
+               "ADC.xml", "SBB.xml", "AND.xml", "OR.xml", "XOR.xml", "CMP.xml",
+               "INC.xml", "DEC.xml", "NEG.xml", "NOT.xml", "TEST.xml",
+               "MOV.xml", "MOVSX-MOVSXD.xml", "MOVZX.xml", "LEA.xml", "CMOVcc.xml", "SETcc.xml", "BSWAP.xml",
+               "CLD.xml", "STD.xml", "PUSH.xml", "POP.xml", "CALL.xml", "RET.xml", "JMP.xml",
+               "SAL-SAR-SHL-SHR.xml", "RCL-RCR-ROL-ROR.xml", "SHRD.xml",
+               "MOVUPS.xml", "MOVDQA-VMOVDQA32-64.xml", "PALIGNR.xml", "PBLENDW.xml", "MOVAPS.xml",
+               "ADDPS.xml", "SUBPS.xml",
+               "MOVS-MOVSB-MOVSW-MOVSD-MOVSQ.xml", "STOS-STOSB-STOSW-STOSD-STOSQ.xml",
+               "MOVDQU-VMOVDQU8-16-32-64.xml", "PSHUFD.xml", "PSHUFB.xml",
+               "SHA256MSG1.xml", "SHA256MSG2.xml", "SHA256RNDS2.xml",
+               "MOVD-MOVQ.xml", "PSRLW-PSRLD-PSRLQ.xml", "VPTERNLOGD-VPTERNLOGQ.xml",
+               "RORX.xml", "SARX-SHLX-SHRX.xml",
+               "TZCNT.xml", "LZCNT.xml", "POPCNT.xml", "BSR.xml", "BTC.xml", "XCHG.xml")
+
+# Interim specs in the spec's format, hand-written from the SDM PDF for instructions the pinned spec
+# has no form for (https://github.com/intel/SDM/issues/11), in `KrakenSDM/interim`. Each is trusted
+# base (`TRUST.md`). Generation fails once the spec publishes a form of any file there, translated or
+# not, so that the interim file is deleted and Intel's is used instead.
+INTERIM_DIR = Path(__file__).resolve().parent.parent / "interim"
+INTERIM_FILES = ("NOP.xml", "VZEROUPPER.xml", "VPRORD.xml")
+
+
+# Files whose VEX, EVEX and MMX forms are out of scope (`in_scope`).
+SSE_FILES = ("PADD", "MOVUPS", "MOVDQA", "PALIGNR", "PBLENDW", "MOVAPS", "ADDPS", "SUBPS", "MOVDQU", "PSHUFD", "PSHUFB")
+# Files of which only VEX forms are in scope (`VEX_FORMS`).
+VEX_ONLY_FILES = ("MOVD-MOVQ", "PSRLW-")
+# The VEX forms in scope: those of Kraken's `vmovdqu`, `vmovups`, `vmovaps`, `vmovdqa`,
+# `vmovIn`/`vmovOut`/`vmovq`, `vpaddd`, `vpsrld` (immediate count) and `vzeroupper`.
+VEX_FORMS = re.compile(r"(VMOVDQU|VMOVUPS|VMOVAPS|VMOVDQA|VMOVD|VMOVQ|VPADDD)_.*"
+                       r"|VPSRLD_(XMMdq_XMMdq|YMMqq_YMMqq)_IMMb|VZEROUPPER")
+# The EVEX forms in scope: those of Kraken's `vmovdqu32`, `vmovdqa32`, `vpaddd`, `vpternlogd`, `vprord`,
+# `vmovups`, `vmovaps`, `vmovdqa` (as `VMOVDQA32`),
+# `vpsrld` (immediate count) with merging masking (`_MASK`; Kraken never masks, and its
+# encodings name `k0` with `EVEX.z` clear), and of `vmovIn`/`vmovOut`/`vmovq` (`VMOVD`, `VMOVQ`, which
+# have no masking; not the AVX10.2 `_MOVZXC` forms of `vmovd xmm, xmm`).
+EVEX_FORMS = re.compile(r"(VMOVDQU32|VMOVDQA32|VMOVUPS|VMOVAPS|VPADDD|VPTERNLOGD|VPRORD)_.*_AVX512_MASK(_[01])?"
+                        r"|VPSRLD_.*_IMM8_AVX512_MASK|(VMOVD|VMOVQ)_(?!.*MOVZXC).*_AVX512(_[01])?")
+STRING_FORMS = frozenset(f"{rep}{op}{sz}" for rep in ("", "REP_") for op in ("MOVS", "STOS")
+                         for sz in (("B_0", "W_2", "D_2", "Q_0") if rep else ("B", "W_2", "D_2", "Q")))
+
+
+def in_scope(f: sdm_data.Form) -> bool:
+    if f.valid64 != "V" or "LOCK" in f.encoding.split():
+        return False
+    # Forms with a leading F2 or F3 that is not a mandatory prefix of the instruction (MOV's XRELEASE-style
+    # variants). The encoder never emits them.
+    # ADOX's, MOVDQU's, TZCNT's, LZCNT's and POPCNT's F3 is a mandatory prefix.
+    if f.encoding.split()[0] in ("F2", "F3") and not f.file.startswith(("PADD", "MOVS-", "STOS-", "ADOX", "MOVDQU",
+                                                                        "TZCNT", "LZCNT", "POPCNT")):
+        return False
+    # `movs` and `stos`: the byte forms and the forms valid only in 64-bit mode, which select the
+    # operand size by `66` and `REX.W` as in 64-bit mode; `rep` as F3 only (the encoder never emits
+    # F2 on them). The other forms are for 16- and 32-bit modes.
+    if f.file.startswith(("MOVS-", "STOS-")) and f.name not in STRING_FORMS:
+        return False
+    # Segment-register moves: Kraken has no segment registers.
+    if "SEG" in f.name:
+        return False
+    # Far transfers, `ret imm16`, and pushes and pops of FS/GS: Kraken has no segments, and its `ret`
+    # takes no operand.
+    if "_FAR" in f.name or f.name in ("RET_NEAR_IMMw", "PUSH_FS", "PUSH_GS", "POP_FS", "POP_GS"):
+        return False
+    # VEX and EVEX forms: those in `VEX_FORMS` and `EVEX_FORMS` only.
+    if f.name.startswith("V"):
+        if f.encoding.startswith("EVEX."):
+            return EVEX_FORMS.fullmatch(f.name) is not None
+        return f.encoding.startswith("VEX.") and VEX_FORMS.fullmatch(f.name) is not None
+    if f.file.startswith(VEX_ONLY_FILES):
+        return False
+    # SSE files: legacy SSE forms only (no MMX).
+    if f.file.startswith(SSE_FILES) and "MMX" in f.name:
+        return False
+    return True
+
+
+def published_interim_forms(sdm_data_dir: Path, interim: list[Path]) -> list[str]:
+    """The `xed_iform`s of the interim files that some instruction file of the spec also has."""
+    attr = re.compile(r'xed_iform="([^"]+)"')
+    ours = {m for p in interim for m in attr.findall(p.read_text())}
+    upstream = {m for p in (sdm_data_dir / "instruction").glob("*.xml") for m in attr.findall(p.read_text())}
+    return sorted(ours & upstream)
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--sdm", type=Path, default=Path("tool/sdm"))
+    ap.add_argument("--out", type=Path, default=Path("KrakenSDM/Generated"))
+    ap.add_argument("--check", action="store_true",
+                    help="write nothing; fail if the files in --out differ from what would be generated")
+    args = ap.parse_args(argv)
+    published = published_interim_forms(args.sdm / "data", sorted(INTERIM_DIR.glob("*.xml")))
+    if published:
+        print(f"error: the spec now has {', '.join(published)}; delete the interim file and add Intel's "
+              "to SPIKE_FILES", file=sys.stderr)
+        return 1
+    spec = sdm_data.load(args.sdm / "data", list(SPIKE_FILES), tuple(INTERIM_DIR / f for f in INTERIM_FILES))
+    forms = [f for f in spec.forms if in_scope(f)]
+    r = lean_emit.Resolver(lean_emit.Globals(spec))
+    try:
+        r.run(forms)
+        types = lean_emit.emit_types(r)
+        code = lean_emit.emit_code(r)
+    except TranslateError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    if args.check:
+        stale = [n for n, text in (("Types.lean", types), ("Code.lean", code))
+                 if not (args.out / n).exists() or (args.out / n).read_text() != text]
+        if stale:
+            print(f"error: stale generated files: {', '.join(stale)}; rerun without --check", file=sys.stderr)
+            return 1
+    else:
+        args.out.mkdir(parents=True, exist_ok=True)
+        (args.out / "Types.lean").write_text(types)
+        (args.out / "Code.lean").write_text(code)
+    print(f"{len(forms)} forms, {len(r.units) - len(forms)} definitions, {len(r.types)} types")
+    print("state:", " ".join(sorted(r.state_used)))
+    print("overrides:", " ".join(sorted(r.overrides_used)))
+    conditions = sorted({n for f in forms for k, n, _ in f.steps if k == "check"})
+    print(f"exception conditions ({len(conditions)}):", " ".join(conditions))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

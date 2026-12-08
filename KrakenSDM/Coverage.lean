@@ -1,0 +1,455 @@
+module
+
+public import KrakenSDM.Encodable
+public import Lean
+public meta import Lean
+
+/-!
+# What is covered
+
+Two statements of coverage, both in Kraken's terms:
+
+- `opCoverage`: every constructor of Kraken's `Operation` and `AvxOperation`, with how far
+  `KrakenSDM` covers it. The build checks that the table lists exactly the constructors, in order,
+  so a constructor added to Kraken breaks the build until it is classified here.
+- `Instr.proved`: the instructions with a `MatchesSDM` and `Placeable` theorem, shape by shape.
+  One theorem, `proved_matches` (`Proofs/Coverage.lean`), gives both for every such instruction.
+  It is a proof detail: `proved_of_encodable` (`Proofs/Headline.lean`) shows it contains every
+  instruction the encoder accepts except `Instr.excluded`, and the headline `kraken_matches_sdm`
+  is stated without it.
+-/
+
+open Lean Elab Command
+
+/-- `check_coverage t for I` fails unless the names in table `t` are exactly the constructors of
+inductive `I`, in declaration order. -/
+elab "check_coverage " t:ident " for " i:ident : command => do
+  let iN ← liftCoreM <| realizeGlobalConstNoOverloadWithInfo i
+  let tN ← liftCoreM <| realizeGlobalConstNoOverloadWithInfo t
+  let some (.inductInfo ii) := (← getEnv).find? iN | throwError "{iN} is not an inductive type"
+  let names ← liftTermElabM do
+    let e ← Meta.reduce (mkConst tN) (skipTypes := false)
+    let some (_, es) := e.listLit? | throwError "{tN} does not reduce to a list literal"
+    es.mapM fun p => do
+      let p ← Meta.whnf p
+      let args := p.getAppArgs
+      unless args.size == 4 do throwError "an entry of {tN} is not a pair"
+      -- A name literal `` `mov `` is `Name.str Name.anonymous "mov"`.
+      let lit := args[2]!.find? fun e => e.isStringLit
+      let some (.lit (.strVal s)) := lit | throwError "an entry of {tN} does not start with a name literal"
+      let n := Name.mkSimple s
+      return n
+  let ctors := ii.ctors.map (·.componentsRev.head!)
+  unless names == ctors do
+    throwError "{tN} lists {names}, but {iN} has constructors {ctors}"
+
+@[expose] public section
+
+namespace KrakenSDM.Spec
+
+/-- How far `KrakenSDM` covers a Kraken constructor. -/
+inductive Coverage
+  /-- Every instruction of this constructor that the encoder accepts (`Instr.inScope`) is in
+  `Instr.proved`, so has `MatchesSDM` and `Placeable`. Shapes the encoder does not accept (for
+  example a constructor's EVEX-only shapes before EVEX is encoded) do not count against it.
+  The differential test fails if it places an instruction of a `.proved` constructor that
+  `Instr.proved` does not cover (`OVERCLAIMED`); for instructions outside `Instr.excluded` this is
+  also a theorem, `proved_of_encodable`. -/
+  | proved
+  /-- Some, or none, of the encoder's instructions for this constructor are proved; all are
+  encoded and run by the differential test. -/
+  | tested
+  /-- Not yet encoded: neither tested nor proved. -/
+  | unmapped
+  /-- The spec has no form for it at the pinned commit: no instruction file and no `xed_iform`.
+  Intel lists these as not yet published (https://github.com/intel/SDM/issues/11). -/
+  | noSpec
+  /-- An assembler directive, not an instruction: the bytes the assembler emits for it are not a
+  function of the Kraken term (they depend on its address and on the assembler), so there is no
+  SDM form to match and no `MatchesSDM`. Not a gap in the per-instruction coverage; what Kraken
+  claims about it is recorded in `GAPS.md`. -/
+  | directive
+  deriving DecidableEq, Repr
+
+/-- Each constructor of Kraken's `Operation`, in declaration order, with its coverage. -/
+def opCoverage : List (Name × Coverage) :=
+  [(`mov, .proved), (`movsx, .proved), (`movzx, .proved), (`push, .proved), (`pop, .proved),
+   -- `movs`, `stos`: proved at a 64-bit address size, with and without `rep`, and without `rep` at a
+   -- 32-bit one (`addr32`); `rep` at a 32-bit one is tested only: a zero count there is unsound until
+   -- kraken#252 (GAPS.md, GAP-14).
+   (`setcc, .proved), (`cmovcc, .proved), (`movs, .tested), (`stos, .tested), (`lea, .proved),
+   (`add, .proved), (`adc, .proved), (`adcx, .proved), (`adox, .proved), (`inc, .proved),
+   (`dec, .proved), (`neg, .proved), (`sub, .proved), (`sbb, .proved), (`cmp, .proved),
+   (`mul, .proved), (`mulx, .proved), (`imul1, .proved), (`imul, .proved), (`test, .proved),
+   (`and, .proved), (`not, .proved), (`or, .proved), (`xor, .proved), (`shl, .proved),
+   (`shr, .proved), (`sar, .proved), (`shld, .proved), (`shrd, .proved), (`rol, .proved),
+   (`ror, .proved), (`rcl, .proved), (`rcr, .proved), (`bswap, .proved),
+   (`tzcnt, .proved), (`lzcnt, .proved), (`bsr, .proved), (`popcnt, .proved),
+   (`btc, .proved), (`xchg, .proved), (`rorx, .proved), (`shlx, .proved),
+   (`shrx, .proved), (`sarx, .proved), (`cld, .proved),
+   (`std, .proved), (`jcc, .proved), (`jmp, .proved), (`call, .proved), (`ret, .proved),
+   -- `nop`: interim spec `interim/NOP.xml` (intel/SDM#11), proved for 1 to 11 bytes. `nop 0` (no
+   -- bytes) and `nop n` for n ≥ 12 (several instructions) are not one instruction, and the encoder
+   -- does not accept them (GAP-11, GAP-13).
+   -- `nopalign` is the assembler's `.align a[, fill]`: the padding depends on the address and the
+   -- assembler, so it is a directive (GAP-13, kraken#300; GAP-15, kraken#303).
+   (`nop, .proved), (`nopalign, .directive)]
+
+/-- Each constructor of Kraken's `AvxOperation`, in declaration order, with its coverage. -/
+def avxCoverage : List (Name × Coverage) :=
+  [(`movups, .proved), (`vmovups, .proved), (`movaps, .proved),
+   (`vmovaps, .proved), (`vmovdqa, .proved), (`subps, .proved),
+   (`addps, .proved), (`movdqu, .proved), (`movdqa, .proved), (`paddd, .proved),
+   (`pshufb, .proved), (`pshufd, .proved), (`palignr, .proved), (`pblendw, .proved),
+   (`vmovdqu, .proved), (`vmovIn, .proved), (`vmovOut, .proved), (`vmovq, .proved),
+   -- No `VZEROUPPER` or `VPRORD` form at the pin (intel/SDM#11); both have interim specs in
+   -- `KrakenSDM/interim/`.
+   (`vzeroupper, .proved), (`sha256rnds2, .proved), (`sha256msg1, .proved), (`sha256msg2, .proved),
+   (`vmovdqu32, .proved), (`vmovdqa32, .proved), (`vpaddd, .proved), (`vprord, .proved),
+   (`vpsrld, .proved), (`vpternlogd, .proved)]
+
+check_coverage opCoverage for Operation
+check_coverage avxCoverage for AvxOperation
+
+/-- An instruction's entry in the coverage table. -/
+def _root_.Instr.coverage : Instr → Coverage
+  | .regular _ _ op => ((opCoverage[op.ctorIdx]?).map (·.2)).getD .unmapped
+  | .avx _ _ op => ((avxCoverage[op.ctorIdx]?).map (·.2)).getD .unmapped
+
+/-- The operand shapes proved for the two-operand ALU operations and for `mov`: a register destination and a
+register, memory or immediate source, or a memory destination and a register or immediate source;
+every memory operand in scope (`AddrExpr.inScope`). -/
+def aluShape {w} : Dst w → Operand w → Bool
+  | .reg _, .regOrMem (.reg _) => true
+  | .reg _, .regOrMem (.mem m) => m.inScope
+  | .mem m, .regOrMem (.reg _) => m.inScope
+  | .reg _, .imm _ => true
+  | .mem m, .imm _ => m.inScope
+  | .mem _, .regOrMem (.mem _) => false
+
+/-- The operand shapes proved for a legacy SSE `op xmm, xmm/m128`: `xmm0` to `xmm15`, and every memory
+operand in scope. -/
+def xmmShape : AvxDst .W128 → AvxRegOrMem .W128 → Bool
+  | .avx (.xmm d), .avx (.xmm s) => d.num < 16 && s.num < 16
+  | .avx (.xmm d), .mem m => d.num < 16 && m.inScope
+  | _, _ => false
+
+/-- The shapes of two- and three-operand `imul` the encoder emits: `imul r, r/m`, `imul r, imm` and
+`imul r, r/m, imm`, with every memory operand in scope. -/
+def imulShape {w} : Option (Dst w) → RegOrMem w → Operand w → Bool
+  | none, .reg _, .regOrMem s => s.inScope
+  | none, .reg _, .imm _ => true
+  | some (.reg _), s, .imm _ => s.inScope
+  | _, _, _ => false
+
+/-- `Instr.proved` for a legacy operation at 64-bit address size. -/
+def opProved : (w : Width) → Operation w → Bool
+  | _, .add dst src | _, .adc dst src | _, .sub dst src
+  | _, .sbb dst src | _, .and dst src | _, .or dst src
+  | _, .xor dst src => aluShape dst src
+  | _, .cmp dst src | _, .test dst src => aluShape dst src
+  | .W64, .push (.regOrMem (.reg _)) | .W16, .push (.regOrMem (.reg _)) => true
+  | .W64, .push (.regOrMem (.mem m)) | .W16, .push (.regOrMem (.mem m)) => m.inScope
+  | .W64, .push (.imm _) | .W16, .push (.imm _) => true
+  | _, .inc d | _, .dec d | _, .neg d
+  | _, .not d => d.inScope
+  | .W64, .pop (.reg _) | .W16, .pop (.reg _) => true
+  | .W64, .pop (.mem m) | .W16, .pop (.mem m) => m.inScope
+  | _, .mul src => src.inScope
+  | _, .imul1 src => src.inScope
+  | w, .adcx _ src | w, .adox _ src => (w == .W32 || w == .W64) && src.inScope
+  | w, .mulx _ _ src => (w == .W32 || w == .W64) && src.inScope
+  | w, .rorx _ src _ | w, .shlx _ src _ | w, .shrx _ src _ | w, .sarx _ src _ =>
+    (w == .W32 || w == .W64) && src.inScope
+  | w, .imul dst src1 src2 => w != .W8 && imulShape dst src1 src2
+  | _, .jcc _ _ => true
+  | _, .jmp (.rel _) => true
+  | _, .call (.rel _) => true
+  | _, .jmp (.reg _) => true
+  | _, .call (.reg _) => true
+  | _, .jmp (.mem m) => m.inScope
+  | _, .call (.mem m) => m.inScope
+  | _, .ret => true
+  | _, .cld | _, .std => true
+  | .W32, .bswap _ | .W64, .bswap _ => true
+  | .W8, .setcc _ (.reg _) => true
+  | .W8, .setcc _ (.mem m) => m.inScope
+  | w, .cmovcc _ _ src => w != .W8 && src.inScope
+  | w, .tzcnt _ src | w, .lzcnt _ src | w, .popcnt _ src | w, .bsr _ src => w != .W8 && src.inScope
+  -- A memory bit offset has no encoding.
+  | w, .btc dst (.regOrMem (.reg _)) | w, .btc dst (.imm _) => w != .W8 && dst.inScope
+  -- A memory destination is out of scope: the exchange locks implicitly (GAP-3).
+  | _, .xchg (.reg _) _ => true
+  | _, .nop _ => true
+  | _, .mov dst src => aluShape dst src
+  | w, .movsx (.reg _) src | w, .movzx (.reg _) src => w != .W8 && src.inScope
+  | w, .lea _ m => w != .W8 && m.inScope
+  | _, .movs _ | _, .stos _ => true
+  | _, .shl _ _ | _, .shr _ _ | _, .sar _ _ | _, .rol _ _ | _, .ror _ _ | _, .rcl _ _ | _, .rcr _ _ => true
+  | w, .shld _ _ _ | w, .shrd _ _ _ => w != .W8
+  | _, _ => false
+
+/-- `Instr.proved` for the VEX move `vmovdqu` (and `vmovups` where VEX reaches): between
+`xmm0`..`xmm15`, between `ymm0`..`ymm15`, or between one of them and a memory operand in scope. -/
+def vexMovProved : (w : AvxWidth) → AvxDst w → AvxRegOrMem w → Bool
+  | .W128, .avx (.xmm d), .avx (.xmm s) | .W256, .avx (.ymm d), .avx (.ymm s) => d.num < 16 && s.num < 16
+  | .W128, .avx (.xmm r), .mem m | .W128, .mem m, .avx (.xmm r)
+  | .W256, .avx (.ymm r), .mem m | .W256, .mem m, .avx (.ymm r) => r.num < 16 && m.inScope
+  | _, _, _ => false
+
+/-- `Instr.proved` for the AVX-512 moves `vmovdqu32` and `vmovdqa32` (EVEX), and for `vmovups` (VEX
+where it reaches, EVEX elsewhere): between two of the 32 vector registers, or between one of them
+and a memory operand in scope, at every vector length. -/
+def evexMovProved : (w : AvxWidth) → AvxDst w → AvxRegOrMem w → Bool
+  | _, .avx _, .avx _ => true
+  | _, .avx _, .mem m | _, .mem m, .avx _ => m.inScope
+  | _, .mem _, .mem _ => false
+
+/-- `Instr.proved` for AVX-512 `vpternlogd` (EVEX): the destination and the second operand two of
+the 32 vector registers, the third a register or a memory operand in scope, at every vector length. -/
+def ternProved : (w : AvxWidth) → AvxDst w → AvxRegOrMem w → AvxRegOrMem w → Bool
+  | _, .avx _, .avx _, .avx _ => true
+  | _, .avx _, .avx _, .mem m => m.inScope
+  | _, _, _, _ => false
+
+/-- `Instr.proved` for AVX-512 `vprord` (EVEX): the destination one of the 32 vector registers,
+the source a register or a memory operand in scope, at every vector length. -/
+def prordProved : (w : AvxWidth) → AvxDst w → AvxRegOrMem w → Bool
+  | _, .avx _, .avx _ => true
+  | _, .avx _, .mem m => m.inScope
+  | _, _, _ => false
+
+/-- `Instr.proved` for AVX `vmovd`/`vmovq` into any xmm register (VEX for `xmm0`..`xmm15`, EVEX
+above), from a 32- or 64-bit register or memory. -/
+def vmovInProved : (n : Width) → AvxReg .W128 → RegOrMem n → Bool
+  | n, .xmm _, .reg (.low _ _) => n == .W32 || n == .W64
+  | n, .xmm _, .mem m => (n == .W32 || n == .W64) && m.inScope
+  | _, _, _ => false
+
+/-- `Instr.proved` for AVX `vmovd`/`vmovq` out of any xmm register (VEX for `xmm0`..`xmm15`, EVEX
+above), into a 32- or 64-bit register or memory. -/
+def vmovOutProved : (n : Width) → Dst n → AvxReg .W128 → Bool
+  | n, .reg (.low _ _), .xmm _ => n == .W32 || n == .W64
+  | n, .mem m, .xmm _ => (n == .W32 || n == .W64) && m.inScope
+  | _, _, _ => false
+
+/-- `Instr.proved` for AVX `vpaddd` on any of the 32 registers at every vector length (VEX for xmm
+and ymm registers 0 to 15, EVEX elsewhere), the last source also memory. -/
+def vpadddProved : (w : AvxWidth) → AvxDst w → AvxRegOrMem w → AvxRegOrMem w → Bool
+  | _, .avx _, .avx _, .avx _ => true
+  | _, .avx _, .avx _, .mem m => m.inScope
+  | _, _, _, _ => false
+
+/-- `Instr.proved` for AVX `vpsrld` by an immediate, on any of the 32 registers at every vector length
+(VEX for xmm and ymm registers 0 to 15, EVEX elsewhere), the source also memory (EVEX). -/
+def vpsrldProved : (w : AvxWidth) → AvxDst w → AvxRegOrMem w → ConstExpr → Bool
+  | _, .avx _, .avx _, _ => true
+  | _, .avx _, .mem m, _ => m.inScope
+  | _, _, _, _ => false
+
+/-- `Instr.proved` for an SSE or AVX operation at 64-bit address size. -/
+def avxProved : (w : AvxWidth) → AvxOperation w → Bool
+  | .W128, .paddd (.avx (.xmm d)) (.avx (.xmm s)) => d.num < 16 && s.num < 16
+  | .W128, .paddd (.avx (.xmm d)) (.mem m) => d.num < 16 && m.inScope
+  | .W128, .movdqa (.avx (.xmm d)) (.avx (.xmm s)) => d.num < 16 && s.num < 16
+  | .W128, .movdqa (.avx (.xmm d)) (.mem m) => d.num < 16 && m.inScope
+  | .W128, .movdqa (.mem m) (.avx (.xmm s)) => s.num < 16 && m.inScope
+  | .W128, .movaps (.avx (.xmm d)) (.avx (.xmm s)) => d.num < 16 && s.num < 16
+  | .W128, .movaps (.avx (.xmm d)) (.mem m) => d.num < 16 && m.inScope
+  | .W128, .movaps (.mem m) (.avx (.xmm s)) => s.num < 16 && m.inScope
+  | .W128, .movups (.avx (.xmm d)) (.avx (.xmm s)) => d.num < 16 && s.num < 16
+  | .W128, .movups (.avx (.xmm d)) (.mem m) => d.num < 16 && m.inScope
+  | .W128, .movups (.mem m) (.avx (.xmm s)) => s.num < 16 && m.inScope
+  | .W128, .movdqu (.avx (.xmm d)) (.avx (.xmm s)) => d.num < 16 && s.num < 16
+  | .W128, .movdqu (.avx (.xmm d)) (.mem m) => d.num < 16 && m.inScope
+  | .W128, .movdqu (.mem m) (.avx (.xmm s)) => s.num < 16 && m.inScope
+  | .W128, .addps (.avx (.xmm d)) (.avx (.xmm s)) => d.num < 16 && s.num < 16
+  | .W128, .addps (.avx (.xmm d)) (.mem m) => d.num < 16 && m.inScope
+  | .W128, .subps (.avx (.xmm d)) (.avx (.xmm s)) => d.num < 16 && s.num < 16
+  | .W128, .subps (.avx (.xmm d)) (.mem m) => d.num < 16 && m.inScope
+  | .W128, .palignr (.avx (.xmm d)) (.avx (.xmm s)) _ => d.num < 16 && s.num < 16
+  | .W128, .palignr (.avx (.xmm d)) (.mem m) _ => d.num < 16 && m.inScope
+  | .W128, .pblendw (.avx (.xmm d)) (.avx (.xmm s)) _ => d.num < 16 && s.num < 16
+  | .W128, .pblendw (.avx (.xmm d)) (.mem m) _ => d.num < 16 && m.inScope
+  | .W128, .pshufd (.avx (.xmm d)) (.avx (.xmm s)) _ => d.num < 16 && s.num < 16
+  | .W128, .pshufd (.avx (.xmm d)) (.mem m) _ => d.num < 16 && m.inScope
+  | .W128, .pshufb (.avx (.xmm d)) (.avx (.xmm s)) => d.num < 16 && s.num < 16
+  | .W128, .pshufb (.avx (.xmm d)) (.mem m) => d.num < 16 && m.inScope
+  | w, .vmovdqu dst src => evexMovProved w dst src
+  | w, .vmovdqu32 dst src | w, .vmovdqa32 dst src | w, .vmovups dst src => evexMovProved w dst src
+  | w, .vmovaps dst src | w, .vmovdqa dst src => evexMovProved w dst src
+  | w, .vpternlogd dst a b _ => ternProved w dst a b
+  | w, .vprord dst src _ => prordProved w dst src
+  | .W128, .vmovIn n d src => vmovInProved n d src
+  | .W128, .vmovOut n dst s => vmovOutProved n dst s
+  | w, .vpaddd dst a b => vpadddProved w dst a b
+  | w, .vpsrld dst src c => vpsrldProved w dst src c
+  | _, .vzeroupper => true
+  | .W128, .vmovq (.xmm _) (.xmm _) => true
+  | .W128, .sha256msg1 dst src | .W128, .sha256msg2 dst src
+  | .W128, .sha256rnds2 dst src => xmmShape dst src
+  | _, _ => false
+
+/-- The instructions with a `MatchesSDM` and `Placeable` theorem (`proved_matches`), at 64-bit
+address size. "A memory operand in scope" is any `AddrExpr.inScope` admits: a base register or
+none (an absolute address, or an index alone), with or without an index, or `rip`.
+
+- `add`, `adc`, `sub`, `sbb`, `and`, `or` and `xor` at every width, in the shapes `aluShape`
+  admits, with any constant, including labels, as the immediate; also at a 32-bit address size
+  (`67`) in the shapes with a memory operand, every operand `AddrExpr.inScope32` admits;
+- `cmp` and `test` at every width, in the same shapes (the first operand as the destination), and
+  likewise at a 32-bit address size;
+- `push` from a register, an immediate (any constant) or memory, at 64 and 16 bits; from memory
+  also at a 32-bit address size (`67`), every operand `AddrExpr.inScope32` admits;
+- `inc`, `dec`, `neg` and `not` at every width, into a register or a memory operand in scope; into
+  memory also at a 32-bit address size (`67`), every operand `AddrExpr.inScope32` admits;
+- `pop` into a register or memory, at 64 and 16 bits; into memory also at a 32-bit address size
+  (`67`), every operand `AddrExpr.inScope32` admits;
+- `mul` and one-operand `imul` at every width from a register or memory operand in scope; from
+  memory also at a 32-bit address size (`67`), every operand `AddrExpr.inScope32` admits;
+- `adcx` and `adox` at 32 and 64 bits from a register or memory operand in scope, on a processor
+  with ADX (`Instr.features`); from memory also at a 32-bit address size (`67`), every operand
+  `AddrExpr.inScope32` admits;
+- `mulx` at 32 and 64 bits from a register or memory operand in scope, any two destinations (the
+  same one included), on a processor with BMI2 (`Instr.features`); from memory also at a 32-bit
+  address size (`67` before the VEX prefix), every operand `AddrExpr.inScope32` admits;
+- `shlx`, `shrx` and `sarx` at 32 and 64 bits from a register or memory operand in scope, any
+  destination and count register, and `rorx` likewise with any constant that fits a byte as the
+  count, on a processor with BMI2 (`Instr.features`); from memory also at a 32-bit address size,
+  every operand `AddrExpr.inScope32` admits;
+- two- and three-operand `imul` at 16, 32 and 64 bits in the shapes `imulShape` admits (every shape
+  an assembler encodes without APX), with any constant as the immediate; with a memory operand also
+  at a 32-bit address size (`67`), every operand `AddrExpr.inScope32` admits;
+- `jcc` to any label;
+- `jmp` and `call` to a relative target (any constant), through a register, or through a memory operand in scope; through memory
+  also at a 32-bit address size (`67`), every operand `AddrExpr.inScope32` admits;
+- `ret`;
+- `cld` and `std`;
+- `bswap` at 32 and 64 bits;
+- `setcc` into any 8-bit register or memory operand in scope, every condition; into memory also at
+  a 32-bit address size (`67`), every operand `AddrExpr.inScope32` admits;
+- `cmovcc` at 16, 32 and 64 bits from a register or memory operand in scope, every condition; from
+  memory also at a 32-bit address size (`67`), every operand `AddrExpr.inScope32` admits;
+- `tzcnt`, `lzcnt`, `popcnt` and `bsr` at 16, 32 and 64 bits from a register or memory operand in
+  scope (`tzcnt` on a processor with BMI1, `lzcnt` with LZCNT, `Instr.features`); from memory also
+  at a 32-bit address size (`67`), every operand `AddrExpr.inScope32` admits;
+- `btc` at 16, 32 and 64 bits of a register or memory operand in scope, with a register or any
+  constant the assembler takes (-128 to 255) as the bit offset; of memory also at a 32-bit address
+  size (`67`), every operand `AddrExpr.inScope32` admits;
+- `xchg` between two registers at every width (a memory operand is out of scope: it locks, GAP-3);
+- `nop` of any length (one instruction of 1 to 11 bytes; no other length has an encoding), against
+  the interim spec `interim/NOP.xml`;
+- `mov` at every width, in the shapes `aluShape` admits, with any constant as the immediate, and
+  between the accumulator and an absolute address in its `moffs` encoding too (`A0`-`A3`); with a
+  memory operand also at a 32-bit address size (`67`), every operand `AddrExpr.inScope32` admits
+  (never a `moffs` encoding there: an absolute address is out of scope at that size);
+- `movsx` and `movzx` into a register at 16, 32 and 64 bits, from a register or a memory operand
+  in scope; from memory also at a 32-bit address size (`67`), every operand `AddrExpr.inScope32`
+  admits;
+- `lea` at 16, 32 and 64 bits, every memory operand in scope; also at a 32-bit address size (`67`),
+  every operand `AddrExpr.inScope32` admits;
+- `movs` and `stos` at every width, with and without `rep`, at a 64-bit address size; without
+  `rep` also at a 32-bit one (`67`; with `rep` there they are tested only, GAP-14);
+- `shl`, `shr`, `sar`, `rol`, `ror`, `rcl` and `rcr` at every width, of a register (including
+  `ah`..`bh` and the REX-only 8-bit registers) or any memory operand, by `cl` or any constant
+  (`D3 /digit`, `C1 /digit ib`, `D1 /digit`, and `D2`, `C0`, `D0` at 8 bits); `shl` and `shr` at 8
+  and 16 bits sound only (`imprecise`, kraken#302); of memory also at a 32-bit address size (`67`),
+  every operand `AddrExpr.inScope32` admits;
+- `shld` and `shrd` at 16, 32 and 64 bits, of a register or any memory operand, with bits from a
+  register, by `cl` or any constant (`0F A5`/`0F AD /r`, `0F A4`/`0F AC /r ib`); of memory also at a
+  32-bit address size (`67`), every operand `AddrExpr.inScope32` admits;
+- SSE2 `paddd` into `xmm0` to `xmm15`, from one of those registers or a memory operand in scope;
+- SSE2 `movdqa` between `xmm0` to `xmm15`, and between one of them and a memory operand in scope;
+- SSE `movaps` and `movups`, and SSE2 `movdqu`, likewise;
+- SSE `addps` and `subps` into `xmm0` to `xmm15`, from one of those registers or a memory operand
+  in scope, with `MXCSR`'s control bits at their default (`Rel.mxcsr`); from memory also at a 32-bit
+  address size (`67`), every operand `AddrExpr.inScope32` admits;
+- SSSE3 `palignr`, SSE4.1 `pblendw` and SSE2 `pshufd` into `xmm0` to `xmm15`, from one of those
+  registers or a memory operand in scope, with any constant that fits a byte;
+- SSSE3 `pshufb` into `xmm0` to `xmm15`, from one of those registers or a memory operand in scope;
+- SHA `sha256msg1`, `sha256msg2` and `sha256rnds2` into `xmm0` to `xmm15`, from one of those
+  registers or a memory operand in scope, on a processor with the SHA extensions (`Instr.features`);
+  from memory also at a 32-bit address size (`67`), every operand `AddrExpr.inScope32` admits;
+- `paddd`, `movdqa`, `movaps`, `movups`, `movdqu`, `palignr`, `pblendw`, `pshufd` and `pshufb` from or to
+  memory also at a 32-bit address size (`67`), every operand `AddrExpr.inScope32` admits;
+- SHA `sha256msg1`, `sha256msg2` and `sha256rnds2` likewise, on a processor with the SHA extensions
+  (`Instr.features`);
+- `vmovdqu` and `vmovups` at every vector length, between two of the 32 vector registers and between
+  one of them and a memory operand in scope (VEX where it reaches, EVEX elsewhere, `vmovdqu` as
+  `vmovdqu32`), on a processor with AVX-512 enabled (`AvxOperation.features`); to and from memory
+  also at a 32-bit address size (`67` before the VEX or EVEX prefix), every operand
+  `AddrExpr.inScope32` admits;
+- `vmovaps` and `vmovdqa` likewise (EVEX as `vmovaps` and `vmovdqa32`), with their alignment check:
+  #GP on a memory operand not aligned to the vector size;
+- AVX `vmovd` and `vmovq` between any xmm register (VEX for `xmm0` to `xmm15`, EVEX above) and a 32-
+  or 64-bit register or a memory operand in scope, and `vmovq` between two xmm registers, likewise;
+  to and from memory also at a 32-bit address size (`67` before the VEX or EVEX prefix), every
+  operand `AddrExpr.inScope32` admits;
+- AVX `vpaddd` on any of the 32 registers at every vector length (VEX for xmm and ymm registers 0 to
+  15, EVEX elsewhere), the last source a register or a memory operand in scope, likewise; from memory
+  also at a 32-bit address size (`67` before the VEX/EVEX prefix), every operand `AddrExpr.inScope32`
+  admits;
+- AVX `vpsrld` by an immediate, on any of the 32 registers at every vector length (VEX for xmm and
+  ymm registers 0 to 15, EVEX elsewhere), from a register or a memory operand in scope (EVEX),
+  likewise; from memory also at a 32-bit address size (`67` before the EVEX prefix), every operand
+  `AddrExpr.inScope32` admits;
+- `vzeroupper` (VEX), at every vector width Kraken records, against the interim spec;
+- AVX-512 `vmovdqu32` and `vmovdqa32` (EVEX) at every vector length, between two of the 32 vector
+  registers and between one of them and a memory operand in scope, likewise; to and from memory also
+  at a 32-bit address size (`67` before the EVEX prefix), every operand `AddrExpr.inScope32` admits;
+- AVX-512 `vpternlogd` (EVEX) at every vector length on the 32 vector registers, the last source a
+  register or a memory operand in scope, with any constant as the immediate, likewise; from memory
+  also at a 32-bit address size (`67` before the EVEX prefix), every operand `AddrExpr.inScope32`
+  admits;
+- AVX-512 `vprord` (EVEX) at every vector length on the 32 vector registers, the source a register
+  or a memory operand in scope, with any constant as the immediate, likewise; from memory also at a
+  32-bit address size (`67` before the EVEX prefix), every operand `AddrExpr.inScope32` admits. -/
+def _root_.Instr.proved : Instr → Bool
+  | .regular .W64 w op => opProved w op
+  | .avx .W64 w op => avxProved w op
+  | .regular .W32 _ (.movs rep) | .regular .W32 _ (.stos rep) => !rep
+  | .regular .W32 _ (.inc d) | .regular .W32 _ (.dec d) | .regular .W32 _ (.neg d)
+  | .regular .W32 _ (.not d) => memInScope32 d.mem?
+  | .regular .W32 _ (.mov dst src) => memInScope32 (memOf? dst src)
+  | .regular .W32 _ (.movsx dst src) | .regular .W32 _ (.movzx dst src) => memInScope32 (movxMem? dst src)
+  | .regular .W32 _ (.lea _ m) => memInScope32 (some m)
+  | .regular .W32 _ (.cmovcc _ _ src) => memInScope32 src.mem?
+  | .regular .W32 _ (.setcc _ dst) => memInScope32 dst.mem?
+  | .regular .W32 _ (.mul src) | .regular .W32 _ (.imul1 src) => memInScope32 src.mem?
+  | .regular .W32 _ (.adcx _ src) | .regular .W32 _ (.adox _ src) => memInScope32 src.mem?
+  | .regular .W32 _ (.push src) => memInScope32 src.mem?
+  | .regular .W32 _ (.pop dst) => memInScope32 dst.mem?
+  | .regular .W32 _ (.jmp t) | .regular .W32 _ (.call t) => memInScope32 t.mem?
+  | .regular .W32 _ (.add dst src) | .regular .W32 _ (.sub dst src) | .regular .W32 _ (.adc dst src)
+  | .regular .W32 _ (.sbb dst src) | .regular .W32 _ (.and dst src) | .regular .W32 _ (.or dst src)
+  | .regular .W32 _ (.xor dst src) | .regular .W32 _ (.cmp dst src)
+  | .regular .W32 _ (.test dst src) => memInScope32 (memOf? dst src)
+  | .regular .W32 w (.imul dst src1 src2) => memInScope32 (memOf? src1 src2) && (w != .W8 && imulShape dst src1 src2)
+  | .regular .W32 _ (.shl dst _) | .regular .W32 _ (.shr dst _) | .regular .W32 _ (.sar dst _)
+  | .regular .W32 _ (.rol dst _) | .regular .W32 _ (.ror dst _)
+  | .regular .W32 _ (.rcl dst _) | .regular .W32 _ (.rcr dst _) => memInScope32 dst.mem?
+  | .avx .W32 _ (.vmovIn _ _ src) => memInScope32 src.mem?
+  | .avx .W32 _ (.vmovOut _ dst _) => memInScope32 dst.mem?
+  | .regular .W32 _ (.shld dst _ _) | .regular .W32 _ (.shrd dst _ _) => memInScope32 dst.mem?
+  | .avx .W32 _ (.paddd dst src) | .avx .W32 _ (.movdqa dst src) | .avx .W32 _ (.movups dst src)
+  | .avx .W32 _ (.movaps dst src) | .avx .W32 _ (.movdqu dst src) => memInScope32 (avxMem? dst src)
+  | .regular .W32 _ (.mulx _ _ src) => memInScope32 src.mem?
+  | .regular .W32 _ (.tzcnt _ src) | .regular .W32 _ (.lzcnt _ src) | .regular .W32 _ (.popcnt _ src)
+  | .regular .W32 _ (.bsr _ src) => memInScope32 src.mem?
+  | .regular .W32 _ (.btc dst src) => memInScope32 (memOf? dst src)
+  | .regular .W32 _ (.rorx _ src _) | .regular .W32 _ (.shlx _ src _) | .regular .W32 _ (.shrx _ src _)
+  | .regular .W32 _ (.sarx _ src _) => memInScope32 src.mem?
+  | .avx .W32 _ (.vmovaps dst src) | .avx .W32 _ (.vmovdqa dst src) => memInScope32 (avxMem? dst src)
+  | .avx .W32 _ (.vmovdqu dst src) | .avx .W32 _ (.vmovups dst src)
+  | .avx .W32 _ (.vmovdqu32 dst src) | .avx .W32 _ (.vmovdqa32 dst src) => memInScope32 (avxMem? dst src)
+  | .avx .W32 _ (.addps dst src) | .avx .W32 _ (.subps dst src)
+  | .avx .W32 _ (.sha256msg1 dst src) | .avx .W32 _ (.sha256msg2 dst src)
+  | .avx .W32 _ (.sha256rnds2 dst src) => memInScope32 (avxMem? dst src)
+  | .avx .W32 _ (.pshufb dst src) | .avx .W32 _ (.palignr dst src _) | .avx .W32 _ (.pblendw dst src _)
+  | .avx .W32 _ (.pshufd dst src _) => memInScope32 (avxMem? dst src)
+  | .avx .W32 _ (.vpaddd dst a b) | .avx .W32 _ (.vpternlogd dst a b _) => memInScope32 (avxMem3? dst a b)
+  | .avx .W32 _ (.vprord dst src _) => memInScope32 (avxMem? dst src)
+  | .avx .W32 _ (.vpsrld dst src _) => memInScope32 (avxMem? dst src)
+  | _ => false
+
+end KrakenSDM.Spec
