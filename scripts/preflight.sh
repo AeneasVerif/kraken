@@ -268,7 +268,16 @@ step_3c3_claims_parity() {
 }
 
 step_4_kissat_c0() {
-  local kissat_c0_changed
+  local kissat_c0_changed kissat_fid_changed
+  local -a fid_bench_paths=(
+    bench/kissat/work_sizing.h
+    bench/kissat/kissat_cli.c
+    bench/kissat/bench_main.c
+    bench/kissat/extract_c0_direct.py
+    bench/kissat/gen_fidelity_sentinels.py
+    bench/kissat/check_fidelity_sentinels.py
+    bench/kissat/fidelity_sentinel_golden.json
+  )
   kissat_c0_changed="$({
     if [ "$HAS_BASE_COMMIT" -eq 1 ]; then
       git diff --name-only --diff-filter=ACMR "$BASE" -- LeanQbe/T/Examples/Kissat 2>/dev/null || true
@@ -280,6 +289,19 @@ step_4_kissat_c0() {
     | grep -E '^LeanQbe/T/Examples/Kissat/(Src/)?[^/]*\.lean$' \
     | grep -vE '(Proof|Lemmas|Spec|Arena|Inl|Hub|Bridge|Nv|SatSound)[0-9]*\.lean$' || true)"
 
+  kissat_fid_changed="$({
+    printf '%s\n' "$kissat_c0_changed"
+    if [ "$HAS_BASE_COMMIT" -eq 1 ]; then
+      git diff --name-only --diff-filter=ACMR "$BASE" -- \
+        'LeanQbe/T/Examples/Kissat/Src/*.lean' "${fid_bench_paths[@]}" 2>/dev/null || true
+    else
+      git diff --name-only --diff-filter=ACMR HEAD -- \
+        'LeanQbe/T/Examples/Kissat/Src/*.lean' "${fid_bench_paths[@]}" 2>/dev/null || true
+    fi
+    git ls-files --others --exclude-standard -- \
+      'LeanQbe/T/Examples/Kissat/Src/*.lean' "${fid_bench_paths[@]}" 2>/dev/null || true
+  } | sed '/^$/d' | head -n 1 || true)"
+
   if [ -n "$kissat_c0_changed" ]; then
     echo "== preflight: 4. Kissat C0-direct C99 syntax & warning fail-fast (<1s) =="
     local tmp_c="$PREFLIGHT_TMP/preflight-c0.c"
@@ -288,6 +310,13 @@ step_4_kissat_c0() {
     timeout 30 clang -std=c99 -O2 -fwrapv -fno-strict-aliasing -Wall -Wextra -Werror \
       -Wno-unused-variable -ILeanQbe/T/Frontend/C0 -fsyntax-only "$tmp_c"
     echo "preflight C0-direct ($tgt): OK (c0_sha256=$(sha256sum "$tmp_c" | awk '{print $1}'))"
+  fi
+
+  if [ -n "$kissat_fid_changed" ] && \
+     [ -f "$ROOT/bench/kissat/check_fidelity_sentinels.py" ] && \
+     [ "${PREFLIGHT_SKIP_FIDELITY:-0}" != "1" ]; then
+    echo "== preflight: 4b. Kissat Tier-1 hermetic fidelity & anti-degradation sentinels (<20s) =="
+    timeout 60 python3 -B "$ROOT/bench/kissat/check_fidelity_sentinels.py" --tier1 --hermetic
   fi
 }
 

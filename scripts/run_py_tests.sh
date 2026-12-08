@@ -183,7 +183,7 @@ run_one_suite() {
         else
           echo "[note] skipping test_plot_dual_arch_survival.py (matplotlib not installed)"
           note="skipped plot tests (no matplotlib)"
-          run_unittest_dir 180 "$ROOT/bench/kissat" 'test_extract_c0_direct.py'
+          run_unittest_dir 180 "$ROOT/bench/kissat" 'test_[!p]*.py'
         fi
         ;;
     esac

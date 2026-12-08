@@ -29,7 +29,7 @@ sys.dont_write_bytecode = True
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 DEFAULT_WORK_DIR = pathlib.Path("/tmp/kis2_diff")
-DEFAULT_WORK_BYTES = 64 * 1024 * 1024
+DEFAULT_WORK_BYTES = 512 * 1024 * 1024
 DEFAULT_FUEL = 10**15
 DEFAULT_MAX_EVENTS = 5_000_000
 DEFAULT_TIMEOUT_S = 45.0

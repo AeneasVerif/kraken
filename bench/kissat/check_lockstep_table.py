@@ -33,7 +33,7 @@ sys.dont_write_bytecode = True
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 DEFAULT_CLAMP_MS = 20.0
-DEFAULT_WORK_BYTES = 64 * 1024 * 1024
+DEFAULT_WORK_BYTES = 512 * 1024 * 1024
 DEFAULT_FUEL = 10**15
 DEFAULT_TIMEOUT_S = 30.0
 UPSTREAM_TEST_CNF_DIR = pathlib.Path("/google/src/head/depot/google3/third_party/kissat/test/cnf")
@@ -50,6 +50,9 @@ INT_TELEM_KEYS = {
     "cur_vars", "unassigned", "otfs", "eager_sub", "probings", "eliminations",
     "elim_bound", "hbr", "trans", "viv", "subst", "cong", "sweep", "bve",
     "bce", "bva", "walks", "last_probe_ticks", "last_elim_ticks",
+    "fwd_sub", "fwd_str", "work_init_bytes", "work_final_bytes", "oom_retries",
+    "ext_cap", "ext_len", "scr_cap", "wcap", "arena_cap",
+    "decisions", "bigbig", "backbone_comps",
     "k_status", "k_conflicts", "k_decisions", "k_propagations",
     "k_search_ticks",
 }
@@ -707,7 +710,7 @@ def _run_c1_live(c1_bin: str, cnf_path: pathlib.Path, timeout_s: float) -> dict[
     t0 = time.perf_counter()
     try:
         proc = subprocess.run(
-            [c1_bin, "-q", "-n", "-s", str(cnf_path)],
+            [c1_bin, "-n", "-s", str(cnf_path)],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -733,12 +736,17 @@ def _run_cand_live(
     work_bytes: int,
     fuel: int,
     m2_alias: bool = False,
+    adaptive_work: bool = False,
 ) -> dict[str, Any]:
     flag = "--extended-telemetry-m2" if m2_alias else "--extended-telemetry"
+    cmd = [cand_bin, flag]
+    if adaptive_work:
+        cmd.append("--adaptive-work")
+    cmd.extend([str(work_bytes), str(fuel), str(cnf_path)])
     t0 = time.perf_counter()
     try:
         proc = subprocess.run(
-            [cand_bin, flag, str(work_bytes), str(fuel), str(cnf_path)],
+            cmd,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -779,6 +787,7 @@ def run_live_comparison(
     clamp_ms: float,
     dedup: bool,
     m2_alias: bool,
+    adaptive_work: bool = False,
 ) -> dict[str, Any]:
     kept_cnfs, _ = deduplicate_cnfs(cnf_names, cnf_dir=cnf_dir, enabled=dedup)
     cand_samples: dict[str, list[dict[str, Any]]] = {c: [] for c in kept_cnfs}
@@ -791,9 +800,15 @@ def run_live_comparison(
             for rep in range(reps):
                 if rep % 2 == 0:
                     r_c1 = _run_c1_live(c1_bin, cpath, timeout_s)
-                    r_cand = _run_cand_live(cand_bin, cpath, timeout_s, work_bytes, fuel, m2_alias=m2_alias)
+                    r_cand = _run_cand_live(
+                        cand_bin, cpath, timeout_s, work_bytes, fuel,
+                        m2_alias=m2_alias, adaptive_work=adaptive_work,
+                    )
                 else:
-                    r_cand = _run_cand_live(cand_bin, cpath, timeout_s, work_bytes, fuel, m2_alias=m2_alias)
+                    r_cand = _run_cand_live(
+                        cand_bin, cpath, timeout_s, work_bytes, fuel,
+                        m2_alias=m2_alias, adaptive_work=adaptive_work,
+                    )
                     r_c1 = _run_c1_live(c1_bin, cpath, timeout_s)
                 out.append((cnf, r_cand, r_c1))
         return out
@@ -853,6 +868,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument("--cand-name", default=None, help="Candidate solver key in --results-json")
     ap.add_argument("--c1-name", default=None, help="C1 solver key in --results-json")
     ap.add_argument("--work-bytes", type=int, default=DEFAULT_WORK_BYTES)
+    ap.add_argument(
+        "--adaptive-work", action="store_true",
+        help="Pass --adaptive-work to candidate bench_main binary",
+    )
     ap.add_argument("--fuel", type=int, default=DEFAULT_FUEL)
     ap.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_S)
     ap.add_argument("--reps", type=int, default=1)
@@ -921,6 +940,7 @@ def main(argv: list[str] | None = None) -> int:
                 clamp_ms=args.clamp_ms,
                 dedup=dedup,
                 m2_alias=args.m2,
+                adaptive_work=args.adaptive_work,
             )
 
     md_text = format_markdown(report)
