@@ -126,36 +126,49 @@ public theorem kissat_restarting_wp (Γ : Env)
                           · intro Jsd sdiv m2 hm2
                             subst m2
                             rw [Blocks.get_here]
-                            sym =>
-                              fsteps_nogrp
-                              · ftactic =>
-                                  exact hQ h.rel_trigger h.restart_limit 0#64 m (Or.inl rfl)
-                                    (fun _ => ⟨rfl, rfl⟩) (by rw [restartingHdr_self]; exact hm)
-                              · ftactic =>
-                                  exact hQ h.rel_trigger h.restart_limit 0#64 m (Or.inl rfl)
-                                    (fun _ => ⟨rfl, rfl⟩) (by rw [restartingHdr_self]; exact hm)
-                              · ftactic => (
-                                  refine wp_call_of_spec _ _ ?_
-                                  dsimp only [LeanQbe.T.vals, Arg.val]
-                                  apply hMul
-                                  intro p1
-                                  sym =>
-                                    fsteps_nogrp
-                                    ftactic => (
+                            refine wp_join_state (ts := [.bool]) (fun b : Bool => (b, ()))
+                              (fun _ m' => m' = m) ?_ ?_
+                            · intro Jfs _ m3 hm3
+                              subst m3; rw [Blocks.get_here]
+                              sym => fsteps_nogrp; ftactic => exact rfl
+                            · intro Jfs hJfs
+                              refine wp_join0 (fun m' => m' = m) ?_ ?_
+                              · intro Jz m3 hm3
+                                subst m3; rw [Blocks.get_here]
+                                refine wp_join_state (ts := [.bool]) (fun b : Bool => (b, ()))
+                                  (fun _ m' => m' = m) ?_ ?_
+                                · intro Jb _ m4 hm4
+                                  subst m4; rw [Blocks.get_here]
+                                  sym => fsteps_nogrp; ftactic => exact rfl
+                                · intro Jb hJb
+                                  sym => fsteps_nogrp <;> ftactic => exact rfl
+                              · intro Jz hJz
+                                sym =>
+                                  fsteps_nogrp
+                                  · ftactic => exact rfl
+                                  · ftactic => exact rfl
+                                  · ftactic => (
                                       refine wp_call_of_spec _ _ ?_
                                       dsimp only [LeanQbe.T.vals, Arg.val]
                                       apply hMul
-                                      intro lhs
+                                      intro p1
                                       sym =>
                                         fsteps_nogrp
                                         ftactic => (
                                           refine wp_call_of_spec _ _ ?_
                                           dsimp only [LeanQbe.T.vals, Arg.val]
                                           apply hMul
-                                          intro rhs
+                                          intro lhs
                                           sym =>
                                             fsteps_nogrp
-                                            ftactic => exact rfl)))
+                                            ftactic => (
+                                              refine wp_call_of_spec _ _ ?_
+                                              dsimp only [LeanQbe.T.vals, Arg.val]
+                                              apply hMul
+                                              intro rhs
+                                              sym =>
+                                                fsteps_nogrp
+                                                ftactic => exact rfl)))
                           · intro Jsd hJsd
                             sym =>
                               fsteps_nogrp

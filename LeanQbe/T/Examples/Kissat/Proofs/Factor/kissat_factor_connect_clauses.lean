@@ -148,119 +148,69 @@ private theorem conn_loop3_wp {Γ : Env} {Q : Post []} {X : XPost}
                             rw [List.getElem?_eq_getElem hp3_ar, Option.getD_some]; assumption
                           let sz := vs3.arena[p3.toNat + 2]'hp3_2'
                           have hsz_bd : 3 ≤ sz.toNat ∧ sz.toNat ≤ 5 := by constructor <;> assumption
-                          refine wp_join_state (ts := [.bool, i32]) (α := Bool × BitVec 32)
-                            (fun (s, k) => (s, k, ())) (fun _ mx => mx = m3) ?_ ?_
-                          · intro _ ⟨skip, ku⟩ mx hmx; subst mx; rw [Blocks.get_here]; dsimp only
-                            refine wp_join_state (ts := [i64, i32]) (α := BitVec 64 × BitVec 32)
-                              (fun (c, x) => (c, x, ())) (fun (c, _) mz => Inv3c c mz) ?_ ?_
-                            · intro _ ⟨c', _⟩ mz hm_c
-                              rw [Blocks.get_here]; sym => fsteps; ftactic => exact hm_c
-                            · intro _ hJs3_inc
-                              sym =>
-                                fsteps_nogrp
-                                · ftactic =>
-                                    first
-                                    | exact hJs3_inc (cands, ku) m3 ⟨ws1_c, hws1c_len, hm3⟩
-                                    | exact ⟨ws1_c, hws1c_len, hm3⟩
-                                · ftactic =>
-                                    let Inv3_i : BitVec 32 → Mem 64 → Prop :=
-                                      fun k mx => k.toNat ≤ sz.toNat ∧ Inv3c cands mx
-                                    refine wp_while_state1 (t := i32) (α := BitVec 32)
-                                      (fun k => k) (fun k => sz.toNat - k.toNat) Inv3_i ?_ ?_
-                                    · intro _ hLi; sym => fsteps; ftactic =>
+                          let Inv3_i : BitVec 32 → Mem 64 → Prop :=
+                            fun k mx => k.toNat ≤ sz.toNat ∧ Inv3c cands mx
+                          refine wp_while_state1 (t := i32) (α := BitVec 32)
+                            (fun k => k) (fun k => sz.toNat - k.toNat) Inv3_i ?_ ?_
+                          · intro _ hLi; sym => fsteps; ftactic =>
+                              first
+                              | exact hLi 0#32 m3 ⟨Nat.zero_le _, ws1_c, hws1c_len, hm3⟩
+                              | exact ⟨Nat.zero_le _, ws1_c, hws1c_len, hm3⟩
+                          · intro _ ki mi ⟨hki_le, ws1_k, hws1k_len, hmi⟩ ihi
+                            rw [Blocks.get_here]; dsimp only
+                            have hws1k_v : ws1_k.length = 2 * h.max_vars.toNat := by
+                              rw [hws1k_len, ← hmx_eq]
+                              exact hc3.hlen .work_stk1 (by decide)
+                            sym =>
+                              fsteps_nogrp
+                              · ftactic =>
+                                  have hki_lt : ki.toNat < sz.toNat := by assumption
+                                  have hki_sz : ki.toNat <
+                                      (vs3.arena[p3.toNat + 2]?.getD 0#32).toNat := by
+                                    rw [List.getElem?_eq_getElem hp3_2', Option.getD_some]
+                                    exact hki_lt
+                                  obtain ⟨hidx_eq, hidx_lt, hlit_lt_f⟩ :=
+                                    conn_loop3_lit_bounds hbd rfl rfl har_v har_inv3
+                                      hp3_mem hc_ng hki_sz
+                                  have hlit_lt' : (BitVec.setWidth 64
+                                      (vs3.arena[p3.toNat + ki.toNat + 3]'(
+                                        by omega))).toNat < 2 * h.max_vars.toNat := by
+                                    simpa only [Nat.add_right_comm]
+                                      using hlit_lt_f hidx_lt
+                                  have hki_1 : (ki + 1).toNat = ki.toNat + 1 :=
+                                    conn_bv32_add1 (n := sz.toNat) (by omega)
+                                      (by have := hsz_bd; omega)
+                                  sym => fsteps_nogrp; ftactic =>
+                                    refine wp_join_state (ts := []) (α := Unit)
+                                      (fun _ => ()) (fun _ mx => Inv3c cands mx) ?_ ?_
+                                    · intro _ _ mx ⟨ws1_n, hws1n_len, hmx⟩
+                                      rw [Blocks.get_here]
+                                      sym => fsteps; all_goals ftactic =>
                                         first
-                                        | exact hLi 0#32 m3 ⟨Nat.zero_le _, ws1_c, hws1c_len, hm3⟩
-                                        | exact ⟨Nat.zero_le _, ws1_c, hws1c_len, hm3⟩
-                                    · intro _ ki mi ⟨hki_le, ws1_k, hws1k_len, hmi⟩ ihi
-                                      rw [Blocks.get_here]; dsimp only
-                                      have hws1k_v : ws1_k.length = 2 * h.max_vars.toNat := by
-                                        rw [hws1k_len, ← hmx_eq]
-                                        exact hc3.hlen .work_stk1 (by decide)
+                                        | exact ihi (ki + 1#32) mx
+                                            (by rw [hki_1]; omega)
+                                            ⟨by rw [hki_1]; omega,
+                                              ws1_n, hws1n_len, hmx⟩
+                                        | exact ⟨by rw [hki_1]; omega,
+                                            ws1_n, hws1n_len, hmx⟩
+                                        | rw [hki_1]; omega
+                                    · intro _ hKc
                                       sym =>
                                         fsteps_nogrp
                                         · ftactic =>
-                                            have hki_lt : ki.toNat < sz.toNat := by assumption
-                                            have hki_sz : ki.toNat <
-                                                (vs3.arena[p3.toNat + 2]?.getD 0#32).toNat := by
-                                              rw [List.getElem?_eq_getElem hp3_2', Option.getD_some]
-                                              exact hki_lt
-                                            obtain ⟨hidx_eq, hidx_lt, hlit_lt_f⟩ :=
-                                              conn_loop3_lit_bounds hbd rfl rfl har_v har_inv3
-                                                hp3_mem hc_ng hki_sz
-                                            have hlit_lt' : (BitVec.setWidth 64
-                                                (vs3.arena[p3.toNat + ki.toNat + 3]'(
-                                                  by omega))).toNat < 2 * h.max_vars.toNat := by
-                                              simpa only [Nat.add_right_comm]
-                                                using hlit_lt_f hidx_lt
-                                            have hki_1 : (ki + 1).toNat = ki.toNat + 1 :=
-                                              conn_bv32_add1 (n := sz.toNat) (by omega)
-                                                (by have := hsz_bd; omega)
-                                            sym => fsteps_nogrp; ftactic =>
-                                              refine wp_join_state (ts := []) (α := Unit)
-                                                (fun _ => ()) (fun _ mx => Inv3c cands mx) ?_ ?_
-                                              · intro _ _ mx ⟨ws1_n, hws1n_len, hmx⟩
-                                                rw [Blocks.get_here]
-                                                sym => fsteps; all_goals ftactic =>
-                                                  first
-                                                  | exact ihi (ki + 1#32) mx
-                                                      (by rw [hki_1]; omega)
-                                                      ⟨by rw [hki_1]; omega,
-                                                        ws1_n, hws1n_len, hmx⟩
-                                                  | exact ⟨by rw [hki_1]; omega,
-                                                      ws1_n, hws1n_len, hmx⟩
-                                                  | rw [hki_1]; omega
-                                              · intro _ hKc
-                                                sym =>
-                                                  fsteps_nogrp
-                                                  · ftactic =>
-                                                      sym => fsteps; ftactic =>
-                                                        rename_i _ pk_w hpk_w _ hm_w
-                                                        refine hKc () _ ⟨pk_w, ?_, ?_⟩
-                                                        · simp [hpk_w, hws1k_len]
-                                                        · simpa only [sep_assoc] using hm_w
-                                                  · ftactic =>
-                                                      first
-                                                      | exact hKc () mi ⟨ws1_k, hws1k_len, hmi⟩
-                                                      | exact ⟨ws1_k, hws1k_len, hmi⟩
+                                            sym => fsteps; ftactic =>
+                                              rename_i _ pk_w hpk_w _ hm_w
+                                              refine hKc () _ ⟨pk_w, ?_, ?_⟩
+                                              · simp [hpk_w, hws1k_len]
+                                              · simpa only [sep_assoc] using hm_w
                                         · ftactic =>
                                             first
-                                            | exact hJs3_inc (cands + 1#64, ki) mi
-                                                ⟨ws1_k, hws1k_len, hmi⟩
+                                            | exact hKc () mi ⟨ws1_k, hws1k_len, hmi⟩
                                             | exact ⟨ws1_k, hws1k_len, hmi⟩
-                          · intro _ hChk
-                            let Inv3_v : BitVec 32 → Mem 64 → Prop :=
-                              fun kv mx => kv.toNat ≤ sz.toNat ∧ mx = m3
-                            refine wp_while_state1 (t := i32) (α := BitVec 32)
-                              (fun k => k) (fun k => sz.toNat - k.toNat) Inv3_v ?_ ?_
-                            · intro _ hLv; sym => fsteps; ftactic =>
-                                first
-                                | exact hLv 0#32 m3 ⟨Nat.zero_le _, rfl⟩
-                                | exact ⟨Nat.zero_le _, rfl⟩
-                            · intro _ kv mv ⟨hkv_le, hmv⟩ ihv
-                              subst hmv; rw [Blocks.get_here]; dsimp only
-                              sym =>
-                                fsteps_nogrp
-                                · ftactic =>
-                                    have hkv_lt : kv.toNat < sz.toNat := by assumption
-                                    have hkv_sz : kv.toNat <
-                                        (vs3.arena[p3.toNat + 2]?.getD 0#32).toNat := by
-                                      rw [List.getElem?_eq_getElem hp3_2', Option.getD_some]
-                                      exact hkv_lt
-                                    obtain ⟨_, hidx_lt, hlit_lt_f⟩ :=
-                                      conn_loop3_lit_bounds hbd rfl rfl har_v har_inv3
-                                        hp3_mem hc_ng hkv_sz
-                                    have hlit_lt := hlit_lt_f hidx_lt
-                                    have hkv_1 : (kv + 1).toNat = kv.toNat + 1 :=
-                                      conn_bv32_add1 (n := sz.toNat) (by omega)
-                                        (by have := hsz_bd; omega)
-                                    sym => (fsteps_nogrp <;> ftactic =>
-                                      first
-                                      | exact hChk (true, kv) _ rfl
-                                      | exact ihv (kv + 1#32) _ (by rw [hkv_1]; omega)
-                                          ⟨by rw [hkv_1]; omega, rfl⟩
-                                      | exact ⟨by rw [hkv_1]; omega, rfl⟩
-                                      | rw [hkv_1]; omega)
-                                · ftactic => exact hChk (false, kv) _ rfl
+                              · ftactic =>
+                                  first
+                                  | exact hJs3 (cands + 1#64) mi ⟨ws1_k, hws1k_len, hmi⟩
+                                  | exact ⟨ws1_k, hws1k_len, hmi⟩
                       all_goals ftactic =>
                         first
                         | exact hJs3 cands m3 ⟨ws1_c, hws1c_len, hm3⟩
@@ -286,7 +236,7 @@ private theorem conn_clause_elig_wp {Γ : Env} {Q : Post []} {X : XPost}
     {R_k : Mem 64 → Prop} {m : Mem 64}
     (hbd : FactorHdrBounds h_cur)
     (har_len : vs_cur.arena.length = h_cur.arena_cap.toNat)
-    (hvl_len : vs_cur.values.length = 2 * h_cur.max_vars.toNat)
+    (_hvl_len : vs_cur.values.length = 2 * h_cur.max_vars.toNat)
     (htm_len : vs_cur.tarjan_mark.length = 2 * h_cur.max_vars.toNat)
     (hws1_len : vs_cur.work_stk1.length = 2 * h_cur.max_vars.toNat)
     (har_inv : ArenaClausesInv F_cur h_cur.cur_vars.toNat h_cur.arena_len.toNat vs_cur.arena)

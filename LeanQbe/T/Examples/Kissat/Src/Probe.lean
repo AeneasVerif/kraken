@@ -59,14 +59,14 @@ u64 kissat_probe_delta_ticks(FullHdr *h, bool initial) {
 }
 
 u64 kissat_probe(FullHdr *h, bool initial) {
+  u64 saved_prob = h->probing;
+  h->probing = 1ULL;
   if (h->cur_level != 0ULL || h->unflushed > 0ULL || h->propagated < h->trail_end) {
     u64 fr0 = kissat_flush_trail(h);
-    if (fr0 == 20ULL) { return 20ULL; }
+    if (fr0 == 20ULL) { h->probing = saved_prob; return 20ULL; }
   }
   u64 dticks = kissat_probe_delta_ticks(h, initial);
   h->probings = h->probings + 1ULL;
-  u64 saved_prob = h->probing;
-  h->probing = 1ULL;
   if (initial) {
     bool subst_at_end = true;
     if (!kissat_delaying(h, M6_DELAY_CONGRUENCE)) {

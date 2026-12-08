@@ -50,7 +50,7 @@ c0_subexpr_slice! computable tryLitRow0LoopSub from kissat_factor_try_literal_bo
 c0_subexpr_slice! tryLitLargeScanSub from kissat_factor_try_literal_body at
   [to_jnz 3, jnzF, body 0, to_jnz, jnzF, to_group, body 0, entry, to_jnz, jnzT, to_jnz, jnzT,
    to_group, entry, to_jnz, jnzF, to_group, entry, to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzT]
-  cut [raw kExit at [body 0]]
+  cut [raw kExit at [body 0, to_jnz, jnzF]]
 c0_subexpr! computable tryLitStepLoopSub from kissat_factor_try_literal_body at
   [to_jnz 3, jnzF, body 0, to_jnz, jnzF, to_group, body 0, body 0, body 0, to_jnz, jnzF, to_group]
 c0_subexpr! tryLitClearCommitSub from tryLitStepLoopSub at [body 0]
@@ -58,16 +58,16 @@ c0_subexpr! computable tryLitBestRedSub from tryLitStepLoopSub at
   [entry, body 0, to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzF, to_jnz, jnzF,
    to_group, body 0, to_jnz, jnzF, to_jnz, jnzF, to_group, entry]
 
-public noncomputable abbrev tryLitLargeScanExpr (f0 cr csz : BitVec 32) (valPtr arPtr : BitVec 64)
-    (kExit : Tup Val [i32, Ty.bool, Ty.bool] → Expr Val Cont [Ty.bool]) :
+public noncomputable abbrev tryLitLargeScanExpr (f0 cr csz : BitVec 32) (arPtr : BitVec 64)
+    (kExit : Tup Val [i32, Ty.bool] → Expr Val Cont [Ty.bool]) :
     Expr Val Cont [Ty.bool] :=
-  tryLitLargeScanSub f0 valPtr arPtr cr csz kExit
+  tryLitLargeScanSub f0 arPtr cr csz kExit
 
-public abbrev tryLitRow0LoopExpr (valPtr arPtr stkPtr scrPtr off0 sz0 : BitVec 64)
+public abbrev tryLitRow0LoopExpr (_valPtr arPtr stkPtr scrPtr off0 sz0 : BitVec 64)
     (hdr_sz row0_max f0 : BitVec 32)
     (kAfter : Tup Val [i64, i32, i64] → Expr Val Cont [Ty.bool]) :
     Expr Val Cont [Ty.bool] :=
-  tryLitRow0LoopSub f0 valPtr stkPtr arPtr scrPtr hdr_sz row0_max off0 sz0 kAfter
+  tryLitRow0LoopSub f0 stkPtr arPtr scrPtr hdr_sz row0_max off0 sz0 kAfter
 
 public noncomputable abbrev tryLitClearCommitExpr (hp lmPtr scrPtr : BitVec 64)
     (step best_k : BitVec 32) : Expr Val Cont [Ty.bool] :=
@@ -78,40 +78,29 @@ public abbrev tryLitStepLoopExpr (hp lmPtr scrPtr cap initLits elimBound : BitVe
   tryLitStepLoopSub hp f0 cap sc lmPtr scrPtr initLits r0n0 elimBound bump0
 
 public theorem tryLitLargeScan_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
-    {valPtr arPtr : BitVec 64} {values : List (BitVec 8)} {ar : List (BitVec 32)}
+    {arPtr : BitVec 64} {ar : List (BitVec 32)}
     {R : Mem 64 → Prop} {m : Mem 64} {f0 cr csz : BitVec 32}
-    {kExit : Tup Val [i32, Ty.bool, Ty.bool] → Expr Val Cont [Ty.bool]}
+    {kExit : Tup Val [i32, Ty.bool] → Expr Val Cont [Ty.bool]}
     (hcr : cr.toNat + 3 + csz.toNat ≤ ar.length)
-    (hlits : ∀ k (hk : k < csz.toNat),
-      (ar[cr.toNat + 3 + k]'(by omega)).toNat < values.length)
-    (hm : (array (t := i8) valPtr values ⋆ array (t := i32) arPtr ar ⋆ R) m)
-    (hk : ∀ (j : BitVec 32) (has_f0 sat : Bool),
-      (sat = false →
-        j = csz ∧
-        (has_f0 = true → ∃ k < csz.toNat, ar[cr.toNat + 3 + k]? = some f0) ∧
-        ∀ k (hk' : k < csz.toNat),
-          (values[(ar[cr.toNat + 3 + k]'(by omega)).toNat]'(hlits k hk')).toInt ≤ 0) →
-      wp Γ Q X (kExit (j, has_f0, sat, ())) m) :
-    wp Γ Q X (tryLitLargeScanExpr f0 cr csz valPtr arPtr kExit) m := by
+    (hm : (array (t := i32) arPtr ar ⋆ R) m)
+    (hk : ∀ (j : BitVec 32) (has_f0 : Bool),
+      j = csz →
+      (has_f0 = true → ∃ k < csz.toNat, ar[cr.toNat + 3 + k]? = some f0) →
+      wp Γ Q X (kExit (j, has_f0, ())) m) :
+    wp Γ Q X (tryLitLargeScanExpr f0 cr csz arPtr kExit) m := by
   dsimp only [tryLitLargeScanExpr, cLet, cLd]
-  apply wp_while_break_state
-    (α := BitVec 32 × Bool) (β := BitVec 32 × Bool × Bool)
-    (fun (j, hf, sat) => (j, hf, sat, ()))
-    (fun (j, hf, sat) m' => m' = m ∧
-      (sat = false →
-        j = csz ∧
-        (hf = true → ∃ k < csz.toNat, ar[cr.toNat + 3 + k]? = some f0) ∧
-        ∀ k (hk' : k < csz.toNat),
-          (values[(ar[cr.toNat + 3 + k]'(by omega)).toNat]'(hlits k hk')).toInt ≤ 0))
+  apply wp_while_state
+    (α := BitVec 32 × Bool)
     (fun (j, hf) => (j, hf, ()))
     (fun (j, _) => csz.toNat - j.toNat)
     (fun (j, hf) m' => m' = m ∧ j.toNat ≤ csz.toNat ∧
-      (hf = true → ∃ k < j.toNat, ar[cr.toNat + 3 + k]? = some f0) ∧
-      ∀ k, k < j.toNat → ∀ hk' : k < csz.toNat,
-        (values[(ar[cr.toNat + 3 + k]'(by omega)).toNat]'(hlits k hk')).toInt ≤ 0)
-  · rintro B ⟨j, hf, sat⟩ m' ⟨rfl, hpost⟩
-    exact hk j hf sat hpost
-  · rintro B L ⟨j, hf⟩ m' hB hL ⟨rfl, hj_le, hhf, hunsat⟩
+      (hf = true → ∃ k < j.toNat, ar[cr.toNat + 3 + k]? = some f0))
+  · intro _ hL
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          exact hL (0#32, false) m ⟨rfl, Nat.zero_le _, fun h => Bool.noConfusion h⟩
+  · rintro J ⟨j, hf⟩ m' ⟨rfl, hj_le, hhf⟩ hL
     rw [Blocks.get_here]; dsimp only
     have hc32 : cr.toNat < 2 ^ 32 := cr.isLt
     have hcsz32 : csz.toNat < 2 ^ 32 := csz.isLt
@@ -131,75 +120,31 @@ public theorem tryLitLargeScan_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
             rw [BitVec.toNat_mul, hadd2]; simp; omega
           have hj1 : (j + 1#32).toNat = j.toNat + 1 := by
             rw [BitVec.toNat_add, show (1#32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
-          have hlit_j :
-              (BitVec.setWidth 64 (ar[cr.toNat + j.toNat + 3]'(by omega))).toNat <
-                values.length := by
-            have h1 := hlits j.toNat hj_lt
-            have h2 : (ar[cr.toNat + j.toNat + 3]'(by omega)).toNat < 2 ^ 64 :=
-              Nat.lt_trans (ar[cr.toNat + j.toNat + 3]'(by omega)).isLt (by decide)
-            rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt h2]
-            simpa only [Nat.add_right_comm] using h1
-          sym =>
-            fsteps_nogrp
-            · ftactic =>
-                exact hB (j, hf, true) m' ⟨rfl, fun h => Bool.noConfusion h⟩
-            · ftactic =>
-                have hnot_sgt :
-                    (values[(ar[cr.toNat + 3 + j.toNat]'(by omega)).toNat]'
-                      (hlits j.toNat hj_lt)).toInt ≤ 0 := by
-                  have hhc : (0#32).slt (BitVec.signExtend 32
-                      (values[(ar[cr.toNat + j.toNat + 3]'(by omega)).toNat]'
-                        (by simpa only [Nat.add_right_comm] using hlits j.toNat hj_lt))) =
-                      false := hc
-                  have hsext : ∀ (v : BitVec 8), (BitVec.signExtend 32 v).toInt = v.toInt := by
-                    intro v
-                    rw [BitVec.toInt_signExtend]
-                    have hv1 : -128 ≤ v.toInt := v.le_toInt
-                    have hv2 : v.toInt < 128 := v.toInt_lt
-                    change v.toInt.bmod 256 = v.toInt
-                    unfold Int.bmod; dsimp only
-                    split <;> omega
-                  rw [BitVec.slt, decide_eq_false_iff_not, hsext] at hhc
-                  change ¬((0#32).toInt < _) at hhc
-                  rw [BitVec.toInt_zero] at hhc
-                  simpa only [Nat.add_right_comm, Int.not_lt] using hhc
-                apply wp_join_state (α := Bool) (fun nhf => (nhf, ()))
-                  (fun nhf m'' => m'' = m' ∧
-                    (nhf = true → ∃ k < j.toNat + 1, ar[cr.toNat + 3 + k]? = some f0))
-                · rintro J2 nhf m'' ⟨hm'', hnhf⟩
-                  rw [Blocks.get_here]; dsimp only
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic =>
-                        exact hL (j + 1#32, nhf) m'' (by dsimp; omega)
-                          ⟨hm'', by rw [hj1]; exact hj_lt,
-                            by rw [hj1]; exact hnhf,
-                            fun k hlt hkc => by
-                              rw [hj1] at hlt
-                              rcases Nat.lt_succ_iff_lt_or_eq.mp hlt with hlt' | rfl
-                              · exact hunsat k hlt' hkc
-                              · exact hnot_sgt⟩
-                · intro J2 hJ2
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic =>
-                        exact ⟨rfl, fun _ => ⟨j.toNat, by omega, by
-                          rw [List.getElem?_eq_getElem (by omega)]
-                          congr 1; simpa only [Nat.add_right_comm] using hc⟩⟩
-                    · ftactic =>
-                        exact ⟨rfl, fun hhf' => by
-                          rcases hhf hhf' with ⟨k, hk_lt, hk_eq⟩
-                          exact ⟨k, by omega, hk_eq⟩⟩
+          apply wp_join_state (α := Bool) (fun nhf => (nhf, ()))
+            (fun nhf m'' => m'' = m' ∧
+              (nhf = true → ∃ k < j.toNat + 1, ar[cr.toNat + 3 + k]? = some f0))
+          · rintro J2 nhf m'' ⟨hm'', hnhf⟩
+            rw [Blocks.get_here]; dsimp only
+            sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  exact hL (j + 1#32, nhf) m'' (by dsimp; omega)
+                    ⟨hm'', by rw [hj1]; exact hj_lt, by rw [hj1]; exact hnhf⟩
+          · intro J2 hJ2
+            sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  exact ⟨rfl, fun _ => ⟨j.toNat, by omega, by
+                    rw [List.getElem?_eq_getElem (by omega)]
+                    congr 1; simpa only [Nat.add_right_comm] using hc⟩⟩
+              · ftactic =>
+                  exact ⟨rfl, fun hhf' => by
+                    rcases hhf hhf' with ⟨k, hk_lt, hk_eq⟩
+                    exact ⟨k, by omega, hk_eq⟩⟩
       · ftactic =>
           have hj_eq : j = csz := BitVec.eq_of_toNat_eq (Nat.le_antisymm hj_le (by omega))
           subst hj_eq
-          exact hB (j, hf, false) m' ⟨rfl, fun _ => ⟨rfl, hhf, fun k hk' => hunsat k hk' hk'⟩⟩
-  · intro B L _ hL
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-          exact hL (0#32, false) m ⟨rfl, Nat.zero_le _, fun h => Bool.noConfusion h,
-            fun k hk' _ => False.elim (Nat.not_lt_zero k hk')⟩
+          exact hk j hf rfl hhf
 
 public theorem tryLitRow0Loop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -405,33 +350,13 @@ public theorem tryLitRow0Loop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                                     change w0.toNat + 3 + (vs.arena[w0.toNat + 2]'hcr2_lt).toNat ≤
                                       vs.arena.length
                                     omega
-                                  have hgarb_cfl : cfl &&& 524288#32 = 0#32 :=
-                                    tryLit_cfl_garb_false hfl_eq
-                                  have hgarb_f : arenaClauseGarb vs.arena w0.toNat = false := by
-                                    simp [arenaClauseGarb, arenaHdr,
-                                      List.getElem?_eq_getElem hw0_al]
-                                    exact hgarb_cfl
-                                  have hlits_lt : ∀ k (hk : k < csz.toNat),
-                                      (vs.arena[w0.toNat + 3 + k]'(by omega)).toNat <
-                                        vs.values.length := by
-                                    intro k hk
-                                    have hk_sz : k < arenaClauseSize vs.arena w0.toNat := by
-                                      simpa [csz, hcsz_eq] using hk
-                                    have hmem : (vs.arena[w0.toNat + 3 + k]'(by omega)).toNat ∈
-                                        arenaClauseLits vs.arena w0.toNat := by
-                                      rw [arenaClauseLits]
-                                      refine List.mem_map.mpr ⟨_, ?_, rfl⟩
-                                      rw [List.mem_iff_getElem]
-                                      refine ⟨k, ?_, ?_⟩
-                                      · simp only [List.length_take, List.length_drop]; omega
-                                      · simp only [List.getElem_take, List.getElem_drop]
-                                    have := hw.arena.lits_lt w0.toNat hocc_ok.2.1 hgarb_f _ hmem
-                                    omega
                                   refine tryLitLargeScan_wp (ar := vs.arena)
+                                    (R := array (t := i8) valPtr vs.values ⋆
+                                      array (t := i32) stkPtr vs.watch_stk ⋆
+                                      array (t := i32) scrPtr sb ⋆ R)
                                     (by simpa only [csz, w0, hoff_wi] using hcr_bnd')
-                                    (by simpa only [csz, w0, hoff_wi] using hlits_lt)
-                                    (by simpa only [sep_assoc] using hm') ?_
-                                  intro j has_f0 sat hscan_post
+                                    (by framecalc using hm') ?_
+                                  intro j has_f0 _hj_eq hscan_post
                                   apply wp_join_state1
                                     (α := BitVec 32 × List (BitVec 32)) (·.1)
                                     (fun (r0n', sb') m'' =>
@@ -453,13 +378,8 @@ public theorem tryLitRow0Loop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                                     sym =>
                                       fsteps_nogrp
                                       · ftactic =>
-                                          dsimp only
-                                          exact hJ4 (r0n, sb) m' ⟨hr0n_le, hsb, hinv, hm'⟩
-                                      · ftactic =>
                                           have hh : has_f0 = true := by simpa using hc
-                                          have hsat : sat = false := by assumption
-                                          have hsf := hscan_post hsat
-                                          have hf0_in := hsf.2.1 hh
+                                          have hf0_in := hscan_post hh
                                           have hres : ∃ res,
                                               (∀ x ∈ res, x < 2 * h.cur_vars.toNat) ∧
                                               (List.map (fun x => x / 2) res).Nodup ∧

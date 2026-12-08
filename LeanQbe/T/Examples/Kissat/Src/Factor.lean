@@ -119,7 +119,6 @@ void kissat_factor_connect_clauses(FullHdr *h) {
   u32 *wstk = (u32 *)h->watch_stk;
   u32 *ar = (u32 *)h->arena;
   u32 *fl = (u32 *)h->flags;
-  i8 *vals = (i8 *)h->values;
   u32 *deg = (u32 *)h->repr;
   u64 i = 0ULL;
   while (i < nlits) {
@@ -154,21 +153,13 @@ void kissat_factor_connect_clauses(FullHdr *h) {
     u32 sz = ar[p + 2ULL];
     u64 np = (u64)kissat_arena_next(h, (u32)p);
     if ((hdr & (PH_GARB | PH_RED)) == 0u && sz >= 3u && sz <= 5u) {
-      bool sat = false;
       u32 k = 0u;
       while (k < sz) {
-        if (vals[ar[p + 3ULL + (u64)k]] > (i8)0) { sat = true; break; }
+        u32 l = ar[p + 3ULL + (u64)k];
+        if (lc[l] < 0xFFFFFFFFu) { lc[l] = lc[l] + 1u; }
         k = k + 1u;
       }
-      if (!sat) {
-        k = 0u;
-        while (k < sz) {
-          u32 l = ar[p + 3ULL + (u64)k];
-          if (lc[l] < 0xFFFFFFFFu) { lc[l] = lc[l] + 1u; }
-          k = k + 1u;
-        }
-        cands = cands + 1ULL;
-      }
+      cands = cands + 1ULL;
     }
     p = np;
   }
@@ -187,7 +178,7 @@ void kissat_factor_connect_clauses(FullHdr *h) {
         u32 k = 0u;
         while (k < sz) {
           u32 l = ar[p + 3ULL + (u64)k];
-          if (vals[l] > (i8)0 || (u64)bc[l] + (u64)lc[l] < 2ULL) {
+          if ((u64)bc[l] + (u64)lc[l] < 2ULL) {
             keep = false; break;
           }
           k = k + 1u;
@@ -220,7 +211,7 @@ void kissat_factor_connect_clauses(FullHdr *h) {
       u32 k = 0u;
       while (k < sz) {
         u32 l = ar[p + 3ULL + (u64)k];
-        if (vals[l] > (i8)0 || (u64)bc[l] + (u64)lc[l] < 2ULL) {
+        if ((u64)bc[l] + (u64)lc[l] < 2ULL) {
           keep = false; break;
         }
         k = k + 1u;
@@ -834,14 +825,13 @@ bool kissat_factor_try_literal(FullHdr *h, u32 f0, u64 init_cv) {
       u32 csz = arena[(u64)cr + 2ULL];
       u32 cfl = arena[(u64)cr];
       if ((cfl & (PH_GARB | PH_RED)) == 0u && csz >= 3u && csz <= 5u) {
-        u32 j = 0u; bool has_f0 = false; bool sat = false;
+        u32 j = 0u; bool has_f0 = false;
         while (j < csz) {
           u32 l = arena[(u64)cr + 3ULL + (u64)j];
-          if (vals[l] > (i8)0) { sat = true; break; }
           if (l == f0) { has_f0 = true; }
           j = j + 1u;
         }
-        if (!sat && has_f0) {
+        if (has_f0) {
           scr[hdr_sz + r0n] = cr;
           r0n = r0n + 1u;
         }
