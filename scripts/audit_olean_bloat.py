@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
-"""Fast static + artifact auditor for Lean 4 `.olean*` bloat & `OpCode.wp` simp bombs.
+"""Fast static + artifact auditor for Lean 4 `.olean*` bloat & simp bombs.
 
-Detects two primary sources of `.olean` bloat:
-  1. Static check (`--check-opwp` / `--fail-on-opwp`): flags `simp` / `simpa` / `simp_all`
-     invocations whose argument list mentions `OpCode.wp` (which forces Lean 4 to synthesize
-     67 `OpCode.wp.match_1.congr_eq_*` / `eq_*` lemmas into the module's public `.olean`,
-     adding 5-10 MB per file). `dsimp` / `dsimp only` is safe and not flagged.
-  2. Artifact scan (`--top N`, `--fresh-only`): reports top modules by public `.olean` MB,
+Detects three primary sources of `.olean` bloat:
+  1. Static `OpCode.wp` check (`--check-opwp` / `--fail-on-opwp`): flags `simp` / `simpa` /
+     `simp_all` invocations whose argument list mentions `OpCode.wp` (which forces Lean 4 to
+     synthesize 67 `OpCode.wp.match_1.congr_eq_*` / `eq_*` lemmas into the module's public
+     `.olean`, adding 5-10 MB per file). `dsimp` / `dsimp only` is safe and not flagged.
+  2. Static `Operation.interp` check (`--check-interp-simp` / `--fail-on-interp-simp`): flags
+     `simp` / `simpa` / `simp_all` invocations whose argument list mentions `Operation.interp`
+     (which forces Lean 4 to synthesize up to 95 `Operation.interp.match_*.congr_eq_*` lemmas
+     into the module's public `.olean`, adding ~12.5 MB per AArch64 file). `dsimp` / `dsimp only`
+     and non-matching names such as `AvxOperation.interp` or `Operation.interp_mono` are ignored.
+     Combined convenience flags `--check-simp-bombs` / `--fail-on-simp-bombs` run both checks.
+  3. Artifact scan (`--top N`, `--fresh-only`): reports top modules by public `.olean` MB,
      total `.olean*` MB (`.olean` + `.olean.private` + `.olean.server`), and `congr_eq_*`
      tag count, automatically selecting the newer `.olean` per module between local
      `.lake/build/lib/lean` and warm-base cache (unless `--olean-dir` is pinned) and flagging
@@ -35,6 +41,7 @@ SIMP_HEAD_RE = re.compile(
     r"(?<![A-Za-z0-9_.])(simp_all|simpa|simp)(?![A-Za-z0-9_'])"
 )
 OPWP_RE = re.compile(r"(?<![A-Za-z0-9_])OpCode\.wp(?![A-Za-z0-9_'])")
+OP_INTERP_RE = re.compile(r"(?<![A-Za-z0-9_])Operation\.interp(?![A-Za-z0-9_.'])")
 
 DEFAULT_SKIP_DIRS = frozenset({
     ".git",
@@ -51,6 +58,15 @@ class OpWpHit:
     file: str
     line: int
     opwp_line: int
+    tactic: str
+    snippet: str
+
+
+@dataclass(frozen=True)
+class InterpSimpHit:
+    file: str
+    line: int
+    interp_line: int
     tactic: str
     snippet: str
 
@@ -220,15 +236,14 @@ def _parse_simp_bracket_span(stripped: str, pos: int) -> tuple[int, int] | None:
         return None
 
 
-def find_opwp_simp_hits(src: str, rel_path: str) -> list[OpWpHit]:
-    """Return all `simp`/`simpa`/`simp_all` calls in `src` whose `[...]` list mentions `OpCode.wp`."""
-    if "OpCode.wp" not in src:
-        return []
-    stripped = strip_lean_comments_and_strings(src)
-    if "OpCode.wp" not in stripped:
-        return []
-    orig_lines = src.splitlines()
-    hits: list[OpWpHit] = []
+def _find_simp_hits_from_stripped(
+    src: str,
+    stripped: str,
+    target_re: re.Pattern[str],
+) -> list[tuple[int, int, str, str]]:
+    """Return `(simp_line, target_line, tactic, snippet)` for matching `simp* [...]` calls."""
+    orig_lines: list[str] | None = None
+    hits: list[tuple[int, int, str, str]] = []
     for m in SIMP_HEAD_RE.finditer(stripped):
         tactic = m.group(1)
         span = _parse_simp_bracket_span(stripped, m.end())
@@ -236,22 +251,44 @@ def find_opwp_simp_hits(src: str, rel_path: str) -> list[OpWpHit]:
             continue
         b_start, b_end = span
         bracket_body = stripped[b_start:b_end]
-        op_m = OPWP_RE.search(bracket_body)
-        if op_m is None:
+        target_m = target_re.search(bracket_body)
+        if target_m is None:
             continue
+        if orig_lines is None:
+            orig_lines = src.splitlines()
         simp_line = stripped.count("\n", 0, m.start()) + 1
-        opwp_line = stripped.count("\n", 0, b_start + op_m.start()) + 1
-        snippet = orig_lines[opwp_line - 1].strip() if 0 < opwp_line <= len(orig_lines) else ""
-        hits.append(
-            OpWpHit(
-                file=rel_path,
-                line=simp_line,
-                opwp_line=opwp_line,
-                tactic=tactic,
-                snippet=snippet,
-            )
-        )
+        target_line = stripped.count("\n", 0, b_start + target_m.start()) + 1
+        snippet = orig_lines[target_line - 1].strip() if 0 < target_line <= len(orig_lines) else ""
+        hits.append((simp_line, target_line, tactic, snippet))
     return hits
+
+
+def find_opwp_simp_hits(src: str, rel_path: str) -> list[OpWpHit]:
+    """Return all `simp`/`simpa`/`simp_all` calls in `src` whose `[...]` list mentions `OpCode.wp`."""
+    if "OpCode.wp" not in src:
+        return []
+    stripped = strip_lean_comments_and_strings(src)
+    if "OpCode.wp" not in stripped:
+        return []
+    return [
+        OpWpHit(file=rel_path, line=line, opwp_line=t_line, tactic=tactic, snippet=snippet)
+        for line, t_line, tactic, snippet in _find_simp_hits_from_stripped(src, stripped, OPWP_RE)
+    ]
+
+
+def find_interp_simp_hits(src: str, rel_path: str) -> list[InterpSimpHit]:
+    """Return all `simp`/`simpa`/`simp_all` calls in `src` mentioning `Operation.interp`."""
+    if "Operation.interp" not in src:
+        return []
+    stripped = strip_lean_comments_and_strings(src)
+    if "Operation.interp" not in stripped:
+        return []
+    return [
+        InterpSimpHit(file=rel_path, line=line, interp_line=t_line, tactic=tactic, snippet=snippet)
+        for line, t_line, tactic, snippet in _find_simp_hits_from_stripped(
+            src, stripped, OP_INTERP_RE
+        )
+    ]
 
 
 def iter_lean_files(root: Path) -> list[Path]:
@@ -305,21 +342,64 @@ def list_changed_lean_files(root: Path, base_ref: str) -> list[Path]:
     return result
 
 
-def scan_opwp_in_files(root: Path, files: Iterable[Path]) -> list[OpWpHit]:
-    """Scan `files` for `simp`/`simpa`/`simp_all` calls mentioning `OpCode.wp`."""
-    hits: list[OpWpHit] = []
+def scan_simp_bombs_in_files(
+    root: Path,
+    files: Iterable[Path],
+    *,
+    check_opwp: bool = True,
+    check_interp_simp: bool = True,
+) -> tuple[list[OpWpHit], list[InterpSimpHit]]:
+    """Scan `files` once for `OpCode.wp` and/or `Operation.interp` `simp*` calls."""
+    opwp_hits: list[OpWpHit] = []
+    interp_hits: list[InterpSimpHit] = []
+    if not check_opwp and not check_interp_simp:
+        return opwp_hits, interp_hits
     root_resolved = root.resolve()
     for f in files:
         try:
             text = f.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
+        want_opwp = check_opwp and ("OpCode.wp" in text)
+        want_interp = check_interp_simp and ("Operation.interp" in text)
+        if not want_opwp and not want_interp:
+            continue
         try:
             rel = f.resolve().relative_to(root_resolved).as_posix()
         except ValueError:
             rel = f.as_posix()
-        hits.extend(find_opwp_simp_hits(text, rel))
-    return hits
+        stripped = strip_lean_comments_and_strings(text)
+        if want_opwp and "OpCode.wp" in stripped:
+            for line, t_line, tactic, snippet in _find_simp_hits_from_stripped(
+                text, stripped, OPWP_RE
+            ):
+                opwp_hits.append(
+                    OpWpHit(file=rel, line=line, opwp_line=t_line, tactic=tactic, snippet=snippet)
+                )
+        if want_interp and "Operation.interp" in stripped:
+            for line, t_line, tactic, snippet in _find_simp_hits_from_stripped(
+                text, stripped, OP_INTERP_RE
+            ):
+                interp_hits.append(
+                    InterpSimpHit(
+                        file=rel, line=line, interp_line=t_line, tactic=tactic, snippet=snippet
+                    )
+                )
+    return opwp_hits, interp_hits
+
+
+def scan_opwp_in_files(root: Path, files: Iterable[Path]) -> list[OpWpHit]:
+    """Scan `files` for `simp`/`simpa`/`simp_all` calls mentioning `OpCode.wp`."""
+    opwp_hits, _ = scan_simp_bombs_in_files(root, files, check_opwp=True, check_interp_simp=False)
+    return opwp_hits
+
+
+def scan_interp_simp_in_files(root: Path, files: Iterable[Path]) -> list[InterpSimpHit]:
+    """Scan `files` for `simp`/`simpa`/`simp_all` calls mentioning `Operation.interp`."""
+    _, interp_hits = scan_simp_bombs_in_files(
+        root, files, check_opwp=False, check_interp_simp=True
+    )
+    return interp_hits
 
 
 def _dir_has_olean(olean_dir: Path) -> bool:
@@ -630,7 +710,10 @@ def scan_olean_dir(
 
 def build_arg_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        description="Audit Lean 4 `.olean*` bloat, `congr_eq_*` counts, and `OpCode.wp` simp bombs."
+        description=(
+            "Audit Lean 4 `.olean*` bloat, `congr_eq_*` counts, and "
+            "`OpCode.wp` / `Operation.interp` simp bombs."
+        )
     )
     p.add_argument(
         "--root",
@@ -695,6 +778,26 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Implies `--check-opwp`; exit 1 if any `OpCode.wp` simp hit is found.",
     )
     p.add_argument(
+        "--check-interp-simp",
+        action="store_true",
+        help="Run static scan for `simp`/`simpa`/`simp_all` mentioning `Operation.interp`.",
+    )
+    p.add_argument(
+        "--fail-on-interp-simp",
+        action="store_true",
+        help="Implies `--check-interp-simp`; exit 1 if any `Operation.interp` simp hit is found.",
+    )
+    p.add_argument(
+        "--check-simp-bombs",
+        action="store_true",
+        help="Run static scans for both `OpCode.wp` and `Operation.interp` simp bombs.",
+    )
+    p.add_argument(
+        "--fail-on-simp-bombs",
+        action="store_true",
+        help="Implies `--check-simp-bombs`; exit 1 if any `OpCode.wp` or `Operation.interp` hit is found.",
+    )
+    p.add_argument(
         "--base",
         type=str,
         default=None,
@@ -709,7 +812,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "paths",
         nargs="*",
         type=Path,
-        help="Optional explicit `.lean` files or directories to scan for `--check-opwp`.",
+        help="Optional explicit `.lean` files or directories to scan for simp bombs.",
     )
     return p
 
@@ -732,14 +835,44 @@ def _collect_static_files(root: Path, base_ref: str | None, paths: Sequence[Path
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_arg_parser().parse_args(argv)
     root = args.root.resolve()
-    check_opwp = args.check_opwp or args.fail_on_opwp or bool(args.base) or bool(args.paths)
+    has_explicit_static = (
+        args.check_opwp
+        or args.fail_on_opwp
+        or args.check_interp_simp
+        or args.fail_on_interp_simp
+        or args.check_simp_bombs
+        or args.fail_on_simp_bombs
+    )
+    implicit_static = (not has_explicit_static) and (args.base is not None or bool(args.paths))
+    check_opwp = (
+        args.check_opwp
+        or args.fail_on_opwp
+        or args.check_simp_bombs
+        or args.fail_on_simp_bombs
+        or implicit_static
+    )
+    check_interp_simp = (
+        args.check_interp_simp
+        or args.fail_on_interp_simp
+        or args.check_simp_bombs
+        or args.fail_on_simp_bombs
+        or implicit_static
+    )
+    fail_opwp = args.fail_on_opwp or args.fail_on_simp_bombs
+    fail_interp_simp = args.fail_on_interp_simp or args.fail_on_simp_bombs
 
     opwp_hits: list[OpWpHit] = []
+    interp_simp_hits: list[InterpSimpHit] = []
     scanned_lean_count = 0
-    if check_opwp:
+    if check_opwp or check_interp_simp:
         lean_files = _collect_static_files(root, args.base, args.paths)
         scanned_lean_count = len(lean_files)
-        opwp_hits = scan_opwp_in_files(root, lean_files)
+        opwp_hits, interp_simp_hits = scan_simp_bombs_in_files(
+            root,
+            lean_files,
+            check_opwp=check_opwp,
+            check_interp_simp=check_interp_simp,
+        )
 
     olean_dirs: list[tuple[str, Path]] = []
     all_stats: list[OleanStat] = []
@@ -781,9 +914,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             "olean_total_congr_eq": total_congr,
             "top_oleans": [s.to_dict() for s in top_stats],
             "opwp_checked": check_opwp,
-            "opwp_scanned_files": scanned_lean_count,
+            "opwp_scanned_files": scanned_lean_count if check_opwp else 0,
             "opwp_hit_count": len(opwp_hits),
             "opwp_hits": [asdict(h) for h in opwp_hits],
+            "interp_simp_checked": check_interp_simp,
+            "interp_simp_scanned_files": scanned_lean_count if check_interp_simp else 0,
+            "interp_simp_hit_count": len(interp_simp_hits),
+            "interp_simp_hits": [asdict(h) for h in interp_simp_hits],
+            "simp_bombs_scanned_files": scanned_lean_count,
+            "simp_bombs_hit_count": len(opwp_hits) + len(interp_simp_hits),
         }
         print(json.dumps(payload, indent=2))
     else:
@@ -813,8 +952,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"opwp simp check ({scope}): {len(opwp_hits)} hit(s)")
             for h in opwp_hits:
                 print(f"  {h.file}:{h.line} [{h.tactic}]: {h.snippet}")
+        if check_interp_simp:
+            scope = f"base={args.base}" if args.base else f"{scanned_lean_count} files"
+            print(f"Operation.interp simp check ({scope}): {len(interp_simp_hits)} hit(s)")
+            for h in interp_simp_hits:
+                print(f"  {h.file}:{h.line} [{h.tactic}]: {h.snippet}")
 
-    if args.fail_on_opwp and opwp_hits:
+    if (fail_opwp and opwp_hits) or (fail_interp_simp and interp_simp_hits):
         return 1
     return 0
 

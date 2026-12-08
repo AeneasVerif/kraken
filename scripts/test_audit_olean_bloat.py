@@ -19,7 +19,7 @@ import audit_olean_bloat as aob  # noqa: E402
 
 
 class TestAuditOleanBloat(unittest.TestCase):
-    """Covers `OpCode.wp` scan, `--base` diff filtering, and `.olean` freshness/merging."""
+    """Covers `OpCode.wp` & `Operation.interp` scans, `--base` filtering, and `.olean` merging."""
 
     def test_opwp_simp_detection_and_dsimp_exclusion(self) -> None:
         src = """
@@ -468,6 +468,214 @@ theorem t2 (h : OpCode.wp c x P) : True := by
             self.assertTrue(by_mod["ModB"].stale)
             fresh = aob.scan_olean_dir(olean_root, source_root=root, fresh_only=True)
             self.assertEqual([s.module for s in fresh], ["ModA"])
+
+    def test_interp_simp_detection_and_exclusions(self) -> None:
+        src = '''
+-- simp only [Directive.interp, Instr.interp, Operation.interp]
+/- nested /-
+simp only [Operation.interp]
+-/
+simpa [Operation.interp] using h
+-/
+def doc : String := "simp only [Operation.interp] \\"escaped\\""
+theorem t1 : True := by
+  simp only [Directive.interp, Instr.interp, Operation.interp]
+  simpa [Kraken.AArch64.Operation.interp] using h
+  simp_all [
+    _root_.Instr.interp,
+    _root_.Operation.interp,
+    MachineData.setRegOrZr
+  ]
+  simp (config := { zeta := false }) only [Operation.interp]
+  dsimp only [Directive.interp, Instr.interp, Operation.interp]
+  dsimp [Operation.interp]
+  unfold Operation.interp
+  rw [Operation.interp]
+  simp only [t_step_simp, AvxOperation.interp]
+  simp only [Instr.interp, Operation.interp_mono hL]
+  simp only [Operation.interp.eq_1]
+  simp
+  dsimp only [Operation.interp]
+  exact trivial
+'''
+        hits = aob.find_interp_simp_hits(src, "Arm64/IselLemmas1.lean")
+        self.assertEqual(len(hits), 4)
+        self.assertEqual(
+            [(h.tactic, h.line, h.interp_line) for h in hits],
+            [
+                ("simp", 10, 10),
+                ("simpa", 11, 11),
+                ("simp_all", 12, 14),
+                ("simp", 17, 17),
+            ],
+        )
+
+    def test_interp_simp_cli_and_combined_simp_bombs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            env = {
+                "GIT_AUTHOR_NAME": "Test",
+                "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_COMMITTER_NAME": "Test",
+                "GIT_COMMITTER_EMAIL": "test@example.com",
+            }
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+            legacy = repo / "Legacy.lean"
+            legacy.write_text(
+                "theorem old : True := by\n  simp only [Directive.interp, Operation.interp]\n",
+                encoding="utf-8",
+            )
+            clean = repo / "Clean.lean"
+            clean.write_text("theorem ok : True := trivial\n", encoding="utf-8")
+            subprocess.run(["git", "add", "Legacy.lean", "Clean.lean"], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=repo, env=env, check=True)
+
+            # Clean `dsimp only [Operation.interp]` and `AvxOperation.interp` pass `--fail-on-interp-simp`.
+            clean.write_text(
+                "theorem ok : True := by\n"
+                "  dsimp only [Directive.interp, Instr.interp, Operation.interp]\n"
+                "  simp only [t_step_simp, AvxOperation.interp]\n"
+                "  trivial\n",
+                encoding="utf-8",
+            )
+            proc_ok = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(SCRIPTS_DIR / "audit_olean_bloat.py"),
+                    "--root",
+                    str(repo),
+                    "--base",
+                    "HEAD",
+                    "--top",
+                    "0",
+                    "--fail-on-interp-simp",
+                    "--json",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_ok.returncode, 0, proc_ok.stderr)
+            data_ok = json.loads(proc_ok.stdout)
+            self.assertFalse(data_ok["opwp_checked"])
+            self.assertTrue(data_ok["interp_simp_checked"])
+            self.assertEqual(data_ok["interp_simp_scanned_files"], 1)
+            self.assertEqual(data_ok["interp_simp_hit_count"], 0)
+
+            # Introduce an `Operation.interp` simp hit in a new file:
+            # `--fail-on-opwp` still exits 0, while `--fail-on-interp-simp` exits 1.
+            bad_interp = repo / "BadInterp.lean"
+            bad_interp.write_text(
+                "theorem bad_i : True := by\n"
+                "  simp only [Directive.interp, Instr.interp, Operation.interp]\n",
+                encoding="utf-8",
+            )
+            proc_opwp_only = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(SCRIPTS_DIR / "audit_olean_bloat.py"),
+                    "--root",
+                    str(repo),
+                    "--base",
+                    "HEAD",
+                    "--top",
+                    "0",
+                    "--fail-on-opwp",
+                    "--json",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_opwp_only.returncode, 0, proc_opwp_only.stderr)
+            data_opwp_only = json.loads(proc_opwp_only.stdout)
+            self.assertTrue(data_opwp_only["opwp_checked"])
+            self.assertFalse(data_opwp_only["interp_simp_checked"])
+
+            proc_interp_fail = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(SCRIPTS_DIR / "audit_olean_bloat.py"),
+                    "--root",
+                    str(repo),
+                    "--base",
+                    "HEAD",
+                    "--top",
+                    "0",
+                    "--fail-on-interp-simp",
+                    "--json",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_interp_fail.returncode, 1)
+            data_interp_fail = json.loads(proc_interp_fail.stdout)
+            self.assertEqual(data_interp_fail["interp_simp_hit_count"], 1)
+            self.assertEqual(data_interp_fail["interp_simp_hits"][0]["file"], "BadInterp.lean")
+            self.assertEqual(data_interp_fail["interp_simp_hits"][0]["tactic"], "simp")
+
+            # Also add an `OpCode.wp` hit and check `--check-simp-bombs` + `--fail-on-simp-bombs`.
+            bad_opwp = repo / "BadOpWp.lean"
+            bad_opwp.write_text(
+                "theorem bad_w : True := by\n  simp only [OpCode.wp, lift2]\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                [h.file for h in aob.scan_interp_simp_in_files(repo, [bad_interp, bad_opwp])],
+                ["BadInterp.lean"],
+            )
+            proc_combo_check = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(SCRIPTS_DIR / "audit_olean_bloat.py"),
+                    "--root",
+                    str(repo),
+                    "--base",
+                    "HEAD",
+                    "--top",
+                    "0",
+                    "--check-simp-bombs",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_combo_check.returncode, 0, proc_combo_check.stderr)
+            self.assertIn("opwp simp check (base=HEAD): 1 hit(s)", proc_combo_check.stdout)
+            self.assertIn(
+                "Operation.interp simp check (base=HEAD): 1 hit(s)", proc_combo_check.stdout
+            )
+
+            proc_combo_fail = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(SCRIPTS_DIR / "audit_olean_bloat.py"),
+                    "--root",
+                    str(repo),
+                    "--base",
+                    "HEAD",
+                    "--top",
+                    "0",
+                    "--fail-on-simp-bombs",
+                    "--json",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_combo_fail.returncode, 1)
+            data_combo = json.loads(proc_combo_fail.stdout)
+            self.assertTrue(data_combo["opwp_checked"])
+            self.assertTrue(data_combo["interp_simp_checked"])
+            self.assertEqual(data_combo["opwp_hit_count"], 1)
+            self.assertEqual(data_combo["interp_simp_hit_count"], 1)
+            self.assertEqual(data_combo["simp_bombs_hit_count"], 2)
 
 
 if __name__ == "__main__":
