@@ -401,6 +401,132 @@ def scCheckDtTesterSymSpec : Spec [i64, i64, i64, i64] [i64] :=
               asid.toNat < prob.sorts.size) →
         Q (rc, ⟨⟩) m
 
+/-- `sc_read_nat_lit(prob_ptr, sort_off, node_off, lit_off, n_lit, tid)`: decodes a small
+canonical `intPos` literal (`0` or 1-limb `< 2^32`) as `1 | (k << 1)` witnessing
+`dagNatLitAt? (probToDag prob) tid = some k`. -/
+def scReadNatLitSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun ⟨probPtr, sortOff, nodeOff, litOff, nLit, tid, ⟨⟩⟩ m Q _ =>
+    ∃ (prob : SundanceProb) (probBytes : List UInt8) (R : Mem 64 → Prop),
+      (bytes probPtr probBytes ⋆ R) m ∧
+      decodeProbBytes? probBytes = some prob ∧ ProbDagWf prob ∧
+      sortOff.toNat = prob.hdr.layout.sortOff ∧
+      nodeOff.toNat = prob.hdr.layout.nodeOff ∧
+      litOff.toNat = prob.hdr.layout.litOff ∧
+      nLit.toNat = prob.lits.size ∧
+      tid.toNat < prob.nodes.size ∧
+      ∀ (r : BitVec 64),
+        ((r &&& 1#64) = 1#64 →
+          (r >>> (1 : BitVec 64)).toNat < 2 ^ 32 ∧
+          dagNatLitAt? (probToDag prob) tid.toNat = some (r >>> (1 : BitVec 64)).toNat) →
+        Q (r, ⟨⟩) m
+
+/-- `sc_check_pool_kinds_eq(prob_ptr, node_off, pool_off, a0, a1, want_kind)`: checks all `a1`
+children at `pool[a0 ..< a0 + a1]` have `SortKind` matching `want_kind`. -/
+def scCheckPoolKindsEqSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun ⟨probPtr, nodeOff, poolOff, a0, a1, wantKind, ⟨⟩⟩ m Q _ =>
+    ∃ (prob : SundanceProb) (probBytes : List UInt8) (R : Mem 64 → Prop),
+      (bytes probPtr probBytes ⋆ R) m ∧
+      decodeProbBytes? probBytes = some prob ∧ ProbDagWf prob ∧
+      nodeOff.toNat = prob.hdr.layout.nodeOff ∧
+      poolOff.toNat = prob.hdr.layout.poolOff ∧
+      a0.toNat + a1.toNat ≤ prob.pool.size ∧
+      (∀ k < a1.toNat, ∃ pk, prob.pool[a0.toNat + k]? = some pk ∧ pk.toNat < prob.nodes.size) ∧
+      ∀ (rc : BitVec 64), (rc = 0#64 ∨ rc = 1#64) →
+        (rc = 1#64 →
+          ∀ k < a1.toNat, ∃ pk, prob.pool[a0.toNat + k]? = some pk ∧
+            ∃ ck, prob.nodes[pk.toNat]? = some ck ∧
+            ∃ sk, prob.sorts[ck.sortId.toNat]? = some sk ∧
+              sk.kind.toUInt32.toNat = wantKind.toNat) →
+        Q (rc, ⟨⟩) m
+
+/-- `sc_check_pool_sorts_eq(prob_ptr, node_off, pool_off, a0, a1, want_sid)`: checks all `a1`
+children at `pool[a0 ..< a0 + a1]` have `sortId = want_sid`. -/
+def scCheckPoolSortsEqSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun ⟨probPtr, nodeOff, poolOff, a0, a1, wantSid, ⟨⟩⟩ m Q _ =>
+    ∃ (prob : SundanceProb) (probBytes : List UInt8) (R : Mem 64 → Prop),
+      (bytes probPtr probBytes ⋆ R) m ∧
+      decodeProbBytes? probBytes = some prob ∧
+      nodeOff.toNat = prob.hdr.layout.nodeOff ∧
+      poolOff.toNat = prob.hdr.layout.poolOff ∧
+      a0.toNat + a1.toNat ≤ prob.pool.size ∧
+      (∀ k < a1.toNat, ∃ pk, prob.pool[a0.toNat + k]? = some pk ∧ pk.toNat < prob.nodes.size) ∧
+      ∀ (rc : BitVec 64), (rc = 0#64 ∨ rc = 1#64) →
+        (rc = 1#64 →
+          ∀ k < a1.toNat, ∃ pk, prob.pool[a0.toNat + k]? = some pk ∧
+            ∃ ck, prob.nodes[pk.toNat]? = some ck ∧ ck.sortId.toNat = wantSid.toNat) →
+        Q (rc, ⟨⟩) m
+
+/-- `sc_check_pool_bv_concat(prob_ptr, node_off, pool_off, a0, a1, rw)`: checks all `a1`
+children at `pool[a0 ..< a0 + a1]` have `.bv` sorts whose widths sum to `rw`. -/
+def scCheckPoolBvConcatSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun ⟨probPtr, nodeOff, poolOff, a0, a1, rw, ⟨⟩⟩ m Q _ =>
+    ∃ (prob : SundanceProb) (probBytes : List UInt8) (R : Mem 64 → Prop),
+      (bytes probPtr probBytes ⋆ R) m ∧
+      decodeProbBytes? probBytes = some prob ∧ ProbDagWf prob ∧
+      nodeOff.toNat = prob.hdr.layout.nodeOff ∧
+      poolOff.toNat = prob.hdr.layout.poolOff ∧
+      a0.toNat + a1.toNat ≤ prob.pool.size ∧ rw.toNat < 2 ^ 32 ∧
+      (∀ k < a1.toNat, ∃ pk, prob.pool[a0.toNat + k]? = some pk ∧ pk.toNat < prob.nodes.size) ∧
+      ∀ (rc : BitVec 64), (rc = 0#64 ∨ rc = 1#64) →
+        (rc = 1#64 →
+          (∀ k < a1.toNat, ∃ pk, prob.pool[a0.toNat + k]? = some pk ∧
+            ∃ ck, prob.nodes[pk.toNat]? = some ck ∧
+            ∃ sk, prob.sorts[ck.sortId.toNat]? = some sk ∧ sk.kind = .bv) ∧
+          poolBvWidthSum prob a0.toNat a1.toNat = rw.toNat) →
+        Q (rc, ⟨⟩) m
+
+/-- `sc_check_inline1_typed`: establishes `ProbInline1Typed prob n sr` on `rc = 1`. -/
+def scCheckInline1TypedSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun ⟨probPtr, i, sortOff, symOff, nodeOff, poolOff, ⟨⟩⟩ m Q _ =>
+    ∃ (prob : SundanceProb) (probBytes : List UInt8) (n : NodeRec) (sr : SortRec)
+      (R : Mem 64 → Prop),
+      (bytes probPtr probBytes ⋆ R) m ∧
+      decodeProbBytes? probBytes = some prob ∧ ProbDagWf prob ∧
+      i.toNat < prob.nodes.size ∧
+      prob.nodes[i.toNat]? = some n ∧ n.ar = .inline1 ∧
+      prob.sorts[n.sortId.toNat]? = some sr ∧
+      sortOff.toNat = prob.hdr.layout.sortOff ∧
+      symOff.toNat = prob.hdr.layout.symOff ∧
+      nodeOff.toNat = prob.hdr.layout.nodeOff ∧
+      poolOff.toNat = prob.hdr.layout.poolOff ∧
+      ∀ (rc : BitVec 64), (rc = 0#64 ∨ rc = 1#64) →
+        (rc = 1#64 → ProbInline1Typed prob n sr) →
+        Q (rc, ⟨⟩) m
+
+/-- `sc_check_inline2_typed`: establishes `ProbInline2Typed prob n sr` on `rc = 1`. -/
+def scCheckInline2TypedSpec : Spec [i64, i64, i64, i64] [i64] :=
+  fun ⟨probPtr, i, sortOff, nodeOff, ⟨⟩⟩ m Q _ =>
+    ∃ (prob : SundanceProb) (probBytes : List UInt8) (n : NodeRec) (sr : SortRec)
+      (R : Mem 64 → Prop),
+      (bytes probPtr probBytes ⋆ R) m ∧
+      decodeProbBytes? probBytes = some prob ∧ ProbDagWf prob ∧
+      i.toNat < prob.nodes.size ∧
+      prob.nodes[i.toNat]? = some n ∧ n.ar = .inline2 ∧
+      prob.sorts[n.sortId.toNat]? = some sr ∧
+      sortOff.toNat = prob.hdr.layout.sortOff ∧
+      nodeOff.toNat = prob.hdr.layout.nodeOff ∧
+      ∀ (rc : BitVec 64), (rc = 0#64 ∨ rc = 1#64) →
+        (rc = 1#64 → ProbInline2Typed prob n sr) →
+        Q (rc, ⟨⟩) m
+
+/-- `sc_check_pooled_typed`: establishes `ProbPooledTyped prob n sr` on `rc = 1`. -/
+def scCheckPooledTypedSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun ⟨probPtr, i, sortOff, symOff, nodeOff, poolOff, ⟨⟩⟩ m Q _ =>
+    ∃ (prob : SundanceProb) (probBytes : List UInt8) (n : NodeRec) (sr : SortRec)
+      (R : Mem 64 → Prop),
+      (bytes probPtr probBytes ⋆ R) m ∧
+      decodeProbBytes? probBytes = some prob ∧ ProbDagWf prob ∧
+      i.toNat < prob.nodes.size ∧
+      prob.nodes[i.toNat]? = some n ∧ n.ar = .pooled ∧
+      prob.sorts[n.sortId.toNat]? = some sr ∧
+      sortOff.toNat = prob.hdr.layout.sortOff ∧
+      symOff.toNat = prob.hdr.layout.symOff ∧
+      nodeOff.toNat = prob.hdr.layout.nodeOff ∧
+      poolOff.toNat = prob.hdr.layout.poolOff ∧
+      ∀ (rc : BitVec 64), (rc = 0#64 ∨ rc = 1#64) →
+        (rc = 1#64 → ProbPooledTyped prob n sr) →
+        Q (rc, ⟨⟩) m
+
 /-- `sc_check_node_typed_one(prob_ptr, i, sort_off, sym_off, node_off, pool_off)`:
 establishes `ProbNodeTyped prob i.toNat` on `rc = 1`. -/
 def scCheckNodeTypedOneSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
@@ -458,6 +584,13 @@ theorem scValidateStepsSpec_xfree : scValidateStepsSpec.XFree := fun _ _ _ _ _ h
 theorem scCheckLitTypedSpec_xfree : scCheckLitTypedSpec.XFree := fun _ _ _ _ _ h => h
 theorem scCheckBinderPoolSpec_xfree : scCheckBinderPoolSpec.XFree := fun _ _ _ _ _ h => h
 theorem scCheckDtTesterSymSpec_xfree : scCheckDtTesterSymSpec.XFree := fun _ _ _ _ _ h => h
+theorem scReadNatLitSpec_xfree : scReadNatLitSpec.XFree := fun _ _ _ _ _ h => h
+theorem scCheckPoolKindsEqSpec_xfree : scCheckPoolKindsEqSpec.XFree := fun _ _ _ _ _ h => h
+theorem scCheckPoolSortsEqSpec_xfree : scCheckPoolSortsEqSpec.XFree := fun _ _ _ _ _ h => h
+theorem scCheckPoolBvConcatSpec_xfree : scCheckPoolBvConcatSpec.XFree := fun _ _ _ _ _ h => h
+theorem scCheckInline1TypedSpec_xfree : scCheckInline1TypedSpec.XFree := fun _ _ _ _ _ h => h
+theorem scCheckInline2TypedSpec_xfree : scCheckInline2TypedSpec.XFree := fun _ _ _ _ _ h => h
+theorem scCheckPooledTypedSpec_xfree : scCheckPooledTypedSpec.XFree := fun _ _ _ _ _ h => h
 theorem scCheckNodeTypedOneSpec_xfree : scCheckNodeTypedOneSpec.XFree := fun _ _ _ _ _ h => h
 theorem scCheckProbTypedSpec_xfree : scCheckProbTypedSpec.XFree := fun _ _ _ _ _ h => h
 

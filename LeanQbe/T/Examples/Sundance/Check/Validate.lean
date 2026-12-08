@@ -590,11 +590,94 @@ u64 sc_check_lit_typed(u64 prob_ptr, u64 a0, u64 a1, u64 op, u64 rkind) {
       u64 hdr = sc_rd64(prob_ptr, lit_off + a0 * 8ULL);
       u64 mag = sc_rd64(prob_ptr, lit_off + (a0 + 1ULL) * 8ULL);
       u64 den = sc_rd64(prob_ptr, lit_off + (a0 + 2ULL) * 8ULL);
-      if ((hdr == 2ULL || hdr == 3ULL) && mag != 0ULL && den == 1ULL) { return 1ULL; }
+      if ((hdr == 2ULL || hdr == 3ULL) && mag != 0ULL && den != 0ULL) {
+        u64 gx = mag;
+        u64 gy = den;
+        while (gy != 0ULL) {
+          u64 gt = gx % gy;
+          gx = gy;
+          gy = gt;
+        }
+        if (gx == 1ULL) { return 1ULL; }
+      }
+      return 0ULL;
+    }
+    if (a1 > 3ULL) {
+      u64 p_len = a1 - 2ULL;
+      u64 hdr = sc_rd64(prob_ptr, lit_off + a0 * 8ULL);
+      u64 top = sc_rd64(prob_ptr, lit_off + (a0 + p_len) * 8ULL);
+      u64 den = sc_rd64(prob_ptr, lit_off + (a0 + p_len + 1ULL) * 8ULL);
+      if ((hdr == (p_len << 1ULL) || hdr == ((p_len << 1ULL) | 1ULL)) &&
+          top != 0ULL && den == 1ULL) {
+        return 1ULL;
+      }
     }
     return 0ULL;
   }
   return 0ULL;
+}
+
+u64 sc_read_nat_lit(u64 prob_ptr, u64 sort_off, u64 node_off,
+                    u64 lit_off, u64 n_lit, u64 tid) {
+  u64 rec = node_off + tid * 16ULL;
+  u64 a0 = sc_rd32(prob_ptr, rec);
+  u64 a1 = sc_rd32(prob_ptr, rec + 4ULL);
+  u64 w2 = sc_rd32(prob_ptr, rec + 8ULL);
+  u64 sid = sc_rd32(prob_ptr, rec + 12ULL);
+  if ((w2 & 0xFFFFULL) != SC_OP_INT_POS || (w2 >> 16ULL) != SC_AR_LITERAL) { return 0ULL; }
+  if (sc_rd32(prob_ptr, sort_off + sid * 16ULL + 4ULL) != SC_SORT_INT) { return 0ULL; }
+  if (a0 > n_lit || a1 > n_lit - a0) { return 0ULL; }
+  if (a1 == 0ULL) { return 1ULL; }
+  if (a1 == 1ULL) {
+    u64 v = sc_rd64(prob_ptr, lit_off + a0 * 8ULL);
+    if (v == 0ULL || v >= 0x100000000ULL) { return 0ULL; }
+    return 1ULL | (v << 1ULL);
+  }
+  return 0ULL;
+}
+
+u64 sc_check_pool_kinds_eq(u64 prob_ptr, u64 node_off, u64 pool_off,
+                           u64 a0, u64 a1, u64 want_kind) {
+  u64 sort_off = sc_prob_section_off(prob_ptr, 0ULL);
+  u64 k = 0ULL;
+  while (k < a1) {
+    u64 cid = sc_rd32(prob_ptr, pool_off + (a0 + k) * 4ULL);
+    u64 csid = sc_rd32(prob_ptr, node_off + cid * 16ULL + 12ULL);
+    u64 ckind = sc_rd32(prob_ptr, sort_off + csid * 16ULL + 4ULL);
+    if (ckind != want_kind) { return 0ULL; }
+    k = k + 1ULL;
+  }
+  return 1ULL;
+}
+
+u64 sc_check_pool_sorts_eq(u64 prob_ptr, u64 node_off, u64 pool_off,
+                           u64 a0, u64 a1, u64 want_sid) {
+  u64 k = 0ULL;
+  while (k < a1) {
+    u64 cid = sc_rd32(prob_ptr, pool_off + (a0 + k) * 4ULL);
+    u64 csid = sc_rd32(prob_ptr, node_off + cid * 16ULL + 12ULL);
+    if (csid != want_sid) { return 0ULL; }
+    k = k + 1ULL;
+  }
+  return 1ULL;
+}
+
+u64 sc_check_pool_bv_concat(u64 prob_ptr, u64 node_off, u64 pool_off,
+                            u64 a0, u64 a1, u64 rw) {
+  u64 sort_off = sc_prob_section_off(prob_ptr, 0ULL);
+  u64 sum_w = 0ULL;
+  u64 k = 0ULL;
+  while (k < a1) {
+    u64 cid = sc_rd32(prob_ptr, pool_off + (a0 + k) * 4ULL);
+    u64 csid = sc_rd32(prob_ptr, node_off + cid * 16ULL + 12ULL);
+    u64 ckind = sc_rd32(prob_ptr, sort_off + csid * 16ULL + 4ULL);
+    if (ckind != SC_SORT_BV) { return 0ULL; }
+    u64 cw = sc_rd32(prob_ptr, sort_off + csid * 16ULL + 8ULL);
+    if (cw > rw - sum_w) { return 0ULL; }
+    sum_w = sum_w + cw;
+    k = k + 1ULL;
+  }
+  return (sum_w == rw) ? 1ULL : 0ULL;
 }
 
 u64 sc_check_binder_pool(u64 prob_ptr, u64 sym_off, u64 node_off, u64 pool_off,
@@ -635,6 +718,224 @@ u64 sc_check_dt_tester_sym(u64 prob_ptr, u64 sym_off, u64 pool_off, u64 a1) {
   return sc_validate_ids_lt(prob_ptr, pool_off + spoff * 4ULL, sar, n_sorts);
 }
 
+u64 sc_check_inline1_typed(u64 prob_ptr, u64 i, u64 sort_off, u64 sym_off,
+                           u64 node_off, u64 pool_off) {
+  u64 rec = node_off + i * 16ULL;
+  u64 a0 = sc_rd32(prob_ptr, rec);
+  u64 a1 = sc_rd32(prob_ptr, rec + 4ULL);
+  u64 op = sc_rd32(prob_ptr, rec + 8ULL) & 0xFFFFULL;
+  u64 sid = sc_rd32(prob_ptr, rec + 12ULL);
+  u64 rkind = sc_rd32(prob_ptr, sort_off + sid * 16ULL + 4ULL);
+  u64 cs0 = sc_rd32(prob_ptr, node_off + a0 * 16ULL + 12ULL);
+  u64 ck0 = sc_rd32(prob_ptr, sort_off + cs0 * 16ULL + 4ULL);
+  if (op == SC_OP_NOT) { return (ck0 == SC_SORT_BOOL && rkind == SC_SORT_BOOL) ? 1ULL : 0ULL; }
+  if (op == SC_OP_PURIFY) { return (cs0 == sid) ? 1ULL : 0ULL; }
+  if (op == SC_OP_INT_NEGOP || op == SC_OP_INT_ABS || op == SC_OP_INT_POW2 ||
+      op == SC_OP_INT_LOG2 || op == SC_OP_INT_DIV_BY_ZERO || op == SC_OP_MOD_BY_ZERO) {
+    return (ck0 == SC_SORT_INT && rkind == SC_SORT_INT) ? 1ULL : 0ULL;
+  }
+  if (op == SC_OP_INT_IS_POW2) {
+    return (ck0 == SC_SORT_INT && rkind == SC_SORT_BOOL) ? 1ULL : 0ULL;
+  }
+  if (op == SC_OP_TO_REAL) {
+    return (ck0 == SC_SORT_INT && rkind == SC_SORT_REAL) ? 1ULL : 0ULL;
+  }
+  if (op == SC_OP_TO_INT) {
+    return (ck0 == SC_SORT_REAL && rkind == SC_SORT_INT) ? 1ULL : 0ULL;
+  }
+  if (op == SC_OP_IS_INT) {
+    return (ck0 == SC_SORT_REAL && rkind == SC_SORT_BOOL) ? 1ULL : 0ULL;
+  }
+  if (op == SC_OP_REAL_NEGOP || op == SC_OP_REAL_ABS || op == SC_OP_REAL_DIV_BY_ZERO) {
+    return (ck0 == SC_SORT_REAL && rkind == SC_SORT_REAL) ? 1ULL : 0ULL;
+  }
+  if (op == SC_OP_BV_NOT || op == SC_OP_BV_NEG) {
+    return (ck0 == SC_SORT_BV && cs0 == sid) ? 1ULL : 0ULL;
+  }
+  if (op == SC_OP_BV_NEGO) {
+    return (ck0 == SC_SORT_BV && rkind == SC_SORT_BOOL) ? 1ULL : 0ULL;
+  }
+  if (op == SC_OP_UBV_TO_INT || op == SC_OP_SBV_TO_INT || op == SC_OP_BV_SIZE) {
+    return (ck0 == SC_SORT_BV && rkind == SC_SORT_INT) ? 1ULL : 0ULL;
+  }
+  if (op == SC_OP_ARRAY_CONST) {
+    if (rkind != SC_SORT_ARRAY) { return 0ULL; }
+    u64 elem_sid = sc_rd32(prob_ptr, sort_off + sid * 16ULL + 12ULL);
+    return (cs0 == elem_sid) ? 1ULL : 0ULL;
+  }
+  if (op == SC_OP_DT_TESTER) {
+    if (ck0 != SC_SORT_DT || rkind != SC_SORT_BOOL) { return 0ULL; }
+    return sc_check_dt_tester_sym(prob_ptr, sym_off, pool_off, a1);
+  }
+  return 0ULL;
+}
+
+u64 sc_check_inline2_typed(u64 prob_ptr, u64 i, u64 sort_off, u64 node_off) {
+  u64 rec = node_off + i * 16ULL;
+  u64 a0 = sc_rd32(prob_ptr, rec);
+  u64 a1 = sc_rd32(prob_ptr, rec + 4ULL);
+  u64 op = sc_rd32(prob_ptr, rec + 8ULL) & 0xFFFFULL;
+  u64 sid = sc_rd32(prob_ptr, rec + 12ULL);
+  u64 rkind = sc_rd32(prob_ptr, sort_off + sid * 16ULL + 4ULL);
+  u64 cs0 = sc_rd32(prob_ptr, node_off + a0 * 16ULL + 12ULL);
+  u64 cs1 = sc_rd32(prob_ptr, node_off + a1 * 16ULL + 12ULL);
+  u64 ck0 = sc_rd32(prob_ptr, sort_off + cs0 * 16ULL + 4ULL);
+  u64 ck1 = sc_rd32(prob_ptr, sort_off + cs1 * 16ULL + 4ULL);
+  if (op >= SC_OP_AND && op <= SC_OP_IMPLIES) {
+    return (ck0 == SC_SORT_BOOL && ck1 == SC_SORT_BOOL && rkind == SC_SORT_BOOL) ? 1ULL : 0ULL;
+  }
+  if (op == SC_OP_EQ || op == SC_OP_DISTINCT) {
+    return (cs0 == cs1 && rkind == SC_SORT_BOOL) ? 1ULL : 0ULL;
+  }
+  if (op >= SC_OP_INT_ADD && op <= SC_OP_INT_MOD_TOTAL) {
+    return (ck0 == SC_SORT_INT && ck1 == SC_SORT_INT && rkind == SC_SORT_INT) ? 1ULL : 0ULL;
+  }
+  if (op >= SC_OP_INT_LE && op <= SC_OP_INT_GT) {
+    return (ck0 == SC_SORT_INT && ck1 == SC_SORT_INT && rkind == SC_SORT_BOOL) ? 1ULL : 0ULL;
+  }
+  if (op >= SC_OP_REAL_ADD && op <= SC_OP_REAL_DIV_TOTAL) {
+    return (ck0 == SC_SORT_REAL && ck1 == SC_SORT_REAL && rkind == SC_SORT_REAL) ? 1ULL : 0ULL;
+  }
+  if (op >= SC_OP_REAL_LE && op <= SC_OP_REAL_GT) {
+    return (ck0 == SC_SORT_REAL && ck1 == SC_SORT_REAL && rkind == SC_SORT_BOOL) ? 1ULL : 0ULL;
+  }
+  if (op >= SC_OP_BV_AND && op <= SC_OP_BV_ASHR) {
+    return (ck0 == SC_SORT_BV && cs0 == cs1 && cs0 == sid) ? 1ULL : 0ULL;
+  }
+  if (op == SC_OP_BV_COMP) {
+    if (ck0 != SC_SORT_BV || cs0 != cs1 || rkind != SC_SORT_BV) { return 0ULL; }
+    u64 rw = sc_rd32(prob_ptr, sort_off + sid * 16ULL + 8ULL);
+    return (rw == 1ULL) ? 1ULL : 0ULL;
+  }
+  if (op == SC_OP_BV_CONCAT) {
+    if (ck0 != SC_SORT_BV || ck1 != SC_SORT_BV || rkind != SC_SORT_BV) { return 0ULL; }
+    u64 w0 = sc_rd32(prob_ptr, sort_off + cs0 * 16ULL + 8ULL);
+    u64 w1 = sc_rd32(prob_ptr, sort_off + cs1 * 16ULL + 8ULL);
+    u64 rw = sc_rd32(prob_ptr, sort_off + sid * 16ULL + 8ULL);
+    return (rw == w0 + w1) ? 1ULL : 0ULL;
+  }
+  if (op >= SC_OP_BV_ULT && op <= SC_OP_BV_SDIVO) {
+    return (ck0 == SC_SORT_BV && cs0 == cs1 && rkind == SC_SORT_BOOL) ? 1ULL : 0ULL;
+  }
+  if ((op >= SC_OP_BV_ZEXT && op <= SC_OP_BV_ROTR) || op == SC_OP_INT_TO_BV) {
+    u64 lit_off = sc_prob_section_off(prob_ptr, 4ULL);
+    u64 n_lit = sc_rd32(prob_ptr, 24ULL);
+    u64 kenc = sc_read_nat_lit(prob_ptr, sort_off, node_off, lit_off, n_lit, a0);
+    if ((kenc & 1ULL) == 0ULL || rkind != SC_SORT_BV) { return 0ULL; }
+    u64 k = kenc >> 1ULL;
+    u64 rw = sc_rd32(prob_ptr, sort_off + sid * 16ULL + 8ULL);
+    if (op == SC_OP_INT_TO_BV) {
+      return (ck1 == SC_SORT_INT && k > 0ULL && rw == k) ? 1ULL : 0ULL;
+    }
+    if (ck1 != SC_SORT_BV) { return 0ULL; }
+    u64 w1 = sc_rd32(prob_ptr, sort_off + cs1 * 16ULL + 8ULL);
+    if (op == SC_OP_BV_ZEXT || op == SC_OP_BV_SEXT) {
+      return (rw == w1 + k) ? 1ULL : 0ULL;
+    }
+    if (op == SC_OP_BV_REPEAT) {
+      return (k > 0ULL && rw == w1 * k) ? 1ULL : 0ULL;
+    }
+    return (rw == w1) ? 1ULL : 0ULL;
+  }
+  if (op == SC_OP_ARRAY_SELECT) {
+    if (ck0 != SC_SORT_ARRAY) { return 0ULL; }
+    u64 idx_sid = sc_rd32(prob_ptr, sort_off + cs0 * 16ULL + 8ULL);
+    u64 elem_sid = sc_rd32(prob_ptr, sort_off + cs0 * 16ULL + 12ULL);
+    return (cs1 == idx_sid && sid == elem_sid) ? 1ULL : 0ULL;
+  }
+  if (op == SC_OP_ARRAY_DEQ_DIFF) {
+    if (ck0 != SC_SORT_ARRAY || cs0 != cs1) { return 0ULL; }
+    u64 idx_sid = sc_rd32(prob_ptr, sort_off + cs0 * 16ULL + 8ULL);
+    return (sid == idx_sid) ? 1ULL : 0ULL;
+  }
+  return 0ULL;
+}
+
+u64 sc_check_pooled_typed(u64 prob_ptr, u64 i, u64 sort_off, u64 sym_off,
+                          u64 node_off, u64 pool_off) {
+  u64 n_pool = sc_rd32(prob_ptr, 20ULL);
+  u64 rec = node_off + i * 16ULL;
+  u64 a0 = sc_rd32(prob_ptr, rec);
+  u64 a1 = sc_rd32(prob_ptr, rec + 4ULL);
+  u64 op = sc_rd32(prob_ptr, rec + 8ULL) & 0xFFFFULL;
+  u64 sid = sc_rd32(prob_ptr, rec + 12ULL);
+  u64 rkind = sc_rd32(prob_ptr, sort_off + sid * 16ULL + 4ULL);
+  if (a0 > n_pool || a1 > n_pool - a0) { return 0ULL; }
+  if (op == SC_OP_FORALL || op == SC_OP_EXISTS) {
+    if (a1 < 2ULL || rkind != SC_SORT_BOOL) { return 0ULL; }
+    return sc_check_binder_pool(prob_ptr, sym_off, node_off, pool_off, a0, a1 - 1ULL);
+  }
+  if (op == SC_OP_ITE) {
+    if (a1 != 3ULL) { return 0ULL; }
+    u64 c0 = sc_rd32(prob_ptr, pool_off + a0 * 4ULL);
+    u64 c1 = sc_rd32(prob_ptr, pool_off + (a0 + 1ULL) * 4ULL);
+    u64 c2 = sc_rd32(prob_ptr, pool_off + (a0 + 2ULL) * 4ULL);
+    u64 cs0 = sc_rd32(prob_ptr, node_off + c0 * 16ULL + 12ULL);
+    u64 cs1 = sc_rd32(prob_ptr, node_off + c1 * 16ULL + 12ULL);
+    u64 cs2 = sc_rd32(prob_ptr, node_off + c2 * 16ULL + 12ULL);
+    u64 ck0 = sc_rd32(prob_ptr, sort_off + cs0 * 16ULL + 4ULL);
+    return (ck0 == SC_SORT_BOOL && cs1 == sid && cs2 == sid) ? 1ULL : 0ULL;
+  }
+  if (op == SC_OP_ARRAY_STORE) {
+    if (a1 != 3ULL || rkind != SC_SORT_ARRAY) { return 0ULL; }
+    u64 c0 = sc_rd32(prob_ptr, pool_off + a0 * 4ULL);
+    u64 c1 = sc_rd32(prob_ptr, pool_off + (a0 + 1ULL) * 4ULL);
+    u64 c2 = sc_rd32(prob_ptr, pool_off + (a0 + 2ULL) * 4ULL);
+    u64 cs0 = sc_rd32(prob_ptr, node_off + c0 * 16ULL + 12ULL);
+    u64 cs1 = sc_rd32(prob_ptr, node_off + c1 * 16ULL + 12ULL);
+    u64 cs2 = sc_rd32(prob_ptr, node_off + c2 * 16ULL + 12ULL);
+    u64 idx_sid = sc_rd32(prob_ptr, sort_off + sid * 16ULL + 8ULL);
+    u64 elem_sid = sc_rd32(prob_ptr, sort_off + sid * 16ULL + 12ULL);
+    return (cs0 == sid && cs1 == idx_sid && cs2 == elem_sid) ? 1ULL : 0ULL;
+  }
+  if (op == SC_OP_BV_EXTRACT) {
+    if (a1 != 3ULL || rkind != SC_SORT_BV) { return 0ULL; }
+    u64 lit_off = sc_prob_section_off(prob_ptr, 4ULL);
+    u64 n_lit = sc_rd32(prob_ptr, 24ULL);
+    u64 c0 = sc_rd32(prob_ptr, pool_off + a0 * 4ULL);
+    u64 c1 = sc_rd32(prob_ptr, pool_off + (a0 + 1ULL) * 4ULL);
+    u64 c2 = sc_rd32(prob_ptr, pool_off + (a0 + 2ULL) * 4ULL);
+    u64 hi_enc = sc_read_nat_lit(prob_ptr, sort_off, node_off, lit_off, n_lit, c0);
+    u64 lo_enc = sc_read_nat_lit(prob_ptr, sort_off, node_off, lit_off, n_lit, c1);
+    if ((hi_enc & 1ULL) == 0ULL || (lo_enc & 1ULL) == 0ULL) { return 0ULL; }
+    u64 hi = hi_enc >> 1ULL;
+    u64 lo = lo_enc >> 1ULL;
+    u64 cs2 = sc_rd32(prob_ptr, node_off + c2 * 16ULL + 12ULL);
+    if (sc_rd32(prob_ptr, sort_off + cs2 * 16ULL + 4ULL) != SC_SORT_BV) { return 0ULL; }
+    u64 w2 = sc_rd32(prob_ptr, sort_off + cs2 * 16ULL + 8ULL);
+    u64 rw = sc_rd32(prob_ptr, sort_off + sid * 16ULL + 8ULL);
+    return (lo <= hi && hi < w2 && rw == hi - lo + 1ULL) ? 1ULL : 0ULL;
+  }
+  if (op == SC_OP_AND || op == SC_OP_OR || op == SC_OP_XOR || op == SC_OP_IMPLIES) {
+    if (op == SC_OP_IMPLIES && a1 < 2ULL) { return 0ULL; }
+    if (rkind != SC_SORT_BOOL) { return 0ULL; }
+    return sc_check_pool_kinds_eq(prob_ptr, node_off, pool_off, a0, a1, SC_SORT_BOOL);
+  }
+  if (op == SC_OP_EQ || op == SC_OP_DISTINCT) {
+    if (a1 < 2ULL || rkind != SC_SORT_BOOL) { return 0ULL; }
+    u64 c0 = sc_rd32(prob_ptr, pool_off + a0 * 4ULL);
+    u64 cs0 = sc_rd32(prob_ptr, node_off + c0 * 16ULL + 12ULL);
+    return sc_check_pool_sorts_eq(prob_ptr, node_off, pool_off, a0, a1, cs0);
+  }
+  if (op == SC_OP_INT_ADD || op == SC_OP_INT_MUL ||
+      op == SC_OP_REAL_ADD || op == SC_OP_REAL_MUL) {
+    u64 want = (op == SC_OP_INT_ADD || op == SC_OP_INT_MUL) ? SC_SORT_INT : SC_SORT_REAL;
+    if (rkind != want) { return 0ULL; }
+    return sc_check_pool_kinds_eq(prob_ptr, node_off, pool_off, a0, a1, want);
+  }
+  if (op == SC_OP_BV_AND || op == SC_OP_BV_OR || op == SC_OP_BV_XOR ||
+      op == SC_OP_BV_ADD || op == SC_OP_BV_MUL) {
+    if (a1 < 1ULL || rkind != SC_SORT_BV) { return 0ULL; }
+    return sc_check_pool_sorts_eq(prob_ptr, node_off, pool_off, a0, a1, sid);
+  }
+  if (op == SC_OP_BV_CONCAT) {
+    if (a1 < 2ULL || rkind != SC_SORT_BV) { return 0ULL; }
+    u64 rw = sc_rd32(prob_ptr, sort_off + sid * 16ULL + 8ULL);
+    return sc_check_pool_bv_concat(prob_ptr, node_off, pool_off, a0, a1, rw);
+  }
+  return 0ULL;
+}
+
 u64 sc_check_node_typed_one(u64 prob_ptr, u64 i, u64 sort_off, u64 sym_off,
                             u64 node_off, u64 pool_off) {
   u64 n_syms = sc_rd32(prob_ptr, 12ULL);
@@ -664,93 +965,13 @@ u64 sc_check_node_typed_one(u64 prob_ptr, u64 i, u64 sort_off, u64 sym_off,
     return sc_check_lit_typed(prob_ptr, a0, a1, op, rkind);
   }
   if (ar == SC_AR_INLINE1) {
-    u64 cs0 = sc_rd32(prob_ptr, node_off + a0 * 16ULL + 12ULL);
-    u64 ck0 = sc_rd32(prob_ptr, sort_off + cs0 * 16ULL + 4ULL);
-    if (op == SC_OP_NOT) { return (ck0 == SC_SORT_BOOL && rkind == SC_SORT_BOOL) ? 1ULL : 0ULL; }
-    if (op == SC_OP_INT_NEGOP) {
-      return (ck0 == SC_SORT_INT && rkind == SC_SORT_INT) ? 1ULL : 0ULL;
-    }
-    if (op == SC_OP_REAL_NEGOP) {
-      return (ck0 == SC_SORT_REAL && rkind == SC_SORT_REAL) ? 1ULL : 0ULL;
-    }
-    if (op == SC_OP_BV_NEG) { return (ck0 == SC_SORT_BV && cs0 == sid) ? 1ULL : 0ULL; }
-    if (op == SC_OP_DT_TESTER) {
-      if (ck0 != SC_SORT_DT || rkind != SC_SORT_BOOL) { return 0ULL; }
-      return sc_check_dt_tester_sym(prob_ptr, sym_off, pool_off, a1);
-    }
-    return 0ULL;
+    return sc_check_inline1_typed(prob_ptr, i, sort_off, sym_off, node_off, pool_off);
   }
   if (ar == SC_AR_INLINE2) {
-    u64 cs0 = sc_rd32(prob_ptr, node_off + a0 * 16ULL + 12ULL);
-    u64 cs1 = sc_rd32(prob_ptr, node_off + a1 * 16ULL + 12ULL);
-    u64 ck0 = sc_rd32(prob_ptr, sort_off + cs0 * 16ULL + 4ULL);
-    u64 ck1 = sc_rd32(prob_ptr, sort_off + cs1 * 16ULL + 4ULL);
-    if (op >= SC_OP_AND && op <= SC_OP_IMPLIES) {
-      return (ck0 == SC_SORT_BOOL && ck1 == SC_SORT_BOOL && rkind == SC_SORT_BOOL) ? 1ULL : 0ULL;
-    }
-    if (op == SC_OP_EQ || op == SC_OP_DISTINCT) {
-      return (cs0 == cs1 && rkind == SC_SORT_BOOL) ? 1ULL : 0ULL;
-    }
-    if (op == SC_OP_INT_ADD || op == SC_OP_INT_SUB || op == SC_OP_INT_MUL) {
-      return (ck0 == SC_SORT_INT && ck1 == SC_SORT_INT && rkind == SC_SORT_INT) ? 1ULL : 0ULL;
-    }
-    if (op >= SC_OP_INT_LE && op <= SC_OP_INT_GT) {
-      return (ck0 == SC_SORT_INT && ck1 == SC_SORT_INT && rkind == SC_SORT_BOOL) ? 1ULL : 0ULL;
-    }
-    if (op == SC_OP_REAL_ADD || op == SC_OP_REAL_SUB || op == SC_OP_REAL_MUL) {
-      return (ck0 == SC_SORT_REAL && ck1 == SC_SORT_REAL && rkind == SC_SORT_REAL) ? 1ULL : 0ULL;
-    }
-    if (op >= SC_OP_REAL_LE && op <= SC_OP_REAL_GT) {
-      return (ck0 == SC_SORT_REAL && ck1 == SC_SORT_REAL && rkind == SC_SORT_BOOL) ? 1ULL : 0ULL;
-    }
-    if (op == SC_OP_BV_ADD || op == SC_OP_BV_SUB || op == SC_OP_BV_MUL) {
-      return (ck0 == SC_SORT_BV && cs0 == cs1 && cs0 == sid) ? 1ULL : 0ULL;
-    }
-    return 0ULL;
+    return sc_check_inline2_typed(prob_ptr, i, sort_off, node_off);
   }
   if (ar == SC_AR_POOLED) {
-    if (a0 > n_pool || a1 > n_pool - a0) { return 0ULL; }
-    if (op == SC_OP_FORALL || op == SC_OP_EXISTS) {
-      if (a1 < 2ULL || rkind != SC_SORT_BOOL) { return 0ULL; }
-      return sc_check_binder_pool(prob_ptr, sym_off, node_off, pool_off, a0, a1 - 1ULL);
-    }
-    if (op == SC_OP_ITE) {
-      if (a1 != 3ULL) { return 0ULL; }
-      u64 c0 = sc_rd32(prob_ptr, pool_off + a0 * 4ULL);
-      u64 c1 = sc_rd32(prob_ptr, pool_off + (a0 + 1ULL) * 4ULL);
-      u64 c2 = sc_rd32(prob_ptr, pool_off + (a0 + 2ULL) * 4ULL);
-      u64 cs0 = sc_rd32(prob_ptr, node_off + c0 * 16ULL + 12ULL);
-      u64 cs1 = sc_rd32(prob_ptr, node_off + c1 * 16ULL + 12ULL);
-      u64 cs2 = sc_rd32(prob_ptr, node_off + c2 * 16ULL + 12ULL);
-      u64 ck0 = sc_rd32(prob_ptr, sort_off + cs0 * 16ULL + 4ULL);
-      return (ck0 == SC_SORT_BOOL && cs1 == sid && cs2 == sid) ? 1ULL : 0ULL;
-    }
-    if (op == SC_OP_AND || op == SC_OP_OR || op == SC_OP_XOR) {
-      if (rkind != SC_SORT_BOOL) { return 0ULL; }
-      u64 k = 0ULL;
-      while (k < a1) {
-        u64 cid = sc_rd32(prob_ptr, pool_off + (a0 + k) * 4ULL);
-        u64 csid = sc_rd32(prob_ptr, node_off + cid * 16ULL + 12ULL);
-        u64 ckind = sc_rd32(prob_ptr, sort_off + csid * 16ULL + 4ULL);
-        if (ckind != SC_SORT_BOOL) { return 0ULL; }
-        k = k + 1ULL;
-      }
-      return 1ULL;
-    }
-    if (op == SC_OP_INT_ADD || op == SC_OP_REAL_ADD) {
-      u64 want = (op == SC_OP_INT_ADD) ? SC_SORT_INT : SC_SORT_REAL;
-      if (rkind != want) { return 0ULL; }
-      u64 k = 0ULL;
-      while (k < a1) {
-        u64 cid = sc_rd32(prob_ptr, pool_off + (a0 + k) * 4ULL);
-        u64 csid = sc_rd32(prob_ptr, node_off + cid * 16ULL + 12ULL);
-        u64 ckind = sc_rd32(prob_ptr, sort_off + csid * 16ULL + 4ULL);
-        if (ckind != want) { return 0ULL; }
-        k = k + 1ULL;
-      }
-      return 1ULL;
-    }
-    return 0ULL;
+    return sc_check_pooled_typed(prob_ptr, i, sort_off, sym_off, node_off, pool_off);
   }
   if (ar == SC_AR_SYMAPP) {
     if (a1 < 1ULL || a0 > n_pool || a1 > n_pool - a0) { return 0ULL; }

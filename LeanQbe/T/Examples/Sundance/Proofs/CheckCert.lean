@@ -69,7 +69,7 @@ open LeanQbe.T.Examples.Sundance.Proofs.Check
 
 public section
 
-/-- Segment certificate for all `14` functions in `Sundance/Check/SubCcLfk.lean`. -/
+/-- Segment certificate for all `15` functions in `Sundance/Check/SubCcLfk.lean`. -/
 theorem subCcLfk_tableImpl (Γ : Env) (hSub : AgreesSubCheckers Γ)
     (hVal : Γ.Sat validateSpecs) (hRul : Γ.Sat rulesSpecs) (hSat : Γ.Sat subCcLfkSpecs) :
     TableImpl Γ SubCcLfk.fns subCcLfkSpecs := by
@@ -84,6 +84,7 @@ theorem subCcLfk_tableImpl (Γ : Env) (hSub : AgreesSubCheckers Γ)
   have hEqM := has_sc_eq_matches hSat
   have hLitEq := has_sc_lit_justifies_eq hSat
   have hJustEq := has_sc_justify_eq hSat
+  have hLinMul := has_sc_lin_mul_i64 hSat
   have hReadC := has_sc_lin_read_const hSat
   have hLinAcc := has_sc_lin_accum_expr hSat
   have hMatchA := has_sc_match_lfk_atom hSat
@@ -102,8 +103,9 @@ theorem subCcLfk_tableImpl (Γ : Env) (hSub : AgreesSubCheckers Γ)
      ⟨⟨rfl, rfl, rfl⟩, sc_justify_eq_wp Γ hRd32 hProbSec hLitEq⟩,
      ⟨⟨rfl, rfl, rfl⟩,
        sc_check_sub_cc_wp Γ hRd32 hProbSec hCertSec hFindStep hTyped hJustEq hCcSolve⟩,
+     ⟨⟨rfl, rfl, rfl⟩, sc_lin_mul_i64_wp Γ⟩,
      ⟨⟨rfl, rfl, rfl⟩, sc_lin_read_const_wp Γ hRd32 hRd64⟩,
-     ⟨⟨rfl, rfl, rfl⟩, sc_lin_accum_expr_wp Γ hRd32 hProbSec hReadC⟩,
+     ⟨⟨rfl, rfl, rfl⟩, sc_lin_accum_expr_wp Γ hRd32 hProbSec hReadC hLinMul⟩,
      ⟨⟨rfl, rfl, rfl⟩, sc_match_lfk_atom_wp Γ hRd32 hRd64 hProbSec hUnwrap hLinAcc⟩,
      ⟨⟨rfl, rfl, rfl⟩, sc_justify_lfk_hyp_wp Γ hRd32 hRd64 hProbSec hMatchA⟩,
      ⟨⟨rfl, rfl, rfl⟩, sc_validate_vmap_wp Γ hRd32 hProbSec⟩,

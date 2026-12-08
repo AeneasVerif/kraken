@@ -869,18 +869,8 @@ theorem sc_bv_lit_matches_hyp_wp (Γ : Env)
       obtain ⟨c0', c1, hc0', hc1, _, _, _, _, hcases⟩ := hbody
       rw [← ht1E, hc0At, Option.some.injEq] at hc0'; subst hc0'
       have hs1 : c1.sortId = c0.sortId := by
-        rcases hcases with ⟨ho, _, _, _⟩ | ⟨_, hsame, _⟩ | ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩ |
-          ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩
-        · rcases h13or14 with h | h <;>
-            (rcases ho with ho | ho | ho | ho <;> (rw [h] at ho; cases ho))
-        · exact hsame.symm
-        · rcases h13or14 with h | h <;> (rcases ho with ho | ho | ho <;> (rw [h] at ho; cases ho))
-        · rcases h13or14 with h | h <;>
-            (rcases ho with ho | ho | ho | ho <;> (rw [h] at ho; cases ho))
-        · rcases h13or14 with h | h <;> (rcases ho with ho | ho | ho <;> (rw [h] at ho; cases ho))
-        · rcases h13or14 with h | h <;>
-            (rcases ho with ho | ho | ho | ho <;> (rw [h] at ho; cases ho))
-        · rcases h13or14 with h | h <;> (rcases ho with ho | ho | ho <;> (rw [h] at ho; cases ho))
+        rcases h13or14 with h | h <;> (
+          rw [h, NodeOp.ofUInt16?_toUInt16] at hcases; exact hcases.1.symm)
       exact ⟨ht2Lt, c1, by rw [ht2E]; exact hc1, sr, by rw [hs1, ← hsidE]; exact hsrAt, hsrBv, hsrW⟩
     have ht1u32 : t1Bv.toNat < 2 ^ 32 := by rw [ht1E]; exact UInt32.toNat_lt_size _
     have ht2u32 : t2Bv.toNat < 2 ^ 32 := by rw [ht2E]; exact UInt32.toNat_lt_size _

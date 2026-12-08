@@ -693,7 +693,7 @@ private theorem wp_justify_lfk_hyp_bb {Γ : Env} {Q : Post [i64]} {X : XPost} {m
       let vt := (rd32Bs vmapBytes (4 * (1 + v))).toNat
       vt < prob.nodes.size ∧ ∃ vn, prob.nodes[vt]? = some vn ∧
       ∃ vsr, prob.sorts[vn.sortId.toNat]? = some vsr ∧
-        vsr.kind = if arithSort = 0 then .int else .real)
+        ArithSortKindOk arithSort vsr.kind)
     (hm : (SundanceStateAt st.workPtr st ⋆ bytes st.probPtr probBytes ⋆
       bytes st.certPtr (certBytes.take cert.hdr.layout.auxOff) ⋆
       bytes vmapPtr vmapBytes ⋆ bytes hypPtr hypBytes ⋆
@@ -1100,9 +1100,9 @@ theorem sc_check_bb_leaf_wp (Γ : Env)
           let vt := (rd32Bs vmapBytes (4 * (1 + v))).toNat
           vt < prob.nodes.size ∧ ∃ vn, prob.nodes[vt]? = some vn ∧
           ∃ vsr, prob.sorts[vn.sortId.toNat]? = some vsr ∧
-            vsr.kind = if (0 : Nat) = 0 then .int else .real := by
+            ArithSortKindOk 0 vsr.kind := by
         intro v hv1 hvLt
-        simpa using hrVmOk (hrVm01.resolve_left hrVmNe) v hv1 hvLt
+        simpa [has0] using hrVmOk (hrVm01.resolve_left hrVmNe) v hv1 hvLt
       clear hpbVmMem R1 hcell0 hcell16
       refine wp_load_cell64_off hcell32 ?_; refine wp_load_cell64_off hcell104 ?_
       refine wp_let_add_var ?_; dsimp only; refine wp_load_cell64_off hcell112 ?_

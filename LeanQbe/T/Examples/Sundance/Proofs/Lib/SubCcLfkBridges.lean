@@ -99,13 +99,20 @@ noncomputable def evalIntNode (prob : SundanceProb) (M : Model (probToSig prob))
   | some ⟨.int, x⟩ => x
   | _ => 0
 
-/-- Extract the `M.R` value of a DAG node (defaulting to `0` if not `.real`). -/
+/-- Extract the `M.R` value of a DAG node (coercing `.int` nodes via `RealField.ofInt`,
+defaulting to `0` otherwise). -/
 noncomputable def evalRealNode (prob : SundanceProb) (M : Model (probToSig prob))
     (ρ : VarEnv M) (tid : Nat) : M.R :=
   letI : RealField M.R := M.realField
   match evalDagNode (probToDag prob) M ρ tid with
   | some ⟨.real, x⟩ => x
+  | some ⟨.int, a⟩ => RealField.ofInt a
   | _ => 0
+
+/-- Valid `SortKind` for a variable/term in an arithmetic sub-checker (`arithSort = 0`: `Int` only;
+`arithSort = 1`: `Real` or `Int` coerced via `RealField.ofInt`). -/
+def ArithSortKindOk (arithSort : Nat) (k : SortKind) : Prop :=
+  if arithSort = 0 then k = .int else k = .real ∨ k = .int
 
 /-- `LFK1` `Int` context from `vmap`: var `0` is `1 : Int`, var `v ≥ 1` is `evalIntNode vmap[v]`. -/
 noncomputable def mkLfkIntCtx (prob : SundanceProb) (M : Model (probToSig prob))
@@ -613,6 +620,38 @@ theorem evalRealNode_of_typed {prob : SundanceProb} (hwf : ProbDagWf prob) (htyp
   subst this
   unfold evalRealNode; rw [hev]
 
+theorem evalRealNode_of_typed_int {prob : SundanceProb} (hwf : ProbDagWf prob)
+    (htyp : ProbTyped prob) (M : Model (probToSig prob)) (ρ : VarEnv M)
+    {tid : Nat} {n : NodeRec} {sr : SortRec}
+    (hn : prob.nodes[tid]? = some n) (hsr : prob.sorts[n.sortId.toNat]? = some sr)
+    (hi : sr.kind = .int) :
+    letI : RealField M.R := M.realField
+    evalRealNode prob M ρ tid = RealField.ofInt (evalIntNode prob M ρ tid) := by
+  letI : RealField M.R := M.realField
+  have hev := evalIntNode_of_typed hwf htyp M ρ hn hsr hi
+  unfold evalRealNode; rw [hev]
+
+theorem evalRealNode_toReal {prob : SundanceProb} (hwf : ProbDagWf prob) (htyp : ProbTyped prob)
+    (M : Model (probToSig prob)) (ρ : VarEnv M) {tid : Nat} {n : NodeRec}
+    (hn : prob.nodes[tid]? = some n) (har : n.ar = .inline1)
+    (hop : n.op = NodeOp.toReal.toUInt16) :
+    evalRealNode prob M ρ tid = evalRealNode prob M ρ n.a0.toNat := by
+  letI : RealField M.R := M.realField
+  have hiSz : tid < prob.nodes.size := by
+    cases Nat.lt_or_ge tid prob.nodes.size with
+    | inl h => exact h | inr h => rw [Array.getElem?_eq_none h] at hn; cases hn
+  obtain ⟨n', hn', sr, hsr, hbody⟩ := htyp.2 tid hiSz
+  rw [hn, Option.some.injEq] at hn'; subst hn'; rw [har] at hbody
+  obtain ⟨c0, hc0, sk0, hsk0, hty⟩ := hbody
+  rw [hop, NodeOp.ofUInt16?_toUInt16] at hty
+  have ha0Lt : n.a0.toNat < tid := (hwf.1.2 tid hiSz n hn).2.2 _ (by simp [dagNodeChildIds, har])
+  have hev0 := evalIntNode_of_typed hwf htyp M ρ hc0 hsk0 hty.1
+  have hσ := resolveSort_kind_real hsr hty.2
+  unfold evalRealNode
+  rw [evalDagNode_inline1 (probToDag prob) M ρ hn
+    (by rw [hop]; exact NodeOp.ofUInt16?_toUInt16 _) hσ har ha0Lt, hev0]
+  rfl
+
 theorem evalIntNode_lit_zero {prob : SundanceProb} (M : Model (probToSig prob)) (ρ : VarEnv M)
     {tid : Nat} {n : NodeRec} {sr : SortRec}
     (hn : prob.nodes[tid]? = some n) (hop : n.op = NodeOp.intPos.toUInt16)
@@ -768,11 +807,8 @@ theorem evalIntNode_ops {prob : SundanceProb} (hwf : ProbDagWf prob) (htyp : Pro
   · rintro ⟨har, hop⟩
     rw [har] at hbody
     obtain ⟨c0, hc0, sk0, hsk0, hcases⟩ := hbody
-    have hi0 : sk0.kind = .int ∧ sr.kind = .int := by
-      rcases hcases with ⟨ho, _, _⟩ | ⟨_, h0, h1⟩ | ⟨ho, _, _⟩ | ⟨ho, _, _⟩ | ⟨ho, _, _⟩
-      · rw [hop] at ho; cases ho
-      · exact ⟨h0, h1⟩
-      all_goals (rw [hop] at ho; cases ho)
+    rw [hop, NodeOp.ofUInt16?_toUInt16] at hcases
+    have hi0 : sk0.kind = .int ∧ sr.kind = .int := hcases
     have ha0Lt : n.a0.toNat < tid := (hwf.1.2 tid hiSz n hn).2.2 _ (by simp [dagNodeChildIds, har])
     have hev0 := evalIntNode_of_typed hwf htyp M ρ hc0 hsk0 hi0.1
     have hσ := resolveSort_kind_int hsr hi0.2
@@ -783,16 +819,8 @@ theorem evalIntNode_ops {prob : SundanceProb} (hwf : ProbDagWf prob) (htyp : Pro
   · rintro ⟨har, hop⟩
     rw [har] at hbody
     obtain ⟨c0, c1, hc0, hc1, sk0, sk1, hsk0, hsk1, hcases⟩ := hbody
-    have hi01 : sk0.kind = .int ∧ sk1.kind = .int ∧ sr.kind = .int := by
-      rcases hcases with ⟨ho, _, _, _⟩ | ⟨ho, _, _⟩ | ⟨_, h0, h1, h2⟩ | ⟨ho, _, _, _⟩ |
-        ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩
-      · rcases ho with ho | ho | ho | ho <;> (rw [hop] at ho; cases ho)
-      · rcases ho with ho | ho <;> (rw [hop] at ho; cases ho)
-      · exact ⟨h0, h1, h2⟩
-      · rcases ho with ho | ho | ho | ho <;> (rw [hop] at ho; cases ho)
-      · rcases ho with ho | ho | ho <;> (rw [hop] at ho; cases ho)
-      · rcases ho with ho | ho | ho | ho <;> (rw [hop] at ho; cases ho)
-      · rcases ho with ho | ho | ho <;> (rw [hop] at ho; cases ho)
+    rw [hop, NodeOp.ofUInt16?_toUInt16] at hcases
+    have hi01 : sk0.kind = .int ∧ sk1.kind = .int ∧ sr.kind = .int := hcases
     have ha0Lt : n.a0.toNat < tid := (hwf.1.2 tid hiSz n hn).2.2 _ (by simp [dagNodeChildIds, har])
     have ha1Lt : n.a1.toNat < tid := (hwf.1.2 tid hiSz n hn).2.2 _ (by simp [dagNodeChildIds, har])
     have hev0 := evalIntNode_of_typed hwf htyp M ρ hc0 hsk0 hi01.1
@@ -805,16 +833,8 @@ theorem evalIntNode_ops {prob : SundanceProb} (hwf : ProbDagWf prob) (htyp : Pro
   · rintro ⟨har, hop⟩
     rw [har] at hbody
     obtain ⟨c0, c1, hc0, hc1, sk0, sk1, hsk0, hsk1, hcases⟩ := hbody
-    have hi01 : sk0.kind = .int ∧ sk1.kind = .int ∧ sr.kind = .int := by
-      rcases hcases with ⟨ho, _, _, _⟩ | ⟨ho, _, _⟩ | ⟨_, h0, h1, h2⟩ | ⟨ho, _, _, _⟩ |
-        ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩
-      · rcases ho with ho | ho | ho | ho <;> (rw [hop] at ho; cases ho)
-      · rcases ho with ho | ho <;> (rw [hop] at ho; cases ho)
-      · exact ⟨h0, h1, h2⟩
-      · rcases ho with ho | ho | ho | ho <;> (rw [hop] at ho; cases ho)
-      · rcases ho with ho | ho | ho <;> (rw [hop] at ho; cases ho)
-      · rcases ho with ho | ho | ho | ho <;> (rw [hop] at ho; cases ho)
-      · rcases ho with ho | ho | ho <;> (rw [hop] at ho; cases ho)
+    rw [hop, NodeOp.ofUInt16?_toUInt16] at hcases
+    have hi01 : sk0.kind = .int ∧ sk1.kind = .int ∧ sr.kind = .int := hcases
     have ha0Lt : n.a0.toNat < tid := (hwf.1.2 tid hiSz n hn).2.2 _ (by simp [dagNodeChildIds, har])
     have ha1Lt : n.a1.toNat < tid := (hwf.1.2 tid hiSz n hn).2.2 _ (by simp [dagNodeChildIds, har])
     have hev0 := evalIntNode_of_typed hwf htyp M ρ hc0 hsk0 hi01.1
@@ -827,16 +847,8 @@ theorem evalIntNode_ops {prob : SundanceProb} (hwf : ProbDagWf prob) (htyp : Pro
   · rintro ⟨har, hop⟩
     rw [har] at hbody
     obtain ⟨c0, c1, hc0, hc1, sk0, sk1, hsk0, hsk1, hcases⟩ := hbody
-    have hi01 : sk0.kind = .int ∧ sk1.kind = .int ∧ sr.kind = .int := by
-      rcases hcases with ⟨ho, _, _, _⟩ | ⟨ho, _, _⟩ | ⟨_, h0, h1, h2⟩ | ⟨ho, _, _, _⟩ |
-        ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩
-      · rcases ho with ho | ho | ho | ho <;> (rw [hop] at ho; cases ho)
-      · rcases ho with ho | ho <;> (rw [hop] at ho; cases ho)
-      · exact ⟨h0, h1, h2⟩
-      · rcases ho with ho | ho | ho | ho <;> (rw [hop] at ho; cases ho)
-      · rcases ho with ho | ho | ho <;> (rw [hop] at ho; cases ho)
-      · rcases ho with ho | ho | ho | ho <;> (rw [hop] at ho; cases ho)
-      · rcases ho with ho | ho | ho <;> (rw [hop] at ho; cases ho)
+    rw [hop, NodeOp.ofUInt16?_toUInt16] at hcases
+    have hi01 : sk0.kind = .int ∧ sk1.kind = .int ∧ sr.kind = .int := hcases
     have ha0Lt : n.a0.toNat < tid := (hwf.1.2 tid hiSz n hn).2.2 _ (by simp [dagNodeChildIds, har])
     have ha1Lt : n.a1.toNat < tid := (hwf.1.2 tid hiSz n hn).2.2 _ (by simp [dagNodeChildIds, har])
     have hev0 := evalIntNode_of_typed hwf htyp M ρ hc0 hsk0 hi01.1
@@ -874,12 +886,8 @@ theorem evalRealNode_ops {prob : SundanceProb} (hwf : ProbDagWf prob) (htyp : Pr
   · rintro ⟨har, hop⟩
     rw [har] at hbody
     obtain ⟨c0, hc0, sk0, hsk0, hcases⟩ := hbody
-    have hr0 : sk0.kind = .real ∧ sr.kind = .real := by
-      rcases hcases with ⟨ho, _, _⟩ | ⟨ho, _, _⟩ | ⟨_, h0, h1⟩ | ⟨ho, _, _⟩ | ⟨ho, _, _⟩
-      · rw [hop] at ho; cases ho
-      · rw [hop] at ho; cases ho
-      · exact ⟨h0, h1⟩
-      all_goals (rw [hop] at ho; cases ho)
+    rw [hop, NodeOp.ofUInt16?_toUInt16] at hcases
+    have hr0 : sk0.kind = .real ∧ sr.kind = .real := hcases
     have ha0Lt : n.a0.toNat < tid := (hwf.1.2 tid hiSz n hn).2.2 _ (by simp [dagNodeChildIds, har])
     have hev0 := evalRealNode_of_typed hwf htyp M ρ hc0 hsk0 hr0.1
     have hσ := resolveSort_kind_real hsr hr0.2
@@ -890,16 +898,8 @@ theorem evalRealNode_ops {prob : SundanceProb} (hwf : ProbDagWf prob) (htyp : Pr
   · rintro ⟨har, hop⟩
     rw [har] at hbody
     obtain ⟨c0, c1, hc0, hc1, sk0, sk1, hsk0, hsk1, hcases⟩ := hbody
-    have hr01 : sk0.kind = .real ∧ sk1.kind = .real ∧ sr.kind = .real := by
-      rcases hcases with ⟨ho, _, _, _⟩ | ⟨ho, _, _⟩ | ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩ |
-        ⟨_, h0, h1, h2⟩ | ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩
-      · rcases ho with ho | ho | ho | ho <;> (rw [hop] at ho; cases ho)
-      · rcases ho with ho | ho <;> (rw [hop] at ho; cases ho)
-      · rcases ho with ho | ho | ho <;> (rw [hop] at ho; cases ho)
-      · rcases ho with ho | ho | ho | ho <;> (rw [hop] at ho; cases ho)
-      · exact ⟨h0, h1, h2⟩
-      · rcases ho with ho | ho | ho | ho <;> (rw [hop] at ho; cases ho)
-      · rcases ho with ho | ho | ho <;> (rw [hop] at ho; cases ho)
+    rw [hop, NodeOp.ofUInt16?_toUInt16] at hcases
+    have hr01 : sk0.kind = .real ∧ sk1.kind = .real ∧ sr.kind = .real := hcases
     have ha0Lt : n.a0.toNat < tid := (hwf.1.2 tid hiSz n hn).2.2 _ (by simp [dagNodeChildIds, har])
     have ha1Lt : n.a1.toNat < tid := (hwf.1.2 tid hiSz n hn).2.2 _ (by simp [dagNodeChildIds, har])
     have hev0 := evalRealNode_of_typed hwf htyp M ρ hc0 hsk0 hr01.1
@@ -912,16 +912,8 @@ theorem evalRealNode_ops {prob : SundanceProb} (hwf : ProbDagWf prob) (htyp : Pr
   · rintro ⟨har, hop⟩
     rw [har] at hbody
     obtain ⟨c0, c1, hc0, hc1, sk0, sk1, hsk0, hsk1, hcases⟩ := hbody
-    have hr01 : sk0.kind = .real ∧ sk1.kind = .real ∧ sr.kind = .real := by
-      rcases hcases with ⟨ho, _, _, _⟩ | ⟨ho, _, _⟩ | ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩ |
-        ⟨_, h0, h1, h2⟩ | ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩
-      · rcases ho with ho | ho | ho | ho <;> (rw [hop] at ho; cases ho)
-      · rcases ho with ho | ho <;> (rw [hop] at ho; cases ho)
-      · rcases ho with ho | ho | ho <;> (rw [hop] at ho; cases ho)
-      · rcases ho with ho | ho | ho | ho <;> (rw [hop] at ho; cases ho)
-      · exact ⟨h0, h1, h2⟩
-      · rcases ho with ho | ho | ho | ho <;> (rw [hop] at ho; cases ho)
-      · rcases ho with ho | ho | ho <;> (rw [hop] at ho; cases ho)
+    rw [hop, NodeOp.ofUInt16?_toUInt16] at hcases
+    have hr01 : sk0.kind = .real ∧ sk1.kind = .real ∧ sr.kind = .real := hcases
     have ha0Lt : n.a0.toNat < tid := (hwf.1.2 tid hiSz n hn).2.2 _ (by simp [dagNodeChildIds, har])
     have ha1Lt : n.a1.toNat < tid := (hwf.1.2 tid hiSz n hn).2.2 _ (by simp [dagNodeChildIds, har])
     have hev0 := evalRealNode_of_typed hwf htyp M ρ hc0 hsk0 hr01.1
@@ -934,16 +926,8 @@ theorem evalRealNode_ops {prob : SundanceProb} (hwf : ProbDagWf prob) (htyp : Pr
   · rintro ⟨har, hop⟩
     rw [har] at hbody
     obtain ⟨c0, c1, hc0, hc1, sk0, sk1, hsk0, hsk1, hcases⟩ := hbody
-    have hr01 : sk0.kind = .real ∧ sk1.kind = .real ∧ sr.kind = .real := by
-      rcases hcases with ⟨ho, _, _, _⟩ | ⟨ho, _, _⟩ | ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩ |
-        ⟨_, h0, h1, h2⟩ | ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩
-      · rcases ho with ho | ho | ho | ho <;> (rw [hop] at ho; cases ho)
-      · rcases ho with ho | ho <;> (rw [hop] at ho; cases ho)
-      · rcases ho with ho | ho | ho <;> (rw [hop] at ho; cases ho)
-      · rcases ho with ho | ho | ho | ho <;> (rw [hop] at ho; cases ho)
-      · exact ⟨h0, h1, h2⟩
-      · rcases ho with ho | ho | ho | ho <;> (rw [hop] at ho; cases ho)
-      · rcases ho with ho | ho | ho <;> (rw [hop] at ho; cases ho)
+    rw [hop, NodeOp.ofUInt16?_toUInt16] at hcases
+    have hr01 : sk0.kind = .real ∧ sk1.kind = .real ∧ sr.kind = .real := hcases
     have ha0Lt : n.a0.toNat < tid := (hwf.1.2 tid hiSz n hn).2.2 _ (by simp [dagNodeChildIds, har])
     have ha1Lt : n.a1.toNat < tid := (hwf.1.2 tid hiSz n hn).2.2 _ (by simp [dagNodeChildIds, har])
     have hev0 := evalRealNode_of_typed hwf htyp M ρ hc0 hsk0 hr01.1
@@ -953,6 +937,58 @@ theorem evalRealNode_ops {prob : SundanceProb} (hwf : ProbDagWf prob) (htyp : Pr
     rw [evalDagNode_inline2 (probToDag prob) M ρ hn
       (by rw [hop]; exact NodeOp.ofUInt16?_toUInt16 _) hσ har ha0Lt ha1Lt, hev0, hev1]
     rfl
+
+/-- Linear-expression `Int` operators evaluated in `M.R` via `evalRealNode` (homomorphism of
+`RealField.ofInt`). -/
+theorem evalRealNode_int_ops {prob : SundanceProb} (hwf : ProbDagWf prob) (htyp : ProbTyped prob)
+    (M : Model (probToSig prob)) (ρ : VarEnv M) {tid : Nat} {n : NodeRec}
+    (hn : prob.nodes[tid]? = some n) :
+    letI : RealField M.R := M.realField
+    (n.ar = .inline1 ∧ n.op = NodeOp.intNegOp.toUInt16 →
+      evalRealNode prob M ρ tid = -evalRealNode prob M ρ n.a0.toNat) ∧
+    (n.ar = .inline2 ∧ n.op = NodeOp.intAdd.toUInt16 →
+      evalRealNode prob M ρ tid =
+        evalRealNode prob M ρ n.a0.toNat + evalRealNode prob M ρ n.a1.toNat) ∧
+    (n.ar = .inline2 ∧ n.op = NodeOp.intSub.toUInt16 →
+      evalRealNode prob M ρ tid =
+        evalRealNode prob M ρ n.a0.toNat - evalRealNode prob M ρ n.a1.toNat) ∧
+    (n.ar = .inline2 ∧ n.op = NodeOp.intMul.toUInt16 →
+      evalRealNode prob M ρ tid =
+        evalRealNode prob M ρ n.a0.toNat * evalRealNode prob M ρ n.a1.toNat) := by
+  letI : RealField M.R := M.realField
+  have hiSz : tid < prob.nodes.size := by
+    cases Nat.lt_or_ge tid prob.nodes.size with
+    | inl h => exact h | inr h => rw [Array.getElem?_eq_none h] at hn; cases hn
+  obtain ⟨n', hn', sr, hsr, hbody⟩ := htyp.2 tid hiSz
+  rw [hn, Option.some.injEq] at hn'; subst hn'
+  have hops := evalIntNode_ops hwf htyp M ρ hn
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · rintro ⟨har, hop⟩
+    rw [har] at hbody; obtain ⟨c0, hc0, sk0, hsk0, hty⟩ := hbody
+    rw [hop, NodeOp.ofUInt16?_toUInt16] at hty
+    rw [evalRealNode_of_typed_int hwf htyp M ρ hn hsr hty.2,
+      evalRealNode_of_typed_int hwf htyp M ρ hc0 hsk0 hty.1, hops.1 ⟨har, hop⟩, RealField.ofInt_neg]
+  · rintro ⟨har, hop⟩
+    rw [har] at hbody; obtain ⟨c0, c1, hc0, hc1, sk0, sk1, hsk0, hsk1, hty⟩ := hbody
+    rw [hop, NodeOp.ofUInt16?_toUInt16] at hty
+    rw [evalRealNode_of_typed_int hwf htyp M ρ hn hsr hty.2.2,
+      evalRealNode_of_typed_int hwf htyp M ρ hc0 hsk0 hty.1,
+      evalRealNode_of_typed_int hwf htyp M ρ hc1 hsk1 hty.2.1,
+      hops.2.1 ⟨har, hop⟩, RealField.ofInt_add]
+  · rintro ⟨har, hop⟩
+    rw [har] at hbody; obtain ⟨c0, c1, hc0, hc1, sk0, sk1, hsk0, hsk1, hty⟩ := hbody
+    rw [hop, NodeOp.ofUInt16?_toUInt16] at hty
+    rw [evalRealNode_of_typed_int hwf htyp M ρ hn hsr hty.2.2,
+      evalRealNode_of_typed_int hwf htyp M ρ hc0 hsk0 hty.1,
+      evalRealNode_of_typed_int hwf htyp M ρ hc1 hsk1 hty.2.1,
+      hops.2.2.1 ⟨har, hop⟩, RealField.ofInt_sub]
+  · rintro ⟨har, hop⟩
+    rw [har] at hbody; obtain ⟨c0, c1, hc0, hc1, sk0, sk1, hsk0, hsk1, hty⟩ := hbody
+    rw [hop, NodeOp.ofUInt16?_toUInt16] at hty
+    rw [evalRealNode_of_typed_int hwf htyp M ρ hn hsr hty.2.2,
+      evalRealNode_of_typed_int hwf htyp M ρ hc0 hsk0 hty.1,
+      evalRealNode_of_typed_int hwf htyp M ρ hc1 hsk1 hty.2.1,
+      hops.2.2.2 ⟨har, hop⟩, RealField.ofInt_mul]
 
 /-- Pooled `intAdd` evaluates to the sum of its children's `evalIntNode` values. -/
 theorem evalIntNode_pooled_add {prob : SundanceProb} (hwf : ProbDagWf prob) (htyp : ProbTyped prob)
@@ -970,16 +1006,11 @@ theorem evalIntNode_pooled_add {prob : SundanceProb} (hwf : ProbDagWf prob) (hty
   rw [hn, Option.some.injEq] at hn'; subst hn'
   rw [har] at hbody
   obtain ⟨hpLe, hcases⟩ := hbody
+  rw [hop, NodeOp.ofUInt16?_toUInt16] at hcases
   have hpool : sr.kind = .int ∧
       ∀ k < n.a1.toNat, ∃ pk, prob.pool[n.a0.toNat + k]? = some pk ∧
         ∃ ck, prob.nodes[pk.toNat]? = some ck ∧
-        ∃ sk, prob.sorts[ck.sortId.toNat]? = some sk ∧ sk.kind = .int := by
-    rcases hcases with ⟨hq, _, _, _⟩ | ⟨ho, _, _⟩ | ⟨ho, _, _⟩ | ⟨_, hi, ha⟩ | ⟨ho, _, _⟩
-    · rcases hq with ho | ho <;> (rw [hop] at ho; cases ho)
-    · rw [hop] at ho; cases ho
-    · rcases ho with ho | ho | ho <;> (rw [hop] at ho; cases ho)
-    · exact ⟨hi, ha⟩
-    · rw [hop] at ho; cases ho
+        ∃ sk, prob.sorts[ck.sortId.toNat]? = some sk ∧ sk.kind = .int := hcases
   have hchLt := (hwf.1.2 tid hiSz n hn).2.2
   let ids := (prob.pool.extract n.a0.toNat (n.a0.toNat + n.a1.toNat)).toList
   have hmap : (ids.map fun cid =>
@@ -1048,16 +1079,11 @@ theorem evalRealNode_pooled_add {prob : SundanceProb} (hwf : ProbDagWf prob) (ht
   rw [hn, Option.some.injEq] at hn'; subst hn'
   rw [har] at hbody
   obtain ⟨hpLe, hcases⟩ := hbody
+  rw [hop, NodeOp.ofUInt16?_toUInt16] at hcases
   have hpool : sr.kind = .real ∧
       ∀ k < n.a1.toNat, ∃ pk, prob.pool[n.a0.toNat + k]? = some pk ∧
         ∃ ck, prob.nodes[pk.toNat]? = some ck ∧
-        ∃ sk, prob.sorts[ck.sortId.toNat]? = some sk ∧ sk.kind = .real := by
-    rcases hcases with ⟨hq, _, _, _⟩ | ⟨ho, _, _⟩ | ⟨ho, _, _⟩ | ⟨ho, _, _⟩ | ⟨_, hr, ha⟩
-    · rcases hq with ho | ho <;> (rw [hop] at ho; cases ho)
-    · rw [hop] at ho; cases ho
-    · rcases ho with ho | ho | ho <;> (rw [hop] at ho; cases ho)
-    · rw [hop] at ho; cases ho
-    · exact ⟨hr, ha⟩
+        ∃ sk, prob.sorts[ck.sortId.toNat]? = some sk ∧ sk.kind = .real := hcases
   have hchLt := (hwf.1.2 tid hiSz n hn).2.2
   let ids := (prob.pool.extract n.a0.toNat (n.a0.toNat + n.a1.toNat)).toList
   have hmap : (ids.map fun cid =>
@@ -1101,12 +1127,55 @@ theorem evalRealNode_pooled_add {prob : SundanceProb} (hwf : ProbDagWf prob) (ht
   rw [evalDagNode_pooled_other (probToDag prob) M ρ hn
     (by rw [hop]; exact NodeOp.ofUInt16?_toUInt16 _) hσ har hpLe (by decide) (by decide)]
   change (match evalPooledOp (probToDag prob) M .realAdd .real _ (ids.map _) with
-    | some ⟨.real, x⟩ => x | _ => 0) = _
+    | some ⟨.real, x⟩ => x | some ⟨.int, a⟩ => RealField.ofInt a | _ => 0) = _
   simp only [evalPooledOp, hmap, Option.map_some]
   suffices ∀ l : List M.R, Reals.realAddN l = l.foldr (· + ·) 0 from this _
   intro l; induction l with
   | nil => rfl
   | cons x xs ih => simp [Reals.realAddN, ih]
+
+/-- Pooled `intAdd` evaluated in `M.R` via `evalRealNode`. -/
+theorem evalRealNode_pooled_int_add {prob : SundanceProb} (hwf : ProbDagWf prob)
+    (htyp : ProbTyped prob) (M : Model (probToSig prob)) (ρ : VarEnv M)
+    {tid : Nat} {n : NodeRec} (hn : prob.nodes[tid]? = some n)
+    (hop : n.op = NodeOp.intAdd.toUInt16) (har : n.ar = .pooled) :
+    letI : RealField M.R := M.realField
+    evalRealNode prob M ρ tid =
+      ((prob.pool.extract n.a0.toNat (n.a0.toNat + n.a1.toNat)).toList.map
+        (fun cid => evalRealNode prob M ρ cid.toNat)).foldr (· + ·) 0 := by
+  letI : RealField M.R := M.realField
+  have hiSz : tid < prob.nodes.size := by
+    cases Nat.lt_or_ge tid prob.nodes.size with
+    | inl h => exact h | inr h => rw [Array.getElem?_eq_none h] at hn; cases hn
+  obtain ⟨n', hn', sr, hsr, hbody⟩ := htyp.2 tid hiSz
+  rw [hn, Option.some.injEq] at hn'; subst hn'; rw [har] at hbody
+  obtain ⟨hpLe, hty⟩ := hbody
+  rw [hop, NodeOp.ofUInt16?_toUInt16] at hty
+  rw [evalRealNode_of_typed_int hwf htyp M ρ hn hsr hty.1,
+    evalIntNode_pooled_add hwf htyp M ρ hn hop har]
+  have hfold : ∀ (l : List UInt32),
+      (∀ cid ∈ l, evalRealNode prob M ρ cid.toNat =
+        RealField.ofInt (evalIntNode prob M ρ cid.toNat)) →
+      RealField.ofInt ((l.map fun cid => evalIntNode prob M ρ cid.toNat).foldr (· + ·) 0) =
+        (l.map fun cid => evalRealNode prob M ρ cid.toNat).foldr (· + ·) 0 := by
+    intro l hl
+    induction l with
+    | nil => exact RealField.ofInt_zero
+    | cons c cs ih =>
+      simp only [List.map_cons, List.foldr_cons, RealField.ofInt_add]
+      rw [hl c List.mem_cons_self, ih (fun x hx => hl x (List.mem_cons_of_mem _ hx))]
+  apply hfold
+  intro cid hcid
+  rw [Array.mem_toList_iff] at hcid
+  obtain ⟨k, hk, rfl⟩ := Array.mem_iff_getElem.mp hcid
+  have hkLt : k < n.a1.toNat := by simp only [Array.size_extract] at hk; omega
+  obtain ⟨pk, hpk, ck, hck, sk, hsk, hki⟩ := hty.2 k hkLt
+  have hpkEq : (prob.pool.extract n.a0.toNat (n.a0.toNat + n.a1.toNat))[k] = pk := by
+    rw [Array.getElem_extract]
+    have hltP : n.a0.toNat + k < prob.pool.size := by omega
+    rw [Array.getElem?_eq_getElem hltP, Option.some.injEq] at hpk; exact hpk
+  rw [hpkEq]
+  exact evalRealNode_of_typed_int hwf htyp M ρ hck hsk hki
 
 /-- Arithmetic comparison evaluation (`intLe`/`intLt`/`intGe`/`intGt`/`eq` on `Int`). -/
 theorem evalBoolNode_int_cmp {prob : SundanceProb} (hwf : ProbDagWf prob) (htyp : ProbTyped prob)
@@ -1147,21 +1216,8 @@ theorem evalBoolNode_int_cmp {prob : SundanceProb} (hwf : ProbDagWf prob) (htyp 
       (op = .intLe ∨ op = .intLt ∨ op = .intGe ∨ op = .intGt) → n.op = op.toUInt16 →
       sk1.kind = .int ∧ sr.kind = .bool := by
     intro op hop' hop
-    rcases hcases with ⟨ho, _, _, _⟩ | ⟨ho, _, _⟩ | ⟨ho, _, _, _⟩ | ⟨_, _, h1, h2⟩ |
-      ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩
-    · rcases hop' with rfl | rfl | rfl | rfl <;>
-        rcases ho with ho | ho | ho | ho <;> (rw [hop] at ho; cases ho)
-    · rcases hop' with rfl | rfl | rfl | rfl <;>
-        rcases ho with ho | ho <;> (rw [hop] at ho; cases ho)
-    · rcases hop' with rfl | rfl | rfl | rfl <;>
-        rcases ho with ho | ho | ho <;> (rw [hop] at ho; cases ho)
-    · exact ⟨h1, h2⟩
-    · rcases hop' with rfl | rfl | rfl | rfl <;>
-        rcases ho with ho | ho | ho <;> (rw [hop] at ho; cases ho)
-    · rcases hop' with rfl | rfl | rfl | rfl <;>
-        rcases ho with ho | ho | ho | ho <;> (rw [hop] at ho; cases ho)
-    · rcases hop' with rfl | rfl | rfl | rfl <;>
-        rcases ho with ho | ho | ho <;> (rw [hop] at ho; cases ho)
+    rw [hop, NodeOp.ofUInt16?_toUInt16] at hcases
+    rcases hop' with rfl | rfl | rfl | rfl <;> exact ⟨hcases.2.1, hcases.2.2⟩
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · intro hop
     obtain ⟨hi1, hb⟩ := hcmp .intLe (Or.inl rfl) hop
@@ -1197,15 +1253,7 @@ theorem evalBoolNode_int_cmp {prob : SundanceProb} (hwf : ProbDagWf prob) (htyp 
       hev0, hev1]; rfl
   · intro hop
     have heqS : c0.sortId = c1.sortId := by
-      rcases hcases with ⟨ho, _, _, _⟩ | ⟨_, h, _⟩ | ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩ |
-        ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩
-      · rcases ho with ho | ho | ho | ho <;> (rw [hop] at ho; cases ho)
-      · exact h
-      · rcases ho with ho | ho | ho <;> (rw [hop] at ho; cases ho)
-      · rcases ho with ho | ho | ho | ho <;> (rw [hop] at ho; cases ho)
-      · rcases ho with ho | ho | ho <;> (rw [hop] at ho; cases ho)
-      · rcases ho with ho | ho | ho | ho <;> (rw [hop] at ho; cases ho)
-      · rcases ho with ho | ho | ho <;> (rw [hop] at ho; cases ho)
+      rw [hop, NodeOp.ofUInt16?_toUInt16] at hcases; exact hcases.1
     have hev1 := evalIntNode_of_typed hwf htyp M ρ hc1 (by rwa [← heqS]) hi0
     rw [evalBoolNode_eq_iff hwf htyp M ρ hn hop har, hev0, hev1]
     constructor
@@ -1253,21 +1301,8 @@ theorem evalBoolNode_real_cmp {prob : SundanceProb} (hwf : ProbDagWf prob) (htyp
       (op = .realLe ∨ op = .realLt ∨ op = .realGe ∨ op = .realGt) → n.op = op.toUInt16 →
       sk1.kind = .real ∧ sr.kind = .bool := by
     intro op hop' hop
-    rcases hcases with ⟨ho, _, _, _⟩ | ⟨ho, _, _⟩ | ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩ |
-      ⟨ho, _, _, _⟩ | ⟨_, _, h1, h2⟩ | ⟨ho, _, _, _⟩
-    · rcases hop' with rfl | rfl | rfl | rfl <;>
-        rcases ho with ho | ho | ho | ho <;> (rw [hop] at ho; cases ho)
-    · rcases hop' with rfl | rfl | rfl | rfl <;>
-        rcases ho with ho | ho <;> (rw [hop] at ho; cases ho)
-    · rcases hop' with rfl | rfl | rfl | rfl <;>
-        rcases ho with ho | ho | ho <;> (rw [hop] at ho; cases ho)
-    · rcases hop' with rfl | rfl | rfl | rfl <;>
-        rcases ho with ho | ho | ho | ho <;> (rw [hop] at ho; cases ho)
-    · rcases hop' with rfl | rfl | rfl | rfl <;>
-        rcases ho with ho | ho | ho <;> (rw [hop] at ho; cases ho)
-    · exact ⟨h1, h2⟩
-    · rcases hop' with rfl | rfl | rfl | rfl <;>
-        rcases ho with ho | ho | ho <;> (rw [hop] at ho; cases ho)
+    rw [hop, NodeOp.ofUInt16?_toUInt16] at hcases
+    rcases hop' with rfl | rfl | rfl | rfl <;> exact ⟨hcases.2.1, hcases.2.2⟩
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · intro hop
     obtain ⟨hr1, hb⟩ := hcmp .realLe (Or.inl rfl) hop
@@ -1303,15 +1338,7 @@ theorem evalBoolNode_real_cmp {prob : SundanceProb} (hwf : ProbDagWf prob) (htyp
       hev0, hev1]; rfl
   · intro hop
     have heqS : c0.sortId = c1.sortId := by
-      rcases hcases with ⟨ho, _, _, _⟩ | ⟨_, h, _⟩ | ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩ |
-        ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩
-      · rcases ho with ho | ho | ho | ho <;> (rw [hop] at ho; cases ho)
-      · exact h
-      · rcases ho with ho | ho | ho <;> (rw [hop] at ho; cases ho)
-      · rcases ho with ho | ho | ho | ho <;> (rw [hop] at ho; cases ho)
-      · rcases ho with ho | ho | ho <;> (rw [hop] at ho; cases ho)
-      · rcases ho with ho | ho | ho | ho <;> (rw [hop] at ho; cases ho)
-      · rcases ho with ho | ho | ho <;> (rw [hop] at ho; cases ho)
+      rw [hop, NodeOp.ofUInt16?_toUInt16] at hcases; exact hcases.1
     have hev1 := evalRealNode_of_typed hwf htyp M ρ hc1 (by rwa [← heqS]) hr0
     rw [evalBoolNode_eq_iff hwf htyp M ρ hn hop har, hev0, hev1]
     constructor
@@ -1501,6 +1528,22 @@ theorem lfk_atom_holds_of_acc_zero_real {R : Type} [RealField R]
     rwa [← Lean.Grind.AddCommGroup.sub_eq_add_neg, Lean.Grind.AddCommGroup.add_neg_cancel] at h
   · rcases hrel with ⟨h, _⟩ | ⟨h, _⟩ | ⟨_, heq⟩ <;> try omega
     rw [hden, heq, Lean.Grind.AddCommGroup.sub_self]
+
+/-- Tightened integer strict inequality `ai < bi` lifted to `1 + ofInt ai - ofInt bi ≤ 0` in
+`[RealField R]` (for mixed `QF_LIRA` `Int` atoms in `arith_sort = 1`). -/
+theorem lfk_atom_holds_of_acc_zero_real_tight {R : Type} [RealField R]
+    {ctx : Lean.Grind.Linarith.Context R} {ts : List Linarith.LinTerm}
+    {ai bi : Int} (hlt : ai < bi)
+    (hden : Linarith.denoteTerms ctx ts = 1 + RealField.ofInt ai - RealField.ofInt bi) :
+    Linarith.LinHyp.holds ctx ⟨.le, ts⟩ := by
+  unfold Linarith.LinHyp.holds
+  rw [hden]
+  have hleZ : (1 + ai : Int) ≤ bi := by omega
+  have hleR : RealField.ofInt (R := R) (1 + ai) ≤ RealField.ofInt bi :=
+    RealField.ofInt_le_iff.mpr hleZ
+  rw [RealField.ofInt_add, RealField.ofInt_one] at hleR
+  have h := Lean.Grind.OrderedAdd.add_le_left hleR (-RealField.ofInt bi)
+  rwa [← Lean.Grind.AddCommGroup.sub_eq_add_neg, Lean.Grind.AddCommGroup.add_neg_cancel] at h
 
 /-- Worklist conservation helper for `evalLinStack`. -/
 theorem evalLinStack_append_single {α : Type} [Lean.Grind.IntModule α]

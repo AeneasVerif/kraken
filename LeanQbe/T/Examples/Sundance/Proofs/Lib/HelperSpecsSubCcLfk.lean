@@ -116,8 +116,21 @@ def scJustifyEqSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
                 evalDagNode (probToDag prob) M (defaultVarEnv M) t2.toNat) →
         Q (rc, ⟨⟩) m
 
+/-- `sc_lin_mul_i64(a, b)`: overflow-safe bounded signed multiplication (`|a|, |b|, |a*b| < 2^52`),
+encoded as `1 | ((a * b + 2^52) << 1)`. -/
+def scLinMulI64Spec : Spec [i64, i64] [i64] :=
+  fun ⟨a, b, ⟨⟩⟩ m Q _ =>
+    ∀ (r : BitVec 64),
+      ((r &&& 1#64) = 1#64 →
+        let pv : Int := ((r >>> (1 : BitVec 64)).toNat : Int) - 0x10000000000000;
+        (-0x10000000000000) < pv ∧ pv < 0x10000000000000 ∧
+        (r >>> (1 : BitVec 64)).toNat < 0x20000000000000 ∧
+        pv = a.toInt * b.toInt) →
+      Q (r, ⟨⟩) m
+
 /-- `sc_lin_read_const(prob_ptr, node_off, lit_off, n_lit, tid, arith_sort)`:
-decodes a small integer/real literal (`|cv| < 2^28`) encoded as `1 | ((cv + 2^28) << 1)`. -/
+decodes an integer, `to_real(int)`, or canonical real literal (`|cv| < 2^52`) encoded as
+`1 | ((cv + 2^52) << 1)`. -/
 def scLinReadConstSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun ⟨probPtr, nodeOff, litOff, nLit, tid, arithSort, ⟨⟩⟩ m Q _ =>
     ∃ (prob : SundanceProb) (probBytes : List UInt8) (R : Mem 64 → Prop),
@@ -130,9 +143,9 @@ def scLinReadConstSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
       arithSort.toNat ≤ 1 ∧
       ∀ (r : BitVec 64),
         ((r &&& 1#64) = 1#64 →
-          let cv : Int := ((r >>> (1 : BitVec 64)).toNat : Int) - 0x10000000;
-          (-0x10000000) < cv ∧ cv < 0x10000000 ∧
-          (r >>> (1 : BitVec 64)).toNat < 0x20000000 ∧
+          let cv : Int := ((r >>> (1 : BitVec 64)).toNat : Int) - 0x10000000000000;
+          (-0x10000000000000) < cv ∧ cv < 0x10000000000000 ∧
+          (r >>> (1 : BitVec 64)).toNat < 0x20000000000000 ∧
           ∀ (M : Model (probToSig prob)) (ρ : VarEnv M),
             let _ : RealField M.R := M.realField
             if arithSort = 0#64 then
@@ -160,13 +173,13 @@ def scLinAccumExprSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
       rootTid.toNat < prob.nodes.size ∧
       (∃ rn : NodeRec, prob.nodes[rootTid.toNat]? = some rn ∧
         ∃ rsr : SortRec, prob.sorts[rn.sortId.toNat]? = some rsr ∧
-          rsr.kind = if arithSort = 0 then .int else .real) ∧
+          ArithSortKindOk arithSort rsr.kind) ∧
       (∀ v, 1 ≤ v → v < nVars →
         let vt := (rd32Bs vmapBytes (4 * (1 + v))).toNat
         vt < prob.nodes.size ∧
         ∃ vn : NodeRec, prob.nodes[vt]? = some vn ∧
         ∃ vsr : SortRec, prob.sorts[vn.sortId.toNat]? = some vsr ∧
-          vsr.kind = if arithSort = 0 then .int else .real) ∧
+          ArithSortKindOk arithSort vsr.kind) ∧
       (∀ v < nVars, -0x10000000000000 < (accWs.getD v 0#64).toInt ∧
         (accWs.getD v 0#64).toInt < 0x10000000000000) ∧
       ∀ (rc : BitVec 64) (accWs' : List (BitVec 64)) (m' : Mem 64),
@@ -216,7 +229,7 @@ def scMatchLfkAtomSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
         vt < prob.nodes.size ∧
         ∃ vn : NodeRec, prob.nodes[vt]? = some vn ∧
         ∃ vsr : SortRec, prob.sorts[vn.sortId.toNat]? = some vsr ∧
-          vsr.kind = if arithSort = 0 then .int else .real) ∧
+          ArithSortKindOk arithSort vsr.kind) ∧
       ∀ (rc : BitVec 64) (m' : Mem 64),
         (rc = 0#64 ∨ rc = 1#64) →
         (bytes probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆ bytes hypPtr hypBytes ⋆
@@ -265,7 +278,7 @@ def scJustifyLfkHypSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
         vt < prob.nodes.size ∧
         ∃ vn : NodeRec, prob.nodes[vt]? = some vn ∧
         ∃ vsr : SortRec, prob.sorts[vn.sortId.toNat]? = some vsr ∧
-          vsr.kind = if arithSort = 0 then .int else .real) ∧
+          ArithSortKindOk arithSort vsr.kind) ∧
       (SundanceStateAt st.workPtr st ⋆ bytes st.probPtr probBytes ⋆
         bytes st.certPtr (certBytes.take cert.hdr.layout.auxOff) ⋆
         bytes vmapPtr vmapBytes ⋆ bytes hypPtr hypBytes ⋆
@@ -310,7 +323,7 @@ def scValidateVmapSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
             vt < prob.nodes.size ∧
             ∃ vn : NodeRec, prob.nodes[vt]? = some vn ∧
             ∃ vsr : SortRec, prob.sorts[vn.sortId.toNat]? = some vsr ∧
-              vsr.kind = if arithSort = 0#64 then .int else .real) →
+              ArithSortKindOk arithSort.toNat vsr.kind) →
         Q (rc, ⟨⟩) m
 
 /-- `sc_check_ord_edges(state_ptr, soff, ord_ptr, vmap_ptr, nv_and_sort, scratch_ptr)`:
@@ -342,7 +355,7 @@ def scCheckOrdEdgesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
         vt < prob.nodes.size ∧
         ∃ vn : NodeRec, prob.nodes[vt]? = some vn ∧
         ∃ vsr : SortRec, prob.sorts[vn.sortId.toNat]? = some vsr ∧
-          vsr.kind = if arithSort = 0 then .int else .real) ∧
+          ArithSortKindOk arithSort vsr.kind) ∧
       (SundanceStateAt st.workPtr st ⋆ bytes st.probPtr probBytes ⋆
         bytes st.certPtr (certBytes.take cert.hdr.layout.auxOff) ⋆
         bytes ordPtr ordBytes ⋆ bytes vmapPtr vmapBytes ⋆
@@ -463,6 +476,7 @@ public section
 theorem scEqMatchesSpec_xfree : scEqMatchesSpec.XFree := fun _ _ _ _ _ h => h
 theorem scLitJustifiesEqSpec_xfree : scLitJustifiesEqSpec.XFree := fun _ _ _ _ _ h => h
 theorem scJustifyEqSpec_xfree : scJustifyEqSpec.XFree := fun _ _ _ _ _ h => h
+theorem scLinMulI64Spec_xfree : scLinMulI64Spec.XFree := fun _ _ _ _ _ h => h
 theorem scLinReadConstSpec_xfree : scLinReadConstSpec.XFree := fun _ _ _ _ _ h => h
 theorem scLinAccumExprSpec_xfree : scLinAccumExprSpec.XFree := fun _ _ _ _ _ h => h
 theorem scMatchLfkAtomSpec_xfree : scMatchLfkAtomSpec.XFree := fun _ _ _ _ _ h => h

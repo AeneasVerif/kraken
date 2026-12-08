@@ -251,6 +251,33 @@ u64 sc_check_sub_cc(u64 state_ptr, u64 step_idx) {
                         st->work_ptr + st->sub_work_off, st->sub_work_len);
 }
 
+u64 sc_lin_mul_i64(i64 a, i64 b) {
+  if (a <= -0x10000000000000LL || a >= 0x10000000000000LL ||
+      b <= -0x10000000000000LL || b >= 0x10000000000000LL) {
+    return 0ULL;
+  }
+  i64 prod = 0LL;
+  if (a == 1LL) {
+    prod = b;
+  } else if (a == -1LL) {
+    prod = -b;
+  } else if (b == 1LL) {
+    prod = a;
+  } else if (b == -1LL) {
+    prod = -a;
+  } else {
+    if (a <= -0x10000000LL || a >= 0x10000000LL ||
+        b <= -0x10000000LL || b >= 0x10000000LL) {
+      return 0ULL;
+    }
+    prod = a * b;
+    if (prod <= -0x10000000000000LL || prod >= 0x10000000000000LL) {
+      return 0ULL;
+    }
+  }
+  return 1ULL | (((u64)(prod + 0x10000000000000LL)) << 1ULL);
+}
+
 u64 sc_lin_read_const(u64 prob_ptr, u64 node_off, u64 lit_off, u64 n_lit,
                       u64 tid, u64 arith_sort) {
   u64 rec = node_off + tid * 16ULL;
@@ -259,32 +286,38 @@ u64 sc_lin_read_const(u64 prob_ptr, u64 node_off, u64 lit_off, u64 n_lit,
   u64 w2 = sc_rd32(prob_ptr, rec + 8ULL);
   u64 op = w2 & 0xFFFFULL;
   u64 ar = w2 >> 16ULL;
-  if (ar != SC_AR_LITERAL) { return 0ULL; }
-  if (arith_sort == 0ULL) {
-    if (op == SC_OP_INT_POS && a1 == 0ULL && a0 <= n_lit) {
-      return 1ULL | (0x10000000ULL << 1ULL);
-    }
-    if ((op == SC_OP_INT_POS || op == SC_OP_INT_NEG) && a1 == 1ULL && a0 < n_lit) {
-      u64 mag = sc_rd64(prob_ptr, lit_off + a0 * 8ULL);
-      if (op == SC_OP_INT_NEG && mag == 0ULL) { return 0ULL; }
-      if (mag >= 0x10000000ULL) { return 0ULL; }
-      return (op == SC_OP_INT_POS) ? (1ULL | ((mag + 0x10000000ULL) << 1ULL))
-                                   : (1ULL | ((0x10000000ULL - mag) << 1ULL));
-    }
-    return 0ULL;
+  if (arith_sort != 0ULL && ar == SC_AR_INLINE1 && op == SC_OP_TO_REAL) {
+    rec = node_off + a0 * 16ULL;
+    a0 = sc_rd32(prob_ptr, rec);
+    a1 = sc_rd32(prob_ptr, rec + 4ULL);
+    w2 = sc_rd32(prob_ptr, rec + 8ULL);
+    op = w2 & 0xFFFFULL;
+    ar = w2 >> 16ULL;
   }
+  if (ar != SC_AR_LITERAL) { return 0ULL; }
+  if (op == SC_OP_INT_POS && a1 == 0ULL && a0 <= n_lit) {
+    return 1ULL | (0x10000000000000ULL << 1ULL);
+  }
+  if ((op == SC_OP_INT_POS || op == SC_OP_INT_NEG) && a1 == 1ULL && a0 < n_lit) {
+    u64 mag = sc_rd64(prob_ptr, lit_off + a0 * 8ULL);
+    if (op == SC_OP_INT_NEG && mag == 0ULL) { return 0ULL; }
+    if (mag >= 0x10000000000000ULL) { return 0ULL; }
+    return (op == SC_OP_INT_POS) ? (1ULL | ((mag + 0x10000000000000ULL) << 1ULL))
+                                 : (1ULL | ((0x10000000000000ULL - mag) << 1ULL));
+  }
+  if (arith_sort == 0ULL) { return 0ULL; }
   if (op == SC_OP_REAL_LIT && a1 == 0ULL && a0 <= n_lit) {
-    return 1ULL | (0x10000000ULL << 1ULL);
+    return 1ULL | (0x10000000000000ULL << 1ULL);
   }
   if (op == SC_OP_REAL_LIT && a1 == 3ULL && a0 <= n_lit && 3ULL <= n_lit - a0) {
     u64 hdr = sc_rd64(prob_ptr, lit_off + a0 * 8ULL);
     u64 mag = sc_rd64(prob_ptr, lit_off + (a0 + 1ULL) * 8ULL);
     u64 den = sc_rd64(prob_ptr, lit_off + (a0 + 2ULL) * 8ULL);
-    if ((hdr != 2ULL && hdr != 3ULL) || mag == 0ULL || mag >= 0x10000000ULL || den != 1ULL) {
+    if ((hdr != 2ULL && hdr != 3ULL) || mag == 0ULL || mag >= 0x10000000000000ULL || den != 1ULL) {
       return 0ULL;
     }
-    return (hdr == 2ULL) ? (1ULL | ((mag + 0x10000000ULL) << 1ULL))
-                         : (1ULL | ((0x10000000ULL - mag) << 1ULL));
+    return (hdr == 2ULL) ? (1ULL | ((mag + 0x10000000000000ULL) << 1ULL))
+                         : (1ULL | ((0x10000000000000ULL - mag) << 1ULL));
   }
   return 0ULL;
 }
@@ -293,6 +326,7 @@ u64 sc_lin_accum_expr(u64 prob_ptr, u64 root_tid, i64 scale,
                       u64 vmap_ptr, u64 nv_and_sort, u64 scratch_ptr) {
   u64 n_vars = nv_and_sort & 0xFFFFFFFFULL;
   u64 arith_sort = nv_and_sort >> 32ULL;
+  u64 sort_off = sc_prob_section_off(prob_ptr, 0ULL);
   u64 node_off = sc_prob_section_off(prob_ptr, 2ULL);
   u64 pool_off = sc_prob_section_off(prob_ptr, 3ULL);
   u64 lit_off = sc_prob_section_off(prob_ptr, 4ULL);
@@ -308,7 +342,7 @@ u64 sc_lin_accum_expr(u64 prob_ptr, u64 root_tid, i64 scale,
     sp = sp - 1ULL;
     u64 tid = stk[sp * 2ULL];
     i64 sc = (i64)stk[sp * 2ULL + 1ULL];
-    if (sc <= -0x10000000LL || sc >= 0x10000000LL) { return 0ULL; }
+    if (sc <= -0x10000000000000LL || sc >= 0x10000000000000LL) { return 0ULL; }
     u64 matched_var = 0ULL;
     u64 v = 1ULL;
     while (v < n_vars) {
@@ -325,8 +359,10 @@ u64 sc_lin_accum_expr(u64 prob_ptr, u64 root_tid, i64 scale,
     if (matched_var == 0ULL) {
       u64 cenc = sc_lin_read_const(prob_ptr, node_off, lit_off, n_lit, tid, arith_sort);
       if ((cenc & 1ULL) == 1ULL) {
-        i64 cv = (i64)(cenc >> 1ULL) - 0x10000000LL;
-        i64 prod = sc * cv;
+        i64 cv = (i64)(cenc >> 1ULL) - 0x10000000000000LL;
+        u64 penc = sc_lin_mul_i64(sc, cv);
+        if ((penc & 1ULL) == 0ULL) { return 0ULL; }
+        i64 prod = (i64)(penc >> 1ULL) - 0x10000000000000LL;
         i64 nv = acc[0] + prod;
         if (nv <= -0x10000000000000LL || nv >= 0x10000000000000LL) { return 0ULL; }
         acc[0] = nv;
@@ -335,62 +371,74 @@ u64 sc_lin_accum_expr(u64 prob_ptr, u64 root_tid, i64 scale,
         u64 a0 = sc_rd32(prob_ptr, rec);
         u64 a1 = sc_rd32(prob_ptr, rec + 4ULL);
         u64 w2 = sc_rd32(prob_ptr, rec + 8ULL);
+        u64 sid = sc_rd32(prob_ptr, rec + 12ULL);
         u64 op = w2 & 0xFFFFULL;
         u64 ar = w2 >> 16ULL;
-        u64 op_neg = (arith_sort == 0ULL) ? SC_OP_INT_NEGOP : SC_OP_REAL_NEGOP;
-        u64 op_add = (arith_sort == 0ULL) ? SC_OP_INT_ADD : SC_OP_REAL_ADD;
-        u64 op_sub = (arith_sort == 0ULL) ? SC_OP_INT_SUB : SC_OP_REAL_SUB;
-        u64 op_mul = (arith_sort == 0ULL) ? SC_OP_INT_MUL : SC_OP_REAL_MUL;
-        if (ar == SC_AR_INLINE1 && op == op_neg) {
+        if (arith_sort != 0ULL && ar == SC_AR_INLINE1 && op == SC_OP_TO_REAL) {
           if (sp >= 64ULL) { return 0ULL; }
           stk[sp * 2ULL] = a0;
-          stk[sp * 2ULL + 1ULL] = (u64)(-sc);
+          stk[sp * 2ULL + 1ULL] = (u64)sc;
           sp = sp + 1ULL;
-        } else if (ar == SC_AR_INLINE2 && op == op_add) {
-          if (sp + 2ULL > 64ULL) { return 0ULL; }
-          stk[sp * 2ULL] = a0;
-          stk[sp * 2ULL + 1ULL] = (u64)sc;
-          stk[(sp + 1ULL) * 2ULL] = a1;
-          stk[(sp + 1ULL) * 2ULL + 1ULL] = (u64)sc;
-          sp = sp + 2ULL;
-        } else if (ar == SC_AR_POOLED && op == op_add) {
-          if (sp + a1 > 64ULL) { return 0ULL; }
-          u64 k = 0ULL;
-          while (k < a1) {
-            stk[sp * 2ULL] = sc_rd32(prob_ptr, pool_off + (a0 + k) * 4ULL);
-            stk[sp * 2ULL + 1ULL] = (u64)sc;
-            sp = sp + 1ULL;
-            k = k + 1ULL;
-          }
-        } else if (ar == SC_AR_INLINE2 && op == op_sub) {
-          if (sp + 2ULL > 64ULL) { return 0ULL; }
-          stk[sp * 2ULL] = a0;
-          stk[sp * 2ULL + 1ULL] = (u64)sc;
-          stk[(sp + 1ULL) * 2ULL] = a1;
-          stk[(sp + 1ULL) * 2ULL + 1ULL] = (u64)(-sc);
-          sp = sp + 2ULL;
-        } else if (ar == SC_AR_INLINE2 && op == op_mul) {
-          u64 c0 = sc_lin_read_const(prob_ptr, node_off, lit_off, n_lit, a0, arith_sort);
-          u64 c1 = sc_lin_read_const(prob_ptr, node_off, lit_off, n_lit, a1, arith_sort);
-          if ((c0 & 1ULL) == 1ULL && sp < 64ULL) {
-            i64 cv = (i64)(c0 >> 1ULL) - 0x10000000LL;
-            i64 nsc = sc * cv;
-            if (nsc <= -0x10000000LL || nsc >= 0x10000000LL) { return 0ULL; }
-            stk[sp * 2ULL] = a1;
-            stk[sp * 2ULL + 1ULL] = (u64)nsc;
-            sp = sp + 1ULL;
-          } else if ((c1 & 1ULL) == 1ULL && sp < 64ULL) {
-            i64 cv = (i64)(c1 >> 1ULL) - 0x10000000LL;
-            i64 nsc = sc * cv;
-            if (nsc <= -0x10000000LL || nsc >= 0x10000000LL) { return 0ULL; }
+        } else {
+          u64 tid_sk = sc_rd32(prob_ptr, sort_off + sid * 16ULL + 4ULL);
+          u64 use_int = (arith_sort == 0ULL || tid_sk == SC_SORT_INT) ? 1ULL : 0ULL;
+          u64 op_neg = (use_int == 1ULL) ? SC_OP_INT_NEGOP : SC_OP_REAL_NEGOP;
+          u64 op_add = (use_int == 1ULL) ? SC_OP_INT_ADD : SC_OP_REAL_ADD;
+          u64 op_sub = (use_int == 1ULL) ? SC_OP_INT_SUB : SC_OP_REAL_SUB;
+          u64 op_mul = (use_int == 1ULL) ? SC_OP_INT_MUL : SC_OP_REAL_MUL;
+          if (ar == SC_AR_INLINE1 && op == op_neg) {
+            if (sp >= 64ULL) { return 0ULL; }
             stk[sp * 2ULL] = a0;
-            stk[sp * 2ULL + 1ULL] = (u64)nsc;
+            stk[sp * 2ULL + 1ULL] = (u64)(-sc);
             sp = sp + 1ULL;
+          } else if (ar == SC_AR_INLINE2 && op == op_add) {
+            if (sp + 2ULL > 64ULL) { return 0ULL; }
+            stk[sp * 2ULL] = a0;
+            stk[sp * 2ULL + 1ULL] = (u64)sc;
+            stk[(sp + 1ULL) * 2ULL] = a1;
+            stk[(sp + 1ULL) * 2ULL + 1ULL] = (u64)sc;
+            sp = sp + 2ULL;
+          } else if (ar == SC_AR_POOLED && op == op_add) {
+            if (sp + a1 > 64ULL) { return 0ULL; }
+            u64 k = 0ULL;
+            while (k < a1) {
+              stk[sp * 2ULL] = sc_rd32(prob_ptr, pool_off + (a0 + k) * 4ULL);
+              stk[sp * 2ULL + 1ULL] = (u64)sc;
+              sp = sp + 1ULL;
+              k = k + 1ULL;
+            }
+          } else if (ar == SC_AR_INLINE2 && op == op_sub) {
+            if (sp + 2ULL > 64ULL) { return 0ULL; }
+            stk[sp * 2ULL] = a0;
+            stk[sp * 2ULL + 1ULL] = (u64)sc;
+            stk[(sp + 1ULL) * 2ULL] = a1;
+            stk[(sp + 1ULL) * 2ULL + 1ULL] = (u64)(-sc);
+            sp = sp + 2ULL;
+          } else if (ar == SC_AR_INLINE2 && op == op_mul) {
+            u64 c0 = sc_lin_read_const(prob_ptr, node_off, lit_off, n_lit, a0, arith_sort);
+            u64 c1 = sc_lin_read_const(prob_ptr, node_off, lit_off, n_lit, a1, arith_sort);
+            if ((c0 & 1ULL) == 1ULL && sp < 64ULL) {
+              i64 cv = (i64)(c0 >> 1ULL) - 0x10000000000000LL;
+              u64 nenc = sc_lin_mul_i64(sc, cv);
+              if ((nenc & 1ULL) == 0ULL) { return 0ULL; }
+              i64 nsc = (i64)(nenc >> 1ULL) - 0x10000000000000LL;
+              stk[sp * 2ULL] = a1;
+              stk[sp * 2ULL + 1ULL] = (u64)nsc;
+              sp = sp + 1ULL;
+            } else if ((c1 & 1ULL) == 1ULL && sp < 64ULL) {
+              i64 cv = (i64)(c1 >> 1ULL) - 0x10000000000000LL;
+              u64 nenc = sc_lin_mul_i64(sc, cv);
+              if ((nenc & 1ULL) == 0ULL) { return 0ULL; }
+              i64 nsc = (i64)(nenc >> 1ULL) - 0x10000000000000LL;
+              stk[sp * 2ULL] = a0;
+              stk[sp * 2ULL + 1ULL] = (u64)nsc;
+              sp = sp + 1ULL;
+            } else {
+              return 0ULL;
+            }
           } else {
             return 0ULL;
           }
-        } else {
-          return 0ULL;
         }
       }
     }
@@ -417,15 +465,20 @@ u64 sc_match_lfk_atom(u64 prob_ptr, u64 atom_tid, u64 neg_and_sort,
   if ((w2 >> 16ULL) != SC_AR_INLINE2) { return 0ULL; }
   u64 sort_off = sc_prob_section_off(prob_ptr, 0ULL);
   u64 lsid = sc_rd32(prob_ptr, node_off + lhs * 16ULL + 12ULL);
-  u64 want_sk = (arith_sort == 0ULL) ? SC_SORT_INT : SC_SORT_REAL;
-  if (sc_rd32(prob_ptr, sort_off + lsid * 16ULL + 4ULL) != want_sk) { return 0ULL; }
+  u64 lsk = sc_rd32(prob_ptr, sort_off + lsid * 16ULL + 4ULL);
+  if (arith_sort == 0ULL) {
+    if (lsk != SC_SORT_INT) { return 0ULL; }
+  } else {
+    if (lsk != SC_SORT_INT && lsk != SC_SORT_REAL) { return 0ULL; }
+  }
+  u64 is_int_atom = (lsk == SC_SORT_INT) ? 1ULL : 0ULL;
   u64 hhdr = sc_rd64(hyp_ptr, 0ULL);
   u64 hkind = hhdr & 0xFFULL;
   u64 nt = hhdr >> 8ULL;
-  u64 op_le = (arith_sort == 0ULL) ? SC_OP_INT_LE : SC_OP_REAL_LE;
-  u64 op_lt = (arith_sort == 0ULL) ? SC_OP_INT_LT : SC_OP_REAL_LT;
-  u64 op_ge = (arith_sort == 0ULL) ? SC_OP_INT_GE : SC_OP_REAL_GE;
-  u64 op_gt = (arith_sort == 0ULL) ? SC_OP_INT_GT : SC_OP_REAL_GT;
+  u64 op_le = (is_int_atom == 1ULL) ? SC_OP_INT_LE : SC_OP_REAL_LE;
+  u64 op_lt = (is_int_atom == 1ULL) ? SC_OP_INT_LT : SC_OP_REAL_LT;
+  u64 op_ge = (is_int_atom == 1ULL) ? SC_OP_INT_GE : SC_OP_REAL_GE;
+  u64 op_gt = (is_int_atom == 1ULL) ? SC_OP_INT_GT : SC_OP_REAL_GT;
   u64 rel = 3ULL;
   u64 a = lhs;
   u64 b = rhs;
@@ -444,7 +497,7 @@ u64 sc_match_lfk_atom(u64 prob_ptr, u64 atom_tid, u64 neg_and_sort,
   }
   u64 tight_add = 0ULL;
   if (hkind == 0ULL) {
-    if (rel == 1ULL && arith_sort == 0ULL) { tight_add = 1ULL; }
+    if (rel == 1ULL && is_int_atom == 1ULL) { tight_add = 1ULL; }
     else if (rel != 0ULL && rel != 2ULL) { return 0ULL; }
   } else if (hkind == 1ULL) {
     if (rel != 1ULL) { return 0ULL; }
@@ -554,13 +607,17 @@ u64 sc_validate_vmap(u64 prob_ptr, u64 vmap_ptr, u64 n_vars, u64 start_idx, u64 
   u64 n_nodes = sc_rd32(prob_ptr, 16ULL);
   u64 sort_off = sc_prob_section_off(prob_ptr, 0ULL);
   u64 node_off = sc_prob_section_off(prob_ptr, 2ULL);
-  u64 want_sk = (arith_sort == 0ULL) ? SC_SORT_INT : SC_SORT_REAL;
   u64 v = start_idx;
   while (v < n_vars) {
     u64 tid = sc_rd32(vmap_ptr, (1ULL + v) * 4ULL);
     if (tid >= n_nodes) { return 0ULL; }
     u64 sid = sc_rd32(prob_ptr, node_off + tid * 16ULL + 12ULL);
-    if (sc_rd32(prob_ptr, sort_off + sid * 16ULL + 4ULL) != want_sk) { return 0ULL; }
+    u64 sk = sc_rd32(prob_ptr, sort_off + sid * 16ULL + 4ULL);
+    if (arith_sort == 0ULL) {
+      if (sk != SC_SORT_INT) { return 0ULL; }
+    } else {
+      if (sk != SC_SORT_INT && sk != SC_SORT_REAL) { return 0ULL; }
+    }
     v = v + 1ULL;
   }
   return 1ULL;

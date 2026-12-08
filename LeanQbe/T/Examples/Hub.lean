@@ -1390,11 +1390,13 @@ public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersValidate1
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersValidate2
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersValidate3
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersValidate4
+public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersValidate4b
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersValidate5
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.WireHelpers
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.WireView
 public import LeanQbe.T.Examples.Sundance.Proofs.CheckCert
 public import LeanQbe.T.Examples.Sundance.Proofs.Lib.DagEval
+public import LeanQbe.T.Examples.Sundance.Proofs.Lib.DagEvalTyped
 public import LeanQbe.T.Examples.Sundance.Proofs.Lib.HelperSpecs
 public import LeanQbe.T.Examples.Sundance.Proofs.Lib.HelperSpecsRules
 public import LeanQbe.T.Examples.Sundance.Proofs.Lib.HelperSpecsSubBvpLrat

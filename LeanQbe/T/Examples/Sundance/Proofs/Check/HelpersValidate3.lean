@@ -1002,6 +1002,102 @@ theorem sc_validate_prob_ext_closed_wp (Γ : Env)
                           Array.mem_iff_getElem.mp (Array.mem_toList_iff.mp hnd)
                         exact hprevN k hk _ (Array.getElem?_eq_getElem hk)
 
+private theorem nonZeroTopLimbB_and_pos_of_last_ne {xs : List UInt64} {top : UInt64}
+    (hlast : xs.getLast? = some top) (hne : top ≠ 0) :
+    nonZeroTopLimbB xs = true ∧ 0 < limbsToNat xs := by
+  induction xs with
+  | nil => cases hlast
+  | cons x rest ih =>
+    cases rest with
+    | nil =>
+      simp only [List.getLast?_singleton, Option.some.injEq] at hlast
+      subst hlast
+      have hpos : 0 < x.toNat := by
+        cases Nat.eq_zero_or_pos x.toNat with
+        | inl h0 =>
+          exact absurd (UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq (by simpa using h0))) hne
+        | inr hp => exact hp
+      exact ⟨by simp [nonZeroTopLimbB, hne], by simp [limbsToNat]; omega⟩
+    | cons y ys =>
+      have hlast' : (y :: ys).getLast? = some top := by simpa using hlast
+      obtain ⟨hnz, hpos⟩ := ih hlast'
+      refine ⟨by simpa [nonZeroTopLimbB] using hnz, ?_⟩
+      unfold limbsToNat; omega
+
+private theorem splitAtExact_append_left {α : Type} (xs ys : List α) :
+    splitAtExact xs.length (xs ++ ys) = some (xs, ys) := by
+  have hloop : ∀ (l1 l2 acc : List α),
+      splitAtExactLoop l1.length (l1 ++ l2) acc = some (acc.reverse ++ l1, l2) := by
+    intro l1; induction l1 with
+    | nil => intro l2 acc; simp [splitAtExactLoop]
+    | cons a t ih =>
+      intro l2 acc
+      simp only [List.length_cons, List.cons_append, splitAtExactLoop, ih, List.reverse_cons,
+        List.append_assoc, List.nil_append]
+  simpa [splitAtExact] using hloop xs ys []
+
+private theorem limbsToRat?_multi_den1 {hdr top : UInt64} {pLimbs : List UInt64}
+    (hlenPos : 1 ≤ pLimbs.length) (hlen32 : pLimbs.length < 2 ^ 32)
+    (hhdr : hdr = UInt64.ofNat pLimbs.length <<< 1 ∨
+      hdr = (UInt64.ofNat pLimbs.length <<< 1) ||| 1)
+    (hlast : pLimbs.getLast? = some top) (htop : top ≠ 0) :
+    (limbsToRat? (hdr :: (pLimbs ++ [1]))).isSome = true := by
+  obtain ⟨hnz, hpos⟩ := nonZeroTopLimbB_and_pos_of_last_ne hlast htop
+  have hpLenEq : (hdr >>> (1 : UInt64)).toNat = pLimbs.length := by
+    have hmul : (UInt64.ofNat pLimbs.length <<< (1 : UInt64)).toNat = pLimbs.length * 2 := by
+      rw [UInt64.toNat_shiftLeft, show (1 : UInt64).toNat % 64 = 1 by decide,
+        UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega : pLimbs.length < 2 ^ 64),
+        Nat.shiftLeft_eq, Nat.pow_one, Nat.mod_eq_of_lt (by omega)]
+    rcases hhdr with rfl | rfl
+    · rw [UInt64.toNat_shiftRight, show (1 : UInt64).toNat % 64 = 1 by decide,
+        hmul, Nat.shiftRight_eq_div_pow, Nat.pow_one]; omega
+    · rw [UInt64.toNat_shiftRight, show (1 : UInt64).toNat % 64 = 1 by decide,
+        UInt64.toNat_or, hmul, show (1 : UInt64).toNat = 1 from rfl,
+        Nat.shiftRight_eq_div_pow, Nat.pow_one]
+      have hor : pLimbs.length * 2 ||| 1 = pLimbs.length * 2 + 1 := by
+        apply Nat.eq_of_testBit_eq; intro j; rw [Nat.testBit_or]
+        cases j with
+        | zero => simp [Nat.testBit_zero]
+        | succ k =>
+          have h1 : (1 : Nat).testBit (k + 1) = false := by
+            rw [Nat.testBit_lt_two_pow]; exact Nat.one_lt_two_pow (by omega)
+          rw [h1, Bool.or_false]
+          have h2 : pLimbs.length * 2 = 2 * pLimbs.length := by omega
+          rw [h2]; simp [Nat.testBit_succ,
+            show (2 * pLimbs.length + 1) / 2 = pLimbs.length by omega]
+      rw [hor]; omega
+  have hrecons : ((hdr &&& (1 : UInt64)) |||
+      (UInt64.ofNat (hdr >>> (1 : UInt64)).toNat <<< (1 : UInt64))) = hdr := by
+    apply UInt64.eq_of_toBitVec_eq; apply BitVec.eq_of_getLsbD_eq; intro j hj
+    rw [hpLenEq]
+    rcases hhdr with rfl | rfl <;> (
+      simp only [UInt64.toBitVec_or, UInt64.toBitVec_and, UInt64.toBitVec_shiftLeft,
+        show (1 : UInt64).toBitVec = 1#64 from rfl,
+        BitVec.getLsbD_or, BitVec.getLsbD_and]
+      cases j with
+      | zero => simp
+      | succ k =>
+        have h1 : (1#64 : BitVec 64).getLsbD (k + 1) = false := by
+          rw [BitVec.getLsbD_ofNat]; simp [Nat.testBit_succ]
+        simp [h1])
+  have hbadF : (((hdr >>> (1 : UInt64)).toNat == 0) ||
+      decide ((hdr >>> (1 : UInt64)).toNat ≥ 1 <<< 62) ||
+      ((hdr &&& (1 : UInt64)) |||
+        (UInt64.ofNat (hdr >>> (1 : UInt64)).toNat <<< (1 : UInt64)) != hdr)) = false := by
+    rw [hrecons, bne_self_eq_false, hpLenEq]
+    have h1 : (pLimbs.length == 0) = false := beq_false_of_ne (by omega)
+    have h2 : decide (pLimbs.length ≥ 1 <<< 62) = false := by
+      rw [decide_eq_false_iff_not]; change ¬ pLimbs.length ≥ 2 ^ 62; omega
+    rw [h1, h2]; rfl
+  have hposNe : (limbsToNat pLimbs == 0) = false := beq_false_of_ne (by omega)
+  unfold limbsToRat?
+  dsimp only
+  rw [hbadF]
+  simp only [Bool.false_eq_true, ↓reduceIte, hpLenEq, splitAtExact_append_left,
+    List.isEmpty_cons, hnz, nonZeroTopLimbB, limbsToNat, hposNe,
+    show (1 : UInt64).toNat + 0 * 2 ^ 64 = 1 by decide, Nat.gcd_one_right]
+  simp
+
 /-- `sc_check_lit_typed` satisfies `scCheckLitTypedSpec`. -/
 theorem sc_check_lit_typed_wp (Γ : Env)
     (hRd32 : Γ.Has "sc_rd32" scRd32Spec)
@@ -1130,13 +1226,155 @@ theorem sc_check_lit_typed_wp (Γ : Env)
               have hex : (prob.lits.extract a0.toNat (a0.toNat + a1.toNat)).toList = [] := by
                 rw [ha10, Nat.add_zero]; simp
               exact ⟨hleLit, Or.inr (Or.inr (Or.inr ⟨hopEq, hkReal, by rw [hex]; rfl⟩))⟩
-          · ftactic => -- op == SC_OP_REAL_LIT, a1 != 0 (`if (a1 == 3) ... return 0;`)
+          · -- op == SC_OP_REAL_LIT, a1 == 3 (64-bit reduced fraction)
+            fcall hRd64
+            fsteps_nogrp
+            fcall hRd64
+            fsteps_nogrp
+            fcall hRd64
+            fsteps_nogrp
+            ftactic =>
+              have hopEq : UInt16.ofNat op.toNat = NodeOp.realLit.toUInt16 := by
+                apply u16_eq_of_toNat; simp [UInt16.toNat_ofNat', Nat.mod_eq_of_lt hop16]
+                have h1 : op = 62#64 := by assumption
+                rw [h1]; rfl
+              have hkReal : sr.kind = .real := (sortKind_of_toNat hrkind.symm).2.2.1 (by
+                have h1 : rkind = 2#64 := by assumption
+                rw [h1]; rfl)
+              have ha13 : a1.toNat = 3 := by
+                have h1 : a1 = 3#64 := by assumption
+                rw [h1]; rfl
+              have hoff0 : (litOffBv + a0 * 8).toNat =
+                  prob.hdr.layout.litOff + 8 * a0.toNat := by bv_omega
+              have hoff1 : (litOffBv + (a0 + 1) * 8).toNat =
+                  prob.hdr.layout.litOff + 8 * (a0.toNat + 1) := by bv_omega
+              have hoff2 : (litOffBv + (a0 + 2) * 8).toNat =
+                  prob.hdr.layout.litOff + 8 * (a0.toNat + 2) := by bv_omega
+              let hdr := rd64Bs probBytes (prob.hdr.layout.litOff + 8 * a0.toNat)
+              let mag := rd64Bs probBytes (prob.hdr.layout.litOff + 8 * (a0.toNat + 1))
+              let den := rd64Bs probBytes (prob.hdr.layout.litOff + 8 * (a0.toNat + 2))
+              have hhdrEq : rd64Bv64 probBytes (litOffBv + a0 * 8).toNat = hdr.toBitVec := by
+                rw [hoff0]; rfl
+              have hmagEq : rd64Bv64 probBytes (litOffBv + (a0 + 1) * 8).toNat =
+                  mag.toBitVec := by rw [hoff1]; rfl
+              have hdenEq : rd64Bv64 probBytes (litOffBv + (a0 + 2) * 8).toNat =
+                  den.toBitVec := by rw [hoff2]; rfl
+              generalize ghdr : rd64Bv64 probBytes (litOffBv + a0 * 8).toNat = hdrBv
+              generalize gmag : rd64Bv64 probBytes (litOffBv + (a0 + 1) * 8).toNat = magBv
+              generalize gden : rd64Bv64 probBytes (litOffBv + (a0 + 2) * 8).toNat = denBv
+              rw [ghdr] at hhdrEq; rw [gmag] at hmagEq; rw [gden] at hdenEq
+              clear ghdr gmag gden
+              have hl0 := hv.lit_get a0.toNat (by omega)
+              have hl1 := hv.lit_get (a0.toNat + 1) (by omega)
+              have hl2 := hv.lit_get (a0.toNat + 2) (by omega)
+              refine wp_join_grp_mem (fun _ => True)
+                (fun _ _ => by sym => fsteps; tactic => exact hret0)
+                (fun Jr hJr => ?_)
+              refine wp_join_grp_mem (fun _ => hdr = 2 ∨ hdr = 3)
+                (fun _ hhdr => ?_) (fun Jh hJh => ?_)
+              · sym =>
+                  fsteps_nogrp
+                  · ftactic =>
+                      have hmagNe : mag ≠ 0 := by
+                        intro hz; apply (by assumption : ¬ magBv = 0#64)
+                        rw [hmagEq, hz]; rfl
+                      have hdenNe : den ≠ 0 := by
+                        intro hz; apply (by assumption : ¬ denBv = 0#64)
+                        rw [hdenEq, hz]; rfl
+                      have hmagN : magBv.toNat = mag.toNat := by
+                        rw [hmagEq]; rfl
+                      have hdenN : denBv.toNat = den.toNat := by
+                        rw [hdenEq]; rfl
+                      refine wp_loop_inv (ts := [i64, i64])
+                        (fun (gx, gy, ()) ml => ml = mem ∧
+                          Nat.gcd gx.toNat gy.toNat = Nat.gcd mag.toNat den.toNat)
+                        (fun (_, gy, ()) _ => gy.toNat)
+                        (fun Jg hJg => ?_) (fun Jg (gx, gy, ()) ml hg ihg => ?_)
+                      · sym =>
+                          fsteps
+                          tactic => exact ⟨rfl, by rw [hmagN, hdenN]⟩
+                      · rcases hg with ⟨rfl, hgcd⟩
+                        sym =>
+                          fsteps
+                          · tactic =>
+                              have hgyNe : gy ≠ 0#64 := by assumption
+                              have hgyPos : 0 < gy.toNat := by bv_omega
+                              change (gx % gy).toNat < gy.toNat
+                              rw [BitVec.toNat_umod]
+                              exact Nat.mod_lt _ hgyPos
+                          · tactic =>
+                              refine ⟨rfl, ?_⟩
+                              change gy.toNat.gcd (gx % gy).toNat = mag.toNat.gcd den.toNat
+                              rw [BitVec.toNat_umod, Nat.gcd_comm, ← Nat.gcd_rec,
+                                Nat.gcd_comm, hgcd]
+                          · tactic =>
+                              have hgy0 : gy = 0#64 := by assumption
+                              have hgcdG : gx.toNat = Nat.gcd mag.toNat den.toNat := by
+                                rw [hgy0] at hgcd
+                                simpa [Nat.gcd_zero_right] using hgcd
+                              apply hQ 1#64 (Or.inr rfl); intro _
+                              have hgx1 : gx = 1#64 := by assumption
+                              have hcop : Nat.gcd mag.toNat den.toNat = 1 := by
+                                rw [← hgcdG, hgx1]; rfl
+                              have hmagPos : mag.toNat ≠ 0 := by
+                                intro h0; apply hmagNe
+                                exact UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq h0)
+                              have hdenPos : den.toNat ≠ 0 := by
+                                intro h0; apply hdenNe
+                                exact UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq h0)
+                              have hex : (prob.lits.extract a0.toNat
+                                  (a0.toNat + a1.toNat)).toList = [hdr, mag, den] := by
+                                rw [ha13]
+                                apply List.ext_getElem (by simp; omega)
+                                intro k hk1 hk2
+                                have hk3 : k < 3 := by simpa using hk2
+                                simp only [Array.getElem_toList, Array.getElem_extract]
+                                match k with
+                                | 0 =>
+                                  simp only [Nat.add_zero]
+                                  rw [Array.getElem?_eq_getElem
+                                      (by omega : a0.toNat < prob.lits.size),
+                                    Option.some.injEq] at hl0; exact hl0
+                                | 1 =>
+                                  rw [Array.getElem?_eq_getElem
+                                      (by omega : a0.toNat + 1 < prob.lits.size),
+                                    Option.some.injEq] at hl1; exact hl1
+                                | 2 =>
+                                  rw [Array.getElem?_eq_getElem
+                                      (by omega : a0.toNat + 2 < prob.lits.size),
+                                    Option.some.injEq] at hl2; exact hl2
+                              refine ⟨hleLit, Or.inr (Or.inr (Or.inr ⟨hopEq, hkReal, ?_⟩))⟩
+                              rw [hex]
+                              rcases hhdr with h2 | h3
+                              · rw [h2]
+                                simp [limbsToRat?, splitAtExact, splitAtExactLoop,
+                                  nonZeroTopLimbB, limbsToNat, hmagNe, hdenNe,
+                                  hmagPos, hdenPos, hcop]
+                              · rw [h3]
+                                simp [limbsToRat?, splitAtExact, splitAtExactLoop,
+                                  nonZeroTopLimbB, limbsToNat, hmagNe, hdenNe,
+                                  hmagPos, hdenPos, hcop]
+                          · tactic => exact trivial
+                  · tactic => exact trivial
+                  · tactic => exact trivial
+              · sym =>
+                  fsteps
+                  · tactic =>
+                      left; apply UInt64.eq_of_toBitVec_eq
+                      have h1 : hdrBv = 2#64 := by assumption
+                      rw [← hhdrEq, h1]; rfl
+                  · tactic =>
+                      right; apply UInt64.eq_of_toBitVec_eq
+                      have h1 : hdrBv = 3#64 := by assumption
+                      rw [← hhdrEq, h1]; rfl
+                  · tactic => exact trivial
+          · ftactic => -- op == SC_OP_REAL_LIT, a1 != 0 && a1 != 3: if (a1 > 3) ... return 0;
               refine wp_join_grp_mem (fun _ => True)
                 (fun _ _ => by sym => fsteps; tactic => exact hret0)
                 (fun Jr hJr => ?_)
               sym =>
                 fsteps_nogrp
-                · fcall hRd64 -- a1 == 3
+                · fcall hRd64
                   fsteps_nogrp
                   fcall hRd64
                   fsteps_nogrp
@@ -1144,97 +1382,135 @@ theorem sc_check_lit_typed_wp (Γ : Env)
                   fsteps_nogrp
                   ftactic =>
                     have hopEq : UInt16.ofNat op.toNat = NodeOp.realLit.toUInt16 := by
-                      apply u16_eq_of_toNat; simp [UInt16.toNat_ofNat', Nat.mod_eq_of_lt hop16]
+                      apply u16_eq_of_toNat
+                      simp [UInt16.toNat_ofNat', Nat.mod_eq_of_lt hop16]
                       have h1 : op = 62#64 := by assumption
                       rw [h1]; rfl
                     have hkReal : sr.kind = .real := (sortKind_of_toNat hrkind.symm).2.2.1 (by
                       have h1 : rkind = 2#64 := by assumption
                       rw [h1]; rfl)
-                    have ha13 : a1.toNat = 3 := by
-                      have h1 : a1 = 3#64 := by assumption
-                      rw [h1]; rfl
+                    have ha1Gt3 : 3 < a1.toNat := by bv_omega
+                    have hplen : (a1 - 2#64).toNat = a1.toNat - 2 := by bv_omega
                     have hoff0 : (litOffBv + a0 * 8).toNat =
                         prob.hdr.layout.litOff + 8 * a0.toNat := by bv_omega
-                    have hoff1 : (litOffBv + (a0 + 1) * 8).toNat =
-                        prob.hdr.layout.litOff + 8 * (a0.toNat + 1) := by bv_omega
-                    have hoff2 : (litOffBv + (a0 + 2) * 8).toNat =
-                        prob.hdr.layout.litOff + 8 * (a0.toNat + 2) := by bv_omega
+                    have hoffT : (litOffBv + (a0 + (a1 - 2)) * 8).toNat =
+                        prob.hdr.layout.litOff + 8 * (a0.toNat + (a1.toNat - 2)) := by bv_omega
+                    have hoffD : (litOffBv + (a0 + (a1 - 2) + 1) * 8).toNat =
+                        prob.hdr.layout.litOff + 8 * (a0.toNat + (a1.toNat - 2) + 1) := by
+                      bv_omega
                     let hdr := rd64Bs probBytes (prob.hdr.layout.litOff + 8 * a0.toNat)
-                    let mag := rd64Bs probBytes (prob.hdr.layout.litOff + 8 * (a0.toNat + 1))
-                    let den := rd64Bs probBytes (prob.hdr.layout.litOff + 8 * (a0.toNat + 2))
-                    have hhdrEq : rd64Bv64 probBytes (litOffBv + a0 * 8).toNat = hdr.toBitVec := by
-                      rw [hoff0]; rfl
-                    have hmagEq : rd64Bv64 probBytes (litOffBv + (a0 + 1) * 8).toNat =
-                        mag.toBitVec := by rw [hoff1]; rfl
-                    have hdenEq : rd64Bv64 probBytes (litOffBv + (a0 + 2) * 8).toNat =
-                        den.toBitVec := by rw [hoff2]; rfl
+                    let top := rd64Bs probBytes
+                      (prob.hdr.layout.litOff + 8 * (a0.toNat + (a1.toNat - 2)))
+                    let den := rd64Bs probBytes
+                      (prob.hdr.layout.litOff + 8 * (a0.toNat + (a1.toNat - 2) + 1))
+                    have hhdrEq : rd64Bv64 probBytes (litOffBv + a0 * 8).toNat =
+                        hdr.toBitVec := by rw [hoff0]; rfl
+                    have htopEq : rd64Bv64 probBytes (litOffBv + (a0 + (a1 - 2)) * 8).toNat =
+                        top.toBitVec := by rw [hoffT]; rfl
+                    have hdenEq : rd64Bv64 probBytes
+                        (litOffBv + (a0 + (a1 - 2) + 1) * 8).toNat =
+                        den.toBitVec := by rw [hoffD]; rfl
                     generalize ghdr : rd64Bv64 probBytes (litOffBv + a0 * 8).toNat = hdrBv
-                    generalize gmag : rd64Bv64 probBytes (litOffBv + (a0 + 1) * 8).toNat = magBv
-                    generalize gden : rd64Bv64 probBytes (litOffBv + (a0 + 2) * 8).toNat = denBv
-                    rw [ghdr] at hhdrEq; rw [gmag] at hmagEq; rw [gden] at hdenEq
-                    clear ghdr gmag gden
+                    generalize gtop : rd64Bv64 probBytes
+                      (litOffBv + (a0 + (a1 - 2)) * 8).toNat = topBv
+                    generalize gden : rd64Bv64 probBytes
+                      (litOffBv + (a0 + (a1 - 2) + 1) * 8).toNat = denBv
+                    rw [ghdr] at hhdrEq; rw [gtop] at htopEq; rw [gden] at hdenEq
+                    clear ghdr gtop gden
                     have hl0 := hv.lit_get a0.toNat (by omega)
-                    have hl1 := hv.lit_get (a0.toNat + 1) (by omega)
-                    have hl2 := hv.lit_get (a0.toNat + 2) (by omega)
-                    refine wp_join_grp_mem (fun _ => hdr = 2 ∨ hdr = 3)
+                    have hlT := hv.lit_get (a0.toNat + (a1.toNat - 2)) (by omega)
+                    have hlD := hv.lit_get (a0.toNat + (a1.toNat - 2) + 1) (by omega)
+                    refine wp_join_grp_mem (fun _ =>
+                      hdr = UInt64.ofNat (a1.toNat - 2) <<< 1 ∨
+                      hdr = (UInt64.ofNat (a1.toNat - 2) <<< 1) ||| 1)
                       (fun _ hhdr => ?_) (fun Jh hJh => ?_)
                     · sym =>
                         fsteps
                         · tactic =>
                             apply hQ 1#64 (Or.inr rfl); intro _
-                            have hmagNe : mag ≠ 0 := by
-                              intro hz
-                              have h1 : ¬ magBv = 0#64 := by assumption
-                              apply h1; rw [hmagEq, hz]; rfl
-                            have hmagPos : mag.toNat ≠ 0 := by
-                              intro h0; apply hmagNe
-                              exact UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq h0)
+                            have htopNe : top ≠ 0 := by
+                              intro hz; apply (by assumption : ¬ topBv = 0#64)
+                              rw [htopEq, hz]; rfl
                             have hden1 : den = 1 := by
-                              have h1 : denBv = 1#64 := by assumption
-                              apply UInt64.eq_of_toBitVec_eq; rw [← hdenEq, h1]; rfl
-                            have hex : (prob.lits.extract a0.toNat (a0.toNat + a1.toNat)).toList =
-                                [hdr, mag, 1] := by
-                              rw [ha13]
-                              apply List.ext_getElem (by simp; omega)
+                              apply UInt64.eq_of_toBitVec_eq
+                              rw [← hdenEq, (by assumption : denBv = 1#64)]; rfl
+                            let pLimbs := (prob.lits.extract (a0.toNat + 1)
+                              (a0.toNat + 1 + (a1.toNat - 2))).toList
+                            have hpLen : pLimbs.length = a1.toNat - 2 := by
+                              simp [pLimbs]; omega
+                            have hex : (prob.lits.extract a0.toNat
+                                (a0.toNat + a1.toNat)).toList = hdr :: (pLimbs ++ [1]) := by
+                              apply List.ext_getElem (by simp [hpLen]; omega)
                               intro k hk1 hk2
-                              have hk3 : k < 3 := by simpa using hk2
-                              simp only [Array.getElem_toList, Array.getElem_extract]
-                              match k with
-                              | 0 =>
-                                simp only [Nat.add_zero]
+                              cases k with
+                              | zero =>
+                                simp only [Array.getElem_toList, Array.getElem_extract,
+                                  Nat.add_zero, List.getElem_cons_zero]
                                 rw [Array.getElem?_eq_getElem
                                     (by omega : a0.toNat < prob.lits.size),
                                   Option.some.injEq] at hl0; exact hl0
-                              | 1 =>
-                                rw [Array.getElem?_eq_getElem
-                                    (by omega : a0.toNat + 1 < prob.lits.size),
-                                  Option.some.injEq] at hl1; exact hl1
-                              | 2 =>
-                                rw [Array.getElem?_eq_getElem
-                                    (by omega : a0.toNat + 2 < prob.lits.size),
-                                  Option.some.injEq] at hl2
-                                rw [hl2]; exact hden1
+                              | succ j =>
+                                simp only [Array.getElem_toList, Array.getElem_extract,
+                                  List.getElem_cons_succ]
+                                by_cases hj : j < pLimbs.length
+                                · rw [List.getElem_append_left hj]
+                                  simp only [pLimbs, Array.getElem_toList,
+                                    Array.getElem_extract]
+                                  congr 1; omega
+                                · rw [List.getElem_append_right (by omega)]
+                                  have hjEq : j = a1.toNat - 2 := by simp at hk1; omega
+                                  simp only [hjEq, hpLen, Nat.sub_self,
+                                    List.getElem_cons_zero]
+                                  refine Eq.trans
+                                    (b := prob.lits[a0.toNat + (a1.toNat - 2) + 1]'(by omega))
+                                    (getElem_congr_idx (by omega)) ?_
+                                  rw [Array.getElem?_eq_getElem
+                                      (by omega : a0.toNat + (a1.toNat - 2) + 1 < prob.lits.size),
+                                    Option.some.injEq] at hlD
+                                  rw [hlD]; exact hden1
+                            have hlast : pLimbs.getLast? = some top := by
+                              rw [List.getLast?_eq_getElem?]
+                              have hidx : pLimbs.length - 1 < pLimbs.length := by omega
+                              rw [List.getElem?_eq_getElem hidx, Option.some.injEq]
+                              simp only [pLimbs, Array.getElem_toList, Array.getElem_extract]
+                              have hlenE : (prob.lits.extract (a0.toNat + 1)
+                                  (a0.toNat + 1 + (a1.toNat - 2))).toList.length = a1.toNat - 2 :=
+                                hpLen
+                              refine Eq.trans (b := prob.lits[a0.toNat + (a1.toNat - 2)]'(by omega))
+                                (getElem_congr_idx (by omega)) ?_
+                              rw [Array.getElem?_eq_getElem
+                                  (by omega : a0.toNat + (a1.toNat - 2) < prob.lits.size),
+                                Option.some.injEq] at hlT; exact hlT
                             refine ⟨hleLit, Or.inr (Or.inr (Or.inr ⟨hopEq, hkReal, ?_⟩))⟩
                             rw [hex]
-                            rcases hhdr with h2 | h3
-                            · rw [h2]
-                              simp [limbsToRat?, splitAtExact, splitAtExactLoop, nonZeroTopLimbB,
-                                limbsToNat, hmagNe, hmagPos]
-                            · rw [h3]
-                              simp [limbsToRat?, splitAtExact, splitAtExactLoop, nonZeroTopLimbB,
-                                limbsToNat, hmagNe, hmagPos]
+                            exact limbsToRat?_multi_den1 (by omega) (by omega)
+                              (by rwa [hpLen]) hlast htopNe
                         · tactic => exact trivial
                         · tactic => exact trivial
                     · sym =>
                         fsteps
                         · tactic =>
                             left; apply UInt64.eq_of_toBitVec_eq
-                            have h1 : hdrBv = 2#64 := by assumption
-                            rw [← hhdrEq, h1]; rfl
+                            have h1 : hdrBv = (a1 - 2#64) <<< 1#64 := by assumption
+                            have hsub : a1 - 2#64 = (UInt64.ofNat (a1.toNat - 2)).toBitVec := by
+                              apply BitVec.eq_of_toNat_eq
+                              rw [hplen]
+                              change a1.toNat - 2 = (UInt64.ofNat (a1.toNat - 2)).toNat
+                              rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+                            rw [← hhdrEq, h1, hsub, UInt64.toBitVec_shiftLeft]
+                            change _ <<< 1#64 = _ <<< (1#64 % 64)
+                            rw [show (1#64 % 64 : BitVec 64) = 1#64 by decide]
                         · tactic =>
                             right; apply UInt64.eq_of_toBitVec_eq
-                            have h1 : hdrBv = 3#64 := by assumption
-                            rw [← hhdrEq, h1]; rfl
+                            have h1 : hdrBv = ((a1 - 2#64) <<< 1#64) ||| 1#64 := by assumption
+                            have hsub : a1 - 2#64 = (UInt64.ofNat (a1.toNat - 2)).toBitVec := by
+                              apply BitVec.eq_of_toNat_eq
+                              rw [hplen]
+                              change a1.toNat - 2 = (UInt64.ofNat (a1.toNat - 2)).toNat
+                              rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+                            rw [← hhdrEq, h1, hsub, UInt64.toBitVec_or, UInt64.toBitVec_shiftLeft]
+                            change (_ <<< 1#64) ||| 1#64 = (_ <<< (1#64 % 64)) ||| 1#64
+                            rw [show (1#64 % 64 : BitVec 64) = 1#64 by decide]
                         · tactic => exact trivial
                 · tactic => exact trivial
           · tactic => exact hret0 -- other op
