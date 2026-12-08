@@ -1320,6 +1320,7 @@ public import LeanQbe.T.Examples.Quartz.Backend.WordNetlist
 public import LeanQbe.T.Examples.Quartz.Elab.EnumElab
 public import LeanQbe.T.Examples.Quartz.Elab.Notation
 public import LeanQbe.T.Examples.Quartz.Elab.PackageElab
+public import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 public import LeanQbe.T.Examples.Quartz.Elab.StructElab
 public import LeanQbe.T.Examples.Quartz.Emit.Cpp
 public import LeanQbe.T.Examples.Quartz.Emit.Sv
