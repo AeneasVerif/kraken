@@ -12,6 +12,7 @@ import LeanQbe.T.Amd64.Targ
 import LeanQbe.T.Amd64.TargLemmas
 import LeanQbe.T.Amd64.PrintAsm0
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Examples.Kissat.Plain
 import LeanQbe.T.Examples.Kissat.Plain1
 import LeanQbe.T.FlatLemmas
@@ -468,6 +469,71 @@ theorem k6Loop1Shape_zeroPeel_wf : (Func.zeroPeel k6Loop1Shape).Wf :=
 #guard match compileX64Asm "u32_multi_fill2" [i64, i64, i32] [i64] u32MultiFill2 with
   | .ok optAsm =>
     countLinesContaining optAsm "movq $0," == 4 && countLinesContaining optAsm "movq $-1," == 4
+  | .error _ => false
+
+private def padSwitch {V : Ty → Type} {L : List Ty → Type}
+    (sel : V i64) : Nat → Expr V L [i64] → Expr V L [i64]
+  | 0, mainE => mainE
+  | n + 1, mainE =>
+    .let_ (op2 (.eq i64) (.var sel) (.imm (BitVec.ofNat 64 (n + 100)))) fun (c, ()) =>
+    .jnz (.var c) (.ret (.imm (BitVec.ofNat 64 (n + 1)), ())) (padSwitch sel n mainE)
+
+/-- `ar_dzero` shape (`u32 i = 0 ..< 16`) inside `> 36`-branch function: `effConfig` disables
+`constUnrollSingle`, while `widenFillExt.trySmallConstFill` straight-line unrolls (`0` loops). -/
+def paddedArDzero16 : Func [i64, i64] [i64] := fun _ _ (d, sel, ()) =>
+  padSwitch sel 38
+    (loop1 (ts := [i32])
+      (fun loop (i, ()) =>
+        .let_ (op2 (.ult i32) (.var i) (.imm 16#32)) fun (c, ()) =>
+        .jnz (.var c)
+          (.let_ (op1 (.zext 32 64) (.var i)) fun (i64v, ()) =>
+           .let_ (op2 (.shl i64) (.var i64v) (.imm 3#64)) fun (off, ()) =>
+           .let_ (op2 (.add i64) (.var d) (.var off)) fun (addr, ()) =>
+           .store (t := i64) (.imm 0#64) (.var addr)
+             (.let_ (op2 (.add i32) (.var i) (.imm 1#32)) fun (i', ()) =>
+              .jump loop (.var i', ())))
+          (.ret (.var d, ())))
+      (fun loop => .jump loop (.imm 0#32, ())))
+
+#guard (ZeroPeel.effConfig {} (reifyFunc paddedArDzero16)).constUnrollMaxTrip == 0
+#guard ZeroPeel.zpLoops (reifyFunc (Func.zeroPeel paddedArDzero16)) == 0
+#guard match compileX64Dirs "padded_ar_dzero16" [i64, i64] [i64] paddedArDzero16 with
+  | .ok ds =>
+    let optAsm := printAsm0 ds
+    countLinesContaining optAsm "movq $0," + 2 * countMovups ds >= 16
+  | .error _ => false
+
+-- `u32` `limit = bound - 64` hoist (`lea -64(%rsi)`) & `movups` wide loop + bottom-tested tail.
+#guard match compileX64Dirs "u32_zero8" [i64, i32] [i64] u32Zero8 with
+  | .ok ds =>
+    let optAsm := printAsm0 ds
+    strContains optAsm "-64(" && countMovups ds >= 4 &&
+    countLinesContaining optAsm "jb .Lu32_zero8.3" == 2
+  | .error _ => false
+
+/-- Indirect scatter-store loop (`n2l[l2n[i]] = 0xffffffff#32`): guarded by `hasIndirectStore`. -/
+def scatterClearRange : Func [i64, i64, i32, i32] [i64] := fun _ _ (n2l, l2n, lo, nv, ()) =>
+  loop1 (ts := [i32])
+    (fun loop (i, ()) =>
+      .let_ (op2 (.ult i32) (.var i) (.var nv)) fun (c, ()) =>
+      .jnz (.var c)
+        (.let_ (op1 (.zext 32 64) (.var i)) fun (i64v, ()) =>
+         .let_ (op2 (.shl i64) (.var i64v) (.imm 2#64)) fun (offI, ()) =>
+         .let_ (op2 (.add i64) (.var l2n) (.var offI)) fun (pL2n, ()) =>
+         .load i32 (.var pL2n) fun nd =>
+         .let_ (op1 (.zext 32 64) (.var nd)) fun (nd64, ()) =>
+         .let_ (op2 (.shl i64) (.var nd64) (.imm 2#64)) fun (offNd, ()) =>
+         .let_ (op2 (.add i64) (.var n2l) (.var offNd)) fun (pN2l, ()) =>
+         .store (t := i32) (.imm 0xffffffff#32) (.var pN2l)
+           (.let_ (op2 (.add i32) (.var i) (.imm 1#32)) fun (i', ()) =>
+            .jump loop (.var i', ())))
+        (.ret (.var n2l, ())))
+    (fun loop => .jump loop (.var lo, ()))
+
+#guard countStoresTFlat (reifyFunc (Func.zeroPeel scatterClearRange)) <= 2
+#guard match compileX64Asm "scatter_clear_range" [i64, i64, i32, i32] [i64]
+    scatterClearRange with
+  | .ok optAsm => countLinesContaining optAsm "movl $-1," <= 2
   | .error _ => false
 
 /-! ## 4. Negative Tests (Wrapping / Non-Unit / Signed `u32` IVs Stay Untouched) -/

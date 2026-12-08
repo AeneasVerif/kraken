@@ -203,7 +203,7 @@ theorem memsetZero8_zeroPeel_checkTFlat : Func.checkTFlat (Func.zeroPeel memsetZ
   t_kernel_rfl
 
 theorem memsetZero8_widens_loops :
-    ZeroPeel.zpLoops (reifyFunc (Func.zeroPeel memsetZero8)) = 2 := by decide
+    ZeroPeel.zpLoops (reifyFunc (Func.zeroPeel memsetZero8)) = 2 := by t_kernel_rfl
 
 theorem memsetZero8_disabled_unchanged :
     Func.zeroPeelWith { unrollN := 0, peelBudget := 0 } memsetZero8 = memsetZero8 := by
@@ -303,7 +303,7 @@ theorem fillQwordOff_zeroPeel_wf : (Func.zeroPeel fillQwordOff).Wf :=
 theorem fillQwordOff_zeroPeel_checkTFlat : Func.checkTFlat (Func.zeroPeel fillQwordOff) = true := by
   t_kernel_rfl
 theorem fillQwordOff_widens_loops :
-    ZeroPeel.zpLoops (reifyFunc (Func.zeroPeel fillQwordOff)) = 2 := by decide
+    ZeroPeel.zpLoops (reifyFunc (Func.zeroPeel fillQwordOff)) = 2 := by t_kernel_rfl
 
 theorem fillQwordOff_zeroPeel_callsOk :
     ((Func.zeroPeel fillQwordOff) (fun _ => Unit) (fun _ => Unit) (Tup.units _)).callsOk [] [] := by
@@ -407,7 +407,7 @@ theorem bigMemsetZero8_cap600_unchanged :
   decide
 
 theorem bigMemsetZero8_widens_loops :
-    ZeroPeel.zpLoops (reifyFunc (Func.zeroPeel bigMemsetZero8)) = 2 := by decide
+    ZeroPeel.zpLoops (reifyFunc (Func.zeroPeel bigMemsetZero8)) = 2 := by t_kernel_rfl
 
 theorem bigMemsetZero8_zeroPeel_wf : (Func.zeroPeel bigMemsetZero8).Wf :=
   Func.zeroPeel_wf bigMemsetZero8_wf
@@ -754,7 +754,7 @@ theorem neg_varInit_keeps_loop :
     ZeroPeel.zpLoops (reifyFunc (Func.zeroPeel varInitLoop16)) > 0 :=
   of_decide_eq_true (by t_kernel_rfl)
 theorem neg_memsetZero8_keeps_loop :
-    ZeroPeel.zpLoops (reifyFunc (Func.zeroPeel memsetZero8)) = 2 := by decide
+    ZeroPeel.zpLoops (reifyFunc (Func.zeroPeel memsetZero8)) = 2 := by t_kernel_rfl
 theorem neg_trip17_keeps_loop :
     ZeroPeel.zpLoops (reifyFunc (Func.zeroPeel constLoop17)) > 0 :=
   of_decide_eq_true (by t_kernel_rfl)
@@ -801,5 +801,495 @@ theorem neg_falseJ0_constUnroll_none :
 #assert_std3 LeanQbe.T.ZeroPeelTest.arDzeroPeeledShape_zeroPeel_callsOk
 #assert_std3 LeanQbe.T.ZeroPeelTest.arDaxpyShape_zeroPeel_wf
 #assert_std3 LeanQbe.T.ZeroPeelTest.arDzeroPeeledShape_folded_no_iv_ops
+
+/-! ## 7. PR #2 Regressions: Small-Fill Unroll, Indirect-Store Guard & `c0` Cleanup -/
+
+private theorem padBranch_wp {Γ : Env} {rs : List Ty} {Q : Tup Val rs → Mem 64 → Prop}
+    {X : XPost} (n : Nat) {mainE altE : Expr Val Cont rs} {m : Mem 64}
+    (hm : wp Γ Q X mainE m) :
+    wp Γ Q X (padBranch n mainE altE) m := by
+  induction n generalizing mainE altE with
+  | zero => exact hm
+  | succ _ ih =>
+    dsimp only [padBranch]
+    wp_unfold
+    exact ih hm
+
+/-- Constant 16-qword `i64` zero-fill loop (`0..15`, `128B`). -/
+def smallConstFill16_64 : Func [i64] [i64] := fun _ _ (ptr, ()) =>
+  loop1 (ts := [i64])
+    (fun loop (i, ()) =>
+      .let_ (op2 (.ult i64) (.var i) (.imm 16#64)) fun (c, ()) =>
+      .jnz (.var c)
+        (.let_ (op2 (.shl i64) (.var i) (.imm 3#64)) fun (off, ()) =>
+         .let_ (op2 (.add i64) (.var ptr) (.var off)) fun (addr, ()) =>
+         .store (t := i64) (.imm 0#64) (.var addr)
+           (.let_ (op2 (.add i64) (.var i) (.imm 1#64)) fun (i', ()) =>
+            .jump loop (.var i', ())))
+        (.ret (.var ptr, ())))
+    (fun loop => .jump loop (.imm 0#64, ()))
+
+/-- `16 × i64` constant zero fill embedded in `> 600`-node function (`effConfig` disables
+`constUnrollSingle`, so `widenFillSingle.trySmallConstFill` emits the 128B unroll). -/
+def bigSmallConstFill16_64 : Func [i64] [i64] := fun V L (ptr, ()) =>
+  padBranch 9 (smallConstFill16_64 V L (ptr, ())) (.ret (.imm 0, ()))
+
+/-- Constant 16-qword `u32` zero-fill loop (`ar_dzero` shape, `0#32 ..< 16#32`, `128B`). -/
+def smallConstFill16_32 : Func [i64] [i64] :=
+  mkArrStoreLoop32 true 0#32 16#32 false 0#64
+
+/-- `ar_dzero` shape inside `> 600`-node function (`widenFillExt.trySmallConstFill`). -/
+def bigSmallConstFill16_32 : Func [i64] [i64] := fun V L (ptr, ()) =>
+  padBranch 9 (smallConstFill16_32 V L (ptr, ())) (.ret (.imm 0, ()))
+
+/-- Constant 13-byte `u32` zero-fill (`1 × i64` + `5 × i8` remainder stores in `mkSmallFill`). -/
+def smallConstFill13_8 : Func [i64] [i64] := fun _ _ (ptr, ()) =>
+  loop1 (ts := [i32])
+    (fun loop (i, ()) =>
+      .let_ (op2 (.ult i32) (.var i) (.imm 13#32)) fun (c, ()) =>
+      .jnz (.var c)
+        (.let_ (op1 (.zext 32 64) (.var i)) fun (i64v, ()) =>
+         .let_ (op2 (.add i64) (.var ptr) (.var i64v)) fun (addr, ()) =>
+         .store (t := .bits 8) (.imm 0#8) (.var addr)
+           (.let_ (op2 (.add i32) (.var i) (.imm 1#32)) fun (i', ()) =>
+            .jump loop (.var i', ())))
+        (.ret (.var ptr, ())))
+    (fun loop => .jump loop (.imm 0#32, ()))
+
+/-- 13-byte zero-fill inside `> 600`-node function. -/
+def bigSmallConstFill13_8 : Func [i64] [i64] := fun V L (ptr, ()) =>
+  padBranch 9 (smallConstFill13_8 V L (ptr, ())) (.ret (.imm 0, ()))
+
+/-- Boundary: 17-qword (`136B > 128B`) `u32` fill inside `> 600`-node function falls back to
+wide loop + scalar do-while tail (`zpLoops == 2`). -/
+def bigSmallConstFill17_32 : Func [i64] [i64] := fun V L (ptr, ()) =>
+  padBranch 9 (constLoop17 V L (ptr, ())) (.ret (.imm 0, ()))
+
+theorem smallConstFill16_64_wf : smallConstFill16_64.Wf := by t_wf_reify
+theorem bigSmallConstFill16_64_wf : bigSmallConstFill16_64.Wf :=
+  fun _ _ _ _ _ _ =>
+    padBranch_wf 9 (smallConstFill16_64_wf _ _ _ _ _ _) (.ret (.cons (.imm _) .nil))
+theorem bigSmallConstFill16_64_zp_wf : (Func.zeroPeel bigSmallConstFill16_64).Wf :=
+  Func.zeroPeel_wf bigSmallConstFill16_64_wf
+
+theorem smallConstFill16_32_wf : smallConstFill16_32.Wf := by t_wf_reify
+theorem bigSmallConstFill16_32_wf : bigSmallConstFill16_32.Wf :=
+  fun _ _ _ _ _ _ =>
+    padBranch_wf 9 (smallConstFill16_32_wf _ _ _ _ _ _) (.ret (.cons (.imm _) .nil))
+theorem bigSmallConstFill16_32_zp_wf : (Func.zeroPeel bigSmallConstFill16_32).Wf :=
+  Func.zeroPeel_wf bigSmallConstFill16_32_wf
+
+theorem smallConstFill13_8_wf : smallConstFill13_8.Wf := by t_wf_reify
+theorem bigSmallConstFill13_8_wf : bigSmallConstFill13_8.Wf :=
+  fun _ _ _ _ _ _ =>
+    padBranch_wf 9 (smallConstFill13_8_wf _ _ _ _ _ _) (.ret (.cons (.imm _) .nil))
+theorem bigSmallConstFill13_8_zp_wf : (Func.zeroPeel bigSmallConstFill13_8).Wf :=
+  Func.zeroPeel_wf bigSmallConstFill13_8_wf
+
+theorem constLoop17_wf : constLoop17.Wf := by t_wf_reify
+theorem bigSmallConstFill17_32_wf : bigSmallConstFill17_32.Wf :=
+  fun _ _ _ _ _ _ =>
+    padBranch_wf 9 (constLoop17_wf _ _ _ _ _ _) (.ret (.cons (.imm _) .nil))
+theorem bigSmallConstFill17_32_zp_wf : (Func.zeroPeel bigSmallConstFill17_32).Wf :=
+  Func.zeroPeel_wf bigSmallConstFill17_32_wf
+
+theorem bigSmallConstFill16_64_eff0 :
+    (ZeroPeel.effConfig {} (reifyFunc bigSmallConstFill16_64)).constUnrollMaxTrip = 0 := by
+  t_kernel_rfl
+theorem bigSmallConstFill16_64_zpLoops :
+    ZeroPeel.zpLoops (reifyFunc (Func.zeroPeel bigSmallConstFill16_64)) = 0 := by t_kernel_rfl
+theorem bigSmallConstFill16_64_stores :
+    countStoresTF (reifyFunc (Func.zeroPeel bigSmallConstFill16_64)) = 16 := by t_kernel_rfl
+theorem bigSmallConstFill16_64_checkTFlat :
+    Func.checkTFlat (Func.zeroPeel bigSmallConstFill16_64) = true := by t_kernel_rfl
+
+theorem bigSmallConstFill16_32_eff0 :
+    (ZeroPeel.effConfig {} (reifyFunc bigSmallConstFill16_32)).constUnrollMaxTrip = 0 := by
+  t_kernel_rfl
+theorem bigSmallConstFill16_32_zpLoops :
+    ZeroPeel.zpLoops (reifyFunc (Func.zeroPeel bigSmallConstFill16_32)) = 0 := by t_kernel_rfl
+theorem bigSmallConstFill16_32_stores :
+    countStoresTF (reifyFunc (Func.zeroPeel bigSmallConstFill16_32)) = 16 := by t_kernel_rfl
+theorem bigSmallConstFill16_32_checkTFlat :
+    Func.checkTFlat (Func.zeroPeel bigSmallConstFill16_32) = true := by t_kernel_rfl
+
+theorem bigSmallConstFill13_8_eff0 :
+    (ZeroPeel.effConfig {} (reifyFunc bigSmallConstFill13_8)).constUnrollMaxTrip = 0 := by
+  t_kernel_rfl
+theorem bigSmallConstFill13_8_zpLoops :
+    ZeroPeel.zpLoops (reifyFunc (Func.zeroPeel bigSmallConstFill13_8)) = 0 := by t_kernel_rfl
+theorem bigSmallConstFill13_8_stores :
+    countStoresTF (reifyFunc (Func.zeroPeel bigSmallConstFill13_8)) = 6 := by t_kernel_rfl
+theorem bigSmallConstFill13_8_checkTFlat :
+    Func.checkTFlat (Func.zeroPeel bigSmallConstFill13_8) = true := by t_kernel_rfl
+
+theorem bigSmallConstFill17_32_widens :
+    ZeroPeel.zpLoops (reifyFunc (Func.zeroPeel bigSmallConstFill17_32)) = 2 := by t_kernel_rfl
+
+theorem smallConstFill16_64_spec (Γ : Env) (ptr : BitVec 64) (xs : List (Val i64))
+    (hlen : xs.length = 16) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (array ptr xs ⋆ R) m) (X : XPost) :
+    Func.spec Γ smallConstFill16_64 (ptr, ()) m
+      (fun (r, ()) m' =>
+        r = ptr ∧ ∃ ys : List (Val i64),
+          ys.length = 16 ∧ (∀ k < 16, ys[k]? = some 0#64) ∧ (array ptr ys ⋆ R) m') X := by
+  dsimp only [Func.spec, Func.wp, smallConstFill16_64]
+  refine wp_loop1 _ _
+    (fun cnt (x : Tup Val [i64]) m' =>
+      x.1.toNat + cnt = 16 ∧
+      ∃ ys : List (Val i64),
+        ys.length = 16 ∧ (∀ k < x.1.toNat, ys[k]? = some 0#64) ∧ (array ptr ys ⋆ R) m') ?_ ?_
+  · rintro J cnt ⟨i, ⟨⟩⟩ m' hJ ⟨hsum, ys, hyl, hyz, hmy⟩
+    dsimp only at hsum hyz ⊢
+    wp_unfold
+    by_cases hlt : i < 16#64
+    · have hc : BitVec.ult i 16#64 = true := BitVec.ult_iff_lt.mpr hlt
+      have hilt : i.toNat < 16 := BitVec.lt_def.mp hlt
+      simp only [hc, true_implies]
+      have haddr : ptr + (i <<< 3#64) = ptr + BitVec.ofNat 64 (i64.bytes * i.toNat) := by
+        congr 1; apply BitVec.eq_of_toNat_eq
+        rw [show (i <<< 3#64 : BitVec 64) = i <<< (3 : Nat) from rfl,
+          show i64.bytes = 8 from rfl]
+        simp only [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.shiftLeft_eq]
+        rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+      obtain ⟨hok, hm''⟩ := store_array 0#64 (by decide) (by omega : i.toNat < ys.length) hmy
+      refine ⟨⟨haddr ▸ hok, ?_⟩, fun h => False.elim (by cases h)⟩
+      refine hJ (cnt - 1) (i + 1#64, ()) _ (by omega) ?_
+      have hadd : (i + 1#64).toNat = i.toNat + 1 := by
+        rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+          Nat.mod_eq_of_lt (by omega)]
+      refine ⟨by dsimp only; rw [hadd]; omega, ys.set i.toNat 0#64, by simp [hyl], ?_, haddr ▸ hm''⟩
+      intro k hk; dsimp only at hk; rw [hadd] at hk; rw [List.getElem?_set]; split
+      · simp [show i.toNat < ys.length by omega]
+      · exact hyz k (by omega)
+    · have hcf : BitVec.ult i 16#64 = false :=
+        Bool.eq_false_iff.mpr fun h => hlt (BitVec.ult_iff_lt.mp h)
+      have hige : 16 ≤ i.toNat := Nat.le_of_not_lt fun h => hlt (BitVec.lt_def.mpr h)
+      simp only [hcf, false_implies, Bool.false_eq_true, true_implies, true_and]
+      exact ⟨ys, hyl, fun k hk => hyz k (by omega), hmy⟩
+  · intro J hJ; wp_unfold
+    refine hJ 16 (0#64, ()) m ⟨by simp, xs, hlen, ?_, hm⟩
+    intro _ hk; simp at hk
+
+theorem bigSmallConstFill16_64_zeroPeel_spec (Γ : Env) (ptr : BitVec 64) (xs : List (Val i64))
+    (hlen : xs.length = 16) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (array ptr xs ⋆ R) m) (X : XPost) :
+    Func.spec Γ (Func.zeroPeel bigSmallConstFill16_64) (ptr, ()) m
+      (fun (r, ()) m' =>
+        r = ptr ∧ ∃ ys : List (Val i64),
+          ys.length = 16 ∧ (∀ k < 16, ys[k]? = some 0#64) ∧ (array ptr ys ⋆ R) m') X :=
+  Func.zeroPeel_spec bigSmallConstFill16_64_wf {}
+    (padBranch_wp 9 (smallConstFill16_64_spec Γ ptr xs hlen R m hm X))
+
+theorem smallConstFill16_32_spec (Γ : Env) (ptr : BitVec 64) (xs : List (Val i64))
+    (hlen : xs.length = 16) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (array ptr xs ⋆ R) m) (X : XPost) :
+    Func.spec Γ smallConstFill16_32 (ptr, ()) m
+      (fun (r, ()) m' =>
+        r = ptr ∧ ∃ ys : List (Val i64),
+          ys.length = 16 ∧ (∀ k < 16, ys[k]? = some 0#64) ∧ (array ptr ys ⋆ R) m') X := by
+  dsimp only [Func.spec, Func.wp, smallConstFill16_32, mkArrStoreLoop32, arrStoreBody32]
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  refine wp_loop1 _ _
+    (fun cnt (x : Tup Val [i32]) m' =>
+      x.1.toNat + cnt = 16 ∧
+      ∃ ys : List (Val i64),
+        ys.length = 16 ∧ (∀ k < x.1.toNat, ys[k]? = some 0#64) ∧ (array ptr ys ⋆ R) m') ?_ ?_
+  · rintro J cnt ⟨i, ⟨⟩⟩ m' hJ ⟨hsum, ys, hyl, hyz, hmy⟩
+    dsimp only [arrStoreBody32] at hsum hyz ⊢
+    wp_unfold
+    by_cases hlt : i < 16#32
+    · have hc : BitVec.ult i 16#32 = true := BitVec.ult_iff_lt.mpr hlt
+      have hilt : i.toNat < 16 := BitVec.lt_def.mp hlt
+      simp only [hc, true_implies]
+      have hZext : (BitVec.zeroExtend 64 i).toNat = i.toNat := by
+        change (BitVec.setWidth 64 i).toNat = i.toNat
+        rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
+      have haddr : ptr + (BitVec.zeroExtend 64 i <<< 3) =
+          ptr + BitVec.ofNat 64 (i64.bytes * i.toNat) := by
+        congr 1; apply BitVec.eq_of_toNat_eq
+        rw [show i64.bytes = 8 from rfl]
+        simp only [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.shiftLeft_eq]
+        rw [hZext, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+      obtain ⟨hok, hm''⟩ := store_array 0#64 (by decide) (by omega : i.toNat < ys.length) hmy
+      refine ⟨⟨haddr ▸ hok, ?_⟩, fun h => False.elim (by cases h)⟩
+      refine hJ (cnt - 1) (i + 1#32, ()) _ (by omega) ?_
+      have hadd : (i + 1#32).toNat = i.toNat + 1 := by
+        rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
+          Nat.mod_eq_of_lt (by omega)]
+      refine ⟨by dsimp only; rw [hadd]; omega, ys.set i.toNat 0#64, by simp [hyl], ?_, haddr ▸ hm''⟩
+      intro k hk; dsimp only at hk; rw [hadd] at hk; rw [List.getElem?_set]; split
+      · simp [show i.toNat < ys.length by omega]
+      · exact hyz k (by omega)
+    · have hcf : BitVec.ult i 16#32 = false :=
+        Bool.eq_false_iff.mpr fun h => hlt (BitVec.ult_iff_lt.mp h)
+      have hige : 16 ≤ i.toNat := Nat.le_of_not_lt fun h => hlt (BitVec.lt_def.mpr h)
+      simp only [hcf, false_implies, Bool.false_eq_true, true_implies, true_and]
+      exact ⟨ys, hyl, fun k hk => hyz k (by omega), hmy⟩
+  · intro J hJ; wp_unfold
+    refine hJ 16 (0#32, ()) m ⟨by simp, xs, hlen, ?_, hm⟩
+    intro _ hk; simp at hk
+
+theorem bigSmallConstFill16_32_zeroPeel_spec (Γ : Env) (ptr : BitVec 64) (xs : List (Val i64))
+    (hlen : xs.length = 16) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (array ptr xs ⋆ R) m) (X : XPost) :
+    Func.spec Γ (Func.zeroPeel bigSmallConstFill16_32) (ptr, ()) m
+      (fun (r, ()) m' =>
+        r = ptr ∧ ∃ ys : List (Val i64),
+          ys.length = 16 ∧ (∀ k < 16, ys[k]? = some 0#64) ∧ (array ptr ys ⋆ R) m') X :=
+  Func.zeroPeel_spec bigSmallConstFill16_32_wf {}
+    (padBranch_wp 9 (smallConstFill16_32_spec Γ ptr xs hlen R m hm X))
+
+theorem smallConstFill13_8_spec (Γ : Env) (ptr : BitVec 64) (xs : List (Val (.bits 8)))
+    (hlen : xs.length = 13) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (array ptr xs ⋆ R) m) (X : XPost) :
+    Func.spec Γ smallConstFill13_8 (ptr, ()) m
+      (fun (r, ()) m' =>
+        r = ptr ∧ ∃ ys : List (Val (.bits 8)),
+          ys.length = 13 ∧ (∀ k < 13, ys[k]? = some 0#8) ∧ (array ptr ys ⋆ R) m') X := by
+  dsimp only [Func.spec, Func.wp, smallConstFill13_8]
+  refine wp_loop1 _ _
+    (fun cnt (x : Tup Val [i32]) m' =>
+      x.1.toNat + cnt = 13 ∧
+      ∃ ys : List (Val (.bits 8)),
+        ys.length = 13 ∧ (∀ k < x.1.toNat, ys[k]? = some 0#8) ∧ (array ptr ys ⋆ R) m') ?_ ?_
+  · rintro J cnt ⟨i, ⟨⟩⟩ m' hJ ⟨hsum, ys, hyl, hyz, hmy⟩
+    dsimp only at hsum hyz ⊢
+    wp_unfold
+    by_cases hlt : i < 13#32
+    · have hc : BitVec.ult i 13#32 = true := BitVec.ult_iff_lt.mpr hlt
+      have hilt : i.toNat < 13 := BitVec.lt_def.mp hlt
+      simp only [hc, true_implies]
+      have haddr : ptr + i.setWidth 64 = ptr + BitVec.ofNat 64 ((Ty.bits 8).bytes * i.toNat) := by
+        rw [show (Ty.bits 8).bytes = 1 by decide, Nat.one_mul]
+        congr 1; apply BitVec.eq_of_toNat_eq
+        simp [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega : i.toNat < 2 ^ 64)]
+      obtain ⟨hok, hm''⟩ := store_array 0#8 (by decide) (by omega : i.toNat < ys.length) hmy
+      refine ⟨⟨haddr ▸ hok, ?_⟩, fun h => False.elim (by cases h)⟩
+      refine hJ (cnt - 1) (i + 1#32, ()) _ (by omega) ?_
+      have hadd : (i + 1#32).toNat = i.toNat + 1 := by
+        rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
+          Nat.mod_eq_of_lt (by omega)]
+      refine ⟨by dsimp only; rw [hadd]; omega, ys.set i.toNat 0#8, by simp [hyl], ?_, haddr ▸ hm''⟩
+      intro k hk; dsimp only at hk; rw [hadd] at hk; rw [List.getElem?_set]; split
+      · simp [show i.toNat < ys.length by omega]
+      · exact hyz k (by omega)
+    · have hcf : BitVec.ult i 13#32 = false :=
+        Bool.eq_false_iff.mpr fun h => hlt (BitVec.ult_iff_lt.mp h)
+      have hige : 13 ≤ i.toNat := Nat.le_of_not_lt fun h => hlt (BitVec.lt_def.mpr h)
+      simp only [hcf, false_implies, Bool.false_eq_true, true_implies, true_and]
+      exact ⟨ys, hyl, fun k hk => hyz k (by omega), hmy⟩
+  · intro J hJ; wp_unfold
+    refine hJ 13 (0#32, ()) m ⟨by simp, xs, hlen, ?_, hm⟩
+    intro _ hk; simp at hk
+
+theorem bigSmallConstFill13_8_zeroPeel_spec (Γ : Env) (ptr : BitVec 64)
+    (xs : List (Val (.bits 8)))
+    (hlen : xs.length = 13) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (array ptr xs ⋆ R) m) (X : XPost) :
+    Func.spec Γ (Func.zeroPeel bigSmallConstFill13_8) (ptr, ()) m
+      (fun (r, ()) m' =>
+        r = ptr ∧ ∃ ys : List (Val (.bits 8)),
+          ys.length = 13 ∧ (∀ k < 13, ys[k]? = some 0#8) ∧ (array ptr ys ⋆ R) m') X :=
+  Func.zeroPeel_spec bigSmallConstFill13_8_wf {}
+    (padBranch_wp 9 (smallConstFill13_8_spec Γ ptr xs hlen R m hm X))
+
+/-- Scatter-store cleanup loop (`cec_clear_local` / `kissat_deduce_first_uip_clause` shape):
+`n2l[l2n[i]] = 0xffffffff#32` (`hasIndirectStore == true`, guarded from `4×` unrolling). -/
+def scatterClearLoop : Func [i64, i64, i32] [i64] := fun _ _ (n2l, l2n, nv, ()) =>
+  loop1 (ts := [i32])
+    (fun loop (i, ()) =>
+      .let_ (op2 (.ult i32) (.var i) (.var nv)) fun (c, ()) =>
+      .jnz (.var c)
+        (.let_ (op1 (.zext 32 64) (.var i)) fun (i64v, ()) =>
+         .let_ (op2 (.shl i64) (.var i64v) (.imm 2#64)) fun (offI, ()) =>
+         .let_ (op2 (.add i64) (.var l2n) (.var offI)) fun (pL2n, ()) =>
+         .load i32 (.var pL2n) fun nd =>
+         .let_ (op1 (.zext 32 64) (.var nd)) fun (nd64, ()) =>
+         .let_ (op2 (.shl i64) (.var nd64) (.imm 2#64)) fun (offNd, ()) =>
+         .let_ (op2 (.add i64) (.var n2l) (.var offNd)) fun (pN2l, ()) =>
+         .store (t := i32) (.imm 0xffffffff#32) (.var pN2l)
+           (.let_ (op2 (.add i32) (.var i) (.imm 1#32)) fun (i', ()) =>
+            .jump loop (.var i', ())))
+        (.ret (.var n2l, ())))
+    (fun loop => .jump loop (.imm 0#32, ()))
+
+/-- Direct-store load+xor loop (`dst[i] = src[i] ^ 0x5a5a5a5a#32`): load feeds stored value,
+not store address (`hasIndirectStore == false`, still `4×` unrolls with bottom-tested tail). -/
+def directXorLoop : Func [i64, i64, i32] [i64] := fun _ _ (dst, src, n, ()) =>
+  loop1 (ts := [i32])
+    (fun loop (i, ()) =>
+      .let_ (op2 (.ult i32) (.var i) (.var n)) fun (c, ()) =>
+      .jnz (.var c)
+        (.let_ (op1 (.zext 32 64) (.var i)) fun (i64v, ()) =>
+         .let_ (op2 (.shl i64) (.var i64v) (.imm 2#64)) fun (off, ()) =>
+         .let_ (op2 (.add i64) (.var src) (.var off)) fun (ps, ()) =>
+         .load i32 (.var ps) fun sv =>
+         .let_ (op2 (.xor i32) (.var sv) (.imm 0x5a5a5a5a#32)) fun (xv, ()) =>
+         .let_ (op2 (.add i64) (.var dst) (.var off)) fun (pd, ()) =>
+         .store (t := i32) (.var xv) (.var pd)
+           (.let_ (op2 (.add i32) (.var i) (.imm 1#32)) fun (i', ()) =>
+            .jump loop (.var i', ())))
+        (.ret (.var dst, ())))
+    (fun loop => .jump loop (.imm 0#32, ()))
+
+theorem scatterClearLoop_wf : scatterClearLoop.Wf := by t_wf_reify
+theorem scatterClearLoop_zeroPeel_wf : (Func.zeroPeel scatterClearLoop).Wf :=
+  Func.zeroPeel_wf scatterClearLoop_wf
+
+theorem directXorLoop_wf : directXorLoop.Wf := by t_wf_reify
+theorem directXorLoop_zeroPeel_wf : (Func.zeroPeel directXorLoop).Wf :=
+  Func.zeroPeel_wf directXorLoop_wf
+theorem directXorLoop_zeroPeel_callsOk :
+    ((Func.zeroPeel directXorLoop) (fun _ => Unit) (fun _ => Unit)
+      (Tup.units [i64, i64, i32])).callsOk [] [] :=
+  Func.zeroPeel_callsOk directXorLoop_wf (by
+    dsimp only [directXorLoop, loop1, Expr.callsOk, Blocks.callsOk]; trivial) {}
+
+theorem scatterClearLoop_hasIndirect :
+    (match reifyFunc scatterClearLoop with
+     | .group (sig := [_]) (.cons body .nil) _ =>
+       ZeroPeel.hasIndirectStore (ZeroPeel.stripJnzTrue body)
+     | _ => false) = true := by t_kernel_rfl
+
+theorem scatterClearLoop_unroll_none :
+    (match reifyFunc scatterClearLoop with
+     | .group (sig := [ts0]) (.cons body .nil) k =>
+       (ZeroPeel.unrollCountedSingle 8 ts0 body k).isNone
+     | _ => false) = true := by t_kernel_rfl
+
+theorem scatterClearLoop_noPeel_unchanged :
+    Func.zeroPeelWith { peelBudget := 0 } scatterClearLoop = scatterClearLoop := by t_kernel_rfl
+
+theorem scatterClearLoop_zpLoops :
+    ZeroPeel.zpLoops (reifyFunc (Func.zeroPeel scatterClearLoop)) = 1 := by t_kernel_rfl
+
+theorem scatterClearLoop_noPeel_stores :
+    countStoresTF (reifyFunc (Func.zeroPeelWith { peelBudget := 0 } scatterClearLoop)) = 1 := by
+  t_kernel_rfl
+
+theorem scatterClearLoop_stores :
+    countStoresTF (reifyFunc (Func.zeroPeel scatterClearLoop)) = 2 := by t_kernel_rfl
+
+theorem falseJumpLoop_unroll_none :
+    let body : TFlat [i64] :=
+      .let_ (op2 (.ult i32) (.var 0) (.var 2))
+        (.jnz (.var 0)
+          (.let_ (op2 (.add i32) (.var 1) (.imm 1#32))
+            (.jump (ts := [i32]) 0 (.var 0, ())))
+          (.jump (ts := [i32]) 0 (.var 1, ())))
+    let k : TFlat [i64] := .jump (ts := [i32]) 0 (.imm 0#32, ())
+    (ZeroPeel.unrollCountedSingle 8 [i32] body k).isNone = true := by
+  dsimp only; t_kernel_rfl
+
+theorem directXorLoop_notIndirect :
+    (match reifyFunc directXorLoop with
+     | .group (sig := [_]) (.cons body .nil) _ =>
+       ZeroPeel.hasIndirectStore (ZeroPeel.stripJnzTrue body)
+     | _ => true) = false := by t_kernel_rfl
+
+theorem directXorLoop_unrolls_loops :
+    ZeroPeel.zpLoops (reifyFunc (Func.zeroPeel directXorLoop)) = 2 := by t_kernel_rfl
+
+theorem directXorLoop_unrolls_stores :
+    countStoresTF (reifyFunc (Func.zeroPeel directXorLoop)) = 5 := by t_kernel_rfl
+
+theorem directXorLoop_unrolls_jnz_no_dup_c0 :
+    ZeroPeel.zpJnz (reifyFunc (Func.zeroPeel directXorLoop)) = 5 := by t_kernel_rfl
+
+theorem directXorLoop_checkTFlat :
+    Func.checkTFlat (Func.zeroPeel directXorLoop) = true := by t_kernel_rfl
+
+theorem directXorLoop_spec (Γ : Env) (dst src : BitVec 64)
+    (xs ys : List (Val i32)) (hxy : xs.length = ys.length) (h32 : xs.length < 2 ^ 32)
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (array dst xs ⋆ array src ys ⋆ R) m) (X : XPost) :
+    Func.spec Γ directXorLoop (dst, src, BitVec.ofNat 32 xs.length, ()) m
+      (fun (r, ()) m' =>
+        r = dst ∧ ∃ zs : List (Val i32),
+          zs.length = xs.length ∧
+          (∀ k < xs.length, zs[k]? = ys[k]?.map (· ^^^ 0x5a5a5a5a#32)) ∧
+          (array dst zs ⋆ array src ys ⋆ R) m') X := by
+  dsimp only [Func.spec, Func.wp, directXorLoop]
+  refine wp_loop1 _ _
+    (fun cnt (x : Tup Val [i32]) m' =>
+      x.1.toNat + cnt = xs.length ∧ ∃ zs : List (Val i32),
+        zs.length = xs.length ∧
+        (∀ k < x.1.toNat, zs[k]? = ys[k]?.map (· ^^^ 0x5a5a5a5a#32)) ∧
+        (array dst zs ⋆ array src ys ⋆ R) m') ?_ ?_
+  · rintro J cnt ⟨i, ⟨⟩⟩ m' hJ ⟨hsum, zs, hzl, hprev, hmem⟩
+    dsimp only at hsum hprev ⊢
+    wp_unfold
+    have hn : (BitVec.ofNat 32 xs.length).toNat = xs.length := by
+      simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h32]
+    by_cases hlt : i < BitVec.ofNat 32 xs.length
+    · have hc : BitVec.ult i (BitVec.ofNat 32 xs.length) = true := BitVec.ult_iff_lt.mpr hlt
+      have hilt : i.toNat < xs.length := by rw [← hn]; exact BitVec.lt_def.mp hlt
+      have hily : i.toNat < ys.length := hxy ▸ hilt
+      simp only [hc, true_implies, Bool.true_eq_false, false_implies, and_true]
+      have hZext : (BitVec.zeroExtend 64 i).toNat = i.toNat := by
+        change (BitVec.setWidth 64 i).toNat = i.toNat
+        rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans i.isLt (by decide))]
+      have hOff : (BitVec.zeroExtend 64 i <<< 2#64) =
+          BitVec.ofNat 64 (i32.bytes * i.toNat) := by
+        congr 1; apply BitVec.eq_of_toNat_eq
+        rw [show ((BitVec.zeroExtend 64 i <<< 2#64) : BitVec 64) =
+            BitVec.zeroExtend 64 i <<< (2 : Nat) from rfl,
+          show i32.bytes = 4 from rfl]
+        simp only [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.shiftLeft_eq]
+        rw [hZext, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+      have hmS : (array src ys ⋆ (array dst zs ⋆ R)) m' := by
+        simpa only [Std.ExtHashMap.sep_assoc, Std.ExtHashMap.sep_comm (array dst zs)] using hmem
+      refine ⟨ys[i.toNat]'hily, hOff ▸ loadVal_array (by decide) hily hmS, ?_⟩
+      rw [Std.ExtHashMap.sep_assoc] at hmem
+      obtain ⟨hok, hm''⟩ := store_array (a := dst) (xs := zs) (R := array src ys ⋆ R)
+        (ys[i.toNat]'hily ^^^ 0x5a5a5a5a#32) (by decide) (by omega : i.toNat < zs.length) hmem
+      rw [← Std.ExtHashMap.sep_assoc] at hm''
+      refine ⟨hOff ▸ hok, ?_⟩
+      refine hJ (cnt - 1) (i + 1#32, ()) _ (by omega) ?_
+      have hadd : (i + 1#32).toNat = i.toNat + 1 := by
+        rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
+          Nat.mod_eq_of_lt (by omega)]
+      refine ⟨by dsimp only; rw [hadd]; omega, zs.set i.toNat (ys[i.toNat]'hily ^^^ 0x5a5a5a5a#32),
+        by simp [hzl], ?_, hOff ▸ hm''⟩
+      intro k hk; dsimp only at hk; rw [hadd] at hk; rw [List.getElem?_set]; split
+      · next hik =>
+        subst hik
+        simp [show i.toNat < zs.length by omega, List.getElem?_eq_getElem hily]
+      · exact hprev k (by omega)
+    · have hcf : BitVec.ult i (BitVec.ofNat 32 xs.length) = false :=
+        Bool.eq_false_iff.mpr fun h => hlt (BitVec.ult_iff_lt.mp h)
+      have hige : xs.length ≤ i.toNat := by
+        rw [← hn]; exact Nat.le_of_not_lt fun h => hlt (BitVec.lt_def.mpr h)
+      simp only [hcf, false_implies, Bool.false_eq_true, true_implies, true_and]
+      exact ⟨zs, hzl, fun k hk => hprev k (by omega), hmem⟩
+  · intro J hJ; wp_unfold
+    refine hJ xs.length (0#32, ()) m ⟨by simp, xs, rfl, ?_, hm⟩
+    intro _ hk; simp at hk
+
+theorem directXorLoop_zeroPeel_spec (Γ : Env) (dst src : BitVec 64)
+    (xs ys : List (Val i32)) (hxy : xs.length = ys.length) (h32 : xs.length < 2 ^ 32)
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (array dst xs ⋆ array src ys ⋆ R) m) (X : XPost) :
+    Func.spec Γ (Func.zeroPeel directXorLoop) (dst, src, BitVec.ofNat 32 xs.length, ()) m
+      (fun (r, ()) m' =>
+        r = dst ∧ ∃ zs : List (Val i32),
+          zs.length = xs.length ∧
+          (∀ k < xs.length, zs[k]? = ys[k]?.map (· ^^^ 0x5a5a5a5a#32)) ∧
+          (array dst zs ⋆ array src ys ⋆ R) m') X :=
+  Func.zeroPeel_spec directXorLoop_wf {}
+    (directXorLoop_spec Γ dst src xs ys hxy h32 R m hm X)
+
+#assert_std3 LeanQbe.T.ZeroPeelTest.bigSmallConstFill16_64_zp_wf
+#assert_std3 LeanQbe.T.ZeroPeelTest.bigSmallConstFill16_64_zeroPeel_spec
+#assert_std3 LeanQbe.T.ZeroPeelTest.bigSmallConstFill16_32_zp_wf
+#assert_std3 LeanQbe.T.ZeroPeelTest.bigSmallConstFill16_32_zeroPeel_spec
+#assert_std3 LeanQbe.T.ZeroPeelTest.bigSmallConstFill13_8_zp_wf
+#assert_std3 LeanQbe.T.ZeroPeelTest.bigSmallConstFill13_8_zeroPeel_spec
+#assert_std3 LeanQbe.T.ZeroPeelTest.bigSmallConstFill17_32_zp_wf
+#assert_std3 LeanQbe.T.ZeroPeelTest.scatterClearLoop_zeroPeel_wf
+#assert_std3 LeanQbe.T.ZeroPeelTest.directXorLoop_zeroPeel_wf
+#assert_std3 LeanQbe.T.ZeroPeelTest.directXorLoop_zeroPeel_callsOk
+#assert_std3 LeanQbe.T.ZeroPeelTest.directXorLoop_zeroPeel_spec
 
 end LeanQbe.T.ZeroPeelTest

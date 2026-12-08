@@ -6,6 +6,7 @@ import LeanQbe.T.ZeroPeelLemmas1
 import LeanQbe.T.ZeroPeelLemmas2
 import LeanQbe.T.ZeroPeelLemmas3
 import LeanQbe.T.ZeroPeelLemmas4
+import LeanQbe.T.ZeroPeelLemmas4a
 import LeanQbe.T.ZeroPeelAffineLemmas
 import LeanQbe.T.ZeroPeelPrefixLemmas
 import LeanQbe.T.ZeroPeelLebLemmas
@@ -36,327 +37,6 @@ open Std Std.ExtHashMap
 namespace ZeroPeel
 
 open PassFlatKit (pushTup_singleton)
-
-/-! ## Section 4A: Symbolic Fill Matcher WF (`matchFillBody_wf`, `wfCheck_widenFillSingle`) -/
-
-private def SymOuterOk (GOuter : List Ty) : Sym64 → Prop
-  | .loopI => True
-  | .outer idx0 => checkArg GOuter i64 (.var idx0) = true
-  | .const _ => True
-  | .add a b => SymOuterOk GOuter a ∧ SymOuterOk GOuter b
-  | .shlConst a _ => SymOuterOk GOuter a
-  | .cmpU _ bnd => checkArg GOuter i64 bnd = true
-  | .other => True
-
-private def SymEnvWf (GOuter GLocal : List Ty) (env : Array Sym64) : Prop :=
-  env.size = GLocal.length ∧ ∀ s ∈ env.toList, SymOuterOk GOuter s
-
-private theorem symToOuterArg64_wf {GOuter : List Ty} {s : Sym64} {a : Arg K i64}
-    (hs : SymOuterOk GOuter s) (hm : symToOuterArg64 s = some a) :
-    checkArg GOuter i64 a = true := by
-  cases s with
-  | outer _ => dsimp only [symToOuterArg64] at hm; cases hm; exact hs
-  | const _ => dsimp only [symToOuterArg64] at hm; cases hm; rfl
-  | _ => dsimp only [symToOuterArg64] at hm; cases hm
-
-private theorem matchOffLoop_wf {GOuter : List Ty} {s : Sym64} {off? : Option (Arg K i64)}
-    (hs : SymOuterOk GOuter s) (hm : matchOffLoop s = some off?) :
-    off?.all (checkArg GOuter i64) = true := by
-  cases s with
-  | loopI => dsimp only [matchOffLoop] at hm; cases hm; rfl
-  | add a b =>
-    dsimp only [SymOuterOk] at hs; dsimp only [matchOffLoop] at hm
-    cases a <;> cases b <;> dsimp only at hm <;>
-      first
-      | (cases hm; done)
-      | (rcases Option.map_eq_some_iff.mp hm with ⟨arg, harg, rfl⟩
-         rw [Option.all_some]
-         first | exact symToOuterArg64_wf hs.1 harg | exact symToOuterArg64_wf hs.2 harg)
-  | _ => dsimp only [matchOffLoop] at hm; cases hm
-
-private theorem matchAddr_wf {GOuter : List Ty} {s : Sym64} {sh : Nat}
-    {res : Arg K i64 × Option (Arg K i64)}
-    (hs : SymOuterOk GOuter s) (hm : matchAddr sh s = some res) :
-    checkArg GOuter i64 res.1 = true ∧ res.2.all (checkArg GOuter i64) = true := by
-  cases s with
-  | add x y =>
-    dsimp only [SymOuterOk] at hs
-    dsimp only [matchAddr] at hm
-    let chk (p idx : Sym64) : Option (Arg K i64 × Option (Arg K i64)) :=
-      match symToOuterArg64 p with
-      | some base =>
-        if (sh == 0) = true then Option.map (fun x => (base, x)) (matchOffLoop idx)
-        else
-          match idx with
-          | .shlConst inner s =>
-            if (s == sh) = true then Option.map (fun x => (base, x)) (matchOffLoop inner)
-            else none
-          | _ => none
-      | none => none
-    have check_wf : ∀ p idx : Sym64, SymOuterOk GOuter p → SymOuterOk GOuter idx →
-        chk p idx = some res →
-        checkArg GOuter i64 res.1 = true ∧ res.2.all (checkArg GOuter i64) = true := by
-      intro p idx hp hidx hc; dsimp only [chk] at hc
-      split at hc
-      · next base hso =>
-        have hb := symToOuterArg64_wf hp hso
-        split at hc
-        · rcases Option.map_eq_some_iff.mp hc with ⟨off?, hoff, rfl⟩
-          exact ⟨hb, matchOffLoop_wf hidx hoff⟩
-        · split at hc
-          · dsimp only [SymOuterOk] at hidx
-            split at hc
-            · rcases Option.map_eq_some_iff.mp hc with ⟨off?, hoff, rfl⟩
-              exact ⟨hb, matchOffLoop_wf hidx hoff⟩
-            · cases hc
-          · cases hc
-      · cases hc
-    change (match chk x y with | some r => some r | none => chk y x) = some res at hm
-    split at hm
-    · cases hm; exact check_wf x y hs.1 hs.2 ‹_›
-    · exact check_wf y x hs.2 hs.1 hm
-  | _ => dsimp only [matchAddr] at hm; cases hm
-
-private theorem argToSym64_var (env : Array Sym64) {t : Ty} (idx : K t) :
-    argToSym64 env (.var idx) =
-      if idx < env.size then env[env.size - 1 - idx]!
-      else if t == i64 then
-        if idx == env.size then .loopI else .outer (idx - (env.size + 1))
-      else .other := by
-  dsimp only [argToSym64]; split <;> try (next h => cases h)
-  next h => cases h; rfl
-
-private theorem argToSym64_wf {GOuter GLocal : List Ty} {env : Array Sym64}
-    (hwf : SymEnvWf GOuter GLocal env) {t : Ty} {a : Arg K t}
-    (ha : checkArg (GLocal ++ i64 :: GOuter) t a = true) :
-    SymOuterOk GOuter (argToSym64 env a) := by
-  cases a with
-  | imm _ => dsimp only [argToSym64]; split <;> trivial
-  | var idx =>
-    rw [argToSym64_var]; split
-    · next hlt =>
-      dsimp only [K] at hlt idx
-      have hidx : env.size - 1 - idx < env.size := by omega
-      rw [getElem!_pos env (env.size - 1 - idx) hidx]
-      exact hwf.2 _ (Array.getElem_mem_toList hidx)
-    · next hge =>
-      dsimp only [K] at hge idx; split
-      · next ht =>
-        rw [beq_iff_eq] at ht; subst ht; split
-        · exact trivial
-        · next hne =>
-          have hlen := hwf.1; dsimp only [K] at *; simp only [beq_iff_eq] at hne
-          have hge' : GLocal.length ≤ idx := by omega
-          simp only [checkArg, listGet?_append_drop GLocal (i64 :: GOuter) idx hge'] at ha
-          rw [show idx - GLocal.length = (idx - (GLocal.length + 1)) + 1 by omega] at ha
-          rw [show idx - (env.size + 1) = idx - (GLocal.length + 1) by omega]; exact ha
-      · exact trivial
-
-private theorem symEnvWf_push {GOuter GLocal : List Ty} {env : Array Sym64}
-    (hwf : SymEnvWf GOuter GLocal env) (ts : List Ty) (sy : List Sym64)
-    (hlen : sy.length = ts.length) (hok : ∀ s ∈ sy, SymOuterOk GOuter s) :
-    SymEnvWf GOuter (pushTypes ts GLocal) (env ++ sy.toArray) := by
-  refine ⟨by rw [Array.size_append, hwf.1, List.size_toArray, hlen, pushTypes_length,
-    Nat.add_comm], fun s hs => ?_⟩
-  rw [Array.toList_append, List.toList_toArray, List.mem_append] at hs
-  exact hs.elim (hwf.2 s) (hok s)
-
-private theorem symOuterOk_cmpU {GOuter : List Ty} (isLt : Bool) {s : Sym64}
-    (hs : SymOuterOk GOuter s) :
-    SymOuterOk GOuter ((Option.map (Sym64.cmpU isLt) (symToOuterArg64 s)).getD .other) := by
-  cases hso : symToOuterArg64 s with
-  | none => exact trivial
-  | some _ => exact symToOuterArg64_wf hs hso
-
-private theorem evalSymOp_wf {GOuter GLocal : List Ty} {env : Array Sym64}
-    (hwf : SymEnvWf GOuter GLocal env) {ts : List Ty} (op : Op K ts)
-    (hargs : checkArgs (GLocal ++ i64 :: GOuter) op.args = true) :
-    SymEnvWf GOuter (pushTypes ts GLocal) (env ++ (evalSymOp env op).toArray) := by
-  refine symEnvWf_push hwf ts (evalSymOp env op) (evalSymOp_len env op) ?_
-  have hOth : ∀ {ts' : List Ty} {op' : Op K ts'},
-      evalSymOp1 env op' = none → ∀ s ∈ evalSymOp env op', SymOuterOk GOuter s := by
-    intro ts' op' h1 s hs
-    dsimp only [evalSymOp] at hs; rw [h1] at hs
-    have hs' : s ∈ ts'.map fun _ => Sym64.other := by
-      cases ts' with | nil => exact hs | cons _ tl => cases tl <;> exact hs
-    obtain ⟨_, _, rfl⟩ := List.mem_map.mp hs'; exact trivial
-  cases op with
-  | mk code args =>
-    cases code with
-    | copy t =>
-      by_cases ht : t = i64
-      · subst ht
-        dsimp only [evalSymOp, evalSymOp1]; rw [dite_eq_left rfl]
-        intro s hs; cases hs with
-        | head =>
-          dsimp only [checkArgs] at hargs; rw [Bool.and_true] at hargs
-          exact argToSym64_wf hwf hargs
-        | tail _ h => cases h
-      · exact hOth (by dsimp only [evalSymOp1]; rw [dite_eq_right ht])
-    | add t =>
-      by_cases ht : t = i64
-      · subst ht; rcases args with ⟨a, b, ⟨⟩⟩
-        dsimp only [evalSymOp, evalSymOp1]; rw [dite_eq_left rfl]
-        intro s hs; cases hs with
-        | head =>
-          rw [checkArgs_pair_eq, Bool.and_eq_true] at hargs
-          exact ⟨argToSym64_wf hwf hargs.1, argToSym64_wf hwf hargs.2⟩
-        | tail _ h => cases h
-      · exact hOth (by dsimp only [evalSymOp1]; rw [dite_eq_right ht])
-    | shl t =>
-      by_cases ht : t = i64
-      · subst ht; rcases args with ⟨a, b, ⟨⟩⟩
-        rw [checkArgs_pair_eq, Bool.and_eq_true] at hargs
-        dsimp only [evalSymOp, evalSymOp1]; rw [dite_eq_left rfl]
-        cases argToSym64 env b <;> intro s hs <;> cases hs with
-        | head => first | exact trivial | exact argToSym64_wf hwf hargs.1
-        | tail _ h => cases h
-      · exact hOth (by dsimp only [evalSymOp1]; rw [dite_eq_right ht])
-    | cmp o t _ _ =>
-      by_cases ht : t = i64
-      · subst ht; rcases args with ⟨a, b, ⟨⟩⟩
-        rw [checkArgs_pair_eq, Bool.and_eq_true] at hargs
-        have hsa := argToSym64_wf hwf hargs.1
-        have hsb := argToSym64_wf hwf hargs.2
-        dsimp only [evalSymOp, evalSymOp1]; rw [dite_eq_left rfl]
-        intro s hs; cases hs with
-        | head =>
-          cases o <;>
-            first
-            | exact trivial
-            | (cases argToSym64 env a <;>
-                first | exact trivial | exact symOuterOk_cmpU _ hsb)
-            | (cases argToSym64 env b <;>
-                first | exact trivial | exact symOuterOk_cmpU _ hsa)
-        | tail _ h => cases h
-      · exact hOth (by dsimp only [evalSymOp1]; rw [dite_eq_right ht])
-    | _ => exact hOth rfl
-
-private theorem matchBodyTail_wf {rs : List Ty} {GOuter : List Ty} {D : List (List Ty)}
-    {isLt : Bool} {bnd : Arg K i64} {spec : FillSpec} :
-    (tf : TFlat rs) → {GLocal : List Ty} → {env : Array Sym64} →
-    SymEnvWf GOuter GLocal env →
-    tf.wfCheck (GLocal ++ i64 :: GOuter) D = true →
-    matchBodyTail env isLt bnd tf = some spec →
-    checkArg GOuter i64 spec.base = true ∧ spec.off?.all (checkArg GOuter i64) = true ∧
-      spec.shift ≤ 3 ∧ spec.bound = bnd ∧ spec.isLt = isLt
-  | .let_ op k, GLocal, env, hwf, htf, hm => by
-    rw [wfCheck_let_eq, Bool.and_eq_true] at htf
-    dsimp only [matchBodyTail] at hm
-    by_cases hp : isTotalPureOp op.code = true
-    · rw [ite_eq_left hp] at hm
-      have hk := htf.2
-      rw [pushTypes_append] at hk
-      exact matchBodyTail_wf k (evalSymOp_wf hwf op htf.1) hk hm
-    · rw [ite_eq_right hp] at hm; cases hm
-  | .store valArg addrArg cont, GLocal, env, hwf, htf, hm => by
-    rw [wfCheck_store_eq, Bool.and_eq_true, Bool.and_eq_true] at htf
-    dsimp only [matchBodyTail] at hm
-    cases valArg with
-    | imm v =>
-      dsimp only at hm
-      cases hsp : splatVal64 v with
-      | none => rw [hsp] at hm; cases hm
-      | some p =>
-        rcases p with ⟨shift, fill64⟩
-        rw [hsp] at hm; dsimp only at hm
-        cases hma : matchAddr shift (argToSym64 env addrArg) with
-        | none => rw [hma] at hm; cases hm
-        | some bp =>
-          rcases bp with ⟨base, off?⟩
-          rw [hma] at hm; dsimp only at hm
-          by_cases hchk : checkJump0Inc1 env cont = true
-          · rw [ite_eq_left hchk] at hm; cases hm
-            have hwfA := matchAddr_wf (argToSym64_wf hwf htf.1.2) hma
-            have hsp' := splatVal64_spec v hsp
-            exact ⟨hwfA.1, hwfA.2, hsp'.1, rfl, rfl⟩
-          · rw [ite_eq_right hchk] at hm; cases hm
-    | var _ => cases hm
-  | .load _ _ _, _, _, _, _, hm | .call _ _ _ _, _, _, _, _, hm
-  | .jnz _ _ _, _, _, _, _, hm | .jump _ _, _, _, _, _, hm
-  | .ret _, _, _, _, _, hm | .exit _ _, _, _, _, _, hm
-  | .hlt, _, _, _, _, hm | .group _ _, _, _, _, _, hm => by
-    dsimp only [matchBodyTail] at hm; cases hm
-
-private theorem matchFillBody_wf {rs : List Ty} {GOuter : List Ty} {D : List (List Ty)}
-    {spec : FillSpec} :
-    (tf : TFlat rs) → {GLocal : List Ty} → {env : Array Sym64} →
-    SymEnvWf GOuter GLocal env →
-    tf.wfCheck (GLocal ++ i64 :: GOuter) D = true →
-    matchFillBody env tf = some spec →
-    checkArg GOuter i64 spec.bound = true ∧
-      checkArg GOuter i64 spec.base = true ∧
-      spec.off?.all (checkArg GOuter i64) = true ∧ spec.shift ≤ 3
-  | .let_ op k, GLocal, env, hwf, htf, hm => by
-    rw [wfCheck_let_eq, Bool.and_eq_true] at htf
-    dsimp only [matchFillBody] at hm
-    by_cases hp : isTotalPureOp op.code = true
-    · rw [ite_eq_left hp] at hm
-      have hk := htf.2
-      rw [pushTypes_append] at hk
-      exact matchFillBody_wf k (evalSymOp_wf hwf op htf.1) hk hm
-    · rw [ite_eq_right hp] at hm; cases hm
-  | .jnz c t e, GLocal, env, hwf, htf, hm => by
-    rw [wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at htf
-    dsimp only [matchFillBody] at hm
-    cases hc : argToSym64 env c with
-    | cmpU isLt bnd =>
-      rw [hc] at hm; dsimp only at hm
-      have hcb : SymOuterOk GOuter (argToSym64 env c) := argToSym64_wf hwf htf.1.1
-      rw [hc] at hcb
-      have ht := matchBodyTail_wf t hwf htf.1.2 hm
-      rcases ht with ⟨hb, ho, hsh, hbeq, _⟩
-      exact ⟨hbeq ▸ hcb, hb, ho, hsh⟩
-    | loopI | outer _ | const _ | add _ _ | shlConst _ _ | other =>
-      rw [hc] at hm; cases hm
-  | .load _ _ _, _, _, _, _, hm | .store _ _ _, _, _, _, _, hm
-  | .call _ _ _ _, _, _, _, _, hm | .jump _ _, _, _, _, _, hm
-  | .ret _, _, _, _, _, hm | .exit _ _, _, _, _, _, hm
-  | .hlt, _, _, _, _, hm | .group _ _, _, _, _, _, hm => by
-    dsimp only [matchFillBody] at hm; cases hm
-
-
-private theorem widenFillSingle_eq_some {rs : List Ty} {unrollN : Nat} {ts0 : List Ty}
-    {body k res : TFlat rs} (hw : widenFillSingle unrollN ts0 body k = some res) :
-    1 ≤ unrollN ∧ unrollN ≤ 64 ∧ ts0 = [i64] ∧
-    ∃ (initArg : Arg K i64) (spec : FillSpec),
-      k = @TFlat.jump rs [i64] 0 (initArg, ()) ∧ matchFillBody #[] body = some spec ∧
-      res = .group (@TBlocks.cons rs [i64] [] body .nil) (mkWideWrapper spec unrollN initArg) := by
-  dsimp only [widenFillSingle] at hw
-  split at hw
-  · cases hw
-  · next hNotBad =>
-    simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, not_or] at hNotBad
-    split at hw
-    · next initArg =>
-      split at hw
-      · next spec hm =>
-        cases hw
-        exact ⟨by omega, by omega, rfl, initArg, spec, rfl, hm, rfl⟩
-      · cases hw
-    · cases hw
-
-private theorem wfCheck_widenFillSingle {rs : List Ty} {GOuter : List Ty} {DOuter : List (List Ty)}
-    {unrollN : Nat} {ts0 : List Ty} {body k res : TFlat rs}
-    (hwfG : (TFlat.group (sig := [ts0]) (.cons body .nil) k).wfCheck GOuter DOuter = true)
-    (hw : widenFillSingle unrollN ts0 body k = some res) :
-    res.wfCheck GOuter DOuter = true := by
-  obtain ⟨hunroll1, _, rfl, initArg, spec, rfl, hm, rfl⟩ := widenFillSingle_eq_some hw
-  have hunroll : 0 < unrollN := Nat.lt_of_lt_of_le (by omega) hunroll1
-  rw [wfCheck_group_eq, wfCheckB_cons_eq, wfCheckB_nil_eq,
-    Bool.and_true, Bool.and_eq_true] at hwfG
-  rcases hwfG with ⟨hBodyWf, hJumpWf⟩
-  have hInit : checkArg GOuter i64 initArg = true := by
-    rw [wfCheck_jump_eq, Bool.and_eq_true] at hJumpWf
-    have hj := hJumpWf.2
-    dsimp only [pushTypes, checkArgs] at hj
-    rw [Bool.and_true] at hj; exact hj
-  have hEmpty : SymEnvWf GOuter [] #[] := ⟨rfl, fun _ hs => by cases hs⟩
-  have hSpec := matchFillBody_wf body hEmpty hBodyWf hm
-  rw [wfCheck_group_eq, wfCheckB_cons_eq, wfCheckB_nil_eq,
-    Bool.and_true, Bool.and_eq_true]
-  exact ⟨hBodyWf,
-    wfCheck_mkWideWrapper hunroll hInit hSpec.1 hSpec.2.1 hSpec.2.2.1⟩
 
 /-! ## Section 4B: Semantics of Wide-Zero Idiom (`widenFillSingle_wp`) -/
 
@@ -976,6 +656,11 @@ private theorem matchFillBody_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     .jump _ _, _, _, hm | .ret _, _, _, hm | .exit _ _, _, _, hm | .hlt, _, _, hm |
     .group _ _, _, _, hm => by dsimp only [matchFillBody] at hm; cases hm
 
+private theorem lookupL_2 {V : List Ty → Type} {ts0 ts1 ts2 : List Ty}
+    (l0 : V ts0) (l1 : V ts1) (l2 : V ts2) (ls : List ((ts : List Ty) × V ts)) :
+    lookupL (⟨ts0, l0⟩ :: ⟨ts1, l1⟩ :: ⟨ts2, l2⟩ :: ls) ts2 2 = some l2 := by
+  dsimp only [lookupL, listGet?]; exact castListTy_self _ _
+
 private theorem liftOp_cmp_wp {o : CmpOp} {a b : Arg Val i64} {K : Tup Val [.bool] → Prop}
     (hK : K (o.evalBits a.val b.val, ())) :
     OpCode.wp (OpCode.cmp o i64 .bool rfl) (vals (a, b, ())) K := by
@@ -1000,62 +685,122 @@ private theorem liftOp_shl_wp {a : Arg Val i64} {s : BitVec 64} {K : Tup Val [i6
     (hK : K (a.val <<< (s.toNat % 64), ())) :
     OpCode.wp (OpCode.shl i64) (vals (a, (.imm s : Arg Val i64), ())) K := by
   rw [OpCode.wp_shl]; dsimp only [lift2, vals, Arg.val, i64, Ty.hasFloat]; cases a <;> exact hK
-private theorem widenFillSingle_wp {Γ : Env} {rs ts0 : List Ty} {Q : Post rs} {X : XPost}
-    {GOuter : List Ty} {DOuter : List (List Ty)}
+
+private theorem totalPure_let_wp_step64
+    {vsOuter : List ((t : Ty) × Val t)} {iVal : Val i64} {vsLocal : List ((t : Ty) × Val t)}
+    {env : Array Sym64} (hm : SymEnvMatch vsOuter iVal vsLocal env)
+    {ts : List Ty} (op : Op K ts) (htot : isTotalPureOp op.code = true)
+    {valArgs : Tup (Arg Val) op.sig}
+    (hda : denoteArgs (vsLocal ++ ⟨i64, iVal⟩ :: vsOuter) op.args = some valArgs)
+    {P : Tup Val ts → Prop} (hwp : op.code.wp (vals valArgs) P) :
+    ∃ res : Tup Val ts, P res ∧
+      SymEnvMatch vsOuter iVal (pushTup res vsLocal) (env ++ (evalSymOp env op).toArray) ∧
+      (∀ Q' : Tup Val ts → Prop, Q' res → op.code.wp (vals valArgs) Q') := by
+  obtain ⟨v, hDet⟩ := opCode_wp_totalPure_det op.code htot (vals valArgs) P hwp
+  have hvEq : op.code.wp (vals valArgs) (fun r => r = v) := (hDet (fun r => r = v)).1 rfl
+  obtain ⟨res, hP, hm'⟩ := evalSymOp_wp hm op hda hvEq
+  subst hP
+  exact ⟨res, (hDet P).2 hwp, hm', fun Q' hQ => (hDet Q').1 hQ⟩
+
+private theorem matchFillBody_stripJnz_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {vsOuter : List ((t : Ty) × Val t)} {ls : List ((ts : List Ty) × Cont ts)}
+    {iVal : Val i64} {spec : FillSpec} {bndA : Arg Val i64}
+    (hBnd : denoteArg vsOuter spec.bound = some bndA) :
+    (body : TFlat rs) → {env : Array Sym64} → {vsLocal : List ((t : Ty) × Val t)} →
+    {m : Mem 64} →
+    SymEnvMatch vsOuter iVal vsLocal env →
+    matchFillBody env body = some spec →
+    wp Γ Q X (denote Val Cont body (vsLocal ++ ⟨i64, iVal⟩ :: vsOuter) ls) m →
+    (((if spec.isLt then decide (iVal < bndA.val) else decide (iVal ≤ bndA.val)) = true →
+        wp Γ Q X (denote Val Cont (stripJnzTrue body)
+          (vsLocal ++ ⟨i64, iVal⟩ :: vsOuter) ls) m) ∧
+     (¬ ((if spec.isLt then decide (iVal < bndA.val) else decide (iVal ≤ bndA.val)) = true) →
+        wp Γ Q X (denote Val Cont (stripJnzFalse body)
+          (vsLocal ++ ⟨i64, iVal⟩ :: vsOuter) ls) m))
+  | .let_ op k, _, vsLocal, _, hEnv, hm, hwp => by
+    dsimp only [matchFillBody] at hm
+    by_cases hp : isTotalPureOp op.code = true
+    · rw [ite_eq_left hp] at hm
+      dsimp only [stripJnzTrue, stripJnzFalse]
+      rw [denote_let_eq] at hwp
+      cases hda : denoteArgs (vsLocal ++ ⟨i64, iVal⟩ :: vsOuter) op.args with
+      | none =>
+        rw [hda] at hwp
+        exact ⟨fun _ => False.elim (wp_hlt_false hwp), fun _ => False.elim (wp_hlt_false hwp)⟩
+      | some valArgs =>
+        rw [hda] at hwp; dsimp only [Op.wp] at hwp; rw [wp_let] at hwp
+        obtain ⟨res, hP, hm', hBack⟩ := totalPure_let_wp_step64 hEnv op hp hda hwp
+        rw [pushTup_append_assoc] at hP
+        have hRec := matchFillBody_stripJnz_wp hBnd k hm' hm hP
+        constructor
+        · intro hc; rw [denote_let_eq, hda]; dsimp only [Op.wp]; rw [wp_let]
+          refine hBack _ ?_; rw [pushTup_append_assoc]; exact hRec.1 hc
+        · intro hc; rw [denote_let_eq, hda]; dsimp only [Op.wp]; rw [wp_let]
+          refine hBack _ ?_; rw [pushTup_append_assoc]; exact hRec.2 hc
+    · rw [ite_eq_right hp] at hm; cases hm
+  | .jnz c t _, env, vsLocal, _, hEnv, hm, hwp => by
+    dsimp only [matchFillBody] at hm
+    rw [denote_jnz_eq] at hwp
+    cases hdc : denoteArg (vsLocal ++ ⟨i64, iVal⟩ :: vsOuter) c with
+    | none =>
+      rw [hdc] at hwp
+      exact ⟨fun _ => False.elim (wp_hlt_false hwp), fun _ => False.elim (wp_hlt_false hwp)⟩
+    | some cA =>
+      rw [hdc] at hwp; dsimp only at hwp; rw [wp_jnz] at hwp
+      have hRel := argToSym64_correct hEnv c hdc
+      cases hc : argToSym64 env c with
+      | cmpU isLt bnd =>
+        rw [hc] at hm hRel; dsimp only at hm
+        obtain ⟨hLtEq, hBndEq⟩ := matchBodyTail_bound_eq t hm
+        rcases hRel with ⟨bndA', hBnd', hCEq⟩
+        rw [hBndEq] at hBnd; rw [hBnd] at hBnd'; cases hBnd'
+        dsimp only [stripJnzTrue, stripJnzFalse]
+        exact ⟨fun hC => hwp.1 (by rw [sigma_val_eq hCEq, ← hLtEq]; exact hC),
+          fun hC => hwp.2 (Bool.eq_false_iff.mpr (by
+            rw [sigma_val_eq hCEq, ← hLtEq]; exact hC))⟩
+      | loopI | outer _ | const _ | add _ _ | shlConst _ _ | other => rw [hc] at hm; cases hm
+  | .load _ _ _, _, _, _, _, hm, _ | .store _ _ _, _, _, _, _, hm, _
+  | .call _ _ _ _, _, _, _, _, hm, _ | .jump _ _, _, _, _, _, hm, _
+  | .ret _, _, _, _, _, hm, _ | .exit _ _, _, _, _, _, hm, _
+  | .hlt, _, _, _, _, hm, _ | .group _ _, _, _, _, _, hm, _ => by
+    dsimp only [matchFillBody] at hm; cases hm
+
+private theorem widenFillSingle_wide_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vs : List ((t : Ty) × Val t)} {ls : List ((ts : List Ty) × Cont ts)}
-    (hCtxV : CtxTypes GOuter vs) (_hCtxL : CtxTypes DOuter ls)
-    {unrollN : Nat} {body k res : TFlat rs} {m : Mem 64}
-    (hwf : TFlat.wfCheck GOuter DOuter (.group (@TBlocks.cons rs ts0 [] body .nil) k) = true)
-    (hw : widenFillSingle unrollN ts0 body k = some res)
-    (hwp : wp Γ Q X (denote Val Cont (.group (@TBlocks.cons rs ts0 [] body .nil) k) vs ls) m) :
-    wp Γ Q X (denote Val Cont res vs ls) m := by
-  obtain ⟨hunroll1, hunroll64, rfl, initArg, spec, rfl, hmFill, rfl⟩ :=
-    widenFillSingle_eq_some hw
-  rw [wfCheck_group_eq, wfCheckB_cons_eq, wfCheckB_nil_eq, Bool.and_true, Bool.and_eq_true,
-    wfCheck_jump_eq, Bool.and_eq_true] at hwf
-  have hBodyWf : TFlat.wfCheck ([] ++ i64 :: GOuter) ([i64] :: DOuter) body = true := hwf.1
-  have hSpec := matchFillBody_wf body ⟨rfl, fun _ hs => by cases hs⟩ hBodyWf hmFill
-  obtain ⟨initA, hdInit⟩ := Option.isSome_iff_exists.mp (denoteArg_isSome_of_checkArg hCtxV
-    (by simpa [pushTypes, checkArgs] using hwf.2.2 : checkArg GOuter i64 initArg = true))
-  obtain ⟨bndA, hdBnd⟩ := Option.isSome_iff_exists.mp (denoteArg_isSome_of_checkArg hCtxV hSpec.1)
-  obtain ⟨baseA, hdBase⟩ :=
-    Option.isSome_iff_exists.mp (denoteArg_isSome_of_checkArg hCtxV hSpec.2.1)
-  obtain ⟨oVal, hdOff⟩ : ∃ oVal : BitVec 64, offVal0 vs spec.off? = some oVal := by
-    cases hOff : spec.off? with
-    | none => exact ⟨0#64, rfl⟩
-    | some off =>
-      have hOffWf := hSpec.2.2.1; rw [hOff, Option.all_some] at hOffWf
-      obtain ⟨offA, hdOffA⟩ :=
-        Option.isSome_iff_exists.mp (denoteArg_isSome_of_checkArg hCtxV hOffWf)
-      exact ⟨offA.val, by simp [offVal0, hdOffA]⟩
-  have hG := ctx_diagV_of_vs (vs := vs); have hD := ctx_monoD_of_ls (ls := ls)
-  have hRelV := ctxRel_refl_vs (vs := vs); have hRelL := ctxRel_refl_ls (ls := ls)
-  let bodies : Tup Cont [[i64]] → Blocks Val Cont rs [[i64]] := fun Js =>
-    denoteB Val Cont (.cons (ts := [i64]) body .nil) vs (pushTup Js ls)
-  have hWfB (Js₁ Js₂ : Tup Cont [[i64]]) :
-      WfB (List.map (fun ⟨t, v⟩ => ⟨t, (v, v)⟩) vs)
-        (Js₁.zip Js₂ ++ List.map (fun ⟨ts, l⟩ => ⟨ts, (l, l)⟩) ls) (bodies Js₁) (bodies Js₂) :=
-    denoteB_wf (.cons (ts := [i64]) body .nil) hRelV (ctxRel_pushTup Js₁ Js₂ hRelL)
-  rw [denote_group_eq] at hwp ⊢
-  rw [wp_group_iff hG hD hWfB (fun Js₁ Js₂ =>
-    denote_wf (.jump (ts := [i64]) 0 (initArg, ())) hRelV (ctxRel_pushTup Js₁ Js₂ hRelL))] at hwp
-  rw [wp_group_iff hG hD hWfB (fun Js₁ Js₂ =>
-    denote_wf (mkWideWrapper spec unrollN initArg) hRelV (ctxRel_pushTup Js₁ Js₂ hRelL))]
-  let JLoop : Cont [i64] := (lfp Γ Q X bodies).fst
-  have hPushJs : pushTup (lfp Γ Q X bodies) ls = ⟨[i64], JLoop⟩ :: ls := by
-    cases hEq : lfp Γ Q X bodies with
-    | mk jl u => cases u; dsimp only [JLoop]; rw [hEq]; rfl
-  have hJInit : JLoop (initA.val, ()) m := by
-    rw [hPushJs, denote_jump_eq, denoteArgs_singleton_eq, lookupL_0, hdInit] at hwp
-    simpa [wp_jump, vals, Arg.val] using hwp
-  have hBodyStep (i' : BitVec 64) (m' : Mem 64) (hJi : JLoop (i', ()) m') :
-      wp Γ Q X (denote Val Cont body (⟨i64, i'⟩ :: vs) (⟨[i64], JLoop⟩ :: ls)) m' := by
-    have hUnr := lfp_unroll_single hG hD hWfB (i', ()) m' hJi
-    change wp Γ Q X ((denoteB Val Cont (.cons (ts := [i64]) body .nil) vs
-      (pushTup (lfp Γ Q X bodies) ls)).get Member.here (i', ())) m' at hUnr
-    rwa [hPushJs, denoteB_cons_eq] at hUnr
-  obtain ⟨t_atom, fillAtom, hSplat, hBodyMatched⟩ := matchFillBody_spec (Γ := Γ) (Q := Q) (X := X)
-    (vsOuter := vs) (ls := ls) (JLoop := JLoop) body hmFill
+    {unrollN : Nat} (hunroll1 : 1 ≤ unrollN) (hunroll64 : unrollN ≤ 64)
+    {initArg : Arg K i64} {spec : FillSpec} {initA bndA baseA : Arg Val i64} {oVal : BitVec 64}
+    {body : TFlat rs} {m : Mem 64}
+    (hmFill : matchFillBody #[] body = some spec)
+    (hShift3 : spec.shift ≤ 3) (hzp0 : zpJumps 0 (stripJnzFalse body) = 0)
+    (hdInit : denoteArg vs initArg = some initA) (hdBnd : denoteArg vs spec.bound = some bndA)
+    (hdBase : denoteArg vs spec.base = some baseA) (hdOff : offVal0 vs spec.off? = some oVal)
+    (hJInit :
+      (lfp Γ Q X (fun Js : Tup Cont [[i64]] =>
+        denoteB Val Cont (.cons (ts := [i64]) body .nil) vs (pushTup Js ls))).fst
+        (initA.val, ()) m) :
+    wp Γ Q X (denote Val Cont (mkWideWrapper spec unrollN initArg body) vs ls) m := by
+  have hArm : checkTrueArmCounted false #[] 0 (stripJnzTrue body) = true :=
+    matchFillBody_checkTrueArm_empty body hmFill
+  have hStepT : ∀ (J : Cont [i64]) (i' : BitVec 64) (m' : Mem 64),
+      (if spec.isLt then decide (i' < bndA.val) else decide (i' ≤ bndA.val)) = true →
+      wp Γ Q X (denote Val Cont body (⟨i64, i'⟩ :: vs) (⟨[i64], J⟩ :: ls)) m' →
+      wp Γ Q X (denote Val Cont (stripJnzTrue body) (⟨i64, i'⟩ :: vs)
+        (⟨[i64], J⟩ :: ls)) m' := fun J i' m' hc hB =>
+    (matchFillBody_stripJnz_wp (ls := ⟨[i64], J⟩ :: ls) hdBnd body
+      symEnvMatch_empty hmFill hB).1 hc
+  have hStepF : ∀ (J : Cont [i64]) (i' : BitVec 64) (m' : Mem 64),
+      ¬ ((if spec.isLt then decide (i' < bndA.val) else decide (i' ≤ bndA.val)) = true) →
+      wp Γ Q X (denote Val Cont body (⟨i64, i'⟩ :: vs) (⟨[i64], J⟩ :: ls)) m' →
+      wp Γ Q X (denote Val Cont (stripJnzFalse body) (⟨i64, i'⟩ :: vs)
+        (⟨[i64], J⟩ :: ls)) m' := fun J i' m' hc hB =>
+    (matchFillBody_stripJnz_wp (ls := ⟨[i64], J⟩ :: ls) hdBnd body
+      symEnvMatch_empty hmFill hB).2 hc
+  dsimp only [mkWideWrapper]
+  refine mkDoWhileTail_wp false (w := 64) rfl spec.isLt hdBnd hzp0 hArm hStepT hStepF hJInit ?_
+  intro JLoop JDoWhile JExit hJI hBodyStep hLoopTrue hLoopFalse
+  obtain ⟨t_atom, fillAtom, hSplat, hBodyMatched⟩ :=
+    matchFillBody_spec (Γ := Γ) (Q := Q) (X := X) (vsOuter := vs) (ls := ls)
+      (JLoop := JLoop) body hmFill
   obtain ⟨hShLe, hBytesEq, hK64Mul, hWideBytesEq⟩ := splatVal64_spec fillAtom hSplat
   have hBytesPos : 0 < t_atom.bytes := by rw [hBytesEq]; exact Nat.pow_pos (by omega)
   have hScalarStep (i' : BitVec 64) (m' : Mem 64) (hiLt : i'.toNat < bndA.val.toNat)
@@ -1064,15 +809,18 @@ private theorem widenFillSingle_wp {Γ : Env} {rs ts0 : List Ty} {Q : Post rs} {
       JLoop (i' + 1#64, ())
         (storeMem m' t_atom (baseA.val + ((i' + oVal) <<< spec.shift)) fillAtom) := by
     have hLe : i'.toNat ≤ bndA.val.toNat := Nat.le_of_lt hiLt
-    have hCmpT : (if spec.isLt then decide (i' < bndA.val) else decide (i' ≤ bndA.val)) = true := by
+    have hCmpT :
+        (if spec.isLt then decide (i' < bndA.val) else decide (i' ≤ bndA.val)) = true := by
       cases spec.isLt <;> simp [BitVec.lt_def, BitVec.le_def, hiLt, hLe]
     exact hBodyMatched [] i' m' symEnvMatch_empty (hBodyStep i' m' hJi) bndA baseA oVal
       hdBnd hdBase hdOff hCmpT
-  rw [hPushJs]; dsimp only [mkWideWrapper, op2]
+  dsimp only [op2]
   let k64 := 8 >>> spec.shift; let stepK := unrollN * k64
   let cmpOp := if spec.isLt = true then CmpOp.ult else CmpOp.ule
   let spec4 : FillSpec :=
-    { spec with base := tArgShift 4 spec.base, off? := spec.off?.map (tArgShift 4) }
+    { spec with bound := tArgShift 4 spec.bound
+                base := tArgShift 4 spec.base
+                off? := spec.off?.map (tArgShift 4) }
   let wb := mkWideBody (rs := rs) spec4 unrollN
   have hVals1 : @vals [i64] (initA, ()) = (initA.val, ()) := by cases initA <;> rfl
   have hK64Bnd : 1 ≤ k64 ∧ k64 ≤ 8 := by
@@ -1083,7 +831,6 @@ private theorem widenFillSingle_wp {Γ : Env} {rs ts0 : List Ty} {Q : Post rs} {
     Nat.le_trans hunroll1 (Nat.le_mul_of_pos_right unrollN hK64Bnd.1)
   have hStep512 : stepK ≤ 512 := Nat.mul_le_mul hunroll64 hK64Bnd.2
   have hStep64 : stepK < 2 ^ 64 := by omega
-  -- Step 1: cmpOp initArg spec.bound
   rw [denote_let_eq, denoteArgs_pair_eq, hdInit, hdBnd]; dsimp only
   rw [wp_let]; dsimp only [Op.wp]
   refine liftOp_cmp_wp (o := cmpOp) (a := initA) (b := bndA) ?_
@@ -1100,19 +847,22 @@ private theorem widenFillSingle_wp {Γ : Env} {rs ts0 : List Ty} {Q : Post rs} {
   rw [wp_jnz, show (Arg.var cInit : Arg Val Ty.bool).val = cInit from rfl]
   constructor
   · intro hcInit
-    have hLeInit : initA.val.toNat ≤ bndA.val.toNat := by
+    have hCmpInitNat :
+        (if spec.isLt then initA.val.toNat < bndA.val.toNat
+         else initA.val.toNat ≤ bndA.val.toNat) := by
       dsimp only [cInit, cmpOp] at hcInit
       cases hIs : spec.isLt <;> rw [hIs] at hcInit <;> dsimp only [CmpOp.evalBits] at hcInit
       · exact of_decide_eq_true (by unfold BitVec.ule at hcInit; exact hcInit)
-      · exact Nat.le_of_lt (of_decide_eq_true (by unfold BitVec.ult at hcInit; exact hcInit))
-    -- Step 2: rem = bound - initArg
+      · exact of_decide_eq_true (by unfold BitVec.ult at hcInit; exact hcInit)
+    have hLeInit : initA.val.toNat ≤ bndA.val.toNat := by
+      cases hIs : spec.isLt <;> simp only [hIs, Bool.false_eq_true, ↓reduceIte] at hCmpInitNat <;>
+        omega
     rw [denote_let_eq, denoteArgs_pair_eq, hBnd1, hInit1]; dsimp only
     rw [wp_let]; dsimp only [Op.wp]
     refine liftOp_sub_arg_wp (a := bndA) (b := initA) ?_
     rw [pushTup_singleton (t := i64)]
     let rem := bndA.val - initA.val
     let vs2 : List ((t : Ty) × Val t) := ⟨i64, rem⟩ :: vs1
-    -- Step 3: ok = rem >=u stepK
     rw [denote_let_eq, denoteArgs_pair_eq, denoteArg_var0]
     change wp Γ Q X (Expr.let_ (op2 (OpCode.cmp .uge (Ty.bits 64) .bool rfl)
       (.var rem) (.imm (BitVec.ofNat 64 stepK))) _) m
@@ -1143,7 +893,6 @@ private theorem widenFillSingle_wp {Γ : Env} {rs ts0 : List Ty} {Q : Post rs} {
         rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hStep64,
           BitVec.toNat_sub_of_le (BitVec.le_def.mpr hLeInit)] at hc'
       have hStepLeBnd : stepK ≤ bndA.val.toNat := by omega
-      -- Step 4: limit = bound - stepK
       rw [denote_let_eq, denoteArgs_pair_eq, hBnd3]
       change wp Γ Q X (Expr.let_ (op2 (OpCode.sub i64) bndA
         (.imm (BitVec.ofNat 64 stepK))) _) m
@@ -1164,20 +913,23 @@ private theorem widenFillSingle_wp {Γ : Env} {rs ts0 : List Ty} {Q : Post rs} {
       have hBase4 : denoteArg vs4 spec4.base = some baseA := by
         simpa [spec4, vs4, vsGuard, tArgShift] using
           (denoteArg_shiftArgAbove (vsPre := []) vsGuard vs spec.base).trans hdBase
+      have hBnd4 : denoteArg vs4 spec4.bound = some bndA := by
+        simpa [spec4, vs4, vsGuard, tArgShift] using
+          (denoteArg_shiftArgAbove (vsPre := []) vsGuard vs spec.bound).trans hdBnd
+      let lsTail := ⟨[i64], JDoWhile⟩ :: ⟨[i64], JExit⟩ :: ls
       change wp Γ Q X (denote Val Cont (.group (sig := [[i64]]) (.cons wb .nil)
-        (.jump (ts := [i64]) 0 (tArgShift 4 initArg, ()))) vs4 (⟨[i64], JLoop⟩ :: ls)) m
+        (.jump (ts := [i64]) 0 (tArgShift 4 initArg, ()))) vs4 lsTail) m
       rw [denote_group_eq]
       let kEnter : TFlat rs := .jump (ts := [i64]) 0 (tArgShift 4 initArg, ())
       have hEqGroup :
-          Expr.group (sig := [[i64]]) (fun Js => denoteB Val Cont (.cons (ts := [i64]) wb .nil) vs4
-              (pushTup Js (⟨[i64], JLoop⟩ :: ls)))
-            (fun Js => denote Val Cont kEnter vs4 (pushTup Js (⟨[i64], JLoop⟩ :: ls))) =
+          Expr.group (sig := [[i64]]) (fun Js => denoteB Val Cont (.cons (ts := [i64]) wb .nil)
+              vs4 (pushTup Js lsTail))
+            (fun Js => denote Val Cont kEnter vs4 (pushTup Js lsTail)) =
           Expr.group (sig := [[i64]])
             (fun Js : Tup Cont [[i64]] => Blocks.cons
-              (fun xs => denote Val Cont wb (pushTup xs vs4)
-                (⟨[i64], Js.fst⟩ :: ⟨[i64], JLoop⟩ :: ls))
+              (fun xs => denote Val Cont wb (pushTup xs vs4) (⟨[i64], Js.fst⟩ :: lsTail))
               Blocks.nil)
-            (fun Js => denote Val Cont kEnter vs4 (⟨[i64], Js.fst⟩ :: ⟨[i64], JLoop⟩ :: ls)) := by
+            (fun Js => denote Val Cont kEnter vs4 (⟨[i64], Js.fst⟩ :: lsTail)) := by
         congr 1 <;> funext Js <;> rcases Js with ⟨jw, ⟨⟩⟩ <;>
           · dsimp only [pushTup]; try rw [denoteB_cons_eq, denoteB_nil_eq]; rfl
       rw [hEqGroup]
@@ -1185,8 +937,8 @@ private theorem widenFillSingle_wp {Γ : Env} {rs ts0 : List Ty} {Q : Post rs} {
         xs.fst.toNat ≤ bndA.val.toNat ∧ n = bndA.val.toNat - xs.fst.toNat ∧ JLoop xs m'
       refine wp_loop
         (fun JWide xs =>
-          denote Val Cont wb (pushTup xs vs4) (⟨[i64], JWide⟩ :: ⟨[i64], JLoop⟩ :: ls))
-        (fun JWide => denote Val Cont kEnter vs4 (⟨[i64], JWide⟩ :: ⟨[i64], JLoop⟩ :: ls))
+          denote Val Cont wb (pushTup xs vs4) (⟨[i64], JWide⟩ :: lsTail))
+        (fun JWide => denote Val Cont kEnter vs4 (⟨[i64], JWide⟩ :: lsTail))
         Inv ?_ ?_
       · intro JWide n xs m' ih ⟨hLe, hn, hJL⟩
         rcases xs with ⟨i', ⟨⟩⟩
@@ -1246,10 +998,10 @@ private theorem widenFillSingle_wp {Γ : Env} {rs ts0 : List Ty} {Q : Post rs} {
                     (TFlat.let_ (op2 (OpCode.add i64) (tArgShift (vsL.length + 1) spec4.base)
                         (.var 0))
                       (mkStoreChain spec4.fill64 stepK unrollN (vsL.length + 1))))
-                (vsL ++ vs4) (⟨[i64], JWide⟩ :: ⟨[i64], JLoop⟩ :: ls)) m' := by
+                (vsL ++ vs4) (⟨[i64], JWide⟩ :: lsTail)) m' := by
             by_cases hS0 : spec.shift = 0
             · rw [ite_eq_left (by simp [spec4, hS0])]
-              exact wideBody_withBase_wp (spec := spec4) (ls := ⟨[i64], JLoop⟩ :: ls)
+              exact wideBody_withBase_wp (spec := spec4) (ls := lsTail)
                 hunroll1 hunroll64 hL1 hBase4 hDIdx
                 (by rw [show spec4.shift = 0 from hS0, BitVec.shiftLeft_zero, hDIdxVal])
                 hIL hOkWide hWidePost
@@ -1271,7 +1023,7 @@ private theorem widenFillSingle_wp {Γ : Env} {rs ts0 : List Ty} {Q : Post rs} {
                 have hSub : vsL.length = (vsL.length - 1) + 1 := by omega
                 change lookupV (⟨i64, _⟩ :: (vsL ++ vs4)) i64 vsL.length = some i'
                 rw [hSub]; exact hIL
-              exact wideBody_withBase_wp (spec := spec4) (ls := ⟨[i64], JLoop⟩ :: ls)
+              exact wideBody_withBase_wp (spec := spec4) (ls := lsTail)
                 (vsLocal := vsL')
                 (idxA := .var (idxA.val <<< ((BitVec.ofNat 64 spec.shift).toNat % 64)))
                 hunroll1 hunroll64 (Nat.succ_pos _) hBase4 hD0
@@ -1297,7 +1049,8 @@ private theorem widenFillSingle_wp {Γ : Env} {rs ts0 : List Ty} {Q : Post rs} {
             have hOff4Den : denoteArg vs4 (tArgShift 4 off) = some aOff := by
               simpa [vs4, vsGuard, tArgShift] using
                 (denoteArg_shiftArgAbove (vsPre := []) vsGuard vs off).trans hdOffA
-            have hOffSh : denoteArg (vsL0 ++ vs4) (tArgShift 2 (tArgShift 4 off)) = some aOff := by
+            have hOffSh :
+                denoteArg (vsL0 ++ vs4) (tArgShift 2 (tArgShift 4 off)) = some aOff := by
               simpa [vsL0, tArgShift] using
                 (denoteArg_shiftArgAbove (vsPre := []) vsL0 vs4 (tArgShift 4 off)).trans hOff4Den
             have hV1' : denoteArg (vsL0 ++ vs4) (.var 1 : Arg K i64) = some (.var i') := rfl
@@ -1309,21 +1062,177 @@ private theorem widenFillSingle_wp {Γ : Env} {rs ts0 : List Ty} {Q : Post rs} {
             exact runWithShift (⟨i64, i' + oVal⟩ :: vsL0) (.var 0) (.var (i' + oVal))
               (Nat.succ_pos _) rfl rfl rfl
         · intro _
-          have hV1' : denoteArg (⟨Ty.bool, cStep⟩ :: ⟨i64, i'⟩ :: vs4)
-              (.var 1 : Arg K i64) = some (.var i') := rfl
-          rw [denote_jump_eq, denoteArgs_singleton_eq, lookupL_1, hV1']
-          dsimp only; rw [wp_jump]; exact hJL
+          let vsL0 : List ((t : Ty) × Val t) := [⟨Ty.bool, cStep⟩, ⟨i64, i'⟩]
+          change wp Γ Q X (denote Val Cont _ (vsL0 ++ vs4) _) m'
+          have hV1' : denoteArg (vsL0 ++ vs4) (.var 1 : Arg K i64) = some (.var i') := rfl
+          have hBndSh2 : denoteArg (vsL0 ++ vs4) (tArgShift 2 spec4.bound) = some bndA := by
+            have h2 : vsL0.length = 2 := rfl
+            simpa [vsL0, tArgShift, ← h2] using
+              (denoteArg_shiftArgAbove (vsPre := []) vsL0 vs4 spec4.bound).trans hBnd4
+          rw [denote_let_eq, denoteArgs_pair_eq, hV1', hBndSh2, wp_let]; dsimp only [Op.wp]
+          refine liftOp_cmp_wp (o := if spec4.isLt then .ult else .ule)
+            (a := (.var i' : Arg Val i64)) (b := bndA) ?_
+          rw [show (Arg.var i' : Arg Val i64).val = i' from rfl]
+          let cTail := (if spec4.isLt then CmpOp.ult else CmpOp.ule).evalBits i' bndA.val
+          rw [pushTup_singleton (t := Ty.bool), denote_jnz_eq, denoteArg_var0]
+          dsimp only; rw [wp_jnz, show (Arg.var cTail : Arg Val Ty.bool).val = cTail from rfl]
+          have hV2I : denoteArg (⟨Ty.bool, cTail⟩ :: (vsL0 ++ vs4)) (.var 2 : Arg K i64) =
+              some (.var i') := rfl
+          constructor
+          · intro hcT
+            have hcNat :
+                (if spec.isLt then i'.toNat < bndA.val.toNat
+                 else i'.toNat ≤ bndA.val.toNat) := by
+              dsimp only [cTail, spec4] at hcT
+              cases hIs : spec.isLt <;> rw [hIs] at hcT <;> dsimp only [CmpOp.evalBits] at hcT
+              · exact of_decide_eq_true (by unfold BitVec.ule at hcT; exact hcT)
+              · exact of_decide_eq_true (by unfold BitVec.ult at hcT; exact hcT)
+            rw [denote_jump_eq, denoteArgs_singleton_eq, lookupL_1, hV2I]
+            dsimp only; rw [wp_jump]; exact hLoopTrue i' m' hcNat hJL
+          · intro hcF
+            have hNotNat :
+                ¬ (if spec.isLt then i'.toNat < bndA.val.toNat
+                   else i'.toNat ≤ bndA.val.toNat) := by
+              intro h
+              have hcT : cTail = true := by
+                dsimp only [cTail, spec4]
+                cases hIs : spec.isLt
+                · have h' : i'.toNat ≤ bndA.val.toNat := by simpa [hIs] using h
+                  dsimp only [CmpOp.evalBits]; unfold BitVec.ule; exact decide_eq_true h'
+                · have h' : i'.toNat < bndA.val.toNat := by simpa [hIs] using h
+                  dsimp only [CmpOp.evalBits]; unfold BitVec.ult; exact decide_eq_true h'
+              rw [hcF] at hcT; cases hcT
+            rw [denote_jump_eq, denoteArgs_singleton_eq, lookupL_2, hV2I]
+            dsimp only; rw [wp_jump]; exact hLoopFalse i' m' hNotNat hJL
       · intro JWide hInv
         dsimp only [kEnter]
         rw [denote_jump_eq, denoteArgs_singleton_eq, lookupL_0, hInit4]; dsimp only
         rw [wp_jump, hVals1]
-        exact hInv (bndA.val.toNat - initA.val.toNat) (initA.val, ()) m ⟨hLeInit, rfl, hJInit⟩
+        exact hInv (bndA.val.toNat - initA.val.toNat) (initA.val, ()) m ⟨hLeInit, rfl, hJI⟩
     · intro _
       rw [denote_jump_eq, denoteArgs_singleton_eq, lookupL_0, hInit3]; dsimp only
-      rw [wp_jump, hVals1]; exact hJInit
-  · intro _
-    rw [denote_jump_eq, denoteArgs_singleton_eq, lookupL_0, hInit1]; dsimp only
-    rw [wp_jump, hVals1]; exact hJInit
+      rw [wp_jump, hVals1]; exact hLoopTrue initA.val m hCmpInitNat hJI
+  · intro hcF
+    have hNotInitNat :
+        ¬ (if spec.isLt then initA.val.toNat < bndA.val.toNat
+           else initA.val.toNat ≤ bndA.val.toNat) := by
+      intro h
+      have hcT : cInit = true := by
+        dsimp only [cInit, cmpOp]
+        cases hIs : spec.isLt
+        · have h' : initA.val.toNat ≤ bndA.val.toNat := by simpa [hIs] using h
+          dsimp only [CmpOp.evalBits]; unfold BitVec.ule; exact decide_eq_true h'
+        · have h' : initA.val.toNat < bndA.val.toNat := by simpa [hIs] using h
+          dsimp only [CmpOp.evalBits]; unfold BitVec.ult; exact decide_eq_true h'
+      rw [hcF] at hcT; cases hcT
+    rw [denote_jump_eq, denoteArgs_singleton_eq, lookupL_1, hInit1]; dsimp only
+    rw [wp_jump, hVals1]; exact hLoopFalse initA.val m hNotInitNat hJI
+
+private theorem widenFillSingle_wp {Γ : Env} {rs ts0 : List Ty} {Q : Post rs} {X : XPost}
+    {GOuter : List Ty} {DOuter : List (List Ty)}
+    {vs : List ((t : Ty) × Val t)} {ls : List ((ts : List Ty) × Cont ts)}
+    (hCtxV : CtxTypes GOuter vs) (_hCtxL : CtxTypes DOuter ls)
+    {constEnv : ConstEnv}
+    (hConst : ∀ {t : Ty} (a : Arg K t) (v : Val t),
+      resolveConstVal constEnv a = some v → ∃ a', denoteArg vs a = some a' ∧ a'.val = v)
+    {unrollN : Nat} {body k res : TFlat rs} {m : Mem 64}
+    (hwf : TFlat.wfCheck GOuter DOuter (.group (@TBlocks.cons rs ts0 [] body .nil) k) = true)
+    (hw : widenFillSingle unrollN ts0 body k constEnv = some res)
+    (hwp : wp Γ Q X (denote Val Cont (.group (@TBlocks.cons rs ts0 [] body .nil) k) vs ls) m) :
+    wp Γ Q X (denote Val Cont res vs ls) m := by
+  obtain ⟨hunroll1, hunroll64, rfl, initArg, spec, rfl, hmFill, hSub⟩ :=
+    widenFillSingle_eq_some hw
+  rw [wfCheck_group_eq, wfCheckB_cons_eq, wfCheckB_nil_eq, Bool.and_true, Bool.and_eq_true,
+    wfCheck_jump_eq, Bool.and_eq_true] at hwf
+  have hBodyWf : TFlat.wfCheck ([] ++ i64 :: GOuter) ([i64] :: DOuter) body = true := hwf.1
+  have hSpec := matchFillBody_wf_empty body hBodyWf hmFill
+  obtain ⟨initA, hdInit⟩ := Option.isSome_iff_exists.mp (denoteArg_isSome_of_checkArg hCtxV
+    (by simpa [pushTypes, checkArgs] using hwf.2.2 : checkArg GOuter i64 initArg = true))
+  obtain ⟨bndA, hdBnd⟩ := Option.isSome_iff_exists.mp (denoteArg_isSome_of_checkArg hCtxV hSpec.1)
+  obtain ⟨baseA, hdBase⟩ :=
+    Option.isSome_iff_exists.mp (denoteArg_isSome_of_checkArg hCtxV hSpec.2.1)
+  obtain ⟨oVal, hdOff⟩ : ∃ oVal : BitVec 64, offVal0 vs spec.off? = some oVal := by
+    cases hOff : spec.off? with
+    | none => exact ⟨0#64, rfl⟩
+    | some off =>
+      have hOffWf := hSpec.2.2.1; rw [hOff, Option.all_some] at hOffWf
+      obtain ⟨offA, hdOffA⟩ :=
+        Option.isSome_iff_exists.mp (denoteArg_isSome_of_checkArg hCtxV hOffWf)
+      exact ⟨offA.val, by simp [offVal0, hdOffA]⟩
+  have hG := ctx_diagV_of_vs (vs := vs); have hD := ctx_monoD_of_ls (ls := ls)
+  have hRelV := ctxRel_refl_vs (vs := vs); have hRelL := ctxRel_refl_ls (ls := ls)
+  let bodies : Tup Cont [[i64]] → Blocks Val Cont rs [[i64]] := fun Js =>
+    denoteB Val Cont (.cons (ts := [i64]) body .nil) vs (pushTup Js ls)
+  have hWfB (Js₁ Js₂ : Tup Cont [[i64]]) :
+      WfB (List.map (fun ⟨t, v⟩ => ⟨t, (v, v)⟩) vs)
+        (Js₁.zip Js₂ ++ List.map (fun ⟨ts, l⟩ => ⟨ts, (l, l)⟩) ls) (bodies Js₁) (bodies Js₂) :=
+    denoteB_wf (.cons (ts := [i64]) body .nil) hRelV (ctxRel_pushTup Js₁ Js₂ hRelL)
+  rw [denote_group_eq] at hwp
+  rw [wp_group_iff hG hD hWfB (fun Js₁ Js₂ =>
+    denote_wf (.jump (ts := [i64]) 0 (initArg, ())) hRelV (ctxRel_pushTup Js₁ Js₂ hRelL))] at hwp
+  let JLoopOrig : Cont [i64] := (lfp Γ Q X bodies).fst
+  have hPushJs : pushTup (lfp Γ Q X bodies) ls = ⟨[i64], JLoopOrig⟩ :: ls := by
+    cases hEq : lfp Γ Q X bodies with
+    | mk jl u => cases u; dsimp only [JLoopOrig]; rw [hEq]; rfl
+  have hJInit : JLoopOrig (initA.val, ()) m := by
+    rw [hPushJs, denote_jump_eq, denoteArgs_singleton_eq, lookupL_0, hdInit] at hwp
+    simpa [wp_jump, vals, Arg.val] using hwp
+  rcases hSub with hts | ⟨hzp0, rfl⟩
+  · let st : StoreSpec :=
+      { base := spec.base, off? := spec.off?, shift := spec.shift, fill64 := spec.fill64 }
+    obtain ⟨hzp0, iv, bv, trip, hResI, hResB, hTrip, hTripPos, hBndSz, rfl⟩ :=
+      trySmallConstFill_eq_some hts
+    obtain ⟨initA', hdInit', hIV⟩ := hConst initArg iv hResI
+    obtain ⟨bndA', hdBnd', hBV⟩ := hConst spec.bound bv hResB
+    rw [hdInit] at hdInit'; cases hdInit'; rw [hdBnd] at hdBnd'; cases hdBnd'
+    subst hIV; subst hBV
+    have hBodyStep : ∀ i' m', JLoopOrig (i', ()) m' →
+        wp Γ Q X (denote Val Cont body (⟨i64, i'⟩ :: vs) (⟨[i64], JLoopOrig⟩ :: ls)) m' := by
+      intro i' m' hJi
+      have hUnr := lfp_unroll_single hG hD hWfB (i', ()) m' hJi
+      change wp Γ Q X ((denoteB Val Cont (.cons (ts := [i64]) body .nil) vs
+        (pushTup (lfp Γ Q X bodies) ls)).get Member.here (i', ())) m' at hUnr
+      rwa [hPushJs, denoteB_cons_eq] at hUnr
+    obtain ⟨t_atom, fillAtom, hSplat, hBodyMatched⟩ :=
+      matchFillBody_spec (Γ := Γ) (Q := Q) (X := X) (vsOuter := vs) (ls := ls)
+        (JLoop := JLoopOrig) body hmFill
+    obtain ⟨hShLe, hBytesEq, hK64Mul, hWideBytesEq⟩ := splatVal64_spec fillAtom hSplat
+    let sc : ScalarStream :=
+      { tAtom := t_atom, fillAtom := fillAtom, baseA := baseA, oVal := oVal,
+        sh := spec.shift, fill64 := spec.fill64, hSplat := hSplat,
+        hShLe := hShLe, hBytesEq := hBytesEq, hK64Mul := hK64Mul,
+        hWideBytes := hWideBytesEq.symm }
+    have hMatchSc : StreamMatchesSpec vs sc st := ⟨hdBase, hdOff, rfl, rfl⟩
+    have hStepSc : ∀ (i' : BitVec 64) (m' : Mem 64),
+        (if spec.isLt then decide (i' < bndA.val) else decide (i' ≤ bndA.val)) = true →
+        JLoopOrig (i', ()) m' →
+        storeOk m' sc.tAtom (sc.ptr (bv64OfW i')) ∧
+        JLoopOrig (i' + BitVec.ofNat 64 1, ())
+          (storeMem m' sc.tAtom (sc.ptr (bv64OfW i')) sc.fillAtom) := by
+      intro i' m' hCmp hJi
+      have hRes := hBodyMatched [] i' m' symEnvMatch_empty (hBodyStep i' m' hJi)
+        bndA baseA oVal hdBnd hdBase hdOff hCmp
+      dsimp only [sc, ScalarStream.ptr, bv64OfW_64]
+      rw [show BitVec.ofNat 64 1 = 1#64 from rfl]
+      exact hRes
+    have hFlsExit : ∀ (i' : BitVec 64) (m' : Mem 64),
+        ¬ ((if spec.isLt then decide (i' < bndA.val) else decide (i' ≤ bndA.val)) = true) →
+        JLoopOrig (i', ()) m' →
+        wp Γ Q X (denote Val Cont (stripJnzFalse body)
+          (⟨i64, i'⟩ :: vs) (⟨[i64], JLoopOrig⟩ :: ls)) m' := fun i' m' hCmp hJi =>
+      (matchFillBody_stripJnz_wp (ls := ⟨[i64], JLoopOrig⟩ :: ls) hdBnd body
+        symEnvMatch_empty hmFill (hBodyStep i' m' hJi)).2 hCmp
+    dsimp only [st] at hBndSz
+    have hSh3 : spec.shift ≤ 3 := hSpec.2.2.2
+    have h1Sh : 1 <<< spec.shift ≤ 8 := by
+      rcases (show spec.shift = 0 ∨ spec.shift = 1 ∨ spec.shift = 2 ∨ spec.shift = 3 by omega)
+        with h | h | h | h <;> simp [h]
+    have hBytesSmall : trip * (1 <<< st.shift) ≤ 2 ^ 32 := by
+      dsimp only [st]; have : 1 <<< spec.shift ≤ 8 := h1Sh; omega
+    exact mkSmallFill_wp (is32 := false) rfl initA.val bndA.val hTrip hTripPos hBytesSmall hMatchSc
+      hzp0 hJInit hStepSc hFlsExit
+  · exact widenFillSingle_wide_wp hunroll1 hunroll64 hmFill hSpec.2.2.2 hzp0
+      hdInit hdBnd hdBase hdOff hJInit
 
 private theorem zpeelTFAux_let (cfg : ZeroPeelConfig) (cenv : ConstEnv) {rs ts : List Ty}
     (op : Op K ts) (k : TFlat rs) :
@@ -1369,10 +1278,10 @@ private def zpeelGroupWrap (cfg : ZeroPeelConfig) (cenv : ConstEnv) {rs : List T
     match constUnrollSingle cfg cenv ts0 body k' with
     | some g => g
     | none =>
-      match widenFillSingle cfg.unrollN ts0 body k' with
+      match widenFillSingle cfg.unrollN ts0 body k' cenv with
       | some g => g
       | none =>
-        match widenFillExt cfg.unrollN ts0 body k' with
+        match widenFillExt cfg.unrollN ts0 body k' cenv with
         | some g => g
         | none =>
           match ZeroPeelAffine.widenAffine cfg.unrollN ts0 body k' with
@@ -1406,8 +1315,8 @@ private theorem zpeelGroupWrap_cons_nil (cfg : ZeroPeelConfig) (cenv : ConstEnv)
     (ts0 : List Ty) (body k' : TFlat rs) :
     zpeelGroupWrap cfg cenv (.cons (ts := ts0) body .nil) k' =
       (match constUnrollSingle cfg cenv ts0 body k' with
-      | some g => g | none => match widenFillSingle cfg.unrollN ts0 body k' with
-        | some g => g | none => match widenFillExt cfg.unrollN ts0 body k' with
+      | some g => g | none => match widenFillSingle cfg.unrollN ts0 body k' cenv with
+        | some g => g | none => match widenFillExt cfg.unrollN ts0 body k' cenv with
           | some g => g | none => match ZeroPeelAffine.widenAffine cfg.unrollN ts0 body k' with
             | some g => g | none =>
               if isCopyLikeSingle ts0 body k' then .group (sig := [ts0]) (.cons body .nil) k'
@@ -1437,10 +1346,10 @@ private theorem zpeelGroupWrap_wf {rs : List Ty} (cfg : ZeroPeelConfig) (cenv : 
       cases hc : constUnrollSingle cfg cenv ts0 body k' with
       | some g => exact constUnrollSingle_wf hwf hc
       | none =>
-        cases hw : widenFillSingle cfg.unrollN ts0 body k' with
+        cases hw : widenFillSingle cfg.unrollN ts0 body k' cenv with
         | some g => exact wfCheck_widenFillSingle hwf hw
         | none =>
-          cases he : widenFillExt cfg.unrollN ts0 body k' with
+          cases he : widenFillExt cfg.unrollN ts0 body k' cenv with
           | some g => exact wfCheck_widenFillExt hwf he
           | none =>
             cases haff : ZeroPeelAffine.widenAffine cfg.unrollN ts0 body k' with
@@ -1712,11 +1621,11 @@ private theorem zpeelGroupWrap_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       cases hc : constUnrollSingle cfg cenv ts0 body k' with
       | some g => exact constUnrollSingle_wp (resolveConstVal_correct hC) hc hwp
       | none =>
-        cases hw : widenFillSingle cfg.unrollN ts0 body k' with
-        | some g => exact widenFillSingle_wp hG hD hwf hw hwp
+        cases hw : widenFillSingle cfg.unrollN ts0 body k' cenv with
+        | some g => exact widenFillSingle_wp hG hD (resolveConstVal_correct hC) hwf hw hwp
         | none =>
-          cases he : widenFillExt cfg.unrollN ts0 body k' with
-          | some g => exact widenFillExt_wp hG hD hwf he hwp
+          cases he : widenFillExt cfg.unrollN ts0 body k' cenv with
+          | some g => exact widenFillExt_wp hG hD (resolveConstVal_correct hC) hwf he hwp
           | none =>
             cases haff : ZeroPeelAffine.widenAffine cfg.unrollN ts0 body k' with
             | some g => exact ZeroPeelAffine.widenAffine_wp hG hD hwf haff hwp
@@ -1914,10 +1823,13 @@ private theorem mkStoreChain_callsOk {allowed : List SigEntry} {exits : List Sym
     simpa [mkStoreChain] using mkStoreChainGoRest_callsOk fill64 stepK 1 (n + 1) iDepth
 
 private theorem mkWideWrapper_callsOk {allowed : List SigEntry} {exits : List Sym}
-    {rs : List Ty} (spec : FillSpec) (unrollN : Nat) (initArg : Arg K i64) :
-    callsOkTF allowed exits (mkWideWrapper (rs := rs) spec unrollN initArg) := by
+    {rs : List Ty} (spec : FillSpec) (unrollN : Nat) (initArg : Arg K i64)
+    {body : TFlat rs} (hb : callsOkTF allowed exits body) :
+    callsOkTF allowed exits (mkWideWrapper (rs := rs) spec unrollN initArg body) := by
   let spec4 : FillSpec :=
-    { spec with base := tArgShift 4 spec.base, off? := spec.off?.map (tArgShift 4) }
+    { spec with bound := tArgShift 4 spec.bound
+                base := tArgShift 4 spec.base
+                off? := spec.off?.map (tArgShift 4) }
   have hWithShift : ∀ d idx, callsOkTF allowed exits
       (if spec4.shift == 0 then
         TFlat.let_ (op2 (OpCode.add i64) (tArgShift d spec4.base) idx)
@@ -1928,7 +1840,9 @@ private theorem mkWideWrapper_callsOk {allowed : List SigEntry} {exits : List Sy
             (mkStoreChain (rs := rs) spec4.fill64
               (unrollN * (8 >>> spec4.shift)) unrollN (d + 1)))) := by
     intro d _; split <;> simp [mkStoreChain_callsOk]
-  dsimp only [mkWideWrapper, mkWideBody]
+  dsimp only [mkWideWrapper]
+  refine callsOk_mkDoWhileTail 64 spec.isLt spec.bound hb ?_
+  dsimp only [mkWideBody]
   simp only [PassFlatKit.callsOkTF_group, PassFlatKit.callsOkBs_cons, PassFlatKit.callsOkBs_nil,
     PassFlatKit.callsOkTF_let, PassFlatKit.callsOkTF_jnz, PassFlatKit.callsOkTF_jump, and_true]
   cases spec.off? with
@@ -1953,13 +1867,15 @@ private theorem zpeelGroupWrap_callsOk {allowed : List SigEntry} {exits : List S
         simp only [PassFlatKit.callsOkBs_cons, PassFlatKit.callsOkBs_nil] at hbs
         exact constUnrollSingle_callsOk hbs.1 hc
       | none =>
-        cases hw : widenFillSingle cfg.unrollN ts0 body k' with
+        cases hw : widenFillSingle cfg.unrollN ts0 body k' cenv with
         | some g =>
-          obtain ⟨_, _, rfl, initArg, spec, _, _, rfl⟩ := widenFillSingle_eq_some hw
+          obtain ⟨_, _, rfl, initArg, spec, _, _, hSub⟩ := widenFillSingle_eq_some hw
           simp only [PassFlatKit.callsOkBs_cons, PassFlatKit.callsOkBs_nil] at hbs
-          simp [hbs.1, mkWideWrapper_callsOk spec cfg.unrollN initArg]
+          rcases hSub with hts | ⟨_, rfl⟩
+          · exact callsOk_trySmallConstFill hbs.1 hts
+          · exact mkWideWrapper_callsOk spec cfg.unrollN initArg hbs.1
         | none =>
-          cases he : widenFillExt cfg.unrollN ts0 body k' with
+          cases he : widenFillExt cfg.unrollN ts0 body k' cenv with
           | some g =>
             simp only [PassFlatKit.callsOkBs_cons, PassFlatKit.callsOkBs_nil] at hbs
             exact widenFillExt_callsOk hbs.1 he
