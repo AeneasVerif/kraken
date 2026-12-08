@@ -1588,8 +1588,15 @@ LEAN_EXPORT lean_object *lean_apply_1(lean_object *f, lean_object *a1) {
                 "-Wl,--gc-sections", *all_objs, "-o", str(out_bin),
             ])
             link_attempts.append([
-                cc_bin, *lto_common, "-Wl,--gc-sections", *all_objs, "-o", str(out_bin),
+                str(clang23), "--target=x86_64-linux-gnu", f"-B{tc_dir / 'bin'}",
+                *lto_common, "-rtlib=compiler-rt", "--unwindlib=libunwind",
+                f"-L{tc_dir / 'lib'}",
+                "-Wl,--gc-sections", *all_objs, "-o", str(out_bin),
             ])
+            if "clang" not in pathlib.Path(cc_bin).name:
+                link_attempts.append([
+                    cc_bin, *lto_common, "-Wl,--gc-sections", *all_objs, "-o", str(out_bin),
+                ])
         else:
             a64_mcpu_fl = arm64_target_flags
             link_attempts.append([
@@ -1623,16 +1630,17 @@ LEAN_EXPORT lean_object *lean_apply_1(lean_object *f, lean_object *a1) {
         link_attempts.append([cc_bin, "-static", "-Wl,--gc-sections", *all_objs, "-o", str(out_bin)])
         link_attempts.append([*base_link_cmd, "-Wl,--gc-sections", *all_objs, "-o", str(out_bin)])
 
-    last_err = ""
+    link_errs: list[str] = []
     linked = False
-    for lcmd in link_attempts:
+    for idx, lcmd in enumerate(link_attempts, 1):
         res = subprocess.run(lcmd, capture_output=True, text=True, check=False)
         if res.returncode == 0:
             linked = True
             break
-        last_err = res.stderr or res.stdout
+        err_msg = (res.stderr or res.stdout).strip()
+        link_errs.append(f"[attempt {idx}: {lcmd[0]}]\n{err_msg}")
     if not linked:
-        raise RuntimeError(f"Failed linking static fi_pack64 for {arch}:\n{last_err}")
+        raise RuntimeError(f"Failed linking static fi_pack64 for {arch}:\n" + "\n---\n".join(link_errs))
 
     bin_info = stg_c0.verify_static_binary(out_bin, arch)
 
