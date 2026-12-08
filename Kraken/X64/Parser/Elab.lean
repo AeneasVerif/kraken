@@ -844,6 +844,9 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
   | `(x64_instr| nop) =>
     mkClosedInstr (.nop 1)
   | `(x64_instr| nop $sz:num) => mkClosedInstr (.nop sz.getNat)
+  | `(x64_instr| .nops $sz:num) => do
+    if sz.getNat == 0 then throwErrorAt sz "expected a positive NOP byte count"
+    mkClosedInstr (.nop sz.getNat)
   | `(x64_instr| $op:x64_jcc_op $lbl:x64_ident) =>
     mkRegularInstr (width? := some .W64) do
       let mk := mkConst ``Operation.jcc

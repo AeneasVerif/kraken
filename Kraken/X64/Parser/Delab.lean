@@ -761,7 +761,8 @@ private def delabOperation (aw : Width) (w? : Option Width) : X64DelabM (TSyntax
       `(x64_instr| nop)
     else
       let sz := Syntax.mkNumLit (toString len)
-      `(x64_instr| nop $sz:num)
+      if len == 0 then `(x64_instr| nop $sz:num)
+      else `(x64_instr| .nops $sz:num)
   | Operation.nopalign _ alignExpr padOpt =>
     unless w? == some .W64 do failure
     let some align := evalNat? alignExpr | failure

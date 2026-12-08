@@ -71,9 +71,10 @@ public def replaceLineComments (marker : String) (input : String) : String :=
 
 /-- Drop assembler directives (lines starting with `.`, other than labels such as `.LBB0_1:`), which
     Kraken does not model, so that compiler-generated `.S` files can be parsed as-is. -/
-public def stripDirectives (content : String) : String :=
+public def stripDirectives (content : String) (keep : List String := []) : String :=
   "\n".intercalate <| content.splitOn "\n" |>.filter fun line =>
     let line := line.trimAsciiStart.toString
-    !line.startsWith "." || line.any (· == ':')
+    !line.startsWith "." || line.any (· == ':') ||
+      keep.contains (line.takeWhile (!·.isWhitespace)).toString
 
 end Kraken.Parser
