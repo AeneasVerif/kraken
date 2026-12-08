@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.FastInterp.AVMFrameLemmas
 public import LeanQbe.T.FastInterp.AddMulKernel
+public import LeanQbe.T.FastInterp.AddMulKernelBaseLemmas
 public import LeanQbe.T.FastInterp.AddMulKernelLemmas
 public import LeanQbe.T.FastInterp.AttestBridge
 public import LeanQbe.T.FastInterp.BenchProfile
