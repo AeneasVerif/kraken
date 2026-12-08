@@ -9,6 +9,8 @@ public import LeanQbe.T.Examples.Cpc.Wire.Opcodes
 public import Init.Data.Rat.Basic
 import Init.Data.Rat.Lemmas
 import Init.Omega
+import LeanQbe.T.Logic.PeelTactics
+meta import LeanQbe.T.Logic.PeelTactics
 
 /-!
 # `CPC1` Binary Wire Decoders, Serializers, and Exact Round-Trip (`Cpc.Wire.Decode`)
@@ -748,6 +750,10 @@ theorem decodeChunks_encodeChunks {α : Type}
   rw [encodeChunks_eq_spec]
   simpa [decodeChunks] using decodeChunksLoop_encodeChunksSpec k enc dec xs rest [] hchunk
 
+private theorem hall_cons {α : Type} {P : α → Prop} {x : α} {acc : List α}
+    (hx : P x) (hacc : ∀ y ∈ acc, P y) : ∀ y ∈ x :: acc, P y :=
+  fun _ hy => (List.mem_cons.mp hy).elim (· ▸ hx) (hacc _)
+
 private theorem of_decodeChunksLoop {α : Type}
     (k : Nat) (enc : α → List UInt8) (dec : List UInt8 → Option α) (P : α → Prop)
     (hinv : ∀ chunk x, dec chunk = some x → enc x = chunk ∧ P x)
@@ -772,31 +778,16 @@ private theorem of_decodeChunksLoop {α : Type}
     exact hallAcc x (List.mem_reverse.mp hx)
   | succ n ih =>
     simp only [decodeChunksLoop] at hd
-    cases hsp : splitAtExact k bs with
-    | none => simp [hsp] at hd
-    | some pair =>
-      rcases pair with ⟨chunk, bs'⟩
-      simp only [hsp] at hd
-      cases hdec : dec chunk with
-      | none => simp [hdec] at hd
-      | some x =>
-        simp only [hdec] at hd
-        rcases of_splitAtExact hsp with ⟨_, hcat⟩
-        rcases hinv chunk x hdec with ⟨henc, hpx⟩
-        have hallAcc' : ∀ y ∈ x :: acc, P y := by
-          intro y hy
-          rcases List.mem_cons.mp hy with rfl | hy
-          · exact hpx
-          · exact hallAcc y hy
-        rcases ih hallAcc' hd with ⟨hlen, hallXs, hbytes⟩
-        refine ⟨by simpa [List.length_cons, Nat.add_right_comm, Nat.add_assoc] using hlen,
-                hallXs, ?_⟩
-        rw [← hcat, ← henc]
-        have hrev : encodeChunksSpec enc (x :: acc).reverse =
-            encodeChunksSpec enc acc.reverse ++ enc x := by
-          rw [List.reverse_cons, encodeSpec_append]
-          simp [encodeChunksSpec]
-        rw [← List.append_assoc, ← hrev, hbytes]
+    peel_det hd
+    rcases of_splitAtExact (bs := bs) (by assumption) with ⟨_, hcat⟩
+    rcases hinv _ _ (by assumption) with ⟨henc, hpx⟩
+    rcases ih (hall_cons hpx hallAcc) (by assumption) with ⟨hlen, hallXs, hbytes⟩
+    refine ⟨by simpa [List.length_cons, Nat.add_right_comm, Nat.add_assoc] using hlen,
+            hallXs, ?_⟩
+    have hrev : ∀ a : α, encodeChunksSpec enc (a :: acc).reverse =
+        encodeChunksSpec enc acc.reverse ++ enc a := fun a => by
+      rw [List.reverse_cons, encodeSpec_append]; simp [encodeChunksSpec]
+    rw [← hcat, ← henc, ← List.append_assoc, ← hrev _, hbytes]
 
 theorem of_decodeChunks {α : Type}
     (k : Nat) (enc : α → List UInt8) (dec : List UInt8 → Option α) (P : α → Prop)
@@ -824,22 +815,12 @@ theorem of_decodeAlignedChunks {α : Type}
     {n : Nat} {bs rest : List UInt8} {xs : List α}
     (hd : decodeAlignedChunks k dec n bs = some (xs, rest)) :
     xs.length = n ∧ (∀ x ∈ xs, P x) ∧ encodeAlignedChunks k enc xs ++ rest = bs := by
-  unfold decodeAlignedChunks at hd
-  cases hdec : decodeChunks k dec n bs with
-  | none => simp [hdec] at hd
-  | some pair =>
-    rcases pair with ⟨ys, rest1⟩
-    simp only [hdec] at hd
-    cases hpad : consumeZeroBytes (pad8Count (n * k)) rest1 with
-    | none => simp [hpad] at hd
-    | some rest2 =>
-      simp only [hpad, Prod.mk.injEq, Option.some.injEq] at hd
-      rcases hd with ⟨rfl, rfl⟩
-      rcases of_decodeChunks k enc dec P hinv hdec with ⟨hlen, hall, hbytes⟩
-      have hpadEq := eq_replicate_of_consumeZeroBytes hpad
-      refine ⟨hlen, hall, ?_⟩
-      unfold encodeAlignedChunks zeroPadBytes
-      rw [hlen, List.append_assoc, hpadEq, hbytes]
+  unfold decodeAlignedChunks at hd; peel_det hd
+  simp only [Prod.mk.injEq, Option.some.injEq] at hd; rcases hd with ⟨rfl, rfl⟩
+  rcases of_decodeChunks k enc dec P hinv (by assumption) with ⟨hlen, hall, hbytes⟩
+  have hpadEq := eq_replicate_of_consumeZeroBytes (by assumption)
+  refine ⟨hlen, hall, ?_⟩
+  unfold encodeAlignedChunks zeroPadBytes; rw [hlen, List.append_assoc, hpadEq, hbytes]
 
 /-! ### Step-Stream Round-Trip Lemmas -/
 
@@ -919,43 +900,27 @@ private theorem of_decodeStepsLoop {n : Nat} {ws : List UInt32} {acc ss : List S
       by_cases hopc : hdr.opc == 0
       · simp [hdr, hopc] at hd
       · simp only [hdr, hopc, Bool.false_eq_true, ↓reduceIte] at hd
-        cases hsp1 : splitAtExact (StepHeader.ofRaw ⟨w0, w1, w2, w3⟩).nPrem.toNat rest with
-        | none => simp [hsp1] at hd
-        | some p1 =>
-          rcases p1 with ⟨premList, rest1⟩
-          simp only [hsp1] at hd
-          cases hsp2 : splitAtExact (StepHeader.ofRaw ⟨w0, w1, w2, w3⟩).nArg.toNat rest1 with
-          | none => simp [hsp2] at hd
-          | some p2 =>
-            rcases p2 with ⟨argList, rest2⟩
-            simp only [hsp2] at hd
-            rcases of_splitAtExact hsp1 with ⟨hplen, hpcat⟩
-            rcases of_splitAtExact hsp2 with ⟨halen, hacat⟩
-            let step : StepRec :=
-              { header := hdr, prems := premList.toArray, args := argList.toArray }
-            have hstepValid : step.frameValidB = true := by
-              have hopcNe : hdr.opc ≠ 0 := fun h0 => hopc (beq_iff_eq.mpr h0)
-              simp [step, hdr, StepRec.frameValidB, hopcNe, hplen, halen]
-            have hallAcc' : ∀ t ∈ step :: acc, t.frameValidB = true := by
-              intro t ht
-              rcases List.mem_cons.mp ht with rfl | ht
-              · exact hstepValid
-              · exact hallAcc t ht
-            rcases ih hallAcc' hd with ⟨hlen, hallSs, hwords⟩
-            refine ⟨by simpa [List.length_cons, Nat.add_right_comm, Nat.add_assoc] using hlen,
-                    hallSs, ?_⟩
-            have htoWords : step.toWords = [w0, w1, w2, w3] ++ premList ++ argList := by
-              have hraw := stepHeader_toRaw_ofRaw ⟨w0, w1, w2, w3⟩
-              simp [step, hdr, StepRec.toWords, StepHeader.toWordsList, hraw]
-            have hwsEq : w0 :: w1 :: w2 :: w3 :: rest = step.toWords ++ rest2 := by
-              rw [htoWords, ← hpcat, ← hacat]
-              simp [List.append_assoc]
-            rw [hwsEq]
-            have hrev : encodeStepsSpec (step :: acc).reverse =
-                encodeStepsSpec acc.reverse ++ step.toWords := by
-              rw [List.reverse_cons, encodeStepsSpec_append]
-              simp [encodeStepsSpec]
-            rw [← List.append_assoc, ← hrev, hwords]
+        peel1 hd => ⟨premList, rest1⟩ hsp1
+        peel1 hd => ⟨argList, rest2⟩ hsp2
+        rcases of_splitAtExact hsp1 with ⟨hplen, hpcat⟩
+        rcases of_splitAtExact hsp2 with ⟨halen, hacat⟩
+        let step : StepRec :=
+          { header := hdr, prems := premList.toArray, args := argList.toArray }
+        have hstepValid : step.frameValidB = true := by
+          have hopcNe : hdr.opc ≠ 0 := fun h0 => hopc (beq_iff_eq.mpr h0)
+          simp [step, hdr, StepRec.frameValidB, hopcNe, hplen, halen]
+        rcases ih (hall_cons hstepValid hallAcc) hd with ⟨hlen, hallSs, hwords⟩
+        refine ⟨by simpa [List.length_cons, Nat.add_right_comm, Nat.add_assoc] using hlen,
+                hallSs, ?_⟩
+        have htoWords : step.toWords = [w0, w1, w2, w3] ++ premList ++ argList := by
+          have hraw := stepHeader_toRaw_ofRaw ⟨w0, w1, w2, w3⟩
+          simp [step, hdr, StepRec.toWords, StepHeader.toWordsList, hraw]
+        have hwsEq : w0 :: w1 :: w2 :: w3 :: rest = step.toWords ++ rest2 := by
+          rw [htoWords, ← hpcat, ← hacat]; simp [List.append_assoc]
+        have hrev : encodeStepsSpec (step :: acc).reverse =
+            encodeStepsSpec acc.reverse ++ step.toWords := by
+          rw [List.reverse_cons, encodeStepsSpec_append]; simp [encodeStepsSpec]
+        rw [hwsEq, ← List.append_assoc, ← hrev, hwords]
 
 theorem of_decodeSteps {n : Nat} {ws : List UInt32} {ss : List StepRec}
     (hd : decodeSteps n ws = some ss) :
@@ -1025,112 +990,64 @@ theorem decodeProbPrefix_toBytes {p : Prob} (hwf : p.WellFramed) (rest : List UI
   dsimp only
   rw [← hdtL, decodeAlignedChunks_encodeAlignedChunks _ _ _ _ _ (hU32C _)]
 
+private theorem u32Inv (chunk : List UInt8) (x : UInt32) (h : u32OfBytesLE? chunk = some x) :
+    u32ToBytesLE x = chunk ∧ True := ⟨toBytesLE_of_u32OfBytesLE? h, trivial⟩
+
+private theorem u64Inv (chunk : List UInt8) (x : UInt64) (h : u64OfBytesLE? chunk = some x) :
+    u64ToBytesLE x = chunk ∧ True := ⟨toBytesLE_of_u64OfBytesLE? h, trivial⟩
+
+private theorem sortInv (chunk : List UInt8) (r : SortRec) (h : SortRec.ofBytesLE? chunk = some r) :
+    r.toBytesLE = chunk ∧ True := ⟨toBytesLE_of_sortRecOfBytesLE? h, trivial⟩
+
+private theorem symInv (chunk : List UInt8) (r : SymRec) (h : SymRec.ofBytesLE? chunk = some r) :
+    r.toBytesLE = chunk ∧ SymRec.arityValid r.arity = true := toBytesLE_of_symRecOfBytesLE? h
+
+private theorem nodeInv (chunk : List UInt8) (r : NodeRec) (h : NodeRec.ofBytesLE? chunk = some r) :
+    r.toBytesLE = chunk ∧ True := ⟨toBytesLE_of_nodeRecOfBytesLE? h, trivial⟩
+
+private theorem step_aligned {α β : Type}
+    (k : Nat) (enc : α → List UInt8) (dec : List UInt8 → Option α) (P : α → Prop)
+    (hinv : ∀ chunk x, dec chunk = some x → enc x = chunk ∧ P x)
+    {n : Nat} {bs : List UInt8} {f : List α × List UInt8 → Option β} {y : β}
+    (h : Option.bind (decodeAlignedChunks k dec n bs) f = some y) :
+    ∃ xs rest, xs.length = n ∧ (∀ x ∈ xs, P x) ∧
+      encodeAlignedChunks k enc xs ++ rest = bs ∧ f (xs, rest) = some y := by
+  peel1 h => ⟨xs, rest⟩ hd
+  rcases of_decodeAlignedChunks k enc dec P hinv hd with ⟨h1, h2, h3⟩
+  exact ⟨xs, rest, h1, h2, h3, h⟩
+
 theorem of_decodeProbPrefix {bs rest : List UInt8} {p : Prob}
     (hd : decodeProbPrefix bs = some (p, rest)) :
     p.WellFramed ∧ p.toBytes ++ rest = bs := by
-  unfold decodeProbPrefix at hd
-  simp only [bind, Option.bind] at hd
-  cases hc0 : decodeChunks 4 u32OfBytesLE? probHeaderWords bs with
-  | none => simp [hc0] at hd
-  | some p0 =>
-    rcases p0 with ⟨hdrWords, bs1⟩
-    simp only [hc0] at hd
-    cases hhdrOpt : ProbHeader.ofWords? hdrWords.toArray with
-    | none => simp [hhdrOpt] at hd
-    | some hdr =>
-      simp only [hhdrOpt] at hd
-      by_cases hbad : !hdr.headerValid || hdr.probBytes.toNat != hdr.layout.totalBytes
-      · simp [hbad] at hd
-      · simp only [hbad, Bool.false_eq_true, ↓reduceIte] at hd
-        cases hc1 : decodeAlignedChunks recordBytes SortRec.ofBytesLE? hdr.nSorts.toNat bs1 with
-        | none => simp [hc1] at hd
-        | some p1 =>
-          rcases p1 with ⟨sortsL, bs2⟩
-          simp only [hc1] at hd
-          cases hc2 : decodeAlignedChunks recordBytes SymRec.ofBytesLE? hdr.nSyms.toNat bs2 with
-          | none => simp [hc2] at hd
-          | some p2 =>
-            rcases p2 with ⟨symsL, bs3⟩
-            simp only [hc2] at hd
-            cases hc3 : decodeAlignedChunks recordBytes NodeRec.ofBytesLE? hdr.nNodes.toNat bs3 with
-            | none => simp [hc3] at hd
-            | some p3 =>
-              rcases p3 with ⟨nodesL, bs4⟩
-              simp only [hc3] at hd
-              cases hc4 : decodeAlignedChunks 4 u32OfBytesLE? hdr.nPool.toNat bs4 with
-              | none => simp [hc4] at hd
-              | some p4 =>
-                rcases p4 with ⟨poolL, bs5⟩
-                simp only [hc4] at hd
-                cases hc5 : decodeAlignedChunks 8 u64OfBytesLE? hdr.nLit.toNat bs5 with
-                | none => simp [hc5] at hd
-                | some p5 =>
-                  rcases p5 with ⟨litsL, bs6⟩
-                  simp only [hc5] at hd
-                  cases hc6 : decodeAlignedChunks 4 u32OfBytesLE? hdr.nAsserts.toNat bs6 with
-                  | none => simp [hc6] at hd
-                  | some p6 =>
-                    rcases p6 with ⟨assertsL, bs7⟩
-                    simp only [hc6] at hd
-                    cases hc7 : decodeAlignedChunks 4 u32OfBytesLE? hdr.nLemmas.toNat bs7 with
-                    | none => simp [hc7] at hd
-                    | some p7 =>
-                      rcases p7 with ⟨lemmasL, bs8⟩
-                      simp only [hc7] at hd
-                      cases hc8 : decodeAlignedChunks 4 u32OfBytesLE? hdr.nDt.toNat bs8 with
-                      | none => simp [hc8] at hd
-                      | some p8 =>
-                        rcases p8 with ⟨dtL, bs9⟩
-                        simp only [hc8, Prod.mk.injEq, Option.some.injEq] at hd
-                        rcases hd with ⟨rfl, rfl⟩
-                        have u32Inv : ∀ chunk x, u32OfBytesLE? chunk = some x →
-                            u32ToBytesLE x = chunk ∧ True :=
-                          fun _ _ h => ⟨toBytesLE_of_u32OfBytesLE? h, trivial⟩
-                        have u64Inv : ∀ chunk x, u64OfBytesLE? chunk = some x →
-                            u64ToBytesLE x = chunk ∧ True :=
-                          fun _ _ h => ⟨toBytesLE_of_u64OfBytesLE? h, trivial⟩
-                        have sortInv : ∀ chunk r, SortRec.ofBytesLE? chunk = some r →
-                            r.toBytesLE = chunk ∧ True :=
-                          fun _ _ h => ⟨toBytesLE_of_sortRecOfBytesLE? h, trivial⟩
-                        have symInv : ∀ chunk r, SymRec.ofBytesLE? chunk = some r →
-                            r.toBytesLE = chunk ∧ SymRec.arityValid r.arity = true :=
-                          fun _ _ h => toBytesLE_of_symRecOfBytesLE? h
-                        have nodeInv : ∀ chunk r, NodeRec.ofBytesLE? chunk = some r →
-                            r.toBytesLE = chunk ∧ True :=
-                          fun _ _ h => ⟨toBytesLE_of_nodeRecOfBytesLE? h, trivial⟩
-                        rcases of_decodeChunks 4 u32ToBytesLE u32OfBytesLE? (fun _ => True)
-                          u32Inv hc0 with ⟨_, _, hb0⟩
-                        rcases of_decodeAlignedChunks recordBytes SortRec.toBytesLE
-                          SortRec.ofBytesLE? (fun _ => True) sortInv hc1 with ⟨hl1, _, hb1⟩
-                        rcases of_decodeAlignedChunks recordBytes SymRec.toBytesLE
-                          SymRec.ofBytesLE? (fun r => SymRec.arityValid r.arity = true)
-                          symInv hc2 with ⟨hl2, hsymAr, hb2⟩
-                        rcases of_decodeAlignedChunks recordBytes NodeRec.toBytesLE
-                          NodeRec.ofBytesLE? (fun _ => True) nodeInv hc3 with ⟨hl3, _, hb3⟩
-                        rcases of_decodeAlignedChunks 4 u32ToBytesLE u32OfBytesLE?
-                          (fun _ => True) u32Inv hc4 with ⟨hl4, _, hb4⟩
-                        rcases of_decodeAlignedChunks 8 u64ToBytesLE u64OfBytesLE?
-                          (fun _ => True) u64Inv hc5 with ⟨hl5, _, hb5⟩
-                        rcases of_decodeAlignedChunks 4 u32ToBytesLE u32OfBytesLE?
-                          (fun _ => True) u32Inv hc6 with ⟨hl6, _, hb6⟩
-                        rcases of_decodeAlignedChunks 4 u32ToBytesLE u32OfBytesLE?
-                          (fun _ => True) u32Inv hc7 with ⟨hl7, _, hb7⟩
-                        rcases of_decodeAlignedChunks 4 u32ToBytesLE u32OfBytesLE?
-                          (fun _ => True) u32Inv hc8 with ⟨hl8, _, hb8⟩
-                        have hhdrToWords : hdr.toWords.toList = hdrWords := by
-                          have hw := congrArg Array.toList (toWords_of_probHeaderOfWords? hhdrOpt)
-                          simpa using hw
-                        simp only [Bool.or_eq_true, bne_iff_ne, ne_eq,
-                          not_or, Bool.not_eq_true', Bool.not_eq_false, Classical.not_not] at hbad
-                        refine ⟨?_, ?_⟩
-                        · unfold Prob.WellFramed Prob.wellFramedB
-                          simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true,
-                            List.size_toArray]
-                          exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hbad.1, hl1⟩, hl2⟩, hl3⟩, hl4⟩, hl5⟩, hl6⟩, hl7⟩,
-                            hl8⟩, hbad.2⟩, hsymAr⟩
-                        · unfold Prob.toBytes
-                          simp only [hhdrToWords, List.append_assoc]
-                          rw [hb8, hb7, hb6, hb5, hb4, hb3, hb2, hb1, hb0]
+  unfold decodeProbPrefix at hd; simp only [bind] at hd
+  peel1 hd => ⟨hdrWs, bs1⟩ h0
+  peel1 hd => hdr hhdr
+  peel1 hd => _ hbad
+  rcases step_aligned recordBytes SortRec.toBytesLE _ _ sortInv hd with
+    ⟨sortsL, bs2, hl1, _, hb1, hd⟩
+  rcases step_aligned recordBytes SymRec.toBytesLE _ _ symInv hd with
+    ⟨symsL, bs3, hl2, hsymAr, hb2, hd⟩
+  rcases step_aligned recordBytes NodeRec.toBytesLE _ _ nodeInv hd with
+    ⟨nodesL, bs4, hl3, _, hb3, hd⟩
+  rcases step_aligned 4 u32ToBytesLE _ _ u32Inv hd with ⟨poolL, bs5, hl4, _, hb4, hd⟩
+  rcases step_aligned 8 u64ToBytesLE _ _ u64Inv hd with ⟨litsL, bs6, hl5, _, hb5, hd⟩
+  rcases step_aligned 4 u32ToBytesLE _ _ u32Inv hd with ⟨assertsL, bs7, hl6, _, hb6, hd⟩
+  rcases step_aligned 4 u32ToBytesLE _ _ u32Inv hd with ⟨lemmasL, bs8, hl7, _, hb7, hd⟩
+  rcases step_aligned 4 u32ToBytesLE _ _ u32Inv hd with ⟨dtL, bs9, hl8, _, hb8, hd⟩
+  dsimp only [Option.bind] at hd
+  simp only [Prod.mk.injEq, Option.some.injEq] at hd; rcases hd with ⟨rfl, rfl⟩
+  rcases of_decodeChunks 4 u32ToBytesLE u32OfBytesLE? (fun _ => True) u32Inv h0 with ⟨_, _, hb0⟩
+  have hhdrToWords : hdr.toWords.toList = hdrWs := by
+    simpa using congrArg Array.toList (toWords_of_probHeaderOfWords? hhdr)
+  simp only [Bool.or_eq_true, Bool.not_eq_true', bne_iff_ne, ne_eq, not_or] at hbad
+  refine ⟨?_, ?_⟩
+  · unfold Prob.WellFramed Prob.wellFramedB
+    simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.size_toArray]
+    exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨by cases h : hdr.headerValid <;> simp_all, hl1⟩, hl2⟩, hl3⟩,
+      hl4⟩, hl5⟩, hl6⟩, hl7⟩, hl8⟩, Classical.not_not.mp hbad.2⟩, hsymAr⟩
+  · unfold Prob.toBytes
+    simp only [List.append_assoc]
+    rw [hhdrToWords, hb8, hb7, hb6, hb5, hb4, hb3, hb2, hb1, hb0]
 
 /-- Round-trip theorem (`Prob → bytes → Prob`): every well-framed `Prob` decodes to itself. -/
 theorem decodeProb_toBytes {p : Prob} (hwf : p.WellFramed) :
@@ -1143,19 +1060,13 @@ theorem decodeProb_toBytes {p : Prob} (hwf : p.WellFramed) :
 byte-for-byte identically and produce a well-framed `Prob`. -/
 theorem toBytes_of_decodeProb {bs : List UInt8} {p : Prob}
     (hd : decodeProb bs = some p) : p.toBytes = bs ∧ p.WellFramed := by
-  unfold decodeProb at hd
-  cases hpfx : decodeProbPrefix bs with
-  | none => simp [hpfx] at hd
-  | some pair =>
-    rcases pair with ⟨p', rem⟩
-    cases rem with
-    | nil =>
-      simp only [hpfx, Option.some.injEq] at hd
-      subst hd
-      rcases of_decodeProbPrefix hpfx with ⟨hwf, hbytes⟩
-      rw [List.append_nil] at hbytes
-      exact ⟨hbytes, hwf⟩
-    | cons _ _ => simp [hpfx] at hd
+  unfold decodeProb at hd; peel1 hd => ⟨p', tail⟩ hdp
+  cases tail with
+  | cons _ _ => cases hd
+  | nil =>
+    simp only [Option.some.injEq] at hd; subst hd
+    rcases of_decodeProbPrefix hdp with ⟨hwf, hbytes⟩
+    rw [List.append_nil] at hbytes; exact ⟨hbytes, hwf⟩
 
 /-- Complete characterization of `decodeProb`. -/
 theorem decodeProb_eq_some_iff {bs : List UInt8} {p : Prob} :
@@ -1179,19 +1090,10 @@ theorem splitIn0_append {p : Prob} {rom : List UInt8}
 theorem eq_append_of_splitIn0 {in0 : List UInt8} {p : Prob} {rom : List UInt8}
     (hd : splitIn0 in0 = some (p, rom)) :
     p.WellFramed ∧ rom.length = p.header.romBytes.toNat ∧ p.toBytes ++ rom = in0 := by
-  unfold splitIn0 at hd
-  simp only [bind, Option.bind] at hd
-  cases hpfx : decodeProbPrefix in0 with
-  | none => simp [hpfx] at hd
-  | some pair =>
-    rcases pair with ⟨p', rom'⟩
-    simp only [hpfx] at hd
-    by_cases hlen : rom'.length == p'.header.romBytes.toNat
-    · simp only [hlen, ↓reduceIte, Prod.mk.injEq, Option.some.injEq] at hd
-      rcases hd with ⟨rfl, rfl⟩
-      rcases of_decodeProbPrefix hpfx with ⟨hwf, hbytes⟩
-      exact ⟨hwf, beq_iff_eq.mp hlen, hbytes⟩
-    · simp [hlen] at hd
+  unfold splitIn0 at hd; simp only [bind, Option.bind] at hd; peel_det hd
+  simp only [Prod.mk.injEq, Option.some.injEq] at hd; rcases hd with ⟨rfl, rfl⟩
+  rcases of_decodeProbPrefix (by assumption) with ⟨hwf, hbytes⟩
+  exact ⟨hwf, beq_iff_eq.mp (by assumption), hbytes⟩
 
 /-- Round-trip theorem (`Cert → bytes → Cert`): every well-framed `Cert` decodes to itself. -/
 theorem decodeCert_toBytes {c : Cert} (hwf : c.WellFramed) :
@@ -1261,119 +1163,44 @@ theorem decodeCert_toBytes {c : Cert} (hwf : c.WellFramed) :
 byte-for-byte identically and produce a well-framed `Cert`. -/
 theorem toBytes_of_decodeCert {bs : List UInt8} {c : Cert}
     (hd : decodeCert bs = some c) : c.toBytes = bs ∧ c.WellFramed := by
-  unfold decodeCert at hd
-  simp only [bind, Option.bind] at hd
-  cases hc0 : decodeChunks 4 u32OfBytesLE? certHeaderWords bs with
-  | none => simp [hc0] at hd
-  | some p0 =>
-    rcases p0 with ⟨hdrWords, bs1⟩
-    simp only [hc0] at hd
-    cases hhdrOpt : CertHeader.ofWords? hdrWords.toArray with
-    | none => simp [hhdrOpt] at hd
-    | some hdr =>
-      simp only [hhdrOpt] at hd
-      by_cases hbad : !hdr.headerValid || hdr.scratchBytes.toNat % 8 != 0
-      · simp [hbad] at hd
-      · simp only [hbad, Bool.false_eq_true, ↓reduceIte] at hd
-        cases hc1 : decodeAlignedChunks recordBytes SortRec.ofBytesLE? hdr.nSortsX.toNat bs1 with
-        | none => simp [hc1] at hd
-        | some p1 =>
-          rcases p1 with ⟨sortsXL, bs2⟩
-          simp only [hc1] at hd
-          cases hc2 : decodeAlignedChunks recordBytes SymRec.ofBytesLE? hdr.nSymsX.toNat bs2 with
-          | none => simp [hc2] at hd
-          | some p2 =>
-            rcases p2 with ⟨symsXL, bs3⟩
-            simp only [hc2] at hd
-            cases hc3 :
-                decodeAlignedChunks recordBytes NodeRec.ofBytesLE? hdr.nNodesX.toNat bs3 with
-            | none => simp [hc3] at hd
-            | some p3 =>
-              rcases p3 with ⟨nodesXL, bs4⟩
-              simp only [hc3] at hd
-              cases hc4 : decodeAlignedChunks 4 u32OfBytesLE? hdr.nPoolX.toNat bs4 with
-              | none => simp [hc4] at hd
-              | some p4 =>
-                rcases p4 with ⟨poolXL, bs5⟩
-                simp only [hc4] at hd
-                cases hc5 : decodeAlignedChunks 8 u64OfBytesLE? hdr.nLitX.toNat bs5 with
-                | none => simp [hc5] at hd
-                | some p5 =>
-                  rcases p5 with ⟨litsXL, bs6⟩
-                  simp only [hc5] at hd
-                  cases hc6 : decodeAlignedChunks 4 u32OfBytesLE? hdr.stepWords.toNat bs6 with
-                  | none => simp [hc6] at hd
-                  | some p6 =>
-                    rcases p6 with ⟨stepWs, bs7⟩
-                    simp only [hc6] at hd
-                    cases hst : decodeSteps hdr.nSteps.toNat stepWs with
-                    | none => simp [hst] at hd
-                    | some stepsL =>
-                      simp only [hst] at hd
-                      cases hauxSp : splitAtExact hdr.auxBytes.toNat bs7 with
-                      | none => simp [hauxSp] at hd
-                      | some pAux =>
-                        rcases pAux with ⟨auxBytes, bs8⟩
-                        simp only [hauxSp] at hd
-                        cases hpad : consumeZeroBytes (pad8Count hdr.auxBytes.toNat) bs8 with
-                        | none => simp [hpad] at hd
-                        | some bs9 =>
-                          cases bs9 with
-                          | cons _ _ => simp [hpad] at hd
-                          | nil =>
-                            simp only [hpad, Option.some.injEq] at hd
-                            subst hd
-                            have u32Inv : ∀ chunk x, u32OfBytesLE? chunk = some x →
-                                u32ToBytesLE x = chunk ∧ True :=
-                              fun _ _ h => ⟨toBytesLE_of_u32OfBytesLE? h, trivial⟩
-                            have u64Inv : ∀ chunk x, u64OfBytesLE? chunk = some x →
-                                u64ToBytesLE x = chunk ∧ True :=
-                              fun _ _ h => ⟨toBytesLE_of_u64OfBytesLE? h, trivial⟩
-                            have sortInv : ∀ chunk r, SortRec.ofBytesLE? chunk = some r →
-                                r.toBytesLE = chunk ∧ True :=
-                              fun _ _ h => ⟨toBytesLE_of_sortRecOfBytesLE? h, trivial⟩
-                            have symInv : ∀ chunk r, SymRec.ofBytesLE? chunk = some r →
-                                r.toBytesLE = chunk ∧ SymRec.arityValid r.arity = true :=
-                              fun _ _ h => toBytesLE_of_symRecOfBytesLE? h
-                            have nodeInv : ∀ chunk r, NodeRec.ofBytesLE? chunk = some r →
-                                r.toBytesLE = chunk ∧ True :=
-                              fun _ _ h => ⟨toBytesLE_of_nodeRecOfBytesLE? h, trivial⟩
-                            rcases of_decodeChunks 4 u32ToBytesLE u32OfBytesLE?
-                              (fun _ => True) u32Inv hc0 with ⟨_, _, hb0⟩
-                            rcases of_decodeAlignedChunks recordBytes SortRec.toBytesLE
-                              SortRec.ofBytesLE? (fun _ => True) sortInv hc1 with ⟨hl1, _, hb1⟩
-                            rcases of_decodeAlignedChunks recordBytes SymRec.toBytesLE
-                              SymRec.ofBytesLE? (fun r => SymRec.arityValid r.arity = true)
-                              symInv hc2 with ⟨hl2, hsymAr, hb2⟩
-                            rcases of_decodeAlignedChunks recordBytes NodeRec.toBytesLE
-                              NodeRec.ofBytesLE? (fun _ => True) nodeInv hc3 with ⟨hl3, _, hb3⟩
-                            rcases of_decodeAlignedChunks 4 u32ToBytesLE u32OfBytesLE?
-                              (fun _ => True) u32Inv hc4 with ⟨hl4, _, hb4⟩
-                            rcases of_decodeAlignedChunks 8 u64ToBytesLE u64OfBytesLE?
-                              (fun _ => True) u64Inv hc5 with ⟨hl5, _, hb5⟩
-                            rcases of_decodeAlignedChunks 4 u32ToBytesLE u32OfBytesLE?
-                              (fun _ => True) u32Inv hc6 with ⟨hl6, _, hb6⟩
-                            rcases of_decodeSteps hst with ⟨hstepsLen, hstepsV, hstepsEq⟩
-                            rcases of_splitAtExact hauxSp with ⟨hauxLen, hauxCat⟩
-                            have hpadEq := eq_replicate_of_consumeZeroBytes hpad
-                            rw [List.append_nil] at hpadEq
-                            have hhdrToWords : hdr.toWords.toList = hdrWords := by
-                              have hw :=
-                                congrArg Array.toList (toWords_of_certHeaderOfWords? hhdrOpt)
-                              simpa using hw
-                            simp only [Bool.or_eq_true, bne_iff_ne, ne_eq,
-                              not_or, Bool.not_eq_true', Bool.not_eq_false,
-                              Classical.not_not] at hbad
-                            refine ⟨?_, ?_⟩
-                            · unfold Cert.toBytes zeroPadBytes
-                              simp only [hhdrToWords, hstepsEq, hauxLen,
-                                List.append_assoc]
-                              rw [hpadEq, hauxCat, hb6, hb5, hb4, hb3, hb2, hb1, hb0]
-                            · unfold Cert.WellFramed Cert.wellFramedB
-                              simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true,
-                                List.size_toArray, hstepsEq]
-                              exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hbad.1, hbad.2⟩, hl1⟩, hl2⟩, hl3⟩, hl4⟩,
-                                hl5⟩, hstepsLen⟩, hl6⟩, hauxLen⟩, hsymAr⟩, hstepsV⟩
+  unfold decodeCert at hd; simp only [bind] at hd
+  peel1 hd => ⟨hdrWs, bs1⟩ h0
+  peel1 hd => hdr hhdr
+  peel1 hd => _ hbad
+  rcases step_aligned recordBytes SortRec.toBytesLE _ _ sortInv hd with
+    ⟨sortsXL, bs2, hl1, _, hb1, hd⟩
+  rcases step_aligned recordBytes SymRec.toBytesLE _ _ symInv hd with
+    ⟨symsXL, bs3, hl2, hsymAr, hb2, hd⟩
+  rcases step_aligned recordBytes NodeRec.toBytesLE _ _ nodeInv hd with
+    ⟨nodesXL, bs4, hl3, _, hb3, hd⟩
+  rcases step_aligned 4 u32ToBytesLE _ _ u32Inv hd with ⟨poolXL, bs5, hl4, _, hb4, hd⟩
+  rcases step_aligned 8 u64ToBytesLE _ _ u64Inv hd with ⟨litsXL, bs6, hl5, _, hb5, hd⟩
+  rcases step_aligned 4 u32ToBytesLE _ _ u32Inv hd with ⟨stepWs, bs7, hl6, _, hb6, hd⟩
+  peel1 hd => stepsL hst
+  peel1 hd => ⟨auxBytes, bs8⟩ haux
+  peel1 hd => bs9 hpad
+  cases bs9 with
+  | cons _ _ => cases hd
+  | nil =>
+    simp only [Option.some.injEq] at hd; subst hd
+    rcases of_decodeChunks 4 u32ToBytesLE u32OfBytesLE? (fun _ => True) u32Inv h0 with
+      ⟨_, _, hb0⟩
+    rcases of_decodeSteps hst with ⟨hstepsLen, hstepsV, hstepsEq⟩
+    rcases of_splitAtExact haux with ⟨hauxLen, hauxCat⟩
+    have hpadEq := eq_replicate_of_consumeZeroBytes hpad
+    rw [List.append_nil] at hpadEq
+    have hhdrToWords : hdr.toWords.toList = hdrWs := by
+      simpa using congrArg Array.toList (toWords_of_certHeaderOfWords? hhdr)
+    simp only [Bool.or_eq_true, Bool.not_eq_true', bne_iff_ne, ne_eq, not_or] at hbad
+    refine ⟨?_, ?_⟩
+    · unfold Cert.toBytes zeroPadBytes
+      simp only [hstepsEq, hauxLen, List.append_assoc]
+      rw [hhdrToWords, hpadEq, hauxCat, hb6, hb5, hb4, hb3, hb2, hb1, hb0]
+    · unfold Cert.WellFramed Cert.wellFramedB
+      simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.size_toArray, hstepsEq]
+      exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨by cases h : hdr.headerValid <;> simp_all,
+        Classical.not_not.mp hbad.2⟩, hl1⟩, hl2⟩, hl3⟩, hl4⟩,
+        hl5⟩, hstepsLen⟩, hl6⟩, hauxLen⟩, hsymAr⟩, hstepsV⟩
 
 /-- Complete characterization of `decodeCert`. -/
 theorem decodeCert_eq_some_iff {bs : List UInt8} {c : Cert} :

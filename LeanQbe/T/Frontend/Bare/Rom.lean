@@ -878,45 +878,21 @@ theorem decodeRomHeaderAt_encode_append (hdr : RomHeader) (bs0 bs1 : ByteArray) 
 theorem encodeRomHeader_of_decodeRomHeaderAt {bs : ByteArray} {pos endPos : Nat}
     {hdr : RomHeader} (h : decodeRomHeaderAt bs pos = some (hdr, endPos)) :
     endPos = pos + 24 ∧ endPos ≤ bs.size ∧ bs.extract pos endPos = encodeRomHeader hdr := by
-  unfold decodeRomHeaderAt at h
-  cases h1 : decodeU32At bs pos with
-  | none => simp [h1] at h
-  | some p1 =>
-    rcases p1 with ⟨m, q1⟩; simp only [h1] at h
-    cases h2 : decodeU32At bs q1 with
-    | none => simp [h2] at h
-    | some p2 =>
-      rcases p2 with ⟨nt, q2⟩; simp only [h2] at h
-      cases h3 : decodeU32At bs q2 with
-      | none => simp [h3] at h
-      | some p3 =>
-        rcases p3 with ⟨md, q3⟩; simp only [h3] at h
-        cases h4 : decodeU32At bs q3 with
-        | none => simp [h4] at h
-        | some p4 =>
-          rcases p4 with ⟨nf, q4⟩; simp only [h4] at h
-          cases h5 : decodeU32At bs q4 with
-          | none => simp [h5] at h
-          | some p5 =>
-            rcases p5 with ⟨ng, q5⟩; simp only [h5] at h
-            cases h6 : decodeU32At bs q5 with
-            | none => simp [h6] at h
-            | some p6 =>
-              rcases p6 with ⟨rb, q6⟩
-              simp only [h6, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-              rcases encodeU32_of_decodeU32At h1 with ⟨rfl, _, ex1⟩
-              rcases encodeU32_of_decodeU32At h2 with ⟨rfl, _, ex2⟩
-              rcases encodeU32_of_decodeU32At h3 with ⟨rfl, _, ex3⟩
-              rcases encodeU32_of_decodeU32At h4 with ⟨rfl, _, ex4⟩
-              rcases encodeU32_of_decodeU32At h5 with ⟨rfl, _, ex5⟩
-              rcases encodeU32_of_decodeU32At h6 with ⟨rfl, hle, ex6⟩
-              refine ⟨by omega, hle, ?_⟩
-              rw [ByteArray.extract_eq_extract_append_extract (pos + 20) (by omega) (by omega),
-                ByteArray.extract_eq_extract_append_extract (pos + 16) (by omega) (by omega),
-                ByteArray.extract_eq_extract_append_extract (pos + 12) (by omega) (by omega),
-                ByteArray.extract_eq_extract_append_extract (pos + 8) (by omega) (by omega),
-                ByteArray.extract_eq_extract_append_extract (pos + 4) (by omega) (by omega),
-                ex1, ex2, ex3, ex4, ex5, ex6]; rfl
+  unfold decodeRomHeaderAt at h; peel_opt h
+  simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+  rcases encodeU32_of_decodeU32At (pos := pos) (by assumption) with ⟨rfl, _, ex1⟩
+  rcases encodeU32_of_decodeU32At (pos := pos + 4) (by assumption) with ⟨rfl, _, ex2⟩
+  rcases encodeU32_of_decodeU32At (pos := pos + 8) (by assumption) with ⟨rfl, _, ex3⟩
+  rcases encodeU32_of_decodeU32At (pos := pos + 12) (by assumption) with ⟨rfl, _, ex4⟩
+  rcases encodeU32_of_decodeU32At (pos := pos + 16) (by assumption) with ⟨rfl, _, ex5⟩
+  rcases encodeU32_of_decodeU32At (pos := pos + 20) (by assumption) with ⟨rfl, hle, ex6⟩
+  refine ⟨by omega, hle, ?_⟩
+  rw [ByteArray.extract_eq_extract_append_extract (pos + 20) (by omega) (by omega),
+    ByteArray.extract_eq_extract_append_extract (pos + 16) (by omega) (by omega),
+    ByteArray.extract_eq_extract_append_extract (pos + 12) (by omega) (by omega),
+    ByteArray.extract_eq_extract_append_extract (pos + 8) (by omega) (by omega),
+    ByteArray.extract_eq_extract_append_extract (pos + 4) (by omega) (by omega),
+    ex1, ex2, ex3, ex4, ex5, ex6]; rfl
 
 theorem encodeRomNode_size (n : RomNode) : (encodeRomNode n).size = 16 := by
   simp [encodeRomNode, ByteArray.size_append, encodeU8_sz, encodeU16_sz, encodeU32_sz, encodeU64_sz]
@@ -943,39 +919,19 @@ theorem decodeRomNodeAt_encode_append (n : RomNode) (bs0 bs1 : ByteArray) :
 theorem encodeRomNode_of_decodeRomNodeAt {bs : ByteArray} {pos endPos : Nat} {n : RomNode}
     (h : decodeRomNodeAt bs pos = some (n, endPos)) :
     endPos = pos + 16 ∧ endPos ≤ bs.size ∧ bs.extract pos endPos = encodeRomNode n := by
-  unfold decodeRomNodeAt at h
-  cases hd1 : decodeU8At bs pos with
-  | none => simp [hd1] at h
-  | some p1 =>
-    rcases p1 with ⟨opc, pos1⟩; simp only [hd1] at h
-    cases hd2 : decodeU8At bs pos1 with
-    | none => simp [hd2] at h
-    | some p2 =>
-      rcases p2 with ⟨flags, pos2⟩; simp only [hd2] at h
-      cases hd3 : decodeU16At bs pos2 with
-      | none => simp [hd3] at h
-      | some p3 =>
-        rcases p3 with ⟨minB, pos3⟩; simp only [hd3] at h
-        cases hd4 : decodeU32At bs pos3 with
-        | none => simp [hd4] at h
-        | some p4 =>
-          rcases p4 with ⟨a, pos4⟩; simp only [hd4] at h
-          cases hd5 : decodeU64At bs pos4 with
-          | none => simp [hd5] at h
-          | some p5 =>
-            rcases p5 with ⟨b, pos5⟩
-            simp only [hd5, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-            rcases encodeU8_of_decodeU8At hd1 with ⟨rfl, _, ex1⟩
-            rcases encodeU8_of_decodeU8At hd2 with ⟨rfl, _, ex2⟩
-            rcases encodeU16_of_decodeU16At hd3 with ⟨rfl, _, ex3⟩
-            rcases encodeU32_of_decodeU32At hd4 with ⟨rfl, _, ex4⟩
-            rcases encodeU64_of_decodeU64At hd5 with ⟨rfl, hle, ex5⟩
-            refine ⟨by omega, hle, ?_⟩
-            rw [ByteArray.extract_eq_extract_append_extract (pos + 8) (by omega) (by omega),
-              ByteArray.extract_eq_extract_append_extract (pos + 4) (by omega) (by omega),
-              ByteArray.extract_eq_extract_append_extract (pos + 2) (by omega) (by omega),
-              ByteArray.extract_eq_extract_append_extract (pos + 1) (by omega) (by omega),
-              ex1, ex2, ex3, ex4, ex5]; rfl
+  unfold decodeRomNodeAt at h; peel_opt h
+  simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+  rcases encodeU8_of_decodeU8At (pos := pos) (by assumption) with ⟨rfl, _, ex1⟩
+  rcases encodeU8_of_decodeU8At (pos := pos + 1) (by assumption) with ⟨rfl, _, ex2⟩
+  rcases encodeU16_of_decodeU16At (pos := pos + 2) (by assumption) with ⟨rfl, _, ex3⟩
+  rcases encodeU32_of_decodeU32At (pos := pos + 4) (by assumption) with ⟨rfl, _, ex4⟩
+  rcases encodeU64_of_decodeU64At (pos := pos + 8) (by assumption) with ⟨rfl, hle, ex5⟩
+  refine ⟨by omega, hle, ?_⟩
+  rw [ByteArray.extract_eq_extract_append_extract (pos + 8) (by omega) (by omega),
+    ByteArray.extract_eq_extract_append_extract (pos + 4) (by omega) (by omega),
+    ByteArray.extract_eq_extract_append_extract (pos + 2) (by omega) (by omega),
+    ByteArray.extract_eq_extract_append_extract (pos + 1) (by omega) (by omega),
+    ex1, ex2, ex3, ex4, ex5]; rfl
 
 theorem encodeSeq_size {α : Type} (w : Nat) (enc : α → ByteArray) (hw : ∀ x, (enc x).size = w) :
     ∀ xs : List α, (encodeSeq enc xs).size = w * xs.length
@@ -1020,24 +976,14 @@ theorem encodeSeq_of_decodeSeqAt {α : Type} (w : Nat) (enc : α → ByteArray)
       exact ⟨rfl, by omega, hle, by simp [encodeSeq]⟩
     · simp [hle] at h
   | k + 1, bs, pos, endPos, xs, h => by
-    unfold decodeSeqAt at h
-    cases hx : dec bs pos with
-    | none => simp [hx] at h
-    | some p =>
-      rcases p with ⟨x, mid⟩; simp only [hx] at h
-      cases hxs : decodeSeqAt dec k bs mid with
-      | none => simp [hxs] at h
-      | some q =>
-        rcases q with ⟨tail, e⟩
-        simp only [hxs, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-        rcases hcan bs pos x mid hx with ⟨rfl, _, ex1⟩
-        rcases encodeSeq_of_decodeSeqAt w enc dec hcan k bs (pos + w) e tail hxs with
-          ⟨hlen, rfl, hle, ex2⟩
-        have hmul : pos + w + w * k = pos + w * (k + 1) := by
-          rw [Nat.mul_add, Nat.mul_one]; omega
-        refine ⟨by simp [hlen], hmul, hle, ?_⟩
-        rw [ByteArray.extract_eq_extract_append_extract (pos + w) (by omega) (by omega),
-          ex1, ex2]; rfl
+    unfold decodeSeqAt at h; peel_opt h
+    rcases hcan bs pos _ _ (by assumption) with ⟨rfl, _, ex1⟩
+    rcases encodeSeq_of_decodeSeqAt w enc dec hcan k bs (pos + w) _ _ (by assumption) with
+      ⟨hlen, rfl, hle, ex2⟩
+    simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+    have hmul : pos + w + w * k = pos + w * (k + 1) := by rw [Nat.mul_add, Nat.mul_one]; omega
+    refine ⟨by simp [hlen], hmul, hle, ?_⟩
+    rw [ByteArray.extract_eq_extract_append_extract (pos + w) (by omega) (by omega), ex1, ex2]; rfl
 
 /-- Exact byte length of `encodeRom r` (`= romByteSize r`). -/
 theorem encodeRom_size (r : BareRom) : (encodeRom r).size = romByteSize r := by
@@ -1119,6 +1065,44 @@ theorem decodeRom_encodeRom {r : BareRom} (hwf : r.Wf) : decodeRom (encodeRom r)
   have hwf' : romWfB (BareRom.mk r.maxDepth r.nodes r.tags r.fields) = true := hwf
   simp only [hend, Bool.false_eq_true, ↓reduceIte, hmkt, hwf']
 
+private theorem encodeRom_mk_helper (hdr : RomHeader) (ns : List RomNode)
+    (ts : List UInt64) (fs : List UInt32) (bs : ByteArray)
+    (hm : hdr.magic = bareRomMagic)
+    (hrb : hdr.romBytes.toNat =
+      24 + 16 * hdr.nTypes.toNat + 8 * hdr.nTags.toNat + 4 * hdr.nFields.toNat)
+    (hsz : bs.size = hdr.romBytes.toNat)
+    (exH : bs.extract 0 24 = encodeRomHeader hdr)
+    (hnL : ns.length = hdr.nTypes.toNat)
+    (exN : bs.extract 24 (24 + 16 * hdr.nTypes.toNat) = encodeSeq encodeRomNode ns)
+    (htL : ts.length = hdr.nTags.toNat)
+    (exT : bs.extract (24 + 16 * hdr.nTypes.toNat)
+      (24 + 16 * hdr.nTypes.toNat + 8 * hdr.nTags.toNat) = encodeSeq encodeU64 ts)
+    (hfL : fs.length = hdr.nFields.toNat)
+    (exF : bs.extract (24 + 16 * hdr.nTypes.toNat + 8 * hdr.nTags.toNat)
+      (24 + 16 * hdr.nTypes.toNat + 8 * hdr.nTags.toNat + 4 * hdr.nFields.toNat) =
+      encodeSeq encodeU32 fs) :
+    encodeRom (BareRom.mk hdr.maxDepth (Array.mk ns) (Array.mk ts) (Array.mk fs)) = bs := by
+  let rom0 : BareRom :=
+    { maxDepth := hdr.maxDepth, nodes := Array.mk ns, tags := Array.mk ts, fields := Array.mk fs }
+  have hdrEq : romHeaderOf rom0 = hdr := by
+    rcases hdr with ⟨m, nt, md, nf, ng, rb⟩
+    dsimp only at hm hrb hnL htL hfL
+    have hrb' : UInt32.ofNat (romByteSize rom0) = rb := by
+      have h0 : romByteSize rom0 = rb.toNat := by simp [rom0, romByteSize, hnL, htL, hfL, hrb]
+      rw [h0]; exact UInt32.ofNat_toNat
+    simp [romHeaderOf, rom0, hm, hnL, htL, hfL, hrb']
+  have hwhole := ByteArray.extract_zero_size (b := bs)
+  have hcat : bs.extract 0 bs.size = encodeRom rom0 := by
+    rw [hsz, hrb]
+    rw [ByteArray.extract_eq_extract_append_extract
+      (24 + 16 * hdr.nTypes.toNat + 8 * hdr.nTags.toNat) (by omega) (by omega),
+      ByteArray.extract_eq_extract_append_extract
+        (24 + 16 * hdr.nTypes.toNat) (by omega) (by omega),
+      ByteArray.extract_eq_extract_append_extract 24 (by omega) (by omega),
+      exH, exN, exT, exF, ← hdrEq]
+    simp [encodeRom, rom0, ByteArray.append_assoc]
+  exact (hwhole ▸ hcat).symm
+
 /-- Exact ROM canonicality: any `bs` accepted by `decodeRom` satisfies `r.Wf` and
 `encodeRom r = bs` (`<= std3`). -/
 theorem encodeRom_of_decodeRom {bs : ByteArray} {r : BareRom} (h : decodeRom bs = some r) :
@@ -1128,76 +1112,26 @@ theorem encodeRom_of_decodeRom {bs : ByteArray} {r : BareRom} (h : decodeRom bs 
   | none => simp [hh] at h
   | some p =>
     rcases p with ⟨hdr, pHdr⟩; simp only [hh] at h
-    by_cases hchk : (hdr.magic != bareRomMagic ||
+    peel_opt h
+    simp only [Option.some.injEq] at h; subst h
+    have hchk0 : (hdr.magic != bareRomMagic ||
         hdr.romBytes.toNat !=
           24 + 16 * hdr.nTypes.toNat + 8 * hdr.nTags.toNat + 4 * hdr.nFields.toNat ||
-        bs.size != hdr.romBytes.toNat) = true
-    · simp [hchk] at h
-    · simp only [hchk, Bool.false_eq_true, ↓reduceIte] at h
-      have hchkF : hdr.magic = bareRomMagic ∧
-          hdr.romBytes.toNat =
-            24 + 16 * hdr.nTypes.toNat + 8 * hdr.nTags.toNat + 4 * hdr.nFields.toNat ∧
-          bs.size = hdr.romBytes.toNat := by
-        have hchk0 := Bool.eq_false_iff.mpr hchk
-        simp only [Bool.or_eq_false_iff, bne_eq_false_iff_eq] at hchk0
-        exact ⟨hchk0.1.1, hchk0.1.2, hchk0.2⟩
-      cases hn : decodeSeqAt decodeRomNodeAt hdr.nTypes.toNat bs pHdr with
-      | none => simp [hn] at h
-      | some qn =>
-        rcases qn with ⟨ns, pNodes⟩; simp only [hn] at h
-        cases ht : decodeSeqAt decodeU64At hdr.nTags.toNat bs pNodes with
-        | none => simp [ht] at h
-        | some qt =>
-          rcases qt with ⟨ts, pTags⟩; simp only [ht] at h
-          cases hf : decodeSeqAt decodeU32At hdr.nFields.toNat bs pTags with
-          | none => simp [hf] at h
-          | some qf =>
-            rcases qf with ⟨fs, pEnd⟩; simp only [hf] at h
-            by_cases hend : (pEnd != bs.size) = true
-            · simp [hend] at h
-            · simp only [hend, Bool.false_eq_true, ↓reduceIte] at h
-              split at h
-              · rename_i hwf; simp only [Option.some.injEq] at h; subst h
-                rcases encodeRomHeader_of_decodeRomHeaderAt hh with ⟨rfl, _, exH⟩
-                rcases encodeSeq_of_decodeSeqAt 16 encodeRomNode decodeRomNodeAt
-                  (fun _ _ _ _ he => encodeRomNode_of_decodeRomNodeAt he)
-                  hdr.nTypes.toNat bs 24 pNodes ns hn with ⟨hnL, rfl, _, exN⟩
-                rcases encodeSeq_of_decodeSeqAt 8 encodeU64 decodeU64At
-                  (fun _ _ _ _ he => encodeU64_of_decodeU64At he)
-                  hdr.nTags.toNat bs (24 + 16 * hdr.nTypes.toNat) pTags ts ht with
-                  ⟨htL, rfl, _, exT⟩
-                rcases encodeSeq_of_decodeSeqAt 4 encodeU32 decodeU32At
-                  (fun _ _ _ _ he => encodeU32_of_decodeU32At he)
-                  hdr.nFields.toNat bs (24 + 16 * hdr.nTypes.toNat + 8 * hdr.nTags.toNat) pEnd
-                  fs hf with ⟨hfL, rfl, _, exF⟩
-                refine ⟨hwf, ?_⟩
-                let rom0 : BareRom :=
-                  { maxDepth := hdr.maxDepth, nodes := Array.mk ns,
-                    tags := Array.mk ts, fields := Array.mk fs }
-                have hdrEq : romHeaderOf rom0 = hdr := by
-                  rcases hdr with ⟨m, nt, md, nf, ng, rb⟩
-                  have hm : m = bareRomMagic := hchkF.1
-                  have hrb : UInt32.ofNat (romByteSize rom0) = rb := by
-                    have h0 : romByteSize rom0 = rb.toNat := by
-                      simp [rom0, romByteSize, hnL, htL, hfL, hchkF.2.1]
-                    rw [h0]; exact UInt32.ofNat_toNat
-                  simp [romHeaderOf, rom0, hm, hnL, htL, hfL, hrb]
-                have htotEnd : 24 + 16 * hdr.nTypes.toNat + 8 * hdr.nTags.toNat +
-                    4 * hdr.nFields.toNat = bs.size := by
-                  have h0 := Bool.eq_false_iff.mpr hend
-                  simpa [bne] using h0
-                have hwhole := ByteArray.extract_zero_size (b := bs)
-                have hcat : bs.extract 0 bs.size = encodeRom rom0 := by
-                  rw [← htotEnd]
-                  rw [ByteArray.extract_eq_extract_append_extract
-                    (24 + 16 * hdr.nTypes.toNat + 8 * hdr.nTags.toNat) (by omega) (by omega)]
-                  rw [ByteArray.extract_eq_extract_append_extract
-                    (24 + 16 * hdr.nTypes.toNat) (by omega) (by omega)]
-                  rw [ByteArray.extract_eq_extract_append_extract 24 (by omega) (by omega)]
-                  rw [exH, exN, exT, exF, ← hdrEq]
-                  simp [encodeRom, rom0, ByteArray.append_assoc]
-                exact (hwhole ▸ hcat).symm
-              · cases h
+        bs.size != hdr.romBytes.toNat) = false := Bool.eq_false_iff.mpr (by assumption)
+    simp only [Bool.or_eq_false_iff, bne_eq_false_iff_eq] at hchk0
+    rcases encodeRomHeader_of_decodeRomHeaderAt hh with ⟨rfl, _, exH⟩
+    rcases encodeSeq_of_decodeSeqAt 16 encodeRomNode decodeRomNodeAt
+      (fun _ _ _ _ he => encodeRomNode_of_decodeRomNodeAt he)
+      hdr.nTypes.toNat bs 24 _ _ (by assumption) with ⟨hnL, rfl, _, exN⟩
+    rcases encodeSeq_of_decodeSeqAt 8 encodeU64 decodeU64At
+      (fun _ _ _ _ he => encodeU64_of_decodeU64At he)
+      hdr.nTags.toNat bs (24 + 16 * hdr.nTypes.toNat) _ _ (by assumption) with ⟨htL, rfl, _, exT⟩
+    rcases encodeSeq_of_decodeSeqAt 4 encodeU32 decodeU32At
+      (fun _ _ _ _ he => encodeU32_of_decodeU32At he)
+      hdr.nFields.toNat bs (24 + 16 * hdr.nTypes.toNat + 8 * hdr.nTags.toNat) _ _
+      (by assumption) with ⟨hfL, rfl, _, exF⟩
+    exact ⟨(by assumption), encodeRom_mk_helper hdr _ _ _ bs hchk0.1.1 hchk0.1.2 hchk0.2
+      exH hnL exN htL exT hfL exF⟩
 
 /-- Injectivity of `encodeRom` on well-formed ROMs (`<= std3`). -/
 theorem decodeRom_encodeRom_inj {r1 r2 : BareRom} (h1 : r1.Wf) (h2 : r2.Wf)
@@ -1227,6 +1161,60 @@ private theorem allRomNodesWfB_get {nodes : Array RomNode} {tags : Array UInt64}
 
 /-- Every well-formed `"BAR1"` ROM satisfies strict topological order (`child < self`) on
 `opOpt`, `opListVar`, `opListFixed`, and `opMap` references (`<= std3`). -/
+private theorem opc_child_lt {nodes : Array RomNode} {tags : Array UInt64}
+    {fields : Array UInt32} {tid : Nat} {n : RomNode}
+    (heq : n.opc = opOpt ∨ n.opc = opListVar ∨ n.opc = opListFixed)
+    (hn : romNodeWfB nodes tags fields tid n = true) : n.a.toNat < tid := by
+  have hpre : (n.opc == opUint || n.opc == opInt || n.opc == opBool ||
+      n.opc == opStr || n.opc == opDataVar) = false ∧ (n.opc == opVoid) = false ∧
+      (n.opc == opFixed) = false ∧ (n.opc == opEnum) = false := by
+    rcases heq with h | h | h <;> rw [h] <;> decide
+  unfold romNodeWfB at hn
+  simp only [hpre.1, hpre.2.1, hpre.2.2.1, hpre.2.2.2, Bool.false_eq_true, ↓reduceIte] at hn
+  have hc : (if h1 : n.a.toNat < tid then
+      if h2 : n.a.toNat < nodes.size then nodes[n.a.toNat].opc != opVoid else false
+    else false) = true := by
+    rcases heq with h | h | h <;> rw [h] at hn
+    · simp only [(by decide : (opOpt == opOpt) = true), ↓reduceIte, Bool.and_eq_true] at hn
+      exact hn.2
+    · simp only [(by decide : (opListVar == opOpt) = false),
+        (by decide : (opListVar == opListVar) = true),
+        Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at hn
+      exact hn.2
+    · simp only [(by decide : (opListFixed == opOpt) = false),
+        (by decide : (opListFixed == opListVar) = false),
+        (by decide : (opListFixed == opListFixed) = true),
+        Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at hn
+      exact hn.2
+  split at hc <;> first | assumption | contradiction
+
+private theorem opc_map_bounds {nodes : Array RomNode} {tags : Array UInt64}
+    {fields : Array UInt32} {tid : Nat} {n : RomNode}
+    (heq : n.opc = opMap) (hn : romNodeWfB nodes tags fields tid n = true) :
+    n.a.toNat + 2 ≤ fields.size ∧
+    fields[n.a.toNat]!.toNat < tid ∧ fields[n.a.toNat + 1]!.toNat < tid := by
+  have hpre : (n.opc == opUint || n.opc == opInt || n.opc == opBool ||
+      n.opc == opStr || n.opc == opDataVar) = false ∧ (n.opc == opVoid) = false ∧
+      (n.opc == opFixed) = false ∧ (n.opc == opEnum) = false ∧
+      (n.opc == opOpt) = false ∧ (n.opc == opListVar) = false ∧
+      (n.opc == opListFixed) = false ∧ (n.opc == opMap) = true := by
+    rw [heq]; decide
+  unfold romNodeWfB at hn
+  simp only [hpre.1, hpre.2.1, hpre.2.2.1, hpre.2.2.2.1, hpre.2.2.2.2.1,
+    hpre.2.2.2.2.2.1, hpre.2.2.2.2.2.2.1, hpre.2.2.2.2.2.2.2,
+    Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at hn
+  have hc := hn.2
+  split at hc
+  · rename_i hbd; split at hc
+    · split at hc
+      · exact ⟨hbd, by simpa [(by omega : n.a.toNat < fields.size)],
+          by simpa [(by omega : n.a.toNat + 1 < fields.size)]⟩
+      · cases hc
+    · cases hc
+  · cases hc
+
+/-- Every well-formed `"BAR1"` ROM satisfies strict topological order (`child < self`) on
+`opOpt`, `opListVar`, `opListFixed`, and `opMap` references (`<= std3`). -/
 theorem romNode_child_lt {r : BareRom} (hwf : r.Wf) {tid : Nat} (htid : tid < r.nodes.size) :
     (let n := r.nodes[tid]
      ((n.opc == opOpt || n.opc == opListVar || n.opc == opListFixed) → n.a.toNat < tid) ∧
@@ -1236,69 +1224,12 @@ theorem romNode_child_lt {r : BareRom} (hwf : r.Wf) {tid : Nat} (htid : tid < r.
   have hwfAll : allRomNodesWfB r.nodes r.tags r.fields r.nodes.size = true := by
     simp only [BareRom.Wf, romWfB, Bool.and_eq_true] at hwf; exact hwf.1.2
   have hn := allRomNodesWfB_get r.nodes.size tid htid (Nat.le_refl _) hwfAll
-  unfold romNodeWfB at hn
-  refine ⟨?_, ?_⟩
-  · intro hop
-    by_cases hprim : (r.nodes[tid].opc == opUint || r.nodes[tid].opc == opInt ||
-        r.nodes[tid].opc == opBool || r.nodes[tid].opc == opStr ||
-        r.nodes[tid].opc == opDataVar) = true
-    · simp only [Bool.or_eq_true, beq_iff_eq] at hop hprim
-      rcases hprim with (((h0 | h0) | h0) | h0) | h0 <;> rcases hop with (h1 | h1) | h1 <;>
-        rw [h0] at h1 <;> cases h1
-    · by_cases hvoid : r.nodes[tid].opc == opVoid
-      · simp only [beq_iff_eq] at hvoid; simp only [Bool.or_eq_true, beq_iff_eq, hvoid] at hop
-        rcases hop with (h1 | h1) | h1 <;> cases h1
-      · by_cases hfix : r.nodes[tid].opc == opFixed
-        · simp only [beq_iff_eq] at hfix; simp only [Bool.or_eq_true, beq_iff_eq, hfix] at hop
-          rcases hop with (h1 | h1) | h1 <;> cases h1
-        · by_cases henum : r.nodes[tid].opc == opEnum
-          · simp only [beq_iff_eq] at henum
-            simp only [Bool.or_eq_true, beq_iff_eq, henum] at hop
-            rcases hop with (h1 | h1) | h1 <;> cases h1
-          · simp only [hprim, hvoid, hfix, henum, Bool.false_eq_true, ↓reduceIte] at hn
-            by_cases hopt : r.nodes[tid].opc == opOpt
-            · simp only [hopt, ↓reduceIte, Bool.and_eq_true] at hn
-              have hc := hn.2; split at hc
-              · assumption
-              · cases hc
-            · simp only [hopt, Bool.false_eq_true, ↓reduceIte] at hn
-              by_cases hlv : r.nodes[tid].opc == opListVar
-              · simp only [hlv, ↓reduceIte, Bool.and_eq_true] at hn
-                have hc := hn.2; split at hc
-                · assumption
-                · cases hc
-              · simp only [hlv, Bool.false_eq_true, ↓reduceIte] at hn
-                by_cases hlf : r.nodes[tid].opc == opListFixed
-                · simp only [hlf, ↓reduceIte, Bool.and_eq_true] at hn
-                  have hc := hn.2; split at hc
-                  · assumption
-                  · cases hc
-                · simp only [hopt, hlv, hlf, Bool.or_self, Bool.false_eq_true] at hop
-  · intro hmap
-    have hmEq : r.nodes[tid].opc = opMap := beq_iff_eq.mp hmap
-    have h0 : (opMap == opUint || opMap == opInt || opMap == opBool ||
-        opMap == opStr || opMap == opDataVar) = false := by decide
-    have h1 : (opMap == opVoid) = false := by decide
-    have h2 : (opMap == opFixed) = false := by decide
-    have h3 : (opMap == opEnum) = false := by decide
-    have h4 : (opMap == opOpt) = false := by decide
-    have h5 : (opMap == opListVar) = false := by decide
-    have h6 : (opMap == opListFixed) = false := by decide
-    have h7 : (opMap == opMap) = true := by decide
-    simp only [hmEq] at hn
-    simp only [h0, h1, h2, h3, h4, h5, h6, h7, Bool.false_eq_true, ↓reduceIte,
-      Bool.and_eq_true] at hn
-    rcases hn with ⟨⟨_, _⟩, hc⟩
-    split at hc
-    · rename_i hbd
-      have hk_in : r.nodes[tid].a.toNat < r.fields.size := by omega
-      have hv_in : r.nodes[tid].a.toNat + 1 < r.fields.size := by omega
-      split at hc
-      · split at hc
-        · exact ⟨hbd, by simpa [hk_in], by simpa [hv_in]⟩
-        · cases hc
-      · cases hc
-    · cases hc
+  refine ⟨fun hop => ?_, fun hmap => opc_map_bounds (beq_iff_eq.mp hmap) hn⟩
+  simp only [Bool.or_eq_true, beq_iff_eq] at hop
+  rcases hop with (h | h) | h
+  · exact opc_child_lt (Or.inl h) hn
+  · exact opc_child_lt (Or.inr (Or.inl h)) hn
+  · exact opc_child_lt (Or.inr (Or.inr h)) hn
 
 private theorem except_bind_eq_ok {ε α β : Type} {x : Except ε α} {f : α → Except ε β}
     {b : β} (h : (x >>= f) = .ok b) : ∃ a, x = .ok a ∧ f a = .ok b := by
@@ -1311,35 +1242,24 @@ private theorem except_bind_eq_ok {ε α β : Type} {x : Except ε α} {f : α �
 private theorem emitRomNode_bounds {st st' : RomBuild} {n : RomNode} {d tid : Nat}
     (h : emitRomNode st n d = .ok (tid, st')) :
     tid = st.nodes.size ∧ st.nodes.size ≤ st'.nodes.size ∧ tid < st'.nodes.size := by
-  unfold emitRomNode at h; dsimp only at h
-  by_cases hlt : st.nodes.size + 1 < u32Limit
-  · simp only [hlt, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-    refine ⟨rfl, ?_, ?_⟩ <;> simp
-  · simp [hlt] at h
+  unfold emitRomNode at h; dsimp only at h; peel_except h
+  simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+  refine ⟨rfl, ?_, ?_⟩ <;> simp
 
 private theorem appendRomTags_nodes {st st' : RomBuild} {ts : List UInt64} {off : Nat}
     (h : appendRomTags st ts = .ok (off, st')) : st'.nodes = st.nodes := by
-  unfold appendRomTags at h; dsimp only at h
-  by_cases hlt : st.tags.size + ts.length < u32Limit
-  · simp only [hlt, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h; rw [← h.2]
-  · simp [hlt] at h
+  unfold appendRomTags at h; dsimp only at h; peel_except h
+  simp only [Except.ok.injEq, Prod.mk.injEq] at h; rw [← h.2]
 
 private theorem appendRomFields_nodes {st st' : RomBuild} {fs : List UInt32} {off : Nat}
     (h : appendRomFields st fs = .ok (off, st')) : st'.nodes = st.nodes := by
-  unfold appendRomFields at h; dsimp only at h
-  by_cases hlt : st.fields.size + fs.length < u32Limit
-  · simp only [hlt, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h; rw [← h.2]
-  · simp [hlt] at h
+  unfold appendRomFields at h; dsimp only at h; peel_except h
+  simp only [Except.ok.injEq, Prod.mk.injEq] at h; rw [← h.2]
 
 private theorem finalizeRomBuild_wf {st : RomBuild} {r : BareRom}
     (h : finalizeRomBuild st = .ok r) : r.Wf ∧ r.nodes = st.nodes := by
-  unfold finalizeRomBuild at h
-  by_cases hlt : st.maxDepth < u32Limit
-  · simp only [hlt, ↓reduceIte] at h
-    split at h
-    · rename_i hwf; simp only [Except.ok.injEq] at h; subst h; exact ⟨hwf, rfl⟩
-    · cases h
-  · simp [hlt] at h
+  unfold finalizeRomBuild at h; peel_except h
+  simp only [Except.ok.injEq] at h; subst h; exact ⟨(by assumption), rfl⟩
 
 mutual
   private theorem compileNormAux_bounds (declTids : Array Nat) (nt : NormTy)
@@ -1347,46 +1267,28 @@ mutual
       st.nodes.size ≤ st'.nodes.size ∧ tid < st'.nodes.size := by
     cases nt <;> unfold compileNormAux at h <;> try dsimp only at h
     case userRef refName idx =>
-      by_cases h1 : idx < declTids.size
-      · simp only [h1, ↓reduceDIte] at h
-        by_cases h2 : declTids[idx] < st.nodes.size
-        · simp only [h2, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h
-          rcases h with ⟨rfl, rfl⟩; exact ⟨Nat.le_refl _, h2⟩
-        · simp [h2] at h
-      · simp [h1] at h
+      peel_except h; simp only [Except.ok.injEq, Prod.mk.injEq] at h
+      rcases h with ⟨rfl, rfl⟩; exact ⟨Nat.le_refl _, by assumption⟩
     case uint | int | u8 | u16 | u32 | u64 | i8 | i16 | i32 | i64
         | f32 | f64 | bool | void | str =>
       rcases emitRomNode_bounds h with ⟨_, hle, hlt⟩; exact ⟨hle, hlt⟩
     case data len? =>
-      cases len? <;> try dsimp only at h
-      · rcases emitRomNode_bounds h with ⟨_, hle, hlt⟩; exact ⟨hle, hlt⟩
-      · rename_i n; by_cases hz : (n == 0) = true
-        · simp [hz] at h
-        · simp only [hz, Bool.false_eq_true, ↓reduceIte] at h
-          rcases emitRomNode_bounds h with ⟨_, hle, hlt⟩; exact ⟨hle, hlt⟩
+      cases len? <;> dsimp only at h <;> peel_except h <;>
+        (rcases emitRomNode_bounds h with ⟨_, hle, hlt⟩; exact ⟨hle, hlt⟩)
     case enum vs =>
-      by_cases he : vs.isEmpty = true
-      · simp [he] at h
-      · simp only [he, Bool.false_eq_true, ↓reduceIte] at h
-        by_cases hnd : (!hasNoDupsB (vs.map Prod.snd)) = true
-        · simp [hnd] at h
-        · simp only [hnd, Bool.false_eq_true, ↓reduceIte] at h
-          rcases except_bind_eq_ok h with ⟨⟨off, st1⟩, h1, h2⟩
-          rcases emitRomNode_bounds h2 with ⟨_, hle, hlt⟩
-          rw [appendRomTags_nodes h1] at hle; exact ⟨hle, hlt⟩
+      peel_except h
+      rcases emitRomNode_bounds (by assumption) with ⟨_, hle, hlt⟩
+      rw [appendRomTags_nodes (by assumption)] at hle; exact ⟨hle, hlt⟩
     case optional inner =>
-      rcases except_bind_eq_ok h with ⟨⟨inTid, st1⟩, h1, h2⟩
-      have ih := compileNormAux_bounds declTids inner st st1 inTid h1
-      rcases emitRomNode_bounds h2 with ⟨_, hle, hlt⟩; exact ⟨Nat.le_trans ih.1 hle, hlt⟩
+      peel_except h
+      have ih := compileNormAux_bounds declTids inner st _ _ (by assumption)
+      rcases emitRomNode_bounds (by assumption) with ⟨_, hle, hlt⟩
+      exact ⟨Nat.le_trans ih.1 hle, hlt⟩
     case list elem len? =>
       rcases except_bind_eq_ok h with ⟨⟨elTid, st1⟩, h1, h2⟩
       have ih := compileNormAux_bounds declTids elem st st1 elTid h1
-      cases len? <;> try dsimp only at h2
-      · rcases emitRomNode_bounds h2 with ⟨_, hle, hlt⟩; exact ⟨Nat.le_trans ih.1 hle, hlt⟩
-      · rename_i n; by_cases hz : (n == 0) = true
-        · simp [hz] at h2
-        · simp only [hz, Bool.false_eq_true, ↓reduceIte] at h2
-          rcases emitRomNode_bounds h2 with ⟨_, hle, hlt⟩; exact ⟨Nat.le_trans ih.1 hle, hlt⟩
+      cases len? <;> dsimp only at h2 <;> peel_except h2 <;>
+        (rcases emitRomNode_bounds h2 with ⟨_, hle, hlt⟩; exact ⟨Nat.le_trans ih.1 hle, hlt⟩)
     case map key val =>
       rcases except_bind_eq_ok h with ⟨⟨ktid, st1⟩, h1, h⟩
       rcases except_bind_eq_ok h with ⟨⟨vtid, st2⟩, h2, h⟩
@@ -1471,12 +1373,10 @@ is in bounds (`<= std3`). -/
 theorem compileResolvedTy_wf {t : ResolvedTy} {r : BareRom} {rootTid : Nat}
     (h : compileResolvedTy t = .ok (r, rootTid)) :
     r.Wf ∧ rootTid < r.nodes.size := by
-  unfold compileResolvedTy at h; dsimp only at h
-  rcases except_bind_eq_ok h with ⟨⟨tid, st⟩, hc, h⟩
-  rcases except_bind_eq_ok h with ⟨rom, hf, h⟩
+  unfold compileResolvedTy at h; peel_except h
   simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-  rcases finalizeRomBuild_wf hf with ⟨hwf, hnodes⟩
-  exact ⟨hwf, by rw [hnodes]; exact (compileNormAux_bounds #[] t.toNormTy {} st tid hc).2⟩
+  rcases finalizeRomBuild_wf (by assumption) with ⟨hwf, hnodes⟩
+  exact ⟨hwf, by rw [hnodes]; exact (compileNormAux_bounds #[] t.toNormTy {} _ _ (by assumption)).2⟩
 
 /-- Soundness of `compileSchema`: compiled `"BAR1"` ROM is well-formed (`cs.rom.Wf`),
 preserves declaration count, and every compiled root `tid` is in bounds (`<= std3`). -/
@@ -1484,12 +1384,10 @@ theorem compileSchema_wf {rs : ResolvedSchema} {cs : CompiledSchema}
     (h : compileSchema rs = .ok cs) :
     cs.rom.Wf ∧ cs.declTids.length = rs.decls.length ∧
       ∀ p ∈ cs.declTids, p.2 < cs.rom.nodes.size := by
-  unfold compileSchema at h; dsimp only at h
-  rcases except_bind_eq_ok h with ⟨⟨pairs, st⟩, hc, h⟩
-  rcases except_bind_eq_ok h with ⟨rom, hf, h⟩
+  unfold compileSchema at h; peel_except h
   simp only [Except.ok.injEq] at h; subst h
-  rcases finalizeRomBuild_wf hf with ⟨hwf, hnodes⟩
-  rcases compileDeclsAux_bounds rs.decls #[] {} st pairs hc with ⟨_, hlen, hmem⟩
+  rcases finalizeRomBuild_wf (by assumption) with ⟨hwf, hnodes⟩
+  rcases compileDeclsAux_bounds rs.decls #[] {} _ _ (by assumption) with ⟨_, hlen, hmem⟩
   exact ⟨hwf, hlen, fun p hp => by simpa [hnodes] using hmem p hp⟩
 
 end LeanQbe.T.Frontend.Bare

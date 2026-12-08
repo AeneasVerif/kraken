@@ -17,6 +17,8 @@ public import LeanQbe.T.Examples.Cpc.Wire.Decode
 public import LeanQbe.T.Examples.Cpc.Wire.Wf
 public import Std.Data.HashMap
 import Init.Omega
+import LeanQbe.T.Logic.PeelTactics
+meta import LeanQbe.T.Logic.PeelTactics
 
 /-!
 # Verified `CPC1` Problem Encoder & `encodeProb_spec` (`Cpc.Wire.EncodeProb`)
@@ -1376,98 +1378,73 @@ private theorem allocFreshVarNode_spec {b b' : ProbBuilder} {σ : SmtSort}
       (∀ env : VarEnv M.R M.U M.D,
         p.evalNode (liftModel hPfx M) vTid.toNat env =
           ⟨σ, (env symNat σ).getD (M.defaultVal σ)⟩) := by
-  unfold allocFreshVarNode at h
-  simp only [bind, Except.bind] at h
-  cases hs : internSort σ b with
-  | error _ => simp [hs] at h
-  | ok p1 =>
-    rcases p1 with ⟨b1, sortId⟩
-    simp only [hs] at h
-    rcases internSort_spec σ b hs with ⟨hext1, hsym1, hnod1, hsidLt1, hsidVal1⟩
-    by_cases hcap : b1.syms.size ≥ u32Limit || b1.nodes.size ≥ u32Limit
-    · simp [hcap] at h
-    · simp only [hcap, Bool.false_eq_true, ↓reduceIte, Prod.mk.injEq, Except.ok.injEq] at h
-      rcases h with ⟨rfl, rfl, rfl⟩
-      simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hcap
-      have hsymU32 : (UInt32.ofNat b1.syms.size).toNat = b1.syms.size :=
-        Nat.mod_eq_of_lt (Nat.lt_of_not_le hcap.1)
-      have hnodU32 : (UInt32.ofNat b1.nodes.size).toNat = b1.nodes.size :=
-        Nat.mod_eq_of_lt (Nat.lt_of_not_le hcap.2)
-      let srVal : SymRec :=
-        { self := UInt32.ofNat b1.syms.size, kind := .varSym,
-          arity := 0, retSort := sortId, argPoolOff := 0 }
-      let nrVal : NodeRec :=
-        { a0 := UInt32.ofNat b1.syms.size, a1 := 0,
-          op := NodeOp.symRef.toUInt16, ar := .symRef, sortId }
-      have hsb1 := symBound_of_eq_nodes_syms hsb hsym1 hnod1
-      have hsb' : BuilderSymBound
-          { b1 with syms := b1.syms.push srVal, nodes := b1.nodes.push nrVal } := by
-        intro j hj r hr
-        dsimp only at hj hr ⊢
-        rw [Array.size_push] at hj
-        by_cases hlt : j < b1.nodes.size
-        · have hne : j ≠ b1.nodes.size := Nat.ne_of_lt hlt
-          simp only [Array.getElem?_push, hne, ↓reduceIte] at hr
-          rw [Array.size_push]
-          exact fun har => Nat.lt_trans (hsb1 j hlt r hr har) (Nat.lt_succ_self _)
-        · have heq : j = b1.nodes.size := by omega
-          subst heq
-          simp only [Array.getElem?_push, ↓reduceIte, Option.some.injEq] at hr
-          subst hr
-          intro _; dsimp [nrVal]; rw [Array.size_push, hsymU32]; exact Nat.lt_succ_self _
-      have hext2 : BuilderExtends b1
-          { b1 with syms := b1.syms.push srVal, nodes := b1.nodes.push nrVal } :=
-        ⟨arrayPrefix_refl _, arrayPrefix_push _ _, arrayPrefix_push _ _,
-         arrayPrefix_refl _, arrayPrefix_refl _⟩
-      refine ⟨builderExtends_trans hext1 hext2, hsb', congrArg Array.size hsym1,
-              by simp, by rw [← congrArg Array.size hnod1, hnodU32], by simp [hnodU32], ?_⟩
-      intro spSig p hPfx M hmf
-      have hmf1 : MatchesFinal b1 p := matchesFinal_of_extends hext2 hmf
-      have hpSort : p.sortOf sortId.toNat = σ := by
-        rw [sortOf_eq_of_matchesFinal hmf1 hsidLt1, hsidVal1]
-      have hsymLt' : b1.syms.size <
-          ({ b1 with syms := b1.syms.push srVal,
-                     nodes := b1.nodes.push nrVal } : ProbBuilder).syms.size := by simp
-      have hnodLt' : (UInt32.ofNat b1.nodes.size).toNat <
-          ({ b1 with syms := b1.syms.push srVal,
-                     nodes := b1.nodes.push nrVal } : ProbBuilder).nodes.size := by
-        simp [hnodU32]
-      have hpSym := hmf.2.1.2 b1.syms.size hsymLt'
-      dsimp only at hpSym; rw [Array.getElem_push_eq] at hpSym
-      have hpNode := hmf.2.2.1.2 (UInt32.ofNat b1.nodes.size).toNat hnodLt'
-      dsimp only at hpNode
-      have hpushEq : (b1.nodes.push nrVal)[(UInt32.ofNat b1.nodes.size).toNat]'hnodLt' = nrVal := by
-        simp [hnodU32]
-      rw [hpushEq] at hpNode
-      have hns : p.nodeSort (UInt32.ofNat b1.nodes.size).toNat = σ := by
-        unfold Prob.nodeSort; rw [hpNode]; exact hpSort
-      constructor
-      · unfold Prob.varBinderAt?
-        rw [hpNode]; simp only [bind, Option.bind, nrVal, hsymU32, hpSym]
-        have harF : (ArityCode.symRef != .symRef ||
-            NodeOp.symRef.toUInt16 != NodeOp.symRef.toUInt16 ||
-            (0 : UInt32) != 0) = false := rfl
-        have hkT : (SymKind.varSym == .varSym && (0 : UInt32) == 0 &&
-            sortId == sortId) = true := by
-          simp [show (SymKind.varSym == .varSym) = true from rfl]
-        rw [harF, hkT]; simp [hpSort]
-      · intro env
-        rw [Prob.evalNode_eq p (liftModel hPfx M) (UInt32.ofNat b1.nodes.size).toNat env]
-        unfold evalNodeStep; dsimp only; rw [hns, hpNode]
-        have hpSymLt : b1.syms.size < p.syms.size := Nat.lt_of_lt_of_le hsymLt' hmf.2.1.1
-        have hpSymGet : p.syms[b1.syms.size] = srVal :=
-          Option.some.inj ((Array.getElem?_eq_getElem hpSymLt).symm.trans hpSym)
-        have hkv : (SymKind.varSym == .varSym) = true := rfl
-        simp [nrVal, srVal, NodeOp.ofUInt16?_toUInt16, hsymU32, hpSymLt, hpSymGet, hkv]
-        rfl
+  unfold allocFreshVarNode at h; peel1 h => ⟨b1, sortId⟩ hs; peel1 h => _ hcap
+  rcases internSort_spec σ b hs with ⟨hext1, hsym1, hnod1, hsidLt1, hsidVal1⟩
+  simp only [Prod.mk.injEq, Except.ok.injEq] at h; rcases h with ⟨rfl, rfl, rfl⟩
+  simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hcap
+  have hsymU32 : (UInt32.ofNat b1.syms.size).toNat = b1.syms.size :=
+    Nat.mod_eq_of_lt (Nat.lt_of_not_le hcap.1)
+  have hnodU32 : (UInt32.ofNat b1.nodes.size).toNat = b1.nodes.size :=
+    Nat.mod_eq_of_lt (Nat.lt_of_not_le hcap.2)
+  let srVal : SymRec :=
+    { self := UInt32.ofNat b1.syms.size, kind := .varSym,
+      arity := 0, retSort := sortId, argPoolOff := 0 }
+  let nrVal : NodeRec :=
+    { a0 := UInt32.ofNat b1.syms.size, a1 := 0,
+      op := NodeOp.symRef.toUInt16, ar := .symRef, sortId }
+  have hsb1 := symBound_of_eq_nodes_syms hsb hsym1 hnod1
+  have hsb' : BuilderSymBound
+      { b1 with syms := b1.syms.push srVal, nodes := b1.nodes.push nrVal } := by
+    intro j hj r hr; dsimp only at hj hr ⊢; rw [Array.size_push] at hj
+    by_cases hlt : j < b1.nodes.size
+    · simp only [Array.getElem?_push, Nat.ne_of_lt hlt, ↓reduceIte] at hr
+      rw [Array.size_push]; exact fun har => Nat.lt_trans (hsb1 j hlt r hr har) (Nat.lt_succ_self _)
+    · obtain rfl : j = b1.nodes.size := by omega
+      simp only [Array.getElem?_push, ↓reduceIte, Option.some.injEq] at hr; subst hr
+      intro _; dsimp [nrVal]; rw [Array.size_push, hsymU32]; exact Nat.lt_succ_self _
+  have hext2 : BuilderExtends b1
+      { b1 with syms := b1.syms.push srVal, nodes := b1.nodes.push nrVal } :=
+    ⟨arrayPrefix_refl _, arrayPrefix_push _ _, arrayPrefix_push _ _,
+     arrayPrefix_refl _, arrayPrefix_refl _⟩
+  refine ⟨builderExtends_trans hext1 hext2, hsb', congrArg Array.size hsym1,
+    by simp, by rw [← congrArg Array.size hnod1, hnodU32], by simp [hnodU32], ?_⟩
+  intro spSig p hPfx M hmf
+  have hmf1 : MatchesFinal b1 p := matchesFinal_of_extends hext2 hmf
+  have hpSort : p.sortOf sortId.toNat = σ := by
+    rw [sortOf_eq_of_matchesFinal hmf1 hsidLt1, hsidVal1]
+  have hsymLt' : b1.syms.size <
+      ({ b1 with syms := b1.syms.push srVal,
+                 nodes := b1.nodes.push nrVal } : ProbBuilder).syms.size := by simp
+  have hnodLt' : (UInt32.ofNat b1.nodes.size).toNat <
+      ({ b1 with syms := b1.syms.push srVal,
+                 nodes := b1.nodes.push nrVal } : ProbBuilder).nodes.size := by simp [hnodU32]
+  have hpSym := hmf.2.1.2 b1.syms.size hsymLt'
+  dsimp only at hpSym; rw [Array.getElem_push_eq] at hpSym
+  have hpNode := hmf.2.2.1.2 (UInt32.ofNat b1.nodes.size).toNat hnodLt'; dsimp only at hpNode
+  rw [show (b1.nodes.push nrVal)[(UInt32.ofNat b1.nodes.size).toNat]'hnodLt' = nrVal by
+    simp [hnodU32]] at hpNode
+  have hns : p.nodeSort (UInt32.ofNat b1.nodes.size).toNat = σ := by
+    unfold Prob.nodeSort; rw [hpNode]; exact hpSort
+  constructor
+  · unfold Prob.varBinderAt?; rw [hpNode]; simp only [bind, Option.bind, nrVal, hsymU32, hpSym]
+    have harF : (ArityCode.symRef != .symRef ||
+        NodeOp.symRef.toUInt16 != NodeOp.symRef.toUInt16 || (0 : UInt32) != 0) = false := rfl
+    have hkT : (SymKind.varSym == .varSym && (0 : UInt32) == 0 && sortId == sortId) = true := by
+      simp [show (SymKind.varSym == .varSym) = true from rfl]
+    rw [harF, hkT]; simp [hpSort]
+  · intro env; rw [Prob.evalNode_eq p (liftModel hPfx M) (UInt32.ofNat b1.nodes.size).toNat env]
+    unfold evalNodeStep; dsimp only; rw [hns, hpNode]
+    have hpSymLt : b1.syms.size < p.syms.size := Nat.lt_of_lt_of_le hsymLt' hmf.2.1.1
+    have hpSymGet : p.syms[b1.syms.size] = srVal :=
+      Option.some.inj ((Array.getElem?_eq_getElem hpSymLt).symm.trans hpSym)
+    have hkv : (SymKind.varSym == .varSym) = true := rfl
+    simp [nrVal, srVal, NodeOp.ofUInt16?_toUInt16, hsymU32, hpSymLt, hpSymGet, hkv]; rfl
 
 private theorem allocBinderVars_spec {b b' : ProbBuilder} {bmap bmap' : List (Nat × BindTarget)}
     {vars : List (Nat × SmtSort)} {dagVars : List (Nat × SmtSort)} {varTids : List TermId}
     (hsb : BuilderSymBound b)
     (h : allocBinderVars b bmap vars = .ok (b', dagVars, varTids, bmap')) :
-    BuilderExtends b b' ∧
-    BuilderSymBound b' ∧
-    varTids.length = vars.length ∧
+    BuilderExtends b b' ∧ BuilderSymBound b' ∧ varTids.length = vars.length ∧
     (∀ vt ∈ varTids, vt.toNat < b'.nodes.size) ∧
     (∀ {spSig : Sig} (p : Prob) (hPfx : p.sig.funs.take spSig.funs.length = spSig.funs)
        (M : Model spSig) (defTids : Array TermId) (defVals : Array (DynVal M.R M.U M.D)),
@@ -1477,10 +1454,8 @@ private theorem allocBinderVars_spec {b b' : ProbBuilder} {bmap bmap' : List (Na
          {astEnv : AstEnv M.R M.U M.D} {dagEnv : VarEnv M.R M.U M.D},
          BMapRel p hPfx M b bmap astEnv dagEnv →
          DefRel p hPfx M b defTids defVals dagEnv →
-         (∀ aEnv dEnv,
-           BMapRel p hPfx M b' bmap' aEnv dEnv →
-           DefRel p hPfx M b' defTids defVals dEnv →
-           (kDag dEnv ↔ kAst aEnv)) →
+         (∀ aEnv dEnv, BMapRel p hPfx M b' bmap' aEnv dEnv →
+           DefRel p hPfx M b' defTids defVals dEnv → (kDag dEnv ↔ kAst aEnv)) →
          (evalForallVars dagVars kDag dagEnv ↔ evalAstForall vars kAst astEnv) ∧
          (evalExistsVars dagVars kDag dagEnv ↔ evalAstExists vars kAst astEnv)) := by
   induction vars generalizing b bmap dagVars varTids with
@@ -1488,106 +1463,79 @@ private theorem allocBinderVars_spec {b b' : ProbBuilder} {bmap bmap' : List (Na
     simp only [allocBinderVars, Prod.mk.injEq, Except.ok.injEq] at h
     rcases h with ⟨rfl, rfl, rfl, rfl⟩
     refine ⟨builderExtends_refl b, hsb, rfl, fun _ h => by simp at h, ?_⟩
-    intro spSig p hPfx M defTids defVals _
-    exact ⟨rfl, fun hbm hdf hbody => ⟨hbody _ _ hbm hdf, hbody _ _ hbm hdf⟩⟩
+    intro _ _ _ _ _ _ _; exact ⟨rfl, fun hbm hdf hbody => ⟨hbody _ _ hbm hdf, hbody _ _ hbm hdf⟩⟩
   | cons vp rest ih =>
-    rcases vp with ⟨vid, σ⟩
-    simp only [allocBinderVars, bind, Except.bind] at h
-    by_cases hdup : (lookupBindTarget? bmap vid).isSome
-    · simp [hdup] at h
-    · simp only [hdup, Bool.false_eq_true, ↓reduceIte] at h
-      cases ha1 : allocFreshVarNode b σ with
-      | error _ => simp [ha1] at h
-      | ok t1 =>
-        rcases t1 with ⟨b1, symNat, vTid⟩
-        simp only [ha1] at h
-        cases ha2 : allocBinderVars b1 ((vid, .dagVar symNat σ vTid) :: bmap) rest with
-        | error _ => simp [ha2] at h
-        | ok t2 =>
-          rcases t2 with ⟨b2, dagRest, tidsRest, bmap2⟩
-          simp only [ha2, Prod.mk.injEq, Except.ok.injEq] at h
-          rcases h with ⟨rfl, rfl, rfl, rfl⟩
-          rcases allocFreshVarNode_spec hsb ha1 with
-            ⟨hext1, hsb1, hsymEq, hsymLt1, _, hvTidLt1, hvP⟩
-          rcases ih hsb1 ha2 with ⟨hext2, hsb2, hlenRest, hallTidsRest, hrestP⟩
-          refine ⟨builderExtends_trans hext1 hext2, hsb2, by simp [hlenRest], ?_, ?_⟩
-          · intro vt hvt
-            rcases List.mem_cons.mp hvt with rfl | hvt
-            · exact Nat.lt_of_lt_of_le hvTidLt1 hext2.2.2.1.1
-            · exact hallTidsRest vt hvt
-          · intro spSig p hPfx M defTids defVals hmf
-            have hmf1 : MatchesFinal b1 p := matchesFinal_of_extends hext2 hmf
-            rcases hvP p hPfx M hmf1 with ⟨hvBind, hvEval⟩
-            rcases hrestP p hPfx M defTids defVals hmf with ⟨hresRest, hquantRest⟩
-            refine ⟨by simp [Prob.resolveBinderVars?, hvBind, hresRest], ?_⟩
-            intro kAst kDag astEnv dagEnv hbm hdf hbody
-            have hno0 : NoVarGe p b.nodes.size symNat := by
-              rw [hsymEq]; exact noVarGe_of_symBound hsb (matchesFinal_of_extends hext1 hmf1)
-            have hstepEnv : ∀ val : Value M.R M.U M.D σ,
-                BMapRel p hPfx M b1 ((vid, .dagVar symNat σ vTid) :: bmap)
-                  (astEnv.bind vid ⟨σ, val⟩) (dagEnv.bind symNat σ val) ∧
-                DefRel p hPfx M b1 defTids defVals (dagEnv.bind symNat σ val) := by
-              intro val
-              have hag : EnvAgreeBelow symNat dagEnv (dagEnv.bind symNat σ val) := by
-                intro v' hv' σ'
-                simp [VarEnv.bind, beq_eq_false_iff_ne.mpr (Nat.ne_of_lt hv')]
-              constructor
-              · intro v'
-                unfold lookupBindTarget?
-                by_cases hvv : vid == v'
-                · have hvEq : vid = v' := beq_iff_eq.mp hvv; subst hvEq
-                  simp only [beq_self_eq_true, ↓reduceIte]
-                  refine ⟨hsymLt1, hvTidLt1, hvBind, ?_⟩
-                  rw [hvEval (dagEnv.bind symNat σ val)]
-                  simp [VarEnv.bind, AstEnv.bind]
-                · have hvvF : (vid == v') = false := Bool.eq_false_iff.mpr hvv
-                  have hv'vF : (v' == vid) = false :=
-                    beq_eq_false_iff_ne.mpr (fun h => hvv (beq_iff_eq.mpr h.symm))
-                  rw [hvvF]; simp only [Bool.false_eq_true, ↓reduceIte]
-                  have hold := hbm v'
-                  cases hlk' : lookupBindTarget? bmap v' with
-                  | none => trivial
-                  | some tgt =>
-                    rw [hlk'] at hold
-                    cases tgt with
-                    | dagLet valTid =>
-                      refine ⟨Nat.lt_of_lt_of_le hold.1 hext1.2.2.1.1, ?_⟩
-                      simp only [AstEnv.bind, hv'vF, Bool.false_eq_true, ↓reduceIte]
-                      rw [hold.2,
-                          Prob.evalNode_env_agree (p := p) (M := liftModel hPfx M) hno0 hold.1 hag]
-                    | dagVar sN vS vT =>
-                      refine ⟨Nat.lt_of_lt_of_le hold.1 hext1.2.1.1,
-                              Nat.lt_of_lt_of_le hold.2.1 hext1.2.2.1.1, hold.2.2.1, ?_⟩
-                      simp only [AstEnv.bind, hv'vF, Bool.false_eq_true, ↓reduceIte]
-                      rw [← hold.2.2.2,
-                          ← Prob.evalNode_env_agree (p := p) (M := liftModel hPfx M)
-                              hno0 hold.2.1 hag]
-              · refine ⟨hdf.1, fun d hd => ?_⟩
-                rcases hdf.2 d hd with ⟨hdLt, hdEq⟩
-                refine ⟨Nat.lt_of_lt_of_le hdLt hext1.2.2.1.1, ?_⟩
-                rw [hdEq,
-                    Prob.evalNode_env_agree (p := p) (M := liftModel hPfx M) hno0 hdLt hag]
-            exact ⟨by
-                     simp only [evalForallVars, evalAstForall]
-                     exact ⟨fun h val =>
-                              ((hquantRest (hstepEnv val).1 (hstepEnv val).2 hbody).1).mp (h val),
-                            fun h val =>
-                              ((hquantRest (hstepEnv val).1 (hstepEnv val).2 hbody).1).mpr (h val)⟩,
-                   by
-                     simp only [evalExistsVars, evalAstExists]
-                     exact ⟨fun ⟨val, hv⟩ =>
-                              ⟨val, ((hquantRest (hstepEnv val).1 (hstepEnv val).2 hbody).2).mp hv⟩,
-                            fun ⟨val, hv⟩ =>
-                              ⟨val, ((hquantRest (hstepEnv val).1 (hstepEnv val).2 hbody).2).mpr
-                                hv⟩⟩⟩
+    rcases vp with ⟨vid, σ⟩; simp only [allocBinderVars] at h
+    peel1 h => _ hdup
+    peel1 h => ⟨b1, symNat, vTid⟩ ha1
+    peel1 h => ⟨b2, dagRest, tidsRest, bmap2⟩ ha2
+    simp only [Prod.mk.injEq, Except.ok.injEq] at h; rcases h with ⟨rfl, rfl, rfl, rfl⟩
+    rcases allocFreshVarNode_spec hsb ha1 with ⟨hext1, hsb1, hsymEq, hsymLt1, _, hvTidLt1, hvP⟩
+    rcases ih hsb1 ha2 with ⟨hext2, hsb2, hlenRest, hallTidsRest, hrestP⟩
+    refine ⟨builderExtends_trans hext1 hext2, hsb2, by simp [hlenRest], ?_, ?_⟩
+    · intro vt hvt; rcases List.mem_cons.mp hvt with rfl | hvt
+      · exact Nat.lt_of_lt_of_le hvTidLt1 hext2.2.2.1.1
+      · exact hallTidsRest vt hvt
+    · intro spSig p hPfx M defTids defVals hmf
+      have hmf1 : MatchesFinal b1 p := matchesFinal_of_extends hext2 hmf
+      rcases hvP p hPfx M hmf1 with ⟨hvBind, hvEval⟩
+      rcases hrestP p hPfx M defTids defVals hmf with ⟨hresRest, hquantRest⟩
+      refine ⟨by simp [Prob.resolveBinderVars?, hvBind, hresRest], ?_⟩
+      intro kAst kDag astEnv dagEnv hbm hdf hbody
+      have hno0 : NoVarGe p b.nodes.size symNat := by
+        rw [hsymEq]; exact noVarGe_of_symBound hsb (matchesFinal_of_extends hext1 hmf1)
+      have hstepEnv (val : Value M.R M.U M.D σ) :
+          BMapRel p hPfx M b1 ((vid, .dagVar symNat σ vTid) :: bmap)
+            (astEnv.bind vid ⟨σ, val⟩) (dagEnv.bind symNat σ val) ∧
+          DefRel p hPfx M b1 defTids defVals (dagEnv.bind symNat σ val) := by
+        have hag : EnvAgreeBelow symNat dagEnv (dagEnv.bind symNat σ val) := fun v' hv' σ' => by
+          simp [VarEnv.bind, beq_eq_false_iff_ne.mpr (Nat.ne_of_lt hv')]
+        refine ⟨fun v' => ?_, ⟨hdf.1, fun d hd => ?_⟩⟩
+        · unfold lookupBindTarget?
+          by_cases hvv : vid == v'
+          · obtain rfl : vid = v' := beq_iff_eq.mp hvv
+            simp only [beq_self_eq_true, ↓reduceIte]
+            refine ⟨hsymLt1, hvTidLt1, hvBind, ?_⟩
+            rw [hvEval (dagEnv.bind symNat σ val)]; simp [VarEnv.bind, AstEnv.bind]
+          · have hvvF : (vid == v') = false := Bool.eq_false_iff.mpr hvv
+            have hv'vF : (v' == vid) = false :=
+              beq_eq_false_iff_ne.mpr fun h => hvv (beq_iff_eq.mpr h.symm)
+            rw [hvvF]; simp only [Bool.false_eq_true, ↓reduceIte]
+            have hold := hbm v'
+            cases hlk' : lookupBindTarget? bmap v' with
+            | none => trivial
+            | some tgt =>
+              rw [hlk'] at hold
+              cases tgt with
+              | dagLet valTid =>
+                refine ⟨Nat.lt_of_lt_of_le hold.1 hext1.2.2.1.1, ?_⟩
+                simp only [AstEnv.bind, hv'vF, Bool.false_eq_true, ↓reduceIte]
+                rw [hold.2,
+                  Prob.evalNode_env_agree (p := p) (M := liftModel hPfx M) hno0 hold.1 hag]
+              | dagVar sN vS vT =>
+                refine ⟨Nat.lt_of_lt_of_le hold.1 hext1.2.1.1,
+                  Nat.lt_of_lt_of_le hold.2.1 hext1.2.2.1.1, hold.2.2.1, ?_⟩
+                simp only [AstEnv.bind, hv'vF, Bool.false_eq_true, ↓reduceIte]
+                rw [← hold.2.2.2, ← Prob.evalNode_env_agree (p := p) (M := liftModel hPfx M)
+                  hno0 hold.2.1 hag]
+        · rcases hdf.2 d hd with ⟨hdLt, hdEq⟩
+          exact ⟨Nat.lt_of_lt_of_le hdLt hext1.2.2.1.1,
+            by rw [hdEq, Prob.evalNode_env_agree (p := p) (M := liftModel hPfx M) hno0 hdLt hag]⟩
+      refine ⟨?_, ?_⟩ <;> simp only [evalForallVars, evalAstForall, evalExistsVars, evalAstExists]
+      · exact ⟨fun h val =>
+                 ((hquantRest (hstepEnv val).1 (hstepEnv val).2 hbody).1).mp (h val),
+               fun h val =>
+                 ((hquantRest (hstepEnv val).1 (hstepEnv val).2 hbody).1).mpr (h val)⟩
+      · exact ⟨fun ⟨val, hv⟩ =>
+                 ⟨val, ((hquantRest (hstepEnv val).1 (hstepEnv val).2 hbody).2).mp hv⟩,
+               fun ⟨val, hv⟩ =>
+                 ⟨val, ((hquantRest (hstepEnv val).1 (hstepEnv val).2 hbody).2).mpr hv⟩⟩
 
 private theorem exists_init_last {α : Type} :
     ∀ (xs : List α), xs ≠ [] → ∃ (init : List α) (last : α), xs = init ++ [last]
-  | [], h => absurd rfl h
-  | [x], _ => ⟨[], x, rfl⟩
+  | [], h => absurd rfl h | [x], _ => ⟨[], x, rfl⟩
   | x :: y :: zs, _ =>
-    let ⟨init, last, h⟩ := exists_init_last (y :: zs) (by simp)
-    ⟨x :: init, last, by simp [h]⟩
+    let ⟨i, l, h⟩ := exists_init_last (y :: zs) (by simp); ⟨x :: i, l, by simp [h]⟩
 
 private theorem emitBinderNode_spec {b b' : ProbBuilder} {op : NodeOp}
     {varTids : List TermId} {bodyTid : TermId} {boolSid : SortId} {tid : TermId}
@@ -1595,88 +1543,61 @@ private theorem emitBinderNode_spec {b b' : ProbBuilder} {op : NodeOp}
     (h : emitBinderNode b op varTids bodyTid boolSid = .ok (b', tid)) :
     BuilderExtends b b' ∧ BuilderSymBound b' ∧ tid.toNat < b'.nodes.size ∧
     ∀ p : Prob, MatchesFinal b' p →
-      ∃ r : NodeRec,
-        p.nodes[tid.toNat]? = some r ∧
+      ∃ r : NodeRec, p.nodes[tid.toNat]? = some r ∧
         r.ar = .pooled ∧ r.op = op.toUInt16 ∧ r.sortId = boolSid ∧
         ∃ (bVars : List { c : Nat // c < tid.toNat }) (bBody : { c : Nat // c < tid.toNat }),
           extractBoundedPoolChildren? p.pool tid.toNat r.a0.toNat r.a1.toNat =
             some (bVars ++ [bBody]) ∧
-          bVars.map Subtype.val = varTids.map UInt32.toNat ∧
-          bBody.1 = bodyTid.toNat := by
-  unfold emitBinderNode at h; dsimp only at h
-  by_cases hbad : (varTids.isEmpty ||
-      !((varTids ++ [bodyTid]).all (fun c => c.toNat < b.nodes.size)) ||
-      decide ((varTids ++ [bodyTid]).length ≥ u32Limit)) = true
-  · rw [hbad] at h; simp at h
-  · simp only [Bool.not_eq_true] at hbad; rw [hbad] at h
-    simp only [Bool.false_eq_true, ↓reduceIte, bind, Except.bind] at h
-    simp only [Bool.or_eq_false_iff, Bool.not_eq_false', decide_eq_false_iff_not] at hbad
-    let cs := varTids ++ [bodyTid]
-    have hallB : ∀ c ∈ cs, c.toNat < b.nodes.size := by
-      have hall := List.all_eq_true.mp hbad.1.2
-      intro c hc; exact of_decide_eq_true (hall c hc)
-    have hlenLt : cs.length < u32Limit := Nat.lt_of_not_le hbad.2
-    cases hp1 : pushPoolWords b (varTids ++ [bodyTid]) with
-    | error _ => simp [hp1] at h
-    | ok p1 =>
-      rcases p1 with ⟨b1, off⟩
-      simp only [hp1] at h
-      rcases pushPoolWords_spec hp1 with ⟨hext1, hsym1, hnod1, _, hoffLim, hget1⟩
-      have hsb1 := symBound_of_eq_nodes_syms hsb hsym1 hnod1
-      rcases pushNodeRec_spec hsb1 (fun har => by simp at har) h with
-        ⟨hext2, hsb2, _, htidEq, htidLt, hrecOpt⟩
-      have ha1Nat : (UInt32.ofNat cs.length).toNat = cs.length := Nat.mod_eq_of_lt hlenLt
-      refine ⟨builderExtends_trans hext1 hext2, hsb2, htidLt, fun p hmf => ?_⟩
-      have hmf1 : MatchesFinal b1 p := matchesFinal_of_extends hext2 hmf
-      have hbNode := Option.some.inj ((Array.getElem?_eq_getElem htidLt).symm.trans hrecOpt)
-      have hpNode := hmf.2.2.1.2 tid.toNat htidLt
-      rw [hbNode] at hpNode
-      have hpoolP : ∀ j < cs.length, p.pool[off.toNat + j]? = cs[j]? := by
-        intro j hj
-        have hjB1 : off.toNat + j < b1.pool.size := by dsimp only [cs] at hj; omega
-        have h1 := hget1 j hj; rw [Array.getElem?_eq_getElem hjB1] at h1
-        rw [hmf1.2.2.2.1.2 _ hjB1, h1]
-      have hallTid : ∀ c ∈ cs, c.toNat < tid.toNat := by
-        intro c hc; rw [htidEq, hnod1]; exact hallB c hc
-      rcases extractBoundedPoolChildren?_of_getElem hpoolP hallTid with ⟨bcs, hbcs, hmapVal⟩
-      have hbcsLen : bcs.length = varTids.length + 1 := by
-        have := congrArg List.length hmapVal; simpa [cs] using this
-      have hbcsNe : bcs ≠ [] := by intro he; rw [he] at hbcsLen; simp at hbcsLen
-      rcases exists_init_last bcs hbcsNe with ⟨bVars, bBody, rfl⟩
-      simp only [cs, List.map_append, List.map_cons, List.map_nil] at hmapVal
-      refine ⟨{ a0 := off, a1 := UInt32.ofNat cs.length,
-                op := op.toUInt16, ar := .pooled, sortId := boolSid },
-              hpNode, rfl, rfl, rfl, bVars, bBody, ?_,
-              List.append_inj_left' hmapVal (by simp),
-              List.singleton_inj.mp (List.append_inj_right' hmapVal (by simp))⟩
-      dsimp only; rw [ha1Nat]; exact hbcs
+          bVars.map Subtype.val = varTids.map UInt32.toNat ∧ bBody.1 = bodyTid.toNat := by
+  unfold emitBinderNode at h; peel1 h => _ hbad; peel1 h => ⟨b1, off⟩ hp1
+  simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq, not_or,
+    Bool.not_eq_false] at hbad
+  let cs := varTids ++ [bodyTid]
+  have hallB : ∀ c ∈ cs, c.toNat < b.nodes.size := fun c hc =>
+    of_decide_eq_true (List.all_eq_true.mp hbad.1.2 c hc)
+  rcases pushPoolWords_spec hp1 with ⟨hext1, hsym1, hnod1, _, _, hget1⟩
+  rcases pushNodeRec_spec (symBound_of_eq_nodes_syms hsb hsym1 hnod1) (fun har => by simp at har) h
+    with ⟨hext2, hsb2, _, htidEq, htidLt, hrecOpt⟩
+  have ha1Nat : (UInt32.ofNat cs.length).toNat = cs.length :=
+    Nat.mod_eq_of_lt (Nat.lt_of_not_le hbad.2)
+  refine ⟨builderExtends_trans hext1 hext2, hsb2, htidLt, fun p hmf => ?_⟩
+  have hmf1 : MatchesFinal b1 p := matchesFinal_of_extends hext2 hmf
+  have hbNode := Option.some.inj ((Array.getElem?_eq_getElem htidLt).symm.trans hrecOpt)
+  have hpNode := hmf.2.2.1.2 tid.toNat htidLt; rw [hbNode] at hpNode
+  have hpoolP : ∀ j < cs.length, p.pool[off.toNat + j]? = cs[j]? := fun j hj => by
+    have hjB1 : off.toNat + j < b1.pool.size := by dsimp only [cs] at hj; omega
+    have h1 := hget1 j hj; rw [Array.getElem?_eq_getElem hjB1] at h1
+    rw [hmf1.2.2.2.1.2 _ hjB1, h1]
+  have hallTid : ∀ c ∈ cs, c.toNat < tid.toNat := fun c hc => by
+    rw [htidEq, hnod1]; exact hallB c hc
+  rcases extractBoundedPoolChildren?_of_getElem hpoolP hallTid with ⟨bcs, hbcs, hmapVal⟩
+  have hbcsLen : bcs.length = varTids.length + 1 := by
+    have := congrArg List.length hmapVal; simpa [cs] using this
+  rcases exists_init_last bcs (fun he => by rw [he] at hbcsLen; simp at hbcsLen) with
+    ⟨bVars, bBody, rfl⟩
+  simp only [cs, List.map_append, List.map_cons, List.map_nil] at hmapVal
+  refine ⟨{ a0 := off, a1 := UInt32.ofNat cs.length,
+            op := op.toUInt16, ar := .pooled, sortId := boolSid }, hpNode, rfl, rfl, rfl,
+    bVars, bBody, by dsimp only; rw [ha1Nat]; exact hbcs,
+    List.append_inj_left' hmapVal (by simp),
+    List.singleton_inj.mp (List.append_inj_right' hmapVal (by simp))⟩
 
 private theorem checkDeclaredFunSyms_props {spSig : Sig} {p : Prob}
     (hchk : checkDeclaredFunSymsB spSig p = true) :
     p.sig.funs.take spSig.funs.length = spSig.funs ∧
     ∀ fIdx (hf : fIdx < spSig.funs.length),
-      ∃ hps : fIdx < p.syms.size,
-        p.syms[fIdx].kind = .funSym ∧
+      ∃ hps : fIdx < p.syms.size, p.syms[fIdx].kind = .funSym ∧
         p.syms[fIdx].arity.toNat = (spSig.funs.get ⟨fIdx, hf⟩).args.length := by
   unfold checkDeclaredFunSymsB at hchk
   simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.mem_range] at hchk
   refine ⟨hchk.1, fun fIdx hf => ?_⟩
-  have hk := hchk.2 fIdx hf
-  rw [List.getElem?_eq_getElem hf] at hk
-  cases hpsOpt : p.syms[fIdx]? with
-  | none => rw [hpsOpt] at hk; simp at hk
-  | some sym =>
-    rw [hpsOpt] at hk
-    simp only [Bool.and_eq_true, beq_iff_eq] at hk
-    have hpsLt : fIdx < p.syms.size := by
-      cases hdec : decide (fIdx < p.syms.size) with
-      | true => exact of_decide_eq_true hdec
-      | false =>
-        rw [Array.getElem?_eq_none (Nat.le_of_not_lt (of_decide_eq_false hdec))] at hpsOpt
-        cases hpsOpt
-    have hsymEq : p.syms[fIdx] = sym :=
-      Option.some.inj ((Array.getElem?_eq_getElem hpsLt).symm.trans hpsOpt)
-    exact ⟨hpsLt, by rw [hsymEq]; exact symKind_beq_eq_true hk.1, by rw [hsymEq]; exact hk.2⟩
+  have hk := hchk.2 fIdx hf; rw [List.getElem?_eq_getElem hf] at hk
+  peel1 hk => sym hpsOpt; simp only [Bool.and_eq_true, beq_iff_eq] at hk
+  have hpsLt : fIdx < p.syms.size := Classical.byContradiction fun hnl => by
+    rw [Array.getElem?_eq_none (Nat.le_of_not_lt hnl)] at hpsOpt; cases hpsOpt
+  have hsymEq : p.syms[fIdx] = sym :=
+    Option.some.inj ((Array.getElem?_eq_getElem hpsLt).symm.trans hpsOpt)
+  exact ⟨hpsLt, by rw [hsymEq]; exact symKind_beq_eq_true hk.1, by rw [hsymEq]; exact hk.2⟩
 
 private theorem evalPureOp?_of_not_indexed {sig : Sig} (p : Prob) (M : Model sig)
     (op : NodeOp) (declSort : SmtSort) (children : List Nat)
@@ -1698,8 +1619,7 @@ private theorem liftModel_sym_apply_eq {spSig : Sig} {p : Prob}
     ((castDynArgs? (spSig.funs.get ⟨fIdx, hf⟩).args vals).map fun a =>
       (⟨(spSig.funs.get ⟨fIdx, hf⟩).ret, M.symApply ⟨fIdx, hf⟩ a⟩ :
         DynVal M.R M.U M.D)).getD
-      ⟨(spSig.funs.get ⟨fIdx, hf⟩).ret,
-       M.defaultVal (spSig.funs.get ⟨fIdx, hf⟩).ret⟩ := by
+      ⟨(spSig.funs.get ⟨fIdx, hf⟩).ret, M.defaultVal (spSig.funs.get ⟨fIdx, hf⟩).ret⟩ := by
   subst hkEq
   have hstep : ∀ {fs1 fs2 : FunSig} (heq : fs2 = fs1)
       (fn1 : FunVal M.R M.U M.D fs1.args fs1.ret)
@@ -1709,24 +1629,18 @@ private theorem liftModel_sym_apply_eq {spSig : Sig} {p : Prob}
           some (⟨fs1.ret, fn1.apply a⟩ : DynVal M.R M.U M.D)).getD
         ⟨fs2.ret, M.defaultVal fs2.ret⟩ =
       ((castDynArgs? fs2.args vals).map fun a =>
-        (⟨fs2.ret, fn2.apply a⟩ : DynVal M.R M.U M.D)).getD
-        ⟨fs2.ret, M.defaultVal fs2.ret⟩ := by
-    intro fs1 fs2 heq fn1 fn2 hfn; subst heq; subst hfn
-    cases castDynArgs? fs2.args vals <;> rfl
+        (⟨fs2.ret, fn2.apply a⟩ : DynVal M.R M.U M.D)).getD ⟨fs2.ret, M.defaultVal fs2.ret⟩ := by
+    intro fs1 fs2 heq fn1 fn2 hfn; subst heq; subst hfn; cases castDynArgs? fs2.args vals <;> rfl
   unfold Model.symApply
-  have hdef : (liftModel hPfx M).defaultVal (spSig.funs.get ⟨k, hf⟩).ret =
-      M.defaultVal (spSig.funs.get ⟨k, hf⟩).ret := rfl
-  rw [hdef]
   refine hstep (fs1 := p.sig.funs.get ⟨k, hk⟩) (fs2 := spSig.funs.get ⟨k, hf⟩)
-    (funs_get_eq_of_take hPfx hf).symm ((liftModel hPfx M).sym ⟨k, hk⟩) (M.sym ⟨k, hf⟩) ?_
-  dsimp [liftModel]; split
-  · rfl
-  · rename_i h; exact absurd hf h
+    (funs_get_eq_of_take hPfx hf).symm ((liftModel hPfx M).sym ⟨k, hk⟩) (M.sym ⟨k, hf⟩)
+    (by dsimp [liftModel]; split; exact rfl; rename_i h; exact absurd hf h)
 
 private theorem map_subtype_eval {R : Type} {U D : Nat → Type} {bound : Nat}
     (f : Nat → DynVal R U D) (xs : List { c : Nat // c < bound }) :
     (xs.map fun ⟨c, _⟩ => f c) = (xs.map Subtype.val).map f := by
   induction xs with | nil => rfl | cons x _ ih => cases x; dsimp only [List.map]; rw [ih]
+
 private theorem funApp_eval_step {spSig : Sig} {p : Prob} {fIdx : Nat}
     (hf : fIdx < spSig.funs.length)
     (hchk : checkDeclaredFunSymsB spSig p = true)
@@ -1735,10 +1649,9 @@ private theorem funApp_eval_step {spSig : Sig} {p : Prob} {fIdx : Nat}
     (astEnv : AstEnv M.R M.U M.D) (dagEnv : VarEnv M.R M.U M.D)
     (args : List CoreTerm) {bmap : List (Nat × BindTarget)} {defTids : Array TermId}
     {b b1 b2 b' : ProbBuilder} {argTids : List TermId} {retSid : SortId} {tid : TermId}
-    (hext1 : BuilderExtends b b1) (hsb1 : BuilderSymBound b1)
-    (hlen1 : argTids.length = args.length)
-    (hevals1 : MatchesFinal b1 p →
-      BMapRel p hPfx M b bmap astEnv dagEnv → DefRel p hPfx M b defTids defVals dagEnv →
+    (hext1 : BuilderExtends b b1) (hsb1 : BuilderSymBound b1) (hlen1 : argTids.length = args.length)
+    (hevals1 : MatchesFinal b1 p → BMapRel p hPfx M b bmap astEnv dagEnv →
+      DefRel p hPfx M b defTids defVals dagEnv →
       (argTids.map fun c => p.evalNode (liftModel hPfx M) c.toNat dagEnv) =
         evalCoreTermList M defVals astEnv args)
     (hs : internSort (spSig.funs.get ⟨fIdx, hf⟩).ret b1 = .ok (b2, retSid))
@@ -1749,560 +1662,386 @@ private theorem funApp_eval_step {spSig : Sig} {p : Prob} {fIdx : Nat}
            else
              emitFunAppNode b2 (UInt32.ofNat fIdx) argTids retSid) = .ok (b', tid)) :
     BuilderExtends b b' ∧ BuilderSymBound b' ∧ tid.toNat < b'.nodes.size ∧
-    (MatchesFinal b' p →
-      BMapRel p hPfx M b bmap astEnv dagEnv → DefRel p hPfx M b defTids defVals dagEnv →
+    (MatchesFinal b' p → BMapRel p hPfx M b bmap astEnv dagEnv →
+      DefRel p hPfx M b defTids defVals dagEnv →
       p.evalNode (liftModel hPfx M) tid.toNat dagEnv =
         evalCoreTerm M defVals astEnv (.funApp fIdx args)) := by
   rcases internSort_spec (spSig.funs.get ⟨fIdx, hf⟩).ret b1 hs with
     ⟨hext2, hsym2, hnod2, hretLt2, hretVal2⟩
   have hsb2 := symBound_of_eq_nodes_syms hsb1 hsym2 hnod2
-  by_cases hbad : (argTids.length != (spSig.funs.get ⟨fIdx, hf⟩).args.length ||
-      decide (fIdx ≥ u32Limit)) = true
-  · rw [hbad] at hc; simp at hc
-  · simp only [Bool.not_eq_true] at hbad; rw [hbad] at hc
-    simp only [Bool.false_eq_true, ↓reduceIte] at hc
-    simp only [Bool.or_eq_false_iff, bne_eq_false_iff_eq, decide_eq_false_iff_not] at hbad
-    have hfU32 : (UInt32.ofNat fIdx).toNat = fIdx :=
-      Nat.mod_eq_of_lt (Nat.lt_of_not_le hbad.2)
-    by_cases hemp : argTids.isEmpty
-    · simp only [hemp, ↓reduceIte] at hc
-      rcases emitFunRefNode_spec hsb2 hc with ⟨hext3, hsb3, _, htidLt, hrecP⟩
-      refine ⟨builderExtends_trans hext1 (builderExtends_trans hext2 hext3), hsb3, htidLt, ?_⟩
-      intro hmf _ _
-      have hmf2 := matchesFinal_of_extends hext3 hmf
-      have hpRet : p.sortOf retSid.toNat = (spSig.funs.get ⟨fIdx, hf⟩).ret := by
-        rw [sortOf_eq_of_matchesFinal hmf2 hretLt2, hretVal2]
-      have hr := hrecP p hmf
-      have hns : p.nodeSort tid.toNat = (spSig.funs.get ⟨fIdx, hf⟩).ret := by
-        unfold Prob.nodeSort; rw [hr]; exact hpRet
-      rcases (checkDeclaredFunSyms_props hchk).2 fIdx hf with ⟨hpsLt, hpKind, hpAr⟩
-      have hpsU32 : (UInt32.ofNat fIdx).toNat < p.syms.size := by rwa [hfU32]
-      have hargNil : argTids = [] := List.isEmpty_iff.mp hemp
-      have hargsNil : args = [] :=
-        List.eq_nil_of_length_eq_zero (by rw [← hlen1, hargNil]; rfl)
-      have hfsigNil : (spSig.funs.get ⟨fIdx, hf⟩).args = [] :=
-        List.eq_nil_of_length_eq_zero (by rw [← hbad.1, hargNil]; rfl)
-      have hpAr0 : p.syms[(UInt32.ofNat fIdx).toNat].arity = 0 := by
-        apply UInt32.toNat_inj.mp
-        change p.syms[(UInt32.ofNat fIdx).toNat].arity.toNat = 0
-        simp only [hfU32, hpAr, hfsigNil, List.length_nil]
-      rw [Prob.evalNode_eq p (liftModel hPfx M) tid.toNat dagEnv]; unfold evalNodeStep
-      have hvkF : (p.syms[(UInt32.ofNat fIdx).toNat].kind == .varSym) = false := by
-        simp only [hfU32, hpKind]; rfl
-      have hfkT : (p.syms[(UInt32.ofNat fIdx).toNat].kind == .funSym) = true := by
-        simp only [hfU32, hpKind]; rfl
-      have hopNe : (NodeOp.symRef != .symRef) = false := rfl
-      dsimp only; rw [hns, hr]
-      simp only [bind, NodeOp.ofUInt16?_toUInt16, Option.bind_some, hopNe, bne_self_eq_false,
-        Bool.false_or, Bool.false_eq_true, ↓reduceIte, hpsU32, ↓reduceDIte, hpAr0, hvkF, hfkT]
-      unfold evalCoreTerm
-      simp only [hf, ↓reduceDIte, hargsNil]; unfold evalCoreTermList
-      have hFinU32 : (UInt32.ofNat fIdx).toNat < p.sig.funs.length := by
-        simpa [Prob.sig] using hpsU32
-      have heq := liftModel_sym_apply_eq hPfx M hFinU32 hf hfU32 []
-      dsimp only [bind] at heq; rw [heq]
-      cases castDynArgs? (spSig.funs.get ⟨fIdx, hf⟩).args [] <;> rfl
-    · simp only [hemp, Bool.false_eq_true, ↓reduceIte] at hc
-      rcases emitFunAppNode_spec hsb2 hc with ⟨hext3, hsb3, htidLt, hrecP⟩
-      refine ⟨builderExtends_trans hext1 (builderExtends_trans hext2 hext3), hsb3, htidLt, ?_⟩
-      intro hmf hbm hdf
-      have hmf2 := matchesFinal_of_extends hext3 hmf
-      have hmf1 := matchesFinal_of_extends hext2 hmf2
-      have hpRet : p.sortOf retSid.toNat = (spSig.funs.get ⟨fIdx, hf⟩).ret := by
-        rw [sortOf_eq_of_matchesFinal hmf2 hretLt2, hretVal2]
-      rcases hrecP p hmf with
-        ⟨r, hr, har, hop, hsid, ha1, hlim, hoffP, hsym0, hallLt, hpoolArgs⟩
-      have hns : p.nodeSort tid.toNat = (spSig.funs.get ⟨fIdx, hf⟩).ret := by
-        unfold Prob.nodeSort; rw [hr]; dsimp only [Option.map, Option.getD]; rw [hsid, hpRet]
-      rcases (checkDeclaredFunSyms_props hchk).2 fIdx hf with ⟨hpsLt, _, _⟩
-      have hneArgs : argTids ≠ [] := List.isEmpty_eq_false_iff.mp (Bool.eq_false_iff.mpr hemp)
-      have ha1Ge2 : ¬ (r.a1.toNat < 2) := by
-        have := List.length_pos_iff.mpr hneArgs; omega
-      have hpool0Eq : p.pool[r.a0.toNat].toNat = fIdx := by
-        have hget0 := Option.some.inj ((Array.getElem?_eq_getElem hoffP).symm.trans hsym0)
-        rw [hget0, hfU32]
-      have hpsPool : p.pool[r.a0.toNat].toNat < p.syms.size := by rwa [hpool0Eq]
-      have hcntEq : r.a1.toNat - 1 = argTids.length := by omega
-      rcases extractBoundedPoolChildren?_of_getElem hpoolArgs hallLt with
-        ⟨bArgs, hbArgs, hmapVal⟩
-      rw [Prob.evalNode_eq p (liftModel hPfx M) tid.toNat dagEnv]; unfold evalNodeStep
-      have hopNe : (NodeOp.symApp != .symApp) = false := rfl
-      have hcondF : (NodeOp.symApp != .symApp || decide (r.a1.toNat < 2) ||
-          decide (r.a0.toNat + r.a1.toNat > p.pool.size)) = false := by
-        rw [hopNe]; simp [ha1Ge2, Nat.not_lt.mpr hlim]
-      rw [← hcntEq] at hbArgs
-      dsimp only; rw [hns, hr]
-      simp only [bind, hop, NodeOp.ofUInt16?_toUInt16, Option.bind_some, har,
-        hcondF, Bool.false_eq_true, ↓reduceIte, hoffP, ↓reduceDIte, hpsPool, hbArgs]
-      have hvalsEq : (bArgs.map fun ⟨c, _⟩ => p.evalNode (liftModel hPfx M) c dagEnv) =
-          evalCoreTermList M defVals astEnv args := by
-        have hm := map_subtype_eval (fun n => p.evalNode (liftModel hPfx M) n dagEnv) bArgs
-        rw [hm, hmapVal, List.map_map]
-        exact hevals1 hmf1 hbm hdf
-      unfold evalCoreTerm
-      simp only [hf, ↓reduceDIte]
-      rw [hvalsEq]
-      have hFinPool : p.pool[r.a0.toNat].toNat < p.sig.funs.length := by
-        simpa [Prob.sig] using hpsPool
-      have heq := liftModel_sym_apply_eq hPfx M hFinPool hf hpool0Eq
-        (evalCoreTermList M defVals astEnv args)
-      dsimp only [bind] at heq; rw [heq]
-      cases castDynArgs? (spSig.funs.get ⟨fIdx, hf⟩).args
-        (evalCoreTermList M defVals astEnv args) <;> rfl
+  peel1 hc => _ hbad
+  simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, decide_eq_true_eq, not_or] at hbad
+  have hfU32 : (UInt32.ofNat fIdx).toNat = fIdx := Nat.mod_eq_of_lt (Nat.lt_of_not_le hbad.2)
+  by_cases hemp : argTids.isEmpty
+  · simp only [hemp, ↓reduceIte] at hc
+    rcases emitFunRefNode_spec hsb2 hc with ⟨hext3, hsb3, _, htidLt, hrecP⟩
+    refine ⟨builderExtends_trans hext1 (builderExtends_trans hext2 hext3), hsb3, htidLt, ?_⟩
+    intro hmf _ _; have hmf2 := matchesFinal_of_extends hext3 hmf
+    have hr := hrecP p hmf
+    have hns : p.nodeSort tid.toNat = (spSig.funs.get ⟨fIdx, hf⟩).ret := by
+      unfold Prob.nodeSort; rw [hr]; dsimp only
+      rw [sortOf_eq_of_matchesFinal hmf2 hretLt2, hretVal2]
+    rcases (checkDeclaredFunSyms_props hchk).2 fIdx hf with ⟨hpsLt, hpKind, hpAr⟩
+    have hpsU32 : (UInt32.ofNat fIdx).toNat < p.syms.size := by rwa [hfU32]
+    have hargNil : argTids = [] := List.isEmpty_iff.mp hemp
+    have hargsNil : args = [] := List.eq_nil_of_length_eq_zero (by rw [← hlen1, hargNil]; rfl)
+    have hfsigNil : (spSig.funs.get ⟨fIdx, hf⟩).args = [] :=
+      List.eq_nil_of_length_eq_zero (by rw [← Classical.not_not.mp hbad.1, hargNil]; rfl)
+    have hpAr0 : p.syms[(UInt32.ofNat fIdx).toNat].arity = 0 := UInt32.toNat_inj.mp (by
+      simp only [hfU32, hpAr, hfsigNil, List.length_nil]; rfl)
+    rw [Prob.evalNode_eq p (liftModel hPfx M) tid.toNat dagEnv]; unfold evalNodeStep
+    have hvkF : (p.syms[(UInt32.ofNat fIdx).toNat].kind == .varSym) = false := by
+      simp [hfU32, hpKind]; rfl
+    have hfkT : (p.syms[(UInt32.ofNat fIdx).toNat].kind == .funSym) = true := by
+      simp [hfU32, hpKind]; rfl
+    have hopNe : (NodeOp.symRef != .symRef) = false := rfl
+    dsimp only; rw [hns, hr]
+    simp only [bind, NodeOp.ofUInt16?_toUInt16, Option.bind_some, hopNe, bne_self_eq_false,
+      Bool.false_or, Bool.false_eq_true, ↓reduceIte, hpsU32, ↓reduceDIte, hpAr0, hvkF, hfkT]
+    unfold evalCoreTerm; simp only [hf, ↓reduceDIte, hargsNil]; unfold evalCoreTermList
+    have heq := liftModel_sym_apply_eq hPfx M (by simpa [Prob.sig] using hpsU32) hf hfU32 []
+    dsimp only [bind] at heq; rw [heq]
+    cases castDynArgs? (spSig.funs.get ⟨fIdx, hf⟩).args [] <;> rfl
+  · simp only [hemp, Bool.false_eq_true, ↓reduceIte] at hc
+    rcases emitFunAppNode_spec hsb2 hc with ⟨hext3, hsb3, htidLt, hrecP⟩
+    refine ⟨builderExtends_trans hext1 (builderExtends_trans hext2 hext3), hsb3, htidLt, ?_⟩
+    intro hmf hbm hdf
+    have hmf2 := matchesFinal_of_extends hext3 hmf
+    have hmf1 := matchesFinal_of_extends hext2 hmf2
+    rcases hrecP p hmf with ⟨r, hr, har, hop, hsid, ha1, hlim, hoffP, hsym0, hallLt, hpoolArgs⟩
+    have hns : p.nodeSort tid.toNat = (spSig.funs.get ⟨fIdx, hf⟩).ret := by
+      unfold Prob.nodeSort; rw [hr]; dsimp only [Option.map, Option.getD]
+      rw [hsid, sortOf_eq_of_matchesFinal hmf2 hretLt2, hretVal2]
+    rcases (checkDeclaredFunSyms_props hchk).2 fIdx hf with ⟨_, _, _⟩
+    have ha1Ge2 : ¬ (r.a1.toNat < 2) := by
+      have := List.length_pos_iff.mpr (List.isEmpty_eq_false_iff.mp (Bool.eq_false_iff.mpr hemp))
+      omega
+    have hpool0Eq : p.pool[r.a0.toNat].toNat = fIdx := by
+      rw [Option.some.inj ((Array.getElem?_eq_getElem hoffP).symm.trans hsym0), hfU32]
+    have hpsPool : p.pool[r.a0.toNat].toNat < p.syms.size := by rwa [hpool0Eq]
+    have hcntEq : r.a1.toNat - 1 = argTids.length := by omega
+    rcases extractBoundedPoolChildren?_of_getElem hpoolArgs hallLt with ⟨bArgs, hbArgs, hmapVal⟩
+    rw [Prob.evalNode_eq p (liftModel hPfx M) tid.toNat dagEnv]; unfold evalNodeStep
+    have hopNe : (NodeOp.symApp != .symApp) = false := rfl
+    have hcondF : (NodeOp.symApp != .symApp || decide (r.a1.toNat < 2) ||
+        decide (r.a0.toNat + r.a1.toNat > p.pool.size)) = false := by
+      rw [hopNe]; simp [ha1Ge2, Nat.not_lt.mpr hlim]
+    rw [← hcntEq] at hbArgs; dsimp only; rw [hns, hr]
+    simp only [bind, hop, NodeOp.ofUInt16?_toUInt16, Option.bind_some, har,
+      hcondF, Bool.false_eq_true, ↓reduceIte, hoffP, ↓reduceDIte, hpsPool, hbArgs]
+    have hvalsEq : (bArgs.map fun ⟨c, _⟩ => p.evalNode (liftModel hPfx M) c dagEnv) =
+        evalCoreTermList M defVals astEnv args := by
+      rw [map_subtype_eval (fun n => p.evalNode (liftModel hPfx M) n dagEnv) bArgs, hmapVal,
+        List.map_map]
+      exact hevals1 hmf1 hbm hdf
+    unfold evalCoreTerm; simp only [hf, ↓reduceDIte]; rw [hvalsEq]
+    have heq := liftModel_sym_apply_eq hPfx M (by simpa [Prob.sig] using hpsPool) hf hpool0Eq
+      (evalCoreTermList M defVals astEnv args)
+    dsimp only [bind] at heq; rw [heq]
+    cases castDynArgs? (spSig.funs.get ⟨fIdx, hf⟩).args
+      (evalCoreTermList M defVals astEnv args) <;> rfl
+
+private theorem quant_eval_step {spSig : Sig} {defTids : Array TermId}
+    (isForall : Bool) (vars : List (Nat × SmtSort)) (body : CoreTerm)
+    {b b1 b2 b3 b' : ProbBuilder} {boolSid : SortId} {dagVars : List (Nat × SmtSort)}
+    {varTids : List TermId} {bodyTid tid : TermId} {bmap bmap' : List (Nat × BindTarget)}
+    (hsb : BuilderSymBound b)
+    (hs : internSort .bool b = .ok (b1, boolSid))
+    (ha : allocBinderVars b1 bmap vars = .ok (b2, dagVars, varTids, bmap'))
+    (hb3 : compileCoreTerm spSig defTids bmap' b2 body = .ok (b3, bodyTid))
+    (ihBody : BuilderSymBound b2 →
+      compileCoreTerm spSig defTids bmap' b2 body = .ok (b3, bodyTid) →
+      BuilderExtends b2 b3 ∧ BuilderSymBound b3 ∧ bodyTid.toNat < b3.nodes.size ∧
+      (∀ (p : Prob) (_ : checkDeclaredFunSymsB spSig p = true)
+         (hPfx : p.sig.funs.take spSig.funs.length = spSig.funs)
+         (M : Model spSig) (defVals : Array (DynVal M.R M.U M.D))
+         (astEnv : AstEnv M.R M.U M.D) (dagEnv : VarEnv M.R M.U M.D),
+         MatchesFinal b3 p → BMapRel p hPfx M b2 bmap' astEnv dagEnv →
+         DefRel p hPfx M b2 defTids defVals dagEnv →
+         p.evalNode (liftModel hPfx M) bodyTid.toNat dagEnv = evalCoreTerm M defVals astEnv body))
+    (hc : emitBinderNode b3 (if isForall then .forallOp else .existsOp) varTids bodyTid boolSid =
+      .ok (b', tid)) :
+    BuilderExtends b b' ∧ BuilderSymBound b' ∧ tid.toNat < b'.nodes.size ∧
+    (∀ (p : Prob) (_ : checkDeclaredFunSymsB spSig p = true)
+       (hPfx : p.sig.funs.take spSig.funs.length = spSig.funs)
+       (M : Model spSig) (defVals : Array (DynVal M.R M.U M.D))
+       (astEnv : AstEnv M.R M.U M.D) (dagEnv : VarEnv M.R M.U M.D),
+       MatchesFinal b' p → BMapRel p hPfx M b bmap astEnv dagEnv →
+       DefRel p hPfx M b defTids defVals dagEnv →
+       p.evalNode (liftModel hPfx M) tid.toNat dagEnv =
+         evalCoreTerm M defVals astEnv
+           (if isForall then .forallT vars body else .existsT vars body)) := by
+  rcases internSort_spec .bool b hs with ⟨hext1, hsym1, hnod1, _, _⟩
+  rcases allocBinderVars_spec (symBound_of_eq_nodes_syms hsb hsym1 hnod1) ha with
+    ⟨hext2, hsb2, _, _, hquantP⟩
+  rcases ihBody hsb2 hb3 with ⟨hext3, hsb3, _, hevB⟩
+  rcases emitBinderNode_spec hsb3 hc with ⟨hext4, hsb4, htidLt, hbindP⟩
+  refine ⟨builderExtends_trans hext1
+      (builderExtends_trans hext2 (builderExtends_trans hext3 hext4)),
+    hsb4, htidLt, fun p hchk hPfx M defVals astEnv dagEnv hmf hbm hdf => ?_⟩
+  have hmf3 := matchesFinal_of_extends hext4 hmf
+  rcases hbindP p hmf with ⟨r, hr, har, hop, _, bVars, bBody, hbcs, hmapV, hbVal⟩
+  rcases hquantP p hPfx M defTids defVals (matchesFinal_of_extends hext3 hmf3) with ⟨hresV, hiff⟩
+  rw [Prob.evalNode_eq p (liftModel hPfx M) tid.toNat dagEnv]; unfold evalNodeStep
+  cases isForall
+  · have hnotFa : (NodeOp.existsOp == .forallOp) = false := rfl
+    have hexT : (NodeOp.existsOp == .existsOp) = true := rfl
+    unfold evalCoreTerm; dsimp only at hop ⊢; rw [hr]
+    simp only [bind, Option.bind, hop, NodeOp.ofUInt16?_toUInt16, har, hbcs,
+      hnotFa, Bool.false_eq_true, hexT, ↓reduceIte, splitBoundedInitLast?_snoc, hmapV, hresV,
+      hbVal, Option.getD_some]
+    congr 1; apply propext
+    exact (hiff (bmapRel_mono hext1 hbm) (defRel_mono hext1 hdf) fun aE dE hbE hdE => by
+      rw [hevB p hchk hPfx M defVals aE dE hmf3 hbE hdE]).2
+  · have hfaT : (NodeOp.forallOp == .forallOp) = true := rfl
+    unfold evalCoreTerm; dsimp only at hop ⊢; rw [hr]
+    simp only [bind, Option.bind, hop, NodeOp.ofUInt16?_toUInt16, har, hbcs,
+      hfaT, ↓reduceIte, splitBoundedInitLast?_snoc, hmapV, hresV, hbVal, Option.getD_some]
+    congr 1; apply propext
+    exact (hiff (bmapRel_mono hext1 hbm) (defRel_mono hext1 hdf) fun aE dE hbE hdE => by
+      rw [hevB p hchk hPfx M defVals aE dE hmf3 hbE hdE]).1
 
 /-! ### Mutual `CoreTerm` Compilation Soundness Theorem (`<= std3`) -/
 
 mutual
 
 private theorem compileCoreTerm_sound (spSig : Sig) (defTids : Array TermId) :
-    ∀ (t : CoreTerm) {b b' : ProbBuilder} {tid : TermId}
-      {bmap : List (Nat × BindTarget)},
+    ∀ (t : CoreTerm) {b b' : ProbBuilder} {tid : TermId} {bmap : List (Nat × BindTarget)},
       BuilderSymBound b →
       compileCoreTerm spSig defTids bmap b t = .ok (b', tid) →
-      BuilderExtends b b' ∧
-      BuilderSymBound b' ∧
-      tid.toNat < b'.nodes.size ∧
+      BuilderExtends b b' ∧ BuilderSymBound b' ∧ tid.toNat < b'.nodes.size ∧
       (∀ (p : Prob) (_hchk : checkDeclaredFunSymsB spSig p = true)
          (hPfx : p.sig.funs.take spSig.funs.length = spSig.funs)
          (M : Model spSig) (defVals : Array (DynVal M.R M.U M.D))
          (astEnv : AstEnv M.R M.U M.D) (dagEnv : VarEnv M.R M.U M.D),
-         MatchesFinal b' p →
-         BMapRel p hPfx M b bmap astEnv dagEnv →
+         MatchesFinal b' p → BMapRel p hPfx M b bmap astEnv dagEnv →
          DefRel p hPfx M b defTids defVals dagEnv →
          p.evalNode (liftModel hPfx M) tid.toNat dagEnv = evalCoreTerm M defVals astEnv t)
   | .boolLit flag, b, _, _, _, hsb, hc => by
-    unfold compileCoreTerm at hc; simp only [bind, Except.bind] at hc
-    cases hs : internSort .bool b with
-    | error _ => simp [hs] at hc
-    | ok p1 =>
-      rcases p1 with ⟨b1, boolSid⟩; simp only [hs] at hc
-      rcases internSort_spec .bool b hs with ⟨hext1, hsym1, hnod1, hsidLt1, hsidVal1⟩
-      have hnb : isBinderNodeOp (if flag then .boolTrue else .boolFalse) = false := by
-        cases flag <;> rfl
-      rcases emitOpNode_spec (symBound_of_eq_nodes_syms hsb hsym1 hnod1) hnb hc with
-        ⟨hext2, hsb2, htidLt, heval⟩
-      refine ⟨builderExtends_trans hext1 hext2, hsb2, htidLt,
-              fun p _ hPfx M _ _ dagEnv hmf _ _ => ?_⟩
-      have hpSort : p.sortOf boolSid.toNat = .bool := by
-        rw [sortOf_eq_of_matchesFinal (matchesFinal_of_extends hext2 hmf) hsidLt1, hsidVal1]
-      unfold evalCoreTerm
-      rw [(heval p hPfx M dagEnv hmf).2, hpSort]; cases flag <;> rfl
+    unfold compileCoreTerm at hc; peel1 hc => ⟨b1, boolSid⟩ hs
+    rcases internSort_spec .bool b hs with ⟨hext1, hsym1, hnod1, hsidLt1, hsidVal1⟩
+    have hnb : isBinderNodeOp (if flag then .boolTrue else .boolFalse) = false := by
+      cases flag <;> rfl
+    rcases emitOpNode_spec (symBound_of_eq_nodes_syms hsb hsym1 hnod1) hnb hc with
+      ⟨hext2, hsb2, htidLt, heval⟩
+    refine ⟨builderExtends_trans hext1 hext2, hsb2, htidLt, fun p _ hPfx M _ _ dagEnv hmf _ _ => ?_⟩
+    have hpSort : p.sortOf boolSid.toNat = .bool := by
+      rw [sortOf_eq_of_matchesFinal (matchesFinal_of_extends hext2 hmf) hsidLt1, hsidVal1]
+    unfold evalCoreTerm; rw [(heval p hPfx M dagEnv hmf).2, hpSort]; cases flag <;> rfl
   | .intLit z, _, _, _, _, hsb, hc => by
-    unfold compileCoreTerm at hc
-    rcases emitIntConstant_spec hsb hc with ⟨hext, hsb', hlt, hev⟩
-    exact ⟨hext, hsb', hlt,
-           fun p _ hPfx M _ _ dagEnv hmf _ _ => by
-             unfold evalCoreTerm; exact (hev p hPfx M dagEnv hmf).1⟩
+    unfold compileCoreTerm at hc; rcases emitIntConstant_spec hsb hc with ⟨hext, hsb', hlt, hev⟩
+    exact ⟨hext, hsb', hlt, fun p _ hPfx M _ _ dagEnv hmf _ _ => by
+      unfold evalCoreTerm; exact (hev p hPfx M dagEnv hmf).1⟩
   | .ratLit q, b, _, tid, _, hsb, hc => by
-    unfold compileCoreTerm at hc; simp only [bind, Except.bind] at hc
-    cases hs : internSort .real b with
-    | error _ => simp [hs] at hc
-    | ok p1 =>
-      rcases p1 with ⟨b1, realSid⟩; simp only [hs] at hc
-      rcases internSort_spec .real b hs with ⟨hext1, hsym1, hnod1, _, _⟩
-      cases hr : ratToLimbsLE? q with
-      | none => simp [hr] at hc
-      | some limbs =>
-        simp only [hr] at hc
-        rcases emitLitNode_spec (symBound_of_eq_nodes_syms hsb hsym1 hnod1) hc with
-          ⟨hext2, hsb2, hlt, hnode⟩
-        refine ⟨builderExtends_trans hext1 hext2, hsb2, hlt,
-                fun p _ hPfx M _ _ dagEnv hmf _ _ => ?_⟩
-        rcases hnode p hmf with ⟨r, hrNode, har, hop, _, _, hextr⟩
-        rw [Prob.evalNode_eq p (liftModel hPfx M) tid.toNat dagEnv]; unfold evalNodeStep
-        unfold evalCoreTerm
-        simp [hrNode, hop, NodeOp.ofUInt16?_toUInt16, har, hextr, limbsToRat?_ratToLimbsLE? hr]
+    unfold compileCoreTerm at hc; peel1 hc => ⟨b1, realSid⟩ hs; peel1 hc => limbs hr
+    rcases internSort_spec .real b hs with ⟨hext1, hsym1, hnod1, _, _⟩
+    rcases emitLitNode_spec (symBound_of_eq_nodes_syms hsb hsym1 hnod1) hc with
+      ⟨hext2, hsb2, hlt, hnode⟩
+    refine ⟨builderExtends_trans hext1 hext2, hsb2, hlt, fun p _ hPfx M _ _ dagEnv hmf _ _ => ?_⟩
+    rcases hnode p hmf with ⟨r, hrNode, har, hop, _, _, hextr⟩
+    rw [Prob.evalNode_eq p (liftModel hPfx M) tid.toNat dagEnv]; unfold evalNodeStep evalCoreTerm
+    simp [hrNode, hop, NodeOp.ofUInt16?_toUInt16, har, hextr, limbsToRat?_ratToLimbsLE? hr]
   | .bvLit w val, b, _, tid, _, hsb, hc => by
-    unfold compileCoreTerm at hc
-    by_cases hwv : (decide (1 ≤ w) && decide (w < maxBvWidth) && decide (val < 2 ^ w)) = true
-    · rw [hwv] at hc; simp only [↓reduceIte, bind, Except.bind] at hc
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at hwv
-      cases hs : internSort (.bv w) b with
-      | error _ => simp [hs] at hc
-      | ok p1 =>
-        rcases p1 with ⟨b1, bvSid⟩; simp only [hs] at hc
-        rcases internSort_spec (.bv w) b hs with ⟨hext1, hsym1, hnod1, hsidLt1, hsidVal1⟩
-        rcases emitLitNode_spec (symBound_of_eq_nodes_syms hsb hsym1 hnod1) hc with
-          ⟨hext2, hsb2, hlt, hnode⟩
-        refine ⟨builderExtends_trans hext1 hext2, hsb2, hlt,
-                fun p _ hPfx M _ _ dagEnv hmf _ _ => ?_⟩
-        rcases hnode p hmf with ⟨r, hrNode, har, hop, hsid, _, hextr⟩
-        have hpSort : p.nodeSort tid.toNat = .bv w := by
-          unfold Prob.nodeSort; rw [hrNode]; dsimp only; rw [hsid]
-          rw [sortOf_eq_of_matchesFinal (matchesFinal_of_extends hext2 hmf) hsidLt1, hsidVal1]
-        rw [Prob.evalNode_eq p (liftModel hPfx M) tid.toNat dagEnv]; unfold evalNodeStep
-        dsimp only; rw [hpSort, hrNode]
-        unfold evalCoreTerm
-        simp [hop, NodeOp.ofUInt16?_toUInt16, har, hextr, limbsToNat_bvNatToLimbsLE hwv.2]
-    · simp only [Bool.not_eq_true] at hwv; rw [hwv] at hc; simp at hc
+    unfold compileCoreTerm at hc; peel1 hc => _ hwv; peel1 hc => ⟨b1, bvSid⟩ hs
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hwv
+    rcases internSort_spec (.bv w) b hs with ⟨hext1, hsym1, hnod1, hsidLt1, hsidVal1⟩
+    rcases emitLitNode_spec (symBound_of_eq_nodes_syms hsb hsym1 hnod1) hc with
+      ⟨hext2, hsb2, hlt, hnode⟩
+    refine ⟨builderExtends_trans hext1 hext2, hsb2, hlt, fun p _ hPfx M _ _ dagEnv hmf _ _ => ?_⟩
+    rcases hnode p hmf with ⟨r, hrNode, har, hop, hsid, _, hextr⟩
+    have hpSort : p.nodeSort tid.toNat = .bv w := by
+      unfold Prob.nodeSort; rw [hrNode]; dsimp only; rw [hsid]
+      rw [sortOf_eq_of_matchesFinal (matchesFinal_of_extends hext2 hmf) hsidLt1, hsidVal1]
+    rw [Prob.evalNode_eq p (liftModel hPfx M) tid.toNat dagEnv]; unfold evalNodeStep
+    dsimp only; rw [hpSort, hrNode]; unfold evalCoreTerm
+    simp [hop, NodeOp.ofUInt16?_toUInt16, har, hextr, limbsToNat_bvNatToLimbsLE hwv.2]
   | .strLit cs, b, _, tid, _, hsb, hc => by
-    unfold compileCoreTerm at hc; simp only [bind, Except.bind] at hc
-    cases hs : internSort (.seq .char) b with
-    | error _ => simp [hs] at hc
-    | ok p1 =>
-      rcases p1 with ⟨b1, strSid⟩; simp only [hs] at hc
-      rcases internSort_spec (.seq .char) b hs with ⟨hext1, hsym1, hnod1, _, _⟩
-      rcases emitLitNode_spec (symBound_of_eq_nodes_syms hsb hsym1 hnod1) hc with
-        ⟨hext2, hsb2, hlt, hnode⟩
-      refine ⟨builderExtends_trans hext1 hext2, hsb2, hlt,
-              fun p _ hPfx M _ _ dagEnv hmf _ _ => ?_⟩
-      rcases hnode p hmf with ⟨r, hrNode, har, hop, _, _, hextr⟩
-      rw [Prob.evalNode_eq p (liftModel hPfx M) tid.toNat dagEnv]; unfold evalNodeStep
-      dsimp only; rw [hrNode]
-      unfold evalCoreTerm
-      simp [hop, NodeOp.ofUInt16?_toUInt16, har, hextr, limbsToSmtString?_strToLimbsLE]
+    unfold compileCoreTerm at hc; peel1 hc => ⟨b1, strSid⟩ hs
+    rcases internSort_spec (.seq .char) b hs with ⟨hext1, hsym1, hnod1, _, _⟩
+    rcases emitLitNode_spec (symBound_of_eq_nodes_syms hsb hsym1 hnod1) hc with
+      ⟨hext2, hsb2, hlt, hnode⟩
+    refine ⟨builderExtends_trans hext1 hext2, hsb2, hlt, fun p _ hPfx M _ _ dagEnv hmf _ _ => ?_⟩
+    rcases hnode p hmf with ⟨r, hrNode, har, hop, _, _, hextr⟩
+    rw [Prob.evalNode_eq p (liftModel hPfx M) tid.toNat dagEnv]; unfold evalNodeStep
+    dsimp only; rw [hrNode]; unfold evalCoreTerm
+    simp [hop, NodeOp.ofUInt16?_toUInt16, har, hextr, limbsToSmtString?_strToLimbsLE]
   | .boundVar vid σ, b, _, _, bmap, hsb, hc => by
-    unfold compileCoreTerm at hc
-    cases hlk : lookupBindTarget? bmap vid with
-    | none => rw [hlk] at hc; simp at hc
-    | some tgt =>
-      rw [hlk] at hc
-      cases tgt with
-      | dagLet valTid =>
-        dsimp only at hc
-        by_cases hlt : valTid.toNat < b.nodes.size
-        · simp only [hlt, ↓reduceIte, Prod.mk.injEq, Except.ok.injEq] at hc
-          rcases hc with ⟨rfl, rfl⟩
-          refine ⟨builderExtends_refl b, hsb, hlt, fun _ _ _ _ _ astEnv _ _ hbm _ => ?_⟩
-          have hv := hbm vid; rw [hlk] at hv; dsimp only at hv
-          unfold evalCoreTerm
-          rw [hv.2]; rfl
-        · simp [hlt] at hc
-      | dagVar _ varSort varTid =>
-        dsimp only at hc
-        by_cases hcond : (varSort == σ && decide (varTid.toNat < b.nodes.size)) = true
-        · rw [hcond] at hc; simp only [↓reduceIte, Prod.mk.injEq, Except.ok.injEq] at hc
-          rcases hc with ⟨rfl, rfl⟩
-          simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hcond
-          rcases hcond with ⟨rfl, hlt⟩
-          refine ⟨builderExtends_refl b, hsb, hlt, fun _ _ _ _ _ _ _ _ hbm _ => ?_⟩
-          have hv := hbm vid; rw [hlk] at hv; unfold evalCoreTerm; simpa using hv.2.2.2
-        · simp only [Bool.not_eq_true] at hcond; rw [hcond] at hc; simp at hc
+    unfold compileCoreTerm at hc; peel1 hc => tgt hlk
+    cases tgt with
+    | dagLet valTid =>
+      peel1 hc => _ hlt; simp only [Prod.mk.injEq, Except.ok.injEq] at hc; rcases hc with ⟨rfl, rfl⟩
+      refine ⟨builderExtends_refl b, hsb, hlt, fun _ _ _ _ _ _ _ _ hbm _ => ?_⟩
+      have hv := hbm vid; rw [hlk] at hv; dsimp only at hv; unfold evalCoreTerm; rw [hv.2]; rfl
+    | dagVar _ varSort varTid =>
+      peel1 hc => _ hcond; simp only [Prod.mk.injEq, Except.ok.injEq] at hc
+      rcases hc with ⟨rfl, rfl⟩
+      simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hcond
+      rcases hcond with ⟨rfl, hlt⟩
+      refine ⟨builderExtends_refl b, hsb, hlt, fun _ _ _ _ _ _ _ _ hbm _ => ?_⟩
+      have hv := hbm vid; rw [hlk] at hv; unfold evalCoreTerm; simpa using hv.2.2.2
   | .letBind vid val body, b, _, _, bmap, hsb, hc => by
-    unfold compileCoreTerm at hc
-    by_cases hdup : (lookupBindTarget? bmap vid).isSome = true
-    · rw [hdup] at hc; simp at hc
-    · simp only [Bool.not_eq_true] at hdup; rw [hdup] at hc
-      simp only [Bool.false_eq_true, ↓reduceIte, bind, Except.bind] at hc
-      cases hc1 : compileCoreTerm spSig defTids bmap b val with
-      | error _ => simp [hc1] at hc
-      | ok p1 =>
-        rcases p1 with ⟨b1, valTid⟩; simp only [hc1] at hc
-        rcases compileCoreTerm_sound spSig defTids val hsb hc1 with ⟨hext1, hsb1, hvalLt, heval1⟩
-        rcases compileCoreTerm_sound spSig defTids body hsb1 hc with ⟨hext2, hsb2, htidLt, heval2⟩
-        refine ⟨builderExtends_trans hext1 hext2, hsb2, htidLt, ?_⟩
-        intro p hchk hPfx M defVals astEnv dagEnv hmf hbm hdf
-        have hdv := heval1 p hchk hPfx M defVals astEnv dagEnv
-          (matchesFinal_of_extends hext2 hmf) hbm hdf
-        let dv := evalCoreTerm M defVals astEnv val
-        have hbm1 : BMapRel p hPfx M b1 ((vid, .dagLet valTid) :: bmap)
-            (astEnv.bind vid dv) dagEnv := by
-          intro v'; unfold lookupBindTarget?
-          by_cases hvv : vid == v'
-          · have hvEq : vid = v' := beq_iff_eq.mp hvv; subst hvEq
-            simp only [beq_self_eq_true, ↓reduceIte, AstEnv.bind]
-            exact ⟨hvalLt, congrArg some hdv.symm⟩
-          · have hvvF : (vid == v') = false := Bool.eq_false_iff.mpr hvv
-            have hv'vF : (v' == vid) = false :=
-              beq_eq_false_iff_ne.mpr (fun h => hvv (beq_iff_eq.mpr h.symm))
-            rw [hvvF]; simp only [Bool.false_eq_true, ↓reduceIte]
-            have hold := (bmapRel_mono hext1 hbm) v'
-            cases hlk' : lookupBindTarget? bmap v' with
-            | none => trivial
-            | some tgt => rw [hlk'] at hold; cases tgt <;> simpa [AstEnv.bind, hv'vF] using hold
-        unfold evalCoreTerm
-        exact heval2 p hchk hPfx M defVals (astEnv.bind vid dv) dagEnv hmf
-          hbm1 (defRel_mono hext1 hdf)
+    unfold compileCoreTerm at hc; peel1 hc => _ hdup; peel1 hc => ⟨b1, valTid⟩ hc1
+    rcases compileCoreTerm_sound spSig defTids val hsb hc1 with ⟨hext1, hsb1, hvalLt, heval1⟩
+    rcases compileCoreTerm_sound spSig defTids body hsb1 hc with ⟨hext2, hsb2, htidLt, heval2⟩
+    refine ⟨builderExtends_trans hext1 hext2, hsb2, htidLt, ?_⟩
+    intro p hchk hPfx M defVals astEnv dagEnv hmf hbm hdf
+    have hdv := heval1 p hchk hPfx M defVals astEnv dagEnv
+      (matchesFinal_of_extends hext2 hmf) hbm hdf
+    let dv := evalCoreTerm M defVals astEnv val
+    have hbm1 : BMapRel p hPfx M b1 ((vid, .dagLet valTid) :: bmap)
+        (astEnv.bind vid dv) dagEnv := by
+      intro v'; unfold lookupBindTarget?
+      by_cases hvv : vid == v'
+      · obtain rfl : vid = v' := beq_iff_eq.mp hvv
+        simp only [beq_self_eq_true, ↓reduceIte, AstEnv.bind]
+        exact ⟨hvalLt, congrArg some hdv.symm⟩
+      · have hvvF : (vid == v') = false := Bool.eq_false_iff.mpr hvv
+        have hv'vF : (v' == vid) = false :=
+          beq_eq_false_iff_ne.mpr fun h => hvv (beq_iff_eq.mpr h.symm)
+        rw [hvvF]; simp only [Bool.false_eq_true, ↓reduceIte]
+        have hold := (bmapRel_mono hext1 hbm) v'
+        cases hlk' : lookupBindTarget? bmap v' with
+        | none => trivial
+        | some tgt => rw [hlk'] at hold; cases tgt <;> simpa [AstEnv.bind, hv'vF] using hold
+    unfold evalCoreTerm
+    exact heval2 p hchk hPfx M defVals (astEnv.bind vid dv) dagEnv hmf hbm1 (defRel_mono hext1 hdf)
   | .defRef dIdx _, b, _, _, _, hsb, hc => by
-    unfold compileCoreTerm at hc
-    by_cases hd : dIdx < defTids.size
-    · simp only [hd, ↓reduceDIte] at hc
-      by_cases hlt : defTids[dIdx].toNat < b.nodes.size
-      · simp only [hlt, ↓reduceIte, Prod.mk.injEq, Except.ok.injEq] at hc
-        rcases hc with ⟨rfl, rfl⟩
-        exact ⟨builderExtends_refl b, hsb, hlt, fun _ _ _ _ _ _ _ _ _ hdf => by
-          unfold evalCoreTerm; rw [(hdf.2 dIdx hd).2]; rfl⟩
-      · simp [hlt] at hc
-    · simp [hd] at hc
+    unfold compileCoreTerm at hc; peel1 hc => _ hd; peel1 hc => _ hlt
+    simp only [Prod.mk.injEq, Except.ok.injEq] at hc; rcases hc with ⟨rfl, rfl⟩
+    exact ⟨builderExtends_refl b, hsb, hlt, fun _ _ _ _ _ _ _ _ _ hdf => by
+      unfold evalCoreTerm; rw [(hdf.2 dIdx hd).2]; rfl⟩
   | .funApp fIdx args, b, b', tid, bmap, hsb, hc => by
-    unfold compileCoreTerm at hc
-    by_cases hf : fIdx < spSig.funs.length
-    · simp only [hf, ↓reduceDIte, bind, Except.bind] at hc
-      cases hc1 : compileCoreTermList spSig defTids bmap b args with
-      | error _ => rw [hc1] at hc; simp at hc
-      | ok p1 =>
-        rcases p1 with ⟨b1, argTids⟩; rw [hc1] at hc; dsimp only at hc
-        rcases compileCoreTermList_sound spSig defTids args hsb hc1 with
-          ⟨hext1, hsb1, hlen1, _, hevals1⟩
-        cases hs : internSort (spSig.funs.get ⟨fIdx, hf⟩).ret b1 with
-        | error _ => rw [hs] at hc; simp at hc
-        | ok p2 =>
-          rcases p2 with ⟨b2, retSid⟩; rw [hs] at hc; dsimp only at hc
-          by_cases hbad : (argTids.length != (spSig.funs.get ⟨fIdx, hf⟩).args.length ||
-              decide (fIdx ≥ u32Limit)) = true
-          · rw [hbad] at hc; simp at hc
-          · have hstep : BuilderExtends b b' ∧ BuilderSymBound b' ∧ tid.toNat < b'.nodes.size := by
-              have hc' := hc
-              simp only [Bool.not_eq_true] at hbad; rw [hbad] at hc'
-              simp only [Bool.false_eq_true, ↓reduceIte] at hc'
-              by_cases hemp : argTids.isEmpty
-              · simp only [hemp, ↓reduceIte] at hc'
-                rcases internSort_spec _ b1 hs with ⟨hext2, hsym2, hnod2, _, _⟩
-                rcases emitFunRefNode_spec (symBound_of_eq_nodes_syms hsb1 hsym2 hnod2) hc' with
-                  ⟨hext3, hsb3, _, hlt, _⟩
-                exact ⟨builderExtends_trans hext1 (builderExtends_trans hext2 hext3), hsb3, hlt⟩
-              · simp only [hemp, Bool.false_eq_true, ↓reduceIte] at hc'
-                rcases internSort_spec _ b1 hs with ⟨hext2, hsym2, hnod2, _, _⟩
-                rcases emitFunAppNode_spec (symBound_of_eq_nodes_syms hsb1 hsym2 hnod2) hc' with
-                  ⟨hext3, hsb3, hlt, _⟩
-                exact ⟨builderExtends_trans hext1 (builderExtends_trans hext2 hext3), hsb3, hlt⟩
-            refine ⟨hstep.1, hstep.2.1, hstep.2.2, ?_⟩
-            intro p hchk hPfx M defVals astEnv dagEnv hmf hbm hdf
-            exact (funApp_eval_step hf hchk hPfx M defVals astEnv dagEnv args hext1 hsb1 hlen1
-              (hevals1 p hchk hPfx M defVals astEnv dagEnv) hs hc).2.2.2 hmf hbm hdf
-    · simp [hf] at hc
-  | .forallT vars body, b, _, tid, bmap, hsb, hc => by
-    unfold compileCoreTerm at hc; simp only [bind, Except.bind] at hc
-    cases hs : internSort .bool b with
-    | error _ => simp [hs] at hc
-    | ok p1 =>
-      rcases p1 with ⟨b1, boolSid⟩; simp only [hs] at hc
-      rcases internSort_spec .bool b hs with ⟨hext1, hsym1, hnod1, _, _⟩
-      cases ha : allocBinderVars b1 bmap vars with
-      | error _ => simp [ha] at hc
-      | ok t2 =>
-        rcases t2 with ⟨b2, dagVars, varTids, bmap'⟩; simp only [ha] at hc
-        rcases allocBinderVars_spec (symBound_of_eq_nodes_syms hsb hsym1 hnod1) ha with
-          ⟨hext2, hsb2, _, _, hquantP⟩
-        cases hb3 : compileCoreTerm spSig defTids bmap' b2 body with
-        | error _ => simp [hb3] at hc
-        | ok p3 =>
-          rcases p3 with ⟨b3, bodyTid⟩; simp only [hb3] at hc
-          rcases compileCoreTerm_sound spSig defTids body hsb2 hb3 with ⟨hext3, hsb3, _, hevB⟩
-          rcases emitBinderNode_spec hsb3 hc with ⟨hext4, hsb4, htidLt, hbindP⟩
-          refine ⟨builderExtends_trans hext1
-                    (builderExtends_trans hext2 (builderExtends_trans hext3 hext4)),
-                  hsb4, htidLt, fun p hchk hPfx M defVals astEnv dagEnv hmf hbm hdf => ?_⟩
-          have hmf3 := matchesFinal_of_extends hext4 hmf
-          rcases hbindP p hmf with ⟨r, hr, har, hop, _, bVars, bBody, hbcs, hmapV, hbVal⟩
-          rcases hquantP p hPfx M defTids defVals (matchesFinal_of_extends hext3 hmf3) with
-            ⟨hresV, hiff⟩
-          rw [Prob.evalNode_eq p (liftModel hPfx M) tid.toNat dagEnv]; unfold evalNodeStep
-          have hfaT : (NodeOp.forallOp == .forallOp) = true := rfl
-          unfold evalCoreTerm
-          dsimp only; rw [hr]
-          simp only [bind, Option.bind, hop, NodeOp.ofUInt16?_toUInt16, har, hbcs,
-            hfaT, ↓reduceIte, splitBoundedInitLast?_snoc, hmapV, hresV,
-            hbVal, Option.getD_some]
-          congr 1; apply propext
-          exact (hiff (bmapRel_mono hext1 hbm) (defRel_mono hext1 hdf) (fun aE dE hbE hdE => by
-            rw [hevB p hchk hPfx M defVals aE dE hmf3 hbE hdE])).1
-  | .existsT vars body, b, _, tid, bmap, hsb, hc => by
-    unfold compileCoreTerm at hc; simp only [bind, Except.bind] at hc
-    cases hs : internSort .bool b with
-    | error _ => simp [hs] at hc
-    | ok p1 =>
-      rcases p1 with ⟨b1, boolSid⟩; simp only [hs] at hc
-      rcases internSort_spec .bool b hs with ⟨hext1, hsym1, hnod1, _, _⟩
-      cases ha : allocBinderVars b1 bmap vars with
-      | error _ => simp [ha] at hc
-      | ok t2 =>
-        rcases t2 with ⟨b2, dagVars, varTids, bmap'⟩; simp only [ha] at hc
-        rcases allocBinderVars_spec (symBound_of_eq_nodes_syms hsb hsym1 hnod1) ha with
-          ⟨hext2, hsb2, _, _, hquantP⟩
-        cases hb3 : compileCoreTerm spSig defTids bmap' b2 body with
-        | error _ => simp [hb3] at hc
-        | ok p3 =>
-          rcases p3 with ⟨b3, bodyTid⟩; simp only [hb3] at hc
-          rcases compileCoreTerm_sound spSig defTids body hsb2 hb3 with ⟨hext3, hsb3, _, hevB⟩
-          rcases emitBinderNode_spec hsb3 hc with ⟨hext4, hsb4, htidLt, hbindP⟩
-          refine ⟨builderExtends_trans hext1
-                    (builderExtends_trans hext2 (builderExtends_trans hext3 hext4)),
-                  hsb4, htidLt, fun p hchk hPfx M defVals astEnv dagEnv hmf hbm hdf => ?_⟩
-          have hmf3 := matchesFinal_of_extends hext4 hmf
-          rcases hbindP p hmf with ⟨r, hr, har, hop, _, bVars, bBody, hbcs, hmapV, hbVal⟩
-          rcases hquantP p hPfx M defTids defVals (matchesFinal_of_extends hext3 hmf3) with
-            ⟨hresV, hiff⟩
-          rw [Prob.evalNode_eq p (liftModel hPfx M) tid.toNat dagEnv]; unfold evalNodeStep
-          have hnotFa : (NodeOp.existsOp == .forallOp) = false := rfl
-          have hexT : (NodeOp.existsOp == .existsOp) = true := rfl
-          unfold evalCoreTerm
-          dsimp only; rw [hr]
-          simp only [bind, Option.bind, hop, NodeOp.ofUInt16?_toUInt16, har, hbcs,
-            hnotFa, Bool.false_eq_true, hexT, ↓reduceIte,
-            splitBoundedInitLast?_snoc, hmapV, hresV, hbVal, Option.getD_some]
-          congr 1; apply propext
-          exact (hiff (bmapRel_mono hext1 hbm) (defRel_mono hext1 hdf) (fun aE dE hbE hdE => by
-            rw [hevB p hchk hPfx M defVals aE dE hmf3 hbE hdE])).2
+    unfold compileCoreTerm at hc; peel1 hc => _ hf; peel1 hc => ⟨b1, argTids⟩ hc1
+    rcases compileCoreTermList_sound spSig defTids args hsb hc1 with
+      ⟨hext1, hsb1, hlen1, _, hevals1⟩
+    peel1 hc => ⟨b2, retSid⟩ hs
+    have hstep : BuilderExtends b b' ∧ BuilderSymBound b' ∧ tid.toNat < b'.nodes.size := by
+      have hc' := hc; peel1 hc' => _ hbad
+      rcases internSort_spec _ b1 hs with ⟨hext2, hsym2, hnod2, _, _⟩
+      have hsb2 := symBound_of_eq_nodes_syms hsb1 hsym2 hnod2
+      by_cases hemp : argTids.isEmpty
+      · simp only [hemp, ↓reduceIte] at hc'
+        rcases emitFunRefNode_spec hsb2 hc' with ⟨hext3, hsb3, _, hlt, _⟩
+        exact ⟨builderExtends_trans hext1 (builderExtends_trans hext2 hext3), hsb3, hlt⟩
+      · simp only [hemp, Bool.false_eq_true, ↓reduceIte] at hc'
+        rcases emitFunAppNode_spec hsb2 hc' with ⟨hext3, hsb3, hlt, _⟩
+        exact ⟨builderExtends_trans hext1 (builderExtends_trans hext2 hext3), hsb3, hlt⟩
+    refine ⟨hstep.1, hstep.2.1, hstep.2.2, ?_⟩
+    intro p hchk hPfx M defVals astEnv dagEnv hmf hbm hdf
+    exact (funApp_eval_step hf hchk hPfx M defVals astEnv dagEnv args hext1 hsb1 hlen1
+      (hevals1 p hchk hPfx M defVals astEnv dagEnv) hs hc).2.2.2 hmf hbm hdf
+  | .forallT vars body, b, _, _, bmap, hsb, hc => by
+    unfold compileCoreTerm at hc; peel1 hc => ⟨b1, boolSid⟩ hs
+    peel1 hc => ⟨b2, dagVars, varTids, bmap'⟩ ha; peel1 hc => ⟨b3, bodyTid⟩ hb3
+    exact quant_eval_step true vars body hsb hs ha hb3
+      (fun h h2 => compileCoreTerm_sound spSig defTids body h h2) hc
+  | .existsT vars body, b, _, _, bmap, hsb, hc => by
+    unfold compileCoreTerm at hc; peel1 hc => ⟨b1, boolSid⟩ hs
+    peel1 hc => ⟨b2, dagVars, varTids, bmap'⟩ ha; peel1 hc => ⟨b3, bodyTid⟩ hb3
+    exact quant_eval_step false vars body hsb hs ha hb3
+      (fun h h2 => compileCoreTerm_sound spSig defTids body h h2) hc
   | .indexedOp iop arg, b, _, _, bmap, hsb, hc => by
-    unfold compileCoreTerm at hc; simp only [bind, Except.bind] at hc
-    cases hs : internSort iop.outSort b with
-    | error _ => rw [hs] at hc; simp at hc
-    | ok p1 =>
-      rcases p1 with ⟨b1, outSid⟩; rw [hs] at hc; dsimp only at hc
-      rcases internSort_spec iop.outSort b hs with ⟨hext1, hsym1, hnod1, hsidLt1, hsidVal1⟩
-      have hsb1 := symBound_of_eq_nodes_syms hsb hsym1 hnod1
-      cases iop with
-      | bvextract hi lo =>
-        dsimp only [IndexedOp.singleIdxInfo?] at hc
-        cases hhi : emitIntConstant b1 (Int.ofNat hi) with
-        | error _ => rw [hhi] at hc; simp at hc
-        | ok p2 =>
-          rcases p2 with ⟨b2, hiTid⟩; rw [hhi] at hc; dsimp only at hc
-          rcases emitIntConstant_spec hsb1 hhi with ⟨hext2, hsb2, _, hhiEv⟩
-          cases hlo : emitIntConstant b2 (Int.ofNat lo) with
-          | error _ => rw [hlo] at hc; simp at hc
-          | ok p3 =>
-            rcases p3 with ⟨b3, loTid⟩; rw [hlo] at hc; dsimp only at hc
-            rcases emitIntConstant_spec hsb2 hlo with ⟨hext3, hsb3, _, hloEv⟩
-            cases harg : compileCoreTerm spSig defTids bmap b3 arg with
-            | error _ => rw [harg] at hc; simp at hc
-            | ok p4 =>
-              rcases p4 with ⟨b4, argTid⟩; rw [harg] at hc; dsimp only at hc
-              rcases compileCoreTerm_sound spSig defTids arg hsb3 harg with
-                ⟨hext4, hsb4, _, hargEv⟩
-              have hnbBve : isBinderNodeOp .bvextract = false := rfl
-              rcases emitOpNode_spec hsb4 hnbBve hc with ⟨hext5, hsb5, htidLt, hopEv⟩
-              have hext13 := builderExtends_trans hext1 (builderExtends_trans hext2 hext3)
-              refine ⟨builderExtends_trans hext13 (builderExtends_trans hext4 hext5),
-                      hsb5, htidLt, fun p hchk hPfx M defVals astEnv dagEnv hmf hbm hdf => ?_⟩
-              have hmf4 := matchesFinal_of_extends hext5 hmf
-              have hmf3 := matchesFinal_of_extends hext4 hmf4
-              have hmf2 := matchesFinal_of_extends hext3 hmf3
-              have hpOut : p.sortOf outSid.toNat = .bv (hi - lo + 1) := by
-                rw [sortOf_eq_of_matchesFinal (matchesFinal_of_extends hext2 hmf2) hsidLt1,
-                    hsidVal1]; rfl
-              rw [(hopEv p hPfx M dagEnv hmf).2, hpOut]
-              unfold evalCoreTerm evalPureOp?
-              dsimp only [List.map]
-              rw [hargEv p hchk hPfx M defVals astEnv dagEnv hmf4
-                    (bmapRel_mono hext13 hbm) (defRel_mono hext13 hdf)]
-              cases evalCoreTerm M defVals astEnv arg with
-              | mk σ _ =>
-                cases σ <;>
-                  first
-                  | rfl
-                  | (dsimp only
-                     rw [(hhiEv p hPfx M dagEnv hmf2).2 hi rfl,
-                         (hloEv p hPfx M dagEnv hmf3).2 lo rfl]
-                     rfl)
-      | bvZeroExtend k _ | bvSignExtend k _ | bvRepeat k _
-      | bvRotateLeft k _ | bvRotateRight k _ | intToBv k =>
-        dsimp only [IndexedOp.singleIdxInfo?] at hc
-        cases hk : emitIntConstant b1 (Int.ofNat k) with
-        | error _ => rw [hk] at hc; simp at hc
-        | ok p2 =>
-          rcases p2 with ⟨b2, kTid⟩; rw [hk] at hc; dsimp only at hc
-          rcases emitIntConstant_spec hsb1 hk with ⟨hext2, hsb2, _, hkEv⟩
-          cases harg : compileCoreTerm spSig defTids bmap b2 arg with
-          | error _ => rw [harg] at hc; simp at hc
-          | ok p3 =>
-            rcases p3 with ⟨b3, argTid⟩; rw [harg] at hc; dsimp only at hc
-            rcases compileCoreTerm_sound spSig defTids arg hsb2 harg with
-              ⟨hext3, hsb3, _, hargEv⟩
-            have hext12 := builderExtends_trans hext1 hext2
-            rcases emitOpNode_spec hsb3 rfl hc with ⟨hext4, hsb4, htidLt, hopEv⟩
-            refine ⟨builderExtends_trans hext12 (builderExtends_trans hext3 hext4),
-                    hsb4, htidLt, fun p hchk hPfx M defVals astEnv dagEnv hmf hbm hdf => ?_⟩
-            have hmf3 := matchesFinal_of_extends hext4 hmf
-            have hmf2 := matchesFinal_of_extends hext3 hmf3
-            rw [(hopEv p hPfx M dagEnv hmf).2,
-                sortOf_eq_of_matchesFinal (matchesFinal_of_extends hext2 hmf2) hsidLt1, hsidVal1]
-            unfold evalCoreTerm evalPureOp?
-            dsimp only [List.map]
-            rw [hargEv p hchk hPfx M defVals astEnv dagEnv hmf3
-                  (bmapRel_mono hext12 hbm) (defRel_mono hext12 hdf)]
-            cases evalCoreTerm M defVals astEnv arg with
-            | mk σ _ =>
-              cases σ <;>
-                first
-                | rfl
-                | (dsimp only; rw [(hkEv p hPfx M dagEnv hmf2).2 k rfl]; rfl)
+    unfold compileCoreTerm at hc; peel1 hc => ⟨b1, outSid⟩ hs
+    rcases internSort_spec iop.outSort b hs with ⟨hext1, hsym1, hnod1, hsidLt1, hsidVal1⟩
+    have hsb1 := symBound_of_eq_nodes_syms hsb hsym1 hnod1
+    cases iop with
+    | bvextract hi lo =>
+      dsimp only [IndexedOp.singleIdxInfo?] at hc
+      peel1 hc => ⟨b2, hiTid⟩ hhi; peel1 hc => ⟨b3, loTid⟩ hlo; peel1 hc => ⟨b4, argTid⟩ harg
+      rcases emitIntConstant_spec hsb1 hhi with ⟨hext2, hsb2, _, hhiEv⟩
+      rcases emitIntConstant_spec hsb2 hlo with ⟨hext3, hsb3, _, hloEv⟩
+      rcases compileCoreTerm_sound spSig defTids arg hsb3 harg with ⟨hext4, hsb4, _, hargEv⟩
+      rcases emitOpNode_spec hsb4 (by rfl : isBinderNodeOp .bvextract = false) hc with
+        ⟨hext5, hsb5, htidLt, hopEv⟩
+      have hext13 := builderExtends_trans hext1 (builderExtends_trans hext2 hext3)
+      refine ⟨builderExtends_trans hext13 (builderExtends_trans hext4 hext5),
+        hsb5, htidLt, fun p hchk hPfx M defVals astEnv dagEnv hmf hbm hdf => ?_⟩
+      have hmf4 := matchesFinal_of_extends hext5 hmf
+      have hmf3 := matchesFinal_of_extends hext4 hmf4
+      have hmf2 := matchesFinal_of_extends hext3 hmf3
+      rw [(hopEv p hPfx M dagEnv hmf).2,
+        show p.sortOf outSid.toNat = .bv (hi - lo + 1) by
+          rw [sortOf_eq_of_matchesFinal (matchesFinal_of_extends hext2 hmf2) hsidLt1, hsidVal1]
+          rfl]
+      unfold evalCoreTerm evalPureOp?; dsimp only [List.map]
+      rw [hargEv p hchk hPfx M defVals astEnv dagEnv hmf4
+        (bmapRel_mono hext13 hbm) (defRel_mono hext13 hdf)]
+      rcases evalCoreTerm M defVals astEnv arg with ⟨σ, _⟩
+      cases σ <;> first | rfl | (dsimp only; rw [(hhiEv p hPfx M dagEnv hmf2).2 hi rfl,
+        (hloEv p hPfx M dagEnv hmf3).2 lo rfl]; rfl)
+    | bvZeroExtend k _ | bvSignExtend k _ | bvRepeat k _
+    | bvRotateLeft k _ | bvRotateRight k _ | intToBv k =>
+      dsimp only [IndexedOp.singleIdxInfo?] at hc
+      peel1 hc => ⟨b2, kTid⟩ hk; peel1 hc => ⟨b3, argTid⟩ harg
+      rcases emitIntConstant_spec hsb1 hk with ⟨hext2, hsb2, _, hkEv⟩
+      rcases compileCoreTerm_sound spSig defTids arg hsb2 harg with ⟨hext3, hsb3, _, hargEv⟩
+      have hext12 := builderExtends_trans hext1 hext2
+      rcases emitOpNode_spec hsb3 rfl hc with ⟨hext4, hsb4, htidLt, hopEv⟩
+      refine ⟨builderExtends_trans hext12 (builderExtends_trans hext3 hext4),
+        hsb4, htidLt, fun p hchk hPfx M defVals astEnv dagEnv hmf hbm hdf => ?_⟩
+      have hmf3 := matchesFinal_of_extends hext4 hmf
+      have hmf2 := matchesFinal_of_extends hext3 hmf3
+      rw [(hopEv p hPfx M dagEnv hmf).2,
+        sortOf_eq_of_matchesFinal (matchesFinal_of_extends hext2 hmf2) hsidLt1, hsidVal1]
+      unfold evalCoreTerm evalPureOp?; dsimp only [List.map]
+      rw [hargEv p hchk hPfx M defVals astEnv dagEnv hmf3
+        (bmapRel_mono hext12 hbm) (defRel_mono hext12 hdf)]
+      rcases evalCoreTerm M defVals astEnv arg with ⟨σ, _⟩
+      cases σ <;> first | rfl | (dsimp only; rw [(hkEv p hPfx M dagEnv hmf2).2 k rfl]; rfl)
   | .theoryOp op retSort args, b, _, _, bmap, hsb, hc => by
-    unfold compileCoreTerm at hc
-    by_cases hbad : (isBinderNodeOp op || isIndexedNodeOp op || isNonOpNodeTag op) = true
-    · rw [hbad] at hc; simp at hc
-    · simp only [Bool.not_eq_true] at hbad; rw [hbad] at hc
-      simp only [Bool.false_eq_true, ↓reduceIte, bind, Except.bind] at hc
-      simp only [Bool.or_eq_false_iff] at hbad
-      cases hc1 : compileCoreTermList spSig defTids bmap b args with
-      | error _ => simp [hc1] at hc
-      | ok p1 =>
-        rcases p1 with ⟨b1, argTids⟩; simp only [hc1] at hc
-        rcases compileCoreTermList_sound spSig defTids args hsb hc1 with
-          ⟨hext1, hsb1, _, _, hevals1⟩
-        cases hs : internSort retSort b1 with
-        | error _ => simp [hs] at hc
-        | ok p2 =>
-          rcases p2 with ⟨b2, retSid⟩; simp only [hs] at hc
-          rcases internSort_spec retSort b1 hs with ⟨hext2, hsym2, hnod2, hretLt2, hretVal2⟩
-          rcases emitOpNode_spec (symBound_of_eq_nodes_syms hsb1 hsym2 hnod2) hbad.1.1 hc with
-            ⟨hext3, hsb3, htidLt, hopEv⟩
-          refine ⟨builderExtends_trans hext1 (builderExtends_trans hext2 hext3),
-                  hsb3, htidLt, fun p hchk hPfx M defVals astEnv dagEnv hmf hbm hdf => ?_⟩
-          have hmf2 := matchesFinal_of_extends hext3 hmf
-          have hpRet : p.sortOf retSid.toNat = retSort := by
-            rw [sortOf_eq_of_matchesFinal hmf2 hretLt2, hretVal2]
-          unfold evalCoreTerm
-          rw [(hopEv p hPfx M dagEnv hmf).2, hpRet,
-              evalPureOp?_of_not_indexed _ _ _ _ _ _ hbad.1.2,
-              hevals1 p hchk hPfx M defVals astEnv dagEnv
-                (matchesFinal_of_extends hext2 hmf2) hbm hdf]
-          rfl
+    unfold compileCoreTerm at hc; peel1 hc => _ hbad
+    simp only [Bool.or_eq_true, not_or] at hbad
+    peel1 hc => ⟨b1, argTids⟩ hc1; peel1 hc => ⟨b2, retSid⟩ hs
+    rcases compileCoreTermList_sound spSig defTids args hsb hc1 with ⟨hext1, hsb1, _, _, hevals1⟩
+    rcases internSort_spec retSort b1 hs with ⟨hext2, hsym2, hnod2, hretLt2, hretVal2⟩
+    rcases emitOpNode_spec (symBound_of_eq_nodes_syms hsb1 hsym2 hnod2)
+      (Bool.eq_false_iff.mpr hbad.1.1) hc with ⟨hext3, hsb3, htidLt, hopEv⟩
+    refine ⟨builderExtends_trans hext1 (builderExtends_trans hext2 hext3),
+      hsb3, htidLt, fun p hchk hPfx M defVals astEnv dagEnv hmf hbm hdf => ?_⟩
+    have hmf2 := matchesFinal_of_extends hext3 hmf
+    have hpRet : p.sortOf retSid.toNat = retSort := by
+      rw [sortOf_eq_of_matchesFinal hmf2 hretLt2, hretVal2]
+    unfold evalCoreTerm
+    rw [(hopEv p hPfx M dagEnv hmf).2, hpRet,
+      evalPureOp?_of_not_indexed _ _ _ _ _ _ (Bool.eq_false_iff.mpr hbad.1.2),
+      hevals1 p hchk hPfx M defVals astEnv dagEnv (matchesFinal_of_extends hext2 hmf2) hbm hdf]
+    rfl
 
 private theorem compileCoreTermList_sound (spSig : Sig) (defTids : Array TermId) :
     ∀ (ts : List CoreTerm) {b b' : ProbBuilder} {tids : List TermId}
       {bmap : List (Nat × BindTarget)},
       BuilderSymBound b →
       compileCoreTermList spSig defTids bmap b ts = .ok (b', tids) →
-      BuilderExtends b b' ∧
-      BuilderSymBound b' ∧
-      tids.length = ts.length ∧
+      BuilderExtends b b' ∧ BuilderSymBound b' ∧ tids.length = ts.length ∧
       (∀ c ∈ tids, c.toNat < b'.nodes.size) ∧
       (∀ (p : Prob) (_hchk : checkDeclaredFunSymsB spSig p = true)
          (hPfx : p.sig.funs.take spSig.funs.length = spSig.funs)
          (M : Model spSig) (defVals : Array (DynVal M.R M.U M.D))
          (astEnv : AstEnv M.R M.U M.D) (dagEnv : VarEnv M.R M.U M.D),
-         MatchesFinal b' p →
-         BMapRel p hPfx M b bmap astEnv dagEnv →
+         MatchesFinal b' p → BMapRel p hPfx M b bmap astEnv dagEnv →
          DefRel p hPfx M b defTids defVals dagEnv →
          (tids.map fun c => p.evalNode (liftModel hPfx M) c.toNat dagEnv) =
            evalCoreTermList M defVals astEnv ts)
   | [], b, _, _, _, hsb, hc => by
-    unfold compileCoreTermList at hc
-    simp only [Prod.mk.injEq, Except.ok.injEq] at hc
+    unfold compileCoreTermList at hc; simp only [Prod.mk.injEq, Except.ok.injEq] at hc
     rcases hc with ⟨rfl, rfl⟩
     exact ⟨builderExtends_refl b, hsb, rfl, fun _ h => by simp at h,
-           fun _ _ _ _ _ _ _ _ _ _ => by unfold evalCoreTermList; rfl⟩
+      fun _ _ _ _ _ _ _ _ _ _ => by unfold evalCoreTermList; rfl⟩
   | t :: ts, b, _, _, bmap, hsb, hc => by
-    unfold compileCoreTermList at hc
-    simp only [bind, Except.bind] at hc
-    cases hc1 : compileCoreTerm spSig defTids bmap b t with
-    | error _ => simp [hc1] at hc
-    | ok p1 =>
-      rcases p1 with ⟨b1, tid1⟩; simp only [hc1] at hc
-      cases hc2 : compileCoreTermList spSig defTids bmap b1 ts with
-      | error _ => simp [hc2] at hc
-      | ok p2 =>
-        rcases p2 with ⟨b2, tids2⟩
-        simp only [hc2, Prod.mk.injEq, Except.ok.injEq] at hc
-        rcases hc with ⟨rfl, rfl⟩
-        rcases compileCoreTerm_sound spSig defTids t hsb hc1 with ⟨hext1, hsb1, hlt1, hev1⟩
-        rcases compileCoreTermList_sound spSig defTids ts hsb1 hc2 with
-          ⟨hext2, hsb2, hlen2, hall2, hevs2⟩
-        refine ⟨builderExtends_trans hext1 hext2, hsb2, by simp [hlen2], ?_, ?_⟩
-        · intro c hcMem
-          rcases List.mem_cons.mp hcMem with rfl | hcMem
-          · exact Nat.lt_of_lt_of_le hlt1 hext2.2.2.1.1
-          · exact hall2 c hcMem
-        · intro p hchk hPfx M defVals astEnv dagEnv hmf hbm hdf
-          unfold evalCoreTermList
-          exact congr
-            (congrArg List.cons
-              (hev1 p hchk hPfx M defVals astEnv dagEnv
-                (matchesFinal_of_extends hext2 hmf) hbm hdf))
-            (hevs2 p hchk hPfx M defVals astEnv dagEnv hmf
-              (bmapRel_mono hext1 hbm) (defRel_mono hext1 hdf))
+    unfold compileCoreTermList at hc; peel1 hc => ⟨b1, tid1⟩ hc1; peel1 hc => ⟨b2, tids2⟩ hc2
+    simp only [Prod.mk.injEq, Except.ok.injEq] at hc; rcases hc with ⟨rfl, rfl⟩
+    rcases compileCoreTerm_sound spSig defTids t hsb hc1 with ⟨hext1, hsb1, hlt1, hev1⟩
+    rcases compileCoreTermList_sound spSig defTids ts hsb1 hc2 with
+      ⟨hext2, hsb2, hlen2, hall2, hevs2⟩
+    refine ⟨builderExtends_trans hext1 hext2, hsb2, by simp [hlen2], ?_, ?_⟩
+    · intro c hcMem; rcases List.mem_cons.mp hcMem with rfl | hcMem
+      · exact Nat.lt_of_lt_of_le hlt1 hext2.2.2.1.1
+      · exact hall2 c hcMem
+    · intro p hchk hPfx M defVals astEnv dagEnv hmf hbm hdf; unfold evalCoreTermList
+      exact congr (congrArg List.cons (hev1 p hchk hPfx M defVals astEnv dagEnv
+        (matchesFinal_of_extends hext2 hmf) hbm hdf))
+        (hevs2 p hchk hPfx M defVals astEnv dagEnv hmf
+          (bmapRel_mono hext1 hbm) (defRel_mono hext1 hdf))
 
 end
 
@@ -2320,70 +2059,48 @@ private theorem evalCoreTermList_getElem? {sig : Sig} (M : Model sig)
 
 private theorem compileCoreDefs_sound (spSig : Sig) :
     ∀ (ds : List CoreTerm) {b b' : ProbBuilder} {acc defTids : Array TermId},
-      BuilderSymBound b →
-      compileCoreDefs spSig b ds acc = .ok (b', defTids) →
-      BuilderExtends b b' ∧
-      BuilderSymBound b' ∧
+      BuilderSymBound b → compileCoreDefs spSig b ds acc = .ok (b', defTids) →
+      BuilderExtends b b' ∧ BuilderSymBound b' ∧
       (∀ (p : Prob) (_hchk : checkDeclaredFunSymsB spSig p = true)
          (hPfx : p.sig.funs.take spSig.funs.length = spSig.funs)
          (M : Model spSig) (accVals : Array (DynVal M.R M.U M.D)),
-         MatchesFinal b' p →
-         DefRel p hPfx M b acc accVals VarEnv.empty →
+         MatchesFinal b' p → DefRel p hPfx M b acc accVals VarEnv.empty →
          DefRel p hPfx M b' defTids (evalCoreDefs M ds accVals) VarEnv.empty)
   | [], b, _, _, _, hsb, hc => by
     simp only [compileCoreDefs, Prod.mk.injEq, Except.ok.injEq] at hc
-    rcases hc with ⟨rfl, rfl⟩
-    exact ⟨builderExtends_refl b, hsb, fun _ _ _ _ _ _ hdf => hdf⟩
+    rcases hc with ⟨rfl, rfl⟩; exact ⟨builderExtends_refl b, hsb, fun _ _ _ _ _ _ hdf => hdf⟩
   | d :: ds, b, _, acc, _, hsb, hc => by
-    simp only [compileCoreDefs, bind, Except.bind] at hc
-    cases hc1 : compileCoreTerm spSig acc [] b d with
-    | error _ => simp [hc1] at hc
-    | ok p1 =>
-      rcases p1 with ⟨b1, tid⟩; simp only [hc1] at hc
-      rcases compileCoreTerm_sound spSig acc d hsb hc1 with ⟨hext1, hsb1, htidLt, hev1⟩
-      rcases compileCoreDefs_sound spSig ds hsb1 hc with ⟨hext2, hsb2, hdefs2⟩
-      refine ⟨builderExtends_trans hext1 hext2, hsb2, ?_⟩
-      intro p hchk hPfx M accVals hmf hdf
-      have hdv := hev1 p hchk hPfx M accVals AstEnv.empty VarEnv.empty
-        (matchesFinal_of_extends hext2 hmf) (fun _ => trivial) hdf
-      have hdf1 : DefRel p hPfx M b1 (acc.push tid)
-          (accVals.push (evalCoreTerm M accVals AstEnv.empty d)) VarEnv.empty := by
-        refine ⟨by simp [hdf.1], fun i hi => ?_⟩
-        rw [Array.size_push] at hi
-        by_cases hlt : i < acc.size
-        · rw [Array.getElem_push_lt hlt]
-          have hltV : i < accVals.size := by rwa [← hdf.1]
-          have hneV : i ≠ accVals.size := Nat.ne_of_lt hltV
-          simp only [Array.getElem?_push, hneV, ↓reduceIte]
-          exact ⟨Nat.lt_of_lt_of_le (hdf.2 i hlt).1 hext1.2.2.1.1, (hdf.2 i hlt).2⟩
-        · have heq : i = acc.size := by omega
-          subst heq
-          rw [Array.getElem_push_eq]
-          simp only [hdf.1, Array.getElem?_push, ↓reduceIte]
-          exact ⟨htidLt, congrArg some hdv.symm⟩
-      exact hdefs2 p hchk hPfx M _ hmf hdf1
+    simp only [compileCoreDefs] at hc; peel1 hc => ⟨b1, tid⟩ hc1
+    rcases compileCoreTerm_sound spSig acc d hsb hc1 with ⟨hext1, hsb1, htidLt, hev1⟩
+    rcases compileCoreDefs_sound spSig ds hsb1 hc with ⟨hext2, hsb2, hdefs2⟩
+    refine ⟨builderExtends_trans hext1 hext2, hsb2, ?_⟩
+    intro p hchk hPfx M accVals hmf hdf
+    have hdv := hev1 p hchk hPfx M accVals AstEnv.empty VarEnv.empty
+      (matchesFinal_of_extends hext2 hmf) (fun _ => trivial) hdf
+    have hdf1 : DefRel p hPfx M b1 (acc.push tid)
+        (accVals.push (evalCoreTerm M accVals AstEnv.empty d)) VarEnv.empty := by
+      refine ⟨by simp [hdf.1], fun i hi => ?_⟩; rw [Array.size_push] at hi
+      by_cases hlt : i < acc.size
+      · rw [Array.getElem_push_lt hlt]
+        have hltV : i < accVals.size := by rwa [← hdf.1]
+        simp only [Array.getElem?_push, Nat.ne_of_lt hltV, ↓reduceIte]
+        exact ⟨Nat.lt_of_lt_of_le (hdf.2 i hlt).1 hext1.2.2.1.1, (hdf.2 i hlt).2⟩
+      · obtain rfl : i = acc.size := by omega
+        rw [Array.getElem_push_eq]; simp only [hdf.1, Array.getElem?_push, ↓reduceIte]
+        exact ⟨htidLt, congrArg some hdv.symm⟩
+    exact hdefs2 p hchk hPfx M _ hmf hdf1
 
 private theorem finalizeProb_spec {spSig : Sig} {b : ProbBuilder} {assertIds : Array TermId}
     {p : Prob} (h : finalizeProb spSig b assertIds = .ok p) :
     p.Wf ∧ checkDeclaredFunSymsB spSig p = true ∧ MatchesFinal b p ∧
     p.nodes = b.nodes ∧ p.asserts = assertIds ∧ p.lemmas = #[] := by
-  unfold finalizeProb at h
-  by_cases hcap : b.sorts.size ≥ u32Limit || b.syms.size ≥ u32Limit ||
-      b.nodes.size ≥ u32Limit || b.pool.size ≥ u32Limit ||
-      b.lits.size ≥ u32Limit || assertIds.size ≥ u32Limit
-  · simp [hcap] at h
-  · simp only [hcap, Bool.false_eq_true, ↓reduceIte] at h
-    split at h
-    · simp at h
-    · split at h
-      · rename_i hok
-        simp only [Except.ok.injEq] at h; subst h
-        simp only [Bool.and_eq_true] at hok
-        exact ⟨hok.1, hok.2,
-               ⟨arrayPrefix_refl _, arrayPrefix_refl _, arrayPrefix_refl _,
-                arrayPrefix_refl _, arrayPrefix_refl _⟩,
-               rfl, rfl, rfl⟩
-      · simp at h
+  unfold finalizeProb at h; peel1 h => _ hcap
+  split at h; · simp at h
+  split at h
+  · rename_i hok; simp only [Except.ok.injEq] at h; subst h; simp only [Bool.and_eq_true] at hok
+    exact ⟨hok.1, hok.2, ⟨arrayPrefix_refl _, arrayPrefix_refl _, arrayPrefix_refl _,
+      arrayPrefix_refl _, arrayPrefix_refl _⟩, rfl, rfl, rfl⟩
+  · simp at h
 
 /-- Compiler soundness for `compileProblem`: produces a `Wf` `Prob` whose `Unsat` implies
 `sp.Unsat`. -/
@@ -2391,69 +2108,38 @@ theorem compileProblem_sound {sp : ScriptProblem} {p : Prob} {idMap : ProbIdMap}
     (hc : compileProblem sp = .ok (p, idMap)) :
     p.Wf ∧ (p.Unsat → sp.Unsat) := by
   unfold compileProblem at hc
-  simp only [bind, Except.bind] at hc
-  cases hb0 : internDeclaredUsorts {} 0 sp.sig.usorts with
-  | error _ => simp [hb0] at hc
-  | ok b0 =>
-    simp only [hb0] at hc
-    cases hb1 : internSortList b0
-        (.bool :: .int :: (sp.sig.funs.foldr (fun f acc => f.ret :: (f.args ++ acc)) [] ++
-          (collectTermListSorts sp.defs ++ collectTermListSorts sp.asserts))) with
-    | error _ => simp [hb1] at hc
-    | ok p1 =>
-      rcases p1 with ⟨b1, _⟩; simp only [hb1] at hc
-      cases hb2 : internDeclaredFuns b1 sp.sig.funs with
-      | error _ => simp [hb2] at hc
-      | ok b2 =>
-        simp only [hb2] at hc
-        cases hb3 : compileCoreDefs sp.sig b2 sp.defs #[] with
-        | error _ => simp [hb3] at hc
-        | ok p3 =>
-          rcases p3 with ⟨b3, defTids⟩; simp only [hb3] at hc
-          cases hb4 : compileCoreTermList sp.sig defTids [] b3 sp.asserts with
-          | error _ => simp [hb4] at hc
-          | ok p4 =>
-            rcases p4 with ⟨b4, assertTids⟩; simp only [hb4] at hc
-            cases hfin : finalizeProb sp.sig b4 assertTids.toArray with
-            | error _ => simp [hfin] at hc
-            | ok pFin =>
-              simp only [hfin, Prod.mk.injEq, Except.ok.injEq] at hc
-              rcases hc with ⟨rfl, _⟩
-              rcases finalizeProb_spec hfin with
-                ⟨hwf, hchk, hmf4, hnodesEq, hassertsEq, hlemmasEq⟩
-              have hb2Nodes : b2.nodes = #[] := by
-                rw [internDeclaredFuns_nodes_eq _ hb2,
-                    internSortList_nodes_eq _ hb1,
-                    internDeclaredUsorts_nodes_eq _ _ hb0]
-              have hsb2 : BuilderSymBound b2 := by
-                intro j hj; rw [hb2Nodes] at hj; simp at hj
-              rcases compileCoreDefs_sound sp.sig sp.defs hsb2 hb3 with ⟨_, hsb3, hdefsEv⟩
-              rcases compileCoreTermList_sound sp.sig defTids sp.asserts hsb3 hb4 with
-                ⟨hext4, _, hlenA, hallA, hassertsEv⟩
-              refine ⟨hwf, fun hpUnsat M hspHolds => ?_⟩
-              have hPfx := (checkDeclaredFunSyms_props hchk).1
-              have hdf0 : DefRel pFin hPfx M b2 #[] #[] VarEnv.empty :=
-                ⟨rfl, fun _ hd => by simp at hd⟩
-              have hdf3 := hdefsEv pFin hchk hPfx M #[] (matchesFinal_of_extends hext4 hmf4) hdf0
-              have hevList := hassertsEv pFin hchk hPfx M (evalCoreDefs M sp.defs #[])
-                AstEnv.empty VarEnv.empty hmf4 (fun _ => trivial) hdf3
-              apply hpUnsat (liftModel hPfx M)
-              refine ⟨?_, ?_⟩
-              · rw [Prob.Holds, hassertsEq]
-                intro tid htidMem
-                simp at htidMem
-                refine ⟨by rw [hnodesEq]; exact hallA tid htidMem, ?_⟩
-                rcases List.mem_iff_getElem.mp htidMem with ⟨idx, hidxLt, rfl⟩
-                have hidxA : idx < sp.asserts.length := by rwa [← hlenA]
-                have hmapIdx := congrArg (fun l => l[idx]?) hevList
-                simp only [List.getElem?_map, List.getElem?_eq_getElem hidxLt,
-                  Option.map_some] at hmapIdx
-                have hEq := Option.some.inj (hmapIdx.trans
-                  (evalCoreTermList_getElem? M (evalCoreDefs M sp.defs #[])
-                    AstEnv.empty sp.asserts idx hidxA))
-                unfold Prob.evalTerm
-                exact hEq.symm ▸ hspHolds sp.asserts[idx] (List.getElem_mem hidxA)
-              · rw [Prob.Holds, hlemmasEq]; intro _ hmem; simp at hmem
+  peel1 hc => b0 hb0
+  peel1 hc => ⟨b1, _⟩ hb1
+  peel1 hc => b2 hb2
+  peel1 hc => ⟨b3, defTids⟩ hb3
+  peel1 hc => ⟨b4, assertTids⟩ hb4
+  peel1 hc => pFin hfin
+  simp only [Prod.mk.injEq, Except.ok.injEq] at hc; rcases hc with ⟨rfl, _⟩
+  rcases finalizeProb_spec hfin with ⟨hwf, hchk, hmf4, hnodesEq, hassertsEq, hlemmasEq⟩
+  have hb2Nodes : b2.nodes = #[] := by
+    rw [internDeclaredFuns_nodes_eq _ hb2, internSortList_nodes_eq _ hb1,
+      internDeclaredUsorts_nodes_eq _ _ hb0]
+  have hsb2 : BuilderSymBound b2 := fun j hj => by rw [hb2Nodes] at hj; simp at hj
+  rcases compileCoreDefs_sound sp.sig sp.defs hsb2 hb3 with ⟨_, hsb3, hdefsEv⟩
+  rcases compileCoreTermList_sound sp.sig defTids sp.asserts hsb3 hb4 with
+    ⟨hext4, _, hlenA, hallA, hassertsEv⟩
+  refine ⟨hwf, fun hpUnsat M hspHolds => ?_⟩
+  have hPfx := (checkDeclaredFunSyms_props hchk).1
+  have hdf3 := hdefsEv pFin hchk hPfx M #[] (matchesFinal_of_extends hext4 hmf4)
+    ⟨rfl, fun _ hd => by simp at hd⟩
+  have hevList := hassertsEv pFin hchk hPfx M (evalCoreDefs M sp.defs #[])
+    AstEnv.empty VarEnv.empty hmf4 (fun _ => trivial) hdf3
+  apply hpUnsat (liftModel hPfx M)
+  refine ⟨?_, by rw [Prob.Holds, hlemmasEq]; intro _ hmem; simp at hmem⟩
+  rw [Prob.Holds, hassertsEq]; intro tid htidMem; simp at htidMem
+  refine ⟨by rw [hnodesEq]; exact hallA tid htidMem, ?_⟩
+  rcases List.mem_iff_getElem.mp htidMem with ⟨idx, hidxLt, rfl⟩
+  have hidxA : idx < sp.asserts.length := by rwa [← hlenA]
+  have hmapIdx := congrArg (fun l => l[idx]?) hevList
+  simp only [List.getElem?_map, List.getElem?_eq_getElem hidxLt, Option.map_some] at hmapIdx
+  have hEq := Option.some.inj (hmapIdx.trans
+    (evalCoreTermList_getElem? M (evalCoreDefs M sp.defs #[]) AstEnv.empty sp.asserts idx hidxA))
+  unfold Prob.evalTerm; exact hEq.symm ▸ hspHolds sp.asserts[idx] (List.getElem_mem hidxA)
 
 /-- **Main Specification Theorem for `Wire.encodeProb` (`Ruling 3a`, `<= std3`)**:
 Whenever `encodeProb sc = .ok bs`, `bs` decodes via `decodeProb` to a well-formed `Prob` `p`
@@ -2461,28 +2147,15 @@ Whenever `encodeProb sc = .ok bs`, `bs` decodes via `decodeProb` to a well-forme
 `Unsat` implies `ScriptUnsat sc`. -/
 theorem encodeProb_spec {sc : Script.Script} {bs : ByteArray}
     (henc : encodeProb sc = .ok bs) :
-    ∃ p : Prob,
-      decodeProb bs.toList = some p ∧
-      p.toBytes = bs.toList ∧
-      p.Wf ∧
+    ∃ p : Prob, decodeProb bs.toList = some p ∧ p.toBytes = bs.toList ∧ p.Wf ∧
       (p.Unsat → ScriptUnsat sc) := by
   unfold encodeProb encodeProbFull at henc
-  simp only [bind, Except.bind] at henc
-  cases hsp : elabScript sc with
-  | error _ => simp [hsp] at henc
-  | ok sp =>
-    simp only [hsp] at henc
-    cases hcp : compileProblem sp with
-    | error _ => simp [hcp] at henc
-    | ok pair =>
-      rcases pair with ⟨p, idMap⟩
-      simp only [hcp, Except.ok.injEq] at henc
-      subst henc
-      rcases compileProblem_sound hcp with ⟨hwf, hunsat⟩
-      have htoList : p.toByteArray.toList = p.toBytes := prob_toByteArray_toList p
-      refine ⟨p, ?_, htoList.symm, hwf, fun hpU => ⟨sp, hsp, hunsat hpU⟩⟩
-      rw [htoList]
-      exact decodeProb_toBytes (Prob.wellFramed_of_wf hwf)
+  peel1 henc => sp hsp; peel1 henc => ⟨p, idMap⟩ hcp
+  simp only [Except.ok.injEq] at henc; subst henc
+  rcases compileProblem_sound hcp with ⟨hwf, hunsat⟩
+  have htoList : p.toByteArray.toList = p.toBytes := prob_toByteArray_toList p
+  refine ⟨p, ?_, htoList.symm, hwf, fun hpU => ⟨sp, hsp, hunsat hpU⟩⟩
+  rw [htoList]; exact decodeProb_toBytes (Prob.wellFramed_of_wf hwf)
 
 /-- Validated decoder corollary: `encodeProb` output always passes `decodeProbWfBytes`. -/
 theorem decodeProbWfBytes_encodeProb {sc : Script.Script} {bs : ByteArray}

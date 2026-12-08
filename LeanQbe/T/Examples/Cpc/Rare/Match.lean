@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Cpc.Rare.Rom
+import LeanQbe.T.Logic.PeelTactics
+meta import LeanQbe.T.Logic.PeelTactics
 
 /-!
 # `Cpc.Rare.Match`: Pure Functional 17-Op `cpc_rare_vm` Executor & `rareVmExec_sound`
@@ -894,6 +896,11 @@ private theorem appvItemsMatch_cons_nonList {dag : DagView} {σ : Subst} {p : Pa
 
 /-! ### 4.3 Core Pattern & Instruction-Stream Soundness Induction -/
 
+local macro "stepPatAt" h:ident : tactic =>
+  `(tactic| (simp only [compilePat, List.cons_append, List.nil_append] at $h:ident
+             rw [execInstrs_nonEnd (by simp) _ _] at $h:ident
+             simp only [execStep] at $h:ident))
+
 mutual
   private theorem execInstrs_compilePat_sound {dag : DagView} {env : VmEnv} :
       ∀ (p : Pat) (tail : List Instr) (st : VmState) (cur : Nat)
@@ -907,494 +914,236 @@ mutual
           execInstrs dag env tail { regs := midRegs, stack := stkAfter } = some finalRegs
     | .var r, tail, st, cur, stkAfter, finalRegs, hwf, hpop, hexec => by
       have hr : r < maxTermRegs := by simpa [Pat.wfIn] using hwf
-      simp only [compilePat, List.cons_append, List.nil_append] at hexec
-      rw [execInstrs_nonEnd (by simp) tail st] at hexec
-      simp only [execStep, hpop, hr, ↓reduceIte] at hexec
-      cases hb : st.regs.bindTerm r cur with
-      | none => rw [hb] at hexec; simp at hexec
-      | some midRegs =>
-        rw [hb] at hexec
-        obtain ⟨_, hget, hsub⟩ := bindTerm_props hb
-        exact ⟨midRegs, hsub, hget, hexec⟩
+      stepPatAt hexec; simp only [hpop, hr, ↓reduceIte] at hexec
+      peel1 hexec => midRegs hb
+      obtain ⟨_, hget, hsub⟩ := bindTerm_props hb; exact ⟨midRegs, hsub, hget, hexec⟩
     | .wild w, tail, st, cur, stkAfter, finalRegs, hwf, hpop, hexec => by
       have hw : w < maxWildSlots := by simpa [Pat.wfIn] using hwf
-      have hnot : ¬ (wildSlotBias + w < maxTermRegs) := by
-        unfold wildSlotBias maxTermRegs; omega
+      have hnot : ¬ (wildSlotBias + w < maxTermRegs) := by unfold wildSlotBias maxTermRegs; omega
       have hlo : wildSlotBias ≤ wildSlotBias + w := by omega
       have hhi : wildSlotBias + w < wildSlotBias + maxWildSlots := by omega
       have hsubIdx : wildSlotBias + w - wildSlotBias = w := by omega
-      simp only [compilePat, List.cons_append, List.nil_append] at hexec
-      rw [execInstrs_nonEnd (by simp) tail st] at hexec
-      simp only [execStep, hpop, hnot, ↓reduceIte, hlo, hhi, decide_true, Bool.and_self,
-        hsubIdx] at hexec
+      stepPatAt hexec
+      simp only [hpop, hnot, ↓reduceIte, hlo, hhi, decide_true, Bool.and_self, hsubIdx] at hexec
       cases hb : st.regs.bindWild w cur with
       | none => rw [hb] at hexec; simp at hexec
       | some midRegs =>
         rw [hb] at hexec
-        obtain ⟨_, hget, hsub⟩ := bindWild_props hb
-        exact ⟨midRegs, hsub, hget, hexec⟩
-    | .list _, _, _, _, _, _, hwf, _, _ => by
-      simp [Pat.wfIn] at hwf
+        obtain ⟨_, hget, hsub⟩ := bindWild_props hb; exact ⟨midRegs, hsub, hget, hexec⟩
+    | .list _, _, _, _, _, _, hwf, _, _ => by simp [Pat.wfIn] at hwf
     | .const c, tail, st, cur, stkAfter, finalRegs, _, hpop, hexec => by
-      simp only [compilePat, List.cons_append, List.nil_append] at hexec
-      rw [execInstrs_nonEnd (by simp) tail st] at hexec
-      simp only [execStep, hpop] at hexec
-      by_cases hc :
-          ((dag.nodeConst cur).isNone && dag.nodeOp cur == c &&
-            (dag.nodeArgs cur).size == 0) = true
-      · simp only [hc, ↓reduceIte] at hexec
-        simp only [Bool.and_eq_true, beq_iff_eq] at hc
-        exact ⟨st.regs, st.regs.sub_refl, ⟨hc.1.1, hc.1.2, hc.2⟩, hexec⟩
-      · simp [hc] at hexec
+      stepPatAt hexec; simp only [hpop] at hexec; peel1 hexec => _ hc
+      simp only [Bool.and_eq_true, beq_iff_eq] at hc
+      exact ⟨st.regs, st.regs.sub_refl, ⟨hc.1.1, hc.1.2, hc.2⟩, hexec⟩
     | .num r, tail, st, cur, stkAfter, finalRegs, _, hpop, hexec => by
-      simp only [compilePat, List.cons_append, List.nil_append] at hexec
-      rw [execInstrs_nonEnd (by simp) tail st] at hexec
-      simp only [execStep, hpop] at hexec
-      by_cases hc :
-          (decide (r < maxTermRegs) && dag.nodeBitWidth cur == 0 &&
-            (dag.nodeArgs cur).size == 0 && (dag.nodeConst cur).isSome) = true
-      · simp only [hc, ↓reduceIte] at hexec
-        cases hb : st.regs.bindTerm r cur with
-        | none => rw [hb] at hexec; simp at hexec
-        | some midRegs =>
-          rw [hb] at hexec
-          obtain ⟨_, hget, hsub⟩ := bindTerm_props hb
-          simp only [Bool.and_eq_true, beq_iff_eq, Option.isSome_iff_exists] at hc
-          exact ⟨midRegs, hsub, ⟨hc.1.1.2, hc.1.2, hc.2, hget⟩, hexec⟩
-      · simp [hc] at hexec
+      stepPatAt hexec; simp only [hpop] at hexec; peel1 hexec => _ hc
+      peel1 hexec => midRegs hb; obtain ⟨_, hget, hsub⟩ := bindTerm_props hb
+      simp only [Bool.and_eq_true, beq_iff_eq, Option.isSome_iff_exists] at hc
+      exact ⟨midRegs, hsub, ⟨hc.1.1.2, hc.1.2, hc.2, hget⟩, hexec⟩
     | .numx e, tail, st, cur, stkAfter, finalRegs, _, hpop, hexec => by
-      simp only [compilePat, List.cons_append, List.nil_append] at hexec
-      rw [execInstrs_nonEnd (by simp) tail st] at hexec
-      simp only [execStep, hpop] at hexec
-      by_cases hc :
-          (exprWf e && dag.nodeBitWidth cur == 0 && (dag.nodeArgs cur).size == 0) = true
-      · simp only [hc, ↓reduceIte] at hexec
-        cases he : evalExpr st.regs.nums e with
-        | none => rw [he] at hexec; simp at hexec
-        | some v =>
-          rw [he] at hexec
-          dsimp only at hexec
-          by_cases hv : (dag.nodeConst cur == some (Int.ofNat v)) = true
-          · simp only [hv, ↓reduceIte] at hexec
-            simp only [Bool.and_eq_true, beq_iff_eq] at hc hv
-            exact ⟨st.regs, st.regs.sub_refl, ⟨v, he, hc.1.2, hc.2, hv⟩, hexec⟩
-          · simp only [hv, Bool.false_eq_true, ↓reduceIte] at hexec
-            cases hexec
-      · simp [hc] at hexec
+      stepPatAt hexec; simp only [hpop] at hexec; peel1 hexec => _ hc
+      peel1 hexec => v he; peel1 hexec => _ hv
+      simp only [Bool.and_eq_true, beq_iff_eq] at hc hv
+      exact ⟨st.regs, st.regs.sub_refl, ⟨v, he, hc.1.2, hc.2, hv⟩, hexec⟩
     | .bvlit rv rw, tail, st, cur, stkAfter, finalRegs, _, hpop, hexec => by
-      simp only [compilePat, List.cons_append, List.nil_append] at hexec
-      rw [execInstrs_nonEnd (by simp) tail st] at hexec
-      simp only [execStep, hpop] at hexec
-      by_cases hc :
-          (decide (rv < maxTermRegs) && decide (rw < maxNumRegs) &&
-            decide (0 < dag.nodeBitWidth cur) && decide (dag.nodeBitWidth cur < u64Limit) &&
-            (dag.nodeArgs cur).size == 0) = true
-      · simp only [hc, ↓reduceIte] at hexec
-        cases hconst : dag.nodeConst cur with
-        | none => rw [hconst] at hexec; simp at hexec
-        | some z =>
-          rw [hconst] at hexec
-          dsimp only at hexec
-          by_cases hz :
-              (decide (0 ≤ z) && decide (z < (2 : Int) ^ dag.nodeBitWidth cur)) = true
-          · simp only [hz, ↓reduceIte] at hexec
-            cases hb1 : st.regs.bindTerm rv cur with
-            | none => rw [hb1] at hexec; simp at hexec
-            | some regs1 =>
-              rw [hb1] at hexec
-              dsimp only at hexec
-              cases hb2 : regs1.bindNum rw (dag.nodeBitWidth cur) with
-              | none => rw [hb2] at hexec; simp at hexec
-              | some regs2 =>
-                rw [hb2] at hexec
-                obtain ⟨_, hterm1, hsub1⟩ := bindTerm_props hb1
-                obtain ⟨_, _, hnum2, hsub2⟩ := bindNum_props hb2
-                have hterm2 := hsub2.1 rv cur hterm1
-                simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hc hz
-                exact ⟨regs2, Subst.sub_trans hsub1 hsub2,
-                  ⟨dag.nodeBitWidth cur, z, hc.1.1.2, hc.1.2, hz.1, hz.2, rfl, hc.2,
-                    hconst, hterm2, hnum2⟩,
-                  hexec⟩
-          · simp [hz] at hexec
-      · simp [hc] at hexec
+      stepPatAt hexec; simp only [hpop] at hexec; peel1 hexec => _ hc
+      peel1 hexec => z hconst; peel1 hexec => _ hz
+      peel1 hexec => regs1 hb1; peel1 hexec => regs2 hb2
+      obtain ⟨_, hterm1, hsub1⟩ := bindTerm_props hb1
+      obtain ⟨_, _, hnum2, hsub2⟩ := bindNum_props hb2
+      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hc hz
+      exact ⟨regs2, Subst.sub_trans hsub1 hsub2, ⟨dag.nodeBitWidth cur, z,
+        hc.1.1.2, hc.1.2, hz.1, hz.2, rfl, hc.2, hconst, hsub2.1 rv cur hterm1, hnum2⟩, hexec⟩
     | .bvx k e1 e2, tail, st, cur, stkAfter, finalRegs, _, hpop, hexec => by
-      simp only [compilePat, List.cons_append, List.nil_append] at hexec
-      rw [execInstrs_nonEnd (by simp) tail st] at hexec
-      simp only [execStep, hpop] at hexec
-      by_cases hc :
-          (exprWf e1 && exprWf e2 && (dag.nodeArgs cur).size == 0) = true
-      · simp only [hc, ↓reduceIte] at hexec
-        cases he : evalBvx st.regs.nums k e1 e2 with
-        | none => rw [he] at hexec; simp at hexec
-        | some pr =>
-          rw [he] at hexec
-          rcases pr with ⟨w, z⟩
-          dsimp only at hexec
-          by_cases hwz :
-              (dag.nodeBitWidth cur == w && dag.nodeConst cur == some z) = true
-          · simp only [hwz, ↓reduceIte] at hexec
-            simp only [Bool.and_eq_true, beq_iff_eq] at hc hwz
-            exact ⟨st.regs, st.regs.sub_refl, ⟨w, z, he, hwz.1, hc.2, hwz.2⟩, hexec⟩
-          · simp only [hwz, Bool.false_eq_true, ↓reduceIte] at hexec
-            cases hexec
-      · simp [hc] at hexec
+      stepPatAt hexec; simp only [hpop] at hexec; peel1 hexec => _ hc
+      peel1 hexec => ⟨w, z⟩ he; peel1 hexec => _ hwz
+      simp only [Bool.and_eq_true, beq_iff_eq] at hc hwz
+      exact ⟨st.regs, st.regs.sub_refl, ⟨w, z, he, hwz.1, hc.2, hwz.2⟩, hexec⟩
     | .withGuard g body, tail, st, cur, stkAfter, finalRegs, hwf, hpop, hexec => by
       simp only [Pat.wfIn, Bool.and_eq_true] at hwf
       have hneEnd : compileGuard g ≠ .end_ := by cases g <;> simp [compileGuard]
-      have hguardStep :
-          execStep dag env (compileGuard g) (compilePat body ++ tail) st =
-            match execGuardInstr dag st.regs (compileGuard g) with
-            | some regs' => some { st with regs := regs' }
-            | none => none := by
-        cases g <;> rfl
+      have hguardStep : execStep dag env (compileGuard g) (compilePat body ++ tail) st =
+          match execGuardInstr dag st.regs (compileGuard g) with
+          | some regs' => some { st with regs := regs' } | none => none := by cases g <;> rfl
       simp only [compilePat, List.cons_append] at hexec
       rw [execInstrs_nonEnd hneEnd (compilePat body ++ tail) st, hguardStep] at hexec
-      cases hg : execGuardInstr dag st.regs (compileGuard g) with
-      | none => rw [hg] at hexec; simp at hexec
-      | some regs1 =>
-        rw [hg] at hexec
-        dsimp only at hexec
-        obtain ⟨hsub1, hgeval1⟩ := execGuardInstr_compileGuard_sound hg
-        obtain ⟨midRegs, hsub2, hbody, hcont⟩ :=
-          execInstrs_compilePat_sound body tail { st with regs := regs1 } cur stkAfter
-            finalRegs hwf.2 hpop hexec
-        exact ⟨midRegs, Subst.sub_trans hsub1 hsub2,
-          ⟨guardEval_mono hsub2 hgeval1, hbody⟩, hcont⟩
+      peel1 hexec => regs1 hg
+      obtain ⟨hsub1, hgeval1⟩ := execGuardInstr_compileGuard_sound hg
+      obtain ⟨midRegs, hsub2, hbody, hcont⟩ :=
+        execInstrs_compilePat_sound body tail { st with regs := regs1 } cur stkAfter
+          finalRegs hwf.2 hpop hexec
+      exact ⟨midRegs, Subst.sub_trans hsub1 hsub2, ⟨guardEval_mono hsub2 hgeval1, hbody⟩, hcont⟩
     | .app op args, tail, st, cur, stkAfter, finalRegs, hwf, hpop, hexec => by
       simp only [Pat.wfIn, Bool.and_eq_true] at hwf
-      simp only [compilePat, List.cons_append] at hexec
-      rw [execInstrs_nonEnd (by simp) (compilePat.compilePatList args ++ tail) st] at hexec
-      simp only [execStep, hpop] at hexec
-      by_cases hc :
-          (decide (args.length < 256) && (dag.nodeConst cur).isNone &&
-            dag.nodeOp cur == op && (dag.nodeArgs cur).size == args.length) = true
-      · simp only [hc, ↓reduceIte] at hexec
-        simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hc
-        cases args with
-        | nil =>
-          simp only [List.length_nil, beq_self_eq_true, ↓reduceIte,
-            compilePat.compilePatList, List.nil_append] at hexec
-          have hnil : (dag.nodeArgs cur).toList = [] :=
-            Array.toList_eq_nil_iff.mpr (Array.eq_empty_of_size_eq_zero hc.2)
-          refine ⟨st.regs, st.regs.sub_refl, ⟨hc.1.1.2, hc.1.2, ?_⟩, hexec⟩
-          rw [hnil]
-          trivial
-        | cons p0 ps =>
-          simp only [List.length_cons, Nat.add_one_ne_zero, beq_iff_eq, ↓reduceIte] at hexec
-          by_cases hdepth : stkAfter.length < maxCursorDepth
-          · simp only [hdepth, ↓reduceIte] at hexec
-            have hcsLen : (dag.nodeArgs cur).toList.length = ps.length + 1 := by
-              simpa using hc.2
-            obtain ⟨midRegs, hsub, hlist, hcont⟩ :=
-              execAppArgs_sound (p0 :: ps) (dag.nodeArgs cur).toList tail st.regs stkAfter
-                finalRegs (by simp) hwf.2 hcsLen hexec
-            exact ⟨midRegs, hsub, ⟨hc.1.1.2, hc.1.2, hlist⟩, hcont⟩
-          · simp [hdepth] at hexec
-      · simp [hc] at hexec
+      stepPatAt hexec; simp only [hpop] at hexec; peel1 hexec => _ hc
+      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hc
+      cases args with
+      | nil =>
+        simp only [List.length_nil, beq_self_eq_true, ↓reduceIte,
+          compilePat.compilePatList, List.nil_append] at hexec
+        have hnil : (dag.nodeArgs cur).toList = [] :=
+          Array.toList_eq_nil_iff.mpr (Array.eq_empty_of_size_eq_zero hc.2)
+        exact ⟨st.regs, st.regs.sub_refl, ⟨hc.1.1.2, hc.1.2, by rw [hnil]; trivial⟩, hexec⟩
+      | cons p0 ps =>
+        simp only [List.length_cons, Nat.add_one_ne_zero, beq_iff_eq, ↓reduceIte] at hexec
+        peel1 hexec => _ hdepth
+        obtain ⟨midRegs, hsub, hlist, hcont⟩ :=
+          execAppArgs_sound (p0 :: ps) (dag.nodeArgs cur).toList tail st.regs stkAfter
+            finalRegs (by simp) hwf.2 (by simpa using hc.2) hexec
+        exact ⟨midRegs, hsub, ⟨hc.1.1.2, hc.1.2, hlist⟩, hcont⟩
     | .appv op se items, tail, st, cur, stkAfter, finalRegs, hwf, hpop, hexec => by
       simp only [Pat.wfIn, Bool.and_eq_true] at hwf
       have hm : items.length < 128 := by simpa using hwf.1
-      simp only [compilePat, List.cons_append] at hexec
-      rw [execInstrs_nonEnd (by simp) (compilePat.compilePatList items ++ tail) st] at hexec
-      simp only [execStep, hpop, hm, ↓reduceIte] at hexec
+      stepPatAt hexec; simp only [hpop, hm, ↓reduceIte] at hexec
       rw [appvTotalScan_compilePatList env.hints items tail 0] at hexec
-      cases htot : appvItemsTotal env.hints items with
-      | none => rw [htot] at hexec; simp at hexec
-      | some total =>
-        rw [htot] at hexec
-        simp only [Option.map_some, Nat.zero_add] at hexec
-        cases hextr : extractAppvChildren dag op se total cur with
-        | none => rw [hextr] at hexec; simp at hexec
-        | some children =>
-          rw [hextr] at hexec
-          dsimp only at hexec
-          obtain ⟨hchLen, hdecomp⟩ := extractAppvChildren_sound hextr
-          cases items with
-          | nil =>
-            simp only [appvItemsTotal, Option.some.injEq] at htot
-            subst htot
-            have hchNil : children = [] := List.eq_nil_of_length_eq_zero hchLen
-            subst hchNil
-            simp only [List.length_nil, beq_self_eq_true, List.isEmpty_nil, ↓reduceIte,
-              compilePat.compilePatList, List.nil_append] at hexec
-            exact ⟨st.regs, st.regs.sub_refl, ⟨[], hdecomp, rfl⟩, hexec⟩
-          | cons it0 its =>
-            simp only [List.length_cons, Nat.add_one_ne_zero, beq_iff_eq, ↓reduceIte] at hexec
-            by_cases hdepth : stkAfter.length < maxCursorDepth
-            · simp only [hdepth, ↓reduceIte] at hexec
-              obtain ⟨midRegs, hsub, hitems, hcont⟩ :=
-                execAppvItems_sound (it0 :: its) children tail st.regs stkAfter finalRegs
-                  (by simp) hwf.2 (by rw [hchLen]; exact htot) hexec
-              exact ⟨midRegs, hsub, ⟨children, hdecomp, hitems⟩, hcont⟩
-            · simp [hdepth] at hexec
+      peel1 hexec => total htot; simp only [Nat.zero_add] at hexec
+      peel1 hexec => children hextr
+      obtain ⟨hchLen, hdecomp⟩ := extractAppvChildren_sound hextr
+      cases items with
+      | nil =>
+        simp only [appvItemsTotal, Option.some.injEq] at htot; subst htot
+        obtain rfl : children = [] := List.eq_nil_of_length_eq_zero hchLen
+        simp only [List.length_nil, beq_self_eq_true, List.isEmpty_nil, ↓reduceIte,
+          compilePat.compilePatList, List.nil_append] at hexec
+        exact ⟨st.regs, st.regs.sub_refl, ⟨[], hdecomp, rfl⟩, hexec⟩
+      | cons it0 its =>
+        simp only [List.length_cons, Nat.add_one_ne_zero, beq_iff_eq, ↓reduceIte] at hexec
+        peel1 hexec => _ hdepth
+        obtain ⟨midRegs, hsub, hitems, hcont⟩ :=
+          execAppvItems_sound (it0 :: its) children tail st.regs stkAfter finalRegs
+            (by simp) hwf.2 (by rw [hchLen]; exact htot) hexec
+        exact ⟨midRegs, hsub, ⟨children, hdecomp, hitems⟩, hcont⟩
 
   private theorem execAppArgs_sound {dag : DagView} {env : VmEnv} :
       ∀ (ps : List Pat) (cs : List Nat) (tail : List Instr) (regs0 : Subst)
         (stkAfter : List CursorFrame) (finalRegs : Subst),
-        ps ≠ [] →
-        Pat.wfIn.argsInWf false ps = true →
-        cs.length = ps.length →
+        ps ≠ [] → Pat.wfIn.argsInWf false ps = true → cs.length = ps.length →
         execInstrs dag env (compilePat.compilePatList ps ++ tail)
           { regs := regs0,
-            stack :=
-              { children := cs, remItems := ps.length, allowList := false } :: stkAfter } =
+            stack := { children := cs, remItems := ps.length, allowList := false } :: stkAfter } =
           some finalRegs →
-        ∃ midRegs : Subst,
-          regs0.Sub midRegs ∧
-          PatListMatch dag midRegs ps cs ∧
+        ∃ midRegs : Subst, regs0.Sub midRegs ∧ PatListMatch dag midRegs ps cs ∧
           execInstrs dag env tail { regs := midRegs, stack := stkAfter } = some finalRegs
-    | [], _, _, _, _, _, hne, _, _, _ => False.elim (hne rfl)
+    | [], _, _, _, _, _, hne, _, _, _ => (hne rfl).elim
     | [p], cs, tail, regs0, stkAfter, finalRegs, _, hwf, hlen, hexec => by
-      cases cs with
-      | nil => simp at hlen
-      | cons c csRest =>
-        cases csRest with
-        | cons _ _ => simp at hlen
-        | nil =>
-          have hpWf : p.wfIn false = true := by
-            simp only [Pat.wfIn.argsInWf, Bool.and_eq_true] at hwf
-            exact hwf.1
-          simp only [compilePat.compilePatList, List.append_nil, List.length_singleton] at hexec
-          have hpop :
-              popSingleCursor
-                ({ children := [c], remItems := 1, allowList := false } :: stkAfter) =
-              some (c, stkAfter) := rfl
-          obtain ⟨midRegs, hsub, hp, hcont⟩ :=
-            execInstrs_compilePat_sound p tail
-              { regs := regs0,
-                stack := { children := [c], remItems := 1, allowList := false } :: stkAfter }
-              c stkAfter finalRegs hpWf hpop hexec
-          exact ⟨midRegs, hsub, ⟨hp, trivial⟩, hcont⟩
+      rcases cs with _ | ⟨c, _ | ⟨_, _⟩⟩ <;> try (simp at hlen; done)
+      unfold Pat.wfIn.argsInWf at hwf; simp only [Bool.and_eq_true] at hwf
+      simp only [compilePat.compilePatList, List.append_nil, List.length_singleton] at hexec
+      obtain ⟨midRegs, hsub, hp, hcont⟩ := execInstrs_compilePat_sound p tail
+        { regs := regs0,
+          stack := { children := [c], remItems := 1, allowList := false } :: stkAfter }
+        c stkAfter finalRegs hwf.1 rfl hexec
+      exact ⟨midRegs, hsub, ⟨hp, trivial⟩, hcont⟩
     | p :: p2 :: ps', cs, tail, regs0, stkAfter, finalRegs, _, hwf, hlen, hexec => by
-      cases cs with
-      | nil => simp at hlen
-      | cons c cs1 =>
-        cases cs1 with
-        | nil => simp at hlen
-        | cons c2 csRest =>
-          have hpWf : p.wfIn false = true := by
-            unfold Pat.wfIn.argsInWf at hwf
-            simp only [Bool.and_eq_true] at hwf
-            exact hwf.1
-          have htailWf : Pat.wfIn.argsInWf false (p2 :: ps') = true := by
-            unfold Pat.wfIn.argsInWf at hwf
-            simp only [Bool.and_eq_true] at hwf
-            exact hwf.2
-          simp only [List.length_cons, Nat.add_right_cancel_iff] at hlen
-          simp only [compilePat.compilePatList, List.append_assoc, List.length_cons] at hexec
-          let nextFrame : CursorFrame :=
-            { children := c2 :: csRest, remItems := ps'.length + 1, allowList := false }
-          have hpop :
-              popSingleCursor
-                ({ children := c :: c2 :: csRest, remItems := ps'.length + 2,
-                   allowList := false } :: stkAfter) =
-              some (c, nextFrame :: stkAfter) := rfl
-          obtain ⟨regs1, hsub1, hp1, hcont1⟩ :=
-            execInstrs_compilePat_sound p
-              (compilePat p2 ++ (compilePat.compilePatList ps' ++ tail))
-              { regs := regs0,
-                stack := { children := c :: c2 :: csRest, remItems := ps'.length + 2,
-                           allowList := false } :: stkAfter }
-              c (nextFrame :: stkAfter) finalRegs hpWf hpop hexec
-          have hcont1' :
-              execInstrs dag env (compilePat.compilePatList (p2 :: ps') ++ tail)
-                { regs := regs1, stack := nextFrame :: stkAfter } = some finalRegs := by
-            simpa [compilePat.compilePatList, List.append_assoc] using hcont1
-          obtain ⟨midRegs, hsub2, htailMatch, hcont2⟩ :=
-            execAppArgs_sound (p2 :: ps') (c2 :: csRest) tail regs1 stkAfter finalRegs
-              (by simp) htailWf (by simp [hlen]) hcont1'
-          exact ⟨midRegs, Subst.sub_trans hsub1 hsub2,
-            ⟨PatMatch.mono hsub2 p c hp1, htailMatch⟩, hcont2⟩
+      rcases cs with _ | ⟨c, _ | ⟨c2, csRest⟩⟩ <;> try (simp at hlen; done)
+      unfold Pat.wfIn.argsInWf at hwf; simp only [Bool.and_eq_true] at hwf
+      simp only [List.length_cons, Nat.add_right_cancel_iff] at hlen
+      simp only [compilePat.compilePatList, List.append_assoc, List.length_cons] at hexec
+      let nextFrame : CursorFrame :=
+        { children := c2 :: csRest, remItems := ps'.length + 1, allowList := false }
+      obtain ⟨regs1, hsub1, hp1, hcont1⟩ := execInstrs_compilePat_sound p
+        (compilePat p2 ++ (compilePat.compilePatList ps' ++ tail))
+        { regs := regs0,
+          stack := { children := c :: c2 :: csRest, remItems := ps'.length + 2,
+                     allowList := false } :: stkAfter }
+        c (nextFrame :: stkAfter) finalRegs hwf.1 rfl hexec
+      obtain ⟨midRegs, hsub2, htailMatch, hcont2⟩ := execAppArgs_sound (p2 :: ps') (c2 :: csRest)
+        tail regs1 stkAfter finalRegs (by simp) hwf.2 (by simp [hlen])
+        (by simpa [compilePat.compilePatList, List.append_assoc] using hcont1)
+      exact ⟨midRegs, Subst.sub_trans hsub1 hsub2,
+        ⟨PatMatch.mono hsub2 p c hp1, htailMatch⟩, hcont2⟩
 
   private theorem execAppvItems_sound {dag : DagView} {env : VmEnv} :
       ∀ (items : List Pat) (cs : List Nat) (tail : List Instr) (regs0 : Subst)
         (stkAfter : List CursorFrame) (finalRegs : Subst),
-        items ≠ [] →
-        Pat.wfIn.argsInWf true items = true →
+        items ≠ [] → Pat.wfIn.argsInWf true items = true →
         appvItemsTotal env.hints items = some cs.length →
         execInstrs dag env (compilePat.compilePatList items ++ tail)
           { regs := regs0,
-            stack :=
-              { children := cs, remItems := items.length, allowList := true } :: stkAfter } =
+            stack := { children := cs, remItems := items.length, allowList := true } :: stkAfter } =
           some finalRegs →
-        ∃ midRegs : Subst,
-          regs0.Sub midRegs ∧
-          AppvItemsMatch dag midRegs items cs ∧
+        ∃ midRegs : Subst, regs0.Sub midRegs ∧ AppvItemsMatch dag midRegs items cs ∧
           execInstrs dag env tail { regs := midRegs, stack := stkAfter } = some finalRegs
-    | [], _, _, _, _, _, hne, _, _, _ => False.elim (hne rfl)
+    | [], _, _, _, _, _, hne, _, _, _ => (hne rfl).elim
     | [it], cs, tail, regs0, stkAfter, finalRegs, _, hwf, htot, hexec => by
-      have hitWf : it.wfIn true = true := by
-        unfold Pat.wfIn.argsInWf at hwf
-        simp only [Bool.and_eq_true] at hwf
-        exact hwf.1
-      cases hlenIt : appvItemLen env.hints it with
-      | none =>
-        unfold appvItemsTotal at htot
-        rw [hlenIt] at htot
-        simp at htot
-      | some k =>
-        have hkEq : k = cs.length := by
-          unfold appvItemsTotal at htot
-          rw [hlenIt] at htot
-          change some k = some cs.length at htot
-          injection htot
-        by_cases hlist : ∃ l, it = .list l
-        · rcases hlist with ⟨l, rfl⟩
-          simp only [appvItemLen] at hlenIt
-          by_cases hl : l < env.hints.size
-          · simp only [hl, ↓reduceDIte, Option.some.injEq] at hlenIt
-            have hkLe : env.hints[l] ≤ cs.length := by omega
-            have hdropEq : cs.drop env.hints[l] = [] := List.drop_eq_nil_of_le (by omega)
-            have hdropNil : (cs.drop env.hints[l]).isEmpty = true := by simp [hdropEq]
-            have htakeAll : cs.take env.hints[l] = cs :=
-              List.take_of_length_le (by omega)
-            simp only [compilePat.compilePatList, List.append_nil, compilePat, List.cons_append,
-              List.nil_append, List.length_singleton] at hexec
-            rw [execInstrs_nonEnd (by simp) tail] at hexec
-            simp only [execStep, hl, ↓reduceDIte, popListCursor, Bool.true_and, hkLe,
-              decide_true, ↓reduceIte, hdropNil, htakeAll] at hexec
-            cases hb : regs0.bindList l cs with
-            | none => rw [hb] at hexec; simp at hexec
-            | some midRegs =>
-              rw [hb] at hexec
-              obtain ⟨_, hget, hsub⟩ := bindList_props hb
-              exact ⟨midRegs, hsub, ⟨cs, [], by simp, hget, rfl⟩, hexec⟩
-          · simp [hl] at hlenIt
-        · have hne : ∀ l, it ≠ .list l := fun l h => hlist ⟨l, h⟩
-          have hwfFalse : it.wfIn false = true := wfIn_false_of_ne_list hne hitWf
-          have h1eq : appvItemLen env.hints it = some 1 :=
-            appvItemLen_of_wfFalse env.hints it hwfFalse
-          rw [h1eq] at hlenIt
-          injection hlenIt with hk1
-          have hcs1 : cs.length = 1 := by omega
-          cases cs with
-          | nil => simp at hcs1
-          | cons c csRest =>
-            cases csRest with
-            | cons _ _ => simp at hcs1
-            | nil =>
-              simp only [compilePat.compilePatList, List.append_nil,
-                List.length_singleton] at hexec
-              have hpop :
-                  popSingleCursor
-                    ({ children := [c], remItems := 1, allowList := true } :: stkAfter) =
-                  some (c, stkAfter) := rfl
-              obtain ⟨midRegs, hsub, hp, hcont⟩ :=
-                execInstrs_compilePat_sound it tail
-                  { regs := regs0,
-                    stack := { children := [c], remItems := 1, allowList := true } :: stkAfter }
-                  c stkAfter finalRegs hwfFalse hpop hexec
-              exact ⟨midRegs, hsub, appvItemsMatch_cons_nonList hne hp rfl, hcont⟩
+      unfold Pat.wfIn.argsInWf at hwf; simp only [Bool.and_eq_true] at hwf
+      unfold appvItemsTotal at htot; peel1 htot => k hlenIt
+      simp only [appvItemsTotal, Nat.add_zero, Option.some.injEq] at htot
+      by_cases hlist : ∃ l, it = .list l
+      · rcases hlist with ⟨l, rfl⟩; simp only [appvItemLen] at hlenIt
+        peel1 hlenIt => _ hl; simp only [Option.some.injEq] at hlenIt
+        have hkLe : env.hints[l] ≤ cs.length := by omega
+        have hkGe : cs.length ≤ env.hints[l] := by omega
+        have hdropNil : (cs.drop env.hints[l]).isEmpty = true := by
+          simp [List.drop_eq_nil_of_le hkGe]
+        have htakeAll : cs.take env.hints[l] = cs := List.take_of_length_le hkGe
+        simp only [compilePat.compilePatList, List.append_nil, compilePat, List.cons_append,
+          List.nil_append, List.length_singleton] at hexec
+        rw [execInstrs_nonEnd (by simp) tail] at hexec
+        simp only [execStep, hl, ↓reduceDIte, popListCursor, Bool.true_and, hkLe,
+          decide_true, ↓reduceIte, hdropNil, htakeAll] at hexec
+        peel1 hexec => midRegs hb; obtain ⟨_, hget, hsub⟩ := bindList_props hb
+        exact ⟨midRegs, hsub, ⟨cs, [], by simp, hget, rfl⟩, hexec⟩
+      · have hne : ∀ l, it ≠ .list l := fun l h => hlist ⟨l, h⟩
+        have hwfFalse : it.wfIn false = true := wfIn_false_of_ne_list hne hwf.1
+        rw [appvItemLen_of_wfFalse env.hints it hwfFalse, Option.some.injEq] at hlenIt
+        have hcs1 : cs.length = 1 := by omega
+        rcases cs with _ | ⟨c, _ | ⟨_, _⟩⟩ <;> try (simp at hcs1; done)
+        simp only [compilePat.compilePatList, List.append_nil, List.length_singleton] at hexec
+        obtain ⟨midRegs, hsub, hp, hcont⟩ := execInstrs_compilePat_sound it tail
+          { regs := regs0,
+            stack := { children := [c], remItems := 1, allowList := true } :: stkAfter }
+          c stkAfter finalRegs hwfFalse rfl hexec
+        exact ⟨midRegs, hsub, appvItemsMatch_cons_nonList hne hp rfl, hcont⟩
     | it :: it2 :: its', cs, tail, regs0, stkAfter, finalRegs, _, hwf, htot, hexec => by
-      have hitWf : it.wfIn true = true := by
-        unfold Pat.wfIn.argsInWf at hwf
-        simp only [Bool.and_eq_true] at hwf
-        exact hwf.1
-      have htailWf : Pat.wfIn.argsInWf true (it2 :: its') = true := by
-        unfold Pat.wfIn.argsInWf at hwf
-        simp only [Bool.and_eq_true] at hwf
-        exact hwf.2
-      cases hremTot : appvItemsTotal env.hints (it2 :: its') with
-      | none =>
-        have htot' :
-            (match appvItemLen env.hints it, appvItemsTotal env.hints (it2 :: its') with
-              | some k, some t => some (k + t)
-              | _, _ => none) = some cs.length := htot
-        rw [hremTot] at htot'
-        cases appvItemLen env.hints it <;> simp at htot'
-      | some remLen =>
-        cases hlenIt : appvItemLen env.hints it with
-        | none =>
-          have htot' :
-              (match appvItemLen env.hints it, appvItemsTotal env.hints (it2 :: its') with
-                | some k, some t => some (k + t)
-                | _, _ => none) = some cs.length := htot
-          rw [hlenIt, hremTot] at htot'
-          simp at htot'
-        | some k =>
-          have hkSum : k + remLen = cs.length := by
-            have htot' :
-                (match appvItemLen env.hints it, appvItemsTotal env.hints (it2 :: its') with
-                  | some k, some t => some (k + t)
-                  | _, _ => none) = some cs.length := htot
-            rw [hlenIt, hremTot] at htot'
-            injection htot'
-          by_cases hlist : ∃ l, it = .list l
-          · rcases hlist with ⟨l, rfl⟩
-            simp only [appvItemLen] at hlenIt
-            by_cases hl : l < env.hints.size
-            · simp only [hl, ↓reduceDIte, Option.some.injEq] at hlenIt
-              have hkLe : env.hints[l] ≤ cs.length := by omega
-              let slice := cs.take env.hints[l]
-              let restCs := cs.drop env.hints[l]
-              have hsplit : cs = slice ++ restCs := (List.take_append_drop env.hints[l] cs).symm
-              have hrestLen : restCs.length = remLen := by
-                dsimp [restCs]
-                simp only [List.length_drop]
-                omega
-              let nextFrame : CursorFrame :=
-                { children := restCs, remItems := its'.length + 1, allowList := true }
-              simp only [compilePat.compilePatList, List.append_assoc, compilePat,
-                List.cons_append, List.nil_append, List.length_cons] at hexec
-              rw [execInstrs_nonEnd (by simp)] at hexec
-              simp only [execStep, hl, ↓reduceDIte, popListCursor, Bool.true_and, hkLe,
-                decide_true, ↓reduceIte] at hexec
-              cases hb : regs0.bindList l slice with
-              | none =>
-                dsimp [slice] at hb
-                rw [hb] at hexec
-                simp at hexec
-              | some regs1 =>
-                have hexec' :
-                    execInstrs dag env (compilePat.compilePatList (it2 :: its') ++ tail)
-                      { regs := regs1, stack := nextFrame :: stkAfter } = some finalRegs := by
-                  dsimp [slice] at hb
-                  simpa [restCs, nextFrame, hb, compilePat.compilePatList,
-                    List.append_assoc] using hexec
-                obtain ⟨_, hget1, hsub1⟩ := bindList_props hb
-                obtain ⟨midRegs, hsub2, hrestMatch, hcont⟩ :=
-                  execAppvItems_sound (it2 :: its') restCs tail regs1 stkAfter finalRegs
-                    (by simp) htailWf (by rw [hrestLen]; exact hremTot) hexec'
-                exact ⟨midRegs, Subst.sub_trans hsub1 hsub2,
-                  ⟨slice, restCs, hsplit, hsub2.2.2.1 l slice hget1, hrestMatch⟩, hcont⟩
-            · simp [hl] at hlenIt
-          · have hne : ∀ l, it ≠ .list l := fun l h => hlist ⟨l, h⟩
-            have hwfFalse : it.wfIn false = true := wfIn_false_of_ne_list hne hitWf
-            have h1eq : appvItemLen env.hints it = some 1 :=
-              appvItemLen_of_wfFalse env.hints it hwfFalse
-            rw [h1eq] at hlenIt
-            injection hlenIt with hk1
-            cases cs with
-            | nil => simp only [List.length_nil] at hkSum; omega
-            | cons c restCs =>
-              simp only [List.length_cons] at hkSum
-              have hrestLen : restCs.length = remLen := by omega
-              let nextFrame : CursorFrame :=
-                { children := restCs, remItems := its'.length + 1, allowList := true }
-              simp only [compilePat.compilePatList, List.append_assoc,
-                List.length_cons] at hexec
-              have hpop :
-                  popSingleCursor
-                    ({ children := c :: restCs, remItems := its'.length + 2,
-                       allowList := true } :: stkAfter) =
-                  some (c, nextFrame :: stkAfter) := rfl
-              obtain ⟨regs1, hsub1, hp1, hcont1⟩ :=
-                execInstrs_compilePat_sound it
-                  (compilePat it2 ++ (compilePat.compilePatList its' ++ tail))
-                  { regs := regs0,
-                    stack := { children := c :: restCs, remItems := its'.length + 2,
-                               allowList := true } :: stkAfter }
-                  c (nextFrame :: stkAfter) finalRegs hwfFalse hpop hexec
-              have hcont1' :
-                  execInstrs dag env (compilePat.compilePatList (it2 :: its') ++ tail)
-                    { regs := regs1, stack := nextFrame :: stkAfter } = some finalRegs := by
-                simpa [compilePat.compilePatList, List.append_assoc] using hcont1
-              obtain ⟨midRegs, hsub2, hrestMatch, hcont2⟩ :=
-                execAppvItems_sound (it2 :: its') restCs tail regs1 stkAfter finalRegs
-                  (by simp) htailWf (by rw [hrestLen]; exact hremTot) hcont1'
-              exact ⟨midRegs, Subst.sub_trans hsub1 hsub2,
-                appvItemsMatch_cons_nonList hne (PatMatch.mono hsub2 it c hp1) hrestMatch,
-                hcont2⟩
+      unfold Pat.wfIn.argsInWf at hwf; simp only [Bool.and_eq_true] at hwf
+      unfold appvItemsTotal at htot; peel1 htot => k hlenIt; peel1 htot => remLen hremTot
+      simp only [Option.some.injEq] at htot
+      by_cases hlist : ∃ l, it = .list l
+      · rcases hlist with ⟨l, rfl⟩; simp only [appvItemLen] at hlenIt
+        peel1 hlenIt => _ hl; simp only [Option.some.injEq] at hlenIt
+        have hkLe : env.hints[l] ≤ cs.length := by omega
+        let slice := cs.take env.hints[l]; let restCs := cs.drop env.hints[l]
+        have hsplit : cs = slice ++ restCs := (List.take_append_drop env.hints[l] cs).symm
+        have hrestLen : restCs.length = remLen := by
+          dsimp [restCs]; simp only [List.length_drop]; omega
+        let nextFrame : CursorFrame :=
+          { children := restCs, remItems := its'.length + 1, allowList := true }
+        simp only [compilePat.compilePatList, List.append_assoc, compilePat,
+          List.cons_append, List.nil_append, List.length_cons] at hexec
+        rw [execInstrs_nonEnd (by simp)] at hexec
+        simp only [execStep, hl, ↓reduceDIte, popListCursor, Bool.true_and, hkLe,
+          decide_true, ↓reduceIte] at hexec
+        peel1 hexec => regs1 hb
+        have hexec' : execInstrs dag env (compilePat.compilePatList (it2 :: its') ++ tail)
+            { regs := regs1, stack := nextFrame :: stkAfter } = some finalRegs := by
+          simpa [restCs, nextFrame, compilePat.compilePatList, List.append_assoc] using hexec
+        obtain ⟨_, hget1, hsub1⟩ := bindList_props hb
+        obtain ⟨midRegs, hsub2, hrestMatch, hcont⟩ := execAppvItems_sound (it2 :: its') restCs
+          tail regs1 stkAfter finalRegs (by simp) hwf.2 (by rw [hrestLen]; exact hremTot) hexec'
+        exact ⟨midRegs, Subst.sub_trans hsub1 hsub2,
+          ⟨slice, restCs, hsplit, hsub2.2.2.1 l slice hget1, hrestMatch⟩, hcont⟩
+      · have hne : ∀ l, it ≠ .list l := fun l h => hlist ⟨l, h⟩
+        have hwfFalse : it.wfIn false = true := wfIn_false_of_ne_list hne hwf.1
+        rw [appvItemLen_of_wfFalse env.hints it hwfFalse, Option.some.injEq] at hlenIt
+        have hkSum : 1 + remLen = cs.length := by omega
+        rcases cs with _ | ⟨c, restCs⟩; · simp at hkSum
+        simp only [List.length_cons] at hkSum
+        have hrestLen : restCs.length = remLen := by omega
+        let nextFrame : CursorFrame :=
+          { children := restCs, remItems := its'.length + 1, allowList := true }
+        simp only [compilePat.compilePatList, List.append_assoc, List.length_cons] at hexec
+        obtain ⟨regs1, hsub1, hp1, hcont1⟩ := execInstrs_compilePat_sound it
+          (compilePat it2 ++ (compilePat.compilePatList its' ++ tail))
+          { regs := regs0,
+            stack := { children := c :: restCs, remItems := its'.length + 2,
+                       allowList := true } :: stkAfter }
+          c (nextFrame :: stkAfter) finalRegs hwfFalse rfl hexec
+        obtain ⟨midRegs, hsub2, hrestMatch, hcont2⟩ := execAppvItems_sound (it2 :: its') restCs
+          tail regs1 stkAfter finalRegs (by simp) hwf.2 (by rw [hrestLen]; exact hremTot)
+          (by simpa [compilePat.compilePatList, List.append_assoc] using hcont1)
+        exact ⟨midRegs, Subst.sub_trans hsub1 hsub2,
+          appvItemsMatch_cons_nonList hne (PatMatch.mono hsub2 it c hp1) hrestMatch, hcont2⟩
 end
 
 /-! ### 4.4 Premise Sections, Trailing Guards & Main `rareVmExec*_sound` Theorems -/
