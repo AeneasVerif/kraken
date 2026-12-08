@@ -52,10 +52,10 @@ theorem encodeNonBranchPacket_len_eq
   cases ins with
   | avx az aw op =>
     cases az with
-    | W8 | W16 | W32 => simp [encodeNonBranchPacket] at h1
+    | W8 | W16 | W32 => unfold encodeNonBranchPacket at h1; cases h1
     | W64 =>
       cases aw with
-      | W256 | W512 => simp [encodeNonBranchPacket] at h1
+      | W256 | W512 => unfold encodeNonBranchPacket at h1; cases h1
       | W128 =>
         cases op with
         | movups d s =>
@@ -72,10 +72,10 @@ theorem encodeNonBranchPacket_len_eq
             cases hs : xmmToReg64? rs <;> simp [hs] at h1 h2
             exact withRipEst_ok_len_invariant (movups_mem_body_len_eq true _ a) h1 h2
           | .mem _, .mem _ => cases h1
-        | _ => simp [encodeNonBranchPacket] at h1
+        | _ => unfold encodeNonBranchPacket at h1; cases h1
   | regular aw w op =>
     cases aw with
-    | W8 | W16 | W32 => simp [encodeNonBranchPacket] at h1
+    | W8 | W16 | W32 => unfold encodeNonBranchPacket at h1; cases h1
     | W64 =>
       cases op with
       | add d s | or d s | adc d s | sbb d s | and d s | sub d s | xor d s | cmp d s =>
@@ -197,10 +197,10 @@ theorem encodeNonBranchPacket_len_eq
         exact withRipEst_ok_len_invariant (test_body_len_eq w a b) h1 h2
       | imul b1 d s =>
         cases b1 with
-        | some _ => simp [encodeNonBranchPacket] at h1
+        | some _ => unfold encodeNonBranchPacket at h1; cases h1
         | none =>
           cases d with
-          | mem _ => simp [encodeNonBranchPacket] at h1
+          | mem _ => unfold encodeNonBranchPacket at h1; cases h1
           | reg dr =>
             unfold encodeNonBranchPacket encodeImul2Op at h1 h2
             dsimp only [bind, Except.bind] at h1 h2
@@ -213,14 +213,14 @@ theorem encodeNonBranchPacket_len_eq
         unfold encodeNonBranchPacket at h1 h2; rw [h1] at h2; cases h2; rfl
       | push opd =>
         cases opd with
-        | imm _ => simp [encodeNonBranchPacket] at h1
+        | imm _ => unfold encodeNonBranchPacket at h1; cases h1
         | regOrMem rm =>
           cases rm with
-          | mem _ => simp [encodeNonBranchPacket] at h1
+          | mem _ => unfold encodeNonBranchPacket at h1; cases h1
           | reg _ => unfold encodeNonBranchPacket at h1 h2; rw [h1] at h2; cases h2; rfl
       | pop dst =>
         cases dst with
-        | mem _ => simp [encodeNonBranchPacket] at h1
+        | mem _ => unfold encodeNonBranchPacket at h1; cases h1
         | reg _ => unfold encodeNonBranchPacket at h1 h2; rw [h1] at h2; cases h2; rfl
       | rorx d s c =>
         unfold encodeNonBranchPacket at h1 h2
@@ -248,7 +248,7 @@ theorem encodeNonBranchPacket_len_eq
         · cases h1
       | jmp tgt =>
         cases tgt with
-        | rel _ => simp [encodeNonBranchPacket] at h1
+        | rel _ => unfold encodeNonBranchPacket at h1; cases h1
         | reg _ => unfold encodeNonBranchPacket at h1 h2; rw [h1] at h2; cases h2; rfl
         | mem a =>
           unfold encodeNonBranchPacket at h1 h2
@@ -258,7 +258,7 @@ theorem encodeNonBranchPacket_len_eq
           · cases h1
       | call tgt =>
         cases tgt with
-        | rel _ => simp [encodeNonBranchPacket] at h1
+        | rel _ => unfold encodeNonBranchPacket at h1; cases h1
         | reg _ => unfold encodeNonBranchPacket at h1 h2; rw [h1] at h2; cases h2; rfl
         | mem a =>
           unfold encodeNonBranchPacket at h1 h2
@@ -273,7 +273,7 @@ theorem encodeNonBranchPacket_len_eq
         · exact withRipEst_ok_len_invariant (prefetch_body_len_eq hint a) h1 h2
         · cases h1
       | jcc _ _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std | nopalign _ _ =>
-        simp [encodeNonBranchPacket] at h1
+        unfold encodeNonBranchPacket at h1; cases h1
 
 /-! ## 2. Relative Branches, Calls, and `encodeDirectiveAt` Soundness -/
 

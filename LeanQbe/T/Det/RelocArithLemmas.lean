@@ -81,8 +81,8 @@ theorem checkSubBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
   dsimp only [evalOp, evalArgs] at he₁ he₂
   peel1 he₁ => a₁ ha1; peel1 he₁ => b₁ hb1
   peel1 he₂ => a₂ ha2; peel1 he₂ => b₂ hb2
-  simp only [OpCode.eval?, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2,
-    Option.some.injEq] at he₁ he₂
+  dsimp only [OpCode.eval?, Ty.hasFloat, lift2] at he₁ he₂
+  simp only [Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at he₁ he₂
   subst he₁; subst he₂
   dsimp only [checkOpCode] at hchk
   peel1 hchk => va hai
@@ -476,8 +476,8 @@ theorem checkAddBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
   dsimp only [evalOp, evalArgs] at he₁ he₂
   peel1 he₁ => a₁ ha1; peel1 he₁ => b₁ hb1
   peel1 he₂ => a₂ ha2; peel1 he₂ => b₂ hb2
-  simp only [OpCode.eval?, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2,
-    Option.some.injEq] at he₁ he₂
+  dsimp only [OpCode.eval?, Ty.hasFloat, lift2] at he₁ he₂
+  simp only [Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at he₁ he₂
   subst he₁; subst he₂
   dsimp only [checkOpCode] at hchk
   peel1 hchk => va hai
@@ -570,7 +570,8 @@ theorem checkAndBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
   dsimp only [evalOp, evalArgs] at he₁ he₂
   peel1 he₁ => a₁ ha1; peel1 he₁ => b₁ hb1
   peel1 he₂ => a₂ ha2; peel1 he₂ => b₂ hb2
-  simp only [OpCode.eval?, lift2, Option.some.injEq] at he₁ he₂
+  dsimp only [OpCode.eval?, lift2] at he₁ he₂
+  simp only [Option.some.injEq] at he₁ he₂
   subst he₁; subst he₂
   dsimp only [checkOpCode] at hchk
   peel1 hchk => va hai
@@ -778,8 +779,8 @@ theorem checkShlBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
   dsimp only [evalOp, evalArgs] at he₁ he₂
   peel1 he₁ => a₁ ha1; peel1 he₁ => b₁ hb1
   peel1 he₂ => a₂ ha2; peel1 he₂ => b₂ hb2
-  simp only [OpCode.eval?, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2,
-    Option.some.injEq] at he₁ he₂
+  dsimp only [OpCode.eval?, Ty.hasFloat, lift2] at he₁ he₂
+  simp only [Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at he₁ he₂
   subst he₁; subst he₂
   dsimp only [checkOpCode] at hchk
   peel1 hchk => va hai
@@ -838,8 +839,8 @@ theorem checkLshrBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
   dsimp only [evalOp, evalArgs] at he₁ he₂
   peel1 he₁ => a₁ ha1; peel1 he₁ => b₁ hb1
   peel1 he₂ => a₂ ha2; peel1 he₂ => b₂ hb2
-  simp only [OpCode.eval?, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2,
-    Option.some.injEq] at he₁ he₂
+  dsimp only [OpCode.eval?, Ty.hasFloat, lift2] at he₁ he₂
+  simp only [Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at he₁ he₂
   subst he₁; subst he₂
   dsimp only [checkOpCode] at hchk
   peel1 hchk => va hai
@@ -955,8 +956,8 @@ theorem checkMulBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
   dsimp only [evalOp, evalArgs] at he₁ he₂
   peel1 he₁ => a₁ ha1; peel1 he₁ => b₁ hb1
   peel1 he₂ => a₂ ha2; peel1 he₂ => b₂ hb2
-  simp only [OpCode.eval?, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2,
-    Option.some.injEq] at he₁ he₂
+  dsimp only [OpCode.eval?, Ty.hasFloat, lift2] at he₁ he₂
+  simp only [Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at he₁ he₂
   subst he₁; subst he₂
   dsimp only [checkOpCode] at hchk
   peel1 hchk => va hai
@@ -1027,8 +1028,8 @@ theorem checkCmpBool_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
   dsimp only [evalOp, evalArgs] at he₁ he₂
   peel1 he₁ => a₁ ha1; peel1 he₁ => b₁ hb1
   peel1 he₂ => a₂ ha2; peel1 he₂ => b₂ hb2
-  simp only [OpCode.eval?, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, liftCmp, cast_eq,
-    Option.some.injEq] at he₁ he₂
+  dsimp only [OpCode.eval?, Ty.hasFloat, liftCmp] at he₁ he₂
+  simp only [Bool.false_eq_true, ↓reduceIte, cast_eq, Option.some.injEq] at he₁ he₂
   subst he₁; subst he₂
   dsimp only [checkOpCode] at hchk
   peel1 hchk => va hai; peel1 hchk => vb hbi
@@ -1039,11 +1040,15 @@ theorem checkCmpBool_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     obtain ⟨hva, _, hbra⟩ := argInfo_sound henv hai ha1 ha2
     obtain ⟨hvb, _, hbrb⟩ := argInfo_sound henv hbi hb1 hb2
     have hea : a₁ = a₂ := by
-      cases hk : va.kind <;> rw [hk] at hcond hva <;> simp [RKind.isScal] at hcond
-      exact hva.1
+      have hka := hcond.1
+      cases hk : va.kind <;> rw [hk] at hka hva
+      · exact hva.1
+      all_goals dsimp only [RKind.isScal] at hka; cases hka
     have heb : b₁ = b₂ := by
-      cases hk : vb.kind <;> rw [hk] at hcond hvb <;> simp [RKind.isScal] at hcond
-      exact hvb.1
+      have hkb := hcond.2
+      cases hk : vb.kind <;> rw [hk] at hkb hvb
+      · exact hvb.1
+      all_goals dsimp only [RKind.isScal] at hkb; cases hkb
     subst hea; subst heb
     obtain ⟨hat, haf, hakb⟩ := hbra rfl
     obtain ⟨hbt, hbf, hbkb⟩ := hbrb rfl
@@ -1066,11 +1071,11 @@ theorem checkCmpBool_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
           refine ⟨rfl, henv.push ⟨rfl, trivial⟩ (fun _ => ?_)⟩
           simp only [cast_eq]
           refine ⟨fun hres ref href => by
-              cases a₁ <;> simp [CmpOp.evalBool] at hres <;>
-                first | exact hat rfl ref href | exact haf rfl ref href,
+              cases a₁ <;> dsimp only [CmpOp.evalBool] at hres <;>
+                cases hres <;> first | exact hat rfl ref href | exact haf rfl ref href,
             fun hres ref href => by
-              cases a₁ <;> simp [CmpOp.evalBool] at hres <;>
-                first | exact hat rfl ref href | exact haf rfl ref href,
+              cases a₁ <;> dsimp only [CmpOp.evalBool] at hres <;>
+                cases hres <;> first | exact hat rfl ref href | exact haf rfl ref href,
             fun kb hkb => ?_⟩
           first
           | (have := hakb kb hkb; subst this; cases a₁ <;> rfl)
@@ -1086,11 +1091,11 @@ theorem checkCmpBool_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
           refine ⟨rfl, henv.push ⟨rfl, trivial⟩ (fun _ => ?_)⟩
           simp only [cast_eq]
           refine ⟨fun hres ref href => by
-              cases b₁ <;> simp [CmpOp.evalBool] at hres <;>
-                first | exact hbt rfl ref href | exact hbf rfl ref href,
+              cases b₁ <;> dsimp only [CmpOp.evalBool] at hres <;>
+                cases hres <;> first | exact hbt rfl ref href | exact hbf rfl ref href,
             fun hres ref href => by
-              cases b₁ <;> simp [CmpOp.evalBool] at hres <;>
-                first | exact hbt rfl ref href | exact hbf rfl ref href,
+              cases b₁ <;> dsimp only [CmpOp.evalBool] at hres <;>
+                cases hres <;> first | exact hbt rfl ref href | exact hbf rfl ref href,
             fun kb hkb => ?_⟩
           first
           | (have := hbkb kb hkb; subst this; cases b₁ <;> rfl)

@@ -154,7 +154,8 @@ theorem supportsTy_bool {lt : LegalTarget} : lt.supportsTy .bool = true := by
   simp [LegalTarget.supportsTy]
 
 macro "tflat_op_ss" hv:ident : tactic => `(tactic| (
-  simp only [LegalTarget.supportsOpCode, Bool.and_eq_true]; repeat' constructor
+  dsimp only [LegalTarget.supportsOpCode]; try simp only [Bool.and_eq_true]
+  repeat' constructor
   all_goals first
     | assumption | exact supportsTy_le64 $hv (by omega) | exact supportsTy_bool | decide))
 
@@ -184,7 +185,7 @@ local macro "tflat_bulk_op_ss" hv:ident : tactic => `(tactic| first
   | exact (Bool.and_eq_true _ _).mpr
       ⟨supportsTy_le64 $hv (by omega), supportsTy_le64 $hv (by omega)⟩
   | exact supportsTy_le64 $hv (by omega)
-  | (simp only [LegalTarget.supportsOpCode]; exact supportsTy_bool)
+  | (dsimp only [LegalTarget.supportsOpCode]; exact supportsTy_bool)
   | exact supportsTy_bool)
 
 local macro "tflat_bulk_step_ss" hv:ident : tactic => `(tactic| first

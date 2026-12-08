@@ -69,7 +69,7 @@ theorem legalUnaryTree_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs 
     hF f hP x _ hxs.1 fun Γ' r hExt hr => hk Γ' (r, ()) hExt ⟨hr, trivial⟩
   | .pair t1 t2, Γ, hP, xs, hxs, k, hk => by
     obtain ⟨hP1, hP2⟩ := hP_pair t1 t2 hP
-    simp only [legalUnaryTree]
+    dsimp only [legalUnaryTree]
     split
     · next hp =>
       by_cases hvs : vecSupported (.pair t1 t2) = true
@@ -138,7 +138,7 @@ theorem legalBswapTree_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs 
       (toTFlat (legalBswapTree target t xs k) Γ.length Δ.length).isLegal target Γ Δ = true := by
   intro t Γ hsupp xs hxs k hk
   have h64 := valid_mem64 hv
-  simp only [legalBswapTree]
+  dsimp only [legalBswapTree]
   by_cases hbs : t.bswapOk = true
   · simp only [hbs, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
     refine legalUnaryTree_isLegal target (fun u => target.supportsTy u = true ∧ u.bswapOk = true)
@@ -232,7 +232,7 @@ theorem legalTernaryTree_isLegal (target : LegalTarget) {Δ : List (List Ty)} {r
     hF f hP a b c _ hxs.1 hys.1 hzs.1 fun Γ' r hExt hr => hk Γ' (r, ()) hExt ⟨hr, trivial⟩
   | .pair t1 t2, Γ, hP, xs, ys, zs, hxs, hys, hzs, k, hk => by
     obtain ⟨hP1, hP2⟩ := hP_pair t1 t2 hP
-    simp only [legalTernaryTree]
+    dsimp only [legalTernaryTree]
     split
     · next hp =>
       by_cases hvs : vecSupported (.pair t1 t2) = true
@@ -352,7 +352,7 @@ theorem legalBinTree_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs : 
     hF f hP a b _ hxs.1 hys.1 fun Γ' r hExt hr => hk Γ' (r, ()) hExt ⟨hr, trivial⟩
   | .pair t1 t2, Γ, hP, xs, ys, rawRhs, hxs, hys, k, hk => by
     obtain ⟨hP1, hP2⟩ := hP_pair t1 t2 hP
-    simp only [legalBinTree]
+    dsimp only [legalBinTree]
     split
     · next hp =>
       have hxs' := ArgsNormal_packedToTup hp hxs
@@ -456,7 +456,7 @@ theorem legalBinTree_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs : 
                             idxArg Γ.length
                             (.imm (splatBits w (BitVec.ofNat w (w - s)) (.pair t1 t2))),
                             ()) = true := by
-                        simp [idxArg, isUniformImmShift, husR]
+                        dsimp only [idxArg, isUniformImmShift]; simp [husR]
                       refine isLegal_let_op2_normal target (.rotr (.pair t1 t2))
                         (packedToTup hp xs).1 (.imm _) _ rfl
                         (by rw [hunifR]; simp [LegalTarget.isLegalOp, hp, hsup]) hxs'.1 hp hp ?_
@@ -492,14 +492,15 @@ theorem legalBinTree_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs : 
                             idxArg Γ.length
                             (.imm (splatBits w (BitVec.ofNat w (w - s)) (.pair t1 t2))),
                             ()) = true := by
-                        simp [idxArg, isUniformImmShift, husR]
+                        dsimp only [idxArg, isUniformImmShift]; simp [husR]
                       refine isLegal_let_op2_normal target (.rotr (.pair t1 t2))
                         (packedToTup hp xs).1 (.imm _) _ rfl
                         (by rw [hunifR]; simp [LegalTarget.isLegalOp, hp, hsup'.1]) hxs'.1 hp hp ?_
                       let Γ1 := (.pair t1 t2, VarKind.normal) :: Γ
                       refine isLegal_let_op2_normal target (.and (.pair t1 t2)) (.var Γ.length)
                         (.imm _) _ rfl
-                        (by simp [LegalTarget.isLegalOp, isUniformImmShift, hp, hsup'.2])
+                        (by dsimp only [isUniformImmShift]
+                            simp [LegalTarget.isLegalOp, hp, hsup'.2])
                           (ArgNormal.head target Γ hp) hp hp ?_
                       let Γ2 := (.pair t1 t2, VarKind.normal) :: Γ1
                       exact hk Γ2 (tupToPacked hp (.var Γ1.length, ()))
@@ -605,15 +606,15 @@ theorem legalCmpTree_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs : 
   cases t with
   | bool =>
     rcases xs with ⟨a, ⟨⟩⟩; rcases ys with ⟨b, ⟨⟩⟩
-    simp only [legalCmpTree]
+    dsimp only [legalCmpTree]
     exact leafBool a b hxs.1 hys.1 fun Γ' r hExt hr => hk Γ' (r, ()) hExt ⟨hr, trivial⟩
   | bits n =>
     rcases xs with ⟨a, ⟨⟩⟩; rcases ys with ⟨b, ⟨⟩⟩
-    simp only [legalCmpTree]
+    dsimp only [legalCmpTree]
     exact leafBits n a b hsupp hxs.1 hys.1 fun Γ' r hExt hr => hk Γ' (r, ()) hExt ⟨hr, trivial⟩
-  | float _ => simp [legalCmpTree, toTFlat_hlt]
+  | float _ => dsimp only [legalCmpTree]; simp [toTFlat_hlt]
   | pair t1 t2 =>
-    simp only [legalCmpTree]
+    dsimp only [legalCmpTree]
     refine splitLegalToLeaves_isLegal target (.pair t1 t2) xs hxs fun Γ1 fx hExt1 hfx => ?_
     refine splitLegalToLeaves_isLegal target (.pair t1 t2) ys (hys.mono hExt1) fun Γ2 fy hExt2
       hfy => ?_
@@ -633,7 +634,7 @@ theorem legalCmpTree_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs : 
       | bits n =>
         intro Γ' hPu (a, ()) (b, ()) ha hb cont hcont
         exact leafBits n a b hPu ha.1 hb.1 fun Γ'' r hExt hr => hcont Γ'' (r, ()) hExt ⟨hr, trivial⟩
-      | float _ => intro _ _ _ _ _ _ _ _; simp [legalCmpTree.goMask, toTFlat_hlt]
+      | float _ => intro _ _ _ _ _ _ _ _; dsimp only [legalCmpTree.goMask]; simp [toTFlat_hlt]
       | pair u1 u2 ih1 ih2 =>
         intro Γ' hPu fxu fyu hfxu hfyu cont hcont
         simp only [LegalTarget.supportsTy, Bool.and_eq_true] at hPu
@@ -655,18 +656,18 @@ theorem legalFCmpTree_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs :
       (toTFlat (legalFCmpTree target o t xs ys k) Γ.length Δ.length).isLegal target Γ Δ = true := by
   intro t Γ hsupp xs ys hxs hys k hk
   cases t with
-  | bool => simp [legalFCmpTree, toTFlat_hlt]
-  | bits _ => simp [legalFCmpTree, toTFlat_hlt]
+  | bool => dsimp only [legalFCmpTree]; simp [toTFlat_hlt]
+  | bits _ => dsimp only [legalFCmpTree]; simp [toTFlat_hlt]
   | float f =>
     rcases xs with ⟨a, ⟨⟩⟩; rcases ys with ⟨b, ⟨⟩⟩
     have hf : f ∈ target.floatFmts :=
       (by simpa [LegalTarget.supportsTy] using hsupp : f ∈ target.floatFmts ∧ f.width ≤ 64).1
-    simp only [legalFCmpTree]
+    dsimp only [legalFCmpTree]
     refine isLegal_let_op2_normal target (.fcmp o (.float f)) a b _ rfl
       (by simp [LegalTarget.isLegalOp, hf]) hxs.1 hys.1 rfl ?_
     exact hk _ (.var Γ.length, ()) (CtxExtends.cons _ _) ⟨ArgNormal.head target Γ rfl, trivial⟩
   | pair t1 t2 =>
-    simp only [legalFCmpTree]
+    dsimp only [legalFCmpTree]
     refine splitLegalToLeaves_isLegal target (.pair t1 t2) xs hxs fun Γ1 fx hExt1 hfx => ?_
     refine splitLegalToLeaves_isLegal target (.pair t1 t2) ys (hys.mono hExt1) fun Γ2 fy hExt2
       hfy => ?_
@@ -680,13 +681,13 @@ theorem legalFCmpTree_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs :
           Γ' Δ = true := by
       intro u
       induction u with
-      | bool => intro _ _ _ _ _ _ _ _; simp [legalFCmpTree.goFCmp, toTFlat_hlt]
-      | bits _ => intro _ _ _ _ _ _ _ _; simp [legalFCmpTree.goFCmp, toTFlat_hlt]
+      | bool => intro _ _ _ _ _ _ _ _; dsimp only [legalFCmpTree.goFCmp]; simp [toTFlat_hlt]
+      | bits _ => intro _ _ _ _ _ _ _ _; dsimp only [legalFCmpTree.goFCmp]; simp [toTFlat_hlt]
       | float f =>
         intro Γ' hPu (a, ()) (b, ()) ha hb cont hcont
         have hfp : f ∈ target.floatFmts :=
           (by simpa [LegalTarget.supportsTy] using hPu : f ∈ target.floatFmts ∧ f.width ≤ 64).1
-        simp only [legalFCmpTree.goFCmp]
+        dsimp only [legalFCmpTree.goFCmp]
         refine isLegal_let_op2_normal target (.fcmp o (.float f)) a b _ rfl
           (by simp [LegalTarget.isLegalOp, hfp]) ha.1 hb.1 rfl ?_
         exact hcont _ (.var Γ'.length, ()) (CtxExtends.cons _ _)
@@ -731,14 +732,14 @@ theorem legalSelectTree_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs
   cases t with
   | bool =>
     rcases xs with ⟨a, ⟨⟩⟩; rcases ys with ⟨b, ⟨⟩⟩
-    simp only [legalSelectTree]
+    dsimp only [legalSelectTree]
     exact leafBool c a b hc hxs.1 hys.1 fun Γ' r hExt hr => hk Γ' (r, ()) hExt ⟨hr, trivial⟩
   | bits n =>
     rcases xs with ⟨a, ⟨⟩⟩; rcases ys with ⟨b, ⟨⟩⟩
     have hw := widenWidth_mem_of_supports hsupp
     have hlegW : target.isLegalTy (.bits (target.widenWidth n)) = true := by
       simpa [LegalTarget.isLegalTy] using hw
-    simp only [legalSelectTree]
+    dsimp only [legalSelectTree]
     refine isLegal_let_op3_normal target (.select (.bits (target.widenWidth n))) c a b _ rfl
       (by simp [LegalTarget.isLegalOp, hw]) hc hxs.1 hys.1 hlegW ?_
     exact hk _ (.var Γ.length, ()) (CtxExtends.cons _ _) ⟨ArgNormal.head target Γ hlegW, trivial⟩
@@ -747,12 +748,12 @@ theorem legalSelectTree_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs
     have hf : f ∈ target.floatFmts :=
       (by simpa [LegalTarget.supportsTy] using hsupp : f ∈ target.floatFmts ∧ f.width ≤ 64).1
     have hlegF : target.isLegalTy (.float f) = true := by simpa [LegalTarget.isLegalTy] using hf
-    simp only [legalSelectTree]
+    dsimp only [legalSelectTree]
     refine isLegal_let_op3_normal target (.select (.float f)) c a b _ rfl
       (by simp [LegalTarget.isLegalOp, hf]) hc hxs.1 hys.1 hlegF ?_
     exact hk _ (.var Γ.length, ()) (CtxExtends.cons _ _) ⟨ArgNormal.head target Γ hlegF, trivial⟩
   | pair t1 t2 =>
-    simp only [legalSelectTree]
+    dsimp only [legalSelectTree]
     refine splitLegalToLeaves_isLegal target (.pair t1 t2) xs hxs fun Γ1 fx hExt1 hfx => ?_
     refine splitLegalToLeaves_isLegal target (.pair t1 t2) ys (hys.mono hExt1) fun Γ2 fy hExt2
       hfy => ?_
@@ -776,7 +777,7 @@ theorem legalSelectTree_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs
         have hw := widenWidth_mem_of_supports hPu
         have hlegW : target.isLegalTy (.bits (target.widenWidth n)) = true := by
           simpa [LegalTarget.isLegalTy] using hw
-        simp only [legalSelectTree.goSel]
+        dsimp only [legalSelectTree.goSel]
         refine isLegal_let_op3_normal target (.select (.bits (target.widenWidth n))) c a b _ rfl
           (by simp [LegalTarget.isLegalOp, hw]) (hc.mono hExt') ha.1 hb.1 hlegW ?_
         exact hcont _ (.var Γ'.length, ()) (CtxExtends.cons _ _)
@@ -786,7 +787,7 @@ theorem legalSelectTree_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs
         have hf : f ∈ target.floatFmts :=
           (by simpa [LegalTarget.supportsTy] using hPu : f ∈ target.floatFmts ∧ f.width ≤ 64).1
         have hlegF : target.isLegalTy (.float f) = true := by simpa [LegalTarget.isLegalTy] using hf
-        simp only [legalSelectTree.goSel]
+        dsimp only [legalSelectTree.goSel]
         refine isLegal_let_op3_normal target (.select (.float f)) c a b _ rfl
           (by simp [LegalTarget.isLegalOp, hf]) (hc.mono hExt') ha.1 hb.1 hlegF ?_
         exact hcont _ (.var Γ'.length, ()) (CtxExtends.cons _ _)
@@ -832,14 +833,14 @@ theorem legalBlendTree_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs 
   cases t with
   | bool =>
     rcases ms with ⟨c, ⟨⟩⟩; rcases xs with ⟨a, ⟨⟩⟩; rcases ys with ⟨b, ⟨⟩⟩
-    simp only [legalBlendTree]
+    dsimp only [legalBlendTree]
     exact leafBool c a b hms.1 hxs.1 hys.1 fun Γ' r hExt hr => hk Γ' (r, ()) hExt ⟨hr, trivial⟩
   | bits n =>
     rcases ms with ⟨c, ⟨⟩⟩; rcases xs with ⟨a, ⟨⟩⟩; rcases ys with ⟨b, ⟨⟩⟩
     have hw := widenWidth_mem_of_supports hsupp
     have hlegW : target.isLegalTy (.bits (target.widenWidth n)) = true := by
       simpa [LegalTarget.isLegalTy] using hw
-    simp only [legalBlendTree]
+    dsimp only [legalBlendTree]
     refine isLegal_let_op3_normal target (.select (.bits (target.widenWidth n))) c a b _ rfl
       (by simp [LegalTarget.isLegalOp, hw]) hms.1 hxs.1 hys.1 hlegW ?_
     exact hk _ (.var Γ.length, ()) (CtxExtends.cons _ _) ⟨ArgNormal.head target Γ hlegW, trivial⟩
@@ -848,12 +849,12 @@ theorem legalBlendTree_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs 
     have hf : f ∈ target.floatFmts :=
       (by simpa [LegalTarget.supportsTy] using hsupp : f ∈ target.floatFmts ∧ f.width ≤ 64).1
     have hlegF : target.isLegalTy (.float f) = true := by simpa [LegalTarget.isLegalTy] using hf
-    simp only [legalBlendTree]
+    dsimp only [legalBlendTree]
     refine isLegal_let_op3_normal target (.select (.float f)) c a b _ rfl
       (by simp [LegalTarget.isLegalOp, hf]) hms.1 hxs.1 hys.1 hlegF ?_
     exact hk _ (.var Γ.length, ()) (CtxExtends.cons _ _) ⟨ArgNormal.head target Γ hlegF, trivial⟩
   | pair t1 t2 =>
-    simp only [legalBlendTree]
+    dsimp only [legalBlendTree]
     refine splitLegalToLeaves_isLegal target (Ty.mask (.pair t1 t2)) ms hms fun Γ1 fm hExt1 hfm =>
       ?_
     refine splitLegalToLeaves_isLegal target (.pair t1 t2) xs (hxs.mono hExt1) fun Γ2 fx hExt2
@@ -880,7 +881,7 @@ theorem legalBlendTree_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs 
         have hw := widenWidth_mem_of_supports hPu
         have hlegW : target.isLegalTy (.bits (target.widenWidth n)) = true := by
           simpa [LegalTarget.isLegalTy] using hw
-        simp only [legalBlendTree.goBlend]
+        dsimp only [legalBlendTree.goBlend]
         refine isLegal_let_op3_normal target (.select (.bits (target.widenWidth n))) c a b _ rfl
           (by simp [LegalTarget.isLegalOp, hw]) hc.1 ha.1 hb.1 hlegW ?_
         exact hcont _ (.var Γ'.length, ()) (CtxExtends.cons _ _)
@@ -890,7 +891,7 @@ theorem legalBlendTree_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs 
         have hf : f ∈ target.floatFmts :=
           (by simpa [LegalTarget.supportsTy] using hPu : f ∈ target.floatFmts ∧ f.width ≤ 64).1
         have hlegF : target.isLegalTy (.float f) = true := by simpa [LegalTarget.isLegalTy] using hf
-        simp only [legalBlendTree.goBlend]
+        dsimp only [legalBlendTree.goBlend]
         refine isLegal_let_op3_normal target (.select (.float f)) c a b _ rfl
           (by simp [LegalTarget.isLegalOp, hf]) hc.1 ha.1 hb.1 hlegF ?_
         exact hcont _ (.var Γ'.length, ()) (CtxExtends.cons _ _)

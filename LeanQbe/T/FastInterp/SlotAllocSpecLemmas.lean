@@ -100,7 +100,7 @@ public theorem remapSlots_ne_call {src : Slot → Slot} {d0 d1 argB retB resB : 
     ∀ f a r, remapSlots src d0 d1 argB retB resB ins ≠ .call f a r := by
   intro f a r hc
   cases hins : ins <;> rw [hins] at hnc hc <;>
-    first | exact absurd rfl (hnc _ _ _) | simp [remapSlots] at hc
+    first | exact absurd rfl (hnc _ _ _) | (dsimp only [remapSlots] at hc; cases hc)
 
 
 public theorem certRel_of_edge_match {P : Prog} (ctx : SlotAllocCtx P) {idx t : Nat}
@@ -499,7 +499,7 @@ public theorem finish_same {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.State}
   have hnd : ∀ v, isDefSlot P.fns ins v = false := fun v => by
     have ⟨_, hnd⟩ := saDescrNoDef_props (fns := P.fns) (d := ins.sem)
       (by rwa [← instrDef0?_eq_descr])
-      (fun fn a r h => hnc fn a r (by cases ins <;> simp_all [Instr.sem]))
+      (fun fn a r h => hnc fn a r (by cases ins <;> dsimp only [Instr.sem] at h <;> simp_all))
     rw [sa_isDefSlot_eq_descr]; exact hnd v
   have hvc_eq := nextOutVC_eq_of_noDef P.fns ((certAt ctx hidx).vConst.getD k #[]) h0 hnc
   have hp_eq := nextOutPhys_eq_of_noDef P.fns pcA peA h0' hnc'
@@ -799,7 +799,9 @@ private theorem spec_select_copy_ok {P : Prog} (ctx : SlotAllocCtx P) {s s'A : A
     ∃ s₁ s₁', AVM.step P s = .next s₁ ∧ AVM.step ctx.P' s'A = .next s₁' ∧
       StateRel_S ctx s₁ s₁' := by
   simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf_ins
-  simp only [sa_forEachUse_eq_descr, Instr.sem, saDescrForEachUse, Bool.and_eq_true] at huse
+  rw [sa_forEachUse_eq_descr] at huse
+  dsimp only [Instr.sem, saDescrForEachUse] at huse
+  simp only [Bool.and_eq_true] at huse
   cases hcv : ((certAt ctx hidx).vConst.getD k #[]).getD cond.toNat none with
   | none =>
     have hcv' := hcv; simp only [Array.getD] at hcv' hm; rw [hcv'] at hm; simp at hm
@@ -890,7 +892,9 @@ private theorem step_spec_alu_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM
     | addM sd a b m =>
       simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hspec
       simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf_ins hwf'
-      simp only [sa_forEachUse_eq_descr, Instr.sem, saDescrForEachUse, Bool.and_eq_true] at huse
+      rw [sa_forEachUse_eq_descr] at huse
+      dsimp only [Instr.sem, saDescrForEachUse] at huse
+      simp only [Bool.and_eq_true] at huse
       rcases hspec with ⟨⟨rfl, rfl⟩, hbr⟩
       exact spec_comm_bin_ok ctx hidx hk sd d0' hins hs_pc hs'_pc hs_rc hs'_rc hmem hfrA hstk hevN
         rfl rfl rfl rfl hwf_ins.1.1 (hns'_eq ▸ hwf'.1) rfl rfl hwf_ins.1.2 hwf_ins.2 huse.1 huse.2
@@ -910,7 +914,9 @@ private theorem step_spec_alu_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM
     | subM sd a b m =>
       simp only [Bool.and_eq_true, beq_iff_eq] at hspec
       simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf_ins hwf'
-      simp only [sa_forEachUse_eq_descr, Instr.sem, saDescrForEachUse, Bool.and_eq_true] at huse
+      rw [sa_forEachUse_eq_descr] at huse
+      dsimp only [Instr.sem, saDescrForEachUse] at huse
+      simp only [Bool.and_eq_true] at huse
       rcases hspec with ⟨⟨⟨⟨rfl, rfl⟩, hbv⟩, rfl⟩, hm⟩
       have hfr_a := certFrameRel_get hfrA hwf_ins.1.2 huse.1 (by simpa using hm)
       have hb_v := hvc_ok b hwf_ins.2 imm hbv
@@ -927,7 +933,9 @@ private theorem step_spec_alu_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM
     | subM sd a b m =>
       simp only [Bool.and_eq_true, beq_iff_eq] at hspec
       simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf_ins hwf'
-      simp only [sa_forEachUse_eq_descr, Instr.sem, saDescrForEachUse, Bool.and_eq_true] at huse
+      rw [sa_forEachUse_eq_descr] at huse
+      dsimp only [Instr.sem, saDescrForEachUse] at huse
+      simp only [Bool.and_eq_true] at huse
       rcases hspec with ⟨⟨⟨⟨rfl, rfl⟩, hav⟩, rfl⟩, hm⟩
       have hfr_b := certFrameRel_get hfrA hwf_ins.2 huse.2 (by simpa using hm)
       have ha_v := hvc_ok a hwf_ins.1.2 0 hav
@@ -944,7 +952,9 @@ private theorem step_spec_alu_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM
     | mulM sd a b m =>
       simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hspec
       simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf_ins hwf'
-      simp only [sa_forEachUse_eq_descr, Instr.sem, saDescrForEachUse, Bool.and_eq_true] at huse
+      rw [sa_forEachUse_eq_descr] at huse
+      dsimp only [Instr.sem, saDescrForEachUse] at huse
+      simp only [Bool.and_eq_true] at huse
       rcases hspec with ⟨⟨rfl, rfl⟩, hbr⟩
       exact spec_comm_bin_ok ctx hidx hk sd d0' hins hs_pc hs'_pc hs_rc hs'_rc hmem hfrA hstk hevN
         rfl rfl rfl rfl hwf_ins.1.1 (hns'_eq ▸ hwf'.1) rfl rfl hwf_ins.1.2 hwf_ins.2 huse.1 huse.2
@@ -964,7 +974,9 @@ private theorem step_spec_alu_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM
     | and sd a b =>
       simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hspec
       simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf_ins hwf'
-      simp only [sa_forEachUse_eq_descr, Instr.sem, saDescrForEachUse, Bool.and_eq_true] at huse
+      rw [sa_forEachUse_eq_descr] at huse
+      dsimp only [Instr.sem, saDescrForEachUse] at huse
+      simp only [Bool.and_eq_true] at huse
       rcases hspec with ⟨rfl, hbr⟩
       exact spec_comm_bin_ok ctx hidx hk sd d0' hins hs_pc hs'_pc hs_rc hs'_rc hmem hfrA hstk hevN
         rfl rfl rfl rfl hwf_ins.1.1 (hns'_eq ▸ hwf'.1) rfl rfl hwf_ins.1.2 hwf_ins.2 huse.1 huse.2
@@ -984,7 +996,9 @@ private theorem step_spec_alu_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM
     | or sd a b =>
       simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hspec
       simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf_ins hwf'
-      simp only [sa_forEachUse_eq_descr, Instr.sem, saDescrForEachUse, Bool.and_eq_true] at huse
+      rw [sa_forEachUse_eq_descr] at huse
+      dsimp only [Instr.sem, saDescrForEachUse] at huse
+      simp only [Bool.and_eq_true] at huse
       rcases hspec with ⟨rfl, hbr⟩
       exact spec_comm_bin_ok ctx hidx hk sd d0' hins hs_pc hs'_pc hs_rc hs'_rc hmem hfrA hstk hevN
         rfl rfl rfl rfl hwf_ins.1.1 (hns'_eq ▸ hwf'.1) rfl rfl hwf_ins.1.2 hwf_ins.2 huse.1 huse.2
@@ -1004,7 +1018,9 @@ private theorem step_spec_alu_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM
     | xor sd a b =>
       simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hspec
       simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf_ins hwf'
-      simp only [sa_forEachUse_eq_descr, Instr.sem, saDescrForEachUse, Bool.and_eq_true] at huse
+      rw [sa_forEachUse_eq_descr] at huse
+      dsimp only [Instr.sem, saDescrForEachUse] at huse
+      simp only [Bool.and_eq_true] at huse
       rcases hspec with ⟨rfl, hbr⟩
       exact spec_comm_bin_ok ctx hidx hk sd d0' hins hs_pc hs'_pc hs_rc hs'_rc hmem hfrA hstk hevN
         rfl rfl rfl rfl hwf_ins.1.1 (hns'_eq ▸ hwf'.1) rfl rfl hwf_ins.1.2 hwf_ins.2 huse.1 huse.2
@@ -1024,7 +1040,9 @@ private theorem step_spec_alu_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM
     | shlM sd a b n m =>
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hspec
       simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf_ins hwf'
-      simp only [sa_forEachUse_eq_descr, Instr.sem, saDescrForEachUse, Bool.and_eq_true] at huse
+      rw [sa_forEachUse_eq_descr] at huse
+      dsimp only [Instr.sem, saDescrForEachUse] at huse
+      simp only [Bool.and_eq_true] at huse
       rcases hspec with ⟨⟨⟨rfl, rfl⟩, _⟩, hm⟩
       exact spec_shiftI_ok ctx hidx hk sd d0' hins hs_pc hs'_pc hs_rc hs'_rc hmem hfrA hstk hevN
         rfl rfl rfl rfl hwf_ins.1.1.1 (hns'_eq ▸ hwf'.1.1) rfl rfl hwf_ins.1.1.2 hwf_ins.1.2
@@ -1040,7 +1058,9 @@ private theorem step_spec_alu_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM
     | lshr sd a b n =>
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hspec
       simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf_ins hwf'
-      simp only [sa_forEachUse_eq_descr, Instr.sem, saDescrForEachUse, Bool.and_eq_true] at huse
+      rw [sa_forEachUse_eq_descr] at huse
+      dsimp only [Instr.sem, saDescrForEachUse] at huse
+      simp only [Bool.and_eq_true] at huse
       rcases hspec with ⟨⟨rfl, _⟩, hm⟩
       exact spec_shiftI_ok ctx hidx hk sd d0' hins hs_pc hs'_pc hs_rc hs'_rc hmem hfrA hstk hevN
         rfl rfl rfl rfl hwf_ins.1.1.1 (hns'_eq ▸ hwf'.1.1) rfl rfl hwf_ins.1.1.2 hwf_ins.1.2
@@ -1056,7 +1076,9 @@ private theorem step_spec_alu_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM
     | cmp o sd a b sh =>
       simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hspec
       simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf_ins hwf'
-      simp only [sa_forEachUse_eq_descr, Instr.sem, saDescrForEachUse, Bool.and_eq_true] at huse
+      rw [sa_forEachUse_eq_descr] at huse
+      dsimp only [Instr.sem, saDescrForEachUse] at huse
+      simp only [Bool.and_eq_true] at huse
       rcases hspec with ⟨⟨⟨rfl, rfl⟩, rfl⟩,
         ⟨⟨⟨rfl, hbv⟩, rfl⟩, hm⟩ | ⟨⟨⟨rfl, hav⟩, rfl⟩, hm⟩⟩
       · have hfr_a := certFrameRel_get hfrA hwf_ins.1.1.1.2 huse.1 (by simpa using hm)
@@ -1273,7 +1295,9 @@ private theorem step_spec_br_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.
     have hfoldF : isFoldBr = false := by rw [hfold_eq]; simp
     subst hfoldF
     simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf_ins htgt_ok
-    simp only [sa_forEachUse_eq_descr, Instr.sem, saDescrForEachUse, Bool.and_eq_true] at huse
+    rw [sa_forEachUse_eq_descr] at huse
+    dsimp only [Instr.sem, saDescrForEachUse] at huse
+    simp only [Bool.and_eq_true] at huse
     exact spec_br_eq_ok ctx hidx hk hins hs_pc hs'_pc hs_rc hs'_rc hmem hc hc' hfrA hstk htgt_ok
       hfall hwf_ins.1.1 hwf_ins.1.2 huse.1 huse.2 rfl (fun _ _ _ h => by cases h)
       rfl (fun _ _ _ h => by cases h) rfl
@@ -1291,7 +1315,9 @@ private theorem step_spec_br_sim {P : Prog} (ctx : SlotAllocCtx P) {s s'A : AVM.
     have hfoldF : isFoldBr = false := by rw [hfold_eq]; simp
     subst hfoldF
     simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hwf_ins htgt_ok
-    simp only [sa_forEachUse_eq_descr, Instr.sem, saDescrForEachUse, Bool.and_eq_true] at huse
+    rw [sa_forEachUse_eq_descr] at huse
+    dsimp only [Instr.sem, saDescrForEachUse] at huse
+    simp only [Bool.and_eq_true] at huse
     exact spec_br_eq_ok ctx hidx hk hins hs_pc hs'_pc hs_rc hs'_rc hmem hc hc' hfrA hstk htgt_ok
       hfall hwf_ins.1.1 hwf_ins.1.2 huse.1 huse.2 rfl (fun _ _ _ h => by cases h)
       rfl (fun _ _ _ h => by cases h) rfl
