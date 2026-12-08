@@ -302,18 +302,8 @@ private theorem nonSpLowEq_weaken_same {sp₀ : BitVec 64} {scrBases : List (Bit
     NonSpLowEq sp₀ scrBases curRa e₂ d₁ d₂ := by
   unfold CtEnv.leRegsOnly at hle; simp only [Bool.and_eq_true, List.all_eq_true] at hle
   obtain ⟨hgpr, hfl⟩ := hle
-  refine ⟨h.1, fun r => (h.2.1 r).mono (hgpr r (mem_allXRegs r)), fun hp => h.2.2 ?_⟩
-  cases h1 : e₁.flags <;> cases h2 : e₂.flags <;>
-    simp [h1, h2, Taint.le, Taint.isPub] at hfl hp ⊢
-
-private theorem taintVal_frameIndep {sp₀ sp₀' : BitVec 64} {scrBases : List (BitVec 64)}
-    {curRa curRa' : Int64} {t : Taint} {v₁ v₂ : BitVec 64}
-    (hi : t.isFrameIndep = true) (hv : TaintVal sp₀ scrBases curRa t v₁ v₂) :
-    TaintVal sp₀' scrBases curRa' t v₁ v₂ := by
-  cases t with
-  | pub | scrPtr _ _ => exact hv
-  | sec => trivial
-  | spRel _ | retAddr => cases hi
+  exact ⟨h.1, fun r => (h.2.1 r).mono (hgpr r (mem_allXRegs r)),
+    fun hp => h.2.2 (Taint.isPub_of_le hfl hp)⟩
 
 /-- Core multi-step constant-time lockstep theorem for AArch64 `ctCheckProg` across loops,
 branches, and nested `BL` calls (strong induction on `(len, code.length - k)`). -/
@@ -561,11 +551,10 @@ private theorem ctCheckWalk_sound {img : CodeImage} {baseAddr topRa : Int64} {h 
                             rw [hr]; exact ⟨hlr1, hlr2⟩
                           · simp only [xreg_beq_false h30, Bool.false_eq_true, ↓reduceIte,
                               Bool.and_eq_true] at hr
-                            exact taintVal_frameIndep hr.2 ((hgprCall r h30).mono hr.1)
+                            exact ((hgprCall r h30).mono hr.1).frameIndep hr.2
                         · rw [hcalSp]
                           simp [TaintVal, hsp1, hsp2, calSp₀]
-                        · cases h1 : env.flags <;> cases h2 : calSpec.entryEnv.flags <;>
-                            simp [h1, h2, Taint.le, Taint.isPub] at hleFl hp ⊢
+                        · exact Taint.isPub_of_le hleFl hp
                         · unfold CtEnv.lookupSlot at hp; rw [hcalSlots] at hp; cases hp
                       obtain ⟨m1, trCal, tr1c, tr2c, ret₁, ret₂, hm1lt, rfl, rfl, hretPc1, hretPc2,
                         hretSp1, hretSp2, hretNr, hretPres, hrest1c, hrest2c⟩ :=
@@ -575,8 +564,8 @@ private theorem ctCheckWalk_sound {img : CodeImage} {baseAddr topRa : Int64} {h 
                           (by omega) hcalEntryChk.1 hcalLow hrest1 hrest2
                       have hpostLow : CtLowEq sp₀ (scrBufs.map Prod.fst) curRa
                           (postCallEnv env calSpec.postEnv) ret₁.data ret₂.data := by
-                        refine ⟨fun r => taintVal_frameIndep (hPostIndep r (mem_allXRegs r))
-                          (hretNr.2.1 r), ?_, hretNr.2.2, hretNr.1, fun sOff hp => ?_⟩
+                        refine ⟨fun r => (hretNr.2.1 r).frameIndep (hPostIndep r (mem_allXRegs r)),
+                          ?_, hretNr.2.2, hretNr.1, fun sOff hp => ?_⟩
                         · unfold postCallEnv; dsimp only; rw [hspBef]
                           exact ⟨hretSp1, hretSp2⟩
                         · have hmemSlot : ∃ q ∈ env.slots, q.1 = sOff := by

@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Logic.Arith
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
 
 /-!
@@ -29,6 +30,7 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
+open scoped LeanQbe.T.LimbGrind
 
 /-! ## 1. Basic `BitVec 64` & `clz64` Normalization Lemmas -/
 
@@ -197,129 +199,77 @@ public theorem inv21_guard_cases {d1 v : BitVec 64} (hd : 2 ^ 63 ≤ d1.toNat) :
       (Nat.mul_lt_mul_of_pos_right hvLt (show 0 < d1.toNat by omega))
   have hP : (2 ^ 64 + v.toNat) * d1.toNat =
       2 ^ 64 * ((BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat + d1.toNat) +
-        (v * d1).toNat := by
-    let pHi := (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat
-    let pLo := (v * d1).toNat
-    have hm : pLo + 2 ^ 64 * pHi = v.toNat * d1.toNat := hmul
-    calc (2 ^ 64 + v.toNat) * d1.toNat
-      _ = 2 ^ 64 * d1.toNat + v.toNat * d1.toNat := Nat.add_mul _ _ _
-      _ = 2 ^ 64 * d1.toNat + (pLo + 2 ^ 64 * pHi) := by rw [← hm]
-      _ = (2 ^ 64 * pHi + 2 ^ 64 * d1.toNat) + pLo := by omega
-      _ = 2 ^ 64 * (pHi + d1.toNat) + pLo := by rw [← Nat.mul_add]
+        (v * d1).toNat := by grind
   have hhiWrap : (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64) + d1).ult d1 = true ↔
       2 ^ 64 ≤ (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat + d1.toNat := by
     rw [BitVec.ult, decide_eq_true_eq, BitVec.toNat_add]
     have hp := (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).isLt
     by_cases hge : 2 ^ 64 ≤ (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat + d1.toNat
-    · have hmod : ((BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat + d1.toNat) % 2 ^ 64 =
-          (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat + d1.toNat - 2 ^ 64 := by
-        rw [Nat.mod_eq_sub_mod hge, Nat.mod_eq_of_lt (by omega)]
-      rw [hmod]; constructor <;> intro <;> omega
-    · rw [Nat.mod_eq_of_lt (by omega)]; constructor <;> intro <;> omega
-  refine ⟨fun hlt => ?_, fun hge hor => ?_, fun hge hrHi hrLo => ?_⟩
-  · have hsumGe := hhiWrap.mp hlt
-    have hPge : 2 ^ 128 ≤ (2 ^ 64 + v.toNat) * d1.toNat := by
-      rw [hP]
-      have h1 : 2 ^ 64 * 2 ^ 64 ≤
-          2 ^ 64 * ((BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat + d1.toNat) :=
-        Nat.mul_le_mul_left _ hsumGe
-      have h2 : 2 ^ 64 * 2 ^ 64 = 2 ^ 128 := by decide
-      omega
-    have hvGt : (2 ^ 128 - 1) / d1.toNat - 2 ^ 64 < v.toNat := by
-      refine Classical.byContradiction fun hle => ?_
-      have hle' : v.toNat ≤ (2 ^ 128 - 1) / d1.toNat - 2 ^ 64 := by omega
-      have hm := Nat.mul_le_mul_right d1.toNat (Nat.add_le_add_left hle' (2 ^ 64))
-      omega
-    refine ⟨hvGt, ?_⟩
-    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by change 1 ≤ v.toNat; omega))]
-    rfl
-  · have hsumLt : (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat + d1.toNat < 2 ^ 64 := by
-      refine Classical.byContradiction fun hnot => ?_
-      have h := hhiWrap.mpr (by omega)
-      rw [hge] at h; cases h
+    · rw [Nat.mod_eq_sub_mod hge, Nat.mod_eq_of_lt (by omega)]; omega
+    · rw [Nat.mod_eq_of_lt (by omega)]; omega
+  have hrLoEq : (0xffffffffffffffff#64 - v * d1).toNat = 2 ^ 64 - 1 - (v * d1).toNat := by
+    have := (v * d1).isLt
+    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by change _ ≤ 2 ^ 64 - 1; omega))]; rfl
+  have hnoWrap (hge : (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64) + d1).ult d1 = false) :
+      (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat + d1.toNat < 2 ^ 64 ∧
+      (0xffffffffffffffff#64 - (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64) + d1)).toNat =
+        2 ^ 64 - 1 - ((BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat + d1.toNat) := by
+    have hsumLt : (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat + d1.toNat < 2 ^ 64 := by
+      apply Classical.byContradiction; intro hnot
+      exact Bool.false_ne_true (hge.symm.trans (hhiWrap.mpr (by omega)))
     have hhiEq : (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64) + d1).toNat =
         (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat + d1.toNat := by
       rw [BitVec.toNat_add, Nat.mod_eq_of_lt hsumLt]
-    have hrHiEq :
-        (0xffffffffffffffff#64 - (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64) + d1)).toNat =
-        2 ^ 64 - 1 - ((BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat + d1.toNat) := by
-      rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by
-        rw [hhiEq]; change _ ≤ 2 ^ 64 - 1; omega)), hhiEq]; rfl
-    have hrLoEq : (0xffffffffffffffff#64 - v * d1).toNat = 2 ^ 64 - 1 - (v * d1).toNat := by
-      have hloLt := (v * d1).isLt
-      rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by change _ ≤ 2 ^ 64 - 1; omega))]; rfl
+    refine ⟨hsumLt, ?_⟩
+    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by
+      rw [hhiEq]; change _ ≤ 2 ^ 64 - 1; omega)), hhiEq]; rfl
+  refine ⟨fun hlt => ?_, fun hge hor => ?_, fun hge hrHi hrLo => ?_⟩
+  · have hsumGe := hhiWrap.mp hlt
+    have hPge : 2 ^ 128 ≤ (2 ^ 64 + v.toNat) * d1.toNat := by
+      have := Nat.mul_le_mul_left (2 ^ 64) hsumGe
+      rw [hP, show (2 : Nat) ^ 128 = 2 ^ 64 * 2 ^ 64 by decide]; omega
+    have hvGt : (2 ^ 128 - 1) / d1.toNat - 2 ^ 64 < v.toNat := by
+      apply Classical.byContradiction; intro hle
+      have := Nat.mul_le_mul_right d1.toNat (Nat.add_le_add_left (Nat.not_lt.mp hle) (2 ^ 64))
+      omega
+    exact ⟨hvGt, by rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by change 1 ≤ _; omega))]; rfl⟩
+  · obtain ⟨hsumLt, hrHiEq⟩ := hnoWrap hge
+    have hloLt := (v * d1).isLt
     have hrem : 2 ^ 128 - 1 - (2 ^ 64 + v.toNat) * d1.toNat =
         2 ^ 64 * (0xffffffffffffffff#64 -
           (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64) + d1)).toNat +
           (0xffffffffffffffff#64 - v * d1).toNat := by
-      rw [hP, hrHiEq, hrLoEq]
-      have hloLt := (v * d1).isLt
-      have h128 : 2 ^ 128 - 1 = 2 ^ 64 * (2 ^ 64 - 1) + (2 ^ 64 - 1) := by decide
-      have hsub1 : 2 ^ 64 * (2 ^ 64 - 1 -
-          ((BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat + d1.toNat)) +
-          2 ^ 64 * ((BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat + d1.toNat) =
-          2 ^ 64 * (2 ^ 64 - 1) := by
-        rw [← Nat.mul_add]
-        exact congrArg (2 ^ 64 * ·) (Nat.sub_add_cancel (by omega))
-      omega
+      rw [hP, hrHiEq, hrLoEq, show 2 ^ 128 - 1 = 2 ^ 64 * (2 ^ 64 - 1) + (2 ^ 64 - 1) by decide]
+      have hsub1 := congrArg (2 ^ 64 * ·) (Nat.sub_add_cancel (n := 2 ^ 64 - 1) (by omega :
+        (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat + d1.toNat ≤ 2 ^ 64 - 1))
+      rw [Nat.mul_add] at hsub1; omega
     have hremGe : d1.toNat ≤ 2 ^ 128 - 1 - (2 ^ 64 + v.toNat) * d1.toNat := by
       rw [hrem]
       rcases hor with hne | hle
-      · have hpos : 1 ≤ (0xffffffffffffffff#64 -
-            (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64) + d1)).toNat :=
-          bv64_toNat_pos_of_ne hne
-        have hm : 2 ^ 64 * 1 ≤ 2 ^ 64 * (0xffffffffffffffff#64 -
-            (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64) + d1)).toNat :=
-          Nat.mul_le_mul_left _ hpos
-        omega
-      · rw [BitVec.ule, decide_eq_true_eq] at hle
-        omega
+      · have := Nat.mul_le_mul_left (2 ^ 64) (bv64_toNat_pos_of_ne hne); omega
+      · rw [BitVec.ule, decide_eq_true_eq] at hle; omega
     have hPlt : (2 ^ 64 + v.toNat) * d1.toNat < 2 ^ 128 := by
-      rw [hP]
-      have hloLt := (v * d1).isLt
-      have hm : 2 ^ 64 * ((BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat + d1.toNat) ≤
-          2 ^ 64 * (2 ^ 64 - 1) := Nat.mul_le_mul_left _ (by omega)
-      have h128 : 2 ^ 64 * (2 ^ 64 - 1) + 2 ^ 64 = 2 ^ 128 := by decide
-      omega
-    have hnextLe : (2 ^ 64 + v.toNat + 1) * d1.toNat ≤ 2 ^ 128 - 1 := by
-      rw [Nat.add_mul, Nat.one_mul]; omega
+      have := Nat.mul_le_mul_left (2 ^ 64) (by omega :
+        (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat + d1.toNat ≤ 2 ^ 64 - 1)
+      rw [hP, show (2 : Nat) ^ 128 = 2 ^ 64 * (2 ^ 64 - 1) + 2 ^ 64 by decide]; omega
     have hvLtTrue : v.toNat < (2 ^ 128 - 1) / d1.toNat - 2 ^ 64 := by
-      refine Classical.byContradiction fun hnot => ?_
-      have hm := Nat.mul_le_mul_right d1.toNat
+      apply Classical.byContradiction; intro hnot
+      have hnextLe : (2 ^ 64 + v.toNat + 1) * d1.toNat ≤ 2 ^ 128 - 1 := by
+        rw [Nat.add_mul, Nat.one_mul]; omega
+      have := Nat.mul_le_mul_right d1.toNat
         (show 2 ^ 64 + ((2 ^ 128 - 1) / d1.toNat - 2 ^ 64) + 1 ≤ 2 ^ 64 + v.toNat + 1 by omega)
       omega
-    refine ⟨hvLtTrue, ?_⟩
-    rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-      Nat.mod_eq_of_lt (by omega)]
-  · have hsumLt : (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat + d1.toNat < 2 ^ 64 := by
-      refine Classical.byContradiction fun hnot => ?_
-      have h := hhiWrap.mpr (by omega)
-      rw [hge] at h; cases h
-    have hhiEq : (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64) + d1).toNat =
-        (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat + d1.toNat := by
-      rw [BitVec.toNat_add, Nat.mod_eq_of_lt hsumLt]
-    have hrHi0 :
-        (0xffffffffffffffff#64 -
-          (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64) + d1)).toNat = 0 := by
-      rw [hrHi]; rfl
-    have hrHiEq :
-        (0xffffffffffffffff#64 - (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64) + d1)).toNat =
-        2 ^ 64 - 1 - ((BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat + d1.toNat) := by
-      rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by
-        rw [hhiEq]; change _ ≤ 2 ^ 64 - 1; omega)), hhiEq]; rfl
-    have hrLoEq : (0xffffffffffffffff#64 - v * d1).toNat = 2 ^ 64 - 1 - (v * d1).toNat := by
-      have hloLt := (v * d1).isLt
-      rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by change _ ≤ 2 ^ 64 - 1; omega))]; rfl
-    have hrLoLt : (0xffffffffffffffff#64 - v * d1).toNat < d1.toNat := by
-      rw [BitVec.ule, decide_eq_false_iff_not] at hrLo; omega
-    have hsumEq :
-        (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat + d1.toNat = 2 ^ 64 - 1 := by
-      omega
+    exact ⟨hvLtTrue, by rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+      Nat.mod_eq_of_lt (by omega)]⟩
+  · obtain ⟨hsumLt, hrHiEq⟩ := hnoWrap hge
+    have hrHi0 : (0xffffffffffffffff#64 -
+        (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64) + d1)).toNat = 0 := by rw [hrHi]; rfl
+    rw [BitVec.ule, decide_eq_false_iff_not] at hrLo
+    have hsumEq : (BitVec.ofNat 64 (v.toNat * d1.toNat / 2 ^ 64)).toNat + d1.toNat =
+        2 ^ 64 - 1 := by omega
     have hloLt := (v * d1).isLt
     have h128 : 2 ^ 64 * (2 ^ 64 - 1) + 2 ^ 64 = 2 ^ 128 := by decide
-    refine ⟨?_, ?_⟩
-    · rw [hP, hsumEq]; omega
-    · rw [Nat.add_mul, Nat.one_mul, hP, hsumEq]; omega
+    exact ⟨by rw [hP, hsumEq]; omega, by rw [Nat.add_mul, Nat.one_mul, hP, hsumEq]; omega⟩
 
 /-! ## 3. Exact Möller-Granlund Algorithm 4 (`div21_spec`) -/
 
@@ -374,17 +324,7 @@ public theorem div21_spec {u1 u0 d1 v : BitVec 64}
   -- T = (B + v) * u1 + u0 = B * qh1 + ql + B^2 * c1
   let T := (B + v.toNat) * u1.toNat + u0.toNat
   have hT_eq : T = ql.toNat + B * qh1.toNat + B * B * c1.toNat := by
-    have hc0' : c0.toNat * B + ql.toNat = ql0.toNat + u0.toNat := by
-      change c0.toNat * 2 ^ 64 + ql.toNat = ql0.toNat + u0.toNat + false.toNat
-      exact hc0
-    have hstep1 : B * (c1.toNat * B + qh1.toNat) = B * (qh0.toNat + u1.toNat + c0.toNat) :=
-      congrArg (B * ·) hc1
-    simp only [Nat.mul_add] at hstep1
-    rw [show B * (c1.toNat * B) = B * B * c1.toNat by ac_rfl,
-      show B * c0.toNat = c0.toNat * B from Nat.mul_comm _ _] at hstep1
-    have hT0 : T = B * u1.toNat + (ql0.toNat + B * qh0.toNat) + u0.toNat := by
-      dsimp only [T, ql0, qh0, B]; rw [Nat.add_mul, hmul]
-    omega
+    dsimp only [T, ql0, qh0, ql, qh1, c0, c1, B] at hc0 hc1 hmul ⊢; grind
   -- Show T < B^2, hence c1 = false and T = B * qh1 + ql
   have hT_lt : T < B * B := by
     have h1 : (B + v.toNat) * (u1.toNat + 1) ≤ (B + v.toNat) * d1.toNat :=
@@ -932,33 +872,22 @@ public theorem submul1_step1_nat (ri qh borrow oi : BitVec 64) :
   let br := decide (oi.toNat < t0.toNat + false.toNat)
   let hi := BitVec.ofNat 64 (ri.toNat * qh.toNat / 2 ^ 64)
   let o0 := oi - t0 - BitVec.ofNat 64 false.toNat
-  have hc' : c.toNat * 2 ^ 64 + t0.toNat = (ri * qh).toNat + borrow.toNat := by
-    change c.toNat * 2 ^ 64 + t0.toNat = (ri * qh).toNat + borrow.toNat + false.toNat
-    exact hc
-  have hbr' : o0.toNat + t0.toNat = oi.toNat + br.toNat * 2 ^ 64 := by
-    change o0.toNat + t0.toNat + false.toNat = oi.toNat + br.toNat * 2 ^ 64
-    exact hbr
   have hsum : o0.toNat + ri.toNat * qh.toNat + borrow.toNat =
       oi.toNat + 2 ^ 64 * (hi.toNat + c.toNat + br.toNat) := by
-    change (ri * qh).toNat + 2 ^ 64 * hi.toNat = ri.toNat * qh.toNat at hmul
-    rw [Nat.mul_add, Nat.mul_add, Nat.mul_comm (2 ^ 64) c.toNat, Nat.mul_comm (2 ^ 64) br.toNat]
-    omega
-  -- Prove hi + c + br < 2^64 (no overflow in b1 or b2!)
-  have hprod_le : ri.toNat * qh.toNat ≤ (2 ^ 64 - 1) * (2 ^ 64 - 1) :=
-    Nat.mul_le_mul (by omega) (by omega)
-  have hmax : (2 ^ 64 - 1) * (2 ^ 64 - 1) = 2 ^ 128 - 2 * 2 ^ 64 + 1 := by decide
+    dsimp only [c, t0, br, hi, o0] at hc hbr hmul ⊢; grind
   have hbound : hi.toNat + c.toNat + br.toNat < 2 ^ 64 := by
-    refine Classical.byContradiction fun hge => ?_
-    have h1 : 2 ^ 64 * 2 ^ 64 ≤ 2 ^ 64 * (hi.toNat + c.toNat + br.toNat) :=
-      Nat.mul_le_mul_left _ (by omega)
-    have h2 : 2 ^ 64 * 2 ^ 64 = 2 ^ 128 := by decide
+    have hprod_le : ri.toNat * qh.toNat ≤ (2 ^ 64 - 1) * (2 ^ 64 - 1) :=
+      Nat.mul_le_mul (by omega) (by omega)
+    have hmax : (2 ^ 64 - 1) * (2 ^ 64 - 1) + (2 ^ 64 - 1) + (2 ^ 64 - 1) <
+        2 ^ 64 * 2 ^ 64 := by decide
     have ho0Lt := o0.isLt
+    apply Classical.byContradiction; intro hge
+    have := Nat.mul_le_mul_left (2 ^ 64) (by omega : 2 ^ 64 ≤ hi.toNat + c.toNat + br.toNat)
     omega
-  have hb1 : (hi + 0#64 + BitVec.ofNat 64 c.toNat).toNat = hi.toNat + c.toNat := by
-    rw [BitVec.add_zero, BitVec.toNat_add, bv64_bool_toNat, Nat.mod_eq_of_lt (by omega)]
   have hb2 : (hi + 0#64 + BitVec.ofNat 64 c.toNat + 0#64 + BitVec.ofNat 64 br.toNat).toNat =
       hi.toNat + c.toNat + br.toNat := by
-    rw [BitVec.add_zero, BitVec.toNat_add, hb1, bv64_bool_toNat, Nat.mod_eq_of_lt hbound]
+    simp only [BitVec.add_zero, BitVec.toNat_add, bv64_bool_toNat, Nat.mod_add_mod]
+    exact Nat.mod_eq_of_lt hbound
   rw [hb2]; exact hsum
 
 /-- Exact 4-limb split-chain `submul_1` step matching the 4×-unrolled loop of `bn_divmod`. -/
@@ -1020,79 +949,13 @@ public theorem submul1_step4_nat (r0 r1 r2 r3 qh borrow q0 q1 q2 q3 : BitVec 64)
   have hs1 := bv64_subb_eq q1 t1 br0
   have hs2 := bv64_subb_eq q2 t2 br1
   have hs3 := bv64_subb_eq q3 t3 br2
-  have ha0' : c0.toNat * 2 ^ 64 + t0.toNat = l0.toNat + borrow.toNat := by
-    change c0.toNat * 2 ^ 64 + t0.toNat = l0.toNat + borrow.toNat + false.toNat
-    exact ha0
-  have hs0' : o0.toNat + t0.toNat = q0.toNat + br0.toNat * 2 ^ 64 := by
-    change o0.toNat + t0.toNat + false.toNat = q0.toNat + br0.toNat * 2 ^ 64
-    exact hs0
-  -- Chain 1: `limbsVal [t0, t1, t2, t3] + B^4 * (h3 + c3) = qh * limbsVal [r0..r3] + borrow`
-  have hch1 : limbsVal [t0, t1, t2, t3] + 2 ^ (64 * 4) * (h3.toNat + c3.toNat) =
-      qh.toNat * limbsVal [r0, r1, r2, r3] + borrow.toNat := by
-    simp only [limbsVal_cons, limbsVal_nil, Nat.mul_zero, Nat.add_zero]
-    have hpow4 : (2 ^ (64 * 4) : Nat) = 2 ^ 64 * (2 ^ 64 * (2 ^ 64 * 2 ^ 64)) := by decide
-    rw [hpow4]
-    have ha1' := congrArg (2 ^ 64 * ·) ha1
-    have ha2' := congrArg (2 ^ 64 * 2 ^ 64 * ·) ha2
-    have ha3' := congrArg (2 ^ 64 * 2 ^ 64 * 2 ^ 64 * ·) ha3
-    have hm1' := congrArg (2 ^ 64 * ·) hm1
-    have hm2' := congrArg (2 ^ 64 * 2 ^ 64 * ·) hm2
-    have hm3' := congrArg (2 ^ 64 * 2 ^ 64 * 2 ^ 64 * ·) hm3
-    simp only [Nat.mul_add, ← Nat.mul_assoc] at ha1' ha2' ha3' hm1' hm2' hm3' ⊢
-    change 2 ^ 64 * c1.toNat * 2 ^ 64 + 2 ^ 64 * t1.toNat =
-      2 ^ 64 * l1.toNat + 2 ^ 64 * h0.toNat + 2 ^ 64 * c0.toNat at ha1'
-    change 2 ^ 64 * 2 ^ 64 * c2.toNat * 2 ^ 64 + 2 ^ 64 * 2 ^ 64 * t2.toNat =
-      2 ^ 64 * 2 ^ 64 * l2.toNat + 2 ^ 64 * 2 ^ 64 * h1.toNat + 2 ^ 64 * 2 ^ 64 * c1.toNat at ha2'
-    change 2 ^ 64 * 2 ^ 64 * 2 ^ 64 * c3.toNat * 2 ^ 64 + 2 ^ 64 * 2 ^ 64 * 2 ^ 64 * t3.toNat =
-      2 ^ 64 * 2 ^ 64 * 2 ^ 64 * l3.toNat + 2 ^ 64 * 2 ^ 64 * 2 ^ 64 * h2.toNat +
-        2 ^ 64 * 2 ^ 64 * 2 ^ 64 * c2.toNat at ha3'
-    change l0.toNat + 2 ^ 64 * h0.toNat = r0.toNat * qh.toNat at hm0
-    change 2 ^ 64 * l1.toNat + 2 ^ 64 * 2 ^ 64 * h1.toNat = 2 ^ 64 * r1.toNat * qh.toNat at hm1'
-    change 2 ^ 64 * 2 ^ 64 * l2.toNat + 2 ^ 64 * 2 ^ 64 * 2 ^ 64 * h2.toNat =
-      2 ^ 64 * 2 ^ 64 * r2.toNat * qh.toNat at hm2'
-    change 2 ^ 64 * 2 ^ 64 * 2 ^ 64 * l3.toNat + 2 ^ 64 * 2 ^ 64 * 2 ^ 64 * 2 ^ 64 * h3.toNat =
-      2 ^ 64 * 2 ^ 64 * 2 ^ 64 * r3.toNat * qh.toNat at hm3'
-    have hq0m : qh.toNat * r0.toNat = r0.toNat * qh.toNat := Nat.mul_comm _ _
-    have hq1m : qh.toNat * 2 ^ 64 * r1.toNat = 2 ^ 64 * r1.toNat * qh.toNat := by ac_rfl
-    have hq2m :
-        qh.toNat * 2 ^ 64 * 2 ^ 64 * r2.toNat = 2 ^ 64 * 2 ^ 64 * r2.toNat * qh.toNat := by ac_rfl
-    have hq3m : qh.toNat * 2 ^ 64 * 2 ^ 64 * 2 ^ 64 * r3.toNat =
-        2 ^ 64 * 2 ^ 64 * 2 ^ 64 * r3.toNat * qh.toNat := by ac_rfl
-    have hc0m : 2 ^ 64 * c0.toNat = c0.toNat * 2 ^ 64 := Nat.mul_comm _ _
-    have hc1m : 2 ^ 64 * c1.toNat * 2 ^ 64 = 2 ^ 64 * 2 ^ 64 * c1.toNat := by ac_rfl
-    have hc2m :
-        2 ^ 64 * 2 ^ 64 * c2.toNat * 2 ^ 64 = 2 ^ 64 * 2 ^ 64 * 2 ^ 64 * c2.toNat := by ac_rfl
-    have hc3m : 2 ^ 64 * 2 ^ 64 * 2 ^ 64 * c3.toNat * 2 ^ 64 =
-        2 ^ 64 * 2 ^ 64 * 2 ^ 64 * 2 ^ 64 * c3.toNat := by ac_rfl
-    omega
-  -- Chain 2: `limbsVal [o0..o3] + limbsVal [t0..t3] = limbsVal [q0..q3] + B^4 * br3`
-  have hch2 : limbsVal [o0, o1, o2, o3] + limbsVal [t0, t1, t2, t3] =
-      limbsVal [q0, q1, q2, q3] + 2 ^ (64 * 4) * br3.toNat := by
-    simp only [limbsVal_cons, limbsVal_nil, Nat.mul_zero, Nat.add_zero]
-    have hpow4 : (2 ^ (64 * 4) : Nat) = 2 ^ 64 * (2 ^ 64 * (2 ^ 64 * 2 ^ 64)) := by decide
-    rw [hpow4]
-    have hs1' := congrArg (2 ^ 64 * ·) hs1
-    have hs2' := congrArg (2 ^ 64 * 2 ^ 64 * ·) hs2
-    have hs3' := congrArg (2 ^ 64 * 2 ^ 64 * 2 ^ 64 * ·) hs3
-    simp only [Nat.mul_add, ← Nat.mul_assoc] at hs1' hs2' hs3' ⊢
-    change 2 ^ 64 * o1.toNat + 2 ^ 64 * t1.toNat + 2 ^ 64 * br0.toNat =
-      2 ^ 64 * q1.toNat + 2 ^ 64 * br1.toNat * 2 ^ 64 at hs1'
-    change 2 ^ 64 * 2 ^ 64 * o2.toNat + 2 ^ 64 * 2 ^ 64 * t2.toNat + 2 ^ 64 * 2 ^ 64 * br1.toNat =
-      2 ^ 64 * 2 ^ 64 * q2.toNat + 2 ^ 64 * 2 ^ 64 * br2.toNat * 2 ^ 64 at hs2'
-    change 2 ^ 64 * 2 ^ 64 * 2 ^ 64 * o3.toNat + 2 ^ 64 * 2 ^ 64 * 2 ^ 64 * t3.toNat +
-      2 ^ 64 * 2 ^ 64 * 2 ^ 64 * br2.toNat =
-      2 ^ 64 * 2 ^ 64 * 2 ^ 64 * q3.toNat + 2 ^ 64 * 2 ^ 64 * 2 ^ 64 * br3.toNat * 2 ^ 64 at hs3'
-    have hb0 : 2 ^ 64 * br0.toNat = br0.toNat * 2 ^ 64 := Nat.mul_comm _ _
-    have hb1 : 2 ^ 64 * br1.toNat * 2 ^ 64 = 2 ^ 64 * 2 ^ 64 * br1.toNat := by ac_rfl
-    have hb2 :
-        2 ^ 64 * 2 ^ 64 * br2.toNat * 2 ^ 64 = 2 ^ 64 * 2 ^ 64 * 2 ^ 64 * br2.toNat := by ac_rfl
-    have hb3 : 2 ^ 64 * 2 ^ 64 * 2 ^ 64 * br3.toNat * 2 ^ 64 =
-        2 ^ 64 * 2 ^ 64 * 2 ^ 64 * 2 ^ 64 * br3.toNat := by ac_rfl
-    omega
   have hcomb : limbsVal [o0, o1, o2, o3] + qh.toNat * limbsVal [r0, r1, r2, r3] + borrow.toNat =
       limbsVal [q0, q1, q2, q3] + 2 ^ (64 * 4) * (h3.toNat + c3.toNat + br3.toNat) := by
-    rw [Nat.mul_add]; omega
-  -- Bound h3 + c3 + br3 < 2^64 (zero overflow in b1 or b2!)
+    simp only [limbsVal_cons, limbsVal_nil, Nat.mul_zero, Nat.add_zero,
+      show (2 ^ (64 * 4) : Nat) = 2 ^ 64 * (2 ^ 64 * (2 ^ 64 * 2 ^ 64)) by decide]
+    dsimp only [l0, h0, t0, c0, l1, h1, t1, c1, l2, h2, t2, c2, l3, h3, t3, c3,
+      o0, br0, o1, br1, o2, br2, o3, br3] at ha0 ha1 ha2 ha3 hs0 hs1 hs2 hs3 hm0 hm1 hm2 hm3 ⊢
+    grind
   have hbound : h3.toNat + c3.toNat + br3.toNat < 2 ^ 64 := by
     have hrLt : limbsVal [r0, r1, r2, r3] < 2 ^ (64 * 4) := by
       simpa using limbsVal_lt_pow [r0, r1, r2, r3]
@@ -1103,15 +966,14 @@ public theorem submul1_step4_nat (r0 r1 r2 r3 qh borrow q0 q1 q2 q3 : BitVec 64)
       Nat.mul_le_mul (by omega) (by omega)
     have hmax : (2 ^ 64 - 1) * (2 ^ (64 * 4) - 1) + (2 ^ 64 - 1) + (2 ^ (64 * 4) - 1) <
         2 ^ (64 * 4) * 2 ^ 64 := by decide
-    refine Classical.byContradiction fun hge => ?_
-    have hbig : 2 ^ (64 * 4) * 2 ^ 64 ≤ 2 ^ (64 * 4) * (h3.toNat + c3.toNat + br3.toNat) :=
-      Nat.mul_le_mul_left _ (by omega)
+    apply Classical.byContradiction; intro hge
+    have :=
+      Nat.mul_le_mul_left (2 ^ (64 * 4)) (by omega : 2 ^ 64 ≤ h3.toNat + c3.toNat + br3.toNat)
     omega
-  have hb1 : (h3 + 0#64 + BitVec.ofNat 64 c3.toNat).toNat = h3.toNat + c3.toNat := by
-    rw [BitVec.add_zero, BitVec.toNat_add, bv64_bool_toNat, Nat.mod_eq_of_lt (by omega)]
   have hb2 : (h3 + 0#64 + BitVec.ofNat 64 c3.toNat + 0#64 + BitVec.ofNat 64 br3.toNat).toNat =
       h3.toNat + c3.toNat + br3.toNat := by
-    rw [BitVec.add_zero, BitVec.toNat_add, hb1, bv64_bool_toNat, Nat.mod_eq_of_lt hbound]
+    simp only [BitVec.add_zero, BitVec.toNat_add, bv64_bool_toNat, Nat.mod_add_mod]
+    exact Nat.mod_eq_of_lt hbound
   rw [hb2]; exact hcomb
 
 /-- Exact post-step correctness of `submul_1` + conditional `add_in_place`

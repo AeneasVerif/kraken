@@ -29,13 +29,6 @@ open LeanQbe.T.LeanLCNF.Passes
 
 /-! ## 2. Tier-H Heap / RC Soundness of `expandResetReuse` (`HWpFbip` & `HWp`) -/
 
-private theorem bv64_and1_zero_of_mod8 {a : BitVec 64} (h : a.toNat % 8 = 0) :
-    (a &&& 1#64) = 0#64 := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_and, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
-  rw [show (1 : Nat) % 2 ^ 64 = 1 by decide, Nat.and_one_is_mod]
-  omega
-
 private theorem ctor_not_isScalar_of_minBytes {ci : LcCtor}
     (hmin : Runtime.Spec.rtMinObjBytes ≤ ci.byteSize) : ci.isScalar = false := by
   cases hs : ci.isScalar with
@@ -1369,7 +1362,7 @@ private theorem expandResetReuseM_hwpFbip {Δ : HEnv} {rt : BitVec 64} {retTy : 
       | some addr =>
         simp only [hgetOrig] at h
         rcases h with ⟨idx, hidx, ha, hoWf, ht, hle, hif⟩
-        have heven : (addr &&& 1#64) = 0#64 := bv64_and1_zero_of_mod8 (ha ▸ hoWf.2.1)
+        have heven : (addr &&& 1#64) = 0#64 := bv64_and1_eq_zero_of_mod8 (ha ▸ hoWf.2.1)
         refine HWpFbip_jp_rule
           (ps := [{ id := tok, ty := ty }, { id := nExp + 1, ty := .uint8 }])
           (fun ws σ' => ∃ tokA : BitVec 64,

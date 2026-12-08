@@ -7,8 +7,10 @@ module
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.Base
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.C0Grind
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 import Kraken.Separation
 
@@ -29,6 +31,7 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings
 
 open Std Std.ExtHashMap
 open LeanQbe.T
+open LeanQbe.T.C0Grind
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
 open LeanQbe.T.LeanLCNF
@@ -57,48 +60,17 @@ public theorem bv64_ushiftRight32 {a : BitVec 64} : (a >>> 32).toNat = a.toNat /
 public theorem bv64_pack32_toNat {hi lo : BitVec 64}
     (hhi : hi.toNat < 2 ^ 32) (hlo : lo.toNat < 2 ^ 32) :
     ((hi <<< 32) ||| lo).toNat = hi.toNat * 2 ^ 32 + lo.toNat := by
-  have hdisj : ((hi <<< 32) &&& lo) = 0#64 := by
-    ext i hi_lt
-    simp only [BitVec.getElem_and, BitVec.getElem_zero, Bool.and_eq_false_iff,
-      BitVec.getElem_shiftLeft]
-    by_cases h : i < 32
-    · left; simp [h]
-    · right
-      rw [← BitVec.getLsbD_eq_getElem, ← BitVec.testBit_toNat]
-      exact Nat.testBit_lt_two_pow
-        (Nat.lt_of_lt_of_le hlo (Nat.pow_le_pow_right (by omega) (by omega)))
+  have hdisj : ((hi <<< 32) &&& lo) = 0#64 := by c0_bv_bit_grind
   rw [← BitVec.add_eq_or_of_and_eq_zero _ _ hdisj, BitVec.toNat_add,
-    BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
-  have hmod1 : (hi.toNat * 2 ^ 32) % 2 ^ 64 = hi.toNat * 2 ^ 32 :=
-    Nat.mod_eq_of_lt (by omega)
-  rw [hmod1, Nat.mod_eq_of_lt (by omega)]
+    BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega),
+    Nat.mod_eq_of_lt (by omega)]
 
 public theorem bv64_pack32_low {a b : BitVec 64} (ha : a.toNat < 2 ^ 32) :
-    ((a ||| (b <<< 32)) &&& 4294967295#64) = a := by
-  ext i hi_lt
-  simp only [BitVec.getElem_and, BitVec.getElem_or, BitVec.getElem_shiftLeft]
-  by_cases h : i < 32
-  · have hm : (4294967295#64)[i] = true := by
-      rw [← BitVec.getLsbD_eq_getElem, ← BitVec.testBit_toNat,
-        show (4294967295#64).toNat = 2 ^ 32 - 1 from rfl, Nat.testBit_two_pow_sub_one]
-      simp [h]
-    simp [h, hm]
-  · have hm : (4294967295#64)[i] = false := by
-      rw [← BitVec.getLsbD_eq_getElem, ← BitVec.testBit_toNat,
-        show (4294967295#64).toNat = 2 ^ 32 - 1 from rfl, Nat.testBit_two_pow_sub_one]
-      simp [h]
-    have ha0 : a[i] = false := by
-      rw [← BitVec.getLsbD_eq_getElem, ← BitVec.testBit_toNat]
-      exact Nat.testBit_lt_two_pow
-        (Nat.lt_of_lt_of_le ha (Nat.pow_le_pow_right (by omega) (by omega)))
-    simp [hm, ha0]
+    ((a ||| (b <<< 32)) &&& 4294967295#64) = a := by c0_bv_bit_grind
 
 private theorem bv64_pack32_high {a b : BitVec 64}
     (ha : a.toNat < 2 ^ 32) (hb : b.toNat < 2 ^ 32) :
-    ((a ||| (b <<< 32)) >>> 32) = b := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.or_comm, bv64_ushiftRight32, bv64_pack32_toNat hb ha]
-  omega
+    ((a ||| (b <<< 32)) >>> 32) = b := by c0_bv_bit_grind
 
 private theorem align8_mono {a b : Nat} (h : a ≤ b) : align8 a ≤ align8 b := by
   unfold align8; exact Nat.mul_le_mul_right 8 (Nat.div_le_div_right (by omega))
@@ -214,11 +186,8 @@ public theorem mpzLimbsVal_lt_pow (xs : List (BitVec 64)) :
 public theorem list_take_succ_append4 {α : Type _} (xs : List α) {k : Nat}
     (hk1 : 1 ≤ k) (hk2 : k ≤ xs.length) :
     List.take k xs = List.take (k - 1) xs ++ [xs[k - 1]] := by
-  have hk' : k - 1 < xs.length := by omega
-  have heq : k = (k - 1) + 1 := by omega
-  conv => lhs; rw [heq, List.take_add_one]
-  rw [List.getElem?_eq_getElem hk']
-  simp only [Option.toList_some]
+  have := List.take_succ_eq_append_getElem (l := xs) (i := k - 1) (by omega)
+  rwa [Nat.sub_add_cancel hk1] at this
 
 public theorem mpzLimbsVal_pos_of_last_ne {xs : List (BitVec 64)} {k : Nat}
     (hk1 : 1 ≤ k) (hk2 : k ≤ xs.length) (hne : xs[k - 1] ≠ 0#64) :
@@ -276,41 +245,16 @@ public theorem trimZeroLimbsLen_last_ne (xs : List (BitVec 64)) (k : Nat)
       rwa [← hgetD]
 
 public theorem list_take_set_of_le4 {α : Type _} (xs : List α) {i j : Nat} (v : α)
-    (hle : i ≤ j) : List.take i (xs.set j v) = List.take i xs := by
-  apply List.ext_getElem
-  · simp [List.length_take, List.length_set]
-  · intro idx h1 h2
-    have hidx : idx < i := by simp only [List.length_take] at h2; omega
-    simp only [List.getElem_take]
-    rw [List.getElem_set_ne (by omega)]
+    (hle : i ≤ j) : List.take i (xs.set j v) = List.take i xs :=
+  LimbGrind.list_take_set_of_le xs j i v hle
 
 private theorem list_drop_take_set_succ {xs : List (BitVec 64)} {k len : Nat}
     (w : BitVec 64) (hk1 : 1 ≤ k) (hk2 : k ≤ len) (hlen : len ≤ xs.length) :
     List.drop (k - 1) (List.take len (xs.set (k - 1) w)) =
       w :: List.drop k (List.take len xs) := by
-  have hlen1 : (List.take len (xs.set (k - 1) w)).length = len := by
-    rw [List.length_take, List.length_set]; exact Nat.min_eq_left hlen
-  have hlen2 : (List.take len xs).length = len := List.length_take_of_le hlen
-  apply List.ext_getElem
-  · simp only [List.length_drop, hlen1, hlen2, List.length_cons]
-    omega
-  · intro idx h1 h2
-    cases idx with
-    | zero =>
-      simp only [List.getElem_drop, Nat.add_zero, List.getElem_take, List.getElem_cons_zero]
-      have hkl : k - 1 < (xs.set (k - 1) w).length := by rw [List.length_set]; omega
-      rw [List.getElem_set_self hkl]
-    | succ m =>
-      simp only [List.getElem_cons_succ, List.getElem_drop, List.getElem_take]
-      have hm : k + m < len := by
-        simp only [List.length_drop, hlen2, List.length_cons] at h2
-        omega
-      have hidx : k - 1 + (m + 1) = k + m := by omega
-      have hset : (xs.set (k - 1) w)[k - 1 + (m + 1)]'(by rw [List.length_set]; omega) =
-          xs[k + m]'(by omega) := by
-        rw [List.getElem_set_ne (by omega)]
-        simp only [hidx]
-      exact hset
+  have hklt : k - 1 < (List.take len (xs.set (k - 1) w)).length := by simp; omega
+  rw [List.drop_eq_getElem_cons hklt, Nat.sub_add_cancel hk1, List.getElem_take,
+    List.getElem_set_self, List.take_set, List.drop_set_of_lt (by omega)]
 
 public theorem u32_split_div10_step (remIn hi lo : Nat)
     (hrem : remIn < 10) (hhi : hi < 2 ^ 32) (hlo : lo < 2 ^ 32) :
@@ -321,36 +265,8 @@ public theorem u32_split_div10_step (remIn hi lo : Nat)
         10 * ((remIn * 2 ^ 32 + hi) / 10 * 2 ^ 32 +
           ((remIn * 2 ^ 32 + hi) % 10 * 2 ^ 32 + lo) / 10) +
           ((remIn * 2 ^ 32 + hi) % 10 * 2 ^ 32 + lo) % 10 := by
-  have hc1 : remIn * 2 ^ 32 + hi < 10 * 2 ^ 32 := by omega
-  have hq1 : (remIn * 2 ^ 32 + hi) / 10 < 2 ^ 32 := Nat.div_lt_of_lt_mul hc1
-  have hr1 : (remIn * 2 ^ 32 + hi) % 10 < 10 := Nat.mod_lt _ (by decide)
-  have hm1 : (remIn * 2 ^ 32 + hi) % 10 * 2 ^ 32 ≤ 9 * 2 ^ 32 :=
-    Nat.mul_le_mul_right (2 ^ 32) (Nat.le_pred_of_lt hr1)
-  have hc2 : (remIn * 2 ^ 32 + hi) % 10 * 2 ^ 32 + lo < 10 * 2 ^ 32 :=
-    Nat.lt_of_lt_of_le (Nat.add_lt_add_of_le_of_lt hm1 hlo) (by decide)
-  have hq2 : ((remIn * 2 ^ 32 + hi) % 10 * 2 ^ 32 + lo) / 10 < 2 ^ 32 :=
-    Nat.div_lt_of_lt_mul hc2
-  have hr2 : ((remIn * 2 ^ 32 + hi) % 10 * 2 ^ 32 + lo) % 10 < 10 := Nat.mod_lt _ (by decide)
-  refine ⟨hq1, hq2, hr2, ?_⟩
-  have hdiv1 := Nat.div_add_mod (remIn * 2 ^ 32 + hi) 10
-  have hdiv2 := Nat.div_add_mod ((remIn * 2 ^ 32 + hi) % 10 * 2 ^ 32 + lo) 10
-  have h2 : (2 : Nat) ^ 64 = 2 ^ 32 * 2 ^ 32 := by decide
-  calc remIn * 2 ^ 64 + (hi * 2 ^ 32 + lo)
-      = (remIn * 2 ^ 32 + hi) * 2 ^ 32 + lo := by
-          rw [h2, ← Nat.mul_assoc, Nat.add_mul, Nat.add_assoc]
-    _ = (10 * ((remIn * 2 ^ 32 + hi) / 10) + (remIn * 2 ^ 32 + hi) % 10) * 2 ^ 32 + lo := by
-          rw [hdiv1]
-    _ = 10 * ((remIn * 2 ^ 32 + hi) / 10 * 2 ^ 32) +
-          ((remIn * 2 ^ 32 + hi) % 10 * 2 ^ 32 + lo) := by
-          rw [Nat.add_mul, Nat.mul_assoc, Nat.add_assoc]
-    _ = 10 * ((remIn * 2 ^ 32 + hi) / 10 * 2 ^ 32) +
-          (10 * (((remIn * 2 ^ 32 + hi) % 10 * 2 ^ 32 + lo) / 10) +
-            ((remIn * 2 ^ 32 + hi) % 10 * 2 ^ 32 + lo) % 10) := by
-          rw [hdiv2]
-    _ = 10 * ((remIn * 2 ^ 32 + hi) / 10 * 2 ^ 32 +
-          ((remIn * 2 ^ 32 + hi) % 10 * 2 ^ 32 + lo) / 10) +
-          ((remIn * 2 ^ 32 + hi) % 10 * 2 ^ 32 + lo) % 10 := by
-          rw [← Nat.add_assoc, ← Nat.mul_add]
+  refine ⟨Nat.div_lt_of_lt_mul (by omega), Nat.div_lt_of_lt_mul (by omega),
+    Nat.mod_lt _ (by decide), by omega⟩
 
 public theorem mpz_div10_invariant_step {xs : List (BitVec 64)} {k len remIn r2 V : Nat}
     (w : BitVec 64) (hk1 : 1 ≤ k) (hk2 : k ≤ len) (hlen : len ≤ xs.length)
@@ -368,23 +284,7 @@ public theorem mpz_div10_invariant_step {xs : List (BitVec 64)} {k len remIn r2 
   have hpow : (2 ^ 64) ^ k = (2 ^ 64) ^ (k - 1) * 2 ^ 64 := by
     rw [← Nat.pow_succ (2 ^ 64), show (k - 1).succ = k by omega]
   rw [List.length_take_of_le (by omega), hpow] at hinv
-  have hdist :
-      10 * (w.toNat + 2 ^ 64 * mpzLimbsVal (List.drop k (List.take len xs))) + r2 =
-        (10 * w.toNat + r2) +
-          2 ^ 64 * (10 * mpzLimbsVal (List.drop k (List.take len xs))) := by
-    omega
-  rw [hdist, ← hstep]
-  have hm1 : (2 ^ 64) ^ (k - 1) * (remIn * 2 ^ 64 + (xs[k - 1]'(by omega)).toNat +
-      2 ^ 64 * (10 * mpzLimbsVal (List.drop k (List.take len xs)))) =
-      (2 ^ 64) ^ (k - 1) * (xs[k - 1]'(by omega)).toNat +
-        (2 ^ 64) ^ (k - 1) * 2 ^ 64 *
-          (10 * mpzLimbsVal (List.drop k (List.take len xs)) + remIn) := by
-    rw [Nat.mul_add, Nat.mul_add, Nat.mul_add,
-      show (2 ^ 64) ^ (k - 1) * (remIn * 2 ^ 64) = (2 ^ 64) ^ (k - 1) * 2 ^ 64 * remIn by
-        rw [Nat.mul_comm remIn (2 ^ 64), Nat.mul_assoc],
-      ← Nat.mul_assoc ((2 ^ 64) ^ (k - 1)) (2 ^ 64)]
-    omega
-  rw [hm1]; omega
+  grind
 
 public theorem mpz_div10_exit_eq {q r V : Nat} (hr : r < 10) (h : 10 * q + r = V) :
     r = V % 10 ∧ q = V / 10 := by omega
@@ -392,16 +292,8 @@ public theorem mpz_div10_exit_eq {q r V : Nat} (hr : r < 10) (h : 10 * q + r = V
 public theorem lcnfHeap_addr_uniq {objs : List LcnfObj} {R : Mem 64 → Prop} {m : Mem 64}
     {o1 o2 : LcnfObj} {a : BitVec 64} (hm : (lcnfHeap objs ⋆ R) m)
     (h1 : o1 ∈ objs) (ha1 : o1.addr = a) (h2 : o2 ∈ objs) (ha2 : o2.addr = a) :
-    o1 = o2 := by
-  obtain ⟨i1, hi1, he1⟩ := List.mem_iff_getElem.mp h1
-  obtain ⟨i2, hi2, he2⟩ := List.mem_iff_getElem.mp h2
-  by_cases hlt : i1 < i2
-  · exact absurd (by rw [he1, he2, ha1, ha2]) (lcnfHeap_addr_ne hlt hi2 hm)
-  · by_cases hgt : i2 < i1
-    · exact absurd (by rw [he1, he2, ha1, ha2]) (lcnfHeap_addr_ne hgt hi1 hm).symm
-    · have hij : i1 = i2 := by omega
-      subst hij
-      rw [← he1, ← he2]
+    o1 = o2 :=
+  nodup_addr_eq_of_mem (lcnfHeap_nodup_addrs hm) h1 h2 (ha1.trans ha2.symm)
 
 public theorem lcnfObjMem_mpz_meta_shift {o : LcnfObj} (hcanon : MpzCanon o) :
     o.mpzMeta >>> 32 = BitVec.ofNat 64 o.arrSize := by

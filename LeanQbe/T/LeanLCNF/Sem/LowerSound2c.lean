@@ -159,20 +159,6 @@ public theorem uintWidth?_cases {ty : String} {w : Nat} (h : uintWidth? ty = som
 
 /-! ## 2. `String.*` Monotonicity & Simulation (`stringPrim_sound`) -/
 
-private theorem lmMono_dite {c : Prop} [Decidable c] {t : c → LM LExpr} {e : ¬c → LM LExpr}
-    (ht : ∀ h, LMMono (t h)) (he : ∀ h, LMMono (e h)) : LMMono (dite c t e) := by
-  by_cases h : c
-  · rw [dite_eq_left h]; exact ht h
-  · rw [dite_eq_right h]; exact he h
-
-private theorem dite_true_imp {c : Prop} [Decidable c] {t : c → Bool} {e : ¬c → Bool}
-    {P : Prop} (ht : ∀ h : c, t h = true → P) (he : ∀ h : ¬c, e h = true → P) :
-    dite c t e = true → P := by
-  intro h
-  by_cases hc : c
-  · rw [dite_eq_left hc] at h; exact ht hc h
-  · rw [dite_eq_right hc] at h; exact he hc h
-
 private theorem lmMono_lrec1 {α : Type} {xs : List α}
     {c : (hd : α) → (tl : List α) → ((Nat.hasNotBit 2 tl.ctorIdx → LM LExpr) → LM LExpr) →
       (Nat.hasNotBit 2 (hd :: tl).ctorIdx → LM LExpr) → LM LExpr}

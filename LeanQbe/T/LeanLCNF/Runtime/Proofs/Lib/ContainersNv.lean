@@ -249,7 +249,7 @@ public theorem nvRtSt_inv {R : Mem 64 → Prop} {m : Mem 64}
     (rtC0Inv nvRtAddr nvRtSt ⋆ R) m :=
   sep_mono (fun _ => nvRtSt_inv_mem) hm
 
-private theorem baObjMem_of_bytes {o : LcnfObj} (hcanon : BaCanon o) {m : Mem 64}
+public theorem baObjMem_of_bytes {o : LcnfObj} (hcanon : BaCanon o) {m : Mem 64}
     (hc : bytes o.addr (u64ListBytes [o.header, BitVec.ofNat 64 o.arrSize, BitVec.ofNat 64 o.cap]
         ++ o.scalarData ++ List.replicate (o.totalBytes - (24 + o.scalarData.length)) 0) m) :
     lcnfObjMem o m := by
@@ -277,7 +277,7 @@ private theorem baObjMem_of_bytes {o : LcnfObj} (hcanon : BaCanon o) {m : Mem 64
   simp only [htag, sarrayTag, closureTag, arrayTag, Nat.reduceEqDiff, ↓reduceIte]
   framecalc using hc1
 
-private theorem arrObjMem_of_bytes {o : LcnfObj} (hcanon : ArrCanon o) {m : Mem 64}
+public theorem arrObjMem_of_bytes {o : LcnfObj} (hcanon : ArrCanon o) {m : Mem 64}
     (hc : bytes o.addr (u64ListBytes ([o.header, BitVec.ofNat 64 o.fields.length,
           BitVec.ofNat 64 o.cap] ++ o.fields) ++
         List.replicate (8 * (o.cap - o.fields.length)) 0) m) :
@@ -348,7 +348,7 @@ public theorem nv_lcnf_ba_empty_of {Γ : Env}
 @[expose] public def nvBaSlabMem : Mem 64 :=
   (nvR2RtBytes ++ nvBa1Bytes ++ nvBa2Bytes).At nvRtAddr
 
-private theorem nvBa1Bytes_len : nvBa1Bytes.length = 32 := by
+public theorem nvBa1Bytes_len : nvBa1Bytes.length = 32 := by
   dsimp only [nvBa1Bytes, nvBa1, mkBaObj, LcnfObj.totalBytes, sarrayTag, baAllocBytes, align8]
   rw [List.length_append, List.length_append, u64ListBytes_length, List.length_replicate]
   decide
@@ -358,13 +358,13 @@ private theorem nvBa2Bytes_len : nvBa2Bytes.length = 32 := by
   rw [List.length_append, List.length_append, u64ListBytes_length, List.length_replicate]
   decide
 
-private theorem nvBa1_canon : BaCanon nvBa1 := by
+public theorem nvBa1_canon : BaCanon nvBa1 := by
   refine ⟨by decide, by decide, by decide, rfl, rfl, rfl, rfl, by decide, by decide⟩
 
 private theorem nvBa2_canon : BaCanon nvBa2 := by
   refine ⟨by decide, by decide, by decide, rfl, rfl, rfl, rfl, by decide, by decide⟩
 
-private theorem bytesSeq_slab3 (b1 b2 : List UInt8) (h1 : b1.length ≤ 1000) (h2 : b2.length ≤ 1000)
+public theorem bytesSeq_slab3 (b1 b2 : List UInt8) (h1 : b1.length ≤ 1000) (h2 : b2.length ≤ 1000)
     {m : Mem 64} (hm : bytes nvRtAddr (nvR2RtBytes ++ b1 ++ b2) m) :
     (bytes nvRtAddr nvR2RtBytes ⋆ bytes (nvRtAddr + 34216#64) b1 ⋆
       bytes (nvRtAddr + 34216#64 + BitVec.ofNat 64 b1.length) b2) m := by
@@ -479,7 +479,7 @@ public theorem nv_lcnf_ba_get_and_cmp_of {Γ : Env}
 @[expose] public def nvArrSlabMem : Mem 64 :=
   (nvR2RtBytes ++ nvArr1Bytes ++ nvArr2Bytes).At nvRtAddr
 
-private theorem nvArr1Bytes_len : nvArr1Bytes.length = 56 := by
+public theorem nvArr1Bytes_len : nvArr1Bytes.length = 56 := by
   dsimp only [nvArr1Bytes, nvArr1, mkArrObj]
   rw [List.length_append, u64ListBytes_length, List.length_replicate]
   decide
@@ -489,7 +489,7 @@ private theorem nvArr2Bytes_len : nvArr2Bytes.length = 56 := by
   rw [List.length_append, u64ListBytes_length, List.length_replicate]
   decide
 
-private theorem nvArr1_canon : ArrCanon nvArr1 := by
+public theorem nvArr1_canon : ArrCanon nvArr1 := by
   refine ⟨by decide, by decide, by decide, rfl, rfl, rfl, by decide, by decide⟩
 
 private theorem nvArr2_canon : ArrCanon nvArr2 := by

@@ -7,9 +7,11 @@ module
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.Base
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
+meta import LeanQbe.T.Logic.C0Grind
 
 /-!
 # Shared Array (`tag 246`) Helpers for `Runtime.Proofs.Containers` (`L3bHelpers`)
@@ -47,6 +49,7 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers
 
 open Std Std.ExtHashMap
 open LeanQbe.T
+open LeanQbe.T.C0Grind
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
@@ -62,16 +65,8 @@ public theorem arr_align8_allocBytes (n : Nat) :
 public theorem arr_allocBytes_fit {cap : BitVec 64} (h : cap.toNat ≤ arrMaxCap) :
     ((24 : BitVec 64) + 8#64 * cap).toNat = arrAllocBytes cap.toNat ∧
       arrAllocBytes cap.toNat ≤ 268435448 := by
-  unfold arrMaxCap at h
-  unfold arrAllocBytes
-  have hlt : 24 + 8 * cap.toNat ≤ 268435448 := by omega
-  have hbv : ((24 : BitVec 64) + 8#64 * cap).toNat = 24 + 8 * cap.toNat := by
-    rw [BitVec.toNat_add, BitVec.toNat_mul]
-    have h24 : (24 : BitVec 64).toNat = 24 := rfl
-    have h8 : (8#64 : BitVec 64).toNat = 8 := rfl
-    rw [h24, h8]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  exact ⟨hbv, hlt⟩
+  unfold arrMaxCap at h; unfold arrAllocBytes
+  exact ⟨by c0_grind, by omega⟩
 
 public theorem mkArrObj_totalBytes (p : BitVec 64) (rc : BitVec 32) {cap : Nat}
     (elems : List (BitVec 64)) : (mkArrObj p rc cap elems).totalBytes = arrAllocBytes cap := by
@@ -92,7 +87,7 @@ public theorem mkArrObj_mem_of_parts {p : BitVec 64} {rc : BitVec 32} {cap : Nat
 
 public theorem ptr_add_24_mul8 (p : BitVec 64) (n : Nat) :
     p + 24#64 + BitVec.ofNat 64 (8 * n) = p + BitVec.ofNat 64 (24 + 8 * n) := by
-  bv_omega
+  c0_grind
 
 public theorem cell64_merge_region {a v : BitVec 64} {n : Nat} (hfit : 8 + n ≤ 2 ^ 64)
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -156,22 +151,13 @@ public theorem list_set_eq_map_of_nodup {objs : List LcnfObj}
       objs.map (fun o => if o.addr = objs[j].addr then fn o else o) := by
   apply List.ext_getElem
   · simp
-  · intro i hi1 hi2
-    have hi : i < objs.length := by simpa using hi1
+  · intro i hi1 _
     simp only [List.getElem_set, List.getElem_map]
     split
-    · rename_i heq
-      subst heq
-      simp
-    · rename_i hne
-      have had : objs[i].addr ≠ objs[j].addr := by
-        intro heqa
-        have hi' : i < (objs.map LcnfObj.addr).length := by simp [hi]
-        have hj' : j < (objs.map LcnfObj.addr).length := by simp [hj]
-        have heq := (hnodup.getElem_inj (i := i) (j := j) (hi := hi') (hj := hj')).mp
-          (by rw [List.getElem_map, List.getElem_map]; exact heqa)
-        exact hne heq.symm
-      simp [had]
+    · next heq => subst heq; simp
+    · next hne =>
+      rw [ite_eq_right
+        (fun h => hne (RtCommon.nodup_addr_idx_eq hnodup (by simpa using hi1) hj h).symm)]
 
 /-! ## 2. Child-RC Increment & COW Heap Closure Helpers -/
 
@@ -206,32 +192,13 @@ public theorem incChildrenObjs_nil (childObjs : List LcnfObj)
 
 public theorem arrObj_wf_decNonExclRc {o : LcnfObj} (hwf : o.Wf) (hne1 : o.rc ≠ 1#32) :
     (o.withRc (decNonExclRc o.rc)).Wf := by
-  rcases hwf with ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, htag⟩
+  refine RtCommon.lcnfObjWf_withRc hwf ?_
   by_cases hgt : (1 : Int) < o.rc.toInt
   · simp only [decNonExclRc, hgt, ↓reduceIte]
-    have hnat := arr_wf_rc_bounds ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, htag⟩ (by omega)
-    have hge2 : 2 ≤ o.rc.toNat := by
-      have hne1n : o.rc.toNat ≠ 1 := fun h => hne1 (BitVec.eq_of_toNat_eq (by simpa using h))
-      omega
-    have hsub : (o.rc - 1#32).toNat = o.rc.toNat - 1 := by
-      rw [BitVec.toNat_sub_of_le (by show 1 ≤ o.rc.toNat; omega)]
-      rfl
-    have hint : (o.rc - 1#32).toInt = (o.rc.toNat - 1 : Int) := by
-      rw [BitVec.toInt_eq_toNat_cond, hsub]; split <;> omega
-    refine ⟨h1, h2, ?_, h4, h5, h6, h7, h8, h9, ?_⟩
-    · simp [LcnfObj.withRc, hint]; omega
-    · dsimp only [LcnfObj.withRc]; exact htag
-  · simp only [decNonExclRc, hgt, ↓reduceIte]
-    have h0 : o.rc.toInt = 0 := by
-      by_cases h1eq : o.rc.toInt = 1
-      · exfalso
-        rw [BitVec.toInt_eq_toNat_cond] at h1eq
-        have hrcNat1 : o.rc.toNat = 1 := by split at h1eq <;> omega
-        exact hne1 (BitVec.eq_of_toNat_eq (by simpa using hrcNat1))
-      · omega
-    refine ⟨h1, h2, ?_, h4, h5, h6, h7, h8, h9, ?_⟩
-    · dsimp only [LcnfObj.withRc]; exact h3
-    · dsimp only [LcnfObj.withRc]; exact htag
+    have hnat := arr_wf_rc_bounds hwf (by omega)
+    have hsub : (o.rc - 1#32).toNat = o.rc.toNat - 1 := by c0_grind
+    rw [BitVec.toInt_eq_toNat_cond, hsub]; split <;> omega
+  · simp only [decNonExclRc, hgt, ↓reduceIte]; exact hwf.2.2.1
 
 public theorem count_take_le {α : Type _} [BEq α] (a : α) (xs : List α) (i : Nat) :
     List.count a (xs.take i) ≤ List.count a xs := by

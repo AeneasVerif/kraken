@@ -11,6 +11,7 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings.r2b_alloc_mpz
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.r2_alloc_sarray
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.r2_dec_obj
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt.lcnf_free_obj
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4cHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4dHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4dLoop
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
@@ -65,21 +66,6 @@ private theorem fc_array64_to_region (a : BitVec 64) (xs : List (BitVec 64))
     region a (8 * xs.length) m :=
   array64_to_region hfit h
 
-private theorem fc_mkStrObj (r : BitVec 64) (cap len : Nat) (payload : List UInt8)
-    (hcap : FC.Later (cap ≤ strMaxCap)) (hfit : FC.Later (payload.length + 1 ≤ cap))
-    (m : Mem 64)
-    (hm : (cell64 r strHeaderWord ⋆
-      cell64 (r + 8#64) (BitVec.ofNat 64 (payload.length + 1)) ⋆
-      cell64 (r + 16#64) (BitVec.ofNat 64 cap) ⋆
-      cell64 (r + 24#64) (BitVec.ofNat 64 len) ⋆
-      bytes (r + 32#64) payload ⋆
-      bytes (r + 32#64 + BitVec.ofNat 64 payload.length) [(0 : UInt8)] ⋆
-      region (r + 32#64 + BitVec.ofNat 64 payload.length + 1#64)
-        (strAllocBytes cap - (32 + payload.length + 1))) m) :
-    lcnfObjMem (mkStrObj r 1#32 cap payload len) m := by
-  simpa only [sep_emp] using
-    mkStrObj_mem_of_parts (R := emp) hcap hfit (by simpa only [sep_emp] using hm)
-
 private theorem fc_freeObjLayout_mpz (tmp cnBv : BitVec 64)
     (hcn : FC.Later (cnBv.toNat ≤ mpzMaxLimbsNat)) (m : Mem 64)
     (hm : (cell64 tmp mpzHeaderWord ⋆ cell64 (tmp + 8#64) (cnBv ||| (cnBv <<< 32)) ⋆
@@ -112,15 +98,6 @@ private theorem fc_freeObjLayout_sarray (buf cnBv : BitVec 64)
   refine ⟨20#64 * cnBv, by rw [h20]; unfold mpzMaxLimbsNat at hcn; omega,
     by rw [h20, show (baHeaderWord >>> 48).toNat % 128 = 1 by decide, Nat.one_mul]; rfl, ?_⟩
   simpa only [sep_assoc] using hm
-
-private theorem lcnfHeap_focus_obj {objs : List LcnfObj} {o : LcnfObj} (ho : o ∈ objs) :
-    ∃ i, ∃ (hi : i < objs.length), objs[i] = o ∧
-      lcnfHeap objs =
-        lcnfObjMem o ⋆ (lcnfHeap (objs.take i) ⋆ lcnfHeap (objs.drop (i + 1))) := by
-  obtain ⟨i, hi, heq⟩ := List.mem_iff_getElem.mp ho
-  have hf := lcnfHeap_focus objs hi
-  rw [heq] at hf
-  exact ⟨i, hi, heq, hf⟩
 
 private theorem nat_to_str_mpz_free_wp (Γ : Env)
     (hfree : Γ.Has "lcnf_free_obj" lcnfFreeObjSpec)

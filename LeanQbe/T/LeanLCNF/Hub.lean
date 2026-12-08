@@ -49,6 +49,7 @@ public import LeanQbe.T.LeanLCNF.Passes.Control.Lower1Sim
 public import LeanQbe.T.LeanLCNF.Passes.Control.LowerSim
 public import LeanQbe.T.LeanLCNF.Passes.Cse
 public import LeanQbe.T.LeanLCNF.Passes.ElimDead
+public import LeanQbe.T.LeanLCNF.Passes.GrindAttr
 public import LeanQbe.T.LeanLCNF.Passes.PassKit
 public import LeanQbe.T.LeanLCNF.Passes.Pipeline
 public import LeanQbe.T.LeanLCNF.Passes.ReduceJpArity

@@ -114,46 +114,71 @@ public instance : LawfulBEq Taint where
     | spRel o => exact beq_self_eq_true o
     | scrPtr i o => exact Bool.and_eq_true_iff.mpr ⟨beq_self_eq_true i, beq_self_eq_true o⟩
 
-/-! ## 3. Taint Lattice Lemmas -/
+/-! ## 3. Taint Lattice Lemmas & `[grind hom]` Pack -/
+
+@[simp, grind =] public theorem Taint.isPub_pub : Taint.pub.isPub = true := rfl
+@[simp, grind =] public theorem Taint.isPub_sec : Taint.sec.isPub = false := rfl
+
+@[simp, grind =] public theorem Taint.le_refl (a : Taint) : Taint.le a a = true := by
+  simp [Taint.le]
+#assert_std3 Taint.le_refl
+
+public theorem Taint.isPub_of_le {a b : Taint}
+    (hle : Taint.le a b = true) (hp : b.isPub = true) : a.isPub = true := by
+  cases a <;> cases b <;> simp_all [Taint.le, Taint.isPub]
+attribute [scoped grind →] Taint.isPub_of_le
+#assert_std3 Taint.isPub_of_le
+
+@[simp, grind hom] public theorem Taint.isPub_joinVal (a b : Taint) :
+    (Taint.joinVal a b).isPub = (a.isPub && b.isPub) := by
+  cases a <;> cases b <;> rfl
+#assert_std3 Taint.isPub_joinVal
+
+@[simp, grind hom] public theorem Taint.isPub_join (a b : Taint) :
+    (Taint.join a b).isPub = (a.isPub && b.isPub) := by
+  unfold Taint.join
+  by_cases h : a == b
+  · rw [ite_eq_left h, beq_iff_eq.mp h]; simp
+  · rw [ite_eq_right h]; split <;> simp_all [Taint.isPub]
+#assert_std3 Taint.isPub_join
+
+@[simp, grind hom] public theorem Taint.isPub_toPubOrSec (a : Taint) :
+    a.toPubOrSec.isPub = a.isPub := by
+  cases a <;> rfl
+#assert_std3 Taint.isPub_toPubOrSec
+
+@[simp, grind =] public theorem Taint.toPubOrSec_joinVal (a b : Taint) :
+    (Taint.joinVal a b).toPubOrSec = Taint.joinVal a b := by
+  unfold Taint.joinVal; split <;> rfl
+#assert_std3 Taint.toPubOrSec_joinVal
 
 public theorem taint_le_join_left (a b : Taint) : Taint.le a (Taint.join a b) = true := by
   unfold Taint.join Taint.le
-  by_cases h1 : a == b
-  · simp [h1]
-  · simp only [h1, Bool.false_eq_true, ↓reduceIte]
-    by_cases h2 : a.isPub && b.isPub
-    · simp only [h2, ↓reduceIte]; simp only [Bool.and_eq_true] at h2; simp [h2.1]
-    · simp [h2]
+  by_cases h : a == b <;> simp [h]
+  split <;> simp_all
 #assert_std3 taint_le_join_left
 
 public theorem taint_le_join_right (a b : Taint) : Taint.le b (Taint.join a b) = true := by
   unfold Taint.join Taint.le
-  by_cases h1 : a == b
-  · rw [beq_iff_eq.mp h1]; simp
-  · simp only [h1, Bool.false_eq_true, ↓reduceIte]
-    by_cases h2 : a.isPub && b.isPub
-    · simp only [h2, ↓reduceIte]; simp only [Bool.and_eq_true] at h2; simp [h2.2]
-    · simp [h2]
+  by_cases h : a == b
+  · rw [ite_eq_left h, beq_iff_eq.mp h]; simp
+  · simp only [h, Bool.false_eq_true, ↓reduceIte]; split <;> simp_all
 #assert_std3 taint_le_join_right
 
 public theorem taint_isPub_join_left {a b : Taint} (h : (Taint.join a b).isPub = true) :
-    a.isPub = true := by
-  cases a <;> cases b <;> simp_all [Taint.join, Taint.isPub]
+    a.isPub = true := by grind
 #assert_std3 taint_isPub_join_left
 
 public theorem taint_isPub_join_right {a b : Taint} (h : (Taint.join a b).isPub = true) :
-    b.isPub = true := by
-  cases a <;> cases b <;> simp_all [Taint.join, Taint.isPub]
+    b.isPub = true := by grind
 #assert_std3 taint_isPub_join_right
 
-public theorem joinVal_pub_iff {a b : Taint} :
-    (Taint.joinVal a b).isPub = true ↔ a.isPub = true ∧ b.isPub = true := by
-  cases a <;> cases b <;> simp [Taint.joinVal, Taint.isPub]
+@[grind =] public theorem joinVal_pub_iff {a b : Taint} :
+    (Taint.joinVal a b).isPub = true ↔ a.isPub = true ∧ b.isPub = true := by simp
 #assert_std3 joinVal_pub_iff
 
-public theorem toPubOrSec_pub_iff {a : Taint} :
-    a.toPubOrSec.isPub = true ↔ a.isPub = true := by
-  cases a <;> simp [Taint.toPubOrSec, Taint.isPub]
+@[grind =] public theorem toPubOrSec_pub_iff {a : Taint} :
+    a.toPubOrSec.isPub = true ↔ a.isPub = true := by simp
 #assert_std3 toPubOrSec_pub_iff
 
 public theorem joinVal_eq_pub_or_sec (a b : Taint) :
@@ -180,20 +205,30 @@ public theorem toPubOrSec_eq_pub_or_sec (a : Taint) :
   | .retAddr, v₁, v₂ => v₁ = curRa.toBitVec ∧ v₂ = curRa.toBitVec
   | .sec, _, _ => True
 
-public theorem TaintVal.eq_of_isPub {sp₀ : BitVec 64} {scrBases : List (BitVec 64)}
-    {curRa : Int64} {t : Taint} {v₁ v₂ : BitVec 64}
+public theorem TaintVal.eq_of_isPub {sp₀ : BitVec 64}
+    {scrBases : List (BitVec 64)} {curRa : Int64} {t : Taint} {v₁ v₂ : BitVec 64}
     (hp : t.isPub = true) (hv : TaintVal sp₀ scrBases curRa t v₁ v₂) : v₁ = v₂ := by
   cases t with
   | pub => exact hv
-  | spRel _ => exact hv.1.trans hv.2.symm
+  | spRel _ | retAddr => exact hv.1.trans hv.2.symm
   | scrPtr idx _ =>
     simp only [TaintVal] at hv
-    cases h : scrBases[idx]? with
-    | none => rw [h] at hv; exact hv.elim
-    | some _ => rw [h] at hv; exact hv.1.trans hv.2.symm
-  | retAddr => exact hv.1.trans hv.2.symm
+    cases h : scrBases[idx]? <;> rw [h] at hv
+    · exact hv.elim
+    · exact hv.1.trans hv.2.symm
   | sec => cases hp
+attribute [scoped grind →] TaintVal.eq_of_isPub
 #assert_std3 TaintVal.eq_of_isPub
+
+public theorem TaintVal.frameIndep {sp₀ sp₀' : BitVec 64} {scrBases : List (BitVec 64)}
+    {curRa curRa' : Int64} {t : Taint} {v₁ v₂ : BitVec 64}
+    (hi : t.isFrameIndep = true) (hv : TaintVal sp₀ scrBases curRa t v₁ v₂) :
+    TaintVal sp₀' scrBases curRa' t v₁ v₂ := by
+  cases t with
+  | pub | scrPtr _ _ => exact hv
+  | sec => trivial
+  | spRel _ | retAddr => cases hi
+#assert_std3 TaintVal.frameIndep
 
 public theorem TaintVal.mono {sp₀ : BitVec 64} {scrBases : List (BitVec 64)}
     {curRa : Int64} {t₁ t₂ : Taint} {v₁ v₂ : BitVec 64}

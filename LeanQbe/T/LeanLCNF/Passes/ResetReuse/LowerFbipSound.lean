@@ -117,53 +117,42 @@ theorem firstOrderLEnv_ok_of_fbip {m : LcModule} (hfrag : m.inFbipFragment = tru
     LEnvOk m (firstOrderLEnv m) := by
   have hnd := nodup_of_symsNodup (inFbipFragment_ndNames hfrag)
   intro f d
-  dsimp only [firstOrderLEnv]
-  have haux :
-      ∀ (ds : List LcDecl) (acc : List (String × LcDecl)),
-        (ds.map (·.name)).Nodup →
-        (∀ d' ∈ ds, ∀ p ∈ acc, d'.name ≠ p.1) →
-        (∀ g d', acc.lookup g = some d' ↔ (g, d') ∈ acc) →
-        ((ds.foldl (fun s x => (x.name, x) :: s) acc).lookup f = some d ↔
-          (d ∈ ds ∧ d.name = f) ∨ (f, d) ∈ acc) := by
-    intro ds
-    induction ds with
+  have haux : ∀ (ds : List LcDecl) (acc : List (String × LcDecl)),
+      (ds.map (·.name)).Nodup → (∀ d' ∈ ds, ∀ p ∈ acc, d'.name ≠ p.1) →
+      (∀ g d', acc.lookup g = some d' ↔ (g, d') ∈ acc) →
+      ((ds.foldl (fun s x => (x.name, x) :: s) acc).lookup f = some d ↔
+        (d ∈ ds ∧ d.name = f) ∨ (f, d) ∈ acc) := by
+    intro ds; induction ds with
     | nil => intro acc _ _ hacc; simp [hacc]
     | cons x xs ih =>
       intro acc hnd0 hdisj hacc
       rcases List.nodup_cons.mp hnd0 with ⟨hxnot, hxsnd⟩
-      have hdisj' : ∀ d' ∈ xs, ∀ p ∈ (x.name, x) :: acc, d'.name ≠ p.1 := by
-        intro d' hd' p hp
+      have hdisj' : ∀ d' ∈ xs, ∀ p ∈ (x.name, x) :: acc, d'.name ≠ p.1 := fun d' hd' p hp => by
         rcases List.mem_cons.mp hp with rfl | hp'
-        · intro heq; exact hxnot (List.mem_map.mpr ⟨d', hd', heq⟩)
-        · exact hdisj d' (List.mem_cons_of_mem _ hd') p hp'
+        · exact fun heq => hxnot (List.mem_map.mpr ⟨d', hd', heq⟩)
+        · exact hdisj d' (.tail _ hd') p hp'
       have hacc' : ∀ g d',
-          ((x.name, x) :: acc).lookup g = some d' ↔ (g, d') ∈ (x.name, x) :: acc := by
-        intro g d'
+          ((x.name, x) :: acc).lookup g = some d' ↔ (g, d') ∈ (x.name, x) :: acc := fun g d' => by
         dsimp only [List.lookup]
-        cases hg : (g == x.name) with
-        | true =>
-          have heq : g = x.name := eq_of_beq hg
-          subst heq
-          simp only [Option.some.injEq, List.mem_cons, Prod.mk.injEq, true_and]
+        by_cases hg : g = x.name
+        · subst hg; simp only [beq_self_eq_true, Option.some.injEq, List.mem_cons, Prod.mk.injEq,
+            true_and]
           exact ⟨fun h => Or.inl h.symm, fun h => by
-            rcases h with rfl | hmem
+            rcases h with rfl | hm
             · rfl
-            · exact absurd rfl (hdisj x List.mem_cons_self (x.name, d') hmem)⟩
-        | false =>
-          have hne : g ≠ x.name := fun he => by subst he; simp at hg
-          simp only [hacc g d', List.mem_cons, Prod.mk.injEq, hne, false_and, false_or]
-      have hrec := ih ((x.name, x) :: acc) hxsnd hdisj' hacc'
-      simp only [List.foldl_cons, hrec, List.mem_cons, Prod.mk.injEq]
+            · exact absurd rfl (hdisj x List.mem_cons_self _ hm)⟩
+        · simp [beq_false_of_ne hg, hacc g d', hg]
+      simp only [List.foldl_cons, ih _ hxsnd hdisj' hacc', List.mem_cons, Prod.mk.injEq]
       constructor
-      · rintro (⟨hmem, rfl⟩ | ⟨rfl, rfl⟩ | hmem)
-        · exact Or.inl ⟨Or.inr hmem, rfl⟩
+      · rintro (⟨hm, rfl⟩ | ⟨rfl, rfl⟩ | hm)
+        · exact Or.inl ⟨Or.inr hm, rfl⟩
         · exact Or.inl ⟨Or.inl rfl, rfl⟩
-        · exact Or.inr hmem
-      · rintro (⟨rfl | hmem, rfl⟩ | hmem)
+        · exact Or.inr hm
+      · rintro (⟨rfl | hm, rfl⟩ | hm)
         · exact Or.inr (Or.inl ⟨rfl, rfl⟩)
-        · exact Or.inl ⟨hmem, rfl⟩
-        · exact Or.inr (Or.inr hmem)
-  simpa using haux m.decls [] hnd (fun _ _ _ hp => by cases hp)
+        · exact Or.inl ⟨hm, rfl⟩
+        · exact Or.inr (Or.inr hm)
+  simpa [firstOrderLEnv] using haux m.decls [] hnd (fun _ _ _ hp => by cases hp)
     (fun _ _ => by simp [List.lookup])
 
 private theorem lowerVal_mono_of_fbip {m : LcModule} {env : LEnv}
@@ -192,13 +181,6 @@ private theorem inFbip_of_mem_alts {decls : List LcDecl} {jps : List (Nat × Lis
       subst hpat; exact decide_eq_true_eq.mp h.1.1
     · exact inFbip_of_mem_alts h.2 p hp'
 
-private theorem lowerAlts_eq_map_fbip (env : LEnv) (c : LCtx) :
-    ∀ (alts : List (LcPat × LcCode)),
-      lowerAlts env c alts = alts.map fun p => (p.1, lowerCode env c p.2)
-  | [] => rfl
-  | (pat, b) :: rest => by
-    rw [lowerAlts.eq_2, List.map_cons, lowerAlts_eq_map_fbip env c rest]
-
 private theorem sizeOf_snd_lt_of_mem_alts {x : Nat} :
     ∀ {alts : List (LcPat × LcCode)} {p : LcPat × LcCode},
       p ∈ alts → sizeOf p.2 < sizeOf (LcCode.cases x alts)
@@ -215,8 +197,7 @@ theorem lowerCode_mono_of_fbip {m : LcModule} {env : LEnv}
       code.inFbip m.decls (c.jps.map fun p => (p.1, p.2.2)) = true →
       LMMono (lowerCode env c code)
   | .let_ x ty v k, c, hc => by
-    rw [lowerCode.eq_1]
-    rw [LcCode.inFbip.eq_1, Bool.and_eq_true] at hc
+    rw [lowerCode.eq_1]; rw [LcCode.inFbip.eq_1, Bool.and_eq_true] at hc
     cases hst : selfTailJump? c (.let_ x ty v k) with
     | some jump =>
       dsimp only [selfTailJump?] at hst
@@ -229,97 +210,55 @@ theorem lowerCode_mono_of_fbip {m : LcModule} {env : LEnv}
           subst hv; simp only at hst
           split at hst
           · injection hst with hj; subst hj
-            exact bind_mono (mapM_mono _ (fun p _ => argAt_mono c p.1 p.2))
-              (fun _ => pure_mono _)
+            exact bind_mono (mapM_mono _ (fun p _ => argAt_mono c p.1 p.2)) (fun _ => pure_mono _)
           · cases hst
         | _ => simp [hv] at hst
     | none =>
       exact lowerVal_mono_of_fbip hfrag henv c ty v hc.1
         (fun r => lowerCode_mono_of_fbip hfrag henv k (c.bind x r ty) hc.2)
   | .jp j ps body k, c, hc => by
-    rw [lowerCode.eq_2]
-    rw [LcCode.inFbip.eq_2, Bool.and_eq_true] at hc
-    refine bind_mono fresh_mono (fun lbl => ?_)
-    refine bind_mono (mapM_mono ps (fun p _ => freshVar_mono p.ty.toTTy)) (fun pvs => ?_)
+    rw [lowerCode.eq_2]; rw [LcCode.inFbip.eq_2, Bool.and_eq_true] at hc
+    refine bind_mono fresh_mono fun lbl =>
+      bind_mono (mapM_mono ps (fun p _ => freshVar_mono p.ty.toTTy)) fun pvs => ?_
     let c' : LCtx := { c with jps := (j, lbl, ps.map (·.ty)) :: c.jps }
     have hcBody : body.inFbip m.decls
         ((c'.bindAll ps (pvs.map vArg)).jps.map fun p => (p.1, p.2.2)) = true := by
-      have hJps : ∀ (c0 : LCtx) (pairs : List (LcParam × LArg)),
-          (pairs.foldl (fun cc x => cc.bind x.1.id x.2 x.1.ty) c0).jps = c0.jps := by
-        intro c0 pairs
-        induction pairs generalizing c0 with
-        | nil => rfl
-        | cons _ rest ih => exact ih _
-      rw [show (c'.bindAll ps (pvs.map vArg)).jps = c'.jps from hJps c' _]; exact hc.1
-    refine bind_mono (lowerCode_mono_of_fbip hfrag henv body _ hcBody) (fun _ => ?_)
-    exact bind_mono (lowerCode_mono_of_fbip hfrag henv k c' hc.2) (fun _ => pure_mono _)
+      rw [bindAll_jps]; exact hc.1
+    exact bind_mono (lowerCode_mono_of_fbip hfrag henv body _ hcBody) fun _ =>
+      bind_mono (lowerCode_mono_of_fbip hfrag henv k c' hc.2) (fun _ => pure_mono _)
   | .jmp j as, c, _ => by
     rw [lowerCode.eq_3]
     cases List.lookup j c.jps with
     | none => exact lfail_mono
     | some p =>
-      rcases p with ⟨_, ts⟩
-      dsimp only
+      rcases p with ⟨_, ts⟩; dsimp only
       split
       · exact lfail_mono
       · exact bind_mono (mapM_mono _ (fun q _ => argAt_mono c q.1 q.2)) (fun _ => pure_mono _)
   | .cases x alts, c, hc => by
-    rw [lowerCode.eq_4]
-    rw [LcCode.inFbip.eq_4] at hc
-    rw [lowerAlts_eq_map_fbip]
-    refine lowerCases_mono c x _ (fun p hp => ?_)
+    rw [lowerCode.eq_4, lowerAlts_eq_map]; rw [LcCode.inFbip.eq_4] at hc
+    refine lowerCases_mono c x _ fun p hp => ?_
     obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hp
     have hlt : sizeOf q.2 < sizeOf (LcCode.cases x alts) := sizeOf_snd_lt_of_mem_alts hq
     exact lowerCode_mono_of_fbip hfrag henv q.2 c (inFbip_of_mem_alts hc q hq).2
-  | .ret a, c, _ => by
-    rw [lowerCode.eq_5]
-    exact bind_mono (argAt_mono c a c.retTy) (fun _ => pure_mono _)
-  | .unreach, _, _ => by
-    rw [lowerCode.eq_6]; exact pure_mono _
+  | .ret _, _, _ => by rw [lowerCode.eq_5]; grind
+  | .unreach, _, _ => by rw [lowerCode.eq_6]; grind
   | .oset x _ y k, c, hc => by
-    rw [lowerCode.eq_7]
-    exact bind_mono (var_mono c x) (fun _ =>
-      bind_mono (argAt_mono c y .tobject) (fun _ =>
-        storeAt_mono (lowerCode_mono_of_fbip hfrag henv k c hc)))
+    rw [lowerCode.eq_7]; have := lowerCode_mono_of_fbip hfrag henv k c hc; grind
   | .uset x _ y k, c, hc => by
-    rw [lowerCode.eq_8]
-    exact bind_mono (var_mono c y) (fun _ =>
-      bind_mono (var_mono c x) (fun _ =>
-        storeAt_mono (lowerCode_mono_of_fbip hfrag henv k c hc)))
+    rw [lowerCode.eq_8]; have := lowerCode_mono_of_fbip hfrag henv k c hc; grind
   | .sset x _ _ y ty k, c, hc => by
-    rw [lowerCode.eq_9]
-    exact bind_mono (argAt_mono c (.var y) ty) (fun _ =>
-      bind_mono (var_mono c x) (fun _ =>
-        storeAt_mono (lowerCode_mono_of_fbip hfrag henv k c hc)))
+    rw [lowerCode.eq_9]; have := lowerCode_mono_of_fbip hfrag henv k c hc; grind
   | .setTag x _ k, c, hc => by
-    rw [lowerCode.eq_10]
-    exact bind_mono (var_mono c x) (fun _ =>
-      storeAt_mono (lowerCode_mono_of_fbip hfrag henv k c hc))
-  | .inc x cnt chk k, c, hc => by
-    rw [lowerCode.eq_11]
-    exact bind_mono (var_mono c x) (fun _ =>
-      emitInc_mono (lowerCode_mono_of_fbip hfrag henv k c hc))
-  | .dec x cnt chk k, c, hc => by
-    rw [lowerCode.eq_12]
-    exact bind_mono (var_mono c x) (fun _ =>
-      emitDec_mono (lowerCode_mono_of_fbip hfrag henv k c hc) cnt)
+    rw [lowerCode.eq_10]; have := lowerCode_mono_of_fbip hfrag henv k c hc; grind
+  | .inc x _ _ k, c, hc => by
+    rw [lowerCode.eq_11]; have := lowerCode_mono_of_fbip hfrag henv k c hc; grind
+  | .dec x cnt _ k, c, hc => by
+    rw [lowerCode.eq_12]; have := lowerCode_mono_of_fbip hfrag henv k c hc; grind
   | .del x k, c, hc => by
-    rw [lowerCode.eq_13]
-    exact bind_mono (var_mono c x) (fun _ =>
-      call0_mono (lowerCode_mono_of_fbip hfrag henv k c hc))
+    rw [lowerCode.eq_13]; have := lowerCode_mono_of_fbip hfrag henv k c hc; grind
 termination_by code => sizeOf code
-decreasing_by
-  all_goals first
-    | (simp only [LcCode.let_.sizeOf_spec]; omega)
-    | (simp only [LcCode.jp.sizeOf_spec]; omega)
-    | (simp only [LcCode.oset.sizeOf_spec]; omega)
-    | (simp only [LcCode.uset.sizeOf_spec]; omega)
-    | (simp only [LcCode.sset.sizeOf_spec]; omega)
-    | (simp only [LcCode.setTag.sizeOf_spec]; omega)
-    | (simp only [LcCode.inc.sizeOf_spec]; omega)
-    | (simp only [LcCode.dec.sizeOf_spec]; omega)
-    | (simp only [LcCode.del.sizeOf_spec]; omega)
-    | exact hlt
+decreasing_by all_goals first | exact hlt | (simp; done) | (simp; omega)
 
 private theorem altsPred_mono_local {tag : Nat} {B : LcCode → Prop} {d₁ d₂ : Prop}
     (hd : d₁ → d₂) :
@@ -802,29 +741,19 @@ private theorem LcVal.inFirstOrder_fap_of_find_fbip {decls : List LcDecl} {ty : 
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hf
   exact ⟨hf.1.1, hf.1.2, hf.2⟩
 
-private theorem word_bits_eq_fbip {w1 w2 n0 : Nat} (h : w1 = w2) (rv0 : BitVec n0) :
-    (⟨Ty.bits w2, BitVec.setWidth w2 rv0⟩ : Word) = ⟨Ty.bits w1, BitVec.setWidth w1 rv0⟩ := by
-  subst h; rfl
-
 private theorem evalArgAt_selfTail_ret_fbip {ρH : HValEnv} {x : Nat} {ty retTy : LcTy}
     {r r' w : Word}
     (htoW : Word.toWidth ty.width r = some r')
     (hev : (ρH.set x ty r').evalArgAt (.var x) retTy = some w) :
     ∃ rw, Word.toWidth retTy.width r = some rw ∧ rw = w := by
-  have hset : (ρH.set x ty r') x = some (ty, r') := by simp [HValEnv.set]
-  simp only [HValEnv.evalArgAt, hset] at hev
+  simp only [HValEnv.evalArgAt, hValEnv_set_self] at hev
   split at hev
   · next heq =>
     injection hev with hw; subst hw
     rcases r with ⟨rt0, rv0⟩
-    cases rt0 with
-    | bits n0 =>
-      dsimp only [Word.toWidth] at htoW
-      injection htoW with hr'; subst hr'
-      have hwid : ty.width = retTy.width := Ty.bits.inj heq
-      exact ⟨⟨Ty.bits retTy.width, BitVec.setWidth retTy.width rv0⟩, rfl,
-        word_bits_eq_fbip hwid rv0⟩
-    | bool | float _ | pair _ _ => simp [Word.toWidth] at htoW
+    cases rt0 <;> simp [Word.toWidth] at htoW
+    subst htoW
+    exact ⟨_, rfl, (Ty.bits.inj heq) ▸ rfl⟩
   · cases hev
 
 private theorem bindAll_fields_fbip (ps : List LcParam) (as : List LArg) (c : LCtx) :
@@ -899,25 +828,15 @@ private theorem list_mapM_map_fbip {α β γ : Type} (f : α → β) (g : β →
   | nil => rfl
   | cons _ _ ih => simp only [List.mapM_cons, List.map_cons, ih]
 
-private theorem lookup_map_jps_none_fbip (j : Nat) :
+private theorem lookup_map_jps_fbip (j : Nat) :
     ∀ (jps : List (Nat × Nat × List LcTy)),
-      jps.lookup j = none → (jps.map fun p => (p.1, p.2.2)).lookup j = none
-  | [], _ => rfl
-  | (k, _, _) :: rest, h => by
-    simp only [List.lookup, List.map_cons] at h ⊢
-    cases hbeq : (j == k)
-    · simp only [hbeq] at h; exact lookup_map_jps_none_fbip j rest h
-    · simp only [hbeq] at h; cases h
-
-private theorem lookup_map_jps_some_fbip (j lbl : Nat) (ts : List LcTy) :
-    ∀ (jps : List (Nat × Nat × List LcTy)),
-      jps.lookup j = some (lbl, ts) → (jps.map fun p => (p.1, p.2.2)).lookup j = some ts
-  | [], h => by cases h
-  | (k, _, _) :: rest, h => by
-    simp only [List.lookup, List.map_cons] at h ⊢
-    cases hbeq : (j == k)
-    · simp only [hbeq] at h; exact lookup_map_jps_some_fbip j lbl ts rest h
-    · simp only [hbeq] at h; injection h with hp; cases hp; rfl
+      (jps.map fun p => (p.1, p.2.2)).lookup j = (jps.lookup j).map Prod.snd
+  | [] => rfl
+  | (k, _, _) :: rest => by
+    simp only [List.lookup, List.map_cons]
+    cases (j == k)
+    · exact lookup_map_jps_fbip j rest
+    · rfl
 
 private theorem lowerSelfTail_fbip_sound {m : LcModule} {Δ : HEnv} {Γ : Env}
     {rt : BitVec 64} {R : Mem 64 → Prop} {c : LCtx} {x n n' : Nat} {ty : LcTy}
@@ -1000,6 +919,62 @@ private theorem lcTy_width_eq_eight_bytes (ty : LcTy) :
     ty.width = 8 * (Ty.bits ty.width).bytes := by
   cases ty <;> decide
 
+private theorem argAt_idsBelow_fbip {c : LCtx} {n : Nat} (hids : ctxIdsBelow c n)
+    {y : LcArg} {ty : LcTy} {la : LArg} (hrun : ∀ m, (argAt c y ty).run m = .ok (la, m)) :
+    argIdsBelow la n := by
+  have h0 := hrun n
+  cases y with
+  | erased =>
+    dsimp only [argAt] at h0; injection h0 with hp
+    have h1 := (congrArg Prod.fst hp).symm; subst h1
+    exact argIdsBelow_imm _ _ _
+  | var yid =>
+    dsimp only [argAt] at h0; rw [lm_bind_run] at h0
+    rcases h0 with ⟨⟨ya, yt⟩, _, hvarY, hifY⟩
+    split at hifY
+    · injection hifY with hp
+      have h1 := (congrArg Prod.fst hp).symm; subst h1
+      exact ctxIdsBelow_lookup_var hids (ctxVar_run_eq hvarY).2
+    · cases hifY
+
+private theorem lowerObjStore_fbip_wp {Δ : HEnv} {Γ : Env}
+    {rt : BitVec 64} {R : Mem 64 → Prop} {c : LCtx} {n n' idx byteOff : Nat}
+    {storeTy : Ty} {laVal laX : LArg} {wv : Val storeTy} {addr : BitVec 64}
+    {k : LM LExpr} {e : LExpr}
+    {QH : HPost} {XH : HXPost} {QT : Post [c.retTy.toTTy]} {XT : XPost}
+    {JH : HJEnv} {ρH : HValEnv} {ρL : Frontend.C0.VEnv} {JL : JEnv}
+    {σ : HState} {mem : Mem 64} {K : HState → Prop}
+    (hidx : idx < σ.objs.length) (o' : LcnfObj)
+    (hstoreRun : (storeAt storeTy laVal laX byteOff k).run n = .ok (e, n'))
+    (hsim : HSimInv Δ rt R c n QH XH QT XT JH ρH ρL JL)
+    (hinv : HInv rt σ) (hm : (HState.mem rt σ ⋆ R) mem)
+    (hEvVal : LArg.eval ρL storeTy laVal = some wv) (hlaValId : argIdsBelow laVal n)
+    (hEvX : LArg.eval ρL i64 laX = some addr) (hlaXId : argIdsBelow laX n)
+    (hstoreObj : ∀ {F : Mem 64 → Prop}, (lcnfObjMem (σ.objs[idx]'hidx) ⋆ F) mem →
+      storeOk mem storeTy (addr + BitVec.ofNat 64 byteOff) ∧
+        (lcnfObjMem o' ⋆ F) (storeMem mem storeTy (addr + BitVec.ofNat 64 byteOff) wv))
+    (hwpK : K { σ with objs := σ.objs.set idx o' })
+    (hk : ∀ (ek : LExpr) (ρ' : Frontend.C0.VEnv) (nk : Nat) (σ' : HState) (m' : Mem 64),
+      k.run nk = .ok (ek, n') → HSimInv Δ rt R c nk QH XH QT XT JH ρH ρ' JL →
+      HInv rt σ' → (HState.mem rt σ' ⋆ R) m' → K σ' →
+      LExpr.wp Γ QT XT ek ρ' JL m') :
+    LExpr.wp Γ QT XT e ρL JL mem := by
+  let frameF : Mem 64 → Prop :=
+    bigNumRtInv rt σ.st σ.scr σ.scrLimbs ⋆
+      (lcnfHeap (σ.objs.take idx) ⋆ lcnfHeap (σ.objs.drop (idx + 1))) ⋆ R
+  have hmObj : (lcnfObjMem (σ.objs[idx]'hidx) ⋆ frameF) mem := by
+    rw [HState.mem.eq_1, lcnfHeap_focus σ.objs hidx] at hm
+    exact sep_cast hm (by dsimp only [frameF]; ac_rfl)
+  obtain ⟨hok, hmStored⟩ := hstoreObj hmObj
+  refine storeAt_wp hstoreRun hEvVal hlaValId hEvX hlaXId hok fun ek ρ' nk hnk hek hagr => ?_
+  have hmNext :
+      (HState.mem rt { σ with objs := σ.objs.set idx o' } ⋆ R)
+        (storeMem mem storeTy (addr + BitVec.ofNat 64 byteOff) wv) := by
+    rw [HState.mem.eq_1]; dsimp only; rw [lcnfHeap_set σ.objs hidx o']
+    exact sep_cast hmStored (by dsimp only [frameF]; ac_rfl)
+  exact hk ek ρ' nk { σ with objs := σ.objs.set idx o' } _ hek
+    (HSimInv.transfer hsim hnk hagr (JEnvAgreeBelow.refl n JL)) hinv hmNext hwpK
+
 private theorem lowerOset_fbip_sound {Δ : HEnv} {Γ : Env}
     {rt : BitVec 64} {R : Mem 64 → Prop} {c : LCtx} {x i n n' : Nat} {y : LcArg}
     {k : LM LExpr} {e : LExpr}
@@ -1023,74 +998,23 @@ private theorem lowerOset_fbip_sound {Δ : HEnv} {Γ : Env}
       HInv rt σ' → (HState.mem rt σ' ⋆ R) m' → K σ' →
       LExpr.wp Γ QT XT ek ρ' JL m') :
     LExpr.wp Γ QT XT e ρL JL mem := by
-  cases hx : ρH.getBV64? x with
-  | none => simp [hx] at hwp
-  | some addr =>
-    cases hyAt : ρH.evalArgAt y .tobject with
-    | none => simp [hx, hyAt] at hwp
-    | some wy =>
-      cases hbv : wy.toBV64? with
-      | none => simp [hx, hyAt, hbv] at hwp
-      | some yv =>
-        simp only [hx, hyAt, Option.bind_some, hbv] at hwp
-        rcases hwp with ⟨idx, hidx, haddr, htag, hi, hwpK⟩
-        obtain ⟨laY, htyY, hrunY, hEvY⟩ := hsim.varRel.evalArgAt hyAt
-        obtain ⟨laX, _, hluX, _, hEvX⟩ := hsim.varRel.getBV64? hx
-        have hlaXId := ctxIdsBelow_lookup_var hsim.idsOk hluX
-        have hlaYId : argIdsBelow laY n := by
-          cases y with
-          | erased =>
-            have h0 := hrunY n; dsimp only [argAt] at h0
-            injection h0 with hp; have h1 := (congrArg Prod.fst hp).symm
-            subst h1; exact argIdsBelow_imm _ _ _
-          | var yid =>
-            have h0 := hrunY n; dsimp only [argAt] at h0
-            rw [lm_bind_run] at h0
-            rcases h0 with ⟨⟨ya, yt⟩, n0, hvarY, hifY⟩
-            obtain ⟨_, hluY⟩ := ctxVar_run_eq hvarY
-            split at hifY
-            · injection hifY with hp; have h1 := (congrArg Prod.fst hp).symm
-              subst h1; exact ctxIdsBelow_lookup_var hsim.idsOk hluY
-            · cases hifY
-        rcases wy with ⟨wt, wv⟩
-        dsimp only [LcTy.toTTy] at htyY hEvY
-        cases htyY
-        dsimp only [Word.toBV64?] at hbv
-        injection hbv with hEq
-        subst hEq
-        rw [lm_bind_run] at hrun
-        rcases hrun with ⟨⟨xa, _⟩, n1, hvarX, hrest1⟩
-        obtain ⟨hn1, hluX2⟩ := ctxVar_run_eq hvarX
-        subst n1; rw [hluX] at hluX2; injection hluX2 with hpX
-        have hxaEq : xa = laX := (congrArg Prod.fst hpX).symm; subst xa
-        rw [lm_bind_run] at hrest1
-        rcases hrest1 with ⟨ya, n2, hyaRun, hstoreRun⟩
-        rw [hrunY n] at hyaRun; injection hyaRun with hpY
-        have hyaEq : ya = laY := (congrArg Prod.fst hpY).symm
-        have hn2Eq : n2 = n := (congrArg Prod.snd hpY).symm
-        subst ya; subst n2
-        let frameF : Mem 64 → Prop :=
-          bigNumRtInv rt σ.st σ.scr σ.scrLimbs ⋆
-            (lcnfHeap (σ.objs.take idx) ⋆ lcnfHeap (σ.objs.drop (idx + 1))) ⋆ R
-        have hmObj : (lcnfObjMem (σ.objs[idx]'hidx) ⋆ frameF) mem := by
-          rw [HState.mem.eq_1, lcnfHeap_focus σ.objs hidx] at hm
-          exact sep_cast hm (by dsimp only [frameF]; ac_rfl)
-        obtain ⟨hok, hmStored⟩ := lcnfObjMem_store_field wv htag hi hmObj
-        have hptr : (σ.objs[idx]'hidx).addr + BitVec.ofNat 64 (8 + 8 * i) =
-            addr + BitVec.ofNat 64 (8 + 8 * i) := by rw [haddr]
-        rw [hptr] at hok hmStored
-        refine storeAt_wp hstoreRun hEvY hlaYId hEvX hlaXId hok ?_
-        intro ek ρ' nk hnk hek hagr
-        have hsim' := HSimInv.transfer hsim hnk hagr (JEnvAgreeBelow.refl n JL)
-        let o' : LcnfObj :=
-          { σ.objs[idx]'hidx with fields := (σ.objs[idx]'hidx).fields.set i wv }
-        have hmNext :
-            (HState.mem rt { σ with objs := σ.objs.set idx o' } ⋆ R)
-              (storeMem mem i64 (addr + BitVec.ofNat 64 (8 + 8 * i)) wv) := by
-          rw [HState.mem.eq_1]; dsimp only
-          rw [lcnfHeap_set σ.objs hidx o']
-          exact sep_cast hmStored (by dsimp only [frameF, o']; ac_rfl)
-        exact hk ek ρ' nk { σ with objs := σ.objs.set idx o' } _ hek hsim' hinv hmNext hwpK
+  cases hx : ρH.getBV64? x with | none => simp [hx] at hwp | some addr =>
+  cases hyAt : ρH.evalArgAt y .tobject with | none => simp [hx, hyAt] at hwp | some wy =>
+  cases hbv : wy.toBV64? with | none => simp [hx, hyAt, hbv] at hwp | some yv =>
+  simp only [hx, hyAt, Option.bind_some, hbv] at hwp
+  rcases hwp with ⟨idx, hidx, haddr, htag, hi, hwpK⟩
+  obtain ⟨laY, htyY, hrunY, hEvY⟩ := hsim.varRel.evalArgAt hyAt
+  obtain ⟨laX, _, hluX, _, hEvX⟩ := hsim.varRel.getBV64? hx
+  rcases wy with ⟨wt, wv⟩; dsimp only [LcTy.toTTy] at htyY hEvY; cases htyY
+  dsimp only [Word.toBV64?] at hbv; injection hbv with hEq; subst hEq
+  simp only [lm_bind_run] at hrun
+  rcases hrun with ⟨⟨xa, _⟩, n1, hvarX, ya, n2, hyaRun, hstoreRun⟩
+  obtain ⟨hn1, hluX2⟩ := ctxVar_run_eq hvarX; subst n1
+  rw [hluX] at hluX2; injection hluX2 with hpX; cases hpX
+  rw [hrunY n] at hyaRun; injection hyaRun with hpY; cases hpY
+  exact lowerObjStore_fbip_wp hidx _ hstoreRun hsim hinv hm hEvY
+    (argAt_idsBelow_fbip hsim.idsOk hrunY) hEvX (ctxIdsBelow_lookup_var hsim.idsOk hluX)
+    (fun hmObj => haddr ▸ lcnfObjMem_store_field wv htag hi hmObj) hwpK hk
 
 private theorem lowerUset_fbip_sound {Δ : HEnv} {Γ : Env}
     {rt : BitVec 64} {R : Mem 64 → Prop} {c : LCtx} {x i y n n' : Nat}
@@ -1116,55 +1040,27 @@ private theorem lowerUset_fbip_sound {Δ : HEnv} {Γ : Env}
       HInv rt σ' → (HState.mem rt σ' ⋆ R) m' → K σ' →
       LExpr.wp Γ QT XT ek ρ' JL m') :
     LExpr.wp Γ QT XT e ρL JL mem := by
-  cases hx : ρH.getBV64? x with
-  | none => simp [hx] at hwp
-  | some addr =>
-    cases hy : ρH.getBV64? y with
-    | none => simp [hx, hy] at hwp
-    | some yv =>
-      simp only [hx, hy] at hwp
-      rcases hwp with ⟨idx, hidx, haddr, hoWf, htag, hfl, hboff, hwpK⟩
-      obtain ⟨laY, _, hluY, _, hEvY⟩ := hsim.varRel.getBV64? hy
-      obtain ⟨laX, _, hluX, _, hEvX⟩ := hsim.varRel.getBV64? hx
-      have hlaYId := ctxIdsBelow_lookup_var hsim.idsOk hluY
-      have hlaXId := ctxIdsBelow_lookup_var hsim.idsOk hluX
-      rw [lm_bind_run] at hrun
-      rcases hrun with ⟨⟨ya, _⟩, n1, hvarY, hrest1⟩
-      obtain ⟨hn1, hluY2⟩ := ctxVar_run_eq hvarY
-      subst n1; rw [hluY] at hluY2; injection hluY2 with hpY
-      have hyaEq : ya = laY := (congrArg Prod.fst hpY).symm; subst ya
-      rw [lm_bind_run] at hrest1
-      rcases hrest1 with ⟨⟨xa, _⟩, n2, hvarX, hstoreRun⟩
-      obtain ⟨hn2, hluX2⟩ := ctxVar_run_eq hvarX
-      subst n2; rw [hluX] at hluX2; injection hluX2 with hpX
-      have hxaEq : xa = laX := (congrArg Prod.fst hpX).symm; subst xa
-      let o := σ.objs[idx]'hidx
-      let frameF : Mem 64 → Prop :=
-        bigNumRtInv rt σ.st σ.scr σ.scrLimbs ⋆
-          (lcnfHeap (σ.objs.take idx) ⋆ lcnfHeap (σ.objs.drop (idx + 1))) ⋆ R
-      have hmObj : (lcnfObjMem o ⋆ frameF) mem := by
-        rw [HState.mem.eq_1, lcnfHeap_focus σ.objs hidx] at hm
-        exact sep_cast hm (by dsimp only [o, frameF]; ac_rfl)
-      obtain ⟨hok, hmStored⟩ :=
-        lcnfObjMem_store_scalar (bOff := 8 * (i - o.fields.length)) yv hoWf htag rfl hboff hmObj
-      have hptr : o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length + 8 * (i - o.fields.length)) =
-          addr + BitVec.ofNat 64 (8 + 8 * i) := by
-        dsimp only [o] at hfl ⊢
-        rw [haddr]; congr 2; omega
-      rw [hptr] at hok hmStored
-      refine storeAt_wp hstoreRun hEvY hlaYId hEvX hlaXId hok ?_
-      intro ek ρ' nk hnk hek hagr
-      have hsim' := HSimInv.transfer hsim hnk hagr (JEnvAgreeBelow.refl n JL)
-      let o' : LcnfObj :=
-        { o with scalarData :=
-            writeBytesAt o.scalarData (8 * (i - o.fields.length)) (writeNatLE yv.toNat 8) }
-      have hmNext :
-          (HState.mem rt { σ with objs := σ.objs.set idx o' } ⋆ R)
-            (storeMem mem i64 (addr + BitVec.ofNat 64 (8 + 8 * i)) yv) := by
-        rw [HState.mem.eq_1]; dsimp only
-        rw [lcnfHeap_set σ.objs hidx o']
-        exact sep_cast hmStored (by dsimp only [frameF, o', o]; ac_rfl)
-      exact hk ek ρ' nk { σ with objs := σ.objs.set idx o' } _ hek hsim' hinv hmNext hwpK
+  cases hx : ρH.getBV64? x with | none => simp [hx] at hwp | some addr =>
+  cases hy : ρH.getBV64? y with | none => simp [hx, hy] at hwp | some yv =>
+  simp only [hx, hy] at hwp
+  rcases hwp with ⟨idx, hidx, haddr, hoWf, htag, hfl, hboff, hwpK⟩
+  obtain ⟨laY, _, hluY, _, hEvY⟩ := hsim.varRel.getBV64? hy
+  obtain ⟨laX, _, hluX, _, hEvX⟩ := hsim.varRel.getBV64? hx
+  simp only [lm_bind_run] at hrun
+  rcases hrun with ⟨⟨ya, _⟩, n1, hvarY, ⟨xa, _⟩, n2, hvarX, hstoreRun⟩
+  obtain ⟨rfl, hluY2⟩ := ctxVar_run_eq hvarY; rw [hluY] at hluY2; cases Option.some.inj hluY2
+  obtain ⟨rfl, hluX2⟩ := ctxVar_run_eq hvarX; rw [hluX] at hluX2; cases Option.some.inj hluX2
+  exact lowerObjStore_fbip_wp hidx _ hstoreRun hsim hinv hm hEvY
+    (ctxIdsBelow_lookup_var hsim.idsOk hluY) hEvX (ctxIdsBelow_lookup_var hsim.idsOk hluX)
+    (fun hmObj => by
+      have h := lcnfObjMem_store_scalar
+        (bOff := 8 * (i - (σ.objs[idx]'hidx).fields.length)) yv hoWf htag rfl hboff hmObj
+      have hptr : (σ.objs[idx]'hidx).addr +
+          BitVec.ofNat 64 (8 + 8 * (σ.objs[idx]'hidx).fields.length +
+            8 * (i - (σ.objs[idx]'hidx).fields.length)) =
+          addr + BitVec.ofNat 64 (8 + 8 * i) := by rw [haddr]; congr 2; omega
+      rwa [hptr] at h)
+    hwpK hk
 
 private theorem lowerSset_fbip_sound {Δ : HEnv} {Γ : Env}
     {rt : BitVec 64} {R : Mem 64 → Prop} {c : LCtx} {x nFld off y n n' : Nat}
@@ -1193,77 +1089,31 @@ private theorem lowerSset_fbip_sound {Δ : HEnv} {Γ : Env}
       HInv rt σ' → (HState.mem rt σ' ⋆ R) m' → K σ' →
       LExpr.wp Γ QT XT ek ρ' JL m') :
     LExpr.wp Γ QT XT e ρL JL mem := by
-  cases hx : ρH.getBV64? x with
-  | none => simp [hx] at hwp
-  | some addr =>
-    cases hyAt : ρH.evalArgAt (.var y) ty with
-    | none => simp [hx, hyAt] at hwp
-    | some wy =>
-      cases hnat : wy.toNat? with
-      | none => simp [hx, hyAt, hnat] at hwp
-      | some yNat =>
-        simp only [hx, hyAt, Option.bind_some, hnat] at hwp
-        rcases hwp with ⟨idx, hidx, haddr, hoWf, htag, hfl, hboff, hwpK⟩
-        obtain ⟨laY, htyY, hrunY, hEvY⟩ := hsim.varRel.evalArgAt hyAt
-        obtain ⟨laX, _, hluX, _, hEvX⟩ := hsim.varRel.getBV64? hx
-        have hlaXId := ctxIdsBelow_lookup_var hsim.idsOk hluX
-        have hlaYId : argIdsBelow laY n := by
-          have h0 := hrunY n; dsimp only [argAt] at h0
-          rw [lm_bind_run] at h0
-          rcases h0 with ⟨⟨ya, yt⟩, n0, hvarY, hifY⟩
-          obtain ⟨_, hluY⟩ := ctxVar_run_eq hvarY
-          split at hifY
-          · injection hifY with hp; have h1 := (congrArg Prod.fst hp).symm
-            subst h1; exact ctxIdsBelow_lookup_var hsim.idsOk hluY
-          · cases hifY
-        rw [lm_bind_run] at hrun
-        rcases hrun with ⟨ya, n1, hyaRun, hrest1⟩
-        rw [hrunY n] at hyaRun; injection hyaRun with hpY
-        have hyaEq : ya = laY := (congrArg Prod.fst hpY).symm
-        have hn1Eq : n1 = n := (congrArg Prod.snd hpY).symm
-        subst ya; subst n1
-        rw [lm_bind_run] at hrest1
-        rcases hrest1 with ⟨⟨xa, _⟩, n2, hvarX, hstoreRun⟩
-        obtain ⟨hn2, hluX2⟩ := ctxVar_run_eq hvarX
-        subst n2; rw [hluX] at hluX2; injection hluX2 with hpX
-        have hxaEq : xa = laX := (congrArg Prod.fst hpX).symm; subst xa
-        let o := σ.objs[idx]'hidx
-        let frameF : Mem 64 → Prop :=
-          bigNumRtInv rt σ.st σ.scr σ.scrLimbs ⋆
-            (lcnfHeap (σ.objs.take idx) ⋆ lcnfHeap (σ.objs.drop (idx + 1))) ⋆ R
-        have hmObj : (lcnfObjMem o ⋆ frameF) mem := by
-          rw [HState.mem.eq_1, lcnfHeap_focus σ.objs hidx] at hm
-          exact sep_cast hm (by dsimp only [o, frameF]; ac_rfl)
-        rcases wy with ⟨wt, wv⟩
-        dsimp only [LcTy.toTTy] at htyY hEvY
-        cases htyY
-        dsimp only [Word.toNat?] at hnat
-        injection hnat with hyNatEq
-        subst hyNatEq
-        obtain ⟨hok, hmStored⟩ :=
-          lcnfObjMem_store_scalar (bOff := 8 * (nFld - o.fields.length) + off) wv
-            hoWf htag (lcTy_width_eq_eight_bytes ty) hboff hmObj
-        have hptr :
-            o.addr + BitVec.ofNat 64
-                (8 + 8 * o.fields.length + (8 * (nFld - o.fields.length) + off)) =
-              addr + BitVec.ofNat 64 (8 + 8 * nFld + off) := by
-          dsimp only [o] at hfl ⊢
-          rw [haddr]; congr 2; omega
-        rw [hptr] at hok hmStored
-        refine storeAt_wp hstoreRun hEvY hlaYId hEvX hlaXId hok ?_
-        intro ek ρ' nk hnk hek hagr
-        have hsim' := HSimInv.transfer hsim hnk hagr (JEnvAgreeBelow.refl n JL)
-        let scal' :=
-          writeBytesAt o.scalarData (8 * (nFld - o.fields.length) + off)
-            (writeNatLE wv.toNat ty.toTTy.bytes)
-        let o' : LcnfObj := { o with scalarData := scal' }
-        have hmNext :
-            (HState.mem rt { σ with objs := σ.objs.set idx o' } ⋆ R)
-              (storeMem mem ty.toTTy (addr + BitVec.ofNat 64 (8 + 8 * nFld + off)) wv) := by
-          rw [HState.mem.eq_1]; dsimp only
-          rw [lcnfHeap_set σ.objs hidx o']
-          exact sep_cast hmStored (by dsimp only [frameF, o', scal', o, LcTy.toTTy]; ac_rfl)
-        exact hk ek ρ' nk { σ with objs := σ.objs.set idx o' } _ hek hsim' hinv hmNext hwpK
+  cases hx : ρH.getBV64? x with | none => simp [hx] at hwp | some addr =>
+  cases hyAt : ρH.evalArgAt (.var y) ty with | none => simp [hx, hyAt] at hwp | some wy =>
+  cases hnat : wy.toNat? with | none => simp [hx, hyAt, hnat] at hwp | some yNat =>
+  simp only [hx, hyAt, Option.bind_some, hnat] at hwp
+  rcases hwp with ⟨idx, hidx, haddr, hoWf, htag, hfl, hboff, hwpK⟩
+  obtain ⟨laY, htyY, hrunY, hEvY⟩ := hsim.varRel.evalArgAt hyAt
+  obtain ⟨laX, _, hluX, _, hEvX⟩ := hsim.varRel.getBV64? hx
+  rcases wy with ⟨wt, wv⟩; dsimp only [LcTy.toTTy] at htyY hEvY; cases htyY
+  dsimp only [Word.toNat?] at hnat; injection hnat with hyNatEq; subst hyNatEq
+  simp only [lm_bind_run] at hrun
+  rcases hrun with ⟨ya, n1, hyaRun, ⟨xa, _⟩, n2, hvarX, hstoreRun⟩
+  rw [hrunY n] at hyaRun; cases Except.ok.inj hyaRun
+  obtain ⟨rfl, hluX2⟩ := ctxVar_run_eq hvarX; rw [hluX] at hluX2; cases Option.some.inj hluX2
+  exact lowerObjStore_fbip_wp hidx _ hstoreRun hsim hinv hm hEvY
+    (argAt_idsBelow_fbip hsim.idsOk hrunY) hEvX (ctxIdsBelow_lookup_var hsim.idsOk hluX)
+    (fun hmObj => by
+      have h := lcnfObjMem_store_scalar
+        (bOff := 8 * (nFld - (σ.objs[idx]'hidx).fields.length) + off) wv
+        hoWf htag (lcTy_width_eq_eight_bytes ty) hboff hmObj
+      have hptr : (σ.objs[idx]'hidx).addr +
+          BitVec.ofNat 64 (8 + 8 * (σ.objs[idx]'hidx).fields.length +
+            (8 * (nFld - (σ.objs[idx]'hidx).fields.length) + off)) =
+          addr + BitVec.ofNat 64 (8 + 8 * nFld + off) := by rw [haddr]; congr 2; omega
+      rwa [hptr] at h)
+    hwpK hk
 
 private theorem lowerSetTag_fbip_sound {Δ : HEnv} {Γ : Env}
     {rt : BitVec 64} {R : Mem 64 → Prop} {c : LCtx} {x cidx n n' : Nat}
@@ -1286,40 +1136,17 @@ private theorem lowerSetTag_fbip_sound {Δ : HEnv} {Γ : Env}
       HInv rt σ' → (HState.mem rt σ' ⋆ R) m' → K σ' →
       LExpr.wp Γ QT XT ek ρ' JL m') :
     LExpr.wp Γ QT XT e ρL JL mem := by
-  cases hx : ρH.getBV64? x with
-  | none => simp [hx] at hwp
-  | some addr =>
-    simp only [hx] at hwp
-    rcases hwp with ⟨idx, hidx, haddr, hoWf, htag, hcidx, hwpK⟩
-    obtain ⟨laX, _, hluX, _, hEvX⟩ := hsim.varRel.getBV64? hx
-    have hlaXId := ctxIdsBelow_lookup_var hsim.idsOk hluX
-    rw [lm_bind_run] at hrun
-    rcases hrun with ⟨⟨xa, _⟩, n1, hvarX, hstoreRun⟩
-    obtain ⟨hn1, hluX2⟩ := ctxVar_run_eq hvarX
-    subst n1; rw [hluX] at hluX2; injection hluX2 with hpX
-    have hxaEq : xa = laX := (congrArg Prod.fst hpX).symm; subst xa
-    let o := σ.objs[idx]'hidx
-    let frameF : Mem 64 → Prop :=
-      bigNumRtInv rt σ.st σ.scr σ.scrLimbs ⋆
-        (lcnfHeap (σ.objs.take idx) ⋆ lcnfHeap (σ.objs.drop (idx + 1))) ⋆ R
-    have hmObj : (lcnfObjMem o ⋆ frameF) mem := by
-      rw [HState.mem.eq_1, lcnfHeap_focus σ.objs hidx] at hm
-      exact sep_cast hm (by dsimp only [o, frameF]; ac_rfl)
-    obtain ⟨hok, hmStored⟩ := lcnfObjMem_store_tag cidx hoWf htag hcidx hmObj
-    have hptr : o.addr + 7#64 = addr + 7#64 := by dsimp only [o]; rw [haddr]
-    rw [hptr] at hok hmStored
-    refine storeAt_wp hstoreRun (LArg.eval_imm_self ρL i8 (BitVec.ofNat 8 cidx))
-      (argIdsBelow_imm _ _ _) hEvX hlaXId hok ?_
-    intro ek ρ' nk hnk hek hagr
-    have hsim' := HSimInv.transfer hsim hnk hagr (JEnvAgreeBelow.refl n JL)
-    let o' : LcnfObj := { o with tag := cidx }
-    have hmNext :
-        (HState.mem rt { σ with objs := σ.objs.set idx o' } ⋆ R)
-          (storeMem mem i8 (addr + 7#64) (BitVec.ofNat 8 cidx)) := by
-      rw [HState.mem.eq_1]; dsimp only
-      rw [lcnfHeap_set σ.objs hidx o']
-      exact sep_cast hmStored (by dsimp only [frameF, o', o]; ac_rfl)
-    exact hk ek ρ' nk { σ with objs := σ.objs.set idx o' } _ hek hsim' hinv hmNext hwpK
+  cases hx : ρH.getBV64? x with | none => simp [hx] at hwp | some addr =>
+  simp only [hx] at hwp
+  rcases hwp with ⟨idx, hidx, haddr, hoWf, htag, hcidx, hwpK⟩
+  obtain ⟨laX, _, hluX, _, hEvX⟩ := hsim.varRel.getBV64? hx
+  rw [lm_bind_run] at hrun
+  rcases hrun with ⟨⟨xa, _⟩, n1, hvarX, hstoreRun⟩
+  obtain ⟨rfl, hluX2⟩ := ctxVar_run_eq hvarX; rw [hluX] at hluX2; cases Option.some.inj hluX2
+  exact lowerObjStore_fbip_wp hidx _ hstoreRun hsim hinv hm
+    (LArg.eval_imm_self ρL i8 (BitVec.ofNat 8 cidx)) (argIdsBelow_imm _ _ _)
+    hEvX (ctxIdsBelow_lookup_var hsim.idsOk hluX)
+    (fun hmObj => haddr ▸ lcnfObjMem_store_tag cidx hoWf htag hcidx hmObj) hwpK hk
 
 /-- **FBIP Body Lowering Simulation (`lowerCode_fbip_sound_aux`)**:
 for any `LcCode` in `LcCode.inFbip`, Tier-H `HWpFbip` implies `LExpr.wp` of `lowerCode`
@@ -1486,10 +1313,10 @@ theorem lowerCode_fbip_sound_aux {m : LcModule} {env : LEnv}
     rw [LcCode.inFbip.eq_3] at hc
     rw [HWpFbip.eq_3] at hwp
     cases hlu : List.lookup j c.jps with
-    | none => simp [lookup_map_jps_none_fbip j c.jps hlu] at hc
+    | none => simp [lookup_map_jps_fbip j c.jps, hlu] at hc
     | some p =>
       rcases p with ⟨lbl, ts⟩
-      simp only [lookup_map_jps_some_fbip j lbl ts c.jps hlu] at hc
+      simp only [lookup_map_jps_fbip j c.jps, hlu, Option.map] at hc
       have hneB : (as.length != ts.length) = false := by simp [argsOkForTys_length hc]
       simp only [hlu, hneB, Bool.false_eq_true, ↓reduceIte] at hrun
       cases hevH : ρH.evalArgsOwn as with
@@ -1517,7 +1344,7 @@ theorem lowerCode_fbip_sound_aux {m : LcModule} {env : LEnv}
         alts ((hwpFbipCtorAlts_iff_altsPred alts).mp hcAlts)⟩
     refine lowerCases_sound_generic (lowerCode env c)
       (fun b => HWpFbip Δ rt c.retTy JH ρH QH XH b σ)
-      (lowerAlts_eq_map_fbip env c alts)
+      (lowerAlts_eq_map env c alts)
       (fun p hp => (inFbip_of_mem_alts hc p hp).1)
       (fun p hp => by
         have hlt : sizeOf p.2 < sizeOf (LcCode.cases x alts) := sizeOf_snd_lt_of_mem_alts hp
@@ -1669,18 +1496,7 @@ theorem lowerCode_fbip_sound_aux {m : LcModule} {env : LEnv}
     intro ek σ' m' hek hinv' hm' hwpK
     exact lowerCode_fbip_sound_aux hfrag henv hΓ hret k c n n' ek hc hek hsim hloop hinv' hm' hwpK
 termination_by code => sizeOf code
-decreasing_by
-  all_goals first
-    | (simp only [LcCode.let_.sizeOf_spec]; omega)
-    | (simp only [LcCode.jp.sizeOf_spec]; omega)
-    | (simp only [LcCode.oset.sizeOf_spec]; omega)
-    | (simp only [LcCode.uset.sizeOf_spec]; omega)
-    | (simp only [LcCode.sset.sizeOf_spec]; omega)
-    | (simp only [LcCode.setTag.sizeOf_spec]; omega)
-    | (simp only [LcCode.inc.sizeOf_spec]; omega)
-    | (simp only [LcCode.dec.sizeOf_spec]; omega)
-    | (simp only [LcCode.del.sizeOf_spec]; omega)
-    | exact hlt
+decreasing_by all_goals first | exact hlt | (simp; done) | (simp; omega)
 
 /-! ## 5. Top-Level FBIP Lowering & Composition Theorems -/
 

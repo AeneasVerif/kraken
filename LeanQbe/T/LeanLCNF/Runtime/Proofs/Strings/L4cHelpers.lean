@@ -13,8 +13,10 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4aHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Cow
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.C0Grind
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 import Kraken.Separation
 
@@ -38,6 +40,7 @@ namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings
 
 open Std Std.ExtHashMap
 open LeanQbe.T
+open LeanQbe.T.C0Grind
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
 open LeanQbe.T.LeanLCNF.Runtime.Spec
@@ -67,55 +70,31 @@ public theorem bv64_add16_assoc (a : BitVec 64) : (a + 8#64) + 8#64 = a + 16#64 
 public theorem bv_box_u8_eq (b : UInt8) :
     ((BitVec.setWidth 64 (BitVec.ofNat 8 b.toNat) <<< (BitVec.signExtend 64 1#32)) ||| 1#64) =
       boxNat b.toNat := by
-  have h1 : (BitVec.signExtend 64 1#32 : BitVec 64).toNat = 1 := by decide
-  rw [BitVec.shiftLeft_eq', h1]
+  unfold boxNat
+  rw [show BitVec.signExtend 64 1#32 = 1#64 from rfl]
   have hb : b.toNat < 256 := b.toBitVec.isLt
-  have hbit : ∀ k : Nat, (2 * k) ||| 1 = 2 * k + 1 := by
-    intro k
-    apply Nat.eq_of_testBit_eq
-    intro i
-    rw [Nat.testBit_or]
-    cases i with
-    | zero => simp
-    | succ i =>
-      rw [Nat.testBit_succ, Nat.testBit_succ, Nat.testBit_succ]
-      simp [show 1 / 2 = 0 by decide, show (2 * k) / 2 = k by omega,
-        show (2 * k + 1) / 2 = k by omega]
-  apply BitVec.eq_of_toNat_eq
-  simp only [boxNat, BitVec.toNat_or, BitVec.toNat_shiftLeft, BitVec.toNat_setWidth,
-    BitVec.toNat_ofNat]
-  rw [Nat.mod_eq_of_lt hb, Nat.mod_eq_of_lt (by omega : b.toNat < 2 ^ 64),
-    Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega : b.toNat * 2 ^ 1 < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : (1 : Nat) < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : 2 * b.toNat + 1 < 2 ^ 64),
-    show b.toNat * 2 ^ 1 = 2 * b.toNat by omega]
-  exact hbit b.toNat
+  have h1 : BitVec.setWidth 64 (BitVec.ofNat 8 b.toNat) = BitVec.ofNat 64 b.toNat := by
+    apply BitVec.eq_of_toNat_eq; simp
+  have h2 : BitVec.ofNat 64 (2 * b.toNat + 1) = (BitVec.ofNat 64 b.toNat <<< 1#64) + 1#64 := by
+    apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
+    omega
+  rw [h1, h2]
+  generalize BitVec.ofNat 64 b.toNat = bb
+  rw [BitVec.add_eq_or_of_and_eq_zero _ _ (by c0_bv_bit_grind)]
 
 public theorem list_drop_pred_cons {α : Type _} (xs : List α) {k : Nat}
     (hk0 : 0 < k) (hk : k ≤ xs.length) :
     xs.drop (k - 1) = xs[k - 1] :: xs.drop k := by
-  have hk' : k - 1 < xs.length := by omega
-  have heq : xs.drop (k - 1) = xs[k - 1] :: xs.drop (k - 1 + 1) :=
-    List.drop_eq_getElem_cons hk'
-  have h1 : k - 1 + 1 = k := by omega
-  rwa [h1] at heq
+  simpa [Nat.sub_add_cancel hk0] using List.drop_eq_getElem_cons (l := xs) (i := k - 1) (by omega)
 
 public theorem list_replicate_snoc {α : Type _} (n : Nat) (x : α) :
-    List.replicate n x ++ [x] = List.replicate (n + 1) x := by
-  induction n with
-  | zero => rfl
-  | succ n ih => simp [List.replicate_succ, ih]
+    List.replicate n x ++ [x] = List.replicate (n + 1) x :=
+  List.replicate_succ'.symm
 
-public theorem list_pairwise_ne_getElem {α : Type _} :
-    ∀ {xs : List α}, xs.Pairwise (· ≠ ·) → ∀ {i j : Nat}
-      (hi : i < xs.length) (hj : j < xs.length), i ≠ j → xs[i] ≠ xs[j]
-  | _ :: _xs, .cons hhd _, 0, _j + 1, _, hj, _ => fun hEq =>
-    hhd _ (List.getElem_mem (Nat.lt_of_succ_lt_succ hj)) hEq
-  | _ :: _xs, .cons hhd _, _i + 1, 0, hi, _, _ => fun hEq =>
-    hhd _ (List.getElem_mem (Nat.lt_of_succ_lt_succ hi)) hEq.symm
-  | _ :: _xs, .cons _ htl, _i + 1, _j + 1, hi, hj, hij =>
-    list_pairwise_ne_getElem htl (Nat.lt_of_succ_lt_succ hi) (Nat.lt_of_succ_lt_succ hj)
-      (fun h => hij (congrArg Nat.succ h))
+public theorem list_pairwise_ne_getElem {α : Type _}
+    {xs : List α} (hnd : xs.Pairwise (· ≠ ·)) {i j : Nat}
+    (hi : i < xs.length) (hj : j < xs.length) (hij : i ≠ j) : xs[i] ≠ xs[j] :=
+  fun hEq => hij (RtCommon.nodup_getElem_inj hnd hi hj hEq)
 
 public theorem list_map_addr_eq_set {objs : List LcnfObj}
     (hnodup : (objs.map LcnfObj.addr).Nodup) {i : Nat} (hi : i < objs.length)
@@ -415,10 +394,8 @@ public theorem incRcVal_nonneg (rc : BitVec 32) (h : 0 ≤ rc.toInt) :
     exact h
 
 public theorem lcnfObj_withRc_wf {o : LcnfObj} (hwf : o.Wf) {rc' : BitVec 32}
-    (hrc : 0 ≤ rc'.toInt) : (o.withRc rc').Wf := by
-  rcases hwf with ⟨h1, h2, _, h4, h5, h6, h7, h8, h9, h10⟩
-  simp only [LcnfObj.Wf, LcnfObj.withRc, LcnfObj.totalBytes] at h7 h8 h9 h10 ⊢
-  exact ⟨h1, h2, hrc, h4, h5, h6, h7, h8, h9, h10⟩
+    (hrc : 0 ≤ rc'.toInt) : (o.withRc rc').Wf :=
+  RtCommon.lcnfObjWf_withRc hwf hrc
 
 public theorem incObjList_wf (v : BitVec 64) {objs : List LcnfObj}
     (hwf : ∀ o ∈ objs, o.Wf) : ∀ o ∈ incObjList v objs, o.Wf := by

@@ -1,6 +1,6 @@
 module
 
-public import LeanQbe.T.LeanLCNF.Passes.PassKit
+public import LeanQbe.T.LeanLCNF.Passes.GrindAttr
 
 /-!
 # Pure `insertResetReuse` Compiler Pass for Impure `LeanLCNF` (`Passes.ResetReuse.Insert`)

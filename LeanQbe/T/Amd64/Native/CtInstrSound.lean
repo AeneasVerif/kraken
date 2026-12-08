@@ -117,8 +117,8 @@ public theorem checkReadAvxRm_sound
   cases rm with
   | avx r =>
     simp only [checkReadAvxRm, Option.some.injEq] at hchk; subst hchk
-    refine ⟨[], tr₁, tr₂, d₁.zmms.get r, d₂.zmms.get r, rfl, rfl, fun hp => ?_, htr₁, htr₂⟩
-    simp [RegZmms.get, hlow.2.1 r.base (toPubOrSec_pub_iff.mp hp)]
+    exact ⟨[], tr₁, tr₂, d₁.zmms.get r, d₂.zmms.get r, rfl, rfl,
+      fun hp => by simp only [RegZmms.get]; grind, htr₁, htr₂⟩
   | mem a =>
     simp only [checkReadAvxRm, bind, Option.bind] at hchk
     cases ha : checkAddr env a with
@@ -171,21 +171,16 @@ public theorem checkWriteAvxDst_sound
         CallerStackPres.refl _ _ _ _, htr₁, htr₂⟩
       cases r with
       | xmm m | ymm m | zmm m =>
-        simpa [RegZmms.set, AvxReg.base] using ctLowEq_setZmm hlow m valT.toPubOrSec fun hp => by
-          have heq := hv (toPubOrSec_pub_iff.mp hp); subst heq; rfl
+        simpa [RegZmms.set, AvxReg.base] using
+          ctLowEq_setZmm hlow m valT.toPubOrSec fun hp => by grind
     · simp only [↓reduceIte, MachineData.setAvxLegacy, MachineData.setAvxLegacyReg] at htr₁ htr₂
       refine ⟨[], tr₁, tr₂, { d₁ with zmms := d₁.zmms.setLegacy r v₁ },
         { d₂ with zmms := d₂.zmms.setLegacy r v₂ }, rfl, rfl, ?_, hslotsIn,
         CallerStackPres.refl _ _ _ _, htr₁, htr₂⟩
       cases r with
-      | xmm m | ymm m =>
+      | xmm m | ymm m | zmm m =>
         simpa [RegZmms.setLegacy, AvxReg.base] using
-          ctLowEq_setZmm hlow m (Taint.joinVal (env.zmm m) valT) fun hp => by
-            obtain ⟨h1, h2⟩ := joinVal_pub_iff.mp hp; rw [hlow.2.1 m h1, hv h2]
-      | zmm m =>
-        simpa [RegZmms.setLegacy, AvxReg.base] using
-          ctLowEq_setZmm hlow m (Taint.joinVal (env.zmm m) valT) fun hp =>
-            hv (joinVal_pub_iff.mp hp).2
+          ctLowEq_setZmm hlow m (Taint.joinVal (env.zmm m) valT) fun hp => by grind
   | mem a =>
     simp only [checkWriteAvxDst, bind, Option.bind] at hchk
     cases ha : checkAddr env a with
@@ -256,8 +251,8 @@ public theorem ctCheckAvxOp_sound {w : AvxWidth} {op : AvxOperation w} {res : In
     simp only [bind, Option.bind_eq_some_iff, Option.some.injEq] at hc
     obtain ⟨t, hr, env', hw, rfl⟩ := hc
     obtain ⟨_, _, _, v1, v2, rfl, rfl, hv, hk1, hk2⟩ := checkReadAvxRm_sound hlow hr p caR h1' h2'
-    have hfEq : (if usePub then t.toPubOrSec else t).isPub = true → f v1 = f v2 := fun hp => by
-      rw [hv (by cases usePub <;> simpa [toPubOrSec_pub_iff] using hp)]
+    have hfEq : (if usePub then t.toPubOrSec else t).isPub = true → f v1 = f v2 :=
+      fun hp => by cases usePub <;> grind
     obtain ⟨_, _, _, _, _, rfl, rfl, hlow', hsin', hpres, hd1, hd2⟩ :=
       checkWriteAvxDst_sound hspEq hdepth hdisjScr hslotsIn hlow legacy hw hfEq p caW hk1 hk2
     obtain ⟨heq, hpost⟩ := step_done_fall hlow' hsin' hpres hd1 hd2; exact ⟨by rw [heq], hpost⟩
@@ -282,10 +277,9 @@ public theorem ctCheckAvxOp_sound {w : AvxWidth} {op : AvxOperation w} {res : In
     obtain ⟨_, _, _, a1, a2, rfl, rfl, ha, hk1, hk2⟩ := checkReadAvxRm_sound hlow hr1 p ca1 h1' h2'
     obtain ⟨_, _, _, b1, b2, rfl, rfl, hb, hk1', hk2'⟩ :=
       checkReadAvxRm_sound hlow hr2 p ca2 hk1 hk2
-    have hfEq : (Taint.joinVal ta tb).isPub = true → f a1 b1 = f a2 b2 := fun hp => by
-      obtain ⟨hpa, hpb⟩ := joinVal_pub_iff.mp hp; rw [ha hpa, hb hpb]
     obtain ⟨_, _, _, _, _, rfl, rfl, hlow', hsin', hpres, hd1, hd2⟩ :=
-      checkWriteAvxDst_sound hspEq hdepth hdisjScr hslotsIn hlow legacy hw hfEq p false hk1' hk2'
+      checkWriteAvxDst_sound hspEq hdepth hdisjScr hslotsIn hlow legacy hw
+        (v₁ := f a1 b1) (v₂ := f a2 b2) (fun hp => by grind) p false hk1' hk2'
     obtain ⟨heq, hpost⟩ := step_done_fall hlow' hsin' hpres hd1 hd2; exact ⟨by rw [heq], hpost⟩
   cases op with
   | addps _ _ | subps _ _ => simp [ctCheckAvxOp] at hchk
@@ -342,9 +336,7 @@ public theorem ctCheckAvxOp_sound {w : AvxWidth} {op : AvxOperation w} {res : In
       checkWriteAvxDst_sound (v₁ := v1) (v₂ := v2)
         (ret₁ := fun d => .done ⟨d, p.upper⟩) (ret₂ := fun d => .done ⟨d, p.upper⟩)
         hspEq hdepth hdisjScr hslotsIn hlow true hw
-        (fun hp => by
-          obtain ⟨hab, hk⟩ := joinVal_pub_iff.mp hp; obtain ⟨hpa, hpb⟩ := joinVal_pub_iff.mp hab
-          simp [v1, v2, ha hpa, hb hpb, RegZmms.get, AvxReg.base, hlow.2.1 .mm0 hk])
+        (fun hp => by simp only [v1, v2, RegZmms.get, AvxReg.base]; grind)
         p false hk1' hk2'
     obtain ⟨heq, hpost⟩ := step_done_fall hlow' hsin' hpres hd1 hd2; exact ⟨by rw [heq], hpost⟩
   | vmovIn n dst src =>
@@ -357,8 +349,7 @@ public theorem ctCheckAvxOp_sound {w : AvxWidth} {op : AvxOperation w} {res : In
       cases dst with
       | xmm m | ymm m | zmm m =>
         simpa [MachineData.setAvxReg, RegZmms.set, AvxReg.base] using
-          ctLowEq_setZmm hlow m t.toPubOrSec fun hp => by
-            rw [hv.eq_of_isPub (toPubOrSec_pub_iff.mp hp)]
+          ctLowEq_setZmm hlow m t.toPubOrSec fun hp => by grind
     obtain ⟨heq, hpost⟩ := step_done_fall (env := env) (d₁ := d₁) (d₂ := d₂) hlow' hslotsIn
       (CallerStackPres.refl _ _ _ _) hd1 hd2
     exact ⟨by rw [heq], hpost⟩
@@ -369,7 +360,7 @@ public theorem ctCheckAvxOp_sound {w : AvxWidth} {op : AvxOperation w} {res : In
     have hv := TaintValW.of_eq (sp₀ := sp₀) (scrBases := scrBufs.map Prod.fst) (curRa := curRa)
       (v₁ := (d₁.zmms.get src).take n.bits) (v₂ := (d₂.zmms.get src).take n.bits)
       (toPubOrSec_eq_pub_or_sec (env.zmm src.base)) fun hp => by
-        simp [RegZmms.get, hlow.2.1 src.base (toPubOrSec_pub_iff.mp hp)]
+        simp only [RegZmms.get]; grind
     obtain ⟨_, _, _, _, _, rfl, rfl, hlow', hsin', hpres, hd1, hd2⟩ :=
       checkWriteDst_sound hspEq hdepth hdisjScr hslotsIn hlow hw hv p htr₁ htr₂
     obtain ⟨heq, hpost⟩ := step_done_fall hlow' hsin' hpres hd1 hd2; exact ⟨by rw [heq], hpost⟩
@@ -384,7 +375,7 @@ public theorem ctCheckAvxOp_sound {w : AvxWidth} {op : AvxOperation w} {res : In
       | xmm m | ymm m | zmm m =>
         simpa [MachineData.setAvxReg, RegZmms.set, AvxReg.base] using
           ctLowEq_setZmm hlow m (env.zmm src.base).toPubOrSec fun hp => by
-            simp [RegZmms.get, hlow.2.1 src.base (toPubOrSec_pub_iff.mp hp)]
+            simp only [RegZmms.get]; grind
     exact step_done_fall hlow' hslotsIn (CallerStackPres.refl _ _ _ _) htr₁ htr₂
   | vzeroupper =>
     dsimp only [AvxOperation.interp] at htr₁ htr₂
@@ -405,7 +396,7 @@ public theorem ctCheckAvxOp_sound {w : AvxWidth} {op : AvxOperation w} {res : In
           by_cases hmr : m = r
           · subst hmr; simp [hz]
           · simp [regMm_beq_false hmr, hz]
-      exact hzu _ d₁.zmms d₂.zmms (hlow.2.1 m (toPubOrSec_pub_iff.mp hp))
+      exact hzu _ d₁.zmms d₂.zmms (by grind)
     exact step_done_fall hlow' hslotsIn (CallerStackPres.refl _ _ _ _) htr₁ htr₂
   | vpternlogd dst src2 src3 imm =>
     dsimp only [AvxOperation.interp] at htr₁ htr₂
@@ -422,10 +413,7 @@ public theorem ctCheckAvxOp_sound {w : AvxWidth} {op : AvxOperation w} {res : In
     obtain ⟨_, _, _, _, _, rfl, rfl, hlow', hsin', hpres, hd1, hd2⟩ :=
       checkWriteAvxDst_sound (v₁ := v1) (v₂ := v2)
         (ret₁ := fun d => .done ⟨d, p.upper⟩) (ret₂ := fun d => .done ⟨d, p.upper⟩)
-        hspEq hdepth hdisjScr hslotsIn hlow false hw
-        (fun hp => by
-          obtain ⟨hab, hpc⟩ := joinVal_pub_iff.mp hp; obtain ⟨hpa, hpb⟩ := joinVal_pub_iff.mp hab
-          simp [v1, v2, ha hpa, hb hpb, hc hpc])
+        hspEq hdepth hdisjScr hslotsIn hlow false hw (fun hp => by dsimp only [v1, v2]; grind)
         p false hk1'' hk2''
     obtain ⟨heq, hpost⟩ := step_done_fall hlow' hsin' hpres hd1 hd2; exact ⟨by rw [heq], hpost⟩
 
@@ -463,10 +451,7 @@ private theorem ctCheckMul1_sound {w : Width} {src : RegOrMem w} {res : InstrSte
         CallerStackPres.refl _ _ _ _⟩
       simp only [h8, ↓reduceIte]
       exact ctLowEq_setFlags (ctLowEq_writeReg hlow (.low .rax .W16) (t := j)
-        (TaintValW.of_eq hjps fun hp => by
-          obtain ⟨hpa, hpb⟩ := joinVal_pub_iff.mp hp
-          rw [reg64s_get_eq_of_taint hlow (.low .rax .W8) hpa, hb.eq_of_isPub hpb]))
-        .sec (fun h => by cases h)
+        (TaintValW.of_eq hjps fun hp => by grind)) .sec (fun h => by cases h)
     | W16 | W32 | W64 =>
       have hne : (Width.W16 == Width.W8) = false ∧ (Width.W32 == Width.W8) = false ∧
         (Width.W64 == Width.W8) = false := ⟨rfl, rfl, rfl⟩
@@ -475,14 +460,8 @@ private theorem ctCheckMul1_sound {w : Width} {src : RegOrMem w} {res : InstrSte
         CallerStackPres.refl _ _ _ _⟩
       simp only [hne, Bool.false_eq_true, ↓reduceIte]
       exact ctLowEq_setFlags (ctLowEq_writeReg
-        (ctLowEq_writeReg hlow (.low .rax _) (t := j)
-          (TaintValW.of_eq hjps fun hp => by
-            obtain ⟨hpa, hpb⟩ := joinVal_pub_iff.mp hp
-            rw [reg64s_get_eq_of_taint hlow (.low .rax _) hpa, hb.eq_of_isPub hpb]))
-        (.low .rdx _) (t := j)
-          (TaintValW.of_eq hjps fun hp => by
-            obtain ⟨hpa, hpb⟩ := joinVal_pub_iff.mp hp
-            rw [reg64s_get_eq_of_taint hlow (.low .rax _) hpa, hb.eq_of_isPub hpb]))
+        (ctLowEq_writeReg hlow (.low .rax _) (t := j) (TaintValW.of_eq hjps fun hp => by grind))
+        (.low .rdx _) (t := j) (TaintValW.of_eq hjps fun hp => by grind))
         .sec (fun h => by cases h))
 
 /-- Main regular-operation soundness dispatcher (`cases op`, zero `opGroup`). -/
@@ -521,31 +500,31 @@ public theorem ctCheckOp_sound {w : Width} {op : Operation w} {res : InstrStepRe
     obtain ⟨heq, hpost⟩ :=
       step_done_fall (env := env) (d₁ := d₁) (d₂ := d₂) hlow' hsin' hpres hd1 hd2
     exact ⟨by rw [heq], hpost⟩
-  | movsx dst src =>
+  | movsx _ _ =>
     dsimp only [Operation.interp] at htr₁ htr₂
     simp only [ctCheckOp, bind, Option.bind_eq_some_iff, Option.some.injEq] at hchk
     obtain ⟨t, hs, env', hw, rfl⟩ := hchk
     exact sound_unary_rm_dst (fT := env.flags) hspEq hdepth hdisjScr hslotsIn hlow hs hw
-      (fun v s => (v.signExtend w.bits, s)) (fun _ _ _ _ ha hfl =>
-        ⟨TaintValW.of_eq (toPubOrSec_eq_pub_or_sec t) fun hp => by
-          rw [ha.eq_of_isPub (toPubOrSec_pub_iff.mp hp)], hfl⟩) p htr₁ htr₂
-  | movzx dst src =>
+      (fun v s => (v.signExtend w.bits, s))
+      (fun _ _ _ _ ha hfl => ⟨TaintValW.of_eq (toPubOrSec_eq_pub_or_sec t) fun _ => by grind, hfl⟩)
+      p htr₁ htr₂
+  | movzx _ _ =>
     dsimp only [Operation.interp] at htr₁ htr₂
     simp only [ctCheckOp, bind, Option.bind_eq_some_iff, Option.some.injEq] at hchk
     obtain ⟨t, hs, env', hw, rfl⟩ := hchk
     exact sound_unary_rm_dst (fT := env.flags) hspEq hdepth hdisjScr hslotsIn hlow hs hw
-      (fun v s => (v.zeroExtend w.bits, s)) (fun _ _ _ _ ha hfl =>
-        ⟨TaintValW.of_eq (toPubOrSec_eq_pub_or_sec t) fun hp => by
-          rw [ha.eq_of_isPub (toPubOrSec_pub_iff.mp hp)], hfl⟩) p htr₁ htr₂
-  | not dst =>
+      (fun v s => (v.zeroExtend w.bits, s))
+      (fun _ _ _ _ ha hfl => ⟨TaintValW.of_eq (toPubOrSec_eq_pub_or_sec t) fun _ => by grind, hfl⟩)
+      p htr₁ htr₂
+  | not _ =>
     dsimp only [Operation.interp] at htr₁ htr₂
     simp only [ctCheckOp, bind, Option.bind_eq_some_iff, Option.some.injEq] at hchk
     obtain ⟨ta, hd, env', hw, rfl⟩ := hchk
     exact sound_unary_rm_dst (fT := env.flags) hspEq hdepth hdisjScr hslotsIn hlow hd hw
-      (fun a s => (~~~a, s)) (fun _ _ _ _ ha hfl =>
-        ⟨TaintValW.of_eq (toPubOrSec_eq_pub_or_sec ta) fun hp => by
-          rw [ha.eq_of_isPub (toPubOrSec_pub_iff.mp hp)], hfl⟩) p htr₁ htr₂
-  | inc dst =>
+      (fun a s => (~~~a, s))
+      (fun _ _ _ _ ha hfl => ⟨TaintValW.of_eq (toPubOrSec_eq_pub_or_sec ta) fun _ => by grind, hfl⟩)
+      p htr₁ htr₂
+  | inc _ =>
     dsimp only [Operation.interp] at htr₁ htr₂
     simp only [ctCheckOp, bind, Option.bind_eq_some_iff, Option.some.injEq] at hchk
     obtain ⟨ta, hd, env', hw, rfl⟩ := hchk
@@ -553,12 +532,9 @@ public theorem ctCheckOp_sound {w : Width} {op : Operation w} {res : InstrStepRe
       (fun a s => (a + 1, StatusFlags.from_result (a + 1)
         { cf := s.cf, af := ((a + 1).take 4).unsigned != (a.take 4).unsigned + 1,
           of := (a + 1).signed != a.signed + 1 }))
-      (fun _ _ _ _ ha hfl => ⟨TaintValW.of_eq (toPubOrSec_eq_pub_or_sec ta) fun hp => by
-        rw [ha.eq_of_isPub (toPubOrSec_pub_iff.mp hp)], fun hp => by
-        obtain ⟨hpa, hpf⟩ := joinVal_pub_iff.mp hp
-        rw [ha.eq_of_isPub (toPubOrSec_pub_iff.mp hpa), (hfl hpf).1]
-        exact flagsLowEq_from_result rfl rfl rfl⟩) p htr₁ htr₂
-  | dec dst =>
+      (fun _ _ _ _ ha hfl => ⟨TaintValW.of_eq (toPubOrSec_eq_pub_or_sec ta) fun _ => by grind,
+        fun hp => flagsLowEq_from_result (by grind) (hfl (by grind)).1 (by grind)⟩) p htr₁ htr₂
+  | dec _ =>
     dsimp only [Operation.interp] at htr₁ htr₂
     simp only [ctCheckOp, bind, Option.bind_eq_some_iff, Option.some.injEq] at hchk
     obtain ⟨ta, hd, env', hw, rfl⟩ := hchk
@@ -566,31 +542,25 @@ public theorem ctCheckOp_sound {w : Width} {op : Operation w} {res : InstrStepRe
       (fun a s => (a - 1, StatusFlags.from_result (a - 1)
         { cf := s.cf, af := ((a - 1).take 4).unsigned != (a.take 4).unsigned - 1,
           of := (a - 1).signed != a.signed - 1 }))
-      (fun _ _ _ _ ha hfl => ⟨TaintValW.of_eq (toPubOrSec_eq_pub_or_sec ta) fun hp => by
-        rw [ha.eq_of_isPub (toPubOrSec_pub_iff.mp hp)], fun hp => by
-        obtain ⟨hpa, hpf⟩ := joinVal_pub_iff.mp hp
-        rw [ha.eq_of_isPub (toPubOrSec_pub_iff.mp hpa), (hfl hpf).1]
-        exact flagsLowEq_from_result rfl rfl rfl⟩) p htr₁ htr₂
-  | neg dst =>
+      (fun _ _ _ _ ha hfl => ⟨TaintValW.of_eq (toPubOrSec_eq_pub_or_sec ta) fun _ => by grind,
+        fun hp => flagsLowEq_from_result (by grind) (hfl (by grind)).1 (by grind)⟩) p htr₁ htr₂
+  | neg _ =>
     dsimp only [Operation.interp] at htr₁ htr₂
     simp only [ctCheckOp, bind, Option.bind_eq_some_iff, Option.some.injEq] at hchk
     obtain ⟨ta, hd, env', hw, rfl⟩ := hchk
     exact sound_unary_rm_dst hspEq hdepth hdisjScr hslotsIn hlow hd hw
       (fun a _ => (-a, StatusFlags.from_result (-a)
         { cf := a != 0, af := a.take 4 != 0, of := (-a).signed != -a.signed }))
-      (fun _ _ _ _ ha _ => ⟨TaintValW.of_eq (toPubOrSec_eq_pub_or_sec ta) fun hp => by
-        rw [ha.eq_of_isPub (toPubOrSec_pub_iff.mp hp)], fun hp => by
-        obtain ⟨hpa, _⟩ := joinVal_pub_iff.mp hp
-        rw [ha.eq_of_isPub (toPubOrSec_pub_iff.mp hpa)]
-        exact flagsLowEq_from_result rfl rfl rfl⟩) p htr₁ htr₂
+      (fun _ _ _ _ ha _ => ⟨TaintValW.of_eq (toPubOrSec_eq_pub_or_sec ta) fun _ => by grind,
+        fun hp => flagsLowEq_from_result (by grind) (by grind) (by grind)⟩) p htr₁ htr₂
   | setcc cc dst =>
     dsimp only [Operation.interp] at htr₁ htr₂
     simp only [ctCheckOp, bind, Option.bind_eq_some_iff, Option.some.injEq] at hchk
     obtain ⟨env', hw, rfl⟩ := hchk
     have hv := TaintValW.of_eq (sp₀ := sp₀) (scrBases := scrBufs.map Prod.fst) (curRa := curRa)
       (v₁ := BitVec.ofNat w.bits (cc.interp d₁.status).toNat)
-      (v₂ := BitVec.ofNat w.bits (cc.interp d₂.status).toNat) (toPubOrSec_eq_pub_or_sec _)
-      fun hp => by rw [condCode_interp_eq_of_flagsLowEq (hlow.2.2.1 (toPubOrSec_pub_iff.mp hp)) cc]
+      (v₂ := BitVec.ofNat w.bits (cc.interp d₂.status).toNat) (toPubOrSec_eq_pub_or_sec env.flags)
+      fun hp => by rw [condCode_interp_eq_of_flagsLowEq (hlow.2.2.1 (by grind)) cc]
     obtain ⟨_, _, _, _, _, rfl, rfl, hlow', hsin', hpres, hd1, hd2⟩ :=
       checkWriteDst_sound hspEq hdepth hdisjScr hslotsIn hlow hw hv p htr₁ htr₂
     obtain ⟨heq, hpost⟩ :=
@@ -637,7 +607,7 @@ public theorem ctCheckOp_sound {w : Width} {op : Operation w} {res : InstrStepRe
           fun _ => BitVec.eq_of_toNat_eq (by simp)
         simpa [TaintValW, hz] using htv
       | W32 | W16 | W8 => simp [TaintValW, heq]
-  | adc dst src =>
+  | adc _ _ =>
     dsimp only [Operation.interp] at htr₁ htr₂
     simp only [ctCheckOp, bind, Option.bind_eq_some_iff, Option.some.injEq] at hchk
     obtain ⟨ta, hs, tb, hd, env', hw, rfl⟩ := hchk
@@ -649,11 +619,9 @@ public theorem ctCheckOp_sound {w : Width} {op : Operation w} {res : InstrStepRe
           af := (v.take 4).unsigned != (a.take 4).unsigned + (b.take 4).unsigned + c,
           of := v.signed != a.signed + b.signed + c }))
       (fun _ _ _ _ _ _ ha hb hfl hp => by
-        obtain ⟨hab, hpf⟩ := joinVal_pub_iff.mp hp
-        obtain ⟨hpa, hpb⟩ := joinVal_pub_iff.mp hab
-        rw [ha.eq_of_isPub hpa, hb.eq_of_isPub hpb, (hfl hpf).1]
+        rw [ha.eq_of_isPub (by grind), hb.eq_of_isPub (by grind), (hfl (by grind)).1]
         exact ⟨rfl, flagsLowEq_from_result rfl rfl rfl⟩) p htr₁ htr₂
-  | sbb dst src =>
+  | sbb _ _ =>
     dsimp only [Operation.interp] at htr₁ htr₂
     simp only [ctCheckOp, bind, Option.bind_eq_some_iff, Option.some.injEq] at hchk
     obtain ⟨ta, hs, tb, hd, env', hw, rfl⟩ := hchk
@@ -665,9 +633,7 @@ public theorem ctCheckOp_sound {w : Width} {op : Operation w} {res : InstrStepRe
           af := (v.take 4).unsigned != (b.take 4).unsigned - (a.take 4).unsigned - c,
           of := v.signed != b.signed - a.signed - c }))
       (fun _ _ _ _ _ _ ha hb hfl hp => by
-        obtain ⟨hab, hpf⟩ := joinVal_pub_iff.mp hp
-        obtain ⟨hpa, hpb⟩ := joinVal_pub_iff.mp hab
-        rw [ha.eq_of_isPub hpa, hb.eq_of_isPub hpb, (hfl hpf).1]
+        rw [ha.eq_of_isPub (by grind), hb.eq_of_isPub (by grind), (hfl (by grind)).1]
         exact ⟨rfl, flagsLowEq_from_result rfl rfl rfl⟩) p htr₁ htr₂
   | adcx dst src | adox dst src =>
     dsimp only [Operation.interp, Reg.interp] at htr₁ htr₂
@@ -677,17 +643,10 @@ public theorem ctCheckOp_sound {w : Width} {op : Operation w} {res : InstrStepRe
     rcases hd1 with ⟨rfl, rfl⟩; rcases hd2 with ⟨rfl, rfl⟩
     let j := Taint.joinVal (Taint.joinVal ta (env.readReg dst)) env.flags
     refine ⟨rfl, rfl, rfl, ctLowEq_setFlags (ctLowEq_writeReg hlow dst (t := j)
-      (TaintValW.of_eq (joinVal_eq_pub_or_sec _ _) fun hp => by
-        obtain ⟨hab, hpf⟩ := joinVal_pub_iff.mp hp; obtain ⟨hpa, hpb⟩ := joinVal_pub_iff.mp hab
-        rcases hlow.2.2.1 hpf with ⟨hcf, _, _, _, hof⟩
-        rw [ha.eq_of_isPub hpa, reg64s_get_eq_of_taint hlow dst hpb]
-        first | rw [hcf] | rw [hof])) j fun hp => by
-          obtain ⟨hab, hpf⟩ := joinVal_pub_iff.mp hp; obtain ⟨hpa, hpb⟩ := joinVal_pub_iff.mp hab
-          rcases hlow.2.2.1 hpf with ⟨hcf, hpf', hzf, hsf, hof⟩
-          rw [ha.eq_of_isPub hpa, reg64s_get_eq_of_taint hlow dst hpb]
-          first | (rw [hcf]; exact ⟨rfl, hpf', hzf, hsf, hof⟩)
-                | (rw [hof]; exact ⟨hcf, hpf', hzf, hsf, rfl⟩),
-      by rw [slots_writeReg]; exact hslotsIn, CallerStackPres.refl _ _ _ _⟩
+      (TaintValW.of_eq (joinVal_eq_pub_or_sec _ _) fun hp => by grind)) j fun hp => by
+        rcases hlow.2.2.1 (by grind) with ⟨hcf, hpf', hzf, hsf, hof⟩
+        first | exact ⟨by grind, hpf', hzf, hsf, hof⟩ | exact ⟨hcf, hpf', hzf, hsf, by grind⟩,
+      by simpa using hslotsIn, CallerStackPres.refl _ _ _ _⟩
   | cmp a b | test a b =>
     dsimp only [Operation.interp] at htr₁ htr₂
     simp only [ctCheckOp, bind, Option.bind_eq_some_iff, Option.some.injEq] at hchk
@@ -698,8 +657,8 @@ public theorem ctCheckOp_sound {w : Width} {op : Operation w} {res : InstrStepRe
           | (rcases hd1 with ⟨_, rfl, rfl⟩; rcases hd2 with ⟨_, rfl, rfl⟩)
     refine ⟨rfl, rfl, rfl, ctLowEq_setFlags hlow (Taint.joinVal ta tb) fun hp => ?_,
       hslotsIn, CallerStackPres.refl _ _ _ _⟩
-    obtain ⟨hpa, hpb⟩ := joinVal_pub_iff.mp hp
-    rw [ha.eq_of_isPub hpa, hb.eq_of_isPub hpb]; exact flagsLowEq_from_result rfl rfl rfl
+    rw [ha.eq_of_isPub (by grind), hb.eq_of_isPub (by grind)]
+    exact flagsLowEq_from_result rfl rfl rfl
   | mulx rHi rLo src =>
     dsimp only [Operation.interp] at htr₁ htr₂
     simp only [ctCheckOp, bind, Option.bind_eq_some_iff, Option.some.injEq] at hchk
@@ -708,13 +667,9 @@ public theorem ctCheckOp_sound {w : Width} {op : Operation w} {res : InstrStepRe
     rcases hd1 with ⟨rfl, rfl⟩; rcases hd2 with ⟨rfl, rfl⟩
     let j := Taint.joinVal ta (env.readReg (.low .rdx w))
     refine ⟨rfl, rfl, rfl, ctLowEq_writeReg (ctLowEq_writeReg hlow rLo (t := j)
-      (TaintValW.of_eq (joinVal_eq_pub_or_sec _ _) fun hp => by
-        obtain ⟨hpa, hpb⟩ := joinVal_pub_iff.mp hp
-        rw [ha.eq_of_isPub hpa, reg64s_get_eq_of_taint hlow (.low .rdx w) hpb])) rHi (t := j)
-      (TaintValW.of_eq (joinVal_eq_pub_or_sec _ _) fun hp => by
-        obtain ⟨hpa, hpb⟩ := joinVal_pub_iff.mp hp
-        rw [ha.eq_of_isPub hpa, reg64s_get_eq_of_taint hlow (.low .rdx w) hpb]),
-      by rw [slots_writeReg, slots_writeReg]; exact hslotsIn, CallerStackPres.refl _ _ _ _⟩
+      (TaintValW.of_eq (joinVal_eq_pub_or_sec _ _) fun hp => by grind)) rHi (t := j)
+      (TaintValW.of_eq (joinVal_eq_pub_or_sec _ _) fun hp => by grind),
+      by simpa using hslotsIn, CallerStackPres.refl _ _ _ _⟩
   | imul dstOpt src1 src2 =>
     dsimp only [Operation.interp] at htr₁ htr₂
     simp only [ctCheckOp, bind, Option.bind_eq_some_iff, Option.some.injEq] at hchk
@@ -722,20 +677,19 @@ public theorem ctCheckOp_sound {w : Width} {op : Operation w} {res : InstrStepRe
     obtain ⟨_, _, _, a1, a2, rfl, rfl, ha, hk1, hk2⟩ := checkReadRm_sound hlow hs1 p htr₁ htr₂
     obtain ⟨_, _, _, b1, b2, rfl, rfl, hb, hk1', hk2'⟩ := checkReadOpd_sound hlow hs2 p hk1 hk2
     have hv := TaintValW.of_eq (sp₀ := sp₀) (scrBases := scrBufs.map Prod.fst)
-      (curRa := curRa) (v₁ := a1 * b1) (v₂ := a2 * b2) (joinVal_eq_pub_or_sec ta tb) fun hp => by
-        obtain ⟨hpa, hpb⟩ := joinVal_pub_iff.mp hp
-        rw [ha.eq_of_isPub hpa, hb.eq_of_isPub hpb]
+      (curRa := curRa) (v₁ := a1 * b1) (v₂ := a2 * b2) (joinVal_eq_pub_or_sec ta tb)
+      fun hp => by grind
     cases dstOpt <;> (
       obtain ⟨_, _, _, _, _, rfl, rfl, hlow1, hsin', hpres, hu1, hu2⟩ :=
         checkWriteDst_sound hspEq hdepth hdisjScr hslotsIn hlow hw hv p hk1' hk2'
       rcases hu1 with ⟨_, _, _, _, rfl, rfl⟩; rcases hu2 with ⟨_, _, _, _, rfl, rfl⟩
       exact ⟨rfl, rfl, rfl, ctLowEq_setFlags hlow1 .sec (fun h => by cases h), hsin', hpres⟩)
-  | and dst src =>
+  | and _ _ =>
     dsimp only [Operation.interp] at htr₁ htr₂
     simp only [ctCheckOp, bind, Option.bind_eq_some_iff, Option.some.injEq] at hchk
     obtain ⟨ta, hd, tb, hs, env', hw, rfl⟩ := hchk
     exact sound_binop_rm_opd hspEq hdepth hdisjScr hslotsIn hlow hd hs hw (· &&& ·) p htr₁ htr₂
-  | or dst src =>
+  | or _ _ =>
     dsimp only [Operation.interp] at htr₁ htr₂
     simp only [ctCheckOp, bind, Option.bind_eq_some_iff, Option.some.injEq] at hchk
     obtain ⟨ta, hd, tb, hs, env', hw, rfl⟩ := hchk
@@ -747,8 +701,7 @@ public theorem ctCheckOp_sound {w : Width} {op : Operation w} {res : InstrStepRe
     rw [← hcnt] at hk2; generalize cnt.interpMasked d₁ p w = c at hk1 hk2
     by_cases hc0 : (c == 0) = true
     · simp only [hc0, ↓reduceIte] at hk1 hk2
-      exact ⟨d₁.status, d₂.status, a1, a2,
-        fun hp => ha.eq_of_isPub (toPubOrSec_pub_iff.mp hp), hk1, hk2⟩
+      exact ⟨d₁.status, d₂.status, a1, a2, fun hp => by grind, hk1, hk2⟩
     · simp only [hc0, Bool.false_eq_true, ↓reduceIte] at hk1 hk2
       first
         | (rcases hk1 with ⟨_, hk1⟩; rcases hk2 with ⟨_, hk2⟩
@@ -756,13 +709,11 @@ public theorem ctCheckOp_sound {w : Width} {op : Operation w} {res : InstrStepRe
              simp only [hlt, h1c, ↓reduceIte, Bool.false_eq_true] at hk1 hk2
            all_goals try (rcases hk1 with ⟨_, hk1⟩; rcases hk2 with ⟨_, hk2⟩)
            all_goals try (rcases hk1 with ⟨_, hk1⟩; rcases hk2 with ⟨_, hk2⟩)
-           all_goals exact ⟨_, _, _, _, fun hp => by
-             rw [ha.eq_of_isPub (toPubOrSec_pub_iff.mp hp)], hk1, hk2⟩)
+           all_goals exact ⟨_, _, _, _, fun hp => by grind, hk1, hk2⟩)
         | (by_cases h1c : (c == 1) = true <;>
              simp only [h1c, ↓reduceIte, Bool.false_eq_true] at hk1 hk2
            all_goals try (rcases hk1 with ⟨_, hk1⟩; rcases hk2 with ⟨_, hk2⟩)
-           all_goals exact ⟨_, _, _, _, fun hp => by
-             rw [ha.eq_of_isPub (toPubOrSec_pub_iff.mp hp)], hk1, hk2⟩)
+           all_goals exact ⟨_, _, _, _, fun hp => by grind, hk1, hk2⟩)
   | rcl dst cnt =>
     dsimp only [Operation.interp] at htr₁ htr₂
     exact ctCheckRcl_sound hspEq hdepth hdisjScr hslotsIn hlow hchk BitVec.rotateLeft p htr₁ htr₂
@@ -785,13 +736,12 @@ public theorem ctCheckOp_sound {w : Width} {op : Operation w} {res : InstrStepRe
     cases w with
     | W8 | W16 =>
       rcases htr₁ with ⟨_, rfl, rfl⟩; rcases htr₂ with ⟨_, rfl, rfl⟩
-      exact ⟨rfl, rfl, rfl, ctLowEq_writeReg hlow dst (by simp [TaintValW, Taint.isPub]),
-        by rw [slots_writeReg]; exact hslotsIn, CallerStackPres.refl _ _ _ _⟩
+      exact ⟨rfl, rfl, rfl, ctLowEq_writeReg hlow dst (TaintValW.sec_trivial _ _),
+        by simpa using hslotsIn, CallerStackPres.refl _ _ _ _⟩
     | W32 | W64 =>
       rcases htr₁ with ⟨rfl, rfl⟩; rcases htr₂ with ⟨rfl, rfl⟩
       exact ⟨rfl, rfl, rfl, ctLowEq_writeReg hlow dst (TaintValW.of_eq (toPubOrSec_eq_pub_or_sec _)
-        fun hp => by rw [reg64s_get_eq_of_taint hlow dst (toPubOrSec_pub_iff.mp hp)]),
-        by rw [slots_writeReg]; exact hslotsIn, CallerStackPres.refl _ _ _ _⟩
+        fun hp => by grind), by simpa using hslotsIn, CallerStackPres.refl _ _ _ _⟩
   | lzcnt dst src | tzcnt dst src =>
     dsimp only [Operation.interp] at htr₁ htr₂
     simp only [ctCheckOp, bind, Option.bind_eq_some_iff, Option.some.injEq] at hchk
@@ -800,15 +750,14 @@ public theorem ctCheckOp_sound {w : Width} {op : Operation w} {res : InstrStepRe
     | W8 =>
       rcases htr₁ with ⟨_, _, rfl, rfl⟩; rcases htr₂ with ⟨_, _, rfl, rfl⟩
       exact ⟨rfl, rfl, rfl, ctLowEq_setFlags (ctLowEq_writeReg hlow dst (t := .sec)
-        (by simp [TaintValW, Taint.isPub])) .sec (fun h => by cases h),
-        by rw [slots_writeReg]; exact hslotsIn, CallerStackPres.refl _ _ _ _⟩
+        (TaintValW.sec_trivial _ _)) .sec (fun h => by cases h),
+        by simpa using hslotsIn, CallerStackPres.refl _ _ _ _⟩
     | W16 | W32 | W64 =>
       obtain ⟨_, _, _, _, _, rfl, rfl, ha, hk1, hk2⟩ := checkReadRm_sound hlow hs p htr₁ htr₂
       rcases hk1 with ⟨_, _, _, _, rfl, rfl⟩; rcases hk2 with ⟨_, _, _, _, rfl, rfl⟩
       exact ⟨rfl, rfl, rfl, ctLowEq_setFlags (ctLowEq_writeReg hlow dst (t := ta.toPubOrSec)
-        (TaintValW.of_eq (toPubOrSec_eq_pub_or_sec ta) fun hp => by
-          rw [ha.eq_of_isPub (toPubOrSec_pub_iff.mp hp)])) .sec (fun h => by cases h),
-        by rw [slots_writeReg]; exact hslotsIn, CallerStackPres.refl _ _ _ _⟩
+        (TaintValW.of_eq (toPubOrSec_eq_pub_or_sec ta) fun hp => by grind))
+        .sec (fun h => by cases h), by simpa using hslotsIn, CallerStackPres.refl _ _ _ _⟩
   | popcnt dst src =>
     dsimp only [Operation.interp] at htr₁ htr₂
     simp only [ctCheckOp, bind, Option.bind_eq_some_iff, Option.some.injEq] at hchk
@@ -817,16 +766,15 @@ public theorem ctCheckOp_sound {w : Width} {op : Operation w} {res : InstrStepRe
     | W8 =>
       rcases htr₁ with ⟨_, _, rfl, rfl⟩; rcases htr₂ with ⟨_, _, rfl, rfl⟩
       exact ⟨rfl, rfl, rfl, ctLowEq_setFlags (ctLowEq_writeReg hlow dst (t := .sec)
-        (by simp [TaintValW, Taint.isPub])) .sec (fun h => by cases h),
-        by rw [slots_writeReg]; exact hslotsIn, CallerStackPres.refl _ _ _ _⟩
+        (TaintValW.sec_trivial _ _)) .sec (fun h => by cases h),
+        by simpa using hslotsIn, CallerStackPres.refl _ _ _ _⟩
     | W16 | W32 | W64 =>
       obtain ⟨_, _, _, _, _, rfl, rfl, ha, hk1, hk2⟩ := checkReadRm_sound hlow hs p htr₁ htr₂
       rcases hk1 with ⟨rfl, rfl⟩; rcases hk2 with ⟨rfl, rfl⟩
       exact ⟨rfl, rfl, rfl, ctLowEq_setFlags (ctLowEq_writeReg hlow dst (t := ta.toPubOrSec)
-        (TaintValW.of_eq (toPubOrSec_eq_pub_or_sec ta) fun hp => by
-          rw [ha.eq_of_isPub (toPubOrSec_pub_iff.mp hp)])) ta.toPubOrSec (fun hp => by
-            rw [ha.eq_of_isPub (toPubOrSec_pub_iff.mp hp)]; exact ⟨rfl, rfl, rfl, rfl, rfl⟩),
-        by rw [slots_writeReg]; exact hslotsIn, CallerStackPres.refl _ _ _ _⟩
+        (TaintValW.of_eq (toPubOrSec_eq_pub_or_sec ta) fun hp => by grind)) ta.toPubOrSec
+        (fun hp => by rw [ha.eq_of_isPub (by grind)]; exact ⟨rfl, rfl, rfl, rfl, rfl⟩),
+        by simpa using hslotsIn, CallerStackPres.refl _ _ _ _⟩
   | shlx dst src1 src2 | shrx dst src1 src2 | sarx dst src1 src2 =>
     dsimp only [Operation.interp] at htr₁ htr₂
     simp only [ctCheckOp, bind, Option.bind_eq_some_iff, Option.some.injEq] at hchk
@@ -834,16 +782,14 @@ public theorem ctCheckOp_sound {w : Width} {op : Operation w} {res : InstrStepRe
     cases w with
     | W8 | W16 =>
       rcases htr₁ with ⟨_, rfl, rfl⟩; rcases htr₂ with ⟨_, rfl, rfl⟩
-      exact ⟨rfl, rfl, rfl, ctLowEq_writeReg hlow dst (by simp [TaintValW, Taint.isPub]),
-        by rw [slots_writeReg]; exact hslotsIn, CallerStackPres.refl _ _ _ _⟩
+      exact ⟨rfl, rfl, rfl, ctLowEq_writeReg hlow dst (TaintValW.sec_trivial _ _),
+        by simpa using hslotsIn, CallerStackPres.refl _ _ _ _⟩
     | W32 | W64 =>
       obtain ⟨_, _, _, _, _, rfl, rfl, ha, hd1, hd2⟩ := checkReadRm_sound hlow hs p htr₁ htr₂
       rcases hd1 with ⟨rfl, rfl⟩; rcases hd2 with ⟨rfl, rfl⟩
       exact ⟨rfl, rfl, rfl, ctLowEq_writeReg hlow dst (t := Taint.joinVal ta (env.readReg src2))
-        (TaintValW.of_eq (joinVal_eq_pub_or_sec _ _) fun hp => by
-          obtain ⟨hpa, hpb⟩ := joinVal_pub_iff.mp hp
-          rw [ha.eq_of_isPub hpa, reg64s_get_eq_of_taint hlow src2 hpb]),
-        by rw [slots_writeReg]; exact hslotsIn, CallerStackPres.refl _ _ _ _⟩
+        (TaintValW.of_eq (joinVal_eq_pub_or_sec _ _) fun hp => by grind),
+        by simpa using hslotsIn, CallerStackPres.refl _ _ _ _⟩
   | rorx dst src _ =>
     dsimp only [Operation.interp] at htr₁ htr₂
     simp only [ctCheckOp, bind, Option.bind_eq_some_iff, Option.some.injEq] at hchk
@@ -851,15 +797,14 @@ public theorem ctCheckOp_sound {w : Width} {op : Operation w} {res : InstrStepRe
     cases w with
     | W8 | W16 =>
       rcases htr₁ with ⟨_, rfl, rfl⟩; rcases htr₂ with ⟨_, rfl, rfl⟩
-      exact ⟨rfl, rfl, rfl, ctLowEq_writeReg hlow dst (by simp [TaintValW, Taint.isPub]),
-        by rw [slots_writeReg]; exact hslotsIn, CallerStackPres.refl _ _ _ _⟩
+      exact ⟨rfl, rfl, rfl, ctLowEq_writeReg hlow dst (TaintValW.sec_trivial _ _),
+        by simpa using hslotsIn, CallerStackPres.refl _ _ _ _⟩
     | W32 | W64 =>
       obtain ⟨_, _, _, _, _, rfl, rfl, ha, hd1, hd2⟩ := checkReadRm_sound hlow hs p htr₁ htr₂
       rcases hd1 with ⟨rfl, rfl⟩; rcases hd2 with ⟨rfl, rfl⟩
       exact ⟨rfl, rfl, rfl, ctLowEq_writeReg hlow dst (t := ta.toPubOrSec)
-        (TaintValW.of_eq (toPubOrSec_eq_pub_or_sec ta) fun hp => by
-          rw [ha.eq_of_isPub (toPubOrSec_pub_iff.mp hp)]),
-        by rw [slots_writeReg]; exact hslotsIn, CallerStackPres.refl _ _ _ _⟩
+        (TaintValW.of_eq (toPubOrSec_eq_pub_or_sec ta) fun hp => by grind),
+        by simpa using hslotsIn, CallerStackPres.refl _ _ _ _⟩
   | jcc cc tgt =>
     dsimp only [Operation.interp] at htr₁ htr₂; simp only [ctCheckOp] at hchk
     by_cases hf : env.flags.isPub = true

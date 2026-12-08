@@ -12,6 +12,8 @@ import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Logic.C0Grind
+meta import LeanQbe.T.Logic.C0Grind
 import Kraken.Mem
 import Kraken.Separation
 
@@ -184,148 +186,73 @@ end LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 namespace LeanQbe.T.LeanLCNF
 
 open LeanQbe.T
+open LeanQbe.T.C0Grind
 open LeanQbe.T.LeanLCNF.Runtime.Spec
 
-private theorem header_getLsbD_bn (o : LcnfObj) (hcs : o.csSz < 65536) (hoth : o.other < 256)
-    (i : Nat) :
-    o.header.getLsbD i =
-      if i < 32 then o.rc.toNat.testBit i
-      else if i < 48 then o.csSz.testBit (i - 32)
-      else if i < 56 then o.other.testBit (i - 48)
-      else if i < 64 then o.tag.testBit (i - 56)
-      else false := by
-  by_cases hi : i < 64
-  · simp only [LcnfObj.header, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft,
-      BitVec.getLsbD_ofNat, hi, decide_true, Bool.true_and]
-    by_cases h32 : i < 32
-    · simp [h32, show i < 48 by omega, show i < 56 by omega]
-    · have hrcf : o.rc.toNat.testBit i = false :=
-        Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le o.rc.isLt
-          (Nat.pow_le_pow_right (by decide : 0 < 2) (by omega)))
-      by_cases h48 : i < 48
-      · simp [h32, h48, show i < 56 by omega, show i - 32 < 64 by omega, hrcf]
-      · have hcsf : o.csSz.testBit (i - 32) = false :=
-          Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (show o.csSz < 2 ^ 16 from hcs)
-            (Nat.pow_le_pow_right (by decide : 0 < 2) (by omega)))
-        by_cases h56 : i < 56
-        · simp [h32, h48, h56, show i - 32 < 64 by omega, show i - 48 < 64 by omega, hrcf, hcsf]
-        · have hothf : o.other.testBit (i - 48) = false :=
-            Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (show o.other < 2 ^ 8 from hoth)
-              (Nat.pow_le_pow_right (by decide : 0 < 2) (by omega)))
-          simp [h32, h48, h56, show i - 32 < 64 by omega, show i - 48 < 64 by omega,
-            show i - 56 < 64 by omega, hrcf, hcsf, hothf]
-  · have hge : ¬(i < 32) ∧ ¬(i < 48) ∧ ¬(i < 56) ∧ ¬(i < 64) := by omega
-    have hfalse : o.header.getLsbD i = false := by
-      rw [BitVec.getLsbD]
-      exact Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le o.header.isLt
-        (Nat.pow_le_pow_right (by decide : 0 < 2) (by omega)))
-    simp [hfalse, hge]
+private theorem bv64_ofNat_rc (rc : BitVec 32) :
+    BitVec.ofNat 64 rc.toNat = rc.setWidth 64 := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_ofNat, BitVec.toNat_setWidth]
 
-public theorem LcnfObj.header_setWidth32 (o : LcnfObj) (hwf : o.Wf) :
+public theorem LcnfObj.header_setWidth32 (o : LcnfObj) (_hwf : o.Wf) :
     o.header.setWidth 32 = o.rc := by
-  rcases hwf with ⟨_, _, _, hcs, hoth, _⟩
-  apply BitVec.eq_of_getLsbD_eq
-  intro i
-  simp only [BitVec.getLsbD_setWidth, header_getLsbD_bn o hcs hoth]
-  by_cases hi : i < 32
-  · simp [hi, BitVec.getLsbD]
-  · have hrcf : o.rc.toNat.testBit i = false :=
-      Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le o.rc.isLt
-        (Nat.pow_le_pow_right (by decide : 0 < 2) (by omega)))
-    simp [hi, BitVec.getLsbD, hrcf]
+  unfold LcnfObj.header; c0_bv_bit_grind
 
 public theorem LcnfObj.header_other_byte (o : LcnfObj) (hwf : o.Wf) :
     ((o.header >>> 48#64) &&& 0xff#64) = BitVec.ofNat 64 o.other := by
-  rcases hwf with ⟨_, _, _, hcs, hoth, _⟩
+  have hrc0 : (o.rc.setWidth 64).toNat < 2 ^ 32 := by
+    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans o.rc.isLt (by decide))]
+    exact o.rc.isLt
+  have hcs : (BitVec.ofNat 64 o.csSz).toNat < 65536 := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by have := hwf.2.2.2.1; omega)]; exact hwf.2.2.2.1
+  have hoth : (BitVec.ofNat 64 o.other).toNat < 256 := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by have := hwf.2.2.2.2.1; omega)]
+    exact hwf.2.2.2.2.1
   rw [show (o.header >>> 48#64) = (o.header >>> 48) from rfl]
-  apply BitVec.eq_of_getLsbD_eq
-  intro i
-  simp only [BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_ofNat,
-    header_getLsbD_bn o hcs hoth]
-  have hff : (0xff : Nat) = 2 ^ 8 - 1 := rfl
-  rw [hff, Nat.testBit_two_pow_sub_one]
-  by_cases hi8 : i < 8
-  · simp [show i < 64 by omega, hi8, show ¬(48 + i < 32) by omega,
-      show ¬(48 + i < 48) by omega, show 48 + i < 56 by omega]
-  · have hof : o.other.testBit i = false :=
-      Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (show o.other < 2 ^ 8 from hoth)
-        (Nat.pow_le_pow_right (by decide : 0 < 2) (by omega)))
-    by_cases hi64 : i < 64 <;> simp [hi8, hi64, hof]
+  unfold LcnfObj.header; rw [bv64_ofNat_rc]
+  generalize BitVec.ofNat 64 o.csSz = bcs at hcs ⊢
+  generalize BitVec.ofNat 64 o.other = both at hoth ⊢
+  generalize BitVec.ofNat 64 o.tag = btag
+  generalize o.rc.setWidth 64 = brc at hrc0 ⊢
+  c0_bv_bit_grind
 
-public theorem LcnfObj.header_dec_rc (o : LcnfObj) (hwf : o.Wf) (hrc : 1 < o.rc.toInt) :
+public theorem LcnfObj.header_dec_rc (o : LcnfObj) (_hwf : o.Wf) (hrc : 1 < o.rc.toInt) :
     ((o.header &&& 0xffffffff00000000#64) |||
         ((BitVec.ofNat 32 (o.rc.toNat - 1)).setWidth 64)) =
       (o.withRc (o.rc - 1#32)).header := by
-  rcases hwf with ⟨_, _, _, hcs, hoth, _⟩
-  have hrcSub : (o.rc - 1#32).toNat = o.rc.toNat - 1 := by
-    have h1 : 1 ≤ o.rc.toNat := by
-      have hmsb := BitVec.toInt_eq_msb_cond o.rc
-      cases hms : o.rc.msb <;> rw [hms] at hmsb <;> simp at hmsb <;> omega
-    rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; exact h1)]
-    rfl
-  apply BitVec.eq_of_getLsbD_eq
-  intro i
-  simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_setWidth,
-    BitVec.getLsbD_ofNat, header_getLsbD_bn o hcs hoth,
-    header_getLsbD_bn (o.withRc (o.rc - 1#32)) hcs hoth]
-  have hmask : (0xffffffff00000000 : Nat).testBit i = decide (32 ≤ i ∧ i < 64) := by
-    have heq : (0xffffffff00000000 : Nat) = (2 ^ 32 - 1) <<< 32 := by decide
-    rw [heq, Nat.testBit_shiftLeft, Nat.testBit_two_pow_sub_one]
-    by_cases h1 : 32 ≤ i <;> by_cases h2 : i < 64 <;> simp [h1, h2] <;> omega
-  rw [hmask]
-  by_cases hi64 : i < 64
-  · by_cases hi32 : i < 32
-    · simp [hi64, hi32, show ¬(32 ≤ i) by omega, LcnfObj.withRc, hrcSub]
-    · have hrf1 : (o.rc.toNat - 1).testBit i = false :=
-        Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le
-          (Nat.lt_of_le_of_lt (Nat.sub_le _ _) o.rc.isLt)
-          (Nat.pow_le_pow_right (by decide : 0 < 2) (by omega)))
-      by_cases h48 : i < 48 <;> by_cases h56 : i < 56 <;>
-        simp [hi64, hi32, h48, h56, show 32 ≤ i by omega, LcnfObj.withRc, hrf1]
-  · simp [hi64]
+  have h1 : (1#32).toNat ≤ o.rc.toNat := by
+    have hmsb := BitVec.toInt_eq_msb_cond o.rc
+    cases hms : o.rc.msb <;> rw [hms] at hmsb <;> simp at hmsb ⊢ <;> omega
+  have hsub : BitVec.ofNat 32 (o.rc.toNat - 1) = o.rc - 1#32 := by
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr h1), BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by have := o.rc.isLt; omega)]; rfl
+  have hrc0 : (o.rc.setWidth 64).toNat < 2 ^ 32 := by
+    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans o.rc.isLt (by decide))]
+    exact o.rc.isLt
+  rw [hsub]; unfold LcnfObj.header LcnfObj.withRc; dsimp only
+  rw [bv64_ofNat_rc, bv64_ofNat_rc]
+  generalize o.rc.setWidth 64 = brc at hrc0 ⊢
+  c0_bv_bit_grind
 
 public theorem LcnfObj.mpzMeta_arrSize (o : LcnfObj) (hcap : o.cap < 2 ^ 32)
     (harr : o.arrSize < 2 ^ 32) :
     o.mpzMeta >>> 32#64 = BitVec.ofNat 64 o.arrSize := by
+  have hc : (BitVec.ofNat 64 o.cap).toNat < 2 ^ 32 := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hcap
+  have ha : (BitVec.ofNat 64 o.arrSize).toNat < 2 ^ 32 := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact harr
   rw [show o.mpzMeta >>> 32#64 = o.mpzMeta >>> 32 from rfl]
-  apply BitVec.eq_of_getLsbD_eq
-  intro i
-  have hm : (o.mpzMeta) = BitVec.ofNat 64 o.cap ||| (BitVec.ofNat 64 o.arrSize <<< 32) := rfl
-  rw [hm]
-  simp only [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_or,
-    BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ofNat]
-  by_cases hi32 : i < 32
-  · have hcf : o.cap.testBit (32 + i) = false :=
-      Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hcap (Nat.pow_le_pow_right (by decide) (by omega)))
-    simp [show i < 64 by omega, show 32 + i < 64 by omega, hcf]
-  · have haf : o.arrSize.testBit i = false :=
-      Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le harr (Nat.pow_le_pow_right (by decide) (by omega)))
-    have hnot : ¬(32 + i < 64) := by omega
-    by_cases hi64 : i < 64 <;> simp [hi64, haf, hnot]
+  unfold LcnfObj.mpzMeta
+  generalize BitVec.ofNat 64 o.cap = bcap at hc ⊢
+  generalize BitVec.ofNat 64 o.arrSize = barr at ha ⊢
+  c0_bv_bit_grind
 
-public theorem LcnfObj.header_or_other_one (o : LcnfObj) (hcs : o.csSz < 65536)
+public theorem LcnfObj.header_or_other_one (o : LcnfObj) (_hcs : o.csSz < 65536)
     (hoth : o.other = 0) :
     (o.header ||| (1#64 <<< 48#64)) = { o with other := 1 }.header := by
   rw [show (1#64 <<< 48#64) = (1#64 <<< 48) from rfl]
-  have hoth1 : ({ o with other := 1 } : LcnfObj).other < 256 := by dsimp; decide
-  apply BitVec.eq_of_getLsbD_eq
-  intro i
-  rw [BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft,
-    header_getLsbD_bn o hcs (by omega),
-    header_getLsbD_bn { o with other := 1 } hcs hoth1]
-  simp only [BitVec.getLsbD_ofNat]
-  by_cases hi64 : i < 64
-  · by_cases hi48 : i = 48
-    · subst hi48; simp [hoth]
-    · by_cases h48 : i < 48
-      · by_cases h32 : i < 32 <;> simp [hi64, h48, h32]
-      · have hzero : (1 : Nat).testBit (i - 48) = false := by
-          cases h : i - 48 with
-          | zero => omega
-          | succ k => simp [Nat.testBit, Nat.shiftRight_succ_inside]
-        by_cases h56 : i < 56 <;>
-          simp [hi64, h48, show ¬(i < 32) by omega, h56, hoth, hzero]
-  · simp [hi64, show ¬(i < 32) by omega, show ¬(i < 48) by omega, show ¬(i < 56) by omega]
+  unfold LcnfObj.header; simp only [hoth]; c0_bv_bit_grind
 
 public theorem LcnfObj.withRc_wf {o : LcnfObj} (hwf : o.Wf) {rc' : BitVec 32}
     (hnn : 0 ≤ rc'.toInt) :

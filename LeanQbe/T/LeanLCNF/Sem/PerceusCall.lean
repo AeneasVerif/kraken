@@ -155,35 +155,30 @@ private theorem bindParams_bindAll_mem_iff (ps : List LcParam) (pvs : List PVal)
             ⟨hvc, hvne⟩ | ⟨i, hi, hveq, hep, heh⟩
         · rcases (RcCtx.put_mem_iff hndC).mp hvc with rfl | ⟨hvm, _⟩
           · refine Or.inr ⟨0, Nat.zero_lt_succ _, rfl, ?_, ?_⟩
-            · have hnotin : ∀ q ∈ ps, p.id ≠ q.id := fun q hq heq => hndP.1 ⟨q, hq, heq.symm⟩
-              have hnot_bind : ∀ (l : List LcParam) (ys : List PVal) (ep : PValEnv) (k : Nat),
-                  (∀ q ∈ l, k ≠ q.id) → (ep.bindAll l ys) k = ep k := by
+            · have hnot_bind : ∀ (l : List LcParam) (ys : List PVal) (ep : PValEnv),
+                  (∀ q ∈ l, p.id ≠ q.id) → (ep.bindAll l ys) p.id = ep p.id := by
                 intro l; induction l with
-                | nil => intro ys ep _ _; cases ys <;> rfl
-                | cons q qs ihq =>
-                  intro ys ep k hk
-                  cases ys with
+                | nil => intro ys _ _; cases ys <;> rfl
+                | cons q qs ihL =>
+                  intro ys ep hk; cases ys with
                   | nil => rfl
                   | cons y ys =>
-                    simp only [PValEnv.bindAll]
-                    rw [ihq ys (ep.set q.id y) k (fun r hr => hk r (List.mem_cons_of_mem _ hr))]
+                    rw [pValEnv_bindAll_cons, ihL ys _ (fun r hr => hk r (.tail _ hr))]
                     simp [PValEnv.set, hk q List.mem_cons_self]
-              rw [hvp_id, hnot_bind ps pvs (envP.set p.id pv) p.id hnotin]; simp [PValEnv.set]
-            · have hnotin : ∀ q ∈ ps, p.id ≠ q.id := fun q hq heq => hndP.1 ⟨q, hq, heq.symm⟩
-              have hnot_bind : ∀ (l : List LcParam) (ys : List Word) (eh : HValEnv) (k : Nat),
-                  (∀ q ∈ l, k ≠ q.id) → (eh.bindAll l ys) k = eh k := by
+              rw [hvp_id, hnot_bind ps pvs _ (fun q hq h => hndP.1 ⟨q, hq, h.symm⟩)]
+              simp [PValEnv.set]
+            · have hnot_bind : ∀ (l : List LcParam) (ys : List Word) (eh : HValEnv),
+                  (∀ q ∈ l, p.id ≠ q.id) → (eh.bindAll l ys) p.id = eh p.id := by
                 intro l; induction l with
-                | nil => intro ys eh _ _; cases ys <;> rfl
-                | cons q qs ihq =>
-                  intro ys eh k hk
-                  cases ys with
+                | nil => intro ys _ _; cases ys <;> rfl
+                | cons q qs ihL =>
+                  intro ys eh hk; cases ys with
                   | nil => rfl
                   | cons y ys =>
-                    simp only [HValEnv.bindAll]
-                    rw [ihq ys (eh.set q.id q.ty y) k
-                      (fun r hr => hk r (List.mem_cons_of_mem _ hr))]
+                    rw [hValEnv_bindAll_cons, ihL ys _ (fun r hr => hk r (.tail _ hr))]
                     simp [HValEnv.set, hk q List.mem_cons_self]
-              rw [hvp_id, hnot_bind ps ws (envH.set p.id p.ty w) p.id hnotin]; simp [HValEnv.set]
+              rw [hvp_id, hnot_bind ps ws _ (fun q hq h => hndP.1 ⟨q, hq, h.symm⟩)]
+              simp [HValEnv.set]
           · refine Or.inl ⟨hvm, fun q hq => ?_⟩
             rcases List.mem_cons.mp hq with rfl | hqs
             · exact hdisj v hvm q List.mem_cons_self
@@ -266,20 +261,12 @@ theorem applyArgs_var_live {ctx : RcCtx} (hnd : (ctx.vars.map RcVar.id).Nodup)
 
 /-! ## 2. Callee Entry Framing (`entryRcFrame_fap_ok`) -/
 
-private theorem find?_eq_some_of_mem_nodup : ∀ {l : List RcVar} {w : RcVar},
-    (l.map RcVar.id).Nodup → w ∈ l → l.find? (·.id == w.id) = some w
-  | [], _, _, h => by cases h
-  | a :: l, w, hnd, hw => by
-    simp only [List.map_cons, List.nodup_cons, List.mem_map] at hnd; simp only [List.find?]
-    rcases List.mem_cons.mp hw with rfl | hmem
-    · simp
-    · have hne : (a.id == w.id) = false := beq_false_of_ne fun h => hnd.1 ⟨w, hmem, h.symm⟩
-      simp [hne, find?_eq_some_of_mem_nodup hnd.2 hmem]
 private theorem handlesRcSound_of_nonPersist_count_le {h1 h2 : List (BitVec 64)}
     {objs : List LcnfObj}
     (hle : ∀ y ∈ objs, 0 < y.rc.toInt → h2.count y.addr ≤ h1.count y.addr)
     (hs : HandlesRcSound h1 objs) : HandlesRcSound h2 objs :=
   ⟨hs.1, fun y hy hrc => Nat.le_trans (Nat.add_le_add_left (hle y hy hrc) _) (hs.2 y hy hrc)⟩
+
 private theorem bindParams_nodup (ps : List LcParam) (ctx : RcCtx)
     (hnd : (ctx.vars.map RcVar.id).Nodup) :
     ((ctx.bindParams ps).vars.map RcVar.id).Nodup := by
@@ -290,6 +277,7 @@ private theorem bindParams_nodup (ps : List LcParam) (ctx : RcCtx)
     by_cases hb : p.borrow <;>
       simp only [hb, Bool.false_eq_true, ↓reduceIte, RcCtx.bindBorrowed, RcCtx.bindOwned] <;>
       exact ctx.put_nodup hnd _
+
 private theorem bindParams_sharedPreds (ps : List LcParam) (ctx : RcCtx) :
     (ctx.bindParams ps).sharedPreds = ctx.sharedPreds := by
   induction ps generalizing ctx with
@@ -297,23 +285,12 @@ private theorem bindParams_sharedPreds (ps : List LcParam) (ctx : RcCtx) :
   | cons p ps ih =>
     simp only [RcCtx.bindParams, List.foldl_cons]; refine (ih _).trans ?_
     by_cases hb : p.borrow <;> simp [hb, RcCtx.bindBorrowed, RcCtx.bindOwned, RcCtx.put]
+
 private theorem varHandles_eq_nil_of_not_live (envH : HValEnv) {v : RcVar}
     (hl : v.isLive = false) : varHandles envH v = [] := by
   unfold RcVar.isLive at hl
   simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not, Nat.not_lt, Nat.le_zero] at hl
   rcases hl with ⟨⟨⟨⟨hnr, hps⟩, hown⟩, _⟩, hrt⟩; unfold varHandles; simp [hnr, hps, hown, hrt]
-
-private theorem obj_addr_inj_nodup {objs : List LcnfObj} (hnd : (objs.map LcnfObj.addr).Nodup)
-    {o1 o2 : LcnfObj} (h1 : o1 ∈ objs) (h2 : o2 ∈ objs) (heq : o1.addr = o2.addr) : o1 = o2 := by
-  induction objs with
-  | nil => cases h1
-  | cons a l ih =>
-    simp only [List.map_cons, List.nodup_cons, List.mem_map] at hnd
-    rcases List.mem_cons.mp h1 with rfl | h1m <;> rcases List.mem_cons.mp h2 with rfl | h2m
-    · rfl
-    · exact absurd ⟨o2, h2m, heq.symm⟩ hnd.1
-    · exact absurd ⟨o1, h1m, heq⟩ hnd.1
-    · exact ih hnd.2 h1m h2m
 
 private theorem entry_count_le_applyArgsHandles {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     (hinv : RcInv rt rf σ) (_hclean : CleanVars rf.ctx)
@@ -411,7 +388,7 @@ private theorem entry_count_le_applyArgsHandles {rt : BitVec 64} {rf : RcFrame} 
                         · obtain ⟨o, ho, hoa, hrc0⟩ := hps_z hzp heven
                           have hne : y.addr ≠ bv := by
                             intro heq
-                            have hyeo := obj_addr_inj_nodup hinv.1.2 hy ho (heq.trans hoa.symm)
+                            have hyeo := obj_eq_of_addr_nodup hinv.1.2 hy ho (heq.trans hoa.symm)
                             subst hyeo; simp [hrc0] at hrc
                           simp [hzn0, hzp, hne.symm]
                         · have hzp0 : vz.persistent = false := Bool.eq_false_iff.mpr hzp
@@ -419,215 +396,38 @@ private theorem entry_count_le_applyArgsHandles {rt : BitVec 64} {rf : RcFrame} 
                     · simp [hev]
                 · have hnrf : p.ty.needsRc = false := Bool.eq_false_iff.mpr hnr; simp [hnrf]
             exact Nat.add_le_add hhead hih_y
-private theorem invalidateChildren_nodup (ctx : RcCtx) (p : Nat)
-    (hnd : (ctx.vars.map RcVar.id).Nodup) :
-    ((ctx.invalidateChildren p).vars.map RcVar.id).Nodup := by
-  unfold RcCtx.invalidateChildren; dsimp only
-  have hmap : List.map RcVar.id (List.map (fun v =>
-      if (v.parent? == some p) = true then
-        { id := v.id, ty := v.ty, noRc := v.noRc, persistent := v.persistent,
-          owned := v.owned, excl := v.excl, resetTok := v.resetTok }
-      else v) ctx.vars) = ctx.vars.map RcVar.id := by
-    induction ctx.vars with
-    | nil => rfl
-    | cons v vs ih =>
-      simp only [List.map_cons, ih]; by_cases h : (v.parent? == some p) = true <;> simp [h]
-  rw [hmap]; exact hnd
 
 private theorem applyArgs_get?_eq_of_not_mem {ctx : RcCtx}
-    (hnd : (ctx.vars.map RcVar.id).Nodup) (hc : CleanVars ctx)
+    (hnd : (ctx.vars.map RcVar.id).Nodup) (_hc : CleanVars ctx)
     {as : List LcArg} {bs : List Bool} {ctx' : RcCtx}
     (ha : ctx.applyArgs as bs = .ok ctx')
     {z : Nat} {v0 : RcVar} (hgz : ctx.get? z = some v0)
     (hpar : v0.parent? = none) (hnot : as.all (· != .var z) = true) :
-    ctx'.get? z = some v0 := by
-  induction as generalizing ctx bs with
-  | nil =>
-    cases bs with
-    | nil => simp [RcCtx.applyArgs, pure, Except.pure] at ha; subst ha; exact hgz
-    | cons _ _ => simp [RcCtx.applyArgs] at ha
-  | cons a as ih =>
-    cases bs with
-    | nil => simp [RcCtx.applyArgs] at ha
-    | cons b bs =>
-      simp only [List.all_cons, Bool.and_eq_true] at hnot
-      simp only [RcCtx.applyArgs, bind, Except.bind] at ha
-      by_cases hb : b = true
-      · simp only [hb, ↓reduceIte] at ha
-        cases hchk : ctx.checkArgLive a <;> simp [hchk] at ha
-        exact ih hnd hc ha hgz hnot.2
-      · simp only [hb, Bool.false_eq_true, ↓reduceIte] at ha
-        cases hcarg : ctx.consumeArg a <;> simp [hcarg] at ha
-        rename_i ctx1
-        cases a with
-        | erased =>
-          simp only [RcCtx.consumeArg, pure, Except.pure] at hcarg; cases hcarg
-          exact ih hnd hc ha hgz hnot.2
-        | var w =>
-          have hne : w ≠ z := fun h => by
-            subst h; have h1 := hnot.1
-            simp [bne, BEq.beq, instBEqLcArg.beq] at h1
-          have hnd1 := consumeVar_nodup hnd hcarg
-          have hc1 := cleanVars_consumeVar hnd hc hcarg
-          have hgz1 : ctx1.get? z = some v0 := by
-            unfold RcCtx.consumeArg RcCtx.consumeVar at hcarg
-            dsimp only at hcarg
-            cases hgw : ctx.get? w with
-            | none => simp [hgw] at hcarg
-            | some vw =>
-              rw [hgw] at hcarg; dsimp only at hcarg
-              by_cases hnp : (vw.noRc || vw.persistent) = true
-              · simp [hnp, pure, Except.pure] at hcarg; subst hcarg; exact hgz
-              · have hnpf : (vw.noRc || vw.persistent) = false := by
-                  cases h : (vw.noRc || vw.persistent) <;> simp_all
-                simp only [hnpf, Bool.false_eq_true, ↓reduceIte] at hcarg
-                by_cases hlt : vw.owned < 1
-                · simp [hlt] at hcarg
-                · have h10 : (1 == 0) = false := rfl
-                  simp only [hlt, ↓reduceIte, h10, Bool.false_eq_true, pure, Except.pure] at hcarg
-                  have hv0m := (RcCtx.get?_mem hgz).1
-                  have hv0id := (RcCtx.get?_mem hgz).2
-                  have hwid := (RcCtx.get?_mem hgw).2
-                  let vw' : RcVar := {
-                    id := vw.id, ty := vw.ty, noRc := vw.noRc, persistent := vw.persistent,
-                    owned := vw.owned - 1, borrowed := vw.borrowed, parent? := vw.parent?,
-                    excl := if (vw.owned - 1 == 0) = true then false else vw.excl,
-                    resetTok := if (vw.owned - 1 == 0) = true then false else vw.resetTok }
-                  have hv0_put : v0 ∈ (ctx.put vw').vars :=
-                    (RcCtx.put_mem_iff hnd).mpr
-                      (Or.inr ⟨hv0m, by rw [hv0id]; exact (hwid ▸ hne).symm⟩)
-                  by_cases hrem : (vw.owned - 1 == 0 && !vw.borrowed) = true
-                  · simp only [hrem, ↓reduceIte, Except.ok.injEq] at hcarg
-                    subst hcarg
-                    have hv0_mem : v0 ∈ ((ctx.put vw').invalidateChildren w).vars := by
-                      unfold RcCtx.invalidateChildren
-                      refine List.mem_map.mpr ⟨v0, hv0_put, ?_⟩
-                      simp [hpar]
-                    have hres := find?_eq_some_of_mem_nodup hnd1 hv0_mem
-                    rwa [hv0id] at hres
-                  · have hremf : (vw.owned - 1 == 0 && !vw.borrowed) = false := by
-                      cases h : (vw.owned - 1 == 0 && !vw.borrowed) <;> simp_all
-                    simp only [hremf, Bool.false_eq_true, ↓reduceIte, Except.ok.injEq] at hcarg
-                    subst hcarg
-                    have hres := find?_eq_some_of_mem_nodup hnd1 hv0_put
-                    rwa [hv0id] at hres
-          exact ih hnd1 hc1 ha hgz1 hnot.2
+    ctx'.get? z = some v0 :=
+  (applyArgs_preserve (P := fun c => (c.vars.map RcVar.id).Nodup ∧ c.get? z = some v0)
+    (fun hmem ⟨hnd1, hgz1⟩ hcarg =>
+      ⟨consumeVar_nodup hnd1 hcarg, consumeVar_get?_eq_of_ne hnd1 hcarg
+        (fun h => by subst h; have := List.all_eq_true.mp hnot _ hmem; simp at this)
+        hgz1 hpar⟩)
+    ⟨hnd, hgz⟩ ha).2
 
 private theorem applyArgs_get?_meta_back {ctx : RcCtx}
-    (hnd : (ctx.vars.map RcVar.id).Nodup) (hc : CleanVars ctx)
+    (hnd : (ctx.vars.map RcVar.id).Nodup) (_hc : CleanVars ctx)
     {as : List LcArg} {bs : List Bool} {ctx' : RcCtx}
     (ha : ctx.applyArgs as bs = .ok ctx')
     (z : Nat) {w' : RcVar} (hgz' : ctx'.get? z = some w') :
     ∃ w, ctx.get? z = some w ∧ w.noRc = w'.noRc ∧ w.persistent = w'.persistent ∧
-      w.ty = w'.ty ∧ w'.owned ≤ w.owned := by
-  induction as generalizing ctx bs with
-  | nil =>
-    cases bs with
-    | nil =>
-      simp [RcCtx.applyArgs, pure, Except.pure] at ha; subst ha
-      exact ⟨w', hgz', rfl, rfl, rfl, Nat.le_refl _⟩
-    | cons _ _ => simp [RcCtx.applyArgs] at ha
-  | cons a as ih =>
-    cases bs with
-    | nil => simp [RcCtx.applyArgs] at ha
-    | cons b bs =>
-      simp only [RcCtx.applyArgs, bind, Except.bind] at ha
-      by_cases hb : b = true
-      · simp only [hb, ↓reduceIte] at ha
-        cases hchk : ctx.checkArgLive a <;> simp [hchk] at ha
-        exact ih hnd hc ha
-      · simp only [hb, Bool.false_eq_true, ↓reduceIte] at ha
-        cases hcarg : ctx.consumeArg a <;> simp [hcarg] at ha
-        rename_i ctx1
-        cases a with
-        | erased =>
-          simp only [RcCtx.consumeArg, pure, Except.pure] at hcarg; cases hcarg
-          exact ih hnd hc ha
-        | var x =>
-          have hnd1 := consumeVar_nodup hnd hcarg
-          have hc1 := cleanVars_consumeVar hnd hc hcarg
-          obtain ⟨w1, hgw1, hno1, hps1, hty1, hown1⟩ := ih hnd1 hc1 ha
-          unfold RcCtx.consumeArg RcCtx.consumeVar at hcarg
-          dsimp only at hcarg
-          cases hgx : ctx.get? x with
-          | none => simp [hgx] at hcarg
-          | some vx =>
-            rw [hgx] at hcarg; dsimp only at hcarg
-            by_cases hnp : (vx.noRc || vx.persistent) = true
-            · simp [hnp, pure, Except.pure] at hcarg; subst hcarg
-              exact ⟨w1, hgw1, hno1, hps1, hty1, hown1⟩
-            · have hnpf : (vx.noRc || vx.persistent) = false := by
-                cases h : (vx.noRc || vx.persistent) <;> simp_all
-              simp only [hnpf, Bool.false_eq_true, ↓reduceIte] at hcarg
-              by_cases hlt : vx.owned < 1
-              · simp [hlt] at hcarg
-              · have h10 : (1 == 0) = false := rfl
-                simp only [hlt, ↓reduceIte, h10, Bool.false_eq_true, pure, Except.pure] at hcarg
-                have hw1m := (RcCtx.get?_mem hgw1).1
-                have hw1id := (RcCtx.get?_mem hgw1).2
-                have hxid := (RcCtx.get?_mem hgx).2
-                let vx' : RcVar := {
-                  id := vx.id, ty := vx.ty, noRc := vx.noRc, persistent := vx.persistent,
-                  owned := vx.owned - 1, borrowed := vx.borrowed, parent? := vx.parent?,
-                  excl := if (vx.owned - 1 == 0) = true then false else vx.excl,
-                  resetTok := if (vx.owned - 1 == 0) = true then false else vx.resetTok }
-                have hput_back : ∀ u ∈ (ctx.put vx').vars,
-                    ∃ w0, ctx.get? u.id = some w0 ∧ w0.noRc = u.noRc ∧
-                      w0.persistent = u.persistent ∧ w0.ty = u.ty ∧ u.owned ≤ w0.owned := by
-                  intro u hu
-                  rcases (RcCtx.put_mem_iff hnd).mp hu with rfl | ⟨hum, _⟩
-                  · refine ⟨vx, ?_, rfl, rfl, rfl, Nat.sub_le _ _⟩
-                    simpa [vx', hxid] using hgx
-                  · exact ⟨u, find?_eq_some_of_mem_nodup hnd hum, rfl, rfl, rfl, Nat.le_refl _⟩
-                by_cases hrem : (vx.owned - 1 == 0 && !vx.borrowed) = true
-                · simp only [hrem, ↓reduceIte, Except.ok.injEq] at hcarg
-                  subst hcarg
-                  unfold RcCtx.invalidateChildren at hw1m
-                  rcases List.mem_map.mp hw1m with ⟨u, hu_put, rfl⟩
-                  have hpar_eq : (if (u.parent? == some x) = true then
-                      { id := u.id, ty := u.ty, noRc := u.noRc, persistent := u.persistent,
-                        owned := u.owned, excl := u.excl,
-                        resetTok := u.resetTok } else u).id = u.id := by
-                    by_cases hp : (u.parent? == some x) = true <;> simp [hp]
-                  obtain ⟨w0, hgw0, hn0, hp0, ht0, ho0⟩ := hput_back u hu_put
-                  rw [← hw1id, hpar_eq]
-                  refine ⟨w0, hgw0, ?_, ?_, ?_, ?_⟩
-                  · by_cases hp : (u.parent? == some x) = true <;> simp [hp] at hno1 ⊢ <;>
-                      exact hn0.trans hno1
-                  · by_cases hp : (u.parent? == some x) = true <;> simp [hp] at hps1 ⊢ <;>
-                      exact hp0.trans hps1
-                  · by_cases hp : (u.parent? == some x) = true <;> simp [hp] at hty1 ⊢ <;>
-                      exact ht0.trans hty1
-                  · by_cases hp : (u.parent? == some x) = true <;> simp [hp] at hown1 ⊢ <;>
-                      exact Nat.le_trans hown1 ho0
-                · have hremf : (vx.owned - 1 == 0 && !vx.borrowed) = false := by
-                    cases h : (vx.owned - 1 == 0 && !vx.borrowed) <;> simp_all
-                  simp only [hremf, Bool.false_eq_true, ↓reduceIte, Except.ok.injEq] at hcarg
-                  subst hcarg
-                  obtain ⟨w0, hgw0, hn0, hp0, ht0, ho0⟩ := hput_back w1 hw1m
-                  rw [← hw1id]
-                  exact ⟨w0, hgw0, hn0.trans hno1, hp0.trans hps1, ht0.trans hty1,
-                    Nat.le_trans hown1 ho0⟩
-
-private theorem list_flatten_split_perm {f : RcVar → List (BitVec 64)} :
-    ∀ {l : List RcVar} {v : RcVar}, (l.map RcVar.id).Nodup → v ∈ l →
-      (l.map f).flatten.Perm (f v ++ ((l.filter (·.id != v.id)).map f).flatten)
-  | [], _, _, h => by cases h
-  | a :: l, v, hnd, hv => by
-    simp only [List.map_cons, List.nodup_cons, List.mem_map] at hnd
-    rcases List.mem_cons.mp hv with rfl | hmem
-    · have hflt : l.filter (fun u => u.id != v.id) = l :=
-        List.filter_eq_self.mpr fun u hu => bne_iff_ne.mpr fun h => hnd.1 ⟨u, hu, h⟩
-      simp [bne_self_eq_false, hflt]
-    · have hne : (a.id != v.id) = true := bne_iff_ne.mpr fun h => hnd.1 ⟨v, hmem, h.symm⟩
-      simp only [List.filter_cons, hne, ↓reduceIte, List.map_cons, List.flatten_cons]
-      refine (List.Perm.append_left (f a) (list_flatten_split_perm hnd.2 hmem)).trans ?_
-      exact List.perm_iff_count.mpr fun x => by simp only [List.count_append]; omega
-
-private theorem localHandles_split_var_perm {ctx : RcCtx} (hnd : (ctx.vars.map RcVar.id).Nodup)
-    (envH : HValEnv) {v : RcVar} (hv : v ∈ ctx.vars) :
-    (localHandles ctx envH).Perm (varHandles envH v ++ localHandlesExcept ctx envH v.id) :=
-  list_flatten_split_perm hnd hv
+      w.ty = w'.ty ∧ w'.owned ≤ w.owned :=
+  (applyArgs_preserve (P := fun c => (c.vars.map RcVar.id).Nodup ∧
+      ∀ {w' : RcVar}, c.get? z = some w' →
+        ∃ w, ctx.get? z = some w ∧ w.noRc = w'.noRc ∧ w.persistent = w'.persistent ∧
+          w.ty = w'.ty ∧ w'.owned ≤ w.owned)
+    (fun _ ⟨hnd1, hprev⟩ hcarg =>
+      ⟨consumeVar_nodup hnd1 hcarg, fun hgw' => by
+        obtain ⟨w1, hg1, hn1, hp1, ht1, ho1⟩ := consumeVar_get?_meta_back hnd1 hcarg z hgw'
+        obtain ⟨w0, hg0, hn0, hp0, ht0, ho0⟩ := hprev hg1
+        exact ⟨w0, hg0, hn0.trans hn1, hp0.trans hp1, ht0.trans ht1, Nat.le_trans ho1 ho0⟩⟩)
+    ⟨hnd, fun hg => ⟨_, hg, rfl, rfl, rfl, Nat.le_refl _⟩⟩ ha).2 hgz'
 
 private theorem backed_trans_roots {objs : List LcnfObj} (hnd : (objs.map LcnfObj.addr).Nodup)
     {handles : List (BitVec 64)} (hhs : HandlesRcSound handles objs)
@@ -641,70 +441,47 @@ private theorem backed_trans_roots {objs : List LcnfObj} (hnd : (objs.map LcnfOb
     | refl h0 =>
       rcases h0 with ⟨o, ho, hoa, hrcne⟩
       rcases hsub _ hr ⟨o, ho, hoa, hrcne⟩ with ⟨o', ho', hoa', hrc0⟩ | ⟨r2, hr2, hrch⟩
-      · have heq := obj_addr_inj_nodup hnd ho ho' (hoa.trans hoa'.symm)
+      · have heq := obj_eq_of_addr_nodup hnd ho ho' (hoa.trans hoa'.symm)
         subst heq; exact absurd hrc0 hrcne
       · exact Or.inr ⟨r2, hr2, hrch⟩
     | step _ hstep hev hne ih =>
       rcases ih with ⟨op, hop, hoap, hrcp⟩ | ⟨r2, hr2, hrch2⟩
       · rcases hstep with ⟨ou, hou, hoau, hmem⟩
-        have heq := obj_addr_inj_nodup hnd hop hou (hoap.trans hoau.symm)
+        have heq := obj_eq_of_addr_nodup hnd hop hou (hoap.trans hoau.symm)
         subst heq
         exact Or.inl (hhs.1 op hop hrcp _ hmem hev)
       · exact Or.inr ⟨r2, hr2, NonPersistReach.step hrch2 hstep hev hne⟩
 
-private theorem evalArgsOwn_mem_arg {envH : HValEnv} {as : List LcArg} :
-    ∀ {ws : List Word}, envH.evalArgsOwn as = some ws → ∀ {w : Word}, w ∈ ws →
-      ∃ a, a ∈ as ∧ envH.evalArgOwn a = some w := by
-  induction as with
-  | nil => intro ws hws w hw; simp [HValEnv.evalArgsOwn] at hws; subst hws; cases hw
-  | cons a as ih =>
-    intro ws hws w hw
-    simp only [HValEnv.evalArgsOwn] at hws
-    cases h1 : envH.evalArgOwn a
-    · simp [h1] at hws
-    · cases h2 : envH.evalArgsOwn as
-      · simp [h1, h2] at hws
-      · simp only [h1, h2, Option.some.injEq] at hws; subst hws
-        rcases List.mem_cons.mp hw with rfl | hwt
-        · exact ⟨a, List.mem_cons_self, h1⟩
-        · obtain ⟨u, hu, hev⟩ := ih h2 hwt
-          exact ⟨u, List.mem_cons_of_mem _ hu, hev⟩
-
-private theorem evalArgs_getElem {envP : PValEnv} {l : List LcArg} :
+private theorem evalArgs_spec {envP : PValEnv} {l : List LcArg} :
     ∀ {pvs : List PVal}, envP.evalArgs l = some pvs →
-      ∀ (i : Nat) (hl : i < l.length) (hp : i < pvs.length),
-        envP.evalArg (l[i]'hl) = some (pvs[i]'hp) := by
+      pvs.length = l.length ∧
+        ∀ (i : Nat) (hl : i < l.length) (hp : i < pvs.length),
+          envP.evalArg (l[i]'hl) = some (pvs[i]'hp) := by
   induction l with
-  | nil => intro _ _ i hl _; cases hl
+  | nil => intro pvs h; simp [PValEnv.evalArgs] at h; subst h; exact ⟨rfl, fun _ hl => by cases hl⟩
   | cons u us ih =>
-    intro pvs hev i hl hp
-    simp only [PValEnv.evalArgs] at hev
-    cases h1 : envP.evalArg u
-    · simp [h1] at hev
-    · cases h2 : envP.evalArgs us
-      · simp [h1, h2] at hev
-      · simp only [h1, h2, Option.some.injEq] at hev; subst hev
-        cases i with
-        | zero => exact h1
-        | succ k => exact ih h2 k (Nat.lt_of_succ_lt_succ hl) (Nat.lt_of_succ_lt_succ hp)
+    intro pvs hev; simp only [PValEnv.evalArgs] at hev
+    cases h1 : envP.evalArg u <;> cases h2 : envP.evalArgs us <;> simp [h1, h2] at hev
+    subst hev; refine ⟨by simp [(ih h2).1], fun i hl hp => ?_⟩
+    cases i with
+    | zero => exact h1
+    | succ k => exact (ih h2).2 k (Nat.lt_of_succ_lt_succ hl) (Nat.lt_of_succ_lt_succ hp)
 
-private theorem evalArgsOwn_getElem {envH : HValEnv} {l : List LcArg} :
+private theorem evalArgsOwn_spec {envH : HValEnv} {l : List LcArg} :
     ∀ {ws : List Word}, envH.evalArgsOwn l = some ws →
-      ∀ (i : Nat) (hl : i < l.length) (hw : i < ws.length),
-        envH.evalArgOwn (l[i]'hl) = some (ws[i]'hw) := by
+      ws.length = l.length ∧
+        ∀ (i : Nat) (hl : i < l.length) (hw : i < ws.length),
+          envH.evalArgOwn (l[i]'hl) = some (ws[i]'hw) := by
   induction l with
-  | nil => intro _ _ i hl _; cases hl
+  | nil =>
+    intro ws h; simp [HValEnv.evalArgsOwn] at h; subst h; exact ⟨rfl, fun _ hl => by cases hl⟩
   | cons u us ih =>
-    intro ws hev i hl hw
-    simp only [HValEnv.evalArgsOwn] at hev
-    cases h1 : envH.evalArgOwn u
-    · simp [h1] at hev
-    · cases h2 : envH.evalArgsOwn us
-      · simp [h1, h2] at hev
-      · simp only [h1, h2, Option.some.injEq] at hev; subst hev
-        cases i with
-        | zero => exact h1
-        | succ k => exact ih h2 k (Nat.lt_of_succ_lt_succ hl) (Nat.lt_of_succ_lt_succ hw)
+    intro ws hev; simp only [HValEnv.evalArgsOwn] at hev
+    cases h1 : envH.evalArgOwn u <;> cases h2 : envH.evalArgsOwn us <;> simp [h1, h2] at hev
+    subst hev; refine ⟨by simp [(ih h2).1], fun i hl hw => ?_⟩
+    cases i with
+    | zero => exact h1
+    | succ k => exact (ih h2).2 k (Nat.lt_of_succ_lt_succ hl) (Nat.lt_of_succ_lt_succ hw)
 
 theorem entryRcFrame_fap_ok {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     (hinv : RcInv rt rf σ) (hclean : CleanVars rf.ctx) (hpo : ParentsOwned rf.ctx)
@@ -728,32 +505,8 @@ theorem entryRcFrame_fap_ok {rt : BitVec 64} {rf : RcFrame} {σ : HState}
   have hlen_a : as.length = d.params.length := by
     have := hmatch; simp only [argsMatchTys, Bool.and_eq_true, beq_iff_eq] at this
     simpa using this.1
-  have hlen_pvs : pvs.length = d.params.length := by
-    have hlen : ∀ (xs : List LcArg) (ys : List PVal),
-        rf.envP.evalArgs xs = some ys → ys.length = xs.length := by
-      intro xs; induction xs with
-      | nil => intro ys h; simp [PValEnv.evalArgs] at h; subst h; rfl
-      | cons u us ih =>
-        intro ys h; simp only [PValEnv.evalArgs] at h
-        cases h1 : rf.envP.evalArg u
-        · simp [h1] at h
-        · cases h2 : rf.envP.evalArgs us
-          · simp [h1, h2] at h
-          · simp only [h1, h2, Option.some.injEq] at h; subst h; simp [ih _ h2]
-    exact (hlen as pvs hpvs).trans hlen_a
-  have hlen_ws : ws.length = d.params.length := by
-    have hlen : ∀ (xs : List LcArg) (ys : List Word),
-        rf.envH.evalArgsOwn xs = some ys → ys.length = xs.length := by
-      intro xs; induction xs with
-      | nil => intro ys h; simp [HValEnv.evalArgsOwn] at h; subst h; rfl
-      | cons u us ih =>
-        intro ys h; simp only [HValEnv.evalArgsOwn] at h
-        cases h1 : rf.envH.evalArgOwn u
-        · simp [h1] at h
-        · cases h2 : rf.envH.evalArgsOwn us
-          · simp [h1, h2] at h
-          · simp only [h1, h2, Option.some.injEq] at h; subst h; simp [ih _ h2]
-    exact (hlen as ws hws).trans hlen_a
+  have hlen_pvs : pvs.length = d.params.length := (evalArgs_spec hpvs).1.trans hlen_a
+  have hlen_ws : ws.length = d.params.length := (evalArgsOwn_spec hws).1.trans hlen_a
   let calleeExtH := localHandles ctx' rf.envH ++ rf.extH
   let calleeRf := entryRcFrame d pvs ws calleeExtH rf.ghostH
   have hhih_loc := handlesInHeap_localHandles hinv_after hclean_after
@@ -781,8 +534,8 @@ theorem entryRcFrame_fap_ok {rt : BitVec 64} {rf : RcFrame} {σ : HState}
       exact ⟨i, by rw [List.length_zip, List.length_map]; exact Nat.lt_min.mpr ⟨hia, hi⟩, by simp⟩
     have hm1 := hmatch; simp only [argsMatchTys, Bool.and_eq_true, List.all_eq_true] at hm1
     have hmt := hm1.2 _ hap
-    have h_evp := evalArgs_getElem hpvs i hia (by omega)
-    have h_evh := evalArgsOwn_getElem hws i hia (by omega)
+    have h_evp := (evalArgs_spec hpvs).2 i hia (by omega)
+    have h_evh := (evalArgsOwn_spec hws).2 i hia (by omega)
     have ham : as[i]'hia ∈ as := List.getElem_mem hia
     rcases hlive_all (as[i]'hia) ham with ha_er | ⟨z, vz, ha_z, hgz, hlz⟩
     · rw [ha_er] at h_evp h_evh hmt; dsimp only at h_evp h_evh hmt
@@ -879,27 +632,15 @@ theorem entryRcFrame_fap_ok {rt : BitVec 64} {rf : RcFrame} {σ : HState}
                 have hown_z' : 0 < vz'.owned := by
                   have := hsz; simp [RcVar.isLive, hzn0, hzp0, hzb0, hcv_z'.2.2.2.2] at this
                   exact this
-                obtain ⟨o, ho, hoa⟩ := hhih_loc bv (by
-                  unfold localHandles
-                  refine List.mem_flatten.mpr ⟨varHandles rf.envH vz',
-                    List.mem_map.mpr ⟨vz', hzm', rfl⟩, ?_⟩
-                  unfold varHandles
-                  rw [hzn0, hzp0, hcv_z'.2.2.2.2, beq_false_of_ne (Nat.ne_of_gt hown_z'),
-                    hzid', hwz, hweq]
-                  simp only [Word.toBV64?, Word.i64, beq_iff_eq.mpr heven, ↓reduceIte]
-                  exact List.mem_replicate.mpr ⟨Nat.ne_of_gt hown_z', rfl⟩)
+                have hmem_vz' : bv ∈ localHandles ctx' rf.envH :=
+                  localHandles_mem_of_owned hzm' hzn0 hzp0 hcv_z'.2.2.2.2 hown_z'
+                    (by rw [hwz', hw_eq', hweq]) heven
+                obtain ⟨o, ho, hoa⟩ := hhih_loc bv hmem_vz'
                 by_cases hrc0 : o.rc = 0#32
                 · exact Or.inl ⟨o, ho, hoa, hrc0⟩
-                · refine Or.inr ⟨bv, ?_, NonPersistReach.refl ⟨o, ho, hoa, hrc0⟩⟩
-                  refine List.mem_append.mpr (Or.inl (List.mem_append.mpr (Or.inl ?_)))
-                  unfold localHandles
-                  refine List.mem_flatten.mpr ⟨varHandles rf.envH vz',
-                    List.mem_map.mpr ⟨vz', hzm', rfl⟩, ?_⟩
-                  unfold varHandles
-                  rw [hzn0, hzp0, hcv_z'.2.2.2.2, beq_false_of_ne (Nat.ne_of_gt hown_z'),
-                    hzid', hwz, hweq]
-                  simp only [Word.toBV64?, Word.i64, beq_iff_eq.mpr heven, ↓reduceIte]
-                  exact List.mem_replicate.mpr ⟨Nat.ne_of_gt hown_z', rfl⟩
+                · exact Or.inr ⟨bv, List.mem_append.mpr
+                    (Or.inl (List.mem_append.mpr (Or.inl hmem_vz'))),
+                    NonPersistReach.refl ⟨o, ho, hoa, hrc0⟩⟩
   have hbm := bindParams_bindAll_mem_iff d.params pvs ws hlen_pvs hlen_ws hndP ({} : RcCtx)
     PValEnv.empty HValEnv.empty (by simp) (fun u hu => by cases hu)
   have hclean_callee : CleanVars calleeRf.ctx := by
@@ -1025,15 +766,9 @@ private theorem rcInv_after_call_sharedPredInv {rt : BitVec 64} {rf : RcFrame} {
     simp only [binderFreshOwned, Bool.and_eq_true, List.all_eq_true, bne_iff_ne] at hf
     exact hf.1.2 p hp_ctx'
   have hgb' : ctx'.get? p.1 = some vb := by
-    have hm := (RcCtx.get?_mem hgb).1; have hid := (RcCtx.get?_mem hgb).2
-    rcases (RcCtx.put_mem_iff hinv'.2.1).mp hm with rfl | ⟨hbm, _⟩
-    · exact absurd (hxid.symm.trans hid).symm hfr_p.1
-    · have h := find?_eq_some_of_mem_nodup hinv'.2.1 hbm; rwa [hid] at h
+    simpa [RcCtx.put_get? hinv'.2.1, hxid, beq_false_of_ne hfr_p.1] using hgb
   have hgt' : ctx'.get? p.2 = some vt := by
-    have hm := (RcCtx.get?_mem hgt).1; have hid := (RcCtx.get?_mem hgt).2
-    rcases (RcCtx.put_mem_iff hinv'.2.1).mp hm with rfl | ⟨htm, _⟩
-    · exact absurd (hxid.symm.trans hid).symm hfr_p.2
-    · have h := find?_eq_some_of_mem_nodup hinv'.2.1 htm; rwa [hid] at h
+    simpa [RcCtx.put_get? hinv'.2.1, hxid, beq_false_of_ne hfr_p.2] using hgt
   have hps_0 := applyArgs_sharedPreds_sub ha p hp_ctx'
   obtain ⟨vb0, hgb0, hb0l, _, _, _, _, _, _⟩ :=
     applyArgs_get?_live_back hinv.2.1 hclean ha p.1 hgb' hbl
@@ -1080,14 +815,9 @@ private theorem rcInv_after_call_sharedPredInv {rt : BitVec 64} {rf : RcFrame} {
       have hdisj := applyArgs_eval_excl_disjoint hinv hclean hpo ha hsh hnoexcl hlive_all
         (RcCtx.get?_mem hgt').1 htl hvte.1 (hguard vt (RcCtx.get?_mem hgt').1 hvte.1)
         hws (hpid0 ▸ hbvH) hot hwft hoat hrct1
-      have hmem_loc : bv ∈ localHandles ctx' rf.envH := by
-        unfold localHandles
-        refine List.mem_flatten.mpr ⟨varHandles rf.envH vt,
-          List.mem_map.mpr ⟨vt, (RcCtx.get?_mem hgt').1, rfl⟩, ?_⟩
-        unfold varHandles
-        rw [htn, htp, hcv_t0.2.2.2.2, hvt_own1, hpid0, hbvH]
-        simp only [↓reduceIte, Bool.or_self, Word.toBV64?, Word.i64, beq_iff_eq.mpr hevbv]
-        exact List.mem_replicate.mpr ⟨by omega, rfl⟩
+      have hmem_loc : bv ∈ localHandles ctx' rf.envH :=
+        localHandles_mem_of_owned (RcCtx.get?_mem hgt').1 htn htp hcv_t0.2.2.2.2
+          (by omega) (hpid0 ▸ hbvH) hevbv
       have hext_mem : o_t.addr ∈ ext :=
         List.mem_append.mpr (Or.inl (List.mem_append.mpr (Or.inl (hoat ▸ hmem_loc))))
       obtain ⟨o', ho', hdeq, hrc'⟩ :=
@@ -1099,7 +829,7 @@ private theorem rcInv_after_call_sharedPredInv {rt : BitVec 64} {rf : RcFrame} {
         dsimp only [rf_post]; rw [hctx_bind]
         exact (RcCtx.put_mem_iff hinv'.2.1).mpr (Or.inr ⟨(RcCtx.get?_mem hgt').1,
           by rw [(RcCtx.get?_mem hgt').2, hxid]; exact hfr_p.2⟩)
-      have hsplit := localHandles_split_var_perm hnd_post rf_post.envH hvt_post
+      have hsplit := localHandles_perm_filter hnd_post rf_post.envH vt hvt_post
       have hperm_s : (frameHandles rf_post).Perm (varHandles rf_post.envH vt ++
           (localHandlesExcept rf_post.ctx rf_post.envH p.2 ++ rf.extH ++ rf.ghostH)) := by
         unfold frameHandles
@@ -1108,12 +838,9 @@ private theorem rcInv_after_call_sharedPredInv {rt : BitVec 64} {rf : RcFrame} {
           have hpc := hsplit.count_eq a
           simp only [rf_post, List.count_append] at hpc ⊢; omega
       have hs := (handlesRcSound_of_perm hperm_s hhs_post).2 o' ho' (by rw [hrc']; decide)
-      have hvh_mem : bv ∈ varHandles rf_post.envH vt := by
-        unfold varHandles
-        rw [htn, htp, hcv_t0.2.2.2.2, hvt_own1, (RcCtx.get?_mem hgt).2, henvH2, hbvH]
-        simp only [↓reduceIte, Bool.or_self, Word.toBV64?, Word.i64, beq_iff_eq.mpr hevbv]
-        exact List.mem_replicate.mpr ⟨by omega, rfl⟩
-      have hcnt_pos : 1 ≤ (varHandles rf_post.envH vt).count bv := List.count_pos_iff.mpr hvh_mem
+      have hcnt_pos : 1 ≤ (varHandles rf_post.envH vt).count bv :=
+        List.count_pos_iff.mpr (varHandles_mem_of_owned_eq htn htp hcv_t0.2.2.2.2 (by omega)
+          (by rw [(RcCtx.get?_mem hgt).2, henvH2]; exact hbvH) hevbv)
       rw [List.count_append, hdeq.1.trans hoat, hrc'] at hs
       simp only [BitVec.toNat_ofNat] at hs
       dsimp only [rf_post] at hs hcnt_pos ⊢; omega
@@ -1123,7 +850,7 @@ private theorem rcInv_after_call_sharedPredInv {rt : BitVec 64} {rf : RcFrame} {
         have := hwt0.symm.trans (hpid0 ▸ hbvH); rw [hweq_t] at this; cases this; rfl
       subst hweq_b
       obtain ⟨o_u, hou, hoau, hrcu1⟩ := hvt_obj hevbv
-      have heq := obj_addr_inj_nodup hinv.1.2 ho hou (hoa.trans hoau.symm)
+      have heq := obj_eq_of_addr_nodup hinv.1.2 ho hou (hoa.trans hoau.symm)
       subst heq; rw [hrcu1, hvt_own1] at hrc_or
       rcases hrc_or with h0 | hlt1
       · exact absurd h0 (by decide)
@@ -1211,8 +938,7 @@ theorem rcInv_after_call {rt : BitVec 64} {rf : RcFrame} {σ σ' : HState}
   have hcongr_ex : localHandles ctx' (rf.envH.set x ty rw) = localHandles ctx' rf.envH := by
     refine localHandles_congr_var_env x (fun y hy => by simp [HValEnv.set, hy]) ?_
     intro v hv hvid
-    have hgf : ctx'.get? x = some v := by
-      have h := find?_eq_some_of_mem_nodup hinv'.2.1 hv; rwa [hvid] at h
+    have hgf : ctx'.get? x = some v := hvid ▸ (RcCtx.mem_get?_iff hinv'.2.1).mpr hv
     have hnl : v.isLive = false := by
       have hf := hfr'; simp only [binderFreshOwned, Bool.and_eq_true, hgf] at hf
       cases hl : v.isLive <;> simp_all
@@ -1310,13 +1036,8 @@ theorem rcInv_after_call {rt : BitVec 64} {rf : RcFrame} {σ σ' : HState}
         · have hub0 : u.borrowed = false := by cases h : u.borrowed <;> simp_all
           have hu_own : 0 < u.owned := by
             have := hul; simp [RcVar.isLive, hun0, hup0, hub0, hcv_u.2.2.2.2] at this; exact this
-          have hmem : bv ∈ localHandles ctx' rf.envH := by
-            unfold localHandles
-            refine List.mem_flatten.mpr ⟨varHandles rf.envH u, List.mem_map.mpr ⟨u, hum, rfl⟩, ?_⟩
-            unfold varHandles
-            rw [hun0, hup0, hcv_u.2.2.2.2, beq_false_of_ne (Nat.ne_of_gt hu_own), hw_u]
-            simp only [Word.toBV64?, Word.i64, beq_iff_eq.mpr hev_u, ↓reduceIte]
-            exact List.mem_replicate.mpr ⟨Nat.ne_of_gt hu_own, rfl⟩
+          have hmem : bv ∈ localHandles ctx' rf.envH :=
+            localHandles_mem_of_owned hum hun0 hup0 hcv_u.2.2.2.2 hu_own hw_u hev_u
           obtain ⟨o, ho, hoa⟩ := hhih_loc' bv hmem
           by_cases hrc0 : o.rc = 0#32
           · exact Or.inl ⟨o, ho, hoa, hrc0⟩
@@ -1366,15 +1087,9 @@ theorem rcInv_after_call {rt : BitVec 64} {rf : RcFrame} {σ σ' : HState}
         refine ⟨uno, ups, uown, fun hev => ?_⟩
         obtain ⟨o_u, hou, hoau, hrcu⟩ := hobj hev
         have hwfu := hinv.1.1.2.1 o_u hou
-        have hmem_loc : bv ∈ localHandles ctx' rf.envH := by
-          unfold localHandles
-          refine List.mem_flatten.mpr ⟨varHandles rf.envH u, List.mem_map.mpr ⟨u, hum, rfl⟩, ?_⟩
-          unfold varHandles
-          rw [uno, ups, (hclean'_ctx u hum).2.2.2.2, uown]
-          simp only [↓reduceIte, Bool.or_self,
-            show rf.envH u.id = some (u.ty, Word.i64 bv) from hweq ▸ hehu,
-            Word.toBV64?, Word.i64, beq_iff_eq.mpr hev]
-          exact List.mem_replicate.mpr ⟨by omega, rfl⟩
+        have hmem_loc : bv ∈ localHandles ctx' rf.envH :=
+          localHandles_mem_of_owned hum uno ups (hclean'_ctx u hum).2.2.2.2
+            (by omega) (hweq ▸ hehu) hev
         have hnp0 : nonPersistRefs σ.objs o_u.addr = 0 := by
           have hs := (handlesRcSound_of_perm hext_perm_rf'.symm hinv'.2.2.1).2 o_u hou
             (by rw [hrcu]; decide)
@@ -1450,7 +1165,7 @@ theorem rcInv_after_call {rt : BitVec 64} {rf : RcFrame} {σ σ' : HState}
       rw [hrc', hdeq.1, hoa] at hs; rw [hdeq.1, hoa] at hcnt
       simp only [BitVec.toNat_ofNat] at hs; omega
     exact ⟨o', ho', hdeq.2.1, hdeq.1.trans hoa, hrc', hnp', fun o0 ho0 hoa0 => by
-      have := obj_addr_inj_nodup hinv.1.2 ho0 ho (hoa0.trans hoa.symm); subst this; exact hdeq⟩
+      have := obj_eq_of_addr_nodup hinv.1.2 ho0 ho (hoa0.trans hoa.symm); subst this; exact hdeq⟩
   exact ⟨⟨hclean', hnd_post, hhs_post, hvar_post, hsh_post⟩, hclean_post, hpo_post,
     hhih_post, hisol_post, hrep_ty⟩
 

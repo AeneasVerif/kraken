@@ -172,6 +172,7 @@ public theorem TaintValW.eq_of_isPub {sp₀ : BitVec 64} {scrBases : List (BitVe
   cases w with
   | W64 => exact TaintVal.eq_of_isPub hp hv
   | W32 => exact hv hp
+attribute [scoped grind →] TaintValW.eq_of_isPub
 
 public theorem TaintValW.of_eq {sp₀ : BitVec 64} {scrBases : List (BitVec 64)}
     {curRa : Int64} {t : Taint} {w : RegWidth} {v₁ v₂ : w.type}
@@ -180,6 +181,29 @@ public theorem TaintValW.of_eq {sp₀ : BitVec 64} {scrBases : List (BitVec 64)}
   rcases ht with rfl | rfl
   · cases w <;> simp [TaintValW, TaintVal, heq rfl]
   · cases w <;> simp [TaintValW, TaintVal, Taint.isPub]
+
+@[simp] public theorem TaintValW.sec_trivial {sp₀ : BitVec 64} {scrBases : List (BitVec 64)}
+    {curRa : Int64} {w : RegWidth} (v₁ v₂ : w.type) :
+    TaintValW sp₀ scrBases curRa .sec v₁ v₂ := by
+  cases w <;> simp [TaintValW, TaintVal]
+attribute [scoped grind .] TaintValW.sec_trivial
+
+/-! ## 2b. `CtEnv` Read-Over-Write `[scoped grind =]` Rules -/
+
+@[simp] public theorem CtEnv.setXReg_gpr (env : CtEnv) (r r' : XReg) (t : Taint) :
+    (env.setXReg r t).gpr r' = if r' == r then t else env.gpr r' := rfl
+
+@[simp] public theorem CtEnv.setXReg_sp (env : CtEnv) (r : XReg) (t : Taint) :
+    (env.setXReg r t).sp = env.sp := rfl
+
+@[simp] public theorem CtEnv.setXReg_flags (env : CtEnv) (r : XReg) (t : Taint) :
+    (env.setXReg r t).flags = env.flags := rfl
+
+@[simp] public theorem CtEnv.setXReg_slots (env : CtEnv) (r : XReg) (t : Taint) :
+    (env.setXReg r t).slots = env.slots := rfl
+
+attribute [scoped grind =]
+  CtEnv.setXReg_gpr CtEnv.setXReg_sp CtEnv.setXReg_flags CtEnv.setXReg_slots
 
 /-! ## 3. Register, Flag & Stack-Slot Lemmas -/
 
@@ -238,7 +262,25 @@ public theorem ctLowEq_readRegOrZr
       simpa [TaintValW, CtEnv.readRegOrZr, Reg64s.getRegOrZr, RegOrZr.base, take64_eq] using h64
     | W32 =>
       intro hp
-      simp [Reg64s.getRegOrZr, RegOrZr.base, h64.eq_of_isPub (toPubOrSec_pub_iff.mp hp)]
+      simp [Reg64s.getRegOrZr, RegOrZr.base,
+        h64.eq_of_isPub (by simpa [CtEnv.readRegOrZr] using hp)]
+
+@[scoped grind →] public theorem ctLowEq_readRegOrSp_eq
+    (hlow : CtLowEq sp₀ scrBases curRa env d₁ d₂) {w : RegWidth} {r : RegOrSp w}
+    (hp : (env.readRegOrSp r).isPub = true) :
+    d₁.regs.getRegOrSp r = d₂.regs.getRegOrSp r :=
+  (ctLowEq_readRegOrSp hlow r).eq_of_isPub hp
+
+@[scoped grind →] public theorem ctLowEq_readRegOrZr_eq
+    (hlow : CtLowEq sp₀ scrBases curRa env d₁ d₂) {w : RegWidth} {r : RegOrZr w}
+    (hp : (env.readRegOrZr r).isPub = true) :
+    d₁.regs.getRegOrZr r = d₂.regs.getRegOrZr r :=
+  (ctLowEq_readRegOrZr hlow r).eq_of_isPub hp
+
+@[scoped grind →] public theorem ctLowEq_status_eq
+    (hlow : CtLowEq sp₀ scrBases curRa env d₁ d₂) (hp : env.flags.isPub = true) :
+    d₁.status = d₂.status :=
+  hlow.2.2.1 hp
 
 public theorem ctLowEq_setXReg
     (hlow : CtLowEq sp₀ scrBases curRa env d₁ d₂) (r : XReg) (t : Taint)
@@ -304,12 +346,12 @@ public theorem ctLowEq_writeRegOrZr
         | sec => trivial
         | _ => exact congrArg (BitVec.zeroExtend 64) (hv rfl)
 
-public theorem slots_writeRegOrSp (env : CtEnv) {w : RegWidth} (r : RegOrSp w) (t : Taint) :
-    (env.writeRegOrSp r t).slots = env.slots := by
+@[simp, scoped grind =] public theorem slots_writeRegOrSp (env : CtEnv) {w : RegWidth}
+    (r : RegOrSp w) (t : Taint) : (env.writeRegOrSp r t).slots = env.slots := by
   cases r with | low x w => cases x <;> cases w <;> rfl
 
-public theorem slots_writeRegOrZr (env : CtEnv) {w : RegWidth} (r : RegOrZr w) (t : Taint) :
-    (env.writeRegOrZr r t).slots = env.slots := by
+@[simp, scoped grind =] public theorem slots_writeRegOrZr (env : CtEnv) {w : RegWidth}
+    (r : RegOrZr w) (t : Taint) : (env.writeRegOrZr r t).slots = env.slots := by
   cases r with | low x w => cases x <;> cases w <;> rfl
 
 public theorem ctLowEq_setFlags
@@ -325,23 +367,18 @@ public theorem ctLowEq_mono
   unfold CtEnv.le at hle; simp only [Bool.and_eq_true, List.all_eq_true] at hle
   obtain ⟨⟨⟨hgpr, hsp⟩, hfl⟩, hslots⟩ := hle
   refine ⟨fun r => (hlow.1 r).mono (hgpr r (mem_allXRegs r)), hlow.2.1.mono hsp,
-    fun hp => hlow.2.2.1 ?_, hlow.2.2.2.1, fun off hp => ?_⟩
-  · cases h1 : e₁.flags <;> cases h2 : e₂.flags <;>
-      simp [h1, h2, Taint.le, Taint.isPub] at hfl hp ⊢
-  · unfold CtEnv.lookupSlot at hp ⊢
-    cases hf : e₂.slots.find? (fun p => p.1 == off) with
-    | none => rw [hf] at hp; cases hp
-    | some p =>
-      rw [hf] at hp; dsimp only at hp ⊢
-      have hpeq : p.1 = off :=
-        beq_iff_eq.mp (List.find?_some (p := fun q : Int64 × Taint => q.1 == off) hf)
-      have hleP : Taint.le (e₁.lookupSlot off) p.2 = true :=
-        hpeq ▸ hslots p (List.mem_of_find?_eq_some hf)
-      have hp1 : (e₁.lookupSlot off).isPub = true := by
-        cases h1 : e₁.lookupSlot off <;> cases h2 : p.2 <;>
-          simp [h1, h2, Taint.le, Taint.isPub] at hleP hp ⊢
-      obtain ⟨i₁, i₂, hl1, hl2, hv⟩ := hlow.2.2.2.2 off hp1
-      exact ⟨i₁, i₂, hl1, hl2, hv.mono hleP⟩
+    fun hp => hlow.2.2.1 (Taint.isPub_of_le hfl hp), hlow.2.2.2.1, fun off hp => ?_⟩
+  unfold CtEnv.lookupSlot at hp ⊢
+  cases hf : e₂.slots.find? (fun p => p.1 == off) with
+  | none => rw [hf] at hp; cases hp
+  | some p =>
+    rw [hf] at hp; dsimp only at hp ⊢
+    have hpeq : p.1 = off :=
+      beq_iff_eq.mp (List.find?_some (p := fun q : Int64 × Taint => q.1 == off) hf)
+    have hleP : Taint.le (e₁.lookupSlot off) p.2 = true :=
+      hpeq ▸ hslots p (List.mem_of_find?_eq_some hf)
+    obtain ⟨i₁, i₂, hl1, hl2, hv⟩ := hlow.2.2.2.2 off (Taint.isPub_of_le hleP hp)
+    exact ⟨i₁, i₂, hl1, hl2, hv.mono hleP⟩
 
 private theorem slotEq_kept_of_filter_store {byteLen : Nat} {off sOff : Int64} {v₁ v₂ : Int}
     (hboundMax : frameBound ≤ maxNativeStack)

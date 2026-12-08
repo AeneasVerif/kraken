@@ -8,6 +8,8 @@ import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
+import LeanQbe.T.Logic.C0Grind
+meta import LeanQbe.T.Logic.C0Grind
 
 /-!
 # Heap Object & Allocation Simulation Proofs (`LowerSound1b`)
@@ -30,6 +32,7 @@ open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Spec Runtime.Spec.Rt Runtime.Spec.BigNum Runtime.Proofs.Lib
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtCommon
 open LeanQbe.T.Frontend.C0
+open LeanQbe.T.C0Grind
 open Std.ExtHashMap
 open scoped LeanQbe.T.FC
 
@@ -104,26 +107,9 @@ theorem readBitsLE_bytes_loadVal {base : BitVec 64} {bs : List UInt8} {off w : N
   have hld := loadVal_toBytes_bits (n := w) (by change (w + 7) / 8 ≤ 2 ^ 64; omega) hm'.choose_spec
   simpa [readBitsLE, BitVec.ofInt_natCast] using hld
 
-private theorem getLsbD_ge_width {w : Nat} (x : BitVec w) {i : Nat} (hi : w ≤ i) :
-    x.getLsbD i = false := by
-  rw [BitVec.getLsbD]
-  exact Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le x.isLt (Nat.pow_le_pow_right (by decide) hi))
-
 theorem lcnfObj_header_setWidth32 (o : LcnfObj) :
     BitVec.setWidth 32 o.header = o.rc := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro i
-  by_cases hi : i < 32
-  · simp only [LcnfObj.header, BitVec.getLsbD_setWidth, BitVec.getLsbD_or,
-      BitVec.getLsbD_shiftLeft, hi, decide_true, Bool.true_and]
-    have h48 : ¬ (48 ≤ i) := by omega
-    have h56 : ¬ (56 ≤ i) := by omega
-    have hi64 : i < 64 := by omega
-    have hlt48 : i < 48 := by omega
-    have hlt56 : i < 56 := by omega
-    simp [hi, hi64, hlt48, hlt56]
-  · have hrcFalse : o.rc.getLsbD i = false := getLsbD_ge_width o.rc (by omega : 32 ≤ i)
-    simp [hi, hrcFalse]
+  unfold LcnfObj.header; c0_bv_bit_grind
 
 theorem lcnfObjMem_load_i32_rc {o : LcnfObj} {F : Mem 64 → Prop} {m : Mem 64}
     (hm : (lcnfObjMem o ⋆ F) m) :
@@ -133,95 +119,47 @@ theorem lcnfObjMem_load_i32_rc {o : LcnfObj} {F : Mem 64 → Prop} {m : Mem 64}
   rwa [lcnfObj_header_setWidth32] at h
 
 theorem lcnfObjMem_store_i32_rc {o : LcnfObj} (rc' : BitVec 32) {F : Mem 64 → Prop} {m : Mem 64}
-    (hwf : o.Wf) (hm : (lcnfObjMem o ⋆ F) m) :
+    (_hwf : o.Wf) (hm : (lcnfObjMem o ⋆ F) m) :
     storeOk m i32 o.addr ∧
       (lcnfObjMem (o.withRc rc') ⋆ F) (storeMem m i32 o.addr rc') := by
   have hdrop :
       List.drop 4 (Int.toBytes 8 (o.withRc rc').header.toNat) =
         List.drop 4 (Int.toBytes 8 o.header.toNat) := by
     have hhi : (o.withRc rc').header >>> 32 = o.header >>> 32 := by
-      have hclear := LcnfObj.header_clear_rc o hwf.2.2.2.1 hwf.2.2.2.2.1 hwf.2.2.2.2.2.1
-      have hclear' := LcnfObj.header_clear_rc (o.withRc rc') hwf.2.2.2.1 hwf.2.2.2.2.1
-        hwf.2.2.2.2.2.1
-      have hwith : (o.withRc rc').withRc 0#32 = o.withRc 0#32 := rfl
-      rw [hwith] at hclear'
-      have heq := hclear'.trans hclear.symm
-      apply BitVec.eq_of_getLsbD_eq
-      intro i
-      by_cases hi : i < 32
-      · have hcon := congrArg (fun x : BitVec 64 => x.getLsbD (32 + i)) heq
-        have hmask : (0xffffffff00000000#64).getLsbD (32 + i) = true := by
-          have : 32 + i < 64 := by omega
-          simp only [BitVec.getLsbD_ofNat, this, decide_true, Bool.true_and]
-          rw [show (0xffffffff00000000 : Nat) = (2 ^ 32 - 1) <<< 32 by decide,
-            Nat.testBit_shiftLeft, Nat.testBit_two_pow_sub_one]
-          simp [hi]
-        have hi64 : i < 64 := by omega
-        simp only [BitVec.getLsbD_ushiftRight, hi64]
-        simpa [BitVec.getLsbD_and, hmask] using hcon
-      · have h0 : ∀ v : BitVec 64, (v >>> 32).getLsbD i = false := fun v => by
-          rw [BitVec.getLsbD_ushiftRight]
-          exact getLsbD_ge_width v (by omega : 64 ≤ 32 + i)
-        simp [h0]
+      unfold LcnfObj.header LcnfObj.withRc; c0_bv_bit_grind
     have hhiNat : (o.withRc rc').header.toNat / 2 ^ 32 = o.header.toNat / 2 ^ 32 := by
       have := congrArg BitVec.toNat hhi
       simpa [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] using this
     have h256 : ∀ v : Nat,
         List.drop 4 (Int.toBytes 8 (v : Int)) = Int.toBytes 4 ((v / 2 ^ 32 : Nat) : Int) := by
       intro v
-      rw [show (8 : Nat) = 7 + 1 from rfl, Int.toBytes.eq_2]
-      rw [show (7 : Nat) = 6 + 1 from rfl, Int.toBytes.eq_2]
-      rw [show (6 : Nat) = 5 + 1 from rfl, Int.toBytes.eq_2]
-      rw [show (5 : Nat) = 4 + 1 from rfl, Int.toBytes.eq_2]
-      simp only [List.drop_succ_cons, List.drop_zero]
-      congr 1
-      omega
+      iterate 4 rw [Int.toBytes.eq_2]
+      simp only [List.drop_succ_cons, List.drop_zero]; congr 1; omega
     rw [h256, h256, hhiNat]
   rw [lcnfObjMem_eq_header_body, sep_assoc, cell64_eq_word8, word8_eq_int4_sep, sep_assoc] at hm
   obtain ⟨hok, hm'⟩ := store_int4 rc' hm
   refine ⟨hok, ?_⟩
   have hrcEq : rc'.setWidth 64 = BitVec.setWidth 64 (BitVec.setWidth 32 (o.withRc rc').header) := by
     rw [lcnfObj_header_setWidth32 (o.withRc rc')]; rfl
-  have hint :
-      Kraken.Bedrock2.Test.int4 o.addr (rc'.setWidth 64) =
-        Kraken.Bedrock2.Test.int4 o.addr (o.withRc rc').header := by
-    rw [hrcEq, int4_setWidth32]
-  rw [hint] at hm'
-  have haddr' : (o.withRc rc').addr = o.addr := rfl
-  rw [lcnfObjMem_eq_header_body, lcnfObjBody_withRc, sep_assoc, cell64_eq_word8,
-    word8_eq_int4_sep, hdrop, haddr', sep_assoc]
-  exact hm'
+  rw [show Kraken.Bedrock2.Test.int4 o.addr (rc'.setWidth 64) =
+      Kraken.Bedrock2.Test.int4 o.addr (o.withRc rc').header by rw [hrcEq, int4_setWidth32]] at hm'
+  rwa [lcnfObjMem_eq_header_body, lcnfObjBody_withRc, sep_assoc, cell64_eq_word8,
+    word8_eq_int4_sep, hdrop, show (o.withRc rc').addr = o.addr from rfl, sep_assoc]
 
 private theorem toBytes_8_byte7 (v : BitVec 64) :
     ((Int.toBytes 8 (v.toNat : Int))[7]'(by
       rw [Int.toBytes_length]; decide)).toNat = (v >>> 56).toNat := by
-  have hget : (Int.toBytes 8 (v.toNat : Int))[7]? =
-      some (UInt8.ofNat (v >>> 56).toNat) := by
-    rw [show (8 : Nat) = 7 + 1 from rfl, Int.toBytes.eq_2]
-    rw [show (7 : Nat) = 6 + 1 from rfl, Int.toBytes.eq_2]
-    rw [show (6 : Nat) = 5 + 1 from rfl, Int.toBytes.eq_2]
-    rw [show (5 : Nat) = 4 + 1 from rfl, Int.toBytes.eq_2]
-    rw [show (4 : Nat) = 3 + 1 from rfl, Int.toBytes.eq_2]
-    rw [show (3 : Nat) = 2 + 1 from rfl, Int.toBytes.eq_2]
-    rw [show (2 : Nat) = 1 + 1 from rfl, Int.toBytes.eq_2]
-    rw [show (1 : Nat) = 0 + 1 from rfl, Int.toBytes.eq_2]
-    simp only [List.getElem?_cons_succ, List.getElem?_cons_zero, Option.some.injEq]
-    have hlt : v.toNat < 2 ^ 64 := v.isLt
-    have hdiv : v.toNat / 2 ^ 56 < 256 := by omega
-    have htake : (((v.toNat : Int) / 256 / 256 / 256 / 256 / 256 / 256 / 256).take 8).toNat =
-        v.toNat / 2 ^ 56 := by
-      simp only [Int.take, show (2 ^ 8 : Int) = 256 by decide]
-      omega
-    rw [htake, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-  rw [List.getElem?_eq_getElem (by rw [Int.toBytes_length]; decide)] at hget
-  have h7 := Option.some.inj hget
-  have hmod : (v >>> 56).toNat < 256 := by
-    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-    have hlt := v.isLt
-    omega
-  rw [h7]
-  dsimp only [UInt8.ofNat, UInt8.toNat]
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hmod]
+  have hlt := v.isLt
+  have hget : ((Int.toBytes 8 (v.toNat : Int))[7]'(by rw [Int.toBytes_length]; decide)) =
+      (Int.toBytes 8 (v.toNat : Int)).getD 7 0 :=
+    (LeanQbe.T.C0Grind.list_getD_eq_getElem _).symm
+  rw [hget]
+  iterate 8 rw [Int.toBytes.eq_2]
+  simp only [List.getD_cons_succ, List.getD_cons_zero, Int.take,
+    show (2 ^ 8 : Int) = 256 by decide, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+  change ((((v.toNat : Int) / 256 / 256 / 256 / 256 / 256 / 256 / 256) % 256).toNat % 256) =
+    v.toNat / 2 ^ 56
+  omega
 
 theorem lcnfObjMem_load_i8_tag {o : LcnfObj} {F : Mem 64 → Prop} {m : Mem 64}
     (hwf : o.Wf) (hm : (lcnfObjMem o ⋆ F) m) :
@@ -495,85 +433,27 @@ theorem storeFields_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
     exact hk ek2 ρ2 nk2 m' (Nat.le_trans hn1 hn2) hek2 ((hagr2.mono hn1).trans hagr1)
       (by framecalc)
 
-private theorem testBit_add_mul_pow (a b k i : Nat) (ha : a < 2 ^ k) :
-    (a + b * 2 ^ k).testBit i = if i < k then a.testBit i else b.testBit (i - k) := by
-  have hkpos : 0 < 2 ^ k := Nat.two_pow_pos k
-  by_cases hi : i < k
-  · simp only [hi, ↓reduceIte, Nat.testBit, Nat.shiftRight_eq_div_pow]
-    have hsplit : 2 ^ k = 2 ^ i * 2 ^ (k - i) := by
-      rw [← Nat.pow_add, Nat.add_sub_cancel' (Nat.le_of_lt hi)]
-    have hmul : b * 2 ^ k = (b * 2 ^ (k - i)) * 2 ^ i := by
-      rw [hsplit, Nat.mul_comm (2 ^ i), Nat.mul_assoc]
-    have h1 : (a + b * 2 ^ k) / 2 ^ i = a / 2 ^ i + b * 2 ^ (k - i) := by
-      rw [hmul, Nat.add_mul_div_right _ _ (Nat.two_pow_pos i)]
-    have hpow2 : 2 ^ (k - i) = 2 * 2 ^ (k - i - 1) := by
-      have hk1 : k - i = (k - i - 1) + 1 := by omega
-      rw [congrArg (fun x => 2 ^ x) hk1, Nat.pow_succ, Nat.mul_comm]
-    have heven : (b * 2 ^ (k - i)) % 2 = 0 := by
-      rw [hpow2, Nat.mul_left_comm, Nat.mul_mod_right]
-    have h2 : (a / 2 ^ i + b * 2 ^ (k - i)) % 2 = (a / 2 ^ i) % 2 := by omega
-    simp [h1, h2]
-  · simp only [hi, ↓reduceIte, Nat.testBit, Nat.shiftRight_eq_div_pow]
-    have hpow : 2 ^ i = 2 ^ k * 2 ^ (i - k) := by
-      rw [← Nat.pow_add, Nat.add_sub_cancel' (Nat.le_of_not_lt hi)]
-    have hdiv : (a + b * 2 ^ k) / 2 ^ k = b := by
-      rw [Nat.add_mul_div_right _ _ hkpos, Nat.div_eq_of_lt ha, Nat.zero_add]
-    rw [hpow, ← Nat.div_div_eq_div_mul, hdiv]
-
 theorem lcnfObj_ctor_header_eq (ci : LcCtor) (vs : List (BitVec 64)) (scal : List UInt8)
     (_hcidx : ci.cidx ≤ 244) (hsz : ci.size < 256) (hmax : ci.byteSize < 65536) :
     BitVec.ofNat 64 ci.header =
       ({ addr := 0#64, rc := 1#32, csSz := ci.byteSize, other := ci.size, tag := ci.cidx,
           fields := vs, scalarData := scal } : LcnfObj).header := by
-  unfold LcCtor.header LcnfObj.header
-  apply BitVec.eq_of_getLsbD_eq
-  intro i
-  by_cases hi : i < 64
-  · simp only [BitVec.getLsbD_ofNat, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, hi,
-      decide_true, Bool.true_and]
-    have h48 : 1 + ci.byteSize * 2 ^ 32 < 2 ^ 48 := by omega
-    have h56 : 1 + ci.byteSize * 2 ^ 32 + ci.size * 2 ^ 48 < 2 ^ 56 := by omega
-    have h32 : 1 < 2 ^ 32 := by decide
-    have hsum : 1 + ci.byteSize * 2 ^ 32 + ci.size * 2 ^ 48 + ci.cidx * 2 ^ 56 =
-        (1 + ci.byteSize * 2 ^ 32 + ci.size * 2 ^ 48) + ci.cidx * 2 ^ 56 := by omega
-    rw [hsum, testBit_add_mul_pow _ _ 56 i h56]
-    by_cases hi56 : i < 56
-    · have hsum2 : 1 + ci.byteSize * 2 ^ 32 + ci.size * 2 ^ 48 =
-          (1 + ci.byteSize * 2 ^ 32) + ci.size * 2 ^ 48 := rfl
-      rw [ite_eq_left hi56, hsum2, testBit_add_mul_pow _ _ 48 i h48]
-      by_cases hi48 : i < 48
-      · rw [ite_eq_left hi48, testBit_add_mul_pow 1 ci.byteSize 32 i h32]
-        by_cases hi32 : i < 32
-        · simp [hi32, hi48, hi56]
-        · have hbi : (1 : Nat).testBit i = false :=
-            Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (by decide : (1 : Nat) < 2 ^ 32)
-              (Nat.pow_le_pow_right (by decide : 0 < 2) (by omega)))
-          have hrc : (1#32 : BitVec 32).toNat.testBit i = false :=
-            Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le
-              (by decide : (1#32 : BitVec 32).toNat < 2 ^ 32)
-              (Nat.pow_le_pow_right (by decide : 0 < 2) (by omega)))
-          simp [hi32, hi48, hi56, show i - 32 < 64 by omega, hbi]
-      · have hbi : (1 : Nat).testBit i = false :=
-          Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (by decide : (1 : Nat) < 2 ^ 48)
-            (Nat.pow_le_pow_right (by decide : 0 < 2) (by omega)))
-        have hcs : ci.byteSize.testBit (i - 32) = false :=
-          Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (by omega : ci.byteSize < 2 ^ 16)
-            (Nat.pow_le_pow_right (by decide : 0 < 2) (by omega)))
-        simp [hi48, hi56, show ¬(i < 32) by omega, show i - 32 < 64 by omega,
-          show i - 48 < 64 by omega, hbi, hcs]
-    · have hbi : (1 : Nat).testBit i = false :=
-        Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (by decide : (1 : Nat) < 2 ^ 56)
-          (Nat.pow_le_pow_right (by decide : 0 < 2) (by omega)))
-      have hcs : ci.byteSize.testBit (i - 32) = false :=
-        Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (by omega : ci.byteSize < 2 ^ 16)
-          (Nat.pow_le_pow_right (by decide : 0 < 2) (by omega)))
-      have hszb : ci.size.testBit (i - 48) = false :=
-        Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (by omega : ci.size < 2 ^ 8)
-          (Nat.pow_le_pow_right (by decide : 0 < 2) (by omega)))
-      simp [hi56, show ¬(i < 32) by omega, show ¬(i < 48) by omega,
-        show i - 32 < 64 by omega, show i - 48 < 64 by omega, show i - 56 < 64 by omega,
-        hbi, hcs, hszb]
-  · simp [getLsbD_ge_width _ (by omega : 64 ≤ i)]
+  have hshl : ∀ (x k : Nat), BitVec.ofNat 64 (x * 2 ^ k) = BitVec.ofNat 64 x <<< k := fun x k => by
+    apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
+  have hcs : (BitVec.ofNat 64 ci.byteSize).toNat < 65536 := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hmax
+  have hsz' : (BitVec.ofNat 64 ci.size).toNat < 256 := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hsz
+  unfold LcCtor.header LcnfObj.header; dsimp only
+  simp only [BitVec.ofNat_add, hshl]
+  generalize BitVec.ofNat 64 ci.byteSize = bcs at hcs ⊢
+  generalize BitVec.ofNat 64 ci.size = bsz at hsz' ⊢
+  generalize BitVec.ofNat 64 ci.cidx = btag
+  change (1#64 + (bcs <<< 32) + (bsz <<< 48) + (btag <<< 56)) =
+    (1#64 ||| (bcs <<< 32) ||| (bsz <<< 48) ||| (btag <<< 56))
+  rw [BitVec.add_eq_or_of_and_eq_zero 1#64 (bcs <<< 32) (by c0_bv_bit_grind)]
+  rw [BitVec.add_eq_or_of_and_eq_zero _ (bsz <<< 48) (by c0_bv_bit_grind)]
+  rw [BitVec.add_eq_or_of_and_eq_zero _ (btag <<< 56) (by c0_bv_bit_grind)]
 
 theorem ctor_alloc_store_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg : LArg} {ci : LcCtor}
@@ -1287,19 +1167,6 @@ private theorem markPersistRel_mpz_cons {p : BitVec 64} {newObj : LcnfObj}
       (fun pair hp => hmp.2.2.2.2 pair (by rw [hzip]; exact List.mem_cons_of_mem _ hp))
     rw [hxEq, hrest]
 
-private theorem bind_mono' {α β : Type} {a : LM α} {b : α → LM β}
-    (ha : LMMono a) (hb : ∀ x, LMMono (b x)) : LMMono (a >>= b) := by
-  intro n res n' h
-  rw [lm_bind_run] at h
-  rcases h with ⟨x, n1, hx, hbx⟩
-  exact Nat.le_trans (ha n x n1 hx) (hb x n1 res n' hbx)
-
-private theorem pure_mono' {α : Type} (a : α) : LMMono (pure a : LM α) := by
-  intro n r n' h
-  rw [lm_pure_run] at h
-  cases h
-  exact Nat.le_refl n
-
 private theorem readOnceCell_nat_mono (rt : LArg) (slot : Nat) (limbs : List LArg)
     (k : LArg → LM LExpr) (hk : ∀ r, LMMono (k r)) :
     LMMono (readOnceCell rt slot (fun done =>
@@ -1307,17 +1174,9 @@ private theorem readOnceCell_nat_mono (rt : LArg) (slot : Nat) (limbs : List LAr
         storeFields p 16 limbs (done p)) k) := by
   unfold readOnceCell
   refine loadAt_mono fun _ => withJoin1_mono hk fun j => ?_
-  refine bind_mono'
-    (call1_mono (f := "lcnf_nat_alloc") (as := [i64, i64]) (b := i64)
-      (args := [rt, imm64 limbs.length])
-      (k := fun p => storeFields p 16 limbs
-        (call0 "lcnf_mark_persistent" [i64, i64] [rt, p]
-          (storeAt i64 p rt (rtGlobalsOff + 8 * slot) (pure (j p)))))
-      (fun p => storeFields_mono 16 limbs
-        (call0 "lcnf_mark_persistent" [i64, i64] [rt, p]
-          (storeAt i64 p rt (rtGlobalsOff + 8 * slot) (pure (j p))))
-        (call0_mono (storeAt_mono (pure_mono' _)))))
-    (fun _ => cmpOp_mono (fun _ => pure_mono' _))
+  exact bind_mono
+    (call1_mono fun p => storeFields_mono 16 limbs _ (call0_mono (storeAt_mono (pure_mono _))))
+    (fun _ => cmpOp_mono fun _ => pure_mono _)
 
 theorem readBigNatLit_mono {rt : LArg} {slot n : Nat} {k : LArg → LM LExpr}
     (hk : ∀ r, LMMono (k r)) : LMMono (readBigNatLit rt slot n k) := by
@@ -1482,15 +1341,8 @@ theorem readBigNatLit_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     dsimp only at hinit
     simp only [List.length_map] at hinit
     have hn3 : n2 ≤ n3 :=
-      (call1_mono (f := "lcnf_nat_alloc") (as := [i64, i64]) (b := i64)
-        (args := [rtArg, imm64 (natToLimbs bigN).length])
-        (k := fun p => storeFields p 16 ((natToLimbs bigN).map imm64)
-          (call0 "lcnf_mark_persistent" [i64, i64] [rtArg, p]
-            (storeAt i64 p rtArg (rtGlobalsOff + 8 * slot) (pure (j p)))))
-        (fun p => storeFields_mono 16 ((natToLimbs bigN).map imm64)
-          (call0 "lcnf_mark_persistent" [i64, i64] [rtArg, p]
-            (storeAt i64 p rtArg (rtGlobalsOff + 8 * slot) (pure (j p))))
-          (call0_mono (storeAt_mono (pure_mono' _))))) n2 initE n3 hinit
+      (call1_mono fun p => storeFields_mono 16 ((natToLimbs bigN).map imm64) _
+        (call0_mono (storeAt_mono (pure_mono _)))) n2 initE n3 hinit
     refine jnz_cmpEq_wp hcmp hgEv ?_ ?_
     · intro ρ2 hagr2 hgZero
       have hrt2 : LArg.eval ρ2 i64 rtArg = some rt :=

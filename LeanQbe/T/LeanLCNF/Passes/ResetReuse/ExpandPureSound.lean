@@ -22,13 +22,6 @@ open LeanQbe.T.LeanLCNF.Passes
 
 /-! ### Tier-P Simulation of `releaseFieldsM`, `osetChain`, and `expandResetReuseM` -/
 
-private theorem pValEnv_set_self_eq {ρ : PValEnv} {x : Nat} {v : PVal} (h : ρ x = some v) :
-    ρ.set x v = ρ := by
-  funext y
-  by_cases hyx : y = x
-  · subst hyx; simp [PValEnv.set, h]
-  · simp [PValEnv.set, hyx]
-
 private theorem releaseFieldsM_pwpResetOk {ar : PArity} {Δ : PEnv} {J : PJEnv}
     {Q : PPost} {X : PXPost} (orig origTag : Nat) :
     ∀ (fi rem m : Nat) (fs : List PVal) (ρ : PValEnv) (k : LcCode),
@@ -63,10 +56,7 @@ private theorem releaseFieldsM_pwpResetOk {ar : PArity} {Δ : PEnv} {J : PJEnv}
     have hk' : PWpResetOk ar Δ J
         (ρ'.set orig (.ctor origTag
           (writeFieldsAt (fi + 1) (List.replicate r .erased) (fs.set fi .erased)) [])) Q X k := by
-      have hset2 : ∀ v, (ρ'.set orig v) = (ρ.set orig v) := by
-        intro v; funext y; by_cases hy : y = orig <;> simp [ρ', PValEnv.set, hy]
-      rw [hset2]
-      simpa [List.replicate_succ, writeFieldsAt] using hk
+      simpa [ρ', pValEnv_set_overwrite, List.replicate_succ, writeFieldsAt] using hk
     have ih := releaseFieldsM_pwpResetOk orig origTag (fi + 1) r (m + 1)
       (fs.set fi .erased) ρ' k (by simp [ρ', PValEnv.set])
       (by rw [List.length_set]; omega) (Nat.lt_succ_of_lt hoLt) (Nat.lt_succ_of_lt hkMax) hk'
@@ -74,9 +64,7 @@ private theorem releaseFieldsM_pwpResetOk {ar : PArity} {Δ : PEnv} {J : PJEnv}
       (Nat.lt_succ_self m) horigNe (codeUsesVar_false_of_gt k hkMax)
     exact PWpResetOk_env_agree _ (fun x hx => by
       have hxm : x ≠ m := fun heq => by subst heq; rw [hnu] at hx; cases hx
-      by_cases hxo : x = orig
-      · subst hxo; simp [ρ', ρ1, PValEnv.set]
-      · simp [ρ', ρ1, PValEnv.set, hxo, hxm])
+      dsimp only [ρ', ρ1]; grind)
       (fun _ _ _ hj => hj) ih
 
 private theorem osetChain_pwpResetOk {ar : PArity} {Δ : PEnv} {J : PJEnv}
@@ -111,16 +99,11 @@ private theorem osetChain_pwpResetOk {ar : PArity} {Δ : PEnv} {J : PJEnv}
         rw [ite_eq_left hfi]
         let ρ' := ρ.set tok (.ctor cidx (fs.set fi v) [])
         have has' : ρ'.evalArgs as = some vrest := by
-          rw [← PValEnv.evalArgs_agree (ρ₁ := ρ) (ρ₂ := ρ') (fun x hx => by
-            have hxt : x ≠ tok := fun heq => by subst heq; rw [hnu.2] at hx; cases hx
-            simp [ρ', PValEnv.set, hxt])]
+          rw [← PValEnv.evalArgs_agree (ρ₁ := ρ) (ρ₂ := ρ') (fun _ hx => by dsimp only [ρ']; grind)]
           exact has
-        have hset2 : ∀ w, (ρ'.set tok w) = (ρ.set tok w) := by
-          intro w; funext y; by_cases hy : y = tok <;> simp [ρ', PValEnv.set, hy]
         refine osetChain_pwpResetOk tok cidx (fi + 1) as vrest (fs.set fi v) ρ' k
           (by simp [ρ', PValEnv.set]) hnu.2 has' (by rw [List.length_set]; omega) ?_
-        rw [hset2]
-        simpa [writeFieldsAt] using hk
+        simpa [ρ', pValEnv_set_overwrite, writeFieldsAt] using hk
 
 private def TokRel (b : Bool) (origTag n : Nat) (vTok : PVal) : Prop :=
   match b with

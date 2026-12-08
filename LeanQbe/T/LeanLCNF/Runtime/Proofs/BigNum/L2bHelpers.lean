@@ -8,6 +8,7 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.Base
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_trim
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_zero
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_copy
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.LimbHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.Logic.ProofKit
@@ -44,6 +45,7 @@ open LeanQbe.T.LeanLCNF.Runtime.Ref
 open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.LimbGrind
 
 local macro "sep_ac" : tactic =>
   `(tactic| exact sep_cast_ac (by assumption) (by ac_rfl))
@@ -110,45 +112,6 @@ attribute [scoped grind hom]
   bv64_mul8_toNat bv64_8mul_toNat bv64_mul_ofNat8_toNat bv64_ofNat8_mul_toNat
   bv64_shl_ofNat3_toNat
 
-/-- Any live `array64 a xs` in finite `Mem 64` fits in address space (`xs.length ≤ 2 ^ 61`). -/
-public theorem array64_length_le_pow61 {a : BitVec 64} {xs : List (BitVec 64)}
-    {R : Mem 64 → Prop} {m : Mem 64} (h : (array64 a xs ⋆ R) m) :
-    xs.length ≤ 2 ^ 61 := by
-  by_cases hle : xs.length ≤ 2 ^ 61
-  · exact hle
-  have hlt : 2 ^ 61 < xs.length := by omega
-  have hsp1 := array64_focus a xs hlt
-  have heqAddr : BitVec.ofNat 64 (8 * 2 ^ 61) = 0#64 := by decide
-  rw [heqAddr, BitVec.add_zero] at hsp1
-  have hsp0 := array64_focus a (xs.take (2 ^ 61)) (i := 0) (by simp; omega)
-  simp only [Nat.mul_zero, BitVec.add_zero, List.take_zero, array64_nil, emp_sep] at hsp0
-  rw [hsp1, hsp0] at h
-  let Rest := array64 (a + 8) ((xs.take (2 ^ 61)).drop 1) ⋆
-    array64 (a + 8) (xs.drop (2 ^ 61 + 1)) ⋆ R
-  let v1 := xs[2 ^ 61]
-  let v2 := (xs.take (2 ^ 61))[0]'(by simp; omega)
-  have h1 : (cell64 a v1 ⋆ (cell64 a v2 ⋆ Rest)) m :=
-    sep_cast h (by dsimp only [v1, v2, Rest]; ac_rfl)
-  have h2 : (cell64 a v2 ⋆ (cell64 a v1 ⋆ Rest)) m := sep_cast h1 (by ac_rfl)
-  have heqv : v1 = v2 := Option.some.inj ((loadVal_cell64 h1).symm.trans (loadVal_cell64 h2))
-  have hst := (store_cell64 (v1 + 1#64) h1).2
-  have hst' : (cell64 a v2 ⋆ (cell64 a (v1 + 1#64) ⋆ Rest)) (storeMem m i64 a (v1 + 1#64)) :=
-    sep_cast hst (by ac_rfl)
-  have hne : v1 + 1#64 = v2 :=
-    Option.some.inj ((loadVal_cell64 hst).symm.trans (loadVal_cell64 hst'))
-  rw [← heqv] at hne
-  have hbad := congrArg BitVec.toNat hne
-  rw [BitVec.toNat_add] at hbad
-  have := v1.isLt
-  rw [show (1#64 : BitVec 64).toNat = 1 from rfl] at hbad
-  omega
-
-public theorem sep_pick2_3 {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C) m) : (B ⋆ (A ⋆ C)) m := sep_ac h
-
-public theorem sep_unpick2_3 {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (B ⋆ (A ⋆ C)) m) : (A ⋆ B ⋆ C) m := sep_ac h
-
 public theorem sep_swap23 {A B C : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ (B ⋆ C)) m) : (B ⋆ (A ⋆ C)) m := sep_ac h
 
@@ -181,47 +144,21 @@ public theorem array64_append (a : BitVec 64) (xs ys : List (BitVec 64)) :
       (array64 a xs ⋆ array64 (a + BitVec.ofNat 64 (8 * xs.length)) ys) :=
   LeanQbe.T.array64_append a xs ys
 
-public theorem array64_split2 (a : BitVec 64) (xs : List (BitVec 64)) (k : Nat)
-    (hk : k ≤ xs.length) :
-    array64 a xs =
-      (array64 a (xs.take k) ⋆ array64 (a + BitVec.ofNat 64 (8 * k)) (xs.drop k)) := by
-  conv => lhs; rw [← List.take_append_drop k xs]
-  rw [array64_append, List.length_take_of_le hk]
-
 /-! ## 2. List, `limbsVal`, Carry/Borrow, and Shift Arithmetic Helpers -/
 
 public theorem list_take_set_eq_of_le {α : Type _} (xs : List α) {i k : Nat} (v : α)
-    (hki : k ≤ i) : (xs.set i v).take k = xs.take k := by
-  induction xs generalizing i k with
-  | nil => simp
-  | cons x xs ih =>
-    cases k with
-    | zero => simp
-    | succ k' =>
-      cases i with
-      | zero => omega
-      | succ i' =>
-        simp only [List.set_cons_succ, List.take_succ_cons]
-        congr 1
-        exact ih (by omega)
+    (hki : k ≤ i) : (xs.set i v).take k = xs.take k :=
+  LimbGrind.list_take_set_of_le xs i k v hki
 
 public theorem list_take_succ_set {α : Type _} (xs : List α) {i : Nat} (v : α)
     (hi : i < xs.length) : (xs.set i v).take (i + 1) = xs.take i ++ [v] := by
-  induction xs generalizing i with
-  | nil => simp at hi
-  | cons x xs ih =>
-    cases i with
-    | zero => simp
-    | succ i' =>
-      simp only [List.length_cons] at hi
-      simp only [List.set_cons_succ, List.take_succ_cons, List.cons_append]
-      congr 1
-      exact ih (by omega)
+  rw [List.take_succ_eq_append_getElem (by simp [hi]),
+    LimbGrind.list_take_set_of_le xs i i v (Nat.le_refl i), List.getElem_set_self]
 
 public theorem limbsVal_take_set_succ (xs : List (BitVec 64)) {i : Nat} (v : BitVec 64)
     (hi : i < xs.length) :
-    limbsVal ((xs.set i v).take (i + 1)) = limbsVal (xs.take i) + 2 ^ (64 * i) * v.toNat := by
-  rw [list_take_succ_set xs v hi, limbsVal_snoc, List.length_take_of_le (Nat.le_of_lt hi)]
+    limbsVal ((xs.set i v).take (i + 1)) = limbsVal (xs.take i) + 2 ^ (64 * i) * v.toNat :=
+  LimbGrind.limbsVal_take_succ_set hi
 
 public theorem limbsVal_take_min_succ (xs : List (BitVec 64)) {n i : Nat} (hn : n ≤ xs.length) :
     limbsVal (xs.take (min (i + 1) n)) =
@@ -277,75 +214,39 @@ public theorem addc_limbs_step {outP aP bP : Nat} {va vb s : BitVec 64} {carry c
     (haddc : co.toNat * 2 ^ 64 + s.toNat = va.toNat + vb.toNat + Bool.toNat carry) :
     (outP + 2 ^ (64 * i) * s.toNat) + (if co then 1 else 0) * 2 ^ (64 * (i + 1)) =
       (aP + 2 ^ (64 * i) * va.toNat) + (bP + 2 ^ (64 * i) * vb.toNat) := by
-  have hcNat : Bool.toNat carry = if carry then 1 else 0 := by cases carry <;> rfl
-  have hcoNat : co.toNat = if co then 1 else 0 := by cases co <;> rfl
-  rw [hcNat, hcoNat] at haddc
-  have hmul := congrArg (fun x => 2 ^ (64 * i) * x) haddc
-  simp only [Nat.mul_add, ← Nat.mul_assoc] at hmul
-  rw [show 2 ^ (64 * i) * (if co then 1 else 0) * 2 ^ 64 =
-      (if co then 1 else 0) * 2 ^ (64 * (i + 1)) by
-    rw [Nat.mul_add, Nat.pow_add]; ac_rfl] at hmul
-  rw [show 2 ^ (64 * i) * (if carry then 1 else 0) =
-      (if carry then 1 else 0) * 2 ^ (64 * i) from Nat.mul_comm _ _] at hmul
-  omega
+  cases carry <;> cases co <;>
+    simp only [Bool.toNat, Bool.false_eq_true, ↓reduceIte, Nat.mul_add, Nat.pow_add] at * <;> grind
 
 public theorem subb_limbs_step {outP bP aP : Nat} {va vb d : BitVec 64} {borrow bo : Bool} {i : Nat}
     (hInv : outP + bP = aP + (if borrow then 1 else 0) * 2 ^ (64 * i))
     (hsubb : d.toNat + vb.toNat + Bool.toNat borrow = va.toNat + bo.toNat * 2 ^ 64) :
     (outP + 2 ^ (64 * i) * d.toNat) + (bP + 2 ^ (64 * i) * vb.toNat) =
       (aP + 2 ^ (64 * i) * va.toNat) + (if bo then 1 else 0) * 2 ^ (64 * (i + 1)) := by
-  have hbrNat : Bool.toNat borrow = if borrow then 1 else 0 := by cases borrow <;> rfl
-  have hboNat : bo.toNat = if bo then 1 else 0 := by cases bo <;> rfl
-  rw [hbrNat, hboNat] at hsubb
-  have hmul := congrArg (fun x => 2 ^ (64 * i) * x) hsubb
-  simp only [Nat.mul_add, ← Nat.mul_assoc] at hmul
-  rw [show 2 ^ (64 * i) * (if bo then 1 else 0) * 2 ^ 64 =
-      (if bo then 1 else 0) * 2 ^ (64 * (i + 1)) by
-    rw [Nat.mul_add, Nat.pow_add]; ac_rfl] at hmul
-  rw [show 2 ^ (64 * i) * (if borrow then 1 else 0) =
-      (if borrow then 1 else 0) * 2 ^ (64 * i) from Nat.mul_comm _ _] at hmul
-  omega
+  cases borrow <;> cases bo <;>
+    simp only [Bool.toNat, Bool.false_eq_true, ↓reduceIte, Nat.mul_add, Nat.pow_add] at * <;> grind
 
 public theorem bv64_addc_eq (x y : BitVec 64) (cin : Bool) :
     (decide (2 ^ 64 ≤ x.toNat + y.toNat + Bool.toNat cin)).toNat * 2 ^ 64 +
         (x + y + BitVec.ofNat 64 (Bool.toNat cin)).toNat =
       x.toNat + y.toNat + Bool.toNat cin := by
-  have heq : x + y + BitVec.ofNat 64 (Bool.toNat cin) =
+  have hx := x.isLt; have hy := y.isLt
+  have heq : x + y + BitVec.ofNat 64 cin.toNat =
       BitVec.ofNat 64 (x.toNat + y.toNat + if cin = true then 1 else 0) := by
-    apply BitVec.eq_of_toNat_eq
-    have hc : (if cin = true then 1 else 0) = Bool.toNat cin := by cases cin <;> rfl
-    rw [hc, BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
-    have hx := x.isLt; have hy := y.isLt
-    have hci : Bool.toNat cin < 2 ^ 64 := bool_toNat_lt_pow64 cin
-    omega
+    cases cin <;> apply BitVec.eq_of_toNat_eq <;> simp [BitVec.toNat_add] <;> omega
   rw [heq]
-  have hc : (if cin = true then 1 else 0) = Bool.toNat cin := by cases cin <;> rfl
-  have hnat := addc64_nat x y cin
-  dsimp only at hnat
-  have hco : (decide (2 ^ 64 ≤ x.toNat + y.toNat + Bool.toNat cin)).toNat * 2 ^ 64 =
-      if decide (2 ^ 64 ≤ x.toNat + y.toNat + if cin = true then 1 else 0) =
-        true then 2 ^ 64 else 0 := by
-    by_cases h : 2 ^ 64 ≤ x.toNat + y.toNat + Bool.toNat cin <;> simp [hc, h]
-  rw [hco, ← hc, Nat.add_comm]
-  exact hnat
+  cases hd : decide (2 ^ 64 ≤ x.toNat + y.toNat + cin.toNat) <;> cases cin <;>
+    simp [Bool.toNat] at hd ⊢ <;> omega
 
 public theorem bv64_subb_eq (x y : BitVec 64) (bin : Bool) :
     (x - y - BitVec.ofNat 64 (Bool.toNat bin)).toNat + y.toNat + Bool.toNat bin =
       x.toNat + (decide (x.toNat < y.toNat + Bool.toNat bin)).toNat * 2 ^ 64 := by
-  have heq : x - y - BitVec.ofNat 64 (Bool.toNat bin) =
+  have hx := x.isLt; have hy := y.isLt
+  have heq : x - y - BitVec.ofNat 64 bin.toNat =
       BitVec.ofNat 64 (2 ^ 64 + x.toNat - y.toNat - if bin = true then 1 else 0) := by
-    apply BitVec.eq_of_toNat_eq
-    have hx := x.isLt; have hy := y.isLt
-    cases bin <;> simp [BitVec.toNat_sub, BitVec.toNat_ofNat] <;> omega
+    cases bin <;> apply BitVec.eq_of_toNat_eq <;> simp [BitVec.toNat_sub] <;> omega
   rw [heq]
-  have hb : (if bin = true then 1 else 0) = Bool.toNat bin := by cases bin <;> rfl
-  have hnat := subb64_nat x y bin
-  dsimp only at hnat
-  have hbo : (decide (x.toNat < y.toNat + Bool.toNat bin)).toNat * 2 ^ 64 =
-      if decide (x.toNat < y.toNat + if bin = true then 1 else 0) = true then 2 ^ 64 else 0 := by
-    by_cases h : x.toNat < y.toNat + Bool.toNat bin <;> simp [hb, h]
-  rw [hbo, ← hb]
-  exact hnat
+  cases hd : decide (x.toNat < y.toNat + bin.toNat) <;> cases bin <;>
+    simp [Bool.toNat] at hd ⊢ <;> omega
 
 public theorem limbsVal_take_testBit (xs : List (BitVec 64)) {n : Nat} (hn : n ≤ xs.length)
     (k : Nat) :
