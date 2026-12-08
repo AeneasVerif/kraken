@@ -6,14 +6,19 @@ module
 
 public import LeanQbe.T.Logic.FrameCalc
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
+public import LeanQbe.T.Logic.FrameCalc.Std.Index64
+public import LeanQbe.T.Logic.FrameCalc.Std.BytesU32
 public import LeanQbe.T.Logic.FrameCalc.C0Stepper
 public import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 public import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 public import LeanQbe.T.Logic.FrameCalcExt.ListSimp
 public import LeanQbe.T.Logic.C0Grind
+public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
+import LeanQbe.T.Logic.FrameCalcExt.StateLens
 meta import Lean.Elab.Tactic
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.C0Grind
@@ -344,6 +349,7 @@ attribute [scoped grind =]
   LeanQbe.T.Examples.Kissat.Proofs.Common.nat_xor1_xor1
   LeanQbe.T.Examples.Kissat.Proofs.Common.nat_two_mul_xor_one
   LeanQbe.T.Examples.Kissat.Proofs.Common.nat_two_mul_add_one_xor_one
+  LeanQbe.T.Examples.Kissat.Proofs.Common.idx_mul4_div4
   LeanQbe.T.Examples.Kissat.Proofs.Common.bv32_setWidth64_toNat
   LeanQbe.T.Examples.Kissat.Proofs.Common.bv32_xor1_toNat
   LeanQbe.T.Examples.Kissat.Proofs.Common.bv32_xor1_div2
@@ -351,15 +357,20 @@ attribute [scoped grind =]
   LeanQbe.T.Examples.Kissat.Proofs.Common.bv32_shr1_toNat
   LeanQbe.T.Examples.Kissat.Proofs.Common.bv64_shr1_toNat
   LeanQbe.T.Examples.Kissat.Proofs.Common.bv8_sext32_eq0_iff_all
+  LeanQbe.T.Examples.Kissat.Ref.litVar_litNeg
+  LeanQbe.T.Examples.Kissat.Ref.litSign_litNeg
+  LeanQbe.T.Examples.Kissat.Ref.litPol_litNeg
+  LeanQbe.T.Examples.Kissat.Ref.litNeg_litNeg
+  LeanQbe.T.Examples.Kissat.Proofs.Dense.arenaClauseLits_length
+  LeanQbe.T.Examples.Kissat.Proofs.Dense.arenaClauseLits_getElem
 
 attribute [scoped grind hom]
-  UInt8.toBitVec_add UInt8.toBitVec_sub UInt8.toBitVec_mul
-  UInt8.toBitVec_and UInt8.toBitVec_or UInt8.toBitVec_xor
-  UInt16.toBitVec_add UInt16.toBitVec_sub UInt16.toBitVec_mul
-  UInt16.toBitVec_and UInt16.toBitVec_or UInt16.toBitVec_xor
-  UInt32.toBitVec_add UInt32.toBitVec_sub UInt32.toBitVec_mul
-  UInt32.toBitVec_and UInt32.toBitVec_or UInt32.toBitVec_xor
-  UInt64.toBitVec_add UInt64.toBitVec_sub UInt64.toBitVec_mul
-  UInt64.toBitVec_and UInt64.toBitVec_or UInt64.toBitVec_xor
+  LeanQbe.T.Examples.Kissat.Proofs.Dense.arenaClauseLits_length_eq
+
+attribute [scoped grind .]
+  LeanQbe.T.Examples.Kissat.Ref.litNeg_ne_self
+  LeanQbe.T.Examples.Kissat.Proofs.Common.bv32_and_lit_lt
+  LeanQbe.T.Examples.Kissat.Proofs.Common.bv32_and_cnt_lt
+  LeanQbe.T.Examples.Kissat.Proofs.Common.bv32_and_perm_lt
 
 end LeanQbe.T.FC

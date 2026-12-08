@@ -15,6 +15,7 @@ public import LeanQbe.T.Examples.Kissat.Src.PropSearch
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.EntryHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.OuterHelpers
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_propagate_beyond_conflicts`
@@ -36,10 +37,10 @@ open LeanQbe.T.Examples.Kissat.Spec.Backtrack
 open LeanQbe.T.Examples.Kissat.Spec.PropSearch
 open LeanQbe.T.Examples.Kissat.Src.PropSearch
 
-set_option maxRecDepth 4096 in
 private theorem kissat_propagate_beyond_conflicts_body_eq (hp : BitVec 64) :
     @kissat_propagate_beyond_conflicts_body Val Cont (hp, ()) =
-      propEntryExpr modeBeyond true (Arg.imm 0xFFFFFFFF#64) hp := rfl
+      propEntryExpr modeBeyond true (Arg.imm 0xFFFFFFFF#64) hp := by
+  c0_ast_rfl
 
 /-- FrameCalc WP soundness proof for `kissat_propagate_beyond_conflicts`. -/
 public theorem kissat_propagate_beyond_conflicts_wp (Γ : Env)

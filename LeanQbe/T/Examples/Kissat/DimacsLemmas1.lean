@@ -6,7 +6,9 @@ public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 public import LeanQbe.T.Examples.LratBytes.Ref.Format
 public import LeanQbe.T.Examples.Dimacs.RoundTrip
 public import LeanQbe.T.Logic.Bytes
+public import LeanQbe.T.Logic.FrameCalc.Std.BytesBase
 public import LeanQbe.T.Logic.Rules
+import LeanQbe.T.Frontend.C0.RecordBytesElab
 import Kraken.Mem
 import Kraken.Separation
 
@@ -26,6 +28,18 @@ Defines:
 -/
 
 set_option autoImplicit false
+
+public section
+
+namespace LeanQbe.T.Examples.Kissat
+
+c0_record_bytes! [DimacsRec] "
+typedef struct { u64 mv; u64 nc; u64 cur; u64 val; } DimacsRec;
+"
+
+end LeanQbe.T.Examples.Kissat
+
+end
 
 @[expose] public section
 
@@ -50,20 +64,34 @@ export LeanQbe.T.Examples.Kissat.Ref
 def dimacsState (d mv nc cur val : BitVec 64) : Mem 64 → Prop :=
   array64 d [mv, nc, cur, val]
 
+theorem dimacsState_eq_bytes (d mv nc cur val : BitVec 64) :
+    dimacsState d mv nc cur val = bytes d (DimacsRec.mk mv nc cur val).toBytes := by
+  have hc : ∀ (a v : BitVec 64), cell64 a v = bytes a (Int.toBytes 8 v.toInt) := fun _ _ => rfl
+  have hb : ∀ (a : BitVec 64) (xs ys : List UInt8), xs.length + ys.length ≤ 2 ^ 64 →
+      bytes a (xs ++ ys) = (bytes a xs ⋆ bytes (a + BitVec.ofNat 64 xs.length) ys) :=
+    fun a xs ys h => Mem.At_append_sep xs ys a h
+  unfold dimacsState DimacsRec.toBytes
+  rw [array64_cons, array64_cons, array64_cons, array64_cons, array64_nil, sep_emp]
+  simp only [hc]
+  rw [hb _ _ _ (by simp [Int.toBytes_length]), hb _ _ _ (by simp [Int.toBytes_length]),
+    hb _ _ _ (by simp [Int.toBytes_length])]
+  simp only [List.length_append, Int.toBytes_length, BitVec.add_assoc, ← BitVec.ofNat_add]
+  ac_rfl
+
 theorem dimacsState_eq_word8Array (d mv nc cur val : BitVec 64) :
     dimacsState d mv nc cur val = word8Array d [mv, nc, cur, val] :=
   array64_eq_word8Array d [mv, nc, cur, val]
 
 theorem dimacsState_to_region {d mv nc cur val : BitVec 64} {f : Mem 64}
     (h : dimacsState d mv nc cur val f) : region d 32 f := by
-  rw [dimacsState_eq_word8Array] at h
-  simpa using word8Array_to_region (by simp) h
+  rw [dimacsState_eq_bytes] at h
+  have hr := bytes_to_region h
+  rwa [DimacsRec.toBytes_length] at hr
 
 theorem region32_to_dimacsState {d : BitVec 64} {f : Mem 64}
     (h : region d 32 f) : ∃ mv nc cur val, dimacsState d mv nc cur val f := by
-  obtain ⟨ws, hlen, hwa⟩ := region_to_word8Array 4 (by decide) (by simpa using h)
-  rcases ws with _ | ⟨mv, _ | ⟨nc, _ | ⟨cur, _ | ⟨val, _ | _⟩⟩⟩⟩ <;> simp at hlen
-  exact ⟨mv, nc, cur, val, by rwa [dimacsState_eq_word8Array]⟩
+  obtain ⟨⟨mv, nc, cur, val⟩, hr⟩ := DimacsRec.of_region h
+  exact ⟨mv, nc, cur, val, by rwa [dimacsState_eq_bytes]⟩
 
 theorem dimacsState_bytes (d mv nc cur val : BitVec 64) :
     dimacsState d mv nc cur val ((bytes64 [mv, nc, cur, val]).At d) :=
@@ -72,37 +100,30 @@ theorem dimacsState_bytes (d mv nc cur val : BitVec 64) :
 theorem load_dimacs_mv {d mv nc cur val : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (dimacsState d mv nc cur val ⋆ R) m) : loadVal m i64 d = some mv := by
   simpa [dimacsState] using loadVal_array64 (i := 0) (by simp) hm
-
 theorem load_dimacs_nc {d mv nc cur val : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (dimacsState d mv nc cur val ⋆ R) m) : loadVal m i64 (d + 8) = some nc := by
   simpa [dimacsState] using loadVal_array64 (i := 1) (by simp) hm
-
 theorem load_dimacs_cur {d mv nc cur val : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (dimacsState d mv nc cur val ⋆ R) m) : loadVal m i64 (d + 16) = some cur := by
   simpa [dimacsState] using loadVal_array64 (i := 2) (by simp) hm
-
 theorem load_dimacs_val {d mv nc cur val : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (dimacsState d mv nc cur val ⋆ R) m) : loadVal m i64 (d + 24) = some val := by
   simpa [dimacsState] using loadVal_array64 (i := 3) (by simp) hm
-
-theorem store_dimacs_mv {d mv nc cur val : BitVec 64} (mv' : BitVec 64)
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (dimacsState d mv nc cur val ⋆ R) m) :
+theorem store_dimacs_mv {d mv nc cur val : BitVec 64} (mv' : BitVec 64) {R : Mem 64 → Prop}
+    {m : Mem 64} (hm : (dimacsState d mv nc cur val ⋆ R) m) :
     storeOk m i64 d ∧ (dimacsState d mv' nc cur val ⋆ R) (storeMem m i64 d mv') := by
   simpa [dimacsState] using store_array64 (i := 0) mv' (by simp) hm
-
-theorem store_dimacs_nc {d mv nc cur val : BitVec 64} (nc' : BitVec 64)
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (dimacsState d mv nc cur val ⋆ R) m) :
+theorem store_dimacs_nc {d mv nc cur val : BitVec 64} (nc' : BitVec 64) {R : Mem 64 → Prop}
+    {m : Mem 64} (hm : (dimacsState d mv nc cur val ⋆ R) m) :
     storeOk m i64 (d + 8) ∧ (dimacsState d mv nc' cur val ⋆ R) (storeMem m i64 (d + 8) nc') := by
   simpa [dimacsState] using store_array64 (i := 1) nc' (by simp) hm
-
-theorem store_dimacs_cur {d mv nc cur val : BitVec 64} (cur' : BitVec 64)
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (dimacsState d mv nc cur val ⋆ R) m) :
+theorem store_dimacs_cur {d mv nc cur val : BitVec 64} (cur' : BitVec 64) {R : Mem 64 → Prop}
+    {m : Mem 64} (hm : (dimacsState d mv nc cur val ⋆ R) m) :
     storeOk m i64 (d + 16) ∧
       (dimacsState d mv nc cur' val ⋆ R) (storeMem m i64 (d + 16) cur') := by
   simpa [dimacsState] using store_array64 (i := 2) cur' (by simp) hm
-
-theorem store_dimacs_val {d mv nc cur val : BitVec 64} (val' : BitVec 64)
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (dimacsState d mv nc cur val ⋆ R) m) :
+theorem store_dimacs_val {d mv nc cur val : BitVec 64} (val' : BitVec 64) {R : Mem 64 → Prop}
+    {m : Mem 64} (hm : (dimacsState d mv nc cur val ⋆ R) m) :
     storeOk m i64 (d + 24) ∧
       (dimacsState d mv nc cur val' ⋆ R) (storeMem m i64 (d + 24) val') := by
   simpa [dimacsState] using store_array64 (i := 3) val' (by simp) hm

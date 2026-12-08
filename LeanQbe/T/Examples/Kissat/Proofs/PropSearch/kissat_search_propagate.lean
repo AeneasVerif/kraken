@@ -16,6 +16,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_deactivate_variabl
 public import LeanQbe.T.Examples.Kissat.Src.PropSearch
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.EntryHelpers
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_search_propagate`
@@ -37,9 +38,9 @@ open LeanQbe.T.Examples.Kissat.Spec.Backtrack
 open LeanQbe.T.Examples.Kissat.Spec.PropSearch
 open LeanQbe.T.Examples.Kissat.Src.PropSearch
 
-set_option maxRecDepth 4096 in
 private theorem kissat_search_propagate_body_eq (hp : BitVec 64) :
-    @kissat_search_propagate_body Val Cont (hp, ()) = searchEntryExpr hp := rfl
+    @kissat_search_propagate_body Val Cont (hp, ()) = searchEntryExpr hp := by
+  c0_ast_rfl
 
 /-- FrameCalc WP soundness proof for `kissat_search_propagate`. -/
 public theorem kissat_search_propagate_wp (Γ : Env)

@@ -229,11 +229,18 @@ public theorem arenaClauseRefs_next_mem {F_cur : List (List Nat)} {cur_vars alen
     arenaNextOff ar alen r = alen ∨ arenaNextOff ar alen r ∈ arenaClauseRefs ar alen :=
   arenaScanRefs_next_mem (by omega) hr fun x hx => (ha.refs_wf x hx).2.2.2.2
 
+@[scoped grind hom]
+public theorem arenaClauseLits_length_eq (ar : List (BitVec 32)) (r : Nat) :
+    (arenaClauseLits ar r).length = min (arenaClauseSize ar r) (ar.length - (r + 3)) := by
+  unfold arenaClauseLits; simp
+
+@[scoped grind =]
 public theorem arenaClauseLits_length {ar : List (BitVec 32)} {r : Nat}
     (hbd : r + 3 + arenaClauseSize ar r ≤ ar.length) :
     (arenaClauseLits ar r).length = arenaClauseSize ar r := by
   unfold arenaClauseLits; simp; omega
 
+@[scoped grind =]
 public theorem arenaClauseLits_getElem {ar : List (BitVec 32)} {r k : Nat}
     (hk : k < arenaClauseSize ar r) (hbd : r + 3 + arenaClauseSize ar r ≤ ar.length) :
     (arenaClauseLits ar r)[k]'(by rw [arenaClauseLits_length hbd]; exact hk) =

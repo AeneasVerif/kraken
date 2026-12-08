@@ -15,6 +15,7 @@ public import LeanQbe.T.Examples.Kissat.Src.PropSearch
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.EntryHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.OuterHelpers
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_propagate_ignore_hot`
@@ -36,10 +37,10 @@ open LeanQbe.T.Examples.Kissat.Spec.Backtrack
 open LeanQbe.T.Examples.Kissat.Spec.PropSearch
 open LeanQbe.T.Examples.Kissat.Src.PropSearch
 
-set_option maxRecDepth 4096 in
 private theorem kissat_propagate_ignore_hot_body_eq (hp ignore_ref : BitVec 64) :
     @kissat_propagate_ignore_hot_body Val Cont (hp, ignore_ref, ()) =
-      propEntryExpr modeIgnore true (Arg.var ignore_ref) hp := rfl
+      propEntryExpr modeIgnore true (Arg.var ignore_ref) hp := by
+  c0_ast_rfl
 
 /-- FrameCalc WP soundness proof for `kissat_propagate_ignore_hot`. -/
 public theorem kissat_propagate_ignore_hot_wp (Γ : Env)

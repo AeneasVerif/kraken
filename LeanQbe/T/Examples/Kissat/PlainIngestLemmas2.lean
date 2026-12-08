@@ -3,7 +3,6 @@ module
 public import LeanQbe.T.Examples.Kissat.PlainIngestLemmas1
 import LeanQbe.T.Frontend.C0.RecordBytesElab
 meta import LeanQbe.T.Frontend.C0.RecordBytesElab
-import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import Lean.Elab.Tactic

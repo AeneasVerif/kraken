@@ -14,11 +14,10 @@ public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.ProofKit
-meta import LeanQbe.T.Logic.ProofKit
 import Kraken.Mem
 import Kraken.Separation
 import LeanQbe.T.Logic.FrameCalc.HeadCore
+meta import LeanQbe.T.Logic.FrameCalc.HeadCore
 
 /-!
 # Verification and DIMACS Round-Trip Proofs for `ExportCnfFmt`
@@ -49,7 +48,6 @@ namespace LeanQbe.T.Examples.Kissat.ExportCnfFmt
 open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
-open LeanQbe.T.ProofKit
 open LeanQbe.T.ByteArrayDecimal
 open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Kissat LeanQbe.T.Examples.Kissat.Ref
@@ -982,7 +980,7 @@ theorem kissat_emit_u64_wp (Γ : Env)
                 omega
               rw [hrem_eq]
               let buf1 := writeSlice st.buf st.pos [UInt8.ofNat (48 + st.x / 10 ^ st.k)]
-              have hm1' : (bytes out buf1 ⋆ R) m1 := by simpa [buf1, hb_eq] using hm1
+              have hm1' : (bytes out buf1 ⋆ R) m1 := by simpa only [buf1, hb_eq] using hm1
               have hblen1 : buf1.length = buf.length := by
                 simp only [buf1, writeSlice_length, hblen]
               have hmeq1' : buf.length ≤ pos0 → m1 = m := fun hge =>
@@ -1027,7 +1025,10 @@ theorem kissat_emit_u64_wp (Γ : Env)
 private theorem bv64_and1_ne_zero_iff (lit : BitVec 64) :
     lit &&& 1#64 ≠ 0#64 ↔ litSign lit.toNat = true := by
   unfold litSign
-  have h1 : (lit &&& 1#64).toNat = lit.toNat % 2 := bv_c0_toNat_and_one_64 lit
+  have h1 : (lit &&& 1#64).toNat = lit.toNat % 2 := by
+    have := Nat.and_two_pow_sub_one_eq_mod lit.toNat 1
+    simp only [BitVec.toNat_and]
+    exact this
   constructor
   · intro hne
     by_cases hm : lit.toNat % 2 = 1
