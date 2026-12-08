@@ -888,6 +888,8 @@ public import LeanQbe.T.Examples.Cpc.Outer.Lep
 public import LeanQbe.T.Examples.Cpc.Rare.Bytecode
 public import LeanQbe.T.Examples.Cpc.Rare.BytecodeLemmas
 public import LeanQbe.T.Examples.Cpc.Rare.Dsl
+public import LeanQbe.T.Examples.Cpc.Rare.Lib.Arith
+public import LeanQbe.T.Examples.Cpc.Rare.Lib.Ring
 public import LeanQbe.T.Examples.Cpc.Rare.Match
 public import LeanQbe.T.Examples.Cpc.Rare.Pat
 public import LeanQbe.T.Examples.Cpc.Rare.Rom
