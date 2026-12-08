@@ -14,7 +14,7 @@ Functional correctness of System V AMD64 ABI `memcpy(dst, src, n)` using
 `tailrec_loop`.
 -/
 
-open Kraken (WellFormedLayout)
+open Kraken (WellFormedLayout Labels label?_eq_some_addrOf)
 open Kraken.X64
 open Kraken.X64.Parser
 open Kraken.X64.Stack
@@ -46,7 +46,7 @@ done:
 ⸩
 
 abbrev lbl [WellFormedLayout memcpy] (l : String) : Int64 :=
-  @Labels.label! (Executable.labels memcpy.toExecutable) l
+  @Labels.label! memcpy.toExecutable.labels l
 
 private theorem lbl_memcpy [WellFormedLayout memcpy] :
     lbl "memcpy" = memcpy.toExecutable.addrOf 0 :=
