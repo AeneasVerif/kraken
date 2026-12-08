@@ -490,73 +490,91 @@ theorem compileModuleLoop0_code_labels (symName : Sym0 → Sym) :
         have heq := ih_uniq (i - c.length) (j - c.length) l hi hj
         omega
 
-private theorem getElem?_map_label_inj : ∀ {xs : List Sym} {i j : Nat} {l : Sym},
-    xs.Nodup → (xs.map x64Frame.label)[i]? = some (x64Frame.label l) →
-    (xs.map x64Frame.label)[j]? = some (x64Frame.label l) → i = j
+/-- All label symbols defined in a list of x64 `Directive`s. -/
+@[expose] def dirLabels0 (p : List _root_.Directive) : List Sym :=
+  p.filterMap fun | .label l => some l | _ => none
+
+private theorem dirLabels0_map_label (xs : List Sym) :
+    dirLabels0 (xs.map x64Frame.label) = xs := by
+  induction xs with
+  | nil => rfl
+  | cons x _ ih =>
+    simp only [dirLabels0, List.map_cons, List.filterMap_cons]
+    exact congrArg (x :: ·) ih
+
+/-- Any label directive at index `i` of `p` belongs to `dirLabels0 p`. -/
+theorem mem_dirLabels0_of_getElem? {p : List _root_.Directive} {i : Nat} {l : Sym}
+    (hi : p[i]? = some (x64Frame.label l)) : l ∈ dirLabels0 p :=
+  List.mem_filterMap.mpr ⟨.label l, List.mem_of_getElem? hi, rfl⟩
+
+private theorem getElem?_label_inj_of_dirLabels0_nodup :
+    ∀ {p : List _root_.Directive} {i j : Nat} {l : Sym},
+      (dirLabels0 p).Nodup → p[i]? = some (x64Frame.label l) →
+      p[j]? = some (x64Frame.label l) → i = j
   | [], _, _, _, _, hi, _ => by simp at hi
-  | y :: ys, 0, 0, _, _, _, _ => rfl
-  | y :: ys, 0, j + 1, l, hnd, hi, hj => by
-    simp only [List.nodup_cons] at hnd
-    simp only [List.map_cons, List.getElem?_cons_zero, Option.some.injEq] at hi
-    injection hi with hy_l
-    simp only [List.map_cons, List.getElem?_cons_succ] at hj
-    have hmem : x64Frame.label l ∈ ys.map x64Frame.label := List.mem_of_getElem? hj
-    rw [List.mem_map] at hmem
-    obtain ⟨y', hy', heq⟩ := hmem
-    injection heq with hy_eq
-    subst hy_l; subst hy_eq
-    exact absurd hy' hnd.1
-  | y :: ys, i + 1, 0, l, hnd, hi, hj => by
-    simp only [List.nodup_cons] at hnd
-    simp only [List.map_cons, List.getElem?_cons_zero, Option.some.injEq] at hj
-    injection hj with hy_l
-    simp only [List.map_cons, List.getElem?_cons_succ] at hi
-    have hmem : x64Frame.label l ∈ ys.map x64Frame.label := List.mem_of_getElem? hi
-    rw [List.mem_map] at hmem
-    obtain ⟨y', hy', heq⟩ := hmem
-    injection heq with hy_eq
-    subst hy_l; subst hy_eq
-    exact absurd hy' hnd.1
-  | _ :: ys, i + 1, j + 1, l, hnd, hi, hj =>
-    congrArg Nat.succ (getElem?_map_label_inj (List.nodup_cons.mp hnd).2 hi hj)
+  | .label _ :: _, 0, 0, _, _, _, _ => rfl
+  | .label _ :: _, 0, _ + 1, _, hnd, hi, hj => by
+    simp only [dirLabels0, List.filterMap_cons, List.nodup_cons] at hnd
+    simp only [List.getElem?_cons_zero, Option.some.injEq] at hi; injection hi with hy; subst hy
+    simp only [List.getElem?_cons_succ] at hj
+    exact absurd (mem_dirLabels0_of_getElem? hj) hnd.1
+  | .label _ :: _, _ + 1, 0, _, hnd, hi, hj => by
+    simp only [dirLabels0, List.filterMap_cons, List.nodup_cons] at hnd
+    simp only [List.getElem?_cons_zero, Option.some.injEq] at hj; injection hj with hy; subst hy
+    simp only [List.getElem?_cons_succ] at hi
+    exact absurd (mem_dirLabels0_of_getElem? hi) hnd.1
+  | .label _ :: _, _ + 1, _ + 1, _, hnd, hi, hj => by
+    simp only [dirLabels0, List.filterMap_cons, List.nodup_cons] at hnd
+    exact congrArg Nat.succ (getElem?_label_inj_of_dirLabels0_nodup hnd.2 hi hj)
+  | .instr _ :: _, 0, _, _, _, hi, _ | .byteArray _ :: _, 0, _, _, _, hi, _
+  | .word _ _ :: _, 0, _, _, _, hi, _ => by simp at hi
+  | .instr _ :: _, _ + 1, 0, _, _, _, hj | .byteArray _ :: _, _ + 1, 0, _, _, _, hj
+  | .word _ _ :: _, _ + 1, 0, _, _, _, hj => by simp at hj
+  | .instr _ :: _, _ + 1, _ + 1, _, hnd, hi, hj
+  | .byteArray _ :: _, _ + 1, _ + 1, _, hnd, hi, hj
+  | .word _ _ :: _, _ + 1, _ + 1, _, hnd, hi, hj => by
+    simp only [dirLabels0, List.filterMap_cons] at hnd
+    simp only [List.getElem?_cons_succ] at hi hj
+    exact congrArg Nat.succ (getElem?_label_inj_of_dirLabels0_nodup hnd hi hj)
 
 /-- `x64ScalarTarget.LabelsUnique` and exit `Defined` for any host whose program is
-`code ++ exitSyms.map x64Frame.label`. -/
-theorem compileModuleLoop0_host_labelsUnique {symName : Sym0 → Sym} {fns : List TFlatFn0}
-    {idx0 maxSl : UInt32} {exitSyms : List Sym} {h : Host}
+`code ++ exitSyms.map x64Frame.label ++ extProg`. -/
+theorem compileModuleLoop0_host_labelsUnique_linked {symName : Sym0 → Sym} {fns : List TFlatFn0}
+    {idx0 maxSl : UInt32} {exitSyms : List Sym} {extProg : List _root_.Directive} {h : Host}
     (hprog : x64ScalarMach.prog h =
       toAmd64Program symName (compileModuleLoop0 fns idx0 maxSl []).1 ++
-        exitSyms.map x64Frame.label)
-    (hbd : idx0.toNat + fns.length < 2 ^ 32)
-    (hg : ∀ fn ∈ fns, fn.okGuardsFull = true)
-    (hnd : (fns.map (fun fn => symName fn.name) ++ exitSyms).Nodup)
+        exitSyms.map x64Frame.label ++ extProg)
+    (hbd : idx0.toNat + fns.length < 2 ^ 32) (hg : ∀ fn ∈ fns, fn.okGuardsFull = true)
+    (hnd : (fns.map (fun fn => symName fn.name) ++ exitSyms ++ dirLabels0 extProg).Nodup)
     (hnoloc_fns : ∀ fn ∈ fns, symNoLocPrefix0 (symName fn.name) = true)
-    (hnoloc_ex : ∀ g ∈ exitSyms, symNoLocPrefix0 g = true) :
-    x64ScalarTarget.LabelsUnique h ∧
-    ∀ g ∈ exitSyms, x64ScalarTarget.Defined h g := by
-  have hnd_split := List.nodup_append.mp hnd
+    (hnoloc_ex : ∀ g ∈ exitSyms, symNoLocPrefix0 g = true)
+    (hnoloc_ext : ∀ l ∈ dirLabels0 extProg, symNoLocPrefix0 l = true) :
+    x64ScalarTarget.LabelsUnique h ∧ ∀ g ∈ exitSyms, x64ScalarTarget.Defined h g := by
+  have hnd_split := List.nodup_append.mp (by simpa only [List.append_assoc] using hnd)
   obtain ⟨hmem, huniq⟩ := compileModuleLoop0_code_labels symName fns idx0 maxSl hbd hg
     hnd_split.1 hnoloc_fns
   let code := toAmd64Program symName (compileModuleLoop0 fns idx0 maxSl []).1
   let exCode := exitSyms.map x64Frame.label
+  let tail := exCode ++ extProg
+  have htail_labs : dirLabels0 tail = exitSyms ++ dirLabels0 extProg := by
+    simp only [tail, exCode, dirLabels0, List.filterMap_append]; rw [← dirLabels0,
+      dirLabels0_map_label]
+  have htail_nd : (dirLabels0 tail).Nodup := htail_labs ▸ hnd_split.2.1
+  have hnoloc_tail : ∀ l ∈ dirLabels0 tail, symNoLocPrefix0 l = true := fun l hl => by
+    rw [htail_labs, List.mem_append] at hl
+    exact hl.elim (hnoloc_ex l) (hnoloc_ext l)
   have hdisj : ∀ (i₁ j₁ : Nat) (l : Sym), code[i₁]? = some (x64Frame.label l) →
-      exCode[j₁]? = some (x64Frame.label l) → False := by
-    intro i₁ j₁ l hi₁ hj₁
-    have hex_mem : x64Frame.label l ∈ exCode := List.mem_of_getElem? hj₁
-    rw [List.mem_map] at hex_mem
-    obtain ⟨g, hg_mem, hg_eq⟩ := hex_mem
-    injection hg_eq with hl_eq
-    subst hl_eq
-    rcases hmem i₁ g hi₁ with ⟨fn, hfn, heq⟩ | ⟨_, _, j, _, _, heq⟩
-    · exact hnd_split.2.2 _ (List.mem_map_of_mem hfn) _ hg_mem heq.symm
-    · exact label0ToSym_loc_ne_sym (hnoloc_ex g hg_mem) heq.symm
+      tail[j₁]? = some (x64Frame.label l) → False := fun i₁ j₁ l hi₁ hj₁ => by
+    have hl_mem : l ∈ dirLabels0 tail := mem_dirLabels0_of_getElem? hj₁
+    rcases hmem i₁ l hi₁ with ⟨fn, hfn, heq⟩ | ⟨_, _, j, _, _, heq⟩
+    · exact hnd_split.2.2 _ (List.mem_map_of_mem hfn) _ (htail_labs ▸ hl_mem) heq.symm
+    · exact label0ToSym_loc_ne_sym (hnoloc_tail l hl_mem) heq.symm
   refine ⟨fun i j l hi hj => ?_, fun g hg_mem => ?_⟩
-  · rw [hprog] at hi hj
-    change (code ++ exCode)[i]? = some (x64Frame.label l) at hi
-    change (code ++ exCode)[j]? = some (x64Frame.label l) at hj
+  · rw [hprog, List.append_assoc] at hi hj
+    change (code ++ tail)[i]? = some (x64Frame.label l) at hi
+    change (code ++ tail)[j]? = some (x64Frame.label l) at hj
     by_cases hilt : i < code.length <;> by_cases hjlt : j < code.length
-    · rw [List.getElem?_append_left hilt] at hi
-      rw [List.getElem?_append_left hjlt] at hj
+    · rw [List.getElem?_append_left hilt] at hi; rw [List.getElem?_append_left hjlt] at hj
       exact huniq i j l hi hj
     · rw [List.getElem?_append_left hilt] at hi
       rw [List.getElem?_append_right (Nat.le_of_not_lt hjlt)] at hj
@@ -566,14 +584,31 @@ theorem compileModuleLoop0_host_labelsUnique {symName : Sym0 → Sym} {fns : Lis
       exact absurd hi (fun h' => hdisj j (i - code.length) l hj h')
     · rw [List.getElem?_append_right (Nat.le_of_not_lt hilt)] at hi
       rw [List.getElem?_append_right (Nat.le_of_not_lt hjlt)] at hj
-      have heq := getElem?_map_label_inj hnd_split.2.1 hi hj
-      omega
+      have heq := getElem?_label_inj_of_dirLabels0_nodup htail_nd hi hj; omega
   · obtain ⟨k, hk, hgk⟩ := List.mem_iff_getElem.mp hg_mem
     refine ⟨code.length + k, ?_⟩
-    rw [hprog]
-    change (code ++ exCode)[code.length + k]? = some (x64Frame.label g)
-    rw [List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
+    rw [hprog, List.append_assoc]
+    change (code ++ (exCode ++ extProg))[code.length + k]? = some (x64Frame.label g)
+    rw [List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left,
+      List.getElem?_append_left (by simp [exCode, hk])]
     simp [exCode, hk, hgk]
+
+/-- `x64ScalarTarget.LabelsUnique` and exit `Defined` for any host whose program is
+`code ++ exitSyms.map x64Frame.label`. -/
+theorem compileModuleLoop0_host_labelsUnique {symName : Sym0 → Sym} {fns : List TFlatFn0}
+    {idx0 maxSl : UInt32} {exitSyms : List Sym} {h : Host}
+    (hprog : x64ScalarMach.prog h =
+      toAmd64Program symName (compileModuleLoop0 fns idx0 maxSl []).1 ++
+        exitSyms.map x64Frame.label)
+    (hbd : idx0.toNat + fns.length < 2 ^ 32) (hg : ∀ fn ∈ fns, fn.okGuardsFull = true)
+    (hnd : (fns.map (fun fn => symName fn.name) ++ exitSyms).Nodup)
+    (hnoloc_fns : ∀ fn ∈ fns, symNoLocPrefix0 (symName fn.name) = true)
+    (hnoloc_ex : ∀ g ∈ exitSyms, symNoLocPrefix0 g = true) :
+    x64ScalarTarget.LabelsUnique h ∧ ∀ g ∈ exitSyms, x64ScalarTarget.Defined h g :=
+  compileModuleLoop0_host_labelsUnique_linked (extProg := [])
+    (by simpa only [List.append_nil] using hprog) hbd hg
+    (by simpa only [dirLabels0, List.filterMap_nil, List.append_nil] using hnd)
+    hnoloc_fns hnoloc_ex (fun _ h => nomatch h)
 
 /-! ## 3. Acyclic Call Graph, Stack Bounds, & `NodeContracts0` Lifting -/
 
@@ -1378,8 +1413,78 @@ theorem leanqbe0Compile_fnSpec {h : Host} {symName : Sym0 → Sym} {Γ : Env}
   obtain ⟨hl, rfl, _⟩ := legalMod0_eq_zero_of_leanqbe0Compile hc
   exact compileModuleLoop0_sound hl hg hinf hu hmod_bd hext hexits hwp
 
-/-- Standalone concrete-host soundness theorem constructing `h := x64ScalarLayout.layoutOf prog`
-and proving `x64ScalarTarget.LabelsUnique h` and exit `Defined` automatically. -/
+private theorem layoutOf_congr {p q : List _root_.Directive} (heq : p = q)
+    (hp : x64ScalarProgSmall p = true) (hq : x64ScalarProgSmall q = true) :
+    x64ScalarLayout.layoutOf p hp = x64ScalarLayout.layoutOf q hq := by
+  subst heq; rfl
+
+/-- Linked concrete-host soundness theorem constructing
+`h := x64ScalarLayout.layoutOf (code ++ exits ++ extProg)` so external callees in `mod.externs`
+have concrete definitions and `FnSpec` contracts inside `h`. -/
+theorem leanqbe0Compile_sound_linked_layout {symName : Sym0 → Sym} {Γ : Env} {mod : TFlatModule0}
+    {dirs : List Dir0} {maxSl : UInt32} {nX : Nat} {bound : Sym0 → Nat}
+    (extProg : List _root_.Directive)
+    (hc : leanqbe0Compile mod = .ok dirs maxSl) (hg : mod.okGuardsFull = true)
+    (hnd : (mod.fns.map (fun fn => symName fn.name) ++ mod.exits.map symName ++
+      dirLabels0 extProg).Nodup)
+    (hnoloc_fns : ∀ fn ∈ mod.fns, symNoLocPrefix0 (symName fn.name) = true)
+    (hnoloc_ex : ∀ g ∈ mod.exits, symNoLocPrefix0 (symName g) = true)
+    (hnoloc_ext : ∀ l ∈ dirLabels0 extProg, symNoLocPrefix0 l = true)
+    (hsmall : x64ScalarProgSmall
+      (toAmd64Program symName dirs ++
+        mod.exits.map (fun g => x64Frame.label (symName g)) ++ extProg) = true)
+    (hmod_bd : ModBoundsOk0 mod nX bound)
+    (hext : ∀ ex ∈ mod.externs,
+      let h := x64ScalarLayout.layoutOf
+        (toAmd64Program symName dirs ++
+          mod.exits.map (fun g => x64Frame.label (symName g)) ++ extProg) hsmall
+      x64ScalarTarget.LabelsUnique h →
+      x64ScalarTarget.Defined h (symName ex.name) ∧
+      x64ScalarTarget.FnSpec h (symName ex.name)
+        (Γ (symName ex.name) (ty0ListToTy ex.as) (ty0ListToTy ex.rs)) (bound ex.name) nX)
+    (hwp : ∀ fn ∈ mod.fns, ∀ (args : Tup Val (ty0ListToTy fn.as)) m Q X,
+      Γ (symName fn.name) (ty0ListToTy fn.as) (ty0ListToTy fn.rs) args m Q X →
+      wp0 Γ symName fn.rs (pushTup args []) [] Q X fn.body m) :
+    let h := x64ScalarLayout.layoutOf
+      (toAmd64Program symName dirs ++
+        mod.exits.map (fun g => x64Frame.label (symName g)) ++ extProg) hsmall
+    x64ScalarTarget.LabelsUnique h ∧
+    ∀ fn ∈ mod.fns,
+      x64ScalarTarget.Defined h (symName fn.name) ∧
+      x64ScalarTarget.FnSpec h (symName fn.name)
+        (Γ (symName fn.name) (ty0ListToTy fn.as) (ty0ListToTy fn.rs)) (bound fn.name) nX := by
+  obtain ⟨hl, hd_eq, _⟩ := legalMod0_eq_zero_of_leanqbe0Compile hc
+  let prog := toAmd64Program symName dirs ++
+    mod.exits.map (fun g => x64Frame.label (symName g)) ++ extProg
+  let h := x64ScalarLayout.layoutOf prog hsmall
+  have hl_prog := x64ScalarLayout.prog_layoutOf prog hsmall
+  change x64ScalarMach.prog h = prog at hl_prog
+  have hprog : x64ScalarMach.prog h =
+      toAmd64Program symName (compileModuleLoop0 mod.fns 0 0 []).1 ++
+        (mod.exits.map symName).map x64Frame.label ++ extProg := by
+    rw [hl_prog]; dsimp only [prog]; rw [hd_eq, List.map_map]; try rfl
+  have hfns_g : ∀ fn ∈ mod.fns, fn.okGuardsFull = true := by
+    simp only [TFlatModule0.okGuardsFull, Bool.and_eq_true, List.all_eq_true] at hg
+    exact hg.1.2
+  have hfns_bd : (0 : UInt32).toNat + mod.fns.length < 2 ^ 32 := by
+    have := TFlatModule0.okGuardsFull_fns_length hg
+    rw [UInt32.toNat_zero, Nat.zero_add]; omega
+  obtain ⟨hu, hexits⟩ := compileModuleLoop0_host_labelsUnique_linked (symName := symName)
+    (fns := mod.fns) (idx0 := 0) (maxSl := 0) (exitSyms := mod.exits.map symName)
+    (extProg := extProg) hprog hfns_bd hfns_g hnd hnoloc_fns (fun _ hm => by
+      rw [List.mem_map] at hm; obtain ⟨g, hg_mem, rfl⟩ := hm; exact hnoloc_ex g hg_mem)
+    hnoloc_ext
+  have hinf : (toAmd64Program symName dirs).IsInfixAt (x64ScalarMach.prog h) 0 := by
+    rw [hl_prog]
+    exact ⟨mod.exits.map (fun g => x64Frame.label (symName g)) ++ extProg,
+      by simp only [prog, List.drop_zero, List.append_assoc]⟩
+  have hexits' : ∀ g ∈ mod.exits, x64ScalarTarget.Defined h (symName g) := fun g hg_mem =>
+    hexits (symName g) (List.mem_map_of_mem hg_mem)
+  exact ⟨hu, leanqbe0Compile_fnSpec hc hg hinf hu hmod_bd (fun ex hm => hext ex hm hu) hexits' hwp⟩
+
+/-- Standalone closed-module concrete-host soundness theorem constructing
+`h := x64ScalarLayout.layoutOf (code ++ exits)` (`mod.externs = []`) and proving
+`x64ScalarTarget.LabelsUnique h` and exit `Defined` automatically. -/
 theorem leanqbe0Compile_sound_layout {symName : Sym0 → Sym} {Γ : Env} {mod : TFlatModule0}
     {dirs : List Dir0} {maxSl : UInt32} {nX : Nat} {bound : Sym0 → Nat}
     (hc : leanqbe0Compile mod = .ok dirs maxSl) (hg : mod.okGuardsFull = true)
@@ -1389,52 +1494,25 @@ theorem leanqbe0Compile_sound_layout {symName : Sym0 → Sym} {Γ : Env} {mod : 
     (hsmall : x64ScalarProgSmall
       (toAmd64Program symName dirs ++ mod.exits.map (fun g => x64Frame.label (symName g))) = true)
     (hmod_bd : ModBoundsOk0 mod nX bound)
-    (hext : ∀ ex ∈ mod.externs,
-      let h := x64ScalarLayout.layoutOf
-        (toAmd64Program symName dirs ++ mod.exits.map (fun g => x64Frame.label (symName g)))
-        hsmall
-      x64ScalarTarget.Defined h (symName ex.name) ∧
-      x64ScalarTarget.FnSpec h (symName ex.name)
-        (Γ (symName ex.name) (ty0ListToTy ex.as) (ty0ListToTy ex.rs)) (bound ex.name) nX)
+    (hext_empty : mod.externs = [])
     (hwp : ∀ fn ∈ mod.fns, ∀ (args : Tup Val (ty0ListToTy fn.as)) m Q X,
       Γ (symName fn.name) (ty0ListToTy fn.as) (ty0ListToTy fn.rs) args m Q X →
       wp0 Γ symName fn.rs (pushTup args []) [] Q X fn.body m) :
     let h := x64ScalarLayout.layoutOf
-      (toAmd64Program symName dirs ++ mod.exits.map (fun g => x64Frame.label (symName g)))
-      hsmall
+      (toAmd64Program symName dirs ++ mod.exits.map (fun g => x64Frame.label (symName g))) hsmall
     x64ScalarTarget.LabelsUnique h ∧
     ∀ fn ∈ mod.fns,
       x64ScalarTarget.Defined h (symName fn.name) ∧
       x64ScalarTarget.FnSpec h (symName fn.name)
         (Γ (symName fn.name) (ty0ListToTy fn.as) (ty0ListToTy fn.rs)) (bound fn.name) nX := by
-  obtain ⟨hl, hd_eq, _⟩ := legalMod0_eq_zero_of_leanqbe0Compile hc
-  let prog := toAmd64Program symName dirs ++ mod.exits.map (fun g => x64Frame.label (symName g))
-  let h := x64ScalarLayout.layoutOf prog hsmall
-  have hl_prog := x64ScalarLayout.prog_layoutOf prog hsmall
-  change x64ScalarMach.prog h = prog at hl_prog
-  have hprog : x64ScalarMach.prog h =
-      toAmd64Program symName (compileModuleLoop0 mod.fns 0 0 []).1 ++
-        (mod.exits.map symName).map x64Frame.label := by
-    rw [hl_prog]; dsimp only [prog]; rw [hd_eq, List.map_map]; try rfl
-  have hfns_g : ∀ fn ∈ mod.fns, fn.okGuardsFull = true := by
-    simp only [TFlatModule0.okGuardsFull, Bool.and_eq_true, List.all_eq_true] at hg
-    exact hg.1.2
-  have hfns_bd : (0 : UInt32).toNat + mod.fns.length < 2 ^ 32 := by
-    have := TFlatModule0.okGuardsFull_fns_length hg
-    rw [UInt32.toNat_zero, Nat.zero_add]
-    omega
-  obtain ⟨hu, hexits⟩ := compileModuleLoop0_host_labelsUnique (symName := symName)
-    (fns := mod.fns) (idx0 := 0) (maxSl := 0) (exitSyms := mod.exits.map symName)
-    hprog hfns_bd hfns_g hnd hnoloc_fns (fun _ hm => by
-      rw [List.mem_map] at hm
-      obtain ⟨g, hg_mem, rfl⟩ := hm
-      exact hnoloc_ex g hg_mem)
-  have hinf : (toAmd64Program symName dirs).IsInfixAt (x64ScalarMach.prog h) 0 := by
-    rw [hl_prog]
-    exact ⟨mod.exits.map (fun g => x64Frame.label (symName g)), rfl⟩
-  have hexits' : ∀ g ∈ mod.exits, x64ScalarTarget.Defined h (symName g) := fun g hg_mem =>
-    hexits (symName g) (List.mem_map_of_mem hg_mem)
-  exact ⟨hu, leanqbe0Compile_fnSpec hc hg hinf hu hmod_bd hext hexits' hwp⟩
+  have hres := leanqbe0Compile_sound_linked_layout (Γ := Γ) (extProg := []) hc hg
+    (by simpa only [dirLabels0, List.filterMap_nil, List.append_nil] using hnd)
+    hnoloc_fns hnoloc_ex (fun _ h => nomatch h)
+    (by simpa only [List.append_nil] using hsmall) hmod_bd
+    (fun _ hm => by rw [hext_empty] at hm; cases hm) hwp
+  have heq := layoutOf_congr (List.append_nil _) (by simpa only [List.append_nil] using hsmall)
+    hsmall
+  exact heq ▸ hres
 
 /-- Direct single-function specialization of `leanqbe0Compile` returning raw `wp0` soundness without
 requiring a fixed caller-supplied `Γ` wrapper on `fn` itself. -/
@@ -2226,32 +2304,35 @@ theorem bridge_leanqbe0Compile_fnSpec {h : Host} {Γ : Env}
   obtain ⟨hd, hs⟩ := hres fn0 hfn0_mem
   rw [← hnm]; exact ⟨hd, fnSpec_congr_env Γ' rfl has hrs hs⟩
 
-/-- Standalone concrete-host `Bridge0.ofTFlatModule` + `leanqbe0Compile` + `PrintAsm0` soundness
-theorem building `h := x64ScalarLayout.layoutOf` and computing stack bounds via `computeBounds0`. -/
-theorem bridge_leanqbe0Compile_layout {Γ : Env}
+/-- Linked concrete-host `Bridge0.ofTFlatModule` + `leanqbe0Compile` + `PrintAsm0` soundness
+theorem building `h := x64ScalarLayout.layoutOf (code ++ exits ++ extProg)` so external callees
+in `externs` are genuinely defined and verified inside `h`. -/
+theorem bridge_leanqbe0Compile_linked_layout {Γ : Env}
     (tfs : List Frontend.C0.TFlatFn) (externs : List Extern) (exits : List Sym)
+    (extProg : List _root_.Directive)
     {mod : TFlatModule0} {tbl : List (Sym × Sym0)} {dirs : List Dir0} {maxSl : UInt32}
     {extBounds modBounds : List (Sym0 × Nat)} {nX : Nat}
     (hof : ofTFlatModule tfs externs exits = .ok (mod, tbl))
-    (hc : leanqbe0Compile mod = .ok dirs maxSl)
-    (hg : mod.okGuardsFull = true)
+    (hc : leanqbe0Compile mod = .ok dirs maxSl) (hg : mod.okGuardsFull = true)
     (hlt : tbl.length < 2 ^ 32)
     (hwf_chk : ∀ tf ∈ tfs, tf.flat.wfCheck (pushTypes tf.as []) [] = true)
     (hu32 : ∀ tf ∈ tfs, tflatIdxLtU32 tf.flat = true)
     (hacyc : (Module.mk (tfs.map Frontend.C0.TFlatFn.toFn) externs exits).checkAcyclic = true)
-    (hex_nd : exits.Nodup)
-    (hex_disj : ∀ g ∈ exits, ∀ fn ∈ tfs, fn.name ≠ g)
+    (hex_nd : (exits ++ dirLabels0 extProg).Nodup)
+    (hex_disj : ∀ g ∈ exits ++ dirLabels0 extProg, ∀ fn ∈ tfs, fn.name ≠ g)
     (hfn_noloc : ∀ tf ∈ tfs, symNoLocPrefix0 tf.name = true)
     (hex_noloc : ∀ g ∈ exits, symNoLocPrefix0 g = true)
+    (hext_noloc : ∀ l ∈ dirLabels0 extProg, symNoLocPrefix0 l = true)
     (hb : mod.computeBounds0 extBounds nX = some modBounds)
     (hext_disj : ∀ exName ∈ extBounds.map Prod.fst, exName ∉ mod.fns.map TFlatFn0.name)
     (hsmall : x64ScalarProgSmall
-      (toAmd64Program (symNameOf tbl) dirs ++ exits.map x64Frame.label) = true)
+      (toAmd64Program (symNameOf tbl) dirs ++ exits.map x64Frame.label ++ extProg) = true)
     (hM : ModuleOk Γ
       { fns := tfs.map Frontend.C0.TFlatFn.toFn, externs := externs, exits := exits })
     (hext : ∀ ex ∈ externs, ∀ ex0 ∈ mod.externs, symNameOf tbl ex0.name = ex.name →
       let h := x64ScalarLayout.layoutOf
-        (toAmd64Program (symNameOf tbl) dirs ++ exits.map x64Frame.label) hsmall
+        (toAmd64Program (symNameOf tbl) dirs ++ exits.map x64Frame.label ++ extProg) hsmall
+      x64ScalarTarget.LabelsUnique h →
       x64ScalarTarget.Defined h ex.name ∧
       x64ScalarTarget.FnSpec h ex.name
         (Env.ofModule
@@ -2259,7 +2340,7 @@ theorem bridge_leanqbe0Compile_layout {Γ : Env}
           Γ ex.name ex.as ex.rs)
         ((lookupBound0 modBounds ex0.name).getD 0) nX) :
     let h := x64ScalarLayout.layoutOf
-      (toAmd64Program (symNameOf tbl) dirs ++ exits.map x64Frame.label) hsmall
+      (toAmd64Program (symNameOf tbl) dirs ++ exits.map x64Frame.label ++ extProg) hsmall
     x64ScalarTarget.LabelsUnique h ∧
     printAsm0 (toAmd64Program (symNameOf tbl) dirs) =
       Kraken.X64.toATT (toAmd64Program (symNameOf tbl) dirs) ∧
@@ -2285,56 +2366,45 @@ theorem bridge_leanqbe0Compile_layout {Γ : Env}
   have hmap_names := forall2_map_sym tbl hsym Frontend.C0.TFlatFn.name TFlatFn0.name
     (fun _ _ h => h.1) hf2
   have hex_names : mod.exits.map (symNameOf tbl) = exits := by
-    have h := forall2_map_sym tbl hsym id id (fun _ _ h => h) hx2
-    simp only [id_eq, List.map_id] at h
-    exact h
+    simpa only [id_eq, List.map_id] using forall2_map_sym tbl hsym id id (fun _ _ h => h) hx2
   have hnd_all : (mod.fns.map (fun fn => symNameOf tbl fn.name) ++
-      mod.exits.map (symNameOf tbl)).Nodup := by
-    rw [hmap_names, hex_names, List.nodup_append]
+      mod.exits.map (symNameOf tbl) ++ dirLabels0 extProg).Nodup := by
+    rw [hmap_names, hex_names, List.append_assoc, List.nodup_append]
     refine ⟨hfn_names_nd, hex_nd, fun x hx y hy he => ?_⟩
-    rw [List.mem_map] at hx
-    obtain ⟨fn, hfn_mem, rfl⟩ := hx
-    exact hex_disj y hy fn hfn_mem he
+    rw [List.mem_map] at hx; obtain ⟨fn, hfn_mem, rfl⟩ := hx; exact hex_disj y hy fn hfn_mem he
   have hnoloc_fns : ∀ fn0 ∈ mod.fns, symNoLocPrefix0 (symNameOf tbl fn0.name) = true := by
-    intro fn0 hfn0_mem
-    obtain ⟨tf, htf_mem, hlk, _⟩ := hf2.exists_mem_right hfn0_mem
+    intro fn0 hfn0_mem; obtain ⟨tf, htf_mem, hlk, _⟩ := hf2.exists_mem_right hfn0_mem
     rw [hsym _ _ hlk]; exact hfn_noloc tf htf_mem
   have hnoloc_ex : ∀ g0 ∈ mod.exits, symNoLocPrefix0 (symNameOf tbl g0) = true := by
-    intro g0 hg0_mem
-    obtain ⟨g, hg_mem, hlk⟩ := hx2.exists_mem_right hg0_mem
+    intro g0 hg0_mem; obtain ⟨g, hg_mem, hlk⟩ := hx2.exists_mem_right hg0_mem
     rw [hsym _ _ hlk]; exact hex_noloc g hg_mem
-  let prog := toAmd64Program (symNameOf tbl) dirs ++ exits.map x64Frame.label
+  let prog := toAmd64Program (symNameOf tbl) dirs ++ exits.map x64Frame.label ++ extProg
   let h := x64ScalarLayout.layoutOf prog hsmall
   have hl_prog := x64ScalarLayout.prog_layoutOf prog hsmall
   change x64ScalarMach.prog h = prog at hl_prog
   have hprog : x64ScalarMach.prog h =
       toAmd64Program (symNameOf tbl) (compileModuleLoop0 mod.fns 0 0 []).1 ++
-        (mod.exits.map (symNameOf tbl)).map x64Frame.label := by
+        (mod.exits.map (symNameOf tbl)).map x64Frame.label ++ extProg := by
     rw [hl_prog]; dsimp only [prog]; rw [hd_eq, hex_names]; try rfl
   have hfns_g : ∀ fn ∈ mod.fns, fn.okGuardsFull = true := by
-    simp only [TFlatModule0.okGuardsFull, Bool.and_eq_true, List.all_eq_true] at hg
-    exact hg.1.2
+    simp only [TFlatModule0.okGuardsFull, Bool.and_eq_true, List.all_eq_true] at hg; exact hg.1.2
   have hfns_bd : (0 : UInt32).toNat + mod.fns.length < 2 ^ 32 := by
-    have := TFlatModule0.okGuardsFull_fns_length hg
-    rw [UInt32.toNat_zero, Nat.zero_add]; omega
-  obtain ⟨hu, hexits⟩ := compileModuleLoop0_host_labelsUnique (symName := symNameOf tbl)
+    have := TFlatModule0.okGuardsFull_fns_length hg; rw [UInt32.toNat_zero, Nat.zero_add]; omega
+  obtain ⟨hu, hexits⟩ := compileModuleLoop0_host_labelsUnique_linked (symName := symNameOf tbl)
     (fns := mod.fns) (idx0 := 0) (maxSl := 0) (exitSyms := mod.exits.map (symNameOf tbl))
-    hprog hfns_bd hfns_g hnd_all hnoloc_fns (fun _ hm => by
-      rw [List.mem_map] at hm; obtain ⟨g, hg_mem, rfl⟩ := hm; exact hnoloc_ex g hg_mem)
+    (extProg := extProg) hprog hfns_bd hfns_g hnd_all hnoloc_fns (fun _ hm => by
+      rw [List.mem_map] at hm; obtain ⟨g, hg_mem, rfl⟩ := hm; exact hnoloc_ex g hg_mem) hext_noloc
   have hinf : (toAmd64Program (symNameOf tbl) dirs).IsInfixAt (x64ScalarMach.prog h) 0 := by
-    rw [hl_prog]; exact ⟨exits.map x64Frame.label, rfl⟩
+    rw [hl_prog]; exact ⟨exits.map x64Frame.label ++ extProg, by simp [prog, List.append_assoc]⟩
   have hext0 : ∀ ex0 ∈ mod.externs,
       x64ScalarTarget.Defined h (symNameOf tbl ex0.name) ∧
       x64ScalarTarget.FnSpec h (symNameOf tbl ex0.name)
         (Γ' (symNameOf tbl ex0.name) (ty0ListToTy ex0.as) (ty0ListToTy ex0.rs))
         ((lookupBound0 modBounds ex0.name).getD 0) nX := by
-    intro ex0 hex0_mem
-    obtain ⟨ex, hex_mem, hlk, has, hrs⟩ := he2.exists_mem_right hex0_mem
+    intro ex0 hex0_mem; obtain ⟨ex, hex_mem, hlk, has, hrs⟩ := he2.exists_mem_right hex0_mem
     have hnm : symNameOf tbl ex0.name = ex.name := hsym _ _ hlk
-    obtain ⟨hd, hs⟩ := hext ex hex_mem ex0 hex0_mem hnm
+    obtain ⟨hd, hs⟩ := hext ex hex_mem ex0 hex0_mem hnm hu
     exact ⟨hnm ▸ hd, fnSpec_congr_env Γ' hnm.symm has.symm hrs.symm hs⟩
-  have hexits0 : ∀ g0 ∈ mod.exits, x64ScalarTarget.Defined h (symNameOf tbl g0) := by
-    intro g0 hg0_mem; exact hexits _ (List.mem_map_of_mem hg0_mem)
   have hwp0 : ∀ fn0 ∈ mod.fns, ∀ (args : Tup Val (ty0ListToTy fn0.as)) m Q X,
       Γ' (symNameOf tbl fn0.name) (ty0ListToTy fn0.as) (ty0ListToTy fn0.rs) args m Q X →
       wp0 Γ' (symNameOf tbl) fn0.rs (pushTup args []) [] Q X fn0.body m := by
@@ -2342,14 +2412,59 @@ theorem bridge_leanqbe0Compile_layout {Γ : Env}
     obtain ⟨tf, htf_mem, hlk, has, hrs, hbd⟩ := hf2.exists_mem_right hfn0_mem
     exact bridge_fn_wp0 hsym hM (List.mem_map_of_mem htf_mem) hlk has hrs hbd
       (hu32 tf htf_mem) args m Q X hΓ'
-  have hres := leanqbe0Compile_fnSpec hc hg hinf hu hmod_bd hext0 hexits0 hwp0
+  have hres := leanqbe0Compile_fnSpec hc hg hinf hu hmod_bd hext0
+    (fun g0 hg0 => hexits _ (List.mem_map_of_mem hg0)) hwp0
   refine ⟨hu, leanqbe0Compile_printAsm0 hc, fun tf htf_mem => ?_⟩
   obtain ⟨fn0, hfn0_mem, hlk, has, hrs, _⟩ := hf2.exists_mem_left htf_mem
   have hnm : symNameOf tbl fn0.name = tf.name := hsym _ _ hlk
   have hget_id : (lookupSymId? tbl tf.name).get! = fn0.name := by rw [hlk]; rfl
-  rw [hget_id]
-  obtain ⟨hd, hs⟩ := hres fn0 hfn0_mem
+  rw [hget_id]; obtain ⟨hd, hs⟩ := hres fn0 hfn0_mem
   rw [← hnm]; exact ⟨hd, fnSpec_congr_env Γ' rfl has hrs hs⟩
+
+/-- Standalone closed-module concrete-host `Bridge0.ofTFlatModule` + `leanqbe0Compile` +
+`PrintAsm0` soundness theorem (`externs = []`) building `h := x64ScalarLayout.layoutOf`. -/
+theorem bridge_leanqbe0Compile_layout {Γ : Env}
+    (tfs : List Frontend.C0.TFlatFn) (externs : List Extern) (exits : List Sym)
+    {mod : TFlatModule0} {tbl : List (Sym × Sym0)} {dirs : List Dir0} {maxSl : UInt32}
+    {extBounds modBounds : List (Sym0 × Nat)} {nX : Nat}
+    (hof : ofTFlatModule tfs externs exits = .ok (mod, tbl))
+    (hc : leanqbe0Compile mod = .ok dirs maxSl) (hg : mod.okGuardsFull = true)
+    (hlt : tbl.length < 2 ^ 32)
+    (hwf_chk : ∀ tf ∈ tfs, tf.flat.wfCheck (pushTypes tf.as []) [] = true)
+    (hu32 : ∀ tf ∈ tfs, tflatIdxLtU32 tf.flat = true)
+    (hacyc : (Module.mk (tfs.map Frontend.C0.TFlatFn.toFn) externs exits).checkAcyclic = true)
+    (hex_nd : exits.Nodup) (hex_disj : ∀ g ∈ exits, ∀ fn ∈ tfs, fn.name ≠ g)
+    (hfn_noloc : ∀ tf ∈ tfs, symNoLocPrefix0 tf.name = true)
+    (hex_noloc : ∀ g ∈ exits, symNoLocPrefix0 g = true)
+    (hb : mod.computeBounds0 extBounds nX = some modBounds)
+    (hext_disj : ∀ exName ∈ extBounds.map Prod.fst, exName ∉ mod.fns.map TFlatFn0.name)
+    (hsmall : x64ScalarProgSmall
+      (toAmd64Program (symNameOf tbl) dirs ++ exits.map x64Frame.label) = true)
+    (hM : ModuleOk Γ
+      { fns := tfs.map Frontend.C0.TFlatFn.toFn, externs := externs, exits := exits })
+    (hext_empty : externs = []) :
+    let h := x64ScalarLayout.layoutOf
+      (toAmd64Program (symNameOf tbl) dirs ++ exits.map x64Frame.label) hsmall
+    x64ScalarTarget.LabelsUnique h ∧
+    printAsm0 (toAmd64Program (symNameOf tbl) dirs) =
+      Kraken.X64.toATT (toAmd64Program (symNameOf tbl) dirs) ∧
+    ∀ tf ∈ tfs,
+      x64ScalarTarget.Defined h tf.name ∧
+      x64ScalarTarget.FnSpec h tf.name
+        (Env.ofModule
+          { fns := tfs.map Frontend.C0.TFlatFn.toFn, externs := externs, exits := exits }
+          Γ tf.name tf.as tf.rs)
+        ((lookupBound0 modBounds (lookupSymId? tbl tf.name).get!).getD 0) nX := by
+  have hres := bridge_leanqbe0Compile_linked_layout (Γ := Γ) tfs externs exits []
+    hof hc hg hlt hwf_chk hu32 hacyc
+    (by simpa only [dirLabels0, List.filterMap_nil, List.append_nil] using hex_nd)
+    (by simpa only [dirLabels0, List.filterMap_nil, List.append_nil] using hex_disj)
+    hfn_noloc hex_noloc (fun _ h => nomatch h) hb hext_disj
+    (by simpa only [List.append_nil] using hsmall) hM
+    (fun _ hm => by rw [hext_empty] at hm; cases hm)
+  have heq := layoutOf_congr (List.append_nil _) (by simpa only [List.append_nil] using hsmall)
+    hsmall
+  exact heq ▸ hres
 
 /-! ## 6. Closed Machine Execution Helper (`TargetInit.run_ret1_i64_of_fnSpec`) -/
 
