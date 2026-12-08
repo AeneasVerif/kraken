@@ -217,6 +217,82 @@ theorem constHeadThread_check :
     Func.checkTFlat (Func.condThreadLateOpt constHeadThread) = true := by
   t_kernel_rfl
 
+/-- Multi-arm `-1 / 0 / +1` sign dispatch join block `J(r : i32)` (`r == 0` -> `10`,
+`r <s 0` -> `20`, else -> `30`): `Func.pathCondOpt` threads all three constant jump arms across
+the two-level cascaded `.jnz` head via `checkOracleResolvedTail`. -/
+def multiArmSignDispatch : Func [.bool, .bool] [i64] := fun _ _ (c1, c2, ()) =>
+  .group (sig := [[i32]])
+    (fun _ => .cons (fun (r, ()) =>
+      .let_ (op2 (.eq i32) (.var r) (.imm 0)) fun (isZ, ()) =>
+      .jnz (.var isZ)
+        (.ret (.imm 10, ()))
+        (.let_ (op2 (.slt i32) (.var r) (.imm 0)) fun (isNeg, ()) =>
+         .jnz (.var isNeg)
+           (.ret (.imm 20, ()))
+           (.ret (.imm 30, ())))) .nil)
+    (fun (J, ()) =>
+      .jnz (.var c1)
+        (.jump J (.imm (-1#32), ()))
+        (.jnz (.var c2)
+          (.jump J (.imm 0#32, ()))
+          (.jump J (.imm 1#32, ()))))
+
+theorem multiArmSignDispatch_ct :
+    reifyFunc (Func.condThreadOpt multiArmSignDispatch) =
+      reifyFunc (as := [.bool, .bool]) (fun _ _ (c1, c2, ()) =>
+        .group (sig := []) (fun _ => .nil) fun _ =>
+          .jnz (.var c1)
+            (.ret (.imm 20, ()))
+            (.jnz (.var c2)
+              (.ret (.imm 10, ()))
+              (.ret (.imm 30, ())))) := by
+  t_kernel_rfl
+
+theorem multiArmSignDispatch_wf : multiArmSignDispatch.Wf := by t_wf_reify
+
+/-- Multi-predecessor `-1 / +1` join into a large block testing `r == 0`: `joinConstCmpFacts`
+intersects `r == -1` and `r == 1` into dominating block-entry fact `r != 0`, pruning the dead
+`r == 0` branch inside `J` without duplicating `J`'s body. -/
+def multiArmNonZeroJoin : Func [.bool, i64] [i64] := fun _ _ (c, x, ()) =>
+  .group (sig := [[i32, i64]])
+    (fun _ => .cons (fun (r, v, ()) =>
+      .let_ (op2 (.eq i32) (.var r) (.imm 0)) fun (isZ, ()) =>
+      .jnz (.var isZ)
+        (.ret (.imm 999, ()))
+        (.let_ (op2 (.add i64) (.var v) (.imm 1)) fun (v1, ()) =>
+         .let_ (op2 (.mul i64) (.var v1) (.imm 3)) fun (v2, ()) =>
+         .let_ (op2 (.xor i64) (.var v2) (.imm 7)) fun (v3, ()) =>
+         .let_ (op2 (.add i64) (.var v3) (.imm 5)) fun (v4, ()) =>
+         .ret (.var v4, ()))) .nil)
+    (fun (J, ()) =>
+      .jnz (.var c)
+        (.jump J (.imm (-1#32), .var x, ()))
+        (.jump J (.imm 1#32, .var x, ())))
+
+theorem multiArmNonZeroJoin_pc :
+    reifyFunc (Func.pathCondOpt multiArmNonZeroJoin) =
+      reifyFunc (as := [.bool, i64]) (fun _ _ (c, x, ()) =>
+        .group (sig := [[i32, i64]])
+          (fun _ => .cons (fun (_, v, ()) =>
+            .let_ (op2 (.add i64) (.var v) (.imm 1)) fun (v1, ()) =>
+            .let_ (op2 (.mul i64) (.var v1) (.imm 3)) fun (v2, ()) =>
+            .let_ (op2 (.xor i64) (.var v2) (.imm 7)) fun (v3, ()) =>
+            .let_ (op2 (.add i64) (.var v3) (.imm 5)) fun (v4, ()) =>
+            .ret (.var v4, ())) .nil)
+          (fun (J, ()) =>
+            .jnz (.var c)
+              (.jump J (.imm (-1#32), .var x, ()))
+              (.jump J (.imm 1#32, .var x, ())))) := by
+  t_kernel_rfl
+
+theorem multiArmNonZeroJoin_wf : multiArmNonZeroJoin.Wf := by t_wf_reify
+
+theorem multiArmIntersect_ok (ρ : CondThreadOptImpl.PEnv) (b : Nat)
+    (A B : List CondThreadOpt.BoolFact)
+    (h : CondThreadOptImpl.FactsOk ρ b A ∨ CondThreadOptImpl.FactsOk ρ b B) :
+    CondThreadOptImpl.FactsOk ρ b (CondThreadOpt.intersectFacts A B) :=
+  CondThreadOptImpl.intersectFacts_sound h
+
 /-! ## 3. Formal soundness & `callsOk` instantiations -/
 
 /-- Source spec of `retestLt`: memory unchanged, returns `v + 1` if `v <u curVars` else `0`. -/
@@ -351,5 +427,8 @@ def plainCtReport : List (String × Bool × Nat × Nat × Nat) :=
 #assert_std3 LeanQbeTest.T.CondThreadOptTest.retestLt_ct_spec
 #assert_std3 LeanQbeTest.T.CondThreadOptTest.constArgSplit_ct_spec
 #assert_std3 LeanQbeTest.T.CondThreadOptTest.constArgSplit_callsOk
+#assert_std3 LeanQbe.T.CondThreadOptImpl.joinCmpFacts_sound
+#assert_std3 LeanQbe.T.CondThreadOptImpl.intersectFacts_sound
+#assert_std3 LeanQbeTest.T.CondThreadOptTest.multiArmIntersect_ok
 
 end LeanQbeTest.T.CondThreadOptTest

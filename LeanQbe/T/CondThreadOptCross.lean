@@ -120,19 +120,45 @@ def joinCmpOp : CmpOp → CmpOp → Option CmpOp
   | .slt, .sgt | .sgt, .slt => some .ne
   | _, _ => none
 
-/-- Join two bitvector comparison facts on matching (or swapped) operands via `joinCmpOp`. -/
-def joinCmpFact : BoolFact → BoolFact → Option BoolFact
+/-- Join two constant-RHS bitvector comparisons on the same symbolic operand `x` (e.g.
+`x == -1` ∨ `x == 1` ↦ `x ≠ 0`, `x == -1` ∨ `x == 0` ↦ `x ≤s 0`, `x == 0` ∨ `x == 1` ↦ `x ≥s 0`
+and `x ≤u 1`), keeping only candidate facts implied by `cmpConstImplies` on both sides. -/
+def joinConstCmpFacts {w : Nat} (x : SymBits w) (o₁ : CmpOp) (c₁ : BitVec w)
+    (o₂ : CmpOp) (c₂ : BitVec w) : List BoolFact :=
+  let cMaxS := if c₁.toInt ≥ c₂.toInt then c₁ else c₂
+  let cMinS := if c₁.toInt ≤ c₂.toInt then c₁ else c₂
+  let cMaxU := if c₁.toNat ≥ c₂.toNat then c₁ else c₂
+  let cMinU := if c₁.toNat ≤ c₂.toNat then c₁ else c₂
+  let cands : List (CmpOp × BitVec w) :=
+    [(.ne, 0#w)] ++
+    (if 0 < w && cMaxS != bvIntMax w then [(.sle, cMaxS)] else []) ++
+    (if 0 < w && cMinS != BitVec.intMin w then [(.sge, cMinS)] else []) ++
+    (if cMaxU != BitVec.allOnes w then [(.ule, cMaxU)] else []) ++
+    (if cMinU != 0#w then [(.uge, cMinU)] else [])
+  cands.filterMap fun (oc, cc) =>
+    if cmpConstImplies o₁ c₁ oc cc == some true &&
+        cmpConstImplies o₂ c₂ oc cc == some true then
+      some (.cmpBits oc w x (.fkey (.imm cc)))
+    else none
+
+/-- Join two bitvector comparison facts on matching (or swapped) operands via `joinCmpOp` or
+distinct-constant range/non-zero joins via `joinConstCmpFacts`. -/
+def joinCmpFacts : BoolFact → BoolFact → List BoolFact
   | .cmpBits o₁ w₁ l₁ r₁, .cmpBits o₂ w₂ l₂ r₂ =>
     if h : w₁ = w₂ then
       let l₁' := h ▸ l₁
       let r₁' := h ▸ r₁
       if symBitsBeq l₁' l₂ && symBitsBeq r₁' r₂ then
-        (joinCmpOp o₁ o₂).map fun oj => .cmpBits oj w₂ l₂ r₂
+        ((joinCmpOp o₁ o₂).map fun oj => .cmpBits oj w₂ l₂ r₂).toList
       else if symBitsBeq l₁' r₂ && symBitsBeq r₁' l₂ then
-        (joinCmpOp o₁ o₂.swap).map fun oj => .cmpBits oj w₂ l₁' r₁'
-      else none
-    else none
-  | _, _ => none
+        ((joinCmpOp o₁ o₂.swap).map fun oj => .cmpBits oj w₂ l₁' r₁').toList
+      else if symBitsBeq l₁' l₂ then
+        match r₁', r₂ with
+        | .fkey (.imm c₁), .fkey (.imm c₂) => joinConstCmpFacts l₂ o₁ c₁ o₂ c₂
+        | _, _ => []
+      else []
+    else []
+  | _, _ => []
 
 /-- Deduplicate a `BoolFact` list by `boolFactEq`, preserving first occurrence order. -/
 def dedupFactsAux (acc : List BoolFact) : List BoolFact → List BoolFact
@@ -146,12 +172,12 @@ def dedupFacts (fs : List BoolFact) : List BoolFact :=
   dedupFactsAux [] fs
 
 /-- Semantic intersection of two `BoolFact` lists: retains facts from either side implied by the
-other (e.g. `a < b` ∧ `a ≤ b` ↦ `a ≤ b`, `a < b` ∧ `b > a` ↦ `a < b`) plus 2-way comparison joins
-(e.g. `a < b` ∨ `a == b` ↦ `a ≤ b`). -/
+other (e.g. `a < b` ∧ `a ≤ b` ↦ `a ≤ b`, `a < b` ∧ `b > a` ↦ `a < b`) plus 2-way comparison and
+constant-range joins (e.g. `a < b` ∨ `a == b` ↦ `a ≤ b`, `x == -1` ∨ `x == 1` ↦ `x ≠ 0`). -/
 def intersectFacts (a b : List BoolFact) : List BoolFact :=
   let fromA := a.filter (factImplied b)
   let fromB := b.filter (factImplied a)
-  let joined := a.flatMap fun fa => b.filterMap fun fb => joinCmpFact fa fb
+  let joined := a.flatMap fun fa => b.flatMap fun fb => joinCmpFacts fa fb
   (dedupFacts (fromA ++ fromB ++ joined)).take 48
 
 /-- True iff every fact in `sub` appears in `sup` (by `boolFactEq`). -/
@@ -308,8 +334,36 @@ def isTinyForwarderB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig 
     let c2 ← isTinyForwarderB bs
     pure (c1 + c2)
 
+/-- Heuristic check: `.group`-free resolved arm tail has `≤ emitRem` emitted pure nodes (counting
+`.elim` and resolved `.jnz` steps as `0` emitted nodes, bounded by `fuel`). -/
+def checkThreadableTail {rs : List Ty} (facts : List BoolFact) (inD : Nat)
+    (inE : Trie ((t : Ty) × PVal K t)) (outD emitRem fuel : Nat) : TFlat rs → Bool
+  | .jump _ _ | .ret _ => emitRem > 0
+  | .let_ (ts := ts) op k =>
+    match fuel with
+    | 0 => false
+    | f + 1 =>
+      let opW : Op (PVal K) ts :=
+        ⟨op.code, resolveEnvArgs inD inE op.args (fun _ => .imm default)⟩
+      match pcStep opW facts outD with
+      | .elim res =>
+        checkThreadableTail facts (inD + ts.length) (insertTupEnv inD inE res) outD emitRem f k
+      | .emit _ wrap =>
+        match emitRem with
+        | 0 => false
+        | e + 1 =>
+          checkThreadableTail facts (inD + ts.length)
+            (insertTupEnv inD inE (wrap (Tup.levels ts outD))) (outD + ts.length) e f k
+  | .jnz _ t e =>
+    match fuel with
+    | 0 => false
+    | f + 1 =>
+      checkThreadableTail facts inD inE outD emitRem f t ||
+      checkThreadableTail facts inD inE outD emitRem f e
+  | _ => false
+
 /-- Heuristic check: block head has `≤ budget` `.let_`/tiny `.group` nodes before `.jnz` with
-at least one pure `≤ 2`-node arm. -/
+at least one pure `≤ 3`-node arm or multi-way cascaded `.jnz` tail. -/
 def checkThreadableHead {rs : List Ty} (facts : List BoolFact) (inD : Nat)
     (inE : Trie ((t : Ty) × PVal K t)) (outD : Nat) (budget : Nat) : TFlat rs → Bool
   | .let_ (ts := ts) op k =>
@@ -327,10 +381,45 @@ def checkThreadableHead {rs : List Ty} (facts : List BoolFact) (inD : Nat)
     match isTinyForwarderB bs with
     | some gc => gc ≤ 4 && budget > gc && checkThreadableHead facts inD inE outD (budget - gc) k
     | none => false
-  | .jnz _ t e => (pureArmCost? 2 t).isSome || (pureArmCost? 2 e).isSome
+  | .jnz _ t e =>
+    checkThreadableTail facts inD inE outD 3 budget t ||
+    checkThreadableTail facts inD inE outD 3 budget e
   | _ => false
 
-/-- Oracle check: does jump-site `facts` resolve target block head `.jnz` to a `≤ 2`-node arm? -/
+/-- Oracle check: does a `.group`-free resolved `.jnz` arm collapse under `facts` (via `pcStep` and
+nested resolved `.jnz`s) down to `≤ emitRem` emitted pure nodes? -/
+def checkOracleResolvedTail {rs : List Ty} (facts : List BoolFact)
+    (inD : Nat) (inE : Trie ((t : Ty) × PVal K t)) (outD emitRem fuel : Nat) :
+    TFlat rs → Bool
+  | .jump _ _ | .ret _ => emitRem > 0
+  | .let_ (ts := ts) op k =>
+    match fuel with
+    | 0 => false
+    | f + 1 =>
+      let opW : Op (PVal K) ts :=
+        ⟨op.code, resolveEnvArgs inD inE op.args (fun _ => .imm default)⟩
+      match pcStep opW facts outD with
+      | .elim res =>
+        checkOracleResolvedTail facts (inD + ts.length) (insertTupEnv inD inE res) outD emitRem f k
+      | .emit _ wrap =>
+        match emitRem with
+        | 0 => false
+        | e + 1 =>
+          checkOracleResolvedTail facts (inD + ts.length)
+            (insertTupEnv inD inE (wrap (Tup.levels ts outD))) (outD + ts.length) e f k
+  | .jnz c t e =>
+    match fuel with
+    | 0 => false
+    | f + 1 =>
+      let cw := resolveEnvArg inD inE c (fun _ => .imm default)
+      match resolveBool? facts cw with
+      | some true => checkOracleResolvedTail facts inD inE outD emitRem f t
+      | some false => checkOracleResolvedTail facts inD inE outD emitRem f e
+      | none => false
+  | _ => false
+
+/-- Oracle check: does jump-site `facts` resolve target block head `.jnz` (including multi-arm
+sign/constant dispatch cascades) to a `≤ 3`-node arm? -/
 def checkOracleInlineArm {rs : List Ty} (facts : List BoolFact)
     (inD : Nat) (inE : Trie ((t : Ty) × PVal K t)) (outD : Nat) (fuel : Nat) :
     TFlat rs → Bool
@@ -350,8 +439,8 @@ def checkOracleInlineArm {rs : List Ty} (facts : List BoolFact)
   | .jnz c t e =>
     let cw := resolveEnvArg inD inE c (fun _ => .imm default)
     match resolveBool? facts cw with
-    | some true => (pureArmCost? 2 t).isSome
-    | some false => (pureArmCost? 2 e).isSome
+    | some true => checkOracleResolvedTail facts inD inE outD 3 fuel t
+    | some false => checkOracleResolvedTail facts inD inE outD 3 fuel e
     | none => false
   | _ => false
 

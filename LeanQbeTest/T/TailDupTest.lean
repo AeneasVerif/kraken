@@ -687,6 +687,119 @@ theorem badSpecPlan_rejected :
     Func.constSpecWithPlan badSpecPlan oneBlockForBadSpec = oneBlockForBadSpec := by
   t_kernel_rfl
 
+/-! ## 5c. Multi-Arm `selectConst` (`cneg`/`csel`) Compare-Join Threading (`ar_mcmp` Pattern) -/
+
+mutual
+/-- Count 32-bit `.select i32` (`cneg`) instructions across a `TFlat` AST. -/
+meta def countTFlatSelects32 {rs : List Ty} : TFlat rs → Nat
+  | .let_ ⟨.select (.bits 32), _⟩ k => 1 + countTFlatSelects32 k
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => countTFlatSelects32 k
+  | .jnz _ t e => countTFlatSelects32 t + countTFlatSelects32 e
+  | .group bs k => countTFlatSelects32B bs + countTFlatSelects32 k
+  | _ => 0
+
+meta def countTFlatSelects32B {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
+  | _, .nil => 0
+  | _, .cons b bs => countTFlatSelects32 b + countTFlatSelects32B bs
+end
+
+/-- Multi-predecessor `ar_mcmp(...) == 0` compare join: 2 equal-path jumps pass `.imm 0#32` and 3
+mismatch-path jumps pass `select (a <u b) (-1#32) 1#32`. `Func.tailDup` specializes the shared
+`0#32` clone once and duplicates `J` into the 3 `selectConst` arms so post-`tailDup` `fold` + `dceP`
+eliminates all three `cneg` (`select (-1) 1`) operations and `ult` compares. -/
+def mcmpCnegEqJoin : Func [i32, i32, i32, i32, i64] [i64] :=
+  fun _ _ (a0, b0, a1, b1, acc, ()) =>
+    .group (sig := [[i32]])
+      (fun _ =>
+        .cons (fun (r, ()) =>
+          .let_ (op2 (.eq i32) (.var r) (.imm 0)) fun (isZ, ()) =>
+          .jnz (.var isZ)
+            (.let_ (op2 (.add i64) (.var acc) (.imm 11)) fun (t1, ()) =>
+             .let_ (op2 (.mul i64) (.var t1) (.imm 3)) fun (t2, ()) =>
+             .let_ (op2 (.xor i64) (.var t2) (.imm 5)) fun (t3, ()) =>
+             .let_ (op2 (.add i64) (.var t3) (.imm 7)) fun (t4, ()) =>
+             .ret (.var t4, ()))
+            (.ret (.var acc, ()))) .nil)
+      (fun (J, ()) =>
+        .let_ (op2 (.ne i32) (.var a0) (.var b0)) fun (ne0, ()) =>
+        .jnz (.var ne0)
+          (.let_ (op2 (.ult i32) (.var a0) (.var b0)) fun (lt0, ()) =>
+           .let_ (op3 (.select i32) (.var lt0) (.imm (-1#32)) (.imm 1#32)) fun (s0, ()) =>
+           .jump J (.var s0, ()))
+          (.let_ (op2 (.eq i32) (.var a0) (.imm 0)) fun (z0, ()) =>
+           .jnz (.var z0)
+             (.jump J (.imm 0#32, ()))
+             (.let_ (op2 (.ne i32) (.var a1) (.var b1)) fun (ne1, ()) =>
+              .jnz (.var ne1)
+                (.let_ (op2 (.ult i32) (.var a1) (.var b1)) fun (lt1, ()) =>
+                 .let_ (op3 (.select i32) (.var lt1) (.imm (-1#32)) (.imm 1#32)) fun (s1, ()) =>
+                 .jump J (.var s1, ()))
+                (.let_ (op2 (.eq i32) (.var a1) (.imm 0)) fun (z1, ()) =>
+                 .jnz (.var z1)
+                   (.jump J (.imm 0#32, ()))
+                   (.let_ (op2 (.ult i32) (.var b0) (.var b1)) fun (lt2, ()) =>
+                    .let_ (op3 (.select i32) (.var lt2) (.imm (-1#32)) (.imm 1#32)) fun (s2, ()) =>
+                    .jump J (.var s2, ()))))))
+
+theorem mcmpCnegEqJoin_wf : mcmpCnegEqJoin.Wf := by t_wf_reify
+theorem mcmpCnegEqJoin_td_wf : (Func.tailDup mcmpCnegEqJoin).Wf :=
+  Func.tailDup_wf mcmpCnegEqJoin_wf
+
+#guard Func.checkTFlat (Func.tailDup mcmpCnegEqJoin) == true
+#guard countTFlatSelects32 (reifyFunc mcmpCnegEqJoin) == 3
+#guard countTFlatSelects32
+  (reifyFunc (Func.dceP (Func.fold (Func.tailDup mcmpCnegEqJoin)))) == 0
+#guard countTFlatSelects32
+  (reifyFunc (Func.dceP (Func.fold
+    (Func.tailDup mcmpCnegEqJoin { allowSelCmpJoin := false })))) == 3
+
+/-- Multi-predecessor `ar_mcmp(...) < 0` `csel` binary-search latch: 2 equal-path jumps pass
+`.imm 0#32` and 2 mismatch-path jumps pass `select (a <u b) (-1#32) 1#32`, feeding two 64-bit
+`.select`s inside `J(r)` without a head `.jnz` on `r <s 0`. -/
+def mcmpCnegCselJoin : Func [i32, i32, i64, i64] [i64] :=
+  fun _ _ (a, b, lo, hi, ()) =>
+    .group (sig := [[i32]])
+      (fun _ =>
+        .cons (fun (r, ()) =>
+          .let_ (op2 (.slt i32) (.var r) (.imm 0)) fun (isNeg, ()) =>
+          .let_ (op2 (.add i64) (.var lo) (.imm 1)) fun (lo1, ()) =>
+          .let_ (op3 (.select i64) (.var isNeg) (.var lo1) (.var lo)) fun (nlo, ()) =>
+          .let_ (op3 (.select i64) (.var isNeg) (.var hi) (.var lo)) fun (nhi, ()) =>
+          .let_ (op2 (.add i64) (.var nlo) (.var nhi)) fun (sum, ()) =>
+          .ret (.var sum, ())) .nil)
+      (fun (J, ()) =>
+        .let_ (op2 (.ne i32) (.var a) (.var b)) fun (ne0, ()) =>
+        .jnz (.var ne0)
+          (.let_ (op2 (.ult i32) (.var a) (.var b)) fun (lt0, ()) =>
+           .let_ (op3 (.select i32) (.var lt0) (.imm (-1#32)) (.imm 1#32)) fun (s0, ()) =>
+           .jump J (.var s0, ()))
+          (.let_ (op2 (.eq i32) (.var a) (.imm 0)) fun (z0, ()) =>
+           .jnz (.var z0)
+             (.jump J (.imm 0#32, ()))
+             (.let_ (op2 (.eq i32) (.var b) (.imm 0)) fun (z1, ()) =>
+              .jnz (.var z1)
+                (.jump J (.imm 0#32, ()))
+                (.let_ (op2 (.ult i32) (.var b) (.var a)) fun (lt1, ()) =>
+                 .let_ (op3 (.select i32) (.var lt1) (.imm (-1#32)) (.imm 1#32)) fun (s1, ()) =>
+                 .jump J (.var s1, ())))))
+
+theorem mcmpCnegCselJoin_wf : mcmpCnegCselJoin.Wf := by t_wf_reify
+theorem mcmpCnegCselJoin_td_wf : (Func.tailDup mcmpCnegCselJoin).Wf :=
+  Func.tailDup_wf mcmpCnegCselJoin_wf
+
+#guard Func.checkTFlat (Func.tailDup mcmpCnegCselJoin) == true
+#guard countTFlatSelects32 (reifyFunc mcmpCnegCselJoin) == 2
+#guard countTFlatSelects32
+  (reifyFunc (Func.dceP (Func.fold (Func.tailDup mcmpCnegCselJoin)))) == 0
+#guard countTFlatSelects32
+  (reifyFunc (Func.dceP (Func.fold
+    (Func.tailDup mcmpCnegCselJoin { allowSelCmpJoin := false })))) == 2
+#guard countTFlatBlocks
+  (reifyFunc (Func.dceP (Func.fold (Func.tailDup mcmpCnegCselJoin)))) == 0
+#guard countTFlatBlocks
+  (reifyFunc (Func.dceP (Func.fold
+    (Func.tailDup mcmpCnegCselJoin { allowSelCmpJoin := false })))) ≥ 1
+
 /-! ## 6. Axiom Audit (`⊆ [propext, Classical.choice, Quot.sound]`) -/
 
 #assert_std3 LeanQbe.T.Func.tailDupWithPlan_wf
@@ -705,6 +818,8 @@ theorem badSpecPlan_rejected :
   ``LeanQbeTest.T.TailDupTest.loopLatchTrampoline_td_wp,
   ``LeanQbeTest.T.TailDupTest.ttsimJoinLoop_td_wp,
   ``LeanQbeTest.T.TailDupTest.retJoinTrampoline_td_callsOk,
-  ``LeanQbeTest.T.TailDupTest.bitsConstJoin_td_callsOk]
+  ``LeanQbeTest.T.TailDupTest.bitsConstJoin_td_callsOk,
+  ``LeanQbeTest.T.TailDupTest.mcmpCnegEqJoin_td_wf,
+  ``LeanQbeTest.T.TailDupTest.mcmpCnegCselJoin_td_wf]
 
 end LeanQbeTest.T.TailDupTest
