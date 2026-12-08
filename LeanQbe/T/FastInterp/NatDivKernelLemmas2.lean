@@ -776,4 +776,319 @@ public theorem natDivModMemFast_eq_of_bnDivModPost {mem memFast memVM : ByteArra
           exact (hrefByte j hj _ hgetM').symm
 
 
+/-! ## 2b. `USize` Fast-Path Equivalence Theorems (`NatDivKernel`) -/
+
+private theorem usize_toNat_1 : (1 : USize).toNat = 1 := by
+  have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
+  change (USize.ofNat 1).toNat = 1; rw [USize.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+
+private theorem usize_toNat_64 : (64 : USize).toNat = 64 := by
+  have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
+  change (USize.ofNat 64).toNat = 64; rw [USize.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+
+private theorem zeroLimbsLEAux_congrN {mem : ByteArray} {off : USize} {n1 n2 : Nat}
+    (hn : n1 = n2) (h1 : off.toNat + n1 * 8 ≤ mem.size)
+    (h2 : off.toNat + n2 * 8 ≤ mem.size) (hsz : mem.size < USize.size) :
+    (zeroLimbsLEAux mem off n1 h1 hsz).1 = (zeroLimbsLEAux mem off n2 h2 hsz).1 := by
+  subst hn; rfl
+
+private theorem encodeLimbsIterAux_congrN {mem : ByteArray} {off : USize} {n1 n2 v : Nat}
+    (hn : n1 = n2) (h1 : off.toNat + n1 * 8 ≤ mem.size)
+    (h2 : off.toNat + n2 * 8 ≤ mem.size) (hsz : mem.size < USize.size) :
+    (encodeLimbsIterAux mem off n1 v h1 hsz).1 = (encodeLimbsIterAux mem off n2 v h2 hsz).1 := by
+  subst hn; rfl
+
+private theorem decodeLimbsLE_congr {mem : ByteArray} {o1 o2 : USize} {n1 n2 : Nat}
+    (ho : o1 = o2) (hn : n1 = n2) (h1 : o1.toNat + n1 * 8 ≤ mem.size)
+    (h2 : o2.toNat + n2 * 8 ≤ mem.size) (hsz : mem.size < USize.size) :
+    decodeLimbsLE mem o1 n1 h1 hsz = decodeLimbsLE mem o2 n2 h2 hsz := by
+  subst ho; subst hn; rfl
+
+private theorem encodeLimbsLEAux_congr {sz : Nat} {hsz : sz < USize.size} {n1 n2 : Nat}
+    {m1 m2 : ByteArray} {hm1 : m1.size = sz} {hm2 : m2.size = sz} {o1 o2 : USize} {v1 v2 : Nat}
+    (hn : n1 = n2) (hm : m1 = m2) (ho : o1 = o2) (hv : v1 = v2)
+    (h1 : o1.toNat + n1 * 8 ≤ sz) (h2 : o2.toNat + n2 * 8 ≤ sz) :
+    (encodeLimbsLEAux sz hsz n1 m1 hm1 o1 v1 h1).1 =
+      (encodeLimbsLEAux sz hsz n2 m2 hm2 o2 v2 h2).1 := by
+  subst hn; subst hm; subst ho; subst hv; rfl
+
+private theorem zeroLimbsLEAux_succ (mem : ByteArray) (off : USize) (k : Nat)
+    (h : off.toNat + k.succ * 8 ≤ mem.size) (hsz : mem.size < USize.size) :
+    (zeroLimbsLEAux mem off k.succ h hsz).1 =
+      (zeroLimbsLEAux (mem.usetUInt64LE off 0 (by omega)) (off + 8) k
+        (by rw [ByteArray.size_usetUInt64LE, natDiv_usize_add8_toNat h hsz]; omega)
+        (by rw [ByteArray.size_usetUInt64LE]; exact hsz)).1 := by
+  cases k with
+  | zero => unfold zeroLimbsLEAux; rfl
+  | succ k' => unfold zeroLimbsLEAux; rfl
+
+private theorem encodeLimbsIterAux_succ (mem : ByteArray) (off : USize) (k v : Nat)
+    (h : off.toNat + k.succ * 8 ≤ mem.size) (hsz : mem.size < USize.size) :
+    (encodeLimbsIterAux mem off k.succ v h hsz).1 =
+      if v == 0 then (zeroLimbsLEAux mem off k.succ h hsz).1
+      else
+        (encodeLimbsIterAux (mem.usetUInt64LE off (UInt64.ofNat v) (by omega)) (off + 8) k
+          (v >>> 64)
+          (by rw [ByteArray.size_usetUInt64LE, natDiv_usize_add8_toNat h hsz]; omega)
+          (by rw [ByteArray.size_usetUInt64LE]; exact hsz)).1 := by
+  cases k with
+  | zero => unfold encodeLimbsIterAux; split <;> rfl
+  | succ k' => unfold encodeLimbsIterAux; split <;> rfl
+
+public theorem zeroLimbsLEAuxUSize_eq (mem : ByteArray) (off n : USize)
+    (h : off.toNat + n.toNat * 8 ≤ mem.size) (hsz : mem.size < USize.size) :
+    (zeroLimbsLEAuxUSize mem off n h hsz).1 = (zeroLimbsLEAux mem off n.toNat h hsz).1 := by
+  unfold zeroLimbsLEAuxUSize
+  by_cases h0 : (n == 0) = true
+  · have hn0 : n.toNat = 0 := by have := beq_iff_eq.mp h0; subst this; simp
+    simp only [h0, ↓reduceDIte, hn0, zeroLimbsLEAux]
+  · have hu := natDiv_usize_add8_toNatU h0 h hsz
+    obtain ⟨k, hk⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : n.toNat ≠ 0)
+    have hfitK : off.toNat + k.succ * 8 ≤ mem.size := by rw [← hk]; exact h
+    let m1 := mem.usetUInt64LE off 0 (by omega)
+    have hm1Sz : m1.size = mem.size := ByteArray.size_usetUInt64LE mem off 0 (by omega)
+    have hih := zeroLimbsLEAuxUSize_eq m1 (off + 8) (n - 1)
+      (by rw [hm1Sz, hu.1, hu.2.2]; omega) (by rw [hm1Sz]; exact hsz)
+    rw [dite_eq_right_of_eq_false (eq_false h0)]
+    dsimp only
+    rw [hih]
+    have h1 := zeroLimbsLEAux_congrN (mem := m1) (n1 := (n - 1).toNat) (n2 := k)
+      (by rw [hu.2.2, hk]; omega)
+      (by rw [hm1Sz, hu.1, hu.2.2]; omega)
+      (by rw [hm1Sz, natDiv_usize_add8_toNat hfitK hsz]; omega)
+      (by rw [hm1Sz]; exact hsz)
+    exact h1.trans ((zeroLimbsLEAux_succ mem off k hfitK hsz).symm.trans
+      (zeroLimbsLEAux_congrN (mem := mem) (n1 := k.succ) (n2 := n.toNat) hk.symm hfitK h hsz))
+termination_by n.toNat
+decreasing_by
+  have hu := natDiv_usize_add8_toNatU h0 h hsz
+  rw [hu.2.2]; omega
+
+public theorem encodeLimbsIterAuxUSize_eq (mem : ByteArray) (off n : USize) (v : Nat)
+    (h : off.toNat + n.toNat * 8 ≤ mem.size) (hsz : mem.size < USize.size) :
+    (encodeLimbsIterAuxUSize mem off n v h hsz).1 =
+      (encodeLimbsIterAux mem off n.toNat v h hsz).1 := by
+  unfold encodeLimbsIterAuxUSize
+  by_cases h0 : (n == 0) = true
+  · have hn0 : n.toNat = 0 := by have := beq_iff_eq.mp h0; subst this; simp
+    simp only [h0, ↓reduceDIte, hn0, encodeLimbsIterAux]
+  · have hu := natDiv_usize_add8_toNatU h0 h hsz
+    obtain ⟨k, hk⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : n.toNat ≠ 0)
+    have hfitK : off.toNat + k.succ * 8 ≤ mem.size := by rw [← hk]; exact h
+    rw [dite_eq_right_of_eq_false (eq_false h0)]
+    by_cases hv : (v == 0) = true
+    · simp only [hv, ↓reduceIte]
+      have hz := zeroLimbsLEAuxUSize_eq mem off n h hsz
+      have hL := zeroLimbsLEAux_congrN (mem := mem) (n1 := n.toNat) (n2 := k.succ) hk h hfitK hsz
+      have hR : (encodeLimbsIterAux mem off k.succ v hfitK hsz).1 =
+          (zeroLimbsLEAux mem off k.succ hfitK hsz).1 := by
+        rw [encodeLimbsIterAux_succ]; simp only [hv, ↓reduceIte]
+      exact hz.trans (hL.trans (hR.symm.trans
+        (encodeLimbsIterAux_congrN (mem := mem) (n1 := k.succ) (n2 := n.toNat)
+          hk.symm hfitK h hsz)))
+    · simp only [hv, Bool.false_eq_true, ↓reduceIte]
+      let m1 := mem.usetUInt64LE off (UInt64.ofNat v) (by omega)
+      have hm1Sz : m1.size = mem.size :=
+        ByteArray.size_usetUInt64LE mem off (UInt64.ofNat v) (by omega)
+      have hih := encodeLimbsIterAuxUSize_eq m1 (off + 8) (n - 1) (v >>> 64)
+        (by rw [hm1Sz, hu.1, hu.2.2]; omega) (by rw [hm1Sz]; exact hsz)
+      rw [hih]
+      have h1 := encodeLimbsIterAux_congrN (mem := m1) (n1 := (n - 1).toNat) (n2 := k)
+        (v := v >>> 64)
+        (by rw [hu.2.2, hk]; omega)
+        (by rw [hm1Sz, hu.1, hu.2.2]; omega)
+        (by rw [hm1Sz, natDiv_usize_add8_toNat hfitK hsz]; omega)
+        (by rw [hm1Sz]; exact hsz)
+      have hR :
+          (encodeLimbsIterAux mem off k.succ v hfitK hsz).1 =
+            (encodeLimbsIterAux m1 (off + 8) k (v >>> 64)
+              (by rw [hm1Sz, natDiv_usize_add8_toNat hfitK hsz]; omega)
+              (by rw [hm1Sz]; exact hsz)).1 := by
+        rw [encodeLimbsIterAux_succ]; simp only [hv, Bool.false_eq_true, ↓reduceIte]; rfl
+      exact h1.trans (hR.symm.trans
+        (encodeLimbsIterAux_congrN (mem := mem) (n1 := k.succ) (n2 := n.toNat) (v := v)
+          hk.symm hfitK h hsz))
+termination_by n.toNat
+decreasing_by
+  have hu := natDiv_usize_add8_toNatU h0 h hsz
+  rw [hu.2.2]; omega
+
+private theorem usize_ne_0_of_gt64 {n : USize} (h64 : ¬ n ≤ 64) : ¬ (n == 0) = true := by
+  intro heq; have := beq_iff_eq.mp heq; subst this
+  exact h64 (USize.le_iff_toNat_le.mpr (by rw [usize_toNat_64]; decide))
+
+private theorem usize_ne_1_of_gt64 {n : USize} (h64 : ¬ n ≤ 64) : ¬ (n == 1) = true := by
+  intro heq; have := beq_iff_eq.mp heq; subst this
+  exact h64 (USize.le_iff_toNat_le.mpr (by rw [usize_toNat_64, usize_toNat_1]; omega))
+
+public theorem encodeLimbsLEAuxUSize_eq (sz : Nat) (hsz : sz < USize.size) (n : USize)
+    (mem : ByteArray) (hm : mem.size = sz) (off : USize) (v : Nat)
+    (h : off.toNat + n.toNat * 8 ≤ sz) :
+    (encodeLimbsLEAuxUSize sz hsz n mem hm off v h).1 =
+      (encodeLimbsLEAux sz hsz n.toNat mem hm off v h).1 := by
+  unfold encodeLimbsLEAuxUSize
+  by_cases hv : (v == 0) = true
+  · simp only [hv, ↓reduceIte, zeroLimbsLEAuxUSize_eq]
+    symm; unfold encodeLimbsLEAux; simp only [hv, ↓reduceIte]
+  · by_cases h64 : n ≤ 64
+    · have h64n : n.toNat ≤ 64 := by
+        have := USize.le_iff_toNat_le.mp h64; rwa [usize_toNat_64] at this
+      simp only [hv, Bool.false_eq_true, ↓reduceIte, h64, ↓reduceDIte, encodeLimbsIterAuxUSize_eq]
+      symm; unfold encodeLimbsLEAux
+      simp only [hv, Bool.false_eq_true, ↓reduceIte, h64n, ↓reduceDIte]
+    · have h64n : ¬ n.toNat ≤ 64 := fun hn =>
+        h64 (USize.le_iff_toNat_le.mpr (by rw [usize_toNat_64]; exact hn))
+      have hmP := natDiv_usize_mid_props (usize_ne_0_of_gt64 h64) (usize_ne_1_of_gt64 h64)
+      have hmul := natDiv_usize_add_mid_mul8 h hsz (Nat.le_of_lt hmP.2.2.1)
+      have hhiOff : off + ((n >>> 1) <<< 3) = off + USize.ofNat (n.toNat / 2 * 8) := by
+        apply USize.toNat.inj
+        rw [hmul.2, natDiv_usize_add_mul8_toNat (Nat.div_le_self n.toNat 2) h hsz, hmP.1]
+      simp only [eq_false hv, ↓reduceIte]
+      rw [dite_eq_right_of_eq_false (eq_false h64)]
+      have hloV : v - (v >>> ((n >>> 1).toNat * 64)) <<< ((n >>> 1).toNat * 64) =
+          v - (v >>> (n.toNat / 2 * 64)) <<< (n.toNat / 2 * 64) := by rw [hmP.1]
+      have hhiV : v >>> ((n >>> 1).toNat * 64) = v >>> (n.toNat / 2 * 64) := by rw [hmP.1]
+      have hdiff : (n - (n >>> 1)).toNat = n.toNat - n.toNat / 2 :=
+        hmP.2.2.2.1.trans (by rw [hmP.1])
+      have hr1 : (encodeLimbsLEAuxUSize sz hsz (n >>> 1) mem hm off
+          (v - (v >>> ((n >>> 1).toNat * 64)) <<< ((n >>> 1).toNat * 64)) (by omega)).1 =
+          (encodeLimbsLEAux sz hsz (n.toNat / 2) mem hm off
+            (v - (v >>> (n.toNat / 2 * 64)) <<< (n.toNat / 2 * 64)) (by omega)).1 :=
+        (encodeLimbsLEAuxUSize_eq sz hsz (n >>> 1) mem hm off _ _).trans
+          (encodeLimbsLEAux_congr hmP.1 rfl rfl hloV _ _)
+      have hres1Sz : (encodeLimbsLEAuxUSize sz hsz (n >>> 1) mem hm off
+          (v - (v >>> ((n >>> 1).toNat * 64)) <<< ((n >>> 1).toNat * 64))
+          (by omega)).1.size = sz :=
+        (encodeLimbsLEAuxUSize sz hsz (n >>> 1) mem hm off _ _).2
+      have hres1'Sz : (encodeLimbsLEAux sz hsz (n.toNat / 2) mem hm off
+          (v - (v >>> (n.toNat / 2 * 64)) <<< (n.toNat / 2 * 64)) (by omega)).1.size = sz :=
+        (encodeLimbsLEAux sz hsz (n.toNat / 2) mem hm off _ _).2
+      have hr2 : (encodeLimbsLEAuxUSize sz hsz (n - (n >>> 1))
+          (encodeLimbsLEAuxUSize sz hsz (n >>> 1) mem hm off
+            (v - (v >>> ((n >>> 1).toNat * 64)) <<< ((n >>> 1).toNat * 64)) (by omega)).1
+          hres1Sz (off + ((n >>> 1) <<< 3)) (v >>> ((n >>> 1).toNat * 64))
+          (by rw [hmul.2]; omega)).1 =
+          (encodeLimbsLEAux sz hsz (n.toNat - n.toNat / 2)
+            (encodeLimbsLEAux sz hsz (n.toNat / 2) mem hm off
+              (v - (v >>> (n.toNat / 2 * 64)) <<< (n.toNat / 2 * 64)) (by omega)).1
+            hres1'Sz (off + USize.ofNat (n.toNat / 2 * 8)) (v >>> (n.toNat / 2 * 64))
+            (by rw [natDiv_usize_add_mul8_toNat (Nat.div_le_self n.toNat 2) h hsz]; omega)).1 :=
+        (encodeLimbsLEAuxUSize_eq sz hsz (n - (n >>> 1)) _ hres1Sz
+          (off + ((n >>> 1) <<< 3)) (v >>> ((n >>> 1).toNat * 64)) _).trans
+          (encodeLimbsLEAux_congr hdiff hr1 hhiOff hhiV _ _)
+      refine hr2.trans ?_
+      symm; rw [encodeLimbsLEAux]
+      simp only [hv, Bool.false_eq_true, ↓reduceIte, h64n, ↓reduceDIte]
+termination_by n.toNat
+decreasing_by
+  · exact (natDiv_usize_mid_props (usize_ne_0_of_gt64 h64) (usize_ne_1_of_gt64 h64)).2.2.1
+  · exact (natDiv_usize_mid_props (usize_ne_0_of_gt64 h64) (usize_ne_1_of_gt64 h64)).2.2.2.2
+
+public theorem decodeLimbsLEUSize_eq (mem : ByteArray) (off n : USize)
+    (h : off.toNat + n.toNat * 8 ≤ mem.size) (hsz : mem.size < USize.size) :
+    decodeLimbsLEUSize mem off n h hsz = decodeLimbsLE mem off n.toNat h hsz := by
+  unfold decodeLimbsLEUSize
+  by_cases h0 : (n == 0) = true
+  · have hn0 : n.toNat = 0 := by have := beq_iff_eq.mp h0; subst this; simp
+    simp only [h0, ↓reduceDIte, hn0, decodeLimbsLE]
+  · have hn0 : n.toNat ≠ 0 := fun hz => h0 (beq_iff_eq.mpr (USize.toNat.inj (by simpa using hz)))
+    by_cases h1 : (n == 1) = true
+    · have hn1 : n.toNat = 1 := by
+        have := beq_iff_eq.mp h1; subst this; exact usize_toNat_1
+      simp only [h0, h1, ↓reduceDIte]
+      symm; unfold decodeLimbsLE; simp [hn1]
+    · have hn1 : n.toNat ≠ 1 := fun ho =>
+        h1 (beq_iff_eq.mpr (USize.toNat.inj (by rw [ho, usize_toNat_1])))
+      have hm := natDiv_usize_mid_props h0 h1
+      have hmul := natDiv_usize_add_mid_mul8 h hsz (Nat.le_of_lt hm.2.2.1)
+      have hhiOff : off + ((n >>> 1) <<< 3) = off + USize.ofNat (n.toNat / 2 * 8) := by
+        apply USize.toNat.inj
+        rw [hmul.2, natDiv_usize_add_mul8_toNat (Nat.div_le_self n.toNat 2) h hsz, hm.1]
+      rw [dite_eq_right_of_eq_false (eq_false h0), dite_eq_right_of_eq_false (eq_false h1)]
+      dsimp only
+      have hlo : decodeLimbsLEUSize mem off (n >>> 1) (by omega) hsz =
+          decodeLimbsLE mem off (n.toNat / 2) (by omega) hsz :=
+        (decodeLimbsLEUSize_eq mem off (n >>> 1) (by omega) hsz).trans
+          (decodeLimbsLE_congr rfl hm.1 _ _ hsz)
+      have hdiff : (n - (n >>> 1)).toNat = n.toNat - n.toNat / 2 :=
+        hm.2.2.2.1.trans (by rw [hm.1])
+      have hhi : decodeLimbsLEUSize mem (off + ((n >>> 1) <<< 3)) (n - (n >>> 1))
+          (by rw [hmul.2]; omega) hsz =
+          decodeLimbsLE mem (off + USize.ofNat (n.toNat / 2 * 8)) (n.toNat - n.toNat / 2)
+            (by rw [natDiv_usize_add_mul8_toNat (Nat.div_le_self n.toNat 2) h hsz]; omega)
+            hsz :=
+        (decodeLimbsLEUSize_eq mem (off + ((n >>> 1) <<< 3)) (n - (n >>> 1))
+          (by rw [hmul.2]; omega) hsz).trans
+          (decodeLimbsLE_congr hhiOff hdiff _ _ hsz)
+      symm; unfold decodeLimbsLE
+      rw [dite_eq_right_of_eq_false (eq_false hn0), dite_eq_right_of_eq_false (eq_false hn1)]
+      dsimp only; rw [hlo, hhi, hm.1]
+termination_by n.toNat
+decreasing_by
+  · exact (natDiv_usize_mid_props h0 h1).2.2.1
+  · exact (natDiv_usize_mid_props h0 h1).2.2.2.2
+
+public theorem natDivModMemFastUSize_eq (mem : ByteArray) (hsz : mem.size < USize.size)
+    (a na b nb q r : UInt64) :
+    natDivModMemFastUSize mem hsz a na b nb q r = natDivModMemFast mem hsz a na b nb q r := by
+  unfold natDivModMemFastUSize natDivModMemFast
+  by_cases hcu : natDivModRangesOk (natDivU64Size mem) a na b nb q r = true
+  · have hcore : natDivModRangesOk mem.size.toUInt64 a na b nb q r = true :=
+      natDivU64Size_eq hsz ▸ hcu
+    simp only [hcu, hcore, ↓reduceDIte]
+    split
+    · have hr : (na < natDivModMaxLimbs) ∧ (nb < natDivModMaxLimbs) := by
+        unfold natDivModRangesOk at hcore
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hcore
+        exact ⟨hcore.1.1.1.1.1.1.1.1.1.1.1.1.2, hcore.1.1.1.1.1.1.1.1.1.1.2⟩
+      have haU := natDiv_u64_toUSize_of_lt_maxLimbs hr.1
+      have hbU := natDiv_u64_toUSize_of_lt_maxLimbs hr.2
+      have haDec : decodeLimbsLEUSize mem a.toUSize na.toUSize
+          (by rw [haU]; exact natDivMod_a_lt hsz hcore) hsz =
+          decodeLimbsLE mem a.toUSize na.toNat (natDivMod_a_lt hsz hcore) hsz :=
+        (decodeLimbsLEUSize_eq ..).trans (decodeLimbsLE_congr rfl haU _ _ hsz)
+      have hbDec : decodeLimbsLEUSize mem b.toUSize nb.toUSize
+          (by rw [hbU]; exact natDivMod_b_lt hsz hcore) hsz =
+          decodeLimbsLE mem b.toUSize nb.toNat (natDivMod_b_lt hsz hcore) hsz :=
+        (decodeLimbsLEUSize_eq ..).trans (decodeLimbsLE_congr rfl hbU _ _ hsz)
+      let qU := decodeLimbsLEUSize mem a.toUSize na.toUSize
+          (by rw [haU]; exact natDivMod_a_lt hsz hcore) hsz /
+        decodeLimbsLEUSize mem b.toUSize nb.toUSize
+          (by rw [hbU]; exact natDivMod_b_lt hsz hcore) hsz
+      let qN := decodeLimbsLE mem a.toUSize na.toNat (natDivMod_a_lt hsz hcore) hsz /
+        decodeLimbsLE mem b.toUSize nb.toNat (natDivMod_b_lt hsz hcore) hsz
+      have hqEq : qU = qN := by dsimp only [qU, qN]; rw [haDec, hbDec]
+      let rU := decodeLimbsLEUSize mem a.toUSize na.toUSize
+          (by rw [haU]; exact natDivMod_a_lt hsz hcore) hsz -
+        qU * decodeLimbsLEUSize mem b.toUSize nb.toUSize
+          (by rw [hbU]; exact natDivMod_b_lt hsz hcore) hsz
+      let rN := decodeLimbsLE mem a.toUSize na.toNat (natDivMod_a_lt hsz hcore) hsz -
+        qN * decodeLimbsLE mem b.toUSize nb.toNat (natDivMod_b_lt hsz hcore) hsz
+      have hrEq : rU = rN := by dsimp only [rU, rN]; rw [haDec, hbDec, hqEq]
+      have hr1 : (encodeLimbsLEAuxUSize mem.size hsz na.toUSize mem rfl q.toUSize qU
+          (by rw [haU]; exact natDivMod_q_lt hsz hcore)).1 =
+          (encodeLimbsLEAux mem.size hsz na.toNat mem rfl q.toUSize qN
+            (natDivMod_q_lt hsz hcore)).1 :=
+        (encodeLimbsLEAuxUSize_eq ..).trans (encodeLimbsLEAux_congr haU rfl rfl hqEq _ _)
+      have haq : (encodeLimbsLEAuxUSize mem.size hsz na.toUSize mem rfl q.toUSize qU
+          (by rw [haU]; exact natDivMod_q_lt hsz hcore)).1.size = mem.size :=
+        (encodeLimbsLEAuxUSize mem.size hsz na.toUSize mem rfl q.toUSize qU _).2
+      have haq' : (encodeLimbsLEAux mem.size hsz na.toNat mem rfl q.toUSize qN
+          (natDivMod_q_lt hsz hcore)).1.size = mem.size :=
+        (encodeLimbsLEAux mem.size hsz na.toNat mem rfl q.toUSize qN _).2
+      have hr2 : (encodeLimbsLEAuxUSize mem.size hsz nb.toUSize
+          (encodeLimbsLEAuxUSize mem.size hsz na.toUSize mem rfl q.toUSize qU
+            (by rw [haU]; exact natDivMod_q_lt hsz hcore)).1 haq r.toUSize rU
+          (by rw [hbU]; exact natDivMod_r_lt hsz hcore)).1 =
+          (encodeLimbsLEAux mem.size hsz nb.toNat
+            (encodeLimbsLEAux mem.size hsz na.toNat mem rfl q.toUSize qN
+              (natDivMod_q_lt hsz hcore)).1 haq' r.toUSize rN
+            (natDivMod_r_lt hsz hcore)).1 :=
+        (encodeLimbsLEAuxUSize_eq ..).trans (encodeLimbsLEAux_congr hbU hr1 rfl hrEq _ _)
+      exact congrArg some hr2
+    · rfl
+  · have hcore : ¬ natDivModRangesOk mem.size.toUInt64 a na b nb q r = true :=
+      fun h => hcu (natDivU64Size_eq hsz ▸ h)
+    rw [dite_eq_right_of_eq_false (eq_false hcu), dite_eq_right_of_eq_false (eq_false hcore)]
+
 end LeanQbe.T.FastInterp
