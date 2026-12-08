@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.FastInterp.KernelProofBase
+public import LeanQbe.T.FastInterp.MemKernelLin
 
 /-!
 # End-to-End Soundness Proofs for `MemKernel` (`LeanQbe.T.FastInterp.MemKernelLemmas`)
@@ -1793,10 +1794,10 @@ private theorem checkMemKernelAt_cases {fns : Array FnInfo} {fn : FnInfo} {slice
           simp only [hs] at hchk; obtain ⟨latch, hm⟩ := findMemRotLatchAux_sound hf
           exact Or.inr ⟨latch, linfo, stBody, stEnd, hm, he, hs, validateMemState_props hchk⟩
 
-private theorem withMemSlotHi_some {α : Type} {hi : ByteArray} {hhi : hi.size < USize.size}
-    {s : Slot} {k : UInt64 → Frame.SlotOk hi s → Option α} {r : α}
-    (h : withMemSlotHi hi hhi s k = some r) :
-    ∃ hs : Frame.SlotOk hi s, k (getSlotD hi s) hs = some r := by
+private theorem withMemSlotHi_ok {hi mem hi' mem' : ByteArray} {hhi : hi.size < USize.size}
+    {s : Slot} {k : UInt64 → Frame.SlotOk hi s → KernelLinOut Unit}
+    (h : withMemSlotHi hi hhi s (fun _ => KernelLinOut.fallback hi mem) k = .ok () hi' mem') :
+    ∃ hs : Frame.SlotOk hi s, k (getSlotD hi s) hs = .ok () hi' mem' := by
   unfold withMemSlotHi at h; split at h; rotate_left; cases h
   rename_i hm; dsimp only at h
   have hs : Frame.SlotOk hi s := (memSlotByteOkU_iff hhi).mp hm
@@ -1805,25 +1806,26 @@ private theorem withMemSlotHi_some {α : Type} {hi : ByteArray} {hhi : hi.size <
 private def evalOptSlotD (s? : Option Slot) (hi : ByteArray) : UInt64 :=
   match s? with | none => 0 | some s => getSlotD hi s
 
-private theorem withMemOptSlotHi_some {α : Type} {hi : ByteArray} {hhi : hi.size < USize.size}
-    {s? : Option Slot} {k : UInt64 → Option α} {r : α}
-    (h : withMemOptSlotHi hi hhi s? k = some r) :
-    k (evalOptSlotD s? hi) = some r := by
+private theorem withMemOptSlotHi_ok {hi mem hi' mem' : ByteArray} {hhi : hi.size < USize.size}
+    {s? : Option Slot} {k : UInt64 → KernelLinOut Unit}
+    (h : withMemOptSlotHi hi hhi s? (fun _ => KernelLinOut.fallback hi mem) k = .ok () hi' mem') :
+    k (evalOptSlotD s? hi) = .ok () hi' mem' := by
   cases s? with
   | none => exact h
   | some s =>
     unfold withMemOptSlotHi at h; dsimp only at h
-    obtain ⟨_, h'⟩ := withMemSlotHi_some h; exact h'
+    obtain ⟨_, h'⟩ := withMemSlotHi_ok h; exact h'
 
-private theorem withLimHi_some {α : Type} {hi : ByteArray} {hhi : hi.size < USize.size}
-    (lim : MemLim) (k : UInt64 → Option α) {r : α}
+private theorem withLimHi_ok {hi mem hi' mem' : ByteArray} {hhi : hi.size < USize.size}
+    (lim : MemLim) (k : UInt64 → KernelLinOut Unit)
     (h : (match lim with
       | .imm v => k v
-      | .slot sL => withMemSlotHi hi hhi sL fun v _ => k v) = some r) :
-    k (evalLimSlotD lim hi) = some r := by
+      | .slot sL => withMemSlotHi hi hhi sL (fun _ => KernelLinOut.fallback hi mem)
+          fun v _ => k v) = .ok () hi' mem') :
+    k (evalLimSlotD lim hi) = .ok () hi' mem' := by
   cases lim with
   | imm v => exact h
-  | slot sL => obtain ⟨_, h'⟩ := withMemSlotHi_some h; exact h'
+  | slot sL => obtain ⟨_, h'⟩ := withMemSlotHi_ok h; exact h'
 
 private def applyKernelSlots (desc : MemKernelDesc) (iEnd dstIdx0 nU64 : UInt64)
     (get : Slot → UInt64) (s : Slot) : UInt64 :=
@@ -1871,14 +1873,15 @@ private theorem execMemKernelCore_unpack {desc : MemKernelDesc}
     (htc : computeTripCount? (getSlotD hi desc.sIdx) (evalLimSlotD desc.lim hi)
       desc.inclusive desc.idx32 desc.isRotated = some (nU64, iEnd))
     (dstIdx0 : UInt64) (hasDstUpd : Bool) (sO : Slot)
-    (hsO : hasDstUpd = true → Frame.SlotOk hi sO) (oEnd : UInt64)
+    (hsO : hasDstUpd = true → Frame.SlotOk hi sO)
+    (hfix : memConstFixupOkU desc.constFixup? hi.usize = true) (oEnd : UInt64)
     (hdst0 : dstIdx0 = getSlotD hi (desc.sDstIdx?.getD desc.sIdx))
     (hdstNone : desc.sDstIdx? = none → dstIdx0 = getSlotD hi desc.sIdx ∧ hasDstUpd = false)
     (hdstSome : ∀ sO', desc.sDstIdx? = some sO' → hasDstUpd = true ∧ sO = sO' ∧
       oEnd = dstIdx0 + nU64 ∧ checkDstIdxWrap dstIdx0 nU64 desc.idx32 = true)
     (hrun : execMemKernelCore desc hi mem hhi hmem (getSlotD hi desc.sIdx)
         (getSlotD hi desc.dst.sBase) (evalOptSlotD desc.dst.sOff? hi) dstIdx0
-        hasDstUpd sO hsIdx hsO nU64 iEnd oEnd = some (hi', mem')) :
+        hasDstUpd sO hsIdx hsO hfix nU64 iEnd oEnd = .ok () hi' mem') :
     ∃ (hmem' : mem.size < USize.size) (nU64' iEnd' : UInt64),
       hi'.size = hi.size ∧ mem'.size = mem.size ∧
       computeTripCount? (getSlotD hi desc.sIdx) (evalLimSlotD desc.lim hi)
@@ -1905,7 +1908,7 @@ private theorem execMemKernelCore_unpack {desc : MemKernelDesc}
              (∀ sO, desc.sDstIdx? = some sO → sC ≠ sO)) →
            getSlotD hi' s = applyKernelSlots desc iEnd' dstIdx0' nU64' (getSlotD hi) s))) := by
   unfold execMemKernelCore at hrun; dsimp only at hrun
-  obtain ⟨dstStart, hdarRaw, hrun⟩ := withAddrRangeU64_some hrun
+  obtain ⟨dstStart, hdarRaw, hrun⟩ := withAddrRangeU64_ok hrun
   have hdar' : checkAddrRangeU64 mem.size.toUInt64 desc.width dstIdx0 nU64
       (getSlotD hi desc.dst.sBase) (evalOptSlotD desc.dst.sOff? hi)
       desc.dst.disp desc.dst.sOff?.isSome desc.dst.off32 = some dstStart := by
@@ -1933,31 +1936,29 @@ private theorem execMemKernelCore_unpack {desc : MemKernelDesc}
       rw [hhi2Eq]
       exact ⟨(Frame.set_size ..).trans hhi1Sz,
         fun s => getSlotD_set _ (by rw [hhi1Sz]; exact hhi)⟩
-  have hFinish : ∀ mOut, (match desc.constFixup? with
-        | none => some (hi2, mOut)
+  have hFinish : ∀ mOut, (match hcf : desc.constFixup? with
+        | none => KernelLinOut.ok () hi2 mOut
         | some (sC, cVal) =>
-          match hc : memSlotByteOkU hi2.usize sC.toUSize with
-          | false => none
-          | true =>
-            have hhi2 : hi2.size < USize.size := hhi2P.1 ▸ hhi
-            have hsC : Frame.SlotOk hi2 sC := (memSlotByteOkU_iff hhi2).mp hc
-            some (Frame.set hi2 sC cVal hsC hhi2, mOut)) = some (hi', mem') →
+          have hhi2 : hi2.size < USize.size := hhi2P.1 ▸ hhi
+          have hsC0 : sC.toNat * 8 + 7 < hi.size :=
+            (memSlotByteOkU_iff hhi).mp (by simpa [memConstFixupOkU, hcf] using hfix)
+          have hsC : Frame.SlotOk hi2 sC := by unfold Frame.SlotOk; rw [hhi2P.1]; exact hsC0
+          KernelLinOut.ok () (Frame.set hi2 sC cVal hsC hhi2) mOut) = .ok () hi' mem' →
       mOut = mem' ∧ hi'.size = hi.size ∧ ∀ s, getSlotD hi' s = match desc.constFixup? with
       | none => getSlotD hi2 s | some (sC, cVal) => if s = sC then cVal else getSlotD hi2 s := by
     intro mOut hm
-    cases hcf : desc.constFixup? with
-    | none =>
-      rw [hcf] at hm; simp only [Option.some.injEq, Prod.mk.injEq] at hm
-      exact ⟨hm.2, hm.1 ▸ hhi2P.1, fun _ => hm.1 ▸ rfl⟩
-    | some p =>
-      rcases p with ⟨sC, cVal⟩; rw [hcf] at hm; dsimp only at hm
-      split at hm
-      · cases hm
-      · rename_i hc; simp only [Option.some.injEq, Prod.mk.injEq] at hm
-        have hhi2 : hi2.size < USize.size := hhi2P.1 ▸ hhi
-        have hsC : Frame.SlotOk hi2 sC := (memSlotByteOkU_iff hhi2).mp hc
-        exact ⟨hm.2, hm.1 ▸ (Frame.set_size ..).trans hhi2P.1,
-          fun s => hm.1 ▸ getSlotD_set hsC hhi2⟩
+    split at hm
+    · rename_i hcf
+      simp only [KernelLinOut.ok.injEq, true_and] at hm
+      exact ⟨hm.2, hm.1 ▸ hhi2P.1, fun _ => by simp only [hcf]; exact hm.1 ▸ rfl⟩
+    · rename_i sC cVal hcf
+      simp only [KernelLinOut.ok.injEq, true_and] at hm
+      have hhi2 : hi2.size < USize.size := hhi2P.1 ▸ hhi
+      have hsC0 : sC.toNat * 8 + 7 < hi.size :=
+        (memSlotByteOkU_iff hhi).mp (by simpa [memConstFixupOkU, hcf] using hfix)
+      have hsC : Frame.SlotOk hi2 sC := by unfold Frame.SlotOk; rw [hhi2P.1]; exact hsC0
+      exact ⟨hm.2, hm.1 ▸ (Frame.set_size ..).trans hhi2P.1,
+        fun s => by simp only [hcf]; exact hm.1 ▸ getSlotD_set hsC hhi2⟩
   have mkSlots : hi'.size = hi.size → (∀ s, getSlotD hi' s = match desc.constFixup? with
         | none => getSlotD hi2 s | some (sC, cVal) => if s = sC then cVal else getSlotD hi2 s) →
       ∀ s, (∀ sO', desc.sDstIdx? = some sO' → sO' ≠ desc.sIdx) →
@@ -1971,19 +1972,18 @@ private theorem execMemKernelCore_unpack {desc : MemKernelDesc}
     rw [hop] at hrun; dsimp only at hrun
     have hmS : ∃ mOut, mOut = runMemSet desc.width (evalValSrcD valSrc hi)
           dstStart nU64.toNat mem hmem hfitD ∧
-        (match desc.constFixup? with
-          | none => some (hi2, mOut)
+        (match hcf : desc.constFixup? with
+          | none => KernelLinOut.ok () hi2 mOut
           | some (sC, cVal) =>
-            match hc : memSlotByteOkU hi2.usize sC.toUSize with
-            | false => none
-            | true =>
-              have hhi2 : hi2.size < USize.size := hhi2P.1 ▸ hhi
-              have hsC : Frame.SlotOk hi2 sC := (memSlotByteOkU_iff hhi2).mp hc
-              some (Frame.set hi2 sC cVal hsC hhi2, mOut)) = some (hi', mem') := by
+            have hhi2 : hi2.size < USize.size := hhi2P.1 ▸ hhi
+            have hsC0 : sC.toNat * 8 + 7 < hi.size :=
+              (memSlotByteOkU_iff hhi).mp (by simpa [memConstFixupOkU, hcf] using hfix)
+            have hsC : Frame.SlotOk hi2 sC := by unfold Frame.SlotOk; rw [hhi2P.1]; exact hsC0
+            KernelLinOut.ok () (Frame.set hi2 sC cVal hsC hhi2) mOut) = .ok () hi' mem' := by
       cases valSrc with
       | const c => refine ⟨_, by rw [runMemSetU_eq_seq, ← runMemSet_eq_seq]; rfl, hrun⟩
       | slot sV =>
-        obtain ⟨_, hrun'⟩ := withMemSlotHi_some hrun
+        obtain ⟨_, hrun'⟩ := withMemSlotHi_ok hrun
         refine ⟨_, by rw [runMemSetU_eq_seq, ← runMemSet_eq_seq]; rfl, hrun'⟩
     rcases hmS with ⟨mOut, hmEqU, hfRun⟩
     obtain ⟨hmEq, hhi'Sz, hhi'Get⟩ := hFinish mOut hfRun; subst hmEq
@@ -1995,9 +1995,9 @@ private theorem execMemKernelCore_unpack {desc : MemKernelDesc}
         (fun _ h => by cases h), mkSlots hhi'Sz hhi'Get⟩⟩
   | memcpy src =>
     rw [hop] at hrun; dsimp only at hrun
-    obtain ⟨_, hrun⟩ := withMemSlotHi_some hrun
-    have hrun := withMemOptSlotHi_some hrun
-    obtain ⟨srcStart, hsarRaw, hrun⟩ := withAddrRangeU64_some hrun
+    obtain ⟨_, hrun⟩ := withMemSlotHi_ok hrun
+    have hrun := withMemOptSlotHi_ok hrun
+    obtain ⟨srcStart, hsarRaw, hrun⟩ := withAddrRangeU64_ok hrun
     have hsar' : checkAddrRangeU64 mem.size.toUInt64 desc.width (getSlotD hi desc.sIdx) nU64
         (getSlotD hi src.sBase) (evalOptSlotD src.sOff? hi)
         src.disp src.sOff?.isSome src.off32 = some srcStart := by
@@ -2005,14 +2005,17 @@ private theorem execMemKernelCore_unpack {desc : MemKernelDesc}
     by_cases hno : checkNoOverlapU64 dstStart srcStart (nU64 <<< desc.width.shift.toUInt64) = true
     · simp only [hno, ↓reduceIte] at hrun
       obtain ⟨hmEq, hhi'Sz, hhi'Get⟩ := hFinish _ hrun
+      have hfitS : srcStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+        checkAddrRangeU64_fit hmem hsar'
       have hmEqU : mem' = runMemCpy desc.width dstStart srcStart nU64.toNat mem := by
         rw [← hmEq]
-        exact runMemCpyU_eq desc.width dstStart srcStart nU64 mem hmem
-          (by have hfitS := checkAddrRangeU64_fit hmem hsar'; omega)
+        exact runMemCpyU_eq desc.width dstStart srcStart nU64 mem hmem hfitD hfitS
+      have husz : USize.size ≤ 2 ^ 64 := USize.size_le
+      have hno' := hno
+      rw [u64_shl_width_eq desc.width nU64 (by omega)] at hno'
       have hmSz : mem'.size = mem.size := by
-        rw [hmEqU]; unfold runMemCpy; dsimp only; split; rfl
-        exact copySlice_inBounds_size mem mem srcStart.toNat dstStart.toNat
-          (nU64.toNat * desc.width.bytes) (checkAddrRangeU64_fit hmem hsar') hfitD
+        rw [hmEqU, runMemCpy_eq_seq desc.width dstStart srcStart nU64.toNat mem hmem hfitD hfitS
+          hno', seqMemCpyBA_size]
       exact ⟨hmem, nU64, iEnd, hhi'Sz, hmSz, htc,
         Or.inr ⟨hn0, dstIdx0, dstStart, srcStart, hdst0,
           fun h => (hdstNone h).1, fun sO' h => (hdstSome sO' h).2.2.2, hdar',
@@ -2022,7 +2025,7 @@ private theorem execMemKernelCore_unpack {desc : MemKernelDesc}
 
 private theorem execMemKernelHi_unpack {desc : MemKernelDesc}
     {hi mem hi' mem' : ByteArray} {hhi : hi.size < USize.size}
-    (hrun : execMemKernelHi desc hi mem hhi = some (hi', mem')) :
+    (hrun : execMemKernelHi desc hi mem hhi = .ok () hi' mem') :
     ∃ (hmem : mem.size < USize.size) (nU64 iEnd : UInt64),
       hi'.size = hi.size ∧ mem'.size = mem.size ∧
       computeTripCount? (getSlotD hi desc.sIdx) (evalLimSlotD desc.lim hi)
@@ -2051,10 +2054,12 @@ private theorem execMemKernelHi_unpack {desc : MemKernelDesc}
   unfold execMemKernelHi at hrun
   by_cases hmem : mem.size < USize.size; rotate_left; simp [hmem] at hrun
   simp only [hmem, ↓reduceDIte] at hrun
-  obtain ⟨hsIdx, hrun⟩ := withMemSlotHi_some hrun
-  have hrun := withLimHi_some desc.lim _ hrun
-  obtain ⟨_, hrun⟩ := withMemSlotHi_some hrun
-  have hrun := withMemOptSlotHi_some hrun
+  obtain ⟨hsIdx, hrun⟩ := withMemSlotHi_ok hrun
+  split at hrun; rotate_left; cases hrun
+  rename_i hfix
+  have hrun := withLimHi_ok desc.lim _ hrun
+  obtain ⟨_, hrun⟩ := withMemSlotHi_ok hrun
+  have hrun := withMemOptSlotHi_ok hrun
   rw [withTripCount_eq] at hrun
   obtain ⟨nU64, iEnd, htc⟩ : ∃ nU64 iEnd, computeTripCount? (getSlotD hi desc.sIdx)
       (evalLimSlotD desc.lim hi) desc.inclusive desc.idx32 desc.isRotated = some (nU64, iEnd) := by
@@ -2064,7 +2069,7 @@ private theorem execMemKernelHi_unpack {desc : MemKernelDesc}
     | some p => exact ⟨p.1, p.2, rfl⟩
   rw [htc] at hrun; dsimp only at hrun
   by_cases hn0 : (nU64 == 0) = true
-  · simp only [hn0, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hrun
+  · simp only [hn0, ↓reduceIte, KernelLinOut.ok.injEq, true_and] at hrun
     exact ⟨hmem, nU64, iEnd, hrun.1 ▸ rfl, hrun.2 ▸ rfl, htc,
       Or.inl ⟨beq_iff_eq.mp hn0, hrun.1.symm, hrun.2.symm⟩⟩
   simp only [Bool.eq_false_iff.mpr hn0, Bool.false_eq_true, ↓reduceIte] at hrun
@@ -2074,14 +2079,14 @@ private theorem execMemKernelHi_unpack {desc : MemKernelDesc}
   rcases hDstUnpack with hsd | ⟨sO', hsd⟩
   · rw [hsd] at hrun; dsimp only at hrun
     exact execMemKernelCore_unpack hmem hsIdx nU64 iEnd hn0' htc (getSlotD hi desc.sIdx) false
-      0 (fun h => Bool.noConfusion h) 0 (by simp [hsd]) (fun _ => ⟨rfl, rfl⟩)
+      0 (fun h => Bool.noConfusion h) hfix 0 (by simp [hsd]) (fun _ => ⟨rfl, rfl⟩)
       (fun _ h => by cases (hsd.symm.trans h)) hrun
   · rw [hsd] at hrun; dsimp only at hrun
-    obtain ⟨hso, hrun⟩ := withMemSlotHi_some hrun
+    obtain ⟨hso, hrun⟩ := withMemSlotHi_ok hrun
     by_cases hw : checkDstIdxWrap (getSlotD hi sO') nU64 desc.idx32 = true
     · simp only [hw, ↓reduceIte] at hrun
       exact execMemKernelCore_unpack hmem hsIdx nU64 iEnd hn0' htc (getSlotD hi sO') true sO'
-        (fun _ => hso) (getSlotD hi sO' + nU64) (by simp [hsd])
+        (fun _ => hso) hfix (getSlotD hi sO' + nU64) (by simp [hsd])
         (fun h => by cases (hsd.symm.trans h))
         (fun _ h => by cases Option.some.inj (hsd.symm.trans h); exact ⟨rfl, rfl, rfl, hw⟩) hrun
     · simp [hw] at hrun
@@ -2093,7 +2098,7 @@ private theorem checkMemKernelAt_localSteps_sound {P : Prog} {fn : FnInfo} {slic
     (hslice : slice = extractSlice P.code fn)
     (hchk : checkMemKernelAt P.fns fn slice liveIn desc.headerOff = some desc)
     (hpc : pc.toNat = fn.entry.toNat + desc.headerOff) (hns : fn.numSlots.toNat * 8 ≤ hi.size)
-    (hrun : execMemKernelHi desc hi mem hhi = some (hi', mem')) :
+    (hrun : execMemKernelHi desc hi mem hhi = .ok () hi' mem') :
     ∃ pcEnd hiEnd, pcEnd.toNat = fn.entry.toNat + desc.exitOff ∧
       LocalSteps P pc hi mem pcEnd hiEnd mem' ∧
       FrameLiveAgree fn.numSlots (liveIn.getD desc.exitOff #[]) hiEnd hi' ∧
@@ -2238,7 +2243,7 @@ public theorem checkMemKernelAt_packedStepRel_sound {P : Prog} {fn : FnInfo}
     (hchk : checkMemKernelAt P.fns fn slice liveIn desc.headerOff = some desc)
     (hpc : c.pc.toNat = fn.entry.toNat + desc.headerOff)
     (hns : fn.numSlots.toNat * 8 ≤ c.hi.size) (hbank : CallBankOk c.bank)
-    (hrun : execMemKernelHi desc c.hi c.mem hhi = some (hi', mem')) :
+    (hrun : execMemKernelHi desc c.hi c.mem hhi = .ok () hi' mem') :
     ∃ pcEnd hiEnd, pcEnd.toNat = fn.entry.toNat + desc.exitOff ∧
       PackedStepRel P c (.next pcEnd hiEnd mem' c.bank) ∧
       FrameLiveAgree fn.numSlots (liveIn.getD desc.exitOff #[]) hiEnd hi' ∧
@@ -2256,7 +2261,7 @@ public theorem checkMemKernelAt_vmStepSafe_sound {P : Prog} {fn : FnInfo}
     (hchk : checkMemKernelAt P.fns fn slice liveIn desc.headerOff = some desc)
     (hpc : s.pc.toNat = fn.entry.toNat + desc.headerOff)
     (hns : fn.numSlots.toNat * 8 ≤ s.hi.size)
-    (hrun : execMemKernelHi desc s.hi s.mem hhi = some (hi', mem')) :
+    (hrun : execMemKernelHi desc s.hi s.mem hhi = .ok () hi' mem') :
     ∃ pcEnd hiEnd, pcEnd.toNat = fn.entry.toNat + desc.exitOff ∧
       VMSafeSteps P s ⟨pcEnd, hiEnd, mem', s.stk, s.retCount⟩ ∧
       FrameLiveAgree fn.numSlots (liveIn.getD desc.exitOff #[]) hiEnd hi' ∧
@@ -2312,7 +2317,7 @@ public theorem execMemKernelHi_refines_frame {ns : UInt16} {hdrRow exitRow : Arr
       u ≠ desc.sIdx.toNat → (∀ sO, desc.sDstIdx? = some sO → u ≠ sO.toNat) →
       (∀ sC cVal, desc.constFixup? = some (sC, cVal) → u ≠ sC.toNat) →
       hdrRow.getD u false = true)
-    (hrun : execMemKernelHi desc hi mem hhi = some (hi', mem')) :
+    (hrun : execMemKernelHi desc hi mem hhi = .ok () hi' mem') :
     ∃ f', execMemKernelFrame desc af mem = some (f', mem') ∧
       hi'.size = hi.size ∧ FrameLiveRel ns exitRow f' hi' := by
   rcases hbounds with ⟨hIdx, hDstI, hLimB, hDB, hDO, hValB, hSrcB, hFixB⟩

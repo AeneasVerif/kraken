@@ -8,8 +8,10 @@ public import LeanQbe.T.FastInterp.Instr
 public import LeanQbe.T.FastInterp.ByteArrayLE
 public import LeanQbe.T.FastInterp.Descr
 public import LeanQbe.T.FastInterp.MemKernel
+public import LeanQbe.T.FastInterp.MemKernelLin
 public import LeanQbe.T.FastInterp.LimbAddKernel
 public import LeanQbe.T.FastInterp.ScanKernel
+public import LeanQbe.T.FastInterp.ScanKernelLin
 public import LeanQbe.T.FastInterp.Leb128Kernel
 public import LeanQbe.T.FastInterp.MemBitKernel
 public import LeanQbe.T.FastInterp.NatGcdKernel
@@ -1171,6 +1173,86 @@ theorem checkStdKernelWord_float64 {P : Prog} {dirtyOk : Bool} {fnIdx pc : Nat} 
   unfold checkStdKernelWord at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
   exact ⟨h.1.1.1, h.1.1.2, h.1.2, h.2⟩
+
+/-- Out-of-line borrowed-descriptor linear executor for `StdKernelDesc` (`opcode 130`).
+Borrows `desc` (`@&`), threads `hi` and `mem` linearly through all mutating and frame-writing
+kernels (`0 lean_inc` on `desc` / `v_mem` / `v_hi`), and returns relative exit PC on `.ok`. -/
+@[expose, noinline] def execStdKernelHi (desc : @& StdKernelDesc) (hi mem : ByteArray)
+    (hhi : hi.size < USize.size) : KernelLinOut Nat :=
+  match desc with
+  | .mem d =>
+    match execMemKernelHi d hi mem hhi with
+    | .ok _ hi' mem' => .ok d.exitOff hi' mem'
+    | .fallback hi' mem' => .fallback hi' mem'
+  | .limbAdd d =>
+    if System.Platform.numBits == 64 then
+      match execLimbAddHi d hi mem hhi with
+      | .ok _ hi' mem' => .ok d.exitOff hi' mem'
+      | .fallback hi' mem' => .fallback hi' mem'
+    else .fallback hi mem
+  | .scan d =>
+    if System.Platform.numBits == 64 then
+      execScanKernelHiLin d hi mem hhi
+    else .fallback hi mem
+  | .leb128 d =>
+    match execLeb128KernelHiLin d hi mem hhi with
+    | .ok ex hi' mem' => .ok (d.exitOff ex) hi' mem'
+    | .fallback hi' mem' => .fallback hi' mem'
+  | .memBit d =>
+    match execMemBitKernelHi d hi mem hhi with
+    | .ok ex hi' mem' => .ok (d.targetOff ex) hi' mem'
+    | .fallback hi' mem' => .fallback hi' mem'
+  | .indirectScan d =>
+    execIndirectScanHi d hi mem hhi
+  | .sortShift d =>
+    match execSortShiftHi d hi mem hhi with
+    | .ok _ hi' mem' => .ok d.exitOff hi' mem'
+    | .fallback hi' mem' => .fallback hi' mem'
+  | .natGcd | .float64 _ => .fallback hi mem
+
+public theorem execStdKernelHi_fallback_eq {desc : StdKernelDesc} {hi mem hi' mem' : ByteArray}
+    {hhi : hi.size < USize.size} (h : execStdKernelHi desc hi mem hhi = .fallback hi' mem') :
+    hi' = hi ∧ mem' = mem := by
+  cases desc with
+  | mem d =>
+    dsimp only [execStdKernelHi] at h
+    cases hsub : execMemKernelHi d hi mem hhi <;> simp only [hsub] at h
+    · cases h
+    · cases h; exact execMemKernelHi_fallback_eq hsub
+  | limbAdd d =>
+    dsimp only [execStdKernelHi] at h
+    by_cases h64 : (System.Platform.numBits == 64) = true <;>
+      simp only [h64, ↓reduceIte, Bool.false_eq_true] at h
+    · cases hsub : execLimbAddHi d hi mem hhi <;> simp only [hsub] at h
+      · cases h
+      · cases h; exact execLimbAddHi_fallback_eq hsub
+    · cases h; exact ⟨rfl, rfl⟩
+  | scan d =>
+    dsimp only [execStdKernelHi] at h
+    by_cases h64 : (System.Platform.numBits == 64) = true <;>
+      simp only [h64, ↓reduceIte, Bool.false_eq_true] at h
+    · exact execScanKernelHiLin_fallback_eq h
+    · cases h; exact ⟨rfl, rfl⟩
+  | leb128 d =>
+    dsimp only [execStdKernelHi] at h
+    cases hsub : execLeb128KernelHiLin d hi mem hhi <;> simp only [hsub] at h
+    · cases h
+    · cases h; exact execLeb128KernelHiLin_fallback_eq hsub
+  | memBit d =>
+    dsimp only [execStdKernelHi] at h
+    cases hsub : execMemBitKernelHi d hi mem hhi <;> simp only [hsub] at h
+    · cases h
+    · cases h; exact execMemBitKernelHi_fallback_eq hsub
+  | indirectScan d =>
+    dsimp only [execStdKernelHi] at h
+    exact execIndirectScanHi_fallback_eq h
+  | sortShift d =>
+    dsimp only [execStdKernelHi] at h
+    cases hsub : execSortShiftHi d hi mem hhi <;> simp only [hsub] at h
+    · cases h
+    · cases h; exact execSortShiftHi_fallback_eq hsub
+  | natGcd | float64 _ =>
+    dsimp only [execStdKernelHi] at h; cases h; exact ⟨rfl, rfl⟩
 
 end
 

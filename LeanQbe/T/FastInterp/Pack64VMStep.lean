@@ -878,17 +878,21 @@ or `!bank.dirtyOk`. -/
       rw [hfns]; simpa [fIdxU, UInt16.toNat_toUSize] using h2
     let desc := env.limbs.uget lIdxU hl
     let fn := env.fns.uget fIdxU hfn
-    match execLimbKernelHi desc hi mem hs.hhi with
-    | some (hi', mem') =>
+    match hrun : execLimbKernelHiLin desc hi mem hs.hhi with
+    | .ok _ hi' mem' =>
       .next ((UInt32.ofNat (fn.entry.toNat + desc.exitOff)).toUSize <<< 3) hi' mem' bank
-    | none =>
+    | .fallback hi' mem' =>
+      have hEq := execLimbKernelHiLin_fallback_eq hrun
       have hdec : decodeWord w env.consts env.cold pcByte hf hz =
           some (P.code.uget (pcByte >>> 3) hs.hpc) := by
         subst henv; exact decodeBase_of_op_byte hchk hw hs.hpc hpcB hf hOp rfl
       have hidx := decodeWord_limb_bound hOp hdec
-      have hsafe := cast_hins (decodeWord_limb_ins hOp hdec).symm hs.hins
-      stepPackCold P env hfns (pcByte >>> 3) hi mem bank hs.hmem hs.hhi hs.hbank
-        (pimm w pcByte hf hz) hidx hsafe
+      have hsafe : VM.InstrSafe P ⟨pcByte >>> 3, hi', mem', bank.toStack, bank.retCount⟩
+          (env.cold[(pimm w pcByte hf hz).toNat]'hidx) := by
+        rw [hEq.1, hEq.2]
+        exact cast_hins (decodeWord_limb_ins hOp hdec).symm hs.hins
+      stepPackCold P env hfns (pcByte >>> 3) hi' mem' bank
+        (hEq.2 ▸ hs.hmem) (hEq.1 ▸ hs.hhi) hs.hbank (pimm w pcByte hf hz) hidx hsafe
   else
     have hdec : decodeWord w env.consts env.cold pcByte hf hz =
         some (P.code.uget (pcByte >>> 3) hs.hpc) := by
@@ -953,14 +957,17 @@ separation-logical `.natGcd`). -/
   have hpcB := packHaltsByte_pcByte hm hp
   have hs := packHaltsByte_bankSafe hm hp
   have hfns : env.fns = P.fns := henv ▸ checkMeta_fns_eq hm
-  let coldFallback : Unit → BankOut := fun _ =>
+  let coldFallback (hi' mem' : ByteArray) (hhiEq : hi' = hi) (hmemEq : mem' = mem) : BankOut :=
     have hdec : decodeWord w env.consts env.cold pcByte hf hz =
         some (P.code.uget (pcByte >>> 3) hs.hpc) := by
       subst henv; exact decodeBase_of_op_byte hchk hw hs.hpc hpcB hf hOp rfl
     have hidx := decodeWord_stdKernel_bound hOp hdec
-    have hsafe := cast_hins (decodeWord_stdKernel_ins hOp hdec).symm hs.hins
-    stepPackCold P env hfns (pcByte >>> 3) hi mem bank hs.hmem hs.hhi hs.hbank
-      (pimm w pcByte hf hz) hidx hsafe
+    have hsafe : VM.InstrSafe P ⟨pcByte >>> 3, hi', mem', bank.toStack, bank.retCount⟩
+        (env.cold[(pimm w pcByte hf hz).toNat]'hidx) := by
+      subst hhiEq; subst hmemEq
+      exact cast_hins (decodeWord_stdKernel_ins hOp hdec).symm hs.hins
+    stepPackCold P env hfns (pcByte >>> 3) hi' mem' bank (hmemEq ▸ hs.hmem) (hhiEq ▸ hs.hhi)
+      hs.hbank (pimm w pcByte hf hz) hidx hsafe
   if hdir : bank.dirtyOk = true then
     have hf' : ((pcByte >>> 3) * 8).toNat + 8 ≤ pp.words.size := by rw [← hw, ← hpcB]; exact hf
     have hOp' : @pb0 pp.words ((pcByte >>> 3) * 8) hf' = stdKernelOpcode := by
@@ -986,50 +993,14 @@ separation-logical `.natGcd`). -/
       rw [hfns, UInt32.toNat_toUSize, hentEq]
       exact hstd.2.2.1
     let fn := env.fns.uget ent.fnIdx.toUSize hfn
-    match ent.desc with
-    | .mem d =>
-      match execMemKernelHi d hi mem hs.hhi with
-      | some (hi', mem') =>
-        .next ((UInt32.ofNat (fn.entry.toNat + d.exitOff)).toUSize <<< 3) hi' mem' bank
-      | none => coldFallback ()
-    | .limbAdd d =>
-      if System.Platform.numBits == 64 then
-        match execLimbAddHi d hi mem hs.hhi with
-        | some (hi', mem') =>
-          .next ((UInt32.ofNat (fn.entry.toNat + d.exitOff)).toUSize <<< 3) hi' mem' bank
-        | none => coldFallback ()
-      else coldFallback ()
-    | .scan d =>
-      if System.Platform.numBits == 64 then
-        match execScanKernelHi d hi mem hs.hhi with
-        | some (exitOff, hi') =>
-          .next ((UInt32.ofNat (fn.entry.toNat + exitOff)).toUSize <<< 3) hi' mem bank
-        | none => coldFallback ()
-      else coldFallback ()
-    | .leb128 d =>
-      match execLeb128KernelHi d hi mem hs.hhi with
-      | some (ex, hi') =>
-        .next ((UInt32.ofNat (fn.entry.toNat + d.exitOff ex)).toUSize <<< 3) hi' mem bank
-      | none => coldFallback ()
-    | .memBit d =>
-      match execMemBitKernelHi d hi mem hs.hhi with
-      | some (ex, hi', mem') =>
-        .next ((UInt32.ofNat (fn.entry.toNat + d.targetOff ex)).toUSize <<< 3) hi' mem' bank
-      | none => coldFallback ()
-    | .natGcd => coldFallback ()
-    | .indirectScan d =>
-      match execIndirectScanHi d hi mem hs.hhi with
-      | some (exitOff, hi', mem') =>
-        .next ((UInt32.ofNat (fn.entry.toNat + exitOff)).toUSize <<< 3) hi' mem' bank
-      | none => coldFallback ()
-    | .sortShift d =>
-      match execSortShiftHi d hi mem hs.hhi with
-      | some (hi', mem') =>
-        .next ((UInt32.ofNat (fn.entry.toNat + d.exitOff)).toUSize <<< 3) hi' mem' bank
-      | none => coldFallback ()
-    | .float64 _ => coldFallback ()
+    match hrun : execStdKernelHi ent.desc hi mem hs.hhi with
+    | .ok exitOff hi' mem' =>
+      .next ((UInt32.ofNat (fn.entry.toNat + exitOff)).toUSize <<< 3) hi' mem' bank
+    | .fallback hi' mem' =>
+      have hEq := execStdKernelHi_fallback_eq hrun
+      coldFallback hi' mem' hEq.1 hEq.2
   else
-    coldFallback ()
+    coldFallback hi mem rfl rfl
 
 /-- Whole-function guarded `NatGcdKernel` macro-op step (`opcode 130`, `subop = 5`).
 Executes `natGcdBankStep` on validated canonical `bn_nat_gcd` entries (proved separation-logically

@@ -1671,7 +1671,9 @@ public theorem stepPackLimb_sound (P : Prog) (pp : PackedProg)
         P.fns[(pfn23 pp.words ((pcByte >>> 3) * 8) hf' (checkMeta_words_lt hm)).toNat]'hfn :=
       array_uget_congr_arr hfns fIdxU _ hfIdxEq _ hfn
     split
-    · next hi' mem' hrunHi =>
+    · next _ hi' mem' hrunHiLin =>
+      have hrunHi : execLimbKernelHi desc hi mem hs.hhi = some (hi', mem') :=
+        execLimbKernelHiLin_ok_eq hrunHiLin
       intro pc n s hpcEq hn hsr
       have hpcSame : pc = pcByte >>> 3 := by
         rw [hpcEq, pack_pcByte_shr3 hm (packHaltsAt_bankHalts ⟨s, hn, hsr⟩).bankSafe.hpc]
@@ -1799,7 +1801,9 @@ public theorem stepPackLimb_sound (P : Prog) (pp : PackedProg)
         unfold PackStateRel; simp only [hdir, ↓reduceIte]; exact ⟨hg, hliveS'⟩
       refine ⟨pcExit, m, s', hm', pack_pc_shl3_u pcExit, by omega, hpackS',
         hmemSz'.trans (congrArg ByteArray.size hmemS).symm, hslowEq⟩
-    · next _ => exact hcoldSpec _ _ _ _ _ _
+    · next hi' mem' hrunHiLin =>
+      obtain ⟨rfl, rfl⟩ := execLimbKernelHiLin_fallback_eq hrunHiLin
+      exact hcoldSpec _ _ _ _ _ _
   · next _ => exact hcoldSpec _ _ _ _ _ _
 
 end LeanQbe.T.FastInterp

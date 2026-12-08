@@ -52,6 +52,7 @@ public import LeanQbe.T.FastInterp.MemBitKernelLemmas
 public import LeanQbe.T.FastInterp.MemBitKernelStepLemmas
 public import LeanQbe.T.FastInterp.MemKernel
 public import LeanQbe.T.FastInterp.MemKernelLemmas
+public import LeanQbe.T.FastInterp.MemKernelLin
 public import LeanQbe.T.FastInterp.MemLemmas
 public import LeanQbe.T.FastInterp.NatDivKernel
 public import LeanQbe.T.FastInterp.NatDivKernelLemmas
@@ -87,6 +88,7 @@ public import LeanQbe.T.FastInterp.RelLemmas
 public import LeanQbe.T.FastInterp.ScanKernel
 public import LeanQbe.T.FastInterp.ScanKernelDecLemmas
 public import LeanQbe.T.FastInterp.ScanKernelLemmas
+public import LeanQbe.T.FastInterp.ScanKernelLin
 public import LeanQbe.T.FastInterp.ScanKernelRefLemmas
 public import LeanQbe.T.FastInterp.SlotAlloc
 public import LeanQbe.T.FastInterp.SlotAllocCopyProp

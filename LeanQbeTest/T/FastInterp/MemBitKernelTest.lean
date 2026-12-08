@@ -98,7 +98,11 @@ private def liveFrameEq (ns : Nat) (exitLive : Array Bool) (fA fB : List UInt64)
 
 private def execHi (d : MemBitKernelDesc) (hi mem : ByteArray) :
     Option (MemBitExit × ByteArray × ByteArray) :=
-  if h : hi.size < USize.size then execMemBitKernelHi d hi mem h else none
+  if h : hi.size < USize.size then
+    match execMemBitKernelHi d hi mem h with
+    | .ok ex hi' mem' => some (ex, hi', mem')
+    | .fallback _ _ => none
+  else none
 
 private def checkDifferential (P : Prog) (fn : FnInfo) (d : MemBitKernelDesc)
     (initFrame : List UInt64) (initMem : ByteArray) (expectExit? : Option MemBitExit := none)

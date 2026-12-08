@@ -291,7 +291,7 @@ theorem limbAddSlotByteOkU_iff {hi : ByteArray} (hhi : hi.size < USize.size) (s 
 
 /-- Pure-`USize` `Decidable` instance for `s.toNat * 8 + 7 < hi.size` given
 `hi.size < USize.size`. -/
-@[always_inline] def decLimbAddSlotOk (hi : ByteArray) (hhi : hi.size < USize.size)
+@[always_inline] def decLimbAddSlotOk (hi : @& ByteArray) (hhi : hi.size < USize.size)
     (s : Slot) : Decidable (s.toNat * 8 + 7 < hi.size) :=
   if h : limbAddSlotByteOkU hi.usize s then
     isTrue ((limbAddSlotByteOkU_iff hhi s).mp h)
@@ -371,58 +371,92 @@ decreasing_by
     rw [UInt64.toNat_add]; exact Nat.mod_eq_of_lt hno
   omega
 
+/-- Execute the verified tail `[i, lim)` of `mpn_add_n` linearly without `Option`. -/
+@[inline] def runLimbAddTailOk (condA condB : Bool)
+    (i lim c pA na pB nb pOut : UInt64) (mem : ByteArray)
+    (hchk : checkLimbAddTailBounds condA condB i lim pA na pB nb pOut mem = true) :
+    UInt64 × UInt64 × ByteArray :=
+  if hlt : i < lim then
+    have hsafe : LimbAddLoopSafe condA condB i lim pA na pB nb pOut mem.size := by
+      by_cases hsz : mem.size < USize.size
+      · refine ⟨hsz, fun _ => ?_⟩
+        have hltD : decide (i < lim) = true := decide_eq_true hlt
+        simp only [checkLimbAddTailBounds, hsz, ↓reduceDIte, hltD, Bool.not_true, Bool.false_or,
+          Bool.and_eq_true] at hchk
+        rcases hchk with ⟨⟨hA, hB⟩, hO⟩
+        have rangeOf : ∀ {lo hi base : UInt64},
+            limbAddRangeOkU64 mem.size.toUInt64 lo hi base = true →
+            limbAddRangeSafe lo hi base mem.size := by
+          intro lo hi base hok hlt2
+          have hlt2D : decide (lo < hi) = true := decide_eq_true hlt2
+          unfold limbAddRangeOkU64 at hok
+          simp only [hlt2D, Bool.not_true, Bool.false_or, Bool.and_eq_true,
+            decide_eq_true_eq] at hok
+          rcases hok with ⟨hb, hhi⟩
+          have hszNat : mem.size.toUInt64.toNat = mem.size := by
+            have := USize.size_le
+            rw [Nat.toUInt64, UInt64.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+          have hbNat : base.toNat ≤ mem.size.toUInt64.toNat := hb
+          have hsub : (mem.size.toUInt64 - base).toNat = mem.size - base.toNat := by
+            rw [UInt64.toNat_sub_of_le _ _ hb, hszNat]
+          have hshr : ((mem.size.toUInt64 - base) >>> 3).toNat =
+              (mem.size - base.toNat) / 8 := by
+            have hm : UInt64.toNat 3 % 64 = 3 := by decide
+            rw [UInt64.toNat_shiftRight, hm, hsub]; simp [Nat.shiftRight_eq_div_pow]
+          have hhiNat : hi.toNat ≤ ((mem.size.toUInt64 - base) >>> 3).toNat := hhi
+          omega
+        have srcOf : ∀ {isCond : Bool} {base len : UInt64},
+            limbAddSrcOkU64 isCond mem.size.toUInt64 i lim base len = true →
+            limbAddSrcSafe isCond i lim base len mem.size := by
+          intro isCond base len hs
+          cases isCond <;> simpa [limbAddSrcSafe, limbAddSrcOkU64] using rangeOf (by
+            simpa [limbAddSrcOkU64] using hs)
+        exact ⟨srcOf hA, srcOf hB, rangeOf hO⟩
+      · simp [checkLimbAddTailBounds, hsz] at hchk
+    let (c', mem') :=
+      match condA, condB with
+      | true, true => limbAddNCore true true i lim c pA na pB nb pOut mem hsafe
+      | false, false => limbAddNCore false false i lim c pA na pB nb pOut mem hsafe
+      | cA, cB => limbAddNCore cA cB i lim c pA na pB nb pOut mem hsafe
+    (lim, c', mem')
+  else
+    (i, c, mem)
+
 /-- Execute the tail `[i, lim)` of `mpn_add_n` in zero-check `ByteArray` mode. -/
 @[always_inline] def runLimbAddTail (condA condB : Bool)
     (i lim c pA na pB nb pOut : UInt64) (mem : ByteArray) :
     Option (UInt64 × UInt64 × ByteArray) :=
   if hchk : checkLimbAddTailBounds condA condB i lim pA na pB nb pOut mem then
-    if hlt : i < lim then
-      have hsafe : LimbAddLoopSafe condA condB i lim pA na pB nb pOut mem.size := by
-        by_cases hsz : mem.size < USize.size
-        · refine ⟨hsz, fun _ => ?_⟩
-          have hltD : decide (i < lim) = true := decide_eq_true hlt
-          simp only [checkLimbAddTailBounds, hsz, ↓reduceDIte, hltD, Bool.not_true, Bool.false_or,
-            Bool.and_eq_true] at hchk
-          rcases hchk with ⟨⟨hA, hB⟩, hO⟩
-          have rangeOf : ∀ {lo hi base : UInt64},
-              limbAddRangeOkU64 mem.size.toUInt64 lo hi base = true →
-              limbAddRangeSafe lo hi base mem.size := by
-            intro lo hi base hok hlt2
-            have hlt2D : decide (lo < hi) = true := decide_eq_true hlt2
-            unfold limbAddRangeOkU64 at hok
-            simp only [hlt2D, Bool.not_true, Bool.false_or, Bool.and_eq_true,
-              decide_eq_true_eq] at hok
-            rcases hok with ⟨hb, hhi⟩
-            have hszNat : mem.size.toUInt64.toNat = mem.size := by
-              have := USize.size_le
-              rw [Nat.toUInt64, UInt64.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
-            have hbNat : base.toNat ≤ mem.size.toUInt64.toNat := hb
-            have hsub : (mem.size.toUInt64 - base).toNat = mem.size - base.toNat := by
-              rw [UInt64.toNat_sub_of_le _ _ hb, hszNat]
-            have hshr : ((mem.size.toUInt64 - base) >>> 3).toNat =
-                (mem.size - base.toNat) / 8 := by
-              have hm : UInt64.toNat 3 % 64 = 3 := by decide
-              rw [UInt64.toNat_shiftRight, hm, hsub]; simp [Nat.shiftRight_eq_div_pow]
-            have hhiNat : hi.toNat ≤ ((mem.size.toUInt64 - base) >>> 3).toNat := hhi
-            omega
-          have srcOf : ∀ {isCond : Bool} {base len : UInt64},
-              limbAddSrcOkU64 isCond mem.size.toUInt64 i lim base len = true →
-              limbAddSrcSafe isCond i lim base len mem.size := by
-            intro isCond base len hs
-            cases isCond <;> simpa [limbAddSrcSafe, limbAddSrcOkU64] using rangeOf (by
-              simpa [limbAddSrcOkU64] using hs)
-          exact ⟨srcOf hA, srcOf hB, rangeOf hO⟩
-        · simp [checkLimbAddTailBounds, hsz] at hchk
-      let (c', mem') :=
-        match condA, condB with
-        | true, true => limbAddNCore true true i lim c pA na pB nb pOut mem hsafe
-        | false, false => limbAddNCore false false i lim c pA na pB nb pOut mem hsafe
-        | cA, cB => limbAddNCore cA cB i lim c pA na pB nb pOut mem hsafe
-      some (lim, c', mem')
-    else
-      some (i, c, mem)
+    some (runLimbAddTailOk condA condB i lim c pA na pB nb pOut mem hchk)
   else
     none
+
+/-- Verified linear rotated `mpn_add_n` executor (`hchk` proven upfront, zero `Option` after
+`st8`, so `mem` retains `m_rc == 1`). -/
+@[specialize 1 2]
+def runLimbAddRawOk (condA condB : Bool)
+    (i lim c pA na pB nb pOut : UInt64) (mem : ByteArray)
+    (hchk : checkLimbAddBounds condA condB i lim pA na pB nb pOut mem = true) :
+    UInt64 × UInt64 × ByteArray :=
+  have hsz : mem.size < USize.size := by
+    by_cases h : mem.size < USize.size
+    · exact h
+    · simp [checkLimbAddBounds, h] at hchk
+  have hparts : limbAddSrc1OkU64 condA mem.size.toUInt64 i pA na = true ∧
+      limbAddSrc1OkU64 condB mem.size.toUInt64 i pB nb = true ∧
+      limbAddAddr8OkU64 mem.size.toUInt64 (limbAddAddr pOut i) = true ∧
+      checkLimbAddTailBounds condA condB (i + 1) lim pA na pB nb pOut mem = true := by
+    simpa [checkLimbAddBounds, hsz, Bool.and_eq_true, and_assoc] using hchk
+  let av := readLimbAddFast1 condA i pA na mem hsz hparts.1
+  let bv := readLimbAddFast1 condB i pB nb mem hsz hparts.2.1
+  let (sum, c1) := limbAddStep av bv c
+  let outAddr := limbAddAddr pOut i
+  let hOut : outAddr.toUSize.toNat + 7 < mem.size := limbAddAddr8OkU64_lt hsz hparts.2.2.1
+  let mem1 := st8 mem outAddr.toUSize sum hOut hsz
+  have hsz1 : mem1.size = mem.size := by
+    unfold mem1 st8; exact ByteArray.size_usetUInt64LE mem outAddr.toUSize sum (by omega)
+  runLimbAddTailOk condA condB (i + 1) lim c1 pA na pB nb pOut mem1
+    (by simpa [checkLimbAddTailBounds, hsz1] using hparts.2.2.2)
 
 /-- Execute rotated `mpn_add_n` (`1` iteration at `i`, then `[i + 1, lim)`) with `0` per-limb
 bounds checks. Returns `none` iff the `O(1)` up-front bounds check fails. -/
@@ -430,22 +464,7 @@ bounds checks. Returns `none` iff the `O(1)` up-front bounds check fails. -/
     (i lim c pA na pB nb pOut : UInt64) (mem : ByteArray) :
     Option (UInt64 × UInt64 × ByteArray) :=
   if hchk : checkLimbAddBounds condA condB i lim pA na pB nb pOut mem then
-    have hsz : mem.size < USize.size := by
-      by_cases h : mem.size < USize.size
-      · exact h
-      · simp [checkLimbAddBounds, h] at hchk
-    have hparts : limbAddSrc1OkU64 condA mem.size.toUInt64 i pA na = true ∧
-        limbAddSrc1OkU64 condB mem.size.toUInt64 i pB nb = true ∧
-        limbAddAddr8OkU64 mem.size.toUInt64 (limbAddAddr pOut i) = true ∧
-        checkLimbAddTailBounds condA condB (i + 1) lim pA na pB nb pOut mem = true := by
-      simpa [checkLimbAddBounds, hsz, Bool.and_eq_true, and_assoc] using hchk
-    let av := readLimbAddFast1 condA i pA na mem hsz hparts.1
-    let bv := readLimbAddFast1 condB i pB nb mem hsz hparts.2.1
-    let (sum, c1) := limbAddStep av bv c
-    let outAddr := limbAddAddr pOut i
-    let hOut : outAddr.toUSize.toNat + 7 < mem.size := limbAddAddr8OkU64_lt hsz hparts.2.2.1
-    let mem1 := st8 mem outAddr.toUSize sum hOut hsz
-    runLimbAddTail condA condB (i + 1) lim c1 pA na pB nb pOut mem1
+    some (runLimbAddRawOk condA condB i lim c pA na pB nb pOut mem hchk)
   else
     none
 
@@ -476,24 +495,27 @@ bounds checks. Returns `none` iff the `O(1)` up-front bounds check fails. -/
     let f2 := AVM.frameSet f1 desc.sCarry c'
     some (f2, mem')
 
+@[inline] def limbReadCondSlot (hi : @& ByteArray) (hhi : hi.size < USize.size)
+    (s? : Option Slot) : Option (Bool × UInt64) :=
+  match s? with
+  | none => some (false, 0)
+  | some s =>
+    @dite _ _ (decLimbAddSlotOk hi hhi s)
+      (fun hs => some (true, Frame.get hi s hs hhi))
+      (fun _ => none)
+
 /-- Execute a `LimbAddDesc` directly on a flat `ByteArray` register frame `hi` and linear
-memory `mem` (ready for `Pack64VM` macro-op dispatch without `List UInt64` allocation). -/
-@[always_inline] def execLimbAddHi (desc : LimbAddDesc) (hi mem : ByteArray)
-    (hhi : hi.size < USize.size) : Option (ByteArray × ByteArray) :=
+memory `mem`, threading `hi` and `mem` linearly (`KernelLinOut Unit`, zero `Option` COW)
+with pure-`USize` slot bounds checks. -/
+@[noinline] def execLimbAddHi (desc : @& LimbAddDesc) (hi mem : ByteArray)
+    (hhi : hi.size < USize.size) : KernelLinOut Unit :=
   @dite _ _ (decLimbAddSlotOk hi hhi desc.sIdx) (fun hsIdx =>
     @dite _ _ (decLimbAddSlotOk hi hhi desc.sLim) (fun hsLim =>
       @dite _ _ (decLimbAddSlotOk hi hhi desc.sCarry) (fun hsCarry =>
         @dite _ _ (decLimbAddSlotOk hi hhi desc.sAbase) (fun hsA =>
           @dite _ _ (decLimbAddSlotOk hi hhi desc.sBbase) (fun hsB =>
             @dite _ _ (decLimbAddSlotOk hi hhi desc.sObase) (fun hsO =>
-              match (match desc.sAlen? with
-                  | none => some (false, 0)
-                  | some s => if hs : s.toNat * 8 + 7 < hi.size then
-                      some (true, Frame.get hi s hs hhi) else none),
-                  (match desc.sBlen? with
-                  | none => some (false, 0)
-                  | some s => if hs : s.toNat * 8 + 7 < hi.size then
-                      some (true, Frame.get hi s hs hhi) else none) with
+              match limbReadCondSlot hi hhi desc.sAlen?, limbReadCondSlot hi hhi desc.sBlen? with
               | some (condA, na), some (condB, nb) =>
                 let i0 := Frame.get hi desc.sIdx hsIdx hhi
                 let lim := Frame.get hi desc.sLim hsLim hhi
@@ -501,22 +523,43 @@ memory `mem` (ready for `Pack64VM` macro-op dispatch without `List UInt64` alloc
                 let pA := Frame.get hi desc.sAbase hsA hhi
                 let pB := Frame.get hi desc.sBbase hsB hhi
                 let pOut := Frame.get hi desc.sObase hsO hhi
-                match runLimbAddRaw condA condB i0 lim c0 pA na pB nb pOut mem with
-                | none => none
-                | some (i', c', mem') =>
+                if hchk : checkLimbAddBounds condA condB i0 lim pA na pB nb pOut mem then
+                  let (i', c', mem') :=
+                    runLimbAddRawOk condA condB i0 lim c0 pA na pB nb pOut mem hchk
                   let hi1 := Frame.set hi desc.sIdx i' hsIdx hhi
                   have hsz1 : hi1.size = hi.size := Frame.set_size hi desc.sIdx i' hsIdx hhi
                   have hsCarry1 : Frame.SlotOk hi1 desc.sCarry := by
                     unfold Frame.SlotOk; rw [hsz1]; exact hsCarry
-                  let hi2 := Frame.set hi1 desc.sCarry c' hsCarry1 (hsz1 ▸ hhi)
-                  some (hi2, mem')
-              | _, _ => none
-            ) (fun _ => none)
-          ) (fun _ => none)
-        ) (fun _ => none)
-      ) (fun _ => none)
-    ) (fun _ => none)
-  ) (fun _ => none)
+                  .ok () (Frame.set hi1 desc.sCarry c' hsCarry1 (hsz1 ▸ hhi)) mem'
+                else .fallback hi mem
+              | _, _ => .fallback hi mem
+            ) (fun _ => .fallback hi mem)
+          ) (fun _ => .fallback hi mem)
+        ) (fun _ => .fallback hi mem)
+      ) (fun _ => .fallback hi mem)
+    ) (fun _ => .fallback hi mem)
+  ) (fun _ => .fallback hi mem)
+
+private theorem limbAdd_fallback_ite {P : Prop} {inst : Decidable P}
+    {hi mem hi' mem' : ByteArray} {t : P → KernelLinOut Unit}
+    (h : @dite _ P inst t (fun _ => KernelLinOut.fallback hi mem) = .fallback hi' mem')
+    (ht : ∀ hp, t hp = .fallback hi' mem' → hi' = hi ∧ mem' = mem) :
+    hi' = hi ∧ mem' = mem := by
+  cases inst with
+  | isTrue hp => exact ht hp h
+  | isFalse _ => cases h; exact ⟨rfl, rfl⟩
+
+public theorem execLimbAddHi_fallback_eq {desc : LimbAddDesc} {hi mem hi' mem' : ByteArray}
+    {hhi : hi.size < USize.size}
+    (h : execLimbAddHi desc hi mem hhi = .fallback hi' mem') :
+    hi' = hi ∧ mem' = mem := by
+  unfold execLimbAddHi at h; dsimp only at h
+  refine limbAdd_fallback_ite h fun _ h => limbAdd_fallback_ite h fun _ h =>
+    limbAdd_fallback_ite h fun _ h => limbAdd_fallback_ite h fun _ h =>
+    limbAdd_fallback_ite h fun _ h => limbAdd_fallback_ite h fun _ h => ?_
+  split at h <;> try (cases h; exact ⟨rfl, rfl⟩)
+  split at h; · cases h
+  · cases h; exact ⟨rfl, rfl⟩
 
 /-! ## 3. Decidable Structural Pattern Recognizer & Validator -/
 

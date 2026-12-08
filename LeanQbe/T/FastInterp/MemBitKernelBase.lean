@@ -1172,17 +1172,17 @@ theorem validateBitState_props {fn : FnInfo} {liveIn : Array (Array Bool)}
 /-! ## 1b. Equivalence Theorems for Zero-Alloc CPS Runtime Helpers -/
 
 theorem withComputeTripCount_eq {α : Type} (i0 limVal : UInt64)
-    (inclusive idx32 isRotated : Bool) (onFail : α) (onOk : UInt64 → UInt64 → α) :
+    (inclusive idx32 isRotated : Bool) (onFail : Unit → α) (onOk : UInt64 → UInt64 → α) :
     withComputeTripCount i0 limVal inclusive idx32 isRotated onFail onOk =
       match computeTripCount? i0 limVal inclusive idx32 isRotated with
-      | none => onFail
+      | none => onFail ()
       | some (nU64, iEnd) => onOk nU64 iEnd := by
   unfold withComputeTripCount computeTripCount?
   have hfn : ∀ (idx32 : Bool) (effLim : UInt64),
       (if isRotated then
         if (if idx32 then i0 < 0xffffffff else i0 < 0xffffffffffffffff) then
           if i0 + 1 < effLim then onOk (effLim - i0) effLim else onOk 1 (i0 + 1)
-        else onFail
+        else onFail ()
       else
         if i0 < effLim then onOk (effLim - i0) effLim else onOk 0 i0) =
       match (if isRotated then
@@ -1192,7 +1192,7 @@ theorem withComputeTripCount_eq {α : Type} (i0 limVal : UInt64)
           if i1 < effLim then some (effLim - i0, effLim) else some (1, i1)
         else none
       else if i0 < effLim then some (effLim - i0, effLim) else some (0, i0)) with
-      | none => onFail
+      | none => onFail ()
       | some (nU64, iEnd) => onOk nU64 iEnd := fun idx32 effLim => by
     cases isRotated <;> dsimp only
     · by_cases hlt : i0 < effLim <;> simp only [hlt, Bool.false_eq_true, ↓reduceIte]
@@ -1212,8 +1212,8 @@ theorem withComputeTripCount_eq {α : Type} (i0 limVal : UInt64)
     · simp only [h, ↓reduceIte]; try rfl
 
 theorem withComputeTripCount_bind {α β : Type} (i0 limVal : UInt64)
-    (inclusive idx32 isRotated : Bool) (onFailA : α) (onFailB : β)
-    (map : α → β) (hfail : map onFailA = onFailB)
+    (inclusive idx32 isRotated : Bool) (onFailA : Unit → α) (onFailB : Unit → β)
+    (map : α → β) (hfail : map (onFailA ()) = onFailB ())
     (f : UInt64 → UInt64 → α) :
     withComputeTripCount i0 limVal inclusive idx32 isRotated onFailB (fun n i => map (f n i)) =
       map (withComputeTripCount i0 limVal inclusive idx32 isRotated onFailA f) := by
@@ -1223,23 +1223,23 @@ theorem withComputeTripCount_bind {α β : Type} (i0 limVal : UInt64)
   | some p => rfl
 
 theorem withCheckAddrRangeU64_dite_eq {α : Type} (sz : UInt64) (w : MemWidth)
-    (idx0 nU64 base off disp : UInt64) (hasOff off32 : Bool) (onFail : α)
+    (idx0 nU64 base off disp : UInt64) (hasOff off32 : Bool) (onFail : Unit → α)
     (f : (s : UInt64) →
       checkAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 = some s → α) :
     withCheckAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 onFail f =
       match h : checkAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 with
-      | none => onFail
+      | none => onFail ()
       | some s => f s h := by
   have hmNone : checkAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 = none →
       (match h : checkAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 with
-       | none => onFail
-       | some s => f s h) = onFail := fun h => by
+       | none => onFail ()
+       | some s => f s h) = onFail () := fun h => by
     split
     · rfl
     · rename_i s h'; rw [h] at h'; cases h'
   have hmSome : ∀ v (hv : checkAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 = some v),
       (match h : checkAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 with
-       | none => onFail
+       | none => onFail ()
        | some s => f s h) = f v hv := fun v hv => by
     split
     · rename_i h'; rw [hv] at h'; cases h'
@@ -1310,7 +1310,7 @@ theorem withCheckAddrRangeU64_dite_eq {α : Type} (sz : UInt64) (w : MemWidth)
 
 theorem withCheckAddrRangeU64_bind {α β : Type} (sz : UInt64) (w : MemWidth)
     (idx0 nU64 base off disp : UInt64) (hasOff off32 : Bool)
-    (onFailA : α) (onFailB : β) (map : α → β) (hfail : map onFailA = onFailB)
+    (onFailA : Unit → α) (onFailB : Unit → β) (map : α → β) (hfail : map (onFailA ()) = onFailB ())
     (f : (s : UInt64) →
       checkAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 = some s → α) :
     withCheckAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 onFailB
@@ -1368,19 +1368,19 @@ theorem evalInvExpr_eq_hi (hi mem : ByteArray) (hhi : hi.size < USize.size)
       simp only [eq_false hs, Bool.false_eq_true, ↓reduceDIte, hs', ↓reduceIte]
 
 theorem withEvalInvExprHi_eq {α : Type} (hi mem : ByteArray) (hhi : hi.size < USize.size)
-    (hsz : mem.size < USize.size) (e : InvExpr) (onNone : α) (onSome : UInt64 → α) :
+    (hsz : mem.size < USize.size) (e : InvExpr) (onNone : Unit → α) (onSome : UInt64 → α) :
     withEvalInvExprHi hi mem hhi hsz e onNone onSome =
       match evalInvExpr (getSlotHiD hi hhi) mem hsz e with
-      | none => onNone
+      | none => onNone ()
       | some v => onSome v := by
   have harith : ∀ e',
       withEvalInvExprHi hi mem hhi hsz e' onNone onSome =
         (if evalInvExprOkHi hi mem hhi hsz e' then onSome (evalInvExprValHi hi mem hhi hsz e')
-          else onNone) →
+          else onNone ()) →
       withEvalInvExprHi hi mem hhi hsz e' onNone onSome =
         match (if evalInvExprOkHi hi mem hhi hsz e' = true then
             some (evalInvExprValHi hi mem hhi hsz e') else none) with
-        | none => onNone
+        | none => onNone ()
         | some v => onSome v := fun e' he => by
     rw [he]
     by_cases hok : evalInvExprOkHi hi mem hhi hsz e' = true
@@ -1442,10 +1442,10 @@ theorem bitAddrDisjHi_eq (hi : ByteArray) (hhi : hi.size < USize.size)
 
 theorem withBitAddrSpecHi_eq {α : Type} (hi mem : ByteArray) (hhi : hi.size < USize.size)
     (hsz : mem.size < USize.size) (spec : BitAddrSpec)
-    (onNone : α) (onSome : UInt64 → UInt64 → α) :
+    (onNone : Unit → α) (onSome : UInt64 → UInt64 → α) :
     withBitAddrSpecHi hi mem hhi hsz spec onNone onSome =
       match evalBitAddrSpec? (getSlotHiD hi hhi) mem hsz spec with
-      | none => onNone
+      | none => onNone ()
       | some (b, o) => onSome b o := by
   unfold withBitAddrSpecHi evalBitAddrSpec?
   rw [withEvalInvExprHi_eq]

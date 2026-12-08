@@ -563,7 +563,7 @@ public theorem scanU8_ptr_lt {p pEnd : UInt64} {memSize : Nat}
       (fun _ => none)
 
 /-- Helper: optionally read a slot in a flat `ByteArray` frame `hi` (`none ↦ 0`). -/
-@[always_inline] def scanReadOptHi (hi : ByteArray) (hhi : hi.size < USize.size)
+@[always_inline] def scanReadOptHi (hi : @& ByteArray) (hhi : hi.size < USize.size)
     (s? : Option Slot) : Option UInt64 :=
   match s? with
   | none => some 0
@@ -585,7 +585,7 @@ structure ScanU64Res where
   vFinal : UInt64
 
 /-- Tail-recursive zero-bounds-check flat-exit loop for `scanU64AndNz` over `[i, lim)`. -/
-def scanU64AndNzFlat (base mask lim : UInt64) (mem : ByteArray)
+def scanU64AndNzFlat (base mask lim : UInt64) (mem : @& ByteArray)
     (hsz : mem.size < USize.size)
     (hfit : base.toNat + lim.toNat * 8 ≤ mem.size)
     (i : UInt64) : ScanU64Res :=
@@ -609,7 +609,7 @@ decreasing_by
 
 /-- Tail-equivalent zero-intermediate-alloc `ByteArray` loop for `scanU64AndNz` over `[i, lim)`.
 Peels 1 inline iteration before delegating long runs to flat-struct `scanU64AndNzFlat`. -/
-@[always_inline] def scanU64AndNzCore (base mask lim : UInt64) (mem : ByteArray)
+@[always_inline] def scanU64AndNzCore (base mask lim : UInt64) (mem : @& ByteArray)
     (hsz : mem.size < USize.size)
     (hfit : base.toNat + lim.toNat * 8 ≤ mem.size)
     (i : UInt64) : Bool × UInt64 × UInt64 :=
@@ -661,7 +661,7 @@ theorem scanU64AndNzCore_eq_unfold (base mask lim : UInt64) (mem : ByteArray)
 /-- Pure-Lean zero-bounds-check `scanU64AndNz` kernel over `ByteArray`.
 Returns `none` iff the `O(1)` up-front bounds/wrap check fails; otherwise returns
 `some (found, iFinal, valFinal)`. -/
-@[always_inline] def scanU64AndNz (idx32 : Bool) (i0 lim base mask : UInt64) (mem : ByteArray) :
+@[always_inline] def scanU64AndNz (idx32 : Bool) (i0 lim base mask : UInt64) (mem : @& ByteArray) :
     Option (Bool × UInt64 × UInt64) :=
   if hchk : checkScanU64Bounds idx32 i0 lim base mem then
     have hsz : mem.size < USize.size := by
@@ -712,7 +712,7 @@ structure ScanU8WsRes where
   lastP1 : UInt64
 
 /-- Tail-recursive zero-bounds-check flat-exit loop for `scanU8SkipWs` over `[p, pEnd)`. -/
-def scanU8SkipWsFlat (pEnd : UInt64) (mem : ByteArray)
+def scanU8SkipWsFlat (pEnd : UInt64) (mem : @& ByteArray)
     (hsz : mem.size < USize.size) (hend : pEnd.toNat ≤ mem.size)
     (p lastC lastP1 : UInt64) : ScanU8WsRes :=
   if hlt : p < pEnd then
@@ -745,7 +745,7 @@ decreasing_by
 
 /-- Zero-bounds-check `ByteArray` loop for `scanU8SkipWs` over `[p, pEnd)`. Peels 2 inline steps
 (0..2 whitespace bytes allocate zero heap objects) before flat-struct `scanU8SkipWsFlat`. -/
-@[always_inline] def scanU8SkipWsCore (pEnd : UInt64) (mem : ByteArray)
+@[always_inline] def scanU8SkipWsCore (pEnd : UInt64) (mem : @& ByteArray)
     (hsz : mem.size < USize.size) (hend : pEnd.toNat ≤ mem.size)
     (p lastC lastP1 : UInt64) : Bool × UInt64 × UInt64 × UInt64 :=
   if hlt : p < pEnd then
@@ -803,7 +803,7 @@ theorem scanU8SkipWsCore_eq_unfold (pEnd : UInt64) (mem : ByteArray)
 /-- Pure-Lean zero-bounds-check `scanU8SkipWs` kernel over `ByteArray`.
 Returns `none` iff `p0 > pEnd` or `pEnd > mem.size`; otherwise returns
 `some (isEof, pFinal, lastC, lastP1)`. -/
-@[always_inline] def scanU8SkipWs (p0 pEnd cInit p1Init : UInt64) (mem : ByteArray) :
+@[always_inline] def scanU8SkipWs (p0 pEnd cInit p1Init : UInt64) (mem : @& ByteArray) :
     Option (Bool × UInt64 × UInt64 × UInt64) :=
   if hchk : checkScanU8WsBounds p0 pEnd mem then
     have hsz : mem.size < USize.size := by
@@ -831,7 +831,7 @@ structure ScanU8DecRes where
   lastD : UInt64
 
 /-- Tail-recursive zero-bounds-check flat-exit loop for `scanU8ParseDec` over `[p, pEnd)`. -/
-def scanU8ParseDecFlat (pEnd lim : UInt64) (mem : ByteArray)
+def scanU8ParseDecFlat (pEnd lim : UInt64) (mem : @& ByteArray)
     (hsz : mem.size < USize.size) (hend : pEnd.toNat ≤ mem.size)
     (p val lastC lastD : UInt64) : ScanU8DecRes :=
   if hlt : p < pEnd then
@@ -856,7 +856,7 @@ decreasing_by
   omega
 
 /-- Single inline decimal digit step via CPS continuation (zero tuple/box allocs). -/
-@[always_inline] def withScanDecStep {α : Type} (pEnd lim : UInt64) (mem : ByteArray)
+@[always_inline] def withScanDecStep {α : Type} (pEnd lim : UInt64) (mem : @& ByteArray)
     (hsz : mem.size < USize.size) (hend : pEnd.toNat ≤ mem.size)
     (p val lastC lastD : UInt64) (onDone : ScanDecExit → UInt64 → UInt64 → UInt64 → UInt64 → α)
     (onCont : UInt64 → UInt64 → UInt64 → UInt64 → α) : α :=
@@ -872,7 +872,7 @@ decreasing_by
 
 /-- Zero-bounds-check `ByteArray` loop for `scanU8ParseDec` over `[p, pEnd)`. Peels 3 inline digit
 steps (0..3 digits allocate zero heap objects) before flat-struct `scanU8ParseDecFlat`. -/
-@[always_inline] def scanU8ParseDecCore (pEnd lim : UInt64) (mem : ByteArray)
+@[always_inline] def scanU8ParseDecCore (pEnd lim : UInt64) (mem : @& ByteArray)
     (hsz : mem.size < USize.size) (hend : pEnd.toNat ≤ mem.size)
     (p val lastC lastD : UInt64) : ScanDecExit × UInt64 × UInt64 × UInt64 × UInt64 :=
   if hlt : p < pEnd then
@@ -963,7 +963,7 @@ theorem scanU8ParseDecCore_eq_unfold (pEnd lim : UInt64) (mem : ByteArray)
 Returns `none` iff the `O(1)` up-front bounds guard fails; otherwise returns
 `some (exitKind, pFinal, valFinal, lastC, lastD)`. -/
 @[always_inline] def scanU8ParseDec (isRotated : Bool) (p0 pEnd val0 lim cInit dInit : UInt64)
-    (mem : ByteArray) : Option (ScanDecExit × UInt64 × UInt64 × UInt64 × UInt64) :=
+    (mem : @& ByteArray) : Option (ScanDecExit × UInt64 × UInt64 × UInt64 × UInt64) :=
   if hchk : checkScanU8DecBounds isRotated p0 pEnd mem then
     have hsz : mem.size < USize.size := by
       by_cases h : mem.size < USize.size
@@ -983,7 +983,7 @@ Returns `none` iff the `O(1)` up-front bounds guard fails; otherwise returns
 
 /-- Pure-Lean zero-bounds-check `scanU8SkipWsRot` kernel over `ByteArray` (`p0 < pEnd`).
 Returns `some (isEof, pFinal, lastC)`. -/
-@[always_inline] def scanU8SkipWsRot (p0 pEnd : UInt64) (mem : ByteArray) :
+@[always_inline] def scanU8SkipWsRot (p0 pEnd : UInt64) (mem : @& ByteArray) :
     Option (Bool × UInt64 × UInt64) :=
   if hchk : checkScanU8WsRotBounds p0 pEnd mem then
     have hsz : mem.size < USize.size := by
@@ -1007,7 +1007,7 @@ structure ScanU32OrRes where
   accFinal : UInt64
 
 /-- Tail-recursive zero-bounds-check flat-exit loop for `scanU32OrEq` over `[i, lim)`. -/
-def scanU32OrEqFlat (base target lim : UInt64) (mem : ByteArray)
+def scanU32OrEqFlat (base target lim : UInt64) (mem : @& ByteArray)
     (hsz : mem.size < USize.size) (hfit : base.toNat + lim.toNat * 4 ≤ mem.size)
     (i acc : UInt64) : ScanU32OrRes :=
   if hlt : i < lim then
@@ -1028,7 +1028,7 @@ decreasing_by
 
 /-- Zero-bounds-check `ByteArray` loop for `scanU32OrEq` over `[i, lim)` returning
 `ByteArray` directly after updating `sIdx` and `sAcc` (zero heap allocation at exit). -/
-def execScanU32OrEqHiLoop (base target lim : UInt64) (mem : ByteArray)
+def execScanU32OrEqHiLoop (base target lim : UInt64) (mem : @& ByteArray)
     (hsz : mem.size < USize.size) (hfit : base.toNat + lim.toNat * 4 ≤ mem.size)
     (sz : Nat) (hlim : sz < USize.size) (hi : ByteArray) (hszEq : hi.size = sz)
     (sIdx sAcc : Slot) (hsIdx : sIdx.toNat * 8 + 7 < sz)
@@ -1055,7 +1055,7 @@ decreasing_by
   omega
 
 /-- Zero-bounds-check `ByteArray` loop for `scanU32OrEq` over `[i, lim)`. -/
-@[always_inline] def scanU32OrEqCore (base target lim : UInt64) (mem : ByteArray)
+@[always_inline] def scanU32OrEqCore (base target lim : UInt64) (mem : @& ByteArray)
     (hsz : mem.size < USize.size) (hfit : base.toNat + lim.toNat * 4 ≤ mem.size)
     (i acc : UInt64) : UInt64 × UInt64 :=
   if hlt : i < lim then
@@ -1129,7 +1129,7 @@ decreasing_by
 /-- Pure-Lean zero-bounds-check `scanU32OrEq` kernel over `ByteArray`.
 Returns `some (iFinal, accFinal)`. -/
 @[always_inline] def scanU32OrEq (idx32 : Bool) (i0 lim base target acc0 : UInt64)
-    (mem : ByteArray) : Option (UInt64 × UInt64) :=
+    (mem : @& ByteArray) : Option (UInt64 × UInt64) :=
   if hchk : checkScanU32OrEqBounds idx32 i0 lim base mem then
     have hsz : mem.size < USize.size := by
       by_cases h : mem.size < USize.size
@@ -1160,7 +1160,7 @@ structure ScanU32ShlRes where
   iFinal : UInt64
 
 /-- Tail-recursive zero-bounds-check flat-exit loop for `scanU32ShlEq` over `[i, lim)`. -/
-def scanU32ShlEqFlat (base target maskSh lim : UInt64) (sh : UInt8) (mem : ByteArray)
+def scanU32ShlEqFlat (base target maskSh lim : UInt64) (sh : UInt8) (mem : @& ByteArray)
     (hsz : mem.size < USize.size) (hfit : base.toNat + lim.toNat * 4 ≤ mem.size)
     (i : UInt64) : ScanU32ShlRes :=
   if hlt : i < lim then
@@ -1183,7 +1183,7 @@ decreasing_by
 /-- Zero-bounds-check `ByteArray` loop for `scanU32ShlEq` over `[i, lim)`. Peels 1 inline step
 before flat-struct `scanU32ShlEqFlat`. -/
 @[always_inline] def scanU32ShlEqCore (base target maskSh lim : UInt64) (sh : UInt8)
-    (mem : ByteArray) (hsz : mem.size < USize.size)
+    (mem : @& ByteArray) (hsz : mem.size < USize.size)
     (hfit : base.toNat + lim.toNat * 4 ≤ mem.size) (i : UInt64) : Bool × UInt64 :=
   if hlt : i < lim then
     let v := ld4 mem (scanU32Addr base i).toUSize (scanRange4_addr_ok hfit hsz hlt) hsz
@@ -1232,7 +1232,7 @@ theorem scanU32ShlEqCore_eq_unfold (base target maskSh lim : UInt64) (sh : UInt8
 Returns `some (found, iFinal)`. -/
 @[always_inline] def scanU32ShlEq (idx32 isRotated : Bool) (sh : UInt8) (maskSh i0 lim base target :
   UInt64)
-    (mem : ByteArray) : Option (Bool × UInt64) :=
+    (mem : @& ByteArray) : Option (Bool × UInt64) :=
   if hchk : checkScanU32ShlEqBounds idx32 isRotated i0 lim base mem then
     have hsz : mem.size < USize.size := by
       by_cases h : mem.size < USize.size
