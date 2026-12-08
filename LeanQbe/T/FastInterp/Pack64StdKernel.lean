@@ -19,6 +19,7 @@ public import LeanQbe.T.FastInterp.Pack64NatGcd
 public import LeanQbe.T.FastInterp.IndirectScanKernel
 public import LeanQbe.T.FastInterp.SortShiftKernel
 public import LeanQbe.T.FastInterp.Pack64Float64
+public import LeanQbe.T.FastInterp.AddMulKernel
 
 /-!
 # Unified Pure-Bytecode Stdlib Kernel Side-Table, Validator & Codec (`Pack64StdKernel`)
@@ -62,8 +63,9 @@ abbrev stdSubNatGcd : UInt8 := 5
 abbrev stdSubIndirectScan : UInt8 := 6
 abbrev stdSubSortShift : UInt8 := 7
 abbrev stdSubFloat64 : UInt8 := 8
+abbrev stdSubAddMul : UInt8 := 9
 
-/-- Tagged descriptor covering all verified pure-Lean stdlib kernels (`subop = 0..8`). -/
+/-- Tagged descriptor covering all verified pure-Lean stdlib kernels (`subop = 0..9`). -/
 inductive StdKernelDesc where
   | mem (d : MemKernelDesc)
   | limbAdd (d : LimbAddDesc)
@@ -74,6 +76,7 @@ inductive StdKernelDesc where
   | indirectScan (d : IndirectScanDesc)
   | sortShift (d : SortShiftDesc)
   | float64 (op : Float64Op)
+  | addMul (d : AddMulDesc)
   deriving DecidableEq, Repr, BEq
 
 instance : Inhabited StdKernelDesc := ⟨.natGcd⟩
@@ -84,7 +87,7 @@ structure StdKernelEntry where
   desc : StdKernelDesc
   deriving DecidableEq, Repr, BEq, Inhabited
 
-/-- Sub-opcode byte (`0..8`) packed into `b1` of an opcode `130` word. -/
+/-- Sub-opcode byte (`0..9`) packed into `b1` of an opcode `130` word. -/
 @[inline] def StdKernelDesc.subop : StdKernelDesc → UInt8
   | .mem _ => stdSubMem
   | .limbAdd _ => stdSubLimbAdd
@@ -95,6 +98,7 @@ structure StdKernelEntry where
   | .indirectScan _ => stdSubIndirectScan
   | .sortShift _ => stdSubSortShift
   | .float64 _ => stdSubFloat64
+  | .addMul _ => stdSubAddMul
 
 /-- Function-relative header offset of a `StdKernelDesc`. -/
 @[inline] def StdKernelDesc.headerOff : StdKernelDesc → Nat
@@ -107,6 +111,7 @@ structure StdKernelEntry where
   | .indirectScan d => d.headerOff
   | .sortShift d => d.headerOff
   | .float64 _ => 0
+  | .addMul d => d.headerOff
 
 /-- Function-relative exit offsets reachable from a `StdKernelDesc` (empty for whole-fn return). -/
 @[inline] def StdKernelDesc.exitOffs : StdKernelDesc → List Nat
@@ -127,6 +132,7 @@ structure StdKernelEntry where
   | .indirectScan d => d.exitOffs
   | .sortShift d => [d.exitOff]
   | .float64 _ => []
+  | .addMul d => [d.exitOff]
 
 /-! ## 2. Liveness & Bounds Predicates for `LimbAddKernel` and `ScanKernel` -/
 
@@ -287,11 +293,17 @@ def checkStdKernelWord (P : Prog) (dirtyOk : Bool) (fnIdx : Nat) (fn : FnInfo) (
       decide (checkIndirectScanAt fn slice liveIn d.headerOff = some d)
     | .sortShift d =>
       decide (checkSortShiftAt fn slice liveIn d.headerOff = some d)
+    | .addMul d =>
+      decide (checkAddMulAt P.fns fn slice liveIn d.headerOff = some d)
     | .natGcd | .float64 _ => false
 
 /-! ## 4. Single-Pass Untrusted Program Recognizer (`recognizeProgStdKernels`) -/
 
-/-- Recognize all stdlib kernel families (`subop = 0..8`) in one shared per-function `liveIn`
+@[inline] def isAddMulUmul64Instr : Instr → Bool
+  | .umulw _ _ _ _ 64 0xffffffffffffffff => true
+  | _ => false
+
+/-- Recognize all stdlib kernel families (`subop = 0..9`) in one shared per-function `liveIn`
 pass, skipping any PC already claimed in `skipPcs`. -/
 def recognizeProgStdKernels (P : Prog) (dirtyOk : Bool) (skipPcs : Array Bool) :
     Array (Nat × StdKernelEntry) := Id.run do
@@ -313,13 +325,14 @@ def recognizeProgStdKernels (P : Prog) (dirtyOk : Bool) (skipPcs : Array Bool) :
       if dirtyOk then
         let slice := extractSlice P.code fn
         let hasLeb := slice.any isLeb128TriggerInstr
+        let hasAddMul := slice.any isAddMulUmul64Instr
         let hasAdd := slice.any isAddc64Instr
         let hasScan := slice.any isScanSeedInstr
         let hasSort := slice.any isSortShiftSeedInstr
         let hasInd := slice.any isIndirectScanSeedInstr
         let hasMem := slice.any isMemStoreInstr
         let hasBit := slice.any isMemBitTriggerInstr
-        if hasLeb || hasAdd || hasScan || hasSort || hasInd || hasMem || hasBit then
+        if hasLeb || hasAddMul || hasAdd || hasScan || hasSort || hasInd || hasMem || hasBit then
           let liveIn := (computeLiveHintsBits P.fns fn slice).map (bitsToRow fn.numSlots.toNat)
           for st in [:slice.size] do
             let pc := ent + st
@@ -330,6 +343,15 @@ def recognizeProgStdKernels (P : Prog) (dirtyOk : Bool) (skipPcs : Array Bool) :
                   | some d => some (.leb128 d)
                   | none => none
                 else none
+              let cand? : Option StdKernelDesc :=
+                match cand? with
+                | some _ => cand?
+                | none =>
+                  if hasAddMul then
+                    match checkAddMulAt P.fns fn slice liveIn st with
+                    | some d => some (.addMul d)
+                    | none => none
+                  else none
               let cand? : Option StdKernelDesc :=
                 match cand? with
                 | some _ => cand?
@@ -659,6 +681,14 @@ def encodeStdKernelEntry (out : ByteArray) (ent : StdKernelEntry) : ByteArray :=
     skPushU32 (skPushU32 o (UInt32.ofNat d.headerOff)) (UInt32.ofNat d.exitOff)
   | .float64 op =>
     o.push (match op with | .add => 0 | .mul => 1)
+  | .addMul d =>
+    let fl : UInt8 :=
+      (if d.isAddMul then 1 else 0) ||| (if d.unroll4 then 2 else 0) |||
+      (if d.hasZeroInit then 4 else 0)
+    let o := o.push fl
+    let o := skPushU16 (skPushU16 (skPushU16 (skPushU16 o d.sIdx) d.sLim) d.sB) d.sO
+    let o := skPushU16 (skPushU16 (skPushU16 o d.sMul) d.sCarry) d.sZero
+    skPushU32 (skPushU32 o (UInt32.ofNat d.headerOff)) (UInt32.ofNat d.exitOff)
 
 /-- Pack a single `StdKernelEntry` into a fresh `ByteArray` (invoked once per entry by V6). -/
 def packStdKernelFlat (ent : StdKernelEntry) : ByteArray :=
@@ -1023,6 +1053,23 @@ def decodeStdKernelEntry (b : ByteArray) (o : Nat) : Option (StdKernelEntry × N
     | 0 => pure (⟨fnIdx, .float64 .add⟩, o)
     | 1 => pure (⟨fnIdx, .float64 .mul⟩, o)
     | _ => none
+  | 9 =>
+    let (fl, o) ← skRdU8 b o
+    let (sIdx, o) ← skRdU16 b o
+    let (sLim, o) ← skRdU16 b o
+    let (sB, o) ← skRdU16 b o
+    let (sO, o) ← skRdU16 b o
+    let (sMul, o) ← skRdU16 b o
+    let (sCarry, o) ← skRdU16 b o
+    let (sZero, o) ← skRdU16 b o
+    let (hdr, o) ← skRdU32 b o
+    let (ex, o) ← skRdU32 b o
+    pure (⟨fnIdx, .addMul {
+      sIdx := sIdx, sLim := sLim, sB := sB, sO := sO
+      sMul := sMul, sCarry := sCarry, sZero := sZero
+      isAddMul := (fl &&& 1) != 0, unroll4 := (fl &&& 2) != 0, hasZeroInit := (fl &&& 4) != 0
+      headerOff := hdr.toNat, exitOff := ex.toNat
+    }⟩, o)
   | _ => none
 
 /-- Decode `cnt` sequential `StdKernelEntry` records starting at offset `o`. -/
@@ -1047,22 +1094,19 @@ theorem checkStdExits_mem {P : Prog} {fnIdx : Nat} {fn : FnInfo} {offs : List Na
     ex < fn.codeLen.toNat ∧ fn.entry.toNat + ex < P.code.size ∧
       checkFnEntryUnique P fnIdx (fn.entry.toNat + ex) = true := by
   have hall := List.all_eq_true.mp h ex hmem
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at hall
-  exact ⟨hall.1.1, hall.1.2, hall.2⟩
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hall; exact ⟨hall.1.1, hall.1.2, hall.2⟩
 
 theorem checkStdKernelWord_mem {P : Prog} {dirtyOk : Bool} {fnIdx pc : Nat} {fn : FnInfo}
     {d : MemKernelDesc} (h : checkStdKernelWord P dirtyOk fnIdx fn pc (.mem d) = true) :
-    dirtyOk = true ∧ P.wf = true ∧ progClosed P = true ∧
-    pc = fn.entry.toNat + d.headerOff ∧
-    checkFnEntryUnique P fnIdx pc = true ∧
-    d.exitOff < fn.codeLen.toNat ∧ fn.entry.toNat + d.exitOff < P.code.size ∧
+    dirtyOk = true ∧ P.wf = true ∧ progClosed P = true ∧ pc = fn.entry.toNat + d.headerOff ∧
+    checkFnEntryUnique P fnIdx pc = true ∧ d.exitOff < fn.codeLen.toNat ∧
+    fn.entry.toNat + d.exitOff < P.code.size ∧
     checkFnEntryUnique P fnIdx (fn.entry.toNat + d.exitOff) = true ∧
     checkMemKernelAt P.fns fn (extractSlice P.code fn)
       ((computeLiveHintsBits P.fns fn (extractSlice P.code fn)).map
         (bitsToRow fn.numSlots.toNat)) d.headerOff = some d := by
-  unfold checkStdKernelWord at h
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  have hex := checkStdExits_mem h.1.2 (List.mem_cons_self)
+  unfold checkStdKernelWord at h; simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  have hex := checkStdExits_mem h.1.2 List.mem_cons_self
   exact ⟨h.1.1.1.1.1.1, h.1.1.1.1.1.2, h.1.1.1.1.2, h.1.1.1.2, h.1.1.2,
     hex.1, hex.2.1, hex.2.2, h.2⟩
 
@@ -1070,19 +1114,17 @@ theorem checkStdKernelWord_limbAdd {P : Prog} {dirtyOk : Bool} {fnIdx pc : Nat} 
     {d : LimbAddDesc} (h : checkStdKernelWord P dirtyOk fnIdx fn pc (.limbAdd d) = true) :
     let slice := extractSlice P.code fn
     let liveIn := (computeLiveHintsBits P.fns fn slice).map (bitsToRow fn.numSlots.toNat)
-    dirtyOk = true ∧ P.wf = true ∧ progClosed P = true ∧
-    pc = fn.entry.toNat + d.headerOff ∧
-    checkFnEntryUnique P fnIdx pc = true ∧
-    d.exitOff < fn.codeLen.toNat ∧ fn.entry.toNat + d.exitOff < P.code.size ∧
+    dirtyOk = true ∧ P.wf = true ∧ progClosed P = true ∧ pc = fn.entry.toNat + d.headerOff ∧
+    checkFnEntryUnique P fnIdx pc = true ∧ d.exitOff < fn.codeLen.toNat ∧
+    fn.entry.toNat + d.exitOff < P.code.size ∧
     checkFnEntryUnique P fnIdx (fn.entry.toNat + d.exitOff) = true ∧
     checkLimbAddAt fn slice liveIn d.headerOff = some d ∧
     limbAddSlotsInBounds fn.numSlots.toNat d = true ∧
     limbAddSlotsLive (liveIn.getD d.headerOff #[]) d = true ∧
     limbAddExitLiveSubHdr fn.numSlots.toNat (liveIn.getD d.headerOff #[])
       (liveIn.getD d.exitOff #[]) d = true := by
-  unfold checkStdKernelWord at h
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  have hex := checkStdExits_mem h.1.2 (List.mem_cons_self)
+  unfold checkStdKernelWord at h; simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  have hex := checkStdExits_mem h.1.2 List.mem_cons_self
   exact ⟨h.1.1.1.1.1.1, h.1.1.1.1.1.2, h.1.1.1.1.2, h.1.1.1.2, h.1.1.2,
     hex.1, hex.2.1, hex.2.2, h.2.1.1.1, h.2.1.1.2, h.2.1.2, h.2.2⟩
 
@@ -1090,89 +1132,89 @@ theorem checkStdKernelWord_scan {P : Prog} {dirtyOk : Bool} {fnIdx pc : Nat} {fn
     {d : ScanKernelDesc} (h : checkStdKernelWord P dirtyOk fnIdx fn pc (.scan d) = true) :
     let slice := extractSlice P.code fn
     let liveIn := (computeLiveHintsBits P.fns fn slice).map (bitsToRow fn.numSlots.toNat)
-    dirtyOk = true ∧ P.wf = true ∧ progClosed P = true ∧
-    pc = fn.entry.toNat + d.headerOff ∧
+    dirtyOk = true ∧ P.wf = true ∧ progClosed P = true ∧ pc = fn.entry.toNat + d.headerOff ∧
     checkFnEntryUnique P fnIdx pc = true ∧
     checkStdExits P fnIdx fn (StdKernelDesc.scan d).exitOffs = true ∧
     checkScanKernelAt fn slice liveIn d.headerOff = some d ∧
     scanSlotsInBounds fn.numSlots.toNat d = true ∧
     scanSlotsLive (liveIn.getD d.headerOff #[]) d = true ∧
     scanExitLiveSubHdr fn.numSlots.toNat liveIn d = true := by
-  unfold checkStdKernelWord at h
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  unfold checkStdKernelWord at h; simp only [Bool.and_eq_true, decide_eq_true_eq] at h
   exact ⟨h.1.1.1.1.1.1, h.1.1.1.1.1.2, h.1.1.1.1.2, h.1.1.1.2, h.1.1.2,
     h.1.2, h.2.1.1.1, h.2.1.1.2, h.2.1.2, h.2.2⟩
 
 theorem checkStdKernelWord_leb128 {P : Prog} {dirtyOk : Bool} {fnIdx pc : Nat} {fn : FnInfo}
     {d : Leb128KernelDesc} (h : checkStdKernelWord P dirtyOk fnIdx fn pc (.leb128 d) = true) :
-    dirtyOk = true ∧ P.wf = true ∧ progClosed P = true ∧
-    pc = fn.entry.toNat + d.headerOff ∧
-    checkFnEntryUnique P fnIdx pc = true ∧
-    checkStdExits P fnIdx fn [d.doneOff, d.failOff] = true ∧
+    dirtyOk = true ∧ P.wf = true ∧ progClosed P = true ∧ pc = fn.entry.toNat + d.headerOff ∧
+    checkFnEntryUnique P fnIdx pc = true ∧ checkStdExits P fnIdx fn [d.doneOff, d.failOff] = true ∧
     checkLeb128KernelAt P.fns fn (extractSlice P.code fn)
       ((computeLiveHintsBits P.fns fn (extractSlice P.code fn)).map
         (bitsToRow fn.numSlots.toNat)) d.headerOff = some d := by
-  unfold checkStdKernelWord at h
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  unfold checkStdKernelWord at h; simp only [Bool.and_eq_true, decide_eq_true_eq] at h
   exact ⟨h.1.1.1.1.1.1, h.1.1.1.1.1.2, h.1.1.1.1.2, h.1.1.1.2, h.1.1.2, h.1.2, h.2⟩
 
 theorem checkStdKernelWord_memBit {P : Prog} {dirtyOk : Bool} {fnIdx pc : Nat} {fn : FnInfo}
     {d : MemBitKernelDesc} (h : checkStdKernelWord P dirtyOk fnIdx fn pc (.memBit d) = true) :
-    dirtyOk = true ∧ P.wf = true ∧ progClosed P = true ∧
-    pc = fn.entry.toNat + d.headerOff ∧
+    dirtyOk = true ∧ P.wf = true ∧ progClosed P = true ∧ pc = fn.entry.toNat + d.headerOff ∧
     checkFnEntryUnique P fnIdx pc = true ∧
     checkStdExits P fnIdx fn (StdKernelDesc.memBit d).exitOffs = true ∧
     checkMemBitKernelAt P.fns fn (extractSlice P.code fn)
       ((computeLiveHintsBits P.fns fn (extractSlice P.code fn)).map
         (bitsToRow fn.numSlots.toNat)) d.headerOff = some d := by
-  unfold checkStdKernelWord at h
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  unfold checkStdKernelWord at h; simp only [Bool.and_eq_true, decide_eq_true_eq] at h
   exact ⟨h.1.1.1.1.1.1, h.1.1.1.1.1.2, h.1.1.1.1.2, h.1.1.1.2, h.1.1.2, h.1.2, h.2⟩
 
 theorem checkStdKernelWord_natGcd {P : Prog} {dirtyOk : Bool} {fnIdx pc : Nat} {fn : FnInfo}
     (h : checkStdKernelWord P dirtyOk fnIdx fn pc .natGcd = true) :
-    P.wf = true ∧ progClosed P = true ∧
-    pc = fn.entry.toNat ∧ checkBnNatGcdCanon P fnIdx = true := by
-  unfold checkStdKernelWord at h
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    P.wf = true ∧ progClosed P = true ∧ pc = fn.entry.toNat ∧
+    checkBnNatGcdCanon P fnIdx = true := by
+  unfold checkStdKernelWord at h; simp only [Bool.and_eq_true, decide_eq_true_eq] at h
   exact ⟨h.1.1.1, h.1.1.2, h.1.2, h.2⟩
 
 theorem checkStdKernelWord_indirectScan {P : Prog} {dirtyOk : Bool} {fnIdx pc : Nat} {fn : FnInfo}
     {d : IndirectScanDesc} (h : checkStdKernelWord P dirtyOk fnIdx fn pc (.indirectScan d) = true) :
-    dirtyOk = true ∧ P.wf = true ∧ progClosed P = true ∧
-    pc = fn.entry.toNat + d.headerOff ∧
-    checkFnEntryUnique P fnIdx pc = true ∧
-    checkStdExits P fnIdx fn d.exitOffs = true ∧
+    dirtyOk = true ∧ P.wf = true ∧ progClosed P = true ∧ pc = fn.entry.toNat + d.headerOff ∧
+    checkFnEntryUnique P fnIdx pc = true ∧ checkStdExits P fnIdx fn d.exitOffs = true ∧
     checkIndirectScanAt fn (extractSlice P.code fn)
       ((computeLiveHintsBits P.fns fn (extractSlice P.code fn)).map
         (bitsToRow fn.numSlots.toNat)) d.headerOff = some d := by
-  unfold checkStdKernelWord at h
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  unfold checkStdKernelWord at h; simp only [Bool.and_eq_true, decide_eq_true_eq] at h
   exact ⟨h.1.1.1.1.1.1, h.1.1.1.1.1.2, h.1.1.1.1.2, h.1.1.1.2, h.1.1.2, h.1.2, h.2⟩
 
 theorem checkStdKernelWord_sortShift {P : Prog} {dirtyOk : Bool} {fnIdx pc : Nat} {fn : FnInfo}
     {d : SortShiftDesc} (h : checkStdKernelWord P dirtyOk fnIdx fn pc (.sortShift d) = true) :
-    dirtyOk = true ∧ P.wf = true ∧ progClosed P = true ∧
-    pc = fn.entry.toNat + d.headerOff ∧
-    checkFnEntryUnique P fnIdx pc = true ∧
-    d.exitOff < fn.codeLen.toNat ∧ fn.entry.toNat + d.exitOff < P.code.size ∧
+    dirtyOk = true ∧ P.wf = true ∧ progClosed P = true ∧ pc = fn.entry.toNat + d.headerOff ∧
+    checkFnEntryUnique P fnIdx pc = true ∧ d.exitOff < fn.codeLen.toNat ∧
+    fn.entry.toNat + d.exitOff < P.code.size ∧
     checkFnEntryUnique P fnIdx (fn.entry.toNat + d.exitOff) = true ∧
     checkSortShiftAt fn (extractSlice P.code fn)
       ((computeLiveHintsBits P.fns fn (extractSlice P.code fn)).map
         (bitsToRow fn.numSlots.toNat)) d.headerOff = some d := by
-  unfold checkStdKernelWord at h
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  have hex := checkStdExits_mem h.1.2 (List.mem_cons_self)
+  unfold checkStdKernelWord at h; simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  have hex := checkStdExits_mem h.1.2 List.mem_cons_self
   exact ⟨h.1.1.1.1.1.1, h.1.1.1.1.1.2, h.1.1.1.1.2, h.1.1.1.2, h.1.1.2,
     hex.1, hex.2.1, hex.2.2, h.2⟩
 
 theorem checkStdKernelWord_float64 {P : Prog} {dirtyOk : Bool} {fnIdx pc : Nat} {fn : FnInfo}
     {op : Float64Op} (h : checkStdKernelWord P dirtyOk fnIdx fn pc (.float64 op) = true) :
-    P.wf = true ∧ progClosed P = true ∧
-    pc = fn.entry.toNat ∧ checkFloat64Canon P fnIdx op = true := by
-  unfold checkStdKernelWord at h
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    P.wf = true ∧ progClosed P = true ∧ pc = fn.entry.toNat ∧
+    checkFloat64Canon P fnIdx op = true := by
+  unfold checkStdKernelWord at h; simp only [Bool.and_eq_true, decide_eq_true_eq] at h
   exact ⟨h.1.1.1, h.1.1.2, h.1.2, h.2⟩
+
+theorem checkStdKernelWord_addMul {P : Prog} {dirtyOk : Bool} {fnIdx pc : Nat} {fn : FnInfo}
+    {d : AddMulDesc} (h : checkStdKernelWord P dirtyOk fnIdx fn pc (.addMul d) = true) :
+    dirtyOk = true ∧ P.wf = true ∧ progClosed P = true ∧ pc = fn.entry.toNat + d.headerOff ∧
+    checkFnEntryUnique P fnIdx pc = true ∧ d.exitOff < fn.codeLen.toNat ∧
+    fn.entry.toNat + d.exitOff < P.code.size ∧
+    checkFnEntryUnique P fnIdx (fn.entry.toNat + d.exitOff) = true ∧
+    checkAddMulAt P.fns fn (extractSlice P.code fn)
+      ((computeLiveHintsBits P.fns fn (extractSlice P.code fn)).map
+        (bitsToRow fn.numSlots.toNat)) d.headerOff = some d := by
+  unfold checkStdKernelWord at h; simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  have hex := checkStdExits_mem h.1.2 List.mem_cons_self
+  exact ⟨h.1.1.1.1.1.1, h.1.1.1.1.1.2, h.1.1.1.1.2, h.1.1.1.2, h.1.1.2,
+    hex.1, hex.2.1, hex.2.2, h.2⟩
 
 /-- Out-of-line borrowed-descriptor linear executor for `StdKernelDesc` (`opcode 130`).
 Borrows `desc` (`@&`), threads `hi` and `mem` linearly through all mutating and frame-writing
@@ -1208,7 +1250,20 @@ kernels (`0 lean_inc` on `desc` / `v_mem` / `v_hi`), and returns relative exit P
     match execSortShiftHi d hi mem hhi with
     | .ok _ hi' mem' => .ok d.exitOff hi' mem'
     | .fallback hi' mem' => .fallback hi' mem'
+  | .addMul d =>
+    execAddMulHiCPS d hi mem hhi
+      (fun hi' mem' _ => .ok d.exitOff hi' mem')
+      (fun hi' mem' _ _ _ => .fallback hi' mem')
   | .natGcd | .float64 _ => .fallback hi mem
+
+public theorem execStdKernelHi_addMul_eq (d : AddMulDesc) (hi mem : ByteArray)
+    (hhi : hi.size < USize.size) :
+    execStdKernelHi (.addMul d) hi mem hhi =
+      match execAddMulHi d hi mem hhi with
+      | some (hi', mem') => .ok d.exitOff hi' mem'
+      | none => .fallback hi mem := by
+  unfold execStdKernelHi; dsimp only; rw [execAddMulHiCPS_eq]; unfold addMulOutDispatch
+  cases execAddMulHi d hi mem hhi <;> rfl
 
 public theorem execStdKernelHi_fallback_eq {desc : StdKernelDesc} {hi mem hi' mem' : ByteArray}
     {hhi : hi.size < USize.size} (h : execStdKernelHi desc hi mem hhi = .fallback hi' mem') :
@@ -1216,43 +1271,37 @@ public theorem execStdKernelHi_fallback_eq {desc : StdKernelDesc} {hi mem hi' me
   cases desc with
   | mem d =>
     dsimp only [execStdKernelHi] at h
-    cases hsub : execMemKernelHi d hi mem hhi <;> simp only [hsub] at h
-    · cases h
-    · cases h; exact execMemKernelHi_fallback_eq hsub
+    cases hsub : execMemKernelHi d hi mem hhi <;> simp only [hsub] at h <;> cases h
+    exact execMemKernelHi_fallback_eq hsub
   | limbAdd d =>
-    dsimp only [execStdKernelHi] at h
-    by_cases h64 : (System.Platform.numBits == 64) = true <;>
+    dsimp only [execStdKernelHi] at h; by_cases h64 : (System.Platform.numBits == 64) = true <;>
       simp only [h64, ↓reduceIte, Bool.false_eq_true] at h
-    · cases hsub : execLimbAddHi d hi mem hhi <;> simp only [hsub] at h
-      · cases h
-      · cases h; exact execLimbAddHi_fallback_eq hsub
+    · cases hsub : execLimbAddHi d hi mem hhi <;> simp only [hsub] at h <;> cases h
+      exact execLimbAddHi_fallback_eq hsub
     · cases h; exact ⟨rfl, rfl⟩
   | scan d =>
-    dsimp only [execStdKernelHi] at h
-    by_cases h64 : (System.Platform.numBits == 64) = true <;>
+    dsimp only [execStdKernelHi] at h; by_cases h64 : (System.Platform.numBits == 64) = true <;>
       simp only [h64, ↓reduceIte, Bool.false_eq_true] at h
     · exact execScanKernelHiLin_fallback_eq h
     · cases h; exact ⟨rfl, rfl⟩
   | leb128 d =>
     dsimp only [execStdKernelHi] at h
-    cases hsub : execLeb128KernelHiLin d hi mem hhi <;> simp only [hsub] at h
-    · cases h
-    · cases h; exact execLeb128KernelHiLin_fallback_eq hsub
+    cases hsub : execLeb128KernelHiLin d hi mem hhi <;> simp only [hsub] at h <;> cases h
+    exact execLeb128KernelHiLin_fallback_eq hsub
   | memBit d =>
     dsimp only [execStdKernelHi] at h
-    cases hsub : execMemBitKernelHi d hi mem hhi <;> simp only [hsub] at h
-    · cases h
-    · cases h; exact execMemBitKernelHi_fallback_eq hsub
-  | indirectScan d =>
-    dsimp only [execStdKernelHi] at h
-    exact execIndirectScanHi_fallback_eq h
+    cases hsub : execMemBitKernelHi d hi mem hhi <;> simp only [hsub] at h <;> cases h
+    exact execMemBitKernelHi_fallback_eq hsub
+  | indirectScan d => dsimp only [execStdKernelHi] at h; exact execIndirectScanHi_fallback_eq h
   | sortShift d =>
     dsimp only [execStdKernelHi] at h
-    cases hsub : execSortShiftHi d hi mem hhi <;> simp only [hsub] at h
-    · cases h
-    · cases h; exact execSortShiftHi_fallback_eq hsub
-  | natGcd | float64 _ =>
-    dsimp only [execStdKernelHi] at h; cases h; exact ⟨rfl, rfl⟩
+    cases hsub : execSortShiftHi d hi mem hhi <;> simp only [hsub] at h <;> cases h
+    exact execSortShiftHi_fallback_eq hsub
+  | addMul d =>
+    rw [execStdKernelHi_addMul_eq] at h
+    cases hsub : execAddMulHi d hi mem hhi <;> simp only [hsub] at h <;> cases h
+    exact ⟨rfl, rfl⟩
+  | natGcd | float64 _ => dsimp only [execStdKernelHi] at h; cases h; exact ⟨rfl, rfl⟩
 
 /-! ## Zero-Allocation CPS Flat-Frame Executor for `IndirectScanDesc` (`subop = 6`) -/
 

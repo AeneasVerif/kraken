@@ -22,6 +22,7 @@ import LeanQbe.T.FastInterp.IrPrepass
 import LeanQbe.T.Examples.LratBytes.Spec.Lib.Module
 import LeanQbe.T.Examples.LratBytes.Ref.Format
 import LeanQbe.T.Examples.FastInterp.AriscaFi
+import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass
 import LeanQbe.T.Examples.Kissat.Src.Float64
 import LeanQbe.T.Examples.Kissat.Src.Dimacs
 import LeanQbe.T.Examples.Kissat.Src.Limits
@@ -42,6 +43,7 @@ meta import LeanQbe.T.FastInterp.IrPrepass
 meta import LeanQbe.T.Examples.LratBytes.Spec.Lib.Module
 meta import LeanQbe.T.Examples.LratBytes.Ref.Format
 meta import LeanQbe.T.Examples.FastInterp.AriscaFi
+meta import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass
 meta import LeanQbe.T.Examples.Kissat.Src.Float64
 meta import LeanQbe.T.Examples.Kissat.Src.Dimacs
 meta import LeanQbe.T.Examples.Kissat.Src.Limits
@@ -166,6 +168,27 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.runPackedSafe_refines_runSafeSlow
 
+/-- info:
+'LeanQbe.T.FastInterp.execAddMulHiCPS_eq'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.execAddMulHiCPS_eq
+
+/-- info:
+'LeanQbe.T.FastInterp.execStdKernelHi_addMul_eq'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.execStdKernelHi_addMul_eq
+
+/-- info:
+'LeanQbe.T.FastInterp.stepPackLimbDispatchK_spec'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.stepPackLimbDispatchK_spec
+
 /-! ## 2. Flat LE Codec Roundtrip Across All Wave-5 Kernel Variants -/
 
 private meta def sampleWave5Entries : Array StdKernelEntry :=
@@ -222,7 +245,15 @@ private meta def sampleWave5Entries : Array StdKernelEntry :=
       sJ := 0, sBase := 1, sKey := 2, sVal := 3, sh := 32
       headerOff := 9, exitOff := 20 }⟩,
     ⟨14, .float64 .add⟩,
-    ⟨15, .float64 .mul⟩
+    ⟨15, .float64 .mul⟩,
+    ⟨16, .addMul {
+      sIdx := 0, sLim := 1, sB := 2, sO := 3, sMul := 4, sCarry := 5, sZero := 6
+      isAddMul := false, unroll4 := false, hasZeroInit := false
+      headerOff := 8, exitOff := 20 }⟩,
+    ⟨17, .addMul {
+      sIdx := 1, sLim := 2, sB := 3, sO := 4, sMul := 5, sCarry := 6, sZero := 7
+      isAddMul := true, unroll4 := true, hasZeroInit := true
+      headerOff := 12, exitOff := 64 }⟩
   ]
 
 #guard
@@ -422,5 +453,29 @@ private meta def mul2ArtBA : ByteArray :=
       else false
     checkPacked P pp && countOp130Words pp == pp.stdKernels.size &&
       nSort >= 1 && nF64 == 2 && tamperReject
+
+-- Live BigNum `bn_mul`: `AddMulKernel` (`subop = 9`, `mul1`/`addmul1` 1x/4x) recognized &
+-- validated by `checkPacked`, plus tamper rejection.
+#guard
+  match compilePar bignumFiOptMod with
+  | .error _ => false
+  | .ok P0 =>
+    let P := fusePar (slotAllocPar P0)
+    let pp := packProg P
+    let nAddMul := countSubop pp.stdKernels 9
+    let tamperReject :=
+      match pp.stdKernels.findIdx? (fun e => e.desc.subop == 9) with
+      | none => false
+      | some idx =>
+        if h : idx < pp.stdKernels.size then
+          let ent := pp.stdKernels[idx]
+          let flipped : StdKernelDesc := match ent.desc with
+            | .addMul d => .addMul { d with isAddMul := !d.isAddMul }
+            | _ => .natGcd
+          let bad := { pp with stdKernels := pp.stdKernels.set idx ⟨ent.fnIdx, flipped⟩ h }
+          !(checkPacked P bad)
+        else false
+    checkPacked P pp && countOp130Words pp == pp.stdKernels.size &&
+      nAddMul == 10 && tamperReject
 
 end LeanQbeTest.T.FastInterpWave5KernelsTest

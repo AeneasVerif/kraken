@@ -9,6 +9,7 @@ public import LeanQbe.T.FastInterp.Descr
 public import LeanQbe.T.FastInterp.Mem
 public import LeanQbe.T.FastInterp.Frame
 public import LeanQbe.T.FastInterp.Fuse
+public import LeanQbe.T.FastInterp.AddMulKernel
 
 /-!
 # Generic Pure-Lean Multi-Limb `mpn_add_n` Carry-Chain Kernel (`LeanQbe.T.FastInterp.LimbAddKernel`)
@@ -778,6 +779,416 @@ def recognizeProgLimbAdd (P : Prog) : Array (Nat × LimbAddDesc) :=
       for d in ks do
         acc := acc.push (fnIdx, d)
     return acc
+
+end
+
+public section
+
+/-! ## Zero-Allocation CPS Flat-Frame Executor for `AddMulDesc` (`subop = 9`) -/
+
+/-- Local `@[noinline]` 64x64->high-64 product (`= addMulHi64 = mulHi64`) keeping `Pack64StdKernel`
+self-contained inside `PACK64_VM_CLOSURE_MODULES` while letting `clang -O3 -flto=thin` lower
+`(bv * mul, addMulHi64Fast bv mul)` directly to a single hardware `mulq` / `mul+umulh`. -/
+@[expose, noinline] def addMulHi64Fast (a b : UInt64) : UInt64 :=
+  let a0 := a &&& 0xFFFFFFFF
+  let a1 := a >>> 32
+  let b0 := b &&& 0xFFFFFFFF
+  let b1 := b >>> 32
+  let p00 := a0 * b0
+  let p01 := a0 * b1
+  let p10 := a1 * b0
+  let p11 := a1 * b1
+  let mid := (p00 >>> 32) + (p01 &&& 0xFFFFFFFF) + (p10 &&& 0xFFFFFFFF)
+  p11 + (p01 >>> 32) + (p10 >>> 32) + (mid >>> 32)
+
+@[expose, always_inline] def addMulSlotOkFast (hi : @& ByteArray) (hhi : hi.size < USize.size)
+    (s : Slot) : Bool :=
+  let _ := hhi
+  s.toUSize * 8 + 7 < hi.usize
+
+@[expose, always_inline] def checkAddMulBoundsUFast (unroll4 : Bool) (sz : USize)
+    (idx0 lim bPtr oPtr : UInt64) : Bool :=
+  let sz64 := sz.toUInt64
+  let maxLim := sz64 >>> 3
+  if idx0 < lim && lim ≤ maxLim then
+    let cnt := lim - idx0
+    let u4Ok := !unroll4 || ((cnt &&& 3) == 0)
+    let limBytes := lim <<< 3
+    u4Ok && bPtr ≤ sz64 && limBytes ≤ sz64 - bPtr &&
+      oPtr ≤ sz64 && limBytes ≤ sz64 - oPtr
+  else
+    false
+
+@[expose, always_inline] def finishAddMulHiFast (hi : ByteArray) (sCarry sZero : Slot)
+    (hasZeroInit : Bool) (carry : UInt64) (okCarry : Frame.SlotOk hi sCarry)
+    (okZero : Frame.SlotOk hi sZero) (hhi : hi.size < USize.size) : ByteArray :=
+  let hi1 := Frame.set hi sCarry carry okCarry hhi
+  if hasZeroInit then
+    have hsz1 : hi1.size < USize.size :=
+      (Frame.set_size hi sCarry carry okCarry hhi).symm ▸ hhi
+    Frame.set hi1 sZero 0 (frameSet_slotOk okZero) hsz1
+  else
+    hi1
+
+/-- Zero-allocation, zero-closure, zero-bounds-check tail-recursive CPS `mul_1` loop (`0` `Option`/
+`Prod`/`lam` allocations, `0` `lean_inc_ref(v_mem)`, `0` boxed `Nat`). -/
+@[expose, specialize] def mul1LoopCPS {α : Type}
+    (P : UInt64 → ByteArray → Prop)
+    (k : (carryF : UInt64) → (mem' : ByteArray) → P carryF mem' → α)
+    (bOff oOff cnt : USize) (mul carry : UInt64) (mem : ByteArray)
+    (hsz : mem.size < USize.size)
+    (hfitB : bOff.toNat + cnt.toNat * 8 ≤ mem.size)
+    (hfitO : oOff.toNat + cnt.toNat * 8 ≤ mem.size)
+    (hinv : ∀ carryF mem',
+      (∀ hi sCarry sZero hasZeroInit okCarry okZero hhi,
+        mul1Core hi sCarry sZero hasZeroInit okCarry okZero hhi
+          bOff oOff cnt mul carry mem hsz hfitB hfitO =
+          some (finishAddMulHi hi sCarry sZero hasZeroInit carryF okCarry okZero hhi, mem')) →
+      P carryF mem') : α :=
+  if h0 : cnt == 0 then
+    k carry mem (hinv carry mem fun hi sCarry sZero hasZeroInit okCarry okZero hhi => by
+      rw [mul1Core, dite_eq_left h0])
+  else
+    have hpos : 1 ≤ cnt.toNat := by
+      have hne : cnt ≠ 0 := by intro he; simp [he] at h0
+      exact Nat.pos_of_ne_zero fun hz => hne (USize.toNat.inj hz)
+    have hmul : 8 ≤ cnt.toNat * 8 := by omega
+    let bv := ld8 mem bOff (by omega) hsz
+    let lo := bv * mul
+    let hiW := addMulHi64Fast bv mul
+    let s0 := lo + carry
+    let c0 : UInt64 := if s0 < lo then 1 else 0
+    let carry' := hiW + c0
+    let mem' := st8 mem oOff s0 (by omega) hsz
+    have hmem' : mem'.size = mem.size := ByteArray.size_usetUInt64LE mem oOff s0 (by omega)
+    have hsub : (cnt - 1).toNat = cnt.toNat - 1 := usize_sub1_toNat hpos
+    have haddB : (bOff + 8).toNat = bOff.toNat + 8 := usize_add8_toNat hpos hsz hfitB
+    have haddO : (oOff + 8).toNat = oOff.toNat + 8 := usize_add8_toNat hpos hsz hfitO
+    have hrem : (cnt.toNat - 1) * 8 + 8 = cnt.toNat * 8 := by
+      calc (cnt.toNat - 1) * 8 + 8
+          = (cnt.toNat - 1 + 1) * 8 := by rw [Nat.add_mul, Nat.one_mul]
+        _ = cnt.toNat * 8 := by rw [Nat.sub_add_cancel hpos]
+    mul1LoopCPS P k (bOff + 8) (oOff + 8) (cnt - 1) mul carry' mem' (hmem' ▸ hsz)
+      (by rw [haddB, hsub, hmem']; omega)
+      (by rw [haddO, hsub, hmem']; omega)
+      fun carryF memF hrec =>
+        hinv carryF memF fun hi sCarry sZero hasZeroInit okCarry okZero hhi => by
+          rw [mul1Core, dite_eq_right h0]
+          exact hrec hi sCarry sZero hasZeroInit okCarry okZero hhi
+termination_by cnt.toNat
+decreasing_by
+  have hpos : 1 ≤ cnt.toNat := by
+    have hne : cnt ≠ 0 := by intro he; simp [he] at h0
+    exact Nat.pos_of_ne_zero fun hz => hne (USize.toNat.inj hz)
+  rw [usize_sub1_toNat hpos]; omega
+
+/-- Zero-allocation, zero-closure, zero-bounds-check tail-recursive CPS `addmul_1` loop (`0`
+`Option`/`Prod`/`lam` allocations, `0` `lean_inc_ref(v_mem)`, `0` boxed `Nat`). -/
+@[expose, specialize] def addMul1LoopCPS {α : Type}
+    (P : UInt64 → ByteArray → Prop)
+    (k : (carryF : UInt64) → (mem' : ByteArray) → P carryF mem' → α)
+    (bOff oOff cnt : USize) (mul carry : UInt64) (mem : ByteArray)
+    (hsz : mem.size < USize.size)
+    (hfitB : bOff.toNat + cnt.toNat * 8 ≤ mem.size)
+    (hfitO : oOff.toNat + cnt.toNat * 8 ≤ mem.size)
+    (hinv : ∀ carryF mem',
+      (∀ hi sCarry sZero hasZeroInit okCarry okZero hhi,
+        addMul1Core hi sCarry sZero hasZeroInit okCarry okZero hhi
+          bOff oOff cnt mul carry mem hsz hfitB hfitO =
+          some (finishAddMulHi hi sCarry sZero hasZeroInit carryF okCarry okZero hhi, mem')) →
+      P carryF mem') : α :=
+  if h0 : cnt == 0 then
+    k carry mem (hinv carry mem fun hi sCarry sZero hasZeroInit okCarry okZero hhi => by
+      rw [addMul1Core, dite_eq_left h0])
+  else
+    have hpos : 1 ≤ cnt.toNat := by
+      have hne : cnt ≠ 0 := by intro he; simp [he] at h0
+      exact Nat.pos_of_ne_zero fun hz => hne (USize.toNat.inj hz)
+    have hmul : 8 ≤ cnt.toNat * 8 := by omega
+    let bv := ld8 mem bOff (by omega) hsz
+    let ov := ld8 mem oOff (by omega) hsz
+    let lo := bv * mul
+    let hiW := addMulHi64Fast bv mul
+    let loA := lo + carry
+    let cA : UInt64 := if loA < lo then 1 else 0
+    let sum := ov + loA
+    let cB : UInt64 := if sum < ov then 1 else 0
+    let carry' := hiW + cA + cB
+    let mem' := st8 mem oOff sum (by omega) hsz
+    have hmem' : mem'.size = mem.size := ByteArray.size_usetUInt64LE mem oOff sum (by omega)
+    have hsub : (cnt - 1).toNat = cnt.toNat - 1 := usize_sub1_toNat hpos
+    have haddB : (bOff + 8).toNat = bOff.toNat + 8 := usize_add8_toNat hpos hsz hfitB
+    have haddO : (oOff + 8).toNat = oOff.toNat + 8 := usize_add8_toNat hpos hsz hfitO
+    have hrem : (cnt.toNat - 1) * 8 + 8 = cnt.toNat * 8 := by
+      calc (cnt.toNat - 1) * 8 + 8
+          = (cnt.toNat - 1 + 1) * 8 := by rw [Nat.add_mul, Nat.one_mul]
+        _ = cnt.toNat * 8 := by rw [Nat.sub_add_cancel hpos]
+    addMul1LoopCPS P k (bOff + 8) (oOff + 8) (cnt - 1) mul carry' mem' (hmem' ▸ hsz)
+      (by rw [haddB, hsub, hmem']; omega)
+      (by rw [haddO, hsub, hmem']; omega)
+      fun carryF memF hrec =>
+        hinv carryF memF fun hi sCarry sZero hasZeroInit okCarry okZero hhi => by
+          rw [addMul1Core, dite_eq_right h0]
+          exact hrec hi sCarry sZero hasZeroInit okCarry okZero hhi
+termination_by cnt.toNat
+decreasing_by
+  have hpos : 1 ≤ cnt.toNat := by
+    have hne : cnt ≠ 0 := by intro he; simp [he] at h0
+    exact Nat.pos_of_ne_zero fun hz => hne (USize.toNat.inj hz)
+  rw [usize_sub1_toNat hpos]; omega
+
+private theorem dite_slotOk_pos {hi : ByteArray} {hhi : hi.size < USize.size} {s : Slot}
+    {α : Type} {t : slotOkFast hi hhi s = true → α} {e : ¬ slotOkFast hi hhi s = true → α}
+    (h : addMulSlotOkFast hi hhi s = true) :
+    dite (slotOkFast hi hhi s = true) t e = t (show slotOkFast hi hhi s = true from h) :=
+  dite_eq_left (c := slotOkFast hi hhi s = true) (show slotOkFast hi hhi s = true from h)
+
+private theorem dite_slotOk_neg {hi : ByteArray} {hhi : hi.size < USize.size} {s : Slot}
+    {α : Type} {t : slotOkFast hi hhi s = true → α} {e : ¬ slotOkFast hi hhi s = true → α}
+    (h : ¬ addMulSlotOkFast hi hhi s = true) :
+    dite (slotOkFast hi hhi s = true) t e = e (show ¬ slotOkFast hi hhi s = true from h) :=
+  dite_eq_right (c := slotOkFast hi hhi s = true) (show ¬ slotOkFast hi hhi s = true from h)
+
+private theorem dite_addMulBounds_pos {u4 : Bool} {sz : USize} {idx0 lim bPtr oPtr : UInt64}
+    {α : Type} {t : checkAddMulBoundsU u4 sz idx0 lim bPtr oPtr = true → α}
+    {e : ¬ checkAddMulBoundsU u4 sz idx0 lim bPtr oPtr = true → α}
+    (h : checkAddMulBoundsUFast u4 sz idx0 lim bPtr oPtr = true) :
+    dite (checkAddMulBoundsU u4 sz idx0 lim bPtr oPtr = true) t e =
+      t (show checkAddMulBoundsU u4 sz idx0 lim bPtr oPtr = true from h) :=
+  dite_eq_left (c := checkAddMulBoundsU u4 sz idx0 lim bPtr oPtr = true)
+    (show checkAddMulBoundsU u4 sz idx0 lim bPtr oPtr = true from h)
+
+private theorem dite_addMulBounds_neg {u4 : Bool} {sz : USize} {idx0 lim bPtr oPtr : UInt64}
+    {α : Type} {t : checkAddMulBoundsU u4 sz idx0 lim bPtr oPtr = true → α}
+    {e : ¬ checkAddMulBoundsU u4 sz idx0 lim bPtr oPtr = true → α}
+    (h : ¬ checkAddMulBoundsUFast u4 sz idx0 lim bPtr oPtr = true) :
+    dite (checkAddMulBoundsU u4 sz idx0 lim bPtr oPtr = true) t e =
+      e (show ¬ checkAddMulBoundsU u4 sz idx0 lim bPtr oPtr = true from h) :=
+  dite_eq_right (c := checkAddMulBoundsU u4 sz idx0 lim bPtr oPtr = true)
+    (show ¬ checkAddMulBoundsU u4 sz idx0 lim bPtr oPtr = true from h)
+
+/-- Zero-allocation CPS flat-frame executor for `AddMulDesc` (`subop = 9`), matching `execAddMulHi`
+bit-for-bit with zero `Option`/`Prod`/`BankOut` allocations and zero `lean_inc_ref(v_mem)`. -/
+@[expose, always_inline] def execAddMulHiCPS {α : Type} (desc : @& AddMulDesc)
+    (hi mem : ByteArray) (hhi : hi.size < USize.size)
+    (kOk : (hi' mem' : ByteArray) → execAddMulHi desc hi mem hhi = some (hi', mem') → α)
+    (kFail : (hi' mem' : ByteArray) → hi' = hi → mem' = mem →
+      execAddMulHi desc hi mem hhi = none → α) : α :=
+  if hmem : mem.size < USize.size then
+    if hIdx : addMulSlotOkFast hi hhi desc.sIdx then
+    if hLim : addMulSlotOkFast hi hhi desc.sLim then
+    if hB : addMulSlotOkFast hi hhi desc.sB then
+    if hO : addMulSlotOkFast hi hhi desc.sO then
+    if hMul : addMulSlotOkFast hi hhi desc.sMul then
+    if hCarry : addMulSlotOkFast hi hhi desc.sCarry then
+    if hZero : addMulSlotOkFast hi hhi desc.sZero then
+      let okIdx := slotOkFast_sound (hhi := hhi) hIdx
+      let okLim := slotOkFast_sound (hhi := hhi) hLim
+      let okB := slotOkFast_sound (hhi := hhi) hB
+      let okO := slotOkFast_sound (hhi := hhi) hO
+      let okMul := slotOkFast_sound (hhi := hhi) hMul
+      let okCarry := slotOkFast_sound (hhi := hhi) hCarry
+      let okZero := slotOkFast_sound (hhi := hhi) hZero
+      let idx0 := Frame.get hi desc.sIdx okIdx hhi
+      let lim := Frame.get hi desc.sLim okLim hhi
+      let bPtr := Frame.get hi desc.sB okB hhi
+      let oPtr := Frame.get hi desc.sO okO hhi
+      let mul := Frame.get hi desc.sMul okMul hhi
+      let carry0 := Frame.get hi desc.sCarry okCarry hhi
+      let zeroOk := desc.hasZeroInit || (Frame.get hi desc.sZero okZero hhi == 0)
+      if hzOk : !zeroOk then
+        kFail hi mem rfl rfl (by
+          unfold execAddMulHi execAddMulHiWithMem
+          rw [dite_eq_left hmem, dite_slotOk_pos hIdx, dite_slotOk_pos hLim, dite_slotOk_pos hB,
+            dite_slotOk_pos hO, dite_slotOk_pos hMul, dite_slotOk_pos hCarry, dite_slotOk_pos hZero]
+          exact ite_eq_left hzOk)
+      else if hbd : checkAddMulBoundsUFast desc.unroll4 mem.usize idx0 lim bPtr oPtr then
+        have hspec := checkAddMulBoundsU_spec hmem hbd
+        let cnt := (lim - idx0).toUSize
+        let idxBytes := (idx0 <<< 3).toUSize
+        let bOff := bPtr.toUSize + idxBytes
+        let oOff := oPtr.toUSize + idxBytes
+        let hi1 := Frame.set hi desc.sIdx lim okIdx hhi
+        have hsz1 : hi1.size < USize.size :=
+          (Frame.set_size hi desc.sIdx lim okIdx hhi).symm ▸ hhi
+        have okCarry1 : Frame.SlotOk hi1 desc.sCarry := frameSet_slotOk okCarry
+        have okZero1 : Frame.SlotOk hi1 desc.sZero := frameSet_slotOk okZero
+        let P (carryF : UInt64) (mem' : ByteArray) : Prop :=
+          execAddMulHi desc hi mem hhi =
+            some (finishAddMulHiFast hi1 desc.sCarry desc.sZero desc.hasZeroInit carryF
+              okCarry1 okZero1 hsz1, mem')
+        let kFinish (carryF : UInt64) (mem' : ByteArray) (hP : P carryF mem') : α :=
+          let hi' := finishAddMulHiFast hi1 desc.sCarry desc.sZero desc.hasZeroInit carryF
+            okCarry1 okZero1 hsz1
+          kOk hi' mem' hP
+        if hAdd : desc.isAddMul then
+          addMul1LoopCPS P kFinish bOff oOff cnt mul carry0 mem hmem hspec.b_fit hspec.o_fit
+            fun carryF mem' hcore => by
+              unfold P execAddMulHi execAddMulHiWithMem
+              rw [dite_eq_left hmem, dite_slotOk_pos hIdx, dite_slotOk_pos hLim,
+                dite_slotOk_pos hB, dite_slotOk_pos hO, dite_slotOk_pos hMul,
+                dite_slotOk_pos hCarry, dite_slotOk_pos hZero]
+              dsimp only
+              rw [ite_eq_right hzOk, dite_addMulBounds_pos hbd, ite_eq_left hAdd]
+              exact hcore hi1 desc.sCarry desc.sZero desc.hasZeroInit okCarry1 okZero1 hsz1
+        else
+          mul1LoopCPS P kFinish bOff oOff cnt mul carry0 mem hmem hspec.b_fit hspec.o_fit
+            fun carryF mem' hcore => by
+              unfold P execAddMulHi execAddMulHiWithMem
+              rw [dite_eq_left hmem, dite_slotOk_pos hIdx, dite_slotOk_pos hLim,
+                dite_slotOk_pos hB, dite_slotOk_pos hO, dite_slotOk_pos hMul,
+                dite_slotOk_pos hCarry, dite_slotOk_pos hZero]
+              dsimp only
+              rw [ite_eq_right hzOk, dite_addMulBounds_pos hbd, ite_eq_right hAdd]
+              exact hcore hi1 desc.sCarry desc.sZero desc.hasZeroInit okCarry1 okZero1 hsz1
+      else
+        kFail hi mem rfl rfl (by
+          unfold execAddMulHi execAddMulHiWithMem
+          rw [dite_eq_left hmem, dite_slotOk_pos hIdx, dite_slotOk_pos hLim, dite_slotOk_pos hB,
+            dite_slotOk_pos hO, dite_slotOk_pos hMul, dite_slotOk_pos hCarry, dite_slotOk_pos hZero]
+          dsimp only
+          rw [ite_eq_right hzOk, dite_addMulBounds_neg hbd])
+    else kFail hi mem rfl rfl (by
+      unfold execAddMulHi execAddMulHiWithMem
+      rw [dite_eq_left hmem, dite_slotOk_pos hIdx, dite_slotOk_pos hLim, dite_slotOk_pos hB,
+        dite_slotOk_pos hO, dite_slotOk_pos hMul, dite_slotOk_pos hCarry, dite_slotOk_neg hZero])
+    else kFail hi mem rfl rfl (by
+      unfold execAddMulHi execAddMulHiWithMem
+      rw [dite_eq_left hmem, dite_slotOk_pos hIdx, dite_slotOk_pos hLim, dite_slotOk_pos hB,
+        dite_slotOk_pos hO, dite_slotOk_pos hMul, dite_slotOk_neg hCarry])
+    else kFail hi mem rfl rfl (by
+      unfold execAddMulHi execAddMulHiWithMem
+      rw [dite_eq_left hmem, dite_slotOk_pos hIdx, dite_slotOk_pos hLim, dite_slotOk_pos hB,
+        dite_slotOk_pos hO, dite_slotOk_neg hMul])
+    else kFail hi mem rfl rfl (by
+      unfold execAddMulHi execAddMulHiWithMem
+      rw [dite_eq_left hmem, dite_slotOk_pos hIdx, dite_slotOk_pos hLim, dite_slotOk_pos hB,
+        dite_slotOk_neg hO])
+    else kFail hi mem rfl rfl (by
+      unfold execAddMulHi execAddMulHiWithMem
+      rw [dite_eq_left hmem, dite_slotOk_pos hIdx, dite_slotOk_pos hLim, dite_slotOk_neg hB])
+    else kFail hi mem rfl rfl (by
+      unfold execAddMulHi execAddMulHiWithMem
+      rw [dite_eq_left hmem, dite_slotOk_pos hIdx, dite_slotOk_neg hLim])
+    else kFail hi mem rfl rfl (by
+      unfold execAddMulHi execAddMulHiWithMem
+      rw [dite_eq_left hmem, dite_slotOk_neg hIdx])
+  else kFail hi mem rfl rfl (by
+    unfold execAddMulHi; rw [dite_eq_right hmem])
+
+@[expose] def addMulOutDispatch {α : Type} (o : Option (ByteArray × ByteArray))
+    (hi mem : ByteArray)
+    (kOk : (hi' mem' : ByteArray) → o = some (hi', mem') → α)
+    (kFail : (hi' mem' : ByteArray) → hi' = hi → mem' = mem → o = none → α) : α :=
+  @Option.casesOn (ByteArray × ByteArray) (fun x => o = x → α) o
+    (fun h => kFail hi mem rfl rfl h)
+    (fun p h => kOk p.1 p.2 h)
+    rfl
+
+private theorem addMulOutDispatch_some {α : Type} {o : Option (ByteArray × ByteArray)}
+    {hi mem hi' mem' : ByteArray}
+    (kOk : (hi' mem' : ByteArray) → o = some (hi', mem') → α)
+    (kFail : (hi' mem' : ByteArray) → hi' = hi → mem' = mem → o = none → α)
+    (h : o = some (hi', mem')) :
+    kOk hi' mem' h = addMulOutDispatch o hi mem kOk kFail := by
+  subst h; rfl
+
+private theorem addMulOutDispatch_none {α : Type} {o : Option (ByteArray × ByteArray)}
+    {hi mem : ByteArray}
+    (kOk : (hi' mem' : ByteArray) → o = some (hi', mem') → α)
+    (kFail : (hi' mem' : ByteArray) → hi' = hi → mem' = mem → o = none → α)
+    (h : o = none) :
+    kFail hi mem rfl rfl h = addMulOutDispatch o hi mem kOk kFail := by
+  subst h; rfl
+
+private theorem mul1LoopCPS_eq_const {α : Type} {res : α}
+    (P : UInt64 → ByteArray → Prop)
+    (k : (carryF : UInt64) → (mem' : ByteArray) → P carryF mem' → α)
+    (bOff oOff cnt : USize) (mul carry : UInt64) (mem : ByteArray)
+    (hsz : mem.size < USize.size)
+    (hfitB : bOff.toNat + cnt.toNat * 8 ≤ mem.size)
+    (hfitO : oOff.toNat + cnt.toNat * 8 ≤ mem.size)
+    (hinv : ∀ carryF mem',
+      (∀ hi sCarry sZero hasZeroInit okCarry okZero hhi,
+        mul1Core hi sCarry sZero hasZeroInit okCarry okZero hhi
+          bOff oOff cnt mul carry mem hsz hfitB hfitO =
+          some (finishAddMulHi hi sCarry sZero hasZeroInit carryF okCarry okZero hhi, mem')) →
+      P carryF mem')
+    (hk : ∀ carryF mem' h, k carryF mem' h = res) :
+    mul1LoopCPS P k bOff oOff cnt mul carry mem hsz hfitB hfitO hinv = res := by
+  rw [mul1LoopCPS]
+  by_cases h0 : (cnt == 0) = true
+  · rw [dite_eq_left h0]; exact hk _ _ _
+  · rw [dite_eq_right h0]
+    exact mul1LoopCPS_eq_const P k _ _ _ _ _ _ _ _ _ _ hk
+termination_by cnt.toNat
+decreasing_by
+  have hpos : 1 ≤ cnt.toNat := by
+    have hne : cnt ≠ 0 := by intro he; simp [he] at h0
+    exact Nat.pos_of_ne_zero fun hz => hne (USize.toNat.inj hz)
+  rw [usize_sub1_toNat hpos]; omega
+
+private theorem addMul1LoopCPS_eq_const {α : Type} {res : α}
+    (P : UInt64 → ByteArray → Prop)
+    (k : (carryF : UInt64) → (mem' : ByteArray) → P carryF mem' → α)
+    (bOff oOff cnt : USize) (mul carry : UInt64) (mem : ByteArray)
+    (hsz : mem.size < USize.size)
+    (hfitB : bOff.toNat + cnt.toNat * 8 ≤ mem.size)
+    (hfitO : oOff.toNat + cnt.toNat * 8 ≤ mem.size)
+    (hinv : ∀ carryF mem',
+      (∀ hi sCarry sZero hasZeroInit okCarry okZero hhi,
+        addMul1Core hi sCarry sZero hasZeroInit okCarry okZero hhi
+          bOff oOff cnt mul carry mem hsz hfitB hfitO =
+          some (finishAddMulHi hi sCarry sZero hasZeroInit carryF okCarry okZero hhi, mem')) →
+      P carryF mem')
+    (hk : ∀ carryF mem' h, k carryF mem' h = res) :
+    addMul1LoopCPS P k bOff oOff cnt mul carry mem hsz hfitB hfitO hinv = res := by
+  rw [addMul1LoopCPS]
+  by_cases h0 : (cnt == 0) = true
+  · rw [dite_eq_left h0]; exact hk _ _ _
+  · rw [dite_eq_right h0]
+    exact addMul1LoopCPS_eq_const P k _ _ _ _ _ _ _ _ _ _ hk
+termination_by cnt.toNat
+decreasing_by
+  have hpos : 1 ≤ cnt.toNat := by
+    have hne : cnt ≠ 0 := by intro he; simp [he] at h0
+    exact Nat.pos_of_ne_zero fun hz => hne (USize.toNat.inj hz)
+  rw [usize_sub1_toNat hpos]; omega
+
+private theorem addMul_dite_const {p : Prop} [Decidable p] {α : Type} {x : α}
+    {t : p → α} {e : ¬ p → α} (ht : ∀ h, t h = x) (he : ∀ h, e h = x) :
+    dite p t e = x := by
+  by_cases h : p
+  · rw [dite_eq_left h]; exact ht h
+  · rw [dite_eq_right h]; exact he h
+
+public theorem execAddMulHiCPS_eq {α : Type} (desc : AddMulDesc)
+    (hi mem : ByteArray) (hhi : hi.size < USize.size)
+    (kOk : (hi' mem' : ByteArray) → execAddMulHi desc hi mem hhi = some (hi', mem') → α)
+    (kFail : (hi' mem' : ByteArray) → hi' = hi → mem' = mem →
+      execAddMulHi desc hi mem hhi = none → α) :
+    execAddMulHiCPS desc hi mem hhi kOk kFail =
+      addMulOutDispatch (execAddMulHi desc hi mem hhi) hi mem kOk kFail := by
+  unfold execAddMulHiCPS
+  refine addMul_dite_const (fun _ => addMul_dite_const (fun _ => addMul_dite_const (fun _ =>
+    addMul_dite_const (fun _ => addMul_dite_const (fun _ => addMul_dite_const (fun _ =>
+    addMul_dite_const (fun _ => addMul_dite_const (fun _ =>
+      addMul_dite_const (fun _ => addMulOutDispatch_none kOk kFail _) fun _ =>
+      addMul_dite_const (fun _ =>
+        addMul_dite_const
+          (fun _ => addMul1LoopCPS_eq_const _ _ _ _ _ _ _ _ _ _ _ _ fun _ _ _ =>
+            addMulOutDispatch_some kOk kFail _)
+          (fun _ => mul1LoopCPS_eq_const _ _ _ _ _ _ _ _ _ _ _ _ fun _ _ _ =>
+            addMulOutDispatch_some kOk kFail _))
+        (fun _ => addMulOutDispatch_none kOk kFail _))
+    (fun _ => addMulOutDispatch_none kOk kFail _))
+    (fun _ => addMulOutDispatch_none kOk kFail _))
+    (fun _ => addMulOutDispatch_none kOk kFail _))
+    (fun _ => addMulOutDispatch_none kOk kFail _))
+    (fun _ => addMulOutDispatch_none kOk kFail _))
+    (fun _ => addMulOutDispatch_none kOk kFail _))
+    (fun _ => addMulOutDispatch_none kOk kFail _))
+    (fun _ => addMulOutDispatch_none kOk kFail _)
 
 end
 
