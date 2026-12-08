@@ -1,8 +1,6 @@
 # One per line: <module to import> <fully qualified constant>.
-# QUARTZ-LEAN-SYNTAX-V2, QUARTZ-MIGRATE-TESTS, Quartz.Rv32im.Isa, & Quartz Backend
-# (`AriscaBridge`, `SelfCompBridge`, `WordBackendTest`) public <= std3 theorems.
-# Note: Quartz.Rv32im.{MulDiv,Cpu,Refinement} currently fail to compile at MulDiv.lean:207,279 on b1bee3b89
-# after QUARTZ-LEAN-SYNTAX-V2 ANF lifting changes and are omitted here until MulDiv is reconciled.
+# QUARTZ-LEAN-SYNTAX-V2, QUARTZ-MIGRATE-TESTS, Quartz.Rv32im.{Isa,MulDiv,Cpu,Refinement}, &
+# Quartz Backend (`AriscaBridge`, `SelfCompBridge`, `WordBackendTest`) public <= std3 theorems.
 LeanQbe.T.Examples.Quartz.Rv32im.Isa LeanQbe.T.Examples.Quartz.Rv32im.Isa.mulDivOp_ofBv_toBv
 LeanQbe.T.Examples.Quartz.Rv32im.Isa LeanQbe.T.Examples.Quartz.Rv32im.Isa.mulDivOp_toBv_ofBv
 LeanQbe.T.Examples.Quartz.Rv32im.Isa LeanQbe.T.Examples.Quartz.Rv32im.Isa.mulDivOp_isDivRem_eq_bit2
@@ -33,6 +31,71 @@ LeanQbe.T.Examples.Quartz.Rv32im.Isa LeanQbe.T.Examples.Quartz.Rv32im.Isa.rv32im
 LeanQbe.T.Examples.Quartz.Rv32im.Isa LeanQbe.T.Examples.Quartz.Rv32im.Isa.rv32imFullStepFetchWithRst_preserves_wf
 LeanQbe.T.Examples.Quartz.Rv32im.Isa LeanQbe.T.Examples.Quartz.Rv32im.Isa.rv32imFullRunFetchTrace_preserves_wf
 LeanQbe.T.Examples.Quartz.Rv32im.Isa LeanQbe.T.Examples.Quartz.Rv32im.Isa.rv32imFullStep_trap_no_side_effects
+LeanQbe.T.Examples.Quartz.Rv32im.MulDiv LeanQbe.T.Examples.Quartz.Rv32im.MulDiv.rv32imMulDivInTy_wf
+LeanQbe.T.Examples.Quartz.Rv32im.MulDiv LeanQbe.T.Examples.Quartz.Rv32im.MulDiv.rv32imMulU64Fns_wf
+LeanQbe.T.Examples.Quartz.Rv32im.MulDiv LeanQbe.T.Examples.Quartz.Rv32im.MulDiv.rv32imMulBody_rel
+LeanQbe.T.Examples.Quartz.Rv32im.MulDiv LeanQbe.T.Examples.Quartz.Rv32im.MulDiv.mkUdiv32Loop_rel
+LeanQbe.T.Examples.Quartz.Rv32im.MulDiv LeanQbe.T.Examples.Quartz.Rv32im.MulDiv.rv32imDivBody_rel
+LeanQbe.T.Examples.Quartz.Rv32im.MulDiv LeanQbe.T.Examples.Quartz.Rv32im.MulDiv.rv32imMulDivBody_rel
+LeanQbe.T.Examples.Quartz.Rv32im.MulDiv LeanQbe.T.Examples.Quartz.Rv32im.MulDiv.rv32imMulFns_wf
+LeanQbe.T.Examples.Quartz.Rv32im.MulDiv LeanQbe.T.Examples.Quartz.Rv32im.MulDiv.rv32imDivFns_wf
+LeanQbe.T.Examples.Quartz.Rv32im.MulDiv LeanQbe.T.Examples.Quartz.Rv32im.MulDiv.rv32imMulDivFns_wf
+LeanQbe.T.Examples.Quartz.Rv32im.MulDiv LeanQbe.T.Examples.Quartz.Rv32im.MulDiv.rv32imMulU64Fns_equiv_spec
+LeanQbe.T.Examples.Quartz.Rv32im.MulDiv LeanQbe.T.Examples.Quartz.Rv32im.MulDiv.rv32imMulBody_equiv_spec
+LeanQbe.T.Examples.Quartz.Rv32im.MulDiv LeanQbe.T.Examples.Quartz.Rv32im.MulDiv.rv32imMulFns_equiv_spec
+LeanQbe.T.Examples.Quartz.Rv32im.MulDiv LeanQbe.T.Examples.Quartz.Rv32im.MulDiv.udiv32LoopPure_32_spec
+LeanQbe.T.Examples.Quartz.Rv32im.MulDiv LeanQbe.T.Examples.Quartz.Rv32im.MulDiv.rv32imDivBody_equiv_spec
+LeanQbe.T.Examples.Quartz.Rv32im.MulDiv LeanQbe.T.Examples.Quartz.Rv32im.MulDiv.rv32imDivFns_equiv_spec
+LeanQbe.T.Examples.Quartz.Rv32im.MulDiv LeanQbe.T.Examples.Quartz.Rv32im.MulDiv.rv32imMulDivBody_equiv_spec
+LeanQbe.T.Examples.Quartz.Rv32im.MulDiv LeanQbe.T.Examples.Quartz.Rv32im.MulDiv.rv32imMulDivBody_equiv_ofBv
+LeanQbe.T.Examples.Quartz.Rv32im.MulDiv LeanQbe.T.Examples.Quartz.Rv32im.MulDiv.rv32imMulDivBody_var_eq
+LeanQbe.T.Examples.Quartz.Rv32im.MulDiv LeanQbe.T.Examples.Quartz.Rv32im.MulDiv.rv32imMulDivFns_equiv_spec
+LeanQbe.T.Examples.Quartz.Rv32im.MulDiv LeanQbe.T.Examples.Quartz.Rv32im.MulDiv.rv32imMulDivFns_equiv_ofBv
+LeanQbe.T.Examples.Quartz.Rv32im.Cpu LeanQbe.T.Examples.Quartz.Rv32im.Cpu.rv32imMDecOutTy_wf
+LeanQbe.T.Examples.Quartz.Rv32im.Cpu LeanQbe.T.Examples.Quartz.Rv32im.Cpu.rv32imDecOutTy_wf
+LeanQbe.T.Examples.Quartz.Rv32im.Cpu LeanQbe.T.Examples.Quartz.Rv32im.Cpu.rv32imMDecFns_wf
+LeanQbe.T.Examples.Quartz.Rv32im.Cpu LeanQbe.T.Examples.Quartz.Rv32im.Cpu.rv32imDecodeFns_wf
+LeanQbe.T.Examples.Quartz.Rv32im.Cpu LeanQbe.T.Examples.Quartz.Rv32im.Cpu.rv32imCore_wf
+LeanQbe.T.Examples.Quartz.Rv32im.Cpu LeanQbe.T.Examples.Quartz.Rv32im.Cpu.rv32imFwdCore_wf
+LeanQbe.T.Examples.Quartz.Rv32im.Cpu LeanQbe.T.Examples.Quartz.Rv32im.Cpu.rv32imMDecWordNetlist_wf
+LeanQbe.T.Examples.Quartz.Rv32im.Cpu LeanQbe.T.Examples.Quartz.Rv32im.Cpu.rv32imDecodeWordNetlist_wf
+LeanQbe.T.Examples.Quartz.Rv32im.Cpu LeanQbe.T.Examples.Quartz.Rv32im.Cpu.rv32imMulDivWordNetlist_wf
+LeanQbe.T.Examples.Quartz.Rv32im.Cpu LeanQbe.T.Examples.Quartz.Rv32im.Cpu.rv32imCoreWordNetlist_wf
+LeanQbe.T.Examples.Quartz.Rv32im.Cpu LeanQbe.T.Examples.Quartz.Rv32im.Cpu.rv32imFwdCoreWordNetlist_wf
+LeanQbe.T.Examples.Quartz.Rv32im.Cpu LeanQbe.T.Examples.Quartz.Rv32im.Cpu.rv32imMDecBody_equiv_spec
+LeanQbe.T.Examples.Quartz.Rv32im.Cpu LeanQbe.T.Examples.Quartz.Rv32im.Cpu.rv32imMDecFns_equiv_spec
+LeanQbe.T.Examples.Quartz.Rv32im.Cpu LeanQbe.T.Examples.Quartz.Rv32im.Cpu.rv32imDecodeFns_equiv_spec
+LeanQbe.T.Examples.Quartz.Rv32im.Cpu LeanQbe.T.Examples.Quartz.Rv32im.Cpu.rv32imStrictDecOutTy_wf
+LeanQbe.T.Examples.Quartz.Rv32im.Cpu LeanQbe.T.Examples.Quartz.Rv32im.Cpu.rv32imFullStateTy_wf
+LeanQbe.T.Examples.Quartz.Rv32im.Cpu LeanQbe.T.Examples.Quartz.Rv32im.Cpu.rv32imFullOutTy_wf
+LeanQbe.T.Examples.Quartz.Rv32im.Cpu LeanQbe.T.Examples.Quartz.Rv32im.Cpu.rv32imStrictDecodeFns_wf
+LeanQbe.T.Examples.Quartz.Rv32im.Cpu LeanQbe.T.Examples.Quartz.Rv32im.Cpu.rv32imFullCore_wf
+LeanQbe.T.Examples.Quartz.Rv32im.Cpu LeanQbe.T.Examples.Quartz.Rv32im.Cpu.rv32imStrictDecodeWordNetlist_wf
+LeanQbe.T.Examples.Quartz.Rv32im.Cpu LeanQbe.T.Examples.Quartz.Rv32im.Cpu.rv32imFullCoreWordNetlist_wf
+LeanQbe.T.Examples.Quartz.Rv32im.Cpu LeanQbe.T.Examples.Quartz.Rv32im.Cpu.rv32imStrictDecodeFns_equiv_spec
+LeanQbe.T.Examples.Quartz.Rv32im.Refinement LeanQbe.T.Examples.Quartz.Rv32im.Refinement.rv32imCore_step_equiv_spec
+LeanQbe.T.Examples.Quartz.Rv32im.Refinement LeanQbe.T.Examples.Quartz.Rv32im.Refinement.rv32imCore_runTrace_equiv_spec
+LeanQbe.T.Examples.Quartz.Rv32im.Refinement LeanQbe.T.Examples.Quartz.Rv32im.Refinement.rv32imCore_x0_invariant
+LeanQbe.T.Examples.Quartz.Rv32im.Refinement LeanQbe.T.Examples.Quartz.Rv32im.Refinement.rv32imCore_rv32i_backward_compat
+LeanQbe.T.Examples.Quartz.Rv32im.Refinement LeanQbe.T.Examples.Quartz.Rv32im.Refinement.rv32imFwdCore_nop_equiv_core
+LeanQbe.T.Examples.Quartz.Rv32im.Refinement LeanQbe.T.Examples.Quartz.Rv32im.Refinement.rv32imFwdCore_bypass_equiv
+LeanQbe.T.Examples.Quartz.Rv32im.Refinement LeanQbe.T.Examples.Quartz.Rv32im.Refinement.rv32imMulDivWordNetlist_refines_isa
+LeanQbe.T.Examples.Quartz.Rv32im.Refinement LeanQbe.T.Examples.Quartz.Rv32im.Refinement.rv32imDecodeWordNetlist_refines_isa
+LeanQbe.T.Examples.Quartz.Rv32im.Refinement LeanQbe.T.Examples.Quartz.Rv32im.Refinement.rv32imCoreWordNetlist_refines_isa_step
+LeanQbe.T.Examples.Quartz.Rv32im.Refinement LeanQbe.T.Examples.Quartz.Rv32im.Refinement.rv32imCoreWordNetlist_refines_isa_trace
+LeanQbe.T.Examples.Quartz.Rv32im.Refinement LeanQbe.T.Examples.Quartz.Rv32im.Refinement.rv32imCoreWordNetlist_x0_safe
+LeanQbe.T.Examples.Quartz.Rv32im.Refinement LeanQbe.T.Examples.Quartz.Rv32im.Refinement.mdec_in_sz
+LeanQbe.T.Examples.Quartz.Rv32im.Refinement LeanQbe.T.Examples.Quartz.Rv32im.Refinement.mdec_out_sz
+LeanQbe.T.Examples.Quartz.Rv32im.Refinement LeanQbe.T.Examples.Quartz.Rv32im.Refinement.rv32imMDec_eq_netlist
+LeanQbe.T.Examples.Quartz.Rv32im.Refinement LeanQbe.T.Examples.Quartz.Rv32im.Refinement.rv32imMulU64_eq_of_arisca
+LeanQbe.T.Examples.Quartz.Rv32im.Refinement LeanQbe.T.Examples.Quartz.Rv32im.Refinement.rv32imMulDiv_eq_of_ariscaMiter
+LeanQbe.T.Examples.Quartz.Rv32im.Refinement LeanQbe.T.Examples.Quartz.Rv32im.Refinement.rv32imCore_traceEquiv_netlist
+LeanQbe.T.Examples.Quartz.Rv32im.Refinement LeanQbe.T.Examples.Quartz.Rv32im.Refinement.rv32imStrictDecodeWordNetlist_refines_isa
+LeanQbe.T.Examples.Quartz.Rv32im.Refinement LeanQbe.T.Examples.Quartz.Rv32im.Refinement.rv32imFullCore_step_equiv_spec
+LeanQbe.T.Examples.Quartz.Rv32im.Refinement LeanQbe.T.Examples.Quartz.Rv32im.Refinement.rv32imFullCore_runTrace_equiv_spec
+LeanQbe.T.Examples.Quartz.Rv32im.Refinement LeanQbe.T.Examples.Quartz.Rv32im.Refinement.rv32imFullCore_x0_invariant
+LeanQbe.T.Examples.Quartz.Rv32im.Refinement LeanQbe.T.Examples.Quartz.Rv32im.Refinement.rv32imFullCoreWordNetlist_refines_isa_step
+LeanQbe.T.Examples.Quartz.Rv32im.Refinement LeanQbe.T.Examples.Quartz.Rv32im.Refinement.rv32imFullCoreWordNetlist_x0_safe
 LeanQbe.T.Examples.Quartz.Backend.AriscaBridge LeanQbe.T.Examples.Quartz.Backend.qcomb_wf_of_qfns
 LeanQbe.T.Examples.Quartz.Backend.AriscaBridge LeanQbe.T.Examples.Quartz.Backend.qcomb_flatten_checkWf
 LeanQbe.T.Examples.Quartz.Backend.AriscaBridge LeanQbe.T.Examples.Quartz.Backend.qcomb_flatten_sound
