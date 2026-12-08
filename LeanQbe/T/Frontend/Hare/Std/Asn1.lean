@@ -694,7 +694,7 @@ private theorem der_len_fold_canon (bs : List UInt8) (nOct : Nat) (h1 : 1 ≤ nO
 
 private theorem u8_long_len_header (b : UInt8) (hge : ¬ b < 0x80) (hne : b ≠ 0x80) :
     1 ≤ (b &&& 0x7F).toNat ∧ UInt8.ofNat (0x80 + (b &&& 0x7F).toNat) = b := by
-  revert hne hge b; decide
+  cases b with | ofBitVec b => revert hne hge b; decide
 
 private theorem take_split_subBytes (bs : List UInt8) (a b : Nat) (hab : a ≤ b)
     (hb : b ≤ bs.length) : bs.take a ++ subBytes bs a b = bs.take b := by
@@ -1414,7 +1414,7 @@ private theorem derValidateIntBody_wp :
     have hcond : ∀ (x y : UInt8),
         ((x.toBitVec == 0x00#8) = (x == 0x00)) ∧ (y.toBitVec.ult 0x80#8 = decide (y < 0x80)) ∧
         ((x.toBitVec == 0xFF#8) = (x == 0xFF)) ∧ ((0x80#8).ule y.toBitVec = decide (y ≥ 0x80)) :=
-      fun x y =>
+      fun ⟨x⟩ ⟨y⟩ =>
         ⟨by revert x; decide, by revert y; decide, by revert x; decide, by revert y; decide⟩
     have ⟨hc1, hc2, hc3, hc4⟩ := hcond b0 b1
     dsimp only [derMkInv, Expr.Wp, ExprFields.Wp, Expr.or_, Expr.and_, BinOp.wp, HareCmp.evalBits,

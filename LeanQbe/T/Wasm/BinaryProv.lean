@@ -914,7 +914,8 @@ theorem decodeExportEntries_of_list (numFuncs numTables numMems numGlobals : Nat
       dsimp only [decodeExportEntries]
       simp only [Bind.bind, Except.bind, hr1, hrb', hutf,
         hnotSeen, Bool.false_eq_true, ↓reduceIte, hrk, hkindOk, hr4]
-      rcases (show ∀ k : UInt8, ¬ k > 3 → k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 by decide) kind hkindOk with
+      rcases (show ∀ k : UInt8, ¬ k > 3 → k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 by
+          intro ⟨k⟩; revert k; decide) kind hkindOk with
         rfl | rfl | rfl | rfl
       · peel1 h => _ hok; simp only [hok, ↓reduceIte]
         exact decodeExportEntries_of_list numFuncs numTables numMems numGlobals
@@ -972,7 +973,7 @@ private theorem decodePureOp?_toRaw {opByte : UInt8} {ins : WInstr}
     (hp : decodePureOp? opByte = some ins) : ins.toRaw = .leaf ins := by
   have hall : ∀ b : UInt8,
       (match decodePureOp? b with | none => true | some x => isLeafInstr x) = true := by
-    decide
+    intro ⟨b⟩; revert b; decide
   have hb := hall opByte
   rw [hp] at hb
   exact toRaw_eq_leaf_of_isLeaf hb
