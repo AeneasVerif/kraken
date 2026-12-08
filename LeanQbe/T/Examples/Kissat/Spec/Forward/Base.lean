@@ -44,13 +44,13 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
    .watch_vec, .watch_stk, .phases, .phases_target, .phases_best, .heap, .pos,
    .q_stamp, .score, .q_prev, .q_next]
 
-/-- Exact `23`-array transitive footprint of `kissat_forward_check_clause`
-(`Dense.denseUnitArrs` + `lit_mark`, `tmp_lits`, `wsort`, `glue_used`;
+/-- Exact `24`-array transitive footprint of `kissat_forward_check_clause`
+(`Dense.denseUnitArrs` + `lit_mark`, `tmp_lits`, `wsort`, `glue_used`, `work_stk2`;
 `red_refs`, `tarjan_mark`, `last_learned`, `mark`, `scratch_buf` framed out). -/
 @[expose] def checkClauseArrs : List ArrayFieldTag :=
-  denseUnitArrs ++ [.lit_mark, .tmp_lits, .wsort, .glue_used]
+  denseUnitArrs ++ [.lit_mark, .tmp_lits, .wsort, .glue_used, .work_stk2]
 
-/-- Exact `25`-array transitive footprint of `kissat_forward_subsume_during_elimination`
+/-- Exact `26`-array transitive footprint of `kissat_forward_subsume_during_elimination`
 (`checkClauseArrs` + `red_refs`, `scratch_buf`; `tarjan_mark`, `last_learned`, `mark`
 framed out). -/
 @[expose] def forwardSubArrs : List ArrayFieldTag :=
@@ -58,9 +58,9 @@ framed out). -/
 
 theorem dedupBinsArrs_length : dedupBinsArrs.length = 19 := by decide
 theorem dedupBinsArrs_nodup : dedupBinsArrs.Nodup := by decide
-theorem checkClauseArrs_length : checkClauseArrs.length = 23 := by decide
+theorem checkClauseArrs_length : checkClauseArrs.length = 24 := by decide
 theorem checkClauseArrs_nodup : checkClauseArrs.Nodup := by decide
-theorem forwardSubArrs_length : forwardSubArrs.length = 25 := by decide
+theorem forwardSubArrs_length : forwardSubArrs.length = 26 := by decide
 theorem forwardSubArrs_nodup : forwardSubArrs.Nodup := by decide
 
 theorem dedupBinsArrs_subset_forwardSubArrs : dedupBinsArrs ⊆ forwardSubArrs := by decide
@@ -148,9 +148,9 @@ structure ReconnectIrredOk (h : FullHdr) (vals : List (BitVec 8))
   wsort_len : wsort.length = 2 * h.max_vars.toNat
   dense_nz : h.dense_mode ≠ 0#64
 
-/-- Small-footprint `6`-array bounds for `kissat_forward_scan_literal` (`dense`). -/
+/-- Small-footprint `7`-array bounds for `kissat_forward_scan_literal` (`dense`). -/
 structure ScanLitOk (h : FullHdr) (vals lm : List (BitVec 8))
-    (fl ar wvec wstk : List (BitVec 32)) : Prop where
+    (fl ar wvec wstk occ : List (BitVec 32)) : Prop where
   max_vars_lt : h.max_vars.toNat < 2 * dimacsBound
   arena_cap_lt : h.arena_cap.toNat < 2 * dimacsBound
   wcap_lt : h.wcap.toNat < 2 * dimacsBound
@@ -163,11 +163,12 @@ structure ScanLitOk (h : FullHdr) (vals lm : List (BitVec 8))
   ar_len : ar.length = h.arena_cap.toNat
   wvec_len : wvec.length = 4 * h.max_vars.toNat
   wstk_len : wstk.length = h.wcap.toNat
+  occ_len : occ.length = 2 * h.max_vars.toNat
   dense_nz : h.dense_mode ≠ 0#64
 
-/-- Small-footprint `5`-array bounds for `kissat_forward_connect_subsumer` (`dense`). -/
+/-- Small-footprint `6`-array bounds for `kissat_forward_connect_subsumer` (`dense`). -/
 structure ConnectSubsumerOk (h : FullHdr)
-    (fl ar wvec wstk wsort : List (BitVec 32)) : Prop where
+    (fl ar wvec wstk wsort occ : List (BitVec 32)) : Prop where
   max_vars_lt : h.max_vars.toNat < 2 * dimacsBound
   arena_cap_lt : h.arena_cap.toNat < 2 * dimacsBound
   wcap_lt : h.wcap.toNat < 2 * dimacsBound
@@ -179,6 +180,7 @@ structure ConnectSubsumerOk (h : FullHdr)
   wvec_len : wvec.length = 4 * h.max_vars.toNat
   wstk_len : wstk.length = h.wcap.toNat
   wsort_len : wsort.length = 2 * h.max_vars.toNat
+  occ_len : occ.length = 2 * h.max_vars.toNat
   dense_nz : h.dense_mode ≠ 0#64
 
 /-- Small-footprint `5`-array bounds for `kissat_forward_collect_and_sort`. -/

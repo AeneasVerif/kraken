@@ -60,8 +60,6 @@ public theorem cert : SegCert deps Src.Forward.fns Spec.Forward.specs := by
     simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inl (Or.inr he))))
   have hLim : Γ.Sat Spec.Limits.specs := fun e he => hDeps e (by
     simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inr he)))
-  have hBk : Γ.Sat Spec.Backbone.specs := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]; exact Or.inl (Or.inr he))
   have hNext := Spec.Arena.has_kissat_arena_next hAr
   have hUnit : Γ.Has "kissat_assign_unit" Spec.Clause.assignUnitSpec :=
     Env.Sat.has hCl
@@ -81,10 +79,6 @@ public theorem cert : SegCert deps Src.Forward.fns Spec.Forward.specs := by
     Env.Sat.has hLim
       (e := ⟨"kissat_mark_added_literal", [i64, i32], [], Spec.Limits.markAddedLiteralSpec, true⟩)
       (by simp [Spec.Limits.specs]) (by xfree)
-  have hCount : Γ.Has "kissat_count_watches" Spec.Backbone.countWatchesSpec :=
-    Env.Sat.has hBk
-      (e := ⟨"kissat_count_watches", [i64, i32], [i64], Spec.Backbone.countWatchesSpec, true⟩)
-      (by simp [Spec.Backbone.specs]) (by xfree)
   have hFactorFlush : Γ.Has "kissat_factor_flush_large" Spec.Watch.factorFlushLargeSpec :=
     Env.Sat.has hDeps
       (e := ⟨"kissat_factor_flush_large", [i64], [], Spec.Watch.factorFlushLargeSpec, true⟩)
@@ -106,10 +100,10 @@ public theorem cert : SegCert deps Src.Forward.fns Spec.Forward.specs := by
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_forward_flush_large_wp Γ hFactorFlush⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
       kissat_forward_reconnect_irredundant_wp Γ hFlushL hNext hMarkRem hDec hPush⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_forward_scan_literal_wp Γ hCount hMarkRem hDec⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_forward_scan_literal_wp Γ hMarkRem hDec⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
       kissat_forward_check_clause_wp Γ hScan hMarkRem hDec hMarkAdd hUnit hFlushU hAddBin⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_forward_connect_subsumer_wp Γ hCount hPush⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_forward_connect_subsumer_wp Γ hPush⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_forward_collect_and_sort_wp Γ hNext hMarkRem hDec⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
       kissat_forward_subsume_during_elimination_wp Γ hRec hDedup hFlushU hCol hFlushL hChk hConn

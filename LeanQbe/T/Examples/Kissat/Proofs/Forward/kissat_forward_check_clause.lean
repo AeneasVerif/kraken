@@ -403,25 +403,64 @@ private abbrev ccNsz2GarbAst (hp arPtr : BitVec 64) (cref hdr sz b0 b1 : Val i32
         ccQA64 (Arg.var hp) (Arg.imm 472) fun p5 =>
         Expr.store (Arg.var p.1) (Arg.var p5.1) (Expr.ret (Arg.imm true, ())))))
 
+private abbrev ccWvSzLoadAst (wvPtr : Val i64) (lit : Val i32)
+    (k : Val i32 → Expr Val Cont [Ty.bool]) : Expr Val Cont [Ty.bool] :=
+  ccQZ32 (Arg.var lit) fun p => ccQSx (Arg.imm 1) fun s =>
+  ccQShl (Arg.var p.1) (Arg.var s.1) fun p => ccQA64 (Arg.var p.1) (Arg.imm 1) fun p =>
+  ccQM64 (Arg.var p.1) (Arg.imm 4) fun p => ccQA64 (Arg.var wvPtr) (Arg.var p.1) fun p =>
+  Expr.load i32 (Arg.var p.1) k
+
+private abbrev ccOccBumpAst (occPtr : Val i64) (lit old_w new_w : Val i32)
+    (j : Cont []) : Expr Val Cont [Ty.bool] :=
+  ccQC32 .ugt (Arg.var new_w) (Arg.var old_w) fun p =>
+  Expr.jnz (Arg.var p.1)
+    (ccQZ32 (Arg.var lit) fun p => ccQM64 (Arg.var p.1) (Arg.imm 4) fun p =>
+    ccQA64 (Arg.var occPtr) (Arg.var p.1) fun a =>
+    ccQZ32 (Arg.var lit) fun p => ccQM64 (Arg.var p.1) (Arg.imm 4) fun p =>
+    ccQA64 (Arg.var occPtr) (Arg.var p.1) fun a1 =>
+    Expr.load i32 (Arg.var a1.1) fun ov =>
+    ccQL (OpCode.sub i32) (Arg.var new_w, Arg.var old_w, ()) fun d =>
+    ccQA32 (Arg.var ov) (Arg.var d.1) fun s =>
+    Expr.store (Arg.var s.1) (Arg.var a.1) (Expr.jump j ()))
+    (Expr.jump j ())
+
 private def ccV2Nsz2Ast (hp arPtr tmpPtr : BitVec 64) (cref hdr sz : Val i32) :
     Expr Val Cont [Ty.bool] :=
   ccQSx (Arg.imm 0) fun p => ccQM64 (Arg.var p.1) (Arg.imm 4) fun p =>
   ccQA64 (Arg.var tmpPtr) (Arg.var p.1) fun p => Expr.load i32 (Arg.var p.1) fun b0 =>
   ccQSx (Arg.imm 1) fun p => ccQM64 (Arg.var p.1) (Arg.imm 4) fun p =>
   ccQA64 (Arg.var tmpPtr) (Arg.var p.1) fun p => Expr.load i32 (Arg.var p.1) fun b1 =>
+  ccQA64 (Arg.var hp) (Arg.imm 104) fun p => Expr.load i64 (Arg.var p.1) fun wvec_b =>
+  ccWvSzLoadAst wvec_b b0 fun old0 =>
+  ccWvSzLoadAst wvec_b b1 fun old1 =>
   Expr.call (as := [i64, i32, i32]) (bs := [i64]) "kissat_new_binary_clause"
     (Arg.var hp, Arg.var b0, Arg.var b1, ()) fun br =>
   ccQC64 .eq (Arg.var br.1) (Arg.imm 20) fun p1 =>
   Expr.jnz (Arg.var p1.1) (Expr.ret (Arg.imm false, ()))
     (ccQC64 .eq (Arg.var br.1) (Arg.imm 2) fun p2 =>
     Expr.jnz (Arg.var p2.1) (Expr.ret (Arg.imm true, ()))
-      (Expr.call (as := [i64, i32]) (bs := []) "kissat_mark_added_literal"
-        (Arg.var hp, Arg.var b0, ()) fun _ =>
-      Expr.call (as := [i64, i32]) (bs := []) "kissat_mark_added_literal"
-        (Arg.var hp, Arg.var b1, ()) fun _ =>
-      Expr.call (as := [i64, i32]) (bs := []) "kissat_dec_clause_count"
-        (Arg.var hp, Arg.var hdr, ()) fun _ =>
-      ccNsz2GarbAst hp arPtr cref hdr sz b0 b1))
+      (ccQA64 (Arg.var hp) (Arg.imm 856) fun p => Expr.load i64 (Arg.var p.1) fun occ_b =>
+      ccWvSzLoadAst wvec_b b0 fun new0 =>
+      Expr.group (sig := [[]]) (fun _ =>
+        Blocks.cons (fun _ =>
+          Expr.group (sig := [[]]) (fun _ =>
+            Blocks.cons (fun _ =>
+              Expr.call (as := [i64, i32]) (bs := []) "kissat_mark_added_literal"
+                (Arg.var hp, Arg.var b0, ()) fun _ =>
+              Expr.call (as := [i64, i32]) (bs := []) "kissat_mark_added_literal"
+                (Arg.var hp, Arg.var b1, ()) fun _ =>
+              Expr.call (as := [i64, i32]) (bs := []) "kissat_dec_clause_count"
+                (Arg.var hp, Arg.var hdr, ()) fun _ =>
+              ccNsz2GarbAst hp arPtr cref hdr sz b0 b1) Blocks.nil)
+            fun J1 =>
+            ccQC32 .ne (Arg.var b1) (Arg.var b0) fun pne =>
+            Expr.jnz (Arg.var pne.1)
+              (ccWvSzLoadAst wvec_b b1 fun new1 =>
+              Expr.group (sig := [[]]) (fun _ =>
+                Blocks.cons (fun _ => Expr.jump J1.1 ()) Blocks.nil)
+                fun J2 => ccOccBumpAst occ_b b1 old1 new1 J2.1)
+              (Expr.jump J1.1 ())) Blocks.nil)
+        fun J0 => ccOccBumpAst occ_b b0 old0 new0 J0.1))
 
 private theorem cc_nsz2_garb_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk F)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr}
@@ -471,6 +510,7 @@ private theorem cc_v2_nsz2_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk F)
     (hhdr : hdr = arenaHdr vsf.arena cref.toNat)
     (htmp_ent : (cnfOfClauses F_cur).EntailsClause
       (cnfClause ((vsf.tmp_lits.take 2).map BitVec.toNat)))
+    (htmp_lt : ∀ l ∈ (vsf.tmp_lits.take 2).map BitVec.toNat, l < 2 * hf.cur_vars.toNat)
     (hmf : CcMem F hp hf vsf R mf)
     (hQ : ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       CcStateOk F0 F_cur h0 refs0 gu23 h' vs' → (ok = false → F0.Unsat) →
@@ -478,14 +518,24 @@ private theorem cc_v2_nsz2_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk F)
     wp Γ Q X (ccV2Nsz2Ast hp h0.arena h0.tmp_lits cref hdr sz) mf := by
   have hfr := hok.1; have hb := hok.2.1; have hlen := hok.2.2.1; have hw := hok.2.2.2.1
   have hcfg : h0.CfgEq hf := hfr.hdr.cfg
+  have hmv_lt := hb.max_vars_lt; unfold dimacsBound at hmv_lt
+  have hcv_le := hb.cur_vars_le
   have htmp_len : vsf.tmp_lits.length = hf.max_vars.toNat := hlen .tmp_lits (by decide)
+  have hwv_len : vsf.watch_vec.length = 4 * hf.max_vars.toNat := hlen .watch_vec (by decide)
+  have hwv_ptr : hf.watch_vec = h0.watch_vec := congrArg FullHdrCfg.watch_vec hcfg
   have h0_tmp : 0 < vsf.tmp_lits.length := by omega
   have h1_tmp : 1 < vsf.tmp_lits.length := by omega
   have htake2 : (vsf.tmp_lits.take 2).map BitVec.toNat =
       [(vsf.tmp_lits[0]'h0_tmp).toNat, (vsf.tmp_lits[1]'h1_tmp).toNat] := by
     rw [show vsf.tmp_lits.take 2 = [vsf.tmp_lits[0]'h0_tmp, vsf.tmp_lits[1]'h1_tmp] from
       match vsf.tmp_lits, h0_tmp, h1_tmp with | _ :: _ :: _, _, _ => rfl]; rfl
-  rw [htake2] at htmp_ent
+  rw [htake2] at htmp_ent htmp_lt
+  have hb0_lt : (vsf.tmp_lits[0]'h0_tmp).toNat < 2 * hf.cur_vars.toNat :=
+    htmp_lt _ (by simp)
+  have hb1_lt : (vsf.tmp_lits[1]'h1_tmp).toNat < 2 * hf.cur_vars.toNat :=
+    htmp_lt _ (by simp)
+  have hb0_wv : 2 * (vsf.tmp_lits[0]'h0_tmp).toNat + 1 < vsf.watch_vec.length := by omega
+  have hb1_wv : 2 * (vsf.tmp_lits[1]'h1_tmp).toNat + 1 < vsf.watch_vec.length := by omega
   replace hmf := cc_carve_body hcfg hmf
   unfold ccV2Nsz2Ast
   sym => fsteps_nogrp; ftactic =>
@@ -506,20 +556,66 @@ private theorem cc_v2_nsz2_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk F)
       · ftactic => exact hQ false h2 vs2 m2 hok2 (fun _ => (hpost.on_20 (by assumption)).1) hm2
       · ftactic => exact hQ true h2 vs2 m2 hok2 (fun h => by cases h) hm2
       · ftactic =>
-          refine cc_call_mark_added hMarkAdd hok2 hm2 fun vs3 m3 hok3 h3eq hm3 => ?_
-          refine cc_call_mark_added hMarkAdd hok3 hm3 fun vs4 m4 hok4 h4eq hm4 => ?_
-          refine cc_call_dec_count hF hDec hok4 hm4 fun m5 hok5 hm5 => ?_
-          let hd := decClauseCountHdr h2 hdr
-          have har4_eq : vs4.arena = vsf.arena := by
-            have h4a := h4eq .arena (by decide) (by decide)
-            have h3a := h3eq .arena (by decide) (by decide)
-            simp only [ArrVals.get] at h4a h3a
-            rw [h4a, h3a, har2_eq]
-          change CcStateOk F0 F_cur h0 refs0 gu23 hd vs4 at hok5
-          change CcMem F hp hd vs4 R m5 at hm5
-          have href5 : cref.toNat ∈ arenaClauseRefs vs4.arena hd.arena_len.toNat := by
-            rw [hok5.2.2.2.2.2.2.1, ← hok2.2.2.2.2.2.2.1, har2_eq]; exact href
-          exact cc_nsz2_garb_wp Γ F hF hok5 href5 (har4_eq.symm ▸ hhdr) hm5 hQ
+          have hwv2_len : vs2.watch_vec.length = 4 * hf.max_vars.toNat :=
+            hok2.2.2.1 .watch_vec (by decide)
+          have hocc2_len : vs2.work_stk2.length = 2 * hf.max_vars.toNat :=
+            hok2.2.2.1 .work_stk2 (by decide)
+          have hb0_wv2 : 2 * (vsf.tmp_lits[0]'h0_tmp).toNat + 1 < vs2.watch_vec.length := by omega
+          have hb1_wv2 : 2 * (vsf.tmp_lits[1]'h1_tmp).toNat + 1 < vs2.watch_vec.length := by omega
+          have hb0_occ2 : (vsf.tmp_lits[0]'h0_tmp).toNat < vs2.work_stk2.length := by omega
+          have hb1_occ2 : (vsf.tmp_lits[1]'h1_tmp).toNat < vs2.work_stk2.length := by omega
+          have hwv2_ptr : h2.watch_vec = hf.watch_vec := rfl
+          have hm2_wo := cc_carve_wv_occ hm2
+          sym => fsteps_nogrp; ftactic =>
+            let WvOccInv : List (BitVec 32) → Mem 64 → Prop := fun occ_x mx =>
+              occ_x.length = 2 * hf.max_vars.toNat ∧
+              (Eq (h2.At hp) ⋆ array (t := i32) h2.watch_vec vs2.watch_vec ⋆
+                array (t := i32) h2.work_stk2 occ_x ⋆
+                (ArrSet h2 (checkClauseArrs.filter (· ∉ ccWvOccArrs)) vs2 ⋆ F hp h2 ⋆ R)) mx
+            refine wp_join_state0 (α := List (BitVec 32)) WvOccInv ?_ ?_
+            · intro _ occA mA ⟨hoccA_len, hmA⟩
+              rw [Blocks.get_here]
+              refine wp_join_state0 (α := List (BitVec 32)) WvOccInv ?_ ?_
+              · intro _ occB mB ⟨hoccB_len, hmB⟩
+                rw [Blocks.get_here]
+                have hok2' := cc_set_occ_ok hok2 hoccB_len
+                have hm2' := cc_uncarve_wv_occ hmB
+                refine cc_call_mark_added hMarkAdd hok2' hm2' fun vs3 m3 hok3 h3eq hm3 => ?_
+                refine cc_call_mark_added hMarkAdd hok3 hm3 fun vs4 m4 hok4 h4eq hm4 => ?_
+                refine cc_call_dec_count hF hDec hok4 hm4 fun m5 hok5 hm5 => ?_
+                let hd := decClauseCountHdr h2 hdr
+                have har4_eq : vs4.arena = vsf.arena := by
+                  have h4a := h4eq .arena (by decide) (by decide)
+                  have h3a := h3eq .arena (by decide) (by decide)
+                  simp only [ArrVals.get] at h4a h3a
+                  rw [h4a, h3a]; exact har2_eq
+                change CcStateOk F0 F_cur h0 refs0 gu23 hd vs4 at hok5
+                change CcMem F hp hd vs4 R m5 at hm5
+                have href5 : cref.toNat ∈ arenaClauseRefs vs4.arena hd.arena_len.toNat := by
+                  rw [hok5.2.2.2.2.2.2.1, ← hok2.2.2.2.2.2.2.1, har2_eq]; exact href
+                exact cc_nsz2_garb_wp Γ F hF hok5 href5 (har4_eq.symm ▸ hhdr) hm5 hQ
+              · intro _ hJ1
+                have hb1_occA : (vsf.tmp_lits[1]'h1_tmp).toNat < occA.length := by omega
+                sym =>
+                  fsteps_nogrp
+                  · ftactic =>
+                      refine wp_join_state0 (α := List (BitVec 32)) WvOccInv
+                        (fun _ occB mB hB => by rw [Blocks.get_here]; exact hJ1 occB mB hB) ?_
+                      intro _ hJ2
+                      sym =>
+                        fsteps_nogrp
+                        · ftactic =>
+                            rename_i mA' occx _ hx hmA'
+                            exact hJ2 occx mA' ⟨hx.trans hoccA_len, by framecalc using hmA'⟩
+                        · ftactic => exact hJ2 occA mA ⟨hoccA_len, hmA⟩
+                  · ftactic => exact hJ1 occA mA ⟨hoccA_len, hmA⟩
+            · intro _ hJ0
+              sym =>
+                fsteps_nogrp
+                · ftactic =>
+                    rename_i m2' occx _ hx hm2'
+                    exact hJ0 occx m2' ⟨hx.trans hocc2_len, by framecalc using hm2'⟩
+                · ftactic => exact hJ0 vs2.work_stk2 m2 ⟨hocc2_len, hm2_wo⟩
 
 /-! ## 3. `nsz ≥ 3` Sub-Proof (`cc_v2_nsz3_wp`) -/
 
@@ -1109,17 +1205,22 @@ private theorem cc_v2_filter_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk 
                           rw [cc_filter_take_skip2 (by omega) hli_s hsk]; exact hfilt, hmi⟩
         · ftactic =>
             have hle2 : nsz.toNat ≤ 2 := by assumption
-            obtain ⟨_, htmp_ent', hnsz2, _⟩ := cc_v2_filter_post hb hw hnd hfr href hng hsz
+            obtain ⟨htmp_eq, htmp_ent', hnsz2, _⟩ := cc_v2_filter_post hb hw hnd hfr href hng hsz
               hal hsz_cv hdrop_mem hunass_eq hno_pos hunass3 hent_drop htl' (by omega)
               hnsz_le hfilt
             have hnsz_eq2 : nsz.toNat = 2 := by omega
+            have htmp_lt : ∀ l ∈ (tmp'.take 2).map BitVec.toNat,
+                l < 2 * hf.cur_vars.toNat := fun l hl => by
+              rw [← hnsz_eq2, htmp_eq, hunass_eq] at hl
+              have hl_c := (List.mem_filter.mp (List.mem_filter.mp hl).1).1
+              exact hw.arena.lits_lt cref.toNat href hng l hl_c
             rw [hnsz_eq2] at htmp_ent'
             have hcv2 : 2 ≤ hf.max_vars.toNat := by have := hb.cur_vars_le; omega
             have hm_f' := cc_uncarve_body_mod (vs := vsf)
               (vs' := { vsf with flags := fl1, tmp_lits := tmp' }) hcfg
               (fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha) hmi
             exact cc_v2_nsz2_wp Γ F hF hDec hMarkAdd hAddBin (cc_set_tmp_ok hok1 htl')
-              hcv2 href hhdr htmp_ent' hm_f' hQ
+              hcv2 href hhdr htmp_ent' htmp_lt hm_f' hQ
         · ftactic =>
             have hgt2 : ¬ nsz.toNat ≤ 2 := by assumption
             obtain ⟨htmp_eq, htmp_ent', _, hnsz_lt⟩ := cc_v2_filter_post hb hw hnd hfr href hng hsz

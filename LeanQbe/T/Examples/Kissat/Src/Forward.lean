@@ -41,7 +41,6 @@ extern bool kissat_push_watch(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt);
 extern u64 kissat_new_binary_clause(FullHdr *h, u32 a, u32 b);
 extern bool kissat_assign_unit(FullHdr *h, u32 lit);
 extern void kissat_flush_binary_watches(FullHdr *h);
-extern u64 kissat_count_watches(FullHdr *h, u32 lit);
 extern bool kissat_dense_flush_units(FullHdr *h);
 extern void kissat_forward_mark_removed_clause(FullHdr *h, u32 cref);
 
@@ -143,7 +142,8 @@ u32 kissat_forward_scan_literal(FullHdr *h, u32 cref, u32 sz, u32 scan_lit, bool
   u64 off = (u64)wvec[(u64)scan_lit << 1];
   u64 wsz = (u64)wvec[((u64)scan_lit << 1) + 1ULL];
   if (wsz == 0ULL) { return 0xFFFFFFFFu; }
-  u64 nwatches = kissat_count_watches(h, scan_lit);
+  u32 *occ = (u32 *)h->work_stk2;
+  u64 nwatches = (u64)occ[scan_lit];
   if (nwatches == 0ULL || nwatches > 1000ULL) {
     return 0xFFFFFFFFu;
   }
@@ -218,6 +218,8 @@ u32 kissat_forward_scan_literal(FullHdr *h, u32 cref, u32 sz, u32 scan_lit, bool
     while (c < end) { wstk[c] = 0xFFFFFFFFu; c = c + 1ULL; }
     wvec[((u64)scan_lit << 1) + 1ULL] = (u32)(q - off);
     h->wusable = h->wusable + (end - q);
+    u64 dropped = (end - q) >> 1;
+    occ[scan_lit] = ((u64)occ[scan_lit] > dropped) ? (u32)((u64)occ[scan_lit] - dropped) : 0u;
   }
   h->ant_sz = h->ant_sz + steps;
   return res;
@@ -319,9 +321,19 @@ bool kissat_forward_check_clause(FullHdr *h, u32 cref) {
   if (nsz <= 2u) {
     u32 b0 = tmp[0];
     u32 b1 = tmp[1];
+    u32 *wvec_b = (u32 *)h->watch_vec;
+    u32 old0 = wvec_b[((u64)b0 << 1) + 1ULL];
+    u32 old1 = wvec_b[((u64)b1 << 1) + 1ULL];
     u64 br = kissat_new_binary_clause(h, b0, b1);
     if (br == 20ULL) { return false; }
     if (br == 2ULL) { return true; }
+    u32 *occ_b = (u32 *)h->work_stk2;
+    u32 new0 = wvec_b[((u64)b0 << 1) + 1ULL];
+    if (new0 > old0) { occ_b[b0] = occ_b[b0] + (new0 - old0); }
+    if (b1 != b0) {
+      u32 new1 = wvec_b[((u64)b1 << 1) + 1ULL];
+      if (new1 > old1) { occ_b[b1] = occ_b[b1] + (new1 - old1); }
+    }
     kissat_mark_added_literal(h, b0);
     kissat_mark_added_literal(h, b1);
     kissat_dec_clause_count(h, hdr);
@@ -352,6 +364,7 @@ bool kissat_forward_check_clause(FullHdr *h, u32 cref) {
 void kissat_forward_connect_subsumer(FullHdr *h, u32 cref) {
   u32 *ar = (u32 *)h->arena;
   u32 *fl = (u32 *)h->flags;
+  u32 *occ = (u32 *)h->work_stk2;
   u32 hdr = ar[cref];
   u32 sz = ar[(u64)cref + 2ULL];
   if ((hdr & (PH_GARB | PH_RED)) != 0u || sz < 3u) { return; }
@@ -364,13 +377,14 @@ void kissat_forward_connect_subsumer(FullHdr *h, u32 cref) {
     u32 fv = fl[l >> 1];
     if ((fv & FL_ACTIVE) != 0u) {
       if ((fv & FL_SUBSUME) == 0u) { all_sub = false; break; }
-      u32 d = (u32)kissat_count_watches(h, l);
+      u32 d = occ[l];
       if (best_l == 0xFFFFFFFFu || d <= best_d) { best_d = d; best_l = l; }
     }
     i = i + 1u;
   }
   if (all_sub && best_l != 0xFFFFFFFFu && best_d <= 1000u) {
     if (!kissat_push_watch(h, best_l, sz & PW_LIT_MASK, cref, 2u)) { h->oom = 1ULL; }
+    else { occ[best_l] = occ[best_l] + 1u; }
   }
 }
 
@@ -466,17 +480,29 @@ u64 kissat_forward_subsume_during_elimination(FullHdr *h, u64 budget) {
     return (h->inconsistent != 0ULL) ? 20ULL : 2ULL;
   }
   kissat_forward_flush_large(h);
+  u32 *occ = (u32 *)h->work_stk2;
+  u32 *wvec = (u32 *)h->watch_vec;
+  u64 nlits = h->cur_vars << 1;
+  u64 li = 0ULL;
+  while (li < nlits) { occ[li] = wvec[(li << 1) + 1ULL]; li = li + 1ULL; }
   u32 *rr = (u32 *)h->red_refs;
   u32 *ar = (u32 *)h->arena;
+  u32 *trl = (u32 *)h->trail;
   u64 i = 0ULL;
-  u64 rem = budget;
+  u64 steps = 0ULL;
   h->ant_sz = 0ULL;
-  while (i < ncand && rem > 0ULL && h->oom == 0ULL && h->inconsistent == 0ULL) {
+  while (i < ncand && steps <= budget && h->oom == 0ULL && h->inconsistent == 0ULL) {
     u32 cr = rr[i];
+    u64 p0 = h->propagated;
     h->ant_sz = 0ULL;
     if (!kissat_forward_check_clause(h, cr)) { h->ant_sz = 0ULL; return 20ULL; }
-    u64 used = (h->ant_sz > 0ULL) ? h->ant_sz : 1ULL;
-    rem = (rem > used) ? (rem - used) : 0ULL;
+    while (p0 < h->propagated) {
+      u32 ul = trl[p0];
+      if ((u64)ul < nlits) { occ[ul] = wvec[((u64)ul << 1) + 1ULL]; }
+      p0 = p0 + 1ULL;
+    }
+    u64 used = h->ant_sz;
+    steps = (used <= 0xFFFFFFFFFFFFFFFFULL - steps) ? (steps + used) : 0xFFFFFFFFFFFFFFFFULL;
     if (h->oom == 0ULL && h->inconsistent == 0ULL && (ar[cr] & PH_GARB) == 0u) {
       kissat_forward_connect_subsumer(h, cr);
     }
