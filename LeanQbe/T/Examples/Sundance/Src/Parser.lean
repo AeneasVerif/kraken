@@ -84,10 +84,13 @@ struct ParserCtx {
   u32 mono_q_head;     u32 n_locs;          u32 cap_locs;
   u32 cap_frames;      u32 cap_args;        u32 cap_let_vars;
   u32 cap_tmp_limbs;   u32 saw_check_sat;
+  u32 global_decls;    u32 n_check_sats;
+  u32 dirty_after_cs;  u32 stop_now;
 };
 
 expected<void, FeErr> load_prob_bytes(TermArena &a, const u8 *buf, u64 len);
 expected<void, FeErr> parse_smtlib2(TermArena &a, const u8 *src, u64 len);
+expected<void, FeErr> parse_smtlib2_query(TermArena &a, const u8 *src, u64 len, u32 query_idx);
 expected<void, FeErr> load_input_bytes(TermArena &a, const u8 *in_ptr, u64 in_len);
 
 } // namespace sundance
@@ -159,6 +162,36 @@ static inline bool eq8(const u8 *p, u32 l, u32 a, u32 b, u32 c, u32 d,
                        u32 e, u32 f, u32 g, u32 h) {
   return l == 8u && p[0] == a && p[1] == b && p[2] == c && p[3] == d &&
          p[4] == e && p[5] == f && p[6] == g && p[7] == h;
+}
+
+static inline u32 p4(u32 c0, u32 c1, u32 c2, u32 c3) {
+  return c0 | (c1 << 8) | (c2 << 16) | (c3 << 24);
+}
+
+static inline u64 p8(u32 lo4, u32 hi4) {
+  return static_cast<u64>(lo4) | (static_cast<u64>(hi4) << 32);
+}
+
+static inline u64 load_pack8_at(const u8 *p, u32 len, u32 off) {
+  u64 v = 0ULL; u32 i = 0u;
+  while (i < 8u && off + i < len) {
+    v = v | (static_cast<u64>(p[off + i]) << static_cast<u64>(i * 8u));
+    i = i + 1u;
+  }
+  return v;
+}
+
+static inline bool eq_s16(const u8 *p, u32 len, u32 want_len, u64 w0, u64 w1) {
+  return len == want_len &&
+         load_pack8_at(p, len, 0u) == w0 &&
+         load_pack8_at(p, len, 8u) == w1;
+}
+
+static inline bool eq_s24(const u8 *p, u32 len, u32 want_len, u64 w0, u64 w1, u64 w2) {
+  return len == want_len &&
+         load_pack8_at(p, len, 0u) == w0 &&
+         load_pack8_at(p, len, 8u) == w1 &&
+         load_pack8_at(p, len, 16u) == w2;
 }
 
 static inline expected<void, FeErr> err_v(FeErr e) { return expected<void, FeErr>::err(e); }
@@ -300,7 +333,16 @@ expected<void, FeErr> load_prob_bytes(TermArena &a, const u8 *buf, u64 len) {
       if (a0 != 0u || a1 != 0u) { return err_v(FeErr::BAD_CPC1); }
       if (op == static_cast<u32>(NodeOp::BOOL_TRUE)) { a.tid_true = i; }
       else if (op == static_cast<u32>(NodeOp::BOOL_FALSE)) { a.tid_false = i; }
-    } else if (ar == 1u) { if (a0 >= i || a1 != 0u) { return err_v(FeErr::BAD_CPC1); }
+    } else if (ar == 1u) {
+      if (a0 >= i) { return err_v(FeErr::BAD_CPC1); }
+      if (op == static_cast<u32>(NodeOp::DT_TESTER)) {
+        if (a1 >= nsy || (a.syms[a1].kind_arity & 0xFFu) != static_cast<u32>(SymKind::CTOR) ||
+            a.syms[a1].ret_sort != a.nodes[a0].sort_id) {
+          return err_v(FeErr::BAD_CPC1);
+        }
+      } else if (a1 != 0u) {
+        return err_v(FeErr::BAD_CPC1);
+      }
     } else if (ar == 2u) { if (a0 >= i || a1 >= i) { return err_v(FeErr::BAD_CPC1); }
     } else if (ar == 3u) {
       if (static_cast<u64>(a0) + static_cast<u64>(a1) > static_cast<u64>(np)) {
@@ -331,6 +373,9 @@ expected<void, FeErr> load_prob_bytes(TermArena &a, const u8 *buf, u64 len) {
   }
   a.n_sorts = ns; a.n_syms = nsy; a.n_nodes = nn; a.n_pool = np;
   a.n_lits = nl;  a.n_asserts = na; a.n_lemmas = nlm; a.n_dt = ndt;
+  a.n_scopes = 0u; a.n_patterns = 0u; a.n_pat_pool = 0u; a.n_named = 0u;
+  a.logic_id = static_cast<u32>(LogicId::UNSET);
+  a.n_check_sats = 0u; a.fe_flags = 0u;
   arena_mark_prob_end(a);
   TRY_VOID(arena_rebuild_indexes(a));
   return ensure_prims(a);
@@ -441,13 +486,14 @@ static expected<void, FeErr> pctx_init(ParserCtx &p, TermArena &a, const u8 *src
   p.n_par_dts = 0u;    p.cap_par_dts = 64u;    p.n_mono_dts = 0u;  p.cap_mono_dts = 128u;
   p.n_mono_args = 0u;  p.cap_mono_args = 256u; p.mono_q_head = 0u;
   p.n_locs = 0u;       p.cap_locs = 512u;      p.cap_frames = 512u; p.cap_args = 1024u;
-  p.cap_let_vars = 512u; p.cap_tmp_limbs = 128u; p.saw_check_sat = 0u;
+  p.cap_let_vars = 512u; p.cap_tmp_limbs = 256u; p.saw_check_sat = 0u;
+  p.global_decls = 0u; p.n_check_sats = 0u; p.dirty_after_cs = 0u; p.stop_now = 0u;
   u64 q0  = sd_pages_alloc(h, 4096ULL);  u64 q1  = sd_pages_alloc(h, 8192ULL);
   u64 q2  = sd_pages_alloc(h, 2560ULL);  u64 q3  = sd_pages_alloc(h, 2048ULL);
   u64 q4  = sd_pages_alloc(h, 1024ULL);  u64 q5  = sd_pages_alloc(h, 2048ULL);
   u64 q6  = sd_pages_alloc(h, 1024ULL);  u64 q7  = sd_pages_alloc(h, 4096ULL);
   u64 q8  = sd_pages_alloc(h, 12288ULL); u64 q9  = sd_pages_alloc(h, 4096ULL);
-  u64 q10 = sd_pages_alloc(h, 2048ULL);  u64 q11 = sd_pages_alloc(h, 1024ULL);
+  u64 q10 = sd_pages_alloc(h, 2048ULL);  u64 q11 = sd_pages_alloc(h, 2048ULL);
   u64 q12 = sd_pages_alloc(h, 4096ULL);
   if (q0 == 0ULL || q1 == 0ULL || q2 == 0ULL || q3 == 0ULL || q4 == 0ULL || q5 == 0ULL ||
       q6 == 0ULL || q7 == 0ULL || q8 == 0ULL || q9 == 0ULL || q10 == 0ULL ||
@@ -504,6 +550,81 @@ static expected<void, FeErr> pctx_push_loc(ParserCtx &p, u32 nm, u32 tid) {
   p.locs = reinterpret_cast<LocalBind *>(np);
   p.locs[p.n_locs].name_str = nm; p.locs[p.n_locs].tid = tid;
   p.n_locs = p.n_locs + 1u; return ok_v();
+}
+static expected<void, FeErr> pctx_add_def0(ParserCtx &p, u32 fstr, u32 rsort, u32 body_tid) {
+  u64 ndf = grow_pages(p.arena->bump->heap, reinterpret_cast<u64>(p.defs),
+                       &p.cap_defs, p.n_defs + 1u, 20ULL);
+  if (ndf == 0ULL) { return err_v(FeErr::OOM); }
+  p.defs = reinterpret_cast<DefFun *>(ndf);
+  u32 di = p.n_defs;
+  p.defs[di].name_str  = fstr;
+  p.defs[di].param_off = p.n_def_params;
+  p.defs[di].n_params  = 0u;
+  p.defs[di].ret_sort  = rsort;
+  p.defs[di].body_tid  = body_tid;
+  p.n_defs = di + 1u;
+  return pctx_push_sym(p, fstr, CPC_NONE_ID, 0u, di);
+}
+static expected<void, FeErr> pctx_push_scope_one(ParserCtx &p) {
+  TermArena &a = *p.arena;
+  TRY_VOID(arena_push_scope(a));
+  u32 idx = a.n_scopes - 1u;
+  a.scopes[idx].p_sorts      = p.n_sorts;
+  a.scopes[idx].p_syms       = p.n_syms;
+  a.scopes[idx].p_defs       = p.n_defs;
+  a.scopes[idx].p_def_params = p.n_def_params;
+  a.scopes[idx].p_par_dts    = p.n_par_dts;
+  a.scopes[idx].p_mono_dts   = p.n_mono_dts;
+  a.scopes[idx].p_mono_args  = p.n_mono_args;
+  return ok_v();
+}
+static expected<void, FeErr> pctx_pop_scope(ParserCtx &p, u32 cnt) {
+  TermArena &a = *p.arena;
+  if (cnt == 0u) { return ok_v(); }
+  if (cnt > a.n_scopes) { return err_v(FeErr::SYNTAX); }
+  const ScopeMark *m = a.scopes + (a.n_scopes - cnt);
+  u32 ps = m->p_sorts;      u32 psy = m->p_syms;
+  u32 pd = m->p_defs;       u32 pdp = m->p_def_params;
+  u32 ppd = m->p_par_dts;   u32 pmd = m->p_mono_dts;
+  u32 pma = m->p_mono_args;
+  bool keep = (p.global_decls != 0u);
+  TRY_VOID(arena_pop_scope(a, cnt, keep));
+  if (!keep) {
+    p.n_sorts      = ps;
+    p.n_syms       = psy;
+    p.n_defs       = pd;
+    p.n_def_params = pdp;
+    p.n_par_dts    = ppd;
+    p.n_mono_dts   = pmd;
+    p.mono_q_head  = pmd;
+    p.n_mono_args  = pma;
+  }
+  return ok_v();
+}
+static expected<void, FeErr> pctx_reset_assertions(ParserCtx &p) {
+  TermArena &a = *p.arena;
+  bool keep = (p.global_decls != 0u);
+  if (a.n_scopes > 0u && !keep) {
+    const ScopeMark *m = a.scopes;
+    p.n_sorts      = m->p_sorts;
+    p.n_syms       = m->p_syms;
+    p.n_defs       = m->p_defs;
+    p.n_def_params = m->p_def_params;
+    p.n_par_dts    = m->p_par_dts;
+    p.n_mono_dts   = m->p_mono_dts;
+    p.mono_q_head  = m->p_mono_dts;
+    p.n_mono_args  = m->p_mono_args;
+  }
+  return arena_reset_assertions(a, keep);
+}
+static expected<void, FeErr> pctx_reset_all(ParserCtx &p) {
+  TRY_VOID(arena_reset(*p.arena));
+  p.n_sorts = 0u;      p.n_syms = 0u;
+  p.n_defs = 0u;       p.n_def_params = 0u;
+  p.n_par_dts = 0u;    p.n_mono_dts = 0u;
+  p.n_mono_args = 0u;  p.mono_q_head = 0u;
+  p.n_locs = 0u;       p.global_decls = 0u;
+  return ok_v();
 }
 static expected<u32, FeErr> expect_sym_intern(ParserCtx &p) {
   if (lex_next(p.lex) != TK_SYM) { return err_u(FeErr::SYNTAX); }
@@ -775,18 +896,51 @@ static expected<u32, FeErr> parse_num_lit(ParserCtx &p, u32 off, u32 len) {
   return arena_mk_int_lit(*p.arena, false, ls);
 }
 
+static expected<u32, FeErr> mul10_add_limb(u64 *limbs, u32 nl, u32 cap, u64 dig) {
+  u64 carry = dig; u32 j = 0u;
+  while (j < nl) {
+    u64 p0 = (limbs[j] & 0xFFFFFFFFULL) * 10ULL + carry;
+    u64 p1 = (limbs[j] >> 32) * 10ULL + (p0 >> 32);
+    limbs[j] = (p0 & 0xFFFFFFFFULL) | (p1 << 32);
+    carry = p1 >> 32; j = j + 1u;
+  }
+  if (carry != 0ULL) {
+    if (nl >= cap) { return err_u(FeErr::OVERFLOW); }
+    limbs[nl] = carry; nl = nl + 1u;
+  }
+  return ok_u(nl);
+}
+
 static expected<u32, FeErr> parse_dec_lit(ParserCtx &p, u32 off, u32 len) {
-  u64 num = 0ULL; u64 den = 1ULL; bool dot = false; u32 i = 0u;
+  u32 half = p.cap_tmp_limbs / 2u;
+  u64 *num_l = p.tmp_limbs;
+  u64 *den_l = p.tmp_limbs + half;
+  u32 n_num = 0u; u32 frac = 0u; bool dot = false; u32 i = 0u;
   while (i < len) {
     u8 c = p.lex.src[off + i];
-    if (c == 46u) { dot = true; }
-    else if (num < 0x1000000000000000ULL && den < 0x1000000000000000ULL) {
-      num = num * 10ULL + static_cast<u64>(c - 48u);
-      if (dot) { den = den * 10ULL; }
+    if (c == 46u) {
+      if (dot) { return err_u(FeErr::SYNTAX); }
+      dot = true;
+    } else if (is_dig(c)) {
+      TRY(auto nn, mul10_add_limb(num_l, n_num, half, static_cast<u64>(c - 48u)));
+      n_num = nn;
+      if (dot) { frac = frac + 1u; }
+    } else {
+      return err_u(FeErr::SYNTAX);
     }
     i = i + 1u;
   }
-  return arena_mk_real_lit(*p.arena, false, num, den);
+  if (n_num == 0u) {
+    return arena_mk_real_lit(*p.arena, false, 0ULL, 1ULL);
+  }
+  den_l[0] = 1ULL; u32 n_den = 1u; u32 k = 0u;
+  while (k < frac) {
+    TRY(auto nd, mul10_add_limb(den_l, n_den, half, 0ULL));
+    n_den = nd; k = k + 1u;
+  }
+  return arena_mk_real_lit_limbs(*p.arena, false,
+                                 span<const u64>(num_l, static_cast<u64>(n_num)),
+                                 span<const u64>(den_l, static_cast<u64>(n_den)));
 }
 
 static expected<u32, FeErr> parse_bv_radix(ParserCtx &p, u32 off, u32 len, bool is_hex) {
@@ -816,13 +970,25 @@ static expected<u32, FeErr> parse_bv_radix(ParserCtx &p, u32 off, u32 len, bool 
   return arena_mk_bv_lit(*p.arena, w, ls);
 }
 
-static expected<u32, FeErr> promote_real(TermArena &a, u32 tid) {
+static expected<u32, FeErr> promote_real(ParserCtx &p, u32 tid) {
+  TermArena &a = *p.arena;
   if (a.nodes[tid].sort_id == a.sid_real) { return ok_u(tid); }
   if (a.nodes[tid].sort_id == a.sid_int) {
     NodeOp op = node_op(a.nodes[tid]);
-    if ((op == NodeOp::INT_POS || op == NodeOp::INT_NEG) && a.nodes[tid].a1 <= 1u) {
-      u64 mag = (a.nodes[tid].a1 == 0u) ? 0ULL : a.lits[a.nodes[tid].a0];
-      return arena_mk_real_lit(a, op == NodeOp::INT_NEG, mag, 1ULL);
+    if (op == NodeOp::INT_POS || op == NodeOp::INT_NEG) {
+      u32 nl = a.nodes[tid].a1;
+      if (nl <= 1u) {
+        u64 mag = (nl == 0u) ? 0ULL : a.lits[a.nodes[tid].a0];
+        return arena_mk_real_lit(a, op == NodeOp::INT_NEG, mag, 1ULL);
+      }
+      if (nl + 1u <= p.cap_tmp_limbs) {
+        p.tmp_limbs[0] = 1ULL;
+        u32 loff = a.nodes[tid].a0; u32 k = 0u;
+        while (k < nl) { p.tmp_limbs[1u + k] = a.lits[loff + k]; k = k + 1u; }
+        return arena_mk_real_lit_limbs(a, op == NodeOp::INT_NEG,
+                                       span<const u64>(p.tmp_limbs + 1ULL, static_cast<u64>(nl)),
+                                       span<const u64>(p.tmp_limbs, 1ULL));
+      }
     }
     return arena_mk_unary(a, NodeOp::TO_REAL, tid, a.sid_real);
   }
@@ -835,8 +1001,12 @@ static expected<u32, FeErr> build_indexed(ParserCtx &p, u32 ik, u32 ex0, u32 ex1
   if (na != 1u) { return err_u(FeErr::TYPE_ERR); }
   u32 x = args[0];
   if (ik == IDX_IS) {
-    TRY(auto cr, arena_mk_sym_ref(a, ex0));
-    return arena_mk_binary(a, NodeOp::DT_TESTER, cr, x, a.sid_bool);
+    u32 x_sid = a.nodes[x].sort_id;
+    auto cb = pctx_find_sym(p, ex0, nullptr, 0u, x_sid);
+    if (!cb.has_value()) { return err_u(FeErr::TYPE_ERR); }
+    u32 bi = cb.value_unchecked();
+    if (p.syms[bi].kind != static_cast<u32>(SymKind::CTOR)) { return err_u(FeErr::TYPE_ERR); }
+    return arena_mk_dt_tester(a, x, p.syms[bi].sym_id);
   }
   if (ik == IDX_DIVISIBLE) {
     if (ex0 == 0u || a.sorts[a.nodes[x].sort_id].kind != static_cast<u32>(SortKind::INT)) {
@@ -957,12 +1127,13 @@ static expected<u32, FeErr> build_bv_op(TermArena &a, const u8 *nm, u32 nl,
   return ok_u(acc);
 }
 
-static expected<u32, FeErr> promote_args_real(TermArena &a, u32 *args, u32 na, bool force) {
+static expected<u32, FeErr> promote_args_real(ParserCtx &p, u32 *args, u32 na, bool force) {
+  TermArena &a = *p.arena;
   bool is_r = force; u32 i = 0u;
   while (i < na) { if (a.nodes[args[i]].sort_id == a.sid_real) { is_r = true; } i = i + 1u; }
   if (is_r) {
     i = 0u;
-    while (i < na) { TRY(auto pr, promote_real(a, args[i])); args[i] = pr; i = i + 1u; }
+    while (i < na) { TRY(auto pr, promote_real(p, args[i])); args[i] = pr; i = i + 1u; }
   }
   return ok_u(is_r ? 1u : 0u);
 }
@@ -1011,7 +1182,7 @@ static expected<u32, FeErr> build_app(ParserCtx &p, u32 hstr, u32 want_ret,
     return ok_u(acc);
   }
   if (eq1(nm, nl, '=') && na >= 2u) {
-    TRY(auto _, promote_args_real(a, args, na, false));
+    TRY(auto _, promote_args_real(p, args, na, false));
     return chain_rel(a, NodeOp::EQ, args, na);
   }
   if (eq8(nm, nl, 'd','i','s','t','i','n','c','t')) {
@@ -1023,17 +1194,20 @@ static expected<u32, FeErr> build_app(ParserCtx &p, u32 hstr, u32 want_ret,
     u32 t1 = args[1]; u32 t2 = args[2];
     if (a.nodes[t1].sort_id != a.nodes[t2].sort_id &&
         (a.nodes[t1].sort_id == a.sid_real || a.nodes[t2].sort_id == a.sid_real)) {
-      TRY(auto p1, promote_real(a, t1)); TRY(auto p2, promote_real(a, t2)); t1 = p1; t2 = p2;
+      TRY(auto p1, promote_real(p, t1)); TRY(auto p2, promote_real(p, t2)); t1 = p1; t2 = p2;
     }
     return arena_mk_ite(a, args[0], t1, t2);
   }
   if ((eq1(nm, nl, '+') || eq1(nm, nl, '-') || eq1(nm, nl, '*') || eq1(nm, nl, '/')) && na >= 1u) {
-    TRY(auto rf, promote_args_real(a, args, na, eq1(nm, nl, '/')));
+    TRY(auto rf, promote_args_real(p, args, na, eq1(nm, nl, '/')));
     bool is_r = (rf != 0u); u32 rs = is_r ? a.sid_real : a.sid_int;
     if (na == 1u && eq1(nm, nl, '-')) {
       if (!is_r && node_op(a.nodes[args[0]]) == NodeOp::INT_POS) {
-        span<const u64> ls(a.lits + a.nodes[args[0]].a0, static_cast<u64>(a.nodes[args[0]].a1));
-        return arena_mk_int_lit(a, true, ls);
+        u32 loff = a.nodes[args[0]].a0; u32 ln = a.nodes[args[0]].a1;
+        if (ln > p.cap_tmp_limbs) { return err_u(FeErr::OVERFLOW); }
+        u32 k = 0u;
+        while (k < ln) { p.tmp_limbs[k] = a.lits[loff + k]; k = k + 1u; }
+        return arena_mk_int_lit(a, true, span<const u64>(p.tmp_limbs, static_cast<u64>(ln)));
       }
       return arena_mk_unary(a, is_r ? NodeOp::REAL_NEG_OP : NodeOp::INT_NEG_OP, args[0], rs);
     }
@@ -1061,7 +1235,7 @@ static expected<u32, FeErr> build_app(ParserCtx &p, u32 hstr, u32 want_ret,
   }
   if ((eq2(nm, nl, '<','=') || eq1(nm, nl, '<') ||
        eq2(nm, nl, '>','=') || eq1(nm, nl, '>')) && na >= 2u) {
-    TRY(auto rf, promote_args_real(a, args, na, false));
+    TRY(auto rf, promote_args_real(p, args, na, false));
     bool is_r = (rf != 0u);
     NodeOp rop = eq2(nm, nl, '<','=') ? (is_r ? NodeOp::REAL_LE : NodeOp::INT_LE)
                : (eq1(nm, nl, '<')    ? (is_r ? NodeOp::REAL_LT : NodeOp::INT_LT)
@@ -1096,8 +1270,7 @@ static expected<u32, FeErr> build_app(ParserCtx &p, u32 hstr, u32 want_ret,
       if (cs.has_value()) {
         auto cb = pctx_find_sym(p, cs.value_unchecked(), nullptr, 0u, a.nodes[args[0]].sort_id);
         if (cb.has_value() && p.syms[cb.value_unchecked()].kind == 2u) {
-          TRY(auto cr, arena_mk_sym_ref(a, p.syms[cb.value_unchecked()].sym_id));
-          return arena_mk_binary(a, NodeOp::DT_TESTER, cr, args[0], a.sid_bool);
+          return arena_mk_dt_tester(a, args[0], p.syms[cb.value_unchecked()].sym_id);
         }
       }
     }
@@ -1175,19 +1348,34 @@ static expected<u32, FeErr> parse_term(ParserCtx &p) {
             TRY(auto cs, str_pool_intern(*a.strs, p.lex.src + p.lex.tok_off, p.lex.tok_len));
             auto cb = pctx_find_sym(p, cs, nullptr, 0u, CPC_NONE_ID);
             if (!cb.has_value()) { return err_u(FeErr::UNDEF_SYM); }
-            ex0 = p.syms[cb.value_unchecked()].sym_id;
+            ex0 = cs;
           } else if (eq7(op_p, op_l, 'e','x','t','r','a','c','t')) {
             ik = IDX_EXTRACT;
             lex_next(p.lex); TRY(auto hi, parse_u32_cur(p));
             lex_next(p.lex); TRY(auto lo, parse_u32_cur(p)); ex0 = hi; ex1 = lo;
           } else {
-            if (op_l == 11u && op_p[0] == 122u) { ik = IDX_ZEXT; }
-            else if (op_l == 11u && op_p[0] == 115u) { ik = IDX_SEXT; }
-            else if (eq6(op_p, op_l, 'r','e','p','e','a','t')) { ik = IDX_REPEAT; }
-            else if (op_l == 11u && op_p[7] == 108u) { ik = IDX_ROTL; }
-            else if (op_l == 12u && op_p[7] == 114u) { ik = IDX_ROTR; }
-            else if (eq6(op_p, op_l, 'i','n','t','2','b','v')) { ik = IDX_INT2BV; }
-            else { ik = IDX_DIVISIBLE; }
+            if (eq_s16(op_p, op_l, 11u, p8(p4('z','e','r','o'), p4('_','e','x','t')),
+                       p8(p4('e','n','d',0), 0u))) {
+              ik = IDX_ZEXT;
+            } else if (eq_s16(op_p, op_l, 11u, p8(p4('s','i','g','n'), p4('_','e','x','t')),
+                              p8(p4('e','n','d',0), 0u))) {
+              ik = IDX_SEXT;
+            } else if (eq6(op_p, op_l, 'r','e','p','e','a','t')) {
+              ik = IDX_REPEAT;
+            } else if (eq_s16(op_p, op_l, 11u, p8(p4('r','o','t','a'), p4('t','e','_','l')),
+                              p8(p4('e','f','t',0), 0u))) {
+              ik = IDX_ROTL;
+            } else if (eq_s16(op_p, op_l, 12u, p8(p4('r','o','t','a'), p4('t','e','_','r')),
+                              p8(p4('i','g','h','t'), 0u))) {
+              ik = IDX_ROTR;
+            } else if (eq6(op_p, op_l, 'i','n','t','2','b','v')) {
+              ik = IDX_INT2BV;
+            } else if (eq_s16(op_p, op_l, 9u, p8(p4('d','i','v','i'), p4('s','i','b','l')),
+                              p8(p4('e',0,0,0), 0u))) {
+              ik = IDX_DIVISIBLE;
+            } else {
+              return err_u(FeErr::UNSUPPORTED);
+            }
             lex_next(p.lex); TRY(auto k0, parse_u32_cur(p)); ex0 = k0;
           }
           if (lex_next(p.lex) != TK_RP) { return err_u(FeErr::SYNTAX); }
@@ -1207,7 +1395,10 @@ static expected<u32, FeErr> parse_term(ParserCtx &p) {
       } else if (hk == TK_SYM) {
         const u8 *hp = p.lex.src + p.lex.tok_off; u32 hl = p.lex.tok_len;
         if (eq1(hp, hl, '!')) {
+          if (lex_peek(p.lex) == TK_RP) { return err_u(FeErr::SYNTAX); }
           set_frame(p, nf, FR_ANNOT, 0u, na, 0u, 0u, p.n_locs); nf = nf + 1u;
+        } else if (eq5(hp, hl, 'm','a','t','c','h') || eq6(hp, hl, 'l','a','m','b','d','a')) {
+          return err_u(FeErr::UNSUPPORTED);
         } else if (eq1(hp, hl, '_')) {
           if (lex_next(p.lex) != TK_SYM || p.lex.tok_len < 3u ||
               p.lex.src[p.lex.tok_off] != 98u || p.lex.src[p.lex.tok_off + 1u] != 118u) {
@@ -1245,7 +1436,7 @@ static expected<u32, FeErr> parse_term(ParserCtx &p) {
         } else if (eq6(hp, hl, 'f','o','r','a','l','l') || eq6(hp, hl, 'e','x','i','s','t','s')) {
           u32 is_ex = eq6(hp, hl, 'e','x','i','s','t','s') ? 1u : 0u;
           if (lex_next(p.lex) != TK_LP) { return err_u(FeErr::SYNTAX); }
-          u32 smark = p.n_locs; u32 abase = na;
+          u32 smark = p.n_locs; u32 abase = na; u32 pat_mark = a.n_patterns;
           while (lex_peek(p.lex) != TK_RP) {
             if (lex_next(p.lex) != TK_LP || lex_next(p.lex) != TK_SYM) {
               return err_u(FeErr::SYNTAX);
@@ -1260,7 +1451,7 @@ static expected<u32, FeErr> parse_term(ParserCtx &p) {
             TRY_VOID(ensure_term_stacks(p, nf, na, nlv));
             p.arg_stk[na] = vref; na = na + 1u;
           }
-          lex_next(p.lex); set_frame(p, nf, FR_QUANT_BODY, is_ex, abase, 0u, 0u, smark);
+          lex_next(p.lex); set_frame(p, nf, FR_QUANT_BODY, is_ex, abase, pat_mark, 0u, smark);
           nf = nf + 1u;
         } else {
           TRY(auto hs, str_pool_intern(*a.strs, hp, hl));
@@ -1275,12 +1466,50 @@ static expected<u32, FeErr> parse_term(ParserCtx &p) {
       if (nf == 0u) { return ok_u(val); }
       u32 top = nf - 1u; u32 fk = p.frames[top].kind;
       if (fk == FR_ANNOT) {
+        u32 ab = p.frames[top].arg_base;
+        if (p.frames[top].extra0 == 1u) {
+          TRY_VOID(ensure_term_stacks(p, nf, na, nlv));
+          p.arg_stk[na] = val; na = na + 1u;
+          if (lex_peek(p.lex) != TK_RP) { hv = false; break; }
+          lex_next(p.lex);
+          u32 body_tid = p.arg_stk[ab];
+          u32 n_pats = na - (ab + 1u);
+          TRY_VOID(arena_add_pattern(a, body_tid,
+                                     span<const u32>(p.arg_stk + ab + 1u,
+                                                     static_cast<u64>(n_pats))));
+          val = body_tid; na = ab;
+          p.frames[top].extra0 = 0u;
+          continue;
+        }
+        TRY_VOID(ensure_term_stacks(p, nf, na, nlv));
+        p.arg_stk[ab] = val; na = ab + 1u;
+        bool enter_pat = false;
         while (lex_peek(p.lex) != TK_RP) {
           if (lex_next(p.lex) != TK_KW) { return err_u(FeErr::SYNTAX); }
-          u32 pk = lex_peek(p.lex);
-          if (pk != TK_RP && pk != TK_KW) { TRY_VOID(skip_balanced(p.lex, 0u)); }
+          const u8 *kp = p.lex.src + p.lex.tok_off; u32 kl = p.lex.tok_len;
+          p.frames[top].extra1 = p.frames[top].extra1 + 1u;
+          if (eq8(kp, kl, ':','p','a','t','t','e','r','n')) {
+            if (lex_next(p.lex) != TK_LP || lex_peek(p.lex) == TK_RP) {
+              return err_u(FeErr::SYNTAX);
+            }
+            p.frames[top].extra0 = 1u;
+            enter_pat = true;
+            break;
+          } else if (eq6(kp, kl, ':','n','a','m','e','d')) {
+            TRY(auto nstr, expect_sym_intern(p));
+            TRY_VOID(arena_add_named(a, nstr, val));
+            if (p.n_locs == 0u && !pctx_find_sym(p, nstr, nullptr, 0u, CPC_NONE_ID).has_value()) {
+              TRY_VOID(pctx_add_def0(p, nstr, a.nodes[val].sort_id, val));
+            }
+          } else {
+            u32 pk = lex_peek(p.lex);
+            if (pk == TK_EOF || pk == TK_ERR) { return err_u(FeErr::SYNTAX); }
+            if (pk != TK_RP && pk != TK_KW) { TRY_VOID(skip_balanced(p.lex, 0u)); }
+          }
         }
-        lex_next(p.lex); nf = top;
+        if (enter_pat) { hv = false; break; }
+        if (p.frames[top].extra1 == 0u) { return err_u(FeErr::SYNTAX); }
+        lex_next(p.lex); val = p.arg_stk[ab]; na = ab; nf = top;
       } else if (fk == FR_LET_BINDS) {
         TRY_VOID(ensure_term_stacks(p, nf, na, nlv));
         p.arg_stk[na] = val; na = na + 1u;
@@ -1304,12 +1533,16 @@ static expected<u32, FeErr> parse_term(ParserCtx &p) {
       } else if (fk == FR_QUANT_BODY) {
         if (lex_next(p.lex) != TK_RP) { return err_u(FeErr::SYNTAX); }
         p.n_locs = p.frames[top].scope_mark; u32 ab = p.frames[top].arg_base;
+        u32 pat_mark = p.frames[top].extra0;
         if (na == ab) { nf = top; } else {
+          u32 body_tid = val;
+          if (a.nodes[body_tid].sort_id != a.sid_bool) { return err_u(FeErr::TYPE_ERR); }
           TRY_VOID(ensure_term_stacks(p, nf, na, nlv));
-          p.arg_stk[na] = val; na = na + 1u;
+          p.arg_stk[na] = body_tid; na = na + 1u;
           NodeOp qop = (p.frames[top].head_str != 0u) ? NodeOp::EXISTS : NodeOp::FORALL;
           span<const u32> qsp(p.arg_stk + ab, static_cast<u64>(na - ab));
           TRY(auto qt, arena_mk_pooled(a, qop, qsp, a.sid_bool));
+          arena_stamp_quant_patterns(a, pat_mark, body_tid, qt);
           val = qt; na = ab; nf = top;
         }
       } else if (fk == FR_AS_CONST) {
@@ -1383,6 +1616,179 @@ static expected<void, FeErr> handle_declare_datatypes(ParserCtx &p) {
   return drain_mono_dts(p);
 }
 
+static expected<u32, FeErr> parse_logic_id(const u8 *s, u32 n) {
+  if (eq3(s, n, 'A','L','L')) { return ok_u(static_cast<u32>(LogicId::ALL)); }
+  if (eq4(s, n, 'P','R','O','P') || eq4(s, n, 'B','O','O','L') ||
+      eq7(s, n, 'Q','F','_','B','O','O','L')) {
+    return ok_u(static_cast<u32>(LogicId::PROP));
+  }
+  bool qf = (n > 3u && s[0] == 81u && s[1] == 70u && s[2] == 95u);
+  const u8 *p = qf ? (s + 3ULL) : s;
+  u32 m = qf ? (n - 3u) : n;
+  if (eq2(p, m, 'U','F')) {
+    return ok_u(static_cast<u32>(qf ? LogicId::QF_UF : LogicId::UF));
+  }
+  if (eq3(p, m, 'L','I','A')) {
+    return ok_u(static_cast<u32>(qf ? LogicId::QF_LIA : LogicId::LIA));
+  }
+  if (eq3(p, m, 'I','D','L')) {
+    return ok_u(static_cast<u32>(qf ? LogicId::QF_IDL : LogicId::LIA));
+  }
+  if (eq3(p, m, 'L','R','A')) {
+    return ok_u(static_cast<u32>(qf ? LogicId::QF_LRA : LogicId::LRA));
+  }
+  if (eq3(p, m, 'R','D','L')) {
+    return ok_u(static_cast<u32>(qf ? LogicId::QF_RDL : LogicId::LRA));
+  }
+  if (eq4(p, m, 'L','I','R','A')) {
+    return ok_u(static_cast<u32>(qf ? LogicId::QF_LIRA : LogicId::LIRA));
+  }
+  if (eq2(p, m, 'B','V')) {
+    return ok_u(static_cast<u32>(qf ? LogicId::QF_BV : LogicId::BV));
+  }
+  if (eq2(p, m, 'D','T')) {
+    return ok_u(static_cast<u32>(qf ? LogicId::QF_DT : LogicId::DT));
+  }
+  if (eq4(p, m, 'U','F','D','T')) {
+    return ok_u(static_cast<u32>(qf ? LogicId::QF_UFDT : LogicId::UFDT));
+  }
+  if (eq5(p, m, 'U','F','L','I','A')) {
+    return ok_u(static_cast<u32>(qf ? LogicId::QF_UFLIA : LogicId::UFLIA));
+  }
+  if (eq5(p, m, 'U','F','I','D','L')) {
+    return ok_u(static_cast<u32>(qf ? LogicId::QF_UFIDL : LogicId::UFLIA));
+  }
+  if (eq5(p, m, 'U','F','L','R','A') || eq5(p, m, 'U','F','R','D','L')) {
+    return ok_u(static_cast<u32>(qf ? LogicId::QF_UFLRA : LogicId::UFLRA));
+  }
+  if (eq6(p, m, 'U','F','L','I','R','A')) {
+    return ok_u(static_cast<u32>(qf ? LogicId::QF_UFLIRA : LogicId::UFLIRA));
+  }
+  if (eq4(p, m, 'U','F','B','V') || eq6(p, m, 'U','F','B','V','D','T')) {
+    return ok_u(static_cast<u32>(qf ? LogicId::QF_UFBV : LogicId::UFBV));
+  }
+  if (eq7(p, m, 'U','F','D','T','L','I','A') || eq5(p, m, 'D','T','L','I','A')) {
+    return ok_u(static_cast<u32>(qf ? LogicId::QF_UFDTLIA : LogicId::UFDTLIA));
+  }
+  if (eq8(p, m, 'U','F','D','T','L','I','R','A') || eq7(p, m, 'U','F','D','T','L','R','A') ||
+      eq6(p, m, 'D','T','L','I','R','A') || eq5(p, m, 'D','T','L','R','A')) {
+    return ok_u(static_cast<u32>(qf ? LogicId::QF_UFDTLIRA : LogicId::UFDTLIRA));
+  }
+  if (eq2(p, m, 'A','X')) {
+    return ok_u(static_cast<u32>(qf ? LogicId::QF_AX : LogicId::AX));
+  }
+  if (eq3(p, m, 'A','B','V') || eq5(p, m, 'A','B','V','D','T')) {
+    return ok_u(static_cast<u32>(qf ? LogicId::QF_ABV : LogicId::ABV));
+  }
+  if (eq5(p, m, 'A','U','F','B','V') || eq7(p, m, 'A','U','F','B','V','D','T') ||
+      eq8(p, m, 'A','U','F','B','V','L','I','A')) {
+    return ok_u(static_cast<u32>(qf ? LogicId::QF_AUFBV : LogicId::AUFBV));
+  }
+  if (eq4(p, m, 'A','L','I','A')) {
+    return ok_u(static_cast<u32>(qf ? LogicId::QF_ALIA : LogicId::ALIA));
+  }
+  if (eq6(p, m, 'A','U','F','L','I','A')) {
+    return ok_u(static_cast<u32>(qf ? LogicId::QF_AUFLIA : LogicId::AUFLIA));
+  }
+  if (eq5(p, m, 'A','L','I','R','A') || eq4(p, m, 'A','L','R','A')) {
+    return ok_u(static_cast<u32>(qf ? LogicId::QF_ALIRA : LogicId::ALIRA));
+  }
+  if (eq7(p, m, 'A','U','F','L','I','R','A') || eq6(p, m, 'A','U','F','L','R','A')) {
+    return ok_u(static_cast<u32>(qf ? LogicId::QF_AUFLIRA : LogicId::AUFLIRA));
+  }
+  if (eq_s16(p, m, 8u, p8(p4('A','U','F','D'), p4('T','L','I','A')), 0u)) {
+    return ok_u(static_cast<u32>(qf ? LogicId::QF_AUFDTLIA : LogicId::AUFDTLIA));
+  }
+  if (eq_s16(p, m, 9u, p8(p4('A','U','F','D'), p4('T','L','I','R')), p8(p4('A',0,0,0), 0u)) ||
+      eq_s16(p, m, 8u, p8(p4('A','U','F','D'), p4('T','L','R','A')), 0u)) {
+    return ok_u(static_cast<u32>(qf ? LogicId::QF_AUFDTLIRA : LogicId::AUFDTLIRA));
+  }
+  return err_u(FeErr::UNSUPPORTED);
+}
+
+static expected<u32, FeErr> expect_bool_lit_tok(ParserCtx &p) {
+  if (lex_next(p.lex) != TK_SYM) { return err_u(FeErr::SYNTAX); }
+  const u8 *vp = p.lex.src + p.lex.tok_off; u32 vl = p.lex.tok_len;
+  if (eq4(vp, vl, 't','r','u','e')) { return ok_u(1u); }
+  if (eq5(vp, vl, 'f','a','l','s','e')) { return ok_u(0u); }
+  return err_u(FeErr::SYNTAX);
+}
+
+static expected<void, FeErr> handle_set_option(ParserCtx &p) {
+  if (lex_next(p.lex) != TK_KW) { return err_v(FeErr::SYNTAX); }
+  const u8 *kp = p.lex.src + p.lex.tok_off; u32 kl = p.lex.tok_len;
+  if (eq_s24(kp, kl, 20u,
+             p8(p4(':','g','l','o'), p4('b','a','l','-')),
+             p8(p4('d','e','c','l'), p4('a','r','a','t')),
+             p8(p4('i','o','n','s'), 0u))) {
+    TRY(auto bv, expect_bool_lit_tok(p));
+    if (lex_next(p.lex) != TK_RP) { return err_v(FeErr::SYNTAX); }
+    p.global_decls = bv;
+    return ok_v();
+  }
+  bool is_bool_opt =
+    eq_s16(kp, kl, 14u, p8(p4(':','p','r','i'), p4('n','t','-','s')),
+           p8(p4('u','c','c','e'), p4('s','s',0,0))) ||
+    eq_s24(kp, kl, 19u, p8(p4(':','e','x','p'), p4('a','n','d','-')),
+           p8(p4('d','e','f','i'), p4('n','i','t','i')), p8(p4('o','n','s',0), 0u)) ||
+    eq_s24(kp, kl, 17u, p8(p4(':','i','n','t'), p4('e','r','a','c')),
+           p8(p4('t','i','v','e'), p4('-','m','o','d')), p8(p4('e',0,0,0), 0u)) ||
+    eq_s16(kp, kl, 15u, p8(p4(':','p','r','o'), p4('d','u','c','e')),
+           p8(p4('-','p','r','o'), p4('o','f','s',0))) ||
+    eq_s16(kp, kl, 15u, p8(p4(':','p','r','o'), p4('d','u','c','e')),
+           p8(p4('-','m','o','d'), p4('e','l','s',0))) ||
+    eq_s24(kp, kl, 20u, p8(p4(':','p','r','o'), p4('d','u','c','e')),
+           p8(p4('-','u','n','s'), p4('a','t','-','c')), p8(p4('o','r','e','s'), 0u)) ||
+    eq_s24(kp, kl, 20u, p8(p4(':','p','r','o'), p4('d','u','c','e')),
+           p8(p4('-','a','s','s'), p4('i','g','n','m')), p8(p4('e','n','t','s'), 0u)) ||
+    (kl == 26u &&
+     eq_s24(kp, 24u, 24u, p8(p4(':','p','r','o'), p4('d','u','c','e')),
+            p8(p4('-','u','n','s'), p4('a','t','-','a')),
+            p8(p4('s','s','u','m'), p4('p','t','i','o'))) &&
+     eq2(kp + 24ULL, 2u, 'n','s'));
+  if (is_bool_opt) {
+    TRY(auto _bv, expect_bool_lit_tok(p));
+    if (lex_next(p.lex) != TK_RP) { return err_v(FeErr::SYNTAX); }
+    return ok_v();
+  }
+  bool is_str_opt =
+    eq_s24(kp, kl, 23u, p8(p4(':','r','e','g'), p4('u','l','a','r')),
+           p8(p4('-','o','u','t'), p4('p','u','t','-')),
+           p8(p4('c','h','a','n'), p4('n','e','l',0))) ||
+    (kl == 26u &&
+     eq_s24(kp, 24u, 24u, p8(p4(':','d','i','a'), p4('g','n','o','s')),
+            p8(p4('t','i','c','-'), p4('o','u','t','p')),
+            p8(p4('u','t','-','c'), p4('h','a','n','n'))) &&
+     eq2(kp + 24ULL, 2u, 'e','l'));
+  if (is_str_opt) {
+    if (lex_next(p.lex) != TK_STR || lex_next(p.lex) != TK_RP) {
+      return err_v(FeErr::SYNTAX);
+    }
+    return ok_v();
+  }
+  bool is_num_opt =
+    eq_s16(kp, kl, 12u, p8(p4(':','r','a','n'), p4('d','o','m','-')),
+           p8(p4('s','e','e','d'), 0u)) ||
+    eq_s16(kp, kl, 10u, p8(p4(':','v','e','r'), p4('b','o','s','i')),
+           p8(p4('t','y',0,0), 0u)) ||
+    eq7(kp, kl, ':','r','l','i','m','i','t') ||
+    eq8(kp, kl, ':','t','i','m','e','o','u','t') ||
+    eq_s16(kp, kl, 11u, p8(p4(':','t','i','m'), p4('e','-','l','i')),
+           p8(p4('m','i','t',0), 0u)) ||
+    (kl == 28u &&
+     eq_s24(kp, 24u, 24u, p8(p4(':','r','e','p'), p4('r','o','d','u')),
+            p8(p4('c','i','b','l'), p4('e','-','r','e')),
+            p8(p4('s','o','u','r'), p4('c','e','-','l'))) &&
+     eq4(kp + 24ULL, 4u, 'i','m','i','t'));
+  if (is_num_opt) {
+    if (lex_next(p.lex) != TK_NUM || lex_next(p.lex) != TK_RP) {
+      return err_v(FeErr::SYNTAX);
+    }
+    return ok_v();
+  }
+  return err_v(FeErr::UNSUPPORTED);
+}
+
 static expected<void, FeErr> parse_command(ParserCtx &p) {
   TermArena &a = *p.arena;
   if (lex_next(p.lex) != TK_SYM) { return err_v(FeErr::SYNTAX); }
@@ -1391,9 +1797,145 @@ static expected<void, FeErr> parse_command(ParserCtx &p) {
   if (eq6(cp, cl, 'a','s','s','e','r','t')) {
     TRY(auto tid, parse_term(p));
     if (lex_next(p.lex) != TK_RP) { return err_v(FeErr::SYNTAX); }
+    p.dirty_after_cs = 0u;
     return arena_add_assert(a, tid);
   }
-  if (cl == 12u && cp[0] == 100u && cp[8] == 115u) {
+  if (eq_s16(cp, cl, 9u, p8(p4('s','e','t','-'), p4('l','o','g','i')),
+             p8(p4('c',0,0,0), 0u))) {
+    if (lex_next(p.lex) != TK_SYM) { return err_v(FeErr::SYNTAX); }
+    TRY(auto lid, parse_logic_id(p.lex.src + p.lex.tok_off, p.lex.tok_len));
+    if (lex_next(p.lex) != TK_RP) { return err_v(FeErr::SYNTAX); }
+    a.logic_id = lid;
+    return ok_v();
+  }
+  if (eq8(cp, cl, 's','e','t','-','i','n','f','o')) {
+    if (lex_next(p.lex) != TK_KW) { return err_v(FeErr::SYNTAX); }
+    u32 pk = lex_peek(p.lex);
+    if (pk == TK_EOF || pk == TK_ERR) { return err_v(FeErr::SYNTAX); }
+    if (pk != TK_RP) { TRY_VOID(skip_balanced(p.lex, 0u)); }
+    if (lex_next(p.lex) != TK_RP) { return err_v(FeErr::SYNTAX); }
+    return ok_v();
+  }
+  if (eq8(cp, cl, 'g','e','t','-','i','n','f','o') ||
+      eq_s16(cp, cl, 10u, p8(p4('g','e','t','-'), p4('o','p','t','i')),
+             p8(p4('o','n',0,0), 0u))) {
+    if (lex_next(p.lex) != TK_KW || lex_next(p.lex) != TK_RP) {
+      return err_v(FeErr::SYNTAX);
+    }
+    return ok_v();
+  }
+  if (eq_s16(cp, cl, 10u, p8(p4('s','e','t','-'), p4('o','p','t','i')),
+             p8(p4('o','n',0,0), 0u))) {
+    return handle_set_option(p);
+  }
+  if (eq4(cp, cl, 'e','c','h','o')) {
+    if (lex_next(p.lex) != TK_STR || lex_next(p.lex) != TK_RP) {
+      return err_v(FeErr::SYNTAX);
+    }
+    return ok_v();
+  }
+  if (eq4(cp, cl, 'e','x','i','t')) {
+    if (lex_next(p.lex) != TK_RP) { return err_v(FeErr::SYNTAX); }
+    p.stop_now = 1u;
+    return ok_v();
+  }
+  if (eq4(cp, cl, 'p','u','s','h')) {
+    u32 cnt = 1u;
+    if (lex_peek(p.lex) != TK_RP) {
+      lex_next(p.lex); TRY(auto k, parse_u32_cur(p)); cnt = k;
+    }
+    if (lex_next(p.lex) != TK_RP) { return err_v(FeErr::SYNTAX); }
+    if (cnt > 65536u || a.n_scopes + cnt > 65536u) { return err_v(FeErr::DEPTH_LIMIT); }
+    u32 i = 0u;
+    while (i < cnt) { TRY_VOID(pctx_push_scope_one(p)); i = i + 1u; }
+    return ok_v();
+  }
+  if (eq3(cp, cl, 'p','o','p')) {
+    u32 cnt = 1u;
+    if (lex_peek(p.lex) != TK_RP) {
+      lex_next(p.lex); TRY(auto k, parse_u32_cur(p)); cnt = k;
+    }
+    if (lex_next(p.lex) != TK_RP) { return err_v(FeErr::SYNTAX); }
+    if (cnt > a.n_scopes) { return err_v(FeErr::SYNTAX); }
+    if (cnt > 0u) {
+      TRY_VOID(pctx_pop_scope(p, cnt));
+      if (p.n_check_sats > 0u) { p.dirty_after_cs = 1u; }
+    }
+    return ok_v();
+  }
+  if (eq5(cp, cl, 'r','e','s','e','t')) {
+    if (lex_next(p.lex) != TK_RP) { return err_v(FeErr::SYNTAX); }
+    TRY_VOID(pctx_reset_all(p));
+    if (p.n_check_sats > 0u) { p.dirty_after_cs = 1u; }
+    return ok_v();
+  }
+  if (eq_s16(cp, cl, 16u, p8(p4('r','e','s','e'), p4('t','-','a','s')),
+             p8(p4('s','e','r','t'), p4('i','o','n','s')))) {
+    if (lex_next(p.lex) != TK_RP) { return err_v(FeErr::SYNTAX); }
+    TRY_VOID(pctx_reset_assertions(p));
+    if (p.n_check_sats > 0u) { p.dirty_after_cs = 1u; }
+    return ok_v();
+  }
+  if (eq_s16(cp, cl, 9u, p8(p4('c','h','e','c'), p4('k','-','s','a')),
+             p8(p4('t',0,0,0), 0u))) {
+    if (lex_next(p.lex) != TK_RP) { return err_v(FeErr::SYNTAX); }
+    u32 idx = p.n_check_sats;
+    p.n_check_sats = idx + 1u; p.saw_check_sat = 1u; p.dirty_after_cs = 0u;
+    a.n_check_sats = p.n_check_sats;
+    if (a.target_check_sat == idx) { p.stop_now = 1u; }
+    return ok_v();
+  }
+  if (eq_s24(cp, cl, 18u, p8(p4('c','h','e','c'), p4('k','-','s','a')),
+             p8(p4('t','-','a','s'), p4('s','u','m','i')),
+             p8(p4('n','g',0,0), 0u))) {
+    if (lex_next(p.lex) != TK_LP) { return err_v(FeErr::SYNTAX); }
+    u32 saved_na = a.n_asserts;
+    while (lex_peek(p.lex) != TK_RP) {
+      TRY(auto atid, parse_term(p));
+      TRY_VOID(arena_add_assert(a, atid));
+    }
+    lex_next(p.lex);
+    if (lex_next(p.lex) != TK_RP) { return err_v(FeErr::SYNTAX); }
+    u32 idx = p.n_check_sats;
+    p.n_check_sats = idx + 1u; p.saw_check_sat = 1u;
+    a.n_check_sats = p.n_check_sats;
+    if (a.target_check_sat == idx) {
+      p.dirty_after_cs = 0u; p.stop_now = 1u;
+      return ok_v();
+    }
+    bool had_a = (a.n_asserts != saved_na);
+    a.n_asserts = saved_na;
+    p.dirty_after_cs = had_a ? 1u : 0u;
+    return ok_v();
+  }
+  if (eq_s16(cp, cl, 9u, p8(p4('g','e','t','-'), p4('m','o','d','e')),
+             p8(p4('l',0,0,0), 0u)) ||
+      eq_s16(cp, cl, 9u, p8(p4('g','e','t','-'), p4('p','r','o','o')),
+             p8(p4('f',0,0,0), 0u)) ||
+      eq_s16(cp, cl, 14u, p8(p4('g','e','t','-'), p4('u','n','s','a')),
+             p8(p4('t','-','c','o'), p4('r','e',0,0))) ||
+      eq_s16(cp, cl, 14u, p8(p4('g','e','t','-'), p4('a','s','s','e')),
+             p8(p4('r','t','i','o'), p4('n','s',0,0))) ||
+      eq_s16(cp, cl, 14u, p8(p4('g','e','t','-'), p4('a','s','s','i')),
+             p8(p4('g','n','m','e'), p4('n','t',0,0))) ||
+      eq_s24(cp, cl, 21u, p8(p4('g','e','t','-'), p4('u','n','s','a')),
+             p8(p4('t','-','a','s'), p4('s','u','m','p')),
+             p8(p4('t','i','o','n'), p4('s',0,0,0)))) {
+    if (lex_next(p.lex) != TK_RP) { return err_v(FeErr::SYNTAX); }
+    return ok_v();
+  }
+  if (eq_s16(cp, cl, 9u, p8(p4('g','e','t','-'), p4('v','a','l','u')),
+             p8(p4('e',0,0,0), 0u))) {
+    if (lex_next(p.lex) != TK_LP || lex_peek(p.lex) == TK_RP) {
+      return err_v(FeErr::SYNTAX);
+    }
+    while (lex_peek(p.lex) != TK_RP) { TRY(auto _vt, parse_term(p)); }
+    lex_next(p.lex);
+    if (lex_next(p.lex) != TK_RP) { return err_v(FeErr::SYNTAX); }
+    return ok_v();
+  }
+  if (eq_s16(cp, cl, 12u, p8(p4('d','e','c','l'), p4('a','r','e','-')),
+             p8(p4('s','o','r','t'), 0u))) {
     TRY(auto sstr, expect_sym_intern(p));
     lex_next(p.lex); TRY(auto ar, parse_u32_cur(p));
     if (lex_next(p.lex) != TK_RP) { return err_v(FeErr::SYNTAX); }
@@ -1401,13 +1943,15 @@ static expected<void, FeErr> parse_command(ParserCtx &p) {
     TRY(auto sid, arena_intern_sort(a, SortKind::USORT, ord, 0u));
     return pctx_push_sort(p, sstr, sid, ar, CPC_NONE_ID);
   }
-  if (cl == 13u && cp[0] == 100u && cp[8] == 99u) {
+  if (eq_s16(cp, cl, 13u, p8(p4('d','e','c','l'), p4('a','r','e','-')),
+             p8(p4('c','o','n','s'), p4('t',0,0,0)))) {
     TRY(auto cstr, expect_sym_intern(p)); TRY(auto rsort, parse_sort(p));
     if (lex_next(p.lex) != TK_RP) { return err_v(FeErr::SYNTAX); }
     TRY(auto sid, arena_add_sym(a, SymKind::FUN, cstr, rsort, span<const u32>(nullptr, 0ULL)));
     return pctx_push_sym(p, cstr, sid, static_cast<u32>(SymKind::FUN), CPC_NONE_ID);
   }
-  if (cl == 11u && cp[0] == 100u && cp[8] == 102u) {
+  if (eq_s16(cp, cl, 11u, p8(p4('d','e','c','l'), p4('a','r','e','-')),
+             p8(p4('f','u','n',0), 0u))) {
     TRY(auto fstr, expect_sym_intern(p));
     if (lex_next(p.lex) != TK_LP) { return err_v(FeErr::SYNTAX); }
     u32 *asorts = p.scratch + SC_FN_AS; u32 nar = 0u;
@@ -1420,37 +1964,69 @@ static expected<void, FeErr> parse_command(ParserCtx &p) {
     TRY(auto sid, arena_add_sym(a, SymKind::FUN, fstr, rsort, span<const u32>(asorts, nar)));
     return pctx_push_sym(p, fstr, sid, static_cast<u32>(SymKind::FUN), CPC_NONE_ID);
   }
-  if (cl == 10u && cp[0] == 100u && cp[7] == 102u) {
+  if (eq_s16(cp, cl, 12u, p8(p4('d','e','f','i'), p4('n','e','-','c')),
+             p8(p4('o','n','s','t'), 0u))) {
+    TRY(auto fstr, expect_sym_intern(p)); TRY(auto rsort, parse_sort(p));
+    TRY(auto btid, parse_term(p));
+    if (lex_next(p.lex) != TK_RP) { return err_v(FeErr::SYNTAX); }
+    if (a.nodes[btid].sort_id != rsort) {
+      if (rsort == a.sid_real && a.nodes[btid].sort_id == a.sid_int) {
+        TRY(auto pr, promote_real(p, btid)); btid = pr;
+      } else { return err_v(FeErr::TYPE_ERR); }
+    }
+    return pctx_add_def0(p, fstr, rsort, btid);
+  }
+  if (eq_s16(cp, cl, 10u, p8(p4('d','e','f','i'), p4('n','e','-','f')),
+             p8(p4('u','n',0,0), 0u))) {
     TRY(auto fstr, expect_sym_intern(p));
     if (lex_next(p.lex) != TK_LP) { return err_v(FeErr::SYNTAX); }
     u32 smark = p.n_locs; u32 poff = p.n_def_params; u32 np = 0u;
     while (lex_peek(p.lex) != TK_RP) {
-      if (lex_next(p.lex) != TK_LP) { return err_v(FeErr::SYNTAX); }
-      TRY(auto pstr, expect_sym_intern(p)); TRY(auto psort, parse_sort(p));
-      if (lex_next(p.lex) != TK_RP) { return err_v(FeErr::SYNTAX); }
-      TRY(auto psym, arena_add_sym(a, SymKind::VAR, pstr, psort, span<const u32>(nullptr, 0ULL)));
-      TRY(auto pref, arena_mk_sym_ref(a, psym));
-      TRY_VOID(pctx_push_loc(p, pstr, pref));
+      if (lex_next(p.lex) != TK_LP) { p.n_locs = smark; return err_v(FeErr::SYNTAX); }
+      auto pstr_r = expect_sym_intern(p);
+      if (!pstr_r.is_ok()) { p.n_locs = smark; return err_v(pstr_r.error_unchecked()); }
+      u32 pstr = pstr_r.value_unchecked();
+      auto psort_r = parse_sort(p);
+      if (!psort_r.is_ok()) { p.n_locs = smark; return err_v(psort_r.error_unchecked()); }
+      u32 psort = psort_r.value_unchecked();
+      if (lex_next(p.lex) != TK_RP) { p.n_locs = smark; return err_v(FeErr::SYNTAX); }
+      auto psym_r = arena_add_sym(a, SymKind::VAR, pstr, psort, span<const u32>(nullptr, 0ULL));
+      if (!psym_r.is_ok()) { p.n_locs = smark; return err_v(psym_r.error_unchecked()); }
+      u32 psym = psym_r.value_unchecked();
+      auto pref_r = arena_mk_sym_ref(a, psym);
+      if (!pref_r.is_ok()) { p.n_locs = smark; return err_v(pref_r.error_unchecked()); }
+      auto pl_r = pctx_push_loc(p, pstr, pref_r.value_unchecked());
+      if (!pl_r.is_ok()) { p.n_locs = smark; return err_v(pl_r.error_unchecked()); }
       u64 nd = grow_pages(a.bump->heap, reinterpret_cast<u64>(p.def_params),
                           &p.cap_def_params, p.n_def_params + 1u, 4ULL);
       if (nd == 0ULL) { p.n_locs = smark; return err_v(FeErr::OOM); }
       p.def_params = reinterpret_cast<u32 *>(nd);
       p.def_params[p.n_def_params] = psym; p.n_def_params = p.n_def_params + 1u; np = np + 1u;
     }
-    lex_next(p.lex); TRY(auto rsort, parse_sort(p));
+    lex_next(p.lex);
+    auto rsort_r = parse_sort(p);
+    if (!rsort_r.is_ok()) { p.n_locs = smark; return err_v(rsort_r.error_unchecked()); }
+    u32 rsort = rsort_r.value_unchecked();
     auto bres = parse_term(p); p.n_locs = smark;
     if (!bres.is_ok()) { return err_v(bres.error_unchecked()); }
+    u32 btid = bres.value_unchecked();
     if (lex_next(p.lex) != TK_RP) { return err_v(FeErr::SYNTAX); }
+    if (a.nodes[btid].sort_id != rsort) {
+      if (rsort == a.sid_real && a.nodes[btid].sort_id == a.sid_int) {
+        TRY(auto pr, promote_real(p, btid)); btid = pr;
+      } else { return err_v(FeErr::TYPE_ERR); }
+    }
     u64 ndf = grow_pages(a.bump->heap, reinterpret_cast<u64>(p.defs),
                          &p.cap_defs, p.n_defs + 1u, 20ULL);
     if (ndf == 0ULL) { return err_v(FeErr::OOM); }
     p.defs = reinterpret_cast<DefFun *>(ndf); u32 di = p.n_defs;
     p.defs[di].name_str = fstr; p.defs[di].param_off = poff; p.defs[di].n_params = np;
-    p.defs[di].ret_sort = rsort; p.defs[di].body_tid = bres.value_unchecked();
+    p.defs[di].ret_sort = rsort; p.defs[di].body_tid = btid;
     p.n_defs = di + 1u;
     return pctx_push_sym(p, fstr, CPC_NONE_ID, 0u, di);
   }
-  if (cl == 16u && cp[0] == 100u && cp[8] == 100u) {
+  if (eq_s16(cp, cl, 16u, p8(p4('d','e','c','l'), p4('a','r','e','-')),
+             p8(p4('d','a','t','a'), p4('t','y','p','e')))) {
     TRY(auto sstr, expect_sym_intern(p));
     u32 ord = a.next_dt_ord; a.next_dt_ord = ord + 1u;
     TRY(auto dsid, arena_intern_sort(a, SortKind::DT, ord, 0u));
@@ -1459,33 +2035,77 @@ static expected<void, FeErr> parse_command(ParserCtx &p) {
     if (lex_next(p.lex) != TK_RP) { return err_v(FeErr::SYNTAX); }
     return drain_mono_dts(p);
   }
-  if (cl == 17u && cp[0] == 100u && cp[8] == 100u) { return handle_declare_datatypes(p); }
-  if (cl == 11u && cp[0] == 100u && cp[7] == 115u) {
+  if (eq_s24(cp, cl, 17u, p8(p4('d','e','c','l'), p4('a','r','e','-')),
+             p8(p4('d','a','t','a'), p4('t','y','p','e')),
+             p8(p4('s',0,0,0), 0u))) {
+    return handle_declare_datatypes(p);
+  }
+  if (eq_s16(cp, cl, 11u, p8(p4('d','e','f','i'), p4('n','e','-','s')),
+             p8(p4('o','r','t',0), 0u))) {
     TRY(auto sstr, expect_sym_intern(p));
-    TRY_VOID(skip_balanced(p.lex, 0u)); TRY(auto target, parse_sort(p));
+    if (lex_next(p.lex) != TK_LP) { return err_v(FeErr::SYNTAX); }
+    if (lex_peek(p.lex) != TK_RP) { return err_v(FeErr::UNSUPPORTED); }
+    lex_next(p.lex);
+    TRY(auto target, parse_sort(p));
     if (lex_next(p.lex) != TK_RP) { return err_v(FeErr::SYNTAX); }
     return pctx_push_sort(p, sstr, target, 0u, CPC_NONE_ID);
   }
-  if (cl == 9u && cp[0] == 99u && cp[6] == 115u) { p.saw_check_sat = 1u; }
-  return skip_balanced(p.lex, 1u);
+  return err_v(FeErr::UNSUPPORTED);
 }
 
-expected<void, FeErr> parse_smtlib2(TermArena &a, const u8 *src, u64 len) {
-  if (src == nullptr || len > 0x7FFFFFFFULL) { return err_v(FeErr::SYNTAX); }
-  u64 p_ctx = sd_bump_alloc(a.bump, sizeof(ParserCtx), 8ULL);
+static expected<void, FeErr> run_smtlib2_pass(TermArena &a, const u8 *src, u32 len) {
+  u64 p_ctx = sd_pages_alloc(a.bump->heap, sizeof(ParserCtx));
   if (p_ctx == 0ULL) { return err_v(FeErr::OOM); }
   ParserCtx *p = reinterpret_cast<ParserCtx *>(p_ctx);
-  TRY_VOID(pctx_init(*p, a, src, static_cast<u32>(len)));
+  auto ir = pctx_init(*p, a, src, len);
+  if (!ir.is_ok()) {
+    sd_pages_free(a.bump->heap, p_ctx, sizeof(ParserCtx));
+    return ir;
+  }
   FeErr err = FeErr::OK;
-  while (true) {
+  while (p->stop_now == 0u) {
     u32 tk = lex_next(p->lex);
     if (tk == TK_EOF) { break; }
     if (tk != TK_LP) { err = FeErr::SYNTAX; break; }
     auto cr = parse_command(*p);
     if (!cr.is_ok()) { err = cr.error_unchecked(); break; }
   }
+  a.n_check_sats = p->n_check_sats;
+  a.fe_flags = p->dirty_after_cs;
   pctx_free(*p);
+  sd_pages_free(a.bump->heap, p_ctx, sizeof(ParserCtx));
   if (err != FeErr::OK) { return err_v(err); }
+  return ok_v();
+}
+
+expected<void, FeErr> parse_smtlib2_query(TermArena &a, const u8 *src, u64 len, u32 query_idx) {
+  if (src == nullptr || len > 0x7FFFFFFFULL) { return err_v(FeErr::SYNTAX); }
+  u32 prev_tgt = a.target_check_sat;
+  a.target_check_sat = query_idx;
+  auto r = run_smtlib2_pass(a, src, static_cast<u32>(len));
+  a.target_check_sat = prev_tgt;
+  if (!r.is_ok()) { return r; }
+  if (a.n_check_sats <= query_idx) { return err_v(FeErr::SYNTAX); }
+  arena_mark_prob_end(a);
+  return ok_v();
+}
+
+expected<void, FeErr> parse_smtlib2(TermArena &a, const u8 *src, u64 len) {
+  if (src == nullptr || len > 0x7FFFFFFFULL) { return err_v(FeErr::SYNTAX); }
+  if (a.target_check_sat != CPC_NONE_ID) {
+    return parse_smtlib2_query(a, src, len, a.target_check_sat);
+  }
+  TRY_VOID(run_smtlib2_pass(a, src, static_cast<u32>(len)));
+  u32 total_cs = a.n_check_sats;
+  u32 dirty = a.fe_flags;
+  if (total_cs > 0u && dirty != 0u) {
+    TRY_VOID(arena_reset(a));
+    a.target_check_sat = total_cs - 1u;
+    auto r2 = run_smtlib2_pass(a, src, static_cast<u32>(len));
+    a.target_check_sat = CPC_NONE_ID;
+    if (!r2.is_ok()) { return r2; }
+    a.n_check_sats = total_cs;
+  }
   arena_mark_prob_end(a);
   return ok_v();
 }
