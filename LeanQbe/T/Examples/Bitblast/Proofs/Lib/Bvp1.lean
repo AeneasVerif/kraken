@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Bitblast.Spec.Lib.Bvp1
+public import LeanQbe.T.Logic.BvBitTactics
 
 /-!
 # Pure `BVP1` Bytecode Lemmas, `RadixTree` & `ValidBVP1 -> BVProg.parse` (`Proofs.Lib.Bvp1`)
@@ -122,6 +123,61 @@ public theorem bvExpr_var_getLsbD {w : Nat} (bvIdx : Nat) (assign : BVExpr.Assig
   split
   · next heq => cases heq; rfl
   · simp [BitVec.truncate, hj]
+
+@[bv_bit_simp] public theorem bv_eval_const {w : Nat} (v : BitVec w) (env : BVExpr.Assignment) :
+    (BVExpr.const v).eval env = v := rfl
+
+@[bv_bit_simp] public theorem bv_eval_extract {w start len : Nat} (e : BVExpr w)
+    (env : BVExpr.Assignment) :
+    (BVExpr.extract start len e).eval env = BitVec.extractLsb' start len (e.eval env) := rfl
+
+@[bv_bit_simp] public theorem bv_eval_append {lw rw_ w : Nat} (h : w = lw + rw_)
+    (el : BVExpr lw) (er : BVExpr rw_) (env : BVExpr.Assignment) :
+    (BVExpr.append el er h).eval env = h ▸ (el.eval env ++ er.eval env) := rfl
+
+@[bv_bit_simp] public theorem bv_eval_replicate {w k w' : Nat} (h : w' = w * k) (e : BVExpr w)
+    (env : BVExpr.Assignment) :
+    (BVExpr.replicate k e h).eval env = h ▸ BitVec.replicate k (e.eval env) := rfl
+
+@[bv_bit_simp] public theorem bv_eval_shiftLeft {w nw : Nat} (ea : BVExpr w) (eb : BVExpr nw)
+    (env : BVExpr.Assignment) :
+    (BVExpr.shiftLeft ea eb).eval env = ea.eval env <<< eb.eval env := rfl
+
+@[bv_bit_simp] public theorem bv_eval_shiftRight {w nw : Nat} (ea : BVExpr w) (eb : BVExpr nw)
+    (env : BVExpr.Assignment) :
+    (BVExpr.shiftRight ea eb).eval env = ea.eval env >>> eb.eval env := rfl
+
+@[bv_bit_simp] public theorem bv_eval_arithShiftRight {w nw : Nat} (ea : BVExpr w) (eb : BVExpr nw)
+    (env : BVExpr.Assignment) :
+    (BVExpr.arithShiftRight ea eb).eval env = (ea.eval env).sshiftRight' (eb.eval env) := rfl
+
+@[bv_bit_simp] public theorem bv_eval_bin_and {w : Nat} (ea eb : BVExpr w)
+    (env : BVExpr.Assignment) :
+    (BVExpr.bin ea .and eb).eval env = ea.eval env &&& eb.eval env := rfl
+
+@[bv_bit_simp] public theorem bv_eval_bin_or {w : Nat} (ea eb : BVExpr w)
+    (env : BVExpr.Assignment) :
+    (BVExpr.bin ea .or eb).eval env = ea.eval env ||| eb.eval env := rfl
+
+@[bv_bit_simp] public theorem bv_eval_bin_xor {w : Nat} (ea eb : BVExpr w)
+    (env : BVExpr.Assignment) :
+    (BVExpr.bin ea .xor eb).eval env = ea.eval env ^^^ eb.eval env := rfl
+
+@[bv_bit_simp] public theorem bv_eval_un_not {w : Nat} (ea : BVExpr w)
+    (env : BVExpr.Assignment) :
+    (BVExpr.un .not ea).eval env = ~~~(ea.eval env) := rfl
+
+@[bv_bit_simp] public theorem bv_eval_un_reverse {w : Nat} (ea : BVExpr w)
+    (env : BVExpr.Assignment) :
+    (BVExpr.un .reverse ea).eval env = (ea.eval env).reverse := rfl
+
+@[bv_bit_simp] public theorem bv_eval_un_rotateLeft {w n : Nat} (ea : BVExpr w)
+    (env : BVExpr.Assignment) :
+    (BVExpr.un (.rotateLeft n) ea).eval env = (ea.eval env).rotateLeft n := rfl
+
+@[bv_bit_simp] public theorem bv_eval_un_rotateRight {w n : Nat} (ea : BVExpr w)
+    (env : BVExpr.Assignment) :
+    (BVExpr.un (.rotateRight n) ea).eval env = (ea.eval env).rotateRight n := rfl
 
 /-! ## 3. `RadixTree` Lookup-After-Insert Lemmas (`idx < 2^32`) -/
 
@@ -980,5 +1036,36 @@ public theorem validBVP1_parse {bs : List UInt8} (hv : ValidBVP1 bs) :
     simp only [hpv', hpc', hpn', hrt_get]
   exact ⟨vars, cwords, nodes, prog, hv, hparse, hvars', hcws',
     fun i hi => by simpa [nv, nn, nc] using hnodes i (by simpa [nn] using hi), hrt_get⟩
+
+public theorem validNodeAt_children {bs : List UInt8} {nv nc i : Nat}
+    (hv : validNodeAt bs nv nc i = true) :
+    let base := nodesOff nv nc + 5 * i
+    let op := u32At bs base
+    let w := u32At bs (base + 1)
+    let a := u32At bs (base + 2)
+    let b := u32At bs (base + 3)
+    let c := u32At bs (base + 4)
+    op < 32 ∧
+    (op = opVar → a < nv ∧ u32At bs (8 + 2 * a + 1) = w) ∧
+    (op = opConst → (w + 31) / 32 > 0 → a ≤ nc ∧ (w + 31) / 32 ≤ nc - a) ∧
+    (op = opExtract → b < i) ∧
+    (opAnd ≤ op ∧ op ≤ opUmod → a < i ∧ b < i) ∧
+    (opNot ≤ op ∧ op ≤ opCpop → a < i) ∧
+    (op = opAppend → a < i ∧ b < i) ∧
+    (op = opReplicate → a < i) ∧
+    (opShl ≤ op ∧ op ≤ opAshr → a < i ∧ b < i) ∧
+    (opEq ≤ op → w = 1) ∧
+    (opEq ≤ op ∧ op ≤ opUlt → a < i ∧ b < i) ∧
+    (op = opGetLsbD → a < i) ∧
+    (op = opBConst → a < 2) ∧
+    (op = opBNot → a < i) ∧
+    (opGateAnd ≤ op ∧ op ≤ opGateOr → a < i ∧ b < i) ∧
+    (op = opIte → a < i ∧ b < i ∧ c < i) := by
+  unfold validNodeAt at hv
+  simp only [opVar, opConst, opExtract, opAnd, opUmod, opNot, opCpop, opAppend, opReplicate,
+    opShl, opAshr, opEq, opUlt, opGetLsbD, opBConst, opBNot, opGateAnd, opGateOr, opIte] at hv ⊢
+  repeat (split at hv <;> simp_all only [Bool.false_eq_true, beq_iff_eq, decide_eq_true_eq,
+    Bool.or_eq_true, Bool.and_eq_true, not_lt, not_le])
+  all_goals grind
 
 end LeanQbe.T.Examples.Bitblast.Proofs.Lib

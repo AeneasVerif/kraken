@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Lib.Bvp1
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.Rules
+import LeanQbe.T.Logic.BvBitTactics
 
 /-!
 # `Bitblast.Rewrite.Spec`: `BVP1` Word-Level Rewriter & KnownBits Specification
@@ -84,17 +85,14 @@ theorem toNat_and_mask64 {w : Nat} (hw : w ≤ 64) (x : BitVec 64) :
 
 theorem ofNat_and_mask64 {w : Nat} (hw : w ≤ 64) (x : BitVec 64) :
     BitVec.ofNat w (x &&& mask64 w).toNat = BitVec.ofNat w x.toNat := by
-  apply BitVec.eq_of_toNat_eq
-  simp [toNat_and_mask64 hw]
+  bv_bit_grind [mask64_getLsbD]
 
 theorem bv_toNat_lt_64 {w : Nat} (hw : w ≤ 64) (v : BitVec w) : v.toNat < 2 ^ 64 :=
   Nat.lt_of_lt_of_le v.isLt (Nat.pow_le_pow_right (by decide) hw)
 
 theorem ofNat64_and_mask64 {w : Nat} (hw : w ≤ 64) (v : BitVec w) :
     (BitVec.ofNat 64 v.toNat &&& mask64 w) = BitVec.ofNat 64 v.toNat := by
-  apply BitVec.eq_of_toNat_eq
-  rw [toNat_and_mask64 hw, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (bv_toNat_lt_64 hw v),
-    Nat.mod_eq_of_lt v.isLt]
+  let _ := hw; bv_bit_grind [mask64_getLsbD, BitVec.lt_of_getLsbD]
 
 /-- 6-step Newton-Raphson multiplicative inverse modulo `2^64` for odd `a`. -/
 @[expose] def modInv64 (a : BitVec 64) : BitVec 64 :=
@@ -818,7 +816,7 @@ theorem rw_and_allOnes {w : Nat} (x : BitVec w) : x &&& BitVec.allOnes w = x := 
 theorem rw_and_self {w : Nat} (x : BitVec w) : x &&& x = x := BitVec.and_self
 theorem rw_and_not_self {w : Nat} (x : BitVec w) : x &&& ~~~x = 0#w := BitVec.and_not_self x
 theorem rw_and_or_absorb {w : Nat} (x y : BitVec w) : x &&& (x ||| y) = x := by
-  apply BitVec.eq_of_getLsbD_eq; intro i _; simp; cases x.getLsbD i <;> simp
+  bv_bit_grind
 
 theorem rw_or_zero {w : Nat} (x : BitVec w) : x ||| 0#w = x := BitVec.or_zero
 theorem rw_or_allOnes {w : Nat} (x : BitVec w) : x ||| BitVec.allOnes w = BitVec.allOnes w :=
@@ -827,14 +825,14 @@ theorem rw_or_self {w : Nat} (x : BitVec w) : x ||| x = x := BitVec.or_self
 theorem rw_or_not_self {w : Nat} (x : BitVec w) : x ||| ~~~x = BitVec.allOnes w :=
   BitVec.or_not_self x
 theorem rw_or_and_absorb {w : Nat} (x y : BitVec w) : x ||| (x &&& y) = x := by
-  apply BitVec.eq_of_getLsbD_eq; intro i _; simp; cases x.getLsbD i <;> simp
+  bv_bit_grind
 
 theorem rw_xor_zero {w : Nat} (x : BitVec w) : x ^^^ 0#w = x := BitVec.xor_zero
 theorem rw_xor_allOnes {w : Nat} (x : BitVec w) : x ^^^ BitVec.allOnes w = ~~~x :=
   BitVec.xor_allOnes
 theorem rw_xor_self {w : Nat} (x : BitVec w) : x ^^^ x = 0#w := BitVec.xor_self
 theorem rw_xor_not_self {w : Nat} (x : BitVec w) : x ^^^ ~~~x = BitVec.allOnes w := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
+  bv_bit_grind
 theorem rw_xor_cancel_right {w : Nat} (x y : BitVec w) : (x ^^^ y) ^^^ y = x := by
   rw [BitVec.xor_assoc, BitVec.xor_self, BitVec.xor_zero]
 
@@ -891,17 +889,7 @@ theorem rw_mul_pow2_append {w k : Nat} (_hk0 : 0 < k) (hkw : k < w) (x : BitVec 
     apply BitVec.eq_of_toNat_eq
     rw [BitVec.toNat_mul, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) hkw)]
-  rw [h1]
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  have hcast : ∀ {a b : Nat} (h : a = b) (v : BitVec b) (j : Nat),
-      (h ▸ v).getLsbD j = v.getLsbD j := by
-    intro a b h v j; subst h; rfl
-  rw [hcast (show w = (w - k) + k by omega), BitVec.getLsbD_shiftLeft, BitVec.getLsbD_append]
-  by_cases hik : i < k
-  · simp [hik]
-  · have hsub : i - k < w - k := by omega
-    simp [hik, hi, hsub]
+  rw [h1]; bv_bit_grind
 
 theorem rw_udiv_zero {w : Nat} (x : BitVec w) : x / 0#w = 0#w := BitVec.udiv_zero
 theorem rw_umod_zero {w : Nat} (x : BitVec w) : x % 0#w = x := by
@@ -927,16 +915,7 @@ theorem rw_udiv_pow2_append {w k : Nat} (_hk0 : 0 < k) (hkw : k < w) (x : BitVec
     apply BitVec.eq_of_toNat_eq
     rw [BitVec.toNat_udiv, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
       BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) hkw)]
-  rw [h1]
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  have hcast : ∀ {a b : Nat} (h : a = b) (v : BitVec b) (j : Nat),
-      (h ▸ v).getLsbD j = v.getLsbD j := by
-    intro a b h v j; subst h; rfl
-  rw [hcast (show w = k + (w - k) by omega), BitVec.getLsbD_ushiftRight, BitVec.getLsbD_append]
-  by_cases hiw : i < w - k
-  · simp [hiw]
-  · simp [hiw, BitVec.getLsbD_of_ge x (k + i) (by omega)]
+  rw [h1]; bv_bit_grind [BitVec.lt_of_getLsbD]
 
 theorem rw_umod_pow2_append {w k : Nat} (_hk0 : 0 < k) (hkw : k < w) (x : BitVec w) :
     x % BitVec.ofNat w (2 ^ k) =
@@ -944,11 +923,8 @@ theorem rw_umod_pow2_append {w k : Nat} (_hk0 : 0 < k) (hkw : k < w) (x : BitVec
         (0#(w - k) ++ BitVec.extractLsb' 0 k x) := by
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
-  have hcast : ∀ {a b : Nat} (h : a = b) (v : BitVec b) (j : Nat),
-      (h ▸ v).getLsbD j = v.getLsbD j := by
-    intro a b h v j; subst h; rfl
-  rw [hcast (show w = (w - k) + k by omega), BitVec.getLsbD_append, ← BitVec.testBit_toNat,
-    BitVec.toNat_umod, BitVec.toNat_ofNat,
+  rw [bv_cast_getLsbD (show w = (w - k) + k by omega), BitVec.getLsbD_append,
+    ← BitVec.testBit_toNat, BitVec.toNat_umod, BitVec.toNat_ofNat,
     Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) hkw), Nat.testBit_mod_two_pow]
   by_cases hik : i < k
   · simp [hik, BitVec.testBit_toNat]
@@ -985,36 +961,26 @@ theorem rw_ushr_const_append {w k : Nat} (hk0 : 0 < k) (hkw : k < w) (x : BitVec
   rw [← h3]; exact h2
 
 theorem rw_extract_full {w : Nat} (x : BitVec w) : BitVec.extractLsb' 0 w x = x := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
+  bv_bit_grind
 
 theorem rw_extract_ge {w start len : Nat} (h : w ≤ start) (x : BitVec w) :
     BitVec.extractLsb' start len x = 0#len := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp [hi, BitVec.getLsbD_of_ge x (start + i) (by omega)]
+  bv_bit_grind [BitVec.lt_of_getLsbD]
 
 theorem rw_extract_extract {w s1 l1 s2 l2 : Nat} (h : s1 + l1 ≤ l2) (x : BitVec w) :
     BitVec.extractLsb' s1 l1 (BitVec.extractLsb' s2 l2 x) =
       BitVec.extractLsb' (s1 + s2) l1 x := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  have hlt : s1 + i < l2 := by omega
-  simp [hi, hlt, Nat.add_assoc, Nat.add_comm s1 s2]
+  bv_bit_grind
 
 theorem rw_extract_append_lo {lw rw_ w start len : Nat} (hw : w = lw + rw_)
     (h : start + len ≤ rw_) (hi : BitVec lw) (lo : BitVec rw_) :
     BitVec.extractLsb' start len (hw ▸ (hi ++ lo)) = BitVec.extractLsb' start len lo := by
-  subst hw
-  apply BitVec.eq_of_getLsbD_eq; intro i hii
-  have hlt : start + i < rw_ := by omega
-  simp [BitVec.getLsbD_append, hii, hlt]
+  bv_bit_grind
 
 theorem rw_extract_append_hi {lw rw_ w start len : Nat} (hw : w = lw + rw_)
     (h : rw_ ≤ start) (hi : BitVec lw) (lo : BitVec rw_) :
     BitVec.extractLsb' start len (hw ▸ (hi ++ lo)) = BitVec.extractLsb' (start - rw_) len hi := by
-  subst hw
-  apply BitVec.eq_of_getLsbD_eq; intro i hii
-  have hge : ¬ (start + i < rw_) := by omega
-  have hsub : start + i - rw_ = start - rw_ + i := by omega
-  simp [BitVec.getLsbD_append, hii, hge, hsub]
+  bv_bit_grind
 
 theorem rw_extract_mul_lo {w len : Nat} (hle : len ≤ w) (x y : BitVec w) :
     BitVec.extractLsb' 0 len (x * y) =
@@ -1128,16 +1094,16 @@ theorem rw_zero_ult {w : Nat} (x : BitVec w) : BitVec.ult 0#w x = !(x == 0#w) :=
   · simp only [beq_iff_eq] at h; subst h; simp
 
 theorem rw_reverse_reverse {w : Nat} (x : BitVec w) : x.reverse.reverse = x := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
+  bv_bit_grind
 
 theorem rw_rotl_zero {w : Nat} (x : BitVec w) : x.rotateLeft 0 = x := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
+  bv_bit_grind
 
 theorem rw_rotr_zero {w : Nat} (x : BitVec w) : x.rotateRight 0 = x := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
+  bv_bit_grind
 
 theorem rw_ashrc_zero {w : Nat} (x : BitVec w) : x.sshiftRight 0 = x := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
+  bv_bit_grind
 
 end
 

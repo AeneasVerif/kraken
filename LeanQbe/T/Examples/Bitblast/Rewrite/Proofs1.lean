@@ -111,73 +111,6 @@ end
 
 /-! ## 2. Pure Bridge Helpers -/
 
-private theorem nat_or_shl (x y k : Nat) (hx : x < 2 ^ k) :
-    x ||| (y <<< k) = x + y * 2 ^ k := by
-  apply Nat.eq_of_testBit_eq; intro i
-  rw [Nat.testBit_or, Nat.testBit_shiftLeft]
-  by_cases hi : i < k
-  · have hge : ¬ (k ≤ i) := by omega
-    simp only [hge, decide_false, Bool.false_and, Bool.or_false]
-    have hpow : 2 ^ k = 2 ^ i * 2 ^ (k - i) := by
-      rw [← Nat.pow_add, Nat.add_sub_cancel' (by omega)]
-    have hmul : y * 2 ^ k = y * 2 ^ (k - i) * 2 ^ i := by rw [hpow]; ac_rfl
-    have hx1 : (x + y * 2 ^ k) / 2 ^ i = x / 2 ^ i + y * 2 ^ (k - i) := by
-      rw [hmul]; exact Nat.add_mul_div_right x (y * 2 ^ (k - i)) (Nat.two_pow_pos i)
-    have hk_sub : k - i = (k - i - 1) + 1 := by omega
-    have hdiv2 : (x / 2 ^ i + y * 2 ^ (k - i)) % 2 = (x / 2 ^ i) % 2 := by
-      rw [hk_sub, Nat.pow_succ, ← Nat.mul_assoc, Nat.add_mul_mod_self_right]
-    simp only [Nat.testBit, Nat.shiftRight_eq_div_pow, Nat.and_comm 1, Nat.and_one_is_mod,
-      hx1, hdiv2]
-  · have hge : k ≤ i := by omega
-    have hx_div : x / 2 ^ i = 0 :=
-      Nat.div_eq_of_lt (Nat.lt_of_lt_of_le hx (Nat.pow_le_pow_right (by decide) hge))
-    have hpow : 2 ^ i = 2 ^ k * 2 ^ (i - k) := by
-      rw [← Nat.pow_add, Nat.add_sub_cancel' hge]
-    have htot_div : (x + y * 2 ^ k) / 2 ^ i = y / 2 ^ (i - k) := by
-      rw [hpow, ← Nat.div_div_eq_div_mul,
-        Nat.add_mul_div_right x y (Nat.two_pow_pos k), Nat.div_eq_of_lt hx, Nat.zero_add]
-    simp only [hge, decide_true, Bool.true_and, Nat.testBit, Nat.shiftRight_eq_div_pow,
-      Nat.and_comm 1, Nat.and_one_is_mod, hx_div, Nat.zero_mod, bne_self_eq_false, Bool.false_or,
-      htot_div]
-
-private theorem ofInt8_ofBytes_take1 (bs : List UInt8) (k : Nat) (hk : k < bs.length) :
-    BitVec.ofInt 8 (Int.ofBytes (List.take 1 (List.drop k bs))) =
-      BitVec.ofNat 8 (bs[k]'hk).toNat := by
-  rw [List.drop_eq_getElem_cons hk]
-  simp only [List.take_succ_cons, List.take_zero]
-  apply BitVec.eq_of_toNat_eq
-  simp [Int.ofBytes]
-
-private theorem u32OfBytesLE_pack (b0 b1 b2 b3 : UInt8) :
-    (BitVec.ofNat 8 b0.toNat).setWidth 32 |||
-      ((BitVec.ofNat 8 b1.toNat).setWidth 32 <<< (8 : Nat)) |||
-      ((BitVec.ofNat 8 b2.toNat).setWidth 32 <<< (16 : Nat)) |||
-      ((BitVec.ofNat 8 b3.toNat).setWidth 32 <<< (24 : Nat)) =
-      BitVec.ofNat 32 (u32OfBytesLE b0 b1 b2 b3) := by
-  have hb0 := b0.toNat_lt; have hb1 := b1.toNat_lt
-  have hb2 := b2.toNat_lt; have hb3 := b3.toNat_lt
-  have hsh8 : ((BitVec.ofNat 8 b1.toNat).setWidth 32 <<< (8 : Nat)).toNat = b1.toNat <<< 8 := by
-    rw [BitVec.toNat_shiftLeft]; simp [Nat.shiftLeft_eq,
-      Nat.mod_eq_of_lt (by omega : b1.toNat * 2 ^ 8 < 2 ^ 32)]
-  have hsh16 : ((BitVec.ofNat 8 b2.toNat).setWidth 32 <<< (16 : Nat)).toNat = b2.toNat <<< 16 := by
-    rw [BitVec.toNat_shiftLeft]; simp [Nat.shiftLeft_eq,
-      Nat.mod_eq_of_lt (by omega : b2.toNat * 2 ^ 16 < 2 ^ 32)]
-  have hsh24 : ((BitVec.ofNat 8 b3.toNat).setWidth 32 <<< (24 : Nat)).toNat = b3.toNat <<< 24 := by
-    rw [BitVec.toNat_shiftLeft]; simp [Nat.shiftLeft_eq,
-      Nat.mod_eq_of_lt (by omega : b3.toNat * 2 ^ 24 < 2 ^ 32)]
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_or, BitVec.toNat_or, BitVec.toNat_or, hsh8, hsh16, hsh24]
-  simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega : b0.toNat < 2 ^ 8),
-    Nat.mod_eq_of_lt (by omega : b0.toNat < 2 ^ 32)]
-  rw [nat_or_shl b0.toNat b1.toNat 8 (by omega),
-    nat_or_shl _ b2.toNat 16 (by omega),
-    nat_or_shl _ b3.toNat 24 (by omega)]
-  unfold u32OfBytesLE
-  have hlt32 : b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * b3.toNat)) < 2 ^ 32 := by
-    omega
-  rw [Nat.mod_eq_of_lt hlt32]; omega
-
 private theorem toBytes_bv8_u32 (v : BitVec 32) (s : Nat) :
     Int.toBytes 1 (BitVec.setWidth 8 ((v >>> s) &&& 255#32)).toInt =
       [UInt8.ofNat ((v.toNat >>> s) % 256)] := by
@@ -274,15 +207,6 @@ private theorem ctz64_loop_inv (x0 : BitVec 64) :
     have hne : ((x &&& 1#64) != 0#64) = true := bne_iff_ne.mpr hodd
     simp only [hne, ↓reduceIte, Nat.add_zero] at heq
     exact heq
-
-private theorem evCpop64Aux_add (v : BitVec 64) :
-    ∀ k c d, evCpop64Aux v k (c + d) = evCpop64Aux v k c + d
-  | 0, _, _ => rfl
-  | k + 1, c, d => by
-    unfold evCpop64Aux
-    have : c + d + (if (v >>> k &&& 1#64) != 0#64 then 1 else 0) =
-        (c + (if (v >>> k &&& 1#64) != 0#64 then 1 else 0)) + d := by omega
-    rw [this]; exact evCpop64Aux_add v k _ d
 
 /-! ## 3. WP Proofs for All `14` Leaf Functions -/
 
@@ -1190,55 +1114,43 @@ theorem nodeArgsOk_var {inBs : List UInt8} {nc bnd w a : Nat} {nd : List (BitVec
     NodeArgsOk inBs nc bnd nd opVar w a 0 0 := by
   unfold NodeArgsOk opVar opConst opExtract opAnd opUmod opNot opCpop opAppend opReplicate
     opShl opAshr opEq opUlt opGetLsbD opBConst opBNot opGateAnd opGateOr opIte
-  exact ⟨by omega, fun _ => ⟨ha, hw⟩, fun h => by omega, fun h => by omega, fun h => by omega,
-    fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega,
-    fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega,
-    fun h => by omega⟩
+  refine ⟨by omega, fun _ => ⟨ha, hw⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    ?_⟩ <;> intro <;> omega
 
 theorem nodeArgsOk_const {inBs : List UInt8} {nc bnd w a : Nat} {nd : List (BitVec 32)}
     (h : (w + 31) / 32 > 0 → a ≤ nc ∧ (w + 31) / 32 ≤ nc - a) :
     NodeArgsOk inBs nc bnd nd opConst w a 0 0 := by
   unfold NodeArgsOk opVar opConst opExtract opAnd opUmod opNot opCpop opAppend opReplicate
     opShl opAshr opEq opUlt opGetLsbD opBConst opBNot opGateAnd opGateOr opIte
-  exact ⟨by omega, fun h => by omega, fun _ => h, fun h => by omega, fun h => by omega,
-    fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega,
-    fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega,
-    fun h => by omega⟩
+  refine ⟨by omega, ?_, fun _ => h, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    ?_⟩ <;> intro <;> omega
 
 theorem nodeArgsOk_extract {inBs : List UInt8} {nc bnd w a b : Nat} {nd : List (BitVec 32)}
     (hb : b < bnd) (ht : ndW nd (5 * b) < opEq) :
     NodeArgsOk inBs nc bnd nd opExtract w a b 0 := by
   unfold NodeArgsOk opVar opConst opExtract opAnd opUmod opNot opCpop opAppend opReplicate
     opShl opAshr opEq opUlt opGetLsbD opBConst opBNot opGateAnd opGateOr opIte
-  exact ⟨by omega, fun h => by omega, fun h => by omega, fun _ => ⟨hb, ht⟩, fun h => by omega,
-    fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega,
-    fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega,
-    fun h => by omega⟩
+  refine ⟨by omega, ?_, ?_, fun _ => ⟨hb, ht⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    ?_⟩ <;> intro <;> omega
 
 theorem nodeArgsOk_bvBin {inBs : List UInt8} {nc bnd op w a b : Nat} {nd : List (BitVec 32)}
     (hlo : opAnd ≤ op) (hhi : op ≤ opUmod)
     (ha : a < bnd) (hb : b < bnd) (hta : ndW nd (5 * a) < opEq) (htb : ndW nd (5 * b) < opEq)
     (hwa : ndW nd (5 * a + 1) = w) (hwb : ndW nd (5 * b + 1) = w) :
     NodeArgsOk inBs nc bnd nd op w a b 0 := by
-  unfold opAnd at hlo; unfold opUmod at hhi
   unfold NodeArgsOk opVar opConst opExtract opAnd opUmod opNot opCpop opAppend opReplicate
-    opShl opAshr opEq opUlt opGetLsbD opBConst opBNot opGateAnd opGateOr opIte
-  exact ⟨by omega, fun h => by omega, fun h => by omega, fun h => by omega,
-    fun _ => ⟨ha, hb, hta, htb, hwa, hwb⟩, fun h => by omega, fun h => by omega, fun h => by omega,
-    fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega,
-    fun h => by omega, fun h => by omega, fun h => by omega⟩
+    opShl opAshr opEq opUlt opGetLsbD opBConst opBNot opGateAnd opGateOr opIte at *
+  refine ⟨by omega, ?_, ?_, ?_, fun _ => ⟨ha, hb, hta, htb, hwa, hwb⟩, ?_, ?_, ?_, ?_, ?_, ?_,
+    ?_, ?_, ?_, ?_, ?_⟩ <;> intro <;> omega
 
 theorem nodeArgsOk_bvUn {inBs : List UInt8} {nc bnd op w a b : Nat} {nd : List (BitVec 32)}
     (hlo : opNot ≤ op) (hhi : op ≤ opCpop)
     (ha : a < bnd) (hta : ndW nd (5 * a) < opEq) (hwa : ndW nd (5 * a + 1) = w) :
     NodeArgsOk inBs nc bnd nd op w a b 0 := by
-  unfold opNot at hlo; unfold opCpop at hhi
   unfold NodeArgsOk opVar opConst opExtract opAnd opUmod opNot opCpop opAppend opReplicate
-    opShl opAshr opEq opUlt opGetLsbD opBConst opBNot opGateAnd opGateOr opIte
-  exact ⟨by omega, fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega,
-    fun _ => ⟨ha, hta, hwa⟩, fun h => by omega, fun h => by omega, fun h => by omega,
-    fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega,
-    fun h => by omega, fun h => by omega⟩
+    opShl opAshr opEq opUlt opGetLsbD opBConst opBNot opGateAnd opGateOr opIte at *
+  refine ⟨by omega, ?_, ?_, ?_, ?_, fun _ => ⟨ha, hta, hwa⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    ?_⟩ <;> intro <;> omega
 
 theorem nodeArgsOk_append {inBs : List UInt8} {nc bnd w a b : Nat} {nd : List (BitVec 32)}
     (ha : a < bnd) (hb : b < bnd) (hta : ndW nd (5 * a) < opEq) (htb : ndW nd (5 * b) < opEq)
@@ -1246,88 +1158,69 @@ theorem nodeArgsOk_append {inBs : List UInt8} {nc bnd w a b : Nat} {nd : List (B
     NodeArgsOk inBs nc bnd nd opAppend w a b 0 := by
   unfold NodeArgsOk opVar opConst opExtract opAnd opUmod opNot opCpop opAppend opReplicate
     opShl opAshr opEq opUlt opGetLsbD opBConst opBNot opGateAnd opGateOr opIte
-  exact ⟨by omega, fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega,
-    fun h => by omega, fun _ => ⟨ha, hb, hta, htb, hsum⟩, fun h => by omega, fun h => by omega,
-    fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega,
-    fun h => by omega, fun h => by omega⟩
+  refine ⟨by omega, ?_, ?_, ?_, ?_, ?_, fun _ => ⟨ha, hb, hta, htb, hsum⟩, ?_, ?_, ?_, ?_, ?_, ?_,
+    ?_, ?_, ?_⟩ <;> intro <;> omega
 
 theorem nodeArgsOk_replicate {inBs : List UInt8} {nc bnd w a b : Nat} {nd : List (BitVec 32)}
     (ha : a < bnd) (hta : ndW nd (5 * a) < opEq) (hmul : ndW nd (5 * a + 1) * b = w) :
     NodeArgsOk inBs nc bnd nd opReplicate w a b 0 := by
   unfold NodeArgsOk opVar opConst opExtract opAnd opUmod opNot opCpop opAppend opReplicate
     opShl opAshr opEq opUlt opGetLsbD opBConst opBNot opGateAnd opGateOr opIte
-  exact ⟨by omega, fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega,
-    fun h => by omega, fun h => by omega, fun _ => ⟨ha, hta, hmul⟩, fun h => by omega,
-    fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega,
-    fun h => by omega, fun h => by omega⟩
+  refine ⟨by omega, ?_, ?_, ?_, ?_, ?_, ?_, fun _ => ⟨ha, hta, hmul⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    ?_⟩ <;> intro <;> omega
 
 theorem nodeArgsOk_shift {inBs : List UInt8} {nc bnd op w a b : Nat} {nd : List (BitVec 32)}
     (hlo : opShl ≤ op) (hhi : op ≤ opAshr)
     (ha : a < bnd) (hb : b < bnd) (hta : ndW nd (5 * a) < opEq) (htb : ndW nd (5 * b) < opEq)
     (hwa : ndW nd (5 * a + 1) = w) :
     NodeArgsOk inBs nc bnd nd op w a b 0 := by
-  unfold opShl at hlo; unfold opAshr at hhi
   unfold NodeArgsOk opVar opConst opExtract opAnd opUmod opNot opCpop opAppend opReplicate
-    opShl opAshr opEq opUlt opGetLsbD opBConst opBNot opGateAnd opGateOr opIte
-  exact ⟨by omega, fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega,
-    fun h => by omega, fun h => by omega, fun h => by omega, fun _ => ⟨ha, hb, hta, htb, hwa⟩,
-    fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega,
-    fun h => by omega, fun h => by omega⟩
+    opShl opAshr opEq opUlt opGetLsbD opBConst opBNot opGateAnd opGateOr opIte at *
+  refine ⟨by omega, ?_, ?_, ?_, ?_, ?_, ?_, ?_, fun _ => ⟨ha, hb, hta, htb, hwa⟩, ?_, ?_, ?_, ?_,
+    ?_, ?_, ?_⟩ <;> intro <;> omega
 
 theorem nodeArgsOk_predBin {inBs : List UInt8} {nc bnd op a b : Nat} {nd : List (BitVec 32)}
     (hlo : opEq ≤ op) (hhi : op ≤ opUlt)
     (ha : a < bnd) (hb : b < bnd) (hta : ndW nd (5 * a) < opEq) (htb : ndW nd (5 * b) < opEq)
     (hw : ndW nd (5 * a + 1) = ndW nd (5 * b + 1)) :
     NodeArgsOk inBs nc bnd nd op 1 a b 0 := by
-  unfold opEq at hlo; unfold opUlt at hhi
   unfold NodeArgsOk opVar opConst opExtract opAnd opUmod opNot opCpop opAppend opReplicate
-    opShl opAshr opEq opUlt opGetLsbD opBConst opBNot opGateAnd opGateOr opIte
-  exact ⟨by omega, fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega,
-    fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega, fun _ => rfl,
-    fun _ => ⟨ha, hb, hta, htb, hw⟩, fun h => by omega, fun h => by omega, fun h => by omega,
-    fun h => by omega, fun h => by omega⟩
+    opShl opAshr opEq opUlt opGetLsbD opBConst opBNot opGateAnd opGateOr opIte at *
+  refine ⟨by omega, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, fun _ => rfl,
+    fun _ => ⟨ha, hb, hta, htb, hw⟩, ?_, ?_, ?_, ?_, ?_⟩ <;> intro <;> omega
 
 theorem nodeArgsOk_getLsbD {inBs : List UInt8} {nc bnd a b : Nat} {nd : List (BitVec 32)}
     (ha : a < bnd) (hta : ndW nd (5 * a) < opEq) :
     NodeArgsOk inBs nc bnd nd opGetLsbD 1 a b 0 := by
   unfold NodeArgsOk opVar opConst opExtract opAnd opUmod opNot opCpop opAppend opReplicate
     opShl opAshr opEq opUlt opGetLsbD opBConst opBNot opGateAnd opGateOr opIte
-  exact ⟨by omega, fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega,
-    fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega, fun _ => rfl,
-    fun h => by omega, fun _ => ⟨ha, hta⟩, fun h => by omega, fun h => by omega,
-    fun h => by omega, fun h => by omega⟩
+  refine ⟨by omega, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, fun _ => rfl, ?_, fun _ => ⟨ha, hta⟩, ?_,
+    ?_, ?_, ?_⟩ <;> intro <;> omega
 
 theorem nodeArgsOk_bconst {inBs : List UInt8} {nc bnd a : Nat} {nd : List (BitVec 32)}
     (ha : a < 2) :
     NodeArgsOk inBs nc bnd nd opBConst 1 a 0 0 := by
   unfold NodeArgsOk opVar opConst opExtract opAnd opUmod opNot opCpop opAppend opReplicate
     opShl opAshr opEq opUlt opGetLsbD opBConst opBNot opGateAnd opGateOr opIte
-  exact ⟨by omega, fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega,
-    fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega, fun _ => rfl,
-    fun h => by omega, fun h => by omega, fun _ => ha, fun h => by omega, fun h => by omega,
-    fun h => by omega⟩
+  refine ⟨by omega, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, fun _ => rfl, ?_, ?_, fun _ => ha, ?_, ?_,
+    ?_⟩ <;> intro <;> omega
 
 theorem nodeArgsOk_bnot {inBs : List UInt8} {nc bnd a : Nat} {nd : List (BitVec 32)}
     (ha : a < bnd) (hta : opEq ≤ ndW nd (5 * a)) :
     NodeArgsOk inBs nc bnd nd opBNot 1 a 0 0 := by
   unfold NodeArgsOk opVar opConst opExtract opAnd opUmod opNot opCpop opAppend opReplicate
     opShl opAshr opEq opUlt opGetLsbD opBConst opBNot opGateAnd opGateOr opIte
-  exact ⟨by omega, fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega,
-    fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega, fun _ => rfl,
-    fun h => by omega, fun h => by omega, fun h => by omega, fun _ => ⟨ha, hta⟩,
-    fun h => by omega, fun h => by omega⟩
+  refine ⟨by omega, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, fun _ => rfl, ?_, ?_, ?_,
+    fun _ => ⟨ha, hta⟩, ?_, ?_⟩ <;> intro <;> omega
 
 theorem nodeArgsOk_gate {inBs : List UInt8} {nc bnd op a b : Nat} {nd : List (BitVec 32)}
     (hlo : opGateAnd ≤ op) (hhi : op ≤ opGateOr)
     (ha : a < bnd) (hb : b < bnd) (hta : opEq ≤ ndW nd (5 * a)) (htb : opEq ≤ ndW nd (5 * b)) :
     NodeArgsOk inBs nc bnd nd op 1 a b 0 := by
-  unfold opGateAnd at hlo; unfold opGateOr at hhi
   unfold NodeArgsOk opVar opConst opExtract opAnd opUmod opNot opCpop opAppend opReplicate
-    opShl opAshr opEq opUlt opGetLsbD opBConst opBNot opGateAnd opGateOr opIte
-  exact ⟨by omega, fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega,
-    fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega, fun _ => rfl,
-    fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega,
-    fun _ => ⟨ha, hb, hta, htb⟩, fun h => by omega⟩
+    opShl opAshr opEq opUlt opGetLsbD opBConst opBNot opGateAnd opGateOr opIte at *
+  refine ⟨by omega, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, fun _ => rfl, ?_, ?_, ?_, ?_,
+    fun _ => ⟨ha, hb, hta, htb⟩, ?_⟩ <;> intro <;> omega
 
 theorem nodeArgsOk_ite {inBs : List UInt8} {nc bnd a b c : Nat} {nd : List (BitVec 32)}
     (ha : a < bnd) (hb : b < bnd) (hc : c < bnd)
@@ -1335,10 +1228,8 @@ theorem nodeArgsOk_ite {inBs : List UInt8} {nc bnd a b c : Nat} {nd : List (BitV
     NodeArgsOk inBs nc bnd nd opIte 1 a b c := by
   unfold NodeArgsOk opVar opConst opExtract opAnd opUmod opNot opCpop opAppend opReplicate
     opShl opAshr opEq opUlt opGetLsbD opBConst opBNot opGateAnd opGateOr opIte
-  exact ⟨by omega, fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega,
-    fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega, fun _ => rfl,
-    fun h => by omega, fun h => by omega, fun h => by omega, fun h => by omega,
-    fun h => by omega, fun _ => ⟨ha, hb, hc, hta, htb, htc⟩⟩
+  refine ⟨by omega, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, fun _ => rfl, ?_, ?_, ?_, ?_, ?_,
+    fun _ => ⟨ha, hb, hc, hta, htb, htc⟩⟩ <;> intro <;> omega
 
 theorem outDag_bv_info {cfg : RwCfg} {s : RwState} (hInv : OutDagInv cfg s)
     {i w : Nat} {e : BVExpr w} (hi : i < s.nn) (hget : s.ndMap.get? i = some (.bv w e)) :
@@ -1382,10 +1273,6 @@ theorem bv32_u32At_nat (bs : List UInt8) (idx : Nat) :
 
 /-! ## 6. Shared Pure BitVec, Shift, Replicate, & KnownBits Helpers -/
 
-theorem bv_cast_getLsbD {a b : Nat} (h : a = b) (v : BitVec b) (j : Nat) :
-    (h ▸ v).getLsbD j = v.getLsbD j := by
-  subst h; rfl
-
 theorem bv_eval_append_getLsbD {lw rw_ w : Nat} (h : w = lw + rw_)
     (el : BVExpr lw) (er : BVExpr rw_) (env : BVExpr.Assignment) (j : Nat) :
     ((BVExpr.append el er h).eval env).getLsbD j =
@@ -1396,62 +1283,37 @@ theorem kb_low_zeros {w k : Nat} {v : BitVec w}
     (hz : ∀ j < k, v.getLsbD j = false) :
     KnownBitsSound w (mask64 k) 0#64 v := by
   intro hw j hj
-  have hj64 : j < 64 := by omega
-  simp only [mask64_getLsbD, hj64, and_true, decide_eq_true_eq, BitVec.getLsbD_zero]
-  exact ⟨fun hjk => hz j hjk, fun h => by cases h⟩
+  refine ⟨fun h => hz j ?_, fun h => by simp at h⟩
+  simp [mask64_getLsbD] at h; exact h.1
 
 theorem kb_high_zeros {w k : Nat} {v : BitVec w}
     (hz : ∀ j, k ≤ j → j < w → v.getLsbD j = false) :
     KnownBitsSound w (~~~(mask64 k) &&& mask64 w) 0#64 v := by
   intro hw j hj
-  have hj64 : j < 64 := by omega
-  refine ⟨fun h => ?_, fun h => by simp at h⟩
-  simp only [BitVec.getLsbD_and, BitVec.getLsbD_not, mask64_getLsbD, hj, hj64, and_self,
-    decide_true, Bool.and_true, Bool.true_and] at h
-  by_cases hjk : j < k
-  · simp [hjk] at h
-  · exact hz j (by omega) hj
+  refine ⟨fun h => hz j ?_ hj, fun h => by simp at h⟩
+  simp [mask64_getLsbD] at h; omega
 
 theorem bv_rotl_mod_zero {w n : Nat} (x : BitVec w) (h : w = 0 ∨ n % w = 0) :
     x.rotateLeft n = x := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  rcases h with rfl | hmod
-  · omega
-  · rw [BitVec.getLsbD_rotateLeft]; simp [hi, hmod]
+  rcases h with rfl | hmod <;> bv_bit_grind
 
 theorem bv_rotr_mod_zero {w n : Nat} (x : BitVec w) (h : w = 0 ∨ n % w = 0) :
     x.rotateRight n = x := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  rcases h with rfl | hmod
-  · omega
-  · rw [BitVec.getLsbD_rotateRight]; simp [hi, hmod]
+  rcases h with rfl | hmod <;> bv_bit_grind
 
 theorem bv_zero_shiftLeft {w nw : Nat} (s : BitVec nw) : (0#w) <<< s = 0#w := by
-  apply BitVec.eq_of_getLsbD_eq; intro i _
-  change ((0#w) <<< s.toNat).getLsbD i = _
-  rw [BitVec.getLsbD_shiftLeft]; simp
+  change (0#w) <<< s.toNat = 0#w; bv_bit_grind
 
 theorem bv_zero_shiftRight {w nw : Nat} (s : BitVec nw) : (0#w) >>> s = 0#w := by
-  apply BitVec.eq_of_getLsbD_eq; intro i _
-  change ((0#w) >>> s.toNat).getLsbD i = _
-  rw [BitVec.getLsbD_ushiftRight]; simp
+  change (0#w) >>> s.toNat = 0#w; apply BitVec.eq_of_getLsbD_eq; intro _ _; bv_bit_norm
 
 theorem bv_zero_sshiftRight' {w nw : Nat} (s : BitVec nw) :
     (0#w).sshiftRight' s = 0#w := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  change ((0#w).sshiftRight s.toNat).getLsbD i = (0#w).getLsbD i
-  rw [BitVec.getLsbD_sshiftRight]; simp [show ¬ (w ≤ i) by omega]
+  change (0#w).sshiftRight s.toNat = 0#w; bv_bit_grind
 
 theorem bv_allOnes_sshiftRight' {w nw : Nat} (s : BitVec nw) :
     (BitVec.allOnes w).sshiftRight' s = BitVec.allOnes w := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  change ((BitVec.allOnes w).sshiftRight s.toNat).getLsbD i = (BitVec.allOnes w).getLsbD i
-  rw [BitVec.getLsbD_sshiftRight, BitVec.getLsbD_allOnes, BitVec.msb_eq_getLsbD_last]
-  have hnotge : ¬ (w ≤ i) := by omega
-  have hlast : w - 1 < w := by omega
-  simp only [hnotge, decide_false, Bool.not_false, Bool.true_and, hi, decide_true,
-    BitVec.getLsbD_allOnes, hlast]
-  split <;> simp [*]
+  change (BitVec.allOnes w).sshiftRight s.toNat = _; bv_bit_grind
 
 theorem bv_shiftLeft_zero {w nw : Nat} (x : BitVec w) (s : BitVec nw)
     (hs : s.toNat = 0) : x <<< s = x := by
@@ -1467,50 +1329,25 @@ theorem bv_sshiftRight'_zero {w nw : Nat} (x : BitVec w) (s : BitVec nw)
 
 theorem bv_shiftLeft_ge {w nw : Nat} (x : BitVec w) (s : BitVec nw)
     (hs : w ≤ s.toNat) : x <<< s = 0#w := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  change (x <<< s.toNat).getLsbD i = _
-  rw [BitVec.getLsbD_shiftLeft]; simp [show i < s.toNat by omega]
+  change x <<< s.toNat = 0#w; bv_bit_grind
 
 theorem bv_shiftRight_ge {w nw : Nat} (x : BitVec w) (s : BitVec nw)
     (hs : w ≤ s.toNat) : x >>> s = 0#w := by
-  apply BitVec.eq_of_getLsbD_eq; intro i _
-  change (x >>> s.toNat).getLsbD i = (0#w).getLsbD i
-  rw [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_of_ge x (s.toNat + i) (by omega),
-    BitVec.getLsbD_zero]
+  change x >>> s.toNat = 0#w; bv_bit_grind [BitVec.lt_of_getLsbD]
 
 theorem bv_shiftLeft_const_lt {w nw : Nat} (hw : w ≤ 64) (va : BitVec 64)
     (s : BitVec nw) (s64 : BitVec 64) (hs : s.toNat = s64.toNat) (_hlt : s64.toNat < w) :
     BitVec.ofNat w (va &&& mask64 w).toNat <<< s =
       BitVec.ofNat w (((va &&& mask64 w) <<< s64.toNat) &&& mask64 w).toNat := by
-  rw [ofNat_and_mask64 hw, ofNat_and_mask64 hw]
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  have hi64 : i < 64 := by omega
-  change (BitVec.ofNat w va.toNat <<< s.toNat).getLsbD i =
-    (BitVec.ofNat w ((va &&& mask64 w) <<< s64.toNat).toNat).getLsbD i
-  rw [BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ofNat, BitVec.getLsbD_ofNat,
-    BitVec.testBit_toNat, BitVec.testBit_toNat, BitVec.getLsbD_shiftLeft]
-  simp only [hi, hi64, decide_true, Bool.true_and, hs]
-  by_cases his : i < s64.toNat
-  · simp [his]
-  · have hsubw : i - s64.toNat < w := by omega
-    have hsub64 : i - s64.toNat < 64 := by omega
-    simp [his, mask64_getLsbD, hsubw, hsub64]
+  change BitVec.ofNat w (va &&& mask64 w).toNat <<< s.toNat = _
+  bv_bit_grind
 
 theorem bv_shiftRight_const_lt {w nw : Nat} (hw : w ≤ 64) (va : BitVec 64)
     (s : BitVec nw) (s64 : BitVec 64) (hs : s.toNat = s64.toNat) (_hlt : s64.toNat < w) :
     BitVec.ofNat w (va &&& mask64 w).toNat >>> s =
       BitVec.ofNat w (((va &&& mask64 w) >>> s64.toNat) &&& mask64 w).toNat := by
-  rw [ofNat_and_mask64 hw, ofNat_and_mask64 hw]
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  change (BitVec.ofNat w va.toNat >>> s.toNat).getLsbD i =
-    (BitVec.ofNat w ((va &&& mask64 w) >>> s64.toNat).toNat).getLsbD i
-  rw [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_ofNat, BitVec.getLsbD_ofNat,
-    BitVec.testBit_toNat, BitVec.testBit_toNat, BitVec.getLsbD_ushiftRight]
-  simp only [hi, decide_true, Bool.true_and, hs, BitVec.getLsbD_and, mask64_getLsbD]
-  by_cases hsum : s64.toNat + i < w
-  · have hsum64 : s64.toNat + i < 64 := by omega
-    simp [hsum, hsum64]
-  · simp [hsum]
+  change BitVec.ofNat w (va &&& mask64 w).toNat >>> s.toNat = _
+  bv_bit_grind
 
 theorem bv_cast_map_eq {m : BinTree ProgNode} {i w1 w2 : Nat} {e : BVExpr w1}
     (hw : w1 = w2) (hg : m.get? i = some (.bv w1 e)) :
@@ -1526,11 +1363,7 @@ theorem ofNat64_of_ev_eq {w : Nat} (hw : w ≤ 64) (x : BitVec w) :
 
 theorem ofNat64_val_and_mask64 {w : Nat} (hw : w ≤ 64) (va : BitVec 64) :
     BitVec.ofNat 64 (BitVec.ofNat w (va &&& mask64 w).toNat).toNat = va &&& mask64 w := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, toNat_and_mask64 hw, Nat.mod_mod]
-  have hlt : va.toNat % 2 ^ w < 2 ^ 64 :=
-    Nat.lt_of_lt_of_le (Nat.mod_lt _ (Nat.two_pow_pos w)) (Nat.pow_le_pow_right (by decide) hw)
-  exact Nat.mod_eq_of_lt hlt
+  let _ := hw; bv_bit_grind
 
 theorem bv_replicate_zero {w : Nat} (e : BVExpr w) (h : 0 = w * 0) :
     (BVExpr.replicate 0 e h).eval = fun _ => 0#0 := by
@@ -1538,13 +1371,7 @@ theorem bv_replicate_zero {w : Nat} (e : BVExpr w) (h : 0 = w * 0) :
 
 theorem bv_replicate_one {w : Nat} (e : BVExpr w) (h : w = w * 1) :
     ∀ env, (BVExpr.replicate 1 e h).eval env = e.eval env := by
-  intro env; apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [BVExpr.eval]
-  have hrep : ∀ {n m : Nat} (h' : m * 1 = n) (x : BitVec m) (j : Nat),
-      (h' ▸ BitVec.replicate 1 x).getLsbD j = (BitVec.replicate 1 x).getLsbD j := by
-    intro _ _ h' _ _; subst h'; rfl
-  rw [hrep, BitVec.getLsbD_replicate]
-  simp [hi, Nat.mod_eq_of_lt hi]
+  intro env; bv_bit_grind [Nat.mod_eq_of_lt]
 
 /-! ## 7. Pure DCE Reachability, Remap, & Serialization Soundness -/
 
@@ -1912,18 +1739,15 @@ theorem dce_parse_equiv {cfg : RwCfg} {s : RwState}
         outNodes.get? (remap.getD c 0#64).toNat = s.ndMap.get? c := fun c hc hrc =>
       ih c hc (Nat.lt_trans hc hi) hrc
     have h32 : ndW s.outNd (5 * i) = 0 ∨ ndW s.outNd (5 * i) = 1 ∨ ndW s.outNd (5 * i) = 2 ∨
-        ndW s.outNd (5 * i) = 3 ∨ ndW s.outNd (5 * i) = 4 ∨ ndW s.outNd (5 * i) = 5 ∨
-        ndW s.outNd (5 * i) = 6 ∨ ndW s.outNd (5 * i) = 7 ∨ ndW s.outNd (5 * i) = 8 ∨
-        ndW s.outNd (5 * i) = 9 ∨ ndW s.outNd (5 * i) = 10 ∨ ndW s.outNd (5 * i) = 11 ∨
-        ndW s.outNd (5 * i) = 12 ∨ ndW s.outNd (5 * i) = 13 ∨ ndW s.outNd (5 * i) = 14 ∨
-        ndW s.outNd (5 * i) = 15 ∨ ndW s.outNd (5 * i) = 16 ∨ ndW s.outNd (5 * i) = 17 ∨
-        ndW s.outNd (5 * i) = 18 ∨ ndW s.outNd (5 * i) = 19 ∨ ndW s.outNd (5 * i) = 20 ∨
-        ndW s.outNd (5 * i) = 21 ∨ ndW s.outNd (5 * i) = 22 ∨ ndW s.outNd (5 * i) = 23 ∨
+        (3 ≤ ndW s.outNd (5 * i) ∧ ndW s.outNd (5 * i) ≤ 9) ∨
+        (10 ≤ ndW s.outNd (5 * i) ∧ ndW s.outNd (5 * i) ≤ 16) ∨
+        ndW s.outNd (5 * i) = 17 ∨ ndW s.outNd (5 * i) = 18 ∨
+        (19 ≤ ndW s.outNd (5 * i) ∧ ndW s.outNd (5 * i) ≤ 21) ∨
+        (22 ≤ ndW s.outNd (5 * i) ∧ ndW s.outNd (5 * i) ≤ 23) ∨
         ndW s.outNd (5 * i) = 24 ∨ ndW s.outNd (5 * i) = 25 ∨ ndW s.outNd (5 * i) = 26 ∨
-        ndW s.outNd (5 * i) = 27 ∨ ndW s.outNd (5 * i) = 28 ∨ ndW s.outNd (5 * i) = 29 ∨
-        ndW s.outNd (5 * i) = 30 ∨ ndW s.outNd (5 * i) = 31 := by omega
-    rcases h32 with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h |
-      h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h
+        (27 ≤ ndW s.outNd (5 * i) ∧ ndW s.outNd (5 * i) ≤ 30) ∨
+        ndW s.outNd (5 * i) = 31 := by omega
+    rcases h32 with h | h | h | h | h | h | h | h | h | h | h | h | h | h
     · have ⟨ha_lt, _⟩ := hWf.2.1 h
       rw [h, remapArg_zero _ 0 _ _ _ (.inl rfl), decodeNode_0, decodeNode_0]
       have hv1 := hParsed.vars_get (ndW s.outNd (5 * i + 2)) (by rw [hHdr2]; exact ha_lt)
@@ -1949,55 +1773,27 @@ theorem dce_parse_equiv {cfg : RwCfg} {s : RwState}
       rw [hcg]
     · have ⟨hb_lt, _⟩ := hWf.2.2.2.1 h
       rw [h, remapArg_extract, decodeNode_2, decodeNode_2, hC _ hb_lt (hCl.1 h)]
-    · have ⟨ha, hb, _, _, _, _⟩ := hWf.2.2.2.2.1 (by rw [h]; decide)
-      have ⟨ra, rb⟩ := hCl.2.1 (.inl (by rw [h]; decide))
-      rw [h, remapArg_bin _ 3 _ _ _ (.inl (by decide)), decodeNode_3, decodeNode_3]
-      unfold mkBvBin; rw [hC _ ha ra, hC _ hb rb]
-    · have ⟨ha, hb, _, _, _, _⟩ := hWf.2.2.2.2.1 (by rw [h]; decide)
-      have ⟨ra, rb⟩ := hCl.2.1 (.inl (by rw [h]; decide))
-      rw [h, remapArg_bin _ 4 _ _ _ (.inl (by decide)), decodeNode_4, decodeNode_4]
-      unfold mkBvBin; rw [hC _ ha ra, hC _ hb rb]
-    · have ⟨ha, hb, _, _, _, _⟩ := hWf.2.2.2.2.1 (by rw [h]; decide)
-      have ⟨ra, rb⟩ := hCl.2.1 (.inl (by rw [h]; decide))
-      rw [h, remapArg_bin _ 5 _ _ _ (.inl (by decide)), decodeNode_5, decodeNode_5]
-      unfold mkBvBin; rw [hC _ ha ra, hC _ hb rb]
-    · have ⟨ha, hb, _, _, _, _⟩ := hWf.2.2.2.2.1 (by rw [h]; decide)
-      have ⟨ra, rb⟩ := hCl.2.1 (.inl (by rw [h]; decide))
-      rw [h, remapArg_bin _ 6 _ _ _ (.inl (by decide)), decodeNode_6, decodeNode_6]
-      unfold mkBvBin; rw [hC _ ha ra, hC _ hb rb]
-    · have ⟨ha, hb, _, _, _, _⟩ := hWf.2.2.2.2.1 (by rw [h]; decide)
-      have ⟨ra, rb⟩ := hCl.2.1 (.inl (by rw [h]; decide))
-      rw [h, remapArg_bin _ 7 _ _ _ (.inl (by decide)), decodeNode_7, decodeNode_7]
-      unfold mkBvBin; rw [hC _ ha ra, hC _ hb rb]
-    · have ⟨ha, hb, _, _, _, _⟩ := hWf.2.2.2.2.1 (by rw [h]; decide)
-      have ⟨ra, rb⟩ := hCl.2.1 (.inl (by rw [h]; decide))
-      rw [h, remapArg_bin _ 8 _ _ _ (.inl (by decide)), decodeNode_8, decodeNode_8]
-      unfold mkBvBin; rw [hC _ ha ra, hC _ hb rb]
-    · have ⟨ha, hb, _, _, _, _⟩ := hWf.2.2.2.2.1 (by rw [h]; decide)
-      have ⟨ra, rb⟩ := hCl.2.1 (.inl (by rw [h]; decide))
-      rw [h, remapArg_bin _ 9 _ _ _ (.inl (by decide)), decodeNode_9, decodeNode_9]
-      unfold mkBvBin; rw [hC _ ha ra, hC _ hb rb]
-    · have ⟨ha_lt, _, _⟩ := hWf.2.2.2.2.2.1 (by rw [h]; decide)
-      rw [h, remapArg_un _ 10 _ _ _ (.inl (by decide)), decodeNode_10, decodeNode_10]
-      unfold mkBvUn; rw [hC _ ha_lt (hCl.2.2.1 (.inl (by rw [h]; decide)))]
-    · have ⟨ha_lt, _, _⟩ := hWf.2.2.2.2.2.1 (by rw [h]; decide)
-      rw [h, remapArg_un _ 11 _ _ _ (.inl (by decide)), decodeNode_11, decodeNode_11]
-      unfold mkBvUn; rw [hC _ ha_lt (hCl.2.2.1 (.inl (by rw [h]; decide)))]
-    · have ⟨ha_lt, _, _⟩ := hWf.2.2.2.2.2.1 (by rw [h]; decide)
-      rw [h, remapArg_un _ 12 _ _ _ (.inl (by decide)), decodeNode_12, decodeNode_12]
-      unfold mkBvUn; rw [hC _ ha_lt (hCl.2.2.1 (.inl (by rw [h]; decide)))]
-    · have ⟨ha_lt, _, _⟩ := hWf.2.2.2.2.2.1 (by rw [h]; decide)
-      rw [h, remapArg_un _ 13 _ _ _ (.inl (by decide)), decodeNode_13, decodeNode_13]
-      unfold mkBvUn; rw [hC _ ha_lt (hCl.2.2.1 (.inl (by rw [h]; decide)))]
-    · have ⟨ha_lt, _, _⟩ := hWf.2.2.2.2.2.1 (by rw [h]; decide)
-      rw [h, remapArg_un _ 14 _ _ _ (.inl (by decide)), decodeNode_14, decodeNode_14]
-      unfold mkBvUn; rw [hC _ ha_lt (hCl.2.2.1 (.inl (by rw [h]; decide)))]
-    · have ⟨ha_lt, _, _⟩ := hWf.2.2.2.2.2.1 (by rw [h]; decide)
-      rw [h, remapArg_un _ 15 _ _ _ (.inl (by decide)), decodeNode_15, decodeNode_15]
-      unfold mkBvUn; rw [hC _ ha_lt (hCl.2.2.1 (.inl (by rw [h]; decide)))]
-    · have ⟨ha_lt, _, _⟩ := hWf.2.2.2.2.2.1 (by rw [h]; decide)
-      rw [h, remapArg_un _ 16 _ _ _ (.inl (by decide)), decodeNode_16, decodeNode_16]
-      unfold mkBvUn; rw [hC _ ha_lt (hCl.2.2.1 (.inl (by rw [h]; decide)))]
+    · have h' : 3 ≤ ndW s.outNd (5 * i) ∧ ndW s.outNd (5 * i) ≤ 9 := h
+      have ⟨ha, hb, _, _, _, _⟩ := hWf.2.2.2.2.1 h'
+      have ⟨ra, rb⟩ := hCl.2.1 (.inl h')
+      rw [remapArg_bin _ _ _ _ _ (.inl h')]
+      rcases (by omega : ndW s.outNd (5 * i) = 3 ∨ ndW s.outNd (5 * i) = 4 ∨
+          ndW s.outNd (5 * i) = 5 ∨ ndW s.outNd (5 * i) = 6 ∨ ndW s.outNd (5 * i) = 7 ∨
+          ndW s.outNd (5 * i) = 8 ∨ ndW s.outNd (5 * i) = 9) with
+        hr | hr | hr | hr | hr | hr | hr <;>
+      · rw [hr]
+        simp only [decodeNode_3, decodeNode_4, decodeNode_5, decodeNode_6, decodeNode_7,
+          decodeNode_8, decodeNode_9, mkBvBin, hC _ ha ra, hC _ hb rb]
+    · have ⟨ha_lt, _, _⟩ := hWf.2.2.2.2.2.1 h
+      have ra := hCl.2.2.1 (.inl h)
+      rw [remapArg_un _ _ _ _ _ (.inl h)]
+      rcases (by omega : ndW s.outNd (5 * i) = 10 ∨ ndW s.outNd (5 * i) = 11 ∨
+          ndW s.outNd (5 * i) = 12 ∨ ndW s.outNd (5 * i) = 13 ∨ ndW s.outNd (5 * i) = 14 ∨
+          ndW s.outNd (5 * i) = 15 ∨ ndW s.outNd (5 * i) = 16) with
+        hr | hr | hr | hr | hr | hr | hr <;>
+      · rw [hr]
+        simp only [decodeNode_10, decodeNode_11, decodeNode_12, decodeNode_13, decodeNode_14,
+          decodeNode_15, decodeNode_16, mkBvUn, hC _ ha_lt ra]
     · have ⟨ha_lt, hb_lt, _, _, _⟩ := hWf.2.2.2.2.2.2.1 h
       have ⟨hra, hrb⟩ := hCl.2.1 (.inr (.inl h))
       rw [h, remapArg_bin _ 17 _ _ _ (.inr (.inl rfl)), decodeNode_17, decodeNode_17,
@@ -2005,26 +1801,19 @@ theorem dce_parse_equiv {cfg : RwCfg} {s : RwState}
     · have ⟨ha_lt, _, _⟩ := hWf.2.2.2.2.2.2.2.1 h
       have hra := hCl.2.2.1 (.inr (.inl h))
       rw [h, remapArg_un _ 18 _ _ _ (.inr (.inl rfl)), decodeNode_18, decodeNode_18, hC _ ha_lt hra]
-    · have ⟨ha_lt, hb_lt, _, _, _⟩ := hWf.2.2.2.2.2.2.2.2.1 (by rw [h]; decide)
-      have ⟨hra, hrb⟩ := hCl.2.1 (.inr (.inr (.inl (by rw [h]; decide))))
-      rw [h, remapArg_bin _ 19 _ _ _ (.inr (.inr (.inl (by decide)))), decodeNode_19, decodeNode_19,
-        hC _ ha_lt hra, hC _ hb_lt hrb]
-    · have ⟨ha_lt, hb_lt, _, _, _⟩ := hWf.2.2.2.2.2.2.2.2.1 (by rw [h]; decide)
-      have ⟨hra, hrb⟩ := hCl.2.1 (.inr (.inr (.inl (by rw [h]; decide))))
-      rw [h, remapArg_bin _ 20 _ _ _ (.inr (.inr (.inl (by decide)))), decodeNode_20, decodeNode_20,
-        hC _ ha_lt hra, hC _ hb_lt hrb]
-    · have ⟨ha_lt, hb_lt, _, _, _⟩ := hWf.2.2.2.2.2.2.2.2.1 (by rw [h]; decide)
-      have ⟨hra, hrb⟩ := hCl.2.1 (.inr (.inr (.inl (by rw [h]; decide))))
-      rw [h, remapArg_bin _ 21 _ _ _ (.inr (.inr (.inl (by decide)))), decodeNode_21, decodeNode_21,
-        hC _ ha_lt hra, hC _ hb_lt hrb]
-    · have ⟨ha_lt, hb_lt, _, _, _⟩ := hWf.2.2.2.2.2.2.2.2.2.2.1 (by rw [h]; decide)
-      have ⟨hra, hrb⟩ := hCl.2.1 (.inr (.inr (.inl (by rw [h]; decide))))
-      rw [h, remapArg_bin _ 22 _ _ _ (.inr (.inr (.inl (by decide)))), decodeNode_22, decodeNode_22]
-      unfold mkPredBin; rw [hC _ ha_lt hra, hC _ hb_lt hrb]
-    · have ⟨ha_lt, hb_lt, _, _, _⟩ := hWf.2.2.2.2.2.2.2.2.2.2.1 (by rw [h]; decide)
-      have ⟨hra, hrb⟩ := hCl.2.1 (.inr (.inr (.inl (by rw [h]; decide))))
-      rw [h, remapArg_bin _ 23 _ _ _ (.inr (.inr (.inl (by decide)))), decodeNode_23, decodeNode_23]
-      unfold mkPredBin; rw [hC _ ha_lt hra, hC _ hb_lt hrb]
+    · have ⟨ha_lt, hb_lt, _, _, _⟩ := hWf.2.2.2.2.2.2.2.2.1 h
+      have ⟨hra, hrb⟩ := hCl.2.1 (.inr (.inr (.inl (by unfold opShl opUlt at *; omega))))
+      rw [remapArg_bin _ _ _ _ _ (.inr (.inr (.inl (by omega))))]
+      rcases (by omega : ndW s.outNd (5 * i) = 19 ∨ ndW s.outNd (5 * i) = 20 ∨
+          ndW s.outNd (5 * i) = 21) with hr | hr | hr <;>
+      · rw [hr]
+        simp only [decodeNode_19, decodeNode_20, decodeNode_21, hC _ ha_lt hra, hC _ hb_lt hrb]
+    · have ⟨ha_lt, hb_lt, _, _, _⟩ := hWf.2.2.2.2.2.2.2.2.2.2.1 h
+      have ⟨hra, hrb⟩ := hCl.2.1 (.inr (.inr (.inl (by unfold opShl opUlt at *; omega))))
+      rw [remapArg_bin _ _ _ _ _ (.inr (.inr (.inl (by omega))))]
+      rcases (by omega : ndW s.outNd (5 * i) = 22 ∨ ndW s.outNd (5 * i) = 23) with hr | hr <;>
+      · rw [hr]
+        simp only [decodeNode_22, decodeNode_23, mkPredBin, hC _ ha_lt hra, hC _ hb_lt hrb]
     · have ⟨ha_lt, _⟩ := hWf.2.2.2.2.2.2.2.2.2.2.2.1 h
       have hra := hCl.2.2.1 (.inr (.inr (.inl h)))
       rw [h, remapArg_un _ 24 _ _ _ (.inr (.inr (.inl rfl))), decodeNode_24, decodeNode_24,
@@ -2034,22 +1823,14 @@ theorem dce_parse_equiv {cfg : RwCfg} {s : RwState}
       have hra := hCl.2.2.1 (.inr (.inr (.inr h)))
       rw [h, remapArg_un _ 26 _ _ _ (.inr (.inr (.inr rfl))), decodeNode_26, decodeNode_26,
         hC _ ha_lt hra]
-    · have ⟨ha, hb, _, _⟩ := hWf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 (by rw [h]; decide)
-      have ⟨ra, rb⟩ := hCl.2.1 (.inr (.inr (.inr (by rw [h]; decide))))
-      rw [h, remapArg_bin _ 27 _ _ _ (.inr (.inr (.inr (by decide)))), decodeNode_27, decodeNode_27]
-      unfold mkGateNode; rw [hC _ ha ra, hC _ hb rb]
-    · have ⟨ha, hb, _, _⟩ := hWf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 (by rw [h]; decide)
-      have ⟨ra, rb⟩ := hCl.2.1 (.inr (.inr (.inr (by rw [h]; decide))))
-      rw [h, remapArg_bin _ 28 _ _ _ (.inr (.inr (.inr (by decide)))), decodeNode_28, decodeNode_28]
-      unfold mkGateNode; rw [hC _ ha ra, hC _ hb rb]
-    · have ⟨ha, hb, _, _⟩ := hWf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 (by rw [h]; decide)
-      have ⟨ra, rb⟩ := hCl.2.1 (.inr (.inr (.inr (by rw [h]; decide))))
-      rw [h, remapArg_bin _ 29 _ _ _ (.inr (.inr (.inr (by decide)))), decodeNode_29, decodeNode_29]
-      unfold mkGateNode; rw [hC _ ha ra, hC _ hb rb]
-    · have ⟨ha, hb, _, _⟩ := hWf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 (by rw [h]; decide)
-      have ⟨ra, rb⟩ := hCl.2.1 (.inr (.inr (.inr (by rw [h]; decide))))
-      rw [h, remapArg_bin _ 30 _ _ _ (.inr (.inr (.inr (by decide)))), decodeNode_30, decodeNode_30]
-      unfold mkGateNode; rw [hC _ ha ra, hC _ hb rb]
+    · have ⟨ha, hb, _, _⟩ := hWf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 h
+      have ⟨ra, rb⟩ := hCl.2.1 (.inr (.inr (.inr h)))
+      rw [remapArg_bin _ _ _ _ _ (.inr (.inr (.inr h)))]
+      rcases (by omega : ndW s.outNd (5 * i) = 27 ∨ ndW s.outNd (5 * i) = 28 ∨
+          ndW s.outNd (5 * i) = 29 ∨ ndW s.outNd (5 * i) = 30) with hr | hr | hr | hr <;>
+      · rw [hr]
+        simp only [decodeNode_27, decodeNode_28, decodeNode_29, decodeNode_30, mkGateNode,
+          hC _ ha ra, hC _ hb rb]
     · have ⟨ha_lt, hb_lt, hc_lt, _, _, _⟩ := hWf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 h
       have ⟨hra, hrb, hrc⟩ := hCl.2.2.2 h
       rw [h, remapArg_ite, decodeNode_31, decodeNode_31,

@@ -48,6 +48,8 @@ open LeanQbe.T.Examples.Bitblast.PropSls.Host
 
 public section
 
+attribute [bv_bit_simp] mask64_getLsbD
+
 /-! ## 1. Pure 64-Bit BitVec Mirrors & Exact Equivalence to `BitVec` Semantics -/
 
 /-- Check if all variable widths and BV node widths in `bs` are `≤ 64`. -/
@@ -129,179 +131,50 @@ private theorem bit64_lsb_shr_ne0 {v : BitVec 64} {i : Nat} (hi : i < 64) :
     (((v >>> i) &&& 1#64) != 0#64) = v.getLsbD i := by
   have h1 : (((v >>> i) &&& 1#64) != 0#64) = ((v >>> i) &&& 1#64).getLsbD 0 := by
     cases h0 : ((v >>> i) &&& 1#64).getLsbD 0
-    · have hz : (v >>> i) &&& 1#64 = 0#64 := by
-        apply BitVec.eq_of_getLsbD_eq; intro j hj
-        cases j with
-        | zero => simpa using h0
-        | succ k => simp [BitVec.getLsbD_and]
+    · have hz : (v >>> i) &&& 1#64 = 0#64 := by bv_bit_grind
       simp [hz]
-    · have hne : (v >>> i) &&& 1#64 ≠ 0#64 := by
-        intro hz; rw [hz] at h0; simp at h0
+    · have hne : (v >>> i) &&& 1#64 ≠ 0#64 := by intro hz; rw [hz] at h0; simp at h0
       simp [hne]
-  rw [h1, BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight]
-  simp [hi]
+  let _ := hi; rw [h1]; bv_bit_grind
 
 theorem evRotl64_eq {w : Nat} (hw : w ≤ 64) (v : BitVec w) (n : Nat) :
     evRotl64 (BitVec.ofNat 64 v.toNat) w n =
       BitVec.ofNat 64 (v.rotateLeft n).toNat := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro j hj64
   unfold evRotl64
   by_cases hw0 : w = 0
-  · subst hw0
-    have h0 : (v.rotateLeft n).toNat = 0 := by have := (v.rotateLeft n).isLt; simp at this; omega
-    simp [h0]
+  · subst hw0; have := (v.rotateLeft n).isLt; simp_all
   · simp only [beq_iff_eq, hw0, ↓reduceIte, ofNat64_and_mask64 hw]
-    have hpos : 0 < w := Nat.pos_of_ne_zero hw0
-    have hrmod : n % w < w := Nat.mod_lt n hpos
     by_cases hr0 : n % w = 0
+    · simp only [hr0, ↓reduceIte]; bv_bit_grind [BitVec.lt_of_getLsbD]
     · simp only [hr0, ↓reduceIte]
-      rw [BitVec.getLsbD_ofNat, BitVec.getLsbD_ofNat]
-      simp only [hj64, decide_true, Bool.true_and, BitVec.testBit_toNat]
-      by_cases hjw : j < w
-      · rw [BitVec.getLsbD_rotateLeft]
-        simp [hjw, hr0]
-      · rw [BitVec.getLsbD_of_ge v j (by omega),
-          BitVec.getLsbD_of_ge (v.rotateLeft n) j (by omega)]
-    · simp only [hr0, ↓reduceIte, BitVec.getLsbD_and, BitVec.getLsbD_or, mask64_getLsbD, hj64,
-        and_true, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ushiftRight]
-      simp only [BitVec.getLsbD_ofNat, hj64, decide_true, Bool.true_and, BitVec.testBit_toNat]
-      by_cases hjw : j < w
-      · simp only [hjw, decide_true, Bool.and_true]
-        rw [BitVec.getLsbD_rotateLeft]
-        simp only [hjw, decide_true, Bool.true_and]
-        by_cases hjr : n % w ≤ j
-        · have h1 : j - n % w < 64 := by omega
-          have h2 : w - n % w + j ≥ w := by omega
-          have hnotlt : ¬ (j < n % w) := by omega
-          have hgt_v : (decide (w - n % w + j < 64) && v.getLsbD (w - n % w + j)) = false := by
-            rw [BitVec.getLsbD_of_ge v _ h2, Bool.and_false]
-          simp [hnotlt, h1, hgt_v]
-        · have hjlt : j < n % w := by omega
-          have h164 : w - n % w + j < 64 := by omega
-          simp [hjlt, h164]
-      · simp only [hjw, decide_false, Bool.and_false]
-        exact (BitVec.getLsbD_of_ge (v.rotateLeft n) j (by omega)).symm
+      have hrm : n % w < w := Nat.mod_lt n (Nat.pos_of_ne_zero hw0)
+      bv_bit_grind [BitVec.lt_of_getLsbD]
 
 theorem evRotr64_eq {w : Nat} (hw : w ≤ 64) (v : BitVec w) (n : Nat) :
     evRotr64 (BitVec.ofNat 64 v.toNat) w n =
       BitVec.ofNat 64 (v.rotateRight n).toNat := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro j hj64
   unfold evRotr64
   by_cases hw0 : w = 0
-  · subst hw0
-    have h0 : (v.rotateRight n).toNat = 0 := by have := (v.rotateRight n).isLt; simp at this; omega
-    simp [h0]
+  · subst hw0; have := (v.rotateRight n).isLt; simp_all
   · simp only [beq_iff_eq, hw0, ↓reduceIte, ofNat64_and_mask64 hw]
-    have hpos : 0 < w := Nat.pos_of_ne_zero hw0
-    have hrmod : n % w < w := Nat.mod_lt n hpos
     by_cases hr0 : n % w = 0
+    · simp only [hr0, ↓reduceIte]; bv_bit_grind [BitVec.lt_of_getLsbD]
     · simp only [hr0, ↓reduceIte]
-      rw [BitVec.getLsbD_ofNat, BitVec.getLsbD_ofNat]
-      simp only [hj64, decide_true, Bool.true_and, BitVec.testBit_toNat]
-      by_cases hjw : j < w
-      · rw [BitVec.getLsbD_rotateRight]; simp [hjw, hr0]
-      · rw [BitVec.getLsbD_of_ge v j (by omega),
-          BitVec.getLsbD_of_ge (v.rotateRight n) j (by omega)]
-    · simp only [hr0, ↓reduceIte, BitVec.getLsbD_and, BitVec.getLsbD_or, mask64_getLsbD, hj64,
-        and_true, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ushiftRight]
-      simp only [BitVec.getLsbD_ofNat, hj64, decide_true, Bool.true_and, BitVec.testBit_toNat]
-      by_cases hjw : j < w
-      · simp only [hjw, decide_true, Bool.and_true]
-        rw [BitVec.getLsbD_rotateRight]
-        simp only [hjw, decide_true, Bool.true_and]
-        by_cases hjlt : j < w - n % w
-        · have h164 : n % w + j < 64 := by omega
-          simp [hjlt, h164]
-        · have h2 : n % w + j ≥ w := by omega
-          have hgt_v : (decide (n % w + j < 64) && v.getLsbD (n % w + j)) = false := by
-            rw [BitVec.getLsbD_of_ge v _ h2, Bool.and_false]
-          have h164 : j - (w - n % w) < 64 := by omega
-          simp [hjlt, h164, hgt_v]
-      · simp only [hjw, decide_false, Bool.and_false]
-        exact (BitVec.getLsbD_of_ge (v.rotateRight n) j (by omega)).symm
+      have hrm : n % w < w := Nat.mod_lt n (Nat.pos_of_ne_zero hw0)
+      bv_bit_grind [BitVec.lt_of_getLsbD]
 
 theorem evAshr64_eq {w : Nat} (hw : w ≤ 64) (v : BitVec w) (s : Nat) :
     evAshr64 (BitVec.ofNat 64 v.toNat) w s =
       BitVec.ofNat 64 (v.sshiftRight s).toNat := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro j hj64
   unfold evAshr64
   by_cases hw0 : w = 0
-  · subst hw0
-    have h0 : (v.sshiftRight s).toNat = 0 := by have := (v.sshiftRight s).isLt; simp at this; omega
-    simp [h0]
+  · subst hw0; have := (v.sshiftRight s).isLt; simp_all
   · simp only [beq_iff_eq, hw0, ↓reduceIte, ofNat64_and_mask64 hw]
     have hsign : (((BitVec.ofNat 64 v.toNat >>> (w - 1)) &&& 1#64) != 0#64) = v.msb := by
-      rw [bit64_lsb_shr_ne0 (by omega), BitVec.getLsbD_ofNat]
-      simp only [show w - 1 < 64 by omega, decide_true, Bool.true_and, BitVec.testBit_toNat,
-        BitVec.msb_eq_getLsbD_last]
-    rw [BitVec.getLsbD_ofNat]
-    simp only [hj64, decide_true, Bool.true_and, BitVec.testBit_toNat]
-    by_cases hws : w ≤ s
-    · simp only [hws, ↓reduceIte, hsign]
-      by_cases hjw : j < w
-      · rw [BitVec.getLsbD_sshiftRight]
-        have hnotge : ¬ (w ≤ j) := by omega
-        simp only [show ¬ (s + j < w) by omega, ↓reduceIte, hnotge, decide_false, Bool.not_false,
-          Bool.true_and]
-        cases v.msb
-        · simp
-        · simp only [↓reduceIte, mask64_getLsbD, hjw, hj64, and_self, decide_true]
-      · rw [BitVec.getLsbD_of_ge (v.sshiftRight s) j (by omega)]
-        cases v.msb
-        · simp
-        · simp only [↓reduceIte, mask64_getLsbD, hjw, false_and, decide_false]
-    · simp only [hws, ↓reduceIte, hsign]
-      by_cases hjw : j < w
-      · rw [BitVec.getLsbD_sshiftRight]
-        have hnotge : ¬ (w ≤ j) := by omega
-        simp only [hnotge, decide_false, Bool.not_false, Bool.true_and]
-        by_cases hcond : v.msb = true ∧ 0 < s
-        · rcases hcond with ⟨hmsb, hspos⟩
-          simp only [hmsb, hspos, decide_true, Bool.and_self, ↓reduceIte, BitVec.getLsbD_or,
-            BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_shiftLeft,
-            mask64_getLsbD, hjw, hj64, and_self, Bool.and_true]
-          by_cases hsj : s + j < w
-          · have hjlt : j < w - s := by omega
-            have hsj64 : s + j < 64 := by omega
-            simp only [hsj, ↓reduceIte, hjlt, decide_true, Bool.not_true, Bool.false_and,
-              Bool.or_false, BitVec.getLsbD_ofNat, hsj64, Bool.true_and, BitVec.testBit_toNat]
-          · have hnotlt : ¬ (j < w - s) := by omega
-            have hsub : j - (w - s) < w := by omega
-            have hsub64 : j - (w - s) < 64 := by omega
-            simp only [hsj, ↓reduceIte, hnotlt, decide_false, Bool.not_false, Bool.true_and,
-              hsub, hsub64, and_self, decide_true, Bool.or_true]
-        · have hcf : (v.msb && decide (0 < s)) = false := by
-            cases hm : v.msb <;> cases hs : decide (0 < s) <;> simp_all
-          simp only [hcf, Bool.false_eq_true, ↓reduceIte, BitVec.getLsbD_ushiftRight]
-          by_cases hsj : s + j < w
-          · have hsj64 : s + j < 64 := by omega
-            simp only [hsj, ↓reduceIte, BitVec.getLsbD_ofNat, hsj64, decide_true,
-              Bool.true_and, BitVec.testBit_toNat]
-          · have hmsbf : v.msb = false := by
-              cases hm : v.msb
-              · rfl
-              · simp [hm] at hcf; omega
-            have hgt : (BitVec.ofNat 64 v.toNat).getLsbD (s + j) = false := by
-              by_cases hlt64 : s + j < 64
-              · rw [BitVec.getLsbD_ofNat]
-                simp only [hlt64, decide_true, Bool.true_and, BitVec.testBit_toNat]
-                exact BitVec.getLsbD_of_ge v _ (by omega)
-              · exact BitVec.getLsbD_of_ge _ _ (by omega)
-            simp only [hsj, ↓reduceIte, hmsbf, hgt]
-      · have hgt1 : (BitVec.ofNat 64 v.toNat).getLsbD (s + j) = false := by
-          by_cases hlt64 : s + j < 64
-          · rw [BitVec.getLsbD_ofNat]
-            simp only [hlt64, decide_true, Bool.true_and, BitVec.testBit_toNat]
-            exact BitVec.getLsbD_of_ge v _ (by omega)
-          · exact BitVec.getLsbD_of_ge _ _ (by omega)
-        rw [BitVec.getLsbD_of_ge (v.sshiftRight s) j (by omega)]
-        split
-        · simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, mask64_getLsbD, hjw, false_and,
-            decide_false, Bool.and_false, Bool.or_false, BitVec.getLsbD_ushiftRight, hgt1]
-        · simp only [BitVec.getLsbD_ushiftRight, hgt1]
+      rw [bit64_lsb_shr_ne0 (by omega)]; bv_bit_grind
+    rw [hsign]
+    by_cases hws : w ≤ s <;> by_cases hs0 : 0 < s <;> cases hm : v.msb <;>
+      simp [hws, hs0] <;> bv_bit_grind [BitVec.lt_of_getLsbD]
 
 private theorem evRev64Aux_getLsbD {w : Nat} (hw : w ≤ 64) (v : BitVec 64) :
     ∀ k r j, k ≤ w → j < 64 →
@@ -347,18 +220,10 @@ private theorem evRev64Aux_getLsbD {w : Nat} (hw : w ≤ 64) (v : BitVec 64) :
 
 theorem evRev64_eq {w : Nat} (hw : w ≤ 64) (v : BitVec w) :
     evRev64 (BitVec.ofNat 64 v.toNat) w = BitVec.ofNat 64 v.reverse.toNat := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro j hj64
+  apply BitVec.eq_of_getLsbD_eq; intro j hj64
   unfold evRev64
   rw [ofNat64_and_mask64 hw, evRev64Aux_getLsbD hw _ w 0#64 j (Nat.le_refl _) hj64]
-  simp only [BitVec.getLsbD_ofNat, hj64, decide_true, Bool.true_and, BitVec.testBit_toNat,
-    Nat.zero_testBit, Bool.or_false]
-  by_cases hjw : j < w
-  · have hsub64 : w - 1 - j < 64 := by omega
-    simp only [hjw, ↓reduceIte, hsub64, decide_true, Bool.true_and,
-      BitVec.getLsbD_reverse, BitVec.getMsbD_eq_getLsbD]
-  · simp only [hjw, ↓reduceIte]
-    exact (BitVec.getLsbD_of_ge v.reverse j (by omega)).symm
+  bv_bit_grind [BitVec.lt_of_getLsbD]
 
 private theorem evClz64Aux_eq {w : Nat} (hw : w ≤ 64) (v : BitVec w) :
     ∀ k c, k ≤ w →
@@ -373,13 +238,7 @@ private theorem evClz64Aux_eq {w : Nat} (hw : w ≤ 64) (v : BitVec w) :
     have hclz : (BitVec.extractLsb' 0 (k + 1) v).clz.toNat =
         if v.getLsbD k then 0 else 1 + (BitVec.extractLsb' 0 k v).clz.toNat := by
       have hcons : BitVec.extractLsb' 0 (k + 1) v =
-          BitVec.cons (v.getLsbD k) (BitVec.extractLsb' 0 k v) := by
-        apply BitVec.eq_of_getLsbD_eq; intro i hi
-        rw [BitVec.getLsbD_cons]
-        by_cases hik : i = k
-        · subst hik; simp
-        · have hlt : i < k := by omega
-          simp [hik, hlt, hi]
+          BitVec.cons (v.getLsbD k) (BitVec.extractLsb' 0 k v) := by bv_bit_grind
       rw [BitVec.toNat_clz, BitVec.toNat_clz]
       cases hv : v.getLsbD k
       · simp only [Bool.false_eq_true, ↓reduceIte]
@@ -448,13 +307,7 @@ private theorem evCpop64Aux_eq {w : Nat} (hw : w ≤ 64) (v : BitVec w) :
     rw [bit64_lsb_shr_ne0 hk64, BitVec.getLsbD_ofNat]
     simp only [hk64, decide_true, Bool.true_and, BitVec.testBit_toNat]
     have hcons : BitVec.extractLsb' 0 (k + 1) v =
-        BitVec.cons (v.getLsbD k) (BitVec.extractLsb' 0 k v) := by
-      apply BitVec.eq_of_getLsbD_eq; intro i hi
-      rw [BitVec.getLsbD_cons]
-      by_cases hik : i = k
-      · subst hik; simp
-      · have hlt : i < k := by omega
-        simp [hik, hlt, hi]
+        BitVec.cons (v.getLsbD k) (BitVec.extractLsb' 0 k v) := by bv_bit_grind
     have hcpop : (BitVec.extractLsb' 0 (k + 1) v).cpop.toNat =
         (if v.getLsbD k then 1 else 0) + (BitVec.extractLsb' 0 k v).cpop.toNat := by
       rw [hcons, BitVec.cpop_cons]
@@ -485,6 +338,53 @@ theorem evCpop64_eq {w : Nat} (hw : w ≤ 64) (v : BitVec w) :
   rw [ofNat64_and_mask64 hw, evCpop64Aux_eq hw v w 0 (Nat.le_refl _), Nat.zero_add,
     rw_extract_full]
   exact ofNat64_and_mask64 hw v.cpop
+
+theorem evCpop64Aux_add (v : BitVec 64) :
+    ∀ k c d, evCpop64Aux v k (c + d) = evCpop64Aux v k c + d
+  | 0, _, _ => rfl
+  | k + 1, c, d => by
+    unfold evCpop64Aux
+    have : c + d + (if (v >>> k &&& 1#64) != 0#64 then 1 else 0) =
+        (c + (if (v >>> k &&& 1#64) != 0#64 then 1 else 0)) + d := by omega
+    rw [this]; exact evCpop64Aux_add v k _ d
+
+theorem ofInt8_ofBytes_take1 (bs : List UInt8) (k : Nat) (hk : k < bs.length) :
+    BitVec.ofInt 8 (Int.ofBytes (List.take 1 (List.drop k bs))) =
+      BitVec.ofNat 8 (bs[k]'hk).toNat := by
+  rw [List.drop_eq_getElem_cons hk]
+  simp only [List.take_succ_cons, List.take_zero]
+  apply BitVec.eq_of_toNat_eq
+  simp [Int.ofBytes]
+
+theorem u32OfBytesLE_pack (b0 b1 b2 b3 : UInt8) :
+    (BitVec.ofNat 8 b0.toNat).setWidth 32 |||
+      ((BitVec.ofNat 8 b1.toNat).setWidth 32 <<< (8 : Nat)) |||
+      ((BitVec.ofNat 8 b2.toNat).setWidth 32 <<< (16 : Nat)) |||
+      ((BitVec.ofNat 8 b3.toNat).setWidth 32 <<< (24 : Nat)) =
+      BitVec.ofNat 32 (u32OfBytesLE b0 b1 b2 b3) := by
+  have hb0 := b0.toNat_lt; have hb1 := b1.toNat_lt
+  have hb2 := b2.toNat_lt; have hb3 := b3.toNat_lt
+  have hsh8 : ((BitVec.ofNat 8 b1.toNat).setWidth 32 <<< (8 : Nat)).toNat = b1.toNat <<< 8 := by
+    rw [BitVec.toNat_shiftLeft]; simp [Nat.shiftLeft_eq,
+      Nat.mod_eq_of_lt (by omega : b1.toNat * 2 ^ 8 < 2 ^ 32)]
+  have hsh16 : ((BitVec.ofNat 8 b2.toNat).setWidth 32 <<< (16 : Nat)).toNat = b2.toNat <<< 16 := by
+    rw [BitVec.toNat_shiftLeft]; simp [Nat.shiftLeft_eq,
+      Nat.mod_eq_of_lt (by omega : b2.toNat * 2 ^ 16 < 2 ^ 32)]
+  have hsh24 : ((BitVec.ofNat 8 b3.toNat).setWidth 32 <<< (24 : Nat)).toNat = b3.toNat <<< 24 := by
+    rw [BitVec.toNat_shiftLeft]; simp [Nat.shiftLeft_eq,
+      Nat.mod_eq_of_lt (by omega : b3.toNat * 2 ^ 24 < 2 ^ 32)]
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_or, BitVec.toNat_or, BitVec.toNat_or, hsh8, hsh16, hsh24]
+  simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (by omega : b0.toNat < 2 ^ 8),
+    Nat.mod_eq_of_lt (by omega : b0.toNat < 2 ^ 32)]
+  rw [nat_or_shl b0.toNat b1.toNat 8 (by omega),
+    nat_or_shl _ b2.toNat 16 (by omega),
+    nat_or_shl _ b3.toNat 24 (by omega)]
+  unfold u32OfBytesLE
+  have hlt32 : b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * b3.toNat)) < 2 ^ 32 := by
+    omega
+  rw [Nat.mod_eq_of_lt hlt32]; omega
 
 /-! ## 2. Constructing `BVExpr.Assignment` from Validated `var_vals` -/
 

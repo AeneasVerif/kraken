@@ -180,12 +180,8 @@ private theorem kb_getLsbD_bit {w b : Nat} {k0 k1 : BitVec 64} {v : BitVec w}
     (((k0 >>> b) &&& 1#64) ≠ 0#64 → v.getLsbD b = false) ∧
     (((k1 >>> b) &&& 1#64) ≠ 0#64 → v.getLsbD b = true) := by
   have hbit : ∀ x : BitVec 64, ((x >>> b) &&& 1#64) ≠ 0#64 → x.getLsbD b = true := by
-    intro x hne
-    cases hx : x.getLsbD b
-    · exfalso; apply hne; apply BitVec.eq_of_getLsbD_eq; intro j hj
-      cases j with
-      | zero => simp [hx]
-      | succ k => simp [BitVec.getLsbD_and]
+    intro x hne; cases hx : x.getLsbD b
+    · exact absurd (by bv_bit_grind [hx]) hne
     · rfl
   exact ⟨fun h => (hkb hw b hb).1 (hbit k0 h), fun h => (hkb hw b hb).2 (hbit k1 h)⟩
 
@@ -390,38 +386,6 @@ private theorem outDag_bnot_comp_eq {cfg : RwCfg} {s : RwState} {u v : BitVec 32
 
 /-! ## 4. WP Proofs for `rw_opt_bnot`, `rw_opt_gate`, `rw_opt_ite`, `rw_opt_ult_lsb` -/
 
-private abbrev eLet1b {t r : Ty} (c : OpCode [t] [r]) (a : Arg Val t)
-    (k : Tup Val [r] → Expr Val Cont [i32]) : Expr Val Cont [i32] :=
-  Expr.let_ { sig := [t], code := c, args := (a, ()) } k
-
-private abbrev eLet2b {t1 t2 r : Ty} (c : OpCode [t1, t2] [r]) (a1 : Arg Val t1) (a2 : Arg Val t2)
-    (k : Tup Val [r] → Expr Val Cont [i32]) : Expr Val Cont [i32] :=
-  Expr.let_ { sig := [t1, t2], code := c, args := (a1, a2, ()) } k
-
-private abbrev cmp32b (op : CmpOp) : OpCode [i32, i32] [.bool] :=
-  OpCode.cmp op i32 .bool rfl
-
-private abbrev eGrp1b (ts : List Ty) (b : Tup Val ts → Expr Val Cont [i32])
-    (k : Tup Cont [ts] → Expr Val Cont [i32]) : Expr Val Cont [i32] :=
-  Expr.group (fun _ => Blocks.cons (ts := ts) b Blocks.nil) k
-
-private abbrev ldBbOff3b (ndPtr : BitVec 64) (bb : BitVec 64) (off : BitVec 64)
-    (k : BitVec 32 → Expr Val Cont [i32]) : Expr Val Cont [i32] :=
-  eLet2b (OpCode.add i64) (.var bb) (.imm off) fun p1 =>
-  eLet2b (OpCode.mul i64) (.var p1.fst) (.imm 4) fun p2 =>
-  eLet2b (OpCode.add i64) (.var ndPtr) (.var p2.fst) fun p3 =>
-  Expr.load i32 (.var p3.fst) k
-
-private abbrev ldNdOff3b (ndPtr : BitVec 64) (idx : BitVec 32) (off : BitVec 64)
-    (k : BitVec 32 → Expr Val Cont [i32]) : Expr Val Cont [i32] :=
-  eLet1b (OpCode.zext 32 64) (.var idx) fun p0 =>
-  eLet2b (OpCode.mul i64) (.var p0.fst) (.imm 5) fun p1 =>
-  ldBbOff3b ndPtr p1.fst off k
-
-private abbrev emitBconstRet3b (stPtr : BitVec 64) (v : BitVec 32) : Expr Val Cont [i32] :=
-  Expr.call (as := [i64, i32]) (bs := [i32]) "rw_emit_bconst"
-    (.var stPtr, .imm v, ()) fun r => Expr.ret (.var r.fst, ())
-
 public theorem rw_opt_bnot_wp (Γ : Env)
     (hBConst : Γ.Has "rw_emit_bconst" rwEmitBconstSpec)
     (hRaw : Γ.Has "rw_emit_raw" rwEmitRawSpec) :
@@ -498,20 +462,22 @@ private theorem outDag_bconst_of_beq {cfg : RwCfg} {s : RwState} {x : BitVec 32}
 
 private abbrev gateXorBeqArmExpr (cfg : RwCfg) (a b : BitVec 32) (comp a_is_c b_is_c : Bool)
     (eqImm compImm idImm : BitVec 32) (JF3 : Cont []) : Expr Val Cont [i32] :=
-  eLet2b (cmp32b .eq) (.var a) (.var b) fun p0 =>
-  Expr.jnz (.var p0.fst) (emitBconstRet3b cfg.stPtr eqImm)
-    (Expr.jnz (.var comp) (emitBconstRet3b cfg.stPtr compImm)
+  eLet2 (cmp32 .eq) (.var a) (.var b) fun p0 =>
+  Expr.jnz (.var p0.fst)
+    (callRet [i64, i32] "rw_emit_bconst" (.var cfg.stPtr, .imm eqImm, ()))
+    (Expr.jnz (.var comp)
+      (callRet [i64, i32] "rw_emit_bconst" (.var cfg.stPtr, .imm compImm, ()))
       (Expr.jnz (.var a_is_c)
-        (eGrp1b [i32] (fun r => Expr.ret (.var r.fst, ())) fun Js =>
-          ldBbOff3b cfg.outNdPtr (BitVec.setWidth 64 a * 5#64) 2 fun ld =>
-          eLet2b (cmp32b .eq) (.var ld) (.imm idImm) fun p1 =>
+        (eGrp1 [i32] (fun r => Expr.ret (.var r.fst, ())) fun Js =>
+          ldBbOffExpr cfg.outNdPtr (BitVec.setWidth 64 a * 5#64) 2 fun ld =>
+          eLet2 (cmp32 .eq) (.var ld) (.imm idImm) fun p1 =>
           Expr.jnz (.var p1.fst) (Expr.jump Js.fst (.var b, ()))
             (Expr.call (as := [i64, i32]) (bs := [i32]) "rw_opt_bnot"
               (.var cfg.stPtr, .var b, ()) fun r => Expr.jump Js.fst (.var r.fst, ())))
         (Expr.jnz (.var b_is_c)
-          (eGrp1b [i32] (fun r => Expr.ret (.var r.fst, ())) fun Js =>
-            ldBbOff3b cfg.outNdPtr (BitVec.setWidth 64 b * 5#64) 2 fun ld =>
-            eLet2b (cmp32b .eq) (.var ld) (.imm idImm) fun p1 =>
+          (eGrp1 [i32] (fun r => Expr.ret (.var r.fst, ())) fun Js =>
+            ldBbOffExpr cfg.outNdPtr (BitVec.setWidth 64 b * 5#64) 2 fun ld =>
+            eLet2 (cmp32 .eq) (.var ld) (.imm idImm) fun p1 =>
             Expr.jnz (.var p1.fst) (Expr.jump Js.fst (.var a, ()))
               (Expr.call (as := [i64, i32]) (bs := [i32]) "rw_opt_bnot"
                 (.var cfg.stPtr, .var a, ()) fun r => Expr.jump Js.fst (.var r.fst, ())))
@@ -519,7 +485,7 @@ private abbrev gateXorBeqArmExpr (cfg : RwCfg) (a b : BitVec 32) (comp a_is_c b_
 
 private abbrev gateXorBeqExpr (cfg : RwCfg) (op a b : BitVec 32) (comp a_is_c b_is_c : Bool)
     (JF3 : Cont []) : Expr Val Cont [i32] :=
-  eLet2b (cmp32b .eq) (.var op) (.imm 28) fun p =>
+  eLet2 (cmp32 .eq) (.var op) (.imm 28) fun p =>
   Expr.jnz (.var p.fst)
     (gateXorBeqArmExpr cfg a b comp a_is_c b_is_c 0 1 0 JF3)
     (gateXorBeqArmExpr cfg a b comp a_is_c b_is_c 1 0 1 JF3)
@@ -667,25 +633,25 @@ private theorem opt_gate_xor_beq_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
 
 private abbrev gateOrXorBeqExpr (cfg : RwCfg) (op a b : BitVec 32) (comp a_is_c b_is_c : Bool)
     (JF2 : Cont []) : Expr Val Cont [i32] :=
-  eLet2b (cmp32b .eq) (.var op) (.imm 30) fun p0 =>
+  eLet2 (cmp32 .eq) (.var op) (.imm 30) fun p0 =>
   Expr.jnz (.var p0.fst)
-    (eLet2b (cmp32b .eq) (.var a) (.var b) fun p1 =>
+    (eLet2 (cmp32 .eq) (.var a) (.var b) fun p1 =>
     Expr.jnz (.var p1.fst) (Expr.ret (.var a, ()))
-      (Expr.jnz (.var comp) (emitBconstRet3b cfg.stPtr 1)
+      (Expr.jnz (.var comp) (callRet [i64, i32] "rw_emit_bconst" (.var cfg.stPtr, .imm 1, ()))
         (Expr.jnz (.var a_is_c)
-          (eGrp1b [i32] (fun r => Expr.ret (.var r.fst, ())) fun Js =>
-            ldBbOff3b cfg.outNdPtr (BitVec.setWidth 64 a * 5#64) 2 fun ld =>
-            eLet2b (cmp32b .eq) (.var ld) (.imm 1) fun p2 =>
+          (eGrp1 [i32] (fun r => Expr.ret (.var r.fst, ())) fun Js =>
+            ldBbOffExpr cfg.outNdPtr (BitVec.setWidth 64 a * 5#64) 2 fun ld =>
+            eLet2 (cmp32 .eq) (.var ld) (.imm 1) fun p2 =>
             Expr.jnz (.var p2.fst) (Expr.jump Js.fst (.var a, ()))
               (Expr.jump Js.fst (.var b, ())))
           (Expr.jnz (.var b_is_c)
-            (eGrp1b [i32] (fun r => Expr.ret (.var r.fst, ())) fun Js =>
-              ldBbOff3b cfg.outNdPtr (BitVec.setWidth 64 b * 5#64) 2 fun ld =>
-              eLet2b (cmp32b .eq) (.var ld) (.imm 1) fun p2 =>
+            (eGrp1 [i32] (fun r => Expr.ret (.var r.fst, ())) fun Js =>
+              ldBbOffExpr cfg.outNdPtr (BitVec.setWidth 64 b * 5#64) 2 fun ld =>
+              eLet2 (cmp32 .eq) (.var ld) (.imm 1) fun p2 =>
               Expr.jnz (.var p2.fst) (Expr.jump Js.fst (.var b, ()))
                 (Expr.jump Js.fst (.var a, ())))
             (Expr.jump JF2 ())))))
-    (eGrp1b [] (fun _ => Expr.jump JF2 ()) fun Js =>
+    (eGrp1 [] (fun _ => Expr.jump JF2 ()) fun Js =>
       gateXorBeqExpr cfg op a b comp a_is_c b_is_c Js.fst)
 
 private theorem opt_gate_or_xor_beq_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
@@ -947,13 +913,13 @@ private abbrev iteBothConstExpr (cfg : RwCfg) (d l r : BitVec 32) (lc rc : Bool)
     (JE1 : Cont []) : Expr Val Cont [i32] :=
   Expr.jnz (.var lc)
     (Expr.jnz (.var rc)
-      (ldNdOff3b cfg.outNdPtr l 2 fun vl =>
-      ldNdOff3b cfg.outNdPtr r 2 fun vr =>
-      eLet2b (cmp32b .eq) (.var vl) (.var vr) fun p0 =>
+      (ldNdOffExpr cfg.outNdPtr l 2 fun vl =>
+      ldNdOffExpr cfg.outNdPtr r 2 fun vr =>
+      eLet2 (cmp32 .eq) (.var vl) (.var vr) fun p0 =>
       Expr.jnz (.var p0.fst) (Expr.ret (.var l, ()))
-        (eGrp1b [i32] (fun res => Expr.ret (.var res.fst, ())) fun Js =>
-          ldNdOff3b cfg.outNdPtr l 2 fun vl2 =>
-          eLet2b (cmp32b .ne) (.var vl2) (.imm 0) fun p1 =>
+        (eGrp1 [i32] (fun res => Expr.ret (.var res.fst, ())) fun Js =>
+          ldNdOffExpr cfg.outNdPtr l 2 fun vl2 =>
+          eLet2 (cmp32 .ne) (.var vl2) (.imm 0) fun p1 =>
           Expr.jnz (.var p1.fst) (Expr.jump Js.fst (.var d, ()))
             (Expr.call (as := [i64, i32]) (bs := [i32]) "rw_opt_bnot"
               (.var cfg.stPtr, .var d, ()) fun res => Expr.jump Js.fst (.var res.fst, ()))))
