@@ -127,7 +127,11 @@ class TestSelectTests(unittest.TestCase):
         )
         self.assertEqual(
             st.select_suites(["LeanQbe/T/Examples/Kissat/Src/Full.lean"]),
-            ["bash ./bench/kissat/build_c0_direct.sh --asan"],
+            ["python3 -B ./bench/kissat/check_fidelity_sentinels.py --tier1 --asan-smoke"],
+        )
+        self.assertEqual(
+            st.select_suites(["bench/kissat/work_sizing.h"]),
+            ["python3 -B ./bench/kissat/check_fidelity_sentinels.py --tier1 --asan-smoke"],
         )
         self.assertEqual(
             st.select_suites(["LeanQbe/T/Examples/Kissat/Solver.lean"]),

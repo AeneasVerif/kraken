@@ -189,14 +189,19 @@ static void print_extended_telemetry(const uint64_t *hdr, size_t work_len, uintp
 
 static void print_full_telemetry(
     const char *path, uint64_t got, double ms,
-    const uint64_t *hdr, size_t work_len, uintptr_t pad,
-    int m2_alias, int ext_tel, const kissat_ref_stats_t *kref) {
+    const uint64_t *hdr, const uint64_t *m6_ext,
+    size_t work_init_bytes, size_t work_len, uint64_t oom_retries,
+    uintptr_t pad, int m2_alias, int ext_tel, const kissat_ref_stats_t *kref) {
   uint64_t z[144];
   const uint64_t *h = z;
   memset(z, 0, sizeof(z));
   if (work_len >= pad + FULL_HDR_BYTES) {
     h = hdr;
   }
+  uint64_t decisions = m6_ext ? (m6_ext[1] & 0x00FFFFFFFFFFFFFFULL) : 0ULL;
+  uint64_t wm4 = m6_ext ? (m6_ext[25] >> 32) : 0ULL;
+  uint64_t bigbig = (wm4 >> 1) & 1ULL;
+  uint64_t backbone_comps = (wm4 >> 2) & 0xFFFFULL;
   const char *slot140 = m2_alias ? "last_probe_ticks" : "fwd_sub";
   const char *slot141 = m2_alias ? "last_elim_ticks" : "fwd_str";
   printf(
@@ -209,7 +214,11 @@ static void print_full_telemetry(
       "\totfs=%llu\teager_sub=%llu\tprobings=%llu\teliminations=%llu\telim_bound=%llu"
       "\thbr=%llu\ttrans=%llu\tviv=%llu\tsubst=%llu"
       "\tcong=%llu\tsweep=%llu\tbve=%llu\tbce=%llu"
-      "\tbva=%llu\twalks=%llu\t%s=%llu\t%s=%llu",
+      "\tbva=%llu\twalks=%llu\t%s=%llu\t%s=%llu"
+      "\twork_init_bytes=%llu\twork_final_bytes=%llu\toom_retries=%llu"
+      "\text_cap=%llu\text_len=%llu\tscr_cap=%llu"
+      "\twcap=%llu\tarena_cap=%llu\tdecisions=%llu"
+      "\tbigbig=%llu\tbackbone_comps=%llu",
       path, (unsigned long long)got, ms,
       (unsigned long long)h[42], (unsigned long long)h[43], (unsigned long long)h[44],
       (unsigned long long)h[61], (unsigned long long)h[62], (unsigned long long)h[63],
@@ -227,7 +236,13 @@ static void print_full_telemetry(
       (unsigned long long)h[137],
       (unsigned long long)h[138], (unsigned long long)h[139],
       slot140, (unsigned long long)h[140],
-      slot141, (unsigned long long)h[141]);
+      slot141, (unsigned long long)h[141],
+      (unsigned long long)work_init_bytes,
+      (unsigned long long)work_len,
+      (unsigned long long)oom_retries,
+      (unsigned long long)h[113], (unsigned long long)h[114], (unsigned long long)h[116],
+      (unsigned long long)h[5], (unsigned long long)h[4], (unsigned long long)decisions,
+      (unsigned long long)bigbig, (unsigned long long)backbone_comps);
   if (ext_tel) {
     print_extended_telemetry(hdr, work_len, pad);
   }
@@ -317,6 +332,7 @@ int main(int argc, char **argv) {
   int m2_alias = 0;
   int poison_work = 0;
   int adaptive_work = 0;
+  size_t force_init_mb = 0;
   int no_verify = 0;
   int print_model = 0;
   const char *dump_model_path = NULL;
@@ -353,6 +369,15 @@ int main(int argc, char **argv) {
     } else if (strcmp(argv[argi], "--adaptive-work") == 0) {
       adaptive_work = 1;
       argi++;
+    } else if (strcmp(argv[argi], "--force-init-mb") == 0 && argi + 1 < argc) {
+      char *endp = NULL;
+      unsigned long long mb = strtoull(argv[argi + 1], &endp, 10);
+      if (!argv[argi + 1][0] || (endp && *endp) || mb == 0ULL) {
+        fprintf(stderr, "ERROR: --force-init-mb expects a positive integer MB\n");
+        return 2;
+      }
+      force_init_mb = (size_t)mb;
+      argi += 2;
     } else if (strcmp(argv[argi], "--no-verify") == 0) {
       no_verify = 1;
       argi++;
@@ -373,8 +398,8 @@ int main(int argc, char **argv) {
     fprintf(stderr,
             "usage: %s [--telemetry|--plain-telemetry|--full-telemetry|--full-telemetry-m2|"
             "--extended-telemetry|--extended-telemetry-m2]"
-            " [--m2] [--poison-work] [--adaptive-work] [--no-verify] [--print-model]"
-            " [--dump-model <path>] [--kissat <bin>] <work_bytes> <fuel> <cnf>...\n",
+            " [--m2] [--poison-work] [--adaptive-work] [--force-init-mb <MB>] [--no-verify]"
+            " [--print-model] [--dump-model <path>] [--kissat <bin>] <work_bytes> <fuel> <cnf>...\n",
             argv[0]);
     return 2;
   }
@@ -389,9 +414,18 @@ int main(int argc, char **argv) {
     guarded_buf_t gc = adaptive_work
         ? alloc_guarded_thp(raw, cnf_len, 0, kissat_should_disable_thp(cnf_len))
         : alloc_guarded(raw, cnf_len, 0);
-    size_t work_len = adaptive_work
-        ? kissat_initial_work_bytes(cnf_len, max_work_len)
-        : max_work_len;
+    size_t work_len = max_work_len;
+    if (adaptive_work) {
+      if (force_init_mb > 0u) {
+        size_t max_mb = ((size_t)-1) >> 20;
+        size_t forced = (force_init_mb > max_mb) ? (size_t)-1 : (force_init_mb << 20);
+        work_len = (forced > max_work_len) ? max_work_len : forced;
+      } else {
+        work_len = kissat_initial_work_bytes(cnf_len, max_work_len);
+      }
+    }
+    size_t work_init_bytes = work_len;
+    uint64_t oom_retries = 0ULL;
     guarded_buf_t gw;
     uint64_t got = 0ULL;
 
@@ -419,6 +453,7 @@ int main(int argc, char **argv) {
       if (next_len == 0u) break;
       free_guarded(gw);
       work_len = next_len;
+      oom_retries++;
     }
     clock_gettime(CLOCK_MONOTONIC, &t1);
     double ms = (double)(t1.tv_sec - t0.tv_sec) * 1000.0 +
@@ -426,12 +461,14 @@ int main(int argc, char **argv) {
     uintptr_t wp = (uintptr_t)gw.ptr;
     uintptr_t pad = (wp & 7u) ? (8u - (wp & 7u)) : 0u;
     const uint64_t *hdr = (const uint64_t *)(gw.ptr + pad);
+    const uint64_t *m6_ext = NULL;
     if (work_len >= pad + 8ULL && hdr[0] == 0x4D36484452455831ULL) {
       /* M6 extended work header (`FullM6Hdr`, "M6HDREX1"): `FullHdr` starts at word 288. */
       if (work_len < pad + 288ULL * 8ULL) {
         fprintf(stderr, "FAIL %s: truncated M6 header\n", path);
         return 1;
       }
+      m6_ext = hdr;
       pad += 288ULL * 8ULL;
       hdr = hdr + 288;
     }
@@ -488,7 +525,9 @@ int main(int argc, char **argv) {
     uint64_t conflicts = 0, learned = 0, min_rem = 0;
     if (full_tel) {
       kissat_ref_stats_t kref = run_kissat_ref(kissat_bin, path);
-      print_full_telemetry(path, got, ms, hdr, work_len, pad, m2_alias, ext_tel, &kref);
+      print_full_telemetry(
+          path, got, ms, hdr, m6_ext, work_init_bytes, work_len, oom_retries,
+          pad, m2_alias, ext_tel, &kref);
     } else if (plain_tel) {
       uint64_t rst = 0, red = 0, rph = 0, sw = 0;
       if (work_len >= pad + 768ULL) {

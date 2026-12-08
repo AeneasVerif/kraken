@@ -25,7 +25,8 @@ extern uint64_t kissat_solve_bytes(const uint8_t *cnf_ptr, uint64_t cnf_len,
 static int usage(const char *msg) {
   if (msg) fprintf(stderr, "kissat-leanqbe: %s\n", msg);
   fprintf(stderr,
-          "usage: kissat-leanqbe [--work-mb <MB>] [--fuel <N>] [-n|--no-model] <input.cnf | ->\n");
+          "usage: kissat-leanqbe [--work-mb <MB>] [--fuel <N>] [-n|--no-model] [--stats]"
+          " <input.cnf | ->\n");
   return 1;
 }
 
@@ -137,14 +138,66 @@ static void print_dimacs_model(const int8_t *vals, uint64_t mv) {
 }
 #endif
 
+static void emit_cli_stats(
+    const guarded_map_t *work, size_t work_init_bytes, uint64_t oom_retries) {
+  uint64_t oom = 0ULL, ext_cap = 0ULL, scr_cap = 0ULL, wcap = 0ULL, arena_cap = 0ULL;
+  uint64_t bigbig = 0ULL, decisions = 0ULL, conflicts = 0ULL, search_ticks = 0ULL;
+  if (work && work->ptr) {
+    uintptr_t wp = (uintptr_t)work->ptr;
+    size_t pad = (wp & 7u) ? (size_t)(8u - (wp & 7u)) : 0u;
+    if (work->len >= pad) {
+      const uint8_t *p = work->ptr + pad;
+      size_t avail = work->len - pad;
+#if !defined(KISSAT_CLI_PLAIN_LAYOUT) || !KISSAT_CLI_PLAIN_LAYOUT
+      if (avail >= 288u * 8u && kissat_read_hdr_u64(p, 0u) == KISSAT_M6_HDR_MAGIC) {
+        decisions = kissat_read_hdr_u64(p, 1u) & UINT64_C(0x00FFFFFFFFFFFFFF);
+        bigbig = ((kissat_read_hdr_u64(p, 25u) >> 32) >> 1) & 1ULL;
+        p += 288u * 8u;
+        avail -= 288u * 8u;
+      }
+#endif
+      if (avail >= 6u * 8u) {
+        arena_cap = kissat_read_hdr_u64(p, 4u);
+        wcap = kissat_read_hdr_u64(p, 5u);
+      }
+      if (avail >= 43u * 8u) conflicts = kissat_read_hdr_u64(p, 42u);
+      if (avail >= 76u * 8u) search_ticks = kissat_read_hdr_u64(p, 75u);
+      if (avail >= 96u * 8u) oom = kissat_read_hdr_u64(p, 95u);
+      if (avail >= 117u * 8u) {
+        ext_cap = kissat_read_hdr_u64(p, 113u);
+        scr_cap = kissat_read_hdr_u64(p, 116u);
+      }
+    }
+  }
+  fprintf(stderr,
+          "c leanqbe_stats work_init=%llu work_final=%llu oom_retries=%llu oom=%llu "
+          "ext_cap=%llu scr_cap=%llu wcap=%llu arena_cap=%llu bigbig=%llu "
+          "decisions=%llu conflicts=%llu search_ticks=%llu\n",
+          (unsigned long long)work_init_bytes,
+          (unsigned long long)(work ? work->len : 0u),
+          (unsigned long long)oom_retries,
+          (unsigned long long)oom,
+          (unsigned long long)ext_cap,
+          (unsigned long long)scr_cap,
+          (unsigned long long)wcap,
+          (unsigned long long)arena_cap,
+          (unsigned long long)bigbig,
+          (unsigned long long)decisions,
+          (unsigned long long)conflicts,
+          (unsigned long long)search_ticks);
+}
+
 int main(int argc, char **argv) {
   uint64_t work_mb = KISSAT_WORK_DEFAULT_MB, fuel = 1000000000000000ULL;
   int no_model = 0;
+  int print_stats = 0;
   const char *path = NULL;
   for (int i = 1; i < argc; i++) {
     if (!strcmp(argv[i], "-h") || !strcmp(argv[i], "--help")) { usage(NULL); return 0; }
     if (!strcmp(argv[i], "-n") || !strcmp(argv[i], "--no-model")) {
       no_model = 1;
+    } else if (!strcmp(argv[i], "--stats")) {
+      print_stats = 1;
     } else if (!strcmp(argv[i], "--work-mb")) {
       if (++i >= argc || !parse_u64(argv[i], &work_mb) || !work_mb || work_mb > (1u << 20))
         return usage("--work-mb expects an integer in [1, 1048576]");
@@ -179,6 +232,8 @@ int main(int argc, char **argv) {
 
   size_t max_work_len = (size_t)work_mb << 20;
   size_t work_len = kissat_initial_work_bytes(cnf_len, max_work_len);
+  size_t work_init_bytes = work_len;
+  uint64_t oom_retries = 0ULL;
   guarded_map_t work = {NULL, 0u, NULL, 0u};
   uint64_t r = 0ULL;
   for (;;) {
@@ -194,8 +249,10 @@ int main(int argc, char **argv) {
     if (next_len == 0u) break;
     unmap_guarded(&work);
     work_len = next_len;
+    oom_retries++;
   }
   if (r == 20) {
+    if (print_stats) emit_cli_stats(&work, work_init_bytes, oom_retries);
     unmap_guarded(&work);
     unmap_guarded(&cnf);
     puts("s UNSATISFIABLE");
@@ -205,6 +262,7 @@ int main(int argc, char **argv) {
   /* SAT (r == 10) is intentionally uncertified for UNSAT-only inprocessing solvers. */
   (void)no_model;
   if (r == 10) {
+    if (print_stats) emit_cli_stats(&work, work_init_bytes, oom_retries);
     unmap_guarded(&work);
     unmap_guarded(&cnf);
     puts("s UNKNOWN");
@@ -213,6 +271,7 @@ int main(int argc, char **argv) {
 #else
   if (r == 10) {
     if (no_model) {
+      if (print_stats) emit_cli_stats(&work, work_init_bytes, oom_retries);
       unmap_guarded(&work);
       unmap_guarded(&cnf);
       puts("s SATISFIABLE");
@@ -258,11 +317,13 @@ int main(int argc, char **argv) {
     }
     puts("s SATISFIABLE");
     print_dimacs_model((const int8_t *)vals_ptr, mv);
+    if (print_stats) emit_cli_stats(&work, work_init_bytes, oom_retries);
     unmap_guarded(&work);
     unmap_guarded(&cnf);
     return 10;
   }
 #endif
+  if (print_stats) emit_cli_stats(&work, work_init_bytes, oom_retries);
   unmap_guarded(&work);
   unmap_guarded(&cnf);
   puts("s UNKNOWN");

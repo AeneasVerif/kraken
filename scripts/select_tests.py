@@ -33,7 +33,7 @@ SUITE_ORDER: tuple[str, ...] = (
     "./tools/lrat/test_lrat_check.sh",
     "./test/t_bignum/run.sh",
     "./test/t_chacha/run.sh",
-    "bash ./bench/kissat/build_c0_direct.sh --asan",
+    "python3 -B ./bench/kissat/check_fidelity_sentinels.py --tier1 --asan-smoke",
     "./test/kissat/run.sh",
     "./test/kissat/test_cli_solver.sh",
     "./test/cec/run_smoke.sh",
@@ -242,7 +242,9 @@ def select_suites(
             if f.startswith("test/kissat/") or KISSAT_SUITE_FILES_RE.fullmatch(f):
                 selected.add("./test/kissat/run.sh")
             else:
-                selected.add("bash ./bench/kissat/build_c0_direct.sh --asan")
+                selected.add(
+                    "python3 -B ./bench/kissat/check_fidelity_sentinels.py --tier1 --asan-smoke"
+                )
         elif (
             f in ("LeanQbe/T/PrintC.lean", "LeanQbe/T/Runtime/tqbe_rt.h")
             or f.startswith("test/c/")
