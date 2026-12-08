@@ -97,6 +97,31 @@ private theorem prob_node_kind_is_of_int {prob : SundanceProb} {tid arithSort : 
   refine ⟨hlt, n, hn, sr, hsr, ?_⟩
   by_cases ha : arithSort = 0 <;> simp [ArithSortKindOk, ha, hk]
 
+private abbrev AccBounds (accWs : List (BitVec 64)) (nVars : Nat) : Prop :=
+  ∀ v < nVars, -0x10000000000000 < (accWs.getD v 0#64).toInt ∧
+    (accWs.getD v 0#64).toInt < 0x10000000000000
+
+private abbrev StkKinds (prob : SundanceProb) (stkWs : List (BitVec 64)) (sp arithSort : Nat) :
+    Prop :=
+  ∀ i < sp, prob_node_kind_is prob (stkWs.getD (2 * i) 0#64).toNat arithSort
+
+private abbrev LinConsEq (prob : SundanceProb) (vmapBytes : List UInt8)
+    (rootTid scale : BitVec 64) (nVars arithSort sp : Nat)
+    (accWs0 accWs stkWs : List (BitVec 64)) : Prop :=
+  ∀ (M : Model (probToSig prob)) (ρ : VarEnv M),
+    let _ : RealField M.R := M.realField
+    let vmap := vmapListFromBytes vmapBytes nVars
+    if arithSort = 0 then
+      evalLinAcc (mkLfkIntCtx prob M ρ vmap nVars) (accWs.map BitVec.toInt) nVars +
+        evalLinStack (evalIntNode prob M ρ) (stkPairs stkWs sp) =
+      evalLinAcc (mkLfkIntCtx prob M ρ vmap nVars) (accWs0.map BitVec.toInt) nVars +
+        scale.toInt • evalIntNode prob M ρ rootTid.toNat
+    else
+      evalLinAcc (mkLfkRealCtx prob M ρ vmap nVars) (accWs.map BitVec.toInt) nVars +
+        evalLinStack (evalRealNode prob M ρ) (stkPairs stkWs sp) =
+      evalLinAcc (mkLfkRealCtx prob M ρ vmap nVars) (accWs0.map BitVec.toInt) nVars +
+        scale.toInt • evalRealNode prob M ρ rootTid.toNat
+
 private def LinStateOk (prob : SundanceProb) (probBytes vmapBytes : List UInt8)
     (probPtr vmapPtr scratchPtr : BitVec 64)
     (rootTid scale : BitVec 64) (nVars arithSort : Nat)
@@ -105,25 +130,10 @@ private def LinStateOk (prob : SundanceProb) (probBytes vmapBytes : List UInt8)
   sp ≤ 64 ∧
   ∃ (accWs stkWs : List (BitVec 64)),
     accWs.length = nVars ∧ stkWs.length = 128 ∧
-    (bytes probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆
-      array (t := i64) scratchPtr accWs ⋆
+    (bytes probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆ array (t := i64) scratchPtr accWs ⋆
       array (t := i64) (scratchPtr + BitVec.ofNat 64 (8 * nVars)) stkWs ⋆ R) m ∧
-    (∀ v < nVars, -0x10000000000000 < (accWs.getD v 0#64).toInt ∧
-      (accWs.getD v 0#64).toInt < 0x10000000000000) ∧
-    (∀ i < sp, prob_node_kind_is prob (stkWs.getD (2 * i) 0#64).toNat arithSort) ∧
-    (∀ (M : Model (probToSig prob)) (ρ : VarEnv M),
-      let _ : RealField M.R := M.realField
-      let vmap := vmapListFromBytes vmapBytes nVars
-      if arithSort = 0 then
-        evalLinAcc (mkLfkIntCtx prob M ρ vmap nVars) (accWs.map BitVec.toInt) nVars +
-          evalLinStack (evalIntNode prob M ρ) (stkPairs stkWs sp) =
-        evalLinAcc (mkLfkIntCtx prob M ρ vmap nVars) (accWs0.map BitVec.toInt) nVars +
-          scale.toInt • evalIntNode prob M ρ rootTid.toNat
-      else
-        evalLinAcc (mkLfkRealCtx prob M ρ vmap nVars) (accWs.map BitVec.toInt) nVars +
-          evalLinStack (evalRealNode prob M ρ) (stkPairs stkWs sp) =
-        evalLinAcc (mkLfkRealCtx prob M ρ vmap nVars) (accWs0.map BitVec.toInt) nVars +
-          scale.toInt • evalRealNode prob M ρ rootTid.toNat)
+    AccBounds accWs nVars ∧ StkKinds prob stkWs sp arithSort ∧
+    LinConsEq prob vmapBytes rootTid scale nVars arithSort sp accWs0 accWs stkWs
 
 private def LinAccumInv (prob : SundanceProb) (probBytes vmapBytes : List UInt8)
     (probPtr vmapPtr scratchPtr : BitVec 64)
@@ -261,17 +271,16 @@ private theorem probTyped_arith_children {prob : SundanceProb} (htyp : ProbTyped
   have getLt : ∀ {id : Nat} {c : NodeRec}, prob.nodes[id]? = some c → id < prob.nodes.size := by
     intro id c hc
     cases Nat.lt_or_ge id prob.nodes.size with
-    | inl h => exact h
-    | inr h => rw [Array.getElem?_eq_none h] at hc; cases hc
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · rintro ⟨har, hop⟩; rw [har] at hbody
-    obtain ⟨c0, hc0, sk0, hsk0, hcs⟩ := hbody
+    | inl h => exact h | inr h => rw [Array.getElem?_eq_none h] at hc; cases hc
+  have h1 : ∀ {k : Nat} {op : NodeOp},
+      (nd.ar = .inline1 ∧ nd.op = op.toUInt16) →
+      (match op with | .intNegOp | .toReal => k = 0 | .realNegOp => k = 1 | _ => False) →
+      prob_node_kind_is prob nd.a0.toNat k := by
+    intro k op ⟨har, hop⟩ hk; rw [har] at hbody; obtain ⟨c0, hc0, sk0, hsk0, hcs⟩ := hbody
     rw [hop, NodeOp.ofUInt16?_toUInt16] at hcs
-    exact ⟨getLt hc0, c0, hc0, sk0, hsk0, by simp [ArithSortKindOk, hcs.1]⟩
-  · rintro ⟨har, hop⟩; rw [har] at hbody
-    obtain ⟨c0, hc0, sk0, hsk0, hcs⟩ := hbody
-    rw [hop, NodeOp.ofUInt16?_toUInt16] at hcs
-    exact ⟨getLt hc0, c0, hc0, sk0, hsk0, by simp [ArithSortKindOk, hcs.1]⟩
+    cases op <;> simp at hk <;> subst hk <;>
+      exact ⟨getLt hc0, c0, hc0, sk0, hsk0, by simp [ArithSortKindOk, hcs.1]⟩
+  refine ⟨fun h => h1 h rfl, fun h => h1 h rfl, ?_, ?_, ?_, ?_, fun h => h1 h rfl⟩
   · rintro ⟨har, hop⟩; rw [har] at hbody
     obtain ⟨c0, c1, hc0, hc1, sk0, sk1, hsk0, hsk1, hcs⟩ := hbody
     rcases hop with hp | hp | hp <;> (
@@ -284,22 +293,16 @@ private theorem probTyped_arith_children {prob : SundanceProb} (htyp : ProbTyped
       rw [hp, NodeOp.ofUInt16?_toUInt16] at hcs
       exact ⟨⟨getLt hc0, c0, hc0, sk0, hsk0, by simp [ArithSortKindOk, hcs.1]⟩,
              ⟨getLt hc1, c1, hc1, sk1, hsk1, by simp [ArithSortKindOk, hcs.2.1]⟩⟩)
-  · rintro ⟨har, hop⟩; rw [har] at hbody
-    obtain ⟨hpb, hcs⟩ := hbody
+  · rintro ⟨har, hop⟩; rw [har] at hbody; obtain ⟨hpb, hcs⟩ := hbody
     rw [hop, NodeOp.ofUInt16?_toUInt16] at hcs
     exact ⟨hpb, fun k hk => by
       obtain ⟨pk, hpk, ck, hck, sk, hsk, hi⟩ := hcs.2 k hk
       exact ⟨pk, hpk, getLt hck, ck, hck, sk, hsk, by simp [ArithSortKindOk, hi]⟩⟩
-  · rintro ⟨har, hop⟩; rw [har] at hbody
-    obtain ⟨hpb, hcs⟩ := hbody
+  · rintro ⟨har, hop⟩; rw [har] at hbody; obtain ⟨hpb, hcs⟩ := hbody
     rw [hop, NodeOp.ofUInt16?_toUInt16] at hcs
     exact ⟨hpb, fun k hk => by
       obtain ⟨pk, hpk, ck, hck, sk, hsk, hr⟩ := hcs.2 k hk
       exact ⟨pk, hpk, getLt hck, ck, hck, sk, hsk, by simp [ArithSortKindOk, hr]⟩⟩
-  · rintro ⟨har, hop⟩; rw [har] at hbody
-    obtain ⟨c0, hc0, sk0, hsk0, hcs⟩ := hbody
-    rw [hop, NodeOp.ofUInt16?_toUInt16] at hcs
-    exact ⟨getLt hc0, c0, hc0, sk0, hsk0, by simp [ArithSortKindOk, hcs.1]⟩
 
 private theorem lin_extract_list_eq {prob : SundanceProb} {a0 a1 : Nat}
     (hpb : a0 + a1 ≤ prob.pool.size) :
@@ -411,24 +414,6 @@ private theorem wp_if_and_eq_and_lt_split {Γ : Env} {Q : Post [i64]} {X : XPost
     · tactic => exact trivial
     · tactic => exact trivial
 
-private theorem wp_ternary_eq0 {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
-    {a vT vF : BitVec 64} {body : Tup Val [i64] → Expr Val Cont [i64]}
-    (hBody : wp Γ Q X (body (if a = 0#64 then vT else vF, ())) m) :
-    wp Γ Q X (.group (sig := [[i64]]) (fun _ => .cons body .nil)
-      fun ⟨J, ⟨⟩⟩ =>
-        .let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var a, Arg.imm 0, ())) fun ⟨c, ⟨⟩⟩ =>
-          .jnz (Arg.var c) (.jump J (Arg.imm vT, ())) (.jump J (Arg.imm vF, ()))) m := by
-  refine wp_join_grp_mem (fun (v, ()) => v = if a = 0#64 then vT else vF)
-    (fun (_, ()) hv => hv ▸ hBody) fun J hJ => ?_
-  sym =>
-    fsteps_nogrp
-    · tactic =>
-        have h : a = 0#64 := by assumption
-        simp only [h, ↓reduceIte]
-    · tactic =>
-        have h : a ≠ 0#64 := by assumption
-        simp only [h, ↓reduceIte]
-
 private theorem wp_ternary_eq1 {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     {a vT vF : BitVec 64} {body : Tup Val [i64] → Expr Val Cont [i64]}
     (hBody : wp Γ Q X (body (if a = 1#64 then vT else vF, ())) m) :
@@ -532,6 +517,25 @@ private theorem wp_lin_read_const_at {Γ : Env} {Q : Post [i64]} {X : XPost} {m 
       ⟨prob, probBytes, R, hm, hprob, hwf, htyp, hno, hlo, hnl, htid, has, fun r hr => hk r hr⟩,
     fun _ _ h => h, fun _ _ _ _ h => h⟩
 
+private def LinConsPop (prob : SundanceProb) (vmapBytes : List UInt8)
+    (rootTid scale tidBv scBv : BitVec 64) (nVars arithSort sp : Nat)
+    (accWs0 accWs stkWs : List (BitVec 64)) : Prop :=
+  ∀ (M : Model (probToSig prob)) (ρ : VarEnv M),
+    let _ : RealField M.R := M.realField
+    let vmap := vmapListFromBytes vmapBytes nVars
+    if arithSort = 0 then
+      evalLinAcc (mkLfkIntCtx prob M ρ vmap nVars) (accWs.map BitVec.toInt) nVars +
+        (evalLinStack (evalIntNode prob M ρ) (stkPairs stkWs (sp - 1)) +
+          scBv.toInt • evalIntNode prob M ρ tidBv.toNat) =
+      evalLinAcc (mkLfkIntCtx prob M ρ vmap nVars) (accWs0.map BitVec.toInt) nVars +
+        scale.toInt • evalIntNode prob M ρ rootTid.toNat
+    else
+      evalLinAcc (mkLfkRealCtx prob M ρ vmap nVars) (accWs.map BitVec.toInt) nVars +
+        (evalLinStack (evalRealNode prob M ρ) (stkPairs stkWs (sp - 1)) +
+          scBv.toInt • evalRealNode prob M ρ tidBv.toNat) =
+      evalLinAcc (mkLfkRealCtx prob M ρ vmap nVars) (accWs0.map BitVec.toInt) nVars +
+        scale.toInt • evalRealNode prob M ρ rootTid.toNat
+
 private theorem wp_lin_accum_const_branch {Γ : Env} {Q : Post [i64]} {X : XPost} {mlV : Mem 64}
     (hMul : Γ.Has "sc_lin_mul_i64" scLinMulI64Spec)
     {prob : SundanceProb} {probBytes vmapBytes : List UInt8}
@@ -543,27 +547,11 @@ private theorem wp_lin_accum_const_branch {Γ : Env} {Q : Post [i64]} {X : XPost
     (hstkPtrEq : scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64 =
       scratchPtr + BitVec.ofNat 64 (8 * nVars))
     (hspLe : sp.toNat ≤ 64) (hspPos : 0 < sp.toNat) (hsp1 : (sp - 1#64).toNat = sp.toNat - 1)
-    (hmW : (bytes probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆
-      array (t := i64) scratchPtr accWs ⋆
+    (hmW : (bytes probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆ array (t := i64) scratchPtr accWs ⋆
       array (t := i64) (scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64) stkWs ⋆ R) mlV)
-    (haccB : ∀ v < nVars, -0x10000000000000 < (accWs.getD v 0#64).toInt ∧
-      (accWs.getD v 0#64).toInt < 0x10000000000000)
-    (hstkOk : ∀ i < sp.toNat, prob_node_kind_is prob (stkWs.getD (2 * i) 0#64).toNat arithSort)
-    (hconsPop : ∀ (M : Model (probToSig prob)) (ρ : VarEnv M),
-      let _ : RealField M.R := M.realField
-      let vmap := vmapListFromBytes vmapBytes nVars
-      if arithSort = 0 then
-        evalLinAcc (mkLfkIntCtx prob M ρ vmap nVars) (accWs.map BitVec.toInt) nVars +
-          (evalLinStack (evalIntNode prob M ρ) (stkPairs stkWs (sp.toNat - 1)) +
-            scBv.toInt • evalIntNode prob M ρ tidBv.toNat) =
-        evalLinAcc (mkLfkIntCtx prob M ρ vmap nVars) (accWs0.map BitVec.toInt) nVars +
-          scale.toInt • evalIntNode prob M ρ rootTid.toNat
-      else
-        evalLinAcc (mkLfkRealCtx prob M ρ vmap nVars) (accWs.map BitVec.toInt) nVars +
-          (evalLinStack (evalRealNode prob M ρ) (stkPairs stkWs (sp.toNat - 1)) +
-            scBv.toInt • evalRealNode prob M ρ tidBv.toNat) =
-        evalLinAcc (mkLfkRealCtx prob M ρ vmap nVars) (accWs0.map BitVec.toInt) nVars +
-          scale.toInt • evalRealNode prob M ρ rootTid.toNat)
+    (haccB : AccBounds accWs nVars) (hstkOk : StkKinds prob stkWs sp.toNat arithSort)
+    (hconsPop : LinConsPop prob vmapBytes rootTid scale tidBv scBv nVars arithSort sp.toNat
+      accWs0 accWs stkWs)
     (hshLt : (cenc >>> (1 : BitVec 64)).toNat < 0x20000000000000)
     (hcvEv : ∀ (M : Model (probToSig prob)) (ρ : VarEnv M),
       let _ : RealField M.R := M.realField
@@ -578,40 +566,31 @@ private theorem wp_lin_accum_const_branch {Γ : Env} {Q : Post [i64]} {X : XPost
       rootTid scale nVars arithSort accWs0 R xs.1.toNat m' → Jc xs m') :
     wp Γ Q X
       (.let_ (Op.mk (.lshr i64) (Arg.var cenc, Arg.imm 1, ())) fun ⟨p0, ⟨⟩⟩ =>
-        .let_ (Op.mk (.sub i64) (Arg.var p0, Arg.imm 4503599627370496, ())) fun ⟨p1, ⟨⟩⟩ =>
-          .call (as := [i64, i64]) (bs := [i64]) "sc_lin_mul_i64"
-            (Arg.var scBv, Arg.var p1, ()) fun ⟨penc, ⟨⟩⟩ =>
-            .let_ (Op.mk (.and i64) (Arg.var penc, Arg.imm 1, ())) fun ⟨pb, ⟨⟩⟩ =>
-              .let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var pb, Arg.imm 0, ()))
-                fun ⟨pc, ⟨⟩⟩ =>
-                .jnz (Arg.var pc) (.ret (Arg.imm 0, ()))
-                  (.let_ (Op.mk (.lshr i64) (Arg.var penc, Arg.imm 1, ())) fun ⟨p2a, ⟨⟩⟩ =>
-                    .let_ (Op.mk (.sub i64) (Arg.var p2a, Arg.imm 4503599627370496, ()))
-                      fun ⟨p2, ⟨⟩⟩ =>
-                      .let_ (Op.mk (.sext 32 64) (Arg.imm 0, ())) fun ⟨p4, ⟨⟩⟩ =>
-                        .let_ (Op.mk (.mul i64) (Arg.var p4, Arg.imm 8, ())) fun ⟨p5, ⟨⟩⟩ =>
-                          .let_ (Op.mk (.add i64) (Arg.var scratchPtr, Arg.var p5, ())) fun ⟨p6,
-                            ⟨⟩⟩ =>
-                            .load i64 (Arg.var p6) fun ld =>
-                              .let_ (Op.mk (.add i64) (Arg.var ld, Arg.var p2, ())) fun ⟨nv, ⟨⟩⟩ =>
-                                .let_ (Op.mk (.neg i64) (Arg.imm 4503599627370496, ())) fun ⟨p7,
-                                  ⟨⟩⟩ =>
-                                  .let_ (Op.mk (.cmp .sle i64 .bool (by decide)) (Arg.var nv,
-                                    Arg.var p7, ()))
-                                    fun ⟨p8, ⟨⟩⟩ =>
-                                    .jnz (Arg.var p8) (.ret (Arg.imm 0, ()))
-                                      (.let_ (Op.mk (.cmp .sge i64 .bool (by decide))
-                                        (Arg.var nv, Arg.imm 4503599627370496, ())) fun ⟨p9, ⟨⟩⟩ =>
-                                        .jnz (Arg.var p9) (.ret (Arg.imm 0, ()))
-                                          (.let_ (Op.mk (.sext 32 64) (Arg.imm 0, ())) fun ⟨p10,
-                                            ⟨⟩⟩ =>
-                                            .let_ (Op.mk (.mul i64) (Arg.var p10, Arg.imm 8, ()))
-                                              fun ⟨p11, ⟨⟩⟩ =>
-                                              .let_ (Op.mk (.add i64) (Arg.var scratchPtr,
-                                                Arg.var p11, ()))
-                                                fun ⟨p12, ⟨⟩⟩ =>
-                                                .store (t := i64) (Arg.var nv) (Arg.var p12)
-                                                  (.jump Jc (Arg.var (sp - 1#64), ())))))) mlV := by
+       .let_ (Op.mk (.sub i64) (Arg.var p0, Arg.imm 4503599627370496, ())) fun ⟨p1, ⟨⟩⟩ =>
+       .call (as := [i64, i64]) (bs := [i64]) "sc_lin_mul_i64"
+         (Arg.var scBv, Arg.var p1, ()) fun ⟨penc, ⟨⟩⟩ =>
+       .let_ (Op.mk (.and i64) (Arg.var penc, Arg.imm 1, ())) fun ⟨pb, ⟨⟩⟩ =>
+       .let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var pb, Arg.imm 0, ())) fun ⟨pc, ⟨⟩⟩ =>
+       .jnz (Arg.var pc) (.ret (Arg.imm 0, ()))
+         (.let_ (Op.mk (.lshr i64) (Arg.var penc, Arg.imm 1, ())) fun ⟨p2a, ⟨⟩⟩ =>
+          .let_ (Op.mk (.sub i64) (Arg.var p2a, Arg.imm 4503599627370496, ())) fun ⟨p2, ⟨⟩⟩ =>
+          .let_ (Op.mk (.sext 32 64) (Arg.imm 0, ())) fun ⟨p4, ⟨⟩⟩ =>
+          .let_ (Op.mk (.mul i64) (Arg.var p4, Arg.imm 8, ())) fun ⟨p5, ⟨⟩⟩ =>
+          .let_ (Op.mk (.add i64) (Arg.var scratchPtr, Arg.var p5, ())) fun ⟨p6, ⟨⟩⟩ =>
+          .load i64 (Arg.var p6) fun ld =>
+          .let_ (Op.mk (.add i64) (Arg.var ld, Arg.var p2, ())) fun ⟨nv, ⟨⟩⟩ =>
+          .let_ (Op.mk (.neg i64) (Arg.imm 4503599627370496, ())) fun ⟨p7, ⟨⟩⟩ =>
+          .let_ (Op.mk (.cmp .sle i64 .bool (by decide)) (Arg.var nv, Arg.var p7, ()))
+            fun ⟨p8, ⟨⟩⟩ =>
+          .jnz (Arg.var p8) (.ret (Arg.imm 0, ()))
+            (.let_ (Op.mk (.cmp .sge i64 .bool (by decide))
+              (Arg.var nv, Arg.imm 4503599627370496, ())) fun ⟨p9, ⟨⟩⟩ =>
+            .jnz (Arg.var p9) (.ret (Arg.imm 0, ()))
+              (.let_ (Op.mk (.sext 32 64) (Arg.imm 0, ())) fun ⟨p10, ⟨⟩⟩ =>
+              .let_ (Op.mk (.mul i64) (Arg.var p10, Arg.imm 8, ())) fun ⟨p11, ⟨⟩⟩ =>
+              .let_ (Op.mk (.add i64) (Arg.var scratchPtr, Arg.var p11, ())) fun ⟨p12, ⟨⟩⟩ =>
+              .store (t := i64) (Arg.var nv) (Arg.var p12)
+                (.jump Jc (Arg.var (sp - 1#64), ())))))) mlV := by
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -711,69 +690,46 @@ private theorem wp_lin_accum_op_pooled {Γ : Env} {Q : Post [i64]} {X : XPost} {
     (hpoolOk : nd.a0.toNat + nd.a1.toNat ≤ prob.pool.size ∧
       ∀ k < nd.a1.toNat, ∃ pk, prob.pool[nd.a0.toNat + k]? = some pk ∧
         prob_node_kind_is prob pk.toNat arithSort)
-    (hmW : (bytes probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆
-      array (t := i64) scratchPtr accWs ⋆
+    (hmW : (bytes probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆ array (t := i64) scratchPtr accWs ⋆
       array (t := i64) (scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64) stkWs ⋆ R) mlV)
-    (haccB : ∀ v < nVars, -0x10000000000000 < (accWs.getD v 0#64).toInt ∧
-      (accWs.getD v 0#64).toInt < 0x10000000000000)
-    (hstkOk : ∀ i < sp.toNat, prob_node_kind_is prob (stkWs.getD (2 * i) 0#64).toNat arithSort)
-    (hconsPop : ∀ (M : Model (probToSig prob)) (ρ : VarEnv M),
-      let _ : RealField M.R := M.realField
-      let vmap := vmapListFromBytes vmapBytes nVars
-      if arithSort = 0 then
-        evalLinAcc (mkLfkIntCtx prob M ρ vmap nVars) (accWs.map BitVec.toInt) nVars +
-          (evalLinStack (evalIntNode prob M ρ) (stkPairs stkWs (sp.toNat - 1)) +
-            scBv.toInt • evalIntNode prob M ρ tidBv.toNat) =
-        evalLinAcc (mkLfkIntCtx prob M ρ vmap nVars) (accWs0.map BitVec.toInt) nVars +
-          scale.toInt • evalIntNode prob M ρ rootTid.toNat
-      else
-        evalLinAcc (mkLfkRealCtx prob M ρ vmap nVars) (accWs.map BitVec.toInt) nVars +
-          (evalLinStack (evalRealNode prob M ρ) (stkPairs stkWs (sp.toNat - 1)) +
-            scBv.toInt • evalRealNode prob M ρ tidBv.toNat) =
-        evalLinAcc (mkLfkRealCtx prob M ρ vmap nVars) (accWs0.map BitVec.toInt) nVars +
-          scale.toInt • evalRealNode prob M ρ rootTid.toNat)
+    (haccB : AccBounds accWs nVars) (hstkOk : StkKinds prob stkWs sp.toNat arithSort)
+    (hconsPop : LinConsPop prob vmapBytes rootTid scale tidBv scBv nVars arithSort sp.toNat
+      accWs0 accWs stkWs)
     (hret0V : Q (0#64, ()) mlV)
     (hJc : ∀ xs m', LinStateOk prob probBytes vmapBytes probPtr vmapPtr scratchPtr
       rootTid scale nVars arithSort accWs0 R xs.1.toNat m' → Jc xs m') :
     wp Γ Q X
       (.let_ (Op.mk (.add i64) (Arg.var (sp - 1#64), Arg.var a1Bv, ())) fun ⟨s0, ⟨⟩⟩ =>
-        .let_ (Op.mk (.cmp .ugt i64 .bool (by decide)) (Arg.var s0, Arg.imm 64, ())) fun ⟨c0, ⟨⟩⟩ =>
-          .jnz (Arg.var c0) (.ret (Arg.imm 0, ()))
-            (.group (sig := [[i64, i64]])
-              (fun ⟨Jk, ⟨⟩⟩ => .cons (fun ⟨spC, kC, ⟨⟩⟩ =>
-                .let_ (Op.mk (.cmp .ult i64 .bool (by decide)) (Arg.var kC, Arg.var a1Bv, ()))
-                  fun ⟨ck, ⟨⟩⟩ =>
-                  .jnz (Arg.var ck)
-                    (.let_ (Op.mk (.mul i64) (Arg.var spC, Arg.imm 2, ())) fun ⟨i0, ⟨⟩⟩ =>
-                      .let_ (Op.mk (.mul i64) (Arg.var i0, Arg.imm 8, ())) fun ⟨i1, ⟨⟩⟩ =>
-                        .let_ (Op.mk (.add i64)
-                          (Arg.var (scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64),
-                            Arg.var i1, ())) fun ⟨p0, ⟨⟩⟩ =>
-                          .let_ (Op.mk (.add i64) (Arg.var a0Bv, Arg.var kC, ())) fun ⟨q0, ⟨⟩⟩ =>
-                            .let_ (Op.mk (.mul i64) (Arg.var q0, Arg.imm 4, ())) fun ⟨q1, ⟨⟩⟩ =>
-                              .let_ (Op.mk (.add i64) (Arg.var poolOff, Arg.var q1, ()))
-                                fun ⟨q2, ⟨⟩⟩ =>
-                                .call (as := [i64, i64]) (bs := [i64]) "sc_rd32"
-                                  (Arg.var probPtr, Arg.var q2, ()) fun ⟨pk, ⟨⟩⟩ =>
-                                  .store (t := i64) (Arg.var pk) (Arg.var p0)
-                                    (.let_ (Op.mk (.mul i64) (Arg.var spC, Arg.imm 2, ()))
-                                      fun ⟨j0, ⟨⟩⟩ =>
-                                      .let_ (Op.mk (.add i64) (Arg.var j0, Arg.imm 1, ()))
-                                        fun ⟨j1, ⟨⟩⟩ =>
-                                        .let_ (Op.mk (.mul i64) (Arg.var j1, Arg.imm 8, ()))
-                                          fun ⟨j2, ⟨⟩⟩ =>
-                                          .let_ (Op.mk (.add i64)
-                                            (Arg.var (scratchPtr +
-                                              (nvAndSort &&& 0xFFFFFFFF#64) * 8#64),
-                                            Arg.var j2, ())) fun ⟨p1, ⟨⟩⟩ =>
-                                            .store (t := i64) (Arg.var scBv) (Arg.var p1)
-                                              (.let_ (Op.mk (.add i64) (Arg.var spC, Arg.imm 1, ()))
-                                                fun ⟨spN, ⟨⟩⟩ =>
-                                                .let_ (Op.mk (.add i64) (Arg.var kC, Arg.imm 1, ()))
-                                                  fun ⟨kN, ⟨⟩⟩ =>
-                                                  .jump Jk (Arg.var spN, Arg.var kN, ()))))
-                    (.jump Jc (Arg.var spC, ()))) .nil)
-              (fun ⟨Jk, ⟨⟩⟩ => .jump Jk (Arg.var (sp - 1#64), Arg.imm 0, ())))) mlV := by
+       .let_ (Op.mk (.cmp .ugt i64 .bool (by decide)) (Arg.var s0, Arg.imm 64, ())) fun ⟨c0, ⟨⟩⟩ =>
+       .jnz (Arg.var c0) (.ret (Arg.imm 0, ()))
+         (.group (sig := [[i64, i64]])
+           (fun ⟨Jk, ⟨⟩⟩ => .cons (fun ⟨spC, kC, ⟨⟩⟩ =>
+             .let_ (Op.mk (.cmp .ult i64 .bool (by decide)) (Arg.var kC, Arg.var a1Bv, ()))
+               fun ⟨ck, ⟨⟩⟩ =>
+             .jnz (Arg.var ck)
+               (.let_ (Op.mk (.mul i64) (Arg.var spC, Arg.imm 2, ())) fun ⟨i0, ⟨⟩⟩ =>
+                .let_ (Op.mk (.mul i64) (Arg.var i0, Arg.imm 8, ())) fun ⟨i1, ⟨⟩⟩ =>
+                .let_ (Op.mk (.add i64)
+                  (Arg.var (scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64),
+                    Arg.var i1, ())) fun ⟨p0, ⟨⟩⟩ =>
+                .let_ (Op.mk (.add i64) (Arg.var a0Bv, Arg.var kC, ())) fun ⟨q0, ⟨⟩⟩ =>
+                .let_ (Op.mk (.mul i64) (Arg.var q0, Arg.imm 4, ())) fun ⟨q1, ⟨⟩⟩ =>
+                .let_ (Op.mk (.add i64) (Arg.var poolOff, Arg.var q1, ())) fun ⟨q2, ⟨⟩⟩ =>
+                .call (as := [i64, i64]) (bs := [i64]) "sc_rd32"
+                  (Arg.var probPtr, Arg.var q2, ()) fun ⟨pk, ⟨⟩⟩ =>
+                .store (t := i64) (Arg.var pk) (Arg.var p0)
+                  (.let_ (Op.mk (.mul i64) (Arg.var spC, Arg.imm 2, ())) fun ⟨j0, ⟨⟩⟩ =>
+                   .let_ (Op.mk (.add i64) (Arg.var j0, Arg.imm 1, ())) fun ⟨j1, ⟨⟩⟩ =>
+                   .let_ (Op.mk (.mul i64) (Arg.var j1, Arg.imm 8, ())) fun ⟨j2, ⟨⟩⟩ =>
+                   .let_ (Op.mk (.add i64)
+                     (Arg.var (scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64),
+                       Arg.var j2, ())) fun ⟨p1, ⟨⟩⟩ =>
+                   .store (t := i64) (Arg.var scBv) (Arg.var p1)
+                     (.let_ (Op.mk (.add i64) (Arg.var spC, Arg.imm 1, ())) fun ⟨spN, ⟨⟩⟩ =>
+                      .let_ (Op.mk (.add i64) (Arg.var kC, Arg.imm 1, ())) fun ⟨kN, ⟨⟩⟩ =>
+                      .jump Jk (Arg.var spN, Arg.var kN, ()))))
+               (.jump Jc (Arg.var spC, ()))) .nil)
+           (fun ⟨Jk, ⟨⟩⟩ => .jump Jk (Arg.var (sp - 1#64), Arg.imm 0, ())))) mlV := by
   have hplen60 := hpv.len_lt; have hpoolB := hpv.pool_bound
   sym =>
     fsteps_nogrp
@@ -861,15 +817,15 @@ private theorem wp_lin_accum_op_pooled {Γ : Env} {Q : Post [i64]} {X : XPost} {
           rw [hstkCEq, hkEq]
           dsimp only at hcp ⊢
           have hex := lin_extract_list_eq hpoolOk.1
+          have hmap : ((List.range nd.a1.toNat).map fun j =>
+              ((prob.pool.getD (nd.a0.toNat + j) 0).toNat, scBv.toInt)) =
+              ((List.range nd.a1.toNat).map fun j =>
+                (prob.pool.getD (nd.a0.toNat + j) 0).toNat).map (fun t => (t, scBv.toInt)) := by
+            simp [List.map_map]
           by_cases has0 : arithSort = 0 <;> simp only [has0, ↓reduceIte] at hcp ⊢
           · have hui : useInt = true := has0_ui has0
             simp only [hui, ↓reduceIte] at hopAdd
             have hev := evalIntNode_pooled_add hwf htyp M ρ hnd hopAdd harP
-            have hmap : ((List.range nd.a1.toNat).map fun j =>
-                ((prob.pool.getD (nd.a0.toNat + j) 0).toNat, scBv.toInt)) =
-                ((List.range nd.a1.toNat).map fun j =>
-                  (prob.pool.getD (nd.a0.toNat + j) 0).toNat).map (fun t => (t, scBv.toInt)) := by
-              simp [List.map_map]
             rw [hmap, evalLinStack_append_list, hex, List.map_map]
             change evalLinAcc _ _ _ + (evalLinStack _ _ +
               scBv.toInt • ((prob.pool.extract nd.a0.toNat
@@ -883,17 +839,106 @@ private theorem wp_lin_accum_op_pooled {Γ : Env} {Q : Post [i64]} {X : XPost} {
               cases useInt <;> simp only [Bool.false_eq_true, ↓reduceIte] at hopAdd
               · exact evalRealNode_pooled_add hwf htyp M ρ hnd hopAdd harP
               · exact evalRealNode_pooled_int_add hwf htyp M ρ hnd hopAdd harP
-            have hmap : ((List.range nd.a1.toNat).map fun j =>
-                ((prob.pool.getD (nd.a0.toNat + j) 0).toNat, scBv.toInt)) =
-                ((List.range nd.a1.toNat).map fun j =>
-                  (prob.pool.getD (nd.a0.toNat + j) 0).toNat).map (fun t => (t, scBv.toInt)) := by
-              simp [List.map_map]
             rw [hmap, evalLinStack_append_list, hex, List.map_map]
             change evalLinAcc _ _ _ + (evalLinStack _ _ +
               scBv.toInt • ((prob.pool.extract nd.a0.toNat
                 (nd.a0.toNat + nd.a1.toNat)).toList.map
                 (fun cid => evalRealNode prob M ρ cid.toNat)).foldr (· + ·) 0) = _
             rw [← hev]; exact hcp
+
+private abbrev linMulBranchExpr (scratchPtr nvAndSort sp scBv cVal pushBv : BitVec 64)
+    (Js : Cont [i64]) : Expr Val Cont [i64] :=
+  .let_ (Op.mk (.lshr i64) (Arg.var cVal, Arg.imm 1, ())) fun ⟨r0, ⟨⟩⟩ =>
+  .let_ (Op.mk (.sub i64) (Arg.var r0, Arg.imm 4503599627370496, ())) fun ⟨cv0, ⟨⟩⟩ =>
+  .call (as := [i64, i64]) (bs := [i64]) "sc_lin_mul_i64"
+    (Arg.var scBv, Arg.var cv0, ()) fun ⟨nenc, ⟨⟩⟩ =>
+  .let_ (Op.mk (.and i64) (Arg.var nenc, Arg.imm 1, ())) fun ⟨nb, ⟨⟩⟩ =>
+  .let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var nb, Arg.imm 0, ())) fun ⟨nc, ⟨⟩⟩ =>
+  .jnz (Arg.var nc) (.ret (Arg.imm 0, ()))
+    (.let_ (Op.mk (.lshr i64) (Arg.var nenc, Arg.imm 1, ())) fun ⟨nsa, ⟨⟩⟩ =>
+    .let_ (Op.mk (.sub i64) (Arg.var nsa, Arg.imm 4503599627370496, ())) fun ⟨nsc, ⟨⟩⟩ =>
+    .let_ (Op.mk (.mul i64) (Arg.var (sp - 1#64), Arg.imm 2, ())) fun ⟨x0, ⟨⟩⟩ =>
+    .let_ (Op.mk (.mul i64) (Arg.var x0, Arg.imm 8, ())) fun ⟨x1, ⟨⟩⟩ =>
+    .let_ (Op.mk (.add i64)
+      (Arg.var (scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64), Arg.var x1, ())) fun ⟨x2, ⟨⟩⟩ =>
+    .store (t := i64) (Arg.var pushBv) (Arg.var x2)
+      (.let_ (Op.mk (.mul i64) (Arg.var (sp - 1#64), Arg.imm 2, ())) fun ⟨y0, ⟨⟩⟩ =>
+      .let_ (Op.mk (.add i64) (Arg.var y0, Arg.imm 1, ())) fun ⟨y1, ⟨⟩⟩ =>
+      .let_ (Op.mk (.mul i64) (Arg.var y1, Arg.imm 8, ())) fun ⟨y2, ⟨⟩⟩ =>
+      .let_ (Op.mk (.add i64)
+        (Arg.var (scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64),
+          Arg.var y2, ())) fun ⟨y3, ⟨⟩⟩ =>
+      .store (t := i64) (Arg.var nsc) (Arg.var y3)
+        (.let_ (Op.mk (.add i64) (Arg.var (sp - 1#64), Arg.imm 1, ())) fun ⟨spN, ⟨⟩⟩ =>
+        .jump Js (Arg.var spN, ()))))
+
+private theorem wp_lin_accum_mul_branch {Γ : Env} {Q : Post [i64]} {X : XPost} {mlV : Mem 64}
+    (hMul : Γ.Has "sc_lin_mul_i64" scLinMulI64Spec)
+    {prob : SundanceProb} {probBytes vmapBytes : List UInt8}
+    {probPtr vmapPtr scratchPtr rootTid scale nvAndSort sp tidBv scBv cVal pushBv : BitVec 64}
+    {nVars arithSort : Nat} {accWs0 accWs stkWs : List (BitVec 64)} {R : Mem 64 → Prop}
+    {Js : Cont [i64]}
+    (haccLen : accWs.length = nVars) (hstkLen : stkWs.length = 128)
+    (hstkPtrEq : scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64 =
+      scratchPtr + BitVec.ofNat 64 (8 * nVars))
+    (hspLe : sp.toNat ≤ 64) (hspPos : 0 < sp.toNat) (hsp1 : (sp - 1#64).toNat = sp.toNat - 1)
+    (hshLt : (cVal >>> (1 : BitVec 64)).toNat < 0x20000000000000)
+    (hpushK : prob_node_kind_is prob pushBv.toNat arithSort)
+    (hmW : (bytes probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆ array (t := i64) scratchPtr accWs ⋆
+      array (t := i64) (scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64) stkWs ⋆ R) mlV)
+    (haccB : AccBounds accWs nVars) (hstkOk : StkKinds prob stkWs sp.toNat arithSort)
+    (hconsPop : LinConsPop prob vmapBytes rootTid scale tidBv scBv nVars arithSort sp.toNat
+      accWs0 accWs stkWs)
+    (hMulRel : ∀ (M : Model (probToSig prob)) (ρ : VarEnv M),
+      let _ : RealField M.R := M.realField
+      let cv : Int := ((cVal >>> (1 : BitVec 64)).toNat : Int) - 0x10000000000000
+      if arithSort = 0 then
+        (scBv.toInt * cv) • evalIntNode prob M ρ pushBv.toNat =
+          scBv.toInt • evalIntNode prob M ρ tidBv.toNat
+      else
+        (scBv.toInt * cv) • evalRealNode prob M ρ pushBv.toNat =
+          scBv.toInt • evalRealNode prob M ρ tidBv.toNat)
+    (hret0V : Q (0#64, ()) mlV)
+    (hJs : ∀ xs m', LinStateOk prob probBytes vmapBytes probPtr vmapPtr scratchPtr
+      rootTid scale nVars arithSort accWs0 R xs.1.toNat m' → Js xs m') :
+    wp Γ Q X (linMulBranchExpr scratchPtr nvAndSort sp scBv cVal pushBv Js) mlV := by
+  sym =>
+    fsteps_nogrp
+    ftactic => refine wp_lin_mul_i64_at hMul fun nenc hnencOk => ?_
+    fsteps_nogrp
+    tactic =>
+      rename_i pk0 hpk0Eq hpk0Len _ _ pk1 hpk1Eq hpk1Len hm1
+      have hnOk : (nenc &&& 1#64) = 1#64 := by
+        have h1 : ¬ (nenc &&& 1#64) = 0#64 := by assumption
+        have hm : (nenc &&& 1#64).toNat = nenc.toNat % 2 := by
+          rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 2 ^ 1 - 1 by decide,
+            Nat.and_two_pow_sub_one_eq_mod]
+        apply BitVec.eq_of_toNat_eq; rw [hm]
+        have hne : nenc.toNat % 2 ≠ 0 :=
+          fun hz => h1 (BitVec.eq_of_toNat_eq (by rw [hm, hz]; rfl))
+        change nenc.toNat % 2 = 1; omega
+      obtain ⟨_, _, hnshLt, hnMul⟩ := hnencOk hnOk
+      have hnscInt : ((nenc >>> (1 : BitVec 64)) - 0x10000000000000#64).toInt =
+          scBv.toInt * (((cVal >>> (1 : BitVec 64)).toNat : Int) - 0x10000000000000) := by
+        rw [bv64_sub_off_toInt hnshLt, hnMul]
+        exact congrArg (scBv.toInt * ·) (bv64_sub_off_toInt hshLt)
+      have hspEq : (sp - 1#64 + 1 : BitVec 64).toNat = (sp.toNat - 1) + 1 := by
+        change (sp - 1#64 + 1#64).toNat = _; rw [bv64_toNat_add_one (by omega), hsp1]
+      have hpkF : pk1 = (stkWs.set (2 * (sp.toNat - 1)) pushBv).set (2 * (sp.toNat - 1) + 1)
+          ((nenc >>> (1 : BitVec 64)) - 0x10000000000000#64) := by
+        rw [hpk1Eq, hpk0Eq]; congr 1
+        · congr 1; bv_omega
+        · bv_omega
+      refine ⟨by rw [hspEq]; omega, accWs, pk1, haccLen,
+        by rw [hpk1Len, hpk0Len, hstkLen],
+        by rw [← hstkPtrEq]; framecalc using hm1, haccB, ?_, ?_⟩
+      · rw [hpkF, hspEq]
+        exact lin_stack_kind_push1 (by omega) hstkLen (fun i hi => hstkOk i (by omega)) hpushK
+      · dsimp only [LinConsEq]; rw [hpkF, hspEq, lin_stack_push1_eq (by omega) hstkLen]
+        intro M ρ; have hcp := hconsPop M ρ; have hmr := hMulRel M ρ
+        dsimp only at hcp hmr ⊢
+        by_cases has0 : arithSort = 0 <;> simp only [has0, ↓reduceIte] at hcp hmr ⊢ <;>
+          rw [evalLinStack_append_single, hnscInt, hmr] <;> exact hcp
 
 private theorem wp_lin_accum_op_mul {Γ : Env} {Q : Post [i64]} {X : XPost} {mlV : Mem 64}
     (hReadC : Γ.Has "sc_lin_read_const" scLinReadConstSpec)
@@ -922,27 +967,11 @@ private theorem wp_lin_accum_op_mul {Γ : Env} {Q : Post [i64]} {X : XPost} {mlV
     (haK : prob_node_kind_is prob a0Bv.toNat arithSort ∧
       prob_node_kind_is prob a1Bv.toNat arithSort)
     (hpbMem : (bytes probPtr probBytes ⋆ Rpb) mlV)
-    (hmW : (bytes probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆
-      array (t := i64) scratchPtr accWs ⋆
+    (hmW : (bytes probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆ array (t := i64) scratchPtr accWs ⋆
       array (t := i64) (scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64) stkWs ⋆ R) mlV)
-    (haccB : ∀ v < nVars, -0x10000000000000 < (accWs.getD v 0#64).toInt ∧
-      (accWs.getD v 0#64).toInt < 0x10000000000000)
-    (hstkOk : ∀ i < sp.toNat, prob_node_kind_is prob (stkWs.getD (2 * i) 0#64).toNat arithSort)
-    (hconsPop : ∀ (M : Model (probToSig prob)) (ρ : VarEnv M),
-      let _ : RealField M.R := M.realField
-      let vmap := vmapListFromBytes vmapBytes nVars
-      if arithSort = 0 then
-        evalLinAcc (mkLfkIntCtx prob M ρ vmap nVars) (accWs.map BitVec.toInt) nVars +
-          (evalLinStack (evalIntNode prob M ρ) (stkPairs stkWs (sp.toNat - 1)) +
-            scBv.toInt • evalIntNode prob M ρ tidBv.toNat) =
-        evalLinAcc (mkLfkIntCtx prob M ρ vmap nVars) (accWs0.map BitVec.toInt) nVars +
-          scale.toInt • evalIntNode prob M ρ rootTid.toNat
-      else
-        evalLinAcc (mkLfkRealCtx prob M ρ vmap nVars) (accWs.map BitVec.toInt) nVars +
-          (evalLinStack (evalRealNode prob M ρ) (stkPairs stkWs (sp.toNat - 1)) +
-            scBv.toInt • evalRealNode prob M ρ tidBv.toNat) =
-        evalLinAcc (mkLfkRealCtx prob M ρ vmap nVars) (accWs0.map BitVec.toInt) nVars +
-          scale.toInt • evalRealNode prob M ρ rootTid.toNat)
+    (haccB : AccBounds accWs nVars) (hstkOk : StkKinds prob stkWs sp.toNat arithSort)
+    (hconsPop : LinConsPop prob vmapBytes rootTid scale tidBv scBv nVars arithSort sp.toNat
+      accWs0 accWs stkWs)
     (hret0V : Q (0#64, ()) mlV)
     (hJc : ∀ xs m', LinStateOk prob probBytes vmapBytes probPtr vmapPtr scratchPtr
       rootTid scale nVars arithSort accWs0 R xs.1.toNat m' → Jc xs m') :
@@ -964,47 +993,7 @@ private theorem wp_lin_accum_op_mul {Γ : Env} {Q : Post [i64]} {X : XPost} {mlV
                       (.let_ (Op.mk (.cmp .ult i64 .bool (by decide))
                         (Arg.var (sp - 1#64), Arg.imm 64, ())) fun ⟨cs1, ⟨⟩⟩ =>
                         .jnz (Arg.var cs1)
-                          (.let_ (Op.mk (.lshr i64) (Arg.var c1, Arg.imm 1, ())) fun ⟨r1, ⟨⟩⟩ =>
-                            .let_ (Op.mk (.sub i64) (Arg.var r1, Arg.imm 4503599627370496, ()))
-                              fun ⟨cv1, ⟨⟩⟩ =>
-                              .call (as := [i64, i64]) (bs := [i64]) "sc_lin_mul_i64"
-                                (Arg.var scBv, Arg.var cv1, ()) fun ⟨nenc1, ⟨⟩⟩ =>
-                                .let_ (Op.mk (.and i64) (Arg.var nenc1, Arg.imm 1, ())) fun ⟨nb1,
-                                  ⟨⟩⟩ =>
-                                  .let_ (Op.mk (.cmp .eq i64 .bool (by decide))
-                                    (Arg.var nb1, Arg.imm 0, ())) fun ⟨nc1, ⟨⟩⟩ =>
-                                    .jnz (Arg.var nc1) (.ret (Arg.imm 0, ()))
-                                      (.let_ (Op.mk (.lshr i64) (Arg.var nenc1, Arg.imm 1, ()))
-                                        fun ⟨ns1a, ⟨⟩⟩ =>
-                                        .let_ (Op.mk (.sub i64)
-                                          (Arg.var ns1a, Arg.imm 4503599627370496, ()))
-                                          fun ⟨nsc1, ⟨⟩⟩ =>
-                                          .let_ (Op.mk (.mul i64)
-                                            (Arg.var (sp - 1#64), Arg.imm 2, ())) fun ⟨x0, ⟨⟩⟩ =>
-                                            .let_ (Op.mk (.mul i64) (Arg.var x0, Arg.imm 8, ()))
-                                              fun ⟨x1, ⟨⟩⟩ =>
-                                              .let_ (Op.mk (.add i64)
-                                                (Arg.var (scratchPtr +
-                                                  (nvAndSort &&& 0xFFFFFFFF#64) * 8#64),
-                                                Arg.var x1, ())) fun ⟨x2, ⟨⟩⟩ =>
-                                                .store (t := i64) (Arg.var a0Bv) (Arg.var x2)
-                                                  (.let_ (Op.mk (.mul i64)
-                                                    (Arg.var (sp - 1#64),
-                                                      Arg.imm 2, ())) fun ⟨y0, ⟨⟩⟩ =>
-                                                    .let_ (Op.mk (.add i64)
-                                                      (Arg.var y0, Arg.imm 1, ())) fun ⟨y1, ⟨⟩⟩ =>
-                                                      .let_ (Op.mk (.mul i64)
-                                                        (Arg.var y1, Arg.imm 8, ())) fun ⟨y2, ⟨⟩⟩ =>
-                                                        .let_ (Op.mk (.add i64)
-                                                          (Arg.var (scratchPtr +
-                                                            (nvAndSort &&& 0xFFFFFFFF#64) * 8#64),
-                                                          Arg.var y2, ())) fun ⟨y3, ⟨⟩⟩ =>
-                                                          .store (t := i64)
-                                                            (Arg.var nsc1) (Arg.var y3)
-                                                            (.let_ (Op.mk (.add i64)
-                                                              (Arg.var (sp - 1#64),
-                                                                Arg.imm 1, ())) fun ⟨spN, ⟨⟩⟩ =>
-                                                              .jump Js (Arg.var spN, ())))))
+                          (linMulBranchExpr scratchPtr nvAndSort sp scBv c1 a0Bv Js)
                           (.ret (Arg.imm 0, ())))
                       (.ret (Arg.imm 0, ()))) .nil)
               fun ⟨J1, ⟨⟩⟩ =>
@@ -1015,47 +1004,7 @@ private theorem wp_lin_accum_op_mul {Γ : Env} {Q : Post [i64]} {X : XPost} {mlV
                       (.let_ (Op.mk (.cmp .ult i64 .bool (by decide))
                         (Arg.var (sp - 1#64), Arg.imm 64, ())) fun ⟨cs0, ⟨⟩⟩ =>
                         .jnz (Arg.var cs0)
-                          (.let_ (Op.mk (.lshr i64) (Arg.var c0, Arg.imm 1, ())) fun ⟨r0, ⟨⟩⟩ =>
-                            .let_ (Op.mk (.sub i64) (Arg.var r0, Arg.imm 4503599627370496, ()))
-                              fun ⟨cv0, ⟨⟩⟩ =>
-                              .call (as := [i64, i64]) (bs := [i64]) "sc_lin_mul_i64"
-                                (Arg.var scBv, Arg.var cv0, ()) fun ⟨nenc0, ⟨⟩⟩ =>
-                                .let_ (Op.mk (.and i64) (Arg.var nenc0, Arg.imm 1, ())) fun ⟨nb0,
-                                  ⟨⟩⟩ =>
-                                  .let_ (Op.mk (.cmp .eq i64 .bool (by decide))
-                                    (Arg.var nb0, Arg.imm 0, ())) fun ⟨nc0, ⟨⟩⟩ =>
-                                    .jnz (Arg.var nc0) (.ret (Arg.imm 0, ()))
-                                      (.let_ (Op.mk (.lshr i64) (Arg.var nenc0, Arg.imm 1, ()))
-                                        fun ⟨ns0a, ⟨⟩⟩ =>
-                                        .let_ (Op.mk (.sub i64)
-                                          (Arg.var ns0a, Arg.imm 4503599627370496, ()))
-                                          fun ⟨nsc0, ⟨⟩⟩ =>
-                                          .let_ (Op.mk (.mul i64)
-                                            (Arg.var (sp - 1#64), Arg.imm 2, ())) fun ⟨x0, ⟨⟩⟩ =>
-                                            .let_ (Op.mk (.mul i64) (Arg.var x0, Arg.imm 8, ()))
-                                              fun ⟨x1, ⟨⟩⟩ =>
-                                              .let_ (Op.mk (.add i64)
-                                                (Arg.var (scratchPtr +
-                                                  (nvAndSort &&& 0xFFFFFFFF#64) * 8#64),
-                                                Arg.var x1, ())) fun ⟨x2, ⟨⟩⟩ =>
-                                                .store (t := i64) (Arg.var a1Bv) (Arg.var x2)
-                                                  (.let_ (Op.mk (.mul i64)
-                                                    (Arg.var (sp - 1#64),
-                                                      Arg.imm 2, ())) fun ⟨y0, ⟨⟩⟩ =>
-                                                    .let_ (Op.mk (.add i64)
-                                                      (Arg.var y0, Arg.imm 1, ())) fun ⟨y1, ⟨⟩⟩ =>
-                                                      .let_ (Op.mk (.mul i64)
-                                                        (Arg.var y1, Arg.imm 8, ())) fun ⟨y2, ⟨⟩⟩ =>
-                                                        .let_ (Op.mk (.add i64)
-                                                          (Arg.var (scratchPtr +
-                                                            (nvAndSort &&& 0xFFFFFFFF#64) * 8#64),
-                                                          Arg.var y2, ())) fun ⟨y3, ⟨⟩⟩ =>
-                                                          .store (t := i64)
-                                                            (Arg.var nsc0) (Arg.var y3)
-                                                            (.let_ (Op.mk (.add i64)
-                                                              (Arg.var (sp - 1#64),
-                                                                Arg.imm 1, ())) fun ⟨spN, ⟨⟩⟩ =>
-                                                              .jump Js (Arg.var spN, ())))))
+                          (linMulBranchExpr scratchPtr nvAndSort sp scBv c0 a1Bv Js)
                           (.jump J1 ()))
                       (.jump J1 ())) mlV := by
   refine wp_lin_read_const_at hReadC hpbMem hprob hwf htyp hnoEq hloEq hnlEq haK.1.1
@@ -1063,138 +1012,60 @@ private theorem wp_lin_accum_op_mul {Γ : Env} {Q : Post [i64]} {X : XPost} {mlV
   refine wp_lin_read_const_at hReadC hpbMem hprob hwf htyp hnoEq hloEq hnlEq haK.2.1
     (by rw [hasBv]; exact hasLe) fun c1 hc1Ok => ?_
   refine wp_fwd_sp_grp fun Js hJs => ?_
+  have hMulRel : ∀ (cBv : BitVec 64) (swap : Bool),
+      (∀ (M : Model (probToSig prob)) (ρ : VarEnv M),
+        let _ : RealField M.R := M.realField
+        if nvAndSort >>> (32 : BitVec 64) = 0#64 then
+          evalIntNode prob M ρ (if swap then a1Bv else a0Bv).toNat =
+            ((cBv >>> (1 : BitVec 64)).toNat : Int) - 0x10000000000000
+        else
+          evalRealNode prob M ρ (if swap then a1Bv else a0Bv).toNat =
+            RealField.ofInt (((cBv >>> (1 : BitVec 64)).toNat : Int) - 0x10000000000000)) →
+      ∀ (M : Model (probToSig prob)) (ρ : VarEnv M),
+        let _ : RealField M.R := M.realField
+        let cv : Int := ((cBv >>> (1 : BitVec 64)).toNat : Int) - 0x10000000000000
+        if arithSort = 0 then
+          (scBv.toInt * cv) • evalIntNode prob M ρ (if swap then a0Bv else a1Bv).toNat =
+            scBv.toInt • evalIntNode prob M ρ tidBv.toNat
+        else
+          (scBv.toInt * cv) • evalRealNode prob M ρ (if swap then a0Bv else a1Bv).toNat =
+            scBv.toInt • evalRealNode prob M ρ tidBv.toNat := by
+    intro cBv swap hcvEv M ρ; have hevC := hcvEv M ρ; dsimp only at hevC ⊢
+    by_cases has0 : arithSort = 0 <;> simp only [has0, ↓reduceIte]
+    · have hui := has0_ui has0; simp only [hui, ↓reduceIte] at hopMul
+      have hasBv0 : nvAndSort >>> (32 : BitVec 64) = 0#64 :=
+        BitVec.eq_of_toNat_eq (by rw [hasBv, has0]; rfl)
+      simp only [hasBv0, ↓reduceIte] at hevC
+      have hev := (evalIntNode_ops hwf htyp M ρ hnd).2.2.2 ⟨harI2, hopMul⟩
+      cases swap <;> simp only [Bool.false_eq_true, ↓reduceIte] at hevC ⊢ <;>
+        rw [← hevC, ha0E, ha1E, hev]
+      · change scBv.toInt * _ * _ = scBv.toInt * (_ * _); rw [Int.mul_assoc]
+      · change scBv.toInt * _ * _ = scBv.toInt * (_ * _)
+        rw [Int.mul_assoc, Int.mul_comm (evalIntNode prob M ρ nd.a1.toNat)]
+    · letI : RealField M.R := M.realField
+      have hasBvNe : nvAndSort >>> (32 : BitVec 64) ≠ 0#64 :=
+        fun h => has0 (by rw [← hasBv, h]; rfl)
+      simp only [hasBvNe, ↓reduceIte] at hevC
+      have hev : evalRealNode prob M ρ tidBv.toNat =
+          evalRealNode prob M ρ nd.a0.toNat * evalRealNode prob M ρ nd.a1.toNat := by
+        cases useInt <;> simp only [Bool.false_eq_true, ↓reduceIte] at hopMul
+        · exact (evalRealNode_ops hwf htyp M ρ hnd).2.2.2 ⟨harI2, hopMul⟩
+        · exact (evalRealNode_int_ops hwf htyp M ρ hnd).2.2.2 ⟨harI2, hopMul⟩
+      cases swap <;> simp only [Bool.false_eq_true, ↓reduceIte] at hevC ⊢
+      · rw [zsmul_mul_ofInt_real, ← hevC, ha0E, ha1E, ← hev]
+      · rw [zsmul_mul_ofInt_real, ← hevC, ha0E, ha1E,
+          Lean.Grind.CommSemiring.mul_comm (evalRealNode prob M ρ nd.a1.toNat), ← hev]
   refine wp_if_and_eq_and_lt_split (fun hc01 _ => ?_) ?_
-  · sym =>
-      fsteps_nogrp
-      ftactic =>
-        refine wp_lin_mul_i64_at hMul fun nenc0 hnenc0Ok => ?_
-      fsteps_nogrp
-      tactic =>
-        rename_i pk0 hpk0Eq hpk0Len _ _ pk1 hpk1Eq hpk1Len hm1
-        obtain ⟨_, _, hshLt, hcvEv⟩ := hc0Ok hc01
-        have hnOk : (nenc0 &&& 1#64) = 1#64 := by
-          have h1 : ¬ (nenc0 &&& 1#64) = 0#64 := by assumption
-          have hm : (nenc0 &&& 1#64).toNat = nenc0.toNat % 2 := by
-            rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 2 ^ 1 - 1 by decide,
-              Nat.and_two_pow_sub_one_eq_mod]
-          apply BitVec.eq_of_toNat_eq; rw [hm]
-          have hne : nenc0.toNat % 2 ≠ 0 :=
-            fun hz => h1 (BitVec.eq_of_toNat_eq (by rw [hm, hz]; rfl))
-          change nenc0.toNat % 2 = 1; omega
-        obtain ⟨_, _, hnshLt, hnMul⟩ := hnenc0Ok hnOk
-        have hcvBv := bv64_sub_off_toInt hshLt
-        have hnscInt : ((nenc0 >>> (1 : BitVec 64)) - 0x10000000000000#64).toInt =
-            scBv.toInt * (((c0 >>> (1 : BitVec 64)).toNat : Int) - 0x10000000000000) := by
-          rw [bv64_sub_off_toInt hnshLt, hnMul]
-          exact congrArg (scBv.toInt * ·) hcvBv
-        have hspEq : (sp - 1#64 + 1 : BitVec 64).toNat = (sp.toNat - 1) + 1 := by
-          change (sp - 1#64 + 1#64).toNat = _; rw [bv64_toNat_add_one (by omega), hsp1]
-        have hpkF : pk1 = (stkWs.set (2 * (sp.toNat - 1)) a1Bv).set (2 * (sp.toNat - 1) + 1)
-            ((nenc0 >>> (1 : BitVec 64)) - 0x10000000000000#64) := by
-          rw [hpk1Eq, hpk0Eq]; congr 1
-          · congr 1; bv_omega
-          · bv_omega
-        refine ⟨by rw [hspEq]; omega, accWs, pk1, haccLen,
-          by rw [hpk1Len, hpk0Len, hstkLen],
-          by rw [← hstkPtrEq]; framecalc using hm1, haccB, ?_, ?_⟩
-        · rw [hpkF, hspEq]
-          exact lin_stack_kind_push1 (by omega) hstkLen (fun i hi => hstkOk i (by omega)) haK.2
-        · rw [hpkF, hspEq, lin_stack_push1_eq (by omega) hstkLen]
-          intro M ρ; have hcp := hconsPop M ρ; have hev0 := hcvEv M ρ
-          dsimp only at hcp hev0 ⊢
-          by_cases has0 : arithSort = 0 <;> simp only [has0, ↓reduceIte] at hcp ⊢
-          · have hui : useInt = true := has0_ui has0
-            simp only [hui, ↓reduceIte] at hopMul
-            have hasBv0 : nvAndSort >>> (32 : BitVec 64) = 0#64 :=
-              BitVec.eq_of_toNat_eq (by rw [hasBv, has0]; rfl)
-            simp only [hasBv0, ↓reduceIte] at hev0
-            have hev := (evalIntNode_ops hwf htyp M ρ hnd).2.2.2 ⟨harI2, hopMul⟩
-            rw [evalLinStack_append_single, hnscInt, ← hev0, ha0E, ha1E]
-            have hsm : (scBv.toInt * evalIntNode prob M ρ nd.a0.toNat) •
-                evalIntNode prob M ρ nd.a1.toNat =
-                scBv.toInt • (evalIntNode prob M ρ nd.a0.toNat * evalIntNode prob M ρ nd.a1.toNat)
-                    := by
-              change scBv.toInt * _ * _ = scBv.toInt * (_ * _); rw [Int.mul_assoc]
-            rw [hsm, ← hev]; exact hcp
-          · letI : RealField M.R := M.realField
-            have hasBvNe : nvAndSort >>> (32 : BitVec 64) ≠ 0#64 := fun h =>
-              has0 (by rw [← hasBv, h]; rfl)
-            simp only [hasBvNe, ↓reduceIte] at hev0
-            have hev : evalRealNode prob M ρ tidBv.toNat =
-                evalRealNode prob M ρ nd.a0.toNat * evalRealNode prob M ρ nd.a1.toNat := by
-              cases useInt <;> simp only [Bool.false_eq_true, ↓reduceIte] at hopMul
-              · exact (evalRealNode_ops hwf htyp M ρ hnd).2.2.2 ⟨harI2, hopMul⟩
-              · exact (evalRealNode_int_ops hwf htyp M ρ hnd).2.2.2 ⟨harI2, hopMul⟩
-            rw [evalLinStack_append_single, hnscInt, zsmul_mul_ofInt_real,
-              ← hev0, ha0E, ha1E, ← hev]
-            exact hcp
+  · obtain ⟨_, _, hshLt, hcvEv⟩ := hc0Ok hc01
+    exact wp_lin_accum_mul_branch hMul haccLen hstkLen hstkPtrEq hspLe hspPos hsp1 hshLt haK.2
+      hmW haccB hstkOk hconsPop (hMulRel c0 false hcvEv) hret0V
+      (fun xs m' h => hJs xs m' (hJc xs m' h))
   · refine wp_let_and1_eq1_split (fun hc11 => ?_) (fun _ => by simp only [wp]; exact hret0V)
-    sym =>
-      fsteps_nogrp
-      ftactic =>
-        refine wp_lin_mul_i64_at hMul fun nenc1 hnenc1Ok => ?_
-      fsteps_nogrp
-      tactic =>
-        rename_i pk0 hpk0Eq hpk0Len _ _ pk1 hpk1Eq hpk1Len hm1
-        obtain ⟨_, _, hshLt, hcvEv⟩ := hc1Ok hc11
-        have hnOk : (nenc1 &&& 1#64) = 1#64 := by
-          have h1 : ¬ (nenc1 &&& 1#64) = 0#64 := by assumption
-          have hm : (nenc1 &&& 1#64).toNat = nenc1.toNat % 2 := by
-            rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 2 ^ 1 - 1 by decide,
-              Nat.and_two_pow_sub_one_eq_mod]
-          apply BitVec.eq_of_toNat_eq; rw [hm]
-          have hne : nenc1.toNat % 2 ≠ 0 :=
-            fun hz => h1 (BitVec.eq_of_toNat_eq (by rw [hm, hz]; rfl))
-          change nenc1.toNat % 2 = 1; omega
-        obtain ⟨_, _, hnshLt, hnMul⟩ := hnenc1Ok hnOk
-        have hcvBv := bv64_sub_off_toInt hshLt
-        have hnscInt : ((nenc1 >>> (1 : BitVec 64)) - 0x10000000000000#64).toInt =
-            scBv.toInt * (((c1 >>> (1 : BitVec 64)).toNat : Int) - 0x10000000000000) := by
-          rw [bv64_sub_off_toInt hnshLt, hnMul]
-          exact congrArg (scBv.toInt * ·) hcvBv
-        have hspEq : (sp - 1#64 + 1 : BitVec 64).toNat = (sp.toNat - 1) + 1 := by
-          change (sp - 1#64 + 1#64).toNat = _; rw [bv64_toNat_add_one (by omega), hsp1]
-        have hpkF : pk1 = (stkWs.set (2 * (sp.toNat - 1)) a0Bv).set (2 * (sp.toNat - 1) + 1)
-            ((nenc1 >>> (1 : BitVec 64)) - 0x10000000000000#64) := by
-          rw [hpk1Eq, hpk0Eq]; congr 1
-          · congr 1; bv_omega
-          · bv_omega
-        refine ⟨by rw [hspEq]; omega, accWs, pk1, haccLen,
-          by rw [hpk1Len, hpk0Len, hstkLen],
-          by rw [← hstkPtrEq]; framecalc using hm1, haccB, ?_, ?_⟩
-        · rw [hpkF, hspEq]
-          exact lin_stack_kind_push1 (by omega) hstkLen (fun i hi => hstkOk i (by omega)) haK.1
-        · rw [hpkF, hspEq, lin_stack_push1_eq (by omega) hstkLen]
-          intro M ρ; have hcp := hconsPop M ρ; have hev1 := hcvEv M ρ
-          dsimp only at hcp hev1 ⊢
-          by_cases has0 : arithSort = 0 <;> simp only [has0, ↓reduceIte] at hcp ⊢
-          · have hui : useInt = true := has0_ui has0
-            simp only [hui, ↓reduceIte] at hopMul
-            have hasBv0 : nvAndSort >>> (32 : BitVec 64) = 0#64 :=
-              BitVec.eq_of_toNat_eq (by rw [hasBv, has0]; rfl)
-            simp only [hasBv0, ↓reduceIte] at hev1
-            have hev := (evalIntNode_ops hwf htyp M ρ hnd).2.2.2 ⟨harI2, hopMul⟩
-            rw [evalLinStack_append_single, hnscInt, ← hev1, ha0E, ha1E]
-            have hsm : (scBv.toInt * evalIntNode prob M ρ nd.a1.toNat) •
-                evalIntNode prob M ρ nd.a0.toNat =
-                scBv.toInt • (evalIntNode prob M ρ nd.a0.toNat * evalIntNode prob M ρ nd.a1.toNat)
-                    := by
-              change scBv.toInt * _ * _ = scBv.toInt * (_ * _)
-              rw [Int.mul_assoc, Int.mul_comm (evalIntNode prob M ρ nd.a1.toNat)]
-            rw [hsm, ← hev]; exact hcp
-          · letI : RealField M.R := M.realField
-            have hasBvNe : nvAndSort >>> (32 : BitVec 64) ≠ 0#64 := fun h =>
-              has0 (by rw [← hasBv, h]; rfl)
-            simp only [hasBvNe, ↓reduceIte] at hev1
-            have hev : evalRealNode prob M ρ tidBv.toNat =
-                evalRealNode prob M ρ nd.a0.toNat * evalRealNode prob M ρ nd.a1.toNat := by
-              cases useInt <;> simp only [Bool.false_eq_true, ↓reduceIte] at hopMul
-              · exact (evalRealNode_ops hwf htyp M ρ hnd).2.2.2 ⟨harI2, hopMul⟩
-              · exact (evalRealNode_int_ops hwf htyp M ρ hnd).2.2.2 ⟨harI2, hopMul⟩
-            rw [evalLinStack_append_single, hnscInt, zsmul_mul_ofInt_real,
-              ← hev1, ha0E, ha1E,
-              Lean.Grind.CommSemiring.mul_comm (evalRealNode prob M ρ nd.a1.toNat), ← hev]
-            exact hcp
+    refine wp_let_cmp_ult_split (fun _ => ?_) (fun _ => by simp only [wp]; exact hret0V)
+    obtain ⟨_, _, hshLt, hcvEv⟩ := hc1Ok hc11
+    exact wp_lin_accum_mul_branch hMul haccLen hstkLen hstkPtrEq hspLe hspPos hsp1 hshLt haK.1
+      hmW haccB hstkOk hconsPop (hMulRel c1 true hcvEv) hret0V
+      (fun xs m' h => hJs xs m' (hJc xs m' h))
 
 private theorem wp_lin_accum_v_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {mlW : Mem 64}
     (hRd32 : Γ.Has "sc_rd32" scRd32Spec)
@@ -1209,27 +1080,11 @@ private theorem wp_lin_accum_v_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {mlW
     (hstkPtrEq : scratchPtr + nvBv * 8#64 = scratchPtr + BitVec.ofNat 64 (8 * nVars))
     (hspLe : sp.toNat ≤ 64) (hspPos : 0 < sp.toNat)
     (hscLo : -0x10000000000000 < scBv.toInt) (hscHi : scBv.toInt < 0x10000000000000)
-    (hmW : (bytes probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆
-      array (t := i64) scratchPtr accWs ⋆
+    (hmW : (bytes probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆ array (t := i64) scratchPtr accWs ⋆
       array (t := i64) (scratchPtr + nvBv * 8#64) stkWs ⋆ R) mlW)
-    (haccB : ∀ v < nVars, -0x10000000000000 < (accWs.getD v 0#64).toInt ∧
-      (accWs.getD v 0#64).toInt < 0x10000000000000)
-    (hstkOk : ∀ i < sp.toNat, prob_node_kind_is prob (stkWs.getD (2 * i) 0#64).toNat arithSort)
-    (hconsPop : ∀ (M : Model (probToSig prob)) (ρ : VarEnv M),
-      let _ : RealField M.R := M.realField
-      let vmap := vmapListFromBytes vmapBytes nVars
-      if arithSort = 0 then
-        evalLinAcc (mkLfkIntCtx prob M ρ vmap nVars) (accWs.map BitVec.toInt) nVars +
-          (evalLinStack (evalIntNode prob M ρ) (stkPairs stkWs (sp.toNat - 1)) +
-            scBv.toInt • evalIntNode prob M ρ tidBv.toNat) =
-        evalLinAcc (mkLfkIntCtx prob M ρ vmap nVars) (accWs0.map BitVec.toInt) nVars +
-          scale.toInt • evalIntNode prob M ρ rootTid.toNat
-      else
-        evalLinAcc (mkLfkRealCtx prob M ρ vmap nVars) (accWs.map BitVec.toInt) nVars +
-          (evalLinStack (evalRealNode prob M ρ) (stkPairs stkWs (sp.toNat - 1)) +
-            scBv.toInt • evalRealNode prob M ρ tidBv.toNat) =
-        evalLinAcc (mkLfkRealCtx prob M ρ vmap nVars) (accWs0.map BitVec.toInt) nVars +
-          scale.toInt • evalRealNode prob M ρ rootTid.toNat)
+    (haccB : AccBounds accWs nVars) (hstkOk : StkKinds prob stkWs sp.toNat arithSort)
+    (hconsPop : LinConsPop prob vmapBytes rootTid scale tidBv scBv nVars arithSort sp.toNat
+      accWs0 accWs stkWs)
     (hret0W : Q (0#64, ()) mlW)
     (hAfter : ∀ (mv v : BitVec 64) (mV : Mem 64),
       (mv = 0#64 ∧ mV = mlW) ∨
@@ -1239,42 +1094,37 @@ private theorem wp_lin_accum_v_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {mlW
     wp Γ Q X
       (.group (sig := [[i64, i64]])
         (fun Js => .cons (fun p =>
-          .let_ (Op.mk (.cmp .ult i64 .bool (by decide))
-              (Arg.var p.2.1, Arg.var nvBv, ())) fun p_1 =>
-            .jnz (Arg.var p_1.1)
-              (.group (sig := [[i64, i64]])
-                (fun _ => .cons (fun q => .jump Js.1 (Arg.var q.1, Arg.var q.2.1, ())) .nil)
-                fun Js1 =>
-                  .let_ (Op.mk (.add i64) (Arg.imm 1, Arg.var p.2.1, ())) fun p_2 =>
-                    .let_ (Op.mk (.mul i64) (Arg.var p_2.1, Arg.imm 4, ())) fun p_3 =>
-                      .call (as := [i64, i64]) (bs := [i64]) "sc_rd32"
-                        (Arg.var vmapPtr, Arg.var p_3.1, ()) fun p_4 =>
-                        .let_ (Op.mk (.cmp .eq i64 .bool (by decide))
-                          (Arg.var p_4.1, Arg.var tidBv, ())) fun p_5 =>
-                          .jnz (Arg.var p_5.1)
-                            (.let_ (Op.mk (.mul i64) (Arg.var p.2.1, Arg.imm 8, ())) fun p_6 =>
-                              .let_ (Op.mk (.add i64) (Arg.var scratchPtr, Arg.var p_6.1, ()))
-                                fun p_7 =>
-                                .load i64 (Arg.var p_7.1) fun ld =>
-                                  .let_ (Op.mk (.add i64) (Arg.var ld, Arg.var scBv, ())) fun p_8 =>
-                                    .let_ (Op.mk (.neg i64) (Arg.imm 4503599627370496, ()))
-                                      fun p_9 =>
-                                      .let_ (Op.mk (.cmp .sle i64 .bool (by decide))
-                                        (Arg.var p_8.1, Arg.var p_9.1, ())) fun p_10 =>
-                                        .jnz (Arg.var p_10.1) (.ret (Arg.imm 0, ()))
-                                          (.let_ (Op.mk (.cmp .sge i64 .bool (by decide))
-                                            (Arg.var p_8.1,
-                                              Arg.imm 4503599627370496, ())) fun p_11 =>
-                                            .jnz (Arg.var p_11.1) (.ret (Arg.imm 0, ()))
-                                              (.let_ (Op.mk (.mul i64)
-                                                (Arg.var p.2.1, Arg.imm 8, ())) fun b0 =>
-                                                .let_ (Op.mk (.add i64)
-                                                  (Arg.var scratchPtr, Arg.var b0.1, ())) fun b1 =>
-                                                  .store (t := i64) (Arg.var p_8.1) (Arg.var b1.1)
-                                                    (.jump Js1.1 (Arg.imm 1, Arg.var nvBv, ())))))
-                            (.let_ (Op.mk (.add i64) (Arg.var p.2.1, Arg.imm 1, ())) fun p_6 =>
-                              .jump Js1.1 (Arg.var p.1, Arg.var p_6.1, ())))
-              (afterV p)) .nil)
+          .let_ (Op.mk (.cmp .ult i64 .bool (by decide)) (Arg.var p.2.1, Arg.var nvBv, ()))
+            fun p_1 =>
+          .jnz (Arg.var p_1.1)
+            (.group (sig := [[i64, i64]])
+              (fun _ => .cons (fun q => .jump Js.1 (Arg.var q.1, Arg.var q.2.1, ())) .nil)
+              fun Js1 =>
+              .let_ (Op.mk (.add i64) (Arg.imm 1, Arg.var p.2.1, ())) fun p_2 =>
+              .let_ (Op.mk (.mul i64) (Arg.var p_2.1, Arg.imm 4, ())) fun p_3 =>
+              .call (as := [i64, i64]) (bs := [i64]) "sc_rd32"
+                (Arg.var vmapPtr, Arg.var p_3.1, ()) fun p_4 =>
+              .let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var p_4.1, Arg.var tidBv, ()))
+                fun p_5 =>
+              .jnz (Arg.var p_5.1)
+                (.let_ (Op.mk (.mul i64) (Arg.var p.2.1, Arg.imm 8, ())) fun p_6 =>
+                 .let_ (Op.mk (.add i64) (Arg.var scratchPtr, Arg.var p_6.1, ())) fun p_7 =>
+                 .load i64 (Arg.var p_7.1) fun ld =>
+                 .let_ (Op.mk (.add i64) (Arg.var ld, Arg.var scBv, ())) fun p_8 =>
+                 .let_ (Op.mk (.neg i64) (Arg.imm 4503599627370496, ())) fun p_9 =>
+                 .let_ (Op.mk (.cmp .sle i64 .bool (by decide)) (Arg.var p_8.1, Arg.var p_9.1, ()))
+                   fun p_10 =>
+                 .jnz (Arg.var p_10.1) (.ret (Arg.imm 0, ()))
+                   (.let_ (Op.mk (.cmp .sge i64 .bool (by decide))
+                     (Arg.var p_8.1, Arg.imm 4503599627370496, ())) fun p_11 =>
+                   .jnz (Arg.var p_11.1) (.ret (Arg.imm 0, ()))
+                     (.let_ (Op.mk (.mul i64) (Arg.var p.2.1, Arg.imm 8, ())) fun b0 =>
+                     .let_ (Op.mk (.add i64) (Arg.var scratchPtr, Arg.var b0.1, ())) fun b1 =>
+                     .store (t := i64) (Arg.var p_8.1) (Arg.var b1.1)
+                       (.jump Js1.1 (Arg.imm 1, Arg.var nvBv, ())))))
+                (.let_ (Op.mk (.add i64) (Arg.var p.2.1, Arg.imm 1, ())) fun p_6 =>
+                 .jump Js1.1 (Arg.var p.1, Arg.var p_6.1, ())))
+            (afterV p)) .nil)
         (fun Js => .jump Js.1 (Arg.imm 0, Arg.imm 1, ()))) mlW := by
   have hvm60 : vmapBytes.length < 2 ^ 60 := by omega
   sym =>
@@ -1405,419 +1255,229 @@ private theorem arity_u16_of_shr16 {w2Bv : BitVec 64} {nd : NodeRec} {k : Nat}
     nd.ar.toUInt16.toNat = k := by
   rw [← harE, hk, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hkLt]
 
-private theorem wp_lin_accum_op_toReal {Γ : Env} {Q : Post [i64]} {X : XPost} {mlV : Mem 64}
+private theorem lin_push1_state_ok {prob : SundanceProb} {probBytes vmapBytes : List UInt8}
+    {probPtr vmapPtr scratchPtr rootTid scale nvAndSort sp tidBv scBv a0Bv s0Bv : BitVec 64}
+    {nVars arithSort : Nat} {accWs0 accWs stkWs pk1 : List (BitVec 64)}
+    {R : Mem 64 → Prop} {m1 : Mem 64}
+    (haccLen : accWs.length = nVars) (hstkLen : stkWs.length = 128)
+    (hstkPtrEq : scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64 =
+      scratchPtr + BitVec.ofNat 64 (8 * nVars))
+    (hspLe : sp.toNat ≤ 64) (hspPos : 0 < sp.toNat) (hsp1 : (sp - 1#64).toNat = sp.toNat - 1)
+    (hpkF : pk1 = (stkWs.set (2 * (sp.toNat - 1)) a0Bv).set (2 * (sp.toNat - 1) + 1) s0Bv)
+    (hm1 : (bytes probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆ array (t := i64) scratchPtr accWs ⋆
+      array (t := i64) (scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64) pk1 ⋆ R) m1)
+    (haccB : AccBounds accWs nVars) (hstkOk : StkKinds prob stkWs sp.toNat arithSort)
+    (ha0K : prob_node_kind_is prob a0Bv.toNat arithSort)
+    (hconsPop : LinConsPop prob vmapBytes rootTid scale tidBv scBv nVars arithSort sp.toNat
+      accWs0 accWs stkWs)
+    (hRel : ∀ (M : Model (probToSig prob)) (ρ : VarEnv M),
+      let _ : RealField M.R := M.realField
+      if arithSort = 0 then
+        s0Bv.toInt • evalIntNode prob M ρ a0Bv.toNat = scBv.toInt • evalIntNode prob M ρ tidBv.toNat
+      else
+        s0Bv.toInt • evalRealNode prob M ρ a0Bv.toNat =
+          scBv.toInt • evalRealNode prob M ρ tidBv.toNat) :
+    LinStateOk prob probBytes vmapBytes probPtr vmapPtr scratchPtr
+      rootTid scale nVars arithSort accWs0 R (sp - 1#64 + 1#64).toNat m1 := by
+  have hspEq : (sp - 1#64 + 1#64).toNat = (sp.toNat - 1) + 1 := by
+    rw [bv64_toNat_add_one (by omega), hsp1]
+  refine ⟨by rw [hspEq]; omega, accWs, pk1, haccLen, by rw [hpkF]; simp [hstkLen],
+    by rw [← hstkPtrEq]; framecalc using hm1, haccB, ?_, ?_⟩
+  · rw [hpkF, hspEq]
+    exact lin_stack_kind_push1 (by omega) hstkLen (fun i hi => hstkOk i (by omega)) ha0K
+  · dsimp only [LinConsEq]; rw [hpkF, hspEq, lin_stack_push1_eq (by omega) hstkLen]
+    intro M ρ; have hcp := hconsPop M ρ; have hr := hRel M ρ; dsimp only at hcp hr ⊢
+    by_cases has0 : arithSort = 0 <;> simp only [has0, ↓reduceIte] at hcp hr ⊢ <;>
+      rw [evalLinStack_append_single, hr] <;> exact hcp
+
+private abbrev linPush1Expr (scratchPtr nvAndSort sp a0Bv scBv : BitVec 64)
+    (negSc : Bool) (Jc : Cont [i64]) : Expr Val Cont [i64] :=
+  .let_ (Op.mk (.cmp .uge i64 .bool (by decide)) (Arg.var (sp - 1#64), Arg.imm 64, ()))
+    fun ⟨cond, ⟨⟩⟩ =>
+  .jnz (Arg.var cond) (.ret (Arg.imm 0, ()))
+    (.let_ (Op.mk (.mul i64) (Arg.var (sp - 1#64), Arg.imm 2, ())) fun ⟨i0, ⟨⟩⟩ =>
+     .let_ (Op.mk (.mul i64) (Arg.var i0, Arg.imm 8, ())) fun ⟨o0, ⟨⟩⟩ =>
+     .let_ (Op.mk (.add i64)
+       (Arg.var (scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64),
+         Arg.var o0, ())) fun ⟨p0, ⟨⟩⟩ =>
+     .store (t := i64) (Arg.var a0Bv) (Arg.var p0)
+      (.let_ (Op.mk (.mul i64) (Arg.var (sp - 1#64), Arg.imm 2, ())) fun ⟨i1, ⟨⟩⟩ =>
+       .let_ (Op.mk (.add i64) (Arg.var i1, Arg.imm 1, ())) fun ⟨i1', ⟨⟩⟩ =>
+       .let_ (Op.mk (.mul i64) (Arg.var i1', Arg.imm 8, ())) fun ⟨o1, ⟨⟩⟩ =>
+       .let_ (Op.mk (.add i64)
+         (Arg.var (scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64),
+           Arg.var o1, ())) fun ⟨p1, ⟨⟩⟩ =>
+       if negSc then
+         .let_ (Op.mk (.neg i64) (Arg.var scBv, ())) fun ⟨nsc, ⟨⟩⟩ =>
+         .store (t := i64) (Arg.var nsc) (Arg.var p1)
+           (.let_ (Op.mk (.add i64) (Arg.var (sp - 1#64), Arg.imm 1, ())) fun ⟨sp', ⟨⟩⟩ =>
+            .jump Jc (Arg.var sp', ()))
+       else
+         .store (t := i64) (Arg.var scBv) (Arg.var p1)
+           (.let_ (Op.mk (.add i64) (Arg.var (sp - 1#64), Arg.imm 1, ())) fun ⟨sp', ⟨⟩⟩ =>
+            .jump Jc (Arg.var sp', ()))))
+
+private theorem wp_lin_accum_op_unary {Γ : Env} {Q : Post [i64]} {X : XPost} {mlV : Mem 64}
     {prob : SundanceProb} {probBytes vmapBytes : List UInt8}
     {probPtr vmapPtr scratchPtr rootTid scale nvAndSort sp tidBv scBv a0Bv : BitVec 64}
     {nVars arithSort : Nat} {accWs0 accWs stkWs : List (BitVec 64)} {R : Mem 64 → Prop}
-    {nd : NodeRec} {Jc : Cont [i64]}
-    (hwf : ProbDagWf prob) (htyp : ProbTyped prob)
+    {Jc : Cont [i64]} (negSc : Bool)
     (haccLen : accWs.length = nVars) (hstkLen : stkWs.length = 128)
     (hstkPtrEq : scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64 =
       scratchPtr + BitVec.ofNat 64 (8 * nVars))
     (hspLe : sp.toNat ≤ 64) (hspPos : 0 < sp.toNat) (hsp1 : (sp - 1#64).toNat = sp.toNat - 1)
-    (hasNe : arithSort ≠ 0)
-    (hnd : prob.nodes[tidBv.toNat]? = some nd) (harI1 : nd.ar = .inline1)
-    (ha0E : a0Bv.toNat = nd.a0.toNat) (hopTR : nd.op = NodeOp.toReal.toUInt16)
     (ha0K : prob_node_kind_is prob a0Bv.toNat arithSort)
-    (hmW : (bytes probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆
-      array (t := i64) scratchPtr accWs ⋆
+    (hmW : (bytes probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆ array (t := i64) scratchPtr accWs ⋆
       array (t := i64) (scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64) stkWs ⋆ R) mlV)
-    (haccB : ∀ v < nVars, -0x10000000000000 < (accWs.getD v 0#64).toInt ∧
-      (accWs.getD v 0#64).toInt < 0x10000000000000)
-    (hstkOk : ∀ i < sp.toNat, prob_node_kind_is prob (stkWs.getD (2 * i) 0#64).toNat arithSort)
-    (hconsPop : ∀ (M : Model (probToSig prob)) (ρ : VarEnv M),
+    (haccB : AccBounds accWs nVars) (hstkOk : StkKinds prob stkWs sp.toNat arithSort)
+    (hconsPop : LinConsPop prob vmapBytes rootTid scale tidBv scBv nVars arithSort sp.toNat
+      accWs0 accWs stkWs)
+    (hRel : ∀ (M : Model (probToSig prob)) (ρ : VarEnv M),
       let _ : RealField M.R := M.realField
-      let vmap := vmapListFromBytes vmapBytes nVars
+      let s0 := if negSc then -scBv else scBv
       if arithSort = 0 then
-        evalLinAcc (mkLfkIntCtx prob M ρ vmap nVars) (accWs.map BitVec.toInt) nVars +
-          (evalLinStack (evalIntNode prob M ρ) (stkPairs stkWs (sp.toNat - 1)) +
-            scBv.toInt • evalIntNode prob M ρ tidBv.toNat) =
-        evalLinAcc (mkLfkIntCtx prob M ρ vmap nVars) (accWs0.map BitVec.toInt) nVars +
-          scale.toInt • evalIntNode prob M ρ rootTid.toNat
+        s0.toInt • evalIntNode prob M ρ a0Bv.toNat = scBv.toInt • evalIntNode prob M ρ tidBv.toNat
       else
-        evalLinAcc (mkLfkRealCtx prob M ρ vmap nVars) (accWs.map BitVec.toInt) nVars +
-          (evalLinStack (evalRealNode prob M ρ) (stkPairs stkWs (sp.toNat - 1)) +
-            scBv.toInt • evalRealNode prob M ρ tidBv.toNat) =
-        evalLinAcc (mkLfkRealCtx prob M ρ vmap nVars) (accWs0.map BitVec.toInt) nVars +
-          scale.toInt • evalRealNode prob M ρ rootTid.toNat)
+        s0.toInt • evalRealNode prob M ρ a0Bv.toNat =
+          scBv.toInt • evalRealNode prob M ρ tidBv.toNat)
     (hJc : ∀ xs m', LinStateOk prob probBytes vmapBytes probPtr vmapPtr scratchPtr
       rootTid scale nVars arithSort accWs0 R xs.1.toNat m' → Jc xs m') :
-    wp Γ Q X
-      (.let_ (Op.mk (.cmp .uge i64 .bool (by decide)) (Arg.var (sp - 1#64), Arg.imm 64, ()))
-        fun ⟨cond, ⟨⟩⟩ =>
-       .jnz (Arg.var cond) (.ret (Arg.imm 0, ()))
-        (.let_ (Op.mk (.mul i64) (Arg.var (sp - 1#64), Arg.imm 2, ())) fun ⟨i0, ⟨⟩⟩ =>
-         .let_ (Op.mk (.mul i64) (Arg.var i0, Arg.imm 8, ())) fun ⟨o0, ⟨⟩⟩ =>
-         .let_ (Op.mk (.add i64)
-           (Arg.var (scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64),
-             Arg.var o0, ())) fun ⟨p0, ⟨⟩⟩ =>
-         .store (t := i64) (Arg.var a0Bv) (Arg.var p0)
-          (.let_ (Op.mk (.mul i64) (Arg.var (sp - 1#64), Arg.imm 2, ())) fun ⟨i1, ⟨⟩⟩ =>
-           .let_ (Op.mk (.add i64) (Arg.var i1, Arg.imm 1, ())) fun ⟨i1', ⟨⟩⟩ =>
-           .let_ (Op.mk (.mul i64) (Arg.var i1', Arg.imm 8, ())) fun ⟨o1, ⟨⟩⟩ =>
-           .let_ (Op.mk (.add i64)
-             (Arg.var (scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64),
-               Arg.var o1, ())) fun ⟨p1, ⟨⟩⟩ =>
-           .store (t := i64) (Arg.var scBv) (Arg.var p1)
-            (.let_ (Op.mk (.add i64) (Arg.var (sp - 1#64), Arg.imm 1, ())) fun ⟨sp', ⟨⟩⟩ =>
-             .jump Jc (Arg.var sp', ()))))) mlV := by
+    wp Γ Q X (linPush1Expr scratchPtr nvAndSort sp a0Bv scBv negSc Jc) mlV := by
   have hsp1Lt : (sp - 1#64).toNat < 64 := by rw [hsp1]; omega
-  sym =>
-    fsteps_nogrp
-    tactic =>
-      rename_i _ pk0 hpk0Eq hpk0Len _ _ pk1 hpk1Eq hpk1Len hm1
-      have hpkF : pk1 = (stkWs.set (2 * (sp.toNat - 1)) a0Bv).set
-          (2 * (sp.toNat - 1) + 1) scBv := by
-        rw [hpk1Eq, hpk0Eq]; congr 1
-        · congr 1; bv_omega
-        · bv_omega
-      have hspEq : (sp - 1#64 + 1 : BitVec 64).toNat = (sp.toNat - 1) + 1 := by
-        change (sp - 1#64 + 1#64).toNat = _; rw [bv64_toNat_add_one (by omega), hsp1]
-      refine ⟨by rw [hspEq]; omega, accWs, pk1, haccLen,
-        by rw [hpk1Len, hpk0Len, hstkLen], by rw [← hstkPtrEq]; framecalc using hm1, haccB, ?_, ?_⟩
-      · rw [hpkF, hspEq]
-        exact lin_stack_kind_push1 (by omega) hstkLen (fun i hi => hstkOk i (by omega)) ha0K
-      · rw [hpkF, hspEq, lin_stack_push1_eq (by omega) hstkLen]
-        intro M ρ; have hcp := hconsPop M ρ; dsimp only at hcp ⊢
-        simp only [hasNe, ↓reduceIte] at hcp ⊢
-        letI : RealField M.R := M.realField
-        have hev := evalRealNode_toReal hwf htyp M ρ hnd harI1 hopTR
-        rw [evalLinStack_append_single, ha0E, ← hev]; exact hcp
+  cases negSc <;> (
+    simp only [linPush1Expr, Bool.false_eq_true, ↓reduceIte]
+    sym =>
+      fsteps_nogrp
+      tactic =>
+        rename_i _ pk0 hpk0Eq _ _ _ pk1 hpk1Eq _ hm1
+        exact lin_push1_state_ok (pk1 := pk1) haccLen hstkLen hstkPtrEq hspLe hspPos hsp1
+          (by rw [hpk1Eq, hpk0Eq]; congr 1 <;> (try congr 1) <;> bv_omega)
+          (by framecalc using hm1) haccB hstkOk ha0K hconsPop hRel)
 
-private theorem wp_lin_accum_op_neg {Γ : Env} {Q : Post [i64]} {X : XPost} {mlV : Mem 64}
-    {prob : SundanceProb} {probBytes vmapBytes : List UInt8}
-    {probPtr vmapPtr scratchPtr rootTid scale nvAndSort sp tidBv scBv a0Bv : BitVec 64}
-    {nVars arithSort : Nat} {useInt : Bool} {accWs0 accWs stkWs : List (BitVec 64)} {R : Mem 64 →
-      Prop}
-    {nd : NodeRec} {Jc : Cont [i64]}
-    (hwf : ProbDagWf prob) (htyp : ProbTyped prob)
+private theorem lin_push2_state_ok {prob : SundanceProb} {probBytes vmapBytes : List UInt8}
+    {probPtr vmapPtr scratchPtr rootTid scale nvAndSort sp tidBv scBv a0Bv a1Bv s1Bv : BitVec 64}
+    {nVars arithSort : Nat} {accWs0 accWs stkWs pk3 : List (BitVec 64)}
+    {R : Mem 64 → Prop} {m1 : Mem 64}
     (haccLen : accWs.length = nVars) (hstkLen : stkWs.length = 128)
     (hstkPtrEq : scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64 =
       scratchPtr + BitVec.ofNat 64 (8 * nVars))
-    (hspLe : sp.toNat ≤ 64) (hspPos : 0 < sp.toNat) (hsp1 : (sp - 1#64).toNat = sp.toNat - 1)
-    (hNegInt : (-scBv).toInt = -scBv.toInt)
-    (hnd : prob.nodes[tidBv.toNat]? = some nd) (harI1 : nd.ar = .inline1)
-    (ha0E : a0Bv.toNat = nd.a0.toNat)
-    (has0_ui : arithSort = 0 → useInt = true)
-    (hopNeg : if useInt then nd.op = NodeOp.intNegOp.toUInt16
-              else nd.op = NodeOp.realNegOp.toUInt16)
-    (ha0K : prob_node_kind_is prob a0Bv.toNat arithSort)
-    (hmW : (bytes probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆
-      array (t := i64) scratchPtr accWs ⋆
-      array (t := i64) (scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64) stkWs ⋆ R) mlV)
-    (haccB : ∀ v < nVars, -0x10000000000000 < (accWs.getD v 0#64).toInt ∧
-      (accWs.getD v 0#64).toInt < 0x10000000000000)
-    (hstkOk : ∀ i < sp.toNat, prob_node_kind_is prob (stkWs.getD (2 * i) 0#64).toNat arithSort)
-    (hconsPop : ∀ (M : Model (probToSig prob)) (ρ : VarEnv M),
-      let _ : RealField M.R := M.realField
-      let vmap := vmapListFromBytes vmapBytes nVars
-      if arithSort = 0 then
-        evalLinAcc (mkLfkIntCtx prob M ρ vmap nVars) (accWs.map BitVec.toInt) nVars +
-          (evalLinStack (evalIntNode prob M ρ) (stkPairs stkWs (sp.toNat - 1)) +
-            scBv.toInt • evalIntNode prob M ρ tidBv.toNat) =
-        evalLinAcc (mkLfkIntCtx prob M ρ vmap nVars) (accWs0.map BitVec.toInt) nVars +
-          scale.toInt • evalIntNode prob M ρ rootTid.toNat
-      else
-        evalLinAcc (mkLfkRealCtx prob M ρ vmap nVars) (accWs.map BitVec.toInt) nVars +
-          (evalLinStack (evalRealNode prob M ρ) (stkPairs stkWs (sp.toNat - 1)) +
-            scBv.toInt • evalRealNode prob M ρ tidBv.toNat) =
-        evalLinAcc (mkLfkRealCtx prob M ρ vmap nVars) (accWs0.map BitVec.toInt) nVars +
-          scale.toInt • evalRealNode prob M ρ rootTid.toNat)
-    (hJc : ∀ xs m', LinStateOk prob probBytes vmapBytes probPtr vmapPtr scratchPtr
-      rootTid scale nVars arithSort accWs0 R xs.1.toNat m' → Jc xs m') :
-    wp Γ Q X
-      (.let_ (Op.mk (.cmp .uge i64 .bool (by decide)) (Arg.var (sp - 1#64), Arg.imm 64, ()))
-        fun ⟨cond, ⟨⟩⟩ =>
-       .jnz (Arg.var cond) (.ret (Arg.imm 0, ()))
-        (.let_ (Op.mk (.mul i64) (Arg.var (sp - 1#64), Arg.imm 2, ())) fun ⟨i0, ⟨⟩⟩ =>
-         .let_ (Op.mk (.mul i64) (Arg.var i0, Arg.imm 8, ())) fun ⟨o0, ⟨⟩⟩ =>
-         .let_ (Op.mk (.add i64)
-           (Arg.var (scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64),
-             Arg.var o0, ())) fun ⟨p0, ⟨⟩⟩ =>
-         .store (t := i64) (Arg.var a0Bv) (Arg.var p0)
-          (.let_ (Op.mk (.mul i64) (Arg.var (sp - 1#64), Arg.imm 2, ())) fun ⟨i1, ⟨⟩⟩ =>
-           .let_ (Op.mk (.add i64) (Arg.var i1, Arg.imm 1, ())) fun ⟨i1', ⟨⟩⟩ =>
-           .let_ (Op.mk (.mul i64) (Arg.var i1', Arg.imm 8, ())) fun ⟨o1, ⟨⟩⟩ =>
-           .let_ (Op.mk (.add i64)
-             (Arg.var (scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64),
-               Arg.var o1, ())) fun ⟨p1, ⟨⟩⟩ =>
-           .let_ (Op.mk (.neg i64) (Arg.var scBv, ())) fun ⟨nsc, ⟨⟩⟩ =>
-           .store (t := i64) (Arg.var nsc) (Arg.var p1)
-            (.let_ (Op.mk (.add i64) (Arg.var (sp - 1#64), Arg.imm 1, ())) fun ⟨sp', ⟨⟩⟩ =>
-             .jump Jc (Arg.var sp', ()))))) mlV := by
-  have hsp1Lt : (sp - 1#64).toNat < 64 := by rw [hsp1]; omega
-  sym =>
-    fsteps_nogrp
-    tactic =>
-      rename_i _ pk0 hpk0Eq hpk0Len _ _ pk1 hpk1Eq hpk1Len hm1
-      have hpkF : pk1 = (stkWs.set (2 * (sp.toNat - 1)) a0Bv).set
-          (2 * (sp.toNat - 1) + 1) (-scBv) := by
-        rw [hpk1Eq, hpk0Eq]; congr 1
-        · congr 1; bv_omega
-        · bv_omega
-      have hspEq : (sp - 1#64 + 1 : BitVec 64).toNat = (sp.toNat - 1) + 1 := by
-        change (sp - 1#64 + 1#64).toNat = _; rw [bv64_toNat_add_one (by omega), hsp1]
-      refine ⟨by rw [hspEq]; omega, accWs, pk1, haccLen,
-        by rw [hpk1Len, hpk0Len, hstkLen], by rw [← hstkPtrEq]; framecalc using hm1, haccB, ?_, ?_⟩
-      · rw [hpkF, hspEq]
-        exact lin_stack_kind_push1 (by omega) hstkLen (fun i hi => hstkOk i (by omega)) ha0K
-      · rw [hpkF, hspEq, lin_stack_push1_eq (by omega) hstkLen]
-        intro M ρ; have hcp := hconsPop M ρ; dsimp only at hcp ⊢
-        by_cases has0 : arithSort = 0 <;> simp only [has0, ↓reduceIte] at hcp ⊢
-        · have hui : useInt = true := has0_ui has0
-          simp only [hui, ↓reduceIte] at hopNeg
-          have hev := (evalIntNode_ops hwf htyp M ρ hnd).1 ⟨harI1, hopNeg⟩
-          rw [evalLinStack_append_single, hNegInt, zsmul_neg_eq, ha0E, ← hev]; exact hcp
-        · letI : RealField M.R := M.realField
-          have hev : evalRealNode prob M ρ tidBv.toNat = -evalRealNode prob M ρ nd.a0.toNat := by
-            cases useInt <;> simp only [Bool.false_eq_true, ↓reduceIte] at hopNeg
-            · exact (evalRealNode_ops hwf htyp M ρ hnd).1 ⟨harI1, hopNeg⟩
-            · exact (evalRealNode_int_ops hwf htyp M ρ hnd).1 ⟨harI1, hopNeg⟩
-          rw [evalLinStack_append_single, hNegInt, zsmul_neg_eq, ha0E, ← hev]; exact hcp
-
-private theorem wp_lin_accum_op_add {Γ : Env} {Q : Post [i64]} {X : XPost} {mlV : Mem 64}
-    {prob : SundanceProb} {probBytes vmapBytes : List UInt8}
-    {probPtr vmapPtr scratchPtr rootTid scale nvAndSort sp tidBv scBv a0Bv a1Bv : BitVec 64}
-    {nVars arithSort : Nat} {useInt : Bool} {accWs0 accWs stkWs : List (BitVec 64)} {R : Mem 64 →
-      Prop}
-    {nd : NodeRec} {Jc : Cont [i64]}
-    (hwf : ProbDagWf prob) (htyp : ProbTyped prob)
-    (haccLen : accWs.length = nVars) (hstkLen : stkWs.length = 128)
-    (hstkPtrEq : scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64 =
-      scratchPtr + BitVec.ofNat 64 (8 * nVars))
-    (hspLe : sp.toNat ≤ 64) (hspPos : 0 < sp.toNat) (hsp1 : (sp - 1#64).toNat = sp.toNat - 1)
-    (hnd : prob.nodes[tidBv.toNat]? = some nd) (harI2 : nd.ar = .inline2)
-    (ha0E : a0Bv.toNat = nd.a0.toNat) (ha1E : a1Bv.toNat = nd.a1.toNat)
-    (has0_ui : arithSort = 0 → useInt = true)
-    (hopAdd : if useInt then nd.op = NodeOp.intAdd.toUInt16
-              else nd.op = NodeOp.realAdd.toUInt16)
+    (hsp2 : (sp.toNat - 1) + 2 ≤ 64) (hsp1 : (sp - 1#64).toNat = sp.toNat - 1)
+    (hpkF : pk3 = ((((stkWs.set (2 * (sp.toNat - 1)) a0Bv).set
+      (2 * (sp.toNat - 1) + 1) scBv).set (2 * ((sp.toNat - 1) + 1)) a1Bv).set
+      (2 * ((sp.toNat - 1) + 1) + 1) s1Bv))
+    (hm1 : (bytes probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆ array (t := i64) scratchPtr accWs ⋆
+      array (t := i64) (scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64) pk3 ⋆ R) m1)
+    (haccB : AccBounds accWs nVars) (hstkOk : StkKinds prob stkWs sp.toNat arithSort)
     (haK : prob_node_kind_is prob a0Bv.toNat arithSort ∧
       prob_node_kind_is prob a1Bv.toNat arithSort)
-    (hmW : (bytes probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆
-      array (t := i64) scratchPtr accWs ⋆
-      array (t := i64) (scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64) stkWs ⋆ R) mlV)
-    (haccB : ∀ v < nVars, -0x10000000000000 < (accWs.getD v 0#64).toInt ∧
-      (accWs.getD v 0#64).toInt < 0x10000000000000)
-    (hstkOk : ∀ i < sp.toNat, prob_node_kind_is prob (stkWs.getD (2 * i) 0#64).toNat arithSort)
-    (hconsPop : ∀ (M : Model (probToSig prob)) (ρ : VarEnv M),
+    (hconsPop : LinConsPop prob vmapBytes rootTid scale tidBv scBv nVars arithSort sp.toNat
+      accWs0 accWs stkWs)
+    (hRel : ∀ (M : Model (probToSig prob)) (ρ : VarEnv M),
       let _ : RealField M.R := M.realField
-      let vmap := vmapListFromBytes vmapBytes nVars
       if arithSort = 0 then
-        evalLinAcc (mkLfkIntCtx prob M ρ vmap nVars) (accWs.map BitVec.toInt) nVars +
-          (evalLinStack (evalIntNode prob M ρ) (stkPairs stkWs (sp.toNat - 1)) +
-            scBv.toInt • evalIntNode prob M ρ tidBv.toNat) =
-        evalLinAcc (mkLfkIntCtx prob M ρ vmap nVars) (accWs0.map BitVec.toInt) nVars +
-          scale.toInt • evalIntNode prob M ρ rootTid.toNat
+        scBv.toInt • evalIntNode prob M ρ a0Bv.toNat +
+          s1Bv.toInt • evalIntNode prob M ρ a1Bv.toNat =
+          scBv.toInt • evalIntNode prob M ρ tidBv.toNat
       else
-        evalLinAcc (mkLfkRealCtx prob M ρ vmap nVars) (accWs.map BitVec.toInt) nVars +
-          (evalLinStack (evalRealNode prob M ρ) (stkPairs stkWs (sp.toNat - 1)) +
-            scBv.toInt • evalRealNode prob M ρ tidBv.toNat) =
-        evalLinAcc (mkLfkRealCtx prob M ρ vmap nVars) (accWs0.map BitVec.toInt) nVars +
-          scale.toInt • evalRealNode prob M ρ rootTid.toNat)
+        scBv.toInt • evalRealNode prob M ρ a0Bv.toNat +
+          s1Bv.toInt • evalRealNode prob M ρ a1Bv.toNat =
+          scBv.toInt • evalRealNode prob M ρ tidBv.toNat) :
+    LinStateOk prob probBytes vmapBytes probPtr vmapPtr scratchPtr
+      rootTid scale nVars arithSort accWs0 R (sp - 1#64 + 2 : BitVec 64).toNat m1 := by
+  have hspEq : (sp - 1#64 + 2 : BitVec 64).toNat = (sp.toNat - 1) + 2 := by
+    rw [BitVec.toNat_add, hsp1]; change (sp.toNat - 1 + 2) % 2 ^ 64 = _; omega
+  refine ⟨by rw [hspEq]; omega, accWs, pk3, haccLen, by rw [hpkF]; simp [hstkLen],
+    by rw [← hstkPtrEq]; framecalc using hm1, haccB, ?_, ?_⟩
+  · rw [hpkF, hspEq]
+    exact lin_stack_kind_push2 hsp2 hstkLen (fun i hi => hstkOk i (by omega)) haK.1 haK.2
+  · dsimp only [LinConsEq]; rw [hpkF, hspEq, lin_stack_push2_eq hsp2 hstkLen]
+    intro M ρ; have hcp := hconsPop M ρ; have hr := hRel M ρ; dsimp only at hcp hr ⊢
+    by_cases has0 : arithSort = 0 <;> simp only [has0, ↓reduceIte] at hcp hr ⊢ <;>
+      simp only [evalLinStack, List.foldl_append, List.foldl_cons, List.foldl_nil] at hcp ⊢ <;>
+      rw [Lean.Grind.AddCommMonoid.add_assoc, hr] <;> exact hcp
+
+private abbrev linPush2Expr (scratchPtr nvAndSort sp a0Bv a1Bv scBv : BitVec 64)
+    (negSecond : Bool) (Jc : Cont [i64]) : Expr Val Cont [i64] :=
+  .let_ (Op.mk (.add i64) (Arg.var (sp - 1#64), Arg.imm 2, ())) fun ⟨sp2, ⟨⟩⟩ =>
+  .let_ (Op.mk (.cmp .ugt i64 .bool (by decide)) (Arg.var sp2, Arg.imm 64, ())) fun ⟨cond, ⟨⟩⟩ =>
+  .jnz (Arg.var cond) (.ret (Arg.imm 0, ()))
+    (.let_ (Op.mk (.mul i64) (Arg.var (sp - 1#64), Arg.imm 2, ())) fun ⟨i0, ⟨⟩⟩ =>
+    .let_ (Op.mk (.mul i64) (Arg.var i0, Arg.imm 8, ())) fun ⟨o0, ⟨⟩⟩ =>
+    .let_ (Op.mk (.add i64)
+      (Arg.var (scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64), Arg.var o0, ())) fun ⟨p0, ⟨⟩⟩ =>
+    .store (t := i64) (Arg.var a0Bv) (Arg.var p0)
+      (.let_ (Op.mk (.mul i64) (Arg.var (sp - 1#64), Arg.imm 2, ())) fun ⟨i1, ⟨⟩⟩ =>
+      .let_ (Op.mk (.add i64) (Arg.var i1, Arg.imm 1, ())) fun ⟨i1', ⟨⟩⟩ =>
+      .let_ (Op.mk (.mul i64) (Arg.var i1', Arg.imm 8, ())) fun ⟨o1, ⟨⟩⟩ =>
+      .let_ (Op.mk (.add i64)
+        (Arg.var (scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64),
+          Arg.var o1, ())) fun ⟨p1, ⟨⟩⟩ =>
+      .store (t := i64) (Arg.var scBv) (Arg.var p1)
+        (.let_ (Op.mk (.add i64) (Arg.var (sp - 1#64), Arg.imm 1, ())) fun ⟨sp1, ⟨⟩⟩ =>
+        .let_ (Op.mk (.mul i64) (Arg.var sp1, Arg.imm 2, ())) fun ⟨i2, ⟨⟩⟩ =>
+        .let_ (Op.mk (.mul i64) (Arg.var i2, Arg.imm 8, ())) fun ⟨o2, ⟨⟩⟩ =>
+        .let_ (Op.mk (.add i64)
+          (Arg.var (scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64),
+            Arg.var o2, ())) fun ⟨p2, ⟨⟩⟩ =>
+        .store (t := i64) (Arg.var a1Bv) (Arg.var p2)
+          (.let_ (Op.mk (.add i64) (Arg.var (sp - 1#64), Arg.imm 1, ())) fun ⟨sp1', ⟨⟩⟩ =>
+          .let_ (Op.mk (.mul i64) (Arg.var sp1', Arg.imm 2, ())) fun ⟨i3, ⟨⟩⟩ =>
+          .let_ (Op.mk (.add i64) (Arg.var i3, Arg.imm 1, ())) fun ⟨i3', ⟨⟩⟩ =>
+          .let_ (Op.mk (.mul i64) (Arg.var i3', Arg.imm 8, ())) fun ⟨o3, ⟨⟩⟩ =>
+          .let_ (Op.mk (.add i64)
+            (Arg.var (scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64),
+              Arg.var o3, ())) fun ⟨p3, ⟨⟩⟩ =>
+          if negSecond then
+            .let_ (Op.mk (.neg i64) (Arg.var scBv, ())) fun ⟨nsc, ⟨⟩⟩ =>
+            .store (t := i64) (Arg.var nsc) (Arg.var p3)
+              (.let_ (Op.mk (.add i64) (Arg.var (sp - 1#64), Arg.imm 2, ())) fun ⟨sp', ⟨⟩⟩ =>
+              .jump Jc (Arg.var sp', ()))
+          else
+            .store (t := i64) (Arg.var scBv) (Arg.var p3)
+              (.let_ (Op.mk (.add i64) (Arg.var (sp - 1#64), Arg.imm 2, ())) fun ⟨sp', ⟨⟩⟩ =>
+              .jump Jc (Arg.var sp', ()))))))
+
+private theorem wp_lin_accum_op_addsub {Γ : Env} {Q : Post [i64]} {X : XPost} {mlV : Mem 64}
+    {prob : SundanceProb} {probBytes vmapBytes : List UInt8}
+    {probPtr vmapPtr scratchPtr rootTid scale nvAndSort sp tidBv scBv a0Bv a1Bv : BitVec 64}
+    {nVars arithSort : Nat} {accWs0 accWs stkWs : List (BitVec 64)}
+    {R : Mem 64 → Prop} {Jc : Cont [i64]} (negSecond : Bool)
+    (haccLen : accWs.length = nVars) (hstkLen : stkWs.length = 128)
+    (hstkPtrEq : scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64 =
+      scratchPtr + BitVec.ofNat 64 (8 * nVars))
+    (hspLe : sp.toNat ≤ 64) (hspPos : 0 < sp.toNat) (hsp1 : (sp - 1#64).toNat = sp.toNat - 1)
+    (haK : prob_node_kind_is prob a0Bv.toNat arithSort ∧
+      prob_node_kind_is prob a1Bv.toNat arithSort)
+    (hmW : (bytes probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆ array (t := i64) scratchPtr accWs ⋆
+      array (t := i64) (scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64) stkWs ⋆ R) mlV)
+    (haccB : AccBounds accWs nVars) (hstkOk : StkKinds prob stkWs sp.toNat arithSort)
+    (hconsPop : LinConsPop prob vmapBytes rootTid scale tidBv scBv nVars arithSort sp.toNat
+      accWs0 accWs stkWs)
+    (hRel : ∀ (M : Model (probToSig prob)) (ρ : VarEnv M),
+      let _ : RealField M.R := M.realField
+      let s1 := if negSecond then -scBv else scBv
+      if arithSort = 0 then
+        scBv.toInt • evalIntNode prob M ρ a0Bv.toNat +
+          s1.toInt • evalIntNode prob M ρ a1Bv.toNat =
+          scBv.toInt • evalIntNode prob M ρ tidBv.toNat
+      else
+        scBv.toInt • evalRealNode prob M ρ a0Bv.toNat +
+          s1.toInt • evalRealNode prob M ρ a1Bv.toNat =
+          scBv.toInt • evalRealNode prob M ρ tidBv.toNat)
     (hret0V : Q (0#64, ()) mlV)
     (hJc : ∀ xs m', LinStateOk prob probBytes vmapBytes probPtr vmapPtr scratchPtr
       rootTid scale nVars arithSort accWs0 R xs.1.toNat m' → Jc xs m') :
-    wp Γ Q X
-      (.let_ (Op.mk (.add i64) (Arg.var (sp - 1#64), Arg.imm 2, ())) fun ⟨sp2, ⟨⟩⟩ =>
-       .let_ (Op.mk (.cmp .ugt i64 .bool (by decide)) (Arg.var sp2, Arg.imm 64, ()))
-         fun ⟨cond, ⟨⟩⟩ =>
-       .jnz (Arg.var cond) (.ret (Arg.imm 0, ()))
-        (.let_ (Op.mk (.mul i64) (Arg.var (sp - 1#64), Arg.imm 2, ())) fun ⟨i0, ⟨⟩⟩ =>
-         .let_ (Op.mk (.mul i64) (Arg.var i0, Arg.imm 8, ())) fun ⟨o0, ⟨⟩⟩ =>
-         .let_ (Op.mk (.add i64)
-           (Arg.var (scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64),
-             Arg.var o0, ())) fun ⟨p0, ⟨⟩⟩ =>
-         .store (t := i64) (Arg.var a0Bv) (Arg.var p0)
-          (.let_ (Op.mk (.mul i64) (Arg.var (sp - 1#64), Arg.imm 2, ())) fun ⟨i1, ⟨⟩⟩ =>
-           .let_ (Op.mk (.add i64) (Arg.var i1, Arg.imm 1, ())) fun ⟨i1', ⟨⟩⟩ =>
-           .let_ (Op.mk (.mul i64) (Arg.var i1', Arg.imm 8, ())) fun ⟨o1, ⟨⟩⟩ =>
-           .let_ (Op.mk (.add i64)
-             (Arg.var (scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64),
-               Arg.var o1, ())) fun ⟨p1, ⟨⟩⟩ =>
-           .store (t := i64) (Arg.var scBv) (Arg.var p1)
-            (.let_ (Op.mk (.add i64) (Arg.var (sp - 1#64), Arg.imm 1, ())) fun ⟨sp1, ⟨⟩⟩ =>
-             .let_ (Op.mk (.mul i64) (Arg.var sp1, Arg.imm 2, ())) fun ⟨i2, ⟨⟩⟩ =>
-             .let_ (Op.mk (.mul i64) (Arg.var i2, Arg.imm 8, ())) fun ⟨o2, ⟨⟩⟩ =>
-             .let_ (Op.mk (.add i64)
-               (Arg.var (scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64),
-                 Arg.var o2, ())) fun ⟨p2, ⟨⟩⟩ =>
-             .store (t := i64) (Arg.var a1Bv) (Arg.var p2)
-              (.let_ (Op.mk (.add i64) (Arg.var (sp - 1#64), Arg.imm 1, ())) fun ⟨sp1', ⟨⟩⟩ =>
-               .let_ (Op.mk (.mul i64) (Arg.var sp1', Arg.imm 2, ())) fun ⟨i3, ⟨⟩⟩ =>
-               .let_ (Op.mk (.add i64) (Arg.var i3, Arg.imm 1, ())) fun ⟨i3', ⟨⟩⟩ =>
-               .let_ (Op.mk (.mul i64) (Arg.var i3', Arg.imm 8, ())) fun ⟨o3, ⟨⟩⟩ =>
-               .let_ (Op.mk (.add i64)
-                 (Arg.var (scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64),
-                   Arg.var o3, ())) fun ⟨p3, ⟨⟩⟩ =>
-               .store (t := i64) (Arg.var scBv) (Arg.var p3)
-                (.let_ (Op.mk (.add i64) (Arg.var (sp - 1#64), Arg.imm 2, ())) fun ⟨sp', ⟨⟩⟩ =>
-                 .jump Jc (Arg.var sp', ()))))))) mlV := by
-  sym =>
-    fsteps_nogrp
-    tactic =>
-      rename_i _ pk0 hpk0Eq hpk0Len _ _ pk1 hpk1Eq hpk1Len _ _ pk2 hpk2Eq
-        hpk2Len _ _ pk3 hpk3Eq hpk3Len hm1
-      have hsp2 : (sp.toNat - 1) + 2 ≤ 64 := by bv_omega
-      have hspEq : (sp - 1#64 + 2 : BitVec 64).toNat = (sp.toNat - 1) + 2 := by
-        rw [BitVec.toNat_add, hsp1]; change (sp.toNat - 1 + 2) % 2 ^ 64 = _; omega
-      have hpkF : pk3 = ((((stkWs.set (2 * (sp.toNat - 1)) a0Bv).set
-          (2 * (sp.toNat - 1) + 1) scBv).set (2 * ((sp.toNat - 1) + 1)) a1Bv).set
-          (2 * ((sp.toNat - 1) + 1) + 1) scBv) := by
-        rw [hpk3Eq, hpk2Eq, hpk1Eq, hpk0Eq]
-        congr 1
-        · congr 1
-          · congr 1
-            · congr 1; bv_omega
-            · bv_omega
-          · bv_omega
-        · bv_omega
-      refine ⟨by rw [hspEq]; omega, accWs, pk3, haccLen,
-        by rw [hpk3Len, hpk2Len, hpk1Len, hpk0Len, hstkLen],
-        by rw [← hstkPtrEq]; framecalc using hm1, haccB, ?_, ?_⟩
-      · rw [hpkF, hspEq]
-        exact lin_stack_kind_push2 hsp2 hstkLen (fun i hi => hstkOk i (by omega)) haK.1 haK.2
-      · rw [hpkF, hspEq, lin_stack_push2_eq hsp2 hstkLen]
-        intro M ρ; have hcp := hconsPop M ρ; dsimp only at hcp ⊢
-        by_cases has0 : arithSort = 0 <;> simp only [has0, ↓reduceIte] at hcp ⊢
-        · have hui : useInt = true := has0_ui has0
-          simp only [hui, ↓reduceIte] at hopAdd
-          have hev := (evalIntNode_ops hwf htyp M ρ hnd).2.1 ⟨harI2, hopAdd⟩
-          simp only [evalLinStack, List.foldl_append, List.foldl_cons, List.foldl_nil] at hcp ⊢
-          rw [Lean.Grind.AddCommMonoid.add_assoc, ← Lean.Grind.IntModule.zsmul_add,
-            ha0E, ha1E, ← hev]
-          exact hcp
-        · letI : RealField M.R := M.realField
-          have hev : evalRealNode prob M ρ tidBv.toNat =
-              evalRealNode prob M ρ nd.a0.toNat + evalRealNode prob M ρ nd.a1.toNat := by
-            cases useInt <;> simp only [Bool.false_eq_true, ↓reduceIte] at hopAdd
-            · exact (evalRealNode_ops hwf htyp M ρ hnd).2.1 ⟨harI2, hopAdd⟩
-            · exact (evalRealNode_int_ops hwf htyp M ρ hnd).2.1 ⟨harI2, hopAdd⟩
-          simp only [evalLinStack, List.foldl_append, List.foldl_cons, List.foldl_nil] at hcp ⊢
-          rw [Lean.Grind.AddCommMonoid.add_assoc, ← Lean.Grind.IntModule.zsmul_add,
-            ha0E, ha1E, ← hev]
-          exact hcp
-
-private theorem wp_lin_accum_op_sub {Γ : Env} {Q : Post [i64]} {X : XPost} {mlV : Mem 64}
-    {prob : SundanceProb} {probBytes vmapBytes : List UInt8}
-    {probPtr vmapPtr scratchPtr rootTid scale nvAndSort sp tidBv scBv a0Bv a1Bv : BitVec 64}
-    {nVars arithSort : Nat} {useInt : Bool} {accWs0 accWs stkWs : List (BitVec 64)} {R : Mem 64 →
-      Prop}
-    {nd : NodeRec} {Jc : Cont [i64]}
-    (hwf : ProbDagWf prob) (htyp : ProbTyped prob)
-    (haccLen : accWs.length = nVars) (hstkLen : stkWs.length = 128)
-    (hstkPtrEq : scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64 =
-      scratchPtr + BitVec.ofNat 64 (8 * nVars))
-    (hspLe : sp.toNat ≤ 64) (hspPos : 0 < sp.toNat) (hsp1 : (sp - 1#64).toNat = sp.toNat - 1)
-    (hNegInt : (-scBv).toInt = -scBv.toInt)
-    (hnd : prob.nodes[tidBv.toNat]? = some nd) (harI2 : nd.ar = .inline2)
-    (ha0E : a0Bv.toNat = nd.a0.toNat) (ha1E : a1Bv.toNat = nd.a1.toNat)
-    (has0_ui : arithSort = 0 → useInt = true)
-    (hopSub : if useInt then nd.op = NodeOp.intSub.toUInt16
-              else nd.op = NodeOp.realSub.toUInt16)
-    (haK : prob_node_kind_is prob a0Bv.toNat arithSort ∧
-      prob_node_kind_is prob a1Bv.toNat arithSort)
-    (hmW : (bytes probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆
-      array (t := i64) scratchPtr accWs ⋆
-      array (t := i64) (scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64) stkWs ⋆ R) mlV)
-    (haccB : ∀ v < nVars, -0x10000000000000 < (accWs.getD v 0#64).toInt ∧
-      (accWs.getD v 0#64).toInt < 0x10000000000000)
-    (hstkOk : ∀ i < sp.toNat, prob_node_kind_is prob (stkWs.getD (2 * i) 0#64).toNat arithSort)
-    (hconsPop : ∀ (M : Model (probToSig prob)) (ρ : VarEnv M),
-      let _ : RealField M.R := M.realField
-      let vmap := vmapListFromBytes vmapBytes nVars
-      if arithSort = 0 then
-        evalLinAcc (mkLfkIntCtx prob M ρ vmap nVars) (accWs.map BitVec.toInt) nVars +
-          (evalLinStack (evalIntNode prob M ρ) (stkPairs stkWs (sp.toNat - 1)) +
-            scBv.toInt • evalIntNode prob M ρ tidBv.toNat) =
-        evalLinAcc (mkLfkIntCtx prob M ρ vmap nVars) (accWs0.map BitVec.toInt) nVars +
-          scale.toInt • evalIntNode prob M ρ rootTid.toNat
-      else
-        evalLinAcc (mkLfkRealCtx prob M ρ vmap nVars) (accWs.map BitVec.toInt) nVars +
-          (evalLinStack (evalRealNode prob M ρ) (stkPairs stkWs (sp.toNat - 1)) +
-            scBv.toInt • evalRealNode prob M ρ tidBv.toNat) =
-        evalLinAcc (mkLfkRealCtx prob M ρ vmap nVars) (accWs0.map BitVec.toInt) nVars +
-          scale.toInt • evalRealNode prob M ρ rootTid.toNat)
-    (hret0V : Q (0#64, ()) mlV)
-    (hJc : ∀ xs m', LinStateOk prob probBytes vmapBytes probPtr vmapPtr scratchPtr
-      rootTid scale nVars arithSort accWs0 R xs.1.toNat m' → Jc xs m') :
-    wp Γ Q X
-      (.let_ (Op.mk (.add i64) (Arg.var (sp - 1#64), Arg.imm 2, ())) fun ⟨sp2, ⟨⟩⟩ =>
-       .let_ (Op.mk (.cmp .ugt i64 .bool (by decide)) (Arg.var sp2, Arg.imm 64, ()))
-         fun ⟨cond, ⟨⟩⟩ =>
-       .jnz (Arg.var cond) (.ret (Arg.imm 0, ()))
-        (.let_ (Op.mk (.mul i64) (Arg.var (sp - 1#64), Arg.imm 2, ())) fun ⟨i0, ⟨⟩⟩ =>
-         .let_ (Op.mk (.mul i64) (Arg.var i0, Arg.imm 8, ())) fun ⟨o0, ⟨⟩⟩ =>
-         .let_ (Op.mk (.add i64)
-           (Arg.var (scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64),
-             Arg.var o0, ())) fun ⟨p0, ⟨⟩⟩ =>
-         .store (t := i64) (Arg.var a0Bv) (Arg.var p0)
-          (.let_ (Op.mk (.mul i64) (Arg.var (sp - 1#64), Arg.imm 2, ())) fun ⟨i1, ⟨⟩⟩ =>
-           .let_ (Op.mk (.add i64) (Arg.var i1, Arg.imm 1, ())) fun ⟨i1', ⟨⟩⟩ =>
-           .let_ (Op.mk (.mul i64) (Arg.var i1', Arg.imm 8, ())) fun ⟨o1, ⟨⟩⟩ =>
-           .let_ (Op.mk (.add i64)
-             (Arg.var (scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64),
-               Arg.var o1, ())) fun ⟨p1, ⟨⟩⟩ =>
-           .store (t := i64) (Arg.var scBv) (Arg.var p1)
-            (.let_ (Op.mk (.add i64) (Arg.var (sp - 1#64), Arg.imm 1, ())) fun ⟨sp1, ⟨⟩⟩ =>
-             .let_ (Op.mk (.mul i64) (Arg.var sp1, Arg.imm 2, ())) fun ⟨i2, ⟨⟩⟩ =>
-             .let_ (Op.mk (.mul i64) (Arg.var i2, Arg.imm 8, ())) fun ⟨o2, ⟨⟩⟩ =>
-             .let_ (Op.mk (.add i64)
-               (Arg.var (scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64),
-                 Arg.var o2, ())) fun ⟨p2, ⟨⟩⟩ =>
-             .store (t := i64) (Arg.var a1Bv) (Arg.var p2)
-              (.let_ (Op.mk (.add i64) (Arg.var (sp - 1#64), Arg.imm 1, ())) fun ⟨sp1', ⟨⟩⟩ =>
-               .let_ (Op.mk (.mul i64) (Arg.var sp1', Arg.imm 2, ())) fun ⟨i3, ⟨⟩⟩ =>
-               .let_ (Op.mk (.add i64) (Arg.var i3, Arg.imm 1, ())) fun ⟨i3', ⟨⟩⟩ =>
-               .let_ (Op.mk (.mul i64) (Arg.var i3', Arg.imm 8, ())) fun ⟨o3, ⟨⟩⟩ =>
-               .let_ (Op.mk (.add i64)
-                 (Arg.var (scratchPtr + (nvAndSort &&& 0xFFFFFFFF#64) * 8#64),
-                   Arg.var o3, ())) fun ⟨p3, ⟨⟩⟩ =>
-               .let_ (Op.mk (.neg i64) (Arg.var scBv, ())) fun ⟨nsc, ⟨⟩⟩ =>
-               .store (t := i64) (Arg.var nsc) (Arg.var p3)
-                (.let_ (Op.mk (.add i64) (Arg.var (sp - 1#64), Arg.imm 2, ())) fun ⟨sp', ⟨⟩⟩ =>
-                 .jump Jc (Arg.var sp', ()))))))) mlV := by
-  sym =>
-    fsteps_nogrp
-    tactic =>
-      rename_i _ pk0 hpk0Eq hpk0Len _ _ pk1 hpk1Eq hpk1Len _ _ pk2 hpk2Eq
-        hpk2Len _ _ pk3 hpk3Eq hpk3Len hm1
-      have hsp2 : (sp.toNat - 1) + 2 ≤ 64 := by bv_omega
-      have hspEq : (sp - 1#64 + 2 : BitVec 64).toNat = (sp.toNat - 1) + 2 := by
-        rw [BitVec.toNat_add, hsp1]; change (sp.toNat - 1 + 2) % 2 ^ 64 = _; omega
-      have hpkF : pk3 = ((((stkWs.set (2 * (sp.toNat - 1)) a0Bv).set
-          (2 * (sp.toNat - 1) + 1) scBv).set (2 * ((sp.toNat - 1) + 1)) a1Bv).set
-          (2 * ((sp.toNat - 1) + 1) + 1) (-scBv)) := by
-        rw [hpk3Eq, hpk2Eq, hpk1Eq, hpk0Eq]
-        congr 1
-        · congr 1
-          · congr 1
-            · congr 1; bv_omega
-            · bv_omega
-          · bv_omega
-        · bv_omega
-      refine ⟨by rw [hspEq]; omega, accWs, pk3, haccLen,
-        by rw [hpk3Len, hpk2Len, hpk1Len, hpk0Len, hstkLen],
-        by rw [← hstkPtrEq]; framecalc using hm1, haccB, ?_, ?_⟩
-      · rw [hpkF, hspEq]
-        exact lin_stack_kind_push2 hsp2 hstkLen (fun i hi => hstkOk i (by omega)) haK.1 haK.2
-      · rw [hpkF, hspEq, lin_stack_push2_eq hsp2 hstkLen]
-        intro M ρ; have hcp := hconsPop M ρ; dsimp only at hcp ⊢
-        by_cases has0 : arithSort = 0 <;> simp only [has0, ↓reduceIte] at hcp ⊢
-        · have hui : useInt = true := has0_ui has0
-          simp only [hui, ↓reduceIte] at hopSub
-          have hev := (evalIntNode_ops hwf htyp M ρ hnd).2.2.1 ⟨harI2, hopSub⟩
-          simp only [evalLinStack, List.foldl_append, List.foldl_cons, List.foldl_nil] at hcp ⊢
-          rw [Lean.Grind.AddCommMonoid.add_assoc, hNegInt, zsmul_sub_eq, ha0E, ha1E, ← hev]
-          exact hcp
-        · letI : RealField M.R := M.realField
-          have hev : evalRealNode prob M ρ tidBv.toNat =
-              evalRealNode prob M ρ nd.a0.toNat - evalRealNode prob M ρ nd.a1.toNat := by
-            cases useInt <;> simp only [Bool.false_eq_true, ↓reduceIte] at hopSub
-            · exact (evalRealNode_ops hwf htyp M ρ hnd).2.2.1 ⟨harI2, hopSub⟩
-            · exact (evalRealNode_int_ops hwf htyp M ρ hnd).2.2.1 ⟨harI2, hopSub⟩
-          simp only [evalLinStack, List.foldl_append, List.foldl_cons, List.foldl_nil] at hcp ⊢
-          rw [Lean.Grind.AddCommMonoid.add_assoc, hNegInt, zsmul_sub_eq, ha0E, ha1E, ← hev]
-          exact hcp
+    wp Γ Q X (linPush2Expr scratchPtr nvAndSort sp a0Bv a1Bv scBv negSecond Jc) mlV := by
+  cases negSecond <;> (
+    simp only [linPush2Expr, Bool.false_eq_true, ↓reduceIte]
+    sym =>
+      fsteps_nogrp
+      tactic =>
+        rename_i _ pk0 hpk0Eq _ _ _ pk1 hpk1Eq _ _ _ pk2 hpk2Eq _ _ _ pk3 hpk3Eq _ hm1
+        exact lin_push2_state_ok (pk3 := pk3) haccLen hstkLen hstkPtrEq (by bv_omega) hsp1
+          (by rw [hpk3Eq, hpk2Eq, hpk1Eq, hpk0Eq]
+              repeat (first | bv_omega | congr 1))
+          (by framecalc using hm1) haccB hstkOk haK hconsPop hRel)
 
 private theorem lin_cons_pop {prob : SundanceProb} {vmapBytes : List UInt8}
     {rootTid scale tidBv scBv : BitVec 64} {nVars arithSort sp : Nat}
@@ -1825,34 +1485,8 @@ private theorem lin_cons_pop {prob : SundanceProb} {vmapBytes : List UInt8}
     (hspPos : 0 < sp)
     (htidG : stkWs.getD (2 * (sp - 1)) 0#64 = tidBv)
     (hscG : stkWs.getD (2 * (sp - 1) + 1) 0#64 = scBv)
-    (hcons : ∀ (M : Model (probToSig prob)) (ρ : VarEnv M),
-      let _ : RealField M.R := M.realField
-      let vmap := vmapListFromBytes vmapBytes nVars
-      if arithSort = 0 then
-        evalLinAcc (mkLfkIntCtx prob M ρ vmap nVars) (accWs.map BitVec.toInt) nVars +
-          evalLinStack (evalIntNode prob M ρ) (stkPairs stkWs sp) =
-        evalLinAcc (mkLfkIntCtx prob M ρ vmap nVars) (accWs0.map BitVec.toInt) nVars +
-          scale.toInt • evalIntNode prob M ρ rootTid.toNat
-      else
-        evalLinAcc (mkLfkRealCtx prob M ρ vmap nVars) (accWs.map BitVec.toInt) nVars +
-          evalLinStack (evalRealNode prob M ρ) (stkPairs stkWs sp) =
-        evalLinAcc (mkLfkRealCtx prob M ρ vmap nVars) (accWs0.map BitVec.toInt) nVars +
-          scale.toInt • evalRealNode prob M ρ rootTid.toNat) :
-    ∀ (M : Model (probToSig prob)) (ρ : VarEnv M),
-      let _ : RealField M.R := M.realField
-      let vmap := vmapListFromBytes vmapBytes nVars
-      if arithSort = 0 then
-        evalLinAcc (mkLfkIntCtx prob M ρ vmap nVars) (accWs.map BitVec.toInt) nVars +
-          (evalLinStack (evalIntNode prob M ρ) (stkPairs stkWs (sp - 1)) +
-            scBv.toInt • evalIntNode prob M ρ tidBv.toNat) =
-        evalLinAcc (mkLfkIntCtx prob M ρ vmap nVars) (accWs0.map BitVec.toInt) nVars +
-          scale.toInt • evalIntNode prob M ρ rootTid.toNat
-      else
-        evalLinAcc (mkLfkRealCtx prob M ρ vmap nVars) (accWs.map BitVec.toInt) nVars +
-          (evalLinStack (evalRealNode prob M ρ) (stkPairs stkWs (sp - 1)) +
-            scBv.toInt • evalRealNode prob M ρ tidBv.toNat) =
-        evalLinAcc (mkLfkRealCtx prob M ρ vmap nVars) (accWs0.map BitVec.toInt) nVars +
-          scale.toInt • evalRealNode prob M ρ rootTid.toNat := by
+    (hcons : LinConsEq prob vmapBytes rootTid scale nVars arithSort sp accWs0 accWs stkWs) :
+    LinConsPop prob vmapBytes rootTid scale tidBv scBv nVars arithSort sp accWs0 accWs stkWs := by
   intro M ρ; have hc := hcons M ρ
   have hspEq : sp = (sp - 1) + 1 := by omega
   rw [hspEq, stkPairs_succ, htidG, hscG] at hc; dsimp only at hc ⊢
@@ -1963,6 +1597,211 @@ private theorem lin_prob_sec_offs {prob : SundanceProb} {probBytes : List UInt8}
     probSecOff_bv64_toNat hph (2 : BitVec 64) (by change prob.hdr.layout.nodeOff < _; omega),
     probSecOff_bv64_toNat hph (3 : BitVec 64) (by change prob.hdr.layout.poolOff < _; omega),
     probSecOff_bv64_toNat hph (4 : BitVec 64) (by change prob.hdr.layout.litOff < _; omega)⟩
+
+private theorem wp_lin_accum_read_node4 {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+    {prob : SundanceProb} {probBytes : List UInt8}
+    {probPtr nodeOff tidBv : BitVec 64} {Rpb : Mem 64 → Prop}
+    {k : Tup Val [i64] → Tup Val [i64] → Tup Val [i64] → Tup Val [i64] → Expr Val Cont [i64]}
+    (hRd32 : Γ.Has "sc_rd32" scRd32Spec)
+    (hpv : ProbWireView probBytes prob) (hwf : ProbDagWf prob)
+    (hnoEq : nodeOff.toNat = prob.hdr.layout.nodeOff)
+    (htidLt : tidBv.toNat < prob.nodes.size)
+    (hpbMem : (bytes probPtr probBytes ⋆ Rpb) m)
+    (hk : ∀ (nd : NodeRec) (a0Bv a1Bv w2Bv sidBv : BitVec 64),
+      prob.nodes[tidBv.toNat]? = some nd → nd.sortId.toNat < prob.sorts.size →
+      a0Bv.toNat = nd.a0.toNat → a1Bv.toNat = nd.a1.toNat →
+      (w2Bv &&& 65535#64).toNat = nd.op.toNat →
+      (w2Bv >>> (16 : BitVec 64)).toNat = nd.ar.toUInt16.toNat →
+      sidBv.toNat = nd.sortId.toNat →
+      wp Γ Q X (k (a0Bv, ()) (a1Bv, ()) (w2Bv, ()) (sidBv, ())) m) :
+    wp Γ Q X
+      (.let_ (Op.mk (.mul i64) (Arg.var tidBv, Arg.imm 16, ())) fun p0 =>
+       .let_ (Op.mk (.add i64) (Arg.var nodeOff, Arg.var p0.fst, ())) fun p1 =>
+       .call (as := [i64, i64]) (bs := [i64]) "sc_rd32"
+         (Arg.var probPtr, Arg.var p1.fst, ()) fun pa0 =>
+       .let_ (Op.mk (.add i64) (Arg.var p1.fst, Arg.imm 4, ())) fun p2 =>
+       .call (as := [i64, i64]) (bs := [i64]) "sc_rd32"
+         (Arg.var probPtr, Arg.var p2.fst, ()) fun pa1 =>
+       .let_ (Op.mk (.add i64) (Arg.var p1.fst, Arg.imm 8, ())) fun p3 =>
+       .call (as := [i64, i64]) (bs := [i64]) "sc_rd32"
+         (Arg.var probPtr, Arg.var p3.fst, ()) fun pw2 =>
+       .let_ (Op.mk (.add i64) (Arg.var p1.fst, Arg.imm 12, ())) fun p4 =>
+       .call (as := [i64, i64]) (bs := [i64]) "sc_rd32"
+         (Arg.var probPtr, Arg.var p4.fst, ()) fun psid =>
+       k pa0 pa1 pw2 psid) m := by
+  have hplen60 := hpv.len_lt; have hnodeB := hpv.node_bound
+  obtain ⟨nd, hnd, hnd0, hnd1, hndop, hndar, hndsid⟩ := hpv.node_get tidBv.toNat htidLt
+  have hsidLt : nd.sortId.toNat < prob.sorts.size := (hwf.1.2 tidBv.toNat htidLt nd hnd).2.1
+  have hnr0 := bv64_add_mul16_toNat_fast (b := nodeOff) (i := tidBv) (by bv_omega)
+  have hnr4 := bv64_add_mul16_add_toNat_fast (b := nodeOff) (i := tidBv) (k := 4#64) (by bv_omega)
+  have hnr8 := bv64_add_mul16_add_toNat_fast (b := nodeOff) (i := tidBv) (k := 8#64) (by bv_omega)
+  have hnr12 := bv64_add_mul16_add_toNat_fast (b := nodeOff) (i := tidBv) (k := 12#64) (by bv_omega)
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      refine wp_rd32_at hRd32 hpbMem hplen60
+        (by change (nodeOff + tidBv * 16#64).toNat + 4 ≤ _; rw [hnr0]; omega) ?_
+    fsteps_nogrp
+    ftactic =>
+      refine wp_rd32_at hRd32 hpbMem hplen60
+        (by change (nodeOff + tidBv * 16#64 + 4#64).toNat + 4 ≤ _
+            rw [hnr4]; change _ + _ + 4 + 4 ≤ _; omega) ?_
+    fsteps_nogrp
+    ftactic =>
+      refine wp_rd32_at hRd32 hpbMem hplen60
+        (by change (nodeOff + tidBv * 16#64 + 8#64).toNat + 4 ≤ _
+            rw [hnr8]; change _ + _ + 8 + 4 ≤ _; omega) ?_
+    fsteps_nogrp
+    ftactic =>
+      refine wp_rd32_at hRd32 hpbMem hplen60
+        (by change (nodeOff + tidBv * 16#64 + 12#64).toNat + 4 ≤ _
+            rw [hnr12]; change _ + _ + 12 + 4 ≤ _; omega) ?_
+      exact hk nd _ _ _ _ hnd hsidLt
+        (rd32Bv64_u32_of_off (nodeOff + tidBv * 16#64) (by rw [hnr0]; omega) hnd0)
+        (rd32Bv64_u32_of_off (nodeOff + tidBv * 16#64 + 4#64)
+          (by rw [hnr4]; change _ + _ + 4 = _; omega) hnd1)
+        (rd32Bv64_u16_of_off (nodeOff + tidBv * 16#64 + 8#64)
+          (by rw [hnr8]; change _ + _ + 8 = _; omega) hndop)
+        (rd32Bv64_hi16_u16_of_off (nodeOff + tidBv * 16#64 + 8#64)
+          (by rw [hnr8]; change _ + _ + 8 = _; omega) hndar)
+        (rd32Bv64_u32_of_off (nodeOff + tidBv * 16#64 + 12#64)
+          (by rw [hnr12]; change _ + _ + 12 = _; omega) hndsid)
+
+private theorem lin_accum_pop_elems {nvAndSort sp : BitVec 64} {stkWs : List (BitVec 64)}
+    (hstkLen : stkWs.length = 128) (hspLe : sp.toNat ≤ 64) (hspPos : 0 < sp.toNat)
+    (hSleRaw : BitVec.sle
+      (stkWs[((nvAndSort &&& 4294967295#64).toNat * (8 % 2 ^ 64) % 2 ^ 64 +
+        ((2 ^ 64 - 1 % 2 ^ 64 + sp.toNat) % 2 ^ 64 * (2 % 2 ^ 64) + 1) % 2 ^ 64 *
+        (8 % 2 ^ 64) % 2 ^ 64 -
+        (nvAndSort &&& 4294967295#64).toNat * (8 % 2 ^ 64) % 2 ^ 64) / 8]'(by bv_omega))
+      (-4503599627370496) = false)
+    (hSgeRaw : BitVec.sle 4503599627370496
+      (stkWs[((nvAndSort &&& 4294967295#64).toNat * (8 % 2 ^ 64) % 2 ^ 64 +
+        ((2 ^ 64 - 1 % 2 ^ 64 + sp.toNat) % 2 ^ 64 * (2 % 2 ^ 64) + 1) % 2 ^ 64 *
+        (8 % 2 ^ 64) % 2 ^ 64 -
+        (nvAndSort &&& 4294967295#64).toNat * (8 % 2 ^ 64) % 2 ^ 64) / 8]'(by bv_omega)) =
+      false) :
+    let tiIdx := (((nvAndSort &&& 4294967295#64) * 8#64).toNat +
+      ((sp - 1#64) * 2#64 * 8#64).toNat - ((nvAndSort &&& 4294967295#64) * 8#64).toNat) / 8
+    let scIdx := (((nvAndSort &&& 4294967295#64) * 8#64).toNat +
+      (((sp - 1#64) * 2#64 + 1#64) * 8#64).toNat - ((nvAndSort &&& 4294967295#64) * 8#64).toNat) / 8
+    ∃ (htiLt : tiIdx < stkWs.length) (hscLt : scIdx < stkWs.length),
+      stkWs.getD (2 * (sp.toNat - 1)) 0#64 = stkWs[tiIdx]'htiLt ∧
+      stkWs.getD (2 * (sp.toNat - 1) + 1) 0#64 = stkWs[scIdx]'hscLt ∧
+      -0x10000000000000 < (stkWs[scIdx]'hscLt).toInt ∧
+      (stkWs[scIdx]'hscLt).toInt < 0x10000000000000 := by
+  have hti : (((nvAndSort &&& 4294967295#64) * 8#64).toNat +
+      ((sp - 1#64) * 2#64 * 8#64).toNat -
+      ((nvAndSort &&& 4294967295#64) * 8#64).toNat) / 8 = 2 * (sp.toNat - 1) := by bv_omega
+  have hsc : (((nvAndSort &&& 4294967295#64) * 8#64).toNat +
+      (((sp - 1#64) * 2#64 + 1#64) * 8#64).toNat -
+      ((nvAndSort &&& 4294967295#64) * 8#64).toNat) / 8 = 2 * (sp.toNat - 1) + 1 := by bv_omega
+  have hidx : ((nvAndSort &&& 4294967295#64).toNat * (8 % 2 ^ 64) % 2 ^ 64 +
+      ((2 ^ 64 - 1 % 2 ^ 64 + sp.toNat) % 2 ^ 64 * (2 % 2 ^ 64) + 1) % 2 ^ 64 *
+      (8 % 2 ^ 64) % 2 ^ 64 -
+      (nvAndSort &&& 4294967295#64).toNat * (8 % 2 ^ 64) % 2 ^ 64) / 8 =
+      (((nvAndSort &&& 4294967295#64) * 8#64).toNat +
+        (((sp - 1#64) * 2#64 + 1#64) * 8#64).toNat -
+        ((nvAndSort &&& 4294967295#64) * 8#64).toNat) / 8 := by bv_omega
+  have hSle : BitVec.sle (stkWs[(((nvAndSort &&& 4294967295#64) * 8#64).toNat +
+      (((sp - 1#64) * 2#64 + 1#64) * 8#64).toNat -
+      ((nvAndSort &&& 4294967295#64) * 8#64).toNat) / 8]'(by omega))
+      (-4503599627370496#64) = false := by
+    change BitVec.sle _ (-4503599627370496) = false; simpa only [hidx] using hSleRaw
+  have hSge : BitVec.sle 4503599627370496#64
+      (stkWs[(((nvAndSort &&& 4294967295#64) * 8#64).toNat +
+        (((sp - 1#64) * 2#64 + 1#64) * 8#64).toNat -
+        ((nvAndSort &&& 4294967295#64) * 8#64).toNat) / 8]'(by omega)) = false := by
+    change BitVec.sle 4503599627370496 _ = false; simpa only [hidx] using hSgeRaw
+  refine ⟨by omega, by omega,
+    by simp only [hti, List.getD_eq_getElem?_getD,
+      List.getElem?_eq_getElem (by omega : 2 * (sp.toNat - 1) < stkWs.length), Option.getD_some],
+    by simp only [hsc, List.getD_eq_getElem?_getD,
+      List.getElem?_eq_getElem (by omega : 2 * (sp.toNat - 1) + 1 < stkWs.length),
+      Option.getD_some],
+    bv64_toInt_gt_neg52_of_sle_false hSle, bv64_toInt_lt_pos52_of_sle_false hSge⟩
+
+private theorem lin_neg_rel {prob : SundanceProb} {nd : NodeRec} {tidBv a0Bv scBv : BitVec 64}
+    {arithSort : Nat} {useInt : Bool} (hwf : ProbDagWf prob) (htyp : ProbTyped prob)
+    (hNegInt : (-scBv).toInt = -scBv.toInt) (hnd : prob.nodes[tidBv.toNat]? = some nd)
+    (harI1 : nd.ar = .inline1) (ha0E : a0Bv.toNat = nd.a0.toNat)
+    (has0_ui : arithSort = 0 → useInt = true)
+    (hopNeg : if useInt then nd.op = NodeOp.intNegOp.toUInt16
+              else nd.op = NodeOp.realNegOp.toUInt16)
+    (M : Model (probToSig prob)) (ρ : VarEnv M) :
+    let _ : RealField M.R := M.realField
+    let s0 := if true then -scBv else scBv
+    if arithSort = 0 then
+      s0.toInt • evalIntNode prob M ρ a0Bv.toNat = scBv.toInt • evalIntNode prob M ρ tidBv.toNat
+    else
+      s0.toInt • evalRealNode prob M ρ a0Bv.toNat =
+        scBv.toInt • evalRealNode prob M ρ tidBv.toNat := by
+  dsimp only; by_cases has0 : arithSort = 0 <;> simp only [has0, ↓reduceIte]
+  · have hui := has0_ui has0; simp only [hui, ↓reduceIte] at hopNeg
+    rw [hNegInt, zsmul_neg_eq, ha0E, ← (evalIntNode_ops hwf htyp M ρ hnd).1 ⟨harI1, hopNeg⟩]
+  · letI : RealField M.R := M.realField
+    have hev : evalRealNode prob M ρ tidBv.toNat = -evalRealNode prob M ρ nd.a0.toNat := by
+      cases useInt <;> simp only [Bool.false_eq_true, ↓reduceIte] at hopNeg
+      · exact (evalRealNode_ops hwf htyp M ρ hnd).1 ⟨harI1, hopNeg⟩
+      · exact (evalRealNode_int_ops hwf htyp M ρ hnd).1 ⟨harI1, hopNeg⟩
+    rw [hNegInt, zsmul_neg_eq, ha0E, ← hev]
+
+private theorem lin_add_rel {prob : SundanceProb} {nd : NodeRec} {tidBv a0Bv a1Bv scBv : BitVec 64}
+    {arithSort : Nat} {useInt : Bool} (hwf : ProbDagWf prob) (htyp : ProbTyped prob)
+    (hnd : prob.nodes[tidBv.toNat]? = some nd) (harI2 : nd.ar = .inline2)
+    (ha0E : a0Bv.toNat = nd.a0.toNat) (ha1E : a1Bv.toNat = nd.a1.toNat)
+    (has0_ui : arithSort = 0 → useInt = true)
+    (hopAdd : if useInt then nd.op = NodeOp.intAdd.toUInt16
+              else nd.op = NodeOp.realAdd.toUInt16)
+    (M : Model (probToSig prob)) (ρ : VarEnv M) :
+    let _ : RealField M.R := M.realField
+    let s1 := if false then -scBv else scBv
+    if arithSort = 0 then
+      scBv.toInt • evalIntNode prob M ρ a0Bv.toNat + s1.toInt • evalIntNode prob M ρ a1Bv.toNat =
+        scBv.toInt • evalIntNode prob M ρ tidBv.toNat
+    else
+      scBv.toInt • evalRealNode prob M ρ a0Bv.toNat + s1.toInt • evalRealNode prob M ρ a1Bv.toNat =
+        scBv.toInt • evalRealNode prob M ρ tidBv.toNat := by
+  dsimp only; simp only [Bool.false_eq_true, ↓reduceIte]
+  by_cases has0 : arithSort = 0 <;> simp only [has0, ↓reduceIte]
+  · have hui := has0_ui has0; simp only [hui, ↓reduceIte] at hopAdd
+    rw [← Lean.Grind.IntModule.zsmul_add, ha0E, ha1E,
+      ← (evalIntNode_ops hwf htyp M ρ hnd).2.1 ⟨harI2, hopAdd⟩]
+  · letI : RealField M.R := M.realField
+    have hev : evalRealNode prob M ρ tidBv.toNat =
+        evalRealNode prob M ρ nd.a0.toNat + evalRealNode prob M ρ nd.a1.toNat := by
+      cases useInt <;> simp only [Bool.false_eq_true, ↓reduceIte] at hopAdd
+      · exact (evalRealNode_ops hwf htyp M ρ hnd).2.1 ⟨harI2, hopAdd⟩
+      · exact (evalRealNode_int_ops hwf htyp M ρ hnd).2.1 ⟨harI2, hopAdd⟩
+    rw [← Lean.Grind.IntModule.zsmul_add, ha0E, ha1E, ← hev]
+
+private theorem lin_sub_rel {prob : SundanceProb} {nd : NodeRec} {tidBv a0Bv a1Bv scBv : BitVec 64}
+    {arithSort : Nat} {useInt : Bool} (hwf : ProbDagWf prob) (htyp : ProbTyped prob)
+    (hNegInt : (-scBv).toInt = -scBv.toInt) (hnd : prob.nodes[tidBv.toNat]? = some nd)
+    (harI2 : nd.ar = .inline2) (ha0E : a0Bv.toNat = nd.a0.toNat) (ha1E : a1Bv.toNat = nd.a1.toNat)
+    (has0_ui : arithSort = 0 → useInt = true)
+    (hopSub : if useInt then nd.op = NodeOp.intSub.toUInt16
+              else nd.op = NodeOp.realSub.toUInt16)
+    (M : Model (probToSig prob)) (ρ : VarEnv M) :
+    let _ : RealField M.R := M.realField
+    let s1 := if true then -scBv else scBv
+    if arithSort = 0 then
+      scBv.toInt • evalIntNode prob M ρ a0Bv.toNat + s1.toInt • evalIntNode prob M ρ a1Bv.toNat =
+        scBv.toInt • evalIntNode prob M ρ tidBv.toNat
+    else
+      scBv.toInt • evalRealNode prob M ρ a0Bv.toNat + s1.toInt • evalRealNode prob M ρ a1Bv.toNat =
+        scBv.toInt • evalRealNode prob M ρ tidBv.toNat := by
+  dsimp only; by_cases has0 : arithSort = 0 <;> simp only [has0, ↓reduceIte]
+  · have hui := has0_ui has0; simp only [hui, ↓reduceIte] at hopSub
+    rw [hNegInt, zsmul_sub_eq, ha0E, ha1E,
+      ← (evalIntNode_ops hwf htyp M ρ hnd).2.2.1 ⟨harI2, hopSub⟩]
+  · letI : RealField M.R := M.realField
+    have hev : evalRealNode prob M ρ tidBv.toNat =
+        evalRealNode prob M ρ nd.a0.toNat - evalRealNode prob M ρ nd.a1.toNat := by
+      cases useInt <;> simp only [Bool.false_eq_true, ↓reduceIte] at hopSub
+      · exact (evalRealNode_ops hwf htyp M ρ hnd).2.2.1 ⟨harI2, hopSub⟩
+      · exact (evalRealNode_int_ops hwf htyp M ρ hnd).2.2.1 ⟨harI2, hopSub⟩
+    rw [hNegInt, zsmul_sub_eq, ha0E, ha1E, ← hev]
 
 theorem sc_lin_accum_expr_wp (Γ : Env)
     (hRd32 : Γ.Has "sc_rd32" scRd32Spec)
@@ -2092,62 +1931,16 @@ theorem sc_lin_accum_expr_wp (Γ : Env)
               rw [BitVec.toNat_sub]; change (2 ^ 64 - 1 + sp.toNat) % 2 ^ 64 = _; omega
             have hbud1 : (budget - 1#64).toNat = budget.toNat - 1 := by
               rw [BitVec.toNat_sub]; change (2 ^ 64 - 1 + budget.toNat) % 2 ^ 64 = _; omega
-            have htiIdx : (((nvAndSort &&& 4294967295#64) * 8#64).toNat +
-                ((sp - 1#64) * 2#64 * 8#64).toNat -
-                ((nvAndSort &&& 4294967295#64) * 8#64).toNat) / 8 = 2 * (sp.toNat - 1) := by
-              bv_omega
-            have hscIdx : (((nvAndSort &&& 4294967295#64) * 8#64).toNat +
-                (((sp - 1#64) * 2#64 + 1#64) * 8#64).toNat -
-                ((nvAndSort &&& 4294967295#64) * 8#64).toNat) / 8 = 2 * (sp.toNat - 1) + 1 := by
-              bv_omega
-            have htidG : stkWs.getD (2 * (sp.toNat - 1)) 0#64 =
-                stkWs[(((nvAndSort &&& 4294967295#64) * 8#64).toNat +
-                  ((sp - 1#64) * 2#64 * 8#64).toNat -
-                  ((nvAndSort &&& 4294967295#64) * 8#64).toNat) / 8]'(by omega) := by
-              simp only [htiIdx, List.getD_eq_getElem?_getD,
-                List.getElem?_eq_getElem (by omega : 2 * (sp.toNat - 1) < stkWs.length),
-                Option.getD_some]
-            have hscG : stkWs.getD (2 * (sp.toNat - 1) + 1) 0#64 =
-                stkWs[(((nvAndSort &&& 4294967295#64) * 8#64).toNat +
-                  (((sp - 1#64) * 2#64 + 1#64) * 8#64).toNat -
-                  ((nvAndSort &&& 4294967295#64) * 8#64).toNat) / 8]'(by omega) := by
-              simp only [hscIdx, List.getD_eq_getElem?_getD,
-                List.getElem?_eq_getElem (by omega : 2 * (sp.toNat - 1) + 1 < stkWs.length),
-                Option.getD_some]
-            have hidx : ((nvAndSort &&& 4294967295#64).toNat * (8 % 2 ^ 64) % 2 ^ 64 +
-                ((2 ^ 64 - 1 % 2 ^ 64 + sp.toNat) % 2 ^ 64 * (2 % 2 ^ 64) + 1) % 2 ^ 64 *
-                (8 % 2 ^ 64) % 2 ^ 64 -
-                (nvAndSort &&& 4294967295#64).toNat * (8 % 2 ^ 64) % 2 ^ 64) / 8 =
-                (((nvAndSort &&& 4294967295#64) * 8#64).toNat +
-                  (((sp - 1#64) * 2#64 + 1#64) * 8#64).toNat -
-                  ((nvAndSort &&& 4294967295#64) * 8#64).toNat) / 8 := by bv_omega
-            have hscSle : BitVec.sle (stkWs[(((nvAndSort &&& 4294967295#64) * 8#64).toNat +
-                (((sp - 1#64) * 2#64 + 1#64) * 8#64).toNat -
-                ((nvAndSort &&& 4294967295#64) * 8#64).toNat) / 8]'(by omega))
-                (-4503599627370496#64) = false := by
-              change BitVec.sle _ (-4503599627370496) = false
-              rename_i hSleRaw; simpa only [hidx] using hSleRaw
-            have hscSge : BitVec.sle 4503599627370496#64
-                (stkWs[(((nvAndSort &&& 4294967295#64) * 8#64).toNat +
-                  (((sp - 1#64) * 2#64 + 1#64) * 8#64).toNat -
-                  ((nvAndSort &&& 4294967295#64) * 8#64).toNat) / 8]'(by omega)) = false := by
-              change BitVec.sle 4503599627370496 _ = false
-              simpa only [hidx] using (by assumption : BitVec.sle 4503599627370496
-                (stkWs[((nvAndSort &&& 4294967295#64).toNat * (8 % 2 ^ 64) % 2 ^ 64 +
-                  ((2 ^ 64 - 1 % 2 ^ 64 + sp.toNat) % 2 ^ 64 * (2 % 2 ^ 64) + 1) % 2 ^ 64 *
-                  (8 % 2 ^ 64) % 2 ^ 64 -
-                  (nvAndSort &&& 4294967295#64).toNat * (8 % 2 ^ 64) % 2 ^ 64) / 8]'(by omega)) =
-                false)
-            have hscLo0 := bv64_toInt_gt_neg52_of_sle_false hscSle
-            have hscHi0 := bv64_toInt_lt_pos52_of_sle_false hscSge
-            clear hscSle hscSge
+            obtain ⟨_, _, htidG, hscG, hscLo0, hscHi0⟩ :=
+              lin_accum_pop_elems (nvAndSort := nvAndSort) hstkLen hspLe hspPos
+                (by assumption) (by assumption)
             generalize hgtid : stkWs[(((nvAndSort &&& 4294967295#64) * 8#64).toNat +
                 ((sp - 1#64) * 2#64 * 8#64).toNat -
                 ((nvAndSort &&& 4294967295#64) * 8#64).toNat) / 8]'(by omega) = tidBv
             generalize hgsc : stkWs[(((nvAndSort &&& 4294967295#64) * 8#64).toNat +
                 (((sp - 1#64) * 2#64 + 1#64) * 8#64).toNat -
                 ((nvAndSort &&& 4294967295#64) * 8#64).toNat) / 8]'(by omega) = scBv
-            rw [hgtid] at htidG; rw [hgsc] at hscG hscLo0 hscHi0; clear hgtid hgsc htiIdx hscIdx
+            rw [hgtid] at htidG; rw [hgsc] at hscG hscLo0 hscHi0; clear hgtid hgsc
             have hscLo := hscLo0; have hscHi := hscHi0; clear hscLo0 hscHi0
             have htidKind := hstkOk (sp.toNat - 1) (by omega)
             rw [htidG] at htidKind
@@ -2194,59 +1987,9 @@ theorem sc_lin_accum_expr_wp (Γ : Env)
                       (by rw [hstkPtrEq] at hmW; exact hmW))
                     hJc
               · -- non-constant operator expansion: toReal / neg / add / pooled add / sub / mul
-                fsteps_nogrp
                 ftactic =>
-                  obtain ⟨nd, hnd, hnd0, hnd1, hndop, hndar, hndsid⟩ :=
-                    hpv.node_get tidBv.toNat htidLt
-                  have hsidLt : nd.sortId.toNat < prob.sorts.size :=
-                    (hwf.1.2 tidBv.toNat htidLt nd hnd).2.1
-                  have hnr0 := bv64_add_mul16_toNat_fast (b := nodeOff) (i := tidBv) (by bv_omega)
-                  have hnr4 := bv64_add_mul16_add_toNat_fast (b := nodeOff) (i := tidBv) (k := 4#64)
-                    (by bv_omega)
-                  have hnr8 := bv64_add_mul16_add_toNat_fast (b := nodeOff) (i := tidBv) (k := 8#64)
-                    (by bv_omega)
-                  have hnr12 := bv64_add_mul16_add_toNat_fast (b := nodeOff) (i := tidBv)
-                    (k := 12#64) (by bv_omega)
-                  refine wp_rd32_at hRd32 hpbMem hplen60
-                    (by change (nodeOff + tidBv * 16#64).toNat + 4 ≤ _; rw [hnr0]; omega) ?_
-                fsteps_nogrp
-                ftactic =>
-                  refine wp_rd32_at hRd32 hpbMem hplen60
-                    (by change (nodeOff + tidBv * 16#64 + 4#64).toNat + 4 ≤ _
-                        rw [hnr4]; change _ + _ + 4 + 4 ≤ _; omega) ?_
-                fsteps_nogrp
-                ftactic =>
-                  refine wp_rd32_at hRd32 hpbMem hplen60
-                    (by change (nodeOff + tidBv * 16#64 + 8#64).toNat + 4 ≤ _
-                        rw [hnr8]; change _ + _ + 8 + 4 ≤ _; omega) ?_
-                fsteps_nogrp
-                ftactic =>
-                  refine wp_rd32_at hRd32 hpbMem hplen60
-                    (by change (nodeOff + tidBv * 16#64 + 12#64).toNat + 4 ≤ _
-                        rw [hnr12]; change _ + _ + 12 + 4 ≤ _; omega) ?_
-                  have ha0E := rd32Bv64_u32_of_off (nodeOff + tidBv * 16#64)
-                    (by rw [hnr0]; omega) hnd0
-                  have ha1E := rd32Bv64_u32_of_off (nodeOff + tidBv * 16#64 + 4#64)
-                    (by rw [hnr4]; change _ + _ + 4 = _; omega) hnd1
-                  have hopE := rd32Bv64_u16_of_off (nodeOff + tidBv * 16#64 + 8#64)
-                    (by rw [hnr8]; change _ + _ + 8 = _; omega) hndop
-                  have harE := rd32Bv64_hi16_u16_of_off (nodeOff + tidBv * 16#64 + 8#64)
-                    (by rw [hnr8]; change _ + _ + 8 = _; omega) hndar
-                  have hsidE := rd32Bv64_u32_of_off (nodeOff + tidBv * 16#64 + 12#64)
-                    (by rw [hnr12]; change _ + _ + 12 = _; omega) hndsid
-                  generalize hga0 : rd32Bv64 probBytes (nodeOff + tidBv * 16).toNat = a0Bv
-                  generalize hga1 : rd32Bv64 probBytes (nodeOff + tidBv * 16 + 4).toNat = a1Bv
-                  generalize hgw2 : rd32Bv64 probBytes (nodeOff + tidBv * 16 + 8).toNat = w2Bv
-                  generalize hgsid : rd32Bv64 probBytes (nodeOff + tidBv * 16 + 12).toNat = sidBv
-                  change (rd32Bv64 probBytes (nodeOff + tidBv * 16).toNat).toNat = _ at ha0E
-                  change (rd32Bv64 probBytes (nodeOff + tidBv * 16 + 4).toNat).toNat = _ at ha1E
-                  change (rd32Bv64 probBytes (nodeOff + tidBv * 16 + 8).toNat &&&
-                    65535#64).toNat = _ at hopE
-                  change (rd32Bv64 probBytes (nodeOff + tidBv * 16 + 8).toNat >>>
-                    (16 : BitVec 64)).toNat = _ at harE
-                  change (rd32Bv64 probBytes (nodeOff + tidBv * 16 + 12).toNat).toNat = _ at hsidE
-                  rw [hga0] at ha0E; rw [hga1] at ha1E; rw [hgw2] at hopE harE; rw [hgsid] at hsidE
-                  clear hga0 hga1 hgw2 hgsid
+                  refine wp_lin_accum_read_node4 hRd32 hpv hwf hnoEq htidLt hpbMem
+                    fun nd a0Bv a1Bv w2Bv sidBv hnd hsidLt ha0E ha1E hopE harE hsidE => ?_
                   have hret0V : Q (0#64, ()) mlV :=
                     hret0_any accWs stkWs mlV haccLen hstkLen (by rw [hstkPtrEq] at hmW; exact hmW)
                   have hNegInt : (-scBv).toInt = -scBv.toInt :=
@@ -2289,8 +2032,9 @@ theorem sc_lin_accum_expr_wp (Γ : Env)
                           huiEq hopE hopNeg
                         have ha0K := ha0E ▸
                           lin_arith_kind_neg htyp htidLt hnd hasLe has0_ui harI1 hopNeg'
-                        exact wp_lin_accum_op_neg hwf htyp haccLen hstkLen hstkPtrEq hspLe hspPos
-                          hsp1 hNegInt hnd harI1 ha0E has0_ui hopNeg' ha0K hmW haccB hstkOk hconsPop
+                        exact wp_lin_accum_op_unary true haccLen hstkLen hstkPtrEq hspLe hspPos
+                          hsp1 ha0K hmW haccB hstkOk hconsPop
+                          (lin_neg_rel hwf htyp hNegInt hnd harI1 ha0E has0_ui hopNeg')
                           (fun xs m' h => hJc1 xs m' (hJc0 xs m' (hJc xs m' h)))
                     · ftactic =>
                         refine wp_fwd_sp_grp fun Jc2 hJc2 => ?_
@@ -2307,9 +2051,9 @@ theorem sc_lin_accum_expr_wp (Γ : Env)
                             ha0E ▸ ha1E ▸ lin_arith_kind_bin htyp htidLt hnd hasLe has0_ui harI2
                               (by by_cases hu : useInt = true <;>
                                   simp only [hu, ↓reduceIte] at hopAdd' ⊢ <;> exact Or.inl hopAdd')
-                          exact wp_lin_accum_op_add hwf htyp haccLen hstkLen hstkPtrEq hspLe hspPos
-                            hsp1 hnd harI2 ha0E ha1E has0_ui hopAdd' haK hmW haccB hstkOk hconsPop
-                            hret0V
+                          exact wp_lin_accum_op_addsub false haccLen hstkLen hstkPtrEq hspLe hspPos
+                            hsp1 haK hmW haccB hstkOk hconsPop
+                            (lin_add_rel hwf htyp hnd harI2 ha0E ha1E has0_ui hopAdd') hret0V
                             (fun xs m' h => hJc2 xs m' (hJc1 xs m' (hJc0 xs m' (hJc xs m' h))))
                       · ftactic =>
                           refine wp_fwd_sp_grp fun Jc3 hJc3 => ?_
@@ -2344,9 +2088,10 @@ theorem sc_lin_accum_expr_wp (Γ : Env)
                                   (by by_cases hu : useInt = true <;>
                                       simp only [hu, ↓reduceIte] at hopSub' ⊢ <;>
                                       exact Or.inr (Or.inl hopSub'))
-                              exact wp_lin_accum_op_sub hwf htyp haccLen hstkLen hstkPtrEq hspLe
-                                hspPos hsp1 hNegInt hnd harI2 ha0E ha1E has0_ui hopSub' haK hmW
-                                haccB hstkOk hconsPop hret0V (fun xs m' h =>
+                              exact wp_lin_accum_op_addsub true haccLen hstkLen hstkPtrEq hspLe
+                                hspPos hsp1 haK hmW haccB hstkOk hconsPop
+                                (lin_sub_rel hwf htyp hNegInt hnd harI2 ha0E ha1E has0_ui hopSub')
+                                hret0V (fun xs m' h =>
                                   hJc4 xs m' (hJc3 xs m' (hJc2 xs m' (hJc1 xs m' (hJc0 xs m'
                                     (hJc xs m' h))))))
                           · ftactic =>
@@ -2398,9 +2143,12 @@ theorem sc_lin_accum_expr_wp (Γ : Env)
                       rw [← hopE]; exact h48)
                     have ha0K : prob_node_kind_is prob a0Bv.toNat arithSort := by
                       rw [ha0E]; exact prob_node_kind_is_of_int (hKids.2.2.2.2.2.2 ⟨harI1, hopTR⟩)
-                    exact wp_lin_accum_op_toReal hwf htyp haccLen hstkLen hstkPtrEq hspLe hspPos
-                      hsp1
-                      hasNe hnd harI1 ha0E hopTR ha0K hmW haccB hstkOk hconsPop
+                    exact wp_lin_accum_op_unary false haccLen hstkLen hstkPtrEq hspLe hspPos hsp1
+                      ha0K hmW haccB hstkOk hconsPop (fun M ρ => by
+                        dsimp only; simp only [Bool.false_eq_true, ↓reduceIte]
+                        change if arithSort = 0 then _ else _
+                        simp only [hasNe, ↓reduceIte]; letI : RealField M.R := M.realField
+                        rw [ha0E, ← evalRealNode_toReal hwf htyp M ρ hnd harI1 hopTR])
                       (fun xs m' h => hJc0 xs m' (hJc xs m' h))
             · -- matched_var != 0
               tactic =>
