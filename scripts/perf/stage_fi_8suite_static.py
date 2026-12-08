@@ -178,16 +178,32 @@ SUITE_P64_STEMS: dict[str, list[str]] = {
 }
 
 
+PORTABLE_ARM64_FLAGS: tuple[str, ...] = ("-march=armv8.2-a+lse", "-mtune=neoverse-v2")
+DEFAULT_ARM64_MCPU = "portable"
+
+
+def resolve_arm64_target_flags(
+    arch: str,
+    arm64_mcpu: str = DEFAULT_ARM64_MCPU,
+) -> list[str]:
+    """Return AArch64 ISA/tuning flags; default and `neoverse-v2` emit portable ARMv8.2-A+LSE."""
+    if arch != "aarch64" or not arm64_mcpu:
+        return []
+    # Keep DevRez Ampere Altra (Neoverse-N1, ARMv8.2-A) nodes compatible by default while
+    # still tuning scheduling for Neoverse-V2; explicit CPU overrides still pass -mcpu=.
+    if arm64_mcpu in ("portable", "armv8.2-a+lse", "neoverse-v2"):
+        return list(PORTABLE_ARM64_FLAGS)
+    return [f"-mcpu={arm64_mcpu}"]
+
+
 def resolve_vm_flags(
     arch: str,
     mode: str,
-    arm64_mcpu: str = "neoverse-v2",
+    arm64_mcpu: str = DEFAULT_ARM64_MCPU,
     vm_engine: str = "raw",
 ) -> list[str]:
     """Return target tuning + tail-duplication flags for `Pack64VM` / `Pack64VMStep`."""
-    flags: list[str] = []
-    if arch == "aarch64" and arm64_mcpu:
-        flags.append(f"-mcpu={arm64_mcpu}")
+    flags = resolve_arm64_target_flags(arch, arm64_mcpu)
 
     if mode == "o3":
         return flags
@@ -198,7 +214,7 @@ def resolve_vm_flags(
     if mode == "auto":
         if vm_engine == "raw":
             # Unmodified `leanc` C defaults to standard `-O3 -flto=thin -fno-semantic-interposition`
-            # (plus `-mcpu=neoverse-v2` on AArch64) without pre-Tier62 `-mllvm` tail-dup bloat.
+            # (plus portable ARMv8.2-A+LSE tuned for Neoverse-V2 on AArch64) without pre-Tier62 bloat.
             return flags
         if arch == "aarch64":
             # On AArch64, JumpTableDest16 is non-duplicable (ind_br=1), so -enable-tail-merge=false
@@ -1302,7 +1318,7 @@ def compile_static_fi_pack64(
         vm_opt_c.write_text(vm_opt, encoding="utf-8")
 
     vm_extra = resolve_vm_flags(arch, vm_flags_mode, arm64_mcpu=arm64_mcpu, vm_engine=vm_engine)
-    v6_extra = [f"-mcpu={arm64_mcpu}"] if (arch == "aarch64" and arm64_mcpu) else []
+    arm64_target_flags = resolve_arm64_target_flags(arch, arm64_mcpu)
     raw_lto_flags = ["-flto=thin", "-fno-semantic-interposition"] if is_raw else []
     if arch == "aarch64":
         if not DEFAULT_GRTE_ARM_SYSROOT.is_dir():
@@ -1337,7 +1353,7 @@ def compile_static_fi_pack64(
         "-ffunction-sections", "-fdata-sections", "-fPIC",
         "-Wno-unused-command-line-argument",
         "-I", str(tc_dir / "include"),
-        *v6_extra,
+        *arm64_target_flags,
     ]
 
     compile_tasks: list[tuple[str, list[str], pathlib.Path]] = []
@@ -1359,15 +1375,13 @@ def compile_static_fi_pack64(
         if stem == "Pack64VM" and is_v6:
             compile_tasks.append((stem, [str(clang23), *v6_vm_flags, "-c", str(c_src), "-o", str(o_out)], o_out))
         else:
-            xfl = vm_extra if stem in ("Pack64VM", "Pack64VMStep") else (
-                [f"-mcpu={arm64_mcpu}"] if (arch == "aarch64" and arm64_mcpu) else []
-            )
+            xfl = vm_extra if stem in ("Pack64VM", "Pack64VMStep") else arm64_target_flags
             compile_tasks.append((stem, [str(clang23), *common_flags, *xfl, "-c", str(c_src), "-o", str(o_out)], o_out))
 
     loader_o = obj_dir / "FiPack64Loader.o"
     compile_tasks.append((
         "FiPack64Loader",
-        [str(clang23), *common_flags, *( [f"-mcpu={arm64_mcpu}"] if (arch == "aarch64" and arm64_mcpu) else [] ), "-c", str(loader_c), "-o", str(loader_o)],
+        [str(clang23), *common_flags, *arm64_target_flags, "-c", str(loader_c), "-o", str(loader_o)],
         loader_o,
     ))
 
@@ -1384,7 +1398,7 @@ def compile_static_fi_pack64(
         "-Wall", "-Wextra", "-Werror", "-Wno-unused-command-line-argument",
         "-ffunction-sections", "-fdata-sections", "-fPIC",
         "-I", str(tc_dir / "include"),
-        *( [f"-mcpu={arm64_mcpu}"] if (arch == "aarch64" and arm64_mcpu) else [] ),
+        *arm64_target_flags,
         *raw_lto_flags,
     ]
     compile_tasks.append(("fi_pack64_rt", [str(clang23), *rt_flags, "-c", str(rt_c), "-o", str(rt_o)], rt_o))
@@ -1577,7 +1591,7 @@ LEAN_EXPORT lean_object *lean_apply_1(lean_object *f, lean_object *a1) {
                 cc_bin, *lto_common, "-Wl,--gc-sections", *all_objs, "-o", str(out_bin),
             ])
         else:
-            a64_mcpu_fl = [f"-mcpu={arm64_mcpu}"] if arm64_mcpu else []
+            a64_mcpu_fl = arm64_target_flags
             link_attempts.append([
                 cc_bin, *a64_mcpu_fl, *lto_common,
                 "-Wl,--gc-sections", *all_objs, "-o", str(out_bin),
@@ -1646,7 +1660,7 @@ LEAN_EXPORT lean_object *lean_apply_1(lean_object *f, lean_object *a1) {
         "pack64_vm_c_src": str(raw_vm_c if is_raw else vm_opt_c),
         "pack64_vm_c_sha256": raw_vm_sha256,
         "vm_flags_mode": vm_flags_mode,
-        "vm_extra_flags": v6_extra if is_v6 else [*raw_lto_flags, *vm_extra],
+        "vm_extra_flags": arm64_target_flags if is_v6 else [*raw_lto_flags, *vm_extra],
         "opt_pack64_arms": opt_num_arms,
         "runPackedLoop_symbol": loop_fc.name,
         "runPackedLoop_text_bytes": loop_fc.text_bytes,
@@ -1711,7 +1725,7 @@ def stage_fi_arch_bundle(
     p64_meta: list[dict[str, Any]],
     jobs: int,
     vm_flags_mode: str = "auto",
-    arm64_mcpu: str = "neoverse-v2",
+    arm64_mcpu: str = DEFAULT_ARM64_MCPU,
     vm_engine: str = "raw",
     cc_override: str | None = None,
     runner_cc_override: str | None = None,
@@ -1974,7 +1988,15 @@ def main(argv: list[str] | None = None) -> int:
             "v6, v6-zen5, v6-arm64-v2, v6-arm64, v6-arm64-k8, or threaded256"
         ),
     )
-    ap.add_argument("--arm64-mcpu", default="neoverse-v2", help="AArch64 -mcpu target (default: neoverse-v2)")
+    ap.add_argument(
+        "--arm64-mcpu",
+        default=DEFAULT_ARM64_MCPU,
+        help=(
+            "AArch64 target tuning/CPU override "
+            "(default/portable/neoverse-v2: -march=armv8.2-a+lse -mtune=neoverse-v2; "
+            "other values emit -mcpu=<val>)"
+        ),
+    )
     ap.add_argument("--cc", default=None, help="Optional C compiler override for target arch")
     ap.add_argument("--runner-cc", default=None, help="Optional C compiler override for fi_suite_runner.c")
     ap.add_argument("--opt-flags", default="", help="Optional LeanQbe --opt-flags spec")
