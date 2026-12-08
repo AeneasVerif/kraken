@@ -7,7 +7,17 @@ cd "$ROOT"
 source "$ROOT/scripts/common.sh"
 
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/leanqbe-arisca-full-layout.XXXXXX")"
-trap 'rm -rf "$TMP_DIR"' EXIT
+BG_PIDS=()
+cleanup_arisca_full() {
+  local p
+  for p in "${BG_PIDS[@]:-}"; do
+    if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then
+      kill "$p" 2>/dev/null || true
+    fi
+  done
+  rm -rf "$TMP_DIR"
+}
+trap cleanup_arisca_full EXIT
 
 WASM_PATH="${ARISCA_WASM_PATH:-}"
 WASM_DIR="${ARISCA_WASM_DIR:-$TMP_DIR/wasm}"
@@ -168,7 +178,92 @@ def main : IO Unit := do
 EOF
   } > "$TMP_DIR/emit_x64.lean"
 fi
-timeout 300 "${RUN_SCOPE[@]}" lake env lean --run "$TMP_DIR/emit_x64.lean"
+timeout 300 "${RUN_SCOPE[@]}" lake env lean --run "$TMP_DIR/emit_x64.lean" >"$TMP_DIR/emit_x64.log" 2>&1 &
+pid_emit_x64=$!
+BG_PIDS+=("$pid_emit_x64")
+
+HAS_AARCH64_GCC=0
+pid_emit_arm64=""
+if command -v aarch64-linux-gnu-gcc >/dev/null 2>&1; then
+  HAS_AARCH64_GCC=1
+  if [ "$USE_WASM" -eq 1 ]; then
+    {
+      cat <<'EOF'
+import LeanQbe.T.Driver
+import LeanQbe.T.TopoSort
+import LeanQbe.T.Wasm.Pipeline
+import LeanQbe.T.Arm64.Isa
+import LeanQbe.T.Examples.Arisca.WasmFull.Module
+import Kraken.AArch64.Print
+
+open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Arm64
+open LeanQbe.T.Examples.Arisca.WasmFull
+EOF
+      write_topo_helpers
+      cat <<EOF
+
+def main : IO Unit := do
+  match Driver.compileFns armIsa armLegalTarget hostAriscaFullMod.fns with
+  | .error e => throw (IO.userError s!"arm64 host compileFns failed: {e}")
+  | .ok dirs =>
+    let asm := Driver.emitAsm (I := armIsa) Kraken.AArch64.print hostAriscaFullMod.fns dirs
+    IO.FS.writeFile "$TMP_DIR/host_arm64.s" (asm ++ gnuStackNote)
+  withTopoGuest "$WASM_PATH" fun topoFns => do
+    let tasks := topoFns.map fun f => Task.spawn fun () =>
+      Driver.compileFns armIsa armLegalTarget [f]
+    let mut gDirs : List armIsa.Directive := []
+    for t in tasks do
+      match t.get with
+      | .ok ds => gDirs := gDirs ++ ds
+      | .error e => throw (IO.userError s!"arm64 guest compileFns failed: {e}")
+    let gAsm := Driver.emitAsm (I := armIsa) Kraken.AArch64.print topoFns gDirs
+    IO.FS.writeFile "$TMP_DIR/guest_arm64.s" (gAsm ++ gnuStackNote)
+    IO.println s!"arm64 dynamic wasm guest compiled: {topoFns.length} fns ({gDirs.length} dirs)"
+EOF
+    } > "$TMP_DIR/emit_arm64.lean"
+  else
+    {
+      cat <<'EOF'
+import LeanQbe.T.Main
+import LeanQbe.T.Driver
+import LeanQbe.T.Arm64.Isa
+import LeanQbe.T.Arm64.Targ
+import LeanQbe.T.Examples.Arisca.WasmFull.Module
+import LeanQbe.T.Examples.Arisca.Build.GuestEmit
+import LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.WasmGuestHints
+import Kraken.AArch64.Print
+
+open LeanQbe.T LeanQbe.T.Arm64
+open LeanQbe.T.Examples.Arisca.WasmFull
+open LeanQbe.T.Examples.Arisca.Build
+EOF
+      gnu_stack_helper
+      cat <<EOF
+
+def main : IO Unit := do
+  match Driver.compileFns armIsa armLegalTarget hostAriscaFullMod.fns with
+  | .error e => throw (IO.userError s!"arm64 host compileFns failed: {e}")
+  | .ok dirs =>
+    let asm := Driver.emitAsm (I := armIsa) Kraken.AArch64.print hostAriscaFullMod.fns dirs
+    IO.FS.writeFile "$TMP_DIR/host_arm64.s" (asm ++ gnuStackNote)
+  match compileModule armIsa armLegalTarget armTarget.frame.raBytes [] [] 0
+      GuestEmit.fns Oracle.Arm64.WasmGuestHints.hints with
+  | .error e => throw (IO.userError s!"arm64 verified guest compileModule failed: {e}")
+  | .ok (gDirs, _) =>
+    let gAsm := Driver.emitAsm (I := armIsa) Kraken.AArch64.print GuestEmit.fns gDirs
+    IO.FS.writeFile "$TMP_DIR/guest_arm64.s" (gAsm ++ gnuStackNote)
+    IO.println s!"arm64 verified guest compiled: {GuestEmit.fns.length}/310 fns ({gDirs.length} dirs)"
+EOF
+    } > "$TMP_DIR/emit_arm64.lean"
+  fi
+  timeout 300 "${RUN_SCOPE[@]}" lake env lean --run "$TMP_DIR/emit_arm64.lean" >"$TMP_DIR/emit_arm64.log" 2>&1 &
+  pid_emit_arm64=$!
+  BG_PIDS+=("$pid_emit_arm64")
+fi
+
+rc_emit_x64=0; wait "$pid_emit_x64" || rc_emit_x64=$?
+[ -s "$TMP_DIR/emit_x64.log" ] && cat "$TMP_DIR/emit_x64.log"
+[ "$rc_emit_x64" -eq 0 ] || exit "$rc_emit_x64"
 
 echo "[4/5] Linking live x86-64 .so (TEXTREL=0, noexecstack) and auditing via binary_layout_x64!..."
 SO_X64="$TMP_DIR/libarisca_wasm_full_x64.so"
@@ -281,85 +376,19 @@ info: 'ariscaFullX64So_guest_linked_fnSpec' depends on axioms: [propext, Classic
 #guard_msgs (whitespace := lax) in
 #print axioms ariscaFullX64So_guest_linked_fnSpec
 EOF
-timeout 180 "${RUN_SCOPE[@]}" lake env lean "$TMP_DIR/verify_x64.lean"
+timeout 180 "${RUN_SCOPE[@]}" lake env lean "$TMP_DIR/verify_x64.lean" >"$TMP_DIR/verify_x64.log" 2>&1 &
+pid_vx64=$!
+BG_PIDS+=("$pid_vx64")
 
-if command -v aarch64-linux-gnu-gcc >/dev/null 2>&1; then
-  echo "[5/5] Emitting, linking live AArch64 .so (TEXTREL=0) and auditing via binary_layout_arm64!..."
-  if [ "$USE_WASM" -eq 1 ]; then
-    {
-      cat <<'EOF'
-import LeanQbe.T.Driver
-import LeanQbe.T.TopoSort
-import LeanQbe.T.Wasm.Pipeline
-import LeanQbe.T.Arm64.Isa
-import LeanQbe.T.Examples.Arisca.WasmFull.Module
-import Kraken.AArch64.Print
-
-open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Arm64
-open LeanQbe.T.Examples.Arisca.WasmFull
-EOF
-      write_topo_helpers
-      cat <<EOF
-
-def main : IO Unit := do
-  match Driver.compileFns armIsa armLegalTarget hostAriscaFullMod.fns with
-  | .error e => throw (IO.userError s!"arm64 host compileFns failed: {e}")
-  | .ok dirs =>
-    let asm := Driver.emitAsm (I := armIsa) Kraken.AArch64.print hostAriscaFullMod.fns dirs
-    IO.FS.writeFile "$TMP_DIR/host_arm64.s" (asm ++ gnuStackNote)
-  withTopoGuest "$WASM_PATH" fun topoFns => do
-    let tasks := topoFns.map fun f => Task.spawn fun () =>
-      Driver.compileFns armIsa armLegalTarget [f]
-    let mut gDirs : List armIsa.Directive := []
-    for t in tasks do
-      match t.get with
-      | .ok ds => gDirs := gDirs ++ ds
-      | .error e => throw (IO.userError s!"arm64 guest compileFns failed: {e}")
-    let gAsm := Driver.emitAsm (I := armIsa) Kraken.AArch64.print topoFns gDirs
-    IO.FS.writeFile "$TMP_DIR/guest_arm64.s" (gAsm ++ gnuStackNote)
-    IO.println s!"arm64 dynamic wasm guest compiled: {topoFns.length} fns ({gDirs.length} dirs)"
-EOF
-    } > "$TMP_DIR/emit_arm64.lean"
-  else
-    {
-      cat <<'EOF'
-import LeanQbe.T.Main
-import LeanQbe.T.Driver
-import LeanQbe.T.Arm64.Isa
-import LeanQbe.T.Arm64.Targ
-import LeanQbe.T.Examples.Arisca.WasmFull.Module
-import LeanQbe.T.Examples.Arisca.Build.GuestEmit
-import LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.WasmGuestHints
-import Kraken.AArch64.Print
-
-open LeanQbe.T LeanQbe.T.Arm64
-open LeanQbe.T.Examples.Arisca.WasmFull
-open LeanQbe.T.Examples.Arisca.Build
-EOF
-      gnu_stack_helper
-      cat <<EOF
-
-def main : IO Unit := do
-  match Driver.compileFns armIsa armLegalTarget hostAriscaFullMod.fns with
-  | .error e => throw (IO.userError s!"arm64 host compileFns failed: {e}")
-  | .ok dirs =>
-    let asm := Driver.emitAsm (I := armIsa) Kraken.AArch64.print hostAriscaFullMod.fns dirs
-    IO.FS.writeFile "$TMP_DIR/host_arm64.s" (asm ++ gnuStackNote)
-  match compileModule armIsa armLegalTarget armTarget.frame.raBytes [] [] 0
-      GuestEmit.fns Oracle.Arm64.WasmGuestHints.hints with
-  | .error e => throw (IO.userError s!"arm64 verified guest compileModule failed: {e}")
-  | .ok (gDirs, _) =>
-    let gAsm := Driver.emitAsm (I := armIsa) Kraken.AArch64.print GuestEmit.fns gDirs
-    IO.FS.writeFile "$TMP_DIR/guest_arm64.s" (gAsm ++ gnuStackNote)
-    IO.println s!"arm64 verified guest compiled: {GuestEmit.fns.length}/310 fns ({gDirs.length} dirs)"
-EOF
-    } > "$TMP_DIR/emit_arm64.lean"
-  fi
-  timeout 300 "${RUN_SCOPE[@]}" lake env lean --run "$TMP_DIR/emit_arm64.lean"
+pid_varm64=""
+if [ "$HAS_AARCH64_GCC" -eq 1 ]; then
+  rc_emit_arm64=0; wait "$pid_emit_arm64" || rc_emit_arm64=$?
+  [ -s "$TMP_DIR/emit_arm64.log" ] && cat "$TMP_DIR/emit_arm64.log"
+  [ "$rc_emit_arm64" -eq 0 ] || exit "$rc_emit_arm64"
 
   SO_ARM64="$TMP_DIR/libarisca_wasm_full_arm64.so"
   aarch64-linux-gnu-gcc -shared -fPIC -Wl,-z,noexecstack -Wl,-Bsymbolic -o "$SO_ARM64" \
-    "$TMP_DIR/host_arm64.s" "$TMP_DIR/guest_arm64.s" 2>&1 | { grep -v -e 'SFrame' || true; }
+    "$TMP_DIR/host_arm64.s" "$TMP_DIR/guest_arm64.s" 2>&1 | { grep -v -e 'SFrame' || true; } >"$TMP_DIR/arm64_link.log"
   if readelf -d "$SO_ARM64" | grep -q TEXTREL; then
     echo "FAIL: TEXTREL found in $SO_ARM64" >&2
     exit 1
@@ -461,7 +490,21 @@ info: 'ariscaFullArm64So_guest_linked_fnSpec' depends on axioms: [propext, Class
 #guard_msgs (whitespace := lax) in
 #print axioms ariscaFullArm64So_guest_linked_fnSpec
 EOF
-  timeout 180 "${RUN_SCOPE[@]}" lake env lean "$TMP_DIR/verify_arm64.lean"
+  timeout 180 "${RUN_SCOPE[@]}" lake env lean "$TMP_DIR/verify_arm64.lean" >"$TMP_DIR/verify_arm64.log" 2>&1 &
+  pid_varm64=$!
+  BG_PIDS+=("$pid_varm64")
+fi
+
+rc_vx64=0; wait "$pid_vx64" || rc_vx64=$?
+[ -s "$TMP_DIR/verify_x64.log" ] && cat "$TMP_DIR/verify_x64.log"
+[ "$rc_vx64" -eq 0 ] || exit "$rc_vx64"
+
+if [ "$HAS_AARCH64_GCC" -eq 1 ]; then
+  echo "[5/5] Emitting, linking live AArch64 .so (TEXTREL=0) and auditing via binary_layout_arm64!..."
+  [ -s "$TMP_DIR/arm64_link.log" ] && cat "$TMP_DIR/arm64_link.log"
+  rc_varm64=0; wait "$pid_varm64" || rc_varm64=$?
+  [ -s "$TMP_DIR/verify_arm64.log" ] && cat "$TMP_DIR/verify_arm64.log"
+  [ "$rc_varm64" -eq 0 ] || exit "$rc_varm64"
 else
   echo "[5/5] Skipping AArch64 cross-link check (aarch64-linux-gnu-gcc not present)."
 fi

@@ -4,13 +4,21 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import time
 from collections.abc import Mapping, Set as AbstractSet
 from pathlib import Path
 
-from lean_imports import ImportStmt
+from lean_imports import ImportStmt, _map_fork_or_inline, parse_imports
 
-from .models import LeakGroupReport, Violation
+from .allowlists import (
+    M5_KRAKEN_READONLY_ALLOWLIST,
+    MODSYS_ROOTS,
+    PURITY_REF_PATH_RE,
+    PURITY_SPEC_PATH_RE,
+    SCOPES,
+)
+from .models import LeakGroupReport, Violation, load_imports
 from .rules_boundaries import (
     check_boundary_files,
     check_direct_lemmas,
@@ -36,6 +44,89 @@ from .rules_modsys import (
 )
 
 
+_DEFAULT_DISCOVER_PURITY_REF = discover_purity_ref_files
+_DEFAULT_DISCOVER_PURITY_SPEC = discover_purity_spec_files
+_DEFAULT_CHECK_M5 = check_m5_import_all_repo_wide
+_MODSYS_EXCLUDED_DIRS = frozenset({"Kraken", "bv_decide_qbe", "native", "archive", ".lake", ".git"})
+
+
+def _parse_imports_worker(item: tuple[str, str]) -> tuple[str, list[ImportStmt]]:
+    """Worker: parse header imports for `(root_str, rel_path)`."""
+    root_str, rel = item
+    _, imps = parse_imports(Path(root_str) / rel)
+    return rel, imps
+
+
+def _prewarm_import_cache(
+    root: Path,
+    rel_files: list[str],
+    cache: dict[Path, list[ImportStmt]],
+) -> None:
+    """Populate `cache` in parallel via `_map_fork_or_inline` when many files are uncached."""
+    root_str = os.fspath(root)
+    missing = [(root_str, rel) for rel in rel_files if (root / rel) not in cache]
+    if not missing:
+        return
+    if len(missing) < 256:
+        for _, rel in missing:
+            load_imports(root / rel, cache)
+        return
+    for rel, imps in _map_fork_or_inline(
+        _parse_imports_worker, missing, threshold=256, chunksize=128
+    ):
+        cache[root / rel] = imps
+
+
+def _all_scopes_under_modsys_roots() -> bool:
+    """Return True iff every C0 scope root is covered by `_discover_modsys_files`."""
+    for scope in SCOPES:
+        parts = Path(scope.root).parts
+        if not parts or parts[0] not in MODSYS_ROOTS:
+            return False
+        if any(part in _MODSYS_EXCLUDED_DIRS for part in parts):
+            return False
+    return True
+
+
+def _check_m5_from_cache(
+    root: Path,
+    all_files: list[str],
+    cache: dict[Path, list[ImportStmt]],
+    allowlist: AbstractSet[str] | Mapping[str, AbstractSet[str]] | None = None,
+) -> list[Violation]:
+    """M5: Reuse cached header imports across `all_files` instead of rescanning disk."""
+    eff_allowlist = M5_KRAKEN_READONLY_ALLOWLIST if allowlist is None else allowlist
+    violations: list[Violation] = []
+    for rel in all_files:
+        for imp in load_imports(root / rel, cache):
+            if not imp.is_all:
+                continue
+            if not imp.is_public and not imp.is_meta:
+                if isinstance(eff_allowlist, Mapping):
+                    if imp.module in eff_allowlist.get(rel, ()):
+                        continue
+                elif rel in eff_allowlist:
+                    continue
+            is_bad = imp.is_public or imp.is_meta or imp.module.startswith("LeanQbe")
+            kind = "bad-import-all" if is_bad else "import-all"
+            prefix = f"{'public ' if imp.is_public else ''}{'meta ' if imp.is_meta else ''}"
+            detail = (
+                f"forbidden `{prefix}import all {imp.module}`"
+                + (" (BAD_IMPORT_ALL)" if is_bad else " (M5 repo-wide ban)")
+            )
+            violations.append(
+                Violation(
+                    leak_id="M5",
+                    file=rel,
+                    line=imp.line,
+                    module=imp.module,
+                    kind=kind,
+                    detail=detail,
+                )
+            )
+    return violations
+
+
 def run_audit(
     root: Path,
     require_isa: bool = False,
@@ -50,6 +141,8 @@ def run_audit(
 ) -> list[LeakGroupReport]:
     """Run firewall checks (`L1-L5`, optional `D1-D2`, `P-Ref`, `P-Spec`, `M1-M6`) against `root`."""
     cache: dict[Path, list[ImportStmt]] = {}
+    all_modsys_files = _discover_modsys_files(root)
+    _prewarm_import_cache(root, all_modsys_files, cache)
 
     l1_files = ["LeanQbe/T/MainLemmas.lean"]
     l2_files = ["LeanQbe/T/Amd64/Targ.lean", "LeanQbe/T/Arm64/Targ.lean"]
@@ -152,8 +245,15 @@ def run_audit(
                 ),
             ]
         )
+    scopes_in_modsys = _all_scopes_under_modsys_roots()
     if purity_ref:
-        ref_files = discover_purity_ref_files(root)
+        if scopes_in_modsys and discover_purity_ref_files is _DEFAULT_DISCOVER_PURITY_REF:
+            ref_files = sorted(
+                (rel for rel in all_modsys_files if PURITY_REF_PATH_RE.search(rel)),
+                key=Path,
+            )
+        else:
+            ref_files = discover_purity_ref_files(root)
         reports.append(
             LeakGroupReport(
                 leak_id="P-Ref",
@@ -165,7 +265,13 @@ def run_audit(
             )
         )
     if purity_spec:
-        spec_files = discover_purity_spec_files(root)
+        if scopes_in_modsys and discover_purity_spec_files is _DEFAULT_DISCOVER_PURITY_SPEC:
+            spec_files = sorted(
+                (rel for rel in all_modsys_files if PURITY_SPEC_PATH_RE.search(rel)),
+                key=Path,
+            )
+        else:
+            spec_files = discover_purity_spec_files(root)
         reports.append(
             LeakGroupReport(
                 leak_id="P-Spec",
@@ -174,7 +280,6 @@ def run_audit(
                 violations=check_purity_spec_files(root, spec_files, cache),
             )
         )
-    all_modsys_files = _discover_modsys_files(root)
     h1_files, h1_viols = check_h1_hints_firewall(
         root, all_modsys_files, cache, gf_claims=hints_gf_claims
     )
@@ -188,11 +293,17 @@ def run_audit(
         violations=h1_viols,
         report_only=False,
     )
+    if check_m5_import_all_repo_wide is _DEFAULT_CHECK_M5:
+        m5_viols = _check_m5_from_cache(
+            root, all_modsys_files, cache, allowlist=m5_allowlist
+        )
+    else:
+        m5_viols = check_m5_import_all_repo_wide(root, allowlist=m5_allowlist)
     m5_report = LeakGroupReport(
         leak_id="M5",
         label="Repo-wide strict `import all` ban (`LeanQbe*` & `LeanQbe*Test`)",
         files=all_modsys_files,
-        violations=check_m5_import_all_repo_wide(root, allowlist=m5_allowlist),
+        violations=m5_viols,
         report_only=False,
     )
     if modsys or modsys_report_only:
