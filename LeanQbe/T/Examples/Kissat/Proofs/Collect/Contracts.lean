@@ -117,7 +117,7 @@ public theorem flushBinaryWatchesRangeC_le :
     ⟨⟨F_cur, alen, ar⟩, h, vs, R, ⟨hwb, hlen, hdm, hmw, hlg⟩, hm, _, hPost⟩
   dsimp [flushBinaryWatchesRangeC] at hm hPost
   refine ⟨h, F_cur, alen, ar, vs, R, hwb, hlen, hdm, hmw, hlg, hm, ?_⟩
-  intro wvec' wstk' wsort' wlen' wu' nb' m' h' vs' hwb' hlen' hsl' hmw' hlt' hlg' hm'
+  intro fl' wvec' wstk' wsort' wlen' wu' nb' m' h' vs' hwb' hlen' hsl' hmw' hlt' hlg' hm'
   have hcfg : h.CfgEq h' := rfl
   exact hPost () h' vs' m'
     ⟨hcfg, rfl, rfl, ⟨wlen', wu', nb', rfl⟩, hwb', hlen', hsl', hmw', hlt', hlg'⟩ hm'
@@ -148,7 +148,7 @@ public theorem flushBinaryWatchesImplC_le :
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨⟨F_cur, alen, ar⟩, h, vs, R, ⟨hwb, hlen, hmw⟩, hm, _, hPost⟩
   dsimp [flushBinaryWatchesImplC] at hm hPost
   refine ⟨h, F_cur, alen, ar, vs, R, hwb, hlen, hmw, hm, ?_⟩
-  intro wvec' wstk' wsort' wlen' wu' nb' m' h' vs' hwb' hlen' hbin hm'
+  intro fl' wvec' wstk' wsort' wlen' wu' nb' m' h' vs' hwb' hlen' hbin hm'
   have hcfg : h.CfgEq h' := rfl
   exact hPost () h' vs' m' ⟨hcfg, rfl, rfl, ⟨wlen', wu', nb', rfl⟩, hwb', hlen', hbin⟩ hm'
 

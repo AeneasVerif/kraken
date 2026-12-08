@@ -8,6 +8,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Collect.Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.Deps
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -23,6 +25,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Collect
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
+open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -32,18 +35,18 @@ open LeanQbe.T.Examples.Kissat.Spec.Collect
 /-! ## 1. Memory Predicate & Header / `ArrLensOk` Bridges -/
 
 public abbrev FlushMem (hp : BitVec 64) (h : FullHdr) (wu nb : BitVec 64)
-    (vals : List (BitVec 8)) (lvl wvec wstk wsort : List (BitVec 32))
+    (vals : List (BitVec 8)) (lvl fl wvec wstk wsort : List (BitVec 32))
     (R : Mem 64 → Prop) : Mem 64 → Prop :=
   Eq (((h.set_wusable wu).set_num_binary nb).At hp) ⋆
     array (t := i8) h.values vals ⋆ array (t := i32) h.level lvl ⋆
-    array (t := i32) h.watch_vec wvec ⋆ array (t := i32) h.watch_stk wstk ⋆
-    array (t := i32) h.wsort wsort ⋆ R
+    array (t := i32) h.flags fl ⋆ array (t := i32) h.watch_vec wvec ⋆
+    array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.wsort wsort ⋆ R
 
 public theorem flushMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ ArrSet h collectFlushArrs vs ⋆ R) m) :
-    FlushMem hp h h.wusable h.num_binary vs.values vs.level vs.watch_vec vs.watch_stk vs.wsort
-      R m := by
+    FlushMem hp h h.wusable h.num_binary vs.values vs.level vs.flags vs.watch_vec vs.watch_stk
+      vs.wsort R m := by
   have hs : (h.set_wusable h.wusable).set_num_binary h.num_binary = h := by
     cases h; simp [FullHdr.set_wusable, FullHdr.set_num_binary]
   rw [FlushMem, hs]
@@ -51,38 +54,41 @@ public theorem flushMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     sep_assoc] using hm
 
 public theorem flushMem_to_arrSet_nodefrag {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
-    {wu nb : BitVec 64} {wvec wstk wsort : List (BitVec 32)}
+    {wu nb : BitVec 64} {fl wvec wstk wsort : List (BitVec 32)}
     {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : FlushMem hp h wu nb vs.values vs.level wvec wstk wsort R m) :
+    (hm : FlushMem hp h wu nb vs.values vs.level fl wvec wstk wsort R m) :
     (Eq ((collectFlushHdr h h.wlen wu nb).At hp) ⋆
       ArrSet (collectFlushHdr h h.wlen wu nb) collectFlushArrs
-        (((vs.set .watch_vec wvec).set .watch_stk wstk).set .wsort wsort) ⋆ R) m := by
+        ((((vs.set .flags fl).set .watch_vec wvec).set .watch_stk wstk).set .wsort wsort) ⋆ R)
+      m := by
   have h1 : (h.set_wusable wu).set_num_binary nb = collectFlushHdr h h.wlen wu nb := by
     cases h; simp [collectFlushHdr, FullHdr.set_wlen, FullHdr.set_wusable, FullHdr.set_num_binary]
   have harr : ArrSet (collectFlushHdr h h.wlen wu nb) collectFlushArrs
-      (((vs.set .watch_vec wvec).set .watch_stk wstk).set .wsort wsort) =
+      ((((vs.set .flags fl).set .watch_vec wvec).set .watch_stk wstk).set .wsort wsort) =
       (array (t := i8) h.values vs.values ⋆
         (array (t := i32) h.level vs.level ⋆
-          (array (t := i32) h.watch_vec wvec ⋆
-            (array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.wsort wsort)))) := by
+          (array (t := i32) h.flags fl ⋆
+            (array (t := i32) h.watch_vec wvec ⋆
+              (array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.wsort wsort))))) := by
     simp only [collectFlushArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp, ArrVals.set]
     rfl
   rw [harr]
   simpa only [FlushMem, h1, sep_assoc] using hm
 
 public theorem flushMem_to_defrag_pre {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
-    {wu nb : BitVec 64} {wvec wstk wsort : List (BitVec 32)}
+    {wu nb : BitVec 64} {fl wvec wstk wsort : List (BitVec 32)}
     {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : FlushMem hp h wu nb vs.values vs.level wvec wstk wsort R m) :
+    (hm : FlushMem hp h wu nb vs.values vs.level fl wvec wstk wsort R m) :
     let h0 := (h.set_wusable wu).set_num_binary nb
-    let vs0 := ((vs.set .watch_vec wvec).set .watch_stk wstk).set .wsort wsort
+    let vs0 := (((vs.set .flags fl).set .watch_vec wvec).set .watch_stk wstk).set .wsort wsort
     (Eq (h0.At hp) ⋆ ArrSet h0 collectFlushArrs vs0 ⋆ R) m := by
   intro h0 vs0
   have harr : ArrSet h0 collectFlushArrs vs0 =
       (array (t := i8) h.values vs.values ⋆
         (array (t := i32) h.level vs.level ⋆
-          (array (t := i32) h.watch_vec wvec ⋆
-            (array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.wsort wsort)))) := by
+          (array (t := i32) h.flags fl ⋆
+            (array (t := i32) h.watch_vec wvec ⋆
+              (array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.wsort wsort))))) := by
     simp only [collectFlushArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp, h0, vs0,
       ArrVals.set]
     rfl
@@ -97,14 +103,17 @@ public theorem defragHdr_flushHdr_eq (h : FullHdr) (wu nb wlen' : BitVec 64) :
 
 public theorem flush_arrLensOk_upd {h : FullHdr} {vs : ArrVals}
     (hlen : ArrLensOk h collectFlushArrs vs)
-    {wvec wstk wsort : List (BitVec 32)} {wlen' wu' nb' : BitVec 64}
+    {fl wvec wstk wsort : List (BitVec 32)} {wlen' wu' nb' : BitVec 64}
+    (hfl : fl.length = h.max_vars.toNat)
     (hwv : wvec.length = 4 * h.max_vars.toNat) (hwl : wstk.length = h.wcap.toNat)
     (hws : wsort.length = 2 * h.max_vars.toNat) :
     ArrLensOk (collectFlushHdr h wlen' wu' nb') collectFlushArrs
-      (((vs.set .watch_vec wvec).set .watch_stk wstk).set .wsort wsort) := by
+      ((((vs.set .flags fl).set .watch_vec wvec).set .watch_stk wstk).set .wsort wsort) := by
   have hc : h.CfgEq (collectFlushHdr h wlen' wu' nb') := rfl
   have h1 := col_arrLensOk_congr_hdr hc hlen
-  have h2 := col_arrLensOk_set h1 (a := .watch_vec) (xs := wvec)
+  have h1f := col_arrLensOk_set h1 (a := .flags) (xs := fl)
+    (by rw [expectedArrLen_congr_hdr hc]; exact hfl)
+  have h2 := col_arrLensOk_set h1f (a := .watch_vec) (xs := wvec)
     (by rw [expectedArrLen_congr_hdr hc]; exact hwv)
   have h3 := col_arrLensOk_set h2 (a := .watch_stk) (xs := wstk)
     (by rw [expectedArrLen_congr_hdr hc]; exact hwl)
@@ -120,11 +129,219 @@ public theorem flush_watchHdrBounds_upd {h : FullHdr} (hb : WatchHdrBounds h)
     wlen_le := hwl }
 
 public theorem flush_defrag_vs_eq (vs : ArrVals)
-    (wvec wstk wsort wvec' wstk' wsort' : List (BitVec 32)) :
-    let vs0 := ((vs.set .watch_vec wvec).set .watch_stk wstk).set .wsort wsort
+    (fl wvec wstk wsort wvec' wstk' wsort' : List (BitVec 32)) :
+    let vs0 := (((vs.set .flags fl).set .watch_vec wvec).set .watch_stk wstk).set .wsort wsort
     ((vs0.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort' =
-      ((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort' := by
+      (((vs.set .flags fl).set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort' := by
   cases vs; rfl
+
+/-! ## 1b. Shared Binary-Deletion + `FL_ELIM_C` Marking AST & WP Proof -/
+
+public abbrev fbOp1 {t u : Ty} (c : OpCode [t] [u]) (a : Arg Val t) : Op Val [u] :=
+  { sig := [t], code := c, args := (a, ()) }
+
+public abbrev fbOp2 {t u : Ty} (c : OpCode [t, t] [u]) (a b : Arg Val t) : Op Val [u] :=
+  { sig := [t, t], code := c, args := (a, b, ()) }
+
+/-- AST for `if ((l >> 1) < cv && (vals[l] == (i8)0 || lvl[l >> 1] != 0u))` marking `FL_ELIM_C`. -/
+public abbrev fbMarkUnfixedLAst (l p_vals p_fl p_lvl cv : Val i64) (J : Cont []) :
+    Expr Val Cont [] :=
+  Expr.let_ (fbOp1 (.sext 32 64) (Arg.imm 1)) fun p_s1 =>
+  Expr.let_ (fbOp2 (.lshr i64) (Arg.var l) (Arg.var p_s1.1)) fun p_v1 =>
+  Expr.let_ (fbOp2 (.cmp .ult i64 .bool rfl) (Arg.var p_v1.1) (Arg.var cv)) fun p_lt =>
+  Expr.jnz (Arg.var p_lt.1)
+    (Expr.group (sig := [[]])
+      (fun _ => Blocks.cons (fun _ =>
+        Expr.let_ (fbOp1 (.sext 32 64) (Arg.imm 1)) fun p_s2 =>
+        Expr.let_ (fbOp2 (.lshr i64) (Arg.var l) (Arg.var p_s2.1)) fun p_v2 =>
+        Expr.let_ (fbOp2 (.mul i64) (Arg.var p_v2.1) (Arg.imm 4)) fun p_o1 =>
+        Expr.let_ (fbOp2 (.add i64) (Arg.var p_fl) (Arg.var p_o1.1)) fun p_fp1 =>
+        Expr.let_ (fbOp1 (.sext 32 64) (Arg.imm 1)) fun p_s3 =>
+        Expr.let_ (fbOp2 (.lshr i64) (Arg.var l) (Arg.var p_s3.1)) fun p_v3 =>
+        Expr.let_ (fbOp2 (.mul i64) (Arg.var p_v3.1) (Arg.imm 4)) fun p_o2 =>
+        Expr.let_ (fbOp2 (.add i64) (Arg.var p_fl) (Arg.var p_o2.1)) fun p_fp2 =>
+        Expr.load i32 (Arg.var p_fp2.1) fun ld_f =>
+        Expr.let_ (fbOp2 (.or i32) (Arg.var ld_f) (Arg.imm 16)) fun p_fn =>
+        Expr.store (t := i32) (Arg.var p_fn.1) (Arg.var p_fp1.1) (Expr.jump J ())) Blocks.nil)
+      fun Jb =>
+      Expr.let_ (fbOp2 (.add i64) (Arg.var p_vals) (Arg.var l)) fun p_vp =>
+      Expr.load i8 (Arg.var p_vp.1) fun ld_v =>
+      Expr.let_ (fbOp1 (.trunc 32 8) (Arg.imm 0)) fun p_z8 =>
+      Expr.let_ (fbOp1 (.sext 8 32) (Arg.var ld_v)) fun p_v32 =>
+      Expr.let_ (fbOp1 (.sext 8 32) (Arg.var p_z8.1)) fun p_z32 =>
+      Expr.let_ (fbOp2 (.cmp .eq i32 .bool rfl) (Arg.var p_v32.1) (Arg.var p_z32.1)) fun p_veq =>
+      Expr.jnz (Arg.var p_veq.1) (Expr.jump Jb.1 ())
+        (Expr.let_ (fbOp1 (.sext 32 64) (Arg.imm 1)) fun p_s4 =>
+        Expr.let_ (fbOp2 (.lshr i64) (Arg.var l) (Arg.var p_s4.1)) fun p_v4 =>
+        Expr.let_ (fbOp2 (.mul i64) (Arg.var p_v4.1) (Arg.imm 4)) fun p_lo =>
+        Expr.let_ (fbOp2 (.add i64) (Arg.var p_lvl) (Arg.var p_lo.1)) fun p_lp =>
+        Expr.load i32 (Arg.var p_lp.1) fun ld_lv =>
+        Expr.let_ (fbOp2 (.cmp .ne i32 .bool rfl) (Arg.var ld_lv) (Arg.imm 0)) fun p_lne =>
+        Expr.jnz (Arg.var p_lne.1) (Expr.jump Jb.1 ()) (Expr.jump J ())))
+    (Expr.jump J ())
+
+/-- AST for `if (((u64)ot >> 1) < cv && (vals[ot] == (i8)0 || lvl[ot >> 1] != 0u))`
+marking `FL_ELIM_C`. -/
+public abbrev fbMarkUnfixedOtAst (ot : Val i32) (p_vals p_fl p_lvl cv : Val i64) (J : Cont []) :
+    Expr Val Cont [] :=
+  Expr.let_ (fbOp1 (.zext 32 64) (Arg.var ot)) fun p_o64 =>
+  Expr.let_ (fbOp1 (.sext 32 64) (Arg.imm 1)) fun p_s1 =>
+  Expr.let_ (fbOp2 (.lshr i64) (Arg.var p_o64.1) (Arg.var p_s1.1)) fun p_v1 =>
+  Expr.let_ (fbOp2 (.cmp .ult i64 .bool rfl) (Arg.var p_v1.1) (Arg.var cv)) fun p_lt =>
+  Expr.jnz (Arg.var p_lt.1)
+    (Expr.group (sig := [[]])
+      (fun _ => Blocks.cons (fun _ =>
+        Expr.let_ (fbOp2 (.lshr i32) (Arg.var ot) (Arg.imm 1)) fun p_v2 =>
+        Expr.let_ (fbOp1 (.zext 32 64) (Arg.var p_v2.1)) fun p_v2_64 =>
+        Expr.let_ (fbOp2 (.mul i64) (Arg.var p_v2_64.1) (Arg.imm 4)) fun p_o1 =>
+        Expr.let_ (fbOp2 (.add i64) (Arg.var p_fl) (Arg.var p_o1.1)) fun p_fp1 =>
+        Expr.let_ (fbOp2 (.lshr i32) (Arg.var ot) (Arg.imm 1)) fun p_v3 =>
+        Expr.let_ (fbOp1 (.zext 32 64) (Arg.var p_v3.1)) fun p_v3_64 =>
+        Expr.let_ (fbOp2 (.mul i64) (Arg.var p_v3_64.1) (Arg.imm 4)) fun p_o2 =>
+        Expr.let_ (fbOp2 (.add i64) (Arg.var p_fl) (Arg.var p_o2.1)) fun p_fp2 =>
+        Expr.load i32 (Arg.var p_fp2.1) fun ld_f =>
+        Expr.let_ (fbOp2 (.or i32) (Arg.var ld_f) (Arg.imm 16)) fun p_fn =>
+        Expr.store (t := i32) (Arg.var p_fn.1) (Arg.var p_fp1.1) (Expr.jump J ())) Blocks.nil)
+      fun Jb =>
+      Expr.let_ (fbOp1 (.zext 32 64) (Arg.var ot)) fun p_vo =>
+      Expr.let_ (fbOp2 (.add i64) (Arg.var p_vals) (Arg.var p_vo.1)) fun p_vp =>
+      Expr.load i8 (Arg.var p_vp.1) fun ld_v =>
+      Expr.let_ (fbOp1 (.trunc 32 8) (Arg.imm 0)) fun p_z8 =>
+      Expr.let_ (fbOp1 (.sext 8 32) (Arg.var ld_v)) fun p_v32 =>
+      Expr.let_ (fbOp1 (.sext 8 32) (Arg.var p_z8.1)) fun p_z32 =>
+      Expr.let_ (fbOp2 (.cmp .eq i32 .bool rfl) (Arg.var p_v32.1) (Arg.var p_z32.1)) fun p_veq =>
+      Expr.jnz (Arg.var p_veq.1) (Expr.jump Jb.1 ())
+        (Expr.let_ (fbOp2 (.lshr i32) (Arg.var ot) (Arg.imm 1)) fun p_v4 =>
+        Expr.let_ (fbOp1 (.zext 32 64) (Arg.var p_v4.1)) fun p_v4_64 =>
+        Expr.let_ (fbOp2 (.mul i64) (Arg.var p_v4_64.1) (Arg.imm 4)) fun p_lo =>
+        Expr.let_ (fbOp2 (.add i64) (Arg.var p_lvl) (Arg.var p_lo.1)) fun p_lp =>
+        Expr.load i32 (Arg.var p_lp.1) fun ld_lv =>
+        Expr.let_ (fbOp2 (.cmp .ne i32 .bool rfl) (Arg.var ld_lv) (Arg.imm 0)) fun p_lne =>
+        Expr.jnz (Arg.var p_lne.1) (Expr.jump Jb.1 ()) (Expr.jump J ())))
+    (Expr.jump J ())
+
+/-- AST for the binary-deletion body `if (l < (u64)ot) { dec num_binary; mark l; mark ot; }`. -/
+public abbrev fbDelBinAst (hp l : Val i64) (ot : Val i32) (p_vals p_fl p_lvl cv : Val i64)
+    (J : Cont []) : Expr Val Cont [] :=
+  Expr.let_ (fbOp1 (.zext 32 64) (Arg.var ot)) fun p_o =>
+  Expr.let_ (fbOp2 (.cmp .ult i64 .bool rfl) (Arg.var l) (Arg.var p_o.1)) fun p_lt =>
+  Expr.jnz (Arg.var p_lt.1)
+    (Expr.group (sig := [[]])
+      (fun _ => Blocks.cons (fun _ =>
+        Expr.group (sig := [[]])
+          (fun _ => Blocks.cons (fun _ =>
+            Expr.group (sig := [[]])
+              (fun _ => Blocks.cons (fun _ => Expr.jump J ()) Blocks.nil)
+              fun J2 => fbMarkUnfixedOtAst ot p_vals p_fl p_lvl cv J2.1) Blocks.nil)
+          fun J1 => fbMarkUnfixedLAst l p_vals p_fl p_lvl cv J1.1) Blocks.nil)
+      fun Jnb =>
+      Expr.let_ (fbOp2 (.add i64) (Arg.var hp) (Arg.imm 504)) fun p_nb1 =>
+      Expr.load i64 (Arg.var p_nb1.1) fun ld_nb1 =>
+      Expr.let_ (fbOp2 (.cmp .ugt i64 .bool rfl) (Arg.var ld_nb1) (Arg.imm 0)) fun p_gt =>
+      Expr.jnz (Arg.var p_gt.1)
+        (Expr.let_ (fbOp2 (.add i64) (Arg.var hp) (Arg.imm 504)) fun p_nb2 =>
+        Expr.load i64 (Arg.var p_nb2.1) fun ld_nb2 =>
+        Expr.let_ (fbOp2 (.sub i64) (Arg.var ld_nb2) (Arg.imm 1)) fun p_dec =>
+        Expr.let_ (fbOp2 (.add i64) (Arg.var hp) (Arg.imm 504)) fun p_nb3 =>
+        Expr.store (t := i64) (Arg.var p_dec.1) (Arg.var p_nb3.1) (Expr.jump Jnb.1 ()))
+        (Expr.jump Jnb.1 ()))
+    (Expr.jump J ())
+
+/-- WP proof for `fbDelBinAst` over `FlushMem`. -/
+public theorem fb_del_bin_wp {Γ : Env} {Q : Post []} {X : XPost}
+    {hp l : BitVec 64} {ot : BitVec 32} {h : FullHdr} {wu nb : BitVec 64}
+    {vals : List (BitVec 8)} {lvl fl wvec wstk wsort : List (BitVec 32)}
+    {R : Mem 64 → Prop} {m : Mem 64} {J : Cont []}
+    (hcv : h.cur_vars.toNat ≤ h.max_vars.toNat)
+    (_hmx : h.max_vars.toNat < 2 * 2 ^ 28)
+    (hval : vals.length = 2 * h.max_vars.toNat)
+    (hlvl : lvl.length = h.max_vars.toNat)
+    (hfl : fl.length = h.max_vars.toNat)
+    (hm : FlushMem hp h wu nb vals lvl fl wvec wstk wsort R m)
+    (hJ : ∀ nb' fl' m', fl'.length = h.max_vars.toNat →
+      FlushMem hp h wu nb' vals lvl fl' wvec wstk wsort R m' → J () m') :
+    wp Γ Q X (fbDelBinAst hp l ot h.values h.flags h.level h.cur_vars J) m := by
+  let Rest := array (t := i32) h.watch_vec wvec ⋆ array (t := i32) h.watch_stk wstk ⋆
+    array (t := i32) h.wsort wsort ⋆ R
+  have hm_c : (Eq (((h.set_wusable wu).set_num_binary nb).At hp) ⋆
+      array (t := i8) h.values vals ⋆ array (t := i32) h.level lvl ⋆
+      array (t := i32) h.flags fl ⋆ Rest) m := by
+    unfold FlushMem at hm; dsimp only [Rest]; framecalc using hm
+  clear hm
+  have hclose : ∀ nb' fl' m',
+      (Eq (((h.set_wusable wu).set_num_binary nb').At hp) ⋆
+        array (t := i8) h.values vals ⋆ array (t := i32) h.level lvl ⋆
+        array (t := i32) h.flags fl' ⋆ Rest) m' →
+      FlushMem hp h wu nb' vals lvl fl' wvec wstk wsort R m' := by
+    intro nb' fl' m' hm'
+    unfold FlushMem; dsimp only [Rest] at hm'; framecalc using hm'
+  unfold fbDelBinAst
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        refine wp_join0 (fun m_nb => ∃ nb',
+          (Eq (((h.set_wusable wu).set_num_binary nb').At hp) ⋆
+            array (t := i8) h.values vals ⋆ array (t := i32) h.level lvl ⋆
+            array (t := i32) h.flags fl ⋆ Rest) m_nb) ?_ ?_
+        · rintro _ m_nb ⟨nb', hm_nb⟩
+          rw [Blocks.get_here]
+          refine wp_join0 (fun m1 => ∃ fl1, fl1.length = h.max_vars.toNat ∧
+            (Eq (((h.set_wusable wu).set_num_binary nb').At hp) ⋆
+              array (t := i8) h.values vals ⋆ array (t := i32) h.level lvl ⋆
+              array (t := i32) h.flags fl1 ⋆ Rest) m1) ?_ ?_
+          · rintro _ m1 ⟨fl1, hfl1, hm1⟩
+            rw [Blocks.get_here]
+            refine wp_join0 (fun m2 => ∃ fl2, fl2.length = h.max_vars.toNat ∧
+              (Eq (((h.set_wusable wu).set_num_binary nb').At hp) ⋆
+                array (t := i8) h.values vals ⋆ array (t := i32) h.level lvl ⋆
+                array (t := i32) h.flags fl2 ⋆ Rest) m2) ?_ ?_
+            · rintro _ m2 ⟨fl2, hfl2, hm2⟩
+              rw [Blocks.get_here]
+              sym => fsteps_nogrp; ftactic => exact hJ nb' fl2 m2 hfl2 (hclose nb' fl2 m2 hm2)
+            · intro _ _
+              sym =>
+                fsteps_nogrp
+                · ftactic =>
+                    refine wp_join0 (fun m_b => m_b = m1) ?_ ?_
+                    · rintro _ m_b rfl
+                      rw [Blocks.get_here]
+                      sym =>
+                        fsteps_nogrp
+                        ftactic =>
+                          refine ⟨_, ?_, by framecalc⟩
+                          exact Eq.trans (by assumption) hfl1
+                    · intro _ _
+                      sym =>
+                        fsteps_nogrp
+                        · ftactic => rfl
+                        · ftactic => rfl
+                        · ftactic => exact ⟨fl1, hfl1, hm1⟩
+                · ftactic => exact ⟨fl1, hfl1, hm1⟩
+          · intro _ _
+            sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  refine wp_join0 (fun m_b => m_b = m_nb) ?_ ?_
+                  · rintro _ m_b rfl
+                    rw [Blocks.get_here]
+                    sym =>
+                      fsteps_nogrp
+                      ftactic =>
+                        refine ⟨_, ?_, by framecalc⟩
+                        exact Eq.trans (by assumption) hfl
+                  · intro _ _
+                    sym =>
+                      fsteps_nogrp
+                      · ftactic => rfl
+                      · ftactic => rfl
+                      · ftactic => exact ⟨fl, hfl, hm_nb⟩
+              · ftactic => exact ⟨fl, hfl, hm_nb⟩
+        · intro _ _
+          sym =>
+            fsteps_nogrp
+            · ftactic => exact ⟨nb - 1#64, by framecalc⟩
+            · ftactic => exact ⟨nb, hm_c⟩
+    · ftactic => exact hJ nb fl m hfl (hclose nb fl m hm_c)
 
 /-! ## 2. `watchOff`, `watchSize` & `WatchStackLayout` Helpers -/
 

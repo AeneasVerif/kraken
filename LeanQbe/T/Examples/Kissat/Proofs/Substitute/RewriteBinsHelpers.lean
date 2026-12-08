@@ -38,9 +38,9 @@ open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 /-! ## 1. Spatial Carvers & Scan Header Equivalence -/
 
-/-- `7`-array footprint directly read/written during scan, clear, trim, push, and defrag loops. -/
+/-- `8`-array footprint directly read/written during scan, clear, trim, push, and defrag loops. -/
 @[expose] public def rbScanArrs : List ArrayFieldTag :=
-  [.lit_mark, .watch_vec, .repr, .watch_stk, .wsort, .shrink_stk, .scratch_buf]
+  [.lit_mark, .watch_vec, .repr, .watch_stk, .wsort, .shrink_stk, .scratch_buf, .flags]
 
 /-- Complement of `rbScanArrs` inside `substBinsArrs`. -/
 @[expose] public def rbScanRest : List ArrayFieldTag :=
@@ -96,7 +96,7 @@ public theorem rbHdrEq_bounds {h_out h : FullHdr} (heq : RbHdrEq h_out h)
             FullHdr.set_wusable, FullHdr.set_oom] using hwl })
     hb
 
-/-- Expanded `7`-array + `M6HdrExt` + `rbScanRest` spatial view during scan/clear/trim/push. -/
+/-- Expanded `8`-array + `M6HdrExt` + `rbScanRest` spatial view during scan/clear/trim/push. -/
 public abbrev RbScanOpen (F : SubstExtraFrame) (hp : BitVec 64) (ext : List (BitVec 64))
     (h_out h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop) : Mem 64 → Prop :=
   Eq (h.At hp) ⋆ array (t := i8) h_out.lit_mark vs.lit_mark ⋆
@@ -104,6 +104,7 @@ public abbrev RbScanOpen (F : SubstExtraFrame) (hp : BitVec 64) (ext : List (Bit
   array (t := i32) h_out.watch_stk vs.watch_stk ⋆ array (t := i32) h_out.wsort vs.wsort ⋆
   array (t := i32) h_out.shrink_stk vs.shrink_stk ⋆
   array (t := i32) h_out.scratch_buf vs.scratch_buf ⋆
+  array (t := i32) h_out.flags vs.flags ⋆
   array64 (hp - 2304#64) ext ⋆ ArrSet h_out rbScanRest vs ⋆ F hp h_out ⋆ R
 
 public theorem rb_open_scan {F : SubstExtraFrame} (hF : SubstExtraFrameOk F)
@@ -122,11 +123,12 @@ public theorem rb_open_scan {F : SubstExtraFrame} (hF : SubstExtraFrameOk F)
   have h5 : h.wsort = h_out.wsort := congrArg FullHdrCfg.wsort hfr.cfg
   have h6 : h.shrink_stk = h_out.shrink_stk := congrArg FullHdrCfg.shrink_stk hfr.cfg
   have h7 : h.scratch_buf = h_out.scratch_buf := congrArg FullHdrCfg.scratch_buf hfr.cfg
+  have h8 : h.flags = h_out.flags := congrArg FullHdrCfg.flags hfr.cfg
   have hr : ArrSet h (substBinsArrs.filter (· ∉ rbScanArrs)) vs = ArrSet h_out rbScanRest vs :=
     ArrSet.congr_hdr hfr.cfg.symm
   rw [hr] at hm1
   simp only [SubstM6Mem, rbScanArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc,
-    h1, h2, h3, h4, h5, h6, h7] at hm1
+    h1, h2, h3, h4, h5, h6, h7, h8] at hm1
   unfold RbScanOpen; framecalc using hm1
 
 public theorem rb_close_scan {F : SubstExtraFrame} (hF : SubstExtraFrameOk F)
@@ -143,12 +145,13 @@ public theorem rb_close_scan {F : SubstExtraFrame} (hF : SubstExtraFrameOk F)
   have h5 : h.wsort = h_out.wsort := congrArg FullHdrCfg.wsort hfr.cfg
   have h6 : h.shrink_stk = h_out.shrink_stk := congrArg FullHdrCfg.shrink_stk hfr.cfg
   have h7 : h.scratch_buf = h_out.scratch_buf := congrArg FullHdrCfg.scratch_buf hfr.cfg
+  have h8 : h.flags = h_out.flags := congrArg FullHdrCfg.flags hfr.cfg
   have hr : ArrSet h_out rbScanRest vs = ArrSet h (substBinsArrs.filter (· ∉ rbScanArrs)) vs :=
     ArrSet.congr_hdr hfr.cfg
   have hm1 : (SubstM6Mem hp h ext rbScanArrs vs ⋆ ArrSet h_out rbScanRest vs ⋆
       (F hp h_out ⋆ R)) m := by
     simp only [SubstM6Mem, rbScanArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc,
-      h1, h2, h3, h4, h5, h6, h7]
+      h1, h2, h3, h4, h5, h6, h7, h8]
     unfold RbScanOpen at hm; framecalc using hm
   rw [hr] at hm1
   have hm2 := substM6Mem_merge_sub substBinsArrs_nodup (sub := rbScanArrs) (by decide) (by decide)
@@ -619,6 +622,25 @@ public theorem rb_bin_prep {F0 : CNF Nat} {F_cur : List (List Nat)}
   refine ⟨hne_ff, hot_lt, hrot_lt, hrl_lt, hent_bin,
     entails_bin_subst hrl_eqv hrot_eqv hent_bin, ?_⟩
   rw [show off + sz - (p + 1) = off + sz - p - 1 by omega]; exact hrem_next
+
+public theorem rb_inner1_set_flags {F_cur : List (List Nat)} {h_out h1 : FullHdr}
+    {vs_out vs1 : ArrVals} {l off sz dn un p q : Nat} {fl' : List (BitVec 32)}
+    (hin : RbInner1Pure F_cur h_out h1 vs_out vs1 l off sz dn un p q)
+    (hfl' : fl'.length = vs1.flags.length) :
+    RbInner1Pure F_cur h_out h1 vs_out { vs1 with flags := fl' } l off sz dn un p q :=
+  ⟨hin.hdr_eq, hin.wlen_eq, hin.oom_z,
+   fun a ha => by
+     cases a with
+     | flags => exact hfl'.trans (hin.len .flags (by decide))
+     | _ => exact hin.len _ ha,
+   hin.wvec_eq, hin.repr_eq,
+   fun a ha hnot => by
+     have hne : a ≠ .flags := fun h => hnot (h ▸ by decide)
+     have heq : ({ vs1 with flags := fl' } : ArrVals) a = vs1 a := by
+       cases a <;> first | exact False.elim (hne rfl) | rfl
+     rw [heq]; exact hin.rest_eq a ha hnot,
+   hin.q_lo, hin.qp, hin.p_hi, hin.dn_le, hin.un_le, hin.tail_eq, hin.out_eq, hin.rem,
+   hin.kept, hin.kept_bin, hin.dbuf_ok, hin.ustk_ok, hin.lm_cov⟩
 
 public theorem rb_bin_drop_step {F_cur : List (List Nat)} {h_out h1 : FullHdr}
     {vs_out vs1 : ArrVals} {l off sz dn un p q : Nat} {nb' : BitVec 64}

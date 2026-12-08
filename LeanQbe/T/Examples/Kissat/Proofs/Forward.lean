@@ -104,7 +104,8 @@ public theorem cert : SegCert deps Src.Forward.fns Spec.Forward.specs := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_remove_duplicated_binaries_wp Γ hUnit⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_forward_flush_large_wp Γ hFactorFlush⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_forward_reconnect_irredundant_wp Γ hFlushL hNext hDec hPush⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩,
+      kissat_forward_reconnect_irredundant_wp Γ hFlushL hNext hMarkRem hDec hPush⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_forward_scan_literal_wp Γ hCount hMarkRem hDec⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
       kissat_forward_check_clause_wp Γ hScan hMarkRem hDec hMarkAdd hUnit hFlushU hAddBin⟩

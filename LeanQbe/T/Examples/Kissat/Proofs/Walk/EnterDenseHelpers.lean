@@ -54,18 +54,19 @@ public abbrev EnterDenseUnfMem (hHdr h : FullHdr) (hp : BitVec 64) (vs : ArrVals
   (Eq (hHdr.At hp) ⋆ array (t := i8) h.values vs.values ⋆ array (t := i8) h.lit_mark lm ⋆
     array (t := i32) h.level vs.level ⋆ array (t := i32) h.watch_vec wvec ⋆
     array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.wsort vs.wsort ⋆
-    array (t := i32) h.scratch_buf scr ⋆ R) m
+    array (t := i32) h.scratch_buf scr ⋆ array (t := i32) h.flags vs.flags ⋆ R) m
 
 public theorem enterDenseMem_unfold {hHdr h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
     (ha : hHdr.values = h.values ∧ hHdr.lit_mark = h.lit_mark ∧ hHdr.level = h.level ∧
       hHdr.watch_vec = h.watch_vec ∧ hHdr.watch_stk = h.watch_stk ∧
-      hHdr.wsort = h.wsort ∧ hHdr.scratch_buf = h.scratch_buf)
+      hHdr.wsort = h.wsort ∧ hHdr.scratch_buf = h.scratch_buf ∧ hHdr.flags = h.flags)
     (hm : EnterDenseMem hHdr hp vs R m) :
     EnterDenseUnfMem hHdr h hp vs vs.lit_mark vs.watch_vec vs.watch_stk vs.scratch_buf R m := by
   unfold EnterDenseMem at hm
   simp only [walkEnterDenseArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hm
-  rw [ha.1, ha.2.1, ha.2.2.1, ha.2.2.2.1, ha.2.2.2.2.1, ha.2.2.2.2.2.1, ha.2.2.2.2.2.2] at hm
+  rw [ha.1, ha.2.1, ha.2.2.1, ha.2.2.2.1, ha.2.2.2.2.1, ha.2.2.2.2.2.1, ha.2.2.2.2.2.2.1,
+    ha.2.2.2.2.2.2.2] at hm
   unfold EnterDenseUnfMem
   framecalc using hm
 
@@ -74,7 +75,7 @@ public theorem enterDenseMem_fold {hHdr h : FullHdr} {hp : BitVec 64} {vs : ArrV
     {R : Mem 64 → Prop} {m : Mem 64}
     (ha : hHdr.values = h.values ∧ hHdr.lit_mark = h.lit_mark ∧ hHdr.level = h.level ∧
       hHdr.watch_vec = h.watch_vec ∧ hHdr.watch_stk = h.watch_stk ∧
-      hHdr.wsort = h.wsort ∧ hHdr.scratch_buf = h.scratch_buf)
+      hHdr.wsort = h.wsort ∧ hHdr.scratch_buf = h.scratch_buf ∧ hHdr.flags = h.flags)
     (hm : EnterDenseUnfMem hHdr h hp vs lm wvec wstk scr R m) :
     EnterDenseMem hHdr hp
       (((vs.set .lit_mark lm).set .watch_vec wvec).set .watch_stk wstk |>.set .scratch_buf scr)
@@ -83,7 +84,7 @@ public theorem enterDenseMem_fold {hHdr h : FullHdr} {hp : BitVec 64} {vs : ArrV
   simp only [walkEnterDenseArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, ArrVals.set]
   unfold EnterDenseUnfMem at hm
   rw [← ha.1, ← ha.2.1, ← ha.2.2.1, ← ha.2.2.2.1, ← ha.2.2.2.2.1, ← ha.2.2.2.2.2.1,
-    ← ha.2.2.2.2.2.2] at hm
+    ← ha.2.2.2.2.2.2.1, ← ha.2.2.2.2.2.2.2] at hm
   framecalc using hm
 
 public theorem enterDenseUnfMem_of_right {hHdr h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
@@ -92,7 +93,8 @@ public theorem enterDenseUnfMem_of_right {hHdr h : FullHdr} {hp : BitVec 64} {vs
     (hm : (Eq (hHdr.At hp) ⋆ (array (t := i8) h.values vs.values ⋆
       (array (t := i8) h.lit_mark lm ⋆ (array (t := i32) h.level vs.level ⋆
       (array (t := i32) h.watch_vec wvec ⋆ (array (t := i32) h.watch_stk wstk ⋆
-      (array (t := i32) h.wsort vs.wsort ⋆ (array (t := i32) h.scratch_buf scr ⋆ R)))))))) m) :
+      (array (t := i32) h.wsort vs.wsort ⋆ (array (t := i32) h.scratch_buf scr ⋆
+      (array (t := i32) h.flags vs.flags ⋆ R))))))))) m) :
     EnterDenseUnfMem hHdr h hp vs lm wvec wstk scr R m := by
   unfold EnterDenseUnfMem; framecalc using hm
 
@@ -492,7 +494,7 @@ public theorem walk_enter_dense_push_wp {Γ : Env} {X : XPost} {Q : Post []}
             have hk2_1e : 2 * k.toNat + 1 < scrE.length := by rwa [← hscrK_eq]
             have hmKu : EnterDenseUnfMem (walkEnterDenseHdr h wlenK wuK nb h.oom) h hp vsK
                 vsK.lit_mark vsK.watch_vec vsK.watch_stk vsK.scratch_buf R mK :=
-              enterDenseMem_unfold (by cases h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩) hmK
+              enterDenseMem_unfold (by cases h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩) hmK
             rw [hscrK_eq] at hmKu
             have hpair := hpairsE k.toNat hk_lt
             have hpa_lt : (scrE[2 * k.toNat]?.getD 0#32).toNat < 2 * h.cur_vars.toNat := hpair.1
