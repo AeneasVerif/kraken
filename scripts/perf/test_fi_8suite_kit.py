@@ -384,6 +384,7 @@ extern lean_object *lean_byte_array_copy_slice(
     b_lean_obj_arg, b_lean_obj_arg, lean_obj_arg, b_lean_obj_arg, b_lean_obj_arg, uint8_t);
 extern lean_object *l_ByteArray_extract(b_lean_obj_arg, b_lean_obj_arg, b_lean_obj_arg);
 extern lean_obj_res lean_nat_pow(b_lean_obj_arg, b_lean_obj_arg);
+extern lean_obj_res l_Array_append___redArg(lean_obj_arg, b_lean_obj_arg);
 
 int main(void) {
   /* 1. ByteArray COW + aliasing self-copy */
@@ -414,13 +415,40 @@ int main(void) {
   if (!lean_nat_lt(lean_box(1000000), p64)) return 4;
   lean_dec_ref(p64);
 
-  /* 3. Array mk + push + COW */
+  /* 3. Array mk + push + append + COW */
   lean_object *arr = lean_mk_array(lean_box(2), lean_box(7));
   lean_inc_ref(arr);
   lean_object *arr2 = lean_array_push(arr, lean_box(9));
   if (lean_array_size(arr) != 2 || lean_array_size(arr2) != 3) return 5;
+  lean_object *arr_b = lean_mk_array(lean_box(2), lean_box(11));
+  lean_inc_ref(arr);
+  lean_object *arr_app = l_Array_append___redArg(arr, arr_b);
+  if (lean_array_size(arr) != 2 || lean_array_size(arr_app) != 4) return 16;
+  if (lean_unbox(lean_array_get_core(arr_app, 0)) != 7 ||
+      lean_unbox(lean_array_get_core(arr_app, 2)) != 11 ||
+      lean_unbox(lean_array_get_core(arr_app, 3)) != 11) return 17;
+  lean_object *arr_empty = lean_mk_array(lean_box(0), lean_box(0));
+  lean_object *arr_app_e = l_Array_append___redArg(arr_app, arr_empty);
+  if (arr_app_e != arr_app || lean_array_size(arr_app_e) != 4) return 18;
+  lean_inc_ref(arr_b);
+  lean_object *arr_self = l_Array_append___redArg(arr_b, arr_b);
+  if (lean_array_size(arr_self) != 4 ||
+      lean_unbox(lean_array_get_core(arr_self, 3)) != 11) return 19;
+  lean_object *arr_grow = lean_alloc_array(1, 4);
+  lean_array_set_core(arr_grow, 0, lean_box(42));
+  lean_object *arr_in_place = l_Array_append___redArg(arr_grow, arr_empty);
+  if (arr_in_place != arr_grow) return 20;
+  arr_in_place = l_Array_append___redArg(arr_in_place, arr_b);
+  if (arr_in_place != arr_grow || lean_array_size(arr_in_place) != 3 ||
+      lean_unbox(lean_array_get_core(arr_in_place, 0)) != 42 ||
+      lean_unbox(lean_array_get_core(arr_in_place, 2)) != 11) return 21;
   lean_dec_ref(arr);
   lean_dec_ref(arr2);
+  lean_dec_ref(arr_b);
+  lean_dec_ref(arr_app_e);
+  lean_dec_ref(arr_self);
+  lean_dec_ref(arr_in_place);
+  lean_dec_ref(arr_empty);
 
   /* 4. Cold sarray COW (`lean_sarray_ensure_exclusive` -> `lean_copy_sarray_nonlinear`) */
   lean_object *sh = lean_alloc_sarray(1, 5, 8);
