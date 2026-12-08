@@ -96,7 +96,7 @@ private def isInitModule (initMods : Std.HashSet Name) (env : Environment) (c : 
 
 private def isPureInitStubModule (m : Name) : Bool :=
   let s := m.toString
-  m == `Init.Prelude || m == `Init.Core || m == `Init.WFComputable ||
+  m == `Init.Prelude || m == `Init.Core || m == `Init.WFComputable || m == `Init.WFExtrinsicFix ||
     s.startsWith "Init.Data." || s.startsWith "Init.Control.Lawful" ||
     m == `Init.Control.Basic || m == `Init.Control.Id || m == `Init.Control.Option ||
     m == `Init.Control.Except || m == `Init.Control.State || m == `Init.Control.Reader
@@ -112,13 +112,21 @@ private def isOpaqueDecl (env : Environment) (c : Name) (ci : ConstantInfo) : Bo
   | .opaqueInfo _ => true
   | _ => Lean.getOriginalConstKind? env c == some .opaque
 
+private def mkPriv (m d : Name) : Name := ((Name.mkSimple "_private" ++ m).num 0) ++ d
+private def stdIterIdOpaque : Name := mkPriv `Init.Data.Iterators.Basic `Std.Internal.idOpaque
+private def wfOpaqueFix1 : Name := mkPriv `Init.WFExtrinsicFix `WellFounded.opaqueFix
+private def wfOpaqueFix2 : Name := mkPriv `Init.WFExtrinsicFix `WellFounded.opaqueFix₂
+private def listAttachWithImpl : Name := mkPriv `Init.Data.List.Attach `List.attachWithImpl
+
 private def isTrustedInitOpaqueExtern (initMods : Std.HashSet Name) (env : Environment)
     (c : Name) (ci : ConstantInfo) : Bool :=
   if ci.isUnsafe || env.contains (c ++ `_unsafe_rec) ||
       (Lean.Compiler.getImplementedBy? env c).isSome then false
   else if !Lean.isExtern env c then
     (c == `unresolvedLabel && getModuleName? env c == some `Kraken.X64.Semantics) ||
-    (c == ``Lean.opaqueId && isInitModule initMods env c)
+    (c == ``Lean.opaqueId && isInitModule initMods env c) ||
+    (c == stdIterIdOpaque && getModuleName? env c == some `Init.Data.Iterators.Basic &&
+      initMods.contains `Init.Data.Iterators.Basic)
   else match getModuleName? env c with
     | some m =>
       if !initMods.contains m then false
@@ -132,6 +140,30 @@ private def isTrustedInitOpaqueExtern (initMods : Std.HashSet Name) (env : Envir
           c.getPrefix == `String.Pos.Raw.Internal
       | _ => false
     | none => false
+
+private def isWFExtrinsicFixOpaque (initMods : Std.HashSet Name) (env : Environment)
+    (c : Name) (ci : ConstantInfo) : Bool :=
+  !ci.isUnsafe && !Lean.isExtern env c && (Lean.Compiler.getImplementedBy? env c).isNone &&
+    getModuleName? env c == some `Init.WFExtrinsicFix && initMods.contains `Init.WFExtrinsicFix &&
+    (c == wfOpaqueFix1 || c == wfOpaqueFix2 || c == ``WellFounded.opaqueFix₃)
+
+private def isWFExtrinsicFixImpl (initMods : Std.HashSet Name) (env : Environment)
+    (isPriv : Bool) (c imp : Name) (ci : ConstantInfo) : Bool :=
+  !ci.isUnsafe && !isOpaqueDecl env c ci && !Lean.isExtern env c &&
+    ((c == ``List.attachWith && imp == listAttachWithImpl &&
+      getModuleName? env c == some `Init.Data.List.Attach &&
+      getModuleName? env imp == some `Init.Data.List.Attach &&
+      initMods.contains `Init.Data.List.Attach &&
+      !Lean.isExtern env imp && (Lean.Compiler.getImplementedBy? env imp).isNone) ||
+     (getModuleName? env c == some `Init.WFExtrinsicFix &&
+      getModuleName? env imp == some `Init.WFExtrinsicFix &&
+      initMods.contains `Init.WFExtrinsicFix &&
+      ((c == ``WellFounded.extrinsicFix && imp == wfOpaqueFix1) ||
+       (c == ``WellFounded.extrinsicFix₂ && imp == wfOpaqueFix2) ||
+       (c == ``WellFounded.extrinsicFix₃ && imp == ``WellFounded.opaqueFix₃)) &&
+      match env.find? imp with
+      | some impCi => isWFExtrinsicFixOpaque initMods env imp impCi
+      | none => !isPriv))
 
 private def isTrustedInitDef (initMods : Std.HashSet Name) (env : Environment) (c : Name)
     (ci : ConstantInfo) : Bool :=
@@ -242,7 +274,8 @@ private def checkPurityRec (env : Environment) (initMods : Std.HashSet Name) (is
       if isPartialDef then
         errs := errs.push s!"partial decl {c} (from {root})"
       else if isOp then
-        if !isTrustedInitOpaqueExtern initMods env c ci then
+        if !(isTrustedInitOpaqueExtern initMods env c ci ||
+            isWFExtrinsicFixOpaque initMods env c ci) then
           errs := errs.push s!"partial/opaque decl {c} (from {root})"
       else if isDefStub then
         let initStubOk := !isImpureInitDecl c &&
@@ -257,6 +290,7 @@ private def checkPurityRec (env : Environment) (initMods : Std.HashSet Name) (is
         errs := errs.push s!"impure Init decl {c} (from {root})"
       if let some impName := Lean.Compiler.getImplementedBy? env c then
         let impOk := isTrustedInitImplementedBy initMods env c impName ci ||
+          isWFExtrinsicFixImpl initMods env isPriv c impName ci ||
           isGenuineCtorIdxImpl env c impName ci ||
           isGenuineBVDecideOverride env c impName ci
         if !impOk then

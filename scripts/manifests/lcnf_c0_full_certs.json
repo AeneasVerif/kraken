@@ -7,7 +7,7 @@
       "namespace": "{ns_prefix}",
       "title": "`rtC0CoreMod` {isa_title} Certificate Slice {id}",
       "public_imports": [
-        "LeanQbe.T.MainCertSeg",
+        "LeanQbe.T.MainCertSegApi",
         "{lemmas_mod}",
         "LeanQbe.T.LeanLCNF.LcnfC0FullFlat"
       ],
@@ -38,7 +38,7 @@
       "namespace": "{ns_prefix}",
       "title": "`rtC0CoreMod` {isa_title} Heavy-Function Certificate (`{fn_name}`)",
       "public_imports": [
-        "LeanQbe.T.MainCertSeg",
+        "LeanQbe.T.MainCertSegApi",
         "{lemmas_mod}",
         "LeanQbe.T.LeanLCNF.LcnfC0FullFlat"
       ],

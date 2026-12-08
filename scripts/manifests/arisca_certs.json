@@ -7,7 +7,7 @@
       "namespace": "{ns_prefix}.AriscaCert{id}",
       "title": "`ariscaModule` {long_isa_title} Certificate Slice {id}",
       "public_imports": [
-        "LeanQbe.T.MainCertSeg",
+        "LeanQbe.T.MainCertSegApi",
         "{lemmas_mod}",
         "LeanQbe.T.Examples.Arisca.Build.Flat"
       ],
@@ -41,7 +41,7 @@
       "namespace": "{ns_prefix}.AriscaCertFn{id}",
       "title": "Isolated Heavy Function {long_isa_title} Cert `{fn_name}`",
       "public_imports": [
-        "LeanQbe.T.MainCertSeg",
+        "LeanQbe.T.MainCertSegApi",
         "{lemmas_mod}",
         "LeanQbe.T.Examples.Arisca.Build.Flat"
       ],
@@ -127,7 +127,7 @@
         "`wasmGuestStackBound := 30720`), with zero recompilation of `AriscaCertS0`..`S4`."
       ],
       "public_imports": [
-        "LeanQbe.T.MainCertSeg",
+        "LeanQbe.T.MainCertSegApi",
         "{lemmas_mod}",
         "LeanQbe.T.Examples.Arisca.Build.WasmFullFlat",
         "LeanQbe.T.Examples.Arisca.WasmFull.Module",

@@ -7,6 +7,7 @@ public import LeanQbe.T.Asm.Elf64
 public import LeanQbe.T.Asm.EmitElf
 import Std.Data.HashMap
 import Std.Data.HashSet
+import Std.Data.HashSet.Lemmas
 
 /-!
 # AArch64 `Arm64/AsmV2` ELF64 Relocatable Object Lowering & Emitter (`ElfLower`)
@@ -156,12 +157,15 @@ resolve directly with zero relocations. -/
   let blob ← assembleArm64 dirsForAsm choices
   if endPc != blob.codeEnd then
     throw "ElfLower: internal codeEnd mismatch"
+  let relocSyms : Std.HashSet String :=
+    relocs.foldl (fun s r => s.insert r.sym) {}
   let labels : List ElfLabel := blob.labels.map fun (nm, off) =>
     { name := nm
       offset := off
       isGlobal := globalSet.contains nm
       isLocalBlock := !globalSet.contains nm &&
-        LeanQbe.T.PrintAlignCommon.isLocalLabel nm }
+        LeanQbe.T.PrintAlignCommon.isLocalLabel nm &&
+        !relocSyms.contains nm }
   pure { blob, labels, relocs, globals }
 
 /-- Build AArch64 `$x` / `$d` mapping symbols for `.text`. -/
@@ -631,5 +635,151 @@ public theorem toElf64Input_syms_func (lm : ElfLoweredModule)
           rcases List.mem_cons.mp ha with rfl | ha'
           · rfl
           · exact hacc a ha') hM
+
+private theorem hashSet_contains_foldl_relocs (rs : List ElfReloc) (s0 : Std.HashSet String)
+    (nm : String) (h : s0.contains nm = true ∨ ∃ r ∈ rs, r.sym = nm) :
+    (rs.foldl (fun s r => s.insert r.sym) s0).contains nm = true := by
+  induction rs generalizing s0 with
+  | nil =>
+    rcases h with h0 | ⟨_, hmem, _⟩
+    · exact h0
+    · cases hmem
+  | cons r rest ih =>
+    apply ih
+    rcases h with h0 | ⟨r', hmem, hsym⟩
+    · exact Or.inl (by simp [Std.HashSet.contains_insert, h0])
+    · rcases List.mem_cons.mp hmem with rfl | hrest
+      · exact Or.inl (by simp [Std.HashSet.contains_insert, hsym])
+      · exact Or.inr ⟨r', hrest, hsym⟩
+
+private theorem collectDefinedSyms_mem_of_label {codeEnd : Nat} {isH : String → Bool}
+    {ls : List ElfLabel} {lbl : ElfLabel} (hmem : lbl ∈ ls) :
+    ∃ s ∈ computeDefinedSymsAux codeEnd isH ls,
+      s.name = lbl.name ∧ s.textOff = lbl.offset ∧
+      s.isGlobal = lbl.isGlobal ∧ s.isDefined = true := by
+  induction ls with
+  | nil => cases hmem
+  | cons x rest ih =>
+    rcases List.mem_cons.mp hmem with rfl | hrest
+    · exact ⟨_, List.mem_cons_self, rfl, rfl, rfl, rfl⟩
+    · obtain ⟨s, hs, h1, h2, h3, h4⟩ := ih hrest
+      exact ⟨s, List.mem_cons_of_mem _ hs, h1, h2, h3, h4⟩
+
+private theorem collectExternSymsAux_not_mem_seen (seen : Std.HashSet String)
+    (acc : List ElfSymDef) (rs : List ElfReloc) (nm : String)
+    (hseen : seen.contains nm = true) (hacc : ∀ a ∈ acc, a.name ≠ nm) :
+    ∀ s ∈ collectExternSymsAux seen acc rs, s.name ≠ nm := by
+  induction rs generalizing seen acc with
+  | nil => intro s hs; exact hacc s (List.mem_reverse.mp hs)
+  | cons r rest ih =>
+    intro s hs
+    simp only [collectExternSymsAux] at hs
+    split at hs
+    · exact ih seen acc hseen hacc s hs
+    · rename_i hnot
+      have hne : r.sym ≠ nm := by
+        intro heq; subst heq; exact hnot hseen
+      exact ih (seen.insert r.sym)
+        ({ name := r.sym, textOff := 0, isGlobal := true, isDefined := false } :: acc)
+        (by simp [Std.HashSet.contains_insert, hseen])
+        (fun a ha => by
+          rcases List.mem_cons.mp ha with rfl | ha'
+          · exact hne
+          · exact hacc a ha') s hs
+
+private theorem hashSet_contains_foldl_names (ns : List String) (s0 : Std.HashSet String)
+    (nm : String) (h : s0.contains nm = true ∨ nm ∈ ns) :
+    (ns.foldl (fun s x => s.insert x) s0).contains nm = true := by
+  induction ns generalizing s0 with
+  | nil => rcases h with h0 | hm; exact h0; cases hm
+  | cons x rest ih =>
+    apply ih
+    rcases h with h0 | hm
+    · exact Or.inl (by simp [Std.HashSet.contains_insert, h0])
+    · rcases List.mem_cons.mp hm with rfl | hrest
+      · exact Or.inl (by simp [Std.HashSet.contains_insert])
+      · exact Or.inr hrest
+
+/-- Every defined label in `lm.blob.labels` (including local block labels `.L*`) that is
+referenced by a relocation in `lm.relocs` is emitted as a defined symbol in `.text` (and never
+as `SHN_UNDEF` `STB_GLOBAL`). -/
+public theorem toElf64Input_defined_reloc_not_undef (globals : List String)
+    (dirs : List Directive) (loopAlign : Bool) (bindLocal : Bool) (lm : ElfLoweredModule)
+    (h : lowerDirectives globals dirs loopAlign bindLocal = .ok lm)
+    (exportSyms? : Option (List String) := none)
+    {r : ElfReloc} (hr : r ∈ lm.relocs) {off : Nat} (hdef : (r.sym, off) ∈ lm.blob.labels) :
+    (∃ s ∈ (toElf64Input lm exportSyms?).syms,
+      s.name = r.sym ∧ s.textOff = off ∧ s.isDefined = true) ∧
+    (∀ s ∈ (toElf64Input lm exportSyms?).syms, s.name = r.sym → s.isDefined = true) := by
+  unfold lowerDirectives at h
+  simp only [bind, Except.bind] at h
+  cases hp : planLayout loopAlign
+    (if loopAlign then (LeanQbe.T.Arm64.detectLoopHeaders dirs).foldl (fun s l => s.insert l) {}
+     else {}) dirs with
+  | error _ => simp [hp] at h
+  | ok plan =>
+    simp only [hp] at h
+    cases hg : buildGlobalSet globals plan.labelsMap with
+    | error _ => simp [hg] at h
+    | ok gset =>
+      simp only [hg] at h
+      cases hrew : rewriteRelocDirs { padNopsBeforeLabel := fun l => plan.padMap.getD l 0 }
+          (fun sym => (!bindLocal && gset.contains sym) || !plan.labelsMap.contains sym)
+          0 [] [] dirs with
+      | error _ => simp [hrew] at h
+      | ok res =>
+        rcases res with ⟨dirsRewritten, relocs, endPc⟩
+        simp only [hrew] at h
+        cases ha : assembleArm64 (if relocs.isEmpty then dirs else dirsRewritten)
+            { padNopsBeforeLabel := fun l => plan.padMap.getD l 0 } with
+        | error _ => rw [ha] at h; contradiction
+        | ok blob =>
+          rw [ha] at h; dsimp only at h
+          by_cases hne : (endPc != blob.codeEnd) = true
+          · simp [hne, throw, throwThe, MonadExcept.throw, MonadExceptOf.throw] at h
+          · simp only [hne, Bool.false_eq_true, ↓reduceIte, pure, Except.pure,
+              Except.ok.injEq] at h
+            subst h
+            let relSet : Std.HashSet String :=
+              relocs.foldl (fun s r => s.insert r.sym) {}
+            let lbls : List ElfLabel := blob.labels.map fun (nm, o) =>
+              ElfLabel.mk nm o (gset.contains nm)
+                (!gset.contains nm &&
+                  LeanQbe.T.PrintAlignCommon.isLocalLabel nm &&
+                  !relSet.contains nm)
+            have hrelMem : relSet.contains r.sym = true :=
+              hashSet_contains_foldl_relocs relocs {} r.sym (Or.inr ⟨r, hr, rfl⟩)
+            have hlblMem : ElfLabel.mk r.sym off (gset.contains r.sym) false ∈
+                lbls.filter (!·.isLocalBlock) := by
+              rw [List.mem_filter]
+              refine ⟨?_, rfl⟩
+              rw [List.mem_map]
+              exact ⟨(r.sym, off), hdef, by simp [hrelMem]⟩
+            obtain ⟨sd, hsdMem, hsdNm, hsdOff, _, hsdDef⟩ :=
+              collectDefinedSyms_mem_of_label hlblMem
+            have hsdIn : sd ∈ collectDefinedSyms lbls blob.codeEnd exportSyms? := hsdMem
+            have hnmIn :
+                r.sym ∈ (collectDefinedSyms lbls blob.codeEnd exportSyms?).map (·.name) := by
+              rw [List.mem_map]; exact ⟨sd, hsdIn, hsdNm⟩
+            refine ⟨⟨sd, List.mem_append_left _ hsdIn, hsdNm, hsdOff, hsdDef⟩, ?_⟩
+            intro s hs hsnm
+            dsimp only [toElf64Input, mkElf64Input] at hs
+            rcases List.mem_append.mp hs with hL | hR
+            · dsimp only [collectDefinedSyms] at hL
+              suffices hAux : ∀ (isH : String → Bool) (ls : List ElfLabel),
+                  s ∈ computeDefinedSymsAux blob.codeEnd isH ls → s.isDefined = true from
+                hAux _ _ hL
+              intro isH ls hM
+              induction ls with
+              | nil => cases hM
+              | cons _ _ ih =>
+                rcases List.mem_cons.mp hM with rfl | hrest
+                · rfl
+                · exact ih hrest
+            · exfalso
+              dsimp only [collectExternSyms] at hR
+              have hseen := hashSet_contains_foldl_names _ {} r.sym (Or.inr hnmIn)
+              exact collectExternSymsAux_not_mem_seen _ [] relocs r.sym hseen
+                (fun _ hm => nomatch hm) s hR hsnm
 
 end LeanQbe.T.Arm64.AsmV2

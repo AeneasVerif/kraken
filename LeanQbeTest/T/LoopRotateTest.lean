@@ -8,6 +8,7 @@ import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Examples.LratBytes
 import LeanQbe.T.Examples.Kissat.Plain
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.LoopRotate
 meta import LeanQbe.T.Opt
 meta import LeanQbe.T.Examples.LratBytes
@@ -531,21 +532,21 @@ theorem exitTrue_lateOpt_out : Func.lateOpt exitTrueLoop = fun _ _ (n, ()) =>
 
 /-! ## 7. Axiom audit (`⊆ [propext, Classical.choice, Quot.sound]`) -/
 
-#print axioms LeanQbe.T.Func.loopRotateWithPlan_wf
-#print axioms LeanQbe.T.Func.loopRotateWithPlan_spec
-#print axioms LeanQbe.T.Func.loopRotateWithPlan_callsOk
-#print axioms LeanQbe.T.Func.loopRotate_wf_uncond
-#print axioms LeanQbe.T.Func.loopRotate_wf
-#print axioms LeanQbe.T.Func.loopRotate_spec
-#print axioms LeanQbe.T.Func.loopRotate_correct
-#print axioms LeanQbe.T.Func.loopRotate_callsOk
-#print axioms LeanQbe.T.Fn.loopRotate_wf
-#print axioms LeanQbe.T.Fn.loopRotate_spec
-#print axioms LeanQbe.T.Fn.loopRotate_callsOk
-#print axioms LeanQbeTest.T.LoopRotateTest.sumWhileLoop_rot_spec
-#print axioms LeanQbeTest.T.LoopRotateTest.sumWhile_lateOpt_wf
-#print axioms LeanQbeTest.T.LoopRotateTest.sumWhile_lateOpt_spec
-#print axioms LeanQbeTest.T.LoopRotateTest.sumWhileFn_rot_callsOk
-#print axioms LeanQbeTest.T.LoopRotateTest.multiBackCallLoop_callsOk
+#assert_std3 LeanQbe.T.Func.loopRotateWithPlan_wf
+#assert_std3 LeanQbe.T.Func.loopRotateWithPlan_spec
+#assert_std3 LeanQbe.T.Func.loopRotateWithPlan_callsOk
+#assert_std3 LeanQbe.T.Func.loopRotate_wf_uncond
+#assert_std3 LeanQbe.T.Func.loopRotate_wf
+#assert_std3 LeanQbe.T.Func.loopRotate_spec
+#assert_std3 LeanQbe.T.Func.loopRotate_correct
+#assert_std3 LeanQbe.T.Func.loopRotate_callsOk
+#assert_std3 LeanQbe.T.Fn.loopRotate_wf
+#assert_std3 LeanQbe.T.Fn.loopRotate_spec
+#assert_std3 LeanQbe.T.Fn.loopRotate_callsOk
+#assert_std3 LeanQbeTest.T.LoopRotateTest.sumWhileLoop_rot_spec
+#assert_std3 LeanQbeTest.T.LoopRotateTest.sumWhile_lateOpt_wf
+#assert_std3 LeanQbeTest.T.LoopRotateTest.sumWhile_lateOpt_spec
+#assert_std3 LeanQbeTest.T.LoopRotateTest.sumWhileFn_rot_callsOk
+#assert_std3 LeanQbeTest.T.LoopRotateTest.multiBackCallLoop_callsOk
 
 end LeanQbeTest.T.LoopRotateTest

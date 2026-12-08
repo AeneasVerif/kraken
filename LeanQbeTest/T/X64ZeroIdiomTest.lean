@@ -8,13 +8,16 @@ import LeanQbe.T.RegaLemmas4
 import LeanQbe.T.Spill
 import LeanQbe.T.MainFlatLemmas
 import LeanQbe.T.MainHints
+import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.Common.AxiomAudit
+import LeanQbeTest.T.X64DirPreds
 meta import Lean
-meta import LeanQbe.T.Amd64.TargLemmas
-meta import LeanQbe.T.Amd64.IselZeroLemmas
-meta import LeanQbe.T.RegaLemmasZero
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Spill
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.MainHints
+meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbeTest.T.X64DirPreds
 
 /-!
 # x64 `xorl %rd, %rd` Zero-Idiom & Flag-Liveness Gate Tests (`X64ZeroIdiomTest`)
@@ -40,6 +43,7 @@ section
 namespace LeanQbeTest.T.X64ZeroIdiomTest
 
 open LeanQbe.T LeanQbe.T.Amd64
+open LeanQbeTest.T.Common.AxiomAudit LeanQbeTest.T.X64DirPreds
 
 /-! ## 1. Production `x64Gpr.moviDeadFlags?` & `Rega.execMovi` Rules -/
 
@@ -69,35 +73,7 @@ example :
     Rega.execMovi x64Isa liveFlagSymSt true .rax 0#64 =
       ([.instr (x64InsI .W32 (.xor (.reg (d .rax)) (.reg (d .rax))))], maskAll) := rfl
 
-/-! ## 2. Helpers -/
-
-meta def hintsOf (fs : List Fn) : List x64Target.toIsa.Hints :=
-  fs.map (Fn.computeHints x64Target.toIsa x64LegalTarget)
-
-meta def chk (fs : List Fn) : Bool :=
-  checkCompile x64Target x64Layout x64LegalTarget [] [] 0 fs (hintsOf fs) 2048
-
-meta def codeOf (fs : List Fn) : List Directive :=
-  extractCode (compileModule x64Target.toIsa x64LegalTarget x64Target.frame.raBytes [] [] 0 fs
-    (hintsOf fs))
-
-meta def isXorZeroDir : Directive → Bool
-  | .instr (.regular _ .W32 (.xor (.reg (.low rd .W32)) (.regOrMem (.reg (.low rs .W32))))) =>
-    rd == rs
-  | _ => false
-
-meta def isMoviZeroDir : Directive → Bool
-  | .instr (.regular _ .W32 (.mov (.reg _) (.imm (.int64 ⟨0⟩)))) => true
-  | .instr (.regular _ .W64 (.mov (.reg _) (.imm (.int64 ⟨0⟩)))) => true
-  | _ => false
-
-meta def isTestDir : Directive → Bool
-  | .instr (.regular _ _ (.test _ _)) => true
-  | _ => false
-
-meta def countDirs (p : Directive → Bool) (ds : List Directive) : Nat := (ds.filter p).length
-
-/-! ## 3. Dead Flags Emit `xorl %ed, %ed` (`0` `mov $0`) -/
+/-! ## 2. Dead Flags Emit `xorl %ed, %ed` (`0` `mov $0`) -/
 
 meta def retZero32Fn : Fn :=
   ⟨"retZero32", [i64], [i32], fun _ _ (_, ()) =>
@@ -118,15 +94,16 @@ meta def mulThenZeroFn : Fn :=
     .let_ (op1 (.copy i64) (.imm 0#64)) fun (z, ()) =>
     .ret (.var s, .var z, ())⟩
 
-#guard chk [retZero32Fn] && chk [retZero64Fn] && chk [retZeroOfBoolFn] && chk [mulThenZeroFn]
-#guard countDirs isXorZeroDir (codeOf [retZero32Fn]) >= 1
-#guard countDirs isMoviZeroDir (codeOf [retZero32Fn]) == 0
-#guard countDirs isXorZeroDir (codeOf [retZero64Fn]) >= 1
-#guard countDirs isMoviZeroDir (codeOf [retZero64Fn]) == 0
-#guard countDirs isXorZeroDir (codeOf [retZeroOfBoolFn]) >= 1
-#guard countDirs isMoviZeroDir (codeOf [retZeroOfBoolFn]) == 0
-#guard countDirs isXorZeroDir (codeOf [mulThenZeroFn]) >= 1
-#guard countDirs isMoviZeroDir (codeOf [mulThenZeroFn]) == 0
+#guard x64Chk [retZero32Fn] && x64Chk [retZero64Fn] &&
+  x64Chk [retZeroOfBoolFn] && x64Chk [mulThenZeroFn]
+#guard countDirs isXorZeroDir (x64Code [retZero32Fn]) >= 1
+#guard countDirs isMoviZeroDir (x64Code [retZero32Fn]) == 0
+#guard countDirs isXorZeroDir (x64Code [retZero64Fn]) >= 1
+#guard countDirs isMoviZeroDir (x64Code [retZero64Fn]) == 0
+#guard countDirs isXorZeroDir (x64Code [retZeroOfBoolFn]) >= 1
+#guard countDirs isMoviZeroDir (x64Code [retZeroOfBoolFn]) == 0
+#guard countDirs isXorZeroDir (x64Code [mulThenZeroFn]) >= 1
+#guard countDirs isMoviZeroDir (x64Code [mulThenZeroFn]) == 0
 
 /-! ## 4. Live `FlagFact` / `.flag` Preserves `mov $0` (Zero Spurious Clobbering) -/
 
@@ -151,48 +128,32 @@ meta def liveFlagCmpOfBoolZeroFn : Fn :=
     .let_ (op1 (.ofBool 64) (.var c)) fun (b, ()) =>
     .ret (.var b, .var z, ())⟩
 
-#guard chk [liveFlagCmpZeroJnzFn] && chk [liveFlagCmpOfBoolZeroFn]
-#guard countDirs isXorZeroDir (codeOf [liveFlagCmpZeroJnzFn]) == 0
-#guard countDirs isMoviZeroDir (codeOf [liveFlagCmpZeroJnzFn]) >= 1
-#guard countDirs isTestDir (codeOf [liveFlagCmpZeroJnzFn]) == 0
-#guard countDirs isXorZeroDir (codeOf [liveFlagCmpOfBoolZeroFn]) == 1
-#guard countDirs isMoviZeroDir (codeOf [liveFlagCmpOfBoolZeroFn]) == 0
+#guard x64Chk [liveFlagCmpZeroJnzFn] && x64Chk [liveFlagCmpOfBoolZeroFn]
+#guard countDirs isXorZeroDir (x64Code [liveFlagCmpZeroJnzFn]) == 0
+#guard countDirs isMoviZeroDir (x64Code [liveFlagCmpZeroJnzFn]) >= 1
+#guard countDirs isTestDir (x64Code [liveFlagCmpZeroJnzFn]) == 0
+#guard countDirs isXorZeroDir (x64Code [liveFlagCmpOfBoolZeroFn]) == 1
+#guard countDirs isMoviZeroDir (x64Code [liveFlagCmpOfBoolZeroFn]) == 0
 #guard
-  let h := Spill.hints x64Target.toIsa liveFlagCmpOfBoolZeroFn
-  match Rega.lowerFn x64Target.toIsa h liveFlagCmpOfBoolZeroFn.ext liveFlagCmpOfBoolZeroFn with
+  let h := Spill.hints x64Isa liveFlagCmpOfBoolZeroFn
+  match Rega.lowerFn x64Isa h liveFlagCmpOfBoolZeroFn.ext liveFlagCmpOfBoolZeroFn with
   | .ok ds => countDirs isXorZeroDir ds == 0 && countDirs isMoviZeroDir ds >= 1
   | .error _ => false
 
 /-! ## 5. Untrusted `Hints.deadFlags` Fails Closed & `MainFlat` Parity Check -/
 
 meta def badHintCheck : Bool :=
-  let h := Fn.computeHints x64Target.toIsa x64LegalTarget liveFlagCmpZeroJnzFn
+  let h := Fn.computeHints x64Isa x64LegalTarget liveFlagCmpZeroJnzFn
   let hBad := { h with deadFlags := h.deadFlags.insert 1 true }
-  match Rega.lowerFn x64Target.toIsa hBad {} liveFlagCmpZeroJnzFn with
+  match Rega.lowerFn x64Isa hBad {} liveFlagCmpZeroJnzFn with
   | .error _ => true
   | .ok _ => false
 
 #guard badHintCheck
 
-meta def toTFlatFn (f : Fn) : TFlatFn :=
-  ⟨f.name, f.as, f.rs, reifyFunc f.body⟩
-
-meta def flatParityCheck (f : Fn) : Bool :=
-  let tf := toTFlatFn f
-  let h := Fn.computeHints x64Target.toIsa x64LegalTarget tf.toFn
-  let hOrig := Fn.computeHints x64Target.toIsa x64LegalTarget f
-  if !tf.wfCheck then false
-  else
-    match compileFlatFn x64Target.toIsa x64LegalTarget h tf,
-        compileFn x64Target.toIsa x64LegalTarget h tf.toFn,
-        compileFlatFn x64Target.toIsa x64LegalTarget hOrig tf,
-        compileFn x64Target.toIsa x64LegalTarget hOrig f with
-    | .ok fc, .ok xc, .ok fc0, .ok xc0 => fc == xc && fc0 == xc0
-    | _, _, _, _ => false
-
-#guard flatParityCheck retZero32Fn && flatParityCheck retZero64Fn &&
-  flatParityCheck retZeroOfBoolFn && flatParityCheck mulThenZeroFn &&
-  flatParityCheck liveFlagCmpZeroJnzFn && flatParityCheck liveFlagCmpOfBoolZeroFn
+#guard x64FlatParityCheck retZero32Fn && x64FlatParityCheck retZero64Fn &&
+  x64FlatParityCheck retZeroOfBoolFn && x64FlatParityCheck mulThenZeroFn &&
+  x64FlatParityCheck liveFlagCmpZeroJnzFn && x64FlatParityCheck liveFlagCmpOfBoolZeroFn
 
 /-! ## 6. Axiom Audit (`std3`) & Isolation Checks -/
 
@@ -215,46 +176,20 @@ theorem x64ZeroIdiom_flat_eq_check (h : x64Target.toIsa.Hints) (f : TFlatFn)
       compileFn x64Target.toIsa x64LegalTarget h f.toFn :=
   compileFlatFn_eq_compileFn x64Target.toIsa x64LegalTarget h f hwf
 
-#print axioms LeanQbe.T.Amd64.x64Gpr_moviDeadFlags_spec
-#print axioms LeanQbe.T.Amd64.x64Gpr_moviDeadFlags_noLab
-#print axioms LeanQbe.T.Amd64.x64_gprSpec
-#print axioms LeanQbe.T.Amd64.x64LabelClean
-#print axioms LeanQbe.T.Rega.tryMoviZero_ok
-#print axioms LeanQbe.T.Rega.tryMoviZero_clean
-#print axioms LeanQbe.T.Rega.execMove_ok
-#print axioms LeanQbe.T.Rega.lowerFn_correct
-#print axioms LeanQbe.T.compileFlatFn_eq_compileFn
-#print axioms x64ZeroIdiom_gprSpec_check
-#print axioms x64ZeroIdiom_labelClean_check
-#print axioms x64ZeroIdiom_moviDeadFlags_spec_check
-#print axioms x64ZeroIdiom_flat_eq_check
+#assert_std3 LeanQbe.T.Amd64.x64Gpr_moviDeadFlags_spec
+#assert_std3 LeanQbe.T.Amd64.x64Gpr_moviDeadFlags_noLab
+#assert_std3 LeanQbe.T.Amd64.x64_gprSpec
+#assert_std3 LeanQbe.T.Amd64.x64LabelClean
+#assert_std3 LeanQbe.T.Rega.tryMoviZero_ok
+#assert_std3 LeanQbe.T.Rega.tryMoviZero_clean
+#assert_std3 LeanQbe.T.Rega.execMove_ok
+#assert_std3 LeanQbe.T.Rega.lowerFn_correct
+#assert_std3 LeanQbe.T.compileFlatFn_eq_compileFn
+#assert_std3 x64ZeroIdiom_gprSpec_check
+#assert_std3 x64ZeroIdiom_labelClean_check
+#assert_std3 x64ZeroIdiom_moviDeadFlags_spec_check
+#assert_std3 x64ZeroIdiom_flat_eq_check
 
-open Lean
-
-private def allowedStdAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
-private def isForbiddenArmMod (m : Name) : Bool :=
-  (m.toString.splitOn "Arm64").length > 1 || m.toString.startsWith "Kraken.AArch64"
-private def isForbiddenVllMod (m : Name) : Bool :=
-  (m.toString.splitOn "Vll").length > 1
-
-#eval show MetaM Unit from do
-  let testBad := (← getEnv).header.moduleNames.filter fun m =>
-    isForbiddenArmMod m || isForbiddenVllMod m
-  if !testBad.isEmpty then
-    throwError "X64ZeroIdiomTest imports Arm64/AArch64/Vll: {testBad.toList}"
-  let env ← getEnv
-  for nm in [``LeanQbe.T.Amd64.x64Gpr_moviDeadFlags_spec,
-      ``LeanQbe.T.Amd64.x64Gpr_moviDeadFlags_noLab,
-      ``LeanQbe.T.Amd64.x64_gprSpec, ``LeanQbe.T.Amd64.x64LabelClean,
-      ``LeanQbe.T.Rega.tryMoviZero_ok, ``LeanQbe.T.Rega.tryMoviZero_clean,
-      ``LeanQbe.T.Rega.execMove_ok, ``LeanQbe.T.Rega.lowerFn_correct,
-      ``LeanQbe.T.compileFlatFn_eq_compileFn,
-      ``x64ZeroIdiom_gprSpec_check, ``x64ZeroIdiom_labelClean_check,
-      ``x64ZeroIdiom_moviDeadFlags_spec_check, ``x64ZeroIdiom_flat_eq_check] do
-    let axs ← Lean.collectAxioms nm
-    let badAx := axs.filter fun a => !allowedStdAxioms.contains a
-    if !badAx.isEmpty then throwError "Disallowed axioms for {nm}: {badAx.toList}"
-    let some ci := env.find? nm | throwError "Missing {nm}"
-    if ci.isUnsafe then throwError "{nm} is unsafe"
+#eval checkEnvNoArmOrVll "X64ZeroIdiomTest"
 
 end LeanQbeTest.T.X64ZeroIdiomTest

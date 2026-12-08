@@ -77,8 +77,7 @@ public theorem cec_cone_refute_wp (Γ : Env)
         ((a = lhs ∧ b = rhs ∧ 2 ≤ lhs.toNat) ∨
          (a = rhs ∧ b = lhs ∧ lhs.toNat < 2)) ∧ m = ml)
       · tactic =>
-            rename_i st ml hab hml_eq
-            rcases st with ⟨a, b, ⟨⟩⟩
+            rename_i a b ml hab hml_eq
             subst hml_eq
             sym =>
               fsteps_nogrp
@@ -158,9 +157,8 @@ public theorem cec_cone_refute_wp (Γ : Env)
                                             (coneCnf1 newW n2l1 cone (UInt32.ofBitVec a)
                                               (UInt32.ofBitVec b) nCone.toNat).Unsat))
                                       · tactic =>
-                                            rename_i _J2 st ml s' dimBs' hs'_eq hdim'_len hml2
+                                            rename_i _J2 refuted2 ml s' dimBs' hs'_eq hdim'_len hml2
                                               hunsat2
-                                            rcases st with ⟨refuted2, ⟨⟩⟩
                                             sym =>
                                               fsteps
                                               tactic =>

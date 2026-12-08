@@ -81,15 +81,42 @@ class TestStageFi8SuiteKit(unittest.TestCase):
             self.assertIn(f"| .{cname}", enc_fn)
             self.assertIn(f"| {idx} => some (.{cname}", dec_fn)
 
-        a64_auto = stg_fi.resolve_vm_flags("aarch64", "auto", "neoverse-v2")
-        self.assertIn("-mcpu=neoverse-v2", a64_auto)
-        self.assertIn("-tail-dup-placement-threshold=12", a64_auto)
-        self.assertNotIn("-enable-tail-merge=false", a64_auto)
+        self.assertEqual(stg_fi.VM_ENGINE_CHOICES[0], "raw")
+        self.assertEqual(stg_fi.resolve_vm_opt_mode("x86_64", "raw"), "raw")
+        self.assertEqual(stg_fi.resolve_vm_opt_mode("aarch64", "raw"), "raw")
 
-        x64_auto = stg_fi.resolve_vm_flags("x86_64", "auto", "neoverse-v2")
-        self.assertNotIn("-mcpu=neoverse-v2", x64_auto)
-        self.assertIn("-enable-tail-merge=false", x64_auto)
-        self.assertIn("-tail-dup-placement-threshold=12", x64_auto)
+        portable_a64 = ["-march=armv8.2-a+lse", "-mtune=neoverse-v2"]
+        self.assertEqual(stg_fi.resolve_vm_flags("aarch64", "auto"), portable_a64)
+        a64_raw = stg_fi.resolve_vm_flags("aarch64", "auto", "neoverse-v2")
+        self.assertEqual(a64_raw, portable_a64)
+        x64_raw = stg_fi.resolve_vm_flags("x86_64", "auto", "neoverse-v2")
+        self.assertEqual(x64_raw, [])
+
+        a64_legacy = stg_fi.resolve_vm_flags("aarch64", "auto", "neoverse-v2", vm_engine="threaded256")
+        self.assertEqual(a64_legacy[:2], portable_a64)
+        self.assertNotIn("-mcpu=neoverse-v2", a64_legacy)
+        self.assertIn("-tail-dup-placement-threshold=12", a64_legacy)
+        self.assertNotIn("-enable-tail-merge=false", a64_legacy)
+
+        x64_legacy = stg_fi.resolve_vm_flags("x86_64", "auto", "neoverse-v2", vm_engine="threaded256")
+        self.assertNotIn("-mcpu=neoverse-v2", x64_legacy)
+        self.assertNotIn("-march=armv8.2-a+lse", x64_legacy)
+        self.assertIn("-enable-tail-merge=false", x64_legacy)
+        self.assertIn("-tail-dup-placement-threshold=12", x64_legacy)
+
+    def test_arm64_target_flags_portable_and_override(self) -> None:
+        portable_a64 = ["-march=armv8.2-a+lse", "-mtune=neoverse-v2"]
+        for mcpu in ("portable", "armv8.2-a+lse", "neoverse-v2"):
+            self.assertEqual(stg_fi.resolve_arm64_target_flags("aarch64", mcpu), portable_a64)
+            self.assertEqual(stg_fi.resolve_arm64_target_flags("x86_64", mcpu), [])
+
+        self.assertEqual(stg_fi.resolve_arm64_target_flags("aarch64", "neoverse-n1"), ["-mcpu=neoverse-n1"])
+        self.assertEqual(stg_fi.resolve_vm_flags("aarch64", "auto", "neoverse-n1"), ["-mcpu=neoverse-n1"])
+        self.assertEqual(stg_fi.resolve_vm_flags("aarch64", "o3", ""), [])
+        self.assertEqual(
+            stg_fi.resolve_vm_flags("aarch64", "fi6", "neoverse-v2"),
+            [*portable_a64, *stg_fi.FI6_TAILDUP_FLAGS],
+        )
 
     def test_elf_static_verification_dual_arch(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -114,6 +141,12 @@ class TestStageFi8SuiteKit(unittest.TestCase):
                 stg_c0.verify_static_binary(p_dyn, "aarch64")
 
     def test_stage_dry_run_cli(self) -> None:
+        hlp = subprocess.run(
+            [sys.executable, "-B", str(PERF_DIR / "stage_fi_8suite_static.py"), "--help"],
+            capture_output=True, text=True, check=True,
+        )
+        self.assertIn("unmodified leanc C", hlp.stdout)
+
         proc = subprocess.run(
             [sys.executable, "-B", str(PERF_DIR / "stage_fi_8suite_static.py"),
              "--arch", "both", "--dry-run"],
@@ -121,9 +154,43 @@ class TestStageFi8SuiteKit(unittest.TestCase):
         )
         doc = json.loads(proc.stdout)
         self.assertTrue(doc["pure_bytecode_only"])
+        self.assertEqual(doc["vm_engine"], "raw")
+        self.assertTrue(doc["unmodified_leanc_c"])
+        self.assertFalse(doc["opt_pack64_c_invoked"])
+        self.assertEqual(doc["vm_opt_modes"], {"x86_64": "raw", "aarch64": "raw"})
+        portable_a64 = ["-march=armv8.2-a+lse", "-mtune=neoverse-v2"]
+        self.assertEqual(doc["vm_flags"], {"x86_64": [], "aarch64": portable_a64})
         self.assertEqual(doc["arches"], ["x86_64", "aarch64"])
         self.assertEqual(doc["workloads_count"], 29)
         self.assertEqual(len(doc["p64_stems"]), 9)
+
+        for mcpu_arg, exp_a64 in [
+            ("neoverse-v2", portable_a64),
+            ("neoverse-n1", ["-mcpu=neoverse-n1"]),
+        ]:
+            ov = subprocess.run(
+                [sys.executable, "-B", str(PERF_DIR / "stage_fi_8suite_static.py"),
+                 "--arch", "both", "--arm64-mcpu", mcpu_arg, "--dry-run"],
+                capture_output=True, text=True, check=True,
+            )
+            ov_doc = json.loads(ov.stdout)
+            self.assertEqual(ov_doc["vm_flags"], {"x86_64": [], "aarch64": exp_a64})
+
+        # Verify importing & running `stage_fi_8suite_static` in default `raw` mode never loads `opt_pack64_c`
+        iso = subprocess.run(
+            [
+                sys.executable, "-B", "-c",
+                (
+                    f"import sys; sys.path.insert(0, {str(PERF_DIR)!r}); "
+                    "import stage_fi_8suite_static as s; "
+                    "assert 'opt_pack64_c' not in sys.modules; "
+                    "rc = s.main(['--arch', 'both', '--dry-run']); "
+                    "assert rc == 0 and 'opt_pack64_c' not in sys.modules"
+                ),
+            ],
+            capture_output=True, text=True, check=True,
+        )
+        self.assertEqual(iso.returncode, 0)
 
 
 class TestFiSuiteRunnerAndShim(unittest.TestCase):
@@ -330,6 +397,15 @@ int main(void) {
   lean_object *ex = l_ByteArray_extract(ba2, lean_box(2), lean_box(6));
   if (lean_sarray_size(ex) != 4 || memcmp(lean_sarray_cptr(ex), "cdab", 4) != 0) return 2;
   lean_dec_ref(ex);
+  /* Verify repeated in-bounds self-copy with exact=0 never compounds m_capacity exponentially */
+  for (int it = 0; it < 40; it++) {
+    lean_inc_ref(ba2);
+    lean_object *next = lean_byte_array_copy_slice(ba2, lean_box(0), ba2, lean_box(4), lean_box(4), 0);
+    lean_dec_ref(ba2);
+    ba2 = next;
+  }
+  if (lean_sarray_size(ba2) != 8 || lean_sarray_capacity(ba2) != 8 ||
+      memcmp(lean_sarray_cptr(ba2), "abcdabcd", 8) != 0) return 15;
   lean_dec_ref(ba2);
 
   /* 2. 128-bit LeanMPZ 2^64 arithmetic */
@@ -345,6 +421,59 @@ int main(void) {
   if (lean_array_size(arr) != 2 || lean_array_size(arr2) != 3) return 5;
   lean_dec_ref(arr);
   lean_dec_ref(arr2);
+
+  /* 4. Cold sarray COW (`lean_sarray_ensure_exclusive` -> `lean_copy_sarray_nonlinear`) */
+  lean_object *sh = lean_alloc_sarray(1, 5, 8);
+  memcpy(lean_sarray_cptr(sh), "hello", 5);
+  if (sh->m_cs_sz != 0u) return 6;
+  lean_inc_ref(sh);
+  lean_object *uniq = lean_sarray_ensure_exclusive(sh);
+  if (uniq == sh || !lean_is_exclusive(uniq) || !lean_is_exclusive(sh)) return 7;
+  lean_sarray_cptr(uniq)[0] = 'H';
+  if (memcmp(lean_sarray_cptr(sh), "hello", 5) != 0 ||
+      memcmp(lean_sarray_cptr(uniq), "Hello", 5) != 0) return 8;
+  lean_dec_ref(sh);
+  lean_dec_ref(uniq);
+
+  /* 5. Small-object freelist: 16B alignment, batch refill (>64), m_cs_sz, and all 3 free paths */
+  static const unsigned bins[8] = { 8u, 16u, 24u, 32u, 40u, 48u, 56u, 64u };
+  for (unsigned b = 0u; b < 8u; b++) {
+    unsigned sz = bins[b];
+    lean_object *objs[140];
+    for (unsigned k = 0u; k < 140u; k++) {
+      objs[k] = lean_alloc_small_object_core(sz);
+      if (((uintptr_t)objs[k] & 15u) != 0u) return 10;
+      if (objs[k]->m_cs_sz != sz) return 11;
+      lean_set_st_header(objs[k], 0u, 0u);
+    }
+    for (unsigned k = 0u; k < 140u; k++) {
+      if ((k % 3u) == 0u) {
+        lean_free_object(objs[k]);
+      } else if ((k % 3u) == 1u) {
+        lean_dec_ref_cold(objs[k]);
+      } else {
+        lean_free_small_object(objs[k]);
+      }
+    }
+    /* LIFO reuse of most recently freed cell with restored m_cs_sz */
+    lean_object *reused = lean_alloc_small_object_core(sz);
+    if (reused != objs[139] || reused->m_cs_sz != sz) return 12;
+    lean_free_object(reused);
+  }
+
+  /* 6. Nested constructor tree freed via `lean_dec_ref_cold` + oversize (>64B) fallback */
+  lean_object *leaf = lean_box_uint64(0xdeadbeefcafebabeULL);
+  lean_object *pair = lean_alloc_ctor(0, 2, 0);
+  lean_ctor_set(pair, 0, leaf);
+  lean_object *big_nat = lean_nat_pow(lean_box(2), lean_box(100));
+  if (lean_is_scalar(big_nat) || ((uintptr_t)big_nat & 15u) != 0u) return 13;
+  lean_ctor_set(pair, 1, big_nat);
+  lean_dec_ref(pair);
+
+  lean_object *big_ctor = lean_alloc_ctor(0, 10, 0); /* 8 + 80 = 88B > 64B */
+  for (unsigned i = 0u; i < 10u; i++) lean_ctor_set(big_ctor, i, lean_box(i));
+  if (big_ctor->m_cs_sz != 88u) return 14;
+  lean_dec_ref(big_ctor);
   return 0;
 }
 """,

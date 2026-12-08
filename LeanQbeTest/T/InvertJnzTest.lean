@@ -4,7 +4,8 @@ import LeanQbe.T.Amd64.TargLemmas
 import LeanQbe.T.Spill
 import LeanQbeTest.T.RegaTestKit
 import LeanQbeTest.T.X64DirPreds
-meta import LeanQbe.T.Amd64.TargLemmas
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Spill
 meta import LeanQbeTest.T.RegaTestKit
 meta import LeanQbeTest.T.X64DirPreds
@@ -81,6 +82,6 @@ theorem invertJnz_empty_rfl (ip : Nat) :
     (Trie.empty : Trie Bool).getD ip false = false := by
   rfl
 
-#print axioms invertJnz_empty_rfl
+#assert_std3 invertJnz_empty_rfl
 
 end LeanQbeTest.T.InvertJnzTest

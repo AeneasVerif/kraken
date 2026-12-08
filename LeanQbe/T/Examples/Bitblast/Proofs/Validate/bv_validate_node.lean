@@ -148,7 +148,7 @@ private theorem bv_validate_node_bool_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XP
     (hb_eq : u32At progBytes (nodesOff nVars.toNat nCwords.toNat + 5 * idx.toNat + 3) = b)
     (hc_eq : u32At progBytes (nodesOff nVars.toNat nCwords.toNat + 5 * idx.toNat + 4) = c)
     (hQ : Q (validNodeAt progBytes nVars.toNat nCwords.toNat idx.toNat, ()) m) :
-    wp Γ Q X (vnBoolSub progPtr nodesW nVars nCwords idx
+    wp Γ Q X (vnBoolSub progPtr nodesW idx
       (BitVec.ofNat 32 op) (BitVec.ofNat 32 w) (BitVec.ofNat 32 a)
       (BitVec.ofNat 32 b) (BitVec.ofNat 32 c)) m := by
   have hop_lt : op < 2 ^ 32 := Nat.lt_trans hop_lt32 (by decide)
@@ -372,7 +372,7 @@ private theorem bv_validate_node_mid_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPo
     (hb_eq : u32At progBytes (nodesOff nVars.toNat nCwords.toNat + 5 * idx.toNat + 3) = b)
     (hc_eq : u32At progBytes (nodesOff nVars.toNat nCwords.toNat + 5 * idx.toNat + 4) = c)
     (hQ : Q (validNodeAt progBytes nVars.toNat nCwords.toNat idx.toNat, ()) m) :
-    wp Γ Q X (vnMidSub progPtr nodesW nVars nCwords idx
+    wp Γ Q X (vnMidSub progPtr nodesW idx
       (BitVec.ofNat 32 op) (BitVec.ofNat 32 w) (BitVec.ofNat 32 a)
       (BitVec.ofNat 32 b) (BitVec.ofNat 32 c)) m := by
   have hop_lt : op < 2 ^ 32 := Nat.lt_trans hop_lt32 (by decide)

@@ -7,6 +7,7 @@ import Kraken.X64.Sep
 import Kraken.X64.Parser
 import Kraken.X64.Semantics
 import Kraken.Tactics
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # `framecalc` v2 port of v1 Kraken X64 goals (`FrameCalcX64Test.lean`)
@@ -89,11 +90,11 @@ theorem test_x64_avx_16b_reload_merge (rdi : BitVec 64)
 
 /-! ## Axiom audit -/
 
-#eval Lean.collectAxioms ``loadAvx_unaligned_sep
-#eval Lean.collectAxioms ``storeAvx_unaligned_sep
-#eval Lean.collectAxioms ``test_x64_sib_load_frame
-#eval Lean.collectAxioms ``test_x64_neg_rsp_and_movzbl
-#eval Lean.collectAxioms ``test_x64_avx_scalar_carve_sym
-#eval Lean.collectAxioms ``test_x64_avx_16b_reload_merge
+#assert_std3 loadAvx_unaligned_sep
+#assert_std3 storeAvx_unaligned_sep
+#assert_std3 test_x64_sib_load_frame
+#assert_std3 test_x64_neg_rsp_and_movzbl
+#assert_std3 test_x64_avx_scalar_carve_sym
+#assert_std3 test_x64_avx_16b_reload_merge
 
 end FCV1X64Test

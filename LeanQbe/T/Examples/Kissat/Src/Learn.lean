@@ -207,20 +207,29 @@ u64 kissat_learn_clause(FullHdr *h, u64 glue) {
     return 1ULL;
   }
   u64 tlen = h->tmp_len;
-  u64 i = 2ULL;
-  while (i < tlen) {
-    u32 x = tmp[i];
-    u32 lx = lvl[((u64)x) >> 1];
-    u64 j = i;
-    while (j > 1ULL && lvl[((u64)tmp[j - 1ULL]) >> 1] < lx) {
-      tmp[j] = tmp[j - 1ULL];
-      j = j - 1ULL;
+  u64 back = h->cur_level - 1ULL;
+  u64 q = 1ULL;
+  u32 jump_lit = tmp[1];
+  u64 max_lvl = (u64)lvl[((u64)jump_lit) >> 1];
+  if (max_lvl < back) {
+    u64 i = 2ULL;
+    while (i < tlen) {
+      u32 x = tmp[i];
+      u64 lx = (u64)lvl[((u64)x) >> 1];
+      if (lx > max_lvl) {
+        max_lvl = lx;
+        jump_lit = x;
+        q = i;
+        if (lx >= back) { break; }
+      }
+      i = i + 1ULL;
     }
-    tmp[j] = x;
-    i = i + 1ULL;
+    if (q != 1ULL) {
+      tmp[q] = tmp[1];
+      tmp[1] = jump_lit;
+    }
   }
-  u64 max_lvl = (u64)lvl[((u64)tmp[1]) >> 1];
-  if (max_lvl >= h->cur_level) { max_lvl = h->cur_level - 1ULL; }
+  if (max_lvl >= h->cur_level) { max_lvl = back; }
   u64 nlvl = kissat_determine_new_level(h, max_lvl);
   kissat_backtrack_after_conflict(h, nlvl);
   if (h->arena_len + h->tmp_len + 8ULL > h->arena_cap || h->wcap - h->wlen < 32ULL) {

@@ -453,48 +453,23 @@ private theorem startsWith_space_word_eq {x rest word : String}
 
 private theorem patTok_ne_sequence {t : PatTok} (ht : PatTokWf t)
     (hseq : ∀ nm, t = .macro nm → nm ≠ "SEQUENCE") : prettyPatTok t ≠ "SEQUENCE" := by
+  have neOfChar : ∀ (s : String) (c : Char), c ∈ s.toList → c ∉ ("SEQUENCE" : String).toList →
+      s ≠ "SEQUENCE" := fun s c hm hnot h => hnot (h ▸ hm)
   match t, ht with
-  | .bits bs, _ =>
-    intro h
-    have hm : '0' ∈ (prettyBitVals bs).toList := by
-      unfold prettyBitVals; rw [String.toList_append]; simp
-    have h' : prettyBitVals bs = "SEQUENCE" := h
-    rw [h'] at hm; revert hm; decide
-  | .capture f bs, _ =>
-    intro h
-    have hm : '[' ∈ (f ++ "[" ++ prettyBitVals bs ++ "]").toList := by
-      rw [String.toList_append, String.toList_append, String.toList_append]; simp
-    have h' : f ++ "[" ++ prettyBitVals bs ++ "]" = "SEQUENCE" := h
-    rw [h'] at hm; revert hm; decide
-  | .range f lo hi, _ =>
-    intro h
-    have hm : '[' ∈ (f ++ "[" ++ prettyNat lo ++ "-" ++ prettyNat hi ++ "]").toList := by
-      rw [String.toList_append, String.toList_append, String.toList_append, String.toList_append]
-      simp
-    have h' : f ++ "[" ++ prettyNat lo ++ "-" ++ prettyNat hi ++ "]" = "SEQUENCE" := h
-    rw [h'] at hm; revert hm; decide
-  | .guard f op gv, _ =>
-    intro h
-    have hm : '=' ∈ (f ++ prettyGuardOp op ++ prettyGuardVal gv).toList := by
-      rw [String.toList_append, String.toList_append]
-      cases op <;> simp [prettyGuardOp]
-    have h' : f ++ prettyGuardOp op ++ prettyGuardVal gv = "SEQUENCE" := h
-    rw [h'] at hm; revert hm; decide
-  | .captureEq f bs op gv, _ =>
-    intro h
-    have hm : '=' ∈ (f ++ "[" ++ prettyBitVals bs ++ "]" ++
-        prettyGuardOp op ++ prettyGuardVal gv).toList := by
-      rw [String.toList_append, String.toList_append]
-      cases op <;> simp [prettyGuardOp]
-    have h' : f ++ "[" ++ prettyBitVals bs ++ "]" ++
-        prettyGuardOp op ++ prettyGuardVal gv = "SEQUENCE" := h
-    rw [h'] at hm; revert hm; decide
-  | .ntCall nm arg, _ =>
-    intro h
-    have hm : '(' ∈ (prettyNtCall nm arg).toList := by
-      unfold prettyNtCall; rw [String.toList_append]; simp
-    have h' : prettyNtCall nm arg = "SEQUENCE" := h
-    rw [h'] at hm; revert hm; decide
+  | .bits _, _ =>
+    exact neOfChar _ '0' (by simp [prettyPatTok, prettyBitVals, String.toList_append]) (by decide)
+  | .capture _ _, _ =>
+    exact neOfChar _ '[' (by simp [prettyPatTok, String.toList_append]) (by decide)
+  | .range _ _ _, _ =>
+    exact neOfChar _ '[' (by simp [prettyPatTok, String.toList_append]) (by decide)
+  | .guard _ op _, _ =>
+    exact neOfChar _ '='
+      (by cases op <;> simp [prettyPatTok, prettyGuardOp, String.toList_append]) (by decide)
+  | .captureEq _ _ op _, _ =>
+    exact neOfChar _ '='
+      (by cases op <;> simp [prettyPatTok, prettyGuardOp, String.toList_append]) (by decide)
+  | .ntCall _ _, _ =>
+    exact neOfChar _ '(' (by simp [prettyPatTok, prettyNtCall, String.toList_append]) (by decide)
   | .otherwise, _ | .reset, _ | .encDelete, _ => decide
   | .macro nm, _ => exact hseq nm rfl
 

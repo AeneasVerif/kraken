@@ -64,16 +64,16 @@ theorem Func.earlyCtSafe_spec {enableIfOpt : Bool} {as rs : List Ty} {f : Func a
   · exact Func.renorm_spec h4w h4s
   · exact Func.renorm_spec (Func.ifOptBits_wf h4w) (Func.ifOptBits_spec h4w h4s)
 
-theorem Func.lateCtSafe_wf {enableIfOpt : Bool} {as rs : List Ty} {f : Func as rs}
-    (hf : f.Wf) : (Func.lateCtSafe enableIfOpt f).Wf := by
+theorem Func.lateCtSafe_wf {enableIfOpt enableLicm : Bool} {as rs : List Ty} {f : Func as rs}
+    (hf : f.Wf) : (Func.lateCtSafe enableIfOpt enableLicm f).Wf := by
   have _ := hf
   dsimp only [Func.lateCtSafe]
   exact Func.renorm_wf _
 
-theorem Func.lateCtSafe_spec {enableIfOpt : Bool} {as rs : List Ty} {f : Func as rs}
+theorem Func.lateCtSafe_spec {enableIfOpt enableLicm : Bool} {as rs : List Ty} {f : Func as rs}
     (hf : f.Wf) {Γ : Env} {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
     (hs : Func.spec Γ f xs m Q X) :
-    Func.spec Γ (Func.lateCtSafe enableIfOpt f) xs m Q X := by
+    Func.spec Γ (Func.lateCtSafe enableIfOpt enableLicm f) xs m Q X := by
   dsimp only [Func.lateCtSafe]
   have h1w : (Func.canon f).Wf := Func.canon_wf hf
   have h1s := Func.canon_spec hf hs
@@ -95,9 +95,17 @@ theorem Func.lateCtSafe_spec {enableIfOpt : Bool} {as rs : List Ty} {f : Func as
     · exact Func.ifOptBits_spec h4w h4s
   have h6w : (Func.simplifyGroupFast f2).Wf := Func.simplifyGroupFast_wf f2
   have h6s := Func.simplifyGroupFast_spec h5w h5s
-  have h7w : (Func.licm (Func.simplifyGroupFast f2)).Wf := Func.licm_wf h6w
-  have h7s := Func.licm_spec h6w h6s
-  have h8w : (Func.dceP (Func.licm (Func.simplifyGroupFast f2))).Wf := Func.dceP_wf h7w
+  let f2l := if enableLicm then Func.licm (Func.simplifyGroupFast f2)
+             else Func.simplifyGroupFast f2
+  have h7w : f2l.Wf := by
+    dsimp only [f2l]; cases enableLicm
+    · exact h6w
+    · exact Func.licm_wf h6w
+  have h7s : Func.spec Γ f2l xs m Q X := by
+    dsimp only [f2l]; cases enableLicm
+    · exact h6s
+    · exact Func.licm_spec h6w h6s
+  have h8w : (Func.dceP f2l).Wf := Func.dceP_wf h7w
   have h8s := Func.dceP_spec h7w h7s
   exact Func.renorm_spec h8w h8s
 

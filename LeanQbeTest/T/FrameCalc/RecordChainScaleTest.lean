@@ -5,6 +5,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbeTest.T.FrameCalc.Budget
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Large-Record Store-Chain & Projection-Reduction Regression Tests
@@ -521,9 +522,7 @@ theorem onebyte_wholeReplace_neg_and_oob (h : BitVec 64) (s : OneByte)
 
 /-! ## 11. Axiom audit (`<= std3`, silent unless violated) -/
 
-run_meta do
-  let allowed : Array Lean.Name := #[``propext, ``Classical.choice, ``Quot.sound]
-  let thms : Array Lean.Name := #[
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
     ``LeanQbe.T.FC.int_toBytes_eq_bv_toInt,
     ``LeanQbe.T.FC.int_toBytes_1_eq_bv_toInt,
     ``LeanQbe.T.FC.int_toBytes_2_eq_bv_toInt,
@@ -565,10 +564,3 @@ run_meta do
     ``widthrec_storeHeap_narrow_literals,
     ``onebyte_wholeReplace_neg_and_oob
   ]
-  for n in thms do
-    let axs ← Lean.collectAxioms n
-    for ax in axs do
-      unless allowed.contains ax do
-        throwError "unexpected axiom {ax} in {n}"
-
-end FCRecordChainScaleTest

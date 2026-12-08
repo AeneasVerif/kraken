@@ -10,7 +10,7 @@ public import LeanQbe.T.Module
 public import LeanQbe.T.Wf
 public import LeanQbe.T.Wasm.Contract
 public import LeanQbe.T.Wasm.HostGuestLink
-meta import LeanQbe.T.Frontend.C0
+import LeanQbe.T.Examples.GrindCheckers.Common.Elab
 
 /-!
 # `GrindCheckers.WasmHost.HostProgram`: Generic TOCTOU-Free Wasm-SFI C0 Host Wrapper
@@ -44,13 +44,7 @@ open LeanQbe.T.Wasm LeanQbe.T.Wasm.HostGuestLink
 
 @[expose] public section
 
-local elab "grind_wasm_c0! " pfx:ident src:str : command => do
-  let srcId := Lean.mkIdent (pfx.getId.appendAfter "_src")
-  Lean.Elab.Command.elabCommand (← `(def $srcId : String := $src))
-  LeanQbe.T.Frontend.C0.elabC0Module (some pfx.getId) src.getString
-    (forceExpose := true) (emitWf := true)
-
-grind_wasm_c0! grindWasmHost "
+grind_c0! grindWasmHost "
 typedef C0_RET3(u32, u64, u32) grind_wasm_ret;
 
 extern grind_wasm_ret grind_wasm_guest(u64 vm_ctx, u64 fuel,

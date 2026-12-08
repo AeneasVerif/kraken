@@ -697,7 +697,6 @@ private theorem check_output_post_fold_wp (Γ : Env)
             outs hintsBs R m2 Q X hmod0 hsok0 hcur0 hout0 hcex0 hacc_eval hmod2 hsok2 hstr2
             hs2_eq_s hs2_outok hcbv2 href_pre hQ
           unfold checkOutputPostReadConeExpr at hrc
-          dsimp only at hrc
           exact hrc
 
 /-- WP soundness proof for `cec_check_output_sat` against `cecCheckOutputSatSpec`. -/

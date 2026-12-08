@@ -697,10 +697,27 @@ private theorem box_step {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState}
     simp only [hgety, Bool.and_eq_true, beq_iff_eq] at hvy_m
     rcases hvy_m with ⟨⟨⟨hysc, hyw⟩, htyns⟩, hty_chk⟩
     have hns_ty : ty.isScalar = false := by simpa using htyns
-    have hctx'_eq : ctx' = rf.ctx.bindOwned x ty true ∧ vy.isLive = true := by
+    have hctx'_eq : ctx' = rf.ctx.bindOwned x ty (t == .uint64 || t == .usize || t == .float) ∧
+        vy.isLive = true := by
       unfold checkVal at hcv
-      exact checkLive_bind_ok hgety hcv
-    rcases hctx'_eq with ⟨rfl, hlive_y⟩
+      simp only [htsc, hns_ty, hgety, hysc, hyw, bne_self_eq_false, Bool.not_true,
+        Bool.false_eq_true, Bool.or_self, ↓reduceIte,
+        pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at hcv
+      cases hlive : vy.isLive
+      · simp [hlive] at hcv
+      · simp only [hlive, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hcv
+        by_cases hbig0 : (t == .uint64 || t == .usize || t == .float) = true
+        · simp only [hbig0, ↓reduceIte] at hty_chk
+          simp [hbig0, hty_chk] at hcv
+          exact ⟨hcv.symm.trans (by simp [hbig0]), rfl⟩
+        · have hbig0_f : (t == .uint64 || t == .usize || t == .float) = false :=
+            Bool.eq_false_iff.mpr hbig0
+          simp only [hbig0_f, Bool.false_eq_true, ↓reduceIte] at hty_chk
+          have hne_o : (ty == .object) = false := by
+            cases h : ty == .object <;> simp_all
+          simp [hbig0_f, hne_o] at hcv
+          exact ⟨hcv.symm.trans (by simp [hbig0_f]), rfl⟩
+    rcases hctx'_eq with ⟨hctx'_eq, hlive_y⟩
     unfold valScalarWf at hsv
     unfold PRValWp at hpr
     have hpeq := shadowOk_isVarInit hsh hgety hlive_y hsv
@@ -716,7 +733,9 @@ private theorem box_step {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState}
     simp only [hev_py, Option.bind_some, hbox_eq] at hpr
     simp only [HVal.wp, hev_at]
     by_cases hbig : (t == .uint64 || t == .usize || t == .float) = true
-    · simp only [hbig, ↓reduceIte] at hpr hty_chk
+    · have hctx'_true : ctx' = rf.ctx.bindOwned x ty true := hctx'_eq.trans (by simp [hbig])
+      subst hctx'_true
+      simp only [hbig, ↓reduceIte] at hpr hty_chk
       rcases hpr with ⟨h16, h1, hK⟩
       have hcan : canAllocBytes σ.st 16 := Or.inr (Nat.le_trans h16 hres.1)
       have hty_tag : ty ≠ .tagged := (ty_needsRc_ne_tagged hty_chk).1
@@ -751,7 +770,11 @@ private theorem box_step {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState}
       rcases hbig with (rfl | rfl) | rfl <;>
         exact ⟨hcan, fun p st' hpne hpmod hpfresh hpmeta _ hprem =>
           hsub bv_y hK hpne hpmod hpfresh hpmeta hprem⟩
-    · have hne64 : t ≠ .uint64 ∧ t ≠ .usize ∧ t ≠ .float := by
+    · have hbig_f : (t == .uint64 || t == .usize || t == .float) = false :=
+        Bool.eq_false_iff.mpr hbig
+      have hctx'_false : ctx' = rf.ctx.bindOwned x ty := hctx'_eq.trans (by simp [hbig_f])
+      subst hctx'_false
+      have hne64 : t ≠ .uint64 ∧ t ≠ .usize ∧ t ≠ .float := by
         simp only [Bool.or_eq_true, lcTy_beq_iff, not_or] at hbig
         exact ⟨hbig.1.1, hbig.1.2, hbig.2⟩
       simp only [hbig, Bool.false_eq_true, ↓reduceIte] at hpr hty_chk ⊢
@@ -774,9 +797,8 @@ private theorem box_step {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState}
         simp only [ValRep, hns_ty, Bool.false_eq_true, ↓reduceIte]
         refine ⟨bv_res, rfl, ?_, fun h => absurd h hne_obj, fun _ => bv_shift1_or1_and_one x64⟩
         exact Or.inl ⟨ht_lt64, rfl⟩
-      have hwrap := let_nonPtrFlag_wrap true inv0 hfr hvr_res
-        (fun _ => ⟨bv_res, rfl, bv_shift1_or1_and_one x64⟩) (fun _ _ _ _ h => by cases h)
-        hpr hcont
+      have hwrap := let_nonPtr_wrap inv0 hfr hvr_res
+        (fun _ => ⟨bv_res, rfl, bv_shift1_or1_and_one x64⟩) hpr hcont
       rcases ht_small with rfl | rfl | rfl <;>
         exact hwrap
 

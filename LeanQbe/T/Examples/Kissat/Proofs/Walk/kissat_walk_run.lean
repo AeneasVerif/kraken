@@ -835,7 +835,7 @@ private theorem walk_run_flush_k1_body_wp {Γ : Env} {rs : List Ty} {Q : Post rs
          fsteps_nogrp
          · ftactic =>
            have hbv_lt : (vsK.wsort[k.toNat].setWidth 64).toNat < hX1.cur_vars.toNat := by
-             rw [hcv1, BitVec.toNat_setWidth]; exact hc
+             rw [hcv1, BitVec.toNat_setWidth]; exact Nat.lt_of_le_of_lt (Nat.mod_le _ _) hc
            have hk_lim : k.toNat < 2 * hX1.max_vars.toNat := by
              rw [hmx1]
              exact Nat.lt_of_lt_of_le hk_lt (Nat.le_trans hbp_tl (Nat.le_trans htl_lim hwcap))

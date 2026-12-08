@@ -4,6 +4,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
+# shellcheck source=test/common/clang_probe.sh
+source "$ROOT/test/common/clang_probe.sh"
 
 OUT_USER="${OUT+set}"
 OUT="${OUT:-$(mktemp -d "${TMPDIR:-/tmp}/leanqbe-c99.XXXXXX")}"
@@ -15,29 +17,7 @@ cleanup() {
 trap cleanup EXIT
 echo "outputs in $OUT"
 
-# Toolchain compiler discovery (prefer PATH, fall back to elan toolchain clang + gcc stddef include)
-CLANG_BIN="$(command -v clang || true)"
-if [ -z "$CLANG_BIN" ]; then
-  TOOLCHAIN_CLANG="$HOME/.elan/toolchains/leanprover--lean4-nightly---nightly-2026-11-08/bin/clang"
-  if [ -x "$TOOLCHAIN_CLANG" ]; then
-    CLANG_BIN="$TOOLCHAIN_CLANG"
-  fi
-fi
-GCC_INC_DIR="$(gcc -print-file-name=include 2>/dev/null || true)"
-CLANG_EXTRA_FLAGS=()
-if [ -n "$CLANG_BIN" ] && [ -n "$GCC_INC_DIR" ] && [ -d "$GCC_INC_DIR" ]; then
-  if ! echo '#include <stddef.h>' | "$CLANG_BIN" -x c - -fsyntax-only >/dev/null 2>&1; then
-    CLANG_EXTRA_FLAGS=(-isystem "$GCC_INC_DIR")
-  fi
-fi
-if [ -n "$CLANG_BIN" ]; then
-  if echo 'int main(void){return 0;}' | "$CLANG_BIN" "${CLANG_EXTRA_FLAGS[@]}" \
-      -fsanitize=undefined,signed-integer-overflow,shift -fsanitize-trap=all \
-      -x c - -c -o "$OUT/probe_clang_ub.o" 2>/dev/null; then
-    CLANG_EXTRA_FLAGS+=(-fsanitize=undefined,signed-integer-overflow,shift -fsanitize-trap=all)
-    rm -f "$OUT/probe_clang_ub.o"
-  fi
-fi
+leanqbe_probe_clang "$OUT"
 
 echo "== 1. build PrintCTest & generate C99 + .h suites into $OUT =="
 if [ "${SKIP_BUILD:-0}" != "1" ]; then

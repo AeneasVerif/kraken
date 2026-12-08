@@ -14,6 +14,7 @@ import LeanQbe.T.Examples.Native.Collatz
 import LeanQbe.T.Logic.FrameCalc.HeadCore
 meta import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Notation
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.FastInterp.Entry
 meta import LeanQbe.T.FastInterp.SlotAlloc
 meta import LeanQbe.T.FastInterp.SlotAllocLemmas
@@ -22,6 +23,7 @@ meta import LeanQbe.T.FastInterp.IrPrepassLemmas
 meta import LeanQbe.T.Examples.FastInterp.Kit
 meta import LeanQbe.T.Examples.Native.Collatz
 meta import LeanQbe.T.Notation
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # FastInterp Slot Allocation Core Differential & Synergy Tests (`SlotAlloc.Core`)
@@ -429,5 +431,12 @@ private def hotConstNoStealProg : Prog := {
   [0, 1, 5, 10].all fun n =>
     runRes hotConstNoStealProg [n] == runRes pSa [n] &&
     runRes hotConstNoStealProg [n] == runRes pSaF [n]
+
+
+#assert_std3 collatzFi_wf
+#assert_std3 collatzFi_callsOk
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``collatzFi_wp, ``collatzFiMod_ok, ``collatzFi_spec6At, ``scale4_wf, ``scaleEntry_wf,
+  ``scaleMod_acyclic, ``scaleMod_ok, ``scaleEntry_mem, ``scaleEntry_spec6At]
 
 end LeanQbeTest.T.FastInterp.SlotAlloc.Core

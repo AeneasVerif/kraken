@@ -5,8 +5,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.GrindCheckers.AC.Program
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # `GrindCheckers.AC.Proofs1`: FrameCalc WP proofs for AC normalization & sorting primitives
@@ -22,47 +24,15 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.GrindCheckers.AC
 
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
-open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.GrindCheckers
+open LeanQbe.T.Examples.GrindCheckers.Common
+open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 
 /-! ## 1. Pure List & Slice32 Helpers -/
-
-private theorem idx32_nat (i : Nat) (h : i < 2 ^ 60) :
-    i * (4 % 2 ^ 64) % 2 ^ 64 / 4 = i := by
-  omega
-
-private theorem idx32_bv (i : BitVec 64) (h : i.toNat < 2 ^ 60) :
-    (i * 4#64).toNat / 4 = i.toNat := by
-  bv_omega
-
-private theorem idx32_add_bv (a b : BitVec 64) (h : a.toNat + b.toNat < 2 ^ 60) :
-    ((a + b) * 4#64).toNat / 4 = a.toNat + b.toNat := by
-  bv_omega
-
-private theorem idx32_add_nat (a b : Nat) (h : a + b < 2 ^ 60) :
-    (a + b) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 = a + b := by
-  omega
 
 private theorem drop_succ_of_drop_eq {α : Type} {xs ys : List α} {i : Nat}
     (h : xs.drop i = ys.drop i) : xs.drop (i + 1) = ys.drop (i + 1) := by
   simpa [List.drop_drop, Nat.add_comm] using congrArg (List.drop 1) h
-
-private theorem take_set_self_snoc {α : Type} (xs : List α) (w : Nat) (v : α)
-    (hw : w < xs.length) :
-    (xs.set w v).take (w + 1) = xs.take w ++ [v] := by
-  rw [List.take_add_one, List.getElem?_set_self hw, Option.toList_some,
-    List.take_set_of_le (Nat.le_refl _)]
-
-private theorem drop_set_of_lt {α : Type} (xs : List α) (w i : Nat) (v : α) (hw : w < i) :
-    (xs.set w v).drop i = xs.drop i := by
-  induction xs generalizing w i with
-  | nil => simp
-  | cons x rest ih =>
-    cases i with
-    | zero => omega
-    | succ i =>
-      cases w with
-      | zero => simp
-      | succ w => simp [ih w i (by omega)]
 
 private theorem getElem_eq_of_idx_eq {α : Type} (xs : List α) {a b : Nat}
     (ha : a < xs.length) (hb : b < xs.length) (h : a = b) : xs[a] = xs[b] := by
@@ -75,47 +45,6 @@ private theorem getElem_eq_of_drop_eq {α : Type} {xs ys : List α} {i : Nat}
   have h2 := List.drop_eq_getElem_cons hy
   rw [h1, h2, List.cons.injEq] at hd
   exact hd.1
-
-private theorem slice32_zero (xs : List (BitVec 32)) (lo : Nat) :
-    slice32 xs lo 0 = [] := by
-  simp [slice32]
-
-private theorem slice32_snoc (xs : List (BitVec 32)) (off i : Nat)
-    (hi : off + i < xs.length) :
-    slice32 xs off (i + 1) = slice32 xs off i ++ [xs[off + i]] := by
-  simp only [slice32]
-  rw [List.take_add_one]
-  have hlt : i < (xs.drop off).length := by rw [List.length_drop]; omega
-  rw [List.getElem?_eq_getElem hlt, Option.toList_some, List.getElem_drop]
-
-private theorem take_eq_take_append_slice32 (xs : List (BitVec 32)) (lo hi : Nat) (h : lo ≤ hi) :
-    xs.take hi = xs.take lo ++ slice32 xs lo (hi - lo) := by
-  have hsum : hi = lo + (hi - lo) := by omega
-  conv => lhs; rw [hsum, List.take_add]
-  rfl
-
-private theorem slice32_set_snoc (xs : List (BitVec 32)) (lo o : Nat) (v : BitVec 32)
-    (hlo : lo ≤ o) (ho : o < xs.length) :
-    slice32 (xs.set o v) lo (o + 1 - lo) = slice32 xs lo (o - lo) ++ [v] := by
-  have h1 := take_eq_take_append_slice32 (xs.set o v) lo (o + 1) (by omega)
-  have h2 := take_eq_take_append_slice32 xs lo o hlo
-  rw [take_set_self_snoc xs o v ho, List.take_set_of_le hlo, h2, List.append_assoc] at h1
-  exact ((List.append_right_inj _).mp h1).symm
-
-private theorem slice32_cons (xs : List (BitVec 32)) (p mid : Nat) (hp : p < mid)
-    (hmid : mid ≤ xs.length) :
-    slice32 xs p (mid - p) = xs[p] :: slice32 xs (p + 1) (mid - (p + 1)) := by
-  have hlt : p < xs.length := by omega
-  have hsub : mid - p = (mid - (p + 1)) + 1 := by omega
-  simp only [slice32]
-  rw [List.drop_eq_getElem_cons hlt, hsub, List.take_succ_cons]
-
-private theorem slice32_append_eq (xs : List (BitVec 32)) (lo mid hi : Nat)
-    (h1 : lo ≤ mid) (h2 : mid ≤ hi) :
-    slice32 xs lo (mid - lo) ++ slice32 xs mid (hi - mid) = slice32 xs lo (hi - lo) := by
-  simp only [slice32]
-  have hsum : hi - lo = (mid - lo) + (hi - mid) := by omega
-  rw [hsum, List.take_add, List.drop_drop, show lo + (mid - lo) = mid by omega]
 
 /-! ## 2. WP Proofs for Copy, Equality, Flatten, Erase0, EraseDup -/
 
@@ -148,7 +77,7 @@ public theorem ac_copy_u32_wp (Γ : Env) :
               have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
               simp only [idx32_bv _ hi60] at hpkeq
               refine ⟨pk, by omega, by omega, ?_, by framecalc⟩
-              rw [hi1, hpkeq, take_set_self_snoc _ _ _ (by omega), htk,
+              rw [hi1, hpkeq, take_set_succ _ _ _ (by omega), htk,
                 List.take_add_one, List.getElem?_eq_getElem (by omega), Option.toList_some]
           · tactic =>
               have heq : i.toNat = n.toNat := by omega
@@ -242,7 +171,7 @@ public theorem ac_flatten_rpn_wp (Γ : Env) :
                 by simp; omega, by omega, by simp; omega, by bv_omega, ?_, ?_, by framecalc⟩
               · rw [hi1, slice32_snoc _ _ _ (by omega), List.foldl_append, hfold, hd1]
                 simp [rpnFlatStep, hltTok]
-              · rw [hw1, hpkeq, take_set_self_snoc _ _ _ (by omega), htk, List.append_assoc]
+              · rw [hw1, hpkeq, take_set_succ _ _ _ (by omega), htk, List.append_assoc]
           · tactic => exact hQ _ os' ml hol hml (fun h => absurd rfl h)
           · tactic => exact hQ _ os' ml hol hml (fun h => absurd rfl h)
           · tactic => bv_omega
@@ -304,7 +233,7 @@ public theorem ac_erase0_wp (Γ : Env) :
               rw [helem] at hc hpkeq
               have hbne : (as0[i.toNat] != 0#32) = true := bne_iff_ne.mpr hc
               refine ⟨pk, by omega, by omega, by omega, ?_, ?_, by framecalc⟩
-              · rw [hw1, hi1, hpkeq, take_set_self_snoc _ _ _ (by omega), htk,
+              · rw [hw1, hi1, hpkeq, take_set_succ _ _ _ (by omega), htk,
                   List.take_add_one, List.getElem?_eq_getElem (by omega), Option.toList_some,
                   List.filter_append, List.filter_cons]
                 simp [hbne]
@@ -333,7 +262,7 @@ public theorem ac_erase0_wp (Γ : Env) :
               refine hQ 1#64 pk mm (by omega) (by decide) hn1 ?_ (by framecalc)
               rw [hpkeq]
               have hset : (as'.set 0 0#32).take 1 = [0#32] :=
-                take_set_self_snoc as' 0 0#32 (by omega)
+                take_set_succ as' 0 0#32 (by omega)
               change (as'.set (0 / 4) 0#32).take 1 = _
               simpa [erase0Bv32, hfEmpty] using hset
           · tactic =>
@@ -429,7 +358,7 @@ public theorem ac_erase_dup_wp (Γ : Env) :
                   by framecalc⟩
                 · rw [getElem_eq_of_idx_eq as' _ (by omega) (idx32_bv _ hi60),
                     helem, hiNext, hdedupStep, List.getLastD_concat]
-                · rw [hwNext, hiNext, hpkeq, take_set_self_snoc _ _ _ (by omega), htk, hdedupStep]
+                · rw [hwNext, hiNext, hpkeq, take_set_succ _ _ _ (by omega), htk, hdedupStep]
                 · rw [hiNext, hpkeq, drop_set_of_lt _ _ _ _ (by omega)]
                   exact drop_succ_of_drop_eq hdr
             · tactic => bv_omega

@@ -4,8 +4,10 @@ import LeanQbe.T.IfOptLemmas
 import LeanQbe.T.SimplifyGroupPlanLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.WPLemmas
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.IfOpt
 meta import LeanQbe.T.SimplifyGroupPlan
+meta import LeanQbe.T.CopyWiden
 
 /-!
 # Targeted Unit & Soundness Tests for `LeanQbe.T.IfOpt`
@@ -247,15 +249,15 @@ theorem isSafeOp_srem0_false : IfOptImpl.isSafeOp (.srem0 64) = false := rfl
 
 /-! ## 3. Axiom audit (`[propext, Classical.choice, Quot.sound]`) -/
 
-#print axioms LeanQbe.T.Func.ifOpt_wf
-#print axioms LeanQbe.T.Func.ifOpt_spec
-#print axioms LeanQbe.T.Func.ifOpt_callsOk
-#print axioms LeanQbe.T.Func.ifOptBits_wf
-#print axioms LeanQbe.T.Func.ifOptBits_spec
-#print axioms LeanQbeTest.T.IfOptTest.ternlogDiamond_spec
-#print axioms LeanQbeTest.T.IfOptTest.bswapBlendDiamond_spec
-#print axioms LeanQbeTest.T.IfOptTest.shufdDiamond_spec
-#print axioms LeanQbeTest.T.IfOptTest.simdVecDiamond_spec
-#print axioms LeanQbeTest.T.IfOptTest.shaDiamond_spec
+#assert_std3 LeanQbe.T.Func.ifOpt_wf
+#assert_std3 LeanQbe.T.Func.ifOpt_spec
+#assert_std3 LeanQbe.T.Func.ifOpt_callsOk
+#assert_std3 LeanQbe.T.Func.ifOptBits_wf
+#assert_std3 LeanQbe.T.Func.ifOptBits_spec
+#assert_std3 LeanQbeTest.T.IfOptTest.ternlogDiamond_spec
+#assert_std3 LeanQbeTest.T.IfOptTest.bswapBlendDiamond_spec
+#assert_std3 LeanQbeTest.T.IfOptTest.shufdDiamond_spec
+#assert_std3 LeanQbeTest.T.IfOptTest.simdVecDiamond_spec
+#assert_std3 LeanQbeTest.T.IfOptTest.shaDiamond_spec
 
 end LeanQbeTest.T.IfOptTest

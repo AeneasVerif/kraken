@@ -23,6 +23,8 @@ import LeanQbe.T.Examples.Vibesat.Sls.Spec
 import LeanQbe.T.Examples.Vibesat.Sls.ProofsExport
 import LeanQbe.T.Examples.Vibesat.Sls.Proofs
 import Kraken.Mem
+import LeanQbeTest.T.Common.MemFixtures
+import LeanQbe.T.Native.Std3Guard
 
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.PrintCpp
@@ -33,6 +35,7 @@ meta import LeanQbe.T.Examples.Vibesat.Sbva.Src
 meta import LeanQbe.T.Examples.Vibesat.Sls.WasmBytes
 meta import LeanQbe.T.Examples.Vibesat.Sls.Src
 meta import Kraken.Mem
+meta import LeanQbeTest.T.Common.MemFixtures
 
 /-!
 # Verified `Vibesat` Phase-1A (MAB + SBVA + Wasm-SFI SLS) End-to-End Test & Axiom Audit
@@ -118,7 +121,7 @@ private def rdU64Mem (m : Mem 64) (addr : BitVec 64) : BitVec 64 :=
     (b 0 + (b 1 <<< 8) + (b 2 <<< 16) + (b 3 <<< 24) +
      (b 4 <<< 32) + (b 5 <<< 40) + (b 6 <<< 48) + (b 7 <<< 56))
 
-private def emptyMem : Mem 64 := ([] : List UInt8).At 0#64
+open LeanQbeTest.T.Common.MemFixtures (emptyMem)
 
 private def testMabIlog2 (x : Nat) : Bool :=
   match interpModule phase1Module 10000 "vibesat_mab_ilog2" [i64] [i64]
@@ -342,40 +345,40 @@ private def runSlsAndCheckModel (mod : Module) (cnf : String)
 /-! ## 5. Single-Line Axiom Audit (`<= std3`, `0` sorry) -/
 
 -- MAB Reference & WP Certificates
-#print axioms LeanQbe.T.Examples.Vibesat.Mab.Ref.ilog2Ref_bounds
-#print axioms LeanQbe.T.Examples.Vibesat.Mab.Ref.isqrtRef_bounds
-#print axioms LeanQbe.T.Examples.Vibesat.Mab.Ref.ucb1SelectRef_unpulled
-#print axioms LeanQbe.T.Examples.Vibesat.Mab.Ref.ucb1SelectRef_opt
-#print axioms LeanQbe.T.Examples.Vibesat.Mab.Proofs.vibesat_mab_ilog2_wp
-#print axioms LeanQbe.T.Examples.Vibesat.Mab.Proofs.vibesat_mab_isqrt_wp
-#print axioms LeanQbe.T.Examples.Vibesat.Mab.Proofs.vibesat_mab_epoch_reward_wp
-#print axioms LeanQbe.T.Examples.Vibesat.Mab.Proofs.vibesat_mab_ucb1_select_wp
-#print axioms LeanQbe.T.Examples.Vibesat.Mab.Proofs.vibesat_mab_apply_arm_wp
-#print axioms LeanQbe.T.Examples.Vibesat.Mab.Proofs.vibesat_mab_switch_mode_wp
-#print axioms LeanQbe.T.Examples.Vibesat.Mab.Proofs.cert
+#assert_std3 LeanQbe.T.Examples.Vibesat.Mab.Ref.ilog2Ref_bounds
+#assert_std3 LeanQbe.T.Examples.Vibesat.Mab.Ref.isqrtRef_bounds
+#assert_std3 LeanQbe.T.Examples.Vibesat.Mab.Ref.ucb1SelectRef_unpulled
+#assert_std3 LeanQbe.T.Examples.Vibesat.Mab.Ref.ucb1SelectRef_opt
+#assert_std3 LeanQbe.T.Examples.Vibesat.Mab.Proofs.vibesat_mab_ilog2_wp
+#assert_std3 LeanQbe.T.Examples.Vibesat.Mab.Proofs.vibesat_mab_isqrt_wp
+#assert_std3 LeanQbe.T.Examples.Vibesat.Mab.Proofs.vibesat_mab_epoch_reward_wp
+#assert_std3 LeanQbe.T.Examples.Vibesat.Mab.Proofs.vibesat_mab_ucb1_select_wp
+#assert_std3 LeanQbe.T.Examples.Vibesat.Mab.Proofs.vibesat_mab_apply_arm_wp
+#assert_std3 LeanQbe.T.Examples.Vibesat.Mab.Proofs.vibesat_mab_switch_mode_wp
+#assert_std3 LeanQbe.T.Examples.Vibesat.Mab.Proofs.cert
 
 -- SBVA Equisatisfiability & 3-Hop VIG WP Certificates
-#print axioms LeanQbe.T.Examples.Vibesat.Sbva.Ref.sbva_bva_rup_redundant
-#print axioms LeanQbe.T.Examples.Vibesat.Sbva.Ref.sbva_bva_model_extend
-#print axioms LeanQbe.T.Examples.Vibesat.Sbva.Ref.sbva_bva_equisat
-#print axioms LeanQbe.T.Examples.Vibesat.Sbva.Ref.sbva_clause_reduction
-#print axioms LeanQbe.T.Examples.Vibesat.Sbva.Proofs.vibesat_sbva_vig3_hop1_lit_wp
-#print axioms LeanQbe.T.Examples.Vibesat.Sbva.Proofs.vibesat_sbva_vig3_hop2_lit_wp
-#print axioms LeanQbe.T.Examples.Vibesat.Sbva.Proofs.vibesat_sbva_vig3_build_wp
-#print axioms LeanQbe.T.Examples.Vibesat.Sbva.Proofs.vibesat_sbva_vig3_eval_wp
-#print axioms LeanQbe.T.Examples.Vibesat.Sbva.Proofs.vibesat_sbva_scan_candidates_wp
-#print axioms LeanQbe.T.Examples.Vibesat.Sbva.Proofs.vibesat_sbva_try_literal_wp
-#print axioms LeanQbe.T.Examples.Vibesat.Sbva.Proofs.vibesat_sbva_factor_wp
-#print axioms LeanQbe.T.Examples.Vibesat.Sbva.Proofs.vibesat_sbva_preprocess_wp
-#print axioms LeanQbe.T.Examples.Vibesat.Sbva.Proofs.cert
+#assert_std3 LeanQbe.T.Examples.Vibesat.Sbva.Ref.sbva_bva_rup_redundant
+#assert_std3 LeanQbe.T.Examples.Vibesat.Sbva.Ref.sbva_bva_model_extend
+#assert_std3 LeanQbe.T.Examples.Vibesat.Sbva.Ref.sbva_bva_equisat
+#assert_std3 LeanQbe.T.Examples.Vibesat.Sbva.Ref.sbva_clause_reduction
+#assert_std3 LeanQbe.T.Examples.Vibesat.Sbva.Proofs.vibesat_sbva_vig3_hop1_lit_wp
+#assert_std3 LeanQbe.T.Examples.Vibesat.Sbva.Proofs.vibesat_sbva_vig3_hop2_lit_wp
+#assert_std3 LeanQbe.T.Examples.Vibesat.Sbva.Proofs.vibesat_sbva_vig3_build_wp
+#assert_std3 LeanQbe.T.Examples.Vibesat.Sbva.Proofs.vibesat_sbva_vig3_eval_wp
+#assert_std3 LeanQbe.T.Examples.Vibesat.Sbva.Proofs.vibesat_sbva_scan_candidates_wp
+#assert_std3 LeanQbe.T.Examples.Vibesat.Sbva.Proofs.vibesat_sbva_try_literal_wp
+#assert_std3 LeanQbe.T.Examples.Vibesat.Sbva.Proofs.vibesat_sbva_factor_wp
+#assert_std3 LeanQbe.T.Examples.Vibesat.Sbva.Proofs.vibesat_sbva_preprocess_wp
+#assert_std3 LeanQbe.T.Examples.Vibesat.Sbva.Proofs.cert
 
 -- Paradigm-C Wasm-SFI CCAnr/SLS WP & Sandbox Certificates
-#print axioms LeanQbe.T.Examples.Vibesat.Sls.Proofs.vibesat_sls_export_vsl1_wp
-#print axioms LeanQbe.T.Examples.Vibesat.Sls.Proofs.vibesat_sls_apply_vso1_wp
-#print axioms LeanQbe.T.Examples.Vibesat.Sls.Proofs.vibesat_sls_wasm_fuel_wp
-#print axioms LeanQbe.T.Examples.Vibesat.Sls.Proofs.vibesat_sls_wasm_wp
-#print axioms LeanQbe.T.Examples.Vibesat.Sls.Proofs.cert
-#print axioms LeanQbe.T.Examples.Vibesat.Sls.Proofs.slsValid_semScc_satisfies_extern
-#print axioms LeanQbe.T.Examples.Vibesat.Sls.Proofs.slsHostile_semScc_satisfies_extern
+#assert_std3 LeanQbe.T.Examples.Vibesat.Sls.Proofs.vibesat_sls_export_vsl1_wp
+#assert_std3 LeanQbe.T.Examples.Vibesat.Sls.Proofs.vibesat_sls_apply_vso1_wp
+#assert_std3 LeanQbe.T.Examples.Vibesat.Sls.Proofs.vibesat_sls_wasm_fuel_wp
+#assert_std3 LeanQbe.T.Examples.Vibesat.Sls.Proofs.vibesat_sls_wasm_wp
+#assert_std3 LeanQbe.T.Examples.Vibesat.Sls.Proofs.cert
+#assert_std3 LeanQbe.T.Examples.Vibesat.Sls.Proofs.slsValid_semScc_satisfies_extern
+#assert_std3 LeanQbe.T.Examples.Vibesat.Sls.Proofs.slsHostile_semScc_satisfies_extern
 
 end LeanQbeTest.T.VibesatPhase1Test

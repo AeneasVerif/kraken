@@ -7,13 +7,15 @@ import LeanQbe.T.Driver
 import LeanQbe.T.Notation
 import LeanQbe.T.Main
 import LeanQbe.T.MainHints
+import LeanQbeTest.T.X64DirPreds
 meta import LeanQbe.T.Amd64.BlockLayout
-meta import LeanQbe.T.Amd64.TargLemmas
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.AsmV2.ElfLower
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Notation
 meta import LeanQbe.T.Main
 meta import LeanQbe.T.MainHints
+meta import LeanQbeTest.T.X64DirPreds
 
 /-!
 # Profile-Free Block Placement & Branch-Polarity Layout Tests (`BlockLayoutX64Test`)
@@ -142,10 +144,7 @@ private def loopBranchFn : Fn :=
     }
   }
 
-#guard
-  let fns := [loopBranchFn]
-  let hs := [Fn.computeHints x64Target.toIsa x64LegalTarget loopBranchFn]
-  checkCompile x64Target x64Layout x64LegalTarget [] [] 0 fns hs 2048
+#guard LeanQbeTest.T.X64DirPreds.x64Chk [loopBranchFn]
 
 #guard
   let fns := [loopBranchFn]

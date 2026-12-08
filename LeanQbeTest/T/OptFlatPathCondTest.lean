@@ -301,13 +301,13 @@ theorem crossGuardCseFn_callsOk :
 #assert_std3 crossGuardCseFn_pc_spec
 #assert_std3 crossGuardCseFn_callsOk
 
-#print axioms LeanQbe.T.Func.pathCondOpt_wf
-#print axioms LeanQbe.T.Func.pathCondOpt_spec
-#print axioms LeanQbe.T.Func.pathCondOpt_callsOk
-#print axioms LeanQbe.T.OptFlatPathCond.pathCondOptFlat_eq
-#print axioms LeanQbe.T.OptFlatPathCond.pathCondOptFlat_wfCheck
-#print axioms LeanQbeTest.T.OptFlatPathCondTest.crossGuardCseFn_pc_spec
-#print axioms LeanQbeTest.T.OptFlatPathCondTest.crossGuardCseFn_callsOk
+#assert_std3 LeanQbe.T.Func.pathCondOpt_wf
+#assert_std3 LeanQbe.T.Func.pathCondOpt_spec
+#assert_std3 LeanQbe.T.Func.pathCondOpt_callsOk
+#assert_std3 LeanQbe.T.OptFlatPathCond.pathCondOptFlat_eq
+#assert_std3 LeanQbe.T.OptFlatPathCond.pathCondOptFlat_wfCheck
+#assert_std3 LeanQbeTest.T.OptFlatPathCondTest.crossGuardCseFn_pc_spec
+#assert_std3 LeanQbeTest.T.OptFlatPathCondTest.crossGuardCseFn_callsOk
 
 end LeanQbeTest.T.OptFlatPathCondTest
 end

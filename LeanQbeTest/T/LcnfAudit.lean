@@ -6,6 +6,7 @@ import LeanQbe.T.LeanLCNF.Coverage
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.PrintQbe
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.LeanLCNF.Lower1
 meta import LeanQbe.T.LeanLCNF.Demo
 meta import LeanQbe.T.LeanLCNF.Coverage
@@ -110,8 +111,8 @@ theorem audit_lcnf_cov_wf :
 
 /-! ## 3. Logical Foundations Audit (`#print axioms`) -/
 
-#print axioms audit_tflat_wf
-#print axioms audit_lcnf_demo_wf
-#print axioms audit_lcnf_cov_wf
+#assert_std3 audit_tflat_wf
+#assert_std3 audit_lcnf_demo_wf
+#assert_std3 audit_lcnf_cov_wf
 
 end LcnfAudit

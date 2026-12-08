@@ -16,6 +16,7 @@ import LeanQbe.T.Examples.Cec.Netlist.ClockTrace
 import LeanQbe.T.Examples.Cec.Netlist.AigLower
 import LeanQbe.T.Examples.Cec.Netlist.Lower
 import LeanQbe.T.Examples.Cec.Netlist.Hier
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.Cec.Seq.Aiger
 meta import LeanQbe.T.Examples.Cec.Seq.Aiger19
 meta import LeanQbe.T.Examples.Cec.Netlist.Syntax
@@ -783,28 +784,28 @@ private def runBenchCase (label : String) (nClusters nLanes : Nat) : IO Nat := d
 
 /-! ## 7. Kernel Axiom Audit (`<= std3`) -/
 
-#print axioms checkTopoRanks_implies_isTopoDrivers
-#print axioms isTopoDriversFast_implies_isTopoDrivers
-#print axioms checkSourceTags_implies_checkSourcesWf
-#print axioms checkElabWfFast_implies_checkElabWf
-#print axioms initLitMapFast_eq
-#print axioms lowerElabToAigFast_eq
-#print axioms evalFlopNext_scanMux_se_off
-#print axioms evalDrivers_qn_not_q
-#print axioms evalDrivers_lockup_transparent
-#print axioms evalFlopNext_dual_async_clear_over_preset
-#print axioms evalFlopNext_dual_sync_clear_over_preset
-#print axioms lower_step_sound
-#print axioms loweredCircuit_toAiger19_sound
-#print axioms lowerNetlistToAiger19_sound
-#print axioms lowerNetlist_scanOff_sound
-#print axioms lowerHier_traceEquiv
-#print axioms flattenAndLowerDesign_sound
-#print axioms flattenAndLowerToAiger19_sound
-#print axioms scanKernelElab_topo_via_ranks
-#print axioms scanKernelElab_wf
-#print axioms scanKernel_seOff_traceEquiv
-#print axioms qnOnly_out_eq_not_state
+#assert_std3 checkTopoRanks_implies_isTopoDrivers
+#assert_std3 isTopoDriversFast_implies_isTopoDrivers
+#assert_std3 checkSourceTags_implies_checkSourcesWf
+#assert_std3 checkElabWfFast_implies_checkElabWf
+#assert_std3 initLitMapFast_eq
+#assert_std3 lowerElabToAigFast_eq
+#assert_std3 evalFlopNext_scanMux_se_off
+#assert_std3 evalDrivers_qn_not_q
+#assert_std3 evalDrivers_lockup_transparent
+#assert_std3 evalFlopNext_dual_async_clear_over_preset
+#assert_std3 evalFlopNext_dual_sync_clear_over_preset
+#assert_std3 lower_step_sound
+#assert_std3 loweredCircuit_toAiger19_sound
+#assert_std3 lowerNetlistToAiger19_sound
+#assert_std3 lowerNetlist_scanOff_sound
+#assert_std3 lowerHier_traceEquiv
+#assert_std3 flattenAndLowerDesign_sound
+#assert_std3 flattenAndLowerToAiger19_sound
+#assert_std3 scanKernelElab_topo_via_ranks
+#assert_std3 scanKernelElab_wf
+#assert_std3 scanKernel_seOff_traceEquiv
+#assert_std3 qnOnly_out_eq_not_state
 
 end
 

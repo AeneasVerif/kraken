@@ -394,10 +394,10 @@ theorem armLoadDirI_isPure {t : Ty} {d : XReg} {addr : AddrExpr} {ins : Instr}
     · exact ha
     · exact armUnscaledAddr?_pure hu
   · cases hu : armUnscaledAddr? 4 addr <;> rw [hu] at h <;> cases h
-    · simp [isPureInstr, isPureOp, isPureAddrOrLit, ha]
+    · dsimp only [isPureInstr, isPureOp, isPureAddrOrLit]; exact ha
     · exact armUnscaledAddr?_pure hu
   · cases hu : armUnscaledAddr? 8 addr <;> rw [hu] at h <;> cases h
-    · simp [isPureInstr, isPureOp, isPureAddrOrLit, ha]
+    · dsimp only [isPureInstr, isPureOp, isPureAddrOrLit]; exact ha
     · exact armUnscaledAddr?_pure hu
   · cases h
 
@@ -435,7 +435,7 @@ theorem armLoadSextDirI_isPure {m : Nat} {d : XReg} {addr : AddrExpr} {ins : Ins
     · exact ha
     · exact armUnscaledAddr?_pure hu
   · cases hu : armUnscaledAddr? 4 addr <;> rw [hu] at h <;> cases h
-    · simp [isPureInstr, isPureOp, isPureAddrOrLit, ha]
+    · dsimp only [isPureInstr, isPureOp, isPureAddrOrLit]; exact ha
     · exact armUnscaledAddr?_pure hu
   · cases h
 
@@ -957,12 +957,13 @@ private theorem armBoolXorIns_pure {pa pb d ci cl}
 theorem armBoolOpIns_pure {sig} {code : OpCode sig [Ty.bool]} {pas d ci cl}
     (h : armBoolOpIns code pas d = some (ci, cl)) : PureIns 9 ci := by
   dsimp only [armBoolOpIns] at h
-  cases code <;> simp only at h
+  cases code <;> try dsimp only at h
   all_goals first
-    | exact absurd h (by simp)
+    | (cases h; done)
     | exact armBoolAndOrIns_pure h
     | exact armBoolXorIns_pure h
-    | (rcases pas with ⟨pa, ⟨⟩⟩; cases pa <;> (try cases ‹Reg›) <;> dsimp only at h <;> pure_ins h)
+    | (rcases pas with ⟨pa, ⟨⟩⟩; cases pa <;> (try cases ‹Reg›) <;> (try dsimp only at h) <;>
+        pure_ins h)
 
 theorem armCopyBitsIns_pure {n pa d ci cl}
     (h : armCopyBitsIns n pa d = some (ci, cl)) : PureIns 4 ci := by

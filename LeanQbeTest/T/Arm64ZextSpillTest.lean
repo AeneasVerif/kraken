@@ -7,7 +7,8 @@ import LeanQbe.T.MainInline
 import LeanQbe.T.Spill
 import LeanQbeTest.T.Arm64DirPreds
 import LeanQbeTest.T.RegaTestKit
-meta import LeanQbe.T.Arm64.TargLemmas
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Spill
 meta import LeanQbeTest.T.Arm64DirPreds
@@ -36,8 +37,8 @@ open LeanQbe.T LeanQbe.T.Arm64
 open LeanQbeTest.T.RegaTestKit LeanQbeTest.T.Arm64DirPreds
 
 meta def directLowerArm64? (f : Fn) : Option (List Directive) :=
-  let h := Spill.hints armTarget.toIsa f
-  match Rega.lowerFn armTarget.toIsa h f.ext f with
+  let h := Spill.hints armIsa f
+  match Rega.lowerFn armIsa h f.ext f with
   | .ok ds => some ds
   | .error _ => none
 
@@ -202,7 +203,7 @@ meta def armLoopImmZextHighPressureFn : Fn :=
 #guard (directLowerArm64? armImmSpilledParamZextFn).isSome
 #guard (directLowerArm64? armLoopImmZextHighPressureFn).isSome
 
-#print axioms LeanQbe.T.Arm64.armTarget
-#print axioms LeanQbe.T.compile_sound
+#assert_std3 LeanQbe.T.Arm64.armTarget
+#assert_std3 LeanQbe.T.compile_sound
 
 end LeanQbeTest.T.Arm64ZextSpillTest

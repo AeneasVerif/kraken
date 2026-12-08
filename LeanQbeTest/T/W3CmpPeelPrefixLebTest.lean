@@ -7,6 +7,7 @@ import LeanQbe.T.OptFlatSimplifyGroup
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.Logic.Rules
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.ZeroPeel
 meta import LeanQbe.T.OptFlatValue
 meta import LeanQbe.T.OptFlatSimplifyGroup
@@ -402,18 +403,18 @@ theorem leb128LoopOutlined_budget0 :
 
 /-! ## 4. Axiom Audit (`<= std3`) -/
 
-#print axioms LeanQbe.T.TFlat.wfCheck_zeroPeelWith
-#print axioms LeanQbe.T.Func.zeroPeelWith_wf
-#print axioms LeanQbe.T.Func.zeroPeelWith_spec
-#print axioms LeanQbe.T.Func.zeroPeelWith_callsOk
-#print axioms LeanQbe.T.Module.zeroPeel_ok
-#print axioms switchPrefixLoop32_zp_wf
-#print axioms switchPrefixLoop64_zp_wf
-#print axioms switchPrefixLoop32_zp_spec
-#print axioms switchPrefixLoop64_zp_spec
-#print axioms leb128LoopOutlined_zp_wf
-#print axioms leb128LoopSmallExit_zp_wf
-#print axioms leb128LoopOutlined_zp_spec
-#print axioms leb128LoopSmallExit_zp_spec
+#assert_std3 LeanQbe.T.TFlat.wfCheck_zeroPeelWith
+#assert_std3 LeanQbe.T.Func.zeroPeelWith_wf
+#assert_std3 LeanQbe.T.Func.zeroPeelWith_spec
+#assert_std3 LeanQbe.T.Func.zeroPeelWith_callsOk
+#assert_std3 LeanQbe.T.Module.zeroPeel_ok
+#assert_std3 switchPrefixLoop32_zp_wf
+#assert_std3 switchPrefixLoop64_zp_wf
+#assert_std3 switchPrefixLoop32_zp_spec
+#assert_std3 switchPrefixLoop64_zp_spec
+#assert_std3 leb128LoopOutlined_zp_wf
+#assert_std3 leb128LoopSmallExit_zp_wf
+#assert_std3 leb128LoopOutlined_zp_spec
+#assert_std3 leb128LoopSmallExit_zp_spec
 
 end LeanQbeTest.T.W3CmpPeelPrefixLebTest

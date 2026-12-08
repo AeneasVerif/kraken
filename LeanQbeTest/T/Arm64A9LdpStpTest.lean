@@ -14,9 +14,10 @@ import LeanQbe.T.MainFlat
 import LeanQbe.T.Driver
 import LeanQbe.T.Examples.Kissat.Plain1
 import LeanQbeTest.T.Arm64DirPreds
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Arm64.IselPair
 meta import LeanQbe.T.Arm64.AsmV2.ElfLower
-meta import LeanQbe.T.Arm64.TargLemmas
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.SpillEmit
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.Driver
@@ -472,13 +473,13 @@ run_meta do
 
 /-! ## 6. Axiom Audit (`<= std3`) -/
 
-#print axioms LeanQbe.T.Arm64.pairBlock_effects_iff
-#print axioms LeanQbe.T.Arm64.pairBlock_isPureDir
-#print axioms LeanQbe.T.Arm64.pairDirs_filterMap_label
-#print axioms LeanQbe.T.Arm64.lowerFn_pair_correct
-#print axioms LeanQbe.T.Arm64.arm_lowerFn_layout_pair_correct
-#print axioms LeanQbeTest.T.Arm64A9LdpStpTest.addImm64_roundtrip
-#print axioms LeanQbeTest.T.Arm64A9LdpStpTest.subImm64_roundtrip
-#print axioms LeanQbeTest.T.Arm64A9LdpStpTest.mov64_roundtrip
+#assert_std3 LeanQbe.T.Arm64.pairBlock_effects_iff
+#assert_std3 LeanQbe.T.Arm64.pairBlock_isPureDir
+#assert_std3 LeanQbe.T.Arm64.pairDirs_filterMap_label
+#assert_std3 LeanQbe.T.Arm64.lowerFn_pair_correct
+#assert_std3 LeanQbe.T.Arm64.arm_lowerFn_layout_pair_correct
+#assert_std3 LeanQbeTest.T.Arm64A9LdpStpTest.addImm64_roundtrip
+#assert_std3 LeanQbeTest.T.Arm64A9LdpStpTest.subImm64_roundtrip
+#assert_std3 LeanQbeTest.T.Arm64A9LdpStpTest.mov64_roundtrip
 
 end LeanQbeTest.T.Arm64A9LdpStpTest

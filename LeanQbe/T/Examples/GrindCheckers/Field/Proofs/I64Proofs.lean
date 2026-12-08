@@ -10,12 +10,10 @@ import LeanQbe.T.Examples.GrindCheckers.Field.Proofs.Helpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.LimbHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.HeadOpRules
-import LeanQbe.T.Logic.FrameCalc.Std.Loop
-import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # WP Soundness Proofs for `u64` / `i64` Rational Path (`GrindCheckers.Field.Proofs.I64Proofs`)
@@ -32,9 +30,7 @@ namespace LeanQbe.T.Examples.GrindCheckers.Field.Proofs
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
-open LeanQbe.T.ProofKit
-open LeanQbe.T.C0HeadStep
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open LeanQbe.T.Examples.GrindCheckers.Field

@@ -90,7 +90,7 @@ private theorem mul_ite_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mA : Mem 64}
         MulOuterInv aOff bOff w hdr0 g0 lp0 R (s + 1, hdrR, gR, awR, htR, lpR) mR h) →
       J_rel (jNext, ()) mR)
     (hQ : MulPostQ h aOff bOff w hdr0 g0 lp0 R Q) :
-    wp Γ Q X (mulIteSub h aOff bOff w hdr0.lits_len hdr0.lits_ptr (hdr0.lits_len + w) ys
+    wp Γ Q X (mulIteSub h w hdr0.lits_len hdr0.lits_ptr (hdr0.lits_len + w) ys
       (J_rel, ()) (hdr0.lits_len + w + w) added) mA := by
   dsimp only [mulIteSub]
   have hadded_n : added.toNat = hdr0.lits_len.toNat + w.toNat + w.toNat := by
@@ -220,7 +220,7 @@ private theorem mul_iter_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mS : Mem 64
     (hRel : Γ.Has "bv_lits_release" bvLitsReleaseSpec)
     (hAdd : Γ.Has "bv_blast_add" smBvBlastAddSpec)
     (hIte : Γ.Has "bv_aig_ite" bvAigIteSpec)
-    {h : BitVec 64} {aOff bOff w jd ys : BitVec 32} {s : Nat}
+    {h : BitVec 64} {aOff bOff w ys : BitVec 32} {s : Nat}
     {hdr0 hdrS : BVHdrState} {g0 gS : Aig} {awS : List (BitVec 64)}
     {htS lp0 lpS : List (BitVec 32)} {R : Mem 64 → Prop} {J_next : Cont [i32]}
     (_hoom0 : hdr0.oom = 0#32)
@@ -242,8 +242,8 @@ private theorem mul_iter_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mS : Mem 64
         MulOuterInv aOff bOff w hdr0 g0 lp0 R (s + 1, hdrR, gR, awR, htR, lpR) mR h) →
       J_next (jNext, ()) mR)
     (hQ : MulPostQ h aOff bOff w hdr0 g0 lp0 R Q) :
-    wp Γ Q X (mulIterSub h aOff bOff w hdr0.lits_len hdr0.lits_ptr (hdr0.lits_len + w)
-      (hdr0.lits_len + w) jd (BitVec.ofNat 32 s) ys (J_next, ())) mS := by
+    wp Γ Q X (mulIterSub h aOff w hdr0.lits_len hdr0.lits_ptr (hdr0.lits_len + w)
+      (hdr0.lits_len + w) (BitVec.ofNat 32 s) ys (J_next, ())) mS := by
   have _ := hslb
   have hlen0_cap : hdr0.lits_len.toNat ≤ hdr0.lits_cap.toNat := by
     unfold sliceOkBool at hsla; simp only [decide_eq_true_eq] at hsla; exact hsla.1

@@ -7,7 +7,7 @@ meta import Lean
 meta import LeanQbeTest.T.MainLinkAmd64Test
 import LeanQbe.T.MainSplice
 import LeanQbe.T.MainLinkSplice
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 
 /-!
 # Callee-Pruned Chunk Reuse Test on SysV x64 (`MainLinkReuse`)
@@ -53,11 +53,11 @@ def fnHelperB : Fn :=
 def helperAFns : List Fn := [fnHelperA]
 def helperBFns : List Fn := [fnHelperB]
 
-splice_module_hints helperAHints x64Target.toIsa x64LegalTarget helperAFns
-splice_module_hints helperBHints x64Target.toIsa x64LegalTarget helperBFns
+splice_module_hints helperAHints x64Isa x64LegalTarget helperAFns
+splice_module_hints helperBHints x64Isa x64LegalTarget helperBFns
 
 splice_chunk_literals helperACode helperABounds helperASigs
-  x64Target.toIsa x64LegalTarget x64Target.frame.raBytes
+  x64Isa x64LegalTarget x64Frame.raBytes
   (chunk1Sigs ++ []) [] 0 helperAFns helperAHints
 
 def helperACompiled :
@@ -68,7 +68,7 @@ def helperACompiled :
     helperACode helperABounds (by t_kernel_rfl) (by t_kernel_rfl)
 
 splice_chunk_literals helperBCode helperBBounds helperBSigs
-  x64Target.toIsa x64LegalTarget x64Target.frame.raBytes
+  x64Isa x64LegalTarget x64Frame.raBytes
   (chunk1Sigs ++ []) [] 0 helperBFns helperBHints
 
 def helperBCompiled :
@@ -90,7 +90,7 @@ abbrev oldAcc : List (SigEntry × Nat) :=
   helperACompiled.sigBounds ++ (chunk1Compiled.sigBounds ++ [])
 
 splice_chunk_literals dblCode dblBounds dblSigs
-  x64Target.toIsa x64LegalTarget x64Target.frame.raBytes
+  x64Isa x64LegalTarget x64Frame.raBytes
   (helperASigs ++ (chunk1Sigs ++ [])) [] 0 chunk2Fns chunk2Hints
 
 def dblCompiled :

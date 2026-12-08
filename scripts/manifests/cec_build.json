@@ -13,7 +13,7 @@
         "`KLinked.kbCoreCert.bounds`) on {isa_title} (`maxBound = 4096`)."
       ],
       "public_imports": [
-        "LeanQbe.T.MainCertSeg",
+        "LeanQbe.T.MainCertSegApi",
         "{lemmas_mod}",
         "LeanQbe.T.Examples.Cec.Build.Flat",
         "LeanQbe.T.Examples.Cec.Src.Module",
@@ -55,7 +55,7 @@
         "{isa_title} (`maxBound = 34816`)."
       ],
       "public_imports": [
-        "LeanQbe.T.MainCertSeg",
+        "LeanQbe.T.MainCertSegApi",
         "{lemmas_mod}",
         "LeanQbe.T.Examples.Cec.Build.FlatArt",
         "LeanQbe.T.Examples.Cec.Build.Oracle.{dir_name}.Art"
@@ -96,7 +96,7 @@
         "(`maxBound = 4096`, `0` `Spill`/`Live` imports)."
       ],
       "public_imports": [
-        "LeanQbe.T.MainCertSeg",
+        "LeanQbe.T.MainCertSegApi",
         "{lemmas_mod}",
         "LeanQbe.T.Examples.Cec.Build.FrontDoorFlat",
         "LeanQbe.T.Examples.Cec.Build.Oracle.{dir_name}.FrontDoor"
@@ -273,7 +273,7 @@
       "public_imports": [
         "{isa_mod}",
         "{lemmas_mod}",
-        "LeanQbe.T.MainCertSeg",
+        "LeanQbe.T.MainCertSegApi",
         "LeanQbe.T.Examples.Bitblast.Build.{dir_name}.KLinked",
         "LeanQbe.T.Examples.Cec.KissatLinkMod",
         "LeanQbe.T.Examples.Cec.Build.{dir_name}.Core",
@@ -340,7 +340,7 @@
       "public_imports": [
         "{isa_mod}",
         "{lemmas_mod}",
-        "LeanQbe.T.MainCertSeg",
+        "LeanQbe.T.MainCertSegApi",
         "LeanQbe.T.Examples.Cec.FrontDoor.Link",
         "LeanQbe.T.Examples.Cec.FrontDoor.Src.Module",
         "LeanQbe.T.Examples.Cec.Build.{dir_name}.Linked",
@@ -393,7 +393,7 @@
       "public_imports": [
         "{isa_mod}",
         "{lemmas_mod}",
-        "LeanQbe.T.MainCertSeg",
+        "LeanQbe.T.MainCertSegApi",
         "LeanQbe.T.Examples.Bitblast.Build.{dir_name}.ALinked",
         "LeanQbe.T.Examples.Bitblast.Build.{dir_name}.KLinked",
         "LeanQbe.T.Examples.Cec.HybLink",

@@ -15,6 +15,7 @@ meta import LeanQbe.T.FastInterp.Mem
 meta import LeanQbe.T.FastInterp.VM
 meta import LeanQbe.T.FastInterp.Fuse
 meta import LeanQbeTest.T.FastInterp.BsHarness
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Superinstruction Fusion Rule Tests & Axiom Audit (`Fuse.RulesAndAxioms`)
@@ -365,23 +366,16 @@ theorem jvgtSge1_neg_halts :
 
 /-! ## 6. Single-Line Kernel Axiom Footprint Checks (`<= std3`) -/
 
-#print axioms LeanQbe.T.FastInterp.cleanProgJmps_wf
-#print axioms LeanQbe.T.FastInterp.cleanProgJmps_closed
-#print axioms LeanQbe.T.FastInterp.cleanProgJmps_fn_spec
-#print axioms LeanQbe.T.FastInterp.cleanProgJmps_sound
-#print axioms LeanQbe.T.FastInterp.fuseCore_wf
-#print axioms LeanQbe.T.FastInterp.fuseCore_closed
-#print axioms LeanQbe.T.FastInterp.fuseCore_fn_spec
-#print axioms LeanQbe.T.FastInterp.fuseCore_sound
-#print axioms LeanQbe.T.FastInterp.fuse_wf
-#print axioms LeanQbe.T.FastInterp.fuse_closed
-#print axioms LeanQbe.T.FastInterp.fuse_fn_spec
-#print axioms LeanQbe.T.FastInterp.fuse_sound
-#print axioms LeanQbe.T.FastInterp.tryMatch4_sim
-#print axioms LeanQbe.T.FastInterp.tryMatch3_sim
-#print axioms LeanQbe.T.FastInterp.tryMatch2_sim
-#print axioms LeanQbe.T.FastInterp.stepSafe_eq_dstep_super
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``LeanQbe.T.FastInterp.cleanProgJmps_wf, ``LeanQbe.T.FastInterp.cleanProgJmps_closed,
+  ``LeanQbe.T.FastInterp.cleanProgJmps_fn_spec, ``LeanQbe.T.FastInterp.cleanProgJmps_sound,
+  ``LeanQbe.T.FastInterp.fuseCore_wf, ``LeanQbe.T.FastInterp.fuseCore_closed,
+  ``LeanQbe.T.FastInterp.fuseCore_fn_spec, ``LeanQbe.T.FastInterp.fuseCore_sound,
+  ``LeanQbe.T.FastInterp.fuse_wf, ``LeanQbe.T.FastInterp.fuse_closed,
+  ``LeanQbe.T.FastInterp.fuse_fn_spec, ``LeanQbe.T.FastInterp.fuse_sound,
+  ``LeanQbe.T.FastInterp.tryMatch4_sim, ``LeanQbe.T.FastInterp.tryMatch3_sim,
+  ``LeanQbe.T.FastInterp.tryMatch2_sim, ``LeanQbe.T.FastInterp.stepSafe_eq_dstep_super]
 end LeanQbeTest.T.FastInterp.Fuse.RulesAndAxioms
 
 namespace Ax

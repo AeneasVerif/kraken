@@ -6,6 +6,7 @@ import LeanQbe.T.Arm64.SemExt
 import LeanQbe.T.MainHints
 import LeanQbe.T.PassCfgLemmas
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.SemExt
@@ -121,12 +122,12 @@ theorem incrMmioArm64_read32_step [Labels] (s : MachineData) (p : Std.Rco Int64)
 
 /-! ## 3. Axiom Audit (`<= std3`) -/
 
-#print axioms LeanQbe.T.Arm64.eventually_step1Ext_of_step1
-#print axioms LeanQbe.T.Arm64.armTrapAt_step_eq
-#print axioms LeanQbe.T.Arm64.armTrapAt_traps
-#print axioms LeanQbe.T.Arm64.arm_csel_noCtl_doit
-#print axioms LeanQbeTest.T.SemExtArm64Test.ctSelectArmFn_zeroPass_fnSpec
-#print axioms LeanQbeTest.T.SemExtArm64Test.incrMmioArm64_read32_step
+#assert_std3 LeanQbe.T.Arm64.eventually_step1Ext_of_step1
+#assert_std3 LeanQbe.T.Arm64.armTrapAt_step_eq
+#assert_std3 LeanQbe.T.Arm64.armTrapAt_traps
+#assert_std3 LeanQbe.T.Arm64.arm_csel_noCtl_doit
+#assert_std3 LeanQbeTest.T.SemExtArm64Test.ctSelectArmFn_zeroPass_fnSpec
+#assert_std3 LeanQbeTest.T.SemExtArm64Test.incrMmioArm64_read32_step
 
 end LeanQbeTest.T.SemExtArm64Test
 end

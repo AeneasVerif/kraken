@@ -14,6 +14,7 @@ import LeanQbe.T.Examples.Vibesat.Proofs.Cardinality.vibesat_card_refute
 import LeanQbe.T.Examples.Vibesat.Proofs.Cardinality
 import LeanQbe.T.Examples.Vibesat.Proofs.Full
 import Kraken.Mem
+import LeanQbe.T.Native.Std3Guard
 
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.Examples.Vibesat.Src.Cardinality
@@ -181,12 +182,12 @@ private def runVibesatSolveBytes (cnf : String) (fuel : BitVec 64 := 1000#64) :
 
 /-! ## 3. Single-Line Axiom Audit (`<= std3`, `0` sorry) -/
 
-#print axioms LeanQbe.T.Examples.Vibesat.Proofs.Cardinality.amo_pigeonhole_unsat
-#print axioms LeanQbe.T.Examples.Vibesat.Proofs.Cardinality.vibesat_card_uf_find_wp
-#print axioms LeanQbe.T.Examples.Vibesat.Proofs.Cardinality.vibesat_card_refute_wp
-#print axioms LeanQbe.T.Examples.Vibesat.Proofs.Cardinality.cert
-#print axioms LeanQbe.T.Examples.Vibesat.Proofs.Full.vibesatHostModule_ok
-#print axioms LeanQbe.T.Examples.Vibesat.Proofs.Full.vibesat_solve_bytes_unsat
-#print axioms LeanQbe.T.Examples.Vibesat.Proofs.Full.vibesat_unsat_nv
+#assert_std3 LeanQbe.T.Examples.Vibesat.Proofs.Cardinality.amo_pigeonhole_unsat
+#assert_std3 LeanQbe.T.Examples.Vibesat.Proofs.Cardinality.vibesat_card_uf_find_wp
+#assert_std3 LeanQbe.T.Examples.Vibesat.Proofs.Cardinality.vibesat_card_refute_wp
+#assert_std3 LeanQbe.T.Examples.Vibesat.Proofs.Cardinality.cert
+#assert_std3 LeanQbe.T.Examples.Vibesat.Proofs.Full.vibesatHostModule_ok
+#assert_std3 LeanQbe.T.Examples.Vibesat.Proofs.Full.vibesat_solve_bytes_unsat
+#assert_std3 LeanQbe.T.Examples.Vibesat.Proofs.Full.vibesat_unsat_nv
 
 end LeanQbeTest.T.VibesatCardinalityTest

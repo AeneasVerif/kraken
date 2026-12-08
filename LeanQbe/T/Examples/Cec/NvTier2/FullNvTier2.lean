@@ -11,9 +11,9 @@ import LeanQbe.T.FlatLemmas
 /-!
 # Sharded Kernel-Verified `xor6` Tier-2 Kissat NV Witness (`Cec.NvTier2.FullNvTier2`)
 
-Composes the 29 checkpointed `NvKit.Shard` shards (`109,840` IR steps total, `d = 6` `560,160` B
+Composes the 32 checkpointed `NvKit.Shard` shards (`110,008` IR steps total, `d = 6` `560,160` B
 slab, delta `WSlab.patchWords` checkpoints, `<= 3.6 GiB` peak RSS) with the zero-hypothesis
-114-function `cecTier2UTbl_compiles` certificate to establish a closed, arch-free, `<= std3`
+113-function `cecTier2UTbl_compiles` certificate to establish a closed, arch-free, `<= std3`
 Tier-2 Kissat non-vacuity witness for `cec_check_bytes` on `xor6` (`0` `Kissat.Proof.*` and
 `0` `Cec.Proofs.*` imports):
 
@@ -64,22 +64,22 @@ public section
   [cecTier2ProbPtr.toNat, cecTier2ProbLen.toNat, cecTier2HintsPtr.toNat,
     cecTier2HintsLen.toNat, cecTier2WorkPtr.toNat, cecTier2WorkCap.toNat]
 
-/-- Final post-state `WSlab` of `cec_check_bytes` on `xor6` (`3`-word delta from `shard29Out`). -/
+/-- Final post-state `WSlab` of `cec_check_bytes` on `xor6` (matching `shard32Out`). -/
 @[expose] def cecTier2OutSlab : WSlab :=
-  shard29Out.patchWords [(26, 4252), (49, 1), (77, 11)]
+  shard32Out
 
-private theorem shard30_eval :
-    interpUMemo 4 cecTier2UTbl [shard29Memo] 953 [] (pushListRev cecTier2UArgs []) uf_555
+private theorem shard33_eval :
+    interpUMemo 4 cecTier2UTbl [shard32Memo] 953 [] (pushListRev cecTier2UArgs []) uf_519
       cecTier2InitSlab = some ([20], cecTier2OutSlab) := by
   t_kernel_rfl
 
 /-- Top-level checkpointed `USlabRun` certificate for `cec_check_bytes` on `xor6` (`rc = 20`,
-`109,840` IR steps across 29 checkpointed shards, Tier-1 Kitten timeout → Tier-2 Kissat UNSAT). -/
+`110,008` IR steps across 32 checkpointed shards, Tier-1 Kitten timeout → Tier-2 Kissat UNSAT). -/
 theorem cecTier2_run :
     USlabRun cecRawMod "cec_check_bytes" [i64, i64, i64, i64, i64, i64] [i64]
       cecTier2UArgs cecTier2InitSlab [20] cecTier2OutSlab :=
-  USlabRun.of_interpUMemo_singleton cecTier2UTbl_compiles (e := shard29Memo)
-    (by t_kernel_rfl) shard29_run (fnId := 555) (by t_kernel_rfl) rfl shard30_eval
+  USlabRun.of_interpUMemo_singleton cecTier2UTbl_compiles (e := shard32Memo)
+    (by t_kernel_rfl) shard32_run (fnId := 519) (by t_kernel_rfl) rfl shard33_eval
 
 /-- Tier-1 Kitten timeout sub-call witness: `cec_cone_refute_kitten` executes on `xor6` at
 `tick_lim = 1` and returns `false` (`[0]`). -/
@@ -103,11 +103,11 @@ theorem cecTier2_kissat_refute_run :
   shard28_run
 
 /-- Negative witness: after `cec_cone_refute_kitten` times out (`shard1Memo`), removing
-`cec_cone_refute_kissat` (fn `535`) from `cecTier2UTbl` causes `cec_cone_refute` to fail
+`cec_cone_refute_kissat` (fn `499`) from `cecTier2UTbl` causes `cec_cone_refute` to fail
 (`= none`), confirming Tier-2 Kissat fallback is required. -/
 theorem cecTier2_without_kissat_fails :
-    interpUMemo 4 (utblErase 4 cecTier2UTbl 535) [shard1Memo] 944 []
-      (pushListRev shard29Args []) uf_536 shard29In = none := by
+    interpUMemo 4 (utblErase 4 cecTier2UTbl 499) [shard1Memo] 944 []
+      (pushListRev shard29Args []) uf_500 shard29In = none := by
   t_kernel_rfl
 
 private theorem cecTier2_out_base : cecTier2OutSlab.base = cecTier2ProbPtr.toNat := by t_kernel_rfl

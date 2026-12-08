@@ -14,10 +14,7 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2cHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.WPLemmas
-import LeanQbe.T.Logic.Rules
-import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 
 /-!
 # WP Soundness Proofs for `frat_bn_gcd`, `frat_bn_reduce_and_store`, and `frat_bn_swap_num_den`
@@ -34,8 +31,7 @@ namespace LeanQbe.T.Examples.GrindCheckers.Field.Proofs
 
 open Std.ExtHashMap
 open LeanQbe.T
-open scoped LeanQbe.T.FC
-open LeanQbe.T.ProofKit
+open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.LeanLCNF.Runtime.Ref
 open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum

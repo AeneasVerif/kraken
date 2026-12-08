@@ -5,6 +5,8 @@ import LeanQbe.T.RegaLemmas
 import LeanQbe.T.Bedrock2.Phoas
 import LeanQbe.T.ZeroPeelLemmas1
 import Kraken.Mem
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
 
 /-!
 # `Rega` Litmus Witnesses (`*_nonvacuous`) and `lowerFn_correct` Hooks
@@ -451,21 +453,21 @@ theorem addrSib_nonvacuous :
   returns_of_check (by t_kernel_rfl) 1000 (mkSt_rel (initMem_rel _ (by t_kernel_rfl)))
     (by t_kernel_rfl)
 
-#print axioms branches_nonvacuous
-#print axioms loop_nonvacuous
-#print axioms evenOdd_nonvacuous
-#print axioms nested_nonvacuous
-#print axioms pairLoop_nonvacuous
-#print axioms vecLoop_nonvacuous
-#print axioms carryCall_nonvacuous
-#print axioms bits8_nonvacuous
-#print axioms cmpJcc_nonvacuous
-#print axioms adcChain_nonvacuous
-#print axioms adcxAdox_nonvacuous
-#print axioms cfLoop_nonvacuous
-#print axioms addrDisp_nonvacuous
-#print axioms addrCall_nonvacuous
-#print axioms addrSib_nonvacuous
+#assert_std3 branches_nonvacuous
+#assert_std3 loop_nonvacuous
+#assert_std3 evenOdd_nonvacuous
+#assert_std3 nested_nonvacuous
+#assert_std3 pairLoop_nonvacuous
+#assert_std3 vecLoop_nonvacuous
+#assert_std3 carryCall_nonvacuous
+#assert_std3 bits8_nonvacuous
+#assert_std3 cmpJcc_nonvacuous
+#assert_std3 adcChain_nonvacuous
+#assert_std3 adcxAdox_nonvacuous
+#assert_std3 cfLoop_nonvacuous
+#assert_std3 addrDisp_nonvacuous
+#assert_std3 addrCall_nonvacuous
+#assert_std3 addrSib_nonvacuous
 
 /-! ## 5. Host Facts for the `lowerFn_correct` Hooks (`IsInfixAt`, `LabelsUnique`, `Defined`) -/
 
@@ -601,9 +603,9 @@ theorem cfLoop_hook : HookHyps hostCfLoop hintsCfLoop {} fnCfLoop codeCfLoop 0 0
 /-- `inc` is `Defined` in the `carryCall` host (needed by `FnSpec`'s callee hypotheses). -/
 theorem inc_defined : litmusTarget.Defined hostCarryCall "inc" := ⟨0, carryCall_layout.2.2⟩
 
-#print axioms cfLoop_hook
-#print axioms carryCall_hook
-#print axioms inc_defined
+#assert_std3 cfLoop_hook
+#assert_std3 carryCall_hook
+#assert_std3 inc_defined
 
 /-! ## 7. End-to-End Litmus Correctness (`Rega.lowerFn_correct` → `Target.FnSpec`) -/
 
@@ -703,18 +705,18 @@ theorem carryCall_correct (hΓ : Γ "inc" [i64] [i64] = Func.spec Γ fnInc.body)
 
 end Correct
 
-#print axioms Rega.lowerFn_correct
-#print axioms Rega.lowerExpr_correct
-#print axioms Rega.lowerFn_labelsUnique
-#print axioms cfLoop_correct
-#print axioms adcxAdox_correct
-#print axioms carryCall_correct
-#print axioms vecLoop_correct
-#print axioms evenOdd_correct
-#print axioms addrDisp_correct
-#print axioms addrCall_correct
-#print axioms addrSib_correct
-#print axioms Rega.elideRegOp?_ok
+#assert_std3 Rega.lowerFn_correct
+#assert_std3 Rega.lowerExpr_correct
+#assert_std3 Rega.lowerFn_labelsUnique
+#assert_std3 cfLoop_correct
+#assert_std3 adcxAdox_correct
+#assert_std3 carryCall_correct
+#assert_std3 vecLoop_correct
+#assert_std3 evenOdd_correct
+#assert_std3 addrDisp_correct
+#assert_std3 addrCall_correct
+#assert_std3 addrSib_correct
+#assert_std3 Rega.elideRegOp?_ok
 
 section LazyTrunc
 

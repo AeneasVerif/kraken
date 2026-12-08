@@ -5,10 +5,12 @@ public import LeanQbe.T.Examples.LinkRec
 public import LeanQbeTest.T.LinkRecTest
 import LeanQbe.T.MainSplice
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Main
 meta import LeanQbe.T.Examples.LinkRec
 meta import LeanQbeTest.T.RegaLitmusTarget
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Tests for Well-Founded SCC Module Linking
@@ -546,42 +548,22 @@ theorem ack_litmus_2_2 :
 
 /-! ## 4. Single-Line Axiom Audit -/
 
-#print axioms LeanQbe.T.LinkScc.Env.ofModuleScc_empty_off_sig
-#print axioms LeanQbe.T.LinkScc.Env.ofModuleScc_empty_off_extern_sig
-#print axioms LeanQbe.T.LinkScc.Env.ofModuleScc_empty_undeclared
-#print axioms LeanQbe.T.LinkScc.Env.stepIdx_le_ofModuleScc
-#print axioms LeanQbe.T.LinkScc.Env.sound_scc_at
-#print axioms LeanQbe.T.LinkScc.Env.sound_scc
-#print axioms LeanQbe.T.LinkScc.moduleSccOk_of_step
-#print axioms LeanQbe.T.LinkScc.Env.sound_scc_idx
-#print axioms LeanQbe.T.LinkScc.defined_of_compileModuleRecAux
-#print axioms LeanQbe.T.LinkScc.compileScc_sound
-#print axioms LeanQbe.T.LinkScc.link_scc_compiled
-#print axioms LeanQbe.T.LinkScc.link_scc_compiled_le
-#print axioms LeanQbe.T.LinkScc.link_scc_compiled_host
-#print axioms LeanQbe.T.LinkScc.link_scc_compiled_src
-#print axioms LeanQbe.T.LinkScc.link_scc_compiled_src_noExit
-#print axioms LeanQbe.T.LinkScc.link_scc_export
-#print axioms LeanQbe.T.LinkScc.link_scc_export_restrict
-#print axioms LeanQbe.T.LinkScc.link_scc_export_host
-#print axioms LeanQbe.T.LinkScc.link_scc_export_src_noExit
-#print axioms LeanQbe.T.LinkScc.link_rec_of_scc
-#print axioms evenOdd_moduleSccOk
-#print axioms isEven_exportScc_fnSpec
-#print axioms isEven_exportScc_4
-#print axioms paritySum_wf
-#print axioms paritySumMod_checkCyclic
-#print axioms paritySumMod_sccOrder
-#print axioms paritySum_check
-#print axioms paritySumCombined_progSmall
-#print axioms paritySumCombined_labelsUnique
-#print axioms paritySum_linked_fnSpec
-#print axioms isEven_link_rec_scc
-#print axioms ackFn_wf
-#print axioms ackMod_checkCyclic
-#print axioms ack_litmus_check
-#print axioms ackMod_moduleSccOk
-#print axioms ack_litmus_fnSpec
-#print axioms ack_litmus_2_2
+#assert_std3 LeanQbe.T.LinkScc.Env.ofModuleScc_empty_off_sig
+#assert_std3 LeanQbe.T.LinkScc.Env.ofModuleScc_empty_off_extern_sig
+#assert_std3 LeanQbe.T.LinkScc.Env.ofModuleScc_empty_undeclared
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``LeanQbe.T.LinkScc.Env.stepIdx_le_ofModuleScc, ``LeanQbe.T.LinkScc.Env.sound_scc_at,
+  ``LeanQbe.T.LinkScc.Env.sound_scc, ``LeanQbe.T.LinkScc.moduleSccOk_of_step,
+  ``LeanQbe.T.LinkScc.Env.sound_scc_idx, ``LeanQbe.T.LinkScc.defined_of_compileModuleRecAux,
+  ``LeanQbe.T.LinkScc.compileScc_sound, ``LeanQbe.T.LinkScc.link_scc_compiled,
+  ``LeanQbe.T.LinkScc.link_scc_compiled_le, ``LeanQbe.T.LinkScc.link_scc_compiled_host,
+  ``LeanQbe.T.LinkScc.link_scc_compiled_src, ``LeanQbe.T.LinkScc.link_scc_compiled_src_noExit,
+  ``LeanQbe.T.LinkScc.link_scc_export, ``LeanQbe.T.LinkScc.link_scc_export_restrict,
+  ``LeanQbe.T.LinkScc.link_scc_export_host, ``LeanQbe.T.LinkScc.link_scc_export_src_noExit,
+  ``LeanQbe.T.LinkScc.link_rec_of_scc, ``evenOdd_moduleSccOk, ``isEven_exportScc_fnSpec,
+  ``isEven_exportScc_4, ``paritySum_wf, ``paritySumMod_checkCyclic, ``paritySumMod_sccOrder,
+  ``paritySum_check, ``paritySumCombined_progSmall, ``paritySumCombined_labelsUnique,
+  ``paritySum_linked_fnSpec, ``isEven_link_rec_scc, ``ackFn_wf, ``ackMod_checkCyclic,
+  ``ack_litmus_check, ``ackMod_moduleSccOk, ``ack_litmus_fnSpec, ``ack_litmus_2_2]
 
 end LeanQbeTest.T.LinkSccTest

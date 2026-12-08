@@ -6,6 +6,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbeTest.T.FrameCalc.Budget
 meta import LeanQbeTest.T.FrameCalc.Budget
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # `wnf_omega` and `wnf` Production-Hardening Tests (FrameCalc V2.5 A1)
@@ -272,16 +273,6 @@ theorem sym_ftactic_wnf_omega (Γ : Env) (X : XPost) (p : BitVec 64) (v : BitVec
 
 /-! ## 5. Axiom check (`<= std3`) -/
 
-open Lean in
-#eval show CoreM Unit from do
-  let std3 : List Name := [``propext, ``Classical.choice, ``Quot.sound]
-  let thms : List Name := [
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
     ``wnf_omega_multi_hyps, ``bv8_xor_setWidth32,
     ``vin1_finish_sub_div, ``search_double_sub, ``sym_ftactic_wnf_omega]
-  for thm in thms do
-    let axs ← collectAxioms thm
-    for ax in axs do
-      unless ax ∈ std3 do
-        throwError "disallowed axiom {ax} in {thm}"
-
-end FCWnfOmegaTest

@@ -382,7 +382,7 @@ def render_fidelity_obj_shard(
     dir_nm = "Amd64" if is_x64 else "Arm64"
     targ = "x64Target" if is_x64 else "armTarget"
     imports = [
-        "public import LeanQbe.T.MainCertSeg",
+        "public import LeanQbe.T.MainCertSegApi",
         f"public import LeanQbe.T.{dir_nm}.TargLemmas",
     ]
     has_heavy = False

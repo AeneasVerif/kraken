@@ -68,6 +68,11 @@ open Kraken
       ⟨⟨"MOVSXD", false, [0x63], none, some false, none, none, false, some true, 0, .none⟩,
         0, false, false, false, [.reg64R, .mem]⟩
 
+@[simp] theorem movsxDesc_iclass_ne_adx (ws : Width) (w64 m : Bool) :
+    ((movsxDesc ws w64 m).key.iclass == "ADCX") = false ∧
+    ((movsxDesc ws w64 m).key.iclass == "ADOX") = false := by
+  cases ws <;> cases w64 <;> cases m <;> decide
+
 private theorem movDescs_ok :
     (let c := [ruleChunk14, ruleChunk15]
      [false, true].all (fun w8 =>
@@ -849,6 +854,7 @@ theorem encodeMovsxOp_sound {w wSrc : Width} {dst : Dst w} {src : RegOrMem wSrc}
         obtain ⟨o0, o1, hopsEq, ho0, ho1⟩ := nonSuppOps_2 hroles2
         have heosz : Width.W64 ≠ .W8 → env₂.get "EOSZ" = widthEosz .W64 := fun _ => by
           have he := hfin.1.2.2.2.2.2.1 (by simp [movsxDesc, hism])
+          simp only [hism, movsxDesc] at he
           rw [he]; exact expectedEosz_mkRex .W64 false (regHi1 rd) (rmRexXB (.reg r32)).1
             (rmRexXB (.reg r32)).2 (rmNeed8 .W32 (.reg r32)) (by decide)
         have hrexb : env₂.get "REXB" = (if regHi1 r32 then 1 else 0) := by
@@ -862,7 +868,7 @@ theorem encodeMovsxOp_sound {w wSrc : Width} {dst : Dst w} {src : RegOrMem wSrc}
             (fun hbad => by cases hbad),
           trivial,
           roleOp_reg_fixedW_matches (role := .regzB) (resolveReg64_spec hr32)
-            ⟨rfl, ho1, hrexb, hrmEq⟩⟩
+            ⟨rfl, by rw [heosz (by decide)]; decide, ho1, hrexb, hrmEq⟩⟩
       | mem sa =>
         obtain ⟨ma, hma, hpS⟩ := resolveRm_mem_eq hs
         have hism : isMem = true := by simp [isMem, isMemRm, hpS]
@@ -880,8 +886,8 @@ theorem encodeMovsxOp_sound {w wSrc : Width} {dst : Dst w} {src : RegOrMem wSrc}
           exact (mem_width_of_evalForm hfw (by rw [hopsEq]; simp) hm).trans
             (movsxDesc_memWidth .W32 true true)
         have he3 : env₂.get "EOSZ" = 3 := by
-          simpa [pkt, mkRex?, expectedEosz] using
-            hfin.1.2.2.2.2.2.1 (by simp [movsxDesc, hism])
+          have he := hfin.1.2.2.2.2.2.1 (by simp [movsxDesc, hism])
+          simpa [d, hism, movsxDesc, pkt, mkRex?, expectedEosz] using he
         exact ⟨Or.inr (Or.inr ⟨rfl, rfl⟩), _, hxd, rfl,
           (by simp [movsxDesc, hism, width_beq_refl .W32]),
           hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2, hoszRep.1, o0, o1, hopsEq,

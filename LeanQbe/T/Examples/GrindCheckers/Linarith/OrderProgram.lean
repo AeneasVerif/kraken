@@ -10,7 +10,7 @@ public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Module
 public import LeanQbe.T.Wf
-meta import LeanQbe.T.Frontend.C0
+import LeanQbe.T.Examples.GrindCheckers.Common.Elab
 
 /-!
 # `GrindCheckers.Linarith.OrderProgram`: Direct Verified C0 Bellman-Ford Negative-Cycle Solver
@@ -35,13 +35,7 @@ open Std.ExtHashMap LeanQbe.T LeanQbe.T.Frontend.C0
 
 @[expose] public section
 
-local elab "order_c0! " pfx:ident src:str : command => do
-  let srcId := Lean.mkIdent (pfx.getId.appendAfter "_src")
-  Lean.Elab.Command.elabCommand (← `(def $srcId : String := $src))
-  LeanQbe.T.Frontend.C0.elabC0Module (some pfx.getId) src.getString
-    (forceExpose := true) (emitWf := true)
-
-order_c0! ordC0 "
+grind_c0! ordC0 "
 void order_zero(u64 *dist, u64 n) {
   u64 i = 0ULL;
   while (i < n) {

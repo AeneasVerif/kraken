@@ -131,11 +131,10 @@ public theorem cec_cone_dimacs_bytes_wp (Γ : Env)
                       ← decLenNat_eq_natToBytes_length, hnc_to,
                       show (8 : BitVec 64) = BitVec.ofNat 64 8 from rfl, ← BitVec.ofNat_add]
                 · tactic => rw [Std.ExtHashMap.sep_emp]
-            · rename_i J2 st ml hinv_lp hml _ih
+            · rename_i J2 st ml hml _ih hi_le htot
               rw [Std.ExtHashMap.sep_emp] at hml
               subst hml
               rcases st with ⟨tot, i, ⟨⟩⟩
-              rcases hinv_lp with ⟨hi_le, htot⟩
               dsimp only at hi_le htot
               sym =>
                 fstep; fstep

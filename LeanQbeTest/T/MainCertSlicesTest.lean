@@ -1,6 +1,6 @@
 module
 
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertInline
 import LeanQbe.T.Amd64.TargLemmas
 import LeanQbe.T.Amd64.KissatAbi
@@ -15,9 +15,10 @@ import LeanQbe.T.FlatLemmas
 import Kraken.Mem
 import Kraken.Separation
 import LeanQbe.T.MainCertSegElab
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.MainCertInline
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbeTest.T.Common.Fixtures
 meta import LeanQbe.T.MainHints
 
@@ -518,20 +519,20 @@ abbrev ax_m6nv_sep := @m6NvPayload_sep
 abbrev ax_m6nv_bound := @m6Nv_unsat_bound
 abbrev ax_sep_eq := @sep_exists_eq
 
-#print axioms ax_slices
-#print axioms ax_compiled
-#print axioms ax_inl
-#print axioms ax_inl_comp
-#print axioms ax_main_run
-#print axioms ax_inl_run
-#print axioms ax_abi_solve5
-#print axioms ax_pkg_fnspec
-#print axioms ax_pkg_unsat
-#print axioms ax_pkg_correct
-#print axioms ax_pkg_nv
-#print axioms ax_pkg_run
-#print axioms ax_m6nv_sep
-#print axioms ax_m6nv_bound
-#print axioms ax_sep_eq
+#assert_std3 ax_slices
+#assert_std3 ax_compiled
+#assert_std3 ax_inl
+#assert_std3 ax_inl_comp
+#assert_std3 ax_main_run
+#assert_std3 ax_inl_run
+#assert_std3 ax_abi_solve5
+#assert_std3 ax_pkg_fnspec
+#assert_std3 ax_pkg_unsat
+#assert_std3 ax_pkg_correct
+#assert_std3 ax_pkg_nv
+#assert_std3 ax_pkg_run
+#assert_std3 ax_m6nv_sep
+#assert_std3 ax_m6nv_bound
+#assert_std3 ax_sep_eq
 
 end LeanQbeTest.T.MainCertSlicesTest

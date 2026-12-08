@@ -9,6 +9,7 @@ import LeanQbe.T.Examples.BignumProg
 import LeanQbe.T.Examples.ChaChaProg
 import LeanQbe.T.Examples.LratBytesProg
 import LeanQbe.T.MainHints
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Arm64.PrintAlign
 meta import LeanQbe.T.Arm64.AsmV2.ElfLower
 meta import LeanQbe.T.Arm64.Isa
@@ -128,7 +129,7 @@ private def compileArmFns (fns : List Fn) : List Directive :=
         (fun l => l.offset % 16 == 0)
     | .error _ => false
 
-#print axioms LeanQbe.T.Arm64.AsmV2.lowerDirectives_sound
-#print axioms LeanQbe.T.Arm64.AsmV2.lowerDirectives_closed_sound
+#assert_std3 LeanQbe.T.Arm64.AsmV2.lowerDirectives_sound
+#assert_std3 LeanQbe.T.Arm64.AsmV2.lowerDirectives_closed_sound
 
 end LeanQbeTest.T.PrintAlignArm64Test

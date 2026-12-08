@@ -8,6 +8,7 @@ import LeanQbe.T.Bootstrap0.Mod0
 import LeanQbe.T.Bootstrap0.Splice0
 import LeanQbe.T.Amd64.Targ
 import LeanQbeBootstrap0Test.Bootstrap0CleanTest
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Bootstrap0.Codec0
 meta import LeanQbe.T.Bootstrap0.Codec0Lemmas
 meta import LeanQbeBootstrap0Test.Dummies0
@@ -15,7 +16,7 @@ meta import LeanQbe.T.Bootstrap0.Bridge0
 meta import LeanQbe.T.Bootstrap0.Mod0
 meta import LeanQbe.T.Bootstrap0.Splice0
 meta import LeanQbe.T.MainHints
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbeBootstrap0Test.Bootstrap0CleanTest
 
 /-!
@@ -173,12 +174,12 @@ private def maxDirsOf (stats : List (Sym × Nat)) : Nat :=
 
 /-! ## 5. Single-Line Axiom Audit -/
 
-#print axioms LeanQbe.T.Bootstrap0.mod0Bounded_of_check
-#print axioms LeanQbe.T.Bootstrap0.decodeMod0_encodeMod0
-#print axioms LeanQbe.T.Bootstrap0.decodeMod0_some_bounded
-#print axioms LeanQbe.T.Bootstrap0.encodeMod0_decodeMod0
-#print axioms LeanQbe.T.Bootstrap0.encodeMod0_inj
-#print axioms LeanQbe.T.Bootstrap0.decodeMod0_inj
-#print axioms LeanQbe.T.Bootstrap0.decodeMod0_encodeMod0_iff
+#assert_std3 LeanQbe.T.Bootstrap0.mod0Bounded_of_check
+#assert_std3 LeanQbe.T.Bootstrap0.decodeMod0_encodeMod0
+#assert_std3 LeanQbe.T.Bootstrap0.decodeMod0_some_bounded
+#assert_std3 LeanQbe.T.Bootstrap0.encodeMod0_decodeMod0
+#assert_std3 LeanQbe.T.Bootstrap0.encodeMod0_inj
+#assert_std3 LeanQbe.T.Bootstrap0.decodeMod0_inj
+#assert_std3 LeanQbe.T.Bootstrap0.decodeMod0_encodeMod0_iff
 
 end LeanQbeBootstrap0Test.Codec0Test

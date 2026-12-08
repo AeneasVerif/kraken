@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Cec.Ref.Miter
 public import LeanQbe.T.Examples.Cec.Model.Strash
 public import LeanQbe.T.Examples.Cec.Model.Checker
 public import LeanQbe.T.Examples.Cec.Seq.Aiger
+import LeanQbe.T.Examples.Cec.Seq.AigGrind
 
 /-!
 # Verified Local-Cone DPLL `SatOracle` & Checked AIG Bit-Vector Operators (`Cec.BvAigOps`)
@@ -33,6 +34,7 @@ namespace LeanQbe.T.Examples.Cec
 
 open Std.Sat
 open Std.Tactic.BVDecide
+open scoped LeanQbe.T.Examples.Cec.Seq.AigGrind
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Model
@@ -205,30 +207,29 @@ structure VecWf (g : Aig) (w : Nat) (lits : Array UInt32) : Prop where
 def VecEval {w : Nat} (g : Aig) (ρ : Nat → Bool) (lits : Array UInt32) (v : BitVec w) : Prop :=
   ∀ j (_hj : j < w), g.evalLit ρ (lits.getD j 0) = v.getLsbD j
 
-theorem LitWf.zero (g : Aig) : LitWf g 0 := by
+@[scoped grind .] theorem LitWf.zero (g : Aig) : LitWf g 0 := by
   unfold LitWf; simp; omega
 
-theorem LitWf.one (g : Aig) : LitWf g 1 := by
+@[scoped grind .] theorem LitWf.one (g : Aig) : LitWf g 1 := by
   unfold LitWf; simp; omega
 
-theorem LitWf.xor1 {g : Aig} {l : UInt32} (hl : LitWf g l) : LitWf g (l ^^^ 1) := by
-  unfold LitWf at hl ⊢
-  rwa [u32_lsr1_xor1]
+@[scoped grind .] theorem LitWf.xor1 {g : Aig} {l : UInt32} (hl : LitWf g l) :
+    LitWf g (l ^^^ 1) := by
+  unfold LitWf at hl ⊢; aig_step_grind
 
-theorem LitWf.extend {g g' : Aig} {l : UInt32} (hext : g ≤ g') (hl : LitWf g l) : LitWf g' l := by
-  unfold LitWf at hl ⊢
-  have h1 := hext.1; have h2 := hext.2.1; omega
+@[scoped grind .] theorem LitWf.extend {g g' : Aig} {l : UInt32} (hext : g ≤ g') (hl : LitWf g l) :
+    LitWf g' l := by
+  unfold LitWf at hl ⊢; aig_step_grind
 
-theorem VecWf.extend {g g' : Aig} {w : Nat} {lits : Array UInt32}
+@[scoped grind .] theorem VecWf.extend {g g' : Aig} {w : Nat} {lits : Array UInt32}
     (hext : g ≤ g') (hv : VecWf g w lits) : VecWf g' w lits :=
   ⟨hv.sz, fun j hj => hv.bd j hj |>.extend hext⟩
 
-theorem VecEval.extend {w : Nat} {g g' : Aig} {ρ : Nat → Bool} {lits : Array UInt32} {v : BitVec w}
+@[scoped grind .] theorem VecEval.extend {w : Nat} {g g' : Aig} {ρ : Nat → Bool}
+    {lits : Array UInt32} {v : BitVec w}
     (hext : g ≤ g') (hwf : VecWf g w lits) (hev : VecEval g ρ lits v) :
-    VecEval g' ρ lits v := by
-  intro j hj
-  rw [Aig.evalLit_extend_node hext (hwf.bd j hj)]
-  exact hev j hj
+    VecEval g' ρ lits v := fun j hj => by
+  have := hwf.bd j hj; unfold LitWf at this; have := hev j hj; aig_step_grind
 
 /-- Checked canonical AND constructor (`l ≤ r`) enforcing `< aigerMaxM`. -/
 def mkAndChecked (g : Aig) (a b : UInt32) : Option (Aig × UInt32) :=
@@ -303,14 +304,10 @@ theorem mkOrChecked_ok {g g' : Aig} {a b out : UInt32}
     g ≤ g' ∧ BlastAigWf g' ∧ LitWf g' out ∧
     (∀ ρ, g'.evalLit ρ out = (g.evalLit ρ a || g.evalLit ρ b)) := by
   unfold mkOrChecked at hm
-  rcases h1 : mkAndChecked g (a ^^^ 1) (b ^^^ 1) with _ | ⟨g1, n⟩
-  · simp [h1] at hm
-  simp only [h1, Option.some.injEq, Prod.mk.injEq] at hm
-  rcases hm with ⟨rfl, rfl⟩
+  rcases h1 : mkAndChecked g (a ^^^ 1) (b ^^^ 1) with _ | ⟨g1, n⟩; · simp [h1] at hm
+  simp only [h1, Option.some.injEq, Prod.mk.injEq] at hm; rcases hm with ⟨rfl, rfl⟩
   obtain ⟨hext, hwf1, hn, hev⟩ := mkAndChecked_ok hg ha.xor1 hb.xor1 h1
-  refine ⟨hext, hwf1, hn.xor1, fun ρ => ?_⟩
-  rw [Aig.evalLit_xor_one, hev ρ, Aig.evalLit_xor_one, Aig.evalLit_xor_one]
-  cases g.evalLit ρ a <;> cases g.evalLit ρ b <;> rfl
+  exact ⟨hext, hwf1, hn.xor1, fun ρ => by have := hev ρ; aig_step_grind⟩
 
 /-- Checked XOR constructor (`!(a && b) && !(!a && !b)`). -/
 def mkXorChecked (g : Aig) (a b : UInt32) : Option (Aig × UInt32) :=
@@ -327,23 +324,17 @@ theorem mkXorChecked_ok {g g' : Aig} {a b out : UInt32}
     g ≤ g' ∧ BlastAigWf g' ∧ LitWf g' out ∧
     (∀ ρ, g'.evalLit ρ out = (g.evalLit ρ a ^^ g.evalLit ρ b)) := by
   unfold mkXorChecked at hm
-  rcases h1 : mkAndChecked g a b with _ | ⟨g1, p1⟩
-  · simp [h1] at hm
+  rcases h1 : mkAndChecked g a b with _ | ⟨g1, p1⟩; · simp [h1] at hm
   simp only [h1] at hm
   obtain ⟨he1, hwf1, hp1, hev1⟩ := mkAndChecked_ok hg ha hb h1
-  rcases h2 : mkAndChecked g1 (a ^^^ 1) (b ^^^ 1) with _ | ⟨g2, p2⟩
-  · simp [h2] at hm
+  rcases h2 : mkAndChecked g1 (a ^^^ 1) (b ^^^ 1) with _ | ⟨g2, p2⟩; · simp [h2] at hm
   simp only [h2] at hm
   obtain ⟨he2, hwf2, hp2, hev2⟩ :=
     mkAndChecked_ok hwf1 (ha.extend he1).xor1 (hb.extend he1).xor1 h2
   obtain ⟨he3, hwf3, hout, hev3⟩ :=
     mkAndChecked_ok hwf2 (hp1.extend he2).xor1 hp2.xor1 hm
-  refine ⟨Aig.extends_trans he1 (Aig.extends_trans he2 he3), hwf3, hout, fun ρ => ?_⟩
-  rw [hev3 ρ, Aig.evalLit_xor_one, Aig.evalLit_xor_one,
-    Aig.evalLit_extend_node he2 hp1, hev1 ρ, hev2 ρ,
-    Aig.evalLit_xor_one, Aig.evalLit_xor_one,
-    Aig.evalLit_extend_node he1 ha, Aig.evalLit_extend_node he1 hb]
-  cases g.evalLit ρ a <;> cases g.evalLit ρ b <;> rfl
+  exact ⟨by aig_step_grind, hwf3, hout, fun ρ => by
+    unfold LitWf at ha hb hp1; have := hev1 ρ; have := hev2 ρ; have := hev3 ρ; aig_step_grind⟩
 
 /-- Checked XNOR / BEQ constructor (`!(a ^^ b)`). -/
 def mkBeqChecked (g : Aig) (a b : UInt32) : Option (Aig × UInt32) :=
@@ -357,14 +348,10 @@ theorem mkBeqChecked_ok {g g' : Aig} {a b out : UInt32}
     g ≤ g' ∧ BlastAigWf g' ∧ LitWf g' out ∧
     (∀ ρ, g'.evalLit ρ out = (g.evalLit ρ a == g.evalLit ρ b)) := by
   unfold mkBeqChecked at hm
-  rcases h1 : mkXorChecked g a b with _ | ⟨g1, x⟩
-  · simp [h1] at hm
-  simp only [h1, Option.some.injEq, Prod.mk.injEq] at hm
-  rcases hm with ⟨rfl, rfl⟩
+  rcases h1 : mkXorChecked g a b with _ | ⟨g1, x⟩; · simp [h1] at hm
+  simp only [h1, Option.some.injEq, Prod.mk.injEq] at hm; rcases hm with ⟨rfl, rfl⟩
   obtain ⟨he1, hwf1, hx, hev1⟩ := mkXorChecked_ok hg ha hb h1
-  refine ⟨he1, hwf1, hx.xor1, fun ρ => ?_⟩
-  rw [Aig.evalLit_xor_one, hev1 ρ]
-  cases g.evalLit ρ a <;> cases g.evalLit ρ b <;> rfl
+  exact ⟨he1, hwf1, hx.xor1, fun ρ => by have := hev1 ρ; aig_step_grind⟩
 
 /-- Checked 2:1 MUX / ITE constructor (`(c && t) || (!c && f)`). -/
 def mkIteChecked (g : Aig) (c t f : UInt32) : Option (Aig × UInt32) :=
@@ -381,19 +368,15 @@ theorem mkIteChecked_ok {g g' : Aig} {c t f out : UInt32}
     g ≤ g' ∧ BlastAigWf g' ∧ LitWf g' out ∧
     (∀ ρ, g'.evalLit ρ out = if g.evalLit ρ c then g.evalLit ρ t else g.evalLit ρ f) := by
   unfold mkIteChecked at hm
-  rcases h1 : mkAndChecked g c t with _ | ⟨g1, p1⟩
-  · simp [h1] at hm
+  rcases h1 : mkAndChecked g c t with _ | ⟨g1, p1⟩; · simp [h1] at hm
   simp only [h1] at hm
   obtain ⟨he1, hwf1, hp1, hev1⟩ := mkAndChecked_ok hg hc ht h1
-  rcases h2 : mkAndChecked g1 (c ^^^ 1) f with _ | ⟨g2, p2⟩
-  · simp [h2] at hm
+  rcases h2 : mkAndChecked g1 (c ^^^ 1) f with _ | ⟨g2, p2⟩; · simp [h2] at hm
   simp only [h2] at hm
   obtain ⟨he2, hwf2, hp2, hev2⟩ := mkAndChecked_ok hwf1 (hc.extend he1).xor1 (hf.extend he1) h2
   obtain ⟨he3, hwf3, hout, hev3⟩ := mkOrChecked_ok hwf2 (hp1.extend he2) hp2 hm
-  refine ⟨Aig.extends_trans he1 (Aig.extends_trans he2 he3), hwf3, hout, fun ρ => ?_⟩
-  rw [hev3 ρ, Aig.evalLit_extend_node he2 hp1, hev1 ρ, hev2 ρ,
-    Aig.evalLit_xor_one, Aig.evalLit_extend_node he1 hc, Aig.evalLit_extend_node he1 hf]
-  cases g.evalLit ρ c <;> cases g.evalLit ρ t <;> cases g.evalLit ρ f <;> rfl
+  exact ⟨by aig_step_grind, hwf3, hout, fun ρ => by
+    unfold LitWf at hc hf hp1; have := hev1 ρ; have := hev2 ρ; have := hev3 ρ; aig_step_grind⟩
 
 /-! ## 3. Zero-Gate Pure Wire Operators (`const`, `extract`, `not`, `append`, `replicate`,
     `rotateLeft`, `rotateRight`, `sshiftRight`, `reverse`) -/
@@ -876,29 +859,19 @@ private theorem blastFullAdder_ok {g g' : Aig} {a b cin sumBit cout : UInt32}
   obtain ⟨he2, hg2, hs0, hev2⟩ := mkXorChecked_ok hg1 haxb (hc.extend he1) h2
   rcases h3 : mkAndChecked g2 a b with _ | ⟨g3, ab⟩; · simp [h3] at hm
   simp only [h3] at hm
-  have he12 := Aig.extends_trans he1 he2
-  obtain ⟨he3, hg3, hab, hev3⟩ := mkAndChecked_ok hg2 (ha.extend he12) (hb.extend he12) h3
-  have he23 := Aig.extends_trans he2 he3
-  have he13 := Aig.extends_trans he1 he23
+  obtain ⟨he3, hg3, hab, hev3⟩ :=
+    mkAndChecked_ok hg2 (ha.extend (by aig_step_grind)) (hb.extend (by aig_step_grind)) h3
   rcases h4 : mkAndChecked g3 axb cin with _ | ⟨g4, axbCin⟩; · simp [h4] at hm
   simp only [h4] at hm
-  obtain ⟨he4, hg4, haxbCin, hev4⟩ := mkAndChecked_ok hg3 (haxb.extend he23) (hc.extend he13) h4
+  obtain ⟨he4, hg4, haxbCin, hev4⟩ :=
+    mkAndChecked_ok hg3 (haxb.extend (by aig_step_grind)) (hc.extend (by aig_step_grind)) h4
   rcases h5 : mkOrChecked g4 ab axbCin with _ | ⟨g5, c0⟩; · simp [h5] at hm
-  simp only [h5, Option.some.injEq, Prod.mk.injEq] at hm
-  rcases hm with ⟨rfl, rfl, rfl⟩
+  simp only [h5, Option.some.injEq, Prod.mk.injEq] at hm; rcases hm with ⟨rfl, rfl, rfl⟩
   obtain ⟨he5, hg5, hc0, hev5⟩ := mkOrChecked_ok hg4 (hab.extend he4) haxbCin h5
-  have he35 := Aig.extends_trans he3 (Aig.extends_trans he4 he5)
-  refine ⟨Aig.extends_trans he12 he35, hg5, hs0.extend he35, hc0, fun ρ => ?_⟩
-  have hs_ev : g5.evalLit ρ s0 = ((g.evalLit ρ a ^^ g.evalLit ρ b) ^^ g.evalLit ρ cin) := by
-    rw [Aig.evalLit_extend_node he35 hs0, hev2 ρ, Aig.evalLit_extend_node he1 hc, hev1 ρ]
-  have hc_ev : g5.evalLit ρ c0 =
-      Bool.atLeastTwo (g.evalLit ρ a) (g.evalLit ρ b) (g.evalLit ρ cin) := by
-    rw [hev5 ρ, Aig.evalLit_extend_node he4 hab, hev3 ρ, hev4 ρ,
-      Aig.evalLit_extend_node he23 haxb, hev1 ρ,
-      Aig.evalLit_extend_node he12 ha, Aig.evalLit_extend_node he12 hb,
-      Aig.evalLit_extend_node he13 hc]
-    cases g.evalLit ρ a <;> cases g.evalLit ρ b <;> cases g.evalLit ρ cin <;> rfl
-  exact ⟨hs_ev, hc_ev⟩
+  refine ⟨by aig_step_grind, hg5, hs0.extend (by aig_step_grind), hc0, fun ρ => ?_⟩
+  unfold LitWf at ha hb hc haxb hs0 hab
+  have := hev1 ρ; have := hev2 ρ; have := hev3 ρ; have := hev4 ρ; have := hev5 ρ
+  exact ⟨by aig_step_grind, by unfold Bool.atLeastTwo; aig_step_grind⟩
 
 /-- Ripple-carry `lhs + rhs + cin` returning `(g', sumVec, cout)`. -/
 def blastAddCarryGo (lhs rhs : Array UInt32) :

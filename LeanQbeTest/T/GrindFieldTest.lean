@@ -10,6 +10,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Examples.GrindCheckers.Field.Proc
 meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Arch-Free Verification & Axiom Audit Suite for `GrindCheckers.Field` (`GrindFieldTest`)
@@ -289,13 +290,9 @@ theorem fastinterp_polyqSimple_eq {P : FastInterp.Prog}
 #assert_std3 denote_i64Simple_eq
 #assert_std3 denote_polyqSimple_eq
 
-open Lean Meta in
-run_meta do
-  for thm in [``fieldVerified6, ``field_fastinterp_sound, ``field_fastinterp_rpn_sound,
+run_meta LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
+  [``fieldVerified6, ``field_fastinterp_sound, ``field_fastinterp_rpn_sound,
       ``field_fastinterp_polyq_sound, ``fastinterp_i64Simple_eq,
-      ``fastinterp_polyqSimple_eq] do
-    for ax in ← collectAxioms thm do
-      unless allowedStd3Axioms.contains ax do
-        throwError "{thm}: unexpected axiom outside std3: {ax}"
+      ``fastinterp_polyqSimple_eq]
 
 end LeanQbeTest.T.GrindFieldTest

@@ -86,6 +86,23 @@ def FnFrame (F : Mem 64 → Prop) :
     ∀ args m M Q A, f₁ args m Q A → (Eq m ⋆ F) M →
       f₂ args M (fun v M' => (Q v ⋆ F) M') (fun a M' => (A a ⋆ F) M')
 
+/-- Pointwise monotonicity between two fuel-indexed `RecFnSpec` contracts. -/
+def RecFnMono :
+    ∀ (as : List HareTy) (r : HareTy), RecFnSpec as r → RecFnSpec as r → Prop :=
+  fun _ _ f₁ f₂ => ∀ k args m Q A, f₁ k args m Q A → f₂ k args m Q A
+
+/-- Frame-preserving relation between two fuel-indexed `RecFnSpec` contracts over frame `F`. -/
+def RecFnFrame (F : Mem 64 → Prop) :
+    ∀ (as : List HareTy) (r : HareTy), RecFnSpec as r → RecFnSpec as r → Prop :=
+  fun _ _ f₁ f₂ =>
+    ∀ k args m M Q A, f₁ k args m Q A → (Eq m ⋆ F) M →
+      f₂ k args M (fun v M' => (Q v ⋆ F) M') (fun a M' => (A a ⋆ F) M')
+
+/-- Lift an acyclic `FnTup FnSpec` tuple into `FnTup RecFnSpec` gated at minimum fuel `d`. -/
+def FnTup.liftAt (d : Nat) : {sigs : List FnSig} → FnTup FnSpec sigs → FnTup RecFnSpec sigs
+  | [], () => ()
+  | _ :: _, (S, Ss) => (fun k args m Q A => d ≤ k ∧ S args m Q A, FnTup.liftAt d Ss)
+
 end
 
 /-! ## 2. Separation-Logic Memory Framing for `loadHare` / `storeOkHare` / `storeMemHare` -/
@@ -245,10 +262,7 @@ mutual
         loadHare m t a = some v → loadHare M t a = some v
     | .int _, _, _, h => LeanQbe.T.loadVal_frame hM h
     | .bool, _, _, h => LeanQbe.T.loadVal_frame hM h
-    | .rune, a, v, h => by
-        simp only [loadHare, Option.bind_eq_some_iff] at h ⊢
-        obtain ⟨bits, hl, hv⟩ := h
-        exact ⟨bits, LeanQbe.T.loadVal_frame hM hl, hv⟩
+    | .rune, _, _, h => LeanQbe.T.loadVal_frame hM h
     | .void, _, _, h => h
     | .done, _, _, h => h
     | .never, _, _, h => by cases h
@@ -329,7 +343,7 @@ mutual
         storeOkHare m t a v → (Eq (storeMemHare m t a v) ⋆ F) (storeMemHare M t a v)
     | .int _, _, _, hM, _, v, hok => LeanQbe.T.storeMem_frame hM hok v
     | .bool, _, _, hM, _, v, hok => LeanQbe.T.storeMem_frame hM hok v
-    | .rune, _, _, hM, _, v, hok => LeanQbe.T.storeMem_frame hM hok v.bits
+    | .rune, _, _, hM, _, v, hok => LeanQbe.T.storeMem_frame hM hok v
     | .void, _, _, hM, _, _, _ => hM
     | .done, _, _, hM, _, _, _ => hM
     | .never, _, _, _, _, v, _ => nomatch v
@@ -415,6 +429,30 @@ theorem unwind_frame {F : Mem 64 → Prop} :
   | _ + 1, _ :: _, _ :: _, .cons hd hds, _, _, hK, _, _, hw, hm =>
       hd _ _ (fun _ _ hw' hm' => unwind_frame hds hK hw' hm') _ _ hw hm
 
+theorem unwindIfNever_mono (r : HareTy) {ds₁ ds₂ : List DeferWp}
+    (hds : DeferRel DeferMono ds₁ ds₂)
+    {K₁ K₂ : Mem 64 → Prop} (hK : ∀ m, K₁ m → K₂ m)
+    {m : Mem 64} (hw : unwindIfNever r ds₁ K₁ m) :
+    unwindIfNever r ds₂ K₂ m := by
+  cases r with
+  | never =>
+      dsimp only [unwindIfNever] at hw ⊢
+      rw [← hds.length_eq]
+      exact unwind_mono hds hK hw
+  | _ => exact hK m hw
+
+theorem unwindIfNever_frame {F : Mem 64 → Prop} (r : HareTy) {ds₁ ds₂ : List DeferWp}
+    (hds : DeferRel (DeferFrame F) ds₁ ds₂)
+    {K₁ K₂ : Mem 64 → Prop} (hK : ∀ m M, K₁ m → (Eq m ⋆ F) M → K₂ M)
+    {m M : Mem 64} (hw : unwindIfNever r ds₁ K₁ m) (hm : (Eq m ⋆ F) M) :
+    unwindIfNever r ds₂ K₂ M := by
+  cases r with
+  | never =>
+      dsimp only [unwindIfNever] at hw ⊢
+      rw [← hds.length_eq]
+      exact unwind_frame hds hK hw hm
+  | _ => exact hK m M hw hm
+
 /-! ## 4. Monotonicity of `Expr.Wp` (`Expr.Sim.wp_mono`, `Expr.Wp.mono`, `Func.wp_mono`) -/
 
 mutual
@@ -476,14 +514,13 @@ mutual
               exact hA .indexOob m₂ h2) hR hA h1) hR hA hw
     | _, _, _, _, .sliceStore hs hi hv, _, _, _, _, _, _, _, _, hds, hQ, hR, hA, _, hw =>
         hs.wp_mono hds (fun s _ h1 =>
-          hi.wp_mono hds (fun idx _ h2 =>
-            hv.wp_mono hds (fun v m₃ h3 => by
-              by_cases hlt : idx.toNat < s.len.toNat
-              · simp only [hlt, ↓reduceIte] at h3 ⊢
-                obtain ⟨p, hp, hok, hq⟩ := h3
-                exact ⟨p, hp, hok, hQ () _ hq⟩
-              · simp only [hlt, ↓reduceIte] at h3 ⊢
-                exact hA .indexOob m₃ h3) hR hA h2) hR hA h1) hR hA hw
+          hi.wp_mono hds (fun idx m₂ h2 => by
+            by_cases hlt : idx.toNat < s.len.toNat
+            · simp only [hlt, ↓reduceIte] at h2 ⊢
+              exact hv.wp_mono hds (fun _ _ ⟨p, hp, hok, hq⟩ =>
+                ⟨p, hp, hok, hQ () _ hq⟩) hR hA h2
+            · simp only [hlt, ↓reduceIte] at h2 ⊢
+              exact hA .indexOob m₂ h2) hR hA h1) hR hA hw
     | _, _, _, _, .subslice hs hlo hhi, _, _, _, _, _, _, _, _, hds, hQ, hR, hA, _, hw =>
         hs.wp_mono hds (fun s _ h1 =>
           hlo.wp_mono hds (fun lo _ h2 =>
@@ -537,19 +574,22 @@ mutual
     | _, _, _, _, .abort r, _, _, _, _, _, _, _, _, _, _, _, hA, _, hw => hA r _ hw
     | _, _, _, _, .absurd he, _, _, _, _, _, _, _, _, hds, _, hR, hA, _, hw =>
         he.wp_mono hds (fun v _ => nomatch v) hR hA hw
-    | _, _, _, _, .defer_ hc hb, _, _, _, _, _, _, _, _, hds, hQ, hR, hA, _, hw =>
+    | _, _, _, _, .defer_ (c₁ := c₁) (c₂ := c₂) hc hb, _, _, Q₁, Q₂, _, _, A₁, A₂,
+        hds, hQ, hR, hA, _, hw =>
         let hdm : DeferMono
-            (fun K m' => Expr.Wp [] (fun _ => K) (fun _ => K) _ _ m')
-            (fun K m' => Expr.Wp [] (fun _ => K) (fun _ => K) _ _ m') :=
+            (fun K m' => Expr.Wp [] (fun _ m'' => K m'') neverPost A₁ c₁ m')
+            (fun K m' => Expr.Wp [] (fun _ m'' => K m'') neverPost A₂ c₂ m') :=
           fun _ _ hK _ hw' =>
-            hc.wp_mono .nil (fun _ _ h => hK _ h) (fun _ _ h => hK _ h) hA hw'
+            hc.wp_mono .nil (fun _ _ h => hK _ h) (fun v => nomatch v) hA hw'
         hb.wp_mono (.cons hdm hds)
-          (fun v _ hd => hdm _ _ (fun _ h => hQ v _ h) _ hd) hR hA hw
-    | _, _, _, _, .call hf hes, _, _, _, _, _, _, _, _, hds, hQ, hR, hA, _, hw =>
-        hes.wp_mono hds (fun _ _ ⟨P, E, hcall, hP, hE⟩ =>
-          ⟨P, E, hf _ _ P E hcall,
-            fun v m'' hp => hQ v m'' (hP v m'' hp),
-            fun a m'' he => hA a m'' (hE a m'' he)⟩) hR hA hw
+          (fun v _ hd => hdm (fun m'' => Q₁ v m'') (fun m'' => Q₂ v m'')
+            (fun _ h => hQ v _ h) _ hd) hR hA hw
+    | _, r, _, _, .call hf hes, _, _, _, _, _, _, _, _, hds, hQ, hR, hA, _, hw =>
+        hes.wp_mono hds (fun _ _ h =>
+          unwindIfNever_mono r hds (fun _ ⟨P, E, hcall, hP, hE⟩ =>
+            ⟨P, E, hf _ _ P E hcall,
+              fun v m'' hp => hQ v m'' (hP v m'' hp),
+              fun a m'' he => hA a m'' (hE a m'' he)⟩) h) hR hA hw
 
   theorem ExprList.Sim.wp_mono : {retTy : HareTy} → {ts : List HareTy} →
       {es₁ es₂ : ExprList Val Label FnSpec retTy ts} →
@@ -710,15 +750,14 @@ mutual
     | _, _, _, _, .sliceStore (t := t) hs hi hv, _, _, _, _, _, _, _, _, hds, hQ, hR, hA,
         _, _, hw, hm =>
         hs.wp_frame hds (fun (s : SliceVal) _ _ h1 hm₁ =>
-          hi.wp_frame hds (fun (idx : BitVec 64) _ _ h2 hm₂ =>
-            hv.wp_frame hds (fun v m₃ M₃ h3 hm₃ => by
-              by_cases hlt : idx.toNat < s.len.toNat
-              · simp only [hlt, ↓reduceIte] at h3 ⊢
-                obtain ⟨p, hp, hok, hq⟩ := h3
-                exact ⟨p, hp, storeOkHare_frame hm₃ hok,
-                  hQ () _ _ hq (storeMemHare_frame t hm₃ _ v hok)⟩
-              · simp only [hlt, ↓reduceIte] at h3 ⊢
-                exact hA .indexOob m₃ M₃ h3 hm₃) hR hA h2 hm₂) hR hA h1 hm₁) hR hA hw hm
+          hi.wp_frame hds (fun (idx : BitVec 64) m₂ M₂ h2 hm₂ => by
+            by_cases hlt : idx.toNat < s.len.toNat
+            · simp only [hlt, ↓reduceIte] at h2 ⊢
+              exact hv.wp_frame hds (fun v _ _ ⟨p, hp, hok, hq⟩ hm₃ =>
+                ⟨p, hp, storeOkHare_frame hm₃ hok,
+                  hQ () _ _ hq (storeMemHare_frame t hm₃ _ v hok)⟩) hR hA h2 hm₂
+            · simp only [hlt, ↓reduceIte] at h2 ⊢
+              exact hA .indexOob m₂ M₂ h2 hm₂) hR hA h1 hm₁) hR hA hw hm
     | _, .slice _, _, _, .subslice hs hlo hhi, _, _, _, _, _, _, _, _, hds, hQ, hR, hA,
         _, _, hw, hm =>
         hs.wp_frame hds (fun (s : SliceVal) _ _ h1 hm₁ =>
@@ -784,26 +823,29 @@ mutual
         hA r _ _ hw hm
     | _, _, _, _, .absurd he, _, _, _, _, _, _, _, _, hds, _, hR, hA, _, _, hw, hm =>
         he.wp_frame hds (fun v _ _ => nomatch v) hR hA hw hm
-    | _, _, _, _, .defer_ hc hb, _, _, _, _, _, _, _, _, hds, hQ, hR, hA, _, _, hw, hm =>
+    | _, _, _, _, .defer_ (c₁ := c₁) (c₂ := c₂) hc hb, _, _, Q₁, Q₂, _, _, A₁, A₂,
+        hds, hQ, hR, hA, _, _, hw, hm =>
         let hdf : DeferFrame F
-            (fun K m' => Expr.Wp [] (fun _ => K) (fun _ => K) _ _ m')
-            (fun K M' => Expr.Wp [] (fun _ => K) (fun _ => K) _ _ M') :=
+            (fun K m' => Expr.Wp [] (fun _ m'' => K m'') neverPost A₁ c₁ m')
+            (fun K M' => Expr.Wp [] (fun _ M'' => K M'') neverPost A₂ c₂ M') :=
           fun _ _ hK _ _ hw' hm' =>
             hc.wp_frame .nil (fun _ _ _ h hm'' => hK _ _ h hm'')
-              (fun _ _ _ h hm'' => hK _ _ h hm'') hA hw' hm'
+              (fun v => nomatch v) hA hw' hm'
         hb.wp_frame (.cons hdf hds)
-          (fun v _ _ hd hm' => hdf _ _ (fun _ _ h hm'' => hQ v _ _ h hm'') _ _ hd hm')
+          (fun v _ _ hd hm' => hdf (fun m'' => Q₁ v m'') (fun M'' => Q₂ v M'')
+            (fun _ _ h hm'' => hQ v _ _ h hm'') _ _ hd hm')
           hR hA hw hm
-    | _, _, _, _, .call hf hes, _, _, _, _, _, _, _, _, hds, hQ, hR, hA, _, _, hw, hm =>
-        hes.wp_frame hds (fun _ _ _ ⟨P, E, hcall, hP, hE⟩ hm' =>
-          ⟨fun v M'' => (P v ⋆ F) M'', fun a M'' => (E a ⋆ F) M'',
-            hf _ _ _ P E hcall hm',
-            fun v M'' hpf =>
-              let ⟨m'', hp, hmf⟩ := sep_eq_of_sep hpf
-              hQ v m'' M'' (hP v m'' hp) hmf,
-            fun a M'' hef =>
-              let ⟨m'', he, hmf⟩ := sep_eq_of_sep hef
-              hA a m'' M'' (hE a m'' he) hmf⟩) hR hA hw hm
+    | _, r, _, _, .call hf hes, _, _, _, _, _, _, _, _, hds, hQ, hR, hA, _, _, hw, hm =>
+        hes.wp_frame hds (fun _ _ _ h hm' =>
+          unwindIfNever_frame r hds (fun _ _ ⟨P, E, hcall, hP, hE⟩ hm₁ =>
+            ⟨fun v M'' => (P v ⋆ F) M'', fun a M'' => (E a ⋆ F) M'',
+              hf _ _ _ P E hcall hm₁,
+              fun v M'' hpf =>
+                let ⟨m'', hp, hmf⟩ := sep_eq_of_sep hpf
+                hQ v m'' M'' (hP v m'' hp) hmf,
+              fun a M'' hef =>
+                let ⟨m'', he, hmf⟩ := sep_eq_of_sep hef
+                hA a m'' M'' (hE a m'' he) hmf⟩) h hm') hR hA hw hm
 
   theorem ExprList.Sim.wp_frame {F : Mem 64 → Prop} : {retTy : HareTy} → {ts : List HareTy} →
       {es₁ es₂ : ExprList Val Label FnSpec retTy ts} →
@@ -1072,7 +1114,7 @@ private theorem wp_tryPropArms {retTy : HareTy} {fullOkTs : List HareTy} {ds : L
   | _, _, lift, .err _ _ rest, .inr r, m =>
       wp_tryPropArms lift rest r m
 
-/-- Exact 1-step WP characterization of Hare `?` error propagation (§6.7.32):
+/-- Exact 1-step WP characterization of Hare `?` error propagation (§6.7.31.1–3):
 propagates errors by unwinding `ds` and calling `R`, or yields the unwrapped non-error value. -/
 theorem wp_tryProp {retTy : HareTy} {ts okTs : List HareTy} {ds : List DeferWp}
     {Q : Post (HareTy.unwrapTy okTs)} {R : Post retTy} {A : AbortPost}
@@ -1123,7 +1165,7 @@ private theorem wp_tryAssertArms {retTy : HareTy} {fullOkTs : List HareTy} {ds :
   | _, _, lift, .err _ rest, .inr r, m =>
       wp_tryAssertArms lift rest r m
 
-/-- Exact 1-step WP characterization of Hare `!` error assertion (§6.7.33):
+/-- Exact 1-step WP characterization of Hare `!` error assertion (§6.7.31.4):
 aborts immediately with `.errorAssertFail` (skipping `ds`!) on error, or yields the remainder. -/
 theorem wp_tryAssert {retTy : HareTy} {ts okTs : List HareTy} {ds : List DeferWp}
     {Q : Post (HareTy.unwrapTy okTs)} {R : Post retTy} {A : AbortPost}
@@ -1176,6 +1218,15 @@ theorem store_cell64 {a v0 : BitVec 64} (v : BitVec 64) {R : Mem 64 → Prop} {m
     storeOkHare m .u64 a v ∧ (cell64 a v ⋆ R) (storeMemHare m .u64 a v) :=
   LeanQbe.T.store_cell64 v hm
 
+theorem loadHare_cell_rune {a : BitVec 64} {v : BitVec 32} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (cell (t := i32) a v ⋆ R) m) : loadHare m .rune a = some v :=
+  loadHare_cell_int (it := .u32) hm
+
+theorem store_cell_rune {a : BitVec 64} {v0 : BitVec 32} (v : BitVec 32)
+    {R : Mem 64 → Prop} {m : Mem 64} (hm : (cell (t := i32) a v0 ⋆ R) m) :
+    storeOkHare m .rune a v ∧ (cell (t := i32) a v ⋆ R) (storeMemHare m .rune a v) :=
+  store_cell_int (it := .u32) v hm
+
 theorem loadHare_array64 {base : BitVec 64} {xs : List (BitVec 64)} {i : Nat}
     {R : Mem 64 → Prop} {m : Mem 64} (hi : i < xs.length)
     (hm : (array64 base xs ⋆ R) m) :
@@ -1197,6 +1248,431 @@ theorem store_array64 {base : BitVec 64} {xs : List (BitVec 64)} {i : Nat}
     exact Nat.mul_comm i 8
   rw [hmul]
   exact LeanQbe.T.store_array64 v hi hm
+
+/-! ## 9. Fuel-Indexed Recursive Metatheory (`Expr.WpAt`, `mapFn`, `Module.WpRec`) -/
+
+section MapFnLemmas
+variable {V : HareTy → Type} {L : HareTy → Type}
+  {F₁ F₂ : List HareTy → HareTy → Type}
+
+mutual
+  theorem Expr.mapFn_id : {retTy t : HareTy} → (e : Expr V L F₁ retTy t) →
+      e.mapFn (fun _ _ f => f) = e
+    | _, _, .var _ => rfl
+    | _, _, .const _ => rfl
+    | _, _, .unop _ e => by simp [Expr.mapFn, Expr.mapFn_id e]
+    | _, _, .binop _ e₁ e₂ => by simp [Expr.mapFn, Expr.mapFn_id e₁, Expr.mapFn_id e₂]
+    | _, _, .cast _ e => by simp [Expr.mapFn, Expr.mapFn_id e]
+    | _, _, .isType _ e => by simp [Expr.mapFn, Expr.mapFn_id e]
+    | _, _, .isNull e => by simp [Expr.mapFn, Expr.mapFn_id e]
+    | _, _, .mkTuple es => by simp [Expr.mapFn, ExprList.mapFn_id es]
+    | _, _, .projTuple _ e => by simp [Expr.mapFn, Expr.mapFn_id e]
+    | _, _, .mkStruct _ _ es => by simp [Expr.mapFn, ExprFields.mapFn_id es]
+    | _, _, .projStruct _ e => by simp [Expr.mapFn, Expr.mapFn_id e]
+    | _, _, .mkSlice d l c => by
+        simp [Expr.mapFn, Expr.mapFn_id d, Expr.mapFn_id l, Expr.mapFn_id c]
+    | _, _, .sliceLen e => by simp [Expr.mapFn, Expr.mapFn_id e]
+    | _, _, .sliceCap e => by simp [Expr.mapFn, Expr.mapFn_id e]
+    | _, _, .sliceData e => by simp [Expr.mapFn, Expr.mapFn_id e]
+    | _, _, .deref p => by simp [Expr.mapFn, Expr.mapFn_id p]
+    | _, _, .store p v => by simp [Expr.mapFn, Expr.mapFn_id p, Expr.mapFn_id v]
+    | _, _, .sliceIndex s i => by simp [Expr.mapFn, Expr.mapFn_id s, Expr.mapFn_id i]
+    | _, _, .sliceStore s i v => by
+        simp [Expr.mapFn, Expr.mapFn_id s, Expr.mapFn_id i, Expr.mapFn_id v]
+    | _, _, .subslice s l h => by
+        simp [Expr.mapFn, Expr.mapFn_id s, Expr.mapFn_id l, Expr.mapFn_id h]
+    | _, _, .let_ e k => by
+        dsimp only [Expr.mapFn]
+        rw [Expr.mapFn_id e]
+        congr 1; funext x; exact Expr.mapFn_id (k x)
+    | _, _, .if_ c t e => by simp [Expr.mapFn, Expr.mapFn_id c, Expr.mapFn_id t, Expr.mapFn_id e]
+    | _, _, .switch_ s cs => by simp [Expr.mapFn, Expr.mapFn_id s, SwitchCases.mapFn_id cs]
+    | _, _, .match_ s as => by simp [Expr.mapFn, Expr.mapFn_id s, MatchArms.mapFn_id as]
+    | _, _, .matchNull s n p => by
+        dsimp only [Expr.mapFn]
+        rw [Expr.mapFn_id s, Expr.mapFn_id n]
+        congr 1; funext x; exact Expr.mapFn_id (p x)
+    | _, _, .block b => by
+        dsimp only [Expr.mapFn]
+        congr 1; funext l; exact Expr.mapFn_id (b l)
+    | _, _, .loop i b => by
+        dsimp only [Expr.mapFn]
+        rw [Expr.mapFn_id i]
+        congr 1; funext c k s; exact Expr.mapFn_id (b c k s)
+    | _, _, .jump _ e => by simp [Expr.mapFn, Expr.mapFn_id e]
+    | _, _, .ret e => by simp [Expr.mapFn, Expr.mapFn_id e]
+    | _, _, .abort _ => rfl
+    | _, _, .absurd e => by simp [Expr.mapFn, Expr.mapFn_id e]
+    | _, _, .defer_ c b => by simp [Expr.mapFn, Expr.mapFn_id c, Expr.mapFn_id b]
+    | _, _, .call _ es => by simp [Expr.mapFn, ExprList.mapFn_id es]
+
+  theorem ExprList.mapFn_id : {retTy : HareTy} → {ts : List HareTy} →
+      (es : ExprList V L F₁ retTy ts) → es.mapFn (fun _ _ f => f) = es
+    | _, _, .nil => rfl
+    | _, _, .cons h t => by simp [ExprList.mapFn, Expr.mapFn_id h, ExprList.mapFn_id t]
+
+  theorem ExprFields.mapFn_id : {retTy : HareTy} → {fs : StructFields} →
+      (es : ExprFields V L F₁ retTy fs) → es.mapFn (fun _ _ f => f) = es
+    | _, _, .nil => rfl
+    | _, _, .cons h t => by simp [ExprFields.mapFn, Expr.mapFn_id h, ExprFields.mapFn_id t]
+
+  theorem MatchArms.mapFn_id : {retTy resTy : HareTy} → {ts : List HareTy} →
+      (as : MatchArms V L F₁ retTy resTy ts) → as.mapFn (fun _ _ f => f) = as
+    | _, _, _, .nil => rfl
+    | _, _, _, .cons a r => by
+        dsimp only [MatchArms.mapFn]
+        rw [MatchArms.mapFn_id r]
+        congr 1; funext x; exact Expr.mapFn_id (a x)
+
+  theorem SwitchCases.mapFn_id : {retTy scrutTy resTy : HareTy} →
+      (cs : SwitchCases V L F₁ retTy scrutTy resTy) → cs.mapFn (fun _ _ f => f) = cs
+    | _, _, _, .default b => by simp [SwitchCases.mapFn, Expr.mapFn_id b]
+    | _, _, _, .case pat b r => by
+        simp [SwitchCases.mapFn, Expr.mapFn_id b, SwitchCases.mapFn_id r]
+end
+
+/-- Transfer `Expr.Sim` across `Expr.mapFn φ` on the right operand. -/
+theorem Expr.Sim.mapFn_right {V₁ V₂ L₁ L₂ : HareTy → Type}
+    {F₁ F₂ F₂' : List HareTy → HareTy → Type}
+    {RV : ∀ t, V₁ t → V₂ t → Prop} {RL : ∀ t, L₁ t → L₂ t → Prop}
+    {RF : ∀ as r, F₁ as r → F₂ as r → Prop}
+    {RF' : ∀ as r, F₁ as r → F₂' as r → Prop}
+    (φ : ∀ as r, F₂ as r → F₂' as r)
+    (hφ : ∀ as r f₁ f₂, RF as r f₁ f₂ → RF' as r f₁ (φ as r f₂))
+    {retTy t : HareTy} {e₁ : Expr V₁ L₁ F₁ retTy t} {e₂ : Expr V₂ L₂ F₂ retTy t}
+    (h : Expr.Sim RV RL RF e₁ e₂) :
+    Expr.Sim RV RL RF' e₁ (e₂.mapFn φ) :=
+  Expr.mapFn_id e₁ ▸ h.mapFn_both (fun _ _ f => f) φ hφ
+
+/-! ### Derived-Combinator `mapFn` Rewrite Laws -/
+
+variable (φ : ∀ as r, F₁ as r → F₂ as r)
+
+theorem Expr.mapFn_seq {retTy t : HareTy} (e₁ : Expr V L F₁ retTy .void)
+    (e₂ : Expr V L F₁ retTy t) :
+    (Expr.seq e₁ e₂).mapFn φ = Expr.seq (e₁.mapFn φ) (e₂.mapFn φ) := rfl
+
+theorem Expr.mapFn_and {retTy : HareTy} (e₁ e₂ : Expr V L F₁ retTy .bool) :
+    (Expr.and_ e₁ e₂).mapFn φ = Expr.and_ (e₁.mapFn φ) (e₂.mapFn φ) := rfl
+
+theorem Expr.mapFn_or {retTy : HareTy} (e₁ e₂ : Expr V L F₁ retTy .bool) :
+    (Expr.or_ e₁ e₂).mapFn φ = Expr.or_ (e₁.mapFn φ) (e₂.mapFn φ) := rfl
+
+theorem Expr.mapFn_assert {retTy : HareTy} (c : Expr V L F₁ retTy .bool) :
+    (Expr.assert_ c).mapFn φ = Expr.assert_ (c.mapFn φ) := rfl
+
+theorem Expr.mapFn_mkTagged {retTy t : HareTy} {ts : List HareTy} (m : Member t ts)
+    (e : Expr V L F₁ retTy t) :
+    (Expr.mkTagged m e).mapFn φ = Expr.mkTagged m (e.mapFn φ) := rfl
+
+theorem Expr.mapFn_injectUnwrap {retTy t : HareTy} (x : V t) :
+    ∀ {okTs : List HareTy} (m : Member t okTs),
+      (Expr.injectUnwrap (L := L) (F := F₁) (retTy := retTy) m x).mapFn φ =
+        Expr.injectUnwrap m x
+  | [_], .here => rfl
+  | [_], .there m => nomatch m
+  | _ :: _ :: _, _ => rfl
+
+theorem Expr.mapFn_errInjectExpr {t retTy : HareTy} :
+    ∀ (inj : ErrInject t retTy) (e : Expr V L F₁ retTy t),
+      (Expr.errInjectExpr inj e).mapFn φ = Expr.errInjectExpr inj (e.mapFn φ)
+  | .refl, _ => rfl
+  | .union _, _ => rfl
+
+theorem Expr.mapFn_tryPropArms {retTy : HareTy} {fullOkTs : List HareTy} :
+    ∀ {ts okTs : List HareTy}
+      (lift : ∀ {u}, Member u okTs → Member u fullOkTs)
+      (part : ErrPartition ts okTs retTy),
+      (Expr.tryPropArms (V := V) (L := L) (F := F₁) lift part).mapFn φ =
+        Expr.tryPropArms lift part
+  | _, _, _, .nil => rfl
+  | _, _, lift, .ok _ rest => by
+      dsimp only [Expr.tryPropArms, MatchArms.mapFn]
+      rw [Expr.mapFn_tryPropArms (fun m => lift (.there m)) rest]
+      congr 1; funext x; exact Expr.mapFn_injectUnwrap φ x (lift .here)
+  | _, _, lift, .err _ inj rest => by
+      dsimp only [Expr.tryPropArms, MatchArms.mapFn]
+      rw [Expr.mapFn_tryPropArms lift rest]
+      congr 1; funext x
+      exact congrArg Expr.ret (Expr.mapFn_errInjectExpr φ inj (.var x))
+
+theorem Expr.mapFn_tryProp {retTy : HareTy} {ts okTs : List HareTy}
+    (part : ErrPartition ts okTs retTy) (e : Expr V L F₁ retTy (.tagged ts)) :
+    (Expr.tryProp part e).mapFn φ = Expr.tryProp part (e.mapFn φ) :=
+  congrArg (Expr.match_ (e.mapFn φ)) (Expr.mapFn_tryPropArms φ id part)
+
+theorem Expr.mapFn_tryAssertArms {retTy : HareTy} {fullOkTs : List HareTy} :
+    ∀ {ts okTs : List HareTy}
+      (lift : ∀ {u}, Member u okTs → Member u fullOkTs)
+      (part : AssertPartition ts okTs),
+      (Expr.tryAssertArms (V := V) (L := L) (F := F₁) (retTy := retTy) lift part).mapFn φ =
+        Expr.tryAssertArms lift part
+  | _, _, _, .nil => rfl
+  | _, _, lift, .ok _ rest => by
+      dsimp only [Expr.tryAssertArms, MatchArms.mapFn]
+      rw [Expr.mapFn_tryAssertArms (fun m => lift (.there m)) rest]
+      congr 1; funext x; exact Expr.mapFn_injectUnwrap φ x (lift .here)
+  | _, _, lift, .err _ rest => by
+      dsimp only [Expr.tryAssertArms, MatchArms.mapFn]
+      rw [Expr.mapFn_tryAssertArms lift rest]
+      rfl
+
+theorem Expr.mapFn_tryAssert {retTy : HareTy} {ts okTs : List HareTy}
+    (part : AssertPartition ts okTs) (e : Expr V L F₁ retTy (.tagged ts)) :
+    (Expr.tryAssert part e).mapFn φ = Expr.tryAssert part (e.mapFn φ) :=
+  congrArg (Expr.match_ (e.mapFn φ)) (Expr.mapFn_tryAssertArms φ id part)
+
+theorem Expr.mapFn_forWhile {retTy st resTy : HareTy}
+    (init : Expr V L F₁ retTy st)
+    (cond : V st → Expr V L F₁ retTy .bool)
+    (body : L st → L resTy → V st → Expr V L F₁ retTy st)
+    (elseExpr : V st → Expr V L F₁ retTy resTy) :
+    (Expr.forWhile init cond body elseExpr).mapFn φ =
+      Expr.forWhile (init.mapFn φ) (fun s => (cond s).mapFn φ)
+        (fun lc lb s => (body lc lb s).mapFn φ) (fun s => (elseExpr s).mapFn φ) := rfl
+
+theorem Expr.mapFn_forIter {retTy st elemTy resTy : HareTy}
+    (init : Expr V L F₁ retTy st)
+    (iter : V st → Expr V L F₁ retTy (.tagged [elemTy, .done]))
+    (body : L st → L resTy → V st → V elemTy → Expr V L F₁ retTy st)
+    (elseExpr : V st → Expr V L F₁ retTy resTy) :
+    (Expr.forIter init iter body elseExpr).mapFn φ =
+      Expr.forIter (init.mapFn φ) (fun s => (iter s).mapFn φ)
+        (fun lc lb s x => (body lc lb s x).mapFn φ) (fun s => (elseExpr s).mapFn φ) := rfl
+
+theorem Expr.mapFn_forSlice {retTy elemTy accTy resTy : HareTy}
+    (sliceExpr : Expr V L F₁ retTy (.slice elemTy))
+    (accInit : Expr V L F₁ retTy accTy)
+    (body : L (.tuple [.size, accTy]) → L resTy → V .size → V elemTy → V accTy →
+      Expr V L F₁ retTy accTy)
+    (elseExpr : V accTy → Expr V L F₁ retTy resTy) :
+    (Expr.forSlice sliceExpr accInit body elseExpr).mapFn φ =
+      Expr.forSlice (sliceExpr.mapFn φ) (accInit.mapFn φ)
+        (fun lc lb i e a => (body lc lb i e a).mapFn φ) (fun a => (elseExpr a).mapFn φ) := rfl
+
+end MapFnLemmas
+
+/-! ### `RecFnSpec.below` & `Expr.WpAt` Monotonicity / Framing -/
+
+theorem RecFnSpec.below_mono {as : List HareTy} {r : HareTy} {S₁ S₂ : RecFnSpec as r}
+    (hS : RecFnMono as r S₁ S₂) {k₁ k₂ : Nat} (hk : k₁ ≤ k₂) :
+    FnMono as r (S₁.below k₁) (S₂.below k₂) :=
+  fun args m Q A ⟨k', hlt, hs⟩ => ⟨k', Nat.lt_of_lt_of_le hlt hk, hS k' args m Q A hs⟩
+
+theorem RecFnSpec.below_mono_fuel {as : List HareTy} {r : HareTy} (S : RecFnSpec as r)
+    {k₁ k₂ : Nat} (hk : k₁ ≤ k₂) :
+    FnMono as r (S.below k₁) (S.below k₂) :=
+  RecFnSpec.below_mono (fun _ _ _ _ _ h => h) hk
+
+theorem RecFnSpec.below_frame {F : Mem 64 → Prop} {as : List HareTy} {r : HareTy}
+    {S₁ S₂ : RecFnSpec as r} (hS : RecFnFrame F as r S₁ S₂) (k : Nat) :
+    FnFrame F as r (S₁.below k) (S₂.below k) :=
+  fun args m M Q A ⟨k', hlt, hs⟩ hm => ⟨k', hlt, hS k' args m M Q A hs hm⟩
+
+/-- Relational monotonicity of `Expr.WpAt` in fuel, postconditions, defers, and contracts. -/
+theorem Expr.Sim.wpAt_mono {retTy t : HareTy}
+    {e₁ e₂ : Expr Val Label RecFnSpec retTy t}
+    (hsim : Expr.Sim ValEq LabelMono RecFnMono e₁ e₂)
+    {k₁ k₂ : Nat} (hk : k₁ ≤ k₂)
+    {ds₁ ds₂ : List DeferWp} {Q₁ Q₂ : Post t} {R₁ R₂ : Post retTy} {A₁ A₂ : AbortPost}
+    (hds : DeferRel DeferMono ds₁ ds₂)
+    (hQ : ∀ v m, Q₁ v m → Q₂ v m)
+    (hR : ∀ rv m, R₁ rv m → R₂ rv m)
+    (hA : ∀ a m, A₁ a m → A₂ a m)
+    {m : Mem 64} (hw : Expr.WpAt k₁ ds₁ Q₁ R₁ A₁ e₁ m) :
+    Expr.WpAt k₂ ds₂ Q₂ R₂ A₂ e₂ m :=
+  (hsim.mapFn_both (fun _ _ (S : RecFnSpec _ _) => S.below k₁)
+    (fun _ _ (S : RecFnSpec _ _) => S.below k₂)
+    (fun _ _ _ _ h => RecFnSpec.below_mono h hk)).wp_mono hds hQ hR hA hw
+
+/-- Closed-expression monotonicity for `Expr.WpAt` (`ds = []`). -/
+theorem Expr.WpAt.mono {retTy t : HareTy} {e : Expr Val Label RecFnSpec retTy t}
+    (hsim : Expr.Sim ValEq LabelMono RecFnMono e e)
+    {k₁ k₂ : Nat} (hk : k₁ ≤ k₂)
+    {Q₁ Q₂ : Post t} {R₁ R₂ : Post retTy} {A₁ A₂ : AbortPost}
+    (hQ : ∀ v m, Q₁ v m → Q₂ v m)
+    (hR : ∀ rv m, R₁ rv m → R₂ rv m)
+    (hA : ∀ a m, A₁ a m → A₂ a m)
+    {m : Mem 64} (hw : Expr.WpAt k₁ [] Q₁ R₁ A₁ e m) :
+    Expr.WpAt k₂ [] Q₂ R₂ A₂ e m :=
+  hsim.wpAt_mono hk .nil hQ hR hA hw
+
+/-- Fuel monotonicity for `Expr.WpAt`: increasing fuel `k₁ ≤ k₂` preserves `Expr.WpAt`. -/
+theorem Expr.WpAt.mono_fuel {retTy t : HareTy} {e : Expr Val Label RecFnSpec retTy t}
+    (hsim : Expr.Sim ValEq LabelMono RecFnMono e e)
+    {k₁ k₂ : Nat} (hk : k₁ ≤ k₂)
+    {ds : List DeferWp} (hds : DeferRel DeferMono ds ds)
+    {Q : Post t} {R : Post retTy} {A : AbortPost} {m : Mem 64}
+    (hw : Expr.WpAt k₁ ds Q R A e m) :
+    Expr.WpAt k₂ ds Q R A e m :=
+  hsim.wpAt_mono hk hds (fun _ _ h => h) (fun _ _ h => h) (fun _ _ h => h) hw
+
+/-- Relational separation-logic frame rule for `Expr.WpAt`. -/
+theorem Expr.Sim.wpAt_frame {F : Mem 64 → Prop} {retTy t : HareTy}
+    {e₁ e₂ : Expr Val Label RecFnSpec retTy t}
+    (hsim : Expr.Sim ValEq (LabelFrame F) (RecFnFrame F) e₁ e₂) (k : Nat)
+    {ds₁ ds₂ : List DeferWp} {Q₁ Q₂ : Post t} {R₁ R₂ : Post retTy} {A₁ A₂ : AbortPost}
+    (hds : DeferRel (DeferFrame F) ds₁ ds₂)
+    (hQ : ∀ v m M, Q₁ v m → (Eq m ⋆ F) M → Q₂ v M)
+    (hR : ∀ rv m M, R₁ rv m → (Eq m ⋆ F) M → R₂ rv M)
+    (hA : ∀ a m M, A₁ a m → (Eq m ⋆ F) M → A₂ a M)
+    {m M : Mem 64} (hw : Expr.WpAt k ds₁ Q₁ R₁ A₁ e₁ m) (hm : (Eq m ⋆ F) M) :
+    Expr.WpAt k ds₂ Q₂ R₂ A₂ e₂ M :=
+  (hsim.mapFn_both (fun _ _ (S : RecFnSpec _ _) => S.below k)
+    (fun _ _ (S : RecFnSpec _ _) => S.below k)
+    (fun _ _ _ _ h => RecFnSpec.below_frame h k)).wp_frame hds hQ hR hA hw hm
+
+/-- Closed-expression separation-logic frame rule for `Expr.WpAt` (`ds = []`). -/
+theorem Expr.WpAt.frame {F : Mem 64 → Prop} {retTy t : HareTy}
+    {e : Expr Val Label RecFnSpec retTy t}
+    (hsim : Expr.Sim ValEq (LabelFrame F) (RecFnFrame F) e e) (k : Nat)
+    {Q : Post t} {R : Post retTy} {A : AbortPost} {m M : Mem 64}
+    (hw : Expr.WpAt k [] Q R A e m) (hm : (Eq m ⋆ F) M) :
+    Expr.WpAt k [] (fun v M' => (Q v ⋆ F) M') (fun rv M' => (R rv ⋆ F) M')
+      (fun a M' => (A a ⋆ F) M') e M :=
+  hsim.wpAt_frame k .nil
+    (fun _ _ _ hq h => sep_of_eq hq h)
+    (fun _ _ _ hr h => sep_of_eq hr h)
+    (fun _ _ _ ha h => sep_of_eq ha h) hw hm
+
+/-! ### `Module.WpRec` Intro Rules, Acyclic Embedding, & Divergence Check -/
+
+/-- Reflexive export witness for `Module.Wp`. -/
+theorem Module.Wp.export_refl {exports : List FnSig} (fns : FnTup FnSpec exports) :
+    Module.Wp (.export_ fns) fns := by
+  induction exports with
+  | nil => exact .nil
+  | cons _ _ ih => exact .cons (fun _ _ _ _ h => h) (ih fns.2)
+
+/-- Reflexive export witness for `Module.WpRec`. -/
+theorem Module.WpRec.export_refl {exports : List FnSig} (fns : FnTup RecFnSpec exports) :
+    Module.WpRec (.export_ fns) fns := by
+  induction exports with
+  | nil => exact .nil
+  | cons _ _ ih => exact .cons (fun _ _ _ _ _ h => h) (ih fns.2)
+
+/-- Ergonomic introduction rule for a single self-recursive `Module.letRec`. -/
+theorem Module.WpRec.letRec_intro {exports : List FnSig} {as : List HareTy} {r : HareTy}
+    {name : String}
+    {body : RecFnSpec as r → Tup Val as → Expr Val Label RecFnSpec r r}
+    {rest : RecFnSpec as r → Module Val Label RecFnSpec exports}
+    {specs : FnTup RecFnSpec exports} (S : RecFnSpec as r)
+    (hbody : ∀ k args m Q A, S k args m Q A → Func.wpBodyAt k (body S) args m Q A)
+    (hrest : Module.WpRec (rest S) specs) :
+    Module.WpRec (Module.letRec name body rest) specs :=
+  ⟨(S, ()), ⟨hbody, trivial⟩, hrest⟩
+
+/-- Ergonomic introduction rule for a 2-function mutually recursive `Module.letRec2`. -/
+theorem Module.WpRec.letRec2_intro {exports : List FnSig}
+    {as₁ as₂ : List HareTy} {r₁ r₂ : HareTy} {name₁ name₂ : String}
+    {body₁ : RecFnSpec as₁ r₁ → RecFnSpec as₂ r₂ → Tup Val as₁ → Expr Val Label RecFnSpec r₁ r₁}
+    {body₂ : RecFnSpec as₁ r₁ → RecFnSpec as₂ r₂ → Tup Val as₂ → Expr Val Label RecFnSpec r₂ r₂}
+    {rest : RecFnSpec as₁ r₁ → RecFnSpec as₂ r₂ → Module Val Label RecFnSpec exports}
+    {specs : FnTup RecFnSpec exports} (S₁ : RecFnSpec as₁ r₁) (S₂ : RecFnSpec as₂ r₂)
+    (hbody₁ : ∀ k args m Q A, S₁ k args m Q A → Func.wpBodyAt k (body₁ S₁ S₂) args m Q A)
+    (hbody₂ : ∀ k args m Q A, S₂ k args m Q A → Func.wpBodyAt k (body₂ S₁ S₂) args m Q A)
+    (hrest : Module.WpRec (rest S₁ S₂) specs) :
+    Module.WpRec (Module.letRec2 name₁ name₂ body₁ body₂ rest) specs :=
+  ⟨(S₁, S₂, ()), ⟨hbody₁, hbody₂, trivial⟩, hrest⟩
+
+private theorem trel_liftAt_export {d : Nat} {Gf : FnCtx FnSpec RecFnSpec}
+    (hat : ∀ p ∈ Gf, ∀ k, d ≤ k → FnMono p.1.1 p.1.2 p.2.1 (p.2.2 k)) :
+    ∀ {exports : List FnSig} {specs fns₁ : FnTup FnSpec exports} {fns₂ : FnTup RecFnSpec exports},
+      TRel (fun _ spec f => ∀ args m Q A, spec args m Q A → f args m Q A) specs fns₁ →
+      TRel (fun sig f₁ f₂ => ⟨sig, f₁, f₂⟩ ∈ Gf) fns₁ fns₂ →
+      TRel (fun _ spec f => ∀ k args m Q A, spec k args m Q A → f k args m Q A)
+        (FnTup.liftAt d specs) fns₂
+  | [], (), (), (), .nil, .nil => .nil
+  | _ :: _, _, _, _, .cons h1 hr1, .cons h2 hr2 =>
+      .cons (fun k args m Q A ⟨hd, hs⟩ => hat _ h2 k hd args m Q A (h1 args m Q A hs))
+        (trel_liftAt_export hat hr1 hr2)
+
+/-- Every well-formed acyclic `Module.Wp` derivation embeds into `Module.WpRec` gated by
+module depth `d`. -/
+theorem Module.Wp.toWpRec {exports : List FnSig} :
+    ∀ {Gf : FnCtx FnSpec RecFnSpec}
+      {m₁ : Module Val Label FnSpec exports}
+      {m₂ : Module Val Label RecFnSpec exports},
+      Module.Wf Gf m₁ m₂ →
+      ∀ (d : Nat) {specs : FnTup FnSpec exports},
+        (∀ p ∈ Gf, ∀ k, d ≤ k → FnMono p.1.1 p.1.2 p.2.1 (p.2.2.below k)) →
+        (∀ p ∈ Gf, ∀ k, d ≤ k → FnMono p.1.1 p.1.2 p.2.1 (p.2.2 k)) →
+        Module.Wp m₁ specs →
+        ∃ d' : Nat, Module.WpRec m₂ (FnTup.liftAt d' specs)
+  | Gf, _, _, .letFn (b₁ := b₁) (b₂ := b₂) _ hb hk, d, _, hbelow, hat, ⟨S, hS, hrest⟩ => by
+      let Srec : RecFnSpec _ _ := fun k args m Q A => d ≤ k ∧ S args m Q A
+      have hbody : ∀ k args m Q A, Srec k args m Q A → Func.wpBodyAt k b₂ args m Q A := by
+        intro k args m Q A ⟨hd, hs⟩
+        have hsim : Expr.Sim ValEq LabelMono (fun as r f₁ f₂ => FnMono as r f₁ (f₂.below k))
+            (b₁ args) (b₂ args) :=
+          (hb args args).toSim (trel_zip_all (trel_valEq_refl args))
+            (fun _ hp => nomatch hp) (fun p hp => hbelow p hp k hd)
+        have hsim' := hsim.mapFn_right (fun _ _ (f : RecFnSpec _ _) => f.below k)
+          (fun _ _ _ _ h => h)
+        exact hsim'.wp_mono .nil (fun _ _ h => h) (fun _ _ h => h) (fun _ _ h => h)
+          (hS args m Q A hs)
+      have hbelow' : ∀ p ∈ (⟨(_, _), S, Srec⟩ :: Gf), ∀ k, d + 1 ≤ k →
+          FnMono p.1.1 p.1.2 p.2.1 (p.2.2.below k) := by
+        intro p hp k hk
+        cases hp with
+        | head => exact fun args m Q A hs => ⟨d, by omega, Nat.le_refl d, hs⟩
+        | tail _ hp' => exact hbelow p hp' k (by omega)
+      have hat' : ∀ p ∈ (⟨(_, _), S, Srec⟩ :: Gf), ∀ k, d + 1 ≤ k →
+          FnMono p.1.1 p.1.2 p.2.1 (p.2.2 k) := by
+        intro p hp k hk
+        cases hp with
+        | head => exact fun args m Q A hs => ⟨by omega, hs⟩
+        | tail _ hp' => exact hat p hp' k (by omega)
+      obtain ⟨d', hd'⟩ := Module.Wp.toWpRec (hk S Srec) (d + 1) hbelow' hat' hrest
+      exact ⟨d', Srec, hbody, hd'⟩
+  | _, _, _, .letMutRec _ _ _, _, _, _, _, hw => False.elim hw
+  | _, _, _, .export_ hfs, d, _, _, hat, hw =>
+      ⟨d, trel_liftAt_export hat hw hfs⟩
+
+/-- Every well-formed acyclic `ClosedModule` satisfying `M.Wp specs` embeds into `M.WpRec`. -/
+theorem ClosedModule.Wp.toWpRec {exports : List FnSig} {M : ClosedModule exports}
+    {specs : FnTup FnSpec exports} (hwf : M.Wf) (hwp : M.Wp specs) :
+    ∃ d : Nat, M.WpRec (FnTup.liftAt d specs) :=
+  Module.Wp.toWpRec (hwf Val Val Label Label FnSpec RecFnSpec) 0
+    (fun _ hp => nomatch hp) (fun _ hp => nomatch hp) hwp
+
+private theorem trel_fst {α : Type} {f g : α → Type} {R : ∀ a, f a → g a → Prop}
+    {a : α} {as : List α} {xs : Tup f (a :: as)} {ys : Tup g (a :: as)} :
+    TRel R xs ys → R a xs.1 ys.1
+  | .cons h _ => h
+
+/-- Total-correctness sanity check: an unguarded self-recursive loop `f() = f()` satisfies no
+satisfiable `RecFnSpec` at any fuel `k`. -/
+theorem Module.WpRec.not_diverge {r : HareTy} (name : String)
+    {S : RecFnSpec [] r}
+    (hwp : Module.WpRec
+      (Module.letRec (V := Val) (L := Label) (F := RecFnSpec) (exports := [([], r)])
+        name (fun f _ => .call f .nil) (fun f => .export_ (f, ()))) (S, ())) :
+    ∀ k args m Q A, ¬ S k args m Q A := by
+  dsimp only [Module.letRec, Module.WpRec] at hwp
+  obtain ⟨⟨F, _⟩, ⟨hbody, _⟩, hexp⟩ := hwp
+  have hF : ∀ k args m Q A, ¬ F k args m Q A := by
+    intro k
+    induction k using Nat.strongRecOn with
+    | ind k ih =>
+        intro args m Q A hFk
+        have hstep := hbody k args m Q A hFk
+        dsimp only [Func.wpBodyAt, Expr.WpAt, Expr.mapFn, ExprList.mapFn, Expr.Wp, ExprList.Wp,
+          unwindIfNever, RecFnSpec.below] at hstep
+        cases r with
+        | never =>
+            dsimp only [unwind] at hstep
+            obtain ⟨P, E, ⟨k', hlt, hFk'⟩, _, _⟩ := hstep
+            exact ih k' hlt () m P E hFk'
+        | _ =>
+            obtain ⟨P, E, ⟨k', hlt, hFk'⟩, _, _⟩ := hstep
+            exact ih k' hlt () m P E hFk'
+  have hSF : ∀ k args m Q A, S k args m Q A → F k args m Q A :=
+    @trel_fst FnSig (fun sig => RecFnSpec sig.1 sig.2) (fun sig => RecFnSpec sig.1 sig.2)
+      (fun _ spec f => ∀ k args m Q A, spec k args m Q A → f k args m Q A)
+      ([], r) [] (S, ()) (F, ()) hexp
+  intro k args m Q A hSk
+  exact hF k args m Q A (hSF k args m Q A hSk)
 
 end
 

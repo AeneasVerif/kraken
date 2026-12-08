@@ -6,40 +6,37 @@ module
 
 public import LeanQbe.T.Examples.GrindCheckers.Linarith.LfkProofs
 public import LeanQbe.T.Examples.GrindCheckers.Linarith.OrderProofs
-public import LeanQbe.T.Native.Portable
+public import LeanQbe.T.Exec.Abi
 public import LeanQbe.T.Native.InterpCodec
 public import LeanQbe.T.Native.ExecConfig
-import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 
 /-!
 # `GrindCheckers.Linarith.Proc`: Arch-Free Verified Procedures & Soundness (`<= std3`)
 
 Packages BOTH verified C0 modules as arch-free `QbeUnit`s + `NativeProc`s compatible with
-BOTH `FastInterp` (`Pack64` + `LimbKernel` via `canon3BufAbi`) AND `LeanQbeNative` W^X JIT
+BOTH `FastInterp` (`Pack64` + `LimbKernel` via `NativeAbi.buf2Work`) AND `LeanQbeNative` W^X JIT
 (zero-copyback `lfkAbi`/`orderAbi` + `LeanQbe.Attest.runExec`):
 
-1. **`lfkUnit` / `lfkProc` / `lfkCanon3Proc`**:
+1. **`lfkUnit` / `lfkProc`**:
    - Verified `LFK1` Farkas checker (`i64`/`i128` fast path + `LcnfC0BigNum` fallback).
-   - `lfk_unsat_sound` & `lfk_unsat_sound_fastinterp`: if `lfk_check_bytes` returns `1#64` on
-     `prob` (denoted once linearly via `hypsHoldK ctx prob.n`) and opaque `cert` (`O(1)` sentinel),
-     then `False` follows in every `[IntModule α] [LE α] [LT α] [LawfulOrderLT α] [IsPreorder α]
-     [OrderedAdd α]`.
-2. **`orderUnit` / `orderProc` / `orderCanon3Proc`**:
+   - `lfk_unsat_sound`: if `lfk_check_bytes` returns `1#64` on `prob` (denoted once linearly via
+     `hypsHoldK ctx prob.n`) and opaque `cert` (`O(1)` sentinel), then `False` follows in every
+     `[IntModule α] [LE α] [LT α] [LawfulOrderLT α] [IsPreorder α] [OrderedAdd α]`.
+2. **`orderUnit` / `orderProc`**:
    - Verified direct C0 Bellman-Ford difference-logic negative-cycle solver (`ORD1`, no cert).
-   - `order_neg_cycle_sound` & `order_neg_cycle_sound_fastinterp`: if `order_check_unsat_bytes`
-     returns `1#64` on `prob` (denoted once linearly via `orderHypsHoldK ctx prob.n`), then `False`
-     follows in every `[LE α] [LT α] [LawfulOrderLT α] [IsPreorder α] [Ring α] [OrderedRing α]`.
+   - `order_neg_cycle_sound`: if `order_check_unsat_bytes` returns `1#64` on `prob` (denoted once
+     linearly via `orderHypsHoldK ctx prob.n`), then `False` follows in every
+     `[LE α] [LT α] [LawfulOrderLT α] [IsPreorder α] [Ring α] [OrderedRing α]`.
 -/
 
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.GrindCheckers.Linarith
 
-open Std.ExtHashMap LeanQbe.T LeanQbe.T.Native
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.Native LeanQbe.T.Exec
+open LeanQbe.T.Examples.GrindCheckers.Common
 open Lean.Grind Lean.Grind.Linarith
-open scoped LeanQbe.T.FC
 
 /-! ## 1. Verified `QbeUnit`s & Interpreter Realizations -/
 
@@ -61,7 +58,7 @@ open scoped LeanQbe.T.FC
 
 /-- Zero-copyback 6-argument ABI for `lfk_check_bytes(prob, plen, cert, clen, work, wlen)`. -/
 @[expose] public def lfkAbi (workLen : Nat) : NativeAbi :=
-  NativeAbi.ofArgs #[.ptr 0, .len 0, .ptr 1, .len 1, .scratchPtr 0, .scratchLen 0] #[workLen]
+  NativeAbi.buf2Work workLen
 
 /-- Length-only arena domain for `lfkAbi`. -/
 @[expose] public def lfkDom (workLen : Nat) : NativeDom :=
@@ -74,7 +71,7 @@ open scoped LeanQbe.T.FC
 
 /-- Zero-copyback 6-arg ABI for `order_check_unsat_bytes(prob, plen, aux, alen, work, wlen)`. -/
 @[expose] public def orderAbi (workLen : Nat) : NativeAbi :=
-  NativeAbi.ofArgs #[.ptr 0, .len 0, .ptr 1, .len 1, .scratchPtr 0, .scratchLen 0] #[workLen]
+  NativeAbi.buf2Work workLen
 
 /-- Length-only arena domain for `orderAbi`. -/
 @[expose] public def orderDom (workLen : Nat) : NativeDom :=
@@ -85,113 +82,28 @@ open scoped LeanQbe.T.FC
   obs.rc = 1#64 → (h : 0 < ins.size) →
     ∃ pws : List (BitVec 64), bytes64 pws = ins[0] ∧ OrderUnsatWitness pws
 
-/-! ## 3. Shared `QbeCallSpec` Proofs (Both Zero-Output & `canon3BufAbi`) -/
-
-private theorem len01_le_sum {xs : List (List UInt8)} (h : 2 ≤ xs.length) :
-    xs[0].length + xs[1].length ≤ (xs.map List.length).sum := by
-  rcases xs with _ | ⟨x0, _ | ⟨x1, rest⟩⟩
-  · simp at h
-  · simp at h
-  · simp
-
-private theorem toNat_ofNat_64 {n : Nat} (h : n < 2 ^ 64) : (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
-
-private theorem arena_3buf_bytes {p0 p1 p2 : BitVec 64} {b0 b1 b2 : List UInt8}
-    {inRest : List (BitVec 64 × List UInt8)} {m : Mem 64}
-    (hm : (arenaMem ((p0, b0) :: (p1, b1) :: inRest) ⋆ arenaMem [(p2, b2)]) m) :
-    (bytes p0 b0 ⋆ bytes p1 b1 ⋆ bytes p2 b2 ⋆ arenaMem inRest) m := by
-  dsimp only [arenaMem] at hm
-  rw [Std.ExtHashMap.sep_emp] at hm
-  simp only [bytes]
-  framecalc using hm
+/-! ## 3. Shared `QbeCallSpec` Proofs -/
 
 /-- Arch-free `QbeCallSpec` for `lfk_check_bytes` under zero-copyback `lfkAbi`. -/
 public theorem lfk_callSpec (workLen : Nat) :
-    QbeCallSpec lfkUnit "lfk_check_bytes" (lfkAbi workLen) (lfkDom workLen) lfkPost := by
-  refine ⟨lfk_check_bytes_body, ?_, rfl, fun _ h => h, ?_⟩
-  · simp [lfkUnit, lfkModule, lfkFns, lfkCore_fns, lfk_check_bytes, nativeSig,
-      lfkAbi, NativeAbi.ofArgs]
-  intro ins hdom inBufs scrBufs hin hscr hnwi hnws m hm
-  have hdom' : (lfkAbi workLen).guardDom (fun ins =>
-      decide ((ins.toList.map List.length).sum + (lfkAbi workLen).scratch.toList.sum ≤
-        maxNativeArenaBytes)) ins = true := hdom
-  have hsum : (ins.toList.map List.length).sum + workLen ≤ 2 ^ 40 := by
-    have hx := _root_.of_decide_eq_true (NativeAbi.extra_of_guardDom hdom')
-    simpa [lfkAbi, NativeAbi.ofArgs, maxNativeArenaBytes] using hx
-  have hwfAbi := NativeAbi.wellFormed_of_guardDom hdom'
-  have hinsLen : 2 ≤ ins.size := by
-    simp [NativeAbi.wellFormed, lfkAbi, NativeAbi.ofArgs] at hwfAbi; omega
-  rcases hin with ⟨hinLen, hinEq⟩
-  rcases hscr with ⟨hscrLen, hscrEq⟩
-  have hscrLen1 : scrBufs.length = 1 := by simpa [lfkAbi, NativeAbi.ofArgs] using hscrLen
-  rcases inBufs with _ | ⟨⟨p0, b0⟩, _ | ⟨⟨p1, b1⟩, inRest⟩⟩
-  · simp at hinLen; omega
-  · simp at hinLen; omega
-  rcases scrBufs with _ | ⟨⟨p2, b2⟩, _ | ⟨_, _⟩⟩
-  · simp at hscrLen1
-  · have hb0 : b0 = ins[0] := hinEq 0 (by omega)
-    have hb1 : b1 = ins[1] := hinEq 1 (by omega)
-    have hb2 : b2.length = workLen := by
-      have := hscrEq 0 (by simp [lfkAbi, NativeAbi.ofArgs])
-      simp [lfkAbi, NativeAbi.ofArgs] at this; rw [this, List.length_replicate]
-    have hpair := len01_le_sum (xs := ins.toList) (by simpa using hinsLen)
-    have hl0 : b0.length ≤ 2 ^ 40 := by
-      rw [hb0]; change (ins.toList[0]'(by simp; omega)).length ≤ _; omega
-    have hl1 : b1.length ≤ 2 ^ 40 := by
-      rw [hb1]; change (ins.toList[1]'(by simp; omega)).length ≤ _; omega
-    refine lfk_check_bytes_wp lfkEnv (fun _ _ _ _ h => h) _ m _ _
-      ⟨b0, b1, b2, arenaMem inRest, arena_3buf_bytes hm,
-        toNat_ofNat_64 (n := b0.length) (by omega),
-        toNat_ofNat_64 (n := b1.length) (by omega),
-        toNat_ofNat_64 (n := b2.length) (by omega),
-        by omega, by omega, by omega, fun rc wb' m' _ _ hrc =>
-          ⟨#[], ArenaReadsOuts.empty, fun h1 _ => by rw [← hb0]; exact hrc h1⟩⟩
-  · simp at hscrLen1
+    QbeCallSpec lfkUnit "lfk_check_bytes" (lfkAbi workLen) (lfkDom workLen) lfkPost :=
+  callSpec_of_bytes3_wp (body := lfk_check_bytes_body)
+    (by simp [lfkUnit, lfkModule, lfkFns, lfkCore_fns, lfk_check_bytes])
+    (fun _ h => h) fun _ _ _ _ _ _ _ h0 h1 hw _ _ _ hm =>
+      lfk_check_bytes_wp lfkEnv (fun _ _ _ _ h => h) _ _ _ _
+        ⟨_, _, _, _, hm, h0, h1, hw, by omega, by omega, by omega,
+          fun _ _ _ _ _ hrc h1 _ => hrc h1⟩
 
 /-- Arch-free `QbeCallSpec` for `order_check_unsat_bytes` under zero-copyback `orderAbi`. -/
 public theorem order_callSpec (workLen : Nat) :
     QbeCallSpec orderUnit "order_check_unsat_bytes"
-      (orderAbi workLen) (orderDom workLen) orderPost := by
-  refine ⟨order_check_unsat_bytes_body, ?_, rfl, fun _ h => h, ?_⟩
-  · simp [orderUnit, ordC0_module, ordC0_fns, order_check_unsat_bytes, nativeSig,
-      orderAbi, NativeAbi.ofArgs]
-  intro ins hdom inBufs scrBufs hin hscr hnwi hnws m hm
-  have hdom' : (orderAbi workLen).guardDom (fun ins =>
-      decide ((ins.toList.map List.length).sum + (orderAbi workLen).scratch.toList.sum ≤
-        maxNativeArenaBytes)) ins = true := hdom
-  have hsum : (ins.toList.map List.length).sum + workLen ≤ 2 ^ 40 := by
-    have hx := _root_.of_decide_eq_true (NativeAbi.extra_of_guardDom hdom')
-    simpa [orderAbi, NativeAbi.ofArgs, maxNativeArenaBytes] using hx
-  have hwfAbi := NativeAbi.wellFormed_of_guardDom hdom'
-  have hinsLen : 2 ≤ ins.size := by
-    simp [NativeAbi.wellFormed, orderAbi, NativeAbi.ofArgs] at hwfAbi; omega
-  rcases hin with ⟨hinLen, hinEq⟩
-  rcases hscr with ⟨hscrLen, hscrEq⟩
-  have hscrLen1 : scrBufs.length = 1 := by simpa [orderAbi, NativeAbi.ofArgs] using hscrLen
-  rcases inBufs with _ | ⟨⟨p0, b0⟩, _ | ⟨⟨p1, b1⟩, inRest⟩⟩
-  · simp at hinLen; omega
-  · simp at hinLen; omega
-  rcases scrBufs with _ | ⟨⟨p2, b2⟩, _ | ⟨_, _⟩⟩
-  · simp at hscrLen1
-  · have hb0 : b0 = ins[0] := hinEq 0 (by omega)
-    have hb1 : b1 = ins[1] := hinEq 1 (by omega)
-    have hb2 : b2.length = workLen := by
-      have := hscrEq 0 (by simp [orderAbi, NativeAbi.ofArgs])
-      simp [orderAbi, NativeAbi.ofArgs] at this; rw [this, List.length_replicate]
-    have hpair := len01_le_sum (xs := ins.toList) (by simpa using hinsLen)
-    have hl0 : b0.length ≤ 2 ^ 40 := by
-      rw [hb0]; change (ins.toList[0]'(by simp; omega)).length ≤ _; omega
-    have hl1 : b1.length ≤ 2 ^ 40 := by
-      rw [hb1]; change (ins.toList[1]'(by simp; omega)).length ≤ _; omega
-    refine order_check_unsat_bytes_wp orderEnv (fun _ _ _ _ h => h) _ m _ _
-      ⟨b0, b1, b2, arenaMem inRest, arena_3buf_bytes hm,
-        toNat_ofNat_64 (n := b0.length) (by omega),
-        toNat_ofNat_64 (n := b1.length) (by omega),
-        toNat_ofNat_64 (n := b2.length) (by omega),
-        by omega, by omega, by omega, fun rc wb' m' _ _ hrc =>
-          ⟨#[], ArenaReadsOuts.empty, fun h1 _ => by rw [← hb0]; exact hrc h1⟩⟩
-  · simp at hscrLen1
+      (orderAbi workLen) (orderDom workLen) orderPost :=
+  callSpec_of_bytes3_wp (body := order_check_unsat_bytes_body)
+    (by simp [orderUnit, ordC0_module, ordC0_fns, order_check_unsat_bytes])
+    (fun _ h => h) fun _ _ _ _ _ _ _ h0 h1 hw _ _ _ hm =>
+      order_check_unsat_bytes_wp orderEnv (fun _ _ _ _ h => h) _ _ _ _
+        ⟨_, _, _, _, hm, h0, h1, hw, by omega, by omega, by omega,
+          fun _ _ _ _ _ hrc h1 _ => hrc h1⟩
 
 /-! ## 4. Packaged `NativeProc`s -/
 

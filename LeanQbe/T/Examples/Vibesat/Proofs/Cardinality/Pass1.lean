@@ -983,8 +983,8 @@ public theorem card_pass1_outer_wp {Γ : Env}
                             hJ_w (anyEN, parN, cszN, degN, seenN) mN
                               ⟨hpNL, hcNL, hdNL, hsNL, hFN, hCN, hSN, hDN,
                                 fun w hw1 hw2 =>
-                                  (hDEqN w (by omega)).trans
-                                    (hDegZeroC w (by omega) hw2),
+                                  (hDEqN w (by dsimp only at *; omega)).trans
+                                    (hDegZeroC w (by dsimp only at *; omega) hw2),
                                 hmN⟩
                     · ftactic =>
                         exact hJ_w (anyC, parC, cszC, degC, seenC) ml

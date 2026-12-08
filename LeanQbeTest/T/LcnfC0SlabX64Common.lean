@@ -3,6 +3,9 @@ module
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Logic.MemLemmas
 public import LeanQbeTest.T.LcnfC0CertCommon
+meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbe.T.CopyWiden
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Shared SysV x64 Slab-Memory Helpers for `LcnfC0` Machine Execution Tests
@@ -113,5 +116,13 @@ theorem nvDagMem_disjoint_x64InitMem {b : Nat} (hb : b ≤ 2048) :
       List.length_replicate, nvHdrWords, nvRtState, initRtC0State, nvWorkCap, nvRem,
       rtExtraSlots, rtGlobalSlots, rtNumClasses, nvObjA, nvObjB, nvObjC, nvObjP, nvObjU]
   exact mem_At_disjoint_x64InitMem (by decide) (by decide) hlen hb
+
+
+#assert_std3 x64InitMem_empty_entry
+#assert_std3 slab_machine_dmem_entry
+#assert_std3 slab_machine_argsIn
+#assert_std3 slab_machine_rsp_ok
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``mem_At_disjoint_x64InitMem, ``nvBnMem_disjoint_x64InitMem, ``nvDagMem_disjoint_x64InitMem]
 
 end LeanQbeTest.T.LcnfC0SlabX64Common

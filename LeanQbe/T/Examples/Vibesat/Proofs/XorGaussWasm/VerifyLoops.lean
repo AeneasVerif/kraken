@@ -271,9 +271,8 @@ private theorem vg_verify_zero_gm_loop_wp {Γ : Env}
         exact hJs (0, wmem0) m
           ⟨Nat.zero_le _, hwLen, fun _ _ => rfl, fun _ _ => rfl,
             fun _ hb => absurd hb (Nat.not_lt_zero _)⟩ hm
-  · rename_i Js st m' hInv hm' ih
+  · rename_i Js st m' hm' ih hjLe hwCurLen hwPre hwPost hz
     rcases st with ⟨j, wmemCur⟩
-    rcases hInv with ⟨hjLe, hwCurLen, hwPre, hwPost, hz⟩
     dsimp only at hjLe hwCurLen hwPre hwPost hz hm' ⊢
     have hm'_fold : (SearchPrepMem hp h ext vs ⋆ wasmMemBytes memBase wmemCur ⋆ R) m' := by
       framecalc
@@ -417,9 +416,8 @@ private theorem vg_verify_base_ok_loop_wp {Γ : Env}
         exact hJs (0, wmemInit) m
           ⟨Nat.zero_le _, hwLen, fun _ _ => rfl, fun _ _ _ => rfl,
             fun _ hb => absurd hb (Nat.not_lt_zero _)⟩ hm
-  · rename_i Js st m' hInv hm' ih
+  · rename_i Js st m' hm' ih hbLe hwCurLen hwPre hwPost hRows
     rcases st with ⟨b, wmemCur⟩
-    rcases hInv with ⟨hbLe, hwCurLen, hwPre, hwPost, hRows⟩
     dsimp only at hbLe hwCurLen hwPre hwPost hRows hm' ⊢
     have hm'_fold : (SearchPrepMem hp h ext vs ⋆ wasmMemBytes memBase wmemCur ⋆ R) m' := by
       framecalc

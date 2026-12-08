@@ -1,6 +1,7 @@
 module
 
 import LeanQbe.T.Logic.FrameCalc.Std
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Logic.FrameCalc.Std
 
 /-!
@@ -61,9 +62,9 @@ example (m : Mem 64) (a : BitVec 64) (R : Mem 64 → Prop) (h : (region a 16 ⋆
   apply use_slice m a
   framecalc
 
-#eval Lean.collectAxioms ``s1_open_by
-#eval Lean.collectAxioms ``s1_open_sym
-#eval Lean.collectAxioms ``s1_residual_by
-#eval Lean.collectAxioms ``s1_residual_sym
+#assert_std3 s1_open_by
+#assert_std3 s1_open_sym
+#assert_std3 s1_residual_by
+#assert_std3 s1_residual_sym
 
 end FCMonadTest

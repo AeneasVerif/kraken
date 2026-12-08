@@ -39,12 +39,6 @@ def loadedImages : IO Nat := loaded.atomically do return (← get).size
 private initialize loadedFlat : Std.Mutex (Array (Nat × FlatModule)) ← Std.Mutex.new #[]
 /-- Number of `FlatModule` decodings cached in this process. -/
 def loadedFlatModules : IO Nat := loadedFlat.atomically do return (← get).size
-/-- Trust-bearing `.interp` accelerator hook `(uc, flatNat, fn, abi, inputs) ↦ (rc, outs)`.
-Minted observations use existential fuel and distinct `_interp_hook_obs` axiom provenance. -/
-abbrev InterpHook := InterpHookFn
-private initialize interpHookRef : Std.Mutex (Option InterpHook) ← Std.Mutex.new none
-/-- Install or clear the trust-bearing `.interp` accelerator hook (mints `_interp_hook_obs`). -/
-def setInterpHook (h? : Option InterpHook) : IO Unit := interpHookRef.atomically (set h?)
 
 private def prodPin (arch : Arch) : MetaM Name := do
   let ((pin, mod), env) := (pinnedSems arch, ← getEnv)
@@ -125,19 +119,14 @@ private def runCoreBatch (pinOf : Arch → MetaM Name) (kind? : Option Name) (pr
       let irE ← kInterpTarget env unit modE uc cfg.interpRealizations
       let _ ← ensureStd3ClosedOfTypeIn sess irE (← mkAppM ``InterpRealization #[unit])
       let fnNatE := mkApp2 (mkConst ``InterpRealization.flatNat) unit irE
-      let h? ← if batch.size == 1 && rs?.isNone && cfg.interpFuel.isNone &&
-          fuel ≥ leanqbe.exec.interpFuel.defValue then interpHookRef.atomically get else pure none
-      (·, Sum.inr (irE, fnNatE)) <$> do
-        match ← tryInterpHook h? env unit uc fnNatE fn abi batch[0]! with
-        | .inl r => pure #[r]
-        | .inr n =>
-          let some fm ← loadFlatOnce n | throwError "attest: bad FlatModule"
-          runParallelIO jobs <| batch.map fun ins =>
-            match rs?.elim (interpFlatCallBA fm fn abi ins fuel)
-                (interpFlatProbeBA fm fn abi ins · fuel) with
-            | .ok rc outs => pure { rc, outputs := outs, mechanism := .interp }
-            | .outOfFuel => throw (.userError s!"attest: interpreter ran out of fuel ({fuel})")
-            | _ => throw (.userError "attest: verified interpreter error")
+      let some fm ← loadFlatOnce (← kNatLit env fnNatE) | throwError "attest: bad FlatModule"
+      let res ← runParallelIO jobs <| batch.map fun ins =>
+        match rs?.elim (interpFlatCallBA fm fn abi ins fuel)
+            (interpFlatProbeBA fm fn abi ins · fuel) with
+        | .ok rc outs => pure { rc, outputs := outs, mechanism := .interp }
+        | .outOfFuel => throw (.userError s!"attest: interpreter ran out of fuel ({fuel})")
+        | _ => throw (.userError "attest: verified interpreter error")
+      pure (res, Sum.inr (irE, fnNatE))
   unless results.size == encs.size do throwError "attest: batch result size mismatch"
   if rs?.isSome then return results.map (·, mkConst ``True.intro)
   encs.zip results |>.mapM fun ((_, insE, hdom), res) => do
@@ -147,18 +136,13 @@ private def runCoreBatch (pinOf : Arch → MetaM Name) (kind? : Option Name) (pr
         pure (mkApp6 (mkConst ``CodeImage.Returns) img (mkConst pin) fnE abiE insE obsE,
           mkApp8 (mkConst ``Realization.returns) (mkConst pin) proc r hfn insE obsE hdom)
       | .inr (irE, fnNatE) =>
-        let okE := mkApp (mkConst ``InterpCallResult.ok) obsE
-        let eqF f := mkApp3 (mkConst ``Eq [Level.one]) (mkConst ``InterpCallResult)
-          (mkApp5 (mkConst ``interpFlatNatResult) fnNatE fnE abiE insE f) okE
-        let retF f := mkApp7 (mkConst ``InterpRealization.returns) proc irE insE f obsE hdom
-        if res.mechanism == .interpHook then
-          let (nT, b0) := (mkConst ``Nat, mkBVar 0); let pred := Expr.lam `f nT (eqF b0) .default
-          let elim := .lam `f nT (.lam `h (eqF b0) (retF (mkBVar 1) b0) .default) .default
-          pure (mkApp2 (mkConst ``Exists [Level.one]) nT pred, (mkApp5 (mkConst ``Exists.elim
-            [Level.one]) nT pred (mkApp3 (mkConst ``NativeProc.Returns) proc insE obsE) · elim))
-        else pure (eqF (mkNatLit fuel), retF (mkNatLit fuel))
+        let fuelE := mkNatLit fuel
+        let ty := mkApp3 (mkConst ``Eq [Level.one]) (mkConst ``InterpCallResult)
+          (mkApp5 (mkConst ``interpFlatNatResult) fnNatE fnE abiE insE fuelE)
+          (mkApp (mkConst ``InterpCallResult.ok) obsE)
+        pure (ty, mkApp7 (mkConst ``InterpRealization.returns) proc irE insE fuelE obsE hdom)
     let ax ← mkAuxDeclName <| kind?.getD <| match res.mechanism with
-      | .native _ => `_native_obs | .interpHook => `_interp_hook_obs | _ => `_interp_obs
+      | .native _ => `_native_obs | _ => `_interp_obs
     addDecl (.axiomDecl { name := ax, levelParams := [], type := ty, isUnsafe := false })
     return (res, mkApp4 (mkConst ``NativeProc.post_of_returns) proc insE obsE (retPrf (mkConst ax)))
 

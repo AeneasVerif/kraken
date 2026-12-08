@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Index64
+import LeanQbe.T.Logic.C0Grind
 import Kraken.Separation
 
 /-!
@@ -39,7 +40,7 @@ open LeanQbe.T.FC.Index64
 open LeanQbe.T.LeanLCNF.Runtime.Ref
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 
 public section
 
@@ -62,299 +63,163 @@ theorem encodeInline_min : encodeInline (-4611686018427387904) = 0x8000000000000
   decide
 
 private theorem nat_two_mul_or_one (k : Nat) : (2 * k ||| 1) = 2 * k + 1 := by
-  apply Nat.eq_of_testBit_eq
-  intro i
-  rw [Nat.testBit_or]
-  cases i with
-  | zero =>
-    simp [Nat.testBit, Nat.shiftRight_eq_div_pow, Nat.one_and_eq_mod_two]
-  | succ j =>
-    have h1 : (1 : Nat).testBit (j + 1) = false := by
-      simp [Nat.testBit, Nat.shiftRight_eq_div_pow]
-      have hpow : 2 ≤ 2 ^ (j + 1) := by
-        have := Nat.two_pow_pos j
-        rw [Nat.pow_succ]; omega
-      rw [Nat.div_eq_of_lt (by omega)]
-    rw [h1, Bool.or_false]
-    simp only [Nat.testBit, Nat.shiftRight_eq_div_pow, Nat.pow_succ']
-    have hdiv1 : 2 * k / (2 * 2 ^ j) = k / 2 ^ j := by
-      rw [← Nat.div_div_eq_div_mul, Nat.mul_div_cancel_left _ (by decide)]
-    have hdiv2 : (2 * k + 1) / (2 * 2 ^ j) = k / 2 ^ j := by
-      rw [← Nat.div_div_eq_div_mul]
-      have h1' : (2 * k + 1) / 2 = k := by omega
-      rw [h1']
-    rw [hdiv1, hdiv2]
+  rw [show 2 * k = k <<< 1 by rw [Nat.shiftLeft_eq]; omega,
+    ← Nat.shiftLeft_add_eq_or_of_lt (by decide : 1 < 2 ^ 1), Nat.shiftLeft_eq]
 
 theorem encodeInline_toNat {z : Int} (h : isInlineInt z) :
     (encodeInline z).toNat =
       if 0 ≤ z then (2 * z.natAbs + 1) else (2 ^ 64 - 2 * z.natAbs + 1) := by
-  unfold encodeInline
-  unfold isInlineInt at h
-  rw [BitVec.toNat_ofInt]
+  unfold encodeInline; unfold isInlineInt at h; rw [BitVec.toNat_ofInt]
   split
-  · rename_i hnn
-    have hmod : (2 * z + 1) % ((2 ^ 64 : Nat) : Int) = ((2 * z.natAbs + 1 : Nat) : Int) := by
-      omega
-    rw [hmod]; omega
-  · rename_i hneg
-    have hmod : (2 * z + 1) % ((2 ^ 64 : Nat) : Int) =
-        ((2 ^ 64 - 2 * z.natAbs + 1 : Nat) : Int) := by omega
-    rw [hmod]; omega
+  · rw [show (2 * z + 1) % ((2 ^ 64 : Nat) : Int) = ((2 * z.natAbs + 1 : Nat) : Int) by omega]
+    omega
+  · rw [show (2 * z + 1) % ((2 ^ 64 : Nat) : Int) = ((2 ^ 64 - 2 * z.natAbs + 1 : Nat) : Int)
+      by omega]
+    omega
 
 theorem encodeInline_and1 (z : Int) : (encodeInline z &&& 1#64) = 1#64 := by
-  unfold encodeInline
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_and, BitVec.toNat_ofInt, show (1#64).toNat = 1 from rfl]
-  have hmod1 : ∀ k : Nat, (k &&& 1) = k % 2 := fun k => by
-    simp [Nat.and_two_pow_sub_one_eq_mod k 1]
-  rw [hmod1]
-  omega
+  unfold encodeInline; apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_and, BitVec.toNat_ofInt, show (1#64).toNat = 1 from rfl,
+    Nat.and_one_is_mod]; omega
 
-theorem encodeInline_ne_zero (z : Int) : encodeInline z ≠ 0#64 := by
-  intro h
-  have := encodeInline_and1 z
-  rw [h] at this
-  exact absurd this (by decide)
+theorem encodeInline_ne_zero (z : Int) : encodeInline z ≠ 0#64 := fun h => by
+  have := encodeInline_and1 z; rw [h] at this; exact absurd this (by decide)
 
 theorem encodeInline_of_nonneg {n : Nat} (hn : n < 2 ^ 62) :
     encodeInline (n : Int) = (BitVec.ofNat 64 n <<< 1#64) ||| 1#64 := by
   have hi : isInlineInt (n : Int) := by unfold isInlineInt; omega
-  apply BitVec.eq_of_toNat_eq
-  rw [encodeInline_toNat hi]
-  have hnn : (0 : Int) ≤ (n : Int) := by omega
-  simp only [hnn, ↓reduceIte, Int.natAbs_natCast]
-  have hsh : (BitVec.ofNat 64 n <<< 1#64).toNat = 2 * n := by
-    rw [BitVec.shiftLeft_eq', BitVec.toNat_shiftLeft, show (1#64).toNat = 1 from rfl,
-      BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.shiftLeft_eq, Nat.pow_one,
-      Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
-  rw [BitVec.toNat_or, hsh, show (1#64).toNat = 1 from rfl, nat_two_mul_or_one n]
+  apply BitVec.eq_of_toNat_eq; rw [encodeInline_toNat hi]
+  simp only [show (0 : Int) ≤ (n : Int) by omega, ↓reduceIte, Int.natAbs_natCast,
+    BitVec.toNat_or, BitVec.shiftLeft_eq', BitVec.toNat_shiftLeft, show (1#64).toNat = 1 from rfl,
+    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : n < 2 ^ 64), Nat.shiftLeft_eq, Nat.pow_one,
+    Nat.mul_comm n 2, Nat.mod_eq_of_lt (by omega : 2 * n < 2 ^ 64), nat_two_mul_or_one]
 
 theorem encodeInline_of_neg {n : Nat} (hn : 0 < n) (hle : n ≤ 2 ^ 62) :
     encodeInline (-(n : Int)) = ((0#64 - BitVec.ofNat 64 n) <<< 1#64) ||| 1#64 := by
   have hi : isInlineInt (-(n : Int)) := by unfold isInlineInt; omega
-  apply BitVec.eq_of_toNat_eq
-  rw [encodeInline_toNat hi]
-  have hneg : ¬ ((0 : Int) ≤ -(n : Int)) := by omega
-  simp only [hneg, ↓reduceIte, Int.natAbs_neg, Int.natAbs_natCast]
-  have hsub : (0#64 - BitVec.ofNat 64 n).toNat = 2 ^ 64 - n := by
-    rw [BitVec.toNat_sub, show (0#64).toNat = 0 from rfl, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega)]
-    omega
-  have hsh : ((0#64 - BitVec.ofNat 64 n) <<< 1#64).toNat = 2 ^ 64 - 2 * n := by
-    rw [BitVec.shiftLeft_eq', BitVec.toNat_shiftLeft, show (1#64).toNat = 1 from rfl, hsub,
-      Nat.shiftLeft_eq, Nat.pow_one]
-    omega
-  rw [BitVec.toNat_or, hsh, show (1#64).toNat = 1 from rfl]
-  have heven : 2 ^ 64 - 2 * n = 2 * (2 ^ 63 - n) := by omega
-  rw [heven, nat_two_mul_or_one]
+  apply BitVec.eq_of_toNat_eq; rw [encodeInline_toNat hi]
+  simp only [show ¬ ((0 : Int) ≤ -(n : Int)) by omega, ↓reduceIte, Int.natAbs_neg,
+    Int.natAbs_natCast]
+  have hsh : ((0#64 - BitVec.ofNat 64 n) <<< 1#64).toNat = 2 * (2 ^ 63 - n) := by
+    rw [BitVec.shiftLeft_eq', BitVec.toNat_shiftLeft, BitVec.toNat_sub,
+      show (1#64).toNat = 1 from rfl, show (0#64).toNat = 0 from rfl, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (a := n) (by omega), Nat.shiftLeft_eq, Nat.pow_one]; omega
+  rw [BitVec.toNat_or, hsh, show (1#64).toNat = 1 from rfl, nat_two_mul_or_one]; omega
 
 theorem encodeInline_eq_shl_or {z : Int} (h : isInlineInt z) :
     encodeInline z = ((BitVec.ofInt 64 z) <<< 1#64) ||| 1#64 := by
   by_cases hnn : 0 ≤ z
   · have hz : z = (z.natAbs : Int) := (Int.natAbs_of_nonneg hnn).symm
-    have hlt : z.natAbs < 2 ^ 62 := by unfold isInlineInt at h; omega
     conv => lhs; rw [hz]
-    rw [encodeInline_of_nonneg hlt]
+    rw [encodeInline_of_nonneg (by unfold isInlineInt at h; omega)]
     conv => rhs; rw [hz, BitVec.ofInt_natCast]
-  · have hpos : 0 < z.natAbs := by omega
-    have hle : z.natAbs ≤ 2 ^ 62 := by unfold isInlineInt at h; omega
-    have hz : z = -(z.natAbs : Int) := by omega
+  · have hz : z = -(z.natAbs : Int) := by omega
     conv => lhs; rw [hz]
-    rw [encodeInline_of_neg hpos hle]
+    rw [encodeInline_of_neg (by omega) (by unfold isInlineInt at h; omega)]
     conv => rhs; rw [hz, BitVec.ofInt_neg, BitVec.ofInt_natCast]
-    have h0 : (0#64 - BitVec.ofNat 64 z.natAbs) = -BitVec.ofNat 64 z.natAbs := by bv_omega
-    rw [h0]
+    rw [show (0#64 - BitVec.ofNat 64 z.natAbs) = -BitVec.ofNat 64 z.natAbs by bv_omega]
 
 theorem encodeInline_shr63 {z : Int} (h : isInlineInt z) :
     encodeInline z >>> 63#64 = if z < 0 then 1#64 else 0#64 := by
-  have htn := encodeInline_toNat h
-  unfold isInlineInt at h
+  have htn := encodeInline_toNat h; unfold isInlineInt at h
   apply BitVec.eq_of_toNat_eq
-  rw [BitVec.ushiftRight_eq', BitVec.toNat_ushiftRight, show (63#64).toNat = 63 from rfl, htn]
+  rw [BitVec.ushiftRight_eq', BitVec.toNat_ushiftRight, show (63#64).toNat = 63 from rfl, htn,
+    Nat.shiftRight_eq_div_pow]
   split
-  · rename_i hnn
-    have hnot : ¬ z < 0 := by omega
-    simp only [hnot, ↓reduceIte, show (0#64).toNat = 0 from rfl, Nat.shiftRight_eq_div_pow]
-    omega
-  · rename_i hneg
-    have hlt : z < 0 := by omega
-    simp only [hlt, ↓reduceIte, show (1#64).toNat = 1 from rfl, Nat.shiftRight_eq_div_pow]
-    omega
+  · simp only [show ¬ z < 0 by omega, ↓reduceIte, show (0#64).toNat = 0 from rfl]; omega
+  · simp only [show z < 0 by omega, ↓reduceIte, show (1#64).toNat = 1 from rfl]; omega
 
-private theorem nat_and_pow63 (x : Nat) (hx : x < 2 ^ 64) :
-    (x &&& 2 ^ 63) = if 2 ^ 63 ≤ x then 2 ^ 63 else 0 := by
-  apply Nat.eq_of_testBit_eq
-  intro i
-  rw [Nat.testBit_and, Nat.testBit_two_pow]
-  by_cases hi : i = 63
-  · subst hi
-    simp only [decide_true, Bool.and_true]
-    rw [Nat.testBit, Nat.shiftRight_eq_div_pow, Nat.one_and_eq_mod_two]
-    by_cases hge : 2 ^ 63 ≤ x
-    · simp only [hge, ↓reduceIte, show x / 2 ^ 63 = 1 by omega]
-      decide
-    · simp only [hge, ↓reduceIte, show x / 2 ^ 63 = 0 by omega]
-      decide
-  · have hne : ¬ (63 = i) := Ne.symm hi
-    simp only [hne, decide_false, Bool.and_false]
-    split
-    · change false = (2 ^ 63).testBit i
-      rw [Nat.testBit_two_pow]; simp [hne]
-    · simp
-
-private theorem nat_or_pow63_of_lt (x : Nat) (hx : x < 2 ^ 63) :
-    (x ||| 2 ^ 63) = x + 2 ^ 63 := by
-  apply Nat.eq_of_testBit_eq
-  intro i
-  rw [Nat.testBit_or, Nat.testBit_two_pow]
-  by_cases hi : i = 63
-  · subst hi
-    simp only [decide_true, Bool.or_true]
-    rw [Nat.testBit, Nat.shiftRight_eq_div_pow, Nat.one_and_eq_mod_two]
-    rw [show (x + 2 ^ 63) / 2 ^ 63 = 1 by omega]; decide
-  · have hne : ¬ (63 = i) := Ne.symm hi
-    simp only [hne, decide_false, Bool.or_false]
-    by_cases hlt : i < 63
-    · have hpow : 2 ^ 63 = 2 ^ i * (2 * 2 ^ (62 - i)) := by
-        rw [← Nat.pow_succ', ← Nat.pow_add]; congr 1; omega
-      rw [Nat.testBit, Nat.testBit, Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow]
-      conv => rhs; rw [hpow, Nat.mul_comm (2 ^ i), Nat.add_mul_div_right _ _ (Nat.two_pow_pos i)]
-      rw [Nat.one_and_eq_mod_two, Nat.one_and_eq_mod_two]; congr 1; omega
-    · have h64 : 64 ≤ i := by omega
-      have ht1 : x.testBit i = false := Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hx
-        (Nat.pow_le_pow_right (by decide) (by omega)))
-      have ht2 : (x + 2 ^ 63).testBit i = false := Nat.testBit_lt_two_pow
-        (Nat.lt_of_lt_of_le (by omega) (Nat.pow_le_pow_right (by decide) h64))
-      rw [ht1, ht2]
+private theorem bv64_and_signBit (x : BitVec 64) :
+    x &&& biSignBit = if 2 ^ 63 ≤ x.toNat then biSignBit else 0#64 := by
+  have hlt := x.isLt
+  apply BitVec.eq_of_getElem_eq; intro i hi
+  by_cases h63 : i = 63
+  · subst h63; rw [BitVec.getElem_and]
+    have hx63 : x[63] = decide (2 ^ 63 ≤ x.toNat) := by
+      rw [BitVec.getElem_eq_testBit_toNat, Nat.testBit_eq_decide_div_mod_eq]; simp; omega
+    split <;> simp [biSignBit, *]
+  · have h0 : biSignBit[i] = false := by
+      rw [BitVec.getElem_eq_testBit_toNat, show biSignBit.toNat = 2 ^ 63 from rfl,
+        Nat.testBit_two_pow, decide_eq_false_iff_not]; omega
+    split <;> simp [h0]
 
 theorem encodeInline_sx {z : Int} (h : isInlineInt z) :
     (encodeInline z >>> 1#64) ||| (encodeInline z &&& biSignBit) = BitVec.ofInt 64 z := by
-  have htn := encodeInline_toNat h
-  unfold isInlineInt at h
+  have htn := encodeInline_toNat h; unfold isInlineInt at h
+  rw [bv64_and_signBit]
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_or, BitVec.ushiftRight_eq', BitVec.toNat_ushiftRight,
-    show (1#64).toNat = 1 from rfl, BitVec.toNat_and, BitVec.toNat_ofInt, htn,
-    show biSignBit.toNat = 2 ^ 63 from rfl, Nat.shiftRight_eq_div_pow]
+    show (1#64).toNat = 1 from rfl, BitVec.toNat_ofInt, htn, Nat.shiftRight_eq_div_pow]
   split
-  · rename_i hnn
-    rw [nat_and_pow63 _ (by omega), ite_eq_right (by omega), Nat.or_zero]
-    have hmod : z % ((2 ^ 64 : Nat) : Int) = (z.natAbs : Int) := by omega
-    rw [hmod]; omega
-  · rename_i hneg
-    rw [nat_and_pow63 _ (by omega), ite_eq_left (by omega)]
-    have hdiv : (2 ^ 64 - 2 * z.natAbs + 1) / 2 ^ 1 = 2 ^ 63 - z.natAbs := by omega
-    rw [hdiv, nat_or_pow63_of_lt _ (by omega)]
-    have hmod : z % ((2 ^ 64 : Nat) : Int) = ((2 ^ 64 - z.natAbs : Nat) : Int) := by omega
-    rw [hmod]; omega
+  · rw [ite_eq_right (by omega), show (0#64).toNat = 0 from rfl, Nat.or_zero,
+      show z % ((2 ^ 64 : Nat) : Int) = (z.natAbs : Int) by omega]; omega
+  · have hpow : (2 ^ 63 - z.natAbs) ||| 2 ^ 63 = 2 ^ 63 + (2 ^ 63 - z.natAbs) := by
+      rw [Nat.or_comm, show (2 ^ 63 : Nat) = 1 <<< 63 from rfl,
+        ← Nat.shiftLeft_add_eq_or_of_lt (a := 1) (by omega)]
+    rw [ite_eq_left (by omega), show biSignBit.toNat = 2 ^ 63 from rfl,
+      show (2 ^ 64 - 2 * z.natAbs + 1) / 2 ^ 1 = 2 ^ 63 - z.natAbs by omega, hpow,
+      show z % ((2 ^ 64 : Nat) : Int) = ((2 ^ 64 - z.natAbs : Nat) : Int) by omega]; omega
 
 theorem encodeInline_mag {z : Int} (h : isInlineInt z) :
     let sx := (encodeInline z >>> 1#64) ||| (encodeInline z &&& biSignBit)
     (if z < 0 then 0#64 - sx else sx) = BitVec.ofNat 64 z.natAbs := by
-  dsimp only
-  rw [encodeInline_sx h]
-  unfold isInlineInt at h
-  apply BitVec.eq_of_toNat_eq
+  dsimp only; rw [encodeInline_sx h]; unfold isInlineInt at h; apply BitVec.eq_of_toNat_eq
   split
-  · rename_i hlt
-    rw [BitVec.toNat_sub, show (0#64).toNat = 0 from rfl, BitVec.toNat_ofInt, BitVec.toNat_ofNat]
-    have hmod : z % ((2 ^ 64 : Nat) : Int) = ((2 ^ 64 - z.natAbs : Nat) : Int) := by omega
-    rw [hmod]; omega
-  · rename_i hge
-    rw [BitVec.toNat_ofInt, BitVec.toNat_ofNat]
-    have hmod : z % ((2 ^ 64 : Nat) : Int) = (z.natAbs : Int) := by omega
-    rw [hmod]; omega
+  · rw [BitVec.toNat_sub, show (0#64).toNat = 0 from rfl, BitVec.toNat_ofInt, BitVec.toNat_ofNat,
+      show z % ((2 ^ 64 : Nat) : Int) = ((2 ^ 64 - z.natAbs : Nat) : Int) by omega]; omega
+  · rw [BitVec.toNat_ofInt, BitVec.toNat_ofNat,
+      show z % ((2 ^ 64 : Nat) : Int) = (z.natAbs : Int) by omega]; omega
 
 theorem encodeInline_eq_one_iff {z : Int} (h : isInlineInt z) :
     encodeInline z = 1#64 ↔ z = 0 := by
-  constructor
-  · intro heq
-    have h1 := congrArg BitVec.toNat heq
-    rw [encodeInline_toNat h, show (1#64).toNat = 1 from rfl] at h1
-    unfold isInlineInt at h
-    split at h1 <;> omega
-  · rintro rfl; exact encodeInline_zero
+  refine ⟨fun heq => ?_, fun h0 => h0 ▸ encodeInline_zero⟩
+  have h1 := congrArg BitVec.toNat heq
+  rw [encodeInline_toNat h, show (1#64).toNat = 1 from rfl] at h1
+  unfold isInlineInt at h; split at h1 <;> omega
 
 theorem encodeInline_eq_three_iff {z : Int} (h : isInlineInt z) :
     encodeInline z = 3#64 ↔ z = 1 := by
-  constructor
-  · intro heq
-    have h1 := congrArg BitVec.toNat heq
-    rw [encodeInline_toNat h, show (3#64).toNat = 3 from rfl] at h1
-    unfold isInlineInt at h
-    split at h1 <;> omega
-  · rintro rfl; exact encodeInline_one
+  refine ⟨fun heq => ?_, fun h1 => h1 ▸ encodeInline_one⟩
+  have h1 := congrArg BitVec.toNat heq
+  rw [encodeInline_toNat h, show (3#64).toNat = 3 from rfl] at h1
+  unfold isInlineInt at h; split at h1 <;> omega
 
 theorem encodeInline_inj {a b : Int} (ha : isInlineInt a) (hb : isInlineInt b)
     (heq : encodeInline a = encodeInline b) : a = b := by
-  have h1 := congrArg BitVec.toNat heq
-  rw [encodeInline_toNat ha, encodeInline_toNat hb] at h1
-  unfold isInlineInt at ha hb
-  split at h1 <;> split at h1 <;> omega
+  have h1 := congrArg BitVec.toNat heq; rw [encodeInline_toNat ha, encodeInline_toNat hb] at h1
+  unfold isInlineInt at ha hb; split at h1 <;> split at h1 <;> omega
 
-private theorem nat_xor_pow63 (x : Nat) (hx : x < 2 ^ 64) :
-    (x ^^^ 2 ^ 63) = if 2 ^ 63 ≤ x then x - 2 ^ 63 else x + 2 ^ 63 := by
-  apply Nat.eq_of_testBit_eq
-  intro i
-  rw [Nat.testBit_xor, Nat.testBit_two_pow]
-  by_cases hge : 2 ^ 63 ≤ x
-  · simp only [hge, ↓reduceIte]
-    have hxsplit : x = (x - 2 ^ 63) + 2 ^ 63 := by omega
-    by_cases hi : i = 63
-    · subst hi
-      simp only [decide_true]
-      rw [Nat.testBit, Nat.testBit, Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow,
-        Nat.one_and_eq_mod_two, Nat.one_and_eq_mod_two]
-      rw [show x / 2 ^ 63 = 1 by omega, show (x - 2 ^ 63) / 2 ^ 63 = 0 by omega]; decide
-    · have hne : ¬ (63 = i) := Ne.symm hi
-      simp only [hne, decide_false, Bool.xor_false]
-      by_cases hlt63 : i < 63
-      · have hpow : 2 ^ 63 = 2 ^ i * (2 * 2 ^ (62 - i)) := by
-          rw [← Nat.pow_succ', ← Nat.pow_add]; congr 1; omega
-        have hx2 : x = (x - 2 ^ 63) + (2 * 2 ^ (62 - i)) * 2 ^ i := by
-          rw [Nat.mul_comm _ (2 ^ i), ← hpow]; omega
-        rw [Nat.testBit, Nat.testBit, Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow]
-        conv => lhs; rw [hx2, Nat.add_mul_div_right _ _ (Nat.two_pow_pos i)]
-        rw [Nat.one_and_eq_mod_two, Nat.one_and_eq_mod_two]
-        have hmod : ((x - 2 ^ 63) / 2 ^ i + 2 * 2 ^ (62 - i)) % 2 = ((x - 2 ^ 63) / 2 ^ i) % 2 := by
-          omega
-        rw [hmod]
-      · have h64 : 64 ≤ i := by omega
-        have ht1 : x.testBit i = false := Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hx
-          (Nat.pow_le_pow_right (by decide) h64))
-        have ht2 : (x - 2 ^ 63).testBit i = false := Nat.testBit_lt_two_pow
-          (Nat.lt_of_lt_of_le (by omega) (Nat.pow_le_pow_right (by decide) h64))
-        rw [ht1, ht2]
-  · simp only [hge, ↓reduceIte]
-    by_cases hi : i = 63
-    · subst hi
-      simp only [decide_true]
-      rw [Nat.testBit, Nat.testBit, Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow,
-        Nat.one_and_eq_mod_two, Nat.one_and_eq_mod_two]
-      rw [show x / 2 ^ 63 = 0 by omega, show (x + 2 ^ 63) / 2 ^ 63 = 1 by omega]; decide
-    · have hne : ¬ (63 = i) := Ne.symm hi
-      simp only [hne, decide_false, Bool.xor_false]
-      by_cases hlt63 : i < 63
-      · have hpow : 2 ^ 63 = 2 ^ i * (2 * 2 ^ (62 - i)) := by
-          rw [← Nat.pow_succ', ← Nat.pow_add]; congr 1; omega
-        rw [Nat.testBit, Nat.testBit, Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow]
-        conv => rhs; rw [hpow, Nat.mul_comm (2 ^ i),
-          Nat.add_mul_div_right _ _ (Nat.two_pow_pos i)]
-        rw [Nat.one_and_eq_mod_two, Nat.one_and_eq_mod_two]; congr 1; omega
-      · have h64 : 64 ≤ i := by omega
-        have ht1 : x.testBit i = false := Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hx
-          (Nat.pow_le_pow_right (by decide) h64))
-        have ht2 : (x + 2 ^ 63).testBit i = false := Nat.testBit_lt_two_pow
-          (Nat.lt_of_lt_of_le (by omega) (Nat.pow_le_pow_right (by decide) h64))
-        rw [ht1, ht2]
+private theorem nat_xor_pow63_of_lt {y : Nat} (hy : y < 2 ^ 63) : y ^^^ 2 ^ 63 = y + 2 ^ 63 := by
+  have h1 : 2 ^ 63 + y = 2 ^ 63 ||| y := by
+    rw [show (2 ^ 63 : Nat) = 1 <<< 63 from rfl,
+      ← Nat.shiftLeft_add_eq_or_of_lt (a := 1) hy]
+  rw [Nat.add_comm, h1]
+  apply Nat.eq_of_testBit_eq; intro i
+  rw [Nat.testBit_xor, Nat.testBit_or, Nat.testBit_two_pow]
+  by_cases hi : i = 63
+  · subst hi
+    have h0 : y.testBit 63 = false := by
+      rw [Nat.testBit_eq_decide_div_mod_eq, decide_eq_false_iff_not]; omega
+    rw [h0]; rfl
+  · simp [decide_eq_false_iff_not.mpr (show 63 ≠ i by omega)]
+
+private theorem bv64_xor_signBit_eq_add (x : BitVec 64) : x ^^^ biSignBit = x + biSignBit := by
+  have hlt := x.isLt
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_xor, BitVec.toNat_add, show biSignBit.toNat = 2 ^ 63 from rfl]
+  by_cases h : x.toNat < 2 ^ 63
+  · rw [nat_xor_pow63_of_lt h]; omega
+  · have hsub : x.toNat - 2 ^ 63 < 2 ^ 63 := by omega
+    have hEq : x.toNat = (x.toNat - 2 ^ 63) ^^^ 2 ^ 63 := by
+      rw [nat_xor_pow63_of_lt hsub]; omega
+    conv => lhs; rw [hEq]
+    rw [Nat.xor_assoc, Nat.xor_self, Nat.xor_zero]; omega
 
 theorem encodeInline_xor_sign_toNat {z : Int} (h : isInlineInt z) :
     (encodeInline z ^^^ biSignBit).toNat = (2 * (z + 2 ^ 62) + 1).toNat := by
-  have htn := encodeInline_toNat h
-  unfold isInlineInt at h
-  rw [BitVec.toNat_xor, htn, show biSignBit.toNat = 2 ^ 63 from rfl]
-  split
-  · rw [nat_xor_pow63 _ (by omega), ite_eq_right (by omega)]; omega
-  · rw [nat_xor_pow63 _ (by omega), ite_eq_left (by omega)]; omega
+  have htn := encodeInline_toNat h; unfold isInlineInt at h
+  rw [bv64_xor_signBit_eq_add, BitVec.toNat_add, htn, show biSignBit.toNat = 2 ^ 63 from rfl]
+  split <;> omega
 
 theorem encodeInline_xor_sign_lt {a b : Int} (ha : isInlineInt a) (hb : isInlineInt b) :
     ((encodeInline a ^^^ biSignBit).toNat < (encodeInline b ^^^ biSignBit).toNat) ↔ a < b := by
@@ -683,55 +548,19 @@ theorem int_ediv_emod_of_mag (a b : Int) (hb : b ≠ 0) :
     change a = b * (if (a < 0) ≠ (b < 0) then -((if a < 0 ∧ r0 ≠ 0 then q0 + 1 else q0 : Nat) : Int)
       else ((if a < 0 ∧ r0 ≠ 0 then q0 + 1 else q0 : Nat) : Int)) +
       ((if a < 0 ∧ r0 ≠ 0 then b.natAbs - r0 else r0 : Nat) : Int)
+    have hsub : ((b.natAbs - r0 : Nat) : Int) = (b.natAbs : Int) - (r0 : Int) := by omega
     by_cases ha : a < 0 <;> by_cases hbn : b < 0 <;> by_cases hr0 : r0 = 0
-    · have hc1 : ¬ (a < 0 ∧ r0 ≠ 0) := by omega
-      have hc2 : ¬ ((a < 0) ≠ (b < 0)) := by simp [ha, hbn]
-      rw [ite_eq_right hc1, ite_eq_right hc1, ite_eq_right hc2]
-      have hae : a = -(a.natAbs : Int) := by omega
-      have hbe : b = -(b.natAbs : Int) := by omega
-      rw [hae, hbe, Int.neg_mul]; omega
-    · have hc1 : a < 0 ∧ r0 ≠ 0 := ⟨ha, hr0⟩
-      have hc2 : ¬ ((a < 0) ≠ (b < 0)) := by simp [ha, hbn]
-      rw [ite_eq_left hc1, ite_eq_left hc1, ite_eq_right hc2]
-      have hae : a = -(a.natAbs : Int) := by omega
-      have hbe : b = -(b.natAbs : Int) := by omega
-      rw [hae, hbe, Int.neg_mul, Int.natCast_add, Int.natCast_one, Int.mul_add, Int.mul_one]; omega
-    · have hc1 : ¬ (a < 0 ∧ r0 ≠ 0) := by omega
-      have hc2 : (a < 0) ≠ (b < 0) := by simp [ha, hbn]
-      rw [ite_eq_right hc1, ite_eq_right hc1, ite_eq_left hc2]
-      have hae : a = -(a.natAbs : Int) := by omega
-      have hbe : b = (b.natAbs : Int) := by omega
-      rw [hae, hbe, Int.mul_neg]; omega
-    · have hc1 : a < 0 ∧ r0 ≠ 0 := ⟨ha, hr0⟩
-      have hc2 : (a < 0) ≠ (b < 0) := by simp [ha, hbn]
-      rw [ite_eq_left hc1, ite_eq_left hc1, ite_eq_left hc2]
-      have hae : a = -(a.natAbs : Int) := by omega
-      have hbe : b = (b.natAbs : Int) := by omega
-      rw [hae, hbe, Int.mul_neg, Int.natCast_add, Int.natCast_one, Int.mul_add, Int.mul_one]; omega
-    · have hc1 : ¬ (a < 0 ∧ r0 ≠ 0) := fun h => ha h.1
-      have hc2 : (a < 0) ≠ (b < 0) := by simp [ha, hbn]
-      rw [ite_eq_right hc1, ite_eq_right hc1, ite_eq_left hc2]
-      have hae : a = (a.natAbs : Int) := by omega
-      have hbe : b = -(b.natAbs : Int) := by omega
-      rw [hae, hbe, Int.neg_mul, Int.mul_neg, Int.neg_neg]; omega
-    · have hc1 : ¬ (a < 0 ∧ r0 ≠ 0) := fun h => ha h.1
-      have hc2 : (a < 0) ≠ (b < 0) := by simp [ha, hbn]
-      rw [ite_eq_right hc1, ite_eq_right hc1, ite_eq_left hc2]
-      have hae : a = (a.natAbs : Int) := by omega
-      have hbe : b = -(b.natAbs : Int) := by omega
-      rw [hae, hbe, Int.neg_mul, Int.mul_neg, Int.neg_neg]; omega
-    · have hc1 : ¬ (a < 0 ∧ r0 ≠ 0) := fun h => ha h.1
-      have hc2 : ¬ ((a < 0) ≠ (b < 0)) := by simp [ha, hbn]
-      rw [ite_eq_right hc1, ite_eq_right hc1, ite_eq_right hc2]
-      have hae : a = (a.natAbs : Int) := by omega
-      have hbe : b = (b.natAbs : Int) := by omega
-      rw [hae, hbe]; omega
-    · have hc1 : ¬ (a < 0 ∧ r0 ≠ 0) := fun h => ha h.1
-      have hc2 : ¬ ((a < 0) ≠ (b < 0)) := by simp [ha, hbn]
-      rw [ite_eq_right hc1, ite_eq_right hc1, ite_eq_right hc2]
-      have hae : a = (a.natAbs : Int) := by omega
-      have hbe : b = (b.natAbs : Int) := by omega
-      rw [hae, hbe]; omega
+    all_goals
+      simp [ha, hbn, hr0]
+      rw [show a = if a < 0 then -(a.natAbs : Int) else (a.natAbs : Int) by split <;> omega,
+          show b = if b < 0 then -(b.natAbs : Int) else (b.natAbs : Int) by split <;> omega]
+      simp [ha, hbn]
+      try rw [hsub]
+      try rw [Int.neg_mul]
+      try rw [Int.mul_neg]
+      try rw [Int.neg_neg]
+      try rw [Int.mul_add, Int.mul_one]
+      omega
   · omega
   · split <;> omega
 
@@ -831,20 +660,13 @@ theorem neg_cmpResult64 (a b : Nat) :
     0#64 - cmpResult64 a b = cmpInt64 (-(a : Int)) (-(b : Int)) := by
   unfold cmpResult64 cmpInt64
   by_cases hlt : a < b
-  · have h1 : ¬ (-(a : Int) < -(b : Int)) := by omega
-    have h2 : -(b : Int) < -(a : Int) := by omega
-    simp only [hlt, ↓reduceIte, h1, h2]
-    decide
+  · simp only [hlt, show ¬ -(a : Int) < -(b : Int) by omega, show -(b : Int) < -(a : Int) by omega,
+      ↓reduceIte]; decide
   · by_cases hgt : b < a
-    · have hgt' : a > b := hgt
-      have h1 : -(a : Int) < -(b : Int) := by omega
-      simp only [hlt, hgt', ↓reduceIte, h1]
+    · simp only [hlt, show a > b from hgt, show -(a : Int) < -(b : Int) by omega, ↓reduceIte]
       decide
-    · have h1 : ¬ (-(a : Int) < -(b : Int)) := by omega
-      have h2 : ¬ (-(b : Int) < -(a : Int)) := by omega
-      have hgt' : ¬ a > b := hgt
-      simp only [hlt, hgt', ↓reduceIte, h1, h2]
-      decide
+    · simp only [hlt, show ¬ a > b from hgt, show ¬ -(a : Int) < -(b : Int) by omega,
+        show ¬ -(b : Int) < -(a : Int) by omega, ↓reduceIte]; decide
 
 theorem cmpInt64_self (z : Int) : cmpInt64 z z = 0#64 := by
   unfold cmpInt64; simp

@@ -230,9 +230,9 @@ private theorem udiv_tail_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
       sliceVal g ρ lp r_off.toNat w.toNat = out.r)
     (hms : (bvHdrMem h hdr ⋆ array64 hdr.aig_ptr aw ⋆
       array (t := i32) hdr.ht_ptr ht ⋆ array (t := i32) hdr.lits_ptr lp ⋆ R) ms) :
-    wp Γ Q X (udivTailSub h n_off d_off w want_rem hdr0.lits_len hdr0.lits_len
-      (hdr0.lits_len + w) q_off r_off rp_off hdr0.lits_ptr d_is_zero dum
-      (BitVec.ofNat 32 w.toNat)) ms := by
+    wp Γ Q X (udivTailSub h n_off w want_rem hdr0.lits_len hdr0.lits_len
+      (hdr0.lits_len + w) q_off r_off rp_off hdr0.lits_ptr d_is_zero
+      dum) ms := by
   have hw_lt32 : w.toNat < 2 ^ 32 := w.isLt
   have hcap5_32 : hdr5.lits_cap.toNat < 2 ^ 32 := hdr5.lits_cap.isLt
   have hlen5_eq := congrArg BitVec.toNat hfEq.lits_len
@@ -343,7 +343,7 @@ private theorem udiv_tail_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
 
 private theorem udiv_shift_q_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     (hnot : Γ.Has "bv_aig_not" bvAigNotSpec)
-    {h lits_ptr : BitVec 64} {w q_off dum b_lit : BitVec 32}
+    {h lits_ptr : BitVec 64} {w q_off b_lit : BitVec 32}
     {step : Nat} {Js : Cont [i32, i32]}
     {hdr2 : BVHdrState} {aw2 : List (BitVec 64)} {ht2 lp4 : List (BitVec 32)}
     {R : Mem 64 → Prop} {m4_s : Mem 64}
@@ -363,7 +363,7 @@ private theorem udiv_shift_q_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
       (bvHdrMem h hdr2 ⋆ array64 hdr2.aig_ptr aw2 ⋆ array (t := i32) hdr2.ht_ptr ht2 ⋆
         array (t := i32) hdr2.lits_ptr (lpq.set q_off.toNat (b_lit ^^^ 1#32)) ⋆ R) m6 →
       Js (BitVec.ofNat 32 w.toNat, BitVec.ofNat 32 (step + 1), ()) m6) :
-    wp Γ Q X (udivShiftQSub q_off lits_ptr (Js, ()) dum (BitVec.ofNat 32 step)
+    wp Γ Q X (udivShiftQSub q_off lits_ptr (Js, ()) (BitVec.ofNat 32 step)
       (BitVec.ofNat 32 w.toNat) b_lit (w - (1 : BitVec 32))) m4_s := by
   have hw_lt32 : w.toNat < 2 ^ 32 := w.isLt
   dsimp only [udivShiftQSub]
@@ -407,7 +407,7 @@ private theorem udiv_sub_ite_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     (hnot : Γ.Has "bv_aig_not" bvAigNotSpec)
     (hsub : Γ.Has "bv_blast_sub_with_borrow" bvBlastSubWithBorrowSpec)
     (hite : Γ.Has "bv_blast_ite_into" bvBlastIteIntoSpec)
-    {h : BitVec 64} {n_off d_off w want_rem q_off r_off rp_off diff_off dum : BitVec 32}
+    {h : BitVec 64} {n_off d_off w want_rem q_off r_off rp_off diff_off : BitVec 32}
     {step : Nat} {Js : Cont [i32, i32]}
     {hdr0 hdr5 hdrEq hdr : BVHdrState} {g0 gEq g : Aig}
     {awEq aw : List (BitVec 64)} {htEq ht lp0 lpz lp lpr : List (BitVec 32)}
@@ -457,8 +457,8 @@ private theorem udiv_sub_ite_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
       udivStepInv h n_off d_off w q_off r_off hdrEq gEq lpz R
         (UdivStepState.mk (BitVec.ofNat 32 w.toNat) (step + 1) hdr2 g2 aw2 ht2 lp6) m6 →
       Js (BitVec.ofNat 32 w.toNat, BitVec.ofNat 32 (step + 1), ()) m6) :
-    wp Γ Q X (udivSubIteSub h n_off d_off w want_rem hdr0.lits_len q_off r_off rp_off
-      diff_off hdr0.lits_ptr (Js, ()) dum (BitVec.ofNat 32 step)
+    wp Γ Q X (udivSubIteSub h d_off w hdr0.lits_len q_off r_off rp_off
+      diff_off hdr0.lits_ptr (Js, ()) (BitVec.ofNat 32 step)
       (BitVec.ofNat 32 w.toNat)) mr := by
   have hw_lt32 : w.toNat < 2 ^ 32 := w.isLt
   have hcap5_32 : hdr5.lits_cap.toNat < 2 ^ 32 := hdr5.lits_cap.isLt
@@ -514,7 +514,7 @@ private theorem udiv_sub_ite_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
           · ftactic =>
               have hoom2 := hoom2_iff.mp hc
               obtain ⟨hwf_r4, hr4_val⟩ := hite_val hc
-              exact udiv_shift_q_wp hnot (q_off := q_off) (dum := dum) hw_pos hstep_lt hlptr2
+              exact udiv_shift_q_wp hnot (q_off := q_off) hw_pos hstep_lt hlptr2
                 hmem4 (by omega) (by omega)
                 fun lpq m6 hq0_lt hq_len hq_pres hq_sh hm6 =>
                   hJs_next hdr2 g2 aw2 ht2 _ m6

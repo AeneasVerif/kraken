@@ -5,7 +5,7 @@ import LeanQbe.T.Amd64.AsmV2.Sound
 import LeanQbe.T.Asm.Elf64
 import LeanQbe.T.Driver
 import LeanQbe.T.Frontend.C0
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.AsmV2.Sound
 meta import LeanQbe.T.Asm.Elf64
 meta import LeanQbe.T.Driver
@@ -13,11 +13,12 @@ meta import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.Examples.Kissat.Src.PropSearch
 meta import Kraken.X64.PrintATT
 meta import Kraken.X64.PrintIntel
+meta import LeanQbeTest.T.Common.StrUtil
 
 /-!
 # End-to-End x86-64 Prefetch Compilation & ELF Emission Test (`PrefetchX64Test`)
 
-Verifies C0 `c0_prefetch0`/`c0_prefetch1` -> full `Driver.compileFnFlat x64Target.toIsa`
+Verifies C0 `c0_prefetch0`/`c0_prefetch1` -> full `Driver.compileFnFlat x64Isa`
 optimizer + legalization + register allocation + x64 isel -> AT&T & Intel assembly containing
 `prefetcht0` and `prefetcht1` -> `Amd64.AsmV2.assembleX64` -> `Elf64` object bytes.
 -/
@@ -38,19 +39,18 @@ u64 pf_x64_fn(const u64 *p, const u64 *q) {
 }
 "
 
-private meta def countSubstr (haystack needle : String) : Nat :=
-  if needle.isEmpty then 0 else (haystack.splitOn needle).length - 1
+open LeanQbeTest.T.Common.StrUtil (countSub)
 
 run_meta do
-  let dirs ← match Driver.compileFnFlat x64Target.toIsa x64LegalTarget pf_x64_fn with
+  let dirs ← match Driver.compileFnFlat x64Isa x64LegalTarget pf_x64_fn with
     | .ok ds => pure ds
     | .error e => throwError "x64 compileFnFlat failed: {e}"
   let att := "\n".intercalate (dirs.map Kraken.X64.ATT.directive)
   let intel := "\n".intercalate (dirs.map toString)
-  let n0Att := countSubstr att "prefetcht0"
-  let n1Att := countSubstr att "prefetcht1"
-  let n0Intel := countSubstr intel "prefetcht0"
-  let n1Intel := countSubstr intel "prefetcht1"
+  let n0Att := countSub att "prefetcht0"
+  let n1Att := countSub att "prefetcht1"
+  let n0Intel := countSub intel "prefetcht0"
+  let n1Intel := countSub intel "prefetcht1"
   if n0Att < 2 then
     throwError "expected >= 2 prefetcht0 in AT&T asm (got {n0Att}):\n{att}"
   if n1Att < 2 then
@@ -71,12 +71,12 @@ run_meta do
   let some propFn :=
     LeanQbe.T.Examples.Kissat.Src.PropSearch.fns.find? (·.name == "kissat_search_propagate")
     | throwError "missing kissat_search_propagate in Kissat.Src.PropSearch.fns"
-  let propDirs ← match Driver.compileFnFlat x64Target.toIsa x64LegalTarget propFn with
+  let propDirs ← match Driver.compileFnFlat x64Isa x64LegalTarget propFn with
     | .ok ds => pure ds
     | .error e => throwError "x64 compileFnFlat kissat_search_propagate failed: {e}"
   let propAtt := "\n".intercalate (propDirs.map Kraken.X64.ATT.directive)
-  let kp0 := countSubstr propAtt "prefetcht0"
-  let kp1 := countSubstr propAtt "prefetcht1"
+  let kp0 := countSub propAtt "prefetcht0"
+  let kp1 := countSub propAtt "prefetcht1"
   if kp0 < 1 || kp1 < 1 then
     throwError "expected >= 1 prefetcht0 & prefetcht1 in kissat_search_propagate (got {kp0}, {kp1})"
   IO.println <|

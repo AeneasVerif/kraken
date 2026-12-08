@@ -470,7 +470,8 @@ def addrCseView (I : Isa) (st : ElideScan) (cnt byteCnt : Trie Nat) (bad : Trie 
     if I.gpr.addrCse then
       if Nat.blt (cnt.getD p 0) 2 && !st.badVars.getD p false then
         match st.defs.find? p with
-        | some (.addrSum b i sh d) => if Nat.beq sh 0 then df else .addrSum b i sh (d + c)
+        | some (.addrSum b i sh d) =>
+          if !Nat.beq sh 0 && d + c == 0#64 then .addrSum b i sh 0#64 else df
         | _ => df
       else df
     else if Nat.blt (byteCnt.getD p 0) 5 && !bad.getD p false then
@@ -539,7 +540,7 @@ over `.zextVar 32 64 idx` and the other operand `other` is not unwrapped by `Reg
                 | some (.zextVar 32 64 idx) =>
                   let leaf := if zextLeaOk && !bad.getD z false then idx else z
                   some (v, other, leaf)
-                | _ => none
+                | _ => if I.gpr.addrCse then some (v, other, z) else none
               else none
             | _ => none
         chk x y <|> chk y x
@@ -579,7 +580,8 @@ returning `(rewrittenTree, elideIps, addrDepsByMemIp)`. -/
         | none, none, .addrSum _ _ _ d =>
           I.gpr.addrCse && d != 0#64 && Nat.ble 3 ts.length && !st.callCross.getD c.x false
         | _, _, _ => false
-      if !bad.getD c.x false && okUses && !keepMultiNz then
+      if !bad.getD c.x false && (okUses || domActive.isSome || exactActive.isSome) &&
+          !keepMultiNz then
         let roots := match domActive <|> exactActive with
           | some p0 => if natMem p0 roots then roots else p0 :: roots
           | none => roots

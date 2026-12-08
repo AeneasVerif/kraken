@@ -12,6 +12,7 @@ import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass
 import LeanQbe.T.Examples.FastInterp.KitLemmas
 import LeanQbe.T.Examples.LratBytes.Ref.Format
 import LeanQbe.T.Notation
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.FastInterp.ParallelCompile
 meta import LeanQbe.T.FastInterp.Entry
 meta import LeanQbe.T.FastInterp.SlotAllocLemmas
@@ -21,6 +22,7 @@ meta import LeanQbe.T.Examples.FastInterp.Kit
 meta import LeanQbe.T.Examples.FastInterp.KitLemmas
 meta import LeanQbe.T.Examples.LratBytes.Ref.Format
 meta import LeanQbe.T.Notation
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # FastInterp Parallel Compilation LRAT, BigNum & Axiom Audit (`Parallel.LratBigNum`)
@@ -135,17 +137,17 @@ private theorem lratBytes_spec6At :
 
 /-! ## 3. Single-line `#print axioms` Audit (`<= std3`) -/
 
-#print axioms LeanQbe.T.FastInterp.defaultParThreshold
-#print axioms LeanQbe.T.FastInterp.defaultParWorkers
-#print axioms LeanQbe.T.FastInterp.fiPrepassNoInlPar
-#print axioms LeanQbe.T.FastInterp.fiPrepassNoInlPar_eq
-#print axioms LeanQbe.T.FastInterp.fiPrepassPar
-#print axioms LeanQbe.T.FastInterp.fiPrepassPar_eq
-#print axioms LeanQbe.T.FastInterp.compilePar
-#print axioms LeanQbe.T.FastInterp.compilePar_eq
-#print axioms LeanQbe.T.FastInterp.slotAllocPar
-#print axioms LeanQbe.T.FastInterp.slotAllocPar_eq
-#print axioms LeanQbe.T.FastInterp.fusePar
-#print axioms LeanQbe.T.FastInterp.fusePar_eq
+#assert_std3 LeanQbe.T.FastInterp.defaultParThreshold
+#assert_std3 LeanQbe.T.FastInterp.defaultParWorkers
+#assert_std3 LeanQbe.T.FastInterp.fiPrepassNoInlPar
+#assert_std3 LeanQbe.T.FastInterp.fiPrepassNoInlPar_eq
+#assert_std3 LeanQbe.T.FastInterp.fiPrepassPar
+#assert_std3 LeanQbe.T.FastInterp.fiPrepassPar_eq
+#assert_std3 LeanQbe.T.FastInterp.compilePar
+#assert_std3 LeanQbe.T.FastInterp.compilePar_eq
+#assert_std3 LeanQbe.T.FastInterp.slotAllocPar
+#assert_std3 LeanQbe.T.FastInterp.slotAllocPar_eq
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``LeanQbe.T.FastInterp.fusePar, ``LeanQbe.T.FastInterp.fusePar_eq]
 end LeanQbeTest.T.FastInterp.Parallel.LratBigNum

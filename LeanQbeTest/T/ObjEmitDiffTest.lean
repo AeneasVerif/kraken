@@ -4,6 +4,7 @@ import Lean
 import LeanQbe.T.Asm.Elf64
 meta import Lean
 meta import LeanQbe.T.Asm.Elf64
+meta import LeanQbeTest.T.Common.StrUtil
 
 /-!
 # Target-Neutral ELF64 & POSIX `.a` Archive Differential Tests (`ObjEmitDiffTest`)
@@ -24,8 +25,7 @@ namespace LeanQbeTest.T.ObjEmitDiffTest
 open Lean Meta
 open LeanQbe.T.Asm
 
-private meta def hasSubstr (s sub : String) : Bool :=
-  (s.splitOn sub).length > 1
+open LeanQbeTest.T.Common.StrUtil (strContains)
 
 private meta def runCmd (args : List String) : MetaM String := do
   let res ← IO.Process.output { cmd := "timeout", args := #["30"] ++ args.toArray }
@@ -51,15 +51,15 @@ private meta def checkElf64Features (dir : System.FilePath) : MetaM Unit := do
   let objPath := dir / "feat_x64.o"
   IO.FS.writeBinFile objPath elf
   let secOut ← runCmd ["readelf", "-SW", objPath.toString]
-  if !hasSubstr secOut ".note.GNU-stack" || !hasSubstr secOut "PROGBITS" then
+  if !strContains secOut ".note.GNU-stack" || !strContains secOut "PROGBITS" then
     throwError "missing .note.GNU-stack PROGBITS in {secOut}"
   let relOut ← runCmd ["readelf", "-rW", objPath.toString]
-  if !hasSubstr relOut "no relocations" then
+  if !strContains relOut "no relocations" then
     throwError "expected 0 relocations, got:\n{relOut}"
   let symOut ← runCmd ["readelf", "-sW", objPath.toString]
-  if !hasSubstr symOut "FUNC    GLOBAL HIDDEN" || !hasSubstr symOut "helper_hidden" then
+  if !strContains symOut "FUNC    GLOBAL HIDDEN" || !strContains symOut "helper_hidden" then
     throwError "expected STT_FUNC + STV_HIDDEN for helper_hidden, got:\n{symOut}"
-  if !hasSubstr symOut "FUNC    GLOBAL DEFAULT" || !hasSubstr symOut "entry_pub" then
+  if !strContains symOut "FUNC    GLOBAL DEFAULT" || !strContains symOut "entry_pub" then
     throwError "expected STT_FUNC + STV_DEFAULT for entry_pub, got:\n{symOut}"
   -- Also test `EM_AARCH64` with odd text size and `STV_HIDDEN`
   let a64Text := ByteArray.mk #[0xc0, 0x03, 0x5f, 0xd6, 0xc0, 0x03, 0x5f, 0xd6]
@@ -79,7 +79,7 @@ private meta def checkElf64Features (dir : System.FilePath) : MetaM Unit := do
   let objA64 := dir / "feat_a64.o"
   IO.FS.writeBinFile objA64 elfA64
   let symA64 ← runCmd ["readelf", "-sW", objA64.toString]
-  if !hasSubstr symA64 "FUNC    GLOBAL HIDDEN" || !hasSubstr symA64 "a64_hid" then
+  if !strContains symA64 "FUNC    GLOBAL HIDDEN" || !strContains symA64 "a64_hid" then
     throwError "expected AArch64 STT_FUNC + STV_HIDDEN, got:\n{symA64}"
 
 private meta def checkArchiveAndLink (dir : System.FilePath) : MetaM Unit := do
@@ -106,7 +106,7 @@ private meta def checkArchiveAndLink (dir : System.FilePath) : MetaM Unit := do
   let multiLlvm := dir / "libmulti_llvm.a"
   let _ ← runCmd ["llvm-ar", "rcs", multiLlvm.toString, obj1.toString, obj2.toString]
   let nmOut ← runCmd ["nm", "-s", multiLlvm.toString]
-  if !hasSubstr nmOut "lq_inc in m1.o" || !hasSubstr nmOut "lq_val in m2.o" then
+  if !strContains nmOut "lq_inc in m1.o" || !strContains nmOut "lq_val in m2.o" then
     throwError "unexpected nm -s output:\n{nmOut}"
   -- Link `.a` with `clang -fuse-ld=lld` and execute natively
   let cSrc := String.intercalate "\n"
@@ -124,13 +124,13 @@ private meta def checkArchiveAndLink (dir : System.FilePath) : MetaM Unit := do
   let _ ← runCmd ["cc", "-fuse-ld=lld", "-no-pie", "-O1", cPath.toString,
     multiLlvm.toString, "-o", exePath.toString]
   let dynOut ← runCmd ["readelf", "-d", exePath.toString]
-  if hasSubstr dynOut "TEXTREL" then
+  if strContains dynOut "TEXTREL" then
     throwError "unexpected TEXTREL in linked binary:\n{dynOut}"
   let phOut ← runCmd ["readelf", "-lW", exePath.toString]
-  if hasSubstr phOut "RWE" then
+  if strContains phOut "RWE" then
     throwError "unexpected executable GNU_STACK (RWE) in linked binary:\n{phOut}"
   let runOut ← runCmd [exePath.toString]
-  if !hasSubstr runOut "AR_LLD_OK" then
+  if !strContains runOut "AR_LLD_OK" then
     throwError "unexpected exe output: {runOut}"
 
 run_meta do

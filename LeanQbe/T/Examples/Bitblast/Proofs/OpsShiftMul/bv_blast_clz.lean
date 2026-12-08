@@ -59,7 +59,7 @@ private theorem clz_inner_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mC : Mem 6
         ClzOuterInv aOff w hdr0 g0 lp0 R (curr + 1, hdrN, gN, awN, htN, lpN) mN h) →
       J_next (j, ()) mN)
     (hQ : ClzPostQ h aOff w hdr0 g0 lp0 R Q) :
-    wp Γ Q X (clzInnerSub h aOff w hdr0.lits_len hdr0.lits_ptr xc (J_next, ())
+    wp Γ Q X (clzInnerSub h w hdr0.lits_len hdr0.lits_ptr xc (J_next, ())
       (w - (1 : BitVec 32) - BitVec.ofNat 32 curr)) mC := by
   dsimp only [clzInnerSub]
   rcases hinvC with ⟨_, hfrC, hextC, haigC, hoomC, hlenC, hlpC_len, hpreC, hwfC, hevC, hmC⟩

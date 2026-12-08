@@ -17,17 +17,19 @@ explicit runtime abort reasons, and LP64 `Kraken.Mem 64` load/store definitions:
   directly with `LeanQbe.T.Expr.exit "hare_abort" [i32] (reason.code, ())`.
 - `UnOp` / `BinOp` / `CastOp`:
   * Deterministic two's-complement wrapping `+`, `-`, `*`, unary `-` on all integer types
-    (zero signed-overflow UB, §6.7.36–37).
+    (zero signed-overflow UB, §6.6.7.4, §6.7.35.2).
   * Exact §6.7.37 `/` and `%`: UB (`False`) on divisor `0` or signed `INT_MIN / -1`
     (`INT_MIN % -1`), truncating toward zero otherwise.
   * Exact §6.7.39 `<<` and `>>`: result has LHS type; signed negative RHS flips shift
     direction (`x << -k == x >> k`, `x >> -k == x << k`); count `≥ width` is
     implementation-defined (`∀ r, ...`).
-  * Bitwise `&`, `|`, `^`, `~`; boolean `!`, strict L→R logical XOR `^^`; signed/unsigned
-    integer comparisons, `rune` ordering, pointer equality.
-  * Casts (`as`): integer sign/zero-extend & LSB-truncation, `rune ↔ u32`, pointer ↔
-    `uintptr`, `nullable *T as *T` (runtime null check abort), tagged-union widening and
-    checked narrowing (`as T` type-assertion abort).
+  * Bitwise `&`, `|`, `^`, `~`; boolean `!`, strict L→R logical XOR `^^` (§6.7.42.3);
+    signed/unsigned integer comparisons, `rune` comparisons, pointer equality.
+  * Type casts (`:`, §6.7.36.3 — never abort) and type assertions (`as`, §6.7.36.14):
+    integer sign/zero-extend & LSB-truncation (§6.7.36.8–10), unchecked `rune ↔ u32`
+    (§6.6.9.1), pointer ↔ `uintptr` (`0: uintptr → *T` is UB per §6.6.12.2, never an abort),
+    `nullable *T as *T` (runtime null-assertion abort), and tagged-union widening / checked
+    narrowing (`as T` type-assertion abort).
 - `loadHare` / `storeOkHare` / `storeMemHare`: typed LP64 byte-memory access over
   `Kraken.Mem 64`, layered directly on `LeanQbe.T.{loadVal, storeOk, storeMem}` so
   separation-logic framing lifts cleanly.
@@ -41,12 +43,18 @@ namespace LeanQbe.T.Frontend.Hare
 
 open LeanQbe.T (Member loadVal storeOk storeMem sdivDefined i32 i64)
 
-/-! ## 1. Deterministic Runtime Abort Reasons (§6.7.21–22) -/
+/-! ## 1. Deterministic Runtime Abort Reasons (§6.7.21–22; `harec` `gen_fixed_abort`) -/
 
 /-- Canonical QBE abnormal-exit symbol for Hare runtime aborts. -/
 def hareAbortSym : String := "hare_abort"
 
-/-- Explicit deterministic runtime abort reasons in Hare (NEVER silent UB; NEVER runs `defer`). -/
+/-- Explicit deterministic runtime abort reasons in Hare (NEVER silent UB; NEVER runs `defer`).
+NOTE (draft spec vs `harec` divergence): §6.7.22 states that failed `assert` / `abort`
+expressions do not evaluate `defer`s, while literal §6.7.49.9 still says the active function
+scope terminates before the environment aborts. Upstream `harec` (`bf2aeec`, `gen_fixed_abort`)
+skips `defer`s on **all** runtime aborts (including `.indexOob` §6.7.26.6, `.sliceOob`
+§6.7.27.6, `.typeAssertFail` / `.nullCastFail` §6.7.36.14, and `.errorAssertFail` §6.7.31.4);
+we match `harec` across all `AbortReason`s (TODO: track upstream §6.7.49.9 spec alignment). -/
 inductive AbortReason where
   | assertFail
   | abortCall
@@ -124,7 +132,9 @@ def divWp (it : IntTy) (a b : BitVec it.width) (Q : BitVec it.width → Prop) : 
     b ≠ 0 ∧ Q (a / b)
 
 /-- Relational WP for Hare remainder `a % b` (§6.7.37):
-UB (`False`) on divisor `0` or signed `INT_MIN % -1`; sign matches dividend otherwise. -/
+UB (`False`) on divisor `0` or signed `INT_MIN % -1` (matching `harec` `src/eval.c` division
+overflow and QBE `rem`, though literal §6.7.37.4 words overflow in terms of result
+representability); sign matches dividend otherwise. -/
 def remWp (it : IntTy) (a b : BitVec it.width) (Q : BitVec it.width → Prop) : Prop :=
   if it.isSigned then
     sdivDefined a b = true ∧ Q (a.srem b)
@@ -154,7 +164,7 @@ def HareCmp.evalBits {w : Nat} (signed : Bool) (o : HareCmp) (a b : BitVec w) : 
 
 /-- Strongly-typed Hare unary operators. -/
 inductive UnOp : HareTy → HareTy → Type where
-  /-- Wrapping two's-complement negation `-a` (surface Hare restricts to signed `IntTy`). -/
+  /-- Wrapping two's-complement negation `-a` (§6.7.35.2: allowed on any numeric `IntTy`). -/
   | intNeg (it : IntTy) : UnOp (.int it) (.int it)
   /-- Bitwise complement `~a`. -/
   | bitNot (it : IntTy) : UnOp (.int it) (.int it)
@@ -185,7 +195,7 @@ inductive BinOp : HareTy → HareTy → HareTy → Type where
   | shl (lt rt : IntTy) : BinOp (.int lt) (.int rt) (.int lt)
   | shr (lt rt : IntTy) : BinOp (.int lt) (.int rt) (.int lt)
   | intCmp (o : HareCmp) (it : IntTy) : BinOp (.int it) (.int it) .bool
-  /-- Strict left-to-right logical XOR `a ^^ b` (§6.7.40). -/
+  /-- Strict left-to-right logical XOR `a ^^ b` (§6.7.42.3). -/
   | boolXor : BinOp .bool .bool .bool
   | boolEq : BinOp .bool .bool .bool
   | boolNe : BinOp .bool .bool .bool
@@ -211,31 +221,34 @@ def BinOp.wp {a b c : HareTy} : BinOp a b c → Val a → Val b → (Val c → P
   | .boolXor, x, y, Q => Q (x != y)
   | .boolEq, x, y, Q => Q (x == y)
   | .boolNe, x, y, Q => Q (x != y)
-  | .runeCmp o, x, y, Q => Q (o.evalBits false x.bits y.bits)
+  | .runeCmp o, x, y, Q => Q (o.evalBits false x y)
   | .ptrEq _, x, y, Q => Q (x.addr == y.addr)
   | .ptrNe _, x, y, Q => Q (x.addr != y.addr)
   | .nullablePtrEq _, x, y, Q => Q (nullablePtrAddr x == nullablePtrAddr y)
   | .nullablePtrNe _, x, y, Q => Q (nullablePtrAddr x != nullablePtrAddr y)
 
-/-- Integer cast following Hare §6.7.27: sign-extends when `src` is signed, zero-extends when
-`src` is unsigned, and truncates toward the least significant bit when narrowing. -/
+/-- Integer cast following Hare §6.7.36.8–10: sign-extends when `src` is signed, zero-extends
+when `src` is unsigned, and truncates toward the least significant bit when narrowing. -/
 def evalIntCast (src dst : IntTy) (x : BitVec src.width) : BitVec dst.width :=
   if src.isSigned then x.signExtend dst.width else x.setWidth dst.width
 
-/-- Strongly-typed Hare cast and type-assertion operators (`as` / `:` conversions). -/
+/-- Strongly-typed Hare type-cast (`:`, §6.7.36.3 — never aborts) and checked type-assertion
+(`as`, §6.7.36.14 — aborts on mismatch/null) operators. Frontends must lower `p as *T` to
+`nullableToPtr`, never unchecked `p: *T`. -/
 inductive CastOp : HareTy → HareTy → Type where
   | intCast (src dst : IntTy) : CastOp (.int src) (.int dst)
   | runeToU32 : CastOp .rune .u32
-  /-- Casting `u32` to `rune` requires `isUnicodeScalar x = true` (invalid scalar is UB). -/
+  /-- Unchecked `u32 → rune` cast (§6.6.9.1, §6.7.36.3: casts never fail; no surrogate UB). -/
   | u32ToRune : CastOp .u32 .rune
   | ptrToUintptr (t : HareTy) : CastOp (.ptr t) .uintptr
   | nullablePtrToUintptr (t : HareTy) : CastOp (.nullablePtr t) .uintptr
   | uintptrToNullablePtr (t : HareTy) : CastOp .uintptr (.nullablePtr t)
-  /-- Casting `uintptr` to non-null `*T`: aborts with `.nullCastFail` iff `addr = 0#64`. -/
+  /-- Casting `uintptr` to `*T` never fails at runtime (§6.7.36.3). A zero address breaks the
+  `*T` non-null invariant (§6.6.12.2), so it is UB (`False`) rather than an abort. -/
   | uintptrToPtr (t : HareTy) : CastOp .uintptr (.ptr t)
   | ptrToNullable (t : HareTy) : CastOp (.ptr t) (.nullablePtr t)
   | nullToNullable (t : HareTy) : CastOp .null (.nullablePtr t)
-  /-- Narrowing `nullable *T as *T`: aborts with `.nullCastFail` on `null` (§6.7.27). -/
+  /-- Checked assertion `nullable *T as *T`: aborts `.nullCastFail` on `null` (§6.7.36.14). -/
   | nullableToPtr (t : HareTy) : CastOp (.nullablePtr t) (.ptr t)
   | errWrap (t : HareTy) : CastOp t (.err t)
   | errUnwrap (t : HareTy) : CastOp (.err t) t
@@ -250,13 +263,12 @@ inductive CastOp : HareTy → HareTy → Type where
 def CastOp.wp {a b : HareTy} :
     CastOp a b → Val a → (Val b → Prop) → (AbortReason → Prop) → Prop
   | .intCast src dst, x, Q, _ => Q (evalIntCast src dst x)
-  | .runeToU32, r, Q, _ => Q r.bits
-  | .u32ToRune, x, Q, _ => ∃ h : isUnicodeScalar x = true, Q ⟨x, h⟩
+  | .runeToU32, r, Q, _ => Q r
+  | .u32ToRune, x, Q, _ => Q x
   | .ptrToUintptr _, p, Q, _ => Q p.addr
   | .nullablePtrToUintptr _, p, Q, _ => Q (nullablePtrAddr p)
   | .uintptrToNullablePtr _, addr, Q, _ => Q (nullablePtrOfAddr addr)
-  | .uintptrToPtr _, addr, Q, A =>
-      if h : addr = 0#64 then A .nullCastFail else Q ⟨addr, h⟩
+  | .uintptrToPtr _, addr, Q, _ => ∃ h : addr ≠ 0#64, Q ⟨addr, h⟩
   | .ptrToNullable _, p, Q, _ => Q (some p)
   | .nullToNullable _, (), Q, _ => Q none
   | .nullableToPtr _, p, Q, A =>
@@ -278,14 +290,11 @@ def CastOp.wp {a b : HareTy} :
 mutual
   /-- Load a Hare value of type `t` from address `a` in partial memory `m : Mem 64`.
   Returns `none` (UB) if any required byte is unmapped, or if an invariant is violated
-  (`bool` byte `∉ {0, 1}`, `rune` not a valid Unicode scalar, `*T` zero, `null` non-zero,
-  or unknown tagged-union `typeId`). -/
+  (`bool` byte `∉ {0, 1}`, `*T` zero, `null` non-zero, or unknown tagged-union `typeId`). -/
   def loadHare (m : Mem 64) : (t : HareTy) → BitVec 64 → Option (Val t)
     | .int it, a => loadVal m it.toQbeTy a
     | .bool, a => loadVal m .bool a
-    | .rune, a =>
-        (loadVal m i32 a).bind fun bits =>
-          if h : isUnicodeScalar bits = true then some ⟨bits, h⟩ else none
+    | .rune, a => loadVal m i32 a
     | .void, _ => some ()
     | .done, _ => some ()
     | .never, _ => none
@@ -389,7 +398,7 @@ mutual
   def storeMemHare (m : Mem 64) : (t : HareTy) → BitVec 64 → Val t → Mem 64
     | .int it, a, v => storeMem m it.toQbeTy a v
     | .bool, a, v => storeMem m .bool a v
-    | .rune, a, v => storeMem m i32 a v.bits
+    | .rune, a, v => storeMem m i32 a v
     | .void, _, _ => m
     | .done, _, _ => m
     | .never, _, v => nomatch v
@@ -491,16 +500,9 @@ theorem CastOp.wp_mono {a b : HareTy} {op : CastOp a b} {x : Val a}
     {P Q : Val b → Prop} {A A' : AbortReason → Prop}
     (hQ : ∀ r, P r → Q r) (hA : ∀ r, A r → A' r) (hp : op.wp x P A) : op.wp x Q A' := by
   cases op with
-  | u32ToRune =>
-      obtain ⟨hv, hq⟩ := hp
-      exact ⟨hv, hQ _ hq⟩
   | uintptrToPtr _ =>
-      dsimp only [CastOp.wp] at hp ⊢
-      by_cases h0 : x = 0#64
-      · simp only [h0, dite_true] at hp ⊢
-        exact hA _ hp
-      · simp only [h0, dite_false] at hp ⊢
-        exact hQ _ hp
+      obtain ⟨h, hq⟩ := hp
+      exact ⟨h, hQ _ hq⟩
   | nullableToPtr _ =>
       cases x with
       | none => exact hA _ hp

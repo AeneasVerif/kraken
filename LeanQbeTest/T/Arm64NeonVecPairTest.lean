@@ -18,6 +18,7 @@ meta import LeanQbe.T.Driver
 meta import LeanQbe.T.FastInterp.Entry
 meta import LeanQbe.T.MainSplice
 meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbeTest.T.Common.StrUtil
 
 /-!
 # End-to-End Verification & Parity Suite for AArch64 NEON `.pair` SIMD (`Arm64NeonVecPairTest`)
@@ -453,8 +454,7 @@ theorem vecMixStream_arm64_neon_concrete_witness
 
 section ConcreteEvalAndClang
 
-private meta def hasSub (hay needle : String) : Bool :=
-  (hay.splitOn needle).length > 1
+open LeanQbeTest.T.Common.StrUtil (strContains)
 
 private meta def mkPatternBytes (n : Nat) (mul add : Nat) : ByteArray := Id.run do
   let mut out := ByteArray.emptyWithCapacity n
@@ -492,13 +492,10 @@ private meta def checkCanaries (init final : MachineData) : Bool :=
   | .error _ => false
   | .ok code =>
       let s := Driver.emitAsm toAsmAligned [vecMixStreamFn] code
-      hasSub s "ldr q" && hasSub s "str q" && hasSub s "add v" && hasSub s ".4s" &&
-      hasSub s "ext v" && hasSub s "ushr v" && hasSub s "bsl v" &&
-      !(hasSub s "ldr w") && !(hasSub s "str w") && !(hasSub s "ldr x") && !(hasSub s "str x") &&
-      !(hasSub s "v8.") && !(hasSub s "v9.") && !(hasSub s "v10.") && !(hasSub s "v11.") &&
-      !(hasSub s "v12.") && !(hasSub s "v13.") && !(hasSub s "v14.") && !(hasSub s "v15.") &&
-      !(hasSub s "q8") && !(hasSub s "q9") && !(hasSub s "q10") && !(hasSub s "q11") &&
-      !(hasSub s "q12") && !(hasSub s "q13") && !(hasSub s "q14") && !(hasSub s "q15")
+      ["ldr q", "str q", "add v", ".4s", "ext v", "ushr v", "bsl v"].all (strContains s) &&
+      ["ldr w", "str w", "ldr x", "str x", "v8.", "v9.", "v10.", "v11.",
+       "v12.", "v13.", "v14.", "v15.", "q8", "q9", "q10", "q11",
+       "q12", "q13", "q14", "q15"].all (!strContains s ·)
 
 private meta def findTool (candidates : List String) : IO (Option String) := do
   for c in candidates do
@@ -657,7 +654,7 @@ private meta def all18NeonOps : List NeonOp :=
       -- ARMv8-A `llvm-objdump` prints `umov w_d, v_n.s[i]` via alias `mov w_d, v_n.s[i]`.
       for tok in ["ldr\tq", "str\tq", "add\tv", ".4s", "ext\tv", "ushr\tv", "bsl\tv",
                   "eor\tv", "shl\tv", "zip1\tv", "fmov\td", "mov\tw", ".s[0]", ".s[1]"] do
-        if !hasSub dis tok then
+        if !strContains dis tok then
           throw <| IO.userError s!"llvm-objdump missing expected NEON token '{tok}':\n{dis}"
       -- 5. Verify all 18 `NeonOp` constructors (all width/arrangement/op variants) assemble:
       let neonDirs : List Directive :=
@@ -677,7 +674,7 @@ private meta def all18NeonOps : List NeonOp :=
                   "mvn\tv19.16b", "shl\tv20.4s", "shl\tv21.2d", "ushr\tv22.4s",
                   "ushr\tv23.2d", "fmov\td24", "fmov\tx5", "mov\tv24.d[1]", "mov\tw7",
                   "mov\tw9", "mov\tx10", "zip1\tv26.2d", "ext\tv27.16b", "bsl\tv28.16b"] do
-        if !hasSub allDis tok then
+        if !strContains allDis tok then
           throw <| IO.userError s!"all18_neon objdump missing '{tok}':\n{allDis}"
       IO.println (s!"[Arm64NeonVecPairTest OK] Kraken eval == FastInterp == Lean, " ++
         s!"v8..v15 & x18 canaries preserved, clang + llvm-objdump verified " ++

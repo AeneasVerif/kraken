@@ -5,6 +5,7 @@ import LeanQbe.T.OptLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Rules
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.AddrRangeOpt
 meta import LeanQbe.T.Opt
 
@@ -576,26 +577,26 @@ theorem zextSignedZeroLoRangeFn_lateOpt_spec (Γ : Env) (x : BitVec 32) (m : Mem
 
 /-! ## 4. Standard Axiom Audit -/
 
-#print axioms LeanQbe.T.bv_shl_add
-#print axioms LeanQbe.T.bv_shl_sub
-#print axioms LeanQbe.T.bv_add_shl_add_disp
-#print axioms LeanQbe.T.bv_add_shl_sub_disp
-#print axioms LeanQbe.T.toRangeBound_eval
-#print axioms LeanQbe.T.bv_range_and_u
-#print axioms LeanQbe.T.bv_range_and_s
-#print axioms LeanQbe.T.bv_range_or_u
-#print axioms LeanQbe.T.bv_range_or_s
-#print axioms LeanQbe.T.AddrRangeOpt.addrRangeOptFlat_wfCheck
-#print axioms LeanQbe.T.AddrRangeOpt.addrRangeOptFlat_callsOk
-#print axioms LeanQbe.T.AddrRangeOpt.addrRangeOptFlat_spec
-#print axioms LeanQbe.T.Func.addrRangeOpt_wf
-#print axioms LeanQbe.T.Func.addrRangeOpt_spec
-#print axioms LeanQbeTest.T.AddrRangeOptTest.addrShlAddLoop_zero_spec
-#print axioms LeanQbeTest.T.AddrRangeOptTest.signedDigitRangeFn_lateOpt_spec
-#print axioms LeanQbeTest.T.AddrRangeOptTest.unsignedOrRangeFn_lateOpt_spec
-#print axioms LeanQbeTest.T.AddrRangeOptTest.zeroLoSignedRangeFn_lateOpt_spec
-#print axioms LeanQbeTest.T.AddrRangeOptTest.addrZextDispIvLoop_zero_spec
-#print axioms LeanQbeTest.T.AddrRangeOptTest.zextSeparateRangeFn_lateOpt_spec
-#print axioms LeanQbeTest.T.AddrRangeOptTest.zextSignedZeroLoRangeFn_lateOpt_spec
+#assert_std3 LeanQbe.T.bv_shl_add
+#assert_std3 LeanQbe.T.bv_shl_sub
+#assert_std3 LeanQbe.T.bv_add_shl_add_disp
+#assert_std3 LeanQbe.T.bv_add_shl_sub_disp
+#assert_std3 LeanQbe.T.toRangeBound_eval
+#assert_std3 LeanQbe.T.bv_range_and_u
+#assert_std3 LeanQbe.T.bv_range_and_s
+#assert_std3 LeanQbe.T.bv_range_or_u
+#assert_std3 LeanQbe.T.bv_range_or_s
+#assert_std3 LeanQbe.T.AddrRangeOpt.addrRangeOptFlat_wfCheck
+#assert_std3 LeanQbe.T.AddrRangeOpt.addrRangeOptFlat_callsOk
+#assert_std3 LeanQbe.T.AddrRangeOpt.addrRangeOptFlat_spec
+#assert_std3 LeanQbe.T.Func.addrRangeOpt_wf
+#assert_std3 LeanQbe.T.Func.addrRangeOpt_spec
+#assert_std3 LeanQbeTest.T.AddrRangeOptTest.addrShlAddLoop_zero_spec
+#assert_std3 LeanQbeTest.T.AddrRangeOptTest.signedDigitRangeFn_lateOpt_spec
+#assert_std3 LeanQbeTest.T.AddrRangeOptTest.unsignedOrRangeFn_lateOpt_spec
+#assert_std3 LeanQbeTest.T.AddrRangeOptTest.zeroLoSignedRangeFn_lateOpt_spec
+#assert_std3 LeanQbeTest.T.AddrRangeOptTest.addrZextDispIvLoop_zero_spec
+#assert_std3 LeanQbeTest.T.AddrRangeOptTest.zextSeparateRangeFn_lateOpt_spec
+#assert_std3 LeanQbeTest.T.AddrRangeOptTest.zextSignedZeroLoRangeFn_lateOpt_spec
 
 end LeanQbeTest.T.AddrRangeOptTest

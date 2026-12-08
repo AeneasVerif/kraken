@@ -1,0 +1,20 @@
+# One per line: <module to import> <fully qualified constant>.
+# Hare Core PHOAS-to-PHOAS compiler soundness & well-formedness headline theorems.
+LeanQbe.T.Frontend.Hare.CompileTy LeanQbe.T.Frontend.Hare.freshSym_not_mem
+LeanQbe.T.Frontend.Hare.CompileWf LeanQbe.T.Frontend.Hare.Func.toFn_wf
+LeanQbe.T.Frontend.Hare.CompileWf LeanQbe.T.Frontend.Hare.ClosedModule.toT_fns_wf
+LeanQbe.T.Frontend.Hare.CompileCalls LeanQbe.T.Frontend.Hare.Func.toFn_callsOk
+LeanQbe.T.Frontend.Hare.CompileCalls LeanQbe.T.Frontend.Hare.ClosedModule.toT_namesNodup
+LeanQbe.T.Frontend.Hare.CompileCalls LeanQbe.T.Frontend.Hare.ClosedModule.toT_callsOk
+LeanQbe.T.Frontend.Hare.CompileCalls LeanQbe.T.Frontend.Hare.ClosedModule.toT_callsOkRec
+LeanQbe.T.Frontend.Hare.CompileSound LeanQbe.T.Frontend.Hare.Expr.Sim.toT_wp
+LeanQbe.T.Frontend.Hare.CompileSound LeanQbe.T.Frontend.Hare.Expr.toT_wp
+LeanQbe.T.Frontend.Hare.CompileSound LeanQbe.T.Frontend.Hare.Func.toT_wp
+LeanQbe.T.Frontend.Hare.CompileSound LeanQbe.T.Frontend.Hare.Func.toModule_ok
+LeanQbe.T.Frontend.Hare.CompileSound LeanQbe.T.Frontend.Hare.ClosedModule.toT_ok_with
+LeanQbe.T.Frontend.Hare.CompileSound LeanQbe.T.Frontend.Hare.ClosedModule.toT_ok
+LeanQbe.T.Frontend.Hare.CompileSoundRec LeanQbe.T.Frontend.Hare.ClosedModule.toT_rec_ok_with
+LeanQbe.T.Frontend.Hare.CompileSoundRec LeanQbe.T.Frontend.Hare.ClosedModule.toT_rec_ok
+LeanQbe.T.Frontend.Hare.CompileSoundRec LeanQbe.T.Frontend.Hare.ClosedModule.toT_semScc
+LeanQbe.T.Frontend.Hare.CompileSoundRec LeanQbe.T.Frontend.Hare.ClosedModule.toT_budgetSemScc
+LeanQbe.T.Frontend.Hare.CompileSoundRec LeanQbe.T.Frontend.Hare.moduleEnvSound_of_moduleRecOk

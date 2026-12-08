@@ -59,6 +59,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Proofs.Full
 open LeanQbe.T.Examples.Kissat.DetReloc
 open LeanQbe.T.Examples.Bitblast.Src
+open LeanQbe.T.Examples.Bitblast.Src.Split
 open LeanQbe.T.Examples.Bitblast.DetReloc
 open LeanQbe.T.Examples.Vibesat.Src.Full
 open LeanQbe.T.Examples.Vibesat.Src.Search

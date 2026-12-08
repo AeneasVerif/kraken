@@ -8,10 +8,13 @@
 #   5. Native Arm64 assembly (armTarget) via qemu-aarch64 + mmap guard pages + model verifier
 #   6. Stock QBE (amd64_sysv + arm64 via qemu-aarch64) when stock QBE source/binary exists
 #   7. Reference kissat CLI (--basic --lucky=0) when kissat exists in PATH or scratch/
+#   8. Adaptive work-sizing unit tests (bench/kissat/test_work_sizing.c)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
+# shellcheck source=test/common/clang_probe.sh
+source "$ROOT/test/common/clang_probe.sh"
 
 OUT_USER="${OUT+set}"
 OUT="${OUT:-$(mktemp -d "${TMPDIR:-/tmp}/leanqbe-kissat.XXXXXX")}"
@@ -23,6 +26,40 @@ cleanup() {
 trap cleanup EXIT
 mkdir -p "$OUT/logs"
 echo "outputs in $OUT"
+
+job_work_sizing() {
+  local cc_bin="${CC:-}"
+  local -a san_flags=()
+  local cand
+  if [ -n "$cc_bin" ]; then
+    if echo 'int main(void){return 0;}' | "$cc_bin" -x c - -fsanitize=address,undefined \
+        -fno-sanitize-recover=all -o "$OUT/probe_ws_san" >/dev/null 2>&1; then
+      rm -f "$OUT/probe_ws_san"
+      san_flags=(-fsanitize=address,undefined -fno-sanitize-recover=all)
+    fi
+  else
+    for cand in gcc cc clang; do
+      command -v "$cand" >/dev/null 2>&1 || continue
+      if echo 'int main(void){return 0;}' | "$cand" -x c - -fsanitize=address,undefined \
+          -fno-sanitize-recover=all -o "$OUT/probe_ws_san" >/dev/null 2>&1; then
+        rm -f "$OUT/probe_ws_san"
+        cc_bin="$cand"
+        san_flags=(-fsanitize=address,undefined -fno-sanitize-recover=all)
+        break
+      fi
+      [ -z "$cc_bin" ] && cc_bin="$cand"
+    done
+  fi
+  [ -n "$cc_bin" ] || { echo "ERROR: no C compiler found for test_work_sizing.c" >&2; return 1; }
+  timeout 60 "$cc_bin" -O2 -Wall -Wextra -Werror "${san_flags[@]}" \
+    "$ROOT/bench/kissat/test_work_sizing.c" -o "$OUT/test_work_sizing"
+  timeout 60 "$OUT/test_work_sizing"
+}
+
+if [ "${1:-}" = "--work-sizing-only" ]; then
+  job_work_sizing
+  exit 0
+fi
 
 run_lean() {
   local secs="$1"; shift
@@ -63,29 +100,11 @@ if [ -z "$KISSAT_BIN" ] && [ -x "$ROOT/scratch/kissat" ]; then
   KISSAT_BIN="$ROOT/scratch/kissat"
 fi
 
-ASAN_CXX="${CXX_ASAN:-$(command -v clang++ || true)}"
-if [ -z "$ASAN_CXX" ] && command -v g++ >/dev/null 2>&1; then
-  ASAN_CXX="g++"
-fi
+ASAN_CXX="${CXX_ASAN:-$(command -v clang++ || command -v g++ || true)}"
+leanqbe_probe_arm64
 
-CC_AARCH64="${CC_AARCH64:-aarch64-linux-gnu-gcc}"
-QEMU_ARM64="${QEMU_ARM64:-qemu-aarch64 -L /usr/aarch64-linux-gnu}"
-HAS_ARM64_RUN=0
-if command -v "$CC_AARCH64" >/dev/null 2>&1 \
-   && command -v "${QEMU_ARM64%% *}" >/dev/null 2>&1 \
-   && [ -d /usr/aarch64-linux-gnu ]; then
-  HAS_ARM64_RUN=1
-fi
-
-echo "== 2-7. parallel PrintCpp (g++/clang++ ASan), native x64 + Arm64, QBE, and kissat checks =="
-step_names=()
-step_pids=()
-launch_step() {
-  local name="$1"; shift
-  "$@" >"$OUT/logs/$name.log" 2>&1 &
-  step_names+=("$name")
-  step_pids+=($!)
-}
+echo "== 2-8. parallel PrintCpp (g++/clang++ ASan), native x64 + Arm64, QBE, kissat, and work_sizing checks =="
+leanqbe_jobs_init
 
 job_gpp() {
   timeout 60 g++ $COMMON_CXX -DTQBE_CATCH_UB "$OUT/kissat_driver.cpp" -o "$OUT/kissat_gpp"
@@ -114,9 +133,8 @@ job_native_both() {
   local pa=""
   if [ "$HAS_ARM64_RUN" -eq 1 ]; then
     (
-      timeout 60 "$CC_AARCH64" $COMMON_C test/kissat/kissat_main.c "$OUT/kissat_arm64.s" \
-        -o "$OUT/kissat_arm64" 2>"$OUT/arm64_cc.log" || { cat "$OUT/arm64_cc.log" >&2; exit 1; }
-      grep -v -e 'SFrame' "$OUT/arm64_cc.log" >&2 || true
+      leanqbe_cc_arm64 timeout 60 "$CC_AARCH64" $COMMON_C test/kissat/kissat_main.c "$OUT/kissat_arm64.s" \
+        -o "$OUT/kissat_arm64"
       timeout 60 $QEMU_ARM64 "$OUT/kissat_arm64" > "$OUT/arm64.out"
     ) &
     pa=$!
@@ -139,10 +157,8 @@ job_qbe_both() {
   if [ "$HAS_ARM64_RUN" -eq 1 ]; then
     (
       timeout 60 "$QBE" -t arm64 -o "$OUT/kissat_qbe_arm64.s" "$OUT/kissat.ssa"
-      timeout 60 "$CC_AARCH64" $COMMON_C test/kissat/kissat_main.c \
-        "$OUT/kissat_qbe_arm64.s" -o "$OUT/kissat_qbe_arm64" \
-        2>"$OUT/qbe_arm64_cc.log" || { cat "$OUT/qbe_arm64_cc.log" >&2; exit 1; }
-      grep -v -e 'SFrame' "$OUT/qbe_arm64_cc.log" >&2 || true
+      leanqbe_cc_arm64 timeout 60 "$CC_AARCH64" $COMMON_C test/kissat/kissat_main.c \
+        "$OUT/kissat_qbe_arm64.s" -o "$OUT/kissat_qbe_arm64"
       timeout 60 $QEMU_ARM64 "$OUT/kissat_qbe_arm64" \
         > "$OUT/qbe_arm64.out"
     ) &
@@ -155,49 +171,37 @@ job_qbe_both() {
 }
 
 job_ref_kissat() {
-  timeout 120 python3 -B - "$KISSAT_BIN" "$OUT/kissat_cases.h" "$OUT" <<'PY'
-import re, subprocess, sys
-kbin, hdr, out = sys.argv[1], sys.argv[2], sys.argv[3]
-src = open(hdr).read()
-pat = r'\{"([^"]+)",\s*"((?:[^"\\]|\\.)*)",\s*\d+ULL,\s*\d+ULL,\s*\d+ULL,\s*(\d+)ULL\}'
-for m in re.finditer(pat, src):
-    nm, cnf_esc, exp = m.group(1), m.group(2), int(m.group(3))
+  leanqbe_kissat_cases_tsv "$OUT/kissat_cases.h" > "$OUT/kissat_cases.tsv"
+  timeout 120 python3 -B - "$KISSAT_BIN" "$OUT/kissat_cases.tsv" "$OUT" <<'PY'
+import pathlib, subprocess, sys
+kbin, tsv_p, out = sys.argv[1], pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3])
+for ln in tsv_p.read_text(encoding="utf-8").splitlines():
+    nm, _, _, _, exp_s, cnf_hex = ln.split("\t")
+    exp = int(exp_s)
     if exp not in (10, 20) or nm.startswith(("fuel_", "tiny_", "bad_")):
         continue
-    cnf = bytes(cnf_esc, "utf-8").decode("unicode_escape").encode("latin1")
-    p = f"{out}/{nm}.cnf"
-    open(p, "wb").write(cnf)
-    r = subprocess.run(
-        ["timeout", "30", kbin, "--basic", "--lucky=0", "-q", p], capture_output=True)
+    p = out / f"{nm}.cnf"
+    p.write_bytes(bytes.fromhex(cnf_hex))
+    r = subprocess.run(["timeout", "30", kbin, "--basic", "--lucky=0", "-q", str(p)], capture_output=True)
     if r.returncode != exp:
         raise SystemExit(f"kissat mismatch on {nm}: got {r.returncode}, exp {exp}")
 print("PASS: reference kissat cross-check")
 PY
 }
 
-launch_step gpp job_gpp
-launch_step asan job_asan
-launch_step native job_native_both
+leanqbe_launch_job gpp job_gpp
+leanqbe_launch_job asan job_asan
+leanqbe_launch_job native job_native_both
+leanqbe_launch_job work_sizing job_work_sizing
 if [ -n "${QBE:-}" ]; then
-  launch_step qbe job_qbe_both
+  leanqbe_launch_job qbe job_qbe_both
 fi
 if [ -n "${KISSAT_BIN:-}" ]; then
-  launch_step ref_kissat job_ref_kissat
+  leanqbe_launch_job ref_kissat job_ref_kissat
 fi
+leanqbe_wait_jobs "Solver step"
 
-solver_fail=0
-for i in "${!step_pids[@]}"; do
-  if ! wait "${step_pids[$i]}"; then
-    echo "FAIL: Solver step '${step_names[$i]}' failed:" >&2
-    cat "$OUT/logs/${step_names[$i]}.log" >&2 || true
-    solver_fail=1
-  fi
-done
-if [ "$solver_fail" -ne 0 ]; then
-  exit 1
-fi
-
-for name in "${step_names[@]}"; do
+for name in "${LEANQBE_JOB_NAMES[@]}"; do
   [ -s "$OUT/logs/$name.log" ] && cat "$OUT/logs/$name.log"
 done
 tail -n 1 "$OUT/x64.out"

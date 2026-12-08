@@ -8,6 +8,7 @@ meta import LeanQbe.T.Examples.FiatCrypto.Dettman.Dettman
 meta import LeanQbe.T.Examples.FiatCrypto.Secp256k1.Fe52Math
 meta import LeanQbe.T.Examples.FiatCrypto.Poly1305.Fe44Math
 meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Concrete `#guard`, Differential `.asm` Parity, & `#assert_std3` Tests (`DettmanPolyMathTest`)
@@ -595,132 +596,59 @@ end
 #assert_std3 Dettman.ceilDiv_zero
 #assert_std3 Dettman.ceilDiv_lower
 #assert_std3 Dettman.ceilDiv_upper
-#assert_std3 Dettman.ceilDiv_mono
-#assert_std3 Dettman.ceilDiv_mul_self
-#assert_std3 Dettman.pow2_mod_pow2_of_le
-#assert_std3 Dettman.pow2_div_pow2_of_le
-#assert_std3 Dettman.weightNat_zero
-#assert_std3 Dettman.weightNat_pos
-#assert_std3 Dettman.weightNat_props
-#assert_std3 Dettman.weightNat_s_small
-#assert_std3 Dettman.weightNat_s_big
-#assert_std3 Dettman.weightNat_lt_width
-#assert_std3 Dettman.assocEval_nil
-#assert_std3 Dettman.assocEval_cons
-#assert_std3 Dettman.assocEval_append
-#assert_std3 Dettman.assocEval_map_mul
-#assert_std3 Dettman.assocEval_map_mul_snd
-#assert_std3 Dettman.assocEval_mul
-#assert_std3 Dettman.assocEval_square
-#assert_std3 Dettman.natEq_iff
-#assert_std3 Dettman.natEq_self
-#assert_std3 Dettman.assocEval_addAtWeight
-#assert_std3 Dettman.assocEval_dedupWeights
-#assert_std3 Dettman.assocEval_carry
-#assert_std3 Dettman.assocEval_borrow
-#assert_std3 Dettman.assocEval_splitOne
-#assert_std3 Dettman.reduction_rule_nat
-#assert_std3 Dettman.assocEval_reduceOne
-#assert_std3 Dettman.length_addToNth
-#assert_std3 Dettman.posEval_replicate_zero
-#assert_std3 Dettman.posEval_addToNth
-#assert_std3 Dettman.place_fst_lt
-#assert_std3 Dettman.weight_place
-#assert_std3 Dettman.length_fromAssoc
-#assert_std3 Dettman.posEval_fromAssoc
-#assert_std3 Dettman.posEval_posCarry
-#assert_std3 Dettman.posEval_simpleEncode
-#assert_std3 Dettman.weight_multiples_full
-#assert_std3 Dettman.mod_quotient_zero
-#assert_std3 Dettman.DettmanParams.c_correct
-#assert_std3 Dettman.eval_carry_from_position
-#assert_std3 Dettman.eval_carry_reduce
-#assert_std3 Dettman.reduction_divides
-#assert_std3 Dettman.eval_carry_reduce_rw
-#assert_std3 Dettman.eval_carry_chain
-#assert_std3 Dettman.eval_carry_reduce_chain
-#assert_std3 Dettman.eval_move_to_weight_s
-#assert_std3 Dettman.eval_carry_reduce_s
-#assert_std3 Dettman.eval_reduce_carry_borrow
-#assert_std3 Dettman.length_mulmod
-#assert_std3 Dettman.length_squaremod
-#assert_std3 Dettman.eval_mulmod
-#assert_std3 Dettman.eval_squaremod
-#assert_std3 Dettman.eval_mulmod_int
-#assert_std3 Dettman.eval_squaremod_int
-#assert_std3 Dettman.secp256k1_modulus_eq
-#assert_std3 Dettman.secp256k1_weight_eq
-#assert_std3 Dettman.secp256k1_eval_mulmod
-#assert_std3 Dettman.secp256k1_eval_squaremod
-#assert_std3 Dettman.mulmod_secp256k1_eq_schedule
-#assert_std3 Dettman.DettmanMag52.mono
-#assert_std3 Dettman.DettmanFiatOut52.toTight
-#assert_std3 Dettman.dettman_secp256k1_mulmod_bounds
-#assert_std3 Dettman.secp256k1_lowerK_no_d_mul_k_or_shr_d
-#assert_std3 Secp256k1.eval52_eq_posEval
-#assert_std3 Secp256k1.Fe52Mag.iff_dettmanMag
-#assert_std3 Secp256k1.Fe52FiatOut.iff_dettmanFiatOut
-#assert_std3 Secp256k1.Fe52Mag.mono
-#assert_std3 Secp256k1.Fe52Tight.toLoose
-#assert_std3 Secp256k1.Fe52FiatOut.toTight
-#assert_std3 Secp256k1.Fe52Reduced.toFiatOut
-#assert_std3 Secp256k1.Fe52Reduced.l4_lt_pow49
-#assert_std3 Secp256k1.Fe52Reduced.toTight
-#assert_std3 Secp256k1.fe52ReduceCore_bounds_and_dag
-#assert_std3 Secp256k1.fe52_mul_toList_eq_schedule
-#assert_std3 Secp256k1.fe52_mul_eq_dettman
-#assert_std3 Secp256k1.fe52_mul_eval_mod
-#assert_std3 Secp256k1.fe52_mul_eval_mod_int
-#assert_std3 Secp256k1.fe52_mul_bounds_and_dag
-#assert_std3 Secp256k1.fe52_mul_bounds_of_loose
-#assert_std3 Secp256k1.fe52_mul_bounds_of_tight
-#assert_std3 Secp256k1.fe52_sqr_eq_mul
-#assert_std3 Secp256k1.fe52_sqr_eval_mod
-#assert_std3 Secp256k1.fe52_sqr_eval_mod_int
-#assert_std3 Secp256k1.fe52_sqr_bounds_and_dag
-#assert_std3 Secp256k1.fe52_sqr_bounds_of_loose
-#assert_std3 Secp256k1.fe52_add_eval
-#assert_std3 Secp256k1.fe52_add_eval_mod
-#assert_std3 Secp256k1.fe52_add_mag
-#assert_std3 Secp256k1.fe52_add_bounds_of_tight
-#assert_std3 Secp256k1.eval52_balance
-#assert_std3 Secp256k1.fe52_sub_no_underflow
-#assert_std3 Secp256k1.fe52_sub_eval_eq
-#assert_std3 Secp256k1.fe52_sub_eval_mod_nat
-#assert_std3 Secp256k1.fe52_sub_eval_mod_int
-#assert_std3 Secp256k1.fe52_sub_bounds_of_tight
-#assert_std3 Secp256k1.fe52_carry_eval_eq
-#assert_std3 Secp256k1.fe52_carry_eval_mod
-#assert_std3 Secp256k1.fe52_carry_bounds_and_dag
-#assert_std3 Secp256k1.fe52_carry_bounds_of_loose
-#assert_std3 Poly1305.poly1305_weights
-#assert_std3 Poly1305.eval44_eq_posEval
-#assert_std3 Poly1305.Fe44CarryOut.toTight
-#assert_std3 Poly1305.Fe44Tight.toLoose
-#assert_std3 Poly1305.fe44CarryReduceCore_eval_eq
-#assert_std3 Poly1305.fe44CarryReduceCore_bounds_and_dag
-#assert_std3 Poly1305.fe44_mul_eval_mod
-#assert_std3 Poly1305.fe44_mul_eval_mod_int
-#assert_std3 Poly1305.fe44_mul_bounds_and_dag
-#assert_std3 Poly1305.fe44_mul_bounds_of_loose
-#assert_std3 Poly1305.fe44_mul_bounds_of_tight
-#assert_std3 Poly1305.fe44_sqr_eq_mul
-#assert_std3 Poly1305.fe44_sqr_eval_mod
-#assert_std3 Poly1305.fe44_sqr_eval_mod_int
-#assert_std3 Poly1305.fe44_sqr_bounds_and_dag
-#assert_std3 Poly1305.fe44_sqr_bounds_of_loose
-#assert_std3 Poly1305.fe44_carry_eval_mod
-#assert_std3 Poly1305.fe44_carry_eval_mod_int
-#assert_std3 Poly1305.fe44_carry_bounds_and_dag
-#assert_std3 Poly1305.fe44_carry_bounds_of_loose
-#assert_std3 Poly1305.fe44_add_eval
-#assert_std3 Poly1305.fe44_add_eval_mod
-#assert_std3 Poly1305.fe44_add_bounds_of_tight
-#assert_std3 Poly1305.eval44_balance
-#assert_std3 Poly1305.fe44_sub_no_underflow
-#assert_std3 Poly1305.fe44_sub_eval_eq
-#assert_std3 Poly1305.fe44_sub_eval_mod_nat
-#assert_std3 Poly1305.fe44_sub_eval_mod_int
-#assert_std3 Poly1305.fe44_sub_bounds_of_tight
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``Dettman.ceilDiv_mono, ``Dettman.ceilDiv_mul_self, ``Dettman.pow2_mod_pow2_of_le,
+  ``Dettman.pow2_div_pow2_of_le, ``Dettman.weightNat_zero, ``Dettman.weightNat_pos,
+  ``Dettman.weightNat_props, ``Dettman.weightNat_s_small, ``Dettman.weightNat_s_big,
+  ``Dettman.weightNat_lt_width, ``Dettman.assocEval_nil, ``Dettman.assocEval_cons,
+  ``Dettman.assocEval_append, ``Dettman.assocEval_map_mul, ``Dettman.assocEval_map_mul_snd,
+  ``Dettman.assocEval_mul, ``Dettman.assocEval_square, ``Dettman.natEq_iff,
+  ``Dettman.natEq_self, ``Dettman.assocEval_addAtWeight, ``Dettman.assocEval_dedupWeights,
+  ``Dettman.assocEval_carry, ``Dettman.assocEval_borrow, ``Dettman.assocEval_splitOne,
+  ``Dettman.reduction_rule_nat, ``Dettman.assocEval_reduceOne, ``Dettman.length_addToNth,
+  ``Dettman.posEval_replicate_zero, ``Dettman.posEval_addToNth, ``Dettman.place_fst_lt,
+  ``Dettman.weight_place, ``Dettman.length_fromAssoc, ``Dettman.posEval_fromAssoc,
+  ``Dettman.posEval_posCarry, ``Dettman.posEval_simpleEncode, ``Dettman.weight_multiples_full,
+  ``Dettman.mod_quotient_zero, ``Dettman.DettmanParams.c_correct,
+  ``Dettman.eval_carry_from_position, ``Dettman.eval_carry_reduce, ``Dettman.reduction_divides,
+  ``Dettman.eval_carry_reduce_rw, ``Dettman.eval_carry_chain, ``Dettman.eval_carry_reduce_chain,
+  ``Dettman.eval_move_to_weight_s, ``Dettman.eval_carry_reduce_s,
+  ``Dettman.eval_reduce_carry_borrow, ``Dettman.length_mulmod, ``Dettman.length_squaremod,
+  ``Dettman.eval_mulmod, ``Dettman.eval_squaremod, ``Dettman.eval_mulmod_int,
+  ``Dettman.eval_squaremod_int, ``Dettman.secp256k1_modulus_eq, ``Dettman.secp256k1_weight_eq,
+  ``Dettman.secp256k1_eval_mulmod, ``Dettman.secp256k1_eval_squaremod,
+  ``Dettman.mulmod_secp256k1_eq_schedule, ``Dettman.DettmanMag52.mono,
+  ``Dettman.DettmanFiatOut52.toTight, ``Dettman.dettman_secp256k1_mulmod_bounds,
+  ``Dettman.secp256k1_lowerK_no_d_mul_k_or_shr_d, ``Secp256k1.eval52_eq_posEval,
+  ``Secp256k1.Fe52Mag.iff_dettmanMag, ``Secp256k1.Fe52FiatOut.iff_dettmanFiatOut,
+  ``Secp256k1.Fe52Mag.mono, ``Secp256k1.Fe52Tight.toLoose, ``Secp256k1.Fe52FiatOut.toTight,
+  ``Secp256k1.Fe52Reduced.toFiatOut, ``Secp256k1.Fe52Reduced.l4_lt_pow49,
+  ``Secp256k1.Fe52Reduced.toTight, ``Secp256k1.fe52ReduceCore_bounds_and_dag,
+  ``Secp256k1.fe52_mul_toList_eq_schedule, ``Secp256k1.fe52_mul_eq_dettman,
+  ``Secp256k1.fe52_mul_eval_mod, ``Secp256k1.fe52_mul_eval_mod_int,
+  ``Secp256k1.fe52_mul_bounds_and_dag, ``Secp256k1.fe52_mul_bounds_of_loose,
+  ``Secp256k1.fe52_mul_bounds_of_tight, ``Secp256k1.fe52_sqr_eq_mul,
+  ``Secp256k1.fe52_sqr_eval_mod, ``Secp256k1.fe52_sqr_eval_mod_int,
+  ``Secp256k1.fe52_sqr_bounds_and_dag, ``Secp256k1.fe52_sqr_bounds_of_loose,
+  ``Secp256k1.fe52_add_eval, ``Secp256k1.fe52_add_eval_mod, ``Secp256k1.fe52_add_mag,
+  ``Secp256k1.fe52_add_bounds_of_tight, ``Secp256k1.eval52_balance,
+  ``Secp256k1.fe52_sub_no_underflow, ``Secp256k1.fe52_sub_eval_eq,
+  ``Secp256k1.fe52_sub_eval_mod_nat, ``Secp256k1.fe52_sub_eval_mod_int,
+  ``Secp256k1.fe52_sub_bounds_of_tight, ``Secp256k1.fe52_carry_eval_eq,
+  ``Secp256k1.fe52_carry_eval_mod, ``Secp256k1.fe52_carry_bounds_and_dag,
+  ``Secp256k1.fe52_carry_bounds_of_loose, ``Poly1305.poly1305_weights,
+  ``Poly1305.eval44_eq_posEval, ``Poly1305.Fe44CarryOut.toTight, ``Poly1305.Fe44Tight.toLoose,
+  ``Poly1305.fe44CarryReduceCore_eval_eq, ``Poly1305.fe44CarryReduceCore_bounds_and_dag,
+  ``Poly1305.fe44_mul_eval_mod, ``Poly1305.fe44_mul_eval_mod_int,
+  ``Poly1305.fe44_mul_bounds_and_dag, ``Poly1305.fe44_mul_bounds_of_loose,
+  ``Poly1305.fe44_mul_bounds_of_tight, ``Poly1305.fe44_sqr_eq_mul, ``Poly1305.fe44_sqr_eval_mod,
+  ``Poly1305.fe44_sqr_eval_mod_int, ``Poly1305.fe44_sqr_bounds_and_dag,
+  ``Poly1305.fe44_sqr_bounds_of_loose, ``Poly1305.fe44_carry_eval_mod,
+  ``Poly1305.fe44_carry_eval_mod_int, ``Poly1305.fe44_carry_bounds_and_dag,
+  ``Poly1305.fe44_carry_bounds_of_loose, ``Poly1305.fe44_add_eval, ``Poly1305.fe44_add_eval_mod,
+  ``Poly1305.fe44_add_bounds_of_tight, ``Poly1305.eval44_balance,
+  ``Poly1305.fe44_sub_no_underflow, ``Poly1305.fe44_sub_eval_eq,
+  ``Poly1305.fe44_sub_eval_mod_nat, ``Poly1305.fe44_sub_eval_mod_int,
+  ``Poly1305.fe44_sub_bounds_of_tight]
 
 end LeanQbeTest.T.FiatCrypto.DettmanPolyMathTest

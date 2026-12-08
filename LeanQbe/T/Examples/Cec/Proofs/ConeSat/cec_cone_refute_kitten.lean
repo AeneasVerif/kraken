@@ -314,7 +314,7 @@ private theorem wp_refute_kitten_target {Γ : Env} {Q : Post [Ty.bool]} {X : XPo
         (coneCnf1 newW n2l cone (UInt32.ofBitVec lhs) (UInt32.ofBitVec rhs) nCone.toNat).Unsat) →
       Q (ok, ()) m') :
     wp Γ Q X
-      (refuteKittenTargetExpr cxPtr lhs rhs nCone nv tickLim kh s.lits_buf s.node_to_local) ml := by
+      (refuteKittenTargetExpr lhs rhs tickLim kh s.lits_buf s.node_to_local) ml := by
   let P := coneKittenPred newW n2l cone (UInt32.ofBitVec lhs) (UInt32.ofBitVec rhs) nCone.toNat
   have hinv_copy := hinv
   rcases hinv with ⟨_, _, hlhs_ge, _, _, _, hmap_lhs, hmap_rhs, _⟩
@@ -550,7 +550,7 @@ private theorem wp_refute_kitten_loop {Γ : Env} {Q : Post [Ty.bool]} {X : XPost
         (coneCnf1 newW n2l cone (UInt32.ofBitVec lhs) (UInt32.ofBitVec rhs) nCone.toNat).Unsat) →
       Q (ok, ()) m') :
     wp Γ Q X
-      (refuteKittenLoopExpr cxPtr lhs rhs nCone nv tickLim kh
+      (refuteKittenLoopExpr lhs rhs nCone tickLim kh
         s.lits_buf s.cone_buf s.new_aig s.node_to_local) m1 := by
   let P := coneKittenPred newW n2l cone (UInt32.ofBitVec lhs) (UInt32.ofBitVec rhs) nCone.toNat
   unfold refuteKittenLoopExpr

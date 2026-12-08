@@ -12,7 +12,7 @@ import LeanQbe.T.Frontend.C0.Cpp.Lower
 import LeanQbe.T.Frontend.C0.Cpp.Elab
 import LeanQbe.T.Amd64.Native.Realize
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
 import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Logic.MemLemmas
@@ -20,7 +20,7 @@ meta import Lean
 meta import LeanQbe.T.Frontend.C0.ProjectElab
 meta import LeanQbe.T.Frontend.C0.Cpp.Lower
 meta import LeanQbe.T.Frontend.C0.Cpp.Elab
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.AsmV2.NativeBridge
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.MainHints

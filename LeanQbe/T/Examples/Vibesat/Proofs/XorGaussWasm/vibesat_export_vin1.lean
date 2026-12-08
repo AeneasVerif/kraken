@@ -77,7 +77,7 @@ private theorem export_loop3_epilogue_wp (Γ : Env)
     (hWr16 : Γ.Has "vg_wr16" vgWr16Spec)
     {F0 : CNF Nat} {hp memBase memBytes : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)}
     {vs : ArrVals} {memCap : BitVec 64} {R : Mem 64 → Prop}
-    {pos n_cls unused : BitVec 64} {w2 : List UInt8} {ml2 : Mem 64}
+    {pos n_cls : BitVec 64} {w2 : List UInt8} {ml2 : Mem 64}
     {Q : Post [.bool, i32, i32]} {X : XPost}
     (_hb : SearchHdrBounds h) (hl : ArrLensOk h preprocessArrs vs)
     (hsp : SearchSparseInv F0 h vs)
@@ -114,7 +114,7 @@ private theorem export_loop3_epilogue_wp (Γ : Env)
         (16384#64 + 32#64 + (h.cur_vars * 2 + 3 &&& ~~~3))
         (16384#64 + 32#64 + (h.cur_vars * 2 + 3 &&& ~~~3) +
           (memBytes - (16384#64 + 32#64 + (h.cur_vars * 2 + 3 &&& ~~~3))) / 3#64 &&& ~~~7#64)
-        h.values pos n_cls unused)
+        h.values pos n_cls)
       ml2 := by
   let v11 : BitVec 64 := h.cur_vars * 2 + 3 &&& ~~~3
   let v12 : BitVec 64 := 16384#64 + 32#64 + v11
@@ -299,7 +299,8 @@ private theorem export_loop3_epilogue_wp (Γ : Env)
                                                   have hpp4 : (pos_p + 4).toNat + 4 ≤
                                                       memCap.toNat := by
                                                     rw [bv64_add_c pos_p 4 4]; omega
-                                                  refine export_vg_wr32 hWr32 (by omega) hwp' ?_
+                                                  refine export_vg_wr32 hWr32
+                                                    (by dsimp only; omega) hwp' ?_
                                                   intro wb1 mb1 hwb1
                                                   sym =>
                                                     fsteps_nogrp
@@ -471,7 +472,7 @@ private theorem export_loop2_wp (Γ : Env)
           n_cls.toNat ≤ pos.toNat ∧ ExportMemInv hp h ext vs memBase memCap R w2 ml2) →
       outJ xs ml2) :
     wp Γ Q X
-      (exportLoop2Sub hp memBase memBytes (h.cur_vars * 2)
+      (exportLoop2Sub hp memBase (h.cur_vars * 2)
         (16384#64 + 32#64 + (h.cur_vars * 2 + 3 &&& ~~~3))
         (16384#64 + 32#64 + (h.cur_vars * 2 + 3 &&& ~~~3) +
           (memBytes - (16384#64 + 32#64 + (h.cur_vars * 2 + 3 &&& ~~~3))) / 3#64 &&& ~~~7#64)
@@ -648,7 +649,7 @@ private theorem export_loop2_wp (Γ : Env)
                                             at hnlt
                                           omega
                                         refine export_vg_wr32 hWr32
-                                          (by omega) hw2 ?_
+                                          (by dsimp only; omega) hw2 ?_
                                         intro w2a m2a hw2a
                                         sym =>
                                           fsteps_nogrp
@@ -929,12 +930,11 @@ public theorem vibesat_export_vin1_wp (Γ : Env)
                               (fun (pos, n_cls, _, ()) ml2 =>
                                 ∃ w2, v12.toNat ≤ pos.toNat ∧ pos.toNat ≤ v19.toNat ∧
                                   n_cls.toNat ≤ pos.toNat ∧ MemInv w2 ml2) ?_ ?_
-                            · rintro _ ⟨pos, n_cls, unused, ⟨⟩⟩ ml2 ⟨w2, hp_lo, hp_hi, hn_le, hw2⟩
+                            · rintro _ ⟨pos, n_cls, _, ⟨⟩⟩ ml2 ⟨w2, hp_lo, hp_hi, hn_le, hw2⟩
                               peel_blocks
                               exact export_loop3_epilogue_wp Γ hWr32 hWr16 hb hl hsp hMin hLe hLt32
                                 hcv_pos hcv_le2m hcv_le_max hvals_len hwv_len hws_len hwlen_le
                                 hwstk_lt hv12_lt hv19_lo hv19_hi hp_lo hp_hi hn_le hw2 hQ
-                                (unused := unused)
                             · intro _ hJoinLoop2
                               exact export_loop2_wp Γ hNext hWr32 hb hl hLe hLt32 hcv_pos
                                 hcv_le2m hvals_len hcv_le_max haren_cap haren_len haren_lt

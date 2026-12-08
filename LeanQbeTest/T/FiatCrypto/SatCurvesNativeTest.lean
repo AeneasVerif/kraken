@@ -21,6 +21,7 @@ import LeanQbe.T.Amd64.Examples.FiatCrypto.NativeP384C448
 import LeanQbe.T.Arm64.Examples.FiatCrypto.NativeP384C448
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.Common.StrUtil
 meta import Lean
 meta import LeanQbe.T.Amd64.Examples.FiatCrypto.NativeFe64
 meta import LeanQbe.T.Arm64.Examples.FiatCrypto.NativeFe64
@@ -29,6 +30,8 @@ meta import LeanQbe.T.Arm64.Examples.FiatCrypto.NativeP256AddSub
 meta import LeanQbe.T.Amd64.Examples.FiatCrypto.NativeP384C448
 meta import LeanQbe.T.Arm64.Examples.FiatCrypto.NativeP384C448
 meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbeTest.T.Common.StrUtil
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Dual-Arch `byteSem`, DOIT, `2^16+` Parity & Cycles/Op for Saturated Curve25519/P-256/P-384/C448
@@ -465,30 +468,12 @@ private theorem sat_curves_ir_counts :
 #assert_std3 p384_mul_correct
 #assert_std3 p384_add_correct
 #assert_std3 p384_sub_correct
-#assert_std3 c448_mul_correct
-#assert_std3 c448_add_correct
-#assert_std3 c448_sub_correct
-#assert_std3 p384C448_moduleOk
-#assert_std3 p384Mul_doitSafe
-#assert_std3 p384Add_doitSafe
-#assert_std3 p384Sub_doitSafe
-#assert_std3 c448Mul_doitSafe
-#assert_std3 c448Add_doitSafe
-#assert_std3 c448Sub_doitSafe
-#assert_std3 p384Mul_isCT
-#assert_std3 p384Add_isCT
-#assert_std3 p384Sub_isCT
-#assert_std3 c448Mul_isCT
-#assert_std3 c448Add_isCT
-#assert_std3 c448Sub_isCT
-#assert_std3 p384C448NativeMod_ok
-#assert_std3 p384C448Unit
-#assert_std3 p384MulProc
-#assert_std3 p384AddProc
-#assert_std3 p384SubProc
-#assert_std3 c448MulProc
-#assert_std3 c448AddProc
-#assert_std3 c448SubProc
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``c448_mul_correct, ``c448_add_correct, ``c448_sub_correct, ``p384C448_moduleOk,
+  ``p384Mul_doitSafe, ``p384Add_doitSafe, ``p384Sub_doitSafe, ``c448Mul_doitSafe,
+  ``c448Add_doitSafe, ``c448Sub_doitSafe, ``p384Mul_isCT, ``p384Add_isCT, ``p384Sub_isCT,
+  ``c448Mul_isCT, ``c448Add_isCT, ``c448Sub_isCT, ``p384C448NativeMod_ok, ``p384C448Unit,
+  ``p384MulProc, ``p384AddProc, ``p384SubProc, ``c448MulProc, ``c448AddProc, ``c448SubProc]
 
 -- Dual-arch x86-64 & AArch64 byteSem, DOIT, cross-arch agreement, noninterference, & IR counts
 #assert_std3 fe64DualCert
@@ -1000,11 +985,7 @@ private def mkHarnessC (fe64Text p256Text wideText : ByteArray) (o : ImgOffs) : 
   "  fiat_timer_close(&timer);\n" ++
   "  return 0;\n}\n"
 
-private def runCmdChecked (cmd : String) (args : Array String) : IO String := do
-  let out ← IO.Process.output { cmd := cmd, args := args }
-  if out.exitCode != 0 then
-    throw <| IO.userError s!"{cmd} failed ({out.exitCode}):\n{out.stderr}\n{out.stdout}"
-  pure out.stdout
+open LeanQbeTest.T.Common.StrUtil (runCmdIO)
 
 private def pickCC : IO String := do
   let envCc ← IO.getEnv "CC"
@@ -1076,11 +1057,11 @@ end
     let cFile := dir / "harness.c"
     let exe := dir / "harness"
     IO.FS.writeFile cFile src
-    let _ ← runCmdChecked cc #[
+    let _ ← runCmdIO cc #[
       "-std=c11", "-O3", "-march=native", "-I", "bench/fiat",
       cFile.toString, "-lm", "-o", exe.toString
     ]
-    let out ← runCmdChecked exe.toString #[]
+    let out ← runCmdIO exe.toString #[]
     unless (out.splitOn "PARITY_65536_OK").length > 1 do
       throw <| IO.userError s!"parity failed:\n{out}"
     IO.println out.trimAscii.toString

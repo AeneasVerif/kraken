@@ -12,6 +12,8 @@ public import LeanQbe.T.Examples.Cec.Seq.AigerEncode
 public import LeanQbe.T.Examples.Quartz.Backend.BitsPack
 public import LeanQbe.T.Examples.Quartz.Backend.WordNetlist
 public import LeanQbe.T.Examples.Quartz.Backend.Bitblast
+import LeanQbe.T.Examples.Cec.Seq.AigGrind
+import LeanQbe.T.Examples.Quartz.Grind
 
 /-!
 # Soundness Proofs for Direct `WordModule` → AIGER 1.0/1.9 Bitblasting
@@ -36,6 +38,9 @@ namespace LeanQbe.T.Examples.Quartz.Backend
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Cec
 open LeanQbe.T.Examples.Cec.Seq
+open LeanQbe.T.Examples.Cec.Seq.AigGrind
+open LeanQbe.T.Examples.Quartz.Grind
+open scoped LeanQbe.T.Examples.Cec.Seq.AigGrind LeanQbe.T.Examples.Quartz.Grind
 
 @[expose] public section
 
@@ -65,34 +70,15 @@ public section
 
 /-! ## 2. Operator Soundness (`slt`, `zext`, `sext`, `sub`, `ofBool`, 1-bit helpers) -/
 
-private theorem array_ofFn_getD_lt_loc {α : Type} {n : Nat} (f : Fin n → α) (d : α)
-    {j : Nat} (hj : j < n) :
-    (Array.ofFn f).getD j d = f ⟨j, hj⟩ := by
-  have hsz : j < (Array.ofFn f).size := by simp [hj]
-  change (if h : j < (Array.ofFn f).size then (Array.ofFn f)[j] else d) = _
-  simp only [hsz, ↓reduceDIte, Array.getElem_ofFn]
-
 private theorem evalLit_ofNat_two_mul_loc {g : Aig} {k : Nat} (ρ : Nat → Bool)
     (hk1 : 1 ≤ k) (hk2 : k ≤ g.A) (h2 : 2 * k < 2 ^ 32) :
     LitWf g (UInt32.ofNat (2 * k)) ∧ g.evalLit ρ (UInt32.ofNat (2 * k)) = ρ k := by
-  have hlsr := u32_ofNat_two_mul_lsr1 h2
-  have hand := u32_ofNat_two_mul_and1 h2
-  refine ⟨by unfold LitWf; rw [hlsr]; omega, ?_⟩
-  unfold Aig.evalLit
-  rw [hlsr, hand, Aig.evalNode_atom g ρ hk1 hk2]
-  simp
+  refine ⟨by unfold LitWf; aig_step_grind, by rw [evalNode_ofNat2_eq g ρ k h2]; aig_step_grind⟩
 
 private theorem flipMsb_getLsbD {w : Nat} (hw : 0 < w) (v : BitVec w) {j : Nat} (hj : j < w) :
     (v ^^^ (1#w <<< (w - 1))).getLsbD j =
       if j == w - 1 then !(v.getLsbD j) else v.getLsbD j := by
-  rw [BitVec.getLsbD_xor, BitVec.getLsbD_shiftLeft, decide_eq_true hj, Bool.true_and]
-  by_cases heq : j = w - 1
-  · subst heq
-    simp only [Nat.lt_irrefl, decide_false, Bool.not_false, Bool.true_and, Nat.sub_self,
-      BitVec.getLsbD_one, hw, decide_true, beq_self_eq_true, ↓reduceIte, Bool.xor_true]
-  · have hlt : j < w - 1 := by omega
-    simp only [hlt, decide_true, Bool.not_true, Bool.false_and, Bool.xor_false,
-      beq_false_of_ne heq, Bool.false_eq_true, ↓reduceIte]
+  quartz_bv_grind
 
 private theorem flipMsb_eq_add {w : Nat} (hw : 0 < w) (v : BitVec w) :
     v ^^^ (1#w <<< (w - 1)) = v + (1#w <<< (w - 1)) := by
@@ -209,11 +195,11 @@ theorem flipMsbVec_ok {g : Aig} {w : Nat} (hw : 0 < w) {src : Array UInt32} (hs 
     ∀ ρ (v : BitVec w), VecEval g ρ src v →
       VecEval g ρ (flipMsbVec w src) (v ^^^ (1#w <<< (w - 1))) := by
   refine ⟨⟨by simp [flipMsbVec], fun j hj => ?_⟩, fun ρ v hev j hj => ?_⟩
-  · unfold flipMsbVec; rw [array_ofFn_getD_lt_loc _ _ hj]
+  · unfold flipMsbVec; rw [array_ofFn_getD_lt _ _ hj]
     split
     · exact (hs.bd j hj).xor1
     · exact hs.bd j hj
-  · unfold flipMsbVec; rw [array_ofFn_getD_lt_loc _ _ hj, flipMsb_getLsbD hw v hj]
+  · unfold flipMsbVec; rw [array_ofFn_getD_lt _ _ hj, flipMsb_getLsbD hw v hj]
     split
     · rw [Aig.evalLit_xor_one, hev j hj]
     · exact hev j hj
@@ -260,13 +246,13 @@ theorem blastSextVec_ok {g : Aig} {w : Nat} (w' : Nat) {src : Array UInt32} (hs 
     ∀ ρ (v : BitVec w), VecEval g ρ src v →
       VecEval g ρ (blastSextVec w w' src) (v.signExtend w') := by
   refine ⟨⟨by simp [blastSextVec], fun j hj => ?_⟩, fun ρ v hv j hj => ?_⟩
-  · unfold blastSextVec; rw [array_ofFn_getD_lt_loc _ _ hj]
+  · unfold blastSextVec; rw [array_ofFn_getD_lt _ _ hj]
     split
     · exact hs.bd j (by assumption)
     · split
       · exact hs.bd (w - 1) (by omega)
       · exact LitWf.zero g
-  · unfold blastSextVec; rw [array_ofFn_getD_lt_loc _ _ hj, BitVec.getLsbD_signExtend,
+  · unfold blastSextVec; rw [array_ofFn_getD_lt _ _ hj, BitVec.getLsbD_signExtend,
       decide_eq_true hj, Bool.true_and]
     split
     · next hlt => exact hv j hlt
@@ -320,16 +306,8 @@ theorem blastOfBoolVec_ok (g : Aig) (b : Bool) :
 
 private theorem bv1_beq_one_eq_getLsbD0 (c : BitVec 1) : (c == 1#1) = c.getLsbD 0 := by
   cases hc : c.getLsbD 0
-  · have h0 : c = 0#1 := by
-      apply BitVec.eq_of_getLsbD_eq; intro i hi
-      have : i = 0 := by omega
-      subst this; simpa using hc
-    subst h0; decide
-  · have h1 : c = 1#1 := by
-      apply BitVec.eq_of_getLsbD_eq; intro i hi
-      have : i = 0 := by omega
-      subst this; simpa using hc
-    subst h1; decide
+  · rw [show c = 0#1 by quartz_bv_grind]; decide
+  · rw [show c = 1#1 by quartz_bv_grind]; decide
 
 private theorem bv_ult_eq_decide_lt {w : Nat} (a b : BitVec w) :
     (if a.ult b then (1#1 : BitVec 1) else 0#1) = (if a < b then 1#1 else 0#1) := by
@@ -599,14 +577,14 @@ private theorem envCompileOk_pushHVec {g : Aig} {ρ : Nat → Bool} (hg : BlastA
     simp only [allocHVec, pushHVec]
     have hwf_v : VecWf g w (Array.ofFn fun j : Fin w => UInt32.ofNat (2 * (base + j.val))) := by
       refine ⟨by simp, fun j hj => ?_⟩
-      rw [array_ofFn_getD_lt_loc _ _ hj]
+      rw [array_ofFn_getD_lt _ _ hj]
       have h2 : 2 * (base + j) < 2 ^ 32 := by
         have := hg.len_le; unfold aigerMaxM at this; omega
       exact (evalLit_ofNat_two_mul_loc ρ (by omega) (by omega) h2).1
     have hev_v : VecEval g ρ
         (Array.ofFn fun j : Fin w => UInt32.ofNat (2 * (base + j.val))) v := by
       intro j hj
-      rw [array_ofFn_getD_lt_loc _ _ hj]
+      rw [array_ofFn_getD_lt _ _ hj]
       have h2 : 2 * (base + j) < 2 ^ 32 := by
         have := hg.len_le; unfold aigerMaxM at this; omega
       rw [(evalLit_ofNat_two_mul_loc ρ (by omega) (by omega) h2).2,
@@ -626,23 +604,6 @@ private theorem readHVecLits_ok {g : Aig} {ρ : Nat → Bool}
   | [], _ => trivial
   | w :: ws, k =>
     ⟨lookupLitVec_ok hok w (slots.getD k 0), readHVecLits_ok hok slots ws (k + 1)⟩
-
-private theorem array_append_getD {α : Type} (a b : Array α) (d : α) (i : Nat) :
-    (a ++ b).getD i d = if i < a.size then a.getD i d else b.getD (i - a.size) d := by
-  rw [Array.getD_eq_getD_getElem?, Array.getD_eq_getD_getElem?, Array.getD_eq_getD_getElem?]
-  by_cases hi : i < a.size
-  · have hlt : i < (a ++ b).size := by simp; omega
-    rw [Array.getElem?_eq_getElem hlt, Array.getElem?_eq_getElem hi, Array.getElem_append_left hi]
-    simp [hi]
-  · simp only [hi, ↓reduceIte]
-    have hge : a.size ≤ i := Nat.le_of_not_lt hi
-    by_cases h2 : i - a.size < b.size
-    · have hlt : i < (a ++ b).size := by simp; omega
-      rw [Array.getElem?_eq_getElem hlt, Array.getElem?_eq_getElem h2,
-        Array.getElem_append_right hge]
-    · have hge2 : b.size ≤ i - a.size := Nat.le_of_not_lt h2
-      have hge1 : (a ++ b).size ≤ i := by simp; omega
-      rw [Array.getElem?_eq_none hge1, Array.getElem?_eq_none hge2]
 
 private theorem flattenHVecLits_ok {g : Aig} {ρ : Nat → Bool} :
     {ws : List Nat} → {xs : BitVecs ws} → {ls : HVec LitVec ws} →
@@ -687,9 +648,7 @@ private theorem readBadLits_ok {g : Aig} {ρ : Nat → Bool}
 
 private theorem litWf_toNat_le_two_mul {g : Aig} {l : UInt32} (hl : LitWf g l) :
     l.toNat ≤ 2 * (g.A + g.nodes.size) + 1 := by
-  unfold LitWf at hl
-  rw [u32_lsr1_toNat] at hl
-  omega
+  unfold LitWf at hl; aig_step_grind
 
 private theorem compileWordCore_sound {In Reg Out : List Nat}
     (m : WordModule In Reg Out) {g' : Aig} {env' : Array (Σ w : Nat, LitVec w)}

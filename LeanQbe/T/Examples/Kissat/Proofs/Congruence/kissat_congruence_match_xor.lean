@@ -626,9 +626,7 @@ public theorem kissat_congruence_match_xor_wp {Γ : Env}
                                             fsteps
                                             · ftactic =>
                                                 have hk1_lt : k.toNat + 1 < ua_out.toNat := by
-                                                  have := (by assumption : (k + 1#32).toNat <
-                                                    ua_out.toNat)
-                                                  bv_omega
+                                                  assumption
                                                 have heq_p : mclr3[k.toNat]'(by omega) =
                                                     mclr3[k.toNat + 1]'(by omega) := by
                                                   simpa only [show k.toNat + 1 = (k + 1#32).toNat

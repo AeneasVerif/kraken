@@ -11,12 +11,13 @@ import LeanQbe.T.PrintC
 import LeanQbe.T.Examples.Crypto.AesBitsliced.Cert
 import LeanQbe.T.Native.ExecConfig
 import LeanQbe.T.Native.Std3Guard
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.MainCertSegElab
+import LeanQbeTest.T.Common.StrUtil
 meta import Lean
 meta import Kraken.X64.PrintATT
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.Examples.Crypto.AesBitsliced.Cert
@@ -24,6 +25,8 @@ meta import LeanQbe.T.Native.ExecConfig
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.MainHints
+meta import LeanQbeTest.T.Common.StrUtil
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Closed x86-64 Realization, Official NIST KATs, UBSan, & Benchmarks (`AesBitslicedTest`)
@@ -214,11 +217,8 @@ theorem ghash_x64_exists_returns {h16 dataBs : List UInt8}
 #assert_std3 aes256Bs4_x64_exists_returns
 #assert_std3 ghash_x64_exists_returns
 
-run_meta do
-  for thm in [``aesVerifiedMod, ``aes128Verified, ``aes256Verified, ``ghashVerified] do
-    for ax in ← Lean.collectAxioms thm do
-      unless allowedStd3Axioms.contains ax do
-        throwError "{thm}: unexpected axiom outside std3: {ax}"
+run_meta LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
+  [``aesVerifiedMod, ``aes128Verified, ``aes256Verified, ``ghashVerified]
 
 /-! ## 3. Official NIST FIPS-197, SP 800-38A, & SP 800-38D Pure `Spec` KAT Vectors -/
 
@@ -664,11 +664,8 @@ private def aesHarnessBenchC : String :=
   "  return (gt_q[0] == 0xff && out_q[0] == 0xff && out_c[0] == 0xfe) ? 99 : 0;\n" ++
   "}\n"
 
-private def runCmdChecked (label cmd : String) (args : Array String) : IO String := do
-  let out ← IO.Process.output { cmd := cmd, args := args }
-  if out.exitCode != 0 then
-    throw <| IO.userError s!"{label} failed ({out.exitCode}): {out.stderr}"
-  return out.stdout
+private abbrev runCmdChecked (label cmd : String) (args : Array String) : IO String :=
+  LeanQbeTest.T.Common.StrUtil.runCmdIO cmd args label
 
 #eval show IO Unit from do
   let ubSrc ← match ppTModulePrefixed "ub_" "ub_" aesBitslicedMod with
@@ -679,9 +676,9 @@ private def runCmdChecked (label cmd : String) (args : Array String) : IO String
     | .error e => throw <| IO.userError s!"ppTModulePrefixed c3_ failed: {e}"
   let flatFns := aesFlatSeg.flatFns
   let hints := flatFns.map fun f =>
-    spillHintsFn x64Target.toIsa (midStageFlat x64LegalTarget (earlyOptFlat f)).toFn
-  let x64Code ← match compileModuleFlat x64Target.toIsa x64LegalTarget
-      x64Target.frame.raBytes [] [] 0 flatFns hints with
+    spillHintsFn x64Isa (midStageFlat x64LegalTarget (earlyOptFlat f)).toFn
+  let x64Code ← match compileModuleFlat x64Isa x64LegalTarget
+      x64Frame.raBytes [] [] 0 flatFns hints with
     | .ok (p, _) => pure p
     | .error e => throw <| IO.userError s!"compileModuleFlat x64 failed: {e}"
   let asmSrc := ".text\n" ++

@@ -1,6 +1,6 @@
 module
 
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertInline
 import LeanQbe.T.Amd64.TargLemmas
@@ -12,9 +12,10 @@ import LeanQbe.T.Opt
 import LeanQbe.T.Spill
 import LeanQbe.T.MainHints
 import LeanQbe.T.MainCertSegElab
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.MainCertInline
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.PrintATTAlign
 meta import LeanQbe.T.Amd64.DebugAsm
 meta import LeanQbe.T.MainFlat
@@ -22,6 +23,7 @@ meta import LeanQbe.T.SimplifyGroupPlan
 meta import LeanQbe.T.Opt
 meta import LeanQbe.T.Spill
 meta import LeanQbe.T.MainHints
+meta import LeanQbeTest.T.Common.StrUtil
 
 /-!
 # P0 Backend Performance Pack — SysV x64 Regression & Parity Tests
@@ -211,8 +213,7 @@ theorem p0_x64_bounds_eq : p0X64Leg.bounds = p0X64Flat.bounds := rfl
 
 /-! ## Rank 1–4 Checks -/
 
-private meta def countSub (hay needle : String) : Nat :=
-  if needle.isEmpty then 0 else (hay.splitOn needle).length - 1
+open LeanQbeTest.T.Common.StrUtil (countSub)
 
 private meta def isRegMov0 (ln : String) : Bool :=
   let s := ln.trimAscii.toString
@@ -227,8 +228,8 @@ private meta def isXorlZero (ln : String) : Bool :=
 
 -- Rank 1: `fnSpillCmpOneArm` spills and folds directly into `cmp`/`add`/`xor ...(%rsp)`
 #guard
-  let h := Fn.computeHints x64Target.toIsa x64LegalTarget fnSpillCmpOneArm
-  match compileFn x64Target.toIsa x64LegalTarget h fnSpillCmpOneArm with
+  let h := Fn.computeHints x64Isa x64LegalTarget fnSpillCmpOneArm
+  match compileFn x64Isa x64LegalTarget h fnSpillCmpOneArm with
   | .error _ => false
   | .ok ds =>
     let lines := (toATTAligned ds).splitOn "\n"
@@ -248,8 +249,8 @@ private meta def isXorlZero (ln : String) : Bool :=
 #guard
   let ext : Rega.Ext := { callees := [("p0_ext", [i64, i64], [i64])] }
   let f := fnZeroShuffle.mid x64LegalTarget
-  let h := Spill.hints x64Target.toIsa f
-  match Rega.lowerFn x64Target.toIsa h ext f with
+  let h := Spill.hints x64Isa f
+  match Rega.lowerFn x64Isa h ext f with
   | .error _ => false
   | .ok ds =>
     let lines := (toATTAligned ds).splitOn "\n"
@@ -260,8 +261,8 @@ private meta def isXorlZero (ln : String) : Bool :=
 -- Rank 4: `.L<fn>.<n>` local labels (zero legacy `{fn}.L{n}` leaks) + DebugAsm parity
 #guard
   let fns := [fnMultiBlkLoop, fnSpillCmpOneArm, fnBigSplice, fnZeroLiveFlag]
-  let hs := fns.map (Fn.computeHints x64Target.toIsa x64LegalTarget)
-  match compile x64Target.toIsa x64LegalTarget fns hs with
+  let hs := fns.map (Fn.computeHints x64Isa x64LegalTarget)
+  match compile x64Isa x64LegalTarget fns hs with
   | .error _ => false
   | .ok ds =>
     let fnNames := fns.map (·.name)
@@ -278,9 +279,9 @@ private meta def isXorlZero (ln : String) : Bool :=
       | _, _ => false
     allDotL && noLegacy && dbgOk
 
-#print axioms p0_x64_code_eq
-#print axioms p0_x64_bounds_eq
-#print axioms p0X64Leg
-#print axioms p0X64Flat
+#assert_std3 p0_x64_code_eq
+#assert_std3 p0_x64_bounds_eq
+#assert_std3 p0X64Leg
+#assert_std3 p0X64Flat
 
 end LeanQbeTest.T.P0BackendPackX64Test

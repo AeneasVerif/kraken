@@ -3,6 +3,8 @@ module
 import LeanQbe.T.Amd64.IselVecLemmas3
 import LeanQbe.T.Examples.ChaCha
 import Kraken.X64.Parser
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
 
 /-!
 # SysV x64 SIMD Vector Target Tests
@@ -783,17 +785,17 @@ theorem unalignedProg_run {v64 : Val v2i32} {v128 : Val v4i32} {v512 : Val v16i3
 
 /-! ## 6. Standard-axiom audit -/
 
-#print axioms LeanQbe.T.Amd64.x64VecSpec
-#print axioms LeanQbe.T.Amd64.x64Vmov_noLab
-#print axioms LeanQbe.T.Amd64.x64Vmovi_noLab
-#print axioms LeanQbe.T.Amd64.x64VslotSt_noLab
-#print axioms LeanQbe.T.Amd64.x64VslotLd_noLab
-#print axioms LeanQbe.T.Amd64.x64Vload_noLab
-#print axioms LeanQbe.T.Amd64.x64Vstore_noLab
-#print axioms LeanQbe.T.Amd64.x64Vop_noLab
-#print axioms chachaQrProg_run
-#print axioms floatVecProg_nan_run
-#print axioms bridgeProg_run
-#print axioms unalignedProg_run
+#assert_std3 LeanQbe.T.Amd64.x64VecSpec
+#assert_std3 LeanQbe.T.Amd64.x64Vmov_noLab
+#assert_std3 LeanQbe.T.Amd64.x64Vmovi_noLab
+#assert_std3 LeanQbe.T.Amd64.x64VslotSt_noLab
+#assert_std3 LeanQbe.T.Amd64.x64VslotLd_noLab
+#assert_std3 LeanQbe.T.Amd64.x64Vload_noLab
+#assert_std3 LeanQbe.T.Amd64.x64Vstore_noLab
+#assert_std3 LeanQbe.T.Amd64.x64Vop_noLab
+#assert_std3 chachaQrProg_run
+#assert_std3 floatVecProg_nan_run
+#assert_std3 bridgeProg_run
+#assert_std3 unalignedProg_run
 
 end LeanQbeTest.T.Amd64VecTest

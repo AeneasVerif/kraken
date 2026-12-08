@@ -235,7 +235,6 @@ structure SortDeducedPost (h : FullHdr)
     (tmp lvl wsort tmp' wsort' : List (BitVec 32)) : Prop where
   tmp_len : tmp'.length = tmp.length
   wsort_len : wsort'.length = wsort.length
-  small_wsort_pres : h.tmp_len.toNat ≤ 32 → wsort' = wsort
   perm : (tmp'.take h.tmp_len.toNat).Perm (tmp.take h.tmp_len.toNat)
   head_pres : 0 < h.tmp_len.toNat → tmp'[0]? = tmp[0]?
   tail_pres : ∀ q, h.tmp_len.toNat ≤ q → tmp'[q]? = tmp[q]?

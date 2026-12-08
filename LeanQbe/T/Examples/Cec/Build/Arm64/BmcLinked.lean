@@ -3,7 +3,7 @@ module
 public import LeanQbe.T.Arm64.Isa
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.MainCertCore
-public import LeanQbe.T.MainCertSeg
+public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Examples.Cec.Bmc.Link
 public import LeanQbe.T.Examples.Cec.Build.Arm64.Linked
 public import LeanQbe.T.Examples.Cec.Build.Arm64.Bmc

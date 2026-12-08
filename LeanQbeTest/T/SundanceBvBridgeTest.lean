@@ -13,6 +13,7 @@ import LeanQbe.T.Examples.GrindCheckers.BvPoly.Cert
 import LeanQbe.T.Examples.Sundance.Src.BvLower
 import LeanQbe.T.Examples.Sundance.Src.BvPolyEmit
 import LeanQbe.T.Examples.Sundance.Src.KissatBridge
+import LeanQbeTest.T.Common.StrUtil
 meta import Lean
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.Native.Interp
@@ -25,6 +26,7 @@ meta import LeanQbe.T.Examples.Sundance.Src.BvLower
 meta import LeanQbe.T.Examples.Sundance.Src.BvPolyEmit
 meta import LeanQbe.T.Examples.Sundance.Src.KissatBridge
 meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbeTest.T.Common.StrUtil
 
 /-!
 # End-to-End Verification, `PrintC` ASan+UBSan, & `FlatInterp` Parity (`SundanceBvBridgeTest`)
@@ -141,6 +143,9 @@ private def runFlatVerifyStepGuard (opc : UInt32) (aux : List UInt8) (workCap : 
 #guard runFlatVerifyStepGuard 0x0088 trivUnsatBvp32Bytes 8192 == some 1
 #guard runFlatVerifyStepGuard 0x0085 trivUnsatBvp32Bytes 4096 == some 0
 #guard runFlatVerifyStepGuard 0x0088 trivEqBvp64FramedBytes 8192 == some 0
+-- Nonzero StepHeader.flags (upper 16 bits) MUST fail closed (S4-02)!
+#guard runFlatVerifyStepGuard 0x00010085 trivEqBvp64FramedBytes 4096 == some 0
+#guard runFlatVerifyStepGuard 0x00010088 trivUnsatBvp32Bytes 8192 == some 0
 
 /-! ## 3. Meta-Phase `CPC1` `PROB` Builder, `InterpVM` Parity, & `PrintC` ASan+UBSan -/
 
@@ -291,22 +296,35 @@ private def inspectCpcpCert (cert : ByteArray) : Option (Nat × UInt16 × ByteAr
   if lay.totalBytes > cert.size || ch.nSteps == 0 then none
   let mut spos := lay.stepOff
   let mut lastOpc : UInt16 := 0
-  let mut auxSubOff : Nat := 0
-  let mut auxSubLen : Nat := 0
+  let mut outSlice : ByteArray := ByteArray.empty
   for s in [0:ch.nSteps.toNat] do
     let w0 := rdU32BA cert spos
+    if (w0 >>> 16) != 0 then failure
     let nPrem := (rdU32BA cert (spos + 8)).toNat
     let nArg := (rdU32BA cert (spos + 12)).toNat
     if s + 1 == ch.nSteps.toNat then
       lastOpc := w0.toUInt16
-      if nArg != 2 then failure
       let aoff := spos + 16 + 4 * nPrem
-      auxSubOff := (rdU32BA cert aoff).toNat
-      auxSubLen := (rdU32BA cert (aoff + 4)).toNat
+      if lastOpc == StepOp.subBvp.toUInt16 then
+        if nArg != 4 then failure
+        let pOff := (rdU32BA cert aoff).toNat
+        let pLen := (rdU32BA cert (aoff + 4)).toNat
+        let cOff := (rdU32BA cert (aoff + 8)).toNat
+        let cLen := (rdU32BA cert (aoff + 12)).toNat
+        if pOff + pLen > ch.auxBytes.toNat || cOff + cLen > ch.auxBytes.toNat then failure
+        let pSlice := cert.extract (lay.auxOff + pOff) (lay.auxOff + pOff + pLen)
+        let cSlice := cert.extract (lay.auxOff + cOff) (lay.auxOff + cOff + cLen)
+        let hdr16 := ByteArray.mk
+          ((u64ToBytesLE pLen.toUInt64 ++ u64ToBytesLE cLen.toUInt64).toArray)
+        outSlice := hdr16 ++ pSlice ++ cSlice
+      else
+        if nArg != 2 then failure
+        let auxSubOff := (rdU32BA cert aoff).toNat
+        let auxSubLen := (rdU32BA cert (aoff + 4)).toNat
+        if auxSubOff + auxSubLen > ch.auxBytes.toNat then failure
+        outSlice := cert.extract (lay.auxOff + auxSubOff) (lay.auxOff + auxSubOff + auxSubLen)
     spos := spos + 16 + 4 * (nPrem + nArg)
-  let start := lay.auxOff + auxSubOff
-  if start + auxSubLen > lay.auxOff + ch.auxBytes.toNat then none
-  some (lay.totalBytes, lastOpc, cert.extract start (start + auxSubLen))
+  some (lay.totalBytes, lastOpc, outSlice)
 
 /-! ## 3. Concrete `QF_BV` Benchmark Builders (`BvPoly` `0x0085` & `Bitblast` `0x0088`) -/
 
@@ -649,11 +667,7 @@ private def decodeBvmdModel (ba : ByteArray) : Option (Std.HashMap UInt32 Nat) :
     m := m.insert symId (acc % (1 <<< vw))
   some m
 
-private def runCmdChecked (cmd : String) (args : Array String) : IO String := do
-  let out ← IO.Process.output { cmd, args }
-  if out.exitCode != 0 then
-    throw <| IO.userError s!"{cmd} failed (exit {out.exitCode}):\n{out.stdout}\n{out.stderr}"
-  return out.stdout
+open LeanQbeTest.T.Common.StrUtil (runCmdIO)
 
 private def ubsanBridgeDriverC : String :=
   "#include <stdint.h>\n" ++
@@ -711,6 +725,13 @@ private def ubsanBridgeDriverC : String :=
   "    uint32_t opc = (uint32_t)strtoul(out_path, NULL, 0);\n" ++
   "    rc = sundance_bv_verify_step(opc, (uint64_t)(uintptr_t)in_buf, (uint64_t)in_len,\n" ++
   "      (uint64_t)(uintptr_t)work, (uint64_t)wcap, 0ULL);\n" ++
+  "  } else if (strcmp(mode, \"check_cert\") == 0) {\n" ++
+  "    size_t clen = 0;\n" ++
+  "    uint8_t *cbuf = read_bin(out_path, &clen);\n" ++
+  "    chk = sundance_bv_check_cpcp_cert((uint64_t)(uintptr_t)in_buf, (uint64_t)in_len,\n" ++
+  "      (uint64_t)(uintptr_t)cbuf, (uint64_t)clen,\n" ++
+  "      (uint64_t)(uintptr_t)work, (uint64_t)wcap);\n" ++
+  "    free(cbuf);\n" ++
   "  }\n" ++
   "  printf(\"RC=%llu CHK=%llu\\n\", (unsigned long long)rc, (unsigned long long)chk);\n" ++
   "  free(in_buf); free(out_buf); free(work);\n" ++
@@ -768,7 +789,7 @@ run_meta do
     IO.FS.writeFile cFile cSrc
     IO.FS.writeFile hFile hSrc
     IO.FS.writeFile dFile ubsanBridgeDriverC
-    let _ ← runCmdChecked "/usr/bin/gcc"
+    let _ ← runCmdIO "/usr/bin/gcc"
       #[ "-std=c99", "-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"
        , "-I", "LeanQbe/T/Runtime", "-I", dir.toString
        , cFile.toString, dFile.toString, "-lm", "-o", bin.toString ]
@@ -779,7 +800,7 @@ run_meta do
       let inF  := dir / s!"{label}_in.bin"
       let outF := dir / s!"{label}_out.bin"
       IO.FS.writeBinFile inF prob
-      let stdout ← runCmdChecked bin.toString
+      let stdout ← runCmdIO bin.toString
         #["solve_prob", inF.toString, outF.toString, "65536", toString workCap]
       let wantLine := if wantRc == 20 then "RC=20 CHK=1" else s!"RC={wantRc} CHK=0"
       unless stdout.trimAscii.toString == wantLine do
@@ -852,11 +873,11 @@ run_meta do
     let f32 := dir / "aux_bvp32.bin"
     IO.FS.writeBinFile f64 auxBvp64
     IO.FS.writeBinFile f32 auxBvp32
-    let ok64 ← runCmdChecked bin.toString #["verify_step", f64.toString, "0x0085", "0", "131072"]
-    let ok32 ← runCmdChecked bin.toString #["verify_step", f32.toString, "0x0088", "0", "524288"]
-    let badCross1 ← runCmdChecked bin.toString
+    let ok64 ← runCmdIO bin.toString #["verify_step", f64.toString, "0x0085", "0", "131072"]
+    let ok32 ← runCmdIO bin.toString #["verify_step", f32.toString, "0x0088", "0", "524288"]
+    let badCross1 ← runCmdIO bin.toString
       #["verify_step", f32.toString, "0x0085", "0", "131072"]
-    let badCross2 ← runCmdChecked bin.toString
+    let badCross2 ← runCmdIO bin.toString
       #["verify_step", f64.toString, "0x0088", "0", "524288"]
     unless ok64.trimAscii.toString == "RC=1 CHK=0" &&
            ok32.trimAscii.toString == "RC=1 CHK=0" &&
@@ -869,7 +890,7 @@ run_meta do
     let phpIn := dir / "php32.cnf"
     let phpOut := dir / "php32_lrat.bin"
     IO.FS.writeBinFile phpIn php32Dimacs
-    let phpRes ← runCmdChecked bin.toString
+    let phpRes ← runCmdIO bin.toString
       #["sat_dimacs", phpIn.toString, phpOut.toString, "16384", "524288"]
     unless phpRes.trimAscii.toString == "RC=20 CHK=1" do
       throwError "PHP(3,2) Kissat + LRAT capture failed: {phpRes}"
@@ -877,7 +898,7 @@ run_meta do
     let satIn := dir / "sat3.cnf"
     let satOut := dir / "sat3_mdl.bin"
     IO.FS.writeBinFile satIn sat3Dimacs
-    let satRes ← runCmdChecked bin.toString
+    let satRes ← runCmdIO bin.toString
       #["sat_dimacs", satIn.toString, satOut.toString, "1024", "262144"]
     unless satRes.trimAscii.toString == "RC=10 CHK=0" do
       throwError "sat3 Kissat model check failed: {satRes}"
@@ -890,7 +911,38 @@ run_meta do
     unless (v1 || v2) && (!v1 || v3) && (!v2 || !v3) do
       throwError "sat3 extracted Kissat model falsifies clause!"
 
-    -- 6. Suite E: Byte-Exact `InterpVM` (`FlatModule` VM) vs `PrintC` ASan+UBSan Parity!
+    -- 6. Suite E: S4-02 Forged-Certificate & Flag-Spoofing Soundness Negative Tests!
+    -- Build satisfiable PROB `(assert (= x x))` over BitVec 8 (`node 0 = x, node 1 = (x = x)`).
+    let satEqProb : ByteArray :=
+      let b : ProbBuilder := {}
+      let (b, bSid) := b.mkBoolSort
+      let (b, _, x) := b.mkBvVar 8
+      let (b, eqXX) := b.mkOp .eq bSid #[x, x]
+      (b.assert eqXX).toBytes
+    let satEqF := dir / "sat_eq_xx.prob"
+    IO.FS.writeBinFile satEqF satEqProb
+    -- Valid UNSAT certs stolen from bvp_wrap8 (0x0085) and art_div0_not_zero (0x0088) MUST be
+    -- REJECTED (`CHK=0`) when presented against satisfiable `satEqProb`!
+    let forgedBvpChk ← runCmdIO bin.toString
+      #["check_cert", satEqF.toString, (dir / "bvp_wrap8_out.bin").toString, "0", "524288"]
+    let forgedArtChk ← runCmdIO bin.toString
+      #["check_cert", satEqF.toString, (dir / "art_div0_not_zero_out.bin").toString, "0", "524288"]
+    unless forgedBvpChk.trimAscii.toString == "RC=0 CHK=0" &&
+           forgedArtChk.trimAscii.toString == "RC=0 CHK=0" do
+      throwError s!"S4-02 forged cert accepted on SAT prob! {forgedBvpChk} / {forgedArtChk}"
+    -- Nonzero StepHeader.flags on an otherwise valid UNSAT cert MUST fail closed (`CHK=0`)!
+    let validWrap64Cert ← IO.FS.readBinFile (dir / "bvp_wrap64_out.bin")
+    -- Corrupt final step flags (set bit 0 of flags at upper 16 bits of step header word 0):
+    -- n_sorts_x=0, n_nodes_x=1 => stepOff = 64 + 16 = 80; 1 ASSUME step (20 B) => final step at 100
+    let badFlagsCert := validWrap64Cert.set! 102 1
+    let badFlagsF := dir / "bad_flags.cert"
+    IO.FS.writeBinFile badFlagsF badFlagsCert
+    let badFlagsChk ← runCmdIO bin.toString
+      #["check_cert", (dir / "bvp_wrap64_in.bin").toString, badFlagsF.toString, "0", "524288"]
+    unless badFlagsChk.trimAscii.toString == "RC=0 CHK=0" do
+      throwError s!"S4-02 nonzero StepHeader.flags accepted! {badFlagsChk}"
+
+    -- 7. Suite F: Byte-Exact `InterpVM` (`FlatModule` VM) vs `PrintC` ASan+UBSan Parity!
     -- E1. BvPoly 0x0085 certificate byte-for-byte parity
     let wrap64Prob := mkWrapSquareProbBytes 64
     let wrap64UbsanOut ← IO.FS.readBinFile (dir / "bvp_wrap64_out.bin")

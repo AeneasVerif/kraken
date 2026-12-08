@@ -7,11 +7,13 @@ module
 public import LeanQbe.T.Examples.GrindCheckers.Field.Wire
 public import LeanQbe.T.Examples.GrindCheckers.Field.Program
 public import LeanQbe.T.Examples.GrindCheckers.Field.Spec
-public import LeanQbe.T.Native.Portable
+public import LeanQbe.T.Examples.GrindCheckers.Common.Encode
+public import LeanQbe.T.Exec.Abi
 public import LeanQbe.T.Native.InterpCodec
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.FastInterp.Entry
 public import LeanQbe.T.FastInterp.SlotAllocLemmas
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 import LeanQbe.T.Examples.GrindCheckers.Field.Proofs.I64Proofs
 import LeanQbe.T.Examples.GrindCheckers.Field.Proofs.I64TopProofs
 import LeanQbe.T.Examples.GrindCheckers.Field.Proofs.I64DriverProofs
@@ -28,10 +30,9 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_add
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_sub
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_mul
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_divmod
-import LeanQbe.T.Logic.C0StepRules
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.FrameCalc
 
 /-!
 # `GrindCheckers.Field.Proc`: Verified `QbeUnit`, `NativeProc`, `FastInterp` Bundle & Soundness
@@ -55,8 +56,10 @@ namespace LeanQbe.T.Examples.GrindCheckers.Field
 open Std.ExtHashMap
 open LeanQbe.T
 open scoped LeanQbe.T.FC
-open LeanQbe.T.Native
+open LeanQbe.T.Native LeanQbe.T.Exec
 open LeanQbe.T.FastInterp
+open LeanQbe.T.Examples.GrindCheckers.Common
+export Common (pushU64LE natToLimbsU64)
 open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open LeanQbe.T.Examples.GrindCheckers.Field.Wire
@@ -182,7 +185,7 @@ public theorem fieldModule_ok : ModuleOk fieldEnv fieldModule := by
      ⟨⟨rfl, rfl, rfl⟩, bn_add_wp Γ hTrim⟩,
      ⟨⟨rfl, rfl, rfl⟩, bn_sub_wp Γ hTrim⟩,
      ⟨⟨rfl, rfl, rfl⟩, bn_mul_wp Γ hZero hTrim⟩,
-     ⟨⟨rfl, rfl, rfl⟩, bn_divmod_wp Γ hZero hCmpFixed⟩,
+     ⟨⟨rfl, rfl, rfl⟩, bn_divmod_wp Γ⟩,
      ⟨⟨rfl, rfl, rfl⟩, frat_u64_gcd_wp Γ⟩,
      ⟨⟨rfl, rfl, rfl⟩, frat_i64_add_wp Γ hU64Gcd⟩,
      ⟨⟨rfl, rfl, rfl⟩, frat_i64_mul_wp Γ hU64Gcd⟩,
@@ -221,7 +224,7 @@ fallback and room for `2048` `PolyQ` records). -/
 /-- Zero-readback C ABI for `field_rat_eq_bytes(prob_ptr, prob_len, cert_ptr, cert_len,
 work_ptr, work_len)`. -/
 @[expose] public def fieldAbi (workBytes : Nat := fieldDefaultWorkBytes) : NativeAbi :=
-  NativeAbi.ofArgs #[.ptr 0, .len 0, .ptr 1, .len 1, .scratchPtr 0, .scratchLen 0] #[workBytes]
+  NativeAbi.buf2Work workBytes
 
 /-- Decidable input domain (`total arena ≤ 2^40` bytes). -/
 @[expose] public def fieldDom (workBytes : Nat := fieldDefaultWorkBytes) : NativeDom :=
@@ -232,72 +235,28 @@ work_ptr, work_len)`. -/
   (obs.rc = 0#64 ∨ obs.rc = 1#64) ∧
   (obs.rc = 1#64 → ∀ (h : 0 < ins.size), validFratEq (ins[0]'h))
 
-private theorem toNat_ofNat_lt64 {n : Nat} (h : n < 2 ^ 64) :
-    (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
-
 /-- Arch-free `QbeCallSpec` for `field_rat_eq_bytes` at any scratch capacity `workBytes`. -/
 public theorem field_callSpec (workBytes : Nat := fieldDefaultWorkBytes) :
     QbeCallSpec fieldUnit "field_rat_eq_bytes" (fieldAbi workBytes) (fieldDom workBytes)
       fieldPost := by
-  refine ⟨field_rat_eq_bytes_body, ?_, rfl, fun _ h => h, ?_⟩
-  · simp [fieldUnit, fieldModule, fieldFns, fieldBnFns, fieldLocal_fns, field_rat_eq_bytes,
-      nativeSig, fieldAbi, NativeAbi.ofArgs]
-  intro ins hdom inBufs scrBufs hin hscr hnwi hnws m hm
-  have hdom' : (fieldAbi workBytes).guardDom (fun ins =>
-      decide ((ins.toList.map List.length).sum + (fieldAbi workBytes).scratch.toList.sum ≤
-        maxNativeArenaBytes)) ins = true := hdom
-  have hwfAbi := NativeAbi.wellFormed_of_guardDom hdom'
-  have hinsLen : 2 ≤ ins.size := by
-    simp [NativeAbi.wellFormed, fieldAbi, NativeAbi.ofArgs] at hwfAbi; omega
-  rcases hin with ⟨hinLen, hinEq⟩
-  rcases hscr with ⟨hscrLen, _⟩
-  have hinLen2 : 2 ≤ inBufs.length := by omega
-  have hscrLen1 : scrBufs.length = 1 := by simpa [fieldAbi, NativeAbi.ofArgs] using hscrLen
-  rcases inBufs with _ | ⟨⟨p0, b0⟩, _ | ⟨⟨p1, b1⟩, inRest⟩⟩
-  · simp at hinLen2
-  · simp at hinLen2
-  rcases scrBufs with _ | ⟨⟨p2, b2⟩, scrRest⟩
-  · simp at hscrLen1
-  rcases scrRest with _ | ⟨_, _⟩
-  · have hb0 : b0 = ins[0] := hinEq 0 (by omega)
-    have hnw0 : p0.toNat + b0.length < 2 ^ 64 := hnwi (p0, b0) (by simp)
-    have hnw1 : p1.toNat + b1.length < 2 ^ 64 := hnwi (p1, b1) (by simp)
-    have hnw2 : p2.toNat + b2.length < 2 ^ 64 := hnws (p2, b2) (by simp)
-    have hm1 : (Eq (b2.At p2) ⋆ (bytes p0 b0 ⋆ bytes p1 b1 ⋆ arenaMem inRest)) m := by
-      dsimp only [arenaMem] at hm
-      rw [Std.ExtHashMap.sep_emp] at hm
-      simp only [bytes]
-      framecalc using hm
-    have hmReg : (bytes p0 b0 ⋆ bytes p1 b1 ⋆ region p2 b2.length ⋆ arenaMem inRest) m := by
-      have h0 := sep_mono (@bytes_to_region p2 b2) hm1
-      framecalc using h0
-    have hPolyQ : fieldEnv.Has "frat_polyq_check" fratPolyQCheckSpec :=
-      fieldEnv_sat.has_of_noExit_false
-        (e := ⟨"frat_polyq_check", [i64, i64, i64, i64], [i64], fratPolyQCheckSpec, false⟩)
-        (by simp [fieldSpecEntries]) rfl
-    have hEvalI64 : fieldEnv.Has "frat_eval_i64" fratEvalI64Spec :=
-      fieldEnv_sat.has_of_noExit_false
-        (e := ⟨"frat_eval_i64", [i64, i64, i64, i64], [i64], fratEvalI64Spec, false⟩)
-        (by simp [fieldSpecEntries]) rfl
-    have hEvalBn : fieldEnv.Has "frat_eval_bn" fratEvalBnSpec :=
-      fieldEnv_sat.has_of_noExit_false
-        (e := ⟨"frat_eval_bn", [i64, i64, i64, i64], [i64], fratEvalBnSpec, false⟩)
-        (by simp [fieldSpecEntries]) rfl
-    have hw2 : (BitVec.ofNat 64 b2.length).toNat = b2.length :=
-      toNat_ofNat_lt64 (by omega)
-    dsimp only [fieldAbi, NativeAbi.ofArgs, nativeArgs, evalNativeArg, List.getD]
-    refine field_rat_eq_bytes_wp fieldEnv hPolyQ hEvalI64 hEvalBn
-      (p0, BitVec.ofNat 64 b0.length, p1, BitVec.ofNat 64 b1.length,
-        p2, BitVec.ofNat 64 b2.length, ())
-      m _ (fun _ _ _ _ => False)
-      ⟨b0, b1, arenaMem inRest,
-        toNat_ofNat_lt64 (by omega), toNat_ofNat_lt64 (by omega),
-        by omega, by omega, (by rw [hw2]; omega),
-        (by rw [hw2]; exact hmReg),
-        fun rc m' hrc hok _ => ⟨#[], ArenaReadsOuts.empty, hrc, fun h1 _ => by
-          rw [← hb0]; exact hok h1⟩⟩
-  · simp only [List.length_cons] at hscrLen1; omega
+  have hPolyQ : fieldEnv.Has "frat_polyq_check" fratPolyQCheckSpec :=
+    fieldEnv_sat.has_of_noExit_false
+      (e := ⟨"frat_polyq_check", [i64, i64, i64, i64], [i64], fratPolyQCheckSpec, false⟩)
+      (by simp [fieldSpecEntries]) rfl
+  have hEvalI64 : fieldEnv.Has "frat_eval_i64" fratEvalI64Spec :=
+    fieldEnv_sat.has_of_noExit_false
+      (e := ⟨"frat_eval_i64", [i64, i64, i64, i64], [i64], fratEvalI64Spec, false⟩)
+      (by simp [fieldSpecEntries]) rfl
+  have hEvalBn : fieldEnv.Has "frat_eval_bn" fratEvalBnSpec :=
+    fieldEnv_sat.has_of_noExit_false
+      (e := ⟨"frat_eval_bn", [i64, i64, i64, i64], [i64], fratEvalBnSpec, false⟩)
+      (by simp [fieldSpecEntries]) rfl
+  exact callSpec_of_region_wp (body := field_rat_eq_bytes_body)
+    (by simp [fieldUnit, fieldModule, fieldFns, fieldBnFns, fieldLocal_fns, field_rat_eq_bytes])
+    (fun _ h => h) fun _ _ _ _ _ _ m h0 h1 hw _ _ _ hm =>
+      field_rat_eq_bytes_wp fieldEnv hPolyQ hEvalI64 hEvalBn _ m _ _
+        ⟨_, _, _, h0, h1, by omega, by omega, by rw [hw]; omega, by rw [hw]; exact hm,
+          fun _ _ hrc hok _ => ⟨hrc, fun h1 _ => hok h1⟩⟩
 
 /-- Arch-free verified `NativeProc` for `field_rat_eq_bytes`. -/
 @[expose] public def fieldProc (workBytes : Nat := fieldDefaultWorkBytes) : NativeProc where
@@ -467,27 +426,6 @@ public theorem field_fastinterp_polyq_sound {P : FastInterp.Prog}
   exact denotePolyQ_eq_of_valid ctx prob hval (validFratEq_polyq hv hmag)
 
 /-! ## 5. Ergonomic `FRAT1` Binary Wire Encoders (Mode 0 RPN & Mode 1 `PolyQ`) -/
-
-/-- Push a single `UInt64` word in little-endian byte order onto `ByteArray`. -/
-@[expose] public def pushU64LE (ba : ByteArray) (w : UInt64) : ByteArray :=
-  let ba := ba.push w.toUInt8
-  let ba := ba.push (w >>> 8).toUInt8
-  let ba := ba.push (w >>> 16).toUInt8
-  let ba := ba.push (w >>> 24).toUInt8
-  let ba := ba.push (w >>> 32).toUInt8
-  let ba := ba.push (w >>> 40).toUInt8
-  let ba := ba.push (w >>> 48).toUInt8
-  ba.push (w >>> 56).toUInt8
-
-/-- Decompose a natural number `n` into trimmed little-endian `UInt64` limbs (`#[]` for `0`). -/
-@[expose] public def natToLimbsU64 (n : Nat) : Array UInt64 :=
-  let rec loop (fuel cur : Nat) (acc : Array UInt64) : Array UInt64 :=
-    match fuel with
-    | 0 => acc
-    | f + 1 =>
-      if cur == 0 then acc
-      else loop f (cur >>> 64) (acc.push (UInt64.ofNat (cur &&& Wire.mask64)))
-  loop (n.log2 / 64 + 2) n #[]
 
 /-- High-level rational RPN expression AST for building Mode-0 `FRAT1` payloads. -/
 public inductive FratRpnExpr where

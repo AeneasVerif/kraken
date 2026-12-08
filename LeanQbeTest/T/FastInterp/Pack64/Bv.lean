@@ -24,6 +24,7 @@ meta import LeanQbe.T.Examples.Bitblast.Ref.BVProg
 meta import LeanQbe.T.Examples.Bitblast.Proofs.FullNvKbMod
 meta import LeanQbe.T.Examples.Bitblast.FidelityPlanBridge
 meta import LeanQbe.T.Examples.Kissat.Proofs.Full
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # FastInterp Pack64 Bitblast Test (`Pack64.Bv`)
@@ -72,5 +73,8 @@ private theorem bvFi_spec6At :
         runFastInterpRc V bs1 ByteArray.empty 4096 trivial hFit &&
       runFastInterpPackedRc V pp bs1 ByteArray.empty 4096 trivial hFit == 20
     else false
+
+
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [``bvFi_spec6At]
 
 end LeanQbeTest.T.FastInterp.Pack64.Bv

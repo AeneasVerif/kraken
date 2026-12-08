@@ -7,6 +7,7 @@ import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Driver
 import LeanQbe.T.Arm64.Isa
 import LeanQbe.T.Arm64.PrintAlign
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Opt
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.Flat
@@ -166,10 +167,10 @@ meta def armMultiGuardAsm : String :=
 
 /-! ## 4. Standard-Axiom Audit -/
 
-#print axioms LeanQbe.T.Func.mergeRets_wf
-#print axioms LeanQbe.T.Func.mergeRets_spec
-#print axioms LeanQbe.T.TFlat.wfCheck_mergeRets
-#print axioms LeanQbe.T.mergeRetsFlat_eq
-#print axioms LeanQbe.T.Func.mergeRets_callsOk
+#assert_std3 LeanQbe.T.Func.mergeRets_wf
+#assert_std3 LeanQbe.T.Func.mergeRets_spec
+#assert_std3 LeanQbe.T.TFlat.wfCheck_mergeRets
+#assert_std3 LeanQbe.T.mergeRetsFlat_eq
+#assert_std3 LeanQbe.T.Func.mergeRets_callsOk
 
 end LeanQbeTest.T.MergeRetsConstTest

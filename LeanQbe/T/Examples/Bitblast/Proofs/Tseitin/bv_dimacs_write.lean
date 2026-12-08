@@ -879,8 +879,7 @@ private theorem dimacs_post_pass1_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     wp Γ Q X (dimacsPostPass1Sub h root hdr.aig_len hdr.num_atoms marksPtr aigPtr
       (BitVec.ofNat 32 (pass1Mv g (marksToBool marks) root g.nodes.size))
       (BitVec.ofNat 32 (pass1Nc g (marksToBool marks) g.nodes.size))
-      (BitVec.ofNat 64 (pass1BodyBytes g (marksToBool marks) root g.nodes.size))
-      (BitVec.ofNat 32 (g.A + 1 + g.nodes.size))) m := by
+      (BitVec.ofNat 64 (pass1BodyBytes g (marksToBool marks) root g.nodes.size))) m := by
   dsimp only [dimacsPostPass1Sub]
   let msB := marksToBool marks
   let oomFrame : Mem 64 → Prop :=
@@ -994,7 +993,7 @@ private theorem dimacs_pass1_body_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
          BitVec.ofNat 32 (pass1Nc g (marksToBool marks) (k + 1)),
          BitVec.ofNat 64 (pass1BodyBytes g (marksToBool marks) root (k + 1)),
          BitVec.ofNat 32 (g.A + 1 + (k + 1)), ()) m') :
-    wp Γ Q X (dimacsPass1BodySub h root hdr.num_atoms marksPtr aigPtr (J, ())
+    wp Γ Q X (dimacsPass1BodySub h hdr.num_atoms marksPtr aigPtr (J, ())
       (BitVec.ofNat 32 (pass1Mv g (marksToBool marks) root k))
       (BitVec.ofNat 32 (pass1Nc g (marksToBool marks) k))
       (BitVec.ofNat 64 (pass1BodyBytes g (marksToBool marks) root k))

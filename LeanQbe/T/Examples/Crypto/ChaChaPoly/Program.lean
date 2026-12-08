@@ -11,7 +11,7 @@ public import LeanQbe.T.Examples.Crypto.ChaChaPoly.Spec
 /-!
 # Verified Constant-Time RFC 8439 ChaCha20-Poly1305 IR (`Program.lean`)
 
-Constant-time, branch-free (on all secret data) PHOAS `tqbe` IR module `chaChaPolyMod` (`15`
+Constant-time, branch-free (on all secret data) PHOAS `tqbe` IR module `chaChaPolyMod` (`16`
 compact functions in strict callee-first topological order, every function `≤ 6` register
 parameters, `≤ 50` IR instructions, and `100%` scalar `i64`/`i32`/`i8`/`.bool` for rapid host-free
 `byteSem` certification on **both** x86-64 and AArch64):
@@ -366,9 +366,10 @@ def addWordAtK {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     ⟨k⟩
   }
 
-/-- `chacha20_block(out64, key32, ctr, nonce12)`: RFC 8439 §2.3 64-byte keystream block. -/
-def chacha20BlockBody : Func [i64, i64, i32, i64] [] :=
-  tqbe(%out64:l, %key32:l, %ctr:w, %nonce12:l) -> () {
+/-- Setup phase of `chacha20_block`: stores constants, 8 key words, `ctr`, and 3 nonce words. -/
+def chacha20BlockSetupK {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (out64 key32 : V i64) (ctr : V i32) (nonce12 : V i64) (k : Expr V L rs) : Expr V L rs :=
+  tqbe {
     store (0x61707865:w), %out64
     %p1:l = add %out64, 4
     store (0x3320646e:w), %p1
@@ -401,7 +402,13 @@ def chacha20BlockBody : Func [i64, i64, i32, i64] [] :=
     store %n1, %p14
     %p15:l = add %out64, 60
     store %n2, %p15
+    ⟨k⟩
+  }
 
+/-- 20-round (10 double-round) ChaCha20 core loop over `out64[0..64)`. -/
+def chacha20BlockRoundsK {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (out64 : V i64) (k : Expr V L rs) : Expr V L rs :=
+  tqbe {
     loop @lp(%cnt:w = 10) -> @done() {
       call $chacha_qr_mem(%out64, (0:l),  (16:l), (32:l), (48:l))
       call $chacha_qr_mem(%out64, (4:l),  (20:l), (36:l), (52:l))
@@ -415,7 +422,13 @@ def chacha20BlockBody : Func [i64, i64, i32, i64] [] :=
       %more:b = cnew %cnt1, 0
       jnz %more, continue @lp(%cnt1), break @done()
     }
+    ⟨k⟩
+  }
 
+/-- Feedforward phase of `chacha20_block`: adds initial state words back into `out64[0..64)`. -/
+def chacha20BlockFeedforwardK {V : Ty → Type} {L : List Ty → Type}
+    (out64 key32 : V i64) (ctr : V i32) (nonce12 : V i64) : Expr V L [] :=
+  tqbe {
     %c0:w = copy 0x61707865
     %c1:w = copy 0x3320646e
     %c2:w = copy 0x79622d32
@@ -450,7 +463,58 @@ def chacha20BlockBody : Func [i64, i64, i32, i64] [] :=
     ret
   }
 
+/-- `chacha20_block(out64, key32, ctr, nonce12)`: RFC 8439 §2.3 64-byte keystream block. -/
+def chacha20BlockBody : Func [i64, i64, i32, i64] [] :=
+  tqbe(%out64:l, %key32:l, %ctr:w, %nonce12:l) -> () {
+    use chacha20BlockSetupK(%out64, %key32, %ctr, %nonce12)
+    use chacha20BlockRoundsK(%out64)
+    ⟨chacha20BlockFeedforwardK out64 key32 ctr nonce12⟩
+  }
+
 def chacha20BlockFn : Fn := ⟨"chacha20_block", [i64, i64, i32, i64], [], chacha20BlockBody⟩
+
+/-- Scalar `< 64`-byte tail XOR helper for `chacha20_xor_core`. -/
+def chacha20XorTailK {V : Ty → Type} {L : List Ty → Type}
+    (rop rip rlen : V i64) (rctr : V i32) (ks64 kn44 nonce12 : V i64) : Expr V L [] :=
+  tqbe {
+    %has_rem:b = cnel %rlen, 0
+    jnz %has_rem, {
+      call $chacha20_block(%ks64, %kn44, %rctr, %nonce12)
+      loop @tlp(%i:l = 0) -> @tdone() {
+        %pi:l = add %rip, %i
+        %pk:l = add %ks64, %i
+        %po:l = add %rop, %i
+        %bi:i8 = load %pi
+        %ki:i8 = load %pk
+        %xi:i8 = xor %bi, %ki
+        store %xi, %po
+        %i1:l = add %i, 1
+        %more_t:b = cultl %i1, %rlen
+        jnz %more_t, continue @tlp(%i1), break @tdone()
+      }
+      ret
+    }, { ret }
+  }
+
+/-- Single 64-byte block (`8 × i64`) XOR helper for `chacha20_xor_core`. -/
+def chacha20XorBlock64K {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (cop ks64 cip kn44 nonce12 : V i64) (cctr : V i32) (k : Expr V L rs) : Expr V L rs :=
+  tqbe {
+    call $chacha20_block(%ks64, %kn44, %cctr, %nonce12)
+    loop @wlp(%j:l = 0) -> @wdone() {
+      %wip:l = add %cip, %j
+      %wkp:l = add %ks64, %j
+      %wop:l = add %cop, %j
+      %wv:l = load %wip
+      %wk:l = load %wkp
+      %wx:l = xor %wv, %wk
+      store %wx, %wop
+      %j1:l = add %j, 8
+      %wmore:b = cultl %j1, 64
+      jnz %wmore, continue @wlp(%j1), break @wdone()
+    }
+    ⟨k⟩
+  }
 
 /-- `chacha20_xor_core(out, ks64, inp, len, kn44, ctr0)`: RFC 8439 §2.4 stream XOR using
 `kn44[0..32)` as `key32`, `kn44[32..44)` as `nonce12`, `8 × i64` word loop for full 64-byte
@@ -459,41 +523,13 @@ def chacha20XorCoreBody : Func [i64, i64, i64, i64, i64, i32] [] :=
   tqbe(%out:l, %ks64:l, %inp:l, %len:l, %kn44:l, %ctr0:w) -> () {
     %nonce12:l = add %kn44, 32
     @tail(%rop:l, %rip:l, %rlen:l, %rctr:w) {
-      %has_rem:b = cnel %rlen, 0
-      jnz %has_rem, {
-        call $chacha20_block(%ks64, %kn44, %rctr, %nonce12)
-        loop @tlp(%i:l = 0) -> @tdone() {
-          %pi:l = add %rip, %i
-          %pk:l = add %ks64, %i
-          %po:l = add %rop, %i
-          %bi:i8 = load %pi
-          %ki:i8 = load %pk
-          %xi:i8 = xor %bi, %ki
-          store %xi, %po
-          %i1:l = add %i, 1
-          %more_t:b = cultl %i1, %rlen
-          jnz %more_t, continue @tlp(%i1), break @tdone()
-        }
-        ret
-      }, { ret }
+      ⟨chacha20XorTailK rop rip rlen rctr ks64 kn44 nonce12⟩
     }
     %has64:b = culel 64, %len
     jnz %has64, {
       loop @blp(%cop:l = %out, %cip:l = %inp, %clen:l = %len, %cctr:w = %ctr0)
           -> @bdone(%nop:l, %nip:l, %nlen:l, %nctr:w) {
-        call $chacha20_block(%ks64, %kn44, %cctr, %nonce12)
-        loop @wlp(%j:l = 0) -> @wdone() {
-          %wip:l = add %cip, %j
-          %wkp:l = add %ks64, %j
-          %wop:l = add %cop, %j
-          %wv:l = load %wip
-          %wk:l = load %wkp
-          %wx:l = xor %wv, %wk
-          store %wx, %wop
-          %j1:l = add %j, 8
-          %wmore:b = cultl %j1, 64
-          jnz %wmore, continue @wlp(%j1), break @wdone()
-        }
+        use chacha20XorBlock64K(%cop, %ks64, %cip, %kn44, %nonce12, %cctr)
         %cop1:l = add %cop, 64
         %cip1:l = add %cip, 64
         %clen1:l = sub %clen, 64
@@ -568,20 +604,25 @@ def chacha20XorFn : Fn :=
 
 /-- `aead_chacha20_poly1305_seal(out_ws, key_nonce44, aad, aad_len, pt, pt_len) -> l`:
 RFC 8439 §2.8 authenticated encryption (`out_ws` size = `pt_len + 88`):
+- Rejects `pt_len > 274877906880` (`(2^32 - 1) * 64`, `ret 0`, public length guard against 32-bit
+  block counter wraparound onto Poly1305 OTK block `0`).
 - `out_ws[0 .. pt_len)` receives `ciphertext` (`counter = 1`)
 - `out_ws[pt_len .. pt_len + 16)` receives 16-byte Poly1305 `tag`
 - `out_ws[pt_len + 16 .. pt_len + 88)` is 72-byte keystream / OTK / Poly1305 workspace, wiped
   to zero before returning `1`. -/
 def aeadSealBody : Func [i64, i64, i64, i64, i64, i64] [i64] :=
   tqbe(%out_ws:l, %kn44:l, %aad:l, %aad_len:l, %pt:l, %pt_len:l) -> l {
-    %tag_p:l = add %out_ws, %pt_len
-    %ws72:l = add %tag_p, 16
-    %nonce12:l = add %kn44, 32
-    call $chacha20_xor_core(%out_ws, %ws72, %pt, %pt_len, %kn44, (1:w))
-    call $chacha20_block(%ws72, %kn44, (0:w), %nonce12)
-    call $poly1305_aead_mac(%tag_p, %ws72, %aad, %aad_len, %out_ws, %pt_len)
-    call $memzero_bytes(%ws72, (72:l))
-    ret 1
+    %too_long:b = cugtl %pt_len, 274877906880
+    jnz %too_long, { ret 0 }, {
+      %tag_p:l = add %out_ws, %pt_len
+      %ws72:l = add %tag_p, 16
+      %nonce12:l = add %kn44, 32
+      call $chacha20_xor_core(%out_ws, %ws72, %pt, %pt_len, %kn44, (1:w))
+      call $chacha20_block(%ws72, %kn44, (0:w), %nonce12)
+      call $poly1305_aead_mac(%tag_p, %ws72, %aad, %aad_len, %out_ws, %pt_len)
+      call $memzero_bytes(%ws72, (72:l))
+      ret 1
+    }
   }
 
 def aeadSealFn : Fn :=
@@ -589,7 +630,8 @@ def aeadSealFn : Fn :=
 
 /-- `aead_chacha20_poly1305_open(out_ws, key_nonce44, aad, aad_len, ct_tag, ct_tag_len) -> l`:
 RFC 8439 §2.8 constant-time authenticated decryption (`out_ws` size = `ct_len + 88`):
-- Rejects `ct_tag_len < 16` (`ret 0`, public length check).
+- Rejects `ct_tag_len < 16` or `ct_len = ct_tag_len - 16 > 274877906880` (`ret 0`, public length
+  check preventing 32-bit block counter wraparound onto Poly1305 OTK block `0`).
 - For `ct_len = ct_tag_len - 16`, uses `ws72 = out_ws + ct_len` (`72` B) and
   `calc_tag16 = out_ws + ct_len + 72` (`16` B).
 - Computes `otk` (`counter = 0`) and expected Poly1305 tag into `calc_tag16`.
@@ -602,18 +644,21 @@ def aeadOpenBody : Func [i64, i64, i64, i64, i64, i64] [i64] :=
     %too_short:b = cultl %ct_tag_len, 16
     jnz %too_short, { ret 0 }, {
       %ct_len:l = sub %ct_tag_len, 16
-      %tag_in:l = add %ct_tag, %ct_len
-      %ws72:l = add %out_ws, %ct_len
-      %calc_tag:l = add %ws72, 72
-      %nonce12:l = add %kn44, 32
-      call $chacha20_block(%ws72, %kn44, (0:w), %nonce12)
-      call $poly1305_aead_mac(%calc_tag, %ws72, %aad, %aad_len, %ct_tag, %ct_len)
-      %ok:l = call $ct_eq16(%tag_in, %calc_tag)
-      call $chacha20_xor_core(%out_ws, %ws72, %ct_tag, %ct_len, %kn44, (1:w))
-      %keep:b = ceql %ok, 1
-      call $ct_mask_bytes(%out_ws, %ct_len, %keep)
-      call $memzero_bytes(%ws72, (88:l))
-      ret %ok
+      %too_long:b = cugtl %ct_len, 274877906880
+      jnz %too_long, { ret 0 }, {
+        %tag_in:l = add %ct_tag, %ct_len
+        %ws72:l = add %out_ws, %ct_len
+        %calc_tag:l = add %ws72, 72
+        %nonce12:l = add %kn44, 32
+        call $chacha20_block(%ws72, %kn44, (0:w), %nonce12)
+        call $poly1305_aead_mac(%calc_tag, %ws72, %aad, %aad_len, %ct_tag, %ct_len)
+        %ok:l = call $ct_eq16(%tag_in, %calc_tag)
+        call $chacha20_xor_core(%out_ws, %ws72, %ct_tag, %ct_len, %kn44, (1:w))
+        %keep:b = ceql %ok, 1
+        call $ct_mask_bytes(%out_ws, %ct_len, %keep)
+        call $memzero_bytes(%ws72, (88:l))
+        ret %ok
+      }
     }
   }
 
@@ -622,7 +667,7 @@ def aeadOpenFn : Fn :=
 
 /-! ## 5. Complete Topological `Module` Bundle (`chaChaPolyMod`) -/
 
-/-- Complete 15-function verified ChaCha20-Poly1305 QBE module in callee-first order. -/
+/-- Complete 16-function verified ChaCha20-Poly1305 QBE module in callee-first order. -/
 def chaChaPolyFns : List Fn :=
   [ ctEq16Fn
   , memzeroBytesFn

@@ -15,6 +15,7 @@ import LeanQbe.T.FastInterp.MemBitKernel
 import LeanQbe.T.FastInterp.MemBitKernelLemmas
 import LeanQbe.T.Examples.Arisca.Src.Module
 import LeanQbe.T.Examples.UnionFindProg
+import LeanQbeTest.T.Common.MemFixtures
 meta import LeanQbe.T.FastInterp.Instr
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Compile
@@ -26,6 +27,7 @@ meta import LeanQbe.T.FastInterp.MemBitKernel
 meta import LeanQbe.T.FastInterp.MemBitKernelLemmas
 meta import LeanQbe.T.Examples.Arisca.Src.Module
 meta import LeanQbe.T.Examples.UnionFindProg
+meta import LeanQbeTest.T.Common.MemFixtures
 
 /-!
 # FastInterp Bitwise & Scan Memory Kernel Tests (`MemBitKernelTest`)
@@ -52,6 +54,7 @@ open LeanQbe.T
 open LeanQbe.T.FastInterp
 open LeanQbe.T.Examples.Arisca.Src.Module
 open LeanQbe.T.Examples.UnionFind
+open LeanQbeTest.T.Common.MemFixtures
 
 /-! ## 1. Helpers: Compilation, Frame/Memory Conversion, and `AVM.step` -/
 
@@ -64,35 +67,6 @@ private def compileOptFused (M : Module) : Option Prog :=
   compileFused (fiPrepassNoInl M)
 
 private def ufMod : Module := { fns := ufFns, externs := [], exits := [] }
-
-private def frameToHi (f : List UInt64) : ByteArray := Id.run do
-  let mut ba := ByteArray.emptyWithCapacity (f.length * 8)
-  for v in f do
-    for j in [:8] do
-      ba := ba.push (UInt8.ofNat ((v >>> UInt64.ofNat (8 * j)).toNat % 256))
-  return ba
-
-private def hiToFrame (hi : ByteArray) (ns : Nat) : List UInt64 :=
-  (List.range ns).map fun s =>
-    Id.run do
-      let mut acc : UInt64 := 0
-      for j in [:8] do
-        let b : UInt64 := UInt64.ofNat (hi.get! (s * 8 + j)).toNat
-        acc := acc ||| (b <<< UInt64.ofNat (8 * j))
-      return acc
-
-private def baToMem64 (ba : ByteArray) : Mem 64 := Id.run do
-  let mut m : Mem 64 := ∅
-  for addr in [:ba.size] do
-    m := m.insert (BitVec.ofNat 64 addr) (ba.get! addr)
-  return m
-
-private def mem64MatchesBA (m : Mem 64) (ba : ByteArray) : Bool := Id.run do
-  for addr in [:ba.size] do
-    match m.get? (BitVec.ofNat 64 addr) with
-    | none => return false
-    | some b => if b != ba.get! addr then return false
-  return true
 
 private def mkPatternBA (sz : Nat) (seed : Nat := 37) : ByteArray := Id.run do
   let mut ba := ByteArray.emptyWithCapacity sz

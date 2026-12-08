@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.Spec
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Examples.GrindCheckers.CommRing.Elab
+import LeanQbe.T.Examples.GrindCheckers.Common.Elab
 
 /-!
 # `GrindCheckers.CommRing.MonProg`: Shared Monomial & Merge-Sort C0 Kernels
@@ -34,7 +34,7 @@ open Std.ExtHashMap
 
 @[expose] public section
 
-crp_c0! crpMon "
+grind_c0! crpMon "
 u64 crp_min(u64 a, u64 b) {
   if (a < b) { return a; }
   return b;

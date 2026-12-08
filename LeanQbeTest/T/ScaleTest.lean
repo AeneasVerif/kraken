@@ -1,6 +1,8 @@
 module
 
 import LeanQbe.T.FlatLemmas
+meta import LeanQbeTest.T.Common.AxiomAudit
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Scaling checks for `TFlat` reification
@@ -76,5 +78,12 @@ theorem sl1000_check : Func.checkTFlat sl1000 = true := by t_kernel_rfl
 theorem sl2000_check : Func.checkTFlat sl2000 = true := by t_kernel_rfl
 theorem bl50_check : Func.checkTFlat bl50 = true := by t_kernel_rfl
 theorem bl50_cross_check : Func.checkTFlat bl50_cross = true := by t_kernel_rfl
+
+
+#assert_std3 sl250_wf
+#assert_std3 sl1000_wf
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``sl2000_wf, ``bl50_wf, ``bl50_cross_wf, ``sl250_check, ``sl1000_check, ``sl2000_check,
+  ``bl50_check, ``bl50_cross_check]
 
 end LeanQbe.T.ScaleTest

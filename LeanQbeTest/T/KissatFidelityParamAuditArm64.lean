@@ -5,6 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 import LeanQbe.T.Arm64.KissatFidelityParam
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
+meta import LeanQbe.T.CopyWiden
 
 /-!
 # KissatFidelity (`Src.Full.kissatModule`, `418` fns) Parameterized Audit: AAPCS64 Arm64 (`std3`)
@@ -38,20 +41,20 @@ abbrev ax_nv_maxB_cert := @kissat_fid_arm64_unsat_nonvacuous_maxB_of_cert
 abbrev ax_run_cert := @kissat_fid_arm64_run_unsat_of_cert
 abbrev ax_run_maxB_cert := @kissat_fid_arm64_run_unsat_maxB_of_cert
 
-#print axioms ax_fnspec_compile
-#print axioms ax_fnspec_compile_maxB
-#print axioms ax_solve_compile
-#print axioms ax_correct_compile
-#print axioms ax_nv_compile
-#print axioms ax_run_compile
-#print axioms ax_fnspec_cert
-#print axioms ax_solve_cert
-#print axioms ax_solve_maxB_cert
-#print axioms ax_correct_cert
-#print axioms ax_correct_maxB_cert
-#print axioms ax_nv_cert
-#print axioms ax_nv_maxB_cert
-#print axioms ax_run_cert
-#print axioms ax_run_maxB_cert
+#assert_std3 ax_fnspec_compile
+#assert_std3 ax_fnspec_compile_maxB
+#assert_std3 ax_solve_compile
+#assert_std3 ax_correct_compile
+#assert_std3 ax_nv_compile
+#assert_std3 ax_run_compile
+#assert_std3 ax_fnspec_cert
+#assert_std3 ax_solve_cert
+#assert_std3 ax_solve_maxB_cert
+#assert_std3 ax_correct_cert
+#assert_std3 ax_correct_maxB_cert
+#assert_std3 ax_nv_cert
+#assert_std3 ax_nv_maxB_cert
+#assert_std3 ax_run_cert
+#assert_std3 ax_run_maxB_cert
 
 end LeanQbeTest.T.KissatFidelityParamAuditArm64

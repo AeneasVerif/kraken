@@ -10,6 +10,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsModule
 meta import LeanQbe.T.Examples.GrindCheckers.Cutsat.CertGen
 meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # End-to-End Tests & `<= std3` Axiom Audit for `GrindCheckers.Cutsat` (`GrindCutsatTest`)
@@ -212,17 +213,9 @@ example (x y : Int) (G : Prop) :
 
 -- `FastInterp` runtime theorems also use exclusively `<= std3` axioms (they reference only
 -- Lean stdlib `ByteArray` externs via `FastInterp.VMStep`, zero custom axioms or `sorryAx`).
-run_meta do
-  let allowed : Array Lean.Name := #[``propext, ``Classical.choice, ``Quot.sound]
-  for nm in #[
+run_meta LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
     ``LeanQbe.T.Examples.GrindCheckers.Cutsat.liaCheck_verified6,
     ``LeanQbe.T.Examples.GrindCheckers.Cutsat.liaCheck_runFastInterpRc_unsat,
     ``LeanQbe.T.Examples.GrindCheckers.Cutsat.liaCheck_runFastInterpRc_impK,
     ``LeanQbe.T.Examples.GrindCheckers.Cutsat.liaCheck_runFastInterpRc_eq_detOutcome
-  ] do
-    let axs ← Lean.collectAxioms nm
-    for a in axs do
-      unless allowed.contains a do
-        throwError s!"non-std3 axiom {a} in {nm}"
-
-end LeanQbeTest.T.GrindCutsatTest
+  ]

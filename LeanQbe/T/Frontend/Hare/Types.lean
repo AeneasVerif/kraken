@@ -17,15 +17,15 @@ error-partitioning witnesses for Hare Core PHOAS.
 - All Hare integer types (`u8`, `u16`, `u32`, `u64`, `uint`, `size`, `uintptr`,
   `i8`, `i16`, `i32`, `i64`, `int`) preserving nominal distinction (`int ≠ i32`,
   `uint ≠ u32`, `size ≠ u64`, `uintptr ≠ u64`) for tagged-union Type IDs.
-- `bool`, `rune` (valid Unicode scalar invariant: `≤ 0x10FFFF` and non-surrogate
-  `∉ [0xD800, 0xDFFF]`), `void`, `done` (distinct iterator sentinel), `never` (uninhabited
-  bottom type), `null` (singleton null pointer value).
+- `bool`, `rune` (Unicode codepoint encoded as a 32-bit `u32` without surrogate/range UB,
+  §6.6.9.1), `void`, `done` (distinct iterator sentinel), `never` (uninhabited bottom type),
+  `null` (singleton null pointer value).
 - Non-nullable pointers `*T` (`NonNullPtr`, `addr ≠ 0#64` invariant) and nullable pointers
   `nullable *T` (`Option NonNullPtr`).
-- Slices `[]T` (`{ data, len, cap }`, 24-byte LP64 descriptor).
+- Slices `[]T` (`{ data, len, cap }`, 24-byte LP64 descriptor, §6.6.16.7–9).
 - Distinct error types `!T` (`.err`) and nominal aliases `type Name = T` (`.alias`).
 - Tuples `(T₁, T₂, ...)`, structs (`@packed` and default LP64 aligned), and tagged unions
-  `(T₁ | T₂ | ...)` with FNV-1a 32-bit Type IDs.
+  `(T₁ | T₂ | ...)` with deterministic FNV-1a-style 32-bit Type IDs (§6.6.2).
 
 ## Explicitly Deferred Types (Out of Scope for Initial Core)
 - Floating point (`f32`, `f64`): awaiting dual-arch backend & `FastInterp` FP support.
@@ -87,14 +87,6 @@ namespace IntTy
 /-- Corresponding `LeanQbe.T.Ty` bitvector type. -/
 @[reducible] def toQbeTy (it : IntTy) : LeanQbe.T.Ty := .bits it.width
 
-/-- Exact minimum representable mathematical integer. -/
-def minInt (it : IntTy) : Int :=
-  if it.isSigned then -(2 ^ (it.width - 1) : Int) else 0
-
-/-- Exact maximum representable mathematical integer. -/
-def maxInt (it : IntTy) : Int :=
-  if it.isSigned then (2 ^ (it.width - 1) : Int) - 1 else (2 ^ it.width : Int) - 1
-
 /-- Canonical type tag string used in FNV-1a Type ID hashing. -/
 def tagName : IntTy → String
   | .u8 => "u8"
@@ -112,20 +104,7 @@ def tagName : IntTy → String
 
 end IntTy
 
-/-! ## 2. Refined Scalar & Descriptor Values (`RuneVal`, `NonNullPtr`, `SliceVal`) -/
-
-/-- Valid Unicode scalar value predicate: `0 ≤ c ≤ 0x10FFFF` and not a UTF-16 surrogate
-code point (`0xD800..0xDFFF`). -/
-def isUnicodeScalar (x : BitVec 32) : Bool :=
-  x.toNat ≤ 0x10FFFF && !(0xD800 ≤ x.toNat && x.toNat ≤ 0xDFFF)
-
-/-- Value of Hare's `rune` type (§6.6.9): a 32-bit Unicode scalar value. -/
-structure RuneVal where
-  bits : BitVec 32
-  valid : isUnicodeScalar bits = true
-  deriving DecidableEq, Repr
-
-instance : Inhabited RuneVal := ⟨⟨0#32, rfl⟩⟩
+/-! ## 2. Refined Pointer & Descriptor Values (`NonNullPtr`, `SliceVal`) -/
 
 /-- Value of Hare's non-nullable pointer `*T` (§6.6.12): guaranteed `addr ≠ 0#64`. -/
 structure NonNullPtr where
@@ -144,7 +123,7 @@ def nullablePtrAddr : Option NonNullPtr → BitVec 64
 def nullablePtrOfAddr (a : BitVec 64) : Option NonNullPtr :=
   if h : a = 0#64 then none else some ⟨a, h⟩
 
-/-- Value of Hare's slice descriptor `[]T` (§6.6.12 / LP64 24-byte ABI:
+/-- Value of Hare's slice descriptor `[]T` (§6.6.16.7–9 / LP64 24-byte ABI:
 `struct { data: nullable *T @ 0, len: size @ 8, cap: size @ 16 }`). -/
 structure SliceVal where
   data : Option NonNullPtr
@@ -480,18 +459,6 @@ def HareTy.stride (t : HareTy) : Nat := alignUp t.byteSize t.align
 /-- Payload byte offset for constituent `t` inside a tagged union (§6.6.15.3). -/
 def HareTy.taggedPayloadOffset (t : HareTy) : Nat := alignUp 4 t.align
 
-/-- Byte offset of element `m` inside a tuple starting from byte cursor `cursor`. -/
-def HareTy.tupleOffsetFrom (cursor : Nat) :
-    {ts : List HareTy} → {t : HareTy} → Member t ts → Nat
-  | t :: _, _, .here => alignUp cursor t.align
-  | hd :: _, _, .there m =>
-      let off := alignUp cursor hd.align
-      HareTy.tupleOffsetFrom (off + hd.byteSize) m
-
-/-- Byte offset of element `m` inside a tuple. -/
-def HareTy.tupleOffset {ts : List HareTy} {t : HareTy} (m : Member t ts) : Nat :=
-  HareTy.tupleOffsetFrom 0 m
-
 /-- Byte offset of field `m` inside a struct starting from byte cursor `cursor`. -/
 def HareTy.fieldOffsetFrom (packed : Bool) (cursor : Nat) :
     {fs : StructFields} → {nm : String} → {t : HareTy} → Member (nm, t) fs → Nat
@@ -505,7 +472,7 @@ def HareTy.fieldOffset (packed : Bool) {fs : StructFields} {nm : String} {t : Ha
     (m : Member (nm, t) fs) : Nat :=
   HareTy.fieldOffsetFrom packed 0 m
 
-/-! ## 5. FNV-1a 32-bit Type IDs (`HareTy.typeId`, Matching `harec`) -/
+/-! ## 5. FNV-1a-Style 32-bit Type IDs (`HareTy.typeId`, §6.6.2; Not `harec` Bit-Compatible) -/
 
 /-- FNV-1a 32-bit offset basis (`0x811c9dc5`). -/
 def fnv1aBasis : BitVec 32 := 0x811c9dc5#32
@@ -521,23 +488,9 @@ def fnv1aByte (h : BitVec 32) (b : UInt8) : BitVec 32 :=
 def fnv1aBytes (h : BitVec 32) (bs : List UInt8) : BitVec 32 :=
   bs.foldl fnv1aByte h
 
-/-- Pure kernel-reducible UTF-8 encoding of a single Unicode scalar `Char`. -/
-def charToUtf8Bytes (c : Char) : List UInt8 :=
-  let n := c.toNat
-  if n < 0x80 then
-    [UInt8.ofNat n]
-  else if n < 0x800 then
-    [UInt8.ofNat (0xC0 + n / 64), UInt8.ofNat (0x80 + n % 64)]
-  else if n < 0x10000 then
-    [UInt8.ofNat (0xE0 + n / 4096), UInt8.ofNat (0x80 + (n / 64) % 64),
-     UInt8.ofNat (0x80 + n % 64)]
-  else
-    [UInt8.ofNat (0xF0 + n / 262144), UInt8.ofNat (0x80 + (n / 4096) % 64),
-     UInt8.ofNat (0x80 + (n / 64) % 64), UInt8.ofNat (0x80 + n % 64)]
-
 /-- Mix a UTF-8 string (plus NUL delimiter) into an FNV-1a 32-bit state. -/
 def fnv1aStr (h : BitVec 32) (s : String) : BitVec 32 :=
-  fnv1aByte (fnv1aBytes h (s.toList.flatMap charToUtf8Bytes)) 0
+  fnv1aByte (fnv1aBytes h s.toByteArray.data.toList) 0
 
 /-- Mix a 32-bit word in little-endian byte order into an FNV-1a 32-bit state. -/
 def fnv1aU32 (h : BitVec 32) (x : BitVec 32) : BitVec 32 :=
@@ -558,10 +511,14 @@ where
     | y :: ys => if x.toNat ≤ y.toNat then x :: y :: ys else y :: insertU32 x ys
 
 mutual
-  /-- Deterministic FNV-1a 32-bit Type ID for a `HareTy`.
+  /-- Deterministic FNV-1a-style 32-bit Type ID for a `HareTy` (§6.6.2, §6.6.15.4).
   Distinct nominal types (`int` vs `i32`, `!T` vs `T`, distinct `alias` names, distinct
-  struct names) hash distinct tags/names; tagged unions sort member Type IDs so
-  `(A | B)` and `(B | A)` produce the same Type ID. -/
+  struct names) hash distinct kind tags/names, and tagged unions sort member Type IDs so
+  `(A | B)` and `(B | A)` produce the same Type ID (§6.6.15.9).
+  NOTE: This scheme hashes private kind tags `0x01..0x0F` rather than `harec`'s
+  `enum type_storage` ordinals (`src/types.c:type_hash`, where e.g. `void ↦ 0`), so
+  bit-level tag ABI compatibility with `harec`-compiled objects is not claimed (TODO if
+  cross-linking Hare tagged unions with `harec`). -/
   def HareTy.typeId : HareTy → BitVec 32
     | .int it => fnv1aStr (fnv1aByte fnv1aBasis 0x01) it.tagName
     | .bool => fnv1aByte fnv1aBasis 0x02
@@ -604,7 +561,7 @@ mutual
   @[reducible] def Val : HareTy → Type
     | .int it => BitVec it.width
     | .bool => Bool
-    | .rune => RuneVal
+    | .rune => BitVec 32
     | .void => Unit
     | .done => Unit
     | .never => Empty
@@ -639,7 +596,7 @@ mutual
   @[instance_reducible] def Val.decEq : (t : HareTy) → DecidableEq (Val t)
     | .int _ => inferInstanceAs (DecidableEq (BitVec _))
     | .bool => inferInstanceAs (DecidableEq Bool)
-    | .rune => inferInstanceAs (DecidableEq RuneVal)
+    | .rune => inferInstanceAs (DecidableEq (BitVec 32))
     | .void => inferInstanceAs (DecidableEq Unit)
     | .done => inferInstanceAs (DecidableEq Unit)
     | .never => inferInstanceAs (DecidableEq Empty)
@@ -765,7 +722,7 @@ def ErrInject.apply {t retTy : HareTy} : ErrInject t retTy → Val t → Val ret
   | .union m, v => ValTagged.inj m v
 
 /-- Typed partition of tagged-union members `ts` into non-error remainder `okTs` and error
-variants each injected into `retTy` (for Hare `?` error propagation, §6.7.32). -/
+variants each injected into `retTy` (for Hare `?` error propagation, §6.7.31.3). -/
 inductive ErrPartition : List HareTy → List HareTy → HareTy → Type where
   | nil {retTy : HareTy} : ErrPartition [] [] retTy
   | ok {t : HareTy} {ts okTs : List HareTy} {retTy : HareTy}
@@ -789,7 +746,7 @@ def ErrPartition.split {ts okTs : List HareTy} {retTy : HareTy} :
   | .err _ _ rest, .inr r => rest.split r
 
 /-- Typed partition of tagged-union members `ts` into non-error remainder `okTs` and error
-variants that abort (for Hare `!` error assertion, §6.7.33). -/
+variants that abort (for Hare `!` error assertion, §6.7.31.4). -/
 inductive AssertPartition : List HareTy → List HareTy → Type where
   | nil : AssertPartition [] []
   | ok {t : HareTy} {ts okTs : List HareTy}

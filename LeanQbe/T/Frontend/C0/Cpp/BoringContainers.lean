@@ -259,6 +259,7 @@ mutual
     | .arrow p fld => pure (.arrow (← lowerIVecExpr p) fld)
     | .index a i => pure (.index (← lowerIVecExpr a) (← lowerIVecExpr i))
     | .call fn isG as => pure (.call fn isG (← as.mapM lowerIVecExpr))
+    | .callExpr c as => pure (.callExpr (← lowerIVecExpr c) (← as.mapM lowerIVecExpr))
     | .methodCall o m as => pure (.methodCall (← lowerIVecExpr o) m (← as.mapM lowerIVecExpr))
     | .arrowMethodCall p m as =>
       pure (.arrowMethodCall (← lowerIVecExpr p) m (← as.mapM lowerIVecExpr))
@@ -510,8 +511,8 @@ mutual
     | .doWhileStmt b c =>
       let b' ← lowerIVecSingleBlock b
       let (cPre, c') ← withIsolatedIVecPre (lowerIVecExpr c)
-      if cPre.isEmpty then pure [.doWhileStmt b' c']
-      else throw "InplaceVector mutating call inside do-while condition is unsupported"
+      let dw ← buildHoistedDoWhileStmt freshIVecTmp b' cPre c'
+      pure [dw]
     | .forStmt i? c? st? b =>
       let savedLocs := st.locals
       let savedShad := st.shadowed
@@ -1227,6 +1228,7 @@ mutual
     | .reinterpretCast t s =>
       pure (.reinterpretCast (← ensureBoringType curNs usings t) (← monoExpr curNs usings s))
     | .sizeofTy t => pure (.sizeofTy (← ensureBoringType curNs usings t))
+    | .alignofTy t => pure (.alignofTy (← ensureBoringType curNs usings t))
     | .sizeofExpr s => pure (.sizeofExpr (← monoExpr curNs usings s))
     | .offsetof t fld => pure (.offsetof (← ensureBoringType curNs usings t) fld)
     | .unary op s => pure (.unary op (← monoExpr curNs usings s))
@@ -1239,6 +1241,8 @@ mutual
     | .arrow p fld => pure (.arrow (← monoExpr curNs usings p) fld)
     | .index a i => pure (.index (← monoExpr curNs usings a) (← monoExpr curNs usings i))
     | .call fn isG as => pure (.call fn isG (← as.mapM (monoExpr curNs usings)))
+    | .callExpr c as =>
+      pure (.callExpr (← monoExpr curNs usings c) (← as.mapM (monoExpr curNs usings)))
     | .methodCall o m as =>
       pure (.methodCall (← monoExpr curNs usings o) m (← as.mapM (monoExpr curNs usings)))
     | .arrowMethodCall p m as =>

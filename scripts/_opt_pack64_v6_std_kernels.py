@@ -9,8 +9,8 @@ typedef struct V6InvExpr { uint8_t leaf_kind, n_steps; uint16_t leaf_slot; uint6
 typedef struct V6BitAddr { V6InvExpr base, off; uint8_t has_off, off32; uint64_t disp; } V6BitAddr;
 typedef struct V6BitExtra { V6BitAddr ba_dst, ba_src0, ba_src1; V6InvExpr inv_arg; } V6BitExtra;
 typedef struct V6StdKernel {
-  uint8_t subop, kind, width, op_sub, flags, flags2, valid;
-  uint16_t s0, s1, s2, s3, s4, s5, s6, s7;
+  uint8_t subop, real_subop, kind, width, op_sub, flags, flags2, valid;
+  uint16_t s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12;
   uint32_t tgt0, tgt1, tgt2;
   uint64_t u0, u1, u2, u3;
   V6BitExtra *bx;
@@ -54,7 +54,8 @@ static int v6_parse_std_kernel_fn(const uint8_t *buf, size_t len, uint32_t expec
   memset(k, 0, sizeof(*k)); k->tgt0 = k->tgt1 = k->tgt2 = UINT32_MAX;
   V6Rd r = { buf, 0, len }; uint32_t fi = 0, t0 = 0, t1 = 0, t2 = 0, t3 = 0; uint8_t sub = 0;
   if (!v6r_u32(&r, &fi) || !v6r_u8(&r, &sub) || fi != expected_fi) return 0;
-  k->subop = sub;
+  k->subop = (sub == 6 || sub == 7) ? 2 : sub;
+  k->real_subop = sub;
   if (sub == 0) {
     if (!v6r_u8(&r,&k->width)||!v6r_u8(&r,&k->kind)||!v6r_u8(&r,&k->flags)||!v6r_u8(&r,&k->flags2)||
         !v6r_u16(&r,&k->s0)||!v6r_u16(&r,&k->s1)||!v6r_u16(&r,&k->s2)||!v6r_u16(&r,&k->s3)||
@@ -84,6 +85,21 @@ static int v6_parse_std_kernel_fn(const uint8_t *buf, size_t len, uint32_t expec
           !v6r_u16(&r,&k->s3)||!v6r_u16(&r,&k->s4)||!v6r_u64(&r,&k->u0)||!v6r_u32(&r,&t0)||
           !v6r_u32(&r,&t1)||!v6r_u32(&r,&t2)||!v6r_u32(&r,&t3)||t1>=fn_len||t2>=fn_len||t3>=fn_len) return 0;
       k->tgt0 = t1; k->tgt1 = t2; k->tgt2 = t3; k->valid = 1; return 1;
+    } else if (k->kind == 3) {
+      if (!v6r_u8(&r,&k->flags)||!v6r_u16(&r,&k->s0)||!v6r_u16(&r,&k->s1)||!v6r_u16(&r,&k->s2)||
+          !v6r_u16(&r,&k->s3)||!v6r_u32(&r,&t0)||!v6r_u32(&r,&t1)||!v6r_u32(&r,&t2)||
+          t1>=fn_len||t2>=fn_len) return 0;
+      k->tgt0 = t1; k->tgt1 = t2; k->valid = 1; return 1;
+    } else if (k->kind == 4) {
+      if (!v6r_u8(&r,&k->flags)||!v6r_u16(&r,&k->s0)||!v6r_u16(&r,&k->s1)||!v6r_u16(&r,&k->s2)||
+          !v6r_u16(&r,&k->s3)||!v6r_u16(&r,&k->s4)||!v6r_u32(&r,&t0)||!v6r_u32(&r,&t1)||
+          t1>=fn_len) return 0;
+      k->tgt0 = t1; k->valid = 1; return 1;
+    } else if (k->kind == 5) {
+      if (!v6r_u8(&r,&k->flags)||!v6r_u8(&r,&k->width)||!v6r_u16(&r,&k->s0)||!v6r_u16(&r,&k->s1)||
+          !v6r_u16(&r,&k->s2)||!v6r_u16(&r,&k->s3)||!v6r_u64(&r,&k->u0)||!v6r_u32(&r,&t0)||
+          !v6r_u32(&r,&t1)||!v6r_u32(&r,&t2)||t1>=fn_len||t2>=fn_len) return 0;
+      k->tgt0 = t1; k->tgt1 = t2; k->valid = 1; return 1;
     }
     return 0;
   } else if (sub == 3) {
@@ -105,7 +121,49 @@ static int v6_parse_std_kernel_fn(const uint8_t *buf, size_t len, uint32_t expec
     else if (k->kind != 0) ok = 0;
     if (!ok) { free(bx); return 0; }
     k->bx = bx; k->tgt0 = t2; k->valid = 1; return 1;
-  } else if (sub == 5) { k->valid = 1; return 1; }
+  } else if (sub == 5) { k->valid = 1; return 1;
+  } else if (sub == 6) {
+    if (!v6r_u8(&r, &k->kind)) return 0;
+    if (k->kind == 0) {
+      if (!v6r_u8(&r,&k->flags)||!v6r_u8(&r,&k->op_sub)||!v6r_u16(&r,&k->s0)||!v6r_u16(&r,&k->s1)||
+          !v6r_u16(&r,&k->s2)||!v6r_u16(&r,&k->s3)||!v6r_u16(&r,&k->s4)||!v6r_u16(&r,&k->s5)||
+          !v6r_u16(&r,&k->s6)||!v6r_u64(&r,&k->u0)||!v6r_u32(&r,&t0)||!v6r_u32(&r,&t1)||
+          !v6r_u32(&r,&t2)||t1>=fn_len||t2>=fn_len) return 0;
+      k->tgt0 = t1; k->tgt1 = t2; k->valid = 1; return 1;
+    } else if (k->kind == 1) {
+      if (!v6r_u8(&r,&k->flags)||!v6r_u16(&r,&k->s0)||!v6r_u16(&r,&k->s1)||!v6r_u16(&r,&k->s2)||
+          !v6r_u16(&r,&k->s3)||!v6r_u16(&r,&k->s4)||!v6r_u16(&r,&k->s5)||!v6r_u16(&r,&k->s6)||
+          !v6r_u16(&r,&k->s7)||!v6r_u16(&r,&k->s8)||!v6r_u32(&r,&t0)||!v6r_u32(&r,&t1)||
+          !v6r_u32(&r,&t2)||!v6r_u32(&r,&t3)||t1>=fn_len||t2>=fn_len||((k->flags&1)&&t3>=fn_len)) return 0;
+      k->tgt0 = t1; k->tgt1 = t2; if (k->flags & 1) k->tgt2 = t3; k->valid = 1; return 1;
+    } else if (k->kind == 2) {
+      if (!v6r_u16(&r,&k->s0)||!v6r_u16(&r,&k->s1)||!v6r_u16(&r,&k->s2)||
+          !v6r_u32(&r,&t0)||!v6r_u32(&r,&t1)||t1>=fn_len) return 0;
+      k->tgt0 = t1; k->valid = 1; return 1;
+    } else if (k->kind == 3) {
+      if (!v6r_u16(&r,&k->s0)||!v6r_u16(&r,&k->s1)||!v6r_u16(&r,&k->s2)||!v6r_u16(&r,&k->s3)||
+          !v6r_u16(&r,&k->s4)||!v6r_u16(&r,&k->s5)||!v6r_u16(&r,&k->s6)||!v6r_u16(&r,&k->s7)||
+          !v6r_u64(&r,&k->u0)||!v6r_u64(&r,&k->u1)||!v6r_u32(&r,&t0)||!v6r_u32(&r,&t1)||
+          !v6r_u32(&r,&t2)||t1>=fn_len||t2>=fn_len) return 0;
+      k->tgt0 = t1; k->tgt1 = t2; k->valid = 1; return 1;
+    } else if (k->kind == 4) {
+      if (!v6r_u8(&r,&k->flags)||!v6r_u16(&r,&k->s0)||!v6r_u16(&r,&k->s1)||!v6r_u16(&r,&k->s2)||
+          !v6r_u16(&r,&k->s3)||!v6r_u16(&r,&k->s4)||!v6r_u16(&r,&k->s5)||!v6r_u16(&r,&k->s6)||
+          !v6r_u16(&r,&k->s7)||!v6r_u16(&r,&k->s8)||!v6r_u16(&r,&k->s9)||!v6r_u16(&r,&k->s10)||
+          !v6r_u16(&r,&k->s11)||!v6r_u16(&r,&k->s12)||!v6r_u64(&r,&k->u0)||!v6r_u64(&r,&k->u1)||
+          !v6r_u64(&r,&k->u2)||!v6r_u32(&r,&t0)||!v6r_u32(&r,&t1)||!v6r_u32(&r,&t2)||
+          t1>=fn_len||t2>=fn_len) return 0;
+      k->tgt0 = t1; k->tgt1 = t2; k->valid = 1; return 1;
+    }
+    return 0;
+  } else if (sub == 7) {
+    if (!v6r_u8(&r,&k->width)||!v6r_u16(&r,&k->s0)||!v6r_u16(&r,&k->s1)||!v6r_u16(&r,&k->s2)||
+        !v6r_u16(&r,&k->s3)||!v6r_u32(&r,&t0)||!v6r_u32(&r,&t1)||t1>=fn_len) return 0;
+    k->tgt0 = t1; k->valid = 1; return 1;
+  } else if (sub == 8) {
+    if (!v6r_u8(&r, &k->kind) || k->kind > 1) return 0;
+    k->valid = 1; return 1;
+  }
   return 0;
 }
 #define V6_MS(x) ((x) = perm ? (((x) < 256) ? perm[(x)] : (x)) : (uint16_t)((x) + add))
@@ -116,25 +174,47 @@ static inline void v6_map_ba(V6BitAddr *a, uint16_t add, const uint16_t *perm) {
   v6_map_inv(&a->base, add, perm); if (a->has_off) v6_map_inv(&a->off, add, perm);
 }
 static void v6_map_kslots(V6StdKernel *k, uint16_t add, const uint16_t *perm) {
-  if (k->subop == 0) {
+  uint8_t rs = k->real_subop;
+  if (rs == 0) {
     V6_MS(k->s0); if (k->flags & 8) V6_MS(k->s1); if (!(k->flags & 32)) V6_MS(k->s2);
     if (k->flags & 16) V6_MS(k->s3); V6_MS(k->s4); if (k->flags & 64) V6_MS(k->s5);
     if (k->kind >= 1) V6_MS(k->s6); if (k->kind == 2 && (k->flags2 & 1)) V6_MS(k->s7);
-  } else if (k->subop == 1) {
+  } else if (rs == 1) {
     V6_MS(k->s0); V6_MS(k->s1); V6_MS(k->s2); if (k->flags & 1) V6_MS(k->s3);
     V6_MS(k->s4); if (k->flags & 2) V6_MS(k->s5); V6_MS(k->s6); V6_MS(k->s7);
-  } else if (k->subop == 2) {
+  } else if (rs == 2) {
     V6_MS(k->s0); V6_MS(k->s1);
-    if (k->kind != 1) { V6_MS(k->s2); V6_MS(k->s3); V6_MS(k->s4); }
-    else { if (k->flags & 1) V6_MS(k->s2); if (k->flags & 2) V6_MS(k->s3); }
-  } else if (k->subop == 3) {
+    if (k->kind == 1 || k->kind == 3) { if (k->flags & 1) V6_MS(k->s2); if (k->flags & 2) V6_MS(k->s3); }
+    else if (k->kind == 5) { V6_MS(k->s2); V6_MS(k->s3); }
+    else { V6_MS(k->s2); V6_MS(k->s3); V6_MS(k->s4); }
+  } else if (rs == 3) {
     V6_MS(k->s0); V6_MS(k->s1); V6_MS(k->s2); V6_MS(k->s3); V6_MS(k->s4); V6_MS(k->s5); V6_MS(k->s6);
-  } else if (k->subop == 4 && k->bx) {
+  } else if (rs == 4 && k->bx) {
     V6_MS(k->s0); if (!(k->flags & 2)) V6_MS(k->s1);
     if (k->flags & 1) v6_map_ba(&k->bx->ba_dst, add, perm);
     v6_map_ba(&k->bx->ba_src0, add, perm);
     if (k->kind == 2) v6_map_ba(&k->bx->ba_src1, add, perm);
     if (k->kind == 1 || k->kind == 3) v6_map_inv(&k->bx->inv_arg, add, perm);
+  } else if (rs == 6) {
+    if (k->kind == 0) {
+      V6_MS(k->s0); V6_MS(k->s1); V6_MS(k->s2); V6_MS(k->s3); V6_MS(k->s4);
+      if (k->flags & 2) V6_MS(k->s5); if (k->flags & 4) V6_MS(k->s6);
+    } else if (k->kind == 1) {
+      V6_MS(k->s0); V6_MS(k->s1); V6_MS(k->s2); V6_MS(k->s3); V6_MS(k->s4);
+      V6_MS(k->s5); V6_MS(k->s6); V6_MS(k->s7); if (k->flags & 1) V6_MS(k->s8);
+    } else if (k->kind == 2) {
+      V6_MS(k->s0); V6_MS(k->s1); V6_MS(k->s2);
+    } else if (k->kind == 3) {
+      V6_MS(k->s0); V6_MS(k->s1); V6_MS(k->s2); V6_MS(k->s3);
+      V6_MS(k->s4); V6_MS(k->s5); V6_MS(k->s6); V6_MS(k->s7);
+    } else if (k->kind == 4) {
+      V6_MS(k->s0); V6_MS(k->s1); V6_MS(k->s2); V6_MS(k->s3); V6_MS(k->s4);
+      V6_MS(k->s5); V6_MS(k->s6); V6_MS(k->s7); V6_MS(k->s8);
+      if (k->flags & 2) V6_MS(k->s9); if (k->flags & 4) V6_MS(k->s10);
+      if (k->flags & 8) V6_MS(k->s11); if (k->flags & 16) V6_MS(k->s12);
+    }
+  } else if (rs == 7) {
+    V6_MS(k->s0); V6_MS(k->s1); V6_MS(k->s2); V6_MS(k->s3);
   }
 }
 #undef V6_MS
@@ -654,18 +734,325 @@ H_COLD static lean_object* h_k_natgcd(H_ARGS) {
   ctx->cur_ret_count = csp->caller_ret_count; K8_RELOAD(cs); TAIL_CALL(csp->ret_pc, cs);
 }
 
+/* ===== WAVE-5 VERIFIED STDLIB KERNEL COLD HANDLERS (.text.vm_cold, 0B hot L1i) ===== */
+H_COLD static lean_object* h_k_scan_v2(H_ARGS) {
+  const V6StdKernel *k = (const V6StdKernel *)(uintptr_t)p_u64(pc->b);
+  uint64_t sz = (uint64_t)ctx->mem_len;
+  if (k->kind == 3) {
+    uint64_t p = slots[k->s0], end = slots[k->s1];
+    if (p >= end || end > sz) { NEXT2(); }
+    while (p < end) {
+      uint8_t c = mem[p];
+      if (c == 0x20 || (uint8_t)(c - 9) < 5) { p++; continue; }
+      slots[k->s0] = p; if (k->flags & 1) slots[k->s2] = c; K8_JMP(p_i32(pc->b + 12));
+    }
+    slots[k->s0] = p; if (k->flags & 1) slots[k->s2] = mem[p - 1]; K8_JMP(p_i32(pc->b + 8));
+  } else if (k->kind == 4) {
+    uint64_t i = slots[k->s0], lim = slots[k->s1], base = slots[k->s2], tgt = slots[k->s3], acc = slots[k->s4];
+    int i32 = k->flags & 1;
+    if (i32 ? (i >= 0xffffffffULL || lim > 0xffffffffULL) : (i == ~0ULL)) { NEXT2(); }
+    uint64_t a0 = base + (i << 2);
+    if (a0 > sz || sz - a0 < 4 || (i + 1 < lim && (base > sz || lim > ((sz - base) >> 2)))) { NEXT2(); }
+    if ((uint64_t)rd32(mem + a0) == tgt) acc |= 1ULL;
+    i++;
+    if (i < lim) {
+      if (acc & 1ULL) i = lim;
+      else {
+        const uint8_t *p = mem + base;
+        for (; i < lim; i++) if ((uint64_t)rd32(p + (i << 2)) == tgt) { acc |= 1ULL; i = lim; break; }
+      }
+    }
+    slots[k->s0] = i; slots[k->s4] = acc; K8_JMP(p_i32(pc->b + 8));
+  } else {
+    uint64_t i = slots[k->s0], lim = slots[k->s1], base = slots[k->s2], tgt = slots[k->s3], mk = k->u0;
+    uint8_t sh = k->width & 63; int i32 = k->flags & 1, rot = (k->flags >> 1) & 1;
+    if (rot) {
+      if (i32 ? (i >= 0xffffffffULL || lim > 0xffffffffULL) : (i == ~0ULL)) { NEXT2(); }
+      uint64_t a0 = base + (i << 2);
+      if (a0 > sz || sz - a0 < 4 || (i + 1 < lim && (base > sz || lim > ((sz - base) >> 2)))) { NEXT2(); }
+      if ((((uint64_t)rd32(mem + a0) << sh) & mk) == tgt) { slots[k->s0] = i; K8_JMP(p_i32(pc->b + 8)); }
+      i++;
+    } else {
+      if ((i32 && lim > 0xffffffffULL) || (i < lim && (base > sz || lim > ((sz - base) >> 2)))) { NEXT2(); }
+    }
+    if (i < lim) {
+      const uint8_t *p = mem + base;
+      for (; i < lim; i++) if ((((uint64_t)rd32(p + (i << 2)) << sh) & mk) == tgt) { slots[k->s0] = i; K8_JMP(p_i32(pc->b + 8)); }
+    }
+    slots[k->s0] = i; K8_JMP(p_i32(pc->b + 12));
+  }
+}
+
+H_COLD static lean_object* h_k_ind_scan(H_ARGS) {
+  const V6StdKernel *k = (const V6StdKernel *)(uintptr_t)p_u64(pc->b);
+  uint64_t sz = (uint64_t)ctx->mem_len;
+  if (k->kind == 0) {
+    uint64_t i = slots[k->s0], lim = slots[k->s1], arr = slots[k->s2], tbl = slots[k->s3];
+    uint64_t off = (k->flags & 2) ? slots[k->s5] : 0, imm = k->u0;
+    uint8_t cmp = k->op_sub; int i32 = k->flags & 1, has_off = (k->flags >> 1) & 1, has_val = (k->flags >> 2) & 1;
+    for (;;) {
+      uint64_t idx = has_off ? (off + i) : i, a4 = arr + (idx << 2);
+      if (__builtin_expect(a4 > sz || sz - a4 < 4, 0)) { NEXT2(); }
+      uint64_t cand = (uint64_t)rd32(mem + a4), a1 = tbl + cand;
+      if (__builtin_expect(a1 >= sz, 0)) { NEXT2(); }
+      uint64_t v = (uint64_t)mem[a1];
+      int hit = (cmp == 0) ? (v != imm) : (cmp == 1) ? (v == imm) : (cmp == 2) ? ((v & 0x80ULL) == 0) : ((v - 1ULL) < 0x7fULL);
+      if (hit) {
+        slots[k->s0] = i; slots[k->s4] = cand; if (has_val) slots[k->s6] = v;
+        K8_JMP(p_i32(pc->b + 8));
+      }
+      if (__builtin_expect(i32 ? (i >= 0xffffffffULL) : (i == ~0ULL), 0)) { NEXT2(); }
+      i++;
+      if (i >= lim) {
+        slots[k->s0] = i; slots[k->s4] = cand; if (has_val) slots[k->s6] = v;
+        K8_JMP(p_i32(pc->b + 12));
+      }
+    }
+  } else if (k->kind == 1) {
+    uint64_t p = slots[k->s0], vb = slots[k->s1], lit32 = slots[k->s2];
+    int has_u = k->flags & 1; uint64_t u = has_u ? slots[k->s8] : 0;
+    for (int fuel = 65536; fuel > 0; fuel--) {
+      int64_t lit_s = (int64_t)(int32_t)(uint32_t)lit32;
+      uint64_t lit = (uint64_t)lit_s, sign = (uint64_t)(lit_s >> 63);
+      uint64_t idx = vb + ((lit ^ sign) - sign);
+      if (__builtin_expect(idx >= sz, 0)) { NEXT2(); }
+      int64_t sval = (int64_t)(int8_t)mem[idx];
+      uint64_t vo = (((uint64_t)sval) ^ sign) - sign, p1 = p + 4ULL;
+      if ((int64_t)vo < 0) {
+        if (has_u) {
+          uint64_t nl = 0ULL - lit;
+          if (u == nl) {
+            slots[k->s3] = lit; slots[k->s4] = sign;
+            slots[k->s5] = idx; slots[k->s7] = vo; slots[k->s0] = p1; slots[k->s2] = nl;
+            K8_JMP(p_i32(pc->b + 16));
+          }
+        }
+        if (__builtin_expect(p1 > sz || sz - p1 < 4, 0)) { NEXT2(); }
+        uint64_t nxt = (uint64_t)rd32(mem + p1);
+        if (nxt != 0) { p = p1; lit32 = nxt; continue; }
+        slots[k->s3] = lit; slots[k->s4] = sign;
+        slots[k->s5] = idx; slots[k->s7] = vo; slots[k->s0] = p1; slots[k->s2] = 0;
+        K8_JMP(p_i32(pc->b + 12));
+      } else {
+        slots[k->s2] = lit32; slots[k->s3] = lit; slots[k->s4] = sign;
+        slots[k->s5] = idx; slots[k->s7] = vo; slots[k->s0] = p1;
+        K8_JMP(p_i32(pc->b + 8));
+      }
+    }
+    NEXT2();
+  } else if (k->kind == 2) {
+    uint64_t p0 = slots[k->s0], pEnd = slots[k->s1], vb = slots[k->s2];
+    if (p0 >= pEnd || pEnd > sz || ((pEnd - p0) & 3ULL)) { NEXT2(); }
+    for (uint64_t q = p0; q < pEnd; q += 4ULL) {
+      int64_t lit_s = (int64_t)(int32_t)rd32(mem + q);
+      uint64_t lit = (uint64_t)lit_s, sign = (uint64_t)(lit_s >> 63), pa = vb + ((lit ^ sign) - sign);
+      if (__builtin_expect(pa >= sz || (pa >= p0 && pa < pEnd), 0)) { NEXT2(); }
+    }
+    for (uint64_t q = p0; q < pEnd; q += 4ULL) {
+      int64_t lit_s = (int64_t)(int32_t)rd32(mem + q);
+      uint64_t lit = (uint64_t)lit_s, sign = (uint64_t)(lit_s >> 63);
+      mem[vb + ((lit ^ sign) - sign)] = 0;
+    }
+    slots[k->s0] = pEnd; K8_JMP(p_i32(pc->b + 8));
+  } else if (k->kind == 3) {
+    uint64_t i = slots[k->s0], lim = slots[k->s1], b1 = slots[k->s2], o1 = slots[k->s3];
+    uint64_t bnd = slots[k->s4], b2 = slots[k->s5], o2 = slots[k->s6], acc = slots[k->s7];
+    uint64_t imm = k->u0, mk = k->u1;
+    for (;;) {
+      uint64_t a1 = b1 + ((o1 + i) << 2);
+      if (__builtin_expect(a1 > sz || sz - a1 < 4, 0)) { NEXT2(); }
+      uint64_t c = (uint64_t)rd32(mem + a1);
+      int hit = (c < bnd);
+      if (hit) {
+        uint64_t a2 = b2 + ((o2 + c) << 2);
+        if (__builtin_expect(a2 > sz || sz - a2 < 4, 0)) { NEXT2(); }
+        if ((uint64_t)rd32(mem + a2) == imm) acc = (acc + 1ULL) & mk;
+      }
+      if (__builtin_expect(i == ~0ULL, 0)) { NEXT2(); }
+      i++;
+      if (i >= lim) {
+        slots[k->s0] = i; slots[k->s7] = acc;
+        K8_JMP(p_i32(pc->b + (hit ? 12 : 8)));
+      }
+    }
+  } else {
+    uint64_t w = slots[k->s0], prev = slots[k->s1], vis = slots[k->s2], lnk = slots[k->s3], tbl = slots[k->s4];
+    int top = k->flags & 1, has_sk = (k->flags >> 4) & 1;
+    uint64_t sk = has_sk ? slots[k->s12] : 0, mk = k->u0, imm = k->u1, sent = k->u2;
+    for (int fuel = 65536; fuel > 0; fuel--) {
+      if (top && w == sent) {
+        slots[k->s0] = w; slots[k->s1] = prev; slots[k->s2] = vis;
+        K8_JMP(p_i32(pc->b + 12));
+      }
+      uint64_t wp0 = (w << 1) & 0xffffffffULL, p0 = lnk + (wp0 << 2);
+      if (__builtin_expect(p0 > sz || sz - p0 < 4, 0)) { NEXT2(); }
+      uint64_t nxt = (uint64_t)rd32(mem + p0);
+      uint64_t wp1 = (wp0 + 1ULL) & 0xffffffffULL, p1 = lnk + (wp1 << 2);
+      if (__builtin_expect(p1 > sz || sz - p1 < 4, 0)) { NEXT2(); }
+      uint64_t wb = (uint64_t)rd32(mem + p1), vis1 = vis + 1ULL, bv = wb & mk;
+      if (has_sk) {
+        if (bv == sk) {
+          slots[k->s0] = w; slots[k->s1] = prev; slots[k->s2] = vis1;
+          slots[k->s5] = nxt; slots[k->s6] = wb; slots[k->s7] = p0; slots[k->s8] = p1;
+          K8_JMP(p_i32(pc->b + 8));
+        }
+        uint64_t pv = tbl + bv;
+        if (__builtin_expect(pv >= sz, 0)) { NEXT2(); }
+        uint64_t bvv = (uint64_t)mem[pv];
+        if (bvv != imm) {
+          slots[k->s0] = w; slots[k->s1] = prev; slots[k->s2] = vis1;
+          slots[k->s5] = nxt; slots[k->s6] = wb; slots[k->s7] = p0; slots[k->s8] = p1;
+          K8_JMP(p_i32(pc->b + 8));
+        }
+        prev = w; w = nxt; vis = vis1;
+      } else {
+        uint64_t pv = tbl + bv;
+        if (__builtin_expect(pv >= sz, 0)) { NEXT2(); }
+        uint64_t bvv = (uint64_t)mem[pv];
+        if (bvv == imm) {
+          if (nxt == sent) {
+            slots[k->s0] = w; slots[k->s1] = prev; slots[k->s2] = vis1;
+            slots[k->s5] = nxt; slots[k->s6] = wb; slots[k->s7] = p0; slots[k->s8] = p1;
+            if (k->flags & 2) slots[k->s9] = bv; if (k->flags & 4) slots[k->s10] = pv; if (k->flags & 8) slots[k->s11] = bvv;
+            K8_JMP(p_i32(pc->b + 12));
+          }
+          prev = w; w = nxt; vis = vis1;
+        } else {
+          slots[k->s0] = w; slots[k->s1] = prev; slots[k->s2] = vis1;
+          slots[k->s5] = nxt; slots[k->s6] = wb; slots[k->s7] = p0; slots[k->s8] = p1;
+          if (k->flags & 2) slots[k->s9] = bv; if (k->flags & 4) slots[k->s10] = pv; if (k->flags & 8) slots[k->s11] = bvv;
+          K8_JMP(p_i32(pc->b + 8));
+        }
+      }
+    }
+    NEXT2();
+  }
+}
+
+H_COLD static lean_object* h_k_sort_shift(H_ARGS) {
+  const V6StdKernel *k = (const V6StdKernel *)(uintptr_t)p_u64(pc->b);
+  uint64_t sz = (uint64_t)ctx->mem_len, j = slots[k->s0], base = slots[k->s1];
+  uint64_t val = slots[k->s2], key = slots[k->s3]; uint8_t sh = k->width & 63;
+  if (j == 0 || j >= 0x1fffffffffffffffULL || base > sz || (j + 1ULL) > ((sz - base) >> 3)) { NEXT2(); }
+  uint8_t *p = mem + base;
+  for (;;) {
+    wr64(p + (j << 3), val);
+    j--;
+    if (j == 0) break;
+    uint64_t v = rd64(p + ((j - 1ULL) << 3));
+    if (key < (v >> sh)) { val = v; continue; }
+    break;
+  }
+  slots[k->s0] = j; K8_JMP(p_i32(pc->b + 8));
+}
+
+static inline uint64_t v6_f64_msb64(uint64_t x) { return x ? (uint64_t)(63 - __builtin_clzll(x)) : 0ULL; }
+static inline uint64_t v6_f64_round_pack(uint64_t exp, uint64_t sig55) {
+  if (!sig55) return 0ULL;
+  if (sig55 >= 72057594037927936ULL) {
+    uint64_t sh = v6_f64_msb64(sig55) - 55ULL;
+    uint64_t sticky = (sig55 & ((1ULL << sh) - 1ULL)) ? 1ULL : 0ULL;
+    exp += sh; sig55 = (sig55 >> sh) | sticky;
+  } else if (sig55 < 36028797018963968ULL && exp >= 2ULL) {
+    uint64_t need = 55ULL - v6_f64_msb64(sig55), e1 = exp - 1ULL;
+    uint64_t sh = (need < e1) ? need : e1;
+    exp -= sh; sig55 <<= sh;
+  }
+  if (exp == 1ULL && sig55 < 36028797018963968ULL) {
+    uint64_t rem = sig55 & 7ULL, m = sig55 >> 3;
+    if (rem >= 5ULL || (rem == 4ULL && (m & 1ULL))) {
+      uint64_t m1 = m + 1ULL; return (m1 == 4503599627370496ULL) ? 4503599627370496ULL : m1;
+    }
+    return m;
+  }
+  if (exp >= 2047ULL) return 9218868437227405312ULL;
+  uint64_t rem = sig55 & 7ULL, m = sig55 >> 3;
+  if (rem >= 5ULL || (rem == 4ULL && (m & 1ULL))) {
+    uint64_t m1 = m + 1ULL;
+    if (m1 >= 9007199254740992ULL) {
+      uint64_t exp2 = exp + 1ULL;
+      return (exp2 >= 2047ULL) ? 9218868437227405312ULL : ((exp2 << 52) | ((m1 >> 1) & 4503599627370495ULL));
+    }
+    return (exp << 52) | (m1 & 4503599627370495ULL);
+  }
+  return (exp << 52) | (m & 4503599627370495ULL);
+}
+static inline uint64_t v6_f64_add_slow(uint64_t a, uint64_t b) {
+  if (!a) return b; if (!b) return a;
+  uint64_t aa = (a < b) ? b : a, bb = (a < b) ? a : b, ea = aa >> 52;
+  if (ea >= 2047ULL) return aa;
+  uint64_t ma = (ea == 0) ? ((aa & 4503599627370495ULL) << 3) : (((aa & 4503599627370495ULL) | 4503599627370496ULL) << 3);
+  uint64_t mb = (bb & 4503599627370495ULL) << 3, dea = ea ? ea : 1ULL, sh = dea - 1ULL;
+  if (sh >= 57ULL) return aa;
+  uint64_t sb = (sh == 0) ? mb : ((mb >> sh) | ((mb & ((1ULL << sh) - 1ULL)) ? 1ULL : 0ULL));
+  uint64_t sum = ma + sb;
+  if (ea == 0) return (sum >= 36028797018963968ULL) ? v6_f64_round_pack(1ULL, sum) : (sum >> 3);
+  return v6_f64_round_pack(dea, sum);
+}
+static inline uint64_t v6_f64_add(uint64_t a, uint64_t b) {
+  uint64_t aa = (b <= a) ? a : b, bb = (b <= a) ? b : a, ea = aa >> 52, eb = bb >> 52;
+  if (eb == 0 || ea >= 2047ULL) return v6_f64_add_slow(aa, bb);
+  uint64_t sh = ea - eb; if (sh >= 57ULL) return aa;
+  uint64_t ma = ((aa & 4503599627370495ULL) | 4503599627370496ULL) << 3;
+  uint64_t mb = ((bb & 4503599627370495ULL) | 4503599627370496ULL) << 3;
+  uint64_t sum = ma + ((mb >> sh) | ((mb & ((1ULL << sh) - 1ULL)) ? 1ULL : 0ULL)), exp = ea;
+  if (sum >= 72057594037927936ULL) { sum = (sum >> 1) | (sum & 1ULL); exp++; }
+  uint64_t m = sum >> 3;
+  m += (((sum & 7ULL) + (m & 1ULL)) >= 5ULL) ? 1ULL : 0ULL;
+  uint64_t ov = (m >= 9007199254740992ULL) ? 1ULL : 0ULL;
+  m >>= ov; exp += ov;
+  return (exp >= 2047ULL) ? 9218868437227405312ULL : ((exp << 52) | (m & 4503599627370495ULL));
+}
+static inline uint64_t v6_f64_mul(uint64_t a, uint64_t b) {
+  if (!a || !b) return 0ULL;
+  uint64_t ea = a >> 52, eb = b >> 52;
+  if (ea >= 2047ULL || eb >= 2047ULL) return 9218868437227405312ULL;
+  uint64_t ma = ea ? ((a & 4503599627370495ULL) | 4503599627370496ULL) : (a & 4503599627370495ULL);
+  uint64_t mb = eb ? ((b & 4503599627370495ULL) | 4503599627370496ULL) : (b & 4503599627370495ULL);
+  uint64_t expBias = (ea ? ea : 1ULL) + (eb ? eb : 1ULL);
+  if (!ea) { uint64_t sh = 52ULL - v6_f64_msb64(ma); if (expBias <= sh) return 0ULL; ma <<= sh; expBias -= sh; }
+  if (!eb) { uint64_t sh = 52ULL - v6_f64_msb64(mb); if (expBias <= sh) return 0ULL; mb <<= sh; expBias -= sh; }
+  uint64_t aHi = ma >> 26, aLo = ma & 67108863ULL, bHi = mb >> 26, bLo = mb & 67108863ULL;
+  uint64_t p00 = aLo * bLo, p01 = aLo * bHi, p10 = aHi * bLo, p11 = aHi * bHi;
+  uint64_t mid = (p01 + p10) + (p00 >> 26);
+  uint64_t st = ((p00 & 67108863ULL) || (mid & 8388607ULL)) ? 1ULL : 0ULL;
+  uint64_t sig55 = ((p11 << 3) + (mid >> 23)) | st;
+  if (sig55 >= 72057594037927936ULL) { expBias++; sig55 = (sig55 >> 1) | (sig55 & 1ULL); }
+  if (expBias < 1024ULL) {
+    uint64_t sh = 1024ULL - expBias; if (sh >= 57ULL) return 0ULL;
+    return v6_f64_round_pack(1ULL, (sig55 >> sh) | ((sig55 & ((1ULL << sh) - 1ULL)) ? 1ULL : 0ULL));
+  }
+  uint64_t exp = expBias - 1023ULL; if (exp >= 2047ULL) return 9218868437227405312ULL;
+  uint64_t m = sig55 >> 3;
+  m += (((sig55 & 7ULL) + (m & 1ULL)) >= 5ULL) ? 1ULL : 0ULL;
+  uint64_t ov = (m >= 9007199254740992ULL) ? 1ULL : 0ULL;
+  m >>= ov; exp += ov;
+  return (exp >= 2047ULL) ? 9218868437227405312ULL : ((exp << 52) | (m & 4503599627370495ULL));
+}
+
+H_COLD static lean_object* h_k_float64(H_ARGS) {
+  const V6StdKernel *k = (const V6StdKernel *)(uintptr_t)p_u64(pc->b);
+  if (__builtin_expect(ctx->cur_ret_count != 1, 0)) { NEXT2(); }
+  uint64_t res = (k->kind == 0) ? v6_f64_add(slots[0], slots[1]) : v6_f64_mul(slots[0], slots[1]);
+  if (__builtin_expect(csp == ctx->cstack_base, 0)) { slots[0] = res; return build_ret_pair_cold(ctx, slots, 0, 1); }
+  csp--; uint64_t *cs = csp->caller_slots; cs[csp->ret_base] = res;
+  ctx->cur_ret_count = csp->caller_ret_count; K8_RELOAD(cs); TAIL_CALL(csp->ret_pc, cs);
+}
+
 static Handler v6_emit_std_ins(const V6StdKernel *kd, uint8_t *b) {
-  if (kd->subop == 3) {
+  uint8_t rs = kd->real_subop;
+  if (rs == 3) {
     b[0]=(uint8_t)kd->s0; b[1]=(uint8_t)kd->s1; b[2]=(uint8_t)kd->s2; b[3]=(uint8_t)kd->s3;
     b[4]=kd->flags; b[5]=(kd->u0 > 70ULL) ? 255 : (uint8_t)kd->u0; return h_k_leb128;
   }
-  if (kd->subop == 2 && kd->kind < 2) {
+  if (rs == 2 && kd->kind < 2) {
     b[0]=(uint8_t)kd->s0; b[1]=(uint8_t)kd->s1; b[2]=(uint8_t)kd->s2; b[3]=(uint8_t)kd->s3;
     b[4]=(uint8_t)kd->s4; b[5]=kd->kind; b[6]=kd->flags; return h_k_scan_in;
   }
   put_u64(b, (uint64_t)(uintptr_t)kd);
-  static const Handler t[6] = { h_k_mem, h_k_limb_add, h_k_scan_dec, h_k_leb128, h_k_membit, h_k_natgcd };
-  return (kd->subop < 6) ? t[kd->subop] : NULL;
+  if (rs == 2 && kd->kind >= 3) return h_k_scan_v2;
+  static const Handler t[9] = { h_k_mem, h_k_limb_add, h_k_scan_dec, h_k_leb128, h_k_membit, h_k_natgcd, h_k_ind_scan, h_k_sort_shift, h_k_float64 };
+  return (rs < 9) ? t[rs] : NULL;
 }
 #undef K8_JMP
 """

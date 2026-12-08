@@ -5,9 +5,12 @@ import LeanQbe.T.Amd64.IselLemmas5
 import LeanQbe.T.RegaLemmas4
 import LeanQbe.T.Spill
 import LeanQbe.T.MainHints
-meta import LeanQbe.T.Amd64.TargLemmas
+import LeanQbeTest.T.X64DirPreds
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Spill
 meta import LeanQbe.T.MainHints
+meta import LeanQbeTest.T.X64DirPreds
 
 /-!
 # Bool-Zext Elision, `.gpr` Branch Inversion, Flag Reuse & Compare Canonicalization Tests (x64)
@@ -29,45 +32,16 @@ section
 
 namespace LeanQbeTest.T.BoolFlagOptX64Test
 
-open LeanQbe.T LeanQbe.T.Amd64
+open LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T.X64DirPreds
 
 /-! ## Helpers -/
 
-meta def hintsOf (fs : List Fn) : List x64Target.toIsa.Hints :=
-  fs.map (Fn.computeHints x64Target.toIsa x64LegalTarget)
-
-meta def chk (fs : List Fn) : Bool :=
-  checkCompile x64Target x64Layout x64LegalTarget [] [] 0 fs (hintsOf fs) 2048
-
-meta def codeOf (fs : List Fn) : List x64Target.toIsa.Directive :=
-  extractCode (compileModule x64Target.toIsa x64LegalTarget x64Target.frame.raBytes [] [] 0 fs
-    (hintsOf fs))
-
-meta def isSetccDir : Directive → Bool
-  | .instr (.regular _ _ (.setcc _ _)) => true
-  | _ => false
-
-meta def isMovzxDir : Directive → Bool
-  | .instr (.regular _ _ (.movzx _ _)) => true
-  | _ => false
-
-meta def isTestDir : Directive → Bool
-  | .instr (.regular _ _ (.test _ _)) => true
-  | _ => false
-
-meta def isCmpDir : Directive → Bool
-  | .instr (.regular _ _ (.cmp _ _)) => true
-  | _ => false
-
-meta def isLabelDir : Directive → Bool
-  | .label _ => true
-  | _ => false
+meta abbrev chk (fs : List Fn) : Bool := x64Chk fs
+meta abbrev codeOf (fs : List Fn) : List Directive := x64Code fs
 
 meta def isJzOrJeDir : Directive → Bool
   | .instr (.regular _ _ (.jcc .z _)) => true
   | _ => false
-
-meta def countDirs (p : Directive → Bool) (ds : List Directive) : Nat := (ds.filter p).length
 
 /-! ## 1. #1a & #1b: Bool-Zext Elision and Multi-Use Flag Reuse -/
 
@@ -205,18 +179,18 @@ meta def truncChainFn : Fn :=
   let st0 : Rega.SymState x64Isa :=
     { regs := [(.var 0, .gpr .rdi)], slots := .empty, defs := .empty, vecWidths := .empty }
   let stZ : Rega.SymState x64Isa := { st0 with zeroExt32 := [.rdi] }
-  Rega.elideRegOp? x64Target.toIsa st0 false (.trunc 32 16) (.var 0, ()) (.gpr .rdi, ()) ==
+  Rega.elideRegOp? x64Isa st0 false (.trunc 32 16) (.var 0, ()) (.gpr .rdi, ()) ==
     some (.rdi, false, false) &&
-  Rega.elideRegOp? x64Target.toIsa st0 false (.trunc 64 32) (.var 0, ()) (.gpr .rdi, ()) ==
+  Rega.elideRegOp? x64Isa st0 false (.trunc 64 32) (.var 0, ()) (.gpr .rdi, ()) ==
     some (.rdi, false, false) &&
-  Rega.elideRegOp? x64Target.toIsa stZ false (.trunc 64 32) (.var 0, ()) (.gpr .rdi, ()) ==
+  Rega.elideRegOp? x64Isa stZ false (.trunc 64 32) (.var 0, ()) (.gpr .rdi, ()) ==
     some (.rdi, true, true)
 
 /-! ## 4. Axiom Audit -/
 
-#print axioms LeanQbe.T.Rega.lowerFn_correct
-#print axioms LeanQbe.T.Rega.lowerExpr_correct
-#print axioms LeanQbe.T.Amd64.x64Target
-#print axioms LeanQbe.T.Amd64.x64GprSpec
+#assert_std3 LeanQbe.T.Rega.lowerFn_correct
+#assert_std3 LeanQbe.T.Rega.lowerExpr_correct
+#assert_std3 LeanQbe.T.Amd64.x64Target
+#assert_std3 LeanQbe.T.Amd64.x64GprSpec
 
 end LeanQbeTest.T.BoolFlagOptX64Test

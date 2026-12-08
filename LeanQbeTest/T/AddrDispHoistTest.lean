@@ -13,8 +13,9 @@ import LeanQbe.T.Arm64.Targ
 import LeanQbe.T.MainInline
 import LeanQbe.T.Examples.Kissat.Plain
 import Kraken.AArch64.Syntax
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Driver
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.MainInline
 meta import LeanQbe.T.Examples.Kissat.Plain
 meta import Kraken.AArch64.Syntax
@@ -144,7 +145,7 @@ theorem multiDispGuardLoop_no_disp_fold :
 
 /-! ## 3. End-to-End AArch64 Unit Codegen Checks -/
 
-private abbrev ArmDir := Arm64.armTarget.toIsa.Directive
+private abbrev ArmDir := Arm64.armIsa.Directive
 
 private def isRegX16 {w : RegWidth} : RegOrSp w → Bool
   | .low (.reg .X16) _ => true
@@ -206,7 +207,7 @@ private def multiDispArmFn : Fn :=
   ⟨"multiDispArm", [i64, i32, i32], [i64], multiDispGuardLoop⟩
 
 private def compileArmOk (f : Fn) : Except String (List ArmDir) :=
-  Driver.compileFnFlat Arm64.armTarget.toIsa Arm64.armLegalTarget f
+  Driver.compileFnFlat Arm64.armIsa Arm64.armLegalTarget f
 
 private def armHasSingleIdxLdrNoX16 (f : Fn) : Bool :=
   match compileArmOk f with
@@ -227,7 +228,7 @@ private def armSameDepthCseOnMulti (f : Fn) : Bool :=
 
 /-! ## 4. Kissat `Plain` Arm64 Activation `#guard`s -/
 
-private meta abbrev ArmDirM := Arm64.armTarget.toIsa.Directive
+private meta abbrev ArmDirM := Arm64.armIsa.Directive
 
 private meta def isRegX16M {w : RegWidth} : RegOrSp w → Bool
   | .low (.reg .X16) _ => true
@@ -283,7 +284,7 @@ private meta def checkKissatArm64 (nm : Sym) (maxUxtw2Disp12 maxTotalPairs : Nat
   match findPlainInlFn nm with
   | none => false
   | some f =>
-    match Driver.compileFnFlat Arm64.armTarget.toIsa Arm64.armLegalTarget f with
+    match Driver.compileFnFlat Arm64.armIsa Arm64.armLegalTarget f with
     | .error _ => false
     | .ok ds =>
       countX16Uxtw2Disp12M ds <= maxUxtw2Disp12 && countX16AnyDispPairsM ds <= maxTotalPairs
@@ -295,10 +296,10 @@ private meta def checkKissatArm64 (nm : Sym) (maxUxtw2Disp12 maxTotalPairs : Nat
 
 /-! ## 5. Axiom Audit -/
 
-#print axioms LeanQbe.T.Func.addrRangeOptWith_wf
-#print axioms LeanQbe.T.Func.addrRangeOptWith_spec
-#print axioms LeanQbe.T.AddrRangeOpt.addrRangeOptFlatWith_eq
-#print axioms LeanQbe.T.Func.lateCfgPreWith_wf
-#print axioms LeanQbe.T.Func.lateCfgPreWith_spec
+#assert_std3 LeanQbe.T.Func.addrRangeOptWith_wf
+#assert_std3 LeanQbe.T.Func.addrRangeOptWith_spec
+#assert_std3 LeanQbe.T.AddrRangeOpt.addrRangeOptFlatWith_eq
+#assert_std3 LeanQbe.T.Func.lateCfgPreWith_wf
+#assert_std3 LeanQbe.T.Func.lateCfgPreWith_spec
 
 end LeanQbeTest.T.AddrDispHoistTest

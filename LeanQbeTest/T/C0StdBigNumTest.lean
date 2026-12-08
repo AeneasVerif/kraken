@@ -22,6 +22,7 @@ meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.Legal
 meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Verification, Runtime Parity & Axiom Audit Suite for `Std/BigNum` (`C0StdBigNumTest`)
@@ -324,30 +325,12 @@ example : ModuleOk bigNumEnv bigNumMod := bigNumMod_moduleOk
 #assert_std3 biMod_moduleOk
 #assert_std3 bigNumMod_moduleOk
 #assert_std3 nv_bigNum_nonvacuous
-#assert_std3 bi_from_i64_sound
-#assert_std3 bi_cmp_sound
-#assert_std3 bi_neg_sound
-#assert_std3 bi_add_sound
-#assert_std3 bi_sub_sound
-#assert_std3 bi_mul_sound
-#assert_std3 bi_divmod_sound
-#assert_std3 bi_gcd_sound
-#assert_std3 br_normalize_sound
-#assert_std3 br_from_i64_sound
-#assert_std3 br_from_i64_pair_sound
-#assert_std3 br_add_sound
-#assert_std3 br_sub_sound
-#assert_std3 br_mul_sound
-#assert_std3 br_div_sound
-#assert_std3 br_cmp_sound
-#assert_std3 br_floor_sound
-#assert_std3 qd_add_sound
-#assert_std3 qd_sub_sound
-#assert_std3 qd_cmp_sound
-#assert_std3 qd_mul_rat_sound
-#assert_std3 qd_floor_sound
-#assert_std3 br_add_atRat_sound
-#assert_std3 br_mul_atRat_sound
-#assert_std3 br_floor_atRat_sound
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``bi_from_i64_sound, ``bi_cmp_sound, ``bi_neg_sound, ``bi_add_sound, ``bi_sub_sound,
+  ``bi_mul_sound, ``bi_divmod_sound, ``bi_gcd_sound, ``br_normalize_sound, ``br_from_i64_sound,
+  ``br_from_i64_pair_sound, ``br_add_sound, ``br_sub_sound, ``br_mul_sound, ``br_div_sound,
+  ``br_cmp_sound, ``br_floor_sound, ``qd_add_sound, ``qd_sub_sound, ``qd_cmp_sound,
+  ``qd_mul_rat_sound, ``qd_floor_sound, ``br_add_atRat_sound, ``br_mul_atRat_sound,
+  ``br_floor_atRat_sound]
 
 end LeanQbeTest.T.C0StdBigNumTest

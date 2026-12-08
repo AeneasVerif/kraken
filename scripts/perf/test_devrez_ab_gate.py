@@ -48,7 +48,7 @@ def make_elf64_bytes(e_machine: int, with_pt_interp: bool = False) -> bytes:
 
 def make_suite_doc(scale_qbe: float = 1.0, per_suite_scales: dict[str, float] | None = None,
                    parity_ok: bool = True, override_chk: dict[str, str] | None = None) -> dict:
-    """Build synthetic `run_c0_ratios_remote.py` JSON across all 8 suites + 2 Kissat CNFs."""
+    """Build synthetic A/B gate suite JSON across all 8 suites + 2 Kissat CNFs."""
     scales = per_suite_scales or {}
     specs = [
         ("Collatz", "collatz_sweep", "collatz_sweep(1..200000,1000)", 100.0, 120.0),
@@ -115,7 +115,12 @@ class TestDevRezABGate(unittest.TestCase):
             self.assertEqual(doc["arches"], ["x86_64", "aarch64"])
             self.assertTrue(doc["speculative"])
             self.assertTrue(doc["allow_uncertified"])
+            self.assertIn(
+                "stage_c0_8suite_static.py",
+                " ".join(doc["per_arch"]["x86_64"]["build_commands"]["cand"][1]),
+            )
             self.assertIn("--allow-uncertified", doc["per_arch"]["x86_64"]["build_commands"]["cand"][2])
+            self.assertIn("fi_suite_runner", doc["per_arch"]["x86_64"]["devrez_script"])
             self.assertIn("reservation.par", doc["per_arch"]["aarch64"]["devrez_script"])
 
     def test_static_elf_validation(self) -> None:

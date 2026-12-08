@@ -638,10 +638,11 @@ public theorem vg_deriv_toggle_loop_wp {Γ : Env}
     (mem := fun st => SearchPrepMem hp h ext (vs.set .mark st.1.2.2) ⋆
       wasmMemBytes memBase st.1.2.1)
     (R := R)
-  · sym =>
+  · let st0 : St := ⟨(0, wmemInit, mrkInit), Nat.zero_le _, by omega, hwlen0, fun _ _ => rfl,
+      hpres0, htqLt0, by simp, hmrkLen, hmrkDom, hmrkZeroOut, hmrkTail⟩
+    sym =>
       fsteps_nogrp
-      fjump (st := ⟨(0, wmemInit, mrkInit), Nat.zero_le _, by omega, hwlen0, fun _ _ => rfl, hpres0,
-        htqLt0, by simp, hmrkLen, hmrkDom, hmrkZeroOut, hmrkTail⟩)
+      fjump (st := st0)
       · ftactic => trivial
       · ftactic => framecalc
   · rename St => st

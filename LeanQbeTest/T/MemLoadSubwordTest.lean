@@ -5,6 +5,9 @@ import LeanQbe.T.OptFlatMemLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Rules
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
+meta import LeanQbe.T.CopyWiden
 
 /-!
 # Tests of `M3-MEM`: Subword Store-to-Load Forwarding & Single-Predecessor Memory Cache
@@ -393,19 +396,19 @@ theorem flatSubword_parity :
         (denoteFunc (as := [i64, i32, i32, .bool]) (reifyFunc singlePredChainProg))) := by
   exact OptFlatMem.memLoadFlat_eq (reifyFunc singlePredChainProg) (by rfl)
 
-#print axioms LeanQbe.T.Func.memLoad_wf
-#print axioms LeanQbe.T.Func.memLoad_spec
-#print axioms LeanQbe.T.OptFlatMem.memLoadFlat_eq
-#print axioms LeanQbe.T.MemLoadSubwordTest.sameWidthSubword_out
-#print axioms LeanQbe.T.MemLoadSubwordTest.sameWidthSubword_spec
-#print axioms LeanQbe.T.MemLoadSubwordTest.subwordImmSmall_out
-#print axioms LeanQbe.T.MemLoadSubwordTest.subwordImm64_flat_out
-#print axioms LeanQbe.T.MemLoadSubwordTest.subwordImm64_reify_out
-#print axioms LeanQbe.T.MemLoadSubwordTest.subwordLowView_out
-#print axioms LeanQbe.T.MemLoadSubwordTest.subwordAlias_out
-#print axioms LeanQbe.T.MemLoadSubwordTest.singlePredChain_out
-#print axioms LeanQbe.T.MemLoadSubwordTest.singlePredChain_spec
-#print axioms LeanQbe.T.MemLoadSubwordTest.flatSubword_parity
+#assert_std3 LeanQbe.T.Func.memLoad_wf
+#assert_std3 LeanQbe.T.Func.memLoad_spec
+#assert_std3 LeanQbe.T.OptFlatMem.memLoadFlat_eq
+#assert_std3 LeanQbe.T.MemLoadSubwordTest.sameWidthSubword_out
+#assert_std3 LeanQbe.T.MemLoadSubwordTest.sameWidthSubword_spec
+#assert_std3 LeanQbe.T.MemLoadSubwordTest.subwordImmSmall_out
+#assert_std3 LeanQbe.T.MemLoadSubwordTest.subwordImm64_flat_out
+#assert_std3 LeanQbe.T.MemLoadSubwordTest.subwordImm64_reify_out
+#assert_std3 LeanQbe.T.MemLoadSubwordTest.subwordLowView_out
+#assert_std3 LeanQbe.T.MemLoadSubwordTest.subwordAlias_out
+#assert_std3 LeanQbe.T.MemLoadSubwordTest.singlePredChain_out
+#assert_std3 LeanQbe.T.MemLoadSubwordTest.singlePredChain_spec
+#assert_std3 LeanQbe.T.MemLoadSubwordTest.flatSubword_parity
 
 end LeanQbe.T.MemLoadSubwordTest
 

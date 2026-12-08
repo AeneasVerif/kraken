@@ -3,7 +3,6 @@ module
 public import LeanQbe.T.Amd64.Frame
 public import LeanQbe.T.AbiLemmas
 import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.KStep
 import LeanQbe.T.Amd64.IselStepRules
 import Kraken.X64.Parser
 
@@ -87,8 +86,10 @@ private theorem x64StAddr_fallsTo (r : Reg64) (addr : AddrExpr) (a : BitVec 64)
         (cell64 a (s.regs.get64 r) ⋆ R) s'.dmem) := by
   intro _ p next jmp P hk
   simp only [t_step_simp, haddr p]
-  sym => kstep; kframe; kstep; tactic =>
-  exact hk _ ⟨rfl, rfl, rfl, by framecalc⟩
+  obtain ⟨bs, hl, hbs⟩ := region_sep_elim hmem
+  rw [store_All_of_sep s _ .W64 _ _ _ bs R hbs hl]
+  exact hk _ ⟨rfl, rfl, rfl,
+    Mem.storeInt_sep _ 8 bs R s.dmem ⟨hbs, hl⟩ (s.regs.get64 r).toInt⟩
 
 private theorem x64LdAddr_fallsTo (rd : Reg64) (addr : AddrExpr) (a v : BitVec 64)
     {R : Mem 64 → Prop} (s : MachineData)
@@ -99,7 +100,7 @@ private theorem x64LdAddr_fallsTo (rd : Reg64) (addr : AddrExpr) (a v : BitVec 6
       (fun s' => s' = { s with regs := s.regs.set64 rd v }) := by
   intro _ p next jmp P hk
   simp only [t_step_simp, haddr p]
-  sym => kstep; kframe; kstep; tactic =>
+  rw [load_All_of_sep _ _ .W64 _ _ (Int.toBytes 8 v.toInt) R hmem (Int.toBytes_length _ _)]
   rw [BitVec.ofInt_ofBytes_toBytes 64 8 rfl v]
   exact hk _ rfl
 
@@ -469,11 +470,14 @@ private theorem x64Call_spec {h : Host} {k : Nat} {sym : Sym} {s : MachineData}
       Eventually (step1 Host.exe) post ⟨s', hostLabel h sym⟩) :
     x64Mach.Run h k s post := by
   letI := h
-  have hrsp0 : s.regs.get64 .rsp = s.regs.rsp.toBitVec := rfl
   refine Host.eventually_of_interp_cps (List.isInfixAt_singleton.mp hc) ?_
   dsimp only [x64CallD]; simp only [t_step_simp, Width.bytesv, Width.bytes, Width.bits]
-  sym => kstep; kframe; kstep; tactic =>
-  exact x64Call_cont rfl (by isel_x64_frame) (by framecalc) hk
+  obtain ⟨bs, hl, hbs⟩ := region_sep_elim hmem
+  rw [store_All_of_sep { s with regs := s.regs.set64 .rsp (s.regs.get64 .rsp - 8#64) } _
+    .W64 _ _ _ bs G hbs hl]
+  rw [Int64.ofBitVec_toBitVec, Int64.add_comm, Int64.sub_add_cancel]
+  exact x64Call_cont rfl (by isel_x64_frame)
+    (Mem.storeInt_sep _ 8 bs G s.dmem ⟨hbs, hl⟩ (Host.addrOf (k + 1)).toBitVec.toInt) hk
 
 private theorem x64ExitJmp_spec {h : Host} {k : Nat} {sym : Sym} {s : MachineData}
     {post : MachineState → Prop}
@@ -500,13 +504,13 @@ private theorem x64Ret_spec {h : Host} {k : Nat} {s : MachineData} {ra : Int64}
       Eventually (step1 Host.exe) post ⟨s', ra⟩) :
     x64Mach.Run h k s post := by
   letI := h
-  have hrsp0 : s.regs.get64 .rsp = s.regs.rsp.toBitVec := rfl
   refine Host.eventually_of_interp_cps (List.isInfixAt_singleton.mp hc) ?_
   dsimp only [x64RetD]; simp only [t_step_simp]
-  sym => kstep; kframe; kstep; tactic =>
+  rw [load_All_of_sep _ _ .W64 _ _ (Int.toBytes 8 ra.toBitVec.toInt) R hmem
+    (Int.toBytes_length _ _)]
   rw [BitVec.ofInt_ofBytes_toBytes 64 8 rfl ra.toBitVec, Int64.ofBitVec_toBitVec]
   refine hk _ (fun r hr => by cases r <;> first | rfl | (simp at hr; done))
-    (fun _ _ => rfl) (by simp [Reg64s.get64]) rfl
+    (fun _ _ => rfl) rfl rfl
 
 theorem x64SymAddr_spec {h : Host} {k : Nat} {sym : Sym} {rd : Reg64} {s : MachineData}
     {post : MachineState → Prop} :
@@ -543,14 +547,16 @@ theorem x64CallReg_spec {h : Host} {k : Nat} {r : Reg64} {s : MachineData}
       Eventually (step1 Host.exe) post ⟨s', Int64.ofBitVec (s.regs.get64 r)⟩) :
     x64Mach.Run h k s post := by
   letI := h
-  have hrsp0 : s.regs.get64 .rsp = s.regs.rsp.toBitVec := rfl
   refine Host.eventually_of_interp_cps (List.isInfixAt_singleton.mp hc) ?_
   dsimp only [x64CallReg, emitClean, x64CallRegI]
   simp only [t_step_simp, Width.bytesv, Width.bytes, Width.bits]
-  sym => kstep; kframe; kstep; tactic =>
+  obtain ⟨bs, hl, hbs⟩ := region_sep_elim hmem
+  rw [store_All_of_sep { s with regs := s.regs.set64 .rsp (s.regs.get64 .rsp - 8#64) } _
+    .W64 _ _ _ bs G hbs hl]
   have hlen : (x64CallReg r).length = 1 := rfl
   rw [hlen] at hk
-  exact x64Call_cont rfl (by isel_x64_frame) (by framecalc) hk
+  exact x64Call_cont rfl (by isel_x64_frame)
+    (Mem.storeInt_sep _ 8 bs G s.dmem ⟨hbs, hl⟩ (Host.addrOf (k + 1)).toBitVec.toInt) hk
 
 theorem x64JmpReg_spec {h : Host} {k : Nat} {r : Reg64} {s : MachineData}
     {post : MachineState → Prop}

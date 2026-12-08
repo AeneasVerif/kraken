@@ -94,8 +94,6 @@ private def renderCrossShardFile (shardMod : String) (blocks : List (List String
     "-/",
     "module",
     "",
-    "public import LeanQbe.T.Target",
-    "",
     "/-!",
     s!"# Precomputed `CrossPlan` RLE Oracle Shard `{shardMod}`",
     "-/",

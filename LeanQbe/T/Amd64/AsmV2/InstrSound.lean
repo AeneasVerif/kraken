@@ -96,13 +96,24 @@ theorem validPacket_legacy_std {p : EncPacket}
         base.toNat % 8 = 0 ∧ base.toNat / 8 < 32)
     (hsrm : ∀ base r, p.opcodes ≠ [] → p.srm? = some (base, r) → False)
     (hrm : ∀ g rm, p.modrm? = some (g, rm) → validRm rm = true)
-    (hlen : 1 ≤ (encodePacket p).length ∧ (encodePacket p).length ≤ 15) :
+    (hlen : 1 ≤ (encodePacket p).length ∧ (encodePacket p).length ≤ 15)
+    (hnoAdx66F3 : ∀ rx, p.spine = .legacy true true rx → p.opcodes ≠ [0x0F, 0x38, 0xF6] := by
+      intro rx hsp0 hop0
+      try dsimp +zetaDelta at hsp0 hop0
+      first
+      | (simp [mkLegacySpine] at hsp0; done)
+      | (simp [mkLegacySpine] at hop0; done)
+      | (injection hsp0 with _ hf3; cases hf3; done)
+      | (cases hop0; done)
+      | (injection hop0 with _ htl; cases htl; done)
+      | (injection hop0 with _ htl; injection htl with _ htl2; cases htl2; done)
+      | (simp_all [mkLegacySpine]; done)) :
     validPacket p = true := by
   unfold validPacket
   rcases hsp with ⟨h66, hF3, rex?, hspEq⟩
   rw [hspEq]
   simp only [Bool.and_eq_true, decide_eq_true_eq]
-  refine ⟨⟨⟨?_, ?_⟩, ?_⟩, hlen⟩
+  refine ⟨⟨⟨⟨?_, ?_⟩, ?_⟩, ?_⟩, hlen⟩
   · cases ho : p.opcodes with
     | nil =>
       rcases hne ho with ⟨base, r, hs, hh, hnf, _⟩
@@ -116,6 +127,9 @@ theorem validPacket_legacy_std {p : EncPacket}
         simp [hh, hne0f]
       | cons b1 br2 =>
         simp [hh]
+  · cases h66 <;> cases hF3 <;> try rfl
+    simp only [Bool.true_and, Bool.not_eq_true', beq_eq_false_iff_ne]
+    exact hnoAdx66F3 rex? hspEq
   · cases ho : p.opcodes with
     | nil =>
       rcases hne ho with ⟨base, r, hs, _, _, hm, hd⟩
@@ -428,6 +442,28 @@ theorem ripLenInv_resolveMemAddr_pure (a : AddrExpr) (f : MemAddr → EncPacket)
       none, false, none, 0, .none⟩,
     0, false, false, false, [if isW8 then .reg8R else .regvR, .mem]⟩
 
+@[simp] theorem aluImmDesc_iclass (k : AluKind) (w8 rax m f8 : Bool) :
+    (aluImmDesc k w8 rax m f8).key.iclass = (aluInfo k).1 := by
+  cases w8 <;> cases rax <;> cases m <;> cases f8 <;> rfl
+
+@[simp] theorem aluRegRmDesc_iclass (k : AluKind) (w8 m : Bool) :
+    (aluRegRmDesc k w8 m).key.iclass = (aluInfo k).1 := rfl
+
+@[simp] theorem aluMemSrcDesc_iclass (k : AluKind) (w8 : Bool) :
+    (aluMemSrcDesc k w8).key.iclass = (aluInfo k).1 := rfl
+
+@[simp] theorem aluInfo_iclass_ne_adcx (k : AluKind) : (aluInfo k).1 ≠ "ADCX" := by
+  cases k <;> decide
+
+@[simp] theorem aluInfo_iclass_ne_adox (k : AluKind) : (aluInfo k).1 ≠ "ADOX" := by
+  cases k <;> decide
+
+@[simp] theorem condIclass_ne_adx (cc : CondCode) :
+    "SET" ++ condIclass cc ≠ "ADCX" ∧ "SET" ++ condIclass cc ≠ "ADOX" ∧
+    "CMOV" ++ condIclass cc ≠ "ADCX" ∧ "CMOV" ++ condIclass cc ≠ "ADOX" ∧
+    "J" ++ condIclass cc ≠ "ADCX" ∧ "J" ++ condIclass cc ≠ "ADOX" := by
+  cases cc <;> decide
+
 @[expose] def hasFormInChunks (cs : List (List XedRuleEntry)) (d : XedFormDesc) : Bool :=
   cs.any (fun c => c.any (fun e => eqFormDesc e.desc d))
 
@@ -554,9 +590,18 @@ theorem mkLegacySpine_eosz {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool
     {env : FieldEnv} {w : Width} {hF3 rBit : Bool} {rm : Rm} {e8 : Bool}
     (hfin : FinalEnvAt p d isOne isRel env) (hdf : d.hasDf64 = false)
     (hf64 : d.hasForce64 = false) (hsp : p.spine = mkLegacySpine w hF3 rBit rm e8)
-    (hw : w ≠ .W8) :
+    (hw : w ≠ .W8)
+    (hnoAdx : (d.key.iclass == "ADCX" || d.key.iclass == "ADOX") = false := by
+      try dsimp +zetaDelta
+      first
+      | rfl
+      | decide
+      | (simp; done)
+      | (simp [*]; done)
+      | (repeat' split <;> first | rfl | decide | (simp; done) | (simp [*]; done))) :
     env.get "EOSZ" = widthEosz w := by
   have he := hfin.1.2.2.2.2.2.1 (by simp [hdf, hf64])
+  simp only [hnoAdx, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at he
   rw [he, hsp]
   exact expectedEosz_mkLegacySpine w hF3 rBit rm e8 hw
 
@@ -614,9 +659,11 @@ theorem vex3_fields_of_final {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bo
     env.get "VEXDEST210" = (15 - vvvv.toNat) % 8 := by
   have h := hfin.1.2.2.2.2.2.2
   rw [hsp] at h
-  rcases h with ⟨_, _, _, _, _, _, _, _, hr, hx, hb, hd3, hd210⟩
-  exact ⟨by have he := hfin.1.2.2.2.2.2.1 (by simp [hdf, hf64]); rw [he, hsp, expectedEosz],
-    hr, hx, hb, hd3, hd210⟩
+  rcases h with ⟨_, _, _, _, _, _, _, hrw, hr, hx, hb, hd3, hd210⟩
+  refine ⟨?_, hr, hx, hb, hd3, hd210⟩
+  have he := hfin.1.2.2.2.2.2.1 (by simp [hdf, hf64])
+  rw [he, hsp, expectedEosz]
+  cases w <;> simp [hrw]
 
 theorem rmMatches_of_roleOp {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
     {env : FieldEnv} {o : XedDecOp} {w : Width} {rm : RegOrMem w} {pRm : Rm}
@@ -630,7 +677,15 @@ theorem rmMatches_of_roleOp {p : EncPacket} {d : XedFormDesc} {isOne isRel : Boo
       (if isMemRm pRm then .mem else if w == .W8 then .reg8B else .regvB) o)
     (hmw : ∀ ma, pRm = .mem ma → ∀ m, o.mem? = some m →
       o.width = (if w == .W8 then "b" else "v"))
-    (hrip : ∀ a, rm = .mem a → RipResInv resRip pc sz labels) :
+    (hrip : ∀ a, rm = .mem a → RipResInv resRip pc sz labels)
+    (hnoAdx : (d.key.iclass == "ADCX" || d.key.iclass == "ADOX") = false := by
+      try dsimp +zetaDelta
+      first
+      | rfl
+      | decide
+      | (simp; done)
+      | (simp [*]; done)
+      | (repeat' split <;> first | rfl | decide | (simp; done) | (simp [*]; done))) :
     xedRmMatches rm o env pc sz labels := by
   have hspF := mkLegacySpine_rex_fields hfin hsp
   cases rm with
@@ -645,7 +700,7 @@ theorem rmMatches_of_roleOp {p : EncPacket} {d : XedFormDesc} {isOne isRel : Boo
       · simp [hw, width_beq_refl .W8, hlo, rmNeed8]
     have hrexb := hspF.2.2.1; rw [rmRexXB] at hrexb
     exact roleOp_regB_matches (resolveReg64_spec hr) hrexb hmf.2.2 (by simpa [isMemRm] using hrole)
-      (fun hw => mkLegacySpine_eosz hfin hdf hf64 hsp hw) hrex8
+      (fun hw => mkLegacySpine_eosz hfin hdf hf64 hsp hw hnoAdx) hrex8
   | mem a =>
     unfold resolveRm at hrm; peel1 hrm => ma hma
     simp only [Except.ok.injEq] at hrm; subst hrm
@@ -654,7 +709,7 @@ theorem rmMatches_of_roleOp {p : EncPacket} {d : XedFormDesc} {isOne isRel : Boo
     obtain ⟨m, hm, hxm⟩ := roleOp_mem_matches hfin hmod hma ⟨hrexx, hrexb⟩
       (fun c d32 _ _ hr => hrip a rfl c d32 hr) (by simpa [isMemRm] using hrole)
     exact ⟨m, hm, hxm, xedMemWidthMatches_of_eosz (hmw ma rfl m hm)
-      (fun hw => mkLegacySpine_eosz hfin hdf hf64 hsp hw)⟩
+      (fun hw => mkLegacySpine_eosz hfin hdf hf64 hsp hw hnoAdx)⟩
 
 theorem memMatches_of_roleOp {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
     {env : FieldEnv} {o : XedDecOp} {a : AddrExpr} {ma : MemAddr}
@@ -667,7 +722,15 @@ theorem memMatches_of_roleOp {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bo
     (hma : resolveMemAddr resRip sz a = .ok ma)
     (hrole : RoleOpMatches env .mem o)
     (hmw : ∀ m, o.mem? = some m → o.width = (if w == .W8 then "b" else "v"))
-    (hrip : RipResInv resRip pc sz labels) :
+    (hrip : RipResInv resRip pc sz labels)
+    (hnoAdx : (d.key.iclass == "ADCX" || d.key.iclass == "ADOX") = false := by
+      try dsimp +zetaDelta
+      first
+      | rfl
+      | decide
+      | (simp; done)
+      | (simp [*]; done)
+      | (repeat' split <;> first | rfl | decide | (simp; done) | (simp [*]; done))) :
     ∃ m, o.mem? = some m ∧ xedMemMatches a m pc sz labels ∧ xedMemWidthMatches w o env := by
   have hspF := mkLegacySpine_rex_fields hfin hsp
   have hrexx := hspF.2.1
@@ -676,7 +739,7 @@ theorem memMatches_of_roleOp {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bo
   obtain ⟨m, hm, hxm⟩ := roleOp_mem_matches hfin hmod hma ⟨hrexx, hrexb⟩
     (fun c d32 _ _ hr => hrip c d32 hr) hrole
   exact ⟨m, hm, hxm, xedMemWidthMatches_of_eosz (hmw m hm)
-    (fun hw => mkLegacySpine_eosz hfin hdf hf64 hsp hw)⟩
+    (fun hw => mkLegacySpine_eosz hfin hdf hf64 hsp hw hnoAdx)⟩
 
 theorem regRMatches_of_roleOp {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
     {env : FieldEnv} {o : XedDecOp} {w : Width} {r : Reg w} {r64 : Reg64}
@@ -685,7 +748,15 @@ theorem regRMatches_of_roleOp {p : EncPacket} {d : XedFormDesc} {isOne isRel : B
     (hsp : p.spine = mkLegacySpine w hF3 (regHi1 r64) pRm e8)
     (hmod : p.modrm? = some (g, pRm)) (hg : g = regLo3 r64) (hr : resolveReg64 r = .ok r64)
     (he8 : w = .W8 → isLow8Rex r64 = true → e8 = true)
-    (hrole : RoleOpMatches env (if w == .W8 then .reg8R else .regvR) o) :
+    (hrole : RoleOpMatches env (if w == .W8 then .reg8R else .regvR) o)
+    (hnoAdx : (d.key.iclass == "ADCX" || d.key.iclass == "ADOX") = false := by
+      try dsimp +zetaDelta
+      first
+      | rfl
+      | decide
+      | (simp; done)
+      | (simp [*]; done)
+      | (repeat' split <;> first | rfl | decide | (simp; done) | (simp [*]; done))) :
     ∃ nm, o.reg? = some nm ∧ xedRegMatches r nm := by
   have hspF := mkLegacySpine_rex_fields hfin hsp
   have hmodF := hfin.2.2.2.1
@@ -705,7 +776,7 @@ theorem regRMatches_of_roleOp {p : EncPacket} {d : XedFormDesc} {isOne isRel : B
   | W16 | W32 | W64 =>
     rw [width_beq_false_of_ne (by decide)] at hrole
     exact roleOp_regR_matches (resolveReg64_spec hr) hspF.1 hreg hrole
-      (fun hw => mkLegacySpine_eosz hfin hdf hf64 hsp hw) hrex8
+      (fun hw => mkLegacySpine_eosz hfin hdf hf64 hsp hw hnoAdx) hrex8
 
 /-! ## 4. Non-Branch `withRipEst` Length Invariance -/
 
@@ -1204,8 +1275,11 @@ private theorem encodeAluOp_imm_sound {k : AluKind} {w : Width} {dst : Dst w} {c
                       simpa [hw8f, hff, hrt] using ho0
                     have heosz : env₂.get "EOSZ" = widthEosz w := by
                       have he := hfin.1.2.2.2.2.2.1 (by rw [hdProps.1, hdProps.2.1]; rfl)
+                      have hnadx : (d.key.iclass == "ADCX" || d.key.iclass == "ADOX") = false := by
+                        simp +zetaDelta
                       rw [he]
-                      simp only [aluImmPacket, hw8f, hff, hrt, ↓reduceIte, Bool.false_eq_true]
+                      simp only [hnadx, aluImmPacket, hw8f, hff, hrt, Bool.false_and,
+                        ↓reduceIte, Bool.false_eq_true]
                       exact expectedEosz_rax w hw8
                     exact roleOp_reg_fixedW_matches (role := .orAX) (resolveReg64_spec hdr)
                       ⟨rfl, hrole0, heosz⟩
@@ -1410,7 +1484,7 @@ theorem validPacket_legacy_0f_srm {p : EncPacket}
   rw [hspEq, hop, hsEq, hmod]
   simp only [List.isEmpty_nil, beq_self_eq_true, ↓reduceIte, Option.all_some,
     Option.all_none, Bool.and_true, Bool.and_eq_true, decide_eq_true_eq]
-  refine ⟨⟨⟨by decide, ?_, ?_⟩, ?_, ?_⟩, hlen⟩
+  refine ⟨⟨⟨⟨by decide, ?_, ?_⟩, by simp⟩, ?_, ?_⟩, hlen⟩
   · simpa [bne, beq_iff_eq] using h38
   · simpa [bne, beq_iff_eq] using h3a
   · simp [hmod8]
@@ -1498,7 +1572,15 @@ theorem regSBMatches_of_mkRex {p : EncPacket} {d : XedFormDesc} {isOne isRel : B
     (hsp : p.spine = .legacy (w == .W16) hF3
       (mkRex? (w == .W64) rBit xBit (regHi1 r64) (rmNeed8 w (.reg r64) || e8)))
     (hsrm : p.srm? = some (base, r64)) (hr : resolveReg64 r = .ok r64)
-    (hrole : RoleOpMatches env (if w == .W8 then .reg8SB else .regvSB) o) :
+    (hrole : RoleOpMatches env (if w == .W8 then .reg8SB else .regvSB) o)
+    (hnoAdx : (d.key.iclass == "ADCX" || d.key.iclass == "ADOX") = false := by
+      try dsimp +zetaDelta
+      first
+      | rfl
+      | decide
+      | (simp; done)
+      | (simp [*]; done)
+      | (repeat' split <;> first | rfl | decide | (simp; done) | (simp [*]; done))) :
     ∃ nm, o.reg? = some nm ∧ xedRegMatches r nm := by
   have hrex := rexr_of_legacy_mkRex hfin hsp
   have hsrmF := hfin.2.2.1
@@ -1506,6 +1588,7 @@ theorem regSBMatches_of_mkRex {p : EncPacket} {d : XedFormDesc} {isOne isRel : B
   have heosz : w ≠ .W8 → env.get "EOSZ" = widthEosz w := by
     intro hw
     have he := hfin.1.2.2.2.2.2.1 (by simp [hdf, hf64])
+    simp only [hnoAdx, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at he
     rw [he, hsp]
     exact expectedEosz_mkRex w hF3 rBit xBit (regHi1 r64) (rmNeed8 w (.reg r64) || e8) hw
   have hrex1 : w = .W8 → (regHi1 r64 || isLow8Rex r64) = true → env.get "REX" = 1 := by

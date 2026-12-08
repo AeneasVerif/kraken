@@ -82,7 +82,7 @@ end NetDecl
 inductive Expr where
   /-- Constant bit vector stored MSB-first (e.g. `1'b0` -> `[false]`). -/
   | const (bits : List Bool)
-  /-- Scalar or vector identifier (escaped identifiers stored without leading `\`). -/
+  /-- Scalar or vector identifier (escaped identifiers retain leading `\`). -/
   | ident (name : String)
   /-- Single-bit select `name[idx]`. -/
   | bitSelect (name : String) (idx : Nat)

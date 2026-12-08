@@ -6,6 +6,8 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbeTest.T.FrameCalc.Budget
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Ergonomics Tests: Scaled `BitVec 32 → 64` Indexing & `fcall` Callee Auto-Framing
@@ -414,28 +416,6 @@ theorem fcall_arg_var_and_post_frame (Γ : Env) (X : XPost)
 
 /-! ## 4. Axiom audit (standard axioms only, zero `sorryAx`) -/
 
-#eval Lean.collectAxioms ``pure_sub_div4_mul
-#eval Lean.collectAxioms ``pure_sub_div4_shl
-#eval Lean.collectAxioms ``pure_sub_div8_mul
-#eval Lean.collectAxioms ``pure_sub_div8_shl
-#eval Lean.collectAxioms ``pure_sub_div4_add
-#eval Lean.collectAxioms ``arr32_focus_mul4_alias
-#eval Lean.collectAxioms ``arr32_focus_comm_mul4
-#eval Lean.collectAxioms ``arr32_focus_shl2_alias
-#eval Lean.collectAxioms ``arr32_focus_add_shl2
-#eval Lean.collectAxioms ``arr32_focus_shifted_alias
-#eval Lean.collectAxioms ``arr64_focus_mul8_shl3
-#eval Lean.collectAxioms ``c0_u32_scale_rw_safe
-#eval Lean.collectAxioms ``c0_u32_shl2_rw_safe
-#eval Lean.collectAxioms ``c0_u64_scale_rw_safe
-#eval Lean.collectAxioms ``c0_u64_shl3_rw_safe
-#eval Lean.collectAxioms ``fcall_swap_twice_auto
-#eval Lean.collectAxioms ``fcall_explicit_and_using
-#eval Lean.collectAxioms ``fcall_standalone_tactic
-#eval Lean.collectAxioms ``fcall_ite_branch_resolved
-#eval Lean.collectAxioms ``fcall_readonly_pure_pre
-#eval Lean.collectAxioms ``fcall_substruct_repack
-#eval Lean.collectAxioms ``fcall_arg_var_and_post_frame
 
 /-! ## 5. `framecalc.normIdx` (`u64` scaling, shifts, branch hyps, `AddrCanon` `>>>`) -/
 
@@ -531,6 +511,14 @@ theorem compat_normIdx_false_branch_unnormalized (Γ : Env) (X : XPost)
         bv64_shl1_nat_toNat, show (1 : BitVec 64).toNat = 1 from rfl] at hRaw
       refine ⟨rfl, Or.inr ⟨by omega, rfl⟩⟩
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``pure_sub_div4_mul, ``pure_sub_div4_shl, ``pure_sub_div8_mul, ``pure_sub_div8_shl,
+  ``pure_sub_div4_add, ``arr32_focus_mul4_alias, ``arr32_focus_comm_mul4,
+  ``arr32_focus_shl2_alias, ``arr32_focus_add_shl2, ``arr32_focus_shifted_alias,
+  ``arr64_focus_mul8_shl3, ``c0_u32_scale_rw_safe, ``c0_u32_shl2_rw_safe,
+  ``c0_u64_scale_rw_safe, ``c0_u64_shl3_rw_safe, ``fcall_swap_twice_auto,
+  ``fcall_explicit_and_using, ``fcall_standalone_tactic, ``fcall_ite_branch_resolved,
+  ``fcall_readonly_pure_pre, ``fcall_substruct_repack, ``fcall_arg_var_and_post_frame]
 end NormIdxFalseCompat
 
 section NormIdxTrueTests
@@ -681,18 +669,6 @@ theorem canonAddr_ring_shr1_variants (p : BitVec 64) (lit : BitVec 32) (m : Mem 
 
 end NormIdxAndCanonAddrTests
 
-#eval Lean.collectAxioms ``compat_normIdx_false_u64_mul4_legacy_spelling
-#eval Lean.collectAxioms ``compat_normIdx_false_branch_unnormalized
-#eval Lean.collectAxioms ``normIdx_u64_mul4_rw
-#eval Lean.collectAxioms ``normIdx_u64_mul8_rw
-#eval Lean.collectAxioms ``normIdx_u64_shl3_rw
-#eval Lean.collectAxioms ``normIdx_shr1_branch_and_array
-#eval Lean.collectAxioms ``normIdx_shl1_add1_branch_hyps
-#eval Lean.collectAxioms ``normIdx_u64_unbounded_guard_fallback
-#eval Lean.collectAxioms ``hom_rules_smoke
-#eval Lean.collectAxioms ``canonAddr_shr1_u32_focus
-#eval Lean.collectAxioms ``canonAddr_bv64_shr1_and_shr0
-#eval Lean.collectAxioms ``canonAddr_ring_shr1_variants
 
 section FcallV2Tests
 
@@ -819,12 +795,6 @@ theorem fcall_v2_rank_beats_stale_hyp (Γ : Env) (X : XPost)
   fsteps
   framecalc
 
-#eval Lean.collectAxioms ``fcall_v2_compat_false_needs_v2
-#eval Lean.collectAxioms ``fcall_v2_unfold_nested_mem
-#eval Lean.collectAxioms ``fcall_v2_extra_frame_matched
-#eval Lean.collectAxioms ``fcall_v2_extra_frame_default_emp
-#eval Lean.collectAxioms ``fcall_v2_subset_pure_and_rank
-#eval Lean.collectAxioms ``fcall_v2_rank_beats_stale_hyp
 
 -- Regression: `let`-bound symbolic `Nat.mod` / `BitVec.toNat` expressions (`padNat` / `avail`)
 -- must not trigger unbounded `withDefault` definitional equality in `discharge?`.
@@ -844,8 +814,17 @@ theorem framecalc_let_nat_mod_no_maxRecDepth
   dsimp only [workBase, padR]
   framecalc using hm
 
-#eval Lean.collectAxioms ``framecalc_let_nat_mod_no_maxRecDepth
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``compat_normIdx_false_u64_mul4_legacy_spelling, ``compat_normIdx_false_branch_unnormalized,
+  ``normIdx_u64_mul4_rw, ``normIdx_u64_mul8_rw, ``normIdx_u64_shl3_rw,
+  ``normIdx_shr1_branch_and_array, ``normIdx_shl1_add1_branch_hyps,
+  ``normIdx_u64_unbounded_guard_fallback, ``hom_rules_smoke, ``canonAddr_shr1_u32_focus,
+  ``canonAddr_bv64_shr1_and_shr0, ``canonAddr_ring_shr1_variants,
+  ``fcall_v2_compat_false_needs_v2, ``fcall_v2_unfold_nested_mem,
+  ``fcall_v2_extra_frame_matched, ``fcall_v2_extra_frame_default_emp,
+  ``fcall_v2_subset_pure_and_rank, ``fcall_v2_rank_beats_stale_hyp,
+  ``framecalc_let_nat_mod_no_maxRecDepth]
 end FcallV2Tests
 
 end FCErgoScaleFcallTest

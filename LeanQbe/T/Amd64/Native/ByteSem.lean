@@ -38,8 +38,9 @@ open LeanQbe.T.Amd64.AsmV2.NativeBridge LeanQbe.T.Native
 /-- Single-step x86-64 byte-fetching machine semantics (`stepB`).
 When `st.pc` lies in `[baseAddr, baseAddr + img.text.size)`, extracts up to 15 bytes from
 `img.text` at `st.pc - baseAddr`, decodes via `decodeXed?` and `decodeToKraken`, checks that the
-decoded instruction lies wholly within `img.text`, and executes the resulting `Kraken.X64.Instr`.
-Decode/length failures raise `.unimplemented`; out-of-range PCs stutter. -/
+decoded instruction lies wholly within `img.text` and satisfies `dirClean` (failing closed on any
+`DF`/`MXCSR`/string op), and executes the resulting `Kraken.X64.Instr`. Decode/length/ABI failures
+raise `.unimplemented`; out-of-range PCs stutter. -/
 @[expose] public def stepB (img : CodeImage) (baseAddr : Int64) (st : MachineState)
     (ret : MachineState → Effects) : Effects :=
   let pcNat := st.pc.toUInt64.toNat
@@ -54,11 +55,14 @@ Decode/length failures raise `.unimplemented`; out-of-range PCs stutter. -/
       | none => .unimplemented s!"stepB: unsupported op at offset {off}"
       | some dec =>
         if _ : 1 ≤ dec.len ∧ dec.len ≤ slice.size then
-          letI : Labels := decLabels dec st.pc
-          let p : Std.Rco Int64 := ⟨st.pc, st.pc + Int64.ofNat dec.len⟩
-          dec.instr.interp st.data p
-            (fun data' => ret ⟨data', st.pc + Int64.ofNat dec.len⟩)
-            (fun tgt data' => ret ⟨data', tgt⟩)
+          if dirClean (.instr dec.instr) then
+            letI : Labels := decLabels dec st.pc
+            let p : Std.Rco Int64 := ⟨st.pc, st.pc + Int64.ofNat dec.len⟩
+            dec.instr.interp st.data p
+              (fun data' => ret ⟨data', st.pc + Int64.ofNat dec.len⟩)
+              (fun tgt data' => ret ⟨data', tgt⟩)
+          else
+            .unimplemented s!"stepB: ABI-unsafe op at offset {off}"
         else
           .unimplemented s!"stepB: invalid instruction length {dec.len} at offset {off}"
   else
@@ -453,7 +457,7 @@ private theorem stepB_eq_host_step_of_pos_dir
           rw [hdecK]
           dsimp only
           split
-          · rw [hlenDec]
+          · simp only [dirClean_of_decodeToKraken hdecK, ↓reduceIte, hlenDec]
           · rename_i hr; exact absurd hsliceLen hr
         · rename_i hr; exact absurd hinRange hr
       exact hleft.trans (hinterp'.symm.trans hright.symm)

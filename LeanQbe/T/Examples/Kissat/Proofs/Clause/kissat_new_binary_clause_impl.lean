@@ -367,6 +367,22 @@ private theorem addBinFlagsNb_wp (Γ : Env)
               rw [h3_flg, h3_gu]
               simpa only [FullHdr.At, sep_assoc] using hm6
 
+private theorem binVal_eq_ff {vals : List (BitVec 8)} {i : Nat} (hi : i < vals.length)
+    (hdom : vals[i]?.getD 0#8 = 0#8 ∨ vals[i]?.getD 0#8 = 1#8 ∨ vals[i]?.getD 0#8 = 255#8)
+    (hs : (BitVec.signExtend 32 (vals[i]'hi)).slt 0#32 = true) :
+    vals[i]?.getD 0#8 = 0xFF#8 := by
+  rw [List.getElem?_eq_getElem hi, Option.getD_some] at hdom ⊢
+  rcases hdom with h | h | h <;> rw [h] at hs ⊢ <;> first | rfl | exact absurd hs (by decide)
+
+private theorem binVal_eq_zero {vals : List (BitVec 8)} {i : Nat} (hi : i < vals.length)
+    (hdom : vals[i]?.getD 0#8 = 0#8 ∨ vals[i]?.getD 0#8 = 1#8 ∨ vals[i]?.getD 0#8 = 255#8)
+    (hns : (0#32 : BitVec 32).slt (BitVec.signExtend 32 (vals[i]?.getD 0#8)) = false)
+    (hs : (BitVec.signExtend 32 (vals[i]'hi)).slt 0#32 = false) :
+    vals[i]?.getD 0#8 = 0#8 := by
+  rw [List.getElem?_eq_getElem hi, Option.getD_some] at hdom hns ⊢
+  rcases hdom with h | h | h <;> rw [h] at hns hs ⊢ <;>
+    first | rfl | exact absurd hns (by decide) | exact absurd hs (by decide)
+
 private theorem addBinPushTail_wp (Γ : Env)
     (F : BitVec 64 → FullHdr → Mem 64 → Prop)
     (hF : ∀ hp h1 h2, h1.CfgEq h2 → F hp h1 = F hp h2)
@@ -656,15 +672,24 @@ public theorem kissat_new_binary_clause_impl_wp_framed (Γ : Env)
     · ftactic => exact hRet0
     · ftactic => exact hRet0
     · ftactic =>
-        have hlt_a : a.toNat < 2 * h.cur_vars.toNat := by c0_grind
-        have hlt_b : b.toNat < 2 * h.cur_vars.toNat := by c0_grind
+        have hlt_a : a.toNat < 2 * h.cur_vars.toNat := by
+          have hc_a : ¬2 * h.cur_vars.toNat ≤ a.toNat % 2 ^ 64 := by rw [← hshl1]; assumption
+          have := a.isLt; omega
+        have hlt_b : b.toNat < 2 * h.cur_vars.toNat := by
+          have hc_b : ¬2 * h.cur_vars.toNat ≤ b.toNat % 2 ^ 64 := by rw [← hshl1]; assumption
+          have := b.isLt; omega
+        have hvl : vs.values.length = 2 * h.max_vars.toNat := hok.arr_lens .values (by decide)
+        have hval_ge : 2 * h.cur_vars.toNat ≤ vs.values.length := by
+          have := hok.cur_vars_le; omega
         have hne_neg : a ≠ b ^^^ 1#32 := by assumption
         have hdom_a := hok.trail_ok.vals_domain a.toNat hlt_a
         have hdom_b := hok.trail_ok.vals_domain b.toNat hlt_b
         have hnsgt_a : (0#32 : BitVec 32).slt
-            ((vs.values[a.toNat]?.getD 0#8).signExtend 32) = false := by c0_grind
+            ((vs.values[a.toNat]?.getD 0#8).signExtend 32) = false := by
+          rw [List.getElem?_eq_getElem (by omega), Option.getD_some]; assumption
         have hnsgt_b : (0#32 : BitVec 32).slt
-            ((vs.values[b.toNat]?.getD 0#8).signExtend 32) = false := by c0_grind
+            ((vs.values[b.toNat]?.getD 0#8).signExtend 32) = false := by
+          rw [List.getElem?_eq_getElem (by omega), Option.getD_some]; assumption
         have hent_ab := hent hlt_a hlt_b
         refine wp_join_group
           (fun _ m1 => m1 = m ∧
@@ -698,7 +723,8 @@ public theorem kissat_new_binary_clause_impl_wp_framed (Γ : Env)
             sym =>
               fsteps_nogrp
               · ftactic =>
-                  have hfa : vs.values[a.toNat]?.getD 0#8 = 0xFF#8 := by c0_grind
+                  have hfa : vs.values[a.toNat]?.getD 0#8 = 0xFF#8 :=
+                    binVal_eq_ff (by omega) hdom_a (by assumption)
                   have hvb0 := hva_imp hfa
                   have ha1 : (cnfOfClauses F_cur).EntailsClause (cnfClause [a.toNat ^^^ 1]) :=
                     clauseTrailOk_false_lit_entailed hok.trail_ok hok.cur_level_zero hlt_a hfa
@@ -706,11 +732,14 @@ public theorem kissat_new_binary_clause_impl_wp_framed (Γ : Env)
               · ftactic =>
                   have heq_ab : a = b := by assumption
                   subst b
-                  have hza : vs.values[a.toNat]?.getD 0#8 = 0#8 := by c0_grind
+                  have hza : vs.values[a.toNat]?.getD 0#8 = 0#8 :=
+                    binVal_eq_zero (by omega) hdom_a hnsgt_a (by assumption)
                   exact ⟨rfl, hza, entails_unit_self hent_ab⟩
               · ftactic =>
-                  have hza : vs.values[a.toNat]?.getD 0#8 = 0#8 := by c0_grind
-                  have hfb : vs.values[b.toNat]?.getD 0#8 = 0xFF#8 := by c0_grind
+                  have hza : vs.values[a.toNat]?.getD 0#8 = 0#8 :=
+                    binVal_eq_zero (by omega) hdom_a hnsgt_a (by assumption)
+                  have hfb : vs.values[b.toNat]?.getD 0#8 = 0xFF#8 :=
+                    binVal_eq_ff (by omega) hdom_b (by assumption)
                   have hb1 : (cnfOfClauses F_cur).EntailsClause (cnfClause [b.toNat ^^^ 1]) :=
                     clauseTrailOk_false_lit_entailed hok.trail_ok hok.cur_level_zero hlt_b hfb
                   have hent_a := entails_unit_of_fals (entails_swap2 hent_ab) hb1
@@ -737,16 +766,19 @@ public theorem kissat_new_binary_clause_impl_wp_framed (Γ : Env)
                     (hRet2_oom1 hlt_a hlt_b hne_ab hne_neg)
                     (hRet2_oom2 hlt_a hlt_b hne_ab hne_neg)
                     (hRet1_push hlt_a hlt_b hne_ab hne_neg)
-                  simp only [addBinTailExpr, eBinToStop, eBinLet32,
-                    eBinJnzE, eBinGrpBody0, eBinGrpHead0, binDummyTup,
-                    binDummyVal, kissat_new_binary_clause_impl_body] at htail
+                  dsimp only
+                  simp only [addBinTailExpr, eBinToStop, eBinLet32, eBinJnzE, eBinGrpBody0,
+                    eBinGrpHead0, binDummyTup, binDummyVal, kissat_new_binary_clause_impl_body,
+                    i64, i32, i8] at htail ⊢
                   exact htail
         · intro J hJ
           sym =>
             fsteps_nogrp
             · ftactic =>
-                have hfa : vs.values[a.toNat]?.getD 0#8 = 0xFF#8 := by c0_grind
-                have hfb : vs.values[b.toNat]?.getD 0#8 = 0xFF#8 := by c0_grind
+                have hfa : vs.values[a.toNat]?.getD 0#8 = 0xFF#8 :=
+                  binVal_eq_ff (by omega) hdom_a (by assumption)
+                have hfb : vs.values[b.toNat]?.getD 0#8 = 0xFF#8 :=
+                  binVal_eq_ff (by omega) hdom_b (by assumption)
                 have huns : (cnfOfClauses F_cur).Unsat :=
                   clauseTrailOk_bin_conflict_unsat hok.trail_ok hok.cur_level_zero
                     hlt_a hlt_b hfa hfb hent_ab
@@ -754,10 +786,12 @@ public theorem kissat_new_binary_clause_impl_wp_framed (Γ : Env)
                 have hm'_pack := hpack m' (h.set_inconsistent 1#64) vs.flags rfl hm'
                 exact hRet20 hlt_a hlt_b hfa hfb huns m' hm'_pack
             · ftactic =>
-                have hzb : vs.values[b.toNat]?.getD 0#8 = 0#8 := by c0_grind
+                have hzb : vs.values[b.toNat]?.getD 0#8 = 0#8 :=
+                  binVal_eq_zero (by omega) hdom_b hnsgt_b (by assumption)
                 exact ⟨rfl, fun _ => hzb⟩
             · ftactic =>
-                have hza : vs.values[a.toNat]?.getD 0#8 = 0#8 := by c0_grind
+                have hza : vs.values[a.toNat]?.getD 0#8 = 0#8 :=
+                  binVal_eq_zero (by omega) hdom_a hnsgt_a (by assumption)
                 exact ⟨rfl, fun hfa => by rw [hza] at hfa; cases hfa⟩
 
 /-- Canonical soundness proof for `kissat_new_binary_clause_impl` against

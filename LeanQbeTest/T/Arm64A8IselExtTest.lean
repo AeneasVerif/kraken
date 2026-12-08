@@ -14,11 +14,12 @@ import LeanQbe.T.MainFlat
 import LeanQbe.T.Driver
 import LeanQbe.T.Examples.Kissat.Plain1
 import LeanQbeTest.T.Arm64DirPreds
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Arm64.IselCore
 meta import LeanQbe.T.Arm64.Isel
 meta import LeanQbe.T.Arm64.IselFlagHooks
 meta import LeanQbe.T.Arm64.AsmV2.ElfLower
-meta import LeanQbe.T.Arm64.TargLemmas
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Examples.Kissat.Plain1
@@ -471,17 +472,17 @@ run_meta do
 
 /-! ## 11. Axiom Audit (`<= std3`) -/
 
-#print axioms LeanQbe.T.Arm64.armGprSpec
-#print axioms LeanQbe.T.Arm64.armOp_noLab
-#print axioms LeanQbe.T.Arm64.armTestJcc_spec
-#print axioms LeanQbeTest.T.Arm64A8IselExtTest.pageAnchorAdd_roundtrip
-#print axioms LeanQbeTest.T.Arm64A8IselExtTest.subShiftNegPow2_roundtrip
-#print axioms LeanQbeTest.T.Arm64A8IselExtTest.ubfmNarrowLshr_roundtrip
-#print axioms LeanQbeTest.T.Arm64A8IselExtTest.sbfmSelNegPow2_roundtrip
-#print axioms LeanQbeTest.T.Arm64A8IselExtTest.subsExtUxtb_roundtrip
-#print axioms LeanQbeTest.T.Arm64A8IselExtTest.subsBorrowLsl31_roundtrip
-#print axioms LeanQbeTest.T.Arm64A8IselExtTest.andsRangeMask_roundtrip
-#print axioms LeanQbeTest.T.Arm64A8IselExtTest.cbzLow32_roundtrip
-#print axioms LeanQbeTest.T.Arm64A8IselExtTest.tbnzBit5_roundtrip
+#assert_std3 LeanQbe.T.Arm64.armGprSpec
+#assert_std3 LeanQbe.T.Arm64.armOp_noLab
+#assert_std3 LeanQbe.T.Arm64.armTestJcc_spec
+#assert_std3 LeanQbeTest.T.Arm64A8IselExtTest.pageAnchorAdd_roundtrip
+#assert_std3 LeanQbeTest.T.Arm64A8IselExtTest.subShiftNegPow2_roundtrip
+#assert_std3 LeanQbeTest.T.Arm64A8IselExtTest.ubfmNarrowLshr_roundtrip
+#assert_std3 LeanQbeTest.T.Arm64A8IselExtTest.sbfmSelNegPow2_roundtrip
+#assert_std3 LeanQbeTest.T.Arm64A8IselExtTest.subsExtUxtb_roundtrip
+#assert_std3 LeanQbeTest.T.Arm64A8IselExtTest.subsBorrowLsl31_roundtrip
+#assert_std3 LeanQbeTest.T.Arm64A8IselExtTest.andsRangeMask_roundtrip
+#assert_std3 LeanQbeTest.T.Arm64A8IselExtTest.cbzLow32_roundtrip
+#assert_std3 LeanQbeTest.T.Arm64A8IselExtTest.tbnzBit5_roundtrip
 
 end LeanQbeTest.T.Arm64A8IselExtTest

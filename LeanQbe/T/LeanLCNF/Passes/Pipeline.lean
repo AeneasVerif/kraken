@@ -181,30 +181,14 @@ theorem optLcModule_PEval_sound_idx {Δ : Nat → PEnv} {m : LcModule} (hm : PMo
 #assert_std3 lcCodeNodes
 #assert_std3 lcModuleNodes
 #assert_std3 lcModuleJpParams
-
-/- Verify via `Std3Guard.auditDeclStd3` that all 9 soundness theorems are closed, kernel-checked,
-`0` unsafe, `0` `@[implemented_by]`, and `<= std3` (`{propext, Classical.choice, Quot.sound}`),
-with the only transitive `@[extern]`s being Lean's `Init.Data.Float.*` ops in `Sem.P.primFloatP`. -/
-open Lean Elab Command LeanQbe.T.Native.Std3Guard in
-run_cmd do
-  let thms : Array Name := #[
-    ``elimDead_sound, ``simpValue_sound, ``cse_sound, ``reduceJpArity_sound,
-    ``optLcCode_sound, ``optLcModule_PModuleOk, ``optLcModule_PModuleOkIdx,
-    ``optLcModule_PEval_sound, ``optLcModule_PEval_sound_idx
-  ]
-  for nm in thms do
-    let rep ← liftCoreM (auditDeclStd3 nm)
-    unless rep.disallowedAxioms.isEmpty do
-      throwError "disallowed axioms in {nm}: {rep.disallowedAxioms}"
-    unless rep.unsafeDecls.isEmpty do
-      throwError "unsafe decls in {nm}: {rep.unsafeDecls}"
-    unless rep.implementedByDecls.isEmpty do
-      throwError "implemented_by decls in {nm}: {rep.implementedByDecls}"
-    unless rep.missingDecls.isEmpty && rep.fvarNames.isEmpty &&
-        !rep.hasMVar && !rep.hasLevelMVar && rep.kernelError?.isNone do
-      throwError "kernel/closedness check failed for {nm}: {rep.formatErrors (toString nm)}"
-    let badExterns := rep.externDecls.filter fun c => c.getRoot != `Float
-    unless badExterns.isEmpty do
-      throwError "unexpected @[extern] decls in {nm}: {badExterns}"
+#assert_std3 elimDead_sound
+#assert_std3 simpValue_sound
+#assert_std3 cse_sound
+#assert_std3 reduceJpArity_sound
+#assert_std3 optLcCode_sound
+#assert_std3 optLcModule_PModuleOk
+#assert_std3 optLcModule_PModuleOkIdx
+#assert_std3 optLcModule_PEval_sound
+#assert_std3 optLcModule_PEval_sound_idx
 
 end LeanQbe.T.LeanLCNF.Passes

@@ -1,6 +1,6 @@
 module
 
-import LeanQbe.T.Frontend.C0
+public import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.Frontend.C0
 
 /-!
@@ -160,11 +160,13 @@ All 23 functions are ported, in Bedrock2 order, under their Bedrock2 names. They
 
 set_option autoImplicit false
 
+@[expose] public section
+
 namespace LeanQbeTest.T.FrameCalc.Bedrock2.Critbit
 
 open LeanQbe.T LeanQbe.T.Frontend.C0
 
-c0_decl! critbit "
+run_cmd LeanQbe.T.Frontend.C0.elabC0Module (some `critbit) (forceExpose := true) "
 #define load(a) (*(u64 *)(a))
 #define store(a, v) *(u64 *)(a) = (v)
 

@@ -7,11 +7,11 @@ import LeanQbe.T.Arm64.SemExt
 import LeanQbe.T.Examples.Crypto.X25519.Cert
 import LeanQbe.T.Native.ExecConfig
 import LeanQbe.T.Native.Std3Guard
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
 import LeanQbe.T.FlatLemmas
 meta import Lean
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Examples.Crypto.X25519.Cert
 meta import LeanQbe.T.Native.ExecConfig

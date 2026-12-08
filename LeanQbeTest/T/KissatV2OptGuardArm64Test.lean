@@ -15,7 +15,7 @@ import LeanQbeTest.T.IRFuzzDiffTest
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.MainInline
 meta import LeanQbe.T.MainHints
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.PrintAlign
 meta import LeanQbe.T.Examples.Kissat.Src.Full
 meta import LeanQbe.T.Examples.Kissat.Src.InlPolicy
@@ -25,7 +25,7 @@ meta import LeanQbeTest.T.IRFuzzDiffTest
 # Kissat V2 (`Src.Full` + `Src.InlPolicy`) `MainFlat` Opt & AArch64 Activation `#guard`s
 
 Verifies `MainFlat` opt-pass firing (`armLegalTarget.foldAddrDisp := true` in `addrRangeOpt` +
-`licm` + `loopRotate` + `condThread` + `zeroPeel`) and clean `compileFlatFn armTarget.toIsa`
+`licm` + `loopRotate` + `condThread` + `zeroPeel`) and clean `compileFlatFn armIsa`
 compilation across live V2 Kissat functions (`Src.Full.kissatModule` + `Src.InlPolicy`).
 -/
 
@@ -44,8 +44,8 @@ meta def toFlatFn (f : Fn) : TFlatFn :=
 
 meta def compileArm64HotFn (f : Fn) : Except String String := do
   let ff := toFlatFn f
-  let h := Fn.computeHints armTarget.toIsa armLegalTarget f
-  let dirs ← compileFlatFn armTarget.toIsa armLegalTarget h ff
+  let h := Fn.computeHints armIsa armLegalTarget f
+  let dirs ← compileFlatFn armIsa armLegalTarget h ff
   pure (toAsmAligned dirs)
 
 meta def v2ArmHotNames : List Sym :=

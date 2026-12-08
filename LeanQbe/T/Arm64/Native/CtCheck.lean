@@ -416,9 +416,10 @@ private theorem ctCheckWalk_sound {img : CodeImage} {baseAddr topRa : Int64} {h 
             cases hsteps₂ with
             | refl hpcEq => exact absurd (hpc₂.symm.trans hpcEq) hneRa
             | @step _ st₂Mid _ tr2a tr2b _ hstep2 hrest2 =>
+              have halign := baseAlign_of_byteStepCT_at_instr hload hpkH hpc₁ hstep1
               unfold byteStepCT at hstep1 hstep2
-              rw [stepB_eq_instr_interp_of_loaded hload hsz hno hpkH hpc₁] at hstep1
-              rw [stepB_eq_instr_interp_of_loaded hload hsz hno hpkH hpc₂] at hstep2
+              rw [stepB_eq_instr_interp_of_loaded hload hsz halign hno hpkH hpc₁] at hstep1
+              rw [stepB_eq_instr_interp_of_loaded hload hsz halign hno hpkH hpc₂] at hstep2
               have hpcEq12 : st₁.pc = st₂.pc := hpc₁.trans hpc₂.symm
               rw [← hpcEq12] at hstep2
               cases hci :

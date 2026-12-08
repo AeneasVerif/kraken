@@ -64,6 +64,7 @@ meta import LeanQbe.T.Examples.Quartz.Backend.CecBridge
 meta import LeanQbe.T.Examples.Quartz.Backend.PdrBridge
 meta import LeanQbe.T.Examples.Quartz.Backend.Flatten
 meta import LeanQbe.T.Examples.Quartz.Backend.QuartzCec
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # End-to-End `Quartz` Reference HDL → `Cec.Netlist` / `Arisca` / `Pdr` / `SelfComp` Proofs
@@ -1772,45 +1773,38 @@ theorem diamondDbl_eq_shl4 (x : BitVec 8) :
 #assert_std3 LeanQbe.T.Examples.Quartz.Backend.canonicalizeSlot_ok
 #assert_std3 LeanQbe.T.Examples.Quartz.Backend.flattenExpr_ok
 #assert_std3 LeanQbe.T.Examples.Quartz.Backend.flattenEExpr_ok
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.flattenQFns_checkWf
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.flattenQFns_sound_raw
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.flattenQFns_sound
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.flattenQSeq_checkWf
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.flattenQSeq_sound_raw
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.flattenQSeq_sound
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.flattenQSeq_stateAt
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.flattenQSeq_outAt
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.flattenQSeq_badAt
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.QResetTree.initOk_of_matchesState
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.QResetTree.matchesState_of_initOk
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.qtypeOfBits_qtypeToBits
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.quartzComb_eq_of_fraig
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.quartzComb_eq_netlist
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.quartzComb_eq_loweredNetlist
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.quartzSeq_traceEquiv_netlist
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.quartzSeq_traceEquiv_loweredNetlist
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.quartzSeq_traceEquiv_of_fraig
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.quartzSeq_traceEquiv_from_reset_of_fd19Accept
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.quartzSeq_safeProp_of_indInv
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.quartzSeq_safe_of_indInv
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.quartzSeq_safeProp_of_indInv_cecAccept
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.quartzSeq_nonInterference
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.quartzSeq_nonInterference_with_inv
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.quartzMul_eq_of_arisca
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.quartzComb_eq_of_ariscaMiter
-#assert_std3 quartzCounter8_traceEquiv_netlist
-#assert_std3 quartzCounter8_safe
-#assert_std3 quartzFifo1_traceEquiv_netlist
-#assert_std3 quartzFifo1_safe
-#assert_std3 quartzAlu8_eq_netlist
-#assert_std3 quartzAlu8_netlist_spec
-#assert_std3 quartzMul4_eq_shiftAdd
-#assert_std3 quartzMul4_eq_netlist
-#assert_std3 quartzMul4_arisca_parse_roundtrip
-#assert_std3 quartzMul4_eq_of_arisca
-#assert_std3 quartzSecPipe_nonInterference
-#assert_std3 asymEither_raw_canonicalized
-#assert_std3 diamondDbl_eq_shl4
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``LeanQbe.T.Examples.Quartz.Backend.flattenQFns_checkWf,
+  ``LeanQbe.T.Examples.Quartz.Backend.flattenQFns_sound_raw,
+  ``LeanQbe.T.Examples.Quartz.Backend.flattenQFns_sound,
+  ``LeanQbe.T.Examples.Quartz.Backend.flattenQSeq_checkWf,
+  ``LeanQbe.T.Examples.Quartz.Backend.flattenQSeq_sound_raw,
+  ``LeanQbe.T.Examples.Quartz.Backend.flattenQSeq_sound,
+  ``LeanQbe.T.Examples.Quartz.Backend.flattenQSeq_stateAt,
+  ``LeanQbe.T.Examples.Quartz.Backend.flattenQSeq_outAt,
+  ``LeanQbe.T.Examples.Quartz.Backend.flattenQSeq_badAt,
+  ``LeanQbe.T.Examples.Quartz.Backend.QResetTree.initOk_of_matchesState,
+  ``LeanQbe.T.Examples.Quartz.Backend.QResetTree.matchesState_of_initOk,
+  ``LeanQbe.T.Examples.Quartz.Backend.qtypeOfBits_qtypeToBits,
+  ``LeanQbe.T.Examples.Quartz.Backend.quartzComb_eq_of_fraig,
+  ``LeanQbe.T.Examples.Quartz.Backend.quartzComb_eq_netlist,
+  ``LeanQbe.T.Examples.Quartz.Backend.quartzComb_eq_loweredNetlist,
+  ``LeanQbe.T.Examples.Quartz.Backend.quartzSeq_traceEquiv_netlist,
+  ``LeanQbe.T.Examples.Quartz.Backend.quartzSeq_traceEquiv_loweredNetlist,
+  ``LeanQbe.T.Examples.Quartz.Backend.quartzSeq_traceEquiv_of_fraig,
+  ``LeanQbe.T.Examples.Quartz.Backend.quartzSeq_traceEquiv_from_reset_of_fd19Accept,
+  ``LeanQbe.T.Examples.Quartz.Backend.quartzSeq_safeProp_of_indInv,
+  ``LeanQbe.T.Examples.Quartz.Backend.quartzSeq_safe_of_indInv,
+  ``LeanQbe.T.Examples.Quartz.Backend.quartzSeq_safeProp_of_indInv_cecAccept,
+  ``LeanQbe.T.Examples.Quartz.Backend.quartzSeq_nonInterference,
+  ``LeanQbe.T.Examples.Quartz.Backend.quartzSeq_nonInterference_with_inv,
+  ``LeanQbe.T.Examples.Quartz.Backend.quartzMul_eq_of_arisca,
+  ``LeanQbe.T.Examples.Quartz.Backend.quartzComb_eq_of_ariscaMiter,
+  ``quartzCounter8_traceEquiv_netlist, ``quartzCounter8_safe, ``quartzFifo1_traceEquiv_netlist,
+  ``quartzFifo1_safe, ``quartzAlu8_eq_netlist, ``quartzAlu8_netlist_spec,
+  ``quartzMul4_eq_shiftAdd, ``quartzMul4_eq_netlist, ``quartzMul4_arisca_parse_roundtrip,
+  ``quartzMul4_eq_of_arisca, ``quartzSecPipe_nonInterference, ``asymEither_raw_canonicalized,
+  ``diamondDbl_eq_shl4]
 
 end
 

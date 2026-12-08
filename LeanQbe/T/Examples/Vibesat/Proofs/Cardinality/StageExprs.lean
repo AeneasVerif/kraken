@@ -107,7 +107,7 @@ c0_subexpr! cardPass4MarkSub from vibesat_card_refute_body at [
 public noncomputable abbrev cardPass1EdgeExpr
     (u_v parPtr cszPtr degPtr seenPtr : Val i64) (v_v : Val i32)
     (J_edge : Cont [.bool]) : Expr Val Cont [i64] :=
-  cardPass1EdgeSub parPtr cszPtr degPtr seenPtr false u_v v_v (J_edge, ())
+  cardPass1EdgeSub parPtr cszPtr degPtr seenPtr u_v v_v (J_edge, ())
 
 public noncomputable abbrev cardPass1WatchExpr
     (nlits valsPtr wstkPtr parPtr cszPtr degPtr seenPtr u_v endBv : Val i64)
@@ -119,15 +119,15 @@ public noncomputable abbrev cardPass1WatchExpr
 public noncomputable abbrev cardPass4MarkExpr
     (hp valsPtr pusedPtr arPtr cref pigeons holes : Val i64) (sz : Val i32)
     (J_mark : Cont [i64, i32]) : Expr Val Cont [i64] :=
-  cardPass4MarkSub hp valsPtr pusedPtr 0#64 holes arPtr pigeons cref sz (J_mark, ())
+  cardPass4MarkSub hp valsPtr pusedPtr holes arPtr pigeons cref sz (J_mark, ())
 
 public noncomputable abbrev cardPass4CheckExpr
     (nlits valsPtr parPtr cszPtr pusedPtr arPtr cref : Val i64) (sz : Val i32)
     (J_chk : Cont [.bool, i32, i32]) : Expr Val Cont [i64] :=
-  cardPass4CheckSub nlits valsPtr parPtr cszPtr pusedPtr arPtr 0#64 cref sz (J_chk, ())
+  cardPass4CheckSub nlits valsPtr parPtr cszPtr pusedPtr arPtr cref sz (J_chk, ())
 
 public noncomputable abbrev cardPass4Expr
     (hp nlits valsPtr parPtr cszPtr pusedPtr holes arPtr alen : Val i64) : Expr Val Cont [i64] :=
-  cardPass4Sub hp nlits valsPtr parPtr cszPtr pusedPtr 0#64 holes arPtr alen
+  cardPass4Sub hp nlits valsPtr parPtr cszPtr pusedPtr holes arPtr alen
 
 end LeanQbe.T.Examples.Vibesat.Proofs.Cardinality

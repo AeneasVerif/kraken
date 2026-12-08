@@ -236,7 +236,7 @@ c0_subexpr! vgCevMatchVarSub from Part1.vg_check_clause_evs_body at [
 public noncomputable abbrev vgCevMatchVarExpr (memBase recAddr : Val i64)
     (k32 mask32 lit32 v32 seen32 : Val i32)
     (outJ : Cont [i32, Ty.bool, i32]) : Expr Val Cont [Ty.bool] :=
-  vgCevMatchVarSub 0#64 memBase 0#64 0#64 mask32 recAddr k32 seen32 0#32 lit32 v32 (outJ, ())
+  vgCevMatchVarSub memBase mask32 recAddr k32 seen32 lit32 v32 (outJ, ())
 
 private theorem bv32_succ_sw (t : BitVec 32) (ht : t.toNat + 1 < 2 ^ 32) :
     (BitVec.setWidth 32 (BitVec.setWidth 64 t + 1)).toNat = t.toNat + 1 := by wnf_omega
@@ -320,8 +320,8 @@ c0_subexpr! vgCevScanLitsSub from Part1.vg_check_clause_evs_body at [
 public noncomputable abbrev vgCevScanLitsExpr (hp memBase recAddr nCev64 cref64 i64v : Val i64)
     (h : FullHdr) (sz32 k32 mask32 targetCref32 : Val i32)
     (outerJ : Cont [i64, i64, i32]) : Expr Val Cont [.bool] :=
-  vgCevScanLitsSub hp memBase 0#64 0#64 nCev64 h.cur_vars h.values h.arena
-    (outerJ, ()) cref64 i64v 0#32 targetCref32 sz32 mask32 recAddr k32
+  vgCevScanLitsSub hp memBase nCev64 h.cur_vars h.values h.arena
+    (outerJ, ()) cref64 i64v targetCref32 sz32 mask32 recAddr k32
 
 public theorem cev_scan_lits_wp {Γ : Env} (hRd32 : Γ.Has "vg_rd32" vgRd32Spec)
     (hNext : Γ.Has "kissat_arena_next" arenaNextSpec)
@@ -534,8 +534,8 @@ public noncomputable abbrev vgCevCheckMaskAndScanExpr
     (hp memBase recAddr gotMaskAddr nCev64 cref64 i64v : Val i64) (h : FullHdr)
     (sz32 k32 bidx32 mask32 targetCref32 : Val i32)
     (outerJ : Cont [i64, i64, i32]) : Expr Val Cont [Ty.bool] :=
-  vgCevCheckMaskSub hp memBase 0#64 gotMaskAddr nCev64 h.cur_vars h.values h.arena
-    (outerJ, ()) cref64 i64v 0#32 targetCref32 sz32 bidx32 mask32 recAddr k32
+  vgCevCheckMaskSub hp memBase gotMaskAddr nCev64 h.cur_vars h.values h.arena
+    (outerJ, ()) cref64 i64v targetCref32 sz32 bidx32 mask32 recAddr k32
 
 public theorem cev_check_mask_and_scan_wp {Γ : Env}
     (hRd32 : Γ.Has "vg_rd32" vgRd32Spec)

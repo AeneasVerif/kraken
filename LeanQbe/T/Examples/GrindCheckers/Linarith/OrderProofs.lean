@@ -6,8 +6,10 @@ module
 
 public import LeanQbe.T.Examples.GrindCheckers.Linarith.OrderProgram
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # `GrindCheckers.Linarith.OrderProofs`: WP Proofs for Direct C0 Bellman-Ford Solver
@@ -22,30 +24,15 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.GrindCheckers.Linarith
 
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
-open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.GrindCheckers
+open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 
 /-! ## 1. Pure Arithmetic & `decodeEdges` Helpers -/
 
 private theorem toInt_add_of_no_ov (a b : BitVec 64)
     (h : (((a ^^^ (a + b)) &&& (b ^^^ (a + b))) >>> (63 : BitVec 64)) = 0#64) :
-    (a + b).toInt = a.toInt + b.toInt := by
-  have hbit : (((a ^^^ (a + b)) &&& (b ^^^ (a + b))).getLsbD 63) = false := by
-    have h0 := congrArg (fun x : BitVec 64 => x.getLsbD 0) h
-    simpa [BitVec.getLsbD_ushiftRight] using h0
-  have hmsb : ((a.msb ^^ (a + b).msb) && (b.msb ^^ (a + b).msb)) = false := by
-    simpa [BitVec.msb_eq_getLsbD_last, BitVec.getLsbD_and, BitVec.getLsbD_xor] using hbit
-  have ha := BitVec.toInt_eq_msb_cond a
-  have hb := BitVec.toInt_eq_msb_cond b
-  have hs := BitVec.toInt_eq_msb_cond (a + b)
-  have hadd : (a + b).toNat = (a.toNat + b.toNat) % 2 ^ 64 := BitVec.toNat_add a b
-  have ha_lt := a.isLt
-  have hb_lt := b.isLt
-  have hs_lt := (a + b).isLt
-  have ha_msb : a.msb = decide (2 ^ 63 ≤ a.toNat) := BitVec.msb_eq_decide a
-  have hb_msb : b.msb = decide (2 ^ 63 ≤ b.toNat) := BitVec.msb_eq_decide b
-  have hs_msb : (a + b).msb = decide (2 ^ 63 ≤ (a + b).toNat) := BitVec.msb_eq_decide (a + b)
-  cases h1 : a.msb <;> cases h2 : b.msb <;> cases h3 : (a + b).msb <;>
-    simp_all [Bool.xor] <;> omega
+    (a + b).toInt = a.toInt + b.toInt :=
+  Common.bv64_add_no_ovf_toInt a b h
 
 private theorem decodeEdges_length (ws : List (BitVec 64)) :
     ∀ (off n : Nat), (decodeEdges ws off n).length = n
@@ -103,21 +90,6 @@ private theorem distI_set_ne (ds : List (BitVec 64)) {u w : Nat} (hne : w ≠ u)
 
 private theorem toNat_shr3 (x : BitVec 64) : (x >>> (3 : BitVec 64)).toNat = x.toNat / 8 := by
   simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-
-private theorem toNat_mod8_of_and7 (x : BitVec 64) (h : x &&& 7#64 = 0#64) :
-    x.toNat % 8 = 0 := by
-  have h1 := congrArg BitVec.toNat h
-  simp only [BitVec.toNat_and, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod] at h1
-  have h2 : x.toNat &&& 7 = x.toNat % 8 := Nat.and_two_pow_sub_one_eq_mod x.toNat 3
-  omega
-
-private theorem bytes_split_at_ord (a : BitVec 64) (bs : List UInt8) (i : Nat)
-    (hi : i ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64) :
-    bytes a bs = (bytes a (bs.take i) ⋆ bytes (a + BitVec.ofNat 64 i) (bs.drop i)) := by
-  conv => lhs; rw [← List.take_append_drop i bs]
-  rw [show bytes a (bs.take i ++ bs.drop i) = _ from
-    eq_append_At a (bs.take i) (bs.drop i) (by simp; omega), List.length_take_of_le hi]
-  rfl
 
 private theorem bv_and_mask32 (w : BitVec 64) :
     (w &&& 4294967295#64).toNat = w.toNat % 2 ^ 32 := by
@@ -606,16 +578,16 @@ public theorem order_check_unsat_bytes_wp (Γ : Env)
   rintro ⟨probPtr, probLen, auxPtr, auxLen, workPtr, workLen, ⟨⟩⟩ mem Q X
     ⟨pb, ab, wb, R, hm, hpl, hal, hwl, hpb, hab, hwb, hQ⟩
   let wn := wb.length / 8
-  rw [bytes_split_at_ord workPtr wb (8 * wn) (by omega) (by omega)] at hm
+  rw [Common.bytes_split_at workPtr wb (8 * wn) (by omega) (by omega)] at hm
   unfold Func.wp order_check_unsat_bytes_body
   sym =>
     fsteps
     · tactic =>
         have hm0 : (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ bytes workPtr wb ⋆ R) mem := by
-          rw [bytes_split_at_ord workPtr wb (8 * wn) (by omega) (by omega)]; exact hm
+          rw [Common.bytes_split_at workPtr wb (8 * wn) (by omega) (by omega)]; exact hm
         exact hQ 0#64 wb mem rfl hm0 (fun h => absurd h (by decide))
     · ftactic =>
-        have hp8 := toNat_mod8_of_and7 probLen hc
+        have hp8 := Common.toNat_mod8_of_and7 probLen hc
         obtain ⟨pws, hpws, hpbEq⟩ := exists_words (pb.length / 8) pb (by omega)
         obtain ⟨wws, hwws, hwbEq⟩ := exists_words wn (wb.take (8 * wn))
           (by rw [List.length_take]; omega)
@@ -635,7 +607,7 @@ public theorem order_check_unsat_bytes_wp (Γ : Env)
         have hwb'len : wb'.length = wb.length := by
           simp [wb', hlen_w]; omega
         have hm_out : (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ bytes workPtr wb' ⋆ R) m' := by
-          have hsp := bytes_split_at_ord workPtr wb' (8 * wn) (by omega) (by omega)
+          have hsp := Common.bytes_split_at workPtr wb' (8 * wn) (by omega) (by omega)
           have htk : wb'.take (8 * wn) = bytes64 wws' := by
             dsimp only [wb']
             rw [← hlen_w, List.take_left]

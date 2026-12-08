@@ -15,17 +15,8 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+from _common import git_ok  # noqa: E402
 import lean_imports as li  # noqa: E402
-
-
-def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["git", "-C", str(repo), *args],
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=True,
-    )
 
 
 def _init_git_repo(root: Path, files: dict[str, str], msg: str = "base") -> str:
@@ -33,13 +24,13 @@ def _init_git_repo(root: Path, files: dict[str, str], msg: str = "base") -> str:
         p = root / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(txt, encoding="utf-8")
-    _git(root, "init")
-    _git(root, "config", "user.name", "Test")
-    _git(root, "config", "user.email", "test@example.com")
-    _git(root, "config", "commit.gpgsign", "false")
-    _git(root, "add", "-A")
-    _git(root, "commit", "-m", msg)
-    return _git(root, "rev-parse", "HEAD").stdout.strip()
+    git_ok(root, "init")
+    git_ok(root, "config", "user.name", "Test")
+    git_ok(root, "config", "user.email", "test@example.com")
+    git_ok(root, "config", "commit.gpgsign", "false")
+    git_ok(root, "add", "-A")
+    git_ok(root, "commit", "-m", msg)
+    return git_ok(root, "rev-parse", "HEAD").stdout.strip()
 
 
 def _stage_preflight_scripts(root: Path) -> Path:
@@ -184,8 +175,8 @@ class TestPreflightParallelRunnerSemantics(unittest.TestCase):
 
             # Multi-commit history: clean Merge PR commit + clean second commit.
             (root / "LeanQbe/T/Ok.lean").write_text("module\ndef x := 2\n", encoding="utf-8")
-            _git(root, "add", "-A")
-            _git(root, "commit", "-m", "Merge PR #42: clean merge")
+            git_ok(root, "add", "-A")
+            git_ok(root, "commit", "-m", "Merge PR #42: clean merge")
 
             ok_res = subprocess.run(
                 ["bash", str(pf), base_sha],
@@ -209,8 +200,8 @@ class TestPreflightParallelRunnerSemantics(unittest.TestCase):
             (root / "LeanQbe/T/Ok.lean").write_text(
                 "module\nun/- comment -/safe def sneaks : Nat := 0\n", encoding="utf-8"
             )
-            _git(root, "add", "-A")
-            _git(root, "commit", "-m", "sneaky unsafe")
+            git_ok(root, "add", "-A")
+            git_ok(root, "commit", "-m", "sneaky unsafe")
             bad_unsafe = subprocess.run(
                 ["bash", str(pf), base_sha],
                 cwd=str(root), capture_output=True, text=True, timeout=30, check=False,
@@ -219,7 +210,7 @@ class TestPreflightParallelRunnerSemantics(unittest.TestCase):
             self.assertIn("forbidden TCB token `unsafe`", bad_unsafe.stderr)
 
             # Reset clean and test firewall failure propagation (Step 2a).
-            _git(root, "reset", "--hard", "HEAD~1")
+            git_ok(root, "reset", "--hard", "HEAD~1")
             (root / "scripts/check_firewall.py").write_text(
                 "import sys\nprint('FAIL: synthetic firewall leak', file=sys.stderr)\nsys.exit(1)\n",
                 encoding="utf-8",

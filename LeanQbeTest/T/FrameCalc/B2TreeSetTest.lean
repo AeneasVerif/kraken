@@ -6,6 +6,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbeTest.T.FrameCalc.Budget
 import LeanQbe.T.Frontend.C0
 import LeanQbe.T.Frontend.C0.RecordBytesElab
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0
 
 /-!
@@ -157,7 +158,7 @@ theorem bst_init_safe (Γ : Env) (X : XPost) (p : BitVec 64) (R : Mem 64 → Pro
   fsteps
   framecalc
 
-#eval Lean.collectAxioms ``bst_init_safe
+#assert_std3 bst_init_safe
 
 /-! ## Allocator (`onesize_malloc.v`), frame level
 
@@ -240,7 +241,7 @@ theorem Malloc_safe (Γ : Env) (X : XPost) (heap n : BitVec 64) (R : Mem 64 → 
   all_goals ftactic => refine Or.inl ⟨rfl, ?_⟩
   all_goals framecalc
 
-#eval Lean.collectAxioms ``Malloc_safe
+#assert_std3 Malloc_safe
 
 /-! ## `Free` -/
 
@@ -252,7 +253,7 @@ theorem Free_safe (Γ : Env) (X : XPost) (heap p q : BitVec 64) (R : Mem 64 → 
   fsteps
   framecalc
 
-#eval Lean.collectAxioms ``Free_safe
+#assert_std3 Free_safe
 
 /-! ## `bst_alloc_node` (calls `Malloc`) -/
 
@@ -289,7 +290,7 @@ theorem bst_alloc_node_safe (Γ : Env) (X : XPost) (heap : BitVec 64)
   fsteps
   tactic => exact h
 
-#eval Lean.collectAxioms ``bst_alloc_node_safe
+#assert_std3 bst_alloc_node_safe
 
 /-! ## `bst_add` / `bst_remove_max`: loop-body frame obligations
 
@@ -344,8 +345,8 @@ theorem bst_fold_node (p a : BitVec 64) (nd : BstNode) (l r : Tree) (R : Mem 64 
     (cell64 p a ⋆ (tree (.node nd l r) a ⋆ R)) m := by
   framecalc
 
-#eval Lean.collectAxioms ``bst_key_footprint
-#eval Lean.collectAxioms ``bst_fold_node
+#assert_std3 bst_key_footprint
+#assert_std3 bst_fold_node
 
 /-! ## Descending to a child slot
 
@@ -378,9 +379,9 @@ theorem bst_descend_left_rev (heap p a : BitVec 64) (t : Tree) (R : Mem 64 → P
       (allocator heap ⋆ (tree t' x ⋆ (cell (t := .bits 64) a x ⋆ R'))) m := by
   framecalc
 
-#eval Lean.collectAxioms ``bst_descend_left
-#eval Lean.collectAxioms ``bst_descend_right
-#eval Lean.collectAxioms ``bst_descend_left_rev
+#assert_std3 bst_descend_left
+#assert_std3 bst_descend_right
+#assert_std3 bst_descend_left_rev
 
 /-! ## New record-bytes capabilities: full 24B `Malloc → init → Free` & sub-byte + injectivity -/
 
@@ -477,9 +478,9 @@ theorem bst_node_subbyte_and_inj (Γ : Env) (X : XPost) (a : BitVec 64) (nd₁ n
       grind
   · framecalc
 
-#eval Lean.collectAxioms ``Free_bst_node_safe
-#eval Lean.collectAxioms ``Free_bst_node_spec
-#eval Lean.collectAxioms ``bst_alloc_init_and_free_safe
-#eval Lean.collectAxioms ``bst_node_subbyte_and_inj
+#assert_std3 Free_bst_node_safe
+#assert_std3 Free_bst_node_spec
+#assert_std3 bst_alloc_init_and_free_safe
+#assert_std3 bst_node_subbyte_and_inj
 
 end FCB2TreeSetTest

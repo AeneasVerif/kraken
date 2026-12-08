@@ -6,8 +6,10 @@ module
 
 import LeanQbe.T.Examples.GrindCheckers.CommRing.Proc
 import LeanQbe.T.FastInterp.Entry
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.GrindCheckers.CommRing.Proc
 meta import LeanQbe.T.FastInterp.Entry
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Verified C0 `CommRing` Direct Normalizer & Ideal Checker Test Suite (`GrindCommRingTest`)
@@ -277,17 +279,18 @@ theorem crpBv64_fastinterp_ideal_sound {P : Prog}
       SizedBytes.toList_ofByteArray] using hpost
   exact crp_bv64_ideal_sound hpostS hmode ctx hhyps
 
-#print axioms LeanQbe.T.Examples.GrindCheckers.CommRing.crpBv64_moduleOk
-#print axioms LeanQbe.T.Examples.GrindCheckers.CommRing.crpInt_moduleOk
-#print axioms LeanQbe.T.Examples.GrindCheckers.CommRing.crpBv64_callSpec
-#print axioms LeanQbe.T.Examples.GrindCheckers.CommRing.crpInt_callSpec
-#print axioms LeanQbe.T.Examples.GrindCheckers.CommRing.crp_bv64_eq_sound
-#print axioms LeanQbe.T.Examples.GrindCheckers.CommRing.crp_bv64_ideal_sound
-#print axioms LeanQbe.T.Examples.GrindCheckers.CommRing.crp_bv64_unsat_sound
-#print axioms LeanQbe.T.Examples.GrindCheckers.CommRing.crp_eq_sound
-#print axioms LeanQbe.T.Examples.GrindCheckers.CommRing.crp_ideal_eq_sound
-#print axioms LeanQbe.T.Examples.GrindCheckers.CommRing.crp_ideal_unsat_sound
-#print axioms LeanQbeTest.T.GrindCommRingTest.crpInt_fastinterp_eq_sound
-#print axioms LeanQbeTest.T.GrindCommRingTest.crpBv64_fastinterp_ideal_sound
+#assert_std3 LeanQbe.T.Examples.GrindCheckers.CommRing.crpBv64_moduleOk
+#assert_std3 LeanQbe.T.Examples.GrindCheckers.CommRing.crpInt_moduleOk
+#assert_std3 LeanQbe.T.Examples.GrindCheckers.CommRing.crpBv64_callSpec
+#assert_std3 LeanQbe.T.Examples.GrindCheckers.CommRing.crpInt_callSpec
+#assert_std3 LeanQbe.T.Examples.GrindCheckers.CommRing.crp_bv64_eq_sound
+#assert_std3 LeanQbe.T.Examples.GrindCheckers.CommRing.crp_bv64_ideal_sound
+#assert_std3 LeanQbe.T.Examples.GrindCheckers.CommRing.crp_bv64_unsat_sound
+#assert_std3 LeanQbe.T.Examples.GrindCheckers.CommRing.crp_eq_sound
+#assert_std3 LeanQbe.T.Examples.GrindCheckers.CommRing.crp_ideal_eq_sound
+#assert_std3 LeanQbe.T.Examples.GrindCheckers.CommRing.crp_ideal_unsat_sound
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``LeanQbeTest.T.GrindCommRingTest.crpInt_fastinterp_eq_sound,
+  ``LeanQbeTest.T.GrindCommRingTest.crpBv64_fastinterp_ideal_sound]
 end LeanQbeTest.T.GrindCommRingTest

@@ -6,6 +6,7 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers
 import LeanQbe.T.LeanLCNF.LcnfC0Rt
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.PrintQbe
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.LeanLCNF.LcnfC0Containers
 meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers
@@ -283,28 +284,28 @@ meta def isPanic5 (fn : Sym) (a1 a2 a3 a4 a5 : BitVec 64) (m : Mem 64)
 
 /-! ## 4. Strict `std3` Axiom Audits -/
 
-#print axioms rtR2Mod_moduleOk
-#print axioms lcnf_oob_sound
-#print axioms lcnf_ba_empty_sound
-#print axioms lcnf_ba_mk_empty_sound
-#print axioms lcnf_ba_mk_sound
-#print axioms lcnf_ba_get_sound
-#print axioms lcnf_ba_set_sound
-#print axioms lcnf_ba_push_sound
-#print axioms lcnf_ba_cmp_op_sound
-#print axioms lcnf_array_mk_empty_sound
-#print axioms lcnf_array_get_sound
-#print axioms lcnf_array_set_sound
-#print axioms lcnf_array_push_sound
-#print axioms lcnf_array_pop_sound
-#print axioms lcnf_array_swap_sound
-#print axioms nv_lcnf_ba_empty
-#print axioms nv_lcnf_ba_push_excl
-#print axioms nv_lcnf_ba_push_shared
-#print axioms nv_lcnf_ba_set_excl
-#print axioms nv_lcnf_ba_get_and_cmp
-#print axioms nv_lcnf_array_push_excl
-#print axioms nv_lcnf_array_push_shared
-#print axioms nv_lcnf_array_ops_and_oob
+#assert_std3 rtR2Mod_moduleOk
+#assert_std3 lcnf_oob_sound
+#assert_std3 lcnf_ba_empty_sound
+#assert_std3 lcnf_ba_mk_empty_sound
+#assert_std3 lcnf_ba_mk_sound
+#assert_std3 lcnf_ba_get_sound
+#assert_std3 lcnf_ba_set_sound
+#assert_std3 lcnf_ba_push_sound
+#assert_std3 lcnf_ba_cmp_op_sound
+#assert_std3 lcnf_array_mk_empty_sound
+#assert_std3 lcnf_array_get_sound
+#assert_std3 lcnf_array_set_sound
+#assert_std3 lcnf_array_push_sound
+#assert_std3 lcnf_array_pop_sound
+#assert_std3 lcnf_array_swap_sound
+#assert_std3 nv_lcnf_ba_empty
+#assert_std3 nv_lcnf_ba_push_excl
+#assert_std3 nv_lcnf_ba_push_shared
+#assert_std3 nv_lcnf_ba_set_excl
+#assert_std3 nv_lcnf_ba_get_and_cmp
+#assert_std3 nv_lcnf_array_push_excl
+#assert_std3 nv_lcnf_array_push_shared
+#assert_std3 nv_lcnf_array_ops_and_oob
 
 end LeanQbeTest.T.LcnfC0ContainersTest

@@ -119,6 +119,22 @@ theorem packetMatchesDesc_vex3 {p : EncPacket} {isOne isRel : Bool} {d : XedForm
   ⟨⟨ic, false, [0x0F, op2], none, some (!isMem), none, none, true, none, 0, .none⟩,
     1, false, false, false, [.regvR, if isMem then .mem else .regvB]⟩
 
+@[simp] theorem rmGrpDesc_iclass (ic : String) (grp : Nat) (op8 opV : UInt8) (w8 m : Bool) :
+    (rmGrpDesc ic grp op8 opV w8 m).key.iclass = ic := rfl
+
+@[simp] theorem shiftDesc_iclass (ic : String) (grp : Nat) (w8 m cl o : Bool) :
+    (shiftDesc ic grp w8 m cl o).key.iclass = ic := by
+  cases cl <;> cases o <;> rfl
+
+@[simp] theorem doubleShiftDesc_iclass (ic : String) (oc oi : UInt8) (m cl : Bool) :
+    (doubleShiftDesc ic oc oi m cl).key.iclass = ic := rfl
+
+@[simp] theorem bmi2Desc_iclass (ic : String) (pp : Nat) (w64 m : Bool) :
+    (bmi2Desc ic pp w64 m).key.iclass = ic := rfl
+
+@[simp] theorem bitcntDesc_iclass (ic : String) (op2 : UInt8) (m : Bool) :
+    (bitcntDesc ic op2 m).key.iclass = ic := rfl
+
 @[expose] def adxDesc (isO isW64 isMem : Bool) : XedFormDesc :=
   ⟨⟨if isO then "ADOX" else "ADCX", false, [0x0F, 0x38, 0xF6], none, some (!isMem), none,
       if isO then none else some true, isO, some isW64, 0, .none⟩,
@@ -365,8 +381,13 @@ theorem rmMatches_of_fixedW_legacy {p : EncPacket} {d : XedFormDesc} {isOne isRe
     rcases hw32_64 with rfl | rfl
     · exact ⟨hmw ma rfl m hm, hrexw⟩
     · have he := hfin.1.2.2.2.2.2.1 (by simp [hdf, hf64])
-      rw [hsp] at he
-      exact ⟨hmw ma rfl m hm, he.trans (by simp [mkRex?, expectedEosz, width_beq_refl .W64])⟩
+      rw [hsp, hrexw] at he
+      simp only [width_beq_refl .W64, ↓reduceIte, Nat.reduceBEq, Bool.and_false,
+        Bool.false_eq_true] at he
+      have he3 : expectedEosz (.legacy h66 hF3
+          (mkRex? true rBit (rmRexXB (.mem ma)).1 (rmRexXB (.mem ma)).2 false)) = 3 := by
+        simp [mkRex?, expectedEosz]
+      exact ⟨hmw ma rfl m hm, he.trans he3⟩
 
 theorem rmMatches_of_fixedW_vex3 {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
     {env : FieldEnv} {o : XedDecOp} {w : Width} {rm : RegOrMem w} {pRm : Rm}
@@ -901,7 +922,9 @@ theorem encodeBmi2ShiftOp_sound {ic : String} {pp : BitVec 2} {w : Width}
                 ⟨rfl, ho2, hvf.2.2.2.2.1, hvf.2.2.2.2.2⟩
             · exact roleOp_reg_fixedW_matches (role := .reg64N) (resolveReg64_spec hr2)
                 ⟨rfl, ho2, hvf.2.2.2.2.1, hvf.2.2.2.2.2⟩
-          have hpre := prefix_fields_of_final hfin
+          have hpre := prefix_fields_of_final hfin (by
+            simp only [List.mem_cons, List.not_mem_nil, or_false] at hic
+            rcases hic with rfl | rfl | rfl <;> rfl)
           have hoszRep := hpre.2.2.2.2 _ _ _ _ _ _ _ rfl
           exact ⟨hw32_64, _, hxd, rfl, rfl,
             hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2, hoszRep.1, o0, o1, o2, hopsEq,
@@ -1021,7 +1044,7 @@ theorem encodeAdxOp_sound {isO : Bool} {w : Width} {dst : Reg w} {src : RegOrMem
       x.len = (encodePacket p).length ∧ x.iclass = (if isO then "ADOX" else "ADCX") ∧
       x.env.get "ASZ" = 0 ∧ x.env.get "SEG_OVD" = 0 ∧
       x.env.get "LOCK" = 0 ∧ x.env.get "REP" = (if isO then 3 else 0) ∧
-      x.env.get "OSZ" = (if isO then 0 else 1) ∧
+      x.env.get "OSZ" = 0 ∧ x.env.get "PREFIX66" = (if isO then 0 else 1) ∧
       ∃ o0 o1, x.ops.filter (fun o => o.vis != "SUPP") = [o0, o1] ∧
         (∃ nm, o0.reg? = some nm ∧ xedRegMatches dst nm) ∧
         xedFixedRmMatches src o1 x.env pc (encodePacket p).length labels := by
@@ -1050,6 +1073,7 @@ theorem encodeAdxOp_sound {isO : Bool} {w : Width} {dst : Reg w} {src : RegOrMem
         (fun h0 => by simp [pkt] at h0) (fun _ _ _ hs => by simp [pkt] at hs)
         (fun g rm0 hm => by
           simp only [pkt, Option.some.injEq, Prod.mk.injEq] at hm; rw [← hm.2]; exact hvs) hlen
+        (fun _ h0 _ => by cases isO <;> simp [pkt] at h0)
     have hmat : PacketMatchesDesc pkt false false d = true := by
       apply packetMatchesDesc_legacy rfl rfl rfl rfl rfl rfl rfl
       · cases isO <;> rfl
@@ -1089,9 +1113,9 @@ theorem encodeAdxOp_sound {isO : Bool} {w : Width} {dst : Reg w} {src : RegOrMem
     have ho1M := rmMatches_of_fixedW_legacy hfin rfl rfl hw32_64
       (show pkt.spine = .legacy (!isO) isO (mkRex? (w == .W64) (regHi1 rd) (rmRexXB pS).1
         (rmRexXB pS).2 false) from rfl) rfl hs ho1 hmw1 hrip
-    have hpre := prefix_fields_of_final hfin
-    have hoszRep := hpre.2.2.2.1 _ _ _ rfl
-    exact ⟨_, hxd, rfl, rfl, hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2,
-      by rw [hoszRep.1]; cases isO <;> rfl, o0, o1, hopsEq, ho0M, ho1M⟩
+    have hpre := prefix_fields_of_final_adx hfin (by cases isO <;> rfl)
+    have hoszRep := hpre.2.2.2 _ _ _ rfl
+    exact ⟨_, hxd, rfl, rfl, hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2.2,
+      hoszRep.1, by rw [hoszRep.2.1]; cases isO <;> rfl, o0, o1, hopsEq, ho0M, ho1M⟩
 
 end LeanQbe.T.Amd64.AsmV2

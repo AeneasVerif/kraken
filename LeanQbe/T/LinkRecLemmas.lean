@@ -708,6 +708,103 @@ end CompiledRec
   labelsUnique := L.labelsUnique_layoutOf
     (checkCompileRecWithLabels_parts h).2.2 (checkCompileRecWithLabels_parts h).2.1
 
+/-- Metadata-only validity check over pre-evaluated literal `(code, baseBound, stepBound)` for a
+cyclic module, avoiding repeated kernel `compileModuleRec` evaluation. -/
+@[expose] def checkCompileRecLit {D : Type} (label : Sym → D) (progSmall : List D → Bool)
+    (code : List D) (baseBound stepBound : Nat) (fnNames exits : List Sym) : Bool :=
+  checkCompileRecResult label progSmall (.ok (code, baseBound, stepBound)) fnNames exits
+
+/-- Variant of `checkCompileRecLit` checking label uniqueness via `labelsNodup`. -/
+@[expose] def checkCompileRecWithLabelsLit {D : Type} (label : Sym → D)
+    (labelsNodup progSmall : List D → Bool)
+    (code : List D) (baseBound stepBound : Nat) (exits : List Sym) : Bool :=
+  checkCompileRecResultWithLabels label labelsNodup progSmall (.ok (code, baseBound, stepBound))
+    exits
+
+theorem checkCompileRec_of_staged (T : Target) (L : TargetLayout T) (lt : LegalTarget)
+    {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX fuel maxBound : Nat}
+    {fs : List Fn} {hints : List T.toIsa.Hints}
+    {code : List T.Directive} {baseBound stepBound : Nat}
+    (hcm : compileModuleRec T.toIsa lt T.frame.raBytes extCallees exits nX fuel maxBound fs hints =
+      .ok (code, baseBound, stepBound))
+    (hchk : checkCompileRecLit T.frame.label L.progSmall code baseBound stepBound
+      (fs.map Fn.name) exits = true) :
+    checkCompileRec T L lt extCallees exits nX fuel fs hints maxBound = true := by
+  unfold checkCompileRec
+  rw [hcm]
+  exact hchk
+
+theorem checkCompileRecWithLabels_of_staged (T : Target) (L : TargetLayout T) (lt : LegalTarget)
+    {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX fuel maxBound : Nat}
+    {fs : List Fn} {hints : List T.toIsa.Hints}
+    {code : List T.Directive} {baseBound stepBound : Nat}
+    (hcm : compileModuleRec T.toIsa lt T.frame.raBytes extCallees exits nX fuel maxBound fs hints =
+      .ok (code, baseBound, stepBound))
+    (hchk : checkCompileRecWithLabelsLit T.frame.label L.labelsNodup L.progSmall code
+      baseBound stepBound exits = true) :
+    checkCompileRecWithLabels T L lt extCallees exits nX fuel fs hints maxBound = true := by
+  unfold checkCompileRecWithLabels
+  rw [hcm]
+  exact hchk
+
+theorem checkCompileRec_overflow_of_staged (T : Target) (L : TargetLayout T) (lt : LegalTarget)
+    {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX fuel fuel' maxBound : Nat}
+    {fs : List Fn} {hints : List T.toIsa.Hints}
+    {code : List T.Directive} {baseBound stepBound : Nat}
+    (hcm : compileModuleRec T.toIsa lt T.frame.raBytes extCallees exits nX fuel maxBound fs hints =
+      .ok (code, baseBound, stepBound))
+    (hover : Nat.ble (baseBound + fuel' * stepBound) maxBound = false) :
+    checkCompileRec T L lt extCallees exits nX fuel' fs hints maxBound = false := by
+  dsimp only [checkCompileRec, compileModuleRec] at hcm ⊢
+  cases hcol : extCallees.any (fun p => fs.any (fun f => f.name == p.1.1))
+  · simp only [hcol, Bool.false_eq_true, ↓reduceIte] at hcm ⊢
+    cases haux : compileModuleRecAux T.toIsa lt T.frame.raBytes
+        (fs.map (fun f => (f.name, lt.legalSig f.as, lt.legalSig f.rs)))
+        extCallees exits nX fs hints with
+    | error _ => rw [haux] at hcm; cases hcm
+    | ok res =>
+      rcases res with ⟨c', b', s'⟩
+      rw [haux] at hcm
+      dsimp only at hcm ⊢
+      split at hcm
+      · simp only [Except.ok.injEq, Prod.mk.injEq] at hcm
+        rcases hcm with ⟨_, rfl, rfl⟩
+        simp [hover, checkCompileRecResult]
+      · cases hcm
+  · simp [hcol] at hcm
+
+/-- Construct a literal-backed `CompiledRec` bundle from pre-evaluated `(code, baseBound,
+stepBound)` literals, a single `compileModuleRec` kernel proof `hcm`, and a fast metadata check
+`hchk`. -/
+@[expose] def compileRecStaged (T : Target) (L : TargetLayout T) (lt : LegalTarget)
+    (hcl : Rega.LabelClean T.toIsa) (extCallees : List (SigEntry × Nat)) (exits : List Sym)
+    (nX fuel : Nat) (fs : List Fn) (hints : List T.toIsa.Hints) (maxBound : Nat := 2048)
+    (code : List T.Directive) (baseBound stepBound : Nat)
+    (hcm : compileModuleRec T.toIsa lt T.frame.raBytes extCallees exits nX fuel maxBound fs hints =
+      .ok (code, baseBound, stepBound))
+    (hchk : checkCompileRecLit T.frame.label L.progSmall code baseBound stepBound
+      (fs.map Fn.name) exits = true) :
+    CompiledRec T lt extCallees exits nX fuel fs hints maxBound where
+  code := code
+  baseBound := baseBound
+  stepBound := stepBound
+  compileModuleRec_eq := hcm
+  compile_eq := compileRec_of_compileModuleRec hcm
+  bound_le := (compileModuleRec_bounds_le hcm).1
+  maxBound_le := (compileModuleRec_bounds_le hcm).2.1
+  total_ra_le := (compileModuleRec_bounds_le hcm).2.2
+  host := L.layoutOf (code ++ exits.map T.frame.label) (by
+    have hp := checkCompileRecResult_parts hchk
+    unfold extractRecCode at hp
+    exact hp.2.2.2.2)
+  prog_host := L.prog_layoutOf _ _
+  labelsUnique := by
+    have hp := checkCompileRecResult_parts hchk
+    unfold extractRecCode at hp
+    intro i j l hi hj; rw [L.prog_layoutOf _ hp.2.2.2.2] at hi hj
+    exact compileModuleRec_labelsUnique hcl hcm hp.2.2.2.1
+      (by simp only [List.all_append, Bool.and_eq_true]; exact ⟨hp.2.1, hp.2.2.1⟩) i j l hi hj
+
 private theorem compileModuleRec_disjoint {I : Isa} {lt : LegalTarget} {raBytes : Nat}
     {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX fuel maxBound : Nat}
     {fs : List Fn} {hints : List I.Hints} {code : List I.Directive} {base step : Nat}

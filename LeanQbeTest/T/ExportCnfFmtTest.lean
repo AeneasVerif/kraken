@@ -13,6 +13,7 @@ import LeanQbe.T.PrintQbe
 import LeanQbe.T.Legal
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.Kissat.ExportCnfFmt
 meta import LeanQbe.T.Examples.Kissat.ExportCnfFmtProof
 meta import LeanQbe.T.Examples.LratBytes
@@ -366,26 +367,26 @@ end
 
 /-! ## 4. Axiom Audit (`<= std3`) -/
 
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfFmt.kissat_emit_byte_wf
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfFmt.kissat_emit_u64_wf
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfFmt.kissat_emit_dimacs_lit_wf
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfFmt.kissat_emit_dimacs_hdr_wf
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfFmt.exportCnfFmt_fns_wf
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfFmt.exportCnfFmtMod_checkAcyclic
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfFmt.exportCnfFmtMod_namesNodup
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfFmt.natToBytes_eq_natRepr_toUTF8
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfFmt.parseDimacs_emitDimacsBytes_canonical
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfFmt.parseDimacs_emitDimacsBytes
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfFmt.kissat_emit_byte_wp
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfFmt.kissat_emit_u64_wp
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfFmt.kissat_emit_dimacs_lit_wp
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfFmt.kissat_emit_dimacs_hdr_wp
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfFmt.exportCnfFmtEnv_sound
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfFmt.exportCnfFmtEnv_moduleOk
-#print axioms LeanQbe.T.Examples.Kissat.ExportCnfFmt.exportCnfFmtFns_sound_in
-#print axioms LeanQbeTest.T.ExportCnfFmtTest.nv_emit_empty_clause_dimacs
-#print axioms LeanQbeTest.T.ExportCnfFmtTest.nv_emit_small_clause_dimacs
-#print axioms LeanQbeTest.T.ExportCnfFmtTest.nv_emit_u64_max_dryrun
-#print axioms LeanQbeTest.T.ExportCnfFmtTest.nv_emit_hdr_truncated
+#assert_std3 LeanQbe.T.Examples.Kissat.ExportCnfFmt.kissat_emit_byte_wf
+#assert_std3 LeanQbe.T.Examples.Kissat.ExportCnfFmt.kissat_emit_u64_wf
+#assert_std3 LeanQbe.T.Examples.Kissat.ExportCnfFmt.kissat_emit_dimacs_lit_wf
+#assert_std3 LeanQbe.T.Examples.Kissat.ExportCnfFmt.kissat_emit_dimacs_hdr_wf
+#assert_std3 LeanQbe.T.Examples.Kissat.ExportCnfFmt.exportCnfFmt_fns_wf
+#assert_std3 LeanQbe.T.Examples.Kissat.ExportCnfFmt.exportCnfFmtMod_checkAcyclic
+#assert_std3 LeanQbe.T.Examples.Kissat.ExportCnfFmt.exportCnfFmtMod_namesNodup
+#assert_std3 LeanQbe.T.Examples.Kissat.ExportCnfFmt.natToBytes_eq_natRepr_toUTF8
+#assert_std3 LeanQbe.T.Examples.Kissat.ExportCnfFmt.parseDimacs_emitDimacsBytes_canonical
+#assert_std3 LeanQbe.T.Examples.Kissat.ExportCnfFmt.parseDimacs_emitDimacsBytes
+#assert_std3 LeanQbe.T.Examples.Kissat.ExportCnfFmt.kissat_emit_byte_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.ExportCnfFmt.kissat_emit_u64_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.ExportCnfFmt.kissat_emit_dimacs_lit_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.ExportCnfFmt.kissat_emit_dimacs_hdr_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.ExportCnfFmt.exportCnfFmtEnv_sound
+#assert_std3 LeanQbe.T.Examples.Kissat.ExportCnfFmt.exportCnfFmtEnv_moduleOk
+#assert_std3 LeanQbe.T.Examples.Kissat.ExportCnfFmt.exportCnfFmtFns_sound_in
+#assert_std3 LeanQbeTest.T.ExportCnfFmtTest.nv_emit_empty_clause_dimacs
+#assert_std3 LeanQbeTest.T.ExportCnfFmtTest.nv_emit_small_clause_dimacs
+#assert_std3 LeanQbeTest.T.ExportCnfFmtTest.nv_emit_u64_max_dryrun
+#assert_std3 LeanQbeTest.T.ExportCnfFmtTest.nv_emit_hdr_truncated
 
 end LeanQbeTest.T.ExportCnfFmtTest

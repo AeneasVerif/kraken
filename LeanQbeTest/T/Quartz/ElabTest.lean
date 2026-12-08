@@ -12,6 +12,7 @@ import LeanQbe.T.Examples.Quartz.Elab.EnumElab
 import LeanQbe.T.Examples.Quartz.Elab.StructElab
 import LeanQbe.T.Examples.Quartz.Elab.PackageElab
 import LeanQbe.T.Native.Std3Guard
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Quartz Surface DSL & Zero-TCB Monomorphizer Tests (`ElabTest`)
@@ -512,58 +513,55 @@ example : (test_let_record QType.interp QType.interpFn).interp 10#8 = 15#8 := rf
 #assert_std3 LeanQbeTest.T.Quartz.ElabTest.Pixel.ofQ_toQ
 #assert_std3 LeanQbeTest.T.Quartz.ElabTest.Pixel.toQ_ofQ
 #assert_std3 LeanQbeTest.T.Quartz.ElabTest.Pixel.qtype_wf
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.test_pack_pixel_get_interp
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.test_pack_pixel_get_wf
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.PktKind.ofQ_toQ
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.PktKind.toQ_ofQ
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.PktKind.qtype_wf
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.PktHeader.ofQ_toQ
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.PktHeader.toQ_ofQ
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.PktHeader.qtype_wf
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.Packet.ofQ_toQ
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.Packet.toQ_ofQ
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.Packet.qtype_wf
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.packet_swap_route_interp
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.packet_swap_route_wf
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.AluOp.ofQ_toQ
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.AluOp.toQ_ofQ
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.AluReq.ofQ_toQ
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.AluReq.toQ_ofQ
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.AluResp.ofQ_toQ
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.AluResp.toQ_ofQ
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.alu_pkg_interp
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.alu_pkg_wf
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.CounterState.ofQ_toQ
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.CounterState.toQ_ofQ
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.CounterMod_step_interp
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.CounterMod_step_wf
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.CounterMod_bad_0_interp
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.CounterMod_bad_0_wf
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.CounterMod_wf
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.Fifo1State.ofQ_toQ
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.Fifo1State.toQ_ofQ
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.test_fifo_poly_interp
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.test_fifo_poly_wf
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.Fifo1Mod_step_interp
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.Fifo1Mod_step_wf
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.Fifo1Mod_bad_0_interp
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.Fifo1Mod_bad_0_wf
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.Fifo1Mod_wf
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.AccState.ofQ_toQ
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.AccState.toQ_ofQ
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.ParamAcc_step_interp
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.ParamAcc_step_wf
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.ParamAcc_wf
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.param_acc_step_8_interp
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.param_acc_step_8_wf
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.param_acc_step_16_interp
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.param_acc_step_16_wf
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.test_global_polyfn_interp
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.test_global_polyfn_wf
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.ok_cycle
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.test_fn2fns_arity_interp
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.test_fn2fns_arity_wf
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.test_let_record_interp
-#assert_std3 LeanQbeTest.T.Quartz.ElabTest.test_let_record_wf
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``LeanQbeTest.T.Quartz.ElabTest.test_pack_pixel_get_interp,
+  ``LeanQbeTest.T.Quartz.ElabTest.test_pack_pixel_get_wf,
+  ``LeanQbeTest.T.Quartz.ElabTest.PktKind.ofQ_toQ,
+  ``LeanQbeTest.T.Quartz.ElabTest.PktKind.toQ_ofQ,
+  ``LeanQbeTest.T.Quartz.ElabTest.PktKind.qtype_wf,
+  ``LeanQbeTest.T.Quartz.ElabTest.PktHeader.ofQ_toQ,
+  ``LeanQbeTest.T.Quartz.ElabTest.PktHeader.toQ_ofQ,
+  ``LeanQbeTest.T.Quartz.ElabTest.PktHeader.qtype_wf,
+  ``LeanQbeTest.T.Quartz.ElabTest.Packet.ofQ_toQ,
+  ``LeanQbeTest.T.Quartz.ElabTest.Packet.toQ_ofQ,
+  ``LeanQbeTest.T.Quartz.ElabTest.Packet.qtype_wf,
+  ``LeanQbeTest.T.Quartz.ElabTest.packet_swap_route_interp,
+  ``LeanQbeTest.T.Quartz.ElabTest.packet_swap_route_wf,
+  ``LeanQbeTest.T.Quartz.ElabTest.AluOp.ofQ_toQ, ``LeanQbeTest.T.Quartz.ElabTest.AluOp.toQ_ofQ,
+  ``LeanQbeTest.T.Quartz.ElabTest.AluReq.ofQ_toQ,
+  ``LeanQbeTest.T.Quartz.ElabTest.AluReq.toQ_ofQ,
+  ``LeanQbeTest.T.Quartz.ElabTest.AluResp.ofQ_toQ,
+  ``LeanQbeTest.T.Quartz.ElabTest.AluResp.toQ_ofQ,
+  ``LeanQbeTest.T.Quartz.ElabTest.alu_pkg_interp, ``LeanQbeTest.T.Quartz.ElabTest.alu_pkg_wf,
+  ``LeanQbeTest.T.Quartz.ElabTest.CounterState.ofQ_toQ,
+  ``LeanQbeTest.T.Quartz.ElabTest.CounterState.toQ_ofQ,
+  ``LeanQbeTest.T.Quartz.ElabTest.CounterMod_step_interp,
+  ``LeanQbeTest.T.Quartz.ElabTest.CounterMod_step_wf,
+  ``LeanQbeTest.T.Quartz.ElabTest.CounterMod_bad_0_interp,
+  ``LeanQbeTest.T.Quartz.ElabTest.CounterMod_bad_0_wf,
+  ``LeanQbeTest.T.Quartz.ElabTest.CounterMod_wf,
+  ``LeanQbeTest.T.Quartz.ElabTest.Fifo1State.ofQ_toQ,
+  ``LeanQbeTest.T.Quartz.ElabTest.Fifo1State.toQ_ofQ,
+  ``LeanQbeTest.T.Quartz.ElabTest.test_fifo_poly_interp,
+  ``LeanQbeTest.T.Quartz.ElabTest.test_fifo_poly_wf,
+  ``LeanQbeTest.T.Quartz.ElabTest.Fifo1Mod_step_interp,
+  ``LeanQbeTest.T.Quartz.ElabTest.Fifo1Mod_step_wf,
+  ``LeanQbeTest.T.Quartz.ElabTest.Fifo1Mod_bad_0_interp,
+  ``LeanQbeTest.T.Quartz.ElabTest.Fifo1Mod_bad_0_wf,
+  ``LeanQbeTest.T.Quartz.ElabTest.Fifo1Mod_wf, ``LeanQbeTest.T.Quartz.ElabTest.AccState.ofQ_toQ,
+  ``LeanQbeTest.T.Quartz.ElabTest.AccState.toQ_ofQ,
+  ``LeanQbeTest.T.Quartz.ElabTest.ParamAcc_step_interp,
+  ``LeanQbeTest.T.Quartz.ElabTest.ParamAcc_step_wf, ``LeanQbeTest.T.Quartz.ElabTest.ParamAcc_wf,
+  ``LeanQbeTest.T.Quartz.ElabTest.param_acc_step_8_interp,
+  ``LeanQbeTest.T.Quartz.ElabTest.param_acc_step_8_wf,
+  ``LeanQbeTest.T.Quartz.ElabTest.param_acc_step_16_interp,
+  ``LeanQbeTest.T.Quartz.ElabTest.param_acc_step_16_wf,
+  ``LeanQbeTest.T.Quartz.ElabTest.test_global_polyfn_interp,
+  ``LeanQbeTest.T.Quartz.ElabTest.test_global_polyfn_wf,
+  ``LeanQbeTest.T.Quartz.ElabTest.ok_cycle,
+  ``LeanQbeTest.T.Quartz.ElabTest.test_fn2fns_arity_interp,
+  ``LeanQbeTest.T.Quartz.ElabTest.test_fn2fns_arity_wf,
+  ``LeanQbeTest.T.Quartz.ElabTest.test_let_record_interp,
+  ``LeanQbeTest.T.Quartz.ElabTest.test_let_record_wf]
 
 end LeanQbeTest.T.Quartz.ElabTest

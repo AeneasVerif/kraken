@@ -23,6 +23,7 @@ import LeanQbe.T.Std.Alloc.Proofs.Slab.c0_realloc
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Logic.MemLemmas
+meta import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
 
 /-!

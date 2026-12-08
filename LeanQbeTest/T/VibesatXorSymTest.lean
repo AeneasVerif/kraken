@@ -7,9 +7,11 @@ module
 import LeanQbe.T.Examples.Vibesat.Sym.Linked
 import LeanQbe.T.Examples.Vibesat.Xor.Linked
 import LeanQbe.T.PrintCpp
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.Vibesat.Sym.Linked
 meta import LeanQbe.T.Examples.Vibesat.Xor.Linked
 meta import LeanQbe.T.PrintCpp
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # End-to-End `VXG2` ($\mathbb{F}_2$ / Watched-Gauss) & `VSB1` (BreakID Symmetry) Tests
@@ -339,11 +341,12 @@ end LeanQbeTest.T.VibesatXorSymTest
 
 /-! ## 5. Kernel `#print axioms` Audit (`<= std3`) -/
 
-#print axioms LeanQbe.T.Examples.Vibesat.Sym.vsb1HostMod_ok
-#print axioms LeanQbe.T.Examples.Vibesat.Sym.validVsb1LinkedMod_ok
-#print axioms LeanQbe.T.Examples.Vibesat.Sym.hostileVsb1LinkedMod_ok
-#print axioms LeanQbe.T.Examples.Vibesat.Sym.vsb1_runFastInterp_equisat
-#print axioms LeanQbe.T.Examples.Vibesat.Xor.vxg2HostMod_ok
-#print axioms LeanQbe.T.Examples.Vibesat.Xor.validVxg2LinkedMod_ok
-#print axioms LeanQbe.T.Examples.Vibesat.Xor.hostileVxg2LinkedMod_ok
-#print axioms LeanQbe.T.Examples.Vibesat.Xor.vxg2_runFastInterp_sound
+#assert_std3 LeanQbe.T.Examples.Vibesat.Sym.vsb1HostMod_ok
+#assert_std3 LeanQbe.T.Examples.Vibesat.Sym.validVsb1LinkedMod_ok
+#assert_std3 LeanQbe.T.Examples.Vibesat.Sym.hostileVsb1LinkedMod_ok
+#assert_std3 LeanQbe.T.Examples.Vibesat.Xor.vxg2HostMod_ok
+#assert_std3 LeanQbe.T.Examples.Vibesat.Xor.validVxg2LinkedMod_ok
+#assert_std3 LeanQbe.T.Examples.Vibesat.Xor.hostileVxg2LinkedMod_ok
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``LeanQbe.T.Examples.Vibesat.Sym.vsb1_runFastInterp_equisat,
+  ``LeanQbe.T.Examples.Vibesat.Xor.vxg2_runFastInterp_sound]

@@ -5,6 +5,7 @@ import LeanQbe.T.LeanLCNF.Demo
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.PrintQbe
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.LeanLCNF.Lower1
 meta import LeanQbe.T.LeanLCNF.Demo
 meta import LeanQbe.T.PrintCpp
@@ -142,7 +143,7 @@ def metricsLine (tf : TFlatFn) : String :=
 
 /-! ## 3. Axioms -/
 
-#print axioms lcnf_demo_wf
+#assert_std3 lcnf_demo_wf
 
 /-! ## 4. Artifact generator -/
 

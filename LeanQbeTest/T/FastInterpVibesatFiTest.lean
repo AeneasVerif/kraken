@@ -12,6 +12,7 @@ import LeanQbe.T.FastInterp.Compile
 import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.Notation
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.FastInterp.VibesatFi
 meta import LeanQbe.T.Examples.FastInterp.VibesatFiLemmas
 meta import LeanQbe.T.Examples.Vibesat.Wasm.GuestBytes
@@ -20,6 +21,7 @@ meta import LeanQbe.T.FastInterp.Compile
 meta import LeanQbe.T.FastInterp.Mem
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.Notation
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Vibesat FastInterp + Theorem B Test & Axiom Audit Suite (`FastInterpVibesatFiTest`)
@@ -293,55 +295,56 @@ example (A : ArchKissatAbi) [PostPairOk A.T] {maxBG maxBH guestBound : Nat}
 
 /-! ## 5. Single-Line Axiom Audit (`<= std3`, `0` unsafe) -/
 
-#print axioms LeanQbe.T.Examples.FastInterp.vibesat_solve_fi_sig
-#print axioms LeanQbe.T.Examples.FastInterp.vibesat_solve_fi_wf
-#print axioms LeanQbe.T.Examples.FastInterp.vibesat_solve_fi_callsOk
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatFiWrapMod_checkAcyclic
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatFiModOf_externs
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatFiModOf_exits
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatFiModOf_entry_mem
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatFiLinkedModOf_externs
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatFiLinkedModOf_exits
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatFiLinkedModOf_entry_mem
-#print axioms LeanQbe.T.Examples.FastInterp.linkGuestWithHost_eq_vibesatLinkedMod
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatFiLinkedModOf_eq_fiLinked
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatLinkedMod_eq_closed
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatHostFns_no_vibesat_solve_fi
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatLinkedMod_fresh_fi
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatSolveBytesExtern_sig_mem_linked
-#print axioms LeanQbe.T.Examples.FastInterp.vibesat_solve_fi_wp_pass
-#print axioms LeanQbe.T.Examples.FastInterp.vibesat_solve_fi_wp
-#print axioms LeanQbe.T.Examples.FastInterp.vibesat_solve_fi_dual_wp
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatFiModOf_moduleOk
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatFiModOfDual_moduleOk
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatLinkedMod_namesNodup_of_disj
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatLinkedMod_moduleOk
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatFiLinked_moduleOk
-#print axioms LeanQbe.T.Examples.FastInterp.vibesat_solve_fi_base0_wp
-#print axioms LeanQbe.T.Examples.FastInterp.vibesat_solve_fi_base0_detOutcome
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatFi_spec6At
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatFi_verified6
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatFi_runFastInterpRc_sound
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatFi_runFastInterpWith_sound
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatFi_runFastInterpWith_unsat
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatFi_runFastInterpRc_eq_detOutcome
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatFiLinkedModOf_moduleOk
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatFiLinkedModOf_spec6At
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatFiLinkedModOf_verified6
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatFiLinkedModOf_runFastInterpRc_sound
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatFiLinkedModOf_runFastInterpWith_sound
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatFiLinkedModOf_runFastInterpWith_unsat
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatFiLinkedModOf_runFastInterpRc_eq_detOutcome
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatFiRecheckModel_sound
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatHostFns_opsDet
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatLinkedMod_opsDet
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatHostModule_ok_orRun
-#print axioms LeanQbe.T.Examples.FastInterp.vibesat_linked_solve_bytes_fnSpec_orRun
-#print axioms LeanQbe.T.Examples.FastInterp.hdisj_host_of_inl
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatFi_detOutcome_eq_inner
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatFi_runFastInterpWith_eq_inner
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatFi_run_eq_irDet
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatFi_eq_native_zero_work
-#print axioms LeanQbe.T.Examples.FastInterp.vibesatFiLinkedModOf_eq_native_zero_work
+#assert_std3 LeanQbe.T.Examples.FastInterp.vibesat_solve_fi_sig
+#assert_std3 LeanQbe.T.Examples.FastInterp.vibesat_solve_fi_wf
+#assert_std3 LeanQbe.T.Examples.FastInterp.vibesat_solve_fi_callsOk
+#assert_std3 LeanQbe.T.Examples.FastInterp.vibesatFiWrapMod_checkAcyclic
+#assert_std3 LeanQbe.T.Examples.FastInterp.vibesatFiModOf_externs
+#assert_std3 LeanQbe.T.Examples.FastInterp.vibesatFiModOf_exits
+#assert_std3 LeanQbe.T.Examples.FastInterp.vibesatFiModOf_entry_mem
+#assert_std3 LeanQbe.T.Examples.FastInterp.vibesatFiLinkedModOf_externs
+#assert_std3 LeanQbe.T.Examples.FastInterp.vibesatFiLinkedModOf_exits
+#assert_std3 LeanQbe.T.Examples.FastInterp.vibesatFiLinkedModOf_entry_mem
+#assert_std3 LeanQbe.T.Examples.FastInterp.vibesatLinkedMod_namesNodup_of_disj
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``LeanQbe.T.Examples.FastInterp.linkGuestWithHost_eq_vibesatLinkedMod,
+  ``LeanQbe.T.Examples.FastInterp.vibesatFiLinkedModOf_eq_fiLinked,
+  ``LeanQbe.T.Examples.FastInterp.vibesatLinkedMod_eq_closed,
+  ``LeanQbe.T.Examples.FastInterp.vibesatHostFns_no_vibesat_solve_fi,
+  ``LeanQbe.T.Examples.FastInterp.vibesatLinkedMod_fresh_fi,
+  ``LeanQbe.T.Examples.FastInterp.vibesatSolveBytesExtern_sig_mem_linked,
+  ``LeanQbe.T.Examples.FastInterp.vibesat_solve_fi_wp_pass,
+  ``LeanQbe.T.Examples.FastInterp.vibesat_solve_fi_wp,
+  ``LeanQbe.T.Examples.FastInterp.vibesat_solve_fi_dual_wp,
+  ``LeanQbe.T.Examples.FastInterp.vibesatFiModOf_moduleOk,
+  ``LeanQbe.T.Examples.FastInterp.vibesatFiModOfDual_moduleOk,
+  ``LeanQbe.T.Examples.FastInterp.vibesatLinkedMod_moduleOk,
+  ``LeanQbe.T.Examples.FastInterp.vibesatFiLinked_moduleOk,
+  ``LeanQbe.T.Examples.FastInterp.vibesat_solve_fi_base0_wp,
+  ``LeanQbe.T.Examples.FastInterp.vibesat_solve_fi_base0_detOutcome,
+  ``LeanQbe.T.Examples.FastInterp.vibesatFi_spec6At,
+  ``LeanQbe.T.Examples.FastInterp.vibesatFi_verified6,
+  ``LeanQbe.T.Examples.FastInterp.vibesatFi_runFastInterpRc_sound,
+  ``LeanQbe.T.Examples.FastInterp.vibesatFi_runFastInterpWith_sound,
+  ``LeanQbe.T.Examples.FastInterp.vibesatFi_runFastInterpWith_unsat,
+  ``LeanQbe.T.Examples.FastInterp.vibesatFi_runFastInterpRc_eq_detOutcome,
+  ``LeanQbe.T.Examples.FastInterp.vibesatFiLinkedModOf_moduleOk,
+  ``LeanQbe.T.Examples.FastInterp.vibesatFiLinkedModOf_spec6At,
+  ``LeanQbe.T.Examples.FastInterp.vibesatFiLinkedModOf_verified6,
+  ``LeanQbe.T.Examples.FastInterp.vibesatFiLinkedModOf_runFastInterpRc_sound,
+  ``LeanQbe.T.Examples.FastInterp.vibesatFiLinkedModOf_runFastInterpWith_sound,
+  ``LeanQbe.T.Examples.FastInterp.vibesatFiLinkedModOf_runFastInterpWith_unsat,
+  ``LeanQbe.T.Examples.FastInterp.vibesatFiLinkedModOf_runFastInterpRc_eq_detOutcome,
+  ``LeanQbe.T.Examples.FastInterp.vibesatFiRecheckModel_sound,
+  ``LeanQbe.T.Examples.FastInterp.vibesatHostFns_opsDet,
+  ``LeanQbe.T.Examples.FastInterp.vibesatLinkedMod_opsDet,
+  ``LeanQbe.T.Examples.FastInterp.vibesatHostModule_ok_orRun,
+  ``LeanQbe.T.Examples.FastInterp.vibesat_linked_solve_bytes_fnSpec_orRun,
+  ``LeanQbe.T.Examples.FastInterp.hdisj_host_of_inl,
+  ``LeanQbe.T.Examples.FastInterp.vibesatFi_detOutcome_eq_inner,
+  ``LeanQbe.T.Examples.FastInterp.vibesatFi_runFastInterpWith_eq_inner,
+  ``LeanQbe.T.Examples.FastInterp.vibesatFi_run_eq_irDet,
+  ``LeanQbe.T.Examples.FastInterp.vibesatFi_eq_native_zero_work,
+  ``LeanQbe.T.Examples.FastInterp.vibesatFiLinkedModOf_eq_native_zero_work]
 end LeanQbeTest.T.FastInterpVibesatFiTest

@@ -12,8 +12,9 @@ public import LeanQbe.T.Frontend.Hare.Syntax
 Total-correctness weakest-precondition semantics (`Expr.Wp`, `Func.wp`, `Module.Wp`) over
 `Kraken.Mem 64` for Hare Core PHOAS:
 
-- **Strict left-to-right evaluation order** (§6.7.23.6) across `binop`, `call`, `mkTuple`,
-  `mkStruct`, `mkSlice`, `store`, `sliceIndex`, `sliceStore`, and `subslice`.
+- **Strict left-to-right evaluation order** (§6.7.23.6, §6.7.47.12) across `binop`, `call`,
+  `mkTuple`, `mkStruct`, `mkSlice`, `store`, `sliceIndex`, `sliceStore` (`s`, then `i`, then
+  bounds check before evaluating `v`), and `subslice`.
 - **Explicit deterministic aborts (`AbortPost`)** separate from UB (`False`): failed
   `assert`/`abort`, OOB `s[i]` / `s[lo..hi]`, failed `as T` / `as *T`, and failed `!` route
   directly to `A : AbortReason → Mem 64 → Prop` (matching `LeanQbe.T.WP.XPost`).
@@ -23,7 +24,13 @@ Total-correctness weakest-precondition semantics (`Expr.Wp`, `Func.wp`, `Module.
   * Normal exit runs all defers registered in that scope in LIFO order.
   * `yield` / `break` / `continue` unwinds strictly `ds.length - lbl.1` inner defers.
   * `return` / `?` evaluates the return value first, then unwinds all `ds.length` defers.
-  * `abort` / failed `assert` / failed `!` skips **all** defers (§6.7.22).
+  * Calling a `never`-returning function evaluates all call arguments left-to-right, then
+    unwinds all `ds.length` active function-scope defers before entering the callee (§6.7.49.9;
+    inside an active `defer` cleanup `ds` restarts at `[]`, matching §6.7.49.10).
+  * `abort` / failed `assert` skips all defers (§6.7.22). Other runtime aborts (`.indexOob`,
+    `.sliceOob`, `.typeAssertFail`, `.nullCastFail`, `.errorAssertFail`) also skip defers,
+    matching upstream `harec` (`bf2aeec`, `gen_fixed_abort`) against literal §6.7.49.9 (TODO:
+    track upstream spec alignment).
 - **Impredicative Knaster-Tarski `loop` fixed point** (matching `LeanQbe.T.wp` `.group`):
   structurally recursive with zero termination boilerplate, yielding both strong-induction
   `Wp.loop_measure` and compiler-ready `Wp.loop_elim`.
@@ -41,6 +48,9 @@ open LeanQbe.T (Tup TRel)
 
 /-- Normal-completion postcondition for an expression of type `t`. -/
 abbrev Post (t : HareTy) : Type := Val t → Mem 64 → Prop
+
+/-- Canonical vacuous postcondition for `never`-typed expressions (`Val .never = Empty`). -/
+def neverPost : Post .never := fun v _ => nomatch v
 
 /-- Deterministic runtime-abort postcondition (aligned with `LeanQbe.T.XPost`). -/
 abbrev AbortPost : Type := AbortReason → Mem 64 → Prop
@@ -61,6 +71,15 @@ def unwind : Nat → List DeferWp → (Mem 64 → Prop) → Mem 64 → Prop
   | 0, _, K, m => K m
   | _ + 1, [], K, m => K m
   | n + 1, d :: ds, K, m => d (fun m' => unwind n ds K m') m
+
+/-- Unwind active function-scope `defer`s `ds` before `K` iff callee return type `r` is `never`
+(§6.7.49.9–10). Reducible so concrete callee return types reduce definitionally. -/
+@[reducible] def unwindIfNever (r : HareTy) (ds : List DeferWp)
+    (K : Mem 64 → Prop) (m : Mem 64) : Prop :=
+  match r with
+  | .never => unwind ds.length ds K m
+  | .int _ | .bool | .rune | .void | .done | .null | .ptr _ | .nullablePtr _
+  | .slice _ | .err _ | .alias _ _ | .tuple _ | .struct _ _ _ | .tagged _ => K m
 
 /-! ## 2. Weakest-Precondition Semantics (`Expr.Wp`) -/
 
@@ -121,18 +140,23 @@ mutual
               else
                 A .indexOob m₂) R A eI m₁) R A eS m
       | .sliceStore (t := elemTy) eS eI eV =>
+          -- §6.7.26.6, §6.7.47.12: target `s[i]` bounds-checks before RHS `v` is evaluated.
           Expr.Wp ds (fun (s : SliceVal) m₁ =>
             Expr.Wp ds (fun (idx : BitVec 64) m₂ =>
-              Expr.Wp ds (fun v m₃ =>
-                if idx.toNat < s.len.toNat then
+              if idx.toNat < s.len.toNat then
+                Expr.Wp ds (fun v m₃ =>
                   ∃ p, s.data = some p ∧
                     storeOkHare m₃ elemTy
                       (p.addr + BitVec.ofNat 64 (idx.toNat * elemTy.stride)) v ∧
                     Q () (storeMemHare m₃ elemTy
-                      (p.addr + BitVec.ofNat 64 (idx.toNat * elemTy.stride)) v)
-                else
-                  A .indexOob m₃) R A eV m₂) R A eI m₁) R A eS m
+                      (p.addr + BitVec.ofNat 64 (idx.toNat * elemTy.stride)) v)) R A eV m₂
+              else
+                A .indexOob m₂) R A eI m₁) R A eS m
       | .subslice (t := elemTy) eS eLo eHi =>
+          -- NOTE (draft spec §6.7.27.5 vs `harec` divergence): literal §6.7.27.5 states
+          -- sub-slice capacity is `length - L`, whereas `harec` (`5285ed2`, `gen_subslice_info`,
+          -- `tests/08-slices.ha:154-159`) sets capacity to `s.cap - lo`; we match `harec`
+          -- (TODO: track upstream §6.7.27.5 spec fix).
           Expr.Wp ds (fun (s : SliceVal) m₁ =>
             Expr.Wp ds (fun (lo : BitVec 64) m₂ =>
               Expr.Wp ds (fun (hi : BitVec 64) m₃ =>
@@ -177,15 +201,16 @@ mutual
       | .absurd e =>
           Expr.Wp ds (fun (v : Empty) _ => nomatch v) R A e m
       | .defer_ cleanup body =>
-          let d : DeferWp :=
-            fun K m' => Expr.Wp [] (fun _ m'' => K m'') (fun _ m'' => K m'') A cleanup m'
+          let d : DeferWp := fun K m' => Expr.Wp [] (fun _ m'' => K m'') neverPost A cleanup m'
           Expr.Wp (d :: ds) (fun v m' => d (fun m'' => Q v m'') m') R A body m
-      | .call f args =>
+      | .call (r := r) f args =>
+          -- §6.7.49.9: evaluate arguments first; if `r = .never`, unwind active `ds` before `f`.
           ExprList.Wp ds (fun argVals m' =>
-            ∃ (P : Post _) (E : AbortPost),
-              f argVals m' P E ∧
-              (∀ v m'', P v m'' → Q v m'') ∧
-              (∀ a m'', E a m'' → A a m'')) R A args m
+            unwindIfNever r ds (fun m₁ =>
+              ∃ (P : Post r) (E : AbortPost),
+                f argVals m₁ P E ∧
+                (∀ v m'', P v m'' → Q v m'') ∧
+                (∀ a m'', E a m'' → A a m'')) m') R A args m
 
   /-- Strict left-to-right WP for an ordered list of expressions. -/
   def ExprList.Wp : {retTy : HareTy} → {ts : List HareTy} → List DeferWp →
@@ -237,7 +262,8 @@ def Func.wp {as : List HareTy} {r : HareTy} (f : Func as r) : FnSpec as r :=
   Func.wpBody (f Val Label FnSpec)
 
 /-- Acyclic module WP semantics (mirroring `WordLoop.Module.Wp`): each `letFn` introduces
-a sound specification `S` for its body, and exported functions refine `specs`. -/
+a sound specification `S` for its body, and exported functions refine `specs`. Returns `False`
+on cyclic `letMutRec` bindings (use `Module.WpRec` for recursive/mixed modules). -/
 def Module.Wp {exports : List FnSig} :
     Module Val Label FnSpec exports →
     Tup (fun sig : FnSig => FnSpec sig.1 sig.2) exports → Prop
@@ -245,6 +271,7 @@ def Module.Wp {exports : List FnSig} :
       ∃ (S : FnSpec _ _),
         (∀ args m Q A, S args m Q A → Func.wpBody body args m Q A) ∧
         Module.Wp (rest S) specs
+  | .letMutRec _ _ _, _ => False
   | .export_ fns, specs =>
       TRel (fun _ spec f => ∀ args m Q A, spec args m Q A → f args m Q A) specs fns
 
@@ -252,6 +279,61 @@ def Module.Wp {exports : List FnSig} :
 def ClosedModule.Wp {exports : List FnSig} (M : ClosedModule exports)
     (specs : Tup (fun sig : FnSig => FnSpec sig.1 sig.2) exports) : Prop :=
   Module.Wp (M Val Label FnSpec) specs
+
+/-! ## 4. Fuel-Indexed Recursive Module Semantics (`RecFnSpec`, `Expr.WpAt`, `Module.WpRec`) -/
+
+/-- Measure/fuel-indexed Hare function specification (aligned 1-to-1 with `LinkRec.ModuleRecOk`). -/
+abbrev RecFnSpec (as : List HareTy) (r : HareTy) : Type :=
+  Nat → FnSpec as r
+
+/-- Strictly-smaller-fuel projection of `S` available to callers executing at fuel `k`. -/
+def RecFnSpec.below {as : List HareTy} {r : HareTy} (S : RecFnSpec as r) (k : Nat) :
+    FnSpec as r :=
+  fun args m Q A => ∃ k', k' < k ∧ S k' args m Q A
+
+/-- Existentially closed (fuel-erased) specification projection (aligned with `Env.semScc`). -/
+def RecFnSpec.closed {as : List HareTy} {r : HareTy} (S : RecFnSpec as r) : FnSpec as r :=
+  fun args m Q A => ∃ k : Nat, S k args m Q A
+
+/-- Fuel-`k` WP of a `RecFnSpec`-parameterized expression: maps each handle `S ↦ S.below k`
+and delegates directly to `Expr.Wp`, preserving strict left-to-right evaluation, LIFO `defer_`,
+`HF-01` `never`-call unwinding, and `AbortPost` verbatim. -/
+def Expr.WpAt (k : Nat) {retTy t : HareTy} (ds : List DeferWp)
+    (Q : Post t) (R : Post retTy) (A : AbortPost)
+    (e : Expr Val Label RecFnSpec retTy t) (m : Mem 64) : Prop :=
+  Expr.Wp ds Q R A (e.mapFn (fun _ _ S => S.below k)) m
+
+/-- Fuel-`k` function body WP (`ds = []`). -/
+def Func.wpBodyAt (k : Nat) {as : List HareTy} {r : HareTy}
+    (body : Tup Val as → Expr Val Label RecFnSpec r r) : FnSpec as r :=
+  fun args m Q A => Expr.WpAt k [] Q Q A (body args) m
+
+/-- Pointwise fuel-indexed correctness obligation across a mutually recursive `FnBodies` group. -/
+def FnBodies.WpRec : {sigs : List FnSig} →
+    FnBodies Val Label RecFnSpec sigs → FnTup RecFnSpec sigs → Prop
+  | [], .nil, () => True
+  | _ :: _, .cons body rest, (S, Ss) =>
+      (∀ k args m Q A, S k args m Q A → Func.wpBodyAt k body args m Q A) ∧
+      FnBodies.WpRec rest Ss
+
+/-- Fuel-indexed recursive module WP supporting arbitrary mixes of `letFn` and `letMutRec`. -/
+def Module.WpRec {exports : List FnSig} :
+    Module Val Label RecFnSpec exports → FnTup RecFnSpec exports → Prop
+  | .letFn _ body rest, specs =>
+      ∃ (S : RecFnSpec _ _),
+        (∀ k args m Q A, S k args m Q A → Func.wpBodyAt k body args m Q A) ∧
+        Module.WpRec (rest S) specs
+  | .letMutRec _ bodies rest, specs =>
+      ∃ (Ss : FnTup RecFnSpec _),
+        FnBodies.WpRec (bodies Ss) Ss ∧
+        Module.WpRec (rest Ss) specs
+  | .export_ fns, specs =>
+      TRel (fun _ spec f => ∀ k args m Q A, spec k args m Q A → f k args m Q A) specs fns
+
+/-- Recursive WP semantics of a closed Hare Core module. -/
+def ClosedModule.WpRec {exports : List FnSig} (M : ClosedModule exports)
+    (specs : FnTup RecFnSpec exports) : Prop :=
+  Module.WpRec (M Val Label RecFnSpec) specs
 
 end
 

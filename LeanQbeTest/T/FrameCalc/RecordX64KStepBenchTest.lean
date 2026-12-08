@@ -12,6 +12,7 @@ import Kraken.X64.Parser
 import Kraken.X64.Semantics
 meta import Kraken.X64.Semantics
 import Kraken.X64.Sep
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Track C Held Benchmark: Amd64 (X64) `KStep` over C Structs (`record → bytes`)
@@ -239,9 +240,9 @@ theorem x64_outer_dimacs_correct [layout : WellFormedLayout x64_outer_dimacs_pro
   · rfl
   · framecalc
 
-#eval Lean.collectAxioms ``x64_dimacs_upd_correct
-#eval Lean.collectAxioms ``x64_ar_region_correct
-#eval Lean.collectAxioms ``x64_bst_correct
-#eval Lean.collectAxioms ``x64_outer_dimacs_correct
+#assert_std3 x64_dimacs_upd_correct
+#assert_std3 x64_ar_region_correct
+#assert_std3 x64_bst_correct
+#assert_std3 x64_outer_dimacs_correct
 
 end LeanQbeTest.T.FrameCalc.RecordX64KStepBenchTest

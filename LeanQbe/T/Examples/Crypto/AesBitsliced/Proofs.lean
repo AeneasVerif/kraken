@@ -33,7 +33,6 @@ conjoined functional + constant-time specifications (`Func.wp_and_ct_conj`) over
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 4096
 
 public section
 
@@ -181,52 +180,42 @@ private theorem wpGen_loop_break_group {W : Type} {S : ObsSem W} {Γ : WpEnvG W}
 
 private theorem spread32K_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
-    (x : BitVec 64) (k : BitVec 64 → Expr Val (ContG LeakTrace) rs)
-    (hk : wpGen ObsSem.ct Γ Q X (k (spread32Word x)) m tr) :
+    (x : BitVec 64) {k} (hk : wpGen ObsSem.ct Γ Q X (k (spread32Word x)) m tr) :
     wpGen ObsSem.ct Γ Q X (spread32K x k) m tr := by
-  dsimp only [spread32K, spread32Word]
-  repeat refine ⟨rfl, ?_⟩
+  dsimp only [spread32K, spread32Word]; repeat refine ⟨rfl, ?_⟩
   exact hk
 
 private theorem compact32K_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
-    (x : BitVec 64) (k : BitVec 64 → Expr Val (ContG LeakTrace) rs)
-    (hk : wpGen ObsSem.ct Γ Q X (k (compact32Word x)) m tr) :
+    (x : BitVec 64) {k} (hk : wpGen ObsSem.ct Γ Q X (k (compact32Word x)) m tr) :
     wpGen ObsSem.ct Γ Q X (compact32K x k) m tr := by
-  dsimp only [compact32K, compact32Word]
-  repeat refine ⟨rfl, ?_⟩
+  dsimp only [compact32K, compact32Word]; repeat refine ⟨rfl, ?_⟩
   exact hk
 
 private theorem interleaveInK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
-    (lo hi : BitVec 64) (k : BitVec 64 → BitVec 64 → Expr Val (ContG LeakTrace) rs)
+    (lo hi : BitVec 64) {k}
     (hk : let p := interleaveInWords lo hi; wpGen ObsSem.ct Γ Q X (k p.1 p.2) m tr) :
     wpGen ObsSem.ct Γ Q X (interleaveInK lo hi k) m tr := by
   dsimp only [interleaveInK, interleaveInWords]
-  refine spread32K_ct lo _ ⟨rfl, ?_⟩
-  refine spread32K_ct (lo >>> 32) _ ?_
-  refine spread32K_ct hi _ ⟨rfl, ?_⟩
-  refine spread32K_ct (hi >>> 32) _ ⟨rfl, rfl, rfl, rfl, hk⟩
+  exact spread32K_ct lo ⟨rfl, spread32K_ct (lo >>> 32)
+    (spread32K_ct hi ⟨rfl, spread32K_ct (hi >>> 32) ⟨rfl, rfl, rfl, rfl, hk⟩⟩)⟩
 
 private theorem interleaveOutK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
-    (ev od : BitVec 64) (k : BitVec 64 → BitVec 64 → Expr Val (ContG LeakTrace) rs)
+    (ev od : BitVec 64) {k}
     (hk : let p := interleaveOutWords ev od; wpGen ObsSem.ct Γ Q X (k p.1 p.2) m tr) :
     wpGen ObsSem.ct Γ Q X (interleaveOutK ev od k) m tr := by
   dsimp only [interleaveOutK, interleaveOutWords]
-  refine compact32K_ct ev _ ⟨rfl, ?_⟩
-  refine compact32K_ct (ev >>> 8) _ ?_
-  refine compact32K_ct od _ ⟨rfl, ?_⟩
-  refine compact32K_ct (od >>> 8) _ ⟨rfl, rfl, rfl, rfl, hk⟩
+  exact compact32K_ct ev ⟨rfl, compact32K_ct (ev >>> 8)
+    (compact32K_ct od ⟨rfl, compact32K_ct (od >>> 8) ⟨rfl, rfl, rfl, rfl, hk⟩⟩)⟩
 
 private theorem orthoPairK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
-    (d mask a b : BitVec 64) (hd : d.toNat % 64 = d.toNat)
-    (k : BitVec 64 → BitVec 64 → Expr Val (ContG LeakTrace) rs)
+    (d mask a b : BitVec 64) (hd : d.toNat % 64 = d.toNat) {k}
     (hk : let p := orthoPair d.toNat mask a b; wpGen ObsSem.ct Γ Q X (k p.1 p.2) m tr) :
     wpGen ObsSem.ct Γ Q X (orthoPairK d mask a b k) m tr := by
-  dsimp only [orthoPairK]
-  dsimp only [orthoPair] at hk
+  dsimp only [orthoPairK]; dsimp only [orthoPair] at hk
   refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
   change wpGen ObsSem.ct Γ Q X
     (k (a ^^^ (((a >>> (d.toNat % 64) ^^^ b) &&& mask) <<< (d.toNat % 64)))
@@ -235,95 +224,63 @@ private theorem orthoPairK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
 
 private theorem ortho8K_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
-    (q : BsWords)
-    (k : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 →
-         BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Expr Val (ContG LeakTrace) rs)
+    (q : BsWords) {k}
     (hk : let r := ortho8Words q
-          wpGen ObsSem.ct Γ Q X (k r.q0 r.q1 r.q2 r.q3 r.q4 r.q5 r.q6 r.q7) m tr) :
+      wpGen ObsSem.ct Γ Q X (k r.q0 r.q1 r.q2 r.q3 r.q4 r.q5 r.q6 r.q7) m tr) :
     wpGen ObsSem.ct Γ Q X (ortho8K q.q0 q.q1 q.q2 q.q3 q.q4 q.q5 q.q6 q.q7 k) m tr := by
-  dsimp only [ortho8K, ortho8Words]
-  repeat refine orthoPairK_ct _ _ _ _ rfl _ ?_
+  dsimp only [ortho8K, ortho8Words]; repeat refine orthoPairK_ct _ _ _ _ rfl ?_
   exact hk
 
 private theorem bpSboxK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
-    (q : BsWords)
-    (k : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 →
-         BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Expr Val (ContG LeakTrace) rs)
+    (q : BsWords) {k}
     (hk : let r := bpSboxWords q
-          wpGen ObsSem.ct Γ Q X (k r.q0 r.q1 r.q2 r.q3 r.q4 r.q5 r.q6 r.q7) m tr) :
+      wpGen ObsSem.ct Γ Q X (k r.q0 r.q1 r.q2 r.q3 r.q4 r.q5 r.q6 r.q7) m tr) :
     wpGen ObsSem.ct Γ Q X (bpSboxK q.q0 q.q1 q.q2 q.q3 q.q4 q.q5 q.q6 q.q7 k) m tr := by
-  dsimp only [bpSboxK, bpSboxWords]
-  repeat refine ⟨rfl, ?_⟩
+  dsimp only [bpSboxK, bpSboxWords]; repeat refine ⟨rfl, ?_⟩
   exact hk
 
 private theorem shiftRowsWordK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
-    (x : BitVec 64) (k : BitVec 64 → Expr Val (ContG LeakTrace) rs)
-    (hk : wpGen ObsSem.ct Γ Q X (k (shiftRowsWord x)) m tr) :
+    (x : BitVec 64) {k} (hk : wpGen ObsSem.ct Γ Q X (k (shiftRowsWord x)) m tr) :
     wpGen ObsSem.ct Γ Q X (shiftRowsWordK x k) m tr := by
-  dsimp only [shiftRowsWordK, shiftRowsWord]
-  repeat refine ⟨rfl, ?_⟩
+  dsimp only [shiftRowsWordK, shiftRowsWord]; repeat refine ⟨rfl, ?_⟩
   exact hk
 
 private theorem shiftRowsK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
-    (q : BsWords)
-    (k : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 →
-         BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Expr Val (ContG LeakTrace) rs)
+    (q : BsWords) {k}
     (hk : let r := shiftRowsWords q
-          wpGen ObsSem.ct Γ Q X (k r.q0 r.q1 r.q2 r.q3 r.q4 r.q5 r.q6 r.q7) m tr) :
+      wpGen ObsSem.ct Γ Q X (k r.q0 r.q1 r.q2 r.q3 r.q4 r.q5 r.q6 r.q7) m tr) :
     wpGen ObsSem.ct Γ Q X (shiftRowsK q.q0 q.q1 q.q2 q.q3 q.q4 q.q5 q.q6 q.q7 k) m tr := by
-  dsimp only [shiftRowsK, shiftRowsWords]
-  refine shiftRowsWordK_ct q.q0 _ ?_
-  refine shiftRowsWordK_ct q.q1 _ ?_
-  refine shiftRowsWordK_ct q.q2 _ ?_
-  refine shiftRowsWordK_ct q.q3 _ ?_
-  refine shiftRowsWordK_ct q.q4 _ ?_
-  refine shiftRowsWordK_ct q.q5 _ ?_
-  refine shiftRowsWordK_ct q.q6 _ ?_
-  refine shiftRowsWordK_ct q.q7 _ hk
+  dsimp only [shiftRowsK, shiftRowsWords]; repeat refine shiftRowsWordK_ct _ ?_
+  exact hk
 
 private theorem mixColumnsK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
-    (q : BsWords)
-    (k : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 →
-         BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Expr Val (ContG LeakTrace) rs)
+    (q : BsWords) {k}
     (hk : let r := mixColumnsWords q
-          wpGen ObsSem.ct Γ Q X (k r.q0 r.q1 r.q2 r.q3 r.q4 r.q5 r.q6 r.q7) m tr) :
+      wpGen ObsSem.ct Γ Q X (k r.q0 r.q1 r.q2 r.q3 r.q4 r.q5 r.q6 r.q7) m tr) :
     wpGen ObsSem.ct Γ Q X (mixColumnsK q.q0 q.q1 q.q2 q.q3 q.q4 q.q5 q.q6 q.q7 k) m tr := by
-  dsimp only [mixColumnsK, mixColumnsWords]
-  repeat refine ⟨rfl, ?_⟩
+  dsimp only [mixColumnsK, mixColumnsWords]; repeat refine ⟨rfl, ?_⟩
   exact hk
 
 private theorem gf128StepK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
-    (xh xl vh vl zh zl : BitVec 64)
-    (k : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 →
-         Expr Val (ContG LeakTrace) rs)
+    (xh xl vh vl zh zl : BitVec 64) {k}
     (hk : let (xh', xl', vh', vl', zh', zl') := gf128StepWords xh xl vh vl zh zl
           wpGen ObsSem.ct Γ Q X (k xh' xl' vh' vl' zh' zl') m tr) :
     wpGen ObsSem.ct Γ Q X (gf128StepK xh xl vh vl zh zl k) m tr := by
-  dsimp only [gf128StepK, gf128StepWords]
-  repeat refine ⟨rfl, ?_⟩
+  dsimp only [gf128StepK, gf128StepWords]; repeat refine ⟨rfl, ?_⟩
   exact hk
 
 private theorem gf128Step8K_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
-    (xh xl vh vl zh zl : BitVec 64)
-    (k : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 →
-         Expr Val (ContG LeakTrace) rs)
+    (xh xl vh vl zh zl : BitVec 64) {k}
     (hk : ∀ a b c d e f, wpGen ObsSem.ct Γ Q X (k a b c d e f) m tr) :
     wpGen ObsSem.ct Γ Q X (gf128Step8K xh xl vh vl zh zl k) m tr := by
-  dsimp only [gf128Step8K]
-  refine gf128StepK_ct _ _ _ _ _ _ _ ?_
-  refine gf128StepK_ct _ _ _ _ _ _ _ ?_
-  refine gf128StepK_ct _ _ _ _ _ _ _ ?_
-  refine gf128StepK_ct _ _ _ _ _ _ _ ?_
-  refine gf128StepK_ct _ _ _ _ _ _ _ ?_
-  refine gf128StepK_ct _ _ _ _ _ _ _ ?_
-  refine gf128StepK_ct _ _ _ _ _ _ _ ?_
-  refine gf128StepK_ct _ _ _ _ _ _ _ (hk _ _ _ _ _ _)
+  dsimp only [gf128Step8K]; repeat refine gf128StepK_ct _ _ _ _ _ _ ?_
+  exact hk _ _ _ _ _ _
 
 private theorem load8K_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
@@ -334,28 +291,19 @@ private theorem load8K_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     (hk : wpGen ObsSem.ct Γ Q X (k w0 w1 w2 w3 w4 w5 w6 w7) m (tr ++ load8Leak p)) :
     wpGen ObsSem.ct Γ Q X (load8K p k) m tr := by
   dsimp only [load8K]
-  have l0 := load_word8Array (i := 0) (by simp) hm
-  have l1 := load_word8Array (i := 1) (by simp) hm
-  have l2 := load_word8Array (i := 2) (by simp) hm
-  have l3 := load_word8Array (i := 3) (by simp) hm
-  have l4 := load_word8Array (i := 4) (by simp) hm
-  have l5 := load_word8Array (i := 5) (by simp) hm
-  have l6 := load_word8Array (i := 6) (by simp) hm
-  have l7 := load_word8Array (i := 7) (by simp) hm
-  simp only [Nat.mul_zero, BitVec.add_zero, List.getElem_cons_zero,
-    List.getElem_cons_succ] at l0 l1 l2 l3 l4 l5 l6 l7
-  refine ⟨w0, l0, rfl, w1, l1, rfl, w2, l2, rfl, w3, l3, rfl, w4, l4, rfl,
-    w5, l5, rfl, w6, l6, rfl, w7, l7, ?_⟩
+  let ws := [w0, w1, w2, w3, w4, w5, w6, w7]
+  have hld : ∀ i (hi : i < ws.length),
+      loadVal m i64 (p + BitVec.ofNat 64 (8 * i)) = some (ws[i]'hi) :=
+    fun i hi => load_word8Array (i := i) hi hm
+  refine ⟨w0, by simpa [ws] using hld 0 (by simp [ws]), rfl,
+    w1, hld 1 (by simp [ws]), rfl, w2, hld 2 (by simp [ws]), rfl, w3, hld 3 (by simp [ws]), rfl,
+    w4, hld 4 (by simp [ws]), rfl, w5, hld 5 (by simp [ws]), rfl, w6, hld 6 (by simp [ws]), rfl,
+    w7, hld 7 (by simp [ws]), ?_⟩
   change wpGen ObsSem.ct Γ Q X (k w0 w1 w2 w3 w4 w5 w6 w7) m
     ((((((((tr ++ [.load i64 p]) ++ [.load i64 (p + 8)]) ++ [.load i64 (p + 16)]) ++
       [.load i64 (p + 24)]) ++ [.load i64 (p + 32)]) ++ [.load i64 (p + 40)]) ++
       [.load i64 (p + 48)]) ++ [.load i64 (p + 56)])
-  have htr :
-      ((((((((tr ++ [.load i64 p]) ++ [.load i64 (p + 8)]) ++ [.load i64 (p + 16)]) ++
-        [.load i64 (p + 24)]) ++ [.load i64 (p + 32)]) ++ [.load i64 (p + 40)]) ++
-        [.load i64 (p + 48)]) ++ [.load i64 (p + 56)]) = tr ++ load8Leak p := by
-    simp [load8Leak, List.append_assoc]
-  rwa [htr]
+  simpa [load8Leak, List.append_assoc] using hk
 
 private theorem store8K_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
@@ -369,38 +317,26 @@ private theorem store8K_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
   rcases old with _ | ⟨o0, _ | ⟨o1, _ | ⟨o2, _ | ⟨o3, _ | ⟨o4, _ | ⟨o5, _ | ⟨o6, _ | ⟨o7,
     _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;> simp at hold
   dsimp only [store8K]
+  have hst : ∀ {i : Nat} {v : Val i64} {xs : List (BitVec 64)} {m' : Mem 64}
+      {k' : Expr Val (ContG LeakTrace) rs} {tr' : LeakTrace},
+      i < xs.length → (word8Array p xs ⋆ R) m' →
+      (∀ m'', (word8Array p (xs.set i v) ⋆ R) m'' →
+        wpGen ObsSem.ct Γ Q X k' m'' (tr' ++ [.store i64 (p + BitVec.ofNat 64 (8 * i))])) →
+      wpGen ObsSem.ct Γ Q X
+        (.store (t := i64) (.var v) (.var (p + BitVec.ofNat 64 (8 * i))) k') m' tr' := by
+    intro i v xs m' k' tr' hi hm' hk'
+    obtain ⟨ok, hm''⟩ := store_word8Array (i := i) v hi hm'
+    exact ⟨ok, hk' _ hm''⟩
   obtain ⟨ok0, hm0⟩ := store_word8Array (i := 0) v0 (by simp) hm
   simp only [Nat.mul_zero, BitVec.add_zero, List.set_cons_zero] at ok0 hm0
-  refine ⟨ok0, rfl, ?_⟩
-  obtain ⟨ok1, hm1⟩ := store_word8Array (i := 1) v1 (by simp) hm0
-  simp only [List.set_cons_succ, List.set_cons_zero] at ok1 hm1
-  refine ⟨ok1, rfl, ?_⟩
-  obtain ⟨ok2, hm2⟩ := store_word8Array (i := 2) v2 (by simp) hm1
-  simp only [List.set_cons_succ, List.set_cons_zero] at ok2 hm2
-  refine ⟨ok2, rfl, ?_⟩
-  obtain ⟨ok3, hm3⟩ := store_word8Array (i := 3) v3 (by simp) hm2
-  simp only [List.set_cons_succ, List.set_cons_zero] at ok3 hm3
-  refine ⟨ok3, rfl, ?_⟩
-  obtain ⟨ok4, hm4⟩ := store_word8Array (i := 4) v4 (by simp) hm3
-  simp only [List.set_cons_succ, List.set_cons_zero] at ok4 hm4
-  refine ⟨ok4, rfl, ?_⟩
-  obtain ⟨ok5, hm5⟩ := store_word8Array (i := 5) v5 (by simp) hm4
-  simp only [List.set_cons_succ, List.set_cons_zero] at ok5 hm5
-  refine ⟨ok5, rfl, ?_⟩
-  obtain ⟨ok6, hm6⟩ := store_word8Array (i := 6) v6 (by simp) hm5
-  simp only [List.set_cons_succ, List.set_cons_zero] at ok6 hm6
-  refine ⟨ok6, rfl, ?_⟩
-  obtain ⟨ok7, hm7⟩ := store_word8Array (i := 7) v7 (by simp) hm6
-  simp only [List.set_cons_succ, List.set_cons_zero] at ok7 hm7
-  refine ⟨ok7, ?_⟩
-  have hk7 := hk _ hm7
-  have htr :
-      ((((((((tr ++ [.store i64 p]) ++ [.store i64 (p + 8)]) ++ [.store i64 (p + 16)]) ++
-        [.store i64 (p + 24)]) ++ [.store i64 (p + 32)]) ++ [.store i64 (p + 40)]) ++
-        [.store i64 (p + 48)]) ++ [.store i64 (p + 56)]) = tr ++ store8Leak p := by
-    simp [store8Leak, List.append_assoc]
-  rw [← htr] at hk7
-  exact hk7
+  refine ⟨ok0, rfl, hst (i := 1) (by simp) hm0 fun _ hm1 => ⟨rfl,
+    hst (i := 2) (by simp) hm1 fun _ hm2 => ⟨rfl,
+    hst (i := 3) (by simp) hm2 fun _ hm3 => ⟨rfl,
+    hst (i := 4) (by simp) hm3 fun _ hm4 => ⟨rfl,
+    hst (i := 5) (by simp) hm4 fun _ hm5 => ⟨rfl,
+    hst (i := 6) (by simp) hm5 fun _ hm6 => ⟨rfl,
+    hst (i := 7) (by simp) hm6 fun m7 hm7 => ?_⟩⟩⟩⟩⟩⟩⟩
+  simpa [store8Leak, List.set, List.append_assoc, Arg.val] using hk m7 hm7
 
 private theorem xorRkMemK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
@@ -452,6 +388,39 @@ private theorem ct_let_bswap64 {Γ : WpEnvG LeakTrace} {rs : List Ty}
         ∀ m', Q () m' (tr ++ aesEncrypt4RoundsLeak out_ptr rk_buf pt_ptr mid.length)
   | _, _, _, _, _, _, _, _ => False
 
+private theorem wp_and_ct_of {as rs : List Ty} {Γ : Env} {Γ_ct : WpEnvG LeakTrace}
+    {f : Func as rs} (hwf : f.Wf) {args : Tup Val as} {m : Mem 64}
+    {Q : Post rs} {L : LeakTrace}
+    (hwp : f.wp Γ args m Q (fun _ _ _ _ => False))
+    (hct : f.wpGen ObsSem.ct Γ_ct args m [] (fun _ _ tr => tr = L) (fun _ _ _ _ _ => False)) :
+    f.wpGen (ObsSem.plain.prod ObsSem.ct) ((WpEnvG.ofEnv Γ).Prod Γ_ct) args m ((), [])
+      (fun v m' wt => Q v m' ∧ wt.2 = L) (fun _ _ _ _ _ => False) :=
+  Func.wpGen_conseq (ObsSem.prod_mono ObsSem.plain_mono ObsSem.ct_mono)
+    (fun _ _ _ _ _ _ _ _ h => h) hwf
+    (fun _ _ _ h => h) (fun _ _ _ _ _ ⟨hf, _⟩ => False.elim hf)
+    (Func.wp_and_ct_conj hwf hwp hct)
+
+private theorem ct_countdown_branch {Ptrue Pfalse : Prop} {n : Nat}
+    (hn1 : 1 ≤ n) (hnLt : n < 2 ^ 64)
+    (hCont : ∀ k, n = k + 2 → (BitVec.ofNat 64 n - 1 != 0) = true →
+      BitVec.ofNat 64 n - 1 = BitVec.ofNat 64 (k + 1) → Ptrue)
+    (hDone : n = 1 → (BitVec.ofNat 64 n - 1 != 0) = false → Pfalse) :
+    ((BitVec.ofNat 64 n - 1 != 0) = true → Ptrue) ∧
+    ((BitVec.ofNat 64 n - 1 != 0) = false → Pfalse) := by
+  have hsub : BitVec.ofNat 64 n - (1 : BitVec 64) = BitVec.ofNat 64 (n - 1) := by
+    apply BitVec.eq_of_toNat_eq; simp; omega
+  have hnz : ∀ k, k + 1 < 2 ^ 64 → BitVec.ofNat 64 (k + 1) ≠ 0 := fun k hk hz => by
+    have := congrArg BitVec.toNat hz; simp [Nat.mod_eq_of_lt hk] at this
+  refine ⟨fun hne => ?_, fun heq => ?_⟩
+  · rcases n with _ | _ | k
+    · omega
+    · exact absurd rfl (bne_iff_ne.mp hne)
+    · exact hCont k rfl hne hsub
+  · rcases n with _ | _ | k
+    · omega
+    · exact hDone rfl heq
+    · exact absurd (by rw [hsub] at heq; exact bne_eq_false_iff_eq.mp heq) (hnz k (by omega))
+
 /-- **1. SmoothCT Unary DOIT Constant-Time for `$aes_sub_word_ct` (`<= std3`)**:
 zero memory accesses, zero branches (`pubLeak = []`), independent of secret word `w`. -/
 theorem aesSubWordCt_isCT (Γ : WpEnvG LeakTrace) (m₀ : Mem 64) :
@@ -464,11 +433,11 @@ theorem aesSubWordCt_isCT (Γ : WpEnvG LeakTrace) (m₀ : Mem 64) :
   intro _ w tr₀ _
   dsimp only [Func.wpGen, aesSubWordCtFn]
   refine ⟨rfl, rfl, ?_⟩
-  refine interleaveInK_ct _ _ _ ?_
-  refine ortho8K_ct ⟨_, 0, 0, 0, _, 0, 0, 0⟩ _ ?_
-  refine bpSboxK_ct _ _ ?_
-  refine ortho8K_ct _ _ ?_
-  refine interleaveOutK_ct _ _ _ ⟨rfl, ?_⟩
+  refine interleaveInK_ct _ _ ?_
+  refine ortho8K_ct ⟨_, 0, 0, 0, _, 0, 0, 0⟩ ?_
+  refine bpSboxK_ct _ ?_
+  refine ortho8K_ct _ ?_
+  refine interleaveOutK_ct _ _ ⟨rfl, ?_⟩
   dsimp only [wpGen]; simp
 
 /-- Two-run noninterference for `$aes_sub_word_ct` (`<= std3`). -/
@@ -487,14 +456,19 @@ theorem aesSubWordCt_wp_and_ct (Γ : Env) (Γ_ct : WpEnvG LeakTrace) (w : BitVec
       (fun (r, ()) m' wt =>
         (r = (subWord (w.setWidth 32)).setWidth 64 ∧ m' = m) ∧ wt.2 = [])
       (fun _ _ _ _ _ => False) := by
-  have hwp := aesSubWordCtFn_wp Γ (w, ()) m
-    (fun (r, ()) m' => r = (subWord (w.setWidth 32)).setWidth 64 ∧ m' = m)
-    (fun _ _ _ _ => False) ⟨rfl, rfl⟩
-  have hcomb := Func.wp_and_ct_conj aesSubWordCtFn_wf hwp
-    (by simpa using aesSubWordCt_isCT Γ_ct m () w [] trivial)
-  exact Func.wpGen_conseq (ObsSem.prod_mono ObsSem.plain_mono ObsSem.ct_mono)
-    (fun _ _ _ _ _ _ _ _ h => h) aesSubWordCtFn_wf
-    (fun _ _ _ h => h) (fun _ _ _ _ _ ⟨hf, _⟩ => False.elim hf) hcomb
+  have hgen : ∀ (f : Func aesSubWordCtFn.as aesSubWordCtFn.rs), Func.Wf f →
+      (∀ args m Q X, aesSubWordCtSpec args m Q X → f.wp Γ args m Q X) →
+      (∀ m, Func.IsCT (Pub := Unit) (Sec := BitVec 64)
+        Γ_ct f (fun _ w => (w, ())) (fun _ _ => m) (fun _ _ => True) (fun _ => [])) →
+      f.wpGen (ObsSem.plain.prod ObsSem.ct) ((WpEnvG.ofEnv Γ).Prod Γ_ct) (w, ()) m ((), [])
+        (fun (r, ()) m' wt =>
+          (r = (subWord (w.setWidth 32)).setWidth 64 ∧ m' = m) ∧ wt.2 = [])
+        (fun _ _ _ _ _ => False) := fun f hwf hwp hct =>
+    wp_and_ct_of hwf
+      (hwp (w, ()) m (fun (r, ()) m' => r = (subWord (w.setWidth 32)).setWidth 64 ∧ m' = m)
+        (fun _ _ _ _ => False) ⟨rfl, rfl⟩)
+      (by simpa using hct m () w [] trivial)
+  exact hgen aesSubWordCtFn.body aesSubWordCtFn_wf (@aesSubWordCtFn_wp Γ) (aesSubWordCt_isCT Γ_ct)
 
 /-- Secret state bundle for `$aes_sbox_bs(q_ptr)`. -/
 structure SboxBsSec where
@@ -515,7 +489,7 @@ theorem aesSboxBs_isCT (Γ : WpEnvG LeakTrace) :
   dsimp only [Func.wpGen, aesSboxBsFn]
   refine load8K_ct q_ptr sec.q.q0 sec.q.q1 sec.q.q2 sec.q.q3
     sec.q.q4 sec.q.q5 sec.q.q6 sec.q.q7 hm _ ?_
-  refine bpSboxK_ct sec.q _ ?_
+  refine bpSboxK_ct sec.q ?_
   refine store8K_ct q_ptr _ _ _ _ _ _ _ _ sec.q.toList rfl hm _ fun _ _ => ?_
   simp [wpGen, List.append_assoc]
 
@@ -541,13 +515,9 @@ theorem aesSboxBs_wp_and_ct (Γ : Env) (Γ_ct : WpEnvG LeakTrace)
         (word8Array q_ptr
           (encode4Blocks (subBytes b0) (subBytes b1) (subBytes b2) (subBytes b3)).toList ⋆ R) m' ∧
         wt.2 = load8Leak q_ptr ++ store8Leak q_ptr)
-      (fun _ _ _ _ _ => False) := by
-  have hcomb := Func.wp_and_ct_conj aesSboxBsFn_wf
-    (aesSboxBsFn_wp_blocks Γ q_ptr b0 b1 b2 b3 R m hm)
+      (fun _ _ _ _ _ => False) :=
+  wp_and_ct_of aesSboxBsFn_wf (aesSboxBsFn_wp_blocks Γ q_ptr b0 b1 b2 b3 R m hm)
     (by simpa using aesSboxBs_isCT Γ_ct q_ptr ⟨encode4Blocks b0 b1 b2 b3, R, m⟩ [] hm)
-  exact Func.wpGen_conseq (ObsSem.prod_mono ObsSem.plain_mono ObsSem.ct_mono)
-    (fun _ _ _ _ _ _ _ _ h => h) aesSboxBsFn_wf
-    (fun _ _ _ h => h) (fun _ _ _ _ _ ⟨hf, _⟩ => False.elim hf) hcomb
 
 /-- Secret state bundle for `$aes_store_rk_bs(rk_dst, w01, w23)`. -/
 structure StoreRkSec where
@@ -567,8 +537,8 @@ theorem aesStoreRkBs_isCT (Γ : WpEnvG LeakTrace) :
       (fun rk_dst => store8Leak rk_dst) := by
   rintro rk_dst sec tr₀ ⟨hold, hm⟩
   dsimp only [Func.wpGen, aesStoreRkBsFn]
-  refine interleaveInK_ct sec.w01 sec.w23 _ ?_
-  refine ortho8K_ct ⟨_, _, _, _, _, _, _, _⟩ _ ?_
+  refine interleaveInK_ct sec.w01 sec.w23 ?_
+  refine ortho8K_ct ⟨_, _, _, _, _, _, _, _⟩ ?_
   refine store8K_ct rk_dst _ _ _ _ _ _ _ _ sec.old hold hm _ fun _ _ => ?_
   rfl
 
@@ -653,10 +623,22 @@ private theorem callStoreRk_ct_step {rs : List Ty}
   rw [henc] at hmComb
   exact hk m' hmComb
 
+private theorem callSubWord_ct_step {rs : List Ty}
+    {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
+    (w : BitVec 64) {k : Tup Val [i64] → Expr Val (ContG LeakTrace) rs}
+    (hk : ∀ sw : BitVec 64,
+      wpGen ObsSem.ct aesBitslicedCtEnv Q X (k (sw, ())) m (tr ++ [.call "aes_sub_word_ct"])) :
+    wpGen ObsSem.ct aesBitslicedCtEnv Q X
+      (.call "aes_sub_word_ct" (as := [i64]) (bs := [i64]) (.var w, ()) k) m tr :=
+  ⟨fun _ m1 tr1 => m1 = m ∧ tr1 = tr ++ [.call "aes_sub_word_ct"],
+    fun _ _ _ _ _ => False, fun _ => ⟨rfl, rfl⟩,
+    fun ⟨sw, ⟨⟩⟩ _ _ ⟨hm1, htr1⟩ => hm1 ▸ htr1 ▸ hk sw,
+    fun _ _ _ _ _ hf => False.elim hf⟩
+
 private theorem keyStepStore_ct {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
     (rk_buf : BitVec 64) (done : List AesBlock) (remCount : Nat) (remOld : List (BitVec 64))
-    (rcon : BitVec 64) (w0 w1 w2 w3 : BitVec 64) {R : Mem 64 → Prop}
+    (rcon w0 w1 w2 w3 : BitVec 64) {R : Mem 64 → Prop}
     (hfit : 64 * (done.length + (remCount + 1)) ≤ 2 ^ 64)
     (hrem : remOld.length = 8 * (remCount + 1))
     (hm : (word8Array rk_buf (encodeRks done) ⋆
@@ -669,25 +651,18 @@ private theorem keyStepStore_ct {rs : List Ty}
         (tr ++ ([.call "aes_sub_word_ct", .call "aes_store_rk_bs"] ++
           store8Leak (rk_buf + BitVec.ofNat 64 (64 * done.length))))) :
     wpGen ObsSem.ct aesBitslicedCtEnv Q X
-      (aes128KeyStepStoreK rk_buf (BitVec.ofNat 64 (64 * done.length)) rcon
-        w0 w1 w2 w3 k) m tr := by
+      (aes128KeyStepStoreK rk_buf (BitVec.ofNat 64 (64 * done.length)) rcon w0 w1 w2 w3 k) m
+      tr := by
   dsimp only [aes128KeyStepStoreK, callStoreRk4K]
-  refine ⟨rfl, rfl, rfl, rfl, rfl, ?_⟩
-  refine ⟨fun _ m1 tr1 => m1 = m ∧ tr1 = tr ++ [.call "aes_sub_word_ct"],
-    fun _ _ _ _ _ => False,
-    fun _ => ⟨rfl, rfl⟩,
-    fun ⟨sw, ⟨⟩⟩ m1 tr1 ⟨hm1, htr1⟩ => ?_,
-    fun _ _ _ _ _ hf => False.elim hf⟩
-  subst hm1; subst htr1
-  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
-  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
+  refine ⟨rfl, rfl, rfl, rfl, rfl, callSubWord_ct_step _ fun _ => ?_⟩
+  repeat refine ⟨rfl, ?_⟩
   refine callStoreRk_ct_step rk_buf done remCount remOld _ _ hfit hrem hm _ fun m' hm' => ?_
   simpa only [List.append_assoc, List.singleton_append] using hk _ _ _ _ _ m' hm'
 
 private theorem keyStep256A_ct {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
     (rk_buf : BitVec 64) (done : List AesBlock) (remCount : Nat) (remOld : List (BitVec 64))
-    (rcon : BitVec 64) (w0 w1 w2 w3 w7 : BitVec 64) {R : Mem 64 → Prop}
+    (rcon w0 w1 w2 w3 w7 : BitVec 64) {R : Mem 64 → Prop}
     (hfit : 64 * (done.length + (remCount + 1)) ≤ 2 ^ 64)
     (hrem : remOld.length = 8 * (remCount + 1))
     (hm : (word8Array rk_buf (encodeRks done) ⋆
@@ -700,18 +675,11 @@ private theorem keyStep256A_ct {rs : List Ty}
         (tr ++ ([.call "aes_sub_word_ct", .call "aes_store_rk_bs"] ++
           store8Leak (rk_buf + BitVec.ofNat 64 (64 * done.length))))) :
     wpGen ObsSem.ct aesBitslicedCtEnv Q X
-      (aes256KeyStepAStoreK rk_buf (BitVec.ofNat 64 (64 * done.length)) rcon
-        w0 w1 w2 w3 w7 k) m tr := by
+      (aes256KeyStepAStoreK rk_buf (BitVec.ofNat 64 (64 * done.length))
+        rcon w0 w1 w2 w3 w7 k) m tr := by
   dsimp only [aes256KeyStepAStoreK, callStoreRk4K]
-  refine ⟨rfl, rfl, rfl, rfl, rfl, ?_⟩
-  refine ⟨fun _ m1 tr1 => m1 = m ∧ tr1 = tr ++ [.call "aes_sub_word_ct"],
-    fun _ _ _ _ _ => False,
-    fun _ => ⟨rfl, rfl⟩,
-    fun ⟨sw, ⟨⟩⟩ m1 tr1 ⟨hm1, htr1⟩ => ?_,
-    fun _ _ _ _ _ hf => False.elim hf⟩
-  subst hm1; subst htr1
-  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
-  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
+  refine ⟨rfl, rfl, rfl, rfl, rfl, callSubWord_ct_step _ fun _ => ?_⟩
+  repeat refine ⟨rfl, ?_⟩
   refine callStoreRk_ct_step rk_buf done remCount remOld _ _ hfit hrem hm _ fun m' hm' => ?_
   simpa only [List.append_assoc, List.singleton_append] using hk _ _ _ _ _ m' hm'
 
@@ -731,19 +699,24 @@ private theorem keyStep256B_ct {rs : List Ty}
         (tr ++ ([.call "aes_sub_word_ct", .call "aes_store_rk_bs"] ++
           store8Leak (rk_buf + BitVec.ofNat 64 (64 * done.length))))) :
     wpGen ObsSem.ct aesBitslicedCtEnv Q X
-      (aes256KeyStepBStoreK rk_buf (BitVec.ofNat 64 (64 * done.length))
-        w4 w5 w6 w7 u3 k) m tr := by
+      (aes256KeyStepBStoreK rk_buf (BitVec.ofNat 64 (64 * done.length)) w4 w5 w6 w7 u3 k) m tr := by
   dsimp only [aes256KeyStepBStoreK, callStoreRk4K]
-  refine ⟨fun _ m1 tr1 => m1 = m ∧ tr1 = tr ++ [.call "aes_sub_word_ct"],
-    fun _ _ _ _ _ => False,
-    fun _ => ⟨rfl, rfl⟩,
-    fun ⟨sw, ⟨⟩⟩ m1 tr1 ⟨hm1, htr1⟩ => ?_,
-    fun _ _ _ _ _ hf => False.elim hf⟩
-  subst hm1; subst htr1
-  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
-  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
+  refine callSubWord_ct_step _ fun _ => ?_
+  repeat refine ⟨rfl, ?_⟩
   refine callStoreRk_ct_step rk_buf done remCount remOld _ _ hfit hrem hm _ fun m' hm' => ?_
   simpa only [List.append_assoc, List.singleton_append] using hk _ _ _ _ _ m' hm'
+
+local macro "ct_kstep" fn:ident rkb:ident rem:num hd:ident k:num hm:ident : tactic =>
+  `(tactic| (
+      refine $fn $rkb _ $rem _ _ _ _ _ _ (by simp)
+        (by simpa [List.drop_drop] using $hd $k) $hm _ fun _ _ _ _ _ _ $hm => ?_
+      simp only [List.nil_append, List.cons_append, List.drop_drop] at $hm:ident))
+
+local macro "ct_kstepA" rkb:ident rem:num hd:ident k:num hm:ident : tactic =>
+  `(tactic| (
+      refine keyStep256A_ct $rkb _ $rem _ _ _ _ _ _ _ (by simp)
+        (by simpa [List.drop_drop] using $hd $k) $hm _ fun _ _ _ _ _ _ $hm => ?_
+      simp only [List.nil_append, List.cons_append, List.drop_drop] at $hm:ident))
 
 /-- Secret state bundle for `$aes128_expand_key(rk_buf, key_ptr)`. -/
 structure ExpandKey128Sec where
@@ -787,32 +760,18 @@ theorem aes128ExpandKey_isCT :
   refine h00 _ fun m0 hm0' => ?_
   let rk0 := AesBlock.ofWords64LE sec.key.toWords64LE.1 sec.key.toWords64LE.2
   change (word8Array rk_buf (encodeRks [rk0]) ⋆ _ ⋆ _) m0 at hm0'
-  let o1 := sec.old.drop 8; let o2 := o1.drop 8; let o3 := o2.drop 8; let o4 := o3.drop 8
-  let o5 := o4.drop 8; let o6 := o5.drop 8; let o7 := o6.drop 8; let o8 := o7.drop 8
-  let o9 := o8.drop 8; let o10 := o9.drop 8
-  refine keyStepStore_ct rk_buf [rk0] 9 o1 _ _ _ _ _ (by simp) (by simp [o1, hold]) hm0' _
-    fun rk1 _ _ _ _ m1 hm1 => ?_
-  refine keyStepStore_ct rk_buf [rk0, rk1] 8 o2 _ _ _ _ _ (by simp) (by simp [o2, o1, hold]) hm1 _
-    fun rk2 _ _ _ _ m2 hm2 => ?_
-  refine keyStepStore_ct rk_buf [rk0, rk1, rk2] 7 o3 _ _ _ _ _
-    (by simp) (by simp [o3, o2, o1, hold]) hm2 _ fun rk3 _ _ _ _ m3 hm3 => ?_
-  refine keyStepStore_ct rk_buf [rk0, rk1, rk2, rk3] 6 o4 _ _ _ _ _
-    (by simp) (by simp [o4, o3, o2, o1, hold]) hm3 _ fun rk4 _ _ _ _ m4 hm4 => ?_
-  refine keyStepStore_ct rk_buf [rk0, rk1, rk2, rk3, rk4] 5 o5 _ _ _ _ _
-    (by simp) (by simp [o5, o4, o3, o2, o1, hold]) hm4 _ fun rk5 _ _ _ _ m5 hm5 => ?_
-  refine keyStepStore_ct rk_buf [rk0, rk1, rk2, rk3, rk4, rk5] 4 o6 _ _ _ _ _
-    (by simp) (by simp [o6, o5, o4, o3, o2, o1, hold]) hm5 _ fun rk6 _ _ _ _ m6 hm6 => ?_
-  refine keyStepStore_ct rk_buf [rk0, rk1, rk2, rk3, rk4, rk5, rk6] 3 o7 _ _ _ _ _
-    (by simp) (by simp [o7, o6, o5, o4, o3, o2, o1, hold]) hm6 _ fun rk7 _ _ _ _ m7 hm7 => ?_
-  refine keyStepStore_ct rk_buf [rk0, rk1, rk2, rk3, rk4, rk5, rk6, rk7] 2 o8 _ _ _ _ _
-    (by simp) (by simp [o8, o7, o6, o5, o4, o3, o2, o1, hold]) hm7 _ fun rk8 _ _ _ _ m8 hm8 => ?_
-  refine keyStepStore_ct rk_buf [rk0, rk1, rk2, rk3, rk4, rk5, rk6, rk7, rk8] 1 o9 _ _ _ _ _
-    (by simp) (by simp [o9, o8, o7, o6, o5, o4, o3, o2, o1, hold]) hm8 _
-    fun rk9 _ _ _ _ m9 hm9 => ?_
-  refine keyStepStore_ct rk_buf
-    [rk0, rk1, rk2, rk3, rk4, rk5, rk6, rk7, rk8, rk9] 0 o10 _ _ _ _ _
-    (by simp) (by simp [o10, o9, o8, o7, o6, o5, o4, o3, o2, o1, hold]) hm9 _
-    fun _ _ _ _ _ _ _ => ?_
+  have hdrop : ∀ (k : Nat), (sec.old.drop (8 * k)).length = 8 * (11 - k) := fun k => by
+    rw [List.length_drop, hold]; omega
+  ct_kstep keyStepStore_ct rk_buf 9 hdrop 1 hm0'
+  ct_kstep keyStepStore_ct rk_buf 8 hdrop 2 hm0'
+  ct_kstep keyStepStore_ct rk_buf 7 hdrop 3 hm0'
+  ct_kstep keyStepStore_ct rk_buf 6 hdrop 4 hm0'
+  ct_kstep keyStepStore_ct rk_buf 5 hdrop 5 hm0'
+  ct_kstep keyStepStore_ct rk_buf 4 hdrop 6 hm0'
+  ct_kstep keyStepStore_ct rk_buf 3 hdrop 7 hm0'
+  ct_kstep keyStepStore_ct rk_buf 2 hdrop 8 hm0'
+  ct_kstep keyStepStore_ct rk_buf 1 hdrop 9 hm0'
+  ct_kstep keyStepStore_ct rk_buf 0 hdrop 10 hm0'
   simp [wpGen, aes128ExpandKeyLeak, aes128KeyStepsLeak, List.append_assoc]
 
 /-- Two-run noninterference for `$aes128_expand_key` (`<= std3`). -/
@@ -887,46 +846,21 @@ theorem aes256ExpandKey_isCT :
     (by simp) (by simp [hold]) hm0' _ fun m1 hm1 => ?_
   let rk1 := AesBlock.ofWords64LE sec.key.hi.toWords64LE.1 sec.key.hi.toWords64LE.2
   change (word8Array rk_buf (encodeRks [rk0, rk1]) ⋆ _ ⋆ _) m1 at hm1
-  let o1 := sec.old.drop 8; let o2 := o1.drop 8; let o3 := o2.drop 8; let o4 := o3.drop 8
-  let o5 := o4.drop 8; let o6 := o5.drop 8; let o7 := o6.drop 8; let o8 := o7.drop 8
-  let o9 := o8.drop 8; let o10 := o9.drop 8; let o11 := o10.drop 8; let o12 := o11.drop 8
-  let o13 := o12.drop 8; let o14 := o13.drop 8
-  refine keyStep256A_ct rk_buf [rk0, rk1] 12 o2 _ _ _ _ _ _
-    (by simp) (by simp [o2, o1, hold]) hm1 _ fun rk2 _ _ _ _ m2 hm2 => ?_
-  refine keyStep256B_ct rk_buf [rk0, rk1, rk2] 11 o3 _ _ _ _ _
-    (by simp) (by simp [o3, o2, o1, hold]) hm2 _ fun rk3 _ _ _ _ m3 hm3 => ?_
-  refine keyStep256A_ct rk_buf [rk0, rk1, rk2, rk3] 10 o4 _ _ _ _ _ _
-    (by simp) (by simp [o4, o3, o2, o1, hold]) hm3 _ fun rk4 _ _ _ _ m4 hm4 => ?_
-  refine keyStep256B_ct rk_buf [rk0, rk1, rk2, rk3, rk4] 9 o5 _ _ _ _ _
-    (by simp) (by simp [o5, o4, o3, o2, o1, hold]) hm4 _ fun rk5 _ _ _ _ m5 hm5 => ?_
-  refine keyStep256A_ct rk_buf [rk0, rk1, rk2, rk3, rk4, rk5] 8 o6 _ _ _ _ _ _
-    (by simp) (by simp [o6, o5, o4, o3, o2, o1, hold]) hm5 _ fun rk6 _ _ _ _ m6 hm6 => ?_
-  refine keyStep256B_ct rk_buf [rk0, rk1, rk2, rk3, rk4, rk5, rk6] 7 o7 _ _ _ _ _
-    (by simp) (by simp [o7, o6, o5, o4, o3, o2, o1, hold]) hm6 _ fun rk7 _ _ _ _ m7 hm7 => ?_
-  refine keyStep256A_ct rk_buf [rk0, rk1, rk2, rk3, rk4, rk5, rk6, rk7] 6 o8 _ _ _ _ _ _
-    (by simp) (by simp [o8, o7, o6, o5, o4, o3, o2, o1, hold]) hm7 _ fun rk8 _ _ _ _ m8 hm8 => ?_
-  refine keyStep256B_ct rk_buf [rk0, rk1, rk2, rk3, rk4, rk5, rk6, rk7, rk8] 5 o9 _ _ _ _ _
-    (by simp) (by simp [o9, o8, o7, o6, o5, o4, o3, o2, o1, hold]) hm8 _
-    fun rk9 _ _ _ _ m9 hm9 => ?_
-  refine keyStep256A_ct rk_buf [rk0, rk1, rk2, rk3, rk4, rk5, rk6, rk7, rk8, rk9] 4 o10 _ _ _ _ _ _
-    (by simp) (by simp [o10, o9, o8, o7, o6, o5, o4, o3, o2, o1, hold]) hm9 _
-    fun rk10 _ _ _ _ m10 hm10 => ?_
-  refine keyStep256B_ct rk_buf
-    [rk0, rk1, rk2, rk3, rk4, rk5, rk6, rk7, rk8, rk9, rk10] 3 o11 _ _ _ _ _
-    (by simp) (by simp [o11, o10, o9, o8, o7, o6, o5, o4, o3, o2, o1, hold]) hm10 _
-    fun rk11 _ _ _ _ m11 hm11 => ?_
-  refine keyStep256A_ct rk_buf
-    [rk0, rk1, rk2, rk3, rk4, rk5, rk6, rk7, rk8, rk9, rk10, rk11] 2 o12 _ _ _ _ _ _
-    (by simp) (by simp [o12, o11, o10, o9, o8, o7, o6, o5, o4, o3, o2, o1, hold]) hm11 _
-    fun rk12 _ _ _ _ m12 hm12 => ?_
-  refine keyStep256B_ct rk_buf
-    [rk0, rk1, rk2, rk3, rk4, rk5, rk6, rk7, rk8, rk9, rk10, rk11, rk12] 1 o13 _ _ _ _ _
-    (by simp) (by simp [o13, o12, o11, o10, o9, o8, o7, o6, o5, o4, o3, o2, o1, hold]) hm12 _
-    fun rk13 _ _ _ _ m13 hm13 => ?_
-  refine keyStep256A_ct rk_buf
-    [rk0, rk1, rk2, rk3, rk4, rk5, rk6, rk7, rk8, rk9, rk10, rk11, rk12, rk13] 0 o14 _ _ _ _ _ _
-    (by simp) (by simp [o14, o13, o12, o11, o10, o9, o8, o7, o6, o5, o4, o3, o2, o1, hold]) hm13 _
-    fun _ _ _ _ _ _ _ => ?_
+  have hdrop : ∀ (k : Nat), (sec.old.drop (8 * k)).length = 8 * (15 - k) := fun k => by
+    rw [List.length_drop, hold]; omega
+  ct_kstepA rk_buf 12 hdrop 2 hm1
+  ct_kstep keyStep256B_ct rk_buf 11 hdrop 3 hm1
+  ct_kstepA rk_buf 10 hdrop 4 hm1
+  ct_kstep keyStep256B_ct rk_buf 9 hdrop 5 hm1
+  ct_kstepA rk_buf 8 hdrop 6 hm1
+  ct_kstep keyStep256B_ct rk_buf 7 hdrop 7 hm1
+  ct_kstepA rk_buf 6 hdrop 8 hm1
+  ct_kstep keyStep256B_ct rk_buf 5 hdrop 9 hm1
+  ct_kstepA rk_buf 4 hdrop 10 hm1
+  ct_kstep keyStep256B_ct rk_buf 3 hdrop 11 hm1
+  ct_kstepA rk_buf 2 hdrop 12 hm1
+  ct_kstep keyStep256B_ct rk_buf 1 hdrop 13 hm1
+  ct_kstepA rk_buf 0 hdrop 14 hm1
   simp [wpGen, aes256ExpandKeyLeak, aes128KeyStepsLeak, List.append_assoc]
 
 /-- Two-run noninterference for `$aes256_expand_key` (`<= std3`). -/
@@ -1009,11 +943,8 @@ theorem aesEncrypt4BlocksRounds_isCT (Γ : WpEnvG LeakTrace) :
       (word8Array out_ptr sec.oldOut ⋆ word8Array rk_buf (encodeRks rks) ⋆ sec.R)) sec.m := by
     framecalc using hm
   refine load8K_ct pt_ptr _ _ _ _ _ _ _ _ hmPt _ ?_
-  refine interleaveInK_ct _ _ _ ?_
-  refine interleaveInK_ct _ _ _ ?_
-  refine interleaveInK_ct _ _ _ ?_
-  refine interleaveInK_ct _ _ _ ?_
-  refine ortho8K_ct ⟨_, _, _, _, _, _, _, _⟩ _ ?_
+  repeat refine interleaveInK_ct _ _ ?_
+  refine ortho8K_ct ⟨_, _, _, _, _, _, _, _⟩ ?_
   obtain ⟨F0, hF0⟩ := word8Array_encodeRks_focus_ct rk_buf rks 0 (by omega) hrksFit
   have hmRk0 : (word8Array rk_buf (encode4Blocks sec.rk0 sec.rk0 sec.rk0 sec.rk0).toList ⋆
       (F0 ⋆ word8Array out_ptr sec.oldOut ⋆
@@ -1040,8 +971,8 @@ theorem aesEncrypt4BlocksRounds_isCT (Γ : WpEnvG LeakTrace) :
   · rintro _ ⟨f0, f1, f2, f3, f4, f5, f6, f7, rk_fin, ⟨⟩⟩ m' tr' ⟨hmEq, hrkEq, htrEq⟩
     subst hmEq; subst hrkEq; subst htrEq
     dsimp only [Blocks.get_here]
-    refine bpSboxK_ct ⟨f0, f1, f2, f3, f4, f5, f6, f7⟩ _ ?_
-    refine shiftRowsK_ct _ _ ?_
+    refine bpSboxK_ct ⟨f0, f1, f2, f3, f4, f5, f6, f7⟩ ?_
+    refine shiftRowsK_ct _ ?_
     obtain ⟨Ffin, hFfin⟩ := word8Array_encodeRks_focus_ct rk_buf rks (midN + 1) (by omega) hrksFit
     have hmFin : (word8Array (rk_buf + BitVec.ofNat 64 (64 * (midN + 1)))
         (encode4Blocks rks[midN + 1] rks[midN + 1] rks[midN + 1] rks[midN + 1]).toList ⋆
@@ -1049,11 +980,8 @@ theorem aesEncrypt4BlocksRounds_isCT (Γ : WpEnvG LeakTrace) :
          word8Array pt_ptr (blocks4Words sec.b0 sec.b1 sec.b2 sec.b3) ⋆ sec.R)) sec.m := by
       have hm1 := hm; rw [hFfin] at hm1; framecalc using hm1
     refine xorRkMemK_ct _ _ _ hmFin _ ?_
-    refine ortho8K_ct ⟨_, _, _, _, _, _, _, _⟩ _ ?_
-    refine interleaveOutK_ct _ _ _ ?_
-    refine interleaveOutK_ct _ _ _ ?_
-    refine interleaveOutK_ct _ _ _ ?_
-    refine interleaveOutK_ct _ _ _ ?_
+    refine ortho8K_ct ⟨_, _, _, _, _, _, _, _⟩ ?_
+    repeat refine interleaveOutK_ct _ _ ?_
     have hmOut : (word8Array out_ptr sec.oldOut ⋆
         (word8Array rk_buf (encodeRks rks) ⋆
          word8Array pt_ptr (blocks4Words sec.b0 sec.b1 sec.b2 sec.b3) ⋆ sec.R)) sec.m := by
@@ -1065,9 +993,9 @@ theorem aesEncrypt4BlocksRounds_isCT (Γ : WpEnvG LeakTrace) :
     subst hmEq; subst hremEq; subst hrkpEq
     dsimp only [Blocks.get_here]
     let done := midN - n
-    refine bpSboxK_ct ⟨r0, r1, r2, r3, r4, r5, r6, r7⟩ _ ?_
-    refine shiftRowsK_ct _ _ ?_
-    refine mixColumnsK_ct _ _ ?_
+    refine bpSboxK_ct ⟨r0, r1, r2, r3, r4, r5, r6, r7⟩ ?_
+    refine shiftRowsK_ct _ ?_
+    refine mixColumnsK_ct _ ?_
     obtain ⟨Fcur, hFcur⟩ := word8Array_encodeRks_focus_ct rk_buf rks (done + 1) (by omega) hrksFit
     have hmCur : (word8Array (rk_buf + BitVec.ofNat 64 (64 * (done + 1)))
         (encode4Blocks rks[done + 1] rks[done + 1] rks[done + 1] rks[done + 1]).toList ⋆
@@ -1077,41 +1005,19 @@ theorem aesEncrypt4BlocksRounds_isCT (Γ : WpEnvG LeakTrace) :
     refine xorRkMemK_ct _ _ _ hmCur _ ?_
     dsimp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, vals, Arg.val, lift2, liftCmp, Ty.hasFloat]
     simp only [evalBits_ne_bne]
-    have hsub : BitVec.ofNat 64 n - (1 : BitVec 64) = BitVec.ofNat 64 (n - 1) := by
-      apply BitVec.eq_of_toNat_eq; simp; omega
     have hptr : rk_buf + BitVec.ofNat 64 (64 * (done + 1)) + (64 : BitVec 64) =
         rk_buf + BitVec.ofNat 64 (64 * (done + 2)) := by
       rw [BitVec.add_assoc]; congr 1
-      have : 64 * (done + 2) = 64 * (done + 1) + 64 := by omega
-      rw [this, BitVec.ofNat_add]; rfl
-    refine ⟨rfl, rfl, rfl, fun hne => ?_, fun heq => ?_⟩
-    · rcases n with _ | _ | k
-      · omega
-      · exact absurd rfl (bne_iff_ne.mp hne)
-      · have hcond : (BitVec.ofNat 64 (k + 2) - 1 != 0) = true := by
-          rw [hsub]; simp [bne_iff_ne]
-          intro hz
-          have := congrArg BitVec.toNat hz
-          simp [Nat.mod_eq_of_lt (show k + 1 < 2 ^ 64 by omega)] at this
-        rw [hcond, hsub, hptr]
-        have hd2 : done + 2 = midN - (k + 1) + 1 := by omega
-        refine hL (k + 1) _ sec.m _ (by omega) ⟨rfl, by omega, by omega, rfl, by rw [hd2], ?_⟩
-        dsimp only [aesMidRoundsLeak] at htrInv
-        rw [hptr] at htrInv
-        simpa only [List.append_assoc] using htrInv
-    · rcases n with _ | _ | k
-      · omega
-      · have hcond : (BitVec.ofNat 64 1 - 1 != 0) = false := rfl
-        rw [hcond, hptr]
-        have hd2 : done + 2 = midN + 1 := by omega
-        refine hB _ sec.m _ ⟨rfl, by rw [hd2], ?_⟩
-        dsimp only [aesMidRoundsLeak] at htrInv
-        simpa only [List.append_assoc] using htrInv
-      · exfalso
-        have hz : BitVec.ofNat 64 (k + 1) = 0 := by
-          rw [hsub] at heq; exact bne_eq_false_iff_eq.mp heq
-        have := congrArg BitVec.toNat hz
-        simp [Nat.mod_eq_of_lt (show k + 1 < 2 ^ 64 by omega)] at this
+      rw [show 64 * (done + 2) = 64 * (done + 1) + 64 by omega, BitVec.ofNat_add]; rfl
+    refine ⟨rfl, rfl, rfl, ct_countdown_branch hn1 (by omega) ?_ ?_⟩
+    · intro k hk hcond hsub; subst hk; rw [hcond, hsub, hptr]
+      refine hL (k + 1) _ sec.m _ (by omega)
+        ⟨rfl, by omega, by omega, rfl, by rw [show done + 2 = midN - (k + 1) + 1 by omega], ?_⟩
+      dsimp only [aesMidRoundsLeak] at htrInv; rw [hptr] at htrInv
+      simpa only [List.append_assoc] using htrInv
+    · intro hk hcond; subst hk; rw [hcond, hptr]
+      refine hB _ sec.m _ ⟨rfl, by rw [show done + 2 = midN + 1 by omega], ?_⟩
+      dsimp only [aesMidRoundsLeak] at htrInv; simpa only [List.append_assoc] using htrInv
   · intro _ L _ hL
     dsimp only [wpGen, ObsSem.ct, vals, Arg.val, lift2]
     have h64 : rk_buf + (64 : BitVec 64) = rk_buf + BitVec.ofNat 64 (64 * (midN - midN + 1)) := by
@@ -1129,6 +1035,51 @@ structure Encrypt4Aes128Sec where
   R : Mem 64 → Prop
   m : Mem 64
 
+private theorem aesEncrypt4Blocks_call_isCT {out_ptr rk_buf pt_ptr : BitVec 64}
+    {rks : List AesBlock} {midN : Nat} {b0 b1 b2 b3 : AesBlock} {oldOut : List (BitVec 64)}
+    {R : Mem 64 → Prop} {m : Mem 64} {tr₀ : LeakTrace}
+    (hrksLen : rks.length = midN + 2) (hge1 : 1 ≤ midN) (hle32 : midN ≤ 32)
+    (hold : oldOut.length = 8)
+    (hm : (word8Array out_ptr oldOut ⋆ word8Array rk_buf (encodeRks rks) ⋆
+           word8Array pt_ptr (blocks4Words b0 b1 b2 b3) ⋆ R) m) :
+    wpGen ObsSem.ct aesBitslicedCtEnv
+      (fun _ _ tr => tr = tr₀ ++ ([.call "aes_encrypt_4blocks_rounds"] ++
+        aesEncrypt4RoundsLeak out_ptr rk_buf pt_ptr midN))
+      (fun _ _ _ _ _ => False)
+      (.call "aes_encrypt_4blocks_rounds" (as := [i64, i64, i64, i64]) (bs := [])
+        (.var out_ptr, .var rk_buf, .var pt_ptr, .imm (BitVec.ofNat 64 midN), ())
+        fun _ => .ret (rs := []) ()) m tr₀ := by
+  have hk0 : 0 < rks.length := by omega
+  have hkl : midN + 1 < rks.length := by omega
+  let k0 := rks[0]'hk0
+  let kF := rks[midN + 1]'hkl
+  let mid := rks.tail.dropLast
+  have hml : mid.length = midN := by simp [mid, hrksLen]
+  have hrks : rks = k0 :: (mid ++ [kF]) := by
+    apply List.ext_getElem
+    · simp [hml, hrksLen]
+    · intro i h1 _
+      cases i with
+      | zero => rfl
+      | succ j =>
+        simp only [List.getElem_cons_succ]
+        by_cases hj : j < midN
+        · rw [List.getElem_append_left (by omega)]
+          simp [mid, List.getElem_dropLast, List.getElem_tail]
+        · have hje : j = midN := by omega
+          subst hje
+          rw [List.getElem_append_right (by omega)]
+          simp [hml, kF]
+  dsimp only [wpGen, ObsSem.ct, vals, Arg.val]
+  refine ⟨fun _ _ tr' =>
+      tr' = (tr₀ ++ [.call "aes_encrypt_4blocks_rounds"]) ++
+        aesEncrypt4RoundsLeak out_ptr rk_buf pt_ptr mid.length,
+    fun _ _ _ _ _ => False,
+    ⟨k0, kF, mid, b0, b1, b2, b3, oldOut, R,
+      by omega, by omega, by rw [hml], hold, hrks ▸ hm, fun _ => rfl⟩,
+    fun () _ _ htr => by rw [hml] at htr; simpa only [wpGen, List.append_assoc] using htr,
+    fun _ _ _ _ _ hf => False.elim hf⟩
+
 /-- **5b. SmoothCT Unary DOIT Constant-Time for `$aes128_encrypt_4blocks` (`<= std3`)**. -/
 theorem aes128Encrypt4Blocks_isCT :
     Func.IsCT (Pub := BitVec 64 × BitVec 64 × BitVec 64) (Sec := Encrypt4Aes128Sec)
@@ -1143,24 +1094,7 @@ theorem aes128Encrypt4Blocks_isCT :
       (fun (out_ptr, rk_buf, pt_ptr) =>
         [.call "aes_encrypt_4blocks_rounds"] ++ aesEncrypt4RoundsLeak out_ptr rk_buf pt_ptr 9) := by
   rintro ⟨out_ptr, rk_buf, pt_ptr⟩ sec tr₀ ⟨hold, hm⟩
-  dsimp only [Func.wpGen, aes128Encrypt4BlocksFn, wpGen, ObsSem.ct, vals, Arg.val]
-  let ks := expandKey128 sec.key
-  let k0 := ks[0]'(by simp [ks, expandKey128])
-  let k10 := ks[10]'(by simp [ks, expandKey128])
-  let mid := ks.tail.dropLast
-  have hrks : expandKey128 sec.key = k0 :: (mid ++ [k10]) := rfl
-  refine ⟨fun _ _ tr' =>
-      tr' = (tr₀ ++ [.call "aes_encrypt_4blocks_rounds"]) ++
-        aesEncrypt4RoundsLeak out_ptr rk_buf pt_ptr mid.length,
-    fun _ _ _ _ _ => False,
-    ⟨k0, k10, mid, sec.b0, sec.b1, sec.b2, sec.b3, sec.oldOut, sec.R,
-      by simp [mid, ks, expandKey128], by simp [mid, ks, expandKey128], rfl, hold,
-      hrks ▸ hm, fun _ => rfl⟩,
-    fun () _ _ htr => ?_,
-    fun _ _ _ _ _ hf => False.elim hf⟩
-  have hml : mid.length = 9 := by simp [mid, ks, expandKey128]
-  rw [hml] at htr
-  simpa only [List.append_assoc] using htr
+  exact aesEncrypt4Blocks_call_isCT (by simp [expandKey128]) (by decide) (by decide) hold hm
 
 /-- Two-run noninterference for `$aes128_encrypt_4blocks` (`<= std3`). -/
 theorem aes128Encrypt4Blocks_noninterference (out_ptr rk_buf pt_ptr : BitVec 64)
@@ -1201,24 +1135,13 @@ theorem aes128Encrypt4Blocks_wp_and_ct (out_ptr rk_buf pt_ptr : BitVec 64)
           word8Array pt_ptr (blocks4Words b0 b1 b2 b3) ⋆ R) m' ∧
         wt.2 = [.call "aes_encrypt_4blocks_rounds"] ++
           aesEncrypt4RoundsLeak out_ptr rk_buf pt_ptr 9)
-      (fun _ _ _ _ _ => False) := by
-  have hwp := aes128Encrypt4BlocksFn_wp aesBitslicedEnv (fun _ _ _ _ h => h)
-    (out_ptr, rk_buf, pt_ptr, ()) m
-    (fun _ m' =>
-      (word8Array out_ptr
-        (blocks4Words (aes128Encrypt4 key b0 b1 b2 b3).1
-          (aes128Encrypt4 key b0 b1 b2 b3).2.1
-          (aes128Encrypt4 key b0 b1 b2 b3).2.2.1
-          (aes128Encrypt4 key b0 b1 b2 b3).2.2.2) ⋆
-        word8Array rk_buf (encodeRks (expandKey128 key)) ⋆
-        word8Array pt_ptr (blocks4Words b0 b1 b2 b3) ⋆ R) m')
-    (fun _ _ _ _ => False) ⟨key, b0, b1, b2, b3, oldOut, R, hold, hm, fun _ h => h⟩
-  have hct := aes128Encrypt4Blocks_isCT (out_ptr, rk_buf, pt_ptr)
-    ⟨key, b0, b1, b2, b3, oldOut, R, m⟩ [] ⟨hold, hm⟩
-  have hcomb := Func.wp_and_ct_conj aes128Encrypt4BlocksFn_wf hwp (by simpa using hct)
-  exact Func.wpGen_conseq (ObsSem.prod_mono ObsSem.plain_mono ObsSem.ct_mono)
-    (fun _ _ _ _ _ _ _ _ h => h) aes128Encrypt4BlocksFn_wf
-    (fun _ _ _ h => h) (fun _ _ _ _ _ ⟨hf, _⟩ => False.elim hf) hcomb
+      (fun _ _ _ _ _ => False) :=
+  wp_and_ct_of aes128Encrypt4BlocksFn_wf
+    (aes128Encrypt4BlocksFn_wp aesBitslicedEnv (fun _ _ _ _ h => h)
+      (out_ptr, rk_buf, pt_ptr, ()) m _ (fun _ _ _ _ => False)
+      ⟨key, b0, b1, b2, b3, oldOut, R, hold, hm, fun _ h => h⟩)
+    (by simpa using (aes128Encrypt4Blocks_isCT (out_ptr, rk_buf, pt_ptr)
+      ⟨key, b0, b1, b2, b3, oldOut, R, m⟩ [] ⟨hold, hm⟩))
 
 /-- Secret state bundle for `$aes256_encrypt_4blocks(out_ptr, rk_buf, pt_ptr)`. -/
 structure Encrypt4Aes256Sec where
@@ -1246,24 +1169,7 @@ theorem aes256Encrypt4Blocks_isCT :
         [.call "aes_encrypt_4blocks_rounds"] ++
           aesEncrypt4RoundsLeak out_ptr rk_buf pt_ptr 13) := by
   rintro ⟨out_ptr, rk_buf, pt_ptr⟩ sec tr₀ ⟨hold, hm⟩
-  dsimp only [Func.wpGen, aes256Encrypt4BlocksFn, wpGen, ObsSem.ct, vals, Arg.val]
-  let ks := expandKey256 sec.key
-  let k0 := ks[0]'(by simp [ks, expandKey256])
-  let k14 := ks[14]'(by simp [ks, expandKey256])
-  let mid := ks.tail.dropLast
-  have hrks : expandKey256 sec.key = k0 :: (mid ++ [k14]) := rfl
-  refine ⟨fun _ _ tr' =>
-      tr' = (tr₀ ++ [.call "aes_encrypt_4blocks_rounds"]) ++
-        aesEncrypt4RoundsLeak out_ptr rk_buf pt_ptr mid.length,
-    fun _ _ _ _ _ => False,
-    ⟨k0, k14, mid, sec.b0, sec.b1, sec.b2, sec.b3, sec.oldOut, sec.R,
-      by simp [mid, ks, expandKey256], by simp [mid, ks, expandKey256], rfl, hold,
-      hrks ▸ hm, fun _ => rfl⟩,
-    fun () _ _ htr => ?_,
-    fun _ _ _ _ _ hf => False.elim hf⟩
-  have hml : mid.length = 13 := by simp [mid, ks, expandKey256]
-  rw [hml] at htr
-  simpa only [List.append_assoc] using htr
+  exact aesEncrypt4Blocks_call_isCT (by simp [expandKey256]) (by decide) (by decide) hold hm
 
 /-- Two-run noninterference for `$aes256_encrypt_4blocks` (`<= std3`). -/
 theorem aes256Encrypt4Blocks_noninterference (out_ptr rk_buf pt_ptr : BitVec 64)
@@ -1305,24 +1211,13 @@ theorem aes256Encrypt4Blocks_wp_and_ct (out_ptr rk_buf pt_ptr : BitVec 64)
           word8Array pt_ptr (blocks4Words b0 b1 b2 b3) ⋆ R) m' ∧
         wt.2 = [.call "aes_encrypt_4blocks_rounds"] ++
           aesEncrypt4RoundsLeak out_ptr rk_buf pt_ptr 13)
-      (fun _ _ _ _ _ => False) := by
-  have hwp := aes256Encrypt4BlocksFn_wp aesBitslicedEnv (fun _ _ _ _ h => h)
-    (out_ptr, rk_buf, pt_ptr, ()) m
-    (fun _ m' =>
-      (word8Array out_ptr
-        (blocks4Words (aes256Encrypt4 key b0 b1 b2 b3).1
-          (aes256Encrypt4 key b0 b1 b2 b3).2.1
-          (aes256Encrypt4 key b0 b1 b2 b3).2.2.1
-          (aes256Encrypt4 key b0 b1 b2 b3).2.2.2) ⋆
-        word8Array rk_buf (encodeRks (expandKey256 key)) ⋆
-        word8Array pt_ptr (blocks4Words b0 b1 b2 b3) ⋆ R) m')
-    (fun _ _ _ _ => False) ⟨key, b0, b1, b2, b3, oldOut, R, hold, hm, fun _ h => h⟩
-  have hct := aes256Encrypt4Blocks_isCT (out_ptr, rk_buf, pt_ptr)
-    ⟨key, b0, b1, b2, b3, oldOut, R, m⟩ [] ⟨hold, hm⟩
-  have hcomb := Func.wp_and_ct_conj aes256Encrypt4BlocksFn_wf hwp (by simpa using hct)
-  exact Func.wpGen_conseq (ObsSem.prod_mono ObsSem.plain_mono ObsSem.ct_mono)
-    (fun _ _ _ _ _ _ _ _ h => h) aes256Encrypt4BlocksFn_wf
-    (fun _ _ _ h => h) (fun _ _ _ _ _ ⟨hf, _⟩ => False.elim hf) hcomb
+      (fun _ _ _ _ _ => False) :=
+  wp_and_ct_of aes256Encrypt4BlocksFn_wf
+    (aes256Encrypt4BlocksFn_wp aesBitslicedEnv (fun _ _ _ _ h => h)
+      (out_ptr, rk_buf, pt_ptr, ()) m _ (fun _ _ _ _ => False)
+      ⟨key, b0, b1, b2, b3, oldOut, R, hold, hm, fun _ h => h⟩)
+    (by simpa using (aes256Encrypt4Blocks_isCT (out_ptr, rk_buf, pt_ptr)
+      ⟨key, b0, b1, b2, b3, oldOut, R, m⟩ [] ⟨hold, hm⟩))
 
 /-- Secret state bundle for `$ghash_blocks(out16, h16, data_ptr, n_blocks)`. -/
 structure GhashBlocksSec where
@@ -1470,74 +1365,38 @@ theorem ghashBlocks_isCT (Γ : WpEnvG LeakTrace) :
         dsimp only [Blocks.get_here, wpGen, Op.wp, OpCode.wp, ObsSem.ct, vals, Arg.val, lift2,
           liftCmp, Ty.hasFloat]
         simp only [evalBits_ne_bne]
-        have hsub : BitVec.ofNat 64 n - (1 : BitVec 64) = BitVec.ofNat 64 (n - 1) := by
-          apply BitVec.eq_of_toNat_eq; simp; omega
         have hdp : curDp + (16 : BitVec 64) = data_ptr + BitVec.ofNat 64 (16 * (done + 1)) := by
           dsimp only [curDp]; rw [BitVec.add_assoc]; congr 1
-          have : 16 * (done + 1) = 16 * done + 16 := by omega
-          rw [this, BitVec.ofNat_add]; rfl
-        refine ⟨rfl, rfl, rfl, fun hmore => ?_, fun hdoneAll => ?_⟩
-        · rcases n with _ | _ | j
-          · omega
-          · exact absurd rfl (bne_iff_ne.mp hmore)
-          · have hc : (BitVec.ofNat 64 (j + 2) - 1 != 0) = true := by
-              rw [hsub]; simp [bne_iff_ne]; intro hz
-              have := congrArg BitVec.toNat hz
-              simp [Nat.mod_eq_of_lt (show j + 1 < 2 ^ 64 by omega)] at this
-            rw [hc, hsub, hdp]
-            have hd1 : done + 1 = nBlk - (j + 1) := by omega
-            refine hL (j + 1) _ sec.m _ (by omega) ⟨rfl, by omega, by omega, rfl, by rw [hd1], ?_⟩
-            dsimp only [ghashOuterLeak] at htrInv
-            change tr' ++ ([.load i64 curDp, .load i64 (curDp + 8)] ++ gf128InnerLeak 16 ++
-              [.branch true] ++ ghashOuterLeak (j + 1) (curDp + 16)) = _ at htrInv
-            rw [hdp] at htrInv
-            simpa only [trLd, List.append_assoc, List.singleton_append] using htrInv
-        · rcases n with _ | _ | j
-          · omega
-          · have hc : (BitVec.ofNat 64 1 - 1 != 0) = false := rfl
-            rw [hc]
-            refine hB _ sec.m _ ⟨rfl, ?_⟩
-            dsimp only [ghashOuterLeak] at htrInv
-            simpa only [trLd, curDp, List.append_assoc, List.singleton_append] using htrInv
-          · exfalso
-            have hz : BitVec.ofNat 64 (j + 1) = 0 := by
-              rw [hsub] at hdoneAll; exact bne_eq_false_iff_eq.mp hdoneAll
-            have := congrArg BitVec.toNat hz
-            simp [Nat.mod_eq_of_lt (show j + 1 < 2 ^ 64 by omega)] at this
+          rw [show 16 * (done + 1) = 16 * done + 16 by omega, BitVec.ofNat_add]; rfl
+        refine ⟨rfl, rfl, rfl, ct_countdown_branch hn1 (by omega) ?_ ?_⟩
+        · intro j hj hc hsub; subst hj; rw [hc, hsub, hdp]
+          refine hL (j + 1) _ sec.m _ (by omega)
+            ⟨rfl, by omega, by omega, rfl, by rw [show done + 1 = nBlk - (j + 1) by omega], ?_⟩
+          dsimp only [ghashOuterLeak] at htrInv
+          change tr' ++ ([.load i64 curDp, .load i64 (curDp + 8)] ++ gf128InnerLeak 16 ++
+            [.branch true] ++ ghashOuterLeak (j + 1) (curDp + 16)) = _ at htrInv
+          rw [hdp] at htrInv
+          simpa only [trLd, List.append_assoc, List.singleton_append] using htrInv
+        · intro hj hc; subst hj; rw [hc]
+          refine hB _ sec.m _ ⟨rfl, ?_⟩
+          dsimp only [ghashOuterLeak] at htrInv
+          simpa only [trLd, curDp, List.append_assoc, List.singleton_append] using htrInv
       · rintro B2 L2 k ⟨xh, xl, vh, vl, zh, zl, icnt, ⟨⟩⟩ m1 tr1 hB2 hL2
           ⟨hm1Eq, hk1, hk16, hicntEq, htr1Inv⟩
         subst hm1Eq; subst hicntEq
         dsimp only [Blocks.get_here]
-        refine gf128Step8K_ct xh xl vh vl zh zl _ fun xh1 xl1 vh1 vl1 zh1 zl1 => ?_
+        refine gf128Step8K_ct xh xl vh vl zh zl fun xh1 xl1 vh1 vl1 zh1 zl1 => ?_
         dsimp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, vals, Arg.val, lift2, liftCmp,
           Ty.hasFloat]
         simp only [evalBits_ne_bne]
-        have hsubk : BitVec.ofNat 64 k - (1 : BitVec 64) = BitVec.ofNat 64 (k - 1) := by
-          apply BitVec.eq_of_toNat_eq; simp; omega
-        refine ⟨rfl, rfl, fun hkm => ?_, fun hkz => ?_⟩
-        · rcases k with _ | _ | i
-          · omega
-          · exact absurd rfl (bne_iff_ne.mp hkm)
-          · have hc : (BitVec.ofNat 64 (i + 2) - 1 != 0) = true := by
-              rw [hsubk]; simp [bne_iff_ne]; intro hz
-              have := congrArg BitVec.toNat hz
-              simp [Nat.mod_eq_of_lt (show i + 1 < 2 ^ 64 by omega)] at this
-            rw [hc, hsubk]
-            refine hL2 (i + 1) _ sec.m _ (by omega) ⟨rfl, by omega, by omega, rfl, ?_⟩
-            change tr1 ++ ([.branch true] ++ gf128InnerLeak (i + 1)) =
-              trLd ++ gf128InnerLeak 16 at htr1Inv
-            rwa [← List.append_assoc] at htr1Inv
-        · rcases k with _ | _ | i
-          · omega
-          · have hc : (BitVec.ofNat 64 1 - 1 != 0) = false := rfl
-            rw [hc]
-            refine hB2 _ sec.m _ ⟨rfl, ?_⟩
-            exact htr1Inv
-          · exfalso
-            have hz : BitVec.ofNat 64 (i + 1) = 0 := by
-              rw [hsubk] at hkz; exact bne_eq_false_iff_eq.mp hkz
-            have := congrArg BitVec.toNat hz
-            simp [Nat.mod_eq_of_lt (show i + 1 < 2 ^ 64 by omega)] at this
+        refine ⟨rfl, rfl, ct_countdown_branch hk1 (by omega) ?_ ?_⟩
+        · intro i hi hc hsubk; subst hi; rw [hc, hsubk]
+          refine hL2 (i + 1) _ sec.m _ (by omega) ⟨rfl, by omega, by omega, rfl, ?_⟩
+          change tr1 ++ ([.branch true] ++ gf128InnerLeak (i + 1)) =
+            trLd ++ gf128InnerLeak 16 at htr1Inv
+          rwa [← List.append_assoc] at htr1Inv
+        · intro hi hc; subst hi; rw [hc]
+          exact hB2 _ sec.m _ ⟨rfl, htr1Inv⟩
       · intro _ L2 _ hL2
         exact hL2 16 _ sec.m trLd ⟨rfl, by decide, by decide, rfl, rfl⟩
     · intro _ L _ hL
@@ -1581,20 +1440,12 @@ theorem ghashBlocks_wp_and_ct (Γ : Env) (Γ_ct : WpEnvG LeakTrace)
           word8Array h16 [h.toWords64LE.1, h.toWords64LE.2] ⋆
           word8Array data_ptr (ghashBlocksToWords xs) ⋆ R) m' ∧
         wt.2 = ghashBlocksLeak out16 h16 data_ptr xs.length)
-      (fun _ _ _ _ _ => False) := by
-  have hwp := ghashBlocksFn_wp Γ (out16, h16, data_ptr, BitVec.ofNat 64 xs.length, ()) m
-    (fun _ m' =>
-      (word8Array out16 [(ghashBlocks h xs).toWords64LE.1, (ghashBlocks h xs).toWords64LE.2] ⋆
-       word8Array h16 [h.toWords64LE.1, h.toWords64LE.2] ⋆
-       word8Array data_ptr (ghashBlocksToWords xs) ⋆ R) m')
-    (fun _ _ _ _ => False)
-    ⟨h, xs, oldOut, R, hlenMax, rfl, hold, hm, fun _ h => h⟩
-  have hct := ghashBlocks_isCT Γ_ct (out16, h16, data_ptr, xs.length)
-    ⟨h, xs, oldOut, R, m⟩ [] ⟨hlenMax, rfl, hold, hm⟩
-  have hcomb := Func.wp_and_ct_conj ghashBlocksFn_wf hwp (by simpa using hct)
-  exact Func.wpGen_conseq (ObsSem.prod_mono ObsSem.plain_mono ObsSem.ct_mono)
-    (fun _ _ _ _ _ _ _ _ h => h) ghashBlocksFn_wf
-    (fun _ _ _ h => h) (fun _ _ _ _ _ ⟨hf, _⟩ => False.elim hf) hcomb
+      (fun _ _ _ _ _ => False) :=
+  wp_and_ct_of ghashBlocksFn_wf
+    (ghashBlocksFn_wp Γ (out16, h16, data_ptr, BitVec.ofNat 64 xs.length, ()) m _
+      (fun _ _ _ _ => False) ⟨h, xs, oldOut, R, hlenMax, rfl, hold, hm, fun _ h => h⟩)
+    (by simpa using (ghashBlocks_isCT Γ_ct (out16, h16, data_ptr, xs.length)
+      ⟨h, xs, oldOut, R, m⟩ [] ⟨hlenMax, rfl, hold, hm⟩))
 
 end LeanQbe.T.Examples.Crypto.AesBitsliced
 

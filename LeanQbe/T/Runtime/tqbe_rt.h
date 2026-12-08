@@ -2131,12 +2131,14 @@ static inline void tqbe_parts_to_sint(struct tqbe_fp_parts p, uint64_t *dst,
   } else {
     if ((size_t)p.exp > n - 1U) TQBE_C_UB("fptosi negative overflow");
     if ((size_t)p.exp == n - 1U) {
-      uint64_t min_sig[2] = {0ULL, 0ULL};
+      uint64_t min_sig[2] = {0ULL, 0ULL}, int_sig[2];
       tqbe_bv_set_bit(min_sig, 128U, 112U, true);
-      if (!tqbe_bv_eq(p.sig, min_sig, 128U)) TQBE_C_UB("fptosi negative overflow");
-      tqbe_bv_zero(dst, n);
-      tqbe_bv_set_bit(dst, n, n - 1U, true);
-      return;
+      if (p.exp >= 112) { tqbe_bv_copy(int_sig, p.sig, 128U); } else {
+        uint64_t tmp[2]; uint64_t fb = (uint64_t)(112 - p.exp);
+        tqbe_bv_lshr_amt(tmp, p.sig, fb, 128U); tqbe_bv_shl_amt(int_sig, tmp, fb, 128U);
+      }
+      if (!tqbe_bv_eq(int_sig, min_sig, 128U)) TQBE_C_UB("fptosi negative overflow");
+      tqbe_bv_zero(dst, n); tqbe_bv_set_bit(dst, n, n - 1U, true); return;
     }
   }
   if (n <= 128U) {

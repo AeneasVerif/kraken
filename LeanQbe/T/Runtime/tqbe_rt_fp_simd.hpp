@@ -971,7 +971,7 @@ inline bits<N> shift_sig_to_uint(bits<128> sig, int32_t exp) {
   if (shift_left >= 112) {
     return bv_shl_amt(op_zext<128, N>(sig), shift_left - 112);
   } else {
-    return op_trunc<128, N>(bv_lshr_amt(sig, 112U - shift_left));
+    return op_zext<128, N>(bv_lshr_amt(sig, 112U - shift_left));
   }
 }
 
@@ -1020,7 +1020,12 @@ inline bits<N> op_fptosi(fval<F> a) {
       if (static_cast<size_t>(p.exp) == N - 1) {
         bits<128> min_sig{};
         min_sig.set_bit(112, true);
-        if (p.sig != min_sig) TQBE_UB("fptosi negative overflow");
+        bits<128> int_sig = p.sig;
+        if (p.exp < 112) {
+          uint64_t fb = static_cast<uint64_t>(112 - p.exp);
+          int_sig = bv_shl_amt(bv_lshr_amt(p.sig, fb), fb);
+        }
+        if (int_sig != min_sig) TQBE_UB("fptosi negative overflow");
         return bv_int_min<N>();
       }
     }

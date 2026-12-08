@@ -558,9 +558,7 @@ private theorem ret_step_var {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr
     have hev_at : rf.envH.evalArgAt (.var y) retTy = some w_y := by
       simp [HValEnv.evalArgAt, hev_hy, hwt_y]
     have hvr_ret : ValRep retTy pv_y w_y σ.objs :=
-      valRep_cast hvr_y hsc_eq hw_eq
-        (fun h => (lcTy_beq_iff vy.ty .object).mp (hobj_imp ((lcTy_beq_iff retTy .object).mpr h)))
-        (fun h => (lcTy_beq_iff vy.ty .tagged).mp (htag_imp ((lcTy_beq_iff retTy .tagged).mpr h)))
+      valRep_cast hvr_y hsc_eq hw_eq hobj_imp htag_imp
     have hno_ret : ¬retTy.isScalar = true → ¬retTy.needsRc = true →
         ∃ bv, w_y = Word.i64 bv ∧ bv &&& 1#64 ≠ 0#64 := by
       intro hns hnnr
@@ -578,8 +576,8 @@ private theorem ret_step_var {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr
             | true => rfl
             | false =>
               exact absurd (hno vy (RcCtx.get?_mem hgety).1 hvyno) (by simp [hvy_nr])
-          · exact absurd h2.1 (fun h => htag ((lcTy_beq_iff retTy .tagged).mp h))
-          · exact absurd h2'.1 (fun h => hnnr ((lcTy_beq_iff retTy .tobject).mp h ▸ rfl))
+          · exact absurd h2.1 htag
+          · exact absurd (h2'.1 ▸ rfl) hnnr
           · exact h3.2
         obtain ⟨bv, hw_bv, hno_bv, _⟩ := hnorc_y hvy_ns
         exact ⟨bv, hw_bv, hno_bv hvy_no⟩

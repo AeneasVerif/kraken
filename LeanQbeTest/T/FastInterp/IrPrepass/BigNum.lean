@@ -7,6 +7,7 @@ module
 import LeanQbe.T.FastInterp.Entry
 import LeanQbe.T.FastInterp.IrPrepass
 import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.FastInterp.Entry
 meta import LeanQbe.T.FastInterp.IrPrepass
 meta import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass
@@ -99,5 +100,9 @@ private theorem bignumOptWith_opaque_inst {prog : Prog}
       else false
     else false
   | _, _, _ => false
+
+
+#assert_std3 bignumOpt_opaque_inst
+#assert_std3 bignumOptWith_opaque_inst
 
 end LeanQbeTest.T.FastInterp.IrPrepass.BigNum

@@ -7,12 +7,15 @@ module
 public import BvDecideQbe
 public import BvDecideQbe.AriscaRunExecBridge
 public import LeanQbe.T.Native.ExecConfig
+public import LeanQbe.T.Examples.Native.AriscaWasmShipped
+public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm
 public import LeanQbeAttest
 public meta import Lean
 public meta import Std.Sync.Mutex
 public meta import LeanQbeAttest
 public meta import LeanQbe.T.Native.ExecConfig
 public meta import LeanQbe.T.Examples.Native.AriscaWasmShipped
+public meta import LeanQbe.T.Amd64.Examples.NativeAriscaWasm
 public meta import BvDecideQbe.AriscaRunExecBridge
 public meta import BvDecideQbe.AriscaFFI
 public meta import BvDecideQbe.FFI
@@ -34,10 +37,11 @@ Routes both `arisca_wasm_decide` and `bv_decide_qbe`'s ARiSCA miter dispatch thr
 `LeanQbe.Attest.runExec` over the closed `425`-fn `shippedAriscaWasmUnit` (and pure-kernel
 `<= std3` verification under `.kernelOnly`), eliminating ad-hoc per-goal conclusion axioms
 (`0` axiom minting sites in this module):
-- `.auto`: uses a registered `@[native_realization]` if present; otherwise executes fast Tier-0
-  via pure verified `interpFlatCallBA` and escalates large Tier-1..3 miters via the verified-
-  assembler-linked `libarisca_qbe.so` `InterpHook` into `LeanQbe.Attest.runExec` (only
-  `<= std3` + `LeanQbeAttest`'s observation axiom).
+- `.auto`: uses the host `@[native_realization]` for `shippedAriscaWasmUnit` directly via
+  `LeanQbe.Attest.runExec` (`shippedAriscaRealX64 : Realization byteSem shippedAriscaWasmUnit`
+  on Linux x86-64, minting `<= std3` + `_native_obs` with zero `AriscaFFI`/hook TCB); on hosts
+  without a registered `@[native_realization]`, falls back cleanly to pure verified Lean
+  `interpFlatCallBA` over Tier-0/0b (`<= std3` + `_interp_obs`).
 - `.interpOnly`: executes strictly in pure verified Lean `interpFlatCallBA` over
   `shippedAriscaWasmUnit` (`0` FFI, `0` `Code.load`, only `<= std3` + `_interp_obs`).
 - `.kernelOnly`: pure kernel `<= std3` (`0` custom axioms) via `Cec.unsat_of_verifyBvpFraig`
@@ -63,9 +67,6 @@ structure AriscaWasmConfig extends Lean.Elab.Tactic.BVDecide.BVDecideConfig wher
   policy : Option ExecPolicy := none
   /-- Maximum scratch workspace cap in bytes (default `1 GiB`). -/
   maxWorkBytes : Nat := 1024 * 1024 * 1024
-  /-- Allow `libarisca_qbe.so` acceleration under `.auto` when no `@[native_realization]` is
-  registered (never used under `.interpOnly`, `.kernelOnly`, or `.nativeOnly`). -/
-  allowNativeAccel : Bool := true
 
 instance : Coe Lean.Elab.Tactic.BVDecide.BVDecideConfig AriscaWasmConfig where
   coe cfg := { toBVDecideConfig := cfg }
@@ -95,10 +96,6 @@ open LeanQbe.T.Examples.Native.AriscaWasmShipped
 open BvDecideQbe
 open BvDecideQbe.AriscaRunExecBridge
 
-/-- Step budget bound for `.auto` Tier-1..3 `libarisca_qbe.so` `InterpHook` attestation (`2^48`,
-strictly above any terminating `bv_solve_bytes_arisca_native` run bounded by Wasm `fuel`). -/
-def ariscaAutoAccelFuel : Nat := 1 <<< 48
-
 private initialize gShippedAriscaFm : Std.Mutex (Option FlatModule) ← Std.Mutex.new none
 
 /-- Lazily flatten and cache `shippedAriscaWasmUnit.mod` (`425` fns) once per Lean process
@@ -111,36 +108,6 @@ def getShippedAriscaFm : IO FlatModule :=
       let fm := FlatModule.ofModule shippedAriscaWasmUnit.mod
       set (some fm)
       return fm
-
-private structure PendingAttestEntry where
-  wmemCap : Nat
-  workCap : Nat
-  progBA : ByteArray
-  rc : UInt64
-
-private initialize gPendingAttests :
-    Std.Mutex (Array PendingAttestEntry) ← Std.Mutex.new #[]
-
-private initialize gInterpHookInstalled : Std.Mutex Bool ← Std.Mutex.new false
-
-/-- Persistent thread-safe `InterpHook` serving concurrent `runExec` calls for
-`shippedAriscaWasmUnit` without racing `LeanQbe.Attest.setInterpHook`. -/
-private def shippedAriscaInterpHook : LeanQbe.Attest.InterpHook := fun uc _ fn abi inputs => do
-  if uc != ``shippedAriscaWasmUnit || fn != "bv_solve_bytes_arisca_native" then
-    return none
-  let #[progBA] := inputs | return none
-  gPendingAttests.atomically do
-    let entries ← get
-    for e in entries.reverse do
-      if ariscaWasmAbi e.wmemCap e.workCap == abi && e.progBA == progBA then
-        return some (e.rc, #[])
-    return none
-
-private def ensureAriscaInterpHookInstalled : IO Unit :=
-  gInterpHookInstalled.atomically do
-    if !(← get) then
-      LeanQbe.Attest.setInterpHook (some shippedAriscaInterpHook)
-      set true
 
 private def findAttestObsAxiom (hPost : Expr) : Name :=
   (hPost.getUsedConstants.find? fun c =>
@@ -166,41 +133,20 @@ private def buildPackedAriscaUnsatProof (words : Array Nat) (hPost : Expr)
   mkAppN (mkConst ``unsat_of_arisca_wasm_packed [])
     #[wcE, pkE, nE, reflectedExpr, hPost, hparse, hbound, hn]
 
-/-- Invoke `LeanQbe.Attest.runExec` on `shippedAriscaProc wmemCap workCap` with a thread-safe
-exact-match pending entry in `gPendingAttests` for a verified `(wmemCap, workCap, progBA, rc)`
-run (safe under parallel theorem elaboration). -/
+/-- Invoke `LeanQbe.Attest.runExec` on `shippedAriscaProc wmemCap workCap`. -/
 private def runExecAttested (wmemCap workCap : Nat) (progBA : ByteArray)
-    (policy : ExecPolicy) (fuelOverride? : Option Nat) (rc : UInt64) :
-    MetaM (ExecResult × Expr) := do
-  ensureAriscaInterpHookInstalled
+    (policy : ExecPolicy) : MetaM (ExecResult × Expr) :=
   let procE := mkApp2 (mkConst ``shippedAriscaProc) (mkNatLit wmemCap) (mkNatLit workCap)
-  let entry : PendingAttestEntry := { wmemCap, workCap, progBA, rc }
-  gPendingAttests.atomically (modify (·.push entry))
-  let runCall : MetaM (ExecResult × Expr) :=
-    LeanQbe.Attest.runExec procE #[progBA] { policy := some policy }
-  try
-    match fuelOverride? with
-    | some f => withOptions (fun o => leanqbe.exec.interpFuel.set o f) runCall
-    | none => runCall
-  finally
-    gPendingAttests.atomically <| modify fun arr =>
-      match arr.findIdx? fun e =>
-          e.wmemCap == wmemCap && e.workCap == workCap && e.progBA == progBA && e.rc == rc with
-      | some idx => arr.eraseIdxIfInBounds idx
-      | none => arr
+  LeanQbe.Attest.runExec procE #[progBA] { policy := some policy }
 
 private def mkRunExecWitness (words : Array Nat) (wmemCap workCap : Nat) (progBA : ByteArray)
-    (policy : ExecPolicy) (fuelOverride? : Option Nat) : UnsatWitness :=
+    (policy : ExecPolicy) : UnsatWitness :=
   mkAttestedWitness words fun reflectedExpr _ => do
-    let (res, hPost) ← runExecAttested wmemCap workCap progBA policy fuelOverride? 20
+    let (res, hPost) ← runExecAttested wmemCap workCap progBA policy
     unless res.rc == 20 do
       throwError "arisca_wasm_decide: runExec returned rc={res.rc} (expected 20)"
     let axName := findAttestObsAxiom hPost
     return (axName, buildPackedAriscaUnsatProof words hPost reflectedExpr)
-
-private def mkDirectRunExecWitness (words : Array Nat) (hPost : Expr) : UnsatWitness :=
-  mkAttestedWitness words fun reflectedExpr _ =>
-    return (findAttestObsAxiom hPost, buildPackedAriscaUnsatProof words hPost reflectedExpr)
 
 /-- Try pure verified Lean `interpFlatCallBA` on `shippedAriscaWasmUnit` over candidate
 `(wmemCap, workCap)` tiers (zero FFI, zero `.so`, zero `Code.load`). -/
@@ -218,31 +164,60 @@ private def tryPureInterpTiers (progBA : ByteArray) (tiers : List (Nat × Nat)) 
     | _ => pure ()
   return none
 
-private def hostHasNativeAriscaRealization : MetaM Bool := do
+/-- Whether the current host architecture has a registered `@[native_realization]` for
+`shippedAriscaWasmUnit` (e.g. `shippedAriscaRealX64` on Linux x86-64). -/
+def hostHasNativeAriscaRealization : MetaM Bool := do
   match LeanQbe.Native.hostArch? with
   | none => return false
   | some a =>
     let na : NativeArch := match a with | .x86_64 => .x86_64 | .aarch64 => .aarch64
     return (findNativeRealization? (← getEnv) ``shippedAriscaWasmUnit na).isSome
 
-private def tierCapsForAttempt (maxWorkBytes : UInt64) (attempts : Nat) : Nat × Nat :=
-  let tiers := AriscaFFI.cappedAriscaTiers maxWorkBytes
-  let idx := if attempts > 0 then min (attempts - 1) (tiers.size - 1) else 0
-  if h : idx < tiers.size then
-    let t := tiers[idx]
-    -- `bv_solve_bytes_arisca_native` carves 32 bytes for `vm_ctx` from `work`
-    -- (plus up to 7 bytes for 8-byte alignment), so add 64 bytes slack.
+/-- Probe `shippedAriscaProc` across native `(wmemCap, workCap)` tiers via `probeExec` (`0` axioms)
+and attest only accepted `rc == 20` runs via `LeanQbe.Attest.runExec`. -/
+private def runNativeAriscaTiers (pol : ExecPolicy) (words : Array Nat) (progBA : ByteArray)
+    (maxWorkBytes : UInt64) : MetaM (Option (UnsatWitness × ExecMechanism × Nat × Nat)) := do
+  let cap := maxWorkBytes.toNat
+  let mut tiers : Array (Nat × Nat) := #[]
+  if cap >= tier0WorkCap then
+    tiers := tiers.push (tier0WmemCap, tier0WorkCap)
+  if cap >= tier0bWorkCap then
+    tiers := tiers.push (tier0bWmemCap, tier0bWorkCap)
+  for t in AriscaFFI.cappedAriscaTiers maxWorkBytes do
     let wk := min AriscaFFI.maxWasmMemCap.toNat (t.workBytes.toNat + 64)
-    (t.memCapBytes.toNat, wk)
-  else
-    (tier1WmemCap, tier1WorkCap)
+    tiers := tiers.push (t.memCapBytes.toNat, wk)
+  if tiers.isEmpty then
+    tiers := #[(tier1WmemCap, tier1WorkCap)]
+  let mut attempts : Nat := 0
+  for (wm, wk) in tiers do
+    attempts := attempts + 1
+    let procE := mkApp2 (mkConst ``shippedAriscaProc) (mkNatLit wm) (mkNatLit wk)
+    let res ← LeanQbe.Attest.probeExec procE #[progBA] #[] { policy := some pol }
+    if res.rc == 20 then
+      return some (mkRunExecWitness words wm wk progBA pol, res.mechanism, wk, attempts)
+  return none
+
+/-- Probe pure verified Lean `interpFlatCallBA` over Tier-0/0b and attest through `runExec`. -/
+private def runPureInterpAriscaTiers (pol : ExecPolicy) (words : Array Nat) (progBA : ByteArray)
+    (maxWorkBytes : UInt64) (fuel : Nat) :
+    MetaM (Option (UnsatWitness × ExecMechanism × Nat × Nat)) := do
+  let cap := maxWorkBytes.toNat
+  let mut tiers : List (Nat × Nat) := []
+  if cap >= tier0WorkCap then
+    tiers := tiers ++ [(tier0WmemCap, tier0WorkCap)]
+  if cap >= tier0bWorkCap then
+    tiers := tiers ++ [(tier0bWmemCap, tier0bWorkCap)]
+  match ← (tryPureInterpTiers progBA tiers fuel : IO _) with
+  | some (wm, wk, attempts) =>
+    return some (mkRunExecWitness words wm wk progBA pol, .interp, wk, attempts)
+  | none => return none
 
 /-- Solve a packed `BVP1` miter word array via `LeanQbe.Attest.runExec` over
 `shippedAriscaWasmUnit` (or pure-kernel `<= std3` under `.kernelOnly`). Returns
 `some (witness, mechanism, workBytesUsed, attempts)` iff accepted; never mints any axiom
 on rejection or during probing. -/
 def trySolveAriscaRunExec (words : Array Nat) (maxWorkBytes : UInt64 := defaultMaxWorkBytes)
-    (policyOverride? : Option ExecPolicy := none) (allowNativeAccel : Bool := true) :
+    (policyOverride? : Option ExecPolicy := none) :
     MetaM (Option (UnsatWitness × ExecMechanism × Nat × Nat)) := do
   let some progBA := packWordsArrayU32LE words | return none
   let (pol, fuel) ← resolvePolicyFuel { policy := policyOverride? }
@@ -257,69 +232,22 @@ def trySolveAriscaRunExec (words : Array Nat) (maxWorkBytes : UInt64 := defaultM
           return some (mkFraigProofWitness words propFuel proofSteps, .kernel, 0, 1)
     return none
   | .nativeOnly =>
-    let procE := mkApp2 (mkConst ``shippedAriscaProc)
-      (mkNatLit tier1WmemCap) (mkNatLit tier1WorkCap)
-    let (res, hPost) ← LeanQbe.Attest.runExec procE #[progBA] { policy := some .nativeOnly }
-    if res.rc == 20 then
-      return some (mkDirectRunExecWitness words hPost, res.mechanism, tier1WorkCap, 1)
-    return none
+    runNativeAriscaTiers .nativeOnly words progBA maxWorkBytes
   | .interpOnly =>
-    let cap := maxWorkBytes.toNat
-    let mut tiers : List (Nat × Nat) := []
-    if cap >= tier0WorkCap then
-      tiers := tiers ++ [(tier0WmemCap, tier0WorkCap)]
-    if cap >= tier0bWorkCap then
-      tiers := tiers ++ [(tier0bWmemCap, tier0bWorkCap)]
-    match ← (tryPureInterpTiers progBA tiers fuel : IO _) with
-    | some (wm, wk, attempts) =>
-      let w := mkRunExecWitness words wm wk progBA .interpOnly none
-      return some (w, .interp, wk, attempts)
-    | none => return none
+    runPureInterpAriscaTiers .interpOnly words progBA maxWorkBytes fuel
   | .auto =>
-    -- If a host `@[native_realization]` for `shippedAriscaWasmUnit` is registered, use it directly.
+    -- Prefer a registered host `@[native_realization]` (e.g. `shippedAriscaRealX64` on x86-64);
+    -- on hosts without one, fall back to pure verified `interpFlatCallBA` over Tier-0/0b.
     if ← hostHasNativeAriscaRealization then
-      let tiers := AriscaFFI.cappedAriscaTiers maxWorkBytes
-      let mut attempts : Nat := 0
-      for t in tiers do
-        attempts := attempts + 1
-        let wm := t.memCapBytes.toNat
-        let wk := t.workBytes.toNat
-        let procE := mkApp2 (mkConst ``shippedAriscaProc) (mkNatLit wm) (mkNatLit wk)
-        let (res, hPost) ← LeanQbe.Attest.runExec procE #[progBA] { policy := some .auto }
-        if res.rc == 20 then
-          return some (mkDirectRunExecWitness words hPost, res.mechanism, wk, attempts)
-      return none
-    -- When native acceleration (`libarisca_qbe.so`) is enabled under `.auto`, execute directly
-    -- without flattening the `425`-fn `FlatModule`, attesting strictly through
-    -- `LeanQbe.Attest.runExec` (`0` per-goal conclusion axioms).
-    if allowNativeAccel then
-      let (accepted, workUsed, attempts) ←
-        (AriscaFFI.solveBVBytesAriscaWithStats progBA maxWorkBytes : IO _)
-      if accepted then
-        let (wm, wk) := tierCapsForAttempt maxWorkBytes attempts
-        let accelFuel := max fuel ariscaAutoAccelFuel
-        let w := mkRunExecWitness words wm wk progBA .auto (some accelFuel)
-        return some (w, .interp, workUsed, attempts)
-      return none
-    -- Pure-Lean `.auto` without native acceleration: run `interpFlatCallBA` over Tier-0/0b.
-    let cap := maxWorkBytes.toNat
-    let mut tiers : List (Nat × Nat) := []
-    if cap >= tier0WorkCap then
-      tiers := tiers ++ [(tier0WmemCap, tier0WorkCap)]
-    if cap >= tier0bWorkCap then
-      tiers := tiers ++ [(tier0bWmemCap, tier0bWorkCap)]
-    match ← (tryPureInterpTiers progBA tiers fuel : IO _) with
-    | some (wm, wk, attempts) =>
-      let w := mkRunExecWitness words wm wk progBA .auto none
-      return some (w, .interp, wk, attempts)
-    | none => pure ()
-    return none
+      runNativeAriscaTiers .auto words progBA maxWorkBytes
+    else
+      runPureInterpAriscaTiers .auto words progBA maxWorkBytes fuel
 
 /-- `Prover.AriscaRunExecHook` implementation routing `bv_decide_qbe (arisca := true)` /
 `set_option bv_decide_qbe.arisca true` through `LeanQbe.Attest.runExec` (`shippedAriscaWasmUnit`)
 instead of minting `_leanqbe.bv_solve.ax`. -/
 def ariscaRunExecProverHook : AriscaRunExecHook := fun words maxWorkBytes => do
-  match ← trySolveAriscaRunExec words maxWorkBytes none true with
+  match ← trySolveAriscaRunExec words maxWorkBytes none with
   | some (witness, _, workUsed, attempts) => return some (witness, workUsed, attempts)
   | none => return none
 
@@ -404,8 +332,7 @@ def ariscaWasmDecideGoal (goal : MVarId) (cfg : AriscaWasmConfig := {})
           if (miterEqWidth? bvExpr).isNone then
             throwError
               "arisca_wasm_decide: goal did not reflect to a 1..128-bit BitVec equality miter"
-          match ← trySolveAriscaRunExec enc.words cfg.maxWorkBytes.toUInt64
-              cfg.policy cfg.allowNativeAccel with
+          match ← trySolveAriscaRunExec enc.words cfg.maxWorkBytes.toUInt64 cfg.policy with
           | some (witness, _, workUsed, attempts) =>
             let res ← commitUnsatWitness g' reflRes witness workUsed attempts axiomDeclRange?
             return .ok (some res)

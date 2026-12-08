@@ -6,6 +6,7 @@ import LeanQbe.T.Amd64.AsmV2.InstrSound5
 import LeanQbe.T.Amd64.Native.ByteSemInterp
 import LeanQbeTest.T.Common.Fixtures
 import LeanQbeTest.T.Common.AxiomAudit
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.ElfLower
 meta import LeanQbe.T.Amd64.AsmV2.ElfLowerSound
@@ -266,9 +267,9 @@ run_meta do
   IO.println ("OK (Amd64LoopAlignTest): 1..9B NOP roundtrip, " ++
     "10..15B Option-A split, loopAlign=true & Sound PASS")
 
-#print axioms lowerDirectives_closed_sound
-#print axioms lowerDirectives_closed_sound_aligned
-#print axioms assembleX64Aligned_refines
-#print axioms encodeNop_sound
+#assert_std3 lowerDirectives_closed_sound
+#assert_std3 lowerDirectives_closed_sound_aligned
+#assert_std3 assembleX64Aligned_refines
+#assert_std3 encodeNop_sound
 
 end LeanQbeTest.T.Amd64LoopAlignTest

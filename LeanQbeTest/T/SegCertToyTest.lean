@@ -9,11 +9,13 @@ import LeanQbe.T.InlinePlanLemmas
 import LeanQbe.T.FlatLemmas
 public import LeanQbeTest.T.SegCertToy.SrcFull
 public import LeanQbeTest.T.SegCertToy.Build.Inl.Full
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.InlinePlan
 meta import LeanQbe.T.Module
 meta import LeanQbe.T.Ty
 meta import LeanQbeTest.T.SegCertToy.SrcFull
 meta import LeanQbeTest.T.SegCertToy.Build.Inl.Full
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Gate G1 Arch-Neutral Spec, `ModuleOk`, and Policy-vs-Plan Parity (`SegCertToyTest`)
@@ -174,5 +176,12 @@ private def policyInlFns : List Fn :=
 #guard (planInlFns.getD 4 dummyFn).checkCallsOk [] []
 #guard (planInlFns.getD 5 dummyFn).checkCallsOk
   [("toy_mix2", [i64, i64], [i64]), ("toy_step3", [i64], [i64])] []
+
+
+#assert_std3 toyEnv_noExit
+#assert_std3 fnToyInc_wf
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``fnToyHelper1_wf, ``fnToyAddInc_wf, ``fnToyMix2_wf, ``fnToyStep3_wf, ``fnToyMain_wf,
+  ``toyModule_ok, ``inlinePlan_vs_optInlinePolicy_ast_eq]
 
 end LeanQbeTest.T.SegCertToyTest

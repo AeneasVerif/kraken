@@ -4,6 +4,7 @@ import LeanQbe.T.Logic.FrameCalc.Std
 meta import LeanQbe.T.Logic.FrameCalc.Std
 import LeanQbeTest.T.FrameCalc.LetStepper
 import LeanQbeTest.T.FrameCalc.Budget
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # `framecalc` v2: array module tests
@@ -167,20 +168,20 @@ example (a : BitVec 64) (xs : List (BitVec 64)) (R : Mem 64 → Prop) (m : Mem 6
     ∃ v F, (cell64 (a + 3) v ⋆ F) m := by
   framecalc
 
-#eval Lean.collectAxioms ``elem_const_off
-#eval Lean.collectAxioms ``elem_sym_idx
-#eval Lean.collectAxioms ``elem_shift_idx
-#eval Lean.collectAxioms ``elem_known_val
-#eval Lean.collectAxioms ``slice_direct_len
-#eval Lean.collectAxioms ``slice_scaled_len
-#eval Lean.collectAxioms ``elem_in_bundle
-#eval Lean.collectAxioms ``two_bytes_of_elem_aligned
-#eval Lean.collectAxioms ``two_bytes_of_elem_inner
-#eval Lean.collectAxioms ``store_then_load_elem
-#eval Lean.collectAxioms ``two_stores_named
-#eval Lean.collectAxioms ``elem_store_list_set
-#eval Lean.collectAxioms ``list_eq_fvar_match
-#eval Lean.collectAxioms ``list_eq_fn_match
-#eval Lean.collectAxioms ``cons_pair_add8_peel
+#assert_std3 elem_const_off
+#assert_std3 elem_sym_idx
+#assert_std3 elem_shift_idx
+#assert_std3 elem_known_val
+#assert_std3 slice_direct_len
+#assert_std3 slice_scaled_len
+#assert_std3 elem_in_bundle
+#assert_std3 two_bytes_of_elem_aligned
+#assert_std3 two_bytes_of_elem_inner
+#assert_std3 store_then_load_elem
+#assert_std3 two_stores_named
+#assert_std3 elem_store_list_set
+#assert_std3 list_eq_fvar_match
+#assert_std3 list_eq_fn_match
+#assert_std3 cons_pair_add8_peel
 
 end FCArrayTest

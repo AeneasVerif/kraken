@@ -10,11 +10,11 @@ import LeanQbe.T.PrintC
 import LeanQbe.T.Examples.Crypto.X25519.Cert
 import LeanQbe.T.Native.ExecConfig
 import LeanQbe.T.Native.Std3Guard
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
 import LeanQbe.T.FlatLemmas
 meta import Lean
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.PrintATTAlign
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Driver
@@ -23,6 +23,7 @@ meta import LeanQbe.T.Examples.Crypto.X25519.Cert
 meta import LeanQbe.T.Native.ExecConfig
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.MainHints
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # RFC 7748 X25519 Closed x86-64 `byteSem`, Official Test Vectors, UBSan, & Cycle Benchmark
@@ -364,7 +365,7 @@ private def runCmdChecked (cmd : String) (args : Array String) : IO String := do
   return out.stdout.trimAscii.toString
 
 #eval show IO Unit from do
-  let x64Asm ← match Driver.compileFns x64Target.toIsa x64LegalTarget x25519Mod.fns with
+  let x64Asm ← match Driver.compileFns x64Isa x64LegalTarget x25519Mod.fns with
     | .ok code => pure (Driver.emitAsm toATTAligned x25519Mod.fns code)
     | .error e => throw <| IO.userError s!"x64 compile failed: {e}"
   let c0Src ← match PrintC.ppModulePrefixed "c0_" x25519Mod.fns with
@@ -445,11 +446,8 @@ end HostParityAndBench
 #assert_std3 x25519_x64_exists_returns
 #assert_std3 x25519_x64_rfc7748_dh_shared_secret
 
-run_meta do
-  for thm in [``x25519Verified6Raw, ``x25519Verified6,
-      ``x25519_fastinterp_eq_spec, ``x25519_fastinterp_reject_invalid_len] do
-    for ax in ← Lean.collectAxioms thm do
-      unless allowedStd3Axioms.contains ax do
-        throwError "{thm}: unexpected axiom outside std3: {ax}"
+run_meta LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
+  [``x25519Verified6Raw, ``x25519Verified6,
+      ``x25519_fastinterp_eq_spec, ``x25519_fastinterp_reject_invalid_len]
 
 end LeanQbeTest.T.X25519Test

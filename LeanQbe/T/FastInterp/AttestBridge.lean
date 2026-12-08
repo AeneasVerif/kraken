@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.FastInterp.DetBridgeLemmas
 public import LeanQbe.T.FastInterp.LayoutLemmas
+public import LeanQbe.T.FastInterp.Realization
 public import LeanQbe.T.FastInterp.SlotAllocLemmas
 public import LeanQbe.T.Native.InterpCodec
 
@@ -28,7 +29,7 @@ Non-TCB bridge (`0` custom axioms, `<= std3`, zero `Lean` meta imports, zero `ev
    - `Spec6At.ofQbeCallSpecAtFn` & `Spec6At.ofQbeCallSpecNoOutAtFn` + poly variants: computably
      looks up `fn` from `U.mod.fns` without `Classical.choose` so `Pack64Handle.ofNativeProc`
      is 100% computable.
-2. **Pre-compiled runtime cache & `LeanQbe.Attest.InterpHook` (`pack64InterpHook`):**
+2. **Pre-compiled runtime cache & `pack64InterpHook` dispatch:**
    - `Pack64Handle` / `Pack64PolyHandle` compile `Verified6.ofSpec` + `slotAllocFusePar` +
      `pack64` + `checkPacked` once at registration time (automatically dispatching to
      `Task.spawn`-parallel `compilePar`, `slotAllocPar`, and `fusePar` via `ParallelCompile`
@@ -37,7 +38,7 @@ Non-TCB bridge (`0` custom axioms, `<= std3`, zero `Lean` meta imports, zero `ev
    - `Pack64PolyHandle.ofVerified6`, `Pack64PolyHandle.ofSpec6`, `Pack64PolyHandle.ofNativeProc`,
      `registerPack64PolyVerified6`, and `registerPack64PolyProc` share ONE compiled `(V, pp, hchk)`
      across all scratch capacities `n` without recompiling when `workCap` changes.
-   - `pack64InterpHook` matches `LeanQbe.Attest.InterpHook`'s exact signature
+   - `pack64InterpHook` has direct callback signature
      (`Name → Nat → String → NativeAbi → Array ByteArray → IO (Option (UInt64 × Array ByteArray))`).
 -/
 
@@ -67,16 +68,6 @@ public theorem Verified6.slotAllocFuse_pre (V : Verified6) : V.slotAllocFuse.Pre
 
 /-- `Verified6.slotAllocFuse` preserves `Post` definitionally. -/
 public theorem Verified6.slotAllocFuse_post (V : Verified6) : V.slotAllocFuse.Post = V.Post := rfl
-
-/-- Compile `M` using `Task.spawn`-parallel `compilePar` when `M.fns.length ≥ defaultParThreshold`
-and sequential `compile` otherwise, paired with `res = compile M` via `compilePar_eq`
-(`<= std3`). -/
-@[expose] public def compileAutoPar (M : Module) :
-    { res : Except CompileError Prog // res = compile M } :=
-  if M.fns.length ≥ defaultParThreshold then
-    ⟨compilePar M, compilePar_eq M⟩
-  else
-    ⟨compile M, rfl⟩
 
 /-- Apply verified `slotAlloc` and `fuse` passes to `V0`, automatically switching to
 `Task.spawn`-parallel `slotAllocPar` / `fusePar` (via `slotAllocPar_eq` / `fusePar_eq`, `<= std3`)
@@ -555,7 +546,7 @@ public theorem pack64_noOut_eq_interpFlatNatResult_of_func (np : NativeProc) (n 
   rw [decodeFlatModule_encodeModuleToNat]
   exact hcall
 
-/-! ## 3. Computable `Pack64Handle` Cache & `LeanQbe.Attest.InterpHook` -/
+/-! ## 3. Computable `Pack64Handle` Cache & `pack64InterpHook` Dispatch -/
 
 /-- Compiled, translation-validated `Pack64` handle for a verified `NativeProc` (or `Verified6`
 bundle). Runs `runFastInterpPackedCheckedWith` (`runPackedSafe`) using `slotAlloc` + `fuse` +
@@ -865,11 +856,20 @@ public structure Pack64HookStats where
   misses : Nat := 0
   fixedCount : Nat := 0
   polyCount : Nat := 0
+  unitCount : Nat := 0
   deriving Repr, Inhabited
+
+/-- Universe-0 (`Type 0`) registered `QbeUnit` entry wrapping a `FastInterpRealization`
+`CompiledProgram` across all exported functions, `0..6`-arg `NativeAbi`s, and scratch sizes. -/
+public structure FastInterpUnitEntry : Type where
+  unitName : Lean.Name := .anonymous
+  flatNat? : Option Nat := none
+  prog : LeanQbe.T.Exec.CompiledProgram
 
 private structure RegistryState where
   fixed : Array Pack64Entry := #[]
   poly : Array Pack64Entry := #[]
+  units : Array FastInterpUnitEntry := #[]
   hits : Nat := 0
   misses : Nat := 0
   deriving Inhabited
@@ -948,6 +948,29 @@ public def registerPack64PolyProc (unitName : Lean.Name)
     registerPack64Entry ent
     return .ok ent
 
+/-- Register ANY verified `QbeUnit` (`hext : U.mod.externs = []`) into `pack64InterpHook` via
+`FastInterpRealization.compile` — accelerating ALL `0..6`-arg `NativeAbi`s and ALL scratch sizes
+with 0 edits to `LeanQbeAttest.lean`. -/
+public def registerFastInterpUnit (unitName : Lean.Name) (U : QbeUnit)
+    (hext : U.mod.externs = []) (flatNat? : Option Nat := none)
+    (opts : FiCompileOpts := {})
+    (guards : Array (FiProcGuard U) := #[]) :
+    IO (Except LeanQbe.T.Exec.ExecError Unit) := do
+  match FastInterpRealization.compile U hext opts with
+  | .error e => return .error e
+  | .ok fi =>
+    let ent : FastInterpUnitEntry := {
+      unitName
+      flatNat?
+      prog := fi.toCompiledProgram (guards := guards)
+    }
+    registryRef.modify fun st =>
+      let kept := st.units.filter fun g =>
+        !((unitName != .anonymous && g.unitName == unitName) ||
+          (flatNat?.isSome && g.flatNat? == flatNat?))
+      { st with units := kept.push ent }
+    return .ok ()
+
 /-- Clear all registered `Pack64` entries and reset stats. -/
 public def clearPack64Registry : IO Unit := registryRef.set {}
 
@@ -958,16 +981,20 @@ public def resetPack64HookStats : IO Unit :=
 /-- Inspect current `Pack64` accelerator hit/miss and registration counts. -/
 public def getPack64HookStats : IO Pack64HookStats := do
   let st ← registryRef.get
-  return ⟨st.hits, st.misses, st.fixed.size, st.poly.size⟩
+  return ⟨st.hits, st.misses, st.fixed.size, st.poly.size, st.units.size⟩
 
 private def matchesKey (uc : Lean.Name) (flatNat : Nat) (fn : String)
     (uName : Lean.Name) (fNat? : Option Nat) (hFn : String) : Bool :=
   hFn == fn &&
     ((uc != .anonymous && uName == uc) || fNat? == some flatNat)
 
-/-- `.interp` backend hook implementing `LeanQbe.Attest.InterpHook`: dispatches matching
-registered procedures to verified `Pack64` execution (`runFastInterpPackedCheckedWith`),
-falling back cleanly (`none`) for unregistered or non-canon3 ABIs. -/
+private def matchesUnitKey (uc : Lean.Name) (flatNat : Nat)
+    (uName : Lean.Name) (fNat? : Option Nat) : Bool :=
+  (uc != .anonymous && uName == uc) || fNat? == some flatNat
+
+/-- Direct `Pack64` backend dispatch helper: matches registered procedures or units by
+unit/flatNat to verified `Pack64` / `FastInterpRealization` execution, falling back cleanly
+(`none`) for unregistered targets. -/
 public def pack64InterpHook (uc : Lean.Name) (flatNat : Nat) (fn : String) (abi : NativeAbi)
     (inputs : Array ByteArray) : IO (Option (UInt64 × Array ByteArray)) := do
   let st ← registryRef.get
@@ -991,6 +1018,15 @@ public def pack64InterpHook (uc : Lean.Name) (flatNat : Nat) (fn : String) (abi 
         | .error _ =>
           registryRef.modify fun s => { s with misses := s.misses + 1 }
           return none
+  for u in st.units do
+    if matchesUnitKey uc flatNat u.unitName u.flatNat? && u.prog.exports.contains fn then
+      match ← u.prog.runRaw fn abi inputs none with
+      | .ok out =>
+        registryRef.modify fun s => { s with hits := s.hits + 1 }
+        return some (out.rc, out.outputs)
+      | .error _ =>
+        registryRef.modify fun s => { s with misses := s.misses + 1 }
+        return none
   registryRef.modify fun s => { s with misses := s.misses + 1 }
   return none
 

@@ -6,6 +6,9 @@ module
 
 public import LeanQbe.T.Examples.Arisca.WasmFull.Proof
 import LeanQbe.T.Examples.Bitblast.Ref.Aig
+meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbe.T.CopyWiden
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Verified Pure `Bitblast.Ref.Aig` Bitblaster & AIGER Encoder (`WasmAriscaPilotTacticCore`)
@@ -1986,5 +1989,28 @@ theorem var_envBits_eq {σEnv : List (Σ w, BitVec w)} {env : List (Σ w, BitVec
     ((congrArg (fun p : (Σ w, BitVec w) => p.2.setWidth w) hget).trans (BitVec.setWidth_eq val))
 
 end
+
+
+#assert_std3 litBound_zero
+#assert_std3 litBound_one
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``litBound_xor_one, ``litBound_extend, ``sliceBound_extend, ``aig_le_refl, ``aig_le_trans,
+  ``aig_size_le, ``pushNode_litBound, ``mkAnd_spec, ``mkAnd_le, ``mkOr_le, ``mkXor_le,
+  ``mkOr_spec, ``mkXor_spec, ``blastMap_le, ``blastZip_le, ``blastAddAux_le, ``blastPProd_le,
+  ``blastMulAux_le, ``blastExprEnv_le, ``blastExpr_le, ``blastProgRev_le, ``evalVar_getLsbD,
+  ``u32_two_mul_shr1, ``sliceDenotes_map_not, ``blastZip_spec, ``blastAddAux_spec,
+  ``blastAdd_spec, ``blastMap_andBit, ``blastPProd_spec, ``blastMulAux_spec, ``blastMul_spec,
+  ``blastShl_spec, ``blastLshr_spec, ``blastZext_spec, ``blastSext_spec, ``envBound_extend,
+  ``envDenotes_extend, ``blastExprEnv_spec, ``blastExpr_spec, ``evalProgRev_widths,
+  ``blastProgRev_spec, ``mkAnd_nodes_le, ``mkOr_nodes_le, ``mkXor_nodes_le, ``blastMap_nodes_le,
+  ``blastZip_nodes_le, ``blastAddAux_nodes_le, ``blastAdd_nodes_le, ``blastPProd_len,
+  ``blastAddAux_len, ``blastMulAux_len, ``blastPProd_nodes_le, ``blastMulAux_nodes_le,
+  ``blastMul_nodes_le, ``blastZip_len_le, ``blastExprEnv_len_le, ``blastExprEnv_nodes_le,
+  ``blastProgRev_nodes_len_le, ``blastDag_size_le, ``evalVar_eq_of_agree, ``evalVar_envAtom,
+  ``evalVar_slot, ``envBitsAux_slot, ``evalVar_envBits_slot, ``sub_eq_add_not_add_one,
+  ``neg_eq_not_add_one, ``zeroExtend_eq_setWidth_bv, ``truncate_eq_setWidth_bv,
+  ``extractLsb'_eq_setWidth_ushiftRight, ``append_eq_shl_or, ``replicate_one_eq_signExtend,
+  ``arisca_wasm_sound_core, ``arisca_wasm_sound_dag, ``arisca_wasm_sound_dag_fast,
+  ``evalProgRev_cons_step, ``ref_evalEnv_eq, ``var_envBits_eq]
 
 end LeanQbeTest.T.WasmAriscaPilotTacticCore

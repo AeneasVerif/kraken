@@ -7,9 +7,10 @@ module
 public import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsBnHelpers
 import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsFastLoad
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # FrameCalc WP Proof for `lia_load_prob_bn` (`GrindCheckers.Cutsat.ProofsBnLoad`)
@@ -741,6 +742,34 @@ private theorem lia_load_prob_bn_zero_loop {Γ : Env} {Q : Post [i64]} {X : XPos
       exact (hVu u (by omega)).2
     exact hExit fsV mV hfsVLen hmV hVPres hVk hwfI hVdDec hVcDec hdot0
 
+private abbrev eBnCopyTmp2Tail
+    (vsP tmp2 : BitVec 64) (k : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
+  Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args :=
+    (Arg.imm 1, Arg.imm 8, ()) } fun p24 =>
+  Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args :=
+    (Arg.var vsP, Arg.var p24.fst, ()) } fun p25 =>
+  Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args :=
+    (Arg.imm 1, Arg.imm 8, ()) } fun p26 =>
+  Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args :=
+    (Arg.var tmp2, Arg.var p26.fst, ()) } fun p27 =>
+  Expr.load i64 (Arg.var p27.fst) fun ld3 =>
+  Expr.store (t := i64) (Arg.var ld3) (Arg.var p25.fst)
+  (Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args :=
+    (Arg.imm 2, Arg.imm 8, ()) } fun p28 =>
+  Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args :=
+    (Arg.var vsP, Arg.var p28.fst, ()) } fun p29 =>
+  Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args :=
+    (Arg.imm 2, Arg.imm 8, ()) } fun p30 =>
+  Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args :=
+    (Arg.var tmp2, Arg.var p30.fst, ()) } fun p31 =>
+  Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args :=
+    (Arg.imm 1, Arg.imm 8, ()) } fun p32 =>
+  Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args :=
+    (Arg.var tmp2, Arg.var p32.fst, ()) } fun p33 =>
+  Expr.load i64 (Arg.var p33.fst) fun ld4 =>
+  Expr.call (as := [i64, i64, i64]) (bs := []) "bn_copy"
+    (Arg.var p29.fst, Arg.var p31.fst, Arg.var ld4, ()) fun _ => k)
+
 private theorem lia_load_prob_bn_copy_back {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hCopy : Γ.Has "bn_copy" bnCopySpec)
     {vsP tmp2 : BitVec 64} {vSlice t2' : List (BitVec 64)} {R : Mem 64 → Prop} {m2 : Mem 64}
@@ -754,36 +783,7 @@ private theorem lia_load_prob_bn_copy_back {Γ : Env} {Q : Post [i64]} {X : XPos
     wp Γ Q X
       (Expr.store (t := i64) (Arg.var (t2'[0 / 8]'(by have := ht2Wf.1; omega)))
         (Arg.var (vsP + (0 : BitVec 64) * (8 : BitVec 64)))
-      (Expr.let_
-        { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.imm 1, Arg.imm 8, ()) } fun p24 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.add i64,
-          args := (Arg.var vsP, Arg.var p24.fst, ()) } fun p25 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.imm 1, Arg.imm 8, ()) } fun p26 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.add i64,
-          args := (Arg.var tmp2, Arg.var p26.fst, ()) } fun p27 =>
-      Expr.load i64 (Arg.var p27.fst) fun ld3 =>
-      Expr.store (t := i64) (Arg.var ld3) (Arg.var p25.fst)
-      (Expr.let_
-        { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.imm 2, Arg.imm 8, ()) } fun p28 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.add i64,
-          args := (Arg.var vsP, Arg.var p28.fst, ()) } fun p29 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.imm 2, Arg.imm 8, ()) } fun p30 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.add i64,
-          args := (Arg.var tmp2, Arg.var p30.fst, ()) } fun p31 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.imm 1, Arg.imm 8, ()) } fun p32 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.add i64,
-          args := (Arg.var tmp2, Arg.var p32.fst, ()) } fun p33 =>
-      Expr.load i64 (Arg.var p33.fst) fun ld4 =>
-      Expr.call (as := [i64, i64, i64]) (bs := []) "bn_copy"
-        (Arg.var p29.fst, Arg.var p31.fst, Arg.var ld4, ()) fun _ => k))) m2 := by
+        (eBnCopyTmp2Tail vsP tmp2 k)) m2 := by
   have ht2Len : maxLimbs + 2 ≤ t2'.length := by have := ht2Wf.1; omega
   sym =>
     fsteps
@@ -839,6 +839,67 @@ private theorem lia_load_prob_bn_copy_back {Γ : Env} {Q : Post [i64]} {X : XPos
           clear hm5 hm5'; framecalc
         exact hk vNew m5 hvNewLen hvNewWf hvNewDec hm5Re
 
+private abbrev eBnLoadTermStep
+    (prob facts tmp0 tmp1 tmp2 baseBv nvBv mlBv ssBv offT t : BitVec 64)
+    (Jt : Cont [i64, i64]) : Expr Val Cont [i64] :=
+  Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args :=
+    (Arg.var offT, Arg.imm 8, ()) } fun p3 =>
+  Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args :=
+    (Arg.var prob, Arg.var p3.fst, ()) } fun p4 =>
+  Expr.load i64 (Arg.var p4.fst) fun ld =>
+  Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args :=
+    (Arg.var offT, Arg.imm 1, ()) } fun p5 =>
+  Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args :=
+    (Arg.var p5.fst, Arg.imm 8, ()) } fun p6 =>
+  Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args :=
+    (Arg.var prob, Arg.var p6.fst, ()) } fun p7 =>
+  Expr.load i64 (Arg.var p7.fst) fun ld1 =>
+  Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args :=
+    (Arg.var offT, Arg.imm 2, ()) } fun p8 =>
+  Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.uge i64 Ty.bool rfl, args :=
+    (Arg.var ld, Arg.var nvBv, ()) } fun p9 =>
+  Expr.jnz (Arg.var p9.fst) (Expr.ret (Arg.imm (t := i64) 0, ()))
+  (Expr.call (as := [i64, i64]) (bs := [i64]) "sbn_from_i64"
+    (Arg.var tmp1, Arg.var ld1, ()) fun c1 =>
+  Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl, args :=
+    (Arg.var c1.fst, Arg.imm 0, ()) } fun p10 =>
+  Expr.jnz (Arg.var p10.fst) (Expr.ret (Arg.imm (t := i64) 0, ()))
+  (Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args :=
+    (Arg.var baseBv, Arg.imm 8, ()) } fun p11 =>
+  Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args :=
+    (Arg.var facts, Arg.var p11.fst, ()) } fun p12 =>
+  Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args :=
+    (Arg.imm 1, Arg.imm 8, ()) } fun p13 =>
+  Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args :=
+    (Arg.var p12.fst, Arg.var p13.fst, ()) } fun p14 =>
+  Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args :=
+    (Arg.imm 2, Arg.var ld, ()) } fun p15 =>
+  Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args :=
+    (Arg.var p15.fst, Arg.var ssBv, ()) } fun p16 =>
+  Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args :=
+    (Arg.var p16.fst, Arg.imm 8, ()) } fun p17 =>
+  Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args :=
+    (Arg.var p14.fst, Arg.var p17.fst, ()) } fun p18 =>
+  Expr.call (as := [i64, i64, i64, i64, i64]) (bs := [i64]) "sbn_add_signed"
+    (Arg.var p18.fst, Arg.var tmp1, Arg.var tmp2, Arg.var tmp0, Arg.var mlBv, ()) fun c2 =>
+  Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl, args :=
+    (Arg.var c2.fst, Arg.imm 0, ()) } fun p19 =>
+  Expr.jnz (Arg.var p19.fst) (Expr.ret (Arg.imm (t := i64) 0, ()))
+  (Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args :=
+    (Arg.imm 0, Arg.imm 8, ()) } fun p20 =>
+  Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args :=
+    (Arg.var p18.fst, Arg.var p20.fst, ()) } fun p21 =>
+  Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args :=
+    (Arg.imm 0, Arg.imm 8, ()) } fun p22 =>
+  Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args :=
+    (Arg.var tmp2, Arg.var p22.fst, ()) } fun p23 =>
+  Expr.load i64 (Arg.var p23.fst) fun ld2 =>
+  Expr.store (t := i64) (Arg.var ld2) (Arg.var p21.fst)
+    (eBnCopyTmp2Tail p18.fst tmp2
+      (Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args :=
+        (Arg.var t, Arg.imm 1, ()) } fun p34 =>
+      Expr.jump Jt (Arg.var p8.fst, Arg.var p34.fst, ()))))))
+
 private theorem lia_load_prob_bn_term_step {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hCopy : Γ.Has "bn_copy" bnCopySpec)
     (hFrom : Γ.Has "sbn_from_i64" sbnFromI64Spec)
@@ -875,119 +936,7 @@ private theorem lia_load_prob_bn_term_step {Γ : Env} {Q : Post [i64]} {X : XPos
         array64 tmp0 t0' ⋆ array64 tmp1 t1' ⋆ array64 tmp2 t2' ⋆ R) m' →
       Jt (offT + 2#64, t + 1#64, ()) m') :
     wp Γ Q X
-      (Expr.let_
-        { sig := [i64, i64], code := OpCode.mul i64,
-          args := (Arg.var offT, Arg.imm 8, ()) } fun p3 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.add i64,
-          args := (Arg.var prob, Arg.var p3.fst, ()) } fun p4 =>
-      Expr.load i64 (Arg.var p4.fst) fun ld =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.add i64,
-          args := (Arg.var offT, Arg.imm 1, ()) } fun p5 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.mul i64,
-          args := (Arg.var p5.fst, Arg.imm 8, ()) } fun p6 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.add i64,
-          args := (Arg.var prob, Arg.var p6.fst, ()) } fun p7 =>
-      Expr.load i64 (Arg.var p7.fst) fun ld1 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.add i64,
-          args := (Arg.var offT, Arg.imm 2, ()) } fun p8 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.cmp CmpOp.uge i64 Ty.bool rfl,
-          args := (Arg.var ld, Arg.var nvBv, ()) } fun p9 =>
-      Expr.jnz (Arg.var p9.fst) (Expr.ret (Arg.imm (t := i64) 0, ()))
-      (Expr.call (as := [i64, i64]) (bs := [i64]) "sbn_from_i64"
-        (Arg.var tmp1, Arg.var ld1, ()) fun c1 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
-          args := (Arg.var c1.fst, Arg.imm 0, ()) } fun p10 =>
-      Expr.jnz (Arg.var p10.fst) (Expr.ret (Arg.imm (t := i64) 0, ()))
-      (Expr.let_
-        { sig := [i64, i64], code := OpCode.mul i64,
-          args := (Arg.var baseBv, Arg.imm 8, ()) } fun p11 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.add i64,
-          args := (Arg.var facts, Arg.var p11.fst, ()) } fun p12 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.mul i64,
-          args := (Arg.imm 1, Arg.imm 8, ()) } fun p13 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.add i64,
-          args := (Arg.var p12.fst, Arg.var p13.fst, ()) } fun p14 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.add i64,
-          args := (Arg.imm 2, Arg.var ld, ()) } fun p15 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.mul i64,
-          args := (Arg.var p15.fst, Arg.var ssBv, ()) } fun p16 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.mul i64,
-          args := (Arg.var p16.fst, Arg.imm 8, ()) } fun p17 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.add i64,
-          args := (Arg.var p14.fst, Arg.var p17.fst, ()) } fun p18 =>
-      Expr.call (as := [i64, i64, i64, i64, i64]) (bs := [i64]) "sbn_add_signed"
-        (Arg.var p18.fst, Arg.var tmp1, Arg.var tmp2, Arg.var tmp0, Arg.var mlBv, ()) fun c2 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
-          args := (Arg.var c2.fst, Arg.imm 0, ()) } fun p19 =>
-      Expr.jnz (Arg.var p19.fst) (Expr.ret (Arg.imm (t := i64) 0, ()))
-      (Expr.let_
-        { sig := [i64, i64], code := OpCode.mul i64,
-          args := (Arg.imm 0, Arg.imm 8, ()) } fun p20 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.add i64,
-          args := (Arg.var p18.fst, Arg.var p20.fst, ()) } fun p21 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.mul i64,
-          args := (Arg.imm 0, Arg.imm 8, ()) } fun p22 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.add i64,
-          args := (Arg.var tmp2, Arg.var p22.fst, ()) } fun p23 =>
-      Expr.load i64 (Arg.var p23.fst) fun ld2 =>
-      Expr.store (t := i64) (Arg.var ld2) (Arg.var p21.fst)
-      (Expr.let_
-        { sig := [i64, i64], code := OpCode.mul i64,
-          args := (Arg.imm 1, Arg.imm 8, ()) } fun p24 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.add i64,
-          args := (Arg.var p18.fst, Arg.var p24.fst, ()) } fun p25 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.mul i64,
-          args := (Arg.imm 1, Arg.imm 8, ()) } fun p26 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.add i64,
-          args := (Arg.var tmp2, Arg.var p26.fst, ()) } fun p27 =>
-      Expr.load i64 (Arg.var p27.fst) fun ld3 =>
-      Expr.store (t := i64) (Arg.var ld3) (Arg.var p25.fst)
-      (Expr.let_
-        { sig := [i64, i64], code := OpCode.mul i64,
-          args := (Arg.imm 2, Arg.imm 8, ()) } fun p28 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.add i64,
-          args := (Arg.var p18.fst, Arg.var p28.fst, ()) } fun p29 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.mul i64,
-          args := (Arg.imm 2, Arg.imm 8, ()) } fun p30 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.add i64,
-          args := (Arg.var tmp2, Arg.var p30.fst, ()) } fun p31 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.mul i64,
-          args := (Arg.imm 1, Arg.imm 8, ()) } fun p32 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.add i64,
-          args := (Arg.var tmp2, Arg.var p32.fst, ()) } fun p33 =>
-      Expr.load i64 (Arg.var p33.fst) fun ld4 =>
-      Expr.call (as := [i64, i64, i64]) (bs := []) "bn_copy"
-        (Arg.var p29.fst, Arg.var p31.fst, Arg.var ld4, ()) fun _ =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.add i64,
-          args := (Arg.var t, Arg.imm 1, ()) } fun p34 =>
-      Expr.jump Jt (Arg.var p8.fst, Arg.var p34.fst, ()))))))) mT := by
+      (eBnLoadTermStep prob facts tmp0 tmp1 tmp2 baseBv nvBv mlBv ssBv offT t Jt) mT := by
   have h80 : (offT * 8#64).toNat / 8 = offT.toNat := by bv_omega
   have h81 : ((offT + 1#64) * 8#64).toNat / 8 = offT.toNat + 1 := by bv_omega
   have hr0 : offT.toNat * (8 % 2 ^ 64) % 2 ^ 64 / 8 = offT.toNat := by bv_omega
@@ -1185,120 +1134,8 @@ private theorem lia_load_prob_bn_term_loop {Γ : Env} {Q : Post [i64]} {X : XPos
                 { sig := [i64, i64], code := OpCode.cmp CmpOp.ult i64 Ty.bool rfl,
                   args := (Arg.var p.snd.fst, Arg.var nTerms, ()) } fun pc =>
               Expr.jnz (Arg.var pc.fst)
-                (Expr.let_
-                  { sig := [i64, i64], code := OpCode.mul i64,
-                    args := (Arg.var p.fst, Arg.imm 8, ()) } fun p3 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var prob, Arg.var p3.fst, ()) } fun p4 =>
-                Expr.load i64 (Arg.var p4.fst) fun ld =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var p.fst, Arg.imm 1, ()) } fun p5 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.mul i64,
-                    args := (Arg.var p5.fst, Arg.imm 8, ()) } fun p6 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var prob, Arg.var p6.fst, ()) } fun p7 =>
-                Expr.load i64 (Arg.var p7.fst) fun ld1 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var p.fst, Arg.imm 2, ()) } fun p8 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.cmp CmpOp.uge i64 Ty.bool rfl,
-                    args := (Arg.var ld, Arg.var nvBv, ()) } fun p9 =>
-                Expr.jnz (Arg.var p9.fst) (Expr.ret (Arg.imm (t := i64) 0, ()))
-                (Expr.call (as := [i64, i64]) (bs := [i64]) "sbn_from_i64"
-                  (Arg.var tmp1, Arg.var ld1, ()) fun c1 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
-                    args := (Arg.var c1.fst, Arg.imm 0, ()) } fun p10 =>
-                Expr.jnz (Arg.var p10.fst) (Expr.ret (Arg.imm (t := i64) 0, ()))
-                (Expr.let_
-                  { sig := [i64, i64], code := OpCode.mul i64,
-                    args := (Arg.var baseBv, Arg.imm 8, ()) } fun p11 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var facts, Arg.var p11.fst, ()) } fun p12 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.mul i64,
-                    args := (Arg.imm 1, Arg.imm 8, ()) } fun p13 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var p12.fst, Arg.var p13.fst, ()) } fun p14 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.imm 2, Arg.var ld, ()) } fun p15 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.mul i64,
-                    args := (Arg.var p15.fst, Arg.var ssBv, ()) } fun p16 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.mul i64,
-                    args := (Arg.var p16.fst, Arg.imm 8, ()) } fun p17 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var p14.fst, Arg.var p17.fst, ()) } fun p18 =>
-                Expr.call (as := [i64, i64, i64, i64, i64]) (bs := [i64]) "sbn_add_signed"
-                  (Arg.var p18.fst, Arg.var tmp1, Arg.var tmp2, Arg.var tmp0, Arg.var mlBv, ())
-                  fun c2 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
-                    args := (Arg.var c2.fst, Arg.imm 0, ()) } fun p19 =>
-                Expr.jnz (Arg.var p19.fst) (Expr.ret (Arg.imm (t := i64) 0, ()))
-                (Expr.let_
-                  { sig := [i64, i64], code := OpCode.mul i64,
-                    args := (Arg.imm 0, Arg.imm 8, ()) } fun p20 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var p18.fst, Arg.var p20.fst, ()) } fun p21 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.mul i64,
-                    args := (Arg.imm 0, Arg.imm 8, ()) } fun p22 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var tmp2, Arg.var p22.fst, ()) } fun p23 =>
-                Expr.load i64 (Arg.var p23.fst) fun ld2 =>
-                Expr.store (t := i64) (Arg.var ld2) (Arg.var p21.fst)
-                (Expr.let_
-                  { sig := [i64, i64], code := OpCode.mul i64,
-                    args := (Arg.imm 1, Arg.imm 8, ()) } fun p24 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var p18.fst, Arg.var p24.fst, ()) } fun p25 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.mul i64,
-                    args := (Arg.imm 1, Arg.imm 8, ()) } fun p26 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var tmp2, Arg.var p26.fst, ()) } fun p27 =>
-                Expr.load i64 (Arg.var p27.fst) fun ld3 =>
-                Expr.store (t := i64) (Arg.var ld3) (Arg.var p25.fst)
-                (Expr.let_
-                  { sig := [i64, i64], code := OpCode.mul i64,
-                    args := (Arg.imm 2, Arg.imm 8, ()) } fun p28 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var p18.fst, Arg.var p28.fst, ()) } fun p29 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.mul i64,
-                    args := (Arg.imm 2, Arg.imm 8, ()) } fun p30 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var tmp2, Arg.var p30.fst, ()) } fun p31 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.mul i64,
-                    args := (Arg.imm 1, Arg.imm 8, ()) } fun p32 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var tmp2, Arg.var p32.fst, ()) } fun p33 =>
-                Expr.load i64 (Arg.var p33.fst) fun ld4 =>
-                Expr.call (as := [i64, i64, i64]) (bs := []) "bn_copy"
-                  (Arg.var p29.fst, Arg.var p31.fst, Arg.var ld4, ()) fun _ =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var p.snd.fst, Arg.imm 1, ()) } fun p34 =>
-                Expr.jump Jt.fst (Arg.var p8.fst, Arg.var p34.fst, ())))))))
+                (eBnLoadTermStep prob facts tmp0 tmp1 tmp2 baseBv nvBv mlBv ssBv
+                  p.fst p.snd.fst Jt.fst)
                 (exitExpr p))
             Blocks.nil)
         fun Jt => Expr.jump Jt.fst (Arg.var offInit, Arg.imm 0, ())) mV := by

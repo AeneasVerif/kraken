@@ -18,21 +18,12 @@ REPO_ROOT = SCRIPTS_DIR.parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+from _common import git_ok  # noqa: E402
 import c0_layout  # noqa: E402
 import check_readme_claims as crc  # noqa: E402
 import l2_audit  # noqa: E402
 import lean_imports as li  # noqa: E402
 from lean_imports import parse_imports_text, strip_lean_code  # noqa: E402
-
-
-def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["git", "-C", str(repo), *args],
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=True,
-    )
 
 
 def _run_preflight(
@@ -65,13 +56,13 @@ def _run_preflight(
             p = root / rel
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(txt, encoding="utf-8")
-        _git(root, "init")
-        _git(root, "config", "user.name", "Test")
-        _git(root, "config", "user.email", "test@example.com")
-        _git(root, "config", "commit.gpgsign", "false")
-        _git(root, "add", "-A")
-        _git(root, "commit", "-m", "base")
-        base_sha = _git(root, "rev-parse", "HEAD").stdout.strip()
+        git_ok(root, "init")
+        git_ok(root, "config", "user.name", "Test")
+        git_ok(root, "config", "user.email", "test@example.com")
+        git_ok(root, "config", "commit.gpgsign", "false")
+        git_ok(root, "add", "-A")
+        git_ok(root, "commit", "-m", "base")
+        base_sha = git_ok(root, "rev-parse", "HEAD").stdout.strip()
 
         for rel, txt in head_files.items():
             p = root / rel
@@ -82,8 +73,8 @@ def _run_preflight(
             if p.exists():
                 p.unlink()
         if head_files or delete_files:
-            _git(root, "add", "-A")
-            _git(root, "commit", "-m", commit_msg)
+            git_ok(root, "add", "-A")
+            git_ok(root, "commit", "-m", commit_msg)
 
         for rel, txt in (untracked_files or {}).items():
             p = root / rel
@@ -1144,13 +1135,13 @@ class TestPreflightGuards(unittest.TestCase):
             (root / "LeanQbe/Claims/Arm64/Machine.lean").parent.mkdir(parents=True, exist_ok=True)
             (root / "LeanQbe/Claims/X64/Machine.lean").write_text("module\n", encoding="utf-8")
             (root / "LeanQbe/Claims/Arm64/Machine.lean").write_text("module\n", encoding="utf-8")
-            _git(root, "init")
-            _git(root, "config", "user.name", "Test")
-            _git(root, "config", "user.email", "test@example.com")
-            _git(root, "config", "commit.gpgsign", "false")
-            _git(root, "add", "-A")
-            _git(root, "commit", "-m", "base")
-            base_sha = _git(root, "rev-parse", "HEAD").stdout.strip()
+            git_ok(root, "init")
+            git_ok(root, "config", "user.name", "Test")
+            git_ok(root, "config", "user.email", "test@example.com")
+            git_ok(root, "config", "commit.gpgsign", "false")
+            git_ok(root, "add", "-A")
+            git_ok(root, "commit", "-m", "base")
+            base_sha = git_ok(root, "rev-parse", "HEAD").stdout.strip()
 
             (root / "LeanQbe/Claims/X64/OnlyX64.lean").write_text(
                 "module\ntheorem bad_x64_only : True := trivial\n", encoding="utf-8"
@@ -1410,7 +1401,15 @@ class TestNativeStaticGuard(unittest.TestCase):
                 "`axiomInfo` / `AxiomVal` / `addDeclWithoutChecking` outside the allowlist",
             ),
             (
-                {"scripts/AuditAxioms.lean": "def main : IO Unit := pure ()\n"},
+                {"attest/LeanQbeAttest.lean": good_hook + "meta def badHook := setInterpHook none\n"},
+                "forbidden sealed `.interp` hook identifier `setInterpHook`",
+            ),
+            (
+                {"LeanQbe/T/BypassHook.lean": "module\ndef h : InterpHookFn := sorry\n"},
+                "forbidden sealed `.interp` hook identifier `InterpHookFn`",
+            ),
+            (
+                {"LeanQbeTest/T/CompilerCoverageFixture.lean": "def main : IO Unit := pure ()\n"},
                 "stale `axiomInfo` allowlist entry",
             ),
             (
@@ -1432,7 +1431,7 @@ class TestNativeStaticGuard(unittest.TestCase):
             {
                 "bv_decide_qbe/BvDecideQbe/FFI.lean": "module\ndef f := addDecl <| .axiomDecl x\n",
                 "bv_decide_qbe/BvDecideQbe/Prover.lean": "module\ndef g := ctx.axiomDeclRange?\n",
-                "scripts/AuditAxioms.lean": "def f := fun | .axiomInfo _ => 1 | _ => 0\n",
+                "LeanQbeTest/T/CompilerCoverageFixture.lean": "def f := fun | .axiomInfo _ => 1 | _ => 0\n",
             }
         )
         self.assertEqual(ok_allow.returncode, 0, ok_allow.stdout + ok_allow.stderr)
@@ -1546,6 +1545,15 @@ class TestNativeStaticGuard(unittest.TestCase):
                     )
                 },
                 "forbidden token in TCB_RUNTIME_ENCODE",
+            ),
+            (
+                {
+                    "LeanQbe/T/Native/ExecConfigElab.lean": good_exec_elab.replace(
+                        "-- END TCB_RUNTIME_ENCODE",
+                        "def tryInterpHook : Nat := 0\n-- END TCB_RUNTIME_ENCODE",
+                    )
+                },
+                "forbidden sealed `.interp` hook identifier `tryInterpHook`",
             ),
             (
                 {
@@ -1670,26 +1678,26 @@ class TestL2AuditNativeExclusion(unittest.TestCase):
     """Covers `scripts/l2_audit.py` `native/` exemptions, target planning, and static checks."""
 
     def _init_repo(self, root: Path, files: dict[str, str]) -> str:
-        _git(root, "init", "-b", "leanqbe/main")
-        _git(root, "config", "user.name", "Test")
-        _git(root, "config", "user.email", "test@example.com")
-        _git(root, "config", "commit.gpgsign", "false")
+        git_ok(root, "init", "-b", "leanqbe/main")
+        git_ok(root, "config", "user.name", "Test")
+        git_ok(root, "config", "user.email", "test@example.com")
+        git_ok(root, "config", "commit.gpgsign", "false")
         for rel, body in files.items():
             p = root / rel
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(body, encoding="utf-8")
-        _git(root, "add", "-A")
-        _git(root, "commit", "-m", "base")
-        return _git(root, "rev-parse", "HEAD").stdout.strip()
+        git_ok(root, "add", "-A")
+        git_ok(root, "commit", "-m", "base")
+        return git_ok(root, "rev-parse", "HEAD").stdout.strip()
 
     def _commit_files(self, root: Path, files: dict[str, str], msg: str) -> str:
         for rel, body in files.items():
             p = root / rel
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(body, encoding="utf-8")
-        _git(root, "add", "-A")
-        _git(root, "commit", "-m", msg)
-        return _git(root, "rev-parse", "HEAD").stdout.strip()
+        git_ok(root, "add", "-A")
+        git_ok(root, "commit", "-m", msg)
+        return git_ok(root, "rev-parse", "HEAD").stdout.strip()
 
     def test_audit_lean_text_exempts_native_extern_only(self) -> None:
         clean_native = (

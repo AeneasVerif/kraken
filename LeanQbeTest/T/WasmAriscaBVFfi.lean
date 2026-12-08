@@ -13,6 +13,7 @@ public import LeanQbe.T.Amd64.PrintATTAlign
 public import Kraken.X64.Syntax
 public import LeanQbe.T.Wasm.Pipeline
 public import LeanQbe.T.Examples.Arisca.WasmFull.Module
+import LeanQbeTest.T.Common.StrUtil
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.TopoSort
 meta import LeanQbe.T.Amd64.Isa
@@ -22,6 +23,7 @@ meta import Kraken.X64.PrintATT
 meta import LeanQbe.T.Wasm.Pipeline
 meta import LeanQbe.T.Examples.Arisca.WasmFull.Module
 meta import Std.Sync.Mutex
+meta import LeanQbeTest.T.Common.StrUtil
 
 /-!
 # Cached-`dlopen` ARiSCA FFI Helper & Zero-Kernel-Bloat Proof Witness (`WasmAriscaBVFfi`)
@@ -95,12 +97,7 @@ private def emitModAsmParallel (fns : List LeanQbe.T.Fn) : IO String := do
   return hdr ++ String.intercalate "\n" parts.toList ++
     "\n.section .note.GNU-stack,\"\",@progbits\n"
 
-private def runCmdChecked (cmd : String) (args : Array String) : IO String := do
-  let out ← IO.Process.output { cmd := cmd, args := args }
-  if out.exitCode != 0 then
-    throw <| IO.userError
-      s!"command `{cmd}` exited {out.exitCode}: {out.stderr}\n{out.stdout}"
-  return out.stdout
+open LeanQbeTest.T.Common.StrUtil (runCmdIO)
 
 private def nsToMs (t0 t1 : Nat) : Float :=
   Float.ofNat (t1 - t0) / 1000000.0
@@ -120,7 +117,7 @@ private def ensureFullWasm (dir : System.FilePath) (tag : String) : IO System.Fi
     let tmpDir := dir / s!"wasm_build_{tag}"
     IO.FS.createDirAll tmpDir
     try
-      let _ ← runCmdChecked "python3" #[buildPy.toString, "--out-dir", tmpDir.toString]
+      let _ ← runCmdIO "python3" #[buildPy.toString, "--out-dir", tmpDir.toString]
       IO.FS.rename (tmpDir / "arisca_certgen_cpp.wasm") wasmPath
     finally
       try IO.FS.removeDirAll tmpDir catch _ => pure ()
@@ -146,7 +143,7 @@ private def ensureFullSo (dir : System.FilePath) : IO System.FilePath := do
     let hostAsm ← emitModAsmParallel LeanQbe.T.Examples.Arisca.WasmFull.hostAriscaFullMod.fns
     IO.FS.writeFile guestPath guestAsm
     IO.FS.writeFile hostPath hostAsm
-    let _ ← runCmdChecked "cc"
+    let _ ← runCmdIO "cc"
       #["-shared", "-fPIC", "-Wl,-z,noexecstack",
         guestPath.toString, hostPath.toString, "-o", soTmp.toString]
     IO.FS.rename soTmp soPath
@@ -165,7 +162,7 @@ private def ensureSolverAndHelper : IO (System.FilePath × System.FilePath × Fl
     let cSrc ← findRepoFile "LeanQbeTest/T/WasmAriscaFullFfi.c"
     let tag := s!"{← IO.monoNanosNow}"
     let tmpBin := dir / s!"arisca_full_helper_v1_{tag}"
-    let _ ← runCmdChecked "cc"
+    let _ ← runCmdIO "cc"
       #["-O3", "-Wall", "-Wextra", "-Werror", cSrc.toString, "-ldl", "-o", tmpBin.toString]
     IO.FS.rename tmpBin helperPath
   return (soPath, helperPath, nsToMs tSo0 tSo1)

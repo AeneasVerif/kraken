@@ -61,6 +61,9 @@ inductive ArmXmlCond where
   | imm3Le4
   | shiftNoRor (w : RegWidth)
   | imm6Lt32
+  | ldpNoOverlap
+  | ldpWbNoOverlap
+  | stpWbNoOverlap
   deriving Repr, BEq, DecidableEq
 
 /-- Semantic operation identifier corresponding to each Arm `ISA_A64_xml` encoding family. -/
@@ -157,7 +160,7 @@ def decodeBitMask (w : RegWidth) (n : BitVec 1) (immr imms : BitVec 6) : Option 
     | some (e, levels) =>
       let s := imms.toNat &&& levels
       let r := immr.toNat
-      if s >= levels || r >= e then none
+      if s >= levels then none
       else
         let welem := (1 <<< (s + 1)) - 1
         let elem := rorNat welem e r
@@ -227,6 +230,17 @@ def evalCond (c : ArmXmlCond) (env : FieldEnv) : Bool :=
   | .shiftNoRor w =>
     env.fget .shift != 3 && (w == .W64 || env.fget .imm6 < 32)
   | .imm6Lt32 => env.fget .imm6 < 32
+  | .ldpNoOverlap => env.fget .rt != env.fget .rt2
+  | .ldpWbNoOverlap =>
+    let rt := env.fget .rt
+    let rt2 := env.fget .rt2
+    let rn := env.fget .rn
+    rt != rt2 && (rn == 31 || (rt != rn && rt2 != rn))
+  | .stpWbNoOverlap =>
+    let rt := env.fget .rt
+    let rt2 := env.fget .rt2
+    let rn := env.fget .rn
+    rn == 31 || (rt != rn && rt2 != rn)
 
 /-- Pack `fields` from `env` into a 32-bit word initialized to `acc`. -/
 def packFields : List FieldSlot → FieldEnv → BitVec 32 → BitVec 32
@@ -540,11 +554,13 @@ def grpLdStPair : ArmXmlGroup :=
       { encId := "LDP_32_ldstpair_off", op := .ldp, width := .W32
         fixedMask := 0b11#2 ⧺ 0b1111111#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
         fixedVal  := 0b00#2 ⧺ 0b1010010#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
-        fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩] },
+        fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩]
+        cond := .ldpNoOverlap },
       { encId := "LDP_64_ldstpair_off", op := .ldp, width := .W64
         fixedMask := 0b11#2 ⧺ 0b1111111#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
         fixedVal  := 0b10#2 ⧺ 0b1010010#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
-        fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩] },
+        fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩]
+        cond := .ldpNoOverlap },
       { encId := "STP_32_ldstpair_off", op := .stp, width := .W32
         fixedMask := 0b11#2 ⧺ 0b1111111#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
         fixedVal  := 0b00#2 ⧺ 0b1010010#7 ⧺ 0#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
@@ -556,35 +572,43 @@ def grpLdStPair : ArmXmlGroup :=
       { encId := "LDP_32_ldstpair_post", op := .ldpPost, width := .W32
         fixedMask := 0b11#2 ⧺ 0b1111111#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
         fixedVal  := 0b00#2 ⧺ 0b1010001#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
-        fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩] },
+        fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩]
+        cond := .ldpWbNoOverlap },
       { encId := "LDP_64_ldstpair_post", op := .ldpPost, width := .W64
         fixedMask := 0b11#2 ⧺ 0b1111111#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
         fixedVal  := 0b10#2 ⧺ 0b1010001#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
-        fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩] },
+        fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩]
+        cond := .ldpWbNoOverlap },
       { encId := "STP_32_ldstpair_post", op := .stpPost, width := .W32
         fixedMask := 0b11#2 ⧺ 0b1111111#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
         fixedVal  := 0b00#2 ⧺ 0b1010001#7 ⧺ 0#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
-        fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩] },
+        fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩]
+        cond := .stpWbNoOverlap },
       { encId := "STP_64_ldstpair_post", op := .stpPost, width := .W64
         fixedMask := 0b11#2 ⧺ 0b1111111#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
         fixedVal  := 0b10#2 ⧺ 0b1010001#7 ⧺ 0#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
-        fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩] },
+        fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩]
+        cond := .stpWbNoOverlap },
       { encId := "LDP_32_ldstpair_pre", op := .ldpPre, width := .W32
         fixedMask := 0b11#2 ⧺ 0b1111111#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
         fixedVal  := 0b00#2 ⧺ 0b1010011#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
-        fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩] },
+        fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩]
+        cond := .ldpWbNoOverlap },
       { encId := "LDP_64_ldstpair_pre", op := .ldpPre, width := .W64
         fixedMask := 0b11#2 ⧺ 0b1111111#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
         fixedVal  := 0b10#2 ⧺ 0b1010011#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
-        fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩] },
+        fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩]
+        cond := .ldpWbNoOverlap },
       { encId := "STP_32_ldstpair_pre", op := .stpPre, width := .W32
         fixedMask := 0b11#2 ⧺ 0b1111111#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
         fixedVal  := 0b00#2 ⧺ 0b1010011#7 ⧺ 0#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
-        fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩] },
+        fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩]
+        cond := .stpWbNoOverlap },
       { encId := "STP_64_ldstpair_pre", op := .stpPre, width := .W64
         fixedMask := 0b11#2 ⧺ 0b1111111#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
         fixedVal  := 0b10#2 ⧺ 0b1010011#7 ⧺ 0#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
-        fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩] }
+        fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩]
+        cond := .stpWbNoOverlap }
     ] }
 
 def grpPcRel : ArmXmlGroup :=

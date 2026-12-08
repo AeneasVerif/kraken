@@ -5,7 +5,9 @@ meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbeTest.T.FrameCalc.Budget
 import LeanQbe.T.Frontend.C0
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Tests for `C0Bridges` and clean loaded and stored values
@@ -544,42 +546,21 @@ theorem read_byte_zero_grind_getElem (bs : List UInt8) (h : 0 < bs.length) :
     BitVec.ofInt 8 (Int.ofBytes (bs.take 1)) = bs[0].toBitVec := by
   grind
 
-#eval Lean.collectAxioms ``i32_cell_from_region
-#eval Lean.collectAxioms ``i32_array_sym_unknown
-#eval Lean.collectAxioms ``i32_array_sym_known
-#eval Lean.collectAxioms ``i16_cell_from_region
-#eval Lean.collectAxioms ``i8_cell_from_region
-#eval Lean.collectAxioms ``i8_cell_to_bytes
-#eval Lean.collectAxioms ``i16_cell_to_bytes
-#eval Lean.collectAxioms ``i64_cell_alias
-#eval Lean.collectAxioms ``i64_array_alias
-#eval Lean.collectAxioms ``mixed_struct_field_access
-#eval Lean.collectAxioms ``i32_literal_array_elem
-#eval Lean.collectAxioms ``set_and_read_tag_safe
-#eval Lean.collectAxioms ``set_and_read_tail_safe
-#eval Lean.collectAxioms ``array_set_and_read_safe
-#eval Lean.collectAxioms ``array_set_and_read_value
-#eval Lean.collectAxioms ``old_spelling_fold_no_timeout
-#eval Lean.collectAxioms ``write_after_hdr_safe
-#eval Lean.collectAxioms ``write_cons_may_hit_head
-#eval Lean.collectAxioms ``array64_and_i32_to_region
-#eval Lean.collectAxioms ``array_i8_to_region_sym
-#eval Lean.collectAxioms ``array_i16_to_region_sym
-#eval Lean.collectAxioms ``mock_node_to_region
-#eval Lean.collectAxioms ``mock_node_slice_key
-#eval Lean.collectAxioms ``mock_load_left_and_key_safe
-#eval Lean.collectAxioms ``mock_store_left_and_key_safe
-#eval Lean.collectAxioms ``mock_load_key_byte1_safe
-#eval Lean.collectAxioms ``egraph_alias_array_sym
-#eval Lean.collectAxioms ``egraph_alias_bytes_sym
-#eval Lean.collectAxioms ``egraph_shifted_alias_bytes
-#eval Lean.collectAxioms ``egraph_shifted_alias_bytes_sym
-#eval Lean.collectAxioms ``egraph_shifted_alias_record_key
-#eval Lean.collectAxioms ``egraph_shifted_alias_record_right
-#eval Lean.collectAxioms ``fsteps_blocks_get_after_whnf
-#eval Lean.collectAxioms ``read_byte_at_raw_bytes_safe
-#eval Lean.collectAxioms ``read_byte_zero_raw_bytes_safe
-#eval Lean.collectAxioms ``read_byte_at_grind_getElem
-#eval Lean.collectAxioms ``read_byte_zero_grind_getElem
+#assert_std3 i32_cell_from_region
+#assert_std3 i32_array_sym_unknown
+#assert_std3 i32_array_sym_known
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``i16_cell_from_region, ``i8_cell_from_region, ``i8_cell_to_bytes, ``i16_cell_to_bytes,
+  ``i64_cell_alias, ``i64_array_alias, ``mixed_struct_field_access, ``i32_literal_array_elem,
+  ``set_and_read_tag_safe, ``set_and_read_tail_safe, ``array_set_and_read_safe,
+  ``array_set_and_read_value, ``old_spelling_fold_no_timeout, ``write_after_hdr_safe,
+  ``write_cons_may_hit_head, ``array64_and_i32_to_region, ``array_i8_to_region_sym,
+  ``array_i16_to_region_sym, ``mock_node_to_region, ``mock_node_slice_key,
+  ``mock_load_left_and_key_safe, ``mock_store_left_and_key_safe, ``mock_load_key_byte1_safe,
+  ``egraph_alias_array_sym, ``egraph_alias_bytes_sym, ``egraph_shifted_alias_bytes,
+  ``egraph_shifted_alias_bytes_sym, ``egraph_shifted_alias_record_key,
+  ``egraph_shifted_alias_record_right, ``fsteps_blocks_get_after_whnf,
+  ``read_byte_at_raw_bytes_safe, ``read_byte_zero_raw_bytes_safe, ``read_byte_at_grind_getElem,
+  ``read_byte_zero_grind_getElem]
 
 end FCC0BridgesTest

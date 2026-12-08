@@ -59,7 +59,7 @@ private theorem phaseLoopInv_step_write {cv : Nat} {vals orig cur : List (BitVec
     rw [List.getElem?_set_self hk_cur]
     have : vals[(k <<< 1#64).toNat]?.getD 0#8 = vals[2 * k.toNat]?.getD 0#8 := by grind
     have : 2 * k.toNat < vals.length := by omega
-    grind [List.getElem?_eq_getElem, list_getD_eq_getElem]
+    grind [list_getD_eq_getElem]
   · rw [List.getElem?_set_ne (Ne.symm hik), hi.entries i hio]
     grind
 

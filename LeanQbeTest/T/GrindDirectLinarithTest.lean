@@ -13,6 +13,7 @@ meta import Lean
 meta import LeanQbe.T.Examples.GrindCheckers.LinarithDirect.DirectFlat
 meta import LeanQbe.T.Native.Interp
 meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Closed x86-64 Realization, `std3` Audits & Open-Term Tests for `LFK1-Direct`
@@ -69,12 +70,9 @@ assert_std3 lfkDirectReal
 assert_std3 lfk_direct_x64_spec
 assert_std3 lfk_direct_x64_sound
 
-run_meta do
-  for thm in [``grindWasmVerified6, ``grindWasm_fastinterp_rc_sound,
-      ``lfkDirectVerified6, ``lfk_direct_fastinterp_sound] do
-    for ax in ← Lean.collectAxioms thm do
-      unless allowedStd3Axioms.contains ax do
-        throwError "{thm}: unexpected axiom outside std3: {ax}"
+run_meta LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
+  [``grindWasmVerified6, ``grindWasm_fastinterp_rc_sound,
+      ``lfkDirectVerified6, ``lfk_direct_fastinterp_sound]
 
 /-! ## 2. Kernel-Checked Conditional Open-Term Refutation (Zero Certificate!) -/
 

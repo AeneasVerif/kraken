@@ -68,7 +68,8 @@ private theorem cfgEq_of_searchView {h h' : FullHdr}
   congrArg SearchCoreView.cfg hv
 
 c0_subexpr! vibesatPostPropSub from vibesat_search_m6_body at [
-  body 0, callSkip 1, letSkip 1, jnzF, letSkip 1, jnzF,
+  body 0, letSkip 1, loadSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+  letSkip 1, jnzF, letSkip 1, jnzF,
   letSkip 1, loadSkip 1, letSkip 1, storeSkip 1,
   callSkip 3, body 0, jnzT,
   letSkip 1, loadSkip 1, letSkip 1, jnzF,
@@ -145,12 +146,21 @@ public theorem vibesat_search_m6_wp_framed (Γ : Env)
         ArrLensOk hf searchArrs vsf ∧ SearchSparseInv F0 hf vsf ∧
         (SearchMem hp hf extf vsf ⋆ F hp hf ⋆ R) mf) ?_ ?_
   · intro _ mf ⟨hf, extf, vsf, hm6f, hcompf, hbf, hlf, hspf, hmf⟩
+    have hmf_pre := hmf
+    unfold SearchMem at hmf
+    sym => fsteps_nogrp; ftactic =>
+    clear hmf
     refine wp_call_of_spec _ _ ?_
     dsimp only [vals, Arg.val]
     apply hLucky
-    refine ⟨F0, hf, extf, vsf, R, hm6f, hbf, hlf, hspf, hmf,
+    refine ⟨F0, hf, extf, vsf, R, hm6f, hbf, hlf, hspf, hmf_pre,
       fun r1 h1 ext1 vs1 m1 hm61 hce1 hb1 hl1 hr1 h20_1 h02_1 hex1 hm1 => ?_⟩
     have hcomp1 : CompactCfgCompat h0 h1 := hcompf.trans (.of_cfgEq hce1)
+    let h1s := h1.set_search_ticks hf.search_ticks
+    have hv1s : searchView h1s = searchView h1 := rfl
+    have hcomp1s : CompactCfgCompat h0 h1s := hcomp1.trans (.of_cfgEq rfl)
+    have hb1s := searchHdrBounds_of_view hv1s hb1
+    have hl1s := arrLensOk_of_cfgEq rfl hl1
     unfold SearchMem at hm1
     sym =>
       fsteps_nogrp
@@ -158,15 +168,15 @@ public theorem vibesat_search_m6_wp_framed (Γ : Env)
           have hr1_eq : r1 = 10#64 := by assumption
           have hex1' := hex1 hr1_eq
           rw [hr1_eq]
-          exact mkPost 10#64 h1 ext1 vs1 _ hm61 hcomp1 hb1 hl1 (.inr (.inl rfl))
+          exact mkPost 10#64 h1s ext1 vs1 _ hm61 hcomp1s hb1s hl1s (.inr (.inl rfl))
             (fun h => absurd h (by decide)) (fun _ => hex1')
-            (searchFrame_set_hdr hF h1 h1 rfl (by framecalc))
+            (searchFrame_set_hdr hF h1 h1s rfl (by framecalc))
       · ftactic =>
           have hr1_eq : r1 = 20#64 := by assumption
           rw [hr1_eq]
-          exact mkPost 20#64 h1 ext1 vs1 _ hm61 hcomp1 hb1 hl1 (.inr (.inr rfl))
+          exact mkPost 20#64 h1s ext1 vs1 _ hm61 hcomp1s hb1s hl1s (.inr (.inr rfl))
             (fun _ => h20_1 hr1_eq) (fun h => absurd h (by decide))
-            (searchFrame_set_hdr hF h1 h1 rfl (by framecalc))
+            (searchFrame_set_hdr hF h1 h1s rfl (by framecalc))
       · ftactic =>
           have hr02 : r1 = 0#64 ∨ r1 = 2#64 := by
             rcases hr1 with rfl | rfl | rfl | rfl
@@ -175,11 +185,12 @@ public theorem vibesat_search_m6_wp_framed (Γ : Env)
             · exact absurd rfl (by assumption)
             · exact absurd rfl (by assumption)
           have ⟨hsp1, _⟩ := h02_1 hr02
-          let h2 := h1.set_mode_saved_ticks h1.search_ticks
-          have hv2 : searchView h2 = searchView h1 := rfl
-          have hb2 := searchHdrBounds_of_view hv2 hb1
-          have hl2 := arrLensOk_of_cfgEq rfl hl1
-          have hsp2 := searchSparseInv_of_view hv2 hsp1
+          have hsp1s := searchSparseInv_of_view hv1s hsp1
+          let h2 := h1s.set_mode_saved_ticks hf.search_ticks
+          have hv2 : searchView h2 = searchView h1s := rfl
+          have hb2 := searchHdrBounds_of_view hv2 hb1s
+          have hl2 := arrLensOk_of_cfgEq rfl hl1s
+          have hsp2 := searchSparseInv_of_view hv2 hsp1s
           refine wp_call_of_spec _ _ ?_
           dsimp only [vals, Arg.val]
           apply hClassify

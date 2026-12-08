@@ -9,8 +9,9 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbeTest.T.Common.AxiomAudit
 import LeanQbeTest.T.Common.MemFixtures
 meta import Lean
-meta import LeanQbe.T.MainCertSeg
+meta import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Amd64.ScalarTarg
 meta import LeanQbeTest.T.Common.AxiomAudit
 meta import LeanQbe.T.MainHints
@@ -213,16 +214,16 @@ theorem scalar_loop_run_sep :
 
 /-! ## 5. `#print axioms` Audit (`⊆ [propext, Classical.choice, Quot.sound]`) -/
 
-#print axioms LeanQbe.T.Amd64.x64ScalarLegalTarget_valid
-#print axioms LeanQbe.T.Amd64.x64Scalar_gprSpec
-#print axioms LeanQbe.T.Amd64.x64Scalar_frameSpec
-#print axioms LeanQbe.T.Amd64.x64ScalarLabelClean
-#print axioms LeanQbe.T.Amd64.x64ScalarLayout
-#print axioms LeanQbe.T.Amd64.x64ScalarInit
-#print axioms LeanQbe.T.Amd64.x64ScalarSupportsOp_checks
-#print axioms scalarCert
-#print axioms scalar_module_fnspec
-#print axioms scalar_loop_run_sep
+#assert_std3 LeanQbe.T.Amd64.x64ScalarLegalTarget_valid
+#assert_std3 LeanQbe.T.Amd64.x64Scalar_gprSpec
+#assert_std3 LeanQbe.T.Amd64.x64Scalar_frameSpec
+#assert_std3 LeanQbe.T.Amd64.x64ScalarLabelClean
+#assert_std3 LeanQbe.T.Amd64.x64ScalarLayout
+#assert_std3 LeanQbe.T.Amd64.x64ScalarInit
+#assert_std3 LeanQbe.T.Amd64.x64ScalarSupportsOp_checks
+#assert_std3 scalarCert
+#assert_std3 scalar_module_fnspec
+#assert_std3 scalar_loop_run_sep
 
 /-! ## 6. MetaM Import-Closure Firewall Assertion (Zero `IselVec` / `Arm64` / `Kraken.AArch64`) -/
 

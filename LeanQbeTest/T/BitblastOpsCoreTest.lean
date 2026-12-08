@@ -9,6 +9,7 @@ import LeanQbe.T.Examples.Bitblast.Src.Aig
 import LeanQbe.T.Examples.Bitblast.Src.OpsCore
 import LeanQbe.T.Examples.Bitblast.Ref.Aig
 import Std.Tactic.BVDecide.Bitblast.BVExpr.Basic
+import LeanQbe.T.Native.Std3Guard
 
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.Examples.Bitblast.Src.Aig
@@ -366,7 +367,7 @@ theorem audit_ops_core_wf : ∀ f ∈ OpsCore.opsCoreFns, f.Wf := OpsCore.opsCor
 theorem audit_ops_core_acyclic : OpsCore.opsCoreModule.checkAcyclic = true :=
   OpsCore.opsCore_checkAcyclic
 
-#print axioms audit_ops_core_wf
-#print axioms audit_ops_core_acyclic
+#assert_std3 audit_ops_core_wf
+#assert_std3 audit_ops_core_acyclic
 
 end LeanQbeTest.T.BitblastOpsCoreTest

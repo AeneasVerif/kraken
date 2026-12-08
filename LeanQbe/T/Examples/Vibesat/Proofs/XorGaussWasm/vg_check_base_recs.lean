@@ -250,7 +250,7 @@ c0_subexpr! baseRecsVarsSub from Part1.vg_check_base_recs_body at [
 
 private noncomputable abbrev baseRecsVarsExpr (memBase recAddr rowOkAddr : Val i64) (h : FullHdr)
     (b : Val i64) (kVal : Val i32) (jDone : Cont []) : Expr Val Cont [.bool] :=
-  baseRecsVarsSub 0#64 memBase 0#64 0#64 rowOkAddr h.cur_vars h.values b recAddr kVal (jDone, ())
+  baseRecsVarsSub memBase rowOkAddr h.cur_vars h.values b recAddr kVal (jDone, ())
 
 private theorem vg_check_base_recs_vars_wp {Γ : Env}
     (hRd32 : Γ.Has "vg_rd32" vgRd32Spec)

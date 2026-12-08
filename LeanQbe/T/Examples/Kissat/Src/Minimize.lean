@@ -55,17 +55,30 @@ void kissat_sort_deduced_clause(FullHdr *h) {
   u32 *tmp = (u32 *)h->tmp_lits;
   u32 *lvl = (u32 *)h->level;
   if (tlen <= 32ULL) {
+    u64 *sh64 = (u64 *)h->wsort;
+    u64 k = 1ULL;
+    while (k < tlen) {
+      u32 x = tmp[k];
+      u32 lx = lvl[((u64)x) >> 1];
+      sh64[k] = ((u64)lx << 32) | (u64)x;
+      k = k + 1ULL;
+    }
     u64 i = 2ULL;
     while (i < tlen) {
-      u32 x = tmp[i];
-      u32 lx = lvl[((u64)x) >> 1];
+      u64 x64 = sh64[i];
+      u64 kx = x64 >> 32;
       u64 j = i;
-      while (j > 1ULL && lvl[((u64)tmp[j - 1ULL]) >> 1] > lx) {
-        tmp[j] = tmp[j - 1ULL];
+      while (j > 1ULL && (sh64[j - 1ULL] >> 32) > kx) {
+        sh64[j] = sh64[j - 1ULL];
         j = j - 1ULL;
       }
-      tmp[j] = x;
+      sh64[j] = x64;
       i = i + 1ULL;
+    }
+    k = 1ULL;
+    while (k < tlen) {
+      tmp[k] = (u32)sh64[k];
+      k = k + 1ULL;
     }
     return;
   }
@@ -273,27 +286,49 @@ bool kissat_shrink_block(FullHdr *h, u64 beg, u64 end_b, u32 blvl, u64 max_tr) {
     u32 rsn = rsns[uip >> 1];
     if (rsn == 0xFFFFFFFFu) { failed = true; break; }
     bool is_bin = ((rsn & PW_BIN_FLAG) != 0u);
-    u32 csz = 1u;
-    if (!is_bin) {
+    if (is_bin) {
+      u32 ot = rsn & PW_LIT_MASK;
+      u32 ov = ot >> 1;
+      if (ot != uip && (u64)ov < cv) {
+        u32 lov = lvl[ov];
+        u8 mov = mrk[ov];
+        if (lov > 0u && (mov & (u8)8) == (u8)0) {
+          if (lov < blvl) {
+            if ((mov & (u8)2) == (u8)0) {
+              if (!kissat_shrink_lower_literal(h, ot, ov)) { failed = true; }
+            }
+          } else if (lov == blvl && slen < cv) {
+            mrk[ov] = mov | (u8)8; sstk[slen] = ov;
+            slen = slen + 1ULL; open = open + 1ULL;
+          } else { failed = true; }
+        }
+      }
+    } else {
       if ((u64)rsn + 3ULL > alen) { failed = true; break; }
-      csz = ar[(u64)rsn + 2ULL];
+      u32 csz = ar[(u64)rsn + 2ULL];
       if (csz < 3u || (u64)rsn + 3ULL + (u64)csz > alen) { failed = true; break; }
       // -- local bugfix: (R4 P1-3) guard search_ticks against probing minimize calls.
       if (h->probing == 0ULL) { h->search_ticks = h->search_ticks + 1ULL; }
-    }
-    u32 i = 0u;
-    while (i < csz && !failed) {
-      u32 ot = is_bin ? (rsn & PW_LIT_MASK) : ar[(u64)rsn + 3ULL + (u64)i];
-      u32 ov = ot >> 1;
-      if (ot != uip && (u64)ov < cv && lvl[ov] > 0u && (mrk[ov] & (u8)8) == (u8)0) {
-        if (lvl[ov] < blvl) {
-          if (!kissat_shrink_lower_literal(h, ot, ov)) { failed = true; }
-        } else if (lvl[ov] == blvl && slen < cv) {
-          mrk[ov] = mrk[ov] | (u8)8; sstk[slen] = ov;
-          slen = slen + 1ULL; open = open + 1ULL;
-        } else { failed = true; }
+      u32 i = 0u;
+      while (i < csz && !failed) {
+        u32 ot = ar[(u64)rsn + 3ULL + (u64)i];
+        u32 ov = ot >> 1;
+        if (ot != uip && (u64)ov < cv) {
+          u32 lov = lvl[ov];
+          u8 mov = mrk[ov];
+          if (lov > 0u && (mov & (u8)8) == (u8)0) {
+            if (lov < blvl) {
+              if ((mov & (u8)2) == (u8)0) {
+                if (!kissat_shrink_lower_literal(h, ot, ov)) { failed = true; }
+              }
+            } else if (lov == blvl && slen < cv) {
+              mrk[ov] = mov | (u8)8; sstk[slen] = ov;
+              slen = slen + 1ULL; open = open + 1ULL;
+            } else { failed = true; }
+          }
+        }
+        i = i + 1u;
       }
-      i = i + 1u;
     }
     if (!failed) { open = open - 1ULL; }
   }

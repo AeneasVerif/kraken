@@ -3,14 +3,14 @@ module
 import LeanQbe.T.Amd64.Targ
 import LeanQbe.T.Driver
 import LeanQbeTest.T.CopyWidenTest
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Driver
 meta import LeanQbeTest.T.CopyWidenTest
 
 /-!
 # x86-64 Codegen Tests for `LeanQbe.T.CopyWiden`
 
-Verifies end-to-end x64 lowering (`compileFnFlat x64Target.toIsa x64LegalTarget`) on 1-stream
+Verifies end-to-end x64 lowering (`compileFnFlat x64Isa x64LegalTarget`) on 1-stream
 (`u32`), 2-stream (`u64`), and 4-stream `(u32 + 3×u64)` multi-IV copy loops, confirming that
 SSE2 `movups` 16-byte vector loads/stores are emitted for every `u64` copy stream.
 -/
@@ -26,12 +26,12 @@ private def isMovupsDir : Directive → Bool
   | _ => false
 
 private def countMovups (fn : Fn) (cfg : OptConfig := {}) : Nat :=
-  match Driver.compileFnFlatWith cfg x64Target.toIsa x64LegalTarget fn with
+  match Driver.compileFnFlatWith cfg x64Isa x64LegalTarget fn with
   | .ok ds => (ds.filter isMovupsDir).length
   | .error _ => 0
 
 private def compilesOk (fn : Fn) (cfg : OptConfig := {}) : Bool :=
-  match Driver.compileFnFlatWith cfg x64Target.toIsa x64LegalTarget fn with
+  match Driver.compileFnFlatWith cfg x64Isa x64LegalTarget fn with
   | .ok _ => true
   | .error _ => false
 

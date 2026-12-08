@@ -4,13 +4,14 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.Amd64.TargLemmas
 import LeanQbeTest.T.CertFlatDecodeFixture
 import LeanQbe.T.MainCertSegElab
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbeTest.T.CertFlatDecodeFixture
 meta import LeanQbe.T.MainHints
 
@@ -151,12 +152,12 @@ end
 
 end MetaChecks
 
-#print axioms x64Cert1Flat
-#print axioms x64Cert2Flat
-#print axioms x64CertFullFlat
-#print axioms x64CertOptFlat
-#print axioms x64CertSrcAutoStaged
-#print axioms x64_cert1_code_eq
-#print axioms x64_cert2_code_eq
+#assert_std3 x64Cert1Flat
+#assert_std3 x64Cert2Flat
+#assert_std3 x64CertFullFlat
+#assert_std3 x64CertOptFlat
+#assert_std3 x64CertSrcAutoStaged
+#assert_std3 x64_cert1_code_eq
+#assert_std3 x64_cert2_code_eq
 
 end LeanQbeTest.T.CompileFlatCertTest

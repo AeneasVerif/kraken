@@ -187,6 +187,51 @@ end ModulePortLayout
 
 namespace Detail
 
+def checkNoDupStrings (label modName : String) :
+    List String → List String → Except String Unit
+  | _, [] => .ok ()
+  | seen, p :: rest =>
+    if seen.contains p then
+      .error s!"duplicate {label} `{p}` in module `{modName}`"
+    else
+      checkNoDupStrings label modName (p :: seen) rest
+
+def checkDeclsPureAux (modName : String) (ports : List String)
+    (seenWire seenPort : List NetDecl) : List NetDecl → Except String Unit
+  | [] => .ok ()
+  | d :: rest =>
+    match d.dir with
+    | none =>
+      if seenWire.any (fun w => w.name == d.name) then
+        .error s!"duplicate wire declaration `{d.name}` in module `{modName}`"
+      else
+        match seenPort.find? (fun p => p.name == d.name) with
+        | some dp =>
+          if dp.range != d.range then
+            .error s!"conflicting declaration width/range for `{d.name}` in module `{modName}`"
+          else
+            checkDeclsPureAux modName ports (d :: seenWire) seenPort rest
+        | none =>
+          checkDeclsPureAux modName ports (d :: seenWire) seenPort rest
+    | some _ =>
+      if !ports.isEmpty && !ports.contains d.name then
+        .error s!"port declaration `{d.name}` is missing from module `{modName}` header"
+      else if seenPort.any (fun p => p.name == d.name) then
+        .error s!"duplicate or conflicting port declaration `{d.name}` in module `{modName}`"
+      else
+        match seenWire.find? (fun w => w.name == d.name) with
+        | some dw =>
+          if dw.range != d.range then
+            .error s!"conflicting declaration width/range for `{d.name}` in module `{modName}`"
+          else
+            checkDeclsPureAux modName ports seenWire (d :: seenPort) rest
+        | none =>
+          checkDeclsPureAux modName ports seenWire (d :: seenPort) rest
+
+def validateModuleDeclsPure (m : NetlistModule) : Except String Unit := do
+  checkNoDupStrings "port" m.name [] m.ports
+  checkDeclsPureAux m.name m.ports [] [] m.decls
+
 def collectPortDeclsAux (m : NetlistModule) :
     List String → List NetDecl → List NetDecl →
       Except String (List NetDecl × List NetDecl)
@@ -205,7 +250,8 @@ end Detail
 
 /-- Extract ordered input and output port declarations from a `NetlistModule` without
 `HashMap` (kernel-reducible). -/
-def extractPortDecls (m : NetlistModule) : Except String (List NetDecl × List NetDecl) :=
+def extractPortDecls (m : NetlistModule) : Except String (List NetDecl × List NetDecl) := do
+  Detail.validateModuleDeclsPure m
   let portNames :=
     if m.ports.isEmpty then
       m.decls.filterMap (fun d => if d.dir.isSome then some d.name else none)
@@ -215,7 +261,7 @@ def extractPortDecls (m : NetlistModule) : Except String (List NetDecl × List N
 
 /-- Linear `O(P + D)` `HashMap`-backed port declaration extraction for large modules. -/
 def extractPortDeclsFast (m : NetlistModule) : Except String (List NetDecl × List NetDecl) := do
-  let decls := buildDeclTable m
+  let decls ← validateModuleDecls m
   let portNames :=
     if m.ports.isEmpty then
       m.decls.filterMap (fun d => if d.dir.isSome then some d.name else none)
@@ -946,21 +992,20 @@ def computeFieldRanks (numNodes : Nat) (edges : Array FieldEdge) :
       queue := queue.push u
   let mut ranks : Array Nat := Array.replicate numNodes 0
   let mut qHead : Nat := 0
-  let mut rem := numNodes + 1
-  while qHead < queue.size && rem > 0 do
-    rem := rem - 1
-    let u := queue[qHead]!
-    qHead := qHead + 1
-    let rU := ranks.getD u 0
-    for v in adj.getD u [] do
-      if ranks.getD v 0 ≤ rU then
-        ranks := ranks.set! v (rU + 1)
-      let cur := indeg.getD v 0
-      if cur > 0 then
-        let deg' := cur - 1
-        indeg := indeg.set! v deg'
-        if deg' == 0 then
-          queue := queue.push v
+  for _ in [0 : numNodes + 1] do
+    if hq : qHead < queue.size then
+      let u := queue[qHead]
+      qHead := qHead + 1
+      let rU := ranks.getD u 0
+      for v in adj.getD u [] do
+        if ranks.getD v 0 ≤ rU then
+          ranks := ranks.set! v (rU + 1)
+        let cur := indeg.getD v 0
+        if cur > 0 then
+          let deg' := cur - 1
+          indeg := indeg.set! v deg'
+          if deg' == 0 then
+            queue := queue.push v
   if checkFieldAcyclic edges ranks then .ok ranks
   else .error "combinational cycle detected in hierarchical field dependency graph"
 
@@ -1430,14 +1475,21 @@ theorem lowerHier_reuse_traceEquiv {nRep nOther : Nat}
 
 namespace Detail
 
-def findPortExpr? (conns : List PortConn) (portName : String) :
-    Option Expr :=
-  match conns.find? (fun c => c.port == portName) with
-  | some { expr := e?, .. } => e?
-  | none => none
-
-def buildConnMap (conns : List PortConn) : Std.HashMap String (Option Expr) :=
-  conns.foldl (fun m c => if m.contains c.port then m else m.insert c.port c.expr) {}
+/-- Validate submodule port connections against `declaredPorts`: rejects duplicate port names
+and unknown/misspelled port names on `instName`. -/
+def buildValidatedConnMap (instName modName : String) (declaredPorts : List NetDecl)
+    (conns : List PortConn) : Except String (Std.HashMap String (Option Expr)) := do
+  let mut validSet : Std.HashSet String := {}
+  for d in declaredPorts do
+    validSet := validSet.insert d.name
+  let mut m : Std.HashMap String (Option Expr) := {}
+  for c in conns do
+    if m.contains c.port then
+      .error s!"duplicate port connection `.{c.port}` on instance `{instName}`"
+    if !validSet.contains c.port then
+      .error s!"unknown port `.{c.port}` on submodule `{modName}` (`{instName}`)"
+    m := m.insert c.port c.expr
+  .ok m
 
 structure CachedChildElab where
   portLayout : ModulePortLayout
@@ -1495,9 +1547,12 @@ def elaborateGlueModule (topMod : NetModule) (subPls : List ModulePortLayout)
     (lib : CellLib) : Except String (ElabNetlist × ClockTraceReport) := do
   if topMod.raw.isBlackbox then
     .error s!"cannot lower blackbox module `{topMod.name}` as top-level glue"
+  let decls ← validateModuleDecls topMod.raw
+  validateUniqueInstNames topMod.raw
   let leafMod := topMod.toLeafModule
+  let drvMap ← buildTraceDriverMap leafMod lib
   let report ← traceModuleClocks leafMod lib
-  let decls := buildDeclTable topMod.raw
+  checkSingleClockDomain report
   let (topPiIds, topPoSigs, st0) ← collectModulePorts topMod.raw decls {}
   let mut topPiSet : Std.HashSet NetId := {}
   for id in topPiIds do topPiSet := topPiSet.insert id
@@ -1507,7 +1562,9 @@ def elaborateGlueModule (topMod : NetModule) (subPls : List ModulePortLayout)
   let mut childInSigs : Array NetSig := #[]
   let mut dummyIdx : Nat := 0
   for (inst, pl) in topMod.subInsts.zip subPls do
-    let connMap := Detail.buildConnMap inst.conns
+    let connMap ←
+      Detail.buildValidatedConnMap inst.instName pl.moduleName (pl.inDecls ++ pl.outDecls)
+        inst.conns
     for d in pl.outDecls do
       match connMap.get? d.name |>.join with
       | none =>
@@ -1574,8 +1631,10 @@ def elaborateGlueModule (topMod : NetModule) (subPls : List ModulePortLayout)
       if !spec.transparent then
         .error s!"non-transparent latch `{inst.cellType}` (`{inst.instName}`) not supported"
       let dSig ← requirePortSignal decls inst.instName inst.conns spec.dPin
-      let _enSig ← requirePortSignal decls inst.instName inst.conns spec.enPin
-      let (dNSig, st1) := st.internSignal dSig; st := st1
+      let enSig ← requirePortSignal decls inst.instName inst.conns spec.enPin
+      validateTransparentLatchEnable drvMap report inst.cellType inst.instName spec enSig
+      let (dNSig, st1) := st.internSignal dSig
+      let (_, st1b) := st1.internSignal enSig; st := st1b
       let dExpr := netSigToCombExpr dNSig
       match ← findPortSignal? decls inst.conns spec.qPin with
       | none => pure ()
@@ -1592,7 +1651,17 @@ def elaborateGlueModule (topMod : NetModule) (subPls : List ModulePortLayout)
         | some (.net qnNb) =>
           let (qnId, st2) := st.internBit qnNb; st := st2
           drivers := drivers.push { outId := qnId, expr := .not dExpr }
-    | some (.icg _) | some (.dff _) => pure ()
+    | some (.icg spec) =>
+      let clkSig ← requirePortSignal decls inst.instName inst.conns spec.clkPin
+      let enSig ← requirePortSignal decls inst.instName inst.conns spec.enPin
+      let teSig? ← match spec.tePin with
+        | some tp => findPortSignal? decls inst.conns tp
+        | none => .ok none
+      let clkOrig ← traceClockSignalFast drvMap (drvMap.size + 2) {} clkSig spec.edgePol []
+      let (_, st1) := st.internSignal clkOrig.rootClock
+      let (_, st2) := st1.internSignal enSig
+      st := match teSig? with | none => st2 | some ts => (st2.internSignal ts).2
+    | some (.dff _) => pure ()
     | some (.blackbox _) => .error s!"blackbox `{inst.cellType}` not supported in glue"
   for tf in report.flops do
     let (qId, st1) := st.internBit tf.qBit; let (dSig, st2) := st1.internSignal tf.dSig
@@ -1647,26 +1716,13 @@ def elaborateGlueModule (topMod : NetModule) (subPls : List ModulePortLayout)
   let allPiIds := topPiIds ++ childOutIds
   let allPoSigs := topPoSigs ++ childInSigs
   let srcs := allPiIds.toList ++ flops.toList.map (·.qId)
+  checkAllInternedDriven st srcs drivers.toList
   let sortedDrivers ← topoSortDrivers st.nextId srcs drivers.toList
   let nl : ElabNetlist :=
     { numNets := st.nextId, piIds := allPiIds, poSigs := allPoSigs
     , flops := flops, drivers := sortedDrivers, blackboxes := [] }
-  if checkElabWfFast nl then .ok (nl, report)
+  if checkElabWfFast nl && checkAllNetsDrivenFast nl then .ok (nl, report)
   else .error s!"glue netlist `{topMod.name}` failed structural well-formedness check"
-
-/-- Lower a parsed multi-module structural Verilog design (`design` from `parseDesign`)
-starting from top-level glue module `topName` into a `LoweredHier` (`FieldHierSpec` +
-`Compose.HierSystem`), automatically extracting `PortLayout`s, AIG per-field dependencies,
-constant-tied pin assumptions, and acyclic field ranks. -/
-def lowerHierDesign (design : Array NetModule) (topName : String)
-    (lib : CellLib := genericCellLib) (ranks? : Option (Array Nat) := none) :
-    Except String LoweredHier := do
-  let some topMod := findNetModule? design topName
-    | .error s!"top module `{topName}` not found in design"
-  let topPl ← modulePortLayoutFast topMod.raw
-  let (slots, subPls) ← Detail.buildElabSlotsCached design lib topMod.subInsts
-  let (glueElab, _) ← elaborateGlueModule topMod subPls lib
-  lowerElabHier topName topPl glueElab slots ranks?
 
 /-! ## 6. Linear `O(N)` Multi-Level Hierarchical Flattening & `Aiger19` Lowering -/
 
@@ -1706,6 +1762,40 @@ def rewriteInstConns (decls : NetDeclTable) (pfx : String)
       out := out.push { port := c.port, expr := some (signalsToFlatExpr sigs) }
   .ok out.toList
 
+def checkExprNotLocalInput (modName : String) (decls : NetDeclTable) (e : Expr) :
+    Except String Unit := do
+  let sigs ← flattenExpr decls e
+  for s in sigs do
+    match s with
+    | .const _ => .error s!"cannot drive constant expression in module `{modName}`"
+    | .net nb =>
+      if (decls.get? nb.name).bind (·.dir) == some .input then
+        .error s!"cannot drive input port `{nb.name}` in module `{modName}`"
+
+def checkLeafOutputsNotLocalInput (modName : String) (decls : NetDeclTable) (lib : CellLib)
+    (inst : CellInst) : Except String Unit := do
+  let some kind := lib.lookup inst.cellType
+    | .error s!"unknown leaf cell `{inst.cellType}` on `{inst.instName}`"
+  validateCellInstConns decls inst kind
+  let checkPort (p : String) : Except String Unit := do
+    match inst.conns.find? (fun c => c.port == p) with
+    | some { expr := some e, .. } => checkExprNotLocalInput modName decls e
+    | _ => .ok ()
+  match kind with
+  | .comb spec =>
+    for (outPin, _) in spec.outputs do checkPort outPin
+  | .icg spec => checkPort spec.gclkPin
+  | .dff spec =>
+    for lane in spec.lanes do
+      checkPort lane.qPin
+      match lane.qnPin with | some qnp => checkPort qnp | none => pure ()
+  | .latch spec =>
+    checkPort spec.qPin
+    match spec.qnPin with | some qnp => checkPort qnp | none => pure ()
+  | .blackbox spec =>
+    for p in spec.ports do
+      if p.dir == .output then checkPort p.name
+
 def modulePortListFast (m : NetlistModule) (decls : NetDeclTable) :
     Except String (List NetDecl) := do
   let portNames :=
@@ -1716,7 +1806,13 @@ def modulePortListFast (m : NetlistModule) (decls : NetDeclTable) :
   let mut out : Array NetDecl := Array.mkEmpty portNames.length
   for pName in portNames do
     match decls.get? pName with
-    | some d => out := out.push d
+    | some d =>
+      match d.dir with
+      | some .input | some .output => out := out.push d
+      | some .inout =>
+        .error s!"inout port `{pName}` in module `{m.name}` is not supported"
+      | none =>
+        .error s!"port `{pName}` in module `{m.name}` lacks input/output direction"
     | none => .error s!"port `{pName}` in module `{m.name}` has no declaration"
   .ok out.toList
 
@@ -1729,8 +1825,15 @@ structure FlattenCtx where
   declCache : Std.HashMap String NetDeclTable
   portCache : Std.HashMap String (List NetDecl)
   blackboxMods : Std.HashSet String
+  lib : CellLib
 
 structure FlattenAcc where
+  decls : Array NetDecl := #[]
+  declSet : Std.HashSet String := {}
+  instSet : Std.HashSet String := {}
+  pfxSet : Std.HashSet String := {}
+  topInputSet : Std.HashSet String := {}
+  requiredDriven : Array NetBit := #[]
   assigns : Array AssignStmt := #[]
   insts : Array CellInst := #[]
   bbMap : Std.HashMap String CellKind := {}
@@ -1746,51 +1849,140 @@ def flattenModuleFuel (ctx : FlattenCtx) :
     let active' := active.insert mod.name
     let decls := ctx.declCache.getD mod.name (buildDeclTable mod.raw)
     let mut acc := acc0
+    if !pfx.isEmpty then
+      for d in mod.raw.decls do
+        if (decls.get? d.name).all (·.dir.isNone) then
+          let flatName := s!"{pfx}/{d.name}"
+          if acc.declSet.contains flatName then
+            .error s!"hierarchical net name collision on `{flatName}`"
+          acc :=
+            { acc with
+              declSet := acc.declSet.insert flatName
+              decls := acc.decls.push { dir := none, range := d.range, name := flatName } }
     for a in mod.raw.assigns do
+      checkExprNotLocalInput mod.name decls a.lhs
       let lhsSigs ← resolveFlatExpr decls pfx bindings a.lhs
       let rhsSigs ← resolveFlatExpr decls pfx bindings a.rhs
       if lhsSigs.length != rhsSigs.length then
         .error s!"assign width mismatch in `{mod.name}`: {lhsSigs.length} vs {rhsSigs.length}"
+      for l in lhsSigs do
+        match l with
+        | .const _ => .error s!"cannot assign to constant in `{mod.name}`"
+        | .net lnb =>
+          if acc.topInputSet.contains lnb.name then
+            .error s!"cannot assign to primary input `{lnb.name}`"
       acc := { acc with
         assigns := acc.assigns.push
           { lhs := signalsToFlatExpr lhsSigs, rhs := signalsToFlatExpr rhsSigs } }
     for inst in mod.leafInsts do
+      checkLeafOutputsNotLocalInput mod.name decls ctx.lib inst
       let conns' ← rewriteInstConns decls pfx bindings inst.conns
       let name' := if pfx.isEmpty then inst.instName else s!"{pfx}/{inst.instName}"
-      acc := { acc with
-        insts := acc.insts.push { cellType := inst.cellType, instName := name', conns := conns' } }
+      if acc.instSet.contains name' then
+        .error s!"hierarchical instance name collision on `{name'}`"
+      acc :=
+        { acc with
+          instSet := acc.instSet.insert name'
+          insts := acc.insts.push
+            { cellType := inst.cellType, instName := name', conns := conns' } }
     for subInst in mod.subInsts do
       let some cm := ctx.modMap.get? subInst.cellType
         | .error s!"unknown submodule `{subInst.cellType}` on `{subInst.instName}`"
       let childPfx := if pfx.isEmpty then subInst.instName else s!"{pfx}/{subInst.instName}"
+      if acc.pfxSet.contains childPfx then
+        .error s!"hierarchical instance prefix collision on `{childPfx}`"
+      acc := { acc with pfxSet := acc.pfxSet.insert childPfx }
+      let subPorts := ctx.portCache.getD cm.name []
+      let connMap ← buildValidatedConnMap subInst.instName cm.name subPorts subInst.conns
       if cm.raw.isBlackbox || ctx.blackboxMods.contains cm.name then
+        if acc.instSet.contains childPfx then
+          .error s!"hierarchical instance name collision on `{childPfx}`"
+        let mut bbOutTargets : Std.HashSet NetBit := {}
+        for d in subPorts do
+          match d.dir with
+          | some .input =>
+            let some e := connMap.get? d.name |>.join
+              | .error s!"blackbox submodule `{subInst.instName}` missing input `.{d.name}`"
+            let parentSigs ← resolveFlatExpr decls pfx bindings e
+            if parentSigs.length != d.width then
+              .error s!"blackbox `{subInst.instName}` input `.{d.name}` width mismatch"
+          | some .output =>
+            match connMap.get? d.name |>.join with
+            | none => pure ()
+            | some e =>
+              checkExprNotLocalInput mod.name decls e
+              let parentSigs ← resolveFlatExpr decls pfx bindings e
+              if parentSigs.length != d.width then
+                .error s!"blackbox `{subInst.instName}` output `.{d.name}` width mismatch"
+              for ps in parentSigs do
+                match ps with
+                | .const _ =>
+                  .error s!"blackbox `{subInst.instName}` output `.{d.name}` cannot drive constant"
+                | .net pnb =>
+                  if acc.topInputSet.contains pnb.name then
+                    .error s!"blackbox `{subInst.instName}` `.{d.name}` cannot drive input"
+                  if bbOutTargets.contains pnb then
+                    .error s!"blackbox `{subInst.instName}` drives `{pnb.name}[{pnb.bit}]` twice"
+                  bbOutTargets := bbOutTargets.insert pnb
+          | _ => .error s!"unsupported port direction on `{cm.name}.{d.name}`"
         let conns' ← rewriteInstConns decls pfx bindings subInst.conns
         let bbMap' :=
           if acc.bbMap.contains cm.name then acc.bbMap
-          else
-            let subPorts := ctx.portCache.getD cm.name []
-            acc.bbMap.insert cm.name (.blackbox (blackboxSpecOfPorts subPorts))
+          else acc.bbMap.insert cm.name (.blackbox (blackboxSpecOfPorts subPorts))
         acc :=
           { acc with
+            instSet := acc.instSet.insert childPfx
             insts := acc.insts.push
               { cellType := subInst.cellType, instName := childPfx, conns := conns' }
             bbMap := bbMap' }
       else
-        let subPorts := ctx.portCache.getD cm.name []
-        let connMap := buildConnMap subInst.conns
         let mut childBindings : Std.HashMap NetBit Signal := {}
+        let mut outTargets : Std.HashSet NetBit := {}
         for d in subPorts do
-          match connMap.get? d.name |>.join with
-          | some e =>
+          match d.dir with
+          | some .input =>
+            let some e := connMap.get? d.name |>.join
+              | .error s!"submodule `{subInst.instName}` missing required input port `.{d.name}`"
             let parentSigs ← resolveFlatExpr decls pfx bindings e
             if parentSigs.length != d.width then
-              .error s!"submodule `{subInst.instName}` port `.{d.name}` width mismatch"
+              .error s!"submodule `{subInst.instName}` input `.{d.name}` width mismatch"
             for (b, ps) in d.indices.zip parentSigs do
               childBindings := childBindings.insert { name := d.name, bit := b } ps
+          | some .output =>
+            match connMap.get? d.name |>.join with
+            | some e =>
+              checkExprNotLocalInput mod.name decls e
+              let parentSigs ← resolveFlatExpr decls pfx bindings e
+              if parentSigs.length != d.width then
+                .error s!"submodule `{subInst.instName}` output `.{d.name}` width mismatch"
+              for (b, ps) in d.indices.zip parentSigs do
+                match ps with
+                | .const _ =>
+                  .error s!"submodule `{subInst.instName}` output `.{d.name}` cannot drive constant"
+                | .net pnb =>
+                  if acc.topInputSet.contains pnb.name then
+                    .error s!"submodule `{subInst.instName}` `.{d.name}` cannot drive input"
+                  if outTargets.contains pnb then
+                    .error s!"submodule `{subInst.instName}` drives `{pnb.name}[{pnb.bit}]` twice"
+                  outTargets := outTargets.insert pnb
+                  childBindings := childBindings.insert { name := d.name, bit := b } (.net pnb)
+                  acc := { acc with requiredDriven := acc.requiredDriven.push pnb }
+            | none =>
+              let flatOutName := s!"{childPfx}/{d.name}"
+              if acc.declSet.contains flatOutName then
+                .error s!"hierarchical net name collision on `{flatOutName}`"
+              acc :=
+                { acc with
+                  declSet := acc.declSet.insert flatOutName
+                  decls := acc.decls.push { dir := none, range := d.range, name := flatOutName } }
+              for b in d.indices do
+                let fnb : NetBit := { name := flatOutName, bit := b }
+                childBindings := childBindings.insert { name := d.name, bit := b } (.net fnb)
+                acc := { acc with requiredDriven := acc.requiredDriven.push fnb }
+          | some .inout =>
+            .error s!"inout port `{d.name}` on submodule `{cm.name}` is not supported"
           | none =>
-            for b in d.indices do
-              childBindings := childBindings.insert { name := d.name, bit := b }
-                (.net { name := s!"{childPfx}/{d.name}", bit := b })
+            .error s!"port `{d.name}` on submodule `{cm.name}` lacks input/output direction"
         acc ← flattenModuleFuel ctx fuel active' cm childPfx childBindings acc
     .ok acc
 
@@ -1806,7 +1998,8 @@ def flattenDesign (design : Array NetModule) (topName : String)
   let mut declCache : Std.HashMap String NetDeclTable := {}
   let mut portCache : Std.HashMap String (List NetDecl) := {}
   for m in design do
-    let dt := buildDeclTable m.raw
+    let dt ← validateModuleDecls m.raw
+    validateUniqueInstNames m.raw
     let pl ← Detail.modulePortListFast m.raw dt
     modMap := modMap.insert m.name m
     declCache := declCache.insert m.name dt
@@ -1815,14 +2008,23 @@ def flattenDesign (design : Array NetModule) (topName : String)
     | .error s!"top module `{topName}` not found in design"
   if topMod.raw.isBlackbox then
     .error s!"cannot flatten blackbox module `{topName}` as top-level circuit"
+  let topDt := declCache.getD topMod.name {}
+  let mut initDeclSet : Std.HashSet String := {}
+  let mut topInputSet : Std.HashSet String := {}
+  for d in topMod.raw.decls do
+    initDeclSet := initDeclSet.insert d.name
+    if (topDt.get? d.name).bind (·.dir) == some .input then
+      topInputSet := topInputSet.insert d.name
   let ctx : Detail.FlattenCtx :=
     { modMap := modMap, declCache := declCache
-    , portCache := portCache, blackboxMods := blackboxMods }
-  let acc ← Detail.flattenModuleFuel ctx (design.size + 1) {} topMod "" {} {}
+    , portCache := portCache, blackboxMods := blackboxMods, lib := lib }
+  let initAcc : Detail.FlattenAcc :=
+    { declSet := initDeclSet, topInputSet := topInputSet }
+  let acc ← Detail.flattenModuleFuel ctx (design.size + 1) {} topMod "" {} initAcc
   let flatMod : NetlistModule :=
     { name := topMod.raw.name
     , ports := topMod.raw.ports
-    , decls := topMod.raw.decls
+    , decls := topMod.raw.decls ++ acc.decls.toList
     , assigns := acc.assigns.toList
     , insts := acc.insts.toList
     , isBlackbox := false }
@@ -1830,7 +2032,29 @@ def flattenDesign (design : Array NetModule) (topName : String)
     if acc.bbMap.isEmpty then lib
     else
       ⟨fun nm => match lib.lookup nm with | some k => some k | none => acc.bbMap.get? nm⟩
+  let drvMap ← buildTraceDriverMap flatMod flatLib
+  for nb in acc.requiredDriven do
+    if !drvMap.contains nb then
+      .error s!"undriven submodule output net `{nb.name}[{nb.bit}]`"
   .ok (flatMod, flatLib)
+
+/-- Lower a parsed multi-module structural Verilog design (`design` from `parseDesign`)
+starting from top-level glue module `topName` into a `LoweredHier` (`FieldHierSpec` +
+`Compose.HierSystem`), enforcing a single `(rootClock, polarity)` clock domain across top glue
+and all child instances and automatically extracting `PortLayout`s, AIG per-field dependencies,
+constant-tied pin assumptions, and acyclic field ranks. -/
+def lowerHierDesign (design : Array NetModule) (topName : String)
+    (lib : CellLib := genericCellLib) (ranks? : Option (Array Nat) := none) :
+    Except String LoweredHier := do
+  let some topMod := findNetModule? design topName
+    | .error s!"top module `{topName}` not found in design"
+  let (flatMod, flatLib) ← flattenDesign design topName lib
+  let flatReport ← traceModuleClocks flatMod flatLib
+  checkSingleClockDomain flatReport
+  let topPl ← modulePortLayoutFast topMod.raw
+  let (slots, subPls) ← Detail.buildElabSlotsCached design lib topMod.subInsts
+  let (glueElab, _) ← elaborateGlueModule topMod subPls lib
+  lowerElabHier topName topPl glueElab slots ranks?
 
 /-- Flatten an arbitrarily deep hierarchical design and lower it to a `LoweredCircuit` in
 linear `O(N)` time. -/
@@ -1890,6 +2114,23 @@ theorem flattenAndLowerToAiger19_sound (design : Array NetModule) (topName : Str
     rcases hs with ⟨hwf, hcons, lc, hlc, hI, hL, hO, heval⟩
     refine ⟨hwf, hcons, lc, ?_, hI, hL, hO, heval⟩
     simp [flattenAndLowerDesign, hfl, bind, Except.bind, hlc]
+
+end
+
+public section
+
+/-- Every hierarchical design lowered via `flattenAndLowerDesign` satisfies
+`checkSingleClockDomain` across all flattened leaf and submodule flops (`<= std3`). -/
+theorem flattenAndLowerDesign_singleClockDomain (design : Array NetModule) (topName : String)
+    (lib : CellLib) (blackboxMods : Std.HashSet String) (lc : LoweredCircuit)
+    (h : flattenAndLowerDesign design topName lib blackboxMods = .ok lc) :
+    checkSingleClockDomain lc.trace = .ok () := by
+  unfold flattenAndLowerDesign at h
+  cases hfl : flattenDesign design topName lib blackboxMods with
+  | error _ => simp [hfl, bind, Except.bind] at h
+  | ok pair =>
+    simp only [hfl, bind, Except.bind] at h
+    exact lowerNetlist_singleClockDomain h
 
 end
 

@@ -360,8 +360,7 @@ private theorem flush_impl_bin_body_wp {Γ : Env} {Q : Post []} {X : XPost}
           · intro Js hJs
             sym =>
               fsteps_nogrp
-              · ftactic => refine ⟨wsort1.set otv.toNat ltagv, by simp [hws1], ?_⟩; framecalc
-              · ftactic => exact ⟨wsort1, hws1, hm1⟩
+              ftactic => refine ⟨wsort1.set otv.toNat ltagv, by simp [hws1], ?_⟩; framecalc
 
 private theorem flush_impl_bin_step_wp {Γ : Env} {Q : Post []} {X : XPost}
     {hp : BitVec 64} {h : FullHdr} {F_cur : List (List Nat)} {alen : Nat}
@@ -739,7 +738,6 @@ private theorem flush_impl_bin_step_wp {Γ : Env} {Q : Post []} {X : XPost}
           · ftactic => exact True.intro
           · ftactic => exact True.intro
           · ftactic => exact True.intro
-          · ftactic => exact True.intro
     · intro _ _
       sym =>
         fsteps_nogrp
@@ -748,11 +746,9 @@ private theorem flush_impl_bin_step_wp {Γ : Env} {Q : Post []} {X : XPost}
         · ftactic => exact True.intro
         · ftactic => exact True.intro
         · ftactic => exact True.intro
-        · ftactic => exact True.intro
   · intro _ _
     sym =>
       fsteps_nogrp
-      · ftactic => exact True.intro
       · ftactic => exact True.intro
       · ftactic => exact True.intro
       · ftactic => exact True.intro

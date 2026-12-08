@@ -94,6 +94,11 @@ def flip : ClockPolarity → ClockPolarity
   | .posedge => .negedge
   | .negedge => .posedge
 
+/-- Total `String` label without `Std.Format`. -/
+def describe : ClockPolarity → String
+  | .posedge => "posedge"
+  | .negedge => "negedge"
+
 end ClockPolarity
 
 /-- Active signal polarity (active-high vs active-low). -/
@@ -120,6 +125,11 @@ def activeBool : ActivePol → Bool
   | .high => true
   | .low => false
 
+/-- Total `String` label without `Std.Format`. -/
+def describe : ActivePol → String
+  | .high => "high"
+  | .low => "low"
+
 end ActivePol
 
 /-- Flip-flop reset/preset timing discipline: none, asynchronous, or synchronous. -/
@@ -128,6 +138,16 @@ inductive ResetKind where
   | async
   | sync
   deriving DecidableEq, Repr, Inhabited
+
+namespace ResetKind
+
+/-- Total `String` label without `Std.Format`. -/
+def describe : ResetKind → String
+  | .none => "none"
+  | .async => "async"
+  | .sync => "sync"
+
+end ResetKind
 
 /-- Reset/preset specification for one flip-flop lane. -/
 structure DffResetSpec where
@@ -187,8 +207,10 @@ structure IcgCellSpec where
 
 /-- Level-sensitive latch specification (such as a DFT scan-chain lockup latch).
 When `transparent = true`, synchronous lowering treats the latch as a combinational
-pass-through (`Q := D`, optional `QN := !D`) after validating `enPin`. Non-transparent
-latches (`transparent = false`) are rejected during synchronous lowering. -/
+pass-through (`Q := D`, optional `QN := !D`) only after verifying that `enPin` either
+traces to constant-active (`enPol.activeBool`) or to the module's ungated synchronous
+`rootClock`. Opaque/gated/arbitrary-enable latches and `transparent = false` latches
+are rejected during synchronous lowering. -/
 structure LatchCellSpec where
   dPin : String := "D"
   enPin : String := "E"
@@ -218,6 +240,69 @@ inductive CellKind where
   | latch (spec : LatchCellSpec)
   | blackbox (spec : BlackboxCellSpec)
   deriving DecidableEq, Repr, Inhabited
+
+namespace DffCellSpec
+
+/-- Declared `(pinName, bitIndex)` pairs referenced by a `DffCellSpec`. -/
+def pinBitRefs (spec : DffCellSpec) : List (String × Nat) :=
+  (spec.clkPin, 0) ::
+    spec.lanes.flatMap fun lane =>
+      let base : List (String × Nat) := [(lane.dPin, lane.dBit), (lane.qPin, lane.qBit)]
+      let qnL := match lane.qnPin with | some p => [(p, lane.qnBit)] | none => []
+      let enL := match lane.en with | some es => [(es.pin, 0)] | none => []
+      let rstL :=
+        match lane.rst.kind, lane.rst.pin with
+        | .none, _ | _, none => []
+        | _, some p => [(p, 0)]
+      let setL :=
+        match lane.preset.kind, lane.preset.pin with
+        | .none, _ | _, none => []
+        | _, some p => [(p, 0)]
+      let scanL :=
+        match lane.scan with
+        | none => []
+        | some sc =>
+          (sc.sePin, 0) :: (if sc.siPrevLane then [] else [(sc.siPin, sc.siBit)])
+      base ++ qnL ++ enL ++ rstL ++ setL ++ scanL
+
+/-- Expected bit width of `pin` on `spec` (`none` if `pin` is not a valid port of `spec`). -/
+def portWidth? (spec : DffCellSpec) (pin : String) : Option Nat :=
+  let hits := spec.pinBitRefs.filter (fun (p, _) => p == pin)
+  if hits.isEmpty then none
+  else some (hits.foldl (fun acc (_, b) => max acc (b + 1)) 1)
+
+/-- Expected bit width of a known pin `pin` on `spec` (defaulting to `1`). -/
+def pinWidth (spec : DffCellSpec) (pin : String) : Nat :=
+  (spec.portWidth? pin).getD 1
+
+end DffCellSpec
+
+namespace CellKind
+
+/-- Expected bit width of `port` on a standard cell or black-box macro (`none` if `port` is
+not a declared pin of this cell). -/
+def portWidth? (k : CellKind) (port : String) : Option Nat :=
+  match k with
+  | .comb spec =>
+    if spec.inputs.contains port || spec.outputs.any (fun (p, _) => p == port) then some 1
+    else none
+  | .dff spec => spec.portWidth? port
+  | .icg spec =>
+    if port == spec.clkPin || port == spec.enPin || port == spec.gclkPin ||
+        spec.tePin == some port then
+      some 1
+    else
+      none
+  | .latch spec =>
+    if port == spec.dPin || port == spec.enPin || port == spec.qPin ||
+        spec.qnPin == some port then
+      some 1
+    else
+      none
+  | .blackbox spec =>
+    (spec.ports.find? (fun p => p.name == port)).map (·.width)
+
+end CellKind
 
 /-! ## 3. Parameterized Cell Library & Generic Standard-Cell Library -/
 

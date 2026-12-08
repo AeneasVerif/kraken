@@ -2,10 +2,10 @@ module
 
 public import LeanQbe.T.Amd64.BenchAbi
 public import LeanQbe.T.Examples.BenchmarkCertKit
-public import LeanQbe.T.MainSplice
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainSplice
-meta import LeanQbe.T.Amd64.TargLemmas
+meta import LeanQbe.T.Amd64.Isa
+meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Examples.Bignum
 
 /-!
@@ -22,41 +22,65 @@ open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.Examples.Bignum LeanQbe.T.BenchmarkCertKit
 open LeanQbe.T.Examples.BenchmarkCertKit LeanQbe.T.Amd64 Kraken
 
-splice_module_hints mul4x4Hints (x64Target.toIsa) x64LegalTarget mul4x4Module.fns
-splice_module_hints addMod25519Hints (x64Target.toIsa) x64LegalTarget addMod25519Module.fns
-splice_module_hints subMod25519Hints (x64Target.toIsa) x64LegalTarget subMod25519Module.fns
+open scoped LeanQbe.T
+
+linked_seg_cert! mul4x4Cert x64Target x64Layout x64LegalTarget x64LabelClean
+  mul4x4Module (hints := live) (compile := true)
+linked_seg_cert! addMod25519Cert x64Target x64Layout x64LegalTarget x64LabelClean
+  addMod25519Module (hints := live) (compile := true)
+linked_seg_cert! subMod25519Cert x64Target x64Layout x64LegalTarget x64LabelClean
+  subMod25519Module (hints := live) (compile := true)
+
+@[expose] def mul4x4Hints : List x64Target.toIsa.Hints :=
+  chunksHints mul4x4Cert.chunks
+@[expose] def addMod25519Hints : List x64Target.toIsa.Hints :=
+  chunksHints addMod25519Cert.chunks
+@[expose] def subMod25519Hints : List x64Target.toIsa.Hints :=
+  chunksHints subMod25519Cert.chunks
 
 /-! ## 1. Compiled Kernel Certificates & Directive Inspection -/
 
 theorem mul4x4_check :
     checkCompile x64Target x64Layout x64LegalTarget [] [] 0
-      mul4x4Module.fns mul4x4Hints 2048 = true := by t_kernel_rfl
+      mul4x4Module.fns mul4x4Hints 2048 = true :=
+  linkedCert_checkCompile mul4x4Cert
 
 theorem addMod25519_check :
     checkCompile x64Target x64Layout x64LegalTarget [] [] 0
-      addMod25519Module.fns addMod25519Hints 2048 = true := by t_kernel_rfl
+      addMod25519Module.fns addMod25519Hints 2048 = true :=
+  linkedCert_checkCompile addMod25519Cert
 
 theorem subMod25519_check :
     checkCompile x64Target x64Layout x64LegalTarget [] [] 0
-      subMod25519Module.fns subMod25519Hints 2048 = true := by t_kernel_rfl
+      subMod25519Module.fns subMod25519Hints 2048 = true :=
+  linkedCert_checkCompile subMod25519Cert
 
-/-- Single kernel evaluation of `mul4x4` for SysV x64. -/
+@[expose] def mul4x4Code : List Directive :=
+  mul4x4Cert.aux.c0_code
+
+/-- Staged literal-backed `Compiled` bundle of `mul4x4` for SysV x64. -/
 @[expose] def mul4x4Compiled :
     Compiled x64Target x64LegalTarget [] [] 0 mul4x4Module.fns mul4x4Hints 2048 :=
-  compileChecked x64Target x64Layout x64LegalTarget x64LabelClean
-    [] [] 0 mul4x4Module.fns mul4x4Hints 2048 mul4x4_check
+  compileCheckedLit x64Target x64Layout x64LegalTarget x64LabelClean
+    [] [] 0 mul4x4Module.fns mul4x4Hints 2048
+    (chunksCode mul4x4Cert.chunks) (chunksBounds mul4x4Cert.chunks)
+    (linkedCert_compileModule mul4x4Cert) (linkedCert_checkLit mul4x4Cert)
 
-/-- Single kernel evaluation of `addMod25519` for SysV x64. -/
+/-- Staged literal-backed `Compiled` bundle of `addMod25519` for SysV x64. -/
 @[expose] def addMod25519Compiled :
     Compiled x64Target x64LegalTarget [] [] 0 addMod25519Module.fns addMod25519Hints 2048 :=
-  compileChecked x64Target x64Layout x64LegalTarget x64LabelClean
-    [] [] 0 addMod25519Module.fns addMod25519Hints 2048 addMod25519_check
+  compileCheckedLit x64Target x64Layout x64LegalTarget x64LabelClean
+    [] [] 0 addMod25519Module.fns addMod25519Hints 2048
+    (chunksCode addMod25519Cert.chunks) (chunksBounds addMod25519Cert.chunks)
+    (linkedCert_compileModule addMod25519Cert) (linkedCert_checkLit addMod25519Cert)
 
-/-- Single kernel evaluation of `subMod25519` for SysV x64. -/
+/-- Staged literal-backed `Compiled` bundle of `subMod25519` for SysV x64. -/
 @[expose] def subMod25519Compiled :
     Compiled x64Target x64LegalTarget [] [] 0 subMod25519Module.fns subMod25519Hints 2048 :=
-  compileChecked x64Target x64Layout x64LegalTarget x64LabelClean
-    [] [] 0 subMod25519Module.fns subMod25519Hints 2048 subMod25519_check
+  compileCheckedLit x64Target x64Layout x64LegalTarget x64LabelClean
+    [] [] 0 subMod25519Module.fns subMod25519Hints 2048
+    (chunksCode subMod25519Cert.chunks) (chunksBounds subMod25519Cert.chunks)
+    (linkedCert_compileModule subMod25519Cert) (linkedCert_checkLit subMod25519Cert)
 
 meta def isMulxDir : Directive → Bool
   | .instr (.regular _ _ (.mulx _ _ _)) => true | _ => false
@@ -67,17 +91,22 @@ meta def isAdoxDir : Directive → Bool
 meta def isSetccDir : Directive → Bool
   | .instr (.regular _ _ (.setcc _ _)) => true | _ => false
 
-#guard (mul4x4Compiled.code.filter isMulxDir).length == 16
-#guard (mul4x4Compiled.code.filter isAdcxDir).length == 12
-#guard (mul4x4Compiled.code.filter isAdoxDir).length == 12
-#guard (mul4x4Compiled.code.filter isSetccDir).length == 0
+#guard (mul4x4Code.filter isMulxDir).length == 16
+#guard (mul4x4Code.filter isAdcxDir).length == 12
+#guard (mul4x4Code.filter isAdoxDir).length == 12
+#guard (mul4x4Code.filter isSetccDir).length == 0
 
 /-! ## 2. Source Support & Module `FnSpec` -/
 
-private theorem bignumFns_supportsSource_all :
-    [mul4x4Fn, addMod25519Fn, subMod25519Fn].all
-      (fun f => (f.earlyOpt).body.supportsSource x64LegalTarget) = true := by
-  t_kernel_rfl
+private theorem bignumFns_supportsSource :
+    ∀ f ∈ [mul4x4Fn, addMod25519Fn, subMod25519Fn],
+      (f.earlyOpt).body.supportsSource x64LegalTarget = true := by
+  intro f hf
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
+  rcases hf with rfl | rfl | rfl
+  · exact mul4x4Cert.supportsAll _ List.mem_cons_self
+  · exact addMod25519Cert.supportsAll _ List.mem_cons_self
+  · exact subMod25519Cert.supportsAll _ List.mem_cons_self
 
 section Generic
 variable [hh : Host]
@@ -91,7 +120,7 @@ theorem mul4x4_module_fnspec (k₀ : Nat)
         (mul4x4Compiled.bound f.name) 0 := by
   simp only [mul4x4Module, List.mem_singleton] at hf; subst hf
   exact bignum_single_fnspec_gen mul4x4Compiled hh mul4x4Module_checkAcyclic mul4x4_wf (by simp)
-    (supportsAll_to_forall bignumFns_supportsSource_all) (mul4x4_correct bignumEnv)
+    bignumFns_supportsSource (mul4x4_correct bignumEnv)
     k₀ hc hu rfl rfl (fun _ _ _ _ _ h => h)
 
 /-- Closed `FnSpec` for `addMod25519Module` on `x64Target`. -/
@@ -103,7 +132,7 @@ theorem addMod25519_module_fnspec (k₀ : Nat)
         (addMod25519Compiled.bound f.name) 0 := by
   simp only [addMod25519Module, List.mem_singleton] at hf; subst hf
   exact bignum_single_fnspec_gen addMod25519Compiled hh addMod25519Module_checkAcyclic
-    addMod25519_wf (by simp) (supportsAll_to_forall bignumFns_supportsSource_all)
+    addMod25519_wf (by simp) bignumFns_supportsSource
     (addMod25519_correct bignumEnv) k₀ hc hu rfl rfl (fun _ _ _ _ _ h => h)
 
 /-- Closed `FnSpec` for `subMod25519Module` on `x64Target`. -/
@@ -115,7 +144,7 @@ theorem subMod25519_module_fnspec (k₀ : Nat)
         (subMod25519Compiled.bound f.name) 0 := by
   simp only [subMod25519Module, List.mem_singleton] at hf; subst hf
   exact bignum_single_fnspec_gen subMod25519Compiled hh subMod25519Module_checkAcyclic
-    subMod25519_wf (by simp) (supportsAll_to_forall bignumFns_supportsSource_all)
+    subMod25519_wf (by simp) bignumFns_supportsSource
     (subMod25519_correct bignumEnv) k₀ hc hu rfl rfl (fun _ _ _ _ _ h => h)
 
 /-! ## 3. Closed Kraken x64 Correctness Theorems -/
@@ -145,7 +174,7 @@ theorem mul4x4_x64_correct (k₀ : Nat)
             (mul4x4Compiled.bound "mul4x4" + 8) ⋆ R))
       ⟨s, Labels.label "mul4x4"⟩ :=
   bignum_abi_correct x64BenchAbi hh mul4x4Compiled mul4x4Module_checkAcyclic mul4x4_wf (by simp)
-    (supportsAll_to_forall bignumFns_supportsSource_all) (mul4x4_correct bignumEnv)
+    bignumFns_supportsSource (mul4x4_correct bignumEnv)
     (legalSig_three_i64 rfl) rfl ⟨rfl, rfl⟩ k₀ hc hu out pa pb as bs out0
     s ra R hout_reg hpa hpb hsp hmem (fun _ => mul4x4_spec_ok has hbs hout)
 
@@ -175,7 +204,7 @@ theorem addMod25519_x64_correct (k₀ : Nat)
             (addMod25519Compiled.bound "addMod25519" + 8) ⋆ R))
       ⟨s, Labels.label "addMod25519"⟩ :=
   bignum_abi_correct x64BenchAbi hh addMod25519Compiled addMod25519Module_checkAcyclic
-    addMod25519_wf (by simp) (supportsAll_to_forall bignumFns_supportsSource_all)
+    addMod25519_wf (by simp) bignumFns_supportsSource
     (addMod25519_correct bignumEnv) (legalSig_three_i64 rfl) rfl ⟨rfl, rfl⟩ k₀ hc hu
     out pa pb as bs out0 s ra R hout_reg hpa hpb hsp hmem
     (fun _ => addMod25519_spec_ok has hbs hout ha_lt hb_lt)
@@ -208,7 +237,7 @@ theorem subMod25519_x64_correct (k₀ : Nat)
             (subMod25519Compiled.bound "subMod25519" + 8) ⋆ R))
       ⟨s, Labels.label "subMod25519"⟩ :=
   bignum_abi_correct x64BenchAbi hh subMod25519Compiled subMod25519Module_checkAcyclic
-    subMod25519_wf (by simp) (supportsAll_to_forall bignumFns_supportsSource_all)
+    subMod25519_wf (by simp) bignumFns_supportsSource
     (subMod25519_correct bignumEnv) (legalSig_three_i64 rfl) rfl ⟨rfl, rfl⟩ k₀ hc hu
     out pa pb as bs out0 s ra R hout_reg hpa hpb hsp hmem
     (fun _ => subMod25519_spec_ok has hbs hout ha_lt hb_lt)
@@ -240,7 +269,7 @@ theorem mul4x4_x64_nonvacuous :
             (mul4x4Compiled.bound "mul4x4" + 8) ⋆ emp))
       ⟨mul4x4State0, Labels.label "mul4x4"⟩ :=
   bignum_abi_nonvacuous x64BenchAbi mul4x4Compiled mul4x4Module_checkAcyclic mul4x4_wf (by simp)
-    (supportsAll_to_forall bignumFns_supportsSource_all) (mul4x4_correct bignumEnv)
+    bignumFns_supportsSource (mul4x4_correct bignumEnv)
     (legalSig_three_i64 rfl) rfl ⟨rfl, rfl⟩ nvMulBytes (0x1000#64, 0x1040#64, 0x1060#64, ())
     nvMulBytes_length nvMul_spec_ok
 
@@ -266,7 +295,7 @@ theorem addMod25519_x64_nonvacuous :
             (addMod25519Compiled.bound "addMod25519" + 8) ⋆ emp))
       ⟨addMod25519State0, Labels.label "addMod25519"⟩ :=
   bignum_abi_nonvacuous x64BenchAbi addMod25519Compiled addMod25519Module_checkAcyclic
-    addMod25519_wf (by simp) (supportsAll_to_forall bignumFns_supportsSource_all)
+    addMod25519_wf (by simp) bignumFns_supportsSource
     (addMod25519_correct bignumEnv) (legalSig_three_i64 rfl) rfl ⟨rfl, rfl⟩
     nvAddBytes (0x1000#64, 0x1020#64, 0x1040#64, ()) nvAddBytes_length nvAdd_spec_ok
 
@@ -291,7 +320,7 @@ theorem subMod25519_x64_nonvacuous :
             (subMod25519Compiled.bound "subMod25519" + 8) ⋆ emp))
       ⟨subMod25519State0, Labels.label "subMod25519"⟩ :=
   bignum_abi_nonvacuous x64BenchAbi subMod25519Compiled subMod25519Module_checkAcyclic
-    subMod25519_wf (by simp) (supportsAll_to_forall bignumFns_supportsSource_all)
+    subMod25519_wf (by simp) bignumFns_supportsSource
     (subMod25519_correct bignumEnv) (legalSig_three_i64 rfl) rfl ⟨rfl, rfl⟩
     nvSubBytes (0x1000#64, 0x1020#64, 0x1040#64, ()) nvSubBytes_length nvSub_spec_ok
 

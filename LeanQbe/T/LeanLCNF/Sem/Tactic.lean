@@ -1,6 +1,6 @@
 module
 
-public import LeanQbe.T.LeanLCNF.Sem.E2E
+public import LeanQbe.T.LeanLCNF.Sem.Perceus1
 meta import Lean.Elab.Tactic
 
 /-!
@@ -302,25 +302,21 @@ theorem PRWp_oset_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr : PRe
   dsimp only [PRWp]; rw [hx, hy, hcons]; dsimp only; rw [hset]; exact hk
 
 theorem primResSafe_nat_decEq {a b : Nat} (ha : a < 2 ^ 63) (hb : b < 2 ^ 63) :
-    primResSafe "Nat.decEq" [.nat a, .nat b] := by
-  have hs : splitDot "Nat.decEq" = ["Nat", "decEq"] := rfl
-  dsimp only [primResSafe]; rw [hs]; exact ⟨ha, hb⟩
+    primResSafe "Nat.decEq" [.nat a, .nat b] :=
+  ⟨ha, hb⟩
 
 theorem primResSafe_nat_sub {a b : Nat} (ha : a < 2 ^ 63) (hb : b < 2 ^ 63) :
-    primResSafe "Nat.sub" [.nat a, .nat b] := by
-  have hs : splitDot "Nat.sub" = ["Nat", "sub"] := rfl
-  dsimp only [primResSafe]; rw [hs]; exact ⟨ha, hb⟩
+    primResSafe "Nat.sub" [.nat a, .nat b] :=
+  ⟨ha, hb⟩
 
 theorem primResSafe_nat_add {a b : Nat} (h : a + b < 2 ^ 63) :
-    primResSafe "Nat.add" [.nat a, .nat b] := by
-  have hs : splitDot "Nat.add" = ["Nat", "add"] := rfl
-  dsimp only [primResSafe]; rw [hs]; exact h
+    primResSafe "Nat.add" [.nat a, .nat b] :=
+  h
 
 theorem primResSafe_nat_mul {a b : Nat}
     (ha : a < 2 ^ 63) (hb : b < 2 ^ 63) (hab : a * b < 2 ^ 63) :
-    primResSafe "Nat.mul" [.nat a, .nat b] := by
-  have hs : splitDot "Nat.mul" = ["Nat", "mul"] := rfl
-  dsimp only [primResSafe]; rw [hs]; exact ⟨ha, hb, hab⟩
+    primResSafe "Nat.mul" [.nat a, .nat b] :=
+  ⟨ha, hb, hab⟩
 
 theorem PRWp_ret_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr : PResEnv}
     {jps : List RcJpInfo} {ctx : RcCtx} {J : PResJEnv} {ρ : PValEnv}
@@ -356,8 +352,10 @@ syntax "dec_step_condition" : tactic
 
 macro_rules
   | `(tactic| dec_step_condition) =>
+    let pencId := Lean.mkIdent (`LeanQbe.T.LeanLCNF.Sem.PEnc.enc)
     `(tactic| (
-      try dsimp only [PEnc.enc, isTaggedPVal]
+      try dsimp only [$pencId:ident, isTaggedPVal]
+      try dsimp only [isTaggedPVal]
       first
       | decide
       | (repeat'
@@ -366,6 +364,7 @@ macro_rules
            | exact Or.inl (decide_eq_true_iff.mpr (by omega))
            | exact Or.inl (by omega)
            | exact ⟨_, by simp, rfl⟩
+           | exact ⟨rfl, by omega⟩
            | refine Or.inr ?_))
       | grind))
 
@@ -449,6 +448,7 @@ private meta def dispatchResVal (v : Lean.Expr) : Lean.Elab.Tactic.TacticM Unit 
     Lean.Elab.Tactic.evalTactic
       (← `(tactic| refine PRValWp_isShared rfl (by first | rfl | decide) ?_))
   | some ``LcVal.fap =>
+    let pencId := Lean.mkIdent (`LeanQbe.T.LeanLCNF.Sem.PEnc.enc)
     Lean.Elab.Tactic.evalTactic
       (← `(tactic|
         (apply PRValWp_prim;
@@ -457,7 +457,7 @@ private meta def dispatchResVal (v : Lean.Expr) : Lean.Elab.Tactic.TacticM Unit 
          · exact rfl
          · exact rfl
          · exact rfl
-         · (try dsimp only [PEnc.enc];
+         · (try dsimp only [$pencId:ident];
             first
             | exact trivial
             | exact primResSafe_nat_decEq (by omega) (by omega)

@@ -16,6 +16,7 @@ import LeanQbe.T.Examples.Native.Collatz
 import LeanQbe.T.Examples.Native.LratBytes
 import LeanQbe.T.Examples.Native.Curve25519Limbs
 import LeanQbe.T.Examples.LratBytes.Spec.Lib.Module
+import LeanQbeTest.T.Common.StrUtil
 meta import LeanQbe.T.Exec.Core
 meta import LeanQbe.T.Exec.Abi
 meta import LeanQbe.T.Exec.InterpAdapter
@@ -25,6 +26,8 @@ meta import LeanQbe.T.Examples.Native.Collatz
 meta import LeanQbe.T.Examples.Native.LratBytes
 meta import LeanQbe.T.Examples.Native.Curve25519Limbs
 meta import LeanQbe.T.Examples.LratBytes.Spec.Lib.Module
+meta import LeanQbeTest.T.Common.StrUtil
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Verification & Parity Test Suite for `LeanQbe.T.Exec.{Core,Abi,InterpAdapter}`
@@ -448,27 +451,12 @@ theorem collatz_exec_post_6_8 {obs : NativeObs}
 #assert_std3 buf2Work_eq_lratAbi
 #assert_std3 outBuf2_eq_curve25519Abi
 #assert_std3 imms_eq_collatzAbi
-#assert_std3 buf2Out_eq
-#assert_std3 buf1_eq
-#assert_std3 mixed_ofBufArgs_eq
-#assert_std3 domBA_equiv_sample
-#assert_std3 unpack1_sample
-#assert_std3 unpack3_sample
-#assert_std3 readsOuts_prefix_sample
-#assert_std3 toyRet42Proc
-#assert_std3 toyBuf1Proc
-#assert_std3 toyBuf2WorkProc
-#assert_std3 toyBuf2OutProc
-#assert_std3 toyOutBuf2Proc
-#assert_std3 toyCertR
-#assert_std3 toyCertI
-#assert_std3 toy_post_of_run
-#assert_std3 toy_consistent
-#assert_std3 toy_exists_post
-#assert_std3 toy_agree_of_func
-#assert_std3 collatzInterpReal
-#assert_std3 collatzExecCert
-#assert_std3 collatz_exec_post_6_8
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``buf2Out_eq, ``buf1_eq, ``mixed_ofBufArgs_eq, ``domBA_equiv_sample, ``unpack1_sample,
+  ``unpack3_sample, ``readsOuts_prefix_sample, ``toyRet42Proc, ``toyBuf1Proc, ``toyBuf2WorkProc,
+  ``toyBuf2OutProc, ``toyOutBuf2Proc, ``toyCertR, ``toyCertI, ``toy_post_of_run,
+  ``toy_consistent, ``toy_exists_post, ``toy_agree_of_func, ``collatzInterpReal,
+  ``collatzExecCert, ``collatz_exec_post_6_8]
 
 /-! ## 4. Runtime `InterpAdapter` Parity, Probes, Batch, Bench & Negative Tests -/
 
@@ -491,8 +479,7 @@ private def expectEq {α : Type} [BEq α] [Repr α] (label : String) (got want :
 private def mkBA (xs : List UInt8) : ByteArray :=
   ByteArray.mk xs.toArray
 
-private def strContains (hay needle : String) : Bool :=
-  (hay.splitOn needle).length > 1
+open LeanQbeTest.T.Common.StrUtil (strContains)
 
 private def runToyRuntimeTests : IO Unit := do
   let pLoad ← expectOk "toy loadInterpProgram" =<< loadInterpProgram toyExecUnit

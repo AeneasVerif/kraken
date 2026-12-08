@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Unit and integration tests for the W2-DEVREZ-8SUITE C0 benchmark kit.
 
-Verifies `stage_c0_8suite_static.py`, `c0_suite_runner.c`, and
-`analyze_c0_8suite.py` (manifest generation, ELF static verification, C runner CLI
-flags & ABBA interleaving, 64-bit checksum & Kissat verdict parity, JSONL
-emission, and single/dual-arch Markdown+JSON summary analytics).
+Verifies `stage_c0_8suite_static.py`, `fi_suite_runner.c` (2-lane C0 mode),
+`bench_util.py`, and `analyze_c0_8suite.py` (manifest generation, ELF static
+verification, C runner CLI flags & ABBA interleaving, 64-bit checksum & Kissat
+verdict parity, JSONL emission, and single/dual-arch Markdown+JSON summary analytics).
 """
 from __future__ import annotations
 
@@ -25,7 +25,9 @@ if str(PERF_DIR) not in sys.path:
     sys.path.insert(0, str(PERF_DIR))
 
 import analyze_c0_8suite as ana  # noqa: E402
+import bench_util as bu  # noqa: E402
 import c0_8suite_profile as prof  # noqa: E402
+import link_native  # noqa: E402
 import stage_c0_8suite_static as stg  # noqa: E402
 
 
@@ -58,8 +60,8 @@ def make_elf64_bytes(e_machine: int, with_pt_interp: bool = False, with_pt_dynam
 
 
 def compile_host_runner(out_bin: pathlib.Path) -> pathlib.Path:
-    """Compile `c0_suite_runner.c` statically for the host ISA."""
-    src = PERF_DIR / "c0_suite_runner.c"
+    """Compile `fi_suite_runner.c` statically for the host ISA (zero -lm needed)."""
+    src = PERF_DIR / "fi_suite_runner.c"
     cc = shutil.which("gcc") or shutil.which("clang")
     if not cc:
         raise unittest.SkipTest("No host gcc/clang found")
@@ -111,6 +113,13 @@ class TestStageAndAnalyzeKit(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 stg.verify_static_binary(p_dyn, "x86_64")
 
+    def test_bench_util_idle_cpu_and_cnfs(self) -> None:
+        self.assertEqual(len(bu.KISSAT_CNFS_REL), 18)
+        cid, pct = bu.pick_idle_cpu(0.01)
+        self.assertGreaterEqual(cid, 0)
+        self.assertGreaterEqual(pct, 0.0)
+        self.assertGreaterEqual(len(bu.select_idle_cpus(1, sleep_s=0.01)), 1)
+
     def test_stage_dry_run_cli(self) -> None:
         proc = subprocess.run(
             [sys.executable, "-B", str(PERF_DIR / "stage_c0_8suite_static.py"), "--arch", "both", "--dry-run"],
@@ -120,6 +129,33 @@ class TestStageAndAnalyzeKit(unittest.TestCase):
         self.assertEqual(doc["arches"], ["x86_64", "aarch64"])
         self.assertEqual(len(doc["suites"]), 8)
         self.assertEqual(doc["workloads_count"], 29)
+
+    def test_link_native_includes_transitive_private_imports(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            kir = root / ".lake/build/ir"
+            (root / "LeanQbe").mkdir(parents=True)
+            (kir / "LeanQbe").mkdir(parents=True)
+            (root / "LeanQbe/Leaf.lean").write_text("module\n", encoding="utf-8")
+            (root / "LeanQbe/MetaLeaf.lean").write_text("module\n", encoding="utf-8")
+            (root / "LeanQbe/Hub.lean").write_text(
+                "module\nimport LeanQbe.Leaf\nmeta import LeanQbe.MetaLeaf\n",
+                encoding="utf-8",
+            )
+            (root / "LeanQbe/Root.lean").write_text(
+                "module\npublic import LeanQbe.Hub\n",
+                encoding="utf-8",
+            )
+            # Simulate Lean module-system setup.json omitting transitive private/meta imports.
+            (kir / "LeanQbe/Root.setup.json").write_text(
+                json.dumps({"name": "LeanQbe.Root", "importArts": {"LeanQbe.Hub": []}}),
+                encoding="utf-8",
+            )
+            closure = link_native.resolve_module_closure(root, kir, "LeanQbe.Root", {})
+            self.assertEqual(
+                closure,
+                ["LeanQbe.Leaf", "LeanQbe.MetaLeaf", "LeanQbe.Hub", "LeanQbe.Root"],
+            )
 
     def test_analytics_math_and_dual_arch_report(self) -> None:
         # 6 samples per lane -> trim(0.2) drops 1 min and 1 max, averages middle 4
@@ -199,7 +235,7 @@ class TestCRunnerExecutionAndParity(unittest.TestCase):
     def test_c_runner_cli_abba_64bit_checksum_and_parity(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             tdir = pathlib.Path(td)
-            runner = compile_host_runner(tdir / "c0_suite_runner")
+            runner = compile_host_runner(tdir / "fi_suite_runner")
 
             # Verify runner itself is a static ELF
             info = stg.inspect_elf_static(runner)

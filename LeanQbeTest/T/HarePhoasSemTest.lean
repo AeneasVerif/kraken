@@ -16,10 +16,10 @@ Verifies upstream Hare specification fidelity (`harelang.org/specification.html`
 foundational metatheorems directly in `Hare.Wp` and `Hare.Wf`, auditing all headline
 theorems with `#assert_std3` (`<= std3`, `0` sorry, `0` unsafe):
 
-1. **LP64 Type Layout, FNV-1a Type IDs, & `rune` Unicode Scalar Invariant:**
+1. **LP64 Type Layout, FNV-1a-Style Type IDs (§6.6.2), & `rune` `u32` Codepoints (§6.6.9.1):**
    `@packed` vs default struct offsets, tagged-union layout, nominal Type ID distinction
    (`int ≠ i32`, `void ≠ done`, `!i32 ≠ i32`, distinct error aliases, order-independent
-   tagged union IDs), and `isUnicodeScalar` surrogate/range rejection.
+   tagged union IDs), and `rune ↔ u32` cast/load/store without surrogate UB (`0xD800: rune`).
 2. **Program 1 — Wrapping Two's-Complement Math, §6.7.39 Negative-Shift Flip, & §6.7.37 Div UB:**
    `INT_MAX + 1 == INT_MIN` without UB; signed negative RHS flipping `<<` ↔ `>>`
    (arithmetic for signed LHS, logical for unsigned LHS); `/0` and `INT_MIN / -1` as UB.
@@ -48,13 +48,13 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.HarePhoasSemTest
 
-open LeanQbe.T (Member Tup cell64 array64)
+open LeanQbe.T (Member Tup cell cell64 array64 i32)
 open LeanQbe.T.Frontend.Hare
 open LeanQbe.T.Frontend.Hare.Builders
 open scoped LeanQbe.T.Frontend.Hare.Notation
 open Std.ExtHashMap
 
-/-! ## 1. LP64 Type Layout, FNV-1a Type IDs, & `rune` Invariant (`rfl` Kernel Checks) -/
+/-! ## 1. LP64 Type Layout, Type IDs (§6.6.2), & `rune` `u32` Codepoints (§6.6.9.1) -/
 
 private def errZero : HareTy := .alias "err_zero" (.err .void)
 private def errOvf : HareTy := .alias "err_overflow" (.err .void)
@@ -87,12 +87,31 @@ example : HareTy.typeIdsDistinct [.i32, errZero, errOvf, errNeg] = true := rfl
 -- Order-independence of tagged union Type IDs: `(i32 | bool) == (bool | i32)`
 example : (HareTy.tagged [.i32, .bool]).typeId = (HareTy.tagged [.bool, .i32]).typeId := rfl
 
--- `rune` valid Unicode scalar invariant (rejects UTF-16 surrogates and `> 0x10FFFF`)
-example : isUnicodeScalar 0x0041#32 = true := rfl
-example : isUnicodeScalar 0x10FFFF#32 = true := rfl
-example : isUnicodeScalar 0xD800#32 = false := rfl
-example : isUnicodeScalar 0xDFFF#32 = false := rfl
-example : isUnicodeScalar 0x110000#32 = false := rfl
+-- §6.6.9.1 & §6.7.36.3 (`HF-04`): `rune` is a Unicode codepoint encoded as `u32`; casting and
+-- loading/storing arbitrary 32-bit values (including surrogates `0xD800`) never fails or UBs.
+private def runeRoundTripStoreFn : Func [.ptr .rune, .u32] .u32 :=
+  fun _ _ _ (p, x, ()) =>
+    letₕ r := .cast .u32ToRune (.var x);
+    .store (.var p) (.var r) ;ₕ
+    .cast .runeToU32 (.deref (.var p))
+
+theorem runeRoundTripStoreFn_wf : runeRoundTripStoreFn.Wf := by hare_wf
+
+theorem runeRoundTripStoreFn_any_u32_ok {p : NonNullPtr} {r0 : BitVec 32} (x : BitVec 32)
+    {R : Mem 64 → Prop} {m : Mem 64} (hm : (cell (t := i32) p.addr r0 ⋆ R) m) :
+    runeRoundTripStoreFn.wp (p, x, ()) m
+      (fun v m' => v = x ∧ (cell (t := i32) p.addr x ⋆ R) m') (fun _ _ => False) := by
+  unfold Func.wp Func.wpBody runeRoundTripStoreFn
+  dsimp only [Expr.Wp, Expr.seq, CastOp.wp]
+  obtain ⟨hok, hm1⟩ := store_cell_rune x hm
+  exact ⟨hok, x, loadHare_cell_rune hm1, rfl, hm1⟩
+
+theorem runeRoundTripStoreFn_surrogate_ok {p : NonNullPtr} {r0 : BitVec 32}
+    {R : Mem 64 → Prop} {m : Mem 64} (hm : (cell (t := i32) p.addr r0 ⋆ R) m) :
+    runeRoundTripStoreFn.wp (p, 0xD800#32, ()) m
+      (fun v m' => v = 0xD800#32 ∧ (cell (t := i32) p.addr 0xD800#32 ⋆ R) m')
+      (fun _ _ => False) :=
+  runeRoundTripStoreFn_any_u32_ok 0xD800#32 hm
 
 /-! ## 2. Program 1: Wrapping Two's-Complement Math, §6.7.39 Shift Flip, & §6.7.37 Div UB -/
 
@@ -311,6 +330,44 @@ theorem subsliceBadFn_aborts_sliceOob (s : SliceVal) (m : Mem 64) :
     exact absurd h (by decide)
   simp only [hnot, ↓reduceIte, and_self]
 
+/-- `HF-06`: `s[2..3]` on `{len = 3, cap = 5}` sets capacity to `cap - lo = 3` (matching `harec`
+`5285ed2` / `tests/08-slices.ha:154-159`). -/
+private def subsliceCapFn : Func [.slice .u64] (.slice .u64) :=
+  fun _ _ _ (s, ()) => .subslice (.var s) (size 2#64) (size 3#64)
+
+theorem subsliceCapFn_harec_cap (p : NonNullPtr) (m : Mem 64) :
+    subsliceCapFn.wp (SliceVal.ofPtr p 3#64 5#64, ()) m
+      (fun r m' => r.len = 1#64 ∧ r.cap = 3#64 ∧ m' = m) (fun _ _ => False) := by
+  unfold Func.wp Func.wpBody subsliceCapFn
+  dsimp only [Expr.Wp, SliceVal.ofPtr]
+  split
+  · exact ⟨by decide, by decide, rfl⟩
+  · next h => exact h ⟨by decide, by decide⟩
+
+/-- `HF-02` (§6.7.26.6, §6.7.47.12): `fn f(s: []u64, r: (u64 | err_zero)) (void | err_zero) =
+{ s[len(s)] = r?; void };` — OOB target `s[len(s)]` aborts with `.indexOob` **before** `r?`
+is evaluated, even when `r` holds an error! -/
+private abbrev VoidOrZeroErrTy : HareTy := .tagged [.void, errZero]
+
+private def storeOobRhsPart : ErrPartition [.u64, errZero] [.u64] VoidOrZeroErrTy :=
+  .ok rfl (.err rfl (.union (.there .here)) .nil)
+
+private def sliceStoreOobBeforeRhsFn :
+    Func [.slice .u64, .tagged [.u64, errZero]] VoidOrZeroErrTy :=
+  fun _ _ _ (s, r, ()) =>
+    .sliceStore (.var s) (.sliceLen (.var s)) (Expr.tryProp storeOobRhsPart (.var r)) ;ₕ
+    .mkTagged .here Expr.voidLit
+
+theorem sliceStoreOobBeforeRhsFn_wf : sliceStoreOobBeforeRhsFn.Wf := by hare_wf
+
+theorem sliceStoreOobBeforeRhsFn_aborts_before_tryProp (s : SliceVal) (m : Mem 64) :
+    sliceStoreOobBeforeRhsFn.wp
+      (s, ValTagged.inj (ts := [.u64, errZero]) (.there .here) (), ()) m
+      (fun _ _ => False) (fun a m' => a = .indexOob ∧ m' = m) := by
+  unfold Func.wp Func.wpBody sliceStoreOobBeforeRhsFn
+  dsimp only [Expr.Wp, Expr.seq]
+  simp only [Nat.lt_irrefl, ↓reduceIte, and_self]
+
 /-! ## 4. Program 3: Tagged Unions, `!T` Errors, `match`, `?` Propagation, & `!` Assertion -/
 
 private abbrev DivResTy : HareTy := .tagged [.i32, errZero, errOvf]
@@ -434,7 +491,7 @@ theorem assertDivFn_unwraps_ok (m : Mem 64) :
 
 /-! ## 5. Program 4: Labeled Block `yield`, `switch`, & `for ... else` (`done` Iterator) -/
 
-/-- `fn switch_classify(x: u32) u32`: exhaustive `switch` with NO fallthrough (§6.7.41). -/
+/-- `fn switch_classify(x: u32) u32`: exhaustive `switch` with NO fallthrough (§6.7.45). -/
 private def switchClassifyFn : Func [.u32] .u32 :=
   fun _ _ _ (x, ()) =>
     .switch_ (.var x)
@@ -658,6 +715,74 @@ theorem deferTryPropFn_runs_defer_on_err {p : NonNullPtr} {v0 : BitVec 64}
   obtain ⟨hok, hm1⟩ := store_cell64 77#64 hm
   exact ⟨hok, rfl, hm1⟩
 
+/-- 5f. `HF-01` (§6.7.49.9): calling a `never`-returning function evaluates all call arguments
+first (`0 → 2`), then unwinds active function-scope `defer`s (`2 → 21`) **before** entering
+the `never` callee (`die` aborts with `.abortCall` at `*p = 21`)! -/
+private def deferNeverCallMod : ClosedModule [([.ptr .u64], .void)] :=
+  fun _ _ _ =>
+    .letFn (as := [.u64]) (r := .never) "die"
+      (fun (_, ()) => .abort .abortCall)
+      fun fDie =>
+    .letFn (as := [.ptr .u64]) (r := .void) "caller"
+      (fun (p, ()) =>
+        deferₕ logDigit p 1#64;
+        .absurd (call1 fDie (logDigit p 2#64 ;ₕ u64 0#64)))
+      fun fCaller =>
+    .export_ (fCaller, ())
+
+theorem deferNeverCallMod_wf : deferNeverCallMod.Wf := by
+  hare_wf <;> (dsimp only; first | exact .nil | simp)
+
+private def neverCallerSpec : FnSpec [.ptr .u64] .void :=
+  fun (p, ()) m _ A =>
+    ∃ (R : Mem 64 → Prop),
+      (cell64 p.addr 0#64 ⋆ R) m ∧
+      (∀ m', (cell64 p.addr 21#64 ⋆ R) m' → A .abortCall m')
+
+private def dieSpec : FnSpec [.u64] .never :=
+  fun (_, ()) m _ A => A .abortCall m
+
+theorem deferNeverCallMod_wp : deferNeverCallMod.Wp (neverCallerSpec, ()) := by
+  unfold ClosedModule.Wp deferNeverCallMod Module.Wp
+  refine ⟨dieSpec, ?_, neverCallerSpec, ?_, ?_⟩
+  · rintro ⟨_, ⟨⟩⟩ m _ A hA
+    exact hA
+  · rintro ⟨p, ⟨⟩⟩ m Q A ⟨R, hm, hA⟩
+    unfold Func.wpBody logDigit
+    dsimp only [Expr.Wp, ExprList.Wp, Expr.seq, BinOp.wp, unwindIfNever, unwind]
+    -- 1. Call argument `{ logDigit p 2; 0 }` runs first (`0 → 2`)
+    refine ⟨0#64, loadHare_cell64 hm, ?_⟩
+    obtain ⟨hok1, hm1⟩ := store_cell64 (0#64 * 10#64 + 2#64) hm
+    refine ⟨hok1, ?_⟩
+    -- 2. Active `defer logDigit p 1` unwinds before entering `never` callee (`2 → 21`)
+    refine ⟨2#64, loadHare_cell64 (by simpa using hm1), ?_⟩
+    obtain ⟨hok2, hm2⟩ := store_cell64 (2#64 * 10#64 + 1#64) hm1
+    refine ⟨hok2, ?_⟩
+    -- 3. `die` executes `.abort .abortCall` at memory `*p = 21`
+    dsimp only [unwind, dieSpec]
+    exact ⟨neverPost, fun a m'' => a = .abortCall ∧ (cell64 p.addr 21#64 ⋆ R) m'',
+      ⟨rfl, by simpa using hm2⟩, fun v _ _ => Empty.elim v,
+      fun _ m'' ⟨ha, hm''⟩ => ha ▸ hA m'' hm''⟩
+  · exact LeanQbe.T.TRel.cons
+      (f := fun sig : FnSig => FnSpec sig.1 sig.2)
+      (g := fun sig : FnSig => FnSpec sig.1 sig.2)
+      (a := ([.ptr .u64], .void)) (as := [])
+      (fun _ _ _ _ h => h) .nil
+
+/-- 5g. `HF-07` (§6.7.51.7): `return` inside a `defer` cleanup is rejected by `Func.Wf`
+(plain `defer return;` is already ill-typed via `retTy = .never`, and even `defer return abort();`
+is rejected by `Expr.NoRet` in `Expr.Wf.defer_`). -/
+private def deferRetAbortFn : Func [] .void :=
+  fun _ _ _ () =>
+    deferₕ (.ret (.abort .abortCall));
+    Expr.voidLit
+
+theorem deferRetAbortFn_not_wf : ¬ deferRetAbortFn.Wf := by
+  intro hwf
+  have h := hwf Val Val Label Label FnSpec FnSpec () ()
+  cases h with
+  | defer_ hnr _ _ _ => cases hnr
+
 /-! ## 7. Program 6: Non-Null `*T`, `nullable *T`, `matchNull`, & `as *T` Abort -/
 
 /-- `fn nullable_deref_or(p: nullable *u64, d: u64) u64`:
@@ -688,6 +813,23 @@ theorem castNonNullDerefFn_aborts_on_null (m : Mem 64) :
     castNonNullDerefFn.wp (none, ()) m
       (fun _ _ => False) (fun a m' => a = .nullCastFail ∧ m' = m) :=
   ⟨rfl, rfl⟩
+
+/-- `HF-03` (§6.7.36.3, §6.6.12.2): `fn uintptr_to_ptr(a: uintptr) *u64 = a: *u64;`
+Type casts never abort at runtime: `a = 0` violates the `*T` non-null invariant and is UB
+(`¬ wp`), whereas `a ≠ 0` succeeds with `⟨a, h⟩`. -/
+private def uintptrToPtrFn : Func [.uintptr] (.ptr .u64) :=
+  fun _ _ _ (a, ()) => .cast (.uintptrToPtr .u64) (.var a)
+
+theorem uintptrToPtrFn_wf : uintptrToPtrFn.Wf := by hare_wf
+
+theorem uintptrToPtrFn_zero_ub (m : Mem 64) (Q : Post (.ptr .u64)) (A : AbortPost) :
+    ¬ uintptrToPtrFn.wp (0#64, ()) m Q A := by
+  rintro ⟨hne, _⟩
+  exact hne rfl
+
+theorem uintptrToPtrFn_nonzero_ok {a : BitVec 64} (hne : a ≠ 0#64) (m : Mem 64) :
+    uintptrToPtrFn.wp (a, ()) m (fun p m' => p = ⟨a, hne⟩ ∧ m' = m) (fun _ _ => False) :=
+  ⟨hne, rfl, rfl⟩
 
 /-! ## 8. Program 7: Multi-Function Acyclic `ClosedModule` -/
 
@@ -863,6 +1005,7 @@ theorem harePipelineMod_wp : harePipelineMod.Wp (entrySpec, ()) := by
 #assert_std3 LeanQbe.T.Frontend.Hare.wp_tryAssert
 
 -- Verified Hare example programs
+#assert_std3 LeanQbeTest.T.HarePhoasSemTest.runeRoundTripStoreFn_surrogate_ok
 #assert_std3 LeanQbeTest.T.HarePhoasSemTest.wrapAddOneFn_intMax_wraps
 #assert_std3 LeanQbeTest.T.HarePhoasSemTest.shlSignedFn_neg_flips_arith
 #assert_std3 LeanQbeTest.T.HarePhoasSemTest.shlUnsignedBySignedFn_neg_flips_logical
@@ -871,6 +1014,8 @@ theorem harePipelineMod_wp : harePipelineMod.Wp (entrySpec, ()) := by
 #assert_std3 LeanQbeTest.T.HarePhoasSemTest.sliceSumFn_wp_framed
 #assert_std3 LeanQbeTest.T.HarePhoasSemTest.sliceGetAtLenFn_aborts_indexOob
 #assert_std3 LeanQbeTest.T.HarePhoasSemTest.subsliceBadFn_aborts_sliceOob
+#assert_std3 LeanQbeTest.T.HarePhoasSemTest.subsliceCapFn_harec_cap
+#assert_std3 LeanQbeTest.T.HarePhoasSemTest.sliceStoreOobBeforeRhsFn_aborts_before_tryProp
 #assert_std3 LeanQbeTest.T.HarePhoasSemTest.checkedDivFn_zero_err
 #assert_std3 LeanQbeTest.T.HarePhoasSemTest.checkedDivFn_ovf_err
 #assert_std3 LeanQbeTest.T.HarePhoasSemTest.checkedDivFn_ok
@@ -885,8 +1030,13 @@ theorem harePipelineMod_wp : harePipelineMod.Wp (entrySpec, ()) := by
 #assert_std3 LeanQbeTest.T.HarePhoasSemTest.deferScopedYieldFn_wp
 #assert_std3 LeanQbeTest.T.HarePhoasSemTest.deferAbortFn_skips_defer_on_assertFail
 #assert_std3 LeanQbeTest.T.HarePhoasSemTest.deferTryPropFn_runs_defer_on_err
+#assert_std3 LeanQbeTest.T.HarePhoasSemTest.deferNeverCallMod_wf
+#assert_std3 LeanQbeTest.T.HarePhoasSemTest.deferNeverCallMod_wp
+#assert_std3 LeanQbeTest.T.HarePhoasSemTest.deferRetAbortFn_not_wf
 #assert_std3 LeanQbeTest.T.HarePhoasSemTest.nullableDerefOrFn_some
 #assert_std3 LeanQbeTest.T.HarePhoasSemTest.castNonNullDerefFn_aborts_on_null
+#assert_std3 LeanQbeTest.T.HarePhoasSemTest.uintptrToPtrFn_zero_ub
+#assert_std3 LeanQbeTest.T.HarePhoasSemTest.uintptrToPtrFn_nonzero_ok
 #assert_std3 LeanQbeTest.T.HarePhoasSemTest.harePipelineMod_wf
 #assert_std3 LeanQbeTest.T.HarePhoasSemTest.harePipelineMod_wp
 

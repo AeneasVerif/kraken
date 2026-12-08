@@ -6,6 +6,9 @@ module
 
 import LeanQbe.T.FastInterp.SlotAllocWfLemmas
 import LeanQbe.T.FastInterp.SlotAllocLemmas
+meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbe.T.CopyWiden
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # FastInterp Slot Allocation Axiom Audit (`SlotAlloc.Axioms`)
@@ -19,68 +22,43 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.FastInterp.SlotAlloc.Axioms
 
-#print axioms LeanQbe.T.FastInterp.chosenCmap
-#print axioms LeanQbe.T.FastInterp.prefixSlotSize
-#print axioms LeanQbe.T.FastInterp.checkFnSlotAlloc_spec
-#print axioms LeanQbe.T.FastInterp.slotAlloc_guard_false
-#print axioms LeanQbe.T.FastInterp.SlotAllocCtx.P'
-#print axioms LeanQbe.T.FastInterp.SlotAllocCtx.builds_sz
-#print axioms LeanQbe.T.FastInterp.SlotAllocCtx.b
-#print axioms LeanQbe.T.FastInterp.SlotAllocCtx.slice
-#print axioms LeanQbe.T.FastInterp.SlotAllocCtx.liveIn
-#print axioms LeanQbe.T.FastInterp.SlotAllocCtx.cmap
-#print axioms LeanQbe.T.FastInterp.SlotAllocCtx.P'_fns_sz
-#print axioms LeanQbe.T.FastInterp.SlotAllocCtx.fn'
-#print axioms LeanQbe.T.FastInterp.SlotAllocCtx.P'_fnNames
-#print axioms LeanQbe.T.FastInterp.SlotAllocCtx.fn'_info
-#print axioms LeanQbe.T.FastInterp.SlotAllocCtx.code_get
-#print axioms LeanQbe.T.FastInterp.SlotAllocCtx.alloc_ok
-#print axioms LeanQbe.T.FastInterp.SlotAllocCtx.liveRow_sz
-#print axioms LeanQbe.T.FastInterp.SlotAllocCtx.liveUse_at
-#print axioms LeanQbe.T.FastInterp.SlotAllocCtx.liveSucc_at
-#print axioms LeanQbe.T.FastInterp.SlotAllocCtx.cmap_ok_at
-#print axioms LeanQbe.T.FastInterp.SlotAllocCtx.tot_entry_lt32
-#print axioms LeanQbe.T.FastInterp.slotAlloc_wf
-#print axioms LeanQbe.T.FastInterp.slotAlloc_closed
-#print axioms LeanQbe.T.FastInterp.saDescrRemap
-#print axioms LeanQbe.T.FastInterp.saDescrRemapTgt
-#print axioms LeanQbe.T.FastInterp.saDescrForEachUse
-#print axioms LeanQbe.T.FastInterp.saDescrDef0?
-#print axioms LeanQbe.T.FastInterp.saDescrDef1?
-#print axioms LeanQbe.T.FastInterp.saDescrIsDefSlot
-#print axioms LeanQbe.T.FastInterp.saDescrSuccs
-#print axioms LeanQbe.T.FastInterp.saDescrIsTerm
-#print axioms LeanQbe.T.FastInterp.saDescrTgt?
-#print axioms LeanQbe.T.FastInterp.saDescrExtra
-#print axioms LeanQbe.T.FastInterp.saDescrSlotWf
-#print axioms LeanQbe.T.FastInterp.saDescrCheckSuccMap
-#print axioms LeanQbe.T.FastInterp.sa_sem_remapSlots
-#print axioms LeanQbe.T.FastInterp.sa_sem_remapInstr
-#print axioms LeanQbe.T.FastInterp.sa_forEachUse_eq_descr
-#print axioms LeanQbe.T.FastInterp.sa_isDefSlot_eq_descr
-#print axioms LeanQbe.T.FastInterp.sa_instrSuccs_eq_descr
-#print axioms LeanQbe.T.FastInterp.sa_isTerm_eq_descr
-#print axioms LeanQbe.T.FastInterp.sa_instrTgt?_eq_descr
-#print axioms LeanQbe.T.FastInterp.sa_checkExtra_eq_descr
-#print axioms LeanQbe.T.FastInterp.sa_checkSuccMap_eq_descr
-#print axioms LeanQbe.T.FastInterp.saDescrSlotWf_of_wf
-#print axioms LeanQbe.T.FastInterp.saDescrIsDefSlot_def1
-#print axioms LeanQbe.T.FastInterp.saDescrIsDefSlot_def2
-#print axioms LeanQbe.T.FastInterp.saDescrNoDef_props
-#print axioms LeanQbe.T.FastInterp.saDescrSuccs_fall
-#print axioms LeanQbe.T.FastInterp.saDescrSuccs_tgt
-#print axioms LeanQbe.T.FastInterp.sa_isCopyInstr_spec
+#assert_std3 LeanQbe.T.FastInterp.prefixSlotSize
+#assert_std3 LeanQbe.T.FastInterp.slotAlloc_guard_false
+#assert_std3 LeanQbe.T.FastInterp.saDescrRemap
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``LeanQbe.T.FastInterp.saDescrRemapTgt, ``LeanQbe.T.FastInterp.saDescrForEachUse,
+  ``LeanQbe.T.FastInterp.saDescrIsDefSlot, ``LeanQbe.T.FastInterp.saDescrSuccs,
+  ``LeanQbe.T.FastInterp.saDescrIsTerm, ``LeanQbe.T.FastInterp.saDescrExtra,
+  ``LeanQbe.T.FastInterp.saDescrSlotWf, ``LeanQbe.T.FastInterp.saDescrCheckSuccMap,
+  ``LeanQbe.T.FastInterp.sa_sem_remapSlots, ``LeanQbe.T.FastInterp.sa_sem_remapInstr,
+  ``LeanQbe.T.FastInterp.sa_forEachUse_eq_descr, ``LeanQbe.T.FastInterp.sa_isDefSlot_eq_descr,
+  ``LeanQbe.T.FastInterp.sa_instrSuccs_eq_descr, ``LeanQbe.T.FastInterp.sa_isTerm_eq_descr,
+  ``LeanQbe.T.FastInterp.sa_checkExtra_eq_descr,
+  ``LeanQbe.T.FastInterp.sa_checkSuccMap_eq_descr, ``LeanQbe.T.FastInterp.saDescrSlotWf_of_wf,
+  ``LeanQbe.T.FastInterp.saDescrIsDefSlot_def1, ``LeanQbe.T.FastInterp.saDescrIsDefSlot_def2,
+  ``LeanQbe.T.FastInterp.saDescrNoDef_props, ``LeanQbe.T.FastInterp.saDescrSuccs_fall,
+  ``LeanQbe.T.FastInterp.saDescrSuccs_tgt, ``LeanQbe.T.FastInterp.sa_isCopyInstr_spec]
 
-#print axioms LeanQbe.T.FastInterp.SlotFrameRel
-#print axioms LeanQbe.T.FastInterp.StateRel_S
-#print axioms LeanQbe.T.FastInterp.checkFnSlotAlloc_sound
-#print axioms LeanQbe.T.FastInterp.slotAlloc_avm_sim
-#print axioms LeanQbe.T.FastInterp.slotAlloc_fn_spec
-#print axioms LeanQbe.T.FastInterp.slotAlloc_findFn
-#print axioms LeanQbe.T.FastInterp.slotAlloc_entryInfo
-#print axioms LeanQbe.T.FastInterp.slotAllocWith_entryInfo
-#print axioms LeanQbe.T.FastInterp.VerifiedProg.slotAlloc
-#print axioms LeanQbe.T.FastInterp.Verified6.slotAllocWith
-#print axioms LeanQbe.T.FastInterp.Verified6.slotAlloc
+#assert_std3 LeanQbe.T.FastInterp.SlotFrameRel
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``LeanQbe.T.FastInterp.chosenCmap, ``LeanQbe.T.FastInterp.checkFnSlotAlloc_spec,
+  ``LeanQbe.T.FastInterp.SlotAllocCtx.P', ``LeanQbe.T.FastInterp.SlotAllocCtx.builds_sz,
+  ``LeanQbe.T.FastInterp.SlotAllocCtx.b, ``LeanQbe.T.FastInterp.SlotAllocCtx.slice,
+  ``LeanQbe.T.FastInterp.SlotAllocCtx.liveIn, ``LeanQbe.T.FastInterp.SlotAllocCtx.cmap,
+  ``LeanQbe.T.FastInterp.SlotAllocCtx.P'_fns_sz, ``LeanQbe.T.FastInterp.SlotAllocCtx.fn',
+  ``LeanQbe.T.FastInterp.SlotAllocCtx.P'_fnNames, ``LeanQbe.T.FastInterp.SlotAllocCtx.fn'_info,
+  ``LeanQbe.T.FastInterp.SlotAllocCtx.code_get, ``LeanQbe.T.FastInterp.SlotAllocCtx.alloc_ok,
+  ``LeanQbe.T.FastInterp.SlotAllocCtx.liveRow_sz, ``LeanQbe.T.FastInterp.SlotAllocCtx.liveUse_at,
+  ``LeanQbe.T.FastInterp.SlotAllocCtx.liveSucc_at,
+  ``LeanQbe.T.FastInterp.SlotAllocCtx.cmap_ok_at,
+  ``LeanQbe.T.FastInterp.SlotAllocCtx.tot_entry_lt32, ``LeanQbe.T.FastInterp.slotAlloc_wf,
+  ``LeanQbe.T.FastInterp.slotAlloc_closed, ``LeanQbe.T.FastInterp.saDescrDef0?,
+  ``LeanQbe.T.FastInterp.saDescrDef1?, ``LeanQbe.T.FastInterp.saDescrTgt?,
+  ``LeanQbe.T.FastInterp.sa_instrTgt?_eq_descr, ``LeanQbe.T.FastInterp.StateRel_S,
+  ``LeanQbe.T.FastInterp.checkFnSlotAlloc_sound, ``LeanQbe.T.FastInterp.slotAlloc_avm_sim,
+  ``LeanQbe.T.FastInterp.slotAlloc_fn_spec, ``LeanQbe.T.FastInterp.slotAlloc_findFn,
+  ``LeanQbe.T.FastInterp.slotAlloc_entryInfo, ``LeanQbe.T.FastInterp.slotAllocWith_entryInfo,
+  ``LeanQbe.T.FastInterp.VerifiedProg.slotAlloc, ``LeanQbe.T.FastInterp.Verified6.slotAllocWith,
+  ``LeanQbe.T.FastInterp.Verified6.slotAlloc]
 end LeanQbeTest.T.FastInterp.SlotAlloc.Axioms

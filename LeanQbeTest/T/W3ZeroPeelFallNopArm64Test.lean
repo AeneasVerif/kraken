@@ -1,7 +1,9 @@
 module
 
 import LeanQbe.T.Arm64.PrintAlign
+import LeanQbeTest.T.Common.StrUtil
 meta import LeanQbe.T.Arm64.PrintAlign
+meta import LeanQbeTest.T.Common.StrUtil
 
 /-!
 # Wave-3 V1 (`PrintAlign` FallNOP=0) AArch64 Unit Tests (`W3ZeroPeelFallNopArm64Test`)
@@ -23,9 +25,7 @@ namespace LeanQbeTest.T.W3ZeroPeelFallNopArm64Test
 open Kraken.AArch64
 open LeanQbe.T.Arm64
 
-private def countLinesEq (asm target : String) : Nat :=
-  (asm.splitOn "\n").foldl
-    (fun acc ln => if ln.trimAscii.toString == target then acc + 1 else acc) 0
+open LeanQbeTest.T.Common.StrUtil (countLinesEq)
 
 private def a64Nop : Directive := .instr ⟨.W64, .NOP⟩
 private def a64B (l : String) : Directive := .instr ⟨.W64, .B (.label l)⟩

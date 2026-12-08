@@ -320,7 +320,7 @@ public theorem kissat_flush_delayed_watches_wp (Γ : Env)
                                       (bv32_toNat_eq_zero_of_setWidth64 (by assumption))
                                       (by simpa using (by assumption :
                                         BitVec.toNat (0 : BitVec 64) < hL.wlen.toNat))
-                                      (u64_add2_mod_le hwv_L hwc_lt32 (by assumption))
+                                      (u64_add2_mod_le hwv_L hwc_lt32 (by bv_omega))
                                     exact hJs2_out
                                       (flushHdr h0 (hL.wlen + 2#64) hL.wusable, _, _) _
                                       ⟨⟨flushHdr_eq_self _ _ _, hfl',
@@ -344,7 +344,7 @@ public theorem kissat_flush_delayed_watches_wp (Γ : Env)
                                     (delayed_get_eq rfl hwv_b0) (delayed_get_eq rfl hwv_b1)
                                     (by assumption)
                                     (bv32_sum_eq_u64_toNat (by assumption))
-                                    (u64_add2_mod_le hwv_L hwc_lt32 (by assumption))
+                                    (u64_add2_mod_le hwv_L hwc_lt32 (by bv_omega))
                                   exact hJs2_out
                                     (flushHdr h0 (hL.wlen + 2#64) hL.wusable, _, _) _
                                     ⟨⟨flushHdr_eq_self _ _ _, hfl',

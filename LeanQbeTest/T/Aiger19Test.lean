@@ -15,6 +15,7 @@ import LeanQbe.T.Examples.Cec.Seq.Aiger
 import LeanQbe.T.Examples.Cec.Seq.AigerMiter
 import LeanQbe.T.Examples.Cec.Seq.Aiger19
 import LeanQbe.T.Examples.Cec.Seq.Aiger19Arisca
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.Cec.Seq.Model
 meta import LeanQbe.T.Examples.Cec.Seq.Aiger
 meta import LeanQbe.T.Examples.Cec.Seq.AigerMiter
@@ -165,26 +166,26 @@ example (iv : Nat → Bool) :
 
 /-! ## 4. Axiom Footprint Verification -/
 
-#print axioms parseAigerHdr19_of_hdr
-#print axioms parseAigerHdr_of_hdr19
-#print axioms parseAiger19_of_parseAigerSeq
-#print axioms parseAigerSeq_of_parseAiger19
-#print axioms parseAiger19_wf
-#print axioms parseAiger19_nFields
-#print axioms badReachableAt_mono_cons
-#print axioms safeUpTo_mono_cons
-#print axioms safe_mono_cons
-#print axioms checkResetCompat_eq_true_iff
-#print axioms resetCompat_initRel
-#print axioms traceEquiv_from_reset
-#print axioms aigPair_stepMiter_implies_traceEquiv_from_reset
-#print axioms parseAig_of_parseAigerSeq
-#print axioms parseAig_of_parseAiger19
-#print axioms toArisca_nodeVal
-#print axioms toArisca_litVal
-#print axioms toArisca_evalComb
-#print axioms toArisca_outBit_getD
-#print axioms toArisca_outSlice
-#print axioms toArisca_outWord
+#assert_std3 parseAigerHdr19_of_hdr
+#assert_std3 parseAigerHdr_of_hdr19
+#assert_std3 parseAiger19_of_parseAigerSeq
+#assert_std3 parseAigerSeq_of_parseAiger19
+#assert_std3 parseAiger19_wf
+#assert_std3 parseAiger19_nFields
+#assert_std3 badReachableAt_mono_cons
+#assert_std3 safeUpTo_mono_cons
+#assert_std3 safe_mono_cons
+#assert_std3 checkResetCompat_eq_true_iff
+#assert_std3 resetCompat_initRel
+#assert_std3 traceEquiv_from_reset
+#assert_std3 aigPair_stepMiter_implies_traceEquiv_from_reset
+#assert_std3 parseAig_of_parseAigerSeq
+#assert_std3 parseAig_of_parseAiger19
+#assert_std3 toArisca_nodeVal
+#assert_std3 toArisca_litVal
+#assert_std3 toArisca_evalComb
+#assert_std3 toArisca_outBit_getD
+#assert_std3 toArisca_outSlice
+#assert_std3 toArisca_outWord
 
 end LeanQbeTest.T.Aiger19Test

@@ -201,6 +201,7 @@ structure PatScanState where
   seenModrmNt : Bool := false
   hasDf64 : Bool := false
   hasForce64 : Bool := false
+  seenImmune66 : Bool := false
   immShape : ImmShape := .none
 
 @[expose] def applyGuardState (st : PatScanState) (fld : String) (op : XedGuardOp) (v : Nat) :
@@ -214,9 +215,11 @@ structure PatScanState where
   | "REXB4", .eq, 0 => some st
   | "REXB", .eq, 0 => some { st with reqNoRexB := true }
   | "OSZ", .eq, 1 =>
-    if st.req66? == some false then none else some { st with req66? := some true }
+    if st.seenImmune66 || st.req66? == some false then none
+    else some { st with req66? := some true }
   | "OSZ", .eq, 0 =>
-    if st.req66? == some true then none else some { st with req66? := some false }
+    if st.seenImmune66 || st.req66? == some true then none
+    else some { st with req66? := some false }
   | "REP", .eq, 0 =>
     if st.reqF3 then none else some { st with seenRep0 := true }
   | "REP", .neq, 3 =>
@@ -296,8 +299,11 @@ structure PatScanState where
       scanPatToks { st with hasDf64 := true } rest
     else if nm == "FORCE64" then
       scanPatToks { st with hasForce64 := true } rest
-    else if nm == "IMMUNE66" || nm == "IMMUNE66_LOOP64" || nm == "BRANCH_HINT" ||
-        nm == "CET_NO_TRACK" || nm == "REMOVE_SEGMENT" then
+    else if nm == "IMMUNE66" then
+      scanPatToks { st with seenImmune66 := true } rest
+    else if nm == "IMMUNE66_LOOP64" then
+      if !st.hasDf64 then none else scanPatToks st rest
+    else if nm == "BRANCH_HINT" || nm == "CET_NO_TRACK" || nm == "REMOVE_SEGMENT" then
       scanPatToks st rest
     else
       match ntImmShape? nm with
@@ -327,6 +333,10 @@ structure PatScanState where
   if !okMod || !okSpace || !okMap then none
   else if st.reqNoRexB !=
       (!st.seenVex && roles.isEmpty && st.opcodes == [0x90] && form.iclass == "NOP") then none
+  else if st.seenImmune66 != (form.iclass == "ADCX" || form.iclass == "ADOX") then none
+  else if st.seenImmune66 &&
+      (st.hasDf64 || st.hasForce64 || st.immShape != .none ||
+       st.opcodes != [0x0F, 0x38, 0xF6]) then none
   else
     pure
       { key :=

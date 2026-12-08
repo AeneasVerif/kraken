@@ -1375,10 +1375,12 @@ theorem OpRel.simpAct_sound {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat → 
       FGood ρ b (Tup.zip (act.apply args₁) (SimpAct.vals (vals args₂) act) ++ G) := by
   refine ⟨?_, FGood.apply_simpAct hG hargs act⟩
   delta Op.simpAct at hact; dsimp only at hact
-  cases heff : code.isEffectful
-  case true => simp [heff] at hact
-  case false =>
-  simp only [heff, Bool.false_eq_true, ↓reduceIte] at hact
+  have hite_t : ∀ {α : Type} (x y : α), (if true = true then x else y) = x := fun _ _ => rfl
+  have hite_f : ∀ {α : Type} (x y : α), (if false = true then x else y) = y := fun _ _ => rfl
+  cases heff : code.isEffectful with
+  | true => rw [heff, hite_t] at hact; cases hact
+  | false =>
+  rw [heff, hite_f] at hact
   cases hconst : (tupImms? (tupMapArg (fun _ => Arg.fout) args₁)).bind code.eval? with
   | some res =>
     rw [hconst] at hact; cases hact; simp only [Option.bind_eq_some_iff] at hconst
@@ -1389,18 +1391,18 @@ theorem OpRel.simpAct_sound {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat → 
   | none =>
     rw [hconst] at hact; dsimp only at hact
     cases code with
-    | copy _ => rcases hargs with _ | ⟨_, _⟩; cases hact; exact hw
+    | copy _ => rcases hargs with _ | ⟨_, ⟨⟩⟩; cases hact; exact hw
     | neg t =>
-      cases t with | bool => rcases hargs with _ | ⟨_, _⟩; cases hact; exact hw | _ => cases hact
+      cases t with | bool => rcases hargs with _ | ⟨_, ⟨⟩⟩; cases hact; exact hw | _ => cases hact
     | add t =>
-      rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩; rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩; dsimp only at hact
+      rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩; rcases hargs with _ | ⟨ha, _ | ⟨hb, ⟨⟩⟩⟩; dsimp only at hact
       split at hact; · cases hact
       · next hnf =>
         have hf0 : t.hasFloat = false := Bool.eq_false_iff.mpr hnf
         exact simpAct_bin_zero_add hG ha hb (· + ·) (· ^^ ·) false (fun _ => hf0) hact
           (by simpa [OpCode.wp_add, hf0, vals] using hw)
     | sub t =>
-      rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩; rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩; dsimp only at hact
+      rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩; rcases hargs with _ | ⟨ha, _ | ⟨hb, ⟨⟩⟩⟩; dsimp only at hact
       split at hact; · cases hact
       · next hnf =>
         have hf0 : t.hasFloat = false := Bool.eq_false_iff.mpr hnf
@@ -1460,7 +1462,7 @@ theorem OpRel.simpAct_sound {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat → 
         (hflt_ql := fun _ _ => by simp [zeroVal]) (hflt_id := fun _ _ => by simp)
         (hbool_id := fun _ _ => Bool.or_self _)
     | xor t =>
-      rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩; rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩; dsimp only at hact
+      rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩; rcases hargs with _ | ⟨ha, _ | ⟨hb, ⟨⟩⟩⟩; dsimp only at hact
       split at hact
       · cases hact; next heq =>
         have h := lift2_law true (· ^^^ ·) (· ^^ ·) (fun _ x => x) (fun _ x => x)
@@ -1472,7 +1474,7 @@ theorem OpRel.simpAct_sound {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat → 
           (hfltr := fun _ _ => by simp) (hfltl := fun _ _ => by simp)
     | ternlog t imm =>
       rcases args₂ with ⟨a₂, b₂, c₂, ⟨⟩⟩
-      rcases hargs with _ | ⟨ha, _ | ⟨hb, _ | ⟨hc, _⟩⟩⟩; dsimp only at hact
+      rcases hargs with _ | ⟨ha, _ | ⟨hb, _ | ⟨hc, ⟨⟩⟩⟩⟩; dsimp only at hact
       have hw' : P (lift3 (fun x y z => ternaryLogic x y z imm)
           (fun x y z => ternaryLogicBool x y z imm) t a₂.val b₂.val c₂.val, ()) := by
         simpa [OpCode.wp_ternlog, vals] using hw
@@ -1503,26 +1505,26 @@ theorem OpRel.simpAct_sound {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat → 
                 simpa [SimpAct.vals, Tup.get, vals, he] using hw'
               · cases hact
     | shl _ =>
-      rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩; dsimp only at hact
+      rcases hargs with _ | ⟨ha, _ | ⟨hb, ⟨⟩⟩⟩; dsimp only at hact
       exact simpAct_shift_zero hG ha hb (fun {n} x y => x <<< (y.toNat % n))
         (fun x => by simp) (fun y => by simp) hact (by simpa [OpCode.wp_shl, vals] using hw)
     | lshr _ =>
-      rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩; dsimp only at hact
+      rcases hargs with _ | ⟨ha, _ | ⟨hb, ⟨⟩⟩⟩; dsimp only at hact
       exact simpAct_shift_zero hG ha hb (fun {n} x y => x >>> (y.toNat % n))
         (fun x => by simp) (fun y => by simp) hact (by simpa [OpCode.wp_lshr, vals] using hw)
     | ashr _ =>
-      rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩; dsimp only at hact
+      rcases hargs with _ | ⟨ha, _ | ⟨hb, ⟨⟩⟩⟩; dsimp only at hact
       exact simpAct_shift_zero hG ha hb (fun {n} x y => x.sshiftRight (y.toNat % n))
         (fun x => by simp) (fun y => by simp [BitVec.zero_sshiftRight])
         hact (by simpa [OpCode.wp_ashr, vals] using hw)
     | rotl _ =>
-      rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩; dsimp only at hact
+      rcases hargs with _ | ⟨ha, _ | ⟨hb, ⟨⟩⟩⟩; dsimp only at hact
       exact simpAct_shift_zero hG ha hb (fun {n} x y => x.rotateLeft (y.toNat % n))
         (fun x => by ext i _; simp [BitVec.rotateLeft, BitVec.rotateLeftAux])
         (fun y => by ext i _; simp [BitVec.rotateLeft, BitVec.rotateLeftAux])
         hact (by simpa [OpCode.wp_rotl, vals] using hw)
     | rotr _ =>
-      rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩; dsimp only at hact
+      rcases hargs with _ | ⟨ha, _ | ⟨hb, ⟨⟩⟩⟩; dsimp only at hact
       exact simpAct_shift_zero hG ha hb (fun {n} x y => x.rotateRight (y.toNat % n))
         (fun x => by ext i _; simp [BitVec.rotateRight, BitVec.rotateRightAux])
         (fun y => by ext i _; simp [BitVec.rotateRight, BitVec.rotateRightAux])
@@ -1553,14 +1555,22 @@ theorem OpRel.simpAct_sound {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat → 
             rw [← hev, imm?_eq_some_val hc, cmpImmBound?_sound _ _ _ hres] at hw; exact hw
       | float _ => simp [OpCode.wp_cmp, Ty.hasFloat] at hw
       | bool =>
-        dsimp only at hact; split at hact
+        change (if (!Ty.bool.hasFloat && a₁.fkey == b₁.fkey) = true then
+            some (.imm (cast (congrArg Val (rfl : Ty.bool.mask = Ty.bool.mask))
+              (splatMaskVal .bool o.isRefl)), ())
+          else none) = some act at hact
+        dsimp only [Ty.hasFloat, Bool.not_false, Bool.true_and] at hact; split at hact
         · next heq =>
           cases hact
           simpa [SimpAct.vals, Tup.get, OpCode.wp_cmp, liftCmp, splatMaskVal, vals,
             ha.fkey_beq_val hG hb heq, cmpOp_evalBool_self] using hw
         · cases hact
-      | pair _ _ =>
-        dsimp only at hact; split at hact
+      | pair u v =>
+        change (if (!(Ty.pair u v).hasFloat && a₁.fkey == b₁.fkey) = true then
+            some (.imm (cast (congrArg Val (rfl : (Ty.pair u v).mask = (Ty.pair u v).mask))
+              (splatMaskVal (.pair u v) o.isRefl)), ())
+          else none) = some act at hact
+        split at hact
         · next hcond =>
           cases hact; simp only [Bool.and_eq_true, Bool.not_eq_true'] at hcond
           simpa [SimpAct.vals, Tup.get, OpCode.wp_cmp, hcond.1, vals,
@@ -1616,20 +1626,20 @@ theorem OpRel.simpAct_sound {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat → 
             ha.fkey_beq_val hG hb heq, blendV_self] using hw
         · cases hact
     | zext m n | trunc m n =>
-      rcases hargs with _ | ⟨_, _⟩; dsimp only at hact; split at hact
+      rcases hargs with _ | ⟨_, ⟨⟩⟩; dsimp only at hact; split at hact
       · next hmn =>
         subst hmn; cases hact; dsimp only [OpCode.wp] at hw
         simp only [SimpAct.vals, Tup.get, vals, cast_eq, BitVec.setWidth_eq] at hw ⊢; exact hw.2
       · cases hact
     | sext m n =>
-      rcases hargs with _ | ⟨_, _⟩; dsimp only at hact; split at hact
+      rcases hargs with _ | ⟨_, ⟨⟩⟩; dsimp only at hact; split at hact
       · next hmn =>
         subst hmn; cases hact
         simp only [SimpAct.vals, Tup.get, OpCode.wp_sext, vals, cast_eq, signExtend_self] at hw ⊢
         exact hw.2
       · cases hact
     | addc n =>
-      rcases hargs with _ | ⟨ha, _ | ⟨hb, _ | ⟨hc, _⟩⟩⟩; dsimp only at hact
+      rcases hargs with _ | ⟨ha, _ | ⟨hb, _ | ⟨hc, ⟨⟩⟩⟩⟩; dsimp only at hact
       split at hact
       · next hcf =>
         have hc0 := hc.fout_imm?_val hG (eq_of_beq hcf); split at hact
@@ -1649,7 +1659,7 @@ theorem OpRel.simpAct_sound {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat → 
           · cases hact
       · cases hact
     | subb n =>
-      rcases hargs with _ | ⟨ha, _ | ⟨hb, _ | ⟨hc, _⟩⟩⟩; dsimp only at hact
+      rcases hargs with _ | ⟨ha, _ | ⟨hb, _ | ⟨hc, ⟨⟩⟩⟩⟩; dsimp only at hact
       split at hact
       · next hcf =>
         have hc0 := hc.fout_imm?_val hG (eq_of_beq hcf); split at hact
@@ -1663,45 +1673,45 @@ theorem OpRel.simpAct_sound {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat → 
           · cases hact
       · cases hact
     | umulw n =>
-      rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩; dsimp only at hact
+      rcases hargs with _ | ⟨ha, _ | ⟨hb, ⟨⟩⟩⟩; dsimp only at hact
       exact simpAct_mulw_zero hG ha hb hact (fun x y => BitVec.ofNat n (x.toNat * y.toNat / 2 ^ n))
         (fun _ => by simp) (fun _ => by simp) (by simpa [OpCode.wp_umulw, vals] using hw)
     | smulw n =>
-      rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩; dsimp only at hact
+      rcases hargs with _ | ⟨ha, _ | ⟨hb, ⟨⟩⟩⟩; dsimp only at hact
       exact simpAct_mulw_zero hG ha hb hact
         (fun x y => (BitVec.ofInt (n + n) (x.toInt * y.toInt)).extractLsb' n n)
         (fun _ => by simp [BitVec.toInt_zero]) (fun _ => by simp [BitVec.toInt_zero])
         (by simpa [OpCode.wp_smulw, vals] using hw)
     | udiv _ =>
-      rcases hargs with _ | ⟨_, _ | ⟨hb, _⟩⟩; dsimp only at hact
+      rcases hargs with _ | ⟨_, _ | ⟨hb, ⟨⟩⟩⟩; dsimp only at hact
       exact simpAct_div_one hG hb hact (· / ·)
         (fun hk => by simp [SimpAct.vals, Tup.get, vals, div_one_of_pos hk])
         (by simpa [OpCode.wp_udiv, vals] using hw.2)
     | sdiv _ =>
-      rcases hargs with _ | ⟨_, _ | ⟨hb, _⟩⟩; dsimp only at hact
+      rcases hargs with _ | ⟨_, _ | ⟨hb, ⟨⟩⟩⟩; dsimp only at hact
       exact simpAct_div_one hG hb hact BitVec.sdiv
         (fun hk => by simp [SimpAct.vals, Tup.get, vals, sdiv_one_of_one_lt hk])
         (by simpa [OpCode.wp_sdiv, vals] using hw.2)
     | urem _ =>
-      rcases hargs with _ | ⟨_, _ | ⟨hb, _⟩⟩; dsimp only at hact
+      rcases hargs with _ | ⟨_, _ | ⟨hb, ⟨⟩⟩⟩; dsimp only at hact
       exact simpAct_div_one hG hb hact (· % ·)
         (fun hk => by simp [SimpAct.vals, mod_one_of_pos hk])
         (by simpa [OpCode.wp_urem, vals] using hw.2)
     | srem _ =>
-      rcases hargs with _ | ⟨_, _ | ⟨hb, _⟩⟩; dsimp only at hact
+      rcases hargs with _ | ⟨_, _ | ⟨hb, ⟨⟩⟩⟩; dsimp only at hact
       exact simpAct_div_one hG hb hact BitVec.srem
         (fun hk => by simp [SimpAct.vals, srem_one_of_one_lt hk])
         (by simpa [OpCode.wp_srem, vals] using hw.2)
     | udiv0 _ =>
-      rcases hargs with _ | ⟨_, _ | ⟨hb, _⟩⟩; dsimp only at hact
+      rcases hargs with _ | ⟨_, _ | ⟨hb, ⟨⟩⟩⟩; dsimp only at hact
       exact simpAct_div0 hG hb hact (· / ·) (fun hn => div_one_of_pos hn _)
         (by simpa [OpCode.wp_udiv0, vals] using hw)
     | sdiv0 _ =>
-      rcases hargs with _ | ⟨_, _ | ⟨hb, _⟩⟩; dsimp only at hact
+      rcases hargs with _ | ⟨_, _ | ⟨hb, ⟨⟩⟩⟩; dsimp only at hact
       exact simpAct_div0 hG hb hact BitVec.sdiv (fun hn => sdiv_one_of_one_lt hn _)
         (by simpa [OpCode.wp_sdiv0, vals] using hw)
     | bitcast t u _ =>
-      rcases hargs with _ | ⟨_, _⟩; dsimp only at hact
+      rcases hargs with _ | ⟨_, ⟨⟩⟩; dsimp only at hact
       cases hdec : tyDecEq t u with
       | isFalse _ => simp [hdec] at hact
       | isTrue htu =>

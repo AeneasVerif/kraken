@@ -8,6 +8,7 @@ import LeanQbe.T.Examples.Quartz.Syntax
 import LeanQbe.T.Examples.Quartz.Transform
 import LeanQbe.T.Examples.Quartz.Wf
 import LeanQbe.T.Native.Std3Guard
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Core Quartz AST, Bit-Packing, Transforms, `Wf` & `Fifo1` Tests (`CoreTest`)
@@ -336,33 +337,29 @@ example :
 #assert_std3 LeanQbe.T.Examples.Quartz.QVec.getD_modify_eq
 #assert_std3 LeanQbe.T.Examples.Quartz.QVec.getD_modify_ne
 #assert_std3 LeanQbe.T.Examples.Quartz.QVec.ext_getD
-#assert_std3 LeanQbe.T.Examples.Quartz.QResetTree.defaultState_matches
-#assert_std3 LeanQbe.T.Examples.Quartz.QType.bool_cases
-#assert_std3 LeanQbe.T.Examples.Quartz.QSeqModule.runTrace_length
-#assert_std3 LeanQbe.T.Examples.Quartz.QType.unpack_pack
-#assert_std3 LeanQbe.T.Examples.Quartz.QType.pack_unpack_of_valid
-#assert_std3 LeanQbe.T.Examples.Quartz.QType.packedValid_of_hasNoPadding
-#assert_std3 LeanQbe.T.Examples.Quartz.QStruct.fieldNamesDistinct_iff_nodup
-#assert_std3 LeanQbe.T.Examples.Quartz.QResetTree.toResetBits_length
-#assert_std3 LeanQbe.T.Examples.Quartz.QExpr.interp_rmap
-#assert_std3 LeanQbe.T.Examples.Quartz.QEExpr.interp_rmap
-#assert_std3 LeanQbe.T.Examples.Quartz.QFns.interp_rmap
-#assert_std3 LeanQbe.T.Examples.Quartz.interp_unapp0l
-#assert_std3 LeanQbe.T.Examples.Quartz.interp_unapp0r
-#assert_std3 LeanQbe.T.Examples.Quartz.interp_unresizesame
-#assert_std3 LeanQbe.T.Examples.Quartz.QFns.interp_simplifyForEmit
-#assert_std3 LeanQbe.T.Examples.Quartz.interp_eexpr_pack
-#assert_std3 LeanQbe.T.Examples.Quartz.QExprRel.mono
-#assert_std3 LeanQbe.T.Examples.Quartz.QEExprRel.mono
-#assert_std3 LeanQbe.T.Examples.Quartz.QFnsRel.mono
-#assert_std3 LeanQbe.T.Examples.Quartz.QFns.wf_simplifyForEmit
-#assert_std3 LeanQbe.T.Examples.Quartz.QEExprRel.pack
-#assert_std3 LeanQbeTest.T.Quartz.CoreTest.fifo1_enqDeq_pkg_interp
-#assert_std3 LeanQbeTest.T.Quartz.CoreTest.fifo1_empty_ok
-#assert_std3 LeanQbeTest.T.Quartz.CoreTest.fifo1_not_full_and_empty
-#assert_std3 LeanQbeTest.T.Quartz.CoreTest.fifo1_enq_deq_ok
-#assert_std3 LeanQbeTest.T.Quartz.CoreTest.fifo1_enqDeqFns_wf
-#assert_std3 LeanQbeTest.T.Quartz.CoreTest.fifo1_seq_wf
-#assert_std3 LeanQbeTest.T.Quartz.CoreTest.fifo1_bad_never_fires
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``LeanQbe.T.Examples.Quartz.QResetTree.defaultState_matches,
+  ``LeanQbe.T.Examples.Quartz.QType.bool_cases,
+  ``LeanQbe.T.Examples.Quartz.QSeqModule.runTrace_length,
+  ``LeanQbe.T.Examples.Quartz.QType.unpack_pack,
+  ``LeanQbe.T.Examples.Quartz.QType.pack_unpack_of_valid,
+  ``LeanQbe.T.Examples.Quartz.QType.packedValid_of_hasNoPadding,
+  ``LeanQbe.T.Examples.Quartz.QStruct.fieldNamesDistinct_iff_nodup,
+  ``LeanQbe.T.Examples.Quartz.QResetTree.toResetBits_length,
+  ``LeanQbe.T.Examples.Quartz.QExpr.interp_rmap, ``LeanQbe.T.Examples.Quartz.QEExpr.interp_rmap,
+  ``LeanQbe.T.Examples.Quartz.QFns.interp_rmap, ``LeanQbe.T.Examples.Quartz.interp_unapp0l,
+  ``LeanQbe.T.Examples.Quartz.interp_unapp0r, ``LeanQbe.T.Examples.Quartz.interp_unresizesame,
+  ``LeanQbe.T.Examples.Quartz.QFns.interp_simplifyForEmit,
+  ``LeanQbe.T.Examples.Quartz.interp_eexpr_pack, ``LeanQbe.T.Examples.Quartz.QExprRel.mono,
+  ``LeanQbe.T.Examples.Quartz.QEExprRel.mono, ``LeanQbe.T.Examples.Quartz.QFnsRel.mono,
+  ``LeanQbe.T.Examples.Quartz.QFns.wf_simplifyForEmit,
+  ``LeanQbe.T.Examples.Quartz.QEExprRel.pack,
+  ``LeanQbeTest.T.Quartz.CoreTest.fifo1_enqDeq_pkg_interp,
+  ``LeanQbeTest.T.Quartz.CoreTest.fifo1_empty_ok,
+  ``LeanQbeTest.T.Quartz.CoreTest.fifo1_not_full_and_empty,
+  ``LeanQbeTest.T.Quartz.CoreTest.fifo1_enq_deq_ok,
+  ``LeanQbeTest.T.Quartz.CoreTest.fifo1_enqDeqFns_wf,
+  ``LeanQbeTest.T.Quartz.CoreTest.fifo1_seq_wf,
+  ``LeanQbeTest.T.Quartz.CoreTest.fifo1_bad_never_fires]
 
 end LeanQbeTest.T.Quartz.CoreTest

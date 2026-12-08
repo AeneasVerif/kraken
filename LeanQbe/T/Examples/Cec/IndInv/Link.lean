@@ -17,7 +17,6 @@ public import LeanQbe.T.Examples.Cec.IndInv.Model
 public import LeanQbe.T.Examples.Cec.IndInv.Proofs.Full
 import LeanQbe.T.Examples.Kissat.Proofs.Full
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 
 /-!

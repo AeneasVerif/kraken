@@ -6,12 +6,13 @@ import LeanQbe.T.OptFlatBranchLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.MainLemmas
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.CondThreadOpt
 meta import LeanQbe.T.TailDup
 meta import LeanQbe.T.OptFlatBranch
 meta import LeanQbe.T.MainInline
 meta import LeanQbe.T.Driver
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.PrintATTAlign
 meta import LeanQbe.T.Examples.Kissat.Plain
 
@@ -419,7 +420,7 @@ meta def findPlainFn? (nm : String) : Option Fn :=
   plainTargetFns.find? (·.name == nm)
 
 meta def flatCompileX64Lines (f : Fn) : Except String (List String) := do
-  let dirs ← Driver.compileFnFlat x64Target.toIsa x64LegalTarget f
+  let dirs ← Driver.compileFnFlat x64Isa x64LegalTarget f
   pure ((toATTAligned dirs).splitOn "\n")
 
 meta def countX64Insns (lines : List String) : Nat :=
@@ -473,13 +474,13 @@ meta def midCheckIr (lt : LegalTarget) (f : Fn) : Bool × Nat × Nat :=
 
 /-! ## 5. Axiom Audit (`⊆ [propext, Classical.choice, Quot.sound]`) -/
 
-#print axioms LeanQbeTest.T.OptW61CfgThreadDupTest.wideBoolSplit10_ct_spec
-#print axioms LeanQbeTest.T.OptW61CfgThreadDupTest.wideBoolSplit10_callsOk
-#print axioms LeanQbeTest.T.OptW61CfgThreadDupTest.groupHeadBoolSplit_ct_wf
-#print axioms LeanQbeTest.T.OptW61CfgThreadDupTest.groupHeadBoolSplit_ct_callsOk
-#print axioms LeanQbeTest.T.OptW61CfgThreadDupTest.oneInstrJnzLatchLoop_td_wf
-#print axioms LeanQbeTest.T.OptW61CfgThreadDupTest.tinyJnzLatchLoop_td_wf
-#print axioms LeanQbe.T.OptFlatBranch.condThreadPassFlat_eq
-#print axioms LeanQbe.T.OptFlatBranch.tailDupFlat_eq
+#assert_std3 LeanQbeTest.T.OptW61CfgThreadDupTest.wideBoolSplit10_ct_spec
+#assert_std3 LeanQbeTest.T.OptW61CfgThreadDupTest.wideBoolSplit10_callsOk
+#assert_std3 LeanQbeTest.T.OptW61CfgThreadDupTest.groupHeadBoolSplit_ct_wf
+#assert_std3 LeanQbeTest.T.OptW61CfgThreadDupTest.groupHeadBoolSplit_ct_callsOk
+#assert_std3 LeanQbeTest.T.OptW61CfgThreadDupTest.oneInstrJnzLatchLoop_td_wf
+#assert_std3 LeanQbeTest.T.OptW61CfgThreadDupTest.tinyJnzLatchLoop_td_wf
+#assert_std3 LeanQbe.T.OptFlatBranch.condThreadPassFlat_eq
+#assert_std3 LeanQbe.T.OptFlatBranch.tailDupFlat_eq
 
 end LeanQbeTest.T.OptW61CfgThreadDupTest

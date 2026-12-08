@@ -14,6 +14,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Common.CertParamDual
 public import LeanQbe.T.Examples.Vibesat.Wasm.GuestBytes
 public import LeanQbe.T.Examples.Vibesat.Proofs.Full
 import LeanQbe.T.AbiLemmas
+import LeanQbe.T.FlatLemmas
 import LeanQbe.T.MainLemmas
 import LeanQbe.T.InlinePlanLemmas
 import LeanQbe.T.MainCertProof
@@ -161,8 +162,7 @@ private theorem planFor_eq_nil_of_all_ne {nm : Sym} :
 
 private theorem fullPlan_tail_disj :
     fullPlan.all (fun e => !vibesatTailNames.contains e.1) = true := by
-  simp only [fullPlan, List.all_append, Bool.and_eq_true]
-  repeat' constructor <;> decide
+  t_kernel_rfl
 
 private theorem vibesatTail_planFor_empty :
     ∀ fn ∈ vibesatTailSrcFns, planFor fullPlan fn.name = [] := by

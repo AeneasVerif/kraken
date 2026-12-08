@@ -10,6 +10,7 @@ import LeanQbe.T.Examples.FastInterp.BvFiLemmas
 import LeanQbe.T.FastInterp.Compile
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.Notation
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.FastInterp.Kit
 meta import LeanQbe.T.Examples.FastInterp.BvFi
 meta import LeanQbe.T.Examples.Bitblast.Ref.BVProg
@@ -18,6 +19,8 @@ meta import LeanQbe.T.Examples.Bitblast.Src.Header
 meta import LeanQbe.T.FastInterp.Compile
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.Notation
+meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbe.T.CopyWiden
 
 /-!
 # FastInterp Bitblast Base-0 Wrapper Test Suite (`FastInterpBvTest`)
@@ -220,26 +223,27 @@ private def bvRawEntryFn : Fn :=
 
 /-! ## 5. Single-Line Axiom Audit (`<= std3`) -/
 
-#print axioms LeanQbe.T.Examples.FastInterp.bv_solve_fi_sig
-#print axioms LeanQbe.T.Examples.FastInterp.bv_solve_fi_wf
-#print axioms LeanQbe.T.Examples.FastInterp.bv_solve_fi_callsOk
-#print axioms LeanQbe.T.Examples.FastInterp.bvFiWrapMod_checkAcyclic
-#print axioms LeanQbe.T.Examples.FastInterp.bvFiModOf_externs
-#print axioms LeanQbe.T.Examples.FastInterp.bvFiModOf_exits
-#print axioms LeanQbe.T.Examples.FastInterp.bvFiModOf_entry_mem
-#print axioms LeanQbe.T.Examples.FastInterp.bv_solve_fi_wp
-#print axioms LeanQbe.T.Examples.FastInterp.bvFiModOf_moduleOk
-#print axioms LeanQbe.T.Examples.FastInterp.bvFiEnvOf_noExit
-#print axioms LeanQbe.T.Examples.FastInterp.bvPlanFiModOf_moduleOk
-#print axioms LeanQbe.T.Examples.FastInterp.bvUninlFiModOf_moduleOk
-#print axioms LeanQbe.T.Examples.FastInterp.kbPlanFiMod_moduleOk
-#print axioms LeanQbe.T.Examples.FastInterp.kbFiMod_moduleOk
-#print axioms LeanQbe.T.Examples.FastInterp.kbPlanFiEnv_noExit
-#print axioms LeanQbe.T.Examples.FastInterp.bv_solve_fi_base0_wp_of
-#print axioms LeanQbe.T.Examples.FastInterp.bv_solve_fi_base0_detOutcome_of
-#print axioms LeanQbe.T.Examples.FastInterp.bv_solve_fi_base0_wp_pkg
-#print axioms LeanQbe.T.Examples.FastInterp.bv_solve_fi_base0_detOutcome_pkg
-#print axioms LeanQbe.T.Examples.FastInterp.bv_solve_fi_base0_wp
-#print axioms LeanQbe.T.Examples.FastInterp.bv_solve_fi_base0_detOutcome
+#assert_std3 LeanQbe.T.Examples.FastInterp.bv_solve_fi_sig
+#assert_std3 LeanQbe.T.Examples.FastInterp.bv_solve_fi_wf
+#assert_std3 LeanQbe.T.Examples.FastInterp.bv_solve_fi_callsOk
+#assert_std3 LeanQbe.T.Examples.FastInterp.bvFiWrapMod_checkAcyclic
+#assert_std3 LeanQbe.T.Examples.FastInterp.bvFiModOf_externs
+#assert_std3 LeanQbe.T.Examples.FastInterp.bvFiModOf_exits
+#assert_std3 LeanQbe.T.Examples.FastInterp.bvFiModOf_entry_mem
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``LeanQbe.T.Examples.FastInterp.bv_solve_fi_wp,
+  ``LeanQbe.T.Examples.FastInterp.bvFiModOf_moduleOk,
+  ``LeanQbe.T.Examples.FastInterp.bvFiEnvOf_noExit,
+  ``LeanQbe.T.Examples.FastInterp.bvPlanFiModOf_moduleOk,
+  ``LeanQbe.T.Examples.FastInterp.bvUninlFiModOf_moduleOk,
+  ``LeanQbe.T.Examples.FastInterp.kbPlanFiMod_moduleOk,
+  ``LeanQbe.T.Examples.FastInterp.kbFiMod_moduleOk,
+  ``LeanQbe.T.Examples.FastInterp.kbPlanFiEnv_noExit,
+  ``LeanQbe.T.Examples.FastInterp.bv_solve_fi_base0_wp_of,
+  ``LeanQbe.T.Examples.FastInterp.bv_solve_fi_base0_detOutcome_of,
+  ``LeanQbe.T.Examples.FastInterp.bv_solve_fi_base0_wp_pkg,
+  ``LeanQbe.T.Examples.FastInterp.bv_solve_fi_base0_detOutcome_pkg,
+  ``LeanQbe.T.Examples.FastInterp.bv_solve_fi_base0_wp,
+  ``LeanQbe.T.Examples.FastInterp.bv_solve_fi_base0_detOutcome]
 end LeanQbeTest.T.FastInterpBvTest

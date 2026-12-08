@@ -19,10 +19,12 @@ import LeanQbe.T.Frontend.C0.Cpp.ConstRef
 import LeanQbe.T.Frontend.C0.Cpp.ElabCore
 import LeanQbe.T.Frontend.C0.Cpp.CoreElab
 import LeanQbe.T.PrintC
+import LeanQbeTest.T.Common.StrUtil
 meta import LeanQbe.T.Frontend.C0.ProjectElab
 meta import LeanQbe.T.Frontend.C0.Cpp.CoreElab
 meta import LeanQbe.T.PrintC
 meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbeTest.T.Common.StrUtil
 
 /-!
 # C++0 PR-CPP-1 Foundation Test & Verification Suite (`Cpp0CoreTest`)
@@ -43,7 +45,7 @@ End-to-end verification of PR-CPP-1 (C++0 Foundation):
    - `public: ::ns::T` & ternary `c ? a : ::ns::f()` lexing/parsing stress tests,
      frozen Tier-1 parser readiness tests (classes/RAII/operators/`optional<span<u32>>`/`TRY`),
      and `EmitC0.emitC0TU` C0 round-trip checks.
-2. Negative fail-closed diagnostic tests (`errHas`):
+2. Negative fail-closed diagnostic tests (`errContains`):
    - Mutating `const` local / `const T &` / `const T *`, const-discarding pointer conversion,
      binding `T &` to `const`/rvalue/non-mem local, dangling ref return, `const_cast`,
      `static_cast`/`reinterpret_cast` const-stripping, `throw`/`try`/`catch`, `virtual`/
@@ -68,13 +70,7 @@ open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0 LeanQbe.T.Frontend.C0.Cpp
 open scoped LeanQbe.T.FC
 
-private def strHas (hay needle : String) : Bool :=
-  (hay.splitOn needle).length > 1
-
-private def errHas {α : Type} (res : Except String α) (needle : String) : Bool :=
-  match res with
-  | .error msg => strHas msg needle
-  | .ok _ => false
+open LeanQbeTest.T.Common.StrUtil (strContains errContains)
 
 /-! ## 1. Header Registration, Reopened Namespaces & Verified Core Module -/
 
@@ -335,12 +331,12 @@ private def coreHdrRes : Except String String :=
 #guard coreC99Res.isOk
 #guard coreHdrRes.isOk
 #guard match coreC99Res with
-  | .ok s => strHas s "lean_core_entry" && strHas s "lean_core_single" &&
-             strHas s "lean__diag_read_const" && strHas s "lean__diag_record_err"
+  | .ok s => strContains s "lean_core_entry" && strContains s "lean_core_single" &&
+             strContains s "lean__diag_read_const" && strContains s "lean__diag_record_err"
   | .error _ => false
 #guard match coreHdrRes with
-  | .ok s => strHas s "extern \"C\"" && strHas s "lean_core_entry" &&
-             strHas s "lean__handle_mix"
+  | .ok s => strContains s "extern \"C\"" && strContains s "lean_core_entry" &&
+             strContains s "lean__handle_mix"
   | .error _ => false
 
 /-! ## 4. Additional Positive Lexer, Parser, `EmitC0` & Core-Pipeline Tests -/
@@ -380,8 +376,8 @@ u64 use_box(const Box & b, bool cond) {
 -- `::` inside comments and string literals must NOT be rewritten by `encodeScopeOp`!
 #guard match encodeScopeOp "// a::b\n/* c::d */\nstatic const u8 s[] = \"x::y\";\nns::fn();" with
   | .ok out =>
-    strHas out "// a::b" && strHas out "/* c::d */" &&
-    strHas out "\"x::y\"" && strHas out scopeSentinel
+    strContains out "// a::b" && strContains out "/* c::d */" &&
+    strContains out "\"x::y\"" && strContains out scopeSentinel
   | .error _ => false
 
 -- `EmitC0.emitC0TU` round-trips cleanly back through `C0.parseC0`!
@@ -463,155 +459,155 @@ namespace lean {
 
 end PositiveCoreTests
 
-/-! ## 5. Fail-Closed Negative Diagnostic Tests (`errHas`) -/
+/-! ## 5. Fail-Closed Negative Diagnostic Tests (`errContains`) -/
 
 section NegativeTests
 
 -- 5.1 Mutating West-`const` & East-`const` local variables
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 u32 f(void) { const u32 x = 1u; x = 2u; return x; }
 ") "cannot modify const variable 'x'"
 
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 u32 f(void) { u32 const x = 1u; x++; return x; }
 ") "cannot modify const variable 'x'"
 
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 u32 f(void) { const auto x = 5u; x += 1u; return x; }
 ") "cannot modify const variable 'x'"
 
 -- 5.2 Mutating through West-`const T &` and East-`T const &`
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 struct D { u32 a; u32 b; u64 c; };
 void f(const D & d) { d.a = 1u; }
 ") "cannot modify object through const reference 'd'"
 
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 struct D { u32 a; u32 b; u64 c; };
 void f(D const & d) { d.a += 1u; }
 ") "cannot modify object through const reference 'd'"
 
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 void f(const u32 & r) { r = 5u; }
 ") "cannot modify object through const reference 'r'"
 
 -- 5.3 Mutating through `const T *` & discarding `const` on pointer conversion
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 void f(const u32 * p) { *p = 1u; }
 ") "cannot write through pointer to const"
 
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 void f(u32 const * p) { p[0] = 1u; }
 ") "cannot write to element of const pointer/array"
 
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 struct D { u32 a; u32 b; u64 c; };
 void f(const D * p) { p->a = 1u; }
 ") "cannot modify field 'a' through pointer to const"
 
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 void f(const u32 * p) { u32 * q = p; *q = 1u; }
 ") "discards const qualifier"
 
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 void f(const u32 * p) { u32 * q = static_cast<u32 *>(p); *q = 1u; }
 ") "discards const qualifier"
 
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 void f(const u32 * p) { u32 * q = reinterpret_cast<u32 *>(p); *q = 1u; }
 ") "discards const qualifier"
 
 -- 5.4 Binding mutable `T &` to `const`, rvalue, or non-memory local; dangling ref return
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 struct D { u32 a; u32 b; u64 c; };
 void mut_d(D & d) { d.a = 1u; }
 void bad(D const & d) { mut_d(d); }
 ") "cannot bind non-const reference 'T &' to const object"
 
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 void mut_u(u32 & x) { x = 1u; }
 void bad(void) { mut_u(42u); }
 ") "cannot bind non-const reference 'T &' to rvalue"
 
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 void mut_u(u32 & x) { x = 1u; }
 void bad(void) { u32 loc = 1u; mut_u(loc); }
 ") "cannot bind mutable reference 'T &' to non-memory local"
 
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 u32 & bad(void) { u32 loc = 1u; return loc; }
 ") "dangling reference"
 
 -- 5.5 Tier 2 / Tier 3 forbidden keywords (fail-closed in Parser)
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 void f(const u32 * p) { u32 * q = const_cast<u32 *>(p); *q = 1u; }
 ") "const_cast"
 
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 void f(void) { throw 1; }
 ") "throw"
 
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 void f(void) { try { } catch (...) { } }
 ") "try"
 
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 void f(void) { catch (int e) { } }
 ") "catch"
 
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 class A { public: virtual u32 f() { return 0u; } };
 ") "virtual"
 
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 template <typename T> T id(T x) { return x; }
 ") "template"
 
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 u32 * f(void) { return new u32; }
 ") "new"
 
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 void f(u32 * p) { delete p; }
 ") "delete"
 
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 void f(u32 && x) { }
 ") "rvalue reference"
 
 -- 5.6 `extern "C"` signature & overload restrictions
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 extern \"C\" void bad_ref(u32 & x) { x = 1u; }
 ") "extern \"C\" function 'bad_ref' cannot use C++ reference type"
 
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 extern \"C\" u32 f(u32 x) { return x; }
 extern \"C\" u64 f(u64 x) { return x; }
 ") "extern \"C\" function 'f' cannot be overloaded"
 
 -- 5.7 `auto` deduction & `nullptr` & `enum class` & `using namespace` ambiguity
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 void f(void) { auto x = nullptr; }
 ") "cannot deduce 'auto' from 'nullptr'"
 
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 void f(void) { auto x; }
 ") "requires an initializer"
 
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 u32 f(auto x) { return x; }
 ") "does not allow 'auto' in parameter type"
 
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 u64 f(void) { u64 x = nullptr; return x; }
 ") "cannot convert 'nullptr' to non-pointer type"
 
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 enum class E : u32 { A = 1 };
 u32 f(E e) { return e; }
 ") "cannot implicitly convert scoped enum"
 
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 namespace n1 { u32 dup(void) { return 1u; } }
 namespace n2 { u32 dup(void) { return 2u; } }
 using namespace n1;
@@ -620,11 +616,11 @@ u32 f(void) { return dup(); }
 ") "ambiguous unqualified function 'dup'"
 
 -- 5.8 Lexer stress negative tests: reserved sentinel & malformed triple colon `public:::ns::T`
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 u32 __leanqbe_cpp0_scope__(void) { return 0u; }
 ") "reserved internal token"
 
-#guard errHas (compileCpp0Core "
+#guard errContains (compileCpp0Core "
 namespace ns { using T = u64; }
 class Bad { public:::ns::T v; };
 ") "parse error"

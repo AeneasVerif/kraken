@@ -18,6 +18,8 @@ import LeanQbe.T.FastInterp.LayoutLemmas
 import LeanQbe.T.FastInterp.FrameLemmas
 import LeanQbe.T.FastInterp.FuseLemmas
 import LeanQbe.T.Logic.MemLemmas
+meta import LeanQbeTest.T.Common.AxiomAudit
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Shared Byte-List `AVM` Simulation & `SafeHalts` Test Harness (`FastInterp.BsHarness`)
@@ -506,5 +508,14 @@ public theorem halts_fused_of_runBs (P : Prog) (entry : String) (idx : Nat) (fn 
 
 @[expose] public def entryFnAt (P : Prog) (idx : Nat) : FnInfo :=
   P.fns[idx]?.getD default
+
+
+#assert_std3 initMem_empty_lt
+#assert_std3 sep_cast_local
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``sep_split_At0, ``loadInt_At0, ``storeInt_At0, ``memLoadBs_eq, ``memStoreBs_eq,
+  ``state_eq_of_beqEmpty, ``dstepBs_next, ``dstepBs_done, ``halts_of_avm_done,
+  ``memRefines_empty, ``initMemRaw_lt_usize, ``initMemRaw_refines_bs, ``runBs_of_check,
+  ``runBs_sound, ``halts_of_runBs, ``halts_fused_of_avm_done, ``halts_fused_of_runBs]
 
 end LeanQbeTest.T.FastInterp.BsHarness

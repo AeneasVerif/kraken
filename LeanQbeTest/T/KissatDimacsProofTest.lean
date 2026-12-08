@@ -5,6 +5,7 @@ import LeanQbe.T.Examples.LratBytesLemmas
 meta import LeanQbe.T.Examples.Kissat.DimacsLemmas1
 meta import LeanQbe.T.Examples.LratBytes
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Verification, Non-Vacuity, and Axiom Audit for `Kissat.DimacsLemmas`
@@ -387,25 +388,25 @@ theorem nv_sound :
 
 /-! ## 4. Single-line `#print axioms` audit on exported theorems -/
 
-#print axioms LeanQbe.T.Examples.Kissat.dimacsFns_wf
-#print axioms LeanQbe.T.Examples.Kissat.runKissatCheckModel_sound
-#print axioms LeanQbe.T.Examples.Kissat.kissat_parse_header_wp
-#print axioms LeanQbe.T.Examples.Kissat.kissat_next_lit_wp
-#print axioms LeanQbe.T.Examples.Kissat.kissat_check_model_wp
-#print axioms LeanQbe.T.Examples.Kissat.dimacsExactEnv_sound
-#print axioms LeanQbe.T.Examples.Kissat.dimacsExactEnv_moduleOk
-#print axioms LeanQbe.T.Examples.Kissat.dimacsEnv_sound
-#print axioms LeanQbe.T.Examples.Kissat.dimacsEnv_moduleOk
-#print axioms LeanQbe.T.Examples.Kissat.kissat_check_model_sound
-#print axioms LeanQbe.T.Examples.Kissat.kissat_parse_header_spec
-#print axioms LeanQbe.T.Examples.Kissat.kissat_next_lit_spec
-#print axioms LeanQbe.T.Examples.Kissat.kissat_skip_ws_comments_spec
-#print axioms nv_sat
-#print axioms nv_neg_sat
-#print axioms nv_unsat
-#print axioms nv_malformed
-#print axioms nv_hdr_ok
-#print axioms nv_hdr_err
-#print axioms nv_sound
+#assert_std3 LeanQbe.T.Examples.Kissat.dimacsFns_wf
+#assert_std3 LeanQbe.T.Examples.Kissat.runKissatCheckModel_sound
+#assert_std3 LeanQbe.T.Examples.Kissat.kissat_parse_header_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.kissat_next_lit_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.kissat_check_model_wp
+#assert_std3 LeanQbe.T.Examples.Kissat.dimacsExactEnv_sound
+#assert_std3 LeanQbe.T.Examples.Kissat.dimacsExactEnv_moduleOk
+#assert_std3 LeanQbe.T.Examples.Kissat.dimacsEnv_sound
+#assert_std3 LeanQbe.T.Examples.Kissat.dimacsEnv_moduleOk
+#assert_std3 LeanQbe.T.Examples.Kissat.kissat_check_model_sound
+#assert_std3 LeanQbe.T.Examples.Kissat.kissat_parse_header_spec
+#assert_std3 LeanQbe.T.Examples.Kissat.kissat_next_lit_spec
+#assert_std3 LeanQbe.T.Examples.Kissat.kissat_skip_ws_comments_spec
+#assert_std3 nv_sat
+#assert_std3 nv_neg_sat
+#assert_std3 nv_unsat
+#assert_std3 nv_malformed
+#assert_std3 nv_hdr_ok
+#assert_std3 nv_hdr_err
+#assert_std3 nv_sound
 
 end LeanQbeTest.T.KissatDimacsProofTest

@@ -3,6 +3,8 @@ module
 import LeanQbe.T.FlatLemmas
 import LeanQbeTest.T.Examples
 import LeanQbeTest.T.Smoke
+meta import LeanQbeTest.T.Common.AxiomAudit
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Reification and well-formedness tests
@@ -154,5 +156,19 @@ theorem wf_self_symm_smoke {V : Ty → Type} {L : List Ty → Type} {rs : List T
         simpa [Ctx.flip_append, Tup.zip_flip] using ihb Js₁ Js₂ i xs₁ xs₂)
       (fun Js₂ Js₁ => by
         simpa [Ctx.flip_append, Tup.zip_flip] using ihk Js₁ Js₂)
+
+
+#assert_std3 add128_wf
+#assert_std3 add256_wf
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``mac_wf, ``ult128_wf, ``umin_wf, ``mulByAdd_wf, ``qrStep_wf, ``vumin_0_wf, ``vumin_2_wf,
+  ``vumin_3_wf, ``vumin_wf, ``umin_wf_tac, ``evenOdd_wf_tac, ``tracer_wf_tac, ``caller_wf_tac,
+  ``evenOdd_wf, ``sumLanes_wf, ``tracer_wf, ``storeThenLoadOther_wf, ``caller_wf, ``spin_wf,
+  ``umin_wf_rfl, ``evenOdd_wf_rfl, ``add128_check, ``add256_check, ``mac_check, ``ult128_check,
+  ``umin_check, ``mulByAdd_check, ``qrStep_check, ``vumin_2_check, ``evenOdd_check,
+  ``sumLanes_check, ``tracer_check, ``storeThenLoadOther_check, ``caller_check, ``spin_check,
+  ``add128_noHlt, ``evenOdd_noHlt, ``oob_wfCheck_false, ``oob_denote_eq_hlt,
+  ``illTyped_wfCheck_false, ``illTyped_not_noHlt, ``illTyped_denote_wf, ``wf_weaken_empty,
+  ``wf_self_symm_smoke]
 
 end LeanQbe.T.ReifyTest

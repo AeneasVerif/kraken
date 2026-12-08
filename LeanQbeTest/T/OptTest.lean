@@ -7,6 +7,9 @@ import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Examples.UnionFind
 import LeanQbe.T.Examples.UnionFindLemmas
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
+meta import LeanQbe.T.CopyWiden
 
 /-!
 # Tests of `LeanQbe.T.Opt`
@@ -409,18 +412,18 @@ theorem cmpShapeProg_earlyOpt_spec (Γ : Env) (x : BitVec 64) (y : BitVec 32)
   simp [BitVec.ult]
   rfl
 
-#print axioms LeanQbe.T.Func.renorm_spec
-#print axioms LeanQbe.T.Func.simplifyGroupFast_spec
-#print axioms LeanQbe.T.Func.earlyOpt_wf
-#print axioms LeanQbe.T.Func.earlyOpt_spec
-#print axioms LeanQbe.T.Func.lateCfg_wf
-#print axioms LeanQbe.T.Func.lateCfg_spec
-#print axioms LeanQbe.T.Func.lateOpt_wf
-#print axioms LeanQbe.T.Func.lateOpt_spec
-#print axioms stagedDiamond_earlyLate_spec
-#print axioms lateSynergyProg_lateOpt_spec
-#print axioms lateLicmAddrLoop_lateOpt_zero_spec
-#print axioms cmpShapeProg_earlyOpt_spec
+#assert_std3 LeanQbe.T.Func.renorm_spec
+#assert_std3 LeanQbe.T.Func.simplifyGroupFast_spec
+#assert_std3 LeanQbe.T.Func.earlyOpt_wf
+#assert_std3 LeanQbe.T.Func.earlyOpt_spec
+#assert_std3 LeanQbe.T.Func.lateCfg_wf
+#assert_std3 LeanQbe.T.Func.lateCfg_spec
+#assert_std3 LeanQbe.T.Func.lateOpt_wf
+#assert_std3 LeanQbe.T.Func.lateOpt_spec
+#assert_std3 stagedDiamond_earlyLate_spec
+#assert_std3 lateSynergyProg_lateOpt_spec
+#assert_std3 lateLicmAddrLoop_lateOpt_zero_spec
+#assert_std3 cmpShapeProg_earlyOpt_spec
 
 /-! ## `Module.optInline` + `MainLemmas` composition check -/
 
@@ -459,14 +462,14 @@ theorem optInlineSampleMod_inlined_wf :
     ∀ f ∈ (optInlineSampleMod.optInline 40).fns, f.Wf :=
   Module.optInline_wf 40 optInlineSampleMod_checkAcyclic optInlineSampleMod_wf
 
-#print axioms LeanQbe.T.Module.optInline_ok
-#print axioms LeanQbe.T.Module.optInline_checkAcyclic
-#print axioms LeanQbe.T.Module.optInline_wf
-#print axioms LeanQbe.T.compile_sound_optInline
-#print axioms LeanQbe.T.Compiled.fnSpec_optInline
-#print axioms LeanQbe.T.Compiled.fnSpec_host_optInline
-#print axioms LeanQbe.T.Compiled.fnSpec_noExit_id_optInline
-#print axioms optInlineSampleMod_inlined_checkAcyclic
+#assert_std3 LeanQbe.T.Module.optInline_ok
+#assert_std3 LeanQbe.T.Module.optInline_checkAcyclic
+#assert_std3 LeanQbe.T.Module.optInline_wf
+#assert_std3 LeanQbe.T.compile_sound_optInline
+#assert_std3 LeanQbe.T.Compiled.fnSpec_optInline
+#assert_std3 LeanQbe.T.Compiled.fnSpec_host_optInline
+#assert_std3 LeanQbe.T.Compiled.fnSpec_noExit_id_optInline
+#assert_std3 optInlineSampleMod_inlined_checkAcyclic
 
 /-! ## 8. Unified Epilogue Merging (`Func.mergeRets`) tests -/
 
@@ -543,8 +546,8 @@ theorem threeRet_merge_out : Func.mergeRets threeRetProg = fun _ _ (x, c1, c2, (
             (.jump exit_lbl (.var x, ())))) := by
   t_kernel_rfl
 
-#print axioms LeanQbe.T.Func.mergeRets_wf
-#print axioms LeanQbe.T.Func.mergeRets_spec
+#assert_std3 LeanQbe.T.Func.mergeRets_wf
+#assert_std3 LeanQbe.T.Func.mergeRets_spec
 
 /-! ## 9. `OptConfig` pass gating, `hasSimpGroup`, and multi-round `dceP` -/
 
@@ -627,13 +630,13 @@ theorem chainDeadParamProg_o3_spec (Γ : Env) (c : Bool) (live dead : BitVec 64)
   · exact hj1.1 (live, dead, ()) m
       (hj2.1 (live, dead, ()) m ⟨by simp [hc], rfl⟩)
 
-#print axioms LeanQbe.T.Func.earlyOptWith_wf
-#print axioms LeanQbe.T.Func.earlyOptWith_spec
-#print axioms LeanQbe.T.Func.lateOptWithCfg_wf
-#print axioms LeanQbe.T.Func.lateOptWithCfg_spec
-#print axioms LeanQbe.T.Func.peelFastWith_wf
-#print axioms LeanQbe.T.Func.peelFastWith_spec
-#print axioms chainDeadParamProg_o3_spec
+#assert_std3 LeanQbe.T.Func.earlyOptWith_wf
+#assert_std3 LeanQbe.T.Func.earlyOptWith_spec
+#assert_std3 LeanQbe.T.Func.lateOptWithCfg_wf
+#assert_std3 LeanQbe.T.Func.lateOptWithCfg_spec
+#assert_std3 LeanQbe.T.Func.peelFastWith_wf
+#assert_std3 LeanQbe.T.Func.peelFastWith_spec
+#assert_std3 chainDeadParamProg_o3_spec
 
 /-- A `.load` whose result is only used as the condition of `.jnz (.var c2) .hlt .hlt` (a dead
 arm collapsed by `assumeElim`) is dropped ONLY because `assumeElim` runs before `deadLoadElim`. -/

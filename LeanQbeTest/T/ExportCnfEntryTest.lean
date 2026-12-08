@@ -7,6 +7,7 @@ import LeanQbe.T.PrintCpp
 import LeanQbe.T.PrintQbe
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.Legal
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.Kissat.ExportCnfEntry
 meta import LeanQbe.T.Examples.Kissat.ExportCnfEntryProof
 meta import LeanQbe.T.Examples.Kissat.ExportCnfEntryProofNv
@@ -163,14 +164,14 @@ example := @export_entry_unit_unknown_nv
 example := @export_entry_inconsistent_nv
 example := @export_entry_sat_nv
 
-#print axioms exportCnfEntryEnv_moduleOk
-#print axioms kissat_emit_trivial_cnf_bytes_wp
-#print axioms kissat_simplify_export_loaded_wp
-#print axioms kissat_simplify_export_bytes_wp
-#print axioms kissat_simplify_export_bytes_sound
-#print axioms kissat_simplify_export_bytes_sound_parsed
-#print axioms export_entry_unit_unknown_nv
-#print axioms export_entry_inconsistent_nv
-#print axioms export_entry_sat_nv
+#assert_std3 exportCnfEntryEnv_moduleOk
+#assert_std3 kissat_emit_trivial_cnf_bytes_wp
+#assert_std3 kissat_simplify_export_loaded_wp
+#assert_std3 kissat_simplify_export_bytes_wp
+#assert_std3 kissat_simplify_export_bytes_sound
+#assert_std3 kissat_simplify_export_bytes_sound_parsed
+#assert_std3 export_entry_unit_unknown_nv
+#assert_std3 export_entry_inconsistent_nv
+#assert_std3 export_entry_sat_nv
 
 end LeanQbeTest.T.ExportCnfEntryTest

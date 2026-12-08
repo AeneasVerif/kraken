@@ -15,7 +15,7 @@ import LeanQbeTest.T.IRFuzzDiffTest
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.MainInline
 meta import LeanQbe.T.MainHints
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.PrintATTAlign
 meta import LeanQbe.T.Examples.Kissat.Src.Full
 meta import LeanQbe.T.Examples.Kissat.Src.InlPolicy
@@ -34,7 +34,7 @@ both raw and after `Src.InlPolicy.kissatInlPolicy` inlining):
    (`!(tflatEq before after)`) on real V2 functions while preserving `wfCheck`.
 2. Hot V2 solver routines (`kissat_zero_tables_part1`, `kissat_rephase`, `kissat_sweep`,
    `kissat_propagate_ignore_hot`, `kissat_analyze_reason`, `kissat_solve_bytes`, `f64u_add`)
-   compile cleanly via `compileFlatFn x64Target.toIsa x64LegalTarget` and pass x64 assembly
+   compile cleanly via `compileFlatFn x64Isa x64LegalTarget` and pass x64 assembly
    activation checks (`ZeroPeel` wide zero-stores, `xorl` zero-idiom ratio).
 -/
 
@@ -219,8 +219,8 @@ meta def countMov0Imm (lines : List String) : Nat :=
 
 meta def compileX64HotFn (f : Fn) : Except String String := do
   let ff : TFlatFn := ⟨f.name, f.as, f.rs, reifyFunc f.body⟩
-  let h := Fn.computeHints x64Target.toIsa x64LegalTarget f
-  let dirs ← compileFlatFn x64Target.toIsa x64LegalTarget h ff
+  let h := Fn.computeHints x64Isa x64LegalTarget f
+  let dirs ← compileFlatFn x64Isa x64LegalTarget h ff
   pure (toATTAligned dirs)
 
 -- Verify ZeroPeel widening + x64 asm emission on V2 zero_tables & rephase & sweep

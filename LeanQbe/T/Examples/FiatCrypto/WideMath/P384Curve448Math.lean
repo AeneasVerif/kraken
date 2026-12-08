@@ -1,5 +1,7 @@
 module
 
+public import LeanQbe.T.Examples.FiatCrypto.Kit.SatLimbMath
+
 /-!
 # Wide-Limb Field Arithmetic: NIST P-384 `6×64` Montgomery & Curve448 `8×56` Goldilocks
 
@@ -27,95 +29,15 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.FiatCrypto.WideMath.P384Curve448Math
 
+open LeanQbe.T.Examples.FiatCrypto.Kit
+open LeanQbe.T.Examples.FiatCrypto.Kit.SatLimbMath
+
 @[expose] public section
 
 /-! ## 1. Shared Saturated `64`-Bit Limb & Multi-Limb Chain Primitives -/
 
-/-- `64`-bit word radix `2^64`. -/
-def W64 : Nat := 2 ^ 64
-
-/-- `(2^64)^n` computed recursively without exponents `> 64`. -/
-def W64Pow : Nat → Nat
-  | 0 => 1
-  | n + 1 => 2 ^ 64 * W64Pow n
-
-/-- Little-endian positional evaluation of `64`-bit saturated `Nat` limbs. -/
-def evalSat : List Nat → Nat
-  | [] => 0
-  | x :: xs => x + 2 ^ 64 * evalSat xs
-
-/-- Predicate stating `xs` has `n` limbs, each strictly `< 2^64`. -/
-def Limbs64 (n : Nat) (xs : List Nat) : Prop :=
-  xs.length = n ∧ ∀ x ∈ xs, x < 2 ^ 64
-
-/-- Safe `0`-default limb lookup. -/
-def limb (xs : List Nat) (i : Nat) : Nat :=
-  xs.getD i 0
-
-/-- Pure `64×64 -> 128` widening unsigned multiply (`(lo, hi)`). -/
-def mulSplit64 (a b : Nat) : Nat × Nat :=
-  ((a * b) % (2 ^ 64), (a * b) / (2 ^ 64))
-
-/-- Pure `64`-bit addition with carry (`(sum, carryOut)`). -/
-def addCarry64 (c a b : Nat) : Nat × Nat :=
-  ((c + a + b) % (2 ^ 64), (c + a + b) / (2 ^ 64))
-
-/-- Pure `64`-bit subtraction with borrow (`(diff, borrowOut)`). -/
-def subBorrow64 (b a y : Nat) : Nat × Nat :=
-  if y + b ≤ a then (a - (y + b), 0) else (a + 2 ^ 64 - (y + b), 1)
-
-/-- Constant-time word select (`if cond = 0 then ifZero else ifNonzero`). -/
-def select64 (cond ifZero ifNonzero : Nat) : Nat :=
-  if cond = 0 then ifZero else ifNonzero
-
-/-- Generic `n`-limb addition chain with carry-in and carry-out. -/
-def addChain64 (cin : Nat) : List Nat → List Nat → List Nat × Nat
-  | a :: as, b :: bs =>
-    let (s, c1) := addCarry64 cin a b
-    let (ss, cout) := addChain64 c1 as bs
-    (s :: ss, cout)
-  | _, _ => ([], cin)
-
-/-- Generic `n`-limb subtraction chain with borrow-in and borrow-out. -/
-def subChain64 (bin : Nat) : List Nat → List Nat → List Nat × Nat
-  | a :: as, y :: ys =>
-    let (d, w1) := subBorrow64 bin a y
-    let (ds, wout) := subChain64 w1 as ys
-    (d :: ds, wout)
-  | _, _ => ([], bin)
-
-/-- Generic `n`-limb constant-time conditional select. -/
-def selectChain64 (cond : Nat) : List Nat → List Nat → List Nat
-  | x :: xs, y :: ys => select64 cond x y :: selectChain64 cond xs ys
-  | _, _ => []
-
-/-- Dual-carry scalar multiply-accumulate chain (`acc + x * ys`, matching `WS.productScan'`). -/
-def macChain64 (h c o x : Nat) : List Nat → List Nat → List Nat × (Nat × Nat × Nat)
-  | a :: acc, y :: ys =>
-    let (p, h') := mulSplit64 x y
-    let (z1, c') := addCarry64 c a h
-    let (z, o') := addCarry64 o z1 p
-    let (zs, carries) := macChain64 h' c' o' x acc ys
-    (z :: zs, carries)
-  | _, _ => ([], (h, c, o))
-
-/-- Multiply-accumulate `acc + x * ys` (`n` limbs -> `n + 1` limbs). -/
-def macRow64 (acc : List Nat) (x : Nat) (ys : List Nat) : List Nat :=
-  let (lo, (h', c', o')) := macChain64 0 0 0 x acc ys
-  let (t1, _) := addCarry64 c' h' 0
-  let (top, _) := addCarry64 o' t1 0
-  lo ++ [top]
-
-/-- Schoolbook `k × n -> k + n`-limb multiplication (`acc + xs * ys` with `n`-limb `acc`). -/
-def mulAcc64 : List Nat → List Nat → List Nat → List Nat
-  | acc, [], _ => acc
-  | acc, x :: xs, ys =>
-    let row := macRow64 acc x ys
-    limb row 0 :: mulAcc64 row.tail xs ys
-
-/-- `6×6 -> 12`-limb schoolbook multiplication (`36` `mulSplit64`s). -/
-def mul6x6 (a b : List Nat) : List Nat :=
-  mulAcc64 [0, 0, 0, 0, 0, 0] (a.take 6) (b.take 6)
+export SatLimbMath (W64 W64Pow evalSat Limbs64 limb mulSplit64 addCarry64 subBorrow64 select64
+  addChain64 subChain64 selectChain64 macChain64 macRow64 mulAcc64 mul6x6)
 
 /-! ## 2. NIST P-384 (`6×64` Montgomery) Constants & Operations -/
 
@@ -445,362 +367,11 @@ end
 
 public section
 
-@[simp] theorem evalSat_nil : evalSat [] = 0 := rfl
-@[simp] theorem evalSat_cons (x : Nat) (xs : List Nat) :
-    evalSat (x :: xs) = x + 2 ^ 64 * evalSat xs := rfl
-
-private theorem digit_pack_lt {d B hi R : Nat} (hd : d < B) (hhi : hi < R) :
-    d + B * hi < B * R := by
-  have h1 : d + B * hi < B + B * hi := Nat.add_lt_add_right hd _
-  have h2 : B + B * hi ≤ B * R := by
-    rw [Nat.add_comm, ← Nat.mul_succ]; exact Nat.mul_le_mul_left B hhi
-  exact Nat.lt_of_lt_of_le h1 h2
-
-theorem evalSat_append :
-    ∀ (xs ys : List Nat), evalSat (xs ++ ys) = evalSat xs + W64Pow xs.length * evalSat ys
-  | [], ys => by simp [W64Pow]
-  | x :: xs, ys => by
-    simp only [List.cons_append, List.length_cons, evalSat_cons, W64Pow, evalSat_append xs ys]
-    generalize (2 : Nat) ^ 64 = B; grind
-
-theorem limbs64_append {m n : Nat} {xs ys : List Nat}
-    (hx : Limbs64 m xs) (hy : Limbs64 n ys) : Limbs64 (m + n) (xs ++ ys) := by
-  refine ⟨by rw [List.length_append, hx.1, hy.1], fun z hz => ?_⟩
-  rcases List.mem_append.mp hz with h1 | h2
-  · exact hx.2 z h1
-  · exact hy.2 z h2
-
-theorem limbs64_take {m : Nat} (k : Nat) {xs : List Nat} (h : Limbs64 m xs) (hk : k ≤ m) :
-    Limbs64 k (xs.take k) :=
-  ⟨by rw [List.length_take, h.1]; omega, fun z hz => h.2 z (List.mem_of_mem_take hz)⟩
-
-theorem limbs64_drop :
-    ∀ (k : Nat) {m : Nat} {xs : List Nat}, Limbs64 m xs → k ≤ m → Limbs64 (m - k) (xs.drop k)
-  | 0, _, _, h, _ => h
-  | _ + 1, 0, _, _, hk => by omega
-  | _ + 1, _ + 1, [], ⟨hlen, _⟩, _ => by simp at hlen
-  | k + 1, m + 1, _ :: xs, ⟨hlen, hb⟩, hk => by
-    dsimp only [List.drop]
-    have hxs : Limbs64 m xs := ⟨Nat.succ.inj hlen, fun z hz => hb z (.tail _ hz)⟩
-    simpa [Nat.succ_sub_succ_eq_sub] using limbs64_drop k hxs (by omega)
-
-private theorem take_append_drop : ∀ (k : Nat) (xs : List Nat), xs.take k ++ xs.drop k = xs
-  | 0, _ => rfl
-  | _ + 1, [] => rfl
-  | k + 1, x :: xs => congrArg (x :: ·) (take_append_drop k xs)
-
-theorem take_of_limbs64 {n : Nat} {xs : List Nat} (h : Limbs64 n xs) : xs.take n = xs :=
-  List.take_of_length_le (Nat.le_of_eq h.1)
-
-theorem evalSat_lt_W64Pow :
-    ∀ {n : Nat} {xs : List Nat}, Limbs64 n xs → evalSat xs < W64Pow n
-  | 0, [], _ => by decide
-  | 0, _ :: _, ⟨hlen, _⟩ => by simp at hlen
-  | _ + 1, [], ⟨hlen, _⟩ => by simp at hlen
-  | _ + 1, x :: xs, ⟨hlen, hb⟩ =>
-    digit_pack_lt (hb x (.head _))
-      (evalSat_lt_W64Pow ⟨Nat.succ.inj hlen, fun y hy => hb y (.tail _ hy)⟩)
-
-theorem eq_of_limbs64_evalSat_eq :
-    ∀ {n : Nat} {xs ys : List Nat},
-      Limbs64 n xs → Limbs64 n ys → evalSat xs = evalSat ys → xs = ys
-  | 0, [], [], _, _, _ => rfl
-  | 0, _ :: _, _, ⟨hlen, _⟩, _, _ => by simp at hlen
-  | 0, [], _ :: _, _, ⟨hlen, _⟩, _ => by simp at hlen
-  | _ + 1, [], _, ⟨hlen, _⟩, _, _ => by simp at hlen
-  | _ + 1, _ :: _, [], _, ⟨hlen, _⟩, _ => by simp at hlen
-  | _ + 1, x :: xs, y :: ys, ⟨hlenx, hbx⟩, ⟨hleny, hby⟩, hev => by
-    have hx : x < 2 ^ 64 := hbx x (.head _)
-    have hy : y < 2 ^ 64 := hby y (.head _)
-    dsimp only [evalSat] at hev
-    have hlo : x = y := by
-      have h1 : (x + 2 ^ 64 * evalSat xs) % 2 ^ 64 = x := by
-        rw [Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hx]
-      have h2 : (y + 2 ^ 64 * evalSat ys) % 2 ^ 64 = y := by
-        rw [Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hy]
-      rw [hev] at h1; exact h1.symm.trans h2
-    subst hlo
-    have hhi : evalSat xs = evalSat ys :=
-      Nat.eq_of_mul_eq_mul_left (by decide : 0 < 2 ^ 64) (Nat.add_left_cancel hev)
-    exact congrArg (x :: ·) (eq_of_limbs64_evalSat_eq
-      ⟨Nat.succ.inj hlenx, fun z hz => hbx z (.tail _ hz)⟩
-      ⟨Nat.succ.inj hleny, fun z hz => hby z (.tail _ hz)⟩ hhi)
-
-theorem mulSplit64_spec (a b : Nat) :
-    (mulSplit64 a b).1 < 2 ^ 64 ∧
-    (mulSplit64 a b).1 + 2 ^ 64 * (mulSplit64 a b).2 = a * b :=
-  ⟨Nat.mod_lt _ (by decide), Nat.mod_add_div (a * b) (2 ^ 64)⟩
-
-theorem mulSplit64_hi_lt {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) :
-    (mulSplit64 a b).2 < 2 ^ 64 :=
-  Nat.div_lt_of_lt_mul (Nat.mul_lt_mul_of_lt_of_lt ha hb)
-
-theorem addCarry64_spec (c a b : Nat) :
-    (addCarry64 c a b).1 < 2 ^ 64 ∧
-    (addCarry64 c a b).1 + 2 ^ 64 * (addCarry64 c a b).2 = c + a + b :=
-  ⟨Nat.mod_lt _ (by decide), Nat.mod_add_div (c + a + b) (2 ^ 64)⟩
-
-theorem addCarry64_carry_le_one (c a b : Nat) (hc : c ≤ 1) (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) :
-    (addCarry64 c a b).2 ≤ 1 := by
-  dsimp only [addCarry64]; omega
-
-theorem subBorrow64_spec (b a y : Nat) (hb : b ≤ 1) (ha : a < 2 ^ 64) (hy : y < 2 ^ 64) :
-    (subBorrow64 b a y).1 < 2 ^ 64 ∧
-    (subBorrow64 b a y).2 ≤ 1 ∧
-    (subBorrow64 b a y).1 + y + b = a + (subBorrow64 b a y).2 * 2 ^ 64 := by
-  dsimp only [subBorrow64]; split <;> omega
-
-theorem addChain64_spec :
-    ∀ {n : Nat} {cin : Nat} {xs ys : List Nat},
-      cin ≤ 1 → Limbs64 n xs → Limbs64 n ys →
-      Limbs64 n (addChain64 cin xs ys).1 ∧
-      (addChain64 cin xs ys).2 ≤ 1 ∧
-      evalSat (addChain64 cin xs ys).1 + W64Pow n * (addChain64 cin xs ys).2 =
-        cin + evalSat xs + evalSat ys
-  | 0, cin, [], [], hcin, _, _ => by simp [addChain64, Limbs64, W64Pow, hcin]
-  | 0, _, _ :: _, _, _, ⟨hlen, _⟩, _ => by simp at hlen
-  | 0, _, [], _ :: _, _, _, ⟨hlen, _⟩ => by simp at hlen
-  | _ + 1, _, [], _, _, ⟨hlen, _⟩, _ => by simp at hlen
-  | _ + 1, _, _ :: _, [], _, _, ⟨hlen, _⟩ => by simp at hlen
-  | n + 1, cin, x :: xs, y :: ys, hcin, ⟨hlx, hbx⟩, ⟨hly, hby⟩ => by
-    have hx : x < 2 ^ 64 := hbx x (.head _)
-    have hy : y < 2 ^ 64 := hby y (.head _)
-    have hxs : Limbs64 n xs := ⟨Nat.succ.inj hlx, fun z hz => hbx z (.tail _ hz)⟩
-    have hys : Limbs64 n ys := ⟨Nat.succ.inj hly, fun z hz => hby z (.tail _ hz)⟩
-    dsimp only [addChain64]
-    rcases h0 : addCarry64 cin x y with ⟨s, c1⟩
-    have hs_spec := addCarry64_spec cin x y
-    have hc1_le := addCarry64_carry_le_one cin x y hcin hx hy
-    rw [h0] at hs_spec hc1_le; rcases hs_spec with ⟨hs_lt, hs_eq⟩
-    dsimp only at hs_lt hs_eq hc1_le
-    rcases hrec : addChain64 c1 xs ys with ⟨ss, cout⟩
-    have ih := addChain64_spec hc1_le hxs hys
-    rw [hrec] at ih; rcases ih with ⟨hss_limbs, hcout_le, hss_eq⟩
-    dsimp only at hss_limbs hcout_le hss_eq ⊢
-    refine ⟨⟨by simp [hss_limbs.1], fun z hz => ?_⟩, hcout_le, ?_⟩
-    · rcases List.mem_cons.mp hz with rfl | hmem
-      · exact hs_lt
-      · exact hss_limbs.2 z hmem
-    · dsimp only [evalSat, W64Pow]
-      generalize (2 : Nat) ^ 64 = B at hs_eq ⊢
-      generalize W64Pow n = Wn at hss_eq ⊢
-      clear hbx hby hxs hys h0 hrec hss_limbs hs_lt hc1_le hcout_le hcin hx hy hlx hly
-      grind
-
-theorem subChain64_spec :
-    ∀ {n : Nat} {bin : Nat} {xs ys : List Nat},
-      bin ≤ 1 → Limbs64 n xs → Limbs64 n ys →
-      Limbs64 n (subChain64 bin xs ys).1 ∧
-      (subChain64 bin xs ys).2 ≤ 1 ∧
-      evalSat (subChain64 bin xs ys).1 + evalSat ys + bin =
-        evalSat xs + (subChain64 bin xs ys).2 * W64Pow n
-  | 0, bin, [], [], hbin, _, _ => by simp [subChain64, Limbs64, W64Pow, hbin]
-  | 0, _, _ :: _, _, _, ⟨hlen, _⟩, _ => by simp at hlen
-  | 0, _, [], _ :: _, _, _, ⟨hlen, _⟩ => by simp at hlen
-  | _ + 1, _, [], _, _, ⟨hlen, _⟩, _ => by simp at hlen
-  | _ + 1, _, _ :: _, [], _, _, ⟨hlen, _⟩ => by simp at hlen
-  | n + 1, bin, x :: xs, y :: ys, hbin, ⟨hlx, hbx⟩, ⟨hly, hby⟩ => by
-    have hx : x < 2 ^ 64 := hbx x (.head _)
-    have hy : y < 2 ^ 64 := hby y (.head _)
-    have hxs : Limbs64 n xs := ⟨Nat.succ.inj hlx, fun z hz => hbx z (.tail _ hz)⟩
-    have hys : Limbs64 n ys := ⟨Nat.succ.inj hly, fun z hz => hby z (.tail _ hz)⟩
-    dsimp only [subChain64]
-    rcases h0 : subBorrow64 bin x y with ⟨d, w1⟩
-    have hd_spec := subBorrow64_spec bin x y hbin hx hy
-    rw [h0] at hd_spec; rcases hd_spec with ⟨hd_lt, hw1_le, hd_eq⟩
-    dsimp only at hd_lt hw1_le hd_eq
-    rcases hrec : subChain64 w1 xs ys with ⟨ds, wout⟩
-    have ih := subChain64_spec hw1_le hxs hys
-    rw [hrec] at ih; rcases ih with ⟨hds_limbs, hwout_le, hds_eq⟩
-    dsimp only at hds_limbs hwout_le hds_eq ⊢
-    refine ⟨⟨by simp [hds_limbs.1], fun z hz => ?_⟩, hwout_le, ?_⟩
-    · rcases List.mem_cons.mp hz with rfl | hmem
-      · exact hd_lt
-      · exact hds_limbs.2 z hmem
-    · dsimp only [evalSat, W64Pow]
-      generalize (2 : Nat) ^ 64 = B at hd_eq ⊢
-      generalize W64Pow n = Wn at hds_eq ⊢
-      clear hbx hby hxs hys h0 hrec hds_limbs hd_lt hw1_le hwout_le hbin hx hy hlx hly
-      grind
-
-theorem subChain64_borrow_iff {n : Nat} {xs ys : List Nat}
-    (hx : Limbs64 n xs) (hy : Limbs64 n ys) :
-    (subChain64 0 xs ys).2 = 0 ↔ evalSat ys ≤ evalSat xs := by
-  have ⟨hd_limbs, hw_le, heq⟩ := subChain64_spec (Nat.zero_le 1) hx hy
-  rw [Nat.add_zero] at heq
-  have hd_lt : evalSat (subChain64 0 xs ys).1 < W64Pow n := evalSat_lt_W64Pow hd_limbs
-  generalize evalSat (subChain64 0 xs ys).1 = D at hd_lt heq
-  generalize evalSat xs = X at heq ⊢
-  generalize evalSat ys = Y at heq ⊢
-  generalize (subChain64 0 xs ys).2 = W at hw_le heq ⊢
-  generalize W64Pow n = R at hd_lt heq
-  clear hx hy hd_limbs
-  refine ⟨fun h0 => ?_, fun hle => ?_⟩
-  · rw [h0, Nat.zero_mul, Nat.add_zero] at heq; omega
-  · rcases W with _ | w'
-    · rfl
-    · have hw' : w' = 0 := by omega
-      subst hw'; rw [Nat.one_mul] at heq; omega
-
-theorem selectChain64_eq :
-    ∀ {n : Nat} (cond : Nat) {xs ys : List Nat},
-      xs.length = n → ys.length = n →
-      selectChain64 cond xs ys = if cond = 0 then xs else ys
-  | 0, cond, [], [], _, _ => by by_cases h : cond = 0 <;> simp [selectChain64, h]
-  | 0, _, _ :: _, _, hlen, _ => by simp at hlen
-  | 0, _, [], _ :: _, _, hlen => by simp at hlen
-  | _ + 1, _, [], _, hlen, _ => by simp at hlen
-  | _ + 1, _, _ :: _, [], _, hlen => by simp at hlen
-  | _ + 1, cond, x :: xs, y :: ys, hlx, hly => by
-    have ih := selectChain64_eq cond (Nat.succ.inj hlx) (Nat.succ.inj hly)
-    dsimp only [selectChain64, select64]; rw [ih]
-    by_cases h : cond = 0 <;> simp [h]
-
-theorem macChain64_spec :
-    ∀ {n : Nat} {h c o x : Nat} {acc ys : List Nat},
-      h < 2 ^ 64 → c ≤ 1 → o ≤ 1 → x < 2 ^ 64 →
-      Limbs64 n acc → Limbs64 n ys →
-      Limbs64 n (macChain64 h c o x acc ys).1 ∧
-      (macChain64 h c o x acc ys).2.1 < 2 ^ 64 ∧
-      (macChain64 h c o x acc ys).2.2.1 ≤ 1 ∧
-      (macChain64 h c o x acc ys).2.2.2 ≤ 1 ∧
-      evalSat (macChain64 h c o x acc ys).1 +
-          W64Pow n * ((macChain64 h c o x acc ys).2.1 +
-            (macChain64 h c o x acc ys).2.2.1 + (macChain64 h c o x acc ys).2.2.2) =
-        evalSat acc + h + c + o + x * evalSat ys
-  | 0, h, c, o, _, [], [], hh, hc, ho, _, _, _ => by
-    simp only [macChain64, Limbs64, List.length_nil, List.not_mem_nil, false_implies,
-      implies_true, and_self, W64Pow, Nat.one_mul, evalSat_nil, Nat.mul_zero, Nat.add_zero]
-    exact ⟨trivial, hh, hc, ho, by omega⟩
-  | 0, _, _, _, _, _ :: _, _, _, _, _, _, ⟨hlen, _⟩, _ => by simp at hlen
-  | 0, _, _, _, _, [], _ :: _, _, _, _, _, _, ⟨hlen, _⟩ => by simp at hlen
-  | _ + 1, _, _, _, _, [], _, _, _, _, _, ⟨hlen, _⟩, _ => by simp at hlen
-  | _ + 1, _, _, _, _, _ :: _, [], _, _, _, _, _, ⟨hlen, _⟩ => by simp at hlen
-  | n + 1, h, c, o, x, a :: acc, y :: ys, hh, hc, ho, hx, ⟨hla, hba⟩, ⟨hly, hby⟩ => by
-    have ha : a < 2 ^ 64 := hba a (.head _)
-    have hy : y < 2 ^ 64 := hby y (.head _)
-    have hacc : Limbs64 n acc := ⟨Nat.succ.inj hla, fun z hz => hba z (.tail _ hz)⟩
-    have hys : Limbs64 n ys := ⟨Nat.succ.inj hly, fun z hz => hby z (.tail _ hz)⟩
-    dsimp only [macChain64]
-    rcases hm : mulSplit64 x y with ⟨p, h'⟩
-    have hp_spec := mulSplit64_spec x y
-    have hh'_lt := mulSplit64_hi_lt hx hy
-    rw [hm] at hp_spec hh'_lt; rcases hp_spec with ⟨hp_lt, hp_eq⟩
-    dsimp only at hp_lt hp_eq hh'_lt
-    rcases fa1 : addCarry64 c a h with ⟨z1, c'⟩
-    have hz1_spec := addCarry64_spec c a h
-    have hc'_le := addCarry64_carry_le_one c a h hc ha hh
-    rw [fa1] at hz1_spec hc'_le; rcases hz1_spec with ⟨hz1_lt, hz1_eq⟩
-    dsimp only at hz1_lt hz1_eq hc'_le
-    rcases fa2 : addCarry64 o z1 p with ⟨z, o'⟩
-    have hz_spec := addCarry64_spec o z1 p
-    have ho'_le := addCarry64_carry_le_one o z1 p ho hz1_lt hp_lt
-    rw [fa2] at hz_spec ho'_le; rcases hz_spec with ⟨hz_lt, hz_eq⟩
-    dsimp only at hz_lt hz_eq ho'_le
-    rcases frec : macChain64 h' c' o' x acc ys with ⟨zs, ⟨hf, cf, of_⟩⟩
-    have ih := macChain64_spec hh'_lt hc'_le ho'_le hx hacc hys
-    rw [frec] at ih; rcases ih with ⟨hzs_limbs, hhf, hcf, hof, hzs_eq⟩
-    dsimp only at hzs_limbs hhf hcf hof hzs_eq ⊢
-    refine ⟨⟨by simp [hzs_limbs.1], fun w hw => ?_⟩, hhf, hcf, hof, ?_⟩
-    · rcases List.mem_cons.mp hw with rfl | hmem
-      · exact hz_lt
-      · exact hzs_limbs.2 w hmem
-    · dsimp only [evalSat, W64Pow]
-      generalize (2 : Nat) ^ 64 = B at hp_eq hz1_eq hz_eq ⊢
-      generalize W64Pow n = Wn at hzs_eq ⊢
-      clear hba hby hacc hys hm fa1 fa2 frec hzs_limbs
-        hh hc ho hx ha hy hp_lt hh'_lt hz1_lt hc'_le hz_lt ho'_le hhf hcf hof hla hly
-      grind
-
-private theorem drop_carry_lt {c B lo rhs : Nat} (heq : lo + B * c = rhs) (hlt : rhs < B) :
-    lo = rhs := by
-  cases c with
-  | zero => simpa using heq
-  | succ c' =>
-    have hge : B ≤ B * (c' + 1) := Nat.le_mul_of_pos_right B (Nat.succ_pos c')
-    omega
-
-theorem macRow64_spec {n : Nat} {acc ys : List Nat} {x : Nat}
-    (hacc : Limbs64 n acc) (hx : x < 2 ^ 64) (hys : Limbs64 n ys) :
-    Limbs64 (n + 1) (macRow64 acc x ys) ∧
-    evalSat (macRow64 acc x ys) = evalSat acc + x * evalSat ys := by
-  dsimp only [macRow64]
-  have hm := macChain64_spec (by decide : 0 < 2 ^ 64) (Nat.zero_le 1) (Nat.zero_le 1) hx hacc hys
-  rcases hmc : macChain64 0 0 0 x acc ys with ⟨lo, ⟨h', c', o'⟩⟩
-  rw [hmc] at hm; rcases hm with ⟨hlo_limbs, hh'_lt, hc'_le, ho'_le, hlo_eq⟩
-  dsimp only at hlo_limbs hh'_lt hc'_le ho'_le hlo_eq ⊢
-  rcases fa1 : addCarry64 c' h' 0 with ⟨t1, k1⟩
-  have ht1_spec := addCarry64_spec c' h' 0
-  rw [fa1] at ht1_spec; rcases ht1_spec with ⟨ht1_lt, ht1_eq⟩
-  rcases fa2 : addCarry64 o' t1 0 with ⟨top, k2⟩
-  have htop_spec := addCarry64_spec o' t1 0
-  rw [fa2] at htop_spec; rcases htop_spec with ⟨htop_lt, htop_eq⟩
-  dsimp only at ht1_lt ht1_eq htop_lt htop_eq ⊢
-  have htop_limbs : Limbs64 1 [top] := ⟨rfl, fun z hz => by
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hz; subst hz; exact htop_lt⟩
-  refine ⟨limbs64_append hlo_limbs htop_limbs, ?_⟩
-  rw [evalSat_append, hlo_limbs.1]; dsimp only [evalSat]; rw [Nat.mul_zero, Nat.add_zero]
-  have hrhs_lt : evalSat acc + x * evalSat ys < 2 ^ 64 * W64Pow n := by
-    rw [Nat.mul_comm x (evalSat ys), Nat.mul_comm (2 ^ 64) (W64Pow n)]
-    have h1 : evalSat acc + evalSat ys * x < W64Pow n + W64Pow n * x :=
-      Nat.add_lt_add_of_lt_of_le (evalSat_lt_W64Pow hacc)
-        (Nat.mul_le_mul_right x (Nat.le_of_lt (evalSat_lt_W64Pow hys)))
-    have h2 : W64Pow n + W64Pow n * x ≤ W64Pow n * 2 ^ 64 := by
-      rw [Nat.add_comm, ← Nat.mul_succ]; exact Nat.mul_le_mul_left _ hx
-    exact Nat.lt_of_lt_of_le h1 h2
-  have halg : (evalSat lo + W64Pow n * top) + (2 ^ 64 * W64Pow n) * (k1 + k2) =
-      evalSat acc + x * evalSat ys := by
-    generalize (2 : Nat) ^ 64 = B at ht1_eq htop_eq ⊢
-    generalize W64Pow n = Wn at hlo_eq ⊢
-    clear hacc hx hys hmc hlo_limbs hh'_lt hc'_le ho'_le fa1 ht1_lt fa2 htop_lt
-      htop_limbs hrhs_lt
-    grind
-  exact drop_carry_lt halg hrhs_lt
-
-theorem mulAcc64_spec :
-    ∀ {k n : Nat} {acc xs ys : List Nat},
-      Limbs64 n acc → Limbs64 k xs → Limbs64 n ys →
-      Limbs64 (k + n) (mulAcc64 acc xs ys) ∧
-      evalSat (mulAcc64 acc xs ys) = evalSat acc + evalSat xs * evalSat ys
-  | 0, _, acc, [], _, hacc, _, _ => by
-    dsimp only [mulAcc64, evalSat]
-    rw [Nat.zero_add, Nat.zero_mul, Nat.add_zero]
-    exact ⟨hacc, rfl⟩
-  | 0, _, _, _ :: _, _, _, ⟨hlen, _⟩, _ => by simp at hlen
-  | _ + 1, _, _, [], _, _, ⟨hlen, _⟩, _ => by simp at hlen
-  | k + 1, n, acc, x :: xs, ys, hacc, ⟨hlx, hbx⟩, hys => by
-    have hx : x < 2 ^ 64 := hbx x (.head _)
-    have hxs : Limbs64 k xs := ⟨Nat.succ.inj hlx, fun z hz => hbx z (.tail _ hz)⟩
-    dsimp only [mulAcc64]
-    have ⟨hrow_limbs, hrow_eq⟩ := macRow64_spec hacc hx hys
-    rcases hrow_cases : macRow64 acc x ys with _ | ⟨r0, rtail⟩
-    · rw [hrow_cases] at hrow_limbs; exact absurd hrow_limbs.1 (by simp)
-    · rw [hrow_cases] at hrow_limbs hrow_eq
-      have hr0 : r0 < 2 ^ 64 := hrow_limbs.2 r0 (.head _)
-      have hrtail_limbs : Limbs64 n rtail :=
-        ⟨by have := hrow_limbs.1; simp at this; omega, fun z hz => hrow_limbs.2 z (.tail _ hz)⟩
-      have ⟨hrec_limbs, hrec_eq⟩ := mulAcc64_spec hrtail_limbs hxs hys
-      dsimp only [limb, List.getD, List.getElem?_cons_zero, Option.getD, List.tail_cons]
-      refine ⟨⟨by simp [hrec_limbs.1]; omega, fun z hz => ?_⟩, ?_⟩
-      · rcases List.mem_cons.mp hz with rfl | hmem
-        · exact hr0
-        · exact hrec_limbs.2 z hmem
-      · dsimp only [evalSat] at hrow_eq ⊢
-        rw [hrec_eq]
-        generalize (2 : Nat) ^ 64 = B at hrow_eq ⊢
-        clear hacc hlx hbx hys hx hxs hrow_cases hr0 hrow_limbs hrtail_limbs hrec_limbs hrec_eq
-        grind
-
-theorem mul6x6_spec {a b : List Nat} (ha : Limbs64 6 a) (hb : Limbs64 6 b) :
-    Limbs64 12 (mul6x6 a b) ∧ evalSat (mul6x6 a b) = evalSat a * evalSat b := by
-  dsimp only [mul6x6]; rw [take_of_limbs64 ha, take_of_limbs64 hb]
-  have hz : Limbs64 6 [0, 0, 0, 0, 0, 0] := ⟨rfl, fun x hx => by
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
-    rcases hx with rfl | rfl | rfl | rfl | rfl | rfl <;> decide⟩
-  have ⟨hl, heq⟩ := mulAcc64_spec hz ha hb
-  have hz_ev : evalSat [0, 0, 0, 0, 0, 0] = 0 := by decide
-  rw [hz_ev, Nat.zero_add] at heq
-  exact ⟨hl, heq⟩
+export SatLimbMath (evalSat_nil evalSat_cons evalSat_append limbs64_append limbs64_take
+  limbs64_drop take_of_limbs64 evalSat_lt_W64Pow eq_of_limbs64_evalSat_eq mulSplit64_spec
+  mulSplit64_hi_lt addCarry64_spec addCarry64_carry_le_one subBorrow64_spec addChain64_spec
+  subChain64_spec subChain64_borrow_iff selectChain64_eq macChain64_spec macRow64_spec
+  mulAcc64_spec mul6x6_spec)
 
 /-! ## 5. NIST P-384 `6×64` Montgomery Reduction & Field Theorems (`<= std3`) -/
 
@@ -823,12 +394,6 @@ theorem limbs64_p384Limbs : Limbs64 6 p384Limbs := ⟨rfl, fun x hx => by
 theorem limbs64_p384R2Limbs : Limbs64 6 p384R2Limbs := ⟨rfl, fun x hx => by
   simp only [p384R2Limbs, List.mem_cons, List.not_mem_nil, or_false] at hx
   rcases hx with rfl | rfl | rfl | rfl | rfl | rfl <;> decide⟩
-
-private theorem mul_mod_idemp_r (a b n : Nat) : (a * (b % n)) % n = (a * b) % n := by
-  rw [Nat.mul_mod, Nat.mod_mod, ← Nat.mul_mod]
-
-private theorem mul_mod_idemp_l (a b n : Nat) : ((a % n) * b) % n = (a * b) % n := by
-  rw [Nat.mul_mod, Nat.mod_mod, ← Nat.mul_mod]
 
 /-- Headline theorem: zero-`mulx` shift-and-add P-384 Montgomery quotient clears low `64` bits. -/
 theorem p384_mont_quot_spec {u0 : Nat} (_hu0 : u0 < 2 ^ 64) :
@@ -1133,7 +698,7 @@ theorem p384_mont_reduce_correct {t : List Nat} (ht : Limbs64 12 t) :
   have ⟨hs6_l, q, hq_lt, hs6_eq⟩ := p384MontLoop_spec hs0_l htHi6
   rw [W64Pow_6_eq_R384] at hq_lt hs6_eq
   have ht_split : evalSat t = evalSat (t.take 6) + R384 * evalSat (t.drop 6) := by
-    conv => lhs; rw [← take_append_drop 6 t]
+    conv => lhs; rw [← List.take_append_drop 6 t]
     rw [evalSat_append, htLo6.1, W64Pow_6_eq_R384]
   rw [hs0_ev, ← ht_split] at hs6_eq
   generalize p384MontLoop (t.take 6 ++ [0]) (t.drop 6) = s6 at hs6_l hs6_eq ⊢
@@ -1159,29 +724,6 @@ theorem p384_mont_reduce_correct {t : List Nat} (ht : Limbs64 12 t) :
     have hcap : (R384 - 2 ^ 128) * (R384 - 2 ^ 128) + p384 * (R384 - 1) <
         R384 * (2 * p384) := by decide
     exact Nat.lt_of_le_of_lt (Nat.add_le_add ht_sq hqp) hcap
-
-private theorem wbw_combined_bound {acc ai b q P B : Nat}
-    (hacc : acc < 2 * P) (hai : ai < B) (hb : b < P) (hq : q < B) (hB : 2 ≤ B) :
-    (acc + ai * b) + q * P < B * (2 * P) := by
-  have hP : 0 < P := Nat.zero_lt_of_lt hb
-  have h1 : ai * b ≤ (B - 1) * (P - 1) :=
-    Nat.mul_le_mul (Nat.le_pred_of_lt hai) (Nat.le_pred_of_lt hb)
-  have h2 : q * P ≤ (B - 1) * P := Nat.mul_le_mul_right P (Nat.le_pred_of_lt hq)
-  obtain ⟨k, rfl⟩ : ∃ k, B = k + 2 := ⟨B - 2, by omega⟩
-  obtain ⟨m, rfl⟩ : ∃ m, P = m + 1 := ⟨P - 1, by omega⟩
-  simp only [Nat.add_sub_cancel] at h1 h2
-  have hsum : (acc + ai * b) + q * (m + 1) ≤
-      (2 * (m + 1) - 1) + (k + 1) * m + (k + 1) * (m + 1) :=
-    Nat.add_le_add (Nat.add_le_add (Nat.le_pred_of_lt hacc) h1) h2
-  have hlt : (2 * (m + 1) - 1) + (k + 1) * m + (k + 1) * (m + 1) <
-      (k + 2) * (2 * (m + 1)) := by
-    have hsub : 2 * (m + 1) - 1 = 2 * m + 1 := by omega
-    rw [hsub]
-    have heq : (2 * m + 1) + (k + 1) * m + (k + 1) * (m + 1) + (k + 2) =
-        (k + 2) * (2 * (m + 1)) := by
-      clear hacc hai hb hq hB hP h1 h2 hsum hsub; grind
-    omega
-  exact Nat.lt_of_le_of_lt hsum hlt
 
 theorem p384AddMulLimb_spec {acc b : List Nat} {ai : Nat}
     (hacc : Limbs64 7 acc) (hai : ai < 2 ^ 64) (hb : Limbs64 6 b) :

@@ -123,7 +123,7 @@ public theorem zero_wasm_loop_zeros_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
     have hmul : (i * 8#64) = BitVec.ofNat 64 (8 * i.toNat) :=
       LeanQbe.T.DetGrind.bv64_mul8_eq_ofNat
     c0_hstep; c0_hstep
-    rw [hmul]
+    erw [hmul]
     refine FC.Head.head_wp_store rfl rfl (store_array64 0#64 hi_lt hmx) fun _ hmx' => ?_
     c0_hstraight
     have hi1_le : (i + 1#64).toNat ≤ 2048 := by rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega

@@ -332,21 +332,10 @@ private theorem enumVal_no_4_in_3 (base d : String)
   apply splitFirstChars_none_of_forall
   intro i hi heq
   match i with
-  | 0 =>
-    have h0 := congrArg (·[4]?) heq
-    simp at h0
-  | 1 =>
-    have h0 := congrArg (·[3]?) heq
-    simp at h0
-  | 2 =>
-    have h0 := congrArg (·[2]?) heq
-    simp at h0
-  | 3 =>
-    have h0 := congrArg (·[0]?) heq
-    simp at h0
-  | 4 =>
-    have h0 := congrArg (·[0]?) heq
-    simp at h0
+  | 0 => exact absurd (congrArg (·[4]?) heq) (by simp)
+  | 1 => exact absurd (congrArg (·[3]?) heq) (by simp)
+  | 2 => exact absurd (congrArg (·[2]?) heq) (by simp)
+  | 3 | 4 => exact absurd (congrArg (·[0]?) heq) (by simp)
   | j + 5 =>
     have hsub : (('/' :: '/' :: '/' :: '<' :: ' ' :: d.toList).drop (j + 5)).take 5 =
         (d.toList.drop j).take 5 := by simp
@@ -669,83 +658,49 @@ public theorem parseMetaEnumLine_val (e : EnumVal) (he : EnumValWf e) :
     exact ⟨hcan, hno1, hno2, hts1, hts2⟩
   rcases e with ⟨nm, val, doc, dbl⟩
   dsimp only at hn hnk hn1 hn2 hv hd hnone
-  cases val with
+  let base := match val with | none => nm | some v => nm ++ " " ++ v
+  let btoks := match val with | none => [nm] | some v => [nm, v]
+  have hbt : btoks = [nm] ∨ (∃ x, val = some x ∧ btoks = [nm, x]) := by
+    cases val with | none => exact Or.inl rfl | some v => exact Or.inr ⟨v, rfl, rfl⟩
+  have hbw : base = joinWith " " btoks := by cases val <;> rfl
+  obtain ⟨hcanB, hnoB3, hnoB4, htsB1, htsB2⟩ := hbase_props base btoks hbw hbt
+  have hpretty : prettyEnumVal ⟨nm, val, doc, dbl⟩ = match doc with
+      | none => base
+      | some d => base ++ (if dbl then " ///<< " else " ///< ") ++ d := by
+    cases val <;> cases doc <;> cases dbl <;> rfl
+  rw [hpretty]
+  cases doc with
   | none =>
-    obtain ⟨hcanB, hnoB3, hnoB4, htsB1, htsB2⟩ :=
-      hbase_props nm [nm] rfl (Or.inl rfl)
-    cases doc with
+    have hdbl := hnone rfl; subst hdbl
+    refine ⟨?_, hcanB⟩
+    unfold parseMetaEnumLine
+    cases val with
     | none =>
-      have hdbl := hnone rfl; subst hdbl
-      refine ⟨?_, hcanB⟩
-      unfold prettyEnumVal parseMetaEnumLine
-      simp only [hnoB4, hnoB3, htsB1, parseMetaDir_not_key hnk [], hnk,
+      simp only [hnoB4, hnoB3, htsB1, btoks, parseMetaDir_not_key hnk [], hnk,
         Bool.false_eq_true, ↓reduceIte]
-    | some d =>
-      obtain ⟨hd_ne, hd_hash, hd_nl, hd_cr, hd_trim, hd_bs, _, hd4⟩ := hd d rfl
-      cases dbl with
-      | true =>
-        refine ⟨?_, canonicalLine_enumVal_doc nm d " ///<< " hcanB (Or.inl rfl)
-          ⟨hd_ne, hd_hash, hd_nl, hd_cr, hd_trim, hd_bs⟩⟩
-        unfold prettyEnumVal parseMetaEnumLine
-        simp only [↓reduceIte]
-        have hhit := splitFirstStr_hit_doc "///<<" nm d hsep1 hnoB4
-        have hstr : nm ++ " ///<< " ++ d = nm ++ " " ++ "///<<" ++ " " ++ d := by
-          simp [String.append_assoc]
-        rw [hstr, hhit]
-        dsimp only
-        rw [htsB2, trimAscii_space_doc d hd_trim]
-      | false =>
-        refine ⟨?_, canonicalLine_enumVal_doc nm d " ///< " hcanB (Or.inr rfl)
-          ⟨hd_ne, hd_hash, hd_nl, hd_cr, hd_trim, hd_bs⟩⟩
-        unfold prettyEnumVal parseMetaEnumLine
-        simp only [Bool.false_eq_true, ↓reduceIte]
-        have hno4 := enumVal_no_4_in_3 nm d hnoB4 hd4
-        have hhit := splitFirstStr_hit_doc "///<" nm d hsep2 hnoB3
-        have hstr : nm ++ " ///< " ++ d = nm ++ " " ++ "///<" ++ " " ++ d := by
-          simp [String.append_assoc]
-        rw [hno4]
-        dsimp only
-        rw [hstr, hhit]
-        dsimp only
-        rw [htsB2, trimAscii_space_doc d hd_trim]
-  | some v =>
-    obtain ⟨hcanB, hnoB3, hnoB4, htsB1, htsB2⟩ :=
-      hbase_props (nm ++ " " ++ v) [nm, v] rfl (Or.inr ⟨v, rfl, rfl⟩)
-    cases doc with
-    | none =>
-      have hdbl := hnone rfl; subst hdbl
-      refine ⟨?_, hcanB⟩
-      unfold prettyEnumVal parseMetaEnumLine
-      simp only [hnoB4, hnoB3, htsB1, parseMetaDir_not_key hnk [v], hnk,
+    | some v =>
+      simp only [hnoB4, hnoB3, htsB1, btoks, parseMetaDir_not_key hnk [v], hnk,
         Bool.false_eq_true, ↓reduceIte]
-    | some d =>
-      obtain ⟨hd_ne, hd_hash, hd_nl, hd_cr, hd_trim, hd_bs, _, hd4⟩ := hd d rfl
-      cases dbl with
-      | true =>
-        refine ⟨?_, canonicalLine_enumVal_doc (nm ++ " " ++ v) d " ///<< " hcanB (Or.inl rfl)
-          ⟨hd_ne, hd_hash, hd_nl, hd_cr, hd_trim, hd_bs⟩⟩
-        unfold prettyEnumVal parseMetaEnumLine
-        simp only [↓reduceIte]
-        have hhit := splitFirstStr_hit_doc "///<<" (nm ++ " " ++ v) d hsep1 hnoB4
-        have hstr : (nm ++ " " ++ v) ++ " ///<< " ++ d =
-            (nm ++ " " ++ v) ++ " " ++ "///<<" ++ " " ++ d := by simp [String.append_assoc]
-        rw [hstr, hhit]
-        dsimp only
-        rw [htsB2, trimAscii_space_doc d hd_trim]
-      | false =>
-        refine ⟨?_, canonicalLine_enumVal_doc (nm ++ " " ++ v) d " ///< " hcanB (Or.inr rfl)
-          ⟨hd_ne, hd_hash, hd_nl, hd_cr, hd_trim, hd_bs⟩⟩
-        unfold prettyEnumVal parseMetaEnumLine
-        simp only [Bool.false_eq_true, ↓reduceIte]
-        have hno4 := enumVal_no_4_in_3 (nm ++ " " ++ v) d hnoB4 hd4
-        have hhit := splitFirstStr_hit_doc "///<" (nm ++ " " ++ v) d hsep2 hnoB3
-        have hstr : (nm ++ " " ++ v) ++ " ///< " ++ d =
-            (nm ++ " " ++ v) ++ " " ++ "///<" ++ " " ++ d := by simp [String.append_assoc]
-        rw [hno4]
-        dsimp only
-        rw [hstr, hhit]
-        dsimp only
-        rw [htsB2, trimAscii_space_doc d hd_trim]
+  | some d =>
+    obtain ⟨hd_ne, hd_hash, hd_nl, hd_cr, hd_trim, hd_bs, _, hd4⟩ := hd d rfl
+    cases dbl with
+    | true =>
+      refine ⟨?_, canonicalLine_enumVal_doc base d " ///<< " hcanB (Or.inl rfl)
+        ⟨hd_ne, hd_hash, hd_nl, hd_cr, hd_trim, hd_bs⟩⟩
+      unfold parseMetaEnumLine; simp only [↓reduceIte]
+      have hstr : base ++ " ///<< " ++ d = base ++ " " ++ "///<<" ++ " " ++ d := by
+        simp [String.append_assoc]
+      rw [hstr, splitFirstStr_hit_doc "///<<" base d hsep1 hnoB4]; dsimp only
+      rw [htsB2, trimAscii_space_doc d hd_trim]; cases val <;> rfl
+    | false =>
+      refine ⟨?_, canonicalLine_enumVal_doc base d " ///< " hcanB (Or.inr rfl)
+        ⟨hd_ne, hd_hash, hd_nl, hd_cr, hd_trim, hd_bs⟩⟩
+      unfold parseMetaEnumLine; simp only [Bool.false_eq_true, ↓reduceIte]
+      have hstr : base ++ " ///< " ++ d = base ++ " " ++ "///<" ++ " " ++ d := by
+        simp [String.append_assoc]
+      rw [enumVal_no_4_in_3 base d hnoB4 hd4]; dsimp only
+      rw [hstr, splitFirstStr_hit_doc "///<" base d hsep2 hnoB3]; dsimp only
+      rw [htsB2, trimAscii_space_doc d hd_trim]; cases val <;> rfl
 
 public theorem parseMetaEnum_pretty (m : MetaEnum) (hm : MetaEnumWf m) :
     parseMetaEnum (prettyMetaEnum m) = .ok m := by

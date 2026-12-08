@@ -7,7 +7,9 @@ module
 import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.FastInterp.MemLemmas
 import LeanQbe.T.FastInterp.LayoutLemmas
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.FastInterp.Mem
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Linear Memory & Deterministic Layout Tests (`LeanQbeTest.T.FastInterpMemTest`)
@@ -192,29 +194,29 @@ private def layoutRoundTrip : Bool :=
 #guard layoutRoundTrip == true
 
 -- 5. Axiom footprint checks (`<= std3`)
-#print axioms LeanQbe.T.FastInterp.ld1_eq_spec
-#print axioms LeanQbe.T.FastInterp.ld2_eq_spec
-#print axioms LeanQbe.T.FastInterp.ld4_eq_spec
-#print axioms LeanQbe.T.FastInterp.ld8_eq_spec
-#print axioms LeanQbe.T.FastInterp.st1_eq_spec
-#print axioms LeanQbe.T.FastInterp.st2_eq_spec
-#print axioms LeanQbe.T.FastInterp.st4_eq_spec
-#print axioms LeanQbe.T.FastInterp.st8_eq_spec
-#print axioms LeanQbe.T.FastInterp.memRefines_loadBytes
-#print axioms LeanQbe.T.FastInterp.memRefines_loadVal_bounds
-#print axioms LeanQbe.T.FastInterp.ld1_of_loadVal
-#print axioms LeanQbe.T.FastInterp.ld2_of_loadVal
-#print axioms LeanQbe.T.FastInterp.ld4_of_loadVal
-#print axioms LeanQbe.T.FastInterp.ld8_of_loadVal
-#print axioms LeanQbe.T.FastInterp.ldK_of_loadVal_bits
-#print axioms LeanQbe.T.FastInterp.ldBool_of_loadVal
-#print axioms LeanQbe.T.FastInterp.memRefines_storeMem_bounds
-#print axioms LeanQbe.T.FastInterp.st1_of_storeMem
-#print axioms LeanQbe.T.FastInterp.st2_of_storeMem
-#print axioms LeanQbe.T.FastInterp.st4_of_storeMem
-#print axioms LeanQbe.T.FastInterp.st8_of_storeMem
-#print axioms LeanQbe.T.FastInterp.layout_sep
-#print axioms LeanQbe.T.FastInterp.initMem_refines
-#print axioms LeanQbe.T.FastInterp.extractOut_of_loadBytes
+#assert_std3 LeanQbe.T.FastInterp.ld1_eq_spec
+#assert_std3 LeanQbe.T.FastInterp.ld2_eq_spec
+#assert_std3 LeanQbe.T.FastInterp.ld4_eq_spec
+#assert_std3 LeanQbe.T.FastInterp.ld8_eq_spec
+#assert_std3 LeanQbe.T.FastInterp.st1_eq_spec
+#assert_std3 LeanQbe.T.FastInterp.st2_eq_spec
+#assert_std3 LeanQbe.T.FastInterp.st4_eq_spec
+#assert_std3 LeanQbe.T.FastInterp.st8_eq_spec
+#assert_std3 LeanQbe.T.FastInterp.ld1_of_loadVal
+#assert_std3 LeanQbe.T.FastInterp.ld2_of_loadVal
+#assert_std3 LeanQbe.T.FastInterp.ld4_of_loadVal
+#assert_std3 LeanQbe.T.FastInterp.ld8_of_loadVal
+#assert_std3 LeanQbe.T.FastInterp.ldK_of_loadVal_bits
+#assert_std3 LeanQbe.T.FastInterp.ldBool_of_loadVal
+#assert_std3 LeanQbe.T.FastInterp.st1_of_storeMem
+#assert_std3 LeanQbe.T.FastInterp.st2_of_storeMem
+#assert_std3 LeanQbe.T.FastInterp.st4_of_storeMem
+#assert_std3 LeanQbe.T.FastInterp.st8_of_storeMem
+#assert_std3 LeanQbe.T.FastInterp.layout_sep
+#assert_std3 LeanQbe.T.FastInterp.initMem_refines
+#assert_std3 LeanQbe.T.FastInterp.extractOut_of_loadBytes
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``LeanQbe.T.FastInterp.memRefines_loadBytes, ``LeanQbe.T.FastInterp.memRefines_loadVal_bounds,
+  ``LeanQbe.T.FastInterp.memRefines_storeMem_bounds]
 end LeanQbeTest.T.FastInterpMemTest

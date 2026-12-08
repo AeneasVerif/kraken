@@ -453,8 +453,7 @@ private theorem preSweep_wp (Γ : Env) (hNext : Γ.Has "kissat_arena_next" arena
                   · ftactic =>
                       exact hB (p, cnt, gw, false) m ⟨rfl, hp_le, fun h => absurd h (by decide)⟩
                   · ftactic =>
-                      simp only [har_0, har_2] at *
-                      rw [show p % 2 ^ 64 % 2 ^ 32 = p by omega, show p % 2 ^ 64 = p by omega] at *
+                      simp only [har_2, show p % 2 ^ 64 = p by omega] at *
                       have hnp_mod32 : arenaNextOff vs.arena h.arena_len.toNat p % 2 ^ 32 % 2 ^ 64 =
                           arenaNextOff vs.arena h.arena_len.toNat p := by
                         rw [Nat.mod_eq_of_lt hnp_lt32, Nat.mod_eq_of_lt (by omega)]

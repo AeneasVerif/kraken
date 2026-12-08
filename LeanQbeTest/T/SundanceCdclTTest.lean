@@ -18,6 +18,7 @@ import LeanQbe.T.FastInterp.Compile
 import LeanQbe.T.FastInterp.Fuse
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
+import LeanQbeTest.T.Common.StrUtil
 meta import Lean.Elab.Command
 meta import LeanQbe.T.Examples.Sundance.Src.Egraph
 meta import LeanQbe.T.Examples.Sundance.Src.ProofForest
@@ -34,6 +35,7 @@ meta import LeanQbe.T.FastInterp.Fuse
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
 meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbeTest.T.Common.StrUtil
 
 /-!
 # Sundance Phase-1 `P1-3` CDCL(T) + Undo-Trail E-Graph + ProofForest + Ematch + DT/Quant Test Suite
@@ -492,6 +494,102 @@ extern \"C\" u64 scen_quant_skolem_multitrig(u8 * arena, u64 arena_cap,
   return (static_cast<u64>(clen) << 32ULL) | rc;
 }
 
+// Scenario 7 (S4-10): Nested quantifier subst, shadowing, capture-avoidance, & quant_register
+extern \"C\" u64 scen_nested_quant_subst(u8 * arena, u64 arena_cap) {
+  u64 h = sundance_cdclt_init(arena, arena_cap, 64u, 64u, 128u);
+  if (h == 0ULL) { return 0ULL; }
+  CdclTState * st = reinterpret_cast<CdclTState *>(h);
+  DagView * d = st->dag;
+  u32 b_sort = d->bool_sort;
+  u32 u_sort = sundance_cdclt_add_sort(h, SORT_USORT, 0u, 0u);
+
+  st->scratch_tids[0u] = u_sort;
+  st->scratch_tids[1u] = u_sort;
+  u32 sym_c = sundance_cdclt_add_sym(h, SYM_FUN, 0u, u_sort, nullptr);
+  u32 sym_f = sundance_cdclt_add_sym(h, SYM_FUN, 1u, u_sort, st->scratch_tids);
+  u32 sym_p = sundance_cdclt_add_sym(h, SYM_FUN, 1u, b_sort, st->scratch_tids);
+  u32 sym_q = sundance_cdclt_add_sym(h, SYM_FUN, 1u, b_sort, st->scratch_tids);
+  u32 sym_r = sundance_cdclt_add_sym(h, SYM_FUN, 2u, b_sort, st->scratch_tids);
+
+  u32 tc = sundance_cdclt_mk_app(h, sym_c, nullptr, 0u, u_sort);
+  u32 vx = sundance_cdclt_add_sym(h, SYM_VAR, 0u, u_sort, nullptr);
+  u32 vy = sundance_cdclt_add_sym(h, SYM_VAR, 0u, u_sort, nullptr);
+  u32 vz = sundance_cdclt_add_sym(h, SYM_VAR, 0u, u_sort, nullptr);
+  u32 tx = dag_mk_node(d, OP_SYM_REF, AR_SYM_REF, vx, 0u, u_sort);
+  u32 ty = dag_mk_node(d, OP_SYM_REF, AR_SYM_REF, vy, 0u, u_sort);
+  u32 tz = dag_mk_node(d, OP_SYM_REF, AR_SYM_REF, vz, 0u, u_sort);
+
+  // Build R(x, y) and nested q_ry = (forall [ty] R(x, y)), plus expected (forall [ty] R(c, y)).
+  st->scratch_tids[0u] = tx; st->scratch_tids[1u] = ty;
+  u32 r_xy = dag_mk_sym_app(d, sym_r, st->scratch_tids, 2u, b_sort);
+  u32 poff1 = d->n_pool;
+  d->pool[poff1 + 0u] = ty; d->pool[poff1 + 1u] = r_xy; d->n_pool = poff1 + 2u;
+  u32 q_ry = dag_mk_node(d, OP_FORALL, AR_POOLED, poff1, 2u, b_sort);
+
+  // Verify quant_register decodes canonical .varSym NodeId binder pool entries!
+  i32 qlit = sundance_cdclt_new_bool_var(h);
+  if (quant_register(st->dq, d, st->eg, st->em, q_ry, qlit) == CPC_NONE_ID) { return 101ULL; }
+
+  st->scratch_tids[0u] = tc; st->scratch_tids[1u] = ty;
+  u32 r_cy = dag_mk_sym_app(d, sym_r, st->scratch_tids, 2u, b_sort);
+  u32 poff2 = d->n_pool;
+  d->pool[poff2 + 0u] = ty; d->pool[poff2 + 1u] = r_cy; d->n_pool = poff2 + 2u;
+  u32 exp_q_rcy = dag_mk_node(d, OP_FORALL, AR_POOLED, poff2, 2u, b_sort);
+
+  // Case A: Non-shadowed nested substitution (forall y. R(x, y))[x := c] == (forall y. R(c, y))!
+  st->scratch_tids[0u] = vx; st->scratch_tids[1u] = tc;
+  u32 got_a = dag_subst_iterative(st->dq, d, q_ry, st->scratch_tids, st->scratch_tids + 1u, 1u);
+  if (got_a != exp_q_rcy) { return 102ULL; }
+
+  // Case B: Shadowed nested quantifier (P(x) && forall x. Q(x))[x := c] == (P(c) && forall x. Q(x))
+  st->scratch_tids[0u] = tx;
+  u32 p_x = dag_mk_sym_app(d, sym_p, st->scratch_tids, 1u, b_sort);
+  u32 q_x = dag_mk_sym_app(d, sym_q, st->scratch_tids, 1u, b_sort);
+  u32 poff3 = d->n_pool;
+  d->pool[poff3 + 0u] = tx; d->pool[poff3 + 1u] = q_x; d->n_pool = poff3 + 2u;
+  u32 q_qx = dag_mk_node(d, OP_FORALL, AR_POOLED, poff3, 2u, b_sort);
+  u32 conj_x = sundance_cdclt_mk_and2_term(h, p_x, q_qx);
+
+  st->scratch_tids[0u] = tc;
+  u32 p_c = dag_mk_sym_app(d, sym_p, st->scratch_tids, 1u, b_sort);
+  u32 exp_conj = sundance_cdclt_mk_and2_term(h, p_c, q_qx);
+
+  st->scratch_tids[0u] = vx; st->scratch_tids[1u] = tc;
+  u32 got_b = dag_subst_iterative(st->dq, d, conj_x, st->scratch_tids, st->scratch_tids + 1u, 1u);
+  if (got_b != exp_conj) { return 103ULL; }
+
+  // Case C: Capture-avoiding alpha-renaming (forall y. R(x, y))[x := f(y)]!
+  // Must NOT capture free y in f(y); must produce (forall y'. R(f(y), y')) with fresh y' != vy!
+  st->scratch_tids[0u] = ty;
+  u32 f_y = dag_mk_sym_app(d, sym_f, st->scratch_tids, 1u, u_sort);
+  st->scratch_tids[0u] = vx; st->scratch_tids[1u] = f_y;
+  u32 got_c = dag_subst_iterative(st->dq, d, q_ry, st->scratch_tids, st->scratch_tids + 1u, 1u);
+  if (got_c == CPC_NONE_ID || got_c == q_ry) { return 104ULL; }
+  NodeRec const & q_cap = d->nodes[got_c];
+  if (node_op(q_cap) != OP_FORALL || node_ar(q_cap) != AR_POOLED || q_cap.a1 != 2u) {
+    return 105ULL;
+  }
+  u32 new_b_nd = d->pool[q_cap.a0 + 0u];
+  u32 new_body = d->pool[q_cap.a0 + 1u];
+  if (new_b_nd == ty || d->nodes[new_b_nd].a0 == vy) { return 106ULL; } // capture bug!
+  NodeRec const & nb = d->nodes[new_body];
+  if (node_op(nb) != OP_SYM_APP || nb.a1 != 3u || d->pool[nb.a0] != sym_r) { return 107ULL; }
+  if (d->pool[nb.a0 + 1u] != f_y || d->pool[nb.a0 + 2u] != new_b_nd) { return 108ULL; }
+
+  // Case D: Depth-3 active free outer variable (forall y. forall z. R(x, y))[x := c] fails closed!
+  u32 poff4 = d->n_pool;
+  d->pool[poff4 + 0u] = tz; d->pool[poff4 + 1u] = r_xy; d->n_pool = poff4 + 2u;
+  u32 q_inner_z = dag_mk_node(d, OP_FORALL, AR_POOLED, poff4, 2u, b_sort);
+  u32 poff5 = d->n_pool;
+  d->pool[poff5 + 0u] = ty; d->pool[poff5 + 1u] = q_inner_z; d->n_pool = poff5 + 2u;
+  u32 q_depth3 = dag_mk_node(d, OP_FORALL, AR_POOLED, poff5, 2u, b_sort);
+  st->scratch_tids[0u] = vx; st->scratch_tids[1u] = tc;
+  u32 got_d = dag_subst_iterative(st->dq, d, q_depth3, st->scratch_tids, st->scratch_tids + 1u, 1u);
+  if (got_d != CPC_NONE_ID) { return 109ULL; }
+
+  return 77ULL;
+}
+
 } // namespace sundance
 "
 
@@ -705,6 +803,11 @@ private def runScen23Both (fn : Sym) (arenaCap : Nat) (extraArg? : Option UInt32
     throw (IO.userError "scen_quant_skolem_multitrig CC01 parity mismatch!")
   verifyCc01Bytes "scen_quant_skolem_multitrig CC01" cc6BA 1
 
+  -- 7. Scenario 7 (S4-10): Nested quantifier subst, shadowing & capture-avoiding alpha-rename
+  let rc7 ← runScen23Both "scen_nested_quant_subst" arenaSz none
+  unless rc7 == 77 do
+    throw (IO.userError s!"scen_nested_quant_subst expected 77, got {rc7}")
+
 /-! ## 4. `PrintC` C99 + `-fsanitize=address,undefined` 520+ Randomized `CC01` Fuzz Suite -/
 
 private def combinedC99Mod : LeanQbe.T.Module :=
@@ -719,11 +822,7 @@ private def expectOk {α : Type} (res : Except String α) : IO α :=
   | .ok a => pure a
   | .error e => throw (IO.userError e)
 
-private def runCmdChecked (exe : String) (args : Array String) : IO String := do
-  let out ← IO.Process.output { cmd := exe, args := args }
-  if out.exitCode != 0 then
-    throw (IO.userError s!"{exe} failed (exit {out.exitCode}):\n{out.stderr}\n{out.stdout}")
-  pure out.stdout
+open LeanQbeTest.T.Common.StrUtil (runCmdIO)
 
 private def asanStressDriverC : String := "
 #include <stdio.h>
@@ -793,6 +892,8 @@ int main(void) {
   ASSERT((r6 & 0xFFFFFFFFULL) == 20ULL && (r6 >> 32) >= 24ULL);
   ASSERT(cc_solve_bytes((uint64_t)(uintptr_t)out_buf, r6 >> 32, 0ULL, 0ULL,
                         (uint64_t)(uintptr_t)cc_work, 262144ULL) == 1ULL);
+
+  ASSERT(scen_nested_quant_subst((uint64_t)(uintptr_t)arena, arena_sz) == 77ULL);
 
   /* 2. 520 randomized QF_UF + 1..4-ary currying + multi-branch CDCL(T) backtrack fuzz cases! */
   uint64_t seed = 0xC0FFEE123456789BULL;
@@ -902,12 +1003,12 @@ int main(void) {
     IO.FS.writeFile hFile hSrc
     IO.FS.writeFile cFile cSrc
     IO.FS.writeFile drvFile asanStressDriverC
-    let _ ← runCmdChecked "/usr/bin/gcc"
+    let _ ← runCmdIO "/usr/bin/gcc"
       #[ "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror"
        , "-fsanitize=address,undefined", "-fno-sanitize-recover=all"
        , "-I", dir.toString, "-I", "LeanQbe/T/Runtime"
        , cFile.toString, drvFile.toString, "-o", binFile.toString ]
-    let out ← runCmdChecked binFile.toString #[]
+    let out ← runCmdIO binFile.toString #[]
     if !(out.splitOn "SUNDANCE_P1_3_ASAN_UBSAN_OK").length.beq 2 then
       throw (IO.userError s!"unexpected stress output: {out}")
   finally

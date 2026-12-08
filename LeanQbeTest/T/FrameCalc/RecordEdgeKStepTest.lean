@@ -13,7 +13,9 @@ import Kraken.AArch64.OmniSemantics
 import Kraken.AArch64.Parser
 import Kraken.AArch64.Semantics
 meta import Kraken.AArch64.Semantics
+meta import LeanQbeTest.T.Common.AxiomAudit
 import Kraken.AArch64.Sep
+import LeanQbe.T.Native.Std3Guard
 
 /-!
 # `c0_record_bytes!` Edge-Case & `KStep` Arm64 Evaluation Suite
@@ -743,50 +745,21 @@ theorem cross_module_pubpair_At_slice (a : BitVec 64) (p : FCRecordBytesTest.Pub
 
 /-! ## 7. Axiom audit (standard axioms only, zero `sorryAx`) -/
 
-#eval Lean.collectAxioms ``l1_roundtrip
-#eval Lean.collectAxioms ``l1_bytes_rt
-#eval Lean.collectAxioms ``l1_inj
-#eval Lean.collectAxioms ``l2_roundtrip
-#eval Lean.collectAxioms ``l2_bytes_rt
-#eval Lean.collectAxioms ``l2_inj
-#eval Lean.collectAxioms ``l3_roundtrip
-#eval Lean.collectAxioms ``l3_bytes_rt
-#eval Lean.collectAxioms ``l3_inj
-#eval Lean.collectAxioms ``odd_roundtrip
-#eval Lean.collectAxioms ``odd_bytes_rt
-#eval Lean.collectAxioms ``odd_inj
-#eval Lean.collectAxioms ``single_u16_roundtrip
-#eval Lean.collectAxioms ``single_u16_bytes_rt
-#eval Lean.collectAxioms ``single_u16_inj
-#eval Lean.collectAxioms ``l3_carve_l2
-#eval Lean.collectAxioms ``l3_carve_l1
-#eval Lean.collectAxioms ``l3_load_all_safe
-#eval Lean.collectAxioms ``l3_store_all_safe
-#eval Lean.collectAxioms ``l3_of_region_store_to_region
-#eval Lean.collectAxioms ``odd_load_all_safe
-#eval Lean.collectAxioms ``odd_store_all_safe
-#eval Lean.collectAxioms ``single_u16_load_safe
-#eval Lean.collectAxioms ``single_u16_store_safe
-#eval Lean.collectAxioms ``arm_ldr_str_correct
-#eval Lean.collectAxioms ``arm_ldr_kframe_preserves_egraph
-#eval Lean.collectAxioms ``arm_x0_ldr_str_correct
-#eval Lean.collectAxioms ``arm_stp_ldp_correct
-#eval Lean.collectAxioms ``arm_str_w_correct
-#eval Lean.collectAxioms ``subfield_byte_store_safe
-#eval Lean.collectAxioms ``merge_two_records_to_region
-#eval Lean.collectAxioms ``good_inj
-#eval Lean.collectAxioms ``kwrec_inj
-#eval Lean.collectAxioms ``user_pad0_read_safe
-#eval Lean.collectAxioms ``cross_module_pubpair_slice_and_region
-#eval Lean.collectAxioms ``cross_module_pubpair_set_fst_eq
-#eval Lean.collectAxioms ``cross_module_pubpair_unfold_toBytes
-#eval Lean.collectAxioms ``cross_module_pubpair_unfold_fromBytes
-#eval Lean.collectAxioms ``fwd_load_safe
-#eval Lean.collectAxioms ``fwd_store_safe
-#eval Lean.collectAxioms ``wrap_one_load_safe
-#eval Lean.collectAxioms ``wrap_one_store_safe
-#eval Lean.collectAxioms ``outer_one_load_safe
-#eval Lean.collectAxioms ``outer_one_store_safe
-#eval Lean.collectAxioms ``cross_module_pubpair_At_slice
+#assert_std3 l1_roundtrip
+#assert_std3 l1_bytes_rt
+#assert_std3 l1_inj
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``l2_roundtrip, ``l2_bytes_rt, ``l2_inj, ``l3_roundtrip, ``l3_bytes_rt, ``l3_inj,
+  ``odd_roundtrip, ``odd_bytes_rt, ``odd_inj, ``single_u16_roundtrip, ``single_u16_bytes_rt,
+  ``single_u16_inj, ``l3_carve_l2, ``l3_carve_l1, ``l3_load_all_safe, ``l3_store_all_safe,
+  ``l3_of_region_store_to_region, ``odd_load_all_safe, ``odd_store_all_safe,
+  ``single_u16_load_safe, ``single_u16_store_safe, ``arm_ldr_str_correct,
+  ``arm_ldr_kframe_preserves_egraph, ``arm_x0_ldr_str_correct, ``arm_stp_ldp_correct,
+  ``arm_str_w_correct, ``subfield_byte_store_safe, ``merge_two_records_to_region, ``good_inj,
+  ``kwrec_inj, ``user_pad0_read_safe, ``cross_module_pubpair_slice_and_region,
+  ``cross_module_pubpair_set_fst_eq, ``cross_module_pubpair_unfold_toBytes,
+  ``cross_module_pubpair_unfold_fromBytes, ``fwd_load_safe, ``fwd_store_safe,
+  ``wrap_one_load_safe, ``wrap_one_store_safe, ``outer_one_load_safe, ``outer_one_store_safe,
+  ``cross_module_pubpair_At_slice]
 
 end FCRecordEdgeKStepTest

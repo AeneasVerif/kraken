@@ -4,6 +4,8 @@ import LeanQbe.T.FoldLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Rules
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
 
 /-!
 # Tests of `LeanQbe.T.Fold`
@@ -439,9 +441,9 @@ theorem selectFoldProg_fold_spec (Γ : Env) (c a b : Bool) (m : Mem 64) :
   wp_unfold
   cases c <;> simp
 
-#print axioms LeanQbe.T.FoldTest.invSelectProg_fold_spec
-#print axioms LeanQbe.T.FoldTest.bswapBadProg_fold_wf
-#print axioms LeanQbe.T.FoldTest.shiftExtProg_fold_spec
-#print axioms LeanQbe.T.FoldTest.selectFoldProg_fold_spec
+#assert_std3 LeanQbe.T.FoldTest.invSelectProg_fold_spec
+#assert_std3 LeanQbe.T.FoldTest.bswapBadProg_fold_wf
+#assert_std3 LeanQbe.T.FoldTest.shiftExtProg_fold_spec
+#assert_std3 LeanQbe.T.FoldTest.selectFoldProg_fold_spec
 
 end LeanQbe.T.FoldTest

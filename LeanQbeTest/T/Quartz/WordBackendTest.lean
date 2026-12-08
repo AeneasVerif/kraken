@@ -54,6 +54,7 @@ meta import LeanQbe.T.Examples.Quartz.Backend.FastEncode
 meta import LeanQbe.T.Examples.Quartz.Backend.FastLower
 meta import LeanQbe.T.Examples.Quartz.Backend.CecBridge
 meta import LeanQbe.T.Examples.Quartz.Backend.PdrBridge
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # End-to-End Tests & `<= std3` Axiom Audits for `Quartz.Backend` (`WordBackendTest`)
@@ -622,37 +623,35 @@ private def fastEncodeShardedRoundTripOk : Bool :=
 #assert_std3 LeanQbe.T.Examples.Quartz.Backend.unpackBits_packBits
 #assert_std3 LeanQbe.T.Examples.Quartz.Backend.packBits_unpackBits
 #assert_std3 LeanQbe.T.Examples.Quartz.Backend.ResetSpec.toLatchResets_initOk
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.WordModule.toSeqCircuit_stateAt
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.WordModule.toSeqCircuit_runTrace_snd
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.compileWordToAigSeq_sound
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.compileWordToAig19_sound
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.toList_sbConcat
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.toList_encodeAigerSeqSized
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.toList_encodeCecProbSized
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.fastCompileWordRange_eq
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.fastCheckElabWf_sound
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.fastLowerElabToAig_eq
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.fastRevCompileWordToAigSeq_eq
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.fastRevCompileWordToAig19_eq
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.wordComb_eq_of_fraig
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.wordComb_eq_loweredNetlist_of_fraig
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.wordSeq_traceEquiv_elabNetlist_of_fraig
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.wordSeq_traceEquiv_loweredNetlist_of_fraig
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.wordSeq_eq_loweredNetlist_of_fraig
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.wordSeq_traceEquiv_from_reset_of_fd19Accept
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.wordComb_eq_of_ariscaMiter
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.wordMul_eq_of_ariscaUnsigned
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.wordSeq_badReachableAt_iff
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.wordSeq_safe_of_indInv
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.wordSeq_safe_of_indInv_cecAccept
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.wordSeq_nonInterference_of_miterEquiv
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.wordSeq_nonInterference_of_fraig
-#assert_std3 LeanQbe.T.Examples.Quartz.Backend.wordSeq_nonInterference_with_inv
-#assert_std3 evenCounter8_traceEquiv_netlist
-#assert_std3 evenCounter8_safe
-#assert_std3 mixedSecPipe_nonInterference
-#assert_std3 mul4Word_eq_impl
-#assert_std3 mul4Word_arisca_parse_roundtrip
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``LeanQbe.T.Examples.Quartz.Backend.WordModule.toSeqCircuit_stateAt,
+  ``LeanQbe.T.Examples.Quartz.Backend.WordModule.toSeqCircuit_runTrace_snd,
+  ``LeanQbe.T.Examples.Quartz.Backend.compileWordToAigSeq_sound,
+  ``LeanQbe.T.Examples.Quartz.Backend.compileWordToAig19_sound,
+  ``LeanQbe.T.Examples.Quartz.Backend.toList_sbConcat,
+  ``LeanQbe.T.Examples.Quartz.Backend.toList_encodeAigerSeqSized,
+  ``LeanQbe.T.Examples.Quartz.Backend.toList_encodeCecProbSized,
+  ``LeanQbe.T.Examples.Quartz.Backend.fastCompileWordRange_eq,
+  ``LeanQbe.T.Examples.Quartz.Backend.fastCheckElabWf_sound,
+  ``LeanQbe.T.Examples.Quartz.Backend.fastLowerElabToAig_eq,
+  ``LeanQbe.T.Examples.Quartz.Backend.fastRevCompileWordToAigSeq_eq,
+  ``LeanQbe.T.Examples.Quartz.Backend.fastRevCompileWordToAig19_eq,
+  ``LeanQbe.T.Examples.Quartz.Backend.wordComb_eq_of_fraig,
+  ``LeanQbe.T.Examples.Quartz.Backend.wordComb_eq_loweredNetlist_of_fraig,
+  ``LeanQbe.T.Examples.Quartz.Backend.wordSeq_traceEquiv_elabNetlist_of_fraig,
+  ``LeanQbe.T.Examples.Quartz.Backend.wordSeq_traceEquiv_loweredNetlist_of_fraig,
+  ``LeanQbe.T.Examples.Quartz.Backend.wordSeq_eq_loweredNetlist_of_fraig,
+  ``LeanQbe.T.Examples.Quartz.Backend.wordSeq_traceEquiv_from_reset_of_fd19Accept,
+  ``LeanQbe.T.Examples.Quartz.Backend.wordComb_eq_of_ariscaMiter,
+  ``LeanQbe.T.Examples.Quartz.Backend.wordMul_eq_of_ariscaUnsigned,
+  ``LeanQbe.T.Examples.Quartz.Backend.wordSeq_badReachableAt_iff,
+  ``LeanQbe.T.Examples.Quartz.Backend.wordSeq_safe_of_indInv,
+  ``LeanQbe.T.Examples.Quartz.Backend.wordSeq_safe_of_indInv_cecAccept,
+  ``LeanQbe.T.Examples.Quartz.Backend.wordSeq_nonInterference_of_miterEquiv,
+  ``LeanQbe.T.Examples.Quartz.Backend.wordSeq_nonInterference_of_fraig,
+  ``LeanQbe.T.Examples.Quartz.Backend.wordSeq_nonInterference_with_inv,
+  ``evenCounter8_traceEquiv_netlist, ``evenCounter8_safe, ``mixedSecPipe_nonInterference,
+  ``mul4Word_eq_impl, ``mul4Word_arisca_parse_roundtrip]
 
 end
 

@@ -5,6 +5,8 @@ import LeanQbeTest.T.FrameCalc.Budget
 import Kraken.AArch64.Sep
 import Kraken.AArch64.Semantics
 import Kraken.Tactics
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
 
 /-!
 # `framecalc` v2: port of v1 Kraken AArch64 goals (`FrameCalcArm64Test`)
@@ -79,10 +81,10 @@ theorem test_arm64_stp_straddling_stur (sp' : BitVec 64) (w0 w1 : List UInt8)
       mid.length = MemWidth.W32.bytes := by
   framecalc
 
-#eval Lean.collectAxioms ``test_arm64_ldpsw_pair_sym
-#eval Lean.collectAxioms ``test_arm64_neg_ldur
-#eval Lean.collectAxioms ``test_arm64_uxtw_ldr
-#eval Lean.collectAxioms ``test_arm64_sxtw_strh
-#eval Lean.collectAxioms ``test_arm64_stp_straddling_stur
+#assert_std3 test_arm64_ldpsw_pair_sym
+#assert_std3 test_arm64_neg_ldur
+#assert_std3 test_arm64_uxtw_ldr
+#assert_std3 test_arm64_sxtw_strh
+#assert_std3 test_arm64_stp_straddling_stur
 
 end FCV1Arm64Test

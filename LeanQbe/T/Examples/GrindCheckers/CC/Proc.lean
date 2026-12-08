@@ -5,11 +5,14 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.GrindCheckers.CC.Proofs3
+public import LeanQbe.T.Examples.GrindCheckers.Common.Encode
+public import LeanQbe.T.Exec.Abi
 public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.Native.InterpCodec
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.FastInterp.Entry
 public import LeanQbe.T.FastInterp.SlotAllocLemmas
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
@@ -42,8 +45,10 @@ namespace LeanQbe.T.Examples.GrindCheckers.CC
 universe u
 
 open Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.Native LeanQbe.T.FastInterp
+open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Exec LeanQbe.T.FastInterp
+open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC
+export Common (pushU32LE)
 
 /-! ## 1. Verified `QbeUnit` & `InterpRealization` -/
 
@@ -65,7 +70,7 @@ public theorem cc_solve_bytes_mem : cc_solve_bytes ∈ cc_module.fns := by
 /-- Byte-buffer C ABI for `cc_solve_bytes(prob, prob_len, cert, cert_len, work, work_len)`
 with one zero-initialized scratch buffer of `workLen` bytes and zero output reads (`outs = #[]`). -/
 @[expose] public def ccAbi (workLen : Nat := 4096) : NativeAbi :=
-  NativeAbi.ofArgs #[.ptr 0, .len 0, .ptr 1, .len 1, .scratchPtr 0, .scratchLen 0] #[workLen]
+  NativeAbi.buf2Work workLen
 
 /-- Decidable length-only arena domain (`prob_len + cert_len + workLen ≤ 2^40`). -/
 @[expose] public def ccDom (workLen : Nat := 4096) : NativeDom :=
@@ -78,68 +83,16 @@ with one zero-initialized scratch buffer of `workLen` bytes and zero output read
     ∃ (_ : 0 < ins.size) (ps : List (BitVec 32)),
       bytesOf (t := i32) ps = ins[0] ∧ CcCheckValid ps)
 
-private theorem len01_le_sum {xs : List (List UInt8)} (h : 2 ≤ xs.length) :
-    xs[0].length + xs[1].length ≤ (xs.map List.length).sum := by
-  rcases xs with _ | ⟨x0, _ | ⟨x1, rest⟩⟩
-  · simp at h
-  · simp at h
-  · simp
-
-private theorem toNat_ofNat_len {n : Nat} (h : n < 2 ^ 64) : (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
-
 /-- Arch-free `QbeCallSpec` contract for `cc_solve_bytes` at any scratch size `workLen`. -/
 public theorem cc_callSpec (workLen : Nat := 4096) :
-    QbeCallSpec ccUnit "cc_solve_bytes" (ccAbi workLen) (ccDom workLen) ccPost := by
-  refine ⟨cc_solve_bytes_body, ?_, rfl, fun _ h => h, ?_⟩
-  · simp [ccUnit, cc_module, cc_fns, cc_solve_bytes, nativeSig, ccAbi, NativeAbi.ofArgs]
-  intro ins hdom inBufs scrBufs hin hscr _ _ m hm
-  have hdom' : (ccAbi workLen).guardDom (fun ins =>
-      decide ((ins.toList.map List.length).sum + (ccAbi workLen).scratch.toList.sum ≤
-        maxNativeArenaBytes)) ins = true := hdom
-  have hsum : (ins.toList.map List.length).sum + workLen ≤ 2 ^ 40 := by
-    have hx := of_decide_eq_true (NativeAbi.extra_of_guardDom hdom')
-    simpa [ccAbi, NativeAbi.ofArgs, maxNativeArenaBytes] using hx
-  have hwfAbi := NativeAbi.wellFormed_of_guardDom hdom'
-  have hinsLen : 2 ≤ ins.size := by
-    simp [NativeAbi.wellFormed, ccAbi, NativeAbi.ofArgs] at hwfAbi; omega
-  rcases hin with ⟨hinLen, hinEq⟩
-  rcases hscr with ⟨hscrLen, hscrEq⟩
-  have hinLen2 : 2 ≤ inBufs.length := by omega
-  have hscrLen1 : scrBufs.length = 1 := by simpa [ccAbi, NativeAbi.ofArgs] using hscrLen
-  rcases inBufs with _ | ⟨⟨p0, b0⟩, _ | ⟨⟨p1, b1⟩, inRest⟩⟩
-  · simp at hinLen2
-  · simp at hinLen2
-  rcases scrBufs with _ | ⟨⟨p2, b2⟩, _ | ⟨_, _⟩⟩
-  · simp at hscrLen1
-  · have hb0 : b0 = ins[0] := hinEq 0 (by omega)
-    have hb1 : b1 = ins[1] := hinEq 1 (by omega)
-    have hb2 : b2.length = workLen := by
-      have := hscrEq 0 (by simp [ccAbi, NativeAbi.ofArgs])
-      simp [ccAbi, NativeAbi.ofArgs] at this
-      rw [this, List.length_replicate]
-    have hpair := len01_le_sum (xs := ins.toList) (by simpa using hinsLen)
-    have hl0 : b0.length ≤ 2 ^ 40 := by
-      rw [hb0]; change (ins.toList[0]'(by simp; omega)).length ≤ _; omega
-    have hl1 : b1.length ≤ 2 ^ 40 := by
-      rw [hb1]; change (ins.toList[1]'(by simp; omega)).length ≤ _; omega
-    have hm' : (bytes p0 b0 ⋆ bytes p1 b1 ⋆ bytes p2 b2 ⋆ arenaMem inRest) m := by
-      dsimp only [arenaMem] at hm
-      rw [Std.ExtHashMap.sep_emp] at hm
-      simp only [bytes]
-      framecalc
-    refine cc_solve_bytes_wp ccEnv (fun _ _ _ _ h => h) _ m _ _
-      ⟨b0, b1, b2, arenaMem inRest, hm',
-        toNat_ofNat_len (n := b0.length) (by omega),
-        toNat_ofNat_len (n := b1.length) (by omega),
-        toNat_ofNat_len (n := b2.length) (by omega),
-        by omega, by omega, by omega,
-        fun r _ _ _ hr01 _ hok =>
-          ⟨#[], ArenaReadsOuts.empty, hr01, fun h1 => ?_⟩⟩
-    obtain ⟨ps, hps, hv⟩ := hok h1
-    rw [hb0] at hps
-    exact ⟨by omega, ps, hps, hv⟩
-  · simp at hscrLen1
+    QbeCallSpec ccUnit "cc_solve_bytes" (ccAbi workLen) (ccDom workLen) ccPost :=
+  callSpec_of_bytes3_wp (body := cc_solve_bytes_body)
+    (by simp [ccUnit, cc_module, cc_fns, cc_solve_bytes])
+    (fun _ h => h) fun _ hi _ _ _ _ _ h0 h1 hw hl0 hl1 hlw hm =>
+      cc_solve_bytes_wp ccEnv (fun _ _ _ _ h => h) _ _ _ _
+        ⟨_, _, _, _, hm, h0, h1, hw, by omega, by omega, by omega,
+          fun _ _ _ _ hr01 _ hok => ⟨hr01, fun h1 =>
+            let ⟨ps, hps, hv⟩ := hok h1; ⟨by omega, ps, hps, hv⟩⟩⟩
 
 /-- Arch-free verified `NativeProc` for `cc_solve_bytes` with scratch size `workLen` bytes. -/
 @[expose] public def ccProc (workLen : Nat := 4096) : NativeProc where
@@ -153,12 +106,8 @@ public theorem cc_callSpec (workLen : Nat := 4096) :
 /-- Sufficient arithmetic condition for `ccDom workLen #[a, b] = true`. -/
 public theorem ccDom_of_len_le {workLen : Nat} {a b : List UInt8}
     (h : a.length + b.length + workLen ≤ maxNativeArenaBytes) :
-    ccDom workLen #[a, b] = true := by
-  simp only [ccDom, nativeArenaDom, NativeAbi.guardDom, Bool.and_eq_true, decide_eq_true_eq]
-  refine ⟨by simp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, ccAbi, NativeAbi.ofArgs], ?_⟩
-  simp only [ccAbi, NativeAbi.ofArgs, List.toList_toArray,
-    List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
-  omega
+    ccDom workLen #[a, b] = true :=
+  nativeArenaDom_buf2Work_of_le h
 
 /-- Empty inputs are in `ccDom` for every valid scratch length `workLen ≤ maxNativeArenaBytes`. -/
 public theorem ccDom_empty {workLen : Nat} (hw : workLen ≤ maxNativeArenaBytes) :
@@ -191,8 +140,8 @@ public theorem cc_spec6At : Spec6At ccEnv cc_module cc_solve_bytes CcFiPre CcFiP
   exact ccModule_ok.ofModule.wp_mem cc_solve_bytes_mem
     ⟨List.mem_append_left _ (List.mem_map_of_mem cc_solve_bytes_mem),
       bs1, bs2, wb, emp, hm3,
-      toNat_ofNat_len (by omega), toNat_ofNat_len (by omega),
-      (toNat_ofNat_len (by omega)).trans hwbl.symm,
+      toNat_ofNat_lt64 (by omega), toNat_ofNat_lt64 (by omega),
+      (toNat_ofNat_lt64 (by omega)).trans hwbl.symm,
       h1, h2, hwbl ▸ h3,
       fun r _ _ _ hr01 _ hok => ⟨hr01, hok⟩⟩
 
@@ -390,13 +339,6 @@ public theorem cc_fastinterp_diseq_unsat_sound {Sorts : Nat → Type u} {P : Pro
   exact sound_diseq_of_valid hps hv hnd hhyps hdiseqs
 
 /-! ## 5. Pure `CC01` Wire Encoders (`ByteArray`) -/
-
-/-- Append one 32-bit little-endian word to `ba`. -/
-@[expose] public def pushU32LE (ba : ByteArray) (w : UInt32) : ByteArray :=
-  ba.push w.toUInt8
-    |>.push (w >>> 8).toUInt8
-    |>.push (w >>> 16).toUInt8
-    |>.push (w >>> 24).toUInt8
 
 /-- Flat `CC01` term-table entry (`tag ∈ {0, 1, 2}`). -/
 public structure CcNode where

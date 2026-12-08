@@ -2,7 +2,7 @@ module
 
 import LeanQbe.T.MainCertScc
 import LeanQbe.T.MainCertSccElab
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Notation
@@ -10,11 +10,13 @@ import LeanQbe.T.Logic.Rules
 import LeanQbeTest.T.MainTest
 import LeanQbeTest.T.MainCertSccFixtures
 import LeanQbe.T.MainHints
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.MainCertScc
 meta import LeanQbe.T.FlatLemmas
 meta import LeanQbeTest.T.RegaLitmusTarget
 meta import LeanQbe.T.MainHints
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Mixed `LinkedCertScc` Smoke, Composition, & Axiom Audit Tests (`MainCertSccTest`)
@@ -183,16 +185,17 @@ theorem neg_ext_collision_rejected :
 
 /-! ## 3. Single-Line Axiom Audit (`⊆ [propext, Classical.choice, Quot.sound]`) -/
 
-#print axioms LeanQbe.T.linkChunks_fnSpec
-#print axioms LeanQbe.T.linkChunks_fnSpec_host
-#print axioms LeanQbe.T.LinkedCertScc.fnSpec_linked
-#print axioms LeanQbe.T.LinkedCertScc.fnSpec_host
-#print axioms LeanQbe.T.LinkedCertScc.eventually_ret1_i64_of_le
-#print axioms emptySccCert
-#print axioms emptySccFlatCert
-#print axioms mixedFlatCert
-#print axioms mixedFlatCert_code_eq
-#print axioms partCertA_scc
-#print axioms appendedMixedCert
+#assert_std3 LeanQbe.T.linkChunks_fnSpec
+#assert_std3 LeanQbe.T.linkChunks_fnSpec_host
+#assert_std3 LeanQbe.T.LinkedCertScc.fnSpec_linked
+#assert_std3 LeanQbe.T.LinkedCertScc.fnSpec_host
+#assert_std3 emptySccCert
+#assert_std3 emptySccFlatCert
+#assert_std3 mixedFlatCert
+#assert_std3 mixedFlatCert_code_eq
+#assert_std3 partCertA_scc
+#assert_std3 appendedMixedCert
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``LeanQbe.T.LinkedCertScc.eventually_ret1_i64_of_le]
 end LeanQbeTest.T.MainCertSccTest

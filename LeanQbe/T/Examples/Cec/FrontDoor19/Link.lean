@@ -10,7 +10,6 @@ public import LeanQbe.T.Examples.Cec.KissatLink
 public import LeanQbe.T.Examples.Cec.FrontDoor19.Proofs.Full
 import LeanQbe.T.Examples.Cec.PlanLinkHelpers
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.Logic.C0StepRules
 
 /-!
 # Closed Linked AIGER 1.9 Front-Door + CEC + Bitblast + Kissat Composition (`FrontDoor19/Link.lean`)

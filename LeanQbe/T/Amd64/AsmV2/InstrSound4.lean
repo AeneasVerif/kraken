@@ -53,6 +53,16 @@ open Kraken
   ⟨⟨"LEA", false, [0x8D], none, some false, none, none, false, none, 0, .none⟩,
     0, false, false, false, [.regvR, .mem]⟩
 
+@[simp] theorem movzxDesc_iclass (w16 w64 m : Bool) :
+    (movzxDesc w16 w64 m).key.iclass = "MOVZX" := by
+  cases w16 <;> cases w64 <;> cases m <;> rfl
+
+@[simp] theorem setccDesc_iclass (cc : CondCode) (m : Bool) :
+    (setccDesc cc m).key.iclass = "SET" ++ condIclass cc := rfl
+
+@[simp] theorem cmovccDesc_iclass (cc : CondCode) (m : Bool) :
+    (cmovccDesc cc m).key.iclass = "CMOV" ++ condIclass cc := rfl
+
 theorem movzxDescs_ok :
     (let c := [ruleChunk14, ruleChunk15, ruleChunk16]
      [false, true].all (fun w16 =>
@@ -191,30 +201,18 @@ theorem rmMatches_of_roleOp_rip0 {p : EncPacket} {d : XedFormDesc} {isOne isRel 
       (if isMemRm pRm then .mem else if w == .W8 then .reg8B else .regvB) o)
     (hmw : ∀ ma, pRm = .mem ma → ∀ m, o.mem? = some m →
       o.width = (if w == .W8 then "b" else "v"))
-    (hrip : ∀ a, rm = .mem a → RipResInv resRip pc sz labels) :
-    xedRmMatches rm o env pc sz labels := by
-  have hspF := mkLegacySpine_rex_fields hfin hsp
-  cases rm with
-  | reg r =>
-    obtain ⟨r64, hr, hEq⟩ := resolveRm_reg_eq hrm; subst hEq
-    have hmf := modrm_fields_of_final hfin hmod
-    have hrex8 : w = .W8 → (regHi1 r64 || isLow8Rex r64) = true → env.get "REX" = 1 := by
-      intro hw hx; apply hspF.2.2.2
-      rcases (Bool.or_eq_true _ _).mp hx with hhi | hlo
-      · simp [hhi, rmRexXB]
-      · simp [hw, width_beq_refl .W8, hlo, rmNeed8]
-    have hrexb := hspF.2.2.1; rw [rmRexXB] at hrexb
-    exact roleOp_regB_matches (resolveReg64_spec hr) hrexb hmf.2.2
-      (by simpa [isMemRm] using hrole)
-      (fun hw => mkLegacySpine_eosz hfin hdf hf64 hsp hw) hrex8
-  | mem a =>
-    obtain ⟨ma, hma, hEq⟩ := resolveRm_mem_eq hrm; subst hEq
-    have hrexx := hspF.2.1; have hrexb := hspF.2.2.1
-    rw [rmRexXB] at hrexx hrexb
-    obtain ⟨m, hm, hxm⟩ := roleOp_mem_matches hfin hmod hma ⟨hrexx, hrexb⟩
-      (fun c d32 _ _ hr => hrip a rfl c d32 hr) (by simpa [isMemRm] using hrole)
-    exact ⟨m, hm, hxm, xedMemWidthMatches_of_eosz (hmw ma rfl m hm)
-      (fun hw => mkLegacySpine_eosz hfin hdf hf64 hsp hw)⟩
+    (hrip : ∀ a, rm = .mem a → RipResInv resRip pc sz labels)
+    (hnoAdx : (d.key.iclass == "ADCX" || d.key.iclass == "ADOX") = false := by
+      try dsimp +zetaDelta
+      first
+      | rfl
+      | decide
+      | (simp; done)
+      | (repeat' split <;> first | rfl | decide | (simp; done))
+      | (try simp; simp_all only [List.mem_cons, List.not_mem_nil, or_false, not_or, ne_eq,
+            Bool.or_eq_false_iff, beq_eq_false_iff_ne, not_false_eq_true, and_self]; done)) :
+    xedRmMatches rm o env pc sz labels :=
+  rmMatches_of_roleOp hfin hdf hf64 hsp hmod hrm hrole hmw hrip hnoAdx
 
 /-! ## 2. `MOVZX` Soundness -/
 

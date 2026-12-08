@@ -11,7 +11,11 @@ public import LeanQbe.T.Examples.Vibesat.Mab.Spec
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
+import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.ControlComb
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
+meta import LeanQbe.T.Logic.C0Grind
 
 /-!
 # Core Pure-Arithmetic & UCB1 Selector WP Proofs (`Vibesat.Mab.ProofsCore`)
@@ -24,7 +28,6 @@ Verifies (`<= std3`, `0` sorry):
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 200000
 set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.normIdx true
@@ -35,40 +38,28 @@ namespace LeanQbe.T.Examples.Vibesat.Mab.Proofs
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 open LeanQbe.T.Examples.Vibesat.Mab.Ref
 open LeanQbe.T.Examples.Vibesat.Mab.Src
 open LeanQbe.T.Examples.Vibesat.Mab.Spec
 
 /-! ## 1. Pure Arithmetic Helpers -/
 
-private theorem bv64_ushr1_toNat (x : BitVec 64) : (x >>> (1#64)).toNat = x.toNat / 2 := by
-  simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-
-private theorem bv64_ushr2_toNat (x : BitVec 64) : (x >>> (2#64)).toNat = x.toNat / 4 := by
-  simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-
 private theorem pow2_mul_pow2 (k : Nat) : 2 ^ k * 2 ^ k = 4 ^ k := by
   induction k with
   | zero => rfl
   | succ k ih =>
-    have h1 : 2 ^ (k + 1) = 2 ^ k * 2 := Nat.pow_succ 2 k
-    have h2 : 4 ^ (k + 1) = 4 ^ k * 4 := Nat.pow_succ 4 k
-    rw [h1, h2, ← ih]
-    rw [Nat.mul_assoc (2 ^ k) 2, Nat.mul_left_comm 2 (2 ^ k) 2, ← Nat.mul_assoc (2 ^ k) (2 ^ k)]
+    rw [Nat.pow_succ, Nat.pow_succ, ← ih]; grind
 
 private theorem mul_le_mul_of_pow (s k : Nat) (hk : k ≤ 31) (hsb : s + 2 * 2 ^ k ≤ 2 ^ 32) :
     2 * s * 2 ^ k + 4 ^ k < 2 ^ 64 := by
   have h1 : (s + 2 * 2 ^ k) * 2 ^ k ≤ 2 ^ 32 * 2 ^ k := Nat.mul_le_mul_right _ hsb
   have h2 : 2 ^ 32 * 2 ^ k ≤ 2 ^ 32 * 2 ^ 31 :=
     Nat.mul_le_mul_left _ (Nat.pow_le_pow_right (by decide) hk)
-  have h3 : (s + 2 * 2 ^ k) * 2 ^ k = s * 2 ^ k + 2 * 4 ^ k := by
-    rw [Nat.add_mul, Nat.mul_assoc, pow2_mul_pow2]
-  have h4 : 2 ^ 32 * 2 ^ 31 = 2 ^ 63 := by decide
-  have h5 : 2 * s * 2 ^ k = 2 * (s * 2 ^ k) := by rw [Nat.mul_assoc]
-  have h6 : s * 2 ^ k + 2 * 4 ^ k ≤ 2 ^ 63 := by omega
+  have h3 := pow2_mul_pow2 k
   have h9 : 1 ≤ 4 ^ k := Nat.one_le_pow k 4 (by decide)
-  omega
+  grind
 
 /-! ## 2. `vibesat_mab_ilog2` WP Proof -/
 
@@ -79,42 +70,35 @@ public theorem vibesat_mab_ilog2_wp (Γ : Env) :
   unfold Func.wp vibesat_mab_ilog2_body
   sym =>
     fsteps_nogrp
-    · ftactic =>
-        apply wp_while_state_pure (id : Tup Val [i64, i64] → _)
-          (fun st => st.1.toNat)
-          (fun st => st.2.1.toNat + ilog2Ref st.1.toNat = ilog2Ref x0.toNat)
-        · intro J hJ
-          exact hJ (x0, 0#64, ()) (by simp)
-        · intro J ⟨x, r, ⟨⟩⟩ hinv hrec
-          dsimp only [id_eq, Blocks.get]
-          sym =>
-            fsteps_nogrp
-            · ftactic =>
-                change (x >>> (1#64)).toNat < x.toNat
-                rw [bv64_ushr1_toNat]
-                have hgt : 1 < x.toNat := by bv_omega
-                omega
-            · ftactic =>
-                have hgt : 1 < x.toNat := by bv_omega
-                have hstep := ilog2Ref_step hgt
-                have hle63 : ilog2Ref x0.toNat ≤ 63 := ilog2Ref_le_63 x0.isLt
-                have hsh : (x >>> (1#64)).toNat = x.toNat / 2 := bv64_ushr1_toNat x
-                change (r + 1#64).toNat + ilog2Ref (x >>> (1#64)).toNat = ilog2Ref x0.toNat
-                rw [hsh]
-                bv_omega
-            · ftactic =>
-                have hle1 : x.toNat ≤ 1 := by bv_omega
-                have hzx : ilog2Ref x.toNat = 0 := by
-                  rcases Nat.le_one_iff_eq_zero_or_eq_one.mp hle1 with h0 | h1
-                  · rw [h0, ilog2Ref_zero]
-                  · rw [h1, ilog2Ref_one]
-                have hle63 : ilog2Ref x0.toNat ≤ 63 := ilog2Ref_le_63 x0.isLt
-                have hr_eq : r.toNat = ilog2Ref x0.toNat := by
-                  dsimp only at hinv; omega
-                have heq : r = BitVec.ofNat 64 (ilog2Ref x0.toNat) := by
-                  apply BitVec.eq_of_toNat_eq
-                  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), hr_eq]
-                simpa [heq] using hQ
+    floop_inv
+      (inv := fun st m' => m' = m ∧ st.2.1.toNat + ilog2Ref st.1.toNat = ilog2Ref x0.toNat)
+      (μ := fun st _ => st.1.toNat)
+    · fsteps_nogrp
+      · ftactic => exact ⟨rfl, by simp⟩
+    · ftactic => rename_i _J r _ih hinv
+      fsteps_nogrp
+      · ftactic =>
+          have hgt : 1 < st.toNat := by bv_omega
+          change (st >>> (1#64)).toNat < st.toNat
+          simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]; omega
+      · ftactic =>
+          have hgt : 1 < st.toNat := by bv_omega
+          have hstep := ilog2Ref_step hgt
+          have hle63 : ilog2Ref x0.toNat ≤ 63 := ilog2Ref_le_63 x0.isLt
+          refine ⟨rfl, ?_⟩
+          change (r + 1#64).toNat + ilog2Ref (st >>> (1#64)).toNat = ilog2Ref x0.toNat
+          simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+          bv_omega
+      · ftactic =>
+          have hle1 : st.toNat ≤ 1 := by bv_omega
+          have hzx : ilog2Ref st.toNat = 0 := by
+            rcases Nat.le_one_iff_eq_zero_or_eq_one.mp hle1 with h0 | h1
+            · rw [h0, ilog2Ref_zero]
+            · rw [h1, ilog2Ref_one]
+          have hle63 : ilog2Ref x0.toNat ≤ 63 := ilog2Ref_le_63 x0.isLt
+          have heq : r = BitVec.ofNat 64 (ilog2Ref x0.toNat) := by
+            apply BitVec.eq_of_toNat_eq; c0_grind
+          simpa [heq] using hQ
 
 /-! ## 3. `vibesat_mab_isqrt` WP Proof -/
 
@@ -124,13 +108,7 @@ private def IsqrtLoop2Inv (x0 : Nat) (x res bit : BitVec 64) : Prop :=
     x0 = s * s + x.toNat ∧ x.toNat < 4 * s * 2 ^ k + 4 * 4 ^ k ∧ s + 2 * 2 ^ k ≤ 2 ^ 32)
 
 private theorem isqrt_sq_succ (s b : Nat) :
-    (s + b) * (s + b) = s * s + (2 * s * b + b * b) := by
-  have h1 : (s + b) * (s + b) = s * s + s * b + (b * s + b * b) := by
-    rw [Nat.add_mul, Nat.mul_add, Nat.mul_add]
-  have h2 : b * s = s * b := Nat.mul_comm b s
-  have h3 : 2 * s * b = s * b + s * b := by
-    rw [Nat.two_mul, Nat.add_mul]
-  omega
+    (s + b) * (s + b) = s * s + (2 * s * b + b * b) := by grind
 
 private theorem isqrt_loop2_step_ge {x0 : Nat} {x res bit : BitVec 64}
     {s k : Nat} (hk : k ≤ 31) (hbit : bit.toNat = 4 ^ k) (hres : res.toNat = 2 * s * 2 ^ k)
@@ -140,61 +118,36 @@ private theorem isqrt_loop2_step_ge {x0 : Nat} {x res bit : BitVec 64}
     IsqrtLoop2Inv x0 (x - (res + bit)) ((res >>> (1#64)) + bit) (bit >>> (2#64)) := by
   have h2k_sq : 2 ^ k * 2 ^ k = 4 ^ k := pow2_mul_pow2 k
   have hsum_lt := mul_le_mul_of_pow s k hk hsb
-  have hcand_nat : (res + bit).toNat = 2 * s * 2 ^ k + 4 ^ k := by
-    rw [BitVec.toNat_add, hres, hbit, Nat.mod_eq_of_lt hsum_lt]
+  have hcand_nat : (res + bit).toNat = 2 * s * 2 ^ k + 4 ^ k := by c0_grind
   have hx'_nat : (x - (res + bit)).toNat = x.toNat - (2 * s * 2 ^ k + 4 ^ k) := by
     rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr hge), hcand_nat]
   have hr1_nat : (res >>> (1#64)).toNat = s * 2 ^ k := by
-    rw [bv64_ushr1_toNat, hres, Nat.mul_assoc, Nat.mul_div_right _ (by decide)]
+    simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, hres]; grind
   have hres'_nat : ((res >>> (1#64)) + bit).toNat = (s + 2 ^ k) * 2 ^ k := by
-    have hlt2 : s * 2 ^ k + 4 ^ k < 2 ^ 64 := by
-      have : 2 * s * 2 ^ k = 2 * (s * 2 ^ k) := by rw [Nat.mul_assoc]
-      omega
-    rw [BitVec.toNat_add, hr1_nat, hbit, Nat.mod_eq_of_lt hlt2, Nat.add_mul, h2k_sq]
-  have hge_nat : 2 * s * 2 ^ k + 4 ^ k ≤ x.toNat := hcand_nat ▸ hge
+    rw [BitVec.toNat_add, hr1_nat, hbit, Nat.mod_eq_of_lt (by grind), Nat.add_mul, h2k_sq]
   cases k with
   | zero =>
     left
     have hbit' : bit >>> (2#64) = 0#64 := by
       apply BitVec.eq_of_toNat_eq
-      rw [bv64_ushr2_toNat, hbit]; decide
-    have hsq1 : (s + 1) * (s + 1) = s * s + (2 * s + 1) := by
-      simpa using isqrt_sq_succ s 1
-    have hsq2 : (s + 2) * (s + 2) = s * s + (4 * s + 4) := by
-      have := isqrt_sq_succ s 2
-      have h2s2 : 2 * s * 2 = 4 * s := by omega
-      omega
-    refine ⟨hbit', ?_, ?_⟩
-    · rw [hres'_nat]; simp only [Nat.pow_zero, Nat.mul_one] at *; omega
-    · rw [hres'_nat]; simp only [Nat.pow_zero, Nat.mul_one] at *
-      have hss : s + 1 + 1 = s + 2 := by omega
-      rw [hss]; omega
+      simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, hbit]
+    simp only [Nat.pow_zero, Nat.mul_one] at *
+    have hsq1 := isqrt_sq_succ s 1
+    have hsq2 := isqrt_sq_succ s 2
+    exact ⟨hbit', by grind, by grind⟩
   | succ k' =>
     right
     have h2s : 2 ^ (k' + 1) = 2 * 2 ^ k' := by rw [Nat.pow_succ, Nat.mul_comm]
     have h4s : 4 ^ (k' + 1) = 4 * 4 ^ k' := by rw [Nat.pow_succ, Nat.mul_comm]
     have h2sq : 2 ^ k' * 2 ^ k' = 4 ^ k' := pow2_mul_pow2 k'
-    refine ⟨s + 2 ^ (k' + 1), k', by omega, ?_, ?_, ?_, ?_, ?_⟩
-    · rw [bv64_ushr2_toNat, hbit, h4s, Nat.mul_div_right _ (by decide)]
-    · rw [hres'_nat, h2s, Nat.mul_left_comm, ← Nat.mul_assoc]
+    refine ⟨s + 2 ^ (k' + 1), k', by omega, ?_, ?_, ?_, ?_, by omega⟩
+    · simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, hbit, h4s]
+    · rw [hres'_nat, h2s]; grind
+    · rw [hx'_nat]; have := isqrt_sq_succ s (2 ^ (k' + 1)); grind
     · rw [hx'_nat]
-      have hsq := isqrt_sq_succ s (2 ^ (k' + 1))
-      rw [h2k_sq] at hsq
-      omega
-    · rw [hx'_nat]
-      have hm1 : 4 * (s + 2 ^ (k' + 1)) * 2 ^ k' =
-          4 * s * 2 ^ k' + 4 * 2 ^ (k' + 1) * 2 ^ k' := by
-        rw [Nat.mul_add, Nat.add_mul]
-      have hm2 : 4 * s * 2 ^ k' = 2 * s * 2 ^ (k' + 1) := by
-        rw [h2s, Nat.mul_assoc 2 s, Nat.mul_left_comm s 2 (2 ^ k'), ← Nat.mul_assoc 2 2,
-          Nat.mul_assoc 4 s]
-      have hm3 : 4 * 2 ^ (k' + 1) * 2 ^ k' = 2 * 4 ^ (k' + 1) := by
-        rw [h2s, h4s, ← h2sq, ← Nat.mul_assoc 4 2, Nat.mul_assoc (4 * 2),
-          show 4 * 2 = 2 * 4 by decide, Nat.mul_assoc 2 4]
-      have hm4 : 4 * s * 2 ^ (k' + 1) = 2 * (2 * s * 2 ^ (k' + 1)) := by
-        rw [show 4 * s = 2 * (2 * s) by omega, Nat.mul_assoc]
-      omega
-    · omega
+      have : 4 * (s + 2 ^ (k' + 1)) * 2 ^ k' = 2 * s * 2 ^ (k' + 1) + 2 * 4 ^ (k' + 1) := by
+        rw [Nat.mul_add, Nat.add_mul, h2s, h4s, ← h2sq]; grind
+      grind
 
 private theorem isqrt_loop2_step_lt {x0 : Nat} {x res bit : BitVec 64}
     {s k : Nat} (hk : k ≤ 31) (hbit : bit.toNat = 4 ^ k) (hres : res.toNat = 2 * s * 2 ^ k)
@@ -202,34 +155,26 @@ private theorem isqrt_loop2_step_lt {x0 : Nat} {x res bit : BitVec 64}
     (hlt : x.toNat < (res + bit).toNat) :
     IsqrtLoop2Inv x0 x (res >>> (1#64)) (bit >>> (2#64)) := by
   have hsum_lt := mul_le_mul_of_pow s k hk hsb
-  have hcand_nat : (res + bit).toNat = 2 * s * 2 ^ k + 4 ^ k := by
-    rw [BitVec.toNat_add, hres, hbit, Nat.mod_eq_of_lt hsum_lt]
+  have hcand_nat : (res + bit).toNat = 2 * s * 2 ^ k + 4 ^ k := by c0_grind
   have hr1_nat : (res >>> (1#64)).toNat = s * 2 ^ k := by
-    rw [bv64_ushr1_toNat, hres, Nat.mul_assoc, Nat.mul_div_right _ (by decide)]
-  have hlt_nat : x.toNat < 2 * s * 2 ^ k + 4 ^ k := hcand_nat ▸ hlt
+    simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, hres]; grind
   cases k with
   | zero =>
     left
     have hbit' : bit >>> (2#64) = 0#64 := by
       apply BitVec.eq_of_toNat_eq
-      rw [bv64_ushr2_toNat, hbit]; decide
-    have hsq1 : (s + 1) * (s + 1) = s * s + (2 * s + 1) := by
-      simpa using isqrt_sq_succ s 1
-    refine ⟨hbit', ?_, ?_⟩
-    · rw [hr1_nat]; simp only [Nat.pow_zero, Nat.mul_one]; omega
-    · rw [hr1_nat]; simp only [Nat.pow_zero, Nat.mul_one] at *; omega
+      simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, hbit]
+    simp only [Nat.pow_zero, Nat.mul_one] at *
+    have hsq1 := isqrt_sq_succ s 1
+    exact ⟨hbit', by grind, by grind⟩
   | succ k' =>
     right
     have h2s : 2 ^ (k' + 1) = 2 * 2 ^ k' := by rw [Nat.pow_succ, Nat.mul_comm]
     have h4s : 4 ^ (k' + 1) = 4 * 4 ^ k' := by rw [Nat.pow_succ, Nat.mul_comm]
-    refine ⟨s, k', by omega, ?_, ?_, hx0, ?_, ?_⟩
-    · rw [bv64_ushr2_toNat, hbit, h4s, Nat.mul_div_right _ (by decide)]
-    · rw [hr1_nat, h2s, Nat.mul_left_comm, ← Nat.mul_assoc]
-    · have hm : 2 * s * 2 ^ (k' + 1) = 4 * s * 2 ^ k' := by
-        rw [h2s, Nat.mul_assoc 2 s, Nat.mul_left_comm s 2 (2 ^ k'), ← Nat.mul_assoc 2 2,
-          Nat.mul_assoc 4 s]
-      omega
-    · omega
+    refine ⟨s, k', by omega, ?_, ?_, hx0, ?_, by omega⟩
+    · simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, hbit, h4s]
+    · rw [hr1_nat, h2s]; grind
+    · grind
 
 public theorem vibesat_mab_isqrt_wp (Γ : Env) :
     ∀ a m Q X, mabIsqrtSpec a m Q X → Func.wp Γ vibesat_mab_isqrt_body a m Q X := by
@@ -255,13 +200,13 @@ public theorem vibesat_mab_isqrt_wp (Γ : Env) :
           sym =>
             fsteps_nogrp
             · ftactic =>
-                change (bit >>> (2#64)).toNat < bit.toNat
-                rw [bv64_ushr2_toNat]
                 have hgt : x0.toNat < bit.toNat := hc
-                omega
+                change (bit >>> (2#64)).toNat < bit.toNat
+                simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]; omega
             · ftactic =>
                 have hgt : x0.toNat < bit.toNat := hc
-                have hsh : (bit >>> (2#64)).toNat = bit.toNat / 4 := bv64_ushr2_toNat bit
+                have hsh : (bit >>> (2#64)).toNat = bit.toNat / 4 := by
+                  simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
                 rcases hinv1 with ⟨rfl, _⟩ | ⟨k, hk, hbit, _⟩
                 · simp at hgt
                 · cases k with
@@ -309,7 +254,7 @@ public theorem vibesat_mab_isqrt_wp (Γ : Env) :
                               fsteps_nogrp
                               · ftactic =>
                                   change (b >>> (2#64)).toNat < b.toNat
-                                  rw [bv64_ushr2_toNat, hb]
+                                  simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, hb]
                                   have hpos : 0 < 4 ^ k := Nat.pow_pos (by decide)
                                   omega
                               · ftactic => exact hinv'

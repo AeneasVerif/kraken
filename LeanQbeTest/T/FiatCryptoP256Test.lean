@@ -1,8 +1,10 @@
 module
 
-import LeanQbe.T.Examples.FiatCrypto.WeightStream
-import LeanQbe.T.Examples.FiatCrypto.P256ADX
-import LeanQbe.T.Examples.FiatCrypto.P256Cert
+import LeanQbe.T.Examples.FiatCrypto.Sat.WeightStream
+import LeanQbe.T.Examples.FiatCrypto.P256.P256ADX
+import LeanQbe.T.Examples.FiatCrypto.P256.P256ADXProg
+import LeanQbe.T.Examples.FiatCrypto.P256.P256ADXSpec
+import LeanQbe.T.Examples.FiatCrypto.P256.P256Native
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.SemExt.CT
 import LeanQbe.T.Native.Std3Guard
@@ -12,8 +14,8 @@ meta import LeanQbe.T.Native.Std3Guard
 # Arch-Free Unit, Parity, Aliasing, CT & Axiom Tests for `FiatCrypto` `P256ADX`
 
 Zero x86-64 / AArch64 imports, `<= std3`:
-1. Pure `WeightStream.Saturated` algebraic checks & both closed Coq `Admitted`s
-   (`addMulSmall_correct`, `length_mul`, plus `length_mul_coq_typo_counterexample`).
+1. Pure `FiatCrypto.Sat.WeightStream` (`WS`) algebraic checks & both closed Coq `Admitted`s
+   (`add_mul_small_correct`, `length_mul`, plus `length_mul_coq_typo_counterexample`).
 2. `P256ADX` mathematical parity on edge cases (`0`, `1`, `R mod p256`, `p256 - 1`),
    `p256MontSqr a = p256MontMul a a`, and exact `umulw` / `0`-branch structural checks.
 3. Disjoint + all in-place aliasing contracts (`out = pa`, `out = pb`, `out = pa = pb`, `pa = pb`),
@@ -25,36 +27,30 @@ set_option autoImplicit false
 namespace LeanQbeTest.T.FiatCryptoP256Test
 
 open LeanQbe.T LeanQbe.T.SemExt
-open LeanQbe.T.Examples.FiatCrypto.WeightStream
-open LeanQbe.T.Examples.FiatCrypto.P256ADX
-open LeanQbe.T.Examples.FiatCrypto.P256Cert
+open LeanQbe.T.Examples.FiatCrypto.Sat
+open LeanQbe.T.Examples.FiatCrypto.P256
+open LeanQbe.T.Examples.FiatCrypto.P256.P256ADX
 
-/-! ## 1. `WeightStream.Saturated` Unit & Closed-`Admitted` Checks -/
-
-private def b64 : Saturated.Stream Nat := fun _ => 2 ^ 64
-
-private theorem b64_pos : Saturated.PosBound b64 := fun _ => Nat.pow_pos (by decide)
+/-! ## 1. `Sat.WeightStream` (`WS`) Unit & Closed-`Admitted` Checks -/
 
 theorem ws_addMulSmall_unit :
-    Saturated.addMulSmall b64 [1, 2, 3] 5 [7, 11] =
-      (Saturated.encode b64 3 (Saturated.eval b64 [1, 2, 3] + 5 * Saturated.eval b64 [7, 11]),
-       (Saturated.eval b64 [1, 2, 3] + 5 * Saturated.eval b64 [7, 11]) /
-         (Saturated.weight b64 3 : Int)) :=
-  Saturated.addMulSmall_correct b64_pos [1, 2, 3] 5 [7, 11]
+    WS.addMulSmall WS.bound64 [1, 2, 3] 5 [7, 11] =
+      (WS.encode WS.bound64 3 (WS.eval WS.bound64 [1, 2, 3] + 5 * WS.eval WS.bound64 [7, 11]),
+       (WS.eval WS.bound64 [1, 2, 3] + 5 * WS.eval WS.bound64 [7, 11]) / WS.weight WS.bound64 3) :=
+  WS.add_mul_small_correct WS.bound64_pos [1, 2, 3] 5 [7, 11]
 
 theorem ws_length_mul_unit :
-    (Saturated.mul b64 [1, 2] [3, 4, 5, 6]).length = 6 := by
-  simpa using Saturated.length_mul b64_pos [1, 2] [3, 4, 5, 6] (by simp)
+    (WS.mul WS.bound64 [1, 2] [3, 4, 5, 6]).length = 6 := by
+  simpa using WS.length_mul WS.bound64 [1, 2] [3, 4, 5, 6] (by simp)
 
 theorem ws_coq_admitted2_counterexample :
-    (Saturated.mul b64 [] [1]).length ≠ ([] : List Int).length + ([1] : List Int).length := by
-  have ⟨h1, h2⟩ := Saturated.length_mul_coq_typo_counterexample
-  change (Saturated.mul b64 [] [1]).length = 0 at h1
+    (WS.mul WS.bound64 [] [1]).length ≠ ([] : List Nat).length + ([1] : List Nat).length := by
+  have ⟨h1, _⟩ := WS.length_mul_coq_typo_counterexample
+  change (WS.mul WS.bound64 [] [1]).length = 0 at h1
   omega
 
 /-! ## 2. `P256ADX` Algebraic Parity & Structural Checks (`20` / `14` `umulw`, `0` Branches) -/
 
-/-- Montgomery `1` representation `R mod p256`. -/
 private def p256OneMont : Nat := p256R % p256
 
 theorem p256MontMul_one_right (a : Nat) (ha : a < p256) :
@@ -82,30 +78,24 @@ private def isUmulwCode {sig rs : List Ty} : OpCode sig rs → Nat
 
 private def countUmulw : {rs : List Ty} → TFlat rs → Nat
   | _, .let_ op k => isUmulwCode op.code + countUmulw k
-  | _, .load _ _ k => countUmulw k
-  | _, .store _ _ k => countUmulw k
-  | _, .call _ _ _ k => countUmulw k
+  | _, .load _ _ k | _, .store _ _ k | _, .call _ _ _ k | _, .group _ k => countUmulw k
   | _, .jnz _ t e => countUmulw t + countUmulw e
   | _, .jump _ _ | _, .ret _ | _, .exit _ _ | _, .hlt => 0
-  | _, .group _ k => countUmulw k
 
 private def countJnz : {rs : List Ty} → TFlat rs → Nat
-  | _, .let_ _ k => countJnz k
-  | _, .load _ _ k => countJnz k
-  | _, .store _ _ k => countJnz k
-  | _, .call _ _ _ k => countJnz k
+  | _, .let_ _ k | _, .load _ _ k | _, .store _ _ k | _, .call _ _ _ k | _, .group _ k =>
+    countJnz k
   | _, .jnz _ t e => 1 + countJnz t + countJnz e
   | _, .jump _ _ | _, .ret _ | _, .exit _ _ | _, .hlt => 0
-  | _, .group _ k => countJnz k
 
-/-- Static IR verification: `p256_mul` has EXACTLY `20` `umulw`s and `0` branches! -/
 theorem p256Mul_ir_counts :
-    countUmulw (reifyFunc p256Mul) = 20 ∧ countJnz (reifyFunc p256Mul) = 0 :=
+    countUmulw (reifyFunc LeanQbe.T.Examples.FiatCrypto.P256.p256Mul) = 20 ∧
+    countJnz (reifyFunc LeanQbe.T.Examples.FiatCrypto.P256.p256Mul) = 0 :=
   ⟨by t_kernel_rfl, by t_kernel_rfl⟩
 
-/-- Static IR verification: `p256_sqr` has EXACTLY `14` `umulw`s and `0` branches! -/
 theorem p256Sqr_ir_counts :
-    countUmulw (reifyFunc p256Sqr) = 14 ∧ countJnz (reifyFunc p256Sqr) = 0 :=
+    countUmulw (reifyFunc LeanQbe.T.Examples.FiatCrypto.P256.p256Sqr) = 14 ∧
+    countJnz (reifyFunc LeanQbe.T.Examples.FiatCrypto.P256.p256Sqr) = 0 :=
   ⟨by t_kernel_rfl, by t_kernel_rfl⟩
 
 /-! ## 3. Two-Run Constant-Time Noninterference Corollaries -/
@@ -117,10 +107,10 @@ theorem p256Mul_ct_noninterference (Γ : WpEnvG LeakTrace)
     (h₂ : s₂.as.length = 4 ∧ s₂.bs.length = 4 ∧ s₂.out0.length = 4 ∧
       (array64 pub.1 s₂.out0 ⋆ array64 pub.2.1 s₂.as ⋆ array64 pub.2.2 s₂.bs ⋆ s₂.R) s₂.m) :
     ∃ L : LeakTrace,
-      p256Mul.wpGen ObsSem.ct Γ (pub.1, pub.2.1, pub.2.2, ()) s₁.m []
-        (fun _ _ tr => tr = L) (fun _ _ _ _ _ => False) ∧
-      p256Mul.wpGen ObsSem.ct Γ (pub.1, pub.2.1, pub.2.2, ()) s₂.m []
-        (fun _ _ tr => tr = L) (fun _ _ _ _ _ => False) :=
+      LeanQbe.T.Examples.FiatCrypto.P256.p256Mul.wpGen ObsSem.ct Γ (pub.1, pub.2.1, pub.2.2, ())
+        s₁.m [] (fun _ _ tr => tr = L) (fun _ _ _ _ _ => False) ∧
+      LeanQbe.T.Examples.FiatCrypto.P256.p256Mul.wpGen ObsSem.ct Γ (pub.1, pub.2.1, pub.2.2, ())
+        s₂.m [] (fun _ _ tr => tr = L) (fun _ _ _ _ _ => False) :=
   Func.ct_noninterference (p256Mul_isCT Γ) h₁ h₂
 
 theorem p256Sqr_ct_noninterference (Γ : WpEnvG LeakTrace)
@@ -130,9 +120,9 @@ theorem p256Sqr_ct_noninterference (Γ : WpEnvG LeakTrace)
     (h₂ : s₂.as.length = 4 ∧ s₂.out0.length = 4 ∧
       (array64 pub.1 s₂.out0 ⋆ array64 pub.2 s₂.as ⋆ s₂.R) s₂.m) :
     ∃ L : LeakTrace,
-      p256Sqr.wpGen ObsSem.ct Γ (pub.1, pub.2, ()) s₁.m []
+      LeanQbe.T.Examples.FiatCrypto.P256.p256Sqr.wpGen ObsSem.ct Γ (pub.1, pub.2, ()) s₁.m []
         (fun _ _ tr => tr = L) (fun _ _ _ _ _ => False) ∧
-      p256Sqr.wpGen ObsSem.ct Γ (pub.1, pub.2, ()) s₂.m []
+      LeanQbe.T.Examples.FiatCrypto.P256.p256Sqr.wpGen ObsSem.ct Γ (pub.1, pub.2, ()) s₂.m []
         (fun _ _ tr => tr = L) (fun _ _ _ _ _ => False) :=
   Func.ct_noninterference (p256Sqr_isCT Γ) h₁ h₂
 
@@ -149,7 +139,7 @@ theorem p256Sqr_ct_noninterference (Γ : WpEnvG LeakTrace)
 #assert_std3 p256Sqr_doitSafe
 #assert_std3 p256Mul_ct_noninterference
 #assert_std3 p256Sqr_ct_noninterference
-#assert_std3 p256Mod_moduleOk
+#assert_std3 p256_moduleOk
 #assert_std3 p256Unit
 #assert_std3 p256MulProc
 #assert_std3 p256SqrProc

@@ -327,8 +327,7 @@ public theorem kissat_vivify_reestablish_wp (Γ : Env)
                                                         fsteps_nogrp
                                                         · ftactic => exact ⟨rfl, hp0_le⟩
                                                         · ftactic =>
-                                                            exact ⟨rfl, by
-                                                              grind (instances := 0)⟩)))
+                                                            exact ⟨rfl, by simp⟩)))
                           · ftactic =>
                               refine wp_join_group (ts := [i64])
                                 (fun (p, ()) m4 => m4 = m ∧ p.toNat ≤ h.cur_level.toNat)
@@ -367,8 +366,8 @@ public theorem kissat_vivify_reestablish_wp (Γ : Env)
                                                         fsteps_nogrp
                                                         · ftactic => exact ⟨rfl, hp1_le⟩
                                                         · ftactic =>
-                                                            exact ⟨rfl, by grind (instances := 0)⟩))
-                                    · ftactic => exact ⟨rfl, by grind (instances := 0)⟩)))
+                                                            exact ⟨rfl, by simp⟩))
+                                    · ftactic => exact ⟨rfl, by simp⟩)))
                   (fun _ hJ2 => by
                     sym =>
                       fsteps_nogrp
@@ -400,7 +399,7 @@ public theorem kissat_vivify_reestablish_wp (Γ : Env)
                             fun x => by grind (instances := 0)
                           simp only [hcr4] at hl1_lv
                           simpa only [h1_idx, h1_shr, h1_sw] using hl1_lv
-                      · ftactic => exact ⟨rfl, by grind (instances := 0)⟩))
+                      · ftactic => exact ⟨rfl, by simp⟩))
               (fun _ hJ1 => by
                 sym =>
                   fsteps_nogrp
@@ -432,6 +431,6 @@ public theorem kissat_vivify_reestablish_wp (Γ : Env)
                         fun x => by grind (instances := 0)
                       simp only [hcr3] at hl0_lv
                       simpa only [h0_idx, h0_shr, h0_sw] using hl0_lv
-                  · ftactic => exact ⟨rfl, by grind (instances := 0)⟩)
+                  · ftactic => exact ⟨rfl, by simp⟩)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

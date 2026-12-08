@@ -1,15 +1,14 @@
 module
 
-public import LeanQbe.T.Amd64.TargLemmas
-public import LeanQbe.T.Amd64.IselLemmas5
+public import LeanQbe.T.Amd64.TargLegal
 public import LeanQbeTest.T.RegaTestKit
 
 /-!
 # SysV x64 Directive Inspection Predicates (`X64DirPreds`)
 
-Directive-matching predicates and `RegaTestKit` wrappers for testing instruction selection,
-flag reuse, and zero-extension elision on `x64Target`. This module imports ONLY x86-64
-constructs and never imports `Kraken.AArch64` or `Arm64`.
+Pure-`Isa` directive-matching predicates and `RegaTestKit` wrappers for testing instruction
+selection, flag reuse, and zero-extension elision on `x64Isa` (`0` `*Lemmas*` or `FrameCalc`
+imports, and zero `Kraken.AArch64` / `Arm64` imports).
 -/
 
 set_option autoImplicit false
@@ -23,14 +22,28 @@ open LeanQbeTest.T.RegaTestKit
 
 export LeanQbeTest.T.RegaTestKit (countDirs)
 
-def x64HintsOf (fs : List Fn) : List x64Target.toIsa.Hints :=
-  hintsOf x64Target x64LegalTarget fs
+def x64HintsOf (fs : List Fn) : List x64Isa.Hints :=
+  hintsOfIsa x64Isa x64LegalTarget fs
 
-def x64Chk (fs : List Fn) (exs : List (SigEntry × Nat) := []) (maxBound : Nat := 2048) : Bool :=
-  chk x64Target x64Layout x64LegalTarget fs exs maxBound
+def x64Chk (fs : List Fn) (exs : List (SigEntry × Nat) := []) (maxBound : Nat := 2048)
+    (exits : List Sym := []) : Bool :=
+  chkIsa x64Isa x64LegalProgSmall x64LegalTarget fs exs maxBound exits
 
-def x64Code (fs : List Fn) (exs : List (SigEntry × Nat) := []) : List Directive :=
-  codeOf x64Target x64LegalTarget fs exs
+def x64ChkWithHints (fs : List Fn) (hs : List x64Isa.Hints)
+    (exs : List (SigEntry × Nat) := []) (maxBound : Nat := 2048)
+    (exits : List Sym := []) : Bool :=
+  chkIsaWithHints x64Isa x64LegalProgSmall x64LegalTarget fs hs exs maxBound exits
+
+def x64Code (fs : List Fn) (exs : List (SigEntry × Nat) := [])
+    (exits : List Sym := []) : List Directive :=
+  codeOfIsa x64Isa x64LegalTarget fs exs exits
+
+def x64CodeWithHints (fs : List Fn) (hs : List x64Isa.Hints)
+    (exs : List (SigEntry × Nat) := []) (exits : List Sym := []) : List Directive :=
+  codeOfIsaWithHints x64Isa x64LegalTarget fs hs exs exits
+
+def x64FlatParityCheck (f : Fn) : Bool :=
+  flatParityCheckIsa x64Isa x64LegalTarget f
 
 def isJmpDir : Directive → Bool
   | .instr (.regular _ _ (.jmp _)) => true
@@ -67,6 +80,11 @@ def isJccDir : Directive → Bool
 
 def isXorDir : Directive → Bool
   | .instr (.regular _ _ (.xor _ _)) => true
+  | _ => false
+
+def isXorZeroDir : Directive → Bool
+  | .instr (.regular _ .W32 (.xor (.reg (.low rd .W32)) (.regOrMem (.reg (.low rs .W32))))) =>
+    rd == rs
   | _ => false
 
 def isMoviZeroDir : Directive → Bool

@@ -16,10 +16,8 @@ from concurrent.futures import ThreadPoolExecutor
 import datetime
 import hashlib
 import json
-import math
 import os
 import pathlib
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -30,11 +28,14 @@ sys.dont_write_bytecode = True
 
 PERF_DIR = pathlib.Path(__file__).resolve().parent
 ROOT = PERF_DIR.parents[1]
-if str(PERF_DIR) not in sys.path:
-    sys.path.insert(0, str(PERF_DIR))
+for _p in (str(PERF_DIR), str(ROOT / "test/common")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 import asm_census as ac  # noqa: E402
+from bench_util import geomean, parse_arch_list as parse_arches  # noqa: E402
 import dup_edge_blocks as deb  # noqa: E402
+import link_native  # noqa: E402
 
 SUITES_ALL: list[str] = [
     "Collatz", "LRAT", "UnionFind", "BigNum", "Arisca", "Bitblast", "Cec", "Kissat",
@@ -57,12 +58,29 @@ UF_FNS_QBE = {"find", "union", "unionInline", "uf_bench_run"}
 UF_FNS_C = {"find", "uf_union_c", "unionInline", "uf_bench_run"}
 UF_ALIAS = {"uf_union_c": "union"}
 
+SUITE_MODS: dict[str, list[str]] = {
+    "Collatz": ["LeanQbe.T.Examples.Native.Collatz"],
+    "LRAT": ["LeanQbe.T.Examples.LratBytes.Spec.Lib.Module"],
+    "UnionFind": ["LeanQbe.T.Examples.UnionFindProg"],
+    "BigNum": ["LeanQbe.T.LeanLCNF.LcnfC0Full", "LeanQbe.T.Examples.FastInterp.BigNumFiPrepass"],
+    "Arisca": ["LeanQbe.T.Examples.Arisca.Src.Module", "LeanQbe.T.Examples.FastInterp.AriscaFi"],
+    "Bitblast": ["LeanQbe.T.Examples.Bitblast.Src.Full", "LeanQbe.T.Examples.FastInterp.BvFi"],
+    "Cec": ["LeanQbe.T.Examples.Cec.Src.Module", "LeanQbe.T.Examples.FastInterp.CecFi"],
+    "Kissat": ["LeanQbe.T.Examples.Kissat.Src.Full", "LeanQbe.T.Examples.Kissat.Src.InlPolicy"],
+}
+ARCH_MODS: dict[str, list[str]] = {
+    "x86_64": ["LeanQbe.T.Amd64.Isa", "LeanQbe.T.Amd64.PrintATTAlign"],
+    "aarch64": ["LeanQbe.T.Arm64.Isa", "LeanQbe.T.Arm64.PrintAlign"],
+}
 
-def geomean(xs: list[float]) -> float:
-    valid = [x for x in xs if x is not None and x > 0.0 and not math.isnan(x) and not math.isinf(x)]
-    if not valid:
-        return float("nan")
-    return math.exp(sum(math.log(x) for x in valid) / len(valid))
+
+def suite_build_targets(arches: list[str], suites: list[str] = SUITES_ALL) -> list[str]:
+    targets = ["LeanQbe.T.MainInline", "LeanQbe.T.Driver"]
+    for a in arches:
+        targets.extend(ARCH_MODS[a])
+    for s in suites:
+        targets.extend(SUITE_MODS[s])
+    return list(dict.fromkeys(targets))
 
 
 def parse_suites(raw: str) -> list[str]:
@@ -80,22 +98,6 @@ def parse_suites(raw: str) -> list[str]:
             out.append(name)
     if not out:
         raise ValueError("No suites selected")
-    return out
-
-
-def parse_arches(raw: str) -> list[str]:
-    low = raw.strip().lower()
-    if low in ("both", "all"):
-        return ["x86_64", "aarch64"]
-    out: list[str] = []
-    for tok in raw.split(","):
-        if not tok.strip():
-            continue
-        a = ac.normalize_arch(tok)
-        if a not in out:
-            out.append(a)
-    if not out:
-        raise ValueError("No architectures selected")
     return out
 
 
@@ -270,28 +272,7 @@ def _emit_leanqbe_sources(
     emit_obj_dir = work_dir / "emit_obj"
     emit_obj_dir.mkdir(parents=True, exist_ok=True)
 
-    suite_mods = {
-        "Collatz": ["LeanQbe.T.Examples.Native.Collatz"],
-        "LRAT": ["LeanQbe.T.Examples.LratBytes.Spec.Lib.Module"],
-        "UnionFind": ["LeanQbe.T.Examples.UnionFindProg"],
-        "BigNum": ["LeanQbe.T.LeanLCNF.LcnfC0Full", "LeanQbe.T.Examples.FastInterp.BigNumFiPrepass"],
-        "Arisca": ["LeanQbe.T.Examples.Arisca.Src.Module", "LeanQbe.T.Examples.FastInterp.AriscaFi"],
-        "Bitblast": ["LeanQbe.T.Examples.Bitblast.Src.Full", "LeanQbe.T.Examples.FastInterp.BvFi"],
-        "Cec": ["LeanQbe.T.Examples.Cec.Src.Module", "LeanQbe.T.Examples.FastInterp.CecFi"],
-        "Kissat": ["LeanQbe.T.Examples.Kissat.Src.Full", "LeanQbe.T.Examples.Kissat.Src.InlPolicy"],
-    }
-    arch_mods = {
-        "x86_64": ["LeanQbe.T.Amd64.Isa", "LeanQbe.T.Amd64.PrintATTAlign"],
-        "aarch64": ["LeanQbe.T.Arm64.Isa", "LeanQbe.T.Arm64.PrintAlign"],
-    }
-
-    build_targets = ["LeanQbe.T.MainInline", "LeanQbe.T.Driver"]
-    for a in arches:
-        build_targets.extend(arch_mods[a])
-    for s in SUITES_ALL:
-        build_targets.extend(suite_mods[s])
-
-    unique_targets = list(dict.fromkeys(build_targets))
+    unique_targets = suite_build_targets(arches, SUITES_ALL)
     need_build = False
     for arch in arches:
         eb = (
@@ -320,7 +301,6 @@ def _emit_leanqbe_sources(
 
         if not emit_bin.is_file():
             emit_lean = work_dir / f"EmitCensus_{arch}.lean"
-            probe_lean = work_dir / f"ClosureProbe_{arch}.lean"
             isa_mod = "LeanQbe.T.Amd64.Isa" if arch == "x86_64" else "LeanQbe.T.Arm64.Isa"
             pr_mod = "LeanQbe.T.Amd64.PrintATTAlign" if arch == "x86_64" else "LeanQbe.T.Arm64.PrintAlign"
             arch_ns = "LeanQbe.T.Amd64" if arch == "x86_64" else "LeanQbe.T.Arm64"
@@ -505,82 +485,15 @@ def main (args : List String) : IO Unit := do
 """,
             ])
             emit_lean.write_text(emit_src, encoding="utf-8")
-
-            probe_src = "\n".join([
-                "import Lean",
-                *[x for x in imports if x != "import LeanQbe.T.Notation"],
-                "open Lean in",
-                "#eval show CoreM Unit from do",
-                '  for n in (← getEnv).header.moduleNames do IO.println s!"MOD {n}"',
-                "",
-            ])
-            probe_lean.write_text(probe_src, encoding="utf-8")
-
-            closure_out = _run(["lake", "env", "lean", str(probe_lean)], cwd=root, timeout=600.0).stdout
-            mods = [ln[4:].strip() for ln in closure_out.splitlines() if ln.startswith("MOD ")]
-            kir = root / ".lake/build/ir"
-
-            emit_objs: list[str] = []
-            cc_jobs: list[tuple[pathlib.Path, pathlib.Path, str]] = []
-            missing_ir: list[str] = []
-            for m in mods:
-                if not m.startswith(("LeanQbe", "Kraken")):
-                    continue
-                rel = m.replace(".", "/")
-                csrc = kir / f"{rel}.c"
-                if csrc.is_file():
-                    ko = emit_obj_dir / f"{m.replace('.', '_')}.o"
-                    emit_objs.append(str(ko))
-                    needs, digest = _csrc_needs_cc(csrc, ko)
-                    if needs:
-                        cc_jobs.append((csrc, ko, digest))
-                else:
-                    missing_ir.append(f"+{m}:c")
-
-            if missing_ir:
-                _run(
-                    ["bash", str(root / "scripts/build_bounded.sh"), "-j", str(jobs), "-m", "24G", "-t", "600", "--wfail", *missing_ir],
-                    cwd=root,
-                    timeout=600.0,
-                )
-                emit_objs = []
-                cc_jobs = []
-                for m in mods:
-                    if not m.startswith(("LeanQbe", "Kraken")):
-                        continue
-                    rel = m.replace(".", "/")
-                    csrc = kir / f"{rel}.c"
-                    ko = emit_obj_dir / f"{m.replace('.', '_')}.o"
-                    emit_objs.append(str(ko))
-                    needs, digest = _csrc_needs_cc(csrc, ko)
-                    if needs:
-                        cc_jobs.append((csrc, ko, digest))
-
-            if cc_jobs:
-                clean_env = {k: v for k, v in os.environ.items() if k not in ("CC", "LEAN_CC")}
-                with ThreadPoolExecutor(max_workers=jobs) as ex:
-                    futs = [
-                        ex.submit(
-                            _compile_csrc_o1,
-                            "leanc",
-                            csrc,
-                            ko,
-                            digest,
-                            root,
-                            clean_env,
-                            600.0,
-                        )
-                        for csrc, ko, digest in cc_jobs
-                    ]
-                    for fut in futs:
-                        fut.result()
-
-            emit_c = emit_obj_dir / f"EmitCensus_{arch}.c"
-            emit_o = emit_obj_dir / f"EmitCensus_{arch}.o"
-            clean_env = {k: v for k, v in os.environ.items() if k not in ("CC", "LEAN_CC")}
-            _run(["lake", "env", "lean", "-R", str(work_dir), "-c", str(emit_c), str(emit_lean)], cwd=root, timeout=600.0)
-            _run(["leanc", "-c", "-O1", str(emit_c), "-o", str(emit_o)], cwd=root, env=clean_env, timeout=600.0)
-            _run(["leanc", "-o", str(emit_bin), *emit_objs, str(emit_o)], cwd=root, env=clean_env, timeout=600.0)
+            link_native.link_executables(
+                root,
+                emit_bin.parent,
+                [(emit_bin.name, str(emit_lean))],
+                obj_dir=emit_obj_dir,
+                skip_build=False,
+                use_build_bounded=True,
+                jobs=jobs,
+            )
 
         _run([
             str(emit_bin),

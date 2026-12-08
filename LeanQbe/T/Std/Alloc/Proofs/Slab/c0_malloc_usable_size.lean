@@ -11,7 +11,6 @@ import LeanQbe.T.Std.Alloc.Proofs.Lib.SlabSlots
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.C0Step
 import Kraken.Separation
 
 /-!
@@ -35,13 +34,6 @@ open LeanQbe.T.Std.Alloc.Spec
 open LeanQbe.T.Std.Alloc.Spec.Slab
 open LeanQbe.T.Std.Alloc.Proofs.Lib
 open scoped LeanQbe.T.FC
-
-private theorem bv32_sw64_mul48_us (x : BitVec 32) :
-    BitVec.setWidth 64 x * 48#64 = BitVec.ofNat 64 (48 * x.toNat) := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_mul, bv32_setWidth64_toNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
-  have hx := x.isLt
-  rw [show (48 : Nat) % 2 ^ 64 = 48 from rfl, Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
 
 private theorem bv8_state_eq_of_sw32 {x : BitVec 8} {k : Nat} (hk : k < 256)
     (heq : BitVec.setWidth 32 x = BitVec.ofNat 32 k) : x = BitVec.ofNat 8 k := by
@@ -78,8 +70,8 @@ theorem c0_malloc_usable_size_wp (Γ : Env)
     have hlay := hwf.1
     have hbm := hwf.2.1
     have hha : h = st.hdrAddr := hlay.2.2.2.2.1
-    have hplen : st.pages.length = st.numPages := hlay.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-    have hnp_max : st.numPages ≤ maxPages := hlay.2.2.2.2.2.2.2.2.2.1
+    have hplen := layoutWf_pages_len hlay
+    have hnp_max := layoutWf_numPages_le_max hlay
     have hde := layoutWf_dataEnd_toNat hlay
     have hm_hdr :
         (bytes h st.hdr.toBytes ⋆
@@ -124,8 +116,7 @@ theorem c0_malloc_usable_size_wp (Γ : Env)
         have : (4095 : Nat) = 2 ^ 12 - 1 := rfl
         rw [this, Nat.and_two_pow_sub_one_eq_mod]; omega
       have hgd := getD_eq_getElem_pm st.pages hp_lt
-      have hmul_pidx : BitVec.setWidth 64 pidxBv * 48#64 = BitVec.ofNat 64 (48 * pidxBv.toNat) :=
-        bv32_sw64_mul48_us pidxBv
+      have hmul_pidx := bv32_sw64_mul48 pidxBv
       rw [pageMetaArray_split_mul st.metaAddr st.pages pidxBv.toNat hp_lt] at hm_hdr
       unfold pageMetaCell at hm_hdr
       have hm_pm :

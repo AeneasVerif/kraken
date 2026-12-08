@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Quartz.Wf
 public import LeanQbe.T.Examples.Quartz.Backend.BitsPack
 public import LeanQbe.T.Examples.Quartz.Backend.WordNetlist
 public import LeanQbe.T.Examples.Quartz.Backend.Flatten
+import LeanQbe.T.Examples.Quartz.Grind
 
 /-!
 # Soundness & Well-Formedness Proofs for Quartz Hardware Flattening
@@ -40,6 +41,8 @@ namespace LeanQbe.T.Examples.Quartz.Backend
 
 open LeanQbe.T.Examples.Cec.Seq
 open LeanQbe.T.Examples.Quartz
+open LeanQbe.T.Examples.Quartz.Grind
+open scoped LeanQbe.T.Examples.Quartz.Grind
 
 @[expose] public section
 
@@ -158,80 +161,14 @@ public section
 
 /-! ## 2. Foundational `EnvExt`, `FlatStep`, `SlotOk`, `emit` & First-Order CPS `bind` -/
 
-@[simp] private theorem qsize_bool : QType.bool.size = 1 := rfl
-@[simp] private theorem qsize_unit : QType.unit.size = 0 := rfl
-@[simp] private theorem qsize_bits (n : Nat) : (QType.bits n).size = n := rfl
-@[simp] private theorem qsize_pair (a b : QType) : (QType.pair a b).size = a.size + b.size := rfl
-@[simp] private theorem qsize_either (a b : QType) :
-    (QType.either a b).size = 1 + max a.size b.size := rfl
-@[simp] private theorem qsize_struct (nm : String) (fs : QStruct) :
-    (QType.struct nm fs).size = QType.sizeStruct fs := rfl
-@[simp] private theorem qsize_array (t : QType) (n : Nat) :
-    (QType.array t n).size = t.size * n := rfl
-@[simp] private theorem qsizeStruct_nil : QType.sizeStruct [] = 0 := rfl
-@[simp] private theorem qsizeStruct_cons (nm : String) (t : QType) (rest : QStruct) :
-    QType.sizeStruct ((nm, t) :: rest) = t.size + QType.sizeStruct rest := rfl
-
-@[simp] private theorem qplug_hole (t : QType) : QPath.hole.plug t = t := rfl
-@[simp] private theorem qplug_pairL (p : QPath) (r t : QType) :
-    (QPath.pairL p r).plug t = .pair (p.plug t) r := rfl
-@[simp] private theorem qplug_pairR (l : QType) (p : QPath) (t : QType) :
-    (QPath.pairR l p).plug t = .pair l (p.plug t) := rfl
-@[simp] private theorem qplug_struct (sn : String) (l : QStruct) (fn : String)
-    (p : QPath) (r : QStruct) (t : QType) :
-    (QPath.struct sn l fn p r).plug t = .struct sn (l ++ (fn, p.plug t) :: r) := rfl
-@[simp] private theorem qplug_array (n : Nat) (p : QPath) (iw : Nat) (t : QType) :
-    (QPath.array n p iw).plug t = .array (p.plug t) n := rfl
-
-@[simp] private theorem qind_hole : QPath.hole.indices = .unit := rfl
-@[simp] private theorem qind_pairL (p : QPath) (r : QType) :
-    (QPath.pairL p r).indices = p.indices := rfl
-@[simp] private theorem qind_pairR (l : QType) (p : QPath) :
-    (QPath.pairR l p).indices = p.indices := rfl
-@[simp] private theorem qind_struct (sn : String) (l : QStruct) (fn : String)
-    (p : QPath) (r : QStruct) : (QPath.struct sn l fn p r).indices = p.indices := rfl
-@[simp] private theorem qind_array (n : Nat) (p : QPath) (iw : Nat) :
-    (QPath.array n p iw).indices = .pair (.bits iw) p.indices := rfl
-
-@[simp] private theorem outW_const (w : Nat) (v : BitVec w) : (WordOp.const w v).outWidth = w := rfl
-@[simp] private theorem outW_not (w a : Nat) : (WordOp.not w a).outWidth = w := rfl
-@[simp] private theorem outW_and (w a b : Nat) : (WordOp.and w a b).outWidth = w := rfl
-@[simp] private theorem outW_or (w a b : Nat) : (WordOp.or w a b).outWidth = w := rfl
-@[simp] private theorem outW_xor (w a b : Nat) : (WordOp.xor w a b).outWidth = w := rfl
-@[simp] private theorem outW_add (w a b : Nat) : (WordOp.add w a b).outWidth = w := rfl
-@[simp] private theorem outW_sub (w a b : Nat) : (WordOp.sub w a b).outWidth = w := rfl
-@[simp] private theorem outW_mul (w a b : Nat) : (WordOp.mul w a b).outWidth = w := rfl
-@[simp] private theorem outW_shl (w nw a s : Nat) : (WordOp.shl w nw a s).outWidth = w := rfl
-@[simp] private theorem outW_lshr (w nw a s : Nat) : (WordOp.lshr w nw a s).outWidth = w := rfl
-@[simp] private theorem outW_ashr (w nw a s : Nat) : (WordOp.ashr w nw a s).outWidth = w := rfl
-@[simp] private theorem outW_eq (w a b : Nat) : (WordOp.eq w a b).outWidth = 1 := rfl
-@[simp] private theorem outW_ult (w a b : Nat) : (WordOp.ult w a b).outWidth = 1 := rfl
-@[simp] private theorem outW_slt (w a b : Nat) : (WordOp.slt w a b).outWidth = 1 := rfl
-@[simp] private theorem outW_extract (aw lo len a : Nat) :
-    (WordOp.extract aw lo len a).outWidth = len := rfl
-@[simp] private theorem outW_concat (w1 w2 hi lo : Nat) :
-    (WordOp.concat w1 w2 hi lo).outWidth = w1 + w2 := rfl
-@[simp] private theorem outW_zext (aw w' a : Nat) : (WordOp.zext aw w' a).outWidth = w' := rfl
-@[simp] private theorem outW_sext (aw w' a : Nat) : (WordOp.sext aw w' a).outWidth = w' := rfl
-@[simp] private theorem outW_rep (ew n a : Nat) : (WordOp.rep ew n a).outWidth = ew * n := rfl
-@[simp] private theorem outW_ite (w c t f : Nat) : (WordOp.ite w c t f).outWidth = w := rfl
-
-@[simp] private theorem qpack_bool (v : BitVec 1) : QType.bool.pack v = v := rfl
-@[simp] private theorem qpack_unit (v : BitVec 0) : QType.unit.pack v = v := rfl
-@[simp] private theorem qpack_bits (n : Nat) (v : BitVec n) : (QType.bits n).pack v = v := rfl
-@[simp] private theorem qpack_pair (a b : QType) (x : a.interp) (y : b.interp) :
-    (QType.pair a b).pack (x, y) = a.pack x ++ b.pack y := rfl
-@[simp] private theorem qpack_either_inl (a b : QType) (v : a.interp) :
-    (QType.either a b).pack (Sum.inl v) = 0#1 ++ (a.pack v).setWidth (max a.size b.size) := rfl
-@[simp] private theorem qpack_either_inr (a b : QType) (v : b.interp) :
-    (QType.either a b).pack (Sum.inr v) = 1#1 ++ (b.pack v).setWidth (max a.size b.size) := rfl
-@[simp] private theorem qpack_struct (nm : String) (fs : QStruct) (v : QType.interpStruct fs) :
-    (QType.struct nm fs).pack v = QType.packStruct fs v := rfl
-@[simp] private theorem qpack_array (t : QType) (n : Nat) (v : QVec t.interp n) :
-    (QType.array t n).pack v = QType.packArrayWith t.pack n v := rfl
-@[simp] private theorem qpackStruct_cons (nm : String) (t : QType) (rest : QStruct)
-    (v : t.interp) (vs : QType.interpStruct rest) :
-    QType.packStruct ((nm, t) :: rest) (v, vs) = t.pack v ++ QType.packStruct rest vs := rfl
+attribute [local simp]
+  qsize_bool qsize_unit qsize_bits qsize_pair qsize_either qsize_struct qsize_array
+  qsizeStruct_nil qsizeStruct_cons qplug_hole qplug_pairL qplug_pairR qplug_struct qplug_array
+  qind_hole qind_pairL qind_pairR qind_struct qind_array
+  outW_const outW_not outW_and outW_or outW_xor outW_add outW_sub outW_mul outW_shl outW_lshr
+  outW_ashr outW_eq outW_ult outW_slt outW_extract outW_concat outW_zext outW_sext outW_rep
+  outW_ite qpack_bool qpack_unit qpack_bits qpack_pair qpack_either_inl qpack_either_inr
+  qpack_struct qpack_array qpackStruct_cons
 
 local macro "flat_wf0" : tactic =>
   `(tactic| rfl)
@@ -486,22 +423,10 @@ theorem FlatOut.bindRaw {widths0 widths : Array Nat}
 
 /-! ## 3. BitVec Packing & Slicing Helper Lemmas -/
 
-private theorem bv_extract_lo {w1 w2 : Nat} (hi : BitVec w1) (lo : BitVec w2) :
-    (hi ++ lo).extractLsb' 0 w2 = lo := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hiLt; simp [BitVec.getLsbD_append, hiLt]
-
-private theorem bv_extract_hi {w1 w2 : Nat} (hi : BitVec w1) (lo : BitVec w2) :
-    (hi ++ lo).extractLsb' w2 w1 = hi := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hiLt
-  have hnot : ¬ (w2 + i < w2) := by omega
-  simp [BitVec.getLsbD_append, hiLt, hnot]
-
 private theorem bv_extract_in_lo {w1 w2 s len : Nat} (hi : BitVec w1) (lo : BitVec w2)
     (hle : s + len ≤ w2) :
     (hi ++ lo).extractLsb' s len = lo.extractLsb' s len := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hiLt
-  have hlt : s + i < w2 := by omega
-  simp [BitVec.getLsbD_append, hiLt, hlt]
+  quartz_bv_grind
 
 private theorem bv1_beq_one_iff_ne_zero (v : BitVec 1) :
     (v == 1#1) = (v != 0#1) := by
@@ -510,38 +435,8 @@ private theorem bv1_beq_one_iff_ne_zero (v : BitVec 1) :
 private theorem bv_extract1_beq_one {w : Nat} (bv : BitVec w) (pos : Nat) :
     (bv.extractLsb' pos 1 == 1#1) = bv.getLsbD pos := by
   cases hb : bv.getLsbD pos
-  · have h0 : bv.extractLsb' pos 1 = 0#1 := by
-      apply BitVec.eq_of_getLsbD_eq; intro i hi; have : i = 0 := by omega
-      subst this; simp [hb]
-    rw [h0]; rfl
-  · have h1 : bv.extractLsb' pos 1 = 1#1 := by
-      apply BitVec.eq_of_getLsbD_eq; intro i hi; have : i = 0 := by omega
-      subst this; simp [hb]
-    rw [h1]; rfl
-
-private theorem bv_extract_either_inl {a b : QType} (v : a.interp) :
-    ((0#1 : BitVec 1) ++ (a.pack v).setWidth (max a.size b.size)).extractLsb' 0 a.size =
-      a.pack v := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  have hle : i < max a.size b.size := Nat.lt_of_lt_of_le hi (Nat.le_max_left _ _)
-  simp [BitVec.getLsbD_append, hi, hle]
-
-private theorem bv_extract_either_inr {a b : QType} (v : b.interp) :
-    ((1#1 : BitVec 1) ++ (b.pack v).setWidth (max a.size b.size)).extractLsb' 0 b.size =
-      b.pack v := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  have hle : i < max a.size b.size := Nat.lt_of_lt_of_le hi (Nat.le_max_right _ _)
-  simp [BitVec.getLsbD_append, hi, hle]
-
-private theorem bv_tag_either_inl {a b : QType} (v : a.interp) :
-    ((0#1 : BitVec 1) ++ (a.pack v).setWidth (max a.size b.size)).getLsbD
-      (max a.size b.size) = false := by
-  simp only [BitVec.getLsbD_append, Nat.lt_irrefl, ↓reduceIte, Nat.sub_self]; rfl
-
-private theorem bv_tag_either_inr {a b : QType} (v : b.interp) :
-    ((1#1 : BitVec 1) ++ (b.pack v).setWidth (max a.size b.size)).getLsbD
-      (max a.size b.size) = true := by
-  simp only [BitVec.getLsbD_append, Nat.lt_irrefl, ↓reduceIte, Nat.sub_self]; rfl
+  · rw [show bv.extractLsb' pos 1 = 0#1 by quartz_bv_grind]; rfl
+  · rw [show bv.extractLsb' pos 1 = 1#1 by quartz_bv_grind]; rfl
 
 private theorem either_case_pack_eq {l r tc : QType}
     (onL1 : l.interp → QEExpr QType.interp QType.interpFn tc)
@@ -559,7 +454,8 @@ private theorem either_case_pack_eq {l r tc : QType}
         else tc.pack (onL1 (l.unpack
           (((0#1 : BitVec 1) ++ (l.pack vl).setWidth (max l.size r.size)).extractLsb'
             0 l.size))).interp) = tc.pack (onL1 vl).interp
-      rw [bv_tag_either_inl (b := r) vl, bv_extract_either_inl (b := r) vl, QType.unpack_pack]
+      rw [bv_getLsbD_append_zero1, bv_extract_append_setWidth (Nat.le_max_left l.size r.size),
+        QType.unpack_pack]
       rfl
   | Sum.inr vr => by
       change (if ((1#1 : BitVec 1) ++ (r.pack vr).setWidth (max l.size r.size)).getLsbD
@@ -567,7 +463,8 @@ private theorem either_case_pack_eq {l r tc : QType}
           (((1#1 : BitVec 1) ++ (r.pack vr).setWidth (max l.size r.size)).extractLsb'
             0 r.size))).interp
         else _) = tc.pack (onR1 vr).interp
-      rw [bv_tag_either_inr (a := l) vr, bv_extract_either_inr (a := l) vr, QType.unpack_pack]
+      rw [bv_getLsbD_append_one1, bv_extract_append_setWidth (Nat.le_max_right l.size r.size),
+        QType.unpack_pack]
       rfl
 
 private theorem packStruct_extract_field :
@@ -578,7 +475,7 @@ private theorem packStruct_extract_field :
       inner.pack (QType.structGetAt l v)
   | [], _, _, _, (_, _) => by
       simp only [List.nil_append, QType.packStruct, QType.structGetAt]
-      exact bv_extract_hi _ _
+      exact bv_extract_append_hi _ _
   | (_, t0) :: l', fn, inner, r, (v0, vrest) => by
       change (t0.pack v0 ++ QType.packStruct (l' ++ (fn, inner) :: r) vrest).extractLsb'
         (QType.sizeStruct r) inner.size = inner.pack (QType.structGetAt l' vrest)
@@ -1076,12 +973,13 @@ private theorem flattenArrayGet_ok {widths0 : Array Nat}
         flattenArrayGet elemTy.size iw (elemTy.pack elemTy.default) iSlot n (off + 1) p2.1 p2.2
       refine (emit_out hb hm elemTy hd (.extract (elemTy.size * (n + 1)) 0 elemTy.size arrSlot)
         (by flat_wf [harrOk.1]) rfl
-        (by flat_eval; rw [harrOk.2]; exact bv_extract_lo _ _)).bind fun w1 e1 s1 hhdOk => ?_
+        (by flat_eval; rw [harrOk.2]; exact bv_extract_append_lo _ _)).bind fun w1 e1 s1 hhdOk => ?_
       have harrOk1 := harrOk.mono s1.ext
       refine (emit_out s1.bOk s1.mOk (.array elemTy n) tl
         (.extract (elemTy.size * (n + 1)) elemTy.size (elemTy.size * n) arrSlot)
         (by flat_wf [harrOk1.1]) rfl
-        (by flat_eval; rw [harrOk1.2]; exact bv_extract_hi _ _)).bind fun w2 e2 s2 htlOk => ?_
+        (by flat_eval; rw [harrOk1.2]; exact bv_extract_append_hi _ _)).bind
+        fun w2 e2 s2 htlOk => ?_
       have hiOk2 := hiOk.mono (s1.ext.trans s2.ext)
       refine (flattenArrayGet_ok elemTy iw iSlot iVal n (off + 1) p2.1 w2 e2 p2.2 tl
         s2.bOk s2.mOk hiOk2 htlOk).bind fun w3 e3 s3 hrestOk => ?_
@@ -1141,7 +1039,7 @@ theorem flattenGet_ok {widths0 : Array Nat}
       refine (emit_out hb hm (p'.plug t) ra
         (.extract ((p'.plug t).size + rhs.size) rhs.size (p'.plug t).size rSlot)
         (by flat_wf [hrOk.1]) rfl
-        (by flat_eval; rw [hrOk.2]; exact bv_extract_hi _ _)).bind fun w1 e1 s1 haOk => ?_
+        (by flat_eval; rw [hrOk.2]; exact bv_extract_append_hi _ _)).bind fun w1 e1 s1 haOk => ?_
       exact flattenGet_ok p' t p1.1 w1 e1 p1.2 idxSlot ra idxVal
         s1.bOk s1.mOk haOk (hidxOk.mono s1.ext)
   | .pairR lhs p', t, b, widths, env, rSlot, idxSlot, (_, rb), idxVal, hb, hm, hrOk, hidxOk => by
@@ -1150,7 +1048,7 @@ theorem flattenGet_ok {widths0 : Array Nat}
       refine (emit_out hb hm (p'.plug t) rb
         (.extract (lhs.size + (p'.plug t).size) 0 (p'.plug t).size rSlot)
         (by flat_wf [hrOk.1]) rfl
-        (by flat_eval; rw [hrOk.2]; exact bv_extract_lo _ _)).bind fun w1 e1 s1 hbOk => ?_
+        (by flat_eval; rw [hrOk.2]; exact bv_extract_append_lo _ _)).bind fun w1 e1 s1 hbOk => ?_
       exact flattenGet_ok p' t p1.1 w1 e1 p1.2 idxSlot rb idxVal
         s1.bOk s1.mOk hbOk (hidxOk.mono s1.ext)
   | .struct _ l fn p' r, t, b, widths, env, rSlot, idxSlot, rVal, idxVal, hb, hm, hrOk, hidxOk => by
@@ -1176,11 +1074,12 @@ theorem flattenGet_ok {widths0 : Array Nat}
         flattenArrayGet elemTy.size iw (elemTy.pack elemTy.default) p1.2 len 0 p2.1 rSlot
       refine (emit_out hb hm (.bits iw) iVal (.extract (iw + subSz) subSz iw idxSlot)
         (by flat_wf [hidxOk.1]) rfl
-        (by flat_eval; rw [hidxOk.2]; exact bv_extract_hi _ _)).bind fun w1 e1 s1 hiOk => ?_
+        (by flat_eval; rw [hidxOk.2]; exact bv_extract_append_hi _ _)).bind fun w1 e1 s1 hiOk => ?_
       have hidxOk1 := hidxOk.mono s1.ext
       refine (emit_out s1.bOk s1.mOk p'.indices subIdx (.extract (iw + subSz) 0 subSz idxSlot)
         (by flat_wf [hidxOk1.1]) rfl
-        (by flat_eval; rw [hidxOk1.2]; exact bv_extract_lo _ _)).bind fun w2 e2 s2 hsubOk => ?_
+        (by flat_eval; rw [hidxOk1.2]; exact bv_extract_append_lo _ _)).bind
+        fun w2 e2 s2 hsubOk => ?_
       have hArrGet := flattenArrayGet_ok elemTy iw p1.2 iVal len 0 p2.1 w2 e2 rSlot arr
         s2.bOk s2.mOk (hiOk.mono s2.ext) (hrOk.mono (s1.ext.trans s2.ext))
       simp only [Nat.zero_le, ↓reduceIte, Nat.sub_zero] at hArrGet
@@ -1215,12 +1114,12 @@ private theorem flattenStructUpd_ok {widths0 wBase : Array Nat}
       let p3 := updInner p2.1 p1.2
       refine (emit_out hb hm innerTy vf (.extract (innerTy.size + rSz) rSz innerTy.size sSlot)
         (by flat_wf [hsOk.1]) rfl
-        (by flat_eval; rw [hsOk.2]; exact bv_extract_hi _ _)).bind fun w1 e1 s1 hvfOk => ?_
+        (by flat_eval; rw [hsOk.2]; exact bv_extract_append_hi _ _)).bind fun w1 e1 s1 hvfOk => ?_
       have hsOk1 := hsOk.mono s1.ext
       refine (emit_raw s1.bOk s1.mOk (QType.packStruct r vr)
         (.extract (innerTy.size + rSz) 0 rSz sSlot)
         (by flat_wf [hsOk1.1]) rfl
-        (by flat_eval; rw [hsOk1.2]; exact bv_extract_lo _ _)).bind fun w2 e2 s2 hvrRaw => ?_
+        (by flat_eval; rw [hsOk1.2]; exact bv_extract_append_lo _ _)).bind fun w2 e2 s2 hvrRaw => ?_
       refine (hInner p2.1 w2 e2 p1.2 vf (hextBase.trans (s1.ext.trans s2.ext))
         s2.bOk s2.mOk (hvfOk.mono s2.ext)).bind fun w3 e3 s3 hnewVf => ?_
       have hvrRaw3 := hvrRaw.mono s3.ext
@@ -1236,12 +1135,12 @@ private theorem flattenStructUpd_ok {widths0 wBase : Array Nat}
       let p3 := flattenStructUpd fn innerTy r updInner l' p2.1 p2.2
       refine (emit_out hb hm t0 v0 (.extract (t0.size + tailSz) tailSz t0.size sSlot)
         (by flat_wf [hsOk.1]) rfl
-        (by flat_eval; rw [hsOk.2]; exact bv_extract_hi _ _)).bind fun w1 e1 s1 hv0Ok => ?_
+        (by flat_eval; rw [hsOk.2]; exact bv_extract_append_hi _ _)).bind fun w1 e1 s1 hv0Ok => ?_
       have hsOk1 := hsOk.mono s1.ext
       refine (emit_out s1.bOk s1.mOk (.struct sn (l' ++ (fn, innerTy) :: r)) vrest
         (.extract (t0.size + tailSz) 0 tailSz sSlot)
         (by flat_wf [hsOk1.1]) rfl
-        (by flat_eval; rw [hsOk1.2]; exact bv_extract_lo _ _)).bind fun w2 e2 s2 htlOk => ?_
+        (by flat_eval; rw [hsOk1.2]; exact bv_extract_append_lo _ _)).bind fun w2 e2 s2 htlOk => ?_
       refine (flattenStructUpd_ok sn fn innerTy r updSem updInner hInner l' p2.1 w2 e2 p2.2 vrest
         (hextBase.trans (s1.ext.trans s2.ext)) s2.bOk s2.mOk htlOk).bind
         fun w3 e3 s3 hnewTl => ?_
@@ -1345,12 +1244,13 @@ private theorem flattenArrayUpdWith_ok {widths0 wBase : Array Nat}
       let p4 := flattenArrayUpdWith elemTy.size iw iSlot updElem n (off + 1) p3.1 p2.2
       refine (emit_out hb hm elemTy hd (.extract (elemTy.size * (n + 1)) 0 elemTy.size arrSlot)
         (by flat_wf [harrOk.1]) rfl
-        (by flat_eval; rw [harrOk.2]; exact bv_extract_lo _ _)).bind fun w1 e1 s1 hhdOk => ?_
+        (by flat_eval; rw [harrOk.2]; exact bv_extract_append_lo _ _)).bind fun w1 e1 s1 hhdOk => ?_
       have harrOk1 := harrOk.mono s1.ext
       refine (emit_out s1.bOk s1.mOk (.array elemTy n) tl
         (.extract (elemTy.size * (n + 1)) elemTy.size (elemTy.size * n) arrSlot)
         (by flat_wf [harrOk1.1]) rfl
-        (by flat_eval; rw [harrOk1.2]; exact bv_extract_hi _ _)).bind fun w2 e2 s2 htlOk => ?_
+        (by flat_eval; rw [harrOk1.2]; exact bv_extract_append_hi _ _)).bind
+        fun w2 e2 s2 htlOk => ?_
       have hiOk2 := hiOk.mono (s1.ext.trans s2.ext)
       refine (flattenArrayUpdHead_ok elemTy iw off iSlot p1.2 iVal hd updSem updElem hElem
         p2.1 (hextBase.trans (s1.ext.trans s2.ext)) s2.bOk s2.mOk hiOk2 (hhdOk.mono s2.ext)).bind
@@ -1402,11 +1302,11 @@ theorem flattenUpd_ok {widths0 : Array Nat}
       let p3 := flattenUpd p' t p2.1 p1.2 idxSlot vSlot
       refine (emit_out hb hm (p'.plug t) sa (.extract (lSz + rhs.size) rhs.size lSz sSlot)
         (by flat_wf [hsOk.1]) rfl
-        (by flat_eval; rw [hsOk.2]; exact bv_extract_hi _ _)).bind fun w1 e1 s1 haOk => ?_
+        (by flat_eval; rw [hsOk.2]; exact bv_extract_append_hi _ _)).bind fun w1 e1 s1 haOk => ?_
       have hsOk1 := hsOk.mono s1.ext
       refine (emit_out s1.bOk s1.mOk rhs sb (.extract (lSz + rhs.size) 0 rhs.size sSlot)
         (by flat_wf [hsOk1.1]) rfl
-        (by flat_eval; rw [hsOk1.2]; exact bv_extract_lo _ _)).bind fun w2 e2 s2 hbOk => ?_
+        (by flat_eval; rw [hsOk1.2]; exact bv_extract_append_lo _ _)).bind fun w2 e2 s2 hbOk => ?_
       refine (flattenUpd_ok p' t p2.1 w2 e2 p1.2 idxSlot vSlot sa idxVal vVal
         s2.bOk s2.mOk (haOk.mono s2.ext) (hidxOk.mono (s1.ext.trans s2.ext))
         (hvOk.mono (s1.ext.trans s2.ext))).bind fun w3 e3 s3 haNew => ?_
@@ -1423,11 +1323,11 @@ theorem flattenUpd_ok {widths0 : Array Nat}
       let p3 := flattenUpd p' t p2.1 p2.2 idxSlot vSlot
       refine (emit_out hb hm lhs sa (.extract (lhs.size + rSz) rSz lhs.size sSlot)
         (by flat_wf [hsOk.1]) rfl
-        (by flat_eval; rw [hsOk.2]; exact bv_extract_hi _ _)).bind fun w1 e1 s1 haOk => ?_
+        (by flat_eval; rw [hsOk.2]; exact bv_extract_append_hi _ _)).bind fun w1 e1 s1 haOk => ?_
       have hsOk1 := hsOk.mono s1.ext
       refine (emit_out s1.bOk s1.mOk (p'.plug t) sb (.extract (lhs.size + rSz) 0 rSz sSlot)
         (by flat_wf [hsOk1.1]) rfl
-        (by flat_eval; rw [hsOk1.2]; exact bv_extract_lo _ _)).bind fun w2 e2 s2 hbOk => ?_
+        (by flat_eval; rw [hsOk1.2]; exact bv_extract_append_lo _ _)).bind fun w2 e2 s2 hbOk => ?_
       refine (flattenUpd_ok p' t p2.1 w2 e2 p2.2 idxSlot vSlot sb idxVal vVal
         s2.bOk s2.mOk hbOk (hidxOk.mono (s1.ext.trans s2.ext))
         (hvOk.mono (s1.ext.trans s2.ext))).bind fun w3 e3 s3 hbNew => ?_
@@ -1453,11 +1353,12 @@ theorem flattenUpd_ok {widths0 : Array Nat}
       let p2 := p1.1.emit (.extract (iw + subSz) 0 subSz idxSlot)
       refine (emit_out hb hm (.bits iw) iVal (.extract (iw + subSz) subSz iw idxSlot)
         (by flat_wf [hidxOk.1]) rfl
-        (by flat_eval; rw [hidxOk.2]; exact bv_extract_hi _ _)).bind fun w1 e1 s1 hiOk => ?_
+        (by flat_eval; rw [hidxOk.2]; exact bv_extract_append_hi _ _)).bind fun w1 e1 s1 hiOk => ?_
       have hidxOk1 := hidxOk.mono s1.ext
       refine (emit_out s1.bOk s1.mOk p'.indices subIdx (.extract (iw + subSz) 0 subSz idxSlot)
         (by flat_wf [hidxOk1.1]) rfl
-        (by flat_eval; rw [hidxOk1.2]; exact bv_extract_lo _ _)).bind fun w2 e2 s2 hsubOk => ?_
+        (by flat_eval; rw [hidxOk1.2]; exact bv_extract_append_lo _ _)).bind
+        fun w2 e2 s2 hsubOk => ?_
       have hvOk2 := hvOk.mono (s1.ext.trans s2.ext)
       have hArrUpd := flattenArrayUpdWith_ok elemTy iw p1.2 iVal
         (fun u => p'.upd u subIdx (fun _ => vVal))
@@ -2206,13 +2107,13 @@ private theorem flattenQSeq_core {In State Out : QType}
   obtain ⟨w5, e5, s5, hnextStOk⟩ := emit_out hb4 hm4 State st'
     (.extract (State.size + Out.size) Out.size State.size p4.2)
     (by flat_wf [hpairOutOk.1]) rfl
-    (by flat_eval; rw [hpairOutOk.2]; exact bv_extract_hi _ _)
+    (by flat_eval; rw [hpairOutOk.2]; exact bv_extract_append_hi _ _)
   have hpairOutOk5 := hpairOutOk.mono s5.ext
   let p6 := p5.1.emit (.extract (State.size + Out.size) 0 Out.size p4.2)
   obtain ⟨w6, e6, s6, houtOk⟩ := emit_out s5.bOk s5.mOk Out out
     (.extract (State.size + Out.size) 0 Out.size p4.2)
     (by flat_wf [hpairOutOk5.1]) rfl
-    (by flat_eval; rw [hpairOutOk5.2]; exact bv_extract_lo _ _)
+    (by flat_eval; rw [hpairOutOk5.2]; exact bv_extract_append_lo _ _)
   have hpairInOk6 := hpairInOk.mono ((hext4.trans s5.ext).trans s6.ext)
   obtain ⟨_, w7, e7, hb7, hext7, _, hbadLen, hbadChk, hbadsOk⟩ :=
     flattenBadsAt_ok p3.2 (State.unpack raw_st) (In.unpack raw_inp) m.bads hwf.2

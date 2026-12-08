@@ -4,7 +4,9 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbeTest.T.FrameCalc.Budget
+import LeanQbeTest.T.FrameCalc.Bedrock2.StackAlloc
 import LeanQbe.T.Frontend.C0
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.Logic.MemLemmas
 
@@ -39,45 +41,7 @@ namespace FCB2StackAllocTest
 
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
 
-c0_decl! b2stackalloc "
-void stacktrivial(u8 *t) {
-}
-
-(u64, u64) stacknondet(u8 *t) {
-  u64 a = (u64)*(u32 *)t >> 8ULL;
-  *t = (u8)42ULL;
-  u64 b = (u64)*(u32 *)t >> 8ULL;
-  return (a, b);
-}
-
-(u64, u64) stackdisj(u64 a, u64 b) {
-  return (a, b);
-}
-
-void swap(u64 *a, u64 *b) {
-  u64 t = *b;
-  *b = *a;
-  *a = t;
-}
-
-(u64, u64) stackswap(u64 a, u64 b, u64 *x, u64 *y) {
-  *x = a;
-  *y = b;
-  swap(y, x);
-  a = *x;
-  b = *y;
-  return (b, a);
-}
-
-void indirect_add(u64 *a, u64 *b, u64 *c) {
-  *a = *b + *c;
-}
-
-void indirect_add_three_s(u64 *out, u64 *a, u64 *b, u64 *c, u64 *v) {
-  indirect_add(v, a, b);
-  indirect_add(out, v, c);
-}
-"
+open LeanQbeTest.T.FrameCalc.Bedrock2.StackAlloc
 
 /-! ## Helper lemmas (not framecalc rules) -/
 
@@ -236,12 +200,12 @@ theorem indirect_add_three_s_safe (Γ : Env) (X : XPost) (out a b c v vout va vb
   fsteps
   framecalc
 
-#eval Lean.collectAxioms ``stacktrivial_safe
-#eval Lean.collectAxioms ``stacknondet_safe
-#eval Lean.collectAxioms ``stackdisj_safe
-#eval Lean.collectAxioms ``swap_ok
-#eval Lean.collectAxioms ``stackswap_safe
-#eval Lean.collectAxioms ``indirect_add_ok
-#eval Lean.collectAxioms ``indirect_add_three_s_safe
+#assert_std3 stacktrivial_safe
+#assert_std3 stacknondet_safe
+#assert_std3 stackdisj_safe
+#assert_std3 swap_ok
+#assert_std3 stackswap_safe
+#assert_std3 indirect_add_ok
+#assert_std3 indirect_add_three_s_safe
 
 end FCB2StackAllocTest

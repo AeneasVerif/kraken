@@ -20,6 +20,7 @@ public import LeanQbe.T.FastInterp.Descr
 public import LeanQbe.T.FastInterp.DetBridgeLemmas
 public import LeanQbe.T.FastInterp.Entry
 public import LeanQbe.T.FastInterp.EnvRelLemmas
+public import LeanQbe.T.FastInterp.ExecAdapter
 public import LeanQbe.T.FastInterp.Frame
 public import LeanQbe.T.FastInterp.FrameLemmas
 public import LeanQbe.T.FastInterp.Fuse
@@ -27,6 +28,9 @@ public import LeanQbe.T.FastInterp.FuseChunkLemmas
 public import LeanQbe.T.FastInterp.FuseLemmas
 public import LeanQbe.T.FastInterp.FuseLiveLemmas
 public import LeanQbe.T.FastInterp.FuseStepLemmas
+public import LeanQbe.T.FastInterp.IndirectScanKernel
+public import LeanQbe.T.FastInterp.IndirectScanKernelBaseLemmas
+public import LeanQbe.T.FastInterp.IndirectScanKernelLemmas
 public import LeanQbe.T.FastInterp.Instr
 public import LeanQbe.T.FastInterp.IrPrepass
 public import LeanQbe.T.FastInterp.IrPrepassLemmas
@@ -62,6 +66,8 @@ public import LeanQbe.T.FastInterp.OpEmitLemmas
 public import LeanQbe.T.FastInterp.OpSimLemmas
 public import LeanQbe.T.FastInterp.Pack64
 public import LeanQbe.T.FastInterp.Pack64Dec
+public import LeanQbe.T.FastInterp.Pack64Float64
+public import LeanQbe.T.FastInterp.Pack64Float64Lemmas
 public import LeanQbe.T.FastInterp.Pack64Lemmas
 public import LeanQbe.T.FastInterp.Pack64LimbLemmas
 public import LeanQbe.T.FastInterp.Pack64NatDiv
@@ -76,6 +82,7 @@ public import LeanQbe.T.FastInterp.Pack64VM
 public import LeanQbe.T.FastInterp.Pack64VMStep
 public import LeanQbe.T.FastInterp.ParallelCompile
 public import LeanQbe.T.FastInterp.ProgClosed
+public import LeanQbe.T.FastInterp.Realization
 public import LeanQbe.T.FastInterp.RelLemmas
 public import LeanQbe.T.FastInterp.ScanKernel
 public import LeanQbe.T.FastInterp.ScanKernelDecLemmas
@@ -88,6 +95,8 @@ public import LeanQbe.T.FastInterp.SlotAllocFastCertLemmas
 public import LeanQbe.T.FastInterp.SlotAllocLemmas
 public import LeanQbe.T.FastInterp.SlotAllocSpecLemmas
 public import LeanQbe.T.FastInterp.SlotAllocWfLemmas
+public import LeanQbe.T.FastInterp.SortShiftKernel
+public import LeanQbe.T.FastInterp.SortShiftKernelLemmas
 public import LeanQbe.T.FastInterp.SuperOpLemmas
 public import LeanQbe.T.FastInterp.SuperOpSpec
 public import LeanQbe.T.FastInterp.VM

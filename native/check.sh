@@ -302,6 +302,13 @@ axiom_bypass_re = re.compile(
     r"(?<![A-Za-z0-9_'])(?:axiomInfo|AxiomVal|addDeclWithoutChecking)(?![A-Za-z0-9_'])"
 )
 axiom_bypass_seen: set[str] = set()
+# 3d. B-10 / B-01 permanent seal: arbitrary user-callable `.interp` accelerator hooks
+# (`setInterpHook`, `interpHookRef`, `tryInterpHook`, `InterpHook{,Fn}`, `ExecMechanism.interpHook`,
+# `_interp_hook_obs`) are forbidden across all `.lean` files repo-wide.
+interp_hook_ban_re = re.compile(
+    r"\b(?:setInterpHook|interpHookRef|tryInterpHook|InterpHook|InterpHookFn|"
+    r"interpHook|_interp_hook_obs)\b"
+)
 res = subprocess.run(
     ["git", "-C", str(repo_root), "ls-files", "-z", "--cached", "--others", "--exclude-standard", "*.lean"],
     capture_output=True,
@@ -343,6 +350,14 @@ for p in sorted(set(lean_files)):
             errs.append(
                 f"{rel}: `axiomInfo` / `AxiomVal` / `addDeclWithoutChecking` outside the "
                 "allowlist (axioms are declared through `.axiomDecl` sites only)"
+            )
+    if "terpHook" in txt or "_interp_hook_obs" in txt:
+        cleaned = strip_comments_and_strings(txt)
+        m_hook = interp_hook_ban_re.search(cleaned)
+        if m_hook:
+            errs.append(
+                f"{rel}: forbidden sealed `.interp` hook identifier `{m_hook.group(0)}` "
+                "(B-10/B-01 hook API removed permanently)"
             )
 
 for what, allow, seen in (
@@ -453,7 +468,6 @@ elif exec_elab_mod.is_file():
         "mkObsExpr",
         "abiToExpr",
         "kCheckProbes",
-        "tryInterpHook",
     )
     tcb_max_code_lines = 40
     begin_marker = "-- BEGIN TCB_RUNTIME_ENCODE"

@@ -7,7 +7,8 @@ import LeanQbe.T.RegaLemmas2
 import LeanQbe.T.RegaLemmas4
 import LeanQbe.T.Spill
 import LeanQbeTest.T.X64DirPreds
-meta import LeanQbe.T.Amd64.TargLemmas
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Spill
 meta import LeanQbeTest.T.X64DirPreds
 
@@ -115,12 +116,12 @@ meta def sextLoadFn (m : Nat) : Fn :=
 
 /-! ## 4. Axiom audit -/
 
-#print axioms LeanQbe.T.Rega.lowerFn_correct
-#print axioms LeanQbe.T.Rega.abiHeld_ok
-#print axioms LeanQbe.T.Rega.skipOk_of_abiSkips
-#print axioms LeanQbe.T.Amd64.x64Gpr_load_zext
-#print axioms LeanQbe.T.Amd64.x64Gpr_loadSext_spec
-#print axioms LeanQbe.T.Amd64.x64GprSpec
-#print axioms LeanQbe.T.Amd64.x64LabelClean
+#assert_std3 LeanQbe.T.Rega.lowerFn_correct
+#assert_std3 LeanQbe.T.Rega.abiHeld_ok
+#assert_std3 LeanQbe.T.Rega.skipOk_of_abiSkips
+#assert_std3 LeanQbe.T.Amd64.x64Gpr_load_zext
+#assert_std3 LeanQbe.T.Amd64.x64Gpr_loadSext_spec
+#assert_std3 LeanQbe.T.Amd64.x64GprSpec
+#assert_std3 LeanQbe.T.Amd64.x64LabelClean
 
 end LeanQbeTest.T.CanonAbiZextTest

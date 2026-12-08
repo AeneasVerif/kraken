@@ -677,11 +677,6 @@ public theorem kissat_has_ternary_wp (Γ : Env) :
                 have hv0 : vs.values[lit.toNat] = 0#8 := ht_sext8_eq_zero ‹_›
                 have hnf3 : nf + 1 ≤ 3 := by
                   have hnf_l := hinv.1
-                  have hnl : ¬BitVec.toNat (3 : BitVec 32) <
-                      (nf + BitVec.toNat (1 : BitVec 32)) % 2 ^ 32 := by assumption
-                  rw [show BitVec.toNat (3 : BitVec 32) = 3 from rfl,
-                    show BitVec.toNat (1 : BitVec 32) = 1 from rfl,
-                    Nat.mod_eq_of_lt (by omega)] at hnl
                   omega
                 have hv_eq : vs.values[(vs.arena[cr.toNat + 3 + i]'hcri_ar).toNat]?.getD 0#8 =
                     0#8 := by

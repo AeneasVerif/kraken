@@ -11,6 +11,7 @@ import LeanQbe.T.FastInterp.LoadGatherPass
 import LeanQbe.T.MainFlat
 import LeanQbe.T.FlatDirect
 import LeanQbe.T.Examples.Bitblast.Src.Full
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.OptFlatLoadGather
 meta import LeanQbe.T.MainFlat
@@ -401,9 +402,9 @@ private def checkUnitAndBitblast : IO Unit := do
 
 #eval checkUnitAndBitblast
 
-#print axioms LeanQbe.T.OptFlatLoadGather.loadGatherCoreFlat_tflatPass
-#print axioms LeanQbe.T.OptFlatLoadGather.loadGatherFlat_tflatPass
-#print axioms LeanQbe.T.OptFlatLoadGather.loadGatherFlatFn_wfCheck
+#assert_std3 LeanQbe.T.OptFlatLoadGather.loadGatherCoreFlat_tflatPass
+#assert_std3 LeanQbe.T.OptFlatLoadGather.loadGatherFlat_tflatPass
+#assert_std3 LeanQbe.T.OptFlatLoadGather.loadGatherFlatFn_wfCheck
 
 end LeanQbeTest.T.OptFlatLoadGatherTest
 

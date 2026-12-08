@@ -10,6 +10,7 @@ import LeanQbe.T.Examples.Cpc.SmtLib2.Value
 import LeanQbe.T.Examples.Cpc.SmtLib2.Model
 import LeanQbe.T.Examples.Cpc.SmtLib2.Ops
 import LeanQbeTest.T.Common.AxiomAudit
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbeTest.T.Common.AxiomAudit
 meta import LeanQbe.T.Examples.Cpc.SmtLib2.Sort
 meta import LeanQbe.T.Examples.Cpc.SmtLib2.RealField
@@ -247,19 +248,19 @@ private theorem check_smtChar_surrogate : ∃ c : SmtChar, c.isSurrogate = true 
 
 /-! ## 7. `#print axioms` Checks (`<= [propext, Classical.choice, Quot.sound]`) -/
 
-#print axioms check_bvudiv_zero
-#print axioms check_bvurem_zero
-#print axioms check_bvudiv_mul_add_bvurem
-#print axioms check_bvsdiv_zero
-#print axioms check_boute_div_mod
-#print axioms check_select_store
-#print axioms check_select_store_ne
-#print axioms check_arrays_ext_deqDiff
-#print axioms check_rat_realField_axioms
-#print axioms check_real_toInt_spec
-#print axioms check_uf_sym_cong
-#print axioms check_core_bool_card
-#print axioms check_smtChar_surrogate
+#assert_std3 check_bvudiv_zero
+#assert_std3 check_bvurem_zero
+#assert_std3 check_bvudiv_mul_add_bvurem
+#assert_std3 check_bvsdiv_zero
+#assert_std3 check_boute_div_mod
+#assert_std3 check_select_store
+#assert_std3 check_select_store_ne
+#assert_std3 check_arrays_ext_deqDiff
+#assert_std3 check_rat_realField_axioms
+#assert_std3 check_real_toInt_spec
+#assert_std3 check_uf_sym_cong
+#assert_std3 check_core_bool_card
+#assert_std3 check_smtChar_surrogate
 
 /-! ## 8. Programmatic `MetaM` Audits (`<= std3`, Zero Choice Pollution, Zero Compiler Imports) -/
 

@@ -2,6 +2,8 @@ module
 
 import LeanQbe.T.ZeroPeel
 import LeanQbe.T.Examples.LratBytesProg
+import LeanQbe.T.Native.Std3Guard
+meta import Kraken.Mem
 
 /-!
 # Kernel-Reducibility Tests for `LeanQbe.T.ZeroPeel` (No `import all`)
@@ -114,13 +116,13 @@ theorem lrat_checkTFlat :
     (Examples.LratBytes.lratBytesFns.all fun f => Func.checkTFlat (Func.zeroPeel f.body)) =
       true := by decide +kernel
 
-#print axioms peel_checkTFlat
-#print axioms peel_budget0
-#print axioms fill_loops
-#print axioms fill_unroll0
-#print axioms constUnroll16_checkTFlat
-#print axioms constUnroll16_loops
-#print axioms lrat_zp_ble
-#print axioms lrat_checkTFlat
+#assert_std3 peel_checkTFlat
+#assert_std3 peel_budget0
+#assert_std3 fill_loops
+#assert_std3 fill_unroll0
+#assert_std3 constUnroll16_checkTFlat
+#assert_std3 constUnroll16_loops
+#assert_std3 lrat_zp_ble
+#assert_std3 lrat_checkTFlat
 
 end LeanQbe.T.ZeroPeelKernelTest

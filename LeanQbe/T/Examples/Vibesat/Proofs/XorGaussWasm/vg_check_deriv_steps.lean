@@ -329,15 +329,15 @@ private theorem vg_deriv_outer_tail_wp {Γ : Env}
                   let sc0 := (rdU32At wmemNext (soOff + 4 * s0)).toNat
                   derivStepOutK wmemNext sc0 = 0 ∧ derivStepRhs wmemNext sc0 = 1#8 ∧
                     (cnfOfClauses F_cur).Unsat))
-            · rename_i _u xs m_ hInv
-              rcases hInv with ⟨rfl, hpx, hpU⟩
+            · rename_i _u m_ hm_eq hpx hpU
+              subst hm_eq
               sym =>
                 fsteps_nogrp
                 ftactic =>
                   rw [bv64_add_nat_eq, bv64_add_nat_eq, BitVec.toNat_ofNat,
                     Nat.mod_eq_of_lt (by omega : 12 + 4 * (nSrcs + outK) < 2 ^ 64),
                     show (1#64 : BitVec 64).toNat = 1 from rfl]
-                  exact hNext xs.fst wmemNext mNext hpx hwNextLen hwNextPres0 hPoolNext hpU hmNext
+                  exact hNext xs wmemNext mNext hpx hwNextLen hwNextPres0 hPoolNext hpU hmNext
             · rename_i Js4 hJs4
               have hpU_next : proven = 1#32 → ∃ s0 < st + 1,
                   let sc0 := (rdU32At wmemNext (soOff + 4 * s0)).toNat
@@ -388,7 +388,7 @@ c0_subexpr! vgDerivOuterLoopSub from Part2.vg_check_deriv_steps_body at
 private noncomputable abbrev vgDerivOuterLoopExpr
     (memBase : BitVec 64) (baseOff stepsOff outEnd roOff soOff tqOff tqCap nb ns : Nat)
     (h : FullHdr) : Expr Val Cont [i32] :=
-  vgDerivOuterLoopSub 0#64 memBase 0#64 0#64
+  vgDerivOuterLoopSub memBase
     (BitVec.ofNat 64 nb) (BitVec.ofNat 64 ns) (BitVec.ofNat 64 outEnd)
     (BitVec.ofNat 64 baseOff) (BitVec.ofNat 64 stepsOff)
     (memBase + BitVec.ofNat 64 roOff) (memBase + BitVec.ofNat 64 soOff)
@@ -458,12 +458,10 @@ private theorem vg_deriv_outer_loop_wp {Γ : Env}
     (inv := fun (_ : St) => True)
     (mem := fun st => SearchPrepMem hp h ext vs ⋆ wasmMemBytes memBase st.1.2.2.2)
     (R := R)
-  · sym =>
-      fsteps_nogrp
-      fjump (st := ⟨(0, 0#32, stepsOff, wmem0), Nat.zero_le _, Or.inl rfl,
-        Nat.le_refl _, hhdr_le, rfl, fun _ _ => rfl, hPool0, fun h0 => by cases h0⟩)
-      · ftactic => trivial
-      · ftactic => framecalc
+  · rename_i _J hJ
+    exact hJ ⟨(0, 0#32, stepsOff, wmem0), Nat.zero_le _, Or.inl rfl,
+      Nat.le_refl _, hhdr_le, rfl, fun _ _ => rfl, hPool0,
+      fun h0 => by dsimp only at h0; nomatch h0⟩ m trivial (by framecalc using hm)
   · rename_i Js st m' _hInv _hmStep ih
     rcases st with ⟨⟨st, proven, scOff, wmemCur⟩,
       hstLe, hProv, hscGe, hscLe, hwLen, hPres0, hPoolCur, hProvU⟩
@@ -483,11 +481,7 @@ private theorem vg_deriv_outer_loop_wp {Γ : Env}
             have hlt_bv : st % 2 ^ 64 < ns % 2 ^ 64 := by assumption
             rw [Nat.mod_eq_of_lt hst64, Nat.mod_eq_of_lt hns64] at hlt_bv
             exact hlt_bv
-          have hsc12 : scOff + 12 ≤ outEnd := by
-            rw [show ((12 : BitVec 64)).toNat = 12 from rfl] at hc
-            have hsc12_64 : scOff + 12 < 2 ^ 64 := by omega
-            rw [Nat.mod_eq_of_lt hsc12_64, Nat.mod_eq_of_lt hout64] at hc
-            omega
+          have hsc12 : scOff + 12 ≤ outEnd := hc
           have hso_addr_eq : memBase + BitVec.ofNat 64 soOff +
               BitVec.ofNat 64 st * 4 = memBase + BitVec.ofNat 64 (soOff + 4 * st) := by
             wnf_omega
@@ -673,15 +667,14 @@ private theorem vg_deriv_outer_loop_wp {Γ : Env}
           fjoin (fun xs m_ => m_ = m' ∧
               (xs.fst = 1#32 ∨ xs.fst = 2#32) ∧
               (xs.fst = 2#32 → proven ≠ 0#32))
-          · rename_i _u xs m_ hInv
-            rcases hInv with ⟨hmEq, h12, h2⟩
+          · rename_i _u m_ _hmEq h12 h2
             subst m_
             sym =>
               fsteps_nogrp
               ftactic =>
-                have hres : xs.fst = 0#32 ∨ xs.fst = 1#32 ∨ xs.fst = 2#32 := by
+                have hres : xs = 0#32 ∨ xs = 1#32 ∨ xs = 2#32 := by
                   rcases h12 with h | h <;> simp [h]
-                refine hPost xs.fst wmemCur m' hwLen hPres0 hres ?_ hm'_fold
+                refine hPost xs wmemCur m' hwLen hPres0 hres ?_ hm'_fold
                 intro _
                 refine ⟨hPoolCur, fun h2eq => ?_⟩
                 have hprNe : proven ≠ 0#32 := h2 h2eq

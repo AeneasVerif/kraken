@@ -135,7 +135,7 @@ private theorem vibesatWasmL30_wp {Γ : Env}
         (fun hm => (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) hm) m' →
       Q (r', ()) m') :
     wp Γ Q X
-      (wasmL30Sub cnf_ptr 0#64 0#64 0#64 0#64 0#64
+      (wasmL30Sub cnf_ptr
         (cnf_ptr + BitVec.ofNat 64 cnfBytes.length)
         (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes)
         h0.d.mv r) m := by
@@ -500,7 +500,7 @@ private theorem wasmPostParse_wp {Γ : Env}
         (fun hm => (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) hm) m' →
       Q (r', ()) m') :
     wp Γ Q X
-      (wasmPostParseSub cnf_ptr 0#64 0#64 0#64 0#64 vmCtx
+      (wasmPostParseSub cnf_ptr vmCtx
         (cnf_ptr + BitVec.ofNat 64 cnfBytes.length)
         (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes))
       m1 := by
@@ -629,7 +629,7 @@ private theorem wasmAfterInit_wp {Γ : Env}
         (fun hm => (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) hm) m'' →
       Q (r', ()) m'') :
     wp Γ Q X
-      (wasmAfterInitSub cnf_ptr 0#64 0#64 0#64 0#64 vmCtx
+      (wasmAfterInitSub cnf_ptr vmCtx
         (cnf_ptr + BitVec.ofNat 64 cnfBytes.length)
         (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes))
       m' := by

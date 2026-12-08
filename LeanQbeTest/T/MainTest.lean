@@ -5,9 +5,11 @@ import LeanQbe.T.MainSplice
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.RegaLemmas3
 public import LeanQbeTest.T.RegaLitmusTarget
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Main
 meta import LeanQbeTest.T.RegaLitmusTarget
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # End-to-End Driver, `Compiled` Certificate Harness, & `TargetInit` Test
@@ -831,19 +833,19 @@ theorem extCallee_arity_mismatch_rejected :
 
 /-! ## 7. Axiom Audit -/
 
-#print axioms litmusLabelClean
-#print axioms litmus_check
-#print axioms litmusInc_fnSpec
-#print axioms litmusCaller_fnSpec
-#print axioms litmusCaller_fnSpec_withLabels
-#print axioms litmusCaller_run_ret1
-#print axioms litmusCaller_run_i64
-#print axioms litmusCaller_run_sep
-#print axioms guard_fnSpec
-#print axioms guard_run_normal
-#print axioms guard_run_exit
-#print axioms callerExt_linked_fnSpec
-#print axioms LeanQbe.T.compileFn_correct
-#print axioms LeanQbe.T.compile_sound
+#assert_std3 litmusLabelClean
+#assert_std3 litmus_check
+#assert_std3 litmusInc_fnSpec
+#assert_std3 litmusCaller_fnSpec
+#assert_std3 litmusCaller_fnSpec_withLabels
+#assert_std3 litmusCaller_run_i64
+#assert_std3 litmusCaller_run_sep
+#assert_std3 guard_fnSpec
+#assert_std3 guard_run_normal
+#assert_std3 guard_run_exit
+#assert_std3 callerExt_linked_fnSpec
+#assert_std3 LeanQbe.T.compileFn_correct
+#assert_std3 LeanQbe.T.compile_sound
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [``litmusCaller_run_ret1]
 end LeanQbeTest.T.MainTest

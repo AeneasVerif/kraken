@@ -8,11 +8,12 @@ import LeanQbe.T.BenchmarkCertKit
 import LeanQbeTest.T.Common.Fixtures
 import Std.Sat.CNF
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.MainCertInline
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbeTest.T.Common.Fixtures
 meta import LeanQbe.T.MainHints
 
@@ -146,10 +147,10 @@ theorem arm_run_b5_unsat :
 
 /-! ## 4. Axiom Audit -/
 
-#print axioms armCertB5
-#print axioms armCertB5_fnspec
-#print axioms entry_arm64_ev
-#print axioms arm_run_b5_sep
-#print axioms arm_run_b5_unsat
+#assert_std3 armCertB5
+#assert_std3 armCertB5_fnspec
+#assert_std3 entry_arm64_ev
+#assert_std3 arm_run_b5_sep
+#assert_std3 arm_run_b5_unsat
 
 end LeanQbeTest.T.MainCertInlineArm64Test

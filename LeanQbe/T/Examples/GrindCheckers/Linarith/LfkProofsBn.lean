@@ -6,10 +6,10 @@ module
 
 public import LeanQbe.T.Examples.GrindCheckers.Linarith.LfkProofsI128
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.Rules
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # `GrindCheckers.Linarith.LfkProofsBn`: `LcnfC0BigNum` Helper WP Proofs for `LFK1`
@@ -31,25 +31,12 @@ open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Ref
 open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
+open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC
 
 /-! ## 1. Pure Multi-Limb, Slot & Pointer Helpers -/
 
-public theorem addr_mul8 (p : BitVec 64) (x : BitVec 64) (a : Nat)
-    (hx : x.toNat = a) :
-    p + x * 8 = p + BitVec.ofNat 64 (8 * a) := by
-  congr 1; apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_mul, hx, show (8 : BitVec 64).toNat = 8 from rfl, BitVec.toNat_ofNat,
-    Nat.mul_comm]
-
-public theorem addr_mul8_add (p : BitVec 64) (a : Nat) (x : BitVec 64) (b : Nat)
-    (ha : a < 2 ^ 58) (hx : x.toNat = b) (hb : b < 2 ^ 58) :
-    p + BitVec.ofNat 64 (8 * a) + x * 8 = p + BitVec.ofNat 64 (8 * (a + b)) := by
-  rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_mul, hx,
-    show (8 : BitVec 64).toNat = 8 from rfl, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+export Common (addr_mul8 addr_mul8_add)
 
 public theorem eq_of_cmpResult64_zero {x y : Nat} (h : cmpResult64 x y = 0#64) : x = y := by
   unfold cmpResult64 at h

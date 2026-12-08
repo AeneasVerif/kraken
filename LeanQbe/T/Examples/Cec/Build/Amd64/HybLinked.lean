@@ -3,7 +3,7 @@ module
 
 public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Amd64.TargLemmas
-public import LeanQbe.T.MainCertSeg
+public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Examples.Bitblast.Build.Amd64.ALinked
 public import LeanQbe.T.Examples.Bitblast.Build.Amd64.KLinked
 public import LeanQbe.T.Examples.Cec.HybLink

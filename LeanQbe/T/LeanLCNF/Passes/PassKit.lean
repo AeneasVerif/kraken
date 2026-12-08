@@ -1622,9 +1622,8 @@ private theorem PEval_complete_fuel_go {m : LcModule} {shared : Bool} {F k : Nat
         simp only [has, Option.bind_some] at hev; dsimp only
         by_cases hoob : (f == "outOfBounds._redArg") = true
         · rw [ite_eq_left hoob] at hev ⊢
-          by_cases hlen : (vs.length == 1) = true
-          · rw [ite_eq_left hlen] at hev ⊢; cases hev; exact hok
-          · rw [ite_eq_right hlen] at hev; simp at hev
+          rcases vs with _ | ⟨dv, _ | _⟩ <;> simp at hev
+          exact PEval_complete_fuel_go hkF ihJmp kcode jps J (ρ.set x dv) Q X hnk hJ out hev hok
         · rw [ite_eq_right hoob] at hev ⊢
           by_cases hp : pIsPrimName f = true
           · rw [ite_eq_left hp] at hev ⊢

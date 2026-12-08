@@ -175,30 +175,14 @@ public theorem patStrOk_action (a : Action) (ha : ActionWf a) :
     exact patStrOk_to_safeTok (patStrOk_ntCall nm arg ha.1 ha.2)
   | .bind f gv, ha =>
     obtain ⟨hf, _, hgv, _⟩ := ha
-    have hf_ok := patStrOk_of_ident hf
-    have hgv_ok := patStrOk_guardVal gv hgv
+    have hf_ok := patStrOk_to_safeTok (patStrOk_of_ident hf)
+    have hgv_ok := patStrOk_to_safeTok (patStrOk_guardVal gv hgv)
     have heq_ok : SafeTok "=" := safeTok_of_isSafeTok (by decide)
-    have h1 : SafeTok (f ++ "=") :=
-      ⟨⟨ne_empty_left hf_ok.1, fun c hc => by
-        rw [String.toList_append, List.mem_append] at hc
-        exact hc.elim (fun h => (hf_ok.2 c h).1) (heq_ok.1.2 c)⟩,
-        fun hm => by rw [String.toList_append, List.mem_append] at hm
-                     exact hm.elim (fun h => (hf_ok.2 '#' h).2.1 rfl) heq_ok.2.1,
-        fun hm => by rw [String.toList_append, List.mem_append] at hm
-                     exact hm.elim (fun h => (hf_ok.2 '\\' h).2.2.1 rfl) heq_ok.2.2⟩
-    have hsuf : SafeTok (f ++ "=" ++ prettyGuardVal gv) :=
-      ⟨⟨ne_empty_left h1.1.1, fun c hc => by
-        rw [String.toList_append, List.mem_append] at hc
-        exact hc.elim (h1.1.2 c) (fun h => (hgv_ok.2 c h).1)⟩,
-        fun hm => by rw [String.toList_append, List.mem_append] at hm
-                     exact hm.elim h1.2.1 (fun h => (hgv_ok.2 '#' h).2.1 rfl),
-        fun hm => by rw [String.toList_append, List.mem_append] at hm
-                     exact hm.elim h1.2.2 (fun h => (hgv_ok.2 '\\' h).2.2.1 rfl)⟩
-    refine ⟨hsuf, ?_, ?_⟩
+    refine ⟨safeTok_append (safeTok_append hf_ok.1 heq_ok) hgv_ok.1, ?_, ?_⟩
     · simp only [prettyAction, String.toList_append, List.mem_append, not_or]
-      exact ⟨⟨hf.2.2.2.2.2.2.2.2.1, by decide⟩, fun hm => (hgv_ok.2 '|' hm).2.2.2.2.2.2.2.1 rfl⟩
+      exact ⟨⟨hf_ok.2.1, by decide⟩, hgv_ok.2.1⟩
     · simp only [prettyAction, String.toList_append, List.mem_append, not_or]
-      exact ⟨⟨hf.2.2.2.2.2.2.2.2.2, by decide⟩, fun hm => (hgv_ok.2 '>' hm).2.2.2.2.2.2.2.2 rfl⟩
+      exact ⟨⟨hf_ok.2.2, by decide⟩, hgv_ok.2.2⟩
   | .bindNt f nt c, ha =>
     obtain ⟨hf, _, hnt⟩ := ha
     have hsuf : SafeTok (if c then "():" else "()") := by
@@ -209,45 +193,17 @@ public theorem patStrOk_action (a : Action) (ha : ActionWf a) :
       cases c <;> simp [prettyAction, String.append_assoc]
     rw [hstr]
     have heq_ok : SafeTok "=" := safeTok_of_isSafeTok (by decide)
-    have hf_ok := (patStrOk_to_safeTok (patStrOk_of_ident hf)).1
-    have hnt_ok := (patStrOk_to_safeTok (patStrOk_of_ident hnt)).1
-    have hfeq : SafeTok (f ++ "=") :=
-      ⟨⟨ne_empty_left hf_ok.1.1, fun ch hc => by
-        rw [String.toList_append, List.mem_append] at hc
-        exact hc.elim (hf_ok.1.2 ch) (heq_ok.1.2 ch)⟩,
-        fun hm => by rw [String.toList_append, List.mem_append] at hm
-                     exact hm.elim hf_ok.2.1 heq_ok.2.1,
-        fun hm => by rw [String.toList_append, List.mem_append] at hm
-                     exact hm.elim hf_ok.2.2 heq_ok.2.2⟩
-    have h1 : SafeTok (f ++ "=" ++ nt) :=
-      ⟨⟨ne_empty_left hfeq.1.1, fun ch hc => by
-        rw [String.toList_append, List.mem_append] at hc
-        exact hc.elim (hfeq.1.2 ch) (hnt_ok.1.2 ch)⟩,
-        fun hm => by rw [String.toList_append, List.mem_append] at hm
-                     exact hm.elim hfeq.2.1 hnt_ok.2.1,
-        fun hm => by rw [String.toList_append, List.mem_append] at hm
-                     exact hm.elim hfeq.2.2 hnt_ok.2.2⟩
-    refine ⟨⟨⟨ne_empty_left h1.1.1, fun ch hc => by
-      rw [String.toList_append, List.mem_append] at hc
-      exact hc.elim (h1.1.2 ch) (hsuf.1.2 ch)⟩,
-      fun hm => by rw [String.toList_append, List.mem_append] at hm
-                   exact hm.elim h1.2.1 hsuf.2.1,
-      fun hm => by rw [String.toList_append, List.mem_append] at hm
-                   exact hm.elim h1.2.2 hsuf.2.2⟩, ?_, ?_⟩
+    have hf_ok := patStrOk_to_safeTok (patStrOk_of_ident hf)
+    have hnt_ok := patStrOk_to_safeTok (patStrOk_of_ident hnt)
+    refine ⟨safeTok_append (safeTok_append (safeTok_append hf_ok.1 heq_ok) hnt_ok.1) hsuf, ?_, ?_⟩
     · simp only [String.toList_append, List.mem_append, not_or]
-      exact ⟨⟨⟨hf.2.2.2.2.2.2.2.2.1, by decide⟩, hnt.2.2.2.2.2.2.2.2.1⟩, hnb_bar⟩
+      exact ⟨⟨⟨hf_ok.2.1, by decide⟩, hnt_ok.2.1⟩, hnb_bar⟩
     · simp only [String.toList_append, List.mem_append, not_or]
-      exact ⟨⟨⟨hf.2.2.2.2.2.2.2.2.2, by decide⟩, hnt.2.2.2.2.2.2.2.2.2⟩, hnb_gt⟩
+      exact ⟨⟨⟨hf_ok.2.2, by decide⟩, hnt_ok.2.2⟩, hnb_gt⟩
   | .ret v, ha =>
     obtain ⟨hv, hbar, hgt, _⟩ := ha
     have hpre : SafeTok "return=" := safeTok_of_isSafeTok (by decide)
-    refine ⟨⟨⟨ne_empty_left hpre.1.1, fun c hc => by
-      rw [prettyAction, String.toList_append, List.mem_append] at hc
-      exact hc.elim (hpre.1.2 c) (hv.1.1.2 c)⟩,
-      fun hm => by rw [prettyAction, String.toList_append, List.mem_append] at hm
-                   exact hm.elim hpre.2.1 hv.1.2.1,
-      fun hm => by rw [prettyAction, String.toList_append, List.mem_append] at hm
-                   exact hm.elim hpre.2.2 hv.1.2.2⟩, ?_, ?_⟩
+    refine ⟨safeTok_append hpre hv.1, ?_, ?_⟩
     · rw [prettyAction, String.toList_append, List.mem_append]; simp [hbar]
     · rw [prettyAction, String.toList_append, List.mem_append]; simp [hgt]
 
@@ -447,42 +403,24 @@ public theorem action_not_endsWith_coloncolon {a : Action} (ha : ActionWf a) :
     match tok, hpt with
     | .bits bs, h => exact fun hm => ((patStrOk_bitVals h.1 h.2).2 ':' hm).2.2.2.2.1 rfl
     | .capture f bs, h =>
-      intro hm
-      have h1 := patStrOk_of_ident h.1
-      have h2 := patStrOk_bitVals h.2.1 h.2.2
-      simp only [prettyAction, prettyPatTok, String.toList_append, List.mem_append] at hm
-      rcases hm with (((hm | hm) | hm) | hm)
-      · exact (h1.2 ':' hm).2.2.2.2.1 rfl
-      · revert hm; decide
-      · exact (h2.2 ':' hm).2.2.2.2.1 rfl
-      · revert hm; decide
+      have h1 := patStrOk_of_ident h.1; have h2 := patStrOk_bitVals h.2.1 h.2.2
+      have h1' : ':' ∉ f.toList := fun hm => (h1.2 ':' hm).2.2.2.2.1 rfl
+      have h2' : ':' ∉ (prettyBitVals bs).toList := fun hm => (h2.2 ':' hm).2.2.2.2.1 rfl
+      simp [prettyAction, prettyPatTok, String.toList_append, h1', h2']
     | .range f lo hi, h =>
-      intro hm
-      have h1 := patStrOk_of_ident h
-      have h2 := patStrOk_nat lo
-      have h3 := patStrOk_nat hi
-      simp only [prettyAction, prettyPatTok, String.toList_append, List.mem_append] at hm
-      rcases hm with (((((hm | hm) | hm) | hm) | hm) | hm)
-      · exact (h1.2 ':' hm).2.2.2.2.1 rfl
-      · revert hm; decide
-      · exact (h2.2 ':' hm).2.2.2.2.1 rfl
-      · revert hm; decide
-      · exact (h3.2 ':' hm).2.2.2.2.1 rfl
-      · revert hm; decide
+      have h1' : ':' ∉ f.toList := fun hm => ((patStrOk_of_ident h).2 ':' hm).2.2.2.2.1 rfl
+      have h2' : ':' ∉ (prettyNat lo).toList := fun hm => ((patStrOk_nat lo).2 ':' hm).2.2.2.2.1 rfl
+      have h3' : ':' ∉ (prettyNat hi).toList := fun hm => ((patStrOk_nat hi).2 ':' hm).2.2.2.2.1 rfl
+      simp [prettyAction, prettyPatTok, String.toList_append, h1', h2', h3']
     | .macro nm, h => exact fun hm => ((patStrOk_of_ident h.1).2 ':' hm).2.2.2.2.1 rfl
   | .bind f gv, ha =>
-    have hgv := patStrOk_guardVal gv ha.2.2.1
+    have h1' : ':' ∉ f.toList := fun hm => ((patStrOk_of_ident ha.1).2 ':' hm).2.2.2.2.1 rfl
+    have h2' : ':' ∉ (prettyGuardVal gv).toList :=
+      fun hm => ((patStrOk_guardVal gv ha.2.2.1).2 ':' hm).2.2.2.2.1 rfl
     apply not_endsWith_coloncolon_of_no_colon
-    intro hm; simp only [prettyAction, String.toList_append, List.mem_append] at hm
-    rcases hm with (hm | hm) | hm
-    · exact ((patStrOk_of_ident ha.1).2 ':' hm).2.2.2.2.1 rfl
-    · revert hm; decide
-    · exact (hgv.2 ':' hm).2.2.2.2.1 rfl
+    simp [prettyAction, String.toList_append, h1', h2']
   | .ret v, ha =>
     apply not_endsWith_coloncolon_of_no_colon
-    intro hm; simp only [prettyAction, String.toList_append, List.mem_append] at hm
-    rcases hm with hm | hm
-    · revert hm; decide
-    · exact ha.1.2.2 hm
+    simp [prettyAction, String.toList_append, ha.1.2.2]
 
 end LeanQbe.T.Examples.Xed.Spec.ActionParser

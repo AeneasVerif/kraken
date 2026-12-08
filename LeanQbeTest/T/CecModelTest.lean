@@ -522,27 +522,27 @@ private def dirtyMapGarbage : Array Nat :=
 #assert_std3 smallArtCheck_sound
 #assert_std3 trivialUnsatOracle_sound
 
-#print axioms LeanQbe.T.Examples.Cec.Model.strashStep_ok
-#print axioms LeanQbe.T.Examples.Cec.Model.strashRange_ok
-#print axioms LeanQbe.T.Examples.Cec.Model.substUpdate_ok
-#print axioms LeanQbe.T.Examples.Cec.Model.substUpdateList_ok
-#print axioms LeanQbe.T.Examples.Cec.Model.foldMiterXor_ok
-#print axioms LeanQbe.T.Examples.Cec.Model.mapEquivCone_ok
-#print axioms LeanQbe.T.Examples.Cec.Model.mapOutputCone_ok
-#print axioms LeanQbe.T.Examples.Cec.Model.equivLocalCnf0_unsat_sound
-#print axioms LeanQbe.T.Examples.Cec.Model.miterLocalCnf0_unsat_sound
-#print axioms LeanQbe.T.Examples.Cec.Model.equivDimacsCnf_unsat_sound
-#print axioms LeanQbe.T.Examples.Cec.Model.miterDimacsCnf_unsat_sound
-#print axioms LeanQbe.T.Examples.Cec.Model.validDimacs_equivDimacsCnf
-#print axioms LeanQbe.T.Examples.Cec.Model.validDimacs_miterDimacsCnf
-#print axioms LeanQbe.T.Examples.Cec.Model.parseCecProb_wf
-#print axioms LeanQbe.T.Examples.Cec.Model.checkConeEquivSat_sound
-#print axioms LeanQbe.T.Examples.Cec.Model.checkConeOutputSat_sound
-#print axioms LeanQbe.T.Examples.Cec.Model.cecCheckWith_domain
-#print axioms LeanQbe.T.Examples.Cec.Model.cecCheckWith_accept_sound
-#print axioms LeanQbe.T.Examples.Cec.Model.cecCheckWith_sat_sound
-#print axioms smallCnfUnsat_sound
-#print axioms smallArtCheck_sound
-#print axioms trivialUnsatOracle_sound
+#assert_std3 LeanQbe.T.Examples.Cec.Model.strashStep_ok
+#assert_std3 LeanQbe.T.Examples.Cec.Model.strashRange_ok
+#assert_std3 LeanQbe.T.Examples.Cec.Model.substUpdate_ok
+#assert_std3 LeanQbe.T.Examples.Cec.Model.substUpdateList_ok
+#assert_std3 LeanQbe.T.Examples.Cec.Model.foldMiterXor_ok
+#assert_std3 LeanQbe.T.Examples.Cec.Model.mapEquivCone_ok
+#assert_std3 LeanQbe.T.Examples.Cec.Model.mapOutputCone_ok
+#assert_std3 LeanQbe.T.Examples.Cec.Model.equivLocalCnf0_unsat_sound
+#assert_std3 LeanQbe.T.Examples.Cec.Model.miterLocalCnf0_unsat_sound
+#assert_std3 LeanQbe.T.Examples.Cec.Model.equivDimacsCnf_unsat_sound
+#assert_std3 LeanQbe.T.Examples.Cec.Model.miterDimacsCnf_unsat_sound
+#assert_std3 LeanQbe.T.Examples.Cec.Model.validDimacs_equivDimacsCnf
+#assert_std3 LeanQbe.T.Examples.Cec.Model.validDimacs_miterDimacsCnf
+#assert_std3 LeanQbe.T.Examples.Cec.Model.parseCecProb_wf
+#assert_std3 LeanQbe.T.Examples.Cec.Model.checkConeEquivSat_sound
+#assert_std3 LeanQbe.T.Examples.Cec.Model.checkConeOutputSat_sound
+#assert_std3 LeanQbe.T.Examples.Cec.Model.cecCheckWith_domain
+#assert_std3 LeanQbe.T.Examples.Cec.Model.cecCheckWith_accept_sound
+#assert_std3 LeanQbe.T.Examples.Cec.Model.cecCheckWith_sat_sound
+#assert_std3 smallCnfUnsat_sound
+#assert_std3 smallArtCheck_sound
+#assert_std3 trivialUnsatOracle_sound
 
 end LeanQbeTest.T.CecModelTest

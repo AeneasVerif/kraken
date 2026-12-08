@@ -1,0 +1,34 @@
+# One per line: <module to import> <fully qualified constant>.
+# Systems Codecs (Castagnoli CRC32C, LZ4 compress/decompress, RFC 3629 UTF-8) WP, Cert, & SpecAt.
+LeanQbe.T.Examples.Codecs.Spec LeanQbe.T.Examples.Codecs.crc32cByteBits_eq_step0
+LeanQbe.T.Examples.Codecs.Spec LeanQbe.T.Examples.Codecs.crc32cSlice8Update_eq_bitUpdate
+LeanQbe.T.Examples.Codecs.Spec LeanQbe.T.Examples.Codecs.lz4Decode_of_encodes
+LeanQbe.T.Examples.Codecs.Spec LeanQbe.T.Examples.Codecs.lz4Encode_encodes
+LeanQbe.T.Examples.Codecs.Spec LeanQbe.T.Examples.Codecs.lz4Decode_lz4Encode
+LeanQbe.T.Examples.Codecs.Spec LeanQbe.T.Examples.Codecs.validUtf8_iff_utf8Valid
+LeanQbe.T.Examples.Codecs.Spec LeanQbe.T.Examples.Codecs.validUtf8Dfa_eq_validUtf8
+LeanQbe.T.Examples.Codecs.Proofs LeanQbe.T.Examples.Codecs.crc32cBytes_wp
+LeanQbe.T.Examples.Codecs.Proofs LeanQbe.T.Examples.Codecs.lz4CompressBlock_wp
+LeanQbe.T.Examples.Codecs.Proofs LeanQbe.T.Examples.Codecs.lz4DecompressBlock_wp
+LeanQbe.T.Examples.Codecs.Proofs LeanQbe.T.Examples.Codecs.utf8ValidateBytes_wp
+LeanQbe.T.Examples.Codecs.Proofs LeanQbe.T.Examples.Codecs.codecsModule_ok
+LeanQbe.T.Examples.Codecs.Proofs LeanQbe.T.Examples.Codecs.lz4Roundtrip_wp
+LeanQbe.T.Examples.Codecs.Proofs LeanQbe.T.Examples.Codecs.lz4_compress_decompress_roundtrip_wp
+LeanQbe.T.Examples.Codecs.Cert LeanQbe.T.Examples.Codecs.codecsUnit
+LeanQbe.T.Examples.Codecs.Cert LeanQbe.T.Examples.Codecs.codecsInterpReal
+LeanQbe.T.Examples.Codecs.Cert LeanQbe.T.Examples.Codecs.crc32c_callSpec
+LeanQbe.T.Examples.Codecs.Cert LeanQbe.T.Examples.Codecs.utf8_callSpec
+LeanQbe.T.Examples.Codecs.Cert LeanQbe.T.Examples.Codecs.lz4Compress_callSpec
+LeanQbe.T.Examples.Codecs.Cert LeanQbe.T.Examples.Codecs.lz4Decompress_callSpec
+LeanQbe.T.Examples.Codecs.Cert LeanQbe.T.Examples.Codecs.crc32cProc
+LeanQbe.T.Examples.Codecs.Cert LeanQbe.T.Examples.Codecs.utf8Proc
+LeanQbe.T.Examples.Codecs.Cert LeanQbe.T.Examples.Codecs.lz4CompressProc
+LeanQbe.T.Examples.Codecs.Cert LeanQbe.T.Examples.Codecs.lz4DecompressProc
+LeanQbe.T.Examples.Codecs.Cert LeanQbe.T.Examples.Codecs.DualArchCodecsCert.crc32c_cross_arch_eq
+LeanQbe.T.Examples.Codecs.Cert LeanQbe.T.Examples.Codecs.DualArchCodecsCert.utf8_cross_arch_eq
+LeanQbe.T.Examples.Codecs.Cert LeanQbe.T.Examples.Codecs.lz4_roundtrip_real
+LeanQbe.T.Examples.Codecs.Cert LeanQbe.T.Examples.Codecs.crc32c_specAt
+LeanQbe.T.Examples.Codecs.Cert LeanQbe.T.Examples.Codecs.utf8_specAt
+LeanQbe.T.Examples.Codecs.Cert LeanQbe.T.Examples.Codecs.lz4Compress_specAt
+LeanQbe.T.Examples.Codecs.Cert LeanQbe.T.Examples.Codecs.lz4Decompress_specAt
+LeanQbe.T.Examples.Codecs.Cert LeanQbe.T.Examples.Codecs.codecsVerifiedMod

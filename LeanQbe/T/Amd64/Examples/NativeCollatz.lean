@@ -4,7 +4,7 @@ public import LeanQbe.T.Amd64.Native.Realize
 public import LeanQbe.T.Amd64.AsmV2.ImageCheck
 public import LeanQbe.T.Examples.Native.Collatz
 public import LeanQbe.T.Native.ExecConfig
-public import LeanQbe.T.MainCertSeg
+public import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.Amd64.Native.RealizeElab
 meta import Lean
 meta import LeanQbe.T.Amd64.Native.RealizeElab

@@ -14,10 +14,7 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.WPLemmas
-import LeanQbe.T.Logic.Rules
-import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 
 /-!
 # WP Soundness Proofs for Mode 1 `PolyQ` and Top-Level Entry `field_rat_eq_bytes`
@@ -34,8 +31,7 @@ namespace LeanQbe.T.Examples.GrindCheckers.Field.Proofs
 
 open Std.ExtHashMap
 open LeanQbe.T
-open scoped LeanQbe.T.FC
-open LeanQbe.T.ProofKit
+open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Native
 open LeanQbe.T.LeanLCNF.Runtime.Ref
@@ -788,43 +784,32 @@ private theorem bv64_slt_zero_abs (cw : BitVec 64) :
     (mag = 0#64 ↔ cw.toInt = 0) ∧
     mag.toNat = cw.toInt.natAbs := by
   dsimp only [CmpOp.evalBits, BitVec.slt]
-  rw [show (0#64 : BitVec 64).toInt = 0 from rfl]
-  have hlt := cw.isLt
-  by_cases hneg : cw.toInt < 0
-  · have hdec : decide (cw.toInt < 0) = true := decide_eq_true hneg
-    rw [hdec, ite_eq_left rfl]
-    refine ⟨⟨fun _ => hneg, fun _ => rfl⟩, ?_, ?_⟩
-    · rw [BitVec.toInt_eq_toNat_cond] at hneg ⊢
-      have hnhalf : ¬ (2 * cw.toNat < 2 ^ 64) := by
-        intro hh; simp only [hh, ↓reduceIte] at hneg; omega
-      simp only [hnhalf, ↓reduceIte] at hneg ⊢
-      have hsub : (0#64 - cw).toNat = 2 ^ 64 - cw.toNat := by
-        rw [BitVec.toNat_sub]; change (2 ^ 64 - cw.toNat + 0) % 2 ^ 64 = 2 ^ 64 - cw.toNat
-        exact Nat.mod_eq_of_lt (by omega)
+  have hneg : decide (cw.toInt < (0#64 : BitVec 64).toInt) = true ↔ cw.toInt < 0 := by
+    simp [show (0#64 : BitVec 64).toInt = 0 from rfl]
+  by_cases hc : cw.toInt < 0
+  · have hpos : decide (cw.toInt < (0#64 : BitVec 64).toInt) = true := hneg.mpr hc
+    have hsub : (0#64 - cw).toNat = 2 ^ 64 - cw.toNat := by
+      have := cw.isLt; have hti := BitVec.toInt_eq_toNat_cond cw
+      rw [BitVec.toNat_sub, show (0#64 : BitVec 64).toNat = 0 from rfl,
+        Nat.mod_eq_of_lt (by split at hti <;> omega), Nat.add_zero]
+    have hi : cw.toInt = (cw.toNat : Int) - 2 ^ 64 := by
+      have hti := BitVec.toInt_eq_toNat_cond cw; split at hti <;> omega
+    refine ⟨hneg, ?_, ?_⟩
+    · simp only [hpos, ↓reduceIte]
       exact ⟨fun h => by
-        have := congrArg BitVec.toNat h
-        rw [hsub, show (0#64 : BitVec 64).toNat = 0 from rfl] at this
-        omega, fun h => by omega⟩
-    · rw [BitVec.toInt_eq_toNat_cond] at hneg ⊢
-      have hnhalf : ¬ (2 * cw.toNat < 2 ^ 64) := by
-        intro hh; simp only [hh, ↓reduceIte] at hneg; omega
-      simp only [hnhalf, ↓reduceIte] at hneg ⊢
-      rw [BitVec.toNat_sub]; change (2 ^ 64 - cw.toNat + 0) % 2 ^ 64 = _
-      rw [Nat.mod_eq_of_lt (by omega)]; omega
-  · have hdec : decide (cw.toInt < 0) = false := decide_eq_false hneg
-    rw [hdec, ite_eq_right (by decide)]
-    refine ⟨⟨Bool.noConfusion, fun h => absurd h hneg⟩, ?_, ?_⟩
-    · rw [BitVec.toInt_eq_toNat_cond] at hneg ⊢
-      have hhalf : 2 * cw.toNat < 2 ^ 64 :=
-        Classical.byContradiction fun hh => by simp only [hh, ↓reduceIte] at hneg; omega
-      simp only [hhalf, ↓reduceIte]
-      exact ⟨fun h => by rw [h]; rfl,
+        have hn := congrArg BitVec.toNat h
+        rw [hsub, show (0#64 : BitVec 64).toNat = 0 from rfl] at hn; omega,
+        fun h => by omega⟩
+    · simp only [hpos, ↓reduceIte, hsub]; omega
+  · have hf : decide (cw.toInt < (0#64 : BitVec 64).toInt) = false :=
+      decide_eq_false (by simpa [show (0#64 : BitVec 64).toInt = 0 from rfl] using hc)
+    have hi : cw.toInt = cw.toNat := by
+      have hti := BitVec.toInt_eq_toNat_cond cw; split at hti <;> omega
+    refine ⟨hneg, ?_, ?_⟩
+    · simp only [hf, Bool.false_eq_true, ↓reduceIte]
+      exact ⟨fun h => by subst h; rfl,
         fun h => BitVec.eq_of_toNat_eq (by change cw.toNat = 0; omega)⟩
-    · rw [BitVec.toInt_eq_toNat_cond] at hneg ⊢
-      have hhalf : 2 * cw.toNat < 2 ^ 64 :=
-        Classical.byContradiction fun hh => by simp only [hh, ↓reduceIte] at hneg; omega
-      simp only [hhalf, ↓reduceIte]
-      exact (Int.natAbs_natCast cw.toNat).symm
+    · simp only [hf, Bool.false_eq_true, ↓reduceIte]; omega
 
 private theorem signed128_scale_pos (cw d lo hi : BitVec 64)
     (hmul : hi.toNat * 2 ^ 64 + lo.toNat =

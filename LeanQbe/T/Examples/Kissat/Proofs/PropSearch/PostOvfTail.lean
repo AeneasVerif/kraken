@@ -365,7 +365,7 @@ private theorem flushEndBranch_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : 
           (delayed_get_eq rfl (by omega)) hwv_len hws_len hwso_len
           (delayed_get_eq rfl hwv_b0) (delayed_get_eq rfl hwv_b1)
           (by assumption) (bv32_sum_eq_u64_toNat (by assumption))
-          (u64_add2_mod_le hwv_L hwc_lt32 (by rw [← hwc_mem0]; assumption))
+          (u64_add2_mod_le hwv_L hwc_lt32 (by rw [← hwc_mem0]; bv_omega))
         have hwstk_eq' : wstkPtr = (flushHdr h0 (hL.wlen + 2#64) hL.wusable).watch_stk := hwstk
         rw [hwstk_eq']
         have hws_eq2 : _ =
@@ -679,7 +679,7 @@ private theorem flushDelayedTailExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} 
                                         (by simpa using (by assumption :
                                           BitVec.toNat (0 : BitVec 64) < hL.wlen.toNat))
                                         (u64_add2_mod_le hwv_L hwc_lt32 (by
-                                          rw [← hwc_mem0]; assumption))
+                                          rw [← hwc_mem0]; bv_omega))
                                       have hwstk_eq' : wstkPtr =
                                           (flushHdr h0 (hL.wlen + 2#64) hL.wusable).watch_stk :=
                                         hwstk

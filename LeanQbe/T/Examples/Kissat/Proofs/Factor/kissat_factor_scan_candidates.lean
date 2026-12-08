@@ -145,9 +145,8 @@ private theorem scan_cand_push_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
               fsteps_nogrp
               · ftactic =>
                   have hnc_lt : ncntd.toNat < 2 * h.max_vars.toNat := by
-                    have hlt64 : ncntd.toNat < 2 ^ 64 := Nat.lt_trans ncntd.isLt (by decide)
-                    rw [Nat.mod_eq_of_lt hlt64] at hc
-                    rw [← hml]; exact hc
+                    have := hc
+                    rw [← hml]; exact this
                   have hnc_sw : (BitVec.setWidth 64 ncntd).toNat = ncntd.toNat := by
                     rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := ncntd.isLt; omega)]
                   have hnc_ws1 : (BitVec.setWidth 64 ncntd).toNat < ws1.length := by
@@ -276,10 +275,7 @@ private theorem scan_cleanup_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     sym =>
       fsteps_nogrp
       · ftactic =>
-          have hnql_le : nql.toNat ≤ h.max_vars.toNat := by
-            have h0 := hc
-            rw [Nat.mod_eq_of_lt (by have := nql.isLt; omega)] at h0
-            exact h0
+          have hnql_le : nql.toNat ≤ h.max_vars.toNat := by omega
           have har0 := har.2.2.2.1 hnql_le
           apply wp_while_state (fun ci : BitVec 32 => (ci, ())) (fun ci => nql.toNat - ci.toNat)
             (fun ci m' => ∃ ar0, ci.toNat ≤ nql.toNat ∧
@@ -869,9 +865,7 @@ private theorem scan_mark_loop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
                     sym =>
                       fsteps_nogrp
                       · ftactic =>
-                          have hfc1_gt : 1 < (fc + 1#32).toNat := hc
-                          have hfc1_ne1 : fc + 1#32 ≠ 1#32 := fun h1 => by
-                            rw [h1] at hfc1_gt; revert hfc1_gt; decide
+                          have hfc1_ne1 : fc + 1#32 ≠ 1#32 := by have := hc; bv_omega
                           exact hJpost (ml, md, fc + 1#32, k, lm) m'
                             ⟨Nat.le_of_lt hk_lt, hlm, fun h1 => absurd h1 hfc1_ne1, hml_lt, hm'⟩
                       · ftactic =>
@@ -885,7 +879,7 @@ private theorem scan_mark_loop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
                             rw [List.getElem?_eq_getElem (by rw [hlm_cur_len]; exact hl_lt_mv),
                               Option.getD_some]; exact hnz
                           have hfc1_le : (fc + 1#32).toNat ≤ 1 := by
-                            have : ¬ 1 < (fc + 1#32).toNat := hc; omega
+                            have : fc.toNat + 1 ≤ 1 := hc; bv_omega
                           exact hJinc (ml, md, fc + 1#32, lm) m'
                             ⟨hfc1_le, hml_lt, lmBit2Inv_skip hlm hlm0_b0, hm'⟩
                       · ftactic =>
@@ -1143,10 +1137,7 @@ private theorem scan_mp_push_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                                   rw [← hnq_sw]
                                   framecalc
                       · ftactic =>
-                          have hnq_ge : h.max_vars.toNat ≤ nql_m.toNat := by
-                            have h0 := hc
-                            rw [Nat.mod_eq_of_lt (by have := nql_m.isLt; omega)] at h0
-                            exact Nat.not_lt.mp h0
+                          have hnq_ge : h.max_vars.toNat ≤ nql_m.toNat := by omega
                           have hmv1 : (BitVec.setWidth 32 (h.max_vars + 1#64)).toNat =
                               h.max_vars.toNat + 1 := by
                             rw [BitVec.toNat_setWidth, BitVec.toNat_add,

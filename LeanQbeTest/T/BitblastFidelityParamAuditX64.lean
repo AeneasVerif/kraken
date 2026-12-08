@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 import LeanQbe.T.Amd64.BitblastFidelityParam
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Bitblast + `KissatUnsatPkg` Tier-1 Parameterized Audit: SysV x64 (`std3`)
@@ -27,10 +28,7 @@ abbrev ax_fnSpec_cert := @bitblast_fid_x64_fnSpec_of_cert
 abbrev ax_unsat_cert := @bitblast_fid_x64_unsat_of_cert
 abbrev ax_nv_cert := @bitblast_fid_x64_nv_unsat_run_of_cert
 
-#print axioms ax_compile_optInline
-#print axioms ax_compile
-#print axioms ax_fnSpec_cert
-#print axioms ax_unsat_cert
-#print axioms ax_nv_cert
 
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``ax_compile_optInline, ``ax_compile, ``ax_fnSpec_cert, ``ax_unsat_cert, ``ax_nv_cert]
 end LeanQbeTest.T.BitblastFidelityParamAuditX64

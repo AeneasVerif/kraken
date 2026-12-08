@@ -7,6 +7,7 @@ import LeanQbe.T.AssumeBits
 import LeanQbe.T.DivConst
 import LeanQbe.T.Examples.LitmusProgsProg
 import LeanQbe.T.Examples.Kissat.Plain1
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.OptFlatMem
 meta import LeanQbe.T.MemLoad
@@ -274,20 +275,20 @@ def checkMemPassParity : IO Unit := do
 
 #eval checkMemPassParity
 
-#print axioms LeanQbe.T.OptFlatMem.memLoadFlat_eq
-#print axioms LeanQbe.T.OptFlatMem.memLoadFlat_wfCheck
-#print axioms LeanQbe.T.OptFlatMem.denoteFunc_memLoadFlat
-#print axioms LeanQbe.T.OptFlatMem.memLoadFlat_toFn
-#print axioms LeanQbe.T.OptFlatMem.assumeBitsFlat_eq
-#print axioms LeanQbe.T.OptFlatMem.assumeBitsFlat_wfCheck
-#print axioms LeanQbe.T.OptFlatMem.denoteFunc_assumeBitsFlat
-#print axioms LeanQbe.T.OptFlatMem.assumeBitsFlat_toFn
-#print axioms LeanQbe.T.OptFlatMem.divConstFlat_eq
-#print axioms LeanQbe.T.OptFlatMem.divConstFlat_wfCheck
-#print axioms LeanQbe.T.OptFlatMem.denoteFunc_divConstFlat
-#print axioms LeanQbe.T.OptFlatMem.divConstFlat_toFn
-#print axioms memCseStoreForwardFlat_parity
-#print axioms assumeBitsComplexFlat_parity
-#print axioms divConstAllCasesFlat_parity
+#assert_std3 LeanQbe.T.OptFlatMem.memLoadFlat_eq
+#assert_std3 LeanQbe.T.OptFlatMem.memLoadFlat_wfCheck
+#assert_std3 LeanQbe.T.OptFlatMem.denoteFunc_memLoadFlat
+#assert_std3 LeanQbe.T.OptFlatMem.memLoadFlat_toFn
+#assert_std3 LeanQbe.T.OptFlatMem.assumeBitsFlat_eq
+#assert_std3 LeanQbe.T.OptFlatMem.assumeBitsFlat_wfCheck
+#assert_std3 LeanQbe.T.OptFlatMem.denoteFunc_assumeBitsFlat
+#assert_std3 LeanQbe.T.OptFlatMem.assumeBitsFlat_toFn
+#assert_std3 LeanQbe.T.OptFlatMem.divConstFlat_eq
+#assert_std3 LeanQbe.T.OptFlatMem.divConstFlat_wfCheck
+#assert_std3 LeanQbe.T.OptFlatMem.denoteFunc_divConstFlat
+#assert_std3 LeanQbe.T.OptFlatMem.divConstFlat_toFn
+#assert_std3 memCseStoreForwardFlat_parity
+#assert_std3 assumeBitsComplexFlat_parity
+#assert_std3 divConstAllCasesFlat_parity
 
 end LeanQbeTest.T.MainFlatMemParityTest

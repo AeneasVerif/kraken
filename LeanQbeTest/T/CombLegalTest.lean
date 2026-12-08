@@ -10,6 +10,8 @@ import LeanQbe.T.Examples.Dimacs.RoundTrip
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.DimacsScan
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.Leb128
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Verification and Axiom Audit for `ControlComb` and `LegalEmit`
@@ -414,64 +416,30 @@ theorem readLeb128_spec_comb {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
 
 /-! ## 4. Single-line `#print axioms` audit (`⊆ [propext, Classical.choice, Quot.sound]`) -/
 
-#print axioms LeanQbe.T.jnz_decide
-#print axioms LeanQbe.T.wp_jnz_decide
-#print axioms LeanQbe.T.jnz_not_decide
-#print axioms LeanQbe.T.wp_jnz_not_decide
-#print axioms LeanQbe.T.jnz_iff
-#print axioms LeanQbe.T.wp_jnz_iff
-#print axioms LeanQbe.T.jnz_bool
-#print axioms LeanQbe.T.wp_jnz_bool
-#print axioms LeanQbe.T.jnz_true
-#print axioms LeanQbe.T.wp_jnz_true
-#print axioms LeanQbe.T.jnz_false
-#print axioms LeanQbe.T.wp_jnz_false
-#print axioms LeanQbe.T.wp_join_state
-#print axioms LeanQbe.T.wp_join_state0
-#print axioms LeanQbe.T.wp_join_state1
-#print axioms LeanQbe.T.wp_join_state_pure
-#print axioms LeanQbe.T.wp_join0
-#print axioms LeanQbe.T.wp_while_state
-#print axioms LeanQbe.T.wp_while_state0
-#print axioms LeanQbe.T.wp_while_state1
-#print axioms LeanQbe.T.wp_while_state_pure
-#print axioms LeanQbe.T.wp_while_break_state
-#print axioms LeanQbe.T.Emit.run_isLegal
-#print axioms LeanQbe.T.Emit.run_wf
-#print axioms LeanQbe.T.Emit.run_wp
-#print axioms LeanQbe.T.Emit.bundle
-#print axioms LeanQbe.T.Emit.bundlePure
-#print axioms LeanQbe.T.boolCmpEmit_eq_emitBoolCmp
-#print axioms LeanQbe.T.boolCmpEmit_bundle
-#print axioms LeanQbe.T.boolSelectEmit_eq_emitBoolSelect
-#print axioms LeanQbe.T.boolSelectEmit_bundle
-#print axioms LeanQbe.T.maskToNEmit_eq_emitMaskToN
-#print axioms LeanQbe.T.maskToNEmit_bundle
-#print axioms LeanQbe.T.sextToWEmit_eq_emitSextToW
-#print axioms LeanQbe.T.sextToWEmit_bundle
-#print axioms LeanQbe.T.lowMask_and
-#print axioms LeanQbe.T.bitVec0_eq_zero
-#print axioms LeanQbe.T.setWidth_zero_setWidth
-#print axioms LeanQbe.T.signExtend_eq_shl_ashr
-#print axioms LeanQbe.T.boolCmp_spec
-#print axioms LeanQbe.T.ternaryLogic_zero
-#print axioms LeanQbe.T.ternaryLogic_allOnes
-#print axioms LeanQbe.T.isLegal_let_op1_normal
-#print axioms LeanQbe.T.isLegal_let_op2_normal
-#print axioms LeanQbe.T.ternlogBoolEmit_eq_emitTernlogBool
-#print axioms LeanQbe.T.ternlogBoolEmit_bundle
-#print axioms LeanQbe.T.ternlogBitsEmit_eq_emitTernlogBits
-#print axioms LeanQbe.T.ternlogBitsEmit_bundle
-#print axioms test_emitBoolCmp_isLegal
-#print axioms test_emitBoolCmp_wf
-#print axioms test_emitBoolCmp_wp
-#print axioms test_emitBoolSelect_all
-#print axioms test_emitMaskToN_all
-#print axioms test_emitSextToW_all
-#print axioms test_emitTernlogBool_all
-#print axioms test_emitTernlogBits_all
-#print axioms boolIffXorEmit_bundle
-#print axioms skipWs1Qbe_spec_comb
-#print axioms readLeb128_spec_comb
+#assert_std3 LeanQbe.T.jnz_decide
+#assert_std3 LeanQbe.T.wp_jnz_decide
+#assert_std3 LeanQbe.T.jnz_not_decide
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``LeanQbe.T.wp_jnz_not_decide, ``LeanQbe.T.jnz_iff, ``LeanQbe.T.wp_jnz_iff,
+  ``LeanQbe.T.jnz_bool, ``LeanQbe.T.wp_jnz_bool, ``LeanQbe.T.jnz_true, ``LeanQbe.T.wp_jnz_true,
+  ``LeanQbe.T.jnz_false, ``LeanQbe.T.wp_jnz_false, ``LeanQbe.T.wp_join_state,
+  ``LeanQbe.T.wp_join_state0, ``LeanQbe.T.wp_join_state1, ``LeanQbe.T.wp_join_state_pure,
+  ``LeanQbe.T.wp_join0, ``LeanQbe.T.wp_while_state, ``LeanQbe.T.wp_while_state0,
+  ``LeanQbe.T.wp_while_state1, ``LeanQbe.T.wp_while_state_pure,
+  ``LeanQbe.T.wp_while_break_state, ``LeanQbe.T.Emit.run_isLegal, ``LeanQbe.T.Emit.run_wf,
+  ``LeanQbe.T.Emit.run_wp, ``LeanQbe.T.Emit.bundle, ``LeanQbe.T.Emit.bundlePure,
+  ``LeanQbe.T.boolCmpEmit_eq_emitBoolCmp, ``LeanQbe.T.boolCmpEmit_bundle,
+  ``LeanQbe.T.boolSelectEmit_eq_emitBoolSelect, ``LeanQbe.T.boolSelectEmit_bundle,
+  ``LeanQbe.T.maskToNEmit_eq_emitMaskToN, ``LeanQbe.T.maskToNEmit_bundle,
+  ``LeanQbe.T.sextToWEmit_eq_emitSextToW, ``LeanQbe.T.sextToWEmit_bundle,
+  ``LeanQbe.T.lowMask_and, ``LeanQbe.T.bitVec0_eq_zero, ``LeanQbe.T.setWidth_zero_setWidth,
+  ``LeanQbe.T.signExtend_eq_shl_ashr, ``LeanQbe.T.boolCmp_spec, ``LeanQbe.T.ternaryLogic_zero,
+  ``LeanQbe.T.ternaryLogic_allOnes, ``LeanQbe.T.isLegal_let_op1_normal,
+  ``LeanQbe.T.isLegal_let_op2_normal, ``LeanQbe.T.ternlogBoolEmit_eq_emitTernlogBool,
+  ``LeanQbe.T.ternlogBoolEmit_bundle, ``LeanQbe.T.ternlogBitsEmit_eq_emitTernlogBits,
+  ``LeanQbe.T.ternlogBitsEmit_bundle, ``test_emitBoolCmp_isLegal, ``test_emitBoolCmp_wf,
+  ``test_emitBoolCmp_wp, ``test_emitBoolSelect_all, ``test_emitMaskToN_all,
+  ``test_emitSextToW_all, ``test_emitTernlogBool_all, ``test_emitTernlogBits_all,
+  ``boolIffXorEmit_bundle, ``skipWs1Qbe_spec_comb, ``readLeb128_spec_comb]
 
 end LeanQbeTest.T.CombLegalTest

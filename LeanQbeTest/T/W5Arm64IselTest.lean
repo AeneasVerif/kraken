@@ -6,7 +6,7 @@ module
 
 import LeanQbe.T.Arm64.TargLemmas
 import LeanQbeTest.T.Arm64DirPreds
-meta import LeanQbe.T.Arm64.TargLemmas
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbeTest.T.Arm64DirPreds
 
 /-!
@@ -30,9 +30,9 @@ namespace LeanQbeTest.T.W5Arm64IselTest
 open LeanQbe.T LeanQbe.T.Arm64
 open LeanQbeTest.T.Arm64DirPreds
 
-/-- `armTarget.toIsa` without the fused load + zero-compare branch hooks. -/
+/-- `armIsa` without the fused load + zero-compare branch hooks. -/
 meta def armIsaNoFuse : Isa :=
-  { armTarget.toIsa with
+  { armIsa with
     gpr := { armGpr with cmpZeroMemJcc? := none, cmpZeroMemZextIdxJcc? := none } }
 
 meta def isLdrbOrLdrhDir : Directive → Bool

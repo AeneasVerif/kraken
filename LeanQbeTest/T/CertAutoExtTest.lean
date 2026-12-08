@@ -1,12 +1,13 @@
 module
 
-import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.Amd64.TargLemmas
 import LeanQbeTest.T.Common.Fixtures
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.MainCertSegElab
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbeTest.T.Common.Fixtures
 meta import LeanQbe.T.MainHints
 
@@ -61,7 +62,7 @@ theorem ext2_len : ext2.length = 4 := rfl
 theorem fullCert_chunks : fullCert.numChunks = 5 := rfl
 theorem fullCert_bound_pos : 0 < fullCert.bound "main_entry" := by decide
 
-#print axioms fullCert
-#print axioms link_check_ok
+#assert_std3 fullCert
+#assert_std3 link_check_ok
 
 end LeanQbeTest.T.CertAutoExtTest

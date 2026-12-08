@@ -11,6 +11,7 @@ import LeanQbe.T.Examples.Bitblast.Src.Full
 import LeanQbe.T.Examples.Bitblast.Ref.BVProg
 import LeanQbe.T.Examples.Bitblast.Ref.Tseitin
 import LeanQbeTest.T.BitblastRefTest
+import LeanQbe.T.Native.Std3Guard
 
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.Examples.Kissat.Plain
@@ -496,11 +497,11 @@ theorem audit_driver_wf : ∀ f ∈ Driver.fns, f.Wf := Driver.fns_wf
 theorem audit_mod_wf : ∀ f ∈ bitblastModule.fns, f.Wf := bitblastModule_wf
 theorem audit_acyclic : bitblastModule.checkAcyclic = true := bitblastModule_checkAcyclic
 
-#print axioms audit_validate_wf
-#print axioms audit_aig_wf
-#print axioms audit_tseitin_wf
-#print axioms audit_driver_wf
-#print axioms audit_mod_wf
-#print axioms audit_acyclic
+#assert_std3 audit_validate_wf
+#assert_std3 audit_aig_wf
+#assert_std3 audit_tseitin_wf
+#assert_std3 audit_driver_wf
+#assert_std3 audit_mod_wf
+#assert_std3 audit_acyclic
 
 end LeanQbeTest.T.BitblastSrcTest

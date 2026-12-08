@@ -13,6 +13,7 @@ import LeanQbe.T.FastInterp.IrPrepass
 import LeanQbe.T.FastInterp.Leb128Kernel
 import LeanQbe.T.FastInterp.Leb128KernelLemmas
 import LeanQbe.T.Examples.LratBytes.Spec.Lib.Module
+import LeanQbeTest.T.Common.MemFixtures
 meta import LeanQbe.T.Inline
 meta import LeanQbe.T.InlinePlan
 meta import LeanQbe.T.FastInterp.Compile
@@ -21,6 +22,7 @@ meta import LeanQbe.T.FastInterp.Fuse
 meta import LeanQbe.T.FastInterp.IrPrepass
 meta import LeanQbe.T.FastInterp.Leb128Kernel
 meta import LeanQbe.T.Examples.LratBytes.Spec.Lib.Module
+meta import LeanQbeTest.T.Common.MemFixtures
 
 /-!
 # FastInterp `Leb128Kernel` Unit, Live-LRAT, Parity & Axiom Tests (`Leb128KernelTest`)
@@ -45,48 +47,9 @@ open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FastInterp
 open LeanQbe.T.Examples.LratBytes
+open LeanQbeTest.T.Common.MemFixtures
 
 /-! ## 1. Shared Test Harness Helpers -/
-
-private def baToMem64 (ba : ByteArray) : Mem 64 := Id.run do
-  let mut m : Mem 64 := ∅
-  for addr in [:ba.size] do
-    m := m.insert (BitVec.ofNat 64 addr) (ba.get! addr)
-  return m
-
-private def writeU64LEBA (ba : ByteArray) (addr : Nat) (v : UInt64) : ByteArray := Id.run do
-  let mut out := ba
-  for j in [:8] do
-    let byte := UInt8.ofNat ((v >>> UInt64.ofNat (8 * j)).toNat % 256)
-    out := out.set! (addr + j) byte
-  return out
-
-private def readU64LEBA (ba : ByteArray) (addr : Nat) : UInt64 := Id.run do
-  let mut acc : UInt64 := 0
-  for j in [:8] do
-    let b : UInt64 := UInt64.ofNat (ba.get! (addr + j)).toNat
-    acc := acc ||| (b <<< UInt64.ofNat (8 * j))
-  return acc
-
-private def writeBytesBA (ba : ByteArray) (baseOff : Nat) (bs : List UInt8) :
-    ByteArray := Id.run do
-  let mut out := ba
-  let mut idx := 0
-  for b in bs do
-    out := out.set! (baseOff + idx) b
-    idx := idx + 1
-  return out
-
-private def frameToHi (f : List UInt64) : ByteArray := Id.run do
-  let mut hi := ByteArray.mk (Array.replicate (f.length * 8) 0)
-  let mut idx := 0
-  for v in f do
-    hi := writeU64LEBA hi (idx * 8) v
-    idx := idx + 1
-  return hi
-
-private def hiToFrame (hi : ByteArray) (ns : Nat) : List UInt64 :=
-  (List.range ns).map fun k => readU64LEBA hi (k * 8)
 
 private def frameAgreeBool (ns : Nat) (row : Array Bool) (f1 f2 : List UInt64) : Bool :=
   f1.length == ns && f2.length == ns && row.size == ns &&

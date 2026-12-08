@@ -6,6 +6,7 @@ import LeanQbe.T.WPLemmas
 import LeanQbe.T.Main
 import LeanQbe.T.Examples.LratBytes
 import LeanQbe.T.Examples.Kissat.Plain
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.AssumeBits
 meta import LeanQbe.T.Main
 meta import LeanQbe.T.Examples.LratBytes
@@ -248,16 +249,16 @@ def plainHotDeltas : List (Nat × Bool) :=
 
 /-! ## 6. Axiom audit (`⊆ [propext, Classical.choice, Quot.sound]`) -/
 
-#print axioms LeanQbe.T.assumeBits_wp
-#print axioms LeanQbe.T.assumeBits_wf
-#print axioms LeanQbe.T.assumeBits_callsOk
-#print axioms LeanQbe.T.OpRel.abLet_wp
-#print axioms LeanQbe.T.Func.assumeBits_wf
-#print axioms LeanQbe.T.Func.assumeBits_spec
-#print axioms LeanQbe.T.Func.assumeBits_correct
-#print axioms LeanQbe.T.Func.assumeBits_callsOk
-#print axioms LeanQbeTest.T.AssumeBitsTest.propLitL5_ab
-#print axioms LeanQbeTest.T.AssumeBitsTest.signTest_ab_spec
-#print axioms LeanQbeTest.T.AssumeBitsTest.propLitL5_ab_callsOk
+#assert_std3 LeanQbe.T.assumeBits_wp
+#assert_std3 LeanQbe.T.assumeBits_wf
+#assert_std3 LeanQbe.T.assumeBits_callsOk
+#assert_std3 LeanQbe.T.OpRel.abLet_wp
+#assert_std3 LeanQbe.T.Func.assumeBits_wf
+#assert_std3 LeanQbe.T.Func.assumeBits_spec
+#assert_std3 LeanQbe.T.Func.assumeBits_correct
+#assert_std3 LeanQbe.T.Func.assumeBits_callsOk
+#assert_std3 LeanQbeTest.T.AssumeBitsTest.propLitL5_ab
+#assert_std3 LeanQbeTest.T.AssumeBitsTest.signTest_ab_spec
+#assert_std3 LeanQbeTest.T.AssumeBitsTest.propLitL5_ab_callsOk
 
 end LeanQbeTest.T.AssumeBitsTest
