@@ -907,7 +907,7 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
       mkAppWidth mk #[target]
   | `(x64_instr| nop) =>
     mkClosedInstr (.nop 1)
-  | `(x64_instr| nop $sz:num) => mkClosedInstr (.nop sz.getNat)
+  | `(x64_instr| nop $sz:num)
   | `(x64_instr| .nops $sz:num) => do
     if sz.getNat == 0 then throwErrorAt sz "expected a positive NOP byte count"
     mkClosedInstr (.nop sz.getNat)
@@ -957,8 +957,17 @@ def elabDirective (stx : TSyntax `x64_directive) : TermElabM Expr := withRef stx
 def elabProgram (stx : TSyntax `x64_prog) : TermElabM Expr := withRef stx do
   match stx with
   | `(x64_prog| $dirs:x64_directive*) =>
-    let dirExprs ← dirs.mapM elabDirective
-    mkListLit (mkConst ``_root_.Directive) dirExprs.toList
+    let dirExprs ← dirs.mapM fun (dir : TSyntax `x64_directive) => do
+      let empty := match dir with
+        | `(x64_directive| $ins:x64_instr ;)
+        | `(x64_directive| $ins:x64_instr) =>
+          match ins with
+          | `(x64_instr| nop $sz:num)
+          | `(x64_instr| .nops $sz:num) => sz.getNat == 0
+          | _ => false
+        | _ => false
+      if empty then pure none else some <$> elabDirective dir
+    mkListLit (mkConst ``_root_.Directive) (dirExprs.toList.filterMap id)
   | _ => throwError "invalid assembly program"
 
 -- ============================================================================
