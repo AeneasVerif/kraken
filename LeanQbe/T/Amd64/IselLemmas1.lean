@@ -1401,26 +1401,12 @@ theorem setWidth_mul_le {m n : Nat} (hmn : m ≤ n) (x y : BitVec n) :
   rw [Nat.mod_mod_of_dvd _ hdiv, Nat.mul_mod]
 
 theorem setWidth_add_le {m n : Nat} (hmn : m ≤ n) (x y : BitVec n) :
-    (x + y).setWidth m = x.setWidth m + y.setWidth m := by
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_setWidth, BitVec.toNat_add]
-  have hdiv : 2 ^ m ∣ 2 ^ n := Nat.pow_dvd_pow 2 hmn
-  rw [Nat.mod_mod_of_dvd _ hdiv, Nat.add_mod]
-
-private theorem bv_sub_eq_of_add_eq {m : Nat} {x y z : BitVec m} (h : y + x = z) :
-    y = z - x := by
-  rw [← h, BitVec.add_sub_cancel]
-
-theorem setWidth_sub_le {m n : Nat} (hmn : m ≤ n) (x y : BitVec n) :
-    (x - y).setWidth m = x.setWidth m - y.setWidth m := by
-  apply bv_sub_eq_of_add_eq
-  rw [← setWidth_add_le hmn, BitVec.sub_add_cancel]
+    (x + y).setWidth m = x.setWidth m + y.setWidth m :=
+  BitVec.setWidth_add x y hmn
 
 theorem setWidth_neg_le {m n : Nat} (hmn : m ≤ n) (x : BitVec n) :
-    (-x).setWidth m = -(x.setWidth m) := by
-  have hz : ∀ {k : Nat} (u : BitVec k), 0#k - u = -u := fun u => by
-    apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_neg]
-  rw [← hz x, setWidth_sub_le hmn, BitVec.setWidth_zero, hz]
+    (-x).setWidth m = -(x.setWidth m) :=
+  BitVec.setWidth_neg_of_le hmn
 
 theorem setWidth_signExtend_of_le {m n k : Nat} (_hmn : m ≤ n) (hnk : n ≤ k) (v : BitVec m) :
     (v.signExtend k).setWidth n = v.signExtend n := by bv_bit_grind

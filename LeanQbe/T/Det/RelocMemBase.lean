@@ -6,7 +6,6 @@ module
 
 public import LeanQbe.T.Det.RelocValLemmas
 import LeanQbe.T.Det.DetTactics
-import LeanQbe.T.OpsLemmas
 
 /-!
 # Symmetry, Transitivity, and `V_mid` State Relocation (`RelocMemBase`)

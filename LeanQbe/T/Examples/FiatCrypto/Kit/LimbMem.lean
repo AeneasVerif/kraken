@@ -4,6 +4,8 @@ public import LeanQbe.T.Notation
 public import LeanQbe.T.Logic.Rules
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Wf
+public import LeanQbe.T.SemExt.CT
+public import LeanQbe.T.Examples.BignumProg
 
 /-!
 # Generic `n`-Limb Memory Combinators and Aliasing Specs (`FiatCrypto.Kit.LimbMem`)
@@ -18,7 +20,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.FiatCrypto.Kit
 
-open LeanQbe.T Std.ExtHashMap LeanQbe.T.ProofUtil
+open LeanQbe.T LeanQbe.T.SemExt Std.ExtHashMap LeanQbe.T.ProofUtil LeanQbe.T.Examples.Bignum
 
 /-! ## 1. Generic `n`-Limb Load & Store Combinators -/
 
@@ -79,7 +81,7 @@ open LeanQbe.T Std.ExtHashMap LeanQbe.T.ProofUtil
 
 /-! ## 2. `loadNK_spec` and `storeNK_spec` -/
 
-private theorem bv64_add_8mul_succ (p : BitVec 64) (off : Nat) :
+public theorem bv64_add_8mul_succ (p : BitVec 64) (off : Nat) :
     p + BitVec.ofNat 64 (8 * off) + 8 = p + BitVec.ofNat 64 (8 * (off + 1)) := by
   apply BitVec.eq_of_toNat_eq
   simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
@@ -419,5 +421,321 @@ public theorem storeArgsK_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → 
     (hk : ∀ G', (∀ x ∈ G, x ∈ G') → Wf G' D k₁ k₂) :
     Wf G D (storeArgsK p₁ as₁ k₁) (storeArgsK p₂ as₂ k₂) :=
   storeArgsFromK_wf 0 as₁ as₂ hp has hk
+
+/-! ## 5. Shared 4-Limb List Unpacking, `load4K_of_loadVal`, & DOIT CT Helpers -/
+
+public theorem list4_bv_eq {xs : List (BitVec 64)} (h : xs.length = 4) :
+    ∃ x0 x1 x2 x3, xs = [x0, x1, x2, x3] := by
+  rcases xs with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | _⟩⟩⟩⟩ <;> simp at h
+  exact ⟨x0, x1, x2, x3, rfl⟩
+
+public theorem list4_arg_eq {xs : List (Arg Val i64)} (h : xs.length = 4) :
+    ∃ x0 x1 x2 x3, xs = [x0, x1, x2, x3] := by
+  rcases xs with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | _⟩⟩⟩⟩ <;> simp at h
+  exact ⟨x0, x1, x2, x3, rfl⟩
+
+public theorem list5_arg_eq {xs : List (Arg Val i64)} (h : xs.length = 5) :
+    ∃ x0 x1 x2 x3 x4, xs = [x0, x1, x2, x3, x4] := by
+  rcases xs with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | ⟨x4, _ | _⟩⟩⟩⟩⟩ <;> simp at h
+  exact ⟨x0, x1, x2, x3, x4, rfl⟩
+
+public theorem list6_arg_eq {xs : List (Arg Val i64)} (h : xs.length = 6) :
+    ∃ x0 x1 x2 x3 x4 x5, xs = [x0, x1, x2, x3, x4, x5] := by
+  rcases xs with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | ⟨x4, _ | ⟨x5, _ | _⟩⟩⟩⟩⟩⟩ <;> simp at h
+  exact ⟨x0, x1, x2, x3, x4, x5, rfl⟩
+
+public theorem list8_arg_eq {xs : List (Arg Val i64)} (h : xs.length = 8) :
+    ∃ x0 x1 x2 x3 x4 x5 x6 x7, xs = [x0, x1, x2, x3, x4, x5, x6, x7] := by
+  rcases xs with
+    _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | ⟨x4, _ | ⟨x5, _ | ⟨x6, _ | ⟨x7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;>
+    simp at h
+  exact ⟨x0, x1, x2, x3, x4, x5, x6, x7, rfl⟩
+
+public theorem limbsArg_lt_pow (xs : List (Arg Val i64)) :
+    limbsArg xs < 2 ^ (64 * xs.length) := by
+  rw [limbsArg_eq_limbsVal]
+  simpa [List.length_map] using limbsVal_lt_pow (xs.map Arg.val)
+
+public theorem load4K_of_loadVal {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p : BitVec 64} {xs : List (BitVec 64)}
+    {k : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Expr Val Cont rs}
+    (hlen : xs.length = 4)
+    (hload : ∀ (i : Nat) (hi : i < 4),
+      loadVal m i64 (p + BitVec.ofNat 64 (8 * i)) = some (xs[i]'(hlen ▸ hi)))
+    (hk : ∀ x0 x1 x2 x3, xs = [x0, x1, x2, x3] → wp Γ Q X (k x0 x1 x2 x3) m) :
+    wp Γ Q X (load4K p k) m := by
+  obtain ⟨x0, x1, x2, x3, rfl⟩ := list4_bv_eq hlen
+  unfold load4K; t_wp_unfold
+  exact ⟨x0, by simpa using hload 0 (by decide),
+    x1, by simpa using hload 1 (by decide),
+    x2, by simpa using hload 2 (by decide),
+    x3, by simpa using hload 3 (by decide),
+    hk x0 x1 x2 x3 rfl⟩
+
+@[expose] public def loadNLeak (p : BitVec 64) : Nat → Nat → LeakTrace
+  | _, 0 => []
+  | off, n + 1 => .load i64 (p + BitVec.ofNat 64 (8 * off)) :: loadNLeak p (off + 1) n
+
+@[expose] public def storeArgsLeak (p : BitVec 64) : Nat → Nat → LeakTrace
+  | _, 0 => []
+  | off, n + 1 => .store i64 (p + BitVec.ofNat 64 (8 * off)) :: storeArgsLeak p (off + 1) n
+
+@[expose] public def load4Leak (p : BitVec 64) : LeakTrace :=
+  [.load i64 p, .load i64 (p + 8#64), .load i64 (p + 16#64), .load i64 (p + 24#64)]
+
+@[expose] public def store4Leak (p : BitVec 64) : LeakTrace :=
+  [.store i64 p, .store i64 (p + 8#64), .store i64 (p + 16#64), .store i64 (p + 24#64)]
+
+@[expose] public def kitFe4Any (p : BitVec 64) : Mem 64 → Prop :=
+  fun m => ∃ xs : List (BitVec 64), xs.length = 4 ∧ array64 p xs m
+
+@[expose] public def kitCtPres (P : Mem 64 → Prop) (l : LeakTrace) (m : Mem 64) (tr : LeakTrace)
+    (Q : PostG LeakTrace []) : Prop :=
+  ∃ R : Mem 64 → Prop, (P ⋆ R) m ∧ ∀ m', (P ⋆ R) m' → Q () m' (tr ++ l)
+
+@[expose] public def kitBin5CtSpec (leak : BitVec 64 × BitVec 64 × BitVec 64 → LeakTrace) :
+    SpecG LeakTrace [i64, i64, i64] [] := fun (out, pa, pb, ()) m tr Q _ =>
+  let l := leak (out, pa, pb)
+  kitCtPres (kitFe4Any out ⋆ kitFe4Any pa ⋆ kitFe4Any pb) l m tr Q ∨
+  (out = pa ∧ kitCtPres (kitFe4Any pa ⋆ kitFe4Any pb) l m tr Q) ∨
+  (out = pb ∧ kitCtPres (kitFe4Any pa ⋆ kitFe4Any pb) l m tr Q) ∨
+  (out = pa ∧ pb = pa ∧ kitCtPres (kitFe4Any pa) l m tr Q) ∨
+  (pa = pb ∧ kitCtPres (kitFe4Any out ⋆ kitFe4Any pa) l m tr Q)
+
+@[expose] public def kitUn2CtSpec (leak : BitVec 64 × BitVec 64 → LeakTrace) :
+    SpecG LeakTrace [i64, i64] [] := fun (out, pa, ()) m tr Q _ =>
+  let l := leak (out, pa)
+  kitCtPres (kitFe4Any out ⋆ kitFe4Any pa) l m tr Q ∨
+  (out = pa ∧ kitCtPres (kitFe4Any pa) l m tr Q)
+
+public theorem loadNKFrom_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
+    {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {p : BitVec 64} :
+    ∀ (off n : Nat) (xs : List (BitVec 64)) {R : Mem 64 → Prop} {m : Mem 64} {tr : LeakTrace}
+      {k : List (BitVec 64) → Expr Val (ContG LeakTrace) rs},
+      xs.length = n →
+      (array64 (p + BitVec.ofNat 64 (8 * off)) xs ⋆ R) m →
+      wpGen ObsSem.ct Γ Q X (k xs) m (tr ++ loadNLeak p off n) →
+      wpGen ObsSem.ct Γ Q X (loadNKFrom p off n k) m tr
+  | _, 0, [], _, _, _, _, _, _, hk => by simpa [loadNKFrom, loadNLeak] using hk
+  | _, 0, _ :: _, _, _, _, _, hl, _, _ => by simp at hl
+  | _, _ + 1, [], _, _, _, _, hl, _, _ => by simp at hl
+  | off, n + 1, x :: rest, R, m, tr, k, hl, hm, hk => by
+    have hl' : rest.length = n := by simp at hl; omega
+    rw [array64_cons, sep_assoc] at hm
+    have hload : loadVal m i64 (p + BitVec.ofNat 64 (8 * off)) = some x := loadVal_cell64 hm
+    have hmRest : (array64 (p + BitVec.ofNat 64 (8 * (off + 1))) rest ⋆
+        (cell64 (p + BitVec.ofNat 64 (8 * off)) x ⋆ R)) m := by
+      rw [← bv64_add_8mul_succ]; exact sep_ac hm
+    unfold loadNKFrom
+    by_cases hoff : off = 0
+    · subst hoff
+      simp only [beq_self_eq_true, ↓reduceIte]
+      have h0 : p + BitVec.ofNat 64 (8 * 0) = p := by simp
+      rw [h0] at hload
+      refine ⟨x, hload, ?_⟩
+      change wpGen ObsSem.ct Γ Q X (loadNKFrom p 1 n fun xs => k (x :: xs)) m (tr ++ [.load i64 p])
+      refine loadNKFrom_ct 1 n rest hl' hmRest ?_
+      simpa [loadNLeak, h0, List.append_assoc] using hk
+    · simp only [beq_iff_eq, hoff, ↓reduceIte]
+      refine ⟨rfl, x, hload, ?_⟩
+      change wpGen ObsSem.ct Γ Q X (loadNKFrom p (off + 1) n fun xs => k (x :: xs)) m
+        (tr ++ [.load i64 (p + BitVec.ofNat 64 (8 * off))])
+      refine loadNKFrom_ct (off + 1) n rest hl' hmRest ?_
+      simpa [loadNLeak, List.append_assoc] using hk
+
+public theorem storeArgsFromK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
+    {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {p : BitVec 64} :
+    ∀ (off : Nat) (old : List (BitVec 64)) (args : List (Arg Val i64))
+      {R : Mem 64 → Prop} {m : Mem 64} {tr : LeakTrace} {k : Expr Val (ContG LeakTrace) rs},
+      old.length = args.length →
+      (array64 (p + BitVec.ofNat 64 (8 * off)) old ⋆ R) m →
+      (∀ m', wpGen ObsSem.ct Γ Q X k m' (tr ++ storeArgsLeak p off args.length)) →
+      wpGen ObsSem.ct Γ Q X (storeArgsFromK p off args k) m tr
+  | _, [], [], _, _, _, _, _, _, hk => by simpa [storeArgsFromK, storeArgsLeak] using hk _
+  | _, [], _ :: _, _, _, _, _, hlen, _, _ => by simp at hlen
+  | _, _ :: _, [], _, _, _, _, hlen, _, _ => by simp at hlen
+  | off, x :: oldRest, a :: argRest, R, m, tr, k, hlen, hm, hk => by
+    have hlen' : oldRest.length = argRest.length := by simp at hlen; omega
+    rw [array64_cons, sep_assoc] at hm
+    have hst := store_cell64 (v := a.val) hm
+    have hok : storeOk m i64 (p + BitVec.ofNat 64 (8 * off)) := hst.1
+    have hm1 : (array64 (p + BitVec.ofNat 64 (8 * (off + 1))) oldRest ⋆
+        (cell64 (p + BitVec.ofNat 64 (8 * off)) a.val ⋆ R))
+        (storeMem m i64 (p + BitVec.ofNat 64 (8 * off)) a.val) := by
+      rw [← bv64_add_8mul_succ]; exact sep_ac hst.2
+    unfold storeArgsFromK
+    by_cases hoff : off = 0
+    · subst hoff
+      simp only [beq_self_eq_true, ↓reduceIte]
+      have h0 : p + BitVec.ofNat 64 (8 * 0) = p := by simp
+      rw [h0] at hok hm1
+      refine ⟨hok, ?_⟩
+      change wpGen ObsSem.ct Γ Q X (storeArgsFromK p 1 argRest k) _ (tr ++ [.store i64 p])
+      refine storeArgsFromK_ct 1 oldRest argRest hlen' hm1 fun m' => ?_
+      have := hk m'
+      simpa [storeArgsLeak, h0, List.append_assoc] using this
+    · simp only [beq_iff_eq, hoff, ↓reduceIte]
+      refine ⟨rfl, hok, ?_⟩
+      change wpGen ObsSem.ct Γ Q X (storeArgsFromK p (off + 1) argRest k) _
+        (tr ++ [.store i64 (p + BitVec.ofNat 64 (8 * off))])
+      refine storeArgsFromK_ct (off + 1) oldRest argRest hlen' hm1 fun m' => ?_
+      have := hk m'
+      simpa [storeArgsLeak, List.append_assoc] using this
+
+public theorem load4K_ct {Γ : WpEnvG LeakTrace} {rs : List Ty} {Q : PostG LeakTrace rs}
+    {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace} {p : BitVec 64}
+    {x0 x1 x2 x3 : BitVec 64} {R : Mem 64 → Prop}
+    {k : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Expr Val (ContG LeakTrace) rs}
+    (hm : (array64 p [x0, x1, x2, x3] ⋆ R) m)
+    (hk : wpGen ObsSem.ct Γ Q X (k x0 x1 x2 x3) m (tr ++ load4Leak p)) :
+    wpGen ObsSem.ct Γ Q X (load4K p k) m tr := by
+  unfold load4K
+  simp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat,
+    Bool.not_false, Bool.false_eq_true, ↓reduceIte, vals, Arg.val, lift2]
+  refine ⟨x0, by simpa using loadVal_array64 (i := 0) (by simp) hm, trivial,
+    x1, by simpa using loadVal_array64 (i := 1) (by simp) hm, trivial,
+    x2, by simpa using loadVal_array64 (i := 2) (by simp) hm, trivial,
+    x3, by simpa using loadVal_array64 (i := 3) (by simp) hm, ?_⟩
+  change wpGen ObsSem.ct Γ Q X (k x0 x1 x2 x3) m _
+  simpa [load4Leak, List.append_assoc] using hk
+
+public theorem store4K_ct {Γ : WpEnvG LeakTrace} {rs : List Ty} {Q : PostG LeakTrace rs}
+    {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace} {p : BitVec 64}
+    {old : List (BitVec 64)} {x0 x1 x2 x3 : BitVec 64} {R : Mem 64 → Prop}
+    {k : Expr Val (ContG LeakTrace) rs}
+    (hlen : old.length = 4) (hm : (array64 p old ⋆ R) m)
+    (hk : ∀ m', (array64 p [x0, x1, x2, x3] ⋆ R) m' →
+      wpGen ObsSem.ct Γ Q X k m' (tr ++ store4Leak p)) :
+    wpGen ObsSem.ct Γ Q X (store4K p x0 x1 x2 x3 k) m tr := by
+  obtain ⟨o0, o1, o2, o3, rfl⟩ := list4_bv_eq hlen
+  unfold store4K
+  simp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat,
+    Bool.not_false, Bool.false_eq_true, ↓reduceIte, vals, lift2, Arg.val]
+  obtain ⟨h0, hm⟩ := store_array64 x0 (i := 0) (by simp) hm
+  rw [show p + BitVec.ofNat 64 (8 * 0) = p by simp] at h0 hm
+  obtain ⟨h1, hm⟩ := store_array64 x1 (i := 1) (by simp) hm
+  obtain ⟨h2, hm⟩ := store_array64 x2 (i := 2) (by simp) hm
+  obtain ⟨h3, hm⟩ := store_array64 x3 (i := 3) (by simp) hm
+  simp only [List.set, show BitVec.ofNat 64 (8 * 1) = 8#64 from rfl,
+    show BitVec.ofNat 64 (8 * 2) = 16#64 from rfl,
+    show BitVec.ofNat 64 (8 * 3) = 24#64 from rfl] at h1 h2 h3 hm
+  refine ⟨h0, trivial, h1, trivial, h2, trivial, h3, ?_⟩
+  change wpGen ObsSem.ct Γ Q X k _ _
+  simpa [store4Leak, List.append_assoc] using hk _ hm
+
+public theorem storeArgs4K_ct {Γ : WpEnvG LeakTrace} {rs : List Ty} {Q : PostG LeakTrace rs}
+    {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace} {p : BitVec 64}
+    {old : List (BitVec 64)} {zs : List (Arg Val i64)} {R : Mem 64 → Prop}
+    {k : Expr Val (ContG LeakTrace) rs}
+    (hold : old.length = 4) (hzs : zs.length = 4) (hm : (array64 p old ⋆ R) m)
+    (hk : ∀ m', wpGen ObsSem.ct Γ Q X k m' (tr ++ store4Leak p)) :
+    wpGen ObsSem.ct Γ Q X (storeArgsK p zs k) m tr := by
+  have h0 : p + BitVec.ofNat 64 (8 * 0) = p := by simp
+  refine storeArgsFromK_ct 0 old zs (by omega) (h0.symm ▸ hm) fun m' => ?_
+  have hle : storeArgsLeak p 0 zs.length = store4Leak p := by
+    rw [hzs]; simp [storeArgsLeak, store4Leak, h0]
+  simpa [hle] using hk m'
+
+private theorem kitFe4Any_elim {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
+    (h : (kitFe4Any p ⋆ R) m) :
+    ∃ xs : List (BitVec 64), xs.length = 4 ∧ (array64 p xs ⋆ R) m := by
+  obtain ⟨xs, h1⟩ := sep_ex_l.mp h; obtain ⟨hl, hm⟩ := sep_pure_l.mp h1; exact ⟨xs, hl, hm⟩
+
+private theorem kitFe4Any_intro {p : BitVec 64} {xs : List (BitVec 64)} {R : Mem 64 → Prop}
+    {m : Mem 64} (hlen : xs.length = 4) (h : (array64 p xs ⋆ R) m) :
+    (kitFe4Any p ⋆ R) m :=
+  Std.ExtHashMap.sep_mono (fun _ hm => ⟨xs, hlen, hm⟩) (fun _ hr => hr) h
+
+public theorem kitBin5Layouts_ct {leak : BitVec 64 × BitVec 64 × BitVec 64 → LeakTrace}
+    {G : BitVec 64 → BitVec 64 → BitVec 64 → Prop}
+    {out pa pb : BitVec 64} {m : Mem 64} {tr : LeakTrace} {Q : PostG LeakTrace []}
+    {X : XPostG LeakTrace}
+    (hcore : ∀ (out' pa' pb' : BitVec 64) (as bs out0 : List (BitVec 64))
+      (Ra Rb Rout : Mem 64 → Prop),
+      as.length = 4 → bs.length = 4 → out0.length = 4 →
+      (array64 pa' as ⋆ Ra) m → (array64 pb' bs ⋆ Rb) m → (array64 out' out0 ⋆ Rout) m →
+      (∀ rs : List (BitVec 64), ∀ m', rs.length = 4 → (array64 out' rs ⋆ Rout) m' →
+        Q () m' (tr ++ leak (out', pa', pb'))) →
+      G out' pa' pb')
+    (hspec : kitBin5CtSpec leak (out, pa, pb, ()) m tr Q X) :
+    G out pa pb := by
+  rcases hspec with ⟨R, hm, hk⟩ | ⟨rfl, R, hm, hk⟩ | ⟨rfl, R, hm, hk⟩ |
+    ⟨rfl, rfl, R, hm, hk⟩ | ⟨rfl, R, hm, hk⟩
+  · obtain ⟨out0, hout, hm1⟩ :=
+      kitFe4Any_elim (sep_ac hm : (kitFe4Any out ⋆ (kitFe4Any pa ⋆ kitFe4Any pb ⋆ R)) m)
+    obtain ⟨as, has, hm2⟩ :=
+      kitFe4Any_elim (sep_ac hm1 : (kitFe4Any pa ⋆ (array64 out out0 ⋆ kitFe4Any pb ⋆ R)) m)
+    obtain ⟨bs, hbs, hm3⟩ :=
+      kitFe4Any_elim (sep_ac hm2 : (kitFe4Any pb ⋆ (array64 out out0 ⋆ array64 pa as ⋆ R)) m)
+    refine hcore out pa pb as bs out0
+      (array64 pb bs ⋆ array64 out out0 ⋆ R)
+      (array64 out out0 ⋆ array64 pa as ⋆ R)
+      (array64 pa as ⋆ array64 pb bs ⋆ R)
+      has hbs hout (sep_ac hm3) hm3 (sep_ac hm3) fun rs m' hrs hm' => hk m' ?_
+    have h1 := kitFe4Any_intro hrs hm'
+    have h2 := kitFe4Any_intro has
+      (sep_ac h1 : (array64 pa as ⋆ (kitFe4Any out ⋆ array64 pb bs ⋆ R)) m')
+    have h3 := kitFe4Any_intro hbs
+      (sep_ac h2 : (array64 pb bs ⋆ (kitFe4Any out ⋆ kitFe4Any pa ⋆ R)) m')
+    exact sep_ac h3
+  · obtain ⟨as, has, hm1⟩ :=
+      kitFe4Any_elim (sep_ac hm : (kitFe4Any out ⋆ (kitFe4Any pb ⋆ R)) m)
+    obtain ⟨bs, hbs, hm2⟩ :=
+      kitFe4Any_elim (sep_ac hm1 : (kitFe4Any pb ⋆ (array64 out as ⋆ R)) m)
+    refine hcore out out pb as bs as
+      (array64 pb bs ⋆ R) (array64 out as ⋆ R) (array64 pb bs ⋆ R)
+      has hbs has (sep_ac hm2) hm2 (sep_ac hm2) fun rs m' hrs hm' => hk m' ?_
+    have h1 := kitFe4Any_intro hrs hm'
+    have h2 := kitFe4Any_intro hbs (sep_ac h1 : (array64 pb bs ⋆ (kitFe4Any out ⋆ R)) m')
+    exact sep_ac h2
+  · obtain ⟨as, has, hm1⟩ :=
+      kitFe4Any_elim (sep_ac hm : (kitFe4Any pa ⋆ (kitFe4Any out ⋆ R)) m)
+    obtain ⟨bs, hbs, hm2⟩ :=
+      kitFe4Any_elim (sep_ac hm1 : (kitFe4Any out ⋆ (array64 pa as ⋆ R)) m)
+    refine hcore out pa out as bs bs
+      (array64 out bs ⋆ R) (array64 pa as ⋆ R) (array64 pa as ⋆ R)
+      has hbs hbs (sep_ac hm2) hm2 hm2 fun rs m' hrs hm' => hk m' ?_
+    have h1 := kitFe4Any_intro hrs hm'
+    have h2 := kitFe4Any_intro has (sep_ac h1 : (array64 pa as ⋆ (kitFe4Any out ⋆ R)) m')
+    exact sep_ac h2
+  · obtain ⟨as, has, hm1⟩ := kitFe4Any_elim hm
+    exact hcore pb pb pb as as as R R R has has has hm1 hm1 hm1
+      fun rs m' hrs hm' => hk m' (kitFe4Any_intro hrs hm')
+  · obtain ⟨out0, hout, hm1⟩ :=
+      kitFe4Any_elim (sep_ac hm : (kitFe4Any out ⋆ (kitFe4Any pa ⋆ R)) m)
+    obtain ⟨as, has, hm2⟩ :=
+      kitFe4Any_elim (sep_ac hm1 : (kitFe4Any pa ⋆ (array64 out out0 ⋆ R)) m)
+    refine hcore out pa pa as as out0
+      (array64 out out0 ⋆ R) (array64 out out0 ⋆ R) (array64 pa as ⋆ R)
+      has has hout hm2 hm2 (sep_ac hm2) fun rs m' hrs hm' => hk m' ?_
+    have h1 := kitFe4Any_intro hrs hm'
+    have h2 := kitFe4Any_intro has (sep_ac h1 : (array64 pa as ⋆ (kitFe4Any out ⋆ R)) m')
+    exact sep_ac h2
+
+public theorem kitUn2Layouts_ct {leak : BitVec 64 × BitVec 64 → LeakTrace}
+    {G : BitVec 64 → BitVec 64 → Prop}
+    {out pa : BitVec 64} {m : Mem 64} {tr : LeakTrace} {Q : PostG LeakTrace []}
+    {X : XPostG LeakTrace}
+    (hcore : ∀ (out' pa' : BitVec 64) (as out0 : List (BitVec 64)) (Ra Rout : Mem 64 → Prop),
+      as.length = 4 → out0.length = 4 →
+      (array64 pa' as ⋆ Ra) m → (array64 out' out0 ⋆ Rout) m →
+      (∀ rs : List (BitVec 64), ∀ m', rs.length = 4 → (array64 out' rs ⋆ Rout) m' →
+        Q () m' (tr ++ leak (out', pa'))) →
+      G out' pa')
+    (hspec : kitUn2CtSpec leak (out, pa, ()) m tr Q X) :
+    G out pa := by
+  rcases hspec with ⟨R, hm, hk⟩ | ⟨rfl, R, hm, hk⟩
+  · obtain ⟨out0, hout, hm1⟩ :=
+      kitFe4Any_elim (sep_ac hm : (kitFe4Any out ⋆ (kitFe4Any pa ⋆ R)) m)
+    obtain ⟨as, has, hm2⟩ :=
+      kitFe4Any_elim (sep_ac hm1 : (kitFe4Any pa ⋆ (array64 out out0 ⋆ R)) m)
+    refine hcore out pa as out0 (array64 out out0 ⋆ R) (array64 pa as ⋆ R)
+      has hout hm2 (sep_ac hm2) fun rs m' hrs hm' => hk m' ?_
+    have h1 := kitFe4Any_intro hrs hm'
+    have h2 := kitFe4Any_intro has (sep_ac h1 : (array64 pa as ⋆ (kitFe4Any out ⋆ R)) m')
+    exact sep_ac h2
+  · obtain ⟨as, has, hm1⟩ := kitFe4Any_elim hm
+    exact hcore out out as as R R has has hm1 hm1
+      fun rs m' hrs hm' => hk m' (kitFe4Any_intro hrs hm')
 
 end LeanQbe.T.Examples.FiatCrypto.Kit

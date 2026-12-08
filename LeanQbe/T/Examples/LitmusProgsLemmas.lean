@@ -3,7 +3,7 @@ module
 public import LeanQbe.T.Examples.LitmusProgs
 public import LeanQbe.T.Logic.Rules
 public import LeanQbe.T.FlatLemmas
-import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Well-Formedness, Source Contracts, and `ModuleOk` for `LeanQbe.T.Examples.Litmus`
@@ -106,7 +106,7 @@ private theorem jnz_ofNat {k : Nat} (hk : k < 2 ^ 32) {P Q : Prop}
   | succ k' =>
     exact ⟨fun _ => hp k' rfl, fun h => by
       have h' : ((BitVec.ofNat 64 (k' + 1)).setWidth 32).toNat = 0 := congrArg BitVec.toNat h
-      simp at h'⟩
+      simp [Nat.mod_eq_of_lt (by omega : k' + 1 < 4294967296)] at h'⟩
 private theorem bv64_succ (k : Nat) : BitVec.ofNat 64 (k + 1) = BitVec.ofNat 64 k + 1 := by grind
 private theorem bv64_sub (k : Nat) : BitVec.ofNat 64 (k + 1) - 1 = BitVec.ofNat 64 k := by grind
 private theorem countdown_loop {Γ : Env} {rs tsRest : List Ty} {Q : Post rs} {X : XPost}

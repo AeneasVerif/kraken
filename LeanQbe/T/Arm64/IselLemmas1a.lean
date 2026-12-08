@@ -2,10 +2,9 @@ module
 
 public import LeanQbe.T.Arm64.Isel
 public import LeanQbe.T.Arm64.IselBitLemmas
+public import LeanQbe.T.Arm64.IselStepRules
 public import LeanQbe.T.OpsLemmas
 public import LeanQbe.T.AbiLemmas
-public import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.IselStepAttr
 
 /-!
 # AArch64 Scalar Instruction Selection Proofs — Part 1a
@@ -25,32 +24,6 @@ namespace LeanQbe.T.Arm64
 open LeanQbe.T
 
 /-! ## 1. Framing helpers -/
-
-theorem armFrame_upd_regs {s s' : MachineData} {gClob : List Reg} {fClob : FlagMask}
-    (hkeep : ∀ r, r ∉ gClob → get s' r = get s r)
-    (hflg : fClob = maskAll ∨ fClob = maskNZCV ∧
-      (∀ c, FlagMask.disjoint (armCondReads c) maskNZCV = true →
-        c.interp s'.status = c.interp s.status) ∨
-      s'.status = s.status) :
-    armMach.Frame armCondReads s s' gClob [] fClob := by
-  refine ⟨hkeep, fun v => v.elim, ?_⟩
-  rcases hflg with rfl | ⟨rfl, hnzcv⟩ | hst
-  · intro c hdisj
-    cases c <;> simp [FlagMask.disjoint, armCondReads, maskAll, maskN, maskZ, maskC, maskV] at hdisj
-  · exact hnzcv
-  · intro c _; simp [hst]
-
-theorem armFrame_nzcv {s s' : MachineData} {gClob : List Reg}
-    (hkeep : ∀ r, r ∉ gClob → get s' r = get s r) :
-    armMach.Frame armCondReads s s' gClob [] maskNZCV :=
-  armFrame_upd_regs hkeep (Or.inr (Or.inl ⟨rfl, fun c hdisj => by
-    cases c <;>
-      simp [FlagMask.disjoint, armCondReads, maskNZCV, maskN, maskZ, maskC, maskV] at hdisj⟩))
-
-theorem armFrame_status_eq {s s' : MachineData} {gClob : List Reg} {fClob : FlagMask}
-    (hkeep : ∀ r, r ∉ gClob → get s' r = get s r) (hst : s'.status = s.status) :
-    armMach.Frame armCondReads s s' gClob [] fClob :=
-  armFrame_upd_regs hkeep (Or.inr (Or.inr hst))
 
 theorem xreg_ne_scratch_of_not_mem {x : XReg} (hx : XRegOrSp.reg x ∉ armScratch) :
     x ≠ .X16 ∧ x ≠ .X17 := by

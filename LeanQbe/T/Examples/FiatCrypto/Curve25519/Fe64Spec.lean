@@ -90,12 +90,10 @@ def fe64Env : Env
   | _, _, _ => fun _ _ _ _ => False
 
 /-- Public 4-load leakage trace for `load4K p`. -/
-def fe64Load4Leak (p : BitVec 64) : LeakTrace :=
-  [.load i64 p, .load i64 (p + 8#64), .load i64 (p + 16#64), .load i64 (p + 24#64)]
+abbrev fe64Load4Leak := Kit.load4Leak
 
 /-- Public 4-store leakage trace for `storeArgsK p` on 4 limbs. -/
-def fe64Store4Leak (p : BitVec 64) : LeakTrace :=
-  [.store i64 p, .store i64 (p + 8#64), .store i64 (p + 16#64), .store i64 (p + 24#64)]
+abbrev fe64Store4Leak := Kit.store4Leak
 
 /-- Public leakage trace for binary `fe64_{mul,add,sub}`: 8 loads + 4 stores, `0` branches. -/
 def fe64BinLeak (pub : BitVec 64 × BitVec 64 × BitVec 64) : LeakTrace :=
@@ -125,33 +123,6 @@ end
 /-! ## 1. Pure Valuation Bridges (`Fe64Math.evalSat ↔ WS.eval / limbsArg / limbsVal`) -/
 
 public section
-
-private theorem list4_arg_eq {xs : List (Arg Val i64)} (h : xs.length = 4) :
-    ∃ x0 x1 x2 x3, xs = [x0, x1, x2, x3] := by
-  rcases xs with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | _⟩⟩⟩⟩ <;> simp at h
-  exact ⟨x0, x1, x2, x3, rfl⟩
-
-private theorem list5_arg_eq {xs : List (Arg Val i64)} (h : xs.length = 5) :
-    ∃ x0 x1 x2 x3 x4, xs = [x0, x1, x2, x3, x4] := by
-  rcases xs with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | ⟨x4, _ | _⟩⟩⟩⟩⟩ <;> simp at h
-  exact ⟨x0, x1, x2, x3, x4, rfl⟩
-
-private theorem list6_arg_eq {xs : List (Arg Val i64)} (h : xs.length = 6) :
-    ∃ x0 x1 x2 x3 x4 x5, xs = [x0, x1, x2, x3, x4, x5] := by
-  rcases xs with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | ⟨x4, _ | ⟨x5, _ | _⟩⟩⟩⟩⟩⟩ <;> simp at h
-  exact ⟨x0, x1, x2, x3, x4, x5, rfl⟩
-
-private theorem list8_arg_eq {xs : List (Arg Val i64)} (h : xs.length = 8) :
-    ∃ x0 x1 x2 x3 x4 x5 x6 x7, xs = [x0, x1, x2, x3, x4, x5, x6, x7] := by
-  rcases xs with
-    _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | ⟨x4, _ | ⟨x5, _ | ⟨x6, _ | ⟨x7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;>
-    simp at h
-  exact ⟨x0, x1, x2, x3, x4, x5, x6, x7, rfl⟩
-
-private theorem list4_bv_eq {xs : List (BitVec 64)} (h : xs.length = 4) :
-    ∃ x0 x1 x2 x3, xs = [x0, x1, x2, x3] := by
-  rcases xs with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | _⟩⟩⟩⟩ <;> simp at h
-  exact ⟨x0, x1, x2, x3, rfl⟩
 
 private theorem evalSat_eq_wsEval : ∀ xs : List Nat,
     Fe64Math.evalSat xs = WS.eval WS.bound64 xs
@@ -183,11 +154,6 @@ private theorem bvVals_map_argVal (xs : List (Arg Val i64)) :
   induction xs with
   | nil => rfl
   | cons x rest ih => simp [bvVals, argVals]
-
-private theorem limbsArg_lt_pow (xs : List (Arg Val i64)) :
-    limbsArg xs < 2 ^ (64 * xs.length) := by
-  rw [limbsArg_eq_limbsVal]
-  simpa [List.length_map] using limbsVal_lt_pow (xs.map Arg.val)
 
 private theorem limbsArg4_lt (a0 a1 a2 a3 : Arg Val i64) :
     limbsArg [a0, a1, a2, a3] < 2 ^ 256 :=
@@ -820,22 +786,6 @@ theorem fe64SubCoreK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m
 
 /-! ## 3. Four-Layout Aliasing Correctness & `ModuleOk` -/
 
-private theorem load4K_of_loadVal {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {xs : List (BitVec 64)}
-    {k : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Expr Val Cont rs}
-    (hlen : xs.length = 4)
-    (hload : ∀ (i : Nat) (hi : i < 4),
-      loadVal m i64 (p + BitVec.ofNat 64 (8 * i)) = some (xs[i]'(hlen ▸ hi)))
-    (hk : ∀ x0 x1 x2 x3, xs = [x0, x1, x2, x3] → wp Γ Q X (k x0 x1 x2 x3) m) :
-    wp Γ Q X (load4K p k) m := by
-  obtain ⟨x0, x1, x2, x3, rfl⟩ := list4_bv_eq hlen
-  unfold load4K; wp_unfold
-  exact ⟨x0, by simpa using hload 0 (by decide),
-    x1, by simpa using hload 1 (by decide),
-    x2, by simpa using hload 2 (by decide),
-    x3, by simpa using hload 3 (by decide),
-    hk x0 x1 x2 x3 rfl⟩
-
 /-- Four-layout aliasing correctness (`disjoint ∨ out=a ∨ out=b ∨ out=a=b`) for `fe64_mul`. -/
 theorem fe64_mul_correct (Γ : Env) :
     ∀ args m Q X, fe64MulSpec args m Q X → Func.spec Γ fe64Mul args m Q X :=
@@ -953,42 +903,6 @@ theorem fe64Mul_doitSafe : fnIsDoitSafe fe64MulFn = true := by t_kernel_rfl
 theorem fe64Sqr_doitSafe : fnIsDoitSafe fe64SqrFn = true := by t_kernel_rfl
 theorem fe64Add_doitSafe : fnIsDoitSafe fe64AddFn = true := by t_kernel_rfl
 theorem fe64Sub_doitSafe : fnIsDoitSafe fe64SubFn = true := by t_kernel_rfl
-
-private theorem load4K_ct {Γ : WpEnvG LeakTrace} {rs : List Ty} {Q : PostG LeakTrace rs}
-    {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace} {p : BitVec 64}
-    {x0 x1 x2 x3 : BitVec 64} {R : Mem 64 → Prop}
-    {k : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Expr Val (ContG LeakTrace) rs}
-    (hm : (array64 p [x0, x1, x2, x3] ⋆ R) m)
-    (hk : wpGen ObsSem.ct Γ Q X (k x0 x1 x2 x3) m (tr ++ fe64Load4Leak p)) :
-    wpGen ObsSem.ct Γ Q X (load4K p k) m tr := by
-  unfold load4K
-  simp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat,
-    Bool.not_false, Bool.false_eq_true, ↓reduceIte, vals, Arg.val, lift2]
-  refine ⟨x0, by simpa using loadVal_array64 (i := 0) (by simp) hm, trivial,
-    x1, by simpa using loadVal_array64 (i := 1) (by simp) hm, trivial,
-    x2, by simpa using loadVal_array64 (i := 2) (by simp) hm, trivial,
-    x3, by simpa using loadVal_array64 (i := 3) (by simp) hm, ?_⟩
-  change wpGen ObsSem.ct Γ Q X (k x0 x1 x2 x3) m _
-  simpa [fe64Load4Leak, List.append_assoc] using hk
-
-private theorem storeArgs4K_ct {Γ : WpEnvG LeakTrace} {rs : List Ty} {Q : PostG LeakTrace rs}
-    {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace} {p : BitVec 64}
-    {old : List (BitVec 64)} {zs : List (Arg Val i64)} {R : Mem 64 → Prop}
-    {k : Expr Val (ContG LeakTrace) rs}
-    (hold : old.length = 4) (hzs : zs.length = 4) (hm : (array64 p old ⋆ R) m)
-    (hk : ∀ m', wpGen ObsSem.ct Γ Q X k m' (tr ++ fe64Store4Leak p)) :
-    wpGen ObsSem.ct Γ Q X (storeArgsK p zs k) m tr := by
-  obtain ⟨o0, o1, o2, o3, rfl⟩ := list4_bv_eq hold
-  obtain ⟨z0, z1, z2, z3, rfl⟩ := list4_arg_eq hzs
-  obtain ⟨h0, hm⟩ := store_array64 z0.val (i := 0) (by simp) hm
-  rw [show p + BitVec.ofNat 64 (8 * 0) = p by simp] at h0 hm
-  obtain ⟨h1, hm⟩ := store_array64 z1.val (i := 1) (by simp) hm
-  obtain ⟨h2, hm⟩ := store_array64 z2.val (i := 2) (by simp) hm
-  obtain ⟨h3, hm⟩ := store_array64 z3.val (i := 3) (by simp) hm
-  dsimp only [storeArgsK, storeArgsFromK]
-  refine ⟨h0, rfl, h1, rfl, h2, rfl, h3, ?_⟩
-  change wpGen ObsSem.ct Γ Q X k _ _
-  simpa [lift2, fe64Store4Leak, List.append_assoc] using hk _
 
 private theorem solinasFold8K_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}

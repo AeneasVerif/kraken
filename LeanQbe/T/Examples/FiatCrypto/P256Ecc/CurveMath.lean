@@ -1,10 +1,12 @@
 module
 
+public import LeanQbe.T.Examples.FiatCrypto.P256.P256AddSubMath
+
 /-!
 # Pure Mathematical NIST P-256 Curve & Jacobian Arithmetic (`FiatCrypto.P256Ecc.CurveMath`)
 
-Pure `Init`-only (zero external imports, `<= std3`, `0` `sorry`, no Mathlib) mathematical
-specification and algebraic correctness proofs for NIST P-256 (`secp256r1` / `prime256v1`):
+Pure `Init` + `SatLimbMath` + `P256AddSubMath` (`<= std3`, `0` `sorry`, no Mathlib,
+zero IR imports) mathematical spec & algebraic correctness proofs for NIST P-256:
 - Prime $p = 2^{256} - 2^{224} + 2^{192} + 2^{96} - 1$, curve $y^2 = x^3 - 3x + b$, group order $n$,
   official generator $G = (G_x, G_y)$, and Montgomery constants $R = 2^{256}$, $R \bmod p$,
   $R^2 \bmod p$, $R^{-1} \bmod p$.
@@ -34,9 +36,7 @@ namespace LeanQbe.T.Examples.FiatCrypto.P256Ecc
 
 /-! ## 1. NIST P-256 Curve Parameters & Montgomery Constants -/
 
-/-- NIST P-256 field prime `p256 = 2^256 - 2^224 + 2^192 + 2^96 - 1`. -/
-def p256 : Nat :=
-  0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff
+export LeanQbe.T.Examples.FiatCrypto.P256.P256AddSubMath (p256)
 
 /-- Weierstrass coefficient `a = -3 mod p256`. -/
 def a256 : Nat := p256 - 3

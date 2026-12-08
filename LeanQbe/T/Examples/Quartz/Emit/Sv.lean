@@ -218,6 +218,76 @@ def getRetFname {a b : QType} : QFns QVar QFnName a b → String
   | .letFn _ _ _ cont => getRetFname (cont "")
   | .retFn fname _ _ => fname
 
+/-- Emit a `` `error `` directive string for Verilog / upstream C++23 emitters. -/
+def errBacktick (msg : String) : String :=
+  "`error \"" ++ msg ++ "\" "
+
+/-- Check identifier tail characters (`[A-Za-z0-9_]*`, optionally allowing `$`). -/
+def validIdentTail (allowDollar : Bool) : List Char → Bool
+  | [] => true
+  | c :: cs =>
+      (isAsciiAlpha c || isAsciiDigit c || c == '_' || (allowDollar && c == '$')) &&
+        validIdentTail allowDollar cs
+
+/-- Shared identifier validator parameterized by error emitter, `$` rule, and reserved check. -/
+def validIdentWith (errFn : String → String) (allowDollar : Bool)
+    (isReserved : String → Bool) (s : String) : String :=
+  match s.toList with
+  | [] => errFn "empty name"
+  | c :: cs =>
+      if isReserved s then
+        errFn ("reserved name: " ++ s)
+      else if (isAsciiAlpha c || c == '_') && validIdentTail allowDollar cs then
+        ""
+      else
+        errFn ("invalid name: " ++ s)
+
+/-- Shared shallow type well-formedness check across Quartz emitters. -/
+def validTypeShallowWith (errFn : String → String) (eitherMsg : String)
+    (onStruct : String → QStruct → String) (onArray : QType → String) : QType → String
+  | .bits _ => ""
+  | .pair a b =>
+      if a.size == 0 || b.size == 0 then
+        errFn "pair component must have positive size"
+      else ""
+  | .either a b =>
+      if a.size == 0 && b.size == 0 then errFn eitherMsg else ""
+  | .struct name nts => onStruct name nts
+  | .array t' _ => onArray t'
+
+/-- Shared struct declaration formatter with duplicate-field guard. -/
+def ppStructWith (errFn : String → String) (hdr : String) (nts : QStruct)
+    (ppField : String → QType → String) : String :=
+  let dupErr :=
+    if QStruct.fieldNamesDistinct nts then ""
+    else errFn "duplicate struct field"
+  let body := nts.foldr (fun (n, t') acc => ppField n t' ++ acc) ""
+  dupErr ++ hdr ++ " { " ++ body ++ "}"
+
+/-- Emit `typedef`s for all struct types in `ts`. -/
+def ppTypedefsWith (ppTd : String → QStruct → String) : List QType → String
+  | [] => ""
+  | .struct n nts :: ts => ppTd (mangleStructName n nts) nts ++ ppTypedefsWith ppTd ts
+  | _ :: ts => ppTypedefsWith ppTd ts
+
+/-- Render a `QVec` literal either MSB-first (`rev = true`, SV) or LSB-first (`false`, C++). -/
+def ppArrayConstWith (rev : Bool) {t' : QType} (ppElem : t'.interp → String) :
+    {n : Nat} → QVec t'.interp n → String
+  | 0, .nil => ""
+  | 1, .cons hd .nil => ppElem hd
+  | _ + 2, .cons hd tl =>
+      if rev then ppArrayConstWith true ppElem tl ++ ", " ++ ppElem hd
+      else ppElem hd ++ ", " ++ ppArrayConstWith false ppElem tl
+
+/-- Render a `QFns` telescope with optional prefix (e.g. `"static "` for C++ helpers). -/
+def ppFnsWith (pfx : String)
+    (ppOne : {a b : QType} → String → String → (QVar a → QEExpr QVar QFnName b) → String)
+    {a b : QType} : QFns QVar QFnName a b → String
+  | .letFn fname argname fnBody cont =>
+      pfx ++ ppOne fname argname fnBody ++ "\n" ++ ppFnsWith pfx ppOne (cont fname)
+  | .retFn fname argname fnBody =>
+      ppOne fname argname fnBody
+
 end Pp
 
 /-! ## 2. Upstream SystemVerilog Emitter (`EmitSv`) -/
@@ -226,48 +296,7 @@ namespace EmitSv
 
 open Pp
 
-/-- SystemVerilog IEEE 1800-2017 reserved keywords (matching `sv.v` L31-55). -/
-def svReservedWords : List String := [
-  "always", "and", "assign", "begin", "buf", "bufif0", "bufif1", "case", "casex", "casez",
-  "cmos", "deassign", "default", "defparam", "disable", "edge", "else", "end", "endcase",
-  "endfunction", "endmodule", "endprimitive", "endspecify", "endtable", "endtask", "event",
-  "for", "force", "forever", "fork", "function", "highz0", "highz1", "if", "ifnone",
-  "initial", "inout", "input", "integer", "join", "large", "macromodule", "medium", "module",
-  "nand", "negedge", "nmos", "nor", "not", "notif0", "notif1", "or", "output", "parameter",
-  "pmos", "posedge", "primitive", "pull0", "pull1", "pulldown", "pullup", "rcmos", "real",
-  "realtime", "reg", "release", "repeat", "rnmos", "rpmos", "rtran", "rtranif0", "rtranif1",
-  "scalared", "small", "specify", "specparam", "strong0", "strong1", "supply0", "supply1",
-  "table", "task", "time", "tran", "tranif0", "tranif1", "tri", "tri0", "tri1", "triand",
-  "trior", "trireg", "vectored", "wait", "wand", "weak0", "weak1", "while", "wire", "wor",
-  "xnor", "xor", "automatic", "cell", "config", "design", "endconfig", "endgenerate",
-  "generate", "genvar", "incdir", "include", "instance", "liblist", "library", "localparam",
-  "noshowcancelled", "pulsestyle_ondetect", "pulsestyle_onevent", "showcancelled", "signed",
-  "unsigned", "use", "uwire", "alias", "always_comb", "always_ff", "always_latch", "assert",
-  "assume", "before", "bind", "bins", "binsof", "bit", "break", "byte", "chandle", "class",
-  "clocking", "const", "constraint", "context", "continue", "cover", "covergroup",
-  "coverpoint", "cross", "dist", "do", "endclass", "endclocking", "endgroup",
-  "endinterface", "endpackage", "endprogram", "endproperty", "endsequence", "enum", "expect",
-  "export", "extends", "extern", "final", "first_match", "foreach", "forkjoin", "iff",
-  "ignore_bins", "illegal_bins", "import", "inside", "int", "interface", "intersect",
-  "join_any", "join_none", "local", "logic", "longint", "matches", "modport", "new", "null",
-  "package", "packed", "priority", "program", "property", "protected", "pure", "rand",
-  "randc", "randcase", "randsequence", "ref", "return", "sequence", "shortint",
-  "shortreal", "solve", "static", "string", "struct", "super", "tagged", "this",
-  "throughout", "timeprecision", "timeunit", "type", "typedef", "union", "unique", "var",
-  "virtual", "void", "wait_order", "wildcard", "with", "within", "accept_on", "checker",
-  "endchecker", "eventually", "global", "implies", "let", "nexttime", "reject_on",
-  "restrict", "s_always", "s_eventually", "s_nexttime", "s_until", "s_until_with", "strong",
-  "sync_accept_on", "sync_reject_on", "unique0", "until", "until_with", "untyped", "weak",
-  "implements", "interconnect", "nettype", "sof"
-]
-
-/-- Check identifier tail characters for SystemVerilog (`[A-Za-z0-9_$]*`). -/
-def validIdentTail : List Char → Bool
-  | [] => true
-  | c :: cs =>
-      (isAsciiAlpha c || isAsciiDigit c || c == '_' || c == '$') && validIdentTail cs
-
-/-- Fast reserved-word lookup partitioned by first character (matches `svReservedWords`). -/
+/-- Fast IEEE 1800-2017 SystemVerilog reserved-word lookup partitioned by first character. -/
 def isSvReserved (s : String) : Bool :=
   match s.toList with
   | 'a' :: _ => [
@@ -350,37 +379,20 @@ def isSvReserved (s : String) : Bool :=
 
 /-- Validate a SystemVerilog identifier, returning `""` or a `` `error `` directive. -/
 def validIdent (s : String) : String :=
-  match s.toList with
-  | [] => "`error \"empty name\" "
-  | c :: cs =>
-      if isSvReserved s then
-        "`error \"reserved name: " ++ s ++ "\" "
-      else if (isAsciiAlpha c || c == '_') && validIdentTail cs then
-        ""
-      else
-        "`error \"invalid name: " ++ s ++ "\" "
+  Pp.validIdentWith Pp.errBacktick true isSvReserved s
 
 /-- Reject zero-sized SystemVerilog array elements (`test_array_unit`). -/
 def validArray (t' : QType) : String :=
-  if t'.size == 0 then "`error \"array element must have positive size\" " else ""
+  if t'.size == 0 then Pp.errBacktick "array element must have positive size" else ""
 
 /-- Shallow SystemVerilog type well-formedness check (`sv.v` L64-74). -/
-def validTypeShallow : QType → String
-  | .bits _ => ""
-  | .pair a b =>
-      if a.size == 0 || b.size == 0 then
-        "`error \"pair component must have positive size\" "
-      else ""
-  | .either a b =>
-      if a.size == 0 && b.size == 0 then
-        "`error \"either components cannot be both zero-sized\" "
-      else ""
-  | .struct name _ => validIdent name
-  | .array t' _ => validArray t'
+def validTypeShallow : QType → String :=
+  Pp.validTypeShallowWith Pp.errBacktick "either components cannot be both zero-sized"
+    (fun name _ => validIdent name) validArray
 
 /-- Reject zero-sized SystemVerilog struct fields (`test_struct_unit`). -/
 def validField (n : String) (t' : QType) : String :=
-  if t'.size == 0 then "`error \"field " ++ n ++ " must have positive size\" " else ""
+  if t'.size == 0 then Pp.errBacktick ("field " ++ n ++ " must have positive size") else ""
 
 /-- Render a SystemVerilog type with accumulated packed array dimensions `dims`. -/
 def ppType' (t : QType) (dims : String) : String :=
@@ -399,14 +411,8 @@ def ppType (t : QType) : String :=
 
 /-- Render a SystemVerilog `struct packed { ... }` declaration body. -/
 def ppStruct (nts : QStruct) : String :=
-  let dupErr :=
-    if QStruct.fieldNamesDistinct nts then ""
-    else "`error \"duplicate struct field\" "
-  let body := nts.foldr
-    (fun (n, t') acc =>
-      validField n t' ++ validIdent n ++ ppType t' ++ " " ++ n ++ "; " ++ acc)
-    ""
-  dupErr ++ "struct packed { " ++ body ++ "}"
+  Pp.ppStructWith Pp.errBacktick "struct packed" nts fun n t' =>
+    validField n t' ++ validIdent n ++ ppType t' ++ " " ++ n ++ "; "
 
 /-- Render a SystemVerilog `typedef` for a struct type. -/
 def ppTypedef (name : String) (nts : QStruct) : String :=
@@ -414,17 +420,8 @@ def ppTypedef (name : String) (nts : QStruct) : String :=
   errs ++ "typedef " ++ ppStruct nts ++ " " ++ name ++ ";\n"
 
 /-- Render `typedef`s for all topologically sorted struct types in `ts`. -/
-def ppTypedefs : List QType → String
-  | [] => ""
-  | .struct n nts :: ts => ppTypedef (mangleStructName n nts) nts ++ ppTypedefs ts
-  | _ :: ts => ppTypedefs ts
-
-/-- Render a constant `QVec` literal in SystemVerilog `'{e_{n-1}, ..., e_0}` order. -/
-def ppArrayConstWith {t' : QType} (ppElem : t'.interp → String) :
-    {n : Nat} → QVec t'.interp n → String
-  | 0, .nil => ""
-  | 1, .cons hd .nil => ppElem hd
-  | _ + 2, .cons hd tl => ppArrayConstWith ppElem tl ++ ", " ++ ppElem hd
+def ppTypedefs : List QType → String :=
+  Pp.ppTypedefsWith ppTypedef
 
 mutual
   /-- Render a Quartz constant value in SystemVerilog syntax. -/
@@ -440,7 +437,7 @@ mutual
     | .struct name nts, s =>
         mangleStructName name nts ++ "'{ " ++ ppStructVal nts s ++ " }"
     | .array t' _, v =>
-        "'{" ++ ppArrayConstWith (ppConst t') v ++ "}"
+        "'{" ++ Pp.ppArrayConstWith true (ppConst t') v ++ "}"
 
   /-- Render SystemVerilog struct literal fields. -/
   def ppStructVal : (fs : QStruct) → QType.interpStruct fs → String
@@ -590,11 +587,8 @@ def ppFn {a b : QType} (fname argname : String)
   body ++ "\nendfunction\n"
 
 /-- Render an entire `QFns` telescope as SystemVerilog automatic functions. -/
-def ppFns {a b : QType} : QFns QVar QFnName a b → String
-  | .letFn fname argname fnBody cont =>
-      ppFn fname argname fnBody ++ "\n" ++ ppFns (cont fname)
-  | .retFn fname argname fnBody =>
-      ppFn fname argname fnBody
+def ppFns {a b : QType} : QFns QVar QFnName a b → String :=
+  Pp.ppFnsWith "" ppFn
 
 /-- SystemVerilog `unit`/`Pair`/`Either` class prelude matching `sv.v` L274-288. -/
 def svPrelude : String :=

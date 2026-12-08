@@ -82,139 +82,6 @@ public section
 
 /-! ## 1. Internal Helpers & Shared Execution-Step Interpretation -/
 
-private theorem qvec_getD_ofFn {α : Type} (d : α) :
-    ∀ {n : Nat} (f : Fin n → α) (i : Nat),
-      (QVec.ofFn f).getD d i = if h : i < n then f ⟨i, h⟩ else d
-  | 0, _, _ => by rfl
-  | n + 1, f, 0 => by simp [QVec.ofFn]
-  | n + 1, f, i + 1 => by
-      simp only [QVec.ofFn, QVec.getD]
-      rw [qvec_getD_ofFn d (fun j => f j.succ) i]
-      by_cases hi : i < n
-      · have his : i + 1 < n + 1 := Nat.succ_lt_succ hi
-        simp [hi, his]
-      · have his : ¬ (i + 1 < n + 1) := by omega
-        simp [hi, his]
-
-private theorem qvec_getD_replicate {α : Type} (x : α) :
-    ∀ (n i : Nat), (QVec.replicate n x).getD x i = x
-  | 0, _ => rfl
-  | _ + 1, 0 => rfl
-  | n + 1, i + 1 => qvec_getD_replicate x n i
-
-private theorem coreStateToSpec_specToCore (s : Rv32iState) :
-    coreStateToSpec (specToCoreState s) = s := by
-  cases s with | mk pc regs =>
-  simp only [coreStateToSpec, specToCoreState]
-  congr 1
-  funext i
-  rw [qvec_getD_ofFn 0#32 regs i.val]
-  simp [i.isLt]
-
-private theorem qvec_getD_set_eq_ite {n : Nat} (v : QVec (BitVec 32) n) (rd : BitVec 5)
-    (w : BitVec 32) (j : Fin n) (hj : j.val < n) :
-    (v.set rd.toNat w).getD 0#32 j.val =
-      if j.val = rd.toNat then w else v.getD 0#32 j.val := by
-  by_cases h : j.val = rd.toNat
-  · have hrd : rd.toNat < n := h ▸ hj
-    rw [h, QVec.getD_set_eq 0#32 v w hrd]
-    simp
-  · rw [QVec.getD_set_ne 0#32 v w (Ne.symm h)]
-    simp [h]
-
-private theorem qvec_write_eq_fun (regs : QVec (BitVec 32) 32) (rd : BitVec 5) (w : BitVec 32)
-    (hwe : rd ≠ 0#5) :
-    (fun i : Fin 32 => (regs.set rd.toNat w).getD 0#32 i.val) =
-      writeReg (fun i : Fin 32 => regs.getD 0#32 i.val) rd w := by
-  have hpos : rd.toNat ≠ 0 := fun hz =>
-    hwe (BitVec.eq_of_toNat_eq (by simpa using hz))
-  have hnz : (rd != 0#5) = true := bne_iff_ne.mpr hwe
-  funext j
-  by_cases h0 : j.val = 0
-  · have hj0 : j = 0 := Fin.ext h0
-    subst hj0
-    simp only [Fin.val_zero]
-    rw [QVec.getD_set_ne (i := rd.toNat) (j := 0) 0#32 regs w hpos]
-    have h0ne : (0 : Nat) ≠ rd.toNat := hpos.symm
-    simp [writeReg, h0ne]
-  · simp only [writeReg, hnz, Bool.true_and, beq_iff_eq]
-    exact qvec_getD_set_eq_ite regs rd w j j.isLt
-
-private theorem decodeInstr_rd_ne_zero (instr : BitVec 32)
-    (h : (decodeInstr instr).regWe = true) : (decodeInstr instr).rd ≠ 0#5 := by
-  intro hz
-  dsimp [decodeInstr] at hz h
-  rw [hz] at h
-  have hne : (0#5 != 0#5) = false := rfl
-  rw [hne, Bool.and_false] at h
-  cases h
-
-private theorem aluBody_var_eq_local
-    (op : QExpr QType.interp QType.interpFn (.bits 4))
-    (a b : QExpr QType.interp QType.interpFn (.bits 32)) :
-    (rv32iAluBody op a b).interp =
-      (rv32iAluBody (var := QType.interp) (fn := QType.interpFn)
-        (.var op.interp) (.var a.interp) (.var b.interp)).interp := by
-  dsimp only [rv32iAluBody, mkSll5, mkShr5, sllStageExpr, shrStageExpr,
-    qEqConst, qSlice, qBit, qAnd, qOr, qCat, qBoolToWord,
-    QEExpr.interp, QExpr.interp]
-  rfl
-
-private theorem brBody_var_eq_local
-    (op : QExpr QType.interp QType.interpFn (.bits 3))
-    (a b : QExpr QType.interp QType.interpFn (.bits 32)) :
-    (rv32iBranchBody op a b).interp =
-      (rv32iBranchBody (var := QType.interp) (fn := QType.interpFn)
-        (.var op.interp) (.var a.interp) (.var b.interp)).interp := by
-  dsimp only [rv32iBranchBody, qBit, qSlice, qEqConst, qNot, QEExpr.interp, QExpr.interp]
-  rfl
-
-private theorem qMkCoreOut32_interp_local
-    (aluOut wbData nextPc pc : QExpr QType.interp QType.interpFn (.bits 32))
-    (brTaken : QExpr QType.interp QType.interpFn .bool)
-    (wbRd : QExpr QType.interp QType.interpFn (.bits 5))
-    (wbWe : QExpr QType.interp QType.interpFn .bool) :
-    (qMkCoreOut32 aluOut wbData nextPc pc brTaken wbRd wbWe).interp =
-      (aluOut.interp, wbData.interp, nextPc.interp, pc.interp,
-       brTaken.interp, wbRd.interp, wbWe.interp, ()) := by
-  dsimp only [qMkCoreOut32, qBindSetField, QEExpr.interp, QExpr.interp,
-    QPath.upd, QType.structUpdAt, rv32iCoreOutTy, QType.default, QType.defaultStruct]
-  rfl
-
-private theorem rv32iDecodeFn_eval (instr : BitVec 32) :
-    rv32iDecToSpec ((rv32iDecodeBody (var := QType.interp) (fn := QType.interpFn)
-      (QExpr.var instr)).interp) = decodeInstr instr := by
-  simpa [rv32iDecodeFns, QFns.interp] using rv32iDecodeFns_equiv_spec instr
-
-private theorem rv32iAluFn_eval (ai : BitVec 4 × BitVec 32 × BitVec 32) :
-    (rv32iAluBody (var := QType.interp) (fn := QType.interpFn)
-      (qfst (.var (t := .pair (.bits 4) (.pair (.bits 32) (.bits 32))) ai))
-      (qfst (qsnd (.var (t := .pair (.bits 4) (.pair (.bits 32) (.bits 32))) ai)))
-      (qsnd (qsnd (.var (t := .pair (.bits 4) (.pair (.bits 32) (.bits 32))) ai)))).interp =
-      AluOp.eval (AluOp.ofBv ai.1) ai.2.1 ai.2.2 := by
-  rw [aluBody_var_eq_local]
-  have h := rv32iAluFns_equiv_ofBv ai.1 ai.2.1 ai.2.2
-  dsimp only [rv32iAluFns, QFns.interp, mkAluIn, qStructField] at h
-  rw [aluBody_var_eq_local] at h
-  exact h
-
-private theorem rv32iBranchFn_eval (bi : BitVec 3 × BitVec 32 × BitVec 32) :
-    (rv32iBranchBody (var := QType.interp) (fn := QType.interpFn)
-      (qfst (.var (t := .pair (.bits 3) (.pair (.bits 32) (.bits 32))) bi))
-      (qfst (qsnd (.var (t := .pair (.bits 3) (.pair (.bits 32) (.bits 32))) bi)))
-      (qsnd (qsnd (.var (t := .pair (.bits 3) (.pair (.bits 32) (.bits 32))) bi)))).interp =
-      BitVec.ofBool (BranchOp.eval (BranchOp.ofBv bi.1) bi.2.1 bi.2.2) := by
-  rw [brBody_var_eq_local]
-  dsimp only [QExpr.interp, qfst, qsnd, QPath.get]
-  have h := rv32iBranchFns_equiv_ofBv bi.1 bi.2.1 bi.2.2
-  dsimp only [rv32iBranchFns, QFns.interp, mkBranchIn, qStructField] at h
-  rw [brBody_var_eq_local] at h
-  dsimp only [QExpr.interp, QPath.get, QType.structGetAt] at h
-  rcases QType.bool_cases (rv32iBranchBody (var := QType.interp) (fn := QType.interpFn)
-    (.var bi.1) (.var bi.2.1) (.var bi.2.2)).interp with h0 | h1
-  · rw [h0] at h ⊢; rw [← h]; rfl
-  · rw [h1] at h ⊢; rw [← h]; rfl
-
 private theorem rv32imMulDivFn_eval (mdi : BitVec 3 × BitVec 32 × BitVec 32) :
     (rv32imMulDivBody (var := QType.interp) (fn := QType.interpFn)
       (qfst (.var (t := .pair (.bits 3) (.pair (.bits 32) (.bits 32))) mdi))
@@ -280,16 +147,6 @@ private theorem rv32imExecStepBody_interp (st : rv32iCoreStateTy.interp)
                BitVec.ofBool d.base.regWe, ())) := by
   rcases st with ⟨regs, pc, u⟩
   cases u
-  have hAndOfBool (b1 b2 : Bool) :
-      BitVec.ofBool b1 &&& BitVec.ofBool b2 = BitVec.ofBool (b1 && b2) := by
-    cases b1 <;> cases b2 <;> rfl
-  have hOrOfBool (b1 b2 : Bool) :
-      BitVec.ofBool b1 ||| BitVec.ofBool b2 = BitVec.ofBool (b1 || b2) := by
-    cases b1 <;> cases b2 <;> rfl
-  have hNotOfBool (b : Bool) : ~~~BitVec.ofBool b = BitVec.ofBool (!b) := by
-    cases b <;> rfl
-  have hOfBoolBne (x : BitVec 1) : BitVec.ofBool (x != 0#1) = x := by
-    rcases QType.bool_cases x with rfl | rfl <;> rfl
   have hNegBeq (x y : BitVec 5) : (!(x == y)) = (x != y) := rfl
   rcases hdec : decFn instr with
     ⟨aluOp, brOp, useImm, isBr, isLui, isAuipc, isJal, isJalr, regWe, rd, rs1, rs2, imm, u2⟩
@@ -306,29 +163,29 @@ private theorem rv32imExecStepBody_interp (st : rv32iCoreStateTy.interp)
   have hbr : BranchOp.ofBv brOp = (decodeInstr instr).branchOp :=
     congrArg DecodedInstr.branchOp hd
   have huseImm : useImm = BitVec.ofBool (decodeInstr instr).useImm := by
-    rw [← hOfBoolBne useImm]; exact congrArg (BitVec.ofBool ∘ DecodedInstr.useImm) hd
+    rw [← bv1_ofBool_bne_zero useImm]; exact congrArg (BitVec.ofBool ∘ DecodedInstr.useImm) hd
   have hisBr : isBr = BitVec.ofBool (decodeInstr instr).isBranch := by
-    rw [← hOfBoolBne isBr]; exact congrArg (BitVec.ofBool ∘ DecodedInstr.isBranch) hd
+    rw [← bv1_ofBool_bne_zero isBr]; exact congrArg (BitVec.ofBool ∘ DecodedInstr.isBranch) hd
   have hisLui : isLui = BitVec.ofBool (decodeInstr instr).isLui := by
-    rw [← hOfBoolBne isLui]; exact congrArg (BitVec.ofBool ∘ DecodedInstr.isLui) hd
+    rw [← bv1_ofBool_bne_zero isLui]; exact congrArg (BitVec.ofBool ∘ DecodedInstr.isLui) hd
   have hisAuipc : isAuipc = BitVec.ofBool (decodeInstr instr).isAuipc := by
-    rw [← hOfBoolBne isAuipc]; exact congrArg (BitVec.ofBool ∘ DecodedInstr.isAuipc) hd
+    rw [← bv1_ofBool_bne_zero isAuipc]; exact congrArg (BitVec.ofBool ∘ DecodedInstr.isAuipc) hd
   have hisJal : isJal = BitVec.ofBool (decodeInstr instr).isJal := by
-    rw [← hOfBoolBne isJal]; exact congrArg (BitVec.ofBool ∘ DecodedInstr.isJal) hd
+    rw [← bv1_ofBool_bne_zero isJal]; exact congrArg (BitVec.ofBool ∘ DecodedInstr.isJal) hd
   have hisJalr : isJalr = BitVec.ofBool (decodeInstr instr).isJalr := by
-    rw [← hOfBoolBne isJalr]; exact congrArg (BitVec.ofBool ∘ DecodedInstr.isJalr) hd
+    rw [← bv1_ofBool_bne_zero isJalr]; exact congrArg (BitVec.ofBool ∘ DecodedInstr.isJalr) hd
   have hregWe : regWe = BitVec.ofBool (decodeInstr instr).regWe := by
-    rw [← hOfBoolBne regWe]; exact congrArg (BitVec.ofBool ∘ DecodedInstr.regWe) hd
+    rw [← bv1_ofBool_bne_zero regWe]; exact congrArg (BitVec.ofBool ∘ DecodedInstr.regWe) hd
   have hrd : rd = (decodeInstr instr).rd := congrArg DecodedInstr.rd hd
   have hrs1 : rs1 = (decodeInstr instr).rs1 := congrArg DecodedInstr.rs1 hd
   have hrs2 : rs2 = (decodeInstr instr).rs2 := congrArg DecodedInstr.rs2 hd
   have himm : imm = (decodeInstr instr).imm := congrArg DecodedInstr.imm hd
   have hisM : isM = BitVec.ofBool (isMulDivInstr instr) := by
-    rw [← hOfBoolBne isM]; exact congrArg (BitVec.ofBool ∘ Prod.fst) hmd
+    rw [← bv1_ofBool_bne_zero isM]; exact congrArg (BitVec.ofBool ∘ Prod.fst) hmd
   have hmdOp : MulDivOp.ofBv mdOpBv = MulDivOp.ofBv (instrFunct3 instr) :=
     congrArg Prod.snd hmd
   dsimp only [rv32imExecStepBody, decodeRv32im, QEExpr.interp, QExpr.interp]
-  rw [qMkCoreOut32_interp_local]
+  rw [qMkCoreOut32_interp]
   simp only [QExpr.interp, qReadRegFwd32, qAnd, qEqConst,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
     QBinop.interp, QUnop.interp, pStPc, pStRegs, pStRegElem,
@@ -337,21 +194,16 @@ private theorem rv32imExecStepBody_interp (st : rv32iCoreStateTy.interp)
     pMDecIsMulDiv, pMDecOp,
     rv32iCoreStateTy, QType.default, QType.defaultStruct,
     hdec, hmdec, haluFn, hbrFn, hmdFn, halu, hbr, huseImm, hisBr, hisLui, hisAuipc, hisJal,
-    hisJalr, hregWe, hrd, hrs1, hrs2, himm, hisM, hmdOp, hAndOfBool, hOrOfBool,
-    hNotOfBool, hNegBeq, ofBool_bne_zero, Bool.and_assoc]
+    hisJalr, hregWe, hrd, hrs1, hrs2, himm, hisM, hmdOp, bv1_and_ofBool, bv1_or_ofBool,
+    bv1_not_ofBool, hNegBeq, ofBool_bne_zero, Bool.and_assoc]
   cases rst <;> rfl
 
-/-! ## 2. Architectural RV32IM Hardware-to-ISA Refinement Theorems (`<= std3`) -/
-
-/-- Cycle-by-cycle architectural refinement: `rv32imCore.stepFn` implements `rv32imStepWithRst`
-exactly for every state, reset signal, and 32-bit RV32IM instruction (RV32I + all 8 RV32M ops). -/
-theorem rv32imCore_step_equiv_spec (st : rv32iCoreStateTy.interp) (rst : Bool)
-    (instr : BitVec 32) :
-    let r := rv32imCore.stepFn st (mkCoreIn instr rst)
-    coreStateToSpec r.1 = (rv32imStepWithRst (coreStateToSpec st) rst instr).1 ∧
-    coreOutToSpec r.2 = (rv32imStepWithRst (coreStateToSpec st) rst instr).2 := by
-  rcases st with ⟨regs, pc, u⟩; cases u
-  have hexec := rv32imExecStepBody_interp (regs, pc, ()) rst instr false 0#5 0#32
+private abbrev stdExecStepBody (st : rv32iCoreStateTy.interp) (rst : Bool) (instr : BitVec 32)
+    (fwdWe : QExpr QType.interp QType.interpFn .bool)
+    (fwdRd : QExpr QType.interp QType.interpFn (.bits 5))
+    (fwdData : QExpr QType.interp QType.interpFn (.bits 32)) :=
+  rv32imExecStepBody (var := QType.interp) (fn := QType.interpFn) st (BitVec.ofBool rst) instr
+    fwdWe fwdRd fwdData
     (fun i => (rv32iDecodeBody (var := QType.interp) (fn := QType.interpFn) (QExpr.var i)).interp)
     (fun mi => (rv32imMDecBody (var := QType.interp) (fn := QType.interpFn) (QExpr.var mi)).interp)
     (fun ai => (rv32iAluBody (var := QType.interp) (fn := QType.interpFn)
@@ -366,29 +218,67 @@ theorem rv32imCore_step_equiv_spec (st : rv32iCoreStateTy.interp) (rst : Bool)
       (qfst (.var (t := .pair (.bits 3) (.pair (.bits 32) (.bits 32))) mdi))
       (qfst (qsnd (.var (t := .pair (.bits 3) (.pair (.bits 32) (.bits 32))) mdi)))
       (qsnd (qsnd (.var (t := .pair (.bits 3) (.pair (.bits 32) (.bits 32))) mdi)))).interp)
-    rv32iDecodeFn_eval rv32imMDecBody_equiv_spec rv32iAluFn_eval rv32iBranchFn_eval
+
+private theorem rv32imExecStepBody_std_interp (st : rv32iCoreStateTy.interp)
+    (rst : Bool) (instr : BitVec 32)
+    (fwdWe : Bool) (fwdRd : BitVec 5) (fwdData : BitVec 32) :
+    let regs := st.1
+    let pc := st.2.1
+    let d := decodeRv32im instr
+    let readWithFwd (r : BitVec 5) :=
+      if r == 0#5 then 0#32
+      else if fwdWe && (fwdRd != 0#5) && (r == fwdRd) then fwdData
+      else regs.getD 0#32 r.toNat
+    let rv1 := readWithFwd d.base.rs1
+    let rv2 := readWithFwd d.base.rs2
+    let opB := if d.base.useImm then d.base.imm else rv2
+    let aluOut := AluOp.eval d.base.aluOp rv1 opB
+    let mdOut := MulDivOp.eval d.mulDivOp rv1 rv2
+    let execRes := if d.isMulDiv then mdOut else aluOut
+    let brCond := BranchOp.eval d.base.branchOp rv1 rv2
+    let brTaken := d.base.isBranch && brCond
+    let pc4 := pc + 4#32
+    let pcImm := pc + d.base.imm
+    let jalrTgt := (rv1 + d.base.imm) &&& 0xFFFFFFFE#32
+    let nextPcStep :=
+      if d.base.isJal then pcImm
+      else if d.base.isJalr then jalrTgt
+      else if brTaken then pcImm
+      else pc4
+    let wbDataStep :=
+      if d.base.isLui then d.base.imm
+      else if d.base.isAuipc then pcImm
+      else if d.base.isJal || d.base.isJalr then pc4
+      else execRes
+    (stdExecStepBody st rst instr (.const (BitVec.ofBool fwdWe)) (.const fwdRd)
+      (.const fwdData)).interp =
+      if rst then
+        ((QVec.replicate 32 0#32, 0#32, ()),
+         (0#32, 0#32, 0#32, pc, 0#1, 0#5, 0#1, ()))
+      else
+        let st' :=
+          if d.base.regWe then (regs.set d.base.rd.toNat wbDataStep, nextPcStep, ())
+          else (regs, nextPcStep, ())
+        (st', (execRes, wbDataStep, nextPcStep, pc, BitVec.ofBool brTaken, d.base.rd,
+               BitVec.ofBool d.base.regWe, ())) :=
+  rv32imExecStepBody_interp st rst instr fwdWe fwdRd fwdData _ _ _ _ _
+    rv32iDecodeBody_interp_spec rv32imMDecBody_equiv_spec rv32iAluFn_eval rv32iBranchFn_eval
     rv32imMulDivFn_eval
+
+/-! ## 2. Architectural RV32IM Hardware-to-ISA Refinement Theorems (`<= std3`) -/
+
+/-- Cycle-by-cycle architectural refinement: `rv32imCore.stepFn` implements `rv32imStepWithRst`
+exactly for every state, reset signal, and 32-bit RV32IM instruction (RV32I + all 8 RV32M ops). -/
+theorem rv32imCore_step_equiv_spec (st : rv32iCoreStateTy.interp) (rst : Bool)
+    (instr : BitVec 32) :
+    let r := rv32imCore.stepFn st (mkCoreIn instr rst)
+    coreStateToSpec r.1 = (rv32imStepWithRst (coreStateToSpec st) rst instr).1 ∧
+    coreOutToSpec r.2 = (rv32imStepWithRst (coreStateToSpec st) rst instr).2 := by
+  rcases st with ⟨regs, pc, u⟩; cases u
+  have hexec := rv32imExecStepBody_std_interp (regs, pc, ()) rst instr false 0#5 0#32
   have hstepEq : rv32imCore.stepFn (regs, pc, ()) (mkCoreIn instr rst) =
-      (rv32imExecStepBody (var := QType.interp) (fn := QType.interpFn)
-        (regs, pc, ()) (BitVec.ofBool rst) instr (.const (BitVec.ofBool false))
-        (.const 0#5) (.const 0#32)
-        (fun i => (rv32iDecodeBody (var := QType.interp) (fn := QType.interpFn)
-          (QExpr.var i)).interp)
-        (fun mi => (rv32imMDecBody (var := QType.interp) (fn := QType.interpFn)
-          (QExpr.var mi)).interp)
-        (fun ai => (rv32iAluBody (var := QType.interp) (fn := QType.interpFn)
-          (qfst (.var (t := .pair (.bits 4) (.pair (.bits 32) (.bits 32))) ai))
-          (qfst (qsnd (.var (t := .pair (.bits 4) (.pair (.bits 32) (.bits 32))) ai)))
-          (qsnd (qsnd (.var (t := .pair (.bits 4) (.pair (.bits 32) (.bits 32))) ai)))).interp)
-        (fun bi => (rv32iBranchBody (var := QType.interp) (fn := QType.interpFn)
-          (qfst (.var (t := .pair (.bits 3) (.pair (.bits 32) (.bits 32))) bi))
-          (qfst (qsnd (.var (t := .pair (.bits 3) (.pair (.bits 32) (.bits 32))) bi)))
-          (qsnd (qsnd (.var (t := .pair (.bits 3) (.pair (.bits 32) (.bits 32))) bi)))).interp)
-        (fun mdi => (rv32imMulDivBody (var := QType.interp) (fn := QType.interpFn)
-          (qfst (.var (t := .pair (.bits 3) (.pair (.bits 32) (.bits 32))) mdi))
-          (qfst (qsnd (.var (t := .pair (.bits 3) (.pair (.bits 32) (.bits 32))) mdi)))
-          (qsnd (qsnd (.var (t := .pair (.bits 3) (.pair (.bits 32) (.bits 32))) mdi)))).interp)
-      ).interp := by
+      (stdExecStepBody (regs, pc, ()) rst instr (.const (BitVec.ofBool false))
+        (.const 0#5) (.const 0#32)).interp := by
     simp only [QSeqModule.stepFn, rv32imCore, rv32imCoreStep, QFns.interp, mkCoreIn,
       QEExpr.interp, QExpr.interp, qfst, qsnd, QPath.get, QType.structGetAt,
       pCoreInRst, pCoreInInstr]
@@ -523,44 +413,10 @@ theorem rv32imFwdCore_bypass_equiv (s : Rv32iState) (_hwf : s.wf)
           writeReg s.regs (decodeInstr instr).rd (rv32imStep sEff instr).2.wbData
         else s.regs) := by
   intro st sEff r
-  have hexec := rv32imExecStepBody_interp st rst instr fwdWe fwdRd fwdData
-    (fun i => (rv32iDecodeBody (var := QType.interp) (fn := QType.interpFn) (QExpr.var i)).interp)
-    (fun mi => (rv32imMDecBody (var := QType.interp) (fn := QType.interpFn) (QExpr.var mi)).interp)
-    (fun ai => (rv32iAluBody (var := QType.interp) (fn := QType.interpFn)
-      (qfst (.var (t := .pair (.bits 4) (.pair (.bits 32) (.bits 32))) ai))
-      (qfst (qsnd (.var (t := .pair (.bits 4) (.pair (.bits 32) (.bits 32))) ai)))
-      (qsnd (qsnd (.var (t := .pair (.bits 4) (.pair (.bits 32) (.bits 32))) ai)))).interp)
-    (fun bi => (rv32iBranchBody (var := QType.interp) (fn := QType.interpFn)
-      (qfst (.var (t := .pair (.bits 3) (.pair (.bits 32) (.bits 32))) bi))
-      (qfst (qsnd (.var (t := .pair (.bits 3) (.pair (.bits 32) (.bits 32))) bi)))
-      (qsnd (qsnd (.var (t := .pair (.bits 3) (.pair (.bits 32) (.bits 32))) bi)))).interp)
-    (fun mdi => (rv32imMulDivBody (var := QType.interp) (fn := QType.interpFn)
-      (qfst (.var (t := .pair (.bits 3) (.pair (.bits 32) (.bits 32))) mdi))
-      (qfst (qsnd (.var (t := .pair (.bits 3) (.pair (.bits 32) (.bits 32))) mdi)))
-      (qsnd (qsnd (.var (t := .pair (.bits 3) (.pair (.bits 32) (.bits 32))) mdi)))).interp)
-    rv32iDecodeFn_eval rv32imMDecBody_equiv_spec rv32iAluFn_eval rv32iBranchFn_eval
-    rv32imMulDivFn_eval
+  have hexec := rv32imExecStepBody_std_interp st rst instr fwdWe fwdRd fwdData
   dsimp only at hexec
-  have hfEq : r = (rv32imExecStepBody (var := QType.interp) (fn := QType.interpFn)
-      st (BitVec.ofBool rst) instr (.const (BitVec.ofBool fwdWe)) (.const fwdRd)
-      (.const fwdData)
-      (fun i => (rv32iDecodeBody (var := QType.interp) (fn := QType.interpFn)
-        (QExpr.var i)).interp)
-      (fun mi => (rv32imMDecBody (var := QType.interp) (fn := QType.interpFn)
-        (QExpr.var mi)).interp)
-      (fun ai => (rv32iAluBody (var := QType.interp) (fn := QType.interpFn)
-        (qfst (.var (t := .pair (.bits 4) (.pair (.bits 32) (.bits 32))) ai))
-        (qfst (qsnd (.var (t := .pair (.bits 4) (.pair (.bits 32) (.bits 32))) ai)))
-        (qsnd (qsnd (.var (t := .pair (.bits 4) (.pair (.bits 32) (.bits 32))) ai)))).interp)
-      (fun bi => (rv32iBranchBody (var := QType.interp) (fn := QType.interpFn)
-        (qfst (.var (t := .pair (.bits 3) (.pair (.bits 32) (.bits 32))) bi))
-        (qfst (qsnd (.var (t := .pair (.bits 3) (.pair (.bits 32) (.bits 32))) bi)))
-        (qsnd (qsnd (.var (t := .pair (.bits 3) (.pair (.bits 32) (.bits 32))) bi)))).interp)
-      (fun mdi => (rv32imMulDivBody (var := QType.interp) (fn := QType.interpFn)
-        (qfst (.var (t := .pair (.bits 3) (.pair (.bits 32) (.bits 32))) mdi))
-        (qfst (qsnd (.var (t := .pair (.bits 3) (.pair (.bits 32) (.bits 32))) mdi)))
-        (qsnd (qsnd (.var (t := .pair (.bits 3) (.pair (.bits 32) (.bits 32))) mdi)))).interp)
-      ).interp := by
+  have hfEq : r = (stdExecStepBody st rst instr (.const (BitVec.ofBool fwdWe)) (.const fwdRd)
+      (.const fwdData)).interp := by
     simp only [r, QSeqModule.stepFn, rv32imFwdCore, rv32imFwdCoreStep, QFns.interp, mkFwdIn,
       QEExpr.interp, QExpr.interp, qfst, qsnd, QPath.get, QType.structGetAt,
       pFwdInRst, pFwdInInstr, pFwdInWe, pFwdInRd, pFwdInData]
@@ -570,24 +426,8 @@ theorem rv32imFwdCore_bypass_equiv (s : Rv32iState) (_hwf : s.wf)
       (if idx == 0#5 then 0#32
        else if fwdWe && ((fwdRd != 0#5) && (idx == fwdRd)) then fwdData
        else st.1.getD 0#32 idx.toNat) = readReg sEff.regs idx := by
-    by_cases h0 : idx = 0#5
-    · subst h0; simp [readReg]
-    · have hbeq0 : (idx == 0#5) = false := beq_false_of_ne h0
-      by_cases hfwd : fwdWe = true
-      · simp only [sEff, hfwd, ↓reduceIte, Bool.true_and, readReg, hbeq0]
-        by_cases hfnz : fwdRd = 0#5
-        · subst hfnz
-          simp only [bne_self_eq_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte, writeReg]
-          simp [st, specToCoreState, qvec_getD_ofFn, idx.isLt]
-        · have hbnz : (fwdRd != 0#5) = true := bne_iff_ne.mpr hfnz
-          by_cases heq : idx = fwdRd
-          · subst heq
-            simp [hbnz, writeReg]
-          · have hneq : (idx == fwdRd) = false := beq_false_of_ne heq
-            have hv : idx.toNat ≠ fwdRd.toNat := fun h => heq (BitVec.eq_of_toNat_eq h)
-            simp [hbnz, hneq, writeReg, hv, st, specToCoreState, qvec_getD_ofFn, idx.isLt]
-      · simp only [sEff, hfwd, Bool.false_eq_true, ↓reduceIte, Bool.false_and, readReg, hbeq0]
-        simp [st, specToCoreState, qvec_getD_ofFn, idx.isLt]
+    rw [← Bool.and_assoc]
+    exact readWithFwd_eq_readReg s fwdWe fwdRd fwdData idx
   have hstPc : st.2.1 = s.pc := rfl
   have hseffPc : sEff.pc = s.pc := by cases fwdWe <;> rfl
   cases rst
@@ -950,25 +790,19 @@ private theorem rv32imTrapBody_interp (ti : rv32imTrapInTy.interp) :
   rcases ti with ⟨pc, instr, memAddr, rawNextPc, memWidth, isIllBv, isEcallBv, isEbreakBv,
     isLoadBv, isStoreBv, isJumpOrBrBv, u⟩
   cases u
-  have hAnd (x y : Bool) : BitVec.ofBool x &&& BitVec.ofBool y = BitVec.ofBool (x && y) := by
-    cases x <;> cases y <;> rfl
-  have hOr (x y : Bool) : BitVec.ofBool x ||| BitVec.ofBool y = BitVec.ofBool (x || y) := by
-    cases x <;> cases y <;> rfl
-  have hNot (x : Bool) : ~~~BitVec.ofBool x = BitVec.ofBool (!x) := by cases x <;> rfl
   have hNeg1 (x y : BitVec 1) : (!(x == y)) = (x != y) := rfl
   have hNeg2 (x y : BitVec 2) : (!(x == y)) = (x != y) := rfl
-  have hOfB (x : BitVec 1) : BitVec.ofBool (x != 0#1) = x := by
-    rcases QType.bool_cases x with rfl | rfl <;> rfl
   dsimp only [rv32imTrapBody, evalTrapSpec, QEExpr.interp, QExpr.interp, QPath.get, QPath.upd,
     QType.structGetAt, QType.structUpdAt,
     pTInPc, pTInInstr, pTInMemAddr, pTInRawNextPc, pTInMemWidth, pTInIsIll, pTInIsEcall,
     pTInIsEbreak, pTInIsLoad, pTInIsStore, pTInIsJumpOrBr,
     pTOutTrap, pTOutCause, pTOutVal, rv32imTrapOutTy, QType.default, QType.defaultStruct]
-  rw [← hOfB isIllBv, ← hOfB isEcallBv, ← hOfB isEbreakBv,
-      ← hOfB isLoadBv, ← hOfB isStoreBv, ← hOfB isJumpOrBrBv]
+  rw [← bv1_ofBool_bne_zero isIllBv, ← bv1_ofBool_bne_zero isEcallBv,
+      ← bv1_ofBool_bne_zero isEbreakBv, ← bv1_ofBool_bne_zero isLoadBv,
+      ← bv1_ofBool_bne_zero isStoreBv, ← bv1_ofBool_bne_zero isJumpOrBrBv]
   simp only [qMemAddrMisaligned, qOr, qAnd, qNot, qEqConst, qSlice,
-    QExpr.interp, QUnop.interp, QBinop.interp, hAnd, hOr, hNot, ofBool_bne_zero, hNeg1, hNeg2,
-    memAddrMisaligned, Bool.or_assoc]
+    QExpr.interp, QUnop.interp, QBinop.interp, bv1_and_ofBool, bv1_or_ofBool, bv1_not_ofBool,
+    ofBool_bne_zero, hNeg1, hNeg2, memAddrMisaligned, Bool.or_assoc]
   rfl
 
 /-- Silicon-ready flattened `WordModule` netlist for the strict RV32IM decoder refines
@@ -998,13 +832,6 @@ theorem rv32imFullCore_step_equiv_spec (st : rv32imFullStateTy.interp) (mem : Me
   rcases st with ⟨regs, pc, mtvec, mepc, mcause, mtval, trapped, u⟩
   cases u
   intro s instr d memRData r outSpec mem'
-  have hAnd (x y : Bool) : BitVec.ofBool x &&& BitVec.ofBool y = BitVec.ofBool (x && y) := by
-    cases x <;> cases y <;> rfl
-  have hOr (x y : Bool) : BitVec.ofBool x ||| BitVec.ofBool y = BitVec.ofBool (x || y) := by
-    cases x <;> cases y <;> rfl
-  have hNot (x : Bool) : ~~~BitVec.ofBool x = BitVec.ofBool (!x) := by cases x <;> rfl
-  have hOfBoolBne (x : BitVec 1) : BitVec.ofBool (x != 0#1) = x := by
-    rcases QType.bool_cases x with rfl | rfl <;> rfl
   have hDecFull := rv32imStrictDecodeFns_equiv_spec instr
   dsimp only [rv32imStrictDecodeFns, QFns.interp, QEExpr.interp, QExpr.interp,
     QPath.upd, QType.structUpdAt, pSDecCtrl, pSDecOps, rv32imStrictDecOutTy,
@@ -1023,31 +850,42 @@ theorem rv32imFullCore_step_equiv_spec (st : rv32imFullStateTy.interp) (mem : Me
   have hbr : BranchOp.ofBv brOp = d.base.branchOp :=
     congrArg (fun x => x.base.branchOp) hDecFull
   have huseImm : useImm = BitVec.ofBool d.base.useImm := by
-    rw [← hOfBoolBne useImm]; exact congrArg (fun x => BitVec.ofBool x.base.useImm) hDecFull
+    rw [← bv1_ofBool_bne_zero useImm]
+    exact congrArg (fun x => BitVec.ofBool x.base.useImm) hDecFull
   have hisBr : isBr = BitVec.ofBool d.base.isBranch := by
-    rw [← hOfBoolBne isBr]; exact congrArg (fun x => BitVec.ofBool x.base.isBranch) hDecFull
+    rw [← bv1_ofBool_bne_zero isBr]
+    exact congrArg (fun x => BitVec.ofBool x.base.isBranch) hDecFull
   have hisLui : isLui = BitVec.ofBool d.base.isLui := by
-    rw [← hOfBoolBne isLui]; exact congrArg (fun x => BitVec.ofBool x.base.isLui) hDecFull
+    rw [← bv1_ofBool_bne_zero isLui]
+    exact congrArg (fun x => BitVec.ofBool x.base.isLui) hDecFull
   have hisAuipc : isAuipc = BitVec.ofBool d.base.isAuipc := by
-    rw [← hOfBoolBne isAuipc]; exact congrArg (fun x => BitVec.ofBool x.base.isAuipc) hDecFull
+    rw [← bv1_ofBool_bne_zero isAuipc]
+    exact congrArg (fun x => BitVec.ofBool x.base.isAuipc) hDecFull
   have hisJal : isJal = BitVec.ofBool d.base.isJal := by
-    rw [← hOfBoolBne isJal]; exact congrArg (fun x => BitVec.ofBool x.base.isJal) hDecFull
+    rw [← bv1_ofBool_bne_zero isJal]
+    exact congrArg (fun x => BitVec.ofBool x.base.isJal) hDecFull
   have hisJalr : isJalr = BitVec.ofBool d.base.isJalr := by
-    rw [← hOfBoolBne isJalr]; exact congrArg (fun x => BitVec.ofBool x.base.isJalr) hDecFull
+    rw [← bv1_ofBool_bne_zero isJalr]
+    exact congrArg (fun x => BitVec.ofBool x.base.isJalr) hDecFull
   have hisLoad : isLoad = BitVec.ofBool d.base.isLoad := by
-    rw [← hOfBoolBne isLoad]; exact congrArg (fun x => BitVec.ofBool x.base.isLoad) hDecFull
+    rw [← bv1_ofBool_bne_zero isLoad]
+    exact congrArg (fun x => BitVec.ofBool x.base.isLoad) hDecFull
   have hisStore : isStore = BitVec.ofBool d.base.isStore := by
-    rw [← hOfBoolBne isStore]; exact congrArg (fun x => BitVec.ofBool x.base.isStore) hDecFull
+    rw [← bv1_ofBool_bne_zero isStore]
+    exact congrArg (fun x => BitVec.ofBool x.base.isStore) hDecFull
   have hisEcall : isEcall = BitVec.ofBool d.base.isEcall := by
-    rw [← hOfBoolBne isEcall]; exact congrArg (fun x => BitVec.ofBool x.base.isEcall) hDecFull
+    rw [← bv1_ofBool_bne_zero isEcall]
+    exact congrArg (fun x => BitVec.ofBool x.base.isEcall) hDecFull
   have hisEbreak : isEbreak = BitVec.ofBool d.base.isEbreak := by
-    rw [← hOfBoolBne isEbreak]; exact congrArg (fun x => BitVec.ofBool x.base.isEbreak) hDecFull
+    rw [← bv1_ofBool_bne_zero isEbreak]
+    exact congrArg (fun x => BitVec.ofBool x.base.isEbreak) hDecFull
   have hisIll : isIll = BitVec.ofBool d.base.isIllegal := by
-    rw [← hOfBoolBne isIll]; exact congrArg (fun x => BitVec.ofBool x.base.isIllegal) hDecFull
+    rw [← bv1_ofBool_bne_zero isIll]
+    exact congrArg (fun x => BitVec.ofBool x.base.isIllegal) hDecFull
   have hregWe : regWe = BitVec.ofBool d.base.regWe := by
-    rw [← hOfBoolBne regWe]; exact congrArg (fun x => BitVec.ofBool x.base.regWe) hDecFull
+    rw [← bv1_ofBool_bne_zero regWe]; exact congrArg (fun x => BitVec.ofBool x.base.regWe) hDecFull
   have hisM : isM = BitVec.ofBool d.isMulDiv := by
-    rw [← hOfBoolBne isM]; exact congrArg (fun x => BitVec.ofBool x.isMulDiv) hDecFull
+    rw [← bv1_ofBool_bne_zero isM]; exact congrArg (fun x => BitVec.ofBool x.isMulDiv) hDecFull
   have hmdOp : MulDivOp.ofBv mdOp = d.mulDivOp :=
     congrArg (fun x => x.mulDivOp) hDecFull
   have hmemF3 : memF3 = d.base.memFunct3 :=
@@ -1131,7 +969,7 @@ theorem rv32imFullCore_step_equiv_spec (st : rv32imFullStateTy.interp) (mem : Me
            BitVec.ofBool trapRaw, trapCauseRaw, trapValRaw, ()), ())) := by
     dsimp only [r, QSeqModule.stepFn, rv32imFullCore, rv32imFullCoreStep, rv32imFullExecStepBody,
       mkFullIn, QFns.interp, QEExpr.interp, QExpr.interp]
-    rw [rv32imTrapBody_interp, qMkTrapIn_interp_local, qMkCoreOut32_interp_local,
+    rw [rv32imTrapBody_interp, qMkTrapIn_interp_local, qMkCoreOut32_interp,
       qMkMemTrapOut_interp_local]
     simp only [qMemLoadExtract_interp, evalTrapSpec,
       QExpr.interp, qReadRegFwd32, qEqConst,
@@ -1148,8 +986,8 @@ theorem rv32imFullCore_step_equiv_spec (st : rv32imFullStateTy.interp) (mem : Me
       rv32imMulDivFn_eval,
       halu, hbr, huseImm, hisBr, hisLui, hisAuipc, hisJal, hisJalr,
       hisLoad, hisStore, hisEcall, hisEbreak, hisIll, hregWe, hisM, hmdOp, hmemF3, hrd, hrs1,
-      hrs2, himm, hAnd, hOr, hNot, ofBool_bne_zero, BitVec.zero_and, bne_self_eq_false,
-      Bool.false_eq_true, ↓reduceIte]
+      hrs2, himm, bv1_and_ofBool, bv1_or_ofBool, bv1_not_ofBool, ofBool_bne_zero,
+      BitVec.zero_and, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
     have hread (idx : BitVec 5) :
         (if (idx == 0#5) = true then 0#32 else regs.getD 0#32 idx.toNat) = readReg s.regs idx := by
       simp [readReg, s, fullStateToSpec]

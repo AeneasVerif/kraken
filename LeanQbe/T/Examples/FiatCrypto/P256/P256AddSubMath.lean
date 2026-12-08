@@ -30,7 +30,7 @@ export SatLimbMath (W64 evalSat evalBv64 bvToLimbs64 limbs64ToBv Limbs64 limb mu
   addCarry64 subBorrow64 select64 select4 add4 sub4 mulRowAcc4)
 
 /-- NIST P-256 prime modulus `2^256 - 2^224 + 2^192 + 2^96 - 1`. -/
-def p256 : Nat := 2 ^ 256 - 2 ^ 224 + 2 ^ 192 + 2 ^ 96 - 1
+def p256 : Nat := 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff
 
 /-- Canonical little-endian `4×64` limbs of `p256`. -/
 def p256Limbs : List Nat :=

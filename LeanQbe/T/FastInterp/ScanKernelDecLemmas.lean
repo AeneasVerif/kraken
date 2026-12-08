@@ -12,8 +12,6 @@ public import LeanQbe.T.FastInterp.FuseLiveLemmas
 public import LeanQbe.T.FastInterp.AVMFrameLemmas
 public import LeanQbe.T.FastInterp.KernelProofBase
 
-import LeanQbe.T.OpsLemmas
-
 /-!
 # Bytecode Soundness for `scanU8ParseDec` (`LeanQbe.T.FastInterp.ScanKernelDecLemmas`)
 

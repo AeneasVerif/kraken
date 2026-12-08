@@ -11,7 +11,6 @@ public import LeanQbe.T.FastInterp.Descr
 public import LeanQbe.T.FastInterp.MemLemmas
 import LeanQbe.T.Native.InterpArenaBytes
 import LeanQbe.T.OpsLemmas
-import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc.FcFields
 meta import LeanQbe.T.Logic.FrameCalc.FcFields
 

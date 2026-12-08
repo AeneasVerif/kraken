@@ -81,18 +81,6 @@ theorem inlineFnsSitePlanCands_eq (plan : SiteInlPlan) :
 
 /-! ## 2. Candidate-lookup and plan-restriction locality -/
 
-private theorem siteFilterMap_congr_mem {α β : Type _} {f g : α → Option β} :
-    ∀ {xs : List α}, (∀ x ∈ xs, f x = g x) → xs.filterMap f = xs.filterMap g
-  | [], _ => rfl
-  | x :: xs, h => by
-      simp only [List.filterMap_cons, h x List.mem_cons_self]
-      cases g x with
-      | none => exact siteFilterMap_congr_mem fun y hy => h y (List.mem_cons_of_mem _ hy)
-      | some b =>
-          dsimp only
-          exact congrArg (b :: ·)
-            (siteFilterMap_congr_mem fun y hy => h y (List.mem_cons_of_mem _ hy))
-
 /-- Locality theorem: `inlineFnsSitePlan plan cands B` depends on `plan` only at callers in `B`,
 and on `cands` only through `lookupFnByName` of requested callee names in `sitePlanFor plan`. -/
 theorem inlineFnsSitePlan_congr {plan₁ plan₂ : SiteInlPlan} :
@@ -108,7 +96,15 @@ theorem inlineFnsSitePlan_congr {plan₁ plan₂ : SiteInlPlan} :
       have hcs : selectSitePlanCands plan₁ c₁ fn.name = selectSitePlanCands plan₂ c₂ fn.name := by
         dsimp only [selectSitePlanCands]
         rw [← hp0]
-        exact siteFilterMap_congr_mem fun nm hnm => hcands fn List.mem_cons_self nm hnm
+        suffices ∀ xs : List Sym, (∀ nm ∈ xs, lookupFnByName c₁ nm = lookupFnByName c₂ nm) →
+            xs.filterMap (lookupFnByName c₁) = xs.filterMap (lookupFnByName c₂) from
+          this _ (hcands fn List.mem_cons_self)
+        intro xs h; induction xs with
+        | nil => rfl
+        | cons nm nms ih =>
+            simp only [List.filterMap_cons, h nm List.mem_cons_self]
+            cases lookupFnByName c₂ nm <;>
+              simp [ih fun y hy => h y (List.mem_cons_of_mem _ hy)]
       dsimp only [inlineFnsSitePlan]
       rw [hp0, hcs]
       refine congrArg (_ :: ·) (inlineFnsSitePlan_congr

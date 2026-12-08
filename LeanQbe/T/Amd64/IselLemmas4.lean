@@ -4,7 +4,6 @@ public import LeanQbe.T.Amd64.IselLemmas3
 import Kraken.X64.Parser
 import LeanQbe.T.Logic.PeelTactics
 meta import LeanQbe.T.Logic.PeelTactics
-import LeanQbe.T.Logic.BvBitTactics
 
 /-!
 # x64 Scalar `GprTarget` Proofs — Part 4

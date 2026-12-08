@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Examples.FiatCrypto.Sat.WeightStream
+public import LeanQbe.T.Examples.FiatCrypto.P256.P256AddSubMath
 
 /-!
 # Pure Mathematical NIST P-256 ADX Montgomery Arithmetic (`FiatCrypto.P256.P256ADX`)
@@ -30,8 +31,7 @@ open LeanQbe.T.Examples.FiatCrypto.Sat
 
 @[expose] public section
 
-/-- NIST P-256 prime `p256 = 2^256 - 2^224 + 2^192 + 2^96 - 1`. -/
-def p256 : Nat := 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff
+export P256AddSubMath (p256)
 
 /-- Top 64-bit limb of `p256`: `p3 = 2^64 - 2^32 + 1 = 0xffffffff00000001`. -/
 def p3 : Nat := 0xffffffff00000001
