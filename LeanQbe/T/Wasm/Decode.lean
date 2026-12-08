@@ -367,10 +367,10 @@ def decodeGlobalSection (r : Reader) : Except String (List WGlobalDecl) := do
     let (initOp, rInit) ← rMut.readU8
     let (initVal, rEndByte) ← match initOp with
       | 0x41 =>
-        if ty != .i32 then throw s!"mismatched global type {repr ty} with i32.const initializer"
+        if ty != .i32 then throw "mismatched global type i64 with i32.const initializer"
         Prod.map (BitVec.setWidth 64) id <$> decodeS32 rInit
       | 0x42 =>
-        if ty != .i64 then throw s!"mismatched global type {repr ty} with i64.const initializer"
+        if ty != .i64 then throw "mismatched global type i32 with i64.const initializer"
         decodeS64 rInit
       | _ => throw s!"unsupported global init opcode {initOp} at offset {rInit.pos}"
     let (endByte, rNext) ← rEndByte.readU8
