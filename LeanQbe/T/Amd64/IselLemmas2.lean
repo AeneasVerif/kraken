@@ -14,16 +14,20 @@ Single-directive `Directive.FallsTo` lemmas for scalar ALU, `lea`, `inc`/`dec`, 
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Amd64
 
 open LeanQbe.T
 open scoped LeanQbe.T.Amd64.IselStep LeanQbe.T.BvHom
 
+private theorem dif_neg_p {P : Prop} [inst : Decidable P] (hnp : ¬P) {α : Type}
+    (t : P → α) (e : ¬P → α) : @dite α P inst t e = e hnp := by
+  cases inst with
+  | isFalse _ => rfl
+  | isTrue hp => exact absurd hp hnp
+
 /-! ## 1. Single-Directive `Directive.FallsTo` Lemmas (Part 2) -/
 
-theorem fallsTo_and8 (s : MachineData) (rd rs : Reg64) :
+public theorem fallsTo_and8 (s : MachineData) (rd rs : Reg64) :
     Directive.FallsTo (ins8 (.and (.reg (b8 rd)) (.reg (b8 rs)))) s (fun s' =>
       ∃ status, status.zf =
           decide (((s.regs.get64 rd).setWidth 8 &&& (s.regs.get64 rs).setWidth 8) = 0#8) ∧
@@ -32,7 +36,7 @@ theorem fallsTo_and8 (s : MachineData) (rd rs : Reg64) :
   intro _ _ _ _ _ hk; simp only [t_step_simp, Reg64s.set, Effects.All, StatusFlags.from_result]
   intro _; exact hk _ ⟨_, rfl, rfl⟩
 
-theorem fallsTo_or8 (s : MachineData) (rd rs : Reg64) :
+public theorem fallsTo_or8 (s : MachineData) (rd rs : Reg64) :
     Directive.FallsTo (ins8 (.or (.reg (b8 rd)) (.reg (b8 rs)))) s (fun s' =>
       ∃ status, status.zf =
           decide (((s.regs.get64 rd).setWidth 8 ||| (s.regs.get64 rs).setWidth 8) = 0#8) ∧
@@ -41,7 +45,7 @@ theorem fallsTo_or8 (s : MachineData) (rd rs : Reg64) :
   intro _ _ _ _ _ hk; simp only [t_step_simp, Reg64s.set, Effects.All, StatusFlags.from_result]
   intro _; exact hk _ ⟨_, rfl, rfl⟩
 
-theorem fallsTo_xor8 (s : MachineData) (rd rs : Reg64) :
+public theorem fallsTo_xor8 (s : MachineData) (rd rs : Reg64) :
     Directive.FallsTo (ins8 (.xor (.reg (b8 rd)) (.reg (b8 rs)))) s (fun s' =>
       ∃ status, status.zf =
           decide (((s.regs.get64 rd).setWidth 8 ^^^ (s.regs.get64 rs).setWidth 8) = 0#8) ∧
@@ -50,7 +54,7 @@ theorem fallsTo_xor8 (s : MachineData) (rd rs : Reg64) :
   intro _ _ _ _ _ hk; simp only [t_step_simp, Reg64s.set, Effects.All, StatusFlags.from_result]
   intro _; exact hk _ ⟨_, rfl, rfl⟩
 
-theorem fallsTo_xor8_one (s : MachineData) (rd : Reg64) :
+public theorem fallsTo_xor8_one (s : MachineData) (rd : Reg64) :
     Directive.FallsTo (ins8 (.xor (.reg (b8 rd)) (.imm (.int64 1)))) s (fun s' =>
       ∃ status, status.zf = decide (((s.regs.get64 rd).setWidth 8 ^^^ 1#8) = 0#8) ∧
         s' = { s with regs := (s.regs.set64 rd
@@ -69,7 +73,7 @@ private theorem exists_setRegW_z (w : Width) (s : MachineData) (rd : Reg64) (v :
   · exact ⟨_, st, by simp [Width.bits], (fun _ => by simp), rfl⟩
   · exact ⟨_, st, rfl, (fun h => by cases h), rfl⟩
 
-theorem exists_setRegW_state (w : Width) (s : MachineData) (rd : Reg64) (v : w.type)
+public theorem exists_setRegW_state (w : Width) (s : MachineData) (rd : Reg64) (v : w.type)
     (st : StatusFlags) :
     ∃ rv status, rv.setWidth w.bits = v ∧
       ({ s with regs := s.regs.set (regW w rd) v, status := st } : MachineData) =
@@ -78,13 +82,13 @@ theorem exists_setRegW_state (w : Width) (s : MachineData) (rd : Reg64) (v : w.t
   ⟨rv, st, h1, h2⟩
 
 @[expose]
-def AluFlagOk (k : AluBinKind) (w : Width) (rv : BitVec w.bits) (st : StatusFlags) : Prop :=
+public def AluFlagOk (k : AluBinKind) (w : Width) (rv : BitVec w.bits) (st : StatusFlags) : Prop :=
   match k with
   | .add | .sub => st.zf = decide (rv = 0#w.bits)
   | .and | .or | .xor => ∃ af, st = testFlags rv rv af
   | .mul => True
 
-theorem fallsTo_leaDisp_z (w : Width) (hw : w = .W32 ∨ w = .W64) (s : MachineData)
+public theorem fallsTo_leaDisp_z (w : Width) (hw : w = .W32 ∨ w = .W64) (s : MachineData)
     (rd rb : Reg64) (off : Int64) :
     Directive.FallsTo (insW w (.lea (regW w rd) (atDisp rb off))) s (fun s' =>
       ∃ rv, rv.setWidth w.bits = (s.regs.get64 rb).setWidth w.bits + off.toBitVec.setWidth w.bits ∧
@@ -107,7 +111,7 @@ theorem fallsTo_leaDisp_z (w : Width) (hw : w = .W32 ∨ w = .W64) (s : MachineD
   · simp only [insW, regW, t_step_simp, Reg64s.set, atDisp_interp]
     exact hk _ ⟨_, by simp [Width.bits, BitVec.setWidth_eq], (fun h => by cases h), rfl⟩
 
-theorem fallsTo_leaDisp (w : Width) (hw : w = .W32 ∨ w = .W64) (s : MachineData)
+public theorem fallsTo_leaDisp (w : Width) (hw : w = .W32 ∨ w = .W64) (s : MachineData)
     (rd rb : Reg64) (off : Int64) :
     Directive.FallsTo (insW w (.lea (regW w rd) (atDisp rb off))) s (fun s' =>
       ∃ rv, rv.setWidth w.bits = (s.regs.get64 rb).setWidth w.bits + off.toBitVec.setWidth w.bits ∧
@@ -115,7 +119,7 @@ theorem fallsTo_leaDisp (w : Width) (hw : w = .W32 ∨ w = .W64) (s : MachineDat
   intro _ _ _ _ _ hk
   exact fallsTo_leaDisp_z w hw s rd rb off _ _ _ _ fun s' ⟨rv, h1, _, h2⟩ => hk s' ⟨rv, h1, h2⟩
 
-theorem fallsTo_leaSIB_z (w : Width) (hw : w = .W32 ∨ w = .W64) (s : MachineData)
+public theorem fallsTo_leaSIB_z (w : Width) (hw : w = .W32 ∨ w = .W64) (s : MachineData)
     (rd rb ri : Reg64) :
     Directive.FallsTo (insW w (.lea (regW w rd) (atSIB rb ri .s1 0))) s (fun s' =>
       ∃ rv, rv.setWidth w.bits =
@@ -142,7 +146,7 @@ theorem fallsTo_leaSIB_z (w : Width) (hw : w = .W32 ∨ w = .W64) (s : MachineDa
       BitVec.shiftLeft_zero]
     exact hk _ ⟨_, by simp [Width.bits, BitVec.setWidth_eq], (fun h => by cases h), rfl⟩
 
-theorem fallsTo_leaSIB (w : Width) (hw : w = .W32 ∨ w = .W64) (s : MachineData)
+public theorem fallsTo_leaSIB (w : Width) (hw : w = .W32 ∨ w = .W64) (s : MachineData)
     (rd rb ri : Reg64) :
     Directive.FallsTo (insW w (.lea (regW w rd) (atSIB rb ri .s1 0))) s (fun s' =>
       ∃ rv, rv.setWidth w.bits =
@@ -155,7 +159,7 @@ private theorem setWidth_shiftLeft_32 (v : BitVec 64) (sc : AddrScale) :
     (v <<< sc.shift).setWidth 32 = (v.setWidth 32) <<< sc.shift := by
   cases sc <;> bv_bit_grind [AddrScale.shift]
 
-theorem fallsTo_leaSIB_disp_z (w : Width) (hw : w = .W32 ∨ w = .W64) (s : MachineData)
+public theorem fallsTo_leaSIB_disp_z (w : Width) (hw : w = .W32 ∨ w = .W64) (s : MachineData)
     (rd rb ri : Reg64) (sc : AddrScale) (off : Int64) :
     Directive.FallsTo (insW w (.lea (regW w rd) (atSIB rb ri sc off))) s (fun s' =>
       ∃ rv, rv.setWidth w.bits =
@@ -183,7 +187,7 @@ theorem fallsTo_leaSIB_disp_z (w : Width) (hw : w = .W32 ∨ w = .W64) (s : Mach
   · simp only [insW, regW, t_step_simp, Reg64s.set, atSIB_interp]
     exact hk _ ⟨_, by simp [Width.bits, BitVec.setWidth_eq], (fun h => by cases h), rfl⟩
 
-theorem fallsTo_leaIdx_z (w : Width) (hw : w = .W32 ∨ w = .W64) (s : MachineData)
+public theorem fallsTo_leaIdx_z (w : Width) (hw : w = .W32 ∨ w = .W64) (s : MachineData)
     (rd ri : Reg64) (sc : AddrScale) (off : Int64) :
     Directive.FallsTo (insW w (.lea (regW w rd) (atIdx ri sc off))) s (fun s' =>
       ∃ rv, rv.setWidth w.bits =
@@ -217,7 +221,7 @@ local macro "close_alu_z" : tactic => `(tactic|
    · simp only [AluFlagOk, AluBinKind.eval, Width.bits, testFlags, BitVec.and_self]
      try (first | rfl | exact ⟨by assumption, rfl⟩ | exact ⟨_, rfl⟩ | trivial)))
 
-theorem fallsTo_aluBinIns_reg_z (w : Width) (k : AluBinKind) (s : MachineData)
+public theorem fallsTo_aluBinIns_reg_z (w : Width) (k : AluBinKind) (s : MachineData)
     (rd rs : Reg64) :
     Directive.FallsTo (aluBinIns w k rd (.reg (regW w rs))) s (fun s' =>
       ∃ rv status, rv.setWidth w.bits = k.eval ((s.regs.get64 rd).setWidth w.bits)
@@ -262,7 +266,8 @@ theorem fallsTo_aluBinIns_reg_z (w : Width) (k : AluBinKind) (s : MachineData)
       intro _ _ _ _; refine hk _ ?_ <;> simp only [AluBinKind.eval, Width.bits, BitVec.mul_comm] <;>
         close_alu_z
 
-theorem fallsTo_aluBinIns_reg (w : Width) (k : AluBinKind) (s : MachineData) (rd rs : Reg64) :
+public theorem fallsTo_aluBinIns_reg (w : Width) (k : AluBinKind) (s : MachineData)
+    (rd rs : Reg64) :
     Directive.FallsTo (aluBinIns w k rd (.reg (regW w rs))) s (fun s' =>
       ∃ rv status, rv.setWidth w.bits = k.eval ((s.regs.get64 rd).setWidth w.bits)
         ((s.regs.get64 rs).setWidth w.bits) ∧
@@ -271,7 +276,7 @@ theorem fallsTo_aluBinIns_reg (w : Width) (k : AluBinKind) (s : MachineData) (rd
   exact fallsTo_aluBinIns_reg_z w k s rd rs _ _ _ _ fun s' ⟨rv, st, h1, _, _, h2⟩ =>
     hk s' ⟨rv, st, h1, h2⟩
 
-theorem fallsTo_aluBinIns_imm_z (w : Width) (k : AluBinKind) (s : MachineData) (rd : Reg64)
+public theorem fallsTo_aluBinIns_imm_z (w : Width) (k : AluBinKind) (s : MachineData) (rd : Reg64)
     (cb : BitVec w.bits) :
     Directive.FallsTo (aluBinIns w k rd (immBitsOp w cb)) s (fun s' =>
       ∃ rv status, rv.setWidth w.bits = k.eval ((s.regs.get64 rd).setWidth w.bits) cb ∧
@@ -330,7 +335,7 @@ theorem fallsTo_aluBinIns_imm_z (w : Width) (k : AluBinKind) (s : MachineData) (
             | rw [h64, BitVec.setWidth_eq, BitVec.mul_comm]
       close_alu_z
 
-theorem fallsTo_aluBinIns_imm (w : Width) (k : AluBinKind) (s : MachineData) (rd : Reg64)
+public theorem fallsTo_aluBinIns_imm (w : Width) (k : AluBinKind) (s : MachineData) (rd : Reg64)
     (cb : BitVec w.bits) :
     Directive.FallsTo (aluBinIns w k rd (immBitsOp w cb)) s (fun s' =>
       ∃ rv status, rv.setWidth w.bits = k.eval ((s.regs.get64 rd).setWidth w.bits) cb ∧
@@ -339,14 +344,14 @@ theorem fallsTo_aluBinIns_imm (w : Width) (k : AluBinKind) (s : MachineData) (rd
   exact fallsTo_aluBinIns_imm_z w k s rd cb _ _ _ _ fun s' ⟨rv, st, h1, _, _, h2⟩ =>
     hk s' ⟨rv, st, h1, h2⟩
 
-theorem fallsTo_cmp_reg (w : Width) (s : MachineData) (rx ry : Reg64) :
+public theorem fallsTo_cmp_reg (w : Width) (s : MachineData) (rx ry : Reg64) :
     Directive.FallsTo (insW w (.cmp (.reg (regW w rx)) (.reg (regW w ry)))) s
       (· = { s with status := (subFlags ((s.regs.get64 rx).setWidth w.bits)
         ((s.regs.get64 ry).setWidth w.bits)) }) := by
   intro _ _ _ _ _ hk
   cases w <;> simp only [insW, t_step_simp] <;> exact hk _ rfl
 
-theorem fallsTo_cmp_imm (w : Width) (s : MachineData) (rx : Reg64) (cy : BitVec w.bits) :
+public theorem fallsTo_cmp_imm (w : Width) (s : MachineData) (rx : Reg64) (cy : BitVec w.bits) :
     Directive.FallsTo (insW w (.cmp (.reg (regW w rx)) (immBitsOp w cy))) s
       (· = { s with status := (subFlags ((s.regs.get64 rx).setWidth w.bits) cy) }) := by
   intro _ _ _ _ _ hk
@@ -355,7 +360,7 @@ theorem fallsTo_cmp_imm (w : Width) (s : MachineData) (rx : Reg64) (cy : BitVec 
   cases w <;> simp only [insW, immBitsOp, t_step_simp, Int64.toBitVec_ofBitVec, htr] <;>
     exact hk _ rfl
 
-theorem fallsTo_test_reg (w : Width) (s : MachineData) (rx ry : Reg64) :
+public theorem fallsTo_test_reg (w : Width) (s : MachineData) (rx ry : Reg64) :
     Directive.FallsTo (insW w (.test (.reg (regW w rx)) (.reg (regW w ry)))) s
       (fun s' => ∃ af, s' = { s with
         status := testFlags ((s.regs.get64 rx).setWidth w.bits)
@@ -364,7 +369,7 @@ theorem fallsTo_test_reg (w : Width) (s : MachineData) (rx ry : Reg64) :
   cases w <;> simp only [insW, t_step_simp, Effects.All] <;> intro af <;>
     exact hk _ ⟨af, rfl⟩
 
-theorem fallsTo_test_imm (w : Width) (s : MachineData) (rx : Reg64) (cy : BitVec w.bits) :
+public theorem fallsTo_test_imm (w : Width) (s : MachineData) (rx : Reg64) (cy : BitVec w.bits) :
     Directive.FallsTo (insW w (.test (.reg (regW w rx)) (immBitsOp w cy))) s
       (fun s' => ∃ af, s' = { s with
         status := testFlags ((s.regs.get64 rx).setWidth w.bits) cy af }) := by
@@ -374,7 +379,7 @@ theorem fallsTo_test_imm (w : Width) (s : MachineData) (rx : Reg64) (cy : BitVec
   cases w <;> simp only [insW, immBitsOp, t_step_simp, Int64.toBitVec_ofBitVec, htr,
     Effects.All] <;> intro af <;> exact hk _ ⟨af, rfl⟩
 
-theorem fallsTo_rolw8 (s : MachineData) (rd : Reg64) :
+public theorem fallsTo_rolw8 (s : MachineData) (rd : Reg64) :
     Directive.FallsTo (ins16 (.rol (.reg (h16 rd)) (.imm8 (.int64 8)))) s (fun s' =>
       ∃ rv status, rv.setWidth 16 = bswapBits ((s.regs.get64 rd).setWidth 16) ∧
         status.pf = s.status.pf ∧ status.zf = s.status.zf ∧ status.sf = s.status.sf ∧
@@ -390,7 +395,7 @@ theorem fallsTo_rolw8 (s : MachineData) (rd : Reg64) :
   · rfl
   · rfl
 
-theorem fallsTo_bswap32 (s : MachineData) (rd : Reg64) :
+public theorem fallsTo_bswap32 (s : MachineData) (rd : Reg64) :
     Directive.FallsTo (ins32 (.bswap (d rd))) s
       (· = { s with regs :=
         s.regs.set64 rd ((bswapBits ((s.regs.get64 rd).setWidth 32)).setWidth 64) }) := by
@@ -398,7 +403,7 @@ theorem fallsTo_bswap32 (s : MachineData) (rd : Reg64) :
   simp only [t_step_simp, Reg64s.set, BitVec.zeroExtend_eq_setWidth]
   rw [bswapBits_32]; exact hk _ rfl
 
-theorem fallsTo_bswap64 (s : MachineData) (rd : Reg64) :
+public theorem fallsTo_bswap64 (s : MachineData) (rd : Reg64) :
     Directive.FallsTo (ins (.bswap (q rd))) s
       (· = { s with regs := s.regs.set64 rd (bswapBits (s.regs.get64 rd)) }) := by
   intro _ _ _ _ _ hk
@@ -416,13 +421,14 @@ private theorem opCopyBits_z [Host] {E : Int64 → MachineData → Prop} (z32 : 
     _root_.Program.wp (emitClean c) (OpPostZ z32 w rd va clob s) E s := by
   cases pa with
   | gpr rs =>
-    simp only [opCopyBitsIns] at hc; split at hc
-    · rename_i hrs; have heq := (beq_reg64_iff rs rd).1 hrs; subst heq
+    dsimp only [opCopyBitsIns] at hc
+    by_cases hrs : (rs == rd) = true
+    · simp only [hrs, ↓reduceIte] at hc
+      have heq := (beq_reg64_iff rs rd).1 hrs; subst heq
       have hnz : z32 = false := by cases hb : z32 <;> simp_all
-      subst hnz
-      simp only [Option.some.injEq, Prod.mk.injEq] at hc; rcases hc with ⟨rfl, rfl⟩
+      subst hnz; cases hc
       exact _root_.Program.wp_nil ⟨⟨hpa, rfl, Machine.Frame.refl _ _ _ _ _⟩, fun h => by cases h⟩
-    · simp only [Option.some.injEq, Prod.mk.injEq] at hc; rcases hc with ⟨rfl, rfl⟩
+    · simp only [hrs, Bool.false_eq_true, ↓reduceIte] at hc; cases hc
       simp only [emitClean_cons, emitClean_nil]
       refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_movW w s rd rs)) ?_
       rintro s' rfl
@@ -430,16 +436,15 @@ private theorem opCopyBits_z [Host] {E : Int64 → MachineData → Prop} (z32 : 
         (updFlags_of_status_eq rfl _)
       intro _ hw; subst hw; dsimp only [movWVal]; rw [hpa.2]
   | imm ca =>
-    simp only [opCopyBitsIns, Option.some.injEq, Prod.mk.injEq] at hc
-    rcases hc with ⟨rfl, rfl⟩; rcases hpa with rfl
+    cases hc; rcases hpa with rfl
     simp only [emitClean_cons, emitClean_nil]
     refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_moviD s rd (ca.setWidth 64))) ?_
     rintro s' rfl
     exact OpPostZ.of_set64 (setWidth_64_setWidth w ca) (fun _ _ => rfl)
       (updFlags_of_status_eq rfl _)
-  | vec _ => simp [opCopyBitsIns] at hc
+  | vec _ => cases hc
 
-theorem opCopyBits_spec [Host] {E : Int64 → MachineData → Prop} (w : Width)
+public theorem opCopyBits_spec [Host] {E : Int64 → MachineData → Prop} (w : Width)
     {pa : PArg Reg64 RegMm CondCode (.bits w.bits)} {rd : Reg64}
     {c : List Instr} {clob : FlagMask} {va : BitVec w.bits} {s : MachineData}
     (hc : opCopyBitsIns w pa rd = some (c, clob))
@@ -447,7 +452,7 @@ theorem opCopyBits_spec [Host] {E : Int64 → MachineData → Prop} (w : Width)
     _root_.Program.wp (emitClean c) (OpPost1 (.bits w.bits) rd va clob s) E s :=
   Program.wp.mono (opCopyBits_z false w (fun h => by cases h) hc hpa) fun _ h => h.1
 
-theorem opCopyBits_zero32_spec [Host] {E : Int64 → MachineData → Prop}
+public theorem opCopyBits_zero32_spec [Host] {E : Int64 → MachineData → Prop}
     {pa : PArg Reg64 RegMm CondCode (.bits 32)} {rd : Reg64}
     {c : List Instr} {clob : FlagMask} {va : BitVec 32} {s : MachineData}
     (hne : pa ≠ .gpr rd) (hc : opCopyBitsIns .W32 pa rd = some (c, clob))
@@ -455,7 +460,7 @@ theorem opCopyBits_zero32_spec [Host] {E : Int64 → MachineData → Prop}
     _root_.Program.wp (emitClean c) (OpPostZ true .W32 rd va clob s) E s :=
   opCopyBits_z true .W32 (fun _ => ⟨rfl, hne⟩) hc hpa
 
-theorem opPostDst_gpr_bool {rd : Reg64} {rv : BitVec 64} {st : StatusFlags}
+public theorem opPostDst_gpr_bool {rd : Reg64} {rv : BitVec 64} {st : StatusFlags}
     {clob : FlagMask} {s : MachineData} {b : Bool}
     (hrv : rv.setWidth 8 = BitVec.ofNat 8 b.toNat)
     (hup : x64Mach.UpdFlags x64CondReads s
@@ -464,7 +469,7 @@ theorem opPostDst_gpr_bool {rd : Reg64} {rv : BitVec 64} {st : StatusFlags}
   ⟨by dsimp only [Machine.PDstHolds, GprHolds]; rw [Reg64s.get64_set64_same, hrv], rfl,
     by isel_x64_frame⟩
 
-theorem opCopyBool_zext_spec [Host] {E : Int64 → MachineData → Prop}
+public theorem opCopyBool_zext_spec [Host] {E : Int64 → MachineData → Prop}
     {pa : PArg Reg64 RegMm CondCode .bool} {rd : Reg64}
     {c : List Instr} {clob : FlagMask} {b : Bool} {s : MachineData}
     (hz : match pa with | .imm _ => True | .gpr r => r ≠ rd | _ => False)
@@ -475,35 +480,35 @@ theorem opCopyBool_zext_spec [Host] {E : Int64 → MachineData → Prop}
       x64Mach.Frame x64CondReads s s' [rd] [] clob) E s := by
   cases pa with
   | imm b0 =>
-    simp only [opCopyBoolIns, Option.some.injEq, Prod.mk.injEq] at hc
-    rcases hc with ⟨rfl, rfl⟩; rcases hpa with rfl
+    cases hc; rcases hpa with rfl
     simp only [emitClean_cons, emitClean_nil]; isel_steps
     exact ⟨by simp [AbiGprHolds], rfl, by isel_x64_frame⟩
   | gpr rs =>
-    simp only [opCopyBoolIns] at hc
+    dsimp only [opCopyBoolIns] at hc
     have hne : (rs == rd) = false := Bool.eq_false_iff.2 fun h => hz ((beq_reg64_iff rs rd).1 h)
-    simp only [hne, Bool.false_eq_true, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hc
-    rcases hc with ⟨rfl, rfl⟩; simp only [emitClean_cons, emitClean_nil]; isel_steps
+    rw [hne] at hc; cases hc
+    simp only [emitClean_cons, emitClean_nil]; isel_steps
     exact ⟨by dsimp only [AbiGprHolds]; rw [Reg64s.get64_set64_same, hpa]; cases b <;> rfl,
       rfl, by isel_x64_frame⟩
   | flag _ | vec _ => exact False.elim hz
 
-theorem opCopyBool_spec [Host] {E : Int64 → MachineData → Prop}
+public theorem opCopyBool_spec [Host] {E : Int64 → MachineData → Prop}
     {pa : PArg Reg64 RegMm CondCode .bool} {pd : PDst Reg64 RegMm CondCode .bool}
     {c : List Instr} {clob : FlagMask} {b : Bool} {s : MachineData}
     (hc : opCopyBoolIns pa pd = some (c, clob))
     (hpa : x64Mach.PArgHolds s .bool pa b) :
     _root_.Program.wp (emitClean c) (OpPostDst1 .bool pd b clob s) E s := by
   cases pd with
-  | flag _ | vec _ => simp [opCopyBoolIns] at hc
+  | flag _ | vec _ => cases hc
   | gpr rd =>
     cases pa with
     | gpr rs =>
-      simp only [opCopyBoolIns] at hc; split at hc
-      · rename_i hrs; have := (beq_reg64_iff rs rd).1 hrs; subst this
-        simp only [Option.some.injEq, Prod.mk.injEq] at hc; rcases hc with ⟨rfl, rfl⟩
+      dsimp only [opCopyBoolIns] at hc
+      by_cases hrs : (rs == rd) = true
+      · rw [hrs] at hc; cases hc
+        have := (beq_reg64_iff rs rd).1 hrs; subst this
         exact _root_.Program.wp_nil ⟨hpa, rfl, Machine.Frame.refl _ _ _ _ _⟩
-      · simp only [Option.some.injEq, Prod.mk.injEq] at hc; rcases hc with ⟨rfl, rfl⟩
+      · simp only [hrs, Bool.false_eq_true, ↓reduceIte] at hc; cases hc
         simp only [emitClean_cons, emitClean_nil]
         refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_movzx8 s rd rs)) ?_
         rintro s' rfl
@@ -511,23 +516,22 @@ theorem opCopyBool_spec [Host] {E : Int64 → MachineData → Prop}
           (by rw [BitVec.setWidth_setWidth_of_le _ (by decide), BitVec.setWidth_eq]; exact hpa)
           (updFlags_of_status_eq rfl _)
     | imm b0 =>
-      simp only [opCopyBoolIns, Option.some.injEq, Prod.mk.injEq] at hc; rcases hc with ⟨rfl, rfl⟩
-      rcases hpa with rfl
+      cases hc; rcases hpa with rfl
       simp only [emitClean_cons, emitClean_nil]
       refine Program.wp.mono
         (Directive.FallsTo.wp (fallsTo_moviD s rd (BitVec.ofNat 64 b0.toNat))) ?_
       rintro s' rfl
       exact opPostDst_gpr_bool (by cases b0 <;> rfl) (updFlags_of_status_eq rfl _)
     | flag cc =>
-      simp only [opCopyBoolIns, Option.some.injEq, Prod.mk.injEq] at hc; rcases hc with ⟨rfl, rfl⟩
+      cases hc
       have hcc : cc.interp s.status = b := hpa
       refine Program.wp.mono (wp_setccOnly s rd cc) ?_
       rintro s' rfl
       exact opPostDst_gpr_bool (by rw [replaceLow_setWidth_le (by decide), hcc])
         (updFlags_of_status_eq rfl _)
-    | vec _ => simp [opCopyBoolIns] at hc
+    | vec _ => cases hc
 
-theorem opCopyBool_boolFlag_spec [Host] {E : Int64 → MachineData → Prop}
+public theorem opCopyBool_boolFlag_spec [Host] {E : Int64 → MachineData → Prop}
     {pa : PArg Reg64 RegMm CondCode .bool} {pd : PDst Reg64 RegMm CondCode .bool}
     {cc : CondCode} {c : List Instr} {clob : FlagMask} {b : Bool} {s : MachineData}
     (hfl : x64BoolFlagOut (.copy .bool) (pa, ()) pd = some cc)
@@ -536,19 +540,17 @@ theorem opCopyBool_boolFlag_spec [Host] {E : Int64 → MachineData → Prop}
     _root_.Program.wp (emitClean c)
       (fun s' => OpPostDst1 .bool pd b clob s s' ∧ cc.interp s'.status = b) E s := by
   cases pd with
-  | flag _ | vec _ => simp [x64BoolFlagOut] at hfl
+  | flag _ | vec _ => cases hfl
   | gpr rd =>
     cases pa with
     | flag c0 =>
-      simp only [x64BoolFlagOut, Option.some.injEq] at hfl; subst hfl
-      simp only [opCopyBoolIns, Option.some.injEq, Prod.mk.injEq] at hc
-      rcases hc with ⟨rfl, rfl⟩
-      have hcc : c0.interp s.status = b := hpa
-      refine Program.wp.mono (wp_setccOnly s rd c0) ?_
+      cases hfl; cases hc
+      have hcc : cc.interp s.status = b := hpa
+      refine Program.wp.mono (wp_setccOnly s rd cc) ?_
       rintro s' rfl
       exact ⟨opPostDst_gpr_bool (by rw [replaceLow_setWidth_le (by decide), hcc])
         (updFlags_of_status_eq rfl _), hcc⟩
-    | gpr _ | imm _ | vec _ => simp [x64BoolFlagOut] at hfl
+    | gpr _ | imm _ | vec _ => cases hfl
 
 private theorem wp_boolBinSelf [Host] {E : Int64 → MachineData → Prop} (op : Bool → Bool → Bool)
     (insFn : Dst .W8 → Operand .W8 → Operation .W8)
@@ -570,10 +572,9 @@ private theorem wp_boolBinSelf [Host] {E : Int64 → MachineData → Prop} (op :
       (fun s' => OpPostDst1 .bool (.gpr rd) (op a b) clob s s' ∧
         CondCode.nz.interp s'.status = op a b) E s := by
   cases other with
-  | vec _ => simp [boolBinSelfIns, boolArgTo8I] at hc
+  | vec _ => cases hc
   | gpr rs =>
-    simp only [ boolBinSelfIns, Option.some.injEq, Prod.mk.injEq] at hc
-    rcases hc with ⟨rfl, rfl⟩
+    cases hc
     simp only [emitClean_cons, emitClean_nil]
     refine Program.wp.mono (Directive.FallsTo.wp (h8 rd rs s)) ?_
     rintro s' ⟨rv, st', hrvs, rfl⟩
@@ -581,7 +582,7 @@ private theorem wp_boolBinSelf [Host] {E : Int64 → MachineData → Prop} (op :
     exact ⟨⟨by dsimp only [Machine.PDstHolds, GprHolds]; simp [hrv], rfl, by isel_x64_frame⟩,
       by simp only [CondCode.interp, hzf]; cases op a b <;> rfl⟩
   | imm _ | flag _ =>
-    simp only [boolBinSelfIns] at hc; peel1 hc => d2 hd2
+    dsimp only [boolBinSelfIns] at hc; peel1 hc => d2 hd2
     rcases hc with ⟨rfl, rfl⟩
     simp only [emitClean_cons, emitClean_nil]
     refine Program.wp.cons (Directive.FallsTo.wp (fallsTo_boolArgTo8 s .r10 hd2 hother)) ?_
@@ -614,9 +615,9 @@ private theorem wp_boolBinDst [Host] {E : Int64 → MachineData → Prop} (op : 
     _root_.Program.wp (emitClean c)
       (fun s' => OpPostDst1 .bool (.gpr rd) (op a b) clob s s' ∧
         CondCode.nz.interp s'.status = op a b) E s := by
-  simp only [boolBinDstIns] at hc; peel1 hc => d1 hd1
+  dsimp only [boolBinDstIns] at hc; peel1 hc => d1 hd1
   cases second with
-  | vec _ => simp [boolArgTo8I] at hc
+  | vec _ => cases hc
   | gpr rs =>
     simp only [Option.some.injEq, Prod.mk.injEq] at hc; rcases hc with ⟨rfl, rfl⟩
     simp only [emitClean_cons, emitClean_nil]
@@ -632,8 +633,7 @@ private theorem wp_boolBinDst [Host] {E : Int64 → MachineData → Prop} (op : 
   | imm b0 =>
     dsimp only at hc
     have hd2 : boolArgTo8I .r10 (.imm b0) = some _ := rfl
-    simp only [boolArgTo8I, Option.some.injEq, Prod.mk.injEq] at hc
-    rcases hc with ⟨rfl, rfl⟩
+    cases hc
     simp only [emitClean_cons, emitClean_nil]
     refine Program.wp.cons (Directive.FallsTo.wp (fallsTo_boolArgTo8 s rd hd1 hfirst)) ?_
     rintro s1 ⟨rv1, hrv1, rfl⟩
@@ -651,8 +651,7 @@ private theorem wp_boolBinDst [Host] {E : Int64 → MachineData → Prop} (op : 
   | flag c0 =>
     dsimp only at hc
     have hd2 : boolArgTo8I .r10 (.flag c0) = some _ := rfl
-    simp only [boolArgTo8I, Option.some.injEq, Prod.mk.injEq] at hc
-    rcases hc with ⟨rfl, rfl⟩
+    cases hc
     simp only [emitClean_cons, emitClean_nil]
     refine Program.wp.cons (Directive.FallsTo.wp (fallsTo_boolArgTo8 s rd hd1 hfirst)) ?_
     rintro s1 ⟨rv1, hrv1, rfl⟩
@@ -668,7 +667,7 @@ private theorem wp_boolBinDst [Host] {E : Int64 → MachineData → Prop} (op : 
     exact ⟨⟨by dsimp only [Machine.PDstHolds, GprHolds]; simp [hrv], rfl, by isel_x64_frame⟩,
       by simp only [CondCode.interp, hzf]; cases op a b <;> rfl⟩
 
-theorem opBoolBin_flag_spec [Host] {E : Int64 → MachineData → Prop} (op : Bool → Bool → Bool)
+public theorem opBoolBin_flag_spec [Host] {E : Int64 → MachineData → Prop} (op : Bool → Bool → Bool)
     (insFn : Dst .W8 → Operand .W8 → Operation .W8)
     (hcomm : ∀ x y : Bool, op x y = op y x)
     (h8 : ∀ (dst src : Reg64) (s : MachineData),
@@ -688,22 +687,21 @@ theorem opBoolBin_flag_spec [Host] {E : Int64 → MachineData → Prop} (op : Bo
       (fun s' => OpPostDst1 .bool pd (op a b) clob s s' ∧
         (clob ≠ maskNone → CondCode.nz.interp s'.status = op a b)) E s := by
   cases pd with
-  | flag _ | vec _ => simp [opBoolBinIns] at hc
+  | flag _ | vec _ => cases hc
   | gpr rd =>
     have hrd_sc : rd ∉ x64Scratch := hdst rd (by simp [PDst.gprs])
     cases pa with
     | imm a0 =>
       cases pb with
       | imm b0 =>
-        simp only [opBoolBinIns, Option.some.injEq, Prod.mk.injEq] at hc
-        rcases hc with ⟨rfl, rfl⟩; rcases hpa with rfl; rcases hpb with rfl
+        cases hc; rcases hpa with rfl; rcases hpb with rfl
         simp only [emitClean_cons, emitClean_nil]
         refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_moviD s rd _)) ?_
         rintro s' rfl
         exact ⟨opPostDst_gpr_bool (by cases op a0 b0 <;> rfl) (updFlags_of_status_eq rfl _),
           fun h => absurd rfl h⟩
       | gpr rb =>
-        simp only [opBoolBinIns] at hc
+        dsimp only [opBoolBinIns] at hc
         by_cases hbr : rb == rd
         · have heq := (beq_reg64_iff rb rd).1 hbr; subst heq
           simp only [hbr, ↓reduceIte] at hc
@@ -715,14 +713,14 @@ theorem opBoolBin_flag_spec [Host] {E : Int64 → MachineData → Prop} (op : Bo
             (fun h => hbr ((beq_reg64_iff rb rd).2 (by simp [PArg.gprs] at h; exact h.symm))) hargs)
             fun _ ⟨h1, h2⟩ => ⟨h1, fun _ => h2⟩
       | flag _ | vec _ =>
-        simp only [opBoolBinIns] at hc
+        dsimp only [opBoolBinIns] at hc
         exact Program.wp.mono
           (wp_boolBinDst op insFn h8 hc hrd_sc hpa hpb (by simp [PArg.gprs]) hargs)
           fun _ ⟨h1, h2⟩ => ⟨h1, fun _ => h2⟩
     | flag _ | vec _ =>
       cases pb with
       | gpr rb =>
-        simp only [opBoolBinIns] at hc
+        dsimp only [opBoolBinIns] at hc
         by_cases hbr : rb == rd
         · have heq := (beq_reg64_iff rb rd).1 hbr; subst heq
           simp only [hbr, ↓reduceIte] at hc
@@ -734,12 +732,12 @@ theorem opBoolBin_flag_spec [Host] {E : Int64 → MachineData → Prop} (op : Bo
             (fun h => hbr ((beq_reg64_iff rb rd).2 (by simp [PArg.gprs] at h; exact h.symm))) hargs)
             fun _ ⟨h1, h2⟩ => ⟨h1, fun _ => h2⟩
       | imm _ | flag _ | vec _ =>
-        simp only [opBoolBinIns] at hc
+        dsimp only [opBoolBinIns] at hc
         exact Program.wp.mono
           (wp_boolBinDst op insFn h8 hc hrd_sc hpa hpb (by simp [PArg.gprs]) hargs)
           fun _ ⟨h1, h2⟩ => ⟨h1, fun _ => h2⟩
     | gpr ra =>
-      simp only [opBoolBinIns] at hc
+      dsimp only [opBoolBinIns] at hc
       by_cases har : ra == rd
       · have heq := (beq_reg64_iff ra rd).1 har; subst heq
         simp only [har, ↓reduceIte] at hc
@@ -766,18 +764,19 @@ theorem opBoolBin_flag_spec [Host] {E : Int64 → MachineData → Prop} (op : Bo
             (fun r hr => hargs r (by simp only [List.mem_append] at hr ⊢; exact hr.symm)))
             fun _ ⟨h1, h2⟩ => ⟨h1, fun _ => h2⟩
 
-theorem opBoolBin_imm_zext_spec [Host] {E : Int64 → MachineData → Prop} (op : Bool → Bool → Bool)
+public theorem opBoolBin_imm_zext_spec [Host] {E : Int64 → MachineData → Prop}
+    (op : Bool → Bool → Bool)
     (insFn : Dst .W8 → Operand .W8 → Operation .W8)
     {a b : Bool} {rd : Reg64} {c : List Instr} {clob : FlagMask} {s : MachineData}
     (hc : opBoolBinIns op insFn (.imm a) (.imm b) (.gpr rd) = some (c, clob)) :
     _root_.Program.wp (emitClean c) (fun s' =>
       AbiGprHolds (s'.regs.get64 rd) .bool (op a b) ∧ s'.dmem = s.dmem ∧
       x64Mach.Frame x64CondReads s s' [rd] [] clob) E s := by
-  simp only [opBoolBinIns, Option.some.injEq, Prod.mk.injEq] at hc
-  rcases hc with ⟨rfl, rfl⟩; simp only [emitClean_cons, emitClean_nil]; isel_steps
+  cases hc
+  simp only [emitClean_cons, emitClean_nil]; isel_steps
   exact ⟨by simp [AbiGprHolds], rfl, by isel_x64_frame⟩
 
-theorem opBoolBin_spec [Host] {E : Int64 → MachineData → Prop} (op : Bool → Bool → Bool)
+public theorem opBoolBin_spec [Host] {E : Int64 → MachineData → Prop} (op : Bool → Bool → Bool)
     (insFn : Dst .W8 → Operand .W8 → Operation .W8)
     (hcomm : ∀ x y : Bool, op x y = op y x)
     (h8 : ∀ (dst src : Reg64) (s : MachineData),
@@ -796,7 +795,7 @@ theorem opBoolBin_spec [Host] {E : Int64 → MachineData → Prop} (op : Bool �
     _root_.Program.wp (emitClean c) (OpPostDst1 .bool pd (op a b) clob s) E s :=
   Program.wp.mono (opBoolBin_flag_spec op insFn hcomm h8 hc hdst hargs hpa hpb) fun _ h => h.1
 
-theorem opBoolNot_boolFlag_spec [Host] {E : Int64 → MachineData → Prop}
+public theorem opBoolNot_boolFlag_spec [Host] {E : Int64 → MachineData → Prop}
     {pa : PArg Reg64 RegMm CondCode .bool} {pd : PDst Reg64 RegMm CondCode .bool}
     {cc : CondCode} {c : List Instr} {clob : FlagMask} {a : Bool} {s : MachineData}
     (hfl : x64BoolFlagOut (.not .bool) (pa, ()) pd = some cc)
@@ -805,14 +804,12 @@ theorem opBoolNot_boolFlag_spec [Host] {E : Int64 → MachineData → Prop}
     _root_.Program.wp (emitClean c)
       (fun s' => OpPostDst1 .bool pd (!a) clob s s' ∧ cc.interp s'.status = !a) E s := by
   cases pd with
-  | vec _ | flag _ => simp [x64BoolFlagOut] at hfl
+  | vec _ | flag _ => cases hfl
   | gpr rd =>
     cases pa with
-    | imm _ | vec _ => simp [x64BoolFlagOut] at hfl
+    | imm _ | vec _ => cases hfl
     | flag c0 =>
-      simp only [x64BoolFlagOut, Option.some.injEq] at hfl; subst hfl
-      simp only [opBoolNotIns, Option.some.injEq, Prod.mk.injEq] at hc
-      rcases hc with ⟨rfl, rfl⟩
+      cases hfl; cases hc
       have hcc : (x64NegCond c0).interp s.status = !a := by
         rw [x64NegCond_interp]; exact congrArg Bool.not hpa
       refine Program.wp.mono (wp_setccOnly s rd (x64NegCond c0)) ?_
@@ -820,8 +817,8 @@ theorem opBoolNot_boolFlag_spec [Host] {E : Int64 → MachineData → Prop}
       exact ⟨opPostDst_gpr_bool (by rw [replaceLow_setWidth_le (by decide), hcc])
         (updFlags_of_status_eq rfl _), hcc⟩
     | gpr rs =>
-      simp only [x64BoolFlagOut, Option.some.injEq] at hfl; subst hfl
-      simp only [opBoolNotIns] at hc
+      cases hfl
+      dsimp only [opBoolNotIns] at hc
       by_cases hrs : rs == rd
       · have heq := (beq_reg64_iff rs rd).1 hrs; subst heq
         simp only [hrs, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hc
@@ -853,49 +850,46 @@ theorem opBoolNot_boolFlag_spec [Host] {E : Int64 → MachineData → Prop}
           rfl, by isel_x64_frame⟩,
           by simp only [CondCode.interp, hzf, Reg64s.get64_set64_same, hxa]; cases a <;> rfl⟩
 
-theorem opBoolNot_imm_zext_spec [Host] {E : Int64 → MachineData → Prop}
+public theorem opBoolNot_imm_zext_spec [Host] {E : Int64 → MachineData → Prop}
     {a : Bool} {rd : Reg64} {c : List Instr} {clob : FlagMask} {s : MachineData}
     (hc : opBoolNotIns (.imm a) (.gpr rd) = some (c, clob)) :
     _root_.Program.wp (emitClean c) (fun s' =>
       AbiGprHolds (s'.regs.get64 rd) .bool (!a) ∧ s'.dmem = s.dmem ∧
       x64Mach.Frame x64CondReads s s' [rd] [] clob) E s := by
-  simp only [opBoolNotIns, Option.some.injEq, Prod.mk.injEq] at hc
-  rcases hc with ⟨rfl, rfl⟩; simp only [emitClean_cons, emitClean_nil]; isel_steps
+  cases hc; simp only [emitClean_cons, emitClean_nil]; isel_steps
   exact ⟨by simp [AbiGprHolds], rfl, by isel_x64_frame⟩
 
-theorem opBoolNot_spec [Host] {E : Int64 → MachineData → Prop}
+public theorem opBoolNot_spec [Host] {E : Int64 → MachineData → Prop}
     {pa : PArg Reg64 RegMm CondCode .bool} {pd : PDst Reg64 RegMm CondCode .bool}
     {c : List Instr} {clob : FlagMask} {a : Bool} {s : MachineData}
     (hc : opBoolNotIns pa pd = some (c, clob))
     (hpa : x64Mach.PArgHolds s .bool pa a) :
     _root_.Program.wp (emitClean c) (OpPostDst1 .bool pd (!a) clob s) E s := by
   cases pd with
-  | vec _ => simp [opBoolNotIns] at hc
+  | vec _ => cases hc
   | flag ccDst =>
     cases pa with
     | flag ccSrc =>
-      simp only [opBoolNotIns] at hc
-      split at hc <;> try contradiction
-      rename_i hcc
-      have hcc' := (beq_cond_iff ccDst (x64NegCond ccSrc)).1 hcc
-      simp only [Option.some.injEq, Prod.mk.injEq] at hc
-      rcases hc with ⟨rfl, rfl⟩
-      refine _root_.Program.wp_nil ⟨?_, rfl, Machine.Frame.refl _ _ _ _ _⟩
-      dsimp only [Machine.PArgHolds, Machine.PDstHolds, x64Mach] at hpa ⊢
-      rw [hcc', x64NegCond_interp, hpa]
-    | _ => simp [opBoolNotIns] at hc
+      dsimp only [opBoolNotIns] at hc
+      by_cases hcc : (ccDst == x64NegCond ccSrc) = true
+      · simp only [hcc, ↓reduceIte] at hc; cases hc
+        have hcc' := (beq_cond_iff ccDst (x64NegCond ccSrc)).1 hcc
+        refine _root_.Program.wp_nil ⟨?_, rfl, Machine.Frame.refl _ _ _ _ _⟩
+        dsimp only [Machine.PArgHolds, Machine.PDstHolds, x64Mach] at hpa ⊢
+        rw [hcc', x64NegCond_interp, hpa]
+      · simp only [hcc, Bool.false_eq_true, ↓reduceIte] at hc; cases hc
+    | _ => cases hc
   | gpr rd =>
     cases pa with
     | imm b0 =>
-      simp only [opBoolNotIns, Option.some.injEq, Prod.mk.injEq] at hc
-      rcases hc with ⟨rfl, rfl⟩; rcases hpa with rfl
+      cases hc; rcases hpa with rfl
       simp only [emitClean_cons, emitClean_nil]
       refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_moviD s rd _)) ?_
       rintro s' rfl
       exact opPostDst_gpr_bool (by cases b0 <;> rfl) (updFlags_of_status_eq rfl _)
     | flag _ | gpr _ =>
       exact Program.wp.mono (opBoolNot_boolFlag_spec rfl hc hpa) fun _ h => h.1
-    | vec _ => simp [opBoolNotIns] at hc
+    | vec _ => cases hc
 
 private theorem opOfBool_z [Host] {E : Int64 → MachineData → Prop} (z32 : Bool) (w : Width)
     {pa : PArg Reg64 RegMm CondCode .bool} {rd : Reg64}
@@ -906,7 +900,7 @@ private theorem opOfBool_z [Host] {E : Int64 → MachineData → Prop} (z32 : Bo
       (OpPostZ z32 w rd (BitVec.ofNat w.bits b.toNat) clob s) E s := by
   cases pa with
   | gpr rs =>
-    simp only [opOfBoolIns, Option.some.injEq, Prod.mk.injEq] at hc; rcases hc with ⟨rfl, rfl⟩
+    cases hc
     simp only [emitClean_cons, emitClean_nil]
     refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_movzx8 s rd rs)) ?_
     rintro s' rfl
@@ -916,23 +910,22 @@ private theorem opOfBool_z [Host] {E : Int64 → MachineData → Prop} (z32 : Bo
       (fun _ hw => by subst hw; rw [hpa]; cases b <;> rfl)
       (updFlags_of_status_eq rfl _)
   | imm b0 =>
-    simp only [opOfBoolIns, Option.some.injEq, Prod.mk.injEq] at hc
-    rcases hc with ⟨rfl, rfl⟩; rcases hpa with rfl
+    cases hc; rcases hpa with rfl
     simp only [emitClean_cons, emitClean_nil]
     refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_moviD s rd (BitVec.ofNat 64 b0.toNat))) ?_
     rintro s' rfl
     exact OpPostZ.of_set64 (by cases w <;> cases b0 <;> rfl)
       (fun _ hw => by subst hw; cases b0 <;> rfl) (updFlags_of_status_eq rfl _)
   | flag cc =>
-    simp only [opOfBoolIns, Option.some.injEq, Prod.mk.injEq] at hc; rcases hc with ⟨rfl, rfl⟩
+    cases hc
     have hcc : cc.interp s.status = b := hpa
     refine Program.wp.mono (wp_setccMove s rd cc) ?_
     rintro s' rfl
     exact OpPostZ.of_set64 (by rw [hcc]; cases w <;> cases b <;> rfl)
       (fun _ hw => by subst hw; rw [hcc]; cases b <;> rfl) (updFlags_of_status_eq rfl _)
-  | vec _ => simp [opOfBoolIns] at hc
+  | vec _ => cases hc
 
-theorem opOfBool_spec [Host] {E : Int64 → MachineData → Prop} (w : Width)
+public theorem opOfBool_spec [Host] {E : Int64 → MachineData → Prop} (w : Width)
     {pa : PArg Reg64 RegMm CondCode .bool} {rd : Reg64}
     {c : List Instr} {clob : FlagMask} {b : Bool} {s : MachineData}
     (hc : opOfBoolIns pa rd = some (c, clob))
@@ -941,7 +934,7 @@ theorem opOfBool_spec [Host] {E : Int64 → MachineData → Prop} (w : Width)
       (OpPost1 (.bits w.bits) rd (BitVec.ofNat w.bits b.toNat) clob s) E s :=
   Program.wp.mono (opOfBool_z false w hc hpa) fun _ h => h.1
 
-theorem opOfBool_zero32_spec [Host] {E : Int64 → MachineData → Prop}
+public theorem opOfBool_zero32_spec [Host] {E : Int64 → MachineData → Prop}
     {pa : PArg Reg64 RegMm CondCode .bool} {rd : Reg64}
     {c : List Instr} {clob : FlagMask} {b : Bool} {s : MachineData}
     (hc : opOfBoolIns pa rd = some (c, clob))
@@ -950,7 +943,7 @@ theorem opOfBool_zero32_spec [Host] {E : Int64 → MachineData → Prop}
       (OpPostZ true .W32 rd (BitVec.ofNat 32 b.toNat) clob s) E s :=
   opOfBool_z true .W32 hc hpa
 
-theorem opOfBool_zext_spec [Host] {E : Int64 → MachineData → Prop} (w : Width)
+public theorem opOfBool_zext_spec [Host] {E : Int64 → MachineData → Prop} (w : Width)
     {pa : PArg Reg64 RegMm CondCode .bool} {rd : Reg64}
     {c : List Instr} {clob : FlagMask} {b : Bool} {s : MachineData}
     (hc : opOfBoolIns pa rd = some (c, clob))
@@ -960,24 +953,23 @@ theorem opOfBool_zext_spec [Host] {E : Int64 → MachineData → Prop} (w : Widt
       s'.dmem = s.dmem ∧ x64Mach.Frame x64CondReads s s' [rd] [] clob) E s := by
   cases pa with
   | gpr rs =>
-    simp only [opOfBoolIns, Option.some.injEq, Prod.mk.injEq] at hc; rcases hc with ⟨rfl, rfl⟩
+    cases hc
     simp only [emitClean_cons, emitClean_nil]; isel_steps
     exact ⟨⟨width_bits_le_64 w, by rw [Reg64s.get64_set64_same, hpa]; cases w <;> cases b <;> rfl⟩,
       rfl, by isel_x64_frame⟩
   | imm b0 =>
-    simp only [opOfBoolIns, Option.some.injEq, Prod.mk.injEq] at hc
-    rcases hc with ⟨rfl, rfl⟩; rcases hpa with rfl
+    cases hc; rcases hpa with rfl
     simp only [emitClean_cons, emitClean_nil]; isel_steps
     exact ⟨⟨width_bits_le_64 w, by rw [Reg64s.get64_set64_same]; cases w <;> cases b0 <;> rfl⟩,
       rfl, by isel_x64_frame⟩
   | flag cc =>
-    simp only [opOfBoolIns, Option.some.injEq, Prod.mk.injEq] at hc; rcases hc with ⟨rfl, rfl⟩
+    cases hc
     have hcc : cc.interp s.status = b := hpa
     refine Program.wp.mono (wp_setccMove s rd cc) ?_
     rintro s' rfl
     exact ⟨⟨width_bits_le_64 w, by rw [Reg64s.get64_set64_same, hcc]; cases w <;> cases b <;> rfl⟩,
       rfl, by isel_x64_frame⟩
-  | vec _ => simp [opOfBoolIns] at hc
+  | vec _ => cases hc
 
 private theorem opExt_bounds {m n : Nat}
     (h : x64BitWidths.contains m && x64BitWidths.contains n && Nat.ble (m + 1) n = true) :
@@ -1051,9 +1043,9 @@ private theorem opZext_z [Host] {E : Int64 → MachineData → Prop} (z32 : Bool
         refine finish _
           (by rw [hpa.2, BitVec.zeroExtend_eq_setWidth, BitVec.setWidth_setWidth_of_le _ hle64])
           (fun hz1 => by cases hz hz1; omega) rfl
-    | vec _ => simp at hc
+    | vec _ => cases hc
 
-theorem opZext_spec [Host] {E : Int64 → MachineData → Prop} (m n : Nat)
+public theorem opZext_spec [Host] {E : Int64 → MachineData → Prop} (m n : Nat)
     {pa : PArg Reg64 RegMm CondCode (.bits m)} {rd : Reg64}
     {c : List Instr} {clob : FlagMask} {va : BitVec m} {s : MachineData}
     (hc : opZextIns m n pa rd = some (c, clob))
@@ -1062,7 +1054,7 @@ theorem opZext_spec [Host] {E : Int64 → MachineData → Prop} (m n : Nat)
   let ⟨hm, hwp⟩ := opZext_z false m n (fun h => by cases h) hc hpa
   ⟨hm, Program.wp.mono hwp fun _ h => h.1⟩
 
-theorem opZext_zero32_spec [Host] {E : Int64 → MachineData → Prop} (m : Nat)
+public theorem opZext_zero32_spec [Host] {E : Int64 → MachineData → Prop} (m : Nat)
     {pa : PArg Reg64 RegMm CondCode (.bits m)} {rd : Reg64}
     {c : List Instr} {clob : FlagMask} {va : BitVec m} {s : MachineData}
     (hc : opZextIns m 32 pa rd = some (c, clob))
@@ -1070,7 +1062,7 @@ theorem opZext_zero32_spec [Host] {E : Int64 → MachineData → Prop} (m : Nat)
     _root_.Program.wp (emitClean c) (OpPostZ true .W32 rd (va.setWidth 32) clob s) E s :=
   Program.wp.mono (opZext_z true m 32 (fun _ => rfl) hc hpa).2 fun _ h => ⟨h.1, fun _ _ => h.2 rfl⟩
 
-theorem opZext_zext_spec [Host] {E : Int64 → MachineData → Prop} (m n : Nat)
+public theorem opZext_zext_spec [Host] {E : Int64 → MachineData → Prop} (m n : Nat)
     {pa : PArg Reg64 RegMm CondCode (.bits m)} {rd : Reg64}
     {c : List Instr} {clob : FlagMask} {va : BitVec m} {s : MachineData}
     (hc : opZextIns m n pa rd = some (c, clob))
@@ -1112,7 +1104,7 @@ theorem opZext_zext_spec [Host] {E : Int64 → MachineData → Prop} (m n : Nat)
         refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_movlD s rd rs)) ?_
         rintro s' rfl
         exact finish _ (by rw [hpa.2, BitVec.zeroExtend_eq_setWidth]) rfl
-    | vec _ => simp at hc
+    | vec _ => cases hc
 
 private theorem opSext_z [Host] {E : Int64 → MachineData → Prop} (z32 : Bool) (m n : Nat)
     {pa : PArg Reg64 RegMm CondCode (.bits m)} {rd : Reg64}
@@ -1182,9 +1174,9 @@ private theorem opSext_z [Host] {E : Int64 → MachineData → Prop} (z32 : Bool
       · refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_movsx32 s rd rs)) ?_
         rintro s' hs'; rw [hpa.2] at hs'
         exact finish (va.signExtend 64) (BitVec.setWidth_eq _) (fun hz1 => by cases hz hz1) hs'
-    | vec _ => simp at hc
+    | vec _ => cases hc
 
-theorem opSext_spec [Host] {E : Int64 → MachineData → Prop} (m n : Nat)
+public theorem opSext_spec [Host] {E : Int64 → MachineData → Prop} (m n : Nat)
     {pa : PArg Reg64 RegMm CondCode (.bits m)} {rd : Reg64}
     {c : List Instr} {clob : FlagMask} {va : BitVec m} {s : MachineData}
     (hc : opSextIns m n pa rd = some (c, clob))
@@ -1194,7 +1186,7 @@ theorem opSext_spec [Host] {E : Int64 → MachineData → Prop} (m n : Nat)
   let ⟨hm, hwp⟩ := opSext_z false m n (fun h => by cases h) hc hpa
   ⟨hm, Program.wp.mono hwp fun _ h => h.1⟩
 
-theorem opSext_zero32_spec [Host] {E : Int64 → MachineData → Prop} (m : Nat)
+public theorem opSext_zero32_spec [Host] {E : Int64 → MachineData → Prop} (m : Nat)
     {pa : PArg Reg64 RegMm CondCode (.bits m)} {rd : Reg64}
     {c : List Instr} {clob : FlagMask} {va : BitVec m} {s : MachineData}
     (hc : opSextIns m 32 pa rd = some (c, clob))
@@ -1202,7 +1194,7 @@ theorem opSext_zero32_spec [Host] {E : Int64 → MachineData → Prop} (m : Nat)
     _root_.Program.wp (emitClean c) (OpPostZ true .W32 rd (va.signExtend 32) clob s) E s :=
   Program.wp.mono (opSext_z true m 32 (fun _ => rfl) hc hpa).2 fun _ h => ⟨h.1, fun _ _ => h.2 rfl⟩
 
-theorem opTrunc_spec [Host] {E : Int64 → MachineData → Prop} (m n : Nat)
+public theorem opTrunc_spec [Host] {E : Int64 → MachineData → Prop} (m n : Nat)
     {pa : PArg Reg64 RegMm CondCode (.bits m)} {rd : Reg64}
     {c : List Instr} {clob : FlagMask} {va : BitVec m} {s : MachineData}
     (hc : opTruncIns m n pa rd = some (c, clob))
@@ -1251,14 +1243,14 @@ theorem opTrunc_spec [Host] {E : Int64 → MachineData → Prop} (m n : Nat)
           exact OpPost1.of_set64_bits
             (by rw [setWidth_movWVal, ← hpa'.2, BitVec.setWidth_setWidth_of_le _ hle])
             (updFlags_of_status_eq rfl _)
-      | vec _ => simp at harm
+      | vec _ => cases harm
     rcases hn with rfl | rfl | rfl | rfl
     · simp only at hc; exact harm .W8 rfl pa hc hpa
     · simp only at hc; exact harm .W16 rfl pa hc hpa
     · simp only at hc; exact harm .W32 rfl pa hc hpa
     · exfalso; omega
 
-theorem opTrunc_zero32_spec [Host] {E : Int64 → MachineData → Prop}
+public theorem opTrunc_zero32_spec [Host] {E : Int64 → MachineData → Prop}
     {pa : PArg Reg64 RegMm CondCode (.bits 64)} {rd : Reg64}
     {c : List Instr} {clob : FlagMask} {va : BitVec 64} {s : MachineData}
     (hne : pa ≠ .gpr rd) (hc : opTruncIns 64 32 pa rd = some (c, clob))
@@ -1267,10 +1259,10 @@ theorem opTrunc_zero32_spec [Host] {E : Int64 → MachineData → Prop}
   unfold opTruncIns at hc
   simp only [x64BitWidths, List.contains_eq_mem, List.mem_cons, List.not_mem_nil, or_false] at hc
   cases pa with
-  | vec _ => simp at hc
+  | vec _ => cases hc
   | imm ca =>
     rcases hpa with rfl
-    rcases hc with ⟨rfl, rfl⟩
+    cases hc
     simp only [emitClean_cons, emitClean_nil]
     refine Program.wp.mono
       (Directive.FallsTo.wp (fallsTo_moviD s rd ((ca.setWidth 32).setWidth 64))) ?_
@@ -1283,7 +1275,7 @@ theorem opTrunc_zero32_spec [Host] {E : Int64 → MachineData → Prop}
       · rfl
       · exact absurd (congrArg PArg.gpr ((beq_reg64_iff rs rd).1 h)) hne
     simp only [hrs, Bool.false_eq_true, ↓reduceIte] at hc
-    rcases hc with ⟨rfl, rfl⟩
+    cases hc
     simp only [emitClean_cons, emitClean_nil]
     refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_movW .W32 s rd rs)) ?_
     rintro s' rfl
@@ -1292,7 +1284,7 @@ theorem opTrunc_zero32_spec [Host] {E : Int64 → MachineData → Prop}
     exact OpPostZ.of_set64 (by rw [setWidth_movWVal, h32])
       (fun _ _ => by dsimp only [movWVal]; rw [h32]) (updFlags_of_status_eq rfl _)
 
-theorem opBswap_spec [Host] {E : Int64 → MachineData → Prop} (n : Nat)
+public theorem opBswap_spec [Host] {E : Int64 → MachineData → Prop} (n : Nat)
     {pa : PArg Reg64 RegMm CondCode (.bits n)} {rd : Reg64}
     {c : List Instr} {clob : FlagMask} {va : BitVec n} {s : MachineData}
     (hc : opBswapIns n pa rd = some (c, clob))
@@ -1306,20 +1298,22 @@ theorem opBswap_spec [Host] {E : Int64 → MachineData → Prop} (n : Nat)
       · exact Or.inr (Or.inl h32)
       · by_cases h64 : n = 64
         · exact Or.inr (Or.inr h64)
-        · cases pa <;> simp [opBswapIns, h16, h32, h64] at hc
+        · unfold opBswapIns at hc
+          delta opBswapIns.match_1 at hc
+          rw [dif_neg_p h16, dif_neg_p h32, dif_neg_p h64] at hc
+          cases pa <;> cases hc
   refine ⟨by rcases hn with rfl | rfl | rfl <;> rfl, ?_⟩
   rcases hn with rfl | rfl | rfl
   · cases pa with
     | imm ca =>
-      simp only [opBswapIns, Option.some.injEq, Prod.mk.injEq] at hc
-      rcases hc with ⟨rfl, rfl⟩; rcases hpa with rfl
+      cases hc; rcases hpa with rfl
       simp only [emitClean_cons, emitClean_nil]
       refine Program.wp.mono (Directive.FallsTo.wp
       (fallsTo_moviD s rd ((bswapBits ca).setWidth 64))) ?_
       rintro s' rfl
       exact OpPost1.of_set64_bits (setWidth_64_setWidth .W16 _) (updFlags_of_status_eq rfl _)
     | gpr rs =>
-      simp only [opBswapIns, Option.some.injEq, Prod.mk.injEq] at hc; rcases hc with ⟨rfl, rfl⟩
+      cases hc
       simp only [emitClean_append, emitClean_ite, emitClean_cons, emitClean_nil]
       refine Program.wp.append (wp_optMovW .W16 s rd rs hpa.2) ?_
       rintro s1 ⟨hrd1, hr1, hm1, hz1, hst1⟩
@@ -1330,18 +1324,17 @@ theorem opBswap_spec [Host] {E : Int64 → MachineData → Prop} (n : Nat)
       · intro r hr; simp only [List.mem_cons, not_or] at hr
         rw [Reg64s.get64_set64_of_ne _ rd r _ (Ne.symm hr.1), hr1 r hr.1]
       · exact updFlags_maskCF_OF (by rw [hpf, hst1]) (by rw [hzf, hst1]) (by rw [hsf, hst1])
-    | vec _ => simp [opBswapIns] at hc
+    | vec _ => cases hc
   · cases pa with
     | imm ca =>
-      simp only [opBswapIns, Option.some.injEq, Prod.mk.injEq] at hc
-      rcases hc with ⟨rfl, rfl⟩; rcases hpa with rfl
+      cases hc; rcases hpa with rfl
       simp only [emitClean_cons, emitClean_nil]
       refine Program.wp.mono (Directive.FallsTo.wp
       (fallsTo_moviD s rd ((bswapBits ca).setWidth 64))) ?_
       rintro s' rfl
       exact OpPost1.of_set64_bits (setWidth_64_setWidth .W32 _) (updFlags_of_status_eq rfl _)
     | gpr rs =>
-      simp only [opBswapIns, Option.some.injEq, Prod.mk.injEq] at hc; rcases hc with ⟨rfl, rfl⟩
+      cases hc
       simp only [emitClean_append, emitClean_ite, emitClean_cons, emitClean_nil]
       have hpre : _root_.Program.wp (if rs == rd then [] else [movlD rd rs]) (fun s1 =>
           (s1.regs.get64 rd).setWidth 32 = va ∧ (∀ r, r ≠ rd → s1.regs.get64 r = s.regs.get64 r) ∧
@@ -1355,17 +1348,16 @@ theorem opBswap_spec [Host] {E : Int64 → MachineData → Prop} (n : Nat)
         hm1, x64_frame_of_eq ?_ hz1 (updFlags_of_status_eq hst1 _)⟩
       intro r hr; simp only [List.mem_cons, not_or] at hr
       rw [Reg64s.get64_set64_of_ne _ rd r _ (Ne.symm hr.1), hr1 r hr.1]
-    | vec _ => simp [opBswapIns] at hc
+    | vec _ => cases hc
   · cases pa with
     | imm ca =>
-      simp only [opBswapIns, Option.some.injEq, Prod.mk.injEq] at hc
-      rcases hc with ⟨rfl, rfl⟩; rcases hpa with rfl
+      cases hc; rcases hpa with rfl
       simp only [emitClean_cons, emitClean_nil]
       refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_moviD s rd (bswapBits ca))) ?_
       rintro s' rfl
       exact OpPost1.of_set64_bits (w := .W64) (BitVec.setWidth_eq _) (updFlags_of_status_eq rfl _)
     | gpr rs =>
-      simp only [opBswapIns, Option.some.injEq, Prod.mk.injEq] at hc; rcases hc with ⟨rfl, rfl⟩
+      cases hc
       simp only [emitClean_append, emitClean_ite, emitClean_cons, emitClean_nil]
       have hpre : _root_.Program.wp (if rs == rd then [] else [movD rd rs]) (fun s1 =>
           (s1.regs.get64 rd).setWidth 64 = va ∧ (∀ r, r ≠ rd → s1.regs.get64 r = s.regs.get64 r) ∧
@@ -1380,9 +1372,9 @@ theorem opBswap_spec [Host] {E : Int64 → MachineData → Prop} (n : Nat)
         hm1, x64_frame_of_eq ?_ hz1 (updFlags_of_status_eq hst1 _)⟩
       intro r hr; simp only [List.mem_cons, not_or] at hr
       rw [Reg64s.get64_set64_of_ne _ rd r _ (Ne.symm hr.1), hr1 r hr.1]
-    | vec _ => simp [opBswapIns] at hc
+    | vec _ => cases hc
 
-theorem opBswap_zero32_spec [Host] {E : Int64 → MachineData → Prop}
+public theorem opBswap_zero32_spec [Host] {E : Int64 → MachineData → Prop}
     {pa : PArg Reg64 RegMm CondCode (.bits 32)} {rd : Reg64}
     {c : List Instr} {clob : FlagMask} {va : BitVec 32} {s : MachineData}
     (hc : opBswapIns 32 pa rd = some (c, clob))
@@ -1390,8 +1382,7 @@ theorem opBswap_zero32_spec [Host] {E : Int64 → MachineData → Prop}
     _root_.Program.wp (emitClean c) (OpPostZ true .W32 rd (bswapBits va) clob s) E s := by
   cases pa with
   | imm ca =>
-    simp only [opBswapIns, Option.some.injEq, Prod.mk.injEq] at hc
-    rcases hc with ⟨rfl, rfl⟩; rcases hpa with rfl
+    cases hc; rcases hpa with rfl
     simp only [emitClean_cons, emitClean_nil]
     refine Program.wp.mono (Directive.FallsTo.wp
       (fallsTo_moviD s rd ((bswapBits ca).setWidth 64))) ?_
@@ -1399,7 +1390,7 @@ theorem opBswap_zero32_spec [Host] {E : Int64 → MachineData → Prop}
     exact OpPostZ.of_set64 (setWidth_64_setWidth .W32 _) (fun _ _ => rfl)
       (updFlags_of_status_eq rfl _)
   | gpr rs =>
-    simp only [opBswapIns, Option.some.injEq, Prod.mk.injEq] at hc; rcases hc with ⟨rfl, rfl⟩
+    cases hc
     simp only [emitClean_append, emitClean_ite, emitClean_cons, emitClean_nil]
     have hpre : _root_.Program.wp (if rs == rd then [] else [movlD rd rs]) (fun s1 =>
         (s1.regs.get64 rd).setWidth 32 = va ∧ (∀ r, r ≠ rd → s1.regs.get64 r = s.regs.get64 r) ∧
@@ -1414,7 +1405,7 @@ theorem opBswap_zero32_spec [Host] {E : Int64 → MachineData → Prop}
       rw [Reg64s.get64_set64_same, hrd1]⟩
     intro r hr; simp only [List.mem_cons, not_or] at hr
     rw [Reg64s.get64_set64_of_ne _ rd r _ (Ne.symm hr.1), hr1 r hr.1]
-  | vec _ => simp [opBswapIns] at hc
+  | vec _ => cases hc
 
 private theorem opNeg_z [Host] {E : Int64 → MachineData → Prop} (z32 : Bool) (w : Width)
     {pa : PArg Reg64 RegMm CondCode (.bits w.bits)} {rd : Reg64}
@@ -1426,15 +1417,14 @@ private theorem opNeg_z [Host] {E : Int64 → MachineData → Prop} (z32 : Bool)
         (clob ≠ maskNone → s'.status.zf = decide (-va = 0#w.bits))) E s := by
   cases pa with
   | imm ca =>
-    simp only [opNegIns, Option.some.injEq, Prod.mk.injEq] at hc
-    rcases hc with ⟨rfl, rfl⟩; rcases hpa with rfl
+    cases hc; rcases hpa with rfl
     simp only [emitClean_cons, emitClean_nil]
     refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_moviD s rd ((-ca).setWidth 64))) ?_
     rintro s' rfl
     exact ⟨OpPostZ.of_set64 (setWidth_64_setWidth w _) (fun _ _ => rfl)
       (updFlags_of_status_eq rfl _), fun h => absurd rfl h⟩
   | gpr rs =>
-    simp only [opNegIns, Option.some.injEq, Prod.mk.injEq] at hc; rcases hc with ⟨rfl, rfl⟩
+    cases hc
     simp only [emitClean_append, emitClean_ite, emitClean_cons, emitClean_nil]
     refine Program.wp.append (wp_optMovW w s rd rs hpa.2) ?_
     rintro s1 ⟨hrd1, hr1, hm1, hz1, _⟩
@@ -1445,9 +1435,9 @@ private theorem opNeg_z [Host] {E : Int64 → MachineData → Prop} (z32 : Bool)
       rw [Reg64s.get64_set64_same, hrvz hw, hrd1]⟩, fun _ => by simpa [hrd1] using hzf⟩
     intro r hr; simp only [List.mem_cons, not_or] at hr
     rw [Reg64s.get64_set64_of_ne _ rd r _ (Ne.symm hr.1), hr1 r hr.1]
-  | vec _ => simp [opNegIns] at hc
+  | vec _ => cases hc
 
-theorem opNeg_spec [Host] {E : Int64 → MachineData → Prop} (w : Width)
+public theorem opNeg_spec [Host] {E : Int64 → MachineData → Prop} (w : Width)
     {pa : PArg Reg64 RegMm CondCode (.bits w.bits)} {rd : Reg64}
     {c : List Instr} {clob : FlagMask} {va : BitVec w.bits} {s : MachineData}
     (hc : opNegIns w pa rd = some (c, clob))
@@ -1455,7 +1445,7 @@ theorem opNeg_spec [Host] {E : Int64 → MachineData → Prop} (w : Width)
     _root_.Program.wp (emitClean c) (OpPost1 (.bits w.bits) rd (-va) clob s) E s :=
   Program.wp.mono (opNeg_z false w hc hpa) fun _ h => h.1.1
 
-theorem opNeg_zero32_spec [Host] {E : Int64 → MachineData → Prop}
+public theorem opNeg_zero32_spec [Host] {E : Int64 → MachineData → Prop}
     {pa : PArg Reg64 RegMm CondCode (.bits 32)} {rd : Reg64}
     {c : List Instr} {clob : FlagMask} {va : BitVec 32} {s : MachineData}
     (hc : opNegIns .W32 pa rd = some (c, clob))
@@ -1463,7 +1453,7 @@ theorem opNeg_zero32_spec [Host] {E : Int64 → MachineData → Prop}
     _root_.Program.wp (emitClean c) (OpPostZ true .W32 rd (-va) clob s) E s :=
   Program.wp.mono (opNeg_z true .W32 hc hpa) fun _ h => h.1
 
-theorem opNeg_aluZero_spec [Host] {E : Int64 → MachineData → Prop} (w : Width)
+public theorem opNeg_aluZero_spec [Host] {E : Int64 → MachineData → Prop} (w : Width)
     {pa : PArg Reg64 RegMm CondCode (.bits w.bits)} {rd : Reg64}
     {c : List Instr} {clob : FlagMask} {va : BitVec w.bits} {s : MachineData}
     (hcl : clob ≠ maskNone)
@@ -1484,15 +1474,14 @@ private theorem opNot_z [Host] {E : Int64 → MachineData → Prop} (z32 : Bool)
     _root_.Program.wp (emitClean c) (OpPostZ z32 w rd (~~~va) clob s) E s := by
   cases pa with
   | imm ca =>
-    simp only [opNotIns, Option.some.injEq, Prod.mk.injEq] at hc
-    rcases hc with ⟨rfl, rfl⟩; rcases hpa with rfl
+    cases hc; rcases hpa with rfl
     simp only [emitClean_cons, emitClean_nil]
     refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_moviD s rd ((~~~ca).setWidth 64))) ?_
     rintro s' rfl
     exact OpPostZ.of_set64 (setWidth_64_setWidth w _) (fun _ _ => rfl)
       (updFlags_of_status_eq rfl _)
   | gpr rs =>
-    simp only [opNotIns, Option.some.injEq, Prod.mk.injEq] at hc; rcases hc with ⟨rfl, rfl⟩
+    cases hc
     simp only [emitClean_append, emitClean_ite, emitClean_cons, emitClean_nil]
     refine Program.wp.append (wp_optMovW w s rd rs hpa.2) ?_
     rintro s1 ⟨hrd1, hr1, hm1, hz1, hst1⟩
@@ -1503,9 +1492,9 @@ private theorem opNot_z [Host] {E : Int64 → MachineData → Prop} (z32 : Bool)
       rw [Reg64s.get64_set64_same, hrvz hw, hrd1]⟩
     intro r hr; simp only [List.mem_cons, not_or] at hr
     rw [Reg64s.get64_set64_of_ne _ rd r _ (Ne.symm hr.1), hr1 r hr.1]
-  | vec _ => simp [opNotIns] at hc
+  | vec _ => cases hc
 
-theorem opNot_spec [Host] {E : Int64 → MachineData → Prop} (w : Width)
+public theorem opNot_spec [Host] {E : Int64 → MachineData → Prop} (w : Width)
     {pa : PArg Reg64 RegMm CondCode (.bits w.bits)} {rd : Reg64}
     {c : List Instr} {clob : FlagMask} {va : BitVec w.bits} {s : MachineData}
     (hc : opNotIns w pa rd = some (c, clob))
@@ -1513,7 +1502,7 @@ theorem opNot_spec [Host] {E : Int64 → MachineData → Prop} (w : Width)
     _root_.Program.wp (emitClean c) (OpPost1 (.bits w.bits) rd (~~~va) clob s) E s :=
   Program.wp.mono (opNot_z false w hc hpa) fun _ h => h.1
 
-theorem opNot_zero32_spec [Host] {E : Int64 → MachineData → Prop}
+public theorem opNot_zero32_spec [Host] {E : Int64 → MachineData → Prop}
     {pa : PArg Reg64 RegMm CondCode (.bits 32)} {rd : Reg64}
     {c : List Instr} {clob : FlagMask} {va : BitVec 32} {s : MachineData}
     (hc : opNotIns .W32 pa rd = some (c, clob))

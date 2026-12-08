@@ -17,29 +17,27 @@ Zero `bv_decide`, zero `native_decide`, zero `sorry`. Connects:
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Amd64.AsmV2
 
 open Kraken
 
 /-! ## 1. `hasFormSpec` & `encodePacket_decodes_of_desc` -/
 
-@[expose] def hasFormSpec (d : XedFormDesc) : Bool :=
+@[expose] public def hasFormSpec (d : XedFormDesc) : Bool :=
   allRuleEntries.any (fun e => eqFormDesc e.desc d)
 
-theorem hasFormSpec_sound {d : XedFormDesc} (h : hasFormSpec d = true) :
+public theorem hasFormSpec_sound {d : XedFormDesc} (h : hasFormSpec d = true) :
     ∃ e ∈ allRuleEntries, e.desc = d := by
   unfold hasFormSpec at h
   obtain ⟨e, hm, heq⟩ := List.any_eq_true.mp h
   exact ⟨e, hm, (eqFormDesc_eq_true_iff e.desc d).mp heq⟩
 
-theorem validPacket_len_pos {p : EncPacket} (hval : validPacket p = true) :
+public theorem validPacket_len_pos {p : EncPacket} (hval : validPacket p = true) :
     1 ≤ (encodePacket p).length := by
   simp only [validPacket, Bool.and_eq_true, decide_eq_true_eq] at hval
   exact hval.2.1
 
-theorem validPacket_len_le_15 {p : EncPacket} (hval : validPacket p = true) :
+public theorem validPacket_len_le_15 {p : EncPacket} (hval : validPacket p = true) :
     (encodePacket p).length ≤ 15 := by
   simp only [validPacket, Bool.and_eq_true, decide_eq_true_eq] at hval
   exact hval.2.2
@@ -54,12 +52,12 @@ private theorem encodeMemAddr_length_le_6 (reg3 : BitVec 3) (a : MemAddr) :
   | idxOnly _ _ _ => simp [encodeMemAddr, u32LE]
   | ripRel _ => simp [encodeMemAddr, u32LE]
 
-theorem encodeRm_length_le_6 (reg3 : BitVec 3) :
+public theorem encodeRm_length_le_6 (reg3 : BitVec 3) :
     (rm : Rm) → (encodeRm reg3 rm).length ≤ 6
   | .reg _ => by simp [encodeRm]
   | .mem a => encodeMemAddr_length_le_6 reg3 a
 
-theorem encodeImm_length_le_4 {imm : Imm} (hnot64 : ∀ v, imm ≠ .u64 v) :
+public theorem encodeImm_length_le_4 {imm : Imm} (hnot64 : ∀ v, imm ≠ .u64 v) :
     (encodeImm imm).length ≤ 4 := by
   cases imm with
   | none => simp [encodeImm]
@@ -68,14 +66,14 @@ theorem encodeImm_length_le_4 {imm : Imm} (hnot64 : ∀ v, imm ≠ .u64 v) :
   | u32 _ => simp [encodeImm, u32LE]
   | u64 v => exact absurd rfl (hnot64 v)
 
-theorem encodeSpine_legacy_length_le_2 {h66 hF3 : Bool}
+public theorem encodeSpine_legacy_length_le_2 {h66 hF3 : Bool}
     {rex? : Option (Bool × Bool × Bool × Bool)} (hnotBoth : !(h66 && hF3) = true) :
     (encodeSpine (.legacy h66 hF3 rex?)).length ≤ 2 := by
   cases h66 <;> cases hF3 <;> cases rex? <;>
     first | exact absurd hnotBoth (by decide) | simp [encodeSpine]
 
-theorem encodePacket_decodes_of_desc_w {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
-    (tail : List UInt8 := [])
+public theorem encodePacket_decodes_of_desc_w {p : EncPacket} {d : XedFormDesc}
+    {isOne isRel : Bool} (tail : List UInt8 := [])
     (hhas : hasFormSpec d = true)
     (hval : validPacket p = true)
     (hmatch : PacketMatchesDesc p isOne isRel d = true)
@@ -322,7 +320,7 @@ theorem encodePacket_decodes_of_desc_w {p : EncPacket} {d : XedFormDesc} {isOne 
           hlenPos hlen15 hlenArr
         simpa [hic] using hxd
 
-theorem encodePacket_decodes_of_desc {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
+public theorem encodePacket_decodes_of_desc {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
     (tail : List UInt8 := [])
     (hhas : hasFormSpec d = true)
     (hval : validPacket p = true)
@@ -343,7 +341,7 @@ theorem encodePacket_decodes_of_desc {p : EncPacket} {d : XedFormDesc} {isOne is
 
 /-! ## 2. Operand Role Extraction (`RoleOpMatches`) -/
 
-@[expose] def RoleOpMatches (env : FieldEnv) : OpRole → XedDecOp → Prop
+@[expose] public def RoleOpMatches (env : FieldEnv) : OpRole → XedDecOp → Prop
   | .mem, o => ∃ m, o.mem? = some m ∧ m = evalXedMem env
   | .imm, o => ∃ iv, o.imm? = some iv ∧ iv = env.get "UIMM0"
   | .relbr, o => o.lhs = "RELBR" ∧ o.imm? = some (env.get "DISP")
@@ -392,7 +390,7 @@ theorem encodePacket_decodes_of_desc {p : EncPacket} {d : XedFormDesc} {isOne is
   | .al, o => o.reg? = some "AL"
   | .cl, o => o.reg? = some "CL"
 
-@[expose] def evalOneOp (env : FieldEnv) (op : XedOpSpec) : XedDecOp :=
+@[expose] public def evalOneOp (env : FieldEnv) (op : XedOpSpec) : XedDecOp :=
   let reg? := if op.rhs.isEmpty then none else evalOperandNt op.rhs env
   let mem? := if op.lhs == "MEM0" || op.lhs == "AGEN" then some (evalXedMem env) else none
   let imm? :=
@@ -401,46 +399,72 @@ theorem encodePacket_decodes_of_desc {p : EncPacket} {d : XedFormDesc} {isOne is
     else none
   { lhs := op.lhs, rw := op.rw, vis := op.vis, width := op.width, reg?, mem?, imm? }
 
+private theorem ite_pos_b {α : Type} {b : Bool} (hb : b = true) (t e : α) :
+    (if b then t else e) = t := by
+  subst hb; rfl
+
+private theorem ite_neg_b {α : Type} {b : Bool} (hb : ¬b = true) (t e : α) :
+    (if b then t else e) = e := by
+  cases b with
+  | false => rfl
+  | true => exact absurd rfl hb
+
 private theorem roleOpMatches_of_opSpecToRole? (env : FieldEnv) (op : XedOpSpec) (r : OpRole)
     (h : opSpecToRole? op = some r) :
     RoleOpMatches env r (evalOneOp env op) := by
+  have ndrec_const : ∀ {s : String} (v : Option OpRole) (heq : op.rhs = s),
+      @Eq.ndrec_symm String s (fun _ => Option OpRole) v op.rhs heq = v := by
+    intro s v heq; cases heq; rfl
+  have peel_dite : ∀ {P : Prop} [inst : Decidable P] {t : P → Option OpRole}
+      {e : ¬P → Option OpRole} (_ : @dite _ P inst t e = some r),
+      (∀ hp : P, t hp = some r → RoleOpMatches env r (evalOneOp env op)) →
+      (∀ hnp : ¬P, e hnp = some r → RoleOpMatches env r (evalOneOp env op)) →
+      RoleOpMatches env r (evalOneOp env op) := by
+    intro P inst t e h0 ht he
+    cases inst with
+    | isFalse hnp => exact he hnp h0
+    | isTrue hp => exact ht hp h0
   unfold opSpecToRole? at h
-  split at h
-  · next hl =>
-    split at h
-    · cases h; simp [RoleOpMatches, evalOneOp, hl]
+  by_cases hl1 : (op.lhs == "MEM0" || op.lhs == "AGEN") = true
+  · rw [ite_pos_b hl1] at h
+    cases he : op.rhs.isEmpty <;> rw [he] at h
     · cases h
-  · split at h
-    · next hl =>
-      split at h
-      · cases h; simp [RoleOpMatches, evalOneOp, hl]
+    · cases h; dsimp only [RoleOpMatches, evalOneOp]; rw [hl1]; exact ⟨_, rfl, rfl⟩
+  · rw [ite_neg_b hl1] at h
+    by_cases hl2 : (op.lhs == "IMM0") = true
+    · rw [ite_pos_b hl2] at h
+      cases he : op.rhs.isEmpty <;> rw [he] at h
       · cases h
-    · split at h
-      · next hl =>
-        split at h
-        · cases h; simp_all [RoleOpMatches, evalOneOp]
+      · cases h; dsimp only [RoleOpMatches, evalOneOp]; rw [hl2]; exact ⟨_, rfl, rfl⟩
+    · rw [ite_neg_b hl2] at h
+      by_cases hl3 : (op.lhs == "RELBR") = true
+      · rw [ite_pos_b hl3] at h
+        cases he : op.rhs.isEmpty <;> rw [he] at h
         · cases h
-      · next hl1 hl2 hl3 =>
+        · cases h; dsimp only [RoleOpMatches, evalOneOp]
+          rw [ite_neg_b hl2, ite_pos_b hl3]
+          exact ⟨beq_iff_eq.mp hl3, rfl⟩
+      · rw [ite_neg_b hl3] at h
         have hne : op.rhs.isEmpty = false := by
           cases he : op.rhs.isEmpty with
           | false => rfl
           | true =>
             have hem : op.rhs = "" := by simpa using he
             rw [hem] at h; cases h
-        split at h <;>
-          first
-          | (cases h; done)
-          | (next heq =>
-            cases h
-            rw [RoleOpMatches, evalOneOp]
-            dsimp only
-            rw [hne, heq]
-            simp [evalOperandNt])
+        delta opSpecToRole?.match_1 at h
+        repeat' (
+          refine peel_dite h (fun heq h4 => by
+            clear h; rw [ndrec_const _ heq] at h4; cases h4
+            rw [RoleOpMatches, evalOneOp]; dsimp only; rw [hne, heq]; rfl) (fun _ => ?_)
+          clear h; intro h)
+        cases h
 
+public section
 inductive RolesMatch (env : FieldEnv) : List OpRole → List XedDecOp → Prop where
   | nil : RolesMatch env [] []
   | cons {r : OpRole} {rs : List OpRole} {o : XedDecOp} {os : List XedDecOp} :
       RoleOpMatches env r o → RolesMatch env rs os → RolesMatch env (r :: rs) (o :: os)
+end
 
 private theorem evalFormOperands_eq_map (form : XedForm) (env : FieldEnv) :
     evalFormOperands form env = form.operands.map (evalOneOp env) := rfl
@@ -501,14 +525,14 @@ private theorem rolesMatch_3 {env : FieldEnv} {r0 r1 r2 : OpRole} :
     obtain ⟨o1, o2, rfl, h1', h2'⟩ := rolesMatch_2 h1
     exact ⟨_, o1, o2, rfl, h0, h1', h2'⟩
 
-theorem nonSuppOps_0 {form : XedForm} {env : FieldEnv}
+public theorem nonSuppOps_0 {form : XedForm} {env : FieldEnv}
     (hc : collectOpRoles form.operands = some []) :
     (evalFormOperands form env).filter (fun o => o.vis != "SUPP") = [] := by
   have hf := collectOpRoles_evalOps env form.operands hc
   rw [← evalFormOperands_eq_map] at hf
   exact rolesMatch_nil hf
 
-theorem nonSuppOps_1 {form : XedForm} {env : FieldEnv} {r0 : OpRole}
+public theorem nonSuppOps_1 {form : XedForm} {env : FieldEnv} {r0 : OpRole}
     (hc : collectOpRoles form.operands = some [r0]) :
     ∃ o0, (evalFormOperands form env).filter (fun o => o.vis != "SUPP") = [o0] ∧
       RoleOpMatches env r0 o0 := by
@@ -516,7 +540,7 @@ theorem nonSuppOps_1 {form : XedForm} {env : FieldEnv} {r0 : OpRole}
   rw [← evalFormOperands_eq_map] at hf
   exact rolesMatch_1 hf
 
-theorem nonSuppOps_2 {form : XedForm} {env : FieldEnv} {r0 r1 : OpRole}
+public theorem nonSuppOps_2 {form : XedForm} {env : FieldEnv} {r0 r1 : OpRole}
     (hc : collectOpRoles form.operands = some [r0, r1]) :
     ∃ o0 o1, (evalFormOperands form env).filter (fun o => o.vis != "SUPP") = [o0, o1] ∧
       RoleOpMatches env r0 o0 ∧ RoleOpMatches env r1 o1 := by
@@ -524,7 +548,7 @@ theorem nonSuppOps_2 {form : XedForm} {env : FieldEnv} {r0 r1 : OpRole}
   rw [← evalFormOperands_eq_map] at hf
   exact rolesMatch_2 hf
 
-theorem nonSuppOps_3 {form : XedForm} {env : FieldEnv} {r0 r1 r2 : OpRole}
+public theorem nonSuppOps_3 {form : XedForm} {env : FieldEnv} {r0 r1 r2 : OpRole}
     (hc : collectOpRoles form.operands = some [r0, r1, r2]) :
     ∃ o0 o1 o2, (evalFormOperands form env).filter (fun o => o.vis != "SUPP") = [o0, o1, o2] ∧
       RoleOpMatches env r0 o0 ∧ RoleOpMatches env r1 o1 ∧ RoleOpMatches env r2 o2 := by
@@ -534,10 +558,10 @@ theorem nonSuppOps_3 {form : XedForm} {env : FieldEnv} {r0 r1 r2 : OpRole}
 
 /-! ## 3. Register, Displacement, Memory, Rm & Immediate Resolution Soundness -/
 
-@[expose] def widthEosz : Width → Nat
+@[expose] public def widthEosz : Width → Nat
   | .W8 => 0 | .W16 => 1 | .W32 => 2 | .W64 => 3
 
-theorem expectedEosz_mkLegacySpine (w : Width) (hF3 rBit : Bool) (rm : Rm) (e8 : Bool)
+public theorem expectedEosz_mkLegacySpine (w : Width) (hF3 rBit : Bool) (rm : Rm) (e8 : Bool)
     (hw : w ≠ .W8) :
     expectedEosz (mkLegacySpine w hF3 rBit rm e8) = widthEosz w := by
   unfold mkLegacySpine mkRex? expectedEosz widthEosz
@@ -549,13 +573,13 @@ theorem expectedEosz_mkLegacySpine (w : Width) (hF3 rBit : Bool) (rm : Rm) (e8 :
     | W8 => exact absurd rfl hw
     | W16 | W32 | W64 => rfl
 
-theorem resolveReg64_spec {w : Width} {r : Reg w} {r64 : Reg64}
+public theorem resolveReg64_spec {w : Width} {r : Reg w} {r64 : Reg64}
     (h : resolveReg64 r = .ok r64) : r = .low r64 w := by
   cases r with
-  | low rb _ => simp [resolveReg64] at h; subst h; rfl
+  | low rb _ => cases h; rfl
   | ah | bh | ch | dh => cases h
 
-theorem resolveGpr_eq_regName (w : Width) (r64 : Reg64) (hasRex : Bool)
+public theorem resolveGpr_eq_regName (w : Width) (r64 : Reg64) (hasRex : Bool)
     (hrex8 : w = .W8 → (regHi1 r64 || isLow8Rex r64) = true → hasRex = true) :
     resolveGpr (widthEosz w) (reg64Index r64) hasRex = regName w r64 := by
   cases w
@@ -569,15 +593,15 @@ theorem resolveGpr_eq_regName (w : Width) (r64 : Reg64) (hasRex : Bool)
     clear hrex8
     cases r64 <;> cases hasRex <;> decide
 
-theorem gpr64Names_reg64Index (r64 : Reg64) :
+public theorem gpr64Names_reg64Index (r64 : Reg64) :
     gpr64Names.getD (reg64Index r64) "RAX" = regName .W64 r64 := by
   cases r64 <;> decide
 
-theorem regHi1_regLo3 (r64 : Reg64) :
+public theorem regHi1_regLo3 (r64 : Reg64) :
     (if regHi1 r64 then 1 else 0) * 8 + (regLo3 r64).toNat = reg64Index r64 := by
   cases r64 <;> decide
 
-theorem toNat_encScale (sc : Width) :
+public theorem toNat_encScale (sc : Width) :
     1 <<< (encScale sc).toNat = sc.bytes := by
   cases sc <;> decide
 
@@ -591,12 +615,16 @@ private theorem int_bmod_self (v : Int) (m : Nat) (hm : 0 < m)
   by_cases hv : 0 ≤ v
   · have hmod : v % (m : Int) = v := Int.emod_eq_of_lt hv (by omega)
     simp only [hmod]
-    split <;> omega
+    by_cases hlt : v < ((m : Int) + 1) / 2
+    · simp only [hlt, ↓reduceIte]
+    · omega
   · have hmod : v % (m : Int) = v + (m : Int) := by
       have := Int.emod_eq_of_lt (a := v + m) (b := m) (by omega) (by omega)
       simpa using (Int.add_emod_right v (m : Int)).symm.trans this
     simp only [hmod]
-    split <;> omega
+    by_cases hlt : v + (m : Int) < ((m : Int) + 1) / 2
+    · omega
+    · simp only [hlt, ↓reduceIte]; omega
 
 private theorem pow2_half_eq_shift (n : Nat) (hn : 0 < n) :
     0 < 1 <<< (n - 1) ∧
@@ -627,21 +655,22 @@ private theorem int_bmod_eq_of_bounds {v : Int} {n : Nat} (hn : 0 < n)
     omega
   exact int_bmod_self v (2 ^ n) hmpos h1' h2'
 
-theorem checkSignedBits_spec {bits : Nat} {name : String} {val : Int} {bv : BitVec bits}
+public theorem checkSignedBits_spec {bits : Nat} {name : String} {val : Int} {bv : BitVec bits}
     (hpos : 0 < bits) (hle : bits ≤ 64) (h : checkSignedBits name bits val = .ok bv) :
     bv = BitVec.ofInt bits val ∧
     -(Int.ofNat (1 <<< (bits - 1))) ≤ val ∧ val ≤ Int.ofNat ((1 <<< (bits - 1)) - 1) ∧
     bv.signExtend 64 = BitVec.ofInt 64 val := by
   unfold checkSignedBits at h
   dsimp only at h
-  split at h
-  · cases h
-  · next hok =>
-    simp only [Bool.or_eq_true, decide_eq_true_eq, not_or, Int.not_lt] at hok
-    simp only [Except.ok.injEq] at h
+  by_cases hbad :
+      (val < -(Int.ofNat (1 <<< (bits - 1))) ||
+        Int.ofNat ((1 <<< (bits - 1)) - 1) < val) = true
+  · simp only [hbad, ↓reduceIte] at h; cases h
+  · simp only [hbad, Bool.false_eq_true, ↓reduceIte, Except.ok.injEq] at h
+    simp only [Bool.or_eq_true, decide_eq_true_eq, not_or, Int.not_lt] at hbad
     subst h
-    have hlo : -(Int.ofNat (1 <<< (bits - 1))) ≤ val := hok.1
-    have hhi : val ≤ Int.ofNat ((1 <<< (bits - 1)) - 1) := hok.2
+    have hlo : -(Int.ofNat (1 <<< (bits - 1))) ≤ val := hbad.1
+    have hhi : val ≤ Int.ofNat ((1 <<< (bits - 1)) - 1) := hbad.2
     refine ⟨rfl, hlo, hhi, ?_⟩
     have hsh : 1 <<< (bits - 1) ≤ 1 <<< 63 := by
       rw [Nat.shiftLeft_eq, Nat.shiftLeft_eq, Nat.one_mul, Nat.one_mul]
@@ -665,7 +694,8 @@ theorem checkSignedBits_spec {bits : Nat} {name : String} {val : Int} {bv : BitV
       int_bmod_self val (2 ^ bits) (Nat.pow_pos (by omega)) (by rw [h1]; exact hlo) h2',
       int_bmod_eq_of_bounds (by decide) hlo64 hhi64]
 
-theorem checkSignedBits_val_zero {bits : Nat} {name : String} {val : Int} {bv : BitVec bits}
+public theorem checkSignedBits_val_zero {bits : Nat} {name : String} {val : Int}
+    {bv : BitVec bits}
     (hpos : 0 < bits) (hle : bits ≤ 64) (h : checkSignedBits name bits val = .ok bv)
     (hz : bv = 0#bits) : val = 0 := by
   obtain ⟨hb, hlo, hhi, _⟩ := checkSignedBits_spec hpos hle h
@@ -673,13 +703,13 @@ theorem checkSignedBits_val_zero {bits : Nat} {name : String} {val : Int} {bv : 
   rw [int_bmod_eq_of_bounds hpos hlo hhi] at h1
   simpa using h1
 
-@[expose] def dispNat : Disp → Nat
+@[expose] public def dispNat : Disp → Nat
   | .none => 0 | .disp8 d => d.toNat | .disp32 d => d.toNat
 
-@[expose] def dispWidthNat : Disp → Nat
+@[expose] public def dispWidthNat : Disp → Nat
   | .none => 0 | .disp8 _ => 8 | .disp32 _ => 32
 
-theorem resolveDisp_spec {rb : Reg64} {c : ConstExpr} {disp : Disp}
+public theorem resolveDisp_spec {rb : Reg64} {c : ConstExpr} {disp : Disp}
     (h : resolveDisp rb c = .ok disp) :
     validMemAddr (.baseDisp rb disp) = true ∧
     xedDispMatches c (dispNat disp) (dispWidthNat disp) := by
@@ -753,7 +783,7 @@ private theorem validMemAddr_sib_of_baseDisp {rb ri : Reg64} {sc : Width} {disp 
   cases disp <;> simp only [validMemAddr, Bool.and_eq_true] at hb ⊢ <;>
     first | exact ⟨hb, hi⟩ | exact hi
 
-theorem resolveMemAddr_spec {resRip : Nat → ConstExpr → Except String (BitVec 32)}
+public theorem resolveMemAddr_spec {resRip : Nat → ConstExpr → Except String (BitVec 32)}
     {insLen : Nat} {a : AddrExpr} {ma : MemAddr}
     (h : resolveMemAddr resRip insLen a = .ok ma)
     {pc : Int64} {sz : Nat} {labels : Kraken.Label → Int64}
@@ -859,7 +889,7 @@ theorem resolveMemAddr_spec {resRip : Nat → ConstExpr → Except String (BitVe
               (expectedXedMem_sib_fields rb ri sc disp).2]
             exact hdm
 
-theorem resolveMemAddr_shape_eq {rr1 rr2 : Nat → ConstExpr → Except String (BitVec 32)}
+public theorem resolveMemAddr_shape_eq {rr1 rr2 : Nat → ConstExpr → Except String (BitVec 32)}
     {i1 i2 : Nat} {a : AddrExpr} {m1 m2 : MemAddr}
     (h1 : resolveMemAddr rr1 i1 a = .ok m1)
     (h2 : resolveMemAddr rr2 i2 a = .ok m2) :
@@ -925,7 +955,7 @@ theorem resolveMemAddr_shape_eq {rr1 rr2 : Nat → ConstExpr → Except String (
             rw [hd] at h1 h2; simp only [Except.ok.injEq] at h1 h2
             subst h1; subst h2; exact ⟨rfl, rfl, fun _ => rfl⟩
 
-theorem resolveRm_shape_eq {rr1 rr2 : Nat → ConstExpr → Except String (BitVec 32)}
+public theorem resolveRm_shape_eq {rr1 rr2 : Nat → ConstExpr → Except String (BitVec 32)}
     {i1 i2 : Nat} {w : Width} {rm : RegOrMem w} {r1 r2 : Rm}
     (h1 : resolveRm rr1 i1 rm = .ok r1)
     (h2 : resolveRm rr2 i2 rm = .ok r2) :
@@ -936,9 +966,12 @@ theorem resolveRm_shape_eq {rr1 rr2 : Nat → ConstExpr → Except String (BitVe
     (r1 == .reg .rax) = (r2 == .reg .rax) := by
   cases rm with
   | reg r =>
-    simp [resolveRm, bind, Except.bind] at h1 h2
-    cases hrg : resolveReg64 r <;> simp [hrg] at h1 h2
-    subst h1; subst h2; exact ⟨rfl, rfl, rfl, fun _ => rfl, rfl⟩
+    dsimp only [resolveRm, bind, Except.bind] at h1 h2
+    cases hrg : resolveReg64 r with
+    | error _ => rw [hrg] at h1; cases h1
+    | ok r64 =>
+      rw [hrg] at h1 h2
+      cases h1; cases h2; exact ⟨rfl, rfl, rfl, fun _ => rfl, rfl⟩
   | mem a =>
     simp only [resolveRm, bind, Except.bind] at h1 h2
     cases hm1 : resolveMemAddr rr1 i1 a with
@@ -954,7 +987,7 @@ theorem resolveRm_shape_eq {rr1 rr2 : Nat → ConstExpr → Except String (BitVe
         have h2n : (Rm.mem m2 == Rm.reg .rax) = false := beq_false_of_ne (fun h => by cases h)
         exact ⟨hxb, rfl, hv, hl, by rw [h1n, h2n]⟩
 
-theorem withRipEst_spec
+public theorem withRipEst_spec
     {mk : (Nat → ConstExpr → Except String (BitVec 32)) → Except String EncPacket}
     {resRip : Nat → ConstExpr → Except String (BitVec 32)} {p : EncPacket}
     (h : withRipEst mk resRip = .ok p)
@@ -971,7 +1004,7 @@ theorem withRipEst_spec
     rw [hlen _ _ p0 p h0 h] at h
     exact ⟨p0, rfl, h⟩
 
-theorem resolveImmVal_spec {w : Width} {c : ConstExpr} {iv : BitVec 32}
+public theorem resolveImmVal_spec {w : Width} {c : ConstExpr} {iv : BitVec 32}
     (h : resolveImmVal w c = .ok iv) :
     ∃ v : Int, evalConstInt c = .ok v ∧
       (w = .W8 → iv.truncate 8 = BitVec.ofInt 8 v) ∧
@@ -1018,7 +1051,7 @@ theorem resolveImmVal_spec {w : Width} {c : ConstExpr} {iv : BitVec 32}
         simpa [BitVec.truncate] using beq_iff_eq.mp hfit
       · simp [hfit] at h
 
-theorem mkImmWidth_xedImmMatches {w : Width} {c : ConstExpr} {iv : BitVec 32}
+public theorem mkImmWidth_xedImmMatches {w : Width} {c : ConstExpr} {iv : BitVec 32}
     (h : resolveImmVal w c = .ok iv) :
     xedImmMatches w
       (match mkImmWidth w iv with
@@ -1049,7 +1082,7 @@ theorem mkImmWidth_xedImmMatches {w : Width} {c : ConstExpr} {iv : BitVec 32}
     rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
     exact h64'
 
-theorem fitsImm8_xedImmMatches {w : Width} {c : ConstExpr} {iv : BitVec 32}
+public theorem fitsImm8_xedImmMatches {w : Width} {c : ConstExpr} {iv : BitVec 32}
     (h : resolveImmVal w c = .ok iv) (hfit : fitsImm8 w iv = true) :
     xedImmMatches w 8 (iv.truncate 8).toNat c := by
   obtain ⟨v, hev, _, h16, h32, h64⟩ := resolveImmVal_spec h
@@ -1084,7 +1117,7 @@ theorem fitsImm8_xedImmMatches {w : Width} {c : ConstExpr} {iv : BitVec 32}
     rw [BitVec.ofNat_toNat, BitVec.setWidth_eq, hse, hfit]
     exact h64'
 
-theorem resolveImm8Const_spec {nm : String} {c : ConstExpr} {v8 : BitVec 8}
+public theorem resolveImm8Const_spec {nm : String} {c : ConstExpr} {v8 : BitVec 8}
     (h : resolveImm8Const nm c = .ok v8) :
     ∃ n : Int, evalConstInt c = .ok n ∧ 0 ≤ n ∧ n < 256 ∧ v8.toNat = n.toNat := by
   unfold resolveImm8Const at h
@@ -1093,19 +1126,18 @@ theorem resolveImm8Const_spec {nm : String} {c : ConstExpr} {v8 : BitVec 8}
   | error _ => rw [hev] at h; cases h
   | ok n =>
     rw [hev] at h; dsimp only at h
-    split at h
-    · cases h
-    · next hok =>
-      simp only [Bool.or_eq_true, decide_eq_true_eq, not_or, Int.not_lt, Int.not_le] at hok
-      simp only [Except.ok.injEq] at h
+    by_cases hbad : (n < 0 || n ≥ 256) = true
+    · simp only [hbad, ↓reduceIte] at h; cases h
+    · simp only [hbad, Bool.false_eq_true, ↓reduceIte, Except.ok.injEq] at h
+      simp only [Bool.or_eq_true, decide_eq_true_eq, not_or, Int.not_lt, Int.not_le] at hbad
       subst h
-      refine ⟨n, rfl, hok.1, hok.2, ?_⟩
+      refine ⟨n, rfl, hbad.1, hbad.2, ?_⟩
       simp [BitVec.toNat_ofNat]
       omega
 
 /-! ## 4. Connecting `RoleOpMatches` & `FinalEnvAt` to `XedMatchesKraken` Predicates -/
 
-theorem roleOp_regR_matches {env : FieldEnv}
+public theorem roleOp_regR_matches {env : FieldEnv}
     {o : XedDecOp} {w : Width} {r : Reg w} {r64 : Reg64}
     (hr : r = .low r64 w)
     (hrr : env.get "REXR" = (if regHi1 r64 then 1 else 0))
@@ -1120,15 +1152,15 @@ theorem roleOp_regR_matches {env : FieldEnv}
   have hrex : w = .W8 → (regHi1 r64 || isLow8Rex r64) = true → (env.get "REX" == 1) = true := by
     intro hw hx; simp [hrex8 hw hx]
   cases w
-  · simp only [RoleOpMatches] at hrole
+  · dsimp only [RoleOpMatches] at hrole
     rw [hidx] at hrole
     exact ⟨_, hrole, r64, hr, by simpa [widthEosz] using resolveGpr_eq_regName .W8 r64 _ hrex⟩
   all_goals
-    simp only [RoleOpMatches] at hrole
+    dsimp only [RoleOpMatches] at hrole
     rw [hidx, heosz (by decide)] at hrole
     exact ⟨_, hrole, r64, hr, resolveGpr_eq_regName _ r64 _ hrex⟩
 
-theorem roleOp_reg_fixedW_matches {env : FieldEnv} {o : XedDecOp} {w : Width}
+public theorem roleOp_reg_fixedW_matches {env : FieldEnv} {o : XedDecOp} {w : Width}
     {r : Reg w} {r64 : Reg64}
     {role : OpRole}
     (hr : r = .low r64 w)
@@ -1166,40 +1198,41 @@ theorem roleOp_reg_fixedW_matches {env : FieldEnv} {o : XedDecOp} {w : Width}
     rw [hlt]; omega
   cases role with
   | reg16R | reg16B =>
-    rcases hrole with ⟨rfl, hm, h1, h2⟩; simp only [RoleOpMatches] at hm
+    rcases hrole with ⟨rfl, hm, h1, h2⟩; dsimp only [RoleOpMatches] at hm
     rw [h1, h2, regHi1_regLo3] at hm
     exact ⟨_, hm, r64, hr, resolveGpr_eq_regName .W16 r64 true (fun h => by cases h)⟩
   | reg32R | reg32B =>
-    rcases hrole with ⟨rfl, hm, h1, h2⟩; simp only [RoleOpMatches] at hm
+    rcases hrole with ⟨rfl, hm, h1, h2⟩; dsimp only [RoleOpMatches] at hm
     rw [h1, h2, regHi1_regLo3] at hm
     exact ⟨_, hm, r64, hr, resolveGpr_eq_regName .W32 r64 true (fun h => by cases h)⟩
   | regzR | regzB =>
-    rcases hrole with ⟨rfl, he1, hm, h1, h2⟩; simp only [RoleOpMatches] at hm
+    rcases hrole with ⟨rfl, he1, hm, h1, h2⟩; dsimp only [RoleOpMatches] at hm
     have hne1 : (env.get "EOSZ" == 1) = false := beq_false_of_ne he1
     rw [hne1, h1, h2, regHi1_regLo3] at hm
     exact ⟨_, hm, r64, hr, resolveGpr_eq_regName .W32 r64 true (fun h => by cases h)⟩
   | reg64R | reg64B =>
-    rcases hrole with ⟨rfl, hm, h1, h2⟩; simp only [RoleOpMatches] at hm
+    rcases hrole with ⟨rfl, hm, h1, h2⟩; dsimp only [RoleOpMatches] at hm
     rw [h1, h2, regHi1_regLo3] at hm
     exact ⟨_, hm, r64, hr, resolveGpr_eq_regName .W64 r64 true (fun h => by cases h)⟩
   | reg32N =>
-    rcases hrole with ⟨rfl, hm, h1, h2⟩; simp only [RoleOpMatches] at hm
+    rcases hrole with ⟨rfl, hm, h1, h2⟩; dsimp only [RoleOpMatches] at hm
     rw [h1, h2, hvvvv] at hm
     exact ⟨_, hm, r64, hr, resolveGpr_eq_regName .W32 r64 true (fun h => by cases h)⟩
   | reg64N =>
-    rcases hrole with ⟨rfl, hm, h1, h2⟩; simp only [RoleOpMatches] at hm
+    rcases hrole with ⟨rfl, hm, h1, h2⟩; dsimp only [RoleOpMatches] at hm
     rw [h1, h2, hvvvv] at hm
     exact ⟨_, hm, r64, hr, resolveGpr_eq_regName .W64 r64 true (fun h => by cases h)⟩
   | orAX =>
-    rcases hrole with ⟨rfl, hm, he⟩; simp only [RoleOpMatches] at hm
+    rcases hrole with ⟨rfl, hm, he⟩; dsimp only [RoleOpMatches] at hm
     rw [he] at hm
     exact ⟨_, hm, .rax, hr, resolveGpr_eq_regName w .rax true (fun _ _ => rfl)⟩
   | al =>
-    rcases hrole with ⟨rfl, rfl, hm⟩; simp only [RoleOpMatches] at hm
+    rcases hrole with ⟨rfl, rfl, hm⟩; dsimp only [RoleOpMatches] at hm
     exact ⟨"AL", hm, .rax, hr, rfl⟩
   | _ => cases hrole
 
-theorem roleOp_regB_matches {env : FieldEnv} {o : XedDecOp} {w : Width} {r : Reg w} {r64 : Reg64}
+public theorem roleOp_regB_matches {env : FieldEnv} {o : XedDecOp} {w : Width} {r : Reg w}
+    {r64 : Reg64}
     (hr : r = .low r64 w)
     (hrr : env.get "REXB" = (if regHi1 r64 then 1 else 0))
     (hrm : env.get "RM" = (regLo3 r64).toNat)
@@ -1212,15 +1245,16 @@ theorem roleOp_regB_matches {env : FieldEnv} {o : XedDecOp} {w : Width} {r : Reg
   have hrex : w = .W8 → (regHi1 r64 || isLow8Rex r64) = true → (env.get "REX" == 1) = true := by
     intro hw hx; simp [hrex8 hw hx]
   cases w
-  · simp only [RoleOpMatches] at hrole
+  · dsimp only [RoleOpMatches] at hrole
     rw [hidx] at hrole
     exact ⟨_, hrole, r64, hr, by simpa [widthEosz] using resolveGpr_eq_regName .W8 r64 _ hrex⟩
   all_goals
-    simp only [RoleOpMatches] at hrole
+    dsimp only [RoleOpMatches] at hrole
     rw [hidx, heosz (by decide)] at hrole
     exact ⟨_, hrole, r64, hr, resolveGpr_eq_regName _ r64 _ hrex⟩
 
-theorem roleOp_regSB_matches {env : FieldEnv} {o : XedDecOp} {w : Width} {r : Reg w} {r64 : Reg64}
+public theorem roleOp_regSB_matches {env : FieldEnv} {o : XedDecOp} {w : Width} {r : Reg w}
+    {r64 : Reg64}
     (hr : r = .low r64 w)
     (hrr : env.get "REXB" = (if regHi1 r64 then 1 else 0))
     (hsrm : env.get "SRM" = (regLo3 r64).toNat)
@@ -1233,15 +1267,16 @@ theorem roleOp_regSB_matches {env : FieldEnv} {o : XedDecOp} {w : Width} {r : Re
   have hrex : w = .W8 → (regHi1 r64 || isLow8Rex r64) = true → (env.get "REX" == 1) = true := by
     intro hw hx; simp [hrex8 hw hx]
   cases w
-  · simp only [RoleOpMatches] at hrole
+  · dsimp only [RoleOpMatches] at hrole
     rw [hidx] at hrole
     exact ⟨_, hrole, r64, hr, by simpa [widthEosz] using resolveGpr_eq_regName .W8 r64 _ hrex⟩
   all_goals
-    simp only [RoleOpMatches] at hrole
+    dsimp only [RoleOpMatches] at hrole
     rw [hidx, heosz (by decide)] at hrole
     exact ⟨_, hrole, r64, hr, resolveGpr_eq_regName _ r64 _ hrex⟩
 
-theorem roleOp_mem_matches {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool} {env : FieldEnv}
+public theorem roleOp_mem_matches {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
+    {env : FieldEnv}
     {o : XedDecOp} {a : AddrExpr} {ma : MemAddr} {reg3 : BitVec 3}
     {resRip : Nat → ConstExpr → Except String (BitVec 32)} {insLen : Nat}
     {pc : Int64} {sz : Nat} {labels : Kraken.Label → Int64}
@@ -1263,7 +1298,7 @@ theorem roleOp_mem_matches {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool
   obtain ⟨_, hxm⟩ := resolveMemAddr_spec hma hrip
   exact ⟨m, hmEq, by rw [hmev, hexp]; exact hxm⟩
 
-theorem mem_width_of_evalForm {d : XedFormDesc} {form : XedForm} {env : FieldEnv}
+public theorem mem_width_of_evalForm {d : XedFormDesc} {form : XedForm} {env : FieldEnv}
     (hfw : formMemWidthsOk form d = true) {o : XedDecOp} {m : XedMem}
     (ho : o ∈ (evalFormOperands form env).filter (fun o => o.vis != "SUPP"))
     (hm : o.mem? = some m) :
@@ -1273,27 +1308,27 @@ theorem mem_width_of_evalForm {d : XedFormDesc} {form : XedForm} {env : FieldEnv
   have h1 := List.all_eq_true.mp hfw op hop
   dsimp only at hm hns h1
   have hlhs : (op.lhs == "MEM0" || op.lhs == "AGEN") = true := by
-    split at hm
-    · assumption
-    · cases hm
+    cases hl : (op.lhs == "MEM0" || op.lhs == "AGEN") with
+    | false => rw [hl] at hm; cases hm
+    | true => rfl
   simp only [hns, hlhs, Bool.and_true, ↓reduceIte, beq_iff_eq] at h1
   exact h1
 
-@[simp] theorem ne_adcx_of_not_mem {ic : String}
+@[simp] public theorem ne_adcx_of_not_mem {ic : String}
     (hic : ic ∉ ["LEA", "MOVUPS", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
       "MOVSXD", "MOVSX", "MOVZX"]) : ic ≠ "ADCX" :=
   fun h => hic (by simp [h])
 
-@[simp] theorem ne_adox_of_not_mem {ic : String}
+@[simp] public theorem ne_adox_of_not_mem {ic : String}
     (hic : ic ∉ ["LEA", "MOVUPS", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
       "MOVSXD", "MOVSX", "MOVZX"]) : ic ≠ "ADOX" :=
   fun h => hic (by simp [h])
 
-@[expose] def opRoleIsVec : OpRole → Bool
+@[expose] public def opRoleIsVec : OpRole → Bool
   | .xmmR | .xmmB | .xmmN | .ymmR | .ymmB | .ymmN => true
   | _ => false
 
-@[simp] theorem opRoleIsVec_nonvec :
+@[simp] public theorem opRoleIsVec_nonvec :
     opRoleIsVec .mem = false ∧ opRoleIsVec .imm = false ∧ opRoleIsVec .relbr = false ∧
     opRoleIsVec .reg8R = false ∧ opRoleIsVec .reg8B = false ∧ opRoleIsVec .reg8SB = false ∧
     opRoleIsVec .regvR = false ∧ opRoleIsVec .regvB = false ∧ opRoleIsVec .regvSB = false ∧
@@ -1304,16 +1339,16 @@ theorem mem_width_of_evalForm {d : XedFormDesc} {form : XedForm} {env : FieldEnv
     opRoleIsVec .orAX = false ∧ opRoleIsVec .al = false ∧ opRoleIsVec .cl = false := by
   decide
 
-@[simp] theorem rolesHasVec_nil : rolesHasVec [] = false := rfl
+@[simp] public theorem rolesHasVec_nil : rolesHasVec [] = false := rfl
 
-@[simp] theorem rolesHasVec_cons (r : OpRole) (rs : List OpRole) :
+@[simp] public theorem rolesHasVec_cons (r : OpRole) (rs : List OpRole) :
     rolesHasVec (r :: rs) = (opRoleIsVec r || rolesHasVec rs) := rfl
 
-@[simp] theorem opRoleIsVec_ite (c : Bool) (a b : OpRole) :
+@[simp] public theorem opRoleIsVec_ite (c : Bool) (a b : OpRole) :
     opRoleIsVec (if c then a else b) = (if c then opRoleIsVec a else opRoleIsVec b) := by
   cases c <;> rfl
 
-theorem prefix_fields_of_final {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
+public theorem prefix_fields_of_final {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
     {env : FieldEnv} (hfin : FinalEnvAt p d isOne isRel env)
     (hnoAdx : (d.key.iclass == "ADCX" || d.key.iclass == "ADOX") = false := by
       try dsimp +zetaDelta
@@ -1346,7 +1381,7 @@ theorem prefix_fields_of_final {p : EncPacket} {d : XedFormDesc} {isOne isRel : 
     rw [hsp] at h
     exact ⟨h.2.2.2.1, h.2.2.2.2.1⟩
 
-theorem prefix66_of_final {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
+public theorem prefix66_of_final {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
     {env : FieldEnv} (hfin : FinalEnvAt p d isOne isRel env)
     {hF3 : Bool} {rex? : Option (Bool × Bool × Bool × Bool)}
     (hsp : p.spine = .legacy false hF3 rex?) :
@@ -1355,7 +1390,7 @@ theorem prefix66_of_final {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
   rw [hsp] at h
   exact h.2.2.2.1.2
 
-theorem prefix_fields_of_final_adx {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
+public theorem prefix_fields_of_final_adx {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
     {env : FieldEnv} (hfin : FinalEnvAt p d isOne isRel env)
     (hadx : (d.key.iclass == "ADCX" || d.key.iclass == "ADOX") = true) :
     env.get "ASZ" = 0 ∧ env.get "SEG_OVD" = 0 ∧ env.get "LOCK" = 0 ∧
@@ -1368,7 +1403,7 @@ theorem prefix_fields_of_final_adx {p : EncPacket} {d : XedFormDesc} {isOne isRe
   rw [hsp] at h
   exact ⟨by simpa [hadx] using h.2.2.2.2.1, h.2.2.2.1.2, h.2.2.2.2.2.1⟩
 
-theorem xedMemWidthMatches_of_eosz {w : Width} {o : XedDecOp} {env : FieldEnv}
+public theorem xedMemWidthMatches_of_eosz {w : Width} {o : XedDecOp} {env : FieldEnv}
     (hw : o.width = (if w == .W8 then "b" else "v"))
     (he : w ≠ .W8 → env.get "EOSZ" = widthEosz w) :
     xedMemWidthMatches w o env := by
