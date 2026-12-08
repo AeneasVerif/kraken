@@ -53,6 +53,37 @@ private def hasAnyPackParam (params : List TemplateParam) : Bool :=
     | .typePackParam _ | .nonTypePackParam _ _ => true
     | _ => false
 
+private def stripTopValueConst (qt : QualType) : QualType :=
+  if qt.isAnyRef then qt else { qt with isConst := false }
+
+private def sameTmplParamKind : TemplateParam → TemplateParam → Bool
+  | .typeParam _ _, .typeParam _ _ => true
+  | .nonTypeParam t1 _ _, .nonTypeParam t2 _ _ => stripTopValueConst t1 == stripTopValueConst t2
+  | .typePackParam _, .typePackParam _ => true
+  | .nonTypePackParam t1 _, .nonTypePackParam t2 _ => stripTopValueConst t1 == stripTopValueConst t2
+  | _, _ => false
+
+private def sameRawFnTmplSig (ps1 ps2 : List TemplateParam) (fd1 fd2 : FnDecl) : Bool :=
+  ps1.length == ps2.length &&
+  (ps1.zip ps2).all (fun (a, b) => sameTmplParamKind a b) &&
+  fd1.params.length == fd2.params.length &&
+  (fd1.params.zip fd2.params).all fun (a, b) =>
+    stripTopValueConst a.ty == stripTopValueConst b.ty
+
+private def buildMemberTmplEntries (clsCanon : String) (defNs : List String)
+    (defUsings : ScopeUsings) (localName : String)
+    (tms : List (List TemplateParam × MethodDecl)) : List MemberTmplEntry := Id.run do
+  let mut counts : Std.HashMap String Nat := {}
+  let mut out : List MemberTmplEntry := []
+  for (mtps, md) in tms do
+    let k := counts.getD md.name 0
+    counts := counts.insert md.name (k + 1)
+    out := out ++ [{
+      clsCanon, clsDefNs := defNs, clsDefUsings := defUsings
+      clsLocalName := localName, tparams := mtps, md, ovIdx := k
+    }]
+  return out
+
 private def attachOutOfLineToClass (curNs : List String) (usings : ScopeUsings)
     (qc : List String) (tparams : List TemplateParam) (clsArgs : List TemplateArg)
     (attachPrimary : ClassTemplateDef → ClassTemplateDef)
@@ -214,10 +245,7 @@ private partial def collectDeclsPhase1 (curNs : List String) (decls : List CppDe
                 }
               }
           if !cd.templateMethods.isEmpty then
-            let ents := cd.templateMethods.map fun (mtps, md) => {
-              clsCanon := canon, clsDefNs := curNs, clsDefUsings := curUsings
-              clsLocalName := cd.name, tparams := mtps, md : MemberTmplEntry
-            }
+            let ents := buildMemberTmplEntries canon curNs curUsings cd.name cd.templateMethods
             s1 := { s1 with classTmplMethods := s1.classTmplMethods.insert canon ents }
         return s1
     | .fnDecl fd =>
@@ -328,14 +356,29 @@ private partial def collectDeclsPhase1 (curNs : List String) (decls : List CppDe
       else
         MonadExcept.ofExcept (validateTemplateParams fd.name tparams false true true)
         let canon := manglePath (curNs ++ [fd.name])
-        let ftd : FnTemplateDef := {
-          canonPath := canon, rawName := fd.name, defNs := curNs, defUsings := curUsings
-          params := tparams, fd
-        }
         let prev := st.fnTmpls.getD canon []
+        let matchIdx? := prev.findIdx? fun old => sameRawFnTmplSig old.params tparams old.fd fd
+        let updated ← match matchIdx? with
+          | some idx =>
+            let old := prev[idx]!
+            if old.fd.body.isSome && fd.body.isSome then
+              throw s!"redefinition of function template '{canon}'"
+            else if fd.body.isSome then
+              let merged : FnTemplateDef := {
+                old with defNs := curNs, defUsings := curUsings, params := tparams, fd
+              }
+              pure (prev.set idx merged)
+            else
+              pure prev
+          | none =>
+            let ftd : FnTemplateDef := {
+              canonPath := canon, rawName := fd.name, defNs := curNs, defUsings := curUsings
+              params := tparams, fd, ovIdx := prev.length
+            }
+            pure (prev ++ [ftd])
         modify fun s => {
           s with
-          fnTmpls := s.fnTmpls.insert canon (prev ++ [ftd])
+          fnTmpls := s.fnTmpls.insert canon updated
           nsFnTmpls := insertNsMap s.nsFnTmpls nsKey fd.name canon
         }
     | .templateOutOfLineCtor tparams qc clsArgs ctor =>
@@ -1062,10 +1105,8 @@ mutual
       lazyClassMethods := s.lazyClassMethods.insert canonName lazyEntries
     }
     if !cdSub.templateMethods.isEmpty then
-      let ents := cdSub.templateMethods.map fun (mtps, md) => {
-        clsCanon := canonName, clsDefNs := td.defNs, clsDefUsings := clsUsings
-        clsLocalName := localName, tparams := mtps, md : MemberTmplEntry
-      }
+      let ents :=
+        buildMemberTmplEntries canonName td.defNs clsUsings localName cdSub.templateMethods
       modify fun s => { s with classTmplMethods := s.classTmplMethods.insert canonName ents }
     let mkMini (isC : Bool) (ps : List ParamDecl) : MiniTypeEnv :=
       mkClassMiniEnv td.defNs localName sel.cd.isUnion canonName normFields isC ps
@@ -1144,6 +1185,29 @@ mutual
     }
     pure res
 
+  /-- Check whether `sp.fd.params` matches `ftd.fd.params` after substituting `spCanon`. -/
+  private partial def fnSpecParamsMatch (ftd : FnTemplateDef) (spCanon : List CanonTemplateArg)
+      (sp : FnSpecDef) : MonoM Bool := do
+    let env := buildSubstEnvFromArgs ftd.params spCanon
+    match substFnDecl env ftd.fd with
+    | .error _ => pure false
+    | .ok fdSub =>
+      if fdSub.params.length != sp.fd.params.length then return false
+      let st ← get
+      for (pa, pb) in fdSub.params.zip sp.fd.params do
+        let rA : Except String QualType ← try
+          pure (.ok (← normalizeQualType ftd.defNs ftd.defUsings pa.ty true))
+        catch e => pure (.error e)
+        let rB : Except String QualType ← try
+          pure (.ok (← normalizeQualType sp.defNs sp.defUsings pb.ty true))
+        catch e => pure (.error e)
+        match rA, rB with
+        | .ok ta, .ok tb =>
+          if !constQualEq st.constEnv (stripTopValueConst ta) (stripTopValueConst tb) then
+            return false
+        | _, _ => return false
+      pure true
+
   /-- Find a matching explicit function template specialization for `ftd<canonArgs>`, rejecting
   duplicates. -/
   private partial def findExplicitFnSpec? (ftd : FnTemplateDef)
@@ -1163,7 +1227,7 @@ mutual
             sp.defNs sp.defUsings ftd.params rawSpArgs))
         catch err => pure (.error err)
         if let .ok spCanon := normRes then
-          if canonArgsEq spCanon canonArgs then
+          if canonArgsEq spCanon canonArgs && (← fnSpecParamsMatch ftd spCanon sp) then
             hits := hits ++ [sp]
       | none =>
         let spArgTys ← sp.fd.params.mapM fun p => do
@@ -1177,7 +1241,7 @@ mutual
             pure (.ok fin)
           catch err => pure (.error err)
           if let .ok spCanon := finRes then
-            if canonArgsEq spCanon canonArgs then
+            if canonArgsEq spCanon canonArgs && (← fnSpecParamsMatch ftd spCanon sp) then
               hits := hits ++ [sp]
     if hits.length > 1 then
       throw (s!"duplicate explicit specialization of function template '{ftd.canonPath}' " ++
@@ -1188,7 +1252,8 @@ mutual
   specializations first), with immediate `if constexpr` pruning before scanning its body. -/
   private partial def instantiateFnTemplate (ftd : FnTemplateDef)
       (canonArgs : List CanonTemplateArg) : MonoM (List String × String) := do
-    let localName := mangleTemplateInst ftd.rawName canonArgs
+    let baseLocal := mangleTemplateInst ftd.rawName canonArgs
+    let localName := if ftd.ovIdx == 0 then baseLocal else s!"{baseLocal}__ov{ftd.ovIdx}"
     let canonName := manglePath (ftd.defNs ++ [localName])
     let st0 ← get
     if let some cached := st0.instFnCache.get? canonName then
@@ -1202,8 +1267,9 @@ mutual
     if st0.totalInsts >= maxTotalInsts then
       throw s!"template instantiation count limit ({maxTotalInsts}) exceeded"
     let expSpec? ← findExplicitFnSpec? ftd canonArgs
+    let originPath := if ftd.ovIdx == 0 then ftd.canonPath else s!"{ftd.canonPath}#ov{ftd.ovIdx}"
     let reg' ← MonadExcept.ofExcept
-      (st0.mangleReg.checkAndRecord canonName ftd.canonPath canonArgs false)
+      (st0.mangleReg.checkAndRecord canonName originPath canonArgs false)
     modify fun s => {
       s with
       mangleReg := reg'
@@ -1262,7 +1328,8 @@ mutual
   /-- Instantiate a member function template on concrete/instantiated class `clsCanon`. -/
   private partial def instantiateMemberTemplate (ent : MemberTmplEntry)
       (canonArgs : List CanonTemplateArg) : MonoM String := do
-    let methInstName := mangleTemplateInst ent.md.name canonArgs
+    let baseMeth := mangleTemplateInst ent.md.name canonArgs
+    let methInstName := if ent.ovIdx == 0 then baseMeth else s!"{baseMeth}__ov{ent.ovIdx}"
     let st0 ← get
     let seenSet := st0.instMemberMethods.getD ent.clsCanon {}
     if seenSet.contains methInstName then

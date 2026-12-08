@@ -172,6 +172,8 @@ private def resolveStdArgClassMethod? (chk : CheckExprFn) (ctx : CheckCtx) (recv
     if !recv.isLVal then
       throw s!"cannot call mutating method '{clsCanon}::{meth}' on rvalue"
     ctx.checkNotFrozenExpr recv.expr
+  if isArrow && recv.expr == .thisExpr && !winner.isConst && !winner.isStatic then
+    ctx.checkNotFrozenVar "this"
   let mut paddedArgs : List TypedExpr := targs
   for p in winner.params.drop targs.length do
     let some defE := p.defaultVal | throw "internal error: missing default method argument"
@@ -187,7 +189,9 @@ private def resolveStdArgClassMethod? (chk : CheckExprFn) (ctx : CheckCtx) (recv
       | .ref inner => some (fnParamRefAbiAt ctx.sym winner.mangledName fullIdx inner)
       | _ => none
     let ce ← checkStdOrBaseCompat ctx.sym p.ty a s!"argument to '{clsCanon}::{meth}'" abi?
-    if !p.ty.isRef then classHooks.checkCopyable ctx p.ty
+    if !p.ty.isAnyRef then
+      checkValueInitMoveCopy ctx.sym p.ty a s!"argument to '{clsCanon}::{meth}'"
+      classHooks.checkCopyable ctx p.ty
     finalExprs := finalExprs ++ [ce]
   if winner.isStatic then
     pure (some {

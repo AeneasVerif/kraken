@@ -495,113 +495,129 @@ inductive CeFlow : Type
   | ret (val : Int)
   deriving BEq
 
+private def ceTopDeclNames (ss : List CppStmt) : List String :=
+  ss.filterMap fun
+    | .decl _ nm _ | .autoDecl _ nm _ | .ctorDecl _ nm _ => some nm
+    | _ => none
+
+private def cePopScopedLocals (outer after : Std.HashMap String ConstInt)
+    (declared : List String) : Std.HashMap String ConstInt :=
+  outer.toList.foldl (fun m (k, v) =>
+    m.insert k (if declared.contains k then v else after.getD k v)) {}
+
 mutual
-  /-- Evaluate a C++17 compile-time constant integer/boolean expression (including `constexpr`
-  function calls, `sizeof`, `offsetof`, `Enum::Item`, `Cls::CONST`, and local `constexpr` vars). -/
-  partial def evalConstexprFull (sym : SymbolTable) (ceFns : ConstexprFnTable)
-      (curNs : List String) (usings : ScopeUsings) (locals : Std.HashMap String Int)
-      (fuel : Nat := 2048) (e : CppExpr) : Except String Int := do
+  /-- Evaluate a C++17 compile-time constant integer/boolean expression with exact C++ width &
+  signedness (including `constexpr` function calls, `sizeof`, `offsetof`, `Enum::Item`,
+  `Cls::CONST`, and local `constexpr` vars). -/
+  partial def evalConstexprTyped (sym : SymbolTable) (ceFns : ConstexprFnTable)
+      (curNs : List String) (usings : ScopeUsings) (locals : Std.HashMap String ConstInt)
+      (fuel : Nat := 2048) (e : CppExpr) : Except String ConstInt := do
     if fuel == 0 then
       throw "constexpr evaluation exceeded step budget"
     match e with
-    | .intLit v _ _ => pure v
-    | .boolLit b => pure (if b then 1 else 0)
+    | .intLit v suf isDec => pure (constIntOfLit v suf isDec)
+    | .boolLit b => pure (constIntOfBool b)
     | .var nm =>
-      if let some v := locals.get? nm then pure v
+      if let some c := locals.get? nm then pure c
       else
         match ← resolveConstInScope sym curNs usings [nm] false with
-        | some (_, v) => pure v
+        | some (cty, v) => pure (constIntOfQualType sym cty v)
         | none => throw s!"'{nm}' is not a compile-time constant"
     | .qualVar path isG =>
+      let qk := String.intercalate "::" path
+      if !isG then
+        if let some c := locals.get? qk then return c
+      let fullQk := String.intercalate "::" (if isG then path else curNs ++ path)
+      if let some c := locals.get? fullQk then return c
       match ← resolveConstInScope sym curNs usings path isG with
-      | some (_, v) => pure v
+      | some (cty, v) => pure (constIntOfQualType sym cty v)
       | none =>
         throw s!"'{String.intercalate "::" path}' is not a compile-time constant"
-    | .cast ty sub | .staticCast ty sub =>
-      let v ← evalConstexprFull sym ceFns curNs usings locals (fuel - 1) sub
+    | .cast ty sub | .staticCast ty sub | .reinterpretCast ty sub =>
+      let c ← evalConstexprTyped sym ceFns curNs usings locals (fuel - 1) sub
       let rty := (resolveTypeInScope sym curNs usings ty).toOption.getD ty
-      pure (normalizeIntConstForTy sym rty v)
-    | .reinterpretCast _ sub =>
-      evalConstexprFull sym ceFns curNs usings locals (fuel - 1) sub
+      pure (constIntOfQualType sym rty c.val)
     | .sizeofTy ty =>
       let rty ← resolveTypeInScope sym curNs usings ty
       let c0ty ← qualTypeToLayoutC0Type sym rty
       let (sz, _) ← typeSizeAlign (buildCppLayoutEnv sym) c0ty
-      pure (Int.ofNat sz)
+      pure (constIntOfSignedBits false 64 (Int.ofNat sz))
     | .alignofTy ty =>
       let rty ← resolveTypeInScope sym curNs usings ty
       let c0ty ← qualTypeToLayoutC0Type sym rty
       let (_, al) ← typeSizeAlign (buildCppLayoutEnv sym) c0ty
-      pure (Int.ofNat al)
+      pure (constIntOfSignedBits false 64 (Int.ofNat al))
     | .sizeofExpr sub =>
-      evalCppConstInt sym curNs usings {} (.sizeofExpr sub)
+      evalCppConstTyped sym curNs usings {} (.sizeofExpr sub)
     | .offsetof ty fld =>
       let rty ← resolveTypeInScope sym curNs usings ty
       let c0ty ← qualTypeToLayoutC0Type sym rty
       let off ← fieldByteOffset (buildCppLayoutEnv sym) c0ty fld
-      pure (Int.ofNat off)
-    | .unary .pos sub => evalConstexprFull sym ceFns curNs usings locals (fuel - 1) sub
-    | .unary .neg sub =>
-      pure (-(← evalConstexprFull sym ceFns curNs usings locals (fuel - 1) sub))
-    | .unary .bitnot sub =>
-      let v ← evalConstexprFull sym ceFns curNs usings locals (fuel - 1) sub
-      pure (-(v + 1))
-    | .unary .lognot sub =>
-      let v ← evalConstexprFull sym ceFns curNs usings locals (fuel - 1) sub
-      pure (if v == 0 then 1 else 0)
+      pure (constIntOfSignedBits false 64 (Int.ofNat off))
+    | .unary op sub =>
+      evalConstIntUnary op (← evalConstexprTyped sym ceFns curNs usings locals (fuel - 1) sub)
     | .binary .logand a b =>
-      let va ← evalConstexprFull sym ceFns curNs usings locals (fuel - 1) a
-      if va == 0 then pure 0
+      let va ← evalConstexprTyped sym ceFns curNs usings locals (fuel - 1) a
+      if va.val == 0 then pure (constIntOfBool false)
       else
-        let vb ← evalConstexprFull sym ceFns curNs usings locals (fuel - 1) b
-        pure (if vb != 0 then 1 else 0)
+        let vb ← evalConstexprTyped sym ceFns curNs usings locals (fuel - 1) b
+        pure (constIntOfBool (vb.val != 0))
     | .binary .logor a b =>
-      let va ← evalConstexprFull sym ceFns curNs usings locals (fuel - 1) a
-      if va != 0 then pure 1
+      let va ← evalConstexprTyped sym ceFns curNs usings locals (fuel - 1) a
+      if va.val != 0 then pure (constIntOfBool true)
       else
-        let vb ← evalConstexprFull sym ceFns curNs usings locals (fuel - 1) b
-        pure (if vb != 0 then 1 else 0)
+        let vb ← evalConstexprTyped sym ceFns curNs usings locals (fuel - 1) b
+        pure (constIntOfBool (vb.val != 0))
     | .binary op a b =>
-      let va ← evalConstexprFull sym ceFns curNs usings locals (fuel - 1) a
-      let vb ← evalConstexprFull sym ceFns curNs usings locals (fuel - 1) b
-      evalCppConstBinOp op va vb
+      let ca ← evalConstexprTyped sym ceFns curNs usings locals (fuel - 1) a
+      let cb ← evalConstexprTyped sym ceFns curNs usings locals (fuel - 1) b
+      evalConstIntBinary op ca cb
     | .ternary c t f =>
-      let vc ← evalConstexprFull sym ceFns curNs usings locals (fuel - 1) c
-      if vc != 0 then evalConstexprFull sym ceFns curNs usings locals (fuel - 1) t
-      else evalConstexprFull sym ceFns curNs usings locals (fuel - 1) f
+      let vc ← evalConstexprTyped sym ceFns curNs usings locals (fuel - 1) c
+      let (chosen, other) := if vc.val != 0 then (t, f) else (f, t)
+      let res ← evalConstexprTyped sym ceFns curNs usings locals (fuel - 1) chosen
+      match evalConstexprTyped sym ceFns curNs usings locals (fuel - 1) other with
+      | .ok otherRes =>
+        if res.isBool && otherRes.isBool then pure res
+        else
+          let pr := res.promote
+          let po := otherRes.promote
+          let (cs, cw) := usualArithSignedBits pr.signed pr.bits po.signed po.bits
+          pure (constIntOfSignedBits cs cw pr.val)
+      | .error _ => pure res
     | .call fnPath isG args =>
       let some ent := lookupConstexprFn? sym ceFns curNs usings fnPath isG
         | throw s!"call to non-constexpr function '{String.intercalate "::" fnPath}'"
       if args.length > ent.params.length then
         throw s!"too many arguments to constexpr function '{ent.name}'"
-      let argVals ← args.mapM (evalConstexprFull sym ceFns curNs usings locals (fuel - 1))
+      let argVals ← args.mapM (evalConstexprTyped sym ceFns curNs usings locals (fuel - 1))
       let fnUsings := sym.activeUsings ent.curNs
-      let mut callLocs : Std.HashMap String Int := {}
+      let mut callLocs : Std.HashMap String ConstInt := {}
       for i in [:ent.params.length] do
         let p := ent.params[i]!
-        let rawV ← match argVals[i]? with
+        let rawC ← match argVals[i]? with
           | some av => pure av
           | none =>
             match p.defaultVal with
             | some defE =>
-              evalConstexprFull sym ceFns ent.curNs fnUsings callLocs (fuel - 1) defE
+              evalConstexprTyped sym ceFns ent.curNs fnUsings callLocs (fuel - 1) defE
             | none => throw s!"too few arguments to constexpr function '{ent.name}'"
         let rty := (resolveTypeInScope sym ent.curNs fnUsings p.ty).toOption.getD p.ty
         if let some pnm := p.name then
-          callLocs := callLocs.insert pnm (normalizeIntConstForTy sym rty rawV)
+          callLocs := callLocs.insert pnm (constIntOfQualType sym rty rawC.val)
       let (flow, _) ← evalCeStmtList sym ceFns ent.curNs fnUsings callLocs (fuel - 1) ent.body
       match flow with
       | .ret rv =>
         let rRet := (resolveTypeInScope sym ent.curNs fnUsings ent.retTy).toOption.getD ent.retTy
-        pure (normalizeIntConstForTy sym rRet rv)
+        pure (constIntOfQualType sym rRet rv)
       | _ => throw s!"constexpr function '{ent.name}' did not return a value"
     | other =>
       throw s!"expression is not a compile-time constant: {repr other}"
 
   private partial def evalCeStmtList (sym : SymbolTable) (ceFns : ConstexprFnTable)
-      (curNs : List String) (usings : ScopeUsings) (locals : Std.HashMap String Int)
+      (curNs : List String) (usings : ScopeUsings) (locals : Std.HashMap String ConstInt)
       (fuel : Nat) (stmts : List CppStmt) :
-      Except String (CeFlow × Std.HashMap String Int) := do
+      Except String (CeFlow × Std.HashMap String ConstInt) := do
     if fuel == 0 then throw "constexpr evaluation exceeded step budget"
     let mut cur := locals
     for s in stmts do
@@ -611,40 +627,48 @@ mutual
     pure (.next, cur)
 
   private partial def evalCeStmt (sym : SymbolTable) (ceFns : ConstexprFnTable)
-      (curNs : List String) (usings : ScopeUsings) (locals : Std.HashMap String Int)
-      (fuel : Nat) (s : CppStmt) : Except String (CeFlow × Std.HashMap String Int) := do
+      (curNs : List String) (usings : ScopeUsings) (locals : Std.HashMap String ConstInt)
+      (fuel : Nat) (s : CppStmt) : Except String (CeFlow × Std.HashMap String ConstInt) := do
     if fuel == 0 then throw "constexpr evaluation exceeded step budget"
+    let recastLocal (nm : String) (v : Int) : ConstInt :=
+      match locals.get? nm with
+      | some old =>
+        if old.isBool then constIntOfBool (v != 0)
+        else constIntOfSignedBits old.signed old.bits v
+      | none => constIntOfLit v .none true
     match s with
     | .empty | .usingStmt _ => pure (.next, locals)
     | .staticAssertStmt c msg =>
-      let vc ← evalConstexprFull sym ceFns curNs usings locals (fuel - 1) c
-      if vc == 0 then throw s!"static assertion failed: \"{msg}\""
+      let vc ← evalConstexprTyped sym ceFns curNs usings locals (fuel - 1) c
+      if vc.val == 0 then throw s!"static assertion failed: \"{msg}\""
       pure (.next, locals)
     | .block ss =>
       let (fl, after) ← evalCeStmtList sym ceFns curNs usings locals (fuel - 1) ss
-      let kept := locals.toList.foldl (fun m (k, v) => m.insert k (after.getD k v)) {}
-      pure (fl, kept)
+      pure (fl, cePopScopedLocals locals after (ceTopDeclNames ss))
     | .decl ty nm (.expr e) =>
-      let v ← evalConstexprFull sym ceFns curNs usings locals (fuel - 1) e
+      let c ← evalConstexprTyped sym ceFns curNs usings locals (fuel - 1) e
       let rty := (resolveTypeInScope sym curNs usings ty).toOption.getD ty
-      pure (.next, locals.insert nm (normalizeIntConstForTy sym rty v))
-    | .decl _ nm .zeroInit =>
-      pure (.next, locals.insert nm 0)
+      pure (.next, locals.insert nm (constIntOfQualType sym rty c.val))
+    | .decl ty nm .zeroInit =>
+      let rty := (resolveTypeInScope sym curNs usings ty).toOption.getD ty
+      pure (.next, locals.insert nm (constIntOfQualType sym rty 0))
     | .autoDecl _ nm e =>
-      let v ← evalConstexprFull sym ceFns curNs usings locals (fuel - 1) e
-      pure (.next, locals.insert nm v)
+      let c ← evalConstexprTyped sym ceFns curNs usings locals (fuel - 1) e
+      pure (.next, locals.insert nm c)
     | .assign (.var nm) op? rhs =>
-      let rv ← evalConstexprFull sym ceFns curNs usings locals (fuel - 1) rhs
+      let rc ← evalConstexprTyped sym ceFns curNs usings locals (fuel - 1) rhs
       let nv ← match op? with
-        | none => pure rv
-        | some bop => evalCppConstBinOp bop (locals.getD nm 0) rv
-      pure (.next, locals.insert nm nv)
+        | none => pure rc.val
+        | some bop =>
+          let prev := locals.getD nm (constIntOfSignedBits true 32 0)
+          pure (← evalConstIntBinary bop prev rc).val
+      pure (.next, locals.insert nm (recastLocal nm nv))
     | .incDec (.var nm) isInc =>
-      let prev := locals.getD nm 0
-      pure (.next, locals.insert nm (if isInc then prev + 1 else prev - 1))
+      let prev := (locals.getD nm (constIntOfSignedBits true 32 0)).val
+      pure (.next, locals.insert nm (recastLocal nm (if isInc then prev + 1 else prev - 1)))
     | .ifStmt c t e? | .ifConstexprStmt c t e? =>
-      let vc ← evalConstexprFull sym ceFns curNs usings locals (fuel - 1) c
-      if vc != 0 then evalCeStmt sym ceFns curNs usings locals (fuel - 1) t
+      let vc ← evalConstexprTyped sym ceFns curNs usings locals (fuel - 1) c
+      if vc.val != 0 then evalCeStmt sym ceFns curNs usings locals (fuel - 1) t
       else match e? with
         | some e => evalCeStmt sym ceFns curNs usings locals (fuel - 1) e
         | none => pure (.next, locals)
@@ -653,8 +677,8 @@ mutual
       let mut bud := fuel
       while bud > 0 do
         bud := bud - 1
-        let vc ← evalConstexprFull sym ceFns curNs usings cur bud c
-        if vc == 0 then return (.next, cur)
+        let vc ← evalConstexprTyped sym ceFns curNs usings cur bud c
+        if vc.val == 0 then return (.next, cur)
         let (fl, next) ← evalCeStmt sym ceFns curNs usings cur bud b
         cur := next
         match fl with
@@ -673,10 +697,14 @@ mutual
         | .brk => return (.next, cur)
         | .ret rv => return (.ret rv, cur)
         | .next | .cont =>
-          let vc ← evalConstexprFull sym ceFns curNs usings cur bud c
-          if vc == 0 then return (.next, cur)
+          let vc ← evalConstexprTyped sym ceFns curNs usings cur bud c
+          if vc.val == 0 then return (.next, cur)
       throw "constexpr do-while loop exceeded step budget"
     | .forStmt i? c? st? b =>
+      let initDecls := match i? with
+        | some (.block ss) => ceTopDeclNames ss
+        | some initS => ceTopDeclNames [initS]
+        | none => []
       let (_, cur0) ← match i? with
         | some initS => evalCeStmt sym ceFns curNs usings locals (fuel - 1) initS
         | none => pure (.next, locals)
@@ -685,12 +713,12 @@ mutual
       while bud > 0 do
         bud := bud - 1
         if let some ce := c? then
-          let vc ← evalConstexprFull sym ceFns curNs usings cur bud ce
-          if vc == 0 then return (.next, cur)
+          let vc ← evalConstexprTyped sym ceFns curNs usings cur bud ce
+          if vc.val == 0 then return (.next, cePopScopedLocals locals cur initDecls)
         let (fl, next1) ← evalCeStmt sym ceFns curNs usings cur bud b
         match fl with
-        | .brk => return (.next, locals)
-        | .ret rv => return (.ret rv, locals)
+        | .brk => return (.next, cePopScopedLocals locals next1 initDecls)
+        | .ret rv => return (.ret rv, cePopScopedLocals locals next1 initDecls)
         | .next | .cont =>
           let (_, next2) ← match st? with
             | some stS => evalCeStmt sym ceFns curNs usings next1 bud stS
@@ -698,15 +726,18 @@ mutual
           cur := next2
       throw "constexpr for loop exceeded step budget"
     | .switchStmt scrut arms =>
-      let sv ← evalConstexprFull sym ceFns curNs usings locals (fuel - 1) scrut
+      let sc ← evalConstexprTyped sym ceFns curNs usings locals (fuel - 1) scrut
+      let sv := sc.val
       let mut hitIdx? : Option Nat := none
       let mut defIdx? : Option Nat := none
       for k in [:arms.length] do
         let arm := arms[k]!
         if arm.hasDefault && defIdx?.isNone then defIdx? := some k
         for ve in arm.vals do
-          let av ← evalConstexprFull sym ceFns curNs usings locals (fuel - 1) ve
-          if av == sv && hitIdx?.isNone then hitIdx? := some k
+          let av ← evalConstexprTyped sym ceFns curNs usings locals (fuel - 1) ve
+          let avNorm := if sc.isBool then (if av.val != 0 then 1 else 0)
+            else normConstSignedBits sc.signed sc.bits av.val
+          if avNorm == sv && hitIdx?.isNone then hitIdx? := some k
       let some startIdx := hitIdx?.orElse (fun () => defIdx?) | return (.next, locals)
       let mut cur := locals
       for k in [startIdx:arms.length] do
@@ -721,17 +752,26 @@ mutual
     | .breakStmt => pure (.brk, locals)
     | .continueStmt => pure (.cont, locals)
     | .retStmt [e] =>
-      let v ← evalConstexprFull sym ceFns curNs usings locals (fuel - 1) e
-      pure (.ret v, locals)
+      let c ← evalConstexprTyped sym ceFns curNs usings locals (fuel - 1) e
+      pure (.ret c.val, locals)
     | other =>
       throw s!"unsupported statement in constexpr function evaluation: {repr other}"
 end
 
+/-- Evaluate a C++17 compile-time constant integer/boolean expression (including `constexpr`
+function calls, `sizeof`, `offsetof`, `Enum::Item`, `Cls::CONST`, and local `constexpr` vars). -/
+partial def evalConstexprFull (sym : SymbolTable) (ceFns : ConstexprFnTable)
+    (curNs : List String) (usings : ScopeUsings) (locals : Std.HashMap String Int)
+    (fuel : Nat := 2048) (e : CppExpr) : Except String Int := do
+  let typedLocs := locals.toList.foldl (fun m (k, v) =>
+    m.insert k (constIntOfLit v .none true)) ({} : Std.HashMap String ConstInt)
+  pure (← evalConstexprTyped sym ceFns curNs usings typedLocs fuel e).val
+
 /-- Pre-Mangle constant folding for top-level/class `constexpr` initializers, `enum` items, and
 top-level `static_assert`s that invoke `constexpr` helper functions. -/
 private partial def foldPreMangleDecls (ceFns : ConstexprFnTable) (curNs : List String)
-    (knownConsts : Std.HashMap String Int) (decls : List CppDecl) :
-    List CppDecl × Std.HashMap String Int := Id.run do
+    (knownConsts : Std.HashMap String ConstInt) (decls : List CppDecl) :
+    List CppDecl × Std.HashMap String ConstInt := Id.run do
   let dummySym : SymbolTable := {}
   let mut consts := knownConsts
   let mut out : List CppDecl := []
@@ -739,22 +779,22 @@ private partial def foldPreMangleDecls (ceFns : ConstexprFnTable) (curNs : List 
     match d with
     | .namespaceDecl p inner =>
       let (inner', c') := foldPreMangleDecls ceFns (curNs ++ p) consts inner
-      consts := c'
+      -- Keep qualified symbols from `inner` without leaking inner unqualified names outward
+      consts := c'.toList.foldl (fun m (k, v) =>
+        if k.contains ':' then m.insert k v else m) consts
       out := out ++ [.namespaceDecl p inner']
     | .externCDecl inner =>
       let (inner', c') := foldPreMangleDecls ceFns curNs consts inner
       consts := c'
       out := out ++ [.externCDecl inner']
     | .constexprDecl cd =>
-      match evalConstexprFull dummySym ceFns curNs {} consts 1024 cd.init with
-      | .ok v =>
-        let normV := match cd.ty.ty with
-          | .bool | .int _ _ => normalizeIntConstForTy dummySym cd.ty v
-          | _ => v
+      match evalConstexprTyped dummySym ceFns curNs {} consts 1024 cd.init with
+      | .ok cVal =>
+        let typedC := constIntOfQualType dummySym cd.ty cVal.val
         let qk := String.intercalate "::" (curNs ++ [cd.name])
-        consts := consts.insert cd.name normV |>.insert qk normV
+        consts := consts.insert cd.name typedC |>.insert qk typedC
         let newInit := match cd.ty.ty with
-          | .bool | .int _ _ => mkConstLiteralExpr dummySym cd.ty normV
+          | .bool | .int _ _ => mkConstLiteralExpr dummySym cd.ty typedC.val
           | _ => cd.init
         out := out ++ [.constexprDecl { cd with init := newInit }]
       | .error _ =>
@@ -766,22 +806,26 @@ private partial def foldPreMangleDecls (ceFns : ConstexprFnTable) (curNs : List 
       for it in ed.items do
         match it.val with
         | some ve =>
-          match evalConstexprFull dummySym ceFns curNs {} consts 1024 ve with
-          | .ok vRaw =>
-            let v := match baseQt.ty with
-              | .bool | .int _ _ => normalizeIntConstForTy dummySym baseQt vRaw
-              | _ => vRaw
+          match evalConstexprTyped dummySym ceFns curNs {} consts 1024 ve with
+          | .ok cRaw =>
+            let typedC := constIntOfQualType dummySym baseQt cRaw.val
+            let v := typedC.val
             nextV := v + 1
-            if !ed.isScoped then consts := consts.insert it.name v
-            if let some enm := ed.name then consts := consts.insert s!"{enm}::{it.name}" v
+            if !ed.isScoped then consts := consts.insert it.name typedC
+            if let some enm := ed.name then
+              let qk := String.intercalate "::" (curNs ++ [enm, it.name])
+              consts := consts.insert s!"{enm}::{it.name}" typedC |>.insert qk typedC
             items' := items' ++ [{ it with val := some (mkConstLiteralExpr dummySym baseQt v) }]
           | .error _ =>
             items' := items' ++ [it]
         | none =>
-          let v := nextV
+          let typedC := constIntOfQualType dummySym baseQt nextV
+          let v := typedC.val
           nextV := v + 1
-          if !ed.isScoped then consts := consts.insert it.name v
-          if let some enm := ed.name then consts := consts.insert s!"{enm}::{it.name}" v
+          if !ed.isScoped then consts := consts.insert it.name typedC
+          if let some enm := ed.name then
+            let qk := String.intercalate "::" (curNs ++ [enm, it.name])
+            consts := consts.insert s!"{enm}::{it.name}" typedC |>.insert qk typedC
           items' := items' ++ [it]
       out := out ++ [.enumDecl { ed with items := items' }]
     | .classDecl cd =>
@@ -791,13 +835,13 @@ private partial def foldPreMangleDecls (ceFns : ConstexprFnTable) (curNs : List 
         let mut clsLocs := consts
         let mut cConsts : List ConstexprDecl := []
         for c in cd.consts do
-          match evalConstexprFull dummySym ceFns curNs {} clsLocs 1024 c.init with
-          | .ok vRaw =>
-            let v := match c.ty.ty with
-              | .bool | .int _ _ => normalizeIntConstForTy dummySym c.ty vRaw
-              | _ => vRaw
-            clsLocs := clsLocs.insert c.name v
-            consts := consts.insert s!"{cd.name}::{c.name}" v
+          match evalConstexprTyped dummySym ceFns curNs {} clsLocs 1024 c.init with
+          | .ok cRaw =>
+            let typedC := constIntOfQualType dummySym c.ty cRaw.val
+            let v := typedC.val
+            clsLocs := clsLocs.insert c.name typedC
+            let qk := String.intercalate "::" (curNs ++ [cd.name, c.name])
+            consts := consts.insert s!"{cd.name}::{c.name}" typedC |>.insert qk typedC
             let newInit := match c.ty.ty with
               | .bool | .int _ _ => mkConstLiteralExpr dummySym c.ty v
               | _ => c.init
@@ -806,9 +850,9 @@ private partial def foldPreMangleDecls (ceFns : ConstexprFnTable) (curNs : List 
             cConsts := cConsts ++ [c]
         out := out ++ [.classDecl { cd with consts := cConsts }]
     | .staticAssert c msg =>
-      match evalConstexprFull dummySym ceFns curNs {} consts 1024 c with
-      | .ok v =>
-        if v != 0 then out := out ++ [.staticAssert (.intLit 1 .none true) msg]
+      match evalConstexprTyped dummySym ceFns curNs {} consts 1024 c with
+      | .ok vc =>
+        if vc.val != 0 then out := out ++ [.staticAssert (.intLit 1 .none true) msg]
         else out := out ++ [.staticAssert (.intLit 0 .none true) msg]
       | .error _ =>
         out := out ++ [d]
@@ -967,13 +1011,15 @@ mutual
       let (b', _) ← pruneStmt sym ceFns curNs usings (constLocs.erase v) b
       pure (.rangeFor ty v r b', constLocs)
     | .switchStmt scrut arms =>
+      let typedLocs := constLocs.toList.foldl (fun m (k, v) =>
+        m.insert k (constIntOfLit v .none true)) ({} : Std.HashMap String ConstInt)
       let arms' ← arms.mapM fun arm => do
         let vals' := arm.vals.map fun ce =>
-          match evalConstexprFull sym ceFns curNs usings constLocs 2048 ce with
-          | .ok v =>
+          match evalConstexprTyped sym ceFns curNs usings typedLocs 2048 ce with
+          | .ok cVal =>
             match ce with
             | .qualVar _ _ => ce -- preserve scoped `Enum::Item` for strong enum typechecking!
-            | _ => .intLit v .none true
+            | _ => mkConstLiteralExpr sym (qualTypeOfConstInt cVal) cVal.val
           | .error _ => ce
         let (body', _) ← pruneStmtList sym ceFns curNs usings constLocs arm.body
         pure { arm with vals := vals', body := body' }

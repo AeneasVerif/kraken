@@ -121,6 +121,7 @@ structure FnTemplateDef where
   defUsings : ScopeUsings
   params : List TemplateParam
   fd : FnDecl
+  ovIdx : Nat := 0
   deriving Inhabited
 
 /-- Explicit function template specialization (`template<> Ret fn<Args...>(...)`). -/
@@ -140,6 +141,7 @@ structure MemberTmplEntry where
   clsLocalName : String
   tparams : List TemplateParam
   md : MethodDecl
+  ovIdx : Nat := 0
   deriving Inhabited
 
 /-- Deferred regular class-template method instantiated lazily on first call (or on
