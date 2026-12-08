@@ -17,7 +17,7 @@ import LeanQbe.T.WPLemmas
 # Universal Pure-Bytecode `FastInterpRealization` (`LeanQbe.T.FastInterp.Realization`)
 
 Pure-bytecode verified execution realization (`Type 0`, `<= std3`, `0` custom axioms,
-`0` `LeanQbeNative`, `0` `mmap`, `0` ISA, `0` `Lean` meta imports) for any extern-free
+`0` `LeanQbeNative`, `0` `JIT` code-mapping, `0` ISA, `0` `Lean` meta imports) for any extern-free
 `U : QbeUnit`:
 1. `FiCompileOpts`, `compileAutoPar`, `buildProgFnIndex`, `FastInterpRealization U`, and
    `FastInterpRealization.compile`: compiles, slot-allocates (`slotAllocPar`), fuses (`fusePar`),

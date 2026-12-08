@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
-public import LeanQbe.T.Wasm.Contract
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
@@ -15,17 +14,15 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 /-!
 # `framecalc` standard module: `SliceCarve`
 
-Generic N-slice fixed-stride `region` carving/collapsing and `WasmMemInv` linear-memory window
-focus/re-merge combinators (`<= std3`):
+Generic N-slice fixed-stride `region` carving/collapsing, 3-way window carving, and
+variable-stride `regionSeq` splitting/merging (`<= std3`):
 * `array32Slices` / `array64Slices` with `region_carve_array32_n`, `array32Slices_collapse_region`,
   `region_carve_array64_n`, `array64Slices_collapse_region`, plus concrete 7-slice / 6-slice+tail
   workspace helpers (`region_carve_array32_7`, `region_collapse_array32_6_tail`,
   `region_collapse_array32_7`).
-* Generic 3-way `region` window carve/merge (`region_carve_window_bytes`,
-  `region_merge_window_bytes`).
-* `WasmMemInv` window carving and re-merging for `bytes`, `array (t := i32)`, and `array64`
-  (`wasmMemInv_carve_bytes`, `wasmMemInv_merge_bytes`, `wasmMemInv_carve_array32`,
-  `wasmMemInv_merge_array32`, `wasmMemInv_carve_array64`, `wasmMemInv_merge_array64`).
+* Generic 3-way `region` window carve/merge (`region_carve_window`, `region_merge_window`).
+* Variable-stride contiguous `regionSeq` splitting and merging (`regionSeq_eq_region`,
+  `region_split_many`, `region_merge_many`, `regionSeq_to_region`).
 -/
 
 set_option autoImplicit false
@@ -36,7 +33,6 @@ namespace LeanQbe.T.FC.SliceCarve
 open Std Std.ExtHashMap LeanQbe.T
 open LeanQbe.T.FC
 open LeanQbe.T.FC.RegionBytes
-open LeanQbe.T.Wasm
 
 /-! ## 1. Generic N-Slice Fixed-Stride `array (t := i32)` & `array64` Carve / Collapse -/
 
@@ -321,7 +317,7 @@ public theorem region_collapse_array32_7 {p : BitVec 64} {cnt tailRem : Nat}
     framecalc using hm
   exact array32Slices_collapse_region (wss := [w0, w1, w2, w3, w4, w5, w6]) hlens hfit hmS
 
-/-! ## 3. Generic 3-Way `region` & `WasmMemInv` Window Carving / Re-Merging -/
+/-! ## 3. Generic 3-Way `region` Window Carving / Re-Merging -/
 
 /-- Carve a `[off, off + len)` `region` window out of `(region base cap ⋆ R) m`. -/
 public theorem region_carve_window {base : BitVec 64} {off len cap : Nat}
@@ -354,148 +350,6 @@ public theorem region_merge_window {base : BitVec 64} {off len cap : Nat}
   have hm2 : ((region base off ⋆ region (base + BitVec.ofNat 64 off) (cap - off)) ⋆ R) m := by
     framecalc using hm1
   rwa [region_merge_of_sum rfl (by omega : off + (cap - off) = cap) hcap] at hm2
-
-/-- Carve a `[off, off + len)` `bytes` window out of
-`WasmMemInv true vmCtx memBase memLen memCap R`. -/
-public theorem wasmMemInv_carve_bytes {vmCtx memBase memLen memCap : BitVec 64}
-    {off len : Nat} {R : Mem 64 → Prop} {m : Mem 64}
-    (hfit : off + len ≤ memCap.toNat)
-    (hm : WasmMemInv true vmCtx memBase memLen memCap R m) :
-    memLen.toNat ≤ memCap.toNat ∧
-    ∃ bs : List UInt8, bs.length = len ∧
-      (bytes (memBase + BitVec.ofNat 64 off) bs ⋆
-        (region memBase off ⋆
-         region (memBase + BitVec.ofNat 64 (off + len)) (memCap.toNat - (off + len)) ⋆
-         cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
-         cell64 (vmCtx + 16#64) memCap ⋆ R)) m := by
-  have hcap : memCap.toNat ≤ 2 ^ 64 := Nat.le_of_lt memCap.isLt
-  rcases hm with ⟨hLenCap, hmSep⟩
-  have hmF : (region memBase memCap.toNat ⋆
-      (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
-       cell64 (vmCtx + 16#64) memCap ⋆ R)) m := by
-    framecalc using hmSep
-  have hmW := region_carve_window hfit hcap hmF
-  rcases sep_iff.mp hmW with ⟨mL, mR, hun, hd, hReg, hRest⟩
-  obtain ⟨bs, hbs, hb⟩ := hReg
-  refine ⟨hLenCap, bs, hbs, ?_⟩
-  have hmJ := sep_iff.mpr ⟨mL, mR, hun, hd, hb.symm, hRest⟩
-  framecalc using hmJ
-
-/-- Carve a `[off, off + 4 * words)` `array (t := i32)` window out of `WasmMemInv true ...`. -/
-public theorem wasmMemInv_carve_array32 {vmCtx memBase memLen memCap : BitVec 64}
-    {off words : Nat} {R : Mem 64 → Prop} {m : Mem 64}
-    (hfit : off + 4 * words ≤ memCap.toNat)
-    (hm : WasmMemInv true vmCtx memBase memLen memCap R m) :
-    memLen.toNat ≤ memCap.toNat ∧
-    ∃ ws : List (BitVec 32), ws.length = words ∧
-      (array (t := i32) (memBase + BitVec.ofNat 64 off) ws ⋆
-        (region memBase off ⋆
-         region (memBase + BitVec.ofNat 64 (off + 4 * words)) (memCap.toNat - (off + 4 * words)) ⋆
-         cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
-         cell64 (vmCtx + 16#64) memCap ⋆ R)) m := by
-  have hcap : memCap.toNat ≤ 2 ^ 64 := Nat.le_of_lt memCap.isLt
-  rcases hm with ⟨hLenCap, hmSep⟩
-  have hmF : (region memBase memCap.toNat ⋆
-      (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
-       cell64 (vmCtx + 16#64) memCap ⋆ R)) m := by
-    framecalc using hmSep
-  have hmW := region_carve_window hfit hcap hmF
-  rcases sep_iff.mp hmW with ⟨mL, mR, hun, hd, hReg, hRest⟩
-  obtain ⟨ws, hws, hArr⟩ := region_to_array_i32 words (by omega) hReg
-  refine ⟨hLenCap, ws, hws, ?_⟩
-  have hmJ := sep_iff.mpr ⟨mL, mR, hun, hd, hArr, hRest⟩
-  framecalc using hmJ
-
-/-- Carve a `[off, off + 8 * words)` `array64` window out of `WasmMemInv true ...`. -/
-public theorem wasmMemInv_carve_array64 {vmCtx memBase memLen memCap : BitVec 64}
-    {off words : Nat} {R : Mem 64 → Prop} {m : Mem 64}
-    (hfit : off + 8 * words ≤ memCap.toNat)
-    (hm : WasmMemInv true vmCtx memBase memLen memCap R m) :
-    memLen.toNat ≤ memCap.toNat ∧
-    ∃ ws : List (BitVec 64), ws.length = words ∧
-      (array64 (memBase + BitVec.ofNat 64 off) ws ⋆
-        (region memBase off ⋆
-         region (memBase + BitVec.ofNat 64 (off + 8 * words)) (memCap.toNat - (off + 8 * words)) ⋆
-         cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
-         cell64 (vmCtx + 16#64) memCap ⋆ R)) m := by
-  have hcap : memCap.toNat ≤ 2 ^ 64 := Nat.le_of_lt memCap.isLt
-  rcases hm with ⟨hLenCap, hmSep⟩
-  have hmF : (region memBase memCap.toNat ⋆
-      (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
-       cell64 (vmCtx + 16#64) memCap ⋆ R)) m := by
-    framecalc using hmSep
-  have hmW := region_carve_window hfit hcap hmF
-  rcases sep_iff.mp hmW with ⟨mL, mR, hun, hd, hReg, hRest⟩
-  obtain ⟨ws, hws, hArr⟩ := region_to_array64_len words (by omega) hReg
-  refine ⟨hLenCap, ws, hws, ?_⟩
-  have hmJ := sep_iff.mpr ⟨mL, mR, hun, hd, hArr, hRest⟩
-  framecalc using hmJ
-
-/-- Re-merge a `bytes` window back into `WasmMemInv true ...`. -/
-public theorem wasmMemInv_merge_bytes {vmCtx memBase memLen memCap : BitVec 64}
-    {off len : Nat} {bs : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
-    (hLenCap : memLen.toNat ≤ memCap.toNat)
-    (hfit : off + len ≤ memCap.toNat) (hbs : bs.length = len)
-    (hm : (bytes (memBase + BitVec.ofNat 64 off) bs ⋆
-        (region memBase off ⋆
-         region (memBase + BitVec.ofNat 64 (off + len)) (memCap.toNat - (off + len)) ⋆
-         cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
-         cell64 (vmCtx + 16#64) memCap ⋆ R)) m) :
-    WasmMemInv true vmCtx memBase memLen memCap R m := by
-  have hcap : memCap.toNat ≤ 2 ^ 64 := Nat.le_of_lt memCap.isLt
-  have hmReg : (region (memBase + BitVec.ofNat 64 off) len ⋆
-      (region memBase off ⋆
-       region (memBase + BitVec.ofNat 64 (off + len)) (memCap.toNat - (off + len)) ⋆
-       (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
-        cell64 (vmCtx + 16#64) memCap ⋆ R))) m := by
-    have hm' := sep_mono (fun _ h => hbs ▸ bytes_to_region h) hm
-    framecalc using hm'
-  have hmM := region_merge_window hfit hcap hmReg
-  exact ⟨hLenCap, by framecalc using hmM⟩
-
-/-- Re-merge an `array (t := i32)` window back into `WasmMemInv true ...`. -/
-public theorem wasmMemInv_merge_array32 {vmCtx memBase memLen memCap : BitVec 64}
-    {off words : Nat} {ws : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
-    (hLenCap : memLen.toNat ≤ memCap.toNat)
-    (hfit : off + 4 * words ≤ memCap.toNat) (hws : ws.length = words)
-    (hm : (array (t := i32) (memBase + BitVec.ofNat 64 off) ws ⋆
-        (region memBase off ⋆
-         region (memBase + BitVec.ofNat 64 (off + 4 * words)) (memCap.toNat - (off + 4 * words)) ⋆
-         cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
-         cell64 (vmCtx + 16#64) memCap ⋆ R)) m) :
-    WasmMemInv true vmCtx memBase memLen memCap R m := by
-  have hcap : memCap.toNat ≤ 2 ^ 64 := Nat.le_of_lt memCap.isLt
-  have hmReg : (region (memBase + BitVec.ofNat 64 off) (4 * words) ⋆
-      (region memBase off ⋆
-       region (memBase + BitVec.ofNat 64 (off + 4 * words)) (memCap.toNat - (off + 4 * words)) ⋆
-       (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
-        cell64 (vmCtx + 16#64) memCap ⋆ R))) m := by
-    simpa only [sep_assoc] using
-      sep_mono (fun _ h => array_i32_to_region_len hws (by omega) h) hm
-  have hmM := region_merge_window hfit hcap hmReg
-  exact ⟨hLenCap, by framecalc using hmM⟩
-
-/-- Re-merge an `array64` window back into `WasmMemInv true ...`. -/
-public theorem wasmMemInv_merge_array64 {vmCtx memBase memLen memCap : BitVec 64}
-    {off words : Nat} {ws : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
-    (hLenCap : memLen.toNat ≤ memCap.toNat)
-    (hfit : off + 8 * words ≤ memCap.toNat) (hws : ws.length = words)
-    (hm : (array64 (memBase + BitVec.ofNat 64 off) ws ⋆
-        (region memBase off ⋆
-         region (memBase + BitVec.ofNat 64 (off + 8 * words)) (memCap.toNat - (off + 8 * words)) ⋆
-         cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
-         cell64 (vmCtx + 16#64) memCap ⋆ R)) m) :
-    WasmMemInv true vmCtx memBase memLen memCap R m := by
-  have hcap : memCap.toNat ≤ 2 ^ 64 := Nat.le_of_lt memCap.isLt
-  have hmReg : (region (memBase + BitVec.ofNat 64 off) (8 * words) ⋆
-      (region memBase off ⋆
-       region (memBase + BitVec.ofNat 64 (off + 8 * words)) (memCap.toNat - (off + 8 * words)) ⋆
-       (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
-        cell64 (vmCtx + 16#64) memCap ⋆ R))) m := by
-    simpa only [sep_assoc] using
-      sep_mono (fun _ h => array64_to_region_len hws (by omega) h) hm
-  have hmM := region_merge_window hfit hcap hmReg
-  exact ⟨hLenCap, by framecalc using hmM⟩
 
 /-! ## 4. Variable-Stride Contiguous `regionSeq` Splitting & Merging -/
 
