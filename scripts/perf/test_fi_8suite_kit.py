@@ -85,20 +85,38 @@ class TestStageFi8SuiteKit(unittest.TestCase):
         self.assertEqual(stg_fi.resolve_vm_opt_mode("x86_64", "raw"), "raw")
         self.assertEqual(stg_fi.resolve_vm_opt_mode("aarch64", "raw"), "raw")
 
+        portable_a64 = ["-march=armv8.2-a+lse", "-mtune=neoverse-v2"]
+        self.assertEqual(stg_fi.resolve_vm_flags("aarch64", "auto"), portable_a64)
         a64_raw = stg_fi.resolve_vm_flags("aarch64", "auto", "neoverse-v2")
-        self.assertEqual(a64_raw, ["-mcpu=neoverse-v2"])
+        self.assertEqual(a64_raw, portable_a64)
         x64_raw = stg_fi.resolve_vm_flags("x86_64", "auto", "neoverse-v2")
         self.assertEqual(x64_raw, [])
 
         a64_legacy = stg_fi.resolve_vm_flags("aarch64", "auto", "neoverse-v2", vm_engine="threaded256")
-        self.assertIn("-mcpu=neoverse-v2", a64_legacy)
+        self.assertEqual(a64_legacy[:2], portable_a64)
+        self.assertNotIn("-mcpu=neoverse-v2", a64_legacy)
         self.assertIn("-tail-dup-placement-threshold=12", a64_legacy)
         self.assertNotIn("-enable-tail-merge=false", a64_legacy)
 
         x64_legacy = stg_fi.resolve_vm_flags("x86_64", "auto", "neoverse-v2", vm_engine="threaded256")
         self.assertNotIn("-mcpu=neoverse-v2", x64_legacy)
+        self.assertNotIn("-march=armv8.2-a+lse", x64_legacy)
         self.assertIn("-enable-tail-merge=false", x64_legacy)
         self.assertIn("-tail-dup-placement-threshold=12", x64_legacy)
+
+    def test_arm64_target_flags_portable_and_override(self) -> None:
+        portable_a64 = ["-march=armv8.2-a+lse", "-mtune=neoverse-v2"]
+        for mcpu in ("portable", "armv8.2-a+lse", "neoverse-v2"):
+            self.assertEqual(stg_fi.resolve_arm64_target_flags("aarch64", mcpu), portable_a64)
+            self.assertEqual(stg_fi.resolve_arm64_target_flags("x86_64", mcpu), [])
+
+        self.assertEqual(stg_fi.resolve_arm64_target_flags("aarch64", "neoverse-n1"), ["-mcpu=neoverse-n1"])
+        self.assertEqual(stg_fi.resolve_vm_flags("aarch64", "auto", "neoverse-n1"), ["-mcpu=neoverse-n1"])
+        self.assertEqual(stg_fi.resolve_vm_flags("aarch64", "o3", ""), [])
+        self.assertEqual(
+            stg_fi.resolve_vm_flags("aarch64", "fi6", "neoverse-v2"),
+            [*portable_a64, *stg_fi.FI6_TAILDUP_FLAGS],
+        )
 
     def test_elf_static_verification_dual_arch(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -140,10 +158,23 @@ class TestStageFi8SuiteKit(unittest.TestCase):
         self.assertTrue(doc["unmodified_leanc_c"])
         self.assertFalse(doc["opt_pack64_c_invoked"])
         self.assertEqual(doc["vm_opt_modes"], {"x86_64": "raw", "aarch64": "raw"})
-        self.assertEqual(doc["vm_flags"], {"x86_64": [], "aarch64": ["-mcpu=neoverse-v2"]})
+        portable_a64 = ["-march=armv8.2-a+lse", "-mtune=neoverse-v2"]
+        self.assertEqual(doc["vm_flags"], {"x86_64": [], "aarch64": portable_a64})
         self.assertEqual(doc["arches"], ["x86_64", "aarch64"])
         self.assertEqual(doc["workloads_count"], 29)
         self.assertEqual(len(doc["p64_stems"]), 9)
+
+        for mcpu_arg, exp_a64 in [
+            ("neoverse-v2", portable_a64),
+            ("neoverse-n1", ["-mcpu=neoverse-n1"]),
+        ]:
+            ov = subprocess.run(
+                [sys.executable, "-B", str(PERF_DIR / "stage_fi_8suite_static.py"),
+                 "--arch", "both", "--arm64-mcpu", mcpu_arg, "--dry-run"],
+                capture_output=True, text=True, check=True,
+            )
+            ov_doc = json.loads(ov.stdout)
+            self.assertEqual(ov_doc["vm_flags"], {"x86_64": [], "aarch64": exp_a64})
 
         # Verify importing & running `stage_fi_8suite_static` in default `raw` mode never loads `opt_pack64_c`
         iso = subprocess.run(
