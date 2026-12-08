@@ -519,22 +519,21 @@ private def scanLoopTree (I : Isa) (elide : Trie Bool) (dest : Trie I.Loc)
       if elide.getD ip false then cands
       else
         let { sig := _, code, args } := op
-        let rec addImm : {ss : List Ty} → Tup (Arg VNat) ss →
+        let rec addImm : {ss : List Ty} → Nat → Tup (Arg VNat) ss →
             List (BitVec 64 × Nat) → List (BitVec 64 × Nat)
-          | [], _, cs => cs
-          | .bits w :: _, (.imm c, rest), cs =>
+          | [], _, _, cs => cs
+          | .bits w :: _, idx, (.imm c, rest), cs =>
             let c64 := c.setWidth 64
             let cs' :=
-              if Nat.ble w 64 && c64 != 0#64 &&
-                  (match I.gpr.preferRegImm? with | some f => f code w c64 | none => false) then
+              if Nat.ble w 64 && c64 != 0#64 && I.gpr.prefersRegImm code idx w c64 then
                 let cost := match I.frame.allocatable.head? with
                   | some r0 => (I.gpr.movi r0 c64).length
                   | none => 1
                 (c64, cost) :: cs
               else cs
-            addImm rest cs'
-          | _ :: _, (_, rest), cs => addImm rest cs
-        addImm args cands
+            addImm (idx + 1) rest cs'
+          | _ :: _, idx, (_, rest), cs => addImm (idx + 1) rest cs
+        addImm 0 args cands
     scanLoopTree I elide dest pre blkUsed1 calls cands1 k
   | .load _ ip x _ _ k =>
     let blkUsed1 := match dest.find? x with
@@ -1603,20 +1602,20 @@ private def collectSegImms3 (I : Isa) (elide : Trie Bool) (singleCost : BitVec 6
       if elide.getD ip false then cur
       else
         let { sig := _, code, args } := op
-        let rec addImm : {ss : List Ty} → Tup (Arg VNat) ss →
+        let rec addImm : {ss : List Ty} → Nat → Tup (Arg VNat) ss →
             List (Nat × BitVec 64) → List (Nat × BitVec 64)
-          | [], _, cs => cs
-          | .bits w :: _, (.imm c, rest), cs =>
+          | [], _, _, cs => cs
+          | .bits w :: _, idx, (.imm c, rest), cs =>
             let c64 := c.setWidth 64
             let cs' :=
               if Nat.ble w 64 && c64 != 0#64 &&
-                  (match I.gpr.preferRegImm? with | some f => f code w c64 | none => false) &&
+                  I.gpr.prefersRegImm code idx w c64 &&
                   Nat.ble 3 (singleCost c64) then
                 (ip, c64) :: cs
               else cs
-            addImm rest cs'
-          | _ :: _, (_, rest), cs => addImm rest cs
-        addImm args cur
+            addImm (idx + 1) rest cs'
+          | _ :: _, idx, (_, rest), cs => addImm (idx + 1) rest cs
+        addImm 0 args cur
     collectSegImms3 I elide singleCost k cur1
   | .store _ ip t v _ k, cur =>
     let cur1 :=
@@ -1662,7 +1661,7 @@ def reuseBlockImms (I : Isa) (gReg : Trie I.Reg) (gAlloc usedCs : List Nat)
     (pre : Trie (PreStep I.Reg I.VReg I.Cond))
     (tBlocks : List (Nat × List (Nat × Ty) × Tree)) :
     Trie (PreStep I.Reg I.VReg I.Cond) :=
-  if I.gpr.preferRegImm?.isNone || tBlocks.isEmpty then pre
+  if (I.gpr.preferRegImmArg?.isNone && I.gpr.preferRegImm?.isNone) || tBlocks.isEmpty then pre
   else
     let singleCost (c : BitVec 64) : Nat := match I.frame.allocatable.head? with
       | some r0 => (I.gpr.movi r0 c).length

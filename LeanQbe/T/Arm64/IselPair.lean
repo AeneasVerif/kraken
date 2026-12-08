@@ -161,6 +161,10 @@ def mkSelfMov32 (d : XReg) : Directive :=
   .instr ⟨.W32, .ORR_s (.low (.reg d) .W32) (.low .XZR .W32)
     { reg := .low (.reg d) .W32, amount := 0, shift := .LSL }⟩
 
+/-- Narrow a 64-bit `RegOrZr` operand to its 32-bit `W` view (`XZR -> WZR`, `Xr -> Wr`). -/
+def regOrZr32 : RegOrZr .W64 → RegOrZr .W32
+  | .low r _ => .low r .W32
+
 /-- True iff `dir` is `ORR wd, wzr, wd` (`mov wd, wd`) for `d`. -/
 def isSelfMov32Reg (d : XReg) : Directive → Bool
   | .instr ⟨.W32, .ORR_s (.low (.reg d1) .W32) (.low .XZR .W32)
@@ -175,15 +179,86 @@ def isSelfMov32 : Directive → Bool
     decide (d1 = d2 ∧ amt = 0)
   | _ => false
 
-/-- Elide a trailing `ORR wd, wzr, wd` immediately after a 64-bit `AND_i` with an unsigned 32-bit
-mask (`0 ≤ imm < 2^32`) or a 64-bit `UBFM` extract of `≤ 32` bits (`immr ≤ imms ≤ 63` and
-`imms < immr + 32`), both of which already clear bits `32..63` of `xd`. -/
+/-- Construct `UBFM xd, xd, #0, #imms` (`ubfx xd, xd, #0, #(imms+1)`). -/
+def mkSelfUbfm64 (d : XReg) (imms : Nat) : Directive :=
+  .instr ⟨.W64, .UBFM (.low (.reg d) .W64) (.low (.reg d) .W64) 0 imms⟩
+
+/-- Extract `imms` (`imms ≤ 63`) when `dir` is `UBFM xd, xd, #0, #imms` for `d`. -/
+def selfUbfm64Imms? (d : XReg) : Directive → Option Nat
+  | .instr ⟨.W64, .UBFM (.low (.reg d1) .W64) (.low (.reg d2) .W64) 0 imms⟩ =>
+    if d1 = d ∧ d2 = d ∧ imms ≤ 63 then some imms else none
+  | _ => none
+
+/-- True iff `dir` is `UBFM xd, xd, #0, #imms` (`imms ≤ 63`) for some `d : XReg`. -/
+def isSelfUbfm64 : Directive → Bool
+  | .instr ⟨.W64, .UBFM (.low (.reg d1) .W64) (.low (.reg d2) .W64) 0 imms⟩ =>
+    decide (d1 = d2 ∧ imms ≤ 63)
+  | _ => false
+
+/-- Check that an `AddrExpr` uses a pure unindexed immediate or register offset. -/
+def isPureUnindexedAddr (a : AddrExpr) : Bool :=
+  match a.off with
+  | .imm { imm := .int64 _, index := none } => true
+  | .reg _ => true
+  | _ => false
+
+/-- Elide or narrow trailing `ORR wd, wzr, wd` (`mov wd, wd`) and redundant `UBFM xd, xd, #0, #imms`
+(`ubfx xd, xd, #0, #(imms+1)`) pairs (`2 -> 1`, 100% `Arm64.AsmV2`-encodable). -/
 def selfOrrStep? (d1 d2 : Directive) : Option Directive :=
   match d1 with
   | .instr ⟨.W64, .AND_i (.low (.reg d) .W64) _ (.int64 imm)⟩ =>
     if 0 ≤ imm.toInt ∧ imm.toInt < 2 ^ 32 ∧ isSelfMov32Reg d d2 = true then some d1 else none
-  | .instr ⟨.W64, .UBFM (.low (.reg d) .W64) _ immr imms⟩ =>
+  | .instr ⟨.W64, .UBFM (.low (.reg d) .W64) rn immr imms⟩ =>
     if immr ≤ imms ∧ imms ≤ 63 ∧ imms < immr + 32 ∧ isSelfMov32Reg d d2 = true then some d1
+    else if 33 ≤ immr ∧ immr ≤ 63 ∧ imms + 1 = immr ∧ isSelfMov32Reg d d2 = true then
+      some (.instr ⟨.W32, .UBFM (.low (.reg d) .W32) (regOrZr32 rn) (immr - 32) (imms - 32)⟩)
+    else none
+  | .instr ⟨.W64, .CSINC (.low (.reg d) .W64) rn rm cc⟩ =>
+    if isSelfMov32Reg d d2 = true then
+      some (.instr ⟨.W32, .CSINC (.low (.reg d) .W32) (regOrZr32 rn) (regOrZr32 rm) cc⟩)
+    else if rn = .low .XZR .W64 ∧ rm = .low .XZR .W64 ∧ (selfUbfm64Imms? d d2).isSome then
+      some d1
+    else none
+  | .instr ⟨.W64, .CSEL (.low (.reg d) .W64) rn rm cc⟩ =>
+    if isSelfMov32Reg d d2 = true then
+      some (.instr ⟨.W32, .CSEL (.low (.reg d) .W32) (regOrZr32 rn) (regOrZr32 rm) cc⟩)
+    else none
+  | .instr ⟨.W64, .CSINV (.low (.reg d) .W64) rn rm cc⟩ =>
+    if isSelfMov32Reg d d2 = true then
+      some (.instr ⟨.W32, .CSINV (.low (.reg d) .W32) (regOrZr32 rn) (regOrZr32 rm) cc⟩)
+    else none
+  | .instr ⟨.W64, .CSNEG (.low (.reg d) .W64) rn rm cc⟩ =>
+    if isSelfMov32Reg d d2 = true then
+      some (.instr ⟨.W32, .CSNEG (.low (.reg d) .W32) (regOrZr32 rn) (regOrZr32 rm) cc⟩)
+    else none
+  | .instr ⟨.W64, .ORR_s (.low (.reg d) .W64) (.low .XZR .W64)
+      { reg := rn, amount := amt, shift := .LSL }⟩ =>
+    if amt = 0 then
+      if isSelfMov32Reg d d2 = true then
+        some (.instr ⟨.W32, .ORR_s (.low (.reg d) .W32) (.low .XZR .W32)
+          { reg := regOrZr32 rn, amount := 0, shift := .LSL }⟩)
+      else match selfUbfm64Imms? d d2 with
+        | some imms => some (.instr ⟨.W64, .UBFM (.low (.reg d) .W64) rn 0 imms⟩)
+        | none => none
+    else none
+  | .instr ⟨.W64, .MOVZ (.low (.reg d) .W64) (.int64 imm) .LSL0⟩ =>
+    if 0 ≤ imm.toInt ∧ imm.toInt < 65536 then
+      if isSelfMov32Reg d d2 = true then some d1
+      else match selfUbfm64Imms? d d2 with
+        | some imms => if imm.toInt < 2 ^ (imms + 1) then some d1 else none
+        | none => none
+    else none
+  | .instr ⟨.W32, .LDRB (.low (.reg d) .W32) a⟩ =>
+    if isPureUnindexedAddr a = true then
+      match selfUbfm64Imms? d d2 with
+      | some imms => if 7 ≤ imms then some d1 else none
+      | none => none
+    else none
+  | .instr ⟨.W32, .LDRH (.low (.reg d) .W32) a⟩ =>
+    if isPureUnindexedAddr a = true then
+      match selfUbfm64Imms? d d2 with
+      | some imms => if 15 ≤ imms then some d1 else none
+      | none => none
     else none
   | _ => none
 
@@ -1026,11 +1101,47 @@ def pairAnchorCluster? (orig : List Directive) : Option (List Directive) :=
   | some out => some out
   | none => match pairAnchorKilled? orig with | some out => some out | none => pairAnchorRev? orig
 
-/-- Unified multi-directive block peephole (`OOB anchor`, `dup ADD_idx CSE`, or `k ≤ 6` window). -/
+/-- True iff `d` is a pure 32/64-bit `LDR`/`STR` with unindexed immediate or register offset. -/
+def isPurePairMem : Directive → Bool
+  | .instr ⟨.W32, .STR _ a⟩ | .instr ⟨.W64, .STR _ a⟩
+  | .instr ⟨.W32, .LDR _ (.addr a)⟩ | .instr ⟨.W64, .LDR _ (.addr a)⟩ =>
+    isPureUnindexedAddr a
+  | _ => false
+
+/-- Match `[UBFM rd1, rn, immr, imms; mid; UBFM rd2, rn, immr, imms; ADD_e rd2, rd2, #imm; dMem]`
+(where `rd1 ≠ rn`, `mid` does not write `rd1` or `rn`, and `dMem` is a pure memory op) ->
+`[UBFM rd1, rn, immr, imms; mid; ADD_e rd2, rd1, #imm; dMem]`. Eliminates duplicate `lsl` before
+`add #1` in `kitten_propagate` / `kitten_flip_literal`. -/
+def pairDupUbfmAdd? (orig : List Directive) : Option (List Directive) :=
+  match orig with
+  | [d1@(.instr ⟨w1, .UBFM (.low (.reg rd1) _) (.low (.reg rn1) _) immr1 imms1⟩),
+     dMid,
+     .instr ⟨w3, .UBFM (.low (.reg rd2) _) (.low (.reg rn3) _) immr3 imms3⟩,
+     .instr ⟨w4, .ADD_e (.low (.reg rd4) _) (.low (.reg rn4) _)
+       (.imm { imm := .int64 imv, shift := sh })⟩,
+     d5] =>
+    if w1 = w3 ∧ w1 = w4 ∧ rn1 = rn3 ∧ rd1 ≠ rn1 ∧ immr1 = immr3 ∧ imms1 = imms3 ∧
+       rd4 = rd2 ∧ rn4 = rd2 ∧
+       dirNoWriteReg dMid rd1 = true ∧ dirNoWriteReg dMid rn1 = true ∧
+       isPurePairMem d5 = true then
+      some [d1, dMid,
+        .instr ⟨w1, .ADD_e (.low (.reg rd2) w1) (.low (.reg rd1) w1)
+          (.imm { imm := .int64 imv, shift := sh })⟩, d5]
+    else none
+  | _ => none
+
+/-- Unified multi-directive block peephole (`OOB anchor`, `dup ADD_idx CSE`, `dup UBFM+ADD`, or
+`k ≤ 6` window). -/
 def pairBlock? (orig : List Directive) : Option (List Directive) :=
   match pairAnchorCluster? orig with
   | some out => some out
-  | none => match pairDupAddIdx? orig with | some out => some out | none => pairWindow? orig
+  | none =>
+    match pairDupAddIdx? orig with
+    | some out => some out
+    | none =>
+      match pairDupUbfmAdd? orig with
+      | some out => some out
+      | none => pairWindow? orig
 
 def trimCandRevLen : List Directive → Nat
   | [] => 0
@@ -1091,7 +1202,9 @@ def findBlockLen? (ds : List Directive) : Option Nat :=
       else findWindowLen? ds
     | none =>
       if (pairCand? d0).isSome then findWindowLen? ds
-      else if (addIdxExpr? d0).isSome then findDupAddLen ds 5 else none
+      else if (addIdxExpr? d0).isSome then findDupAddLen ds 5
+      else if (pairDupUbfmAdd? (ds.take 5)).isSome then some 5
+      else none
 
 /-- Check whether `ds` has a multi-pair block saving `≥ 2` insns (preferred over `3 -> 2`). -/
 def findMultiBlockLen? (ds : List Directive) : Option Nat :=
@@ -1228,7 +1341,7 @@ theorem pairChunks_paired (ds : List Directive) :
 @[expose] def isPairMemDir : Directive → Bool
   | .instr ⟨.W32, .STR _ _⟩ | .instr ⟨.W64, .STR _ _⟩
   | .instr ⟨.W32, .LDR _ (.addr _)⟩ | .instr ⟨.W64, .LDR _ (.addr _)⟩ => true
-  | d => isSelfMov32 d
+  | d => isSelfMov32 d || isSelfUbfm64 d
 
 /-- True iff `d` can appear inside a multi-directive pairing chunk (never a label, NOP,
 branch, call, return, or PC-relative op). -/
@@ -1329,32 +1442,115 @@ theorem isSelfMov32Reg_props {d : XReg} {dir : Directive} (h : isSelfMov32Reg d 
       | _ => cases h
   | _ => cases h
 
-theorem selfOrrStep_props {d1 d2 dp : Directive} (h : selfOrrStep? d1 d2 = some dp) :
-    dp = d1 ∧ (∃ i1, d1 = .instr i1) ∧ (∃ i2, d2 = .instr i2) ∧
-    isPairMidDir d1 = true ∧ isPairMemDir d2 = true := by
-  cases d1 with
+theorem selfUbfm64Imms_props {d : XReg} {dir : Directive} {imms : Nat}
+    (h : selfUbfm64Imms? d dir = some imms) :
+    dir = mkSelfUbfm64 d imms ∧ imms ≤ 63 ∧ (∃ i, dir = .instr i) ∧
+    isPairMemDir dir = true := by
+  cases dir with
   | instr ins =>
     rcases ins with ⟨w, op⟩
     cases w with
     | W32 => cases h
     | W64 =>
       cases op with
+      | UBFM dst rn immr imms0 =>
+        rcases dst with ⟨rd, _⟩; rcases rn with ⟨rn0, _⟩
+        cases rd <;> cases rn0 <;> cases immr <;> try (cases h; done)
+        simp only [selfUbfm64Imms?] at h
+        split at h <;> try (cases h; done)
+        rename_i hc; cases h
+        rcases hc with ⟨rfl, rfl, hle⟩
+        exact ⟨rfl, hle, ⟨_, rfl⟩, by simp [isPairMemDir, isSelfUbfm64, hle]⟩
+      | _ => cases h
+  | _ => cases h
+
+theorem selfOrrStep_props {d1 d2 dp : Directive} (h : selfOrrStep? d1 d2 = some dp) :
+    (∃ ip, dp = .instr ip) ∧ (∃ i1, d1 = .instr i1) ∧ (∃ i2, d2 = .instr i2) ∧
+    isPairMidDir d1 = true ∧ isPairMemDir d2 = true := by
+  cases d1 with
+  | instr ins =>
+    rcases ins with ⟨w, op⟩
+    cases w with
+    | W32 =>
+      cases op with
+      | LDRB dst a | LDRH dst a =>
+        rcases dst with ⟨rd, _⟩; cases rd <;> try (cases h; done)
+        rename_i d
+        simp only [selfOrrStep?] at h; split at h <;> try (cases h; done)
+        cases hu : selfUbfm64Imms? d d2 with
+        | none => simp [hu] at h
+        | some imms =>
+          simp only [hu] at h; split at h <;> try (cases h; done)
+          cases h; obtain ⟨_, _, hi2, hm2⟩ := selfUbfm64Imms_props hu
+          exact ⟨⟨_, rfl⟩, ⟨_, rfl⟩, hi2, rfl, hm2⟩
+      | _ => cases h
+    | W64 =>
+      cases op with
       | AND_i dst rn ce =>
         rcases dst with ⟨rd, _⟩
         cases rd <;> cases ce <;> try (cases h; done)
-        dsimp only [selfOrrStep?] at h
-        split at h <;> try (cases h; done)
-        rename_i hcond; cases h
-        obtain ⟨_, hi2, hm2⟩ := isSelfMov32Reg_props hcond.2.2
-        exact ⟨rfl, ⟨_, rfl⟩, hi2, rfl, hm2⟩
+        simp only [selfOrrStep?] at h; split at h <;> try (cases h; done)
+        rename_i hc; cases h
+        obtain ⟨_, hi2, hm2⟩ := isSelfMov32Reg_props hc.2.2
+        exact ⟨⟨_, rfl⟩, ⟨_, rfl⟩, hi2, rfl, hm2⟩
       | UBFM dst rn immr imms =>
-        rcases dst with ⟨rd, _⟩
-        cases rd <;> try (cases h; done)
-        dsimp only [selfOrrStep?] at h
-        split at h <;> try (cases h; done)
-        rename_i hcond; cases h
-        obtain ⟨_, hi2, hm2⟩ := isSelfMov32Reg_props hcond.2.2.2
-        exact ⟨rfl, ⟨_, rfl⟩, hi2, rfl, hm2⟩
+        rcases dst with ⟨rd, _⟩; cases rd <;> try (cases h; done)
+        simp only [selfOrrStep?] at h
+        split at h
+        · rename_i hc; cases h
+          obtain ⟨_, hi2, hm2⟩ := isSelfMov32Reg_props hc.2.2.2
+          exact ⟨⟨_, rfl⟩, ⟨_, rfl⟩, hi2, rfl, hm2⟩
+        · split at h <;> try (cases h; done)
+          rename_i hc; cases h
+          obtain ⟨_, hi2, hm2⟩ := isSelfMov32Reg_props hc.2.2.2
+          exact ⟨⟨_, rfl⟩, ⟨_, rfl⟩, hi2, rfl, hm2⟩
+      | CSINC dst rn rm cc =>
+        rcases dst with ⟨rd, _⟩; cases rd <;> try (cases h; done)
+        simp only [selfOrrStep?] at h
+        split at h
+        · rename_i hm; cases h
+          obtain ⟨_, hi2, hm2⟩ := isSelfMov32Reg_props hm
+          exact ⟨⟨_, rfl⟩, ⟨_, rfl⟩, hi2, rfl, hm2⟩
+        · split at h <;> try (cases h; done)
+          rename_i hc; cases h
+          obtain ⟨imms, hu⟩ := Option.isSome_iff_exists.mp hc.2.2
+          obtain ⟨_, _, hi2, hm2⟩ := selfUbfm64Imms_props hu
+          exact ⟨⟨_, rfl⟩, ⟨_, rfl⟩, hi2, rfl, hm2⟩
+      | CSEL dst rn rm cc | CSINV dst rn rm cc | CSNEG dst rn rm cc =>
+        rcases dst with ⟨rd, _⟩; cases rd <;> try (cases h; done)
+        simp only [selfOrrStep?] at h; split at h <;> try (cases h; done)
+        rename_i hm; cases h
+        obtain ⟨_, hi2, hm2⟩ := isSelfMov32Reg_props hm
+        exact ⟨⟨_, rfl⟩, ⟨_, rfl⟩, hi2, rfl, hm2⟩
+      | ORR_s dst rn sr =>
+        rcases dst with ⟨rd, _⟩; rcases rn with ⟨rn0, _⟩; rcases sr with ⟨srR, amt, sh⟩
+        cases rd <;> cases rn0 <;> cases sh <;> try (cases h; done)
+        rename_i d
+        simp only [selfOrrStep?] at h; split at h <;> try (cases h; done)
+        split at h
+        · rename_i hm; cases h
+          obtain ⟨_, hi2, hm2⟩ := isSelfMov32Reg_props hm
+          exact ⟨⟨_, rfl⟩, ⟨_, rfl⟩, hi2, rfl, hm2⟩
+        · cases hu : selfUbfm64Imms? d d2 with
+          | none => simp [hu] at h
+          | some imms =>
+            simp only [hu] at h; cases h
+            obtain ⟨_, _, hi2, hm2⟩ := selfUbfm64Imms_props hu
+            exact ⟨⟨_, rfl⟩, ⟨_, rfl⟩, hi2, rfl, hm2⟩
+      | MOVZ dst ce sh =>
+        rcases dst with ⟨rd, _⟩; cases rd <;> cases ce <;> cases sh <;> try (cases h; done)
+        rename_i d _
+        simp only [selfOrrStep?] at h; split at h <;> try (cases h; done)
+        split at h
+        · rename_i hm; cases h
+          obtain ⟨_, hi2, hm2⟩ := isSelfMov32Reg_props hm
+          exact ⟨⟨_, rfl⟩, ⟨_, rfl⟩, hi2, rfl, hm2⟩
+        · cases hu : selfUbfm64Imms? d d2 with
+          | none => simp [hu] at h
+          | some imms =>
+            simp only [hu] at h; split at h <;> try (cases h; done)
+            cases h; obtain ⟨_, _, hi2, hm2⟩ := selfUbfm64Imms_props hu
+            exact ⟨⟨_, rfl⟩, ⟨_, rfl⟩, hi2, rfl, hm2⟩
       | _ => cases h
   | _ => cases h
 
@@ -1362,8 +1558,8 @@ theorem pairStep_isInstr {d1 d2 dp : Directive} (h : pairStep? d1 d2 = some dp) 
     (∃ i1, d1 = .instr i1) ∧ (∃ i2, d2 = .instr i2) ∧ (∃ ip, dp = .instr ip) := by
   have fallback : selfOrrStep? d1 d2 = some dp →
       (∃ i1, d1 = .instr i1) ∧ (∃ i2, d2 = .instr i2) ∧ (∃ ip, dp = .instr ip) := fun hs => by
-    obtain ⟨rfl, hi1, hi2, _, _⟩ := selfOrrStep_props hs
-    exact ⟨hi1, hi2, hi1⟩
+    obtain ⟨hip, hi1, hi2, _, _⟩ := selfOrrStep_props hs
+    exact ⟨hi1, hi2, hip⟩
   dsimp only [pairStep?] at h
   cases hc1 : pairCand? d1 with
   | none => simp only [hc1] at h; exact fallback h
@@ -1947,6 +2143,42 @@ private theorem pairAnchorRev_props {orig out : List Directive}
   simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hr
   exact hr.elim (shift_pairLocal2_isInstr p0.1 p0.1 _ _ horig d) (· ▸ ⟨_, rfl⟩)
 
+private theorem pairDupUbfmAdd_props {orig out : List Directive}
+    (h : pairDupUbfmAdd? orig = some out) : BlockProps orig out := by
+  unfold pairDupUbfmAdd? at h
+  split at h <;> try (cases h; done)
+  rename_i w1 rd1 rn1 immr1 imms1 dMid w3 rd2 rn3 immr3 imms3 w4 rd4 rn4 imv sh d5
+  split at h <;> try (cases h; done)
+  rename_i hc; cases h
+  have hmid := dirNoWriteReg_props hc.2.2.2.2.2.2.2.2.1
+  have hd5 : (∃ i, d5 = .instr i) ∧ isPairMidDir d5 = true ∧ isPairMemDir d5 = true := by
+    have hp := hc.2.2.2.2.2.2.2.2.2.2
+    cases d5 with
+    | instr i5 =>
+      rcases i5 with ⟨w5, op5⟩
+      cases w5 <;> cases op5 with
+      | STR _ _ => exact ⟨⟨_, rfl⟩, rfl, rfl⟩
+      | LDR _ src5 =>
+        cases src5 with
+        | lit _ => cases hp
+        | addr _ => exact ⟨⟨_, rfl⟩, rfl, rfl⟩
+      | _ => cases hp
+    | _ => cases hp
+  refine ⟨by simp, by simp, fun d hd => ?_, fun d hd => ?_, fun _ => hd5.2.2⟩
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
+    rcases hd with rfl | rfl | rfl | rfl | rfl
+    · exact ⟨⟨_, rfl⟩, rfl⟩
+    · exact hmid
+    · exact ⟨⟨_, rfl⟩, rfl⟩
+    · exact ⟨⟨_, rfl⟩, rfl⟩
+    · exact ⟨hd5.1, hd5.2.1⟩
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
+    rcases hd with rfl | rfl | rfl | rfl
+    · exact ⟨_, rfl⟩
+    · exact hmid.1
+    · exact ⟨_, rfl⟩
+    · exact hd5.1
+
 theorem pairBlock_props {orig out : List Directive} (h : pairBlock? orig = some out) :
     2 ≤ orig.length ∧ 1 ≤ out.length ∧
     (∀ d ∈ orig, (∃ i, d = .instr i) ∧ isPairMidDir d = true) ∧
@@ -1961,6 +2193,8 @@ theorem pairBlock_props {orig out : List Directive} (h : pairBlock? orig = some 
       | some _ => simp [h1, h2, h3] at h; subst h; exact pairAnchorRev_props h3
       | none => cases h4 : pairDupAddIdx? orig with
         | some _ => simp [h1, h2, h3, h4] at h; subst h; exact pairDupAddIdx_props h4
-        | none => simp [h1, h2, h3, h4] at h; exact pairWindow_props h
+        | none => cases h5 : pairDupUbfmAdd? orig with
+          | some _ => simp [h1, h2, h3, h4, h5] at h; subst h; exact pairDupUbfmAdd_props h5
+          | none => simp [h1, h2, h3, h4, h5] at h; exact pairWindow_props h
 
 end LeanQbe.T.Arm64
