@@ -8,11 +8,14 @@ import LeanQbe.T.Examples.Bitblast.Rewrite.Proofs4c
 import LeanQbe.T.Examples.Bitblast.PropSls.Proofs4
 import LeanQbe.T.FastInterp.Compile
 import LeanQbe.T.FlatInterp
+import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.Bitblast.Rewrite.Program
 meta import LeanQbe.T.Examples.Bitblast.PropSls.Host
+meta import LeanQbe.T.Examples.Bitblast.PropSls.Proofs4
 meta import LeanQbe.T.Examples.Bitblast.Ref.BVProg
 meta import LeanQbe.T.FastInterp.Compile
 meta import LeanQbe.T.FlatInterp
+meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # VibeBV Phase 1B End-to-End Test Suite (`VibeBvPhase1Test`)
@@ -26,11 +29,12 @@ Exercises and verifies both verified Phase 1B subsystems (`<= std3`, `0` `sorry`
      and boolean/`ite` simplification with strict node-count reduction and differential
      semantic checks against `BVLogicalExpr.eval`.
 2. Paradigm-C Bitwuzla `Prop` Wasm-SFI SLS (`bvpropAllModule`, `bvpropHostileModule`,
-   `bvpropHostModule_ok`):
+   `bvpropHostModule_ok`, `bvpropLinked_moduleOk`):
    - Live wide 32..64-bit SAT solving returning certified `10#64` via the lowered Wasm guest +
-     verified `bvp1_eval_model_bytes` checker.
+     verified `bvp1_eval_model_bytes` checker, including 64-bit `ULT`/`UMOD` `UINT64_MAX`
+     boundary propagation (`vb == 0`, `va == UINT64_MAX`, `t == 0 && vb == 1`).
    - Hostile guest rejection on UNSAT (`x == x + 1`) confirming `0`-solver-WP-LOC soundness.
-3. Single-line `#print axioms` audit (`<= std3`) on all top-level Phase 1B theorems.
+3. Kernel `#assert_std3` axiom audit (`<= std3`) on all top-level Phase 1B theorems.
 -/
 
 set_option autoImplicit false
@@ -61,6 +65,12 @@ open LeanQbe.T.Examples.Bitblast.PropSls.Host
 #guard bvpropAllModule.externs.isEmpty
 #guard bvpropHostileModule?.isOk == true
 #guard bvpropHostileModule.checkAcyclic == true
+#guard match GuestBytes.validLoweredRes with
+  | .ok (wm, qm) => checkBvpropGuestLinkable wm qm.fns
+  | .error _ => false
+#guard match GuestBytes.hostileLoweredRes with
+  | .ok (wm, qm) => checkBvpropGuestLinkable wm qm.fns
+  | .error _ => false
 
 /-! ## 2. Live `bvp1_rewrite_bytes` Harness & Rewrite Verification -/
 
@@ -276,6 +286,33 @@ private def exSat32XorAdd : BVLogicalExpr :=
 
 #guard runPropSls bvpropAllModule (encodeBvp1 exSat32XorAdd) == some 10#64
 
+-- 64-bit `ULT` / `UMOD` `UINT64_MAX` boundary regression (`vb == 0`, `va == UINT64_MAX`,
+-- `t == 0 && vb == 1`, exercising `rand_upto(rng, UINT64_MAX)` without `% 0ULL` Wasm traps):
+private def exSat64UltUmodBoundary : BVLogicalExpr :=
+  let x : BVExpr 64 := .var 0
+  let y : BVExpr 64 := .var 1
+  let z : BVExpr 64 := .var 2
+  let umax : BVExpr 64 := .const 0xFFFFFFFFFFFFFFFF#64
+  let umodArm : BVLogicalExpr :=
+    .literal (.bin (.bin (.bin x .umod (.const 1#64)) .or (.const 5#64)) .eq (.const 0#64))
+  let goalZ : BVLogicalExpr := .literal (.bin z .eq (.const 0x123456789ABCDEF0#64))
+  let goalY : BVLogicalExpr := .literal (.bin y .eq (.const 0xFEDCBA9876543210#64))
+  let nUltZero : BVLogicalExpr := .not (.literal (.bin x .ult (.const 0#64)))
+  let nUmaxUlt : BVLogicalExpr := .not (.literal (.bin umax .ult y))
+  .gate .and (.gate .or umodArm goalZ)
+    (.gate .and (.gate .or umodArm goalY) (.gate .and nUltZero nUmaxUlt))
+
+#guard runPropSls bvpropAllModule (encodeBvp1 exSat64UltUmodBoundary) == some 10#64
+
+-- UNSAT 64-bit `ULT` boundary (`(x <u 0) || (UINT64_MAX <u x)`): rejected by both guests.
+private def exUnsat64UltBoundary : BVLogicalExpr :=
+  let x : BVExpr 64 := .var 0
+  .gate .or (.literal (.bin x .ult (.const 0#64)))
+    (.literal (.bin (.const 0xFFFFFFFFFFFFFFFF#64) .ult x))
+
+#guard runPropSls bvpropHostileModule (encodeBvp1 exUnsat64UltBoundary) == some 0#64
+#guard runPropSls bvpropAllModule (encodeBvp1 exUnsat64UltBoundary) 200 == some 0#64
+
 -- UNSAT formula `x == x + 1`: hostile Wasm guest MUST be rejected (`0#64`, never `10#64`)!
 private def exUnsat64 : BVLogicalExpr :=
   let x : BVExpr 64 := .var 0
@@ -284,21 +321,20 @@ private def exUnsat64 : BVLogicalExpr :=
 #guard runPropSls bvpropHostileModule (encodeBvp1 exUnsat64) == some 0#64
 #guard runPropSls bvpropAllModule (encodeBvp1 exUnsat64) 200 == some 0#64
 
+/-! ## 4. Kernel `#assert_std3` Axiom Audit (`<= std3`) -/
+
+#assert_std3 rwModule_ok
+#assert_std3 bvp1_rewrite_bytes_equiv
+#assert_std3 bvp1_eval_model_bytes_wp
+#assert_std3 bvprop_solve_bytes_wp
+#assert_std3 bvpropHostModule_ok
+#assert_std3 bvprop_wasm_guest_moduleOk
+#assert_std3 bvpropLinked_moduleOk
+#assert_std3 validBvpropLinked_moduleOk
+#assert_std3 hostileBvpropLinked_moduleOk
+#assert_std3 GuestBytes.valid_decodeNormalizeAndLowerWasm_ok
+#assert_std3 GuestBytes.valid_decodeNormalizeAndLowerWasm_semScc
+#assert_std3 GuestBytes.hostile_decodeNormalizeAndLowerWasm_ok
+#assert_std3 GuestBytes.hostile_decodeNormalizeAndLowerWasm_semScc
+
 end LeanQbeTest.T.VibeBvPhase1Test
-
-/-! ## 4. Formal Axiom Audit (`<= std3`) -/
-
-section
-open LeanQbe.T.Examples.Bitblast.Rewrite
-open LeanQbe.T.Examples.Bitblast.PropSls
-
-abbrev ax_rw_ok := @rwModule_ok
-abbrev ax_rw_eqv := @bvp1_rewrite_bytes_equiv
-abbrev ax_prp_ok := @bvpropHostModule_ok
-abbrev ax_gst_ok := @GuestBytes.valid_decodeNormalizeAndLowerWasm_semScc
-
-#print axioms ax_rw_ok
-#print axioms ax_rw_eqv
-#print axioms ax_prp_ok
-#print axioms ax_gst_ok
-end

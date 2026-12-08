@@ -1,0 +1,13 @@
+# One per line: <module to import> <fully qualified constant>.
+# VibeBV Paradigm-C Bitwuzla Prop Wasm-SFI SLS & BVP1 Concrete Evaluator (<= std3).
+LeanQbe.T.Examples.Bitblast.PropSls.Proofs4 LeanQbe.T.Examples.Bitblast.PropSls.bvp1_eval_model_bytes_wp
+LeanQbe.T.Examples.Bitblast.PropSls.Proofs4 LeanQbe.T.Examples.Bitblast.PropSls.bvprop_solve_bytes_wp
+LeanQbe.T.Examples.Bitblast.PropSls.Proofs4 LeanQbe.T.Examples.Bitblast.PropSls.bvpropHostModule_ok
+LeanQbe.T.Examples.Bitblast.PropSls.Proofs4 LeanQbe.T.Examples.Bitblast.PropSls.bvprop_wasm_guest_moduleOk
+LeanQbe.T.Examples.Bitblast.PropSls.Proofs4 LeanQbe.T.Examples.Bitblast.PropSls.bvpropLinked_moduleOk
+LeanQbe.T.Examples.Bitblast.PropSls.Proofs4 LeanQbe.T.Examples.Bitblast.PropSls.validBvpropLinked_moduleOk
+LeanQbe.T.Examples.Bitblast.PropSls.Proofs4 LeanQbe.T.Examples.Bitblast.PropSls.hostileBvpropLinked_moduleOk
+LeanQbe.T.Examples.Bitblast.PropSls.GuestBytes LeanQbe.T.Examples.Bitblast.PropSls.GuestBytes.valid_decodeNormalizeAndLowerWasm_ok
+LeanQbe.T.Examples.Bitblast.PropSls.GuestBytes LeanQbe.T.Examples.Bitblast.PropSls.GuestBytes.valid_decodeNormalizeAndLowerWasm_semScc
+LeanQbe.T.Examples.Bitblast.PropSls.GuestBytes LeanQbe.T.Examples.Bitblast.PropSls.GuestBytes.hostile_decodeNormalizeAndLowerWasm_ok
+LeanQbe.T.Examples.Bitblast.PropSls.GuestBytes LeanQbe.T.Examples.Bitblast.PropSls.GuestBytes.hostile_decodeNormalizeAndLowerWasm_semScc

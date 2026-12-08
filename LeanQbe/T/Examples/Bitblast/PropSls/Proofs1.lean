@@ -148,7 +148,12 @@ private theorem nat_or_shl (x y k : Nat) (hx : x < 2 ^ k) :
       Nat.and_comm 1, Nat.and_one_is_mod, hx_div, Nat.zero_mod, bne_self_eq_false, Bool.false_or,
       htot_div]
 
-private theorem ofInt8_ofBytes_take1 (bs : List UInt8) (k : Nat) (hk : k < bs.length) :
+public theorem bv32_u32At_toNat (bs : List UInt8) (idx : Nat) :
+    (BitVec.ofNat 32 (u32At bs idx)).toNat = u32At bs idx := by
+  have hlt : u32At bs idx < 2 ^ 32 := by simpa [u32Bound] using u32At_lt bs idx
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
+
+public theorem ofInt8_ofBytes_take1 (bs : List UInt8) (k : Nat) (hk : k < bs.length) :
     BitVec.ofInt 8 (Int.ofBytes (List.take 1 (List.drop k bs))) =
       BitVec.ofNat 8 (bs[k]'hk).toNat := by
   rw [List.drop_eq_getElem_cons hk]
