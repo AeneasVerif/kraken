@@ -132,47 +132,6 @@ private theorem bv64_pack_decode_tape {ww : BitVec 64} (hww : ww.toNat ≤ 0xFFF
 private theorem bv64_ofNat_toNat_id (x : BitVec 64) : BitVec.ofNat 64 x.toNat = x :=
   BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt x.isLt])
 
-private theorem u8_eq_of_toNat' {a b : UInt8} (h : a.toNat = b.toNat) : a = b :=
-  UInt8.toNat.inj h
-
-private theorem bv64_ne_max_of_lt {n : Nat} (hn : n < 2 ^ 60) :
-    BitVec.ofNat 64 n ≠ 0xFFFFFFFFFFFFFFFF#64 := by
-  intro h; have hc := congrArg BitVec.toNat h
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hc
-  have hm : (0xFFFFFFFFFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 64 - 1 := by decide
-  omega
-
-private theorem vm_val_leaf_step {r : BareRom} {nd : RomNode} {wire : ByteArray}
-    {tid pos : Nat} {ks : List (Nat × Nat)} {rest : List VmFrame}
-    (htid : tid < r.nodes.size) (hnd : r.nodes[tid]'htid = nd)
-    (hn8 : BitVec.setWidth 64 (BitVec.ofNat 8 nd.opc.toNat) ≠ 8)
-    (hn9 : BitVec.setWidth 64 (BitVec.ofNat 8 nd.opc.toNat) ≠ 9)
-    (hn10 : BitVec.setWidth 64 (BitVec.ofNat 8 nd.opc.toNat) ≠ 10)
-    (hn11 : BitVec.setWidth 64 (BitVec.ofNat 8 nd.opc.toNat) ≠ 11)
-    (hn12 : BitVec.setWidth 64 (BitVec.ofNat 8 nd.opc.toNat) ≠ 12)
-    (hn13 : BitVec.setWidth 64 (BitVec.ofNat 8 nd.opc.toNat) ≠ 13) :
-    vmStep r wire pos ks (.val tid :: rest) =
-      match vmEvalLeaf r nd wire pos with
-      | some (ep, tn) => some (ep, ks, rest, some tn)
-      | none => none := by
-  have hne : ∀ k : Nat, k < 16 →
-      BitVec.setWidth 64 (BitVec.ofNat 8 nd.opc.toNat) ≠ BitVec.ofNat 64 k →
-      (nd.opc == UInt8.ofNat k) = false := fun k hk hne =>
-    beq_false_of_ne (fun h => hne ((bv64_eq_iff_u8_toNat (k := k) (by omega)).mpr (by
-      rw [h, UInt8.toNat_ofNat', Nat.mod_eq_of_lt (by omega)])))
-  have h8 := hne 8 (by decide) hn8; have h9 := hne 9 (by decide) hn9
-  have h10 := hne 10 (by decide) hn10; have h11 := hne 11 (by decide) hn11
-  have h12 := hne 12 (by decide) hn12; have h13 := hne 13 (by decide) hn13
-  unfold vmStep
-  simp only [htid, ↓reduceDIte, hnd, opOpt, opListVar, opListFixed, opMap, opUnion, opStruct]
-  change (if (nd.opc == UInt8.ofNat 8) = true then _ else
-    if (nd.opc == UInt8.ofNat 9) = true then _ else
-    if (nd.opc == UInt8.ofNat 10) = true then _ else
-    if (nd.opc == UInt8.ofNat 11) = true then _ else
-    if (nd.opc == UInt8.ofNat 12) = true then _ else
-    if (nd.opc == UInt8.ofNat 13) = true then _ else _) = _
-  simp only [h8, h9, h10, h11, h12, h13, Bool.false_eq_true, ↓reduceIte]; rfl
-
 /-! ## 2. WP Proofs for Top-Level Wrappers (`bare_validate_exact`, `_tid`, `bare_decode_tape`) -/
 
 theorem bare_validate_exact_wp (Γ : Env) (hVM : Γ.Has "bare_vm_exec" vmExecSpec) :

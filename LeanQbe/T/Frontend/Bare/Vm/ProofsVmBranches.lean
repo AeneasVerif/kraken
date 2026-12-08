@@ -187,18 +187,6 @@ theorem bv64_mul8_shl2 {x : BitVec 64} (hx : x.toNat < 2 ^ 30) :
   rw [BitVec.toNat_mul, hsh, show (8 : BitVec 64).toNat = 8 from rfl, BitVec.toNat_ofNat,
     Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
 
-theorem bv64_mul8_shl2_add {x : BitVec 64} {k : Nat} (hx : x.toNat < 2 ^ 30) (hk : k < 4) :
-    (((x <<< (2 : Nat)) + BitVec.ofNat 64 k) * 8) = BitVec.ofNat 64 (8 * (4 * x.toNat + k)) := by
-  apply BitVec.eq_of_toNat_eq
-  have hsh : (x <<< (2 : Nat)).toNat = 4 * x.toNat := by
-    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, show (2 : Nat) ^ 2 = 4 from rfl,
-      Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
-  have hadd : ((x <<< (2 : Nat)) + BitVec.ofNat 64 k).toNat = 4 * x.toNat + k := by
-    rw [BitVec.toNat_add, hsh, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega)]
-  rw [BitVec.toNat_mul, hadd, show (8 : BitVec 64).toNat = 8 from rfl, BitVec.toNat_ofNat,
-    Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
-
 theorem bv64_shl2_toNat {x : BitVec 64} (hx : x.toNat < 2 ^ 30) :
     (x <<< (2 : Nat)).toNat = 4 * x.toNat := by
   rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, show (2 : Nat) ^ 2 = 4 from rfl,
@@ -715,46 +703,6 @@ theorem pairsSlice_push_key {wsK : List (BitVec 64)} {ks : List (Nat × Nat)}
   exact Eq.trans (pairsSlice_ext fun i hi => pairAt_set_two_ne (by omega)) hks
 
 /-! ## 4. `ftag == 0` (`.val tid`) Pure Helpers (`<= std3`) -/
-
-theorem romWf_opt_child {r : BareRom} {tid : Nat} {nd : RomNode}
-    (hwf : r.Wf) (htid : tid < r.nodes.size) (hnd : r.nodes[tid]'htid = nd)
-    (hopc : nd.opc = opOpt ∨ nd.opc = opListVar ∨ nd.opc = opListFixed) :
-    nd.a.toNat < tid ∧ nd.a.toNat < r.nodes.size := by
-  have hn := romWf_node hwf htid
-  rw [hnd] at hn
-  unfold romNodeWfB at hn
-  rcases hopc with h | h | h
-  · simp only [h, show (opOpt == opUint) = false by decide, show (opOpt == opInt) = false by decide,
-      show (opOpt == opBool) = false by decide, show (opOpt == opStr) = false by decide,
-      show (opOpt == opDataVar) = false by decide, show (opOpt == opVoid) = false by decide,
-      show (opOpt == opFixed) = false by decide, show (opOpt == opEnum) = false by decide,
-      beq_self_eq_true, Bool.or_false, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at hn
-    by_cases h1 : nd.a.toNat < tid
-    · exact ⟨h1, by omega⟩
-    · simp [h1] at hn
-  · simp only [h, show (opListVar == opUint) = false by decide,
-      show (opListVar == opInt) = false by decide, show (opListVar == opBool) = false by decide,
-      show (opListVar == opStr) = false by decide, show (opListVar == opDataVar) = false by decide,
-      show (opListVar == opVoid) = false by decide, show (opListVar == opFixed) = false by decide,
-      show (opListVar == opEnum) = false by decide, show (opListVar == opOpt) = false by decide,
-      beq_self_eq_true, Bool.or_false, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at hn
-    by_cases h1 : nd.a.toNat < tid
-    · exact ⟨h1, by omega⟩
-    · simp [h1] at hn
-  · simp only [h, show (opListFixed == opUint) = false by decide,
-      show (opListFixed == opInt) = false by decide,
-      show (opListFixed == opBool) = false by decide,
-      show (opListFixed == opStr) = false by decide,
-      show (opListFixed == opDataVar) = false by decide,
-      show (opListFixed == opVoid) = false by decide,
-      show (opListFixed == opFixed) = false by decide,
-      show (opListFixed == opEnum) = false by decide,
-      show (opListFixed == opOpt) = false by decide,
-      show (opListFixed == opListVar) = false by decide,
-      beq_self_eq_true, Bool.or_false, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at hn
-    by_cases h1 : nd.a.toNat < tid
-    · exact ⟨h1, by omega⟩
-    · simp [h1] at hn
 
 theorem romWf_map_fields {r : BareRom} {tid : Nat} {nd : RomNode}
     (hwf : r.Wf) (htid : tid < r.nodes.size) (hnd : r.nodes[tid]'htid = nd)

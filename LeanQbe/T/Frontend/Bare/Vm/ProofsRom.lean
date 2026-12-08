@@ -95,16 +95,6 @@ private theorem decodeU8At_getElem {bs : ByteArray} {p : Nat} {x : UInt8}
       exact h1⟩
   · simp [hp] at h
 
-theorem encodeRom_header_magic (r : BareRom) :
-    decodeU32At (encodeRom r) 0 = some (bareRomMagic, 4) := by
-  unfold encodeRom encodeRomHeader romHeaderOf
-  have h := decodeU32At_append_exact bareRomMagic ByteArray.empty
-    (encodeU32 (UInt32.ofNat r.nodes.size) ++ encodeU32 r.maxDepth ++
-      encodeU32 (UInt32.ofNat r.fields.size) ++ encodeU32 (UInt32.ofNat r.tags.size) ++
-      encodeU32 (UInt32.ofNat (romByteSize r)) ++ encodeSeq encodeRomNode r.nodes.toList ++
-      encodeSeq encodeU64 r.tags.toList ++ encodeSeq encodeU32 r.fields.toList)
-  simpa [ba_append_assoc] using h
-
 theorem encodeRom_header_maxDepth (r : BareRom) :
     decodeU32At (encodeRom r) 8 = some (r.maxDepth, 12) := by
   unfold encodeRom encodeRomHeader romHeaderOf

@@ -3,7 +3,7 @@ module
 public import LeanQbe.T.Frontend.C0.Parser
 public import LeanQbe.T.Frontend.C0.Layout
 public import LeanQbe.T.Frontend.C0.Elab
-public import LeanQbe.T.Logic.C0StepRules
+public import LeanQbe.T.Logic.C0StepAttr
 public import LeanQbe.T.Logic.FrameCalc
 public meta import LeanQbe.T.Frontend.C0.Parser
 public meta import LeanQbe.T.Frontend.C0.Layout

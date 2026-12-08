@@ -136,10 +136,6 @@ def RoDataImage.offsetOf (img : RoDataImage) (s : Sym) : Option Nat :=
 def RoDataImage.sizeOf (img : RoDataImage) (s : Sym) : Option Nat :=
   (img.findEntry? s).map RoEntry.size
 
-/-- Required alignment of symbol `s` in `img`, if present. -/
-def RoDataImage.alignOf (img : RoDataImage) (s : Sym) : Option Nat :=
-  (img.findEntry? s).map RoEntry.align
-
 /-- Predicate asserting `sub` sits inside `img.byteList` at exact byte offset `off`. -/
 def RoDataImage.HasSlice (img : RoDataImage) (off : Nat) (sub : List UInt8) : Prop :=
   off + sub.length ≤ img.byteList.length ∧ (img.byteList.drop off).take sub.length = sub
@@ -231,10 +227,6 @@ def RoDataImage.ppTModuleWithRodata (img : RoDataImage) (M : LeanQbe.T.Module)
     pure (hdr ++ roBlock ++ (baseC.drop hdr.length).toString)
   else
     pure (roBlock ++ baseC)
-
-/-- Attach `img.bytes` as the `.rodata` section of an existing `Asm.Elf64Input`. -/
-def RoDataImage.withElf64Input (img : RoDataImage) (inp : Asm.Elf64Input) : Asm.Elf64Input :=
-  { inp with rodata := img.bytes }
 
 /-- Build an `Asm.Elf64Input` pairing `.text` symbols/relocations with `img.bytes` in `.rodata`. -/
 def RoDataImage.toElf64Input (img : RoDataImage) (mach : Asm.ElfMach) (text : ByteArray)

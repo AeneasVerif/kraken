@@ -512,72 +512,6 @@ theorem loadVal_bytes_u8_u32 {base : BitVec 64} {i : BitVec 32} {bs : List UInt8
   have h1 := loadVal_bytes_u8_u64 hi64 hlen hm
   rwa [zext_toNat i (by decide)] at h1
 
-theorem loadVal_bytes_u16_mul {base i : BitVec 64} {bs : List UInt8}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hi : 2 * i.toNat + 2 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64) (hm : (bytes base bs ⋆ R) m) :
-    loadVal m i16 (base + i * BitVec.ofNat 64 2) = some (bytesReadU16 bs (2 * i.toNat)) := by
-  rw [bv64_mul_ofNat]; exact loadVal_bytes_u16 hi hlen hm
-
-theorem loadVal_bytes_u16_shl1 {base i : BitVec 64} {bs : List UInt8}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hi : 2 * i.toNat + 2 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64) (hm : (bytes base bs ⋆ R) m) :
-    loadVal m i16 (base + (i <<< 1)) = some (bytesReadU16 bs (2 * i.toNat)) := by
-  have hshl : i <<< 1 = BitVec.ofNat 64 (2 * i.toNat) := by
-    apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat]
-    rw [Nat.shiftLeft_eq, Nat.pow_one, Nat.mul_comm]
-  rw [hshl]; exact loadVal_bytes_u16 hi hlen hm
-
-theorem loadVal_bytes_u32_mul {base i : BitVec 64} {bs : List UInt8}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hi : 4 * i.toNat + 4 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64) (hm : (bytes base bs ⋆ R) m) :
-    loadVal m i32 (base + i * BitVec.ofNat 64 4) = some (bytesReadU32 bs (4 * i.toNat)) := by
-  rw [bv64_mul_ofNat]; exact loadVal_bytes_u32 hi hlen hm
-
-theorem loadVal_bytes_u32_shl2 {base i : BitVec 64} {bs : List UInt8}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hi : 4 * i.toNat + 4 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64) (hm : (bytes base bs ⋆ R) m) :
-    loadVal m i32 (base + (i <<< 2)) = some (bytesReadU32 bs (4 * i.toNat)) := by
-  rw [bv64_shl2_ofNat]; exact loadVal_bytes_u32 hi hlen hm
-
-theorem loadVal_bytes_u64_mul {base i : BitVec 64} {bs : List UInt8}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hi : 8 * i.toNat + 8 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64) (hm : (bytes base bs ⋆ R) m) :
-    loadVal m i64 (base + i * BitVec.ofNat 64 8) = some (bytesReadU64 bs (8 * i.toNat)) := by
-  rw [bv64_mul_ofNat]; exact loadVal_bytes_u64 hi hlen hm
-
-theorem loadVal_bytes_u64_shl3 {base i : BitVec 64} {bs : List UInt8}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hi : 8 * i.toNat + 8 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64) (hm : (bytes base bs ⋆ R) m) :
-    loadVal m i64 (base + (i <<< 3)) = some (bytesReadU64 bs (8 * i.toNat)) := by
-  rw [bv64_shl3_ofNat]; exact loadVal_bytes_u64 hi hlen hm
-
-theorem loadVal_bytes_u32_u32_mul {base : BitVec 64} {i : BitVec 32}
-    {bs : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
-    (hi : 4 * i.toNat + 4 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64) (hm : (bytes base bs ⋆ R) m) :
-    loadVal m i32 (base + i.setWidth 64 * BitVec.ofNat 64 4) =
-      some (bytesReadU32 bs (4 * i.toNat)) := by
-  rw [bv64_u32_mul_ofNat]; exact loadVal_bytes_u32 hi hlen hm
-
-theorem loadVal_bytes_u32_u32_shl2 {base : BitVec 64} {i : BitVec 32}
-    {bs : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
-    (hi : 4 * i.toNat + 4 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64) (hm : (bytes base bs ⋆ R) m) :
-    loadVal m i32 (base + (i.setWidth 64 <<< 2)) = some (bytesReadU32 bs (4 * i.toNat)) := by
-  rw [bv64_u32_shl2_ofNat]; exact loadVal_bytes_u32 hi hlen hm
-
-theorem loadVal_bytes_u64_u32_mul {base : BitVec 64} {i : BitVec 32}
-    {bs : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
-    (hi : 8 * i.toNat + 8 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64) (hm : (bytes base bs ⋆ R) m) :
-    loadVal m i64 (base + i.setWidth 64 * BitVec.ofNat 64 8) =
-      some (bytesReadU64 bs (8 * i.toNat)) := by
-  rw [bv64_u32_mul_ofNat]; exact loadVal_bytes_u64 hi hlen hm
-
-theorem loadVal_bytes_u64_u32_shl3 {base : BitVec 64} {i : BitVec 32}
-    {bs : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
-    (hi : 8 * i.toNat + 8 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64) (hm : (bytes base bs ⋆ R) m) :
-    loadVal m i64 (base + (i.setWidth 64 <<< 3)) = some (bytesReadU64 bs (8 * i.toNat)) := by
-  rw [bv64_u32_shl3_ofNat]; exact loadVal_bytes_u64 hi hlen hm
-
 /-! ## Arithmetic Bridge Helpers for Generated Blob Lemmas -/
 
 theorem bv64_shl1_ofNat (i : BitVec 64) : i <<< 1 = BitVec.ofNat 64 (2 * i.toNat) := by
@@ -627,7 +561,7 @@ private meta def hexCharOfNat (n : Nat) : Char :=
   if n < 10 then Char.ofNat ('0'.toNat + n)
   else Char.ofNat ('a'.toNat + n - 10)
 
-private meta def encodeHexLower (ba : ByteArray) : String := Id.run do
+meta def encodeHexLower (ba : ByteArray) : String := Id.run do
   let mut out : String := ""
   for i in [:ba.size] do
     let b := ba[i]!.toNat

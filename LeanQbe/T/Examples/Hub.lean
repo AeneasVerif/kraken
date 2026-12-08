@@ -265,7 +265,6 @@ public import LeanQbe.T.Examples.Arisca.WasmFull.Spec
 public import LeanQbe.T.Examples.BenchmarkCertKit
 public import LeanQbe.T.Examples.Bignum
 public import LeanQbe.T.Examples.BignumProg
-public import LeanQbe.T.Examples.Bitblast.Build.ALinkedClosed
 public import LeanQbe.T.Examples.Bitblast.Build.ArtFlat
 public import LeanQbe.T.Examples.Bitblast.Build.BaCommon
 public import LeanQbe.T.Examples.Bitblast.Build.CertElab

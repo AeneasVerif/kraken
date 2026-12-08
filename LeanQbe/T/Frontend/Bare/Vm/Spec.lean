@@ -420,11 +420,6 @@ theorem allRomNodesDepthLeB_at {nodes : Array RomNode} {tags : Array UInt64}
     · subst heq; exact hall.1
     · exact allRomNodesDepthLeB_at k tid (by omega) hall.2
 
-theorem romWf_depth_le {r : BareRom} (hwf : r.Wf) {tid : Nat} (htid : tid < r.nodes.size) :
-    nodeDepth r tid ≤ r.maxDepth.toNat := by
-  simp only [BareRom.Wf, romWfB, Bool.and_eq_true] at hwf
-  exact allRomNodesDepthLeB_at r.nodes.size tid htid hwf.2
-
 theorem strictlySortedU64SliceAux_step {tags : Array UInt64} {off k idx : Nat} {prev : UInt64}
     (h : strictlySortedU64SliceAux tags off k idx prev = true) :
     (∀ i, idx ≤ i → i < idx + k → (hi : i < tags.size) → prev < tags[i]'hi) ∧

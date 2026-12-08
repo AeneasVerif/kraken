@@ -193,17 +193,6 @@ theorem pairAt_set_two_ne {ds : List (BitVec 64)} {d j : Nat} {v0 v1 : BitVec 64
       getD0_set_ne (ds.set (2 * d) v0) (2 * d + 1) (2 * j + 1) v1 (by omega),
       getD0_set_ne ds (2 * d) (2 * j + 1) v0 (by omega)]
 
-theorem pairsInBounds_append {w : Nat} {xs ys : List (Nat × Nat)} :
-    PairsInBounds w (xs ++ ys) ↔ PairsInBounds w xs ∧ PairsInBounds w ys := by
-  unfold PairsInBounds
-  constructor
-  · intro h; exact ⟨fun d hd => h d (List.mem_append_left _ hd),
-      fun d hd => h d (List.mem_append_right _ hd)⟩
-  · rintro ⟨h1, h2⟩ d hd
-    rcases List.mem_append.mp hd with hm | hm
-    · exact h1 d hm
-    · exact h2 d hm
-
 theorem pairsInBounds_perm {w : Nat} {xs ys : List (Nat × Nat)}
     (hp : List.Perm xs ys) (h : PairsInBounds w xs) : PairsInBounds w ys :=
   fun d hd => h d (hp.mem_iff.mpr hd)
