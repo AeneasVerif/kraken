@@ -340,13 +340,11 @@ def computeBlockInZ32 (I : Isa) (r0? : Option I.Reg) (tys : Trie Ty)
       state := state.push stI
       inIdxArr := inIdxArr.push idxMap
       dependents := dependents.push (Array.replicate sz [])
-    let mut hasIn : Array Bool := Array.replicate nBlks false
     let rootZ0 : Std.HashSet Nat := fnPs.foldl (fun s (p, ty) =>
       if isSmallBitsTy ty then s.insert p else s) {}
     let rootEdges := summarizeOutEdgesZ I r0? elide deferJnz deferLea noZ32Ips {} blkIdx
       lTrieArr psLenArr plocGprArr rootZ0 {} t []
     for (ji, deps) in rootEdges do
-      hasIn := hasIn.set! ji true
       let mut sJ := state[ji]!
       let mut slot := 0
       for d in deps do
@@ -361,7 +359,6 @@ def computeBlockInZ32 (I : Isa) (r0? : Option I.Reg) (tys : Trie Ty)
       let edges := summarizeOutEdgesZ I r0? elide deferJnz deferLea noZ32Ips inIdxArr[i]! blkIdx
         lTrieArr psLenArr plocGprArr {} {} body []
       for (ji, deps) in edges do
-        hasIn := hasIn.set! ji true
         let mut sJ := state[ji]!
         let mut slot := 0
         for d in deps do
@@ -375,9 +372,6 @@ def computeBlockInZ32 (I : Isa) (r0? : Option I.Reg) (tys : Trie Ty)
                   if srcSlot < dArr.size then dArr.modify srcSlot ((ji, slot) :: ·) else dArr
           slot := slot + 1
         state := state.set! ji sJ
-    for i in [0:nBlks] do
-      if !hasIn[i]! then
-        state := state.set! i (Array.replicate state[i]!.size false)
     let mut worklist : List (Nat × Nat) := []
     for i in [0:nBlks] do
       let sI := state[i]!
