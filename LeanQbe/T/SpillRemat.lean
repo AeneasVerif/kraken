@@ -258,7 +258,7 @@ private def rematBkExtraCost (I : Isa) (cd : RematDef) (us : List RematUse) : Na
         else acc + 100
       | none => acc + 100
     else if !cd.is1Insn then acc + 100
-    else if u.isDirect then acc
+    else if u.isDirect || u.isTerm then acc
     else acc + 1) 0
 
 def rematCandValid {I : Isa} (scan : RematScan) (hT : Trie (Home I.Cond))
