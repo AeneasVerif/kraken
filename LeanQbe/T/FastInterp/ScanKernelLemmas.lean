@@ -966,7 +966,7 @@ public theorem checkScanU32OrEqAt_sound {P : Prog} {fn : FnInfo} {slice : Array 
           ht1I.symm, ht1Lim.symm, ht1Base.symm, ht1Tgt.symm, ht1Acc.symm⟩
         (pcC := pcC) (hiC := hiC) hsz (by rw [hszC]; exact hhi) (by rw [hszC]; exact hns)
         hpcC hnw hfitC
-    unfold execScanU32OrEqHi at hexec; dsimp only at hexec
+    rw [execScanU32OrEqHi_eq_scan] at hexec; dsimp only at hexec
     simp only [hOkIdx, hOkLim, hOkBase, hOkTgt, hOkAcc, ↓reduceDIte] at hexec
     cases hrun : scanU32OrEq idx32 (Frame.get hi sIdx hOkIdx hhi) (Frame.get hi sLim hOkLim hhi)
         (Frame.get hi sBase hOkBase hhi) (Frame.get hi sTarget hOkTgt hhi)
@@ -984,8 +984,9 @@ public theorem checkScanU32OrEqAt_sound {P : Prog} {fn : FnInfo} {slice : Array 
             (scanU32Addr (getSlotD hi sBase) (getSlotD hi sIdx)) = true ∧
           scanRange4OkU64 mem.size.toUInt64 (getSlotD hi sIdx + 1) (getSlotD hi sLim)
             (getSlotD hi sBase) = true := by
-        simpa [checkScanU32OrEqBounds, hsz, getSlotD_eq hOkIdx hhi, getSlotD_eq hOkLim hhi,
-          getSlotD_eq hOkBase hhi, Bool.and_eq_true, and_assoc] using hBdsChk
+        simpa [checkScanU32OrEqBounds, hsz, scanMemU64Size_eq_toUInt64 hsz,
+          getSlotD_eq hOkIdx hhi, getSlotD_eq hOkLim hhi, getSlotD_eq hOkBase hhi,
+          Bool.and_eq_true, and_assoc] using hBdsChk
       have hnw0 := (scanIdxNoWrapB_iff ..).mp hBdsParts.1
       have hlim32 : idx32 = true → getSlotD hi sLim ≤ 0xffffffff := by
         intro h32; unfold scanIdxNoWrap at hnw0; simp only [h32, ↓reduceIte] at hnw0; exact hnw0.2
@@ -1072,7 +1073,7 @@ public theorem checkScanU32OrEqAt_sound {P : Prog} {fn : FnInfo} {slice : Array 
               then (getSlotD hi sLim, getSlotD hiC sAcc ||| 1)
               else scanU32OrEqCore (getSlotD hi sBase) (getSlotD hi sTarget) (getSlotD hi sLim)
                 mem hsz hfit (getSlotD hiC sIdx + 1) (getSlotD hiC sAcc) := by
-            conv => lhs; unfold scanU32OrEqCore
+            conv => lhs; rw [scanU32OrEqCore_eq_unfold]
             simp only [hltC, ↓reduceDIte]
           dsimp only; rw [hUnf]
           by_cases hhit : (ld4 mem (scanU32Addr (getSlotD hi sBase) (getSlotD hiC sIdx)).toUSize
@@ -1117,7 +1118,7 @@ public theorem checkScanU32OrEqAt_sound {P : Prog} {fn : FnInfo} {slice : Array 
               have hDone : scanU32OrEqCore (getSlotD hi sBase) (getSlotD hi sTarget)
                   (getSlotD hi sLim) mem hsz hfit (getSlotD hiC sIdx + 1) (getSlotD hiC sAcc) =
                   (getSlotD hiC sIdx + 1, getSlotD hiC sAcc) := by
-                conv => lhs; unfold scanU32OrEqCore
+                conv => lhs; rw [scanU32OrEqCore_eq_unfold]
                 simp only [show ¬ (getSlotD hiC sIdx + 1 < getSlotD hi sLim) from by
                   rw [heqLim]; exact UInt64.lt_irrefl _, ↓reduceDIte]
               rw [hDone]
@@ -1357,7 +1358,8 @@ private theorem checkScanU32ShlEqForm1_sound {P : Prog} {fn : FnInfo} {slice : A
             (Frame.get hi sLim hOkLim hhi) (Frame.get hi sBase hOkBase hhi) = true := by
         have hltD : decide (Frame.get hi sIdx hOkIdx hhi < Frame.get hi sLim hOkLim hhi) = true :=
           decide_eq_true hlt0
-        simpa [checkScanU32ShlEqBounds, hsz, hltD, Bool.and_eq_true] using hBdsChk
+        simpa [checkScanU32ShlEqBounds, hsz, scanMemU64Size_eq_toUInt64 hsz, hltD,
+          Bool.and_eq_true] using hBdsChk
       have hlim32 : idx32 = true → getSlotD hi sLim ≤ 0xffffffff := by
         intro h32; rw [getSlotD_eq hOkLim hhi]
         rcases hBdsP.1 with h | h
@@ -1389,7 +1391,7 @@ private theorem checkScanU32ShlEqForm1_sound {P : Prog} {fn : FnInfo} {slice : A
           have hDone : scanU32ShlEqCore (getSlotD hi sBase) (getSlotD hi sTarget) maskSh
               (getSlotD hi sLim) sh mem hsz hfit (getSlotD hiC sIdx) = (false,
                 getSlotD hiC sIdx) := by
-            conv => lhs; unfold scanU32ShlEqCore
+            conv => lhs; rw [scanU32ShlEqCore_eq_unfold]
             simp only [hnlt, ↓reduceDIte]
           dsimp only; rw [hDone]
           obtain ⟨stJ, hpc1⟩ := sc_step_jult hwf hcode hsHdr hpcC hst1 hsz hhiC
@@ -1451,7 +1453,7 @@ private theorem checkScanU32ShlEqForm1_sound {P : Prog} {fn : FnInfo} {slice : A
               if wC == getSlotD hi sTarget then (true, getSlotD hiC sIdx)
               else scanU32ShlEqCore (getSlotD hi sBase) (getSlotD hi sTarget) maskSh
                 (getSlotD hi sLim) sh mem hsz hfit (getSlotD hiC sIdx + 1) := by
-            conv => lhs; unfold scanU32ShlEqCore
+            conv => lhs; rw [scanU32ShlEqCore_eq_unfold]
             simp only [hltC, ↓reduceDIte]; rfl
           dsimp only; rw [hUnf]
           by_cases hhit : (wC == getSlotD hi sTarget) = true
@@ -1705,8 +1707,9 @@ private theorem checkScanU32ShlEqForm2_sound {P : Prog} {fn : FnInfo} {slice : A
           true ∧
         scanRange4OkU64 mem.size.toUInt64 (getSlotD hi sIdx + 1) (getSlotD hi sLim)
           (getSlotD hi sBase) = true := by
-      simpa [checkScanU32ShlEqBounds, hsz, getSlotD_eq hOkIdx hhi, getSlotD_eq hOkLim hhi,
-        getSlotD_eq hOkBase hhi, Bool.and_eq_true, and_assoc] using hBdsChk
+      simpa [checkScanU32ShlEqBounds, hsz, scanMemU64Size_eq_toUInt64 hsz,
+        getSlotD_eq hOkIdx hhi, getSlotD_eq hOkLim hhi, getSlotD_eq hOkBase hhi,
+        Bool.and_eq_true, and_assoc] using hBdsChk
     have hnw0 := (scanIdxNoWrapB_iff ..).mp hBdsParts.1
     have hlim32 : idx32 = true → getSlotD hi sLim ≤ 0xffffffff := by
       intro h32; unfold scanIdxNoWrap at hnw0; simp only [h32, ↓reduceIte] at hnw0; exact hnw0.2
@@ -1801,7 +1804,7 @@ private theorem checkScanU32ShlEqForm2_sound {P : Prog} {fn : FnInfo} {slice : A
                 then (true, getSlotD hiC sIdx)
                 else scanU32ShlEqCore (getSlotD hi sBase) (getSlotD hi sTarget) 0xffffffff
                   (getSlotD hi sLim) 0 mem hsz hfitT (getSlotD hiC sIdx + 1) := by
-              conv => lhs; unfold scanU32ShlEqCore
+              conv => lhs; rw [scanU32ShlEqCore_eq_unfold]
               simp only [hltC, ↓reduceDIte, sc_shl0_u32_ld4]
             dsimp only; rw [hUnf]
             by_cases hh : (ld4 mem (scanU32Addr (getSlotD hi sBase) (getSlotD hiC sIdx)).toUSize
@@ -1828,7 +1831,7 @@ private theorem checkScanU32ShlEqForm2_sound {P : Prog} {fn : FnInfo} {slice : A
                 have hDone : scanU32ShlEqCore (getSlotD hi sBase) (getSlotD hi sTarget) 0xffffffff
                     (getSlotD hi sLim) 0 mem hsz hfitT (getSlotD hiC sIdx + 1) =
                     (false, getSlotD hiC sIdx + 1) := by
-                  conv => lhs; unfold scanU32ShlEqCore
+                  conv => lhs; rw [scanU32ShlEqCore_eq_unfold]
                   simp only [show ¬ (getSlotD hiC sIdx + 1 < getSlotD hi sLim) from by
                     rw [heqL]; exact UInt64.lt_irrefl _, ↓reduceDIte]
                 rw [hDone]; exact ⟨pcN, hiN, hpcN, hst1, hszN, hIN, hPN⟩
