@@ -187,6 +187,139 @@ def rv32imRunTrace (s0 : Rv32iState) :
       let (sf, os) := rv32imRunTrace s1 rest
       (sf, o1 :: os)
 
+/-! ## Strict Full RV32IM ISA: Memory Model, Exact Decoder, & Precise Traps -/
+
+/-- Strict decoded RV32IM instruction bundle composing `StrictDecodedRv32i` with RV32M control. -/
+structure StrictDecodedRv32im where
+  base     : StrictDecodedRv32i
+  isMulDiv : Bool
+  mulDivOp : MulDivOp
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Strict RV32IM decoder: accepts all legal RV32I instructions plus all 8 RV32M `MUL/DIV/REM`
+instructions (`opcode = 0x33, funct7 = 0x01`), rejecting all illegal `funct7`/`funct3`/opcodes
+with `isIllegal = true` and `regWe = false`. -/
+def decodeRv32imStrict (instr : BitVec 32) : StrictDecodedRv32im :=
+  let b := decodeRv32iStrict instr
+  let isM := isMulDivInstr instr
+  let base' : StrictDecodedRv32i :=
+    if isM then
+      { b with
+        isIllegal := false
+        regWe := instrRd instr != 0#5 }
+    else b
+  { base := base'
+    isMulDiv := isM
+    mulDivOp := MulDivOp.ofBv (instrFunct3 instr) }
+
+/-- Full strict single-cycle RV32IM execution step with byte-addressed memory and precise traps
+(instruction/load/store misalignment, illegal instruction, `ECALL`, `EBREAK`). -/
+def rv32imFullStep (s : Rv32FullState) (instr : BitVec 32) : Rv32FullState × Rv32FullOut :=
+  let d := decodeRv32imStrict instr
+  let rs1Val := readReg s.regs d.base.rs1
+  let rs2Val := readReg s.regs d.base.rs2
+  let aluB := if d.base.useImm then d.base.imm else rs2Val
+  let aluRes := AluOp.eval d.base.aluOp rs1Val aluB
+  let mulDivRes := MulDivOp.eval d.mulDivOp rs1Val rs2Val
+  let execRes := if d.isMulDiv then mulDivRes else aluRes
+  let brTaken := d.base.isBranch && BranchOp.eval d.base.branchOp rs1Val rs2Val
+  let pcPlus4 := s.pc + 4#32
+  let memAddr := rs1Val + d.base.imm
+  let memWidth : BitVec 2 := d.base.memFunct3.extractLsb' 0 2
+  let jalTgt := s.pc + d.base.imm
+  let jalrTgt := (rs1Val + d.base.imm) &&& ~~~1#32
+  let rawNextPc :=
+    if d.base.isJal then jalTgt
+    else if d.base.isJalr then jalrTgt
+    else if brTaken then jalTgt
+    else pcPlus4
+  let pcMisaligned := s.pc.extractLsb' 0 2 != 0#2
+  let loadMisaligned := d.base.isLoad && memAddrMisaligned memWidth memAddr
+  let storeMisaligned := d.base.isStore && memAddrMisaligned memWidth memAddr
+  let tgtMisaligned :=
+    (d.base.isJal || d.base.isJalr || brTaken) && (rawNextPc.extractLsb' 0 2 != 0#2)
+  let trap :=
+    pcMisaligned || d.base.isIllegal || d.base.isEcall || d.base.isEbreak ||
+    loadMisaligned || storeMisaligned || tgtMisaligned
+  let trapCause : BitVec 4 :=
+    if pcMisaligned then mcauseInstrAddrMisaligned
+    else if d.base.isIllegal then mcauseIllegalInstr
+    else if d.base.isEcall then mcauseEcallM
+    else if d.base.isEbreak then mcauseBreakpoint
+    else if loadMisaligned then mcauseLoadAddrMisaligned
+    else if storeMisaligned then mcauseStoreAddrMisaligned
+    else if tgtMisaligned then mcauseInstrAddrMisaligned
+    else 0#4
+  let trapVal : BitVec 32 :=
+    if pcMisaligned then s.pc
+    else if d.base.isIllegal then instr
+    else if d.base.isEcall then 0#32
+    else if d.base.isEbreak then s.pc
+    else if loadMisaligned || storeMisaligned then memAddr
+    else if tgtMisaligned then rawNextPc
+    else 0#32
+  let loadData := memLoadExtract d.base.memFunct3 (readWord s.mem memAddr)
+  let wbData :=
+    if d.base.isLui then d.base.imm
+    else if d.base.isAuipc then s.pc + d.base.imm
+    else if d.base.isJal || d.base.isJalr then pcPlus4
+    else if d.base.isLoad then loadData
+    else execRes
+  let effRegWe := !trap && d.base.regWe
+  let effMemReq := !trap && (d.base.isLoad || d.base.isStore)
+  let effMemWe := !trap && d.base.isStore
+  let nextPc := if trap then s.mtvec else rawNextPc
+  let nextRegs := if effRegWe then writeReg s.regs d.base.rd wbData else s.regs
+  let nextMem := if effMemWe then memStoreWrite s.mem memWidth memAddr rs2Val else s.mem
+  let nextMepc := if trap then s.pc else s.mepc
+  let nextMcause := if trap then trapCause else s.mcause
+  let nextMtval := if trap then trapVal else s.mtval
+  let out : Rv32FullOut :=
+    { pc := s.pc
+      nextPc := nextPc
+      aluOut := execRes
+      wbData := wbData
+      wbWe := effRegWe
+      wbRd := d.base.rd
+      branchTaken := !trap && brTaken
+      memReq := effMemReq
+      memWe := effMemWe
+      memAddr := memAddr
+      memWData := rs2Val
+      memWidth := memWidth
+      trap := trap
+      trapCause := trapCause
+      trapVal := trapVal }
+  ({ pc := nextPc
+     regs := nextRegs
+     mem := nextMem
+     mtvec := s.mtvec
+     mepc := nextMepc
+     mcause := nextMcause
+     mtval := nextMtval
+     trapped := trap }, out)
+
+/-- Full single-cycle RV32IM fetch-execute step reading the instruction word from `s.mem`. -/
+def rv32imFullStepFetch (s : Rv32FullState) : Rv32FullState × Rv32FullOut :=
+  rv32imFullStep s (fetchInstr s.mem s.pc)
+
+/-- Synchronous-reset full RV32IM fetch-execute step (preserving `mem` and `mtvec` on reset). -/
+def rv32imFullStepFetchWithRst (s : Rv32FullState) (rst : Bool) :
+    Rv32FullState × Rv32FullOut :=
+  if rst then
+    (Rv32FullState.init s.mem s.mtvec, Rv32FullOut.resetOut s.pc)
+  else
+    rv32imFullStepFetch s
+
+/-- Execute a list of `rst` cycles under full memory-backed RV32IM fetch-execute semantics. -/
+def rv32imFullRunFetchTrace (s0 : Rv32FullState) :
+    List Bool → Rv32FullState × List Rv32FullOut
+  | [] => (s0, [])
+  | rst :: rest =>
+      let (s1, o1) := rv32imFullStepFetchWithRst s0 rst
+      let (sf, os) := rv32imFullRunFetchTrace s1 rest
+      (sf, o1 :: os)
+
 end LeanQbe.T.Examples.Quartz.Rv32im.Isa
 
 public section
@@ -378,5 +511,148 @@ theorem rv32imRunTrace_preserves_wf {s0 : Rv32iState} (hwf : s0.wf)
       rcases hd with ⟨rst, instr⟩
       dsimp [rv32imRunTrace]
       exact ih (rv32imStepWithRst_preserves_wf hwf rst instr)
+
+theorem decodeRv32imStrict_encodeMulDiv (op : MulDivOp) (rs2 rs1 rd : BitVec 5) :
+    let d := decodeRv32imStrict (encodeMulDiv op rs2 rs1 rd)
+    d.isMulDiv = true ∧
+    d.mulDivOp = op ∧
+    d.base.isIllegal = false ∧
+    d.base.regWe = (rd != 0#5) ∧
+    d.base.rd = rd ∧
+    d.base.rs1 = rs1 ∧
+    d.base.rs2 = rs2 := by
+  have hf := decode_encodeR_fields funct7MulDiv rs2 rs1 op.toBv rd
+  dsimp only at hf
+  rcases hf with ⟨hopc, hrd, hf3, hrs1, hrs2, hf7⟩
+  have hm : isMulDivInstr (encodeMulDiv op rs2 rs1 rd) = true := by
+    dsimp only [encodeMulDiv, isMulDivInstr]
+    rw [hopc, hf7]; rfl
+  dsimp only [decodeRv32imStrict]
+  rw [hm]
+  dsimp only [encodeMulDiv, decodeRv32iStrict]
+  rw [hrd, hf3, hrs1, hrs2, mulDivOp_ofBv_toBv]
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem decodeRv32imStrict_illegal_op_f7 (rs2 rs1 : BitVec 5) (f3 : BitVec 3) (rd : BitVec 5) :
+    let d := decodeRv32imStrict (encodeR 0x02#7 rs2 rs1 f3 rd opcOp)
+    d.base.isIllegal = true ∧ d.isMulDiv = false ∧ d.base.regWe = false := by
+  have hf := decode_encodeR_fields 0x02#7 rs2 rs1 f3 rd
+  dsimp only at hf
+  rcases hf with ⟨hopc, _, _, _, _, hf7⟩
+  have hm : isMulDivInstr (encodeR 0x02#7 rs2 rs1 f3 rd opcOp) = false := by
+    dsimp only [isMulDivInstr]; rw [hopc, hf7]; rfl
+  have hb := decodeRv32iStrict_illegal_op_f7 rs2 rs1 f3 rd
+  dsimp only at hb
+  dsimp only [decodeRv32imStrict]
+  rw [hm]
+  exact ⟨hb.1, rfl, hb.2⟩
+
+theorem decodeRv32imStrict_illegal_branch_f3 (imm13 : BitVec 13) (rs2 rs1 : BitVec 5)
+    (f3 : BitVec 3) (hf3Bad : f3 = 2#3 ∨ f3 = 3#3) :
+    let d := decodeRv32imStrict (encodeB imm13 rs2 rs1 f3 opcBranch)
+    d.base.isIllegal = true ∧ d.isMulDiv = false ∧ d.base.isBranch = false := by
+  have hopc : instrOpcode (encodeB imm13 rs2 rs1 f3 opcBranch) = opcBranch := by
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    simp only [encodeB, instrOpcode, BitVec.getLsbD_extractLsb', Nat.zero_add, hi,
+      decide_true, Bool.true_and]
+    rw [BitVec.getLsbD_append]
+    simp [hi]
+  have hm : isMulDivInstr (encodeB imm13 rs2 rs1 f3 opcBranch) = false := by
+    dsimp only [isMulDivInstr]; rw [hopc]; rfl
+  have hb := decodeRv32iStrict_illegal_branch_f3 imm13 rs2 rs1 f3 hf3Bad
+  dsimp only at hb
+  dsimp only [decodeRv32imStrict]
+  rw [hm]
+  exact ⟨hb.1, rfl, hb.2⟩
+
+theorem decodeRv32imStrict_illegal_jalr_f3 (imm12 : BitVec 12) (rs1 rd : BitVec 5)
+    (f3 : BitVec 3) (hf3Nz : f3 ≠ 0#3) :
+    let d := decodeRv32imStrict (encodeI imm12 rs1 f3 rd opcJalr)
+    d.base.isIllegal = true ∧ d.isMulDiv = false ∧ d.base.isJalr = false ∧
+      d.base.regWe = false := by
+  have hopc : instrOpcode (encodeI imm12 rs1 f3 rd opcJalr) = opcJalr := by
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    simp only [encodeI, instrOpcode, BitVec.getLsbD_extractLsb', Nat.zero_add, hi,
+      decide_true, Bool.true_and]
+    rw [BitVec.getLsbD_append]
+    simp [hi]
+  have hm : isMulDivInstr (encodeI imm12 rs1 f3 rd opcJalr) = false := by
+    dsimp only [isMulDivInstr]; rw [hopc]; rfl
+  have hb := decodeRv32iStrict_illegal_jalr_f3 imm12 rs1 rd f3 hf3Nz
+  dsimp only at hb
+  dsimp only [decodeRv32imStrict]
+  rw [hm]
+  exact ⟨hb.1, rfl, hb.2.1, hb.2.2⟩
+
+theorem rv32imFullStep_nonMulDiv_eq_rv32iFull (s : Rv32FullState) (instr : BitVec 32)
+    (h : isMulDivInstr instr = false) :
+    rv32imFullStep s instr = s.step instr := by
+  simp only [rv32imFullStep, Rv32FullState.step, decodeRv32imStrict, h,
+    Bool.false_eq_true, ↓reduceIte]
+
+theorem rv32imFullStep_preserves_wf {s : Rv32FullState} (hwf : s.wf) (instr : BitVec 32) :
+    (rv32imFullStep s instr).1.wf := by
+  dsimp only [Rv32FullState.wf, rv32imFullStep] at hwf ⊢
+  generalize hcond :
+      (!(s.pc.extractLsb' 0 2 != 0#2 || (decodeRv32imStrict instr).base.isIllegal ||
+         (decodeRv32imStrict instr).base.isEcall || (decodeRv32imStrict instr).base.isEbreak ||
+         ((decodeRv32imStrict instr).base.isLoad &&
+          memAddrMisaligned ((decodeRv32imStrict instr).base.memFunct3.extractLsb' 0 2)
+            (readReg s.regs (decodeRv32imStrict instr).base.rs1 +
+              (decodeRv32imStrict instr).base.imm)) ||
+         ((decodeRv32imStrict instr).base.isStore &&
+          memAddrMisaligned ((decodeRv32imStrict instr).base.memFunct3.extractLsb' 0 2)
+            (readReg s.regs (decodeRv32imStrict instr).base.rs1 +
+              (decodeRv32imStrict instr).base.imm)) ||
+         (((decodeRv32imStrict instr).base.isJal || (decodeRv32imStrict instr).base.isJalr ||
+           ((decodeRv32imStrict instr).base.isBranch &&
+            BranchOp.eval (decodeRv32imStrict instr).base.branchOp
+              (readReg s.regs (decodeRv32imStrict instr).base.rs1)
+              (readReg s.regs (decodeRv32imStrict instr).base.rs2))) &&
+          ((if (decodeRv32imStrict instr).base.isJal then
+              s.pc + (decodeRv32imStrict instr).base.imm
+            else if (decodeRv32imStrict instr).base.isJalr then
+              (readReg s.regs (decodeRv32imStrict instr).base.rs1 +
+                (decodeRv32imStrict instr).base.imm) &&& ~~~1#32
+            else if (decodeRv32imStrict instr).base.isBranch &&
+                BranchOp.eval (decodeRv32imStrict instr).base.branchOp
+                  (readReg s.regs (decodeRv32imStrict instr).base.rs1)
+                  (readReg s.regs (decodeRv32imStrict instr).base.rs2) then
+              s.pc + (decodeRv32imStrict instr).base.imm
+            else s.pc + 4#32).extractLsb' 0 2 != 0#2))) &&
+       (decodeRv32imStrict instr).base.regWe) = we
+  cases we
+  · exact hwf
+  · exact (writeReg_zero _ _ _).trans hwf
+
+theorem rv32imFullStepFetchWithRst_preserves_wf {s : Rv32FullState} (hwf : s.wf) (rst : Bool) :
+    (rv32imFullStepFetchWithRst s rst).1.wf := by
+  cases rst
+  · exact rv32imFullStep_preserves_wf hwf (fetchInstr s.mem s.pc)
+  · exact Rv32FullState.init_wf s.mem s.mtvec
+
+theorem rv32imFullRunFetchTrace_preserves_wf {s0 : Rv32FullState} (hwf : s0.wf)
+    (trace : List Bool) :
+    (rv32imFullRunFetchTrace s0 trace).1.wf := by
+  induction trace generalizing s0 with
+  | nil => exact hwf
+  | cons rst tl ih =>
+      dsimp only [rv32imFullRunFetchTrace]
+      exact ih (rv32imFullStepFetchWithRst_preserves_wf hwf rst)
+
+theorem rv32imFullStep_trap_no_side_effects (s : Rv32FullState) (instr : BitVec 32)
+    (htrap : (rv32imFullStep s instr).2.trap = true) :
+    (rv32imFullStep s instr).1.regs = s.regs ∧
+    (rv32imFullStep s instr).1.mem = s.mem ∧
+    (rv32imFullStep s instr).1.pc = s.mtvec ∧
+    (rv32imFullStep s instr).1.mepc = s.pc ∧
+    (rv32imFullStep s instr).1.mcause = (rv32imFullStep s instr).2.trapCause ∧
+    (rv32imFullStep s instr).2.wbWe = false ∧
+    (rv32imFullStep s instr).2.memWe = false := by
+  dsimp only [rv32imFullStep] at htrap ⊢
+  rw [htrap]
+  simp
 
 end LeanQbe.T.Examples.Quartz.Rv32im.Isa

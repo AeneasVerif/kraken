@@ -53,15 +53,40 @@ def isAsciiDigit (c : Char) : Bool :=
 def hexDigitChar (d : Nat) : Char :=
   if d < 10 then Char.ofNat ('0'.toNat + d) else Char.ofNat ('a'.toNat + (d - 10))
 
-def natToHexFuel : Nat → Nat → String → String
-  | 0, _, acc => acc
-  | _, 0, acc => acc
-  | fuel + 1, n, acc =>
-      natToHexFuel fuel (n / 16) (String.singleton (hexDigitChar (n % 16)) ++ acc)
+/-- Arbitrary-precision lowercase hex digit accumulator (closes S5-33: no 4096-nibble cap). -/
+def natToHexAux (n : Nat) (acc : String) : String :=
+  if h : n = 0 then acc
+  else
+    have : n / 16 < n := Nat.div_lt_self (Nat.pos_of_ne_zero h) (by decide)
+    natToHexAux (n / 16) (String.singleton (hexDigitChar (n % 16)) ++ acc)
+termination_by n
 
-/-- Lowercase hexadecimal rendering of a natural number (no `0x` prefix). -/
+/-- Lowercase hexadecimal rendering of an arbitrary-precision natural number (no `0x` prefix). -/
 def natToHex (n : Nat) : String :=
-  if n == 0 then "0" else natToHexFuel 4096 n ""
+  if n == 0 then "0" else natToHexAux n ""
+
+/-- Decode one lowercase ASCII hexadecimal digit (`'0'..'9'`, `'a'..'f'`). -/
+def hexCharVal? (c : Char) : Option Nat :=
+  if '0' ≤ c && c ≤ '9' then some (c.toNat - '0'.toNat)
+  else if 'a' ≤ c && c ≤ 'f' then some (10 + (c.toNat - 'a'.toNat))
+  else none
+
+/-- Parse a non-empty list of lowercase ASCII hex digits into its natural number value. -/
+def parseHexChars (acc : Nat) : List Char → Option Nat
+  | [] => some acc
+  | c :: cs =>
+      match hexCharVal? c with
+      | some d => parseHexChars (acc * 16 + d) cs
+      | none => none
+
+/-- Parse a non-empty lowercase hexadecimal string into its natural number value. -/
+def parseHex (s : String) : Option Nat :=
+  match s.toList with
+  | [] => none
+  | c :: cs =>
+      match hexCharVal? c with
+      | some d => parseHexChars d cs
+      | none => none
 
 /-- Upstream `pp.bits` format: `<width>'h<lowercase-hex>` (no leading zeros). -/
 def ppBitsHex {n : Nat} (v : BitVec n) : String :=
@@ -446,21 +471,32 @@ def ppHoleGet (tHole : QType) (C : QPath) (base idx : String) : String :=
   | .struct _ _ n t _ => ppHoleGet tHole t (base ++ "." ++ n) idx
   | .array _ t _ => ppHoleGet tHole t s!"{base}[{idx}.fst]" (idx ++ ".snd")
 
-/-- Render a unary operator in SystemVerilog with IEEE 1800-2017 context-width barriers. -/
+/-- Render a unary operator in SystemVerilog with IEEE 1800-2017 context-width barriers
+and sound 0-bit (`unit`) handling (closes S5-32). -/
 def ppUnop {t1 t2 : QType} (op : QUnop t1 t2) (e1Str : String) : String :=
   match op with
+  | .isZero (n := 0) => "1'd1"
   | .isZero => s!"(!{e1Str})"
+  | .not (n := 0) | .opp (n := 0) => "tt"
   | .not => s!"(~{e1Str})"
   | .opp => s!"(-{e1Str})"
-  | .resize false (m := m) => s!"{m}'($unsigned({e1Str}))"
-  | .resize true (m := m) => s!"$unsigned({m}'($signed({e1Str})))"
+  | .resize _ (n := 0) (m := 0) => "tt"
+  | .resize _ (n := 0) (m := m + 1) => s!"{m + 1}'d0"
+  | .resize _ (n := _ + 1) (m := 0) => "tt"
+  | .resize false (n := _ + 1) (m := m + 1) => s!"{m + 1}'($unsigned({e1Str}))"
+  | .resize true (n := _ + 1) (m := m + 1) => s!"$unsigned({m + 1}'($signed({e1Str})))"
   | .left (l := l) (r := r) => s!"Either#({ppType l}, {ppType r})::left({e1Str})"
   | .right (l := l) (r := r) => s!"Either#({ppType l}, {ppType r})::right({e1Str})"
-  | .slice s l => s!"{l}'($unsigned({e1Str}) >> {s})"
+  | .slice _ 0 => "tt"
+  | .slice (n := 0) _ (l + 1) => s!"{l + 1}'d0"
+  | .slice (n := _ + 1) s (l + 1) => s!"{l + 1}'($unsigned({e1Str}) >> {s})"
 
-/-- Render a binary operator in SystemVerilog with IEEE 1800-2017 width rules. -/
+/-- Render a binary operator in SystemVerilog with IEEE 1800-2017 width rules
+and sound 0-bit (`unit`) handling (closes S5-32). -/
 def ppBinop {t1 t2 t3 : QType} (op : QBinop t1 t2 t3) (e1Str e2Str : String) : String :=
   match op with
+  | .add (n := 0) | .sub (n := 0) | .and (n := 0) | .or (n := 0) | .xor (n := 0)
+  | .slu (n := 0) | .sru (n := 0) | .srs (n := 0) => "tt"
   | .add => s!"({e1Str} + {e2Str})"
   | .sub => s!"({e1Str} - {e2Str})"
   | .and => s!"({e1Str} & {e2Str})"
@@ -469,8 +505,16 @@ def ppBinop {t1 t2 t3 : QType} (op : QBinop t1 t2 t3) (e1Str e2Str : String) : S
   | .slu => s!"({e1Str} << {e2Str})"
   | .sru => s!"({e1Str} >> {e2Str})"
   | .srs => s!"$unsigned(($signed({e1Str}) >>> {e2Str}))"
-  | .mul (z := z) => s!"{z}'($unsigned({e1Str}) * $unsigned({e2Str}))"
+  | .mul (z := 0) => "tt"
+  | .mul (n := 0) (z := z + 1) | .mul (m := 0) (z := z + 1) => s!"{z + 1}'d0"
+  | .mul (n := _ + 1) (m := _ + 1) (z := z + 1) =>
+      s!"{z + 1}'($unsigned({e1Str}) * $unsigned({e2Str}))"
+  | .eqBits (n := 0) => "1'd1"
   | .eqBits => s!"({e1Str} == {e2Str})"
+  | .compare _ c (n := 0) =>
+      match c with
+      | .lt | .gt => "1'd0"
+      | .le | .ge => "1'd1"
   | .compare signed c =>
       let opStr := match c with
         | .lt => "<" | .gt => ">" | .le => "<=" | .ge => ">="
@@ -479,7 +523,10 @@ def ppBinop {t1 t2 t3 : QType} (op : QBinop t1 t2 t3) (e1Str e2Str : String) : S
       s!"({e1S} {opStr} {e2S})"
   | .mkPair (a := a) (b := b) =>
       s!"Pair#({ppType a}, {ppType b})::mk({e1Str}, {e2Str})"
-  | .app => "{" ++ e2Str ++ ", " ++ e1Str ++ "}"
+  | .app (n := 0) (m := 0) => "tt"
+  | .app (n := 0) (m := _ + 1) => e2Str
+  | .app (n := _ + 1) (m := 0) => e1Str
+  | .app (n := _ + 1) (m := _ + 1) => "{" ++ e2Str ++ ", " ++ e1Str ++ "}"
 
 /-- Render a combinational `QExpr` in SystemVerilog. -/
 def ppExpr : {t : QType} → QExpr QVar QFnName t → String
@@ -625,6 +672,63 @@ theorem isSubterm_refl (t : QType) : isSubterm t t = true := by
   have h : (t == t) = true := qtype_beq_refl t
   cases t <;> simp [isSubterm, h]
 
+private theorem hexCharVal?_hexDigitChar (d : Nat) (hd : d < 16) :
+    hexCharVal? (hexDigitChar d) = some d := by
+  match d with
+  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 => rfl
+  | d + 16 => omega
+
+private theorem parseHexChars_natToHexAux (n : Nat) (acc : String) :
+    parseHexChars 0 (natToHexAux n acc).toList = parseHexChars n acc.toList := by
+  unfold natToHexAux
+  split
+  · next h0 => subst h0; rfl
+  · next hne =>
+    have _hlt : n / 16 < n := Nat.div_lt_self (Nat.pos_of_ne_zero hne) (by decide)
+    rw [parseHexChars_natToHexAux (n / 16)]
+    have hStr : (String.singleton (hexDigitChar (n % 16)) ++ acc).toList =
+        hexDigitChar (n % 16) :: acc.toList := by
+      simp [String.toList_append, String.toList_singleton]
+    rw [hStr, parseHexChars, hexCharVal?_hexDigitChar (n % 16) (Nat.mod_lt n (by decide))]
+    dsimp only
+    have hdiv : n / 16 * 16 + n % 16 = n := by omega
+    rw [hdiv]
+termination_by n
+
+private theorem natToHexAux_toList_nonempty (n : Nat) (hne : n ≠ 0) (acc : String) :
+    (natToHexAux n acc).toList ≠ [] := by
+  unfold natToHexAux
+  simp only [hne, ↓reduceDIte]
+  by_cases hq : n / 16 = 0
+  · unfold natToHexAux
+    simp only [hq, ↓reduceDIte]
+    simp [String.toList_append, String.toList_singleton]
+  · have _hlt : n / 16 < n := Nat.div_lt_self (Nat.pos_of_ne_zero hne) (by decide)
+    exact natToHexAux_toList_nonempty (n / 16) hq _
+termination_by n
+
+/-- Unbounded exactness of `natToHex` (`S5-33`, `<= std3`): `parseHex (natToHex n) = some n`
+for EVERY natural number `n` (zero truncation at any bitwidth, including `> 16384` bits). -/
+theorem parseHex_natToHex (n : Nat) : parseHex (natToHex n) = some n := by
+  by_cases h0 : n = 0
+  · subst h0; rfl
+  · have hbeq : (n == 0) = false := beq_false_of_ne h0
+    unfold natToHex
+    simp only [hbeq, Bool.false_eq_true, ↓reduceIte]
+    have hne := natToHexAux_toList_nonempty n h0 ""
+    have hEq := parseHexChars_natToHexAux n ""
+    unfold parseHex
+    cases hl : (natToHexAux n "").toList with
+    | nil => exact absurd hl hne
+    | cons c cs =>
+      rw [hl] at hEq
+      simp only [parseHexChars, Nat.zero_mul, Nat.zero_add] at hEq
+      cases hc : hexCharVal? c with
+      | none => rw [hc] at hEq; cases hEq
+      | some d =>
+        rw [hc] at hEq
+        simpa [hc, parseHexChars] using hEq
+
 end Pp
 
 namespace EmitSv
@@ -632,6 +736,21 @@ namespace EmitSv
 theorem validIdent_dollar_allowed : validIdent "a$b" = "" := rfl
 
 theorem validIdent_empty_rejected : validIdent "" = "`error \"empty name\" " := rfl
+
+theorem ppUnop_not_zero (e : String) : ppUnop (.not (n := 0)) e = "tt" := rfl
+
+theorem ppUnop_opp_zero (e : String) : ppUnop (.opp (n := 0)) e = "tt" := rfl
+
+theorem ppUnop_isZero_zero (e : String) : ppUnop (.isZero (n := 0)) e = "1'd1" := rfl
+
+theorem ppBinop_app_zero_left {m : Nat} (e1 e2 : String) :
+    ppBinop (.app (n := 0) (m := m + 1)) e1 e2 = e2 := rfl
+
+theorem ppBinop_app_zero_right {n : Nat} (e1 e2 : String) :
+    ppBinop (.app (n := n + 1) (m := 0)) e1 e2 = e1 := rfl
+
+theorem ppBinop_app_zero_zero (e1 e2 : String) :
+    ppBinop (.app (n := 0) (m := 0)) e1 e2 = "tt" := rfl
 
 theorem ppUpstream_simplify_sound {a b : QType}
     (fs : QFns QType.interp QType.interpFn a b) (x : a.interp) :
