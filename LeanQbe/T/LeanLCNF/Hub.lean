@@ -69,6 +69,10 @@ public import LeanQbe.T.LeanLCNF.Passes.ResetReuse.InsertWf
 public import LeanQbe.T.LeanLCNF.Passes.ResetReuse.LowerFbipSound
 public import LeanQbe.T.LeanLCNF.Passes.ResetReuse.Sound
 public import LeanQbe.T.LeanLCNF.Passes.SimpValue
+public import LeanQbe.T.LeanLCNF.Perceus.InsertRC
+public import LeanQbe.T.LeanLCNF.Perceus.LowerSoundMut
+public import LeanQbe.T.LeanLCNF.Perceus.LowerSoundMutCore
+public import LeanQbe.T.LeanLCNF.Perceus.Sound
 public import LeanQbe.T.LeanLCNF.Runtime.BigRatBridge
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.DivModLoops
