@@ -1,8 +1,10 @@
 module
 
 public import LeanQbe.T.Amd64.Isel
+public import LeanQbe.T.Amd64.IselStepRules
 public import LeanQbe.T.OpsLemmas
 public import LeanQbe.T.TargetLemmas
+import LeanQbe.T.Logic.PeelTactics
 import Kraken.X64.Parser
 
 /-!
@@ -21,6 +23,8 @@ Part 1 of the verification of `x64Gpr`:
 set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64
+
+open scoped LeanQbe.T.Amd64.IselStep LeanQbe.T.BvHom
 
 /-! ## 1. `ParserChecks` (`rfl` against `Kraken.X64.Parser`) -/
 
@@ -214,84 +218,67 @@ theorem withWideWidth_elim {F : Nat → Type} {α : Type} {n : Nat} {x : F n}
   · unfold withWideWidth at h
     split at h <;> first | contradiction | exact False.elim (Option.noConfusion h)
 
-theorem x64Gpr_clearFlags_noLab : ∀ l, Kraken.Directive.label l ∉ x64Gpr.clearFlags :=
-  emitClean_noLab _
-theorem x64Gpr_mov_noLab (rd rs : Reg64) : ∀ l, Kraken.Directive.label l ∉ x64Gpr.mov rd rs :=
-  emitClean_noLab _
+theorem x64Gpr_clearFlags_noLab : ∀ l, Kraken.Directive.label l ∉ x64Gpr.clearFlags := by
+  nolab_auto
+theorem x64Gpr_mov_noLab (rd rs : Reg64) : ∀ l, Kraken.Directive.label l ∉ x64Gpr.mov rd rs := by
+  nolab_auto
 theorem x64Gpr_movi_noLab (rd : Reg64) (c : BitVec 64) :
-    ∀ l, Kraken.Directive.label l ∉ x64Gpr.movi rd c :=
-  emitClean_noLab _
+    ∀ l, Kraken.Directive.label l ∉ x64Gpr.movi rd c := by nolab_auto
 theorem x64Gpr_setcc_noLab (rd : Reg64) (cc : CondCode) :
-    ∀ l, Kraken.Directive.label l ∉ x64Gpr.setcc rd cc :=
-  emitClean_noLab _
-theorem x64Gpr_jmp_noLab (lbl : Sym) : ∀ l, Kraken.Directive.label l ∉ x64Gpr.jmp lbl :=
-  emitClean_noLab _
+    ∀ l, Kraken.Directive.label l ∉ x64Gpr.setcc rd cc := by nolab_auto
+theorem x64Gpr_jmp_noLab (lbl : Sym) : ∀ l, Kraken.Directive.label l ∉ x64Gpr.jmp lbl := by
+  nolab_auto
 theorem x64Gpr_jcc_noLab (cc : CondCode) (lbl : Sym) :
-    ∀ l, Kraken.Directive.label l ∉ x64Gpr.jcc cc lbl :=
-  emitClean_noLab _
+    ∀ l, Kraken.Directive.label l ∉ x64Gpr.jcc cc lbl := by nolab_auto
 theorem x64Gpr_jnzGpr_noLab (r : Reg64) (lbl : Sym) :
-    ∀ l, Kraken.Directive.label l ∉ (x64Gpr.jnzGpr r lbl).1 :=
-  emitClean_noLab _
+    ∀ l, Kraken.Directive.label l ∉ (x64Gpr.jnzGpr r lbl).1 := by nolab_auto
 theorem x64Gpr_jnzGprInv_noLab (r : Reg64) (inv : Bool) (lbl : Sym) :
-    ∀ l, Kraken.Directive.label l ∉ (x64JnzGpr r inv lbl).1 :=
-  emitClean_noLab _
+    ∀ l, Kraken.Directive.label l ∉ (x64JnzGpr r inv lbl).1 := by nolab_auto
 theorem x64Gpr_load_noLab {t : Ty} {rd : Reg64} {a : AddrArg Reg64} {c : List Directive}
     {clob : FlagMask} (h : x64Gpr.load t rd a = some (c, clob)) :
-    ∀ l, Kraken.Directive.label l ∉ c :=
-  emitCleanPair_noLab h
+    ∀ l, Kraken.Directive.label l ∉ c := by nolab_auto
 theorem x64Gpr_store_noLab {t : Ty} {pa : PArg Reg64 RegMm CondCode t} {a : AddrArg Reg64}
     {c : List Directive} {clob : FlagMask} (h : x64Gpr.store t pa a = some (c, clob)) :
-    ∀ l, Kraken.Directive.label l ∉ c :=
-  emitCleanPair_noLab h
+    ∀ l, Kraken.Directive.label l ∉ c := by nolab_auto
 theorem x64Gpr_testOp_noLab {w : Nat} {neg : Bool}
     {pa pb : PArg Reg64 RegMm CondCode (.bits w)} {pd : PDst Reg64 RegMm CondCode .bool}
     {c : List Directive} {clob : FlagMask} (h : x64Gpr.testOp w neg pa pb pd = some (c, clob)) :
-    ∀ l, Kraken.Directive.label l ∉ c :=
-  emitCleanPair_noLab h
+    ∀ l, Kraken.Directive.label l ∉ c := by nolab_auto
 theorem x64Gpr_testJcc_noLab {neg : Bool} {w : Nat} {r : Reg64} {mask : BitVec w} {l : Sym}
     {c : List Directive} {clob : FlagMask} (h : x64Gpr.testJcc neg w r mask l = some (c, clob)) :
-    ∀ lab, Kraken.Directive.label lab ∉ c :=
-  emitCleanPair_noLab h
+    ∀ lab, Kraken.Directive.label lab ∉ c := by nolab_auto
 theorem x64Gpr_cmpMem_noLab {co : CmpOp} {w : Nat} {a : AddrArg Reg64}
     {pb : PArg Reg64 RegMm CondCode (.bits w)} {pd : PDst Reg64 RegMm CondCode .bool}
     {c : List Directive} {clob : FlagMask} (h : x64Gpr.cmpMem co w a pb pd = some (c, clob)) :
-    ∀ l, Kraken.Directive.label l ∉ c :=
-  emitCleanPair_noLab h
+    ∀ l, Kraken.Directive.label l ∉ c := by nolab_auto
 theorem x64Gpr_testMem_noLab {w : Nat} {neg : Bool} {a : AddrArg Reg64}
     {pb : PArg Reg64 RegMm CondCode (.bits w)} {pd : PDst Reg64 RegMm CondCode .bool}
     {c : List Directive} {clob : FlagMask} (h : x64Gpr.testMem w neg a pb pd = some (c, clob)) :
-    ∀ l, Kraken.Directive.label l ∉ c :=
-  emitCleanPair_noLab h
+    ∀ l, Kraken.Directive.label l ∉ c := by nolab_auto
 theorem x64Gpr_testMemZextIdx_noLab {w : Nat} {neg : Bool} {rb ri : Reg64} {sc : AddrScale}
     {disp : Int64} {pb : PArg Reg64 RegMm CondCode (.bits w)}
     {pd : PDst Reg64 RegMm CondCode .bool} {c : List Directive} {clob : FlagMask}
     (h : x64TestMemZextIdx w neg rb ri sc disp pb pd = some (c, clob)) :
-    ∀ l, Kraken.Directive.label l ∉ c :=
-  emitCleanPair_noLab h
+    ∀ l, Kraken.Directive.label l ∉ c := by nolab_auto
 theorem x64Gpr_loadSext_noLab {m n : Nat} {rd : Reg64} {a : AddrArg Reg64} {c : List Directive}
     {clob : FlagMask} (h : x64Gpr.loadSext m n rd a = some (c, clob)) :
-    ∀ l, Kraken.Directive.label l ∉ c :=
-  emitCleanPair_noLab h
+    ∀ l, Kraken.Directive.label l ∉ c := by nolab_auto
 theorem x64Gpr_aluMem_noLab {n : Nat} {code : OpCode [.bits n, .bits n] [.bits n]}
     {memRhs : Bool} {a : AddrArg Reg64} {pb : PArg Reg64 RegMm CondCode (.bits n)}
     {rd : Reg64} {c : List Directive} {clob : FlagMask}
     (h : x64Gpr.aluMem n code memRhs a pb rd = some (c, clob)) :
-    ∀ l, Kraken.Directive.label l ∉ c :=
-  emitCleanPair_noLab h
+    ∀ l, Kraken.Directive.label l ∉ c := by nolab_auto
 theorem x64Gpr_jnzMem_noLab {a : AddrArg Reg64} {inv : Bool} {lbl : Sym} {c : List Directive}
     {clob : FlagMask} (h : x64Gpr.jnzMem a inv lbl = some (c, clob)) :
-    ∀ l, Kraken.Directive.label l ∉ c :=
-  emitCleanPair_noLab h
+    ∀ l, Kraken.Directive.label l ∉ c := by nolab_auto
 theorem x64Gpr_rmwMem_noLab {n : Nat} {code : OpCode [.bits n, .bits n] [.bits n]}
     {a : AddrArg Reg64} {pb : PArg Reg64 RegMm CondCode (.bits n)}
     {c : List Directive} {clob : FlagMask} (h : x64Gpr.rmwMem n code a pb = some (c, clob)) :
-    ∀ l, Kraken.Directive.label l ∉ c :=
-  emitCleanPair_noLab h
+    ∀ l, Kraken.Directive.label l ∉ c := by nolab_auto
 theorem x64Gpr_leaArith_noLab {w : Nat} {base? : Option Reg64} {idx : Reg64} {sc : AddrScale}
     {disp : Int64} {rd : Reg64} {c : List Directive} {clob : FlagMask}
     (h : x64Gpr.leaArith w base? idx sc disp rd = some (c, clob)) :
-    ∀ l, Kraken.Directive.label l ∉ c :=
-  emitCleanPair_noLab h
+    ∀ l, Kraken.Directive.label l ∉ c := by nolab_auto
 
 /-! ## 3. Shared BitVec, Register, Flag-Frame, `subFlags`, and Memory Helpers -/
 
@@ -318,11 +305,8 @@ theorem setWidth_64_setWidth (w : Width) (x : BitVec w.bits) :
   rw [BitVec.setWidth_setWidth_of_le _ (width_bits_le_64 w), BitVec.setWidth_eq]
 
 theorem replaceLow_setWidth_le {n : Nat} (hn : n ≤ 64) (old : BitVec 64) (v : BitVec n) :
-    (old.replaceLow v).setWidth n = v := by
-  ext i hi
-  simp only [BitVec.replaceLow, BitVec.getElem_setWidth, BitVec.getLsbD_setWidth]
-  have h1 : i < 64 := by omega
-  simp [h1, hi, BitVec.getLsbD_append]
+    (old.replaceLow v).setWidth n = v :=
+  setWidth_replaceLow hn old v
 
 @[t_step_simp]
 theorem get_regW (w : Width) (regs : Reg64s) (r : Reg64) :
@@ -352,40 +336,16 @@ theorem fitsImm32_spec {c : BitVec 64} (_h : fitsImm32 c = true) :
   simp [Int64.toBitVec_ofBitVec]
 
 theorem truncate_signExtend_64 {n : Nat} (hn : n ≤ 64) (c : BitVec n) :
-    (c.signExtend 64).truncate n = c := by
-  rw [BitVec.truncate_eq_setWidth]
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  have hi64 : (i : Nat) < 64 := Nat.lt_of_lt_of_le hi hn
-  simp only [BitVec.getLsbD_setWidth, decide_eq_true hi, Bool.true_and]
-  rw [BitVec.getLsbD_signExtend]
-  simp [hi, hi64]
+    (c.signExtend 64).truncate n = c := by bv_bit_grind
 
 theorem setWidth_32_64 {n : Nat} (hn : n ≤ 32) (x : BitVec n) :
-    (x.setWidth 32).setWidth 64 = x.setWidth 64 := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  rcases Nat.lt_or_ge i 32 with hlt | hge
-  · simp only [BitVec.getLsbD_setWidth, decide_eq_true hi, decide_eq_true hlt, Bool.true_and]
-  · have hge' : ¬ (i : Nat) < 32 := by omega
-    simp only [BitVec.getLsbD_setWidth, decide_eq_true hi, decide_false, Bool.true_and,
-      hge', Bool.false_and]
-    exact (BitVec.getLsbD_of_ge x i (by omega)).symm
+    (x.setWidth 32).setWidth 64 = x.setWidth 64 := by bv_bit_grind
 
 theorem immBitsOp_interp [Labels] (w : Width) (c : BitVec w.bits) (s : MachineData)
     (p : Std.Rco Int64) (ret : w.type → MachineData → Effects) :
     (@Operand.interp w _ ⟨.W64⟩ (immBitsOp w c) s p ret) = ret c s := by
   dsimp only [immBitsOp, Operand.interp, ConstExpr.interp!]
   rw [Int64.toBitVec_ofBitVec, truncate_signExtend_64 (width_bits_le_64 w)]
-
-theorem updFlags_maskAll (s s' : MachineData) : x64Mach.UpdFlags x64CondReads s s' maskAll := by
-  intro cc h
-  cases cc <;>
-    simp [x64CondReads, FlagMask.disjoint, maskAll, maskOF, maskCF, maskZF, maskSF, maskPF] at h
-
-theorem updFlags_of_status_eq {s s' : MachineData} (h : s'.status = s.status) (m : FlagMask) :
-    x64Mach.UpdFlags x64CondReads s s' m := fun cc _ => by
-  simp only [h]
 
 theorem updFlags_maskDecInc {s s' : MachineData} (hcf : s'.status.cf = s.status.cf) :
     x64Mach.UpdFlags x64CondReads s s' maskDecInc := by
@@ -461,44 +421,14 @@ theorem cond_subFlags {n : Nat} (hn : n = 8 ∨ n = 16 ∨ n = 32 ∨ n = 64) (c
   have hbeq : ((subFlags x y).sf == (subFlags x y).of) =
       !((subFlags x y).sf != (subFlags x y).of) := by
     cases (subFlags x y).sf <;> cases (subFlags x y).of <;> rfl
-  have hne : (!decide (x = y)) = decide (x ≠ y) := by by_cases h : x = y <;> simp [h]
-  have hule : (x.ult y || decide (x = y)) = x.ule y := by
-    simp only [BitVec.ult, BitVec.ule]
-    by_cases hlt : x.toNat < y.toNat <;> by_cases hle : x.toNat ≤ y.toNat <;> by_cases heq : x = y
-    all_goals first | (simp [hlt, hle, heq]; done) | (subst heq; omega) |
-      (exact absurd (BitVec.eq_of_toNat_eq (by omega)) heq) | omega
-  have hugt : (!x.ult y && !decide (x = y)) = y.ult x := by
-    simp only [BitVec.ult]
-    by_cases hlt1 : x.toNat < y.toNat <;> by_cases hlt2 : y.toNat < x.toNat <;> by_cases heq : x = y
-    all_goals first | (simp [hlt1, hlt2, heq]; done) | (subst heq; omega) |
-      (exact absurd (BitVec.eq_of_toNat_eq (by omega)) heq) | omega
-  have huge : (!x.ult y) = y.ule x := by
-    simp only [BitVec.ult, BitVec.ule]
-    by_cases hlt : x.toNat < y.toNat <;> by_cases hle : y.toNat ≤ x.toNat <;>
-      first | (simp [hlt, hle]; done) | omega
-  have hsle : (x.slt y || decide (x = y)) = x.sle y := by
-    simp only [BitVec.slt, BitVec.sle]
-    by_cases hlt : x.toInt < y.toInt <;> by_cases hle : x.toInt ≤ y.toInt <;> by_cases heq : x = y
-    all_goals first | (simp [hlt, hle, heq]; done) | (subst heq; omega) |
-      (exact absurd (BitVec.eq_of_toInt_eq (by omega)) heq) | omega
-  have hsgt : (!decide (x = y) && !x.slt y) = y.slt x := by
-    simp only [BitVec.slt]
-    by_cases hlt1 : x.toInt < y.toInt <;> by_cases hlt2 : y.toInt < x.toInt <;> by_cases heq : x = y
-    all_goals first | (simp [hlt1, hlt2, heq]; done) | (subst heq; omega) |
-      (exact absurd (BitVec.eq_of_toInt_eq (by omega)) heq) | omega
-  have hsge : (!x.slt y) = y.sle x := by
-    simp only [BitVec.slt, BitVec.sle]
-    by_cases hlt : x.toInt < y.toInt <;> by_cases hle : y.toInt ≤ x.toInt <;>
-      first | (simp [hlt, hle]; done) | omega
+  have heqNat : (x = y) ↔ (x.toNat = y.toNat) :=
+    ⟨congrArg BitVec.toNat, BitVec.eq_of_toNat_eq⟩
+  have heqInt : (x = y) ↔ (x.toInt = y.toInt) :=
+    ⟨congrArg BitVec.toInt, BitVec.eq_of_toInt_eq⟩
   cases co <;>
-    simp only [condOf, CondCode.interp, CmpOp.evalBits, hcf, hzf, hbeq, hl]
-  · exact hne
-  · exact hule
-  · exact hugt
-  · exact huge
-  · exact hsle
-  · exact hsgt
-  · exact hsge
+    simp only [condOf, CondCode.interp, CmpOp.evalBits, hcf, hzf, hbeq, hl,
+      BitVec.ult, BitVec.ule, BitVec.slt, BitVec.sle] <;>
+    grind
 
 /-- Flags computed by Kraken's `test` for `a &&& b` at width `n`. -/
 @[expose] def testFlags {n : Nat} (a b : BitVec n) (af : Bool) : StatusFlags :=
@@ -550,27 +480,15 @@ theorem loadVal_bool_spec {m : Mem 64} {a : BitVec 64} {b : Bool}
     (h : loadVal m .bool a = some b) :
     ∃ i : Int, m.loadInt a 1 = some i ∧ (i = 0 ∨ i = 1) ∧ b = (i == 1) := by
   simp only [loadVal, Ty.bytes, Ty.size] at h
-  cases hl : m.loadInt a 1 with
-  | none => simp [hl] at h
-  | some i =>
-    simp only [hl, Option.bind_some] at h
-    split at h
-    · rename_i h01
-      simp only [Option.some.injEq] at h
-      simp only [Bool.or_eq_true, beq_iff_eq] at h01
-      exact ⟨i, rfl, h01, h.symm⟩
-    · simp at h
+  peel1 h => i hl; peel1 h => _ h01
+  simp only [Bool.or_eq_true, beq_iff_eq] at h01
+  exact ⟨i, rfl, h01, (Option.some.inj h).symm⟩
 
 theorem loadVal_bits_spec {m : Mem 64} {n : Nat} {a : BitVec 64} {v : BitVec n}
     (hn : n = 8 ∨ n = 16 ∨ n = 32 ∨ n = 64) (h : loadVal m (.bits n) a = some v) :
     ∃ i : Int, m.loadInt a (n / 8) = some i ∧ v = BitVec.ofInt n i := by
   have hb : (Ty.bits n).bytes = n / 8 := by rcases hn with rfl | rfl | rfl | rfl <;> decide
-  simp only [loadVal, hb] at h
-  cases hl : m.loadInt a (n / 8) with
-  | none => simp [hl] at h
-  | some i =>
-    simp only [hl, Option.bind_some, Option.some.injEq] at h
-    exact ⟨i, rfl, h.symm⟩
+  simp only [loadVal, hb] at h; peel1 h => i hl; exact ⟨i, rfl, (Option.some.inj h).symm⟩
 
 theorem loadVal_width_spec {m : Mem 64} (w : Width) {a : BitVec 64} {v : BitVec w.bits}
     (h : loadVal m (.bits w.bits) a = some v) :
@@ -600,13 +518,6 @@ theorem storeMem_width_eq (m : Mem 64) (w : Width) (a : BitVec 64) (v : BitVec w
 
 /-! ## 4. `Directive.FallsTo` / `x64Mach.FallsTo` Combinators and Primitive Directives -/
 
-theorem x64_frame_of_eq {s s' : MachineData} {g : List Reg64} {f : FlagMask}
-    (hregs : ∀ r, r ∉ g → s'.regs.get64 r = s.regs.get64 r)
-    (hzmms : s'.zmms = s.zmms)
-    (hflags : x64Mach.UpdFlags x64CondReads s s' f) :
-    x64Mach.Frame x64CondReads s s' g [] f :=
-  ⟨hregs, fun vr _ => by simp only [hzmms], hflags⟩
-
 theorem x64_fallsTo_of_wp {c : List Directive} {g : List Reg64} {f : FlagMask}
     {s : MachineData} {Q : MachineData → Prop}
     (hwp : ∀ [Host] (E : Int64 → MachineData → Prop),
@@ -625,77 +536,6 @@ theorem dir_to_x64FallsTo {dir : Directive} {g : List Reg64} {f : FlagMask}
     {h : Host} {k : Nat} {post : MachineState → Prop} :
     x64Mach.FallsTo x64CondReads h k [dir] g [] f s P post :=
   x64_fallsTo_of_wp fun {_} _ => Program.wp.mono (Directive.FallsTo.wp hd) hqp
-
-theorem fallsTo_movD (s : MachineData) (rd rs : Reg64) :
-    Directive.FallsTo (movD rd rs) s
-      (· = { s with regs := s.regs.set64 rd (s.regs.get64 rs) }) := by
-  intro _ _ _ _ _ hk
-  simp only [movD, t_step_simp]
-  exact hk _ rfl
-
-theorem fallsTo_movlD (s : MachineData) (rd rs : Reg64) :
-    Directive.FallsTo (movlD rd rs) s
-      (· = { s with regs := s.regs.set64 rd (((s.regs.get64 rs).setWidth 32).zeroExtend 64) }) := by
-  intro _ _ _ _ _ hk
-  simp only [movlD, t_step_simp]
-  exact hk _ rfl
-
-private theorem zeroExtend_truncate_of_fitsUImm32 {c : BitVec 64}
-    (h : fitsUImm32 c = true) : (c.truncate 32).zeroExtend 64 = c := by
-  have hsh : c >>> 32 = 0#64 := beq_iff_eq.mp h
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [BitVec.zeroExtend_eq_setWidth,
-    BitVec.getLsbD_setWidth, decide_eq_true hi, Bool.true_and]
-  by_cases h32 : i < 32
-  · simp [h32]
-  · simp only [decide_eq_false h32, Bool.false_and]
-    have hbit := congrArg (fun bv => bv.getLsbD (i - 32)) hsh
-    simp only [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_zero,
-      show 32 + (i - 32) = i by omega] at hbit
-    exact hbit.symm
-
-theorem fallsTo_moviD (s : MachineData) (rd : Reg64) (c0 : BitVec 64) :
-    Directive.FallsTo (moviD rd c0) s (· = { s with regs := s.regs.set64 rd c0 }) := by
-  intro _ _ _ _ _ hk
-  unfold moviD moviI
-  split
-  · rename_i hfit
-    simp only [t_step_simp, ConstExpr.interp!, Int64.toBitVec_ofBitVec,
-      zeroExtend_truncate_of_fitsUImm32 hfit]
-    exact hk _ rfl
-  · simp only [t_step_simp, ConstExpr.interp!, Int64.toBitVec_ofBitVec,
-      BitVec.truncate_eq_setWidth, BitVec.setWidth_eq]
-    exact hk _ rfl
-
-/-- Result of `movW w rd rs`: full 64-bit register on `.W64`, zero-extended 32-bit on `W8/16/32`. -/
-@[expose, simp] def movWVal (w : Width) (x : BitVec 64) : BitVec 64 :=
-  match w with
-  | .W64 => x
-  | _    => (x.setWidth 32).setWidth 64
-
-theorem setWidth_movWVal (w : Width) (x : BitVec 64) :
-    (movWVal w x).setWidth w.bits = x.setWidth w.bits := by
-  cases w with
-  | W8 | W16 | W32 =>
-    dsimp only [movWVal, Width.bits]
-    rw [BitVec.setWidth_setWidth_of_le _ (by decide), BitVec.setWidth_setWidth_of_le _ (by decide)]
-  | W64 => rfl
-
-theorem setWidth_movWVal_of_le {n : Nat} (w : Width) (hn : n ≤ w.bits) (x : BitVec 64) :
-    (movWVal w x).setWidth n = x.setWidth n := by
-  rw [← BitVec.setWidth_setWidth_of_le _ hn, setWidth_movWVal, BitVec.setWidth_setWidth_of_le _ hn]
-
-theorem fallsTo_movW (w : Width) (s : MachineData) (rd rs : Reg64) :
-    Directive.FallsTo (movW w rd rs) s
-      (· = { s with regs := s.regs.set64 rd (movWVal w (s.regs.get64 rs)) }) := by
-  intro _ _ _ _ _ hk
-  cases w with
-  | W8 | W16 | W32 =>
-    simp only [movW, t_step_simp, BitVec.zeroExtend_eq_setWidth]
-    exact hk _ rfl
-  | W64 =>
-    simp only [movW, t_step_simp]
-    exact hk _ rfl
 
 theorem fallsTo_argToBits {w : Width} (s : MachineData) (rd : Reg64)
     {pa : PArg Reg64 RegMm CondCode (.bits w.bits)} {v : BitVec w.bits} {dir : Instr}
@@ -719,14 +559,6 @@ theorem fallsTo_argToBits {w : Width} (s : MachineData) (rd : Reg64)
     exact hk _ ⟨c0.setWidth 64, setWidth_64_setWidth w c0, rfl⟩
   | vec _ => simp [argToBitsI] at hd
 
-theorem fallsTo_setcc (s : MachineData) (cc : CondCode) (rd : Reg64) :
-    Directive.FallsTo (ins8 (.setcc cc (.reg (b8 rd)))) s
-      (· = { s with regs := (s.regs.set64 rd
-        ((s.regs.get64 rd).replaceLow (BitVec.ofNat 8 (cc.interp s.status).toNat))) }) := by
-  intro _ _ _ _ _ hk
-  simp only [t_step_simp, Reg64s.set]
-  exact hk _ rfl
-
 theorem wp_setccOnly [Host] {E : Int64 → MachineData → Prop} (s : MachineData)
     (rd : Reg64) (cc : CondCode) :
     _root_.Program.wp (setccOnly rd cc)
@@ -744,18 +576,10 @@ theorem wp_setccMove [Host] {E : Int64 → MachineData → Prop} (s : MachineDat
       (· = { s with regs := s.regs.set64 rd (BitVec.ofNat 64 (cc.interp s.status).toNat) })
       E s := by
   simp only [setccMove, setccMoveIns, emitClean_cons, emitClean_nil]
-  refine Program.wp.cons (Directive.FallsTo.wp (fallsTo_setcc s cc rd)) ?_
-  rintro s1 rfl
-  refine _root_.Program.wp_singleton ?_
-  intro k _
-  simp only [t_step_simp]
-  rw [Reg64s.get64_set64_same, replaceLow_setWidth_le (by decide), BitVec.zeroExtend_eq_setWidth,
-    Reg64s.set64_set64_same]
-  have h64 : (((BitVec.ofNat 8 (cc.interp s.status).toNat).setWidth 32).setWidth 64) =
-      BitVec.ofNat 64 (cc.interp s.status).toNat := by
-    cases cc.interp s.status <;> rfl
-  rw [h64]
-  exact Or.inl ⟨trivial, rfl⟩
+  isel_steps
+  dsimp only
+  rw [Reg64s.get64_set64_same, replaceLow_setWidth_le (n := 8) (by decide), Reg64s.set64_set64_same]
+  cases cc.interp s.status <;> rfl
 
 theorem fallsTo_boolArgTo8 (s : MachineData) (rd : Reg64)
     {pa : PArg Reg64 RegMm CondCode .bool} {b : Bool} {dir : Instr}
@@ -844,21 +668,18 @@ theorem wp_addrToExpr [Host] {E : Int64 → MachineData → Prop} (s s₀ : Mach
         have hrr : regs'.get64 r = s.regs.get64 r := hregs r (by simp [AddrArg.regs])
         rw [AddrExpr.interp_base_disp, BitVec.zeroExtend_eq_setWidth, BitVec.setWidth_eq, hrr, hr']
         rfl
-      · refine Program.wp.cons (Directive.FallsTo.wp (fallsTo_moviD s .r10 off.toBitVec)) ?_
-        rintro s1 rfl
-        refine _root_.Program.wp_singleton fun k _ => ?_
-        have hs1r : (s.regs.set64 .r10 off.toBitVec).get64 r = s.regs.get64 r :=
-          Reg64s.get64_set64_of_ne _ .r10 r _ hnr.1.symm
-        simp only [t_step_simp, atSIB_interp, AddrScale.shift, BitVec.shiftLeft_zero,
-          Int64.toBitVec_zero, BitVec.add_zero, Reg64s.get64_set64_same, hs1r, hr']
-        refine Or.inl ⟨trivial, ?_, ?_, trivial, trivial, ?_, updFlags_of_status_eq rfl _⟩
-        · rw [Reg64s.get64_set64_of_ne _ .r10 .r11 _ (by decide),
-              Reg64s.get64_set64_of_ne _ .r10 .r11 _ (by decide)]
-        · intro r' hne
-          rw [Reg64s.get64_set64_of_ne _ .r10 r' _ hne.symm,
-            Reg64s.get64_set64_of_ne _ .r10 r' _ hne.symm]
-        · intro regs' hregs _ p
-          exact hregs .r10 (by simp) ▸ (by rw [Reg64s.get64_set64_same]; rfl)
+      · simp only [emitClean_cons, emitClean_nil]
+        isel_steps
+        · intro _ p
+          dsimp only
+          simp only [atSIB_interp, AddrScale.shift, BitVec.shiftLeft_zero, Int64.toBitVec_zero,
+            BitVec.add_zero]
+          rw [Reg64s.get64_set64_of_ne _ .r10 r _ hnr.1.symm, Reg64s.get64_set64_same, hr']
+        · exact ⟨by dsimp only; grind, fun _ _ => by dsimp only; grind, rfl, rfl,
+            fun regs' hregs _ _ => by
+              rw [atReg_interp, hregs .r10 (by simp)]; dsimp only
+              rw [Reg64s.get64_set64_same]; rfl,
+            updFlags_of_status_eq rfl _⟩
   | baseIdxDisp rb ri sc off =>
     have hrb := ne_of_not_mem_x64Scratch (ha rb (by simp [AddrArg.regs]))
     have hri := ne_of_not_mem_x64Scratch (ha ri (by simp [AddrArg.regs]))
@@ -868,44 +689,30 @@ theorem wp_addrToExpr [Host] {E : Int64 → MachineData → Prop} (s s₀ : Mach
     split
     · refine _root_.Program.wp_nil ⟨rfl, fun _ _ => rfl, rfl, rfl, ?_, updFlags_of_status_eq rfl _⟩
       intro regs' hregs _ p
-      have hrr1 : regs'.get64 rb = s.regs.get64 rb := hregs rb (by simp [AddrArg.regs])
-      have hrr2 : regs'.get64 ri = s.regs.get64 ri := hregs ri (by simp [AddrArg.regs])
-      rw [atSIB_interp, hrr1, hrr2, hbr, hir]
+      rw [atSIB_interp, hregs rb (by simp [AddrArg.regs]), hregs ri (by simp [AddrArg.regs]),
+        hbr, hir]
       rfl
-    · refine Program.wp.cons (Directive.FallsTo.wp (fallsTo_moviD s .r10 off.toBitVec)) ?_
-      rintro s1 rfl
-      refine _root_.Program.wp_singleton fun k _ => ?_
-      have hs1b : (s.regs.set64 .r10 off.toBitVec).get64 rb = s.regs.get64 rb :=
-        Reg64s.get64_set64_of_ne _ .r10 rb _ hrb.1.symm
-      simp only [t_step_simp, atSIB_interp, AddrScale.shift, BitVec.shiftLeft_zero,
-        Int64.toBitVec_zero, BitVec.add_zero, Reg64s.get64_set64_same, hs1b, hbr]
-      refine Or.inl ⟨trivial, ?_, ?_, trivial, trivial, ?_, updFlags_of_status_eq rfl _⟩
-      · rw [Reg64s.get64_set64_of_ne _ .r10 .r11 _ (by decide),
-          Reg64s.get64_set64_of_ne _ .r10 .r11 _ (by decide)]
-      · intro r' hne
-        rw [Reg64s.get64_set64_of_ne _ .r10 r' _ hne.symm,
-          Reg64s.get64_set64_of_ne _ .r10 r' _ hne.symm]
-      · intro regs' hregs _ p
-        have h10 : regs'.get64 .r10 = s₀.regs.get64 rb + off.toBitVec := by
-          rw [hregs .r10 (by simp), Reg64s.get64_set64_same]
-        have hrr2 : regs'.get64 ri = s₀.regs.get64 ri := by
-          rw [hregs ri (by simp [AddrArg.regs]),
-            Reg64s.get64_set64_of_ne _ .r10 ri _ hri.1.symm,
-            Reg64s.get64_set64_of_ne _ .r10 ri _ hri.1.symm, hir]
-        rw [h10, hrr2]
-        simp only [AddrArg.eval, AddrScale.shift]
+    · simp only [emitClean_cons, emitClean_nil]
+      isel_steps
+      · intro _ p
+        dsimp only
+        simp only [atSIB_interp, AddrScale.shift, BitVec.shiftLeft_zero, Int64.toBitVec_zero,
+          BitVec.add_zero]
+        rw [Reg64s.get64_set64_of_ne _ .r10 rb _ hrb.1.symm, Reg64s.get64_set64_same, hbr]
+      · refine ⟨by dsimp only; grind, fun _ _ => by dsimp only; grind, rfl, rfl,
+          fun regs' hregs _ _ => ?_, updFlags_of_status_eq rfl _⟩
+        rw [atSIB_interp, hregs .r10 (by simp), hregs ri (by simp [AddrArg.regs])]
+        dsimp only
+        simp only [Reg64s.get64_set64_same, Reg64s.get64_set64_of_ne _ .r10 ri _ hri.1.symm, hir,
+          AddrArg.eval, AddrScale.shift, Int64.toBitVec_zero, BitVec.add_zero]
         ac_rfl
   | imm addr =>
-    refine Program.wp.cons (Directive.FallsTo.wp (fallsTo_moviD s .r10 addr)) ?_
-    rintro s1 rfl
-    refine _root_.Program.wp_nil ⟨Reg64s.get64_set64_of_ne _ .r10 .r11 _ (by decide),
-      fun r' hne => Reg64s.get64_set64_of_ne _ .r10 r' _ hne.symm,
-      rfl, rfl, ?_, updFlags_of_status_eq rfl _⟩
-    intro regs' hregs inst p
-    letI := inst
-    have hr10 : regs'.get64 .r10 = addr := by
-      rw [hregs .r10 (by simp), Reg64s.get64_set64_same]
-    exact (atReg_interp regs' .r10 p).trans hr10
+    simp only [addrToExpr, addrToExprIns, emitClean_cons, emitClean_nil]
+    isel_steps
+    exact ⟨by dsimp only; grind, fun _ _ => by dsimp only; grind, rfl, rfl,
+      fun regs' hregs _ _ => by
+        rw [atReg_interp, hregs .r10 (by simp)]; dsimp only; rw [Reg64s.get64_set64_same]; rfl,
+      updFlags_of_status_eq rfl _⟩
 
 private theorem singleNonZeroByteGo_spec (mask : BitVec 64) :
     ∀ (m : Nat) (found : Option (Nat × BitVec 8)) (k : Nat) (b8 : BitVec 8),
@@ -1059,48 +866,34 @@ theorem x64Gpr_clearFlags_spec {h : Host} {k : Nat} {s : MachineData}
       post := by
   refine dir_to_x64FallsTo (fallsTo_clearFlags s) ?_
   rintro s' ⟨st, rfl, hcf, hof⟩
-  refine ⟨⟨?_, rfl⟩, x64_frame_of_eq ?_ rfl (updFlags_maskAll _ _)⟩
-  · intro cc hc
-    simp only [x64Gpr, List.mem_cons, List.not_mem_nil, or_false] at hc
-    rcases hc with rfl | rfl <;> simp [CondCode.interp, hcf, hof]
-  · intro r hr
-    exact Reg64s.get64_set64_of_ne _ .r10 r _ (ne_of_not_mem_x64Scratch hr).1.symm
+  refine ⟨⟨fun cc hc => ?_, rfl⟩, by isel_x64_frame⟩
+  simp only [x64Gpr, List.mem_cons, List.not_mem_nil, or_false] at hc
+  rcases hc with rfl | rfl <;> simp [CondCode.interp, hcf, hof]
 
 theorem x64Gpr_mov_spec {h : Host} {k : Nat} {rd rs : Reg64} {s : MachineData}
     {post : MachineState → Prop} :
     x64Mach.FallsTo x64Gpr.condReads h k (x64Gpr.mov rd rs) [rd] [] FlagMask.none s
       (fun s' => s'.regs.get64 rd = s.regs.get64 rs ∧ s'.dmem = s.dmem) post := by
-  refine dir_to_x64FallsTo (fallsTo_movD s rd rs) ?_
-  rintro s' rfl
-  refine ⟨⟨Reg64s.get64_set64_same .., rfl⟩, x64_frame_of_eq ?_ rfl (updFlags_of_status_eq rfl _)⟩
-  intro r hr
-  simp only [List.mem_singleton] at hr
-  exact Reg64s.get64_set64_of_ne _ rd r _ (Ne.symm hr)
+  refine x64_fallsTo_of_wp fun {_} _ => ?_
+  dsimp only [x64Gpr]; simp only [emitClean_cons, emitClean_nil]; isel_steps
+  exact ⟨⟨by simp, rfl⟩, by isel_x64_frame⟩
 
 theorem x64Gpr_movi_spec {h : Host} {k : Nat} {rd : Reg64} {c0 : BitVec 64} {s : MachineData}
     {post : MachineState → Prop} :
     x64Mach.FallsTo x64Gpr.condReads h k (x64Gpr.movi rd c0) (rd :: x64Scratch) [] FlagMask.none s
       (fun s' => s'.regs.get64 rd = c0 ∧ s'.dmem = s.dmem) post := by
-  refine dir_to_x64FallsTo (fallsTo_moviD s rd c0) ?_
-  rintro s' rfl
-  refine ⟨⟨Reg64s.get64_set64_same .., rfl⟩, x64_frame_of_eq ?_ rfl (updFlags_of_status_eq rfl _)⟩
-  intro r hr
-  simp only [List.mem_cons, not_or] at hr
-  exact Reg64s.get64_set64_of_ne _ rd r _ (Ne.symm hr.1)
+  refine x64_fallsTo_of_wp fun {_} _ => ?_
+  dsimp only [x64Gpr]; simp only [emitClean_cons, emitClean_nil]; isel_steps
+  exact ⟨⟨by simp, rfl⟩, by isel_x64_frame⟩
 
 theorem x64Gpr_setcc_spec {h : Host} {k : Nat} {rd : Reg64} {cc : CondCode} {s : MachineData}
     {post : MachineState → Prop} (_hrd : rd ∉ x64Scratch) :
     x64Mach.FallsTo x64Gpr.condReads h k (x64Gpr.setcc rd cc) (rd :: x64Scratch) [] FlagMask.none s
       (fun s' => GprHolds (s'.regs.get64 rd) .bool (x64Mach.evalCond s cc) ∧ s'.dmem = s.dmem)
       post := by
-  refine x64_fallsTo_of_wp fun {_} _ => ?_
-  refine Program.wp.mono (wp_setccOnly s rd cc) ?_
+  refine x64_fallsTo_of_wp fun {_} _ => Program.wp.mono (wp_setccOnly s rd cc) ?_
   rintro s' rfl
-  refine ⟨⟨?_, rfl⟩, x64_frame_of_eq ?_ rfl (updFlags_of_status_eq rfl _)⟩
-  · simp only [GprHolds, Reg64s.get64_set64_same, replaceLow_setWidth_le (n := 8) (by decide)]
-  · intro r hr
-    simp only [List.mem_cons, not_or] at hr
-    exact Reg64s.get64_set64_of_ne _ rd r _ (Ne.symm hr.1)
+  exact ⟨⟨by simp [GprHolds, replaceLow_setWidth_le (n := 8) (by decide)], rfl⟩, by isel_x64_frame⟩
 
 theorem x64Gpr_jmp_spec {h : Host} {k j : Nat} {l : Sym} {s : MachineData}
     {post : MachineState → Prop}
@@ -1214,12 +1007,7 @@ private def loadTailDir (t : Ty) (rd : Reg64) (addr : AddrExpr) (dir : Directive
   | _ => False
 
 private theorem setWidth_widen_64 {w l : Nat} (x : BitVec w) (h : w ≤ l) :
-    (x.setWidth l).setWidth 64 = x.setWidth 64 := by
-  apply BitVec.eq_of_getLsbD_eq; intro j hj
-  simp only [BitVec.getLsbD_setWidth]
-  by_cases hjw : j < w
-  · simp [hjw, show j < l by omega]
-  · simp [BitVec.getLsbD_of_ge x j (by omega)]
+    (x.setWidth l).setWidth 64 = x.setWidth 64 := by bv_bit_grind
 
 private theorem wp_load_tail [Host] {E : Int64 → MachineData → Prop} (s : MachineData) (t : Ty)
     (rd : Reg64) (addr : AddrExpr) (addrVal : BitVec 64) (v : Val t)
@@ -1621,23 +1409,7 @@ theorem setWidth_add_le {m n : Nat} (hmn : m ≤ n) (x y : BitVec n) :
 
 private theorem bv_sub_eq_of_add_eq {m : Nat} {x y z : BitVec m} (h : y + x = z) :
     y = z - x := by
-  apply BitVec.eq_of_toNat_eq
-  have h1 := congrArg BitVec.toNat h
-  simp only [BitVec.toNat_add, BitVec.toNat_sub] at h1 ⊢
-  have hy := y.isLt; have hx := x.isLt; have hz := z.isLt
-  rcases Nat.lt_or_ge (y.toNat + x.toNat) (2 ^ m) with hlt | hge
-  · have hzx : z.toNat = y.toNat + x.toNat := by rw [← h1, Nat.mod_eq_of_lt hlt]
-    have hadd : 2 ^ m - x.toNat + z.toNat = 2 ^ m + y.toNat := by omega
-    rw [hadd, Nat.add_mod_left, Nat.mod_eq_of_lt hy]
-  · have hmod : (y.toNat + x.toNat) % 2 ^ m = y.toNat + x.toNat - 2 ^ m := by
-      have heq : y.toNat + x.toNat = 2 ^ m + (y.toNat + x.toNat - 2 ^ m) := by omega
-      calc (y.toNat + x.toNat) % 2 ^ m
-          = (2 ^ m + (y.toNat + x.toNat - 2 ^ m)) % 2 ^ m := congrArg (· % 2 ^ m) heq
-        _ = (y.toNat + x.toNat - 2 ^ m) % 2 ^ m := Nat.add_mod_left ..
-        _ = y.toNat + x.toNat - 2 ^ m := Nat.mod_eq_of_lt (by omega)
-    have hzx : z.toNat = y.toNat + x.toNat - 2 ^ m := by rw [← h1, hmod]
-    have hadd : 2 ^ m - x.toNat + z.toNat = y.toNat := by omega
-    rw [hadd, Nat.mod_eq_of_lt hy]
+  rw [← h, BitVec.add_sub_cancel]
 
 theorem setWidth_sub_le {m n : Nat} (hmn : m ≤ n) (x y : BitVec n) :
     (x - y).setWidth m = x.setWidth m - y.setWidth m := by
@@ -1646,17 +1418,12 @@ theorem setWidth_sub_le {m n : Nat} (hmn : m ≤ n) (x y : BitVec n) :
 
 theorem setWidth_neg_le {m n : Nat} (hmn : m ≤ n) (x : BitVec n) :
     (-x).setWidth m = -(x.setWidth m) := by
-  have hz : ∀ {k : Nat} (u : BitVec k), 0#k - u = -u := fun {k} u => by
+  have hz : ∀ {k : Nat} (u : BitVec k), 0#k - u = -u := fun u => by
     apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_neg]
   rw [← hz x, setWidth_sub_le hmn, BitVec.setWidth_zero, hz]
 
 theorem setWidth_signExtend_of_le {m n k : Nat} (_hmn : m ≤ n) (hnk : n ≤ k) (v : BitVec m) :
-    (v.signExtend k).setWidth n = v.signExtend n := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  have hik : (i : Nat) < k := Nat.lt_of_lt_of_le hi hnk
-  simp only [BitVec.getLsbD_setWidth, decide_eq_true hi, Bool.true_and,
-    BitVec.getLsbD_signExtend, decide_eq_true hik]
+    (v.signExtend k).setWidth n = v.signExtend n := by bv_bit_grind
 
 theorem bswap_go_getLsbD {w : Nat} (x : BitVec w) :
     ∀ (m i : Nat), i < 8 * m →
@@ -1670,95 +1437,32 @@ theorem bswap_go_getLsbD {w : Nat} (x : BitVec w) :
         (bswapBits.go x m ++ x.extractLsb' (8 * m) 8).cast (by omega) := rfl
     rw [heq, BitVec.getLsbD_cast, BitVec.getLsbD_append]
     by_cases hlt : i < 8
-    · have hdiv : i / 8 = 0 := Nat.div_eq_of_lt hlt
-      have hmod : i % 8 = i := Nat.mod_eq_of_lt hlt
-      simp [hlt, hdiv, hmod]
-    · have hj : i - 8 < 8 * m := by omega
-      simp only [hlt, ↓reduceIte, ih (i - 8) hj]
-      have h1 : m + 1 - 1 - i / 8 = m - 1 - (i - 8) / 8 := by omega
-      have h2 : i % 8 = (i - 8) % 8 := by omega
-      rw [h1, h2]
+    · simp [hlt, Nat.div_eq_of_lt hlt, Nat.mod_eq_of_lt hlt]
+    · simp only [hlt, ↓reduceIte, ih (i - 8) (by omega)]
+      congr 1; omega
 
 theorem bswapBits_16 (x : BitVec 16) : x.rotateLeft 8 = bswapBits x := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  simp only [bswapBits, BitVec.getLsbD_setWidth, decide_eq_true hi, Bool.true_and,
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  rw [bswapBits, BitVec.getLsbD_setWidth, decide_eq_true hi, Bool.true_and,
     bswap_go_getLsbD x 2 i hi, BitVec.getLsbD_rotateLeft]
-  rcases Nat.lt_or_ge i 8 with h1 | h1
-  · have hge : ¬ 8 ≤ i := by omega
-    have hq : i / 8 = 0 := by omega
-    have hr : i % 8 = i := by omega
-    simp [hge, hq, hr]
-  · have hlt : ¬ i < 8 := by omega
-    have hq : i / 8 = 1 := by omega
-    have hr : i % 8 = i - 8 := by omega
-    simp [hlt, hq, hr]
-
-private theorem getLsbD_append_lt {m n : Nat} (a : BitVec m) (b : BitVec n) {i : Nat} (hi : i < n) :
-    (a ++ b).getLsbD i = b.getLsbD i := by
-  simp [BitVec.getLsbD_append, hi]
-
-private theorem getLsbD_append_ge {m n : Nat} (a : BitVec m) (b : BitVec n) {i : Nat} (hi : n ≤ i) :
-    (a ++ b).getLsbD i = a.getLsbD (i - n) := by
-  simp [BitVec.getLsbD_append, show ¬ i < n by omega]
-
-private theorem getLsbD_take_lt {n k i : Nat} (x : BitVec n) (hi : i < k) :
-    (x.take k).getLsbD i = x.getLsbD i := by
-  simp [BitVec.take, hi]
-
-private theorem getLsbD_drop_lt {n k i : Nat} (x : BitVec n) (hi : i < n - k) :
-    (x.drop k).getLsbD i = x.getLsbD (k + i) := by
-  simp [BitVec.drop, hi]
-
-private theorem getLsbD_extract_lt {n k len i : Nat} (x : BitVec n) (hi : i < len) :
-    (x.extractLsb' k len).getLsbD i = x.getLsbD (k + i) := by
-  simp [hi]
+  grind
 
 theorem bswapBits_32 (x : BitVec 32) :
     ((x.take 8 ++ x.extractLsb' 8 8 ++ x.extractLsb' 16 8 ++ x.drop 24).setWidth 32) =
       bswapBits x := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [bswapBits, BitVec.getLsbD_setWidth, decide_eq_true hi, Bool.true_and,
-    bswap_go_getLsbD x 4 i hi]
-  rcases Nat.lt_or_ge i 8 with h0 | h0
-  · rw [getLsbD_append_lt _ _ h0, getLsbD_drop_lt _ (by omega)]; congr 1; omega
-  · rw [getLsbD_append_ge _ _ (by omega)]
-    rcases Nat.lt_or_ge i 16 with h1 | h1
-    · rw [getLsbD_append_lt _ _ (by omega), getLsbD_extract_lt _ (by omega)]; congr 1; omega
-    · rw [getLsbD_append_ge _ _ (by omega)]
-      rcases Nat.lt_or_ge i 24 with h2 | h2
-      · rw [getLsbD_append_lt _ _ (by omega), getLsbD_extract_lt _ (by omega)]; congr 1; omega
-      · rw [getLsbD_append_ge _ _ (by omega), getLsbD_take_lt _ (by omega)]; congr 1; omega
+  dsimp only [bswapBits]
+  simp only [BitVec.getLsbD_setWidth, decide_eq_true hi, Bool.true_and, bswap_go_getLsbD x 4 i hi]
+  bv_bit_grind
 
 theorem bswapBits_64 (x : BitVec 64) :
     ((x.take 8 ++ x.extractLsb' 8 8 ++ x.extractLsb' 16 8 ++ x.extractLsb' 24 8 ++
       x.extractLsb' 32 8 ++ x.extractLsb' 40 8 ++ x.extractLsb' 48 8 ++ x.drop 56).setWidth 64) =
       bswapBits x := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [bswapBits, BitVec.getLsbD_setWidth, decide_eq_true hi, Bool.true_and,
-    bswap_go_getLsbD x 8 i hi]
-  rcases Nat.lt_or_ge i 8 with h0 | h0
-  · rw [getLsbD_append_lt _ _ h0, getLsbD_drop_lt _ (by omega)]; congr 1; omega
-  · rw [getLsbD_append_ge _ _ (by omega)]
-    rcases Nat.lt_or_ge i 16 with h1 | h1
-    · rw [getLsbD_append_lt _ _ (by omega), getLsbD_extract_lt _ (by omega)]; congr 1; omega
-    · rw [getLsbD_append_ge _ _ (by omega)]
-      rcases Nat.lt_or_ge i 24 with h2 | h2
-      · rw [getLsbD_append_lt _ _ (by omega), getLsbD_extract_lt _ (by omega)]; congr 1; omega
-      · rw [getLsbD_append_ge _ _ (by omega)]
-        rcases Nat.lt_or_ge i 32 with h3 | h3
-        · rw [getLsbD_append_lt _ _ (by omega), getLsbD_extract_lt _ (by omega)]; congr 1; omega
-        · rw [getLsbD_append_ge _ _ (by omega)]
-          rcases Nat.lt_or_ge i 40 with h4 | h4
-          · rw [getLsbD_append_lt _ _ (by omega), getLsbD_extract_lt _ (by omega)]; congr 1; omega
-          · rw [getLsbD_append_ge _ _ (by omega)]
-            rcases Nat.lt_or_ge i 48 with h5 | h5
-            · rw [getLsbD_append_lt _ _ (by omega), getLsbD_extract_lt _ (by omega)]; congr 1; omega
-            · rw [getLsbD_append_ge _ _ (by omega)]
-              rcases Nat.lt_or_ge i 56 with h6 | h6
-              · rw [getLsbD_append_lt _ _ (by omega), getLsbD_extract_lt _ (by omega)]
-                congr 1; omega
-              · rw [getLsbD_append_ge _ _ (by omega), getLsbD_take_lt _ (by omega)]; congr 1; omega
+  dsimp only [bswapBits]
+  simp only [BitVec.getLsbD_setWidth, decide_eq_true hi, Bool.true_and, bswap_go_getLsbD x 8 i hi]
+  bv_bit_grind
 
 theorem atDisp_interp [Labels] (regs : Reg64s) (rb : Reg64) (off : Int64) (p : Std.Rco Int64) :
     (@AddrExpr.interp _ ⟨.W64⟩ (atDisp rb off) regs p).zeroExtend 64 =
@@ -1779,7 +1483,7 @@ theorem atIdx_interp [Labels] (regs : Reg64s) (ri : Reg64) (sc : AddrScale)
   · rw [show BitVec.ofInt 64 0 = 0#64 from rfl, BitVec.zero_add]
     cases sc <;> apply BitVec.eq_of_toNat_eq <;>
       simp [scaleWidth, AddrScale.shift, Width.bytes, BitVec.toNat_mul,
-        BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
+        BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mul_comm]
   · rw [← Int64.toInt_toBitVec, BitVec.ofInt_toInt]
 
 /-- Standard single-GPR fallthrough postcondition for `x64Op`. -/

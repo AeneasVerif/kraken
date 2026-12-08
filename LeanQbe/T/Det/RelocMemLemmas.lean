@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Det.RelocMemBase
+import LeanQbe.T.Det.DetTactics
 import LeanQbe.T.OpsLemmas
 
 /-!
@@ -94,45 +95,11 @@ theorem checkHomogPtrSpan_sound {sd : StructDesc} {lo hi step : Nat} {ck : CellK
 
 private theorem loadScalInfo_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} (t : Ty) (v : Val t) :
     ScalRel cfg ρ₁ ρ₂ (loadScalInfo t) t v := by
-  cases t with
-  | bits n =>
-    match n with
-    | 8 => exact ⟨Nat.zero_le _, Nat.le_of_lt_succ v.isLt, Nat.one_dvd _⟩
-    | 16 => exact ⟨Nat.zero_le _, Nat.le_of_lt_succ v.isLt, Nat.one_dvd _⟩
-    | 32 => exact ⟨Nat.zero_le _, Nat.le_of_lt_succ v.isLt, Nat.one_dvd _⟩
-    | n' =>
-      by_cases h8 : n' = 8
-      · subst h8; exact ⟨Nat.zero_le _, Nat.le_of_lt_succ v.isLt, Nat.one_dvd _⟩
-      · by_cases h16 : n' = 16
-        · subst h16; exact ⟨Nat.zero_le _, Nat.le_of_lt_succ v.isLt, Nat.one_dvd _⟩
-        · by_cases h32 : n' = 32
-          · subst h32; exact ⟨Nat.zero_le _, Nat.le_of_lt_succ v.isLt, Nat.one_dvd _⟩
-          · unfold loadScalInfo
-            split
-            · next heq => cases heq; exact absurd rfl h8
-            · next heq => cases heq; exact absurd rfl h16
-            · next heq => cases heq; exact absurd rfl h32
-            · trivial
-  | bool | float _ | pair _ _ => trivial
-
-private theorem loadBytes_hdr_isSome {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
-    {m₁ m₂ : Mem 64} (hm : MemRel cfg ρ₁ ρ₂ m₁ m₂)
-    {r : RegionId} (hr : r < cfg.numRegions) {off n : Nat} (hbd : off + n ≤ ρ₁.size r)
-    {bs₁ : List UInt8} (hbs₁ : m₁.loadBytes (ρ₁.base r + BitVec.ofNat 64 off) n = some bs₁) :
-    ∃ bs₂, m₂.loadBytes (ρ₂.base r + BitVec.ofNat 64 off) n = some bs₂ := by
-  obtain ⟨hlen, hget⟩ := loadBytes_eq_some_iff.mp hbs₁
-  have his : (m₂.loadBytes (ρ₂.base r + BitVec.ofNat 64 off) n).isSome := by
-    rw [loadBytes_isSome_iff]
-    intro i hi
-    have h1i : (m₁.get? (ρ₁.base r + BitVec.ofNat 64 (off + i))).isSome := by
-      have heq : ρ₁.base r + BitVec.ofNat 64 off + BitVec.ofNat 64 i =
-          ρ₁.base r + BitVec.ofNat 64 (off + i) := by rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-      rw [← heq, hget i hi, List.getElem?_eq_getElem (by omega)]; rfl
-    have heq2 : ρ₂.base r + BitVec.ofNat 64 off + BitVec.ofNat 64 i =
-        ρ₂.base r + BitVec.ofNat 64 (off + i) := by rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-    rw [heq2]
-    exact (hm.mappedEq r hr (off + i) (by omega)).mp h1i
-  exact Option.isSome_iff_exists.mp his
+  unfold loadScalInfo; split
+  · exact ⟨Nat.zero_le _, Nat.le_of_lt_succ v.isLt, Nat.one_dvd _⟩
+  · exact ⟨Nat.zero_le _, Nat.le_of_lt_succ v.isLt, Nat.one_dvd _⟩
+  · exact ⟨Nat.zero_le _, Nat.le_of_lt_succ v.isLt, Nat.one_dvd _⟩
+  · cases t <;> trivial
 
 /-- Any mapped `.hdr` load in run 1 is guaranteed mapped in run 2 under `ValidPair` + `MemRel`. -/
 theorem loadVal_hdr_isSome {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
@@ -141,51 +108,27 @@ theorem loadVal_hdr_isSome {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     {a₁ a₂ : BitVec 64} (ha : ValRel cfg ρ₁ ρ₂ ak i64 a₁ a₂)
     {v₁ : Val t} (hl₁ : loadVal m₁ t a₁ = some v₁) :
     ∃ v₂, loadVal m₂ t a₂ = some v₂ := by
-  cases ak with
-  | hdr r lo hi step =>
-    dsimp only [checkLoadAddrHdr] at hchk
-    split at hchk
-    · next hr =>
-      rcases ha with ⟨_, off, hlo, hhi, _, _, rfl, rfl⟩
-      cases hst : cfg.struct? r with
-      | none => rw [hst] at hchk; cases hchk
-      | some sd =>
-        rw [hst] at hchk; dsimp only at hchk
-        have hsd_le := hvp.valid₁.structSize r hr sd hst
-        split at hchk
-        · next hspan =>
-          obtain ⟨_, _, hhi_sz, hsc_all⟩ := checkScalarSpan_sound hspan
-          have heq_lv : loadVal m₁ t (ρ₁.base r + BitVec.ofNat 64 off) =
-              loadVal m₂ t (ρ₂.base r + BitVec.ofNat 64 off) := by
-            apply loadVal_congr
-            intro i hi
-            have h1 : ρ₁.base r + BitVec.ofNat 64 off + BitVec.ofNat 64 i =
-                ρ₁.base r + BitVec.ofNat 64 (off + i) := by
-              rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-            have h2 : ρ₂.base r + BitVec.ofNat 64 off + BitVec.ofNat 64 i =
-                ρ₂.base r + BitVec.ofNat 64 (off + i) := by
-              rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-            rw [h1, h2]
-            have hsb : cfg.isScalarByte r (off + i) = true := by
-              unfold RelocCfg.isScalarByte; rw [hst]
-              exact hsc_all (off + i) (by omega) (by omega)
-            exact hm.scalarBytes r hr (off + i) (by omega) hsb
-          exact ⟨v₁, heq_lv.symm.trans hl₁⟩
-        · split at hchk
-          · next hti64 =>
-            simp only [beq_iff_eq] at hti64; subst hti64
-            cases hhom : sd.checkHomogPtrSpan lo hi step with
-            | none => rw [hhom] at hchk; cases hchk
-            | some ck =>
-              obtain ⟨_, _, _, hhi_sz, _⟩ := checkHomogPtrSpan_sound hhom
-              obtain ⟨bs₁, hbs₁⟩ := loadVal_some_loadBytes hl₁
-              have hi64 : i64.bytes = 8 := rfl
-              rw [hi64] at hbs₁
-              obtain ⟨bs₂, hbs₂⟩ := loadBytes_hdr_isSome hm hr (by omega) hbs₁
-              exact ⟨BitVec.ofInt 64 (Int.ofBytes bs₂), loadVal_i64_of_loadBytes hbs₂⟩
-          · cases hchk
-    · cases hchk
-  | scal _ | ptr _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => cases hchk
+  unfold checkLoadAddrHdr at hchk; split at hchk <;> try cases hchk
+  next r lo hi step =>
+  peel1 hchk => _ hr; peel1 hchk => sd hst
+  rcases ha with ⟨_, off, _, _, _, _, rfl, rfl⟩
+  have hsd_le := hvp.valid₁.structSize r hr sd hst
+  split at hchk
+  · next hspan =>
+    obtain ⟨_, _, _, hsc_all⟩ := checkScalarSpan_sound hspan
+    have heq_lv : loadVal m₁ t (ρ₁.base r + BitVec.ofNat 64 off) =
+        loadVal m₂ t (ρ₂.base r + BitVec.ofNat 64 off) := by
+      apply loadVal_congr; intro i hi
+      rw [BitVec.add_assoc, ← BitVec.ofNat_add, BitVec.add_assoc, ← BitVec.ofNat_add]
+      exact hm.scalarBytes r hr (off + i) (by omega)
+        (by unfold RelocCfg.isScalarByte; rw [hst]; exact hsc_all (off + i) (by omega) (by omega))
+    exact ⟨v₁, heq_lv.symm.trans hl₁⟩
+  · peel1 hchk => _ hti64; simp only [beq_iff_eq] at hti64; subst hti64
+    peel1 hchk => ck hhom
+    obtain ⟨_, _, _, _, _⟩ := checkHomogPtrSpan_sound hhom
+    obtain ⟨bs₁, hbs₁⟩ := loadVal_some_loadBytes hl₁
+    obtain ⟨bs₂, hbs₂⟩ := loadBytes_mapped_isSome hm hr (by simp [Ty.bytes, Ty.size]; omega) hbs₁
+    exact ⟨BitVec.ofInt 64 (Int.ofBytes bs₂), loadVal_i64_of_loadBytes hbs₂⟩
 
 /-- Any mapped `.hdr` store-probe in run 1 is guaranteed mapped in run 2 under `ValidPair`. -/
 theorem loadInt_hdr_isSome {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
@@ -194,44 +137,20 @@ theorem loadInt_hdr_isSome {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     {a₁ a₂ : BitVec 64} (ha : ValRel cfg ρ₁ ρ₂ ak i64 a₁ a₂)
     {i₁ : Int} (hs₁ : m₁.loadInt a₁ t.bytes = some i₁) :
     ∃ i₂, m₂.loadInt a₂ t.bytes = some i₂ := by
-  have hbs_of_li : ∀ {m : Mem 64} {a : BitVec 64} {i : Int},
-      m.loadInt a t.bytes = some i → ∃ bs, m.loadBytes a t.bytes = some bs := by
-    intro m a i h
-    rw [mem_loadInt_def] at h
-    cases hbs : m.loadBytes a t.bytes with
-    | none => rw [hbs] at h; cases h
-    | some bs => exact ⟨bs, rfl⟩
-  cases ak with
-  | hdr r lo hi step =>
-    dsimp only [checkStoreAddrHdr] at hchk
+  rw [mem_loadInt_def] at hs₁; peel1 hs₁ => bs₁ hbs₁
+  unfold checkStoreAddrHdr at hchk; split at hchk <;> try cases hchk
+  next r lo hi step =>
+  peel1 hchk => _ hr; peel1 hchk => sd hst
+  rcases ha with ⟨_, off, _, _, _, _, rfl, rfl⟩
+  have hsd_le := hvp.valid₁.structSize r hr sd hst
+  have hbd : off + t.bytes ≤ ρ₁.size r := by
     split at hchk
-    · next hr =>
-      rcases ha with ⟨_, off, hlo, hhi, _, _, rfl, rfl⟩
-      cases hst : cfg.struct? r with
-      | none => rw [hst] at hchk; cases hchk
-      | some sd =>
-        rw [hst] at hchk; dsimp only at hchk
-        have hsd_le := hvp.valid₁.structSize r hr sd hst
-        obtain ⟨bs₁, hbs₁⟩ := hbs_of_li hs₁
-        have hbd : off + t.bytes ≤ ρ₁.size r := by
-          split at hchk
-          · next hspan =>
-            obtain ⟨_, _, hhi_sz, _⟩ := checkScalarSpan_sound hspan
-            omega
-          · split at hchk
-            · next hti64 =>
-              simp only [beq_iff_eq] at hti64; subst hti64
-              cases hhom : sd.checkHomogPtrSpan lo hi step with
-              | none => rw [hhom] at hchk; cases hchk
-              | some ck =>
-                obtain ⟨_, _, _, hhi_sz, _⟩ := checkHomogPtrSpan_sound hhom
-                have hi64 : i64.bytes = 8 := rfl
-                omega
-            · cases hchk
-        obtain ⟨bs₂, hbs₂⟩ := loadBytes_hdr_isSome hm hr hbd hbs₁
-        exact ⟨Int.ofBytes bs₂, by rw [mem_loadInt_def, hbs₂]; rfl⟩
-    · cases hchk
-  | scal _ | ptr _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => cases hchk
+    · next hspan => have := (checkScalarSpan_sound hspan).2.2.1; omega
+    · peel1 hchk => _ hti64; simp only [beq_iff_eq] at hti64; subst hti64
+      peel1 hchk => ck hhom; have := (checkHomogPtrSpan_sound hhom).2.2.2.1
+      simp [Ty.bytes, Ty.size]; omega
+  obtain ⟨bs₂, hbs₂⟩ := loadBytes_mapped_isSome hm hr hbd hbs₁
+  exact ⟨Int.ofBytes bs₂, by rw [mem_loadInt_def, hbs₂]; rfl⟩
 
 /-- Soundness of `checkLoadAddrHdr`: preserves `ValRel` on `.hdr` struct loads using ONLY
 `ValidPair` (no `GoodPair` required!). -/

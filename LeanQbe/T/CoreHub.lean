@@ -190,6 +190,7 @@ public import LeanQbe.T.Live
 public import LeanQbe.T.LiveW62
 public import LeanQbe.T.Logic.Arith
 public import LeanQbe.T.Logic.BitVec
+public import LeanQbe.T.Logic.BvBitTactics
 public import LeanQbe.T.Logic.ByteArrayDecimal
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.BytesUnaligned
@@ -251,6 +252,7 @@ public import LeanQbe.T.Logic.LimbGrind
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.MemLemmas
 public import LeanQbe.T.Logic.Ops
+public import LeanQbe.T.Logic.PeelTactics
 public import LeanQbe.T.Logic.ProofKit
 public import LeanQbe.T.Logic.ProofKitMasks
 public import LeanQbe.T.Logic.ProofKitRules
