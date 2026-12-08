@@ -1206,7 +1206,10 @@ public import LeanQbe.T.Examples.GrindCheckers.WasmHost.HostProgram
 public import LeanQbe.T.Examples.GrindCheckers.WasmHost.HostProofs
 public import LeanQbe.T.Examples.GrindCheckers.WasmHost.WasmElab
 public import LeanQbe.T.Examples.HareCrypto.Cert
+public import LeanQbe.T.Examples.HareCrypto.ChaChaPolyBridge
 public import LeanQbe.T.Examples.HareCrypto.CryptoBridge
+public import LeanQbe.T.Examples.HareCrypto.Ed25519Bridge
+public import LeanQbe.T.Examples.HareCrypto.Sha256Bridge
 public import LeanQbe.T.Examples.LinkRec
 public import LeanQbe.T.Examples.LitmusProgs
 public import LeanQbe.T.Examples.LitmusProgsLemmas
