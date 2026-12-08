@@ -1292,6 +1292,10 @@ public import LeanQbe.T.Examples.Quartz.Examples.Rv32iGates
 public import LeanQbe.T.Examples.Quartz.Examples.Rv32iMini
 public import LeanQbe.T.Examples.Quartz.Examples.Rv32iSpec
 public import LeanQbe.T.Examples.Quartz.Grind
+public import LeanQbe.T.Examples.Quartz.Rv32im.Cpu
+public import LeanQbe.T.Examples.Quartz.Rv32im.Isa
+public import LeanQbe.T.Examples.Quartz.Rv32im.MulDiv
+public import LeanQbe.T.Examples.Quartz.Rv32im.Refinement
 public import LeanQbe.T.Examples.Quartz.Syntax
 public import LeanQbe.T.Examples.Quartz.Transform
 public import LeanQbe.T.Examples.Quartz.Wf
