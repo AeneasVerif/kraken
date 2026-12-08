@@ -10,7 +10,7 @@ import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.FrameCalc.Std.SliceCarve
 
 /-!
 # `Vibesat.Sym.Proofs3`: FrameCalc WP Proofs for `vsb1_verify_and_emit`, `vsb1_symbreak_bytes`
@@ -25,8 +25,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Vibesat.Sym
 
-open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.FC
-open LeanQbe.T.C0Step
+open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.FC LeanQbe.T.FC.SliceCarve
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Vibesat.Xor
 open LeanQbe.T.Examples.Kissat.Ref
@@ -52,40 +51,6 @@ public theorem cnf1Decoded_of_copy {cs outWs : List (BitVec 32)} {nv0 : Nat}
   · rw [hget 3 (by decide)]; omega
   · rw [hget 2 (by decide)]; exact hoffsL
   · rw [hget 3 (by decide), htk]; exact hscan
-
-private theorem toBytes4_ofInt32_eq_s (x : Int) :
-    Int.toBytes 4 (BitVec.ofInt 32 x).toInt = Int.toBytes 4 x := by
-  rw [← Int.toBytes_emod 4, ← Int.toBytes_emod 4 x]
-  congr 1
-  simp only [Int.take, BitVec.toInt_eq_msb_cond]
-  have hpos : (0 : Int) < 2 ^ 32 := Int.pow_pos (by decide)
-  have hx : ((BitVec.ofInt 32 x).toNat : Int) = x % (2 ^ 32 : Int) := by
-    rw [BitVec.toNat_ofInt]
-    exact Int.toNat_of_nonneg (Int.emod_nonneg _ (Int.ne_of_gt hpos))
-  rw [hx]
-  cases (BitVec.ofInt 32 x).msb
-  · simp
-  · simp only [↓reduceIte]
-    rw [show (2 : Int) ^ 32 = ((2 ^ 32 : Nat) : Int) from rfl, Int.sub_emod_right, Int.emod_emod]
-
-public theorem exists_words32_s :
-    ∀ (k : Nat) (bs : List UInt8),
-      bs.length = 4 * k → ∃ ws : List (BitVec 32), ws.length = k ∧ bytesOf (t := i32) ws = bs
-  | 0, bs, hlen => by
-    have hnil : bs = [] := List.eq_nil_of_length_eq_zero (by omega)
-    subst hnil; exact ⟨[], rfl, rfl⟩
-  | k + 1, bs, hlen => by
-    have h4 : 4 ≤ bs.length := by omega
-    have hlen1 : (bs.take 4).length = 4 := List.length_take_of_le h4
-    have hlen2 : (bs.drop 4).length = 4 * k := by rw [List.length_drop, hlen]; omega
-    obtain ⟨ws, hws, hbw⟩ := exists_words32_s k (bs.drop 4) hlen2
-    refine ⟨BitVec.ofInt 32 (Int.ofBytes (bs.take 4)) :: ws, by simp [hws], ?_⟩
-    change Int.toBytes 4 (BitVec.ofInt 32 (Int.ofBytes (bs.take 4))).toInt ++
-      bytesOf (t := i32) ws = bs
-    rw [hbw, toBytes4_ofInt32_eq_s]
-    have htb := Int.toBytes_ofBytes_all (bs.take 4)
-    rw [hlen1] at htb
-    rw [htb]; exact List.take_append_drop 4 bs
 
 public theorem array32_eq_bytes_s (p : BitVec 64) (ws : List (BitVec 32))
     (h : 4 * ws.length ≤ 2 ^ 64) : array (t := i32) p ws = bytes p (bytesOf (t := i32) ws) := by
@@ -135,23 +100,6 @@ private theorem region_split_at {a b : BitVec 64} {n m1 m2 : Nat}
     region a n = (region a m1 ⋆ region b m2) := by
   subst hn hb; exact region_split hfit
 
-private theorem region_pop_slice16384 {a : BitVec 64} {rem : Nat}
-    (hle : 65536 ≤ rem) (hfit : rem ≤ 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (region a rem ⋆ R) m) :
-    ∃ ws : List (BitVec 32), ws.length = 16384 ∧
-      (array (t := i32) a ws ⋆ region (a + 65536#64) (rem - 65536) ⋆ R) m := by
-  have hsum : 65536 + (rem - 65536) = rem := by omega
-  rw [← hsum, region_split (by omega)] at hm
-  have hm1 : (region a (4 * 16384) ⋆ (region (a + 65536#64) (rem - 65536) ⋆ R)) m := by
-    change (region a 65536 ⋆ (region (a + BitVec.ofNat 64 65536) (rem - 65536) ⋆ R)) m
-    framecalc using hm
-  have hm2 := sep_mono (fun _ hr => region_to_array_bits (b := 4) a 16384 (by decide) hr) hm1
-  rw [sep_ex_l] at hm2
-  obtain ⟨ws, hm2⟩ := hm2
-  rw [sep_pure_l] at hm2
-  obtain ⟨hwlen, hm3⟩ := hm2
-  exact ⟨ws, hwlen, by framecalc using hm3⟩
-
 public theorem carve_vsb1_work {work : BitVec 64} {n : Nat}
     (hn : 1048576 ≤ n) (hfit : n ≤ 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (region work n ⋆ R) m) :
@@ -159,50 +107,12 @@ public theorem carve_vsb1_work {work : BitVec 64} {n : Nat}
       Vsb1SliceLens out0 offs0 ord0 supp0 perm0 mark0 seen0 ∧
       (Vsb1WorkSlices work out0 offs0 ord0 supp0 perm0 mark0 seen0 ⋆
         region (work + 458752#64) (n - 458752) ⋆ R) m := by
-  obtain ⟨out0, hl0, hm⟩ := region_pop_slice16384 (by omega) hfit hm
-  have hm : (region (work + 65536#64) (n - 65536) ⋆ (array (t := i32) work out0 ⋆ R)) m := by
-    framecalc using hm
-  obtain ⟨offs0, hl1, hm⟩ := region_pop_slice16384 (by omega) (by omega) hm
-  have ha1 : work + 65536#64 + 65536#64 = work + 131072#64 := by rw [BitVec.add_assoc]; rfl
-  rw [ha1, show n - 65536 - 65536 = n - 131072 by omega] at hm
-  have hm : (region (work + 131072#64) (n - 131072) ⋆
-      (array (t := i32) work out0 ⋆ array (t := i32) (work + 65536#64) offs0 ⋆ R)) m := by
-    framecalc using hm
-  obtain ⟨ord0, hl2, hm⟩ := region_pop_slice16384 (by omega) (by omega) hm
-  have ha2 : work + 131072#64 + 65536#64 = work + 196608#64 := by rw [BitVec.add_assoc]; rfl
-  rw [ha2, show n - 131072 - 65536 = n - 196608 by omega] at hm
-  have hm : (region (work + 196608#64) (n - 196608) ⋆
-      (array (t := i32) work out0 ⋆ array (t := i32) (work + 65536#64) offs0 ⋆
-        array (t := i32) (work + 131072#64) ord0 ⋆ R)) m := by framecalc using hm
-  obtain ⟨supp0, hl3, hm⟩ := region_pop_slice16384 (by omega) (by omega) hm
-  have ha3 : work + 196608#64 + 65536#64 = work + 262144#64 := by rw [BitVec.add_assoc]; rfl
-  rw [ha3, show n - 196608 - 65536 = n - 262144 by omega] at hm
-  have hm : (region (work + 262144#64) (n - 262144) ⋆
-      (array (t := i32) work out0 ⋆ array (t := i32) (work + 65536#64) offs0 ⋆
-        array (t := i32) (work + 131072#64) ord0 ⋆
-        array (t := i32) (work + 196608#64) supp0 ⋆ R)) m := by framecalc using hm
-  obtain ⟨perm0, hl4, hm⟩ := region_pop_slice16384 (by omega) (by omega) hm
-  have ha4 : work + 262144#64 + 65536#64 = work + 327680#64 := by rw [BitVec.add_assoc]; rfl
-  rw [ha4, show n - 262144 - 65536 = n - 327680 by omega] at hm
-  have hm : (region (work + 327680#64) (n - 327680) ⋆
-      (array (t := i32) work out0 ⋆ array (t := i32) (work + 65536#64) offs0 ⋆
-        array (t := i32) (work + 131072#64) ord0 ⋆
-        array (t := i32) (work + 196608#64) supp0 ⋆
-        array (t := i32) (work + 262144#64) perm0 ⋆ R)) m := by framecalc using hm
-  obtain ⟨mark0, hl5, hm⟩ := region_pop_slice16384 (by omega) (by omega) hm
-  have ha5 : work + 327680#64 + 65536#64 = work + 393216#64 := by rw [BitVec.add_assoc]; rfl
-  rw [ha5, show n - 327680 - 65536 = n - 393216 by omega] at hm
-  have hm : (region (work + 393216#64) (n - 393216) ⋆
-      (array (t := i32) work out0 ⋆ array (t := i32) (work + 65536#64) offs0 ⋆
-        array (t := i32) (work + 131072#64) ord0 ⋆
-        array (t := i32) (work + 196608#64) supp0 ⋆
-        array (t := i32) (work + 262144#64) perm0 ⋆
-        array (t := i32) (work + 327680#64) mark0 ⋆ R)) m := by framecalc using hm
-  obtain ⟨seen0, hl6, hm⟩ := region_pop_slice16384 (by omega) (by omega) hm
-  have ha6 : work + 393216#64 + 65536#64 = work + 458752#64 := by rw [BitVec.add_assoc]; rfl
-  rw [ha6, show n - 393216 - 65536 = n - 458752 by omega] at hm
+  obtain ⟨out0, offs0, ord0, supp0, perm0, mark0, seen0,
+      hl0, hl1, hl2, hl3, hl4, hl5, hl6, hmem⟩ :=
+    region_carve_array32_7 (cnt := 16384) (by omega) hfit hm
   exact ⟨out0, offs0, ord0, supp0, perm0, mark0, seen0,
-    ⟨hl0, hl1, hl2, hl3, hl4, hl5, hl6⟩, by framecalc using hm⟩
+    ⟨hl0, hl1, hl2, hl3, hl4, hl5, hl6⟩,
+    by unfold Vsb1WorkSlices; framecalc using hmem⟩
 
 private theorem array16384_to_region {a : BitVec 64} {ws : List (BitVec 32)}
     (hl : ws.length = 16384) {R : Mem 64 → Prop} {m : Mem 64}
@@ -211,17 +121,6 @@ private theorem array16384_to_region {a : BitVec 64} {ws : List (BitVec 32)}
   refine sep_mono (fun _ ha => ?_) hm
   have hr := array_to_region (t := i32) (by rw [hl]; decide) ha
   simpa [Ty.bytes, Ty.size, i32, hl] using hr
-
-private theorem merge_slice_region {a : BitVec 64} {ws : List (BitVec 32)} {rem : Nat}
-    (hl : ws.length = 16384) (hfit : 65536 + rem ≤ 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (array (t := i32) a ws ⋆ region (a + 65536#64) rem ⋆ R) m) :
-    (region a (65536 + rem) ⋆ R) m := by
-  have hm' : (array (t := i32) a ws ⋆ (region (a + 65536#64) rem ⋆ R)) m := by framecalc
-  have h1 := array16384_to_region hl hm'
-  have h2 : ((region a 65536 ⋆ region (a + BitVec.ofNat 64 65536) rem) ⋆ R) m := by
-    change ((region a 65536 ⋆ region (a + 65536#64) rem) ⋆ R) m
-    framecalc using h1
-  rwa [region_merge_eq rfl hfit] at h2
 
 public theorem collapse_vsb1_work_tail {work : BitVec 64} {n : Nat}
     {outWs offsWs ordWs suppWs permWs markWs seenWs : List (BitVec 32)}
@@ -232,59 +131,21 @@ public theorem collapse_vsb1_work_tail {work : BitVec 64} {n : Nat}
       region (work + 458752#64) (n - 458752) ⋆ R) m) :
     (array (t := i32) work outWs ⋆ region (work + 65536#64) (n - 65536) ⋆ R) m := by
   rcases hlens with ⟨_, hl1, hl2, hl3, hl4, hl5, hl6⟩
-  have hm6 : (array (t := i32) (work + 393216#64) seenWs ⋆
-      region ((work + 393216#64) + 65536#64) (n - 458752) ⋆
-      (array (t := i32) work outWs ⋆ array (t := i32) (work + 65536#64) offsWs ⋆
+  have hm' : (array (t := i32) work outWs ⋆
+      (array (t := i32) (work + 65536#64) offsWs ⋆
         array (t := i32) (work + 131072#64) ordWs ⋆
         array (t := i32) (work + 196608#64) suppWs ⋆
         array (t := i32) (work + 262144#64) permWs ⋆
-        array (t := i32) (work + 327680#64) markWs ⋆ R)) m := by
-    have ha : (work + 393216#64) + 65536#64 = work + 458752#64 := by rw [BitVec.add_assoc]; rfl
-    rw [ha]; framecalc using hm
-  have hr6 := merge_slice_region hl6 (by omega) hm6
-  rw [show 65536 + (n - 458752) = n - 393216 by omega] at hr6
-  have hm5 : (array (t := i32) (work + 327680#64) markWs ⋆
-      region ((work + 327680#64) + 65536#64) (n - 393216) ⋆
-      (array (t := i32) work outWs ⋆ array (t := i32) (work + 65536#64) offsWs ⋆
-        array (t := i32) (work + 131072#64) ordWs ⋆
-        array (t := i32) (work + 196608#64) suppWs ⋆
-        array (t := i32) (work + 262144#64) permWs ⋆ R)) m := by
-    have ha : (work + 327680#64) + 65536#64 = work + 393216#64 := by rw [BitVec.add_assoc]; rfl
-    rw [ha]; framecalc using hr6
-  have hr5 := merge_slice_region hl5 (by omega) hm5
-  rw [show 65536 + (n - 393216) = n - 327680 by omega] at hr5
-  have hm4 : (array (t := i32) (work + 262144#64) permWs ⋆
-      region ((work + 262144#64) + 65536#64) (n - 327680) ⋆
-      (array (t := i32) work outWs ⋆ array (t := i32) (work + 65536#64) offsWs ⋆
-        array (t := i32) (work + 131072#64) ordWs ⋆
-        array (t := i32) (work + 196608#64) suppWs ⋆ R)) m := by
-    have ha : (work + 262144#64) + 65536#64 = work + 327680#64 := by rw [BitVec.add_assoc]; rfl
-    rw [ha]; framecalc using hr5
-  have hr4 := merge_slice_region hl4 (by omega) hm4
-  rw [show 65536 + (n - 327680) = n - 262144 by omega] at hr4
-  have hm3 : (array (t := i32) (work + 196608#64) suppWs ⋆
-      region ((work + 196608#64) + 65536#64) (n - 262144) ⋆
-      (array (t := i32) work outWs ⋆ array (t := i32) (work + 65536#64) offsWs ⋆
-        array (t := i32) (work + 131072#64) ordWs ⋆ R)) m := by
-    have ha : (work + 196608#64) + 65536#64 = work + 262144#64 := by rw [BitVec.add_assoc]; rfl
-    rw [ha]; framecalc using hr4
-  have hr3 := merge_slice_region hl3 (by omega) hm3
-  rw [show 65536 + (n - 262144) = n - 196608 by omega] at hr3
-  have hm2 : (array (t := i32) (work + 131072#64) ordWs ⋆
-      region ((work + 131072#64) + 65536#64) (n - 196608) ⋆
-      (array (t := i32) work outWs ⋆ array (t := i32) (work + 65536#64) offsWs ⋆ R)) m := by
-    have ha : (work + 131072#64) + 65536#64 = work + 196608#64 := by rw [BitVec.add_assoc]; rfl
-    rw [ha]; framecalc using hr3
-  have hr2 := merge_slice_region hl2 (by omega) hm2
-  rw [show 65536 + (n - 196608) = n - 131072 by omega] at hr2
-  have hm1 : (array (t := i32) (work + 65536#64) offsWs ⋆
-      region ((work + 65536#64) + 65536#64) (n - 131072) ⋆
-      (array (t := i32) work outWs ⋆ R)) m := by
-    have ha : (work + 65536#64) + 65536#64 = work + 131072#64 := by rw [BitVec.add_assoc]; rfl
-    rw [ha]; framecalc using hr2
-  have hr1 := merge_slice_region hl1 (by omega) hm1
-  rw [show 65536 + (n - 131072) = n - 65536 by omega] at hr1
-  framecalc using hr1
+        array (t := i32) (work + 327680#64) markWs ⋆
+        array (t := i32) (work + 393216#64) seenWs ⋆
+        region (work + 458752#64) (n - 458752) ⋆ R)) m := by
+    unfold Vsb1WorkSlices at hm; framecalc using hm
+  rw [sep_assoc]
+  exact sep_mono_r (fun _ hrest => by
+    have hcol := region_collapse_array32_6_tail (p := work) (cnt := 16384)
+      (tailRem := n - 458752) hl1 hl2 hl3 hl4 hl5 hl6 (by omega) hrest
+    rwa [show 6 * (4 * 16384) + (n - 458752) = n - 65536 by omega,
+      show BitVec.ofNat 64 (4 * 16384) = 65536#64 from rfl] at hcol) hm'
 
 public theorem collapse_vsb1_work_all {work : BitVec 64} {n : Nat}
     {outWs offsWs ordWs suppWs permWs markWs seenWs : List (BitVec 32)}
@@ -294,9 +155,19 @@ public theorem collapse_vsb1_work_all {work : BitVec 64} {n : Nat}
     (hm : (Vsb1WorkSlices work outWs offsWs ordWs suppWs permWs markWs seenWs ⋆
       region (work + 458752#64) (n - 458752) ⋆ R) m) :
     (region work n ⋆ R) m := by
-  have htail := collapse_vsb1_work_tail hn hfit hlens hm
-  have hfull := merge_slice_region hlens.1 (by omega) htail
-  rwa [show 65536 + (n - 65536) = n by omega] at hfull
+  rcases hlens with ⟨hl0, hl1, hl2, hl3, hl4, hl5, hl6⟩
+  have hm' : (array (t := i32) work outWs ⋆
+      array (t := i32) (work + 65536#64) offsWs ⋆
+      array (t := i32) (work + 131072#64) ordWs ⋆
+      array (t := i32) (work + 196608#64) suppWs ⋆
+      array (t := i32) (work + 262144#64) permWs ⋆
+      array (t := i32) (work + 327680#64) markWs ⋆
+      array (t := i32) (work + 393216#64) seenWs ⋆
+      region (work + 458752#64) (n - 458752) ⋆ R) m := by
+    unfold Vsb1WorkSlices at hm; exact hm
+  have hfull := region_collapse_array32_7 (p := work) (cnt := 16384) (tailRem := n - 458752)
+    hl0 hl1 hl2 hl3 hl4 hl5 hl6 (by omega) hm'
+  rwa [show 7 * (4 * 16384) + (n - 458752) = n by omega] at hfull
 
 /-! ## 2. `vsb1_verify_and_emit` WP Proof -/
 
@@ -537,144 +408,162 @@ private theorem vsb1_gen_calls_wp {Γ : Env}
       by rw [hnvBvNat]; exact hidL, ?_⟩)
   intro rLoad suppG permG mG hsuppGL hpermGL hrLoad01 hmG hloadOk
   clear hml
-  c0_hstraight
-  refine wp_jnz_of (fun _ => rollback_reset_copy_wp ctx.hReset ctx.hCopy
-    ⟨hlL.1, hlL.2.1, hlL.2.2.1, hsuppGL.trans hlL.2.2.2.1,
-      hpermGL.trans hlL.2.2.2.2.1, hlL.2.2.2.2.2.1, hlL.2.2.2.2.2.2⟩
-    hnv8192 hnvBvNat hcs16384 ctx.hdec htotWBvNat
-    (by unfold Vsb1WorkSlices; framecalc using hmG) ctx.hQ) (fun hcL => ?_)
-  have hrLoad1 : rLoad = 1#64 := by
-    rcases hrLoad01 with rfl | rfl
-    · simp at hcL
-    · rfl
-  have ⟨hpermGBnd, hidG⟩ := hloadOk hrLoad1
-  rw [hnvBvNat] at hpermGBnd hidG
-  refine wp_call_of_spec _ _ (ctx.hCheckBij
-    (cert, sposBv, nSuppBv, work + 196608#64, work + 393216#64, nvBv, ()) mG _ X
-    ⟨certs, suppG, seenL,
-      array (t := i32) cnf cs ⋆ array (t := i32) work outL ⋆
-        array (t := i32) (work + 65536#64) offsWs ⋆
-        array (t := i32) (work + 131072#64) ord1 ⋆
-        array (t := i32) (work + 262144#64) permG ⋆
-        array (t := i32) (work + 327680#64) markL ⋆ R,
-      by framecalc using hmG, by omega,
-      by rw [hnvBvNat]; exact hnv8192,
-      by rw [hsuppGL, hnvBvNat, hlL.2.2.2.1]; omega,
-      by rw [hnvBvNat, hlL.2.2.2.2.2.2]; omega, hcert60,
-      by rw [hsuppGL, hlL.2.2.2.1]; decide,
-      by rw [hlL.2.2.2.2.2.2]; decide, ?_⟩)
-  intro rBij seenG mB hseenGL hrBij01 hmB
-  clear hmG
-  have hlGB : Vsb1SliceLens outL offsWs ord1 suppG permG markL seenG :=
-    ⟨hlL.1, hlL.2.1, hlL.2.2.1, hsuppGL.trans hlL.2.2.2.1,
-      hpermGL.trans hlL.2.2.2.2.1, hlL.2.2.2.2.2.1,
-      hseenGL.trans hlL.2.2.2.2.2.2⟩
-  c0_hstraight
-  refine wp_jnz_of (fun _ => rollback_reset_copy_wp ctx.hReset ctx.hCopy
-    hlGB hnv8192 hnvBvNat hcs16384 ctx.hdec htotWBvNat
-    (by unfold Vsb1WorkSlices; framecalc using hmB) ctx.hQ) (fun _ => ?_)
-  refine wp_call_of_spec _ _ (ctx.hCheckCls
-    (cnf, nClsBv, cert, tposBv, nTouchBv, work, ()) mB _ X
-    ⟨cs, certs, outL, offsWs, ord1, suppG, permG, markL, seenG,
-      nv0, (cs.getD 3 0#32).toNat, F0, R,
-      by unfold Vsb1WorkSlices; framecalc using hmB, hlGB, hnv8192,
-      by rw [ctx.hnClsBvNat]; exact ctx.hnClsLe, ctx.htot4, ctx.htotCs, by omega,
-      by omega, hcert60, by rw [ctx.hnClsBvNat]; exact ctx.hscan,
-      hpermGBnd, hidG, hmzL, ?_⟩)
-  intro rCls markG mC hmarkGL16 hrCls01 hmzG hmC hclsOk
-  clear hmB
-  have hlGC : Vsb1SliceLens outL offsWs ord1 suppG permG markG seenG :=
-    ⟨hlGB.1, hlGB.2.1, hlGB.2.2.1, hlGB.2.2.2.1, hlGB.2.2.2.2.1,
-      hmarkGL16, hlGB.2.2.2.2.2.2⟩
-  c0_hstraight
-  refine wp_jnz_of (fun _ => rollback_reset_copy_wp ctx.hReset ctx.hCopy
-    hlGC hnv8192 hnvBvNat hcs16384 ctx.hdec htotWBvNat hmC ctx.hQ) (fun hcC => ?_)
-  have hrCls1 : rCls = 1#64 := by
-    rcases hrCls01 with rfl | rfl
-    · simp at hcC
-    · rfl
-  have hpresG := hclsOk hrCls1
-  have hnOrdNat := ctx.hnOrdNat
-  refine wp_call_of_spec _ _ (ctx.hCheckPref
-    (work + 131072#64, nOrdBv, cert, iposBv, sbpLenBv, work + 196608#64, ()) mC _ X
-    ⟨ord1, certs, suppG, permG, nv0,
-      array (t := i32) cnf cs ⋆ array (t := i32) work outL ⋆
-        array (t := i32) (work + 65536#64) offsWs ⋆
-        array (t := i32) (work + 262144#64) permG ⋆
-        array (t := i32) (work + 327680#64) markG ⋆
-        array (t := i32) (work + 393216#64) seenG ⋆ R,
-      by unfold Vsb1WorkSlices at hmC; framecalc using hmC, by rw [hlGC.2.2.1]; omega, by omega,
-      by rw [hlGC.2.2.2.1]; omega, by rw [hlGC.2.2.2.2.1]; omega,
-      by rw [hlGC.2.2.1]; decide, hcert60,
-      by rw [hlGC.2.2.2.1]; decide, ctx.hordBnd, hidG, ?_⟩)
-  intro rPref hrPref01 hprefOk
-  c0_hstraight
-  refine wp_jnz_of (fun _ => rollback_reset_copy_wp ctx.hReset ctx.hCopy
-    hlGC hnv8192 hnvBvNat hcs16384 ctx.hdec htotWBvNat hmC ctx.hQ) (fun hcP => ?_)
-  have hrPref1 : rPref = 1#64 := by
-    rcases hrPref01 with rfl | rfl
-    · simp at hcP
-    · rfl
-  obtain ⟨hsbp1, _, hidxSl, hordPref⟩ := hprefOk hrPref1
-  refine wp_call_of_spec _ _ (ctx.hEmitSbp
-    (work, work + 131072#64, cert, iposBv, sbpLenBv, work + 262144#64, ()) mC _ X
-    ⟨outL, ord1, certs, permG, nv0, curMv, nOrdBv.toNat, Facc,
-      array (t := i32) cnf cs ⋆
-        array (t := i32) (work + 65536#64) offsWs ⋆
-        array (t := i32) (work + 196608#64) suppG ⋆
-        array (t := i32) (work + 327680#64) markG ⋆
-        array (t := i32) (work + 393216#64) seenG ⋆ R,
-      by unfold Vsb1WorkSlices at hmC; framecalc using hmC, hlGC.1, hlGC.2.2.1, hlGC.2.2.2.2.1,
-      by omega, by omega, hcert60, hsbp1, hinvL.mv_le, hnv8192,
-      hdecL, ctx.hordBnd, hpermGBnd, hidxSl, ?_⟩)
-  intro rEmit outNext mE houtNextL hrEmit01 hmE hemitOk
-  clear hmC
-  have hlGE : Vsb1SliceLens outNext offsWs ord1 suppG permG markG seenG :=
-    ⟨houtNextL, hlGC.2.1, hlGC.2.2.1, hlGC.2.2.2.1,
-      hlGC.2.2.2.2.1, hlGC.2.2.2.2.2.1, hlGC.2.2.2.2.2.2⟩
-  c0_hstraight
-  refine wp_jnz_of (fun _ => rollback_reset_copy_wp ctx.hReset ctx.hCopy
-    hlGE hnv8192 hnvBvNat hcs16384 ctx.hdec htotWBvNat
-    (by unfold Vsb1WorkSlices; framecalc using hmE) ctx.hQ) (fun hcE => ?_)
-  have hrEmit1 : rEmit = 1#64 := by
-    rcases hrEmit01 with rfl | rfl
-    · simp at hcE
-    · rfl
-  have hdecNext := hemitOk hrEmit1
-  refine wp_call_of_spec _ _ (ctx.hReset
-    (work + 196608#64, work + 262144#64, nvBv, ()) mE _ X
-    ⟨suppG, permG,
-      array (t := i32) work outNext ⋆ array (t := i32) cnf cs ⋆
-        array (t := i32) cert certs ⋆
-        array (t := i32) (work + 65536#64) offsWs ⋆
-        array (t := i32) (work + 131072#64) ord1 ⋆
-        array (t := i32) (work + 327680#64) markG ⋆
-        array (t := i32) (work + 393216#64) seenG ⋆ R,
-      by framecalc using hmE, by rw [hnvBvNat]; exact hnv8192,
-      by rw [hlGE.2.2.2.1, hnvBvNat]; omega,
-      by rw [hlGE.2.2.2.2.1, hnvBvNat]; omega,
-      by rw [hlGE.2.2.2.1]; decide,
-      by rw [hlGE.2.2.2.2.1]; decide, ?_⟩)
-  intro suppN permN mN hsuppNL hpermNL hidN hmN
-  clear hmE
-  have hg1 : (g + 1).toNat = g.toNat + 1 :=
-    bv64_add_p3 g 1 (by show g.toNat + 1 < 2 ^ 64; omega)
-  c0_hstraight
-  refine ih (_, _, ()) mN (by dsimp only; omega) ?_
-  rw [hnvBvNat] at hidN
-  let pairs := decodeSbpPairs ord1 certs permG iposBv.toNat sbpLenBv.toNat
-  have hpB : ∀ p ∈ pairs, p.1 < nv0 ∧ p.2 < 2 * nv0 := by
-    intro p hp
-    rcases List.mem_map.mp hp with ⟨idx, hidx, rfl⟩
-    have hu := ctx.hordBnd _ (hidxSl idx hidx)
-    exact ⟨hu, hpermGBnd _ hu⟩
-  exact ⟨outNext, suppN, permN, markG, seenG,
-    curMv + sbpAuxCount pairs, Facc ++ sbpGenClauses curMv pairs,
-    ⟨houtNextL, hlGE.2.1, hlGE.2.2.1, hsuppNL.trans hlGE.2.2.2.1,
-      hpermNL.trans hlGE.2.2.2.2.1, hlGE.2.2.2.2.2.1, hlGE.2.2.2.2.2.2⟩,
-    by dsimp only; omega, hdecNext,
-    vsb1StreamInv_step hinvL hpresG hordPref hpB, hidN, hmzG,
-    by unfold Vsb1WorkSlices; framecalc using hmN⟩
+  sym =>
+    fsteps
+    · tactic =>
+        exact rollback_reset_copy_wp ctx.hReset ctx.hCopy
+          ⟨hlL.1, hlL.2.1, hlL.2.2.1, hsuppGL.trans hlL.2.2.2.1,
+            hpermGL.trans hlL.2.2.2.2.1, hlL.2.2.2.2.2.1, hlL.2.2.2.2.2.2⟩
+          hnv8192 hnvBvNat hcs16384 ctx.hdec htotWBvNat
+          (by unfold Vsb1WorkSlices; framecalc using hmG) ctx.hQ
+    · ftactic =>
+        have hrLoad1 : rLoad = 1#64 := by
+          rcases hrLoad01 with rfl | rfl <;> first | contradiction | rfl
+        have ⟨hpermGBnd, hidG⟩ := hloadOk hrLoad1
+        rw [hnvBvNat] at hpermGBnd hidG
+        refine wp_call_of_spec _ _ (ctx.hCheckBij
+          (cert, sposBv, nSuppBv, work + 196608#64, work + 393216#64, nvBv, ()) mG _ X
+          ⟨certs, suppG, seenL,
+            array (t := i32) cnf cs ⋆ array (t := i32) work outL ⋆
+              array (t := i32) (work + 65536#64) offsWs ⋆
+              array (t := i32) (work + 131072#64) ord1 ⋆
+              array (t := i32) (work + 262144#64) permG ⋆
+              array (t := i32) (work + 327680#64) markL ⋆ R,
+            by framecalc using hmG, by omega,
+            by rw [hnvBvNat]; exact hnv8192,
+            by rw [hsuppGL, hnvBvNat, hlL.2.2.2.1]; omega,
+            by rw [hnvBvNat, hlL.2.2.2.2.2.2]; omega, hcert60,
+            by rw [hsuppGL, hlL.2.2.2.1]; decide,
+            by rw [hlL.2.2.2.2.2.2]; decide, ?_⟩)
+        intro rBij seenG mB hseenGL hrBij01 hmB
+        clear hmG
+        have hlGB : Vsb1SliceLens outL offsWs ord1 suppG permG markL seenG :=
+          ⟨hlL.1, hlL.2.1, hlL.2.2.1, hsuppGL.trans hlL.2.2.2.1,
+            hpermGL.trans hlL.2.2.2.2.1, hlL.2.2.2.2.2.1,
+            hseenGL.trans hlL.2.2.2.2.2.2⟩
+        sym =>
+          fsteps
+          · tactic =>
+              exact rollback_reset_copy_wp ctx.hReset ctx.hCopy
+                hlGB hnv8192 hnvBvNat hcs16384 ctx.hdec htotWBvNat
+                (by unfold Vsb1WorkSlices; framecalc using hmB) ctx.hQ
+          · ftactic =>
+              refine wp_call_of_spec _ _ (ctx.hCheckCls
+                (cnf, nClsBv, cert, tposBv, nTouchBv, work, ()) mB _ X
+                ⟨cs, certs, outL, offsWs, ord1, suppG, permG, markL, seenG,
+                  nv0, (cs.getD 3 0#32).toNat, F0, R,
+                  by unfold Vsb1WorkSlices; framecalc using hmB, hlGB, hnv8192,
+                  by rw [ctx.hnClsBvNat]; exact ctx.hnClsLe, ctx.htot4, ctx.htotCs, by omega,
+                  by omega, hcert60, by rw [ctx.hnClsBvNat]; exact ctx.hscan,
+                  hpermGBnd, hidG, hmzL, ?_⟩)
+              intro rCls markG mC hmarkGL16 hrCls01 hmzG hmC hclsOk
+              clear hmB
+              have hlGC : Vsb1SliceLens outL offsWs ord1 suppG permG markG seenG :=
+                ⟨hlGB.1, hlGB.2.1, hlGB.2.2.1, hlGB.2.2.2.1, hlGB.2.2.2.2.1,
+                  hmarkGL16, hlGB.2.2.2.2.2.2⟩
+              sym =>
+                fsteps
+                · tactic =>
+                    exact rollback_reset_copy_wp ctx.hReset ctx.hCopy
+                      hlGC hnv8192 hnvBvNat hcs16384 ctx.hdec htotWBvNat hmC ctx.hQ
+                · ftactic =>
+                    have hrCls1 : rCls = 1#64 := by
+                      rcases hrCls01 with rfl | rfl <;> first | contradiction | rfl
+                    have hpresG := hclsOk hrCls1
+                    have hnOrdNat := ctx.hnOrdNat
+                    refine wp_call_of_spec _ _ (ctx.hCheckPref
+                      (work + 131072#64, nOrdBv, cert, iposBv, sbpLenBv,
+                        work + 196608#64, ()) mC _ X
+                      ⟨ord1, certs, suppG, permG, nv0,
+                        array (t := i32) cnf cs ⋆ array (t := i32) work outL ⋆
+                          array (t := i32) (work + 65536#64) offsWs ⋆
+                          array (t := i32) (work + 262144#64) permG ⋆
+                          array (t := i32) (work + 327680#64) markG ⋆
+                          array (t := i32) (work + 393216#64) seenG ⋆ R,
+                        by unfold Vsb1WorkSlices at hmC; framecalc using hmC,
+                        by rw [hlGC.2.2.1]; omega, by omega,
+                        by rw [hlGC.2.2.2.1]; omega, by rw [hlGC.2.2.2.2.1]; omega,
+                        by rw [hlGC.2.2.1]; decide, hcert60,
+                        by rw [hlGC.2.2.2.1]; decide, ctx.hordBnd, hidG, ?_⟩)
+                    intro rPref hrPref01 hprefOk
+                    sym =>
+                      fsteps
+                      · tactic =>
+                          exact rollback_reset_copy_wp ctx.hReset ctx.hCopy
+                            hlGC hnv8192 hnvBvNat hcs16384 ctx.hdec htotWBvNat hmC ctx.hQ
+                      · ftactic =>
+                          have hrPref1 : rPref = 1#64 := by
+                            rcases hrPref01 with rfl | rfl <;> first | contradiction | rfl
+                          obtain ⟨hsbp1, _, hidxSl, hordPref⟩ := hprefOk hrPref1
+                          refine wp_call_of_spec _ _ (ctx.hEmitSbp
+                            (work, work + 131072#64, cert, iposBv, sbpLenBv,
+                              work + 262144#64, ()) mC _ X
+                            ⟨outL, ord1, certs, permG, nv0, curMv, nOrdBv.toNat, Facc,
+                              array (t := i32) cnf cs ⋆
+                                array (t := i32) (work + 65536#64) offsWs ⋆
+                                array (t := i32) (work + 196608#64) suppG ⋆
+                                array (t := i32) (work + 327680#64) markG ⋆
+                                array (t := i32) (work + 393216#64) seenG ⋆ R,
+                              by unfold Vsb1WorkSlices at hmC; framecalc using hmC,
+                              hlGC.1, hlGC.2.2.1, hlGC.2.2.2.2.1,
+                              by omega, by omega, hcert60, hsbp1, hinvL.mv_le, hnv8192,
+                              hdecL, ctx.hordBnd, hpermGBnd, hidxSl, ?_⟩)
+                          intro rEmit outNext mE houtNextL hrEmit01 hmE hemitOk
+                          clear hmC
+                          have hlGE :
+                              Vsb1SliceLens outNext offsWs ord1 suppG permG markG seenG :=
+                            ⟨houtNextL, hlGC.2.1, hlGC.2.2.1, hlGC.2.2.2.1,
+                              hlGC.2.2.2.2.1, hlGC.2.2.2.2.2.1, hlGC.2.2.2.2.2.2⟩
+                          sym =>
+                            fsteps
+                            · tactic =>
+                                exact rollback_reset_copy_wp ctx.hReset ctx.hCopy
+                                  hlGE hnv8192 hnvBvNat hcs16384 ctx.hdec htotWBvNat
+                                  (by unfold Vsb1WorkSlices; framecalc using hmE) ctx.hQ
+                            · ftactic =>
+                                have hrEmit1 : rEmit = 1#64 := by
+                                  rcases hrEmit01 with rfl | rfl <;> first | contradiction | rfl
+                                have hdecNext := hemitOk hrEmit1
+                                refine wp_call_of_spec _ _ (ctx.hReset
+                                  (work + 196608#64, work + 262144#64, nvBv, ()) mE _ X
+                                  ⟨suppG, permG,
+                                    array (t := i32) work outNext ⋆ array (t := i32) cnf cs ⋆
+                                      array (t := i32) cert certs ⋆
+                                      array (t := i32) (work + 65536#64) offsWs ⋆
+                                      array (t := i32) (work + 131072#64) ord1 ⋆
+                                      array (t := i32) (work + 327680#64) markG ⋆
+                                      array (t := i32) (work + 393216#64) seenG ⋆ R,
+                                    by framecalc using hmE, by rw [hnvBvNat]; exact hnv8192,
+                                    by rw [hlGE.2.2.2.1, hnvBvNat]; omega,
+                                    by rw [hlGE.2.2.2.2.1, hnvBvNat]; omega,
+                                    by rw [hlGE.2.2.2.1]; decide,
+                                    by rw [hlGE.2.2.2.2.1]; decide, ?_⟩)
+                                intro suppN permN mN hsuppNL hpermNL hidN hmN
+                                clear hmE
+                                have hg1 : (g + 1).toNat = g.toNat + 1 :=
+                                  bv64_add_p3 g 1 (by show g.toNat + 1 < 2 ^ 64; omega)
+                                sym =>
+                                  fsteps
+                                  · tactic => omega
+                                  · tactic =>
+                                      rw [hnvBvNat] at hidN
+                                      let pairs := decodeSbpPairs ord1 certs permG
+                                        iposBv.toNat sbpLenBv.toNat
+                                      have hpB : ∀ p ∈ pairs, p.1 < nv0 ∧ p.2 < 2 * nv0 := by
+                                        intro p hp
+                                        rcases List.mem_map.mp hp with ⟨idx, hidx, rfl⟩
+                                        have hu := ctx.hordBnd _ (hidxSl idx hidx)
+                                        exact ⟨hu, hpermGBnd _ hu⟩
+                                      exact ⟨outNext, suppN, permN, markG, seenG,
+                                        curMv + sbpAuxCount pairs,
+                                        Facc ++ sbpGenClauses curMv pairs,
+                                        ⟨houtNextL, hlGE.2.1, hlGE.2.2.1,
+                                          hsuppNL.trans hlGE.2.2.2.1,
+                                          hpermNL.trans hlGE.2.2.2.2.1,
+                                          hlGE.2.2.2.2.2.1, hlGE.2.2.2.2.2.2⟩,
+                                        by omega, hdecNext,
+                                        vsb1StreamInv_step hinvL hpresG hordPref hpB, hidN, hmzG,
+                                        by unfold Vsb1WorkSlices; framecalc using hmN⟩
 
 private structure Vsb1LoopBodyBox (Γ : Env) (cnf cert work nOrdBv nGensBv totWBv g : BitVec 64)
     (cs certs offsWs ord1 outL suppL permL markL seenL : List (BitVec 32))
@@ -1100,80 +989,89 @@ public theorem vsb1_verify_and_emit_wp (Γ : Env)
                               by rw [hentry.hlens.2.2.2.2.1]; decide, ?_⟩)
                           intro supp1 perm1 m2 hsupp1L hperm1L hid1 hm2
                           clear hm1
-                          c0_hstraight
-                          refine wp_call_of_spec _ _ (hentry.hZero
-                            (work + 327680#64, nvBv * 2#64, ()) m2 _ X
-                            ⟨markWs,
-                              array (t := i32) (work + 196608#64) supp1 ⋆
-                                array (t := i32) (work + 262144#64) perm1 ⋆
-                                array (t := i32) cert certs ⋆ array (t := i32) work out0 ⋆
-                                array (t := i32) (work + 131072#64) ord1 ⋆
-                                array (t := i32) (work + 393216#64) seen1 ⋆
-                                array (t := i32) cnf cs ⋆
-                                array (t := i32) (work + 65536#64) offsWs ⋆
-                                R,
-                              by framecalc using hm2, h2nvMark,
-                              by rw [hentry.hlens.2.2.2.2.2.1]; decide, ?_⟩)
-                          intro mark1 m3 hmark1L hmark1Z hm3
-                          clear hm2
-                          c0_hstraight
-                          rw [h2nvEq] at hmark1Z; rw [hnvBvNat] at hid1
-                          have hctx : Vsb1GenCtx Γ cnf cert work nvBv nClsBv totWBv nOrdBv nGensBv
-                              cs certs offsWs ord1 nv0 F0 R Q X :=
-                            ⟨hentry.hCopy, hentry.hReset, hentry.hLoadGen, hentry.hCheckBij,
-                             hentry.hCheckCls, hentry.hCheckPref, hentry.hEmitSbp,
-                             hcs16384, hnv8192, hcert32, htot4, htotCs, hnClsLe,
-                             hnvBvNat, hnClsBvNat, htotWBvNat, hnOrdNat, hentry.hdec, hentry.hscan,
-                             hordBnd, hentry.hQ⟩
-                          let ordList := (ord1.take nOrdBv.toNat).map BitVec.toNat
-                          have hF0Vars : VarsBounded nv0 F0 :=
-                            scanClausesRel_varsBounded (by omega) hentry.hscan
-                          have hlInit : Vsb1SliceLens out0 offsWs ord1 supp1 perm1 mark1 seen1 :=
-                            ⟨hout0L16, hentry.hlens.2.1, hord1L.trans hentry.hlens.2.2.1,
-                              hsupp1L.trans hentry.hlens.2.2.2.1,
-                              hperm1L.trans hentry.hlens.2.2.2.2.1,
-                              hmark1L.trans hentry.hlens.2.2.2.2.2.1,
-                              hseen1L.trans hentry.hlens.2.2.2.2.2.2⟩
-                          have hinvInit : Vsb1StreamInv nv0 ordList F0 nv0 F0 :=
-                            vsb1StreamInv_init ordList hF0Vars
-                          have hm3' : (array (t := i32) cnf cs ⋆ array (t := i32) cert certs ⋆
-                              Vsb1WorkSlices work out0 offsWs ord1 supp1 perm1 mark1 seen1 ⋆ R)
-                              m3 := by unfold Vsb1WorkSlices; framecalc using hm3
-                          clear hentry hordOk hordBnd hF0Vars hnOrdOa hnvSn hnvSupp hnvPerm
-                            h2nvEq h2nvMark hout0L16 hord1L hseen1L hsupp1L hperm1L hmark1L hm3
-                          refine wp_loop_inv (ts := [i64, i64])
-                            (fun (cpos, g, ()) ml =>
-                              ∃ (outL suppL permL markL seenL : List (BitVec 32))
-                                (curMv : Nat) (Facc : List (List Nat)),
-                                Vsb1SliceLens outL offsWs ord1 suppL permL markL seenL ∧
-                                g.toNat ≤ nGensBv.toNat ∧
-                                Cnf1Decoded outL curMv Facc ∧
-                                Vsb1StreamInv nv0 ordList F0 curMv Facc ∧
-                                (∀ v < nv0, suppL.getD v 0#32 = 0#32 ∧
-                                  (permL.getD v 0#32).toNat = 2 * v) ∧
-                                (∀ x < 2 * nv0, markL.getD x 0#32 = 0#32) ∧
-                                (array (t := i32) cnf cs ⋆ array (t := i32) cert certs ⋆
-                                  Vsb1WorkSlices work outL offsWs ord1 suppL permL markL seenL ⋆
-                                    R) ml)
-                            (fun (_, g, ()) _ => nGensBv.toNat - g.toNat)
-                            (fun J hJ => ?_) (fun J (cpos, g, ()) ml hg ih => ?_)
-                          · sym =>
-                              fsteps_nogrp
-                              tactic =>
-                                exact ⟨out0, supp1, perm1, mark1, seen1, nv0, F0,
-                                  hlInit, Nat.zero_le _, hdec0, hinvInit, hid1, hmark1Z, hm3'⟩
-                          · clear hlInit hinvInit hdec0 hid1 hmark1Z hm3'
-                            rcases hg with ⟨outL, suppL, permL, markL, seenL, curMv, Facc,
-                              hlL, hgLe, hdecL, hinvL, hidL, hmzL, hml⟩
-                            have hbox : Vsb1LoopBodyBox Γ cnf cert work nOrdBv nGensBv totWBv g
-                                cs certs offsWs ord1 outL suppL permL markL seenL
-                                nv0 curMv F0 Facc R ml Q X J :=
-                              ⟨hlL, hdecL, hinvL, hidL, hmzL,
-                               rollback_copy_wp hctx.hCopy hlL hctx.hcs16384 hctx.hdec
-                                 hctx.htotWBvNat hml hctx.hQ,
-                               fun ys m' hmeas hinv => ih ys m' hmeas hinv⟩
-                            exact vsb1_gen_step_wp hctx hbox hcwords hcert32 hnv8192 hnClsLe
-                              hnvBvNat hnClsBvNat hml
+                          sym =>
+                            fsteps
+                            ftactic =>
+                              refine wp_call_of_spec _ _ (hentry.hZero
+                                (work + 327680#64, nvBv * 2#64, ()) m2 _ X
+                                ⟨markWs,
+                                  array (t := i32) (work + 196608#64) supp1 ⋆
+                                    array (t := i32) (work + 262144#64) perm1 ⋆
+                                    array (t := i32) cert certs ⋆ array (t := i32) work out0 ⋆
+                                    array (t := i32) (work + 131072#64) ord1 ⋆
+                                    array (t := i32) (work + 393216#64) seen1 ⋆
+                                    array (t := i32) cnf cs ⋆
+                                    array (t := i32) (work + 65536#64) offsWs ⋆
+                                    R,
+                                  by framecalc using hm2, h2nvMark,
+                                  by rw [hentry.hlens.2.2.2.2.2.1]; decide, ?_⟩)
+                              intro mark1 m3 hmark1L hmark1Z hm3
+                              clear hm2
+                              rw [h2nvEq] at hmark1Z; rw [hnvBvNat] at hid1
+                              sym =>
+                                fsteps_nogrp
+                                ftactic =>
+                                  have hctx : Vsb1GenCtx Γ cnf cert work nvBv nClsBv totWBv nOrdBv
+                                      nGensBv cs certs offsWs ord1 nv0 F0 R Q X :=
+                                    ⟨hentry.hCopy, hentry.hReset, hentry.hLoadGen, hentry.hCheckBij,
+                                     hentry.hCheckCls, hentry.hCheckPref, hentry.hEmitSbp,
+                                     hcs16384, hnv8192, hcert32, htot4, htotCs, hnClsLe,
+                                     hnvBvNat, hnClsBvNat, htotWBvNat, hnOrdNat, hentry.hdec,
+                                     hentry.hscan, hordBnd, hentry.hQ⟩
+                                  let ordList := (ord1.take nOrdBv.toNat).map BitVec.toNat
+                                  have hF0Vars : VarsBounded nv0 F0 :=
+                                    scanClausesRel_varsBounded (by omega) hentry.hscan
+                                  have hlInit :
+                                      Vsb1SliceLens out0 offsWs ord1 supp1 perm1 mark1 seen1 :=
+                                    ⟨hout0L16, hentry.hlens.2.1, hord1L.trans hentry.hlens.2.2.1,
+                                      hsupp1L.trans hentry.hlens.2.2.2.1,
+                                      hperm1L.trans hentry.hlens.2.2.2.2.1,
+                                      hmark1L.trans hentry.hlens.2.2.2.2.2.1,
+                                      hseen1L.trans hentry.hlens.2.2.2.2.2.2⟩
+                                  have hinvInit : Vsb1StreamInv nv0 ordList F0 nv0 F0 :=
+                                    vsb1StreamInv_init ordList hF0Vars
+                                  have hm3' :
+                                      (array (t := i32) cnf cs ⋆ array (t := i32) cert certs ⋆
+                                        Vsb1WorkSlices work out0 offsWs ord1
+                                          supp1 perm1 mark1 seen1 ⋆ R) m3 := by
+                                    unfold Vsb1WorkSlices; framecalc using hm3
+                                  clear hentry hordOk hordBnd hF0Vars hnOrdOa hnvSn hnvSupp hnvPerm
+                                    h2nvEq h2nvMark hout0L16 hord1L hseen1L hsupp1L hperm1L hmark1L
+                                    hm3
+                                  refine wp_loop_inv (ts := [i64, i64])
+                                    (fun (cpos, g, ()) ml =>
+                                      ∃ (outL suppL permL markL seenL : List (BitVec 32))
+                                        (curMv : Nat) (Facc : List (List Nat)),
+                                        Vsb1SliceLens outL offsWs ord1 suppL permL markL seenL ∧
+                                        g.toNat ≤ nGensBv.toNat ∧
+                                        Cnf1Decoded outL curMv Facc ∧
+                                        Vsb1StreamInv nv0 ordList F0 curMv Facc ∧
+                                        (∀ v < nv0, suppL.getD v 0#32 = 0#32 ∧
+                                          (permL.getD v 0#32).toNat = 2 * v) ∧
+                                        (∀ x < 2 * nv0, markL.getD x 0#32 = 0#32) ∧
+                                        (array (t := i32) cnf cs ⋆ array (t := i32) cert certs ⋆
+                                          Vsb1WorkSlices work outL offsWs ord1
+                                            suppL permL markL seenL ⋆ R) ml)
+                                    (fun (_, g, ()) _ => nGensBv.toNat - g.toNat)
+                                    (fun J hJ => ?_) (fun J (cpos, g, ()) ml hg ih => ?_)
+                                  · sym =>
+                                      fsteps_nogrp
+                                      tactic =>
+                                        exact ⟨out0, supp1, perm1, mark1, seen1, nv0, F0,
+                                          hlInit, Nat.zero_le _, hdec0, hinvInit, hid1,
+                                          hmark1Z, hm3'⟩
+                                  · clear hlInit hinvInit hdec0 hid1 hmark1Z hm3'
+                                    rcases hg with ⟨outL, suppL, permL, markL, seenL, curMv, Facc,
+                                      hlL, hgLe, hdecL, hinvL, hidL, hmzL, hml⟩
+                                    have hbox : Vsb1LoopBodyBox Γ cnf cert work nOrdBv nGensBv
+                                        totWBv g cs certs offsWs ord1 outL suppL permL markL seenL
+                                        nv0 curMv F0 Facc R ml Q X J :=
+                                      ⟨hlL, hdecL, hinvL, hidL, hmzL,
+                                       rollback_copy_wp hctx.hCopy hlL hctx.hcs16384 hctx.hdec
+                                         hctx.htotWBvNat hml hctx.hQ,
+                                       fun ys m' hmeas hinv => ih ys m' hmeas hinv⟩
+                                    exact vsb1_gen_step_wp hctx hbox hcwords hcert32 hnv8192
+                                      hnClsLe hnvBvNat hnClsBvNat hml
 
 /-! ## 3. `vsb1_symbreak_bytes` WP Proof & `ModuleOk` -/
 
@@ -1355,7 +1253,7 @@ public theorem vsb1_symbreak_bytes_wp (Γ : Env)
   have hmod4 := toNat_mod4_of_and3_s len1 halign0
   have hshr2 := toNat_shr2_s len1
   obtain ⟨inWs, hinWsLen, hinBytes⟩ :=
-    exists_words32_s (len1 >>> (2 : BitVec 64)).toNat bs1 (by omega)
+    exists_words32 (len1 >>> (2 : BitVec 64)).toNat bs1 (by omega)
   sym =>
     fsteps_nogrp
     · tactic => exact ret0 mem hm
@@ -1523,7 +1421,6 @@ public theorem vsb1_symbreak_bytes_wp (Γ : Env)
                             by framecalc using hm2c, htotWin, htotIn,
                             by rw [hwIn0L]; decide, by omega, ?_⟩)
                         intro wIn1 m3 hwIn1L _ _ hm3
-                        c0_hstraight
                         have hwInReg := array16384_to_region (a := memBase + 16384#64)
                           (m := m3) (hwIn1L.trans hwIn0L)
                           (R := region memBase 16384 ⋆
@@ -1670,12 +1567,14 @@ public theorem vsb1_symbreak_bytes_wp (Γ : Env)
                               have hmFinal := uncarve_cert_and_work_tail (by omega) (by omega)
                                 (by omega) hwcapLe rfl (by omega) hcertWsL (by omega) hinBytes
                                 hlensF hm5
-                              c0_hstraight
-                              exact hQ 1#64 m5 (Or.inr rfl)
-                                (fun h => absurd h (by decide))
-                                (fun _ => ⟨by omega, inWs, outF, inNv, outNv,
-                                  inCls, outCls, hinBytes, hlensF.1, hinDec,
-                                  houtDecF, hequisatF, hmFinal⟩)
+                              sym =>
+                                fsteps
+                                tactic =>
+                                  exact hQ 1#64 m5 (Or.inr rfl)
+                                    (fun h => absurd h (by decide))
+                                    (fun _ => ⟨by omega, inWs, outF, inNv, outNv,
+                                      inCls, outCls, hinBytes, hlensF.1, hinDec,
+                                      houtDecF, hequisatF, hmFinal⟩)
 
 /-! ## 4. Open Host Environment & `ModuleOk vsb1HostEnv vsb1HostMod` -/
 

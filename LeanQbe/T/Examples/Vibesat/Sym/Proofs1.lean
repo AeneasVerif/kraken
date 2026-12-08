@@ -8,7 +8,6 @@ public import LeanQbe.T.Examples.Vibesat.Sym.Program
 public import LeanQbe.T.Examples.Vibesat.Sym.TheoryProofs
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.C0Step
 
 /-!
 # `Vibesat.Sym.Proofs1`: FrameCalc WP Proofs for `VSB1` Leaf & Clause-Check Primitives
