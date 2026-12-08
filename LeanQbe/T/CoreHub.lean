@@ -29,6 +29,7 @@ public import LeanQbe.T.CompileGuard
 public import LeanQbe.T.CondThreadOpt
 public import LeanQbe.T.CondThreadOptBase
 public import LeanQbe.T.CondThreadOptCross
+public import LeanQbe.T.CondThreadOptCrossLemmas
 public import LeanQbe.T.CondThreadOptLemmas
 public import LeanQbe.T.CondThreadOptLemmas0
 public import LeanQbe.T.CondThreadOptLemmas1
