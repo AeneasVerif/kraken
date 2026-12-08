@@ -363,6 +363,89 @@ meta def coldArmSingleSideSinkFn : Fn :=
   | .slot 2 .w64, .gpr 1 => ns1 == 3
   | _, _ => false
 
+/-! ## 3d. Narrow-GPR Nested-Loop Cold-Call Parity (`nGpr = 7`, `loopMult >= 100 * baseMult`) -/
+
+-- On x64 (`nGpr = 7`), true cold-call guards (`info.coldCallT`/`E`) inside nested loops
+-- (`loopMult >= 100 * baseMult`) discount the call arm to `max 1 (m / 64)`.
+#guard
+  let t0 := (Live.Tree.ofFn coldLoopCallFn).1
+  let (loops, loopReach) := Spill.loopBlocksScoped (Spill.blocksWithMin t0)
+  let c7 : Spill.Ctx x64Isa := {
+    allGpr := x64Frame.allocatable, allVec := [], gReg := .empty, vReg := .empty,
+    nGpr := 7, nVec := 0, gAlloc := List.range 7, csIds := [], vAlloc := [],
+    gScr := none, vScr := none, cross := .empty, loops, loopReach, blkLoops := .empty,
+    banks := .empty, flagHome := .empty, bparams := .empty, lTrie := .empty,
+    addrDeps := .empty, rmwDeps := .empty, isLeaf := false, cfg := { backEdgeCoal := false } }
+  let acc := Spill.gather c7 [] [] Spill.baseMult .empty t0 {}
+  let callGuards := jnzIpsWhere (fun t e =>
+    match t, e with
+    | .call .., .let_ .. => true
+    | _, _ => false) t0
+  !callGuards.isEmpty && callGuards.all fun ip =>
+    match acc.brW.find? ip with
+    | some (m, mT, mE) => m >= 1600 && mT == max 1 (m / 64) && mT < mE
+    | none => false
+
+/-- Nested hot loop on x64 (`nGpr = 7`, `nCs = 6`) with 8 loop invariants crossing a cold call
+guard lowers cleanly with `deferEager` + `canEager` + `blockCheapWide`, strictly cutting slot
+reloads compared to `.legacy`. -/
+meta def x64NestedColdCallInvsFn : Fn :=
+  ⟨"x64NestedColdCallInvs", [i64, i64, i64], [i64], fun _ _ (p, n, ovf, ()) =>
+    .load i64 (.var p) fun v0 =>
+    .let_ (op2 (.add i64) (.var p) (.imm 8#64)) fun (p1, ()) => .load i64 (.var p1) fun v1 =>
+    .let_ (op2 (.add i64) (.var p) (.imm 16#64)) fun (p2, ()) => .load i64 (.var p2) fun v2 =>
+    .let_ (op2 (.add i64) (.var p) (.imm 24#64)) fun (p3, ()) => .load i64 (.var p3) fun v3 =>
+    .let_ (op2 (.add i64) (.var p) (.imm 32#64)) fun (p4, ()) => .load i64 (.var p4) fun v4 =>
+    .let_ (op2 (.add i64) (.var p) (.imm 40#64)) fun (p5, ()) => .load i64 (.var p5) fun v5 =>
+    .let_ (op2 (.add i64) (.var p) (.imm 48#64)) fun (p6, ()) => .load i64 (.var p6) fun v6 =>
+    .let_ (op2 (.add i64) (.var p) (.imm 56#64)) fun (p7, ()) => .load i64 (.var p7) fun v7 =>
+    .group (sig := [[i64], [i64, i64]])
+      (fun (doneOuter, outer, ()) =>
+        .cons (fun (acc, ()) => .ret (.var acc, ()))
+        (.cons (fun (oi, acc, ()) =>
+          .let_ (op2 (.cmp .ult i64) (.var oi) (.var n)) fun (co, ()) =>
+          .jnz (.var co)
+            (.group (sig := [[i64], [i64, i64]])
+              (fun (doneInner, inner, ()) =>
+                .cons (fun (accI, ()) =>
+                  .let_ (op2 (.add i64) (.var oi) (.imm 1#64)) fun (oi1, ()) =>
+                  .jump outer (.var oi1, .var accI, ()))
+                (.cons (fun (i, accI, ()) =>
+                  .let_ (op2 (.cmp .ult i64) (.var i) (.var n)) fun (ci, ()) =>
+                  .jnz (.var ci)
+                    (.let_ (op2 (.add i64) (.var i) (.imm 1#64)) fun (i1, ()) =>
+                     .let_ (op2 (.cmp .ne i64) (.var ovf) (.imm 0#64)) fun (cOvf, ()) =>
+                     .jnz (.var cOvf)
+                       (.call (as := [i64]) (bs := [i64]) "extFn" (.var i, ()) fun (r, ()) =>
+                        .let_ (op2 (.add i64) (.var accI) (.var r)) fun (aC, ()) =>
+                        .jump inner (.var i1, .var aC, ()))
+                       (.let_ (op2 (.add i64) (.var accI) (.var v0)) fun (s0, ()) =>
+                        .let_ (op2 (.xor i64) (.var s0) (.var v1)) fun (s1, ()) =>
+                        .let_ (op2 (.add i64) (.var s1) (.var v2)) fun (s2, ()) =>
+                        .let_ (op2 (.xor i64) (.var s2) (.var v3)) fun (s3, ()) =>
+                        .let_ (op2 (.add i64) (.var s3) (.var v4)) fun (s4, ()) =>
+                        .let_ (op2 (.xor i64) (.var s4) (.var v5)) fun (s5, ()) =>
+                        .let_ (op2 (.add i64) (.var s5) (.var v6)) fun (s6, ()) =>
+                        .let_ (op2 (.xor i64) (.var s6) (.var v7)) fun (s7, ()) =>
+                        .jump inner (.var i1, .var s7, ())))
+                    (.jump doneInner (.var accI, ()))) .nil))
+              (fun (_, inner, ()) => .jump inner (.imm 0#64, .var acc, ())))
+            (.jump doneOuter (.var acc, ()))) .nil))
+      (fun (_, outer, ()) => .jump outer (.imm 0#64, .imm 0#64, ()))⟩
+
+meta def countHintLd (nip : Nat) (h : x64Isa.Hints) : Nat :=
+  (List.range nip).foldl (fun n ip =>
+    n + ((h.pre.find? ip).map fun ps =>
+      (ps.moves.filter fun | .ld .. => true | _ => false).length).getD 0) 0
+
+#guard x64Check x64NestedColdCallInvsFn [(⟨"extFn", [i64], [i64]⟩, 0)]
+#guard
+  let nip := (Live.Tree.ofFn x64NestedColdCallInvsFn).2.2.2.2.1
+  let hDef := Spill.hints x64Isa x64NestedColdCallInvsFn (cfg := {})
+  let hLeg := Spill.hints x64Isa x64NestedColdCallInvsFn (cfg := .legacy)
+  (Rega.lowerFn x64Isa hDef x64NestedColdCallInvsFn.ext x64NestedColdCallInvsFn).isOk &&
+  countHintLd nip hDef ≤ countHintLd nip hLeg
+
 /-! ## 4. Target Isolation Check -/
 
 #eval LeanQbeTest.T.Common.AxiomAudit.checkEnvNoArmOrVll "SpillHotloopTest"

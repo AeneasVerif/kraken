@@ -176,7 +176,7 @@ private def isEagerBkArr (bkArr : Array (Option (Nat × SlotWidth × Bool))) (x 
 
 private def sinkOkFast {I : Isa} (fc : FastEmitCtx I) (ip : Nat) (t e : Tree) (x : Nat) : Bool :=
   if !isSlotHomeArr fc.homeArr x then
-    Nat.ble 12 fc.c.nGpr && (!natMem x t.lv || !natMem x e.lv)
+    !natMem x t.lv || !natMem x e.lv
   else
     fc.c.opt || match fc.brWArr.getD ip none, fc.sinkJnzMap.get? ip with
       | some (m, mT, mE), some (tC, eC) =>
@@ -239,25 +239,29 @@ private def buildPreFast {I : Isa} (fc : FastEmitCtx I) (usedCs : List Nat)
   let hasClobG := !clobG.isEmpty
   let hasClobV := !clobV.isEmpty
   let isSlotHome (x : Nat) : Bool := isSlotHomeArr fc.homeArr x
-  let deferEager := fc.c.cfg.sink && Nat.ble 12 fc.c.nGpr
+  let deferEager := fc.c.cfg.sink
   let (candDf, keepGSt) :=
     if pd.gSt.isEmpty && pd.gDf.isEmpty then ([], [])
     else
+      let canDeferGSt (e : Nat × Nat × Nat) : Bool :=
+        isSlotHome e.1 ||
+          (deferEager && match fc.homeArr.getD e.1 .none with
+            | .gpr rH => Nat.beq rH e.2.2 | _ => false)
       let cand := if !fc.c.cfg.sink then []
-        else if deferEager then pd.gSt ++ pd.gDf
-        else (pd.gSt.filter fun (x, _, _) => isSlotHome x) ++ pd.gDf
+        else pd.gSt.filter canDeferGSt ++ pd.gDf
       let pdG := if !fc.c.cfg.sink then pd.gSt
-        else if deferEager then []
-        else pd.gSt.filter fun (x, _, _) => !isSlotHome x
+        else pd.gSt.filter (!canDeferGSt ·)
+      let evFlush (x : Nat) : Bool := !evAfter.isEmpty && !isSlotHome x && natMem x evAfter
       let cdf :=
-        if hasClobG then cand.filter fun (x, _, r) => !natMem r clobG && inLa x
-        else cand.filter fun (x, _, _) => inLa x
+        if hasClobG then cand.filter fun (x, _, r) => !natMem r clobG && !evFlush x && inLa x
+        else cand.filter fun (x, _, _) => !evFlush x && inLa x
       let kg :=
         (pdG.filter fun (x, _, r) => (hasClobG && natMem r clobG) || inLa x) ++
         (if hasClobG then cand.filter fun (x, _, r) => natMem r clobG && natMem x ipLive else []) ++
         (if deferEager then
            cand.filter fun (x, _, r) =>
-             !isSlotHome x && !inLa x && natMem x ipLive && !(hasClobG && natMem r clobG)
+             !isSlotHome x && evFlush x && natMem x ipLive &&
+               !(hasClobG && natMem r clobG)
          else [])
       (cdf, kg)
   let inCache (gc : List (Nat × Nat)) (e : Nat × Nat × Nat) : Bool :=
@@ -963,7 +967,7 @@ private def emitAllocFast {I : Isa} (fc : FastEmitCtx I) (r0 r1 : Option I.Reg) 
     let la := laAfter.filter fun x => (fc.bkArr.getD x none).isSome && isCallClob x
     let sav := la.filter fun x => !natMem x ev && !natMem x sv
     let (mvs0, gC1, _, df1) := buildPreFast fc uCs lv (natMem · laAfter) [] pd
-      (splitMovesFast fc true sav) [] [] gC vC
+      (splitMovesFast fc true sav) [] [] gC vC [] ev
     let (mvs, _) := flushDfFast fc (fun _ => true) mvs0 df1
     let arr := match I.assignRets bs with
       | some locs => abiIdList fc.c.allGpr fc.c.allVec locs | none => []
@@ -1022,7 +1026,7 @@ private def emitAllocFast {I : Isa} (fc : FastEmitCtx I) (r0 r1 : Option I.Reg) 
       (gC1.filter fun (y, _) => inArm tSet? t.lv y)
       (vC1.filter fun (y, _) => inArm tSet? t.lv y) st1
   | .skip lv ip k, pd, ev, sv, gC, vC, ⟨dA, pA, eA, vA, uCs, cin, evA, lA, njt⟩ =>
-    let (mvs, gC1, vC1, df1) := buildPreFast fc uCs lv (natMem · k.lv) [] pd [] [] [] gC vC
+    let (mvs, gC1, vC1, df1) := buildPreFast fc uCs lv (natMem · k.lv) [] pd [] [] [] gC vC [] ev
     let sameLv := Nat.beq lv.length k.lv.length
     let gC2 := if sameLv || gC1.isEmpty then gC1 else gC1.filter fun (y, _) => natMem y k.lv
     let vC2 := if sameLv || vC1.isEmpty then vC1 else vC1.filter fun (y, _) => natMem y k.lv
@@ -1152,7 +1156,12 @@ private def emitAllocFastB {I : Isa} (fc : FastEmitCtx I) (r0 r1 : Option I.Reg)
       match inS, fc.homeArr.getD x .none with
       | false, .slot s _ => some (x, s, r)
       | _, _ => none
-    let rinCache := rin.filterMap fun (x, r, _) =>
+    let paramCache := (pvars.zip pids).filterMap fun (p, ao) =>
+      match ao, fc.homeArr.getD p .none with
+      | some (.inl r), .slot _ .w64 =>
+        if natMem p b.lv then some (p, r) else none
+      | _, _ => none
+    let rinCache := paramCache ++ rin.filterMap fun (x, r, _) =>
       if lvSet.contains x then some (x, r) else none
     let st1 := emitAllocFast fc r0 r1 b
       { pendFromArrivalsFast fc.homeArr fc.bkArr pvars pids with gDf := inDf }
@@ -1268,7 +1277,6 @@ private def addLoopRegInFast {I : Isa} (fc : FastEmitCtx I) (usedCs : List Nat)
   if !fc.c.cfg.loopRegIn then rin0
   else
     let gprBudget := fc.c.nGpr + usedCs.length
-    let isWide := Nat.ble 12 fc.c.nGpr
     let blkMap : Std.HashMap Nat (List (Nat × Ty) × Tree) :=
       blocks.foldl (fun m (l, ps, body) => m.insert l (ps, body)) {}
     let isSlot64 (x : Nat) : Bool :=
@@ -1305,8 +1313,7 @@ private def addLoopRegInFast {I : Isa} (fc : FastEmitCtx I) (usedCs : List Nat)
           | none => s) 0
       let pool :=
         if !hasCall then fc.c.gAlloc ++ usedCs
-        else if isWide then usedCs ++ fc.c.gAlloc.reverse
-        else usedCs
+        else usedCs ++ fc.c.gAlloc.reverse
       let useWOf (x : Nat) : Nat :=
         loopBlks.foldl (fun s b =>
           if natMem x (fc.c.blkUses.getD b []) then
@@ -1395,8 +1402,8 @@ private def addLoopRegInFast {I : Isa} (fc : FastEmitCtx I) (usedCs : List Nat)
                   let rT' := lbs.foldl (fun t b =>
                     setArr t b ((x, r, true) :: t.getD b [])) rT
                   (rT', frRest, x :: prom)) (rin1, free1, [])).1
-      -- Sub-region loop promotion on wide targets when inner scan sub-loops saturate GPRs:
-      if !isWide || !useMask || loopBlks.length ≤ 2 then rin2
+      -- Sub-region loop promotion when inner scan sub-loops saturate GPRs:
+      if !useMask || loopBlks.length ≤ 2 then rin2
       else
         let blkAllMask (rT : Array (List (Nat × Nat × Bool))) (b : Nat) : UInt64 :=
           gprHomeMask fc.homeArr (fc.c.blkUses.getD b []) (busyMaskAt rT b)
@@ -1602,7 +1609,7 @@ private def pickRegInFast {I : Isa} (fc : FastEmitCtx I) (usedCs : List Nat)
               | _ => false
             let nHits := (ex.filter fun (r', _, _) => Nat.beq r' r).length
             let prehdrOnlyLoop :=
-              Nat.ble 12 fc.c.nGpr && fc.c.loops.getD l false &&
+              fc.c.loops.getD l false &&
                 Nat.blt (2 * nHits) (inEdgeCnt.getD l 0)
             if !sharedSlot && Nat.ble 1 wdEff && Nat.blt costR costS && Nat.ble costR costSR then
               ((x, r, false) :: sel, r :: busy)
@@ -1716,7 +1723,7 @@ private def pickEvInFast {I : Isa} (fc : FastEmitCtx I)
           let (wEv, nEv, wSav, nSav) := byVar.getD x (0, 0, 0, 0)
           let (cost, leaves) := evCostMap.getD x (0, 0)
           let leafOk := Nat.ble (nSav + leaves) nEv || Nat.ble (2 * (wSav + cost)) wEv
-          let coldChainOk := Nat.ble 12 fc.c.nGpr && isEagerBkArr fc.bkArr x &&
+          let coldChainOk := isEagerBkArr fc.bkArr x &&
             Nat.beq nSav 0 && Nat.ble 1 nEv &&
             !natMem x (fc.c.blkUses.getD l []) &&
             (((blkHasCall body || Nat.beq wEv wj) && Nat.ble leaves nEv) || Nat.blt leaves nEv)
