@@ -11,7 +11,6 @@ public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Bvp1
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.MemLemmas
-meta import LeanQbe.T.Logic.C0Step
 
 /-!
 # `Bitblast.Rewrite.Proofs4a`: WP Proofs for `rw_step_node` & `rw_dce_pack`

@@ -15,7 +15,6 @@ import LeanQbe.T.Logic.FrameCalc.Std.Loop
 import LeanQbe.T.Logic.FrameCalc.Std.Region
 import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
 

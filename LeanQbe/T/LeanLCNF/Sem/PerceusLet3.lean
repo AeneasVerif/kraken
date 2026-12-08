@@ -4,7 +4,6 @@ public import LeanQbe.T.LeanLCNF.Sem.PerceusLet1
 public import LeanQbe.T.LeanLCNF.Sem.PerceusCall
 public import LeanQbe.T.LeanLCNF.Sem.PerceusJp4
 public import LeanQbe.T.LeanLCNF.Sem.PerceusPrims1
-import LeanQbe.T.Logic.ProofKit
 
 /-!
 # Perceus `let_` Step Simulation (`PerceusLet`)

@@ -2,7 +2,8 @@ module
 
 import LeanQbe.T.Arm64.IselBitfieldLemmas
 import LeanQbe.T.Arm64.IselPure
-meta import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Native.Std3Guard
 import Kraken.AArch64.Parser
 
 /-!
@@ -19,7 +20,7 @@ Comprehensive tests for `UBFX`, `SBFX`, `UBFIZ`, `BFI`, and `BFXIL` at 32-bit an
 4. Concrete `FallsTo` execution witnesses (32-bit upper-half zeroing, 64-bit sign extension,
    bitfield insert aliasing).
 5. `AsmV2` `encodeInstr`/`decodeWord` concrete round-trips and ARMv8-A exact bit-encoding checks.
-6. Direct `IselPairLemmas3.PureB` bridge proof and `check_std_axioms!` (`<= std3`).
+6. Direct `IselPairLemmas3.PureB` bridge proof and `#assert_std3` (`<= std3`).
 -/
 
 section
@@ -370,43 +371,41 @@ theorem armBitfieldInsert?_pureB_IselPair3 {op : ArmBitfieldInsertOp} {w : Nat}
     (h : armBitfieldInsert? op w rdst rsrc lsb width rd = some (dirs, clob)) : PureB dirs :=
   armBitfieldInsert_pureB h
 
-open LeanQbe.T.ProofKit in
-check_std_axioms!
-  LeanQbe.T.Arm64.evalUBFM_ubfx
-  LeanQbe.T.Arm64.evalSBFM_sbfx
-  LeanQbe.T.Arm64.sbfx_eq_shl_ashr
-  LeanQbe.T.Arm64.evalUBFM_ubfiz
-  LeanQbe.T.Arm64.evalBFM_bfi
-  LeanQbe.T.Arm64.evalBFM_bfxil
-  LeanQbe.T.Arm64.armBitfield_spec
-  LeanQbe.T.Arm64.armBitfield_scrReg_spec
-  LeanQbe.T.Arm64.armUbfx_spec
-  LeanQbe.T.Arm64.armMatchUbfx_spec
-  LeanQbe.T.Arm64.armSbfx_spec
-  LeanQbe.T.Arm64.armMatchSbfxExt_spec
-  LeanQbe.T.Arm64.armMatchSbfxShift_spec
-  LeanQbe.T.Arm64.armUbfiz_spec
-  LeanQbe.T.Arm64.armMatchUbfiz_spec
-  LeanQbe.T.Arm64.armBitfieldInsert_spec
-  LeanQbe.T.Arm64.armBitfieldInsert_scrReg_spec
-  LeanQbe.T.Arm64.armBfi_spec
-  LeanQbe.T.Arm64.armMatchBfi_spec
-  LeanQbe.T.Arm64.armBfxil_spec
-  LeanQbe.T.Arm64.armMatchBfxil_spec
-  LeanQbe.T.Arm64.armBitfield?_pureB
-  LeanQbe.T.Arm64.armBitfieldInsert?_pureB
-  LeanQbe.T.Arm64.armBitfield?_asmV2_roundtrip
-  LeanQbe.T.Arm64.armBfMovInstr_asmV2_roundtrip
-  LeanQbe.T.Arm64.armBfmXmlRow_wf
-  LeanQbe.T.Arm64.armBfmXmlRow_disjoint_table
-  LeanQbe.T.Arm64.armBfmPackWord_roundtrip
-  LeanQbe.T.Arm64.armBitfieldInsert?_asmV2_roundtrip
-  LeanQbeTest.T.Arm64BitfieldIselTest.witness_ubfx_w32_zero_upper
-  LeanQbeTest.T.Arm64BitfieldIselTest.witness_sbfx_w64_negative
-  LeanQbeTest.T.Arm64BitfieldIselTest.witness_ubfiz_w32_zero_upper
-  LeanQbeTest.T.Arm64BitfieldIselTest.witness_bfi_w64_inplace
-  LeanQbeTest.T.Arm64BitfieldIselTest.witness_bfxil_w32_alias_x17
-  LeanQbeTest.T.Arm64BitfieldIselTest.armBitfield?_pureB_IselPair3
-  LeanQbeTest.T.Arm64BitfieldIselTest.armBitfieldInsert?_pureB_IselPair3
+#assert_std3 LeanQbe.T.Arm64.evalUBFM_ubfx
+#assert_std3 LeanQbe.T.Arm64.evalSBFM_sbfx
+#assert_std3 LeanQbe.T.Arm64.sbfx_eq_shl_ashr
+#assert_std3 LeanQbe.T.Arm64.evalUBFM_ubfiz
+#assert_std3 LeanQbe.T.Arm64.evalBFM_bfi
+#assert_std3 LeanQbe.T.Arm64.evalBFM_bfxil
+#assert_std3 LeanQbe.T.Arm64.armBitfield_spec
+#assert_std3 LeanQbe.T.Arm64.armBitfield_scrReg_spec
+#assert_std3 LeanQbe.T.Arm64.armUbfx_spec
+#assert_std3 LeanQbe.T.Arm64.armMatchUbfx_spec
+#assert_std3 LeanQbe.T.Arm64.armSbfx_spec
+#assert_std3 LeanQbe.T.Arm64.armMatchSbfxExt_spec
+#assert_std3 LeanQbe.T.Arm64.armMatchSbfxShift_spec
+#assert_std3 LeanQbe.T.Arm64.armUbfiz_spec
+#assert_std3 LeanQbe.T.Arm64.armMatchUbfiz_spec
+#assert_std3 LeanQbe.T.Arm64.armBitfieldInsert_spec
+#assert_std3 LeanQbe.T.Arm64.armBitfieldInsert_scrReg_spec
+#assert_std3 LeanQbe.T.Arm64.armBfi_spec
+#assert_std3 LeanQbe.T.Arm64.armMatchBfi_spec
+#assert_std3 LeanQbe.T.Arm64.armBfxil_spec
+#assert_std3 LeanQbe.T.Arm64.armMatchBfxil_spec
+#assert_std3 LeanQbe.T.Arm64.armBitfield?_pureB
+#assert_std3 LeanQbe.T.Arm64.armBitfieldInsert?_pureB
+#assert_std3 LeanQbe.T.Arm64.armBitfield?_asmV2_roundtrip
+#assert_std3 LeanQbe.T.Arm64.armBfMovInstr_asmV2_roundtrip
+#assert_std3 LeanQbe.T.Arm64.armBfmXmlRow_wf
+#assert_std3 LeanQbe.T.Arm64.armBfmXmlRow_disjoint_table
+#assert_std3 LeanQbe.T.Arm64.armBfmPackWord_roundtrip
+#assert_std3 LeanQbe.T.Arm64.armBitfieldInsert?_asmV2_roundtrip
+#assert_std3 LeanQbeTest.T.Arm64BitfieldIselTest.witness_ubfx_w32_zero_upper
+#assert_std3 LeanQbeTest.T.Arm64BitfieldIselTest.witness_sbfx_w64_negative
+#assert_std3 LeanQbeTest.T.Arm64BitfieldIselTest.witness_ubfiz_w32_zero_upper
+#assert_std3 LeanQbeTest.T.Arm64BitfieldIselTest.witness_bfi_w64_inplace
+#assert_std3 LeanQbeTest.T.Arm64BitfieldIselTest.witness_bfxil_w32_alias_x17
+#assert_std3 LeanQbeTest.T.Arm64BitfieldIselTest.armBitfield?_pureB_IselPair3
+#assert_std3 LeanQbeTest.T.Arm64BitfieldIselTest.armBitfieldInsert?_pureB_IselPair3
 
 end LeanQbeTest.T.Arm64BitfieldIselTest

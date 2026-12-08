@@ -1,6 +1,5 @@
 module
 
-public import LeanQbe.T.Logic.C0StepRules
 public import LeanQbe.T.Logic.SlabChain
 
 /-!

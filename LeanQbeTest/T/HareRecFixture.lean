@@ -10,8 +10,10 @@ public import LeanQbe.T.Native.Spec
 public import LeanQbe.T.Native.Arena
 import LeanQbe.T.Frontend.Hare.Surface.Elab
 import LeanQbe.T.Frontend.Hare.CompileSound
+import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Frontend.Hare.Surface.Elab
+meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Arch-Free Recursive `.ha` Surface Fixtures & Verified `BudgetEnv.semScc` Specs (`HareRecFixture`)
@@ -462,5 +464,26 @@ public theorem surfFwdAcycMod_toT_ok :
         FnOk Γ sig.1 sig.2 spec sym)
         (fwdAcycSpec, ()) surfFwdAcycMod.exportSyms :=
   surfFwdAcycMod.toT_ok surfFwdAcycMod_wf surfFwdAcycMod_wp
+
+#assert_std3 u64Abi1_wellFormed
+#assert_std3 u64Abi1_scratchWellFormed
+#assert_std3 u64Dom1_empty
+#assert_std3 u64Abi1_wellFormed_of_dom
+#assert_std3 evenU64_eq_0_or_1
+#assert_std3 bv64_sub1_toNat
+#assert_std3 surfFactMod_wpRec
+#assert_std3 surfFactMod_toT_rec_ok
+#assert_std3 surfFactMod_toT_semScc
+#assert_std3 surfFactBudgetMod_fns_wf
+#assert_std3 surfFactMod_toT_budgetSemScc
+#assert_std3 surfEvenOddMod_wpRec
+#assert_std3 surfEvenOddMod_toT_rec_ok
+#assert_std3 surfEvenOddMod_toT_semScc
+#assert_std3 surfEvenOddBudgetMod_fns_wf
+#assert_std3 surfEvenOddMod_toT_budgetSemScc
+#assert_std3 surfMutFwdHelperMod_wpRec
+#assert_std3 surfMutFwdHelperMod_toT_rec_ok
+#assert_std3 surfFwdAcycMod_wp
+#assert_std3 surfFwdAcycMod_toT_ok
 
 end LeanQbeTest.T.HareRecFixture
