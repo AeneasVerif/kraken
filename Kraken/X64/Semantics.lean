@@ -433,8 +433,12 @@ def MachineData.load
 def isAligned (bytes : Nat) (addr : BitVec 64) : Bool :=
   addr.toNat % bytes == 0
 
+def canonicalAddrWidth : Nat := 48
+
+-- This assumes 4-level paging. I have left out 5-level paging (bits 63:56 are identical),
+-- so as not to introduce extra complexity, but this can be easily extended if desired.
 def isCanonical (addr : BitVec 64) : Bool :=
-  (addr.setWidth 48).signExtend 64 == addr
+  (addr.setWidth canonicalAddrWidth).signExtend 64 == addr
 
 -- Legacy SSE instructions are generally stricter about alignment requirements,
 -- while AVX (VEX-encoded) instructions can mostly deal with unaligned
