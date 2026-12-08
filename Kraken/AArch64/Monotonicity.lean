@@ -3,13 +3,10 @@ module
 public import Kraken.AArch64.LabelSet
 public import Kraken.AArch64.Semantics
 
+open Kraken (Labels)
+
 variable {L₁ L₂ : Labels} (hL : L₁ ⊆ L₂)
 include hL
-
-theorem Labels.label!_mono {l : Label} (h : (L₁.label? l).isSome) :
-    @Labels.label! L₁ l = @Labels.label! L₂ l := by
-  obtain ⟨a, ha⟩ := Option.isSome_iff_exists.mp h
-  rw [Labels.label!_of_label? ha, Labels.label!_of_label? (hL l a ha)]
 
 theorem ConstExpr.interp!_mono (e : ConstExpr) (hb : ∀ l ∈ e.usedLabels, (L₁.label? l).isSome)
     (p : Std.Rco Int64) : @ConstExpr.interp! L₁ e p = @ConstExpr.interp! L₂ e p := by

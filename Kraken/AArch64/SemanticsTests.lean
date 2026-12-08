@@ -3,6 +3,8 @@ module
 import Kraken.AArch64.Semantics
 meta import Kraken.AArch64.Semantics
 
+open Kraken (Labels)
+
 /-! `interp!` and `B_cond` resolve labels through the `Labels` instance. -/
 
 @[instance_reducible] private def known : Labels := ⟨fun l => if l == "known" then some 16 else none⟩

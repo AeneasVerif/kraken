@@ -236,7 +236,7 @@ def kbeta: DSimproc := fun e => do
 def kdsimpProj : DSimproc := fun e => do
   let f := e.getAppFn
   let .const declName _ := f | return .rfl
-  if declName == `Labels.label? then return .rfl
+  if declName == ``Kraken.Labels.label? then return .rfl
   let some _projInfo ← getProjectionFnInfo? declName | return .rfl
   let reduceProjCont? (e? : Option Expr) : DSimpM Result := do
     match e? with
@@ -384,14 +384,14 @@ partial def evalSymKStep : Grind.GrindTactic :=
     let goalT ← goal.withContext do instantiateMVars (← goal.mvarId.getType)
     let_expr gimmickId goalT' := goalT | return none
     let some labelApp := goalT'.find? (fun e =>
-      e.isAppOfArity `Labels.label! 2 &&
-      (e.getArg! 0).isAppOfArity `Executable.labels 1 &&
-      ((e.getArg! 0).getArg! 0).isAppOfArity ``Kraken.Layout.apply 4 &&
+      e.isAppOfArity ``Kraken.Labels.label! 2 &&
+      (e.getArg! 0).isAppOfArity ``Kraken.Executable.labels 3 &&
+      ((e.getArg! 0).getArg! 2).isAppOfArity ``Kraken.Layout.apply 4 &&
       !(e.getArg! 1).hasLooseBVars)
     | return none
     let labelsInst := labelApp.getArg! 0
     let lblExpr := labelApp.getArg! 1
-    let exe := labelsInst.getArg! 0
+    let exe := labelsInst.getArg! 2
     let_expr Kraken.Layout.apply instrType constType p l := exe | return none
     let some k ← goal.withContext (findLabelIdx? p lblExpr 0) | return none
     let goal ← goal.withContext do
@@ -400,9 +400,9 @@ partial def evalSymKStep : Grind.GrindTactic :=
       let someK ← mkAppM ``Option.some #[mkNatLit k]
       let hkType ← mkEq findIdxExpr someK
       let hkProof ← mkExpectedTypeHint (← mkEqRefl someK) hkType
-      let heq ← mkAppOptM `label?_eq_some_addrOf
-        #[some p, some l, some lblExpr, some (mkNatLit k), some hkProof]
-      let heq ← mkAppM `Labels.label!_of_label? #[heq]
+      let heq ← mkAppOptM ``Kraken.label?_eq_some_addrOf
+        #[some instrType, some constType, some p, some l, some lblExpr, some (mkNatLit k), some hkProof]
+      let heq ← mkAppM ``Kraken.Labels.label!_of_label? #[heq]
       let r ← goal.mvarId.rewrite (← goal.mvarId.getType) heq false
       let eNew ← Grind.liftSymM <| Sym.preprocessExpr r.eNew
       let mvarId ← goal.mvarId.replaceTargetEq eNew r.eqProof
