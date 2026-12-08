@@ -20,6 +20,7 @@ meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.BytesU32
 import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
+import LeanQbe.T.Logic.FrameCalc.Std.Index64
 import LeanQbe.T.Logic.C0Grind
 meta import LeanQbe.T.Logic.C0Grind
 
@@ -40,6 +41,7 @@ namespace LeanQbe.T.Examples.Codecs
 open Std Std.ExtHashMap LeanQbe.T
 open LeanQbe.T.FC
 open LeanQbe.T.FC.RegionBytes
+open LeanQbe.T.FC.Index64
 
 private theorem bv32_hash_shr20_lt4096 (v : BitVec 32) :
     ((BitVec.setWidth 64 ((v * 2654435761#32) >>> 20#32))).toNat < 4096 := by
@@ -119,13 +121,6 @@ private theorem lz4EncodeSeq_none_len (lits : List UInt8) :
   · rw [lz4WriteExtLen_length]; omega
   · simp only [List.length_nil]; omega
 
-private theorem lz4EncodeSeq_some_len (lits : List UInt8) (off m : Nat) :
-    (lz4EncodeSeq lits (some (off, m))).length =
-      1 + (if lits.length ≥ 15 then (lits.length - 15) / 255 + 1 else 0) + lits.length + 2 +
-        (if m ≥ 19 then (m - 19) / 255 + 1 else 0) := by
-  simp only [lz4EncodeSeq, List.length_append, List.length_cons, List.length_nil]
-  split <;> split <;> simp [lz4WriteExtLen_length, show m - 4 - 15 = m - 19 by omega] <;> omega
-
 private theorem lz4_ext_bound_step (anchor litLen m : Nat) (hm : 4 ≤ m) :
     anchor + anchor / 255 +
         (1 + (if 15 ≤ litLen then (litLen - 15) / 255 + 1 else 0) + litLen + 2 +
@@ -166,18 +161,6 @@ private theorem lz4_compress_work_rejoin {workPtr : BitVec 64} {wLen : Nat}
   rcases sep_iff.mp hm1 with ⟨ml, mr, hu, hd, hReg, hRest⟩
   obtain ⟨wb', hwbLen, hbytes⟩ := region_open workPtr wLen ml hReg
   exact ⟨wb', hwbLen, sep_iff.mpr ⟨ml, mr, hu, hd, hbytes, hRest⟩⟩
-
-private theorem toBytes1_bv8 (v : BitVec 8) :
-    Int.toBytes 1 v.toInt = [UInt8.ofNat v.toNat] := by
-  decide +revert
-
-private theorem take_add1_splice_comp (cur : List UInt8) (p : Nat) (b : UInt8)
-    (hp : p < cur.length) :
-    (cur.take p ++ [b] ++ cur.drop (p + 1)).take (p + 1) = cur.take p ++ [b] := by
-  have hl : (cur.take p ++ [b]).length = p + 1 := by
-    rw [List.length_append, List.length_take_of_le (Nat.le_of_lt hp), List.length_singleton]
-  rw [List.take_append_of_le_length (Nat.le_of_eq hl.symm),
-    List.take_of_length_le (Nat.le_of_eq hl)]
 
 private theorem lz4_compress_final_facts {src dst : List UInt8}
     {srcLen dstCap anchor outPos : BitVec 64}
@@ -304,17 +287,10 @@ private theorem lz4_compress_off_hi (off : BitVec 64) (hoff : off.toNat < 65536)
     rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
   exact congrArg UInt8.ofBitVec hb
 
-private theorem toBytes1_eq_ofBitVec (v : BitVec 8) :
-    Int.toBytes 1 v.toInt = [UInt8.ofBitVec v] := by
-  rw [toBytes1_bv8]
-  apply congrArg (fun x => [UInt8.ofBitVec x])
-  apply BitVec.eq_of_toNat_eq
-  simp
-
 private theorem toBytes1_ofInt_ofBytes_take1 (src : List UInt8) (p : Nat) (hp : p < src.length) :
     Int.toBytes 1 (BitVec.ofInt 8 (Int.ofBytes ((src.drop p).take 1))).toInt =
       [src[p]'hp] := by
-  rw [toBytes1_eq_ofBitVec, FC.ofInt_ofBytes_take1 src p hp]
+  rw [toBytes1_bv8, FC.ofInt_ofBytes_take1 src p hp]
 
 private theorem lz4_compress_emit_bounds {dst : List UInt8}
     {srcLen dstCap anchor ip outPos m : BitVec 64}
@@ -466,16 +442,6 @@ private def lz4MatchExtPred (srcSlice : List UInt8) (srcLen ip mref : BitVec 64)
     (srcLen.toNat - 5 - (ip.toNat + m'.toNat) + (if c' = 0#64 then 0 else 1) <
       srcLen.toNat - 5 - (ip.toNat + m0.toNat) + 1)
 
-private def lz4WriteExtJoinPred (srcPtr dstPtr workPtr : BitVec 64) (wbLen : Nat)
-    (src : List UInt8) (dstLen : Nat) (pk1 : List (BitVec 32)) (R : Mem 64 → Prop)
-    (outStart : Nat) (basePref extBytes : List UInt8)
-    (opNext : BitVec 64) (mNext : Mem 64) : Prop :=
-  ∃ dst2 : List UInt8,
-    dst2.length = dstLen ∧ opNext.toNat = outStart + extBytes.length ∧
-    dst2.take opNext.toNat = basePref ++ extBytes ∧
-    (bytes srcPtr src ⋆ bytes dstPtr dst2 ⋆ array (t := i32) workPtr pk1 ⋆
-      region (workPtr + 16384#64) (wbLen - 16384) ⋆ R) mNext
-
 private theorem lz4_lit_copy_pref_comp {src cur dst : List UInt8}
     {anc li outP : Nat} {b : UInt8}
     (hlen : cur.length = dst.length) (hp : outP + li < dst.length)
@@ -486,38 +452,9 @@ private theorem lz4_lit_copy_pref_comp {src cur dst : List UInt8}
     (cur.take (outP + li) ++ [b] ++ cur.drop (outP + li + 1)).take (outP + li + 1) =
       dst.take outP ++ (src.drop anc).take (li + 1) := by
   have _ := hanc
-  rw [take_add1_splice_comp cur (outP + li) b (by omega), hpref, hb,
+  rw [take_add1_splice cur (outP + li) b (by omega), hpref, hb,
     List.take_succ_eq_append_getElem (by simp; omega), List.getElem_drop,
     ← List.append_assoc]
-
-private theorem lz4_compress_final_bounds
-    {src : List UInt8} {srcLen dstCap anchor outPos : BitVec 64}
-    (hsrcLe : srcLen.toNat ≤ src.length)
-    (hdstCap : lz4MaxCompressedSize srcLen.toNat ≤ dstCap.toNat)
-    (hanc : anchor.toNat ≤ srcLen.toNat)
-    (hout : outPos.toNat ≤ anchor.toNat + anchor.toNat / 255) :
-    let srcSlice := src.take srcLen.toNat
-    (src.drop anchor.toNat).take (srcLen - anchor).toNat = srcSlice.drop anchor.toNat ∧
-      outPos.toNat + (lz4EncodeSeq ((src.drop anchor.toNat).take (srcLen - anchor).toNat)
-        none).length ≤ dstCap.toNat ∧
-      outPos.toNat + (lz4EncodeSeq ((src.drop anchor.toNat).take (srcLen - anchor).toNat)
-        none).length < 2 ^ 64 := by
-  intro srcSlice
-  have hsub : (srcLen - anchor).toNat = srcLen.toNat - anchor.toNat :=
-    BitVec.toNat_sub_of_le (BitVec.le_def.mpr hanc)
-  have htakeEq : (src.drop anchor.toNat).take (srcLen - anchor).toNat =
-      srcSlice.drop anchor.toNat := by
-    dsimp only [srcSlice]; rw [List.drop_take, hsub]
-  have hremLen : (srcSlice.drop anchor.toNat).length = srcLen.toNat - anchor.toNat := by
-    dsimp only [srcSlice]; rw [List.length_drop, List.length_take_of_le hsrcLe]
-  have hseqLen := lz4EncodeSeq_none_len (srcSlice.drop anchor.toNat)
-  rw [hremLen] at hseqLen
-  dsimp only [lz4MaxCompressedSize] at hdstCap
-  have hdivLe : anchor.toNat / 255 + (srcLen.toNat - anchor.toNat) / 255 ≤
-      srcLen.toNat / 255 := by omega
-  have hd64 := dstCap.isLt
-  rw [htakeEq]
-  exact ⟨rfl, by omega, by omega⟩
 
 private abbrev EmitBlock : List Ty → Type := fun ts => Tup Val ts → Mem 64 → Prop
 
@@ -532,6 +469,21 @@ private abbrev mkCmp (op : CmpOp) (a b : Arg Val i64)
 private abbrev mkTrunc (a : Arg Val i64)
     (k : Tup Val [Ty.bits 8] → Expr Val EmitBlock [i64]) : Expr Val EmitBlock [i64] :=
   .let_ { sig := [i64], code := OpCode.trunc 64 8, args := (a, ()) } k
+
+private abbrev lz4WriteExtOrSkipExpr (dstPtr opVar lenVar : BitVec 64)
+    (K : Tup Val [i64] → Expr Val EmitBlock [i64]) : Expr Val EmitBlock [i64] :=
+  .group
+    (fun _Js =>
+      .cons K .nil)
+    fun Js =>
+    mkCmp .uge (Arg.var lenVar) (Arg.imm 15) fun p_c =>
+    .jnz (Arg.var p_c.fst)
+      (mkBin (OpCode.sub i64) (Arg.var lenVar) (Arg.imm 15) fun p_sub =>
+      .call (as := [i64, i64, i64]) (bs := [i64]) "lz4_write_ext"
+        (Arg.var dstPtr, Arg.var opVar, Arg.var p_sub.fst, ())
+        fun (p_r : Tup Val [i64]) =>
+        .jump Js.fst (Arg.var p_r.fst, ()))
+      (.jump Js.fst (Arg.var opVar, ()))
 
 private def lz4CompressEmitExpr (srcPtr dstPtr anchor ip outPos m litLen off : BitVec 64)
     (JsNext : EmitBlock [i64, i64, i64]) : Expr Val EmitBlock [i64] :=
@@ -550,83 +502,55 @@ private def lz4CompressEmitExpr (srcPtr dstPtr anchor ip outPos m litLen off : B
                   mkTrunc (Arg.var p.fst) fun p =>
                   .store (Arg.var p.fst) (Arg.var p_3.fst)
                     (mkBin (OpCode.add i64) (Arg.var outPos) (Arg.imm 1) fun p =>
+                    lz4WriteExtOrSkipExpr dstPtr p.fst litLen fun (p : Tup Val [i64]) =>
                     .group
-                      (fun _Js3 =>
+                      (fun Js4 =>
                         .cons
-                          (fun (p : Tup Val [i64]) =>
-                            .group
-                              (fun Js4 =>
-                                .cons
-                                  (fun (p_4 : Tup Val [i64]) =>
-                                    mkCmp .ult (Arg.var p_4.fst) (Arg.var litLen) fun p_5 =>
-                                    .jnz (Arg.var p_5.fst)
-                                      (mkBin (OpCode.add i64) (Arg.var p.fst) (Arg.var p_4.fst)
-                                          fun p =>
-                                        mkBin (OpCode.add i64) (Arg.var dstPtr)
-                                          (Arg.var p.fst) fun p =>
-                                        mkBin (OpCode.add i64) (Arg.var anchor)
-                                          (Arg.var p_4.fst) fun p_6 =>
-                                        mkBin (OpCode.add i64) (Arg.var srcPtr)
-                                          (Arg.var p_6.fst) fun p_7 =>
-                                        .load (.bits 8) (Arg.var p_7.fst) fun ld =>
-                                        .store (Arg.var ld) (Arg.var p.fst)
-                                          (mkBin (OpCode.add i64) (Arg.var p_4.fst)
-                                            (Arg.imm 1) fun p =>
-                                          .jump Js4.fst (Arg.var p.fst, ())))
-                                        (mkBin (OpCode.add i64) (Arg.var p.fst)
-                                          (Arg.var litLen) fun p =>
-                                        mkBin (OpCode.add i64) (Arg.var dstPtr)
-                                          (Arg.var p.fst) fun p_6 =>
-                                        mkBin (OpCode.and i64) (Arg.var off) (Arg.imm 255)
-                                          fun p_7 =>
-                                        mkTrunc (Arg.var p_7.fst) fun p_8 =>
-                                        .store (Arg.var p_8.fst) (Arg.var p_6.fst)
-                                          (mkBin (OpCode.add i64) (Arg.var p.fst)
-                                            (Arg.imm 1) fun p_9 =>
-                                          mkBin (OpCode.add i64) (Arg.var dstPtr)
-                                            (Arg.var p_9.fst) fun p_10 =>
-                                          mkBin (OpCode.lshr i64) (Arg.var off)
-                                            (Arg.imm 8) fun p_11 =>
-                                          mkBin (OpCode.and i64) (Arg.var p_11.fst) (Arg.imm 255)
-                                            fun p_12 =>
-                                          mkTrunc (Arg.var p_12.fst) fun p_13 =>
-                                          .store (Arg.var p_13.fst) (Arg.var p_10.fst)
-                                            (mkBin (OpCode.add i64) (Arg.var p.fst)
-                                              (Arg.imm 2) fun p =>
-                                            .group
-                                              (fun _Js5 =>
-                                                .cons
-                                                  (fun (p : Tup Val [i64]) =>
-                                                    mkBin (OpCode.add i64) (Arg.var ip) (Arg.var m)
-                                                      fun p_14 =>
-                                                    .jump JsNext
-                                                      (Arg.var p_14.fst, Arg.var p_14.fst,
-                                                        Arg.var p.fst, ()))
-                                                  .nil)
-                                              fun Js5 =>
-                                              mkCmp .uge (Arg.var p_1.fst) (Arg.imm 15) fun p_14 =>
-                                              .jnz (Arg.var p_14.fst)
-                                                (mkBin (OpCode.sub i64) (Arg.var p_1.fst)
-                                                  (Arg.imm 15) fun p_15 =>
-                                                .call (as := [i64, i64, i64]) (bs := [i64])
-                                                  "lz4_write_ext"
-                                                  (Arg.var dstPtr, Arg.var p.fst,
-                                                    Arg.var p_15.fst, ())
-                                                  fun (p : Tup Val [i64]) =>
-                                                .jump Js5.fst (Arg.var p.fst, ()))
-                                                (.jump Js5.fst (Arg.var p.fst, ()))))))
-                                  .nil)
-                              fun Js4 => .jump Js4.fst (Arg.imm 0, ()))
+                          (fun (p_4 : Tup Val [i64]) =>
+                            mkCmp .ult (Arg.var p_4.fst) (Arg.var litLen) fun p_5 =>
+                            .jnz (Arg.var p_5.fst)
+                              (mkBin (OpCode.add i64) (Arg.var p.fst) (Arg.var p_4.fst)
+                                  fun p =>
+                                mkBin (OpCode.add i64) (Arg.var dstPtr)
+                                  (Arg.var p.fst) fun p =>
+                                mkBin (OpCode.add i64) (Arg.var anchor)
+                                  (Arg.var p_4.fst) fun p_6 =>
+                                mkBin (OpCode.add i64) (Arg.var srcPtr)
+                                  (Arg.var p_6.fst) fun p_7 =>
+                                .load (.bits 8) (Arg.var p_7.fst) fun ld =>
+                                .store (Arg.var ld) (Arg.var p.fst)
+                                  (mkBin (OpCode.add i64) (Arg.var p_4.fst)
+                                    (Arg.imm 1) fun p =>
+                                  .jump Js4.fst (Arg.var p.fst, ())))
+                                (mkBin (OpCode.add i64) (Arg.var p.fst)
+                                  (Arg.var litLen) fun p =>
+                                mkBin (OpCode.add i64) (Arg.var dstPtr)
+                                  (Arg.var p.fst) fun p_6 =>
+                                mkBin (OpCode.and i64) (Arg.var off) (Arg.imm 255)
+                                  fun p_7 =>
+                                mkTrunc (Arg.var p_7.fst) fun p_8 =>
+                                .store (Arg.var p_8.fst) (Arg.var p_6.fst)
+                                  (mkBin (OpCode.add i64) (Arg.var p.fst)
+                                    (Arg.imm 1) fun p_9 =>
+                                  mkBin (OpCode.add i64) (Arg.var dstPtr)
+                                    (Arg.var p_9.fst) fun p_10 =>
+                                  mkBin (OpCode.lshr i64) (Arg.var off)
+                                    (Arg.imm 8) fun p_11 =>
+                                  mkBin (OpCode.and i64) (Arg.var p_11.fst) (Arg.imm 255)
+                                    fun p_12 =>
+                                  mkTrunc (Arg.var p_12.fst) fun p_13 =>
+                                  .store (Arg.var p_13.fst) (Arg.var p_10.fst)
+                                    (mkBin (OpCode.add i64) (Arg.var p.fst)
+                                      (Arg.imm 2) fun p =>
+                                    lz4WriteExtOrSkipExpr dstPtr p.fst p_1.fst
+                                      fun (p : Tup Val [i64]) =>
+                                    mkBin (OpCode.add i64) (Arg.var ip) (Arg.var m)
+                                      fun p_14 =>
+                                    .jump JsNext
+                                      (Arg.var p_14.fst, Arg.var p_14.fst,
+                                        Arg.var p.fst, ())))))
                           .nil)
-                      fun Js3 =>
-                      mkCmp .uge (Arg.var litLen) (Arg.imm 15) fun p_4 =>
-                      .jnz (Arg.var p_4.fst)
-                        (mkBin (OpCode.sub i64) (Arg.var litLen) (Arg.imm 15) fun p_5 =>
-                        .call (as := [i64, i64, i64]) (bs := [i64]) "lz4_write_ext"
-                          (Arg.var dstPtr, Arg.var p.fst, Arg.var p_5.fst, ())
-                          fun (p : Tup Val [i64]) =>
-                        .jump Js3.fst (Arg.var p.fst, ()))
-                        (.jump Js3.fst (Arg.var p.fst, ()))))
+                      fun Js4 => .jump Js4.fst (Arg.imm 0, ())))
                 .nil)
             fun Js2 =>
             mkCmp .uge (Arg.var p_1.fst) (Arg.imm 15) fun p =>
@@ -636,6 +560,142 @@ private def lz4CompressEmitExpr (srcPtr dstPtr anchor ip outPos m litLen off : B
     fun Js =>
     mkCmp .uge (Arg.var litLen) (Arg.imm 15) fun p =>
     .jnz (Arg.var p.fst) (.jump Js.fst (Arg.imm 15, ())) (.jump Js.fst (Arg.var litLen, ()))
+
+private theorem bv64_add_one (x : BitVec 64) (hx : x.toNat + 1 < 2 ^ 64) :
+    (x + 1).toNat = x.toNat + 1 := bv64_add1_toNat hx
+
+private theorem lz4_write_ext_or_skip_wp {Γ : Env}
+    {Q : Tup Val [i64] → Mem 64 → Prop}
+    {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop}
+    (hWriteExt : Env.Has Γ "lz4_write_ext" lz4WriteExtSpec)
+    {dstPtr : BitVec 64} {dstLen outStart : Nat}
+    {dstCur basePref extBytes : List UInt8}
+    (frame : Mem 64 → Prop) {mem : Mem 64} {opStart lenVar : BitVec 64}
+    {K : Tup Val [i64] → Expr Val EmitBlock [i64]}
+    (hDstLen : dstCur.length = dstLen)
+    (hOp : opStart.toNat = outStart)
+    (hPref : dstCur.take outStart = basePref)
+    (hBound : outStart + extBytes.length ≤ dstLen)
+    (hFit : dstLen ≤ 2 ^ 64)
+    (hExtBound64 : outStart + extBytes.length < 2 ^ 64)
+    (hExtEq : 15 ≤ lenVar.toNat → extBytes = lz4WriteExtLen (lenVar - 15).toNat)
+    (hExtNil : lenVar.toNat < 15 → extBytes = [])
+    (hm : (bytes dstPtr dstCur ⋆ frame) mem)
+    (hCont : ∀ opNext dst2 m2,
+      dst2.length = dstLen → opNext.toNat = outStart + extBytes.length →
+      dst2.take opNext.toNat = basePref ++ extBytes →
+      (bytes dstPtr dst2 ⋆ frame) m2 →
+      wp Γ Q X (K (opNext, ())) m2) :
+    wp Γ Q X (lz4WriteExtOrSkipExpr dstPtr opStart lenVar K) mem := by
+  have h15bv : (15 : BitVec 64).toNat = 15 := rfl
+  refine wp_join_group (ts := [i64])
+    (fun (op, ()) m =>
+      ∃ dst2 : List UInt8,
+        dst2.length = dstLen ∧ op.toNat = outStart + extBytes.length ∧
+        dst2.take op.toNat = basePref ++ extBytes ∧ (bytes dstPtr dst2 ⋆ frame) m)
+    (fun _Js (opNext, ()) ml ⟨dst2, hdst2Len, hopNext, hdst2Take, hm2⟩ => by
+      simp only [Blocks.get]; exact hCont opNext dst2 ml hdst2Len hopNext hdst2Take hm2)
+    (fun Js hJs => by
+      sym =>
+        fsteps_nogrp
+        · tactic =>
+            have hge15 : 15 ≤ lenVar.toNat := by rw [h15bv] at hc; exact hc
+            have hextEq := hExtEq hge15
+            have hlenEq : (lz4WriteExtLen (lenVar - 15).toNat).length = extBytes.length :=
+              congrArg List.length hextEq.symm
+            fcall hWriteExt
+            sym =>
+              fsteps
+              tactic =>
+                rename_i dst2 m2 hlen2 htake2
+                have hopNext : (opStart + BitVec.ofNat 64
+                    (lz4WriteExtLen (lenVar - 15).toNat).length).toNat =
+                    outStart + extBytes.length := by
+                  rw [BitVec.toNat_add, BitVec.toNat_ofNat, hOp,
+                    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), hlenEq]
+                refine ⟨dst2, hlen2.trans hDstLen, hopNext, ?_, hm⟩
+                rw [hopNext, ← hlenEq, ← hOp, htake2, hOp, hPref, hextEq]
+        · tactic =>
+            rw [h15bv] at hc
+            have hlt15 : lenVar.toNat < 15 := by omega
+            have hextNil := hExtNil hlt15
+            exact ⟨dstCur, hDstLen, by rw [hOp, hextNil, List.length_nil, Nat.add_zero],
+              by rw [hOp, hextNil, List.append_nil, hPref], hm⟩)
+
+private theorem lz4_emit_off16_pref {dstL pkO0 pkO1 : List UInt8}
+    {op2 litLen off ip mref : BitVec 64}
+    {dstLen : Nat}
+    (hdstLLen : dstL.length = dstLen) (hpkO0Len : pkO0.length = dstL.length)
+    (hoff0 : (op2 + litLen).toNat + 1 ≤ dstL.length)
+    (hop3 : (op2 + litLen).toNat = op2.toNat + litLen.toNat)
+    (hop21 : ((op2 + litLen) + 1).toNat = (op2 + litLen).toNat + 1)
+    (_hfit : dstLen ≤ 2 ^ 64)
+    (hoffNat : off.toNat = ip.toNat - mref.toNat) (hmref65 : ip.toNat - mref.toNat < 65536)
+    (hpkO0 : pkO0 = dstL.take (op2 + litLen).toNat ++
+      Int.toBytes 1 (BitVec.setWidth 8 (off &&& 255#64)).toInt ++
+      dstL.drop ((op2 + litLen).toNat + 1))
+    (hpkO1 : pkO1 = pkO0.take ((op2 + litLen + 1).toNat) ++
+      Int.toBytes 1 (BitVec.setWidth 8 ((off >>> 8) &&& 255#64)).toInt ++
+      pkO0.drop ((op2 + litLen + 1).toNat + 1)) :
+    pkO1.take (op2.toNat + litLen.toNat + 2) =
+      dstL.take (op2.toNat + litLen.toNat) ++
+        [UInt8.ofNat (off.toNat % 256), UInt8.ofNat (off.toNat / 256)] := by
+  have ht0 := take_add1_splice dstL (op2 + litLen).toNat
+    (UInt8.ofNat (off.toNat % 256)) (by omega)
+  have hp0 : pkO0.take ((op2 + litLen).toNat + 1) =
+      dstL.take (op2 + litLen).toNat ++ [UInt8.ofNat (off.toNat % 256)] := by
+    rw [hpkO0, toBytes1_bv8, lz4_compress_off_lo]; exact ht0
+  have ht1 := take_add1_splice pkO0 ((op2 + litLen) + 1).toNat
+    (UInt8.ofNat (off.toNat / 256)) (by rw [hpkO0Len]; omega)
+  have hbvLt : off.toNat < 65536 := by rw [hoffNat]; exact hmref65
+  have hp1 : pkO1.take (((op2 + litLen) + 1).toNat + 1) =
+      pkO0.take ((op2 + litLen) + 1).toNat ++ [UInt8.ofNat (off.toNat / 256)] := by
+    rw [hpkO1, toBytes1_bv8, lz4_compress_off_hi _ hbvLt]; exact ht1
+  rw [hop21] at hp1
+  rw [← hop3, show (op2 + litLen).toNat + 2 = (op2 + litLen).toNat + 1 + 1 by omega,
+    hp1, hp0, List.append_assoc]
+  rfl
+
+private theorem lz4_emit_seq_eq {src dstCur dst2 dstL dst5 : List UInt8}
+    {srcLen anchor ip outPos op2 op5 m off litLen : BitVec 64}
+    (hsrcLe : srcLen.toNat ≤ src.length) (hancIp : anchor.toNat ≤ ip.toNat)
+    (hipmLe : ip.toNat + m.toNat ≤ srcLen.toNat) (hmGe4 : 4 ≤ m.toNat)
+    (hlitLen : litLen.toNat = ip.toNat - anchor.toNat)
+    (hoffLt : off.toNat < 65536)
+    (hdst2Take : dst2.take op2.toNat = dstCur.take outPos.toNat ++
+      [UInt8.ofNat ((min litLen.toNat 15) * 16 + min (m.toNat - 4) 15)] ++
+      (if 15 ≤ litLen.toNat then lz4WriteExtLen (litLen.toNat - 15) else []))
+    (hdstLPref : dstL.take (op2.toNat + litLen.toNat) =
+      dst2.take op2.toNat ++ (src.drop anchor.toNat).take litLen.toNat)
+    (hdst5Take : dst5.take op5.toNat = dstL.take (op2.toNat + litLen.toNat) ++
+      [UInt8.ofNat (off.toNat % 256), UInt8.ofNat (off.toNat / 256)] ++
+      (if 15 ≤ m.toNat - 4 then lz4WriteExtLen (m.toNat - 4 - 15) else [])) :
+    dst5.take op5.toNat = dstCur.take outPos.toNat ++
+      lz4EncodeSeq (((src.take srcLen.toNat).drop anchor.toNat).take (ip.toNat - anchor.toNat))
+        (some (off.toNat, m.toNat)) := by
+  let srcSlice := src.take srcLen.toNat
+  have hlitsEq : (srcSlice.drop anchor.toNat).take (ip.toNat - anchor.toNat) =
+      (src.drop anchor.toNat).take litLen.toNat := by
+    dsimp only [srcSlice]
+    rw [List.drop_take, List.take_take, hlitLen, Nat.min_eq_left (by omega)]
+  have hlitsLen : ((srcSlice.drop anchor.toNat).take (ip.toNat - anchor.toNat)).length =
+      litLen.toNat := by
+    rw [List.length_take_of_le]
+    · omega
+    · rw [List.length_drop, List.length_take_of_le hsrcLe]; omega
+  have hL2 : dstL.take (op2.toNat + litLen.toNat) =
+      dst2.take op2.toNat ++ (srcSlice.drop anchor.toNat).take (ip.toNat - anchor.toNat) := by
+    rw [hdstLPref, hlitsEq]
+  rw [hdst5Take, hL2, hdst2Take]
+  dsimp only [lz4EncodeSeq]; rw [hlitsLen]
+  simp only [List.append_assoc, List.cons_append, List.nil_append]
+  congr 1
+  have htok : UInt8.ofNat ((min litLen.toNat 15) * 16 + min (m.toNat - 4) 15) =
+      UInt8.ofNat ((min litLen.toNat 15 <<< 4) ||| min (m.toNat - 4) 15) :=
+    u8_tok_eq_or _ _ (Nat.lt_of_le_of_lt (Nat.min_le_right _ _) (by decide))
+      (Nat.lt_of_le_of_lt (Nat.min_le_right _ _) (by decide))
+  have hoffMod : off.toNat / 256 % 256 = off.toNat / 256 := Nat.mod_eq_of_lt (by omega)
+  rw [htok, hoffMod]
 
 private theorem lz4_compress_emit_wp {Γ : Env}
     {Q : Tup Val [i64] → Mem 64 → Prop}
@@ -758,12 +818,10 @@ private theorem lz4_compress_emit_wp {Γ : Env}
                 fsteps_nogrp
                 ftactic =>
                   rename_i pkTok pkTokH hpkTokLen hmTok
-                  have hop1 : (outPos + 1).toNat = outPos.toNat + 1 := by
-                    rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                      Nat.mod_eq_of_lt (by omega)]
+                  have hop1 : (outPos + 1).toNat = outPos.toNat + 1 := bv64_add1_toNat (by omega)
                   have hpkTokTake :
                       pkTok.take (outPos.toNat + 1) = dstCur.take outPos.toNat ++ [tokByte] := by
-                    rw [pkTokH, toBytes1_eq_ofBitVec]
+                    rw [pkTokH, toBytes1_bv8]
                     have htb := lz4_compress_tok_byte (min litLen.toNat 15) (min (m.toNat - 4) 15)
                       (Nat.lt_of_le_of_lt (Nat.min_le_right _ _) (by decide))
                       (Nat.lt_of_le_of_lt (Nat.min_le_right _ _) (by decide))
@@ -776,58 +834,26 @@ private theorem lz4_compress_emit_wp {Γ : Env}
                       have h15 : (15#64 : BitVec 64).toNat = 15 := rfl
                       split <;> simp [BitVec.toNat_ofNat, h15] <;> omega
                     rw [ha, hb, htb]
-                    exact take_add1_splice_comp dstCur outPos.toNat tokByte (by omega)
-                  refine wp_join_group (ts := [i64])
-                    (fun (op, ()) m =>
-                      lz4WriteExtJoinPred srcPtr dstPtr workPtr wbLen src dstLen pk1 R
-                        (outPos.toNat + 1) (dstCur.take outPos.toNat ++ [tokByte]) litExtBytes
-                        op m)
-                    (fun _JsL (op2, ()) ml2 ⟨dst2, hdst2Len, hop2, hdst2Take, hm2'⟩ => ?_)
-                    (fun JsL hJsL => by
-                      sym =>
-                        fsteps_nogrp
-                        · tactic =>
-                            have hge15 : 15 ≤ litLen.toNat := by
-                              rw [h15bv] at hc; rw [hlitLen]; omega
-                            fcall hWriteExt
-                            sym =>
-                              fsteps
-                              tactic =>
-                                rename_i dst2 m2' hlen2 htake2
-                                have hsub15 : (litLen - 15).toNat = litLen.toNat - 15 := by
-                                  rw [BitVec.toNat_sub_of_le (x := litLen) (y := 15)
-                                    (BitVec.le_def.mpr (by rw [h15bv]; exact hge15)), h15bv]
-                                have hextEq :
-                                    litExtBytes = lz4WriteExtLen (ip - anchor - 15).toNat := by
-                                  dsimp only [litExtBytes]
-                                  change (if 15 ≤ litLen.toNat then
-                                    lz4WriteExtLen (litLen.toNat - 15) else []) =
-                                    lz4WriteExtLen (litLen - 15).toNat
-                                  rw [ite_eq_left hge15, hsub15]
-                                have hlLenEq :
-                                    (lz4WriteExtLen (ip - anchor - 15).toNat).length =
-                                      litExtBytes.length :=
-                                  congrArg List.length hextEq.symm
-                                have hbOutL := hbOut
-                                rw [← hlitExtLen, ← hmlExtLen] at hbOutL
-                                refine ⟨dst2, by rw [hlen2, hpkTokLen, hdstCurLen], ?_, ?_,
-                                  by framecalc using hm⟩
-                                · rw [hextEq, BitVec.toNat_add, BitVec.toNat_ofNat, hop1,
-                                    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-                                · rw [hextEq, BitVec.toNat_add, BitVec.toNat_ofNat, hop1,
-                                    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-                                    ← hpkTokTake, ← hop1, htake2]
-                        · tactic =>
-                            rw [h15bv] at hc
-                            have hlt15 : litLen.toNat < 15 := by rw [hlitLen]; omega
-                            have hextNil : litExtBytes = [] := by
-                              dsimp only [litExtBytes]; exact ite_eq_right (by omega)
-                            refine ⟨pkTok, by rw [hpkTokLen, hdstCurLen],
-                              by rw [hop1, hextNil, List.length_nil, Nat.add_zero],
-                              by rw [hop1, hextNil, List.append_nil, hpkTokTake],
-                              by framecalc using hmTok⟩)
-                · tactic =>
-                    simp only [Blocks.get]
+                    exact take_add1_splice dstCur outPos.toNat tokByte (by omega)
+                  have hbOutL := hbOut; rw [← hlitExtLen, ← hmlExtLen] at hbOutL
+                  have hbL1 : (outPos.toNat + 1) + litExtBytes.length ≤ dstLen := by
+                    rw [hdstCurLen] at hbDst; omega
+                  have hbL2 : (outPos.toNat + 1) + litExtBytes.length < 2 ^ 64 := by omega
+                  refine lz4_write_ext_or_skip_wp hWriteExt
+                    (bytes srcPtr src ⋆ array (t := i32) workPtr pk1 ⋆
+                      region (workPtr + 16384#64) (wbLen - 16384) ⋆ R)
+                    (dstCur := pkTok) (outStart := outPos.toNat + 1)
+                    (by rw [hpkTokLen, hdstCurLen]) hop1 hpkTokTake hbL1 hdstFit hbL2
+                    (fun hge15 => by
+                      have hsub15 : (litLen - 15).toNat = litLen.toNat - 15 := by
+                        rw [bv64_sub_toNat (by rw [h15bv]; exact hge15), h15bv]
+                      dsimp only [litExtBytes]; rw [ite_eq_left hge15, hsub15])
+                    (fun hlt15 => by
+                      dsimp only [litExtBytes, litLen]; exact ite_eq_right (by omega))
+                    ?_
+                    (fun op2 dst2 m2 hdst2Len hop2 hdst2Take hm2' => ?_)
+                  · framecalc using hmTok
+                  · dsimp only
                     sym =>
                       ftactic =>
                         refine wp_loop_inv (ts := [i64])
@@ -843,7 +869,9 @@ private theorem lz4_compress_emit_wp {Γ : Env}
                           (fun Jlit (li, ()) mlL hiLit ihLit => ?_)
                         · sym =>
                             fsteps
-                            tactic => exact ⟨dst2, hdst2Len, Nat.zero_le _, by simp, hm2'⟩
+                            tactic =>
+                              exact ⟨dst2, hdst2Len, Nat.zero_le _, by simp,
+                                by framecalc using hm2'⟩
                         · rcases hiLit with ⟨dstL, hdstLLen, hliLe, hdstLPref, hmL⟩
                           sym =>
                             fsteps_nogrp
@@ -851,24 +879,22 @@ private theorem lz4_compress_emit_wp {Γ : Env}
                                 have hlilt : li.toNat < litLen.toNat := by rw [hlitLen]; omega
                                 have hdstLLt64 : dstL.length ≤ 2 ^ 64 := by omega
                                 have hsrcL : (anchor + li).toNat + 1 ≤ src.length := by
-                                  rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]; omega
+                                  rw [bv64_add_toNat (by omega)]; omega
                                 have hdstL : (op2 + li).toNat + 1 ≤ dstL.length := by
-                                  rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]; omega
-                                have hli1 : (li + 1).toNat = li.toNat + 1 := by
-                                  rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                                    Nat.mod_eq_of_lt (by omega)]
+                                  rw [bv64_add_toNat (by omega)]; omega
+                                have hli1 : (li + 1).toNat = li.toNat + 1 :=
+                                  bv64_add1_toNat (by omega)
                                 omega
                             · tactic =>
                                 rename_i ldL _mL' dstL' hdstL' hlenL' hmL'
                                 have hlilt : li.toNat < litLen.toNat := by rw [hlitLen]; omega
                                 have hdstLLt64 : dstL.length ≤ 2 ^ 64 := by omega
-                                have hli1 : (li + 1).toNat = li.toNat + 1 := by
-                                  rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                                    Nat.mod_eq_of_lt (by omega)]
-                                have haL : (anchor + li).toNat = anchor.toNat + li.toNat := by
-                                  rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
-                                have hoL : (op2 + li).toNat = op2.toNat + li.toNat := by
-                                  rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
+                                have hli1 : (li + 1).toNat = li.toNat + 1 :=
+                                  bv64_add1_toNat (by omega)
+                                have haL : (anchor + li).toNat = anchor.toNat + li.toNat :=
+                                  bv64_add_toNat (by omega)
+                                have hoL : (op2 + li).toNat = op2.toNat + li.toNat :=
+                                  bv64_add_toNat (by omega)
                                 refine ⟨dstL', by rw [hlenL', hdstLLen], by omega, ?_,
                                   by framecalc using hmL'⟩
                                 rw [hli1, hdstL', hoL]
@@ -881,179 +907,62 @@ private theorem lz4_compress_emit_wp {Γ : Env}
                                 have hdstLLt64 : dstL.length ≤ 2 ^ 64 := by omega
                                 have hlieq : li.toNat = litLen.toNat := by
                                   rw [hlitLen] at *; omega
-                                have hop3 : (op2 + litLen).toNat = op2.toNat + litLen.toNat := by
-                                  rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
+                                have hop3 : (op2 + litLen).toNat = op2.toNat + litLen.toNat :=
+                                  bv64_add_toNat (by omega)
                                 have hoff0 : (op2 + litLen).toNat + 1 ≤ dstL.length := by omega
                                 have hoff1 : ((op2 + litLen) + 1).toNat + 1 ≤ dstL.length := by
-                                  rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                                    Nat.mod_eq_of_lt (by omega)]
-                                  omega
+                                  rw [bv64_add_one _ (by rw [hop3]; omega), hop3]; omega
                                 sym =>
                                   fsteps_nogrp
                                   ftactic =>
                                     rename_i pkO0 pkO0H hpkO0Len hmO0 _mO1 pkO1 pkO1H hpkO1Len hmO1
                                     have hpkO0Lt64 : pkO0.length ≤ 2 ^ 64 := by rw [hpkO0Len]; omega
-                                    have hop4 :
-                                        ((op2 + litLen) + 2).toNat =
-                                          op2.toNat + litLen.toNat + 2 := by
-                                      rw [BitVec.toNat_add, show (2 : BitVec 64).toNat = 2 from rfl,
-                                        Nat.mod_eq_of_lt (by omega)]
-                                      omega
-                                    have hpkO1Take :
-                                        pkO1.take (op2.toNat + litLen.toNat + 2) =
-                                          dstL.take (op2.toNat + litLen.toNat) ++
-                                            [UInt8.ofNat (off.toNat % 256),
-                                             UInt8.ofNat (off.toNat / 256)] := by
-                                      have ht0 := take_add1_splice_comp dstL (op2 + litLen).toNat
-                                        (UInt8.ofNat (off.toNat % 256)) (by omega)
-                                      have hp0 : pkO0.take ((op2 + litLen).toNat + 1) =
-                                          dstL.take (op2 + litLen).toNat ++
-                                            [UInt8.ofNat (off.toNat % 256)] := by
-                                        rw [pkO0H, toBytes1_eq_ofBitVec, lz4_compress_off_lo]
-                                        exact ht0
-                                      have hop21 :
-                                          ((op2 + litLen) + 1).toNat =
-                                            (op2 + litLen).toNat + 1 := by
-                                        rw [BitVec.toNat_add,
-                                          show (1 : BitVec 64).toNat = 1 from rfl,
-                                          Nat.mod_eq_of_lt (by omega)]
-                                      have ht1 :=
-                                        take_add1_splice_comp pkO0 ((op2 + litLen) + 1).toNat
-                                          (UInt8.ofNat (off.toNat / 256)) (by rw [hpkO0Len]; omega)
-                                      have hbvLt : (ip - mref).toNat < 65536 := by
-                                        change off.toNat < 65536; rw [hoffNat]; exact hmref65
-                                      have hp1 : pkO1.take (((op2 + litLen) + 1).toNat + 1) =
-                                          pkO0.take ((op2 + litLen) + 1).toNat ++
-                                            [UInt8.ofNat (off.toNat / 256)] := by
-                                        rw [pkO1H, toBytes1_eq_ofBitVec,
-                                          lz4_compress_off_hi _ hbvLt]
-                                        exact ht1
-                                      rw [hop21] at hp1
-                                      rw [← hop3,
-                                        show (op2 + litLen).toNat + 2 = (op2 + litLen).toNat + 1 + 1
-                                          by omega, hp1, hp0, List.append_assoc]
-                                      rfl
-                                    refine wp_join_group (ts := [i64])
-                                      (fun (op, ()) m =>
-                                        lz4WriteExtJoinPred srcPtr dstPtr workPtr wbLen src dstLen
-                                          pk1 R (op2.toNat + litLen.toNat + 2)
-                                          (dstL.take (op2.toNat + litLen.toNat) ++
-                                            [UInt8.ofNat (off.toNat % 256),
-                                             UInt8.ofNat (off.toNat / 256)]) mlExtBytes op m)
-                                      (fun _JsM (op5, ()) ml5
-                                          ⟨dst5, hdst5Len, hop5, hdst5Take, hm5⟩ => ?_)
-                                      (fun JsM hJsM => by
-                                        sym =>
-                                          fsteps_nogrp
-                                          · tactic =>
-                                              have hge15M : 15 ≤ mlAdj.toNat := by
-                                                rw [h15bv] at hc; rw [hmlAdj]; omega
-                                              fcall hWriteExt
-                                              sym =>
-                                                fsteps
-                                                tactic =>
-                                                  rename_i dst5 m5' hlen5 htake5
-                                                  have hsub15M :
-                                                      (mlAdj - 15).toNat = mlAdj.toNat - 15 := by
-                                                    rw [BitVec.toNat_sub_of_le (x := mlAdj)
-                                                      (y := 15) (BitVec.le_def.mpr
-                                                        (by rw [h15bv]; exact hge15M)),
-                                                      h15bv]
-                                                  have hmExtEq :
-                                                      mlExtBytes =
-                                                        lz4WriteExtLen (m - 4 - 15).toNat := by
-                                                    dsimp only [mlExtBytes]
-                                                    change (if 15 ≤ mlAdj.toNat then
-                                                      lz4WriteExtLen (mlAdj.toNat - 15) else []) =
-                                                      lz4WriteExtLen (mlAdj - 15).toNat
-                                                    rw [ite_eq_left hge15M, hsub15M]
-                                                  have hmLenEq :
-                                                      (lz4WriteExtLen (m - 4 - 15).toNat).length =
-                                                        mlExtBytes.length :=
-                                                    congrArg List.length hmExtEq.symm
-                                                  have hbOutM := hbOut
-                                                  rw [← hlitExtLen, ← hmlExtLen] at hbOutM
-                                                  refine ⟨dst5,
-                                                    by rw [hlen5, hpkO1Len, hpkO0Len, hdstLLen],
-                                                    ?_, ?_, by framecalc using hm⟩
-                                                  · rw [hmExtEq, BitVec.toNat_add,
-                                                      BitVec.toNat_ofNat, hop4,
-                                                      Nat.mod_eq_of_lt (by omega),
-                                                      Nat.mod_eq_of_lt (by omega)]
-                                                  · rw [hmExtEq, BitVec.toNat_add,
-                                                      BitVec.toNat_ofNat, hop4,
-                                                      Nat.mod_eq_of_lt (by omega),
-                                                      Nat.mod_eq_of_lt (by omega),
-                                                      ← hpkO1Take, ← hop4, htake5]
-                                          · tactic =>
-                                              rw [h15bv] at hc
-                                              have hlt15M : mlAdj.toNat < 15 := by
-                                                rw [hmlAdj]; omega
-                                              have hmExtNil : mlExtBytes = [] := by
-                                                dsimp only [mlExtBytes]
-                                                exact ite_eq_right (by omega)
-                                              refine ⟨pkO1, by rw [hpkO1Len, hpkO0Len, hdstLLen],
-                                                by
-                                                  change (op2 + litLen + 2).toNat = _
-                                                  rw [hop4, hmExtNil, List.length_nil,
-                                                    Nat.add_zero],
-                                                by
-                                                  change pkO1.take (op2 + litLen + 2).toNat = _
-                                                  rw [hop4, hmExtNil, List.append_nil, hpkO1Take],
-                                                by framecalc using hmO1⟩)
-                                  · tactic =>
-                                      have hseqAll :
-                                          dst5.take op5.toNat = dstCur.take outPos.toNat ++
-                                            lz4EncodeSeq ((srcSlice.drop anchor.toNat).take
-                                              (ip.toNat - anchor.toNat))
-                                              (some (off.toNat, m.toNat)) := by
-                                        have hlitsEq :
-                                            (srcSlice.drop anchor.toNat).take
-                                                (ip.toNat - anchor.toNat) =
-                                              (src.drop anchor.toNat).take litLen.toNat := by
-                                          dsimp only [srcSlice]
-                                          rw [List.drop_take, List.take_take, hlitLen,
-                                            Nat.min_eq_left (by omega)]
-                                        have hlitsLen :
-                                            ((srcSlice.drop anchor.toNat).take
-                                              (ip.toNat - anchor.toNat)).length = litLen.toNat := by
-                                          rw [List.length_take_of_le]
-                                          · omega
-                                          · rw [List.length_drop, List.length_take_of_le hsrcLe]
-                                            omega
-                                        have hL2 :
-                                            dstL.take (op2.toNat + litLen.toNat) =
-                                              dst2.take op2.toNat ++
-                                                (srcSlice.drop anchor.toNat).take
-                                                  (ip.toNat - anchor.toNat) := by
-                                          rw [← hlieq, hdstLPref, hlieq, hlitsEq]
-                                        rw [hdst5Take, hL2, hdst2Take]
-                                        dsimp only [lz4EncodeSeq]; rw [hlitsLen]
-                                        simp only [List.append_assoc, List.cons_append,
-                                          List.nil_append]
-                                        congr 1
-                                        have htok : tokByte = UInt8.ofNat
-                                            ((min litLen.toNat 15 <<< 4) |||
-                                              min (m.toNat - 4) 15) := by
-                                          dsimp only [tokByte]
-                                          exact u8_tok_eq_or _ _
-                                            (Nat.lt_of_le_of_lt (Nat.min_le_right _ _) (by decide))
-                                            (Nat.lt_of_le_of_lt (Nat.min_le_right _ _) (by decide))
-                                        have hmAdjEq : mlExtBytes =
-                                            if m.toNat - 4 ≥ 15 then
-                                              lz4WriteExtLen (m.toNat - 4 - 15)
-                                            else [] := by
-                                          dsimp only [mlExtBytes]; rw [hmlAdj]
-                                        have hoffMod : off.toNat / 256 % 256 = off.toNat / 256 :=
-                                          Nat.mod_eq_of_lt (by omega)
-                                        rw [htok, ← hmAdjEq, hoffMod]
-                                      simp only [Blocks.get]
+                                    have hop21 : ((op2 + litLen) + 1).toNat =
+                                        (op2 + litLen).toNat + 1 :=
+                                      bv64_add_one _ (by rw [hop3]; omega)
+                                    have hop4 : ((op2 + litLen) + 2).toNat =
+                                        op2.toNat + litLen.toNat + 2 := by
+                                      rw [bv64_add_toNat (a := op2 + litLen) (b := 2)
+                                          (by rw [hop3, show (2 : BitVec 64).toNat = 2 from rfl]
+                                              omega),
+                                        show (2 : BitVec 64).toNat = 2 from rfl, hop3]
+                                    have hpkO1Take := lz4_emit_off16_pref hdstLLen hpkO0Len hoff0
+                                      hop3 hop21 hdstFit hoffNat hmref65 pkO0H pkO1H
+                                    have hbOutM := hbOut; rw [← hlitExtLen, ← hmlExtLen] at hbOutM
+                                    have hbM1 : op2.toNat + litLen.toNat + 2 + mlExtBytes.length ≤
+                                        dstLen := by
+                                      rw [hop2, hlitLen]; rw [hdstCurLen] at hbDst; omega
+                                    have hbM2 : op2.toNat + litLen.toNat + 2 + mlExtBytes.length <
+                                        2 ^ 64 := by
+                                      rw [hop2, hlitLen]; omega
+                                    refine lz4_write_ext_or_skip_wp hWriteExt
+                                      (bytes srcPtr src ⋆ array (t := i32) workPtr pk1 ⋆
+                                        region (workPtr + 16384#64) (wbLen - 16384) ⋆ R)
+                                      (dstCur := pkO1) (outStart := op2.toNat + litLen.toNat + 2)
+                                      (by rw [hpkO1Len, hpkO0Len, hdstLLen]) hop4 hpkO1Take
+                                      hbM1 hdstFit hbM2
+                                      (fun hge15M => by
+                                        have hsub15M : (mlAdj - 15).toNat = mlAdj.toNat - 15 := by
+                                          rw [bv64_sub_toNat (by rw [h15bv]; exact hge15M), h15bv]
+                                        dsimp only [mlExtBytes]; rw [ite_eq_left hge15M, hsub15M])
+                                      (fun hlt15M => by
+                                        dsimp only [mlExtBytes, mlAdj]
+                                        exact ite_eq_right (by omega))
+                                      ?_
+                                      (fun op5 dst5 m5 hdst5Len hop5 hdst5Take hm5 => ?_)
+                                    · framecalc using hmO1
+                                    · have hseqAll := lz4_emit_seq_eq hsrcLe hancIp hipmLe hmGe4
+                                        hlitLen (by rw [hoffNat]; exact hmref65) hdst2Take
+                                        (by rw [← hlieq, hdstLPref, hlieq])
+                                        (by dsimp only [mlExtBytes] at hdst5Take
+                                            rw [hmlAdj] at hdst5Take; exact hdst5Take)
+                                      dsimp only
                                       sym =>
                                         fsteps_nogrp
                                         tactic =>
-                                          have hipm : (ip + m).toNat = ip.toNat + m.toNat := by
-                                            rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
-                                          refine hNext dst5 ml5 op5 hdst5Len
+                                          have hipm : (ip + m).toNat = ip.toNat + m.toNat :=
+                                            bv64_add_toNat (by omega)
+                                          refine hNext dst5 m5 op5 hdst5Len
                                             (by rw [hipm]; exact hipmLe) (by rw [hipm]; omega)
                                             (fun encTail hTail =>
                                               lz4_compress_emit_encodes
@@ -1068,9 +977,107 @@ private theorem lz4_compress_emit_wp {Γ : Env}
                                                 hseqAll)
                                             (by framecalc using hm5)
 
-private theorem bv64_add1_toNat (x : BitVec 64) (hx : x.toNat + 1 < 2 ^ 64) :
-    (x + 1).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt hx]
+private theorem lz4_compress_small_post {src dst dst' wb : List UInt8}
+    {srcPtr srcLen dstPtr dstCap workPtr : BitVec 64}
+    {R : Mem 64 → Prop} {m' : Mem 64}
+    {Q : Tup Val [i64] → Mem 64 → Prop}
+    (hsrcLe : srcLen.toNat ≤ src.length)
+    (hdstCap : lz4MaxCompressedSize srcLen.toNat ≤ dstCap.toNat)
+    (hm' : (bytes srcPtr src ⋆ (bytes dstPtr dst' ⋆ (bytes workPtr wb ⋆ R))) m')
+    (hlen' : dst'.length = dst.length)
+    (htake' : dst'.take ((0 : BitVec 64).toNat + (lz4EncodeSeq
+        ((src.drop (0 : BitVec 64).toNat).take srcLen.toNat) none).length) =
+      dst.take (0 : BitVec 64).toNat ++ lz4EncodeSeq
+        ((src.drop (0 : BitVec 64).toNat).take srcLen.toNat) none)
+    (hQ : ∀ ret dst' wb' m', dst'.length = dst.length → wb'.length = wb.length →
+      ret.toNat ≤ lz4MaxCompressedSize srcLen.toNat →
+      Lz4Encodes [] (src.take srcLen.toNat) (dst'.take ret.toNat) →
+      (bytes srcPtr src ⋆ bytes dstPtr dst' ⋆ bytes workPtr wb' ⋆ R) m' → Q (ret, ()) m') :
+    Q (0 + BitVec.ofNat 64 (lz4EncodeSeq
+      ((src.drop (0 : BitVec 64).toNat).take srcLen.toNat) none).length, ()) m' := by
+  have hseqLen := lz4EncodeSeq_none_len (src.take srcLen.toNat)
+  rw [List.length_take_of_le hsrcLe] at hseqLen
+  dsimp only [lz4MaxCompressedSize] at hdstCap
+  have hlenOut : (0 + BitVec.ofNat 64 (lz4EncodeSeq
+      ((src.drop (0 : BitVec 64).toNat).take srcLen.toNat) none).length).toNat =
+      (lz4EncodeSeq (src.take srcLen.toNat) none).length := by
+    have h0 : (0 : BitVec 64).toNat = 0 := rfl
+    rw [h0, List.drop_zero, BitVec.toNat_add, h0, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by omega), Nat.zero_add, Nat.mod_eq_of_lt (by omega)]
+  have hEncFinal : Lz4Encodes [] (src.take srcLen.toNat)
+      (dst'.take (0 + BitVec.ofNat 64
+        (lz4EncodeSeq ((src.drop (0 : BitVec 64).toNat).take srcLen.toNat)
+          none).length).toNat) := by
+    rw [hlenOut]
+    have hfinal := Lz4Encodes.final ([] : List UInt8) (src.take srcLen.toNat)
+    have htk : dst'.take (lz4EncodeSeq (src.take srcLen.toNat) none).length =
+        lz4EncodeSeq (src.take srcLen.toNat) none := by
+      rw [show (0 : BitVec 64).toNat = 0 from rfl, List.take_zero, List.nil_append,
+        List.drop_zero, Nat.zero_add] at htake'
+      exact htake'
+    rw [htk]; exact hfinal
+  exact hQ _ dst' wb m' hlen' rfl (by rw [hlenOut]; dsimp only [lz4MaxCompressedSize]; omega)
+    hEncFinal (by framecalc using hm')
+
+private theorem lz4_compress_small_bnds {src dst : List UInt8} {srcLen dstCap : BitVec 64}
+    (hsrcLe : srcLen.toNat ≤ src.length)
+    (hdstCap : lz4MaxCompressedSize srcLen.toNat ≤ dstCap.toNat)
+    (hdstLe : dstCap.toNat ≤ dst.length) :
+    (0 : BitVec 64).toNat +
+      (lz4EncodeSeq ((src.drop (0 : BitVec 64).toNat).take srcLen.toNat) none).length ≤
+      dst.length ∧
+    (0 : BitVec 64).toNat +
+      (lz4EncodeSeq ((src.drop (0 : BitVec 64).toNat).take srcLen.toNat) none).length < 2 ^ 64 := by
+  have hseqLen := lz4EncodeSeq_none_len (src.take srcLen.toNat)
+  rw [List.length_take_of_le hsrcLe] at hseqLen
+  dsimp only [lz4MaxCompressedSize] at hdstCap
+  rw [show (0 : BitVec 64).toNat = 0 from rfl, List.drop_zero]
+  have := dstCap.isLt
+  exact ⟨by omega, by omega⟩
+
+private theorem lz4_compress_cand_base_eq {src : List UInt8} {srcLen ip mref : BitVec 64}
+    {matched : BitVec 64}
+    (hsrcLe : srcLen.toNat ≤ src.length) (hipm4 : ip.toNat + 4 ≤ srcLen.toNat)
+    (hMatch : matched ≠ 0#64 → mref.toNat < ip.toNat ∧ ip.toNat - mref.toNat < 65536 ∧
+      BitVec.ofInt 32 (Int.ofBytes ((src.drop mref.toNat).take 4)) =
+        BitVec.ofInt 32 (Int.ofBytes ((src.drop ip.toNat).take 4)))
+    (hne0 : matched ≠ 0#64) :
+    mref.toNat < ip.toNat ∧ ip.toNat - mref.toNat < 65536 ∧
+    ∀ k < 4, (src.take srcLen.toNat)[mref.toNat + k]? = (src.take srcLen.toNat)[ip.toNat + k]? := by
+  rcases hMatch hne0 with ⟨hmrefLt, hmref65, hmrefBytes⟩
+  have heq := bv32_ofInt_ofBytes_take4_eq (by omega) (by omega) hmrefBytes
+  refine ⟨hmrefLt, hmref65, fun k hk => ?_⟩
+  rw [List.getElem?_take_of_lt (by omega), List.getElem?_take_of_lt (by omega)]
+  exact heq k hk
+
+private theorem lz4_compress_emit_cont_pred {src dst5 : List UInt8} {wsCur pk1 : List (BitVec 32)}
+    {srcPtr srcLen dstPtr workPtr ip m op5 : BitVec 64} {dstLen wbLen : Nat}
+    {R : Mem 64 → Prop} {m5 : Mem 64}
+    (hwsCurLen : wsCur.length = 4096) (hpk1 : pk1.length = wsCur.length)
+    (hdst5Len : dst5.length = dstLen) (hipmLe' : (ip + m).toNat ≤ srcLen.toNat)
+    (hop5B : op5.toNat ≤ (ip + m).toNat + (ip + m).toNat / 255)
+    (hEnc5 : ∀ encTail : List UInt8,
+      Lz4Encodes ((src.take srcLen.toNat).take (ip + m).toNat)
+        ((src.take srcLen.toNat).drop (ip + m).toNat) encTail →
+      Lz4Encodes [] (src.take srcLen.toNat) (dst5.take op5.toNat ++ encTail))
+    (hm5 : (bytes srcPtr src ⋆ bytes dstPtr dst5 ⋆ array (t := i32) workPtr pk1 ⋆
+      region (workPtr + 16384#64) (wbLen - 16384) ⋆ R) m5)
+    (hipmEq : (ip + m).toNat = ip.toNat + m.toNat)
+    (hipLim : ip.toNat < srcLen.toNat - 5) (hmGe4 : 4 ≤ m.toNat) :
+    (srcLen.toNat - 5 - (ip + m).toNat < srcLen.toNat - 5 - ip.toNat) ∧
+    (∃ (dstCur : List UInt8) (wsCur' : List (BitVec 32)),
+      dstCur.length = dstLen ∧ wsCur'.length = 4096 ∧
+      (ip + m).toNat ≤ (ip + m).toNat ∧ (ip + m).toNat ≤ srcLen.toNat ∧
+      op5.toNat ≤ (ip + m).toNat + (ip + m).toNat / 255 ∧
+      (∀ encTail : List UInt8,
+        Lz4Encodes ((src.take srcLen.toNat).take (ip + m).toNat)
+          ((src.take srcLen.toNat).drop (ip + m).toNat) encTail →
+        Lz4Encodes [] (src.take srcLen.toNat) (dstCur.take op5.toNat ++ encTail)) ∧
+      (bytes srcPtr src ⋆ bytes dstPtr dstCur ⋆ array (t := i32) workPtr wsCur' ⋆
+        region (workPtr + 16384#64) (wbLen - 16384) ⋆ R) m5) :=
+  ⟨by rw [hipmEq]; omega,
+   ⟨dst5, pk1, hdst5Len, by rw [hpk1, hwsCurLen], Nat.le_refl _, hipmLe', hop5B, hEnc5,
+     by framecalc using hm5⟩⟩
 
 private theorem lz4_ext {src : List UInt8}
     {srcLen ip mref m cont : BitVec 64} {w : BitVec 32} {ld1 ld2 : BitVec 8}
@@ -1091,7 +1098,7 @@ private theorem lz4_ext {src : List UInt8}
       (src.take srcLen.toNat)[mref.toNat + k]? = (src.take srcLen.toNat)[ip.toNat + k]?) ∧
     srcLen.toNat - 5 - (ip.toNat + (m + 1).toNat) + (if cont = 0#64 then 0 else 1) <
       srcLen.toNat - 5 - (ip.toNat + m.toNat) + 1 := by
-  have hm1 : (m + 1).toNat = m.toNat + 1 := bv64_add1_toNat m (by omega)
+  have hm1 : (m + 1).toNat = m.toNat + 1 := bv64_add1_toNat (by omega)
   have hdec : (if cont = 0#64 then 0 else 1) = 1 := ite_eq_right hcne
   refine ⟨by rw [hm1]; omega, by rw [hm1]; omega,
     fun k hk =>
@@ -1176,43 +1183,9 @@ theorem lz4CompressBlock_wp (Γ : Env)
               fsteps
               · tactic =>
                   rename_i dst' m' hlen' htake'
-                  have hseqLen := lz4EncodeSeq_none_len (src.take srcLen.toNat)
-                  rw [List.length_take_of_le hsrcLe] at hseqLen
-                  dsimp only [lz4MaxCompressedSize] at hdstCap
-                  have htakeEq : (src.drop 0).take srcLen.toNat = src.take srcLen.toNat := by simp
-                  have hlenOut : (0 + BitVec.ofNat 64 (lz4EncodeSeq
-                      ((src.drop (0 : BitVec 64).toNat).take srcLen.toNat) none).length).toNat =
-                      (lz4EncodeSeq (src.take srcLen.toNat) none).length := by
-                    have h0 : (0 : BitVec 64).toNat = 0 := rfl
-                    rw [h0, List.drop_zero, BitVec.toNat_add, h0, BitVec.toNat_ofNat,
-                      Nat.mod_eq_of_lt (by omega), Nat.zero_add, Nat.mod_eq_of_lt (by omega)]
-                  have hEncFinal : Lz4Encodes [] (src.take srcLen.toNat)
-                      (dst'.take (0 + BitVec.ofNat 64
-                        (lz4EncodeSeq ((src.drop (0 : BitVec 64).toNat).take srcLen.toNat)
-                          none).length).toNat) := by
-                    rw [hlenOut]
-                    have hfinal := Lz4Encodes.final ([] : List UInt8) (src.take srcLen.toNat)
-                    have htk : dst'.take (lz4EncodeSeq (src.take srcLen.toNat) none).length =
-                        lz4EncodeSeq (src.take srcLen.toNat) none := by
-                      rw [show (0 : BitVec 64).toNat = 0 from rfl, List.take_zero, List.nil_append,
-                        List.drop_zero, Nat.zero_add] at htake'
-                      exact htake'
-                    rw [htk]
-                    exact hfinal
-                  exact hQ _ dst' wb m' hlen' rfl
-                    (by rw [hlenOut]; dsimp only [lz4MaxCompressedSize]; omega)
-                    hEncFinal (by framecalc using hm)
-              · tactic =>
-                  have hseqLen := lz4EncodeSeq_none_len (src.take srcLen.toNat)
-                  rw [List.length_take_of_le hsrcLe] at hseqLen
-                  dsimp only [lz4MaxCompressedSize] at hdstCap
-                  rw [show (0 : BitVec 64).toNat = 0 from rfl, List.drop_zero]; omega
-              · tactic =>
-                  have hseqLen := lz4EncodeSeq_none_len (src.take srcLen.toNat)
-                  rw [List.length_take_of_le hsrcLe] at hseqLen
-                  dsimp only [lz4MaxCompressedSize] at hdstCap
-                  rw [show (0 : BitVec 64).toNat = 0 from rfl, List.drop_zero]
-                  have := dstCap.isLt; omega)
+                  exact lz4_compress_small_post hsrcLe hdstCap hm hlen' htake' hQ
+              · tactic => exact (lz4_compress_small_bnds hsrcLe hdstCap hdstLe).1
+              · tactic => exact (lz4_compress_small_bnds hsrcLe hdstCap hdstLe).2)
           (fun Js hJs => by
             sym =>
               fsteps_nogrp
@@ -1248,19 +1221,15 @@ theorem lz4CompressBlock_wp (Γ : Env)
                           fsteps_nogrp
                           · tactic =>
                               have hilt : hi.toNat < 4096 := hc
-                              have hidx : (hi * 4#64).toNat / 4 = hi.toNat := by
-                                rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl,
-                                  Nat.mod_eq_of_lt (by omega)]
-                                omega
-                              have hi1' : (hi + 1).toNat = hi.toNat + 1 := by
-                                rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                                  Nat.mod_eq_of_lt (by omega)]
+                              have hidx : (hi * 4#64).toNat / 4 = hi.toNat :=
+                                bv64_mul4_div4 (by omega)
+                              have hi1' : (hi + 1).toNat = hi.toNat + 1 :=
+                                bv64_add_one hi (by omega)
                               omega
                           · tactic =>
                               have hilt : hi.toNat < 4096 := hc
-                              have hi1' : (hi + 1).toNat = hi.toNat + 1 := by
-                                rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                                  Nat.mod_eq_of_lt (by omega)]
+                              have hi1' : (hi + 1).toNat = hi.toNat + 1 :=
+                                bv64_add_one hi (by omega)
                               rename_i m_nxt pk pk_h hpk hm_nxt
                               exact ⟨pk, by rw [hpk, hws1Len], by omega,
                                 by framecalc using hm_nxt⟩
@@ -1350,24 +1319,9 @@ theorem lz4CompressBlock_wp (Γ : Env)
                                                         (fun JsIf hJsIf => ?_)
                                                     fsteps_nogrp
                                                     · tactic =>
-                                                        have hne0 : matched ≠ 0#64 := hc
-                                                        rcases hMatch hne0 with
-                                                          ⟨hmrefLt, hmref65, hmrefBytes⟩
-                                                        have hmref4 :
-                                                            mref.toNat + 4 ≤ src.length := by
-                                                          omega
-                                                        have hip4 : ip.toNat + 4 ≤ src.length := by
-                                                          omega
-                                                        have hmBase : ∀ k < 4,
-                                                            srcSlice[mref.toNat + k]? =
-                                                              srcSlice[ip.toNat + k]? := by
-                                                          have heq := bv32_ofInt_ofBytes_take4_eq
-                                                            hmref4 hip4 hmrefBytes
-                                                          intro k hk
-                                                          dsimp only [srcSlice]
-                                                          rw [List.getElem?_take_of_lt (by omega),
-                                                            List.getElem?_take_of_lt (by omega)]
-                                                          exact heq k hk
+                                                        obtain ⟨hmrefLt, hmref65, hmBase⟩ :=
+                                                          lz4_compress_cand_base_eq hsrcLe
+                                                            (by omega) hMatch hc
                                                         sym =>
                                                           ftactic =>
                                                             refine wp_loop_inv (ts := [i64, i64])
@@ -1486,29 +1440,22 @@ theorem lz4CompressBlock_wp (Γ : Env)
                                                                       (by framecalc using hm_post)
                                                                       fun dst5 m5 op5 hdst5Len
                                                                         hipmLe' hop5B hEnc5 hm5 =>
+                                                                      let ⟨hDec, hInv⟩ :=
+                                                                        lz4_compress_emit_cont_pred
+                                                                          hwsCurLen hpk1 hdst5Len
+                                                                          hipmLe' hop5B hEnc5 hm5
+                                                                          (bv64_add_toNat
+                                                                            (a := ip) (b := m)
+                                                                            (by omega))
+                                                                          hipLim hmGe4
                                                                       hJsIf _ _ (ih2
                                                                         (ip + m, ip + m, op5, ())
-                                                                        m5
-                                                                        (by
-                                                                          dsimp only
-                                                                          have hipm :
-                                                                              (ip + m).toNat =
-                                                                                ip.toNat +
-                                                                                  m.toNat := by
-                                                                            rw [BitVec.toNat_add,
-                                                                              Nat.mod_eq_of_lt
-                                                                                (by omega)]
-                                                                          rw [hipm]; omega)
-                                                                        ⟨dst5, pk1, hdst5Len,
-                                                                          by rw [hpk1, hwsCurLen],
-                                                                          Nat.le_refl _, hipmLe',
-                                                                          hop5B, hEnc5,
-                                                                          by framecalc using hm5⟩)
+                                                                        m5 hDec hInv)
                                                     · tactic =>
-                                                        rw [bv64_add1_toNat ip (by omega)]
+                                                        rw [bv64_add_one ip (by omega)]
                                                         omega
                                                     · tactic =>
-                                                        rw [bv64_add1_toNat ip (by omega)]
+                                                        rw [bv64_add_one ip (by omega)]
                                                         refine ⟨dstCur, pk1, hdstCurLen,
                                                           by rw [hpk1, hwsCurLen],
                                                           by omega, by omega, houtBound,
