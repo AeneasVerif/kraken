@@ -151,7 +151,7 @@ public theorem bv32_noshrk_of_and_C00000 {x : BitVec 32} (hx : (x &&& 0x00C00000
 public theorem arenaSkipShrk_bounds {ar : List (BitVec 32)} {alen : Nat} :
     ∀ {fuel p : Nat}, p ≤ alen →
       p ≤ arenaSkipShrk ar alen p fuel ∧ arenaSkipShrk ar alen p fuel ≤ alen
-  | 0, _, hp => by simp [arenaSkipShrk, Nat.min_eq_left hp, hp]
+  | 0, _, hp => by unfold arenaSkipShrk; simp [Nat.min_eq_left hp, hp]
   | fuel + 1, p, hp => by
     unfold arenaSkipShrk; split
     · rename_i hlt; split
@@ -273,11 +273,11 @@ public theorem arenaScanRefs_mem_self {ar : List (BitVec 32)} {alen : Nat} :
     ∀ {fuel pos : Nat}, alen - pos ≤ fuel → pos + 3 ≤ alen →
       pos ∈ arenaScanRefs ar alen pos fuel
   | 0, _, _, _ => by omega
-  | _ + 1, _, _, hp => by simp [arenaScanRefs, hp]
+  | _ + 1, _, _, hp => by unfold arenaScanRefs; simp [hp]
 
 public theorem arenaScanRefs_mem_bounds {ar : List (BitVec 32)} {alen : Nat} :
     ∀ {fuel pos r : Nat}, r ∈ arenaScanRefs ar alen pos fuel → pos ≤ r ∧ r + 3 ≤ alen
-  | 0, _, _, hr => by simp [arenaScanRefs] at hr
+  | 0, _, _, hr => by unfold arenaScanRefs at hr; simp at hr
   | fuel + 1, pos, r, hr => by
     unfold arenaScanRefs at hr; split at hr
     · rename_i hle
@@ -293,7 +293,7 @@ public theorem arenaScanRefs_disjoint {ar : List (BitVec 32)} {alen : Nat} :
     ∀ {fuel pos r1 r2 : Nat},
       r1 ∈ arenaScanRefs ar alen pos fuel → r2 ∈ arenaScanRefs ar alen pos fuel →
       r1 < r2 → arenaNextOff ar alen r1 ≤ r2
-  | 0, _, _, _, h1, _, _ => by simp [arenaScanRefs] at h1
+  | 0, _, _, _, h1, _, _ => by unfold arenaScanRefs at h1; simp at h1
   | fuel + 1, pos, r1, r2, h1, h2, hlt => by
     unfold arenaScanRefs at h1 h2; split at h1
     · rename_i hle; simp only [hle, ↓reduceIte, List.mem_cons] at h1 h2
@@ -336,7 +336,7 @@ private theorem arenaScanRefs_next_mem_aux {ar : List (BitVec 32)} {alen : Nat} 
       alen - pos ≤ fuel → r ∈ arenaScanRefs ar alen pos fuel →
       arenaNextOff ar alen r = alen ∨
         arenaNextOff ar alen r ∈ arenaScanRefs ar alen pos fuel
-  | 0, _, _, _, _, hr => by simp [arenaScanRefs] at hr
+  | 0, _, _, _, _, hr => by unfold arenaScanRefs at hr; simp at hr
   | fuel + 1, pos, r, hloc, hfl, hr => by
     unfold arenaScanRefs at hloc hr ⊢
     split at hr
@@ -1165,11 +1165,13 @@ public theorem redRefsOk_push {h : FullHdr} {vs : ArrVals} {rc p : Nat}
   · subst j
     have hget : (vs.red_refs.set rc (BitVec.ofNat 32 p))[rc]? = some (BitVec.ofNat 32 p) :=
       List.getElem?_set_self (by omega)
-    simpa [ArrVals.set, hget, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hp_lt32] using
+    dsimp only [ArrVals.set]
+    simpa [hget, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hp_lt32] using
       And.intro hp_mem hp_norsn
   · have hget : (vs.red_refs.set rc (BitVec.ofNat 32 p))[j]? = vs.red_refs[j]? :=
       List.getElem?_set_ne (Ne.symm hje)
-    simpa [ArrVals.set, hget] using hprev j (by omega)
+    dsimp only [ArrVals.set]
+    simpa [hget] using hprev j (by omega)
 
 public theorem redRefsOk_of_subset {h : FullHdr} {vs : ArrVals} {rr' sb' : List (BitVec 32)}
     {rc : Nat} (hok : RedRefsOk h vs rc) (hsub : RedRefsSubset vs.red_refs rr' rc) :
@@ -1177,7 +1179,8 @@ public theorem redRefsOk_of_subset {h : FullHdr} {vs : ArrVals} {rr' sb' : List 
   intro j hj
   obtain ⟨k, hk, heq⟩ := hsub j hj
   have h1 := hok k hk
-  simpa [ArrVals.set, heq] using h1
+  dsimp only [ArrVals.set]
+  simpa [heq] using h1
 
 public theorem redRefsOk_set_arena {h : FullHdr} {vs : ArrVals} {rc cref : Nat} {w' : BitVec 32}
     (hok : RedRefsOk h vs rc)
@@ -1186,7 +1189,7 @@ public theorem redRefsOk_set_arena {h : FullHdr} {vs : ArrVals} {rc cref : Nat} 
     RedRefsOk h (vs.set .arena (vs.arena.set cref w')) rc := by
   intro j hj
   obtain ⟨hmem, hnr⟩ := hok j hj
-  refine ⟨by simpa [ArrVals.set, hrefs] using hmem, ?_⟩
+  refine ⟨by dsimp only [ArrVals.set]; simpa [hrefs] using hmem, ?_⟩
   let r := (vs.red_refs[j]?.getD 0#32).toNat
   change (arenaHdr (vs.arena.set cref w') r &&& 0x00200000#32) = 0#32
   by_cases hrc : r = cref

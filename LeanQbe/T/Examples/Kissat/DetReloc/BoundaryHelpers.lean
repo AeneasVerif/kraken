@@ -74,12 +74,10 @@ def SwpSchedInRData (ρ : Placement) (h : FullHdr) : Prop :=
 
 end
 
-public section
-
-theorem swpSchedBytes_relocateFullHdr (h : FullHdr) (δ_in δ_data : BitVec 64) :
+public theorem swpSchedBytes_relocateFullHdr (h : FullHdr) (δ_in δ_data : BitVec 64) :
     swpSchedBytes (relocateFullHdr h δ_in δ_data) = swpSchedBytes h := rfl
 
-theorem SwpSchedInRData.congr_cfgEq {ρ : Placement} {h h' : FullHdr} (hc : h.CfgEq h')
+public theorem SwpSchedInRData.congr_cfgEq {ρ : Placement} {h h' : FullHdr} (hc : h.CfgEq h')
     (hs : SwpSchedInRData ρ h) : SwpSchedInRData ρ h' := by
   have har : h'.arena = h.arena := congrArg FullHdrCfg.arena hc
   have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hc
@@ -87,37 +85,37 @@ theorem SwpSchedInRData.congr_cfgEq {ρ : Placement} {h h' : FullHdr} (hc : h.Cf
   rw [har, hmv]
   exact hs
 
-theorem SwpSchedInRData.congr_compat {ρ : Placement} {h h' : FullHdr}
+public theorem SwpSchedInRData.congr_compat {ρ : Placement} {h h' : FullHdr}
     (hc : CompactCfgCompat h h') (hs : SwpSchedInRData ρ h) : SwpSchedInRData ρ h' := by
   dsimp only [SwpSchedInRData, swpSchedBytes] at hs ⊢
   rw [hc.arena_eq, hc.max_vars_eq]
   exact hs
 
-theorem ArrayFieldTag.ptr_relocateFullHdr (h : FullHdr) (δ_in δ_data : BitVec 64)
+public theorem ArrayFieldTag.ptr_relocateFullHdr (h : FullHdr) (δ_in δ_data : BitVec 64)
     (a : ArrayFieldTag) :
     ArrayFieldTag.ptr (relocateFullHdr h δ_in δ_data) a = ArrayFieldTag.ptr h a + δ_data := by
   cases a <;> rfl
 
-theorem expectedArrLen_relocateFullHdr (h : FullHdr) (δ_in δ_data : BitVec 64)
+public theorem expectedArrLen_relocateFullHdr (h : FullHdr) (δ_in δ_data : BitVec 64)
     (a : ArrayFieldTag) :
     expectedArrLen (relocateFullHdr h δ_in δ_data) a = expectedArrLen h a := by
   cases a <;> rfl
 
-theorem AllDataArrsInRData.congr_cfgEq {ρ : Placement} {h h' : FullHdr} (hc : h.CfgEq h')
+public theorem AllDataArrsInRData.congr_cfgEq {ρ : Placement} {h h' : FullHdr} (hc : h.CfgEq h')
     (ha : AllDataArrsInRData ρ h) : AllDataArrsInRData ρ h' := by
   intro a
   dsimp only [DataArrInRData]
   rw [ArrayFieldTag.ptr_congr_hdr hc a, expectedArrLen_congr_hdr hc a]
   exact ha a
 
-theorem AllDataArrsInRData.congr_compat {ρ : Placement} {h h' : FullHdr}
+public theorem AllDataArrsInRData.congr_compat {ρ : Placement} {h h' : FullHdr}
     (hc : CompactCfgCompat h h') (ha : AllDataArrsInRData ρ h) : AllDataArrsInRData ρ h' := by
   intro a
   dsimp only [DataArrInRData]
   rw [hc.ptr_eq a, hc.expectedArrLen_eq a]
   exact ha a
 
-theorem InRData.relocate {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
+public theorem InRData.relocate {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
     {p : BitVec 64} {len : Nat} (hin : InRData ρ₁ p len) :
     InRData ρ₂ (p + ρ₁.delta ρ₂ 2) len := by
   have hr2 : 2 < kissatRelocCfg.numRegions := by decide
@@ -148,19 +146,21 @@ theorem InRData.relocate {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocC
   rw [hto]
   omega
 
-theorem DataArrInRData.relocate {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
+public theorem DataArrInRData.relocate {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
     {h : FullHdr} {a : ArrayFieldTag} (ha : DataArrInRData ρ₁ h a) :
     DataArrInRData ρ₂ (relocateFullHdr h (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2)) a := by
   dsimp only [DataArrInRData] at ha ⊢
   rw [ArrayFieldTag.ptr_relocateFullHdr, expectedArrLen_relocateFullHdr]
   exact ha.relocate hvp
 
-theorem AllDataArrsInRData.relocate {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
+public theorem AllDataArrsInRData.relocate {ρ₁ ρ₂ : Placement}
+    (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
     {h : FullHdr} (ha : AllDataArrsInRData ρ₁ h) :
     AllDataArrsInRData ρ₂ (relocateFullHdr h (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2)) :=
   fun a => (ha a).relocate hvp
 
-theorem SwpSchedInRData.relocate {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
+public theorem SwpSchedInRData.relocate {ρ₁ ρ₂ : Placement}
+    (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
     {h : FullHdr} (hs : SwpSchedInRData ρ₁ h) :
     SwpSchedInRData ρ₂ (relocateFullHdr h (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 2)) := by
   dsimp only [SwpSchedInRData]
@@ -238,9 +238,10 @@ private theorem initFixedPtrs_inRData (h : FullHdr) (hp : BitVec 64) (mx avail :
   rcases ha_cases with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
       rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
       rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl <;>
-    simp only [ArrayFieldTag.ptr, expectedArrLen, ArrayFieldTag.elemTy, Ty.bytes, Ty.size,
-      hmx_eq, hmd_eq]
+      rfl | rfl | rfl | rfl | rfl <;> (
+    dsimp only [ArrayFieldTag.ptr, expectedArrLen, ArrayFieldTag.elemTy, Ty.bytes, Ty.size]
+    try rw [hmx_eq]
+    try rw [hmd_eq])
   all_goals
     first
     | rw [hptr_eq FullHdr.values]
@@ -327,11 +328,11 @@ private theorem initDynPtrs_inRData (h : FullHdr) (hp : BitVec 64) (avail : Nat)
   have hr2_to : (ρ.base 2).toNat = hp.toNat + 1152 := by
     rw [hbase]; exact bv64_add_ofNat_toNat (by omega)
   dsimp only [DataArrInRData, InRData]
-  rcases ha with rfl | rfl | rfl | rfl | rfl | rfl <;>
-    simp only [ArrayFieldTag.ptr, expectedArrLen, ArrayFieldTag.elemTy, Ty.bytes, Ty.size] <;>
-    omega
+  rcases ha with rfl | rfl | rfl | rfl | rfl | rfl <;> (
+    dsimp only [ArrayFieldTag.ptr, expectedArrLen, ArrayFieldTag.elemTy, Ty.bytes, Ty.size]
+    omega)
 
-theorem AllDataArrsInRData_of_initStateHdrOk {ρ : Placement} {hd : FullHdr}
+public theorem AllDataArrsInRData_of_initStateHdrOk {ρ : Placement} {hd : FullHdr}
     {hdr_addr cnf_ptr fuel : BitVec 64} {avail j : Nat} {cnfBytes rest : List UInt8}
     (hbase : ρ.base 2 = hdr_addr + 1152#64) (hend : avail ≤ 1152 + ρ.size 2)
     (hs : InitStateHdrOk hd hdr_addr avail cnf_ptr cnfBytes j rest fuel) :
@@ -352,7 +353,7 @@ theorem AllDataArrsInRData_of_initStateHdrOk {ρ : Placement} {hd : FullHdr}
     exact initFixedPtrs_inRData hd hdr_addr hd.max_vars.toNat avail hs.hp_fit hs.max_vars_lt
       hfx hs.ptrs_eq rfl hbase hend hna
 
-theorem AllDataArrsInRData_of_initWorkspaceHdrOk {ρ : Placement} {h : FullHdr}
+public theorem AllDataArrsInRData_of_initWorkspaceHdrOk {ρ : Placement} {h : FullHdr}
     {hp cnf_ptr fuel : BitVec 64} {availHdr j : Nat} {cnfBytes rest : List UInt8}
     (hbase : ρ.base 2 = hp + 1152#64) (hend : availHdr ≤ 1152 + ρ.size 2)
     (hs : InitWorkspaceHdrOk h hp availHdr cnf_ptr cnfBytes j rest fuel) :
@@ -404,7 +405,7 @@ private theorem swpSchedInRData_of_initPtrs (h : FullHdr) (hp : BitVec 64) (avai
   rw [hsub_to, hswp_eq]
   omega
 
-theorem SwpSchedInRData_of_initStateHdrOk {ρ : Placement} {hd : FullHdr}
+public theorem SwpSchedInRData_of_initStateHdrOk {ρ : Placement} {hd : FullHdr}
     {hdr_addr cnf_ptr fuel : BitVec 64} {avail j : Nat} {cnfBytes rest : List UInt8}
     (hbase : ρ.base 2 = hdr_addr + 1152#64) (hend : avail ≤ 1152 + ρ.size 2)
     (hs : InitStateHdrOk hd hdr_addr avail cnf_ptr cnfBytes j rest fuel) :
@@ -412,7 +413,7 @@ theorem SwpSchedInRData_of_initStateHdrOk {ρ : Placement} {hd : FullHdr}
   swpSchedInRData_of_initPtrs hd hdr_addr avail hs.hp_fit hs.max_vars_lt
     (by have := hs.hsize; omega) hs.ptrs_eq hbase hend
 
-theorem SwpSchedInRData_of_initWorkspaceHdrOk {ρ : Placement} {h : FullHdr}
+public theorem SwpSchedInRData_of_initWorkspaceHdrOk {ρ : Placement} {h : FullHdr}
     {hp cnf_ptr fuel : BitVec 64} {availHdr j : Nat} {cnfBytes rest : List UInt8}
     (hbase : ρ.base 2 = hp + 1152#64) (hend : availHdr ≤ 1152 + ρ.size 2)
     (hs : InitWorkspaceHdrOk h hp availHdr cnf_ptr cnfBytes j rest fuel) :
@@ -422,7 +423,7 @@ theorem SwpSchedInRData_of_initWorkspaceHdrOk {ρ : Placement} {h : FullHdr}
 
 /-! ## 2. Pure `relocateFullHdr` Invariance Lemmas -/
 
-theorem m6Geom_relocate {ρ₂ : Placement} {hp₂ : BitVec 64} {ext : List (BitVec 64)}
+public theorem m6Geom_relocate {ρ₂ : Placement} {hp₂ : BitVec 64} {ext : List (BitVec 64)}
     (hV₂ : ValidPlacement kissatRelocCfg ρ₂) (hhp₂ : hp₂ = ρ₂.base 1 + 2304#64)
     (hm6 : ext.length = 288) : M6Geom hp₂ ext := by
   have hr1 : 1 < kissatRelocCfg.numRegions := by decide
@@ -432,40 +433,40 @@ theorem m6Geom_relocate {ρ₂ : Placement} {hp₂ : BitVec 64} {ext : List (Bit
     rw [hhp₂]; exact hV₂.add_ofNat_toNat hr1 (by omega)
   exact ⟨by omega, hm6⟩
 
-theorem denseHdrBounds_relocate (h : FullHdr) (δ_in δ_data : BitVec 64)
+public theorem denseHdrBounds_relocate (h : FullHdr) (δ_in δ_data : BitVec 64)
     (hb : DenseHdrBounds h) : DenseHdrBounds (relocateFullHdr h δ_in δ_data) :=
   ⟨hb.max_vars_lt, hb.arena_cap_lt, hb.wcap_lt, hb.cur_vars_le, hb.arena_len_le,
    hb.wlen_le, hb.trail_end_le, hb.propagated_le⟩
 
-theorem searchHdrBounds_relocate (h : FullHdr) (δ_in δ_data : BitVec 64)
+public theorem searchHdrBounds_relocate (h : FullHdr) (δ_in δ_data : BitVec 64)
     (hb : SearchHdrBounds h) : SearchHdrBounds (relocateFullHdr h δ_in δ_data) :=
   ⟨denseHdrBounds_relocate h δ_in δ_data hb.dense, hb.tmp_len_le, hb.min_clr_len_le,
    hb.mv_lt, hb.nc_lt, hb.bva_sum, hb.delayed_cap_lt, hb.red_cap_lt, hb.extend_cap_lt,
    hb.scratch_cap_lt⟩
 
-theorem parseHdrBounds_relocate (h : FullHdr) (δ_in δ_data : BitVec 64)
+public theorem parseHdrBounds_relocate (h : FullHdr) (δ_in δ_data : BitVec 64)
     (hb : ParseHdrBounds h) : ParseHdrBounds (relocateFullHdr h δ_in δ_data) :=
   ⟨denseHdrBounds_relocate h δ_in δ_data hb.dense, hb.mv_lt, hb.mv_le_max, hb.nc_lt,
    hb.delayed_cap_lt, hb.extend_cap_lt, hb.extend_len_le, hb.tmp_len_le⟩
 
-theorem extendStackOk_relocate (h : FullHdr) (δ_in δ_data : BitVec 64)
+public theorem extendStackOk_relocate (h : FullHdr) (δ_in δ_data : BitVec 64)
     {vals : List (BitVec 8)} {fl ext : List (BitVec 32)}
     (hok : ExtendStackOk h vals fl ext) :
     ExtendStackOk (relocateFullHdr h δ_in δ_data) vals fl ext :=
   ⟨hok.vals_len, hok.fl_len, hok.ext_len, hok.el_le, hok.mv_bound, hok.ec_bound⟩
 
-theorem arrLensOk_relocate (h : FullHdr) (δ_in δ_data : BitVec 64)
+public theorem arrLensOk_relocate (h : FullHdr) (δ_in δ_data : BitVec 64)
     {as : List ArrayFieldTag} {vs : ArrVals}
     (hl : ArrLensOk h as vs) : ArrLensOk (relocateFullHdr h δ_in δ_data) as vs := by
   intro a ha
   rw [expectedArrLen_relocateFullHdr]
   exact hl a ha
 
-theorem parseMarksZero_relocate (h : FullHdr) (δ_in δ_data : BitVec 64)
+public theorem parseMarksZero_relocate (h : FullHdr) (δ_in δ_data : BitVec 64)
     {mrk lm : List (BitVec 8)}
     (hm : ParseMarksZero h mrk lm) : ParseMarksZero (relocateFullHdr h δ_in δ_data) mrk lm := hm
 
-theorem coreWitnessInv_relocate {F0 : CNF Nat} {F_cur : List (List Nat)}
+public theorem coreWitnessInv_relocate {F0 : CNF Nat} {F_cur : List (List Nat)}
     (h : FullHdr) (δ_in δ_data : BitVec 64) {vs : ArrVals}
     (hw : CoreWitnessInv F0 F_cur h vs) :
     CoreWitnessInv F0 F_cur (relocateFullHdr h δ_in δ_data) vs :=
@@ -475,7 +476,7 @@ theorem coreWitnessInv_relocate {F0 : CNF Nat} {F_cur : List (List Nat)}
    hw.vals_level0_sound, hw.trail_pos_inv, hw.vals_level0_rsn_none, hw.frame_trail_lt,
    hw.frame_trail_mono, hw.frame_trail_before_lt, hw.reason_inv, hw.reason_lit_mem, hw.srch_ok⟩
 
-theorem searchSparseInvW_relocate {F0 : CNF Nat} {F_cur : List (List Nat)}
+public theorem searchSparseInvW_relocate {F0 : CNF Nat} {F_cur : List (List Nat)}
     (h : FullHdr) (δ_in δ_data : BitVec 64) {vs : ArrVals}
     (hw : SearchSparseInvW F0 F_cur h vs) :
     SearchSparseInvW F0 F_cur (relocateFullHdr h δ_in δ_data) vs :=
@@ -483,21 +484,21 @@ theorem searchSparseInvW_relocate {F0 : CNF Nat} {F_cur : List (List Nat)}
    hw.marks_clear, hw.arena_nodup, hw.last_learned, hw.extend_len_le, hw.dense_zero,
    hw.swp_sched_len_le⟩
 
-theorem searchSparseInv_relocate {F0 : CNF Nat}
+public theorem searchSparseInv_relocate {F0 : CNF Nat}
     (h : FullHdr) (δ_in δ_data : BitVec 64) {vs : ArrVals}
     (hs : SearchSparseInv F0 h vs) :
     SearchSparseInv F0 (relocateFullHdr h δ_in δ_data) vs := by
   obtain ⟨F_cur, hw⟩ := hs
   exact ⟨F_cur, searchSparseInvW_relocate h δ_in δ_data hw⟩
 
-theorem parseSparseInvW_relocate {F0 : CNF Nat} {F_cur : List (List Nat)}
+public theorem parseSparseInvW_relocate {F0 : CNF Nat} {F_cur : List (List Nat)}
     (h : FullHdr) (δ_in δ_data : BitVec 64) {vs : ArrVals}
     (hw : ParseSparseInvW F0 F_cur h vs) :
     ParseSparseInvW F0 F_cur (relocateFullHdr h δ_in δ_data) vs :=
   ⟨coreWitnessInv_relocate h δ_in δ_data hw.witness, hw.watch_ok, hw.cur_level_zero,
    hw.marks_clear, hw.arena_nodup, hw.last_learned, hw.extend_len_le, hw.dense_zero⟩
 
-theorem parseSparseInv_relocate {F0 : CNF Nat}
+public theorem parseSparseInv_relocate {F0 : CNF Nat}
     (h : FullHdr) (δ_in δ_data : BitVec 64) {vs : ArrVals}
     (hs : ParseSparseInv F0 h vs) :
     ParseSparseInv F0 (relocateFullHdr h δ_in δ_data) vs := by
@@ -524,7 +525,7 @@ private def relocateFullHdrCfg (c : FullHdrCfg) (δ_data : BitVec 64) : FullHdrC
     walk_best := c.walk_best + δ_data, extend_stk := c.extend_stk + δ_data,
     scratch_buf := c.scratch_buf + δ_data, last_learned := c.last_learned + δ_data }
 
-theorem compactCfgCompat_relocate {h h' : FullHdr} (δ_in δ_data : BitVec 64)
+public theorem compactCfgCompat_relocate {h h' : FullHdr} (δ_in δ_data : BitVec 64)
     (hc : CompactCfgCompat h h') :
     CompactCfgCompat (relocateFullHdr h δ_in δ_data) (relocateFullHdr h' δ_in δ_data) := by
   refine ⟨?_, hc.mv_le, hc.bva_upd⟩
@@ -808,7 +809,7 @@ private theorem memRel_erase_block {ρ₁ ρ₂ : Placement} (hvp : ValidPair ki
         | n + 3 => omega }
   exact ⟨rf₁, rf₂, hqrem, sep_iff.mpr ⟨bs₂.At p₂, rf₂, hu2, hdj2, rfl, rfl⟩, hmem_rel⟩
 
-theorem memRel_bytesAt_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
+public theorem memRel_bytesAt_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
     {m₁ m₂ : Mem 64} (hm : MemRel kissatRelocCfg ρ₁ ρ₂ m₁ m₂)
     {r : RegionId} (hr : r < kissatRelocCfg.numRegions) {off : Nat} {bs : List UInt8}
     (hoff : off + bs.length ≤ ρ₁.size r)
@@ -853,7 +854,7 @@ theorem memRel_bytesAt_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRe
   exact memRel_erase_block hvp hm hr rfl hoff hget2 hptr
     (sep_iff.mpr ⟨_, rf₁, hu1, hdj1, hm1_at, hqrem⟩)
 
-theorem memRel_bytes_in_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
+public theorem memRel_bytes_in_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
     {m₁ m₂ : Mem 64} (hm : MemRel kissatRelocCfg ρ₁ ρ₂ m₁ m₂)
     {p₁ : BitVec 64} {bs : List UInt8}
     (hlo : (ρ₁.base 0).toNat ≤ p₁.toNat)
@@ -880,7 +881,7 @@ theorem memRel_bytes_in_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatR
     fun _ _ => rfl
   exact memRel_bytesAt_strip hvp hm hr0 hoff hsc (fun h => by cases h) h1
 
-theorem memRel_m6ext_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
+public theorem memRel_m6ext_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
     {m₁ m₂ : Mem 64} (hm : MemRel kissatRelocCfg ρ₁ ρ₂ m₁ m₂)
     {ext : List (BitVec 64)} (hext : ext.length = 288)
     {Q_rem : Mem 64 → Prop}
@@ -922,7 +923,7 @@ theorem memRel_m6ext_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelo
   rw [hb0₁] at h1; rw [hb0₂]
   exact memRel_bytesAt_strip hvp hm hr1 (by omega) hsc hdisj h1
 
-theorem memRel_fullHdr_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
+public theorem memRel_fullHdr_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
     {m₁ m₂ : Mem 64} (hm : MemRel kissatRelocCfg ρ₁ ρ₂ m₁ m₂)
     {hd₁ : FullHdr} {Q_rem : Mem 64 → Prop}
     (h1 : (Eq (hd₁.At (ρ₁.base 1 + 2304#64)) ⋆ Q_rem) m₁) :
@@ -964,7 +965,7 @@ theorem memRel_fullHdr_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRe
   exact memRel_erase_block hvp hm hr1 hlen_eq (by rw [FullHdr.toBytes_length]; exact hsz1)
     hget2 hptr h1
 
-theorem memRel_dimacs_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
+public theorem memRel_dimacs_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
     {m₁ m₂ : Mem 64} (hm : MemRel kissatRelocCfg ρ₁ ρ₂ m₁ m₂)
     {d₁ : KissatDimacs} {Q_rem : Mem 64 → Prop}
     (h1 : (Eq (d₁.At (ρ₁.base 1 + 2304#64)) ⋆ Q_rem) m₁) :
@@ -1118,7 +1119,8 @@ theorem memRel_dimacs_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRel
   exact memRel_erase_block hvp hm hr1 hlen_eq (by rw [KissatDimacs.toBytes_length]; omega)
     hget2 hptr h1'
 
-theorem memRel_array_inRData_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
+public theorem memRel_array_inRData_strip {ρ₁ ρ₂ : Placement}
+    (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
     {m₁ m₂ : Mem 64} (hm : MemRel kissatRelocCfg ρ₁ ρ₂ m₁ m₂)
     {t : Ty} {p₁ : BitVec 64} {xs : List (Val t)}
     (hin : InRData ρ₁ p₁ (t.bytes * xs.length))
@@ -1156,7 +1158,7 @@ theorem memRel_array_inRData_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair ki
     rw [bytesOf_length]; exact hoff
   exact memRel_bytesAt_strip hvp hm hr2 hoff' hsc (fun h => by cases h) h1
 
-theorem memRel_arrSet_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
+public theorem memRel_arrSet_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
     {h₁ : FullHdr} {vs : ArrVals} :
     ∀ (as : List ArrayFieldTag) {m₁ m₂ : Mem 64} {Q_rem : Mem 64 → Prop},
       MemRel kissatRelocCfg ρ₁ ρ₂ m₁ m₂ →
@@ -1192,7 +1194,7 @@ private theorem sep_eq_subst {P Q : Mem 64 → Prop} {r m : Mem 64}
     (h1 : (P ⋆ Eq r) m) (h2 : Q r) : (P ⋆ Q) m :=
   sep_mono_r (fun _ hx => Eq.subst hx h2) h1
 
-theorem memRel_m6Mem_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
+public theorem memRel_m6Mem_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
     {m₁ m₂ : Mem 64} (hm : MemRel kissatRelocCfg ρ₁ ρ₂ m₁ m₂)
     {h₁ : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals} {as : List ArrayFieldTag}
     (hext : ext.length = 288)
@@ -1220,7 +1222,7 @@ theorem memRel_m6Mem_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelo
     sep_eq_subst hm2b hm2c
   exact sep_cast (sep_eq_subst hm2a h2cb) (by ac_rfl)
 
-theorem memRel_swpSched_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
+public theorem memRel_swpSched_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
     {m₁ m₂ : Mem 64} (hm : MemRel kissatRelocCfg ρ₁ ρ₂ m₁ m₂)
     {h₁ : FullHdr} (hswp : SwpSchedInRData ρ₁ h₁)
     {Q_rem : Mem 64 → Prop} (h1 : (swpSchedRegion h₁ ⋆ Q_rem) m₁) :
@@ -1261,7 +1263,7 @@ theorem memRel_swpSched_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatR
     have hr := bytes_to_region hb
     rwa [hbs2] at hr) hm2
 
-theorem memRel_m6SwpMem_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
+public theorem memRel_m6SwpMem_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
     {m₁ m₂ : Mem 64} (hm : MemRel kissatRelocCfg ρ₁ ρ₂ m₁ m₂)
     {h₁ : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals} {as : List ArrayFieldTag}
     (hext : ext.length = 288)
@@ -1287,7 +1289,7 @@ theorem memRel_m6SwpMem_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatR
   refine ⟨rf1b, rf2b, hrem_b, ?_, hmrb⟩
   exact sep_cast (sep_eq_subst hm2a hm2b) (by ac_rfl)
 
-theorem memRel_wmMem_false_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
+public theorem memRel_wmMem_false_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
     {m₁ m₂ : Mem 64} (hm : MemRel kissatRelocCfg ρ₁ ρ₂ m₁ m₂)
     {sw : BitVec 64} {ext : List (BitVec 64)} (hext : ext.length = 288)
     {Q_rem : Mem 64 → Prop}
@@ -1347,7 +1349,7 @@ theorem memRel_wmMem_false_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kiss
   refine ⟨rf1b, rf2b, hrem_b, ?_, hmrb⟩
   exact sep_cast (sep_eq_subst hm2a hm2b) (by ac_rfl)
 
-theorem fullHdr_At_to_d_values (h : FullHdr) (hp : BitVec 64) {m : Mem 64}
+public theorem fullHdr_At_to_d_values (h : FullHdr) (hp : BitVec 64) {m : Mem 64}
     (hm : Eq (h.At hp) m) :
     (Eq (h.d.At hp) ⋆ region (hp + 32#64) 32 ⋆ cell64 (hp + 64#64) h.values ⋆
       region (hp + 72#64) 1080) m := by
@@ -1411,7 +1413,5 @@ theorem fullHdr_At_to_d_values (h : FullHdr) (hp : BitVec 64) {m : Mem 64}
     rw [show (64 + 8 : Nat) = 72 by rfl, hcell] at h2m
     exact sep_mono_r (fun _ hb => by simpa [hlen3] using bytes_to_region hb) h2m
   exact sep_cast hm2 (by ac_rfl)
-
-end
 
 end LeanQbe.T.Examples.Kissat.DetReloc
