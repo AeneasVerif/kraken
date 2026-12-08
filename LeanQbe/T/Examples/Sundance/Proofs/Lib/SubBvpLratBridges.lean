@@ -193,29 +193,15 @@ theorem evalBvNode_ops {prob : SundanceProb} (hwf : ProbDagWf prob) (htyp : Prob
     intro har hop
     rw [har] at hbody
     obtain ⟨c0, c1, hc0, hc1, _, _, _, _, hcases⟩ := hbody
-    rcases hcases with ⟨ho, _, _, _⟩ | ⟨ho, _, _⟩ | ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩ |
-      ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩ | ⟨_, _, h01, h0n⟩
-    · rcases hop with h | h | h <;>
-        (rcases ho with ho | ho | ho | ho <;> (rw [h] at ho; cases ho))
-    · rcases hop with h | h | h <;> (rcases ho with ho | ho <;> (rw [h] at ho; cases ho))
-    · rcases hop with h | h | h <;> (rcases ho with ho | ho | ho <;> (rw [h] at ho; cases ho))
-    · rcases hop with h | h | h <;>
-        (rcases ho with ho | ho | ho | ho <;> (rw [h] at ho; cases ho))
-    · rcases hop with h | h | h <;> (rcases ho with ho | ho | ho <;> (rw [h] at ho; cases ho))
-    · rcases hop with h | h | h <;>
-        (rcases ho with ho | ho | ho | ho <;> (rw [h] at ho; cases ho))
-    · exact ⟨c0, c1, hc0, hc1, h0n, h01.symm.trans h0n⟩
+    rcases hop with h | h | h <;>
+      (rw [h, NodeOp.ofUInt16?_toUInt16] at hcases;
+       exact ⟨c0, c1, hc0, hc1, hcases.2.2, hcases.2.1.symm.trans hcases.2.2⟩)
   refine ⟨?_, ?_, ?_, ?_⟩
   · rintro ⟨har, hop⟩
     rw [har] at hbody
     obtain ⟨c0, hc0, _, _, hcases⟩ := hbody
-    have hcsid : c0.sortId = n.sortId := by
-      rcases hcases with ⟨ho, _, _⟩ | ⟨ho, _, _⟩ | ⟨ho, _, _⟩ | ⟨_, _, hsid⟩ | ⟨ho, _, _⟩
-      · rw [hop] at ho; cases ho
-      · rw [hop] at ho; cases ho
-      · rw [hop] at ho; cases ho
-      · exact hsid
-      · rw [hop] at ho; cases ho
+    rw [hop, NodeOp.ofUInt16?_toUInt16] at hcases
+    have hcsid : c0.sortId = n.sortId := hcases.2
     have ha0Lt : n.a0.toNat < tid := hchLt n.a0.toNat (by simp [dagNodeChildIds, har])
     have hev0 := evalBvNode_of_typed hwf htyp M ρ hwPos hc0 (hcsid ▸ hsr) hbv hsw
     refine ⟨⟨c0, hc0, hcsid⟩, ?_⟩
@@ -300,15 +286,7 @@ theorem evalBoolNode_bv_eq_distinct {prob : SundanceProb} (hwf : ProbDagWf prob)
   have hcsid_of : n.op = NodeOp.eq.toUInt16 ∨ n.op = NodeOp.distinct.toUInt16 →
       c1.sortId = c0.sortId := by
     intro hor
-    rcases hcases with ⟨ho, _, _, _⟩ | ⟨_, hsame, _⟩ | ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩ |
-      ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩
-    · rcases hor with h | h <;> (rcases ho with ho | ho | ho | ho <;> (rw [h] at ho; cases ho))
-    · exact hsame.symm
-    · rcases hor with h | h <;> (rcases ho with ho | ho | ho <;> (rw [h] at ho; cases ho))
-    · rcases hor with h | h <;> (rcases ho with ho | ho | ho | ho <;> (rw [h] at ho; cases ho))
-    · rcases hor with h | h <;> (rcases ho with ho | ho | ho <;> (rw [h] at ho; cases ho))
-    · rcases hor with h | h <;> (rcases ho with ho | ho | ho | ho <;> (rw [h] at ho; cases ho))
-    · rcases hor with h | h <;> (rcases ho with ho | ho | ho <;> (rw [h] at ho; cases ho))
+    rcases hor with h | h <;> (rw [h, NodeOp.ofUInt16?_toUInt16] at hcases; exact hcases.1.symm)
   constructor
   · intro hop
     have hsame := hcsid_of (Or.inl hop)

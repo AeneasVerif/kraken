@@ -736,12 +736,8 @@ theorem probTyped_bv1_child {prob : SundanceProb} (htyp : ProbTyped prob)
   obtain ⟨n', hn', _, _, hbody⟩ := htyp.2 tid hlt
   rw [hnd, Option.some.injEq] at hn'; subst hn'; rw [har] at hbody
   obtain ⟨c0, hc0, _, _, hcases⟩ := hbody
-  rcases hcases with ⟨ho, _, _⟩ | ⟨ho, _, _⟩ | ⟨ho, _, _⟩ | ⟨_, _, hsid⟩ | ⟨ho, _, _⟩
-  · rw [hop] at ho; cases ho
-  · rw [hop] at ho; cases ho
-  · rw [hop] at ho; cases ho
-  · exact ⟨c0, hc0, hsid⟩
-  · rw [hop] at ho; cases ho
+  rw [hop, NodeOp.ofUInt16?_toUInt16] at hcases
+  exact ⟨c0, hc0, hcases.2⟩
 
 theorem probTyped_bv2_children {prob : SundanceProb} (htyp : ProbTyped prob)
     {tid : Nat} {nd : NodeRec} (hnd : prob.nodes[tid]? = some nd)
@@ -756,15 +752,9 @@ theorem probTyped_bv2_children {prob : SundanceProb} (htyp : ProbTyped prob)
   obtain ⟨n', hn', _, _, hbody⟩ := htyp.2 tid hlt
   rw [hnd, Option.some.injEq] at hn'; subst hn'; rw [har] at hbody
   obtain ⟨c0, c1, hc0, hc1, _, _, _, _, hcases⟩ := hbody
-  rcases hcases with ⟨ho, _, _, _⟩ | ⟨ho, _, _⟩ | ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩ |
-    ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩ | ⟨_, _, h01, h0n⟩
-  · rcases hop with h | h | h <;> (rcases ho with ho | ho | ho | ho <;> (rw [h] at ho; cases ho))
-  · rcases hop with h | h | h <;> (rcases ho with ho | ho <;> (rw [h] at ho; cases ho))
-  · rcases hop with h | h | h <;> (rcases ho with ho | ho | ho <;> (rw [h] at ho; cases ho))
-  · rcases hop with h | h | h <;> (rcases ho with ho | ho | ho | ho <;> (rw [h] at ho; cases ho))
-  · rcases hop with h | h | h <;> (rcases ho with ho | ho | ho <;> (rw [h] at ho; cases ho))
-  · rcases hop with h | h | h <;> (rcases ho with ho | ho | ho | ho <;> (rw [h] at ho; cases ho))
-  · exact ⟨c0, c1, hc0, hc1, h0n, h01.symm.trans h0n⟩
+  rcases hop with h | h | h <;>
+    (rw [h, NodeOp.ofUInt16?_toUInt16] at hcases
+     exact ⟨c0, c1, hc0, hc1, hcases.2.2, hcases.2.1.symm.trans hcases.2.2⟩)
 
 private theorem bv_monom_step_neg {prob : SundanceProb} {vmapBytes : List UInt8}
     {nVars w : Nat} {rootTid c m0 m1 tid a0Bv : BitVec 64} {stkWs : List (BitVec 64)} {sp : Nat}

@@ -61,8 +61,20 @@ def validateSpecs : List SpecEntry :=
   , ⟨"sc_validate_cert_nodes", [i64, i64, i64], [i64], scValidateCertNodesSpec, true⟩
   , ⟨"sc_validate_steps", [i64, i64, i64, i64, i64], [i64], scValidateStepsSpec, true⟩
   , ⟨"sc_check_lit_typed", [i64, i64, i64, i64, i64], [i64], scCheckLitTypedSpec, true⟩
+  , ⟨"sc_read_nat_lit", [i64, i64, i64, i64, i64, i64], [i64], scReadNatLitSpec, true⟩
+  , ⟨"sc_check_pool_kinds_eq", [i64, i64, i64, i64, i64, i64], [i64],
+      scCheckPoolKindsEqSpec, true⟩
+  , ⟨"sc_check_pool_sorts_eq", [i64, i64, i64, i64, i64, i64], [i64],
+      scCheckPoolSortsEqSpec, true⟩
+  , ⟨"sc_check_pool_bv_concat", [i64, i64, i64, i64, i64, i64], [i64],
+      scCheckPoolBvConcatSpec, true⟩
   , ⟨"sc_check_binder_pool", [i64, i64, i64, i64, i64, i64], [i64], scCheckBinderPoolSpec, true⟩
   , ⟨"sc_check_dt_tester_sym", [i64, i64, i64, i64], [i64], scCheckDtTesterSymSpec, true⟩
+  , ⟨"sc_check_inline1_typed", [i64, i64, i64, i64, i64, i64], [i64],
+      scCheckInline1TypedSpec, true⟩
+  , ⟨"sc_check_inline2_typed", [i64, i64, i64, i64], [i64], scCheckInline2TypedSpec, true⟩
+  , ⟨"sc_check_pooled_typed", [i64, i64, i64, i64, i64, i64], [i64],
+      scCheckPooledTypedSpec, true⟩
   , ⟨"sc_check_node_typed_one", [i64, i64, i64, i64, i64, i64], [i64],
       scCheckNodeTypedOneSpec, true⟩
   , ⟨"sc_check_prob_typed", [i64, i64], [i64], scCheckProbTypedSpec, true⟩
@@ -94,6 +106,7 @@ def subCcLfkSpecs : List SpecEntry :=
   , ⟨"sc_lit_justifies_eq", [i64, i64, i64, i64, i64, i64], [i64], scLitJustifiesEqSpec, true⟩
   , ⟨"sc_justify_eq", [i64, i64, i64, i64, i64], [i64], scJustifyEqSpec, true⟩
   , ⟨"sc_check_sub_cc", [i64, i64], [i64], scCheckSubCcSpec, true⟩
+  , ⟨"sc_lin_mul_i64", [i64, i64], [i64], scLinMulI64Spec, true⟩
   , ⟨"sc_lin_read_const", [i64, i64, i64, i64, i64, i64], [i64], scLinReadConstSpec, true⟩
   , ⟨"sc_lin_accum_expr", [i64, i64, i64, i64, i64, i64], [i64], scLinAccumExprSpec, true⟩
   , ⟨"sc_match_lfk_atom", [i64, i64, i64, i64, i64, i64], [i64], scMatchLfkAtomSpec, true⟩
@@ -305,29 +318,57 @@ theorem has_sc_check_lit_typed {Γ : Env} (h : Γ.Sat validateSpecs) :
     Γ.Has "sc_check_lit_typed" scCheckLitTypedSpec :=
   sat_has_get h 22 rfl scCheckLitTypedSpec_xfree
 
+theorem has_sc_read_nat_lit {Γ : Env} (h : Γ.Sat validateSpecs) :
+    Γ.Has "sc_read_nat_lit" scReadNatLitSpec :=
+  sat_has_get h 23 rfl scReadNatLitSpec_xfree
+
+theorem has_sc_check_pool_kinds_eq {Γ : Env} (h : Γ.Sat validateSpecs) :
+    Γ.Has "sc_check_pool_kinds_eq" scCheckPoolKindsEqSpec :=
+  sat_has_get h 24 rfl scCheckPoolKindsEqSpec_xfree
+
+theorem has_sc_check_pool_sorts_eq {Γ : Env} (h : Γ.Sat validateSpecs) :
+    Γ.Has "sc_check_pool_sorts_eq" scCheckPoolSortsEqSpec :=
+  sat_has_get h 25 rfl scCheckPoolSortsEqSpec_xfree
+
+theorem has_sc_check_pool_bv_concat {Γ : Env} (h : Γ.Sat validateSpecs) :
+    Γ.Has "sc_check_pool_bv_concat" scCheckPoolBvConcatSpec :=
+  sat_has_get h 26 rfl scCheckPoolBvConcatSpec_xfree
+
 theorem has_sc_check_binder_pool {Γ : Env} (h : Γ.Sat validateSpecs) :
     Γ.Has "sc_check_binder_pool" scCheckBinderPoolSpec :=
-  sat_has_get h 23 rfl scCheckBinderPoolSpec_xfree
+  sat_has_get h 27 rfl scCheckBinderPoolSpec_xfree
 
 theorem has_sc_check_dt_tester_sym {Γ : Env} (h : Γ.Sat validateSpecs) :
     Γ.Has "sc_check_dt_tester_sym" scCheckDtTesterSymSpec :=
-  sat_has_get h 24 rfl scCheckDtTesterSymSpec_xfree
+  sat_has_get h 28 rfl scCheckDtTesterSymSpec_xfree
+
+theorem has_sc_check_inline1_typed {Γ : Env} (h : Γ.Sat validateSpecs) :
+    Γ.Has "sc_check_inline1_typed" scCheckInline1TypedSpec :=
+  sat_has_get h 29 rfl scCheckInline1TypedSpec_xfree
+
+theorem has_sc_check_inline2_typed {Γ : Env} (h : Γ.Sat validateSpecs) :
+    Γ.Has "sc_check_inline2_typed" scCheckInline2TypedSpec :=
+  sat_has_get h 30 rfl scCheckInline2TypedSpec_xfree
+
+theorem has_sc_check_pooled_typed {Γ : Env} (h : Γ.Sat validateSpecs) :
+    Γ.Has "sc_check_pooled_typed" scCheckPooledTypedSpec :=
+  sat_has_get h 31 rfl scCheckPooledTypedSpec_xfree
 
 theorem has_sc_check_node_typed_one {Γ : Env} (h : Γ.Sat validateSpecs) :
     Γ.Has "sc_check_node_typed_one" scCheckNodeTypedOneSpec :=
-  sat_has_get h 25 rfl scCheckNodeTypedOneSpec_xfree
+  sat_has_get h 32 rfl scCheckNodeTypedOneSpec_xfree
 
 theorem has_sc_check_prob_typed {Γ : Env} (h : Γ.Sat validateSpecs) :
     Γ.Has "sc_check_prob_typed" scCheckProbTypedSpec :=
-  sat_has_get h 26 rfl scCheckProbTypedSpec_xfree
+  sat_has_get h 33 rfl scCheckProbTypedSpec_xfree
 
 theorem has_sc_validate_prob' {Γ : Env} (h : Γ.Sat validateSpecs) :
     Γ.Has "sc_validate_prob" scValidateProbSpec :=
-  sat_has_get h 27 rfl scValidateProbSpec_xfree
+  sat_has_get h 34 rfl scValidateProbSpec_xfree
 
 theorem has_sc_validate_cert' {Γ : Env} (h : Γ.Sat validateSpecs) :
     Γ.Has "sc_validate_cert" scValidateCertSpec :=
-  sat_has_get h 28 rfl scValidateCertSpec_xfree
+  sat_has_get h 35 rfl scValidateCertSpec_xfree
 
 -- Rules (0..15)
 theorem has_sc_match_not {Γ : Env} (h : Γ.Sat rulesSpecs) :
@@ -402,45 +443,49 @@ theorem has_sc_justify_eq {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
 theorem has_sc_check_sub_cc' {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
     Γ.Has "sc_check_sub_cc" scCheckSubCcSpec := sat_has_get h 3 rfl scCheckSubCcSpec_xfree
 
+theorem has_sc_lin_mul_i64 {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
+    Γ.Has "sc_lin_mul_i64" scLinMulI64Spec :=
+  sat_has_get h 4 rfl scLinMulI64Spec_xfree
+
 theorem has_sc_lin_read_const {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
     Γ.Has "sc_lin_read_const" scLinReadConstSpec :=
-  sat_has_get h 4 rfl scLinReadConstSpec_xfree
+  sat_has_get h 5 rfl scLinReadConstSpec_xfree
 
 theorem has_sc_lin_accum_expr {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
     Γ.Has "sc_lin_accum_expr" scLinAccumExprSpec :=
-  sat_has_get h 5 rfl scLinAccumExprSpec_xfree
+  sat_has_get h 6 rfl scLinAccumExprSpec_xfree
 
 theorem has_sc_match_lfk_atom {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
     Γ.Has "sc_match_lfk_atom" scMatchLfkAtomSpec :=
-  sat_has_get h 6 rfl scMatchLfkAtomSpec_xfree
+  sat_has_get h 7 rfl scMatchLfkAtomSpec_xfree
 
 theorem has_sc_justify_lfk_hyp {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
     Γ.Has "sc_justify_lfk_hyp" scJustifyLfkHypSpec :=
-  sat_has_get h 7 rfl scJustifyLfkHypSpec_xfree
+  sat_has_get h 8 rfl scJustifyLfkHypSpec_xfree
 
 theorem has_sc_validate_vmap {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
     Γ.Has "sc_validate_vmap" scValidateVmapSpec :=
-  sat_has_get h 8 rfl scValidateVmapSpec_xfree
+  sat_has_get h 9 rfl scValidateVmapSpec_xfree
 
 theorem has_sc_check_ord_edges {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
     Γ.Has "sc_check_ord_edges" scCheckOrdEdgesSpec :=
-  sat_has_get h 9 rfl scCheckOrdEdgesSpec_xfree
+  sat_has_get h 10 rfl scCheckOrdEdgesSpec_xfree
 
 theorem has_sc_check_sub_lfk' {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
     Γ.Has "sc_check_sub_lfk" scCheckSubLfkSpec :=
-  sat_has_get h 10 rfl scCheckSubLfkSpec_xfree
+  sat_has_get h 11 rfl scCheckSubLfkSpec_xfree
 
 theorem has_sc_match_bb_path_bound {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
     Γ.Has "sc_match_bb_path_bound" scMatchBbPathBoundSpec :=
-  sat_has_get h 11 rfl scMatchBbPathBoundSpec_xfree
+  sat_has_get h 12 rfl scMatchBbPathBoundSpec_xfree
 
 theorem has_sc_check_bb_leaf {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
     Γ.Has "sc_check_bb_leaf" scCheckBbLeafSpec :=
-  sat_has_get h 12 rfl scCheckBbLeafSpec_xfree
+  sat_has_get h 13 rfl scCheckBbLeafSpec_xfree
 
 theorem has_sc_check_sub_lia_bb' {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
     Γ.Has "sc_check_sub_lia_bb" scCheckSubLiaBbSpec :=
-  sat_has_get h 13 rfl scCheckSubLiaBbSpec_xfree
+  sat_has_get h 14 rfl scCheckSubLiaBbSpec_xfree
 
 -- SubBvpLrat (0..17)
 theorem has_sc_bv_read_monom {Γ : Env} (h : Γ.Sat subBvpLratSpecs) :

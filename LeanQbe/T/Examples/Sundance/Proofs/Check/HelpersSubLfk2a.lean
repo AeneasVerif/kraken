@@ -119,22 +119,22 @@ private theorem bv64_toInt_lt_pos52 {x : BitVec 64}
   exact Classical.byContradiction fun hle => absurd (hlt.mpr (by omega)) (by rw [h]; decide)
 
 private theorem probTyped_cmp_rhs {prob : SundanceProb} (hwf : ProbDagWf prob)
-    (htyp : ProbTyped prob) {tid : Nat} {n c0 : NodeRec} {sk0 : SortRec} {arithSort : Nat}
+    (htyp : ProbTyped prob) {tid : Nat} {n c0 : NodeRec} {sk0 : SortRec} {isIntAtom : Bool}
     (htid : tid < prob.nodes.size) (hn : prob.nodes[tid]? = some n) (har : n.ar = .inline2)
     (hc0 : prob.nodes[n.a0.toNat]? = some c0) (hsk0 : prob.sorts[c0.sortId.toNat]? = some sk0)
-    (hsk0Eq : sk0.kind = if arithSort = 0 then .int else .real)
-    (hop : (arithSort = 0 ∧
+    (hsk0Eq : sk0.kind = if isIntAtom then .int else .real)
+    (hop : (isIntAtom = true ∧
         (n.op = NodeOp.intLe.toUInt16 ∨ n.op = NodeOp.intLt.toUInt16 ∨
          n.op = NodeOp.intGe.toUInt16 ∨ n.op = NodeOp.intGt.toUInt16 ∨
          n.op = NodeOp.eq.toUInt16)) ∨
-      (arithSort = 1 ∧
+      (isIntAtom = false ∧
         (n.op = NodeOp.realLe.toUInt16 ∨ n.op = NodeOp.realLt.toUInt16 ∨
          n.op = NodeOp.realGe.toUInt16 ∨ n.op = NodeOp.realGt.toUInt16 ∨
          n.op = NodeOp.eq.toUInt16))) :
     n.a0.toNat < prob.nodes.size ∧ n.a1.toNat < prob.nodes.size ∧
     ∃ c1 : NodeRec, prob.nodes[n.a1.toNat]? = some c1 ∧
       ∃ sk1 : SortRec, prob.sorts[c1.sortId.toNat]? = some sk1 ∧
-        sk1.kind = if arithSort = 0 then .int else .real := by
+        sk1.kind = if isIntAtom then .int else .real := by
   have ⟨ha0Lt, ha1Lt⟩ := inline2_children_lt hwf htid hn har
   obtain ⟨n', hn', sr, _, hbody⟩ := htyp.2 tid htid
   rw [hn, Option.some.injEq] at hn'; subst hn'
@@ -145,35 +145,21 @@ private theorem probTyped_cmp_rhs {prob : SundanceProb} (hwf : ProbDagWf prob)
   refine ⟨by omega, by omega, c1, hc1, sk1, hsk1, ?_⟩
   rcases hop with ⟨rfl, hopI⟩ | ⟨rfl, hopR⟩
   · simp only [↓reduceIte] at hsk0Eq ⊢
-    rcases hcases with ⟨ho, _, _, _⟩ | ⟨_, heqS, _⟩ | ⟨ho, _, _, _⟩ | ⟨_, _, h1, _⟩ |
-      ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩
-    · rcases hopI with h | h | h | h | h <;>
-        rcases ho with ho | ho | ho | ho <;> (rw [h] at ho; cases ho)
-    · rw [← heqS, hsk0, Option.some.injEq] at hsk1; subst hsk1; exact hsk0Eq
-    · rcases hopI with h | h | h | h | h <;>
-        rcases ho with ho | ho | ho <;> (rw [h] at ho; cases ho)
-    · exact h1
-    · rcases hopI with h | h | h | h | h <;>
-        rcases ho with ho | ho | ho <;> (rw [h] at ho; cases ho)
-    · rcases hopI with h | h | h | h | h <;>
-        rcases ho with ho | ho | ho | ho <;> (rw [h] at ho; cases ho)
-    · rcases hopI with h | h | h | h | h <;>
-        rcases ho with ho | ho | ho <;> (rw [h] at ho; cases ho)
-  · simp only [show (1 : Nat) ≠ 0 by decide, ↓reduceIte] at hsk0Eq ⊢
-    rcases hcases with ⟨ho, _, _, _⟩ | ⟨_, heqS, _⟩ | ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩ |
-      ⟨ho, _, _, _⟩ | ⟨_, _, h1, _⟩ | ⟨ho, _, _, _⟩
-    · rcases hopR with h | h | h | h | h <;>
-        rcases ho with ho | ho | ho | ho <;> (rw [h] at ho; cases ho)
-    · rw [← heqS, hsk0, Option.some.injEq] at hsk1; subst hsk1; exact hsk0Eq
-    · rcases hopR with h | h | h | h | h <;>
-        rcases ho with ho | ho | ho <;> (rw [h] at ho; cases ho)
-    · rcases hopR with h | h | h | h | h <;>
-        rcases ho with ho | ho | ho | ho <;> (rw [h] at ho; cases ho)
-    · rcases hopR with h | h | h | h | h <;>
-        rcases ho with ho | ho | ho <;> (rw [h] at ho; cases ho)
-    · exact h1
-    · rcases hopR with h | h | h | h | h <;>
-        rcases ho with ho | ho | ho <;> (rw [h] at ho; cases ho)
+    rcases hopI with h | h | h | h | h
+    · rw [h, NodeOp.ofUInt16?_toUInt16] at hcases; exact hcases.2.1
+    · rw [h, NodeOp.ofUInt16?_toUInt16] at hcases; exact hcases.2.1
+    · rw [h, NodeOp.ofUInt16?_toUInt16] at hcases; exact hcases.2.1
+    · rw [h, NodeOp.ofUInt16?_toUInt16] at hcases; exact hcases.2.1
+    · rw [h, NodeOp.ofUInt16?_toUInt16] at hcases
+      rw [← hcases.1, hsk0, Option.some.injEq] at hsk1; subst hsk1; exact hsk0Eq
+  · simp only [Bool.false_eq_true, ↓reduceIte] at hsk0Eq ⊢
+    rcases hopR with h | h | h | h | h
+    · rw [h, NodeOp.ofUInt16?_toUInt16] at hcases; exact hcases.2.1
+    · rw [h, NodeOp.ofUInt16?_toUInt16] at hcases; exact hcases.2.1
+    · rw [h, NodeOp.ofUInt16?_toUInt16] at hcases; exact hcases.2.1
+    · rw [h, NodeOp.ofUInt16?_toUInt16] at hcases; exact hcases.2.1
+    · rw [h, NodeOp.ofUInt16?_toUInt16] at hcases
+      rw [← hcases.1, hsk0, Option.some.injEq] at hsk1; subst hsk1; exact hsk0Eq
 
 private theorem denoteTerms_append_single {α : Type} [Lean.Grind.IntModule α]
     (ctx : Lean.Grind.Linarith.Context α) (ts : List Linarith.LinTerm) (t : Linarith.LinTerm) :
@@ -280,6 +266,23 @@ private theorem wp_ternary_eq0_lfk {Γ : Env} {Q : Post [i64]} {X : XPost} {m : 
     · tactic => simp [show x = 0#64 from by assumption]
     · tactic => simp [show x ≠ 0#64 from by assumption]
 
+private theorem wp_ternary_eq1_lfk {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+    {x vT vF : BitVec 64} {body : Tup Val [i64] → Expr Val Cont [i64]}
+    (h : wp Γ Q X (body (if x = 1#64 then vT else vF, ())) m) :
+    wp Γ Q X
+      (.group (sig := [[i64]])
+        (fun _ => .cons body .nil)
+        fun ⟨J, ⟨⟩⟩ =>
+          .let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var x, Arg.imm 1, ()))
+            fun ⟨c, ⟨⟩⟩ =>
+              .jnz (Arg.var c) (.jump J (Arg.imm vT, ())) (.jump J (Arg.imm vF, ()))) m := by
+  refine wp_join_grp_mem (fun ⟨v, ⟨⟩⟩ => v = if x = 1#64 then vT else vF)
+    (fun ⟨v, ⟨⟩⟩ hv => by subst hv; exact h) fun J hJ => ?_
+  sym =>
+    fsteps_nogrp
+    · tactic => simp [show x = 1#64 from by assumption]
+    · tactic => simp [show x ≠ 1#64 from by assumption]
+
 private theorem wp_fwd_grp3 {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     {Jo : Cont [i64, i64, i64]}
     {body : Tup Cont [[i64, i64, i64]] → Expr Val Cont [i64]}
@@ -338,13 +341,13 @@ private theorem wp_lin_accum_at {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem
     (hrootLt : rootTid.toNat < prob.nodes.size)
     (hrootK : ∃ rn, prob.nodes[rootTid.toNat]? = some rn ∧
       ∃ rsr, prob.sorts[rn.sortId.toNat]? = some rsr ∧
-        rsr.kind = if arithSort = 0 then .int else .real)
+        ArithSortKindOk arithSort rsr.kind)
     (hvmapOk : ∀ v, 1 ≤ v → v < nVars →
       let vt := (rd32Bs vmapBytes (4 * (1 + v))).toNat
       vt < prob.nodes.size ∧
       ∃ vn, prob.nodes[vt]? = some vn ∧
       ∃ vsr, prob.sorts[vn.sortId.toNat]? = some vsr ∧
-        vsr.kind = if arithSort = 0 then .int else .real)
+        ArithSortKindOk arithSort vsr.kind)
     (haccB : ∀ v < nVars, -0x10000000000000 < (accWs.getD v 0#64).toInt ∧
       (accWs.getD v 0#64).toInt < 0x10000000000000)
     (hk : ∀ (rc : BitVec 64) (accWs' : List (BitVec 64)) (m' : Mem 64),
@@ -386,21 +389,21 @@ private theorem wp_lin_accum_at {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem
 
 /-! ## 2. `sc_match_lfk_atom_wp` -/
 
-private def MatchAtomRelOk (prob : SundanceProb) (atomTid : BitVec 64) (neg arithSort : Nat)
-    (st : Tup Val [i64, i64, i64]) : Prop :=
+private def MatchAtomRelOk (prob : SundanceProb) (atomTid : BitVec 64) (neg : Nat)
+    (isIntAtom : Bool) (st : Tup Val [i64, i64, i64]) : Prop :=
   let (rel, a, b, ()) := st
   rel.toNat ≤ 2 ∧ a.toNat < prob.nodes.size ∧ b.toNat < prob.nodes.size ∧
   (∃ na, prob.nodes[a.toNat]? = some na ∧
     ∃ sra, prob.sorts[na.sortId.toNat]? = some sra ∧
-      sra.kind = if arithSort = 0 then .int else .real) ∧
+      sra.kind = if isIntAtom then .int else .real) ∧
   (∃ nb, prob.nodes[b.toNat]? = some nb ∧
     ∃ srb, prob.sorts[nb.sortId.toNat]? = some srb ∧
-      srb.kind = if arithSort = 0 then .int else .real) ∧
+      srb.kind = if isIntAtom then .int else .real) ∧
   ∀ (M : Model (probToSig prob)) (ρ : VarEnv M),
     let _ : RealField M.R := M.realField
     (if neg = 0 then evalBoolNode (probToDag prob) M ρ (UInt32.ofNat atomTid.toNat)
      else ¬ evalBoolNode (probToDag prob) M ρ (UInt32.ofNat atomTid.toNat)) →
-    if arithSort = 0 then
+    if isIntAtom then
       (rel.toNat = 0 ∧ evalIntNode prob M ρ a.toNat ≤ evalIntNode prob M ρ b.toNat) ∨
       (rel.toNat = 1 ∧ evalIntNode prob M ρ a.toNat < evalIntNode prob M ρ b.toNat) ∨
       (rel.toNat = 2 ∧ evalIntNode prob M ρ a.toNat = evalIntNode prob M ρ b.toNat)
@@ -444,7 +447,8 @@ private def MatchSubInv (prob : SundanceProb)
       else
         evalLinAcc (mkLfkRealCtx prob M ρ vmap nVars) (accWs.map BitVec.toInt) nVars +
           Linarith.denoteTerms (mkLfkRealCtx prob M ρ vmap nVars) (h.terms.take j.toNat) =
-        evalRealNode prob M ρ aBv.toNat - evalRealNode prob M ρ bBv.toNat
+        (if tight = 1 then (1 : M.R) else 0) +
+          evalRealNode prob M ρ aBv.toNat - evalRealNode prob M ρ bBv.toNat
 
 private theorem wp_match_lfk_atom_check_zero {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 64}
     {prob : SundanceProb} {probBytes vmapBytes hypBytes : List UInt8}
@@ -466,7 +470,8 @@ private theorem wp_match_lfk_atom_check_zero {Γ : Env} {Q : Post [i64]} {X : XP
         else
           evalLinAcc (mkLfkRealCtx prob M ρ vmap nVars) (accWs.map BitVec.toInt) nVars +
             Linarith.denoteTerms (mkLfkRealCtx prob M ρ vmap nVars) h.terms =
-          evalRealNode prob M ρ aBv.toNat - evalRealNode prob M ρ bBv.toNat)
+          (if tight = 1 then (1 : M.R) else 0) +
+            evalRealNode prob M ρ aBv.toNat - evalRealNode prob M ρ bBv.toNat)
     (hret0 : Q (0#64, ()) ml)
     (hret1 : (∀ (M : Model (probToSig prob)) (ρ : VarEnv M),
         let _ : RealField M.R := M.realField
@@ -477,7 +482,8 @@ private theorem wp_match_lfk_atom_check_zero {Γ : Env} {Q : Post [i64]} {X : XP
               evalIntNode prob M ρ aBv.toNat - evalIntNode prob M ρ bBv.toNat
         else
           Linarith.denoteTerms (mkLfkRealCtx prob M ρ vmap nVars) h.terms =
-            evalRealNode prob M ρ aBv.toNat - evalRealNode prob M ρ bBv.toNat) →
+            (if tight = 1 then (1 : M.R) else 0) +
+              evalRealNode prob M ρ aBv.toNat - evalRealNode prob M ρ bBv.toNat) →
       Q (1#64, ()) ml) :
     wp Γ Q X
       (.group (sig := [[i64]])
@@ -576,7 +582,8 @@ private theorem wp_match_lfk_atom_sub_loop {Γ : Env} {Q : Post [i64]} {X : XPos
               evalIntNode prob M ρ aBv.toNat - evalIntNode prob M ρ bBv.toNat
         else
           evalLinAcc (mkLfkRealCtx prob M ρ vmap nVars) (accWs.map BitVec.toInt) nVars =
-            evalRealNode prob M ρ aBv.toNat - evalRealNode prob M ρ bBv.toNat)
+            (if tight = 1 then (1 : M.R) else 0) +
+              evalRealNode prob M ρ aBv.toNat - evalRealNode prob M ρ bBv.toNat)
     (hret0_any : ∀ (accWs' : List (BitVec 64)) (m' : Mem 64), accWs'.length = nVars →
       (bytes probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆ bytes hypPtr hypBytes ⋆
         array (t := i64) scratchPtr accWs' ⋆
@@ -597,7 +604,8 @@ private theorem wp_match_lfk_atom_sub_loop {Γ : Env} {Q : Post [i64]} {X : XPos
          else
            evalLinAcc (mkLfkRealCtx prob M ρ vmap nVars) (accWs'.map BitVec.toInt) nVars +
              Linarith.denoteTerms (mkLfkRealCtx prob M ρ vmap nVars) h.terms =
-           evalRealNode prob M ρ aBv.toNat - evalRealNode prob M ρ bBv.toNat) →
+           (if tight = 1 then (1 : M.R) else 0) +
+             evalRealNode prob M ρ aBv.toNat - evalRealNode prob M ρ bBv.toNat) →
       wp Γ Q X afterSub m') :
     wp Γ Q X
       (.group (sig := [[i64]])
@@ -782,19 +790,20 @@ private theorem wp_match_lfk_atom_tail {Γ : Env} {Q : Post [i64]} {X : XPost} {
     (hAcc : Γ.Has "sc_lin_accum_expr" scLinAccumExprSpec)
     {prob : SundanceProb} {probBytes vmapBytes hypBytes : List UInt8}
     {probPtr vmapPtr hypPtr scratchPtr atomTid relBv aBv bBv tightBv nvBv asBv : BitVec 64}
-    {neg arithSort nVars : Nat} {R : Mem 64 → Prop}
+    {neg arithSort nVars : Nat} {isIntAtom : Bool} {R : Mem 64 → Prop}
     (hprob : decodeProbBytes? probBytes = some prob) (hwf : ProbDagWf prob) (htyp : ProbTyped prob)
     (hnvPos : 0 < nVars) (hnvLe : nVars ≤ 4097) (hasLe : arithSort ≤ 1)
     (hnvEq : nvBv.toNat = nVars) (hasEq : asBv.toNat = arithSort)
+    (has0_int : arithSort = 0 → isIntAtom = true)
     (hvmLen : vmapBytes.length = 4 * (1 + nVars))
-    (htight01 : tightBv = 0#64 ∨ (tightBv = 1#64 ∧ arithSort = 0))
+    (htight01 : tightBv = 0#64 ∨ (tightBv = 1#64 ∧ isIntAtom = true))
     (hvmapOk : ∀ v, 1 ≤ v → v < nVars →
       let vt := (rd32Bs vmapBytes (4 * (1 + v))).toNat
       vt < prob.nodes.size ∧
       ∃ vn, prob.nodes[vt]? = some vn ∧
       ∃ vsr, prob.sorts[vn.sortId.toNat]? = some vsr ∧
-        vsr.kind = if arithSort = 0 then .int else .real)
-    (hRelOk : MatchAtomRelOk prob atomTid neg arithSort (relBv, aBv, bBv, ()))
+        ArithSortKindOk arithSort vsr.kind)
+    (hRelOk : MatchAtomRelOk prob atomTid neg isIntAtom (relBv, aBv, bBv, ()))
     (hm : (bytes probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆ bytes hypPtr hypBytes ⋆
       region scratchPtr (8 * nVars + 1024) ⋆ R) m)
     (hret0_arr : ∀ (accWs' : List (BitVec 64)) (m' : Mem 64), accWs'.length = nVars →
@@ -818,7 +827,8 @@ private theorem wp_match_lfk_atom_tail {Γ : Env} {Q : Post [i64]} {X : XPost} {
                evalIntNode prob M ρ aBv.toNat - evalIntNode prob M ρ bBv.toNat
          else
            evalLinAcc (mkLfkRealCtx prob M ρ vmap nVars) (acc3.map BitVec.toInt) nVars =
-             evalRealNode prob M ρ aBv.toNat - evalRealNode prob M ρ bBv.toNat) →
+             (if tightBv.toNat = 1 then (1 : M.R) else 0) +
+               evalRealNode prob M ρ aBv.toNat - evalRealNode prob M ρ bBv.toNat) →
       wp Γ Q X afterB ml3) :
     wp Γ Q X
       (.group (sig := [[i64]])
@@ -919,7 +929,8 @@ private theorem wp_match_lfk_atom_tail {Γ : Env} {Q : Post [i64]} {X : XPost} {
               evalLinAcc (mkLfkIntCtx prob M ρ vmap nVars) (acc1.map BitVec.toInt) nVars =
                 if tightBv.toNat = 1 then 1 else 0
             else
-              evalLinAcc (mkLfkRealCtx prob M ρ vmap nVars) (acc1.map BitVec.toInt) nVars = 0)
+              evalLinAcc (mkLfkRealCtx prob M ρ vmap nVars) (acc1.map BitVec.toInt) nVars =
+                if tightBv.toNat = 1 then 1 else 0)
         ?_ ?_
       · rintro ⟨⟩ ml1 ⟨acc1, hacc1Len, hm1, hacc1B, hacc1Ev⟩
         have hnvs := bv64_pack32_toNat (a := nvBv) (b := asBv) (by omega) (by omega)
@@ -927,6 +938,22 @@ private theorem wp_match_lfk_atom_tail {Γ : Env} {Q : Post [i64]} {X : XPost} {
           rw [← hnvEq]; exact hnvs.1
         have hnvsHi : (nvBv ||| (asBv <<< (32 : BitVec 64))).toNat / 2 ^ 32 = arithSort := by
           rw [← hasEq]; exact hnvs.2
+        have hka : ∃ na, prob.nodes[aBv.toNat]? = some na ∧
+            ∃ sra, prob.sorts[na.sortId.toNat]? = some sra ∧
+              ArithSortKindOk arithSort sra.kind := by
+          obtain ⟨na, hna, sra, hsra, hk⟩ := hRelOk.2.2.2.1
+          refine ⟨na, hna, sra, hsra, ?_⟩
+          by_cases ha0 : arithSort = 0
+          · have hi := has0_int ha0; simp [ArithSortKindOk, ha0, hi] at hk ⊢; exact hk
+          · cases isIntAtom <;> simp [ArithSortKindOk, ha0] at hk ⊢ <;> simp [hk]
+        have hkb : ∃ nb, prob.nodes[bBv.toNat]? = some nb ∧
+            ∃ srb, prob.sorts[nb.sortId.toNat]? = some srb ∧
+              ArithSortKindOk arithSort srb.kind := by
+          obtain ⟨nb, hnb, srb, hsrb, hk⟩ := hRelOk.2.2.2.2.1
+          refine ⟨nb, hnb, srb, hsrb, ?_⟩
+          by_cases ha0 : arithSort = 0
+          · have hi := has0_int ha0; simp [ArithSortKindOk, ha0, hi] at hk ⊢; exact hk
+          · cases isIntAtom <;> simp [ArithSortKindOk, ha0] at hk ⊢ <;> simp [hk]
         sym =>
           fsteps_nogrp
           ftactic =>
@@ -935,7 +962,7 @@ private theorem wp_match_lfk_atom_tail {Γ : Env} {Q : Post [i64]} {X : XPost} {
                 region (scratchPtr + BitVec.ofNat 64 (8 * nVars)) 1024 ⋆
                 (bytes hypPtr hypBytes ⋆ R)) ml1 := by framecalc using hm1
             refine wp_lin_accum_at hAcc hm1' hprob hwf htyp hnvsLo hnvsHi hnvPos hnvLe hasLe
-              hvmLen hacc1Len hRelOk.2.1 hRelOk.2.2.2.1 hvmapOk hacc1B
+              hvmLen hacc1Len hRelOk.2.1 hka hvmapOk hacc1B
               fun ra acc2 ml2 hra01 hacc2Len hm2 hraOk => ?_
             have hm2' : (bytes probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆
                 bytes hypPtr hypBytes ⋆ array (t := i64) scratchPtr acc2 ⋆
@@ -947,7 +974,7 @@ private theorem wp_match_lfk_atom_tail {Γ : Env} {Q : Post [i64]} {X : XPost} {
           fsteps_nogrp
           ftactic =>
             refine wp_lin_accum_at hAcc hm2 hprob hwf htyp hnvsLo hnvsHi hnvPos hnvLe hasLe
-              hvmLen hacc2Len hRelOk.2.2.1 hRelOk.2.2.2.2.1 hvmapOk hacc2B
+              hvmLen hacc2Len hRelOk.2.2.1 hkb hvmapOk hacc2B
               fun rb acc3 ml3 hrb01 hacc3Len hm3 hrbOk => ?_
             have hm3' : (bytes probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆
                 bytes hypPtr hypBytes ⋆ array (t := i64) scratchPtr acc3 ⋆
@@ -965,14 +992,15 @@ private theorem wp_match_lfk_atom_tail {Γ : Env} {Q : Post [i64]} {X : XPost} {
                         evalIntNode prob M ρ aBv.toNat - evalIntNode prob M ρ bBv.toNat
                   else
                     evalLinAcc (mkLfkRealCtx prob M ρ vmap nVars) (acc3.map BitVec.toInt) nVars =
-                      evalRealNode prob M ρ aBv.toNat - evalRealNode prob M ρ bBv.toNat := by
+                      (if tightBv.toNat = 1 then (1 : M.R) else 0) +
+                        evalRealNode prob M ρ aBv.toNat - evalRealNode prob M ρ bBv.toNat := by
               intro M ρ
               have h1 := hacc1Ev M ρ; have h2 := hacc2Ev M ρ; have h3 := hacc3Ev M ρ
               dsimp only at h1 h2 h3 ⊢
               by_cases has0 : arithSort = 0 <;> simp only [has0, ↓reduceIte] at h1 h2 h3 ⊢
               · rw [h3, h2, h1]; change _ + (1 : Int) * _ + (-1 : Int) * _ = _; omega
               · letI : RealField M.R := M.realField
-                rw [h3, h2, h1, Lean.Grind.AddCommMonoid.zero_add,
+                rw [h3, h2, h1,
                   show BitVec.toInt (1 : BitVec 64) = 1 from rfl,
                   show BitVec.toInt (-1 : BitVec 64) = -1 from rfl,
                   Lean.Grind.IntModule.one_zsmul, Lean.Grind.IntModule.neg_zsmul,
@@ -999,9 +1027,8 @@ private theorem wp_match_lfk_atom_tail {Γ : Env} {Q : Post [i64]} {X : XPost} {
                 have hti : (1#64 : BitVec 64).toNat = 1 := rfl
                 by_cases has0 : arithSort = 0 <;> simp only [has0, ↓reduceIte, hti]
                 · rw [evalLinAcc_set_tight _ hnvPos haccZLen haccZZ, lfk_ctx0_int]
-                · rcases htight01 with h0 | ⟨_, ha0⟩
-                  · exact absurd (ht1.symm.trans h0) (by decide)
-                  · exact absurd ha0 has0
+                · letI : RealField M.R := M.realField
+                  rw [evalLinAcc_set_tight _ hnvPos haccZLen haccZZ, lfk_ctx0_real]
           · tactic =>
               have htNe : tightBv ≠ 1#64 := by assumption
               have ht0 : tightBv.toNat = 0 := by
@@ -1025,46 +1052,45 @@ private theorem wp_match_lfk_atom_tail {Γ : Env} {Q : Post [i64]} {X : XPost} {
 
 private theorem cmp_branch_rel_ok {prob : SundanceProb} (hwf : ProbDagWf prob)
     (htyp : ProbTyped prob) {atomTid lhsBv rhsBv : BitVec 64} {n c0 : NodeRec} {sk0 : SortRec}
-    {neg arithSort : Nat}
+    {neg : Nat} {isIntAtom : Bool}
     (hsz : prob.nodes.size < 2 ^ 32)
     (htid : atomTid.toNat < prob.nodes.size) (hn : prob.nodes[atomTid.toNat]? = some n)
     (har : n.ar = .inline2) (hlhs : lhsBv.toNat = n.a0.toNat) (hrhs : rhsBv.toNat = n.a1.toNat)
     (hc0 : prob.nodes[n.a0.toNat]? = some c0) (hsk0 : prob.sorts[c0.sortId.toNat]? = some sk0)
-    (hsk0Eq : sk0.kind = if arithSort = 0 then .int else .real)
-    (hasLe : arithSort ≤ 1) :
-    ((if arithSort = 0 then n.op = NodeOp.intLe.toUInt16 else n.op = NodeOp.realLe.toUInt16) →
-      (neg = 0 → MatchAtomRelOk prob atomTid neg arithSort (0#64, lhsBv, rhsBv, ())) ∧
-      (neg ≠ 0 → MatchAtomRelOk prob atomTid neg arithSort (1#64, rhsBv, lhsBv, ()))) ∧
-    ((if arithSort = 0 then n.op = NodeOp.intLt.toUInt16 else n.op = NodeOp.realLt.toUInt16) →
-      (neg = 0 → MatchAtomRelOk prob atomTid neg arithSort (1#64, lhsBv, rhsBv, ())) ∧
-      (neg ≠ 0 → MatchAtomRelOk prob atomTid neg arithSort (0#64, rhsBv, lhsBv, ()))) ∧
-    ((if arithSort = 0 then n.op = NodeOp.intGe.toUInt16 else n.op = NodeOp.realGe.toUInt16) →
-      (neg = 0 → MatchAtomRelOk prob atomTid neg arithSort (0#64, rhsBv, lhsBv, ())) ∧
-      (neg ≠ 0 → MatchAtomRelOk prob atomTid neg arithSort (1#64, lhsBv, rhsBv, ()))) ∧
-    ((if arithSort = 0 then n.op = NodeOp.intGt.toUInt16 else n.op = NodeOp.realGt.toUInt16) →
-      (neg = 0 → MatchAtomRelOk prob atomTid neg arithSort (1#64, rhsBv, lhsBv, ())) ∧
-      (neg ≠ 0 → MatchAtomRelOk prob atomTid neg arithSort (0#64, lhsBv, rhsBv, ()))) ∧
+    (hsk0Eq : sk0.kind = if isIntAtom then .int else .real) :
+    ((if isIntAtom then n.op = NodeOp.intLe.toUInt16 else n.op = NodeOp.realLe.toUInt16) →
+      (neg = 0 → MatchAtomRelOk prob atomTid neg isIntAtom (0#64, lhsBv, rhsBv, ())) ∧
+      (neg ≠ 0 → MatchAtomRelOk prob atomTid neg isIntAtom (1#64, rhsBv, lhsBv, ()))) ∧
+    ((if isIntAtom then n.op = NodeOp.intLt.toUInt16 else n.op = NodeOp.realLt.toUInt16) →
+      (neg = 0 → MatchAtomRelOk prob atomTid neg isIntAtom (1#64, lhsBv, rhsBv, ())) ∧
+      (neg ≠ 0 → MatchAtomRelOk prob atomTid neg isIntAtom (0#64, rhsBv, lhsBv, ()))) ∧
+    ((if isIntAtom then n.op = NodeOp.intGe.toUInt16 else n.op = NodeOp.realGe.toUInt16) →
+      (neg = 0 → MatchAtomRelOk prob atomTid neg isIntAtom (0#64, rhsBv, lhsBv, ())) ∧
+      (neg ≠ 0 → MatchAtomRelOk prob atomTid neg isIntAtom (1#64, lhsBv, rhsBv, ()))) ∧
+    ((if isIntAtom then n.op = NodeOp.intGt.toUInt16 else n.op = NodeOp.realGt.toUInt16) →
+      (neg = 0 → MatchAtomRelOk prob atomTid neg isIntAtom (1#64, rhsBv, lhsBv, ())) ∧
+      (neg ≠ 0 → MatchAtomRelOk prob atomTid neg isIntAtom (0#64, lhsBv, rhsBv, ()))) ∧
     (n.op = NodeOp.eq.toUInt16 → neg = 0 →
-      MatchAtomRelOk prob atomTid neg arithSort (2#64, lhsBv, rhsBv, ())) := by
+      MatchAtomRelOk prob atomTid neg isIntAtom (2#64, lhsBv, rhsBv, ())) := by
   have hatU : (UInt32.ofNat atomTid.toNat).toNat = atomTid.toNat :=
     u32_ofNat_toNat (by omega)
   have hnU : prob.nodes[(UInt32.ofNat atomTid.toNat).toNat]? = some n := by rwa [hatU]
   have mkKids : ∀
-      (hop : (arithSort = 0 ∧
+      (hop : (isIntAtom = true ∧
         (n.op = NodeOp.intLe.toUInt16 ∨ n.op = NodeOp.intLt.toUInt16 ∨
          n.op = NodeOp.intGe.toUInt16 ∨ n.op = NodeOp.intGt.toUInt16 ∨
          n.op = NodeOp.eq.toUInt16)) ∨
-      (arithSort = 1 ∧
+      (isIntAtom = false ∧
         (n.op = NodeOp.realLe.toUInt16 ∨ n.op = NodeOp.realLt.toUInt16 ∨
          n.op = NodeOp.realGe.toUInt16 ∨ n.op = NodeOp.realGt.toUInt16 ∨
          n.op = NodeOp.eq.toUInt16))),
       lhsBv.toNat < prob.nodes.size ∧ rhsBv.toNat < prob.nodes.size ∧
       (∃ na, prob.nodes[lhsBv.toNat]? = some na ∧
         ∃ sra, prob.sorts[na.sortId.toNat]? = some sra ∧
-          sra.kind = if arithSort = 0 then .int else .real) ∧
+          sra.kind = if isIntAtom then .int else .real) ∧
       (∃ nb, prob.nodes[rhsBv.toNat]? = some nb ∧
         ∃ srb, prob.sorts[nb.sortId.toNat]? = some srb ∧
-          srb.kind = if arithSort = 0 then .int else .real) := by
+          srb.kind = if isIntAtom then .int else .real) := by
     intro hop
     obtain ⟨hl, hr, c1, hc1, sk1, hsk1, hsk1Eq⟩ :=
       probTyped_cmp_rhs hwf htyp htid hn har hc0 hsk0 hsk0Eq hop
@@ -1073,135 +1099,149 @@ private theorem cmp_branch_rel_ok {prob : SundanceProb} (hwf : ProbDagWf prob)
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · intro hop
     have hK := mkKids (by
-      by_cases has0 : arithSort = 0 <;> simp only [has0, ↓reduceIte] at hop
-      · exact Or.inl ⟨has0, Or.inl hop⟩
-      · exact Or.inr ⟨by omega, Or.inl hop⟩)
+      cases isIntAtom <;> simp only [Bool.false_eq_true, ↓reduceIte] at hop
+      · exact Or.inr ⟨rfl, Or.inl hop⟩
+      · exact Or.inl ⟨rfl, Or.inl hop⟩)
     refine ⟨fun hneg0 => ⟨by decide, hK.1, hK.2.1, hK.2.2.1, hK.2.2.2, fun M ρ hA => ?_⟩,
             fun hneg1 => ⟨by decide, hK.2.1, hK.1, hK.2.2.2, hK.2.2.1, fun M ρ hA => ?_⟩⟩
     · simp only [hneg0, ↓reduceIte] at hA
-      by_cases has0 : arithSort = 0 <;> simp only [has0, ↓reduceIte] at hop hsk0Eq ⊢
-      · have hiff := (evalBoolNode_int_cmp hwf htyp M ρ hnU har hc0 hsk0 hsk0Eq).1 hop
-        exact Or.inl ⟨rfl, by rw [hlhs, hrhs]; exact hiff.mp hA⟩
+      cases isIntAtom <;> simp only [Bool.false_eq_true, ↓reduceIte] at hop hsk0Eq ⊢
       · letI : RealField M.R := M.realField
         have hiff := (evalBoolNode_real_cmp hwf htyp M ρ hnU har hc0 hsk0 hsk0Eq).1 hop
         exact Or.inl ⟨rfl, by rw [hlhs, hrhs]; exact hiff.mp hA⟩
-    · simp only [hneg1, ↓reduceIte] at hA
-      by_cases has0 : arithSort = 0 <;> simp only [has0, ↓reduceIte] at hop hsk0Eq ⊢
       · have hiff := (evalBoolNode_int_cmp hwf htyp M ρ hnU har hc0 hsk0 hsk0Eq).1 hop
-        have hnot : ¬ (evalIntNode prob M ρ n.a0.toNat ≤ evalIntNode prob M ρ n.a1.toNat) :=
-          fun h => hA (hiff.mpr h)
-        exact Or.inr (Or.inl ⟨rfl, by rw [hlhs, hrhs]; omega⟩)
+        exact Or.inl ⟨rfl, by rw [hlhs, hrhs]; exact hiff.mp hA⟩
+    · simp only [hneg1, ↓reduceIte] at hA
+      cases isIntAtom <;> simp only [Bool.false_eq_true, ↓reduceIte] at hop hsk0Eq ⊢
       · letI : RealField M.R := M.realField
         have hiff := (evalBoolNode_real_cmp hwf htyp M ρ hnU har hc0 hsk0 hsk0Eq).1 hop
         have hnot : ¬ (evalRealNode prob M ρ n.a0.toNat ≤ evalRealNode prob M ρ n.a1.toNat) :=
           fun h => hA (hiff.mpr h)
         exact Or.inr (Or.inl ⟨rfl, by rw [hlhs, hrhs]; exact Std.not_le.mp hnot⟩)
+      · have hiff := (evalBoolNode_int_cmp hwf htyp M ρ hnU har hc0 hsk0 hsk0Eq).1 hop
+        have hnot : ¬ (evalIntNode prob M ρ n.a0.toNat ≤ evalIntNode prob M ρ n.a1.toNat) :=
+          fun h => hA (hiff.mpr h)
+        exact Or.inr (Or.inl ⟨rfl, by rw [hlhs, hrhs]; omega⟩)
   · intro hop
     have hK := mkKids (by
-      by_cases has0 : arithSort = 0 <;> simp only [has0, ↓reduceIte] at hop
-      · exact Or.inl ⟨has0, Or.inr (Or.inl hop)⟩
-      · exact Or.inr ⟨by omega, Or.inr (Or.inl hop)⟩)
+      cases isIntAtom <;> simp only [Bool.false_eq_true, ↓reduceIte] at hop
+      · exact Or.inr ⟨rfl, Or.inr (Or.inl hop)⟩
+      · exact Or.inl ⟨rfl, Or.inr (Or.inl hop)⟩)
     refine ⟨fun hneg0 => ⟨by decide, hK.1, hK.2.1, hK.2.2.1, hK.2.2.2, fun M ρ hA => ?_⟩,
             fun hneg1 => ⟨by decide, hK.2.1, hK.1, hK.2.2.2, hK.2.2.1, fun M ρ hA => ?_⟩⟩
     · simp only [hneg0, ↓reduceIte] at hA
-      by_cases has0 : arithSort = 0 <;> simp only [has0, ↓reduceIte] at hop hsk0Eq ⊢
-      · have hiff := (evalBoolNode_int_cmp hwf htyp M ρ hnU har hc0 hsk0 hsk0Eq).2.1 hop
-        exact Or.inr (Or.inl ⟨rfl, by rw [hlhs, hrhs]; exact hiff.mp hA⟩)
+      cases isIntAtom <;> simp only [Bool.false_eq_true, ↓reduceIte] at hop hsk0Eq ⊢
       · letI : RealField M.R := M.realField
         have hiff := (evalBoolNode_real_cmp hwf htyp M ρ hnU har hc0 hsk0 hsk0Eq).2.1 hop
         exact Or.inr (Or.inl ⟨rfl, by rw [hlhs, hrhs]; exact hiff.mp hA⟩)
-    · simp only [hneg1, ↓reduceIte] at hA
-      by_cases has0 : arithSort = 0 <;> simp only [has0, ↓reduceIte] at hop hsk0Eq ⊢
       · have hiff := (evalBoolNode_int_cmp hwf htyp M ρ hnU har hc0 hsk0 hsk0Eq).2.1 hop
-        have hnot : ¬ (evalIntNode prob M ρ n.a0.toNat < evalIntNode prob M ρ n.a1.toNat) :=
-          fun h => hA (hiff.mpr h)
-        exact Or.inl ⟨rfl, by rw [hlhs, hrhs]; omega⟩
+        exact Or.inr (Or.inl ⟨rfl, by rw [hlhs, hrhs]; exact hiff.mp hA⟩)
+    · simp only [hneg1, ↓reduceIte] at hA
+      cases isIntAtom <;> simp only [Bool.false_eq_true, ↓reduceIte] at hop hsk0Eq ⊢
       · letI : RealField M.R := M.realField
         have hiff := (evalBoolNode_real_cmp hwf htyp M ρ hnU har hc0 hsk0 hsk0Eq).2.1 hop
         have hnot : ¬ (evalRealNode prob M ρ n.a0.toNat < evalRealNode prob M ρ n.a1.toNat) :=
           fun h => hA (hiff.mpr h)
         exact Or.inl ⟨rfl, by rw [hlhs, hrhs]; exact Std.not_lt.mp hnot⟩
+      · have hiff := (evalBoolNode_int_cmp hwf htyp M ρ hnU har hc0 hsk0 hsk0Eq).2.1 hop
+        have hnot : ¬ (evalIntNode prob M ρ n.a0.toNat < evalIntNode prob M ρ n.a1.toNat) :=
+          fun h => hA (hiff.mpr h)
+        exact Or.inl ⟨rfl, by rw [hlhs, hrhs]; omega⟩
   · intro hop
     have hK := mkKids (by
-      by_cases has0 : arithSort = 0 <;> simp only [has0, ↓reduceIte] at hop
-      · exact Or.inl ⟨has0, Or.inr (Or.inr (Or.inl hop))⟩
-      · exact Or.inr ⟨by omega, Or.inr (Or.inr (Or.inl hop))⟩)
+      cases isIntAtom <;> simp only [Bool.false_eq_true, ↓reduceIte] at hop
+      · exact Or.inr ⟨rfl, Or.inr (Or.inr (Or.inl hop))⟩
+      · exact Or.inl ⟨rfl, Or.inr (Or.inr (Or.inl hop))⟩)
     refine ⟨fun hneg0 => ⟨by decide, hK.2.1, hK.1, hK.2.2.2, hK.2.2.1, fun M ρ hA => ?_⟩,
             fun hneg1 => ⟨by decide, hK.1, hK.2.1, hK.2.2.1, hK.2.2.2, fun M ρ hA => ?_⟩⟩
     · simp only [hneg0, ↓reduceIte] at hA
-      by_cases has0 : arithSort = 0 <;> simp only [has0, ↓reduceIte] at hop hsk0Eq ⊢
-      · have hiff := (evalBoolNode_int_cmp hwf htyp M ρ hnU har hc0 hsk0 hsk0Eq).2.2.1 hop
-        exact Or.inl ⟨rfl, by rw [hlhs, hrhs]; exact hiff.mp hA⟩
+      cases isIntAtom <;> simp only [Bool.false_eq_true, ↓reduceIte] at hop hsk0Eq ⊢
       · letI : RealField M.R := M.realField
         have hiff := (evalBoolNode_real_cmp hwf htyp M ρ hnU har hc0 hsk0 hsk0Eq).2.2.1 hop
         exact Or.inl ⟨rfl, by rw [hlhs, hrhs]; exact hiff.mp hA⟩
-    · simp only [hneg1, ↓reduceIte] at hA
-      by_cases has0 : arithSort = 0 <;> simp only [has0, ↓reduceIte] at hop hsk0Eq ⊢
       · have hiff := (evalBoolNode_int_cmp hwf htyp M ρ hnU har hc0 hsk0 hsk0Eq).2.2.1 hop
-        have hnot : ¬ (evalIntNode prob M ρ n.a1.toNat ≤ evalIntNode prob M ρ n.a0.toNat) :=
-          fun h => hA (hiff.mpr h)
-        exact Or.inr (Or.inl ⟨rfl, by rw [hlhs, hrhs]; omega⟩)
+        exact Or.inl ⟨rfl, by rw [hlhs, hrhs]; exact hiff.mp hA⟩
+    · simp only [hneg1, ↓reduceIte] at hA
+      cases isIntAtom <;> simp only [Bool.false_eq_true, ↓reduceIte] at hop hsk0Eq ⊢
       · letI : RealField M.R := M.realField
         have hiff := (evalBoolNode_real_cmp hwf htyp M ρ hnU har hc0 hsk0 hsk0Eq).2.2.1 hop
         have hnot : ¬ (evalRealNode prob M ρ n.a1.toNat ≤ evalRealNode prob M ρ n.a0.toNat) :=
           fun h => hA (hiff.mpr h)
         exact Or.inr (Or.inl ⟨rfl, by rw [hlhs, hrhs]; exact Std.not_le.mp hnot⟩)
+      · have hiff := (evalBoolNode_int_cmp hwf htyp M ρ hnU har hc0 hsk0 hsk0Eq).2.2.1 hop
+        have hnot : ¬ (evalIntNode prob M ρ n.a1.toNat ≤ evalIntNode prob M ρ n.a0.toNat) :=
+          fun h => hA (hiff.mpr h)
+        exact Or.inr (Or.inl ⟨rfl, by rw [hlhs, hrhs]; omega⟩)
   · intro hop
     have hK := mkKids (by
-      by_cases has0 : arithSort = 0 <;> simp only [has0, ↓reduceIte] at hop
-      · exact Or.inl ⟨has0, Or.inr (Or.inr (Or.inr (Or.inl hop)))⟩
-      · exact Or.inr ⟨by omega, Or.inr (Or.inr (Or.inr (Or.inl hop)))⟩)
+      cases isIntAtom <;> simp only [Bool.false_eq_true, ↓reduceIte] at hop
+      · exact Or.inr ⟨rfl, Or.inr (Or.inr (Or.inr (Or.inl hop)))⟩
+      · exact Or.inl ⟨rfl, Or.inr (Or.inr (Or.inr (Or.inl hop)))⟩)
     refine ⟨fun hneg0 => ⟨by decide, hK.2.1, hK.1, hK.2.2.2, hK.2.2.1, fun M ρ hA => ?_⟩,
             fun hneg1 => ⟨by decide, hK.1, hK.2.1, hK.2.2.1, hK.2.2.2, fun M ρ hA => ?_⟩⟩
     · simp only [hneg0, ↓reduceIte] at hA
-      by_cases has0 : arithSort = 0 <;> simp only [has0, ↓reduceIte] at hop hsk0Eq ⊢
-      · have hiff := (evalBoolNode_int_cmp hwf htyp M ρ hnU har hc0 hsk0 hsk0Eq).2.2.2.1 hop
-        exact Or.inr (Or.inl ⟨rfl, by rw [hlhs, hrhs]; exact hiff.mp hA⟩)
+      cases isIntAtom <;> simp only [Bool.false_eq_true, ↓reduceIte] at hop hsk0Eq ⊢
       · letI : RealField M.R := M.realField
         have hiff := (evalBoolNode_real_cmp hwf htyp M ρ hnU har hc0 hsk0 hsk0Eq).2.2.2.1 hop
         exact Or.inr (Or.inl ⟨rfl, by rw [hlhs, hrhs]; exact hiff.mp hA⟩)
-    · simp only [hneg1, ↓reduceIte] at hA
-      by_cases has0 : arithSort = 0 <;> simp only [has0, ↓reduceIte] at hop hsk0Eq ⊢
       · have hiff := (evalBoolNode_int_cmp hwf htyp M ρ hnU har hc0 hsk0 hsk0Eq).2.2.2.1 hop
-        have hnot : ¬ (evalIntNode prob M ρ n.a1.toNat < evalIntNode prob M ρ n.a0.toNat) :=
-          fun h => hA (hiff.mpr h)
-        exact Or.inl ⟨rfl, by rw [hlhs, hrhs]; omega⟩
+        exact Or.inr (Or.inl ⟨rfl, by rw [hlhs, hrhs]; exact hiff.mp hA⟩)
+    · simp only [hneg1, ↓reduceIte] at hA
+      cases isIntAtom <;> simp only [Bool.false_eq_true, ↓reduceIte] at hop hsk0Eq ⊢
       · letI : RealField M.R := M.realField
         have hiff := (evalBoolNode_real_cmp hwf htyp M ρ hnU har hc0 hsk0 hsk0Eq).2.2.2.1 hop
         have hnot : ¬ (evalRealNode prob M ρ n.a1.toNat < evalRealNode prob M ρ n.a0.toNat) :=
           fun h => hA (hiff.mpr h)
         exact Or.inl ⟨rfl, by rw [hlhs, hrhs]; exact Std.not_lt.mp hnot⟩
+      · have hiff := (evalBoolNode_int_cmp hwf htyp M ρ hnU har hc0 hsk0 hsk0Eq).2.2.2.1 hop
+        have hnot : ¬ (evalIntNode prob M ρ n.a1.toNat < evalIntNode prob M ρ n.a0.toNat) :=
+          fun h => hA (hiff.mpr h)
+        exact Or.inl ⟨rfl, by rw [hlhs, hrhs]; omega⟩
   · intro hop hneg0
     have hK := mkKids (by
-      by_cases has0 : arithSort = 0
-      · exact Or.inl ⟨has0, Or.inr (Or.inr (Or.inr (Or.inr hop)))⟩
-      · exact Or.inr ⟨by omega, Or.inr (Or.inr (Or.inr (Or.inr hop)))⟩)
+      cases isIntAtom
+      · exact Or.inr ⟨rfl, Or.inr (Or.inr (Or.inr (Or.inr hop)))⟩
+      · exact Or.inl ⟨rfl, Or.inr (Or.inr (Or.inr (Or.inr hop)))⟩)
     refine ⟨by decide, hK.1, hK.2.1, hK.2.2.1, hK.2.2.2, fun M ρ hA => ?_⟩
     simp only [hneg0, ↓reduceIte] at hA
-    by_cases has0 : arithSort = 0 <;> simp only [has0, ↓reduceIte] at hsk0Eq ⊢
-    · have hiff := (evalBoolNode_int_cmp hwf htyp M ρ hnU har hc0 hsk0 hsk0Eq).2.2.2.2 hop
-      exact Or.inr (Or.inr ⟨rfl, by rw [hlhs, hrhs]; exact hiff.mp hA⟩)
+    cases isIntAtom <;> simp only [Bool.false_eq_true, ↓reduceIte] at hsk0Eq ⊢
     · letI : RealField M.R := M.realField
       have hiff := (evalBoolNode_real_cmp hwf htyp M ρ hnU har hc0 hsk0 hsk0Eq).2.2.2.2 hop
       exact Or.inr (Or.inr ⟨rfl, by rw [hlhs, hrhs]; exact hiff.mp hA⟩)
+    · have hiff := (evalBoolNode_int_cmp hwf htyp M ρ hnU har hc0 hsk0 hsk0Eq).2.2.2.2 hop
+      exact Or.inr (Or.inr ⟨rfl, by rw [hlhs, hrhs]; exact hiff.mp hA⟩)
 
-private theorem op_eq_of_ternary_lfk {asBv opBv : BitVec 64} {arithSort : Nat}
+private theorem op_eq_of_ternary_lfk {isIntBv opBv : BitVec 64} {isIntAtom : Bool}
     {nd : NodeRec} {opI opR : NodeOp}
-    (hasEq : asBv.toNat = arithSort) (hopE : opBv.toNat = nd.op.toNat)
-    (hEq : opBv = if asBv = 0#64 then BitVec.ofNat 64 opI.toUInt16.toNat
+    (hiiEq : isIntBv = 1#64 ↔ isIntAtom = true) (hopE : opBv.toNat = nd.op.toNat)
+    (hEq : opBv = if isIntBv = 1#64 then BitVec.ofNat 64 opI.toUInt16.toNat
                   else BitVec.ofNat 64 opR.toUInt16.toNat) :
-    if arithSort = 0 then nd.op = opI.toUInt16 else nd.op = opR.toUInt16 := by
-  by_cases has0 : arithSort = 0 <;> simp only [has0, ↓reduceIte]
-  · have h0 : asBv = 0#64 := BitVec.eq_of_toNat_eq (by rw [hasEq, has0]; rfl)
-    simp only [h0, ↓reduceIte] at hEq
-    exact u16_eq_of_toNat (by
-      rw [← hopE, hEq, BitVec.toNat_ofNat]
-      exact Nat.mod_eq_of_lt (Nat.lt_trans opI.toUInt16.toBitVec.isLt (by decide)))
-  · have hne : asBv ≠ 0#64 := fun h => has0 (by rw [← hasEq, h]; rfl)
+    if isIntAtom then nd.op = opI.toUInt16 else nd.op = opR.toUInt16 := by
+  cases isIntAtom <;> simp only [Bool.false_eq_true, ↓reduceIte]
+  · have hne : isIntBv ≠ 1#64 := fun h => Bool.false_ne_true (hiiEq.mp h)
     simp only [hne, ↓reduceIte] at hEq
     exact u16_eq_of_toNat (by
       rw [← hopE, hEq, BitVec.toNat_ofNat]
       exact Nat.mod_eq_of_lt (Nat.lt_trans opR.toUInt16.toBitVec.isLt (by decide)))
+  · have h1 : isIntBv = 1#64 := hiiEq.mpr rfl
+    simp only [h1, ↓reduceIte] at hEq
+    exact u16_eq_of_toNat (by
+      rw [← hopE, hEq, BitVec.toNat_ofNat]
+      exact Nat.mod_eq_of_lt (Nat.lt_trans opI.toUInt16.toBitVec.isLt (by decide)))
+
+private theorem wp_cmp_neg_jump {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+    {negBv rT aT bT rF aF bF : BitVec 64} {J : Cont [i64, i64, i64]}
+    (hT : negBv = 0#64 → J (rT, aT, bT, ()) m)
+    (hF : negBv ≠ 0#64 → J (rF, aF, bF, ()) m) :
+    wp Γ Q X (.let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (Arg.var negBv, Arg.imm 0, ()))
+      fun ⟨c, ⟨⟩⟩ =>
+        .jnz (Arg.var c)
+          (.jump J (Arg.imm rT, Arg.var aT, Arg.var bT, ()))
+          (.jump J (Arg.imm rF, Arg.var aF, Arg.var bF, ()))) m := by
+  sym =>
+    fsteps_nogrp
+    · tactic => exact hT (by assumption)
+    · tactic => exact hF (by assumption)
 
 theorem sc_match_lfk_atom_wp (Γ : Env)
     (hRd32 : Γ.Has "sc_rd32" scRd32Spec)
@@ -1232,15 +1272,11 @@ theorem sc_match_lfk_atom_wp (Γ : Env)
         (bytes probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆ bytes hypPtr hypBytes ⋆ R)) m' :=
       acc_and_stk_to_region hnvLe hlen (by framecalc using hm')
     exact hQ 0#64 m' (Or.inl rfl) (by framecalc using hreg) (fun h => absurd h (by decide))
-  have hpbEx : ∃ Rpb, (bytes probPtr probBytes ⋆ Rpb) mem := ⟨_, by framecalc using hm⟩
-  obtain ⟨Rpb, hpbMem⟩ := hpbEx
-  have hhbEx : ∃ Rhb, (bytes hypPtr hypBytes ⋆ Rhb) mem := ⟨_, by framecalc using hm⟩
-  obtain ⟨Rhb, hhbMem⟩ := hhbEx
-  let neg0 := negAndSort.toNat % 2
-  let arithSort := (negAndSort.toNat / 2) % 2
+  obtain ⟨Rpb, hpbMem⟩ : ∃ Rpb, (bytes probPtr probBytes ⋆ Rpb) mem := ⟨_, by framecalc using hm⟩
+  obtain ⟨Rhb, hhbMem⟩ : ∃ Rhb, (bytes hypPtr hypBytes ⋆ Rhb) mem := ⟨_, by framecalc using hm⟩
+  let neg0 := negAndSort.toNat % 2; let arithSort := (negAndSort.toNat / 2) % 2
   let nVars := negAndSort.toNat / 2 ^ 32
-  have hasLe : arithSort ≤ 1 := by omega
-  have hneg0Le : neg0 ≤ 1 := by omega
+  have ⟨hasLe, hneg0Le⟩ : arithSort ≤ 1 ∧ neg0 ≤ 1 := by omega
   obtain ⟨hkDec, hterms⟩ := linHypFromBytes_unpack hhDec hntLt
   have htermsLen : h.terms.length = (rd64Bs hypBytes 0).toNat / 256 := by
     rw [hterms, List.length_map, List.length_range]
@@ -1334,7 +1370,6 @@ theorem sc_match_lfk_atom_wp (Γ : Env)
         generalize hgsid : rd32Bv64 probBytes (nodeOff + lhsBv * 16 + 12).toNat = lsidBv
         change (rd32Bv64 probBytes (nodeOff + lhsBv * 16 + 12).toNat).toNat = _ at hlsidE
         rw [hgsid] at hlsidE; clear hgsid
-        refine wp_ternary_eq0_lfk (vT := 1#64) (vF := 2#64) ?_
         have hs4 := bv64_add_mul16_add_toNat_fast (b := sortOff) (i := lsidBv) (k := 4#64)
           (by change sortOff.toNat + 16 * lsidBv.toNat + 4 < 2 ^ 64
               rw [hsoEq, hlsidE]; omega)
@@ -1348,238 +1383,291 @@ theorem sc_match_lfk_atom_wp (Γ : Env)
         generalize hgsk : rd32Bv64 probBytes (sortOff + lsidBv * 16 + 4).toNat = skBv
         change (rd32Bv64 probBytes (sortOff + lsidBv * 16 + 4).toNat).toNat = _ at hskE
         rw [hgsk] at hskE; clear hgsk
-      fsteps_nogrp
-      all_goals ftactic => try exact hret0
-      ftactic =>
         have hasBvEq : ((negAndSort >>> (1 : BitVec 64)) &&& 1#64).toNat = arithSort :=
           bv64_shr1_and1_toNat negAndSort
         have hnvBvEq : (negAndSort >>> (32 : BitVec 64)).toNat = nVars :=
           bv64_shr32_toNat' negAndSort
-        have hsk0Eq : sk0.kind = if arithSort = 0 then .int else .real := by
-          have hskEqBv : skBv = if (negAndSort >>> (1 : BitVec 64)) &&& 1#64 = 0#64
-              then 1#64 else 2#64 := by assumption
-          by_cases has0 : arithSort = 0 <;> simp only [has0, ↓reduceIte]
-          · have h0 : (negAndSort >>> (1 : BitVec 64)) &&& 1#64 = 0#64 :=
-              BitVec.eq_of_toNat_eq (by rw [hasBvEq, has0]; rfl)
-            simp only [h0, ↓reduceIte] at hskEqBv
-            exact (sortKind_eq_of_u32_eq (by rw [← hskE, hskEqBv]; rfl)).1 rfl
-          · have hne : (negAndSort >>> (1 : BitVec 64)) &&& 1#64 ≠ 0#64 := fun h =>
-              has0 (by rw [← hasBvEq, h]; rfl)
-            simp only [hne, ↓reduceIte] at hskEqBv
-            exact (sortKind_eq_of_u32_eq (by rw [← hskE, hskEqBv]; rfl)).2 rfl
-        refine wp_rd64_imm hRd64 hhbMem hhLen60 (by change 0 + 8 ≤ _; omega) ?_
-        have hhdrR := rd64Bv64_eq_rd64Bs_of_off hypBytes (0 : BitVec 64) 0 rfl
-        generalize hghh : rd64Bv64 hypBytes (0 : BitVec 64).toNat = hhdrBv
-        rw [hghh] at hhdrR; clear hghh
-      fsteps_nogrp
-      ftactic =>
-        refine wp_ternary_eq0_lfk (vT := 41#64) (vF := 58#64) ?_
-        refine wp_ternary_eq0_lfk (vT := 42#64) (vF := 59#64) ?_
-        refine wp_ternary_eq0_lfk (vT := 43#64) (vF := 60#64) ?_
-        refine wp_ternary_eq0_lfk (vT := 44#64) (vF := 61#64) ?_
-        have hkindEq : (hhdrBv &&& 255#64).toNat = (rd64Bs hypBytes 0).toNat % 256 := by
-          rw [bv64_and_ff_toNat, hhdrR]; rfl
-        have hntEq : (hhdrBv >>> (8 : BitVec 64)).toNat = h.terms.length := by
-          rw [bv64_shr8_toNat, hhdrR, htermsLen]; rfl
-        refine wp_join_grp_mem
-          (MatchAtomRelOk prob atBv negBv.toNat arithSort) ?_ ?_
-      · tactic =>
-          rintro ⟨relBv, aBv, bBv, ⟨⟩⟩ hRelOk
-          have hkindC := decodeKind_cases hkDec
-          refine wp_join_grp_mem (fun (tightBv, ()) =>
-            (tightBv = 0#64 ∨ (tightBv = 1#64 ∧ arithSort = 0)) ∧
-            ((h.kind = .le ∧ ((relBv.toNat = 1 ∧ tightBv.toNat = 1) ∨
-                ((relBv.toNat = 0 ∨ relBv.toNat = 2) ∧ tightBv.toNat = 0))) ∨
-             (h.kind = .lt ∧ relBv.toNat = 1 ∧ tightBv.toNat = 0) ∨
-             (h.kind = .eq ∧ relBv.toNat = 2 ∧ tightBv.toNat = 0))) ?_ ?_
-          · rintro ⟨tightBv, ⟨⟩⟩ ⟨htight01, htightOk⟩
-            refine wp_match_lfk_atom_tail hAcc hprob hwf htyp hnvPos hnvLe hasLe
-              hnvBvEq hasBvEq hvmLen htight01 hvmapOk hRelOk hm hret0_arr
-              fun acc3 ml3 hacc3Len hm3' hacc3B hsum3 => ?_
-            refine wp_match_lfk_atom_sub_loop hRd64 hnvLe hnvBvEq hacc3Len hhLen' hhLen60
-              hntEq (by rw [htermsLen]; exact hntLt) (by rw [htermsLen]; exact hterms)
-              hm3' hacc3B hsum3 hret0_arr fun acc4 ml4 hacc4Len hm4 hsum4 => ?_
-            refine wp_match_lfk_atom_check_zero hnvLe hnvBvEq hacc4Len hm4 hsum4
-              (hret0_arr acc4 ml4 hacc4Len hm4) fun hdenAll => ?_
-            have hreg4 : (region scratchPtr (8 * nVars + 1024) ⋆
-                (bytes probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆
-                  bytes hypPtr hypBytes ⋆ R)) ml4 :=
-              acc_and_stk_to_region hnvLe hacc4Len (by framecalc using hm4)
-            refine hQ 1#64 ml4 (Or.inr rfl) (by framecalc using hreg4) fun _ M ρ hAtom => ?_
-            have hrel := hRelOk.2.2.2.2.2 M ρ (hnegImpl M ρ hAtom)
-            have hden := hdenAll M ρ
-            have hη : (⟨h.kind, h.terms⟩ : Linarith.LinHyp) = h := by cases h; rfl
-            dsimp only at hrel hden ⊢
-            change if arithSort = 0 then _ else _
-            by_cases has0 : arithSort = 0 <;> simp only [has0, ↓reduceIte] at hrel hden ⊢
-            · rw [← hη]; exact lfk_atom_holds_of_acc_zero_int hrel htightOk hden
-            · letI : RealField M.R := M.realField
-              have ht0 : tightBv.toNat = 0 := by
-                rcases htight01 with rfl | ⟨_, h0⟩
-                · rfl
-                · exact absurd h0 has0
-              have hmatchR : (h.kind = .le ∧ (relBv.toNat = 0 ∨ relBv.toNat = 2)) ∨
-                  (h.kind = .lt ∧ relBv.toNat = 1) ∨ (h.kind = .eq ∧ relBv.toNat = 2) := by
-                rcases htightOk with ⟨hk, ⟨_, ht1⟩ | ⟨hr02, _⟩⟩ | ⟨hk, hr1, _⟩ | ⟨hk, hr2, _⟩
-                · omega
-                · exact Or.inl ⟨hk, hr02⟩
-                · exact Or.inr (Or.inl ⟨hk, hr1⟩)
-                · exact Or.inr (Or.inr ⟨hk, hr2⟩)
-              rw [← hη]; exact lfk_atom_holds_of_acc_zero_real hrel hmatchR hden
-          · rintro Jt0 hJt0
-            refine wp_let_cmp_eq_imm_split (fun hk0 => ?_) (fun _ => ?_)
-            · have hkLe : h.kind = .le := hkindC.1 (by
-                have h0 := congrArg BitVec.toNat hk0
-                rw [← hkindEq]; exact h0)
-              refine wp_join_grp_mem (fun (v, ()) =>
-                (v = 0#64 ∨ (v = 1#64 ∧ arithSort = 0)) ∧
-                ((h.kind = .le ∧ ((relBv.toNat = 1 ∧ v.toNat = 1) ∨
-                    ((relBv.toNat = 0 ∨ relBv.toNat = 2) ∧ v.toNat = 0))) ∨
-                 (h.kind = .lt ∧ relBv.toNat = 1 ∧ v.toNat = 0) ∨
-                 (h.kind = .eq ∧ relBv.toNat = 2 ∧ v.toNat = 0)))
-                (fun xs h' => by simp only [wp]; exact hJt0 xs h') fun Jt0' hJt0' => ?_
-              refine wp_join_grp_mem (fun _ => True) ?_ ?_
-              · rintro ⟨⟩ _
+        refine wp_join_grp_mem (fun _ =>
+          ArithSortKindOk arithSort sk0.kind ∧ (skBv = 1#64 ∨ skBv = 2#64)) ?_ ?_
+      · ftactic =>
+          rintro _ ⟨hskOk, hsk12⟩
+          refine wp_ternary_eq1_lfk (vT := 1#64) (vF := 0#64) ?_
+          let isIntBv : BitVec 64 := if skBv = 1#64 then 1#64 else 0#64
+          let isIntAtom : Bool := decide (skBv = 1#64)
+          have hiiEq : isIntBv = 1#64 ↔ isIntAtom = true := by
+            by_cases h1 : skBv = 1#64 <;> simp [isIntBv, isIntAtom, h1]
+          have hsk0Eq : sk0.kind = if isIntAtom then .int else .real := by
+            rcases hsk12 with h1 | h2
+            · simp [isIntAtom, h1]
+              exact (sortKind_eq_of_u32_eq (by rw [← hskE, h1]; rfl)).1 rfl
+            · have hne : skBv ≠ 1#64 := by rw [h2]; decide
+              simp [isIntAtom, hne]
+              exact (sortKind_eq_of_u32_eq (by rw [← hskE, h2]; rfl)).2 rfl
+          have has0_int : arithSort = 0 → isIntAtom = true := by
+            intro ha0; simp [ArithSortKindOk, ha0] at hskOk
+            have h1 : skBv = 1#64 := BitVec.eq_of_toNat_eq (by rw [hskE, hskOk]; rfl)
+            simp [isIntAtom, h1]
+          refine wp_rd64_imm hRd64 hhbMem hhLen60 (by change 0 + 8 ≤ _; omega) ?_
+          have hhdrR := rd64Bv64_eq_rd64Bs_of_off hypBytes (0 : BitVec 64) 0 rfl
+          generalize hghh : rd64Bv64 hypBytes (0 : BitVec 64).toNat = hhdrBv
+          rw [hghh] at hhdrR; clear hghh
+        fsteps_nogrp
+        ftactic =>
+          refine wp_ternary_eq1_lfk (vT := 41#64) (vF := 58#64) ?_
+          refine wp_ternary_eq1_lfk (vT := 42#64) (vF := 59#64) ?_
+          refine wp_ternary_eq1_lfk (vT := 43#64) (vF := 60#64) ?_
+          refine wp_ternary_eq1_lfk (vT := 44#64) (vF := 61#64) ?_
+          have hkindEq : (hhdrBv &&& 255#64).toNat = (rd64Bs hypBytes 0).toNat % 256 := by
+            rw [bv64_and_ff_toNat, hhdrR]; rfl
+          have hntEq : (hhdrBv >>> (8 : BitVec 64)).toNat = h.terms.length := by
+            rw [bv64_shr8_toNat, hhdrR, htermsLen]; rfl
+          refine wp_join_grp_mem
+            (MatchAtomRelOk prob atBv negBv.toNat isIntAtom) ?_ ?_
+        · tactic =>
+            rintro ⟨relBv, aBv, bBv, ⟨⟩⟩ hRelOk
+            have hkindC := decodeKind_cases hkDec
+            refine wp_join_grp_mem (fun (tightBv, ()) =>
+              (tightBv = 0#64 ∨ (tightBv = 1#64 ∧ isIntAtom = true)) ∧
+              ((h.kind = .le ∧ ((relBv.toNat = 1 ∧ tightBv.toNat = 1) ∨
+                  ((relBv.toNat = 0 ∨ relBv.toNat = 2) ∧ tightBv.toNat = 0))) ∨
+               (h.kind = .lt ∧ relBv.toNat = 1 ∧ tightBv.toNat = 0) ∨
+               (h.kind = .eq ∧ relBv.toNat = 2 ∧ tightBv.toNat = 0))) ?_ ?_
+            · rintro ⟨tightBv, ⟨⟩⟩ ⟨htight01, htightOk⟩
+              refine wp_match_lfk_atom_tail hAcc hprob hwf htyp hnvPos hnvLe hasLe
+                hnvBvEq hasBvEq has0_int hvmLen htight01 hvmapOk hRelOk hm hret0_arr
+                fun acc3 ml3 hacc3Len hm3' hacc3B hsum3 => ?_
+              refine wp_match_lfk_atom_sub_loop hRd64 hnvLe hnvBvEq hacc3Len hhLen' hhLen60
+                hntEq (by rw [htermsLen]; exact hntLt) (by rw [htermsLen]; exact hterms)
+                hm3' hacc3B hsum3 hret0_arr fun acc4 ml4 hacc4Len hm4 hsum4 => ?_
+              refine wp_match_lfk_atom_check_zero hnvLe hnvBvEq hacc4Len hm4 hsum4
+                (hret0_arr acc4 ml4 hacc4Len hm4) fun hdenAll => ?_
+              have hreg4 : (region scratchPtr (8 * nVars + 1024) ⋆
+                  (bytes probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆
+                    bytes hypPtr hypBytes ⋆ R)) ml4 :=
+                acc_and_stk_to_region hnvLe hacc4Len (by framecalc using hm4)
+              refine hQ 1#64 ml4 (Or.inr rfl) (by framecalc using hreg4) fun _ M ρ hAtom => ?_
+              have hrel := hRelOk.2.2.2.2.2 M ρ (hnegImpl M ρ hAtom)
+              have hden := hdenAll M ρ
+              have hη : (⟨h.kind, h.terms⟩ : Linarith.LinHyp) = h := by cases h; rfl
+              dsimp only at hrel hden ⊢
+              change if arithSort = 0 then _ else _
+              by_cases has0 : arithSort = 0 <;> simp only [has0, ↓reduceIte] at hden ⊢
+              · have hi := has0_int has0; simp only [hi, ↓reduceIte] at hrel
+                rw [← hη]; exact lfk_atom_holds_of_acc_zero_int hrel htightOk hden
+              · letI : RealField M.R := M.realField
+                cases hi : isIntAtom <;> simp only [hi, Bool.false_eq_true, ↓reduceIte] at hrel
+                · have ht0 : tightBv.toNat = 0 := by
+                    rcases htight01 with rfl | ⟨_, htrue⟩
+                    · rfl
+                    · rw [hi] at htrue; cases htrue
+                  simp only [ht0, show (0 : Nat) ≠ 1 by decide, ↓reduceIte,
+                    Lean.Grind.AddCommMonoid.zero_add] at hden
+                  have hmatchR : (h.kind = .le ∧ (relBv.toNat = 0 ∨ relBv.toNat = 2)) ∨
+                      (h.kind = .lt ∧ relBv.toNat = 1) ∨ (h.kind = .eq ∧ relBv.toNat = 2) := by
+                    rcases htightOk with ⟨hk, ⟨_, ht1⟩ | ⟨hr02, _⟩⟩ | ⟨hk, hr1, _⟩ | ⟨hk, hr2, _⟩
+                    · omega
+                    · exact Or.inl ⟨hk, hr02⟩
+                    · exact Or.inr (Or.inl ⟨hk, hr1⟩)
+                    · exact Or.inr (Or.inr ⟨hk, hr2⟩)
+                  rw [← hη]; exact lfk_atom_holds_of_acc_zero_real hrel hmatchR hden
+                · obtain ⟨na, hna, sra, hsra, hka⟩ := hRelOk.2.2.2.1
+                  obtain ⟨nb, hnb, srb, hsrb, hkb⟩ := hRelOk.2.2.2.2.1
+                  simp only [hi, ↓reduceIte] at hka hkb
+                  have hea := evalRealNode_of_typed_int hwf htyp M ρ hna hsra hka
+                  have heb := evalRealNode_of_typed_int hwf htyp M ρ hnb hsrb hkb
+                  have hrelR_all :
+                      (relBv.toNat = 0 ∧
+                        evalRealNode prob M ρ aBv.toNat ≤ evalRealNode prob M ρ bBv.toNat) ∨
+                      (relBv.toNat = 1 ∧
+                        evalRealNode prob M ρ aBv.toNat < evalRealNode prob M ρ bBv.toNat) ∨
+                      (relBv.toNat = 2 ∧
+                        evalRealNode prob M ρ aBv.toNat = evalRealNode prob M ρ bBv.toNat) := by
+                    rw [hea, heb]
+                    rcases hrel with ⟨h0, hle⟩ | ⟨h1, hlt⟩ | ⟨h2, heq⟩
+                    · exact Or.inl ⟨h0, RealField.ofInt_le_iff.mpr hle⟩
+                    · exact Or.inr (Or.inl ⟨h1, Std.not_le.mp fun hle => by
+                        have := RealField.ofInt_le_iff.mp hle; omega⟩)
+                    · exact Or.inr (Or.inr ⟨h2, congrArg RealField.ofInt heq⟩)
+                  rcases htightOk with
+                    ⟨hk, ⟨hr1, ht1⟩ | ⟨hr02, ht0⟩⟩ | ⟨hk, hr1, ht0⟩ | ⟨hk, hr2, ht0⟩
+                  · have hltZ :
+                        evalIntNode prob M ρ aBv.toNat < evalIntNode prob M ρ bBv.toNat := by
+                      rcases hrel with ⟨h0, _⟩ | ⟨_, hlt⟩ | ⟨h2, _⟩
+                      · omega
+                      · exact hlt
+                      · omega
+                    simp only [ht1, ↓reduceIte, hea, heb] at hden
+                    rw [← hη, hk]; exact lfk_atom_holds_of_acc_zero_real_tight hltZ hden
+                  · simp only [ht0, show (0 : Nat) ≠ 1 by decide, ↓reduceIte,
+                      Lean.Grind.AddCommMonoid.zero_add] at hden
+                    rw [← hη]
+                    exact lfk_atom_holds_of_acc_zero_real hrelR_all (Or.inl ⟨hk, hr02⟩) hden
+                  · simp only [ht0, show (0 : Nat) ≠ 1 by decide, ↓reduceIte,
+                      Lean.Grind.AddCommMonoid.zero_add] at hden
+                    rw [← hη]
+                    exact lfk_atom_holds_of_acc_zero_real hrelR_all (Or.inr (Or.inl ⟨hk, hr1⟩)) hden
+                  · simp only [ht0, show (0 : Nat) ≠ 1 by decide, ↓reduceIte,
+                      Lean.Grind.AddCommMonoid.zero_add] at hden
+                    rw [← hη]
+                    exact lfk_atom_holds_of_acc_zero_real hrelR_all (Or.inr (Or.inr ⟨hk, hr2⟩)) hden
+            · rintro Jt0 hJt0
+              refine wp_let_cmp_eq_imm_split (fun hk0 => ?_) (fun _ => ?_)
+              · have hkLe : h.kind = .le := hkindC.1 (by
+                  have h0 := congrArg BitVec.toNat hk0
+                  rw [← hkindEq]; exact h0)
+                refine wp_join_grp_mem (fun (v, ()) =>
+                  (v = 0#64 ∨ (v = 1#64 ∧ isIntAtom = true)) ∧
+                  ((h.kind = .le ∧ ((relBv.toNat = 1 ∧ v.toNat = 1) ∨
+                      ((relBv.toNat = 0 ∨ relBv.toNat = 2) ∧ v.toNat = 0))) ∨
+                   (h.kind = .lt ∧ relBv.toNat = 1 ∧ v.toNat = 0) ∨
+                   (h.kind = .eq ∧ relBv.toNat = 2 ∧ v.toNat = 0)))
+                  (fun xs h' => by simp only [wp]; exact hJt0 xs h') fun Jt0' hJt0' => ?_
+                refine wp_join_grp_mem (fun _ => True) ?_ ?_
+                · rintro ⟨⟩ _
+                  sym =>
+                    fsteps_nogrp
+                    all_goals ftactic => try exact hret0
+                    · tactic =>
+                        have hr2 : relBv.toNat = 2 := by
+                          have h2 : relBv = 2#64 := by assumption
+                          rw [h2]; rfl
+                        exact ⟨Or.inl rfl, Or.inl ⟨hkLe, Or.inr ⟨Or.inr hr2, rfl⟩⟩⟩
+                    · tactic =>
+                        have hr0 : relBv.toNat = 0 := by
+                          have h0 : relBv = 0#64 := by assumption
+                          rw [h0]; rfl
+                        exact ⟨Or.inl rfl, Or.inl ⟨hkLe, Or.inr ⟨Or.inl hr0, rfl⟩⟩⟩
+                · rintro Je hJe
+                  sym =>
+                    fsteps_nogrp
+                    · tactic =>
+                        have hr1 : relBv.toNat = 1 := by
+                          have h1 : relBv = 1#64 := by assumption
+                          rw [h1]; rfl
+                        have hi1 : isIntAtom = true := hiiEq.mp (by assumption)
+                        exact ⟨Or.inr ⟨rfl, hi1⟩, Or.inl ⟨hkLe, Or.inl ⟨hr1, rfl⟩⟩⟩
+                    · tactic => exact trivial
+                    · tactic => exact trivial
+              · refine wp_join_grp_mem (fun _ =>
+                  (h.kind = .lt ∧ relBv.toNat = 1) ∨ (h.kind = .eq ∧ relBv.toNat = 2))
+                  (fun _ h' => by
+                    simp only [wp]
+                    exact hJt0 (0#64, ()) ⟨Or.inl rfl, h'.elim
+                      (fun ⟨h1, h2⟩ => Or.inr (Or.inl ⟨h1, h2, rfl⟩))
+                      (fun ⟨h1, h2⟩ => Or.inr (Or.inr ⟨h1, h2, rfl⟩))⟩)
+                  fun Jt1 hJt1 => ?_
                 sym =>
                   fsteps_nogrp
                   all_goals ftactic => try exact hret0
                   · tactic =>
-                      have hr2 : relBv.toNat = 2 := by
-                        have h2 : relBv = 2#64 := by assumption
-                        rw [h2]; rfl
-                      exact ⟨Or.inl rfl, Or.inl ⟨hkLe, Or.inr ⟨Or.inr hr2, rfl⟩⟩⟩
-                  · tactic =>
-                      have hr0 : relBv.toNat = 0 := by
-                        have h0 : relBv = 0#64 := by assumption
-                        rw [h0]; rfl
-                      exact ⟨Or.inl rfl, Or.inl ⟨hkLe, Or.inr ⟨Or.inl hr0, rfl⟩⟩⟩
-              · rintro Je hJe
-                sym =>
-                  fsteps_nogrp
-                  · tactic =>
+                      have hkLt : h.kind = .lt := hkindC.2.1 (by
+                        have h1 : hhdrBv &&& 255#64 = 1#64 := by assumption
+                        rw [← hkindEq, h1]; rfl)
                       have hr1 : relBv.toNat = 1 := by
                         have h1 : relBv = 1#64 := by assumption
                         rw [h1]; rfl
-                      have ha0 : arithSort = 0 := by
-                        have h0 : (negAndSort >>> (1 : BitVec 64)) &&& 1#64 = 0#64 := by assumption
-                        rw [← hasBvEq, h0]; rfl
-                      exact ⟨Or.inr ⟨rfl, ha0⟩, Or.inl ⟨hkLe, Or.inl ⟨hr1, rfl⟩⟩⟩
-                  · tactic => exact trivial
-                  · tactic => exact trivial
-            · refine wp_join_grp_mem (fun _ =>
-                (h.kind = .lt ∧ relBv.toNat = 1) ∨ (h.kind = .eq ∧ relBv.toNat = 2))
-                (fun _ h' => by
-                  simp only [wp]
-                  exact hJt0 (0#64, ()) ⟨Or.inl rfl, h'.elim
-                    (fun ⟨h1, h2⟩ => Or.inr (Or.inl ⟨h1, h2, rfl⟩))
-                    (fun ⟨h1, h2⟩ => Or.inr (Or.inr ⟨h1, h2, rfl⟩))⟩)
-                fun Jt1 hJt1 => ?_
-              sym =>
-                fsteps_nogrp
-                all_goals ftactic => try exact hret0
-                · tactic =>
-                    have hkLt : h.kind = .lt := hkindC.2.1 (by
-                      have h1 : hhdrBv &&& 255#64 = 1#64 := by assumption
-                      rw [← hkindEq, h1]; rfl)
-                    have hr1 : relBv.toNat = 1 := by
-                      have h1 : relBv = 1#64 := by assumption
-                      rw [h1]; rfl
-                    exact Or.inl ⟨hkLt, hr1⟩
-                · tactic =>
-                    have hkEq' : h.kind = .eq := hkindC.2.2 (by
-                      have h2 : hhdrBv &&& 255#64 = 2#64 := by assumption
-                      rw [← hkindEq, h2]; rfl)
-                    have hr2 : relBv.toNat = 2 := by
-                      have h2 : relBv = 2#64 := by assumption
-                      rw [h2]; rfl
-                    exact Or.inr ⟨hkEq', hr2⟩
-      · ftactic =>
-          rintro Jo hJo
-          refine wp_let_cmp_eq_split (fun hopLe => ?_) (fun _ => ?_)
-        · tactic =>
-            refine wp_fwd_grp3 fun Jo1 hJo1 => ?_
-            have hCmp := cmp_branch_rel_ok (neg := negBv.toNat) hwf htyp hsz32 hatLt' hnd harI2
-              hlhsE hrhsE hc0 hsk0 hsk0Eq hasLe
-            have hop' := op_eq_of_ternary_lfk (opI := .intLe) (opR := .realLe)
-              hasBvEq hopE hopLe
-            sym =>
-              fsteps_nogrp
-              · tactic =>
-                  exact (hCmp.1 hop').1 (by
-                    have h0 : negBv = 0#64 := by assumption
-                    rw [h0]; rfl)
-              · tactic =>
-                  exact (hCmp.1 hop').2 (fun h =>
-                    (by assumption : negBv ≠ 0#64) (BitVec.eq_of_toNat_eq h))
+                      exact Or.inl ⟨hkLt, hr1⟩
+                  · tactic =>
+                      have hkEq' : h.kind = .eq := hkindC.2.2 (by
+                        have h2 : hhdrBv &&& 255#64 = 2#64 := by assumption
+                        rw [← hkindEq, h2]; rfl)
+                      have hr2 : relBv.toNat = 2 := by
+                        have h2 : relBv = 2#64 := by assumption
+                        rw [h2]; rfl
+                      exact Or.inr ⟨hkEq', hr2⟩
         · ftactic =>
-            refine wp_fwd_grp3 fun Jo2 hJo2 => ?_
-            refine wp_let_cmp_eq_split (fun hopLt => ?_) (fun _ => ?_)
+            rintro Jo hJo
+            refine wp_let_cmp_eq_split (fun hopLe => ?_) (fun _ => ?_)
           · tactic =>
-              refine wp_fwd_grp3 fun Jo2' hJo2' => ?_
+              refine wp_fwd_grp3 fun Jo1 hJo1 => ?_
               have hCmp := cmp_branch_rel_ok (neg := negBv.toNat) hwf htyp hsz32 hatLt' hnd harI2
-                hlhsE hrhsE hc0 hsk0 hsk0Eq hasLe
-              have hop' := op_eq_of_ternary_lfk (opI := .intLt) (opR := .realLt)
-                hasBvEq hopE hopLt
-              sym =>
-                fsteps_nogrp
-                · tactic =>
-                    exact (hCmp.2.1 hop').1 (by
-                      have h0 : negBv = 0#64 := by assumption
-                      rw [h0]; rfl)
-                · tactic =>
-                    exact (hCmp.2.1 hop').2 (fun h =>
-                      (by assumption : negBv ≠ 0#64) (BitVec.eq_of_toNat_eq h))
+                hlhsE hrhsE hc0 hsk0 hsk0Eq
+              have hop' := op_eq_of_ternary_lfk (opI := .intLe) (opR := .realLe)
+                hiiEq hopE hopLe
+              exact wp_cmp_neg_jump
+                (fun h0 => hJo1 _ _ (hJo _ ((hCmp.1 hop').1 (by rw [h0]; rfl))))
+                (fun hne => hJo1 _ _ (hJo _ ((hCmp.1 hop').2
+                  (fun h => hne (BitVec.eq_of_toNat_eq h)))))
           · ftactic =>
-              refine wp_fwd_grp3 fun Jo3 hJo3 => ?_
-              refine wp_let_cmp_eq_split (fun hopGe => ?_) (fun _ => ?_)
+              refine wp_fwd_grp3 fun Jo2 hJo2 => ?_
+              refine wp_let_cmp_eq_split (fun hopLt => ?_) (fun _ => ?_)
             · tactic =>
-                refine wp_fwd_grp3 fun Jo3' hJo3' => ?_
+                refine wp_fwd_grp3 fun Jo2' hJo2' => ?_
                 have hCmp := cmp_branch_rel_ok (neg := negBv.toNat) hwf htyp hsz32 hatLt' hnd harI2
-                  hlhsE hrhsE hc0 hsk0 hsk0Eq hasLe
-                have hop' := op_eq_of_ternary_lfk (opI := .intGe) (opR := .realGe)
-                  hasBvEq hopE hopGe
-                sym =>
-                  fsteps_nogrp
-                  · tactic =>
-                      exact (hCmp.2.2.1 hop').1 (by
-                        have h0 : negBv = 0#64 := by assumption
-                        rw [h0]; rfl)
-                  · tactic =>
-                      exact (hCmp.2.2.1 hop').2 (fun h =>
-                        (by assumption : negBv ≠ 0#64) (BitVec.eq_of_toNat_eq h))
+                  hlhsE hrhsE hc0 hsk0 hsk0Eq
+                have hop' := op_eq_of_ternary_lfk (opI := .intLt) (opR := .realLt)
+                  hiiEq hopE hopLt
+                exact wp_cmp_neg_jump
+                  (fun h0 => hJo2' _ _ (hJo2 _ _ (hJo _ ((hCmp.2.1 hop').1 (by rw [h0]; rfl)))))
+                  (fun hne => hJo2' _ _ (hJo2 _ _ (hJo _ ((hCmp.2.1 hop').2
+                    (fun h => hne (BitVec.eq_of_toNat_eq h))))))
             · ftactic =>
-                refine wp_fwd_grp3 fun Jo4 hJo4 => ?_
-                refine wp_let_cmp_eq_split (fun hopGt => ?_) (fun _ => ?_)
+                refine wp_fwd_grp3 fun Jo3 hJo3 => ?_
+                refine wp_let_cmp_eq_split (fun hopGe => ?_) (fun _ => ?_)
               · tactic =>
-                  refine wp_fwd_grp3 fun Jo4' hJo4' => ?_
+                  refine wp_fwd_grp3 fun Jo3' hJo3' => ?_
                   have hCmp := cmp_branch_rel_ok (neg := negBv.toNat) hwf htyp hsz32 hatLt' hnd
-                    harI2 hlhsE hrhsE hc0 hsk0 hsk0Eq hasLe
-                  have hop' := op_eq_of_ternary_lfk (opI := .intGt) (opR := .realGt)
-                    hasBvEq hopE hopGt
-                  sym =>
-                    fsteps_nogrp
-                    · tactic =>
-                        exact (hCmp.2.2.2.1 hop').1 (by
-                          have h0 : negBv = 0#64 := by assumption
-                          rw [h0]; rfl)
-                    · tactic =>
-                        exact (hCmp.2.2.2.1 hop').2 (fun h =>
-                          (by assumption : negBv ≠ 0#64) (BitVec.eq_of_toNat_eq h))
+                    harI2 hlhsE hrhsE hc0 hsk0 hsk0Eq
+                  have hop' := op_eq_of_ternary_lfk (opI := .intGe) (opR := .realGe)
+                    hiiEq hopE hopGe
+                  exact wp_cmp_neg_jump
+                    (fun h0 => hJo3' _ _ (hJo3 _ _ (hJo2 _ _ (hJo _
+                      ((hCmp.2.2.1 hop').1 (by rw [h0]; rfl))))))
+                    (fun hne => hJo3' _ _ (hJo3 _ _ (hJo2 _ _ (hJo _
+                      ((hCmp.2.2.1 hop').2 (fun h => hne (BitVec.eq_of_toNat_eq h)))))))
               · ftactic =>
-                  refine wp_let_cmp_eq_imm_split (fun hopEq => ?_)
-                    (fun _ => by simp only [wp]; exact hret0)
-                  refine wp_let_cmp_eq_imm_split (fun hneg0' => ?_)
-                    (fun _ => by simp only [wp]; exact hret0)
-                tactic =>
-                  have hCmp := cmp_branch_rel_ok (neg := negBv.toNat) hwf htyp hsz32 hatLt' hnd
-                    harI2 hlhsE hrhsE hc0 hsk0 hsk0Eq hasLe
-                  have hop' : nd.op = NodeOp.eq.toUInt16 :=
-                    u16_eq_of_toNat (by
-                      have h13 := congrArg BitVec.toNat hopEq
-                      rw [← hopE]; exact h13)
-                  simp only [wp]
-                  exact hJo4 _ _ (hJo3 _ _ (hJo2 _ _ (hJo _
-                    (hCmp.2.2.2.2 hop' (by rw [hneg0']; rfl)))))
+                  refine wp_fwd_grp3 fun Jo4 hJo4 => ?_
+                  refine wp_let_cmp_eq_split (fun hopGt => ?_) (fun _ => ?_)
+                · tactic =>
+                    refine wp_fwd_grp3 fun Jo4' hJo4' => ?_
+                    have hCmp := cmp_branch_rel_ok (neg := negBv.toNat) hwf htyp hsz32 hatLt' hnd
+                      harI2 hlhsE hrhsE hc0 hsk0 hsk0Eq
+                    have hop' := op_eq_of_ternary_lfk (opI := .intGt) (opR := .realGt)
+                      hiiEq hopE hopGt
+                    exact wp_cmp_neg_jump
+                      (fun h0 => hJo4' _ _ (hJo4 _ _ (hJo3 _ _ (hJo2 _ _ (hJo _
+                        ((hCmp.2.2.2.1 hop').1 (by rw [h0]; rfl)))))))
+                      (fun hne => hJo4' _ _ (hJo4 _ _ (hJo3 _ _ (hJo2 _ _ (hJo _
+                        ((hCmp.2.2.2.1 hop').2 (fun h => hne (BitVec.eq_of_toNat_eq h))))))))
+                · ftactic =>
+                    refine wp_let_cmp_eq_imm_split (fun hopEq => ?_)
+                      (fun _ => by simp only [wp]; exact hret0)
+                    refine wp_let_cmp_eq_imm_split (fun hneg0' => ?_)
+                      (fun _ => by simp only [wp]; exact hret0)
+                  tactic =>
+                    have hCmp := cmp_branch_rel_ok (neg := negBv.toNat) hwf htyp hsz32 hatLt' hnd
+                      harI2 hlhsE hrhsE hc0 hsk0 hsk0Eq
+                    have hop' : nd.op = NodeOp.eq.toUInt16 :=
+                      u16_eq_of_toNat (by
+                        have h13 := congrArg BitVec.toNat hopEq
+                        rw [← hopE]; exact h13)
+                    simp only [wp]
+                    exact hJo4 _ _ (hJo3 _ _ (hJo2 _ _ (hJo _
+                      (hCmp.2.2.2.2 hop' (by rw [hneg0']; rfl)))))
+      · ftactic => rintro Jsk hJsk
+        fsteps_nogrp
+        · tactic => exact hret0
+        · tactic =>
+            have h1 : ((negAndSort >>> (1 : BitVec 64)) &&& 1#64) = 0#64 := by assumption
+            have ha0 : arithSort = 0 := by rw [← hasBvEq, h1]; rfl
+            have h2 : skBv = 1#64 := by assumption
+            have hk : sk0.kind = .int := (sortKind_eq_of_u32_eq (by rw [← hskE, h2]; rfl)).1 rfl
+            exact ⟨by simp [ArithSortKindOk, ha0, hk], Or.inl h2⟩
+        · tactic => exact hret0
+        · tactic =>
+            have haNe : arithSort ≠ 0 := fun hz =>
+              (by assumption : ¬ ((negAndSort >>> (1 : BitVec 64)) &&& 1#64) = 0#64)
+                (BitVec.eq_of_toNat_eq (by rw [hasBvEq, hz]; rfl))
+            have h2 : skBv = 2#64 := by assumption
+            have hk : sk0.kind = .real := (sortKind_eq_of_u32_eq (by rw [← hskE, h2]; rfl)).2 rfl
+            exact ⟨by simp [ArithSortKindOk, haNe, hk], Or.inr h2⟩
+        · tactic =>
+            have haNe : arithSort ≠ 0 := fun hz =>
+              (by assumption : ¬ ((negAndSort >>> (1 : BitVec 64)) &&& 1#64) = 0#64)
+                (BitVec.eq_of_toNat_eq (by rw [hasBvEq, hz]; rfl))
+            have h2 : skBv = 1#64 := by assumption
+            have hk : sk0.kind = .int := (sortKind_eq_of_u32_eq (by rw [← hskE, h2]; rfl)).1 rfl
+            exact ⟨by simp [ArithSortKindOk, haNe, hk], Or.inl h2⟩
     · ftactic => rintro J0 hJ0
       fsteps_nogrp
       · tactic =>
@@ -1639,7 +1727,7 @@ private theorem wp_match_lfk_atom_at {Γ : Env} {Q : Post [i64]} {X : XPost} {m 
       vt < prob.nodes.size ∧
       ∃ vn, prob.nodes[vt]? = some vn ∧
       ∃ vsr, prob.sorts[vn.sortId.toNat]? = some vsr ∧
-        vsr.kind = if arithSort = 0 then .int else .real)
+        ArithSortKindOk arithSort vsr.kind)
     (hk : ∀ (rc : BitVec 64) (m' : Mem 64), (rc = 0#64 ∨ rc = 1#64) →
       (bytes probPtr probBytes ⋆ bytes vmapPtr vmapBytes ⋆ bytes hypPtr hypBytes ⋆
         region scratchPtr (8 * nVars + 1024) ⋆ R) m' →

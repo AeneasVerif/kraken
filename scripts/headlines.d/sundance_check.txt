@@ -1,0 +1,14 @@
+# One per line: <module to import> <fully qualified constant>.
+# Sundance Phase-1 Verified Proof Checker soundness headlines (0 @[extern], <= std3).
+# Note: `sundance_fastinterp_unsat_sound` uses `runFastInterpPackedRc` (4 @[extern c inline]
+# ByteArrayLE helpers) and is kernel-guarded directly in `Sundance.Proofs.CheckCert`
+# (`Lean.collectAxioms <= std3`).
+LeanQbe.T.Examples.Sundance.Proofs.CheckCert LeanQbe.T.Examples.Sundance.Proofs.sundanceCheckModule_ok
+LeanQbe.T.Examples.Sundance.Proofs.CheckCert LeanQbe.T.Examples.Sundance.Proofs.sundanceUnit
+LeanQbe.T.Examples.Sundance.Proofs.CheckCert LeanQbe.T.Examples.Sundance.Proofs.sundanceInterpReal
+LeanQbe.T.Examples.Sundance.Proofs.CheckCert LeanQbe.T.Examples.Sundance.Proofs.sundance_callSpec
+LeanQbe.T.Examples.Sundance.Proofs.CheckCert LeanQbe.T.Examples.Sundance.Proofs.sundanceProc_consistent
+LeanQbe.T.Examples.Sundance.Proofs.CheckCert LeanQbe.T.Examples.Sundance.Proofs.sundanceProc_exists_returns
+LeanQbe.T.Examples.Sundance.Proofs.CheckCert LeanQbe.T.Examples.Sundance.Proofs.sundance_spec6At
+LeanQbe.T.Examples.Sundance.Proofs.CheckCert LeanQbe.T.Examples.Sundance.Proofs.sundance_post_unsat_sound
+LeanQbe.T.Examples.Sundance.Proofs.CheckCert LeanQbe.T.Examples.Sundance.Proofs.sundance_check_bytes_unsat_sound

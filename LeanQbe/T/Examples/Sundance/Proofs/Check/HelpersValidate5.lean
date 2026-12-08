@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersValidate1
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersValidate2
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersValidate3
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersValidate4
+public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersValidate4b
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.WireView
 import LeanQbe.T.Examples.Sundance.Proofs.Check.FastWp
 import LeanQbe.T.FlatLemmas
@@ -2106,7 +2107,7 @@ theorem sc_validate_cert_wp (Γ : Env)
                                                             (fun _ => hJb () trivial) fun h4 =>
                                                           hJp () (fun hpos => by bv_omega)
 
-/-- Segment certificate for all `29` functions in `Sundance/Check/Validate.lean`. -/
+/-- Segment certificate for all `36` functions in `Sundance/Check/Validate.lean`. -/
 theorem validate_tableImpl (Γ : Env) (hSat : Γ.Sat validateSpecs) :
     TableImpl Γ Validate.fns validateSpecs := by
   have hAlign8 := has_sc_align8 hSat
@@ -2131,8 +2132,15 @@ theorem validate_tableImpl (Γ : Env) (hSat : Γ.Sat validateSpecs) :
   have hCNodes := has_sc_validate_cert_nodes hSat
   have hSteps := has_sc_validate_steps hSat
   have hLit := has_sc_check_lit_typed hSat
+  have hNatLit := has_sc_read_nat_lit hSat
+  have hPoolK := has_sc_check_pool_kinds_eq hSat
+  have hPoolS := has_sc_check_pool_sorts_eq hSat
+  have hPoolBv := has_sc_check_pool_bv_concat hSat
   have hBinder := has_sc_check_binder_pool hSat
   have hDtSym := has_sc_check_dt_tester_sym hSat
+  have hInl1 := has_sc_check_inline1_typed hSat
+  have hInl2 := has_sc_check_inline2_typed hSat
+  have hPool := has_sc_check_pooled_typed hSat
   have hOne := has_sc_check_node_typed_one hSat
   dsimp only [TableImpl, Validate.fns, validateSpecs]
   exact
@@ -2159,9 +2167,17 @@ theorem validate_tableImpl (Γ : Env) (hSat : Γ.Sat validateSpecs) :
      ⟨⟨rfl, rfl, rfl⟩, sc_validate_cert_nodes_wp Γ hRd32 hNodeOp hCertSec hIds⟩,
      ⟨⟨rfl, rfl, rfl⟩, sc_validate_steps_wp Γ hRd32 hStepOp hIds⟩,
      ⟨⟨rfl, rfl, rfl⟩, sc_check_lit_typed_wp Γ hRd32 hRd64 hProbSec⟩,
+     ⟨⟨rfl, rfl, rfl⟩, sc_read_nat_lit_wp Γ hRd32 hRd64⟩,
+     ⟨⟨rfl, rfl, rfl⟩, sc_check_pool_kinds_eq_wp Γ hRd32 hProbSec⟩,
+     ⟨⟨rfl, rfl, rfl⟩, sc_check_pool_sorts_eq_wp Γ hRd32⟩,
+     ⟨⟨rfl, rfl, rfl⟩, sc_check_pool_bv_concat_wp Γ hRd32 hProbSec⟩,
      ⟨⟨rfl, rfl, rfl⟩, sc_check_binder_pool_wp Γ hRd32⟩,
      ⟨⟨rfl, rfl, rfl⟩, sc_check_dt_tester_sym_wp Γ hRd32 hIds⟩,
-     ⟨⟨rfl, rfl, rfl⟩, sc_check_node_typed_one_wp Γ hRd32 hLit hBinder hDtSym⟩,
+     ⟨⟨rfl, rfl, rfl⟩, sc_check_inline1_typed_wp Γ hRd32 hDtSym⟩,
+     ⟨⟨rfl, rfl, rfl⟩, sc_check_inline2_typed_wp Γ hRd32 hProbSec hNatLit⟩,
+     ⟨⟨rfl, rfl, rfl⟩,
+      sc_check_pooled_typed_wp Γ hRd32 hProbSec hBinder hNatLit hPoolK hPoolS hPoolBv⟩,
+     ⟨⟨rfl, rfl, rfl⟩, sc_check_node_typed_one_wp Γ hRd32 hLit hInl1 hInl2 hPool⟩,
      ⟨⟨rfl, rfl, rfl⟩, sc_check_prob_typed_wp Γ hRd32 hProbSec hOne⟩,
      ⟨⟨rfl, rfl, rfl⟩, sc_validate_prob_wp Γ hRd32 hProbSec hSorts hSyms hPNodes hIds hDt hDtDecls⟩,
      ⟨⟨rfl, rfl, rfl⟩, sc_validate_cert_wp Γ hRd32 hCertSec hSorts hSyms hExtClosed hCNodes hSteps⟩,

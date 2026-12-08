@@ -1130,15 +1130,7 @@ theorem sc_bv_match_goal_lit_wp (Γ : Env)
         obtain ⟨c0', c1, hc0', hc1, _, _, _, _, hcases⟩ := hbody
         rw [hc0At', Option.some.injEq] at hc0'; subst hc0'
         refine ⟨c1, hc1, ?_⟩
-        rcases hcases with ⟨ho, _, _, _⟩ | ⟨_, hsame, _⟩ | ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩ |
-          ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩
-        · rcases ho with ho | ho | ho | ho <;> (rw [hop13] at ho; cases ho)
-        · exact hsame.symm
-        · rcases ho with ho | ho | ho <;> (rw [hop13] at ho; cases ho)
-        · rcases ho with ho | ho | ho | ho <;> (rw [hop13] at ho; cases ho)
-        · rcases ho with ho | ho | ho <;> (rw [hop13] at ho; cases ho)
-        · rcases ho with ho | ho | ho | ho <;> (rw [hop13] at ho; cases ho)
-        · rcases ho with ho | ho | ho <;> (rw [hop13] at ho; cases ho)
+        rw [hop13, NodeOp.ofUInt16?_toUInt16] at hcases; exact hcases.1.symm
       · have hop14 : nd.op = NodeOp.distinct.toUInt16 := by
           apply UInt16.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
           change nd.op.toNat = _; rw [hopEqNat, hw14]; rfl
@@ -1147,15 +1139,7 @@ theorem sc_bv_match_goal_lit_wp (Γ : Env)
         obtain ⟨c0', c1, hc0', hc1, _, _, _, _, hcases⟩ := hbody
         rw [hc0At', Option.some.injEq] at hc0'; subst hc0'
         refine ⟨c1, hc1, ?_⟩
-        rcases hcases with ⟨ho, _, _, _⟩ | ⟨_, hsame, _⟩ | ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩ |
-          ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩ | ⟨ho, _, _, _⟩
-        · rcases ho with ho | ho | ho | ho <;> (rw [hop14] at ho; cases ho)
-        · exact hsame.symm
-        · rcases ho with ho | ho | ho <;> (rw [hop14] at ho; cases ho)
-        · rcases ho with ho | ho | ho | ho <;> (rw [hop14] at ho; cases ho)
-        · rcases ho with ho | ho | ho <;> (rw [hop14] at ho; cases ho)
-        · rcases ho with ho | ho | ho | ho <;> (rw [hop14] at ho; cases ho)
-        · rcases ho with ho | ho | ho <;> (rw [hop14] at ho; cases ho)
+        rw [hop14, NodeOp.ofUInt16?_toUInt16] at hcases; exact hcases.1.symm
     obtain ⟨c1, hc1At, hcsid1⟩ := hc1Same
     have hrhsOk : NodeHasBvWidth prob rhsBv.toNat ((nvAndW.toNat / 256) % 256) :=
       ⟨hrhsLt, c1, by rw [hrhsE]; exact hc1At, sr, by rw [hcsid1]; exact hsrAt', hsrBv, hsrW⟩

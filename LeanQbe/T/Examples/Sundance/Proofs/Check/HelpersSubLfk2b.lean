@@ -209,7 +209,7 @@ private theorem wp_justify_lfk_hyp_at {Γ : Env} {Q : Post [i64]} {X : XPost} {m
       vt < prob.nodes.size ∧
       ∃ vn, prob.nodes[vt]? = some vn ∧
       ∃ vsr, prob.sorts[vn.sortId.toNat]? = some vsr ∧
-        vsr.kind = if arithSort = 0 then .int else .real)
+        ArithSortKindOk arithSort vsr.kind)
     (hm : (SundanceStateAt st.workPtr st ⋆ bytes st.probPtr probBytes ⋆
       bytes st.certPtr (certBytes.take cert.hdr.layout.auxOff) ⋆
       bytes vmapPtr vmapBytes ⋆ bytes hypPtr hypBytes ⋆
@@ -592,7 +592,7 @@ theorem wp_validate_vmap_at {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
         vt < prob.nodes.size ∧
         ∃ vn, prob.nodes[vt]? = some vn ∧
         ∃ vsr, prob.sorts[vn.sortId.toNat]? = some vsr ∧
-          vsr.kind = if arithSort = 0#64 then .int else .real) →
+          ArithSortKindOk arithSort.toNat vsr.kind) →
       wp Γ Q X (k (rc, ())) m) :
     wp Γ Q X (.call (as := [i64, i64, i64, i64, i64]) (bs := [i64]) "sc_validate_vmap"
       (Arg.var probPtr, Arg.var vmapPtr, Arg.var nVars, Arg.imm startIdx, Arg.var arithSort, ())
@@ -630,7 +630,7 @@ private theorem wp_check_ord_edges_at {Γ : Env} {Q : Post [i64]} {X : XPost} {m
       vt < prob.nodes.size ∧
       ∃ vn, prob.nodes[vt]? = some vn ∧
       ∃ vsr, prob.sorts[vn.sortId.toNat]? = some vsr ∧
-        vsr.kind = if arithSort = 0 then .int else .real)
+        ArithSortKindOk arithSort vsr.kind)
     (hm : (SundanceStateAt st.workPtr st ⋆ bytes st.probPtr probBytes ⋆
       bytes st.certPtr (certBytes.take cert.hdr.layout.auxOff) ⋆
       bytes ordPtr ordBytes ⋆ bytes vmapPtr vmapBytes ⋆
@@ -1098,19 +1098,13 @@ private theorem vmapOk_toNat_iff {prob : SundanceProb} {vmapBytes : List UInt8}
       let vt := (rd32Bs vmapBytes (4 * (1 + v))).toNat
       vt < prob.nodes.size ∧ ∃ vn, prob.nodes[vt]? = some vn ∧
       ∃ vsr, prob.sorts[vn.sortId.toNat]? = some vsr ∧
-        vsr.kind = if asBv = 0#64 then .int else .real) :
+        ArithSortKindOk asBv.toNat vsr.kind) :
     ∀ v, 1 ≤ v → v < nv →
       let vt := (rd32Bs vmapBytes (4 * (1 + v))).toNat
       vt < prob.nodes.size ∧ ∃ vn, prob.nodes[vt]? = some vn ∧
       ∃ vsr, prob.sorts[vn.sortId.toNat]? = some vsr ∧
-        vsr.kind = if asBv.toNat = 0 then .int else .real := by
-  intro v hv1 hvLt
-  have h1 := hv v hv1 hvLt
-  by_cases h0 : asBv.toNat = 0
-  · have hb0 : asBv = 0#64 := BitVec.eq_of_toNat_eq h0
-    simp only [h0, ↓reduceIte]; simp only [hb0, ↓reduceIte] at h1; exact h1
-  · have hbne : asBv ≠ 0#64 := fun h => h0 (by rw [h]; rfl)
-    simp only [h0, ↓reduceIte]; simp only [hbne, ↓reduceIte] at h1; exact h1
+        ArithSortKindOk asBv.toNat vsr.kind :=
+  hv
 
 private theorem lfk_loop_mem_split {st : SundanceStateView}
     {probBytes certBytes : List UInt8} {factTerms scopeWs litMapWs : List (BitVec 32)}

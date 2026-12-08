@@ -104,13 +104,8 @@ private theorem quant_node_typed_info {prob : SundanceProb} (hwf : ProbDagWf pro
           vn.ar = .symRef ∧ vn.op = NodeOp.symRef.toUInt16 ∧ vn.a1 = 0 ∧
           ∃ srec, prob.syms[vn.a0.toNat]? = some srec ∧
             srec.kind = .varSym ∧ srec.arity = 0 ∧ srec.retSort = vn.sortId := by
-    rcases hcases with ⟨_, hge2, _, hvars⟩ | ⟨ho, _⟩ | ⟨ho, _⟩ | ⟨ho, _⟩ | ⟨ho, _⟩
-    · exact ⟨hge2, hvars⟩
-    · rcases hoQ with h | h <;> (rw [h] at ho; simp [NodeOp.toUInt16] at ho)
-    · rcases ho with ho | ho | ho <;> rcases hoQ with h | h <;>
-        (rw [h] at ho; simp [NodeOp.toUInt16] at ho)
-    · rcases hoQ with h | h <;> (rw [h] at ho; simp [NodeOp.toUInt16] at ho)
-    · rcases hoQ with h | h <;> (rw [h] at ho; simp [NodeOp.toUInt16] at ho)
+    rcases hoQ with h | h <;> (
+      rw [h, NodeOp.ofUInt16?_toUInt16] at hcases; exact ⟨hcases.1, hcases.2.2⟩)
   have hge2 := hqInfo.1
   have hlast : nq.a0.toNat + (nq.a1.toNat - 1) < prob.pool.size := by omega
   have hbp : prob.pool[nq.a0.toNat + (nq.a1.toNat - 1)]? =

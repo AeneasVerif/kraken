@@ -283,6 +283,201 @@ private def assumeNode0Cert : SundanceCert :=
   let steps := #[mkStep .assume 0 #[] #[0]]
   mkSundanceCert #[] #[] #[] #[] #[] steps [] 0 4096
 
+/-- SUN-ROAD-4: Full `sc_check_prob_typed` fixture exercising newly-accepted BV ops
+(`bvudiv`, `bvshl`, `bvcomp`, `bvult`, `bvuaddo`, `bvconcat`, `bvZeroExtend`, `bvextract`,
+`ubvToInt`, `intToBv`), Arith ops (`toReal`, `toInt`, `isInt`, `intAbs`, `realAbs`,
+`intDiv`, `intMod`, `realDiv`), Array ops (`arrayConst`, `arrayStore`, `arraySelect`,
+`arrayDeqDiff`), and variadic `POOLED` forms (`eq`, `distinct`, `implies`, `bvadd`, `bvconcat`). -/
+private def fullTypedProb : SundanceProb :=
+  let sorts := #[
+    mkSort 0 .bool,       -- 0: Bool
+    mkSort 1 .bv 8,       -- 1: BV 8
+    mkSort 2 .bv 16,      -- 2: BV 16
+    mkSort 3 .bv 4,       -- 3: BV 4
+    mkSort 4 .bv 1,       -- 4: BV 1
+    mkSort 5 .int,        -- 5: Int
+    mkSort 6 .real,       -- 6: Real
+    mkSort 7 .array 1 5   -- 7: Array (BV 8) Int
+  ]
+  let lits := #[0, 1, 4, 8]
+  -- Pool slices:
+  --  0..2 : bvextract (hi=node 6 [4], lo=node 5 [1], bv=node 0)
+  --  3..5 : arrayStore (arr=node 26, idx=node 0, val=node 5)
+  --  6..8 : pooled eq / distinct (0, 1, 8)
+  --  9..11: pooled implies (11, 12, 20)
+  -- 12..14: pooled bvadd (0, 1, 8)
+  -- 15..16: pooled bvconcat (0, 1)
+  let pool := #[6, 5, 0, 26, 0, 5, 0, 1, 8, 11, 12, 20, 0, 1, 8, 0, 1]
+  let nodes := #[
+    mkNode .bvLit        .literal 1 1 1,  -- 0: 1bv8
+    mkNode .bvLit        .literal 1 0 1,  -- 1: 0bv8
+    mkNode .eq           .inline2 0 0 1,  -- 2: 1bv8 = 0bv8
+    mkNode .boolFalse    .inline0 0 0 0,  -- 3: false
+    mkNode .intPos       .literal 5 0 1,  -- 4: 0 : Int
+    mkNode .intPos       .literal 5 1 1,  -- 5: 1 : Int
+    mkNode .intPos       .literal 5 2 1,  -- 6: 4 : Int
+    mkNode .intPos       .literal 5 3 1,  -- 7: 8 : Int
+    mkNode .bvudiv       .inline2 1 0 1,  -- 8: bvudiv(0, 1) : BV 8
+    mkNode .bvshl        .inline2 1 0 1,  -- 9: bvshl(0, 1) : BV 8
+    mkNode .bvcomp       .inline2 4 0 1,  -- 10: bvcomp(0, 1) : BV 1
+    mkNode .bvult        .inline2 0 0 1,  -- 11: bvult(0, 1) : Bool
+    mkNode .bvuaddo      .inline2 0 0 1,  -- 12: bvuaddo(0, 1) : Bool
+    mkNode .bvconcat     .inline2 2 0 1,  -- 13: bvconcat(0, 1) : BV 16
+    mkNode .bvZeroExtend .inline2 2 7 0,  -- 14: zero_extend(8, 0) : BV 16
+    mkNode .bvextract    .pooled  3 0 3,  -- 15: extract(4, 1, 0) : BV 4
+    mkNode .ubvToInt     .inline1 5 0 0,  -- 16: ubv_to_int(0) : Int
+    mkNode .intToBv      .inline2 1 7 4,  -- 17: int2bv(8, 0) : BV 8
+    mkNode .toReal       .inline1 6 4 0,  -- 18: to_real(0) : Real
+    mkNode .toInt        .inline1 5 18 0, -- 19: to_int(18) : Int
+    mkNode .isInt        .inline1 0 18 0, -- 20: is_int(18) : Bool
+    mkNode .intAbs       .inline1 5 4 0,  -- 21: abs(0) : Int
+    mkNode .realAbs      .inline1 6 18 0, -- 22: abs(18) : Real
+    mkNode .intDiv       .inline2 5 5 6,  -- 23: div(1, 4) : Int
+    mkNode .intMod       .inline2 5 5 6,  -- 24: mod(1, 4) : Int
+    mkNode .realDiv      .inline2 6 18 18,-- 25: rdiv(18, 18) : Real
+    mkNode .arrayConst   .inline1 7 4 0,  -- 26: const_array(0) : Array(BV 8, Int)
+    mkNode .arrayStore   .pooled  7 3 3,  -- 27: store(26, 0, 5) : Array(BV 8, Int)
+    mkNode .arraySelect  .inline2 5 27 0, -- 28: select(27, 0) : Int
+    mkNode .arrayDeqDiff .inline2 1 26 27,-- 29: array_deq_diff(26, 27) : BV 8
+    mkNode .eq           .pooled  0 6 3,  -- 30: pooled eq(0, 1, 8)
+    mkNode .distinct     .pooled  0 6 3,  -- 31: pooled distinct(0, 1, 8)
+    mkNode .implies      .pooled  0 9 3,  -- 32: pooled implies(11, 12, 20)
+    mkNode .bvadd        .pooled  1 12 3, -- 33: pooled bvadd(0, 1, 8)
+    mkNode .bvconcat     .pooled  2 15 2  -- 34: pooled bvconcat(0, 1)
+  ]
+  mkSundanceProb sorts #[] nodes pool lits #[2] #[]
+
+/-- Adversarial SUN-ROAD-4: `bvextract` with `lo > hi` MUST be rejected (`rc = 0`). -/
+private def badBvExtractProb : SundanceProb :=
+  let sorts := #[mkSort 0 .bool, mkSort 1 .bv 8, mkSort 2 .bv 4, mkSort 3 .int]
+  let lits := #[0, 1, 4]
+  let pool := #[4, 5, 0] -- hi = 1, lo = 4 (lo > hi!)
+  let nodes := #[
+    mkNode .bvLit     .literal 1 1 1,
+    mkNode .bvLit     .literal 1 0 1,
+    mkNode .eq        .inline2 0 0 1,
+    mkNode .boolFalse .inline0 0 0 0,
+    mkNode .intPos    .literal 3 1 1, -- 4: 1
+    mkNode .intPos    .literal 3 2 1, -- 5: 4
+    mkNode .bvextract .pooled  2 0 3  -- 6: invalid extract(1, 4, 0)
+  ]
+  mkSundanceProb sorts #[] nodes pool lits #[2] #[]
+
+/-- Adversarial SUN-ROAD-4: `arraySelect` with mismatched index sort MUST be rejected (`rc = 0`). -/
+private def badArraySelectProb : SundanceProb :=
+  let sorts := #[mkSort 0 .bool, mkSort 1 .bv 8, mkSort 2 .int, mkSort 3 .array 1 2]
+  let lits := #[0, 1]
+  let nodes := #[
+    mkNode .bvLit       .literal 1 1 1,
+    mkNode .bvLit       .literal 1 0 1,
+    mkNode .eq          .inline2 0 0 1,
+    mkNode .boolFalse   .inline0 0 0 0,
+    mkNode .intPos      .literal 2 0 1, -- 4: 0 : Int
+    mkNode .arrayConst  .inline1 3 4 0, -- 5: const_array(0) : Array(BV 8, Int)
+    mkNode .arraySelect .inline2 2 5 4  -- 6: invalid select(arr, Int) expecting BV 8
+  ]
+  mkSundanceProb sorts #[] nodes #[] lits #[2] #[]
+
+/-- Adversarial SUN-ROAD-4: 1-arg `POOLED` `eq` MUST be rejected (`rc = 0`). -/
+private def badPooledEqProb : SundanceProb :=
+  let sorts := #[mkSort 0 .bool, mkSort 1 .bv 8]
+  let lits := #[0, 1]
+  let pool := #[0]
+  let nodes := #[
+    mkNode .bvLit     .literal 1 1 1,
+    mkNode .bvLit     .literal 1 0 1,
+    mkNode .eq        .inline2 0 0 1,
+    mkNode .boolFalse .inline0 0 0 0,
+    mkNode .eq        .pooled  0 0 1  -- 4: invalid 1-arg pooled eq
+  ]
+  mkSundanceProb sorts #[] nodes pool lits #[2] #[]
+
+/-- SUN-ROAD-4: Mixed `Int`/`Real` problem with `TO_REAL` + canonical 3-limb `REAL_LIT`:
+`(assert (<= 1.0 (to_real x))) (assert (<= x 0))` (UNSAT). -/
+private def lfkToRealMixedProb : SundanceProb :=
+  let sorts := #[mkSort 0 .bool, mkSort 1 .int, mkSort 2 .real]
+  let syms  := #[mkSym 0 .funSym 0 1 0] -- x : Int
+  -- lits: [0] for intPos 0; [2, 1, 1] for canonical +1/1 realLit
+  let lits  := #[0, 2, 1, 1]
+  let nodes := #[
+    mkNode .symRef    .symRef  1 0 0, -- 0: x : Int
+    mkNode .toReal    .inline1 2 0 0, -- 1: to_real(x) : Real
+    mkNode .realLit   .literal 2 1 3, -- 2: 1.0 : Real
+    mkNode .intPos    .literal 1 0 1, -- 3: 0 : Int
+    mkNode .realLe    .inline2 0 2 1, -- 4: 1.0 <= to_real(x)
+    mkNode .intLe     .inline2 0 0 3, -- 5: x <= 0
+    mkNode .boolFalse .inline0 0 0 0  -- 6: false
+  ]
+  mkSundanceProb sorts syms nodes #[] lits #[4, 5] #[]
+
+/-- Accepting Real-mode (`arith_sort = 1`) `LFK1` cert for `lfkToRealMixedProb`. -/
+private def lfkToRealMixedCert : SundanceCert :=
+  let neg1 : UInt64 := (0 : UInt64) - 1
+  -- n_vars = 2 (v0 = const, v1 = x), n_hyps = 3, tot_terms = 4
+  -- hyp 0 (le, 2 terms): 1 - x <= 0; hyp 1 (le, 1 term): x <= 0; hyp 2 (lt, 1 term): -1 < 0
+  let lpBytes := encodeU64List [
+    lfk1Magic.toUInt64 ||| ((2 : UInt64) <<< 32),
+    (3 : UInt64) ||| ((4 : UInt64) <<< 32),
+    (2 : UInt64) <<< 8, 0, 1, 1, neg1,
+    (1 : UInt64) <<< 8, 1, 1,
+    (1 : UInt64) ||| ((1 : UInt64) <<< 8), 0, neg1
+  ]
+  let lcBytes := encodeU64List [(3 : UInt64) ||| ((1 : UInt64) <<< 32), 0, 1, 1, 1]
+  let vmapBytes := encodeU32List [1, 0, 0] -- arith_sort = 1 (Real), v0=0, v1=node 0 (x : Int)
+  let lcOff := (pad8 lpBytes).length
+  let aux := pad8 lpBytes ++ pad8 lcBytes ++ pad8 vmapBytes
+  let steps := #[
+    mkStep .assume 4 #[] #[0],
+    mkStep .assume 5 #[] #[1],
+    mkStep .subLfk 6 #[0, 1]
+      #[0, UInt32.ofNat lpBytes.length, UInt32.ofNat lcOff, UInt32.ofNat lcBytes.length] 0
+  ]
+  mkSundanceCert #[] #[] #[] #[] #[] steps aux 0 8192
+
+/-- SUN-ROAD-4: Wide (> 2^28) 52-bit `Int` LFK problem:
+`(assert (<= 1000000000 x)) (assert (<= x 999999999))` (UNSAT). -/
+private def lfkWide52Prob : SundanceProb :=
+  let sorts := #[mkSort 0 .bool, mkSort 1 .int]
+  let syms  := #[mkSym 0 .funSym 0 1 0] -- x : Int
+  let lits  := #[1000000000, 999999999]
+  let nodes := #[
+    mkNode .symRef    .symRef  1 0 0, -- 0: x : Int
+    mkNode .intPos    .literal 1 0 1, -- 1: 1000000000
+    mkNode .intPos    .literal 1 1 1, -- 2: 999999999
+    mkNode .intLe     .inline2 0 1 0, -- 3: 1000000000 <= x
+    mkNode .intLe     .inline2 0 0 2, -- 4: x <= 999999999
+    mkNode .boolFalse .inline0 0 0 0  -- 5: false
+  ]
+  mkSundanceProb sorts syms nodes #[] lits #[3, 4] #[]
+
+/-- Accepting `LFK1` certificate for `lfkWide52Prob` (supports Mode-0 `i64` & Mode-1 `BigNum`). -/
+private def mkLfkWide52Cert (bigNumMode : Bool) : SundanceCert :=
+  let neg1 : UInt64 := (0 : UInt64) - 1
+  let neg999m : UInt64 := (0 : UInt64) - 999999999
+  let lpBytes := encodeU64List [
+    lfk1Magic.toUInt64 ||| ((2 : UInt64) <<< 32),
+    (3 : UInt64) ||| ((5 : UInt64) <<< 32),
+    (2 : UInt64) <<< 8, 0, 1000000000, 1, neg1,
+    (2 : UInt64) <<< 8, 0, neg999m, 1, 1,
+    (1 : UInt64) ||| ((1 : UInt64) <<< 8), 0, neg1
+  ]
+  let lcBytes :=
+    if bigNumMode then
+      -- Mode-1 (BigNum flags = 1): 3 weights, maxLimbs = 1, each weight = +1 (hdr = 2, limb = 1)
+      encodeU64List [(3 : UInt64) ||| ((1 : UInt64) <<< 32), 1, 2, 1, 2, 1, 2, 1]
+    else
+      encodeU64List [(3 : UInt64) ||| ((1 : UInt64) <<< 32), 0, 1, 1, 1]
+  let vmapBytes := encodeU32List [0, 0, 0] -- arith_sort = 0 (Int), v0=0, v1=node 0 (x)
+  let lcOff := (pad8 lpBytes).length
+  let aux := pad8 lpBytes ++ pad8 lcBytes ++ pad8 vmapBytes
+  let steps := #[
+    mkStep .assume 3 #[] #[0],
+    mkStep .assume 4 #[] #[1],
+    mkStep .subLfk 5 #[0, 1]
+      #[0, UInt32.ofNat lpBytes.length, UInt32.ofNat lcOff, UInt32.ofNat lcBytes.length] 0
+  ]
+  mkSundanceCert #[] #[] #[] #[] #[] steps aux 0 8192
+
 /-! ## 3. Multi-Engine Execution Harness (`InterpVM`, `FastInterp`, `PrintC` ASan+UBSan) -/
 
 private def runSundanceInterp (probBA certBA : ByteArray) (workLen : Nat := 65536) :
@@ -399,7 +594,22 @@ private def ubsanDriverC : String :=
     ("s4_04_dt_uninhab",     toBA (encodeProbBytes badDtUninhabProb),
                              toBA (encodeCertBytes assumeNode0Cert), 65536, 0),
     ("s4_09_bfalse_a0_nz",   toBA (encodeProbBytes badBoolFalseArgsProb),
-                             toBA (encodeCertBytes assumeNode0Cert), 65536, 0)
+                             toBA (encodeCertBytes assumeNode0Cert), 65536, 0),
+    -- 6. SUN-ROAD-4 regressions: full BV/Arith/Array/POOLED typing + TO_REAL/52-bit/BigNum LFK
+    ("sun4_full_typed",      toBA (encodeProbBytes fullTypedProb),
+                             toBA (encodeCertBytes bvUnsatCert),     65536, 1),
+    ("sun4_bad_bvextract",   toBA (encodeProbBytes badBvExtractProb),
+                             toBA (encodeCertBytes bvUnsatCert),     65536, 0),
+    ("sun4_bad_arr_select",  toBA (encodeProbBytes badArraySelectProb),
+                             toBA (encodeCertBytes bvUnsatCert),     65536, 0),
+    ("sun4_bad_pooled_eq",   toBA (encodeProbBytes badPooledEqProb),
+                             toBA (encodeCertBytes bvUnsatCert),     65536, 0),
+    ("sun4_lfk_to_real_mix", toBA (encodeProbBytes lfkToRealMixedProb),
+                             toBA (encodeCertBytes lfkToRealMixedCert), 65536, 1),
+    ("sun4_lfk_wide52_i64",  toBA (encodeProbBytes lfkWide52Prob),
+                             toBA (encodeCertBytes (mkLfkWide52Cert false)), 65536, 1),
+    ("sun4_lfk_wide52_bn",   toBA (encodeProbBytes lfkWide52Prob),
+                             toBA (encodeCertBytes (mkLfkWide52Cert true)),  65536, 1)
   ]
 
   -- Check `InterpVM` (`FlatInterp`) + `FastInterp` (`Pack64`) parity across all 22 fixtures

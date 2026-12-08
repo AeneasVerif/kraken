@@ -493,13 +493,8 @@ private theorem dtTester_arg_dt_sort {prob : SundanceProb} (htyp : ProbTyped pro
   rw [htn, Option.some.injEq] at htn'; subst htn'
   rw [ha1] at hbody
   obtain ⟨c0, hc0, sk0, hsk0, hcases⟩ := hbody
-  simp only [hoT, NodeOp.toUInt16] at hcases
-  rcases hcases with ⟨ho, _⟩ | ⟨ho, _⟩ | ⟨ho, _⟩ | ⟨ho, _⟩ | ⟨_, hdt, _⟩
-  · cases ho
-  · cases ho
-  · cases ho
-  · cases ho
-  · exact ⟨c0, sk0, hc0, hsk0, hdt⟩
+  rw [hoT, NodeOp.ofUInt16?_toUInt16] at hcases
+  exact ⟨c0, sk0, hc0, hsk0, hcases.1⟩
 
 private theorem dtSplit_step_extend {prob : SundanceProb} {probBytes : List UInt8}
     {cn ln : NodeRec} {xTid csym : TermId} {ctors : Array DtCtorWire} {endPos nc : Nat}
