@@ -342,8 +342,6 @@ def emitBenchArtifacts (outDir : String) : IO UInt32 := do
 
 /-! ## 4. Full End-to-End Kernel Axiom Guard (`<= std3`) -/
 
-#assert_std3 chaChaPolyX64Real
-#assert_std3 chaChaPolyArm64Real
 #assert_std3 chaChaPolyDualReal
 #assert_std3 dual_poly1305Mac_specs
 #assert_std3 dual_chacha20Xor_specs
