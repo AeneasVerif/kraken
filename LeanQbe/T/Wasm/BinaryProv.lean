@@ -678,7 +678,7 @@ theorem decodeOneInstr_of_list (fuel : Nat) (opByte : UInt8) (r : Reader)
     (h : decodeOneInstrL fuel opByte xs = .ok (instr, rest)) :
     ∃ r', decodeOneInstr fuel opByte r = .ok (instr, r') ∧ r'.toList = rest := by
   cases fuel with
-  | zero => simp [decodeOneInstrL] at h
+  | zero => dsimp only [decodeOneInstrL] at h; cases h
   | succ fuel =>
     have hu32 : ∀ (mkI : Nat → WInstr),
         (do let (idx, xs1) ← decodeU32NatL xs; Except.ok (mkI idx, xs1)) = .ok (instr, rest) →
@@ -703,7 +703,7 @@ theorem decodeOneInstr_of_list (fuel : Nat) (opByte : UInt8) (r : Reader)
         subst h0; simp only [Except.ok.injEq, Prod.mk.injEq] at hm; rcases hm with ⟨rfl, rfl⟩
         obtain ⟨hz, htl1, _⟩ := Reader.expectZero_of_toList what hr
         exact ⟨_, by simp [Bind.bind, Except.bind, hz], htl1⟩
-    simp only [decodeOneInstr, decodeOneInstrL] at h ⊢
+    dsimp only [decodeOneInstr, decodeOneInstrL] at h ⊢
     cases hp : decodePureOp? opByte with
     | some ins =>
       simp only [hp, Pure.pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at h
@@ -884,10 +884,11 @@ theorem decodeExportEntries_of_list (numFuncs numTables numMems numGlobals : Nat
           .ok (exps, r') ∧
         r'.toList = rest
   | 0, r, _, _, _, _, _, hr, h => by
-    simp only [decodeExportEntriesL, Except.ok.injEq, Prod.mk.injEq] at h
+    dsimp only [decodeExportEntriesL] at h
+    simp only [Except.ok.injEq, Prod.mk.injEq] at h
     rcases h with ⟨rfl, rfl⟩; exact ⟨r, rfl, hr⟩
   | rem + 1, r, xs, seen, rev, exps, rest, hr, h => by
-    simp only [decodeExportEntriesL] at h
+    dsimp only [decodeExportEntriesL] at h
     peel1 h => p1 hlen; rcases p1 with ⟨nlen, xs1⟩
     peel1 h => _ hge; dsimp only at hge
     have hsplit : xs1 = xs1.take nlen.toNat ++ xs1.drop nlen.toNat :=
@@ -910,7 +911,8 @@ theorem decodeExportEntries_of_list (numFuncs numTables numMems numGlobals : Nat
         simpa only [htakeLen] using htl2
       obtain ⟨hrk, htl3, _⟩ := Reader.readU8_of_toList htl2'
       obtain ⟨r4, hr4, htl4, _, _⟩ := decodeU32_of_list htl3 hidx
-      simp only [decodeExportEntries, Bind.bind, Except.bind, hr1, hrb', hutf,
+      dsimp only [decodeExportEntries]
+      simp only [Bind.bind, Except.bind, hr1, hrb', hutf,
         hnotSeen, Bool.false_eq_true, ↓reduceIte, hrk, hkindOk, hr4]
       rcases (show ∀ k : UInt8, ¬ k > 3 → k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 by decide) kind hkindOk with
         rfl | rfl | rfl | rfl
@@ -963,7 +965,8 @@ private def isLeafInstr : WInstr → Bool
 
 private theorem toRaw_eq_leaf_of_isLeaf {ins : WInstr} (h : isLeafInstr ins = true) :
     ins.toRaw = .leaf ins := by
-  cases ins <;> (try simp [isLeafInstr] at h) <;> simp [WInstr.toRaw]
+  cases ins <;> (try (dsimp only [isLeafInstr] at h; cases h)) <;>
+    rw [WInstr.toRaw.eq_def]
 
 private theorem decodePureOp?_toRaw {opByte : UInt8} {ins : WInstr}
     (hp : decodePureOp? opByte = some ins) : ins.toRaw = .leaf ins := by
@@ -1002,9 +1005,9 @@ theorem decodeOneInstr_toRaw :
     ∀ (fuel : Nat) (opByte : UInt8) (r : Reader) (i : WInstr) (r' : Reader),
       decodeOneInstr fuel opByte r = .ok (i, r') →
       decodeOneRawInstr fuel opByte r = .ok (i.toRaw, r')
-  | 0, _, _, _, _, h => by simp [decodeOneInstr] at h
+  | 0, _, _, _, _, h => by dsimp only [decodeOneInstr] at h; cases h
   | fuel + 1, opByte, r, i, r', h => by
-    simp only [decodeOneInstr, decodeOneRawInstr] at h ⊢
+    dsimp only [decodeOneInstr, decodeOneRawInstr] at h ⊢
     cases hp : decodePureOp? opByte with
     | some ins =>
       simp only [hp, Pure.pure, Except.pure] at h ⊢
@@ -1017,7 +1020,7 @@ theorem decodeOneInstr_toRaw :
         rcases triple with ⟨ty, w, sg⟩; simp only [hl] at h ⊢
         peel1 h => p ha; rcases p with ⟨arg, r1⟩
         simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-        simp [WInstr.toRaw]
+        rw [WInstr.toRaw.eq_def] <;> simp
       | none =>
         simp only [hl] at h ⊢
         cases hs : decodeStoreOp? opByte with
@@ -1025,7 +1028,7 @@ theorem decodeOneInstr_toRaw :
           rcases pair with ⟨ty, w⟩; simp only [hs] at h ⊢
           peel1 h => p ha; rcases p with ⟨arg, r1⟩
           simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-          simp [WInstr.toRaw]
+          rw [WInstr.toRaw.eq_def] <;> simp
         | none =>
           simp only [hs] at h ⊢
           split at h <;> try cases h
@@ -1035,35 +1038,39 @@ theorem decodeOneInstr_toRaw :
               Prod.mk.injEq] at h <;> first
               | contradiction
               | (rcases h with ⟨rfl, rfl⟩
-                 simp [WInstr.toRaw, decodeInstrSeq_toRaw fuel false r1 body false r2 hb])
+                 rw [WInstr.toRaw.eq_def] <;>
+                 simp [decodeInstrSeq_toRaw fuel false r1 body false r2 hb])
           · peel1 h => p1 hbt; rcases p1 with ⟨bt, r1⟩
             peel1 h => p2 hb; rcases p2 with ⟨body, ee, r2⟩
             cases ee <;> simp only [↓reduceIte, Bool.false_eq_true, Except.ok.injEq,
               Prod.mk.injEq] at h <;> first
               | contradiction
               | (rcases h with ⟨rfl, rfl⟩
-                 simp [WInstr.toRaw, decodeInstrSeq_toRaw fuel false r1 body false r2 hb])
+                 rw [WInstr.toRaw.eq_def] <;>
+                 simp [decodeInstrSeq_toRaw fuel false r1 body false r2 hb])
           · peel1 h => p1 hbt; rcases p1 with ⟨bt, r1⟩
             peel1 h => p2 ht; rcases p2 with ⟨tb, ee, r2⟩
             rw [decodeInstrSeq_toRaw fuel true r1 tb ee r2 ht]; dsimp only
             cases ee
             · simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
               simp only [Except.ok.injEq, Prod.mk.injEq] at h
-              rcases h with ⟨rfl, rfl⟩; simp [WInstr.toRaw]
+              rcases h with ⟨rfl, rfl⟩; rw [WInstr.toRaw.eq_def] <;> simp
             · simp only [↓reduceIte] at h ⊢
               peel1 h => p3 he; rcases p3 with ⟨eb, ee2, r3⟩
               cases ee2 <;> simp only [↓reduceIte, Bool.false_eq_true, Except.ok.injEq,
                 Prod.mk.injEq] at h <;> first
                 | contradiction
                 | (rcases h with ⟨rfl, rfl⟩
-                   simp [WInstr.toRaw, decodeInstrSeq_toRaw fuel false r2 eb false r3 he])
+                   rw [WInstr.toRaw.eq_def] <;>
+                   simp [decodeInstrSeq_toRaw fuel false r2 eb false r3 he])
           all_goals
             peel_det h
             try (split at h <;> first | (cases h; done) | peel_det h)
           all_goals
             simp only [Except.ok.injEq, Prod.mk.injEq] at h
             rcases h with ⟨rfl, rfl⟩
-            simp_all [WInstr.toRaw]
+            rw [WInstr.toRaw.eq_def] <;>
+            simp_all
 end
 
 theorem decodeFuncBody_toRaw {fnIdx : Nat} {bodyBytes : ByteArray}
@@ -1389,37 +1396,151 @@ theorem decodeCoreAndRaw_of_sections5
   have hsec7R := decodeExportSection_of_list hsec7
   obtain ⟨hsec10Core, hsec10Raw⟩ :=
     decodeCodeSection_of_entries (types := types) hcnt hcntLt hshard
-  have hfuel : bs.size + 100 = (bs.size + 95) + 5 := by omega
+  have hfuel : bs.size + 100 = (bs.size + 95).succ.succ.succ.succ.succ := by omega
   have hlenMap : (funcs.map WFunc.typeIdx).length = funcs.length := List.length_map _
   have h10 : ((1 : UInt8) == 0) = false := by decide
   have h30 : ((3 : UInt8) == 0) = false := by decide
   have h50 : ((5 : UInt8) == 0) = false := by decide
   have h70 : ((7 : UInt8) == 0) = false := by decide
   have ha0 : ((10 : UInt8) == 0) = false := by decide
+  have hc1 : coreSectionRank 1 = .ok 1 := rfl
+  have hc3 : coreSectionRank 3 = .ok 3 := rfl
+  have hc5 : coreSectionRank 5 = .ok 5 := rfl
+  have hc7 : coreSectionRank 7 = .ok 7 := rfl
+  have hc10 : coreSectionRank 10 = .ok 11 := rfl
+  have hw1 : wasmSectionRank 1 = .ok 1 := rfl
+  have hw3 : wasmSectionRank 3 = .ok 3 := rfl
+  have hw5 : wasmSectionRank 5 = .ok 5 := rfl
+  have hw7 : wasmSectionRank 7 = .ok 7 := rfl
+  have hw10 : wasmSectionRank 10 = .ok 11 := rfl
+  have hn31 : ((3 : UInt8) = 1) = False := by decide
+  have hn32 : ((3 : UInt8) = 2) = False := by decide
+  have hn51 : ((5 : UInt8) = 1) = False := by decide
+  have hn52 : ((5 : UInt8) = 2) = False := by decide
+  have hn53 : ((5 : UInt8) = 3) = False := by decide
+  have hn54 : ((5 : UInt8) = 4) = False := by decide
+  have hn71 : ((7 : UInt8) = 1) = False := by decide
+  have hn72 : ((7 : UInt8) = 2) = False := by decide
+  have hn73 : ((7 : UInt8) = 3) = False := by decide
+  have hn74 : ((7 : UInt8) = 4) = False := by decide
+  have hn75 : ((7 : UInt8) = 5) = False := by decide
+  have hn76 : ((7 : UInt8) = 6) = False := by decide
+  have hn101 : ((10 : UInt8) = 1) = False := by decide
+  have hn102 : ((10 : UInt8) = 2) = False := by decide
+  have hn103 : ((10 : UInt8) = 3) = False := by decide
+  have hn104 : ((10 : UInt8) = 4) = False := by decide
+  have hn105 : ((10 : UInt8) = 5) = False := by decide
+  have hn106 : ((10 : UInt8) = 6) = False := by decide
+  have hn107 : ((10 : UInt8) = 7) = False := by decide
+  have hn109 : ((10 : UInt8) = 9) = False := by decide
+  have hn1012 : ((10 : UInt8) = 12) = False := by decide
   constructor
   · simp only [decodeWasmBytes, decodeCoreSections, hbsGe8,
       Bool.false_eq_true, ↓reduceIte, hmagic, hver, bne_self_eq_false]
     rw [hfuel]
-    simp only [decodeCoreSectionsLoop, hlt1, hlt3', hlt5', hlt7', hlt10', hEndNotLt, ↓reduceIte,
-      Bind.bind, Except.bind, hr1u, hr1l, hr1b, hr3u, hr3l, hr3b, hr5u, hr5l, hr5b, hr7u, hr7l,
-      hr7b, hr10u, hr10l, hr10b, coreSectionRank, hsec1, hsec3, hsec5, hlenMap, h10, h30, h50,
-      h70, ha0, Pure.pure, Except.pure, Except.map, Bool.false_eq_true]
-    simp only [Nat.not_le.mpr (by decide : 0 < 1), Nat.not_le.mpr (by decide : 1 < 3),
-      Nat.not_le.mpr (by decide : 3 < 5), Nat.not_le.mpr (by decide : 5 < 7),
-      Nat.not_le.mpr (by decide : 7 < 11), List.length_nil, ↓reduceIte, hsec7R]
-    dsimp only [p10]; rw [hsec10Core]
-    simp only [Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+    rw [decodeCoreSectionsLoop.eq_def]; dsimp only; rw [ite_eq_left hlt1]
+    rw [hr1u]; dsimp only [Bind.bind, Except.bind]
+    rw [hr1l]; dsimp only [Bind.bind, Except.bind]
+    rw [hr1b]; dsimp only [Bind.bind, Except.bind]
+    rw [h10]; rw [ite_eq_right Bool.false_ne_true]
+    rw [hc1]; dsimp only [Bind.bind, Except.bind]
+    rw [ite_eq_right (Nat.not_le.mpr (by decide : 0 < 1))]
+    delta decodeCoreSectionsLoop.match_1; simp only [↓reduceDIte]
+    rw [hsec1]; dsimp only [Bind.bind, Except.bind, Pure.pure, Except.pure]
+    rw [decodeCoreSectionsLoop.eq_def]; dsimp only; rw [ite_eq_left hlt3']
+    rw [hr3u]; dsimp only [Bind.bind, Except.bind]
+    rw [hr3l]; dsimp only [Bind.bind, Except.bind]
+    rw [hr3b]; dsimp only [Bind.bind, Except.bind]
+    rw [h30]; rw [ite_eq_right Bool.false_ne_true]
+    rw [hc3]; dsimp only [Bind.bind, Except.bind]
+    rw [ite_eq_right (Nat.not_le.mpr (by decide : 1 < 3))]
+    delta decodeCoreSectionsLoop.match_1; simp only [hn31, ↓reduceDIte]
+    rw [hsec3]; dsimp only [Bind.bind, Except.bind, Pure.pure, Except.pure]
+    rw [decodeCoreSectionsLoop.eq_def]; dsimp only; rw [ite_eq_left hlt5']
+    rw [hr5u]; dsimp only [Bind.bind, Except.bind]
+    rw [hr5l]; dsimp only [Bind.bind, Except.bind]
+    rw [hr5b]; dsimp only [Bind.bind, Except.bind]
+    rw [h50]; rw [ite_eq_right Bool.false_ne_true]
+    rw [hc5]; dsimp only [Bind.bind, Except.bind]
+    rw [ite_eq_right (Nat.not_le.mpr (by decide : 3 < 5))]
+    delta decodeCoreSectionsLoop.match_1; simp only [hn51, hn53, ↓reduceDIte]
+    rw [hsec5]; dsimp only [Bind.bind, Except.bind, Pure.pure, Except.pure]
+    rw [decodeCoreSectionsLoop.eq_def]; dsimp only; rw [ite_eq_left hlt7']
+    rw [hr7u]; dsimp only [Bind.bind, Except.bind]
+    rw [hr7l]; dsimp only [Bind.bind, Except.bind]
+    rw [hr7b]; dsimp only [Bind.bind, Except.bind]
+    rw [h70]; rw [ite_eq_right Bool.false_ne_true]
+    rw [hc7]; dsimp only [Bind.bind, Except.bind]
+    rw [ite_eq_right (Nat.not_le.mpr (by decide : 5 < 7))]
+    delta decodeCoreSectionsLoop.match_1; simp only [hn71, hn73, hn75, hn76, ↓reduceDIte]
+    rw [hlenMap, List.length_nil, hsec7R]
+    dsimp only [Bind.bind, Except.bind, Pure.pure, Except.pure]
+    rw [decodeCoreSectionsLoop.eq_def]; dsimp only; rw [ite_eq_left hlt10']
+    rw [hr10u]; dsimp only [Bind.bind, Except.bind]
+    rw [hr10l]; dsimp only [Bind.bind, Except.bind]
+    rw [hr10b]; dsimp only [Bind.bind, Except.bind]
+    rw [ha0]; rw [ite_eq_right Bool.false_ne_true]
+    rw [hc10]; dsimp only [Bind.bind, Except.bind, p10]
+    rw [ite_eq_right (Nat.not_le.mpr (by decide : 7 < 11))]
+    delta decodeCoreSectionsLoop.match_1
+    simp only [hn101, hn103, hn105, hn106, hn107, hn1012, ↓reduceDIte]
+    rw [hlenMap, hsec10Core]; dsimp only [Bind.bind, Except.bind, Pure.pure, Except.pure]
+    rw [decodeCoreSectionsLoop.eq_def]; dsimp only; rw [ite_eq_right hEndNotLt]
+    dsimp only [Bind.bind, Except.bind, Pure.pure, Except.pure]
+    simp only [Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte, Except.map]
   · simp only [decodeRawWasmBytes, hbsGe8,
       Bool.false_eq_true, ↓reduceIte, hmagic, hver, bne_self_eq_false]
     rw [hfuel]
-    simp only [decodeRawSectionsLoop, hlt1, hlt3', hlt5', hlt7', hlt10', hEndNotLt, ↓reduceIte,
-      Bind.bind, Except.bind, hr1u, hr1l, hr1b, hr3u, hr3l, hr3b, hr5u, hr5l, hr5b, hr7u, hr7l,
-      hr7b, hr10u, hr10l, hr10b, wasmSectionRank, hsec1, hsec3, hsec5, hlenMap, h10, h30, h50,
-      h70, ha0, Pure.pure, Except.pure, Bool.false_eq_true]
-    simp only [Nat.not_le.mpr (by decide : 0 < 1), Nat.not_le.mpr (by decide : 1 < 3),
-      Nat.not_le.mpr (by decide : 3 < 5), Nat.not_le.mpr (by decide : 5 < 7),
-      Nat.not_le.mpr (by decide : 7 < 11), List.length_nil, ↓reduceIte, hsec7R]
-    dsimp only [p10]; rw [hsec10Raw]
+    rw [decodeRawSectionsLoop.eq_def]; dsimp only; rw [ite_eq_left hlt1]
+    rw [hr1u]; dsimp only [Bind.bind, Except.bind]
+    rw [hr1l]; dsimp only [Bind.bind, Except.bind]
+    rw [hr1b]; dsimp only [Bind.bind, Except.bind]
+    rw [h10]; rw [ite_eq_right Bool.false_ne_true]
+    rw [hw1]; dsimp only [Bind.bind, Except.bind]
+    rw [ite_eq_right (Nat.not_le.mpr (by decide : 0 < 1))]
+    delta decodeRawSectionsLoop.match_1; simp only [↓reduceDIte]
+    rw [hsec1]; dsimp only [Bind.bind, Except.bind, Pure.pure, Except.pure]
+    rw [decodeRawSectionsLoop.eq_def]; dsimp only; rw [ite_eq_left hlt3']
+    rw [hr3u]; dsimp only [Bind.bind, Except.bind]
+    rw [hr3l]; dsimp only [Bind.bind, Except.bind]
+    rw [hr3b]; dsimp only [Bind.bind, Except.bind]
+    rw [h30]; rw [ite_eq_right Bool.false_ne_true]
+    rw [hw3]; dsimp only [Bind.bind, Except.bind]
+    rw [ite_eq_right (Nat.not_le.mpr (by decide : 1 < 3))]
+    delta decodeRawSectionsLoop.match_1; simp only [hn31, hn32, ↓reduceDIte]
+    rw [hsec3]; dsimp only [Bind.bind, Except.bind, Pure.pure, Except.pure]
+    rw [decodeRawSectionsLoop.eq_def]; dsimp only; rw [ite_eq_left hlt5']
+    rw [hr5u]; dsimp only [Bind.bind, Except.bind]
+    rw [hr5l]; dsimp only [Bind.bind, Except.bind]
+    rw [hr5b]; dsimp only [Bind.bind, Except.bind]
+    rw [h50]; rw [ite_eq_right Bool.false_ne_true]
+    rw [hw5]; dsimp only [Bind.bind, Except.bind]
+    rw [ite_eq_right (Nat.not_le.mpr (by decide : 3 < 5))]
+    delta decodeRawSectionsLoop.match_1; simp only [hn51, hn52, hn53, hn54, ↓reduceDIte]
+    rw [hsec5]; dsimp only [Bind.bind, Except.bind, Pure.pure, Except.pure]
+    rw [decodeRawSectionsLoop.eq_def]; dsimp only; rw [ite_eq_left hlt7']
+    rw [hr7u]; dsimp only [Bind.bind, Except.bind]
+    rw [hr7l]; dsimp only [Bind.bind, Except.bind]
+    rw [hr7b]; dsimp only [Bind.bind, Except.bind]
+    rw [h70]; rw [ite_eq_right Bool.false_ne_true]
+    rw [hw7]; dsimp only [Bind.bind, Except.bind]
+    rw [ite_eq_right (Nat.not_le.mpr (by decide : 5 < 7))]
+    delta decodeRawSectionsLoop.match_1
+    simp only [hn71, hn72, hn73, hn74, hn75, hn76, ↓reduceDIte]
+    rw [hlenMap, List.length_nil, hsec7R]
+    dsimp only [Bind.bind, Except.bind, Pure.pure, Except.pure]
+    rw [decodeRawSectionsLoop.eq_def]; dsimp only; rw [ite_eq_left hlt10']
+    rw [hr10u]; dsimp only [Bind.bind, Except.bind]
+    rw [hr10l]; dsimp only [Bind.bind, Except.bind]
+    rw [hr10b]; dsimp only [Bind.bind, Except.bind]
+    rw [ha0]; rw [ite_eq_right Bool.false_ne_true]
+    rw [hw10]; dsimp only [Bind.bind, Except.bind, p10]
+    rw [ite_eq_right (Nat.not_le.mpr (by decide : 7 < 11))]
+    delta decodeRawSectionsLoop.match_1
+    simp only [hn101, hn102, hn103, hn104, hn105, hn106, hn107, hn109, hn1012, ↓reduceDIte]
+    rw [hlenMap, hsec10Raw]; dsimp only [Bind.bind, Except.bind, Pure.pure, Except.pure]
+    rw [decodeRawSectionsLoop.eq_def]; dsimp only; rw [ite_eq_right hEndNotLt]
+    dsimp only [Bind.bind, Except.bind, Pure.pure, Except.pure]
     simp only [Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
 
 /-! ## 7. Core-to-Normalizer Bridge (`decodeNormalizeWasm_of_core`) -/
@@ -1493,26 +1614,32 @@ private theorem scanRawInstr_of_coreClean (fnParams : Array (List WValTy))
         .ok ({}, called')
   | .block bt body, called, hclean | .loop bt body, called, hclean => by
     cases bt with
-    | func _ => simp [coreInstrNormClean] at hclean
+    | func _ => dsimp only [coreInstrNormClean] at hclean; cases hclean
     | empty | val _ | inline _ =>
-      simp only [coreInstrNormClean] at hclean
-      simpa [WInstr.toRaw, scanRawInstr] using
-        scanRawSeq_of_coreClean fnParams hAllLe body called hclean
+      dsimp only [coreInstrNormClean] at hclean
+      rw [WInstr.toRaw.eq_def]; dsimp only [scanRawInstr]
+      exact scanRawSeq_of_coreClean fnParams hAllLe body called hclean
   | .if_ bt tb eb, called, hclean => by
     cases bt with
-    | func _ => simp [coreInstrNormClean] at hclean
+    | func _ => dsimp only [coreInstrNormClean] at hclean; cases hclean
     | empty | val _ | inline _ =>
-      simp only [coreInstrNormClean, Bool.and_eq_true] at hclean
+      dsimp only [coreInstrNormClean] at hclean
+      simp only [Bool.and_eq_true] at hclean
       obtain ⟨c1, h1⟩ := scanRawSeq_of_coreClean fnParams hAllLe tb called hclean.1
       obtain ⟨c2, h2⟩ := scanRawSeq_of_coreClean fnParams hAllLe eb c1 hclean.2
-      exact ⟨c2, by simp only [WInstr.toRaw, scanRawInstr, Bind.bind, Except.bind, h1, h2]⟩
-  | .global_get _, _, hclean => by simp [coreInstrNormClean] at hclean
+      exact ⟨c2, by
+        rw [WInstr.toRaw.eq_def]; dsimp only [scanRawInstr]
+        simp only [Bind.bind, Except.bind, h1, h2]⟩
+  | .global_get _, _, hclean => by dsimp only [coreInstrNormClean] at hclean; cases hclean
   | .call idx, called, hclean => by
-    have hlt : idx < fnParams.size := by simpa [coreInstrNormClean] using hclean
+    have hlt : idx < fnParams.size := by
+      dsimp only [coreInstrNormClean] at hclean
+      simpa using hclean
     have hget : fnParams[idx]? = some fnParams[idx] := Array.getElem?_eq_getElem hlt
     have hle : fnParams[idx].length ≤ maxWasmParams := hAllLe idx hlt
     refine ⟨called.insert idx, ?_⟩
-    simp [WInstr.toRaw, scanRawInstr, hget, hle]
+    rw [WInstr.toRaw.eq_def]; dsimp only [scanRawInstr]
+    simp [hget, hle]
   | .unreachable, called, _ | .nop, called, _ | .br _, called, _ | .br_if _, called, _
   | .br_table _ _, called, _ | .return_, called, _ | .drop, called, _ | .select, called, _
   | .local_get _, called, _ | .local_set _, called, _ | .local_tee _, called, _
@@ -1522,7 +1649,7 @@ private theorem scanRawInstr_of_coreClean (fnParams : Array (List WValTy))
   | .i64_const _, called, _ | .eqz _, called, _ | .unop _ _, called, _
   | .binop _ _, called, _ | .relop _ _, called, _ | .wrap_i64, called, _
   | .extend_i32_s, called, _ | .extend_i32_u, called, _ =>
-    ⟨called, by simp [WInstr.toRaw, scanRawInstr]⟩
+    ⟨called, by rw [WInstr.toRaw.eq_def] <;> dsimp only [scanRawInstr] <;> rfl⟩
 end
 
 mutual
@@ -1550,25 +1677,31 @@ private theorem rewriteRawInstr_of_coreClean (ctx : FnRewriteCtx)
       rewriteRawInstr ctx i.toRaw acc typesArr = .ok (acc.push i, typesArr)
   | .block bt body, acc, typesArr, hclean | .loop bt body, acc, typesArr, hclean => by
     cases bt with
-    | func _ => simp [coreInstrNormClean] at hclean
+    | func _ => dsimp only [coreInstrNormClean] at hclean; cases hclean
     | empty | val _ | inline _ =>
-      simp only [coreInstrNormClean] at hclean
+      dsimp only [coreInstrNormClean] at hclean
       have hb := rewriteRawSeq_of_coreClean ctx hshift hAllLe body #[] typesArr hclean
-      simp [WInstr.toRaw, rewriteRawInstr, Bind.bind, Except.bind, remapBlockTy, hb]
+      rw [WInstr.toRaw.eq_def]; dsimp only [rewriteRawInstr, remapBlockTy]
+      simp [Bind.bind, Except.bind, hb]
   | .if_ bt tb eb, acc, typesArr, hclean => by
     cases bt with
-    | func _ => simp [coreInstrNormClean] at hclean
+    | func _ => dsimp only [coreInstrNormClean] at hclean; cases hclean
     | empty | val _ | inline _ =>
-      simp only [coreInstrNormClean, Bool.and_eq_true] at hclean
+      dsimp only [coreInstrNormClean] at hclean
+      simp only [Bool.and_eq_true] at hclean
       have ht := rewriteRawSeq_of_coreClean ctx hshift hAllLe tb #[] typesArr hclean.1
       have he := rewriteRawSeq_of_coreClean ctx hshift hAllLe eb #[] typesArr hclean.2
-      simp [WInstr.toRaw, rewriteRawInstr, Bind.bind, Except.bind, remapBlockTy, ht, he]
-  | .global_get _, _, _, hclean => by simp [coreInstrNormClean] at hclean
+      rw [WInstr.toRaw.eq_def]; dsimp only [rewriteRawInstr, remapBlockTy]
+      simp [Bind.bind, Except.bind, ht, he]
+  | .global_get _, _, _, hclean => by dsimp only [coreInstrNormClean] at hclean; cases hclean
   | .call idx, acc, typesArr, hclean => by
-    have hlt : idx < ctx.fnParams.size := by simpa [coreInstrNormClean] using hclean
+    have hlt : idx < ctx.fnParams.size := by
+      dsimp only [coreInstrNormClean] at hclean
+      simpa using hclean
     have hget : ctx.fnParams[idx]? = some ctx.fnParams[idx] := Array.getElem?_eq_getElem hlt
     have hle : ctx.fnParams[idx].length ≤ ctx.cfg.maxParams := hAllLe idx hlt
-    simp [WInstr.toRaw, rewriteRawInstr, hget, hle, hshift]
+    rw [WInstr.toRaw.eq_def]; dsimp only [rewriteRawInstr]
+    simp [hget, hle, hshift]
   | .unreachable, _, _, _ | .nop, _, _, _ | .br _, _, _, _ | .br_if _, _, _, _
   | .br_table _ _, _, _, _ | .return_, _, _, _ | .drop, _, _, _ | .select, _, _, _
   | .local_get _, _, _, _ | .local_set _, _, _, _ | .local_tee _, _, _, _
@@ -1578,7 +1711,7 @@ private theorem rewriteRawInstr_of_coreClean (ctx : FnRewriteCtx)
   | .i64_const _, _, _, _ | .eqz _, _, _, _ | .unop _ _, _, _, _
   | .binop _ _, _, _, _ | .relop _ _, _, _, _ | .wrap_i64, _, _, _
   | .extend_i32_s, _, _, _ | .extend_i32_u, _, _, _ =>
-    by simp [WInstr.toRaw, rewriteRawInstr]
+    by rw [WInstr.toRaw.eq_def] <;> dsimp only [rewriteRawInstr] <;> simp
 end
 
 private theorem collectFnParamsLoop_of_core (rawTypes : Array WFuncTy)
