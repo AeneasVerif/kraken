@@ -85,6 +85,18 @@ theorem get?_At_idx {w} (bs : List UInt8) (a : BitVec w) (i : Nat) (hi : i < 2 ^
   simpa [get?_eq_getElem?, BitVec.add_comm a, BitVec.add_sub_cancel,
     BitVec.toNat_ofNat, Nat.mod_eq_of_lt hi] using get?_At bs a (a + .ofNat w i) hw
 
+theorem Mem.get?_storeInt_of_outside {w} (m : Mem w) (a p : BitVec w) (n : Nat) (v : Int)
+    (outside : n ≤ (p - a).toNat) :
+    (m.storeInt a n v).get? p = m.get? p := by
+  change (m ∪ (Int.toBytes n v).At a)[p]? = m[p]?
+  have absent : p ∉ (Int.toBytes n v).At a := by
+    rw [mem_At_iff]
+    rintro ⟨i, hi, rfl⟩
+    simp only [Int.toBytes_length] at hi
+    simp only [BitVec.add_comm a, BitVec.add_sub_cancel, BitVec.toNat_ofNat] at outside
+    exact (not_lt_of_ge (Nat.le_trans outside (Nat.mod_le _ _))) hi
+  rw [getElem?_union, ExtHashMap.getElem?_eq_none absent, Option.none_or]
+
 theorem List.disjoint_At_append {w} (bs1 bs2 : List UInt8) (a : BitVec w)
     (h_len : bs1.length + bs2.length ≤ 2 ^ w) :
     (bs1.At a).inter (bs2.At (a + .ofNat w bs1.length)) = ∅ := by
