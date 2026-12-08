@@ -4,7 +4,6 @@ public import LeanQbe.T.Main
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS22
-public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS23
 
 set_option autoImplicit false
 
@@ -57,12 +56,12 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
 
 @[expose] def hint_kissat_unpermute_model : x64Isa.Hints :=
   let h := _decH #[
-  "Y12305241D02010C020218040104100C112707043607130314030H081101171G0707010101171G07070101",
-  "01171G0707010101171G0707030H041101171G070703046000000053H2O0G20340005O0J8CDH2G2135G101",
-  "7R1O0J8CDH2G2Q3177X01022H2O013201043H2O0XD81330101020615Y76A6A6A6H6gWWXeWqWgWbWWWXWyZW",
-  "eYWfH0YWWXeWWWWWWWWWaaeWXWWWWWW00XWWWqWWWWWWWWWYWaWWmXYeaY40XWWmWeWWWWWeaXWXWWW00/yz/+",
-  "Zt/x/z/+//vxtz+/zvYpvN0000000"]
-  { h with crossData := CrossOracleS23.cd_x64_kissat_unpermute_model }
+  "Y12305241D02010C020218040104100C1127070436071303140C0H081101171G0707010101171G07070101",
+  "01171G0707010101171G0707030H041101171G070703047000000053H2O0G20340005O0J8CDH2G2135G101",
+  "7R1O0J8CDH2G2Q3177X010200000002H2O013201023H2O0XD81330101020615Y36A6A6A6H6qWWYmXeWqWgW",
+  "WXWyZWeYWfH0aWWYmWWWWWWWWXaeWXWWWWWW00YWWXeWWWWWWWWWoaWWmXYeaY40YWXWWmWWWWeaXWXWWW00Z/",
+  "vx/ydl/t/x/z/+htz+/zvYpvN0000000"]
+  { h with crossData := CrossOracleS22.cd_x64_kissat_unpermute_model }
 @[expose] def ext_kissat_unpermute_model : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_extend : x64Isa.Hints := _decH #["00102021000000000700001200"]

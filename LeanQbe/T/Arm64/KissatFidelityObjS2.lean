@@ -11,7 +11,6 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Vivify
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Vivify.KissatVivifySimplify
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Vivify.KissatVivifyCommit
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Vivify.KissatVivifyMarkGarbage
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Vivify.KissatRecomputeAndPromote
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Vivify.KissatVivifyDeduce
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Vivify.KissatVivifyInstantiate
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Vivify.KissatVivifyFinish
@@ -20,6 +19,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Vivify.KissatVivifyClause
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Vivify.KissatVivifyCollect
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Vivify.KissatVivifySortSift
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Vivify.KissatVivifySortSchedule
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Vivify.KissatVivifyTier
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Vivify.KissatVivify
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Backbone
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Backbone
@@ -119,77 +119,73 @@ private theorem h_Vivify_3 :
 
 private theorem h_Vivify_4 :
     [Oracle.Arm64.Vivify.hint_kissat_vivify_subsumes_binary,
-      Oracle.Arm64.Vivify.hint_kissat_vivify_subsumes_clause] =
+      Oracle.Arm64.Vivify.hint_kissat_vivify_subsumes_clause,
+      Oracle.Arm64.Vivify.hint_kissat_recompute_and_promote] =
       chunksHints Arm64.Vivify.cert.part1.chunks := by
   t_kernel_rfl
 
 private theorem h_Vivify_5 :
-    [Oracle.Arm64.Vivify.hint_kissat_recompute_and_promote] =
-      chunksHints Arm64.Vivify.KissatRecomputeAndPromote.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Vivify_6 :
     [Oracle.Arm64.Vivify.hint_kissat_vivify_deduce] =
       chunksHints Arm64.Vivify.KissatVivifyDeduce.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Vivify_7 :
+private theorem h_Vivify_6 :
     [Oracle.Arm64.Vivify.hint_kissat_vivify_best_implied,
       Oracle.Arm64.Vivify.hint_kissat_vivify_reestablish] =
       chunksHints Arm64.Vivify.cert.part2.chunks := by
   t_kernel_rfl
 
-private theorem h_Vivify_8 :
+private theorem h_Vivify_7 :
     [Oracle.Arm64.Vivify.hint_kissat_vivify_instantiate] =
       chunksHints Arm64.Vivify.KissatVivifyInstantiate.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Vivify_9 :
+private theorem h_Vivify_8 :
     [Oracle.Arm64.Vivify.hint_kissat_vivify_finish] =
       chunksHints Arm64.Vivify.KissatVivifyFinish.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Vivify_10 :
+private theorem h_Vivify_9 :
     [Oracle.Arm64.Vivify.hint_kissat_vivify_sift_counts] =
       chunksHints Arm64.Vivify.cert.part3.chunks := by
   t_kernel_rfl
 
-private theorem h_Vivify_11 :
+private theorem h_Vivify_10 :
     [Oracle.Arm64.Vivify.hint_kissat_vivify_sort_by_counts] =
       chunksHints Arm64.Vivify.KissatVivifySortByCounts.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Vivify_12 :
+private theorem h_Vivify_11 :
     [Oracle.Arm64.Vivify.hint_kissat_vivify_clause] =
       chunksHints Arm64.Vivify.KissatVivifyClause.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Vivify_13 :
+private theorem h_Vivify_12 :
     [Oracle.Arm64.Vivify.hint_kissat_vivify_tier_match] =
       chunksHints Arm64.Vivify.cert.part4.chunks := by
   t_kernel_rfl
 
-private theorem h_Vivify_14 :
+private theorem h_Vivify_13 :
     [Oracle.Arm64.Vivify.hint_kissat_vivify_collect] =
       chunksHints Arm64.Vivify.KissatVivifyCollect.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Vivify_15 :
+private theorem h_Vivify_14 :
     [Oracle.Arm64.Vivify.hint_kissat_vivify_sort_sift] =
       chunksHints Arm64.Vivify.KissatVivifySortSift.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Vivify_16 :
+private theorem h_Vivify_15 :
     [Oracle.Arm64.Vivify.hint_kissat_vivify_sort_schedule] =
       chunksHints Arm64.Vivify.KissatVivifySortSchedule.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Vivify_17 :
+private theorem h_Vivify_16 :
     [Oracle.Arm64.Vivify.hint_kissat_vivify_tier] =
-      chunksHints Arm64.Vivify.cert.part5.chunks := by
+      chunksHints Arm64.Vivify.KissatVivifyTier.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Vivify_18 :
+private theorem h_Vivify_17 :
     [Oracle.Arm64.Vivify.hint_kissat_vivify] =
       chunksHints Arm64.Vivify.KissatVivify.cert.chunks := by
   t_kernel_rfl
@@ -199,14 +195,13 @@ theorem h_sub_Vivify :
       chunksHints (SegChunks.allChunks
       [Arm64.Vivify.cert.part0, Arm64.Vivify.KissatVivifySimplify.cert,
         Arm64.Vivify.KissatVivifyCommit.cert, Arm64.Vivify.KissatVivifyMarkGarbage.cert,
-        Arm64.Vivify.cert.part1, Arm64.Vivify.KissatRecomputeAndPromote.cert,
-        Arm64.Vivify.KissatVivifyDeduce.cert, Arm64.Vivify.cert.part2,
-        Arm64.Vivify.KissatVivifyInstantiate.cert, Arm64.Vivify.KissatVivifyFinish.cert,
-        Arm64.Vivify.cert.part3, Arm64.Vivify.KissatVivifySortByCounts.cert,
-        Arm64.Vivify.KissatVivifyClause.cert, Arm64.Vivify.cert.part4,
-        Arm64.Vivify.KissatVivifyCollect.cert, Arm64.Vivify.KissatVivifySortSift.cert,
-        Arm64.Vivify.KissatVivifySortSchedule.cert, Arm64.Vivify.cert.part5,
-        Arm64.Vivify.KissatVivify.cert]) := by
+        Arm64.Vivify.cert.part1, Arm64.Vivify.KissatVivifyDeduce.cert,
+        Arm64.Vivify.cert.part2, Arm64.Vivify.KissatVivifyInstantiate.cert,
+        Arm64.Vivify.KissatVivifyFinish.cert, Arm64.Vivify.cert.part3,
+        Arm64.Vivify.KissatVivifySortByCounts.cert, Arm64.Vivify.KissatVivifyClause.cert,
+        Arm64.Vivify.cert.part4, Arm64.Vivify.KissatVivifyCollect.cert,
+        Arm64.Vivify.KissatVivifySortSift.cert, Arm64.Vivify.KissatVivifySortSchedule.cert,
+        Arm64.Vivify.KissatVivifyTier.cert, Arm64.Vivify.KissatVivify.cert]) := by
   change
     [Oracle.Arm64.Vivify.hint_kissat_vivify_unreason,
       Oracle.Arm64.Vivify.hint_kissat_vivify_best_watch_slice] ++
@@ -214,8 +209,8 @@ theorem h_sub_Vivify :
     ([Oracle.Arm64.Vivify.hint_kissat_vivify_commit] ++
     ([Oracle.Arm64.Vivify.hint_kissat_vivify_mark_garbage] ++
     ([Oracle.Arm64.Vivify.hint_kissat_vivify_subsumes_binary,
-      Oracle.Arm64.Vivify.hint_kissat_vivify_subsumes_clause] ++
-    ([Oracle.Arm64.Vivify.hint_kissat_recompute_and_promote] ++
+      Oracle.Arm64.Vivify.hint_kissat_vivify_subsumes_clause,
+      Oracle.Arm64.Vivify.hint_kissat_recompute_and_promote] ++
     ([Oracle.Arm64.Vivify.hint_kissat_vivify_deduce] ++
     ([Oracle.Arm64.Vivify.hint_kissat_vivify_best_implied,
       Oracle.Arm64.Vivify.hint_kissat_vivify_reestablish] ++
@@ -230,7 +225,7 @@ theorem h_sub_Vivify :
     ([Oracle.Arm64.Vivify.hint_kissat_vivify_sort_schedule] ++
     ([Oracle.Arm64.Vivify.hint_kissat_vivify_tier] ++
     [Oracle.Arm64.Vivify.hint_kissat_vivify]
-    ))))))))))))))))) = _
+    )))))))))))))))) = _
   refine hints_cons_eq (T := armTarget) ?_ ?_
   · exact h_Vivify_0
   refine hints_cons_eq (T := armTarget) ?_ ?_
@@ -265,9 +260,7 @@ theorem h_sub_Vivify :
   · exact h_Vivify_15
   refine hints_cons_eq (T := armTarget) ?_ ?_
   · exact h_Vivify_16
-  refine hints_cons_eq (T := armTarget) ?_ ?_
-  · exact h_Vivify_17
-  exact hints_singleton_eq (T := armTarget) h_Vivify_18
+  exact hints_singleton_eq (T := armTarget) h_Vivify_17
 
 private theorem h_Backbone_0 :
     [Oracle.Arm64.Backbone.hint_kissat_schedule_backbone_candidates,

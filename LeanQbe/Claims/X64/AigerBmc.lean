@@ -10,7 +10,7 @@ public import LeanQbe.T.Amd64.AigerBmcCert
 # Certified SysV x86-64 AIGER 1.9 `k`-Step BMC Claims (`Claims.X64.AigerBmc`)
 
 Self-contained audit entrypoint for LeanQBE's closed `580`-fn SysV x86-64 AIGER 1.9 bounded
-model checker (`AigerBmc`, `2152` B entry stack `≤ 4096` B across all `580` functions).
+model checker (`AigerBmc`, `2104` B entry stack `≤ 4096` B across all `580` functions).
 -/
 
 set_option autoImplicit false
@@ -98,8 +98,8 @@ theorem bmc_x64_legalSigAll : LegalSigAll x64LegalTarget BmcLinked.bmcMod.fns :=
 theorem bmc_x64_bound_le : BmcLinked.bmcCert.bound "aig_bmc" ≤ 4096 :=
   AigerBmcCert.bmc_x64_bound_le
 
-/-- Exact stack bound (`2152` B) for `"aig_bmc"` in `bmcCert`. -/
-theorem bmc_x64_bound_eq : BmcLinked.bmcCert.bound "aig_bmc" = 2152 :=
+/-- Exact stack bound (`2104` B) for `"aig_bmc"` in `bmcCert`. -/
+theorem bmc_x64_bound_eq : BmcLinked.bmcCert.bound "aig_bmc" = 2104 :=
   AigerBmcCert.bmc_x64_bound_eq
 
 /-- Whole-module stack bound check (`≤ 4096` B across all `580` functions). -/

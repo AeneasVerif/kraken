@@ -29,7 +29,7 @@ def_append_linked_cert
   (prevCert := Linked.cecCert) (segCert := Bmc.aigBmcLC)
   (cert := bmcCert) (hFns := h_bmc_fns) (hLink := h_bmc_link)
   (pfx := bmc) (emitFns := BmcEmitData.fns) (emitHints := BmcEmitData.hints)
-  (entrySym := "aig_bmc") (exactBound := 2152)
+  (entrySym := "aig_bmc") (exactBound := 2104)
   hints by
     dsimp only [BmcEmitData.hints, bmcCert, LinkedCert.append]
     rw [CertHelpers.chunksHints_append, ← Linked.cec_hints_eq]

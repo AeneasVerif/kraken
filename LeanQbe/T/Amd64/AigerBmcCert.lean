@@ -42,7 +42,7 @@ theorem bmc_x64_bound_le : bmcCert.bound "aig_bmc" ≤ 4096 :=
   bmc_bound_le
 
 /-- Concrete entry stack frame size emitted for x86-64 `"aig_bmc"`. -/
-theorem bmc_x64_bound_eq : bmcCert.bound "aig_bmc" = 2152 :=
+theorem bmc_x64_bound_eq : bmcCert.bound "aig_bmc" = 2104 :=
   bmc_bound_eq
 
 /-- Every function's frame size fits within `4096 B`. -/

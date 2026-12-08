@@ -44,7 +44,7 @@ theorem cecFd19_x64_bound_le : cecFd19Cert.bound "cec_check_aiger19_pair" ≤ 40
   cecFd19_bound_le
 
 /-- Concrete entry stack frame size emitted for x86-64 `"cec_check_aiger19_pair"`. -/
-theorem cecFd19_x64_bound_eq : cecFd19Cert.bound "cec_check_aiger19_pair" = 2168 :=
+theorem cecFd19_x64_bound_eq : cecFd19Cert.bound "cec_check_aiger19_pair" = 2120 :=
   cecFd19_bound_eq
 
 /-- Every function's frame size fits within `4096 B`. -/

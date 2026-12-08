@@ -3,7 +3,8 @@ module
 public import LeanQbe.T.Main
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Amd64.Isa
-public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS35
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS33
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS34
 
 set_option autoImplicit false
 
@@ -45,62 +46,61 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "28D22821cP51YWWZmXuXW/mWWXuWvWWWW+WkWXuWXmWyZWyXkWdvgWWci30eWWeaWYWWWWWmeWaWXWWeWeWeWW",
   "XWYWWWeXaWWWWWeWWW80aWWaYYXYeWaWeWWWWWmWaWamamWWoXaWaaWoWWeWWWYem40aWmWeWYimWWWyWeWXWW",
   "YWYWWyWWWWkWWeWceWWWWWWW00d/t/ptvxzxW/p/d////+//p/o/o//+hyt/tt+x//l///xk/N0004620849A0", "0"]
-  { h with crossData := CrossOracleS35.cd_x64_kissat_enter_dense_mode_opts }
+  { h with crossData := CrossOracleS33.cd_x64_kissat_enter_dense_mode_opts }
 @[expose] def ext_kissat_enter_dense_mode_opts : List (SigEntry × Nat) :=
   [(("kissat_backtrack", [i64, i64], []), 232),
-   (("kissat_flush_trail", [i64], [i64]), 1112),
-   (("kissat_flush_large_watches_dedup", [i64], []), 280),
-   (("kissat_flush_binary_watches_impl", [i64], []), 344),
-   (("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 344),
-   (("kissat_sparse_collect_impl", [i64, .bool], [i64]), 632)]
+   (("kissat_flush_trail", [i64], [i64]), 1096),
+   (("kissat_flush_large_watches_dedup", [i64], []), 264),
+   (("kissat_flush_binary_watches_impl", [i64], []), 328),
+   (("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 328),
+   (("kissat_sparse_collect_impl", [i64, .bool], [i64]), 616)]
 
 @[expose] def hint_kissat_enter_dense_mode_extended : x64Isa.Hints := _decH #[
   "00000000000030000000"]
 @[expose] def ext_kissat_enter_dense_mode_extended : List (SigEntry × Nat) :=
-  [(("kissat_enter_dense_mode_opts", [i64, .bool, .bool], [.bool]), 1208)]
+  [(("kissat_enter_dense_mode_opts", [i64, .bool, .bool], [.bool]), 1192)]
 
 @[expose] def hint_kissat_enter_dense_mode_cong : x64Isa.Hints := _decH #[
   "00000000000030000000"]
 @[expose] def ext_kissat_enter_dense_mode_cong : List (SigEntry × Nat) :=
-  [(("kissat_enter_dense_mode_opts", [i64, .bool, .bool], [.bool]), 1208)]
+  [(("kissat_enter_dense_mode_opts", [i64, .bool, .bool], [.bool]), 1192)]
 
 @[expose] def hint_kissat_enter_dense_mode : x64Isa.Hints := _decH #["00000000000030000000"]
 @[expose] def ext_kissat_enter_dense_mode : List (SigEntry × Nat) :=
-  [(("kissat_enter_dense_mode_opts", [i64, .bool, .bool], [.bool]), 1208)]
+  [(("kissat_enter_dense_mode_opts", [i64, .bool, .bool], [.bool]), 1192)]
 
 @[expose] def hint_kissat_resume_sparse_nosort : x64Isa.Hints := _decH #[
   "94626162316232613064001100100000000000000050000001020250uvXacD0mWW00YnXYeeeG000X//uzzx",
   "llkV00001200"]
 @[expose] def ext_kissat_resume_sparse_nosort : List (SigEntry × Nat) :=
-  [(("kissat_factor_flush_large", [i64], []), 232),
-   (("kissat_watch_large_clauses", [i64], []), 408),
-   (("kissat_search_propagate", [i64], [i64]), 1096),
-   (("kissat_flush_trail", [i64], [i64]), 1112)]
+  [(("kissat_factor_flush_large", [i64], []), 216),
+   (("kissat_watch_large_clauses", [i64], []), 392),
+   (("kissat_search_propagate", [i64], [i64]), 1080),
+   (("kissat_flush_trail", [i64], [i64]), 1096)]
 
 @[expose] def hint_kissat_resume_sparse_mode : x64Isa.Hints := _decH #[
   "94626162316232613064001100100000000000000050000001020250XnoYecD0XWWW00bYYammeG000Z//nx",
   "xs+/kV00001200"]
 @[expose] def ext_kissat_resume_sparse_mode : List (SigEntry × Nat) :=
-  [(("kissat_factor_flush_large", [i64], []), 232),
+  [(("kissat_factor_flush_large", [i64], []), 216),
    (("kissat_flush_elim_large_clauses", [i64], []), 56),
-   (("kissat_watch_large_clauses", [i64], []), 408),
-   (("kissat_search_propagate", [i64], [i64]), 1096),
-   (("kissat_flush_trail", [i64], [i64]), 1112)]
+   (("kissat_watch_large_clauses", [i64], []), 392),
+   (("kissat_search_propagate", [i64], [i64]), 1080),
+   (("kissat_flush_trail", [i64], [i64]), 1096)]
 
 @[expose] def hint_kissat_dense_propagate_literal : x64Isa.Hints :=
   let h := _decH #[
-  "YV271F0F070B192L101D1831013G0G0G553716000B240E040115120M3016050001053137070501052C0301",
-  "05080B010516010601010601130718310101150805330805480501010100052303050D2305053E07070B2C",
-  "0N000101150543050555C00110010000000000000002000000094AAHX1GD99FM8MKKDKI1E9010094AAHX1G",
-  "D99FM8MKKDKI1E90107CXJE4AAHX1GD99FMKKIY20XP2XQJXU00CZW00009XK44AXJEAHX1GD99FMKKI28D902",
-  "30DXJE4AAHX1GD99FMKKIY20XP2XQJXU0XK438D1DZW0377CXJE4AAHX1GD99FMKKIY20XP2XQJXU00CZW0003",
-  "CXJE4AAHX1GD99FMKKIY20XP2XQ1XQJ0CZW0001DXJE4AAHX1GD99FMKKIY20XP2XQJXU0Z5718DZW011D0200",
-  "5G231912321I2333X1230BX42260G2260XG4212291742122918421229144212291XF2212522630bgWW+WmZ",
-  "WWbeWZWWWWW+WkWeyXWWWeWWWiWdWWtamubm/Zprfq20eWWWWWeWemWWXXWYWeWeWeWeWWaXWeWeXWWmWWWWWW",
-  "WWWWWWWWW00aWWabWbWqeWWWmqXgaWaWamamWYWmamamomfWYbWXWYeXWWWWYX00YWWWWWWWWWmWWmWYWYWWkW",
-  "WWWWWWWWWZnWZaWeWmWfnWWW00Z/t//tr/r+dZ//++tzZt/p/o/o//x+/s/oke/b/vr/y/vlz////xzV000462",
-  "0849A00"]
-  { h with crossData := CrossOracleS35.cd_x64_kissat_dense_propagate_literal }
+  "YV271F0F070B192L101D1M31013G0G0G553716000B240E040815120E3016050008053137070501052C0301",
+  "05080B01051608060808060813071831010115080533080548050E080800052303050D2305053E07070B2C",
+  "0N000101150543050555C00110010000000000000002000000084AAHX1GD99FMKKDKI1E8010074AAHX1GD9",
+  "9FMKKI1E70107CXJJ4AAHX1GD99FMKKIY20XP2XQEXU00CZW00009XK44AXJJAHX1GD99FMKKI28D90230DXJJ",
+  "4AAHX1GD99FMKKIY20XP2XQEXU0XK438D1DZW0377CXJJ4AAHX1GD99FMKKIY20XP2XQEXU00CZW0003BXJJ4A",
+  "AHX1GD99FMKKIY20XP2XQE0BXW0001DXJJ4AAHX1GD99FMKKIY20XP2XQEXU0Z5718DZW011A02005X5632B31",
+  "9333J22B20230AZJ2291722918229142291XL2263822910bgWW+WmZWWbeWZWWWWW+WkWeyXWWWeWWWiWdWWt",
+  "amubm/Zprfq20eWWWWWeWemWWWXWYWeWeWeWeWWaXWeWeXWWmWWWWWWWWWWWWWWW00aWWabWbWqeWWWmqXgaWa",
+  "WamamWYWmamamomfWYbWXWYeXWWWWYX00YWWWWWWWWWmWWmWYWYWWkWWWWWWWWWWZnWZaWeWmWfnWWW00Z/t//",
+  "tr/r+dZ//++tzZt/p/o/o//x+/s/oke/b/vr/y/vlz////xzV0004620849A00"]
+  { h with crossData := CrossOracleS33.cd_x64_kissat_dense_propagate_literal }
 @[expose] def ext_kissat_dense_propagate_literal : List (SigEntry × Nat) :=
   [(("kissat_assign_at_level", [i64, i32, i32, i32], []), 216)]
 
@@ -114,20 +114,20 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   let h := _decH #[
   "Z52A110B1915131303370010151313032812101411171G0M09453M0A0M0B380837070703054816080B280D",
   "08190F1305160206020206023213061138060105080805010533010541050F08080208050D2A0516050508",
-  "0B080B3O610B05310508081715152323F001100100000000126A4E132010036A4EB9103010614E010000EX",
-  "52X5PXH9XHQX38X3R4EXGSX70X94X9IXBTXDJXFG1AE0100DX52X5PXHQX38X3R4EXGSX70X94X9IXBTXDJXFG",
-  "1AD0103GXRHX52X5PXHQX3R4EXGSY87XSMY2KX70X94X9IXBTXDJXFG1AG0100GX70Y87XRHX5PXHQX3R4EXGS",
-  "X94X9IXSMY2KXBTXDJXFGXQM2DAGXWW0205LYNDYCAX70Y87XRHX5PXHQX3R4EXGSX94X9IYQ9YRFXBTXDJXFG",
-  "XQMXSMY2KYM80LXaeW0003LYNDYCAX70Y87XRHX5PXHQX3R4EXGSX94X9IXSMY2KXBTXDJXFGXQMZA2YQ9YRF0",
-  "LXiWW0001KYNDYCAX70Y87XRHX5PXHQX3R4EXGSX9IZA2YQ9YRFXBTXDJXFGXQMXSMY2K11KagW011CHXRHX52",
-  "X5PXHQX3R4EXGSX70X94X9IXBTXDJXFGY87aJAXSMY2K0H0000HXRHX52X5PXHQX3R4EXGSY87aJAXSMY2KX70",
-  "X94X9IXBTXDJXFG11H0103JXRHX52X5PXHQX3R4EXGSY87aJAXSMY2KX70aP8aUOX94X9IXBTXDJXFG11J010M",
-  "020A5XC23711235C32315E838234B303366L4321330O22C5X822518225142250422515225632251A22C512",
-  "2C5722C53226422217XB22626226422217022171e06ciWXeWiWbhYuWWWWuWWWlWdWWWdWYyWWXWfZWsWZpmi",
-  "dngreXamZWog50meWaWgWWWYaemeWeWaWaWaWeWWeWaXWaWWWWWWWeWWWWWYaYYWWWW00eaWYWbWWWXYagaWaW",
-  "YWYeYeamXaWYWoYmWfWbWWaWeWWWWYXWWXWmG0nWaWWXWeXWWWeWmWXWXWWWZmWiWWWWXXWYWfnWaWWWWWWWWX",
-  "WWW00Zk/lt/v/m///yfthm/t/v/vlvlo/zt/x+xw//b/q//t/l///zZj//ns+V0009620849A00"]
-  { h with crossData := CrossOracleS35.cd_x64_kissat_dense_flush_units }
+  "0B080B3O610B05310508081715152323F001100100000000126A4E132010036A4EB9103010614E010000DX",
+  "52X5PXHQX38X3R4EXGSX70X94X9IXBTXDJXFG1AD0100DX52X5PXHQX38X3R4EXGSX70X94X9IXBTXDJXFG1AD",
+  "0103GXRHX52X5PXHQX3R4EXGSY87XSMY2KX70X94X9IXBTXDJXFG1AG0100GX70Y87XRHX5PXHQX3R4EXGSX94",
+  "X9IXSMY2KXBTXDJXFGXQM2DAGXWW0205LYNDYCAX70Y87XRHX5PXHQX3R4EXGSX94X9IYQ9YRFXBTXDJXFGXQM",
+  "XSMY2KYM80LXaeW0003KYNDYCAX70Y87XRHX5PXHQX3R4EXGSX9IXSMY2KXBTXDJXFGXQMZA2YQ9YRF0KsWW00",
+  "01KYNDYCAX70Y87XRHX5PXHQX3R4EXGSX9IZA2YQ9YRFXBTXDJXFGXQMXSMY2K11KagW011CHXRHX52X5PXHQX",
+  "3R4EXGSX70X94X9IXBTXDJXFGY87aJAXSMY2K0H0000HXRHX52X5PXHQX3R4EXGSY87aJAXSMY2KX70X94X9IX",
+  "BTXDJXFG11H0103JXRHX52X5PXHQX3R4EXGSY87aJAXSMY2KX70aP8aUOX94X9IXBTXDJXFG11J010G020A5Y1",
+  "E38234B30336631535C371L4321330O22C5XM2250A2256E42C525102251022C5722C53226422217XB22626",
+  "226422217022171e06ciWXeWiWbhYuWWWWuWWWlWdWWWdWYyWWXWfZWsWZpmidngreXamZWog50meWaWgWWWYa",
+  "emeWeWaWaWaWeWWeWaXWaWWWWWWWeWWWWWYaYYWWWW00eaWYWbWWWXYagaWaWYWYeYeamXaWYWoYmWfWbWWaWe",
+  "WWWWYXWWXWmG0nWaWWXWeXWWWeWmWXWXWWWZmWiWWWWXXWYWfnWaWWWWWWWWXWWW00Zk/lt/v/m///yfthm/t/",
+  "v/vlvlo/zt/x+xw//b/q//t/l///zZj//ns+V0009620849A00"]
+  { h with crossData := CrossOracleS34.cd_x64_kissat_dense_flush_units }
 @[expose] def ext_kissat_dense_flush_units : List (SigEntry × Nat) :=
   [(("kissat_dense_propagate_literal", [i64, i32], [.bool]), 312)]
 
@@ -145,14 +145,14 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
 
 @[expose] def ext : List (SigEntry × Nat) :=
   [(("kissat_backtrack", [i64, i64], []), 232),
-   (("kissat_flush_trail", [i64], [i64]), 1112),
-   (("kissat_flush_large_watches_dedup", [i64], []), 280),
-   (("kissat_flush_binary_watches_impl", [i64], []), 344),
-   (("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 344),
-   (("kissat_sparse_collect_impl", [i64, .bool], [i64]), 632),
-   (("kissat_factor_flush_large", [i64], []), 232),
-   (("kissat_watch_large_clauses", [i64], []), 408),
-   (("kissat_search_propagate", [i64], [i64]), 1096),
+   (("kissat_flush_trail", [i64], [i64]), 1096),
+   (("kissat_flush_large_watches_dedup", [i64], []), 264),
+   (("kissat_flush_binary_watches_impl", [i64], []), 328),
+   (("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 328),
+   (("kissat_sparse_collect_impl", [i64, .bool], [i64]), 616),
+   (("kissat_factor_flush_large", [i64], []), 216),
+   (("kissat_watch_large_clauses", [i64], []), 392),
+   (("kissat_search_propagate", [i64], [i64]), 1080),
    (("kissat_flush_elim_large_clauses", [i64], []), 56),
    (("kissat_assign_at_level", [i64, i32, i32, i32], []), 216)]
 

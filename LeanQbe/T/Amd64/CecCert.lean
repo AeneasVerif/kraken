@@ -39,8 +39,8 @@ theorem cec_x64_legalSigAll : LegalSigAll x64LegalTarget cecMod.fns :=
 /-- Kernel-checked stack upper bound (`cecCert.bound "cec_check_bytes" ≤ 4096`). -/
 theorem cec_x64_bound_le : cecCert.bound "cec_check_bytes" ≤ 4096 := cec_bound_le
 
-/-- Exact kernel-checked x86-64 frame size (`cecCert.bound "cec_check_bytes" = 2120`). -/
-theorem cec_x64_bound_eq : cecCert.bound "cec_check_bytes" = 2120 := cec_bound_eq
+/-- Exact kernel-checked x86-64 frame size (`cecCert.bound "cec_check_bytes" = 2072`). -/
+theorem cec_x64_bound_eq : cecCert.bound "cec_check_bytes" = 2072 := cec_bound_eq
 
 /-- Every compiled function in `cecCert.bounds` satisfies `bound ≤ 4096`. -/
 theorem cec_x64_bounds_le : cecCert.bounds.all (fun p => p.2.ble 4096) = true := cec_bounds_le

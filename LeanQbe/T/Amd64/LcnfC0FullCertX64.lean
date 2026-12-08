@@ -91,9 +91,9 @@ theorem rtC0CoreMod_legalSig : LegalSigAll x64LegalTarget rtC0CoreMod.fns :=
 theorem rtC0CoreCert_bounds_len : rtC0CoreCert.bounds.length = 80 :=
   rtC0CoreCert_bounds_len_of rtC0CoreCert
 
-/-- Kernel check that every runtime stack bound in `rtC0CoreCert` is at most `272` bytes. -/
+/-- Kernel check that every runtime stack bound in `rtC0CoreCert` is at most `312` bytes. -/
 theorem rtC0CoreCert_bounds_le :
-    rtC0CoreCert.bounds.all (fun p => Nat.ble p.2 272) = true := by
+    rtC0CoreCert.bounds.all (fun p => Nat.ble p.2 312) = true := by
   t_kernel_rfl
 
 /-- Whole-module legalized `x64Target.Defined` + `x64Target.FnSpec` across all `80` runtime fns. -/

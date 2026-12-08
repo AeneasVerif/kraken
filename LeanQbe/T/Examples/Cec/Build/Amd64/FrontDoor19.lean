@@ -19,7 +19,7 @@ meta import LeanQbe.T.Examples.Cec.Build.Oracle.Amd64.FrontDoor19
 # CEC AIGER 1.9 Front-Door Segment Certificate (`Cec.Build.Amd64.FrontDoor19`)
 
 Certifies all `28` C0 functions of `cecFd19PairModule` against `Oracle.Amd64.FrontDoor19.ext`
-(sole extern `cec_check_bytes`, bound `2120` B) on SysV x86-64 (`maxBound = 4096`, `0`
+(sole extern `cec_check_bytes`, bound `2072` B) on SysV x86-64 (`maxBound = 4096`, `0`
 `Spill`/`Live` imports).
 -/
 

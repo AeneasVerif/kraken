@@ -18,7 +18,7 @@ import LeanQbe.T.MainCertSeg
 # Materialized SysV x86-64 Dual SAT+UNSAT Soundness & Non-Vacuity for Kissat 4.0.4 (`454` fns)
 Composes `Build.Amd64.Full.fullCert` with `Proofs.Full.full_moduleOk` (`454` fns, `<= std3`,
 `XPost := False`): whole-module `FnSpec`, entry dual SAT+UNSAT soundness (`20 → Unsat`,
-`10 → ∃ cnf α, Sat`), exact stack bound (`1816` B), and concrete `Mem 64` UNSAT non-vacuity
+`10 → ∃ cnf α, Sat`), exact stack bound (`1768` B), and concrete `Mem 64` UNSAT non-vacuity
 (`run_unsat`, `run_unsat_maxB`).
 -/
 
@@ -34,11 +34,11 @@ open Build.Common.CertParamCommon Build.Common.CertParamDual
 theorem legalSigAll : LegalSigAll x64LegalTarget kissatModule.fns :=
   legalSigAll_of_check (by t_kernel_rfl)
 
-/-- Exact SysV x86-64 stack bound (`1816` bytes) for `"kissat_solve_bytes"` in `fullCert`. -/
-theorem entry_bound : fullCert.bound "kissat_solve_bytes" = 1816 :=
+/-- Exact SysV x86-64 stack bound (`1768` bytes) for `"kissat_solve_bytes"` in `fullCert`. -/
+theorem entry_bound : fullCert.bound "kissat_solve_bytes" = 1768 :=
   (fullCert.bound_eq_chunk (SegChunks.mem_allChunks
     (List.getElem_mem (l := Build.Amd64.Search.cert.part1.chunks) (n := 1) (by decide))
-    (List.mem_of_getElem? (rfl : allSegChunks[282]? = some _))) (by decide)).trans rfl
+    (List.mem_of_getElem? (rfl : allSegChunks[280]? = some _))) (by decide)).trans rfl
 
 private theorem entry_fnSpec (hh : Host) (k₀ : Nat)
     (hc : fullCert.code.IsInfixAt (x64Target.mach.prog hh) k₀) (hu : x64Target.LabelsUnique hh) :

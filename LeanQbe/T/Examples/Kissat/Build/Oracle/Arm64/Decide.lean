@@ -3,7 +3,7 @@ module
 public import LeanQbe.T.Main
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
-public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS22
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS21
 
 set_option autoImplicit false
 
@@ -42,9 +42,9 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "54D6081A2F505000054D6081A2F52395020174D6081A2K9F5J307000454D6081A2F52395020174D6081A2X",
   "F9F5XE30700045A26081Y7A4D13501035A26081Y7A4D0500053A260811330101020018Q6K6I6K6S6XC6563",
   "6YWhWWXWWWWXYuWWqWZaoXYuaWZaoXYubYL0eWeWWWWaWfWWeWXaWnWWWWeWWnWWWWeWWW00amamXegYaameaW",
-  "moWemWWeaWmemWWeaWme00YWXWWWWWWWXWeWWWWXWWXWWWWXWWXWWWW00lo/o/zlhxmo/lt+Yh/Y///lt+/Y//",
+  "moWemWWeaWmemWWeaWme00YWfWWXWWWWXYeWWWWXWWXYWWWXWWXYWWW00lo/o/zlhxmo/lt+Yh/Y///lt+/Y//",
   "/lt+/lV000052034500"]
-  { h with crossData := CrossOracleS22.cd_arm_kissat_next_decision_variable }
+  { h with crossData := CrossOracleS21.cd_arm_kissat_next_decision_variable }
 @[expose] def ext_kissat_next_decision_variable : List (SigEntry × Nat) :=
   [(("kissat_pop_heap", [i64], [i64]), 32)]
 
@@ -54,7 +54,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "2914050619090805066001300100000000327D4202000337D42XNH153010237D42Y7I1F301027ZB7Z5GZ7F",
   "7D422Y0XeXhxlxxslWgFJ2Y0bmqlqbrcfg/vDK157010602021B2306F2260V4061306J2317J2271LXI60626",
   "25A66261616C6261616C62626369696965636mYuWaYmamamWWWWWWWWWXaefYWfeeH0YWYWWWWWWWWWWWWWWW",
-  "WWWWWWWWWmWWW00XaXaWWeWWWWWWWXaWWXaWWWXWWeeWXY40mWgeWeWeWeWYmWWYmWaeiWZWWZWWW00/ytyt//",
+  "WWWWWWWWWmWWW00XaXaWWeWWWWWWWXaWWXaWWWXWWeeWXY40mYgeWeWeWeWYqWWYqWaeiWZWWZWWW00/ytyt//",
   "j//////lytllytp//yl/ll/zxN000222000"]
 @[expose] def ext_kissat_next_random_decision_level : List (SigEntry × Nat) :=
   [(("kissat_mode_state_init", [i64], []), 0),
@@ -80,9 +80,9 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "0803040309041303030309090909090219030E0309B0013001000000000000000014201000014213101026",
   "42HGFF83B5D71960101542HGFF83B51950102442HGFF8319401021Y0D13101003Y0D42XV90300022Y0D420",
   "2000102021GO6V656568606M6361616161616360636mWWWWWnwamYWeeWYYre00aWWWWWYWWWWWWWWWmYYWWm",
-  "WW40YWWWWaXWoWWWWmWWeXXWWeWY20mWWWaYWWeWWeaWWmWWWWeWWW00X/v////tz+x///+dt/jzzm/l/xR000",
+  "WW40YWWWWaXWoWWWWmWWeXXWWeWY20mWWWcYWWeWWeaWWmWWWWeWWW00X/v////tz+x///+dt/jzzm/l/xR000",
   "022000"]
-  { h with crossData := CrossOracleS22.cd_arm_kissat_decide }
+  { h with crossData := CrossOracleS21.cd_arm_kissat_decide }
 @[expose] def ext_kissat_decide : List (SigEntry × Nat) :=
   [(("kissat_next_random_decision_level", [i64, i64], [i64]), 128),
    (("kissat_next_decision_variable", [i64], [i64]), 80),

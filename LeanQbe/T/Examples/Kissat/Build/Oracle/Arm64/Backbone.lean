@@ -3,7 +3,7 @@ module
 public import LeanQbe.T.Main
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
-public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS31
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS30
 
 set_option autoImplicit false
 
@@ -49,19 +49,19 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "XL2011121304551406070809090A0607140B280C25140B060728080C0607240445140607090B0B0A06071A",
   "290C151A060729090C06077001C001004C360A2812CB402004C360A2813CB6403056C360A281G6O82CB602",
   "0401C001014C360A2812C6402056C360A281XP6Y191C60100KI656367636165606761606H65636A6165676",
-  "1606iWmieWWXiWWXmXWueWWXiYL0XWWmWXXWXWWYaWYWWWXWXWWW00mWfWWmoWoWfYWXYWWmoWoWe00aWWaWWW",
-  "WaWWWmWWeWWWWaW00+l/b/++h+h/jv/yx/++h+h/lV0000000"]
+  "1606iWmieWWXiWWXmXWueWWXiYL0XWWmWXXWXWWYaWYWWWXWXWWW00mWfWWmoWoWfYWXYWWmoWoWe00aWmaeWW",
+  "XaWWWmXWeeWWXaW00+l/b/++h+h/jv/yx/++h+h/lV0000000"]
 @[expose] def ext_kissat_schedule_backbone_candidates : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_keep_backbone_candidates : armIsa.Hints := _decH #[
   "X13C120451053514060703140114010B06072A0A0404350B3614010713060A0601074000000003507C922B",
   "3302005507C922Y0a0D2Y0e0E3B36503073507C9211301006J64655116P6A6eXkiWWWfWYyu50YWXWWWWWmW",
-  "YWWW00XWWoWWgqeWXaWWG0daWWXWWWke00dyx+h//edaxyt/+V0000000"]
+  "YWWW00XWWoWWgqeWXaWWG0XdaWWXfWYke00dyx+h//edaxyt/+V0000000"]
 @[expose] def ext_kissat_keep_backbone_candidates : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_backbone_backtrack : armIsa.Hints := _decH #[
   "E4B151C0F1C2C2C2C0F2C2C2C2C0F2000000015614650A58B1C501002B6I6XXpiYZcueL0mWWWWWWa00eWWW",
-  "mWWY00naWXYeW00/l//+///xV0000000"]
+  "mWWY00vaWXoeW00/l//+///xV0000000"]
 @[expose] def ext_kissat_backbone_backtrack : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_backbone_propagate : armIsa.Hints := _decH #[
@@ -72,7 +72,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "3USSN6TF8FUQMQVD9DX0BH9GLKX4LZ5O0J0000JX9P4RSN6THIF8FUQMQVD9DX0BH9GLKJJX4LZ5OU3US0J000",
   "304001023V8304315326337Z68240251262273KL616C646363606B606XA6C646160616A646363636cWWWWW",
   "WqWitcWWWYWWsWYnmuZrjgr90YWWWWWWWYWWmWWWYWeWeWWWWWWWWWWWW00XWWWWaYWXWWeWWWXebebXWaWWWW",
-  "eWWWW00aWZWWWkWWWWaXoWWWWWWYWfnmeWWWWW00Zzp//ltx/y//l///zlqlqj/t////l////V0004B289A0BC",
+  "eWWWW00aWZWWWkWWWWaXpWWWWWWoXfnmeWWWWW00Zzp//ltx/y//l///zlqlqj/t////l////V0004B289A0BC",
   "DEFG00"]
 @[expose] def ext_kissat_backbone_propagate : List (SigEntry × Nat) :=
   [(("kissat_tiers_init", [i64], []), 0)]
@@ -81,7 +81,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "X75613121C1B08350A0M360A0A310F112000250A200A1A00000625040F1F100F30002B000F060606500160",
   "01136HB49FCD2I8OM166XG1108HB49FCI8OMB3D22Y01D118O1008HB49FCI8OMB3D22Y01D118O1074XU649F",
   "CD21B41101020733X46I6X26iuWWWWuaiciXgXukgL0eWWWeXWWWWWWWWWWWW00aWWmaWoWfWmWaWqXWW00ceW",
-  "WWWiWaXaWWWmaW00d/n/+/t+x/j+//t+tz//V0000000"]
+  "WWWjaaXaWWWmaW00d/n/+/t+x/j+//t+tz//V0000000"]
 @[expose] def ext_kissat_backbone_analyze : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_backbone_round : armIsa.Hints :=
@@ -98,10 +98,10 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "236KC42I52K6042I52K6L221042271X062322K3214B22I5G22I5UX56B6C666G6Q6X36C6767646F6D686761",
   "6460656565616E606D606C686D6D6XYWvsWWWYyWvvmWXyWYqrbWWWYYmWWWtWcWkZZWiXmWcppWWWZZWWZcuW",
   "XecppWWXvmW/rgr50eWWWWeWWeWWWYWWgWWWWWWXWmanYWWYWeWWWaWmWWWWWWWWWWXXWWWWWWWWWWWWWaWWWW",
-  "W00aWWXWaWWaYWXXWWbWWWWYXameYenWWXWbWWWYWeWmWWWXebeWammWWaWWWWWXYgWYXWWWW00eoWWWWkWeem",
-  "WWqWWWWbWWmgWmWWWZmYWdXXWaWmWYWvWWWXXWWXYeWWWYWvWWWemWWWWW00d/t//z/tt/tx/zy//m////xysd",
+  "W00aWWXWaWWaYWXXWWbWWWWYXameYenWWXWbWWWYWeWmWWWXebeWammWWaWWWWWXYgWYXWWWW00ioWWWokWeem",
+  "WWqWWWWbWWmgWmWWapmYWdXXWaWmWYWvWWWXXWWXoeWWWYWvmWWemWWWWW00d/t//z/tt/tx/zy//m////xysd",
   "Zvczz/z/r///x/l+////zlql/s+///t/////yxZ/xz////V0007B289A0BCDEFG00"]
-  { h with crossData := CrossOracleS31.cd_arm_kissat_backbone_round }
+  { h with crossData := CrossOracleS30.cd_arm_kissat_backbone_round }
 @[expose] def ext_kissat_backbone_round : List (SigEntry × Nat) :=
   [(("kissat_backbone_propagate", [i64, i64, .bool], [.bool]), 128),
    (("kissat_backbone_analyze", [i64, i32, i32, i64], [i32]), 0)]
@@ -114,21 +114,21 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "700012CH4R2TI202002CH4R1T201005CH4RX2GTJXSN3TIP503058YBTCH4RX2GTJXSNY6PYEL1I801018YBTC",
   "H4RX2GTJXSNY6PYEL1I80100AY5IYBTCH4RX2GTJXSNY6PYELYFO1KA01030408H023X42003XR2003IP63676",
   "46365606060626361606X2686C616G6aYXWmWWWWWWWZWWWeWWWdmWWWWWXemWWWYq10XYeWWYWmWYaWnWamWW",
-  "WWWWWWWWWWWW80meaYXWnaWqnWWYWYWemoeWWXWWWmWWagbeW40XWWWWWWWWWYWYYWWWWWWWWW00X//++/ltxz",
+  "WWWWWWWWWWWW80meaYXWnaWqnWWYWYWemoeWWXWWWmWWagbeW40XWWWeWWWWWZWZcWWWmWWWWW00X//++/ltxz",
   "+zp+cy//x/x/k+xlt/z//+///tZrl/N0000B289A0BCDEFG00"]
-  { h with crossData := CrossOracleS31.cd_arm_kissat_binary_clauses_backbone }
+  { h with crossData := CrossOracleS30.cd_arm_kissat_binary_clauses_backbone }
 @[expose] def ext_kissat_binary_clauses_backbone : List (SigEntry × Nat) :=
   [(("kissat_backtrack", [i64, i64], []), 192),
-   (("kissat_search_propagate", [i64], [i64]), 944),
+   (("kissat_search_propagate", [i64], [i64]), 928),
    (("kissat_schedule_backbone_candidates", [i64], [i64]), 0),
    (("kissat_backbone_round", [i64, i64, .bool], [i64]), 288),
    (("kissat_assign_unit", [i64, i32], [.bool]), 224),
    (("kissat_keep_backbone_candidates", [i64, i64], []), 0),
-   (("kissat_flush_trail", [i64], [i64]), 960)]
+   (("kissat_flush_trail", [i64], [i64]), 944)]
 
 @[expose] def hint_kissat_count_watches : armIsa.Hints := _decH #[
   "Q3C3101011C1C0C0A0X2150C0F2614060106074014000606010701300110010000000032NCM52612020085",
-  "63696851052A5105216hWYuaXeT0XWWWWYWWW00mWYWXXeW00YXWmeWWuO0d+u/wdyyl/V0000000"]
+  "63696851052A5105216hWYuaXeT0XWWWWYWWW00mWYWXXeW00YfWoeWWuO0d+u/wdyyl/V0000000"]
 @[expose] def ext_kissat_count_watches : List (SigEntry × Nat) := []
 
 @[expose] def hints : List armIsa.Hints := [hint_kissat_schedule_backbone_candidates,
@@ -139,8 +139,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
 @[expose] def ext : List (SigEntry × Nat) :=
   [(("kissat_tiers_init", [i64], []), 0),
    (("kissat_backtrack", [i64, i64], []), 192),
-   (("kissat_search_propagate", [i64], [i64]), 944),
+   (("kissat_search_propagate", [i64], [i64]), 928),
    (("kissat_assign_unit", [i64, i32], [.bool]), 224),
-   (("kissat_flush_trail", [i64], [i64]), 960)]
+   (("kissat_flush_trail", [i64], [i64]), 944)]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Backbone

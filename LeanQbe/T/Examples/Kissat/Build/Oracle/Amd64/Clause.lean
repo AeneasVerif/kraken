@@ -42,7 +42,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "//l///+l/ul//////tx//+/Xk7000155062700"]
   { h with crossData := CrossOracleS01.cd_x64_kissat_new_clause }
 @[expose] def ext_kissat_new_clause : List (SigEntry × Nat) :=
-  [(("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 344),
+  [(("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 328),
    (("kissat_mark_added_literal", [i64, i32], []), 0)]
 
 @[expose] def hint_kissat_new_binary_clause_impl : x64Isa.Hints :=
@@ -52,7 +52,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "yWV0004000"]
   { h with crossData := CrossOracleS01.cd_x64_kissat_new_binary_clause_impl }
 @[expose] def ext_kissat_new_binary_clause_impl : List (SigEntry × Nat) :=
-  [(("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 344),
+  [(("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 328),
    (("kissat_mark_added_literal", [i64, i32], []), 0),
    (("kissat_assign_at_level", [i64, i32, i32, i32], []), 216)]
 
@@ -60,12 +60,12 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "A440403070B070808040430014001000000000000000206068001053C23090dXXWW1000aG0Y80/////mV00",
   "01350600"]
 @[expose] def ext_kissat_new_binary_clause_raw : List (SigEntry × Nat) :=
-  [(("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 344),
+  [(("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 328),
    (("kissat_mark_added_literal", [i64, i32], []), 0)]
 
 @[expose] def hint_kissat_new_binary_clause : x64Isa.Hints := _decH #["00000000000030000000"]
 @[expose] def ext_kissat_new_binary_clause : List (SigEntry × Nat) :=
-  [(("kissat_new_binary_clause_impl", [i64, i32, i32], [i64]), 392)]
+  [(("kissat_new_binary_clause_impl", [i64, i32, i32], [i64]), 376)]
 
 @[expose] def hint_kissat_assign_unit : x64Isa.Hints := _decH #[
   "74I040427143G0H40014001000000000000000024053022001040010530mdfm30YWWW80XeYW40XWW00Z/yl",
@@ -79,7 +79,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
     hint_kissat_new_binary_clause, hint_kissat_assign_unit]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 344),
+  [(("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 328),
    (("kissat_mark_added_literal", [i64, i32], []), 0),
    (("kissat_assign_at_level", [i64, i32, i32, i32], []), 216),
    (("kissat_backtrack", [i64, i64], []), 232)]

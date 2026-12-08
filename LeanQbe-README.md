@@ -74,10 +74,36 @@ If you are new to the repository, start with the small standalone packages under
 | **[Verified `grind` C0 Checkers](LeanQbe/T/Examples/GrindCheckers/README.md)** | Compact verified C0 checkers targeting Lean's `grind` tactic theories: a linear-arithmetic Farkas checker (`17` fns), a direct Bellman-Ford difference-logic solver (`4` fns), an associative-commutative (`AC`, `15` fns) normalizer/checker, a congruence-closure (`CC`, `14` fns) solver, and a `114`-fn Wasm-SFI self-certifying Dual-Simplex solver (`LinarithDirect`) — runnable via `FastInterp` or native JIT. | IR + `FastInterp` + native-interface proofs ([Linarith/Proc.lean](LeanQbe/T/Examples/GrindCheckers/Linarith/Proc.lean), [AC/Proc.lean](LeanQbe/T/Examples/GrindCheckers/AC/Proc.lean), [CC/Proc.lean](LeanQbe/T/Examples/GrindCheckers/CC/Proc.lean), [LinarithDirect/DirectProc.lean](LeanQbe/T/Examples/GrindCheckers/LinarithDirect/DirectProc.lean)) |
 | **[First-Order Lean (LCNF) Runtime & Verified Kernels](LeanQbe/T/LeanLCNF/README.md)** | An `80`-function pure-C0 runtime, reference-counting checker, and lowering pipeline for Lean's first-order compiler IR (`LCNF`); plus functional-correctness proofs for ChaCha20 (single block), Curve25519 limb arithmetic, Union-Find, and `FiatCrypto` NIST P-256 Montgomery mul/sqr (`Func.IsCT` + DOIT). | Closed dual-arch assembly for runtime, composed first-order E2E, and kernels ([Core LCNF](LeanQbe/Claims/Core/Lcnf.lean), [X64 LCNF Core](LeanQbe/Claims/X64/LcnfRuntimeCore.lean), [X64 LCNF Demos](LeanQbe/Claims/X64/LcnfRuntime.lean), [X64 Kernels](LeanQbe/Claims/X64/Kernels.lean)) |
 
-Benchmarks (Kissat 4.0.4 against `clang -O3` on both x86-64 and AArch64, `64×64` multipliers,
-CEC scaling, and Yosys/ABC fuzzing) are summarized in
-[docs/details_and_claims.md](docs/details_and_claims.md) with raw commit pins in
-[docs/benchmark_provenance.md](docs/benchmark_provenance.md).
+---
+
+## Dual-Architecture Native Performance (`644fdcc59`)
+
+Measured on dedicated **AMD EPYC Zen 5** (`x86-64`, `AMD EPYC 9B45`) and **Arm Neoverse-V2**
+(`AArch64`) servers with `0` parity errors, `0` cross-solver or cross-ISA disagreements, and
+`102/102` 36-key Kissat telemetry parity across both ISAs (lower ratios are faster):
+
+- **8-Suite Verified C0 (`LeanQbe` vs. `clang -O3`, `29` workloads, `5×` ABBA medians):**
+  `0.960×` `Med GM` (`0.839×` `.text`) on AMD EPYC Zen 5 (`Collatz 0.917×`, `BigNum 0.732×`,
+  `Cec 0.990×`, `Kissat 1.006×`); `1.006×` `Med GM` (`0.926×` `.text`) on Arm Neoverse-V2
+  (`BigNum 0.839×`, `UnionFind 0.917×`, `LRAT 1.003×`, `Kissat 1.037×`).
+- **Kissat 4.0.4 (`obj-certified`, `418` fns, `relocs = []`):**
+  - *Suite A Reconciled (`N = 1,120 @ 30.0 s`):* on AMD EPYC Zen 5, `C4 obj-certified` (`320,065 B`
+    `.text`) solves `1,044/1,120` (`PAR-2 6.098 s`), matching `C0-direct` (`clang -O3`, `1,044`,
+    `6.097 s`) at `1.0098× W-GM / 1.0007× W-AM` (`1.0494× W-GM / 1.1737× W-AM` vs. upstream Kissat
+    4.0.4 `C1`). On Arm Neoverse-V2, `C4 obj-certified` (`290,628 B` `.text`) solves `1,040/1,120`
+    (`PAR-2 6.375 s`) at `0.9981× W-GM / 1.0930× W-AM` vs. `C1` (`1.0654× W-GM / 1.0582× W-AM` vs.
+    `C0-direct`).
+  - *107-CNF `3×` Median Suite (`@ 30.0 s`):* `C4 obj-certified` solves `102/107` on both ISAs —
+    `1.0005× W-GM / 0.9907× W-AM` vs. `C0-direct` and `1.0020× W-GM / 0.9897× W-AM` vs. `C1` on AMD
+    EPYC Zen 5 (`PAR-2 3.462 s`); `1.0173× W-GM / 1.0312× W-AM` vs. `C0-direct` and
+    `0.9798× W-GM / 0.9157× W-AM` vs. `C1` (`101/107`, `PAR-2 3.833 s`) on Arm Neoverse-V2.
+
+![Verified Kissat Dual-Architecture Survival Curves (N = 1,120)](img/kissat_dual_arch_survival.svg)
+
+Full dual-arch tables (8-suite C0, Kissat `obj-certified` & historical `76,239`-CNF archive,
+`64×64` multipliers, CEC scaling, and Yosys/ABC fuzzing) are in
+[docs/details_and_claims.md](docs/details_and_claims.md) with raw commit pins and `.text` SHA-256
+digests in [docs/benchmark_provenance.md](docs/benchmark_provenance.md).
 
 ---
 

@@ -12,8 +12,8 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.KittenInit
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.KittenAssign
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.KittenAddClause
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.KittenPropagate
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.KittenAnalyzeClause
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.KittenAnalyze
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.KittenRecordInconsistentCid
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.KittenComputeFailingCid
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.KittenSaveCoreToTop
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.KittenSolve
@@ -126,7 +126,7 @@ private theorem h_Kitten_6 :
 
 private theorem h_Kitten_7 :
     [Oracle.Arm64.Kitten.hint_kitten_analyze_clause] =
-      chunksHints Arm64.Kitten.cert.part3.chunks := by
+      chunksHints Arm64.Kitten.KittenAnalyzeClause.cert.chunks := by
   t_kernel_rfl
 
 private theorem h_Kitten_8 :
@@ -136,7 +136,7 @@ private theorem h_Kitten_8 :
 
 private theorem h_Kitten_9 :
     [Oracle.Arm64.Kitten.hint_kitten_record_inconsistent_cid] =
-      chunksHints Arm64.Kitten.KittenRecordInconsistentCid.cert.chunks := by
+      chunksHints Arm64.Kitten.cert.part3.chunks := by
   t_kernel_rfl
 
 private theorem h_Kitten_10 :
@@ -164,10 +164,11 @@ theorem h_sub_Kitten :
       chunksHints (SegChunks.allChunks
       [Arm64.Kitten.cert.part0, Arm64.Kitten.KittenInit.cert, Arm64.Kitten.cert.part1,
         Arm64.Kitten.KittenAssign.cert, Arm64.Kitten.KittenAddClause.cert,
-        Arm64.Kitten.cert.part2, Arm64.Kitten.KittenPropagate.cert, Arm64.Kitten.cert.part3,
-        Arm64.Kitten.KittenAnalyze.cert, Arm64.Kitten.KittenRecordInconsistentCid.cert,
-        Arm64.Kitten.KittenComputeFailingCid.cert, Arm64.Kitten.KittenSaveCoreToTop.cert,
-        Arm64.Kitten.KittenSolve.cert, Arm64.Kitten.KittenFlipLiteral.cert]) := by
+        Arm64.Kitten.cert.part2, Arm64.Kitten.KittenPropagate.cert,
+        Arm64.Kitten.KittenAnalyzeClause.cert, Arm64.Kitten.KittenAnalyze.cert,
+        Arm64.Kitten.cert.part3, Arm64.Kitten.KittenComputeFailingCid.cert,
+        Arm64.Kitten.KittenSaveCoreToTop.cert, Arm64.Kitten.KittenSolve.cert,
+        Arm64.Kitten.KittenFlipLiteral.cert]) := by
   change
     [Oracle.Arm64.Kitten.hint_kitten_max_vars, Oracle.Arm64.Kitten.hint_kitten_add_ticks] ++
     ([Oracle.Arm64.Kitten.hint_kitten_init] ++

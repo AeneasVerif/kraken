@@ -15,7 +15,7 @@ XED blocks via `XedKrakenDecodeRel` and `CodeBlobRefinesProg`, with zero `hbuild
 ## Plain-English Claim
 * **Standalone `45`-fn pure-C0 ARiSCA ART v1.5 checker (`arisca_check_bytes`, `byteSem`):**
   - `ariscaX64_byteSem_spec`: closed host-free `CodeImage.Spec` on `ariscaImg` (`0` build
-    hypotheses, `abiClean` checked, `816 B ≤ 2048 B` stack bound) establishing `(obs.rc = 0#64 ∨
+    hypotheses, `abiClean` checked, `800 B ≤ 2048 B` stack bound) establishing `(obs.rc = 0#64 ∨
     obs.rc = 20#64) ∧ (obs.rc = 20#64 → ∃ g, parseAig ... = some g ∧ ariscaCircuitProp ... g)`.
   - `ariscaX64_byteSem_returns_accept_mul2` & `ariscaProc_x64_returns_accept_mul2`: closed
     operational `ByteSteps` / `NativeProc.Returns` witnesses returning `20#64` on a `2×2`

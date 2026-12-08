@@ -3,7 +3,7 @@ module
 public import LeanQbe.T.Main
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Amd64.Isa
-public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS22
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS21
 
 set_option autoImplicit false
 
@@ -35,7 +35,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "5A26081Y794B0500053A260811530101020010kWlWaXmWWedZuWWqWZaodZuaWZaodZubcL0eWeWWWWaWfWWe",
   "WXaWnWWWWeWWnWWWWeWWW00amamXegYaameaWmoWemWWeaWmemWWeaWme00YWXWWWWWWWXWeWWWWXWWXWWWWXW",
   "WXWWWW00lo/o/zlhxmo/lt+Yh/Y///lt+/Y///lt+/lV000052304500"]
-  { h with crossData := CrossOracleS22.cd_x64_kissat_next_decision_variable }
+  { h with crossData := CrossOracleS21.cd_x64_kissat_next_decision_variable }
 @[expose] def ext_kissat_next_decision_variable : List (SigEntry × Nat) :=
   [(("kissat_pop_heap", [i64], [i64]), 104)]
 
@@ -71,7 +71,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "1G50102442HHFC851G401021421510100142010002142010001020210greaWaWhWa+imYWeuWYcre00XWWWW",
   "WWmWWWWWWWWmYYWWmWW40mWWWXWeamWWWmWWeXXWWeWY20aWWWXWWWWWWWWWWmWWWWWWWW00l+l///z/ls///+",
   "lt/jzzm/l/xR00001200"]
-  { h with crossData := CrossOracleS22.cd_x64_kissat_decide }
+  { h with crossData := CrossOracleS21.cd_x64_kissat_decide }
 @[expose] def ext_kissat_decide : List (SigEntry × Nat) :=
   [(("kissat_next_random_decision_level", [i64, i64], [i64]), 128),
    (("kissat_next_decision_variable", [i64], [i64]), 152),

@@ -48,34 +48,34 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "686F636564616363656F6A64636G69666D626K636564616363656F6A64636C6XWWaWiWbgraWWeebZgYWWYW",
   "YaWyXYfaeWuWgrgeWWmmgcqaWaYWdmWlZu+dmYmgYaXe10aWgWWWWWYWWWWWWWmWWWWmWWWWWWeWqWWWWWWWWW",
   "WWWWYWaWXeWWWWWXWWWWWWW00YWbWWWWenXXWWWmWWWWeWeWWWWWWaWgWWWWnYYYWWXWWWWYWWqWWWWWWmaWWW",
-  "eWK0aWWWWaWeeWXZWeWWWWWWWiWWWWWWeWWWWeWmmWYcWmWWWWWmWXmiZWmcWWYWaY00Z////v/m////kjyj//",
+  "eWK0aWWWWaWeeWXZWeWYeWWWWiWWWWWWeWWWWeWmmWYcWmWWWWWmWXmiZWmcWWYWaY00Z////v/m////kjyj//",
   "+/////l/d//////p/X///+yxux//z////v/+Z/////+/t/+/Xk7000156427800"]
   { h with crossData := CrossOracleS01.cd_arm_kissat_new_clause }
 @[expose] def ext_kissat_new_clause : List (SigEntry × Nat) :=
-  [(("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 224),
+  [(("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 208),
    (("kissat_mark_added_literal", [i64, i32], []), 0)]
 
 @[expose] def hint_kissat_new_binary_clause_impl : armIsa.Hints :=
   let h := _decH #[
   "O4B0B0A0H0E0H0B011D1B0I1A0I0J0J1J010J0B0B0A0A55055001400100000000000000000000005544695",
   "5MAJB05U006X9833930531A32302015122502201512250422503X5616F6eeeWWeWeqW10YeWWW00XgXbYXaG",
-  "000d//////zhzrxyWV0004000"]
+  "0qWWWWWm00d//////zhzrxyWV0004000"]
   { h with crossData := CrossOracleS01.cd_arm_kissat_new_binary_clause_impl }
 @[expose] def ext_kissat_new_binary_clause_impl : List (SigEntry × Nat) :=
-  [(("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 224),
+  [(("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 208),
    (("kissat_mark_added_literal", [i64, i32], []), 0),
    (("kissat_assign_at_level", [i64, i32, i32, i32], []), 64)]
 
 @[expose] def hint_kissat_new_binary_clause_raw : armIsa.Hints := _decH #[
-  "C44040F0H030H0909040454043001400100000000000000020602A043065C230539616F6XXXWW1000aG0Y8",
-  "0/////mV0001364200"]
+  "C44040F0H030H0909040454043001400100000000000000020602A043065C230539616F6XXXWW1000aG0Yo",
+  "80/////mV0001364200"]
 @[expose] def ext_kissat_new_binary_clause_raw : List (SigEntry × Nat) :=
-  [(("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 224),
+  [(("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 208),
    (("kissat_mark_added_literal", [i64, i32], []), 0)]
 
 @[expose] def hint_kissat_new_binary_clause : armIsa.Hints := _decH #["00000000000030000000"]
 @[expose] def ext_kissat_new_binary_clause : List (SigEntry × Nat) :=
-  [(("kissat_new_binary_clause_impl", [i64, i32, i32], [i64]), 272)]
+  [(("kissat_new_binary_clause_impl", [i64, i32, i32], [i64]), 256)]
 
 @[expose] def hint_kissat_assign_unit : armIsa.Hints := _decH #[
   "9340K04041508143I0J4001400100000000000000002405F022001040430650mdem10YWWW80XeYW40XWa00",
@@ -89,7 +89,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
     hint_kissat_new_binary_clause, hint_kissat_assign_unit]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 224),
+  [(("kissat_push_watch", [i64, i32, i32, i32, i32], [.bool]), 208),
    (("kissat_mark_added_literal", [i64, i32], []), 0),
    (("kissat_assign_at_level", [i64, i32, i32, i32], []), 64),
    (("kissat_backtrack", [i64, i64], []), 192)]

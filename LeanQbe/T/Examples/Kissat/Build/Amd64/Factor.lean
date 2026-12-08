@@ -35,7 +35,6 @@ seg_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean
     "kissat_factor_filter_row",
     "kissat_factor_commit",
     "kissat_factor_try_literal",
-    "kissat_factor_update_literal",
     "kissat_factor"])
 
 end LeanQbe.T.Examples.Kissat.Build.Amd64.Factor

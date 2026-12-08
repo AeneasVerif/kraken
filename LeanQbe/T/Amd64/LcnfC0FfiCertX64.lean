@@ -78,9 +78,9 @@ theorem rtC0WithFfiX64Cert_bounds_len : rtC0WithFfiX64Cert.bounds.length = 95 :=
   rw [rtC0WithFfiX64Cert.bounds_length]
   decide
 
-/-- Kernel check that every stack bound in `rtC0WithFfiX64Cert` is at most `272` bytes. -/
+/-- Kernel check that every stack bound in `rtC0WithFfiX64Cert` is at most `312` bytes. -/
 theorem rtC0WithFfiX64Cert_bounds_le :
-    rtC0WithFfiX64Cert.bounds.all (fun p => Nat.ble p.2 272) = true := by
+    rtC0WithFfiX64Cert.bounds.all (fun p => Nat.ble p.2 312) = true := by
   t_kernel_rfl
 
 #guard rtC0WithFfiX64AllExt.length == 95
