@@ -516,4 +516,101 @@ def evalConstNat (env : ConstEvalEnv) (e : CppExpr) (fuel : Nat := 2048) : Excep
   if v >= 0 then pure v.toNat
   else throw s!"negative compile-time dimension ({v})"
 
+/-! ## Intrinsic C++17 Type Traits (`std::is_*_v`, `cpp0::is_*_v`, `is_*::value`) -/
+
+/-- Structural canonical equality on resolved `QualType`s for `is_same` / `is_same_v`. -/
+partial def constQualEq (env : ConstEvalEnv) (a b : QualType) : Bool :=
+  let ra := resolveConstAlias env a
+  let rb := resolveConstAlias env b
+  ra.isConst == rb.isConst &&
+  match ra.ty, rb.ty with
+  | .void, .void | .bool, .bool | .f64, .f64 | .auto, .auto | .nullptrTy, .nullptrTy => true
+  | .int s1 w1, .int s2 w2 => s1 == s2 && w1 == w2
+  | .ptr e1, .ptr e2 | .ref e1, .ref e2 | .rvalRef e1, .rvalRef e2
+  | .optional e1, .optional e2 | .span e1, .span e2
+  | .uniquePtr e1, .uniquePtr e2 | .boringArray e1, .boringArray e2 => constQualEq env e1 e2
+  | .expected o1 e1, .expected o2 e2 => constQualEq env o1 o2 && constQualEq env e1 e2
+  | .array e1 n1, .array e2 n2 => n1 == n2 && constQualEq env e1 e2
+  | .inplaceVector e1 c1, .inplaceVector e2 c2 => c1 == c2 && constQualEq env e1 e2
+  | .tuple ts1, .tuple ts2 =>
+    ts1.length == ts2.length && (ts1.zip ts2).all fun (x, y) => constQualEq env x y
+  | .structTag p1 _, .structTag p2 _
+  | .structTag p1 _, .named p2 _
+  | .named p1 _, .structTag p2 _
+  | .named p1 _, .named p2 _
+  | .unionTag p1 _, .unionTag p2 _
+  | .unionTag p1 _, .named p2 _
+  | .named p1 _, .unionTag p2 _
+  | .enumTag p1 _, .enumTag p2 _
+  | .enumTag p1 _, .named p2 _
+  | .named p1 _, .enumTag p2 _ =>
+    manglePath p1 == manglePath p2
+  | _, _ => ra.ty == rb.ty
+
+private def builtinTraitBaseName? (raw : String) (isVarForm : Bool) : Option String :=
+  let stem? :=
+    if isVarForm then
+      if raw.endsWith "_v" then some (raw.dropEnd 2).toString else none
+    else some raw
+  stem?.bind fun s =>
+    match s with
+    | "is_same" | "is_const" | "is_pointer" | "is_reference"
+    | "is_lvalue_reference" | "is_rvalue_reference" | "is_integral"
+    | "is_unsigned" | "is_signed" | "is_void" | "is_floating_point" | "is_array" => some s
+    | _ => none
+
+/-- True if `parts` names a C++17 `*_v` variable-template type trait (`std::is_same_v`,
+`cpp0::is_pointer_v`, or unqualified `is_const_v`). -/
+def isBuiltinTypeTraitVPath (parts : List String) : Option String :=
+  match parts with
+  | [nm] | ["std", nm] | ["cpp0", nm] => builtinTraitBaseName? nm true
+  | _ => none
+
+/-- Recognize either `std::is_*_v<...>` (`tail == []`) or `std::is_*<...>::value`
+(`tail == ["value"]`). -/
+def matchBuiltinTypeTraitPath (parts : List String) (tail : List String) : Option String :=
+  if tail.isEmpty then isBuiltinTypeTraitVPath parts
+  else if tail == ["value"] then
+    match parts with
+    | [nm] | ["std", nm] | ["cpp0", nm] => builtinTraitBaseName? nm false
+    | _ => none
+  else none
+
+/-- Evaluate an intrinsic C++17 type trait `traitName` on normalized `QualType` arguments. -/
+def evalBuiltinTypeTrait (env : ConstEvalEnv) (traitName : String) (args : List QualType) :
+    Except String Bool := do
+  match traitName, args with
+  | "is_same", [a, b] => pure (constQualEq env a b)
+  | "is_same", _ =>
+    throw s!"type trait 'is_same' expects exactly 2 type arguments, got {args.length}"
+  | _, [t] =>
+    let rt := resolveConstAlias env t
+    match traitName with
+    | "is_const" => pure (rt.isConst && !rt.isAnyRef)
+    | "is_pointer" => pure rt.isPtr
+    | "is_reference" => pure rt.isAnyRef
+    | "is_lvalue_reference" => pure rt.isRef
+    | "is_rvalue_reference" => pure rt.isRValRef
+    | "is_integral" =>
+      match rt.ty with
+      | .bool | .int _ _ => pure true
+      | _ => pure false
+    | "is_unsigned" =>
+      match rt.ty with
+      | .bool | .int false _ => pure true
+      | _ => pure false
+    | "is_signed" =>
+      match rt.ty with
+      | .int true _ => pure true
+      | _ => pure false
+    | "is_void" => pure (rt.ty == .void)
+    | "is_floating_point" => pure (rt.ty == .f64)
+    | "is_array" =>
+      match rt.ty with
+      | .array _ _ => pure true
+      | _ => pure false
+    | _ => throw s!"unknown builtin type trait '{traitName}'"
+  | _, _ =>
+    throw s!"type trait '{traitName}' expects exactly 1 type argument, got {args.length}"
+
 end LeanQbe.T.Frontend.C0.Cpp

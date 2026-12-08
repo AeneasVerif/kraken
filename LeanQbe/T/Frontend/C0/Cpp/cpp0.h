@@ -47,6 +47,81 @@ struct is_same<A, A> {
 };
 
 template <typename T>
+struct is_const {
+  static constexpr bool value = false;
+};
+template <typename T>
+struct is_const<const T> {
+  static constexpr bool value = true;
+};
+
+template <typename T>
+struct is_pointer {
+  static constexpr bool value = false;
+};
+template <typename T>
+struct is_pointer<T *> {
+  static constexpr bool value = true;
+};
+template <typename T>
+struct is_pointer<T * const> {
+  static constexpr bool value = true;
+};
+
+template <typename T>
+struct is_lvalue_reference {
+  static constexpr bool value = false;
+};
+template <typename T>
+struct is_lvalue_reference<T &> {
+  static constexpr bool value = true;
+};
+
+template <typename T>
+struct is_rvalue_reference {
+  static constexpr bool value = false;
+};
+template <typename T>
+struct is_rvalue_reference<T &&> {
+  static constexpr bool value = true;
+};
+
+template <typename T>
+struct is_void {
+  static constexpr bool value = is_same<T, void>::value || is_same<T, const void>::value;
+};
+
+template <typename T>
+struct is_floating_point {
+  static constexpr bool value = is_same<T, double>::value || is_same<T, const double>::value;
+};
+
+template <typename T>
+struct is_array {
+  static constexpr bool value = false;
+};
+template <typename T, size_t N>
+struct is_array<T[N]> {
+  static constexpr bool value = true;
+};
+template <typename T>
+struct is_array<T[]> {
+  static constexpr bool value = true;
+};
+
+template <typename T>
+struct is_unsigned_base {
+  static constexpr bool value = is_same<T, bool>::value || is_same<T, uint8_t>::value ||
+      is_same<T, uint16_t>::value || is_same<T, uint32_t>::value || is_same<T, uint64_t>::value;
+};
+
+template <typename T>
+struct is_signed_base {
+  static constexpr bool value = is_same<T, int8_t>::value || is_same<T, int16_t>::value ||
+      is_same<T, int32_t>::value || is_same<T, int64_t>::value;
+};
+
+template <typename T>
 struct is_ref {
   static constexpr bool value = false;
 };
@@ -327,6 +402,33 @@ inline optional<u64> find(const T (&arr)[N], const V & target) noexcept {
   }
   return optional<u64>::none();
 }
+
+template <typename A, typename B>
+inline constexpr bool is_same_v = detail::is_same<A, B>::value;
+template <typename T>
+inline constexpr bool is_const_v = detail::is_const<T>::value;
+template <typename T>
+inline constexpr bool is_pointer_v = detail::is_pointer<T>::value;
+template <typename T>
+inline constexpr bool is_reference_v = detail::is_ref<T>::value;
+template <typename T>
+inline constexpr bool is_lvalue_reference_v = detail::is_lvalue_reference<T>::value;
+template <typename T>
+inline constexpr bool is_rvalue_reference_v = detail::is_rvalue_reference<T>::value;
+template <typename T>
+inline constexpr bool is_void_v = detail::is_void<T>::value;
+template <typename T>
+inline constexpr bool is_floating_point_v = detail::is_floating_point<T>::value;
+template <typename T>
+inline constexpr bool is_array_v = detail::is_array<T>::value;
+template <typename T>
+inline constexpr bool is_unsigned_v =
+    detail::is_unsigned_base<typename detail::remove_cv<T>::type>::value;
+template <typename T>
+inline constexpr bool is_signed_v =
+    detail::is_signed_base<typename detail::remove_cv<T>::type>::value;
+template <typename T>
+inline constexpr bool is_integral_v = is_unsigned_v<T> || is_signed_v<T>;
 
 }  // namespace cpp0
 

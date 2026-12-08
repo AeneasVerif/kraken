@@ -993,7 +993,8 @@ mutual
     | .tupleLit es =>
       let tes ← es.mapM (checkExpr hooks ctx)
       pure { expr := .tupleLit (tes.map (·.expr)), ty := QualType.plain (.tuple (tes.map (·.ty))) }
-    | .templateCall _ _ _ _ _ | .templateQualVar _ _ _ _ | .methodTemplateCall _ _ _ _ _ =>
+    | .templateCall _ _ _ _ _ | .templateQualVar _ _ _ _ | .methodTemplateCall _ _ _ _ _
+    | .sizeofPack _ | .packExpand _ | .foldExpr _ _ _ _ =>
       throw "internal error: uninstantiated template expression reached Pass 3"
     | .ctorCall _ _ | .stdMove _ | .stdCall _ _ _ | .optSome _ _ | .optNone _
     | .expOk _ _ _ | .expErr _ _ _ | .spanMake _ _ _ =>

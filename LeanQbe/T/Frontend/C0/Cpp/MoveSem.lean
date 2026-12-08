@@ -508,7 +508,8 @@ mutual
       for a in args do
         cur ← checkMoveExpr ctx cur a
       pure cur
-    | .templateCall _ _ _ _ _ | .templateQualVar _ _ _ _ | .methodTemplateCall _ _ _ _ _ =>
+    | .templateCall _ _ _ _ _ | .templateQualVar _ _ _ _ | .methodTemplateCall _ _ _ _ _
+    | .sizeofPack _ | .packExpand _ | .foldExpr _ _ _ _ =>
       throw "internal error: uninstantiated template expression reached MoveSem"
     | .methodCall obj meth args =>
       let env1 ← checkMoveExpr ctx env obj
