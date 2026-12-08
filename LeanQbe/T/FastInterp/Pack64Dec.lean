@@ -1173,6 +1173,14 @@ public theorem dec_op126 {words consts : ByteArray} {cold : Array Instr}
         (pimm words off hoff hsz).toUInt64 (pb3 words off hoff hsz) := by
   dec_op_tac hop hdec
 
+public theorem dec_op136 {words consts : ByteArray} {cold : Array Instr}
+    {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
+    {ins : Instr} (hop : pb0 words hoff = 136)
+    (hdec : decodeWord words consts cold off hoff hsz = some ins) :
+    ins = Instr.select (ps1 words off hoff hsz) (ps2 words off hoff hsz)
+        (ps3 words off hoff hsz) (ps4 words off hoff hsz) := by
+  dec_op_tac hop hdec
+
 /-- If `words` decodes at byte `off` under `k.opcode`, it equals `decodeBaseWord k`. -/
 public theorem decodeBaseWord_of_decodeWord {words consts : ByteArray} {cold : Array Instr}
     {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}

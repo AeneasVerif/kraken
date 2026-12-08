@@ -486,4 +486,102 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.registerPack64PolyProc
 
+/-- info:
+'LeanQbe.T.FastInterp.dec_op136'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.dec_op136
+
+/-- info:
+'LeanQbe.T.FastInterp.Frame.copyArgsFast_eq'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.Frame.copyArgsFast_eq
+
+/-- info:
+'LeanQbe.T.FastInterp.Frame.copyRetFast_eq'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.Frame.copyRetFast_eq
+
+/-- info:
+'LeanQbe.T.FastInterp.Frame.copySliceU_eq'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.Frame.copySliceU_eq
+
+/-- info:
+'LeanQbe.T.FastInterp.CallBank.execCallCPS_eq'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.CallBank.execCallCPS_eq
+
+/-- info:
+'LeanQbe.T.FastInterp.CallBank.execRetCPS_eq'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.CallBank.execRetCPS_eq
+
+/-- info:
+'LeanQbe.T.FastInterp.CallBank.execCallK_spec'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.CallBank.execCallK_spec
+
+/-- info:
+'LeanQbe.T.FastInterp.CallBank.execRetK_spec'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.CallBank.execRetK_spec
+
+/-- info:
+'LeanQbe.T.FastInterp.stepPackColdInv_eq'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.stepPackColdInv_eq
+
+/-- info:
+'LeanQbe.T.FastInterp.stepPackLimbInv_eq'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.stepPackLimbInv_eq
+
+/-- info:
+'LeanQbe.T.FastInterp.stepPackNatDivInv_eq'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.stepPackNatDivInv_eq
+
+/-- info:
+'LeanQbe.T.FastInterp.stepPackLimbStdInv_eq'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.stepPackLimbStdInv_eq
+
+/-- info:
+'LeanQbe.T.FastInterp.stepSuperPairInv_sound'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.stepSuperPairInv_sound
+
+/-- info:
+'LeanQbe.T.FastInterp.stepSuperTripleInv_sound'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.stepSuperTripleInv_sound
+
 end LeanQbeTest.T.FastInterp.Pack64.Axioms
