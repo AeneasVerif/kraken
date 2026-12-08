@@ -86,14 +86,14 @@ private theorem argBitsWidth_of_eval {ρ : Frontend.C0.VEnv} {rw : Nat} {la : LA
   cases la with
   | var _ t' =>
     dsimp only [LArg.eval] at h
-    split at h
-    · next heq => subst heq; rfl
-    · cases h
+    by_cases heq : t' = .bits rw
+    · subst heq; rfl
+    · rw [ite_eq_right heq] at h; cases h
   | imm t' _ =>
     dsimp only [LArg.eval] at h
-    split at h
-    · next heq => subst heq; rfl
-    · cases h
+    by_cases heq : t' = .bits rw
+    · subst heq; rfl
+    · rw [dite_eq_right heq] at h; cases h
 
 private theorem argAt_argIdsBelow {c : LCtx} {a : LcArg} {t : LcTy} {n n' : Nat} {la : LArg}
     (hc : ctxIdsBelow c n) (h : (argAt c a t).run n = .ok (la, n')) :
@@ -510,90 +510,255 @@ public theorem mem_load_lcnfObj_scalar {rt addr : BitVec 64} {σ : HState} {mem_
 
 /-! ## 3. `HPrim.wp` Return-Width Refinement -/
 
-public section
+private theorem dite_opt_imp {α : Type _} {c : Prop} [Decidable c]
+    {t : c → Option α} {e : ¬c → Option α} {v : α} {P : Prop}
+    (ht : ∀ hc : c, t hc = some v → P) (he : ∀ hnc : ¬c, e hnc = some v → P) :
+    dite c t e = some v → P := by
+  intro h; by_cases hc : c
+  · rw [dite_eq_left hc] at h; exact ht hc h
+  · rw [dite_eq_right hc] at h; exact he hc h
 
-theorem natBinSlowInfo?_retTy {op : String} {arity : Nat} {retTy : LcTy}
+private theorem dite_bool_imp {c : Prop} [Decidable c]
+    {t : c → Bool} {e : ¬c → Bool} {P : Prop}
+    (ht : ∀ hc : c, t hc = true → P) (he : ∀ hnc : ¬c, e hnc = true → P) :
+    dite c t e = true → P := by
+  intro h; by_cases hc : c
+  · rw [dite_eq_left hc] at h; exact ht hc h
+  · rw [dite_eq_right hc] at h; exact he hc h
+
+section RetTyReduce
+
+open Lean Meta Elab Tactic
+
+private meta def r3Whnf (e : Lean.Expr) : MetaM Lean.Expr :=
+  withConfig (fun c => { c with beta := true, zeta := true, iota := true, proj := .no })
+    (whnfCore e)
+
+private meta def r3UnfoldHead? (e : Lean.Expr) : MetaM (Option Lean.Expr) := do
+  let fn := e.getAppFn
+  let some nm := fn.constName? | return none
+  let env ← getEnv
+  let some ci := env.find? nm | return none
+  let some val := ci.value? | return none
+  let val' := val.instantiateLevelParams ci.levelParams fn.constLevels!
+  return some (val'.betaRev e.getAppRevArgs)
+
+private meta partial def r3ReduceOptStep (e : Lean.Expr) : MetaM Lean.Expr := do
+  if (e.isApp && e.getAppFn.isLambda) || e.isLet then
+    return ← r3Whnf e
+  let fn := e.getAppFn
+  let some nm := fn.constName? | return e
+  if nm == ``Option.casesOn || nm == ``Option.rec ||
+      nm == ``List.casesOn || nm == ``List.rec ||
+      nm == ``Eq.ndrec || nm == ``Eq.ndrec_symm then
+    return ← r3Whnf e
+  if nm == ``Option.bind && e.getAppNumArgs >= 4 then
+    let optArg ← r3Whnf (e.getArg! 2)
+    if optArg.isAppOf ``Option.none || optArg.isAppOf ``Option.some then
+      if let some u ← r3UnfoldHead? e then
+        return ← r3Whnf u
+  if nm.toString.contains ".match_" || nm.toString.contains "_sparseCasesOn_" then
+    let hasCtor ← e.getAppArgs.anyM fun a => do
+      let a' ← r3Whnf a
+      return a'.isAppOf ``Option.none || a'.isAppOf ``Option.some ||
+        a'.isAppOf ``List.nil || a'.isAppOf ``List.cons ||
+        a'.isAppOf ``Bool.true || a'.isAppOf ``Bool.false ||
+        a'.isAppOf ``Nat.zero || a'.isAppOf ``Nat.succ
+    if hasCtor then
+      if let some u ← r3UnfoldHead? e then
+        return ← r3Whnf u
+  return e
+
+private meta partial def r3ReduceOptExpr (e : Lean.Expr) : MetaM Lean.Expr := do
+  let mut cur := e
+  for _ in [:24] do
+    let next ← Meta.transform cur (post := fun sub => do
+      return .done (← r3ReduceOptStep sub))
+    if next == cur then
+      return cur
+    cur := next
+  return cur
+
+private meta def r3ReduceOptTactic (loc : Option Lean.Syntax) : TacticM Unit := do
+  let g ← getMainGoal
+  let reduceHyp (fvarId : FVarId) (gCur : MVarId) : MetaM MVarId :=
+    gCur.withContext do
+      let ld ← fvarId.getDecl
+      let ty ← instantiateMVars ld.type
+      let ty' ← r3ReduceOptExpr ty
+      if ty' == ty then return gCur
+      else
+        let g1 ← gCur.assert ld.userName ty' (mkFVar fvarId)
+        let (_, g2) ← g1.intro1P
+        g2.tryClear fvarId
+  let mut gCur := g
+  let mut doGoal := true
+  if let some locStx := loc then
+    let expanded := expandLocation locStx
+    match expanded with
+    | .targets hyps type =>
+      doGoal := type
+      let hypIds ← gCur.withContext do
+        hyps.filterMapM fun h => return (← getLCtx).findFromUserName? h.getId |>.map (·.fvarId)
+      for fvarId in hypIds do
+        gCur ← reduceHyp fvarId gCur
+    | .wildcard =>
+      let fvarIds ← gCur.withContext do
+        let mut out := #[]
+        for ld in ← getLCtx do
+          if !ld.isImplementationDetail then
+            out := out.push ld.fvarId
+        return out
+      for fvarId in fvarIds do
+        gCur ← reduceHyp fvarId gCur
+  if doGoal then
+    gCur ← gCur.withContext do
+      let tgt ← instantiateMVars (← gCur.getType)
+      let tgt' ← r3ReduceOptExpr tgt
+      if tgt' != tgt then gCur.replaceTargetDefEq tgt' else pure gCur
+  replaceMainGoal [gCur]
+
+private meta def r3UnfoldLhsMatchTactic (hName : Lean.Name) : TacticM Unit := do
+  let g ← getMainGoal
+  let g' ← g.withContext do
+    let some ld := (← getLCtx).findFromUserName? hName
+      | throwError "r3_unfold_lhs_match: unknown hyp {hName}"
+    let ty ← instantiateMVars ld.type
+    let some (_, lhs, rhs) := ty.eq? | throwError "r3_unfold_lhs_match: expected Eq"
+    let some lhs' ← r3UnfoldHead? lhs | return g
+    let lhs'' ← r3Whnf lhs'
+    let ty' ← mkEq lhs'' rhs
+    let g1 ← g.assert ld.userName ty' (mkFVar ld.fvarId)
+    let (_, g2) ← g1.intro1P
+    g2.tryClear ld.fvarId
+  replaceMainGoal [g']
+
+end RetTyReduce
+
+local elab "r3_reduce_opt_match" loc:(Lean.Parser.Tactic.location)? : tactic =>
+  r3ReduceOptTactic loc
+
+local elab "r3_unfold_lhs_match" h:ident : tactic =>
+  r3UnfoldLhsMatchTactic h.getId
+
+public theorem natBinSlowInfo?_retTy {op : String} {arity : Nat} {retTy : LcTy}
     {code resW : Nat} {isBits : Bool}
     (hp : isPhase1NatPrim op arity retTy = true)
     (hi : natBinSlowInfo? op = some (code, resW, isBits)) :
     resW = retTy.width := by
   unfold natBinSlowInfo? at hi
-  split at hi <;> cases hi
+  r3_unfold_lhs_match hi
+  r3_reduce_opt_match at hi
+  revert hi
+  repeat (refine dite_opt_imp (fun heq h => ?_) (fun _ => ?_); rotate_left)
+  · intro h; cases h
   all_goals
-    rcases arity with _ | _ | _ | _ <;>
-    · unfold isPhase1NatPrim at hp
-      first | cases hp | exact (beq_iff_eq.mp hp).symm
+    subst heq
+    cases h
+    rcases arity with _ | _ | _ | _ <;> (
+      unfold isPhase1NatPrim at hp
+      r3_reduce_opt_match at hp
+      repeat (first | rw [dite_eq_left rfl] at hp | rw [dite_eq_right (by decide)] at hp)
+      r3_reduce_opt_match at hp
+      first | cases hp | exact (beq_iff_eq.mp hp).symm)
 
-theorem natBinFast?_retTy {op : String} {a b : BitVec 64} {w : Word}
+private theorem ite_opt_some_fst {c : Prop} [Decidable c] {x w : Word}
+    (h : (if c then some x else none) = some w) : w.1 = x.1 := by
+  by_cases hc : c
+  · rw [ite_eq_left hc] at h; cases h; rfl
+  · rw [ite_eq_right hc] at h; cases h
+
+public theorem natBinFast?_retTy {op : String} {a b : BitVec 64} {w : Word}
     {code resW : Nat} {isBits : Bool}
     (hi : natBinSlowInfo? op = some (code, resW, isBits))
     (hf : natBinFast? op a b = some w) :
     w.1 = .bits resW := by
   unfold natBinSlowInfo? at hi
-  split at hi <;> cases hi
+  r3_unfold_lhs_match hi
+  r3_reduce_opt_match at hi
+  revert hi
+  repeat (refine dite_opt_imp (fun heq h => ?_) (fun _ => ?_); rotate_left)
+  · intro h; cases h
   all_goals
+    subst heq
+    cases h
     unfold natBinFast? at hf
-    split at hf
-    · cases hf
-    · try dsimp only at hf
-      first
-        | (cases hf; rfl; done)
-        | (by_cases hc : (a - 1#64 + b < b) <;>
-            simp [hc] at hf <;> first | (cases hf; rfl; done) | (rcases hf with ⟨_, rfl⟩; rfl))
-        | (by_cases hc : ((a >>> 1).toNat * (b >>> 1).toNat < 2 ^ 63) <;>
-            simp [hc] at hf <;> first | (cases hf; rfl; done) | (rcases hf with ⟨_, rfl⟩; rfl))
-        | (by_cases hc : ((b >>> 1).toNat < 63 ∧ (a >>> 1).toNat <<< (b >>> 1).toNat < 2 ^ 63) <;>
-            simp [hc] at hf <;> first | (cases hf; rfl; done) | (rcases hf with ⟨_, rfl⟩; rfl))
+    by_cases hsc : ((a &&& b &&& 1#64) == 0#64) = true
+    · rw [ite_eq_left hsc] at hf; cases hf
+    · rw [ite_eq_right hsc] at hf
+      dsimp only at hf
+      r3_unfold_lhs_match hf
+      r3_reduce_opt_match at hf
+      repeat (first | rw [dite_eq_left rfl] at hf | rw [dite_eq_right (by decide)] at hf)
+      r3_reduce_opt_match at hf
+      first | (cases hf; rfl) | exact ite_opt_some_fst hf
 
-theorem uintPure?_retTy {w : Nat} {op : String} {ws : List Word} {r : Word}
+public theorem uintPure?_retTy {w : Nat} {op : String} {ws : List Word} {r : Word}
     {retTy : LcTy}
     (hp : isPhase1UintPrim w op ws.length retTy = true)
     (hu : uintPure? w op ws = some r) :
     r.1 = retTy.toTTy := by
-  rcases ws with _ | ⟨a, _ | ⟨b, _ | _⟩⟩
-  · unfold uintPure? at hu; try dsimp only at hu
-    split at hu <;> try try dsimp only at hu
-    all_goals cases hu
-  · unfold uintPure? at hu; try dsimp only at hu
-    split at hu <;> try try dsimp only at hu
+  rcases ws with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> (
+    unfold uintPure? uintPure?.match_7 at hu
+    r3_reduce_opt_match at hu
+    revert hu
+    repeat (refine dite_opt_imp (fun heq h => ?_) (fun _ => ?_); rotate_left)
+    · intro h; cases h
     all_goals
+      subst heq
+      r3_reduce_opt_match at h
       first
-        | (cases hu; done)
-        | (unfold isPhase1UintPrim at hp
-           cases ha : Word.toBits? w a <;> simp [ha] at hu
-           subst hu
-           exact congrArg Ty.bits (beq_iff_eq.mp hp).symm)
-  · unfold uintPure? at hu; try dsimp only at hu
-    split at hu <;> try try dsimp only at hu
-    all_goals
-      first
-        | (cases hu; done)
-        | (unfold isPhase1UintPrim at hp
-           cases h1 : Word.toBits? w a <;> simp [h1] at hu
-           cases h2 : Word.toBits? w b <;> simp [h2] at hu
-           subst hu
-           exact congrArg Ty.bits (beq_iff_eq.mp hp).symm)
-  · unfold uintPure? at hu; try dsimp only at hu
-    split at hu <;> try try dsimp only at hu
-    all_goals cases hu
+      | cases h
+      | (cases h1 : Word.toBits? w a with
+         | none => rw [h1] at h; r3_reduce_opt_match at h; cases h
+         | some av =>
+           rw [h1] at h; r3_reduce_opt_match at h
+           first
+           | (cases h
+              unfold isPhase1UintPrim at hp
+              dsimp only [List.length] at hp; r3_reduce_opt_match at hp
+              repeat (first | rw [dite_eq_left rfl] at hp | rw [dite_eq_right (by decide)] at hp)
+              r3_reduce_opt_match at hp
+              exact congrArg Ty.bits (beq_iff_eq.mp hp).symm)
+           | (cases h2 : Word.toBits? w b with
+              | none => rw [h2] at h; r3_reduce_opt_match at h; cases h
+              | some bv =>
+                rw [h2] at h; r3_reduce_opt_match at h; cases h
+                unfold isPhase1UintPrim at hp
+                dsimp only [List.length] at hp; r3_reduce_opt_match at hp
+                repeat (first | rw [dite_eq_left rfl] at hp | rw [dite_eq_right (by decide)] at hp)
+                r3_reduce_opt_match at hp
+                exact congrArg Ty.bits (beq_iff_eq.mp hp).symm)))
 
-theorem word_toWidth_fst {w : Nat} {a b : Word} (h : a.toWidth w = some b) : b.1 = .bits w := by
+public theorem word_toWidth_fst {w : Nat} {a b : Word}
+    (h : a.toWidth w = some b) : b.1 = .bits w := by
   cases a with
   | mk t v =>
-    cases t <;> simp [Word.toWidth] at h
-    rcases h with ⟨_, rfl⟩
-    rfl
+    cases t with
+    | bits _ => delta Word.toWidth at h; dsimp only at h; cases h; rfl
+    | bool | float _ | pair _ _ => delta Word.toWidth at h; dsimp only at h; cases h
 
-theorem isPhase1ArrayPrim_ret64 {op : String} {arity : Nat} {retTy : LcTy}
+public theorem isPhase1ArrayPrim_ret64 {op : String} {arity : Nat} {retTy : LcTy}
     (h : isPhase1ArrayPrim op arity retTy = true) : retTy.width = 64 := by
-  unfold isPhase1ArrayPrim at h
-  split at h <;> first | exact beq_iff_eq.mp h | cases h
+  unfold isPhase1ArrayPrim isPhase1ArrayPrim.match_1 at h
+  r3_reduce_opt_match at h
+  revert h
+  repeat (refine dite_bool_imp (fun heq h => ?_) (fun _ => ?_); rotate_left)
+  · intro h; cases h
+  all_goals
+    subst heq
+    r3_reduce_opt_match at h
+    first
+    | exact beq_iff_eq.mp h
+    | (revert h
+       refine dite_bool_imp (fun h2 h => ?_) (fun _ h => by cases h)
+       subst h2; r3_reduce_opt_match at h; exact beq_iff_eq.mp h)
 
 section RetTyTactic
 
 open Lean Meta Elab Tactic
 
-theorem ite_post_rt_imp {c : Bool} {F₁ F₂ G₁ G₂ : Word → HState → Prop}
+public theorem ite_post_rt_imp {c : Bool} {F₁ F₂ G₁ G₂ : Word → HState → Prop}
     {r : Word} {σ : HState}
     (hT : c = true → F₁ r σ → F₂ r σ) (hF : c = false → G₁ r σ → G₂ r σ)
     (h : (if c then F₁ else G₁) r σ) : (if c then F₂ else G₂) r σ := by
@@ -601,17 +766,42 @@ theorem ite_post_rt_imp {c : Bool} {F₁ F₂ G₁ G₂ : Word → HState → Pr
   · exact hF hc h
   · exact hT hc h
 
-theorem and_rt_imp {P Q₁ Q₂ : Prop} (hQ : P → Q₁ → Q₂) : P ∧ Q₁ → P ∧ Q₂ :=
+public theorem and_rt_imp {P Q₁ Q₂ : Prop} (hQ : P → Q₁ → Q₂) : P ∧ Q₁ → P ∧ Q₂ :=
   fun ⟨hp, hq⟩ => ⟨hp, hQ hp hq⟩
 
-theorem forall_rt_imp {α : Sort _} {P₁ P₂ : α → Prop}
+public theorem forall_rt_imp {α : Sort _} {P₁ P₂ : α → Prop}
     (h : ∀ x, P₁ x → P₂ x) : (∀ x, P₁ x) → (∀ x, P₂ x) :=
   fun f x => h x (f x)
 
-theorem hdec_rt_imp {a : BitVec 64} {ty : LcTy} {chk : Bool} {n : Nat}
+public theorem hdec_rt_imp {a : BitVec 64} {ty : LcTy} {chk : Bool} {n : Nat}
     {K₁ K₂ : HState → Prop} {σ : HState} (hK : ∀ σ', K₁ σ' → K₂ σ')
     (h : HDecN a ty chk n K₁ σ) : HDecN a ty chk n K₂ σ :=
   HDecN_mono hK n σ h
+
+private theorem ite_rt_branch {c : Prop} [Decidable c] {t₁ t₂ e₁ e₂ : Prop}
+    (ht : c → t₁ → t₂) (he : ¬ c → e₁ → e₂) : ite c t₁ e₁ → ite c t₂ e₂ := by
+  intro h; by_cases hc : c
+  · rw [ite_eq_left hc] at h ⊢; exact ht hc h
+  · rw [ite_eq_right hc] at h ⊢; exact he hc h
+
+private theorem dite_rt_branch {c : Prop} [Decidable c] {t₁ t₂ : c → Prop} {e₁ e₂ : ¬ c → Prop}
+    (ht : ∀ hc : c, t₁ hc → t₂ hc) (he : ∀ hnc : ¬ c, e₁ hnc → e₂ hnc) :
+    dite c t₁ e₁ → dite c t₂ e₂ := by
+  intro h; by_cases hc : c
+  · rw [dite_eq_left hc] at h ⊢; exact ht hc h
+  · rw [dite_eq_right hc] at h ⊢; exact he hc h
+
+private theorem eq_ndrec_symm_rt_imp {α : Sort _} {a b : α} {p₁ p₂ : Prop}
+    (h : b = a) (hp : p₁ → p₂) :
+    @Eq.ndrec_symm α a (fun _ => Prop) p₁ b h →
+    @Eq.ndrec_symm α a (fun _ => Prop) p₂ b h := by
+  subst h; exact hp
+
+private theorem eq_ndrec_rt_imp {α : Sort _} {a b : α} {p₁ p₂ : Prop}
+    (h : a = b) (hp : p₁ → p₂) :
+    @Eq.ndrec α a (fun _ => Prop) p₁ b h →
+    @Eq.ndrec α a (fun _ => Prop) p₂ b h := by
+  subst h; exact hp
 
 private meta def rtHasVar (e : Lean.Expr) (k : FVarId) : Bool :=
   (e.find? fun sub => match sub with | .fvar fv => fv == k | _ => false).isSome
@@ -622,9 +812,41 @@ private meta def rtIsPostApp (e : Lean.Expr) (k : FVarId) : Bool :=
 private meta def rtIsAppliedIte (e : Lean.Expr) : Bool :=
   e.getAppNumArgs > 5 && e.getAppFn.isConstOf ``ite
 
-private meta def rtWhnfZetaBeta (e : Lean.Expr) : MetaM Lean.Expr :=
-  withConfig (fun c => { c with beta := true, zeta := true, iota := false, proj := .no })
+private meta def rtWhnf (e : Lean.Expr) : MetaM Lean.Expr :=
+  withConfig (fun c => { c with beta := true, zeta := true, iota := true, proj := .no })
     (whnfCore e)
+
+private meta def rtIsSparseCases (fn : Lean.Name) : Bool :=
+  fn.toString.contains "_sparseCasesOn_"
+
+private meta def rtDiscrOf? (fn : Lean.Name) (args : Array Lean.Expr) :
+    MetaM (Option Lean.Expr) := do
+  let env ← getEnv
+  let cand? :=
+    if let some (.recInfo rval) := env.find? fn then
+      let idx := rval.getMajorIdx
+      if h : idx < args.size then some args[idx] else none
+    else if fn == ``List.casesOn && args.size >= 4 then some args[2]!
+    else if fn == ``Option.casesOn && args.size >= 4 then some args[2]!
+    else if fn == ``Bool.casesOn && args.size >= 3 then some args[1]!
+    else if fn == ``Sigma.casesOn && args.size >= 4 then some args[3]!
+    else if fn == ``Ty.casesOn && args.size >= 3 then some args[1]!
+    else if rtIsSparseCases fn && args.size >= 4 then some args[2]!
+    else none
+  let some d := cand? | return none
+  let d' ← rtWhnf (← instantiateMVars d)
+  if (← isConstructorApp? d').isSome then
+    return none
+  return some d'
+
+private meta def rtUnfoldHead? (e : Lean.Expr) : MetaM (Option Lean.Expr) := do
+  let fn := e.getAppFn
+  let some nm := fn.constName? | return none
+  let env ← getEnv
+  let some ci := env.find? nm | return none
+  let some val := ci.value? | return none
+  let val' := val.instantiateLevelParams ci.levelParams fn.constLevels!
+  return some (val'.betaRev e.getAppRevArgs)
 
 private meta def rtResolveLemma? (fn : Lean.Name) : MetaM (Option Lean.Name) := do
   let env ← getEnv
@@ -652,18 +874,18 @@ private meta def rtTryExact (e : Lean.Expr) (g : MVarId) : MetaM Bool :=
     restoreState s
     return false
 
-theorem bits_eq_of_width_eq {w₁ w₂ : Nat} (h : w₁ = w₂) : Ty.bits w₁ = Ty.bits w₂ :=
+public theorem bits_eq_of_width_eq {w₁ w₂ : Nat} (h : w₁ = w₂) : Ty.bits w₁ = Ty.bits w₂ :=
   congrArg Ty.bits h
 
-theorem word_fst_eq_of_i64 {t : Ty} {retTy : LcTy}
+public theorem word_fst_eq_of_i64 {t : Ty} {retTy : LcTy}
     (h1 : t = i64) (h2 : retTy.width = 64) : t = retTy.toTTy :=
   h1.trans (congrArg Ty.bits h2.symm)
 
-theorem word_fst_eq_of_toWidth {w : Nat} {a r' : Word} {retTy : LcTy}
+public theorem word_fst_eq_of_toWidth {w : Nat} {a r' : Word} {retTy : LcTy}
     (h1 : a.toWidth w = some r') (h2 : retTy.width = w) : r'.1 = retTy.toTTy :=
   (word_toWidth_fst h1).trans (congrArg Ty.bits h2.symm)
 
-theorem bool_beq_true_of_eq {n m : Nat} (h : n = m) : (n == m) = true :=
+public theorem bool_beq_true_of_eq {n m : Nat} (h : n = m) : (n == m) = true :=
   beq_iff_eq.mpr h
 
 private meta def propHyps : MetaM (List LocalDecl) := do
@@ -787,7 +1009,7 @@ private meta def solvePhase1Sub (g : MVarId) : MetaM Bool := do
 
 private meta partial def solveRetTyGoal (kFVar : FVarId) (topWp : Lean.Name)
     (depth : Nat) (g : MVarId) : TermElabM Unit := do
-  if depth > 48 then
+  if depth > 64 then
     throwTacticEx `ret_ty g m!"depth exceeded at:\n{← g.getType}"
   let recLoop := solveRetTyGoal kFVar topWp (depth + 1)
   try
@@ -801,8 +1023,8 @@ private meta partial def solveRetTyGoal (kFVar : FVarId) (topWp : Lean.Name)
         let (_, g') ← g.intro1
         recLoop g'
       else
-        let lhs ← rtWhnfZetaBeta dom
-        let rhs ← rtWhnfZetaBeta body
+        let lhs ← rtWhnf dom
+        let rhs ← rtWhnf body
         let tgtNorm := Lean.mkForall `_ .default lhs rhs
         let g ← if tgtNorm == tgt then pure g else g.replaceTargetDefEq tgtNorm
         if lhs.isConstOf ``False then
@@ -826,15 +1048,19 @@ private meta partial def solveRetTyGoal (kFVar : FVarId) (topWp : Lean.Name)
             return
         if lhs.isAppOf ``HDecN && rhs.isAppOf ``HDecN then
           let sDec ← saveState
-          try
+          let monoG? ← try
             let (hdec, g') ← g.intro1
             let [monoG] ← g'.withContext (withReducible
               (g'.apply (← mkAppOptM ``hdec_rt_imp
                 #[none, none, none, none, none, none, none, none, some (mkFVar hdec)])))
               | throwError "unexpected"
+            pure (some monoG)
+          catch _ =>
+            restoreState sDec
+            pure none
+          if let some monoG := monoG? then
             recLoop monoG
             return
-          catch _ => restoreState sDec
         if lhs.isAppOfArity ``And 2 && rhs.isAppOfArity ``And 2 then
           let l1 := lhs.appFn!.appArg!
           let r1 := rhs.appFn!.appArg!
@@ -858,16 +1084,40 @@ private meta partial def solveRetTyGoal (kFVar : FVarId) (topWp : Lean.Name)
             let (_, g'') ← g'.intro1
             recLoop g''
           return
-        if (lhs.isAppOfArity ``ite 5 && rhs.isAppOfArity ``ite 5) ||
-           (lhs.isAppOfArity ``dite 5 && rhs.isAppOfArity ``dite 5) then
-          if let some splitGs ← splitTarget? g then
-            splitGs.forM recLoop
-            return
+        if lhs.isAppOfArity ``ite 5 && rhs.isAppOfArity ``ite 5 then
+          let gs ← withReducible (g.apply (mkConst ``ite_rt_branch))
+          gs.forM fun g' => do
+            let (_, g'') ← g'.intro1
+            recLoop g''
+          return
+        if lhs.isAppOfArity ``dite 5 && rhs.isAppOfArity ``dite 5 then
+          let gs ← withReducible (g.apply (mkConst ``dite_rt_branch))
+          gs.forM fun g' => do
+            let (hcFv, g'') ← g'.intro1
+            let gNext ← g''.withContext do
+              let hTy ← instantiateMVars (← inferType (mkFVar hcFv))
+              if hTy.isEq && (hTy.appFn!.appArg!.isFVar || hTy.appArg!.isFVar) then
+                try
+                  let symmFlag := hTy.appArg!.isFVar && !hTy.appFn!.appArg!.isFVar
+                  let (_, gsSub) ← Lean.Meta.substCore g'' hcFv (symm := symmFlag)
+                  pure gsSub
+                catch _ => pure g''
+              else pure g''
+            recLoop gNext
+          return
         if rtIsAppliedIte lhs && rtIsAppliedIte rhs then
           let gs ← withReducible (g.apply (mkConst ``ite_post_rt_imp))
           gs.forM fun g' => do
             let (_, g'') ← g'.intro1
             recLoop g''
+          return
+        if lhs.isAppOfArity ``Eq.ndrec_symm 6 && rhs.isAppOfArity ``Eq.ndrec_symm 6 then
+          let gs ← withReducible (g.apply (← mkConstWithFreshMVarLevels ``eq_ndrec_symm_rt_imp))
+          gs.forM recLoop
+          return
+        if lhs.isAppOfArity ``Eq.ndrec 6 && rhs.isAppOfArity ``Eq.ndrec 6 then
+          let gs ← withReducible (g.apply (← mkConstWithFreshMVarLevels ``eq_ndrec_rt_imp))
+          gs.forM recLoop
           return
         if lhs.isForall && rhs.isForall then
           if ← withReducible (isDefEq lhs.bindingDomain! rhs.bindingDomain!) then
@@ -876,22 +1126,20 @@ private meta partial def solveRetTyGoal (kFVar : FVarId) (topWp : Lean.Name)
               let (_, g'') ← g'.intro1
               recLoop g''
             return
-        if let (some maL, some maR) := (← matchMatcherApp? lhs, ← matchMatcherApp? rhs) then
-          if maL.matcherName == maR.matcherName then
-            let mut gCur := g
-            for d in maL.discrs do
-              let d' ← instantiateMVars d
-              if !d'.isFVar then
-                let hEq ← mkFreshUserName `heq
-                let (_, gNext) ← gCur.generalize #[{ expr := d', hName? := some hEq }]
-                gCur := gNext
-            if let some splitGs ← splitTarget? gCur then
-              splitGs.forM recLoop
+        if let (some fnL, some fnR) := (lhs.getAppFn.constName?, rhs.getAppFn.constName?) then
+          if fnL == fnR then
+            if let some d' ← rtDiscrOf? fnL lhs.getAppArgs then
+              let (fv, gCur) ← if d'.isFVar then pure (d'.fvarId!, g)
+                else do
+                  let hEq ← mkFreshUserName `heq
+                  let (newFvs, gNext) ← g.generalize #[{ expr := d', hName? := some hEq }]
+                  pure (newFvs[0]!, gNext)
+              let subGs ← gCur.cases fv
+              for sg in subGs do
+                recLoop sg.mvarId
               return
-        if let some fn := lhs.getAppFn.constName? then
-          if rhs.getAppFn.isConstOf fn then
-            if fn != topWp && lhs.getAppArgs.any (fun a => a == mkFVar kFVar) then
-              if let some rtName ← rtResolveLemma? fn then
+            if fnL != topWp && lhs.getAppArgs.any (fun a => a == mkFVar kFVar) then
+              if let some rtName ← rtResolveLemma? fnL then
                 let sApp ← saveState
                 try
                   let (hv, g') ← g.intro1
@@ -912,93 +1160,108 @@ private meta partial def solveRetTyGoal (kFVar : FVarId) (topWp : Lean.Name)
                 catch _ => pure ()
                 restoreState sApp
             if let (some lhs', some rhs') :=
-                (← unfoldDefinition? lhs, ← unfoldDefinition? rhs) then
+                (← rtUnfoldHead? lhs, ← rtUnfoldHead? rhs) then
               let gUnf ← g.replaceTargetDefEq (Lean.mkForall `_ .default lhs' rhs')
-              solveRetTyGoal kFVar .anonymous (depth + 1) gUnf
+              solveRetTyGoal kFVar topWp (depth + 1) gUnf
               return
         throwTacticEx `ret_ty g m!"unhandled RetTy goal:\n{lhs}\n⊢\n{rhs}"
     | _ =>
       throwTacticEx `ret_ty g m!"expected implication target, got:\n{tgt}"
 
-syntax "ret_ty" : tactic
-
-elab_rules : tactic
-  | `(tactic| ret_ty) => do
-    let g ← getMainGoal
-    g.withContext do
-      let lctx ← getLCtx
-      let kFVar ← lctx.findFromUserName? `K |>.map (·.fvarId) |>.getDM
-        (throwError "ret_ty: missing K")
-      let h ← lctx.findFromUserName? `hwp |>.map (·.fvarId) |>.getDM
-        (lctx.findFromUserName? `h |>.map (·.fvarId) |>.getDM
-          (throwError "ret_ty: missing hwp"))
-      let (_, gRev) ← g.revert #[h]
-      let tgt ← gRev.getType
-      let lhs := tgt.bindingDomain!
-      let topWp := lhs.getAppFn.constName?.getD .anonymous
-      solveRetTyGoal kFVar topWp 0 gRev
+private meta def retTyTactic : TacticM Unit := do
+  let g ← getMainGoal
+  g.withContext do
+    let lctx ← getLCtx
+    let kFVar ← lctx.findFromUserName? `K |>.map (·.fvarId) |>.getDM
+      (throwError "ret_ty: missing K")
+    let h ← lctx.findFromUserName? `hwp |>.map (·.fvarId) |>.getDM
+      (lctx.findFromUserName? `h |>.map (·.fvarId) |>.getDM
+        (throwError "ret_ty: missing hwp"))
+    let (_, gRev) ← g.revert #[h]
+    let tgt ← gRev.getType
+    let lhs := tgt.bindingDomain!
+    let topWp := lhs.getAppFn.constName?.getD .anonymous
+    solveRetTyGoal kFVar topWp 0 gRev
 
 end RetTyTactic
 
-theorem hNatReprFastWp_retTy {n : BitVec 64} {retTy : LcTy} (hw64 : retTy.width = 64)
+local elab "ret_ty" : tactic => retTyTactic
+
+public theorem hNatReprFastWp_retTy {n : BitVec 64} {retTy : LcTy} (hw64 : retTy.width = 64)
     {K : HPost} {X : HXPost} {σ : HState}
     (hwp : HNatReprFastWp n K X σ) :
     HNatReprFastWp n (fun r σ' => r.1 = retTy.toTTy ∧ K r σ') X σ := by
   ret_ty
 
-theorem hNatPrimWp_retTy {rt : BitVec 64} {op : String} {ws : List Word}
+public theorem hNatPrimWp_retTy {rt : BitVec 64} {op : String} {ws : List Word}
     {retTy : LcTy} {K : HPost} {X : HXPost} {σ : HState}
     (hp : isPhase1NatPrim op ws.length retTy = true)
     (hwp : HNatPrimWp rt op ws K X σ) :
     HNatPrimWp rt op ws (fun r σ' => r.1 = retTy.toTTy ∧ K r σ') X σ := by
   ret_ty
 
-theorem hUintOfNatWp_retTy {rt : BitVec 64} {w : Nat} {wa : Word} {decAfter : Bool}
+public theorem hUintOfNatWp_retTy {rt : BitVec 64} {w : Nat} {wa : Word} {decAfter : Bool}
     {retTy : LcTy} (hw : retTy.width = w) {K : HPost} {σ : HState}
     (hwp : HUintOfNatWp rt w wa decAfter K σ) :
     HUintOfNatWp rt w wa decAfter (fun r σ' => r.1 = retTy.toTTy ∧ K r σ') σ := by
-  ret_ty
+  unfold HUintOfNatWp at hwp ⊢
+  cases h : wa.toBV64? with
+  | none => rw [h] at hwp; r3_reduce_opt_match at hwp ⊢; exact hwp
+  | some a =>
+    rw [h] at hwp; r3_reduce_opt_match at hwp ⊢
+    by_cases h1 : (a &&& 1#64 != 0#64) = true
+    · rw [ite_eq_left h1] at hwp ⊢
+      cases decAfter
+      · exact ⟨congrArg Ty.bits hw.symm, hwp⟩
+      · exact hdec_rt_imp (fun _ hk => ⟨congrArg Ty.bits hw.symm, hk⟩) hwp
+    · rw [ite_eq_right h1] at hwp ⊢
+      rcases hwp with ⟨aVal, ha, hok, hk⟩
+      refine ⟨aVal, ha, hok, fun res st' scr' objs' h1 h2 h3 h4 => ?_⟩
+      have hres := hk res st' scr' objs' h1 h2 h3 h4
+      cases decAfter
+      · exact ⟨congrArg Ty.bits hw.symm, hres⟩
+      · exact hdec_rt_imp (fun _ hk' => ⟨congrArg Ty.bits hw.symm, hk'⟩) hres
 
-theorem hUintPrimWp_retTy {rt : BitVec 64} {w : Nat} {op : String} {ws : List Word}
+public theorem hUintPrimWp_retTy {rt : BitVec 64} {w : Nat} {op : String} {ws : List Word}
     {retTy : LcTy} {K : HPost} {σ : HState}
     (hp : isPhase1UintPrim w op ws.length retTy = true)
     (hwp : HUintPrimWp rt w op ws K σ) :
     HUintPrimWp rt w op ws (fun r σ' => r.1 = retTy.toTTy ∧ K r σ') σ := by
   ret_ty
 
-theorem hStrAppendWp_retTy {s1 s2 : BitVec 64} {retTy : LcTy} (hw64 : retTy.width = 64)
+public theorem hStrAppendWp_retTy {s1 s2 : BitVec 64} {retTy : LcTy} (hw64 : retTy.width = 64)
     {K : HPost} {X : HXPost} {σ : HState}
     (hwp : HStringAppendWp s1 s2 K X σ) :
     HStringAppendWp s1 s2 (fun r σ' => r.1 = retTy.toTTy ∧ K r σ') X σ := by
   ret_ty
 
-theorem hStringPrimWp_retTy {parts : List String} {ws : List Word}
+public theorem hStringPrimWp_retTy {parts : List String} {ws : List Word}
     {retTy : LcTy} {K : HPost} {X : HXPost} {σ : HState}
     (hp : isPhase1StringPrim parts ws.length retTy = true)
     (hwp : HStringPrimWp parts ws K X σ) :
     HStringPrimWp parts ws (fun r σ' => r.1 = retTy.toTTy ∧ K r σ') X σ := by
   ret_ty
 
-theorem hByteArrayPrimWp_retTy {op : String} {ws : List Word}
+public theorem hByteArrayPrimWp_retTy {op : String} {ws : List Word}
     {retTy : LcTy} {K : HPost} {X : HXPost} {σ : HState}
     (hp : isPhase1ByteArrayPrim op ws.length retTy = true)
     (hwp : HByteArrayPrimWp op ws K X σ) :
     HByteArrayPrimWp op ws (fun r σ' => r.1 = retTy.toTTy ∧ K r σ') X σ := by
   ret_ty
 
-theorem hArraySetWp_retTy {arr idx v : BitVec 64} {retTy : LcTy} (hw64 : retTy.width = 64)
+public theorem hArraySetWp_retTy {arr idx v : BitVec 64} {retTy : LcTy} (hw64 : retTy.width = 64)
     {K : HPost} {σ : HState} (hwp : HArraySetWp arr idx v K σ) :
     HArraySetWp arr idx v (fun r σ' => r.1 = retTy.toTTy ∧ K r σ') σ := by
   ret_ty
 
-theorem hArrayPrimWp_retTy {op : String} {ws : List Word}
+public theorem hArrayPrimWp_retTy {op : String} {ws : List Word}
     {retTy : LcTy} {K : HPost} {X : HXPost} {σ : HState}
     (hp : isPhase1ArrayPrim op ws.length retTy = true)
     (hwp : HArrayPrimWp op ws K X σ) :
     HArrayPrimWp op ws (fun r σ' => r.1 = retTy.toTTy ∧ K r σ') X σ := by
   ret_ty
 
-theorem uintWidth?_tags {ty : String} {w : Nat} (h : uintWidth? ty = some w) :
+public theorem uintWidth?_tags {ty : String} {w : Nat} (h : uintWidth? ty = some w) :
     ty = "UInt8" ∨ ty = "UInt16" ∨ ty = "UInt32" ∨ ty = "UInt64" ∨ ty = "USize" := by
   unfold uintWidth? uintWidth?.match_1 at h
   try dsimp only at h
@@ -1015,7 +1278,5 @@ theorem uintWidth?_tags {ty : String} {w : Nat} (h : uintWidth? ty = some w) :
     step (fun h _ => Or.inr (Or.inr (Or.inl h))) (fun _ =>
     step (fun h _ => Or.inr (Or.inr (Or.inr (Or.inl h)))) (fun _ =>
     step (fun h _ => Or.inr (Or.inr (Or.inr (Or.inr h)))) (fun _ h => by cases h)))))
-
-end
 
 end LeanQbe.T.LeanLCNF.Sem
