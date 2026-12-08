@@ -282,17 +282,15 @@ def CertReplayValid (prob : SundanceProb) (cert : SundanceCert) : Prop :=
 
 end -- @[expose] public section
 
-/-! ## 8. L0 Soundness Theorems (`<= std3`, plain `public section`) -/
-
-public section
+/-! ## 8. L0 Soundness Theorems (`<= std3`) -/
 
 /-! ### 8.1 All 22 Tseitin CNF Axiom Rules (`0x0040..0x0054`) -/
 
 /-- **Soundness of all 22 Tseitin CNF axiom rules (`0x0040..0x0054`) (`<= std3`).** -/
-theorem tseitin_rule_prop_valid (opc : StepOp) (hopc : isTseitinStepOp opc = true)
+public theorem tseitin_rule_prop_valid (opc : StepOp) (hopc : isTseitinStepOp opc = true)
     (ps : List Prop) (p q r : Prop) :
     TseitinRuleProp opc ps p q r := by
-  cases opc <;> simp [isTseitinStepOp] at hopc <;> simp only [TseitinRuleProp]
+  cases opc <;> first | cases hopc | dsimp only [TseitinRuleProp]
   · -- cnfAndPos
     intro hand hp
     exact (Core.andN_iff ps).mp hand p hp
@@ -438,7 +436,7 @@ theorem tseitin_rule_prop_valid (opc : StepOp) (hopc : isTseitinStepOp opc = tru
       | inl hr => exact Or.inl (by rw [Core.ite_of_neg hnp]; exact hr)
 
 /-- Unified DAG-level Tseitin soundness theorem (`0x0040..0x0054`, `<= std3`). -/
-theorem tseitin_22_sound {dag : DagTable} {opc : StepOp} {concl : TermId}
+public theorem tseitin_22_sound {dag : DagTable} {opc : StepOp} {concl : TermId}
     (hv : TseitinDagValid dag opc concl) (M : Model (dagToSig dag)) (ρ : VarEnv M) :
     evalBoolNode dag M ρ concl := by
   rcases hv with ⟨hopc, hinst⟩
@@ -469,7 +467,7 @@ private theorem litMapAssign_eq_pol {sig : Sig} (dag : DagTable) (M : Model sig)
 /-- **Soundness of `StepOp.subLrat` (`0x0083`) bridging `LratBytes` (`<= std3`):**
 If `parseDimacs dimacsBytes = some cnf`, `cnf.Unsat` (the verified postcondition of
 `lrat_check_bytes`), and every DIMACS clause is satisfied via `LitMap`, then `False`. -/
-theorem subLrat_sound {sig : Sig} (dag : DagTable) (M : Model sig) (ρ : VarEnv M)
+public theorem subLrat_sound {sig : Sig} (dag : DagTable) (M : Model sig) (ρ : VarEnv M)
     (litMap : Array LitMapEntry) (dimacsBytes : List UInt8) (cnf : CNF Nat)
     (_hparse : parseDimacs dimacsBytes = some cnf)
     (hunsat : cnf.Unsat)
@@ -490,7 +488,7 @@ theorem subLrat_sound {sig : Sig} (dag : DagTable) (M : Model sig) (ρ : VarEnv 
   exact CNF.unsat_iff_not_sat.mp hunsat α hsat
 
 /-- Corollary of `subLrat_sound` from `LitMapDimacsConsistent` + valid premise facts. -/
-theorem subLrat_premises_sound (dag : DagTable) (litMap : Array LitMapEntry)
+public theorem subLrat_premises_sound (dag : DagTable) (litMap : Array LitMapEntry)
     (dimacsBytes : List UInt8) (cnf : CNF Nat) (premises : List TermId)
     (hparse : parseDimacs dimacsBytes = some cnf)
     (hunsat : cnf.Unsat)
@@ -503,7 +501,7 @@ theorem subLrat_premises_sound (dag : DagTable) (litMap : Array LitMapEntry)
 /-! ### 8.3 `StepOp.subCc` (`0x0082`) -> `GrindCheckers.CC.Wire` + $k$-ary Currying -/
 
 /-- Left-associated currying computes `FunVal.apply` identically for all arities `k ≥ 0`. -/
-theorem curryApply_eq_funVal_apply {R : Type} {U D : Nat → Type} :
+public theorem curryApply_eq_funVal_apply {R : Type} {U D : Nat → Type} :
     {dom : List SmtSort} → {cod : SmtSort} →
     (f : FunVal R U D dom cod) → (args : ArgsVal R U D dom) →
     curryApply f args = FunVal.apply f args
@@ -511,7 +509,7 @@ theorem curryApply_eq_funVal_apply {R : Type} {U D : Nat → Type} :
   | _ :: _, _, f, .cons x xs => curryApply_eq_funVal_apply (f x) xs
 
 /-- Congruence of left-associated curried application. -/
-theorem curryApply_congr {R : Type} {U D : Nat → Type}
+public theorem curryApply_congr {R : Type} {U D : Nat → Type}
     {dom : List SmtSort} {cod : SmtSort}
     {f g : FunVal R U D dom cod} {a b : ArgsVal R U D dom}
     (hf : f = g) (ha : a = b) : curryApply f a = curryApply g b := by
@@ -519,7 +517,7 @@ theorem curryApply_congr {R : Type} {U D : Nat → Type}
 
 /-- **Soundness of `StepOp.subCc` (`0x0082`, equality goal mode `nDiseqs = 0`) (`<= std3`):**
 Directly invokes `GrindCheckers.CC.CcCheckValid.sound_eq`! -/
-theorem subCc_eq_sound {Sorts : Nat → Type} (ctx : CC.Context Sorts)
+public theorem subCc_eq_sound {Sorts : Nat → Type} (ctx : CC.Context Sorts)
     {ps : List (BitVec 32)}
     (hvalid : CC.CcCheckValid ps)
     (hnd : (ps.getD 3 0#32).toNat = 0)
@@ -530,7 +528,7 @@ theorem subCc_eq_sound {Sorts : Nat → Type} (ctx : CC.Context Sorts)
 
 /-- **Soundness of `StepOp.subCc` (`0x0082`, refutation mode `nDiseqs > 0`) (`<= std3`):**
 Directly invokes `GrindCheckers.CC.CcCheckValid.sound_diseq`! -/
-theorem subCc_diseq_sound {Sorts : Nat → Type} (ctx : CC.Context Sorts)
+public theorem subCc_diseq_sound {Sorts : Nat → Type} (ctx : CC.Context Sorts)
     {ps : List (BitVec 32)}
     (hvalid : CC.CcCheckValid ps)
     (hnd : 0 < (ps.getD 3 0#32).toNat)
@@ -541,7 +539,7 @@ theorem subCc_diseq_sound {Sorts : Nat → Type} (ctx : CC.Context Sorts)
 
 /-- Clause-level UF bridge theorem for `StepOp.subCc`: `CC.CcCheckValid ps` + `CcClauseBridge`
 directly establishes `evalBoolNode dag M ρ concl`! -/
-theorem subCc_clause_sound {sig : Sig} {Sorts : Nat → Type}
+public theorem subCc_clause_sound {sig : Sig} {Sorts : Nat → Type}
     (dag : DagTable) (M : Model sig) (ρ : VarEnv M)
     (ps : List (BitVec 32)) (ctx : CC.Context Sorts) (concl : TermId)
     (hvalid : CC.CcCheckValid ps)
@@ -559,7 +557,7 @@ theorem subCc_clause_sound {sig : Sig} {Sorts : Nat → Type}
 
 /-- **Soundness of `StepOp.subLfk` (`flags = 0`, `LFK1`) over `Int` (`<= std3`):**
 Directly invokes `GrindCheckers.Linarith.farkas_unsat_sound`! -/
-theorem subLfk_int_sound (pws : List (BitVec 64)) (ctx : Lean.Grind.Linarith.Context Int)
+public theorem subLfk_int_sound (pws : List (BitVec 64)) (ctx : Lean.Grind.Linarith.Context Int)
     (hs : List Linarith.LinHyp) (endOff : Nat)
     (hwit : LfkUnsatWitness pws)
     (hdec : Linarith.decodeHyps pws ((pws.getD 1 0#64).toNat % 2 ^ 32) 2 = some (hs, endOff))
@@ -572,7 +570,7 @@ theorem subLfk_int_sound (pws : List (BitVec 64)) (ctx : Lean.Grind.Linarith.Con
 
 /-- **Soundness of `StepOp.subLfk` (`flags = 0`, `LFK1`) over any `RealField R` (`<= std3`):**
 Directly invokes `GrindCheckers.Linarith.farkas_unsat_sound` polymorphic over `[RealField R]`! -/
-theorem subLfk_real_sound {R : Type} [RealField R]
+public theorem subLfk_real_sound {R : Type} [RealField R]
     (pws : List (BitVec 64)) (ctx : Lean.Grind.Linarith.Context R)
     (hs : List Linarith.LinHyp) (endOff : Nat)
     (hwit : LfkUnsatWitness pws)
@@ -586,7 +584,7 @@ theorem subLfk_real_sound {R : Type} [RealField R]
 
 /-- **Soundness of `StepOp.subLfk` (`flags = 1`, `ORD1`) over `Int` (`<= std3`):**
 Directly invokes `GrindCheckers.Linarith.bellman_ford_unsat_sound`! -/
-theorem subOrd_int_sound (ws : List (BitVec 64)) (ctx : Lean.Grind.Linarith.Context Int)
+public theorem subOrd_int_sound (ws : List (BitVec 64)) (ctx : Lean.Grind.Linarith.Context Int)
     (nEdges : Nat)
     (hwit : OrderUnsatWitness ws)
     (hne : (ws.getD 1 0#64).toNat = nEdges)
@@ -600,7 +598,7 @@ theorem subOrd_int_sound (ws : List (BitVec 64)) (ctx : Lean.Grind.Linarith.Cont
 
 /-- **Soundness of `StepOp.subLfk` (`flags = 1`, `ORD1`) over any `RealField R` (`<= std3`):**
 Directly invokes `GrindCheckers.Linarith.bellman_ford_unsat_sound`! -/
-theorem subOrd_real_sound {R : Type} [RealField R]
+public theorem subOrd_real_sound {R : Type} [RealField R]
     (ws : List (BitVec 64)) (ctx : Lean.Grind.Linarith.Context R)
     (nEdges : Nat)
     (hwit : OrderUnsatWitness ws)
@@ -616,31 +614,31 @@ theorem subOrd_real_sound {R : Type} [RealField R]
 /-! ### 8.5 Integer Tightening (`0x0093..0x0095`) & B&B Split Tree (`StepOp.subLia`, `0x0087`) -/
 
 /-- `StepOp.intTightUb` (`0x0093`): `a < b ↔ a + 1 ≤ b` on `Int`. -/
-theorem intTightUb_sound (a b : Int) : Ints.intLt a b ↔ Ints.intLe (a + 1) b :=
+public theorem intTightUb_sound (a b : Int) : Ints.intLt a b ↔ Ints.intLe (a + 1) b :=
   Ints.intLe_tight_of_lt a b
 
 /-- `StepOp.intTightLb` (`0x0094`): `¬ (x ≤ k) ↔ k + 1 ≤ x` on `Int`. -/
-theorem intTightLb_sound (x k : Int) : ¬ Ints.intLe x k ↔ Ints.intLe (k + 1) x := by
+public theorem intTightLb_sound (x k : Int) : ¬ Ints.intLe x k ↔ Ints.intLe (k + 1) x := by
   unfold Ints.intLe
   omega
 
 /-- `StepOp.arithTrichotomy` (`0x0095`) on `Int`. -/
-theorem arithTrichotomy_int_sound (a b : Int) :
+public theorem arithTrichotomy_int_sound (a b : Int) :
     Ints.intLt a b ∨ a = b ∨ Ints.intLt b a := by
   unfold Ints.intLt
   omega
 
 /-- `StepOp.arithTrichotomy` (`0x0095`) on any `RealField R`. -/
-theorem arithTrichotomy_real_sound {R : Type} [RealField R] (x y : R) :
+public theorem arithTrichotomy_real_sound {R : Type} [RealField R] (x y : R) :
     Reals.realLt x y ∨ x = y ∨ Reals.realLt y x :=
   Reals.realTrichotomy x y
 
 /-- Integer Branch-and-Bound split completeness on `Int`: `x ≤ k ∨ k + 1 ≤ x`. -/
-theorem int_split_complete (x k : Int) : x ≤ k ∨ k + 1 ≤ x := by
+public theorem int_split_complete (x k : Int) : x ≤ k ∨ k + 1 ≤ x := by
   omega
 
 /-- Mixed LIRA Branch-and-Bound split completeness on `RealField R` when `RealField.isInt x`. -/
-theorem real_isInt_split_complete {R : Type} [RealField R] {x : R}
+public theorem real_isInt_split_complete {R : Type} [RealField R] {x : R}
     (hint : RealField.isInt x) (k : Int) :
     x ≤ RealField.ofInt k ∨ RealField.ofInt (k + 1) ≤ x := by
   rcases (RealField.isInt_iff_exists x).mp hint with ⟨n, rfl⟩
@@ -653,7 +651,7 @@ Proved by strong induction on post-order topological node index `idx < nodes.siz
 `intTightUb`/`intTightLb` split completeness at internal `splitInt` nodes and `subLfk_int_sound`
 / `subLfk_real_sound` (`lfk_check_bytes`) at `leafLfk` leaves!
 (`StepOp.subLia` with `flags = 1` is reserved for `GrindCheckers.Cutsat`.) -/
-theorem liaBbTree_sound {sig : Sig} (dag : DagTable) (M : Model sig) (ρ : VarEnv M)
+public theorem liaBbTree_sound {sig : Sig} (dag : DagTable) (M : Model sig) (ρ : VarEnv M)
     (nodes : Array BbTreeNode) (idx : Nat) (assumps : List Prop)
     (hvalid : BbTreeValid dag M ρ nodes idx assumps)
     (hhold : ∀ P ∈ assumps, P) :
@@ -679,10 +677,10 @@ theorem liaBbTree_sound {sig : Sig} (dag : DagTable) (M : Model sig) (ρ : VarEn
       | splitInt =>
         rw [htag] at hvalid
         dsimp only at hvalid
-        split at hvalid
-        · rename_i hleft
-          split at hvalid
-          · rename_i hright
+        by_cases hleft : n.w4.toNat < idx
+        · rw [dite_eq_left hleft] at hvalid
+          by_cases hright : n.w5.toNat < idx
+          · rw [dite_eq_left hright] at hvalid
             rcases hvalid with ⟨hintFn, hvl, hvr⟩
             have hint := hintFn hhold
             let k := bbSplitBound dag.lits n
@@ -713,12 +711,12 @@ theorem liaBbTree_sound {sig : Sig} (dag : DagTable) (M : Model sig) (ρ : VarEn
               rcases List.mem_cons.mp hP with rfl | hP'
               · exact hge
               · exact hhold P hP'
-          · exact hvalid.elim
-        · exact hvalid.elim
+          · rw [dite_eq_right hright] at hvalid; exact hvalid.elim
+        · rw [dite_eq_right hleft] at hvalid; exact hvalid.elim
 
 /-- `StepOp.subLia` (`0x0087`) with `flags = 1` is explicitly reserved for `GrindCheckers.Cutsat`
 (inactive in Phase 1; Phase-1 LIA/LIRA uses `flags = 0` B&B split trees + `lfk_check_bytes`). -/
-theorem subLia_cutsat_reserved :
+public theorem subLia_cutsat_reserved :
     routeAuxSubKind StepOp.subLia.toUInt16 0 = some .liaBb ∧
     routeAuxSubKind StepOp.subLia.toUInt16 1 = some .liaCutsat ∧
     AuxSubKind.liaCutsat.isActivePhase1 = false :=
@@ -729,7 +727,7 @@ theorem subLia_cutsat_reserved :
 /-- **Soundness of `StepOp.subBvp` (`0x0085`, Mode 0 ideal equality) (`<= std3`):**
 Routed STRICTLY by `StepOp.subBvp` (NEVER by `"BVP1"` magic sniffing!).
 Directly invokes `GrindCheckers.BvPoly.bvPoly_eq_sound`! -/
-theorem subBvp_eq_sound {p : BvPoly.BvPolyProb}
+public theorem subBvp_eq_sound {p : BvPoly.BvPolyProb}
     (hroute : routeAuxSubKind StepOp.subBvp.toUInt16 0 = some .bvp1_64)
     (hv : BvPoly.BvPolyValid p) (hmode : p.mode = 0)
     (env : Nat → BitVec p.width) (hhyps : BvPoly.HypsZero env p.hyps) :
@@ -739,7 +737,7 @@ theorem subBvp_eq_sound {p : BvPoly.BvPolyProb}
 
 /-- **Soundness of `StepOp.subBvp` (`0x0085`, Mode 1 Nullstellensatz refutation) (`<= std3`):**
 Directly invokes `GrindCheckers.BvPoly.bvPoly_unsat_sound`! -/
-theorem subBvp_unsat_sound {p : BvPoly.BvPolyProb}
+public theorem subBvp_unsat_sound {p : BvPoly.BvPolyProb}
     (hroute : routeAuxSubKind StepOp.subBvp.toUInt16 0 = some .bvp1_64)
     (hv : BvPoly.BvPolyValid p) (hmode : p.mode = 1)
     (env : Nat → BitVec p.width) (hhyps : BvPoly.HypsZero env p.hyps) :
@@ -751,7 +749,7 @@ theorem subBvp_unsat_sound {p : BvPoly.BvPolyProb}
 
 /-- **Soundness of `StepOp.subArt` (`0x0088`, byte-level `Bitblast`) (`<= std3`):**
 Routed STRICTLY by `StepOp.subArt` (NEVER by `"BVP1"` magic sniffing!). -/
-theorem subArt_sound {sig : Sig} (dag : DagTable) (M : Model sig) (ρ : VarEnv M)
+public theorem subArt_sound {sig : Sig} (dag : DagTable) (M : Model sig) (ρ : VarEnv M)
     (auxBytes : List UInt8) (bvExpr : BVLogicalExpr) (concl : TermId)
     (hroute : routeAuxSubKind StepOp.subArt.toUInt16 0 = some .bvp1_32)
     (_hparse : Bitblast.Ref.BVProg.parse auxBytes = some bvExpr)
@@ -768,7 +766,7 @@ theorem subArt_sound {sig : Sig} (dag : DagTable) (M : Model sig) (ρ : VarEnv M
 
 /-- **Soundness of `StepOp.subArt` (`0x0088`, word-level `Bitblast`) (`<= std3`):**
 Directly invokes `Bitblast.Ref.BVProg.unsat_of_bv_solve_words`! -/
-theorem subArt_words_sound {sig : Sig} (dag : DagTable) (M : Model sig) (ρ : VarEnv M)
+public theorem subArt_words_sound {sig : Sig} (dag : DagTable) (M : Model sig) (ρ : VarEnv M)
     (ws : List Nat) (bvExpr : BVLogicalExpr) (concl : TermId)
     (hroute : routeAuxSubKind StepOp.subArt.toUInt16 0 = some .bvp1_32)
     (hsolve : ∃ e', Bitblast.Ref.BVProg.parse (Bitblast.Ref.BVProg.wordsToBytesLE ws) = some e' ∧
@@ -783,13 +781,13 @@ theorem subArt_words_sound {sig : Sig} (dag : DagTable) (M : Model sig) (ρ : Va
 /-! ### 8.8 Algebraic Datatype Rules (`StepOp.dtSplit`..`dtConsEq`, `0x00D0..0x00D8`) -/
 
 /-- `StepOp.dtSplit` / `StepOp.dtTesterSplit` (`0x00D0`, `0x00D7`): exhaustiveness. -/
-theorem dtSplit_sound {sig : Sig} {dts : List DtDecl} {M : Model sig}
+public theorem dtSplit_sound {sig : Sig} {dts : List DtDecl} {M : Model sig}
     (hdt : DtModelAxioms sig dts M) {d : DtDecl} (hd : d ∈ dts) (x : M.D d.dtId) :
     ∃ c ∈ d.ctors, isCtorVal M d.dtId c.ctorSym x :=
   hdt.exhaustive d hd x
 
 /-- `StepOp.dtInjective` (`0x00D1`): constructor injectivity. -/
-theorem dtInjective_sound {sig : Sig} {dts : List DtDecl} {M : Model sig}
+public theorem dtInjective_sound {sig : Sig} {dts : List DtDecl} {M : Model sig}
     (hdt : DtModelAxioms sig dts M) {d : DtDecl} (hd : d ∈ dts) {c : DtCtorDecl}
     (hcMem : c ∈ d.ctors)
     (hc : c.ctorSym < sig.funs.length)
@@ -801,7 +799,7 @@ theorem dtInjective_sound {sig : Sig} {dts : List DtDecl} {M : Model sig}
   hdt.injective d hd c hcMem hc hret a₁ a₂ heq
 
 /-- `StepOp.dtClash` (`0x00D2`): distinct constructors produce distinct values. -/
-theorem dtClash_sound {sig : Sig} {dts : List DtDecl} {M : Model sig}
+public theorem dtClash_sound {sig : Sig} {dts : List DtDecl} {M : Model sig}
     (hdt : DtModelAxioms sig dts M) {d : DtDecl} (hd : d ∈ dts)
     {c₁ c₂ : DtCtorDecl} (h1 : c₁ ∈ d.ctors) (h2 : c₂ ∈ d.ctors) (hne : c₁.ctorSym ≠ c₂.ctorSym)
     (hc₁ : c₁.ctorSym < sig.funs.length)
@@ -815,7 +813,7 @@ theorem dtClash_sound {sig : Sig} {dts : List DtDecl} {M : Model sig}
   hdt.disjoint d hd c₁ h1 c₂ h2 hne hc₁ hr₁ a₁ hc₂ hr₂ a₂
 
 /-- `StepOp.dtCollapseSelector` (`0x00D3`): `sel_j (ctor a_0 ... a_{k-1}) = a_j`. -/
-theorem dtCollapseSelector_sound {sig : Sig} {dts : List DtDecl} {M : Model sig}
+public theorem dtCollapseSelector_sound {sig : Sig} {dts : List DtDecl} {M : Model sig}
     (hdt : DtModelAxioms sig dts M) {d : DtDecl} (hd : d ∈ dts)
     {c : DtCtorDecl} (hcMem : c ∈ d.ctors)
     (hc : c.ctorSym < sig.funs.length)
@@ -832,7 +830,7 @@ theorem dtCollapseSelector_sound {sig : Sig} {dts : List DtDecl} {M : Model sig}
   hdt.selector d hd c hcMem hc hret j selSym hselMem hsel hdom hcod args
 
 /-- `StepOp.dtCollapseTester` (`0x00D4`, positive case): `is_c (c args)` holds. -/
-theorem dtCollapseTester_pos_sound {sig : Sig} (M : Model sig) {dtId ctorSym : Nat}
+public theorem dtCollapseTester_pos_sound {sig : Sig} (M : Model sig) {dtId ctorSym : Nat}
     (hc : ctorSym < sig.funs.length)
     (hret : (sig.funs.get ⟨ctorSym, hc⟩).ret = .dt dtId)
     (args : M.Args (sig.funs.get ⟨ctorSym, hc⟩).args) :
@@ -840,7 +838,7 @@ theorem dtCollapseTester_pos_sound {sig : Sig} (M : Model sig) {dtId ctorSym : N
   ⟨hc, hret, args, rfl⟩
 
 /-- `StepOp.dtCollapseTester` (`0x00D4`, negative case): `c₁ ≠ c₂ → ¬ is_{c₁} (c₂ args)`. -/
-theorem dtCollapseTester_neg_sound {sig : Sig} {dts : List DtDecl} {M : Model sig}
+public theorem dtCollapseTester_neg_sound {sig : Sig} {dts : List DtDecl} {M : Model sig}
     (hdt : DtModelAxioms sig dts M) {d : DtDecl} (hd : d ∈ dts)
     {c₁ c₂ : DtCtorDecl} (h1 : c₁ ∈ d.ctors) (h2 : c₂ ∈ d.ctors) (hne : c₁.ctorSym ≠ c₂.ctorSym)
     (hc₂ : c₂.ctorSym < sig.funs.length)
@@ -851,7 +849,7 @@ theorem dtCollapseTester_neg_sound {sig : Sig} {dts : List DtDecl} {M : Model si
   exact hdt.disjoint d hd c₁ h1 c₂ h2 hne hc₁ hr₁ a₁ hc₂ hr₂ a₂ heq
 
 /-- `StepOp.dtCycle` (`0x00D6`): occurs-check refutes any nonempty proper subterm cycle. -/
-theorem dtCycle_sound {sig : Sig} {dts : List DtDecl} {M : Model sig}
+public theorem dtCycle_sound {sig : Sig} {dts : List DtDecl} {M : Model sig}
     (hdt : DtModelAxioms sig dts M) {dtId : Nat} {x y : M.D dtId}
     (hcyc : DtSubtermChain M dts ⟨dtId, x⟩ ⟨dtId, y⟩) :
     x ≠ y := by
@@ -860,7 +858,7 @@ theorem dtCycle_sound {sig : Sig} {dts : List DtDecl} {M : Model sig}
   exact dtSubtermChain_irrefl hdt ⟨dtId, x⟩ hcyc
 
 /-- `StepOp.dtTesterSplit` (`0x00D7`): disjunction of constructor testers covers `M.D d.dtId`. -/
-theorem dtTesterSplit_sound {sig : Sig} {dts : List DtDecl} {M : Model sig}
+public theorem dtTesterSplit_sound {sig : Sig} {dts : List DtDecl} {M : Model sig}
     (hdt : DtModelAxioms sig dts M) {d : DtDecl} (hd : d ∈ dts) (x : M.D d.dtId) :
     Core.smtOrN (d.ctors.map fun c => isCtorVal M d.dtId c.ctorSym x) := by
   rcases hdt.exhaustive d hd x with ⟨c, hc, his⟩
@@ -868,7 +866,7 @@ theorem dtTesterSplit_sound {sig : Sig} {dts : List DtDecl} {M : Model sig}
 
 /-- `StepOp.dtConsEq` (`0x00D8`): when `isCtorVal M d.dtId c.ctorSym x` holds, `x` is
 reconstructed identically from its constructor applied to its underlying arguments. -/
-theorem dtConsEq_sound {sig : Sig} {dts : List DtDecl} {M : Model sig}
+public theorem dtConsEq_sound {sig : Sig} {dts : List DtDecl} {M : Model sig}
     (_hdt : DtModelAxioms sig dts M) {d : DtDecl} {c : DtCtorDecl} {x : M.D d.dtId}
     (his : isCtorVal M d.dtId c.ctorSym x) :
     ∃ (hc : c.ctorSym < sig.funs.length)
@@ -882,7 +880,7 @@ theorem dtConsEq_sound {sig : Sig} {dts : List DtDecl} {M : Model sig}
 
 /-- `StepOp.instantiate` (`0x00C0`):
 `(or (not (forall vs body)) body[args])` is valid (`<= std3`). -/
-theorem qi_inst_sound {sig : Sig} (M : Model sig) (vs : List (Nat × SmtSort))
+public theorem qi_inst_sound {sig : Sig} (M : Model sig) (vs : List (Nat × SmtSort))
     (body : VarEnv M → Prop) (ρ : VarEnv M) (args : M.Args (vs.map Prod.snd)) :
     ¬ evalForall M vs body ρ ∨ body (ρ.updateList vs args) := by
   cases Classical.em (evalForall M vs body ρ) with
@@ -892,7 +890,7 @@ theorem qi_inst_sound {sig : Sig} (M : Model sig) (vs : List (Nat × SmtSort))
 /-- `StepOp.skolemize` / `StepOp.skolemIntro` (`0x00C1`, `0x00C2`):
 For any existential formula `∃ (x : σ), P x`, a fresh Skolem constant in `extendSig sig [const σ]`
 preserves satisfiability (`<= std3`). -/
-theorem skolem_conservativity {sig : Sig} {P : Model sig → Prop} {σ : SmtSort}
+public theorem skolem_conservativity {sig : Sig} {P : Model sig → Prop} {σ : SmtSort}
     (body : (M : Model sig) → M.Val σ → Prop)
     (hex : ∀ M : Model sig, P M → ∃ v : M.Val σ, body M v)
     (hunsat : ∀ (M : Model sig) (v : M.Val σ), P M → body M v → False) :
@@ -903,7 +901,7 @@ theorem skolem_conservativity {sig : Sig} {P : Model sig → Prop} {σ : SmtSort
 
 /-- Model-extension Skolem conservativity theorem: extending `sig` with a fresh Skolem constant
 `sk : σ` realizing `∃ v : M.Val σ, body M v` is equisatisfiable with `P` (`<= std3`). -/
-theorem skolem_ext_conservativity {sig : Sig} {P : Model sig → Prop} {σ : SmtSort}
+public theorem skolem_ext_conservativity {sig : Sig} {P : Model sig → Prop} {σ : SmtSort}
     (body : (M : Model sig) → M.Val σ → Prop)
     (Q : Model (extendSig sig [FunSig.const σ]) → Prop)
     (hlink : ∀ (M : Model sig) (v : M.Val σ),
@@ -926,7 +924,7 @@ theorem skolem_ext_conservativity {sig : Sig} {P : Model sig → Prop} {σ : Smt
 /-- **End-to-End L0 Certificate Replay Soundness (`<= std3`):**
 If `CertReplayValid prob cert` holds, then `SundanceUnsat prob`, i.e.,
 `Cpc.SmtLib2.Unsat (probToSig prob) (evalProb prob)`. -/
-theorem cert_replay_unsat_sound {prob : SundanceProb} {cert : SundanceCert}
+public theorem cert_replay_unsat_sound {prob : SundanceProb} {cert : SundanceCert}
     (hreplay : CertReplayValid prob cert) :
     SundanceUnsat prob := by
   intro M₀ hprob
@@ -940,7 +938,5 @@ theorem cert_replay_unsat_sound {prob : SundanceProb} {cert : SundanceCert}
     unfold evalBoolNode at hhold
     rw [hfalse] at hhold
     exact hhold
-
-end
 
 end LeanQbe.T.Examples.Sundance.Spec
