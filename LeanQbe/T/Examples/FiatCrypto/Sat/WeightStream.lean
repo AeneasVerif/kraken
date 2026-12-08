@@ -1,5 +1,7 @@
 module
 
+public import LeanQbe.T.Examples.FiatCrypto.Kit.SatLimbMath
+
 /-!
 # Verified Parametric `WeightStream` Arithmetic (`FiatCrypto.Sat.WeightStream`)
 
@@ -69,9 +71,7 @@ def Bounded (b : Stream Nat) : List Nat → Prop
   | [] => True
   | x :: xs => x < b 0 ∧ Bounded (tl b) xs
 
-/-- Exact `n`-limb 64-bit word predicate (`xs.length = n` and every limb `< 2^64`). -/
-def Limbs64 (n : Nat) (xs : List Nat) : Prop :=
-  xs.length = n ∧ ∀ x ∈ xs, x < 2 ^ 64
+export LeanQbe.T.Examples.FiatCrypto.Kit.SatLimbMath (Limbs64)
 
 /-- Carry-propagating addition when iterating over `xs` (`ys.length ≤ xs.length`). -/
 def add' (b : Stream Nat) (c0 : Nat) : List Nat → List Nat → List Nat × Nat

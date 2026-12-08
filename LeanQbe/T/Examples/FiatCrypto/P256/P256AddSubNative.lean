@@ -36,19 +36,6 @@ def ltP256ASK {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (x0 x1 x2 x3 : V i64) (k : V .bool → Expr V L rs) : Expr V L rs :=
   ltLimbs4K P256ADX.p256_0 P256ADX.p256_1 P256ADX.p256_2 P256ADX.p256_3 x0 x1 x2 x3 k
 
-def callVoid2ASK {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (callee : Sym) (a b : V i64) (k : Expr V L rs) : Expr V L rs :=
-  fiatCallVoid2K callee a b k
-
-def callVoid3ASK {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (callee : Sym) (a b c : V i64) (k : Expr V L rs) : Expr V L rs :=
-  fiatCallVoid3K callee a b c k
-
-def callVoid4ASK {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (callee : Sym) (a b c d : V i64) (k : Expr V L rs) : Expr V L rs :=
-  .call (as := [i64, i64, i64, i64]) (bs := []) callee
-    (Arg.var a, Arg.var b, Arg.var c, Arg.var d, ()) (fun _ => k)
-
 def p256AddLimbsFn : Fn :=
   ⟨"p256_add_limbs", [i64, i64, i64, i64, i64], [i64],
     fiatBinLt4LimbsBody P256ADX.p256_0 P256ADX.p256_1 P256ADX.p256_2 P256ADX.p256_3 "p256_add"⟩
@@ -68,7 +55,7 @@ def p256SelectznzLimbsFn : Fn :=
       %okb =b ceql %blen, 32
       jnz %okb, {
         ⟨.load i64 (.var pcond) fun cond =>
-          callVoid4ASK "p256_selectznz" out cond pa pb (.ret (Arg.imm 1#64, ()))⟩
+          callVoid4K "p256_selectznz" out cond pa pb (.ret (Arg.imm 1#64, ()))⟩
       }, { ret 0 }
     }, { ret 0 }
   }
@@ -343,7 +330,7 @@ private theorem p256SelectznzLimbs_wp (Γ : Env)
       have hm' : (array64 out out0 ⋆ array64 pa [a0, a1, a2, a3] ⋆
           array64 pb [b0, b1, b2, b3] ⋆ (Eq (in0.At pcond) ⋆ R)) m := by
         rw [← hdecA, ← hdecB, ← hAtA, ← hAtB, ← hAtOut]; exact sep_ac hm
-      dsimp only [callVoid4ASK, wp, vals, Arg.val]
+      dsimp only [callVoid4K, wp, vals, Arg.val]
       refine ⟨_, fun _ _ _ _ => False, hSel (out, c0, pa, pb, ()) m _ _
         (Or.inl ⟨[a0, a1, a2, a3], [b0, b1, b2, b3], out0, Eq (in0.At pcond) ⋆ R,
           rfl, rfl, hout0, hm', fun rs m' hrs ⟨hif, hbv⟩ hm'' => ?_⟩),

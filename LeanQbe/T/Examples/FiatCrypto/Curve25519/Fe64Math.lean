@@ -1,5 +1,7 @@
 module
 
+public import LeanQbe.T.Examples.FiatCrypto.Kit.SatLimbMath
+
 /-!
 # Curve25519 Saturated `4×64` Solinas Pure Arithmetic (`Fe64Math`)
 
@@ -18,10 +20,13 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.FiatCrypto.Curve25519.Fe64Math
 
+open LeanQbe.T.Examples.FiatCrypto.Kit
+open LeanQbe.T.Examples.FiatCrypto.Kit.SatLimbMath
+
 @[expose] public section
 
-/-- `64`-bit word radix `2^64`. -/
-def W64 : Nat := 2 ^ 64
+export SatLimbMath (W64 evalSat evalBv64 bvToLimbs64 limbs64ToBv Limbs64 limb mulSplit64
+  addCarry64 subBorrow64 select64 select4 add4 sub4 addScalar4 subScalar4 condSub4)
 
 /-- Curve25519 prime modulus `2^255 - 19`. -/
 def p25519 : Nat := 2 ^ 255 - 19
@@ -32,92 +37,6 @@ def c25519Fold : Nat := 38
 /-- Canonical little-endian `4×64` limbs of `p25519 = 2^255 - 19`. -/
 def p25519Limbs : List Nat :=
   [0xffffffffffffffed, 0xffffffffffffffff, 0xffffffffffffffff, 0x7fffffffffffffff]
-
-/-- Little-endian positional evaluation of `64`-bit saturated `Nat` limbs. -/
-def evalSat : List Nat → Nat
-  | [] => 0
-  | x :: xs => x + 2 ^ 64 * evalSat xs
-
-/-- Little-endian positional evaluation of `BitVec 64` limbs. -/
-def evalBv64 : List (BitVec 64) → Nat
-  | [] => 0
-  | x :: xs => x.toNat + 2 ^ 64 * evalBv64 xs
-
-/-- Convert `BitVec 64` limbs to `Nat` limbs. -/
-def bvToLimbs64 (xs : List (BitVec 64)) : List Nat :=
-  xs.map BitVec.toNat
-
-/-- Convert `Nat` limbs to `BitVec 64` limbs. -/
-def limbs64ToBv (xs : List Nat) : List (BitVec 64) :=
-  xs.map (BitVec.ofNat 64)
-
-/-- Predicate stating `xs` has `n` limbs, each strictly `< 2^64`. -/
-def Limbs64 (n : Nat) (xs : List Nat) : Prop :=
-  xs.length = n ∧ ∀ x ∈ xs, x < 2 ^ 64
-
-/-- Safe `0`-default limb lookup. -/
-def limb (xs : List Nat) (i : Nat) : Nat :=
-  xs.getD i 0
-
-/-- Pure `64×64 -> 128` widening unsigned multiply (`(lo, hi)`, `umulw` / `Z.mul_split`). -/
-def mulSplit64 (a b : Nat) : Nat × Nat :=
-  ((a * b) % (2 ^ 64), (a * b) / (2 ^ 64))
-
-/-- Pure `64`-bit addition with carry (`(sum, carryOut)`, matching `addc`). -/
-def addCarry64 (c a b : Nat) : Nat × Nat :=
-  ((c + a + b) % (2 ^ 64), (c + a + b) / (2 ^ 64))
-
-/-- Pure `64`-bit subtraction with borrow (`(diff, borrowOut)`, matching `subb`). -/
-def subBorrow64 (b a y : Nat) : Nat × Nat :=
-  if y + b ≤ a then (a - (y + b), 0) else (a + 2 ^ 64 - (y + b), 1)
-
-/-- Constant-time word select (`if cond = 0 then ifZero else ifNonzero`, matching `Z.zselect`). -/
-def select64 (cond ifZero ifNonzero : Nat) : Nat :=
-  if cond = 0 then ifZero else ifNonzero
-
-/-- Constant-time `4`-limb conditional select. -/
-def select4 (cond : Nat) (xs ys : List Nat) : List Nat :=
-  [select64 cond (limb xs 0) (limb ys 0),
-   select64 cond (limb xs 1) (limb ys 1),
-   select64 cond (limb xs 2) (limb ys 2),
-   select64 cond (limb xs 3) (limb ys 3)]
-
-/-- `4`-limb addition with carry-out (`([s0, s1, s2, s3], c3)`). -/
-def add4 (a b : List Nat) : List Nat × Nat :=
-  let (s0, c0) := addCarry64 0 (limb a 0) (limb b 0)
-  let (s1, c1) := addCarry64 c0 (limb a 1) (limb b 1)
-  let (s2, c2) := addCarry64 c1 (limb a 2) (limb b 2)
-  let (s3, c3) := addCarry64 c2 (limb a 3) (limb b 3)
-  ([s0, s1, s2, s3], c3)
-
-/-- `4`-limb subtraction with borrow-out (`([d0, d1, d2, d3], w3)`). -/
-def sub4 (a b : List Nat) : List Nat × Nat :=
-  let (d0, w0) := subBorrow64 0 (limb a 0) (limb b 0)
-  let (d1, w1) := subBorrow64 w0 (limb a 1) (limb b 1)
-  let (d2, w2) := subBorrow64 w1 (limb a 2) (limb b 2)
-  let (d3, w3) := subBorrow64 w2 (limb a 3) (limb b 3)
-  ([d0, d1, d2, d3], w3)
-
-/-- Add a single `64`-bit scalar `k` into limb `0` of a `4`-limb value, propagating carry. -/
-def addScalar4 (a : List Nat) (k : Nat) : List Nat × Nat :=
-  let (s0, c0) := addCarry64 0 (limb a 0) k
-  let (s1, c1) := addCarry64 c0 (limb a 1) 0
-  let (s2, c2) := addCarry64 c1 (limb a 2) 0
-  let (s3, c3) := addCarry64 c2 (limb a 3) 0
-  ([s0, s1, s2, s3], c3)
-
-/-- Subtract a single `64`-bit scalar `k` from limb `0` of a `4`-limb value, propagating borrow. -/
-def subScalar4 (a : List Nat) (k : Nat) : List Nat × Nat :=
-  let (d0, w0) := subBorrow64 0 (limb a 0) k
-  let (d1, w1) := subBorrow64 w0 (limb a 1) 0
-  let (d2, w2) := subBorrow64 w1 (limb a 2) 0
-  let (d3, w3) := subBorrow64 w2 (limb a 3) 0
-  ([d0, d1, d2, d3], w3)
-
-/-- `4`-limb conditional subtraction of modulus `m`: returns `a - m` if `m ≤ a`, else `a`. -/
-def condSub4 (a m : List Nat) : List Nat :=
-  let (d, bw) := sub4 a m
-  select4 bw d a
 
 /-- Row 0 of `4×4` schoolbook multiply (`a[0..3] * b0`, `4` `mulSplit64`s -> `5` limbs). -/
 def mulRow0 (a0 a1 a2 a3 b0 : Nat) : List Nat :=
@@ -132,21 +51,8 @@ def mulRow0 (a0 a1 a2 a3 b0 : Nat) : List Nat :=
   [r0, r1, r2, r3, r4]
 
 /-- Accumulating row of `4×4` schoolbook multiply (`a[0..3] * bj + acc`, dual carry chains). -/
-def mulRowAcc (a0 a1 a2 a3 bj acc0 acc1 acc2 acc3 : Nat) : List Nat :=
-  let (l0, h0) := mulSplit64 a0 bj
-  let (o0, cx0) := addCarry64 0 acc0 l0
-  let (l1, h1) := mulSplit64 a1 bj
-  let (u1, ox0) := addCarry64 0 acc1 h0
-  let (o1, cx1) := addCarry64 cx0 u1 l1
-  let (l2, h2) := mulSplit64 a2 bj
-  let (u2, ox1) := addCarry64 ox0 acc2 h1
-  let (o2, cx2) := addCarry64 cx1 u2 l2
-  let (l3, h3) := mulSplit64 a3 bj
-  let (u3, ox2) := addCarry64 ox1 acc3 h2
-  let (o3, cx3) := addCarry64 cx2 u3 l3
-  let (u4, _)   := addCarry64 ox2 h3 0
-  let (o4, _)   := addCarry64 cx3 u4 0
-  [o0, o1, o2, o3, o4]
+abbrev mulRowAcc (a0 a1 a2 a3 bj acc0 acc1 acc2 acc3 : Nat) : List Nat :=
+  mulRowAcc4 a0 a1 a2 a3 bj acc0 acc1 acc2 acc3
 
 /-- `4×4 -> 8`-limb saturated schoolbook multiplication (`16` `mulSplit64`s). -/
 def mul4x4 (a b : List Nat) : List Nat :=
@@ -281,78 +187,12 @@ end
 
 public section
 
-private theorem B2_eq : (2 : Nat) ^ 64 * 2 ^ 64 = 2 ^ 128 := by rw [← Nat.pow_add]
-private theorem B3_eq : (2 : Nat) ^ 64 * (2 ^ 64 * 2 ^ 64) = 2 ^ 192 := by
-  rw [← Nat.pow_add, ← Nat.pow_add]
-private theorem B4_eq : (2 : Nat) ^ 64 * (2 ^ 64 * (2 ^ 64 * 2 ^ 64)) = 2 ^ 256 := by
-  rw [← Nat.pow_add, ← Nat.pow_add, ← Nat.pow_add]
-
-private theorem evalSat4_def (x0 x1 x2 x3 : Nat) :
-    evalSat [x0, x1, x2, x3] = x0 + 2 ^ 64 * (x1 + 2 ^ 64 * (x2 + 2 ^ 64 * x3)) := by
-  dsimp only [evalSat]
-  rw [Nat.mul_zero, Nat.add_zero]
-
-private theorem evalSat5_def (x0 x1 x2 x3 x4 : Nat) :
-    evalSat [x0, x1, x2, x3, x4] =
-      x0 + 2 ^ 64 * (x1 + 2 ^ 64 * (x2 + 2 ^ 64 * (x3 + 2 ^ 64 * x4))) := by
-  dsimp only [evalSat]
-  rw [Nat.mul_zero, Nat.add_zero]
-
-private theorem evalSat8_def (x0 x1 x2 x3 x4 x5 x6 x7 : Nat) :
-    evalSat [x0, x1, x2, x3, x4, x5, x6, x7] =
-      x0 + 2 ^ 64 * (x1 + 2 ^ 64 * (x2 + 2 ^ 64 * (x3 +
-        2 ^ 64 * (x4 + 2 ^ 64 * (x5 + 2 ^ 64 * (x6 + 2 ^ 64 * x7)))))) := by
-  dsimp only [evalSat]
-  rw [Nat.mul_zero, Nat.add_zero]
-
-private theorem add_step_alg {B W cin s0 S c0 cN a0 A b0 Bv : Nat}
-    (h0 : s0 + B * c0 = cin + a0 + b0)
-    (htail : S + W * cN = c0 + A + Bv) :
-    (s0 + B * S) + (B * W) * cN = cin + (a0 + B * A) + (b0 + B * Bv) := by
-  grind
-
-private theorem add2_alg {B cin a0 a1 b0 b1 s0 s1 c0 c1 : Nat}
-    (h0 : s0 + B * c0 = cin + a0 + b0)
-    (h1 : s1 + B * c1 = c0 + a1 + b1) :
-    (s0 + B * s1) + (B * B) * c1 = cin + (a0 + B * a1) + (b0 + B * b1) :=
-  add_step_alg h0 h1
-
-private theorem add3_alg {B cin a0 a1 a2 b0 b1 b2 s0 s1 s2 c0 c1 c2 : Nat}
-    (h0 : s0 + B * c0 = cin + a0 + b0)
-    (h1 : s1 + B * c1 = c0 + a1 + b1)
-    (h2 : s2 + B * c2 = c1 + a2 + b2) :
-    (s0 + B * (s1 + B * s2)) + (B * (B * B)) * c2 =
-      cin + (a0 + B * (a1 + B * a2)) + (b0 + B * (b1 + B * b2)) :=
-  add_step_alg h0 (add2_alg h1 h2)
-
-private theorem add4_alg {B a0 a1 a2 a3 b0 b1 b2 b3 s0 s1 s2 s3 c0 c1 c2 c3 : Nat}
-    (h0 : s0 + B * c0 = 0 + a0 + b0)
-    (h1 : s1 + B * c1 = c0 + a1 + b1)
-    (h2 : s2 + B * c2 = c1 + a2 + b2)
-    (h3 : s3 + B * c3 = c2 + a3 + b3) :
-    (s0 + B * (s1 + B * (s2 + B * s3))) + (B * (B * (B * B))) * c3 =
-      (a0 + B * (a1 + B * (a2 + B * a3))) + (b0 + B * (b1 + B * (b2 + B * b3))) := by
-  simpa only [Nat.zero_add] using add_step_alg h0 (add3_alg h1 h2 h3)
-
-private theorem add5_alg' {B a0 a1 a2 a3 a4 b0 b1 b2 b3 b4 s0 s1 s2 s3 s4 c0 c1 c2 c3 c4 : Nat}
-    (h0 : s0 + B * c0 = 0 + a0 + b0)
-    (h1 : s1 + B * c1 = c0 + a1 + b1)
-    (h2 : s2 + B * c2 = c1 + a2 + b2)
-    (h3 : s3 + B * c3 = c2 + a3 + b3)
-    (h4 : s4 + B * c4 = c3 + a4 + b4) :
-    (s0 + B * (s1 + B * (s2 + B * (s3 + B * s4)))) + (B * (B * (B * (B * B)))) * c4 =
-      (a0 + B * (a1 + B * (a2 + B * (a3 + B * a4)))) +
-      (b0 + B * (b1 + B * (b2 + B * (b3 + B * b4)))) := by
-  simpa only [Nat.zero_add] using add_step_alg h0 (add_step_alg h1 (add3_alg h2 h3 h4))
-
-private theorem sub4_alg {B a0 a1 a2 a3 b0 b1 b2 b3 d0 d1 d2 d3 w0 w1 w2 w3 : Nat}
-    (h0 : d0 + b0 + 0 = a0 + w0 * B)
-    (h1 : d1 + b1 + w0 = a1 + w1 * B)
-    (h2 : d2 + b2 + w1 = a2 + w2 * B)
-    (h3 : d3 + b3 + w2 = a3 + w3 * B) :
-    (d0 + B * (d1 + B * (d2 + B * d3))) + (b0 + B * (b1 + B * (b2 + B * b3))) =
-      (a0 + B * (a1 + B * (a2 + B * a3))) + w3 * (B * (B * (B * B))) := by
-  grind
+export SatLimbMath (evalBv64_eq_evalSat limbs64_bvToLimbs64 bvToLimbs64_limbs64ToBv
+  evalSat_lt_pow eq_of_limbs64_evalSat_eq limbs64_4_unpack limbs64_5_unpack limbs64_8_unpack
+  select64_zero_mul mulSplit64_spec mulSplit64_eq addCarry64_spec addCarry64_carry_le_one
+  addCarry64_eq addCarry64_eq_le subBorrow64_spec subBorrow64_eq add4_spec sub4_spec
+  addScalar4_spec addScalar4_carry1_limb0_lt subScalar4_spec subScalar4_borrow1_limb0_ge
+  select4_eq condSub4_spec)
 
 private theorem mulRow0_alg {B a0 a1 a2 a3 b0 r0 h0 l1 h1 l2 h2 l3 h3 r1 r2 r3 r4 c0 c1 c2 c3 : Nat}
     (hm0 : r0 + B * h0 = a0 * b0)
@@ -381,164 +221,7 @@ private theorem mulRow0_alg {B a0 a1 a2 a3 b0 r0 h0 l1 h1 l2 h2 l3 h3 r1 r2 r3 r
           clear hm0 hm1 hm2 hm3 hc0 hc1 hc2 hc3 hadd
           grind
 
-private theorem mulRowAcc_alg
-    {B a0 a1 a2 a3 bj acc0 acc1 acc2 acc3
-     l0 h0 l1 h1 l2 h2 l3 h3 u1 u2 u3 u4 o0 o1 o2 o3 o4
-     cx0 cx1 cx2 cx3 cx4 ox0 ox1 ox2 ox3 : Nat}
-    (hm0 : l0 + B * h0 = a0 * bj)
-    (hm1 : l1 + B * h1 = a1 * bj)
-    (hm2 : l2 + B * h2 = a2 * bj)
-    (hm3 : l3 + B * h3 = a3 * bj)
-    (hcx0 : o0 + B * cx0 = 0 + acc0 + l0)
-    (hox0 : u1 + B * ox0 = 0 + acc1 + h0)
-    (hcx1 : o1 + B * cx1 = cx0 + u1 + l1)
-    (hox1 : u2 + B * ox1 = ox0 + acc2 + h1)
-    (hcx2 : o2 + B * cx2 = cx1 + u2 + l2)
-    (hox2 : u3 + B * ox2 = ox1 + acc3 + h2)
-    (hcx3 : o3 + B * cx3 = cx2 + u3 + l3)
-    (hox3 : u4 + B * ox3 = ox2 + h3 + 0)
-    (hcx4 : o4 + B * cx4 = cx3 + u4 + 0) :
-    (o0 + B * (o1 + B * (o2 + B * (o3 + B * o4)))) +
-      (B * (B * (B * (B * B)))) * (ox3 + cx4) =
-      (a0 + B * (a1 + B * (a2 + B * a3))) * bj +
-      (acc0 + B * (acc1 + B * (acc2 + B * acc3))) := by
-  have hox := add4_alg hox0 hox1 hox2 hox3
-  have hcx := add5_alg' hcx0 hcx1 hcx2 hcx3 hcx4
-  have hU : acc0 + B * (u1 + B * (u2 + B * (u3 + B * u4))) +
-      (l0 + B * (l1 + B * (l2 + B * (l3 + B * 0)))) + (B * (B * (B * (B * B)))) * ox3 =
-      acc0 + B * ((u1 + B * (u2 + B * (u3 + B * u4))) + (B * (B * (B * B))) * ox3) +
-      (l0 + B * (l1 + B * (l2 + B * (l3 + B * 0)))) := by
-    clear hm0 hm1 hm2 hm3 hcx0 hcx1 hcx2 hcx3 hcx4 hox0 hox1 hox2 hox3 hox hcx
-    grind
-  calc (o0 + B * (o1 + B * (o2 + B * (o3 + B * o4)))) + (B * (B * (B * (B * B)))) * (ox3 + cx4)
-      = ((o0 + B * (o1 + B * (o2 + B * (o3 + B * o4)))) + (B * (B * (B * (B * B)))) * cx4) +
-          (B * (B * (B * (B * B)))) * ox3 := by
-          clear hm0 hm1 hm2 hm3 hcx0 hcx1 hcx2 hcx3 hcx4 hox0 hox1 hox2 hox3 hox hcx hU
-          grind
-    _ = acc0 + B * ((u1 + B * (u2 + B * (u3 + B * u4))) + (B * (B * (B * B))) * ox3) +
-          (l0 + B * (l1 + B * (l2 + B * (l3 + B * 0)))) := by
-          rw [hcx, hU]
-    _ = acc0 + B * ((acc1 + B * (acc2 + B * acc3)) + (h0 + B * (h1 + B * (h2 + B * h3)))) +
-          (l0 + B * (l1 + B * (l2 + B * (l3 + B * 0)))) := by
-          rw [hox]
-          clear hm0 hm1 hm2 hm3 hcx0 hcx1 hcx2 hcx3 hcx4 hox0 hox1 hox2 hox3 hox hcx hU
-          grind
-    _ = ((l0 + B * h0) + B * ((l1 + B * h1) + B * ((l2 + B * h2) + B * (l3 + B * h3)))) +
-          (acc0 + B * (acc1 + B * (acc2 + B * acc3))) := by
-          clear hm0 hm1 hm2 hm3 hcx0 hcx1 hcx2 hcx3 hcx4 hox0 hox1 hox2 hox3 hox hcx hU
-          grind
-    _ = (a0 * bj + B * (a1 * bj + B * (a2 * bj + B * (a3 * bj)))) +
-          (acc0 + B * (acc1 + B * (acc2 + B * acc3))) := by
-          rw [hm0, hm1, hm2, hm3]
-    _ = (a0 + B * (a1 + B * (a2 + B * a3))) * bj +
-          (acc0 + B * (acc1 + B * (acc2 + B * acc3))) := by
-          clear hm0 hm1 hm2 hm3 hcx0 hcx1 hcx2 hcx3 hcx4 hox0 hox1 hox2 hox3 hox hcx hU
-          grind
-
 /-! ## Basic Limb & Word Lemmas (`<= std3`) -/
-
-theorem evalBv64_eq_evalSat (xs : List (BitVec 64)) :
-    evalBv64 xs = evalSat (bvToLimbs64 xs) := by
-  induction xs with
-  | nil => rfl
-  | cons x rest ih => simp [evalBv64, evalSat, bvToLimbs64, ih]
-
-theorem limbs64_bvToLimbs64 (xs : List (BitVec 64)) :
-    Limbs64 xs.length (bvToLimbs64 xs) := by
-  refine ⟨by simp [bvToLimbs64], ?_⟩
-  intro y hy
-  simp only [bvToLimbs64, List.mem_map] at hy
-  rcases hy with ⟨b, _, rfl⟩
-  exact b.isLt
-
-theorem bvToLimbs64_limbs64ToBv {n : Nat} {xs : List Nat} (h : Limbs64 n xs) :
-    bvToLimbs64 (limbs64ToBv xs) = xs := by
-  have hb := h.2
-  clear h n
-  induction xs with
-  | nil => rfl
-  | cons x rest ih =>
-    have hx : x < 2 ^ 64 := hb x (.head _)
-    have hrest : ∀ y ∈ rest, y < 2 ^ 64 := fun y hy => hb y (.tail _ hy)
-    have ih' := ih hrest
-    dsimp only [bvToLimbs64, limbs64ToBv] at ih' ⊢
-    simp only [List.map_cons, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hx, ih']
-
-theorem evalSat_lt_pow :
-    ∀ {n : Nat} {xs : List Nat}, Limbs64 n xs → evalSat xs < 2 ^ (64 * n)
-  | 0, [], _ => by decide
-  | 0, _ :: _, ⟨hlen, _⟩ => by simp at hlen
-  | n + 1, [], ⟨hlen, _⟩ => by simp at hlen
-  | n + 1, x :: xs, ⟨hlen, hb⟩ => by
-    have hx : x < 2 ^ 64 := hb x (.head _)
-    have hxs : Limbs64 n xs := ⟨Nat.succ.inj hlen, fun y hy => hb y (.tail _ hy)⟩
-    have ih := evalSat_lt_pow hxs
-    have hmul : 2 ^ 64 * (evalSat xs + 1) ≤ 2 ^ 64 * 2 ^ (64 * n) :=
-      Nat.mul_le_mul_left _ ih
-    rw [Nat.mul_add, Nat.mul_one, ← Nat.pow_add,
-      show 64 + 64 * n = 64 * (n + 1) by omega] at hmul
-    dsimp only [evalSat]
-    generalize (2 : Nat) ^ 64 = W at hx hmul ⊢
-    generalize (2 : Nat) ^ (64 * (n + 1)) = P at hmul ⊢
-    omega
-
-theorem eq_of_limbs64_evalSat_eq :
-    ∀ {n : Nat} {xs ys : List Nat},
-      Limbs64 n xs → Limbs64 n ys → evalSat xs = evalSat ys → xs = ys
-  | 0, [], [], _, _, _ => rfl
-  | 0, _ :: _, _, ⟨hlen, _⟩, _, _ => by simp at hlen
-  | 0, [], _ :: _, _, ⟨hlen, _⟩, _ => by simp at hlen
-  | n + 1, [], _, ⟨hlen, _⟩, _, _ => by simp at hlen
-  | n + 1, _ :: _, [], _, ⟨hlen, _⟩, _ => by simp at hlen
-  | n + 1, x :: xs, y :: ys, ⟨hlenx, hbx⟩, ⟨hleny, hby⟩, hev => by
-    have hx : x < 2 ^ 64 := hbx x (.head _)
-    have hy : y < 2 ^ 64 := hby y (.head _)
-    dsimp only [evalSat] at hev
-    have hlo : x = y := by
-      have h1 : (x + 2 ^ 64 * evalSat xs) % 2 ^ 64 = x := by
-        rw [Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hx]
-      have h2 : (y + 2 ^ 64 * evalSat ys) % 2 ^ 64 = y := by
-        rw [Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hy]
-      rw [hev] at h1
-      exact h1.symm.trans h2
-    subst hlo
-    have hhi : evalSat xs = evalSat ys :=
-      Nat.eq_of_mul_eq_mul_left (by decide : 0 < 2 ^ 64) (Nat.add_left_cancel hev)
-    congr 1
-    exact eq_of_limbs64_evalSat_eq
-      ⟨Nat.succ.inj hlenx, fun z hz => hbx z (.tail _ hz)⟩
-      ⟨Nat.succ.inj hleny, fun z hz => hby z (.tail _ hz)⟩
-      hhi
-
-theorem limbs64_4_unpack {xs : List Nat} (h : Limbs64 4 xs) :
-    ∃ x0 x1 x2 x3,
-      xs = [x0, x1, x2, x3] ∧
-      x0 < 2 ^ 64 ∧ x1 < 2 ^ 64 ∧ x2 < 2 ^ 64 ∧ x3 < 2 ^ 64 := by
-  rcases h with ⟨hlen, hb⟩
-  rcases xs with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | _⟩⟩⟩⟩ <;> simp at hlen
-  exact ⟨x0, x1, x2, x3, rfl,
-    hb x0 (by simp), hb x1 (by simp), hb x2 (by simp), hb x3 (by simp)⟩
-
-theorem limbs64_5_unpack {xs : List Nat} (h : Limbs64 5 xs) :
-    ∃ x0 x1 x2 x3 x4,
-      xs = [x0, x1, x2, x3, x4] ∧
-      x0 < 2 ^ 64 ∧ x1 < 2 ^ 64 ∧ x2 < 2 ^ 64 ∧ x3 < 2 ^ 64 ∧ x4 < 2 ^ 64 := by
-  rcases h with ⟨hlen, hb⟩
-  rcases xs with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | ⟨x4, _ | _⟩⟩⟩⟩⟩ <;> simp at hlen
-  exact ⟨x0, x1, x2, x3, x4, rfl,
-    hb x0 (by simp), hb x1 (by simp), hb x2 (by simp), hb x3 (by simp), hb x4 (by simp)⟩
-
-theorem limbs64_8_unpack {xs : List Nat} (h : Limbs64 8 xs) :
-    ∃ x0 x1 x2 x3 x4 x5 x6 x7,
-      xs = [x0, x1, x2, x3, x4, x5, x6, x7] ∧
-      x0 < 2 ^ 64 ∧ x1 < 2 ^ 64 ∧ x2 < 2 ^ 64 ∧ x3 < 2 ^ 64 ∧
-      x4 < 2 ^ 64 ∧ x5 < 2 ^ 64 ∧ x6 < 2 ^ 64 ∧ x7 < 2 ^ 64 := by
-  rcases h with ⟨hlen, hb⟩
-  rcases xs with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3,
-    _ | ⟨x4, _ | ⟨x5, _ | ⟨x6, _ | ⟨x7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;> simp at hlen
-  exact ⟨x0, x1, x2, x3, x4, x5, x6, x7, rfl,
-    hb x0 (by simp), hb x1 (by simp), hb x2 (by simp), hb x3 (by simp),
-    hb x4 (by simp), hb x5 (by simp), hb x6 (by simp), hb x7 (by simp)⟩
 
 private theorem pow64_tel {k m : Nat} (hk : k ≤ 2 ^ 64) (hm : 1 ≤ 2 ^ m) :
     (2 ^ 64 - k) + 2 ^ 64 * (2 ^ m - 1) = 2 ^ (64 + m) - k := by
@@ -566,266 +249,7 @@ theorem limbs64_p25519Limbs : Limbs64 4 p25519Limbs := by
   simp only [p25519Limbs, List.mem_cons, List.not_mem_nil, or_false] at hx
   rcases hx with rfl | rfl | rfl | rfl <;> decide
 
-theorem select64_zero_mul (c k : Nat) (hc : c ≤ 1) : select64 c 0 k = k * c := by
-  cases c with
-  | zero => simp [select64]
-  | succ c' =>
-    have h0 : c' = 0 := by omega
-    subst h0; simp [select64]
-
-theorem mulSplit64_spec (a b : Nat) :
-    (mulSplit64 a b).1 < 2 ^ 64 ∧
-    (mulSplit64 a b).1 + 2 ^ 64 * (mulSplit64 a b).2 = a * b :=
-  ⟨Nat.mod_lt _ (by decide), Nat.mod_add_div (a * b) (2 ^ 64)⟩
-
-theorem mulSplit64_eq {a b lo hi : Nat} (h : mulSplit64 a b = (lo, hi)) :
-    lo < 2 ^ 64 ∧ lo + 2 ^ 64 * hi = a * b := by
-  have hs := mulSplit64_spec a b; rw [h] at hs; exact hs
-
-theorem addCarry64_spec (c a b : Nat) :
-    (addCarry64 c a b).1 < 2 ^ 64 ∧
-    (addCarry64 c a b).1 + 2 ^ 64 * (addCarry64 c a b).2 = c + a + b :=
-  ⟨Nat.mod_lt _ (by decide), Nat.mod_add_div (c + a + b) (2 ^ 64)⟩
-
-theorem addCarry64_carry_le_one (c a b : Nat) (hc : c ≤ 1) (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) :
-    (addCarry64 c a b).2 ≤ 1 := by
-  dsimp only [addCarry64]
-  omega
-
-theorem addCarry64_eq {c a b s cout : Nat} (h : addCarry64 c a b = (s, cout)) :
-    s < 2 ^ 64 ∧ s + 2 ^ 64 * cout = c + a + b := by
-  have hs := addCarry64_spec c a b; rw [h] at hs; exact hs
-
-theorem addCarry64_eq_le {c a b s cout : Nat} (h : addCarry64 c a b = (s, cout))
-    (hc : c ≤ 1) (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) :
-    s < 2 ^ 64 ∧ cout ≤ 1 ∧ s + 2 ^ 64 * cout = c + a + b := by
-  have hs := addCarry64_spec c a b
-  have hle := addCarry64_carry_le_one c a b hc ha hb
-  rw [h] at hs hle
-  exact ⟨hs.1, hle, hs.2⟩
-
-theorem subBorrow64_spec (b a y : Nat) (hb : b ≤ 1) (ha : a < 2 ^ 64) (hy : y < 2 ^ 64) :
-    (subBorrow64 b a y).1 < 2 ^ 64 ∧
-    (subBorrow64 b a y).2 ≤ 1 ∧
-    (subBorrow64 b a y).1 + y + b = a + (subBorrow64 b a y).2 * 2 ^ 64 ∧
-    ((subBorrow64 b a y).2 = 0 ↔ y + b ≤ a) := by
-  dsimp only [subBorrow64]
-  split <;> omega
-
-theorem subBorrow64_eq {b a y d w : Nat} (h : subBorrow64 b a y = (d, w))
-    (hb : b ≤ 1) (ha : a < 2 ^ 64) (hy : y < 2 ^ 64) :
-    d < 2 ^ 64 ∧ w ≤ 1 ∧ d + y + b = a + w * 2 ^ 64 := by
-  have hs := subBorrow64_spec b a y hb ha hy
-  rw [h] at hs
-  exact ⟨hs.1, hs.2.1, hs.2.2.1⟩
-
-theorem add4_spec {a b : List Nat} (ha : Limbs64 4 a) (hb : Limbs64 4 b) :
-    Limbs64 4 (add4 a b).1 ∧
-    (add4 a b).2 ≤ 1 ∧
-    evalSat (add4 a b).1 + 2 ^ 256 * (add4 a b).2 = evalSat a + evalSat b := by
-  obtain ⟨a0, a1, a2, a3, rfl, ha0, ha1, ha2, ha3⟩ := limbs64_4_unpack ha
-  obtain ⟨b0, b1, b2, b3, rfl, hb0, hb1, hb2, hb3⟩ := limbs64_4_unpack hb
-  dsimp only [add4, limb, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
-    Option.getD]
-  rcases h0 : addCarry64 0 a0 b0 with ⟨s0, c0⟩
-  obtain ⟨hs0, hc0, he0⟩ := addCarry64_eq_le h0 (Nat.zero_le 1) ha0 hb0
-  rcases h1 : addCarry64 c0 a1 b1 with ⟨s1, c1⟩
-  obtain ⟨hs1, hc1, he1⟩ := addCarry64_eq_le h1 hc0 ha1 hb1
-  rcases h2 : addCarry64 c1 a2 b2 with ⟨s2, c2⟩
-  obtain ⟨hs2, hc2, he2⟩ := addCarry64_eq_le h2 hc1 ha2 hb2
-  rcases h3 : addCarry64 c2 a3 b3 with ⟨s3, c3⟩
-  obtain ⟨hs3, hc3, he3⟩ := addCarry64_eq_le h3 hc2 ha3 hb3
-  dsimp only
-  refine ⟨⟨rfl, ?_⟩, hc3, ?_⟩
-  · intro x hx
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
-    rcases hx with rfl | rfl | rfl | rfl <;> assumption
-  · rw [evalSat4_def, evalSat4_def, evalSat4_def, ← B4_eq]
-    exact add4_alg he0 he1 he2 he3
-
-theorem sub4_spec {a b : List Nat} (ha : Limbs64 4 a) (hb : Limbs64 4 b) :
-    Limbs64 4 (sub4 a b).1 ∧
-    (sub4 a b).2 ≤ 1 ∧
-    evalSat (sub4 a b).1 + evalSat b = evalSat a + (sub4 a b).2 * 2 ^ 256 ∧
-    ((sub4 a b).2 = 0 ↔ evalSat b ≤ evalSat a) := by
-  obtain ⟨a0, a1, a2, a3, rfl, ha0, ha1, ha2, ha3⟩ := limbs64_4_unpack ha
-  obtain ⟨b0, b1, b2, b3, rfl, hb0, hb1, hb2, hb3⟩ := limbs64_4_unpack hb
-  dsimp only [sub4, limb, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
-    Option.getD]
-  rcases h0 : subBorrow64 0 a0 b0 with ⟨d0, w0⟩
-  obtain ⟨hd0, hw0, he0⟩ := subBorrow64_eq h0 (Nat.zero_le 1) ha0 hb0
-  rcases h1 : subBorrow64 w0 a1 b1 with ⟨d1, w1⟩
-  obtain ⟨hd1, hw1, he1⟩ := subBorrow64_eq h1 hw0 ha1 hb1
-  rcases h2 : subBorrow64 w1 a2 b2 with ⟨d2, w2⟩
-  obtain ⟨hd2, hw2, he2⟩ := subBorrow64_eq h2 hw1 ha2 hb2
-  rcases h3 : subBorrow64 w2 a3 b3 with ⟨d3, w3⟩
-  obtain ⟨hd3, hw3, he3⟩ := subBorrow64_eq h3 hw2 ha3 hb3
-  dsimp only
-  have hlimbs : Limbs64 4 [d0, d1, d2, d3] := by
-    refine ⟨rfl, ?_⟩
-    intro x hx
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
-    rcases hx with rfl | rfl | rfl | rfl <;> assumption
-  have hlt : evalSat [d0, d1, d2, d3] < 2 ^ 256 := evalSat_lt_pow hlimbs
-  have heq : evalSat [d0, d1, d2, d3] + evalSat [b0, b1, b2, b3] =
-      evalSat [a0, a1, a2, a3] + w3 * 2 ^ 256 := by
-    rw [evalSat4_def, evalSat4_def, evalSat4_def, ← B4_eq]
-    exact sub4_alg he0 he1 he2 he3
-  refine ⟨hlimbs, hw3, heq, ?_⟩
-  generalize evalSat [d0, d1, d2, d3] = D at hlt heq
-  generalize evalSat [a0, a1, a2, a3] = A at heq ⊢
-  generalize evalSat [b0, b1, b2, b3] = Bv at heq ⊢
-  generalize (2 : Nat) ^ 256 = R at hlt heq
-  clear ha hb ha0 ha1 ha2 ha3 hb0 hb1 hb2 hb3 h0 h1 h2 h3 hd0 hd1 hd2 hd3 hw0 hw1 hw2
-    he0 he1 he2 he3 hlimbs
-  constructor
-  · intro hw3_0; rw [hw3_0, Nat.zero_mul, Nat.add_zero] at heq; omega
-  · intro hle
-    cases w3 with
-    | zero => rfl
-    | succ w' =>
-      have hw' : w' = 0 := by omega
-      subst hw'
-      rw [Nat.one_mul] at heq
-      omega
-
-theorem addScalar4_spec {a : List Nat} {k : Nat} (ha : Limbs64 4 a) (hk : k < 2 ^ 64) :
-    Limbs64 4 (addScalar4 a k).1 ∧
-    (addScalar4 a k).2 ≤ 1 ∧
-    evalSat (addScalar4 a k).1 + 2 ^ 256 * (addScalar4 a k).2 = evalSat a + k := by
-  have heq : addScalar4 a k = add4 a [k, 0, 0, 0] := rfl
-  rw [heq]
-  have hk4 : Limbs64 4 [k, 0, 0, 0] := by
-    refine ⟨rfl, ?_⟩
-    intro x hx
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
-    rcases hx with rfl | rfl | rfl | rfl
-    · exact hk
-    all_goals decide
-  have ⟨hl, hc, hv⟩ := add4_spec ha hk4
-  have hevk : evalSat [k, 0, 0, 0] = k := by
-    rw [evalSat4_def]; simp
-  rw [hevk] at hv
-  exact ⟨hl, hc, hv⟩
-
-theorem addScalar4_carry1_limb0_lt {u : List Nat} {k : Nat}
-    (hu : Limbs64 4 u) (hk : k < 2 ^ 64) (hc : (addScalar4 u k).2 ≠ 0) :
-    limb (addScalar4 u k).1 0 < k := by
-  obtain ⟨u0, u1, u2, u3, rfl, hu0, hu1, hu2, hu3⟩ := limbs64_4_unpack hu
-  dsimp only [addScalar4, limb, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
-    Option.getD] at hc ⊢
-  by_cases hc0 : (addCarry64 0 u0 k).2 = 0
-  · exfalso; apply hc
-    rw [hc0]
-    have h1 : (addCarry64 0 u1 0).2 = 0 := by dsimp only [addCarry64]; omega
-    rw [h1]
-    have h2 : (addCarry64 0 u2 0).2 = 0 := by dsimp only [addCarry64]; omega
-    rw [h2]
-    dsimp only [addCarry64]; omega
-  · dsimp only [addCarry64] at hc0 ⊢
-    omega
-
-theorem subScalar4_spec {a : List Nat} {k : Nat} (ha : Limbs64 4 a) (hk : k < 2 ^ 64) :
-    Limbs64 4 (subScalar4 a k).1 ∧
-    (subScalar4 a k).2 ≤ 1 ∧
-    evalSat (subScalar4 a k).1 + k = evalSat a + (subScalar4 a k).2 * 2 ^ 256 ∧
-    ((subScalar4 a k).2 = 0 ↔ k ≤ evalSat a) := by
-  have heq : subScalar4 a k = sub4 a [k, 0, 0, 0] := rfl
-  rw [heq]
-  have hk4 : Limbs64 4 [k, 0, 0, 0] := by
-    refine ⟨rfl, ?_⟩
-    intro x hx
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
-    rcases hx with rfl | rfl | rfl | rfl
-    · exact hk
-    all_goals decide
-  have ⟨hl, hw, hv, hiff⟩ := sub4_spec ha hk4
-  have hevk : evalSat [k, 0, 0, 0] = k := by
-    rw [evalSat4_def]; simp
-  rw [hevk] at hv hiff
-  exact ⟨hl, hw, hv, hiff⟩
-
-theorem subScalar4_borrow1_limb0_ge {d : List Nat} {k : Nat}
-    (hd : Limbs64 4 d) (hk : k < 2 ^ 64) (hbw : (subScalar4 d k).2 ≠ 0) :
-    2 ^ 64 - k ≤ limb (subScalar4 d k).1 0 := by
-  obtain ⟨d0, d1, d2, d3, rfl, hd0, hd1, hd2, hd3⟩ := limbs64_4_unpack hd
-  dsimp only [subScalar4, limb, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
-    Option.getD] at hbw ⊢
-  by_cases hw0 : (subBorrow64 0 d0 k).2 = 0
-  · exfalso; apply hbw
-    rw [hw0]
-    have h1 : (subBorrow64 0 d1 0).2 = 0 := by dsimp only [subBorrow64]; split <;> omega
-    rw [h1]
-    have h2 : (subBorrow64 0 d2 0).2 = 0 := by dsimp only [subBorrow64]; split <;> omega
-    rw [h2]
-    dsimp only [subBorrow64]; split <;> omega
-  · dsimp only [subBorrow64] at hw0 ⊢
-    split at hw0
-    · exact absurd rfl hw0
-    · split <;> omega
-
-theorem select4_eq (cond : Nat) {xs ys : List Nat} (hx : Limbs64 4 xs) (hy : Limbs64 4 ys) :
-    select4 cond xs ys = if cond = 0 then xs else ys := by
-  obtain ⟨x0, x1, x2, x3, rfl, _⟩ := limbs64_4_unpack hx
-  obtain ⟨y0, y1, y2, y3, rfl, _⟩ := limbs64_4_unpack hy
-  by_cases h : cond = 0 <;> simp [select4, select64, limb, h]
-
-theorem condSub4_spec {a m : List Nat} (ha : Limbs64 4 a) (hm : Limbs64 4 m)
-    (hm_pos : 0 < evalSat m) (hlt2 : evalSat a < 2 * evalSat m) :
-    Limbs64 4 (condSub4 a m) ∧
-    evalSat (condSub4 a m) = evalSat a % evalSat m ∧
-    evalSat (condSub4 a m) < evalSat m := by
-  dsimp only [condSub4]
-  rcases hsub : sub4 a m with ⟨d, bw⟩
-  have hspec := sub4_spec ha hm
-  rw [hsub] at hspec
-  rcases hspec with ⟨hd, hbw, heq, hiff⟩
-  rw [select4_eq bw hd ha]
-  by_cases h0 : bw = 0
-  · simp only [h0, ↓reduceIte]
-    have hle : evalSat m ≤ evalSat a := hiff.mp h0
-    rw [h0, Nat.zero_mul, Nat.add_zero] at heq
-    refine ⟨hd, ?_, ?_⟩
-    all_goals (
-      generalize evalSat d = D at heq ⊢
-      generalize evalSat a = A at hlt2 hle heq ⊢
-      generalize evalSat m = M at hm_pos hlt2 hle heq ⊢
-      clear ha hm hd hbw hiff h0 hsub
-    )
-    · have hdiff : D = A - M := by omega
-      have hlt : A - M < M := by omega
-      rw [hdiff]
-      have hdecomp : A = (A - M) + M * 1 := by omega
-      conv => rhs; rw [hdecomp]
-      rw [Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hlt]
-    · omega
-  · simp only [h0, ↓reduceIte]
-    have hlt : evalSat a < evalSat m := by
-      rcases Nat.lt_or_ge (evalSat a) (evalSat m) with h | h
-      · exact h
-      · exact absurd (hiff.mpr h) h0
-    have _ := hm_pos
-    exact ⟨ha, (Nat.mod_eq_of_lt hlt).symm, hlt⟩
-
 /-! ## `4×4 -> 8` Multiply & Symmetric `sqr4` Proofs -/
-
-private theorem drop_carry_lt {c B lo rhs : Nat} (heq : lo + B * c = rhs) (hlt : rhs < B) :
-    lo = rhs := by
-  cases c with
-  | zero => simpa using heq
-  | succ c' =>
-    have hge : B ≤ B * (c' + 1) := Nat.le_mul_of_pos_right B (Nat.succ_pos c')
-    omega
-
-private theorem mul_add_lt_mul {A R b B acc : Nat}
-    (hA : A < R) (hb : b < B) (hacc : acc < R) :
-    A * b + acc < R * B := by
-  have h1 : A * b + acc < R * b + R :=
-    Nat.add_lt_add_of_le_of_lt (Nat.mul_le_mul_right b (Nat.le_of_lt hA)) hacc
-  have h2 : R * b + R ≤ R * B := by
-    rw [← Nat.mul_succ]
-    exact Nat.mul_le_mul_left R hb
-  exact Nat.lt_of_lt_of_le h1 h2
 
 theorem mulRow0_spec {a0 a1 a2 a3 b0 : Nat}
     (ha0 : a0 < 2 ^ 64) (ha1 : a1 < 2 ^ 64) (ha2 : a2 < 2 ^ 64) (ha3 : a3 < 2 ^ 64)
@@ -864,74 +288,25 @@ theorem mulRow0_spec {a0 a1 a2 a3 b0 : Nat}
     exact mulRow0_alg hm0 hm1 hm2 hm3 hc0_eq hc1_eq hc2_eq hc3_eq
   exact drop_carry_lt halg hrhs_lt
 
-theorem mulRowAcc_spec {a0 a1 a2 a3 bj acc0 acc1 acc2 acc3 : Nat}
-    (ha0 : a0 < 2 ^ 64) (ha1 : a1 < 2 ^ 64) (ha2 : a2 < 2 ^ 64) (ha3 : a3 < 2 ^ 64)
-    (hbj : bj < 2 ^ 64)
-    (hacc0 : acc0 < 2 ^ 64) (hacc1 : acc1 < 2 ^ 64)
-    (hacc2 : acc2 < 2 ^ 64) (hacc3 : acc3 < 2 ^ 64) :
-    Limbs64 5 (mulRowAcc a0 a1 a2 a3 bj acc0 acc1 acc2 acc3) ∧
-    evalSat (mulRowAcc a0 a1 a2 a3 bj acc0 acc1 acc2 acc3) =
-      evalSat [a0, a1, a2, a3] * bj + evalSat [acc0, acc1, acc2, acc3] := by
-  dsimp only [mulRowAcc]
-  rcases fm0 : mulSplit64 a0 bj with ⟨l0, h0⟩; obtain ⟨hl0, hm0⟩ := mulSplit64_eq fm0
-  rcases fx0 : addCarry64 0 acc0 l0 with ⟨o0, cx0⟩; obtain ⟨ho0, hcx0⟩ := addCarry64_eq fx0
-  rcases fm1 : mulSplit64 a1 bj with ⟨l1, h1⟩; obtain ⟨hl1, hm1⟩ := mulSplit64_eq fm1
-  rcases fy0 : addCarry64 0 acc1 h0 with ⟨u1, ox0⟩; obtain ⟨hu1, hox0⟩ := addCarry64_eq fy0
-  rcases fx1 : addCarry64 cx0 u1 l1 with ⟨o1, cx1⟩; obtain ⟨ho1, hcx1⟩ := addCarry64_eq fx1
-  rcases fm2 : mulSplit64 a2 bj with ⟨l2, h2⟩; obtain ⟨hl2, hm2⟩ := mulSplit64_eq fm2
-  rcases fy1 : addCarry64 ox0 acc2 h1 with ⟨u2, ox1⟩; obtain ⟨hu2, hox1⟩ := addCarry64_eq fy1
-  rcases fx2 : addCarry64 cx1 u2 l2 with ⟨o2, cx2⟩; obtain ⟨ho2, hcx2⟩ := addCarry64_eq fx2
-  rcases fm3 : mulSplit64 a3 bj with ⟨l3, h3⟩; obtain ⟨hl3, hm3⟩ := mulSplit64_eq fm3
-  rcases fy2 : addCarry64 ox1 acc3 h2 with ⟨u3, ox2⟩; obtain ⟨hu3, hox2⟩ := addCarry64_eq fy2
-  rcases fx3 : addCarry64 cx2 u3 l3 with ⟨o3, cx3⟩; obtain ⟨ho3, hcx3⟩ := addCarry64_eq fx3
-  rcases fy3 : addCarry64 ox2 h3 0 with ⟨u4, ox3⟩; obtain ⟨hu4, hox3⟩ := addCarry64_eq fy3
-  rcases fx4 : addCarry64 cx3 u4 0 with ⟨o4, cx4⟩; obtain ⟨ho4, hcx4⟩ := addCarry64_eq fx4
-  dsimp only
-  have hlimbs : Limbs64 5 [o0, o1, o2, o3, o4] := by
-    refine ⟨rfl, ?_⟩
-    intro x hx
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
-    rcases hx with rfl | rfl | rfl | rfl | rfl <;> assumption
-  refine ⟨hlimbs, ?_⟩
-  have ha_lt : evalSat [a0, a1, a2, a3] < 2 ^ 256 :=
-    evalSat_lt_pow ⟨rfl, by
-      intro x hx
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
-      rcases hx with rfl | rfl | rfl | rfl <;> assumption⟩
-  have hacc_lt : evalSat [acc0, acc1, acc2, acc3] < 2 ^ 256 :=
-    evalSat_lt_pow ⟨rfl, by
-      intro x hx
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
-      rcases hx with rfl | rfl | rfl | rfl <;> assumption⟩
-  have hrhs_lt : evalSat [a0, a1, a2, a3] * bj + evalSat [acc0, acc1, acc2, acc3] <
-      2 ^ 64 * 2 ^ 256 := by
-    rw [Nat.mul_comm (2 ^ 64) (2 ^ 256)]
-    exact mul_add_lt_mul ha_lt hbj hacc_lt
-  have halg : evalSat [o0, o1, o2, o3, o4] + (2 ^ 64 * 2 ^ 256) * (ox3 + cx4) =
-      evalSat [a0, a1, a2, a3] * bj + evalSat [acc0, acc1, acc2, acc3] := by
-    rw [evalSat5_def, evalSat4_def, evalSat4_def, ← B4_eq]
-    exact mulRowAcc_alg hm0 hm1 hm2 hm3 hcx0 hox0 hcx1 hox1 hcx2 hox2 hcx3 hox3 hcx4
-  exact drop_carry_lt halg hrhs_lt
-
 theorem mul4x4_spec {a b : List Nat} (ha : Limbs64 4 a) (hb : Limbs64 4 b) :
     Limbs64 8 (mul4x4 a b) ∧ evalSat (mul4x4 a b) = evalSat a * evalSat b := by
   obtain ⟨a0, a1, a2, a3, rfl, ha0, ha1, ha2, ha3⟩ := limbs64_4_unpack ha
   obtain ⟨b0, b1, b2, b3, rfl, hb0, hb1, hb2, hb3⟩ := limbs64_4_unpack hb
-  dsimp only [mul4x4, limb, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
+  dsimp only [mul4x4, mulRowAcc, limb, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
     Option.getD]
   have ⟨hl0, hv0⟩ := mulRow0_spec ha0 ha1 ha2 ha3 hb0
   obtain ⟨r0, t1, t2, t3, t4, h0_eq, hr0, ht1, ht2, ht3, ht4⟩ := limbs64_5_unpack hl0
   rw [h0_eq] at hv0 ⊢
   dsimp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD]
-  have ⟨hl1, hv1⟩ := mulRowAcc_spec ha0 ha1 ha2 ha3 hb1 ht1 ht2 ht3 ht4
+  have ⟨hl1, hv1⟩ := mulRowAcc4_spec ha0 ha1 ha2 ha3 hb1 ht1 ht2 ht3 ht4
   obtain ⟨r1, u2, u3, u4, u5, h1_eq, hr1, hu2, hu3, hu4, hu5⟩ := limbs64_5_unpack hl1
   rw [h1_eq] at hv1 ⊢
   dsimp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD]
-  have ⟨hl2, hv2⟩ := mulRowAcc_spec ha0 ha1 ha2 ha3 hb2 hu2 hu3 hu4 hu5
+  have ⟨hl2, hv2⟩ := mulRowAcc4_spec ha0 ha1 ha2 ha3 hb2 hu2 hu3 hu4 hu5
   obtain ⟨r2, v3, v4, v5, v6, h2_eq, hr2, hv3, hv4, hv5, hv6⟩ := limbs64_5_unpack hl2
   rw [h2_eq] at hv2 ⊢
   dsimp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD]
-  have ⟨hl3, hv3_eq⟩ := mulRowAcc_spec ha0 ha1 ha2 ha3 hb3 hv3 hv4 hv5 hv6
+  have ⟨hl3, hv3_eq⟩ := mulRowAcc4_spec ha0 ha1 ha2 ha3 hb3 hv3 hv4 hv5 hv6
   obtain ⟨r3, r4, r5, r6, r7, h3_eq, hr3, hr4, hr5, hr6, hr7⟩ := limbs64_5_unpack hl3
   rw [h3_eq] at hv3_eq ⊢
   dsimp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD]

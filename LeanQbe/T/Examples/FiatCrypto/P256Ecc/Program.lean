@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.Notation
 public import LeanQbe.T.Module
 public import LeanQbe.T.Examples.BignumProg
+public import LeanQbe.T.Examples.FiatCrypto.Kit.LimbMem
 public import LeanQbe.T.Examples.FiatCrypto.P256.P256ADXProg
 public import LeanQbe.T.Examples.FiatCrypto.P256.P256AddSub
 public import LeanQbe.T.Examples.FiatCrypto.P256Ecc.CurveMath
@@ -35,32 +36,19 @@ namespace LeanQbe.T.Examples.FiatCrypto.P256Ecc
 
 open LeanQbe.T
 open LeanQbe.T.Examples.Bignum
+open LeanQbe.T.Examples.FiatCrypto.Kit
 open LeanQbe.T.Examples.FiatCrypto.P256
 
 @[expose] public section
 
 /-! ## 1. Branchless Memory, Predicate, Bit-Extract, & Call Combinators -/
 
-/-- Void 2-argument call helper. -/
-def callVoid2K {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (callee : Sym) (a b : V i64) (k : Expr V L rs) : Expr V L rs :=
-  .call (as := [i64, i64]) (bs := []) callee (.var a, .var b, ()) (fun _ => k)
+export LeanQbe.T.Examples.FiatCrypto.Kit (callVoid2K callVoid3K callVoid4K)
 
 /-- Void 2-argument call with an immediate second `i64` argument (`p256_fe_sqr_n`). -/
 def callVoid2ImmK {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (callee : Sym) (a : V i64) (immB : BitVec 64) (k : Expr V L rs) : Expr V L rs :=
   .call (as := [i64, i64]) (bs := []) callee (.var a, .imm immB, ()) (fun _ => k)
-
-/-- Void 3-argument call helper. -/
-def callVoid3K {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (callee : Sym) (a b c : V i64) (k : Expr V L rs) : Expr V L rs :=
-  .call (as := [i64, i64, i64]) (bs := []) callee (.var a, .var b, .var c, ()) (fun _ => k)
-
-/-- Void 4-argument call helper. -/
-def callVoid4K {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (callee : Sym) (a b c d : V i64) (k : Expr V L rs) : Expr V L rs :=
-  .call (as := [i64, i64, i64, i64]) (bs := []) callee
-    (.var a, .var b, .var c, .var d, ()) (fun _ => k)
 
 /-- Compute byte offset `base + off` (reusing `base` directly when `off = 0`). -/
 def offsetK {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}

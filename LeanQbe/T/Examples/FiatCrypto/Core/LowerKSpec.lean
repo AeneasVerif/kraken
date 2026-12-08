@@ -499,6 +499,88 @@ private theorem emitLow_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
 
 /-! ## 3. Main Lowering Soundness Theorems -/
 
+private theorem lowerRecK_add_emit {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64} {B : Nat → Nat × Nat} {ρ : Nat → Nat}
+    {a b : E} {la ha' lb hb' : Nat} {x y : Slot Val} {cache2 : Cache Val}
+    {k : (Nat × Nat) → Slot Val → Cache Val → Expr Val Cont rs}
+    (ha : a.rng B = some (la, ha')) (hb : b.rng B = some (lb, hb'))
+    (h128 : ha' + hb' < W128)
+    (hval : (x.val : Int) + (y.val : Int) = (E.add a b).eval ρ)
+    (hle : x.val + y.val ≤ ha' + hb')
+    (hx_nd : ¬ W64 ≤ ha' + hb' → x.isDouble = false)
+    (hy_nd : ¬ W64 ≤ ha' + hb' → y.isDouble = false)
+    (hc2 : CacheOk B ρ cache2)
+    (hk : ∀ s cache', (s.val : Int) = (E.add a b).eval ρ →
+      s.isDouble = decide (W64 ≤ ha' + hb') →
+      CacheOk B ρ cache' → wp Γ Q X (k (la + lb, ha' + hb') s cache') m) :
+    wp Γ Q X (if W64 ≤ ha' + hb' then
+      emitAddD x y fun s =>
+        k (la + lb, ha' + hb') s ((.add a b, (la + lb, ha' + hb'), s) :: cache2)
+    else
+      emitAddW x y fun s =>
+        k (la + lb, ha' + hb') s ((.add a b, (la + lb, ha' + hb'), s) :: cache2)) m := by
+  have hr_full : (E.add a b).rng B = some (la + lb, ha' + hb') := by
+    simp [E.rng, ha, hb, h128]
+  have hsum_lt : x.val + y.val < W128 := Nat.lt_of_le_of_lt hle h128
+  by_cases hw : W64 ≤ ha' + hb'
+  · simp only [hw, ↓reduceIte]
+    refine emitAddD_spec hsum_lt fun s hs hdbl => ?_
+    have hve : (s.val : Int) = (E.add a b).eval ρ := by omega
+    have hde : s.isDouble = decide (W64 ≤ ha' + hb') := by rw [hdbl, decide_eq_true hw]
+    refine hk s _ hve hde fun e0 r0 s0 hmem => ?_
+    rcases List.mem_cons.mp hmem with hhead | htail
+    · cases hhead; exact ⟨hr_full, hve, hde⟩
+    · exact hc2 e0 r0 s0 htail
+  · simp only [hw, ↓reduceIte]
+    refine emitAddW_spec (hx_nd hw) (hy_nd hw) (by omega) fun s hs hdbl => ?_
+    have hve : (s.val : Int) = (E.add a b).eval ρ := by omega
+    have hde : s.isDouble = decide (W64 ≤ ha' + hb') := by rw [hdbl, decide_eq_false hw]
+    refine hk s _ hve hde fun e0 r0 s0 hmem => ?_
+    rcases List.mem_cons.mp hmem with hhead | htail
+    · cases hhead; exact ⟨hr_full, hve, hde⟩
+    · exact hc2 e0 r0 s0 htail
+
+private theorem lowerRecK_mul_emit {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64} {B : Nat → Nat × Nat} {ρ : Nat → Nat}
+    {a b : E} {la ha' lb hb' : Nat} {x y : Slot Val} {cache2 : Cache Val}
+    {k : (Nat × Nat) → Slot Val → Cache Val → Expr Val Cont rs}
+    (ha : a.rng B = some (la, ha')) (hb : b.rng B = some (lb, hb'))
+    (hc : ha' < W64 ∧ hb' < W64)
+    (hx_nd : x.isDouble = false) (hy_nd : y.isDouble = false)
+    (hval : (x.val : Int) * (y.val : Int) = (E.mul a b).eval ρ)
+    (hle : x.val * y.val ≤ ha' * hb')
+    (hc2 : CacheOk B ρ cache2)
+    (hk : ∀ s cache', (s.val : Int) = (E.mul a b).eval ρ →
+      s.isDouble = decide (W64 ≤ ha' * hb') →
+      CacheOk B ρ cache' → wp Γ Q X (k (la * lb, ha' * hb') s cache') m) :
+    wp Γ Q X (if W64 ≤ ha' * hb' then
+      emitMulD x y fun s =>
+        k (la * lb, ha' * hb') s ((.mul a b, (la * lb, ha' * hb'), s) :: cache2)
+    else
+      emitMulW x y fun s =>
+        k (la * lb, ha' * hb') s ((.mul a b, (la * lb, ha' * hb'), s) :: cache2)) m := by
+  have hr_full : (E.mul a b).rng B = some (la * lb, ha' * hb') := by
+    simp [E.rng, ha, hb, hc]
+  by_cases hw : W64 ≤ ha' * hb'
+  · simp only [hw, ↓reduceIte]
+    refine emitMulD_spec hx_nd hy_nd fun s hs hdbl => ?_
+    have hve : (s.val : Int) = (E.mul a b).eval ρ := by
+      rw [hs]; push_cast; exact hval
+    have hde : s.isDouble = decide (W64 ≤ ha' * hb') := by rw [hdbl, decide_eq_true hw]
+    refine hk s _ hve hde fun e0 r0 s0 hmem => ?_
+    rcases List.mem_cons.mp hmem with hhead | htail
+    · cases hhead; exact ⟨hr_full, hve, hde⟩
+    · exact hc2 e0 r0 s0 htail
+  · simp only [hw, ↓reduceIte]
+    refine emitMulW_spec hx_nd hy_nd (by omega) fun s hs hdbl => ?_
+    have hve : (s.val : Int) = (E.mul a b).eval ρ := by
+      rw [hs]; push_cast; exact hval
+    have hde : s.isDouble = decide (W64 ≤ ha' * hb') := by rw [hdbl, decide_eq_false hw]
+    refine hk s _ hve hde fun e0 r0 s0 hmem => ?_
+    rcases List.mem_cons.mp hmem with hhead | htail
+    · cases hhead; exact ⟨hr_full, hve, hde⟩
+    · exact hc2 e0 r0 s0 htail
+
 /-- Core induction proving `lowerRecK` sound for arbitrary `swapPred` and `reload`. -/
 public theorem lowerRecK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {B : Nat → Nat × Nat} {ins : List (BitVec 64 × Nat)} {ρ : Nat → Nat}
@@ -596,81 +678,19 @@ public theorem lowerRecK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
             subst hr'
             exact hk s cache hval hdbl hcache
           | none =>
-            have hstep : ∀ (sa sb : Slot Val) (cache2 : Cache Val),
-                (sa.val : Int) = a.eval ρ → sa.isDouble = decide (W64 ≤ ha') →
-                (sb.val : Int) = b.eval ρ → sb.isDouble = decide (W64 ≤ hb') →
-                CacheOk B ρ cache2 →
-                wp Γ Q X (if W64 ≤ ha' + hb' then
-                  emitAddD sa sb fun s =>
-                    k (la + lb, ha' + hb') s ((.add a b, (la + lb, ha' + hb'), s) :: cache2)
-                else
-                  emitAddW sa sb fun s =>
-                    k (la + lb, ha' + hb') s
-                      ((.add a b, (la + lb, ha' + hb'), s) :: cache2)) m := by
-              intro sa sb cache2 hva hda hvb hdb hc2
-              have hsum_le : sa.val + sb.val ≤ ha' + hb' := by omega
-              have hsum_lt : sa.val + sb.val < W128 := Nat.lt_of_le_of_lt hsum_le h128
-              by_cases hw : W64 ≤ ha' + hb'
-              · simp only [hw, ↓reduceIte]
-                refine emitAddD_spec hsum_lt fun s hs hdbl => ?_
-                have hve : (s.val : Int) = (E.add a b).eval ρ := by simp only [E.eval]; omega
-                have hde : s.isDouble = decide (W64 ≤ ha' + hb') := by rw [hdbl, decide_eq_true hw]
-                refine hk s _ hve hde fun e0 r0 s0 hmem => ?_
-                rcases List.mem_cons.mp hmem with hhead | htail
-                · cases hhead; exact ⟨hr_full, hve, hde⟩
-                · exact hc2 e0 r0 s0 htail
-              · simp only [hw, ↓reduceIte]
-                have hda' : sa.isDouble = false := by rw [hda]; exact decide_eq_false (by omega)
-                have hdb' : sb.isDouble = false := by rw [hdb]; exact decide_eq_false (by omega)
-                refine emitAddW_spec hda' hdb' (by omega) fun s hs hdbl => ?_
-                have hve : (s.val : Int) = (E.add a b).eval ρ := by simp only [E.eval]; omega
-                have hde : s.isDouble = decide (W64 ≤ ha' + hb') := by rw [hdbl, decide_eq_false hw]
-                refine hk s _ hve hde fun e0 r0 s0 hmem => ?_
-                rcases List.mem_cons.mp hmem with hhead | htail
-                · cases hhead; exact ⟨hr_full, hve, hde⟩
-                · exact hc2 e0 r0 s0 htail
-            have hstep_sw : ∀ (sa sb : Slot Val) (cache2 : Cache Val),
-                (sa.val : Int) = a.eval ρ → sa.isDouble = decide (W64 ≤ ha') →
-                (sb.val : Int) = b.eval ρ → sb.isDouble = decide (W64 ≤ hb') →
-                CacheOk B ρ cache2 →
-                wp Γ Q X (if W64 ≤ ha' + hb' then
-                  emitAddD sb sa fun s =>
-                    k (la + lb, ha' + hb') s ((.add a b, (la + lb, ha' + hb'), s) :: cache2)
-                else
-                  emitAddW sb sa fun s =>
-                    k (la + lb, ha' + hb') s
-                      ((.add a b, (la + lb, ha' + hb'), s) :: cache2)) m := by
-              intro sa sb cache2 hva hda hvb hdb hc2
-              have hsum_le : sb.val + sa.val ≤ ha' + hb' := by omega
-              have hsum_lt : sb.val + sa.val < W128 := Nat.lt_of_le_of_lt hsum_le h128
-              by_cases hw : W64 ≤ ha' + hb'
-              · simp only [hw, ↓reduceIte]
-                refine emitAddD_spec hsum_lt fun s hs hdbl => ?_
-                have hve : (s.val : Int) = (E.add a b).eval ρ := by simp only [E.eval]; omega
-                have hde : s.isDouble = decide (W64 ≤ ha' + hb') := by rw [hdbl, decide_eq_true hw]
-                refine hk s _ hve hde fun e0 r0 s0 hmem => ?_
-                rcases List.mem_cons.mp hmem with hhead | htail
-                · cases hhead; exact ⟨hr_full, hve, hde⟩
-                · exact hc2 e0 r0 s0 htail
-              · simp only [hw, ↓reduceIte]
-                have hda' : sa.isDouble = false := by rw [hda]; exact decide_eq_false (by omega)
-                have hdb' : sb.isDouble = false := by rw [hdb]; exact decide_eq_false (by omega)
-                refine emitAddW_spec hdb' hda' (by omega) fun s hs hdbl => ?_
-                have hve : (s.val : Int) = (E.add a b).eval ρ := by simp only [E.eval]; omega
-                have hde : s.isDouble = decide (W64 ≤ ha' + hb') := by rw [hdbl, decide_eq_false hw]
-                refine hk s _ hve hde fun e0 r0 s0 hmem => ?_
-                rcases List.mem_cons.mp hmem with hhead | htail
-                · cases hhead; exact ⟨hr_full, hve, hde⟩
-                · exact hc2 e0 r0 s0 htail
             cases swapPred (.add a b)
             · simp only [Bool.false_eq_true, ↓reduceIte]
               refine iha ha hcache fun sa cache1 hva hda hc1 => ?_
               refine ihb hb hc1 fun sb cache2 hvb hdb hc2 => ?_
-              exact hstep sa sb cache2 hva hda hvb hdb hc2
+              exact lowerRecK_add_emit ha hb h128 (by simp [E.eval, hva, hvb]) (by omega)
+                (fun hw => by rw [hda]; exact decide_eq_false (by omega))
+                (fun hw => by rw [hdb]; exact decide_eq_false (by omega)) hc2 hk
             · simp only [↓reduceIte]
               refine ihb hb hcache fun sb cache1 hvb hdb hc1 => ?_
               refine iha ha hc1 fun sa cache2 hva hda hc2 => ?_
-              exact hstep_sw sa sb cache2 hva hda hvb hdb hc2
+              exact lowerRecK_add_emit ha hb h128 (by simp [E.eval, hva, hvb]; omega) (by omega)
+                (fun hw => by rw [hdb]; exact decide_eq_false (by omega))
+                (fun hw => by rw [hda]; exact decide_eq_false (by omega)) hc2 hk
         · cases hr
   | sub a b iha ihb =>
     simp only [E.rng] at hr
@@ -740,77 +760,23 @@ public theorem lowerRecK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
             subst hr'
             exact hk s cache hval hdbl hcache
           | none =>
-            have hmulStep : ∀ (sa sb : Slot Val) (cache2 : Cache Val) (sw : Bool),
-                (sa.val : Int) = a.eval ρ → sa.isDouble = decide (W64 ≤ ha') →
-                (sb.val : Int) = b.eval ρ → sb.isDouble = decide (W64 ≤ hb') →
-                CacheOk B ρ cache2 →
-                wp Γ Q X (if W64 ≤ ha' * hb' then
-                  emitMulD (if sw then sb else sa) (if sw then sa else sb) fun s =>
-                    k (la * lb, ha' * hb') s ((.mul a b, (la * lb, ha' * hb'), s) :: cache2)
-                else
-                  emitMulW (if sw then sb else sa) (if sw then sa else sb) fun s =>
-                    k (la * lb, ha' * hb') s
-                      ((.mul a b, (la * lb, ha' * hb'), s) :: cache2)) m := by
-              intro sa sb cache2 sw hva hda hvb hdb hc2
-              have hda' : sa.isDouble = false := by rw [hda]; exact decide_eq_false (by omega)
-              have hdb' : sb.isDouble = false := by rw [hdb]; exact decide_eq_false (by omega)
-              have hprod_le : sa.val * sb.val ≤ ha' * hb' :=
-                Nat.mul_le_mul (by omega) (by omega)
-              have hprod_comm : sb.val * sa.val = sa.val * sb.val := Nat.mul_comm _ _
-              cases sw
-              · simp only [Bool.false_eq_true, ↓reduceIte]
-                by_cases hw : W64 ≤ ha' * hb'
-                · simp only [hw, ↓reduceIte]
-                  refine emitMulD_spec hda' hdb' fun s hs hdbl => ?_
-                  have hve : (s.val : Int) = (E.mul a b).eval ρ := by
-                    simp only [E.eval, hs, ← hva, ← hvb]; push_cast; rfl
-                  have hde : s.isDouble = decide (W64 ≤ ha' * hb') := by
-                    rw [hdbl, decide_eq_true hw]
-                  refine hk s _ hve hde fun e0 r0 s0 hmem => ?_
-                  rcases List.mem_cons.mp hmem with hhead | htail
-                  · cases hhead; exact ⟨hr_full, hve, hde⟩
-                  · exact hc2 e0 r0 s0 htail
-                · simp only [hw, ↓reduceIte]
-                  refine emitMulW_spec hda' hdb' (by omega) fun s hs hdbl => ?_
-                  have hve : (s.val : Int) = (E.mul a b).eval ρ := by
-                    simp only [E.eval, hs, ← hva, ← hvb]; push_cast; rfl
-                  have hde : s.isDouble = decide (W64 ≤ ha' * hb') := by
-                    rw [hdbl, decide_eq_false hw]
-                  refine hk s _ hve hde fun e0 r0 s0 hmem => ?_
-                  rcases List.mem_cons.mp hmem with hhead | htail
-                  · cases hhead; exact ⟨hr_full, hve, hde⟩
-                  · exact hc2 e0 r0 s0 htail
-              · simp only [↓reduceIte]
-                by_cases hw : W64 ≤ ha' * hb'
-                · simp only [hw, ↓reduceIte]
-                  refine emitMulD_spec hdb' hda' fun s hs hdbl => ?_
-                  have hve : (s.val : Int) = (E.mul a b).eval ρ := by
-                    simp only [E.eval, hs, hprod_comm, ← hva, ← hvb]; push_cast; rfl
-                  have hde : s.isDouble = decide (W64 ≤ ha' * hb') := by
-                    rw [hdbl, decide_eq_true hw]
-                  refine hk s _ hve hde fun e0 r0 s0 hmem => ?_
-                  rcases List.mem_cons.mp hmem with hhead | htail
-                  · cases hhead; exact ⟨hr_full, hve, hde⟩
-                  · exact hc2 e0 r0 s0 htail
-                · simp only [hw, ↓reduceIte]
-                  refine emitMulW_spec hdb' hda' (by omega) fun s hs hdbl => ?_
-                  have hve : (s.val : Int) = (E.mul a b).eval ρ := by
-                    simp only [E.eval, hs, hprod_comm, ← hva, ← hvb]; push_cast; rfl
-                  have hde : s.isDouble = decide (W64 ≤ ha' * hb') := by
-                    rw [hdbl, decide_eq_false hw]
-                  refine hk s _ hve hde fun e0 r0 s0 hmem => ?_
-                  rcases List.mem_cons.mp hmem with hhead | htail
-                  · cases hhead; exact ⟨hr_full, hve, hde⟩
-                  · exact hc2 e0 r0 s0 htail
             cases swapPred (.mul a b)
             · simp only [Bool.false_eq_true, ↓reduceIte]
               refine iha ha hcache fun sa cache1 hva hda hc1 => ?_
               refine ihb hb hc1 fun sb cache2 hvb hdb hc2 => ?_
-              simpa using hmulStep sa sb cache2 false hva hda hvb hdb hc2
+              exact lowerRecK_mul_emit ha hb hc
+                (by rw [hda]; exact decide_eq_false (by omega))
+                (by rw [hdb]; exact decide_eq_false (by omega))
+                (by simp only [E.eval, hva, hvb])
+                (Nat.mul_le_mul (by omega) (by omega)) hc2 hk
             · simp only [↓reduceIte]
               refine ihb hb hcache fun sb cache1 hvb hdb hc1 => ?_
               refine iha ha hc1 fun sa cache2 hva hda hc2 => ?_
-              simpa using hmulStep sa sb cache2 true hva hda hvb hdb hc2
+              exact lowerRecK_mul_emit ha hb hc
+                (by rw [hdb]; exact decide_eq_false (by omega))
+                (by rw [hda]; exact decide_eq_false (by omega))
+                (by simp only [E.eval, hva, hvb, Int.mul_comm])
+                (Nat.mul_comm sb.val sa.val ▸ Nat.mul_le_mul (by omega) (by omega)) hc2 hk
         · cases hr
   | shr a sh iha =>
     simp only [E.rng] at hr
