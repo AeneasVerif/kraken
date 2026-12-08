@@ -441,10 +441,20 @@ def isLdpD : Directive → Bool
   [ strD .W64 (gpr .W64 .X2) baseSp 24
   , stpD .W64 (gpr .W64 .X1) (gpr .W64 .X3) baseSp 0 ]
 
+-- `d1` writes `X10` (base of `d2`), so `d2` cannot hoist left; `d3` commutes left past `d2`
+-- (`sinkMid = true`) so `d2` still reads the updated `X10`.
+#guard pairDirs
+    [ ldrD .W64 (gpr .W64 .X10) baseSp 0
+    , ldrD .W64 (gpr .W64 .X2) (baseReg .X10) 0
+    , ldrD .W64 (gpr .W64 .X3) baseSp 8 ] ==
+  [ ldpD .W64 (gpr .W64 .X10) (gpr .W64 .X3) baseSp 0
+  , ldrD .W64 (gpr .W64 .X2) (baseReg .X10) 0 ]
+
+-- When `d3` also shares `d2`'s destination (`X2`), neither direction commutes -> untouched.
 #guard let ds :=
     [ ldrD .W64 (gpr .W64 .X10) baseSp 0
     , ldrD .W64 (gpr .W64 .X2) (baseReg .X10) 0
-    , ldrD .W64 (gpr .W64 .X3) baseSp 8 ]
+    , ldrD .W64 (gpr .W64 .X2) baseSp 8 ]
   pairDirs ds == ds
 
 #guard let ds :=
@@ -583,75 +593,116 @@ meta def pairDescIdxStoreFn : Fn :=
     .store (.var b) (.var base) <|
     .ret (.imm 0, ())⟩
 
--- Descending `[rb + ri*4 + 4]` then `[rb + ri*4 + 0]` pairs into `LDP` / `STP` via `X16` reuse.
-#guard match armLoadAddrScr [] none i32 (.reg .X3)
-    (.baseIdxDisp (.reg .X1) (.reg .X2) .s4 4) with
-  | some (c1, _, scr1, sa1) =>
-    match armLoadAddrScr scr1 sa1 i32 (.reg .X4)
-        (.baseIdxDisp (.reg .X1) (.reg .X2) .s4 0) with
-    | some (c2, _, _, _) =>
-      pairDirs (c1 ++ c2) ==
-        [ .instr (armAddIdxShiftI false .X16 .X1 .X2 .s4)
-        , ldpD .W32 (gpr .W32 .X4) (gpr .W32 .X3) (baseReg .X16) 0 ]
-    | none => false
+-- Non-zero indexed displacements reject in `armAddrIdxValid` (zero `.X16` `add` traps).
+#guard (armLoadAddrScr [] none i32 (.reg .X3)
+  (.baseIdxDisp (.reg .X1) (.reg .X2) .s4 4)).isNone
+#guard (armStoreAddrScr [] none i32 (.gpr (.reg .X3))
+  (.baseIdxDisp (.reg .X1) (.reg .X2) .s4 4)).isNone
+#guard (armLoadZextIdxAddrScr [] none i32 (.reg .X3) (.reg .X1) (.reg .X2) .s4 4).isNone
+#guard (armStoreZextIdxAddrScr [] none i32 (.gpr (.reg .X3)) (.reg .X1) (.reg .X2) .s4 4).isNone
+
+-- `armLeaArithScr` / `armLeaArithZextScr` (`rd := X5`, `disp = 0`) + descending/ascending
+-- `.baseDisp` accesses (`#4`/`#0`) pair cleanly via `pairDirs` without touching `.X16`.
+#guard match armLeaArithScr none 64 (some (.reg .X1)) (.reg .X2) .s4 0 (.reg .X5) with
+  | some (ca, _, _) =>
+    match armLoadAddrScr [] none i32 (.reg .X3) (.baseDisp (.reg .X5) 4),
+          armLoadAddrScr [] none i32 (.reg .X4) (.baseDisp (.reg .X5) 0) with
+    | some (c1, _, _, _), some (c2, _, _, _) =>
+      pairDirs (ca ++ c1 ++ c2) ==
+        [ .instr (armAddIdxShiftI false .X5 .X1 .X2 .s4)
+        , ldpD .W32 (gpr .W32 .X4) (gpr .W32 .X3) (baseReg .X5) 0 ]
+    | _, _ => false
   | none => false
+
+#guard match armLeaArithScr none 64 (some (.reg .X1)) (.reg .X2) .s4 0 (.reg .X5) with
+  | some (ca, _, _) =>
+    match armStoreAddrScr [] none i32 (.gpr (.reg .X3)) (.baseDisp (.reg .X5) 4),
+          armStoreAddrScr [] none i32 (.gpr (.reg .X4)) (.baseDisp (.reg .X5) 0) with
+    | some (c1, _, _, _), some (c2, _, _, _) =>
+      pairDirs (ca ++ c1 ++ c2) ==
+        [ .instr (armAddIdxShiftI false .X5 .X1 .X2 .s4)
+        , stpD .W32 (gpr .W32 .X4) (gpr .W32 .X3) (baseReg .X5) 0 ]
+    | _, _ => false
+  | none => false
+
+#guard match armLeaArithScr none 64 (some (.reg .X1)) (.reg .X2) .s4 0 (.reg .X5) with
+  | some (ca, _, _) =>
+    match armLoadAddrScr [] none i32 (.reg .X3) (.baseDisp (.reg .X5) 0),
+          armLoadAddrScr [] none i32 (.reg .X4) (.baseDisp (.reg .X5) 4) with
+    | some (c1, _, _, _), some (c2, _, _, _) =>
+      pairDirs (ca ++ c1 ++ c2) ==
+        [ .instr (armAddIdxShiftI false .X5 .X1 .X2 .s4)
+        , ldpD .W32 (gpr .W32 .X3) (gpr .W32 .X4) (baseReg .X5) 0 ]
+    | _, _ => false
+  | none => false
+
+#guard match armLeaArithScr none 64 (some (.reg .X1)) (.reg .X2) .s4 0 (.reg .X5) with
+  | some (ca, _, _) =>
+    match armStoreAddrScr [] none i32 (.gpr (.reg .X3)) (.baseDisp (.reg .X5) 0),
+          armStoreAddrScr [] none i32 (.gpr (.reg .X4)) (.baseDisp (.reg .X5) 4) with
+    | some (c1, _, _, _), some (c2, _, _, _) =>
+      pairDirs (ca ++ c1 ++ c2) ==
+        [ .instr (armAddIdxShiftI false .X5 .X1 .X2 .s4)
+        , stpD .W32 (gpr .W32 .X3) (gpr .W32 .X4) (baseReg .X5) 0 ]
+    | _, _ => false
+  | none => false
+
+#guard match armLeaArithZextScr none (some (.reg .X1)) (.reg .X2) 2 0 (.reg .X5) with
+  | some (ca, _, _) =>
+    match armLoadAddrScr [] none i32 (.reg .X3) (.baseDisp (.reg .X5) 0),
+          armLoadAddrScr [] none i32 (.reg .X4) (.baseDisp (.reg .X5) 4) with
+    | some (c1, _, _, _), some (c2, _, _, _) =>
+      pairDirs (ca ++ c1 ++ c2) ==
+        [ .instr (armAddIdxShiftI true .X5 .X1 .X2 .s4)
+        , ldpD .W32 (gpr .W32 .X3) (gpr .W32 .X4) (baseReg .X5) 0 ]
+    | _, _ => false
+  | none => false
+
+#guard match armLeaArithZextScr none (some (.reg .X1)) (.reg .X2) 2 0 (.reg .X5) with
+  | some (ca, _, _) =>
+    match armStoreAddrScr [] none i32 (.gpr (.reg .X3)) (.baseDisp (.reg .X5) 0),
+          armStoreAddrScr [] none i32 (.gpr (.reg .X4)) (.baseDisp (.reg .X5) 4) with
+    | some (c1, _, _, _), some (c2, _, _, _) =>
+      pairDirs (ca ++ c1 ++ c2) ==
+        [ .instr (armAddIdxShiftI true .X5 .X1 .X2 .s4)
+        , stpD .W32 (gpr .W32 .X3) (gpr .W32 .X4) (baseReg .X5) 0 ]
+    | _, _ => false
+  | none => false
+
+-- Hardware `disp = 0` indexed `LDR`/`STR` (`LSL` & `UXTW`) + `ADD X16` + `[X16, #4]`
+-- pairs via `pairStep3Idx?`.
+#guard match armLoadAddrScr [] none i32 (.reg .X3) (.baseIdxDisp (.reg .X1) (.reg .X2) .s4 0),
+          armLoadAddrScr [] none i32 (.reg .X4) (.baseDisp (.reg .X16) 4) with
+  | some (c1, _, _, _), some (c2, _, _, _) =>
+    pairDirs (c1 ++ [.instr (armAddIdxShiftI false .X16 .X1 .X2 .s4)] ++ c2) ==
+      [ .instr (armAddIdxShiftI false .X16 .X1 .X2 .s4)
+      , ldpD .W32 (gpr .W32 .X3) (gpr .W32 .X4) (baseReg .X16) 0 ]
+  | _, _ => false
 
 #guard match armStoreAddrScr [] none i32 (.gpr (.reg .X3))
-    (.baseIdxDisp (.reg .X1) (.reg .X2) .s4 4) with
-  | some (c1, _, scr1, sa1) =>
-    match armStoreAddrScr scr1 sa1 i32 (.gpr (.reg .X4))
-        (.baseIdxDisp (.reg .X1) (.reg .X2) .s4 0) with
-    | some (c2, _, _, _) =>
-      pairDirs (c1 ++ c2) ==
-        [ .instr (armAddIdxShiftI false .X16 .X1 .X2 .s4)
-        , stpD .W32 (gpr .W32 .X4) (gpr .W32 .X3) (baseReg .X16) 0 ]
-    | none => false
-  | none => false
+            (.baseIdxDisp (.reg .X1) (.reg .X2) .s4 0),
+          armStoreAddrScr [] none i32 (.gpr (.reg .X4)) (.baseDisp (.reg .X16) 4) with
+  | some (c1, _, _, _), some (c2, _, _, _) =>
+    pairDirs (c1 ++ [.instr (armAddIdxShiftI false .X16 .X1 .X2 .s4)] ++ c2) ==
+      [ .instr (armAddIdxShiftI false .X16 .X1 .X2 .s4)
+      , stpD .W32 (gpr .W32 .X3) (gpr .W32 .X4) (baseReg .X16) 0 ]
+  | _, _ => false
 
--- Ascending `[rb + ri*4 + 0]` then `[rb + ri*4 + 4]` (`LSL` & `UXTW`) pairs via `pairStep3?`.
-#guard match armLoadAddrScr [] none i32 (.reg .X3)
-    (.baseIdxDisp (.reg .X1) (.reg .X2) .s4 0) with
-  | some (c1, _, scr1, sa1) =>
-    match armLoadAddrScr scr1 sa1 i32 (.reg .X4)
-        (.baseIdxDisp (.reg .X1) (.reg .X2) .s4 4) with
-    | some (c2, _, _, _) =>
-      pairDirs (c1 ++ c2) ==
-        [ .instr (armAddIdxShiftI false .X16 .X1 .X2 .s4)
-        , ldpD .W32 (gpr .W32 .X3) (gpr .W32 .X4) (baseReg .X16) 0 ]
-    | none => false
-  | none => false
+#guard match armLoadZextIdxAddrScr [] none i32 (.reg .X3) (.reg .X1) (.reg .X2) .s4 0,
+          armLoadAddrScr [] none i32 (.reg .X4) (.baseDisp (.reg .X16) 4) with
+  | some (c1, _, _, _), some (c2, _, _, _) =>
+    pairDirs (c1 ++ [.instr (armAddIdxShiftI true .X16 .X1 .X2 .s4)] ++ c2) ==
+      [ .instr (armAddIdxShiftI true .X16 .X1 .X2 .s4)
+      , ldpD .W32 (gpr .W32 .X3) (gpr .W32 .X4) (baseReg .X16) 0 ]
+  | _, _ => false
 
-#guard match armStoreAddrScr [] none i32 (.gpr (.reg .X3))
-    (.baseIdxDisp (.reg .X1) (.reg .X2) .s4 0) with
-  | some (c1, _, scr1, sa1) =>
-    match armStoreAddrScr scr1 sa1 i32 (.gpr (.reg .X4))
-        (.baseIdxDisp (.reg .X1) (.reg .X2) .s4 4) with
-    | some (c2, _, _, _) =>
-      pairDirs (c1 ++ c2) ==
-        [ .instr (armAddIdxShiftI false .X16 .X1 .X2 .s4)
-        , stpD .W32 (gpr .W32 .X3) (gpr .W32 .X4) (baseReg .X16) 0 ]
-    | none => false
-  | none => false
-
-#guard match armLoadZextIdxAddrScr [] none i32 (.reg .X3) (.reg .X1) (.reg .X2) .s4 0 with
-  | some (c1, _, scr1, sa1) =>
-    match armLoadZextIdxAddrScr scr1 sa1 i32 (.reg .X4) (.reg .X1) (.reg .X2) .s4 4 with
-    | some (c2, _, _, _) =>
-      pairDirs (c1 ++ c2) ==
-        [ .instr (armAddIdxShiftI true .X16 .X1 .X2 .s4)
-        , ldpD .W32 (gpr .W32 .X3) (gpr .W32 .X4) (baseReg .X16) 0 ]
-    | none => false
-  | none => false
-
-#guard match armStoreZextIdxAddrScr [] none i32 (.gpr (.reg .X3)) (.reg .X1) (.reg .X2) .s4 0 with
-  | some (c1, _, scr1, sa1) =>
-    match armStoreZextIdxAddrScr scr1 sa1 i32 (.gpr (.reg .X4)) (.reg .X1) (.reg .X2) .s4 4 with
-    | some (c2, _, _, _) =>
-      pairDirs (c1 ++ c2) ==
-        [ .instr (armAddIdxShiftI true .X16 .X1 .X2 .s4)
-        , stpD .W32 (gpr .W32 .X3) (gpr .W32 .X4) (baseReg .X16) 0 ]
-    | none => false
-  | none => false
+#guard match armStoreZextIdxAddrScr [] none i32 (.gpr (.reg .X3)) (.reg .X1) (.reg .X2) .s4 0,
+          armStoreAddrScr [] none i32 (.gpr (.reg .X4)) (.baseDisp (.reg .X16) 4) with
+  | some (c1, _, _, _), some (c2, _, _, _) =>
+    pairDirs (c1 ++ [.instr (armAddIdxShiftI true .X16 .X1 .X2 .s4)] ++ c2) ==
+      [ .instr (armAddIdxShiftI true .X16 .X1 .X2 .s4)
+      , stpD .W32 (gpr .W32 .X3) (gpr .W32 .X4) (baseReg .X16) 0 ]
+  | _, _ => false
 
 meta def pairAscIdxLoadFn : Fn :=
   ⟨"pairAscIdxLoad", [i64, i64], [i32], fun _ _ (p, i, ()) =>
