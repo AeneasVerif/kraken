@@ -204,6 +204,12 @@ bool kissat_minimize_literal(FullHdr *h, u32 root_lit, bool minimizing, bool lit
         if ((mu & (u8)4) != (u8)0) { break; }
         if (rsns[u] == 0xFFFFFFFFu) { kissat_minimize_mark(h, u, (u8)4); break; }
         if (minimizing && (u64)ul < h->max_vars && (u64)ul < clvl && used[ul] <= 1u) { break; }
+        if ((rsns[u] & PW_BIN_FLAG) == 0u) {
+          if (cur_depth + 1ULL >= mdepth || sp + 1ULL >= mv) { break; }
+          cur_depth = cur_depth + 1ULL;
+          sp = sp + 1ULL; stk[sp << 1] = u; stk[(sp << 1) + 1ULL] = 0x80000000u;
+          continue;
+        }
         if (sp + 1ULL >= mv) { break; }
         sp = sp + 1ULL; stk[sp << 1] = u; stk[(sp << 1) + 1ULL] = 0u;
         continue;

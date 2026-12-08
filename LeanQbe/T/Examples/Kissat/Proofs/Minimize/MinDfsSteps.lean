@@ -634,8 +634,129 @@ public theorem dfs_body_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr}
             (hB (cd, sp, false, steps + 1, ()) m ⟨d2, hsi_p, hm, ⟨hsp_lt, idxs, hstk2_drop⟩⟩)
             (hJcu () m rfl)
 
+@[expose] public def dfsBigPushExpr {V : Ty → Type} {C : List Ty → Type}
+    (pWsort sp cd steps mv mdepth : V i64) (u : V i32)
+    (B : C [i64, i64, .bool, i64]) (L : C [i64, i64, i64]) : Expr V C [.bool] :=
+  let op64 (c : OpCode [i64, i64] [i64]) (a b : Arg V i64) := Op.mk c (a, b, ())
+  .let_ (op64 (.add i64) (.var cd) (.imm 1)) fun cd1 =>
+  .let_ (Op.mk (.cmp .uge i64 .bool rfl) (.var cd1.fst, .var mdepth, ())) fun c_cd =>
+  .jnz (.var c_cd.fst)
+    (.jump B (.var cd, .var sp, .imm false, .var steps, ()))
+    (.let_ (op64 (.add i64) (.var sp) (.imm 1)) fun sp1 =>
+     .let_ (Op.mk (.cmp .uge i64 .bool rfl) (.var sp1.fst, .var mv, ())) fun c_sp =>
+     .jnz (.var c_sp.fst)
+       (.jump B (.var cd, .var sp, .imm false, .var steps, ()))
+       (.let_ (op64 (.add i64) (.var cd) (.imm 1)) fun cd2 =>
+        .let_ (op64 (.add i64) (.var sp) (.imm 1)) fun sp2 =>
+        .let_ (Op.mk (.sext 32 64) (.imm 1, ())) fun a1 =>
+        .let_ (op64 (.shl i64) (.var sp2.fst) (.var a1.fst)) fun a2 =>
+        .let_ (op64 (.mul i64) (.var a2.fst) (.imm 4)) fun a3 =>
+        .let_ (op64 (.add i64) (.var pWsort) (.var a3.fst)) fun a4 =>
+        .store (.var u) (.var a4.fst)
+          (.let_ (Op.mk (.sext 32 64) (.imm 1, ())) fun b1 =>
+           .let_ (op64 (.shl i64) (.var sp2.fst) (.var b1.fst)) fun b2 =>
+           .let_ (op64 (.add i64) (.var b2.fst) (.imm 1)) fun b3 =>
+           .let_ (op64 (.mul i64) (.var b3.fst) (.imm 4)) fun b4 =>
+           .let_ (op64 (.add i64) (.var pWsort) (.var b4.fst)) fun b5 =>
+           .store (t := i32) (.imm 2147483648) (.var b5.fst)
+             (.jump L (.var cd2.fst, .var sp2.fst, .var steps, ())))))
+
+private theorem dfs_big_push_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr}
+    {vals mrk0 : List (BitVec 8)} {mclr0 wsort0 lvl rsns ws2 ar trl : List (BitVec 32)}
+    {keepSet : List Nat} {d d2 : DfsScratch} {idx0 u_idx : Nat} {root_lit : BitVec 32}
+    {hp sp cd steps : Val i64} {idxs : List Nat} {pos rsn newPw lit : Val i32}
+    {m' : Mem 64} {R : Mem 64 → Prop} {Q : Post [.bool]} {X : XPost}
+    {B : Cont [i64, i64, .bool, i64]} {L : Cont [i64, i64, i64]}
+    (hb : MinBaseBounds h mrk0 mclr0 lvl rsns ws2 wsort0 ar trl vals)
+    (htr : MinTrailInv F_cur h vals lvl rsns trl ar)
+    (hi0_lvl : (lvl[(trl[idx0]?.getD 0#32).toNat / 2]?.getD 0#32).toNat < h.cur_level.toNat)
+    (hB : ∀ r m', DfsMinBrkPost hp h vals mrk0 mclr0 wsort0 lvl rsns ws2 ar trl keepSet
+      root_lit idx0 R r m' → B r m')
+    (hL : ∀ n' ys m', n' < dfsMinLitMaxSteps h - steps.toNat →
+      DfsMinLpInv hp h vals mrk0 mclr0 wsort0 lvl rsns ws2 ar trl keepSet idx0 R n' ys m' → L ys m')
+    (hsp_lt : sp.toNat < h.max_vars.toNat) (hcd_lt : cd.toNat < h.min_depth.toNat)
+    (hlt_st : steps.toNat < dfsMinLitMaxSteps h)
+    (hsteps1 : (steps + 1).toNat = steps.toNat + 1)
+    (hdec_n : dfsMinLitMaxSteps h - (steps + 1).toNat < dfsMinLitMaxSteps h - steps.toNat)
+    (hsp_idxs : sp.toNat < idxs.length)
+    (hsi : d.Inv h vals mrk0 mclr0 wsort0 trl lvl rsns ar keepSet)
+    (hsi_p : d2.Inv h vals mrk0 mclr0 wsort0 trl lvl rsns ar keepSet)
+    (hd2_eq : d2 = { d with wsort := d.wsort.set (2 * sp.toNat + 1) newPw })
+    (hstk : DfsMinStkInv h vals lvl rsns trl ar d.wsort d.mrk sp.toNat idx0 idxs true)
+    (hstk2_drop : DfsMinStkInv h vals lvl rsns trl ar d2.wsort d2.mrk sp.toNat idx0 idxs false)
+    (hpos_nat : pos.toNat = (d.wsort[2 * sp.toNat + 1]?.getD 0#32 &&& 0x7FFFFFFF#32).toNat)
+    (hpar_eq : (if (rsns[(trl[idxs[sp.toNat]'hsp_idxs]?.getD 0#32).toNat / 2]?.getD
+          0xFFFFFFFF#32 &&& 0x80000000#32) ≠ 0#32 then 1 else arenaClauseSize ar
+        (rsns[(trl[idxs[sp.toNat]'hsp_idxs]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32).toNat) <
+        2147483648 →
+      (newPw &&& 0x7FFFFFFF#32).toNat =
+        (d.wsort[2 * sp.toNat + 1]?.getD 0#32 &&& 0x7FFFFFFF#32).toNat + 1)
+    (hsz_lt : pos.toNat < if (rsns[(trl[idxs[sp.toNat]'hsp_idxs]?.getD
+        0#32).toNat / 2]?.getD 0xFFFFFFFF#32 &&& 0x80000000#32) ≠ 0#32 then 1 else
+        arenaClauseSize ar (rsns[(trl[idxs[sp.toNat]'hsp_idxs]?.getD
+          0#32).toNat / 2]?.getD 0xFFFFFFFF#32).toNat)
+    (hrsn_eq : rsn = rsns[(trl[idxs[sp.toNat]'hsp_idxs]?.getD 0#32).toNat / 2]?.getD
+      0xFFFFFFFF#32)
+    (hlit_eq : lit.toNat = dfsRsnLit ar rsn pos.toNat)
+    (hu_idx_lt : u_idx < idxs[sp.toNat]'hsp_idxs)
+    (hu_idx_eq : (trl[u_idx]?.getD 0#32).toNat = lit.toNat ^^^ 1)
+    (hu_bd_lt : (lit >>> 1).toNat < h.cur_vars.toNat)
+    (hu_nat_idx : (lit >>> 1).toNat = (trl[u_idx]?.getD 0#32).toNat / 2)
+    (hu_lvl_root : (lvl[(trl[u_idx]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤
+      (lvl[(trl[idx0]?.getD 0#32).toNat / 2]?.getD 0#32).toNat)
+    (hno8_u : (d.mrk[(lit >>> 1).toNat]?.getD 0#8 &&& 8#8) = 0#8)
+    (hmu2 : (d.mrk[(lit >>> 1).toNat]?.getD 0#8 &&& 2#8) = 0#8)
+    (hmu4 : (d.mrk[(lit >>> 1).toNat]?.getD 0#8 &&& 4#8) = 0#8)
+    (hrsn_u_ne : rsns[(lit >>> 1).toNat]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32)
+    (hm2 : DfsMem hp h d2 rsns lvl ar ws2 R m') :
+    wp Γ Q X (dfsBigPushExpr h.wsort sp cd (steps + 1) h.max_vars h.min_depth
+      (lit >>> 1) B L) m' := by
+  have hmv := hb.mv_lt
+  have hcv := hb.cv_le
+  have hw2_len : d2.wsort.length = wsort0.length := hsi_p.wsort_len
+  let maxSteps := dfsMinLitMaxSteps h
+  dsimp only [DfsMem, DfsScratch.hdr, minDfsHdrUpd] at hm2
+  dsimp only [dfsBigPushExpr]
+  sym =>
+    fsteps_nogrp
+    · ftactic => exact ⟨d2, hsi_p, hm2, hsp_lt, idxs, hstk2_drop⟩
+    · ftactic => exact ⟨d2, hsi_p, hm2, hsp_lt, idxs, hstk2_drop⟩
+    · ftactic =>
+        have hcd1_nat : (cd + 1).toNat = cd.toNat + 1 := by c0_grind
+        have hcd1_lt : cd.toNat + 1 < h.min_depth.toNat := by c0_grind
+        have hsp1_nat : (sp + 1).toNat = sp.toNat + 1 := by c0_grind
+        have hsp1_lt : sp.toNat + 1 < h.max_vars.toNat := by c0_grind
+        have hstk_ev1 : ((sp + 1) <<< ((BitVec.signExtend 64
+            (1 : BitVec 32)).toNat % 64) * 4#64).toNat / 4 < d2.wsort.length := by
+          have := hb.wsort_len; c0_grind
+        have hidx_ev1 : ((sp + 1) <<< ((BitVec.signExtend 64
+            (1 : BitVec 32)).toNat % 64) * 4#64).toNat / 4 = 2 * (sp.toNat + 1) := by c0_grind
+        have hstk_od1 : (((sp + 1) <<< ((BitVec.signExtend 64
+            (1 : BitVec 32)).toNat % 64) + 1) * 4#64).toNat / 4 < d2.wsort.length := by
+          have := hb.wsort_len; c0_grind
+        have hidx_od1 : (((sp + 1) <<< ((BitVec.signExtend 64
+            (1 : BitVec 32)).toNat % 64) + 1) * 4#64).toNat / 4 = 2 * (sp.toNat + 1) + 1 := by
+          c0_grind
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            let ws3 := ((d.wsort.set (2 * sp.toNat + 1) newPw).set (2 * (sp.toNat + 1))
+              (lit >>> 1)).set (2 * (sp.toNat + 1) + 1) (0x80000000#32 : BitVec 32)
+            let d3 : DfsScratch := { d with wsort := ws3 }
+            obtain ⟨hsi3, hstk3⟩ := dfsMinLit_push_stk hb htr hsi hstk hi0_lvl
+              hsp_idxs hsp1_lt hpar_eq m8_bv32_mask31_hi_eq0 hpos_nat hsz_lt hu_bd_lt hu_idx_lt
+              hu_idx_eq hu_nat_idx hu_lvl_root hno8_u hmu2 hmu4 hrsn_u_ne hrsn_eq hlit_eq
+            refine hL (maxSteps - (steps + 1).toNat) (cd + 1, sp + 1, steps + 1, ()) _ hdec_n
+              ⟨by rw [hsp1_nat]; exact hsp1_lt, by rw [hcd1_nat]; exact hcd1_lt,
+                hsteps1 ▸ Nat.succ_le_of_lt hlt_st, rfl, d3, idxs ++ [u_idx], hsi3, ?_,
+                by rwa [hsp1_nat]⟩
+            rw [hd2_eq] at hm2
+            dsimp only [DfsMem, DfsScratch.hdr, minDfsHdrUpd, d3, ws3]
+            rw [← hidx_od1, ← hidx_ev1]
+            framecalc
+
 @[expose] public def dfsBinExpr {V : Ty → Type} {C : List Ty → Type}
-    (hp pRsns pMark pLvl pWsort pShrinkStk sp cd steps cur_vars mv clvl : V i64)
+    (hp pRsns pMark pLvl pWsort pShrinkStk sp cd steps cur_vars mv clvl mdepth : V i64)
     (v pword pos rsn : V i32) (check_used : V .bool)
     (B : C [i64, i64, .bool, i64]) (L : C [i64, i64, i64]) : Expr V C [.bool] :=
   let op64 (c : OpCode [i64, i64] [i64]) (a b : Arg V i64) := Op.mk c (a, b, ())
@@ -657,23 +778,31 @@ public theorem dfs_body_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr}
           (.jump B (.var cd, .var sp, .imm false, .var steps, ()))
           (dfsBodyExpr hp pRsns pMark pLvl pShrinkStk sp cd steps cur_vars mv clvl
             v p_60.fst check_used B L
-            (.let_ (op64 (.add i64) (.var sp) (.imm 1)) fun p_89 =>
-             .let_ (Op.mk (.cmp .uge i64 .bool rfl) (.var p_89.fst, .var mv, ())) fun p =>
-             .jnz (.var p.fst)
-               (.jump B (.var cd, .var sp, .imm false, .var steps, ()))
-               (.let_ (op64 (.add i64) (.var sp) (.imm 1)) fun p =>
-                .let_ (Op.mk (.sext 32 64) (.imm 1, ())) fun p_90 =>
-                .let_ (op64 (.shl i64) (.var p.fst) (.var p_90.fst)) fun p_91 =>
-                .let_ (op64 (.mul i64) (.var p_91.fst) (.imm 4)) fun p_92 =>
-                .let_ (op64 (.add i64) (.var pWsort) (.var p_92.fst)) fun p_93 =>
-                .store (.var p_60.fst) (.var p_93.fst)
-                  (.let_ (Op.mk (.sext 32 64) (.imm 1, ())) fun p_94 =>
-                   .let_ (op64 (.shl i64) (.var p.fst) (.var p_94.fst)) fun p_95 =>
-                   .let_ (op64 (.add i64) (.var p_95.fst) (.imm 1)) fun p_96 =>
-                   .let_ (op64 (.mul i64) (.var p_96.fst) (.imm 4)) fun p_97 =>
-                   .let_ (op64 (.add i64) (.var pWsort) (.var p_97.fst)) fun p_98 =>
-                   .store (t := i32) (.imm 0) (.var p_98.fst)
-                     (.jump L (.var cd, .var p.fst, .var steps, ()))))))))
+            (.let_ (Op.mk (.zext 32 64) (.var p_60.fst, ())) fun p_u64 =>
+             .let_ (op64 (.mul i64) (.var p_u64.fst) (.imm 4)) fun p_uoff =>
+             .let_ (op64 (.add i64) (.var pRsns) (.var p_uoff.fst)) fun p_uaddr =>
+             .load i32 (.var p_uaddr.fst) fun rsn_u =>
+             .let_ (op32 (.and i32) (.var rsn_u) (.imm 2147483648)) fun p_ub =>
+             .let_ (Op.mk (.cmp .eq i32 .bool rfl) (.var p_ub.fst, .imm 0, ())) fun p_ub0 =>
+             .jnz (.var p_ub0.fst)
+               (dfsBigPushExpr pWsort sp cd steps mv mdepth p_60.fst B L)
+               (.let_ (op64 (.add i64) (.var sp) (.imm 1)) fun p_89 =>
+                .let_ (Op.mk (.cmp .uge i64 .bool rfl) (.var p_89.fst, .var mv, ())) fun p =>
+                .jnz (.var p.fst)
+                  (.jump B (.var cd, .var sp, .imm false, .var steps, ()))
+                  (.let_ (op64 (.add i64) (.var sp) (.imm 1)) fun p =>
+                   .let_ (Op.mk (.sext 32 64) (.imm 1, ())) fun p_90 =>
+                   .let_ (op64 (.shl i64) (.var p.fst) (.var p_90.fst)) fun p_91 =>
+                   .let_ (op64 (.mul i64) (.var p_91.fst) (.imm 4)) fun p_92 =>
+                   .let_ (op64 (.add i64) (.var pWsort) (.var p_92.fst)) fun p_93 =>
+                   .store (.var p_60.fst) (.var p_93.fst)
+                     (.let_ (Op.mk (.sext 32 64) (.imm 1, ())) fun p_94 =>
+                      .let_ (op64 (.shl i64) (.var p.fst) (.var p_94.fst)) fun p_95 =>
+                      .let_ (op64 (.add i64) (.var p_95.fst) (.imm 1)) fun p_96 =>
+                      .let_ (op64 (.mul i64) (.var p_96.fst) (.imm 4)) fun p_97 =>
+                      .let_ (op64 (.add i64) (.var pWsort) (.var p_97.fst)) fun p_98 =>
+                      .store (t := i32) (.imm 0) (.var p_98.fst)
+                        (.jump L (.var cd, .var p.fst, .var steps, ())))))))))
     (.let_ (Op.mk (.cmp .eq i64 .bool rfl) (.var sp, .imm 0, ())) fun p_53 =>
      .jnz (.var p_53.fst)
        (.jump B (.var cd, .var sp, .imm true, .var steps, ()))
@@ -721,7 +850,8 @@ public theorem dfs_bin_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr}
     (hbin' : (rsn &&& 0x80000000#32) ≠ 0#32)
     (hm' : DfsMem hp h d rsns lvl ar ws2 R m') :
     wp Γ Q X (dfsBinExpr hp h.reason h.mark h.level h.wsort h.work_stk2 sp cd
-      (steps + 1) h.cur_vars h.max_vars h.cur_level v pword pos rsn check_used B L) m' := by
+      (steps + 1) h.cur_vars h.max_vars h.cur_level h.min_depth v pword pos rsn
+      check_used B L) m' := by
   have hmv := hb.mv_lt
   have hcv := hb.cv_le
   have hwl : 2 * h.max_vars.toNat ≤ d.wsort.length := by rw [hsi.wsort_len]; exact hb.wsort_len
@@ -794,6 +924,14 @@ public theorem dfs_bin_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr}
               hu_rsns_len hrsn_u_ne
           sym =>
             fsteps_nogrp
+            · ftactic =>
+                refine dfs_big_push_wp hb htr hi0_lvl hB hL hsp_lt hcd_lt hlt_st hsteps1 hdec_n
+                  hsp_idxs hsi hsi_p rfl hstk hstk2_drop hpos_nat hpar_eq hsz_lt hrsn_eq hlit_eq
+                  hu_idx_lt hu_idx_eq hu_bd_lt hu_nat_idx hu_lvl_root hno8_u hmu2 hmu4 hrsn_u_ne ?_
+                dsimp only [DfsMem, DfsScratch.hdr, minDfsHdrUpd, d2]
+                have hidx_od' : ((sp <<< 1 + 1#64) * 4#64).toNat / 4 = 2 * sp.toNat + 1 := hidx_od
+                rw [← hidx_od']
+                framecalc
             · ftactic =>
                 refine ⟨d2, hsi_p, ?_, hsp_lt, idxs, hstk2_drop⟩
                 dsimp only [DfsMem, DfsScratch.hdr, minDfsHdrUpd, d2]
@@ -874,33 +1012,6 @@ public theorem dfs_bin_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr}
           sym =>
             fsteps_nogrp
             ftactic => exact hJcd (cd', ()) m4 ⟨hcd', rfl⟩
-
-@[expose] public def dfsBigPushExpr {V : Ty → Type} {C : List Ty → Type}
-    (pWsort sp cd steps mv mdepth : V i64) (u : V i32)
-    (B : C [i64, i64, .bool, i64]) (L : C [i64, i64, i64]) : Expr V C [.bool] :=
-  let op64 (c : OpCode [i64, i64] [i64]) (a b : Arg V i64) := Op.mk c (a, b, ())
-  .let_ (op64 (.add i64) (.var cd) (.imm 1)) fun cd1 =>
-  .let_ (Op.mk (.cmp .uge i64 .bool rfl) (.var cd1.fst, .var mdepth, ())) fun c_cd =>
-  .jnz (.var c_cd.fst)
-    (.jump B (.var cd, .var sp, .imm false, .var steps, ()))
-    (.let_ (op64 (.add i64) (.var sp) (.imm 1)) fun sp1 =>
-     .let_ (Op.mk (.cmp .uge i64 .bool rfl) (.var sp1.fst, .var mv, ())) fun c_sp =>
-     .jnz (.var c_sp.fst)
-       (.jump B (.var cd, .var sp, .imm false, .var steps, ()))
-       (.let_ (op64 (.add i64) (.var cd) (.imm 1)) fun cd2 =>
-        .let_ (op64 (.add i64) (.var sp) (.imm 1)) fun sp2 =>
-        .let_ (Op.mk (.sext 32 64) (.imm 1, ())) fun a1 =>
-        .let_ (op64 (.shl i64) (.var sp2.fst) (.var a1.fst)) fun a2 =>
-        .let_ (op64 (.mul i64) (.var a2.fst) (.imm 4)) fun a3 =>
-        .let_ (op64 (.add i64) (.var pWsort) (.var a3.fst)) fun a4 =>
-        .store (.var u) (.var a4.fst)
-          (.let_ (Op.mk (.sext 32 64) (.imm 1, ())) fun b1 =>
-           .let_ (op64 (.shl i64) (.var sp2.fst) (.var b1.fst)) fun b2 =>
-           .let_ (op64 (.add i64) (.var b2.fst) (.imm 1)) fun b3 =>
-           .let_ (op64 (.mul i64) (.var b3.fst) (.imm 4)) fun b4 =>
-           .let_ (op64 (.add i64) (.var pWsort) (.var b4.fst)) fun b5 =>
-           .store (t := i32) (.imm 2147483648) (.var b5.fst)
-             (.jump L (.var cd2.fst, .var sp2.fst, .var steps, ())))))
 
 @[expose] public def dfsBigPopExpr {V : Ty → Type} {C : List Ty → Type}
     (hp sp cd steps : V i64) (v pword : V i32)
@@ -1004,100 +1115,6 @@ private theorem dfs_big_tick_wp {Γ : Env} {h : FullHdr} {d : DfsScratch}
         framecalc
     · ftactic => exact hJtk d.ticks _ hm'
     · ftactic => exact hJtk d.ticks _ hm'
-
-private theorem dfs_big_push_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr}
-    {vals mrk0 : List (BitVec 8)} {mclr0 wsort0 lvl rsns ws2 ar trl : List (BitVec 32)}
-    {keepSet : List Nat} {d d2 : DfsScratch} {idx0 u_idx : Nat} {root_lit : BitVec 32}
-    {hp sp cd steps : Val i64} {idxs : List Nat} {pos rsn newPw lit : Val i32}
-    {m' : Mem 64} {R : Mem 64 → Prop} {Q : Post [.bool]} {X : XPost}
-    {B : Cont [i64, i64, .bool, i64]} {L : Cont [i64, i64, i64]}
-    (hb : MinBaseBounds h mrk0 mclr0 lvl rsns ws2 wsort0 ar trl vals)
-    (htr : MinTrailInv F_cur h vals lvl rsns trl ar)
-    (hi0_lvl : (lvl[(trl[idx0]?.getD 0#32).toNat / 2]?.getD 0#32).toNat < h.cur_level.toNat)
-    (hB : ∀ r m', DfsMinBrkPost hp h vals mrk0 mclr0 wsort0 lvl rsns ws2 ar trl keepSet
-      root_lit idx0 R r m' → B r m')
-    (hL : ∀ n' ys m', n' < dfsMinLitMaxSteps h - steps.toNat →
-      DfsMinLpInv hp h vals mrk0 mclr0 wsort0 lvl rsns ws2 ar trl keepSet idx0 R n' ys m' → L ys m')
-    (hsp_lt : sp.toNat < h.max_vars.toNat) (hcd_lt : cd.toNat < h.min_depth.toNat)
-    (hlt_st : steps.toNat < dfsMinLitMaxSteps h)
-    (hsteps1 : (steps + 1).toNat = steps.toNat + 1)
-    (hdec_n : dfsMinLitMaxSteps h - (steps + 1).toNat < dfsMinLitMaxSteps h - steps.toNat)
-    (hsp_idxs : sp.toNat < idxs.length)
-    (hsi : d.Inv h vals mrk0 mclr0 wsort0 trl lvl rsns ar keepSet)
-    (hsi_p : d2.Inv h vals mrk0 mclr0 wsort0 trl lvl rsns ar keepSet)
-    (hd2_eq : d2 = { d with wsort := d.wsort.set (2 * sp.toNat + 1) newPw })
-    (hstk : DfsMinStkInv h vals lvl rsns trl ar d.wsort d.mrk sp.toNat idx0 idxs true)
-    (hstk2_drop : DfsMinStkInv h vals lvl rsns trl ar d2.wsort d2.mrk sp.toNat idx0 idxs false)
-    (hpos_nat : pos.toNat = (d.wsort[2 * sp.toNat + 1]?.getD 0#32 &&& 0x7FFFFFFF#32).toNat)
-    (hpar_eq : (if (rsns[(trl[idxs[sp.toNat]'hsp_idxs]?.getD 0#32).toNat / 2]?.getD
-          0xFFFFFFFF#32 &&& 0x80000000#32) ≠ 0#32 then 1 else arenaClauseSize ar
-        (rsns[(trl[idxs[sp.toNat]'hsp_idxs]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32).toNat) <
-        2147483648 →
-      (newPw &&& 0x7FFFFFFF#32).toNat =
-        (d.wsort[2 * sp.toNat + 1]?.getD 0#32 &&& 0x7FFFFFFF#32).toNat + 1)
-    (hsz_lt : pos.toNat < if (rsns[(trl[idxs[sp.toNat]'hsp_idxs]?.getD
-        0#32).toNat / 2]?.getD 0xFFFFFFFF#32 &&& 0x80000000#32) ≠ 0#32 then 1 else
-        arenaClauseSize ar (rsns[(trl[idxs[sp.toNat]'hsp_idxs]?.getD
-          0#32).toNat / 2]?.getD 0xFFFFFFFF#32).toNat)
-    (hrsn_eq : rsn = rsns[(trl[idxs[sp.toNat]'hsp_idxs]?.getD 0#32).toNat / 2]?.getD
-      0xFFFFFFFF#32)
-    (hlit_eq : lit.toNat = dfsRsnLit ar rsn pos.toNat)
-    (hu_idx_lt : u_idx < idxs[sp.toNat]'hsp_idxs)
-    (hu_idx_eq : (trl[u_idx]?.getD 0#32).toNat = lit.toNat ^^^ 1)
-    (hu_bd_lt : (lit >>> 1).toNat < h.cur_vars.toNat)
-    (hu_nat_idx : (lit >>> 1).toNat = (trl[u_idx]?.getD 0#32).toNat / 2)
-    (hu_lvl_root : (lvl[(trl[u_idx]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤
-      (lvl[(trl[idx0]?.getD 0#32).toNat / 2]?.getD 0#32).toNat)
-    (hno8_u : (d.mrk[(lit >>> 1).toNat]?.getD 0#8 &&& 8#8) = 0#8)
-    (hmu2 : (d.mrk[(lit >>> 1).toNat]?.getD 0#8 &&& 2#8) = 0#8)
-    (hmu4 : (d.mrk[(lit >>> 1).toNat]?.getD 0#8 &&& 4#8) = 0#8)
-    (hrsn_u_ne : rsns[(lit >>> 1).toNat]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32)
-    (hm2 : DfsMem hp h d2 rsns lvl ar ws2 R m') :
-    wp Γ Q X (dfsBigPushExpr h.wsort sp cd (steps + 1) h.max_vars h.min_depth
-      (lit >>> 1) B L) m' := by
-  have hmv := hb.mv_lt
-  have hcv := hb.cv_le
-  have hw2_len : d2.wsort.length = wsort0.length := hsi_p.wsort_len
-  let maxSteps := dfsMinLitMaxSteps h
-  dsimp only [DfsMem, DfsScratch.hdr, minDfsHdrUpd] at hm2
-  dsimp only [dfsBigPushExpr]
-  sym =>
-    fsteps_nogrp
-    · ftactic => exact ⟨d2, hsi_p, hm2, hsp_lt, idxs, hstk2_drop⟩
-    · ftactic => exact ⟨d2, hsi_p, hm2, hsp_lt, idxs, hstk2_drop⟩
-    · ftactic =>
-        have hcd1_nat : (cd + 1).toNat = cd.toNat + 1 := by c0_grind
-        have hcd1_lt : cd.toNat + 1 < h.min_depth.toNat := by c0_grind
-        have hsp1_nat : (sp + 1).toNat = sp.toNat + 1 := by c0_grind
-        have hsp1_lt : sp.toNat + 1 < h.max_vars.toNat := by c0_grind
-        have hstk_ev1 : ((sp + 1) <<< ((BitVec.signExtend 64
-            (1 : BitVec 32)).toNat % 64) * 4#64).toNat / 4 < d2.wsort.length := by
-          have := hb.wsort_len; c0_grind
-        have hidx_ev1 : ((sp + 1) <<< ((BitVec.signExtend 64
-            (1 : BitVec 32)).toNat % 64) * 4#64).toNat / 4 = 2 * (sp.toNat + 1) := by c0_grind
-        have hstk_od1 : (((sp + 1) <<< ((BitVec.signExtend 64
-            (1 : BitVec 32)).toNat % 64) + 1) * 4#64).toNat / 4 < d2.wsort.length := by
-          have := hb.wsort_len; c0_grind
-        have hidx_od1 : (((sp + 1) <<< ((BitVec.signExtend 64
-            (1 : BitVec 32)).toNat % 64) + 1) * 4#64).toNat / 4 = 2 * (sp.toNat + 1) + 1 := by
-          c0_grind
-        sym =>
-          fsteps_nogrp
-          ftactic =>
-            let ws3 := ((d.wsort.set (2 * sp.toNat + 1) newPw).set (2 * (sp.toNat + 1))
-              (lit >>> 1)).set (2 * (sp.toNat + 1) + 1) (0x80000000#32 : BitVec 32)
-            let d3 : DfsScratch := { d with wsort := ws3 }
-            obtain ⟨hsi3, hstk3⟩ := dfsMinLit_push_stk hb htr hsi hstk hi0_lvl
-              hsp_idxs hsp1_lt hpar_eq m8_bv32_mask31_hi_eq0 hpos_nat hsz_lt hu_bd_lt hu_idx_lt
-              hu_idx_eq hu_nat_idx hu_lvl_root hno8_u hmu2 hmu4 hrsn_u_ne hrsn_eq hlit_eq
-            refine hL (maxSteps - (steps + 1).toNat) (cd + 1, sp + 1, steps + 1, ()) _ hdec_n
-              ⟨by rw [hsp1_nat]; exact hsp1_lt, by rw [hcd1_nat]; exact hcd1_lt,
-                hsteps1 ▸ Nat.succ_le_of_lt hlt_st, rfl, d3, idxs ++ [u_idx], hsi3, ?_,
-                by rwa [hsp1_nat]⟩
-            rw [hd2_eq] at hm2
-            dsimp only [DfsMem, DfsScratch.hdr, minDfsHdrUpd, d3, ws3]
-            rw [← hidx_od1, ← hidx_ev1]
-            framecalc
 
 private theorem dfs_big_pop_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr}
     {vals mrk0 : List (BitVec 8)} {mclr0 wsort0 lvl rsns ws2 ar trl : List (BitVec 32)}

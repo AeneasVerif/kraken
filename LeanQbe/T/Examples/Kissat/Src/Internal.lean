@@ -323,7 +323,7 @@ void kissat_init_fresh_variable(FullHdr *h, u32 fv) {
   if (k < 0xFFFFFFFFu) { k = k + 1u; }
   gu[TUM_GU_ACTIVATED] = k;
   sc[fv] = f64u_sub(0x3FF0000000000000ULL, f64u_inv_u64((u64)k));
-  fl[fv] = FL_ACTIVE | FL_SUBSUME | FL_ELIM_C | FL_SWEEP;
+  fl[fv] = FL_ACTIVE | FL_SUBSUME | FL_ELIM_C;
   kissat_mark_added_literal(h, fv << 1);
   u32 old_first = (u32)h->q_first;
   qp[fv] = 0xFFFFFFFFu;

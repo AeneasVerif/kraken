@@ -913,7 +913,7 @@ public abbrev ccTrunc64_32 {V : Ty → Type} {L : List Ty → Type} {rs : List T
     (a : Arg V (Ty.bits 64)) (k : V (Ty.bits 32) → Expr V L rs) : Expr V L rs :=
   Expr.let_ { sig := [Ty.bits 64], code := OpCode.trunc 64 32, args := (a, ()) } fun p => k p.fst
 
-@[expose] public def connLoop3Ast (hp pArena pValues pWs1 : BitVec 64)
+@[expose] public def connLoop3Ast (hp pArena _pValues pWs1 : BitVec 64)
     (cont : Tup Val [Ty.bits 64, Ty.bits 64] → Expr Val Cont []) : Expr Val Cont [] :=
   Expr.group (sig := [[Ty.bits 64, Ty.bits 64]]) (fun Js => Blocks.cons (fun p =>
     ccFld64 hp 48 fun ld => ccCmp64 .ult (Arg.var p.snd.fst) (Arg.var ld) fun p_2 =>
@@ -934,51 +934,28 @@ public abbrev ccTrunc64_32 {V : Ty → Type} {L : List Ty → Type} {rs : List T
        ccCmp32 .eq (Arg.var p_12) (Arg.imm 0) fun p_13 => Expr.jnz (Arg.var p_13)
          (ccCmp32 .uge (Arg.var ld_1) (Arg.imm 3) fun p_14 => Expr.jnz (Arg.var p_14)
            (ccCmp32 .ule (Arg.var ld_1) (Arg.imm 5) fun p_15 => Expr.jnz (Arg.var p_15)
-             (Expr.group (sig := [[.bool, Ty.bits 32]]) (fun _Js_chk => Blocks.cons (fun p_chk =>
-               Expr.group (sig := [[Ty.bits 64, Ty.bits 32]]) (fun _Js_inc =>
-                 Blocks.cons (fun p_inc => Expr.jump Js_c.fst (Arg.var p_inc.fst, ())) Blocks.nil)
-               fun Js_inc =>
-               Expr.jnz (Arg.var p_chk.fst)
-                 (Expr.jump Js_inc.fst (Arg.var p.fst, Arg.var p_chk.snd.fst, ()))
-                 (Expr.group (sig := [[Ty.bits 32]]) (fun Js_i => Blocks.cons (fun p_i =>
-                   ccCmp32 .ult (Arg.var p_i.fst) (Arg.var ld_1) fun p_16 =>
-                   Expr.jnz (Arg.var p_16)
-                     (ccE64 (OpCode.add (Ty.bits 64)) (Arg.var p.snd.fst) (Arg.imm 3) fun p_17 =>
-                      ccIdxBase pArena p_17 p_i.fst fun p_18 =>
-                      Expr.load (Ty.bits 32) (Arg.var p_18) fun ld_lit =>
-                      Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-                        ccE32 (OpCode.add (Ty.bits 32)) (Arg.var p_i.fst) (Arg.imm 1) fun p_19 =>
-                        Expr.jump Js_i.fst (Arg.var p_19, ())) Blocks.nil) fun Js_ic =>
-                      ccZext (Arg.var ld_lit) fun p_20 => ccArr4 pWs1 p_20 fun p_21 =>
-                      Expr.load (Ty.bits 32) (Arg.var p_21) fun ld_cnt =>
-                      ccCmp32 .ult (Arg.var ld_cnt) (Arg.imm 4294967295) fun p_22 =>
-                      Expr.jnz (Arg.var p_22)
-                        (ccZext (Arg.var ld_lit) fun q1 => ccArr4 pWs1 q1 fun q2 =>
-                         ccZext (Arg.var ld_lit) fun q3 => ccArr4 pWs1 q3 fun q4 =>
-                         Expr.load (Ty.bits 32) (Arg.var q4) fun ld_old =>
-                         ccE32 (OpCode.add (Ty.bits 32)) (Arg.var ld_old) (Arg.imm 1) fun q5 =>
-                         Expr.store (Arg.var q5) (Arg.var q2) (Expr.jump Js_ic.fst ()))
-                        (Expr.jump Js_ic.fst ()))
-                     (ccE64 (OpCode.add (Ty.bits 64)) (Arg.var p.fst) (Arg.imm 1) fun p_23 =>
-                      Expr.jump Js_inc.fst (Arg.var p_23, Arg.var p_i.fst, ()))) Blocks.nil)
-                  fun Js_i => Expr.jump Js_i.fst (Arg.imm 0, ()))) Blocks.nil)
-              fun Js_chk => Expr.group (sig := [[Ty.bits 32]]) (fun Js_v => Blocks.cons (fun p_v =>
-               ccCmp32 .ult (Arg.var p_v.fst) (Arg.var ld_1) fun p_24 => Expr.jnz (Arg.var p_24)
-                 (ccE64 (OpCode.add (Ty.bits 64)) (Arg.var p.snd.fst) (Arg.imm 3) fun p_25 =>
-                  ccIdxBase pArena p_25 p_v.fst fun p_26 =>
-                  Expr.load (Ty.bits 32) (Arg.var p_26) fun ld_v =>
-                  ccZext (Arg.var ld_v) fun p_27 =>
-                  ccE64 (OpCode.add (Ty.bits 64)) (Arg.var pValues) (Arg.var p_27) fun p_28 =>
-                  Expr.load (Ty.bits 8) (Arg.var p_28) fun ld_b =>
-                  ccTrunc32_8 (Arg.imm 0) fun p_29 =>
-                  ccSext8_32 (Arg.var ld_b) fun p_30 =>
-                  ccSext8_32 (Arg.var p_29) fun p_31 =>
-                  ccCmp32 .sgt (Arg.var p_30) (Arg.var p_31) fun p_32 => Expr.jnz (Arg.var p_32)
-                    (Expr.jump Js_chk.fst (Arg.imm true, Arg.var p_v.fst, ()))
-                    (ccE32 (OpCode.add (Ty.bits 32)) (Arg.var p_v.fst) (Arg.imm 1) fun p_33 =>
-                     Expr.jump Js_v.fst (Arg.var p_33, ())))
-                 (Expr.jump Js_chk.fst (Arg.imm false, Arg.var p_v.fst, ()))) Blocks.nil)
-               fun Js_v => Expr.jump Js_v.fst (Arg.imm 0, ()))
+             (Expr.group (sig := [[Ty.bits 32]]) (fun Js_i => Blocks.cons (fun p_i =>
+               ccCmp32 .ult (Arg.var p_i.fst) (Arg.var ld_1) fun p_16 =>
+               Expr.jnz (Arg.var p_16)
+                 (ccE64 (OpCode.add (Ty.bits 64)) (Arg.var p.snd.fst) (Arg.imm 3) fun p_17 =>
+                  ccIdxBase pArena p_17 p_i.fst fun p_18 =>
+                  Expr.load (Ty.bits 32) (Arg.var p_18) fun ld_lit =>
+                  Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
+                    ccE32 (OpCode.add (Ty.bits 32)) (Arg.var p_i.fst) (Arg.imm 1) fun p_19 =>
+                    Expr.jump Js_i.fst (Arg.var p_19, ())) Blocks.nil) fun Js_ic =>
+                  ccZext (Arg.var ld_lit) fun p_20 => ccArr4 pWs1 p_20 fun p_21 =>
+                  Expr.load (Ty.bits 32) (Arg.var p_21) fun ld_cnt =>
+                  ccCmp32 .ult (Arg.var ld_cnt) (Arg.imm 4294967295) fun p_22 =>
+                  Expr.jnz (Arg.var p_22)
+                    (ccZext (Arg.var ld_lit) fun q1 => ccArr4 pWs1 q1 fun q2 =>
+                     ccZext (Arg.var ld_lit) fun q3 => ccArr4 pWs1 q3 fun q4 =>
+                     Expr.load (Ty.bits 32) (Arg.var q4) fun ld_old =>
+                     ccE32 (OpCode.add (Ty.bits 32)) (Arg.var ld_old) (Arg.imm 1) fun q5 =>
+                     Expr.store (Arg.var q5) (Arg.var q2) (Expr.jump Js_ic.fst ()))
+                    (Expr.jump Js_ic.fst ()))
+                 (ccE64 (OpCode.add (Ty.bits 64)) (Arg.var p.fst) (Arg.imm 1) fun p_23 =>
+                  Expr.jump Js_c.fst (Arg.var p_23, ()))) Blocks.nil)
+              fun Js_i => Expr.jump Js_i.fst (Arg.imm 0, ()))
              (Expr.jump Js_c.fst (Arg.var p.fst, ())))
            (Expr.jump Js_c.fst (Arg.var p.fst, ())))
          (Expr.jump Js_c.fst (Arg.var p.fst, ())))
@@ -986,7 +963,7 @@ public abbrev ccTrunc64_32 {V : Ty → Type} {L : List Ty → Type} {rs : List T
   fun Js => Expr.jump Js.fst (Arg.imm 0, Arg.imm 0, ())
 
 @[expose] public def connClauseEligAst {V : Ty → Type} {Cont : List Ty → Type}
-    (pAr pVal pTm pWs1 : V (Ty.bits 64)) (c : V (Ty.bits 64)) (sz : V (Ty.bits 32))
+    (pAr _pVal pTm pWs1 : V (Ty.bits 64)) (c : V (Ty.bits 64)) (sz : V (Ty.bits 32))
     (cont : Tup V [Ty.bool, Ty.bits 32] → Expr V Cont []) : Expr V Cont [] :=
   Expr.group (sig := [[Ty.bool, Ty.bits 32]]) (fun _ => Blocks.cons cont Blocks.nil) fun Js =>
   Expr.group (sig := [[Ty.bits 32]]) (fun Js_k => Blocks.cons (fun pk =>
@@ -995,25 +972,17 @@ public abbrev ccTrunc64_32 {V : Ty → Type} {L : List Ty → Type} {rs : List T
        ccZext (Arg.var pk.fst) fun k64 =>
        ccE64 (OpCode.add (Ty.bits 64)) (Arg.var c3) (Arg.var k64) fun idx =>
        ccArr4 pAr idx fun pa => Expr.load (Ty.bits 32) (Arg.var pa) fun lit =>
-       ccZext (Arg.var lit) fun lit64 =>
-       ccE64 (OpCode.add (Ty.bits 64)) (Arg.var pVal) (Arg.var lit64) fun pv =>
-       Expr.load (Ty.bits 8) (Arg.var pv) fun v8 =>
-       ccTrunc32_8 (Arg.imm 0) fun z8 =>
-       ccSext8_32 (Arg.var v8) fun v32 =>
-       ccSext8_32 (Arg.var z8) fun z32 =>
-       ccCmp32 .sgt (Arg.var v32) (Arg.var z32) fun bpos => Expr.jnz (Arg.var bpos)
+       ccZext (Arg.var lit) fun lit64b =>
+       ccArr4 pTm lit64b fun ptm => Expr.load (Ty.bits 32) (Arg.var ptm) fun tm =>
+       ccZext (Arg.var tm) fun tm64 =>
+       ccZext (Arg.var lit) fun lit64c =>
+       ccArr4 pWs1 lit64c fun pws1 => Expr.load (Ty.bits 32) (Arg.var pws1) fun ws1 =>
+       ccZext (Arg.var ws1) fun ws1_64 =>
+       ccE64 (OpCode.add (Ty.bits 64)) (Arg.var tm64) (Arg.var ws1_64) fun deg =>
+       ccCmp64 .ult (Arg.var deg) (Arg.imm 2) fun bdeg => Expr.jnz (Arg.var bdeg)
          (Expr.jump Js.fst (Arg.imm false, Arg.var pk.fst, ()))
-         (ccZext (Arg.var lit) fun lit64b =>
-          ccArr4 pTm lit64b fun ptm => Expr.load (Ty.bits 32) (Arg.var ptm) fun tm =>
-          ccZext (Arg.var tm) fun tm64 =>
-          ccZext (Arg.var lit) fun lit64c =>
-          ccArr4 pWs1 lit64c fun pws1 => Expr.load (Ty.bits 32) (Arg.var pws1) fun ws1 =>
-          ccZext (Arg.var ws1) fun ws1_64 =>
-          ccE64 (OpCode.add (Ty.bits 64)) (Arg.var tm64) (Arg.var ws1_64) fun deg =>
-          ccCmp64 .ult (Arg.var deg) (Arg.imm 2) fun bdeg => Expr.jnz (Arg.var bdeg)
-            (Expr.jump Js.fst (Arg.imm false, Arg.var pk.fst, ()))
-            (ccE32 (OpCode.add (Ty.bits 32)) (Arg.var pk.fst) (Arg.imm 1) fun kn =>
-             Expr.jump Js_k.fst (Arg.var kn, ()))))
+         (ccE32 (OpCode.add (Ty.bits 32)) (Arg.var pk.fst) (Arg.imm 1) fun kn =>
+          Expr.jump Js_k.fst (Arg.var kn, ())))
       (Expr.jump Js.fst (Arg.imm true, Arg.var pk.fst, ()))) Blocks.nil)
   fun Js_k => Expr.jump Js_k.fst (Arg.imm 0, ())
 

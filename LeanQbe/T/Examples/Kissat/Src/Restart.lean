@@ -67,10 +67,13 @@ u64 kissat_restarting(FullHdr *h) {
     u64 one = 0x3FF0000000000000ULL;
     u64 fdiv = (fe == 0ULL) ? one : f64u_sub(one, fe);
     u64 sdiv = (se == 0ULL) ? one : f64u_sub(one, se);
-    if (fdiv == 0ULL || sdiv == 0ULL) { return 0ULL; }
-    u64 lhs = f64u_mul(f64u_mul(margin, sb), fdiv);
-    u64 rhs = f64u_mul(fb, sdiv);
-    fire = (lhs <= rhs);
+    if (fdiv == 0ULL || sdiv == 0ULL) {
+      fire = (sdiv == 0ULL || sb == 0ULL);
+    } else {
+      u64 lhs = f64u_mul(f64u_mul(margin, sb), fdiv);
+      u64 rhs = f64u_mul(fb, sdiv);
+      fire = (lhs <= rhs);
+    }
   }
   if (fire) {
     u64 rst = (h->restarts < 1000000000000ULL) ? (h->restarts + 1ULL) : 1000000000000ULL;

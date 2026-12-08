@@ -475,8 +475,7 @@ private theorem ifv_mark_tail_wp {Γ : Env}
           .let_ (Op.mk (.add i64) (Arg.var h.flags, Arg.var p_10.fst, ())) fun p_11 =>
             .let_ (Op.mk (.or i32) (Arg.imm 1, Arg.imm 8, ())) fun p_12 =>
               .let_ (Op.mk (.or i32) (Arg.var p_12.fst, Arg.imm 16, ())) fun p_13 =>
-                .let_ (Op.mk (.or i32) (Arg.var p_13.fst, Arg.imm 1024, ())) fun p_14 =>
-                  .store (Arg.var p_14.fst) (Arg.var p_11.fst)
+                .store (Arg.var p_13.fst) (Arg.var p_11.fst)
                     (.let_ (Op.mk (.shl i32) (Arg.var fv, Arg.imm 1, ())) fun p_15 =>
                       .call "kissat_mark_added_literal" (as := [i64, i32]) (bs := [])
                         (Arg.var p, Arg.var p_15.fst, ()) fun _ =>
@@ -603,25 +602,25 @@ private theorem ifv_mark_tail_wp {Γ : Env}
       sym =>
         fsteps_nogrp
         ftactic =>
-          let gu1_val := if ((a.fl.set fv.toNat 1049#32)[(fv <<< 1).toNat / 2]?.getD 0#32 &&&
+          let gu1_val := if ((a.fl.set fv.toNat 25#32)[(fv <<< 1).toNat / 2]?.getD 0#32 &&&
               if ¬fv <<< 1 &&& 1#32 = 0#32 then 64#32 else 32#32) = 0#32
             then extSet64List a.gu 24 (extGet64Val a.gu 24 + 1#64) else a.gu
           have l_gu_val : gu1_val.length = 64 := by
             dsimp only [gu1_val]
-            by_cases hc : ((a.fl.set fv.toNat 1049#32)[(fv <<< 1).toNat / 2]?.getD 0#32 &&&
+            by_cases hc : ((a.fl.set fv.toNat 25#32)[(fv <<< 1).toNat / 2]?.getD 0#32 &&&
                 if ¬fv <<< 1 &&& 1#32 = 0#32 then 64#32 else 32#32) = 0#32
             · simp only [hc, ↓reduceIte, extSet64List, List.length_set, hgu]
             · simp only [hc, ↓reduceIte, hgu]
           have l_gu23_val : gu1_val[23]? = a.gu[23]? := by
             dsimp only [gu1_val]
-            by_cases hc : ((a.fl.set fv.toNat 1049#32)[(fv <<< 1).toNat / 2]?.getD 0#32 &&&
+            by_cases hc : ((a.fl.set fv.toNat 25#32)[(fv <<< 1).toNat / 2]?.getD 0#32 &&&
                 if ¬fv <<< 1 &&& 1#32 = 0#32 then 64#32 else 32#32) = 0#32
             · simp only [hc, ↓reduceIte, extSet64List]
               flist
             · simp only [hc, ↓reduceIte]
           rename_i pk_fl h_fl _ pk_qp h_qp _ hm_fin
           generalize h_gu1_eq :
-              (if ((a.fl.set fv.toNat 1049#32)[(fv <<< 1).toNat / 2]?.getD 0#32 &&&
+              (if ((a.fl.set fv.toNat 25#32)[(fv <<< 1).toNat / 2]?.getD 0#32 &&&
                   if ¬fv <<< 1 &&& 1#32 = 0#32 then 64#32 else 32#32) = 0#32
                 then extSet64List a.gu 24 (extGet64Val a.gu 24 + 1#64) else a.gu) = gu1 at hm_fin
           have l_gu : gu1.length = 64 := h_gu1_eq ▸ l_gu_val

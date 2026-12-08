@@ -336,11 +336,11 @@ branch, parameterized by `(hp, initial, dt, saved_prob, J_t)`. -/
 
 @[expose] public def probeAfterTailGroup (hp : BitVec 64) (initial : Bool)
     (dt saved_prob : BitVec 64) (J_t : Cont []) : Expr Val Cont [i64] :=
-  let e0 := eCall64 dt
-    (eGrpHead0 probeCommonDummyCont0 (kissat_probe_body Val Cont (hp, initial, PUnit.unit)))
+  let e_pre := eSkipStore (eSkipLet (eLd64 saved_prob (eSkipLet
+    (kissat_probe_body Val Cont (hp, initial, PUnit.unit)))))
+  let e0 := eCall64 dt (eGrpHead0 probeCommonDummyCont0 e_pre)
   let e1 := eSkipStore (eSkipLet (eSkipLet (eLd64 0#64 (eSkipLet e0))))
-  let e2 := eSkipStore (eSkipLet (eLd64 saved_prob (eSkipLet e1)))
-  eGrpBody0 J_t e2
+  eGrpBody0 J_t e1
 
 @[expose] public def probeInitBranchExpr (hp dt saved_prob : BitVec 64) (J_t : Cont []) :
     Expr Val Cont [i64] :=
@@ -382,235 +382,273 @@ public theorem wp_probe_shell (Γ : Env) (F : ProbeExtraFrame)
         wp Γ Q X (probeLoopBranchExpr hp dt h0.probing J_t) m2) :
     Func.wp Γ kissat_probe_body (hp, initial, PUnit.unit) m Q X := by
   unfold Func.wp kissat_probe_body
-  refine wp_join_group (ts := [])
-    (fun _ m_en => ∃ h_en ext_en vs_en, h_en.probing = h0.probing ∧
-      ProbeSpState F0 hp h0 h_en ext_en vs_en ∧
-      (ProbeMem hp h_en ext_en vs_en ⋆ F hp h_en ⋆ R) m_en) ?_ ?_
-  · rintro _ ⟨⟩ m_en ⟨h_en, ext_en, vs_en, hpr_en, hs_en, hm_en⟩
-    rw [Blocks.get_here]
-    sym =>
-      fsteps_nogrp
-      · ftactic => {
-          refine wp_call_of_spec _ _ ?_
-          dsimp only [LeanQbe.T.vals, Arg.val]
-          apply deps.probeDt
-          refine ⟨h_en, ext_en, vs_en, R, hs_en.m6, hs_en.bounds, hs_en.lens, hm_en, ?_⟩
-          rintro ⟨dt, ⟨⟩⟩ h_d ext1 vs_d m1 hm6_1 hv_d hc_d hb_d hl_d hfu_d hpr_d hca_d hm1
-          have hs_d : ProbeSpState F0 hp h0 h_d ext1 vs_d :=
-            probeSpState_of_core hm6_1 hv_d hc_d hb_d hl_d hfu_d hca_d hs_en
-          have hpr_d0 : h_d.probing = h0.probing := hpr_d.trans hpr_en
-          have hm1' : (Eq (h_d.At hp) ⋆ array64 (hp - 2304#64) ext1 ⋆
-              ArrSet h_d probeArrs vs_d ⋆ swpSchedRegion h_d ⋆ F hp h_d ⋆ R) m1 := by
-            unfold ProbeMem at hm1; framecalc using hm1
-          clear hm1
+  have hs0 : ProbeSpState F0 hp h0 h0 ext0 vs0 :=
+    ⟨hm60, rfl, hb0, hl0, hsp0, Nat.le_refl _⟩
+  have hm0_unp : (Eq (h0.At hp) ⋆ array64 (hp - 2304#64) ext0 ⋆
+      ArrSet h0 probeArrs vs0 ⋆ swpSchedRegion h0 ⋆ F hp h0 ⋆ R) m := by
+    unfold ProbeMem at hm0; framecalc using hm0
+  sym =>
+    fsteps_nogrp
+    · ftactic => {
+        rename_i m_p0 hm_p0
+        let h_p0 := h0.set_probing 1#64
+        have hfr_p0 : DenseHdrFrame h0 h_p0 := denseHdrFrame_set_probing h0 1#64
+        have hm_p0' : (ProbeMem hp h_p0 ext0 vs0 ⋆ F hp h_p0 ⋆ R) m_p0 :=
+          probeMem_set_hdr_of_frame hF hfr_p0 hm_p0
+        clear hm_p0 hm0_unp hm0
+        have hs_p0 : ProbeSpState F0 hp h0 h_p0 ext0 vs0 :=
+          probeSpState_set_probing 1#64 hs0
+        refine wp_join_group (ts := [])
+          (fun _ m_en => ∃ h_en ext_en vs_en,
+            ProbeSpState F0 hp h0 h_en ext_en vs_en ∧
+            (ProbeMem hp h_en ext_en vs_en ⋆ F hp h_en ⋆ R) m_en) ?_ ?_
+        · rintro _ ⟨⟩ m_en ⟨h_en, ext_en, vs_en, hs_en, hm_en⟩
+          rw [Blocks.get_here]
           sym =>
             fsteps_nogrp
             · ftactic => {
-                rename_i m_s hm_s
-                let h1 := h_d.set_probings (h_d.probings + 1#64)
-                let h2 := h1.set_probing 1#64
-                have hfrd2 : DenseHdrFrame h_d h2 :=
-                  (denseHdrFrame_set_probings h_d _).trans (denseHdrFrame_set_probing h1 1#64)
-                have hm2 : (ProbeMem hp h2 ext1 vs_d ⋆ F hp h2 ⋆ R) m_s :=
-                  probeMem_set_hdr_of_frame hF hfrd2 hm_s
-                clear hm_s hm1'
-                have hs2 : ProbeSpState F0 hp h0 h2 ext1 vs_d :=
-                  probeSpState_set_probing 1#64
-                    (probeSpState_set_probings (h_d.probings + 1#64) hs_d)
-                refine wp_join_group (ts := [])
-                  (fun _ m_t => ∃ h_t ext_t vs_t,
-                    ProbeSpState F0 hp h0 h_t ext_t vs_t ∧
-                    (ProbeMem hp h_t ext_t vs_t ⋆ F hp h_t ⋆ R) m_t) ?_ ?_
-                · rintro _ ⟨⟩ m_t ⟨h_t, ext_t, vs_t, hs_t, hm_t⟩
-                  rw [Blocks.get_here]
-                  refine wp_join_group (ts := [])
-                    (fun _ m_fl => ∃ h_fl ext_fl vs_fl,
-                      ProbeSpState F0 hp h0 h_fl ext_fl vs_fl ∧
-                      (ProbeMem hp h_fl ext_fl vs_fl ⋆ F hp h_fl ⋆ R) m_fl) ?_ ?_
-                  · rintro _ ⟨⟩ m_fl ⟨h_fl, ext_fl, vs_fl, hs_fl, hm_fl⟩
-                    rw [Blocks.get_here]
-                    refine wp_probe_classify deps.classify hs_fl hm_fl rfl ?_
-                    intro h_c ext_c vs_c m_c hs_c hm_c
-                    refine wp_join_group (ts := [])
-                      (fun _ m_e => ∃ h_e ext_e vs_e,
-                        ProbeSpState F0 hp h0 h_e ext_e vs_e ∧
-                        (ProbeMem hp h_e ext_e vs_e ⋆ F hp h_e ⋆ R) m_e) ?_ ?_
-                    · rintro _ ⟨⟩ m_e ⟨h_e, ext_e, vs_e, hs_e, hm_e⟩
-                      rw [Blocks.get_here]
-                      have hm_e' : (Eq (h_e.At hp) ⋆ array64 (hp - 2304#64) ext_e ⋆
-                          ArrSet h_e probeArrs vs_e ⋆ swpSchedRegion h_e ⋆ F hp h_e ⋆ R) m_e := by
-                        unfold ProbeMem at hm_e; framecalc using hm_e
-                      clear hm_e
-                      sym =>
-                        fsteps_nogrp
-                        · ftactic => {
-                            rename_i m_s2 hm_s2
-                            let h_f := h_e.set_probing h_d.probing
-                            have hfr_e : DenseHdrFrame h_e h_f :=
-                              denseHdrFrame_set_probing h_e h_d.probing
-                            have hm_f : (ProbeMem hp h_f ext_e vs_e ⋆ F hp h_f ⋆ R) m_s2 :=
-                              probeMem_set_hdr_of_frame hF hfr_e hm_s2
-                            clear hm_s2 hm_e'
-                            have hs_f := probeSpState_set_probing h_d.probing hs_e
-                            exact wp_probe_finish_ret1 deps.setWm (by decide) hQ hs_f hm_f
-                              rfl rfl rfl rfl rfl
-                          }
-                    · intro J_e hJ_e
-                      have hm_c' : (Eq (h_c.At hp) ⋆ array64 (hp - 2304#64) ext_c ⋆
-                          ArrSet h_c probeArrs vs_c ⋆ swpSchedRegion h_c ⋆ F hp h_c ⋆ R) m_c := by
-                        unfold ProbeMem at hm_c; framecalc using hm_c
-                      sym =>
-                        fsteps_nogrp
-                        · ftactic => {
-                            clear hm_c'
-                            exact ⟨h_c, ext_c, vs_c, hs_c, hm_c⟩
-                          }
-                        · ftactic => {
-                            refine wp_call_of_spec _ _ ?_
-                            dsimp only [LeanQbe.T.vals, Arg.val]
-                            apply deps.nlogpown
-                            intro _
-                            sym => fsteps_nogrp; ftactic => {
-                              refine wp_call_of_spec _ _ ?_
-                              dsimp only [LeanQbe.T.vals, Arg.val]
-                              apply deps.f64Mul
-                              intro _
-                              sym => fsteps_nogrp; ftactic => {
-                                refine wp_call_of_spec _ _ ?_
-                                dsimp only [LeanQbe.T.vals, Arg.val]
-                                apply deps.f64ToU64
-                                intro _
-                                sym => fsteps_nogrp; ftactic => {
+                refine wp_call_of_spec _ _ ?_
+                dsimp only [LeanQbe.T.vals, Arg.val]
+                apply deps.probeDt
+                refine ⟨h_en, ext_en, vs_en, R, hs_en.m6, hs_en.bounds, hs_en.lens, hm_en, ?_⟩
+                rintro ⟨dt, ⟨⟩⟩ h_d ext1 vs_d m1 hm6_1 hv_d hc_d hb_d hl_d hfu_d _hpr_d hca_d hm1
+                have hs_d : ProbeSpState F0 hp h0 h_d ext1 vs_d :=
+                  probeSpState_of_core hm6_1 hv_d hc_d hb_d hl_d hfu_d hca_d hs_en
+                have hm1' : (Eq (h_d.At hp) ⋆ array64 (hp - 2304#64) ext1 ⋆
+                    ArrSet h_d probeArrs vs_d ⋆ swpSchedRegion h_d ⋆ F hp h_d ⋆ R) m1 := by
+                  unfold ProbeMem at hm1; framecalc using hm1
+                clear hm1
+                sym =>
+                  fsteps_nogrp
+                  · ftactic => {
+                      rename_i m_s hm_s
+                      let h2 := h_d.set_probings (h_d.probings + 1#64)
+                      have hfrd2 : DenseHdrFrame h_d h2 := denseHdrFrame_set_probings h_d _
+                      have hm2 : (ProbeMem hp h2 ext1 vs_d ⋆ F hp h2 ⋆ R) m_s :=
+                        probeMem_set_hdr_of_frame hF hfrd2 hm_s
+                      clear hm_s hm1'
+                      have hs2 : ProbeSpState F0 hp h0 h2 ext1 vs_d :=
+                        probeSpState_set_probings (h_d.probings + 1#64) hs_d
+                      refine wp_join_group (ts := [])
+                        (fun _ m_t => ∃ h_t ext_t vs_t,
+                          ProbeSpState F0 hp h0 h_t ext_t vs_t ∧
+                          (ProbeMem hp h_t ext_t vs_t ⋆ F hp h_t ⋆ R) m_t) ?_ ?_
+                      · rintro _ ⟨⟩ m_t ⟨h_t, ext_t, vs_t, hs_t, hm_t⟩
+                        rw [Blocks.get_here]
+                        refine wp_join_group (ts := [])
+                          (fun _ m_fl => ∃ h_fl ext_fl vs_fl,
+                            ProbeSpState F0 hp h0 h_fl ext_fl vs_fl ∧
+                            (ProbeMem hp h_fl ext_fl vs_fl ⋆ F hp h_fl ⋆ R) m_fl) ?_ ?_
+                        · rintro _ ⟨⟩ m_fl ⟨h_fl, ext_fl, vs_fl, hs_fl, hm_fl⟩
+                          rw [Blocks.get_here]
+                          refine wp_probe_classify deps.classify hs_fl hm_fl rfl ?_
+                          intro h_c ext_c vs_c m_c hs_c hm_c
+                          refine wp_join_group (ts := [])
+                            (fun _ m_e => ∃ h_e ext_e vs_e,
+                              ProbeSpState F0 hp h0 h_e ext_e vs_e ∧
+                              (ProbeMem hp h_e ext_e vs_e ⋆ F hp h_e ⋆ R) m_e) ?_ ?_
+                          · rintro _ ⟨⟩ m_e ⟨h_e, ext_e, vs_e, hs_e, hm_e⟩
+                            rw [Blocks.get_here]
+                            have hm_e' : (Eq (h_e.At hp) ⋆ array64 (hp - 2304#64) ext_e ⋆
+                                ArrSet h_e probeArrs vs_e ⋆ swpSchedRegion h_e ⋆
+                                F hp h_e ⋆ R) m_e := by
+                              unfold ProbeMem at hm_e; framecalc using hm_e
+                            clear hm_e
+                            sym =>
+                              fsteps_nogrp
+                              · ftactic => {
+                                  rename_i m_s2 hm_s2
+                                  let h_f := h_e.set_probing h0.probing
+                                  have hfr_e : DenseHdrFrame h_e h_f :=
+                                    denseHdrFrame_set_probing h_e h0.probing
+                                  have hm_f : (ProbeMem hp h_f ext_e vs_e ⋆ F hp h_f ⋆ R) m_s2 :=
+                                    probeMem_set_hdr_of_frame hF hfr_e hm_s2
+                                  clear hm_s2 hm_e'
+                                  have hs_f := probeSpState_set_probing h0.probing hs_e
+                                  exact wp_probe_finish_ret1 deps.setWm (by decide) hQ hs_f hm_f
+                                    rfl rfl rfl rfl rfl
+                                }
+                          · intro J_e hJ_e
+                            have hm_c' : (Eq (h_c.At hp) ⋆ array64 (hp - 2304#64) ext_c ⋆
+                                ArrSet h_c probeArrs vs_c ⋆ swpSchedRegion h_c ⋆
+                                F hp h_c ⋆ R) m_c := by
+                              unfold ProbeMem at hm_c; framecalc using hm_c
+                            sym =>
+                              fsteps_nogrp
+                              · ftactic => {
+                                  clear hm_c'
+                                  exact ⟨h_c, ext_c, vs_c, hs_c, hm_c⟩
+                                }
+                              · ftactic => {
                                   refine wp_call_of_spec _ _ ?_
                                   dsimp only [LeanQbe.T.vals, Arg.val]
-                                  apply deps.scaleDeltaProbe
-                                  refine ⟨h_c, ext_c, vs_c, R, hs_c.m6, hs_c.bounds, hs_c.lens,
-                                    hm_c, ?_⟩
-                                  intro d_p
+                                  apply deps.nlogpown
+                                  intro _
                                   sym => fsteps_nogrp; ftactic => {
-                                    rename_i m_s3 hm_s3
-                                    let h_p := h_c.set_probe_limit (h_c.conflicts + d_p)
-                                    have hfr_p : DenseHdrFrame h_c h_p :=
-                                      denseHdrFrame_set_probe_limit h_c (h_c.conflicts + d_p)
-                                    have hm_p : (ProbeMem hp h_p ext_c vs_c ⋆ F hp h_p ⋆ R) m_s3 :=
-                                      probeMem_set_hdr_of_frame hF hfr_p hm_s3
-                                    clear hm_s3 hm_c' hm_c
-                                    have hs_p := probeSpState_set_probe_limit (h_c.conflicts + d_p)
-                                      hs_c
-                                    exact ⟨h_p, ext_c, vs_c, hs_p, hm_p⟩
+                                    refine wp_call_of_spec _ _ ?_
+                                    dsimp only [LeanQbe.T.vals, Arg.val]
+                                    apply deps.f64Mul
+                                    intro _
+                                    sym => fsteps_nogrp; ftactic => {
+                                      refine wp_call_of_spec _ _ ?_
+                                      dsimp only [LeanQbe.T.vals, Arg.val]
+                                      apply deps.f64ToU64
+                                      intro _
+                                      sym => fsteps_nogrp; ftactic => {
+                                        refine wp_call_of_spec _ _ ?_
+                                        dsimp only [LeanQbe.T.vals, Arg.val]
+                                        apply deps.scaleDeltaProbe
+                                        refine ⟨h_c, ext_c, vs_c, R, hs_c.m6, hs_c.bounds,
+                                          hs_c.lens, hm_c, ?_⟩
+                                        intro d_p
+                                        sym => fsteps_nogrp; ftactic => {
+                                          rename_i m_s3 hm_s3
+                                          let h_p := h_c.set_probe_limit (h_c.conflicts + d_p)
+                                          have hfr_p : DenseHdrFrame h_c h_p :=
+                                            denseHdrFrame_set_probe_limit h_c (h_c.conflicts + d_p)
+                                          have hm_p :
+                                              (ProbeMem hp h_p ext_c vs_c ⋆ F hp h_p ⋆ R) m_s3 :=
+                                            probeMem_set_hdr_of_frame hF hfr_p hm_s3
+                                          clear hm_s3 hm_c' hm_c
+                                          have hs_p :=
+                                            probeSpState_set_probe_limit (h_c.conflicts + d_p) hs_c
+                                          exact ⟨h_p, ext_c, vs_c, hs_p, hm_p⟩
+                                        }
+                                      }
+                                    }
                                   }
                                 }
-                              }
-                            }
-                          }
-                  · intro J_fl hJ_fl
-                    have hm_t' : (Eq (h_t.At hp) ⋆ array64 (hp - 2304#64) ext_t ⋆
-                        ArrSet h_t probeArrs vs_t ⋆ swpSchedRegion h_t ⋆ F hp h_t ⋆ R) m_t := by
-                      unfold ProbeMem at hm_t; framecalc using hm_t
-                    sym =>
-                      fsteps_nogrp
-                      · ftactic => {
-                          refine wp_join0 (fun m_j => m_j = m_t) ?_ ?_
-                          · intro _ m_j hm_j
-                            rcases hm_j.symm with rfl
-                            rw [Blocks.get_here]
-                            clear hm_t'
-                            refine wp_probe_flushTrail deps.flushTrail hs_t hm_t rfl ?_
-                            intro r_ft h_ft ext_ft vs_ft m_ft hm6_ft hcfg_ft hb_ft hl_ft hfl_ft
-                              hr_ft h20_ft hsp_ft _ hm_ft
-                            have hm_ft' : (Eq (h_ft.At hp) ⋆ array64 (hp - 2304#64) ext_ft ⋆
-                                ArrSet h_ft probeArrs vs_ft ⋆ swpSchedRegion h_ft ⋆
-                                F hp h_ft ⋆ R) m_ft := by
-                              unfold ProbeMem at hm_ft; framecalc using hm_ft
-                            sym =>
-                              fsteps_nogrp
-                              · ftactic => {
-                                  rename_i m_sft hm_sft
-                                  let h_fin := h_ft.set_probing h_d.probing
-                                  have hfr_ft := denseHdrFrame_set_probing h_ft h_d.probing
-                                  have hm_fin := probeMem_set_hdr_of_frame hF hfr_ft hm_sft
-                                  clear hm_sft hm_ft' hm_ft
-                                  exact wp_probe_finish_ret20_setProbing deps.setWm (by decide) hQ
-                                    hm6_ft hcfg_ft hb_ft hl_ft
-                                    hfl_ft (h20_ft (by assumption))
-                                    hm_fin rfl rfl rfl rfl rfl
-                                }
-                              · ftactic => {
-                                  clear hm_ft'
-                                  exact ⟨h_ft, ext_ft, vs_ft,
-                                    ⟨hm6_ft, hcfg_ft, hb_ft, hl_ft,
-                                      hsp_ft (by assumption), hfl_ft⟩,
-                                    hm_ft⟩
-                                }
-                          · intro J_ft hJ_ft
-                            sym =>
-                              fsteps_nogrp
-                              · ftactic => { clear hm_t'; exact rfl }
-                              · ftactic => { clear hm_t'; exact rfl }
-                              · ftactic => {
+                        · intro J_fl hJ_fl
+                          have hm_t' : (Eq (h_t.At hp) ⋆ array64 (hp - 2304#64) ext_t ⋆
+                              ArrSet h_t probeArrs vs_t ⋆ swpSchedRegion h_t ⋆
+                              F hp h_t ⋆ R) m_t := by
+                            unfold ProbeMem at hm_t; framecalc using hm_t
+                          sym =>
+                            fsteps_nogrp
+                            · ftactic => {
+                                refine wp_join0 (fun m_j => m_j = m_t) ?_ ?_
+                                · intro _ m_j hm_j
+                                  rcases hm_j.symm with rfl
+                                  rw [Blocks.get_here]
                                   clear hm_t'
-                                  exact ⟨h_t, ext_t, vs_t, hs_t, hm_t⟩
-                                }
-                        }
-                      · ftactic => {
-                          clear hm_t'
-                          exact ⟨h_t, ext_t, vs_t, hs_t, hm_t⟩
-                        }
-                      · ftactic => {
-                          clear hm_t'
-                          exact ⟨h_t, ext_t, vs_t, hs_t, hm_t⟩
-                        }
-                · intro J_t hJ_t
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic => {
-                        have hinit : initial = true := by assumption
-                        have hres := hInit hinit dt h2 ext1 vs_d m_s J_t hs2 hm2 hJ_t
-                        rw [hpr_d0]
-                        subst hinit; exact hres
-                      }
-                    · ftactic => {
-                        have hinit : initial = false := by assumption
-                        have hres := hLoop hinit dt h2 ext1 vs_d m_s J_t hs2 hm2 hJ_t
-                        rw [hpr_d0]
-                        subst hinit; exact hres
-                      }
-            }
-        }
-  · intro J_en hJ_en
-    have hs0 : ProbeSpState F0 hp h0 h0 ext0 vs0 :=
-      ⟨hm60, rfl, hb0, hl0, hsp0, Nat.le_refl _⟩
-    have hm0' : (Eq (h0.At hp) ⋆ array64 (hp - 2304#64) ext0 ⋆
-        ArrSet h0 probeArrs vs0 ⋆ swpSchedRegion h0 ⋆ F hp h0 ⋆ R) m := by
-      unfold ProbeMem at hm0; framecalc using hm0
-    refine wp_join0 (fun m_j => m_j = m) ?_ ?_
-    · intro _ m_j hm_j
-      rcases hm_j.symm with rfl
-      rw [Blocks.get_here]
-      clear hm0'
-      refine wp_probe_flushTrail deps.flushTrail hs0 hm0 rfl ?_
-      intro r_ft h_ft ext_ft vs_ft m_ft hm6_ft hcfg_ft hb_ft hl_ft hfl_ft
-        hr_ft h20_ft hsp_ft hpr_ft hm_ft
-      sym =>
-        fsteps_nogrp
-        · ftactic => {
-            exact hQ 20#64 h_ft ext_ft vs_ft m_ft hm6_ft hcfg_ft hb_ft hl_ft
-              hfl_ft (Or.inr rfl) (fun _ => h20_ft (by assumption))
-              (fun h => by cases h) hm_ft
-          }
-        · ftactic => {
-            exact ⟨h_ft, ext_ft, vs_ft, hpr_ft,
-              ⟨hm6_ft, hcfg_ft, hb_ft, hl_ft, hsp_ft (by assumption), hfl_ft⟩, hm_ft⟩
-          }
-    · intro J_f0 hJ_f0
-      sym =>
-        fsteps_nogrp
-        · ftactic => { clear hm0'; exact rfl }
-        · ftactic => { clear hm0'; exact rfl }
-        · ftactic => { clear hm0'; exact rfl }
-        · ftactic => {
-            clear hm0'
-            exact ⟨h0, ext0, vs0, rfl, hs0, hm0⟩
-          }
+                                  refine wp_probe_flushTrail deps.flushTrail hs_t hm_t rfl ?_
+                                  intro r_ft h_ft ext_ft vs_ft m_ft hm6_ft hcfg_ft hb_ft hl_ft
+                                    hfl_ft hr_ft h20_ft hsp_ft _ hm_ft
+                                  have hm_ft' : (Eq (h_ft.At hp) ⋆ array64 (hp - 2304#64) ext_ft ⋆
+                                      ArrSet h_ft probeArrs vs_ft ⋆ swpSchedRegion h_ft ⋆
+                                      F hp h_ft ⋆ R) m_ft := by
+                                    unfold ProbeMem at hm_ft; framecalc using hm_ft
+                                  sym =>
+                                    fsteps_nogrp
+                                    · ftactic => {
+                                        rename_i m_sft hm_sft
+                                        let h_fin := h_ft.set_probing h0.probing
+                                        have hfr_ft := denseHdrFrame_set_probing h_ft h0.probing
+                                        have hm_fin := probeMem_set_hdr_of_frame hF hfr_ft hm_sft
+                                        clear hm_sft hm_ft' hm_ft
+                                        exact wp_probe_finish_ret20_setProbing deps.setWm
+                                          (by decide) hQ hm6_ft hcfg_ft hb_ft hl_ft
+                                          hfl_ft (h20_ft (by assumption))
+                                          hm_fin rfl rfl rfl rfl rfl
+                                      }
+                                    · ftactic => {
+                                        clear hm_ft'
+                                        exact ⟨h_ft, ext_ft, vs_ft,
+                                          ⟨hm6_ft, hcfg_ft, hb_ft, hl_ft,
+                                            hsp_ft (by assumption), hfl_ft⟩,
+                                          hm_ft⟩
+                                      }
+                                · intro J_ft hJ_ft
+                                  sym =>
+                                    fsteps_nogrp
+                                    · ftactic => { clear hm_t'; exact rfl }
+                                    · ftactic => { clear hm_t'; exact rfl }
+                                    · ftactic => {
+                                        clear hm_t'
+                                        exact ⟨h_t, ext_t, vs_t, hs_t, hm_t⟩
+                                      }
+                              }
+                            · ftactic => {
+                                clear hm_t'
+                                exact ⟨h_t, ext_t, vs_t, hs_t, hm_t⟩
+                              }
+                            · ftactic => {
+                                clear hm_t'
+                                exact ⟨h_t, ext_t, vs_t, hs_t, hm_t⟩
+                              }
+                      · intro J_t hJ_t
+                        sym =>
+                          fsteps_nogrp
+                          · ftactic => {
+                              have hinit : initial = true := by assumption
+                              have hres := hInit hinit dt h2 ext1 vs_d m_s J_t hs2 hm2 hJ_t
+                              subst hinit; exact hres
+                            }
+                          · ftactic => {
+                              have hinit : initial = false := by assumption
+                              have hres := hLoop hinit dt h2 ext1 vs_d m_s J_t hs2 hm2 hJ_t
+                              subst hinit; exact hres
+                            }
+                  }
+              }
+        · intro J_en hJ_en
+          have hm_p0_unp : (Eq (h_p0.At hp) ⋆ array64 (hp - 2304#64) ext0 ⋆
+              ArrSet h_p0 probeArrs vs0 ⋆ swpSchedRegion h_p0 ⋆ F hp h_p0 ⋆ R) m_p0 := by
+            unfold ProbeMem at hm_p0'; framecalc using hm_p0'
+          refine wp_join0 (fun m_j => m_j = m_p0) ?_ ?_
+          · intro _ m_j hm_j
+            rcases hm_j.symm with rfl
+            rw [Blocks.get_here]
+            clear hm_p0_unp
+            refine wp_probe_flushTrail deps.flushTrail hs_p0 hm_p0' rfl ?_
+            intro r_ft h_ft ext_ft vs_ft m_ft hm6_ft hcfg_ft hb_ft hl_ft hfl_ft
+              hr_ft h20_ft hsp_ft _hpr_ft hm_ft
+            have hm_ft' : (Eq (h_ft.At hp) ⋆ array64 (hp - 2304#64) ext_ft ⋆
+                ArrSet h_ft probeArrs vs_ft ⋆ swpSchedRegion h_ft ⋆ F hp h_ft ⋆ R) m_ft := by
+              unfold ProbeMem at hm_ft; framecalc using hm_ft
+            sym =>
+              fsteps_nogrp
+              · ftactic => {
+                  rename_i m_s0 hm_s0
+                  let h_fin := h_ft.set_probing h0.probing
+                  have hfr_ft := denseHdrFrame_set_probing h_ft h0.probing
+                  have hm_fin := probeMem_set_hdr_of_frame hF hfr_ft hm_s0
+                  clear hm_s0 hm_ft' hm_ft
+                  have hb_fin : ProbeHdrBounds h_fin :=
+                    { dense :=
+                        { max_vars_lt := hb_ft.dense.max_vars_lt
+                          arena_cap_lt := hb_ft.dense.arena_cap_lt
+                          wcap_lt := hb_ft.dense.wcap_lt
+                          cur_vars_le := hb_ft.dense.cur_vars_le
+                          arena_len_le := hb_ft.dense.arena_len_le
+                          wlen_le := hb_ft.dense.wlen_le
+                          trail_end_le := hb_ft.dense.trail_end_le
+                          propagated_le := hb_ft.dense.propagated_le }
+                      caps := ⟨hb_ft.caps.delayed_cap_lt, hb_ft.caps.scratch_cap_lt⟩
+                      tmp_len_le := hb_ft.tmp_len_le
+                      min_clr_len_le := hb_ft.min_clr_len_le
+                      extend_cap_lt := hb_ft.extend_cap_lt
+                      red_cap_lt := hb_ft.red_cap_lt
+                      extend_len_le := hb_ft.extend_len_le }
+                  exact hQ 20#64 h_fin ext_ft vs_ft m_s0 hm6_ft hcfg_ft hb_fin
+                    (fun a ha => hl_ft a ha) hfl_ft (Or.inr rfl)
+                    (fun _ => h20_ft (by assumption)) (fun h => by cases h) hm_fin
+                }
+              · ftactic => {
+                  clear hm_ft'
+                  exact ⟨h_ft, ext_ft, vs_ft,
+                    ⟨hm6_ft, hcfg_ft, hb_ft, hl_ft, hsp_ft (by assumption), hfl_ft⟩, hm_ft⟩
+                }
+          · intro J_f0 hJ_f0
+            sym =>
+              fsteps_nogrp
+              · ftactic => { clear hm_p0_unp; exact rfl }
+              · ftactic => { clear hm_p0_unp; exact rfl }
+              · ftactic => { clear hm_p0_unp; exact rfl }
+              · ftactic => {
+                  clear hm_p0_unp
+                  exact ⟨h_p0, ext0, vs0, hs_p0, hm_p0'⟩
+                }
+      }
 
 end LeanQbe.T.Examples.Kissat.Proofs.Probe
