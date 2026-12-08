@@ -17,6 +17,7 @@ public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_rd32
 public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_wr8
 public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_wr16
 public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_wr32
+import LeanQbe.T.Wasm.ContractFrame
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.FrameCalcExt.StateLens
 meta import LeanQbe.T.Logic.FrameCalcExt.StateLens
@@ -239,14 +240,14 @@ private theorem sls_call_export_phase {Γ : Env}
       "vibesat_sls_export_vsl1" (Arg.var hp, Arg.var memBase, Arg.var memLen, ()) k) m := by
   have hLenLeCap := hm.1
   obtain ⟨_, wmem1, hwmem1, hm_b1⟩ :=
-    FC.SliceCarve.wasmMemInv_carve_bytes (off := 0) (len := memLen.toNat) (by omega) hm
+    wasmMemInv_carve_bytes (off := 0) (len := memLen.toNat) (by omega) hm
   rw [BitVec.add_zero] at hm_b1
   have hml_lt : memLen.toNat < 2 ^ 32 := by omega
   sym =>
     fcall! hExp using hm_b1
     ftactic =>
       exact hk _ _ _ _
-        (FC.SliceCarve.wasmMemInv_merge_bytes (off := 0) (len := memLen.toNat)
+        (wasmMemInv_merge_bytes (off := 0) (len := memLen.toNat)
           hLenLeCap (by omega) ‹_ = memLen.toNat›
           (by rw [BitVec.add_zero]; fcarve for slsExportArrs; framecalc))
 
@@ -273,14 +274,14 @@ private theorem sls_call_apply_phase {Γ : Env}
       k) m2 := by
   have hLenLeCap' := hm2.1
   obtain ⟨_, wmem2, hwmem2, hm_b2⟩ :=
-    FC.SliceCarve.wasmMemInv_carve_bytes (off := 0) (len := memLen'.toNat) (by omega) hm2
+    wasmMemInv_carve_bytes (off := 0) (len := memLen'.toNat) (by omega) hm2
   rw [BitVec.add_zero] at hm_b2
   have hml_lt' : memLen'.toNat < 2 ^ 32 := by omega
   sym =>
     fcall! hApp using hm_b2
     ftactic =>
       exact hk _ _ _ _ _ _ ‹_› ‹_› ‹_› ‹_› ‹_›
-        (FC.SliceCarve.wasmMemInv_merge_bytes (off := 0) (len := memLen'.toNat)
+        (wasmMemInv_merge_bytes (off := 0) (len := memLen'.toNat)
           hLenLeCap' (by omega) hwmem2
           (by rw [BitVec.add_zero]; framecalc))
 
