@@ -736,9 +736,9 @@ public theorem uintPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List T
           | some bv =>
             dsimp only
             first
-            | simpa [hwa, hwb] using
-                huintPrimWp_pure_elim (r := Word.i8 (if (av == bv) then 1#8 else 0#8))
-                  (by simp [uintPure?, hwa, hwb]) hwp
+            | exact huintPrimWp_pure_elim
+                (r := Word.i8 (if CmpOp.eq.evalBits av bv then 1#8 else 0#8))
+                (by simp [uintPure?, hwa, hwb, CmpOp.evalBits]) hwp
             | exact huintPrimWp_pure_elim
                 (r := Word.i8 (if CmpOp.ult.evalBits av bv then 1#8 else 0#8))
                 (by simp [uintPure?, hwa, hwb, CmpOp.evalBits, BitVec.ult, BitVec.lt_def]) hwp

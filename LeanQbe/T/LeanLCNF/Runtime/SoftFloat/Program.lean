@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Flat
 public import LeanQbe.T.Module
 public import LeanQbe.T.Frontend.C0
+public import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.FlatLemmas
 meta import LeanQbe.T.Frontend.C0
 
