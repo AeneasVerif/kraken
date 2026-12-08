@@ -1,6 +1,6 @@
 # Contributing
 
-See [Guidelines.md](Guidelines.md) for coding, semantics design, proof, testing,
+See [GUIDELINES.md](GUIDELINES.md) for coding, semantics design, proof, testing,
 and PR standards.
 
 ## Pull request reviews
@@ -20,7 +20,7 @@ and PR standards.
 ## Reviewing semantics
 
 All changes to semantics should follow the
-[semantics design guidelines](Guidelines.md#semantics) and be thoroughly checked
+[semantics design guidelines](GUIDELINES.md#semantics) and be thoroughly checked
 against the
 [Intel SDM](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html)
 ([online preview](https://intel.github.io/SDM/sdm.html))

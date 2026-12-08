@@ -152,8 +152,8 @@ def genSeed : GenM String := do
   -- otherwise see only zeros.
   return s!"{movabs}\nmovq {r}, -16(%rsp)\nmovq {r}, -8(%rsp)\nmovups -16(%rsp), %xmm{← nextNat 16}"
 
--- APX is excluded because the hardware lacks it (e.g. `imul %edx, %r12d, %edi`), AVX-512 because
--- the harness only observes ymm0-15.
+-- APX and AVX-512 are excluded because the native host/CI runner used by `fuzz_x64.py` may lack
+-- them (e.g. `imul %edx, %r12d, %edi`).
 def fuzzConfig : FuzzConfig MachineData StatusFlags StateSummary where
   initData := initData
   getStatus := (·.status)

@@ -66,7 +66,7 @@ Excluded
 Kraken models assembly rather than machine encodings and may accept unencodable
 instructions, as long as every program that *does* assemble for real x64
 hardware satisfies its proven specification. See
-[Guidelines.md](Guidelines.md#semantics) for the design rules and examples, and
+[GUIDELINES.md](GUIDELINES.md#semantics) for the design rules and examples, and
 [CONTRIBUTING.md](CONTRIBUTING.md#reviewing-semantics) for the semantics review
 checklist.
 
