@@ -8,7 +8,6 @@ public import LeanQbe.T.Examples.Vibesat.Xor.Program
 public import LeanQbe.T.Examples.Vibesat.Xor.TheoryProofs
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.C0Step
 
 /-!
 # `Vibesat.Xor.Proofs1`: FrameCalc WP Proofs for `VXG2` Leaf & Subsumption-Tolerant Slot Primitives

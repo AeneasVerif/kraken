@@ -9,7 +9,7 @@ import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.FrameCalc.Std.SliceCarve
 
 /-!
 # `Vibesat.Xor.ProofsBase`: Shared Pure, BitVec, Gauss-Entailment & Workspace Carving Helpers
@@ -23,8 +23,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Vibesat.Xor
 
-open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC
-open LeanQbe.T.C0Step
+open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.SliceCarve
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Vibesat.Ref
@@ -308,36 +307,6 @@ public theorem cnf1Decoded_of_copy_x {cs outWs : List (BitVec 32)} {nv0 : Nat}
   · rw [hget 2 (by decide)]; exact hoffsL
   · rw [hget 3 (by decide), htk]; exact hscan
 
-private theorem toBytes4_ofInt32_eq_x (x : Int) :
-    Int.toBytes 4 (BitVec.ofInt 32 x).toInt = Int.toBytes 4 x := by
-  rw [← Int.toBytes_emod 4, ← Int.toBytes_emod 4 x]; congr 1
-  simp only [Int.take, BitVec.toInt_eq_msb_cond]
-  have hpos : (0 : Int) < 2 ^ 32 := Int.pow_pos (by decide)
-  have hx : ((BitVec.ofInt 32 x).toNat : Int) = x % (2 ^ 32 : Int) := by
-    rw [BitVec.toNat_ofInt]; exact Int.toNat_of_nonneg (Int.emod_nonneg _ (Int.ne_of_gt hpos))
-  rw [hx]; cases (BitVec.ofInt 32 x).msb
-  · simp
-  · simp only [↓reduceIte]
-    rw [show (2 : Int) ^ 32 = ((2 ^ 32 : Nat) : Int) from rfl, Int.sub_emod_right, Int.emod_emod]
-
-public theorem exists_words32_x :
-    ∀ (k : Nat) (bs : List UInt8),
-      bs.length = 4 * k → ∃ ws : List (BitVec 32), ws.length = k ∧ bytesOf (t := i32) ws = bs
-  | 0, bs, hlen => by
-    have hnil : bs = [] := List.eq_nil_of_length_eq_zero (by omega)
-    subst hnil; exact ⟨[], rfl, rfl⟩
-  | k + 1, bs, hlen => by
-    have h4 : 4 ≤ bs.length := by omega
-    have hlen1 : (bs.take 4).length = 4 := List.length_take_of_le h4
-    have hlen2 : (bs.drop 4).length = 4 * k := by rw [List.length_drop, hlen]; omega
-    obtain ⟨ws, hws, hbw⟩ := exists_words32_x k (bs.drop 4) hlen2
-    refine ⟨BitVec.ofInt 32 (Int.ofBytes (bs.take 4)) :: ws, by simp [hws], ?_⟩
-    change Int.toBytes 4 (BitVec.ofInt 32 (Int.ofBytes (bs.take 4))).toInt ++
-      bytesOf (t := i32) ws = bs
-    rw [hbw, toBytes4_ofInt32_eq_x]
-    have htb := Int.toBytes_ofBytes_all (bs.take 4); rw [hlen1] at htb
-    rw [htb]; exact List.take_append_drop 4 bs
-
 public theorem array32_eq_bytes_x (p : BitVec 64) (ws : List (BitVec 32))
     (h : 4 * ws.length ≤ 2 ^ 64) : array (t := i32) p ws = bytes p (bytesOf (t := i32) ws) := by
   funext m; apply propext
@@ -355,26 +324,6 @@ public theorem toNat_shr2_x (n : BitVec 64) : (n >>> (2 : BitVec 64)).toNat = n.
   change (n >>> (2 : BitVec 64).toNat).toNat = n.toNat / 4
   rw [BitVec.toNat_ushiftRight, show (2 : BitVec 64).toNat = 2 from rfl, Nat.shiftRight_eq_div_pow]
 
-private theorem region_merge_eq_x {a b : BitVec 64} {n m1 m2 : Nat}
-    (hn : n = m1 + m2) (hb : a + BitVec.ofNat 64 m1 = b) (hfit : m1 + m2 ≤ 2 ^ 64) :
-    (region a m1 ⋆ region b m2) = region a n := by
-  subst hn hb; exact (region_split hfit).symm
-
-private theorem region_pop_slice16384_x {a : BitVec 64} {rem : Nat}
-    (hle : 65536 ≤ rem) (hfit : rem ≤ 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (region a rem ⋆ R) m) :
-    ∃ ws : List (BitVec 32), ws.length = 16384 ∧
-      (array (t := i32) a ws ⋆ region (a + 65536#64) (rem - 65536) ⋆ R) m := by
-  have hsum : 65536 + (rem - 65536) = rem := by omega
-  rw [← hsum, region_split (by omega)] at hm
-  have hm1 : (region a (4 * 16384) ⋆ (region (a + 65536#64) (rem - 65536) ⋆ R)) m := by
-    change (region a 65536 ⋆ (region (a + BitVec.ofNat 64 65536) (rem - 65536) ⋆ R)) m
-    framecalc using hm
-  have hm2 := sep_mono (fun _ hr => region_to_array_bits (b := 4) a 16384 (by decide) hr) hm1
-  rw [sep_ex_l] at hm2; obtain ⟨ws, hm2⟩ := hm2
-  rw [sep_pure_l] at hm2; obtain ⟨hwlen, hm3⟩ := hm2
-  exact ⟨ws, hwlen, by framecalc using hm3⟩
-
 public theorem carve_vxg2_work {work : BitVec 64} {n : Nat}
     (hn : 1048576 ≤ n) (hfit : n ≤ 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (region work n ⋆ R) m) :
@@ -382,63 +331,12 @@ public theorem carve_vxg2_work {work : BitVec 64} {n : Nat}
       Vxg2SliceLens out0 offs0 vals0 pool0 mrk0 tq0 tmp0 ∧
       (Vxg2WorkSlices work out0 offs0 vals0 pool0 mrk0 tq0 tmp0 ⋆
         region (work + 458752#64) (n - 458752) ⋆ R) m := by
-  obtain ⟨out0, hl0, hm⟩ := region_pop_slice16384_x (by omega) hfit hm
-  have hm : (region (work + 65536#64) (n - 65536) ⋆ (array (t := i32) work out0 ⋆ R)) m := by
-    framecalc using hm
-  obtain ⟨offs0, hl1, hm⟩ := region_pop_slice16384_x (by omega) (by omega) hm
-  rw [show work + 65536#64 + 65536#64 = work + 131072#64 by rw [BitVec.add_assoc]; rfl,
-      show n - 65536 - 65536 = n - 131072 by omega] at hm
-  have hm : (region (work + 131072#64) (n - 131072) ⋆
-      (array (t := i32) work out0 ⋆ array (t := i32) (work + 65536#64) offs0 ⋆ R)) m := by
-    framecalc using hm
-  obtain ⟨vals0, hl2, hm⟩ := region_pop_slice16384_x (by omega) (by omega) hm
-  rw [show work + 131072#64 + 65536#64 = work + 196608#64 by rw [BitVec.add_assoc]; rfl,
-      show n - 131072 - 65536 = n - 196608 by omega] at hm
-  have hm : (region (work + 196608#64) (n - 196608) ⋆
-      (array (t := i32) work out0 ⋆ array (t := i32) (work + 65536#64) offs0 ⋆
-        array (t := i32) (work + 131072#64) vals0 ⋆ R)) m := by framecalc using hm
-  obtain ⟨pool0, hl3, hm⟩ := region_pop_slice16384_x (by omega) (by omega) hm
-  rw [show work + 196608#64 + 65536#64 = work + 262144#64 by rw [BitVec.add_assoc]; rfl,
-      show n - 196608 - 65536 = n - 262144 by omega] at hm
-  have hm : (region (work + 262144#64) (n - 262144) ⋆
-      (array (t := i32) work out0 ⋆ array (t := i32) (work + 65536#64) offs0 ⋆
-        array (t := i32) (work + 131072#64) vals0 ⋆
-        array (t := i32) (work + 196608#64) pool0 ⋆ R)) m := by framecalc using hm
-  obtain ⟨mrk0, hl4, hm⟩ := region_pop_slice16384_x (by omega) (by omega) hm
-  rw [show work + 262144#64 + 65536#64 = work + 327680#64 by rw [BitVec.add_assoc]; rfl,
-      show n - 262144 - 65536 = n - 327680 by omega] at hm
-  have hm : (region (work + 327680#64) (n - 327680) ⋆
-      (array (t := i32) work out0 ⋆ array (t := i32) (work + 65536#64) offs0 ⋆
-        array (t := i32) (work + 131072#64) vals0 ⋆
-        array (t := i32) (work + 196608#64) pool0 ⋆
-        array (t := i32) (work + 262144#64) mrk0 ⋆ R)) m := by framecalc using hm
-  obtain ⟨tq0, hl5, hm⟩ := region_pop_slice16384_x (by omega) (by omega) hm
-  rw [show work + 327680#64 + 65536#64 = work + 393216#64 by rw [BitVec.add_assoc]; rfl,
-      show n - 327680 - 65536 = n - 393216 by omega] at hm
-  have hm : (region (work + 393216#64) (n - 393216) ⋆
-      (array (t := i32) work out0 ⋆ array (t := i32) (work + 65536#64) offs0 ⋆
-        array (t := i32) (work + 131072#64) vals0 ⋆
-        array (t := i32) (work + 196608#64) pool0 ⋆
-        array (t := i32) (work + 262144#64) mrk0 ⋆
-        array (t := i32) (work + 327680#64) tq0 ⋆ R)) m := by framecalc using hm
-  obtain ⟨tmp0, hl6, hm⟩ := region_pop_slice16384_x (by omega) (by omega) hm
-  rw [show work + 393216#64 + 65536#64 = work + 458752#64 by rw [BitVec.add_assoc]; rfl,
-      show n - 393216 - 65536 = n - 458752 by omega] at hm
+  obtain ⟨out0, offs0, vals0, pool0, mrk0, tq0, tmp0,
+      hl0, hl1, hl2, hl3, hl4, hl5, hl6, hmem⟩ :=
+    region_carve_array32_7 (cnt := 16384) (by omega) hfit hm
   exact ⟨out0, offs0, vals0, pool0, mrk0, tq0, tmp0,
-    ⟨hl0, hl1, hl2, hl3, hl4, hl5, hl6⟩, by unfold Vxg2WorkSlices; framecalc using hm⟩
-
-private theorem merge_slice_region_x {a : BitVec 64} {ws : List (BitVec 32)} {rem : Nat}
-    (hl : ws.length = 16384) (hfit : 65536 + rem ≤ 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (array (t := i32) a ws ⋆ region (a + 65536#64) rem ⋆ R) m) :
-    (region a (65536 + rem) ⋆ R) m := by
-  have hm' : (array (t := i32) a ws ⋆ (region (a + 65536#64) rem ⋆ R)) m := by framecalc
-  have h1 : (region a 65536 ⋆ (region (a + 65536#64) rem ⋆ R)) m :=
-    sep_mono (fun _ ha => by
-      have hr := array_to_region (t := i32) (by rw [hl]; decide) ha
-      simpa [Ty.bytes, Ty.size, i32, hl] using hr) hm'
-  have h2 : ((region a 65536 ⋆ region (a + BitVec.ofNat 64 65536) rem) ⋆ R) m := by
-    change ((region a 65536 ⋆ region (a + 65536#64) rem) ⋆ R) m; framecalc using h1
-  rwa [region_merge_eq_x rfl rfl hfit] at h2
+    ⟨hl0, hl1, hl2, hl3, hl4, hl5, hl6⟩,
+    by unfold Vxg2WorkSlices; framecalc using hmem⟩
 
 public theorem collapse_vxg2_work_tail {work : BitVec 64} {n : Nat}
     {outWs offsWs valsWs poolWs mrkWs tqWs tmpWs : List (BitVec 32)}
@@ -449,54 +347,21 @@ public theorem collapse_vxg2_work_tail {work : BitVec 64} {n : Nat}
       region (work + 458752#64) (n - 458752) ⋆ R) m) :
     (array (t := i32) work outWs ⋆ region (work + 65536#64) (n - 65536) ⋆ R) m := by
   rcases hlens with ⟨_, hl1, hl2, hl3, hl4, hl5, hl6⟩
-  unfold Vxg2WorkSlices at hm
-  have hr6 := merge_slice_region_x hl6 (by omega) (show (array (t := i32) (work + 393216#64) tmpWs ⋆
-      region ((work + 393216#64) + 65536#64) (n - 458752) ⋆
-      (array (t := i32) work outWs ⋆ array (t := i32) (work + 65536#64) offsWs ⋆
-        array (t := i32) (work + 131072#64) valsWs ⋆ array (t := i32) (work + 196608#64) poolWs ⋆
-        array (t := i32) (work + 262144#64) mrkWs ⋆
-        array (t := i32) (work + 327680#64) tqWs ⋆ R)) m by
-    rw [show (work + 393216#64) + 65536#64 = work + 458752#64 by rw [BitVec.add_assoc]; rfl]
-    framecalc using hm)
-  rw [show 65536 + (n - 458752) = n - 393216 by omega] at hr6
-  have hr5 := merge_slice_region_x hl5 (by omega) (show (array (t := i32) (work + 327680#64) tqWs ⋆
-      region ((work + 327680#64) + 65536#64) (n - 393216) ⋆
-      (array (t := i32) work outWs ⋆ array (t := i32) (work + 65536#64) offsWs ⋆
-        array (t := i32) (work + 131072#64) valsWs ⋆ array (t := i32) (work + 196608#64) poolWs ⋆
-        array (t := i32) (work + 262144#64) mrkWs ⋆ R)) m by
-    rw [show (work + 327680#64) + 65536#64 = work + 393216#64 by rw [BitVec.add_assoc]; rfl]
-    framecalc using hr6)
-  rw [show 65536 + (n - 393216) = n - 327680 by omega] at hr5
-  have hr4 := merge_slice_region_x hl4 (by omega) (show (array (t := i32) (work + 262144#64) mrkWs ⋆
-      region ((work + 262144#64) + 65536#64) (n - 327680) ⋆
-      (array (t := i32) work outWs ⋆ array (t := i32) (work + 65536#64) offsWs ⋆
+  have hm' : (array (t := i32) work outWs ⋆
+      (array (t := i32) (work + 65536#64) offsWs ⋆
         array (t := i32) (work + 131072#64) valsWs ⋆
-        array (t := i32) (work + 196608#64) poolWs ⋆ R)) m by
-    rw [show (work + 262144#64) + 65536#64 = work + 327680#64 by rw [BitVec.add_assoc]; rfl]
-    framecalc using hr5)
-  rw [show 65536 + (n - 327680) = n - 262144 by omega] at hr4
-  have hr3 := merge_slice_region_x hl3 (by omega)
-    (show (array (t := i32) (work + 196608#64) poolWs ⋆
-      region ((work + 196608#64) + 65536#64) (n - 262144) ⋆
-      (array (t := i32) work outWs ⋆ array (t := i32) (work + 65536#64) offsWs ⋆
-        array (t := i32) (work + 131072#64) valsWs ⋆ R)) m by
-    rw [show (work + 196608#64) + 65536#64 = work + 262144#64 by rw [BitVec.add_assoc]; rfl]
-    framecalc using hr4)
-  rw [show 65536 + (n - 262144) = n - 196608 by omega] at hr3
-  have hr2 := merge_slice_region_x hl2 (by omega)
-    (show (array (t := i32) (work + 131072#64) valsWs ⋆
-      region ((work + 131072#64) + 65536#64) (n - 196608) ⋆
-      (array (t := i32) work outWs ⋆ array (t := i32) (work + 65536#64) offsWs ⋆ R)) m by
-    rw [show (work + 131072#64) + 65536#64 = work + 196608#64 by rw [BitVec.add_assoc]; rfl]
-    framecalc using hr3)
-  rw [show 65536 + (n - 196608) = n - 131072 by omega] at hr2
-  have hr1 := merge_slice_region_x hl1 (by omega) (show (array (t := i32) (work + 65536#64) offsWs ⋆
-      region ((work + 65536#64) + 65536#64) (n - 131072) ⋆
-      (array (t := i32) work outWs ⋆ R)) m by
-    rw [show (work + 65536#64) + 65536#64 = work + 131072#64 by rw [BitVec.add_assoc]; rfl]
-    framecalc using hr2)
-  rw [show 65536 + (n - 131072) = n - 65536 by omega] at hr1
-  framecalc using hr1
+        array (t := i32) (work + 196608#64) poolWs ⋆
+        array (t := i32) (work + 262144#64) mrkWs ⋆
+        array (t := i32) (work + 327680#64) tqWs ⋆
+        array (t := i32) (work + 393216#64) tmpWs ⋆
+        region (work + 458752#64) (n - 458752) ⋆ R)) m := by
+    unfold Vxg2WorkSlices at hm; framecalc using hm
+  rw [sep_assoc]
+  exact sep_mono_r (fun _ hrest => by
+    have hcol := region_collapse_array32_6_tail (p := work) (cnt := 16384)
+      (tailRem := n - 458752) hl1 hl2 hl3 hl4 hl5 hl6 (by omega) hrest
+    rwa [show 6 * (4 * 16384) + (n - 458752) = n - 65536 by omega,
+      show BitVec.ofNat 64 (4 * 16384) = 65536#64 from rfl] at hcol) hm'
 
 public theorem collapse_vxg2_work_all {work : BitVec 64} {n : Nat}
     {outWs offsWs valsWs poolWs mrkWs tqWs tmpWs : List (BitVec 32)}
@@ -506,9 +371,19 @@ public theorem collapse_vxg2_work_all {work : BitVec 64} {n : Nat}
     (hm : (Vxg2WorkSlices work outWs offsWs valsWs poolWs mrkWs tqWs tmpWs ⋆
       region (work + 458752#64) (n - 458752) ⋆ R) m) :
     (region work n ⋆ R) m := by
-  have htail := collapse_vxg2_work_tail hn hfit hlens hm
-  have hfull := merge_slice_region_x hlens.1 (by omega) htail
-  rwa [show 65536 + (n - 65536) = n by omega] at hfull
+  rcases hlens with ⟨hl0, hl1, hl2, hl3, hl4, hl5, hl6⟩
+  have hm' : (array (t := i32) work outWs ⋆
+      array (t := i32) (work + 65536#64) offsWs ⋆
+      array (t := i32) (work + 131072#64) valsWs ⋆
+      array (t := i32) (work + 196608#64) poolWs ⋆
+      array (t := i32) (work + 262144#64) mrkWs ⋆
+      array (t := i32) (work + 327680#64) tqWs ⋆
+      array (t := i32) (work + 393216#64) tmpWs ⋆
+      region (work + 458752#64) (n - 458752) ⋆ R) m := by
+    unfold Vxg2WorkSlices at hm; framecalc using hm
+  have hfull := region_collapse_array32_7 (p := work) (cnt := 16384) (tailRem := n - 458752)
+    hl0 hl1 hl2 hl3 hl4 hl5 hl6 (by omega) hm'
+  rwa [show 7 * (4 * 16384) + (n - 458752) = n by omega] at hfull
 
 /-! ## 3. Shared `vxg2_clear_marks` Failure-Return WP Helper -/
 
