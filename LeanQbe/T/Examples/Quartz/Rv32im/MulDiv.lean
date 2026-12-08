@@ -204,15 +204,15 @@ theorem rv32imMulBody_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QTyp
     .letE _ (.binop .eqBits (mono hop fun h => .tail _ h) (.const _)) fun _ _ =>
     .letE _ (.binop .eqBits (mono hop fun h => .tail _ (.tail _ h)) (.const _)) fun _ _ =>
     .letE _ (.binop .or (.var (.tail _ (.head _))) (.var (.head _))) fun _ _ =>
-    .letE _ (.ite (.var (.head _))
-      (.unop (.resize true) (mono ha fun h => .tail _ (.tail _ (.tail _ (.tail _ h)))))
-      (.unop (.resize false) (mono ha fun h => .tail _ (.tail _ (.tail _ (.tail _ h))))))
+    .bind _ (.ite (.var (.head _))
+      (.ret (.unop (.resize true) (mono ha fun h => .tail _ (.tail _ (.tail _ (.tail _ h))))))
+      (.ret (.unop (.resize false) (mono ha fun h => .tail _ (.tail _ (.tail _ (.tail _ h)))))))
       fun _ _ =>
-    .letE _ (.ite (.var (.tail _ (.tail _ (.tail _ (.head _)))))
-      (.unop (.resize true)
-        (mono hb fun h => .tail _ (.tail _ (.tail _ (.tail _ (.tail _ h))))))
-      (.unop (.resize false)
-        (mono hb fun h => .tail _ (.tail _ (.tail _ (.tail _ (.tail _ h))))))) fun _ _ =>
+    .bind _ (.ite (.var (.tail _ (.tail _ (.tail _ (.head _)))))
+      (.ret (.unop (.resize true)
+        (mono hb fun h => .tail _ (.tail _ (.tail _ (.tail _ (.tail _ h)))))))
+      (.ret (.unop (.resize false)
+        (mono hb fun h => .tail _ (.tail _ (.tail _ (.tail _ (.tail _ h)))))))) fun _ _ =>
     .letE _ (.binop .mul (.var (.tail _ (.head _))) (.var (.head _))) fun _ _ =>
     .ite (.var (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))))))
       (.ret (.unop (.slice 0 32) (.var (.head _))))
@@ -276,12 +276,12 @@ theorem rv32imDivBody_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QTyp
       (.unop (.slice 31 1) (mono ha fun h => .tail _ (.tail _ h)))) fun _ _ =>
     .letE _ (.binop .and (.var (.tail _ (.tail _ (.head _))))
       (.unop (.slice 31 1) (mono hb fun h => .tail _ (.tail _ (.tail _ h))))) fun _ _ =>
-    .letE _ (.ite (.var (.tail _ (.head _)))
-      (.unop .opp (mono ha fun h => .tail _ (.tail _ (.tail _ (.tail _ h)))))
-      (mono ha fun h => .tail _ (.tail _ (.tail _ (.tail _ h))))) fun _ _ =>
-    .letE _ (.ite (.var (.tail _ (.head _)))
-      (.unop .opp (mono hb fun h => .tail _ (.tail _ (.tail _ (.tail _ (.tail _ h))))))
-      (mono hb fun h => .tail _ (.tail _ (.tail _ (.tail _ (.tail _ h)))))) fun _ _ =>
+    .bind _ (.ite (.var (.tail _ (.head _)))
+      (.ret (.unop .opp (mono ha fun h => .tail _ (.tail _ (.tail _ (.tail _ h))))))
+      (.ret (mono ha fun h => .tail _ (.tail _ (.tail _ (.tail _ h)))))) fun _ _ =>
+    .bind _ (.ite (.var (.tail _ (.head _)))
+      (.ret (.unop .opp (mono hb fun h => .tail _ (.tail _ (.tail _ (.tail _ (.tail _ h)))))))
+      (.ret (mono hb fun h => .tail _ (.tail _ (.tail _ (.tail _ (.tail _ h))))))) fun _ _ =>
     .letE _ (.var (.tail _ (.head _))) fun _ _ =>
     .letE _ (.unop (.resize false) (.var (.tail _ (.head _)))) fun _ _ =>
     .letE _ (.const (t := .bits 33) 0#33) fun _ _ =>
@@ -304,12 +304,12 @@ theorem rv32imDivBody_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QTyp
         have hBNeg := hsub (.tail _ (.tail _ (.tail _ (.tail _ (.tail _
           (.tail _ (.head _)))))))
         .letE _ (.binop .xor (.var hANeg) (.var hBNeg)) fun _ _ =>
-        .letE _ (.ite (.var (.head _))
-          (.unop .opp (hq.mono (fun _ h => .tail _ h) (fun _ h => h)))
-          (hq.mono (fun _ h => .tail _ h) (fun _ h => h))) fun _ _ =>
-        .letE _ (.ite (.var (.tail _ (.tail _ hANeg)))
-          (.unop .opp (hr.mono (fun _ h => .tail _ (.tail _ h)) (fun _ h => h)))
-          (hr.mono (fun _ h => .tail _ (.tail _ h)) (fun _ h => h))) fun _ _ =>
+        .bind _ (.ite (.var (.head _))
+          (.ret (.unop .opp (hq.mono (fun _ h => .tail _ h) (fun _ h => h))))
+          (.ret (hq.mono (fun _ h => .tail _ h) (fun _ h => h)))) fun _ _ =>
+        .bind _ (.ite (.var (.tail _ (.tail _ hANeg)))
+          (.ret (.unop .opp (hr.mono (fun _ h => .tail _ (.tail _ h)) (fun _ h => h))))
+          (.ret (hr.mono (fun _ h => .tail _ (.tail _ h)) (fun _ h => h)))) fun _ _ =>
         .letE _ (.binop .eqBits
           (mono hb fun h => .tail _ (.tail _ (.tail _ (hSub1 h))))
           (.const (t := .bits 32) 0#32)) fun _ _ =>
@@ -324,11 +324,11 @@ theorem rv32imDivBody_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QTyp
         .letE _ (.ite (.var (.tail _ (.head _))) (.const (t := .bits 32) 0xFFFFFFFF#32)
           (.ite (.var (.head _)) (.const (t := .bits 32) 0x80000000#32)
             (.var (.tail _ (.tail _ (.tail _ (.head _))))))) fun _ _ =>
-        .letE _ (.ite (.var (.tail _ (.tail _ (.head _))))
-          (mono ha fun h =>
-            .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (hSub1 h)))))))
-          (.ite (.var (.tail _ (.head _))) (.const (t := .bits 32) 0#32)
-            (.var (.tail _ (.tail _ (.tail _ (.head _))))))) fun _ _ =>
+        .bind _ (.ite (.var (.tail _ (.tail _ (.head _))))
+          (.ret (mono ha fun h =>
+            .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (hSub1 h))))))))
+          (.ite (.var (.tail _ (.head _))) (.ret (.const (t := .bits 32) 0#32))
+            (.ret (.var (.tail _ (.tail _ (.tail _ (.head _)))))))) fun _ _ =>
         .ite
           (.var (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ hIsRem))))))))
           (.ret (.var (.head _))) (.ret (.var (.tail _ (.head _)))))
