@@ -682,6 +682,30 @@ def Func.toModule {as : List HareTy} {r : HareTy} (name : Sym) (f : Func as r) :
   externs := []
   exits := [hareAbortSym]
 
+/-- Allocate collision-free target symbols for every function in a `letMutRec` group. -/
+def allocGroupSyms (seen : List Sym) :
+    {sigs : List FnSig} → Tup (fun _ : FnSig => String) sigs →
+    FnTup HFn sigs × List (Sym × List HareTy × HareTy) × List Sym
+  | [], () => ((), [], seen)
+  | (as, r) :: _, (nm, nms) =>
+      let sym := freshSym seen nm
+      let (syms, restSigs, seen') := allocGroupSyms (sym :: seen) nms
+      ((sym, syms), (sym, as, r) :: restSigs, seen')
+
+/-- Extract the compiled `LeanQbe.T.Expr` body at local index `i` inside a `FnBodies` group. -/
+def FnBodies.fnBody {V : Ty → Type} {L : List Ty → Type}
+    (as : List HareTy) (r : HareTy) (xs : Tup V (HareTy.toQbeTysList as))
+    {sigs : List FnSig} (idx : Nat) (bs : FnBodies (HVar V) (HLabel L) HFn sigs) :
+    QExpr V L r.toQbeTys :=
+  match bs, idx with
+  | .nil, _ => .hlt
+  | .cons (as := as') (r := r') body _, 0 =>
+      if h : as' = as ∧ r' = r then
+        h.2 ▸ compileFuncBody (body (splitArgTup as' (tupVarsToArgs (h.1 ▸ xs))))
+      else .hlt
+  | .cons _ rest, k + 1 => FnBodies.fnBody as r xs k rest
+termination_by structural bs
+
 /-- Extract the ordered list of `(emittedSym, paramTys, retTy)` declarations in a Hare module. -/
 def Module.fnSigs {exports : List FnSig} (seen : List Sym) :
     Module (fun _ => Unit) (fun _ => Unit) HFn exports →
@@ -689,6 +713,9 @@ def Module.fnSigs {exports : List FnSig} (seen : List Sym) :
   | .letFn (as := as) (r := r) name _ rest =>
       let sym := freshSym seen name
       (sym, as, r) :: Module.fnSigs (sym :: seen) (rest sym)
+  | .letMutRec names _ rest =>
+      let (syms, grpSigs, seen') := allocGroupSyms seen names
+      grpSigs ++ Module.fnSigs seen' (rest syms)
   | .export_ _ => []
 
 /-- Extract the tuple of emitted symbol names for the module's exports. -/
@@ -698,6 +725,9 @@ def Module.exportSyms {exports : List FnSig} (seen : List Sym) :
   | .letFn name _ rest =>
       let sym := freshSym seen name
       Module.exportSyms (sym :: seen) (rest sym)
+  | .letMutRec names _ rest =>
+      let (syms, _, seen') := allocGroupSyms seen names
+      Module.exportSyms seen' (rest syms)
   | .export_ fns => fns
 
 /-- Extract the compiled `LeanQbe.T.Expr` body of function number `i` in a Hare module. -/
@@ -713,6 +743,12 @@ def Module.fnBody {V : Ty → Type} {L : List Ty → Type} {exports : List FnSig
         else .hlt
       else
         Module.fnBody as r xs i (j + 1) (sym :: seen) (rest sym)
+  | j, seen, .letMutRec (sigs := sigs) names bodies rest =>
+      let (syms, _, seen') := allocGroupSyms seen names
+      if j ≤ i ∧ i < j + sigs.length then
+        FnBodies.fnBody as r xs (i - j) (bodies syms)
+      else
+        Module.fnBody as r xs i (j + sigs.length) seen' (rest syms)
   | _, _, .export_ _ => .hlt
 
 /-- Emitted symbol tuple for the exported functions of a `ClosedModule`. -/

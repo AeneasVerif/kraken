@@ -1469,6 +1469,39 @@ theorem Func.toFn_wf {as : List HareTy} {r : HareTy} {f : Func as r} (name : Sym
     (f.toFn name).Wf :=
   Func.toFunc_wf hwf
 
+private theorem zip_self_eq {α : Type} {f : α → Type} :
+    ∀ {xs : List α} (v : Tup f xs), ∀ p ∈ Tup.zip v v, p.2.1 = p.2.2
+  | [], (), _, hp => nomatch hp
+  | _ :: _, (_, vs), p, hp => by
+      cases hp with
+      | head => rfl
+      | tail _ hp' => exact zip_self_eq vs p hp'
+
+private theorem fnBodies_fnBody_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} :
+    ∀ {sigs : List FnSig} {Gf : FnCtx HFn HFn}
+      {bs₁ : FnBodies (HVar V₁) (HLabel L₁) HFn sigs}
+      {bs₂ : FnBodies (HVar V₂) (HLabel L₂) HFn sigs},
+      FnBodies.Wf Gf bs₁ bs₂ →
+      (∀ p ∈ Gf, p.2.1 = p.2.2) →
+      ∀ (as : List HareTy) (r : HareTy)
+        (xs₁ : Tup V₁ (HareTy.toQbeTysList as)) (xs₂ : Tup V₂ (HareTy.toQbeTysList as))
+        (idx : Nat),
+        LeanQbe.T.Wf (Tup.zip xs₁ xs₂) ([] : Ctx L₁ L₂)
+          (FnBodies.fnBody as r xs₁ idx bs₁)
+          (FnBodies.fnBody as r xs₂ idx bs₂)
+  | [], _, _, _, .nil, _, _, _, _, _, _ => .hlt
+  | (_, _) :: _, _, _, _, .cons hb _, hGf, as, r, xs₁, xs₂, 0 => by
+      dsimp only [FnBodies.fnBody]
+      split
+      · next h =>
+          rcases h with ⟨rfl, rfl⟩
+          have hargs := trel_splitArgTup _ (trel_tupVarsToArgs (G := []) xs₁ xs₂)
+          rw [List.append_nil] at hargs
+          exact compileFuncBody_wf (hb _ _) (trel_zip_all hargs) hGf
+      · exact .hlt
+  | (_, _) :: _, _, _, _, .cons _ hrest, hGf, as, r, xs₁, xs₂, idx + 1 =>
+      fnBodies_fnBody_wf hrest hGf as r xs₁ xs₂ idx
+
 private theorem module_fnBody_wf {exports : List FnSig}
     {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} :
     ∀ {Gf : FnCtx HFn HFn}
@@ -1496,6 +1529,16 @@ private theorem module_fnBody_wf {exports : List FnSig}
       · exact module_fnBody_wf (hk _ _)
           (fun p hp => by cases hp with | head => rfl | tail _ hp' => exact hGf p hp')
           as r xs₁ xs₂ i (j + 1) _
+  | _, _, _, .letMutRec names hbs hk, hGf, as, r, xs₁, xs₂, i, j, seen => by
+      dsimp only [Module.fnBody]
+      let syms := (allocGroupSyms seen names).1
+      have hGf' : ∀ p ∈ (Tup.zip syms syms ++ _), p.2.1 = p.2.2 := fun p hp => by
+        rcases List.mem_append.mp hp with h1 | h2
+        · exact zip_self_eq syms p h1
+        · exact hGf p h2
+      split
+      · exact fnBodies_fnBody_wf (hbs syms syms) hGf' as r xs₁ xs₂ _
+      · exact module_fnBody_wf (hk syms syms) hGf' as r xs₁ xs₂ i _ _
 
 /-- Every compiled function in `M.toT` is well-formed (`LeanQbe.T.Fn.Wf`). -/
 theorem ClosedModule.toT_fns_wf {exports : List FnSig} {M : ClosedModule exports} (hwf : M.Wf) :
