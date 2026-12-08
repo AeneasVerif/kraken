@@ -11,8 +11,8 @@ import LeanQbe.T.FlatLemmas
 /-!
 # Sharded Kernel-Verified `3v8c` Genuine-CDCL Non-Vacuity Witness (`NvCdcl.FullNvCdcl`)
 
-Composes 13 checkpointed `NvKit.Shard` shards (`111435` IR steps total,
-`<= 13633` steps/shard, `<= 4 GiB` RSS) with the zero-hypothesis 134-function
+Composes 13 checkpointed `NvKit.Shard` shards (`109595` IR steps total,
+`<= 13501` steps/shard, `<= 4 GiB` RSS) with the zero-hypothesis 133-function
 `cdclUTbl_compiles` certificate to establish a closed, arch-free, `<= std3` CDCL
 non-vacuity witness for `Src.Full.kissatModule` on `3v8c` (`p cnf 3 8`, `86 B`, `6,144 B`
 workspace, `0` `Kissat.Proof.*` imports):
@@ -63,7 +63,7 @@ private theorem shard14_eval :
   t_kernel_rfl
 
 /-- Top-level checkpointed `USlabRun` certificate for `kissat_solve_bytes` on `3v8c`,
-`111435` IR steps across 13 checkpointed shards + 1-step entry wrapper). -/
+`109595` IR steps across 13 checkpointed shards + 1-step entry wrapper). -/
 theorem fullNvCdcl_run :
     USlabRun kissatModule "kissat_solve_bytes" [i64, i64, i64, i64, i64] [i64]
       cdclUArgs cdclInitSlab [20] cdclOutSlab := by
