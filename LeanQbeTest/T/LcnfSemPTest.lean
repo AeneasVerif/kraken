@@ -173,6 +173,81 @@ def badResetDelMod : LcModule :=
        retTy := .erased
        body := .let_ 2 .object (.reset 1 1) (.del 2 (.ret .erased)) }]
 
+/-- Negative (h1): `.box .erased` on a borrowed `@&` var must not forge `excl := true` for
+`.oset`. -/
+def badBoxErasedBorrowOsetMod : LcModule :=
+  mkTestMod "BadBoxErasedBorrowOset"
+    [{ name := "badBoxErasedBorrowOset"
+       params := [pObj 1 (borrow := true), pObj 2]
+       retTy := .object
+       body := .let_ 3 .object (.box .erased 1)
+         (.oset 3 0 (.var 2) (.ret (.var 3))) }]
+
+/-- Negative (h2): `.box .erased` must not forge an owned return from a borrowed `@&` var. -/
+def badBoxErasedBorrowRetMod : LcModule :=
+  mkTestMod "BadBoxErasedBorrowRet"
+    [{ name := "badBoxErasedBorrowRet"
+       params := [pObj 1 (borrow := true)]
+       retTy := .object
+       body := .let_ 2 .object (.box .erased 1) (.ret (.var 2)) }]
+
+/-- Negative (h3): small-width `.box .uint8` tagged immediate must not bind `.object`. -/
+def badBoxU8ToObjMod : LcModule :=
+  mkTestMod "BadBoxU8ToObj"
+    [{ name := "badBoxU8ToObj"
+       params := [{ id := 1, ty := .uint8 }]
+       retTy := .object
+       body := .let_ 2 .object (.box .uint8 1) (.ret (.var 2)) }]
+
+/-- Negative (h4): `.box .uint8` to `.tobject` has `excl := false` (rejects `.oset`). -/
+def badBoxU8ToTobjOsetMod : LcModule :=
+  mkTestMod "BadBoxU8ToTobjOset"
+    [{ name := "badBoxU8ToTobjOset"
+       params := [{ id := 1, ty := .uint8 }, pObj 2]
+       retTy := .tobject
+       body := .let_ 3 .tobject (.box .uint8 1)
+         (.oset 3 0 (.var 2) (.ret (.var 3))) }]
+
+/-- Negative (h5): `.box .uint8` to `.tobject` has `excl := false` (rejects `.del`). -/
+def badBoxU8ToTobjDelMod : LcModule :=
+  mkTestMod "BadBoxU8ToTobjDel"
+    [{ name := "badBoxU8ToTobjDel"
+       params := [{ id := 1, ty := .uint8 }]
+       retTy := .erased
+       body := .let_ 2 .tobject (.box .uint8 1) (.del 2 (.ret .erased)) }]
+
+/-- Negative (h6): 64-bit `.box .uint64` allocates a heap box and requires `ty.needsRc`. -/
+def badBoxU64ToTaggedMod : LcModule :=
+  mkTestMod "BadBoxU64ToTagged"
+    [{ name := "badBoxU64ToTagged"
+       params := [{ id := 1, ty := .uint64 }]
+       retTy := .tagged
+       body := .let_ 2 .tagged (.box .uint64 1) (.ret (.var 2)) }]
+
+/-- Negative (h7): `.box .uint64` rejects a non-scalar `.object` operand. -/
+def badBoxU64FromObjMod : LcModule :=
+  mkTestMod "BadBoxU64FromObj"
+    [{ name := "badBoxU64FromObj"
+       params := [pObj 1]
+       retTy := .object
+       body := .let_ 2 .object (.box .uint64 1) (.ret (.var 2)) }]
+
+/-- Positive control: valid small-width `.box .uint8` to `.tobject` and `.box .uint64` to
+`.object`. -/
+def goodBoxU8ToTobjMod : LcModule :=
+  mkTestMod "GoodBoxU8ToTobj"
+    [{ name := "goodBoxU8ToTobj"
+       params := [{ id := 1, ty := .uint8 }]
+       retTy := .tobject
+       body := .let_ 2 .tobject (.box .uint8 1) (.ret (.var 2)) }]
+
+def goodBoxU64ToObjMod : LcModule :=
+  mkTestMod "GoodBoxU64ToObj"
+    [{ name := "goodBoxU64ToObj"
+       params := [{ id := 1, ty := .uint64 }]
+       retTy := .object
+       body := .let_ 2 .object (.box .uint64 1) (.ret (.var 2)) }]
+
 /-- Positive control: `isShared == false` branch grants exclusivity for `oset`, while `true`
 branch allocates fresh and `dec`s old parent. -/
 def goodGuardedOsetMod : LcModule :=
@@ -364,6 +439,8 @@ open LeanQbe.T.LeanLCNF LeanQbe.T.LeanLCNF.Sem LeanQbeTest.T.LcnfSemPTest
 #guard RcCheck mutRecDemoLcMod == true
 #guard RcCheck Coverage.covMod == true
 #guard RcCheck goodGuardedOsetMod == true
+#guard RcCheck goodBoxU8ToTobjMod == true
+#guard RcCheck goodBoxU64ToObjMod == true
 
 -- 1. `LcnfC0Demo` (3 entry points, `shared = false` and `shared = true`)
 #guard PEval 20 demoNatStrLcMod "LeanQbe.T.LeanLCNF.DemoNatStr.addNat" [.nat 3, .nat 4] false ==
@@ -522,6 +599,13 @@ open LeanQbe.T.LeanLCNF.Sem LeanQbeTest.T.LcnfSemPTest
 #guard RcCheck badJmpMismatchMod == false
 #guard RcCheck badResetOsetMod == false
 #guard RcCheck badResetDelMod == false
+#guard RcCheck badBoxErasedBorrowOsetMod == false
+#guard RcCheck badBoxErasedBorrowRetMod == false
+#guard RcCheck badBoxU8ToObjMod == false
+#guard RcCheck badBoxU8ToTobjOsetMod == false
+#guard RcCheck badBoxU8ToTobjDelMod == false
+#guard RcCheck badBoxU64ToTaggedMod == false
+#guard RcCheck badBoxU64FromObjMod == false
 
 end RcCheckNegGuards
 

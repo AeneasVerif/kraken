@@ -67,6 +67,7 @@ partial def mangleTypeInj (qt : QualType) : String :=
   | .uniquePtr e => s!"uptr_{mangleTypeInj e}"
   | .boringArray e => s!"barr_{mangleTypeInj e}"
   | .inplaceVector e cap => s!"ivec_{cap}_{mangleTypeInj e}"
+  | .templateApp _ _ _ _ | .arrayExpr _ _ | .inplaceVectorExpr _ _ => "tmpl"
   | .auto => "auto"
   | .nullptrTy => "np"
 
@@ -91,6 +92,7 @@ partial def mangleType (qt : QualType) : String :=
   | .uniquePtr e => s!"uptr_{mangleType e}"
   | .boringArray e => s!"barr_{mangleType e}"
   | .inplaceVector e cap => s!"ivec_{cap}_{mangleType e}"
+  | .templateApp _ _ _ _ | .arrayExpr _ _ | .inplaceVectorExpr _ _ => "tmpl"
   | .auto => "auto"
   | .nullptrTy => "np"
 
@@ -113,6 +115,7 @@ def mangleOpName : OverloadOp → String
   | .shl => "op_shl"
   | .shr => "op_shr"
   | .index => "op_index"
+  | .call => "op_call"
   | .unaryNeg => "op_neg"
   | .unaryBitnot => "op_bitnot"
   | .unaryLognot => "op_lognot"
@@ -377,6 +380,8 @@ partial def resolveTypeInScope (sym : SymbolTable) (curNs : List String) (usings
   | .inplaceVector e cap =>
     let e' ← resolveTypeInScope sym curNs usings e (fuel - 1)
     pure { ty := .inplaceVector e' cap, isConst := qt.isConst }
+  | .templateApp _ _ _ _ | .arrayExpr _ _ | .inplaceVectorExpr _ _ =>
+    throw s!"internal error: uninstantiated template type reached Pass 1: {repr qt}"
   | .anonAggregate isU flds =>
     let flds' ← flds.mapM fun f => do
       pure { f with ty := ← resolveTypeInScope sym curNs usings f.ty (fuel - 1) }
@@ -625,6 +630,25 @@ partial def mkConstLiteralExpr (sym : SymbolTable) (cty : QualType) (val : Int) 
     | _ => .intLit nv .none true
   fromBase cty.ty
 
+/-- Convert `(qt, v)` into a typed C99/C++ `ConstInt` using `sym` enum underlying types. -/
+partial def constIntOfQualType (sym : SymbolTable) (qt : QualType) (v : Int) : ConstInt :=
+  match qt.ty with
+  | .bool => constIntOfBool (v != 0)
+  | .int s w =>
+    if w == 8 || w == 16 || w == 32 || w == 64 then constIntOfSignedBits s w v
+    else constIntOfLit v .none true
+  | .ptr _ | .nullptrTy => constIntOfSignedBits false 64 v
+  | .enumTag [nm] _ | .named [nm] _ =>
+    match sym.enums.get? nm with
+    | some ei => constIntOfQualType sym ei.baseTy v
+    | none => constIntOfLit v .none true
+  | _ => constIntOfLit v .none true
+
+/-- Convert a typed `ConstInt` back into a `QualType` (`bool` or `.int signed bits`). -/
+def qualTypeOfConstInt (c : ConstInt) : QualType :=
+  if c.isBool then QualType.plain .bool
+  else QualType.plain (.int c.signed c.bits)
+
 /-- Evaluate a C0/C++0 binary operator on compile-time `Int` values, using floor division
 (`Int.fdiv`) for arithmetic right-shift of negative integers. -/
 def evalCppConstBinOp (op : BinOp) (va vb : Int) : Except String Int :=
@@ -635,35 +659,6 @@ def evalCppConstBinOp (op : BinOp) (va vb : Int) : Except String Int :=
       pure (Int.fdiv va ((2 : Int) ^ vb.toNat))
   else
     evalConstBinOp op va vb
-
-private partial def constExprUnsignedWidth? (sym : SymbolTable) (curNs : List String)
-    (usings : ScopeUsings) : CppExpr → Option Nat
-  | .intLit _ .ull _ | .intLit _ .ul _ => some 64
-  | .intLit _ .u _ => some 32
-  | .var nm =>
-    match resolveConstInScope sym curNs usings [nm] false with
-    | .ok (some (cty, _)) => match cty.ty with | .int false w => some w | _ => none
-    | _ => none
-  | .qualVar path isG =>
-    match resolveConstInScope sym curNs usings path isG with
-    | .ok (some (cty, _)) => match cty.ty with | .int false w => some w | _ => none
-    | _ => none
-  | .cast ty _ | .staticCast ty _ | .reinterpretCast ty _ =>
-    let rty := (resolveTypeInScope sym curNs usings ty).toOption.getD ty
-    match rty.ty with | .int false w => some w | _ => none
-  | .unary .bitnot sub | .unary .pos sub | .unary .neg sub =>
-    constExprUnsignedWidth? sym curNs usings sub
-  | .binary op a b =>
-    match op with
-    | .lt | .le | .gt | .ge | .eq | .ne | .logand | .logor => none
-    | .shl | .shr => constExprUnsignedWidth? sym curNs usings a
-    | _ =>
-      match constExprUnsignedWidth? sym curNs usings a,
-            constExprUnsignedWidth? sym curNs usings b with
-      | some w1, some w2 => some (Nat.max w1 w2)
-      | some w, none | none, some w => some (Nat.max w 32)
-      | none, none => none
-  | _ => none
 
 /-- Check whether `s` contains a `continue` belonging to an enclosing loop (not nested loops). -/
 partial def stmtHasUnnestedContinue : CppStmt → Bool
@@ -705,30 +700,36 @@ def buildHoistedDoWhileStmt {m : Type → Type} [Monad m] (freshTmp : String →
       let bodyAll := bodyStmts ++ cPre ++ [.assign (.var cVar) none c']
       pure (.block [declC, .doWhileStmt (.block bodyAll) (.var cVar)])
 
-/-- Evaluate a C++0 integer constant expression in scope `(curNs, usings)`. -/
-partial def evalCppConstInt (sym : SymbolTable) (curNs : List String) (usings : ScopeUsings)
-    (extraConsts : Std.HashMap String Int := {}) : CppExpr → Except String Int
-  | .intLit v _ _ => pure v
-  | .boolLit b => pure (if b then 1 else 0)
+/-- Evaluate a C++0 integer constant expression with exact C++ signedness & width in scope
+`(curNs, usings)`. -/
+partial def evalCppConstTyped (sym : SymbolTable) (curNs : List String) (usings : ScopeUsings)
+    (extraConsts : Std.HashMap String Int := {}) : CppExpr → Except String ConstInt
+  | .intLit v suf isDec => pure (constIntOfLit v suf isDec)
+  | .boolLit b => pure (constIntOfBool b)
   | .var nm =>
-    if let some v := extraConsts.get? nm then pure v
+    if let some v := extraConsts.get? nm then pure (constIntOfLit v .none true)
     else do
       match ← resolveConstInScope sym curNs usings [nm] false with
-      | some (_, v) => pure v
+      | some (cty, v) => pure (constIntOfQualType sym cty v)
       | none => throw s!"unknown constant '{nm}' in constant integer expression"
   | .qualVar path isG => do
     match ← resolveConstInScope sym curNs usings path isG with
-    | some (_, v) => pure v
+    | some (cty, v) => pure (constIntOfQualType sym cty v)
     | none => throw s!"unknown constant '{String.intercalate "::" path}' in constant expression"
   | .cast ty e | .staticCast ty e | .reinterpretCast ty e => do
-    let v ← evalCppConstInt sym curNs usings extraConsts e
+    let c ← evalCppConstTyped sym curNs usings extraConsts e
     let rty := (resolveTypeInScope sym curNs usings ty).toOption.getD ty
-    pure (normalizeIntConstForTy sym rty v)
+    pure (constIntOfQualType sym rty c.val)
   | .sizeofTy ty => do
     let rty ← resolveTypeInScope sym curNs usings ty
     let c0ty ← qualTypeToLayoutC0Type sym rty
     let (sz, _) ← typeSizeAlign (buildCppLayoutEnv sym) c0ty
-    pure (Int.ofNat sz)
+    pure (constIntOfSignedBits false 64 (Int.ofNat sz))
+  | .alignofTy ty => do
+    let rty ← resolveTypeInScope sym curNs usings ty
+    let c0ty ← qualTypeToLayoutC0Type sym rty
+    let (_, al) ← typeSizeAlign (buildCppLayoutEnv sym) c0ty
+    pure (constIntOfSignedBits false 64 (Int.ofNat al))
   | .sizeofExpr sub => do
     let tyOpt : Option QualType := match sub with
       | .boolLit _ => some (QualType.plain .bool)
@@ -755,48 +756,50 @@ partial def evalCppConstInt (sym : SymbolTable) (curNs : List String) (usings : 
     | some qt =>
       let c0ty ← qualTypeToLayoutC0Type sym qt
       let (sz, _) ← typeSizeAlign (buildCppLayoutEnv sym) c0ty
-      pure (Int.ofNat sz)
+      pure (constIntOfSignedBits false 64 (Int.ofNat sz))
     | none => throw s!"unsupported 'sizeof(expr)' in C++0 constant expression: {repr sub}"
   | .offsetof ty fld => do
     let rty ← resolveTypeInScope sym curNs usings ty
     let c0ty ← qualTypeToLayoutC0Type sym rty
     let off ← fieldByteOffset (buildCppLayoutEnv sym) c0ty fld
-    pure (Int.ofNat off)
-  | .unary .neg e => do pure (-(← evalCppConstInt sym curNs usings extraConsts e))
-  | .unary .pos e => evalCppConstInt sym curNs usings extraConsts e
-  | .unary .bitnot e => do
-    let v ← evalCppConstInt sym curNs usings extraConsts e
-    pure (-(v + 1))
-  | .unary .lognot e => do
-    let v ← evalCppConstInt sym curNs usings extraConsts e
-    pure (if v == 0 then 1 else 0)
+    pure (constIntOfSignedBits false 64 (Int.ofNat off))
+  | .unary op e => do
+    evalConstIntUnary op (← evalCppConstTyped sym curNs usings extraConsts e)
   | .binary .logand a b => do
-    let va ← evalCppConstInt sym curNs usings extraConsts a
-    if va == 0 then pure 0
+    let va ← evalCppConstTyped sym curNs usings extraConsts a
+    if va.val == 0 then pure (constIntOfBool false)
     else do
-      let vb ← evalCppConstInt sym curNs usings extraConsts b
-      pure (if vb != 0 then 1 else 0)
+      let vb ← evalCppConstTyped sym curNs usings extraConsts b
+      pure (constIntOfBool (vb.val != 0))
   | .binary .logor a b => do
-    let va ← evalCppConstInt sym curNs usings extraConsts a
-    if va != 0 then pure 1
+    let va ← evalCppConstTyped sym curNs usings extraConsts a
+    if va.val != 0 then pure (constIntOfBool true)
     else do
-      let vb ← evalCppConstInt sym curNs usings extraConsts b
-      pure (if vb != 0 then 1 else 0)
+      let vb ← evalCppConstTyped sym curNs usings extraConsts b
+      pure (constIntOfBool (vb.val != 0))
   | .binary op a b => do
-    let vaRaw ← evalCppConstInt sym curNs usings extraConsts a
-    let vb ← evalCppConstInt sym curNs usings extraConsts b
-    let va :=
-      if op == .shr then
-        match constExprUnsignedWidth? sym curNs usings a with
-        | some w => normalizeIntConstForTy sym (QualType.plain (.int false w)) vaRaw
-        | none => vaRaw
-      else vaRaw
-    evalCppConstBinOp op va vb
+    let ca ← evalCppConstTyped sym curNs usings extraConsts a
+    let cb ← evalCppConstTyped sym curNs usings extraConsts b
+    evalConstIntBinary op ca cb
   | .ternary c t e => do
-    let vc ← evalCppConstInt sym curNs usings extraConsts c
-    if vc != 0 then evalCppConstInt sym curNs usings extraConsts t
-    else evalCppConstInt sym curNs usings extraConsts e
+    let vc ← evalCppConstTyped sym curNs usings extraConsts c
+    let (chosen, other) := if vc.val != 0 then (t, e) else (e, t)
+    let res ← evalCppConstTyped sym curNs usings extraConsts chosen
+    match evalCppConstTyped sym curNs usings extraConsts other with
+    | .ok otherRes =>
+      if res.isBool && otherRes.isBool then pure res
+      else
+        let pr := res.promote
+        let po := otherRes.promote
+        let (cs, cw) := usualArithSignedBits pr.signed pr.bits po.signed po.bits
+        pure (constIntOfSignedBits cs cw pr.val)
+    | .error _ => pure res
   | other => throw s!"unsupported expression in C++0 constant integer expression: {repr other}"
+
+/-- Evaluate a C++0 integer constant expression in scope `(curNs, usings)`. -/
+partial def evalCppConstInt (sym : SymbolTable) (curNs : List String) (usings : ScopeUsings)
+    (extraConsts : Std.HashMap String Int := {}) (e : CppExpr) : Except String Int := do
+  pure (← evalCppConstTyped sym curNs usings extraConsts e).val
 
 /-! ## `extern "C"` & Signature Validation -/
 
@@ -1133,9 +1136,23 @@ where
         match clsConsts.get? c.name with
         | some (cty, cv) => { c with ty := cty, init := mkConstLiteralExpr st.sym cty cv }
         | none => c
+      let mut promotedCallMethods : List MethodDecl := []
+      let mut keptOps : List OperatorDecl := []
+      for od in cd.operators do
+        if od.op == .call then
+          if od.isStatic then
+            throw s!"member operator() on '{canonName}' cannot be declared 'static'"
+          promotedCallMethods := promotedCallMethods ++ [{
+            name := "__op_call", retTy := od.retTy, params := od.params, body := od.body
+            access := od.access, isConst := od.isConst, isStatic := false
+            isInline := od.isInline
+          }]
+        else
+          keptOps := keptOps ++ [od]
       let flatCd : ClassDecl := {
         cd with
         name := canonName, fields := resFields, typeAliases := resAliases, consts := resConsts
+        methods := cd.methods ++ promotedCallMethods, operators := keptOps
       }
       modify fun st => Id.run do
         let mut s := st.sym
@@ -1217,6 +1234,27 @@ where
     | .operatorDecl od => do
       let st ← get
       let activeU := st.sym.activeUsings curNs
+      if od.op == .call then
+        if od.isStatic then
+          throw "member operator() cannot be declared 'static'"
+        let some qc := od.qualClass
+          | throw "operator() must be declared as a non-static member function"
+        let clsOpt ← MonadExcept.ofExcept (resolveClassInScope st.sym curNs activeU qc false)
+        let clsCanon ← match clsOpt with
+          | some c => pure c
+          | none =>
+            throw s!"unknown class '{String.intercalate "::" qc}' in out-of-line operator()"
+        let retTy ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU od.retTy)
+        let params ← od.params.mapM fun p => do
+          let pty ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU p.ty)
+          pure { p with ty := pty }
+        let fd' : FnDecl := {
+          name := "__op_call", qualClass := some [clsCanon], isStatic := false
+          isInline := od.isInline, isConstMethod := od.isConst
+          retTy, params, body := od.body
+        }
+        modify fun st => { st with flatDecls := st.flatDecls ++ [.fnDecl fd'] }
+        return
       let retTy ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU od.retTy)
       let params ← od.params.mapM fun p => do
         pure { p with ty := ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU p.ty) }
@@ -1273,6 +1311,12 @@ where
         }
         flatDecls := st.flatDecls ++ [.constTable td']
       }
+    | .templateClassDecl _ _ _ | .templateFnDecl _ _ _ | .templateAliasDecl _ _ _
+    | .templateOperatorDecl _ _ _ | .templateOutOfLineCtor _ _ _ _
+    | .templateOutOfLineDtor _ _ _ _ | .templateOutOfLineAssignOp _ _ _ _
+    | .templateExplicitInst _ _ _ _ =>
+      throw ("internal error: uninstantiated template declaration reached Pass 1 " ++
+        "(requires Pass 0.6 template monomorphizer)")
 
 /-- Finalize mangled names across all collected free function overload sets. -/
 private def finalizeFunctionMangling (st : CollectState) : Except String CollectState := do

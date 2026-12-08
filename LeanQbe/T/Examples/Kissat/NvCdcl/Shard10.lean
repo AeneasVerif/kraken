@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Kissat.NvCdcl.UTbl
 import LeanQbe.T.FlatLemmas
 
 /-!
-# `3v8c` CDCL Checkpointed Shard 10: `kissat_lucky_scan` (`5163` IR steps)
+# `3v8c` CDCL Checkpointed Shard 10: `kissat_lucky_scan` (`5157` IR steps)
 
 Kernel-checked `USlabRun` shard (fuel `133`, deps `[]`, `<= std3`, `0` `Proof.*`).
 -/
@@ -124,7 +124,7 @@ private theorem shard10_eval :
       some (shard10Rets, shard10Out) := by
   t_kernel_rfl
 
-/-- Certified `USlabRun` witness for `kissat_lucky_scan` (shard 10, `5163` IR steps). -/
+/-- Certified `USlabRun` witness for `kissat_lucky_scan` (shard 10, `5157` IR steps). -/
 theorem shard10_run :
     USlabRun kissatModule "kissat_lucky_scan" [i64, .bool, .bool] [i64]
       shard10Args shard10In shard10Rets shard10Out :=

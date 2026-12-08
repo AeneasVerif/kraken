@@ -57,7 +57,7 @@ structure LimbAddDesc where
   deriving DecidableEq, Repr, BEq, Inhabited
 
 /-- Single 64-bit limb add-with-carry step matching `evalAddc 64 0xffffffffffffffff`. -/
-@[inline] def limbAddStep (a b c : UInt64) : UInt64 × UInt64 :=
+@[always_inline] def limbAddStep (a b c : UInt64) : UInt64 × UInt64 :=
   let cin : UInt64 := if c != 0 then 1 else 0
   let s1 := a + b
   let s2 := s1 + cin
@@ -65,7 +65,7 @@ structure LimbAddDesc where
   (s2, cout)
 
 /-- Resolved 64-bit limb byte address `base + (i <<< 3)` (= `base + i * 8` mod `2^64`). -/
-@[inline] def limbAddAddr (base i : UInt64) : UInt64 :=
+@[always_inline] def limbAddAddr (base i : UInt64) : UInt64 :=
   base + (i <<< 3)
 
 /-- Read one limb from abstract `Mem 64`, returning `some 0` when guarded by `some len` and
@@ -157,27 +157,27 @@ def LimbAddLoopSafe (condA condB : Bool) (i lim pA na pB nb pOut : UInt64)
       limbAddRangeSafe i lim pOut memSize)
 
 /-- `O(1)` unboxed `UInt64` check for `limbAddRangeSafe lo hi base sz.toNat`. -/
-@[inline] def limbAddRangeOkU64 (sz lo hi base : UInt64) : Bool :=
+@[always_inline] def limbAddRangeOkU64 (sz lo hi base : UInt64) : Bool :=
   !(lo < hi) || (base ≤ sz && hi ≤ ((sz - base) >>> 3))
 
 /-- `O(1)` unboxed `UInt64` check for `limbAddSrcSafe`. -/
-@[inline] def limbAddSrcOkU64 (isCond : Bool) (sz i lim base len : UInt64) : Bool :=
+@[always_inline] def limbAddSrcOkU64 (isCond : Bool) (sz i lim base len : UInt64) : Bool :=
   if isCond then
     limbAddRangeOkU64 sz i (if len < lim then len else lim) base
   else
     limbAddRangeOkU64 sz i lim base
 
 /-- `O(1)` unboxed single 8-byte access range check for `[addr, addr + 8) ⊆ [0, sz)`. -/
-@[inline] def limbAddAddr8OkU64 (sz addr : UInt64) : Bool :=
+@[always_inline] def limbAddAddr8OkU64 (sz addr : UInt64) : Bool :=
   addr ≤ sz && 8 ≤ sz - addr
 
 /-- `O(1)` single-iteration source check at index `i`. -/
-@[inline] def limbAddSrc1OkU64 (isCond : Bool) (sz i base len : UInt64) : Bool :=
+@[always_inline] def limbAddSrc1OkU64 (isCond : Bool) (sz i base len : UInt64) : Bool :=
   if isCond then !(i < len) || limbAddAddr8OkU64 sz (limbAddAddr base i)
   else limbAddAddr8OkU64 sz (limbAddAddr base i)
 
 /-- `O(1)` up-front bounds check for `[i, lim)`. -/
-@[inline] def checkLimbAddTailBounds (condA condB : Bool)
+@[always_inline] def checkLimbAddTailBounds (condA condB : Bool)
     (i lim pA na pB nb pOut : UInt64) (mem : ByteArray) : Bool :=
   if _hsz : mem.size < USize.size then
     let sz := mem.size.toUInt64
@@ -190,7 +190,7 @@ def LimbAddLoopSafe (condA condB : Bool) (i lim pA na pB nb pOut : UInt64)
 
 /-- `O(1)` up-front bounds check for rotated `mpn_add_n`: iteration `0` at `i`, then
 `[i + 1, lim)`. -/
-@[inline] def checkLimbAddBounds (condA condB : Bool)
+@[always_inline] def checkLimbAddBounds (condA condB : Bool)
     (i lim pA na pB nb pOut : UInt64) (mem : ByteArray) : Bool :=
   if _hsz : mem.size < USize.size then
     let sz := mem.size.toUInt64
@@ -262,8 +262,44 @@ public theorem limbAddLoopSafe_step {condA condB : Bool}
 
 @[expose] public section
 
+/-- Pure-`USize` slot-in-bounds check `s.toUSize * 8 + 7 < hiSz` (`0` boxed `Nat`). -/
+@[always_inline] def limbAddSlotByteOkU (hiSz : USize) (s : Slot) : Bool :=
+  s.toUSize * 8 + 7 < hiSz
+
+theorem limbAddSlotByteOkU_iff {hi : ByteArray} (hhi : hi.size < USize.size) (s : Slot) :
+    limbAddSlotByteOkU hi.usize s = true ↔ s.toNat * 8 + 7 < hi.size := by
+  have h16 : s.toNat < 2 ^ 16 := s.toNat_lt
+  have h32 : 2 ^ 32 ≤ USize.size := USize.le_size
+  have hsLt : s.toNat < USize.size := by omega
+  have hmulLt : s.toNat * 8 < USize.size := by omega
+  have haddLt : s.toNat * 8 + 7 < USize.size := by omega
+  have h8lt : 8 < USize.size := by omega
+  have h7lt : 7 < USize.size := by omega
+  have hs : s.toUSize.toNat = s.toNat := UInt16.toNat_toUSize s
+  have h8 : (8 : USize).toNat = 8 := by
+    change (USize.ofNat 8).toNat = 8; rw [USize.toNat_ofNat', Nat.mod_eq_of_lt h8lt]
+  have h7 : (7 : USize).toNat = 7 := by
+    change (USize.ofNat 7).toNat = 7; rw [USize.toNat_ofNat', Nat.mod_eq_of_lt h7lt]
+  have hmul : (s.toUSize * 8).toNat = s.toNat * 8 := by
+    rw [USize.toNat_mul, hs, h8, Nat.mod_eq_of_lt hmulLt]
+  have hadd : (s.toUSize * 8 + 7).toNat = s.toNat * 8 + 7 := by
+    rw [USize.toNat_add, hmul, h7, Nat.mod_eq_of_lt haddLt]
+  have hhiu : hi.usize.toNat = hi.size := by
+    rw [ByteArray.usize, USize.toNat_ofNat', Nat.mod_eq_of_lt hhi]
+  unfold limbAddSlotByteOkU
+  simp only [decide_eq_true_eq, USize.lt_iff_toNat_lt, hadd, hhiu]
+
+/-- Pure-`USize` `Decidable` instance for `s.toNat * 8 + 7 < hi.size` given
+`hi.size < USize.size`. -/
+@[always_inline] def decLimbAddSlotOk (hi : @& ByteArray) (hhi : hi.size < USize.size)
+    (s : Slot) : Decidable (s.toNat * 8 + 7 < hi.size) :=
+  if h : limbAddSlotByteOkU hi.usize s then
+    isTrue ((limbAddSlotByteOkU_iff hhi s).mp h)
+  else
+    isFalse fun hs => h ((limbAddSlotByteOkU_iff hhi s).mpr hs)
+
 /-- Read one limb for pre-checked iteration `0` at index `i`. -/
-@[inline] def readLimbAddFast1 (isCond : Bool) (i base len : UInt64)
+@[always_inline] def readLimbAddFast1 (isCond : Bool) (i base len : UInt64)
     (mem : ByteArray) (hsz : mem.size < USize.size)
     (hok : limbAddSrc1OkU64 isCond mem.size.toUInt64 i base len = true) : UInt64 :=
   if hcnd : isCond then
@@ -282,7 +318,7 @@ public theorem limbAddLoopSafe_step {condA condB : Bool}
     ld8 mem addr.toUSize (limbAddAddr8OkU64_lt hsz hok') hsz
 
 /-- Read one limb in zero-check register-resident execution inside `[i, lim)`. -/
-@[inline] def readLimbAddFast (isCond : Bool) (i lim base len : UInt64)
+@[always_inline] def readLimbAddFast (isCond : Bool) (i lim base len : UInt64)
     (mem : ByteArray) (hsz : mem.size < USize.size) (hlt : i < lim)
     (hsafe : limbAddSrcSafe isCond i lim base len mem.size) : UInt64 :=
   if hcnd : isCond then
@@ -387,7 +423,7 @@ decreasing_by
     (i, c, mem)
 
 /-- Execute the tail `[i, lim)` of `mpn_add_n` in zero-check `ByteArray` mode. -/
-@[inline] def runLimbAddTail (condA condB : Bool)
+@[always_inline] def runLimbAddTail (condA condB : Bool)
     (i lim c pA na pB nb pOut : UInt64) (mem : ByteArray) :
     Option (UInt64 × UInt64 × ByteArray) :=
   if hchk : checkLimbAddTailBounds condA condB i lim pA na pB nb pOut mem then
@@ -424,7 +460,7 @@ def runLimbAddRawOk (condA condB : Bool)
 
 /-- Execute rotated `mpn_add_n` (`1` iteration at `i`, then `[i + 1, lim)`) with `0` per-limb
 bounds checks. Returns `none` iff the `O(1)` up-front bounds check fails. -/
-@[inline] def runLimbAddRaw (condA condB : Bool)
+@[always_inline] def runLimbAddRaw (condA condB : Bool)
     (i lim c pA na pB nb pOut : UInt64) (mem : ByteArray) :
     Option (UInt64 × UInt64 × ByteArray) :=
   if hchk : checkLimbAddBounds condA condB i lim pA na pB nb pOut mem then
@@ -459,23 +495,26 @@ bounds checks. Returns `none` iff the `O(1)` up-front bounds check fails. -/
     let f2 := AVM.frameSet f1 desc.sCarry c'
     some (f2, mem')
 
-@[inline] def limbReadCondSlot (hi : ByteArray) (hhi : hi.size < USize.size)
+@[inline] def limbReadCondSlot (hi : @& ByteArray) (hhi : hi.size < USize.size)
     (s? : Option Slot) : Option (Bool × UInt64) :=
   match s? with
   | none => some (false, 0)
   | some s =>
-    if hs : s.toNat * 8 + 7 < hi.size then some (true, Frame.get hi s hs hhi) else none
+    @dite _ _ (decLimbAddSlotOk hi hhi s)
+      (fun hs => some (true, Frame.get hi s hs hhi))
+      (fun _ => none)
 
 /-- Execute a `LimbAddDesc` directly on a flat `ByteArray` register frame `hi` and linear
-memory `mem`, threading `hi` and `mem` linearly (`KernelLinOut Unit`, zero `Option` COW). -/
+memory `mem`, threading `hi` and `mem` linearly (`KernelLinOut Unit`, zero `Option` COW)
+with pure-`USize` slot bounds checks. -/
 @[noinline] def execLimbAddHi (desc : @& LimbAddDesc) (hi mem : ByteArray)
     (hhi : hi.size < USize.size) : KernelLinOut Unit :=
-  if hsIdx : desc.sIdx.toNat * 8 + 7 < hi.size then
-    if hsLim : desc.sLim.toNat * 8 + 7 < hi.size then
-      if hsCarry : desc.sCarry.toNat * 8 + 7 < hi.size then
-        if hsA : desc.sAbase.toNat * 8 + 7 < hi.size then
-          if hsB : desc.sBbase.toNat * 8 + 7 < hi.size then
-            if hsO : desc.sObase.toNat * 8 + 7 < hi.size then
+  @dite _ _ (decLimbAddSlotOk hi hhi desc.sIdx) (fun hsIdx =>
+    @dite _ _ (decLimbAddSlotOk hi hhi desc.sLim) (fun hsLim =>
+      @dite _ _ (decLimbAddSlotOk hi hhi desc.sCarry) (fun hsCarry =>
+        @dite _ _ (decLimbAddSlotOk hi hhi desc.sAbase) (fun hsA =>
+          @dite _ _ (decLimbAddSlotOk hi hhi desc.sBbase) (fun hsB =>
+            @dite _ _ (decLimbAddSlotOk hi hhi desc.sObase) (fun hsO =>
               match limbReadCondSlot hi hhi desc.sAlen?, limbReadCondSlot hi hhi desc.sBlen? with
               | some (condA, na), some (condB, nb) =>
                 let i0 := Frame.get hi desc.sIdx hsIdx hhi
@@ -494,21 +533,21 @@ memory `mem`, threading `hi` and `mem` linearly (`KernelLinOut Unit`, zero `Opti
                   .ok () (Frame.set hi1 desc.sCarry c' hsCarry1 (hsz1 ▸ hhi)) mem'
                 else .fallback hi mem
               | _, _ => .fallback hi mem
-            else .fallback hi mem
-          else .fallback hi mem
-        else .fallback hi mem
-      else .fallback hi mem
-    else .fallback hi mem
-  else .fallback hi mem
+            ) (fun _ => .fallback hi mem)
+          ) (fun _ => .fallback hi mem)
+        ) (fun _ => .fallback hi mem)
+      ) (fun _ => .fallback hi mem)
+    ) (fun _ => .fallback hi mem)
+  ) (fun _ => .fallback hi mem)
 
-private theorem limbAdd_fallback_ite {P : Prop} [Decidable P]
+private theorem limbAdd_fallback_ite {P : Prop} {inst : Decidable P}
     {hi mem hi' mem' : ByteArray} {t : P → KernelLinOut Unit}
-    (h : (if hp : P then t hp else KernelLinOut.fallback hi mem) = .fallback hi' mem')
+    (h : @dite _ P inst t (fun _ => KernelLinOut.fallback hi mem) = .fallback hi' mem')
     (ht : ∀ hp, t hp = .fallback hi' mem' → hi' = hi ∧ mem' = mem) :
     hi' = hi ∧ mem' = mem := by
-  by_cases hp : P <;> simp only [hp, ↓reduceDIte] at h
-  · exact ht hp h
-  · cases h; exact ⟨rfl, rfl⟩
+  cases inst with
+  | isTrue hp => exact ht hp h
+  | isFalse _ => cases h; exact ⟨rfl, rfl⟩
 
 public theorem execLimbAddHi_fallback_eq {desc : LimbAddDesc} {hi mem hi' mem' : ByteArray}
     {hhi : hi.size < USize.size}

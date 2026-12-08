@@ -159,24 +159,26 @@ public abbrev unwatchLargeSpec : Spec [i64, i32, i32] [] :=
 
 public theorem unwatchLargeSpec_xfree : Spec.XFree unwatchLargeSpec := by xfree
 
-/-- Small-footprint `5`-array framed contract for `kissat_flush_binary_watches(h)`
+/-- Small-footprint `6`-array framed contract for `kissat_flush_binary_watches(h)`
 (for dense-mode roundtrip overflow fallback). -/
 @[expose] public def flushBinaryWatchesSpecWith (F : FwdExtraFrame) : Spec [i64] [] :=
   fun (hp, ()) m Q _ =>
     ∃ (h : FullHdr) (F_cur : List (List Nat)) (alen : Nat) (ar : List (BitVec 32))
-      (vals : List (BitVec 8)) (lvl wvec wstk wsort : List (BitVec 32)) (R : Mem 64 → Prop),
+      (vals : List (BitVec 8)) (lvl fl wvec wstk wsort : List (BitVec 32)) (R : Mem 64 → Prop),
       h.max_vars.toNat < 2 * dimacsBound ∧ h.wcap.toNat < 2 * dimacsBound ∧
       h.cur_vars.toNat ≤ h.max_vars.toNat ∧ h.wlen.toNat ≤ h.wcap.toNat ∧
       vals.length = 2 * h.max_vars.toNat ∧ lvl.length = h.max_vars.toNat ∧
+      fl.length = h.max_vars.toNat ∧
       wvec.length = 4 * h.max_vars.toNat ∧ wstk.length = h.wcap.toNat ∧
       wsort.length = 2 * h.max_vars.toNat ∧
       ModeWatchesInv F_cur h.cur_vars.toNat alen h.wlen.toNat h.dense_mode ar wvec wstk ∧
       (Eq (h.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.level lvl ⋆
-        array (t := i32) h.watch_vec wvec ⋆ array (t := i32) h.watch_stk wstk ⋆
-        array (t := i32) h.wsort wsort ⋆ F hp h ⋆ R) m ∧
-      ∀ (wlen' wusable' nb' : BitVec 64) (wvec' wstk' wsort' : List (BitVec 32)) (m' : Mem 64),
+        array (t := i32) h.flags fl ⋆ array (t := i32) h.watch_vec wvec ⋆
+        array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.wsort wsort ⋆ F hp h ⋆ R) m ∧
+      ∀ (wlen' wusable' nb' : BitVec 64) (fl' wvec' wstk' wsort' : List (BitVec 32)) (m' : Mem 64),
         let h' := ((h.set_wlen wlen').set_wusable wusable').set_num_binary nb'
         wlen'.toNat ≤ h.wcap.toNat →
+        fl'.length = h.max_vars.toNat →
         wvec'.length = 4 * h.max_vars.toNat →
         wstk'.length = h.wcap.toNat →
         wsort'.length = 2 * h.max_vars.toNat →
@@ -184,8 +186,8 @@ public theorem unwatchLargeSpec_xfree : Spec.XFree unwatchLargeSpec := by xfree
         (∀ l < 2 * h.cur_vars.toNat,
           Spec.Arena.arenaWatchLargePairs wstk' (watchOff wvec' l) (watchSize wvec' l) = []) →
         (Eq (h'.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.level lvl ⋆
-          array (t := i32) h.watch_vec wvec' ⋆ array (t := i32) h.watch_stk wstk' ⋆
-          array (t := i32) h.wsort wsort' ⋆ F hp h' ⋆ R) m' →
+          array (t := i32) h.flags fl' ⋆ array (t := i32) h.watch_vec wvec' ⋆
+          array (t := i32) h.watch_stk wstk' ⋆ array (t := i32) h.wsort wsort' ⋆ F hp h' ⋆ R) m' →
         Q () m'
 
 public abbrev flushBinaryWatchesSpec : Spec [i64] [] :=
@@ -444,28 +446,28 @@ public theorem denseFlushUnitsSpecWithFwd_emp_of_spec {Γ : Env}
 @[expose] public def forwardReconnectIrredundantSpecWith (F : FwdExtraFrame) : Spec [i64] [] :=
   fun (hp, ()) m Q _ =>
     ∃ (h : FullHdr) (F_cur : List (List Nat)) (vals : List (BitVec 8))
-      (ar wvec wstk wsort : List (BitVec 32)) (R : Mem 64 → Prop),
-      ReconnectIrredOk h vals ar wvec wstk wsort ∧
+      (fl ar wvec wstk wsort : List (BitVec 32)) (R : Mem 64 → Prop),
+      ReconnectIrredOk h vals fl ar wvec wstk wsort ∧
       ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar ∧
       DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat ar wvec wstk ∧
       ArenaVarsNodup h.arena_len.toNat ar ∧
       Spec.Arena.arenaLargeSrchOk (arenaClauseRefs ar h.arena_len.toNat) ar ∧
-      (Eq (h.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.arena ar ⋆
-        array (t := i32) h.watch_vec wvec ⋆ array (t := i32) h.watch_stk wstk ⋆
-        array (t := i32) h.wsort wsort ⋆ F hp h ⋆ R) m ∧
+      (Eq (h.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.flags fl ⋆
+        array (t := i32) h.arena ar ⋆ array (t := i32) h.watch_vec wvec ⋆
+        array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.wsort wsort ⋆ F hp h ⋆ R) m ∧
       ∀ (oom' wlen' wusable' ag' ni' nr' : BitVec 64)
-        (ar' wvec' wstk' wsort' : List (BitVec 32)) (m' : Mem 64),
+        (fl' ar' wvec' wstk' wsort' : List (BitVec 32)) (m' : Mem 64),
         let h' := (((((h.set_oom oom').set_wlen wlen').set_wusable wusable').set_arena_garbage
           ag').set_num_irred ni').set_num_redundant nr'
-        ReconnectIrredOk h' vals ar' wvec' wstk' wsort' →
+        ReconnectIrredOk h' vals fl' ar' wvec' wstk' wsort' →
         ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar' →
         DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat wlen'.toNat ar' wvec' wstk' →
         ArenaVarsNodup h.arena_len.toNat ar' →
         arenaClauseRefs ar' h.arena_len.toNat = arenaClauseRefs ar h.arena_len.toNat →
         Spec.Arena.arenaLargeSrchOk (arenaClauseRefs ar' h.arena_len.toNat) ar' →
-        (Eq (h'.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.arena ar' ⋆
-          array (t := i32) h.watch_vec wvec' ⋆ array (t := i32) h.watch_stk wstk' ⋆
-          array (t := i32) h.wsort wsort' ⋆ F hp h' ⋆ R) m' →
+        (Eq (h'.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.flags fl' ⋆
+          array (t := i32) h.arena ar' ⋆ array (t := i32) h.watch_vec wvec' ⋆
+          array (t := i32) h.watch_stk wstk' ⋆ array (t := i32) h.wsort wsort' ⋆ F hp h' ⋆ R) m' →
         Q () m'
 
 /-- `F`-framed contract for `kissat_forward_scan_literal`. -/
@@ -640,13 +642,13 @@ public theorem forwardReconnectIrredundantSpecWith_emp_of_spec {Γ : Env}
     Γ.Has "kissat_forward_reconnect_irredundant"
       (forwardReconnectIrredundantSpecWith fwdEmpFrame) := by
   rintro ⟨hp, ⟨⟩⟩ m Q X
-    ⟨hdr, F_cur, vals, ar, wvec, wstk, wsort, R, hok, ha, hw, hnd, hsrch, hm, hQ⟩
+    ⟨hdr, F_cur, vals, fl, ar, wvec, wstk, wsort, R, hok, ha, hw, hnd, hsrch, hm, hQ⟩
   exact h (hp, ()) m Q X
-    ⟨hdr, F_cur, vals, ar, wvec, wstk, wsort, R, hok, ha, hw, hnd, hsrch,
+    ⟨hdr, F_cur, vals, fl, ar, wvec, wstk, wsort, R, hok, ha, hw, hnd, hsrch,
       by simpa only [fwdEmpFrame, sep_emp] using hm,
-      fun oom' wl' wu' ag' ni' nr' ar' wvec' wstk' wsort' m' hok' ha' hw' hnd' hrefs' hsrch'
+      fun oom' wl' wu' ag' ni' nr' fl' ar' wvec' wstk' wsort' m' hok' ha' hw' hnd' hrefs' hsrch'
           hm' =>
-        hQ oom' wl' wu' ag' ni' nr' ar' wvec' wstk' wsort' m' hok' ha' hw' hnd' hrefs' hsrch'
+        hQ oom' wl' wu' ag' ni' nr' fl' ar' wvec' wstk' wsort' m' hok' ha' hw' hnd' hrefs' hsrch'
           (by simpa only [fwdEmpFrame, sep_emp] using hm')⟩
 
 public theorem forwardScanLiteralSpecWith_emp_of_spec {Γ : Env}

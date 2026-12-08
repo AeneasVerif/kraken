@@ -27,14 +27,6 @@ open LeanQbe.T.Examples.FiatCrypto.Kit
 
 /-! ## 1. Byte-Buffer Wrapper Kernels (`fe51_*_limbs`) -/
 
-@[expose] public def callVoid3K {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (callee : Sym) (a b c : V i64) (k : Expr V L rs) : Expr V L rs :=
-  fiatCallVoid3K callee a b c k
-
-@[expose] public def callVoid2K {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (callee : Sym) (a b : V i64) (k : Expr V L rs) : Expr V L rs :=
-  fiatCallVoid2K callee a b k
-
 @[expose] public def fe51BinLimbsBody (callee : Sym) (inHi : BitVec 64) :
     Func [i64, i64, i64, i64, i64] [i64] :=
   fiatBinLeLimbsBody 5 callee inHi

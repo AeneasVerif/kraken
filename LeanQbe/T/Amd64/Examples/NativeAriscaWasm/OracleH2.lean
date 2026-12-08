@@ -13,18 +13,18 @@ namespace LeanQbe.T.Amd64.Examples.NativeAriscaWasm.OracleH2
 open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
 
 @[expose] def _regs : Array x64Isa.Reg := #[
-  (Reg64.r15), (Reg64.rsi), (Reg64.r14), (Reg64.rdi), (Reg64.rbx), (Reg64.r12), (Reg64.r13),
-  (Reg64.r8), (Reg64.rcx), (Reg64.rdx), (Reg64.rax), (Reg64.rbp), (Reg64.r9)]
+  Reg64.r15, Reg64.rsi, Reg64.r14, Reg64.rdi, Reg64.rbx, Reg64.r12, Reg64.r13, Reg64.r8,
+  Reg64.rcx, Reg64.rdx, Reg64.rax, Reg64.rbp, Reg64.r9]
 @[expose] def _vregs : Array x64Isa.VReg := #[]
 @[expose] def _conds : Array x64Isa.Cond := #[]
 @[expose] def _locs : Array (Loc x64Isa.Reg x64Isa.VReg x64Isa.Cond) := #[
-  (.gpr (Reg64.rax)), (.flag (CondCode.nz)), (.flag (CondCode.nc)), (.gpr (Reg64.rcx)),
-  (.flag (CondCode.z)), (.gpr (Reg64.r12)), (.gpr (Reg64.rbx)), (.gpr (Reg64.rsi)),
-  (.flag (CondCode.c)), (.gpr (Reg64.r15)), (.gpr (Reg64.r14)), (.gpr (Reg64.r13)),
-  (.gpr (Reg64.rdx)), (.gpr (Reg64.rbp)), (.slot 0 .w64), (.gpr (Reg64.rdi)), (.gpr (Reg64.r9)),
-  (.gpr (Reg64.r8)), (.slot 3 .w64), (.slot 7 .w64), (.slot 1 .w64), (.slot 8 .w64),
-  (.slot 9 .w64), (.slot 10 .w64), (.slot 2 .w64), (.slot 4 .w64), (.slot 11 .w64),
-  (.slot 5 .w64), (.slot 6 .w64), (.slot 12 .w64)]
+  (.gpr Reg64.rax), (.flag CondCode.nz), (.flag CondCode.nc), (.gpr Reg64.rcx),
+  (.flag CondCode.z), (.gpr Reg64.r12), (.gpr Reg64.rbx), (.gpr Reg64.rsi), (.flag CondCode.c),
+  (.gpr Reg64.r15), (.gpr Reg64.r14), (.gpr Reg64.r13), (.gpr Reg64.rdx), (.gpr Reg64.rbp),
+  (.slot 0 .w64), (.gpr Reg64.rdi), (.gpr Reg64.r9), (.gpr Reg64.r8), (.slot 3 .w64),
+  (.slot 7 .w64), (.slot 1 .w64), (.slot 8 .w64), (.slot 9 .w64), (.slot 10 .w64),
+  (.slot 2 .w64), (.slot 4 .w64), (.slot 11 .w64), (.slot 5 .w64), (.slot 6 .w64),
+  (.slot 13 .w64), (.slot 12 .w64)]
 
 @[expose] def _decH (chunks : Array String) : x64Isa.Hints :=
   decHints _regs _vregs _conds _locs chunks
@@ -122,15 +122,15 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
 @[expose] def ext_bv_coi_mark : List (SigEntry × Nat) := []
 
 @[expose] def hint_bv_dec_len : x64Isa.Hints := _decH #[
-  "A1800030301200C03030130010001000000001023000210000aW00YWH000dx+T0000000"]
+  "A1800030301200C030301300100010000000010230002102236300aW00YWH000dx+T0000000"]
 @[expose] def ext_bv_dec_len : List (SigEntry × Nat) := []
 
 @[expose] def hint_bv_lit_bytes : x64Isa.Hints := _decH #["616060F0F1000000000000X00dV00001400"]
 @[expose] def ext_bv_lit_bytes : List (SigEntry × Nat) := [(("bv_dec_len", [i32], [i64]), 0)]
 
 @[expose] def hint_bv_write_dec : x64Isa.Hints := _decH #[
-  "K300407030C0C0306060601270F03030F0C0C0C0120010001011702C710211040410532A6B600XWWWW00mW",
-  "aW40ZmWy00X+//t/N000024500"]
+  "K300407030C0C0306060601270F03030F0C0C0C0120010001011702C7102110404105345346634600XWWWW",
+  "00mWaW40ZmWy00X+//t/N000024500"]
 @[expose] def ext_bv_write_dec : List (SigEntry × Nat) := [(("bv_dec_len", [i32], [i64]), 0)]
 
 @[expose] def hint_bv_write_lit : x64Isa.Hints := _decH #[
@@ -183,12 +183,12 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
    (("bv_lits_alloc", [i64, i32], [i32]), 0)]
 
 @[expose] def hint_bv_blast_append : x64Isa.Hints := _decH #[
-  "XV71290A070207211F0102011337370307333303073333030733330G030208133C3C0G080A010201173G3G",
-  "070G3737070G3737070G3737030702081C37370308700100011000000055J069NF568A05R0006J0698ANF7",
-  "5561G6XN1106J0698ANF75561G6XN1165J069NF56YJA135R1105J069NF56YJA135R1110A0270580090410B",
-  "30ZtWWdkZtXxmzuWWWkyWWzukydkZtWWamWW30YWWXeWWWWWWWWWWeeWWbWWWWWWWWWWXWWWn00XWWWqWWWWWW",
-  "WWWbaaWWYmWWWWWWWWWqnXWW40XxmYZtXxmzukyWWWdkWekydkZtXxmWWWeW00X/y//+Z/////////mtp//ul/",
-  "///////+Yzy//N000054520B00"]
+  "XT71290A070207211F03020H1337370307333303073333030733330G0208133C3C0G080A030205173G3G07",
+  "0G3737070G3737070G37370302081C37370308700100011000000055J069NF568A05R000669J08ANF75561",
+  "G6XN113769J08ANF75QH561G7ZN1135J069NF56YIA135R1136J069NF56YIAYL5136XR1110A027058009041",
+  "0B30zuWZtXxmzukyWWWdkWWzukydkZtWWamWW30mWWgWWWWWWWWWXaaWWYmWWWWWWWWWfWWWn00eWWbWWWWWWW",
+  "WWWmYWWXeWWWWWWWWWaXXWW40kyWXxmzukydkWWWZtWWkydkZtXxmWWWeW00l/d//m/////////+hv//yd////",
+  "/////ozy//N000054520B00"]
 @[expose] def ext_bv_blast_append : List (SigEntry × Nat) :=
   [(("bv_slice_ok", [i64, i32, i32], [.bool]), 0),
    (("bv_lits_alloc", [i64, i32], [i32]), 0)]
@@ -265,9 +265,9 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   [(("bv_slice_ok", [i64, i32, i32], [.bool]), 0)]
 
 @[expose] def hint_bv_copy_lits : x64Isa.Hints := _decH #[
-  "U50016F020F021H3G3G0H0G3H3H0H0G3H3H0H0G3H3H0F0H02081H3G3G0F08300000001473906C571F4D110",
-  "473906C571F4D1100XxmWZtXxmzukyWX/10XWWWqWWWWWWWWWWmW80mWWgWWWWWWWWWaeW40zuXXxmzukydkYW",
-  "x00kl//X/////////pl/N0000000"]
+  "V50016302030203011H3G3G0H0G3H3H0H0G3H3H0H0G3H3H0F0208133H3H0F08300000001476906C571F4D1",
+  "12576906C57L31F5T111020480kyWXxmzukydkWWX/10eWWbWWWWWWWWWWemW80aWWYmWWWWWWWWYaeW40dkWW",
+  "zukydkZtWYWx00Zp//ul////////xpl/N00001400"]
 @[expose] def ext_bv_copy_lits : List (SigEntry × Nat) := []
 
 @[expose] def hint_bv_blast_replicate : x64Isa.Hints := _decH #[
@@ -276,7 +276,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
 @[expose] def ext_bv_blast_replicate : List (SigEntry × Nat) :=
   [(("bv_slice_ok", [i64, i32, i32], [.bool]), 0),
    (("bv_lits_alloc", [i64, i32], [i32]), 0),
-   (("bv_copy_lits", [i64, i32, i32, i32], []), 0)]
+   (("bv_copy_lits", [i64, i32, i32, i32], []), 8)]
 
 @[expose] def hint_bv_blast_rotl : x64Isa.Hints := _decH #[
   "K6131041F0H0G01180C37073703080C3707370308300100011000000046C066HF55JGIH136XR1130604905",
@@ -301,10 +301,10 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
    (("bv_lits_alloc", [i64, i32], [i32]), 0)]
 
 @[expose] def hint_bv_blast_reverse : x64Isa.Hints := _decH #[
-  "X751311301002H0C3C02021G3707370G073G0G3G0G073G0G3G0G073G0G3G0F0G02081C3707370F08400100",
-  "011000000045B065F356KH1F5R1105B065F356KH1F5R111060590410230kkWWkkZpmyyddWWyuam30eWWYmW",
-  "WWWWWWWWWeWXWX00aWWXeWWWWWWWWWXaWWnW40dtWadtXzulkZxmWkiWW00X/p//yd/////////zt/+z/N0000",
-  "345200"]
+  "X851311301002H0C3C02020C011G3707370G073G0G3G0G073G0G3G0G073G0G3G0F02081C3707370F084001",
+  "00011000000045B065F356KH1F5R1126B065F356KHSC1F6XR111060590410230ZpmWddXvukkZpmWWyuam30",
+  "YWWWqWWWWWWWWWWYeWXWX00XWWWgWWWWWWWWWWnaWWnW40XzuWZxm+ydtXzuWWkiWW00ly///X/////////+zt",
+  "/+z/N0000345200"]
 @[expose] def ext_bv_blast_reverse : List (SigEntry × Nat) :=
   [(("bv_slice_ok", [i64, i32, i32], [.bool]), 0),
    (("bv_lits_alloc", [i64, i32], [i32]), 0)]
@@ -323,7 +323,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
 @[expose] def ext_bv_blast_shift_var : List (SigEntry × Nat) :=
   [(("bv_slice_ok", [i64, i32, i32], [.bool]), 0),
    (("bv_lits_alloc", [i64, i32], [i32]), 0),
-   (("bv_copy_lits", [i64, i32, i32, i32], []), 0),
+   (("bv_copy_lits", [i64, i32, i32, i32], []), 8),
    (("bv_lits_mark", [i64], [i32]), 0),
    (("bv_lits_release", [i64, i32], []), 0),
    (("bv_aig_ite", [i64, i32, i32, i32], [i32]), 128),
@@ -342,18 +342,19 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   [(("bv_blast_shift_var", [i64, i32, i32, i32, i32, i32], [i32]), 288)]
 
 @[expose] def hint_bv_blast_mul : x64Isa.Hints := _decH #[
-  "YI614104163B011A303C210508143107222337010102011G3G0G3G0G3G0G3H0G0208133H081803021G3000",
-  "300G003G0G3G0G003G0G3G0G003G0G3G0H0G0208133G0G3G0H0831032C03211H333C03210B081A08D001I0",
-  "010000000057DI4F4E7DI6596J1B7Z91109D0DI4F4E7DI6MB596J159kJ115A7DI6XA54F4EX9SXDIDI596J2",
-  "BAAz5231B7DI6XA54F4EX9SXDIDI596JXIA1BBXz5111C4F4EX9SI6XDIXNODIXA57D59XIA6J1HCZ/4110C7D",
-  "XIAI6XA54F4EX9SXDIXNODI596J1HCZwB110C7DXIAI6XA54F4EX9SXDIXNODI596J1HCZwB116C4F4EX9SI66",
-  "JDI7DXIAXNOXA5XDI590CY/K000C4F4EX9SI6XDIXNODIXA57D59XIA6J1HCZ/4110C4F4EX9SI6XDIXNODIXA",
-  "57D59XIA6J1HCZ/4116E4F4EX9SI66JDI7DXIAaSRXNOaTPXA5XDI591BEh/K11T063030B800132379122303",
-  "223032230822971233AE2230A236A0205A0223012213623310229782321a3235A12230522130234A022831",
-  "223042213322A452317022711223052230E233A441AZ/////V33A0ekyXXnWXvuWXvukkZpmyyWWZmWdZnuyW",
-  "WZmcaWWnxmdeeW30eWeWWWWWWXWWWgWWWWWWWWWWWnWWqWWWWWWamWWWWmWWWWWWn00aWamWWYWYWmWWbWWWWW",
-  "WWWWWaemWgWWWWWYoeWeeefWWWmYmW40dkWWuWW+yWm+ydtXzulkYWXuXZvy+kWWXuYWWWWzuZWWW00X//p/o/",
-  "//x/x+l//m//////////pkl/X/////uhl/lllb//+/w//N000864520B600"]
+  "YI614104163D011A303C2105081431072D022H37010H02001G3G0G3G0G3G0G3H02081G3H08180G02021G30",
+  "00300G003G0G3G0G003G0G3G0G003G0G3G0H02081G3B0B3B0H08310H2C0H211H3G3C0G210B081A08D001P0",
+  "010000000058DP4F4K737EI6596L1B8cP110AD0DP4F4K737EI6MD596L15AzJ115CXGD737EI6XA54F4KX9JX",
+  "DPDP596L2BACZqN231DXGD737EI6XA54F4KX9JXDPDP596LXJA1BDdqN111E4F4KX9JI6XDPXOIDPXA5737E59",
+  "XJAXGD6L1HEl/4110EXGD737EXJAI6XA54F4KX9JXDPXOIDP596L1HElfF113FXGD737EXJAI6XA5XS04F4KX9",
+  "JXDPXOIDP596L1HF+pF113E4F4KX9JI66LDP737EXJAXOIXGDXA5XDP590Eh/K000E4F4KX9JI6XDPXOIDPXA5",
+  "737E59XJA6LXGD1HEl/4112E4F4KX9JI6XDPXOIDPXA5737E59XJAXGD6L1HEl/4115F4F4KX9JI66LDP7EXJA",
+  "aSSXOIaTRXGDXA5XDP591BFt/K11X1063083130013238912231322313223112280622981234AE223122280",
+  "7237A0205A022311221422280423410229882331a4236A12231522840235A022841223142214322A552327",
+  "02272122312228024280231E234A441AZ/////V34A0XXxmacaWddWWkkZpmyyddWWWZmWkdZnuWWdWcaWWnxm",
+  "deeW30XWXWWWWWWWaWWXeWWWWWWWWWWenWWqWWWWWWfWWWWWmWWWWWWn00mWoWWWeWeYWWWqWWWWWWWWWXaemW",
+  "gWWWWWXWmWmeefWWWmYmW40zuWZWWZxmWdtXzulkZxmYWXuWdpvyyWWZmYWWWWzuZWWW00d/+l+h///l/lv//+",
+  "Z/////////zpkl/X/////ys/+/llb//+/w//N000964520B600"]
 @[expose] def ext_bv_blast_mul : List (SigEntry × Nat) :=
   [(("bv_slice_ok", [i64, i32, i32], [.bool]), 0),
    (("bv_lits_alloc", [i64, i32], [i32]), 0),
@@ -364,12 +365,12 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
    (("bv_aig_ite", [i64, i32, i32, i32], [i32]), 128)]
 
 @[expose] def hint_bv_blast_clz : x64Isa.Hints := _decH #[
-  "Y2513104150201100008000C300C0C080C00300C0C080C00300C0C080C0033000208100008000C33081F0A",
-  "2H0120370100080F0C032100081C0C080C0D3321090800087001A0011000000045BA664BG55D135J1105BA",
-  "66G54B5D135J1105BA66G54B5D135J1158BA66YBR4BG5Y8AY7P5D2908c3233BBA66YBR4BG5Y8AY7P5IYEOY",
-  "JEYNK19BX+311A060490B10638202AYJ43573430232A42301642A428222313A233B122A1K22B30eyWWYWWd",
-  "WiWkWWXuXuXuXuWWmm30YeWWWaWWeWWWaWWbWWWWWWWWWWWX00XamWWYaWamXWYWWYmWWWWWWWWgbW40kWWWWW",
-  "ZmaWdWWeyWyWyWyWWWW00Z/yY/+/vt/o/z/v/lulz/z/z/z/Zr/N000664520B600"]
+  "Y25131041602010F100008000C300C0C080C00300C0C080C00300C0C080C00330208100008000C33081F0A",
+  "2H0120370100080F0C032100081C0C080C0D3321090800087001A0011000000045BA654BG65D135J1105BA",
+  "65G64B5D135J1126BA65G6JF4B5D136XB1138BA65YBR4BG6Y8AY7P5D2908c3233BBA65YBR4BG6Y8AY7P5IY",
+  "EOYJEYNK19BX+311A060590B10638202AYJ43573430232A42301642A428222313A233B122A1K22B30eyWWY",
+  "WWdWiWkWWZmZmZmZmWWmm30YeWWWaWWeWWWaWWbWWWWWWWWWaWX00XamWWYaWamXWYWWYmWWWWWWWWgbW40kWW",
+  "WWWZmaWdWWXuXuXuXuWWWW00Z/yY/+/vt/o/z/v/lulx/x/x/x/Zr/N000664520B600"]
 @[expose] def ext_bv_blast_clz : List (SigEntry × Nat) :=
   [(("bv_slice_ok", [i64, i32, i32], [.bool]), 0),
    (("bv_lits_alloc", [i64, i32], [i32]), 0),
@@ -404,21 +405,22 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
    (("bv_aig_or", [i64, i32, i32], [i32]), 96)]
 
 @[expose] def hint_bv_blast_udiv_umod : x64Isa.Hints := _decH #[
-  "YU715104312121211602011H3H3H003H3H003H3H003H3G0H02081F3F3G08210G052D230C011F0F3F173G0G",
-  "3G070G370737070G370737070G370737000702081H370737000821111H3C3C0G011F080102011333033303",
-  "33033G030208133G08F0010001100000009D4BELQ5TINA796RX165PFMJNKD8T0DdxU000D4BEL79KDQ56RX1",
-  "6NA5PFMJN8TTI1GDdzU110D4BEL79KDQ56RX16NA5PFMJN8TTI1GDdzU116CFM4BJNELYNQ5PNA79Q5KDX168T",
-  "0CY/T000M4BELYQGYQOQ5TINA796RX16Z2CZ2JZ13Z1SYR55PFMJNYNQ8TYUDKD1FMY/WlU111K4BELYQOZ2JZ",
-  "1SX16YR55PFMJNYNQNA798TZ4EYUDKDQ5TI6R0K+/y6000K4BELYQOQ5TINA796RX16Z2JZ1SYR55PFMJNYNQ8",
-  "TZ4EYUDKD10KtydU110K4BELYQOQ5TINA796RX16Z2JZ1SYR55PFMJNYNQ8TZ4EYUDKD10KtydU117L4BELYQO",
-  "Q5TINA796RX16Z2JZ1SYR55PFMJNYNQKD8TZ4EYUDb870LXlydU000LZ2JZ1SX16YR55PYQOFM4BJNELYNQNA7",
-  "98TZ4EYUDb87KDQ5TI6R1GLX+/xG1148FM4BJNELYNQQ5KD7908dT0009FM4BJNELYNQQ5KD79X161G9dT1109",
-  "FM4BJNELYNQQ5KD79X161G9dT11G04008063363C73593418238A5239A023AA020BA3202A3205A9233AYB23",
-  "BAA637936832C22303YK201A2231152211022110kWWykdZmWWWWdkWWmXvuWXvukkZpmyyWkWcueXvuWZpnvu",
-  "yykkWYenYWmW30aWYmWWWWWWWmaWWWeXWWWgWWWWWWWWWWYWWWWWmWWgWWWWWWWWWWWWWWWWn00YWXeWWWWWgm",
-  "eYWWYXWmWWbWWWWWWWWWWWWXWWmeWWbWWWWWWWWWXenYabWW40dWaldpvuWWWWZsWWWW+yWm+ydtXzulkWdmYe",
-  "WWyyWnvuyykkddWWWWWWWW00d/////v/yd/////Y/dv//xz+l//m////////////z/+/d//m/////////ykzxt",
-  "r//N000D64520B600"]
+  "YU715104312121211602010H1G3G300G30300G30300G303902081G3G3908210G052D23090C011H0H3H0117",
+  "3G0G3G070G370737070G370737070G3707370002081H370737000821111H3C3C0G011H0801020113330333",
+  "0333033A0208133A08F0010001100000009E4F4EEMQ5TPNA7B6SX165RFNJQKD8T0EltS000E4F4EEM7BKDQ5",
+  "6SX16NA5RFNJQ8TTP19ElxS112F4F4EEM7BKDQ56SX16NAX4H5RFNJQ8TTP19F/xS114DFN4EJQEMYNU5RNA7B",
+  "Q5KDX16Z298T0Dc/T000O4F4EEMYQGYQIQ5TPNA7B6SX16Z29Z3CZ3LZ13Z1JYR55RFNJQYNU8TYUDKD1HOhyY",
+  "/S111M4F4EEMYQIZ29Z3LZ1JX16YR55RFNJQYNUNA7B8TZ5KYUDKDQ5TP6S0MZx/mS000M4F4EEMYQIQ5TPNA7",
+  "B6SX16Z29Z3LZ1JYR55RFNJQYNU8TZ5KYUDKD10MY/nlS112M4F4EEMYQIQ5TPNA7B6SX16Z29Z3LZ1JYR55RF",
+  "NJQYNU8TZ5KYUDKD10MY/nlS116M4EEMYQIQ5TPNA7B6SX16Z29Z3LZ1JYR55RFNJQYNUKD8TZ5KYUDb900MY/",
+  "utU000NZ29Z3LZ1JX16YR55RYQIFN4F4EJQEMYNUNA7B8TZ5KYUDb90KDQ5TP6S1GNdx/d11149FN4F4EJQEMY",
+  "NUQ5KD7B09lP000AFN4F4EJQEMYNUQ5KD7BX161AAlP112BFN4F4EJQEMYNUQ5KD7BX16Z291ABXlP11T04303",
+  "068363D736935112230322302239A12230323AA023BA020BA022302202A022302205A02230322304234AYA",
+  "2230023CAB638937833C22317YN22301232A0207A422A2042302A2L22308223002230022300XuWdZnuyWWW",
+  "WXxmWaWkkWWyyddXvukkWWyWcueXvuWddZpnvuyyWYenYWmW30mWgWWWWWWWaXWWWYWeWWYmWWWWWWWWWWqWWW",
+  "WWmWWgWWWWWWWWWWWWWWWWn00eWbWWWWWYqYWmWWmeaWWXeWWWWWWWWWYWWYWWmeWWbWWWWWWWWWXenYabWW40",
+  "yWZvy+kWWWWWzmWWWdtWWlkZxm+ydtWWlWYeWWyyWZpnvuyykkWWWWWWWW00//////d/m/////utv+l/+/lp//",
+  "yd/////////x//x/+/d//m/////////ykzxtr//N000E64520B600"]
 @[expose] def ext_bv_blast_udiv_umod : List (SigEntry × Nat) :=
   [(("bv_slice_ok", [i64, i32, i32], [.bool]), 0),
    (("bv_lits_mark", [i64], [i32]), 0),
@@ -431,11 +433,11 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
 
 @[expose] def hint_bv_blast_udiv : x64Isa.Hints := _decH #["00000000000030000000"]
 @[expose] def ext_bv_blast_udiv : List (SigEntry × Nat) :=
-  [(("bv_blast_udiv_umod", [i64, i32, i32, i32, i32], [i32]), 384)]
+  [(("bv_blast_udiv_umod", [i64, i32, i32, i32, i32], [i32]), 400)]
 
 @[expose] def hint_bv_blast_umod : x64Isa.Hints := _decH #["00000000000030000000"]
 @[expose] def ext_bv_blast_umod : List (SigEntry × Nat) :=
-  [(("bv_blast_udiv_umod", [i64, i32, i32, i32, i32], [i32]), 384)]
+  [(("bv_blast_udiv_umod", [i64, i32, i32, i32, i32], [i32]), 400)]
 
 @[expose] def hint_bv_blast_add_into : x64Isa.Hints := _decH #[
   "F714A012F3D0F3B21210F39052121214001000100000000000000046468PGA7R6I5O2K96XQ22B020433834",
@@ -448,46 +450,47 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
    (("bv_aig_or", [i64, i32, i32], [i32]), 96)]
 
 @[expose] def hint_bv_blast_cpop_layer : x64Isa.Hints := _decH #[
-  "XP5D050C0B0B062102020C1626090F0C012H0707070003030H0802011G3C3C0G0C3G3G0G0C3G3G0G0C3G3G",
-  "000G02081H3G3G00080H0H0H1A0008700100010000000000000005A4K85Q9A5SO9DRFREDBP620AA2221B4K",
-  "85Q9A5SO9DRFREDBP6VA0BXW2001D4K85Q9A5SO9DRFREDBVAP6X37X6310Dm2110D4K85Q9A5SO9DRFREDBVA",
-  "P6X37X6310Dm2118080570B8029001E23131223142231222312230332329YS22300ZtWWdkZtXxmzuWWWWWm",
-  "WWc00meYWWXeWWWWWWWWWWeWWWYYWW00eWXWWWqWWWWWWWWWbYWWmWWbe00XmXxmYZtXxmzukyWWjmWWWWW80X",
-  "//Z/y//+Z/////////nv/+///rlV000364520B600"]
+  "XO5B0A0C0F0F062102020C16260D050C0G05012H0707070003030H081G3C3C0G0C3G3G0G0C3G3G0G0C3G3G",
+  "0002081G3C3C00080H0H0H190008700100010000000000000005C4O8AQDAASITP9BRKDFDEP6U5209CYW222",
+  "1D4O8AQDAASITP9BRKDFDEP6U5X190DcW2001F4O8AQDAASITP9BRKDFDEX19P6X57X83U510FnW2113F4O8AQ",
+  "DAASITP9BRKDFDEX19P6X57X83U510FnW211B080270680590B12232312303222A282232422322223242315",
+  "022302434C339YP22300XxmWdkZtXxmzuWWWWWmWWc00eaXWWWqWWWWWWWWWXWWWWYYWW00aWWmWWgWWWWWWWW",
+  "WWeWYWWWbe00uWzuWZtXxmzukyWXsWWWWWW80//n/+l//X//////////d/xl//rlV000564520B600"]
 @[expose] def ext_bv_blast_cpop_layer : List (SigEntry × Nat) :=
   [(("bv_slice_ok", [i64, i32, i32], [.bool]), 0),
    (("bv_blast_add_into", [i64, i32, i32, i32, i32], [.bool]), 240)]
 
 @[expose] def hint_bv_blast_cpop : x64Isa.Hints := _decH #[
-  "YC5141041604050D00000002021D2107210D00000113033H3H0C081H3H0H3H0H3H0H3G0H02080C081H3G08",
-  "0C084909090902121C3H3H0C0H3C3C0C0H3C3C0C0H3C3C030C02181C3H3H03080A50B001A001100000009A",
-  "SBX07654F4EBOCAQKH6X3D0Ad7000CX50SBX0765X3DH6594F4EBOCAQK1CCZoE111EX50SBX0765X3DH659X7",
-  "CX934F4EBOCAQK1GEkkE110EX50SBX0765X3DH659X7CX934F4EBOCAQK1GEkkE1185CA4EQK65H61D5D11076",
-  "54F4EBOCAQKH63BD97XP3338CA4F4EQ9QK65H6Z0D138bP1108CA4F4EQ9QK65H6Z0D138bP1108CA4F4EQ9QK",
-  "65H6Z0D138bP11F06303059001522302232A0202A02230G233A1231A0206A02230122A31201A02230YS223",
-  "022230022300X+WWWZtWWXxmzukydkWWWWWXuWWdZnuyWWzuWYYWWXXW30YWWXYWWWWWWWWWWeXWamWaaWWWWW",
-  "XWWWWWWWWWWX00XWWWnWWWWWWWWWYaWWYeWYgWWWWWWmWWaaaYmagW40xWWWXxmWmzukydkZtWWuWWWyWXZvy+",
-  "kWWkwXWWWYWWW00/////y//+y/////////xt//ud/uX/////+l//rttw/nh/N000464520B600"]
+  "YD5141041604050A00000002021A21072100030A070G0113033C3C0H081C3C0C3C0C3C0C3G02080H081C3G",
+  "080H084D0D0D0D0212011C3H3H0C0H3C3C0C0H3C3C0C0H3C3C0302181C3H3H03080950B001900110000000",
+  "9BSBX0P65C94F4KQOBIH6X5AX300BsF000EX7EX67SBX0P65X30H65DX5AC94F4KQOBI1HEiyS111GX7EX67SB",
+  "X0P65X30H65DX9HXB3X5AC94F4KQOBI1GGXpyS113GX7EX67SBX0P65X30H65DX9HXB3X5AC94F4KQOBI1GGXp",
+  "yS1166C94KQO65H6X5A1B6XD1108C94F4KQO65BIH6X5A37BD8bP3338C94F4KQDQO65H6Z1B138bP1128C94F",
+  "4KQDQO65H6Z1B138bP1109C94F4KQDQO65H6Z1BX5A139jP11H063130590B1522312233A0200A02231G230A",
+  "1232A0206A02231122A0222311234A7230CYA2301A421023162231022310ZyWWWdkWWdkZtXxmzuWWWWWWkW",
+  "WZnuykWWZtWWYYWWXXW30aWWYaWWWWWWWWWWYWeXaWXXWWWWWXaWWWWWWWWWWX00YWWXYWWWWWWWWWYnWWWoWW",
+  "omWWWWWYWWWmaaYmagW40XsWWWZtWWZtXxmzukyWWcWWWdWWXy+ldWWXxeWWWWYWWW00X/////v//zv///////",
+  "//uz//+X/+Wl/////v//+/ttw/nh/N000564520B600"]
 @[expose] def ext_bv_blast_cpop : List (SigEntry × Nat) :=
   [(("bv_slice_ok", [i64, i32, i32], [.bool]), 0),
    (("bv_lits_mark", [i64], [i32]), 0),
    (("bv_lits_alloc", [i64, i32], [i32]), 0),
-   (("bv_blast_cpop_layer", [i64, i32, i32, i32, i32], [.bool]), 320),
+   (("bv_blast_cpop_layer", [i64, i32, i32, i32, i32], [.bool]), 336),
    (("bv_lits_release", [i64, i32], []), 0)]
 
 @[expose] def hint_bv_eval_ops_core : x64Isa.Hints := _decH #[
-  "aM300000001303000B05051F1F071F071F05290404040404040404040404040F0607070737312F06070707",
-  "37052C312F0607070737052C312F060707071F050707073723312027312027052C312027052C312027052C",
-  "312027052C312F050707073731511G030303030D0D01340F070707233C0C0C0508511G130C2C0102011H33",
-  "030H033H0H0H033H0H0H033H0H0F0H0208133H0H0F0890010001000000000000000N4cAHcAEV95B04B0009",
-  "cLD4AcAHcAEV95BN6cFGcFK2059ZC231AcLD4AcAHcAEV95BN6cO5cFGcFK10AdC1133dC0V95B0350006dC0V",
-  "95BN6dHGdNC1F6XD1106dC0V95BN6dHGdNC1F6XD11M04061023D230A020BA2204A4232A0205AR22A2I22A2",
-  "M22A2M22A2420BAL22A2D22A2H22A2H22A2H22A2N209AD430A07A5231C322A2E42702C1R22920XmXuWWyZm",
-  "kXuWXopXmWyWYWWpXpcWZciuivpXpcicivmvpXpcuWWcivmWvpcWZciWWWWWWmWaX10YWWgWWWWWWWWeWWWYWW",
-  "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWmWWWW00XWWbWWWWWWWbaWaWXWWWaaWaWaWWWe",
-  "WWXWWWaWWWmWWYWWaWWWWWmWWWYWWWWeWWgrgrgWWWW00mYyWnkbutYyWWuWWmWkaWXiWWmYiXWciaWvmmZcYW",
-  "iueXmmYfmuYWipWeXoiXWauWWWWWWWXaC0Z/y//m///////mt/t/y///tt/t/t///l//z///t//+///x//t///",
-  "/+////x////l//WWWWZ////V000364520B600"]
+  "aL300000001303000B06061F1F071F071F06290404040404040404040404040F0507070737312F05070707",
+  "37062C312F0507070737062C312F050707071F060707073723312027312027062C312027062C312027062C",
+  "312027062C312F060707073731511G030303030D0D01340F070707233C0C0C0608511G130C2C0302071H33",
+  "030H033H0H0H033H0H0H033H0H0F0208133H0H0F0890010001000000000000000N4cAHcAEV95B04B0009cL",
+  "D4AcAHcAEV95BN5cFGcFK2069ZC231AcLD4AcAHcAEV95BN5cO6cFGcFK10AdC1133dC0V95B0350006dC0V95",
+  "BN5dHGdNC1F6XD1137dC0V95BN5dHGdNCdQ71F7ZD11M04061023D230A020BA2205A4232A0204AR22A2I22A",
+  "2M22A2M22A2420BAL22A2D22A2H22A2H22A2H22A2N209AD430A07A5231C322A2E42702C1R22920uWyWWyZm",
+  "kXuWXopXmWyWYWWpXpcWZciuivpXpcicivmvpXpcuWWcivmWvpcWZciWWWWWWmWaX10XWWbWWWWWWWYeWWWYWW",
+  "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWmWWWW00mWYmWWWWWWXWWaWXWWWaaWaWaWWWeW",
+  "WXWWWaWWWmWWYWWaWWWWWmWWWYWWWWeWWgrgrgWWWW00eXkWXkbutYyWWuWWmWkaWXiWWmYiXWciaWvmmZcYWi",
+  "ueXmmYfmuYWipWeXoiXWauWWWWWWWXaC0X/+l/ul//////yt/t/y///tt/t/t///l//z///t//+///x//t////",
+  "+////x////l//WWWWZ////V000364520B600"]
 @[expose] def ext_bv_eval_ops_core : List (SigEntry × Nat) :=
   [(("bv_read_u32", [i64, i64], [i32]), 0),
    (("bv_blast_get_lsb_d", [i64, i32, i32, i32], [i32]), 48),
@@ -515,7 +518,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
    (("bv_blast_ashr", [i64, i32, i32, i32, i32], [i32]), 304),
    (("bv_blast_ushr", [i64, i32, i32, i32, i32], [i32]), 304),
    (("bv_blast_shl", [i64, i32, i32, i32, i32], [i32]), 304),
-   (("bv_blast_replicate", [i64, i32, i32, i32], [i32]), 64),
+   (("bv_blast_replicate", [i64, i32, i32, i32], [i32]), 72),
    (("bv_blast_clz", [i64, i32, i32], [i32]), 240),
    (("bv_blast_reverse", [i64, i32, i32], [i32]), 32),
    (("bv_blast_ashrc", [i64, i32, i32, i32], [i32]), 48),
@@ -528,9 +531,9 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "W00eXpXWciaWuWWWXaC0X/x///l//z/yZ////V00024452000"]
 @[expose] def ext_bv_eval_ops_div_cpop : List (SigEntry × Nat) :=
   [(("bv_read_u32", [i64, i64], [i32]), 0),
-   (("bv_blast_cpop", [i64, i32, i32], [i32]), 416),
-   (("bv_blast_umod", [i64, i32, i32, i32], [i32]), 400),
-   (("bv_blast_udiv", [i64, i32, i32, i32], [i32]), 400)]
+   (("bv_blast_cpop", [i64, i32, i32], [i32]), 432),
+   (("bv_blast_umod", [i64, i32, i32, i32], [i32]), 416),
+   (("bv_blast_udiv", [i64, i32, i32, i32], [i32]), 416)]
 
 @[expose] def hint_bv_eval_node : x64Isa.Hints := _decH #[
   "Y0300000001303000905051F1F071F071F052504040404040404080404040404040404AD27032C0023312D",
@@ -541,7 +544,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
 @[expose] def ext_bv_eval_node : List (SigEntry × Nat) :=
   [(("bv_read_u32", [i64, i64], [i32]), 0),
    (("bv_eval_ops_shift_mul", [i64, i32], [.bool]), 480),
-   (("bv_eval_ops_div_cpop", [i64, i32], [.bool]), 480),
+   (("bv_eval_ops_div_cpop", [i64, i32], [.bool]), 496),
    (("bv_eval_ops_core", [i64, i32], [.bool]), 352),
    (("bv_aig_ite", [i64, i32, i32, i32], [i32]), 128),
    (("bv_aig_or", [i64, i32, i32], [i32]), 96),
@@ -553,7 +556,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
 @[expose] def hint_bv_eval_program : x64Isa.Hints := _decH #[
   "52A0112260840010001000000000000000226A45162111102053010aeY80YWe4000dv/lN0000345200"]
 @[expose] def ext_bv_eval_program : List (SigEntry × Nat) :=
-  [(("bv_eval_node", [i64, i32], [.bool]), 544)]
+  [(("bv_eval_node", [i64, i32], [.bool]), 560)]
 
 @[expose] def hint_bv_init_workspace : x64Isa.Hints := _decH #[
   "XQ48540000090G0G0G030303030707020F0803020303020305021H0602081605080703060F050502052F1G",
@@ -589,21 +592,21 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
 @[expose] def ext : List (SigEntry × Nat) := []
 
 @[expose] def allExt : List (SigEntry × Nat) :=
-  [(("bv_init_workspace", [i64, i64, i64, i64], [.bool]), 176),
-   (("bv_eval_program", [i64], [.bool]), 576),
-   (("bv_eval_node", [i64, i32], [.bool]), 544),
-   (("bv_eval_ops_div_cpop", [i64, i32], [.bool]), 480),
-   (("bv_eval_ops_shift_mul", [i64, i32], [.bool]), 480),
-   (("bv_eval_ops_core", [i64, i32], [.bool]), 352),
-   (("bv_blast_cpop", [i64, i32, i32], [i32]), 416),
-   (("bv_blast_cpop_layer", [i64, i32, i32, i32, i32], [.bool]), 320),
-   (("bv_blast_add_into", [i64, i32, i32, i32, i32], [.bool]), 240),
-   (("bv_blast_umod", [i64, i32, i32, i32], [i32]), 400),
-   (("bv_blast_udiv", [i64, i32, i32, i32], [i32]), 400),
-   (("bv_blast_udiv_umod", [i64, i32, i32, i32, i32], [i32]), 384),
+  [(("bv_init_workspace", [i64, i64, i64, i64], [LeanQbe.T.Ty.bool]), 176),
+   (("bv_eval_program", [i64], [LeanQbe.T.Ty.bool]), 592),
+   (("bv_eval_node", [i64, i32], [LeanQbe.T.Ty.bool]), 560),
+   (("bv_eval_ops_div_cpop", [i64, i32], [LeanQbe.T.Ty.bool]), 496),
+   (("bv_eval_ops_shift_mul", [i64, i32], [LeanQbe.T.Ty.bool]), 480),
+   (("bv_eval_ops_core", [i64, i32], [LeanQbe.T.Ty.bool]), 352),
+   (("bv_blast_cpop", [i64, i32, i32], [i32]), 432),
+   (("bv_blast_cpop_layer", [i64, i32, i32, i32, i32], [LeanQbe.T.Ty.bool]), 336),
+   (("bv_blast_add_into", [i64, i32, i32, i32, i32], [LeanQbe.T.Ty.bool]), 240),
+   (("bv_blast_umod", [i64, i32, i32, i32], [i32]), 416),
+   (("bv_blast_udiv", [i64, i32, i32, i32], [i32]), 416),
+   (("bv_blast_udiv_umod", [i64, i32, i32, i32, i32], [i32]), 400),
    (("bv_blast_sub_with_borrow", [i64, i32, i32, i32, i32], [i32]), 224),
    (("bv_blast_ite_slice", [i64, i32, i32, i32, i32], [i32]), 272),
-   (("bv_blast_ite_into", [i64, i32, i32, i32, i32, i32], [.bool]), 208),
+   (("bv_blast_ite_into", [i64, i32, i32, i32, i32, i32], [LeanQbe.T.Ty.bool]), 208),
    (("bv_blast_clz", [i64, i32, i32], [i32]), 240),
    (("bv_blast_mul", [i64, i32, i32, i32], [i32]), 400),
    (("bv_blast_ashr", [i64, i32, i32, i32, i32], [i32]), 304),
@@ -614,8 +617,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
    (("bv_blast_ashrc", [i64, i32, i32, i32], [i32]), 48),
    (("bv_blast_rotr", [i64, i32, i32, i32], [i32]), 48),
    (("bv_blast_rotl", [i64, i32, i32, i32], [i32]), 48),
-   (("bv_blast_replicate", [i64, i32, i32, i32], [i32]), 64),
-   (("bv_copy_lits", [i64, i32, i32, i32], []), 0),
+   (("bv_blast_replicate", [i64, i32, i32, i32], [i32]), 72),
+   (("bv_copy_lits", [i64, i32, i32, i32], []), 8),
    (("bv_blast_get_lsb_d", [i64, i32, i32, i32], [i32]), 48),
    (("bv_blast_ult", [i64, i32, i32, i32], [i32]), 240),
    (("bv_blast_eq", [i64, i32, i32, i32], [i32]), 208),
@@ -628,8 +631,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
    (("bv_blast_not", [i64, i32, i32], [i32]), 64),
    (("bv_blast_append", [i64, i32, i32, i32, i32], [i32]), 48),
    (("bv_blast_extract", [i64, i32, i32, i32, i32], [i32]), 48),
-   (("bv_slice_ok", [i64, i32, i32], [.bool]), 0),
-   (("bv_dimacs_write", [i64, i32], [.bool]), 208),
+   (("bv_slice_ok", [i64, i32, i32], [LeanQbe.T.Ty.bool]), 0),
+   (("bv_dimacs_write", [i64, i32], [LeanQbe.T.Ty.bool]), 208),
    (("bv_write_clause_end", [i64], [i64]), 0),
    (("bv_write_dimacs_hdr", [i64, i32, i32], [i64]), 48),
    (("bv_write_lit", [i64, i32], [i64]), 48),
@@ -648,47 +651,47 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
    (("bv_mk_and", [i64, i32, i32], [i32]), 80),
    (("bv_aig_init", [i64, i64, i32, i64, i32, i32], []), 0),
    (("bv_hash_pair", [i32, i32], [i32]), 0),
-   (("bv_validate", [i64, i64], [.bool]), 160),
-   (("bv_validate_node", [i64, i64, i32, i32, i32], [.bool]), 96),
+   (("bv_validate", [i64, i64], [LeanQbe.T.Ty.bool]), 160),
+   (("bv_validate_node", [i64, i64, i32, i32, i32], [LeanQbe.T.Ty.bool]), 96),
    (("bv_count_atoms", [i64, i32], [i64]), 48),
    (("bv_read_u32", [i64, i64], [i32]), 0),
    (("arisca_full_solve_and_check_bytes", [i64, i64, i64, i64, i64], [i64]), 30928),
    (("arisca_full_solve_and_check_aig", [i64, i64, i64, i64, i64, i64], [i64]), 30880),
-   (("arisca_check_bytes", [i64, i64, i64, i64, i64, i64], [i64]), 816),
-   (("ar_check_main", [i64, i64, i64, i64, i64], [.bool]), 800),
-   (("arisca_check_aig", [i64, i64, i64], [.bool]), 768),
-   (("ar_setup_dynamic", [i64], [.bool]), 64),
-   (("ar_do_cone", [i64], [.bool]), 720),
-   (("ar_do_gate", [i64], [.bool]), 312),
+   (("arisca_check_bytes", [i64, i64, i64, i64, i64, i64], [i64]), 704),
+   (("ar_check_main", [i64, i64, i64, i64, i64], [LeanQbe.T.Ty.bool]), 688),
+   (("arisca_check_aig", [i64, i64, i64], [LeanQbe.T.Ty.bool]), 656),
+   (("ar_setup_dynamic", [i64], [LeanQbe.T.Ty.bool]), 64),
+   (("ar_do_cone", [i64], [LeanQbe.T.Ty.bool]), 608),
+   (("ar_do_gate", [i64], [LeanQbe.T.Ty.bool]), 312),
    (("ar_mask6", [i32], [i64]), 0),
-   (("ar_install_rule", [i64, i32, i32], [.bool]), 112),
+   (("ar_install_rule", [i64, i32, i32], [LeanQbe.T.Ty.bool]), 112),
    (("ar_dcanon", [i64, i64], [i32]), 96),
    (("ar_daxpy", [i64, i64, i64], []), 0),
    (("ar_dmul", [i64, i64, i64], []), 32),
    (("ar_dlit", [i64, i32, i32], []), 32),
    (("ar_dzero", [i64], []), 0),
-   (("ar_ttsim", [i64, i32, i32, i64], [.bool, i64]), 152),
-   (("ar_build_R", [i64, i32], [.bool]), 160),
-   (("ar_store_rule", [i64, i32], [.bool]), 72),
-   (("ar_load_rule", [i64, i32], [.bool]), 144),
-   (("ar_build_sp0", [i64], [.bool]), 528),
-   (("ar_add_q", [i64, i32, i32, i32, i64, i64], [.bool]), 112),
-   (("ar_apply", [i64, i32], [.bool]), 672),
-   (("ar_merge_products", [i64, i32], []), 448),
+   (("ar_ttsim", [i64, i32, i32, i64], [LeanQbe.T.Ty.bool, i64]), 152),
+   (("ar_build_R", [i64, i32], [LeanQbe.T.Ty.bool]), 160),
+   (("ar_store_rule", [i64, i32], [LeanQbe.T.Ty.bool]), 72),
+   (("ar_load_rule", [i64, i32], [LeanQbe.T.Ty.bool]), 144),
+   (("ar_build_sp0", [i64], [LeanQbe.T.Ty.bool]), 416),
+   (("ar_add_q", [i64, i32, i32, i32, i64, i64], [LeanQbe.T.Ty.bool]), 112),
+   (("ar_apply", [i64, i32], [LeanQbe.T.Ty.bool]), 560),
+   (("ar_merge_products", [i64, i32], []), 336),
    (("ar_gallop", [i64, i64, i32, i32, i64], [i32]), 80),
-   (("ar_sort_combine", [i64], [i32]), 160),
+   (("ar_sort_combine", [i64], [i32]), 144),
    (("ar_compact", [i64], []), 40),
    (("ar_munion", [i64, i64, i32, i64], [i64]), 96),
-   (("ar_mvanish", [i64, i64], [.bool]), 48),
+   (("ar_mvanish", [i64, i64], [LeanQbe.T.Ty.bool]), 48),
    (("ar_msig", [i64], [i64]), 48),
    (("ar_sigbit", [i32], [i64]), 0),
-   (("ar_mhas_from", [i64, i32, i32], [.bool]), 0),
+   (("ar_mhas_from", [i64, i32, i32], [LeanQbe.T.Ty.bool]), 0),
    (("ar_mcmp", [i64, i64], [i32]), 0),
-   (("ar_parse_art_header_and_tables", [i64, i64, i64], [.bool]), 112),
-   (("ar_parse_aig", [i64, i64, i64], [.bool]), 104),
-   (("ar_pvarint", [i64, i64, i64], [.bool, i64, i32]), 8),
-   (("ar_pch", [i64, i64, i64, .bits 8], [.bool, i64]), 0),
-   (("ar_pnum", [i64, i64, i64], [.bool, i64, i32]), 0),
+   (("ar_parse_art_header_and_tables", [i64, i64, i64], [LeanQbe.T.Ty.bool]), 112),
+   (("ar_parse_aig", [i64, i64, i64], [LeanQbe.T.Ty.bool]), 104),
+   (("ar_pvarint", [i64, i64, i64], [LeanQbe.T.Ty.bool, i64, i32]), 8),
+   (("ar_pch", [i64, i64, i64, LeanQbe.T.Ty.bits 8], [LeanQbe.T.Ty.bool, i64]), 0),
+   (("ar_pnum", [i64, i64, i64], [LeanQbe.T.Ty.bool, i64, i32]), 0),
    (("ar_cpow2", [i64, i32], [i64, i64]), 0),
    (("ar_cfrom_small", [i64, i64], [i64, i64]), 0),
    (("ar_cneg", [i64, i64, i64], [i64, i64]), 0),
@@ -697,7 +700,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
    (("ar_cmul", [i64, i64, i64, i64, i64], [i64, i64]), 48),
    (("u64_mul128", [i64, i64], [i64, i64]), 0),
    (("ar_aalloc", [i64, i64], [i64]), 0),
-   (("ar_next_word", [i64], [.bool, i32]), 16),
+   (("ar_next_word", [i64], [LeanQbe.T.Ty.bool, i32]), 16),
    (("ar_rd32", [i64], [i32]), 0),
    (("arisca_wasm_solve_aig", [i64, i64, i32, i32, i32], [i32, i64, i32]), 30720)]
 

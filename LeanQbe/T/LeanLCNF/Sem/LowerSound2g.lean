@@ -797,6 +797,82 @@ private theorem externPrim_uint_reduce_ext {rtArg : LArg} {name p0 p1 : String}
       (simp [isPhase1Prim, externPrim, HPrim.wp, hsp, uintWidth?, hrepr];
         try (rcases ws with _ | ⟨wa, _ | _⟩ <;> rfl)))
 
+private theorem lcnfOob_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
+    {QT : Post rs} {XT : XPost} {rtArg dvArg : LArg}
+    {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
+    {ρ : Frontend.C0.VEnv} {J : JEnv} {mem : Mem 64} {rt dv : BitVec 64} {σ : HState}
+    {R : Mem 64 → Prop} {K : HPost} {X : HXPost}
+    (hΓ : HCallEnvOk m Δ Γ)
+    (hrun : (rtCall1 rtArg "lcnf_oob" [dvArg] 64 k).run n = .ok (e, n'))
+    (_hkMono : ∀ r, LMMono (k r))
+    (hrt : LArg.eval ρ i64 rtArg = some rt) (hnrt : argIdsBelow rtArg n)
+    (hdvId : argIdsBelow dvArg n) (hdvEv : EvalRtArg ρ dvArg dv)
+    (hinv : HInv rt σ) (hm : (σ.mem rt ⋆ R) mem) (_hX : HXPostRel rt R X XT)
+    (hwp : (dv = 0#64 ∨ (dv &&& 1#64) ≠ 0#64 ∨ ∃ o ∈ σ.objs, o.addr = dv ∧ o.Wf) ∧
+      K (Word.i64 dv) { σ with
+        objs := if dv = 0#64 ∨ (dv &&& 1#64) ≠ 0#64 then σ.objs
+          else σ.objs.map fun o => if o.addr = dv then o.withRc (incRcVal o.rc) else o })
+    (hk : ∀ (r : LArg) (ek : LExpr) (ρ' : Frontend.C0.VEnv) (J' : JEnv) (nr nk rw : Nat)
+        (vr : BitVec rw) (σ' : HState) (m' : Mem 64),
+      n ≤ nr → (k r).run nr = .ok (ek, nk) → argIdsBelow r nr →
+      VEnvAgreeBelow n ρ' ρ → JEnvAgreeBelow n J' J →
+      LArg.eval ρ' (.bits rw) r = some vr → HInv rt σ' → (σ'.mem rt ⋆ R) m' →
+      K ⟨.bits rw, vr⟩ σ' → LExpr.wp Γ QT XT ek ρ' J' m') :
+    LExpr.wp Γ QT XT e ρ J mem := by
+  let scrFrame : Mem 64 → Prop :=
+    cell64 (rt + 33672#64) σ.scr ⋆
+    cell64 (rt + 33680#64) (BitVec.ofNat 64 σ.scrLimbs.length) ⋆
+    array64 σ.scr σ.scrLimbs ⋆ R
+  let P : Post [i64] := fun (res, ()) m' =>
+    ∃ σ' : HState, HInv rt σ' ∧ (σ'.mem rt ⋆ R) m' ∧ K (Word.i64 res) σ'
+  have hspec : lcnfOobSpec (rt, dv, ()) mem P XT := by
+    dsimp only [lcnfOobSpec]
+    by_cases hc : dv = 0#64 ∨ (dv &&& 1#64) ≠ 0#64
+    · rw [ite_eq_left hc]
+      refine ⟨σ, hinv, hm, ?_⟩
+      simpa [hc] using hwp.2
+    · rw [ite_eq_right hc]
+      have hmemObj : ∃ o ∈ σ.objs, o.addr = dv ∧ o.Wf := by
+        rcases hwp.1 with h0 | hodd | hex
+        · exact False.elim (hc (Or.inl h0))
+        · exact False.elim (hc (Or.inr hodd))
+        · exact hex
+      rcases hmemObj with ⟨o, ho, haddr, hwf⟩
+      obtain ⟨idx, hidx, hget_idx⟩ := List.getElem_of_mem ho
+      have hm_sep : (lcnfHeap σ.objs ⋆ (rtC0Inv rt σ.st ⋆ scrFrame)) mem := by
+        rw [hstate_mem_unfold] at hm; exact sep_cast hm (by dsimp only [scrFrame]; ac_rfl)
+      have hnd : (σ.objs.map LcnfObj.addr).Nodup := lcnfHeap_nodup_addrs hm_sep
+      have hm_focus :
+          (lcnfObjMem o ⋆ (rtC0Inv rt σ.st ⋆ lcnfHeap (σ.objs.eraseIdx idx) ⋆ scrFrame)) mem := by
+        rw [lcnfHeap_eraseIdx σ.objs hidx, hget_idx] at hm_sep
+        exact sep_cast hm_sep (by ac_rfl)
+      refine ⟨o, rtC0Inv rt σ.st ⋆ lcnfHeap (σ.objs.eraseIdx idx) ⋆ scrFrame,
+        haddr, hwf, hm_focus, fun m' hm' => ?_⟩
+      let objs' := σ.objs.map fun q => if q.addr = dv then q.withRc (incRcVal q.rc) else q
+      let σ' : HState := { σ with objs := objs' }
+      have hset_eq : σ.objs.set idx (o.withRc (incRcVal o.rc)) = objs' := by
+        dsimp only [objs']
+        rw [← haddr, ← hget_idx]
+        exact Runtime.Proofs.Containers.list_set_eq_map_of_nodup hnd hidx
+          (fun q => q.withRc (incRcVal q.rc))
+      have hidxSet : idx < (σ.objs.set idx (o.withRc (incRcVal o.rc))).length := by simp [hidx]
+      have hmPost : (σ'.mem rt ⋆ R) m' := by
+        rw [hstate_mem_unfold]; dsimp only [σ']
+        rw [← hset_eq, lcnfHeap_eraseIdx _ hidxSet, List.getElem_set_self,
+          Runtime.Proofs.Containers.eraseIdx_set_eq_self]
+        exact sep_cast hm' (by dsimp only [scrFrame]; ac_rfl)
+      refine ⟨σ', hinv, hmPost, ?_⟩
+      simpa [hc, objs', σ'] using hwp.2
+  have hsig : ("lcnf_oob", [i64, i64], [i64]) ∈ rtCoreCallSigs := by decide
+  refine rtCall1_wp hrun hrt hnrt (by simp [hdvId])
+    (evalRtArgs_cons hdvEv (evalRtArgs_nil ρ))
+    (hΓ.rt hsig (Runtime.Spec.Containers.has_lcnf_oob rtC0CoreEnv_sat_containers _ _ _ _ hspec))
+    (fun _ _ _ _ h => h) ?_
+  intro ret m' ⟨σ', hinv', hm'', hK⟩ r ek ρ' nr hnr hek hr hagr hrEv
+  have hrEv' : LArg.eval ρ' i64 r = some ret := by simpa [BitVec.setWidth_eq] using hrEv
+  exact hk r ek ρ' J nr n' 64 ret σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl _ J)
+    hrEv' hinv' hm'' hK
+
 theorem externPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg : LArg} {name : String} {args : List LArg}
     {retTy : LcTy} {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
@@ -900,9 +976,41 @@ theorem externPrim_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
             unfold isPhase1Prim at hprim; unfold externPrim at hrun; unfold HPrim.wp at hwp
             rw [hsp] at hprim hrun hwp; dsimp only at hprim hrun hwp
             exact int64Prim_sound hΓ hprim hrun hkMono hrt hnrt hargsIds hargsEv hinv hm hwp hk
+          by_cases hoob : p0 = "outOfBounds"
+          · subst hoob
+            unfold isPhase1Prim at hprim; unfold externPrim at hrun; unfold HPrim.wp at hwp
+            rw [hsp] at hprim hrun hwp; dsimp only at hprim hrun hwp
+            by_cases hoob2 : p1 = "_redArg"
+            · subst hoob2
+              have hlen : args.length = 1 := by
+                simp only [Bool.and_eq_true, beq_iff_eq] at hprim; exact hprim.1
+              rcases args with _ | ⟨dvArg, _ | _⟩ <;> simp at hlen
+              rcases ws with _ | ⟨w0, _ | _⟩
+              · exact absurd hargsEv.1 (by simp)
+              · have hdvId := hargsIds dvArg List.mem_cons_self
+                have hdvW := hargsEv.2 (dvArg, w0) List.mem_cons_self
+                cases hdv : w0.toBV64? with
+                | none => simp [hdv] at hwp
+                | some dv =>
+                  simp only [hdv] at hwp
+                  have hw0 : w0 = Word.i64 dv := by
+                    rcases w0 with ⟨t, val⟩
+                    cases t with
+                    | bits mw =>
+                      by_cases hm64 : mw = 64
+                      · subst hm64; have : val = dv := by simpa [Word.toBV64?] using hdv
+                        subst this; rfl
+                      · simp [Word.toBV64?, hm64] at hdv
+                    | _ =>
+                      simp only [Word.toBV64?] at hdv; cases hdv
+                  rw [hw0] at hwp
+                  exact lcnfOob_rtCall1_wp hΓ hrun hkMono hrt hnrt hdvId (hdvW.toRtArgBV64 hdv)
+                    hinv hm hX hwp hk
+              · exact absurd hargsEv.1 (by simp)
+            · simp [hoob2, uintWidth?] at hprim
           cases hu : uintWidth? p0 with
           | none =>
-            unfold isPhase1Prim at hprim; rw [hsp] at hprim; simp [hu] at hprim
+            unfold isPhase1Prim at hprim; rw [hsp] at hprim; simp [hoob, hu] at hprim
           | some w =>
             have ⟨hp', hr', hw'⟩ := externPrim_uint_reduce_ext
               (rtArg := rtArg) (args := args) (retTy := retTy) (k := k)

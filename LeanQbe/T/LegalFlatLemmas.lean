@@ -626,7 +626,7 @@ private theorem legalOp_direct_heq (lt : LegalTarget) {V : Ty → Type} {L : Lis
     exact single_direct_let_heq hrs (t := .float g) rfl _
       (eq_of_heq (single_tup_heq rfl (tup1_heq rfl ha))) hk
   | prefetch h =>
-    have h64 : lt.widenWidth 64 = 64 := by simpa [isDirectLegalOp] using hcode
+    have h64 : lt.widenWidth 64 = 64 := by dsimp only [isDirectLegalOp] at hcode; simpa using hcode
     have ha := unary_args_heq (by simp [LegalTarget.legalTys, h64]) hargs
     rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩
     dsimp only [legalOp, legalOpPrefetch]

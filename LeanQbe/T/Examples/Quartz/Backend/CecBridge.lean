@@ -163,6 +163,109 @@ def buildAriscaMiterAiger (g0 g1 : AigerSeq) : Option AigerSeq :=
   else
     none
 
+/-- Extract value from `Option α` witnessed by `o.isSome = true`. -/
+def optGet {α : Type} : (o : Option α) → o.isSome = true → α
+  | some a, _ => a
+
+/-- Force WHNF evaluation of `n : Nat` before passing to `k` during kernel reduction. -/
+def forceNat {β : Type} (n : Nat) (k : Nat → β) : β :=
+  match Nat.add n 0 with
+  | 0 => k 0
+  | Nat.succ m => k (Nat.succ m)
+
+/-- Direct list recursion shifting gate literal pairs `(g1, g2)` by `(a0, n0)`. -/
+def fastShiftGates (a0 n0 : Nat) : List (UInt32 × UInt32) → List (UInt32 × UInt32)
+  | [] => []
+  | (g1, g2) :: gs => (shiftLit a0 n0 g1, shiftLit a0 n0 g2) :: fastShiftGates a0 n0 gs
+
+/-- Direct list recursion checking `(l >>> 1).toNat < lim` over output literals. -/
+def fastCheckOutsBound (lim : Nat) : List UInt32 → Bool
+  | [] => true
+  | l :: ls => decide ((l >>> 1).toNat < lim) && fastCheckOutsBound lim ls
+
+/-- Kernel-fast `forceNat`-strict mirror of `checkMergePairWf`. -/
+def fastCheckMergePairWf (g0 : Aig) (outs0 : List UInt32)
+    (g1 : Aig) (outs1 : List UInt32) : Bool :=
+  forceNat g0.A fun a0 =>
+  forceNat g1.A fun a1 =>
+  let l0 := g0.nodes.toList
+  let l1 := g1.nodes.toList
+  forceNat l0.length fun n0 =>
+  forceNat l1.length fun n1 =>
+  forceNat outs0.length fun lo0 =>
+  forceNat outs1.length fun lo1 =>
+    checkAigWfList a0 0 l0 && checkAigWfList a1 0 l1 &&
+    (a0 == a1) &&
+    decide (a0 + 1 + n0 + n1 < cecMaxNodes) &&
+    decide (1 ≤ lo0) && decide (lo0 ≤ cecMaxOut) &&
+    (lo0 == lo1) &&
+    fastCheckOutsBound (a0 + 1 + n0) outs0 &&
+    fastCheckOutsBound (a1 + 1 + n1) outs1
+
+/-- Kernel-fast `forceNat`-strict mirror of `mergeMiterProb`. -/
+def fastMergeMiter (g0 : Aig) (outs0 : List UInt32)
+    (g1 : Aig) (outs1 : List UInt32) : CecProb :=
+  forceNat g0.A fun a0 =>
+  let l0 := g0.nodes.toList
+  let l1 := g1.nodes.toList
+  forceNat l0.length fun n0 =>
+    { orig := { A := a0, nodes := ⟨l0 ++ fastShiftGates a0 n0 l1⟩ }
+    , outs := outs0.zip (outs1.map (shiftLit a0 n0)) }
+
+/-- Kernel-fast combinational FRAIG CEC runner over compiled gold `Option AigerSeq` and
+lowered netlist `Except String (Aig × Array UInt32 × Array UInt32)`. -/
+def runCombCec (optGold : Option AigerSeq)
+    (resLow : Except String (Aig × Array UInt32 × Array UInt32))
+    (lim : Nat) (steps : List FraigStep) : Bool :=
+  match optGold, resLow with
+  | some gold, .ok (aig, _, outs) =>
+    fastCheckMergePairWf gold.toAig gold.outs.toList aig outs.toList &&
+    verifyCecFraig lim (fastMergeMiter gold.toAig gold.outs.toList aig outs.toList) steps
+  | _, _ => false
+
+/-- Kernel-fast single-step sequential FRAIG CEC runner over compiled gold `Option AigerSeq` and
+lowered netlist `Except String (Aig × Array UInt32 × Array UInt32)`. -/
+def runSeqCec (optGold : Option AigerSeq)
+    (resLow : Except String (Aig × Array UInt32 × Array UInt32))
+    (poSz flSz lim : Nat) (steps : List FraigStep) : Bool :=
+  match optGold, resLow with
+  | some gold, .ok (aig, nx, outs) =>
+    let o0 := gold.outs.toList ++ gold.latchNext.toList
+    let o1 := outs.toList ++ nx.toList
+    ((outs.size == poSz) && (nx.size == flSz)) &&
+    fastCheckMergePairWf gold.toAig o0 aig o1 &&
+    verifyCecFraig lim (fastMergeMiter gold.toAig o0 aig o1) steps
+  | _, _ => false
+
+/-- Kernel-fast inductive-invariant FRAIG CEC runner over compiled `Option Aiger19`,
+decidable latch-bound checker `chkWf`, and miter builder `mkProb`. -/
+def runIndInvCec {α : Type} (optG19 : Option Aiger19)
+    (chkWf : Nat → α → Bool) (mkProb : Aiger19 → α → Option CecProb) (inv : α)
+    (lim : Nat) (steps : List FraigStep) : Bool :=
+  match optG19 with
+  | none => false
+  | some g19 =>
+    chkWf g19.base.L inv &&
+    match mkProb g19 inv with
+    | none => false
+    | some p => verifyCecFraig lim p steps
+
+/-- Ascending contiguous `Nat` list `[cur, cur + 1, ..., cur + k - 1]`. -/
+def gRangeGo (cur : Nat) : Nat → List Nat
+  | 0 => []
+  | k + 1 => cur :: gRangeGo (cur + 1) k
+
+-- Compact `FraigStep` witness builders (`open FraigDSL`).
+namespace FraigDSL
+
+def z (n : Nat) : List Nat := List.replicate n 0
+def r (lo hi : Nat) : List Nat := if lo ≤ hi then gRangeGo lo (hi - lo + 1) else []
+def fsS (c : Nat) (hs : List Nat) : FraigStep := .strash c hs
+def fsE (t ref : Nat) (cs : List Nat) : FraigStep := .equivSat t (UInt32.ofNat ref) cs
+def fsO (cs : List Nat) : FraigStep := .outputSat cs
+
+end FraigDSL
+
 end
 
 public section
@@ -185,6 +288,111 @@ theorem fastBuildStepMiterProb_eq (g0 g1 : AigerSeq) (rm : RMap) :
     apply Array.toList_inj.mp
     simp [Array.toList_append, Array.toList_map]
   · rfl
+
+theorem optGet_eq {α : Type} :
+    ∀ (o : Option α) (h : o.isSome = true), o = some (optGet o h)
+  | some _, _ => rfl
+
+theorem forceNat_eq {β : Type} (n : Nat) (k : Nat → β) : forceNat n k = k n := by
+  cases n <;> rfl
+
+theorem fastShiftGates_eq (a0 n0 : Nat) (gs : List (UInt32 × UInt32)) :
+    fastShiftGates a0 n0 gs =
+      gs.map fun gate => (shiftLit a0 n0 gate.1, shiftLit a0 n0 gate.2) := by
+  induction gs with
+  | nil => rfl
+  | cons g gs ih => cases g; simp only [fastShiftGates, List.map_cons, ih]
+
+theorem fastCheckOutsBound_eq (lim : Nat) (os : List UInt32) :
+    fastCheckOutsBound lim os = os.all (fun l => decide ((l >>> 1).toNat < lim)) := by
+  induction os with
+  | nil => rfl
+  | cons l ls ih => simp only [fastCheckOutsBound, List.all_cons, ih]
+
+theorem fastCheckMergePairWf_eq (g0 : Aig) (o0 : List UInt32)
+    (g1 : Aig) (o1 : List UInt32) :
+    fastCheckMergePairWf g0 o0 g1 o1 = checkMergePairWf g0 o0 g1 o1 := by
+  unfold fastCheckMergePairWf
+  rw [forceNat_eq, forceNat_eq]
+  dsimp only
+  rw [forceNat_eq, forceNat_eq, forceNat_eq, forceNat_eq]
+  simp only [fastCheckOutsBound_eq, checkMergePairWf, checkAigWf, Array.size]
+
+theorem fastMergeMiter_eq {a0 : Aig} {o0 : List UInt32} {a1 : Aig} {o1 : List UInt32}
+    {lim : Nat} {steps : List FraigStep}
+    (h : verifyCecFraig lim (fastMergeMiter a0 o0 a1 o1) steps = true) :
+    verifyCecFraig lim (mergeMiterProb a0 o0 a1 o1) steps = true := by
+  suffices fastMergeMiter a0 o0 a1 o1 = mergeMiterProb a0 o0 a1 o1 by rwa [← this]
+  rw [← fastMergeMiterProb_eq]
+  unfold fastMergeMiter
+  rw [forceNat_eq]
+  dsimp only
+  rw [forceNat_eq, fastShiftGates_eq]
+  rfl
+
+theorem runCombCec_sound {optGold : Option AigerSeq}
+    {resLow : Except String (Aig × Array UInt32 × Array UInt32)}
+    {lim : Nat} {steps : List FraigStep}
+    (h : runCombCec optGold resLow lim steps = true) :
+    ∃ (gold : AigerSeq) (aig : Aig) (nx outs : Array UInt32),
+      optGold = some gold ∧ resLow = .ok (aig, nx, outs) ∧
+      checkMergePairWf gold.toAig gold.outs.toList aig outs.toList = true ∧
+      verifyCecFraig lim (mergeMiterProb gold.toAig gold.outs.toList aig outs.toList) steps =
+        true := by
+  unfold runCombCec at h
+  cases optGold with
+  | none => simp at h
+  | some gold =>
+    cases resLow with
+    | error _ => simp at h
+    | ok lowT =>
+      rcases lowT with ⟨aig, nx, outs⟩
+      simp only [Bool.and_eq_true] at h
+      exact ⟨gold, aig, nx, outs, rfl, rfl, fastCheckMergePairWf_eq _ _ _ _ ▸ h.1,
+        fastMergeMiter_eq h.2⟩
+
+theorem runSeqCec_sound {optGold : Option AigerSeq}
+    {resLow : Except String (Aig × Array UInt32 × Array UInt32)}
+    {poSz flSz lim : Nat} {steps : List FraigStep}
+    (h : runSeqCec optGold resLow poSz flSz lim steps = true) :
+    ∃ (gold : AigerSeq) (aig : Aig) (nx outs : Array UInt32),
+      optGold = some gold ∧ resLow = .ok (aig, nx, outs) ∧
+      outs.size = poSz ∧ nx.size = flSz ∧
+      checkMergePairWf gold.toAig (gold.outs.toList ++ gold.latchNext.toList)
+        aig (outs.toList ++ nx.toList) = true ∧
+      verifyCecFraig lim (mergeMiterProb gold.toAig (gold.outs.toList ++ gold.latchNext.toList)
+        aig (outs.toList ++ nx.toList)) steps = true := by
+  unfold runSeqCec at h
+  cases optGold with
+  | none => simp at h
+  | some gold =>
+    cases resLow with
+    | error _ => simp at h
+    | ok lowT =>
+      rcases lowT with ⟨aig, nx, outs⟩
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      rcases h with ⟨⟨⟨hOutSz, hNxSz⟩, hchk⟩, hver⟩
+      exact ⟨gold, aig, nx, outs, rfl, rfl, hOutSz, hNxSz,
+        fastCheckMergePairWf_eq _ _ _ _ ▸ hchk, fastMergeMiter_eq hver⟩
+
+theorem runIndInvCec_sound {α : Type} {optG19 : Option Aiger19}
+    {chkWf : Nat → α → Bool} {mkProb : Aiger19 → α → Option CecProb} {inv : α}
+    {lim : Nat} {steps : List FraigStep}
+    (h : runIndInvCec optG19 chkWf mkProb inv lim steps = true) :
+    ∃ (g19 : Aiger19) (p : CecProb),
+      optG19 = some g19 ∧
+      chkWf g19.base.L inv = true ∧
+      mkProb g19 inv = some p ∧
+      verifyCecFraig lim p steps = true := by
+  unfold runIndInvCec at h
+  cases optG19 with
+  | none => simp at h
+  | some g19 =>
+    cases hp : mkProb g19 inv with
+    | none => simp [hp] at h
+    | some p =>
+      simp only [hp, Bool.and_eq_true] at h
+      exact ⟨g19, p, rfl, h.1, hp, h.2⟩
 
 private theorem checkAigWfList_sound (nPi : Nat) :
     ∀ (idx : Nat) (gs : List (UInt32 × UInt32)),

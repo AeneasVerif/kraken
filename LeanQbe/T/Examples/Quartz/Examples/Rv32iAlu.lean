@@ -866,9 +866,6 @@ theorem rv32iAluFns_equiv_spec (op : AluOp) (a b : BitVec 32) :
       AluOp.eval op a b := by
   simpa [aluOp_ofBv_toBv op] using rv32iAluFns_equiv_ofBv op.toBv a b
 
-private theorem ofBool_bne_zero (c : Bool) : (BitVec.ofBool c != 0#1) = c := by
-  cases c <;> rfl
-
 private theorem ofBool_or (p q : Bool) :
     (BitVec.ofBool p ||| BitVec.ofBool q) = BitVec.ofBool (p || q) := by
   cases p <;> cases q <;> rfl

@@ -983,7 +983,11 @@ public theorem PRValWp_mono {env : RcModEnv} {Δr : PResEnv} {ρ : PValEnv}
     | some vs =>
       simp only [he] at h ⊢
       by_cases hoob : (f == "outOfBounds._redArg") = true
-      · simp only [hoob, ↓reduceIte] at h ⊢; exact h
+      · simp only [hoob, ↓reduceIte] at h ⊢
+        rcases vs with _ | ⟨dv, _ | _⟩
+        · exact h
+        · exact ⟨h.1, hK _ _ _ _ h.2⟩
+        · exact h
       · simp only [hoob, Bool.false_eq_true, ↓reduceIte] at h ⊢
         by_cases hd : (env.decls.find? (fun d => d.1 == f)).isSome = true
         · simp only [hd, ↓reduceIte] at h ⊢

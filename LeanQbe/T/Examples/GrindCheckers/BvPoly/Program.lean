@@ -10,7 +10,7 @@ public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Module
 public import LeanQbe.T.Wf
-meta import LeanQbe.T.Frontend.C0
+import LeanQbe.T.Examples.GrindCheckers.Common.Elab
 
 /-!
 # `GrindCheckers.BvPoly.Program`: Verified C0 Modular `BitVec w` Sparse Polynomial Checker
@@ -39,13 +39,7 @@ open Std.ExtHashMap LeanQbe.T LeanQbe.T.Frontend.C0
 
 @[expose] public section
 
-local elab "bvpoly_c0! " pfx:ident src:str : command => do
-  let srcId := Lean.mkIdent (pfx.getId.appendAfter "_src")
-  Lean.Elab.Command.elabCommand (← `(def $srcId : String := $src))
-  LeanQbe.T.Frontend.C0.elabC0Module (some pfx.getId) src.getString
-    (forceExpose := true) (emitWf := true)
-
-bvpoly_c0! bvpoly "
+grind_c0! bvpoly "
 u64 bvpoly_copy_range(const u64 *src, u64 *dst, u64 cap,
                       u64 src_i, u64 src_end, u64 dst_i) {
   u64 cap2 = cap + cap;

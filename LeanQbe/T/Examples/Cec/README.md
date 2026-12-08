@@ -205,9 +205,9 @@ kernel-checked using only Lean's three standard axioms (`propext`, `Classical.ch
 - **In-Lean execution & `cec_decide` axioms:** `runExec` (`.auto`/`.nativeOnly`/`.interpOnly`)
   mints one narrow observation axiom per call in [`LeanQbeAttest.lean`](../../../../attest/LeanQbeAttest.lean)
   (`.kernelOnly`: `0` axioms; native JIT also trusts the `23`-line `W^X` C loader in
-  [`LeanQbeNative.lean`](../../../../native/LeanQbeNative.lean); `.interpOnly` without an installed
-  hook trusts Lean's compiler/runtime, while any registered `setInterpHook` callback is
-  trust-bearing for `_interp_obs`; `fastinterp_bench` / staged bundles trust Lean's runtime +
+  [`LeanQbeNative.lean`](../../../../native/LeanQbeNative.lean); `.interpOnly` trusts Lean's
+  compiler/runtime to evaluate `interpFlatCallBA` (arbitrary `.interp` hooks are sealed out of
+  `LeanQbeAttest`); `fastinterp_bench` / staged bundles trust Lean's runtime +
   `fi_pack64_rt.c`). `cec_decide` replays `FraigStep` in-kernel (`≤ std3`) up to `256` gates and
   mints a per-goal `_leanqbe.cec_check.ax` axiom above that.
 - **Shared TCB:** C0-to-IR elaboration (no independent C99 semantics), `Kraken.{X64,AArch64}` ISA

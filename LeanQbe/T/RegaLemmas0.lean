@@ -1121,6 +1121,51 @@ theorem addrDefOf_ok {G : VCtx} {cse : Bool} {defs : Trie DefFact}
     · cases h; exact hdx
   · exact hdefs x df (by rw [← h])
 
+private theorem defOk_singleton {G : VCtx} {defs : Trie DefFact}
+    (hdefs : ∀ x d, defs.find? x = some d → DefOk G x d) {k : Nat} {v : DefFact}
+    (hk : defs.find? k = some v) :
+    ∀ x d, (Trie.empty.insert k v).find? x = some d → DefOk G x d := by
+  intro z dz hz
+  rw [Trie.find?_insert] at hz
+  split at hz
+  · rename_i heq; subst heq; cases hz; exact hdefs _ _ hk
+  · simp at hz
+
+private theorem addrCseFilterDefs_ok {G : VCtx} {defs : Trie DefFact}
+    (hdefs : ∀ x d, defs.find? x = some d → DefOk G x d) {sig rs : List Ty}
+    (code : OpCode sig rs) (args : Tup (Arg VNat) sig) :
+    ∀ x d, (addrCseFilterDefs defs code args).find? x = some d → DefOk G x d := by
+  have hempty : ∀ x d, Trie.empty.find? x = some d → DefOk G x d := fun _ _ h => by simp at h
+  unfold addrCseFilterDefs
+  split
+  · split
+    · exact hdefs
+    · exact hdefs
+    · rename_i hx _
+      split
+      · exact defOk_singleton hdefs hx
+      · exact hdefs
+    · rename_i _ hy
+      split
+      · exact defOk_singleton hdefs hy
+      · exact hdefs
+    · split
+      · exact hdefs
+      · exact hempty
+    · split
+      · exact hempty
+      · exact hdefs
+    · split
+      · exact hempty
+      · exact hdefs
+    · exact hdefs
+  · split
+    · split
+      · exact hempty
+      · exact hdefs
+    · exact hdefs
+  · exact hdefs
+
 private theorem recordDefC_ok_app {G : VCtx} {cse : Bool} {defs : Trie DefFact}
     (hdefs : ∀ x d, defs.find? x = some d → DefOk G x d) {sig rs : List Ty}
     {code : OpCode sig rs} {args : Tup (Arg VNat) sig} {df : DefFact}
@@ -1129,7 +1174,9 @@ private theorem recordDefC_ok_app {G : VCtx} {cse : Bool} {defs : Trie DefFact}
       recordDef defs' code args = some df := by
   unfold recordDefC at hd
   split at hd
-  · exact ⟨_, fun _ _ hx => by simp at hx, hd⟩
+  · split at hd
+    · exact ⟨_, fun _ _ hx => by simp at hx, hd⟩
+    · exact ⟨_, addrCseFilterDefs_ok hdefs code args, hd⟩
   · exact ⟨_, hdefs, hd⟩
 
 theorem wp_recordDefC {G : VCtx} {nv : Nat} {cse : Bool} {defs : Trie DefFact}

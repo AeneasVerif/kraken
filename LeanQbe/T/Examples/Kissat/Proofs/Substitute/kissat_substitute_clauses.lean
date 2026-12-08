@@ -292,6 +292,8 @@ private theorem ra_clear_tmk_loop {F : SubstExtraFrame} (hF : SubstExtraFrameOk 
                     array (t := i8) h0.values vs_out.values ⋆
                     array (t := i32) h0.work_stk1 vs_out.work_stk1 ⋆
                     array (t := i32) h0.tarjan_mark tmk'' ⋆
+                    array (t := i32) h0.flags vs_out.flags ⋆
+                    array (t := i32) h0.scratch_buf vs_out.scratch_buf ⋆
                     ArrSet h_out raScanRest { vs_out with tarjan_mark := tmk' } ⋆
                     F hp h_out ⋆ (array64 (hp - 2304#64) ext ⋆ R)) mk' := by
                 simpa only [sep_assoc] using hm_next
@@ -622,32 +624,116 @@ public theorem kissat_substitute_clauses_wp_framed (F : SubstExtraFrame)
                                       ho.nol, ho.fuel_eq, ho.alen_eq, ho.repr_eq, ho.refs_eq,
                                       ho.un_le, ho.ustk_ok, by rw [hnp_bv]; exact hnp_pos,
                                       ho.gu_eq⟩, hml⟩
-                            · -- chg = true: rewrite clause
+                            · -- chg = true: save orig if irredundant & fits, then rewrite clause
                               have hp2_get : vs_out.arena[p.toNat + 2]? = some sz := by
                                 dsimp only [sz]
                                 rw [getElem_congr_idx _ _ hp2_div,
                                   List.getElem?_eq_getElem hp2_lt_ar]
-                              refine ⟨fun _ => ?_, fun h => by cases h⟩
-                              exact ra_rewrite_clause hF hAddBin ho
-                                (by rw [hmv_out]; exact hucap) hrepr0
-                                hp_ref hng hhdr_eq.symm hsz_eq hp2_get hml_open
-                                (fun ok h' vs' m' hfr' hb' hlen' hinv' hwat' hnol' hfl' hal'
-                                    hrefs' hfail hgu' hm' =>
-                                  hQ ok h' ext vs' m' hm_ext (m6ExtW2aRel_refl ext) hfr' hb'
-                                    hlen' hinv' hwat' (by rw [hfl']; exact Nat.le_refl _) hal'
-                                    hrefs' hfail (fun h => hnol' h) hgu'
-                                    (ra_m6_unfocus hm'))
-                                (fun un' h5 vs5 m5 hd5 hm5 =>
-                                  hJ (un', BitVec.setWidth 64 (BitVec.ofNat 32 (arenaNextOff
-                                      vs_out.arena h_out.arena_len.toNat
-                                      (BitVec.setWidth 32 p).toNat)), ()) m5
-                                    (by dsimp only; rw [hnp_bv, ← halen_out]; omega)
-                                    ⟨h5, vs5, ⟨hd5.fr, hd5.hb, hd5.len, hd5.inv, hd5.wat,
-                                      hd5.nol, hd5.fuel_eq, hd5.alen_eq, hd5.repr_eq,
-                                      hd5.refs_eq.trans ho.refs_eq, hd5.un_le, hd5.ustk_ok,
-                                      by rw [hnp_bv, hd5.refs_eq, hd5.alen_eq, ← halen_out]
-                                         exact hnp_pos,
-                                      hd5.gu_eq.trans ho.gu_eq⟩, hm5⟩))
+                              have hsc_out : h_out.scratch_cap = h0.scratch_cap :=
+                                congrArg FullHdrCfg.scratch_cap ho.fr.cfg
+                              have hsbl_o : vs_out.scratch_buf.length = h_out.scratch_cap.toNat :=
+                                ho.len .scratch_buf (by decide)
+                              have hp_blk : p.toNat + 3 + sz.toNat ≤ vs_out.arena.length := by
+                                rw [harl_o, hsz_eq]; omega
+                              refine wp_jnz_true rfl ?_
+                              refine wp_join_group (ts := [.bool])
+                                (fun (saved, ()) ms => ms = m1 ∧
+                                  (saved = true → sz.toNat ≤ h_out.scratch_cap.toNat)) ?_ ?_
+                              · rintro _ ⟨saved, ⟨⟩⟩ ms ⟨rfl, hsaved⟩
+                                rw [Blocks.get_here]; dsimp only
+                                refine wp_join_group (ts := [i32])
+                                  (fun _ m_s => ∃ sb', sb'.length = vs_out.scratch_buf.length ∧
+                                    RaScanMem0 F hp h0 h_out h_out
+                                      { vs_out with scratch_buf := sb' }
+                                      (array64 (hp - 2304#64) ext ⋆ R) m_s) ?_ ?_
+                                · rintro _ ⟨_, ⟨⟩⟩ m_s ⟨sb', hsb'_len, hm_s⟩
+                                  rw [Blocks.get_here]
+                                  let vs_s : ArrVals := { vs_out with scratch_buf := sb' }
+                                  have ho_s := ra_outer_set_scratch ho hsb'_len
+                                  exact ra_rewrite_clause hF hAddBin ho_s
+                                    (by rw [hmv_out]; exact hucap) hrepr0
+                                    hp_ref hng hhdr_eq.symm hsz_eq hp2_get hsaved hm_s
+                                    (fun ok h' vs' m' hfr' hb' hlen' hinv' hwat' hnol' hfl' hal'
+                                        hrefs' hfail hgu' hm' =>
+                                      hQ ok h' ext vs' m' hm_ext (m6ExtW2aRel_refl ext) hfr' hb'
+                                        hlen' hinv' hwat' (by rw [hfl']; exact Nat.le_refl _) hal'
+                                        hrefs' hfail (fun h => hnol' h) hgu'
+                                        (ra_m6_unfocus hm'))
+                                    (fun un' h5 vs5 m5 hd5 hm5 =>
+                                      hJ (un', BitVec.setWidth 64 (BitVec.ofNat 32 (arenaNextOff
+                                          vs_out.arena h_out.arena_len.toNat
+                                          (BitVec.setWidth 32 p).toNat)), ()) m5
+                                        (by dsimp only; rw [hnp_bv, ← halen_out]; omega)
+                                        ⟨h5, vs5, ⟨hd5.fr, hd5.hb, hd5.len, hd5.inv, hd5.wat,
+                                          hd5.nol, hd5.fuel_eq, hd5.alen_eq, hd5.repr_eq,
+                                          hd5.refs_eq.trans ho_s.refs_eq, hd5.un_le, hd5.ustk_ok,
+                                          by rw [hnp_bv, hd5.refs_eq, hd5.alen_eq, ← halen_out]
+                                             exact hnp_pos,
+                                          hd5.gu_eq.trans ho_s.gu_eq⟩, hm5⟩)
+                                · intro _ _
+                                  cases hs : saved
+                                  · sym =>
+                                      fsteps_nogrp
+                                      ftactic =>
+                                        exact ⟨vs_out.scratch_buf, rfl, by
+                                          cases vs_out; exact hml_open⟩
+                                  · have hsz_sc : sz.toNat ≤ vs_out.scratch_buf.length := by
+                                      rw [hsbl_o]; exact hsaved hs
+                                    sym =>
+                                      fsteps_nogrp
+                                      ftactic =>
+                                        let CInv : BitVec 32 × List (BitVec 32) → Mem 64 → Prop :=
+                                          fun st mC =>
+                                          st.1.toNat ≤ sz.toNat ∧
+                                          st.2.length = vs_out.scratch_buf.length ∧
+                                          RaScanMem0 F hp h0 h_out h_out
+                                            { vs_out with scratch_buf := st.2 }
+                                            (array64 (hp - 2304#64) ext ⋆ R) mC
+                                        refine wp_while_state1 (t := i32)
+                                          (α := BitVec 32 × List (BitVec 32))
+                                          (fun st => st.1) (fun st => sz.toNat - st.1.toNat)
+                                          CInv ?_ ?_
+                                        · intro _ hCLoop
+                                          sym =>
+                                            fsteps_nogrp
+                                            ftactic =>
+                                              exact hCLoop (0#32, vs_out.scratch_buf) ms
+                                                ⟨Nat.zero_le _, rfl,
+                                                  by cases vs_out; exact hml_open⟩
+                                        · rintro _ ⟨kc, sbC⟩ mC ⟨hkc_le, hsbC_len, hmC⟩ hCLoop
+                                          rw [Blocks.get_here]; dsimp only
+                                          unfold RaScanMem0 at hmC
+                                          rw [ra_scanRest_eq] at hmC
+                                          sym =>
+                                            fsteps_nogrp
+                                            · ftactic =>
+                                                have hkc_lt : kc.toNat < sz.toNat := by assumption
+                                                have hkc1 : (kc + 1#32).toNat = kc.toNat + 1 :=
+                                                  ra_bv32_add1_toNat (by have := sz.isLt; omega)
+                                                refine hCLoop (kc + 1#32, _) _
+                                                  (by change sz.toNat - (kc + 1#32).toNat <
+                                                        sz.toNat - kc.toNat
+                                                      rw [hkc1]; omega)
+                                                  ⟨by rw [hkc1]; omega,
+                                                    Eq.trans (by assumption) hsbC_len, ?_⟩
+                                                dsimp only
+                                                rw [ra_scanRest_eq]
+                                                framecalc
+                                            · ftactic =>
+                                                refine ⟨sbC, hsbC_len, ?_⟩
+                                                rw [ra_scanRest_eq]; exact hmC
+                              · intro _ _
+                                sym =>
+                                  fsteps_nogrp
+                                  · ftactic =>
+                                      refine ⟨rfl, fun _ => ?_⟩
+                                      have hle : sz.toNat % 2 ^ 64 ≤ h0.scratch_cap.toNat := by
+                                        dsimp only [sz]; assumption
+                                      rw [Nat.mod_eq_of_lt (by have := sz.isLt; omega), ← hsc_out]
+                                        at hle
+                                      exact hle
+                                  · ftactic => exact ⟨rfl, fun h => by cases h⟩
+                                  · ftactic => exact ⟨rfl, fun h => by cases h⟩)
                           (fun _ hB1 => ?_)
                         refine wp_loop_inv (ts := [i32])
                           (fun (k, ()) m1 => m1 = ml ∧ k.toNat ≤ sz.toNat)

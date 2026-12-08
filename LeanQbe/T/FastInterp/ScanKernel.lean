@@ -358,18 +358,71 @@ when `lo < hi`. -/
 @[inline] def scanRange4OkU64 (sz lo hi base : UInt64) : Bool :=
   !(lo < hi) || (base ≤ sz && hi ≤ ((sz - base) >>> 2))
 
+/-- `UInt64` byte length of `mem`, compiled as unboxed `(uint64_t)lean_sarray_size(mem)`. -/
+@[always_inline] def scanMemU64Size (mem : ByteArray) : UInt64 :=
+  mem.usize.toUInt64
+
+theorem scanMemU64Size_toNat {mem : ByteArray} (hsz : mem.size < USize.size) :
+    (scanMemU64Size mem).toNat = mem.size := by
+  have husz : mem.usize.toNat = mem.size := by
+    rw [ByteArray.usize, USize.toNat_ofNat']
+    exact Nat.mod_eq_of_lt hsz
+  change mem.usize.toUInt64.toNat = mem.size
+  rw [USize.toNat_toUInt64, husz]
+
+theorem scanMemU64Size_eq_toUInt64 {mem : ByteArray} (hsz : mem.size < USize.size) :
+    scanMemU64Size mem = mem.size.toUInt64 := by
+  apply UInt64.toNat.inj
+  have husz : USize.size ≤ 2 ^ 64 := USize.size_le
+  rw [scanMemU64Size_toNat hsz, Nat.toUInt64, UInt64.toNat_ofNat']
+  exact (Nat.mod_eq_of_lt (by omega)).symm
+
+/-- Pure-`USize` slot-in-bounds predicate `s.toUSize * 8 + 7 < hiSz` (zero boxed `Nat`). -/
+@[always_inline] def scanSlotByteOkU (hiSz : USize) (s : Slot) : Bool :=
+  s.toUSize * 8 + 7 < hiSz
+
+theorem scanSlotByteOkU_iff {hi : ByteArray} (hhi : hi.size < USize.size) (s : Slot) :
+    scanSlotByteOkU hi.usize s = true ↔ s.toNat * 8 + 7 < hi.size := by
+  have h16 : s.toNat < 2 ^ 16 := s.toNat_lt
+  have hsLt : s.toNat < USize.size := Nat.lt_of_lt_of_le (by omega) USize.le_size
+  have hmulLt : s.toNat * 8 < USize.size := Nat.lt_of_lt_of_le (by omega) USize.le_size
+  have haddLt : s.toNat * 8 + 7 < USize.size := Nat.lt_of_lt_of_le (by omega) USize.le_size
+  have h8lt : 8 < USize.size := Nat.lt_of_lt_of_le (by omega) USize.le_size
+  have h7lt : 7 < USize.size := Nat.lt_of_lt_of_le (by omega) USize.le_size
+  have hsu : s.toUSize.toNat = s.toNat := UInt16.toNat_toUSize s
+  have h8 : (8 : USize).toNat = 8 := by rw [USize.toNat_ofNat, Nat.mod_eq_of_lt h8lt]
+  have h7 : (7 : USize).toNat = 7 := by rw [USize.toNat_ofNat, Nat.mod_eq_of_lt h7lt]
+  have hmul : (s.toUSize * 8).toNat = s.toNat * 8 := by
+    rw [USize.toNat_mul, hsu, h8, Nat.mod_eq_of_lt hmulLt]
+  have hadd : (s.toUSize * 8 + 7).toNat = s.toNat * 8 + 7 := by
+    rw [USize.toNat_add, hmul, h7, Nat.mod_eq_of_lt haddLt]
+  have hhiu : hi.usize.toNat = hi.size := by
+    rw [ByteArray.usize, USize.toNat_ofNat']
+    exact Nat.mod_eq_of_lt hhi
+  unfold scanSlotByteOkU
+  simp only [decide_eq_true_eq, USize.lt_iff_toNat_lt, hadd, hhiu]
+
+/-- Pure-`USize` `Decidable` instance for `s.toNat * 8 + 7 < hi.size` (erased proof wrapper;
+compiles to `lean_usize_dec_lt` without boxed `Nat` arithmetic). -/
+@[always_inline] def scanSlotByteDecU (hi : ByteArray) (hhi : hi.size < USize.size) (s : Slot) :
+    Decidable (s.toNat * 8 + 7 < hi.size) :=
+  if h : scanSlotByteOkU hi.usize s then
+    isTrue ((scanSlotByteOkU_iff hhi s).mp h)
+  else
+    isFalse (fun hs => h ((scanSlotByteOkU_iff hhi s).mpr hs))
+
 /-- `O(1)` up-front bounds guard for rotated `scanU8SkipWsRot` (`p0 < pEnd ≤ mem.size`). -/
-@[inline] def checkScanU8WsRotBounds (p0 pEnd : UInt64) (mem : ByteArray) : Bool :=
+@[always_inline] def checkScanU8WsRotBounds (p0 pEnd : UInt64) (mem : ByteArray) : Bool :=
   if _hsz : mem.size < USize.size then
-    p0 < pEnd && pEnd ≤ mem.size.toUInt64
+    p0 < pEnd && pEnd ≤ scanMemU64Size mem
   else
     false
 
 /-- `O(1)` up-front bounds & wrap-free guard for `scanU32OrEq`. -/
-@[inline] def checkScanU32OrEqBounds (idx32 : Bool) (i0 lim base : UInt64) (mem : ByteArray) :
-    Bool :=
+@[always_inline] def checkScanU32OrEqBounds (idx32 : Bool) (i0 lim base : UInt64)
+    (mem : ByteArray) : Bool :=
   if _hsz : mem.size < USize.size then
-    let sz := mem.size.toUInt64
+    let sz := scanMemU64Size mem
     scanIdxNoWrapB idx32 i0 lim &&
       scanAddr4OkU64 sz (scanU32Addr base i0) &&
       scanRange4OkU64 sz (i0 + 1) lim base
@@ -377,10 +430,10 @@ when `lo < hi`. -/
     false
 
 /-- `O(1)` up-front bounds & wrap-free guard for `scanU32ShlEq`. -/
-@[inline] def checkScanU32ShlEqBounds (idx32 isRotated : Bool) (i0 lim base : UInt64)
+@[always_inline] def checkScanU32ShlEqBounds (idx32 isRotated : Bool) (i0 lim base : UInt64)
     (mem : ByteArray) : Bool :=
   if _hsz : mem.size < USize.size then
-    let sz := mem.size.toUInt64
+    let sz := scanMemU64Size mem
     if isRotated then
       scanIdxNoWrapB idx32 i0 lim &&
         scanAddr4OkU64 sz (scanU32Addr base i0) &&
@@ -499,8 +552,64 @@ public theorem scanU8_ptr_lt {p pEnd : UInt64} {memSize : Nat}
 
 @[expose] public section
 
-/-- Tail-recursive zero-bounds-check `ByteArray` loop for `scanU64AndNz` over `[i, lim)`. -/
-def scanU64AndNzCore (base mask lim : UInt64) (mem : @& ByteArray)
+/-- Helper: optionally write a slot in a flat `ByteArray` frame `hi`. -/
+@[always_inline] def frameSetOptHi (hi : ByteArray) (s? : Option Slot) (v : UInt64)
+    (hhi : hi.size < USize.size) : Option ByteArray :=
+  match s? with
+  | none => some hi
+  | some s =>
+    @dite _ (s.toNat * 8 + 7 < hi.size) (scanSlotByteDecU hi hhi s)
+      (fun hs => some (Frame.set hi s v hs hhi))
+      (fun _ => none)
+
+/-- Helper: optionally read a slot in a flat `ByteArray` frame `hi` (`none ↦ 0`). -/
+@[always_inline] def scanReadOptHi (hi : @& ByteArray) (hhi : hi.size < USize.size)
+    (s? : Option Slot) : Option UInt64 :=
+  match s? with
+  | none => some 0
+  | some s =>
+    if hs : s.toNat * 8 + 7 < hi.size then some (Frame.get hi s hs hhi) else none
+
+/-- Helper: write slot `s` in `hi` preserving `out.size = sz`. -/
+@[always_inline] def frameSetSzHi (sz : Nat) (hlim : sz < USize.size) (hi : ByteArray)
+    (hsz : hi.size = sz) (s : Slot) (v : UInt64) (hs : s.toNat * 8 + 7 < sz) :
+    { out : ByteArray // out.size = sz } :=
+  let hs' : Frame.SlotOk hi s := by unfold Frame.SlotOk; omega
+  let hhi : hi.size < USize.size := hsz ▸ hlim
+  ⟨Frame.set hi s v hs' hhi, (Frame.set_size hi s v hs' hhi).trans hsz⟩
+
+/-- Flat unboxed exit struct for `scanU64AndNzFlat` (zero `lean_box_uint64`, zero nested `Prod`). -/
+structure ScanU64Res where
+  found : Bool
+  iFinal : UInt64
+  vFinal : UInt64
+
+/-- Tail-recursive zero-bounds-check flat-exit loop for `scanU64AndNz` over `[i, lim)`. -/
+def scanU64AndNzFlat (base mask lim : UInt64) (mem : @& ByteArray)
+    (hsz : mem.size < USize.size)
+    (hfit : base.toNat + lim.toNat * 8 ≤ mem.size)
+    (i : UInt64) : ScanU64Res :=
+  if hlt : i < lim then
+    let addr := scanU64Addr base i
+    let w := ld8 mem addr.toUSize (scanRange8_addr_ok hfit hsz hlt) hsz
+    let v := w &&& mask
+    if v != 0 then
+      ⟨true, i, v⟩
+    else
+      scanU64AndNzFlat base mask lim mem hsz hfit (i + 1)
+  else
+    ⟨false, i, 0⟩
+termination_by lim.toNat - i.toNat
+decreasing_by
+  have hltNat : i.toNat < lim.toNat := hlt
+  have hno : i.toNat + 1 < 2 ^ 64 := by have := lim.toNat_lt; omega
+  have hstep : (i + 1).toNat = i.toNat + 1 := by
+    rw [UInt64.toNat_add]; exact Nat.mod_eq_of_lt hno
+  omega
+
+/-- Tail-equivalent zero-intermediate-alloc `ByteArray` loop for `scanU64AndNz` over `[i, lim)`.
+Peels 1 inline iteration before delegating long runs to flat-struct `scanU64AndNzFlat`. -/
+@[always_inline] def scanU64AndNzCore (base mask lim : UInt64) (mem : @& ByteArray)
     (hsz : mem.size < USize.size)
     (hfit : base.toNat + lim.toNat * 8 ≤ mem.size)
     (i : UInt64) : Bool × UInt64 × UInt64 :=
@@ -511,21 +620,48 @@ def scanU64AndNzCore (base mask lim : UInt64) (mem : @& ByteArray)
     if v != 0 then
       (true, i, v)
     else
-      scanU64AndNzCore base mask lim mem hsz hfit (i + 1)
+      let r := scanU64AndNzFlat base mask lim mem hsz hfit (i + 1)
+      (r.found, r.iFinal, r.vFinal)
   else
     (false, i, 0)
-termination_by lim.toNat - i.toNat
-decreasing_by
-  have hltNat : i.toNat < lim.toNat := hlt
-  have hno : i.toNat + 1 < 2 ^ 64 := by have := lim.toNat_lt; omega
-  have hstep : (i + 1).toNat = i.toNat + 1 := by
-    rw [UInt64.toNat_add]; exact Nat.mod_eq_of_lt hno
-  omega
+
+theorem scanU64AndNzCore_eq_flat (base mask lim : UInt64) (mem : ByteArray)
+    (hsz : mem.size < USize.size) (hfit : base.toNat + lim.toNat * 8 ≤ mem.size)
+    (i : UInt64) :
+    scanU64AndNzCore base mask lim mem hsz hfit i =
+      let r := scanU64AndNzFlat base mask lim mem hsz hfit i
+      (r.found, r.iFinal, r.vFinal) := by
+  unfold scanU64AndNzCore
+  conv => rhs; unfold scanU64AndNzFlat
+  split
+  · dsimp only
+    split <;> rfl
+  · rfl
+
+theorem scanU64AndNzCore_eq_unfold (base mask lim : UInt64) (mem : ByteArray)
+    (hsz : mem.size < USize.size) (hfit : base.toNat + lim.toNat * 8 ≤ mem.size)
+    (i : UInt64) :
+    scanU64AndNzCore base mask lim mem hsz hfit i =
+      if hlt : i < lim then
+        let addr := scanU64Addr base i
+        let w := ld8 mem addr.toUSize (scanRange8_addr_ok hfit hsz hlt) hsz
+        let v := w &&& mask
+        if v != 0 then (true, i, v)
+        else scanU64AndNzCore base mask lim mem hsz hfit (i + 1)
+      else (false, i, 0) := by
+  rw [scanU64AndNzCore_eq_flat]
+  conv => lhs; unfold scanU64AndNzFlat
+  split
+  · dsimp only
+    split
+    · rfl
+    · exact (scanU64AndNzCore_eq_flat base mask lim mem hsz hfit (i + 1)).symm
+  · rfl
 
 /-- Pure-Lean zero-bounds-check `scanU64AndNz` kernel over `ByteArray`.
 Returns `none` iff the `O(1)` up-front bounds/wrap check fails; otherwise returns
 `some (found, iFinal, valFinal)`. -/
-@[inline] def scanU64AndNz (idx32 : Bool) (i0 lim base mask : UInt64) (mem : @& ByteArray) :
+@[always_inline] def scanU64AndNz (idx32 : Bool) (i0 lim base mask : UInt64) (mem : @& ByteArray) :
     Option (Bool × UInt64 × UInt64) :=
   if hchk : checkScanU64Bounds idx32 i0 lim base mem then
     have hsz : mem.size < USize.size := by
@@ -568,19 +704,26 @@ Returns `none` iff the `O(1)` up-front bounds/wrap check fails; otherwise return
   else
     none
 
-/-- Tail-recursive zero-bounds-check `ByteArray` loop for `scanU8SkipWs` over `[p, pEnd)`. -/
-def scanU8SkipWsCore (pEnd : UInt64) (mem : @& ByteArray)
+/-- Flat unboxed exit struct for `scanU8SkipWsFlat` (zero `lean_box_uint64`, zero nested `Prod`). -/
+structure ScanU8WsRes where
+  isEof : Bool
+  pFinal : UInt64
+  lastC : UInt64
+  lastP1 : UInt64
+
+/-- Tail-recursive zero-bounds-check flat-exit loop for `scanU8SkipWs` over `[p, pEnd)`. -/
+def scanU8SkipWsFlat (pEnd : UInt64) (mem : @& ByteArray)
     (hsz : mem.size < USize.size) (hend : pEnd.toNat ≤ mem.size)
-    (p lastC lastP1 : UInt64) : Bool × UInt64 × UInt64 × UInt64 :=
+    (p lastC lastP1 : UInt64) : ScanU8WsRes :=
   if hlt : p < pEnd then
     let c := ld1 mem p.toUSize (scanU8_ptr_lt hsz hlt hend)
     let p1 := p + 1
     if isAsciiWs c then
-      scanU8SkipWsCore pEnd mem hsz hend p1 c p1
+      scanU8SkipWsFlat pEnd mem hsz hend p1 c p1
     else
-      (false, p, c, p1)
+      ⟨false, p, c, p1⟩
   else
-    (true, p, lastC, lastP1)
+    ⟨true, p, lastC, lastP1⟩
 termination_by pEnd.toNat - p.toNat
 decreasing_by
   have hltNat : p.toNat < pEnd.toNat := hlt
@@ -589,10 +732,78 @@ decreasing_by
     rw [UInt64.toNat_add]; exact Nat.mod_eq_of_lt hno
   omega
 
+/-- Single inline ASCII-whitespace byte step via CPS continuation (zero tuple/box allocs). -/
+@[always_inline] def withScanWsStep {α : Type} (pEnd : UInt64) (mem : ByteArray)
+    (hsz : mem.size < USize.size) (hend : pEnd.toNat ≤ mem.size)
+    (p lastC lastP1 : UInt64) (onDone : Bool → UInt64 → UInt64 → UInt64 → α)
+    (onCont : UInt64 → UInt64 → UInt64 → α) : α :=
+  if hlt : p < pEnd then
+    let c := ld1 mem p.toUSize (scanU8_ptr_lt hsz hlt hend)
+    let p1 := p + 1
+    if isAsciiWs c then onCont p1 c p1 else onDone false p c p1
+  else onDone true p lastC lastP1
+
+/-- Zero-bounds-check `ByteArray` loop for `scanU8SkipWs` over `[p, pEnd)`. Peels 2 inline steps
+(0..2 whitespace bytes allocate zero heap objects) before flat-struct `scanU8SkipWsFlat`. -/
+@[always_inline] def scanU8SkipWsCore (pEnd : UInt64) (mem : @& ByteArray)
+    (hsz : mem.size < USize.size) (hend : pEnd.toNat ≤ mem.size)
+    (p lastC lastP1 : UInt64) : Bool × UInt64 × UInt64 × UInt64 :=
+  if hlt : p < pEnd then
+    let c0 := ld1 mem p.toUSize (scanU8_ptr_lt hsz hlt hend)
+    let p1 := p + 1
+    if isAsciiWs c0 then
+      withScanWsStep pEnd mem hsz hend p1 c0 p1
+        (fun eof pF lC lP => (eof, pF, lC, lP))
+        (fun p2 c1 p2' =>
+          let r := scanU8SkipWsFlat pEnd mem hsz hend p2 c1 p2'
+          (r.isEof, r.pFinal, r.lastC, r.lastP1))
+    else
+      (false, p, c0, p1)
+  else
+    (true, p, lastC, lastP1)
+
+theorem scanU8SkipWsCore_eq_flat (pEnd : UInt64) (mem : ByteArray)
+    (hsz : mem.size < USize.size) (hend : pEnd.toNat ≤ mem.size)
+    (p lastC lastP1 : UInt64) :
+    scanU8SkipWsCore pEnd mem hsz hend p lastC lastP1 =
+      let r := scanU8SkipWsFlat pEnd mem hsz hend p lastC lastP1
+      (r.isEof, r.pFinal, r.lastC, r.lastP1) := by
+  unfold scanU8SkipWsCore
+  conv => rhs; unfold scanU8SkipWsFlat
+  split
+  · dsimp only
+    split
+    · unfold withScanWsStep
+      conv => rhs; unfold scanU8SkipWsFlat
+      split
+      · dsimp only; split <;> rfl
+      · rfl
+    · rfl
+  · rfl
+
+theorem scanU8SkipWsCore_eq_unfold (pEnd : UInt64) (mem : ByteArray)
+    (hsz : mem.size < USize.size) (hend : pEnd.toNat ≤ mem.size)
+    (p lastC lastP1 : UInt64) :
+    scanU8SkipWsCore pEnd mem hsz hend p lastC lastP1 =
+      if hlt : p < pEnd then
+        let c := ld1 mem p.toUSize (scanU8_ptr_lt hsz hlt hend)
+        let p1 := p + 1
+        if isAsciiWs c then scanU8SkipWsCore pEnd mem hsz hend p1 c p1
+        else (false, p, c, p1)
+      else (true, p, lastC, lastP1) := by
+  rw [scanU8SkipWsCore_eq_flat]
+  conv => lhs; unfold scanU8SkipWsFlat
+  split
+  · dsimp only
+    split
+    · exact (scanU8SkipWsCore_eq_flat pEnd mem hsz hend _ _ _).symm
+    · rfl
+  · rfl
+
 /-- Pure-Lean zero-bounds-check `scanU8SkipWs` kernel over `ByteArray`.
 Returns `none` iff `p0 > pEnd` or `pEnd > mem.size`; otherwise returns
 `some (isEof, pFinal, lastC, lastP1)`. -/
-@[inline] def scanU8SkipWs (p0 pEnd cInit p1Init : UInt64) (mem : @& ByteArray) :
+@[always_inline] def scanU8SkipWs (p0 pEnd cInit p1Init : UInt64) (mem : @& ByteArray) :
     Option (Bool × UInt64 × UInt64 × UInt64) :=
   if hchk : checkScanU8WsBounds p0 pEnd mem then
     have hsz : mem.size < USize.size := by
@@ -611,23 +822,31 @@ Returns `none` iff `p0 > pEnd` or `pEnd > mem.size`; otherwise returns
   else
     none
 
-/-- Tail-recursive zero-bounds-check `ByteArray` loop for `scanU8ParseDec` over `[p, pEnd)`. -/
-def scanU8ParseDecCore (pEnd lim : UInt64) (mem : @& ByteArray)
+/-- Flat unboxed exit struct for `scanU8ParseDecFlat` (no `lean_box_uint64` or `Prod`). -/
+structure ScanU8DecRes where
+  ex : ScanDecExit
+  pFinal : UInt64
+  valFinal : UInt64
+  lastC : UInt64
+  lastD : UInt64
+
+/-- Tail-recursive zero-bounds-check flat-exit loop for `scanU8ParseDec` over `[p, pEnd)`. -/
+def scanU8ParseDecFlat (pEnd lim : UInt64) (mem : @& ByteArray)
     (hsz : mem.size < USize.size) (hend : pEnd.toNat ≤ mem.size)
-    (p val lastC lastD : UInt64) : ScanDecExit × UInt64 × UInt64 × UInt64 × UInt64 :=
+    (p val lastC lastD : UInt64) : ScanU8DecRes :=
   if hlt : p < pEnd then
     let c := ld1 mem p.toUSize (scanU8_ptr_lt hsz hlt hend)
     let d := c - 48
     if d < 10 then
       let val' := val * 10 + d
       if val' < lim then
-        scanU8ParseDecCore pEnd lim mem hsz hend (p + 1) val' c d
+        scanU8ParseDecFlat pEnd lim mem hsz hend (p + 1) val' c d
       else
-        (.ovf, p, val', c, d)
+        ⟨.ovf, p, val', c, d⟩
     else
-      (.nonDig, p, val, c, d)
+      ⟨.nonDig, p, val, c, d⟩
   else
-    (.eof, p, val, lastC, lastD)
+    ⟨.eof, p, val, lastC, lastD⟩
 termination_by pEnd.toNat - p.toNat
 decreasing_by
   have hltNat : p.toNat < pEnd.toNat := hlt
@@ -636,10 +855,114 @@ decreasing_by
     rw [UInt64.toNat_add]; exact Nat.mod_eq_of_lt hno
   omega
 
+/-- Single inline decimal digit step via CPS continuation (zero tuple/box allocs). -/
+@[always_inline] def withScanDecStep {α : Type} (pEnd lim : UInt64) (mem : @& ByteArray)
+    (hsz : mem.size < USize.size) (hend : pEnd.toNat ≤ mem.size)
+    (p val lastC lastD : UInt64) (onDone : ScanDecExit → UInt64 → UInt64 → UInt64 → UInt64 → α)
+    (onCont : UInt64 → UInt64 → UInt64 → UInt64 → α) : α :=
+  if hlt : p < pEnd then
+    let c := ld1 mem p.toUSize (scanU8_ptr_lt hsz hlt hend)
+    let d := c - 48
+    if d < 10 then
+      let val' := val * 10 + d
+      if val' < lim then onCont (p + 1) val' c d
+      else onDone .ovf p val' c d
+    else onDone .nonDig p val c d
+  else onDone .eof p val lastC lastD
+
+/-- Zero-bounds-check `ByteArray` loop for `scanU8ParseDec` over `[p, pEnd)`. Peels 3 inline digit
+steps (0..3 digits allocate zero heap objects) before flat-struct `scanU8ParseDecFlat`. -/
+@[always_inline] def scanU8ParseDecCore (pEnd lim : UInt64) (mem : @& ByteArray)
+    (hsz : mem.size < USize.size) (hend : pEnd.toNat ≤ mem.size)
+    (p val lastC lastD : UInt64) : ScanDecExit × UInt64 × UInt64 × UInt64 × UInt64 :=
+  if hlt : p < pEnd then
+    let c0 := ld1 mem p.toUSize (scanU8_ptr_lt hsz hlt hend)
+    let d0 := c0 - 48
+    if d0 < 10 then
+      let val1 := val * 10 + d0
+      if val1 < lim then
+        let mk := fun ex pF vF lC lD => (ex, pF, vF, lC, lD)
+        withScanDecStep pEnd lim mem hsz hend (p + 1) val1 c0 d0 mk fun p2 val2 c1 d1 =>
+          withScanDecStep pEnd lim mem hsz hend p2 val2 c1 d1 mk fun p3 val3 c2 d2 =>
+            let r := scanU8ParseDecFlat pEnd lim mem hsz hend p3 val3 c2 d2
+            (r.ex, r.pFinal, r.valFinal, r.lastC, r.lastD)
+      else
+        (.ovf, p, val1, c0, d0)
+    else
+      (.nonDig, p, val, c0, d0)
+  else
+    (.eof, p, val, lastC, lastD)
+
+theorem withScanDecStep_eq_flat (pEnd lim : UInt64) (mem : ByteArray)
+    (hsz : mem.size < USize.size) (hend : pEnd.toNat ≤ mem.size)
+    (p val lastC lastD : UInt64)
+    (onCont : UInt64 → UInt64 → UInt64 → UInt64 →
+      ScanDecExit × UInt64 × UInt64 × UInt64 × UInt64)
+    (hcont : ∀ p' v' c' d', onCont p' v' c' d' =
+      let r := scanU8ParseDecFlat pEnd lim mem hsz hend p' v' c' d'
+      (r.ex, r.pFinal, r.valFinal, r.lastC, r.lastD)) :
+    withScanDecStep pEnd lim mem hsz hend p val lastC lastD
+      (fun ex pF vF lC lD => (ex, pF, vF, lC, lD)) onCont =
+      let r := scanU8ParseDecFlat pEnd lim mem hsz hend p val lastC lastD
+      (r.ex, r.pFinal, r.valFinal, r.lastC, r.lastD) := by
+  unfold withScanDecStep
+  conv => rhs; unfold scanU8ParseDecFlat
+  split
+  · dsimp only; split
+    · split
+      · exact hcont ..
+      · rfl
+    · rfl
+  · rfl
+
+theorem scanU8ParseDecCore_eq_flat (pEnd lim : UInt64) (mem : ByteArray)
+    (hsz : mem.size < USize.size) (hend : pEnd.toNat ≤ mem.size)
+    (p val lastC lastD : UInt64) :
+    scanU8ParseDecCore pEnd lim mem hsz hend p val lastC lastD =
+      let r := scanU8ParseDecFlat pEnd lim mem hsz hend p val lastC lastD
+      (r.ex, r.pFinal, r.valFinal, r.lastC, r.lastD) := by
+  unfold scanU8ParseDecCore
+  conv => rhs; unfold scanU8ParseDecFlat
+  split
+  · dsimp only; split
+    · split
+      · apply withScanDecStep_eq_flat
+        intro p2 val2 c1 d1
+        apply withScanDecStep_eq_flat
+        intro _ _ _ _
+        rfl
+      · rfl
+    · rfl
+  · rfl
+
+theorem scanU8ParseDecCore_eq_unfold (pEnd lim : UInt64) (mem : ByteArray)
+    (hsz : mem.size < USize.size) (hend : pEnd.toNat ≤ mem.size)
+    (p val lastC lastD : UInt64) :
+    scanU8ParseDecCore pEnd lim mem hsz hend p val lastC lastD =
+      if hlt : p < pEnd then
+        let c := ld1 mem p.toUSize (scanU8_ptr_lt hsz hlt hend)
+        let d := c - 48
+        if d < 10 then
+          let val' := val * 10 + d
+          if val' < lim then
+            scanU8ParseDecCore pEnd lim mem hsz hend (p + 1) val' c d
+          else (.ovf, p, val', c, d)
+        else (.nonDig, p, val, c, d)
+      else (.eof, p, val, lastC, lastD) := by
+  rw [scanU8ParseDecCore_eq_flat]
+  conv => lhs; unfold scanU8ParseDecFlat
+  split
+  · dsimp only; split
+    · split
+      · exact (scanU8ParseDecCore_eq_flat pEnd lim mem hsz hend (p + 1) _ _ _).symm
+      · rfl
+    · rfl
+  · rfl
+
 /-- Pure-Lean zero-bounds-check `scanU8ParseDec` kernel over `ByteArray`.
 Returns `none` iff the `O(1)` up-front bounds guard fails; otherwise returns
 `some (exitKind, pFinal, valFinal, lastC, lastD)`. -/
-@[inline] def scanU8ParseDec (isRotated : Bool) (p0 pEnd val0 lim cInit dInit : UInt64)
+@[always_inline] def scanU8ParseDec (isRotated : Bool) (p0 pEnd val0 lim cInit dInit : UInt64)
     (mem : @& ByteArray) : Option (ScanDecExit × UInt64 × UInt64 × UInt64 × UInt64) :=
   if hchk : checkScanU8DecBounds isRotated p0 pEnd mem then
     have hsz : mem.size < USize.size := by
@@ -660,7 +983,7 @@ Returns `none` iff the `O(1)` up-front bounds guard fails; otherwise returns
 
 /-- Pure-Lean zero-bounds-check `scanU8SkipWsRot` kernel over `ByteArray` (`p0 < pEnd`).
 Returns `some (isEof, pFinal, lastC)`. -/
-@[inline] def scanU8SkipWsRot (p0 pEnd : UInt64) (mem : @& ByteArray) :
+@[always_inline] def scanU8SkipWsRot (p0 pEnd : UInt64) (mem : @& ByteArray) :
     Option (Bool × UInt64 × UInt64) :=
   if hchk : checkScanU8WsRotBounds p0 pEnd mem then
     have hsz : mem.size < USize.size := by
@@ -668,30 +991,33 @@ Returns `some (isEof, pFinal, lastC)`. -/
       · exact h
       · simp [checkScanU8WsRotBounds, h] at hchk
     have hend : pEnd.toNat ≤ mem.size := by
-      have husz : USize.size ≤ 2 ^ 64 := USize.size_le
-      have hszNat : mem.size.toUInt64.toNat = mem.size := by
-        rw [Nat.toUInt64, UInt64.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
       simp only [checkScanU8WsRotBounds, hsz, ↓reduceDIte, Bool.and_eq_true,
         decide_eq_true_eq] at hchk
-      have h2 : pEnd.toNat ≤ mem.size.toUInt64.toNat := hchk.2
-      omega
+      have h2 : pEnd.toNat ≤ (scanMemU64Size mem).toNat := hchk.2
+      rw [scanMemU64Size_toNat hsz] at h2
+      exact h2
     let (isEof, pFinal, lastC, _) := scanU8SkipWsCore pEnd mem hsz hend p0 0 0
     some (isEof, pFinal, lastC)
   else
     none
 
-/-- Tail-recursive zero-bounds-check `ByteArray` loop for `scanU32OrEq` over `[i, lim)`. -/
-def scanU32OrEqCore (base target lim : UInt64) (mem : @& ByteArray)
+/-- Flat unboxed exit struct for `scanU32OrEqFlat` (zero `lean_box_uint64`). -/
+structure ScanU32OrRes where
+  iFinal : UInt64
+  accFinal : UInt64
+
+/-- Tail-recursive zero-bounds-check flat-exit loop for `scanU32OrEq` over `[i, lim)`. -/
+def scanU32OrEqFlat (base target lim : UInt64) (mem : @& ByteArray)
     (hsz : mem.size < USize.size) (hfit : base.toNat + lim.toNat * 4 ≤ mem.size)
-    (i acc : UInt64) : UInt64 × UInt64 :=
+    (i acc : UInt64) : ScanU32OrRes :=
   if hlt : i < lim then
     let v := ld4 mem (scanU32Addr base i).toUSize (scanRange4_addr_ok hfit hsz hlt) hsz
     if v == target then
-      (lim, acc ||| 1)
+      ⟨lim, acc ||| 1⟩
     else
-      scanU32OrEqCore base target lim mem hsz hfit (i + 1) acc
+      scanU32OrEqFlat base target lim mem hsz hfit (i + 1) acc
   else
-    (i, acc)
+    ⟨i, acc⟩
 termination_by lim.toNat - i.toNat
 decreasing_by
   have hltNat : i.toNat < lim.toNat := hlt
@@ -700,10 +1026,110 @@ decreasing_by
     rw [UInt64.toNat_add]; exact Nat.mod_eq_of_lt hno
   omega
 
+/-- Zero-bounds-check `ByteArray` loop for `scanU32OrEq` over `[i, lim)` returning
+`ByteArray` directly after updating `sIdx` and `sAcc` (zero heap allocation at exit). -/
+def execScanU32OrEqHiLoop (base target lim : UInt64) (mem : @& ByteArray)
+    (hsz : mem.size < USize.size) (hfit : base.toNat + lim.toNat * 4 ≤ mem.size)
+    (sz : Nat) (hlim : sz < USize.size) (hi : ByteArray) (hszEq : hi.size = sz)
+    (sIdx sAcc : Slot) (hsIdx : sIdx.toNat * 8 + 7 < sz)
+    (hsAcc : sAcc.toNat * 8 + 7 < sz) (i acc : UInt64) : ByteArray :=
+  if hlt : i < lim then
+    let v := ld4 mem (scanU32Addr base i).toUSize (scanRange4_addr_ok hfit hsz hlt) hsz
+    if v == target then
+      let r1 := frameSetSzHi sz hlim hi hszEq sIdx lim hsIdx
+      let r2 := frameSetSzHi sz hlim r1.1 r1.2 sAcc (acc ||| 1) hsAcc
+      r2.1
+    else
+      execScanU32OrEqHiLoop base target lim mem hsz hfit sz hlim hi hszEq
+        sIdx sAcc hsIdx hsAcc (i + 1) acc
+  else
+    let r1 := frameSetSzHi sz hlim hi hszEq sIdx i hsIdx
+    let r2 := frameSetSzHi sz hlim r1.1 r1.2 sAcc acc hsAcc
+    r2.1
+termination_by lim.toNat - i.toNat
+decreasing_by
+  have hltNat : i.toNat < lim.toNat := hlt
+  have hno : i.toNat + 1 < 2 ^ 64 := by have := lim.toNat_lt; omega
+  have hstep : (i + 1).toNat = i.toNat + 1 := by
+    rw [UInt64.toNat_add]; exact Nat.mod_eq_of_lt hno
+  omega
+
+/-- Zero-bounds-check `ByteArray` loop for `scanU32OrEq` over `[i, lim)`. -/
+@[always_inline] def scanU32OrEqCore (base target lim : UInt64) (mem : @& ByteArray)
+    (hsz : mem.size < USize.size) (hfit : base.toNat + lim.toNat * 4 ≤ mem.size)
+    (i acc : UInt64) : UInt64 × UInt64 :=
+  if hlt : i < lim then
+    let v := ld4 mem (scanU32Addr base i).toUSize (scanRange4_addr_ok hfit hsz hlt) hsz
+    if v == target then
+      (lim, acc ||| 1)
+    else
+      let r := scanU32OrEqFlat base target lim mem hsz hfit (i + 1) acc
+      (r.iFinal, r.accFinal)
+  else
+    (i, acc)
+
+theorem scanU32OrEqCore_eq_flat (base target lim : UInt64) (mem : ByteArray)
+    (hsz : mem.size < USize.size) (hfit : base.toNat + lim.toNat * 4 ≤ mem.size)
+    (i acc : UInt64) :
+    scanU32OrEqCore base target lim mem hsz hfit i acc =
+      let r := scanU32OrEqFlat base target lim mem hsz hfit i acc
+      (r.iFinal, r.accFinal) := by
+  unfold scanU32OrEqCore
+  conv => rhs; unfold scanU32OrEqFlat
+  split
+  · dsimp only
+    split <;> rfl
+  · rfl
+
+theorem scanU32OrEqCore_eq_unfold (base target lim : UInt64) (mem : ByteArray)
+    (hsz : mem.size < USize.size) (hfit : base.toNat + lim.toNat * 4 ≤ mem.size)
+    (i acc : UInt64) :
+    scanU32OrEqCore base target lim mem hsz hfit i acc =
+      if hlt : i < lim then
+        let v := ld4 mem (scanU32Addr base i).toUSize (scanRange4_addr_ok hfit hsz hlt) hsz
+        if v == target then (lim, acc ||| 1)
+        else scanU32OrEqCore base target lim mem hsz hfit (i + 1) acc
+      else (i, acc) := by
+  rw [scanU32OrEqCore_eq_flat]
+  conv => lhs; unfold scanU32OrEqFlat
+  split
+  · dsimp only
+    split
+    · rfl
+    · exact (scanU32OrEqCore_eq_flat base target lim mem hsz hfit (i + 1) acc).symm
+  · rfl
+
+theorem execScanU32OrEqHiLoop_eq (base target lim : UInt64) (mem : ByteArray)
+    (hsz : mem.size < USize.size) (hfit : base.toNat + lim.toNat * 4 ≤ mem.size)
+    (sz : Nat) (hlim : sz < USize.size) (hi : ByteArray) (hszEq : hi.size = sz)
+    (sIdx sAcc : Slot) (hsIdx : sIdx.toNat * 8 + 7 < sz)
+    (hsAcc : sAcc.toNat * 8 + 7 < sz) (i acc : UInt64) :
+    execScanU32OrEqHiLoop base target lim mem hsz hfit sz hlim hi hszEq
+        sIdx sAcc hsIdx hsAcc i acc =
+      let res := scanU32OrEqCore base target lim mem hsz hfit i acc
+      let r1 := frameSetSzHi sz hlim hi hszEq sIdx res.1 hsIdx
+      (frameSetSzHi sz hlim r1.1 r1.2 sAcc res.2 hsAcc).1 := by
+  unfold execScanU32OrEqHiLoop
+  rw [scanU32OrEqCore_eq_unfold]
+  split
+  · dsimp only
+    split
+    · rfl
+    · exact execScanU32OrEqHiLoop_eq base target lim mem hsz hfit sz hlim hi hszEq
+        sIdx sAcc hsIdx hsAcc (i + 1) acc
+  · rfl
+termination_by lim.toNat - i.toNat
+decreasing_by
+  have hltNat : i.toNat < lim.toNat := ‹i < lim›
+  have hno : i.toNat + 1 < 2 ^ 64 := by have := lim.toNat_lt; omega
+  have hstep : (i + 1).toNat = i.toNat + 1 := by
+    rw [UInt64.toNat_add]; exact Nat.mod_eq_of_lt hno
+  omega
+
 /-- Pure-Lean zero-bounds-check `scanU32OrEq` kernel over `ByteArray`.
 Returns `some (iFinal, accFinal)`. -/
-@[inline] def scanU32OrEq (idx32 : Bool) (i0 lim base target acc0 : UInt64) (mem : @& ByteArray) :
-    Option (UInt64 × UInt64) :=
+@[always_inline] def scanU32OrEq (idx32 : Bool) (i0 lim base target acc0 : UInt64)
+    (mem : @& ByteArray) : Option (UInt64 × UInt64) :=
   if hchk : checkScanU32OrEqBounds idx32 i0 lim base mem then
     have hsz : mem.size < USize.size := by
       by_cases h : mem.size < USize.size
@@ -712,7 +1138,8 @@ Returns `some (iFinal, accFinal)`. -/
     have hparts : scanIdxNoWrapB idx32 i0 lim = true ∧
         scanAddr4OkU64 mem.size.toUInt64 (scanU32Addr base i0) = true ∧
         scanRange4OkU64 mem.size.toUInt64 (i0 + 1) lim base = true := by
-      simpa [checkScanU32OrEqBounds, hsz, Bool.and_eq_true, and_assoc] using hchk
+      simpa [checkScanU32OrEqBounds, hsz, scanMemU64Size_eq_toUInt64 hsz,
+        Bool.and_eq_true, and_assoc] using hchk
     let v0 := ld4 mem (scanU32Addr base i0).toUSize (scanAddr4OkU64_lt hsz hparts.2.1) hsz
     let acc1 := if v0 == target then acc0 ||| 1 else acc0
     let i1 := i0 + 1
@@ -727,19 +1154,24 @@ Returns `some (iFinal, accFinal)`. -/
   else
     none
 
-/-- Tail-recursive zero-bounds-check `ByteArray` loop for `scanU32ShlEq` over `[i, lim)`. -/
-def scanU32ShlEqCore (base target maskSh lim : UInt64) (sh : UInt8) (mem : @& ByteArray)
+/-- Flat unboxed exit struct for `scanU32ShlEqFlat` (zero `lean_box_uint64`). -/
+structure ScanU32ShlRes where
+  found : Bool
+  iFinal : UInt64
+
+/-- Tail-recursive zero-bounds-check flat-exit loop for `scanU32ShlEq` over `[i, lim)`. -/
+def scanU32ShlEqFlat (base target maskSh lim : UInt64) (sh : UInt8) (mem : @& ByteArray)
     (hsz : mem.size < USize.size) (hfit : base.toNat + lim.toNat * 4 ≤ mem.size)
-    (i : UInt64) : Bool × UInt64 :=
+    (i : UInt64) : ScanU32ShlRes :=
   if hlt : i < lim then
     let v := ld4 mem (scanU32Addr base i).toUSize (scanRange4_addr_ok hfit hsz hlt) hsz
     let w := (v <<< sh.toUInt64) &&& maskSh
     if w == target then
-      (true, i)
+      ⟨true, i⟩
     else
-      scanU32ShlEqCore base target maskSh lim sh mem hsz hfit (i + 1)
+      scanU32ShlEqFlat base target maskSh lim sh mem hsz hfit (i + 1)
   else
-    (false, i)
+    ⟨false, i⟩
 termination_by lim.toNat - i.toNat
 decreasing_by
   have hltNat : i.toNat < lim.toNat := hlt
@@ -748,9 +1180,57 @@ decreasing_by
     rw [UInt64.toNat_add]; exact Nat.mod_eq_of_lt hno
   omega
 
+/-- Zero-bounds-check `ByteArray` loop for `scanU32ShlEq` over `[i, lim)`. Peels 1 inline step
+before flat-struct `scanU32ShlEqFlat`. -/
+@[always_inline] def scanU32ShlEqCore (base target maskSh lim : UInt64) (sh : UInt8)
+    (mem : @& ByteArray) (hsz : mem.size < USize.size)
+    (hfit : base.toNat + lim.toNat * 4 ≤ mem.size) (i : UInt64) : Bool × UInt64 :=
+  if hlt : i < lim then
+    let v := ld4 mem (scanU32Addr base i).toUSize (scanRange4_addr_ok hfit hsz hlt) hsz
+    let w := (v <<< sh.toUInt64) &&& maskSh
+    if w == target then
+      (true, i)
+    else
+      let r := scanU32ShlEqFlat base target maskSh lim sh mem hsz hfit (i + 1)
+      (r.found, r.iFinal)
+  else
+    (false, i)
+
+theorem scanU32ShlEqCore_eq_flat (base target maskSh lim : UInt64) (sh : UInt8)
+    (mem : ByteArray) (hsz : mem.size < USize.size)
+    (hfit : base.toNat + lim.toNat * 4 ≤ mem.size) (i : UInt64) :
+    scanU32ShlEqCore base target maskSh lim sh mem hsz hfit i =
+      let r := scanU32ShlEqFlat base target maskSh lim sh mem hsz hfit i
+      (r.found, r.iFinal) := by
+  unfold scanU32ShlEqCore
+  conv => rhs; unfold scanU32ShlEqFlat
+  split
+  · dsimp only
+    split <;> rfl
+  · rfl
+
+theorem scanU32ShlEqCore_eq_unfold (base target maskSh lim : UInt64) (sh : UInt8)
+    (mem : ByteArray) (hsz : mem.size < USize.size)
+    (hfit : base.toNat + lim.toNat * 4 ≤ mem.size) (i : UInt64) :
+    scanU32ShlEqCore base target maskSh lim sh mem hsz hfit i =
+      if hlt : i < lim then
+        let v := ld4 mem (scanU32Addr base i).toUSize (scanRange4_addr_ok hfit hsz hlt) hsz
+        let w := (v <<< sh.toUInt64) &&& maskSh
+        if w == target then (true, i)
+        else scanU32ShlEqCore base target maskSh lim sh mem hsz hfit (i + 1)
+      else (false, i) := by
+  rw [scanU32ShlEqCore_eq_flat]
+  conv => lhs; unfold scanU32ShlEqFlat
+  split
+  · dsimp only
+    split
+    · rfl
+    · exact (scanU32ShlEqCore_eq_flat base target maskSh lim sh mem hsz hfit (i + 1)).symm
+  · rfl
+
 /-- Pure-Lean zero-bounds-check `scanU32ShlEq` kernel over `ByteArray`.
 Returns `some (found, iFinal)`. -/
-@[inline] def scanU32ShlEq (idx32 isRotated : Bool) (sh : UInt8) (maskSh i0 lim base target :
+@[always_inline] def scanU32ShlEq (idx32 isRotated : Bool) (sh : UInt8) (maskSh i0 lim base target :
   UInt64)
     (mem : @& ByteArray) : Option (Bool × UInt64) :=
   if hchk : checkScanU32ShlEqBounds idx32 isRotated i0 lim base mem then
@@ -762,7 +1242,8 @@ Returns `some (found, iFinal)`. -/
       have hparts : scanIdxNoWrapB idx32 i0 lim = true ∧
           scanAddr4OkU64 mem.size.toUInt64 (scanU32Addr base i0) = true ∧
           scanRange4OkU64 mem.size.toUInt64 (i0 + 1) lim base = true := by
-        simpa [checkScanU32ShlEqBounds, hsz, hrot, Bool.and_eq_true, and_assoc] using hchk
+        simpa [checkScanU32ShlEqBounds, hsz, hrot, scanMemU64Size_eq_toUInt64 hsz,
+          Bool.and_eq_true, and_assoc] using hchk
       let v0 := ld4 mem (scanU32Addr base i0).toUSize (scanAddr4OkU64_lt hsz hparts.2.1) hsz
       let w0 := (v0 <<< sh.toUInt64) &&& maskSh
       if w0 == target then
@@ -778,7 +1259,9 @@ Returns `some (found, iFinal)`. -/
       if hlt : i0 < lim then
         have hok : scanRange4OkU64 mem.size.toUInt64 i0 lim base = true := by
           have hltD : decide (i0 < lim) = true := decide_eq_true hlt
-          exact (by simpa [checkScanU32ShlEqBounds, hsz, hrot, hltD, Bool.and_eq_true] using hchk :
+          exact (by
+            simpa [checkScanU32ShlEqBounds, hsz, hrot, hltD,
+              scanMemU64Size_eq_toUInt64 hsz, Bool.and_eq_true] using hchk :
             _ ∧ scanRange4OkU64 mem.size.toUInt64 i0 lim base = true).2
         let hfit := scanRange4OkU64_fit hsz hlt hok
         some (scanU32ShlEqCore base target maskSh lim sh mem hsz hfit i0)
@@ -854,50 +1337,41 @@ Returns `some (found, iFinal)`. -/
   | .u32ShlEq _ => none
 
 /-- Execute `ScanU64AndNzDesc` on a flat `ByteArray` register frame `hi` and memory `mem`. -/
-@[inline] def execScanU64Hi (desc : ScanU64AndNzDesc) (hi mem : ByteArray)
+@[always_inline] def execScanU64Hi (desc : ScanU64AndNzDesc) (hi mem : ByteArray)
     (hhi : hi.size < USize.size) : Option (Nat × ByteArray) :=
-  if hsIdx : desc.sIdx.toNat * 8 + 7 < hi.size then
-    if hsLim : desc.sLim.toNat * 8 + 7 < hi.size then
-      if hsBase : desc.sBase.toNat * 8 + 7 < hi.size then
-        if hsMask : desc.sMask.toNat * 8 + 7 < hi.size then
-          if hsVal : desc.sVal.toNat * 8 + 7 < hi.size then
-            let i0 := Frame.get hi desc.sIdx hsIdx hhi
-            let lim := Frame.get hi desc.sLim hsLim hhi
-            let base := Frame.get hi desc.sBase hsBase hhi
-            let mask := Frame.get hi desc.sMask hsMask hhi
-            match scanU64AndNz desc.idx32 i0 lim base mask mem with
-            | none => none
-            | some (found, iFinal, vFinal) =>
-              let hi1 := Frame.set hi desc.sIdx iFinal hsIdx hhi
-              have hsz1 : hi1.size = hi.size := Frame.set_size hi desc.sIdx iFinal hsIdx hhi
-              have hsVal1 : Frame.SlotOk hi1 desc.sVal := by
-                unfold Frame.SlotOk; rw [hsz1]; exact hsVal
-              let hi2 := Frame.set hi1 desc.sVal vFinal hsVal1 (hsz1 ▸ hhi)
-              some (if found then desc.foundOff else desc.exitOff, hi2)
-          else none
-        else none
-      else none
-    else none
-  else none
-
-/-- Helper: optionally write a slot in a flat `ByteArray` frame `hi`. -/
-@[inline] def frameSetOptHi (hi : ByteArray) (s? : Option Slot) (v : UInt64)
-    (hhi : hi.size < USize.size) : Option ByteArray :=
-  match s? with
-  | none => some hi
-  | some s =>
-    if hs : s.toNat * 8 + 7 < hi.size then some (Frame.set hi s v hs hhi) else none
+  @dite _ (desc.sIdx.toNat * 8 + 7 < hi.size) (scanSlotByteDecU hi hhi desc.sIdx) (fun hsIdx =>
+    @dite _ (desc.sLim.toNat * 8 + 7 < hi.size) (scanSlotByteDecU hi hhi desc.sLim) (fun hsLim =>
+      @dite _ (desc.sBase.toNat * 8 + 7 < hi.size) (scanSlotByteDecU hi hhi desc.sBase)
+        (fun hsBase =>
+          @dite _ (desc.sMask.toNat * 8 + 7 < hi.size) (scanSlotByteDecU hi hhi desc.sMask)
+            (fun hsMask =>
+              @dite _ (desc.sVal.toNat * 8 + 7 < hi.size) (scanSlotByteDecU hi hhi desc.sVal)
+                (fun hsVal =>
+                  let i0 := Frame.get hi desc.sIdx hsIdx hhi
+                  let lim := Frame.get hi desc.sLim hsLim hhi
+                  let base := Frame.get hi desc.sBase hsBase hhi
+                  let mask := Frame.get hi desc.sMask hsMask hhi
+                  match scanU64AndNz desc.idx32 i0 lim base mask mem with
+                  | none => none
+                  | some (found, iFinal, vFinal) =>
+                    let hi1 := Frame.set hi desc.sIdx iFinal hsIdx hhi
+                    have hsz1 : hi1.size = hi.size := Frame.set_size hi desc.sIdx iFinal hsIdx hhi
+                    have hsVal1 : Frame.SlotOk hi1 desc.sVal := by
+                      unfold Frame.SlotOk; rw [hsz1]; exact hsVal
+                    let hi2 := Frame.set hi1 desc.sVal vFinal hsVal1 (hsz1 ▸ hhi)
+                    some (if found then desc.foundOff else desc.exitOff, hi2))
+                (fun _ => none))
+            (fun _ => none))
+        (fun _ => none))
+      (fun _ => none))
+    (fun _ => none)
 
 /-- Execute `ScanU8WsDesc` on a flat `ByteArray` register frame `hi` and memory `mem`. -/
-@[inline] def execScanU8WsHi (desc : ScanU8WsDesc) (hi mem : ByteArray)
+@[always_inline] def execScanU8WsHi (desc : ScanU8WsDesc) (hi mem : ByteArray)
     (hhi : hi.size < USize.size) : Option (Nat × ByteArray) :=
-  let readOpt (s? : Option Slot) : Option UInt64 :=
-    match s? with
-    | none => some 0
-    | some s => if hs : s.toNat * 8 + 7 < hi.size then some (Frame.get hi s hs hhi) else none
-  if hsP : desc.sP.toNat * 8 + 7 < hi.size then
-    if hsEnd : desc.sEnd.toNat * 8 + 7 < hi.size then
-      match readOpt desc.sC?, readOpt desc.sP1? with
+  @dite _ (desc.sP.toNat * 8 + 7 < hi.size) (scanSlotByteDecU hi hhi desc.sP) (fun hsP =>
+    @dite _ (desc.sEnd.toNat * 8 + 7 < hi.size) (scanSlotByteDecU hi hhi desc.sEnd) (fun hsEnd =>
+      match scanReadOptHi hi hhi desc.sC?, scanReadOptHi hi hhi desc.sP1? with
       | some c0, some p10 =>
         let p0 := Frame.get hi desc.sP hsP hhi
         let pEnd := Frame.get hi desc.sEnd hsEnd hhi
@@ -914,27 +1388,19 @@ Returns `some (found, iFinal)`. -/
               | none => none
               | some hi3 => some (if isEof then desc.eofOff else desc.nonWsOff, hi3)
             else none
-      | _, _ => none
-    else none
-  else none
-
-/-- Helper: write slot `s` in `hi` preserving `out.size = sz`. -/
-@[inline] def frameSetSzHi (sz : Nat) (hlim : sz < USize.size) (hi : ByteArray)
-    (hsz : hi.size = sz) (s : Slot) (v : UInt64) (hs : s.toNat * 8 + 7 < sz) :
-    { out : ByteArray // out.size = sz } :=
-  let hs' : Frame.SlotOk hi s := by unfold Frame.SlotOk; omega
-  let hhi : hi.size < USize.size := hsz ▸ hlim
-  ⟨Frame.set hi s v hs' hhi, (Frame.set_size hi s v hs' hhi).trans hsz⟩
+      | _, _ => none)
+      (fun _ => none))
+    (fun _ => none)
 
 /-- Execute `ScanU8DecDesc` on a flat `ByteArray` register frame `hi` and memory `mem`. -/
-@[inline] def execScanU8DecHi (desc : ScanU8DecDesc) (hi mem : ByteArray)
+@[always_inline] def execScanU8DecHi (desc : ScanU8DecDesc) (hi mem : ByteArray)
     (hhi : hi.size < USize.size) : Option (Nat × ByteArray) :=
   let sz := hi.size
-  if hsP : desc.sP.toNat * 8 + 7 < sz then
-    if hsEnd : desc.sEnd.toNat * 8 + 7 < sz then
-      if hsVal : desc.sVal.toNat * 8 + 7 < sz then
-        if hsC : desc.sC.toNat * 8 + 7 < sz then
-          if hsD : desc.sD.toNat * 8 + 7 < sz then
+  @dite _ (desc.sP.toNat * 8 + 7 < sz) (scanSlotByteDecU hi hhi desc.sP) (fun hsP =>
+    @dite _ (desc.sEnd.toNat * 8 + 7 < sz) (scanSlotByteDecU hi hhi desc.sEnd) (fun hsEnd =>
+      @dite _ (desc.sVal.toNat * 8 + 7 < sz) (scanSlotByteDecU hi hhi desc.sVal) (fun hsVal =>
+        @dite _ (desc.sC.toNat * 8 + 7 < sz) (scanSlotByteDecU hi hhi desc.sC) (fun hsC =>
+          @dite _ (desc.sD.toNat * 8 + 7 < sz) (scanSlotByteDecU hi hhi desc.sD) (fun hsD =>
             let p0 := Frame.get hi desc.sP hsP hhi
             let pEnd := Frame.get hi desc.sEnd hsEnd hhi
             let val0 := Frame.get hi desc.sVal hsVal hhi
@@ -951,18 +1417,18 @@ Returns `some (found, iFinal)`. -/
                 | .nonDig => desc.nonDigOff
                 | .ovf => desc.ovfOff
                 | .eof => desc.eofOff
-              some (nextOff, r4.1)
-          else none
-        else none
-      else none
-    else none
-  else none
+              some (nextOff, r4.1))
+            (fun _ => none))
+          (fun _ => none))
+        (fun _ => none))
+      (fun _ => none))
+    (fun _ => none)
 
 /-- Execute rotated `ScanU8WsDesc` on a flat `ByteArray` register frame `hi` and memory `mem`. -/
-@[inline] def execScanU8WsRotHi (desc : ScanU8WsDesc) (hi mem : ByteArray)
+@[always_inline] def execScanU8WsRotHi (desc : ScanU8WsDesc) (hi mem : ByteArray)
     (hhi : hi.size < USize.size) : Option (Nat × ByteArray) :=
-  if hsP : desc.sP.toNat * 8 + 7 < hi.size then
-    if hsEnd : desc.sEnd.toNat * 8 + 7 < hi.size then
+  @dite _ (desc.sP.toNat * 8 + 7 < hi.size) (scanSlotByteDecU hi hhi desc.sP) (fun hsP =>
+    @dite _ (desc.sEnd.toNat * 8 + 7 < hi.size) (scanSlotByteDecU hi hhi desc.sEnd) (fun hsEnd =>
       let p0 := Frame.get hi desc.sP hsP hhi
       let pEnd := Frame.get hi desc.sEnd hsEnd hhi
       match scanU8SkipWsRot p0 pEnd mem with
@@ -972,61 +1438,135 @@ Returns `some (found, iFinal)`. -/
         have hsz1 : hi1.size = hi.size := Frame.set_size hi desc.sP pFinal hsP hhi
         match frameSetOptHi hi1 desc.sC? lastC (hsz1 ▸ hhi) with
         | none => none
-        | some hi2 => some (if isEof then desc.eofOff else desc.nonWsOff, hi2)
-    else none
-  else none
+        | some hi2 => some (if isEof then desc.eofOff else desc.nonWsOff, hi2))
+      (fun _ => none))
+    (fun _ => none)
 
-/-- Execute `ScanU32OrEqDesc` on a flat `ByteArray` register frame `hi` and memory `mem`. -/
-@[inline] def execScanU32OrEqHi (desc : ScanU32OrEqDesc) (hi mem : ByteArray)
+/-- Execute `ScanU32OrEqDesc` on a flat `ByteArray` register frame `hi` and memory `mem`.
+Updates `hi` directly inside `execScanU32OrEqHiLoop` with zero intermediate heap allocations. -/
+@[always_inline] def execScanU32OrEqHi (desc : ScanU32OrEqDesc) (hi mem : ByteArray)
     (hhi : hi.size < USize.size) : Option (Nat × ByteArray) :=
   let sz := hi.size
-  if hsIdx : desc.sIdx.toNat * 8 + 7 < sz then
-    if hsLim : desc.sLim.toNat * 8 + 7 < sz then
-      if hsBase : desc.sBase.toNat * 8 + 7 < sz then
-        if hsTgt : desc.sTarget.toNat * 8 + 7 < sz then
-          if hsAcc : desc.sAcc.toNat * 8 + 7 < sz then
+  @dite _ (desc.sIdx.toNat * 8 + 7 < sz) (scanSlotByteDecU hi hhi desc.sIdx) (fun hsIdx =>
+    @dite _ (desc.sLim.toNat * 8 + 7 < sz) (scanSlotByteDecU hi hhi desc.sLim) (fun hsLim =>
+      @dite _ (desc.sBase.toNat * 8 + 7 < sz) (scanSlotByteDecU hi hhi desc.sBase) (fun hsBase =>
+        @dite _ (desc.sTarget.toNat * 8 + 7 < sz) (scanSlotByteDecU hi hhi desc.sTarget)
+          (fun hsTgt =>
+            @dite _ (desc.sAcc.toNat * 8 + 7 < sz) (scanSlotByteDecU hi hhi desc.sAcc)
+              (fun hsAcc =>
+                let i0 := Frame.get hi desc.sIdx hsIdx hhi
+                let lim := Frame.get hi desc.sLim hsLim hhi
+                let base := Frame.get hi desc.sBase hsBase hhi
+                let target := Frame.get hi desc.sTarget hsTgt hhi
+                let acc0 := Frame.get hi desc.sAcc hsAcc hhi
+                if hchk : !checkScanU32OrEqBounds desc.idx32 i0 lim base mem then
+                  none
+                else
+                  have hchkT : checkScanU32OrEqBounds desc.idx32 i0 lim base mem = true := by
+                    cases hb : checkScanU32OrEqBounds desc.idx32 i0 lim base mem
+                    · simp [hb] at hchk
+                    · rfl
+                  have hsz : mem.size < USize.size := by
+                    by_cases h : mem.size < USize.size
+                    · exact h
+                    · simp [checkScanU32OrEqBounds, h] at hchkT
+                  have hparts : scanIdxNoWrapB desc.idx32 i0 lim = true ∧
+                      scanAddr4OkU64 mem.size.toUInt64 (scanU32Addr base i0) = true ∧
+                      scanRange4OkU64 mem.size.toUInt64 (i0 + 1) lim base = true := by
+                    simpa [checkScanU32OrEqBounds, hsz, scanMemU64Size_eq_toUInt64 hsz,
+                      Bool.and_eq_true, and_assoc] using hchkT
+                  let v0 := ld4 mem (scanU32Addr base i0).toUSize
+                    (scanAddr4OkU64_lt hsz hparts.2.1) hsz
+                  let acc1 := if v0 == target then acc0 ||| 1 else acc0
+                  let i1 := i0 + 1
+                  let hi' :=
+                    if hlt : i1 < lim then
+                      if (acc1 &&& 1) != 0 then
+                        let r1 := frameSetSzHi sz hhi hi rfl desc.sIdx lim hsIdx
+                        (frameSetSzHi sz hhi r1.1 r1.2 desc.sAcc acc1 hsAcc).1
+                      else
+                        let hfit := scanRange4OkU64_fit hsz hlt hparts.2.2
+                        execScanU32OrEqHiLoop base target lim mem hsz hfit sz hhi hi rfl
+                          desc.sIdx desc.sAcc hsIdx hsAcc i1 acc1
+                    else
+                      let r1 := frameSetSzHi sz hhi hi rfl desc.sIdx i1 hsIdx
+                      (frameSetSzHi sz hhi r1.1 r1.2 desc.sAcc acc1 hsAcc).1
+                  some (desc.exitOff, hi'))
+              (fun _ => none))
+          (fun _ => none))
+        (fun _ => none))
+      (fun _ => none))
+    (fun _ => none)
+
+theorem execScanU32OrEqHi_eq_scan (desc : ScanU32OrEqDesc) (hi mem : ByteArray)
+    (hhi : hi.size < USize.size) :
+    execScanU32OrEqHi desc hi mem hhi =
+      if hsIdx : desc.sIdx.toNat * 8 + 7 < hi.size then
+        if hsLim : desc.sLim.toNat * 8 + 7 < hi.size then
+          if hsBase : desc.sBase.toNat * 8 + 7 < hi.size then
+            if hsTgt : desc.sTarget.toNat * 8 + 7 < hi.size then
+              if hsAcc : desc.sAcc.toNat * 8 + 7 < hi.size then
+                let i0 := Frame.get hi desc.sIdx hsIdx hhi
+                let lim := Frame.get hi desc.sLim hsLim hhi
+                let base := Frame.get hi desc.sBase hsBase hhi
+                let target := Frame.get hi desc.sTarget hsTgt hhi
+                let acc0 := Frame.get hi desc.sAcc hsAcc hhi
+                match scanU32OrEq desc.idx32 i0 lim base target acc0 mem with
+                | none => none
+                | some (iFinal, accFinal) =>
+                  let r1 := frameSetSzHi hi.size hhi hi rfl desc.sIdx iFinal hsIdx
+                  let r2 := frameSetSzHi hi.size hhi r1.1 r1.2 desc.sAcc accFinal hsAcc
+                  some (desc.exitOff, r2.1)
+              else none
+            else none
+          else none
+        else none
+      else none := by
+  unfold execScanU32OrEqHi scanU32OrEq
+  dsimp only
+  by_cases hsIdx : desc.sIdx.toNat * 8 + 7 < hi.size <;> simp only [hsIdx, ↓reduceDIte]
+  by_cases hsLim : desc.sLim.toNat * 8 + 7 < hi.size <;> simp only [hsLim, ↓reduceDIte]
+  by_cases hsBase : desc.sBase.toNat * 8 + 7 < hi.size <;> simp only [hsBase, ↓reduceDIte]
+  by_cases hsTgt : desc.sTarget.toNat * 8 + 7 < hi.size <;> simp only [hsTgt, ↓reduceDIte]
+  by_cases hsAcc : desc.sAcc.toNat * 8 + 7 < hi.size <;> simp only [hsAcc, ↓reduceDIte]
+  by_cases hchk : checkScanU32OrEqBounds desc.idx32 (Frame.get hi desc.sIdx hsIdx hhi)
+      (Frame.get hi desc.sLim hsLim hhi) (Frame.get hi desc.sBase hsBase hhi) mem = true
+  · simp only [hchk, Bool.not_true, Bool.false_eq_true, ↓reduceDIte]
+    split
+    · split <;> split
+      · rfl
+      · exact congrArg (fun x => some (desc.exitOff, x)) (execScanU32OrEqHiLoop_eq ..)
+      · rfl
+      · exact congrArg (fun x => some (desc.exitOff, x)) (execScanU32OrEqHiLoop_eq ..)
+    · rfl
+  · simp only [hchk, Bool.not_eq_true', Bool.false_eq_true, ↓reduceDIte]
+
+/-- Execute `ScanU32ShlEqDesc` on a flat `ByteArray` register frame `hi` and memory `mem`. -/
+@[always_inline] def execScanU32ShlEqHi (desc : ScanU32ShlEqDesc) (hi mem : ByteArray)
+    (hhi : hi.size < USize.size) : Option (Nat × ByteArray) :=
+  let sz := hi.size
+  @dite _ (desc.sIdx.toNat * 8 + 7 < sz) (scanSlotByteDecU hi hhi desc.sIdx) (fun hsIdx =>
+    @dite _ (desc.sLim.toNat * 8 + 7 < sz) (scanSlotByteDecU hi hhi desc.sLim) (fun hsLim =>
+      @dite _ (desc.sBase.toNat * 8 + 7 < sz) (scanSlotByteDecU hi hhi desc.sBase) (fun hsBase =>
+        @dite _ (desc.sTarget.toNat * 8 + 7 < sz) (scanSlotByteDecU hi hhi desc.sTarget)
+          (fun hsTgt =>
             let i0 := Frame.get hi desc.sIdx hsIdx hhi
             let lim := Frame.get hi desc.sLim hsLim hhi
             let base := Frame.get hi desc.sBase hsBase hhi
             let target := Frame.get hi desc.sTarget hsTgt hhi
-            let acc0 := Frame.get hi desc.sAcc hsAcc hhi
-            match scanU32OrEq desc.idx32 i0 lim base target acc0 mem with
+            match scanU32ShlEq desc.idx32 desc.isRotated desc.sh desc.maskSh
+                i0 lim base target mem with
             | none => none
-            | some (iFinal, accFinal) =>
-              let r1 := frameSetSzHi sz hhi hi rfl desc.sIdx iFinal hsIdx
-              let r2 := frameSetSzHi sz hhi r1.1 r1.2 desc.sAcc accFinal hsAcc
-              some (desc.exitOff, r2.1)
-          else none
-        else none
-      else none
-    else none
-  else none
-
-/-- Execute `ScanU32ShlEqDesc` on a flat `ByteArray` register frame `hi` and memory `mem`. -/
-@[inline] def execScanU32ShlEqHi (desc : ScanU32ShlEqDesc) (hi mem : ByteArray)
-    (hhi : hi.size < USize.size) : Option (Nat × ByteArray) :=
-  let sz := hi.size
-  if hsIdx : desc.sIdx.toNat * 8 + 7 < sz then
-    if hsLim : desc.sLim.toNat * 8 + 7 < sz then
-      if hsBase : desc.sBase.toNat * 8 + 7 < sz then
-        if hsTgt : desc.sTarget.toNat * 8 + 7 < sz then
-          let i0 := Frame.get hi desc.sIdx hsIdx hhi
-          let lim := Frame.get hi desc.sLim hsLim hhi
-          let base := Frame.get hi desc.sBase hsBase hhi
-          let target := Frame.get hi desc.sTarget hsTgt hhi
-          match scanU32ShlEq desc.idx32 desc.isRotated desc.sh desc.maskSh
-              i0 lim base target mem with
-          | none => none
-          | some (found, iFinal) =>
-            let hi1 := Frame.set hi desc.sIdx iFinal hsIdx hhi
-            some (if found then desc.foundOff else desc.exitOff, hi1)
-        else none
-      else none
-    else none
-  else none
+            | some (found, iFinal) =>
+              let hi1 := Frame.set hi desc.sIdx iFinal hsIdx hhi
+              some (if found then desc.foundOff else desc.exitOff, hi1))
+          (fun _ => none))
+        (fun _ => none))
+      (fun _ => none))
+    (fun _ => none)
 
 /-- Unified flat-frame executor for any `ScanKernelDesc` (ready for `Pack64VM`). -/
-@[inline] def execScanKernelHi (desc : ScanKernelDesc) (hi mem : ByteArray)
+@[always_inline] def execScanKernelHi (desc : ScanKernelDesc) (hi mem : ByteArray)
     (hhi : hi.size < USize.size) : Option (Nat × ByteArray) :=
   match desc with
   | .u64AndNz d => execScanU64Hi d hi mem hhi
@@ -1035,735 +1575,6 @@ Returns `some (found, iFinal)`. -/
   | .u8WsRot d => execScanU8WsRotHi d hi mem hhi
   | .u32OrEq d => execScanU32OrEqHi d hi mem hhi
   | .u32ShlEq d => execScanU32ShlEqHi d hi mem hhi
-
-@[inline] def scanOptSlotOk (s? : @& Option Slot) (sz : Nat) : Bool :=
-  match s? with
-  | none => true
-  | some s => s.toNat * 8 + 7 < sz
-
-@[inline] def scanFrameSetOptLin (sz : Nat) (hlim : sz < USize.size) (hi : ByteArray)
-    (hsz : hi.size = sz) (s? : @& Option Slot) (v : UInt64) (hok : scanOptSlotOk s? sz = true) :
-    { out : ByteArray // out.size = sz } :=
-  match hs? : s? with
-  | none => ⟨hi, hsz⟩
-  | some s =>
-    have hs : s.toNat * 8 + 7 < sz := by
-      simpa [scanOptSlotOk, hs?, decide_eq_true_eq] using hok
-    frameSetSzHi sz hlim hi hsz s v hs
-
-private theorem scanFrameSetOptLin_eq {sz : Nat} {hlim : sz < USize.size} {hi : ByteArray}
-    {hsz : hi.size = sz} {s? : Option Slot} {v : UInt64}
-    (hok : scanOptSlotOk s? sz = true) :
-    frameSetOptHi hi s? v (hsz ▸ hlim) = some (scanFrameSetOptLin sz hlim hi hsz s? v hok).1 := by
-  cases s? with
-  | none => rfl
-  | some s =>
-    have h1 : s.toNat * 8 + 7 < sz := by simpa [scanOptSlotOk, decide_eq_true_eq] using hok
-    have hs : s.toNat * 8 + 7 < hi.size := by omega
-    dsimp only [frameSetOptHi, scanFrameSetOptLin, frameSetSzHi]
-    simp only [hs, ↓reduceDIte]
-
-private theorem scanU8WsOpt_none_eq {sz : Nat} {hi : ByteArray} {hsz : hi.size = sz}
-    {hhi : hi.size < USize.size} {s? : Option Slot} {v : UInt64}
-    (hbad : scanOptSlotOk s? sz = false) :
-    frameSetOptHi hi s? v hhi = none := by
-  cases s? with | none => cases hbad | some s =>
-    have h1 : ¬(s.toNat * 8 + 7 < sz) := by simpa [scanOptSlotOk, decide_eq_true_eq] using hbad
-    have hnb : ¬(s.toNat * 8 + 7 < hi.size) := by omega
-    simp [frameSetOptHi, hnb]
-
-private theorem scan_dec_lt {a b : UInt64} (h : a < b) : b.toNat - (a + 1).toNat < b.toNat - a.toNat := by
-  have h1 : a.toNat < b.toNat := h
-  have hno : a.toNat + 1 < 2 ^ 64 := by have := b.toNat_lt; omega
-  rw [UInt64.toNat_add, show (1 : UInt64).toNat = 1 from rfl, Nat.mod_eq_of_lt hno]; omega
-
-/-- Linear tail-recursive `scanU64AndNz` executor writing `hi` cleanly with 0 tuple allocs. -/
-def scanU64AndNzCoreLin (desc : @& ScanU64AndNzDesc) (base mask lim : UInt64)
-    (mem : @& ByteArray) (hsz : mem.size < USize.size)
-    (hfit : base.toNat + lim.toNat * 8 ≤ mem.size)
-    (sz : Nat) (hlim : sz < USize.size) (hsIdx : desc.sIdx.toNat * 8 + 7 < sz)
-    (hsVal : desc.sVal.toNat * 8 + 7 < sz) (hi memRet : ByteArray) (hhiSz : hi.size = sz)
-    (i : UInt64) : KernelLinOut Nat :=
-  if hlt : i < lim then
-    let addr := scanU64Addr base i
-    let w := ld8 mem addr.toUSize (scanRange8_addr_ok hfit hsz hlt) hsz
-    let v := w &&& mask
-    if v != 0 then
-      let r1 := frameSetSzHi sz hlim hi hhiSz desc.sIdx i hsIdx
-      let r2 := frameSetSzHi sz hlim r1.1 r1.2 desc.sVal v hsVal
-      .ok desc.foundOff r2.1 memRet
-    else
-      scanU64AndNzCoreLin desc base mask lim mem hsz hfit sz hlim hsIdx hsVal hi memRet hhiSz
-        (i + 1)
-  else
-    let r1 := frameSetSzHi sz hlim hi hhiSz desc.sIdx i hsIdx
-    let r2 := frameSetSzHi sz hlim r1.1 r1.2 desc.sVal 0 hsVal
-    .ok desc.exitOff r2.1 memRet
-termination_by lim.toNat - i.toNat
-decreasing_by exact scan_dec_lt hlt
-
-private theorem scanU64AndNzCoreLin_eq (desc : ScanU64AndNzDesc) (base mask lim : UInt64)
-    (mem : ByteArray) (hsz : mem.size < USize.size)
-    (hfit : base.toNat + lim.toNat * 8 ≤ mem.size)
-    (sz : Nat) (hlim : sz < USize.size) (hsIdx : desc.sIdx.toNat * 8 + 7 < sz)
-    (hsVal : desc.sVal.toNat * 8 + 7 < sz) (hi memRet : ByteArray) (hhiSz : hi.size = sz)
-    (i : UInt64) :
-    scanU64AndNzCoreLin desc base mask lim mem hsz hfit sz hlim hsIdx hsVal hi memRet hhiSz i =
-      let (found, iF, vF) := scanU64AndNzCore base mask lim mem hsz hfit i
-      let r1 := frameSetSzHi sz hlim hi hhiSz desc.sIdx iF hsIdx
-      let r2 := frameSetSzHi sz hlim r1.1 r1.2 desc.sVal vF hsVal
-      .ok (if found then desc.foundOff else desc.exitOff) r2.1 memRet := by
-  unfold scanU64AndNzCoreLin scanU64AndNzCore
-  by_cases hlt : i < lim <;> simp only [hlt, ↓reduceDIte]
-  · by_cases hv : ((ld8 mem (scanU64Addr base i).toUSize (scanRange8_addr_ok hfit hsz hlt) hsz &&&
-        mask) != 0) = true <;>
-      simp only [hv, ↓reduceIte, Bool.false_eq_true]
-    exact scanU64AndNzCoreLin_eq desc base mask lim mem hsz hfit sz hlim hsIdx hsVal hi memRet
-      hhiSz (i + 1)
-  · rfl
-termination_by lim.toNat - i.toNat
-decreasing_by exact scan_dec_lt hlt
-
-@[inline] def execScanU64HiLin (desc : @& ScanU64AndNzDesc) (hi mem : ByteArray)
-    (hhi : hi.size < USize.size) : KernelLinOut Nat :=
-  let sz := hi.size
-  if hsIdx : desc.sIdx.toNat * 8 + 7 < sz then
-    if hsLim : desc.sLim.toNat * 8 + 7 < sz then
-      if hsBase : desc.sBase.toNat * 8 + 7 < sz then
-        if hsMask : desc.sMask.toNat * 8 + 7 < sz then
-          if hsVal : desc.sVal.toNat * 8 + 7 < sz then
-            let i0 := Frame.get hi desc.sIdx hsIdx hhi
-            let lim := Frame.get hi desc.sLim hsLim hhi
-            let base := Frame.get hi desc.sBase hsBase hhi
-            let mask := Frame.get hi desc.sMask hsMask hhi
-            if hchk : checkScanU64Bounds desc.idx32 i0 lim base mem then
-              have hsz : mem.size < USize.size := by
-                by_cases h : mem.size < USize.size; exact h
-                simp [checkScanU64Bounds, h] at hchk
-              have hparts : scanIdxNoWrapB desc.idx32 i0 lim = true ∧
-                  scanAddr8OkU64 mem.size.toUInt64 (scanU64Addr base i0) = true ∧
-                  scanRange8OkU64 mem.size.toUInt64 (i0 + 1) lim base = true := by
-                simpa [checkScanU64Bounds, hsz, Bool.and_eq_true, and_assoc] using hchk
-              let addr0 := scanU64Addr base i0
-              let w0 := ld8 mem addr0.toUSize (scanAddr8OkU64_lt hsz hparts.2.1) hsz
-              let v0 := w0 &&& mask
-              if v0 != 0 then
-                let r1 := frameSetSzHi sz hhi hi rfl desc.sIdx i0 hsIdx
-                let r2 := frameSetSzHi sz hhi r1.1 r1.2 desc.sVal v0 hsVal
-                .ok desc.foundOff r2.1 mem
-              else
-                let i1 := i0 + 1
-                if hlt : i1 < lim then
-                  have hfit : base.toNat + lim.toNat * 8 ≤ mem.size := by
-                    have hok := hparts.2.2
-                    have hltD : decide (i0 + 1 < lim) = true := decide_eq_true hlt
-                    unfold scanRange8OkU64 at hok
-                    simp only [hltD, Bool.not_true, Bool.false_or, Bool.and_eq_true,
-                      decide_eq_true_eq] at hok
-                    have husz : USize.size ≤ 2 ^ 64 := USize.size_le
-                    have hszNat : mem.size.toUInt64.toNat = mem.size := by
-                      rw [Nat.toUInt64, UInt64.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
-                    have hbNat : base.toNat ≤ mem.size.toUInt64.toNat := hok.1
-                    have hsub : (mem.size.toUInt64 - base).toNat = mem.size - base.toNat := by
-                      rw [UInt64.toNat_sub_of_le _ _ hok.1, hszNat]
-                    have hshr : ((mem.size.toUInt64 - base) >>> 3).toNat =
-                        (mem.size - base.toNat) / 8 := by
-                      have hm : UInt64.toNat 3 % 64 = 3 := by decide
-                      rw [UInt64.toNat_shiftRight, hm, hsub]; simp [Nat.shiftRight_eq_div_pow]
-                    have hhiNat : lim.toNat ≤ ((mem.size.toUInt64 - base) >>> 3).toNat := hok.2
-                    omega
-                  scanU64AndNzCoreLin desc base mask lim mem hsz hfit sz hhi hsIdx hsVal hi mem
-                    rfl i1
-                else
-                  let r1 := frameSetSzHi sz hhi hi rfl desc.sIdx i1 hsIdx
-                  let r2 := frameSetSzHi sz hhi r1.1 r1.2 desc.sVal 0 hsVal
-                  .ok desc.exitOff r2.1 mem
-            else .fallback hi mem
-          else .fallback hi mem
-        else .fallback hi mem
-      else .fallback hi mem
-    else .fallback hi mem
-  else .fallback hi mem
-
-private theorem execScanU64HiLin_match (desc : ScanU64AndNzDesc) (hi mem : ByteArray)
-    (hhi : hi.size < USize.size) :
-    execScanU64HiLin desc hi mem hhi =
-      match execScanU64Hi desc hi mem hhi with
-      | none => .fallback hi mem
-      | some (off, hi') => .ok off hi' mem := by
-  unfold execScanU64HiLin execScanU64Hi scanU64AndNz
-  by_cases hsIdx : desc.sIdx.toNat * 8 + 7 < hi.size
-  · simp only [dite_eq_left hsIdx]
-    by_cases hsLim : desc.sLim.toNat * 8 + 7 < hi.size
-    · simp only [dite_eq_left hsLim]
-      by_cases hsBase : desc.sBase.toNat * 8 + 7 < hi.size
-      · simp only [dite_eq_left hsBase]
-        by_cases hsMask : desc.sMask.toNat * 8 + 7 < hi.size
-        · simp only [dite_eq_left hsMask]
-          by_cases hsVal : desc.sVal.toNat * 8 + 7 < hi.size
-          · simp only [dite_eq_left hsVal]
-            by_cases hchk : checkScanU64Bounds desc.idx32 (Frame.get hi desc.sIdx hsIdx hhi)
-                (Frame.get hi desc.sLim hsLim hhi) (Frame.get hi desc.sBase hsBase hhi) mem = true
-            · simp only [dite_eq_left hchk, frameSetSzHi]
-              split
-              · rfl
-              · by_cases hlt : Frame.get hi desc.sIdx hsIdx hhi + 1 <
-                    Frame.get hi desc.sLim hsLim hhi
-                · simp only [dite_eq_left hlt]; rw [scanU64AndNzCoreLin_eq]; rfl
-                · simp only [dite_eq_right hlt, ↓reduceIte, Bool.false_eq_true]
-            · simp only [dite_eq_right hchk]
-          · simp only [dite_eq_right hsVal]
-        · simp only [dite_eq_right hsMask]
-      · simp only [dite_eq_right hsBase]
-    · simp only [dite_eq_right hsLim]
-  · simp only [dite_eq_right hsIdx]
-
-/-- Linear tail-recursive `scanU8SkipWs` writing `hi` cleanly without tuple/Option boxes. -/
-def scanU8SkipWsCoreLin (desc : @& ScanU8WsDesc) (pEnd : UInt64) (mem : @& ByteArray)
-    (hsz : mem.size < USize.size) (hend : pEnd.toNat ≤ mem.size)
-    (sz : Nat) (hlim : sz < USize.size) (hsP : desc.sP.toNat * 8 + 7 < sz)
-    (hOkC : scanOptSlotOk desc.sC? sz = true) (hOkP1 : scanOptSlotOk desc.sP1? sz = true)
-    (hi memRet : ByteArray) (hhiSz : hi.size = sz) (p lastC lastP1 : UInt64) : KernelLinOut Nat :=
-  if hlt : p < pEnd then
-    let c := ld1 mem p.toUSize (scanU8_ptr_lt hsz hlt hend)
-    let p1 := p + 1
-    if isAsciiWs c then
-      scanU8SkipWsCoreLin desc pEnd mem hsz hend sz hlim hsP hOkC hOkP1 hi memRet hhiSz p1 c p1
-    else
-      let r1 := frameSetSzHi sz hlim hi hhiSz desc.sP p hsP
-      let r2 := scanFrameSetOptLin sz hlim r1.1 r1.2 desc.sC? c hOkC
-      let r3 := scanFrameSetOptLin sz hlim r2.1 r2.2 desc.sP1? p1 hOkP1
-      .ok desc.nonWsOff r3.1 memRet
-  else
-    let r1 := frameSetSzHi sz hlim hi hhiSz desc.sP p hsP
-    let r2 := scanFrameSetOptLin sz hlim r1.1 r1.2 desc.sC? lastC hOkC
-    let r3 := scanFrameSetOptLin sz hlim r2.1 r2.2 desc.sP1? lastP1 hOkP1
-    .ok desc.eofOff r3.1 memRet
-termination_by pEnd.toNat - p.toNat
-decreasing_by
-  have hltNat : p.toNat < pEnd.toNat := hlt
-  have hno : p.toNat + 1 < 2 ^ 64 := by have := pEnd.toNat_lt; omega
-  have hstep : (p + 1).toNat = p.toNat + 1 := by
-    rw [UInt64.toNat_add]; exact Nat.mod_eq_of_lt hno
-  omega
-
-private theorem scanU8SkipWsCoreLin_eq (desc : ScanU8WsDesc) (pEnd : UInt64) (mem : ByteArray)
-    (hsz : mem.size < USize.size) (hend : pEnd.toNat ≤ mem.size)
-    (sz : Nat) (hlim : sz < USize.size) (hsP : desc.sP.toNat * 8 + 7 < sz)
-    (hOkC : scanOptSlotOk desc.sC? sz = true) (hOkP1 : scanOptSlotOk desc.sP1? sz = true)
-    (hi memRet : ByteArray) (hhiSz : hi.size = sz) (p lastC lastP1 : UInt64) :
-    scanU8SkipWsCoreLin desc pEnd mem hsz hend sz hlim hsP hOkC hOkP1 hi memRet hhiSz
-        p lastC lastP1 =
-      let (isEof, pF, cF, p1F) := scanU8SkipWsCore pEnd mem hsz hend p lastC lastP1
-      let r1 := frameSetSzHi sz hlim hi hhiSz desc.sP pF hsP
-      let r2 := scanFrameSetOptLin sz hlim r1.1 r1.2 desc.sC? cF hOkC
-      let r3 := scanFrameSetOptLin sz hlim r2.1 r2.2 desc.sP1? p1F hOkP1
-      .ok (if isEof then desc.eofOff else desc.nonWsOff) r3.1 memRet := by
-  unfold scanU8SkipWsCoreLin scanU8SkipWsCore
-  by_cases hlt : p < pEnd <;> simp only [hlt, ↓reduceDIte]
-  · by_cases hws : isAsciiWs (ld1 mem p.toUSize (scanU8_ptr_lt hsz hlt hend)) = true <;>
-      simp only [hws, ↓reduceIte, Bool.false_eq_true]
-    exact scanU8SkipWsCoreLin_eq desc pEnd mem hsz hend sz hlim hsP hOkC hOkP1 hi memRet hhiSz
-      (p + 1) (ld1 mem p.toUSize (scanU8_ptr_lt hsz hlt hend)) (p + 1)
-  · rfl
-termination_by pEnd.toNat - p.toNat
-decreasing_by exact scan_dec_lt hlt
-
-@[inline] def execScanU8WsHiLin (desc : @& ScanU8WsDesc) (hi mem : ByteArray)
-    (hhi : hi.size < USize.size) : KernelLinOut Nat :=
-  let sz := hi.size
-  if hsP : desc.sP.toNat * 8 + 7 < sz then
-    if hsEnd : desc.sEnd.toNat * 8 + 7 < sz then
-      if hOkC : scanOptSlotOk desc.sC? sz then
-        if hOkP1 : scanOptSlotOk desc.sP1? sz then
-          let c0 : UInt64 := match hcs : desc.sC? with
-            | none => 0
-            | some s =>
-              have hs : s.toNat * 8 + 7 < sz := by
-                simpa [scanOptSlotOk, hcs, decide_eq_true_eq] using hOkC
-              Frame.get hi s hs hhi
-          let p10 : UInt64 := match hp1s : desc.sP1? with
-            | none => 0
-            | some s =>
-              have hs : s.toNat * 8 + 7 < sz := by
-                simpa [scanOptSlotOk, hp1s, decide_eq_true_eq] using hOkP1
-              Frame.get hi s hs hhi
-          let p0 := Frame.get hi desc.sP hsP hhi
-          let pEnd := Frame.get hi desc.sEnd hsEnd hhi
-          if hchk : checkScanU8WsBounds p0 pEnd mem then
-            have hsz : mem.size < USize.size := by
-              by_cases h : mem.size < USize.size; exact h
-              simp [checkScanU8WsBounds, h] at hchk
-            have hend : pEnd.toNat ≤ mem.size := by
-              have husz : USize.size ≤ 2 ^ 64 := USize.size_le
-              have hszNat : mem.size.toUInt64.toNat = mem.size := by
-                rw [Nat.toUInt64, UInt64.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
-              simp only [checkScanU8WsBounds, hsz, ↓reduceDIte, Bool.and_eq_true,
-                decide_eq_true_eq] at hchk
-              have h2 : pEnd.toNat ≤ mem.size.toUInt64.toNat := hchk.2
-              omega
-            scanU8SkipWsCoreLin desc pEnd mem hsz hend sz hhi hsP hOkC hOkP1 hi mem rfl
-              p0 c0 p10
-          else .fallback hi mem
-        else .fallback hi mem
-      else .fallback hi mem
-    else .fallback hi mem
-  else .fallback hi mem
-
-private theorem execScanU8WsHiLin_match (desc : ScanU8WsDesc) (hi mem : ByteArray)
-    (hhi : hi.size < USize.size) :
-    execScanU8WsHiLin desc hi mem hhi =
-      match execScanU8WsHi desc hi mem hhi with
-      | none => .fallback hi mem
-      | some (off, hi') => .ok off hi' mem := by
-  rcases desc with ⟨sP, sEnd, sC?, sP1?, headerOff, eofOff, nonWsOff⟩
-  unfold execScanU8WsHiLin execScanU8WsHi
-  by_cases hsP : sP.toNat * 8 + 7 < hi.size
-  · simp only [dite_eq_left hsP]
-    by_cases hsEnd : sEnd.toNat * 8 + 7 < hi.size
-    · simp only [dite_eq_left hsEnd]
-      cases sC? with
-      | none =>
-        cases sP1? with
-        | none =>
-          simp only [scanOptSlotOk, ↓reduceDIte]
-          unfold scanU8SkipWs
-          by_cases hchk : checkScanU8WsBounds (Frame.get hi sP hsP hhi)
-              (Frame.get hi sEnd hsEnd hhi) mem = true
-          · simp only [dite_eq_left hchk]; rw [scanU8SkipWsCoreLin_eq]
-            rcases scanU8SkipWsCore .. with ⟨isEof, pF, cF, p1F⟩
-            have hhi1 : (Frame.set hi sP pF hsP hhi).size < USize.size :=
-              (Frame.set_size hi sP pF hsP hhi).symm ▸ hhi
-            simp only [scanFrameSetOptLin, frameSetSzHi, frameSetOptHi, dite_eq_left hhi1]
-          · simp only [dite_eq_right hchk]
-        | some sp1 =>
-          simp only [scanOptSlotOk]
-          by_cases hsP1 : sp1.toNat * 8 + 7 < hi.size
-          · simp only [decide_eq_true hsP1, ↓reduceDIte, dite_eq_left hsP1]
-            unfold scanU8SkipWs
-            by_cases hchk : checkScanU8WsBounds (Frame.get hi sP hsP hhi)
-                (Frame.get hi sEnd hsEnd hhi) mem = true
-            · simp only [dite_eq_left hchk]; rw [scanU8SkipWsCoreLin_eq]
-              rcases scanU8SkipWsCore .. with ⟨isEof, pF, cF, p1F⟩
-              have hsz1 := Frame.set_size hi sP pF hsP hhi
-              have hhi1 : (Frame.set hi sP pF hsP hhi).size < USize.size := hsz1.symm ▸ hhi
-              have hsP1_1 : sp1.toNat * 8 + 7 < (Frame.set hi sP pF hsP hhi).size :=
-                hsz1.symm ▸ hsP1
-              simp only [scanFrameSetOptLin, frameSetSzHi, frameSetOptHi, dite_eq_left hhi1,
-                dite_eq_left hsP1_1]
-            · simp only [dite_eq_right hchk]
-          · simp only [decide_eq_false hsP1, Bool.false_eq_true, ↓reduceDIte, dite_eq_right hsP1]
-      | some sc =>
-        simp only [scanOptSlotOk]
-        by_cases hsC : sc.toNat * 8 + 7 < hi.size
-        · simp only [decide_eq_true hsC, ↓reduceDIte, dite_eq_left hsC]
-          cases sP1? with
-          | none =>
-            simp only [↓reduceDIte]
-            unfold scanU8SkipWs
-            by_cases hchk : checkScanU8WsBounds (Frame.get hi sP hsP hhi)
-                (Frame.get hi sEnd hsEnd hhi) mem = true
-            · simp only [dite_eq_left hchk]; rw [scanU8SkipWsCoreLin_eq]
-              rcases scanU8SkipWsCore .. with ⟨isEof, pF, cF, p1F⟩
-              have hsz1 := Frame.set_size hi sP pF hsP hhi
-              have hsC1 : sc.toNat * 8 + 7 < (Frame.set hi sP pF hsP hhi).size := hsz1.symm ▸ hsC
-              have hhi1 : (Frame.set hi sP pF hsP hhi).size < USize.size := hsz1.symm ▸ hhi
-              have hsz2 := Frame.set_size (Frame.set hi sP pF hsP hhi) sc cF hsC1 hhi1
-              have hhi2 : (Frame.set (Frame.set hi sP pF hsP hhi) sc cF hsC1 hhi1).size <
-                  USize.size := hsz2.symm ▸ hhi1
-              simp only [scanFrameSetOptLin, frameSetSzHi, frameSetOptHi, dite_eq_left hsC1,
-                dite_eq_left hhi2]
-            · simp only [dite_eq_right hchk]
-          | some sp1 =>
-            by_cases hsP1 : sp1.toNat * 8 + 7 < hi.size
-            · simp only [decide_eq_true hsP1, ↓reduceDIte, dite_eq_left hsP1]
-              unfold scanU8SkipWs
-              by_cases hchk : checkScanU8WsBounds (Frame.get hi sP hsP hhi)
-                  (Frame.get hi sEnd hsEnd hhi) mem = true
-              · simp only [dite_eq_left hchk]; rw [scanU8SkipWsCoreLin_eq]
-                rcases scanU8SkipWsCore .. with ⟨isEof, pF, cF, p1F⟩
-                have hsz1 := Frame.set_size hi sP pF hsP hhi
-                have hsC1 : sc.toNat * 8 + 7 < (Frame.set hi sP pF hsP hhi).size := hsz1.symm ▸ hsC
-                have hhi1 : (Frame.set hi sP pF hsP hhi).size < USize.size := hsz1.symm ▸ hhi
-                have hsz2 := Frame.set_size (Frame.set hi sP pF hsP hhi) sc cF hsC1 hhi1
-                have hhi2 : (Frame.set (Frame.set hi sP pF hsP hhi) sc cF hsC1 hhi1).size <
-                    USize.size := hsz2.symm ▸ hhi1
-                have hsP12 : sp1.toNat * 8 + 7 <
-                    (Frame.set (Frame.set hi sP pF hsP hhi) sc cF hsC1 hhi1).size :=
-                  hsz2.symm ▸ hsz1.symm ▸ hsP1
-                simp only [scanFrameSetOptLin, frameSetSzHi, frameSetOptHi, dite_eq_left hsC1,
-                  dite_eq_left hhi2, dite_eq_left hsP12]
-              · simp only [dite_eq_right hchk]
-            · simp only [decide_eq_false hsP1, Bool.false_eq_true, ↓reduceDIte, dite_eq_right hsP1]
-        · simp only [decide_eq_false hsC, Bool.false_eq_true, ↓reduceDIte, dite_eq_right hsC]
-    · simp only [dite_eq_right hsEnd]
-  · simp only [dite_eq_right hsP]
-
-/-- Linear tail-recursive `scanU8ParseDec` writing `hi` cleanly with 0 tuple/Option allocs. -/
-def scanU8ParseDecCoreLin (desc : @& ScanU8DecDesc) (pEnd lim : UInt64)
-    (mem : @& ByteArray) (hsz : mem.size < USize.size) (hend : pEnd.toNat ≤ mem.size)
-    (sz : Nat) (hlim : sz < USize.size)
-    (hsP : desc.sP.toNat * 8 + 7 < sz) (hsVal : desc.sVal.toNat * 8 + 7 < sz)
-    (hsC : desc.sC.toNat * 8 + 7 < sz) (hsD : desc.sD.toNat * 8 + 7 < sz)
-    (hi memRet : ByteArray) (hhiSz : hi.size = sz) (p val lastC lastD : UInt64) :
-    KernelLinOut Nat :=
-  if hlt : p < pEnd then
-    let c := ld1 mem p.toUSize (scanU8_ptr_lt hsz hlt hend)
-    let d := c - 48
-    if d < 10 then
-      let val' := val * 10 + d
-      if val' < lim then
-        scanU8ParseDecCoreLin desc pEnd lim mem hsz hend sz hlim hsP hsVal hsC hsD
-          hi memRet hhiSz (p + 1) val' c d
-      else
-        let r1 := frameSetSzHi sz hlim hi hhiSz desc.sP p hsP
-        let r2 := frameSetSzHi sz hlim r1.1 r1.2 desc.sVal val' hsVal
-        let r3 := frameSetSzHi sz hlim r2.1 r2.2 desc.sC c hsC
-        let r4 := frameSetSzHi sz hlim r3.1 r3.2 desc.sD d hsD
-        .ok desc.ovfOff r4.1 memRet
-    else
-      let r1 := frameSetSzHi sz hlim hi hhiSz desc.sP p hsP
-      let r2 := frameSetSzHi sz hlim r1.1 r1.2 desc.sVal val hsVal
-      let r3 := frameSetSzHi sz hlim r2.1 r2.2 desc.sC c hsC
-      let r4 := frameSetSzHi sz hlim r3.1 r3.2 desc.sD d hsD
-      .ok desc.nonDigOff r4.1 memRet
-  else
-    let r1 := frameSetSzHi sz hlim hi hhiSz desc.sP p hsP
-    let r2 := frameSetSzHi sz hlim r1.1 r1.2 desc.sVal val hsVal
-    let r3 := frameSetSzHi sz hlim r2.1 r2.2 desc.sC lastC hsC
-    let r4 := frameSetSzHi sz hlim r3.1 r3.2 desc.sD lastD hsD
-    .ok desc.eofOff r4.1 memRet
-termination_by pEnd.toNat - p.toNat
-decreasing_by exact scan_dec_lt hlt
-
-private theorem scanU8ParseDecCoreLin_eq (desc : ScanU8DecDesc) (pEnd lim : UInt64)
-    (mem : ByteArray) (hsz : mem.size < USize.size) (hend : pEnd.toNat ≤ mem.size)
-    (sz : Nat) (hlim : sz < USize.size)
-    (hsP : desc.sP.toNat * 8 + 7 < sz) (hsVal : desc.sVal.toNat * 8 + 7 < sz)
-    (hsC : desc.sC.toNat * 8 + 7 < sz) (hsD : desc.sD.toNat * 8 + 7 < sz)
-    (hi memRet : ByteArray) (hhiSz : hi.size = sz) (p val lastC lastD : UInt64) :
-    scanU8ParseDecCoreLin desc pEnd lim mem hsz hend sz hlim hsP hsVal hsC hsD
-        hi memRet hhiSz p val lastC lastD =
-      let (ex, pF, valF, cF, dF) := scanU8ParseDecCore pEnd lim mem hsz hend p val lastC lastD
-      let r1 := frameSetSzHi sz hlim hi hhiSz desc.sP pF hsP
-      let r2 := frameSetSzHi sz hlim r1.1 r1.2 desc.sVal valF hsVal
-      let r3 := frameSetSzHi sz hlim r2.1 r2.2 desc.sC cF hsC
-      let r4 := frameSetSzHi sz hlim r3.1 r3.2 desc.sD dF hsD
-      let nextOff := match ex with
-        | .nonDig => desc.nonDigOff
-        | .ovf => desc.ovfOff
-        | .eof => desc.eofOff
-      .ok nextOff r4.1 memRet := by
-  unfold scanU8ParseDecCoreLin scanU8ParseDecCore
-  by_cases hlt : p < pEnd <;> simp only [hlt, ↓reduceDIte]
-  · have hd : ((ld1 mem p.toUSize (scanU8_ptr_lt hsz hlt hend) - 48) < 10) =
-        ((ld1 mem p.toUSize (scanU8_ptr_lt hsz hlt hend) - 48) < 10) := rfl
-    by_cases hdig : (ld1 mem p.toUSize (scanU8_ptr_lt hsz hlt hend) - 48) < 10 <;>
-      simp only [hdig, ↓reduceIte]
-    by_cases hval : val * 10 + (ld1 mem p.toUSize (scanU8_ptr_lt hsz hlt hend) - 48) < lim <;>
-      simp only [hval, ↓reduceIte]
-    exact scanU8ParseDecCoreLin_eq desc pEnd lim mem hsz hend sz hlim hsP hsVal hsC hsD
-      hi memRet hhiSz (p + 1) _ _ _
-termination_by pEnd.toNat - p.toNat
-decreasing_by exact scan_dec_lt hlt
-
-@[inline] def execScanU8DecHiLin (desc : @& ScanU8DecDesc) (hi mem : ByteArray)
-    (hhi : hi.size < USize.size) : KernelLinOut Nat :=
-  let sz := hi.size
-  if hsP : desc.sP.toNat * 8 + 7 < sz then
-    if hsEnd : desc.sEnd.toNat * 8 + 7 < sz then
-      if hsVal : desc.sVal.toNat * 8 + 7 < sz then
-        if hsC : desc.sC.toNat * 8 + 7 < sz then
-          if hsD : desc.sD.toNat * 8 + 7 < sz then
-            let p0 := Frame.get hi desc.sP hsP hhi
-            let pEnd := Frame.get hi desc.sEnd hsEnd hhi
-            let val0 := Frame.get hi desc.sVal hsVal hhi
-            let c0 := Frame.get hi desc.sC hsC hhi
-            let d0 := Frame.get hi desc.sD hsD hhi
-            if hchk : checkScanU8DecBounds desc.isRotated p0 pEnd mem then
-              have hsz : mem.size < USize.size := by
-                by_cases h : mem.size < USize.size; exact h
-                simp [checkScanU8DecBounds, h] at hchk
-              have hend : pEnd.toNat ≤ mem.size := by
-                have husz : USize.size ≤ 2 ^ 64 := USize.size_le
-                have hszNat : mem.size.toUInt64.toNat = mem.size := by
-                  rw [Nat.toUInt64, UInt64.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
-                simp only [checkScanU8DecBounds, hsz, ↓reduceDIte, Bool.and_eq_true,
-                  decide_eq_true_eq] at hchk
-                have h2 : pEnd.toNat ≤ mem.size.toUInt64.toNat := hchk.2
-                omega
-              scanU8ParseDecCoreLin desc pEnd desc.lim mem hsz hend sz hhi hsP hsVal hsC hsD
-                hi mem rfl p0 val0 c0 d0
-            else .fallback hi mem
-          else .fallback hi mem
-        else .fallback hi mem
-      else .fallback hi mem
-    else .fallback hi mem
-  else .fallback hi mem
-
-private theorem execScanU8DecHiLin_match (desc : ScanU8DecDesc) (hi mem : ByteArray)
-    (hhi : hi.size < USize.size) :
-    execScanU8DecHiLin desc hi mem hhi =
-      match execScanU8DecHi desc hi mem hhi with
-      | none => .fallback hi mem
-      | some (off, hi') => .ok off hi' mem := by
-  unfold execScanU8DecHiLin execScanU8DecHi scanU8ParseDec
-  by_cases hsP : desc.sP.toNat * 8 + 7 < hi.size
-  · simp only [dite_eq_left hsP]
-    by_cases hsEnd : desc.sEnd.toNat * 8 + 7 < hi.size
-    · simp only [dite_eq_left hsEnd]
-      by_cases hsVal : desc.sVal.toNat * 8 + 7 < hi.size
-      · simp only [dite_eq_left hsVal]
-        by_cases hsC : desc.sC.toNat * 8 + 7 < hi.size
-        · simp only [dite_eq_left hsC]
-          by_cases hsD : desc.sD.toNat * 8 + 7 < hi.size
-          · simp only [dite_eq_left hsD]
-            by_cases hchk : checkScanU8DecBounds desc.isRotated (Frame.get hi desc.sP hsP hhi)
-                (Frame.get hi desc.sEnd hsEnd hhi) mem = true
-            · simp only [dite_eq_left hchk]; rw [scanU8ParseDecCoreLin_eq]; rfl
-            · simp only [dite_eq_right hchk]
-          · simp only [dite_eq_right hsD]
-        · simp only [dite_eq_right hsC]
-      · simp only [dite_eq_right hsVal]
-    · simp only [dite_eq_right hsEnd]
-  · simp only [dite_eq_right hsP]
-
-/-- Linear tail-recursive rotated `scanU8SkipWsRot` executor writing `hi` cleanly. -/
-def scanU8SkipWsRotCoreLin (desc : @& ScanU8WsDesc) (pEnd : UInt64) (mem : @& ByteArray)
-    (hsz : mem.size < USize.size) (hend : pEnd.toNat ≤ mem.size)
-    (sz : Nat) (hlim : sz < USize.size) (hsP : desc.sP.toNat * 8 + 7 < sz)
-    (hOkC : scanOptSlotOk desc.sC? sz = true)
-    (hi memRet : ByteArray) (hhiSz : hi.size = sz) (p lastC : UInt64) : KernelLinOut Nat :=
-  if hlt : p < pEnd then
-    let c := ld1 mem p.toUSize (scanU8_ptr_lt hsz hlt hend)
-    let p1 := p + 1
-    if isAsciiWs c then
-      scanU8SkipWsRotCoreLin desc pEnd mem hsz hend sz hlim hsP hOkC hi memRet hhiSz p1 c
-    else
-      let r1 := frameSetSzHi sz hlim hi hhiSz desc.sP p hsP
-      let r2 := scanFrameSetOptLin sz hlim r1.1 r1.2 desc.sC? c hOkC
-      .ok desc.nonWsOff r2.1 memRet
-  else
-    let r1 := frameSetSzHi sz hlim hi hhiSz desc.sP p hsP
-    let r2 := scanFrameSetOptLin sz hlim r1.1 r1.2 desc.sC? lastC hOkC
-    .ok desc.eofOff r2.1 memRet
-termination_by pEnd.toNat - p.toNat
-decreasing_by exact scan_dec_lt hlt
-
-private theorem scanU8SkipWsRotCoreLin_eq (desc : ScanU8WsDesc) (pEnd : UInt64) (mem : ByteArray)
-    (hsz : mem.size < USize.size) (hend : pEnd.toNat ≤ mem.size)
-    (sz : Nat) (hlim : sz < USize.size) (hsP : desc.sP.toNat * 8 + 7 < sz)
-    (hOkC : scanOptSlotOk desc.sC? sz = true)
-    (hi memRet : ByteArray) (hhiSz : hi.size = sz) (p lastC lastP1 : UInt64) :
-    scanU8SkipWsRotCoreLin desc pEnd mem hsz hend sz hlim hsP hOkC hi memRet hhiSz p lastC =
-      let (isEof, pF, cF, _) := scanU8SkipWsCore pEnd mem hsz hend p lastC lastP1
-      let r1 := frameSetSzHi sz hlim hi hhiSz desc.sP pF hsP
-      let r2 := scanFrameSetOptLin sz hlim r1.1 r1.2 desc.sC? cF hOkC
-      .ok (if isEof then desc.eofOff else desc.nonWsOff) r2.1 memRet := by
-  unfold scanU8SkipWsRotCoreLin scanU8SkipWsCore
-  by_cases hlt : p < pEnd <;> simp only [hlt, ↓reduceDIte]
-  · by_cases hws : isAsciiWs (ld1 mem p.toUSize (scanU8_ptr_lt hsz hlt hend)) = true <;>
-      simp only [hws, ↓reduceIte, Bool.false_eq_true]
-    exact scanU8SkipWsRotCoreLin_eq desc pEnd mem hsz hend sz hlim hsP hOkC hi memRet hhiSz
-      (p + 1) (ld1 mem p.toUSize (scanU8_ptr_lt hsz hlt hend)) (p + 1)
-  · rfl
-termination_by pEnd.toNat - p.toNat
-decreasing_by exact scan_dec_lt hlt
-
-@[inline] def execScanU8WsRotHiLin (desc : @& ScanU8WsDesc) (hi mem : ByteArray)
-    (hhi : hi.size < USize.size) : KernelLinOut Nat :=
-  let sz := hi.size
-  if hsP : desc.sP.toNat * 8 + 7 < sz then
-    if hsEnd : desc.sEnd.toNat * 8 + 7 < sz then
-      if hOkC : scanOptSlotOk desc.sC? sz then
-        let p0 := Frame.get hi desc.sP hsP hhi
-        let pEnd := Frame.get hi desc.sEnd hsEnd hhi
-        if hchk : checkScanU8WsRotBounds p0 pEnd mem then
-          have hsz : mem.size < USize.size := by
-            by_cases h : mem.size < USize.size; exact h
-            simp [checkScanU8WsRotBounds, h] at hchk
-          have hend : pEnd.toNat ≤ mem.size := by
-            have husz : USize.size ≤ 2 ^ 64 := USize.size_le
-            have hszNat : mem.size.toUInt64.toNat = mem.size := by
-              rw [Nat.toUInt64, UInt64.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
-            simp only [checkScanU8WsRotBounds, hsz, ↓reduceDIte, Bool.and_eq_true,
-              decide_eq_true_eq] at hchk
-            have h2 : pEnd.toNat ≤ mem.size.toUInt64.toNat := hchk.2
-            omega
-          scanU8SkipWsRotCoreLin desc pEnd mem hsz hend sz hhi hsP hOkC hi mem rfl p0 0
-        else .fallback hi mem
-      else .fallback hi mem
-    else .fallback hi mem
-  else .fallback hi mem
-
-private theorem execScanU8WsRotHiLin_match (desc : ScanU8WsDesc) (hi mem : ByteArray)
-    (hhi : hi.size < USize.size) :
-    execScanU8WsRotHiLin desc hi mem hhi =
-      match execScanU8WsRotHi desc hi mem hhi with
-      | none => .fallback hi mem
-      | some (off, hi') => .ok off hi' mem := by
-  rcases desc with ⟨sP, sEnd, sC?, sP1?, headerOff, eofOff, nonWsOff⟩
-  unfold execScanU8WsRotHiLin execScanU8WsRotHi
-  by_cases hsP : sP.toNat * 8 + 7 < hi.size
-  · simp only [dite_eq_left hsP]
-    by_cases hsEnd : sEnd.toNat * 8 + 7 < hi.size
-    · simp only [dite_eq_left hsEnd]
-      cases sC? with
-      | none =>
-        simp only [scanOptSlotOk, ↓reduceDIte]
-        unfold scanU8SkipWsRot
-        by_cases hchk : checkScanU8WsRotBounds (Frame.get hi sP hsP hhi)
-            (Frame.get hi sEnd hsEnd hhi) mem = true
-        · simp only [dite_eq_left hchk]; rw [scanU8SkipWsRotCoreLin_eq (lastP1 := 0)]; rfl
-        · simp only [dite_eq_right hchk]
-      | some sc =>
-        simp only [scanOptSlotOk]
-        by_cases hsC : sc.toNat * 8 + 7 < hi.size
-        · simp only [decide_eq_true hsC, ↓reduceDIte]
-          unfold scanU8SkipWsRot
-          by_cases hchk : checkScanU8WsRotBounds (Frame.get hi sP hsP hhi)
-              (Frame.get hi sEnd hsEnd hhi) mem = true
-          · simp only [dite_eq_left hchk]
-            rw [scanU8SkipWsRotCoreLin_eq (lastP1 := 0)]
-            rcases scanU8SkipWsCore .. with ⟨isEof, pF, cF, p1F⟩
-            have hsC1 : sc.toNat * 8 + 7 < (Frame.set hi sP pF hsP hhi).size :=
-              (Frame.set_size hi sP pF hsP hhi).symm ▸ hsC
-            simp only [scanFrameSetOptLin, frameSetSzHi, frameSetOptHi, dite_eq_left hsC1]
-          · simp only [dite_eq_right hchk]
-        · simp only [decide_eq_false hsC, Bool.false_eq_true, ↓reduceDIte]
-          cases scanU8SkipWsRot .. with
-          | none => rfl
-          | some res =>
-            have hfsz : (Frame.set hi sP res.2.1 hsP hhi).size = hi.size :=
-              Frame.set_size hi sP res.2.1 hsP hhi
-            have hnb : ¬(sc.toNat * 8 + 7 < (Frame.set hi sP res.2.1 hsP hhi).size) :=
-              hfsz.symm ▸ hsC
-            simp [frameSetOptHi, dite_eq_right hnb]
-    · simp only [dite_eq_right hsEnd]
-  · simp only [dite_eq_right hsP]
-
-@[inline] def execScanU32OrEqHiLin (desc : @& ScanU32OrEqDesc) (hi mem : ByteArray)
-    (hhi : hi.size < USize.size) : KernelLinOut Nat :=
-  let sz := hi.size
-  if hsIdx : desc.sIdx.toNat * 8 + 7 < sz then
-    if hsLim : desc.sLim.toNat * 8 + 7 < sz then
-      if hsBase : desc.sBase.toNat * 8 + 7 < sz then
-        if hsTgt : desc.sTarget.toNat * 8 + 7 < sz then
-          if hsAcc : desc.sAcc.toNat * 8 + 7 < sz then
-            let i0 := Frame.get hi desc.sIdx hsIdx hhi
-            let lim := Frame.get hi desc.sLim hsLim hhi
-            let base := Frame.get hi desc.sBase hsBase hhi
-            let target := Frame.get hi desc.sTarget hsTgt hhi
-            let acc0 := Frame.get hi desc.sAcc hsAcc hhi
-            match scanU32OrEq desc.idx32 i0 lim base target acc0 mem with
-            | none => .fallback hi mem
-            | some (iFinal, accFinal) =>
-              let r1 := frameSetSzHi sz hhi hi rfl desc.sIdx iFinal hsIdx
-              let r2 := frameSetSzHi sz hhi r1.1 r1.2 desc.sAcc accFinal hsAcc
-              .ok desc.exitOff r2.1 mem
-          else .fallback hi mem
-        else .fallback hi mem
-      else .fallback hi mem
-    else .fallback hi mem
-  else .fallback hi mem
-
-private theorem execScanU32OrEqHiLin_match (desc : ScanU32OrEqDesc) (hi mem : ByteArray)
-    (hhi : hi.size < USize.size) :
-    execScanU32OrEqHiLin desc hi mem hhi =
-      match execScanU32OrEqHi desc hi mem hhi with
-      | none => .fallback hi mem
-      | some (off, hi') => .ok off hi' mem := by
-  unfold execScanU32OrEqHiLin execScanU32OrEqHi
-  simp only [frameSetSzHi]
-  repeat (first | rfl | (split <;> try rfl))
-
-@[inline] def execScanU32ShlEqHiLin (desc : @& ScanU32ShlEqDesc) (hi mem : ByteArray)
-    (hhi : hi.size < USize.size) : KernelLinOut Nat :=
-  let sz := hi.size
-  if hsIdx : desc.sIdx.toNat * 8 + 7 < sz then
-    if hsLim : desc.sLim.toNat * 8 + 7 < sz then
-      if hsBase : desc.sBase.toNat * 8 + 7 < sz then
-        if hsTgt : desc.sTarget.toNat * 8 + 7 < sz then
-          let i0 := Frame.get hi desc.sIdx hsIdx hhi
-          let lim := Frame.get hi desc.sLim hsLim hhi
-          let base := Frame.get hi desc.sBase hsBase hhi
-          let target := Frame.get hi desc.sTarget hsTgt hhi
-          match scanU32ShlEq desc.idx32 desc.isRotated desc.sh desc.maskSh
-              i0 lim base target mem with
-          | none => .fallback hi mem
-          | some (found, iFinal) =>
-            let hi1 := Frame.set hi desc.sIdx iFinal hsIdx hhi
-            .ok (if found then desc.foundOff else desc.exitOff) hi1 mem
-        else .fallback hi mem
-      else .fallback hi mem
-    else .fallback hi mem
-  else .fallback hi mem
-
-private theorem execScanU32ShlEqHiLin_match (desc : ScanU32ShlEqDesc) (hi mem : ByteArray)
-    (hhi : hi.size < USize.size) :
-    execScanU32ShlEqHiLin desc hi mem hhi =
-      match execScanU32ShlEqHi desc hi mem hhi with
-      | none => .fallback hi mem
-      | some (off, hi') => .ok off hi' mem := by
-  unfold execScanU32ShlEqHiLin execScanU32ShlEqHi
-  by_cases hsIdx : desc.sIdx.toNat * 8 + 7 < hi.size
-  · simp only [dite_eq_left hsIdx]
-    by_cases hsLim : desc.sLim.toNat * 8 + 7 < hi.size
-    · simp only [dite_eq_left hsLim]
-      by_cases hsBase : desc.sBase.toNat * 8 + 7 < hi.size
-      · simp only [dite_eq_left hsBase]
-        by_cases hsTgt : desc.sTarget.toNat * 8 + 7 < hi.size
-        · simp only [dite_eq_left hsTgt]
-          cases scanU32ShlEq .. <;> rfl
-        · simp only [dite_eq_right hsTgt]
-      · simp only [dite_eq_right hsBase]
-    · simp only [dite_eq_right hsLim]
-  · simp only [dite_eq_right hsIdx]
-
-/-- Zero-allocation linear unified flat-`ByteArray` executor for `ScanKernelDesc` (`KernelLinOut`).
-Borrows `desc` (`@&`), writes `hi` linearly without `hi` COW clones or boxed `Option`/`Prod`. -/
-@[noinline] def execScanKernelHiLin (desc : @& ScanKernelDesc) (hi mem : ByteArray)
-    (hhi : hi.size < USize.size) : KernelLinOut Nat :=
-  match desc with
-  | .u64AndNz d => execScanU64HiLin d hi mem hhi
-  | .u8Ws d => execScanU8WsHiLin d hi mem hhi
-  | .u8Dec d => execScanU8DecHiLin d hi mem hhi
-  | .u8WsRot d => execScanU8WsRotHiLin d hi mem hhi
-  | .u32OrEq d => execScanU32OrEqHiLin d hi mem hhi
-  | .u32ShlEq d => execScanU32ShlEqHiLin d hi mem hhi
-
-private theorem execScanKernelHiLin_match (desc : ScanKernelDesc) (hi mem : ByteArray)
-    (hhi : hi.size < USize.size) :
-    execScanKernelHiLin desc hi mem hhi =
-      match execScanKernelHi desc hi mem hhi with
-      | none => .fallback hi mem
-      | some (off, hi') => .ok off hi' mem := by
-  cases desc <;>
-    dsimp only [execScanKernelHiLin, execScanKernelHi]
-  · exact execScanU64HiLin_match ..
-  · exact execScanU8WsHiLin_match ..
-  · exact execScanU8DecHiLin_match ..
-  · exact execScanU8WsRotHiLin_match ..
-  · exact execScanU32OrEqHiLin_match ..
-  · exact execScanU32ShlEqHiLin_match ..
-
-public theorem execScanKernelHiLin_fallback_eq {desc : ScanKernelDesc}
-    {hi mem hi' mem' : ByteArray} {hhi : hi.size < USize.size}
-    (h : execScanKernelHiLin desc hi mem hhi = .fallback hi' mem') :
-    hi' = hi ∧ mem' = mem := by
-  rw [execScanKernelHiLin_match] at h
-  cases hx : execScanKernelHi desc hi mem hhi <;> simp only [hx] at h
-  · cases h; exact ⟨rfl, rfl⟩
-  · cases h
-
-public theorem execScanKernelHiLin_ok {desc : ScanKernelDesc}
-    {hi mem hi' mem' : ByteArray} {off : Nat} {hhi : hi.size < USize.size}
-    (h : execScanKernelHiLin desc hi mem hhi = .ok off hi' mem') :
-    mem' = mem ∧ execScanKernelHi desc hi mem hhi = some (off, hi') := by
-  rw [execScanKernelHiLin_match] at h
-  cases hx : execScanKernelHi desc hi mem hhi <;> simp only [hx] at h
-  · cases h
-  · cases h; exact ⟨rfl, rfl⟩
 
 /-! ## 5. Decidable Structural Pattern Recognizers & Validators -/
 

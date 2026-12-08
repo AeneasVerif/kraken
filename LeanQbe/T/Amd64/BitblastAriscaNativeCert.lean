@@ -31,7 +31,7 @@ Assembles the closed, strictly scalar (`0` AVX/`movups`) SysV x86-64 machine-cod
 `425` fns, `0` externs, `0` exits, `<= std3`, `0` Arm64 imports, `0` live-hint imports):
 - `GuestAll.guestX64Code` (`310` fns, `bound "arisca_wasm_solve_aig" = 6288 ≤ 30720`).
 - `baHostPreCert` (`24` host fns `ariscaModule.fns[0..23]`), `CertH0Mp.f_mp` (`ar_merge_products`,
-  `OptConfig.o0` scalar-only, `bound = 352`), and `baHostPostCert` (`90` host fns `25..114`,
+  `OptConfig.o0` scalar-only, `bound = 336`), and `baHostPostCert` (`90` host fns `25..114`,
   `maxBound = 32768`).
 - `shippedAriscaX64Code`: full `425`-fn SysV x86-64 program (`100%` encodable by `Amd64.AsmV2`).
 - `shippedAriscaX64_bv_arisca_native_fnSpec` & `shippedAriscaX64_unit_fnSpec`.
@@ -87,7 +87,7 @@ theorem baHostPre_link :
 
 @[expose] def baHostPreExt : List (SigEntry × Nat) :=
   [(("ar_gallop", [i64, i64, i32, i32, i64], [i32]), 80),
-   (("ar_sort_combine", [i64], [i32]), 160),
+   (("ar_sort_combine", [i64], [i32]), 144),
    (("ar_compact", [i64], []), 40),
    (("ar_munion", [i64, i64, i32, i64], [i64]), 96),
    (("ar_mvanish", [i64, i64], [.bool]), 48),
@@ -112,7 +112,7 @@ theorem baHostPre_link :
    (("ar_rd32", [i64], [i32]), 0)]
 
 @[expose] def baHostPostExt : List (SigEntry × Nat) :=
-  (("ar_merge_products", [i64, i32], []), 352) ::
+  (("ar_merge_products", [i64, i32], []), 336) ::
     baHostPreExt ++ [(wasmGuestExtern.sig, 30720)]
 
 @[expose] def baHostPostMod : Module where
@@ -405,7 +405,7 @@ private theorem baHostPost_guest_not_mem :
 
 private theorem mp_sig_eq :
     CertH0Mp.f_mp.sig = ("ar_merge_products", [i64, i32], []) ∧
-    CertH0Mp.f_mp.bnd = 352 := by
+    CertH0Mp.f_mp.bnd = 336 := by
   constructor <;> t_kernel_rfl
 
 private theorem host_mp_fnSpec_in_post (h : _root_.Host) (Γ : Env) (k_pre k_mp : Nat)
@@ -416,7 +416,7 @@ private theorem host_mp_fnSpec_in_post (h : _root_.Host) (Γ : Env) (k_pre k_mp 
       Γ f.name f.as f.rs xs m Q X → Func.wp Γ f.body xs m Q X) :
     x64Target.FnSpec h "ar_merge_products"
       (legalEnv x64LegalTarget (Env.ofModule baHostPostMod Γ) "ar_merge_products" [i64, i32] [])
-      352 0 := by
+      336 0 := by
   have hwfMp : CertH0Mp.f_mp.flat.toFn.Wf := baNativeHostMod_wf _ mp_mem_native
   have hsigMp : CertH0Mp.f_mp.flat.toFn.sig ∈ baHostPostMod.sigs :=
     (baHostPost_sigs_iff _).mpr (List.mem_append_left _ (List.mem_map_of_mem mp_mem_native))

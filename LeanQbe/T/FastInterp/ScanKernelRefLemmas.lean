@@ -185,7 +185,7 @@ public theorem scanU64AndNzCore_refines_mem64 {idx32 : Bool} {base mask lim : UI
     intro i res hdiff hloop
     have hnot : ¬ (i < lim) := by intro hlt; have : i.toNat < lim.toNat := hlt; omega
     simp only [scanU64LoopMem64, Option.some.injEq] at hloop; subst hloop
-    rw [scanU64AndNzCore]; simp [hnot]
+    rw [scanU64AndNzCore_eq_unfold]; simp [hnot]
   | succ k ih =>
     intro i res hdiff hloop
     have hlt : i < lim := by show i.toNat < lim.toNat; omega
@@ -199,7 +199,7 @@ public theorem scanU64AndNzCore_refines_mem64 {idx32 : Bool} {base mask lim : UI
       have hldEq : ld8 mem (scanU64Addr base i).toUSize (scanRange8_addr_ok hfit hsz hlt) hsz =
           UInt64.ofNat (Nat.ofBytes bs) :=
         ld8_of_loadBytes href hsz hload (by simpa [hadr] using scanRange8_addr_ok hfit hsz hlt)
-      rw [scanU64AndNzCore]
+      rw [scanU64AndNzCore_eq_unfold]
       simp only [hlt, ↓reduceDIte, hldEq]
       by_cases hnz : (UInt64.ofNat (Nat.ofBytes bs) &&& mask != 0) = true
       · simp only [hnz, ↓reduceIte, Option.some.injEq] at hloop ⊢; exact hloop
@@ -320,7 +320,7 @@ public theorem scanU8SkipWsCore_refines_mem64 {pEnd : UInt64} {m : Mem 64} {mem 
     intro p lastC lastP1 res hle hdiff hloop
     have hnot : ¬ (p < pEnd) := by intro hlt; have : p.toNat < pEnd.toNat := hlt; omega
     simp only [scanU8WsLoopMem64, Option.some.injEq] at hloop; subst hloop
-    rw [scanU8SkipWsCore]; simp [hnot]
+    rw [scanU8SkipWsCore_eq_unfold]; simp [hnot]
   | succ k ih =>
     intro p lastC lastP1 res hle hdiff hloop
     have hlt : p < pEnd := by show p.toNat < pEnd.toNat; omega
@@ -335,7 +335,7 @@ public theorem scanU8SkipWsCore_refines_mem64 {pEnd : UInt64} {m : Mem 64} {mem 
       have hp : UInt64.ofBitVec p.toBitVec = p := rfl
       have hldEq : ld1 mem p.toUSize (scanU8_ptr_lt hsz hlt hend) = UInt64.ofNat (Nat.ofBytes bs) :=
         ld1_of_loadBytes href hsz hload (by simpa [hp] using scanU8_ptr_lt hsz hlt hend)
-      rw [scanU8SkipWsCore]
+      rw [scanU8SkipWsCore_eq_unfold]
       simp only [hlt, ↓reduceDIte, hldEq]
       by_cases hws : isAsciiWs (UInt64.ofNat (Nat.ofBytes bs)) = true
       · simp only [hws, ↓reduceIte] at hloop ⊢
@@ -433,7 +433,7 @@ public theorem scanU8ParseDecCore_refines_mem64 {pEnd lim : UInt64} {m : Mem 64}
     intro p val lastC lastD res hle hdiff hloop
     have hnot : ¬ (p < pEnd) := by intro hlt; have : p.toNat < pEnd.toNat := hlt; omega
     simp only [scanU8DecLoopMem64, Option.some.injEq] at hloop; subst hloop
-    rw [scanU8ParseDecCore]; simp [hnot]
+    rw [scanU8ParseDecCore_eq_unfold]; simp [hnot]
   | succ k ih =>
     intro p val lastC lastD res hle hdiff hloop
     have hlt : p < pEnd := by show p.toNat < pEnd.toNat; omega
@@ -448,7 +448,7 @@ public theorem scanU8ParseDecCore_refines_mem64 {pEnd lim : UInt64} {m : Mem 64}
       have hp : UInt64.ofBitVec p.toBitVec = p := rfl
       have hldEq : ld1 mem p.toUSize (scanU8_ptr_lt hsz hlt hend) = UInt64.ofNat (Nat.ofBytes bs) :=
         ld1_of_loadBytes href hsz hload (by simpa [hp] using scanU8_ptr_lt hsz hlt hend)
-      rw [scanU8ParseDecCore]
+      rw [scanU8ParseDecCore_eq_unfold]
       simp only [hlt, ↓reduceDIte, hldEq]
       by_cases hdig : UInt64.ofNat (Nat.ofBytes bs) - 48 < 10
       · simp only [hdig, ↓reduceIte] at hloop ⊢

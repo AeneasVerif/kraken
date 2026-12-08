@@ -6,14 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_merge_products
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ApplyVq
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
-meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
-import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.MemLemmas
-import Kraken.Separation
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
 
 /-!
 # ARiSCA `ar_apply` Loop 4 Helpers & Exit Handler (`Arisca.Proofs.Poly.ApplySubst`)
@@ -25,38 +18,23 @@ supporting `ar_apply_wp` (`Arisca.Proofs.Poly.ar_apply`).
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Poly
 
 open Std
 open LeanQbe.T
-open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
-open LeanQbe.T.C0Step
-open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
+open LeanQbe.T.Examples.Arisca.Proofs.Lib
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.C0Grind LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Header
 open LeanQbe.T.Examples.Arisca.Spec.Poly
-open LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca.Src.Poly
 
 /-! ## 1. Pure Helpers & Array Focus Wrappers -/
-
-public theorem wp_load_arr8_u32 {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {a : Arg Val i64} {k : Val i8 → Expr Val Cont rs}
-    {base : BitVec 64} {xs : List (BitVec 8)} {i : BitVec 32} {R : Mem 64 → Prop}
-    (ha : a.val = base + BitVec.setWidth 64 i) (hi : i.toNat < xs.length)
-    (hm : (array (t := i8) base xs ⋆ R) m)
-    (hk : wp Γ Q X (k (xs[i.toNat]'hi)) m) :
-    wp Γ Q X (.load i8 a k) m := by
-  have ha' : a.val = base + BitVec.ofNat 64 ((i8 : Ty).bytes * i.toNat) := by
-    rw [ha]; congr 1; apply BitVec.eq_of_toNat_eq
-    have hi64 : i.toNat < 2 ^ 64 := lt_trans i.isLt (by decide)
-    rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt hi64, show (i8 : Ty).bytes = 1 from rfl, Nat.one_mul,
-      Nat.mod_eq_of_lt hi64]
-  exact FC.Head.head_wp_load ha' (loadVal_array (t := i8) (i := i.toNat) (by decide) hi hm) hk
 
 public theorem polyEval_range_congr (nOut : Nat) (σ : Nat → Bool)
     (p1 p2 m1 m2 : List (BitVec 32)) (l1 l2 h1 h2 : List (BitVec 64)) (lo n : Nat)
@@ -762,7 +740,7 @@ public theorem apply_outer_exit_wp (Γ : T.Env)
   have hSit : SigOk poolL dstTm1 dstTs1 s0.tn.toNat := fun i hi x hx => by
     rw [symListAt_congr_take (hCtx.hSl1 i hi).1 hpre] at hx
     exact hCtx.hSi1 i hi x hx
-  refine wp_call_of_spec _ _ (hMerge ⟨cx, nb, ⟨⟩⟩ mA _ X
+  refine FC.Head.head_wp_call rfl (hMerge ⟨cx, nb, ⟨⟩⟩ mA _ X
     ⟨sA, tm0_1, tm1_1, ts0, tl0, th0, ts1, tl1, th1, pool0A, pool1A,
       qmL, qsL, qlL, qhL, ix, ix2, bx, vqOff, vq, vqSkip,
       (array (t := i32) s.partner partnerArr ⋆ array (t := i32) s.cur_rm curRm ⋆
@@ -798,112 +776,115 @@ public theorem apply_outer_exit_wp (Γ : T.Env)
       fun s2 tm0_2 tm1_2 ts0_2 tl0_2 th0_2 ts1_2 tl1_2 th1_2 ql_2 qh_2 ix_2 ix2_2 m2
         htc2 htn2 htn_cap2 hs2 htm0_2 htm1_2 hts0_2 htl0_2 hth0_2 hts1_2 htl1_2 hth1_2
         hql_2 hqh_2 hix_cases _ _ _ hSl2 hSo2 hSi2 hW2 hSy2 hEv2 hm2 => by
-        ar_hsteps_nogrp
-        have hs2_eq : s2 = { s0 with
-            tc := s2.tc, tn := s2.tn, pc := s2.pc, ptop := s2.ptop,
-            qn := s2.qn, ix := s2.ix, ix2 := s2.ix2 } := by
-          rw [hs2]; dsimp only [sA]; conv => lhs; rw [hs1]
-        have hpc2 : s2.pc.toNat < 2 := by rw [hs2, hsA_pc]; exact hCtx.hpc
-        have htc2' : s2.tc.toNat < 2 := by rw [htc2, hsA_tc]; omega
-        have hpt2 : s2.ptop.toNat ≤ s0.pcap.toNat := by rw [hs2, hsA_pt]; exact hpt_max
-        have htn_cap2' : s2.tn.toNat ≤ s0.tcap.toNat := by rw [← hsA_tcap]; exact htn_cap2
-        have hix_cases' : ((s2.ix = s0.ix ∧ s2.ix2 = s0.ix2 ∧
-              ix_2.length = ix.length ∧ ix2_2.length = ix2.length) ∨
-             (s2.ix = s0.ix2 ∧ s2.ix2 = s0.ix ∧
-              ix_2.length = ix2.length ∧ ix2_2.length = ix.length)) := by
-          dsimp only [sA] at hix_cases; rw [hs_ix, hs_ix2] at hix_cases; exact hix_cases
-        have hp_sel2 : (if s2.pc.toNat = 0 then pool0A else pool1A) = poolL := by
-          rw [hs2]; exact hpoolA_sel
-        have htc_1 : sA.tc.toNat = 0 ∨ sA.tc.toNat = 1 := by
-          rw [hsA_tc]; have := hCtx.htc; omega
-        have htc_sw_m : (if s2.tc.toNat = 0 then tm0_2 else tm1_2) =
-            (if sA.tc.toNat = 0 then tm1_2 else tm0_2) := by
-          rw [htc2]; rcases htc_1 with h0 | h1; · simp [h0]
-          simp [h1]
-        have htc_sw_s : (if s2.tc.toNat = 0 then ts0_2 else ts1_2) =
-            (if sA.tc.toNat = 0 then ts1_2 else ts0_2) := by
-          rw [htc2]; rcases htc_1 with h0 | h1; · simp [h0]
-          simp [h1]
-        have htc_sw_l : (if s2.tc.toNat = 0 then tl0_2 else tl1_2) =
-            (if sA.tc.toNat = 0 then tl1_2 else tl0_2) := by
-          rw [htc2]; rcases htc_1 with h0 | h1; · simp [h0]
-          simp [h1]
-        have htc_sw_h : (if s2.tc.toNat = 0 then th0_2 else th1_2) =
-            (if sA.tc.toNat = 0 then th1_2 else th0_2) := by
-          rw [htc2]; rcases htc_1 with h0 | h1; · simp [h0]
-          simp [h1]
-        refine hOk s2 tm0_2 tm1_2 ts0_2 tl0_2 th0_2 ts1_2 tl1_2 th1_2 pool0A pool1A
-          qmL qsL ql_2 qh_2 ix_2 ix2_2 bx vqOff vq vqSkip m2
-          hpc2 htc2' hpt2 htn_cap2' hs2_eq
-          (htm0_2.trans hCtx.htm0_eq) (htm1_2.trans hCtx.htm1_eq) hts0_2 htl0_2 hth0_2
-          hts1_2 htl1_2 hth1_2 (hpool0A_len.trans hCtx.hp0_eq) (hpool1A_len.trans hCtx.hp1_eq)
-          hl2 hl3 (hql_2.trans hl4) (hqh_2.trans hl5)
-          hix_cases' rfl rfl rfl rfl ?_ ?_ ?_ ?_ ?_ ?_ ?_
-        · rw [hp_sel2, hs2, hsA_pt, htc_sw_m]; intro i hi
-          simpa only [hpoolA_sel, hsA_pt] using hSl2 i hi
-        · rw [hp_sel2, htc_sw_m]; intro i hi; simpa only [hpoolA_sel] using hSo2 i hi
-        · rw [hp_sel2, htc_sw_m, htc_sw_s]; simpa only [hpoolA_sel] using hSi2
-        · have hpt2_eq : s2.ptop.toNat = pt.toNat := by rw [hs2, hsA_pt]
-          rw [hp_sel2, hpt2_eq, htc_sw_m, hsA_tc]
-          have hle := hW2; rw [hpoolA_sel, hsA_tn, hsA_qn, hsA_tc] at hle
-          have hm_pre : monoTotalWords poolL (if s.tc.toNat = 0 then tm0_1 else tm1_1) s0.tn.toNat =
-              monoTotalWords (if s.pc.toNat = 0 then pool0_1 else pool1_1)
-                (if s.tc.toNat = 0 then tm0_1 else tm1_1) s0.tn.toNat :=
-            monoTotalWords_congr_prefix (fun i hi => (hCtx.hSl1 i hi).1) hpre (fun _ _ => rfl)
-          have := hCtx.hTot1
-          omega
-        · intro bd hSb0 hSbR
-          have hSb1 :
-              SymsBound (if s.pc.toNat = 0 then pool0_1 else pool1_1) dstTm1 s0.tn.toNat bd :=
-            fun t ht x hx => by
-              rw [hCtx.hSym1 t ht] at hx
-              exact hSb0 t ht x hx
-          have hSbT : SymsBound poolL dstTm1 s0.tn.toNat bd := fun t ht x hx => by
-            rw [symListAt_congr_take (hCtx.hSl1 t ht).1 hpre] at hx
-            exact hSb1 t ht x hx
-          have hSbQ : SymsBound poolL qmL qn.toNat bd := by
-            rw [← hs_tn] at hSb1
-            exact hSyq bd hSb1 (by rw [hnr_eq]; exact hSbR)
-          have hres := hSy2 bd (by rwa [hpoolA_sel, hsA_tn, hsA_tc])
-            (by rwa [hpoolA_sel, hsA_qn])
-          rw [hp_sel2, htc_sw_m]; simpa only [hpoolA_sel] using hres
-        · intro σ hV
-          rw [hp_sel2, htc_sw_m, htc_sw_l, htc_sw_h]
-          have hev := hEv2 σ
-          rw [hpoolA_sel, hsA_nout, hsA_tc, hsA_tn, hsA_qn] at hev
-          have hEvq' := hEvq σ hV
-          rw [hs_nout] at hEvq'
-          rw [hev, hEvq']
-          have hnbx_eq :
-              nonBxTermSum s0.modW σ poolL dstTm1 dstTl1 dstTh1 bx nb.toNat s0.tn.toNat =
-              nonBxTermSum s0.modW σ (if s0.pc.toNat = 0 then pool0 else pool1)
-                (if s0.tc.toNat = 0 then tm0 else tm1) (if s0.tc.toNat = 0 then tl0 else tl1)
-                (if s0.tc.toNat = 0 then th0 else th1) bx nb.toNat s0.tn.toNat := by
-            apply nonBxRangeSum_congr hCtx.hnb_bx hCtx.hnb_bx (fun _ _ => rfl)
-            · intro t ht
-              rw [Nat.zero_add, symListAt_congr_take (hCtx.hSl1 t ht).1 hpre]
-              exact hCtx.hSym1 t ht
-            · intro t _; dsimp only [dstTl1, dstTh1]; rw [hs_tc]; exact ⟨rfl, rfl⟩
-          have hbx_eq : bxTermSum s0.modW σ (if s.pc.toNat = 0 then pool0_1 else pool1_1)
-                dstTm1 dstTl1 dstTh1 bx nb.toNat =
-              bxTermSum s0.modW σ (if s0.pc.toNat = 0 then pool0 else pool1)
-                (if s0.tc.toNat = 0 then tm0 else tm1) (if s0.tc.toNat = 0 then tl0 else tl1)
-                (if s0.tc.toNat = 0 then th0 else th1) bx nb.toNat := by
-            apply bxTermSum_congr (fun _ _ => rfl)
-            · intro b hb; exact hCtx.hSym1 (bx.getD b 0#32).toNat (hCtx.hinc.1 b hb)
-            · intro b _; dsimp only [dstTl1, dstTh1]; rw [hs_tc]; exact ⟨rfl, rfl⟩
-          dsimp only [dstTm1, dstTl1, dstTh1] at hnbx_eq hbx_eq
-          rw [hnbx_eq, hbx_eq]
-          exact (polyEval_eq_nonBxTermSum_add_bxTermSum s0.modW σ
-            (if s0.pc.toNat = 0 then pool0 else pool1) (if s0.tc.toNat = 0 then tm0 else tm1)
-            (if s0.tc.toNat = 0 then tl0 else tl1) (if s0.tc.toNat = 0 then th0 else th1)
-            bx hCtx.hinc hCtx.hnb_bx).symm
-        · have hsp : s2.partner = s.partner := by rw [hs2]
-          have hrm : s2.cur_rm = s.cur_rm := by rw [hs2]
-          have hrl : s2.cur_rl = s.cur_rl := by rw [hs2]
-          have hrh : s2.cur_rh = s.cur_rh := by rw [hs2]
-          have hrp : s2.cur_rp = s.cur_rp := by rw [hs2]
-          rw [hsp, hrm, hrl, hrh, hrp]
-          framecalc using hm2⟩)
+        sym =>
+          fsteps
+          ftactic =>
+            have hs2_eq : s2 = { s0 with
+                tc := s2.tc, tn := s2.tn, pc := s2.pc, ptop := s2.ptop,
+                qn := s2.qn, ix := s2.ix, ix2 := s2.ix2 } := by
+              rw [hs2]; dsimp only [sA]; conv => lhs; rw [hs1]
+            have hpc2 : s2.pc.toNat < 2 := by rw [hs2, hsA_pc]; exact hCtx.hpc
+            have htc2' : s2.tc.toNat < 2 := by rw [htc2, hsA_tc]; omega
+            have hpt2 : s2.ptop.toNat ≤ s0.pcap.toNat := by rw [hs2, hsA_pt]; exact hpt_max
+            have htn_cap2' : s2.tn.toNat ≤ s0.tcap.toNat := by rw [← hsA_tcap]; exact htn_cap2
+            have hix_cases' : ((s2.ix = s0.ix ∧ s2.ix2 = s0.ix2 ∧
+                  ix_2.length = ix.length ∧ ix2_2.length = ix2.length) ∨
+                 (s2.ix = s0.ix2 ∧ s2.ix2 = s0.ix ∧
+                  ix_2.length = ix2.length ∧ ix2_2.length = ix.length)) := by
+              dsimp only [sA] at hix_cases; rw [hs_ix, hs_ix2] at hix_cases; exact hix_cases
+            have hp_sel2 : (if s2.pc.toNat = 0 then pool0A else pool1A) = poolL := by
+              rw [hs2]; exact hpoolA_sel
+            have htc_1 : sA.tc.toNat = 0 ∨ sA.tc.toNat = 1 := by
+              rw [hsA_tc]; have := hCtx.htc; omega
+            have htc_sw_m : (if s2.tc.toNat = 0 then tm0_2 else tm1_2) =
+                (if sA.tc.toNat = 0 then tm1_2 else tm0_2) := by
+              rw [htc2]; rcases htc_1 with h0 | h1; · simp [h0]
+              simp [h1]
+            have htc_sw_s : (if s2.tc.toNat = 0 then ts0_2 else ts1_2) =
+                (if sA.tc.toNat = 0 then ts1_2 else ts0_2) := by
+              rw [htc2]; rcases htc_1 with h0 | h1; · simp [h0]
+              simp [h1]
+            have htc_sw_l : (if s2.tc.toNat = 0 then tl0_2 else tl1_2) =
+                (if sA.tc.toNat = 0 then tl1_2 else tl0_2) := by
+              rw [htc2]; rcases htc_1 with h0 | h1; · simp [h0]
+              simp [h1]
+            have htc_sw_h : (if s2.tc.toNat = 0 then th0_2 else th1_2) =
+                (if sA.tc.toNat = 0 then th1_2 else th0_2) := by
+              rw [htc2]; rcases htc_1 with h0 | h1; · simp [h0]
+              simp [h1]
+            refine hOk s2 tm0_2 tm1_2 ts0_2 tl0_2 th0_2 ts1_2 tl1_2 th1_2 pool0A pool1A
+              qmL qsL ql_2 qh_2 ix_2 ix2_2 bx vqOff vq vqSkip m2
+              hpc2 htc2' hpt2 htn_cap2' hs2_eq
+              (htm0_2.trans hCtx.htm0_eq) (htm1_2.trans hCtx.htm1_eq) hts0_2 htl0_2 hth0_2
+              hts1_2 htl1_2 hth1_2 (hpool0A_len.trans hCtx.hp0_eq) (hpool1A_len.trans hCtx.hp1_eq)
+              hl2 hl3 (hql_2.trans hl4) (hqh_2.trans hl5)
+              hix_cases' rfl rfl rfl rfl ?_ ?_ ?_ ?_ ?_ ?_ ?_
+            · rw [hp_sel2, hs2, hsA_pt, htc_sw_m]; intro i hi
+              simpa only [hpoolA_sel, hsA_pt] using hSl2 i hi
+            · rw [hp_sel2, htc_sw_m]; intro i hi; simpa only [hpoolA_sel] using hSo2 i hi
+            · rw [hp_sel2, htc_sw_m, htc_sw_s]; simpa only [hpoolA_sel] using hSi2
+            · have hpt2_eq : s2.ptop.toNat = pt.toNat := by rw [hs2, hsA_pt]
+              rw [hp_sel2, hpt2_eq, htc_sw_m, hsA_tc]
+              have hle := hW2; rw [hpoolA_sel, hsA_tn, hsA_qn, hsA_tc] at hle
+              have hm_pre :
+                  monoTotalWords poolL (if s.tc.toNat = 0 then tm0_1 else tm1_1) s0.tn.toNat =
+                  monoTotalWords (if s.pc.toNat = 0 then pool0_1 else pool1_1)
+                    (if s.tc.toNat = 0 then tm0_1 else tm1_1) s0.tn.toNat :=
+                monoTotalWords_congr_prefix (fun i hi => (hCtx.hSl1 i hi).1) hpre (fun _ _ => rfl)
+              have := hCtx.hTot1
+              omega
+            · intro bd hSb0 hSbR
+              have hSb1 :
+                  SymsBound (if s.pc.toNat = 0 then pool0_1 else pool1_1) dstTm1 s0.tn.toNat bd :=
+                fun t ht x hx => by
+                  rw [hCtx.hSym1 t ht] at hx
+                  exact hSb0 t ht x hx
+              have hSbT : SymsBound poolL dstTm1 s0.tn.toNat bd := fun t ht x hx => by
+                rw [symListAt_congr_take (hCtx.hSl1 t ht).1 hpre] at hx
+                exact hSb1 t ht x hx
+              have hSbQ : SymsBound poolL qmL qn.toNat bd := by
+                rw [← hs_tn] at hSb1
+                exact hSyq bd hSb1 (by rw [hnr_eq]; exact hSbR)
+              have hres := hSy2 bd (by rwa [hpoolA_sel, hsA_tn, hsA_tc])
+                (by rwa [hpoolA_sel, hsA_qn])
+              rw [hp_sel2, htc_sw_m]; simpa only [hpoolA_sel] using hres
+            · intro σ hV
+              rw [hp_sel2, htc_sw_m, htc_sw_l, htc_sw_h]
+              have hev := hEv2 σ
+              rw [hpoolA_sel, hsA_nout, hsA_tc, hsA_tn, hsA_qn] at hev
+              have hEvq' := hEvq σ hV
+              rw [hs_nout] at hEvq'
+              rw [hev, hEvq']
+              have hnbx_eq :
+                  nonBxTermSum s0.modW σ poolL dstTm1 dstTl1 dstTh1 bx nb.toNat s0.tn.toNat =
+                  nonBxTermSum s0.modW σ (if s0.pc.toNat = 0 then pool0 else pool1)
+                    (if s0.tc.toNat = 0 then tm0 else tm1) (if s0.tc.toNat = 0 then tl0 else tl1)
+                    (if s0.tc.toNat = 0 then th0 else th1) bx nb.toNat s0.tn.toNat := by
+                apply nonBxRangeSum_congr hCtx.hnb_bx hCtx.hnb_bx (fun _ _ => rfl)
+                · intro t ht
+                  rw [Nat.zero_add, symListAt_congr_take (hCtx.hSl1 t ht).1 hpre]
+                  exact hCtx.hSym1 t ht
+                · intro t _; dsimp only [dstTl1, dstTh1]; rw [hs_tc]; exact ⟨rfl, rfl⟩
+              have hbx_eq : bxTermSum s0.modW σ (if s.pc.toNat = 0 then pool0_1 else pool1_1)
+                    dstTm1 dstTl1 dstTh1 bx nb.toNat =
+                  bxTermSum s0.modW σ (if s0.pc.toNat = 0 then pool0 else pool1)
+                    (if s0.tc.toNat = 0 then tm0 else tm1) (if s0.tc.toNat = 0 then tl0 else tl1)
+                    (if s0.tc.toNat = 0 then th0 else th1) bx nb.toNat := by
+                apply bxTermSum_congr (fun _ _ => rfl)
+                · intro b hb; exact hCtx.hSym1 (bx.getD b 0#32).toNat (hCtx.hinc.1 b hb)
+                · intro b _; dsimp only [dstTl1, dstTh1]; rw [hs_tc]; exact ⟨rfl, rfl⟩
+              dsimp only [dstTm1, dstTl1, dstTh1] at hnbx_eq hbx_eq
+              rw [hnbx_eq, hbx_eq]
+              exact (polyEval_eq_nonBxTermSum_add_bxTermSum s0.modW σ
+                (if s0.pc.toNat = 0 then pool0 else pool1) (if s0.tc.toNat = 0 then tm0 else tm1)
+                (if s0.tc.toNat = 0 then tl0 else tl1) (if s0.tc.toNat = 0 then th0 else th1)
+                bx hCtx.hinc hCtx.hnb_bx).symm
+            · have hsp : s2.partner = s.partner := by rw [hs2]
+              have hrm : s2.cur_rm = s.cur_rm := by rw [hs2]
+              have hrl : s2.cur_rl = s.cur_rl := by rw [hs2]
+              have hrh : s2.cur_rh = s.cur_rh := by rw [hs2]
+              have hrp : s2.cur_rp = s.cur_rp := by rw [hs2]
+              rw [hsp, hrm, hrl, hrh, hrp]
+              framecalc using hm2⟩)
 
 end LeanQbe.T.Examples.Arisca.Proofs.Poly

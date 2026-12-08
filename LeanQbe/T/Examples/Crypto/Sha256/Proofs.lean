@@ -13,6 +13,8 @@ import LeanQbe.T.WfLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.WPGenLemmas
 import LeanQbe.T.WPGenConjLemmas
+import LeanQbe.T.Logic.C0Grind
+import LeanQbe.T.Logic.LimbGrind
 
 /-!
 # Functional Correctness & DOIT Constant-Time Proofs (`LeanQbe.T.Examples.Crypto.Sha256.Proofs`)
@@ -34,7 +36,8 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Crypto.Sha256
 
 open Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.SemExt
+open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.SemExt LeanQbe.T.C0Grind LeanQbe.T.LimbGrind
+open scoped LeanQbe.T.C0Grind LeanQbe.T.LimbGrind
 
 /-! ## 1. `bswapBits` Equivalence & Little-Endian `i32` Byte Marshaling -/
 
@@ -47,53 +50,24 @@ private theorem bswapBits_go_toNat (x : Word) (n : Nat) :
   rw [← Nat.shiftLeft_add_eq_or_of_lt hb, Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow]
 
 public theorem bswapBits_eq_bswap32 (w : Word) : bswapBits w = bswap32 w := by
-  have g0 : (bswapBits.go w 0).toNat = 0 := rfl
-  have g1 : (bswapBits.go w 1).toNat = (bswapBits.go w 0).toNat * 256 + w.toNat % 256 := by
-    simpa using bswapBits_go_toNat w 0
-  have g2 : (bswapBits.go w 2).toNat =
-      (bswapBits.go w 1).toNat * 256 + (w.toNat / 2 ^ 8) % 256 := bswapBits_go_toNat w 1
-  have g3 : (bswapBits.go w 3).toNat =
-      (bswapBits.go w 2).toNat * 256 + (w.toNat / 2 ^ 16) % 256 := bswapBits_go_toNat w 2
-  have g4 : (bswapBits.go w 4).toNat =
-      (bswapBits.go w 3).toNat * 256 + (w.toNat / 2 ^ 24) % 256 := bswapBits_go_toNat w 3
   apply BitVec.eq_of_toNat_eq
   dsimp only [bswapBits, bswap32, beBytesToWord]
-  rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, g4, g3, g2, g1, g0]
-  have u0 : (UInt8.ofNat (w.toNat % 256)).toNat = w.toNat % 256 := by
-    change w.toNat % 256 % 256 = _; omega
-  have u1 : (UInt8.ofNat (w.toNat / 256 % 256)).toNat = w.toNat / 256 % 256 := by
-    change w.toNat / 256 % 256 % 256 = _; omega
-  have u2 : (UInt8.ofNat (w.toNat / 65536 % 256)).toNat = w.toNat / 65536 % 256 := by
-    change w.toNat / 65536 % 256 % 256 = _; omega
-  have u3 : (UInt8.ofNat (w.toNat / 16777216 % 256)).toNat = w.toNat / 16777216 % 256 := by
-    change w.toNat / 16777216 % 256 % 256 = _; omega
-  rw [u0, u1, u2, u3]
-  simp only [show 2 ^ 8 = 256 from rfl, show 2 ^ 16 = 65536 from rfl,
-    show 2 ^ 24 = 16777216 from rfl]
-  omega
+  rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, bswapBits_go_toNat w 3, bswapBits_go_toNat w 2,
+    bswapBits_go_toNat w 1, bswapBits_go_toNat w 0]
+  have h0 : (bswapBits.go w 0).toNat = 0 := rfl
+  rw [h0]
+  c0_grind
 
 private theorem int_toBytes4_eq_wordToLEBytes (w : Word) :
     Int.toBytes 4 w.toInt = wordToLEBytes w := by
-  have hmod : Int.toBytes 4 w.toInt = Int.toBytes 4 (w.toNat : Int) := by
-    rw [← Int.toBytes_emod 4 w.toInt, ← Int.toBytes_emod 4 (w.toNat : Int)]
-    congr 1
-    simp only [Int.take, BitVec.toInt_eq_msb_cond]
-    have hlt : w.toNat < 2 ^ 32 := w.isLt
-    cases w.msb
-    · simp
-    · simp only [↓reduceIte]
-      rw [show (2 : Int) ^ (8 * 4) = ((2 ^ 32 : Nat) : Int) from rfl, Int.sub_emod_right]
-  rw [hmod]
+  rw [int_toBytes_nat 4 w]
   dsimp only [Int.toBytes, Int.take, wordToLEBytes, Nat.toUInt8]
-  have e0 : ((w.toNat : Int) % 2 ^ 8).toNat = w.toNat % 256 := by omega
-  have d1 : (w.toNat : Int) / 256 = ((w.toNat / 256 : Nat) : Int) := by omega
-  have e1 : (((w.toNat / 256 : Nat) : Int) % 2 ^ 8).toNat = w.toNat / 256 % 256 := by omega
-  have d2 : ((w.toNat / 256 : Nat) / 256) = ((w.toNat / 65536 : Nat) : Int) := by omega
-  have e2 : (((w.toNat / 65536 : Nat) : Int) % 2 ^ 8).toNat = w.toNat / 65536 % 256 := by omega
-  have d3 : ((w.toNat / 65536 : Nat) / 256) = ((w.toNat / 16777216 : Nat) : Int) := by omega
-  have e3 : (((w.toNat / 16777216 : Nat) : Int) % 2 ^ 8).toNat = w.toNat / 16777216 % 256 := by
-    omega
-  rw [e0, d1, e1, d2, e2, d3, e3]
+  have h1 : (w.toNat : Int) / 256 = ((w.toNat / 256 : Nat) : Int) := by omega
+  have h2 : ((w.toNat / 256 : Nat) : Int) / 256 = ((w.toNat / 65536 : Nat) : Int) := by omega
+  have h3 : ((w.toNat / 65536 : Nat) : Int) / 256 = ((w.toNat / 16777216 : Nat) : Int) := by omega
+  rw [h1, h2, h3]
+  simp only [show (2 : Int) ^ 8 = 256 from rfl,
+    show ∀ n : Nat, ((n : Int) % 256).toNat = n % 256 from fun _ => by omega]
 
 private theorem bytesOf_i32_eq_flatMap_wordToLEBytes (ws : List Word) :
     bytesOf (t := i32) ws = ws.flatMap wordToLEBytes := by
@@ -106,58 +80,27 @@ private theorem bytesOf_i32_eq_flatMap_wordToLEBytes (ws : List Word) :
 
 public theorem wordToLEBytes_leBytesToWord (b0 b1 b2 b3 : UInt8) :
     wordToLEBytes (leBytesToWord b0 b1 b2 b3) = [b0, b1, b2, b3] := by
-  have h0 : b0.toNat < 256 := b0.toBitVec.isLt
-  have h1 : b1.toNat < 256 := b1.toBitVec.isLt
-  have h2 : b2.toNat < 256 := b2.toBitVec.isLt
-  have h3 : b3.toNat < 256 := b3.toBitVec.isLt
-  let n := b0.toNat + b1.toNat * 256 + b2.toNat * 65536 + b3.toNat * 16777216
-  have hlt : n < 2 ^ 32 := by omega
   dsimp only [wordToLEBytes, leBytesToWord]
-  simp only [BitVec.toNat_ofNat]
-  change [UInt8.ofNat (n % 2 ^ 32 % 256), UInt8.ofNat (n % 2 ^ 32 / 256 % 256),
-      UInt8.ofNat (n % 2 ^ 32 / 65536 % 256), UInt8.ofNat (n % 2 ^ 32 / 16777216 % 256)] = _
-  rw [Nat.mod_eq_of_lt hlt,
-      show n % 256 = b0.toNat by omega,
-      show n / 256 % 256 = b1.toNat by omega,
-      show n / 65536 % 256 = b2.toNat by omega,
-      show n / 16777216 % 256 = b3.toNat by omega]
-  have u8_eq : ∀ b : UInt8, UInt8.ofNat b.toNat = b := fun b =>
-    UInt8.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq (Nat.mod_eq_of_lt b.toBitVec.isLt))
-  rw [u8_eq b0, u8_eq b1, u8_eq b2, u8_eq b3]
+  simp only [List.cons.injEq, and_true]
+  refine ⟨?_, ?_, ?_, ?_⟩ <;>
+    (apply UInt8.toBitVec_inj.mp; apply BitVec.eq_of_toNat_eq; c0_grind)
 
 public theorem flatMap_wordToLEBytes_leBytesToWords :
     ∀ {k : Nat} {bs : List UInt8}, bs.length = 4 * k →
       (leBytesToWords bs).flatMap wordToLEBytes = bs
-  | 0, bs, h => by
-    cases bs with
-    | nil => rfl
-    | cons _ _ => simp at h
+  | 0, bs, h => by cases bs with | nil => rfl | cons _ _ => simp at h
   | k + 1, bs, h => by
     rcases bs with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, rest⟩⟩⟩⟩ <;> simp at h
     · omega
     · omega
     · omega
     · simp only [leBytesToWords, List.flatMap_cons, wordToLEBytes_leBytesToWord]
-      rw [flatMap_wordToLEBytes_leBytesToWords (k := k) (by omega)]
-      rfl
+      rw [flatMap_wordToLEBytes_leBytesToWords (k := k) (by omega)]; rfl
 
 public theorem leBytesToWords_wordToLEBytes (w : Word) :
     leBytesToWords (wordToLEBytes w) = [w] := by
   dsimp only [wordToLEBytes, leBytesToWords, leBytesToWord]
-  apply congrArg (· :: [])
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_ofNat]
-  have hw : w.toNat < 2 ^ 32 := w.isLt
-  have u0 : (UInt8.ofNat (w.toNat % 256)).toNat = w.toNat % 256 := by
-    change w.toNat % 256 % 256 = _; omega
-  have u1 : (UInt8.ofNat (w.toNat / 256 % 256)).toNat = w.toNat / 256 % 256 := by
-    change w.toNat / 256 % 256 % 256 = _; omega
-  have u2 : (UInt8.ofNat (w.toNat / 65536 % 256)).toNat = w.toNat / 65536 % 256 := by
-    change w.toNat / 65536 % 256 % 256 = _; omega
-  have u3 : (UInt8.ofNat (w.toNat / 16777216 % 256)).toNat = w.toNat / 16777216 % 256 := by
-    change w.toNat / 16777216 % 256 % 256 = _; omega
-  rw [u0, u1, u2, u3]
-  omega
+  apply congrArg (· :: []); apply BitVec.eq_of_toNat_eq; c0_grind
 
 public theorem leBytesToWords_flatMap_wordToLEBytes (ws : List Word) :
     leBytesToWords (ws.flatMap wordToLEBytes) = ws := by
@@ -169,21 +112,18 @@ public theorem leBytesToWords_flatMap_wordToLEBytes (ws : List Word) :
     rw [ih]
     have h1 := leBytesToWords_wordToLEBytes w
     dsimp only [wordToLEBytes, leBytesToWords] at h1
-    injection h1 with hw _
-    rw [hw]
+    injection h1 with hw _; rw [hw]
 
 public theorem State.ofLEBytes_toLEBytes (s : State) :
     State.ofLEBytes s.toLEBytes = s := by
   rcases s with ⟨h0, h1, h2, h3, h4, h5, h6, h7⟩
   dsimp only [State.ofLEBytes, State.toLEBytes, State.toWords]
-  rw [leBytesToWords_flatMap_wordToLEBytes]
-  rfl
+  rw [leBytesToWords_flatMap_wordToLEBytes]; rfl
 
 public theorem array32_eq_flatMap_At (p : BitVec 64) (ws : List Word)
     (h : 4 * ws.length ≤ 2 ^ 64) :
     array (t := i32) p ws = Eq ((ws.flatMap wordToLEBytes).At p) := by
-  funext m
-  apply propext
+  funext m; apply propext
   have hb : i32.bytes * ws.length ≤ 2 ^ 64 := h
   constructor
   · intro hm
@@ -214,86 +154,61 @@ private theorem kBatchWords_getD (b : Nat) {j : Nat} (hj : j < 8) :
   | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 => rfl
   | n + 8 => omega
 
-private theorem getElem_eq_getD {α : Type} (xs : List α) {i : Nat} (hi : i < xs.length) (d : α) :
-    xs[i] = xs.getD i d := by
-  simp [List.getD, List.getElem?_eq_getElem hi]
-
-private theorem getD_set_self {α : Type} (xs : List α) {i : Nat} (hi : i < xs.length)
-    (v d : α) : (xs.set i v).getD i d = v := by
-  have hi' : i < (xs.set i v).length := by simpa using hi
-  simp [List.getD, List.getElem?_eq_getElem hi']
-
-private theorem getD_set_ne {α : Type} (xs : List α) {i j : Nat} (hne : j ≠ i)
-    (v d : α) : (xs.set i v).getD j d = xs.getD j d := by
-  by_cases hj : j < xs.length
-  · have hj' : j < (xs.set i v).length := by simpa using hj
-    simp [List.getD, List.getElem?_eq_getElem hj, List.getElem?_eq_getElem hj',
-      List.getElem_set_ne hne.symm]
-  · have hj' : ¬ j < (xs.set i v).length := by simpa using hj
-    simp [List.getD, List.getElem?_eq_none (Nat.le_of_not_lt hj),
-      List.getElem?_eq_none (Nat.le_of_not_lt hj')]
-
 private theorem getD_map_bswap32 (raw : List Word) {t : Nat} (ht : t < raw.length) :
     bswap32 (raw.getD t 0#32) = (raw.map bswap32).getD t 0#32 := by
-  have ht' : t < (raw.map bswap32).length := by simpa using ht
-  simp [List.getD, List.getElem?_eq_getElem ht, List.getElem?_eq_getElem ht']
-
-private theorem zext32_shl2 (n : Nat) (hn : n < 64) :
-    ((BitVec.ofNat 32 n).setWidth 64) <<< (2 : BitVec 64) = BitVec.ofNat 64 (4 * n) := by
-  apply BitVec.eq_of_toNat_eq
-  have h1 : (((BitVec.ofNat 32 n).setWidth 64) <<< (2 : BitVec 64)).toNat =
-      (((BitVec.ofNat 32 n).setWidth 64).toNat * 2 ^ 2) % 2 ^ 64 := by
-    change (((BitVec.ofNat 32 n).setWidth 64) <<< (2 : Nat)).toNat = _
-    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
-  rw [h1, BitVec.toNat_setWidth, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
-  omega
+  c0_grind
 
 private theorem zext32_shl2_nat (n : Nat) (hn : n < 64) :
-    ((BitVec.ofNat 32 n).setWidth 64) <<< (2 : Nat) = BitVec.ofNat 64 (4 * n) :=
-  zext32_shl2 n hn
+    ((BitVec.ofNat 32 n).setWidth 64) <<< (2 : Nat) = BitVec.ofNat 64 (4 * n) := by
+  apply BitVec.eq_of_toNat_eq; simp [Nat.shiftLeft_eq]; omega
 
-private theorem shl3_add_u32 (b j : Nat) (_hb : b < 8) (_hj : j < 8) :
-    ((BitVec.ofNat 32 b) <<< (3 : BitVec 32)) + BitVec.ofNat 32 j =
-      BitVec.ofNat 32 (8 * b + j) := by
-  apply BitVec.eq_of_toNat_eq
-  have h1 : ((BitVec.ofNat 32 b) <<< (3 : BitVec 32)).toNat =
-      ((BitVec.ofNat 32 b).toNat * 2 ^ 3) % 2 ^ 32 := by
-    change ((BitVec.ofNat 32 b) <<< (3 : Nat)).toNat = _
-    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
-  rw [BitVec.toNat_add, h1, BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
-  omega
-
-private theorem shl3_add_u32_nat (b j : Nat) (hb : b < 8) (hj : j < 8) :
+private theorem shl3_add_u32_nat (b j : Nat) (_hb : b < 8) (_hj : j < 8) :
     ((BitVec.ofNat 32 b) <<< (3 : Nat)) + BitVec.ofNat 32 j =
-      BitVec.ofNat 32 (8 * b + j) :=
-  shl3_add_u32 b j hb hj
+      BitVec.ofNat 32 (8 * b + j) := by
+  apply BitVec.eq_of_toNat_eq; simp [Nat.shiftLeft_eq]; omega
 
-private theorem add_u32_1 (a : Nat) (_h : a + 1 < 256) :
-    BitVec.ofNat 32 a + (1 : BitVec 32) = BitVec.ofNat 32 (a + 1) := by
+private theorem add_u32_nat (a : Nat) {c : Nat} (cv : Word) (_h : a + c < 256)
+    (hc : cv.toNat = c := by decide) :
+    BitVec.ofNat 32 a + cv = BitVec.ofNat 32 (a + c) := by
   apply BitVec.eq_of_toNat_eq
-  change (a % 2 ^ 32 + 1 % 2 ^ 32) % 2 ^ 32 = (a + 1) % 2 ^ 32
-  omega
-
-private theorem add_u32_9 (a : Nat) (_h : a + 9 < 256) :
-    BitVec.ofNat 32 a + (9 : BitVec 32) = BitVec.ofNat 32 (a + 9) := by
-  apply BitVec.eq_of_toNat_eq
-  change (a % 2 ^ 32 + 9 % 2 ^ 32) % 2 ^ 32 = (a + 9) % 2 ^ 32
-  omega
-
-private theorem add_u32_14 (a : Nat) (_h : a + 14 < 256) :
-    BitVec.ofNat 32 a + (14 : BitVec 32) = BitVec.ofNat 32 (a + 14) := by
-  apply BitVec.eq_of_toNat_eq
-  change (a % 2 ^ 32 + 14 % 2 ^ 32) % 2 ^ 32 = (a + 14) % 2 ^ 32
-  omega
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, hc, BitVec.toNat_ofNat]; omega
 
 private theorem and15_u32 (n : Nat) (hn : n < 256) :
     (BitVec.ofNat 32 n) &&& (15 : BitVec 32) = BitVec.ofNat 32 (n % 16) := by
-  apply BitVec.eq_of_toNat_eq
-  change (n % 2 ^ 32) &&& (15 % 2 ^ 32) = (n % 16) % 2 ^ 32
-  have hn32 : n % 2 ^ 32 = n := Nat.mod_eq_of_lt (by omega)
-  have hm32 : (n % 16) % 2 ^ 32 = n % 16 := Nat.mod_eq_of_lt (by omega)
-  rw [hn32, hm32, show (15 : Nat) % 2 ^ 32 = 2 ^ 4 - 1 from rfl,
-    Nat.and_two_pow_sub_one_eq_mod]
+  apply BitVec.eq_of_toNat_eq; c0_grind
+
+private theorem bv32_ult_decide (a : Nat) {k : Nat} (kv : Word) (ha : a < 2 ^ 32)
+    (hk : kv.toNat = k := by decide) :
+    (BitVec.ofNat 32 a).ult kv = decide (a < k) := by
+  simp only [BitVec.ult, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha, hk]
+
+private theorem batch_lt8_cases {batch : Word} (hlt8 : batch.toNat < 8) :
+    batch = 0#32 ∨ batch = 1#32 ∨ batch = 2#32 ∨ batch = 3#32 ∨
+    batch = 4#32 ∨ batch = 5#32 ∨ batch = 6#32 ∨ batch = 7#32 := by
+  rw [show batch = BitVec.ofNat 32 batch.toNat by simp]
+  rcases (by omega : batch.toNat = 0 ∨ batch.toNat = 1 ∨ batch.toNat = 2 ∨ batch.toNat = 3 ∨
+      batch.toNat = 4 ∨ batch.toNat = 5 ∨ batch.toNat = 6 ∨ batch.toNat = 7)
+    with hb | hb | hb | hb | hb | hb | hb | hb <;> rw [hb] <;> decide
+
+private abbrev sha256BufMem (out state block work : BitVec 64)
+    (outW stW blkW wrkW : List Word) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  array (t := i32) out outW ⋆ array (t := i32) state stW ⋆
+    array (t := i32) block blkW ⋆ array (t := i32) work wrkW ⋆ R
+
+private theorem sha256_bytes_to_bufMem {out state block work : BitVec 64} {init : State}
+    {out0 blk work0 : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
+    (hout : out0.length = 32) (hblk : blk.length = 64) (hwork : work0.length = 64)
+    (hm : (Eq (out0.At out) ⋆ Eq (init.toLEBytes.At state) ⋆
+      Eq (blk.At block) ⋆ Eq (work0.At work) ⋆ R) m) :
+    sha256BufMem out state block work (leBytesToWords out0) init.toWords
+      (leBytesToWords blk) (leBytesToWords work0) R m := by
+  have hOutEq := eq_At_eq_array32_leBytesToWords out (k := 8) (by decide) hout
+  have hStEq : Eq (init.toLEBytes.At state) = array (t := i32) state init.toWords := by
+    dsimp only [State.toLEBytes]
+    exact (array32_eq_flatMap_At state init.toWords (by simp [State.toWords])).symm
+  have hBlkEq := eq_At_eq_array32_leBytesToWords block (k := 16) (by decide) hblk
+  have hWrkEq := eq_At_eq_array32_leBytesToWords work (k := 16) (by decide) hwork
+  rwa [hOutEq, hStEq, hBlkEq, hWrkEq] at hm
 
 /-! ## 3. Compositional `WP.wp` Proofs for `sha256LoadK8` & `sha256Compress` -/
 
@@ -305,7 +220,7 @@ private theorem loadWordK_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   dsimp only [loadWordK]
   t_wp_unfold
   exact ⟨xs[idx], loadVal_array (t := i32) (by decide) hi hm,
-    by rwa [getElem_eq_getD xs hi 0#32]⟩
+    by rwa [← list_getD_eq_getElem hi]⟩
 
 private theorem storeWordK_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {base : BitVec 64} {xs : List Word} {R : Mem 64 → Prop} (idx : Nat) (v : Word)
@@ -329,22 +244,14 @@ private theorem storeK8BatchK_wp {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 6
     simp at hout
   dsimp only [storeK8BatchK, storeImmWordK]
   t_wp_unfold
-  refine storeWordK_wp 0 (K (8 * b + 0)) (by simp) hm fun m1 hm1 => ?_
-  t_wp_unfold
-  refine storeWordK_wp 1 (K (8 * b + 1)) (by simp) hm1 fun m2 hm2 => ?_
-  t_wp_unfold
-  refine storeWordK_wp 2 (K (8 * b + 2)) (by simp) hm2 fun m3 hm3 => ?_
-  t_wp_unfold
-  refine storeWordK_wp 3 (K (8 * b + 3)) (by simp) hm3 fun m4 hm4 => ?_
-  t_wp_unfold
-  refine storeWordK_wp 4 (K (8 * b + 4)) (by simp) hm4 fun m5 hm5 => ?_
-  t_wp_unfold
-  refine storeWordK_wp 5 (K (8 * b + 5)) (by simp) hm5 fun m6 hm6 => ?_
-  t_wp_unfold
-  refine storeWordK_wp 6 (K (8 * b + 6)) (by simp) hm6 fun m7 hm7 => ?_
-  t_wp_unfold
-  refine storeWordK_wp 7 (K (8 * b + 7)) (by simp) hm7 fun m8 hm8 => ?_
-  t_wp_unfold
+  refine storeWordK_wp 0 (K (8 * b + 0)) (by simp) hm fun m1 hm1 => ?_; t_wp_unfold
+  refine storeWordK_wp 1 (K (8 * b + 1)) (by simp) hm1 fun m2 hm2 => ?_; t_wp_unfold
+  refine storeWordK_wp 2 (K (8 * b + 2)) (by simp) hm2 fun m3 hm3 => ?_; t_wp_unfold
+  refine storeWordK_wp 3 (K (8 * b + 3)) (by simp) hm3 fun m4 hm4 => ?_; t_wp_unfold
+  refine storeWordK_wp 4 (K (8 * b + 4)) (by simp) hm4 fun m5 hm5 => ?_; t_wp_unfold
+  refine storeWordK_wp 5 (K (8 * b + 5)) (by simp) hm5 fun m6 hm6 => ?_; t_wp_unfold
+  refine storeWordK_wp 6 (K (8 * b + 6)) (by simp) hm6 fun m7 hm7 => ?_; t_wp_unfold
+  refine storeWordK_wp 7 (K (8 * b + 7)) (by simp) hm7 fun m8 hm8 => ?_; t_wp_unfold
   exact hQ m8 (by simpa [kBatchWords, List.set] using hm8)
 
 /-- Separation-logic contract for `sha256_load_k8(out, batch)`. -/
@@ -359,44 +266,15 @@ public theorem sha256LoadK8_correct (Γ : Env) :
     ∀ args m Q X, sha256LoadK8Spec args m Q X → Func.spec Γ sha256LoadK8 args m Q X := by
   rintro ⟨out, batch, ⟨⟩⟩ m Q X ⟨out0, R, hlt8, hout, hm, hQ⟩
   dsimp only [Func.spec, Func.wp, sha256LoadK8]
-  have hjnzT : ∀ {c : Word} {n : Word} {t e : Expr Val Cont []},
-      c.ult n = true → wp Γ Q X t m →
+  have hjnz : ∀ {c n : Word} {t e : Expr Val Cont []},
+      (if c.ult n then wp Γ Q X t m else wp Γ Q X e m) →
       wp Γ Q X (.let_ (Op.mk (.cmp .ult i32 .bool (by decide)) (.var c, .imm n, ()))
         fun (b, ()) => .jnz (.var b) t e) m := by
-    intro c n t e htrue ht
-    t_wp_unfold; rw [htrue]; exact ⟨fun _ => ht, fun h => Bool.noConfusion h⟩
-  have hjnzF : ∀ {c : Word} {n : Word} {t e : Expr Val Cont []},
-      c.ult n = false → wp Γ Q X e m →
-      wp Γ Q X (.let_ (Op.mk (.cmp .ult i32 .bool (by decide)) (.var c, .imm n, ()))
-        fun (b, ()) => .jnz (.var b) t e) m := by
-    intro c n t e hfalse he
-    t_wp_unfold; rw [hfalse]; exact ⟨fun h => Bool.noConfusion h, fun _ => he⟩
-  match hb : batch.toNat with
-  | 0 =>
-    have hbv : batch = 0#32 := BitVec.eq_of_toNat_eq hb; rw [hb] at hQ; subst hbv
-    exact hjnzT rfl (hjnzT rfl (hjnzT rfl (storeK8BatchK_wp 0 hout hm hQ)))
-  | 1 =>
-    have hbv : batch = 1#32 := BitVec.eq_of_toNat_eq hb; rw [hb] at hQ; subst hbv
-    exact hjnzT rfl (hjnzT rfl (hjnzF rfl (storeK8BatchK_wp 1 hout hm hQ)))
-  | 2 =>
-    have hbv : batch = 2#32 := BitVec.eq_of_toNat_eq hb; rw [hb] at hQ; subst hbv
-    exact hjnzT rfl (hjnzF rfl (hjnzT rfl (storeK8BatchK_wp 2 hout hm hQ)))
-  | 3 =>
-    have hbv : batch = 3#32 := BitVec.eq_of_toNat_eq hb; rw [hb] at hQ; subst hbv
-    exact hjnzT rfl (hjnzF rfl (hjnzF rfl (storeK8BatchK_wp 3 hout hm hQ)))
-  | 4 =>
-    have hbv : batch = 4#32 := BitVec.eq_of_toNat_eq hb; rw [hb] at hQ; subst hbv
-    exact hjnzF rfl (hjnzT rfl (hjnzT rfl (storeK8BatchK_wp 4 hout hm hQ)))
-  | 5 =>
-    have hbv : batch = 5#32 := BitVec.eq_of_toNat_eq hb; rw [hb] at hQ; subst hbv
-    exact hjnzF rfl (hjnzT rfl (hjnzF rfl (storeK8BatchK_wp 5 hout hm hQ)))
-  | 6 =>
-    have hbv : batch = 6#32 := BitVec.eq_of_toNat_eq hb; rw [hb] at hQ; subst hbv
-    exact hjnzF rfl (hjnzF rfl (hjnzT rfl (storeK8BatchK_wp 6 hout hm hQ)))
-  | 7 =>
-    have hbv : batch = 7#32 := BitVec.eq_of_toNat_eq hb; rw [hb] at hQ; subst hbv
-    exact hjnzF rfl (hjnzF rfl (hjnzF rfl (storeK8BatchK_wp 7 hout hm hQ)))
-  | n + 8 => omega
+    intro c n t e h; t_wp_unfold
+    cases hc : c.ult n <;> simp [hc] at h ⊢ <;> exact h
+  rcases batch_lt8_cases hlt8 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+    (repeat (apply hjnz; first | rw [ite_eq_left (by decide)] | rw [ite_eq_right (by decide)]);
+     exact storeK8BatchK_wp _ hout hm hQ)
 
 public theorem roundDynK_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (st : State) (kt w : Word)
@@ -523,6 +401,28 @@ private theorem stepCall_wp {Γ : Env} {as bs rs : List Ty}
     wp Γ Q X (.call f (as := as) (bs := bs) args k) m :=
   ⟨P, X, hcall, hk, fun _ _ _ _ hx => hx⟩
 
+private theorem stepLoadK8_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    (hLoadK8 : ∀ args m Q X, sha256LoadK8Spec args m Q X →
+      Γ "sha256_load_k8" [i64, i32] [] args m Q X)
+    {out state block work : BitVec 64} {outB stW blkW workB : List Word} {R : Mem 64 → Prop}
+    (b : Nat) (hb8 : b < 8) (houtB : outB.length = 8)
+    (hmB : sha256BufMem out state block work outB stW blkW workB R m)
+    {k : Tup Val [] → Expr Val Cont rs}
+    (hk : ∀ mK, sha256BufMem out state block work (kBatchWords b) stW blkW workB R mK →
+      wp Γ Q X (k ()) mK) :
+    wp Γ Q X (.call "sha256_load_k8" (as := [i64, i32]) (bs := [])
+      (.var out, .var (BitVec.ofNat 32 b), ()) k) m := by
+  have hbn : (BitVec.ofNat 32 b).toNat = b := by
+    rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
+  refine stepCall_wp _ _ (fun () mK =>
+      sha256BufMem out state block work (kBatchWords b) stW blkW workB R mK) ?_
+    (fun () mK hmK => hk mK hmK)
+  dsimp only [vals, Arg.val]
+  refine hLoadK8 _ m _ X ⟨outB, array (t := i32) state stW ⋆
+      array (t := i32) block blkW ⋆ array (t := i32) work workB ⋆ R,
+    by rw [hbn]; omega, houtB, by unfold sha256BufMem at hmB; exact sep_ac hmB,
+    fun mK hmK => by rw [hbn] at hmK; unfold sha256BufMem; exact sep_ac hmK⟩
+
 public theorem sha256Compress_word_correct (Γ : Env)
     (hLoadK8 : ∀ args m Q X, sha256LoadK8Spec args m Q X →
       Γ "sha256_load_k8" [i64, i32] [] args m Q X) :
@@ -542,15 +442,13 @@ public theorem sha256Compress_word_correct (Γ : Env)
       State.mk ma mb mc md me mf mg mh = roundsRange M 0 16 init ∧
       ∃ out1 work1 : List Word, out1.length = 8 ∧ work1.length = 16 ∧
         (∀ s < 16, work1.getD s 0#32 = msgWord M s) ∧
-        (array (t := i32) out out1 ⋆ array (t := i32) state init.toWords ⋆
-          array (t := i32) block rawBlock ⋆ array (t := i32) work work1 ⋆ R) m1)
+        sha256BufMem out state block work out1 init.toWords rawBlock work1 R m1)
     (fun rem1 (a0, b0, c0, d0, e0, f0, g0, h0v, batch1, ()) mB =>
       ∃ b : Nat, b < 2 ∧ rem1 = 2 - b ∧ batch1 = BitVec.ofNat 32 b ∧
         State.mk a0 b0 c0 d0 e0 f0 g0 h0v = roundsRange M 0 (8 * b) init ∧
         ∃ outB workB : List Word, outB.length = 8 ∧ workB.length = 16 ∧
           (∀ s < 8 * b, workB.getD s 0#32 = msgWord M s) ∧
-          (array (t := i32) out outB ⋆ array (t := i32) state init.toWords ⋆
-            array (t := i32) block rawBlock ⋆ array (t := i32) work workB ⋆ R) mB)
+          sha256BufMem out state block work outB init.toWords rawBlock workB R mB)
     ?_ ?_ ?_
   · -- Continuation after @b1: Phase 2 outer loop (@b2, b ∈ {2..7})
     rintro _ ⟨ma, mb, mc, md, me, mf, mg, mh, ⟨⟩⟩ m1
@@ -560,21 +458,20 @@ public theorem sha256Compress_word_correct (Γ : Env)
       (fun (fa, fb, fc, fd, fe, ff, fg, fh, ()) m2 =>
         State.mk fa fb fc fd fe ff fg fh = roundsRange M 0 64 init ∧
         ∃ out2 work2 : List Word, out2.length = 8 ∧ work2.length = 16 ∧
-          (array (t := i32) out out2 ⋆ array (t := i32) state init.toWords ⋆
-            array (t := i32) block rawBlock ⋆ array (t := i32) work work2 ⋆ R) m2)
+          sha256BufMem out state block work out2 init.toWords rawBlock work2 R m2)
       (fun rem2 (a2, b2, c2, d2, e2, f2, g2, h2, batch2, ()) mB =>
         ∃ b : Nat, 2 ≤ b ∧ b < 8 ∧ rem2 = 8 - b ∧ batch2 = BitVec.ofNat 32 b ∧
           State.mk a2 b2 c2 d2 e2 f2 g2 h2 = roundsRange M 0 (8 * b) init ∧
           ∃ outB workB : List Word, outB.length = 8 ∧ workB.length = 16 ∧
             (∀ s, 8 * b - 16 ≤ s → s < 8 * b → workB.getD (s % 16) 0#32 = msgWord M s) ∧
-            (array (t := i32) out outB ⋆ array (t := i32) state init.toWords ⋆
-              array (t := i32) block rawBlock ⋆ array (t := i32) work workB ⋆ R) mB)
+            sha256BufMem out state block work outB init.toWords rawBlock workB R mB)
       ?_ ?_ ?_
     · -- Continuation after @b2: feedforward `finishStateK` + `ret 0`
       rintro _ ⟨fa, fb, fc, fd, fe, ff, fg, fh, ⟨⟩⟩ m2 ⟨hst2, out2, work2, hout2, hwork2, hm2⟩
       dsimp only [Blocks.get_here]
       have hmFin : (array (t := i32) out out2 ⋆ array (t := i32) state init.toWords ⋆
-          (array (t := i32) block rawBlock ⋆ array (t := i32) work work2 ⋆ R)) m2 := sep_ac hm2
+          (array (t := i32) block rawBlock ⋆ array (t := i32) work work2 ⋆ R)) m2 := by
+        unfold sha256BufMem at hm2; exact sep_ac hm2
       refine finishStateK_wp init ⟨fa, fb, fc, fd, fe, ff, fg, fh⟩ hout2 hmFin fun m3 hm3 => ?_
       t_wp_unfold
       rw [hst2, ← compress_eq_roundsRange init (by simp [M, hraw])] at hm3
@@ -583,285 +480,206 @@ public theorem sha256Compress_word_correct (Γ : Env)
       rintro B2 L2 rem2 ⟨a2, b2, c2, d2, e2, f2, g2, h2, batch2, ⟨⟩⟩ mB hB2 hL2
         ⟨b, hb2, hb8, hrem2, rfl, hstB, outB, workB, houtB, hworkB, hinvB, hmB⟩
       dsimp only [Blocks.get_here]
-      have hbn : (BitVec.ofNat 32 b).toNat = b := by
-        rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
-      refine stepCall_wp _ _
-        (fun () mK =>
-          (array (t := i32) out (kBatchWords b) ⋆ array (t := i32) state init.toWords ⋆
-            array (t := i32) block rawBlock ⋆ array (t := i32) work workB ⋆ R) mK)
-        ?_ ?_
-      · dsimp only [vals, Arg.val]
-        refine hLoadK8 _ mB _ X
-          ⟨outB, array (t := i32) state init.toWords ⋆
-            array (t := i32) block rawBlock ⋆ array (t := i32) work workB ⋆ R,
-            by rw [hbn]; omega, houtB, sep_ac hmB, fun mK hmK => ?_⟩
-        rw [hbn] at hmK
-        exact sep_ac hmK
-      · rintro ⟨⟩ mK hmK
-        t_wp_unfold
-        -- Inner loop @in2 (`j ∈ {0..7}`, `t = 8 * b + j ∈ [16, 64)`)
-        refine wp_loop_break_group
-          (fun (na, nb, nc, nd, ne, nf, ng, nh, ()) mIn =>
-            State.mk na nb nc nd ne nf ng nh = roundsRange M 0 (8 * (b + 1)) init ∧
-            ∃ workIn : List Word, workIn.length = 16 ∧
-              (∀ s, 8 * (b + 1) - 16 ≤ s → s < 8 * (b + 1) →
-                workIn.getD (s % 16) 0#32 = msgWord M s) ∧
-              (array (t := i32) out (kBatchWords b) ⋆ array (t := i32) state init.toWords ⋆
-                array (t := i32) block rawBlock ⋆ array (t := i32) work workIn ⋆ R) mIn)
-          (fun remJ (ca, cb, cc, cd, ce, cf, cg, ch, jv, ()) mJ =>
-            ∃ jn : Nat, jn < 8 ∧ remJ = 8 - jn ∧ jv = BitVec.ofNat 32 jn ∧
-              State.mk ca cb cc cd ce cf cg ch = roundsRange M 0 (8 * b + jn) init ∧
-              ∃ workJ : List Word, workJ.length = 16 ∧
-                (∀ s, 8 * b + jn - 16 ≤ s → s < 8 * b + jn →
-                  workJ.getD (s % 16) 0#32 = msgWord M s) ∧
-                (array (t := i32) out (kBatchWords b) ⋆ array (t := i32) state init.toWords ⋆
-                  array (t := i32) block rawBlock ⋆ array (t := i32) work workJ ⋆ R) mJ)
-          ?_ ?_ ?_
-        · -- After @in2: advance `batch2`
-          rintro _ ⟨na, nb, nc, nd, ne, nf, ng, nh, ⟨⟩⟩ mIn ⟨hstIn, workIn, hworkIn, hinvIn, hmIn⟩
-          dsimp only [Blocks.get_here]
-          t_wp_unfold
-          rw [add_u32_1 b (by omega)]
-          refine ⟨fun hlt => ?_, fun hge => ?_⟩
-          · have hb1lt : b + 1 < 8 := by
-              simp only [BitVec.ult, decide_eq_true_eq, BitVec.toNat_ofNat,
-                show (8 : BitVec 32).toNat = 8 from rfl] at hlt
-              omega
-            exact hL2 (8 - (b + 1)) _ mIn (by omega)
-              ⟨b + 1, by omega, hb1lt, rfl, rfl, hstIn, kBatchWords b, workIn,
-                kBatchWords_length b, hworkIn, hinvIn, hmIn⟩
-          · have hb1eq : b + 1 = 8 := by
-              simp only [BitVec.ult, decide_eq_false_iff_not, BitVec.toNat_ofNat,
-                show (8 : BitVec 32).toNat = 8 from rfl] at hge
-              omega
-            rw [hb1eq] at hstIn
-            exact hB2 _ mIn ⟨hstIn, kBatchWords b, workIn, kBatchWords_length b, hworkIn, hmIn⟩
-        · -- Body of @in2 (`jn < 8`, round `t = 8 * b + jn`)
-          rintro BI2 LI2 remJ ⟨ca, cb, cc, cd, ce, cf, cg, ch, jv, ⟨⟩⟩ mJ hBI2 hLI2
-            ⟨jn, hjn8, hremJ, rfl, hstJ, workJ, hworkJ, hinvJ, hmJ⟩
-          dsimp only [Blocks.get_here]
-          t_wp_unfold
-          let t := 8 * b + jn
-          have ht16 : 16 ≤ t := by omega
-          have ht64 : t < 64 := by omega
-          rw [zext32_shl2_nat jn (by omega), shl3_add_u32_nat b jn hb8 hjn8]
-          have hmOutJ : (array (t := i32) out (kBatchWords b) ⋆
-              (array (t := i32) state init.toWords ⋆ array (t := i32) block rawBlock ⋆
-                array (t := i32) work workJ ⋆ R)) mJ := sep_ac hmJ
-          have hmWrkJ : (array (t := i32) work workJ ⋆
-              (array (t := i32) out (kBatchWords b) ⋆ array (t := i32) state init.toWords ⋆
-                array (t := i32) block rawBlock ⋆ R)) mJ := sep_ac hmJ
-          refine ⟨(kBatchWords b)[jn]'(by rw [kBatchWords_length]; exact hjn8),
-            loadVal_array hb32 (by rw [kBatchWords_length]; exact hjn8) hmOutJ, ?_⟩
-          rw [getElem_eq_getD (kBatchWords b) (by rw [kBatchWords_length]; exact hjn8) 0#32,
-            kBatchWords_getD b hjn8]
-          rw [and15_u32 t (by omega), zext32_shl2_nat (t % 16) (by omega),
-            add_u32_9 t (by omega), and15_u32 (t + 9) (by omega),
-            zext32_shl2_nat ((t + 9) % 16) (by omega),
-            add_u32_1 t (by omega), and15_u32 (t + 1) (by omega),
-            zext32_shl2_nat ((t + 1) % 16) (by omega),
-            add_u32_14 t (by omega), and15_u32 (t + 14) (by omega),
-            zext32_shl2_nat ((t + 14) % 16) (by omega)]
-          refine ⟨workJ[t % 16]'(by omega), loadVal_array hb32 (by omega) hmWrkJ, ?_⟩
-          refine ⟨workJ[(t + 9) % 16]'(by omega), loadVal_array hb32 (by omega) hmWrkJ, ?_⟩
-          refine ⟨workJ[(t + 1) % 16]'(by omega), loadVal_array hb32 (by omega) hmWrkJ, ?_⟩
-          refine ⟨workJ[(t + 14) % 16]'(by omega), loadVal_array hb32 (by omega) hmWrkJ, ?_⟩
-          rw [getElem_eq_getD workJ (i := t % 16) (by omega) 0#32,
-            getElem_eq_getD workJ (i := (t + 9) % 16) (by omega) 0#32,
-            getElem_eq_getD workJ (i := (t + 1) % 16) (by omega) 0#32,
-            getElem_eq_getD workJ (i := (t + 14) % 16) (by omega) 0#32,
-            show (t + 9) % 16 = (t - 7) % 16 by omega,
-            show (t + 1) % 16 = (t - 15) % 16 by omega,
-            show (t + 14) % 16 = (t - 2) % 16 by omega,
-            show t % 16 = (t - 16) % 16 by omega,
-            hinvJ (t - 16) (by omega) (by omega),
-            hinvJ (t - 7) (by omega) (by omega),
-            hinvJ (t - 15) (by omega) (by omega),
-            hinvJ (t - 2) (by omega) (by omega),
-            show (t - 16) % 16 = t % 16 by omega]
-          have hwEq : msgWord M (t - 16) + msgWord M (t - 7) +
-              ((msgWord M (t - 15)).rotateRight 7 ^^^ (msgWord M (t - 15)).rotateRight 18 ^^^
-                (msgWord M (t - 15) >>> 3)) +
-              ((msgWord M (t - 2)).rotateRight 17 ^^^ (msgWord M (t - 2)).rotateRight 19 ^^^
-                (msgWord M (t - 2) >>> 10)) = msgWord M t := by
-            conv => rhs; rw [msgWord]
-            have hge : ¬ t < 16 := by omega
-            simp only [hge, ↓reduceIte, schedStep, sigma0, sigma1]
-            ac_rfl
-          rw [hwEq]
-          obtain ⟨hokW, hmJ'⟩ := store_array (t := i32) (i := t % 16) (msgWord M t)
-            hb32 (by omega) hmWrkJ
-          refine ⟨hokW, ?_⟩
-          refine roundDynK_wp ⟨ca, cb, cc, cd, ce, cf, cg, ch⟩ (K t) (msgWord M t) _ ?_
-          dsimp only
-          t_wp_unfold
-          rw [add_u32_1 jn (by omega)]
-          have hstNext : round ⟨ca, cb, cc, cd, ce, cf, cg, ch⟩ (K t) (msgWord M t) =
-              roundsRange M 0 (t + 1) init := by
-            rw [roundsRange_add M 0 t 1 init, Nat.zero_add, ← hstJ, roundsRange, roundsRange]
-          have hinvNext : ∀ s, t + 1 - 16 ≤ s → s < t + 1 →
-              (workJ.set (t % 16) (msgWord M t)).getD (s % 16) 0#32 = msgWord M s := by
-            intro s hs1 hs2
-            by_cases hst : s = t
-            · subst hst; exact getD_set_self workJ (by omega) _ _
-            · rw [getD_set_ne workJ (by omega)]
-              exact hinvJ s (by omega) (by omega)
-          refine ⟨fun hlt => ?_, fun hge => ?_⟩
-          · have hj1 : jn + 1 < 8 := by
-              simp only [BitVec.ult, decide_eq_true_eq, BitVec.toNat_ofNat,
-                show (8 : BitVec 32).toNat = 8 from rfl] at hlt
-              omega
-            exact hLI2 (8 - (jn + 1)) _ _ (by omega)
-              ⟨jn + 1, hj1, rfl, rfl,
-                by simpa [t, Nat.add_assoc] using hstNext,
-                workJ.set (t % 16) (msgWord M t), by simp [hworkJ],
-                by simpa [t, Nat.add_assoc] using hinvNext, sep_ac hmJ'⟩
-          · have hj1 : jn + 1 = 8 := by
-              simp only [BitVec.ult, decide_eq_false_iff_not, BitVec.toNat_ofNat,
-                show (8 : BitVec 32).toNat = 8 from rfl] at hge
-              omega
-            have htEnd : t + 1 = 8 * (b + 1) := by omega
-            rw [htEnd] at hstNext hinvNext
-            exact hBI2 _ _ ⟨hstNext, workJ.set (t % 16) (msgWord M t),
-              by simp [hworkJ], hinvNext, sep_ac hmJ'⟩
-        · -- Entry of @in2 (`jn = 0`)
-          intro _ LI2 _ hLI2
-          t_wp_unfold
-          exact hLI2 8 _ mK ⟨0, by decide, rfl, rfl, by simpa using hstB,
-            workB, hworkB, by simpa using hinvB, hmK⟩
-    · -- Entry of @b2 (`b = 2`)
-      intro _ L2 _ hL2
+      refine stepLoadK8_wp hLoadK8 b hb8 houtB hmB fun mK hmK => ?_
       t_wp_unfold
-      refine hL2 6 _ m1 ⟨2, by decide, by decide, rfl, rfl, hst1, out1, work1,
-        hout1, hwork1, fun s _ hs2 => ?_, hm1⟩
-      rw [Nat.mod_eq_of_lt hs2]
-      exact hinv1 s hs2
-  · -- Body of @b1 (`b ∈ {0, 1}`)
-    rintro B1 L1 rem1 ⟨a0, b0, c0, d0, e0, f0, g0, h0v, batch1, ⟨⟩⟩ mB hB1 hL1
-      ⟨b, hb2, hrem1, rfl, hstB, outB, workB, houtB, hworkB, hinvB, hmB⟩
-    dsimp only [Blocks.get_here]
-    have hbn : (BitVec.ofNat 32 b).toNat = b := by
-      rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
-    refine stepCall_wp _ _
-      (fun () mK =>
-        (array (t := i32) out (kBatchWords b) ⋆ array (t := i32) state init.toWords ⋆
-          array (t := i32) block rawBlock ⋆ array (t := i32) work workB ⋆ R) mK)
-      ?_ ?_
-    · dsimp only [vals, Arg.val]
-      refine hLoadK8 _ mB _ X
-        ⟨outB, array (t := i32) state init.toWords ⋆
-          array (t := i32) block rawBlock ⋆ array (t := i32) work workB ⋆ R,
-          by rw [hbn]; omega, houtB, sep_ac hmB, fun mK hmK => ?_⟩
-      rw [hbn] at hmK
-      exact sep_ac hmK
-    · rintro ⟨⟩ mK hmK
-      t_wp_unfold
-      -- Inner loop @in1 (`j ∈ {0..7}`, `t = 8 * b + j < 16`)
+      -- Inner loop @in2 (`j ∈ {0..7}`, `t = 8 * b + j ∈ [16, 64)`)
       refine wp_loop_break_group
         (fun (na, nb, nc, nd, ne, nf, ng, nh, ()) mIn =>
           State.mk na nb nc nd ne nf ng nh = roundsRange M 0 (8 * (b + 1)) init ∧
           ∃ workIn : List Word, workIn.length = 16 ∧
-            (∀ s < 8 * (b + 1), workIn.getD s 0#32 = msgWord M s) ∧
-            (array (t := i32) out (kBatchWords b) ⋆ array (t := i32) state init.toWords ⋆
-              array (t := i32) block rawBlock ⋆ array (t := i32) work workIn ⋆ R) mIn)
+            (∀ s, 8 * (b + 1) - 16 ≤ s → s < 8 * (b + 1) →
+              workIn.getD (s % 16) 0#32 = msgWord M s) ∧
+            sha256BufMem out state block work (kBatchWords b) init.toWords rawBlock workIn R mIn)
         (fun remJ (ca, cb, cc, cd, ce, cf, cg, ch, jv, ()) mJ =>
           ∃ jn : Nat, jn < 8 ∧ remJ = 8 - jn ∧ jv = BitVec.ofNat 32 jn ∧
             State.mk ca cb cc cd ce cf cg ch = roundsRange M 0 (8 * b + jn) init ∧
             ∃ workJ : List Word, workJ.length = 16 ∧
-              (∀ s < 8 * b + jn, workJ.getD s 0#32 = msgWord M s) ∧
-              (array (t := i32) out (kBatchWords b) ⋆ array (t := i32) state init.toWords ⋆
-                array (t := i32) block rawBlock ⋆ array (t := i32) work workJ ⋆ R) mJ)
+              (∀ s, 8 * b + jn - 16 ≤ s → s < 8 * b + jn →
+                workJ.getD (s % 16) 0#32 = msgWord M s) ∧
+              sha256BufMem out state block work (kBatchWords b) init.toWords rawBlock workJ R mJ)
         ?_ ?_ ?_
-      · -- After @in1: advance `batch1`
+      · -- After @in2: advance `batch2`
         rintro _ ⟨na, nb, nc, nd, ne, nf, ng, nh, ⟨⟩⟩ mIn ⟨hstIn, workIn, hworkIn, hinvIn, hmIn⟩
-        dsimp only [Blocks.get_here]
-        t_wp_unfold
-        rw [add_u32_1 b (by omega)]
+        dsimp only [Blocks.get_here]; t_wp_unfold
+        rw [add_u32_nat b (c := 1) 1 (by omega), bv32_ult_decide (b + 1) (k := 8) 8 (by omega)]
         refine ⟨fun hlt => ?_, fun hge => ?_⟩
-        · have hb1lt : b + 1 < 2 := by
-            simp only [BitVec.ult, decide_eq_true_eq, BitVec.toNat_ofNat,
-              show (2 : BitVec 32).toNat = 2 from rfl] at hlt
-            omega
-          exact hL1 (2 - (b + 1)) _ mIn (by omega)
-            ⟨b + 1, hb1lt, rfl, rfl, hstIn, kBatchWords b, workIn,
+        · have hb1lt : b + 1 < 8 := of_decide_eq_true hlt
+          exact hL2 (8 - (b + 1)) _ mIn (by omega)
+            ⟨b + 1, by omega, hb1lt, rfl, rfl, hstIn, kBatchWords b, workIn,
               kBatchWords_length b, hworkIn, hinvIn, hmIn⟩
-        · have hb1eq : b + 1 = 2 := by
-            simp only [BitVec.ult, decide_eq_false_iff_not, BitVec.toNat_ofNat,
-              show (2 : BitVec 32).toNat = 2 from rfl] at hge
-            omega
-          rw [hb1eq] at hstIn hinvIn
-          exact hB1 _ mIn ⟨hstIn, kBatchWords b, workIn, kBatchWords_length b,
-            hworkIn, hinvIn, hmIn⟩
-      · -- Body of @in1 (`jn < 8`, `t = 8 * b + jn < 16`)
-        rintro BI1 LI1 remJ ⟨ca, cb, cc, cd, ce, cf, cg, ch, jv, ⟨⟩⟩ mJ hBI1 hLI1
+        · have hb1eq : b + 1 = 8 := by have := of_decide_eq_false hge; omega
+          rw [hb1eq] at hstIn
+          exact hB2 _ mIn ⟨hstIn, kBatchWords b, workIn, kBatchWords_length b, hworkIn, hmIn⟩
+      · -- Body of @in2 (`jn < 8`, round `t = 8 * b + jn`)
+        rintro BI2 LI2 remJ ⟨ca, cb, cc, cd, ce, cf, cg, ch, jv, ⟨⟩⟩ mJ hBI2 hLI2
           ⟨jn, hjn8, hremJ, rfl, hstJ, workJ, hworkJ, hinvJ, hmJ⟩
-        dsimp only [Blocks.get_here]
-        t_wp_unfold
+        dsimp only [Blocks.get_here]; t_wp_unfold
         let t := 8 * b + jn
-        have ht16 : t < 16 := by omega
-        rw [zext32_shl2_nat jn (by omega), shl3_add_u32_nat b jn (by omega) hjn8,
-          zext32_shl2_nat t (by omega)]
+        rw [zext32_shl2_nat jn (by omega), shl3_add_u32_nat b jn hb8 hjn8]
         have hmOutJ : (array (t := i32) out (kBatchWords b) ⋆
             (array (t := i32) state init.toWords ⋆ array (t := i32) block rawBlock ⋆
-              array (t := i32) work workJ ⋆ R)) mJ := sep_ac hmJ
-        have hmBlkJ : (array (t := i32) block rawBlock ⋆
-            (array (t := i32) out (kBatchWords b) ⋆ array (t := i32) state init.toWords ⋆
-              array (t := i32) work workJ ⋆ R)) mJ := sep_ac hmJ
+              array (t := i32) work workJ ⋆ R)) mJ := by
+              unfold sha256BufMem at hmJ; exact sep_ac hmJ
         have hmWrkJ : (array (t := i32) work workJ ⋆
             (array (t := i32) out (kBatchWords b) ⋆ array (t := i32) state init.toWords ⋆
-              array (t := i32) block rawBlock ⋆ R)) mJ := sep_ac hmJ
+              array (t := i32) block rawBlock ⋆ R)) mJ := by
+            unfold sha256BufMem at hmJ; exact sep_ac hmJ
         refine ⟨(kBatchWords b)[jn]'(by rw [kBatchWords_length]; exact hjn8),
           loadVal_array hb32 (by rw [kBatchWords_length]; exact hjn8) hmOutJ, ?_⟩
-        refine ⟨rawBlock[t]'(by omega), loadVal_array hb32 (by omega) hmBlkJ, ?_⟩
-        rw [getElem_eq_getD (kBatchWords b) (by rw [kBatchWords_length]; exact hjn8) 0#32,
+        rw [← list_getD_eq_getElem (by rw [kBatchWords_length]; exact hjn8),
           kBatchWords_getD b hjn8,
-          getElem_eq_getD rawBlock (i := t) (by omega) 0#32,
-          bswapBits_eq_bswap32, getD_map_bswap32 rawBlock (by omega)]
-        have hmsg0 : M.getD t 0#32 = msgWord M t := by
-          rw [msgWord]; simp [ht16]
-        change _ ∧ wp Γ Q X _ (storeMem mJ i32 (work + BitVec.ofNat 64 (4 * t)) (M.getD t 0#32))
-        rw [hmsg0]
-        obtain ⟨hokW, hmJ'⟩ := store_array (t := i32) (i := t) (msgWord M t)
+          and15_u32 t (by omega), zext32_shl2_nat (t % 16) (by omega),
+          add_u32_nat t (c := 9) 9 (by omega), and15_u32 (t + 9) (by omega),
+          zext32_shl2_nat ((t + 9) % 16) (by omega),
+          add_u32_nat t (c := 1) 1 (by omega), and15_u32 (t + 1) (by omega),
+          zext32_shl2_nat ((t + 1) % 16) (by omega),
+          add_u32_nat t (c := 14) 14 (by omega), and15_u32 (t + 14) (by omega),
+          zext32_shl2_nat ((t + 14) % 16) (by omega)]
+        refine ⟨workJ[t % 16]'(by omega), loadVal_array hb32 (by omega) hmWrkJ,
+          workJ[(t + 9) % 16]'(by omega), loadVal_array hb32 (by omega) hmWrkJ,
+          workJ[(t + 1) % 16]'(by omega), loadVal_array hb32 (by omega) hmWrkJ,
+          workJ[(t + 14) % 16]'(by omega), loadVal_array hb32 (by omega) hmWrkJ, ?_⟩
+        rw [← list_getD_eq_getElem (i := t % 16) (by omega),
+          ← list_getD_eq_getElem (i := (t + 9) % 16) (by omega),
+          ← list_getD_eq_getElem (i := (t + 1) % 16) (by omega),
+          ← list_getD_eq_getElem (i := (t + 14) % 16) (by omega),
+          show (t + 9) % 16 = (t - 7) % 16 by omega,
+          show (t + 1) % 16 = (t - 15) % 16 by omega,
+          show (t + 14) % 16 = (t - 2) % 16 by omega,
+          show t % 16 = (t - 16) % 16 by omega,
+          hinvJ (t - 16) (by omega) (by omega), hinvJ (t - 7) (by omega) (by omega),
+          hinvJ (t - 15) (by omega) (by omega), hinvJ (t - 2) (by omega) (by omega),
+          show (t - 16) % 16 = t % 16 by omega]
+        have hwEq : msgWord M (t - 16) + msgWord M (t - 7) +
+            ((msgWord M (t - 15)).rotateRight 7 ^^^ (msgWord M (t - 15)).rotateRight 18 ^^^
+              (msgWord M (t - 15) >>> 3)) +
+            ((msgWord M (t - 2)).rotateRight 17 ^^^ (msgWord M (t - 2)).rotateRight 19 ^^^
+              (msgWord M (t - 2) >>> 10)) = msgWord M t := by
+          conv => rhs; rw [msgWord]
+          simp only [show ¬ t < 16 by omega, ↓reduceIte, schedStep, sigma0, sigma1]; ac_rfl
+        rw [hwEq]
+        obtain ⟨hokW, hmJ'⟩ := store_array (t := i32) (i := t % 16) (msgWord M t)
           hb32 (by omega) hmWrkJ
-        refine ⟨hokW, ?_⟩
-        refine roundDynK_wp ⟨ca, cb, cc, cd, ce, cf, cg, ch⟩ (K t) (msgWord M t) _ ?_
-        dsimp only
-        t_wp_unfold
-        rw [add_u32_1 jn (by omega)]
+        refine ⟨hokW, roundDynK_wp ⟨ca, cb, cc, cd, ce, cf, cg, ch⟩ (K t) (msgWord M t) _ ?_⟩
+        dsimp only; t_wp_unfold
+        rw [add_u32_nat jn (c := 1) 1 (by omega), bv32_ult_decide (jn + 1) (k := 8) 8 (by omega)]
         have hstNext : round ⟨ca, cb, cc, cd, ce, cf, cg, ch⟩ (K t) (msgWord M t) =
             roundsRange M 0 (t + 1) init := by
           rw [roundsRange_add M 0 t 1 init, Nat.zero_add, ← hstJ, roundsRange, roundsRange]
-        have hinvNext : ∀ s < t + 1, (workJ.set t (msgWord M t)).getD s 0#32 = msgWord M s := by
-          intro s hs
+        have hinvNext : ∀ s, t + 1 - 16 ≤ s → s < t + 1 →
+            (workJ.set (t % 16) (msgWord M t)).getD (s % 16) 0#32 = msgWord M s := by
+          intro s hs1 hs2
           by_cases hst : s = t
-          · subst hst; exact getD_set_self workJ (by omega) _ _
-          · rw [getD_set_ne workJ hst]; exact hinvJ s (by omega)
+          · subst hst; rw [list_getD_set_eq (by omega)]
+          · rw [list_getD_set_ne (by omega)]; exact hinvJ s (by omega) (by omega)
         refine ⟨fun hlt => ?_, fun hge => ?_⟩
-        · have hj1 : jn + 1 < 8 := by
-            simp only [BitVec.ult, decide_eq_true_eq, BitVec.toNat_ofNat,
-              show (8 : BitVec 32).toNat = 8 from rfl] at hlt
-            omega
-          exact hLI1 (8 - (jn + 1)) _ _ (by omega)
-            ⟨jn + 1, hj1, rfl, rfl,
-              by simpa [t, Nat.add_assoc] using hstNext,
-              workJ.set t (msgWord M t), by simp [hworkJ],
-              by simpa [t, Nat.add_assoc] using hinvNext, sep_ac hmJ'⟩
-        · have hj1 : jn + 1 = 8 := by
-            simp only [BitVec.ult, decide_eq_false_iff_not, BitVec.toNat_ofNat,
-              show (8 : BitVec 32).toNat = 8 from rfl] at hge
-            omega
+        · have hj1 : jn + 1 < 8 := of_decide_eq_true hlt
+          exact hLI2 (8 - (jn + 1)) _ _ (by omega)
+            ⟨jn + 1, hj1, rfl, rfl, by simpa [t, Nat.add_assoc] using hstNext,
+              workJ.set (t % 16) (msgWord M t), by simp [hworkJ],
+              by simpa [t, Nat.add_assoc] using hinvNext,
+              (by unfold sha256BufMem; exact sep_ac hmJ')⟩
+        · have hj1 : jn + 1 = 8 := by have := of_decide_eq_false hge; omega
           have htEnd : t + 1 = 8 * (b + 1) := by omega
           rw [htEnd] at hstNext hinvNext
-          exact hBI1 _ _ ⟨hstNext, workJ.set t (msgWord M t),
-            by simp [hworkJ], hinvNext, sep_ac hmJ'⟩
-      · -- Entry of @in1 (`jn = 0`)
-        intro _ LI1 _ hLI1
-        t_wp_unfold
-        exact hLI1 8 _ mK ⟨0, by decide, rfl, rfl, by simpa using hstB,
+          exact hBI2 _ _ ⟨hstNext, workJ.set (t % 16) (msgWord M t),
+            by simp [hworkJ], hinvNext, (by unfold sha256BufMem; exact sep_ac hmJ')⟩
+      · -- Entry of @in2 (`jn = 0`)
+        intro _ LI2 _ hLI2; t_wp_unfold
+        exact hLI2 8 _ mK ⟨0, by decide, rfl, rfl, by simpa using hstB,
           workB, hworkB, by simpa using hinvB, hmK⟩
-  · -- Entry of @b1 (`b = 0`)
-    intro _ L1 _ hL1
+    · -- Entry of @b2 (`b = 2`)
+      intro _ L2 _ hL2; t_wp_unfold
+      refine hL2 6 _ m1 ⟨2, by decide, by decide, rfl, rfl, hst1, out1, work1,
+        hout1, hwork1, fun s _ hs2 => by rw [Nat.mod_eq_of_lt hs2]; exact hinv1 s hs2, hm1⟩
+  · -- Body of @b1 (`b ∈ {0, 1}`)
+    rintro B1 L1 rem1 ⟨a0, b0, c0, d0, e0, f0, g0, h0v, batch1, ⟨⟩⟩ mB hB1 hL1
+      ⟨b, hb2, hrem1, rfl, hstB, outB, workB, houtB, hworkB, hinvB, hmB⟩
+    dsimp only [Blocks.get_here]
+    refine stepLoadK8_wp hLoadK8 b (by omega) houtB hmB fun mK hmK => ?_
     t_wp_unfold
+    -- Inner loop @in1 (`j ∈ {0..7}`, `t = 8 * b + j < 16`)
+    refine wp_loop_break_group
+      (fun (na, nb, nc, nd, ne, nf, ng, nh, ()) mIn =>
+        State.mk na nb nc nd ne nf ng nh = roundsRange M 0 (8 * (b + 1)) init ∧
+        ∃ workIn : List Word, workIn.length = 16 ∧
+          (∀ s < 8 * (b + 1), workIn.getD s 0#32 = msgWord M s) ∧
+          sha256BufMem out state block work (kBatchWords b) init.toWords rawBlock workIn R mIn)
+      (fun remJ (ca, cb, cc, cd, ce, cf, cg, ch, jv, ()) mJ =>
+        ∃ jn : Nat, jn < 8 ∧ remJ = 8 - jn ∧ jv = BitVec.ofNat 32 jn ∧
+          State.mk ca cb cc cd ce cf cg ch = roundsRange M 0 (8 * b + jn) init ∧
+          ∃ workJ : List Word, workJ.length = 16 ∧
+            (∀ s < 8 * b + jn, workJ.getD s 0#32 = msgWord M s) ∧
+            sha256BufMem out state block work (kBatchWords b) init.toWords rawBlock workJ R mJ)
+      ?_ ?_ ?_
+    · -- After @in1: advance `batch1`
+      rintro _ ⟨na, nb, nc, nd, ne, nf, ng, nh, ⟨⟩⟩ mIn ⟨hstIn, workIn, hworkIn, hinvIn, hmIn⟩
+      dsimp only [Blocks.get_here]; t_wp_unfold
+      rw [add_u32_nat b (c := 1) 1 (by omega), bv32_ult_decide (b + 1) (k := 2) 2 (by omega)]
+      refine ⟨fun hlt => ?_, fun hge => ?_⟩
+      · have hb1lt : b + 1 < 2 := of_decide_eq_true hlt
+        exact hL1 (2 - (b + 1)) _ mIn (by omega)
+          ⟨b + 1, hb1lt, rfl, rfl, hstIn, kBatchWords b, workIn,
+            kBatchWords_length b, hworkIn, hinvIn, hmIn⟩
+      · have hb1eq : b + 1 = 2 := by have := of_decide_eq_false hge; omega
+        rw [hb1eq] at hstIn hinvIn
+        exact hB1 _ mIn ⟨hstIn, kBatchWords b, workIn, kBatchWords_length b, hworkIn, hinvIn, hmIn⟩
+    · -- Body of @in1 (`jn < 8`, `t = 8 * b + jn < 16`)
+      rintro BI1 LI1 remJ ⟨ca, cb, cc, cd, ce, cf, cg, ch, jv, ⟨⟩⟩ mJ hBI1 hLI1
+        ⟨jn, hjn8, hremJ, rfl, hstJ, workJ, hworkJ, hinvJ, hmJ⟩
+      dsimp only [Blocks.get_here]; t_wp_unfold
+      let t := 8 * b + jn
+      rw [zext32_shl2_nat jn (by omega), shl3_add_u32_nat b jn (by omega) hjn8,
+        zext32_shl2_nat t (by omega)]
+      have hmOutJ : (array (t := i32) out (kBatchWords b) ⋆
+          (array (t := i32) state init.toWords ⋆ array (t := i32) block rawBlock ⋆
+            array (t := i32) work workJ ⋆ R)) mJ := by unfold sha256BufMem at hmJ; exact sep_ac hmJ
+      have hmBlkJ : (array (t := i32) block rawBlock ⋆
+          (array (t := i32) out (kBatchWords b) ⋆ array (t := i32) state init.toWords ⋆
+            array (t := i32) work workJ ⋆ R)) mJ := by unfold sha256BufMem at hmJ; exact sep_ac hmJ
+      have hmWrkJ : (array (t := i32) work workJ ⋆
+          (array (t := i32) out (kBatchWords b) ⋆ array (t := i32) state init.toWords ⋆
+            array (t := i32) block rawBlock ⋆ R)) mJ := by
+            unfold sha256BufMem at hmJ; exact sep_ac hmJ
+      refine ⟨(kBatchWords b)[jn]'(by rw [kBatchWords_length]; exact hjn8),
+        loadVal_array hb32 (by rw [kBatchWords_length]; exact hjn8) hmOutJ,
+        rawBlock[t]'(by omega), loadVal_array hb32 (by omega) hmBlkJ, ?_⟩
+      rw [← list_getD_eq_getElem (by rw [kBatchWords_length]; exact hjn8),
+        kBatchWords_getD b hjn8, ← list_getD_eq_getElem (i := t) (by omega),
+        bswapBits_eq_bswap32, getD_map_bswap32 rawBlock (by omega)]
+      have hmsg0 : M.getD t 0#32 = msgWord M t := by rw [msgWord]; simp [show t < 16 by omega]
+      change _ ∧ wp Γ Q X _ (storeMem mJ i32 (work + BitVec.ofNat 64 (4 * t)) (M.getD t 0#32))
+      rw [hmsg0]
+      obtain ⟨hokW, hmJ'⟩ := store_array (t := i32) (i := t) (msgWord M t)
+        hb32 (by omega) hmWrkJ
+      refine ⟨hokW, roundDynK_wp ⟨ca, cb, cc, cd, ce, cf, cg, ch⟩ (K t) (msgWord M t) _ ?_⟩
+      dsimp only; t_wp_unfold
+      rw [add_u32_nat jn (c := 1) 1 (by omega), bv32_ult_decide (jn + 1) (k := 8) 8 (by omega)]
+      have hstNext : round ⟨ca, cb, cc, cd, ce, cf, cg, ch⟩ (K t) (msgWord M t) =
+          roundsRange M 0 (t + 1) init := by
+        rw [roundsRange_add M 0 t 1 init, Nat.zero_add, ← hstJ, roundsRange, roundsRange]
+      have hinvNext : ∀ s < t + 1, (workJ.set t (msgWord M t)).getD s 0#32 = msgWord M s := by
+        intro s hs
+        by_cases hst : s = t
+        · subst hst; rw [list_getD_set_eq (by omega)]
+        · rw [list_getD_set_ne (Ne.symm hst)]; exact hinvJ s (by omega)
+      refine ⟨fun hlt => ?_, fun hge => ?_⟩
+      · have hj1 : jn + 1 < 8 := of_decide_eq_true hlt
+        exact hLI1 (8 - (jn + 1)) _ _ (by omega)
+          ⟨jn + 1, hj1, rfl, rfl, by simpa [t, Nat.add_assoc] using hstNext,
+            workJ.set t (msgWord M t), by simp [hworkJ],
+            by simpa [t, Nat.add_assoc] using hinvNext, (by unfold sha256BufMem; exact sep_ac hmJ')⟩
+      · have hj1 : jn + 1 = 8 := by have := of_decide_eq_false hge; omega
+        have htEnd : t + 1 = 8 * (b + 1) := by omega
+        rw [htEnd] at hstNext hinvNext
+        exact hBI1 _ _ ⟨hstNext, workJ.set t (msgWord M t),
+          by simp [hworkJ], hinvNext, (by unfold sha256BufMem; exact sep_ac hmJ')⟩
+    · -- Entry of @in1 (`jn = 0`)
+      intro _ LI1 _ hLI1; t_wp_unfold
+      exact hLI1 8 _ mK ⟨0, by decide, rfl, rfl, by simpa using hstB,
+        workB, hworkB, by simpa using hinvB, hmK⟩
+  · -- Entry of @b1 (`b = 0`)
+    intro _ L1 _ hL1; t_wp_unfold
     exact hL1 2 _ m ⟨0, by decide, rfl, rfl, rfl, out0, work0, hout, hwork,
       fun _ h => absurd h (by omega), hm⟩
 
@@ -870,26 +688,18 @@ public theorem sha256Compress_correct (Γ : Env)
       Γ "sha256_load_k8" [i64, i32] [] args m Q X) :
     ∀ args m Q X, sha256CompressSpec args m Q X → Func.spec Γ sha256Compress args m Q X := by
   rintro ⟨out, state, block, work, ⟨⟩⟩ m Q X ⟨init, out0, blk, work0, R, hout, hblk, hwork, hm, hQ⟩
-  have hOutEq := eq_At_eq_array32_leBytesToWords out (k := 8) (by decide) hout
-  have hStEq : Eq (init.toLEBytes.At state) = array (t := i32) state init.toWords := by
-    dsimp only [State.toLEBytes]
-    exact (array32_eq_flatMap_At state init.toWords (by simp [State.toWords])).symm
-  have hBlkEq := eq_At_eq_array32_leBytesToWords block (k := 16) (by decide) hblk
-  have hWrkEq := eq_At_eq_array32_leBytesToWords work (k := 16) (by decide) hwork
-  rw [hOutEq, hStEq, hBlkEq, hWrkEq] at hm
   refine sha256Compress_word_correct Γ hLoadK8 (out, state, block, work, ()) m Q X
     ⟨init, leBytesToWords out0, leBytesToWords blk, leBytesToWords work0, R,
       leBytesToWords_length hout, leBytesToWords_length hblk, leBytesToWords_length hwork,
-      hm, fun work' m' hw' hm' => ?_⟩
+      sha256_bytes_to_bufMem hout hblk hwork hm, fun work' m' hw' hm' => ?_⟩
   have hcompEq : compress init ((leBytesToWords blk).map bswap32) = compressBytes init blk := by
     unfold compressBytes; rw [beBytesToWords_eq_map_bswap32]
-  rw [hcompEq] at hm'
-  have hOutRes : array (t := i32) out (compressBytes init blk).toWords =
-      Eq ((compressBytes init blk).toLEBytes.At out) :=
-    array32_eq_flatMap_At out (compressBytes init blk).toWords (by simp [State.toWords])
-  have hWrkRes : array (t := i32) work work' = Eq ((work'.flatMap wordToLEBytes).At work) :=
-    array32_eq_flatMap_At work work' (by rw [hw']; decide)
-  rw [hOutRes, ← hStEq, ← hBlkEq, hWrkRes] at hm'
+  have hStEq : Eq (init.toLEBytes.At state) = array (t := i32) state init.toWords := by
+    dsimp only [State.toLEBytes]
+    exact (array32_eq_flatMap_At state init.toWords (by simp [State.toWords])).symm
+  rw [hcompEq, array32_eq_flatMap_At out _ (by simp [State.toWords]), ← hStEq,
+    ← eq_At_eq_array32_leBytesToWords block (k := 16) (by decide) hblk,
+    array32_eq_flatMap_At work work' (by rw [hw']; decide)] at hm'
   have hwBytesLen : (work'.flatMap wordToLEBytes).length = 64 := by
     rw [← bytesOf_i32_eq_flatMap_wordToLEBytes, bytesOf_length, hw']; rfl
   exact hQ (work'.flatMap wordToLEBytes) m' hwBytesLen hm'
@@ -1176,10 +986,10 @@ private theorem stepCall_ct {Γ : WpEnvG LeakTrace} {as bs rs : List Ty}
     wpGen ObsSem.ct Γ Q X (.call f (as := as) (bs := bs) args k) m tr :=
   ⟨P, fun _ _ _ _ _ => False, hcall, hk, fun _ _ _ _ _ hf => False.elim hf⟩
 
-private theorem stepLet_ct {Γ : WpEnvG LeakTrace} {lrs rs : List Ty}
+private theorem stepLet_ct {Γ : WpEnvG LeakTrace} {r₀ : Ty} {lrs rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
-    (op : Op Val lrs) {k : Tup Val lrs → Expr Val (ContG LeakTrace) rs}
-    {r : Tup Val lrs} (hdoit : OpCode.isDoitSafe op.code = true)
+    (op : Op Val (r₀ :: lrs)) {k : Tup Val (r₀ :: lrs) → Expr Val (ContG LeakTrace) rs}
+    {r : Tup Val (r₀ :: lrs)} (hdoit : OpCode.isDoitSafe op.code = true)
     (hwp : op.wp (fun v => v = r))
     (hk : wpGen ObsSem.ct Γ Q X (k r) m tr) :
     wpGen ObsSem.ct Γ Q X (.let_ op k) m tr := by
@@ -1219,78 +1029,20 @@ public theorem sha256LoadK8_ct_sound (Γ : WpEnvG LeakTrace) :
       sha256LoadK8.wpGen ObsSem.ct Γ args m tr Q X := by
   rintro ⟨out, batch, ⟨⟩⟩ m tr Q X ⟨out0, R, hlt8, hout, hm, hQ⟩
   dsimp only [Func.wpGen, sha256LoadK8]
-  have hjnzT : ∀ {c : Word} {n : Word} {t e : Expr Val (ContG LeakTrace) []} {tr' : LeakTrace},
-      c.ult n = true →
-      wpGen ObsSem.ct Γ Q X t m (tr' ++ [.branch true]) →
+  have hjnz : ∀ {c n : Word} {t e : Expr Val (ContG LeakTrace) []} {tr' : LeakTrace},
+      (if c.ult n then wpGen ObsSem.ct Γ Q X t m (tr' ++ [.branch true])
+       else wpGen ObsSem.ct Γ Q X e m (tr' ++ [.branch false])) →
       wpGen ObsSem.ct Γ Q X
         (.let_ (Op.mk (.cmp .ult i32 .bool (by decide)) (.var c, .imm n, ()))
           fun (b, ()) => .jnz (.var b) t e) m tr' := by
-    intro c n t e tr' htrue ht
+    intro c n t e tr' h
     dsimp only [wpGen, Op.wp, OpCode.wp, vals, Arg.val, liftCmp, CmpOp.evalBits,
       ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat]
-    rw [htrue]
-    exact ⟨rfl, fun _ => ht, fun h => Bool.noConfusion h⟩
-  have hjnzF : ∀ {c : Word} {n : Word} {t e : Expr Val (ContG LeakTrace) []} {tr' : LeakTrace},
-      c.ult n = false →
-      wpGen ObsSem.ct Γ Q X e m (tr' ++ [.branch false]) →
-      wpGen ObsSem.ct Γ Q X
-        (.let_ (Op.mk (.cmp .ult i32 .bool (by decide)) (.var c, .imm n, ()))
-          fun (b, ()) => .jnz (.var b) t e) m tr' := by
-    intro c n t e tr' hfalse he
-    dsimp only [wpGen, Op.wp, OpCode.wp, vals, Arg.val, liftCmp, CmpOp.evalBits,
-      ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat]
-    rw [hfalse]
-    exact ⟨rfl, fun h => Bool.noConfusion h, fun _ => he⟩
-  match hb : batch.toNat with
-  | 0 =>
-    have hbv : batch = 0#32 := BitVec.eq_of_toNat_eq hb
-    subst hbv
-    refine hjnzT rfl (hjnzT rfl (hjnzT rfl ?_))
-    refine storeK8BatchK_ct 0 hout hm fun out' m' ho' hm' => ?_
-    simpa [loadK8Leak, loadK8TreeBranches, List.append_assoc] using hQ out' m' ho' hm'
-  | 1 =>
-    have hbv : batch = 1#32 := BitVec.eq_of_toNat_eq hb
-    subst hbv
-    refine hjnzT rfl (hjnzT rfl (hjnzF rfl ?_))
-    refine storeK8BatchK_ct 1 hout hm fun out' m' ho' hm' => ?_
-    simpa [loadK8Leak, loadK8TreeBranches, List.append_assoc] using hQ out' m' ho' hm'
-  | 2 =>
-    have hbv : batch = 2#32 := BitVec.eq_of_toNat_eq hb
-    subst hbv
-    refine hjnzT rfl (hjnzF rfl (hjnzT rfl ?_))
-    refine storeK8BatchK_ct 2 hout hm fun out' m' ho' hm' => ?_
-    simpa [loadK8Leak, loadK8TreeBranches, List.append_assoc] using hQ out' m' ho' hm'
-  | 3 =>
-    have hbv : batch = 3#32 := BitVec.eq_of_toNat_eq hb
-    subst hbv
-    refine hjnzT rfl (hjnzF rfl (hjnzF rfl ?_))
-    refine storeK8BatchK_ct 3 hout hm fun out' m' ho' hm' => ?_
-    simpa [loadK8Leak, loadK8TreeBranches, List.append_assoc] using hQ out' m' ho' hm'
-  | 4 =>
-    have hbv : batch = 4#32 := BitVec.eq_of_toNat_eq hb
-    subst hbv
-    refine hjnzF rfl (hjnzT rfl (hjnzT rfl ?_))
-    refine storeK8BatchK_ct 4 hout hm fun out' m' ho' hm' => ?_
-    simpa [loadK8Leak, loadK8TreeBranches, List.append_assoc] using hQ out' m' ho' hm'
-  | 5 =>
-    have hbv : batch = 5#32 := BitVec.eq_of_toNat_eq hb
-    subst hbv
-    refine hjnzF rfl (hjnzT rfl (hjnzF rfl ?_))
-    refine storeK8BatchK_ct 5 hout hm fun out' m' ho' hm' => ?_
-    simpa [loadK8Leak, loadK8TreeBranches, List.append_assoc] using hQ out' m' ho' hm'
-  | 6 =>
-    have hbv : batch = 6#32 := BitVec.eq_of_toNat_eq hb
-    subst hbv
-    refine hjnzF rfl (hjnzF rfl (hjnzT rfl ?_))
-    refine storeK8BatchK_ct 6 hout hm fun out' m' ho' hm' => ?_
-    simpa [loadK8Leak, loadK8TreeBranches, List.append_assoc] using hQ out' m' ho' hm'
-  | 7 =>
-    have hbv : batch = 7#32 := BitVec.eq_of_toNat_eq hb
-    subst hbv
-    refine hjnzF rfl (hjnzF rfl (hjnzF rfl ?_))
-    refine storeK8BatchK_ct 7 hout hm fun out' m' ho' hm' => ?_
-    simpa [loadK8Leak, loadK8TreeBranches, List.append_assoc] using hQ out' m' ho' hm'
-  | n + 8 => omega
+    cases hc : c.ult n <;> simp [hc] at h ⊢ <;> exact h
+  rcases batch_lt8_cases hlt8 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+    (repeat (apply hjnz; first | rw [ite_eq_left (by decide)] | rw [ite_eq_right (by decide)]);
+     refine storeK8BatchK_ct _ hout hm fun out' m' ho' hm' => ?_;
+     simpa [loadK8Leak, loadK8TreeBranches, List.append_assoc] using hQ out' m' ho' hm')
 
 private theorem roundDynK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
@@ -1392,46 +1144,57 @@ private theorem finishStateK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
   rw [htr]
   exact hk o8 m8 ho8 hm8
 
-private theorem in1RangeLeak_split (out block work : BitVec 64) (b j : Nat) (hj : j < 8) :
-    in1RangeLeak out block work b 0 8 =
-      in1RangeLeak out block work b 0 j ++ in1IterLeak out block work b j ++
-        in1RangeLeak out block work b (j + 1) (7 - j) := by
+private theorem in1RangeLeak_snoc (out block work : BitVec 64) (b j : Nat) (hj : j < 8) :
+    in1RangeLeak out block work b 0 (j + 1) =
+      in1RangeLeak out block work b 0 j ++ in1IterLeak out block work b j := by
   match j with
-  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 =>
-    simp [in1RangeLeak, List.append_assoc]
+  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 => simp [in1RangeLeak, List.append_assoc]
   | n + 8 => omega
 
-private theorem b1RangeLeak_split (out block work : BitVec 64) (b : Nat) (hb : b < 2) :
-    b1RangeLeak out block work 0 2 =
-      b1RangeLeak out block work 0 b ++
-        ([.call "sha256_load_k8"] ++ loadK8Leak out b ++
-          in1RangeLeak out block work b 0 8 ++ [.branch (decide (b + 1 < 2))]) ++
-        b1RangeLeak out block work (b + 1) (1 - b) := by
-  match b with
-  | 0 | 1 =>
-    simp [b1RangeLeak, List.append_assoc]
-  | n + 2 => omega
-
-private theorem in2RangeLeak_split (out work : BitVec 64) (b j : Nat) (hj : j < 8) :
-    in2RangeLeak out work b 0 8 =
-      in2RangeLeak out work b 0 j ++ in2IterLeak out work b j ++
-        in2RangeLeak out work b (j + 1) (7 - j) := by
+private theorem in2RangeLeak_snoc (out work : BitVec 64) (b j : Nat) (hj : j < 8) :
+    in2RangeLeak out work b 0 (j + 1) =
+      in2RangeLeak out work b 0 j ++ in2IterLeak out work b j := by
   match j with
-  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 =>
-    simp [in2RangeLeak, List.append_assoc]
+  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 => simp [in2RangeLeak, List.append_assoc]
   | n + 8 => omega
 
-private theorem b2RangeLeak_split (out work : BitVec 64) (b : Nat) (hb2 : 2 ≤ b) (hb8 : b < 8) :
-    b2RangeLeak out work 2 6 =
+private theorem b2RangeLeak_snoc (out work : BitVec 64) (b : Nat) (hb2 : 2 ≤ b) (hb8 : b < 8) :
+    b2RangeLeak out work 2 (b + 1 - 2) =
       b2RangeLeak out work 2 (b - 2) ++
         ([.call "sha256_load_k8"] ++ loadK8Leak out b ++
-          in2RangeLeak out work b 0 8 ++ [.branch (decide (b + 1 < 8))]) ++
-        b2RangeLeak out work (b + 1) (7 - b) := by
+          in2RangeLeak out work b 0 8 ++ [.branch (decide (b + 1 < 8))]) := by
   match b with
-  | 2 | 3 | 4 | 5 | 6 | 7 =>
-    simp [b2RangeLeak, List.append_assoc]
-  | 0 | 1 => omega
-  | n + 8 => omega
+  | 2 | 3 | 4 | 5 | 6 | 7 => simp [b2RangeLeak, List.append_assoc]
+  | 0 | 1 | n + 8 => omega
+
+private theorem stepLoadK8_ct {rs : List Ty} {Q : PostG LeakTrace rs} {X : XPostG LeakTrace}
+    {m : Mem 64} {trB : LeakTrace} {out state block work : BitVec 64}
+    {outB stW blkW workB : List Word} {R : Mem 64 → Prop}
+    (b : Nat) (hb8 : b < 8) (houtB : outB.length = 8)
+    (hmB : sha256BufMem out state block work outB stW blkW workB R m)
+    {k : Tup Val [] → Expr Val (ContG LeakTrace) rs}
+    (hk : ∀ outK mK trK,
+      trK = trB ++ [.call "sha256_load_k8"] ++ loadK8Leak out b → outK.length = 8 →
+      sha256BufMem out state block work outK stW blkW workB R mK →
+      wpGen ObsSem.ct sha256CtEnv Q X (k ()) mK trK) :
+    wpGen ObsSem.ct sha256CtEnv Q X
+      (.call "sha256_load_k8" (as := [i64, i32]) (bs := [])
+        (.var out, .var (BitVec.ofNat 32 b), ()) k) m trB := by
+  have hbn : (BitVec.ofNat 32 b).toNat = b := by
+    rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
+  refine stepCall_ct _ _ (fun () mK trK =>
+      trK = trB ++ [.call "sha256_load_k8"] ++ loadK8Leak out b ∧
+      ∃ outK : List Word, outK.length = 8 ∧
+        sha256BufMem out state block work outK stW blkW workB R mK) ?_
+    (fun () mK trK ⟨htrK, outK, houtK, hmK⟩ => hk outK mK trK htrK houtK hmK)
+  dsimp only [vals, Arg.val]
+  refine ⟨outB, array (t := i32) state stW ⋆ array (t := i32) block blkW ⋆
+      array (t := i32) work workB ⋆ R,
+    by rw [hbn]; omega, houtB, by unfold sha256BufMem at hmB; exact sep_ac hmB,
+    fun outK mK hoK hmK => by
+      rw [hbn]
+      exact ⟨by simp [List.append_assoc], outK, hoK,
+        by unfold sha256BufMem; exact sep_ac hmK⟩⟩
 
 /-- SmoothCT unary DOIT constant-time theorem for `sha256Compress`: every opcode is `isDoitSafe`
 and the observed leakage trace equals `tr₀ ++ sha256PubLeak pub`, independent of secret hash state
@@ -1444,20 +1207,15 @@ public theorem sha256Compress_isCT :
       sha256PubLeak := by
   rintro pub ⟨init, blk, out0, work0, m, R⟩ tr₀ ⟨hout, hblk, hwork, hm⟩
   have hb32 : i32.bytes ≤ 2 ^ 64 := by decide
-  have hOutEq := eq_At_eq_array32_leBytesToWords pub.out (k := 8) (by decide) hout
-  have hStEq : Eq (init.toLEBytes.At pub.state) = array (t := i32) pub.state init.toWords := by
-    dsimp only [State.toLEBytes]
-    exact (array32_eq_flatMap_At pub.state init.toWords (by simp [State.toWords])).symm
-  have hBlkEq := eq_At_eq_array32_leBytesToWords pub.block (k := 16) (by decide) hblk
-  have hWrkEq := eq_At_eq_array32_leBytesToWords pub.work (k := 16) (by decide) hwork
-  rw [hOutEq, hStEq, hBlkEq, hWrkEq] at hm
+  have hmBuf := sha256_bytes_to_bufMem hout hblk hwork hm
   let raw := leBytesToWords blk
   have hraw : raw.length = 16 := leBytesToWords_length hblk
   dsimp only [Func.wpGen, sha256Compress]
   have hmSt : (array (t := i32) pub.state init.toWords ⋆
       (array (t := i32) pub.out (leBytesToWords out0) ⋆
         array (t := i32) pub.block raw ⋆
-        array (t := i32) pub.work (leBytesToWords work0) ⋆ R)) m := sep_ac hm
+        array (t := i32) pub.work (leBytesToWords work0) ⋆ R)) m := by
+    unfold sha256BufMem at hmBuf; exact sep_ac hmBuf
   refine loadStateK_ct (by simp [State.toWords]) hmSt fun h0 h1 h2 h3 h4 h5 h6 h7 => ?_
   let trS := tr₀ ++ loadStateLeak pub.state
   -- Phase 1 outer loop (@b1)
@@ -1465,14 +1223,12 @@ public theorem sha256Compress_isCT :
     (fun _ m1 tr1 =>
       tr1 = trS ++ b1RangeLeak pub.out pub.block pub.work 0 2 ∧
       ∃ out1 work1 : List Word, out1.length = 8 ∧ work1.length = 16 ∧
-        (array (t := i32) pub.out out1 ⋆ array (t := i32) pub.state init.toWords ⋆
-          array (t := i32) pub.block raw ⋆ array (t := i32) pub.work work1 ⋆ R) m1)
+        sha256BufMem pub.out pub.state pub.block pub.work out1 init.toWords raw work1 R m1)
     (fun rem1 (_, _, _, _, _, _, _, _, batch1, ()) mB trB =>
       ∃ b : Nat, b < 2 ∧ rem1 = 2 - b ∧ batch1 = BitVec.ofNat 32 b ∧
         trB = trS ++ b1RangeLeak pub.out pub.block pub.work 0 b ∧
         ∃ outB workB : List Word, outB.length = 8 ∧ workB.length = 16 ∧
-          (array (t := i32) pub.out outB ⋆ array (t := i32) pub.state init.toWords ⋆
-            array (t := i32) pub.block raw ⋆ array (t := i32) pub.work workB ⋆ R) mB)
+          sha256BufMem pub.out pub.state pub.block pub.work outB init.toWords raw workB R mB)
     ?_ ?_ ?_
   · -- Continuation after @b1: Phase 2 outer loop (@b2)
     rintro _ ⟨ma, mb, mc, md, me, mf, mg, mh, ⟨⟩⟩ m1 tr1
@@ -1483,159 +1239,111 @@ public theorem sha256Compress_isCT :
       (fun _ m2 tr2 =>
         tr2 = trB1 ++ b2RangeLeak pub.out pub.work 2 6 ∧
         ∃ out2 work2 : List Word, out2.length = 8 ∧ work2.length = 16 ∧
-          (array (t := i32) pub.out out2 ⋆ array (t := i32) pub.state init.toWords ⋆
-            array (t := i32) pub.block raw ⋆ array (t := i32) pub.work work2 ⋆ R) m2)
+          sha256BufMem pub.out pub.state pub.block pub.work out2 init.toWords raw work2 R m2)
       (fun rem2 (_, _, _, _, _, _, _, _, batch2, ()) mB trB =>
         ∃ b : Nat, 2 ≤ b ∧ b < 8 ∧ rem2 = 8 - b ∧ batch2 = BitVec.ofNat 32 b ∧
           trB = trB1 ++ b2RangeLeak pub.out pub.work 2 (b - 2) ∧
           ∃ outB workB : List Word, outB.length = 8 ∧ workB.length = 16 ∧
-            (array (t := i32) pub.out outB ⋆ array (t := i32) pub.state init.toWords ⋆
-              array (t := i32) pub.block raw ⋆ array (t := i32) pub.work workB ⋆ R) mB)
+            sha256BufMem pub.out pub.state pub.block pub.work outB init.toWords raw workB R mB)
       ?_ ?_ ?_
     · -- After @b2: `finishStateK` + `ret 0`
-      rintro _ ⟨fa, fb, fc, fd, fe, ff, fg, fh, ⟨⟩⟩ m2 tr2
-        ⟨htr2, out2, work2, hout2, _, hm2⟩
+      rintro _ ⟨fa, fb, fc, fd, fe, ff, fg, fh, ⟨⟩⟩ m2 tr2 ⟨htr2, out2, work2, hout2, _, hm2⟩
       dsimp only [Blocks.get_here]
       have hmFin : (array (t := i32) pub.out out2 ⋆ array (t := i32) pub.state init.toWords ⋆
-          (array (t := i32) pub.block raw ⋆ array (t := i32) pub.work work2 ⋆ R)) m2 := sep_ac hm2
+          (array (t := i32) pub.block raw ⋆ array (t := i32) pub.work work2 ⋆ R)) m2 := by
+        unfold sha256BufMem at hm2; exact sep_ac hm2
       refine finishStateK_ct hout2 (by simp [State.toWords]) hmFin
         fa fb fc fd fe ff fg fh fun _ m3 _ _ => ?_
-      dsimp only [wpGen]
-      rw [htr2]
+      dsimp only [wpGen]; rw [htr2]
       simp [trB1, trS, sha256PubLeak, List.append_assoc]
     · -- Body of @b2 (`2 ≤ b < 8`)
       rintro B2 L2 rem2 ⟨a2, b2, c2, d2, e2, f2, g2, h2, batch2, ⟨⟩⟩ mB trB hB2 hL2
         ⟨b, hb2, hb8, hrem2, rfl, htrB, outB, workB, houtB, hworkB, hmB⟩
       dsimp only [Blocks.get_here]
-      have hbn : (BitVec.ofNat 32 b).toNat = b := by
-        rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
-      refine stepCall_ct _ _
-        (fun () mK trK =>
-          trK = trB ++ [.call "sha256_load_k8"] ++ loadK8Leak pub.out b ∧
-          ∃ outK : List Word, outK.length = 8 ∧
+      refine stepLoadK8_ct b hb8 houtB hmB fun outK mK trK htrK houtK hmK => ?_
+      refine stepLet_ct _ rfl rfl ?_
+      -- Inner loop @in2
+      refine wpGen_loop_break_group
+        (fun _ mIn trIn =>
+          trIn = trK ++ in2RangeLeak pub.out pub.work b 0 8 ∧
+          ∃ workIn : List Word, workIn.length = 16 ∧
+            sha256BufMem pub.out pub.state pub.block pub.work outK init.toWords raw workIn R mIn)
+        (fun remJ (_, _, _, _, _, _, _, _, jv, ()) mJ trJ =>
+          ∃ jn : Nat, jn < 8 ∧ remJ = 8 - jn ∧ jv = BitVec.ofNat 32 jn ∧
+            trJ = trK ++ in2RangeLeak pub.out pub.work b 0 jn ∧
+            ∃ workJ : List Word, workJ.length = 16 ∧
+              sha256BufMem pub.out pub.state pub.block pub.work outK init.toWords raw workJ R mJ)
+        ?_ ?_ ?_
+      · -- After @in2
+        rintro _ ⟨na, nb, nc, nd, ne, nf, ng, nh, ⟨⟩⟩ mIn trIn ⟨htrIn, workIn, hworkIn, hmIn⟩
+        dsimp only [Blocks.get_here, wpGen, op2, Op.wp, OpCode.wp, vals, Arg.val, lift2,
+          liftCmp, CmpOp.evalBits, OpCode.isDoitSafe, Ty.hasFloat]
+        rw [add_u32_nat b (c := 1) 1 (by omega), bv32_ult_decide (b + 1) (k := 8) 8 (by omega)]
+        have hsp := b2RangeLeak_snoc pub.out pub.work b hb2 hb8
+        refine ⟨rfl, rfl, fun hlt => ?_, fun hge => ?_⟩
+        · have hb1lt : b + 1 < 8 := of_decide_eq_true hlt
+          refine hL2 (8 - (b + 1)) _ mIn _ (by omega)
+            ⟨b + 1, by omega, hb1lt, rfl, rfl, ?_, outK, workIn, houtK, hworkIn, hmIn⟩
+          rw [hsp, htrIn, htrK, htrB, hlt]; simp [List.append_assoc]
+        · have hb1eq : b + 1 - 2 = 6 := by have := of_decide_eq_false hge; omega
+          rw [hb1eq] at hsp
+          refine hB2 _ mIn _ ⟨?_, outK, workIn, houtK, hworkIn, hmIn⟩
+          rw [hsp, htrIn, htrK, htrB, hge]; simp [List.append_assoc]
+      · -- Body of @in2 (`jn < 8`)
+        rintro BI2 LI2 remJ ⟨ca, cb, cc, cd, ce, cf, cg, ch, jv, ⟨⟩⟩ mJ trJ hBI2 hLI2
+          ⟨jn, hjn8, hremJ, rfl, htrJ, workJ, hworkJ, hmJ⟩
+        dsimp only [Blocks.get_here]
+        let t := 8 * b + jn
+        have hmOutJ : (array (t := i32) pub.out outK ⋆
+            (array (t := i32) pub.state init.toWords ⋆ array (t := i32) pub.block raw ⋆
+              array (t := i32) pub.work workJ ⋆ R)) mJ := by
+            unfold sha256BufMem at hmJ; exact sep_ac hmJ
+        have hmWrkJ : (array (t := i32) pub.work workJ ⋆
             (array (t := i32) pub.out outK ⋆ array (t := i32) pub.state init.toWords ⋆
-              array (t := i32) pub.block raw ⋆ array (t := i32) pub.work workB ⋆ R) mK)
-        ?_ ?_
-      · dsimp only [vals, Arg.val]
-        refine ⟨outB, array (t := i32) pub.state init.toWords ⋆
-          array (t := i32) pub.block raw ⋆ array (t := i32) pub.work workB ⋆ R,
-          by rw [hbn]; omega, houtB, sep_ac hmB, fun outK mK hoK hmK => ?_⟩
-        rw [hbn]
-        exact ⟨by simp [List.append_assoc], outK, hoK, sep_ac hmK⟩
-      · rintro ⟨⟩ mK trK ⟨htrK, outK, houtK, hmK⟩
-        refine stepLet_ct _ rfl rfl ?_
-        -- Inner loop @in2
-        refine wpGen_loop_break_group
-          (fun _ mIn trIn =>
-            trIn = trK ++ in2RangeLeak pub.out pub.work b 0 8 ∧
-            ∃ workIn : List Word, workIn.length = 16 ∧
-              (array (t := i32) pub.out outK ⋆ array (t := i32) pub.state init.toWords ⋆
-                array (t := i32) pub.block raw ⋆ array (t := i32) pub.work workIn ⋆ R) mIn)
-          (fun remJ (_, _, _, _, _, _, _, _, jv, ()) mJ trJ =>
-            ∃ jn : Nat, jn < 8 ∧ remJ = 8 - jn ∧ jv = BitVec.ofNat 32 jn ∧
-              trJ = trK ++ in2RangeLeak pub.out pub.work b 0 jn ∧
-              ∃ workJ : List Word, workJ.length = 16 ∧
-                (array (t := i32) pub.out outK ⋆ array (t := i32) pub.state init.toWords ⋆
-                  array (t := i32) pub.block raw ⋆ array (t := i32) pub.work workJ ⋆ R) mJ)
-          ?_ ?_ ?_
-        · -- After @in2
-          rintro _ ⟨na, nb, nc, nd, ne, nf, ng, nh, ⟨⟩⟩ mIn trIn ⟨htrIn, workIn, hworkIn, hmIn⟩
-          dsimp only [Blocks.get_here, wpGen, op2, Op.wp, OpCode.wp, vals, Arg.val, lift2,
-            liftCmp, CmpOp.evalBits, OpCode.isDoitSafe, Ty.hasFloat]
-          rw [add_u32_1 b (by omega)]
-          have hcmpEq : (BitVec.ofNat 32 (b + 1)).ult (8 : BitVec 32) = decide (b + 1 < 8) := by
-            simp only [BitVec.ult, BitVec.toNat_ofNat]
-            rw [Nat.mod_eq_of_lt (show b + 1 < 2 ^ 32 by omega)]
-            rfl
-          rw [hcmpEq]
-          refine ⟨rfl, rfl, fun hlt => ?_, fun hge => ?_⟩
-          · have hb1lt : b + 1 < 8 := of_decide_eq_true hlt
-            refine hL2 (8 - (b + 1)) _ mIn _ (by omega)
-              ⟨b + 1, by omega, hb1lt, rfl, rfl, ?_, outK, workIn, houtK, hworkIn, hmIn⟩
-            have hsp : b2RangeLeak pub.out pub.work 2 (b + 1 - 2) =
-                b2RangeLeak pub.out pub.work 2 (b - 2) ++
-                  ([.call "sha256_load_k8"] ++ loadK8Leak pub.out b ++
-                    in2RangeLeak pub.out pub.work b 0 8 ++ [.branch (decide (b + 1 < 8))]) := by
-              match b with
-              | 2 | 3 | 4 | 5 | 6 => simp [b2RangeLeak, List.append_assoc]
-              | 0 | 1 | 7 => omega
-              | n + 8 => omega
-            rw [hsp, htrIn, htrK, htrB, hlt]
-            simp [List.append_assoc]
-          · have hb1eq : b + 1 = 8 := by
-              have hnot : ¬ (b + 1 < 8) := of_decide_eq_false hge
-              omega
-            refine hB2 _ mIn _ ⟨?_, outK, workIn, houtK, hworkIn, hmIn⟩
-            have hsp := b2RangeLeak_split pub.out pub.work b hb2 hb8
-            have h7 : 7 - b = 0 := by omega
-            rw [h7, b2RangeLeak] at hsp
-            rw [hsp, htrIn, htrK, htrB, hge]
-            simp [List.append_assoc]
-        · -- Body of @in2 (`jn < 8`)
-          rintro BI2 LI2 remJ ⟨ca, cb, cc, cd, ce, cf, cg, ch, jv, ⟨⟩⟩ mJ trJ hBI2 hLI2
-            ⟨jn, hjn8, hremJ, rfl, htrJ, workJ, hworkJ, hmJ⟩
-          dsimp only [Blocks.get_here]
-          let t := 8 * b + jn
-          have hmOutJ : (array (t := i32) pub.out outK ⋆
-              (array (t := i32) pub.state init.toWords ⋆ array (t := i32) pub.block raw ⋆
-                array (t := i32) pub.work workJ ⋆ R)) mJ := sep_ac hmJ
-          have hmWrkJ : (array (t := i32) pub.work workJ ⋆
-              (array (t := i32) pub.out outK ⋆ array (t := i32) pub.state init.toWords ⋆
-                array (t := i32) pub.block raw ⋆ R)) mJ := sep_ac hmJ
-          have hz32 : (32 : Nat) ≤ 64 := by decide
-          dsimp only [wpGen, op1, op2, Op.wp, OpCode.wp, vals, Arg.val, lift2,
-            ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat, Ty.isFloatTree]
-          simp only [hz32, Bool.not_false, Bool.false_eq_true, ↓reduceIte, true_and,
-            show (2 : BitVec 64).toNat % 64 = 2 from rfl,
-            show (3 : BitVec 32).toNat % 32 = 3 from rfl]
-          rw [zext32_shl2_nat jn (by omega), shl3_add_u32_nat b jn hb8 hjn8,
-            and15_u32 t (by omega), zext32_shl2_nat (t % 16) (by omega),
-            add_u32_9 t (by omega), and15_u32 (t + 9) (by omega),
-            zext32_shl2_nat ((t + 9) % 16) (by omega),
-            add_u32_1 t (by omega), and15_u32 (t + 1) (by omega),
-            zext32_shl2_nat ((t + 1) % 16) (by omega),
-            add_u32_14 t (by omega), and15_u32 (t + 14) (by omega),
-            zext32_shl2_nat ((t + 14) % 16) (by omega)]
-          refine ⟨outK[jn]'(by omega), loadVal_array hb32 (by omega) hmOutJ, ?_⟩
-          refine ⟨workJ[t % 16]'(by omega), loadVal_array hb32 (by omega) hmWrkJ, ?_⟩
-          refine ⟨workJ[(t + 9) % 16]'(by omega), loadVal_array hb32 (by omega) hmWrkJ, ?_⟩
-          refine ⟨workJ[(t + 1) % 16]'(by omega), loadVal_array hb32 (by omega) hmWrkJ, ?_⟩
-          refine ⟨workJ[(t + 14) % 16]'(by omega), loadVal_array hb32 (by omega) hmWrkJ, ?_⟩
-          obtain ⟨hokW, hmJ'⟩ := store_array (t := i32) (i := t % 16) _ hb32 (by omega) hmWrkJ
-          refine ⟨hokW, ?_⟩
-          refine roundDynK_ct ca cb cc cd ce cf cg ch _ _ _ fun a1 b1 c1 d1 e1 f1 g1 h1 => ?_
-          dsimp only [wpGen, op2, Op.wp, OpCode.wp, vals, Arg.val, lift2, liftCmp, CmpOp.evalBits,
-            OpCode.isDoitSafe, Ty.hasFloat]
-          rw [add_u32_1 jn (by omega)]
-          have hcmpJ : (BitVec.ofNat 32 (jn + 1)).ult (8 : BitVec 32) = decide (jn + 1 < 8) := by
-            simp only [BitVec.ult, BitVec.toNat_ofNat]
-            rw [Nat.mod_eq_of_lt (show jn + 1 < 2 ^ 32 by omega)]
-            rfl
-          rw [hcmpJ]
-          refine ⟨rfl, rfl, fun hlt => ?_, fun hge => ?_⟩
-          · have hj1 : jn + 1 < 8 := of_decide_eq_true hlt
-            refine hLI2 (8 - (jn + 1)) _ _ _ (by omega)
-              ⟨jn + 1, hj1, rfl, rfl, ?_, workJ.set (t % 16) _, by simp [hworkJ], sep_ac hmJ'⟩
-            have hsp : in2RangeLeak pub.out pub.work b 0 (jn + 1) =
-                in2RangeLeak pub.out pub.work b 0 jn ++ in2IterLeak pub.out pub.work b jn := by
-              rcases (by omega : jn = 0 ∨ jn = 1 ∨ jn = 2 ∨ jn = 3 ∨ jn = 4 ∨ jn = 5 ∨ jn = 6)
-                with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-                simp [in2RangeLeak, List.append_assoc]
-            rw [hsp, htrJ, hlt]
-            simp [in2IterLeak, loadWordLeak, storeWordLeak, t, hj1, List.append_assoc]
-          · have hj1 : jn = 7 := by
-              have hnot : ¬ (jn + 1 < 8) := of_decide_eq_false hge
-              omega
-            refine hBI2 _ _ _ ⟨?_, workJ.set (t % 16) _, by simp [hworkJ], sep_ac hmJ'⟩
-            have hsp := in2RangeLeak_split pub.out pub.work b jn hjn8
-            have h7 : 7 - jn = 0 := by omega
-            rw [h7, in2RangeLeak] at hsp
-            rw [hsp, htrJ, hge]
-            simp [in2IterLeak, loadWordLeak, storeWordLeak, t, hj1, List.append_assoc]
-        · -- Entry of @in2 (`jn = 0`)
-          intro _ LI2 _ hLI2
-          exact hLI2 8 _ mK trK ⟨0, by decide, rfl, rfl, by simp [in2RangeLeak],
-            workB, hworkB, hmK⟩
+              array (t := i32) pub.block raw ⋆ R)) mJ := by
+            unfold sha256BufMem at hmJ; exact sep_ac hmJ
+        have hz32 : (32 : Nat) ≤ 64 := by decide
+        dsimp only [wpGen, op1, op2, Op.wp, OpCode.wp, vals, Arg.val, lift2,
+          ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat, Ty.isFloatTree]
+        simp only [hz32, Bool.not_false, Bool.false_eq_true, ↓reduceIte, true_and,
+          show (2 : BitVec 64).toNat % 64 = 2 from rfl,
+          show (3 : BitVec 32).toNat % 32 = 3 from rfl]
+        rw [zext32_shl2_nat jn (by omega), shl3_add_u32_nat b jn hb8 hjn8,
+          and15_u32 t (by omega), zext32_shl2_nat (t % 16) (by omega),
+          add_u32_nat t (c := 9) 9 (by omega), and15_u32 (t + 9) (by omega),
+          zext32_shl2_nat ((t + 9) % 16) (by omega),
+          add_u32_nat t (c := 1) 1 (by omega), and15_u32 (t + 1) (by omega),
+          zext32_shl2_nat ((t + 1) % 16) (by omega),
+          add_u32_nat t (c := 14) 14 (by omega), and15_u32 (t + 14) (by omega),
+          zext32_shl2_nat ((t + 14) % 16) (by omega)]
+        refine ⟨outK[jn]'(by omega), loadVal_array hb32 (by omega) hmOutJ,
+          workJ[t % 16]'(by omega), loadVal_array hb32 (by omega) hmWrkJ,
+          workJ[(t + 9) % 16]'(by omega), loadVal_array hb32 (by omega) hmWrkJ,
+          workJ[(t + 1) % 16]'(by omega), loadVal_array hb32 (by omega) hmWrkJ,
+          workJ[(t + 14) % 16]'(by omega), loadVal_array hb32 (by omega) hmWrkJ, ?_⟩
+        obtain ⟨hokW, hmJ'⟩ := store_array (t := i32) (i := t % 16) _ hb32 (by omega) hmWrkJ
+        refine ⟨hokW, roundDynK_ct ca cb cc cd ce cf cg ch _ _ _ fun a1 b1 c1 d1 e1 f1 g1 h1 => ?_⟩
+        dsimp only [wpGen, op2, Op.wp, OpCode.wp, vals, Arg.val, lift2, liftCmp, CmpOp.evalBits,
+          OpCode.isDoitSafe, Ty.hasFloat]
+        rw [add_u32_nat jn (c := 1) 1 (by omega), bv32_ult_decide (jn + 1) (k := 8) 8 (by omega)]
+        have hsp := in2RangeLeak_snoc pub.out pub.work b jn hjn8
+        refine ⟨rfl, rfl, fun hlt => ?_, fun hge => ?_⟩
+        · have hj1 : jn + 1 < 8 := of_decide_eq_true hlt
+          refine hLI2 (8 - (jn + 1)) _ _ _ (by omega)
+            ⟨jn + 1, hj1, rfl, rfl, ?_, workJ.set (t % 16) _, by simp [hworkJ],
+              (by unfold sha256BufMem; exact sep_ac hmJ')⟩
+          rw [hsp, htrJ, hlt]
+          simp [in2IterLeak, loadWordLeak, storeWordLeak, t, hj1, List.append_assoc]
+        · have hj1 : jn + 1 = 8 := by have := of_decide_eq_false hge; omega
+          rw [hj1] at hsp
+          refine hBI2 _ _ _ ⟨?_, workJ.set (t % 16) _, by simp [hworkJ],
+            (by unfold sha256BufMem; exact sep_ac hmJ')⟩
+          rw [hsp, htrJ, hge]
+          simp [in2IterLeak, loadWordLeak, storeWordLeak, t, show jn = 7 by omega,
+            List.append_assoc]
+      · -- Entry of @in2 (`jn = 0`)
+        intro _ LI2 _ hLI2
+        exact hLI2 8 _ mK trK ⟨0, by decide, rfl, rfl, by simp [in2RangeLeak], workB, hworkB, hmK⟩
     · -- Entry of @b2 (`b = 2`)
       intro _ L2 _ hL2
       exact hL2 6 _ m1 tr1 ⟨2, by decide, by decide, rfl, rfl,
@@ -1644,129 +1352,92 @@ public theorem sha256Compress_isCT :
     rintro B1 L1 rem1 ⟨a0, b0, c0, d0, e0, f0, g0, h0v, batch1, ⟨⟩⟩ mB trB hB1 hL1
       ⟨b, hb2, hrem1, rfl, htrB, outB, workB, houtB, hworkB, hmB⟩
     dsimp only [Blocks.get_here]
-    have hbn : (BitVec.ofNat 32 b).toNat = b := by
-      rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
-    refine stepCall_ct _ _
-      (fun () mK trK =>
-        trK = trB ++ [.call "sha256_load_k8"] ++ loadK8Leak pub.out b ∧
-        ∃ outK : List Word, outK.length = 8 ∧
+    refine stepLoadK8_ct b (by omega) houtB hmB fun outK mK trK htrK houtK hmK => ?_
+    refine stepLet_ct _ rfl rfl ?_
+    -- Inner loop @in1
+    refine wpGen_loop_break_group
+      (fun _ mIn trIn =>
+        trIn = trK ++ in1RangeLeak pub.out pub.block pub.work b 0 8 ∧
+        ∃ workIn : List Word, workIn.length = 16 ∧
+          sha256BufMem pub.out pub.state pub.block pub.work outK init.toWords raw workIn R mIn)
+      (fun remJ (_, _, _, _, _, _, _, _, jv, ()) mJ trJ =>
+        ∃ jn : Nat, jn < 8 ∧ remJ = 8 - jn ∧ jv = BitVec.ofNat 32 jn ∧
+          trJ = trK ++ in1RangeLeak pub.out pub.block pub.work b 0 jn ∧
+          ∃ workJ : List Word, workJ.length = 16 ∧
+            sha256BufMem pub.out pub.state pub.block pub.work outK init.toWords raw workJ R mJ)
+      ?_ ?_ ?_
+    · -- After @in1
+      rintro _ ⟨na, nb, nc, nd, ne, nf, ng, nh, ⟨⟩⟩ mIn trIn ⟨htrIn, workIn, hworkIn, hmIn⟩
+      dsimp only [Blocks.get_here, wpGen, op2, Op.wp, OpCode.wp, vals, Arg.val, lift2,
+        liftCmp, CmpOp.evalBits, OpCode.isDoitSafe, Ty.hasFloat]
+      rw [add_u32_nat b (c := 1) 1 (by omega), bv32_ult_decide (b + 1) (k := 2) 2 (by omega)]
+      refine ⟨rfl, rfl, fun hlt => ?_, fun hge => ?_⟩
+      · have hb1lt : b + 1 < 2 := of_decide_eq_true hlt
+        have hb0 : b = 0 := by omega
+        subst hb0
+        refine hL1 1 _ mIn _ (by omega)
+          ⟨1, hb1lt, rfl, rfl, ?_, outK, workIn, houtK, hworkIn, hmIn⟩
+        rw [htrIn, htrK, htrB, hlt]; simp [b1RangeLeak, List.append_assoc]
+      · have hb1 : b = 1 := by have := of_decide_eq_false hge; omega
+        subst hb1
+        refine hB1 _ mIn _ ⟨?_, outK, workIn, houtK, hworkIn, hmIn⟩
+        rw [htrIn, htrK, htrB, hge]; simp [b1RangeLeak, List.append_assoc]
+    · -- Body of @in1 (`jn < 8`)
+      rintro BI1 LI1 remJ ⟨ca, cb, cc, cd, ce, cf, cg, ch, jv, ⟨⟩⟩ mJ trJ hBI1 hLI1
+        ⟨jn, hjn8, hremJ, rfl, htrJ, workJ, hworkJ, hmJ⟩
+      dsimp only [Blocks.get_here]
+      let t := 8 * b + jn
+      have hmOutJ : (array (t := i32) pub.out outK ⋆
+          (array (t := i32) pub.state init.toWords ⋆ array (t := i32) pub.block raw ⋆
+            array (t := i32) pub.work workJ ⋆ R)) mJ := by
+            unfold sha256BufMem at hmJ; exact sep_ac hmJ
+      have hmBlkJ : (array (t := i32) pub.block raw ⋆
           (array (t := i32) pub.out outK ⋆ array (t := i32) pub.state init.toWords ⋆
-            array (t := i32) pub.block raw ⋆ array (t := i32) pub.work workB ⋆ R) mK)
-      ?_ ?_
-    · dsimp only [vals, Arg.val]
-      refine ⟨outB, array (t := i32) pub.state init.toWords ⋆
-        array (t := i32) pub.block raw ⋆ array (t := i32) pub.work workB ⋆ R,
-        by rw [hbn]; omega, houtB, sep_ac hmB, fun outK mK hoK hmK => ?_⟩
-      rw [hbn]
-      exact ⟨by simp [List.append_assoc], outK, hoK, sep_ac hmK⟩
-    · rintro ⟨⟩ mK trK ⟨htrK, outK, houtK, hmK⟩
-      refine stepLet_ct _ rfl rfl ?_
-      -- Inner loop @in1
-      refine wpGen_loop_break_group
-        (fun _ mIn trIn =>
-          trIn = trK ++ in1RangeLeak pub.out pub.block pub.work b 0 8 ∧
-          ∃ workIn : List Word, workIn.length = 16 ∧
-            (array (t := i32) pub.out outK ⋆ array (t := i32) pub.state init.toWords ⋆
-              array (t := i32) pub.block raw ⋆ array (t := i32) pub.work workIn ⋆ R) mIn)
-        (fun remJ (_, _, _, _, _, _, _, _, jv, ()) mJ trJ =>
-          ∃ jn : Nat, jn < 8 ∧ remJ = 8 - jn ∧ jv = BitVec.ofNat 32 jn ∧
-            trJ = trK ++ in1RangeLeak pub.out pub.block pub.work b 0 jn ∧
-            ∃ workJ : List Word, workJ.length = 16 ∧
-              (array (t := i32) pub.out outK ⋆ array (t := i32) pub.state init.toWords ⋆
-                array (t := i32) pub.block raw ⋆ array (t := i32) pub.work workJ ⋆ R) mJ)
-        ?_ ?_ ?_
-      · -- After @in1
-        rintro _ ⟨na, nb, nc, nd, ne, nf, ng, nh, ⟨⟩⟩ mIn trIn ⟨htrIn, workIn, hworkIn, hmIn⟩
-        dsimp only [Blocks.get_here, wpGen, op2, Op.wp, OpCode.wp, vals, Arg.val, lift2,
-          liftCmp, CmpOp.evalBits, OpCode.isDoitSafe, Ty.hasFloat]
-        rw [add_u32_1 b (by omega)]
-        have hcmpEq : (BitVec.ofNat 32 (b + 1)).ult (2 : BitVec 32) = decide (b + 1 < 2) := by
-          simp only [BitVec.ult, BitVec.toNat_ofNat]
-          rw [Nat.mod_eq_of_lt (show b + 1 < 2 ^ 32 by omega)]
-          rfl
-        rw [hcmpEq]
-        refine ⟨rfl, rfl, fun hlt => ?_, fun hge => ?_⟩
-        · have hb1lt : b + 1 < 2 := of_decide_eq_true hlt
-          have hb0 : b = 0 := by omega
-          subst hb0
-          refine hL1 1 _ mIn _ (by omega)
-            ⟨1, hb1lt, rfl, rfl, ?_, outK, workIn, houtK, hworkIn, hmIn⟩
-          rw [htrIn, htrK, htrB, hlt]
-          simp [b1RangeLeak, List.append_assoc]
-        · have hb1 : b = 1 := by
-            have hnot : ¬ (b + 1 < 2) := of_decide_eq_false hge
-            omega
-          subst hb1
-          refine hB1 _ mIn _ ⟨?_, outK, workIn, houtK, hworkIn, hmIn⟩
-          rw [htrIn, htrK, htrB, hge]
-          simp [b1RangeLeak, List.append_assoc]
-      · -- Body of @in1 (`jn < 8`)
-        rintro BI1 LI1 remJ ⟨ca, cb, cc, cd, ce, cf, cg, ch, jv, ⟨⟩⟩ mJ trJ hBI1 hLI1
-          ⟨jn, hjn8, hremJ, rfl, htrJ, workJ, hworkJ, hmJ⟩
-        dsimp only [Blocks.get_here]
-        let t := 8 * b + jn
-        have hmOutJ : (array (t := i32) pub.out outK ⋆
-            (array (t := i32) pub.state init.toWords ⋆ array (t := i32) pub.block raw ⋆
-              array (t := i32) pub.work workJ ⋆ R)) mJ := sep_ac hmJ
-        have hmBlkJ : (array (t := i32) pub.block raw ⋆
-            (array (t := i32) pub.out outK ⋆ array (t := i32) pub.state init.toWords ⋆
-              array (t := i32) pub.work workJ ⋆ R)) mJ := sep_ac hmJ
-        have hmWrkJ : (array (t := i32) pub.work workJ ⋆
-            (array (t := i32) pub.out outK ⋆ array (t := i32) pub.state init.toWords ⋆
-              array (t := i32) pub.block raw ⋆ R)) mJ := sep_ac hmJ
-        have hz32 : (32 : Nat) ≤ 64 := by decide
-        dsimp only [wpGen, op1, op2, Op.wp, OpCode.wp, vals, Arg.val, lift1, lift2,
-          ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat, Ty.bswapOk]
-        have hmod8 : (32 % 8 == 0) = true := rfl
-        simp only [hz32, hmod8, Bool.not_true, Bool.not_false, Bool.false_eq_true,
-          ↓reduceIte, true_and,
-          show (2 : BitVec 64).toNat % 64 = 2 from rfl,
-          show (3 : BitVec 32).toNat % 32 = 3 from rfl]
-        rw [zext32_shl2_nat jn (by omega), shl3_add_u32_nat b jn (by omega) hjn8,
-          zext32_shl2_nat t (by omega)]
-        refine ⟨outK[jn]'(by omega), loadVal_array hb32 (by omega) hmOutJ, ?_⟩
-        refine ⟨raw[t]'(by omega), loadVal_array hb32 (by omega) hmBlkJ, ?_⟩
-        obtain ⟨hokW, hmJ'⟩ := store_array (t := i32) (i := t) _ hb32 (by omega) hmWrkJ
-        refine ⟨hokW, ?_⟩
-        refine roundDynK_ct ca cb cc cd ce cf cg ch _ _ _ fun a1 b1 c1 d1 e1 f1 g1 h1 => ?_
-        dsimp only [wpGen, op2, Op.wp, OpCode.wp, vals, Arg.val, lift2, liftCmp, CmpOp.evalBits,
-          OpCode.isDoitSafe, Ty.hasFloat]
-        rw [add_u32_1 jn (by omega)]
-        have hcmpJ : (BitVec.ofNat 32 (jn + 1)).ult (8 : BitVec 32) = decide (jn + 1 < 8) := by
-          simp only [BitVec.ult, BitVec.toNat_ofNat]
-          rw [Nat.mod_eq_of_lt (show jn + 1 < 2 ^ 32 by omega)]
-          rfl
-        rw [hcmpJ]
-        refine ⟨rfl, rfl, fun hlt => ?_, fun hge => ?_⟩
-        · have hj1 : jn + 1 < 8 := of_decide_eq_true hlt
-          refine hLI1 (8 - (jn + 1)) _ _ _ (by omega)
-            ⟨jn + 1, hj1, rfl, rfl, ?_, workJ.set t _, by simp [hworkJ], sep_ac hmJ'⟩
-          have hsp : in1RangeLeak pub.out pub.block pub.work b 0 (jn + 1) =
-              in1RangeLeak pub.out pub.block pub.work b 0 jn ++
-                in1IterLeak pub.out pub.block pub.work b jn := by
-            rcases (by omega : jn = 0 ∨ jn = 1 ∨ jn = 2 ∨ jn = 3 ∨ jn = 4 ∨ jn = 5 ∨ jn = 6)
-              with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-              simp [in1RangeLeak, List.append_assoc]
-          rw [hsp, htrJ, hlt]
-          simp [in1IterLeak, loadWordLeak, storeWordLeak, t, hj1, List.append_assoc]
-        · have hj1 : jn = 7 := by
-            have hnot : ¬ (jn + 1 < 8) := of_decide_eq_false hge
-            omega
-          refine hBI1 _ _ _ ⟨?_, workJ.set t _, by simp [hworkJ], sep_ac hmJ'⟩
-          have hsp := in1RangeLeak_split pub.out pub.block pub.work b jn hjn8
-          have h7 : 7 - jn = 0 := by omega
-          rw [h7, in1RangeLeak] at hsp
-          rw [hsp, htrJ, hge]
-          simp [in1IterLeak, loadWordLeak, storeWordLeak, t, hj1, List.append_assoc]
-      · -- Entry of @in1 (`jn = 0`)
-        intro _ LI1 _ hLI1
-        exact hLI1 8 _ mK trK ⟨0, by decide, rfl, rfl, by simp [in1RangeLeak],
-          workB, hworkB, hmK⟩
+            array (t := i32) pub.work workJ ⋆ R)) mJ := by
+            unfold sha256BufMem at hmJ; exact sep_ac hmJ
+      have hmWrkJ : (array (t := i32) pub.work workJ ⋆
+          (array (t := i32) pub.out outK ⋆ array (t := i32) pub.state init.toWords ⋆
+            array (t := i32) pub.block raw ⋆ R)) mJ := by
+            unfold sha256BufMem at hmJ; exact sep_ac hmJ
+      have hz32 : (32 : Nat) ≤ 64 := by decide
+      dsimp only [wpGen, op1, op2, Op.wp, OpCode.wp, vals, Arg.val, lift1, lift2,
+        ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat, Ty.bswapOk]
+      have hmod8 : (32 % 8 == 0) = true := rfl
+      simp only [hz32, hmod8, Bool.not_true, Bool.not_false, Bool.false_eq_true,
+        ↓reduceIte, true_and,
+        show (2 : BitVec 64).toNat % 64 = 2 from rfl,
+        show (3 : BitVec 32).toNat % 32 = 3 from rfl]
+      rw [zext32_shl2_nat jn (by omega), shl3_add_u32_nat b jn (by omega) hjn8,
+        zext32_shl2_nat t (by omega)]
+      refine ⟨outK[jn]'(by omega), loadVal_array hb32 (by omega) hmOutJ,
+        raw[t]'(by omega), loadVal_array hb32 (by omega) hmBlkJ, ?_⟩
+      obtain ⟨hokW, hmJ'⟩ := store_array (t := i32) (i := t) _ hb32 (by omega) hmWrkJ
+      refine ⟨hokW, roundDynK_ct ca cb cc cd ce cf cg ch _ _ _ fun a1 b1 c1 d1 e1 f1 g1 h1 => ?_⟩
+      dsimp only [wpGen, op2, Op.wp, OpCode.wp, vals, Arg.val, lift2, liftCmp, CmpOp.evalBits,
+        OpCode.isDoitSafe, Ty.hasFloat]
+      rw [add_u32_nat jn (c := 1) 1 (by omega), bv32_ult_decide (jn + 1) (k := 8) 8 (by omega)]
+      have hsp := in1RangeLeak_snoc pub.out pub.block pub.work b jn hjn8
+      refine ⟨rfl, rfl, fun hlt => ?_, fun hge => ?_⟩
+      · have hj1 : jn + 1 < 8 := of_decide_eq_true hlt
+        refine hLI1 (8 - (jn + 1)) _ _ _ (by omega)
+          ⟨jn + 1, hj1, rfl, rfl, ?_, workJ.set t _, by simp [hworkJ],
+            (by unfold sha256BufMem; exact sep_ac hmJ')⟩
+        rw [hsp, htrJ, hlt]
+        simp [in1IterLeak, loadWordLeak, storeWordLeak, t, hj1, List.append_assoc]
+      · have hj1 : jn + 1 = 8 := by have := of_decide_eq_false hge; omega
+        rw [hj1] at hsp
+        refine hBI1 _ _ _ ⟨?_, workJ.set t _, by simp [hworkJ],
+          (by unfold sha256BufMem; exact sep_ac hmJ')⟩
+        rw [hsp, htrJ, hge]
+        simp [in1IterLeak, loadWordLeak, storeWordLeak, t, show jn = 7 by omega, List.append_assoc]
+    · -- Entry of @in1 (`jn = 0`)
+      intro _ LI1 _ hLI1
+      exact hLI1 8 _ mK trK ⟨0, by decide, rfl, rfl, by simp [in1RangeLeak], workB, hworkB, hmK⟩
   · -- Entry of @b1 (`b = 0`)
     intro _ L1 _ hL1
     exact hL1 2 _ m trS ⟨0, by decide, rfl, rfl, by simp [b1RangeLeak],
       leBytesToWords out0, leBytesToWords work0,
-      leBytesToWords_length hout, leBytesToWords_length hwork, hm⟩
+      leBytesToWords_length hout, leBytesToWords_length hwork, hmBuf⟩
 
 /-- Two-run secret-input trace noninterference for `sha256Compress`. -/
 public theorem sha256Compress_ct_noninterference

@@ -70,7 +70,7 @@ If you are new to the repository, start with the small standalone packages under
 | **[Bitvector Bitblasting](bv_decide_qbe/README.md), [Proof (`LRAT`)](LeanQbe/T/Examples/LratBytes/README.md) & [Algebraic (`ARiSCA`)](LeanQbe/T/Examples/Arisca/README.md) Checkers** | A `64`-function C0 bitblaster linked with Kissat (`482` fns, closed) or with a sandboxed algebraic solver (`114` host fns, guest-parametric) proving unsatisfiability against Lean's standard bitvector semantics (`BVLogicalExpr.Unsat`); a full Binary LRAT unsatisfiability proof checker (RUP, RAT, and clause deletion); and the *ARiSCA* algebraic multiplier checker (pure-Lean verifier, standalone `45`-function C0 checker, and Wasm-sandboxed C++20 solver + C0 checker). | Closed assembly + machine-byte realizations for LRAT & standalone ARiSCA ([X64 LRAT](LeanQbe/Claims/X64/Lrat.lean), [X64 ARiSCA](LeanQbe/Claims/X64/Arisca.lean), [X64 ByteSem](LeanQbe/Claims/X64/ByteSem.lean), [X64 Bitblast](LeanQbe/Claims/X64/Bitblast.lean)) |
 | **[Hardware Equivalence & Bounded Model Checking](LeanQbe/T/Examples/Cec/README.md)** | Combinational equivalence checking (`Cec`, `520` functions), AIGER 1.9 hardware circuit equivalence front doors (`CecFrontDoor` `540`/`541` fns, `CecFrontDoor19` `548` fns), hybrid SAT + algebraic equivalence checking (`CecHybrid`, `584` host + materialized `310`-fn Wasm guest), a hardware safety-witness checker (`AigerWitness`, `23` functions, HWMCC format), a `k`-step bounded model checker (`AigerBmc`, `544` functions), and inductive-invariant / Wasm-SFI IC3/PDR checkers (`IndInv` `547` fns, `WasmPdr` `583` fns). | Closed dual-arch assembly across the five core checkers ([Cec](LeanQbe/Claims/X64/Cec.lean), [CecFrontDoor19](LeanQbe/Claims/X64/CecFrontDoor19.lean), [CecHybridGuest](LeanQbe/Claims/X64/CecHybridGuest.lean), [AigerWitness](LeanQbe/Claims/X64/AigerWitness.lean), [AigerBmc](LeanQbe/Claims/X64/AigerBmc.lean)) + IR/FastInterp proofs for `IndInv`/`WasmPdr` |
 | **[WebAssembly SFI Sandboxing](LeanQbe/T/Wasm/README.md)** | Software Fault Isolation (SFI) proving universal host-memory & auxiliary-state isolation at the IR level for every validated freestanding (no-WASI) `.wasm` module (including topological-order acyclicity), plus closed dual-arch assembly safety certificates for sample, bulk-memory (`memory.size`/`grow`/`fill`/`copy`), `47 + 310` ARiSCA Wasm, and `584 + 310` `CecHybridGuest` (`wm.auxBytes = 0`), and a closed `425`-function QBE-IR/`.interp` ARiSCA Wasm package (`shippedAriscaWasmUnit`). Lets untrusted C++/Rust heuristics run inside a sandbox while a verified host checks their output. | Universal IR isolation + closed dual-arch assembly certs ([Core](LeanQbe/Claims/Core/WasmSfi.lean), [X64](LeanQbe/Claims/X64/WasmSfi.lean), [X64 Bulk](LeanQbe/Claims/X64/WasmSfiBulk.lean), [Arm64](LeanQbe/Claims/Arm64/WasmSfi.lean), [Arm64 Bulk](LeanQbe/Claims/Arm64/WasmSfiBulk.lean)); differential conformance tested against V8 |
-| **[In-Lean Execution & Verified Bytecode VM (`FastInterp`)](LeanQbe/T/FastInterp/README.md)** | A unified `runExec` interface ([ExecConfig.lean](LeanQbe/T/Native/ExecConfig.lean), [LeanQbeAttest.lean](attest/LeanQbeAttest.lean)) runs verified IR procedures in three modes: (1) **native JIT** on Linux x86-64/AArch64 via a `23`-line strict write-or-execute (`W^X`) C loader ([LeanQbeNative.lean](native/LeanQbeNative.lean)), (2) **verified interpreter** (automatic fallback on unsupported or `W^X`-restricted hosts, with zero C or CPU-ISA assumptions when no `InterpHook` is installed; optionally accelerated via a trust-bearing `InterpHook` such as the fuel-free verified packed-bytecode VM, `FastInterp`), or (3) **pure Lean kernel reduction** (zero extra axioms). | Closed machine-byte realizations for Collatz, Binary LRAT, Curve25519 limbs, standalone ARiSCA, native CEC demos, x86-64 `Linarith`, and `FiatCrypto` P-256; verified `FastInterp` VM ([Entry.lean](LeanQbe/T/FastInterp/Entry.lean), [AttestBridge.lean](LeanQbe/T/FastInterp/AttestBridge.lean)) |
+| **[In-Lean Execution & Verified Bytecode VM (`FastInterp`)](LeanQbe/T/FastInterp/README.md)** | A unified `runExec` interface ([ExecConfig.lean](LeanQbe/T/Native/ExecConfig.lean), [LeanQbeAttest.lean](attest/LeanQbeAttest.lean)) runs verified IR procedures in three modes: (1) **native JIT** on Linux x86-64/AArch64 via a `23`-line strict write-or-execute (`W^X`) C loader ([LeanQbeNative.lean](native/LeanQbeNative.lean)), (2) **verified interpreter** (automatic fallback on unsupported or `W^X`-restricted hosts, running purely via verified `interpFlatCallBA` with zero C or CPU-ISA assumptions and arbitrary `.interp` hooks sealed out), or (3) **pure Lean kernel reduction** (zero extra axioms); standalone fuel-free packed-bytecode VM (`FastInterp`) compiles directly inside Lean. | Closed machine-byte realizations for Collatz, Binary LRAT, Curve25519 limbs, standalone ARiSCA, x86-64 `shippedAriscaWasmUnit`, native CEC demos, x86-64 `Linarith`, and `FiatCrypto` P-256; verified `FastInterp` VM ([Entry.lean](LeanQbe/T/FastInterp/Entry.lean), [AttestBridge.lean](LeanQbe/T/FastInterp/AttestBridge.lean)) |
 | **[Verified `grind` C0 Checkers](LeanQbe/T/Examples/GrindCheckers/README.md)** | Compact verified C0 checkers targeting Lean's `grind` tactic theories: a linear-arithmetic Farkas checker (`17` fns), a direct Bellman-Ford difference-logic solver (`4` fns), an associative-commutative (`AC`, `15` fns) normalizer/checker, a congruence-closure (`CC`, `14` fns) solver, and a `114`-fn Wasm-SFI self-certifying Dual-Simplex solver (`LinarithDirect`) — runnable via `FastInterp` or native JIT. | IR + `FastInterp` + native-interface proofs ([Linarith/Proc.lean](LeanQbe/T/Examples/GrindCheckers/Linarith/Proc.lean), [AC/Proc.lean](LeanQbe/T/Examples/GrindCheckers/AC/Proc.lean), [CC/Proc.lean](LeanQbe/T/Examples/GrindCheckers/CC/Proc.lean), [LinarithDirect/DirectProc.lean](LeanQbe/T/Examples/GrindCheckers/LinarithDirect/DirectProc.lean)) |
 | **[First-Order Lean (LCNF) Runtime & Verified Kernels](LeanQbe/T/LeanLCNF/README.md)** | An `80`-function pure-C0 runtime, reference-counting checker, and lowering pipeline for Lean's first-order compiler IR (`LCNF`); plus functional-correctness proofs for ChaCha20 (single block), Curve25519 limb arithmetic, Union-Find, and `FiatCrypto` NIST P-256 Montgomery mul/sqr (`Func.IsCT` + DOIT). | Closed dual-arch assembly for runtime, composed first-order E2E, and kernels ([Core LCNF](LeanQbe/Claims/Core/Lcnf.lean), [X64 LCNF Core](LeanQbe/Claims/X64/LcnfRuntimeCore.lean), [X64 LCNF Demos](LeanQbe/Claims/X64/LcnfRuntime.lean), [X64 Kernels](LeanQbe/Claims/X64/Kernels.lean)) |
 
@@ -124,13 +124,10 @@ showcases (`scripts/native_ci.sh`), CLI compiler flags, and full `audit_axioms` 
   memory model are trusted.
 - **Lean & execution runtime:** Lean 4's kernel is trusted. Running `runExec` in native mode
   (`.nativeOnly`) trusts `LeanQbeNative`, Kraken, and the host CPU (`_native_obs`). Running
-  `.interpOnly` without an installed `InterpHook` trusts only the Lean compiler and runtime to
-  evaluate `interpFlatCallBA` faithfully (`_interp_obs`, same compiler-trust class as
-  `native_decide`). However, `LeanQbe.Attest.setInterpHook` is **trust-bearing**: `LeanQbeAttest`
-  trusts any installed hook's `(rc, outs)` verbatim without re-validating against `interpFlatCallBA`
-  when minting `_interp_obs` (so an installed hook such as `pack64InterpHook` or
-  `shippedAriscaInterpHook` becomes part of the TCB). Pure kernel mode (`.kernelOnly`) adds zero
-  extra axioms.
+  `.interpOnly` trusts only the Lean compiler and runtime to evaluate `interpFlatCallBA` faithfully
+  (`_interp_obs`, same compiler-trust class as `native_decide`, with zero C loader or CPU-ISA
+  assumptions — arbitrary `.interp` hooks are permanently sealed out of `LeanQbeAttest`). Pure kernel
+  mode (`.kernelOnly`) adds zero extra axioms.
 
 **Scope Limits & Explicit Non-Claims:**
 - **Assembly directives vs. raw machine bytes:** Most large certificates (Kissat, bitblaster,
@@ -160,11 +157,11 @@ showcases (`scripts/native_ci.sh`), CLI compiler flags, and full `audit_axioms` 
   `_leanqbe.arisca_wasm.ax_*`). Importing
   [BvDecideQbe.AriscaRunExec](bv_decide_qbe/BvDecideQbe/AriscaRunExec.lean) routes
   `arisca_wasm_decide` and `bv_decide_qbe (arisca := true)` through `runExec` over `425`-fn
-  `shippedAriscaWasmUnit`: `.interpOnly` runs pure verified `interpFlatCallBA` (`_interp_obs`),
-  `.kernelOnly` certifies miters `≤ 256` AIG gates via `Cec.verifyBvpFraig` (`≤ std3`, `0` extra
-  axioms), while default `.auto` accelerates via `libarisca_qbe.so` (`AriscaFFI`) and records
-  `_interp_obs` via `shippedAriscaInterpHook` (trusting `libarisca_qbe.so` + `AriscaFFI` because
-  `shippedAriscaWasmUnit` has no `@[native_realization]` yet).
+  `shippedAriscaWasmUnit`: default `.auto` on x86-64 runs the closed `byteSem` `@[native_realization]`
+  `shippedAriscaRealX64` natively (`≤ std3` + `_native_obs`, zero `AriscaFFI`/hook TCB) and falls
+  back to pure verified `interpFlatCallBA` on hosts without a `@[native_realization]`,
+  `.interpOnly` runs pure verified `interpFlatCallBA` (`_interp_obs`), and `.kernelOnly` certifies
+  miters `≤ 256` AIG gates via `Cec.verifyBvpFraig` (`≤ std3`, `0` extra axioms).
 - **Side-channel & full-protocol limits:** ChaCha20 (1-block permutation) and Curve25519 limb
   primitives prove functional input/output correctness only — not constant-time execution or full
   X25519 key exchange. Separately, [FiatCrypto/P256/P256ADXSpec.lean](LeanQbe/T/Examples/FiatCrypto/P256/P256ADXSpec.lean)
@@ -184,9 +181,9 @@ showcases (`scripts/native_ci.sh`), CLI compiler flags, and full `audit_axioms` 
 ## Work in Progress
 
 - **Machine-byte realizations for flagship certificates:** Promoting the `Cec`/`CecFrontDoor`
-  machine-byte realizations into `Claims/{X64,Arm64}/ByteSem.lean`, realizing `KissatFidelity` and
-  `shippedAriscaWasmUnit` down to fetched bytes (`@[native_realization]`), and eliminating the
-  `.auto` `AriscaFFI`/`shippedAriscaInterpHook` shortcut in `BvDecideQbe.AriscaRunExec`.
+  and `shippedAriscaWasmUnit` (`shippedAriscaRealX64`) machine-byte realizations into
+  `Claims/{X64,Arm64}/ByteSem.lean`, and realizing `KissatFidelity` and AArch64
+  `shippedAriscaWasmUnit` down to fetched bytes (`@[native_realization]`).
 - **Tactics without per-goal conclusion axioms:** Wiring `BvDecideQbe.AriscaRunExec` into default
   `import BvDecideQbe`, retiring legacy `WasmAriscaPilotTactic`, and routing Kissat `bv_decide_qbe`
   through `runExec`.

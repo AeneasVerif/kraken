@@ -738,15 +738,17 @@ private theorem addrClean_of_normAddrExpr {a a' : AddrExpr} (h : normAddrExpr a 
   rcases a with ⟨base, off⟩
   cases off with
   | reg re =>
-    simp only [normAddrExpr, Option.some.injEq] at h
+    dsimp only [normAddrExpr] at h
+    simp only [Option.some.injEq] at h
     subst h; rfl
   | imm im =>
     rcases im with ⟨immE, idx⟩
-    simp only [normAddrExpr, bind, Option.bind] at h
+    dsimp only [normAddrExpr, bind, Option.bind] at h
     cases hn : normConstExpr immE with
-    | none => simp [hn] at h
+    | none => rw [hn] at h; cases h
     | some imm' =>
-      simp only [hn, Option.some.injEq] at h
+      rw [hn] at h; dsimp only at h
+      simp only [Option.some.injEq] at h
       subst h
       rcases base with ⟨x, _⟩
       cases x with
@@ -762,53 +764,47 @@ public theorem opClean_of_normInstr {pcOff : Nat} {labelsNat : String → Option
   | LDR rt src =>
     cases src with
     | addr a =>
-      simp only [normInstr, bind, Option.bind] at h
+      dsimp only [normInstr, bind, Option.bind] at h
       cases ha : normAddrExpr a with
-      | none => simp [ha] at h
+      | none => rw [ha] at h; cases h
       | some a' =>
-        simp only [ha, Option.some.injEq] at h; subst h
-        simp only [opClean, addrClean_of_normAddrExpr ha]
+        rw [ha] at h; dsimp only at h; simp only [Option.some.injEq] at h; subst h
+        dsimp only [opClean]; rw [addrClean_of_normAddrExpr ha]
     | lit l =>
-      simp only [normInstr, bind, Option.bind] at h
+      dsimp only [normInstr, bind, Option.bind] at h
       cases hl : normLiteral l with
-      | none => simp [hl] at h
+      | none => rw [hl] at h; cases h
       | some l' =>
-        simp only [hl, Option.some.injEq] at h; subst h; rfl
+        rw [hl] at h; dsimp only at h; simp only [Option.some.injEq] at h; subst h; rfl
   | LDRSW rt src =>
     cases src with
     | addr a =>
-      simp only [normInstr, bind, Option.bind] at h
+      dsimp only [normInstr, bind, Option.bind] at h
       cases ha : normAddrExpr a with
-      | none => simp [ha] at h
+      | none => rw [ha] at h; cases h
       | some a' =>
-        simp only [ha, Option.some.injEq] at h; subst h
-        simp only [opClean, addrClean_of_normAddrExpr ha]
+        rw [ha] at h; dsimp only at h; simp only [Option.some.injEq] at h; subst h
+        dsimp only [opClean]; rw [addrClean_of_normAddrExpr ha]
     | lit l =>
-      simp only [normInstr, bind, Option.bind] at h
+      dsimp only [normInstr, bind, Option.bind] at h
       cases hl : normLiteral l with
-      | none => simp [hl] at h
+      | none => rw [hl] at h; cases h
       | some l' =>
-        simp only [hl, Option.some.injEq] at h; subst h; rfl
+        rw [hl] at h; dsimp only at h; simp only [Option.some.injEq] at h; subst h; rfl
   | LDP _ _ a | STP _ _ a | STR _ a | LDRB _ a | STRB _ a | LDRSB _ a | LDRH _ a | STRH _ a
   | LDRSH _ a =>
-    simp only [normInstr, bind, Option.bind] at h
+    dsimp only [normInstr, bind, Option.bind] at h
     cases ha : normAddrExpr a with
-    | none => simp [ha] at h
+    | none => rw [ha] at h; cases h
     | some a' =>
-      simp only [ha, Option.some.injEq] at h; subst h
-      simp only [opClean, addrClean_of_normAddrExpr ha]
+      rw [ha] at h; dsimp only at h; simp only [Option.some.injEq] at h; subst h
+      dsimp only [opClean]; rw [addrClean_of_normAddrExpr ha]
   | ADRP dst tgt =>
-    cases tgt <;> simp only [normInstr, Option.some.injEq] at h
-    · cases h
-    · subst h; rfl
-    · cases h
-    · cases h
-    · cases h
-    · cases h
-    · cases h
-    · cases h
+    cases tgt <;> dsimp only [normInstr] at h
+    case int64 => simp only [Option.some.injEq] at h; subst h; rfl
+    all_goals cases h
   | _ =>
-    simp only [normInstr, bind, Option.bind] at h
+    dsimp only [normInstr, bind, Option.bind] at h
     repeat (first
       | contradiction
       | (cases h; rfl)
@@ -840,43 +836,50 @@ public theorem evalConstInt_interp [Labels] (p : Std.Rco Int64) :
     ∀ {c : ConstExpr} {v : Int}, evalConstInt c = .ok v →
       c.interp! p = Int64.ofInt v
   | .int64 i, _, h => by
-    simp only [evalConstInt, Except.ok.injEq] at h
+    dsimp only [evalConstInt] at h
+    simp only [Except.ok.injEq] at h
     subst h
     exact (int64_ofInt_toInt i).symm
   | .add a b, v, h => by
-    simp only [evalConstInt, bind, Except.bind] at h
+    dsimp only [evalConstInt, bind, Except.bind] at h
     cases ha : evalConstInt a with
-    | error _ => simp [ha] at h
+    | error _ => rw [ha] at h; cases h
     | ok va =>
       cases hb : evalConstInt b with
-      | error _ => simp [ha, hb] at h
+      | error _ => rw [ha, hb] at h; cases h
       | ok vb =>
-        simp only [ha, hb, Except.ok.injEq] at h
+        rw [ha, hb] at h; dsimp only at h
+        simp only [Except.ok.injEq] at h
         subst h
-        simp only [ConstExpr.interp!, evalConstInt_interp p ha, evalConstInt_interp p hb]
+        dsimp only [ConstExpr.interp!]
+        rw [evalConstInt_interp p ha, evalConstInt_interp p hb]
         apply int64_eq_of_toBitVec_eq
         simp [Int64.toBitVec_add, Int64.toBitVec_ofInt, bv64_ofInt_add]
   | .sub a b, v, h => by
-    simp only [evalConstInt, bind, Except.bind] at h
+    dsimp only [evalConstInt, bind, Except.bind] at h
     cases ha : evalConstInt a with
-    | error _ => simp [ha] at h
+    | error _ => rw [ha] at h; cases h
     | ok va =>
       cases hb : evalConstInt b with
-      | error _ => simp [ha, hb] at h
+      | error _ => rw [ha, hb] at h; cases h
       | ok vb =>
-        simp only [ha, hb, Except.ok.injEq] at h
+        rw [ha, hb] at h; dsimp only at h
+        simp only [Except.ok.injEq] at h
         subst h
-        simp only [ConstExpr.interp!, evalConstInt_interp p ha, evalConstInt_interp p hb]
+        dsimp only [ConstExpr.interp!]
+        rw [evalConstInt_interp p ha, evalConstInt_interp p hb]
         apply int64_eq_of_toBitVec_eq
         simp [Int64.toBitVec_sub, Int64.toBitVec_ofInt, bv64_ofInt_sub]
   | .lo12 e, v, h => by
-    simp only [evalConstInt, bind, Except.bind] at h
+    dsimp only [evalConstInt, bind, Except.bind] at h
     cases he : evalConstInt e with
-    | error _ => simp [he] at h
+    | error _ => rw [he] at h; cases h
     | ok ve =>
-      simp only [he, Except.ok.injEq] at h
+      rw [he] at h; dsimp only at h
+      simp only [Except.ok.injEq] at h
       subst h
-      simp only [ConstExpr.interp!, evalConstInt_interp p he]
+      dsimp only [ConstExpr.interp!]
+      rw [evalConstInt_interp p he]
       have hbv : BitVec.ofInt 64 (Int64.ofInt ve).toInt = BitVec.ofInt 64 ve := by
         have h1 : (Int64.ofInt ve).toBitVec = BitVec.ofInt 64 ve := Int64.toBitVec_ofInt ve
         have h2 : BitVec.ofInt 64 (Int64.ofInt ve).toInt = (Int64.ofInt ve).toBitVec := by
@@ -887,7 +890,7 @@ public theorem evalConstInt_interp [Labels] (p : Std.Rco Int64) :
       apply int64_eq_of_toBitVec_eq
       simp [Int64.toBitVec_ofInt]
   | .label _, _, h | .before_current_instruction, _, h | .after_current_instruction, _, h
-  | .pg_hi21 _, _, h => by simp [evalConstInt] at h
+  | .pg_hi21 _, _, h => by dsimp only [evalConstInt] at h; cases h
 
 private theorem bv_ofInt_toInt_int64_ofInt (w : Nat) (v : Int)
     (hw : w = 32 ∨ w = 64) :
@@ -912,12 +915,13 @@ private theorem normBranchTarget_of_matches {bits raw pcOff off : Nat}
       some (.int64 (Int64.ofInt (signedWordDelta bits raw))) := by
   cases tgt with
   | int64 i =>
-    simp only [pcRelTargetMatches] at h
-    simp only [normBranchTarget, Option.some.injEq, ConstExpr.int64.injEq]
+    dsimp only [pcRelTargetMatches] at h
+    dsimp only [normBranchTarget]
+    simp only [Option.some.injEq, ConstExpr.int64.injEq]
     rw [h, int64_ofInt_toInt]
   | label l =>
     rcases h with ⟨tgtPc, hlab, hdelta⟩
-    simp only [normBranchTarget]
+    dsimp only [normBranchTarget]
     have hlab' : labelsNat l = some tgtPc := hlab
     rw [hlab']
     simp only [Option.map_some, Option.some.injEq, ConstExpr.int64.injEq]
@@ -961,7 +965,9 @@ private theorem normAddSubE_of_matches {immOp extOp : ArmXmlOp} {w : RegWidth}
     rcases im with ⟨imm, shift⟩
     rcases hm with ⟨hop, hsh, v, hev, hveq⟩
     refine Or.inl ⟨hop, shift, ?_, by rw [hsh, decImmShift_immShiftCode]⟩
-    simp only [normExtOrImmReg, normConstExpr, hev, hveq, int64_ofInt_natCast]
+    dsimp only [normExtOrImmReg, normConstExpr]
+    rw [hev]; dsimp only
+    rw [hveq, int64_ofInt_natCast]
     rfl
   | ext er =>
     rcases er with ⟨reg, ext⟩
@@ -975,7 +981,8 @@ private theorem normAddSubE_of_matches {immOp extOp : ArmXmlOp} {w : RegWidth}
     have ht : decExtendType (dec.vals.fget .option) = etype := by
       rw [hopt, decExtendType_extendTypeCode]
     refine Or.inr ⟨hop, ?_, eamt, ha⟩
-    simp only [normExtOrImmReg, Option.some.injEq]
+    dsimp only [normExtOrImmReg]
+    simp only [Option.some.injEq]
     have hreg : (⟨expectedExtRegWidth w etype, decRegOrZr (expectedExtRegWidth w etype)
         (dec.vals.fget .rm)⟩ : RegOrZrW) = ⟨expectedExtRegWidth w etype, rreg⟩ := by
       congr 1
@@ -988,7 +995,8 @@ private theorem decLogImmConst_of_matches {w : RegWidth} {dec : ArmXmlDecoded} {
     (hw : dec.width = w) (h : logImmMatches w dec c) :
     normLogImmExpr w c = decLogImmConst dec := by
   rcases h with ⟨v, hev, hdb⟩
-  simp only [normLogImmExpr, hev, decLogImmConst, hw]
+  dsimp only [normLogImmExpr, decLogImmConst]
+  rw [hev, hw]; dsimp only
   cases w <;> (dsimp only at hdb ⊢; rw [hdb]; rfl)
 
 private theorem normAddrExpr_memPos_of_matches {scale : Nat} {dec : ArmXmlDecoded} {a : AddrExpr}
@@ -1000,8 +1008,10 @@ private theorem normAddrExpr_memPos_of_matches {scale : Nat} {dec : ArmXmlDecode
   rcases a with ⟨base, off⟩
   rcases h with ⟨hrn, imm, offV, hoff, hev, hveq⟩
   subst hoff
-  simp only [normAddrExpr, normConstExpr, hev, hveq, int64_ofInt_natCast, bind, Option.bind,
-    Option.some.injEq]
+  dsimp only [normAddrExpr, normConstExpr, bind, Option.bind]
+  rw [hev]; dsimp only
+  rw [hveq, int64_ofInt_natCast]
+  simp only [Option.some.injEq]
   congr 1
   rw [hrn, decRegOrSp_regSpCode]
 
@@ -1029,7 +1039,8 @@ private theorem normAddrExpr_memReg_of_matches {scale : Nat} {dec : ArmXmlDecode
   have ha : decMemExtendAmt scale (dec.vals.fget .sBit) = some eamt :=
     decMemExtendAmt_of_matches hsbit
   refine ⟨etype, eamt, ht, ha, ?_⟩
-  simp only [normAddrExpr, Option.some.injEq]
+  dsimp only [normAddrExpr]
+  simp only [Option.some.injEq]
   congr 1
   · rw [hrn, decRegOrSp_regSpCode]
   · congr 1; congr 1; congr 1
@@ -1058,7 +1069,9 @@ private theorem normPairMem_of_matches {isLoad : Bool} {offOp preOp postOp : Arm
     by rw [hrt1, decRegOrZr_regZrCode], by rw [hrt2, decRegOrZr_regZrCode], ?_⟩
   rcases a with ⟨base, off⟩
   subst hoff
-  simp only [normAddrExpr, normConstExpr, hev, hveq, bind, Option.bind, Option.some.injEq]
+  dsimp only [normAddrExpr, normConstExpr, bind, Option.bind]
+  rw [hev, hveq]; dsimp only
+  simp only [Option.some.injEq]
   congr 1
   rw [hrn, decRegOrSp_regSpCode]
 
@@ -1154,16 +1167,17 @@ private theorem normInstr_eq_of_addSubE {dec : ArmXmlDecoded} {w : RegWidth}
       unfold normInstr decodeToKrakenWith
       dsimp only
       rw [hop, hnorm]
-      simp only [bind, Option.bind, decAddSubImmOp, hrd, hrn, hsh,
-        decRegOrSp_regSpCode, decRegOrZr_regZrCode, Option.isSome_some, and_self]
+      dsimp only [bind, Option.bind, decAddSubImmOp]
+      simp only [hrd, hrn, hsh, decRegOrSp_regSpCode, decRegOrZr_regZrCode,
+        Option.isSome_some, and_self]
     · dsimp only at hw hrd hrn hop hnorm ha
       subst hw
       unfold normInstr decodeToKrakenWith
       dsimp only
       rw [hop, hnorm, ha]
-      simp only [bind, Option.bind, decAddSubImmOp, hrd, hrn,
-        decRegOrSp_regSpCode, decRegOrZr_regZrCode, Option.getD_some,
-        Option.isSome_some, and_self]
+      dsimp only [bind, Option.bind, decAddSubImmOp]
+      simp only [hrd, hrn, decRegOrSp_regSpCode, decRegOrZr_regZrCode,
+        Option.getD_some, Option.isSome_some, and_self]
 
 private theorem w32_beq : (RegWidth.W32 == RegWidth.W32) = true := rfl
 private theorem w64_beq : (RegWidth.W64 == RegWidth.W64) = true := rfl
@@ -1193,8 +1207,9 @@ private theorem normInstr_eq_of_memUnscaled {dec : ArmXmlDecoded} {w : RegWidth}
     dsimp only
     rw [hop]; dsimp only
     rw [hnorm]
-    simp only [bind, Option.bind, decMemUnscaled, hrt, decRegOrZr_regZrCode,
-      w32_beq, w64_beq, Option.isSome_some, and_self, ite_true]
+    dsimp only [bind, Option.bind, decMemUnscaled]
+    simp only [hrt, decRegOrZr_regZrCode, w32_beq, w64_beq,
+      Option.isSome_some, and_self, ite_true]
 
 private theorem shiftType_bne_ror : ∀ {s : ShiftType}, s ≠ .ROR → (s != .ROR) = true
   | .LSL, _ => rfl
@@ -1228,15 +1243,17 @@ private theorem normInstr_eq_of_memScalar {dec : ArmXmlDecoded} {w : RegWidth}
       dsimp only
       rw [hop]; dsimp only
       rw [hnorm]
-      simp only [bind, Option.bind, scaleOfScalarMemOp, decMemScalar, hrt,
-        decRegOrZr_regZrCode, w32_beq, w64_beq, ↓reduceIte, Option.isSome_some, and_self]
+      dsimp only [bind, Option.bind, scaleOfScalarMemOp, decMemScalar]
+      simp only [hrt, decRegOrZr_regZrCode, w32_beq, w64_beq, ↓reduceIte,
+        Option.isSome_some, and_self]
     · dsimp only at hw hrt hop ht ha hnorm
       subst hw
       unfold normInstr decodeToKrakenWith
       dsimp only
       rw [hop]; dsimp only
-      simp only [bind, Option.bind, scaleOfScalarMemOp, decMemScalar, hnorm, ht, ha, hrt,
-        decRegOrZr_regZrCode, w32_beq, w64_beq, ↓reduceIte, Option.isSome_some, and_self]
+      dsimp only [bind, Option.bind, scaleOfScalarMemOp, decMemScalar]
+      simp only [hnorm, ht, ha, hrt, decRegOrZr_regZrCode, w32_beq, w64_beq,
+        ↓reduceIte, Option.isSome_some, and_self]
 
 /-- Every instruction satisfying `ArmMatchesKraken` (with `noLitAddrInstr`) normalizes to the
 canonical output of `decodeToKrakenWith readPool dec`, provided `readPool` agrees with `poolAddr`
@@ -1282,7 +1299,9 @@ public theorem normInstr_eq_decodeToKrakenWith
     rcases hm with ⟨hop, hw, hrd, hhw, v, hev, hveq⟩
     dsimp only at hop hw hrd hhw; subst hw
     unfold normInstr decodeToKrakenWith; dsimp only; rw [hop]
-    simp only [bind, Option.bind, normConstExpr, hev, hveq, int64_ofInt_natCast, hrd, hhw,
+    dsimp only [bind, Option.bind, normConstExpr]
+    rw [hev, hveq]; dsimp only
+    simp only [int64_ofInt_natCast, hrd, hhw,
       decRegOrZr_regZrCode, decMovShift_movShiftCode, Option.isSome_some, and_self]
   | SBFM rd rn immr imms | UBFM rd rn immr imms =>
     rcases hm with ⟨hop, hw, hrd, hrn, himmr, himms, hlt1, hlt2⟩
@@ -1305,7 +1324,7 @@ public theorem normInstr_eq_decodeToKrakenWith
       | label l =>
         rcases htgt with ⟨tgtPc, hlab, hdelta⟩
         dsimp only at hdelta
-        simp only [normBranchTarget]
+        dsimp only [normBranchTarget]
         have hlab' : labelsNat l = some tgtPc := hlab
         rw [hlab']
         simp only [Option.map_some, Option.some.injEq, ConstExpr.int64.injEq]
@@ -1323,7 +1342,7 @@ public theorem normInstr_eq_decodeToKrakenWith
         rw [Int64.toBitVec_ofInt, Int64.toBitVec_ofInt]
         exact heq
       | int64 i =>
-        simp only [normBranchTarget]
+        dsimp only [normBranchTarget]
         congr 1; congr 1
         have heq : signedAdrDelta (vals.fget .immhi) (vals.fget .immlo) = i.toInt := htgt
         rw [heq]; exact (int64_ofInt_toInt i).symm
@@ -1334,7 +1353,7 @@ public theorem normInstr_eq_decodeToKrakenWith
     rcases hm with ⟨hop, _, hrd, htgt⟩
     dsimp only at hop hrd
     cases tgt with
-    | label _ => simp [noLitAddrInstr] at hno
+    | label _ => dsimp only [noLitAddrInstr] at hno; cases hno
     | int64 i =>
       have heq : signedAdrDelta (vals.fget .immhi) (vals.fget .immlo) * 4096 = i.toInt := htgt
       unfold normInstr decodeToKrakenWith; dsimp only; rw [hop]
@@ -1381,15 +1400,16 @@ public theorem normInstr_eq_decodeToKrakenWith
     | addr a => exact normInstr_eq_of_memScalar (poolAddr := poolAddr) hm (Or.inl ⟨rt, a, rfl⟩)
     | lit l =>
       cases l with
-      | addr _ => simp [noLitAddrInstr] at hno
+      | addr _ => dsimp only [noLitAddrInstr] at hno; cases hno
       | pool lp =>
         rcases hm with ⟨hop, hw, hrt, v, hev, addr, hpa, hpc⟩
         dsimp only at hop hw hrt hpc
         have hrp := hpool (UInt64.ofBitVec (BitVec.ofInt 64 v)) addr hpa hpc
         subst hw
         unfold normInstr decodeToKrakenWith; dsimp only; rw [hop]
-        simp only [bind, Option.bind, normLiteral, hev, hrp, hrt, decRegOrZr_regZrCode,
-          Option.isSome_some, and_self]
+        dsimp only [bind, Option.bind, normLiteral]
+        rw [hev]; dsimp only
+        simp only [hrp, hrt, decRegOrZr_regZrCode, Option.isSome_some, and_self]
   | STR rt a =>
     exact normInstr_eq_of_memScalar (poolAddr := poolAddr) hm (Or.inr (Or.inl ⟨rt, a, rfl⟩))
   | LDP rt1 rt2 a =>
@@ -1399,8 +1419,9 @@ public theorem normInstr_eq_decodeToKrakenWith
     cases idx with
     | none =>
       unfold normInstr decodeToKrakenWith; dsimp only; rw [hop]
-      simp only [pairMemOpForIndex, bind, Option.bind, hne, Bool.false_eq_true, ↓reduceIte,
-        hrt1, hrt2, hnorm, Option.isSome_some, and_self]
+      dsimp only [pairMemOpForIndex, bind, Option.bind]
+      simp only [hne, Bool.false_eq_true, ↓reduceIte, hrt1, hrt2, hnorm,
+        Option.isSome_some, and_self]
     | some i =>
       have hwbF : (vals.fget .rn != 31 &&
           (vals.fget .rt == vals.fget .rn || vals.fget .rt2 == vals.fget .rn)) = false := by
@@ -1410,16 +1431,17 @@ public theorem normInstr_eq_decodeToKrakenWith
           simp [beq_false_of_ne h1, beq_false_of_ne h2]
       cases i <;> (
         unfold normInstr decodeToKrakenWith; dsimp only; rw [hop]
-        simp only [pairMemOpForIndex, bind, Option.bind, hne, hwbF, Bool.or_false,
-          Bool.false_eq_true, ↓reduceIte, hrt1, hrt2, hnorm, Option.isSome_some, and_self])
+        dsimp only [pairMemOpForIndex, bind, Option.bind]
+        simp only [hne, hwbF, Bool.or_false, Bool.false_eq_true, ↓reduceIte,
+          hrt1, hrt2, hnorm, Option.isSome_some, and_self])
   | STP rt1 rt2 a =>
     rcases normPairMem_of_matches hm with ⟨idx, hop, hw, _, hwb, hrt1, hrt2, hnorm⟩
     dsimp only at hop hw hwb hrt1 hrt2; subst hw
     cases idx with
     | none =>
       unfold normInstr decodeToKrakenWith; dsimp only; rw [hop]
-      simp only [pairMemOpForIndex, bind, Option.bind, hrt1, hrt2, hnorm, Option.isSome_some,
-        and_self]
+      dsimp only [pairMemOpForIndex, bind, Option.bind]
+      simp only [hrt1, hrt2, hnorm, Option.isSome_some, and_self]
     | some i =>
       have hwbF : (vals.fget .rn != 31 &&
           (vals.fget .rt == vals.fget .rn || vals.fget .rt2 == vals.fget .rn)) = false := by
@@ -1429,8 +1451,9 @@ public theorem normInstr_eq_decodeToKrakenWith
           simp [beq_false_of_ne h1, beq_false_of_ne h2]
       cases i <;> (
         unfold normInstr decodeToKrakenWith; dsimp only; rw [hop]
-        simp only [pairMemOpForIndex, bind, Option.bind, hwbF, Bool.false_eq_true, ↓reduceIte,
-          hrt1, hrt2, hnorm, Option.isSome_some, and_self])
+        dsimp only [pairMemOpForIndex, bind, Option.bind]
+        simp only [hwbF, Bool.false_eq_true, ↓reduceIte, hrt1, hrt2, hnorm,
+          Option.isSome_some, and_self])
   | LDRB rt a =>
     exact normInstr_eq_of_memScalar (poolAddr := poolAddr) hm
       (Or.inr (Or.inr (Or.inl ⟨rfl, rt, a, rfl⟩)))
@@ -1456,26 +1479,30 @@ public theorem normInstr_eq_decodeToKrakenWith
         (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rt, a, rfl⟩))))))))
     | lit l =>
       cases l with
-      | addr _ => simp [noLitAddrInstr] at hno
+      | addr _ => dsimp only [noLitAddrInstr] at hno; cases hno
       | pool lp =>
         rcases hm with ⟨hop, hw, hrt, v, hev, addr, hpa, hpc⟩
         dsimp only at hop hw hrt hpc
         have hrp := hpool (UInt64.ofBitVec (BitVec.ofInt 64 v)) addr hpa hpc
         subst hw
         unfold normInstr decodeToKrakenWith; dsimp only; rw [hop]
-        simp only [bind, Option.bind, normLiteral, hev, hrp, hrt, decRegOrZr_regZrCode,
-          w64_beq, ↓reduceIte, Option.isSome_some, and_self]
+        dsimp only [bind, Option.bind, normLiteral]
+        rw [hev]; dsimp only
+        simp only [hrp, hrt, decRegOrZr_regZrCode, w64_beq, ↓reduceIte,
+          Option.isSome_some, and_self]
   | ADD_s rd rn sr | ADDS_s rd rn sr | SUB_s rd rn sr | SUBS_s rd rn sr =>
     rcases shiftReg_of_matches hm with ⟨hop, hw, hror, himm6, hrd, hrn, hsr⟩
     dsimp only at hop hw hror himm6 hrd hrn hsr; subst hw
     have hne : (decShiftType (vals.fget .shift) != .ROR) = true := shiftType_bne_ror (hror rfl)
     unfold normInstr decodeToKrakenWith; dsimp only; rw [hop]
-    simp only [decShiftOp, hne, himm6, hrd, hrn, hsr, ↓reduceIte, Option.isSome_some, and_self]
+    dsimp only [decShiftOp]
+    simp only [hne, himm6, hrd, hrn, hsr, ↓reduceIte, Option.isSome_some, and_self]
   | AND_s rd rn sr | ORR_s rd rn sr | ORN_s rd rn sr | EOR_s rd rn sr | ANDS_s rd rn sr =>
     rcases shiftReg_of_matches hm with ⟨hop, hw, _, himm6, hrd, hrn, hsr⟩
     dsimp only at hop hw himm6 hrd hrn hsr; subst hw
     unfold normInstr decodeToKrakenWith; dsimp only; rw [hop]
-    simp only [decShiftOp, himm6, hrd, hrn, hsr, ↓reduceIte, Option.isSome_some, and_self]
+    dsimp only [decShiftOp]
+    simp only [himm6, hrd, hrn, hsr, ↓reduceIte, Option.isSome_some, and_self]
   | ADCS rd rn rm | SBCS rd rn rm
   | UDIV rd rn rm | SDIV rd rn rm | LSLV rd rn rm | LSRV rd rn rm | ASRV rd rn rm
   | RORV rd rn rm =>
@@ -1530,13 +1557,18 @@ public theorem normInstr_eq_decodeToKrakenWith
       unfold normInstr decodeToKrakenWith; dsimp only; rw [hop]; dsimp only
       rw [hnorm]
       cases prfop <;>
-        simp [bind, Option.bind, scaleOfScalarMemOp, decMemScalar, decPrefetchOp,
-          prefetchOpCode, w64_beq, hrt]
+        (dsimp only [bind, Option.bind, scaleOfScalarMemOp, decMemScalar, prefetchOpCode]
+         rw [hrt, w64_beq]
+         dsimp only [decPrefetchOp]
+         exact ⟨rfl, rfl⟩)
     · dsimp only at hw hrt hop ht ha hnorm; subst hw
       unfold normInstr decodeToKrakenWith; dsimp only; rw [hop]; dsimp only
       cases prfop <;>
-        simp [bind, Option.bind, scaleOfScalarMemOp, decMemScalar, decPrefetchOp,
-          prefetchOpCode, w64_beq, hnorm, ht, ha, hrt]
+        (dsimp only [bind, Option.bind, scaleOfScalarMemOp, decMemScalar, prefetchOpCode]
+         rw [ht, ha, hrt, w64_beq]
+         dsimp only [bind, Option.bind, decPrefetchOp]
+         rw [hnorm]
+         exact ⟨rfl, rfl⟩)
   | LDUR rt u =>
     exact normInstr_eq_of_memUnscaled (poolAddr := poolAddr) hm (Or.inl ⟨rt, u, rfl⟩)
   | STUR rt u =>

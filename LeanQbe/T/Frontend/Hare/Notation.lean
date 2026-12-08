@@ -109,6 +109,20 @@ abbrev call3 {a b c r : HareTy} (f : F [a, b, c] r) (x : Expr V L F retTy a)
     (y : Expr V L F retTy b) (z : Expr V L F retTy c) : Expr V L F retTy r :=
   .call f (.cons x (.cons y (.cons z .nil)))
 
+/-! ## Recursive Module Helpers -/
+
+abbrev letRec {exports : List FnSig} {as : List HareTy} {r : HareTy} (name : String)
+    (body : F as r → Tup V as → Expr V L F r r)
+    (rest : F as r → Module V L F exports) : Module V L F exports :=
+  Module.letRec name body rest
+
+abbrev letRec2 {exports : List FnSig} {as₁ as₂ : List HareTy} {r₁ r₂ : HareTy}
+    (name₁ name₂ : String)
+    (body₁ : F as₁ r₁ → F as₂ r₂ → Tup V as₁ → Expr V L F r₁ r₁)
+    (body₂ : F as₁ r₁ → F as₂ r₂ → Tup V as₂ → Expr V L F r₂ r₂)
+    (rest : F as₁ r₁ → F as₂ r₂ → Module V L F exports) : Module V L F exports :=
+  Module.letRec2 name₁ name₂ body₁ body₂ rest
+
 end
 
 end Builders
@@ -147,6 +161,9 @@ scoped macro "blockₕ " lbl:ident " => " body:term : term =>
 
 scoped macro "ifₕ " c:term " thenₕ " t:term " elseₕ " e:term : term =>
   `(Expr.if_ $c $t $e)
+
+scoped macro "letrecₕ " f:ident " (" nm:term ") " xs:term " => " body:term "; " rest:term : term =>
+  `(Module.letRec $nm (fun $f $xs => $body) (fun $f => $rest))
 
 end Notation
 

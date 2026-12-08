@@ -6,24 +6,23 @@ module
 
 public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_cpow2
 public import LeanQbe.T.Examples.Arisca.Src.Header
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.Arith
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
-meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
-import LeanQbe.T.Logic.C0StepAttr
-meta import LeanQbe.T.Logic.C0StepAttr
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `ar_cpow2` (`Arisca.Proofs.Header.ar_cpow2`)
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Header
 
 open LeanQbe.T
-open LeanQbe.T.C0Step
 open LeanQbe.T.Examples.Arisca.Proofs.Lib
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.C0Grind LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca.Spec.Header
 open LeanQbe.T.Examples.Arisca.Src.Header
 
@@ -58,23 +57,24 @@ private theorem coeff128_pow2_hi (n : Nat) (e : BitVec 32) (hge64 : 64 ≤ e.toN
 public theorem ar_cpow2_wp (Γ : Env) :
     ∀ xs m Q X, arCpow2Spec xs m Q X → Func.wp Γ ar_cpow2_body xs m Q X := by
   rintro ⟨cx, e, ⟨⟩⟩ m Q X ⟨s, R, hmasks, hm, hQ⟩
-  ar_hsteps
-  · refine hQ _ _ ?_
-    have hlt : e.toNat < 64 := hc
-    have hlt128 : e.toNat < 128 := by omega
-    rw [coeff128_mask hmasks]
-    simp only [hlt128, ↓reduceIte]
-    exact coeff128_pow2_lo s.modW e hlt
-  · refine hQ _ _ ?_
-    have hge64 : 64 ≤ e.toNat := Nat.not_lt.mp (by simpa using ‹¬ e.toNat < BitVec.toNat 64›)
-    have hlt128 : e.toNat < 128 := hc
-    rw [coeff128_mask hmasks]
-    simp only [hlt128, ↓reduceIte]
-    exact coeff128_pow2_hi s.modW e hge64 hlt128
-  · refine hQ _ _ ?_
-    have hge128 : ¬ e.toNat < 128 := hc
-    rw [coeff128_mask hmasks]
-    simp only [hge128, ↓reduceIte]
-    exact coeff128_zero _
+  sym =>
+    fsteps
+    · ftactic =>
+        have hlt : e.toNat < 64 := by c0_grind
+        have hlt128 : e.toNat < 128 := by omega
+        rw [coeff128_mask hmasks]
+        simp only [hlt128, ↓reduceIte]
+        exact coeff128_pow2_lo s.modW e hlt
+    · ftactic =>
+        have hge64 : 64 ≤ e.toNat := by c0_grind
+        have hlt128 : e.toNat < 128 := by c0_grind
+        rw [coeff128_mask hmasks]
+        simp only [hlt128, ↓reduceIte]
+        exact coeff128_pow2_hi s.modW e hge64 hlt128
+    · ftactic =>
+        have hge128 : ¬ e.toNat < 128 := by c0_grind
+        rw [coeff128_mask hmasks]
+        simp only [hge128, ↓reduceIte]
+        exact coeff128_zero _
 
 end LeanQbe.T.Examples.Arisca.Proofs.Header

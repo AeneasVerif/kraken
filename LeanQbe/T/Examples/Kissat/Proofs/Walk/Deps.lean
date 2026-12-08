@@ -391,7 +391,7 @@ public theorem forwardFlushLargeEnterDenseSpec_of_spec {Γ : Env}
       ∀ (wlen' wu' nb' : BitVec 64) (vs' : ArrVals) (m' : Mem 64),
         let h' := collectFlushHdr h wlen' wu' nb'
         WalkHdrBounds h' → ArrLensOk h' walkEnterDenseArrs vs' →
-        (∀ a, a ∉ watchPushArrs → vs' a = vs a) →
+        (∀ a, a ∉ (.flags :: watchPushArrs) → vs' a = vs a) →
         BinOnlyWatchesInv F_cur h'.cur_vars.toNat h'.wlen.toNat vs'.watch_vec vs'.watch_stk →
         (Eq (h'.At hp) ⋆ ArrSet h' walkEnterDenseArrs vs' ⋆ R) m' →
         Q () m'
@@ -415,15 +415,17 @@ public theorem flushBinaryWatchesEnterDenseSpec_of_spec {Γ : Env}
   rintro ⟨⟩ _ vs' m' ⟨hcfg, hv_eq, hl_eq, ⟨wlen', wu', nb', rfl⟩, hwb', hlen_sub, hbin⟩ hm'
   dsimp only [Proofs.Collect.flushBinaryWatchesC, Proofs.Collect.flushBinaryWatchesImplC] at hm'
   let vsOut : ArrVals :=
-    ((vs.set .watch_vec vs'.watch_vec).set .watch_stk vs'.watch_stk).set .wsort vs'.wsort
+    (((vs.set .flags vs'.flags).set .watch_vec vs'.watch_vec).set .watch_stk vs'.watch_stk).set
+      .wsort vs'.wsort
   have hvs_eq : ArrVals.patch collectFlushArrs vs vs' = vsOut := by
     dsimp only [collectFlushArrs, ArrVals.patch, ArrVals.set, ArrVals.get, vsOut]
     rw [hv_eq, hl_eq]
   rw [hvs_eq] at hm'
-  have hun_w : ∀ a, a ∉ watchPushArrs → vsOut a = vs a := fun _ hn =>
+  have hun_w : ∀ a, a ∉ (.flags :: watchPushArrs) → vsOut a = vs a := fun _ hn =>
     (ArrVals.get_set_of_not_mem (a := .wsort) (by decide) hn).trans <|
     (ArrVals.get_set_of_not_mem (a := .watch_stk) (by decide) hn).trans <|
-      ArrVals.get_set_of_not_mem (a := .watch_vec) (by decide) hn
+    (ArrVals.get_set_of_not_mem (a := .watch_vec) (by decide) hn).trans <|
+      ArrVals.get_set_of_not_mem (a := .flags) (by decide) hn
   have hbd' : WalkHdrBounds (collectFlushHdr hdr wlen' wu' nb') :=
     { dense :=
         { max_vars_lt := hwb'.max_vars_lt, arena_cap_lt := hb.dense.arena_cap_lt

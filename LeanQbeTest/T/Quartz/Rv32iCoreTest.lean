@@ -86,20 +86,13 @@ open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Seq
 open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Backend
+open FraigDSL
 open LeanQbe.T.Examples.Quartz.Emit
 open LeanQbe.T.Examples.Quartz.Examples.Rv32iSpec
 open LeanQbe.T.Examples.Quartz.Examples.Rv32iAlu
 open LeanQbe.T.Examples.Quartz.Examples.Rv32iCore
 
 /-! ## 1. Structural Standard-Cell Verilog Round-Trip & End-to-End `QuartzCec` -/
-
-private def z (n : Nat) : List Nat := List.replicate n 0
-private def natRangeGo (cur : Nat) : Nat → List Nat
-  | 0 => [] | k + 1 => cur :: natRangeGo (cur + 1) k
-private def r (lo hi : Nat) : List Nat := if lo ≤ hi then natRangeGo lo (hi - lo + 1) else []
-private def fsS (c : Nat) (hs : List Nat) : FraigStep := .strash c hs
-private def fsE (t ref : Nat) (cs : List Nat) : FraigStep := .equivSat t (UInt32.ofNat ref) cs
-private def fsO (cs : List Nat) : FraigStep := .outputSat cs
 
 private def decSvSteps : List FraigStep := [
   fsS 153 (
@@ -847,6 +840,7 @@ private def checkSvOk {a b : QType} (needle : String) (fs : QFns Emit.Pp.QVar Em
 /-! ## 4. Kernel `#assert_std3` Axiom Audits (`<= std3`, `0` unsafe) -/
 
 -- `Rv32iSpec`
+#assert_std3 ofBool_bne_zero
 #assert_std3 aluOp_ofBv_toBv
 #assert_std3 branchOp_ofBv_toBv
 #assert_std3 branchOp_eval_bne

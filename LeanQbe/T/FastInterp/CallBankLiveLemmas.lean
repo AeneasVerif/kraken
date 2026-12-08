@@ -692,49 +692,49 @@ private theorem stepCold_live {P : Prog} {idx : Nat} (hg : ProgLiveGate P)
     refine ⟨rfl, rfl, by omega, by omega, ?_⟩
     rw [hoff]
     exact hag.set hsz' _ hinsA.1 hinsB.1 hhiA hhiB fun v hv hr' hne =>
-      hprop v hv hr' (by simp [isDefSlot, hne])
+      hprop v hv hr' (by dsimp only [isDefSlot]; exact beq_false_of_ne hne)
   case udiv0 =>
     rw [hget _ hwf.1.2 huse.1 hinsA.2.1 hinsB.2.1, hget _ hwf.2 huse.2 hinsA.2.2 hinsB.2.2]
     refine ⟨rfl, rfl, by omega, by omega, ?_⟩
     rw [hoff]
     exact hag.set hsz' _ hinsA.1 hinsB.1 hhiA hhiB fun v hv hr' hne =>
-      hprop v hv hr' (by simp [isDefSlot, hne])
+      hprop v hv hr' (by dsimp only [isDefSlot]; exact beq_false_of_ne hne)
   case sdiv0 =>
     rw [hget _ hwf.1.1.2 huse.1 hinsA.2.1 hinsB.2.1, hget _ hwf.1.2 huse.2 hinsA.2.2 hinsB.2.2]
     refine ⟨rfl, rfl, by omega, by omega, ?_⟩
     rw [hoff]
     exact hag.set hsz' _ hinsA.1 hinsB.1 hhiA hhiB fun v hv hr' hne =>
-      hprop v hv hr' (by simp [isDefSlot, hne])
+      hprop v hv hr' (by dsimp only [isDefSlot]; exact beq_false_of_ne hne)
   case udiv | urem =>
     rw [hget _ hwf.1.2 huse.1 hinsA.2.1 hinsB.2.1, hget _ hwf.2 huse.2 hinsA.2.2.1 hinsB.2.2.1]
     refine ⟨rfl, rfl, by omega, by omega, ?_⟩
     rw [hoff]
     exact hag.set hsz' _ hinsA.1 hinsB.1 hhiA hhiB fun v hv hr' hne =>
-      hprop v hv hr' (by simp [isDefSlot, hne])
+      hprop v hv hr' (by dsimp only [isDefSlot]; exact beq_false_of_ne hne)
   case sdiv | srem =>
     rw [hget _ hwf.1.1.2 huse.1 hinsA.2.1 hinsB.2.1, hget _ hwf.1.2 huse.2 hinsA.2.2.1 hinsB.2.2.1]
     refine ⟨rfl, rfl, by omega, by omega, ?_⟩
     rw [hoff]
     exact hag.set hsz' _ hinsA.1 hinsB.1 hhiA hhiB fun v hv hr' hne =>
-      hprop v hv hr' (by simp [isDefSlot, hne])
+      hprop v hv hr' (by dsimp only [isDefSlot]; exact beq_false_of_ne hne)
   case clz | ctz | bswap =>
     rw [hget _ hwf.1.2 huse hinsA.2 hinsB.2]
     refine ⟨rfl, rfl, by omega, by omega, ?_⟩
     rw [hoff]
     exact hag.set hsz' _ hinsA.1 hinsB.1 hhiA hhiB fun v hv hr' hne =>
-      hprop v hv hr' (by simp [isDefSlot, hne])
+      hprop v hv hr' (by dsimp only [isDefSlot]; exact beq_false_of_ne hne)
   case rotlI | rotrI =>
     rw [hget _ hwf.1.1.2 huse hinsA.2 hinsB.2]
     refine ⟨rfl, rfl, by omega, by omega, ?_⟩
     rw [hoff]
     exact hag.set hsz' _ hinsA.1 hinsB.1 hhiA hhiB fun v hv hr' hne =>
-      hprop v hv hr' (by simp [isDefSlot, hne])
+      hprop v hv hr' (by dsimp only [isDefSlot]; exact beq_false_of_ne hne)
   case popcnt =>
     rw [hget _ hwf.2 huse hinsA.2 hinsB.2]
     refine ⟨rfl, rfl, by omega, by omega, ?_⟩
     rw [hoff]
     exact hag.set hsz' _ hinsA.1 hinsB.1 hhiA hhiB fun v hv hr' hne =>
-      hprop v hv hr' (by simp [isDefSlot, hne])
+      hprop v hv hr' (by dsimp only [isDefSlot]; exact beq_false_of_ne hne)
 
 private theorem stepMem_live {P : Prog} {idx : Nat} (hg : ProgLiveGate P)
     (hidx : idx < P.fns.size) {k : Nat} (hk : k < P.fns[idx].codeLen.toNat)
@@ -777,7 +777,7 @@ private theorem stepMem_live {P : Prog} {idx : Nat} (hg : ProgLiveGate P)
     refine ⟨rfl, rfl, by omega, by omega, ?_⟩
     rw [hoff]
     exact hag.set hsz' _ hinsA.1 hinsB.1 hhiA hhiB fun v hv hr' hne =>
-      hprop v hv hr' (by simp [isDefSlot, hne])
+      hprop v hv hr' (by dsimp only [isDefSlot]; exact beq_false_of_ne hne)
   case ldBool =>
     have heq : (Frame.get hiB _ hinsB.2.1 hhiB).toUSize =
         (Frame.get hiA _ hinsA.2.1 hhiA).toUSize :=
@@ -786,7 +786,7 @@ private theorem stepMem_live {P : Prog} {idx : Nat} (hg : ProgLiveGate P)
     refine ⟨rfl, rfl, by omega, by omega, ?_⟩
     rw [hoff]
     exact hag.set hsz' _ hinsA.1 hinsB.1 hhiA hhiB fun v hv hr' hne =>
-      hprop v hv hr' (by simp [isDefSlot, hne])
+      hprop v hv hr' (by dsimp only [isDefSlot]; exact beq_false_of_ne hne)
   case ld2 =>
     have heq : (Frame.get hiB _ hinsB.2.1 hhiB).toUSize =
         (Frame.get hiA _ hinsA.2.1 hhiA).toUSize :=
@@ -795,7 +795,7 @@ private theorem stepMem_live {P : Prog} {idx : Nat} (hg : ProgLiveGate P)
     refine ⟨rfl, rfl, by omega, by omega, ?_⟩
     rw [hoff]
     exact hag.set hsz' _ hinsA.1 hinsB.1 hhiA hhiB fun v hv hr' hne =>
-      hprop v hv hr' (by simp [isDefSlot, hne])
+      hprop v hv hr' (by dsimp only [isDefSlot]; exact beq_false_of_ne hne)
   case ld4 =>
     have heq : (Frame.get hiB _ hinsB.2.1 hhiB).toUSize =
         (Frame.get hiA _ hinsA.2.1 hhiA).toUSize :=
@@ -804,7 +804,7 @@ private theorem stepMem_live {P : Prog} {idx : Nat} (hg : ProgLiveGate P)
     refine ⟨rfl, rfl, by omega, by omega, ?_⟩
     rw [hoff]
     exact hag.set hsz' _ hinsA.1 hinsB.1 hhiA hhiB fun v hv hr' hne =>
-      hprop v hv hr' (by simp [isDefSlot, hne])
+      hprop v hv hr' (by dsimp only [isDefSlot]; exact beq_false_of_ne hne)
   case ld8 =>
     have heq : (Frame.get hiB _ hinsB.2.1 hhiB).toUSize =
         (Frame.get hiA _ hinsA.2.1 hhiA).toUSize :=
@@ -813,7 +813,7 @@ private theorem stepMem_live {P : Prog} {idx : Nat} (hg : ProgLiveGate P)
     refine ⟨rfl, rfl, by omega, by omega, ?_⟩
     rw [hoff]
     exact hag.set hsz' _ hinsA.1 hinsB.1 hhiA hhiB fun v hv hr' hne =>
-      hprop v hv hr' (by simp [isDefSlot, hne])
+      hprop v hv hr' (by dsimp only [isDefSlot]; exact beq_false_of_ne hne)
   case ld8d d b disp m =>
     have heq : (Frame.get hiB b hinsB.2.1 hhiB + disp).toUSize =
         (Frame.get hiA b hinsA.2.1 hhiA + disp).toUSize := by
@@ -822,7 +822,7 @@ private theorem stepMem_live {P : Prog} {idx : Nat} (hg : ProgLiveGate P)
     refine ⟨rfl, rfl, by omega, by omega, ?_⟩
     rw [hoff]
     exact hag.set hsz' _ hinsA.1 hinsB.1 hhiA hhiB fun v hv hr' hne =>
-      hprop v hv hr' (by simp [isDefSlot, hne])
+      hprop v hv hr' (by dsimp only [isDefSlot]; exact beq_false_of_ne hne)
   case ld4x d b i disp m =>
     have heq : (Frame.get hiB b hinsB.2.1 hhiB +
         (Frame.get hiB i hinsB.2.2.1 hhiB <<< 2) + disp).toUSize =
@@ -834,7 +834,7 @@ private theorem stepMem_live {P : Prog} {idx : Nat} (hg : ProgLiveGate P)
     refine ⟨rfl, rfl, by omega, by omega, ?_⟩
     rw [hoff]
     exact hag.set hsz' _ hinsA.1 hinsB.1 hhiA hhiB fun v hv hr' hne =>
-      hprop v hv hr' (by simp [isDefSlot, hne])
+      hprop v hv hr' (by dsimp only [isDefSlot]; exact beq_false_of_ne hne)
   case ld1x d b i disp m =>
     have heq : (Frame.get hiB b hinsB.2.1 hhiB +
         Frame.get hiB i hinsB.2.2.1 hhiB + disp).toUSize =
@@ -846,7 +846,7 @@ private theorem stepMem_live {P : Prog} {idx : Nat} (hg : ProgLiveGate P)
     refine ⟨rfl, rfl, by omega, by omega, ?_⟩
     rw [hoff]
     exact hag.set hsz' _ hinsA.1 hinsB.1 hhiA hhiB fun v hv hr' hne =>
-      hprop v hv hr' (by simp [isDefSlot, hne])
+      hprop v hv hr' (by dsimp only [isDefSlot]; exact beq_false_of_ne hne)
   case st1 =>
     have heq : (Frame.get hiB _ hinsB.2.1 hhiB).toUSize =
         (Frame.get hiA _ hinsA.2.1 hhiA).toUSize :=
@@ -979,7 +979,7 @@ private theorem stepMem_live {P : Prog} {idx : Nat} (hg : ProgLiveGate P)
       rw [hmid_get v hv]
       by_cases hvi_eq : v = i.toNat
       · simp [hvi_eq]
-      · simp [hpropT v hv hr' (by simp [isDefSlot, hvi_eq])]
+      · simp [hpropT v hv hr' (by dsimp only [isDefSlot]; exact beq_false_of_ne hvi_eq)]
     · have hcmpB : ¬ Frame.get hiB i hb1 hhiB + 1 <
           Frame.get (Frame.set hiB i (Frame.get hiB i hb1 hhiB + 1) hb1 hhiB) lim hlimB
             (by rw [Frame.set_size]; exact hhiB) := by rw [hvlim, hvi]; exact hcmp
@@ -990,7 +990,7 @@ private theorem stepMem_live {P : Prog} {idx : Nat} (hg : ProgLiveGate P)
       rw [hmid_get v hv]
       by_cases hvi_eq : v = i.toNat
       · simp [hvi_eq]
-      · simp [hprop v hv hr' (by simp [isDefSlot, hvi_eq])]
+      · simp [hprop v hv hr' (by dsimp only [isDefSlot]; exact beq_false_of_ne hvi_eq)]
 
 private theorem stepSafeAux_nonCallRet_live {P : Prog} {idx : Nat} (hg : ProgLiveGate P)
     (hidx : idx < P.fns.size) {k : Nat} (hk : k < P.fns[idx].codeLen.toNat)
@@ -1037,7 +1037,7 @@ private theorem stepSafeAux_nonCallRet_live {P : Prog} {idx : Nat} (hg : ProgLiv
     refine ⟨rfl, rfl, by omega, by omega, ?_⟩
     rw [hoff]
     exact hag.set hsz' _ hinsA hinsB hhiA hhiB fun v hv hr' hne =>
-      hprop v hv hr' (by simp [isDefSlot, hne])
+      hprop v hv hr' (by dsimp only [isDefSlot]; exact beq_false_of_ne hne)
   case jnz c tgt | jeqI c _ tgt | jneI c _ tgt | jtst c _ tgt | jntst c _ tgt
      | jsgt8 c tgt | jslt8 c tgt =>
     dsimp only [LiveStepGoal, VM.stepSafeAux, Instr.wf, forEachUse] at hwf huse ⊢
@@ -1078,7 +1078,7 @@ private theorem stepSafeAux_nonCallRet_live {P : Prog} {idx : Nat} (hg : ProgLiv
     refine ⟨rfl, rfl, by omega, by omega, ?_⟩
     rw [hoff]
     exact hag.set hsz' _ hinsA.1 hinsB.1 hhiA hhiB fun v hv hr' hne =>
-      hprop v hv hr' (by simp [isDefSlot, hne])
+      hprop v hv hr' (by dsimp only [isDefSlot]; exact beq_false_of_ne hne)
   case shlI | lshrI | ashrI | sext =>
     dsimp only [LiveStepGoal, VM.stepSafeAux, Instr.wf, forEachUse] at hwf huse ⊢
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
@@ -1088,7 +1088,7 @@ private theorem stepSafeAux_nonCallRet_live {P : Prog} {idx : Nat} (hg : ProgLiv
     refine ⟨rfl, rfl, by omega, by omega, ?_⟩
     rw [hoff]
     exact hag.set hsz' _ hinsA.1 hinsB.1 hhiA hhiB fun v hv hr' hne =>
-      hprop v hv hr' (by simp [isDefSlot, hne])
+      hprop v hv hr' (by dsimp only [isDefSlot]; exact beq_false_of_ne hne)
   case cmpI =>
     dsimp only [LiveStepGoal, VM.stepSafeAux, Instr.wf, forEachUse] at hwf huse ⊢
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
@@ -1098,7 +1098,7 @@ private theorem stepSafeAux_nonCallRet_live {P : Prog} {idx : Nat} (hg : ProgLiv
     refine ⟨rfl, rfl, by omega, by omega, ?_⟩
     rw [hoff]
     exact hag.set hsz' _ hinsA.1 hinsB.1 hhiA hhiB fun v hv hr' hne =>
-      hprop v hv hr' (by simp [isDefSlot, hne])
+      hprop v hv hr' (by dsimp only [isDefSlot]; exact beq_false_of_ne hne)
   case addM | subM | mulM | and | or | xor =>
     dsimp only [LiveStepGoal, VM.stepSafeAux, Instr.wf, forEachUse] at hwf huse ⊢
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf huse
@@ -1108,7 +1108,7 @@ private theorem stepSafeAux_nonCallRet_live {P : Prog} {idx : Nat} (hg : ProgLiv
     refine ⟨rfl, rfl, by omega, by omega, ?_⟩
     rw [hoff]
     exact hag.set hsz' _ hinsA.1 hinsB.1 hhiA hhiB fun v hv hr' hne =>
-      hprop v hv hr' (by simp [isDefSlot, hne])
+      hprop v hv hr' (by dsimp only [isDefSlot]; exact beq_false_of_ne hne)
   case shlM | lshr =>
     dsimp only [LiveStepGoal, VM.stepSafeAux, Instr.wf, forEachUse] at hwf huse ⊢
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf huse
@@ -1118,7 +1118,7 @@ private theorem stepSafeAux_nonCallRet_live {P : Prog} {idx : Nat} (hg : ProgLiv
     refine ⟨rfl, rfl, by omega, by omega, ?_⟩
     rw [hoff]
     exact hag.set hsz' _ hinsA.1 hinsB.1 hhiA hhiB fun v hv hr' hne =>
-      hprop v hv hr' (by simp [isDefSlot, hne])
+      hprop v hv hr' (by dsimp only [isDefSlot]; exact beq_false_of_ne hne)
   case cmp =>
     dsimp only [LiveStepGoal, VM.stepSafeAux, Instr.wf, forEachUse] at hwf huse ⊢
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf huse
@@ -1129,7 +1129,7 @@ private theorem stepSafeAux_nonCallRet_live {P : Prog} {idx : Nat} (hg : ProgLiv
     refine ⟨rfl, rfl, by omega, by omega, ?_⟩
     rw [hoff]
     exact hag.set hsz' _ hinsA.1 hinsB.1 hhiA hhiB fun v hv hr' hne =>
-      hprop v hv hr' (by simp [isDefSlot, hne])
+      hprop v hv hr' (by dsimp only [isDefSlot]; exact beq_false_of_ne hne)
   case select =>
     dsimp only [LiveStepGoal, VM.stepSafeAux, Instr.wf, forEachUse] at hwf huse ⊢
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf huse
@@ -1141,7 +1141,7 @@ private theorem stepSafeAux_nonCallRet_live {P : Prog} {idx : Nat} (hg : ProgLiv
     refine ⟨rfl, rfl, by omega, by omega, ?_⟩
     rw [hoff]
     exact hag.set hsz' _ hinsA.1 hinsB.1 hhiA hhiB fun v hv hr' hne =>
-      hprop v hv hr' (by simp [isDefSlot, hne])
+      hprop v hv hr' (by dsimp only [isDefSlot]; exact beq_false_of_ne hne)
   case addc =>
     dsimp only [LiveStepGoal, VM.stepSafeAux, Instr.wf, forEachUse] at hwf huse ⊢
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf huse
@@ -1153,7 +1153,7 @@ private theorem stepSafeAux_nonCallRet_live {P : Prog} {idx : Nat} (hg : ProgLiv
     refine ⟨rfl, rfl, by omega, by omega, ?_⟩
     rw [hoff]
     exact liveAgree_set2 hag hsz' _ _ hinsA.1 hinsA.2.1 hinsB.1 hinsB.2.1 fun v hv hr' h0 h1 =>
-      hprop v hv hr' (by simp [isDefSlot, h0, h1])
+      hprop v hv hr' (by dsimp only [isDefSlot]; simp [h0, h1])
   case subb =>
     dsimp only [LiveStepGoal, VM.stepSafeAux, Instr.wf, forEachUse] at hwf huse ⊢
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf huse
@@ -1165,7 +1165,7 @@ private theorem stepSafeAux_nonCallRet_live {P : Prog} {idx : Nat} (hg : ProgLiv
     refine ⟨rfl, rfl, by omega, by omega, ?_⟩
     rw [hoff]
     exact liveAgree_set2 hag hsz' _ _ hinsA.1 hinsA.2.1 hinsB.1 hinsB.2.1 fun v hv hr' h0 h1 =>
-      hprop v hv hr' (by simp [isDefSlot, h0, h1])
+      hprop v hv hr' (by dsimp only [isDefSlot]; simp [h0, h1])
   case smulw =>
     dsimp only [LiveStepGoal, VM.stepSafeAux, Instr.wf, forEachUse] at hwf huse ⊢
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf huse
@@ -1176,7 +1176,7 @@ private theorem stepSafeAux_nonCallRet_live {P : Prog} {idx : Nat} (hg : ProgLiv
     refine ⟨rfl, rfl, by omega, by omega, ?_⟩
     rw [hoff]
     exact liveAgree_set2 hag hsz' _ _ hinsA.1 hinsA.2.1 hinsB.1 hinsB.2.1 fun v hv hr' h0 h1 =>
-      hprop v hv hr' (by simp [isDefSlot, h0, h1])
+      hprop v hv hr' (by dsimp only [isDefSlot]; simp [h0, h1])
   case umulw d0 d1 a b n m =>
     dsimp only [LiveStepGoal, VM.stepSafeAux, Instr.wf, forEachUse] at hwf huse ⊢
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf huse
@@ -1189,18 +1189,18 @@ private theorem stepSafeAux_nonCallRet_live {P : Prog} {idx : Nat} (hg : ProgLiv
       refine ⟨trivial, trivial, by omega, by omega, ?_⟩
       rw [hoff]
       exact liveAgree_set2 hag hsz' _ _ hinsA.1 hinsA.2.1 hinsB.1 hinsB.2.1 fun v hv hr' h0 h1 =>
-        hprop v hv hr' (by simp [isDefSlot, h0, h1])
+        hprop v hv hr' (by dsimp only [isDefSlot]; simp [h0, h1])
     · by_cases h32 : n ≤ 32
       · simp only [h64, h32, Bool.false_eq_true, ↓reduceIte]
         refine ⟨trivial, trivial, by omega, by omega, ?_⟩
         rw [hoff]
         exact liveAgree_set2 hag hsz' _ _ hinsA.1 hinsA.2.1 hinsB.1 hinsB.2.1 fun v hv hr' h0 h1 =>
-          hprop v hv hr' (by simp [isDefSlot, h0, h1])
+          hprop v hv hr' (by dsimp only [isDefSlot]; simp [h0, h1])
       · simp only [h64, h32, Bool.false_eq_true, ↓reduceIte]
         refine ⟨trivial, trivial, by omega, by omega, ?_⟩
         rw [hoff]
         exact liveAgree_set2 hag hsz' _ _ hinsA.1 hinsA.2.1 hinsB.1 hinsB.2.1 fun v hv hr' h0 h1 =>
-          hprop v hv hr' (by simp [isDefSlot, h0, h1])
+          hprop v hv hr' (by dsimp only [isDefSlot]; simp [h0, h1])
 
 /-! ## 4. Main Dirty-Frame Step Simulation & `BankHalts.of_safeHalts_live` -/
 
@@ -1262,7 +1262,7 @@ private theorem stepBankAux_preserves_live {P : Prog} (hg : ProgLiveGate P)
       simp only [Instr.wf, Array.getElem?_eq_getElem hfn_idx, Bool.and_eq_true,
         decide_eq_true_eq] at hwf_c
       have huse_c := huse_ins
-      simp only [forEachUse, Array.getElem?_eq_getElem hfn_idx] at huse_c
+      dsimp only [forEachUse] at huse_c; rw [Array.getElem?_eq_getElem hfn_idx] at huse_c
       have harg_live := (rangeAll_iff argBase.toNat callee.arity.toNat _).mp huse_c
       have hk1 : k + 1 < P.fns[idx].codeLen.toNat :=
         hg.nonTerm_next_lt hidx hk (by rw [← hins_eq]; rfl)
@@ -1297,8 +1297,9 @@ private theorem stepBankAux_preserves_live {P : Prog} (hg : ProgLiveGate P)
         refine LiveStackRel.cons idx hidx k hk1 rfl hpc1 rfl hrc_eq.symm hfn_rc hwf_c.2 hag
           (fun v hv hr' hout => hpost v hv hr' ?_) (hfn_rc ▸ hstk)
         rw [← hins_eq]
-        simp only [isDefSlot, Array.getElem?_eq_getElem hfn_idx, inRange,
-          Bool.and_eq_false_iff, decide_eq_false_iff_not]
+        dsimp only [isDefSlot]; rw [Array.getElem?_eq_getElem hfn_idx]
+        dsimp only [inRange]
+        simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]
         by_cases h1 : retBase.toNat ≤ v
         · exact Or.inr (fun h2 => hout ⟨h1, h2⟩)
         · exact Or.inl h1
@@ -1311,7 +1312,7 @@ private theorem stepBankAux_preserves_live {P : Prog} (hg : ProgLiveGate P)
       have hwf_r := hwf_ins
       simp only [Instr.wf, decide_eq_true_eq] at hwf_r
       have huse_r := huse_ins
-      simp only [forEachUse] at huse_r
+      dsimp only [forEachUse] at huse_r
       have hres_live := (rangeAll_iff resBase.toNat P.fns[idx].retCount.toNat _).mp huse_r
       generalize htsB : bank.toStack = tsB at hstk
       cases hstk with

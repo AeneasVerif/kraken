@@ -473,8 +473,7 @@ Returns `none` iff the up-front `O(1)` bounds check fails; otherwise returns
 
 /-- Execute a rotated do-while carry-chain loop (1 iteration at `i`, then `[i + 1, lim)`) with
 zero per-limb bounds checks. -/
-@[specialize 1 2 3]
-def runLimbKernelRot (op : CarryOp) (kA kB : LimbSrcKind)
+@[inline] def runLimbKernelRot (op : CarryOp) (kA kB : LimbSrcKind)
     (i lim c pA na pB nb pOut : UInt64) (mem : ByteArray) :
     Option (UInt64 × UInt64 × ByteArray) :=
   if hchk : checkLimbBoundsRot kA kB i lim pA na pB nb pOut mem then
@@ -532,61 +531,101 @@ def runLimbKernelRot (op : CarryOp) (kA kB : LimbSrcKind)
 and linear memory `mem` (avoiding `List UInt64` allocation for the `Pack64VM` macro-op wire).
 Returns `none` iff any required slot is out of bounds for `hi` or the up-front `O(1)` memory
 bounds check fails; otherwise returns `some (hi', mem')` with updated `sIdx` and `sCarry`. -/
+@[inline] def limbSlotByteOkU (hiSz sU : USize) : Bool :=
+  sU * 8 + 7 < hiSz
+
+public theorem limbSlotByteOkU_iff {hi : ByteArray} {s : Slot}
+    (hhi : hi.size < USize.size) :
+    limbSlotByteOkU hi.usize s.toUSize = true ↔ s.toNat * 8 + 7 < hi.size := by
+  have hsLt : s.toNat < 65536 := s.toNat_lt
+  have husz : 2 ^ 32 ≤ USize.size := USize.le_size
+  have hsU : s.toUSize.toNat = s.toNat := by simp
+  have h8 : (8 : USize).toNat = 8 := by
+    change (USize.ofNat 8).toNat = 8
+    rw [USize.toNat_ofNat', ← USize.size_eq_two_pow, Nat.mod_eq_of_lt (by omega)]
+  have h7 : (7 : USize).toNat = 7 := by
+    change (USize.ofNat 7).toNat = 7
+    rw [USize.toNat_ofNat', ← USize.size_eq_two_pow, Nat.mod_eq_of_lt (by omega)]
+  have hmul : (s.toUSize * 8).toNat = s.toNat * 8 := by
+    rw [USize.toNat_mul, h8, hsU, ← USize.size_eq_two_pow, Nat.mod_eq_of_lt (by omega)]
+  have hadd : (s.toUSize * 8 + 7).toNat = s.toNat * 8 + 7 := by
+    rw [USize.toNat_add, h7, hmul, ← USize.size_eq_two_pow, Nat.mod_eq_of_lt (by omega)]
+  have hhiU : hi.usize.toNat = hi.size := by
+    rw [ByteArray.usize, USize.toNat_ofNat', ← USize.size_eq_two_pow, Nat.mod_eq_of_lt hhi]
+  unfold limbSlotByteOkU
+  rw [decide_eq_true_iff, USize.lt_iff_toNat_lt, hadd, hhiU]
+
+@[always_inline] def decLimbSlotOk (hi : @& ByteArray) (s : Slot)
+    (hhi : hi.size < USize.size) : Decidable (s.toNat * 8 + 7 < hi.size) :=
+  match h : limbSlotByteOkU hi.usize s.toUSize with
+  | true => isTrue ((limbSlotByteOkU_iff hhi).mp h)
+  | false => isFalse (fun hok =>
+      Bool.noConfusion (h.symm.trans ((limbSlotByteOkU_iff hhi).mpr hok)))
+
 @[inline] def execLimbKernelHi (desc : LimbKernelDesc) (hi mem : ByteArray)
     (hhi : hi.size < USize.size) : Option (ByteArray × ByteArray) :=
-  let readSlot (s : Slot) : Option UInt64 :=
-    if hs : s.toNat * 8 + 7 < hi.size then some (Frame.get hi s hs hhi) else none
-  let readSrcPtr (src : LimbSrc) : Option (UInt64 × UInt64) :=
-    match src with
-    | .zero => some (0, 0)
-    | .uncond ptr =>
-      match readSlot ptr with
-      | some p => some (p, 0)
-      | none => none
-    | .cond ptr len =>
-      match readSlot ptr, readSlot len with
-      | some p, some l => some (p, l)
-      | _, _ => none
-  if hsIdx : desc.sIdx.toNat * 8 + 7 < hi.size then
-    if hsLim : desc.sLim.toNat * 8 + 7 < hi.size then
-      if hsCarry : desc.sCarry.toNat * 8 + 7 < hi.size then
-        if hsOut : desc.sOut.toNat * 8 + 7 < hi.size then
-          match readSrcPtr desc.srcA, readSrcPtr desc.srcB with
-          | some (pA, na), some (pB, nb) =>
-            let i0 := Frame.get hi desc.sIdx hsIdx hhi
-            let lim := Frame.get hi desc.sLim hsLim hhi
-            let c0 := Frame.get hi desc.sCarry hsCarry hhi
-            let pOut := Frame.get hi desc.sOut hsOut hhi
-            if desc.isRotated then
-              match runLimbKernelRot desc.op desc.srcA.kind desc.srcB.kind
-                  i0 lim c0 pA na pB nb pOut mem with
-              | none => none
-              | some (i', c', mem') =>
-                let hi1 := Frame.set hi desc.sIdx i' hsIdx hhi
-                have hsz1 : hi1.size = hi.size := Frame.set_size hi desc.sIdx i' hsIdx hhi
-                have hsCarry1 : Frame.SlotOk hi1 desc.sCarry := by
-                  unfold Frame.SlotOk; rw [hsz1]; exact hsCarry
-                let hi2 := Frame.set hi1 desc.sCarry c' hsCarry1 (hsz1 ▸ hhi)
-                some (hi2, mem')
-            else
-              match runLimbKernelRaw desc.op desc.srcA.kind desc.srcB.kind
-                  i0 lim c0 pA na pB nb pOut mem with
-              | none => none
-              | some (i', c', mem') =>
-                if i0 < lim then
-                  let hi1 := Frame.set hi desc.sIdx i' hsIdx hhi
-                  have hsz1 : hi1.size = hi.size := Frame.set_size hi desc.sIdx i' hsIdx hhi
-                  have hsCarry1 : Frame.SlotOk hi1 desc.sCarry := by
-                    unfold Frame.SlotOk; rw [hsz1]; exact hsCarry
-                  let hi2 := Frame.set hi1 desc.sCarry c' hsCarry1 (hsz1 ▸ hhi)
-                  some (hi2, mem')
+  @dite _ (desc.sIdx.toNat * 8 + 7 < hi.size) (decLimbSlotOk hi desc.sIdx hhi) (fun hsIdx =>
+    @dite _ (desc.sLim.toNat * 8 + 7 < hi.size) (decLimbSlotOk hi desc.sLim hhi) (fun hsLim =>
+      @dite _ (desc.sCarry.toNat * 8 + 7 < hi.size) (decLimbSlotOk hi desc.sCarry hhi)
+        (fun hsCarry =>
+          @dite _ (desc.sOut.toNat * 8 + 7 < hi.size) (decLimbSlotOk hi desc.sOut hhi)
+            (fun hsOut =>
+              let runCore (pA na pB nb : UInt64) : Option (ByteArray × ByteArray) :=
+                let i0 := Frame.get hi desc.sIdx hsIdx hhi
+                let lim := Frame.get hi desc.sLim hsLim hhi
+                let c0 := Frame.get hi desc.sCarry hsCarry hhi
+                let pOut := Frame.get hi desc.sOut hsOut hhi
+                if desc.isRotated then
+                  match runLimbKernelRot desc.op desc.srcA.kind desc.srcB.kind
+                      i0 lim c0 pA na pB nb pOut mem with
+                  | none => none
+                  | some (i', c', mem') =>
+                    let hi1 := Frame.set hi desc.sIdx i' hsIdx hhi
+                    have hsz1 : hi1.size = hi.size := Frame.set_size hi desc.sIdx i' hsIdx hhi
+                    have hsCarry1 : Frame.SlotOk hi1 desc.sCarry := by
+                      unfold Frame.SlotOk; rw [hsz1]; exact hsCarry
+                    let hi2 := Frame.set hi1 desc.sCarry c' hsCarry1 (hsz1 ▸ hhi)
+                    some (hi2, mem')
                 else
-                  some (hi, mem')
-          | _, _ => none
-        else none
-      else none
-    else none
-  else none
+                  match runLimbKernelRaw desc.op desc.srcA.kind desc.srcB.kind
+                      i0 lim c0 pA na pB nb pOut mem with
+                  | none => none
+                  | some (i', c', mem') =>
+                    if i0 < lim then
+                      let hi1 := Frame.set hi desc.sIdx i' hsIdx hhi
+                      have hsz1 : hi1.size = hi.size := Frame.set_size hi desc.sIdx i' hsIdx hhi
+                      have hsCarry1 : Frame.SlotOk hi1 desc.sCarry := by
+                        unfold Frame.SlotOk; rw [hsz1]; exact hsCarry
+                      let hi2 := Frame.set hi1 desc.sCarry c' hsCarry1 (hsz1 ▸ hhi)
+                      some (hi2, mem')
+                    else
+                      some (hi, mem')
+              let afterA (pA na : UInt64) : Option (ByteArray × ByteArray) :=
+                match desc.srcB with
+                | .zero => runCore pA na 0 0
+                | .uncond ptrB =>
+                  @dite _ (ptrB.toNat * 8 + 7 < hi.size) (decLimbSlotOk hi ptrB hhi)
+                    (fun hpB => runCore pA na (Frame.get hi ptrB hpB hhi) 0) (fun _ => none)
+                | .cond ptrB lenB =>
+                  @dite _ (ptrB.toNat * 8 + 7 < hi.size) (decLimbSlotOk hi ptrB hhi)
+                    (fun hpB =>
+                      @dite _ (lenB.toNat * 8 + 7 < hi.size) (decLimbSlotOk hi lenB hhi)
+                        (fun hlB =>
+                          runCore pA na (Frame.get hi ptrB hpB hhi) (Frame.get hi lenB hlB hhi))
+                        (fun _ => none)) (fun _ => none)
+              match desc.srcA with
+              | .zero => afterA 0 0
+              | .uncond ptrA =>
+                @dite _ (ptrA.toNat * 8 + 7 < hi.size) (decLimbSlotOk hi ptrA hhi)
+                  (fun hpA => afterA (Frame.get hi ptrA hpA hhi) 0) (fun _ => none)
+              | .cond ptrA lenA =>
+                @dite _ (ptrA.toNat * 8 + 7 < hi.size) (decLimbSlotOk hi ptrA hhi)
+                  (fun hpA =>
+                    @dite _ (lenA.toNat * 8 + 7 < hi.size) (decLimbSlotOk hi lenA hhi)
+                      (fun hlA =>
+                        afterA (Frame.get hi ptrA hpA hhi) (Frame.get hi lenA hlA hhi))
+                      (fun _ => none)) (fun _ => none))
+            (fun _ => none)) (fun _ => none)) (fun _ => none)) (fun _ => none)
 
 private theorem checkLimbBounds_mem_size (kA kB : LimbSrcKind) (i lim pA na pB nb pOut : UInt64)
     {m1 m2 : ByteArray} (hsz : m1.size = m2.size) :
@@ -708,60 +747,64 @@ private theorem runLimbKernelRotOk_eq {op : CarryOp} {kA kB : LimbSrcKind}
   match src with
   | .zero => some (0, 0)
   | .uncond ptr =>
-    if h : ptr.toNat * 8 + 7 < hi.size then some (Frame.get hi ptr h hhi, 0) else none
+    @dite _ (ptr.toNat * 8 + 7 < hi.size) (decLimbSlotOk hi ptr hhi)
+      (fun h => some (Frame.get hi ptr h hhi, 0)) (fun _ => none)
   | .cond ptr len =>
-    if hp : ptr.toNat * 8 + 7 < hi.size then
-      if hl : len.toNat * 8 + 7 < hi.size then
-        some (Frame.get hi ptr hp hhi, Frame.get hi len hl hhi)
-      else none
-    else none
+    @dite _ (ptr.toNat * 8 + 7 < hi.size) (decLimbSlotOk hi ptr hhi)
+      (fun hp =>
+        @dite _ (len.toNat * 8 + 7 < hi.size) (decLimbSlotOk hi len hhi)
+          (fun hl => some (Frame.get hi ptr hp hhi, Frame.get hi len hl hhi))
+          (fun _ => none)) (fun _ => none)
 
 /-- Execute a `LimbKernelDesc` directly on flat `ByteArray` `hi` and linear memory `mem`,
-threading `hi` and `mem` linearly (`KernelLinOut Unit`, zero COW clone and zero closure alloc). -/
+threading `hi` and `mem` linearly (`KernelLinOut Unit`, pure-`USize` slot checks, zero COW clone
+and zero closure alloc). -/
 @[noinline] def execLimbKernelHiLin (desc : @& LimbKernelDesc) (hi mem : ByteArray)
     (hhi : hi.size < USize.size) : KernelLinOut Unit :=
-  if hsIdx : desc.sIdx.toNat * 8 + 7 < hi.size then
-    if hsLim : desc.sLim.toNat * 8 + 7 < hi.size then
-      if hsCarry : desc.sCarry.toNat * 8 + 7 < hi.size then
-        if hsOut : desc.sOut.toNat * 8 + 7 < hi.size then
-          match limbReadSrcPtrHi hi hhi desc.srcA, limbReadSrcPtrHi hi hhi desc.srcB with
-          | some (pA, na), some (pB, nb) =>
-            let i0 := Frame.get hi desc.sIdx hsIdx hhi
-            let lim := Frame.get hi desc.sLim hsLim hhi
-            let c0 := Frame.get hi desc.sCarry hsCarry hhi
-            let pOut := Frame.get hi desc.sOut hsOut hhi
-            if desc.isRotated then
-              if hchk : checkLimbBoundsRot desc.srcA.kind desc.srcB.kind
-                  i0 lim pA na pB nb pOut mem then
-                let (i', c', mem') := runLimbKernelRotOk desc.op desc.srcA.kind desc.srcB.kind
-                  i0 lim c0 pA na pB nb pOut mem hchk
-                let hi1 := Frame.set hi desc.sIdx i' hsIdx hhi
-                have hsz1 : hi1.size = hi.size := Frame.set_size hi desc.sIdx i' hsIdx hhi
-                have hsCarry1 : Frame.SlotOk hi1 desc.sCarry := by
-                  unfold Frame.SlotOk; rw [hsz1]; exact hsCarry
-                let hi2 := Frame.set hi1 desc.sCarry c' hsCarry1 (hsz1 ▸ hhi)
-                .ok () hi2 mem'
-              else .fallback hi mem
-            else
-              if hchk : checkLimbBounds desc.srcA.kind desc.srcB.kind
-                  i0 lim pA na pB nb pOut mem then
-                let (i', c', mem') := runLimbKernelRawOk desc.op desc.srcA.kind desc.srcB.kind
-                  i0 lim c0 pA na pB nb pOut mem hchk
-                if i0 < lim then
-                  let hi1 := Frame.set hi desc.sIdx i' hsIdx hhi
-                  have hsz1 : hi1.size = hi.size := Frame.set_size hi desc.sIdx i' hsIdx hhi
-                  have hsCarry1 : Frame.SlotOk hi1 desc.sCarry := by
-                    unfold Frame.SlotOk; rw [hsz1]; exact hsCarry
-                  let hi2 := Frame.set hi1 desc.sCarry c' hsCarry1 (hsz1 ▸ hhi)
-                  .ok () hi2 mem'
+  @dite _ (desc.sIdx.toNat * 8 + 7 < hi.size) (decLimbSlotOk hi desc.sIdx hhi) (fun hsIdx =>
+    @dite _ (desc.sLim.toNat * 8 + 7 < hi.size) (decLimbSlotOk hi desc.sLim hhi) (fun hsLim =>
+      @dite _ (desc.sCarry.toNat * 8 + 7 < hi.size) (decLimbSlotOk hi desc.sCarry hhi)
+        (fun hsCarry =>
+          @dite _ (desc.sOut.toNat * 8 + 7 < hi.size) (decLimbSlotOk hi desc.sOut hhi)
+            (fun hsOut =>
+              match limbReadSrcPtrHi hi hhi desc.srcA, limbReadSrcPtrHi hi hhi desc.srcB with
+              | some (pA, na), some (pB, nb) =>
+                let i0 := Frame.get hi desc.sIdx hsIdx hhi
+                let lim := Frame.get hi desc.sLim hsLim hhi
+                let c0 := Frame.get hi desc.sCarry hsCarry hhi
+                let pOut := Frame.get hi desc.sOut hsOut hhi
+                if desc.isRotated then
+                  if hchk : checkLimbBoundsRot desc.srcA.kind desc.srcB.kind
+                      i0 lim pA na pB nb pOut mem then
+                    let (i', c', mem') := runLimbKernelRotOk desc.op desc.srcA.kind desc.srcB.kind
+                      i0 lim c0 pA na pB nb pOut mem hchk
+                    let hi1 := Frame.set hi desc.sIdx i' hsIdx hhi
+                    have hsz1 : hi1.size = hi.size := Frame.set_size hi desc.sIdx i' hsIdx hhi
+                    have hsCarry1 : Frame.SlotOk hi1 desc.sCarry := by
+                      unfold Frame.SlotOk; rw [hsz1]; exact hsCarry
+                    let hi2 := Frame.set hi1 desc.sCarry c' hsCarry1 (hsz1 ▸ hhi)
+                    .ok () hi2 mem'
+                  else .fallback hi mem
                 else
-                  .ok () hi mem'
-              else .fallback hi mem
-          | _, _ => .fallback hi mem
-        else .fallback hi mem
-      else .fallback hi mem
-    else .fallback hi mem
-  else .fallback hi mem
+                  if hchk : checkLimbBounds desc.srcA.kind desc.srcB.kind
+                      i0 lim pA na pB nb pOut mem then
+                    let (i', c', mem') := runLimbKernelRawOk desc.op desc.srcA.kind desc.srcB.kind
+                      i0 lim c0 pA na pB nb pOut mem hchk
+                    if i0 < lim then
+                      let hi1 := Frame.set hi desc.sIdx i' hsIdx hhi
+                      have hsz1 : hi1.size = hi.size := Frame.set_size hi desc.sIdx i' hsIdx hhi
+                      have hsCarry1 : Frame.SlotOk hi1 desc.sCarry := by
+                        unfold Frame.SlotOk; rw [hsz1]; exact hsCarry
+                      let hi2 := Frame.set hi1 desc.sCarry c' hsCarry1 (hsz1 ▸ hhi)
+                      .ok () hi2 mem'
+                    else
+                      .ok () hi mem'
+                  else .fallback hi mem
+              | _, _ => .fallback hi mem)
+            (fun _ => .fallback hi mem))
+        (fun _ => .fallback hi mem))
+      (fun _ => .fallback hi mem))
+    (fun _ => .fallback hi mem)
 
 public theorem execLimbKernelHiLin_fallback_eq {desc : LimbKernelDesc}
     {hi mem hi' mem' : ByteArray} {hhi : hi.size < USize.size}
@@ -921,18 +964,7 @@ private theorem execLimbKernelHiLin_stepB_ok {op : CarryOp} {kA : LimbSrcKind} {
                 else KernelLinOut.ok () hi mem1
               else KernelLinOut.fallback hi mem
           | _, _ => KernelLinOut.fallback hi mem) = KernelLinOut.ok () hi' mem') :
-    (let readSlot (s : Slot) : Option UInt64 :=
-       if hs : s.toNat * 8 + 7 < hi.size then some (Frame.get hi s hs hhi) else none
-     match (some (pA, na) : Option (UInt64 × UInt64)),
-       match srcB with
-       | .zero => some (0, 0)
-       | .uncond ptr => match readSlot ptr with | some p => some (p, 0) | none => none
-       | .cond ptr len =>
-         match readSlot ptr, readSlot len with
-         | some p, some l => some (p, l)
-         | _, _ => none
-     with
-     | some (pA1, na1), some (pB, nb) =>
+    (let runCore (pA1 na1 pB nb : UInt64) : Option (ByteArray × ByteArray) :=
        let i0 := Frame.get hi sIdx hsI hhi
        let lim := Frame.get hi sLim hsL hhi
        let c0 := Frame.get hi sCarry hsC hhi
@@ -959,7 +991,17 @@ private theorem execLimbKernelHiLin_stepB_ok {op : CarryOp} {kA : LimbSrcKind} {
              let hi2 := Frame.set hi1 sCarry c' hsCarry1 (hsz1 ▸ hhi)
              some (hi2, mem1)
            else some (hi, mem1)
-     | _, _ => none) = some (hi', mem') := by
+     match srcB with
+     | .zero => runCore pA na 0 0
+     | .uncond ptrB =>
+       @dite _ (ptrB.toNat * 8 + 7 < hi.size) (decLimbSlotOk hi ptrB hhi)
+         (fun hpB => runCore pA na (Frame.get hi ptrB hpB hhi) 0) (fun _ => none)
+     | .cond ptrB lenB =>
+       @dite _ (ptrB.toNat * 8 + 7 < hi.size) (decLimbSlotOk hi ptrB hhi)
+         (fun hpB =>
+           @dite _ (lenB.toNat * 8 + 7 < hi.size) (decLimbSlotOk hi lenB hhi)
+             (fun hlB => runCore pA na (Frame.get hi ptrB hpB hhi) (Frame.get hi lenB hlB hhi))
+             (fun _ => none)) (fun _ => none)) = some (hi', mem') := by
   unfold limbReadSrcPtrHi at h
   dsimp only at h ⊢
   cases srcB with
@@ -1009,7 +1051,6 @@ public theorem execLimbKernelHiLin_ok_eq {desc : LimbKernelDesc}
             dsimp only at h ⊢
             by_cases hpA : pA.toNat * 8 + 7 < hi.size
             · rw [dite_eq_left hpA] at h; rw [dite_eq_left hpA]
-              dsimp only at h ⊢
               exact execLimbKernelHiLin_stepB_ok hsI hsL hsC hsO (Frame.get hi pA hpA hhi) 0 h
             · rw [dite_eq_right hpA] at h; dsimp only at h; cases h
           | cond pA lA =>
@@ -1018,7 +1059,6 @@ public theorem execLimbKernelHiLin_ok_eq {desc : LimbKernelDesc}
             · rw [dite_eq_left hpA] at h; rw [dite_eq_left hpA]
               by_cases hlA : lA.toNat * 8 + 7 < hi.size
               · rw [dite_eq_left hlA] at h; rw [dite_eq_left hlA]
-                dsimp only at h ⊢
                 exact execLimbKernelHiLin_stepB_ok hsI hsL hsC hsO
                   (Frame.get hi pA hpA hhi) (Frame.get hi lA hlA hhi) h
               · rw [dite_eq_right hlA] at h; dsimp only at h; cases h

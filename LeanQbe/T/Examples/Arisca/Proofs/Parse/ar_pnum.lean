@@ -7,11 +7,8 @@ module
 public import LeanQbe.T.Examples.Arisca.Spec.Parse.ar_pnum
 public import LeanQbe.T.Examples.Arisca.Src.Parse
 import LeanQbe.T.Examples.Arisca.Proofs.Parse.Basic
-import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.Arith
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # WP Soundness Proof for `ar_pnum` (`Arisca.Proofs.Parse.ar_pnum`)
@@ -19,13 +16,15 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Parse
 
 open LeanQbe.T
-open LeanQbe.T.ProofKit
-open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Arisca.Proofs.Lib
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.C0Grind LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca
 open LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Parse
@@ -123,7 +122,7 @@ public theorem ar_pnum_wp (Γ : LeanQbe.T.Env) :
   sym =>
     fsteps_nogrp
     tactic =>
-      refine c0_while_state (α := PnumSt)
+      refine wp_while_record_mem (α := PnumSt)
         (fun st => (st.p, st.v, st.nd, ()))
         (fun st => 11 - st.nd.toNat)
         (fun st m' => m' = m ∧ st.nd.toNat ≤ 10 ∧ st.v.toNat ≤ 0xFFFFFFFF ∧
@@ -185,7 +184,7 @@ public theorem ar_pnum_wp (Γ : LeanQbe.T.Env) :
                     exact u8_sle_hi 57 (by decide) _ h
                   have hnd' : (st.nd + 1#32).toNat ≤ 10 := by
                     have h := ‹¬ (10#32 : BitVec 32).toNat < (st.nd + 1#32).toNat›
-                    c0_bv_omega [h, hnd]
+                    bv_omega
                   have hget : bs.getD st.p.toNat 0 = bs[st.p.toNat]'hlt_bs := by
                     simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlt_bs]
                   have hdig_p : isDigit (bs[st.p.toNat]'hlt_bs).toNat = true :=
@@ -209,7 +208,7 @@ public theorem ar_pnum_wp (Γ : LeanQbe.T.Env) :
                       rw [BitVec.msb_eq_false_iff_two_mul_lt, hsub32]; omega
                     rw [BitVec.toNat_signExtend, hmsb]
                     simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_zero]
-                    rw [bv_c0_toNat_setWidth_of_le _ (by decide), hsub32]
+                    rw [FC.Ext.bv64_setWidth32_toNat, hsub32]
                   have hv_lt : st.v.toNat * 10 + ((bs.getD st.p.toNat 0).toNat - 48) < 2 ^ 64 := by
                     omega
                   have hv'_eq :
@@ -230,8 +229,8 @@ public theorem ar_pnum_wp (Γ : LeanQbe.T.Env) :
                           (BitVec.setWidth 32 (bs.getD st.p.toNat 0).toBitVec - 48#32)).toNat := by
                       simpa [BitVec.toNat_add, BitVec.toNat_mul] using hc
                     omega
-                  have hp'_eq : (st.p + 1#64).toNat = st.p.toNat + 1 := by c0_bv_omega [hlt_pn]
-                  have hnd'_eq : (st.nd + 1#32).toNat = st.nd.toNat + 1 := by c0_bv_omega [hnd]
+                  have hp'_eq : (st.p + 1#64).toNat = st.p.toNat + 1 := by bv_omega
+                  have hnd'_eq : (st.nd + 1#32).toNat = st.nd.toNat + 1 := by bv_omega
                   simp +zetaDelta only [FC.ofInt_ofBytes_take1_getD]
                   refine hJ_lp
                     ⟨st.p + 1#64, st.v * 10#64 + BitVec.signExtend 64

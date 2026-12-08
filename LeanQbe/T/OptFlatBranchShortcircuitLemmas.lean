@@ -72,24 +72,24 @@ mutual
 private theorem shiftTFlat_unshiftTFlat (d : Nat) {rs : List Ty} :
     (tf : TFlat rs) → hasVarTFlat d tf = false → shiftTFlat d 1 (unshiftTFlat d tf) = tf
   | .let_ (ts := ts) ⟨code, args⟩ k, h => by
-    simp only [hasVarTFlat, Bool.or_eq_false_iff] at h
+    dsimp only [hasVarTFlat] at h; simp only [Bool.or_eq_false_iff] at h
     dsimp only [unshiftTFlat]; unfold shiftTFlat; dsimp only
     rw [shiftTupAbove_unshiftArgs d args h.1, shiftTFlat_unshiftTFlat (d + ts.length) k h.2]
   | .load t a k, h => by
-    simp only [hasVarTFlat, Bool.or_eq_false_iff] at h
+    dsimp only [hasVarTFlat] at h; simp only [Bool.or_eq_false_iff] at h
     dsimp only [unshiftTFlat]; unfold shiftTFlat
     rw [shiftArgAbove_unshiftArg d a h.1, shiftTFlat_unshiftTFlat (d + 1) k h.2]
   | .store v a k, h => by
-    simp only [hasVarTFlat, Bool.or_eq_false_iff] at h
+    dsimp only [hasVarTFlat] at h; simp only [Bool.or_eq_false_iff] at h
     dsimp only [unshiftTFlat]; unfold shiftTFlat
     rw [shiftArgAbove_unshiftArg d v h.1.1, shiftArgAbove_unshiftArg d a h.1.2,
       shiftTFlat_unshiftTFlat d k h.2]
   | .call f bs args k, h => by
-    simp only [hasVarTFlat, Bool.or_eq_false_iff] at h
+    dsimp only [hasVarTFlat] at h; simp only [Bool.or_eq_false_iff] at h
     dsimp only [unshiftTFlat]; unfold shiftTFlat
     rw [shiftTupAbove_unshiftArgs d args h.1, shiftTFlat_unshiftTFlat (d + bs.length) k h.2]
   | .jnz c t e, h => by
-    simp only [hasVarTFlat, Bool.or_eq_false_iff] at h
+    dsimp only [hasVarTFlat] at h; simp only [Bool.or_eq_false_iff] at h
     dsimp only [unshiftTFlat]; unfold shiftTFlat
     rw [shiftArgAbove_unshiftArg d c h.1.1, shiftTFlat_unshiftTFlat d t h.1.2,
       shiftTFlat_unshiftTFlat d e h.2]
@@ -104,7 +104,7 @@ private theorem shiftTFlat_unshiftTFlat (d : Nat) {rs : List Ty} :
     rw [shiftTupAbove_unshiftArgs d args h]
   | .hlt, _ => by dsimp only [unshiftTFlat]; unfold shiftTFlat; rfl
   | .group bs k, h => by
-    simp only [hasVarTFlat, Bool.or_eq_false_iff] at h
+    dsimp only [hasVarTFlat] at h; simp only [Bool.or_eq_false_iff] at h
     dsimp only [unshiftTFlat]; unfold shiftTFlat
     rw [shiftTBlocks_unshiftTBlocks d bs h.1, shiftTFlat_unshiftTFlat d k h.2]
 
@@ -113,7 +113,7 @@ private theorem shiftTBlocks_unshiftTBlocks (d : Nat) {rs : List Ty} :
     shiftTBlocks d 1 (unshiftTBlocks d bs) = bs
   | _, .nil, _ => by dsimp only [unshiftTBlocks]; unfold shiftTBlocks; rfl
   | _, .cons (ts := ts) b bs, h => by
-    simp only [hasVarTBlocks, Bool.or_eq_false_iff] at h
+    dsimp only [hasVarTBlocks] at h; simp only [Bool.or_eq_false_iff] at h
     dsimp only [unshiftTBlocks]; unfold shiftTBlocks
     rw [shiftTFlat_unshiftTFlat (d + ts.length) b h.1, shiftTBlocks_unshiftTBlocks d bs h.2]
 end
@@ -415,19 +415,19 @@ private theorem isDetTotalOp_wp_iff {sig ts : List Ty} (c : OpCode sig ts)
   cases c with
   | copy t => exact ⟨(args.1, ()), fun _ => Iff.rfl⟩
   | add t =>
-    simp only [isDetTotalOp, Bool.not_eq_true'] at hdet
+    dsimp only [isDetTotalOp] at hdet; simp only [Bool.not_eq_true'] at hdet
     exact ⟨(lift2 (· + ·) (· ^^ ·) t args.1 args.2.1, ()),
       fun P => by simp only [OpCode.wp_add, hdet, Bool.false_eq_true, ↓reduceIte]⟩
   | sub t =>
-    simp only [isDetTotalOp, Bool.not_eq_true'] at hdet
+    dsimp only [isDetTotalOp] at hdet; simp only [Bool.not_eq_true'] at hdet
     exact ⟨(lift2 (· - ·) (· ^^ ·) t args.1 args.2.1, ()),
       fun P => by simp only [OpCode.wp_sub, hdet, Bool.false_eq_true, ↓reduceIte]⟩
   | mul t =>
-    simp only [isDetTotalOp, Bool.not_eq_true'] at hdet
+    dsimp only [isDetTotalOp] at hdet; simp only [Bool.not_eq_true'] at hdet
     exact ⟨(lift2 (· * ·) (· && ·) t args.1 args.2.1, ()),
       fun P => by simp only [OpCode.wp_mul, hdet, Bool.false_eq_true, ↓reduceIte]⟩
   | neg t =>
-    simp only [isDetTotalOp, Bool.not_eq_true'] at hdet
+    dsimp only [isDetTotalOp] at hdet; simp only [Bool.not_eq_true'] at hdet
     exact ⟨(lift1 (- ·) id t args.1, ()),
       fun P => by simp only [OpCode.wp_neg, hdet, Bool.false_eq_true, ↓reduceIte]⟩
   | and t => exact ⟨(lift2 (· &&& ·) (· && ·) t args.1 args.2.1, ()), fun _ => Iff.rfl⟩
@@ -435,29 +435,29 @@ private theorem isDetTotalOp_wp_iff {sig ts : List Ty} (c : OpCode sig ts)
   | xor t => exact ⟨(lift2 (· ^^^ ·) (· ^^ ·) t args.1 args.2.1, ()), fun _ => Iff.rfl⟩
   | not t => exact ⟨(lift1 (~~~ ·) (! ·) t args.1, ()), fun _ => Iff.rfl⟩
   | shl t =>
-    simp only [isDetTotalOp, Bool.not_eq_true'] at hdet
+    dsimp only [isDetTotalOp] at hdet; simp only [Bool.not_eq_true'] at hdet
     exact ⟨(lift2 (fun {n} x y => x <<< (y.toNat % n)) (fun x _ => x) t args.1 args.2.1, ()),
       fun P => by simp only [OpCode.wp_shl, hdet, Bool.false_eq_true, ↓reduceIte]⟩
   | lshr t =>
-    simp only [isDetTotalOp, Bool.not_eq_true'] at hdet
+    dsimp only [isDetTotalOp] at hdet; simp only [Bool.not_eq_true'] at hdet
     exact ⟨(lift2 (fun {n} x y => x >>> (y.toNat % n)) (fun x _ => x) t args.1 args.2.1, ()),
       fun P => by simp only [OpCode.wp_lshr, hdet, Bool.false_eq_true, ↓reduceIte]⟩
   | ashr t =>
-    simp only [isDetTotalOp, Bool.not_eq_true'] at hdet
+    dsimp only [isDetTotalOp] at hdet; simp only [Bool.not_eq_true'] at hdet
     exact ⟨(lift2 (fun {n} x y => x.sshiftRight (y.toNat % n))
         (fun x _ => x) t args.1 args.2.1, ()),
       fun P => by simp only [OpCode.wp_ashr, hdet, Bool.false_eq_true, ↓reduceIte]⟩
   | rotl t =>
-    simp only [isDetTotalOp, Bool.not_eq_true'] at hdet
+    dsimp only [isDetTotalOp] at hdet; simp only [Bool.not_eq_true'] at hdet
     exact ⟨(lift2 (fun {n} x y => x.rotateLeft (y.toNat % n)) (fun x _ => x) t args.1 args.2.1, ()),
       fun P => by simp only [OpCode.wp_rotl, hdet, Bool.false_eq_true, ↓reduceIte]⟩
   | rotr t =>
-    simp only [isDetTotalOp, Bool.not_eq_true'] at hdet
+    dsimp only [isDetTotalOp] at hdet; simp only [Bool.not_eq_true'] at hdet
     exact ⟨(lift2 (fun {n} x y => x.rotateRight (y.toNat % n))
         (fun x _ => x) t args.1 args.2.1, ()),
       fun P => by simp only [OpCode.wp_rotr, hdet, Bool.false_eq_true, ↓reduceIte]⟩
   | cmp o t m h =>
-    simp only [isDetTotalOp, Bool.not_eq_true'] at hdet
+    dsimp only [isDetTotalOp] at hdet; simp only [Bool.not_eq_true'] at hdet
     subst h
     exact ⟨(liftCmp o.evalBits o.evalBool t args.1 args.2.1, ()),
       fun P => by simp only [OpCode.wp_cmp, hdet, Bool.false_eq_true, ↓reduceIte]; exact Iff.rfl⟩
@@ -639,8 +639,12 @@ private theorem mkShortcircuit_callsOk {allowed : List SigEntry} {exits : List S
       PassFlatKit.callsOkTF allowed exits (mkShortcircuitBody isOr c1 c2 T F) := by
     intro c1 c2; unfold mkShortcircuitBody
     cases isOr
-    · cases isSmallArm F <;> simp [PassFlatKit.callsOkTF, PassFlatKit.callsOkBs, hT, hF, hTsh, hFsh]
-    · cases isSmallArm T <;> simp [PassFlatKit.callsOkTF, PassFlatKit.callsOkBs, hT, hF, hTsh, hFsh]
+    · cases isSmallArm F
+      · exact ⟨⟨hFsh, trivial⟩, ⟨hTsh, trivial⟩, trivial⟩
+      · exact ⟨⟨hT, hF⟩, hF⟩
+    · cases isSmallArm T
+      · exact ⟨⟨hTsh, trivial⟩, trivial, trivial, hFsh⟩
+      · exact ⟨hT, hT, hF⟩
   rw [mkShortcircuit_eq]
   cases a with
   | imm _ => exact hbody _ _

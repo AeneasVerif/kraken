@@ -13,11 +13,11 @@ public import LeanQbe.T.Examples.GrindCheckers.CommRing.IntEvalRpnProofs
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.IntEvalDiffProofs
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.IntCheckProofs
 public import LeanQbe.T.FastInterp.DetBridgeLemmas
-public import LeanQbe.T.Native.Portable
+public import LeanQbe.T.FastInterp.AttestBridge
+public import LeanQbe.T.Exec.Abi
 public import LeanQbe.T.Native.InterpCodec
 public import LeanQbe.T.Native.ExecConfig
-import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 import LeanQbe.T.FlatLemmas
 
 /-!
@@ -34,7 +34,8 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
 open Std.ExtHashMap Lean.Grind Lean.Grind.CommRing
-open LeanQbe.T LeanQbe.T.Native LeanQbe.T.FastInterp
+open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Exec LeanQbe.T.FastInterp
+open LeanQbe.T.Examples.GrindCheckers.Common
 open LeanQbe.T.LeanLCNF LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open scoped LeanQbe.T.FC
@@ -223,107 +224,27 @@ public theorem crpInt_moduleOk : ModuleOk crpIntEnv crpIntModule := by
   obs.rc = 1#64 →
     ∃ (_ : 0 < ins.size) (ps : List (BitVec 64)), bytes64 ps = ins[0] ∧ IntProbValid ps
 
-private theorem len01_le_sum {xs : List (List UInt8)} (h : 2 ≤ xs.length) :
-    xs[0].length + xs[1].length ≤ (xs.map List.length).sum := by
-  rcases xs with _ | ⟨x0, _ | ⟨x1, _⟩⟩ <;> simp at h ⊢
-
-private theorem toNat_ofNat_len {n : Nat} (h : n < 2 ^ 64) :
-    (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
-
-/-- Generic `canon3BufAbi` bridge from a 6-arg `(bytes prob ⋆ bytes cert ⋆ bytes work)` WP proof
-to `QbeCallSpec`. -/
-private theorem canon3Buf_callSpec_of_wp {U : QbeUnit} {fnNm : Sym}
-    {body : Func [i64, i64, i64, i64, i64, i64] [i64]}
-    {Valid : List (BitVec 64) → Prop} (cap : Nat)
-    (hmemFn : (⟨fnNm, [i64, i64, i64, i64, i64, i64], [i64], body⟩ : Fn) ∈ U.mod.fns)
-    (hwp : ∀ (xs : Tup Val [i64, i64, i64, i64, i64, i64]) (m : Mem 64)
-      (Q : Post [i64]) (X : XPost),
-      (∃ (pb cb wb : List UInt8) (R : Mem 64 → Prop),
-        (bytes xs.1 pb ⋆ bytes xs.2.2.1 cb ⋆ bytes xs.2.2.2.2.1 wb ⋆ R) m ∧
-        xs.2.1.toNat = pb.length ∧ xs.2.2.2.1.toNat = cb.length ∧
-        xs.2.2.2.2.2.1.toNat = wb.length ∧
-        pb.length < 2 ^ 60 ∧ cb.length < 2 ^ 60 ∧ wb.length < 2 ^ 60 ∧
-        ∀ (r : BitVec 64) (wb' : List UInt8) (m' : Mem 64),
-          wb'.length = wb.length →
-          (bytes xs.1 pb ⋆ bytes xs.2.2.1 cb ⋆ bytes xs.2.2.2.2.1 wb' ⋆ R) m' →
-          (r = 1#64 → ∃ ps : List (BitVec 64), bytes64 ps = pb ∧ Valid ps) →
-          Q (r, ()) m') →
-      Func.wp U.env body xs m Q X) :
-    QbeCallSpec U fnNm (canon3BufAbi cap) (crpDom cap)
-      (fun ins obs => obs.rc = 1#64 →
-        ∃ (_ : 0 < ins.size) (ps : List (BitVec 64)), bytes64 ps = ins[0] ∧ Valid ps) := by
-  refine ⟨body, hmemFn, ?_, fun _ h => h, ?_⟩
-  · simp [NativeAbi.scratchWellFormed, NativeAbi.outsWellFormed, canon3BufAbi]
-  intro ins hdom inBufs scrBufs hin hscr _ hnws m hm
-  have hdom' : (canon3BufAbi cap).guardDom (fun ins =>
-      decide ((ins.toList.map List.length).sum + (canon3BufAbi cap).scratch.toList.sum ≤
-        maxNativeArenaBytes)) ins = true := hdom
-  have hsum : (ins.toList.map List.length).sum + cap ≤ 2 ^ 40 := by
-    have hx := _root_.of_decide_eq_true (NativeAbi.extra_of_guardDom hdom')
-    simpa [canon3BufAbi, maxNativeArenaBytes] using hx
-  have hwfAbi := NativeAbi.wellFormed_of_guardDom hdom'
-  have hinsLen : 2 ≤ ins.size := by
-    simp [NativeAbi.wellFormed, canon3BufAbi] at hwfAbi; omega
-  rcases hin with ⟨hinLen, hinEq⟩
-  rcases hscr with ⟨hscrLen, hscrEq⟩
-  have hinLen2 : 2 ≤ inBufs.length := by omega
-  have hscrLen1 : scrBufs.length = 1 := by simpa [canon3BufAbi] using hscrLen
-  rcases inBufs with _ | ⟨⟨p0, b0⟩, _ | ⟨⟨p1, b1⟩, inRest⟩⟩
-  · simp at hinLen2
-  · simp at hinLen2
-  rcases scrBufs with _ | ⟨⟨p2, b2⟩, _ | ⟨_, _⟩⟩
-  · simp at hscrLen1
-  · have hb0 : b0 = ins[0] := hinEq 0 (by omega)
-    have hb1 : b1 = ins[1] := hinEq 1 (by omega)
-    have hb2 : b2.length = cap := by
-      have := hscrEq 0 (by simp [canon3BufAbi])
-      simp [canon3BufAbi] at this; rw [this, List.length_replicate]
-    have hnw2 : p2.toNat + b2.length < 2 ^ 64 := hnws (p2, b2) (by simp)
-    have hpair := len01_le_sum (xs := ins.toList) (by simpa using hinsLen)
-    have hl0 : b0.length ≤ 2 ^ 40 := by
-      rw [hb0]; change (ins.toList[0]'(by simp; omega)).length ≤ _; omega
-    have hl1 : b1.length ≤ 2 ^ 40 := by
-      rw [hb1]; change (ins.toList[1]'(by simp; omega)).length ≤ _; omega
-    have hm' : (bytes p0 b0 ⋆ bytes p1 b1 ⋆ bytes p2 b2 ⋆ arenaMem inRest) m := by
-      dsimp only [arenaMem] at hm; rw [Std.ExtHashMap.sep_emp] at hm
-      simp only [bytes]; framecalc
-    dsimp only [canon3BufAbi, nativeArgs, evalNativeArg, List.getD]
-    refine hwp _ m _ _ ⟨b0, b1, b2, arenaMem inRest, hm',
-      toNat_ofNat_len (n := b0.length) (by omega), toNat_ofNat_len (n := b1.length) (by omega),
-      toNat_ofNat_len (n := b2.length) (by omega), by omega, by omega, by omega,
-      fun r wb' m' hwbl hmo hr => ?_⟩
-    have hwbl' : wb'.length = cap := hwbl.trans hb2
-    have hm2 : (Eq (wb'.At p2) ⋆ (bytes p0 b0 ⋆ bytes p1 b1 ⋆ arenaMem inRest)) m' := by
-      simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, bytes]
-        at hmo ⊢
-      framecalc using hmo
-    have hro : ArenaReadsOuts m' [(p2, b2)] #[⟨0, cap⟩] #[wb'] := by
-      have hld := loadBytes_sep_At (a := p2) (bs := wb') (by omega) hm2
-      rw [hwbl'] at hld
-      exact ArenaReadsOuts.singleton (by simpa [List.getD] using hld)
-    refine ⟨#[wb'], by simpa [canon3BufAbi] using hro, fun hr1 => ?_⟩
-    obtain ⟨ps, hpsB, hV⟩ := hr hr1
-    exact ⟨by omega, ps, hpsB.trans hb0, hV⟩
-  · simp at hscrLen1
-
 /-- Arch-free `QbeCallSpec` for Profile A (`crp_bv64_check`) over `canon3BufAbi cap`. -/
 public theorem crpBv64_callSpec (cap : Nat) :
-    QbeCallSpec crpBv64Unit "crp_bv64_check" (canon3BufAbi cap) (crpDom cap) crpBv64Post := by
-  refine canon3Buf_callSpec_of_wp (U := crpBv64Unit) (body := crp_bv64_check_body) cap
-    (by simp [crpBv64Unit, crpBv64Module, crpBv64Fns, crpBv64Core_fns, crp_bv64_check]) ?_
-  intro xs m Q X hsp
-  exact crp_bv64_check_wp crpBv64Env (fun _ _ _ _ h => h) xs m Q X
-    (by rcases xs with ⟨_, _, _, _, _, _, ⟨⟩⟩; exact hsp)
+    QbeCallSpec crpBv64Unit "crp_bv64_check" (canon3BufAbi cap) (crpDom cap) crpBv64Post :=
+  callSpec_buf2Out_of_bytes3_wp (body := crp_bv64_check_body)
+    (by simp [crpBv64Unit, crpBv64Module, crpBv64Fns, crpBv64Core_fns, crp_bv64_check])
+    (fun _ h => h) fun _ hi _ _ _ _ _ h0 h1 hw _ _ _ hm =>
+      crp_bv64_check_wp crpBv64Env (fun _ _ _ _ h => h) _ _ _ _
+        ⟨_, _, _, _, hm, h0, h1, hw, by omega, by omega, by omega,
+          fun _ wb' _ hwb' hm' hrc => ⟨wb', by simpa using hwb', hm', fun h1 =>
+            let ⟨ps, hps, hv⟩ := hrc h1; ⟨by omega, ps, hps, hv⟩⟩⟩
 
 /-- Arch-free `QbeCallSpec` for Profile B (`crp_int_check`) over `canon3BufAbi cap`. -/
 public theorem crpInt_callSpec (cap : Nat) :
-    QbeCallSpec crpIntUnit "crp_int_check" (canon3BufAbi cap) (crpDom cap) crpIntPost := by
-  refine canon3Buf_callSpec_of_wp (U := crpIntUnit) (body := crp_int_check_body) cap
-    (by simp [crpIntUnit, crpIntModule, crpIntFns, crpIntCore_fns, crp_int_check]) ?_
-  intro xs m Q X hsp
-  exact crp_int_check_wp crpIntEnv (fun _ _ _ _ h => h) xs m Q X
-    (by rcases xs with ⟨_, _, _, _, _, _, ⟨⟩⟩; exact hsp)
+    QbeCallSpec crpIntUnit "crp_int_check" (canon3BufAbi cap) (crpDom cap) crpIntPost :=
+  callSpec_buf2Out_of_bytes3_wp (body := crp_int_check_body)
+    (by simp [crpIntUnit, crpIntModule, crpIntFns, crpIntCore_fns, crp_int_check])
+    (fun _ h => h) fun _ hi _ _ _ _ _ h0 h1 hw _ _ _ hm =>
+      crp_int_check_wp crpIntEnv (fun _ _ _ _ h => h) _ _ _ _
+        ⟨_, _, _, _, hm, h0, h1, hw, by omega, by omega, by omega,
+          fun _ wb' _ hwb' hm' hrc => ⟨wb', by simpa using hwb', hm', fun h1 =>
+            let ⟨ps, hps, hv⟩ := hrc h1; ⟨by omega, ps, hps, hv⟩⟩⟩
 
 /-- Profile A (`BitVec 64`) as a verified `NativeProc` over `canon3BufAbi cap`. -/
 @[expose] public def crpBv64Proc (cap : Nat) : NativeProc where
@@ -343,48 +264,23 @@ public theorem crpInt_callSpec (cap : Nat) :
   post := crpIntPost
   spec := crpInt_callSpec cap
 
-private theorem fn_eq_of_mem_nodup {fns : List Fn} {f g : Fn}
-    (hnodup : (fns.map Fn.name).Nodup) (hf : f ∈ fns) (hg : g ∈ fns) (hnm : f.name = g.name) :
-    f = g := by
-  induction fns with
-  | nil => cases hf
-  | cons hd tl ih =>
-    rw [List.map_cons, List.nodup_cons] at hnodup
-    rcases List.mem_cons.mp hf with rfl | hft
-    · rcases List.mem_cons.mp hg with rfl | hgt
-      · rfl
-      · exact absurd (hnm ▸ List.mem_map_of_mem (f := Fn.name) hgt) hnodup.1
-    · rcases List.mem_cons.mp hg with rfl | hgt
-      · exact absurd (hnm.symm ▸ List.mem_map_of_mem (f := Fn.name) hft) hnodup.1
-      · exact ih hnodup.2 hft hgt
-
-private theorem crpBv64_acyclic' : crpBv64Module.checkAcyclic = true := by t_kernel_rfl
-
 public theorem crpBv64_spec6At (cap : Nat) :
     Spec6At crpBv64Env crpBv64Module crp_bv64_check
       (fun bs1 bs2 n' => n' = cap ∧ crpDom cap #[bs1, bs2] = true)
       (fun bs1 bs2 n' rc m' =>
         ∃ out, m'.loadBytes (po bs1.length bs2.length) n' = some out ∧
-          crpBv64Post #[bs1, bs2] ⟨rc, #[out]⟩) := by
-  obtain ⟨body, hmem, hsp⟩ := Spec6At.ofQbeCallSpec (crpBv64_callSpec cap)
-  have heq : (⟨"crp_bv64_check", [i64, i64, i64, i64, i64, i64], [i64], body⟩ : Fn) =
-      crp_bv64_check :=
-    fn_eq_of_mem_nodup (Module.fns_namesNodup_of_checkAcyclic crpBv64_acyclic') hmem
-      (by simp [crpBv64Module, crpBv64Fns, crpBv64Core_fns]) rfl
-  exact heq ▸ hsp
+          crpBv64Post #[bs1, bs2] ⟨rc, #[out]⟩) :=
+  Spec6At.ofQbeCallSpecAtFn (U := crpBv64Unit)
+    (by simp [crpBv64Unit, crpBv64Module, crpBv64Fns, crpBv64Core_fns]) rfl (crpBv64_callSpec cap)
 
 public theorem crpInt_spec6At (cap : Nat) :
     Spec6At crpIntEnv crpIntModule crp_int_check
       (fun bs1 bs2 n' => n' = cap ∧ crpDom cap #[bs1, bs2] = true)
       (fun bs1 bs2 n' rc m' =>
         ∃ out, m'.loadBytes (po bs1.length bs2.length) n' = some out ∧
-          crpIntPost #[bs1, bs2] ⟨rc, #[out]⟩) := by
-  obtain ⟨body, hmem, hsp⟩ := Spec6At.ofQbeCallSpec (crpInt_callSpec cap)
-  have heq : (⟨"crp_int_check", [i64, i64, i64, i64, i64, i64], [i64], body⟩ : Fn) =
-      crp_int_check :=
-    fn_eq_of_mem_nodup (Module.fns_namesNodup_of_checkAcyclic crpInt_acyclic) hmem
-      (by simp [crpIntModule, crpIntFns, crpIntCore_fns]) rfl
-  exact heq ▸ hsp
+          crpIntPost #[bs1, bs2] ⟨rc, #[out]⟩) :=
+  Spec6At.ofQbeCallSpecAtFn (U := crpIntUnit)
+    (by simp [crpIntUnit, crpIntModule, crpIntFns, crpIntCore_fns]) rfl (crpInt_callSpec cap)
 
 /-- Computable runtime `Verified6` bundle for Profile A (`FastInterp` `Pack64`). -/
 @[expose] public def crpBv64_verified6 (cap : Nat) {P : Prog}
@@ -422,6 +318,7 @@ private theorem wordStream_hdr_eq {ps : List (BitVec 64)} (h2 : 2 ≤ ps.length)
 
 private theorem wordStream_eq_sized_toNat {ps : List (BitVec 64)} {prob : SizedBytes}
     (h : bytes64 ps = prob.toList) : wordStream ps = prob.toNat := by
+  change streamOf ps = prob.toNat
   rw [← littleEndian_bytes64_eq ps, h, SizedBytes.littleEndian_toList]
 
 /-- **Profile A Mode 0 (`RING_EQ`) soundness (`<= std3`)**: if `crpBv64Proc` returns `1` on

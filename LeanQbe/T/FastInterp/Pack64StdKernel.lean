@@ -8,8 +8,10 @@ public import LeanQbe.T.FastInterp.Instr
 public import LeanQbe.T.FastInterp.ByteArrayLE
 public import LeanQbe.T.FastInterp.Descr
 public import LeanQbe.T.FastInterp.MemKernel
+public import LeanQbe.T.FastInterp.MemKernelLin
 public import LeanQbe.T.FastInterp.LimbAddKernel
 public import LeanQbe.T.FastInterp.ScanKernel
+public import LeanQbe.T.FastInterp.ScanKernelLin
 public import LeanQbe.T.FastInterp.Leb128Kernel
 public import LeanQbe.T.FastInterp.MemBitKernel
 public import LeanQbe.T.FastInterp.NatGcdKernel

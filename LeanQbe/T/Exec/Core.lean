@@ -15,8 +15,9 @@ Pure, architecture-free, `FastInterp`-free, `LeanQbeNative`-free (`<= std3`, `0`
 `0` `@[extern]`, `0` `Lean` meta imports) common execution layer:
 1. `ExecCert U`: uniform backend-agnostic execution certificate (`<= std3`) unifying
    `Realization sem U` (`ExecCert.ofRealization`), `InterpRealization U` (`ExecCert.ofInterp`),
-   and `FastInterpRealization U` (in `LeanQbe.T.FastInterp.Realization`), with `post_of_run`,
-   `consistent`, `exists_post`, and cross-backend parity `agree_of_func`.
+   and `Verified6` / `Pack64` bundles (`ExecCert.ofVerified6` in
+   `LeanQbe.T.FastInterp.ExecAdapter`),
+   with `post_of_run`, `consistent`, `exists_post`, and cross-backend parity `agree_of_func`.
 2. `ExecEngine`, `ExecMode`, `ExecError`, `ExecTelemetry`, `ExecOutcome`, `ExecProbeSlices`,
    `runParallelIO`, and `CompiledProgram`: reusable universe-0 runtime handles amortizing
    compilation / `Code.load` across arbitrarily many calls, entry points, and dynamic probe slices.
@@ -271,6 +272,12 @@ evaluations cannot float across `IO.monoNanosNow` brackets. -/
 @[noinline] def ioBarrierEq {α : Type} (x : α) : IO { y : α // y = x } :=
   pure ⟨x, rfl⟩
 
+/-- Non-inlined `IO` strictness barrier applying `f` to `x` inside `IO` so pure passes or
+evaluations cannot float across `IO.monoNanosNow` timing brackets. -/
+@[noinline] def ioApplyBarrierEq {α β : Type} (f : α → β) (x : α) :
+    IO { y : β // y = f x } :=
+  pure ⟨f x, rfl⟩
+
 /-- Pure-runtime parallel `IO.asTask` worker pool (non-meta counterpart of `ExecConfigElab`). -/
 def runParallelIO {α : Type} (maxJobs : Nat) (jobs : Array (IO α)) : IO (Array α) := do
   if jobs.size ≤ 1 || maxJobs ≤ 1 then
@@ -489,7 +496,8 @@ private def execEngineLabel : ExecEngine → String
   | .interpVM => "interpVM"
   | .kernel => "kernel"
 
-private def fmtNsAsMs (ns : Nat) : String :=
+/-- Format nanoseconds as fixed-3-decimal milliseconds (e.g. `12.345`). -/
+def fmtNsAsMs (ns : Nat) : String :=
   let whole := ns / 1000000
   let frac := (ns % 1000000) / 1000
   let fracStr :=

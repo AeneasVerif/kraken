@@ -551,15 +551,17 @@ private theorem ins_wf_descr {fns : Array FnInfo} {caller : FnInfo} {ins : Instr
     (h : ins.wf fns caller = true) : descrWf fns caller ins.sem = true := by
   cases ins with
   | call fnIdx argBase retBase =>
-    simp only [Instr.wf, Instr.sem, descrWf] at h ⊢; exact h
-  | _ => simp_all [Instr.wf, Instr.sem, descrWf]
+    dsimp only [Instr.wf, Instr.sem, descrWf] at h ⊢ <;> exact h
+  | _ =>
+    dsimp only [Instr.wf, Instr.sem, descrWf] at h ⊢ <;> simp_all [Bool.and_eq_true]
 
 private theorem ins_use_descr {fns : Array FnInfo} {caller : FnInfo} {ins : Instr} {p : Nat → Bool}
     (h : forEachUse fns caller ins p = true) : descrUse fns caller ins.sem p = true := by
   cases ins with
   | call fnIdx argBase retBase =>
-    simp only [forEachUse, Instr.sem, descrUse] at h ⊢; exact h
-  | _ => simp_all [forEachUse, Instr.sem, descrUse]
+    dsimp only [forEachUse, Instr.sem, descrUse] at h ⊢ <;> exact h
+  | _ =>
+    dsimp only [forEachUse, Instr.sem, descrUse] at h ⊢ <;> exact h
 
 private theorem ins_def_descr (fns : Array FnInfo) (ins : Instr) (v : Nat) :
     isDefSlot fns ins v = descrDef fns ins.sem v := by
@@ -695,19 +697,19 @@ private theorem step_len1_pure {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
     fun v => ins_def_descr P.fns _ v
   cases hsem : ((ctx.b hidx).slice[k]'hk).sem with
   | const dst v =>
-    rw [hsem] at hdwf; simp only [descrWf, decide_eq_true_eq] at hdwf
+    rw [hsem] at hdwf; dsimp only [descrWf] at hdwf; simp only [decide_eq_true_eq] at hdwf
     obtain ⟨hk1, hmem_s⟩ := hfall_ok (by rw [hsem]; rfl)
     obtain ⟨_, hrow1, hlive1⟩ := ctx.liveSucc_at hidx hk hmem_s
     obtain ⟨hb1, hpm1⟩ := hfall hk1
     right; refine ⟨_, _, rfl, rfl, idx, hidx, k + 1, hk1, hb1, by dsimp only; omega,
       by dsimp only; rw [hpm1]; omega, hs_rc, hs'_rc, hmem, ?_, hstk⟩
     exact frameAgree_set_both hfa hrow1 hdwf v fun u hu hr' hne =>
-      hlive1 u hu hr' (by rw [hdef_eq, hsem]; simp [descrDef, beq_false_of_ne hne])
+      hlive1 u hu hr' (by rw [hdef_eq, hsem]; dsimp only [descrDef]; exact beq_false_of_ne hne)
   | un f dst a =>
     rw [hsem] at hdwf hduse
-    simp only [descrWf, Bool.and_eq_true, decide_eq_true_eq] at hdwf
-    simp only [descrUse] at hduse
-    simp only [descrRemap, AVM.dstep]
+    dsimp only [descrWf] at hdwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hdwf
+    dsimp only [descrUse] at hduse
+    dsimp only [descrRemap, AVM.dstep]
     rw [frameAgree_get hfa hdwf.2 hduse]
     obtain ⟨hk1, hmem_s⟩ := hfall_ok (by rw [hsem]; rfl)
     obtain ⟨_, hrow1, hlive1⟩ := ctx.liveSucc_at hidx hk hmem_s
@@ -715,12 +717,12 @@ private theorem step_len1_pure {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
     right; refine ⟨_, _, rfl, rfl, idx, hidx, k + 1, hk1, hb1, by dsimp only; omega,
       by dsimp only; rw [hpm1]; omega, hs_rc, hs'_rc, hmem, ?_, hstk⟩
     exact frameAgree_set_both hfa hrow1 hdwf.1 _ fun u hu hr' hne =>
-      hlive1 u hu hr' (by rw [hdef_eq, hsem]; simp [descrDef, beq_false_of_ne hne])
+      hlive1 u hu hr' (by rw [hdef_eq, hsem]; dsimp only [descrDef]; exact beq_false_of_ne hne)
   | bin f dst a b =>
     rw [hsem] at hdwf hduse
-    simp only [descrWf, Bool.and_eq_true, decide_eq_true_eq] at hdwf
-    simp only [descrUse, Bool.and_eq_true] at hduse
-    simp only [descrRemap, AVM.dstep]
+    dsimp only [descrWf] at hdwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hdwf
+    dsimp only [descrUse] at hduse; simp only [Bool.and_eq_true] at hduse
+    dsimp only [descrRemap, AVM.dstep]
     rw [frameAgree_get hfa hdwf.1.2 hduse.1, frameAgree_get hfa hdwf.2 hduse.2]
     obtain ⟨hk1, hmem_s⟩ := hfall_ok (by rw [hsem]; rfl)
     obtain ⟨_, hrow1, hlive1⟩ := ctx.liveSucc_at hidx hk hmem_s
@@ -728,12 +730,12 @@ private theorem step_len1_pure {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
     right; refine ⟨_, _, rfl, rfl, idx, hidx, k + 1, hk1, hb1, by dsimp only; omega,
       by dsimp only; rw [hpm1]; omega, hs_rc, hs'_rc, hmem, ?_, hstk⟩
     exact frameAgree_set_both hfa hrow1 hdwf.1.1 _ fun u hu hr' hne =>
-      hlive1 u hu hr' (by rw [hdef_eq, hsem]; simp [descrDef, beq_false_of_ne hne])
+      hlive1 u hu hr' (by rw [hdef_eq, hsem]; dsimp only [descrDef]; exact beq_false_of_ne hne)
   | binI f dst a imm =>
     rw [hsem] at hdwf hduse
-    simp only [descrWf, Bool.and_eq_true, decide_eq_true_eq] at hdwf
-    simp only [descrUse] at hduse
-    simp only [descrRemap, AVM.dstep]
+    dsimp only [descrWf] at hdwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hdwf
+    dsimp only [descrUse] at hduse
+    dsimp only [descrRemap, AVM.dstep]
     rw [frameAgree_get hfa hdwf.2 hduse]
     obtain ⟨hk1, hmem_s⟩ := hfall_ok (by rw [hsem]; rfl)
     obtain ⟨_, hrow1, hlive1⟩ := ctx.liveSucc_at hidx hk hmem_s
@@ -741,12 +743,12 @@ private theorem step_len1_pure {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
     right; refine ⟨_, _, rfl, rfl, idx, hidx, k + 1, hk1, hb1, by dsimp only; omega,
       by dsimp only; rw [hpm1]; omega, hs_rc, hs'_rc, hmem, ?_, hstk⟩
     exact frameAgree_set_both hfa hrow1 hdwf.1 _ fun u hu hr' hne =>
-      hlive1 u hu hr' (by rw [hdef_eq, hsem]; simp [descrDef, beq_false_of_ne hne])
+      hlive1 u hu hr' (by rw [hdef_eq, hsem]; dsimp only [descrDef]; exact beq_false_of_ne hne)
   | binTrap f dst a b =>
     rw [hsem] at hdwf hduse
-    simp only [descrWf, Bool.and_eq_true, decide_eq_true_eq] at hdwf
-    simp only [descrUse, Bool.and_eq_true] at hduse
-    simp only [descrRemap, AVM.dstep]
+    dsimp only [descrWf] at hdwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hdwf
+    dsimp only [descrUse] at hduse; simp only [Bool.and_eq_true] at hduse
+    dsimp only [descrRemap, AVM.dstep]
     rw [frameAgree_get hfa hdwf.1.2 hduse.1, frameAgree_get hfa hdwf.2 hduse.2]
     cases hres : f (AVM.frameGet s'.frame a) (AVM.frameGet s'.frame b) with
     | none => left; exact ⟨rfl, rfl⟩
@@ -757,12 +759,12 @@ private theorem step_len1_pure {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
       right; refine ⟨_, _, rfl, rfl, idx, hidx, k + 1, hk1, hb1, by dsimp only; omega,
         by dsimp only; rw [hpm1]; omega, hs_rc, hs'_rc, hmem, ?_, hstk⟩
       exact frameAgree_set_both hfa hrow1 hdwf.1.1 v fun u hu hr' hne =>
-        hlive1 u hu hr' (by rw [hdef_eq, hsem]; simp [descrDef, beq_false_of_ne hne])
+        hlive1 u hu hr' (by rw [hdef_eq, hsem]; dsimp only [descrDef]; exact beq_false_of_ne hne)
   | tern f dst c a b =>
     rw [hsem] at hdwf hduse
-    simp only [descrWf, Bool.and_eq_true, decide_eq_true_eq] at hdwf
-    simp only [descrUse, Bool.and_eq_true] at hduse
-    simp only [descrRemap, AVM.dstep]
+    dsimp only [descrWf] at hdwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hdwf
+    dsimp only [descrUse] at hduse; simp only [Bool.and_eq_true] at hduse
+    dsimp only [descrRemap, AVM.dstep]
     rw [frameAgree_get hfa hdwf.1.1.2 hduse.1.1, frameAgree_get hfa hdwf.1.2 hduse.1.2,
       frameAgree_get hfa hdwf.2 hduse.2]
     obtain ⟨hk1, hmem_s⟩ := hfall_ok (by rw [hsem]; rfl)
@@ -771,12 +773,12 @@ private theorem step_len1_pure {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
     right; refine ⟨_, _, rfl, rfl, idx, hidx, k + 1, hk1, hb1, by dsimp only; omega,
       by dsimp only; rw [hpm1]; omega, hs_rc, hs'_rc, hmem, ?_, hstk⟩
     exact frameAgree_set_both hfa hrow1 hdwf.1.1.1 _ fun u hu hr' hne =>
-      hlive1 u hu hr' (by rw [hdef_eq, hsem]; simp [descrDef, beq_false_of_ne hne])
+      hlive1 u hu hr' (by rw [hdef_eq, hsem]; dsimp only [descrDef]; exact beq_false_of_ne hne)
   | bin2 f d0 d1 a b =>
     rw [hsem] at hdwf hduse
-    simp only [descrWf, Bool.and_eq_true, decide_eq_true_eq] at hdwf
-    simp only [descrUse, Bool.and_eq_true] at hduse
-    simp only [descrRemap, AVM.dstep]
+    dsimp only [descrWf] at hdwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hdwf
+    dsimp only [descrUse] at hduse; simp only [Bool.and_eq_true] at hduse
+    dsimp only [descrRemap, AVM.dstep]
     rw [frameAgree_get hfa hdwf.1.2 hduse.1, frameAgree_get hfa hdwf.2 hduse.2]
     obtain ⟨hk1, hmem_s⟩ := hfall_ok (by rw [hsem]; rfl)
     obtain ⟨_, hrow1, hlive1⟩ := ctx.liveSucc_at hidx hk hmem_s
@@ -784,12 +786,12 @@ private theorem step_len1_pure {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
     right; refine ⟨_, _, rfl, rfl, idx, hidx, k + 1, hk1, hb1, by dsimp only; omega,
       by dsimp only; rw [hpm1]; omega, hs_rc, hs'_rc, hmem, ?_, hstk⟩
     exact frameAgree_set2_both hfa hrow1 hdwf.1.1.1 hdwf.1.1.2 _ _ fun u hu hr' hne0 hne1 =>
-      hlive1 u hu hr' (by rw [hdef_eq, hsem]; simp [descrDef, hne0, hne1])
+      hlive1 u hu hr' (by rw [hdef_eq, hsem]; dsimp only [descrDef]; simp [hne0, hne1])
   | tern2 f d0 d1 a b c =>
     rw [hsem] at hdwf hduse
-    simp only [descrWf, Bool.and_eq_true, decide_eq_true_eq] at hdwf
-    simp only [descrUse, Bool.and_eq_true] at hduse
-    simp only [descrRemap, AVM.dstep]
+    dsimp only [descrWf] at hdwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hdwf
+    dsimp only [descrUse] at hduse; simp only [Bool.and_eq_true] at hduse
+    dsimp only [descrRemap, AVM.dstep]
     rw [frameAgree_get hfa hdwf.1.1.2 hduse.1.1, frameAgree_get hfa hdwf.1.2 hduse.1.2,
       frameAgree_get hfa hdwf.2 hduse.2]
     obtain ⟨hk1, hmem_s⟩ := hfall_ok (by rw [hsem]; rfl)
@@ -798,8 +800,8 @@ private theorem step_len1_pure {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
     right; refine ⟨_, _, rfl, rfl, idx, hidx, k + 1, hk1, hb1, by dsimp only; omega,
       by dsimp only; rw [hpm1]; omega, hs_rc, hs'_rc, hmem, ?_, hstk⟩
     exact frameAgree_set2_both hfa hrow1 hdwf.1.1.1.1 hdwf.1.1.1.2 _ _ fun u hu hr' hne0 hne1 =>
-      hlive1 u hu hr' (by rw [hdef_eq, hsem]; simp [descrDef, hne0, hne1])
-  | _ => simp [hsem, isPureDescr] at hpure
+      hlive1 u hu hr' (by rw [hdef_eq, hsem]; dsimp only [descrDef]; simp [hne0, hne1])
+  | _ => rw [hsem] at hpure; dsimp only [isPureDescr] at hpure; cases hpure
 
 private theorem step_len1_mem {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
     {idx : Nat} (hidx : idx < P.fns.size) {k : Nat}
@@ -835,9 +837,9 @@ private theorem step_len1_mem {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
   cases hsem : ((ctx.b hidx).slice[k]'hk).sem with
   | ld bytes isBool dst a mask =>
     rw [hsem] at hdwf hduse
-    simp only [descrWf, Bool.and_eq_true, decide_eq_true_eq] at hdwf
-    simp only [descrUse] at hduse
-    simp only [descrRemap, AVM.dstep, hmem]
+    dsimp only [descrWf] at hdwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hdwf
+    dsimp only [descrUse] at hduse
+    dsimp only [descrRemap, AVM.dstep]; rw [hmem]
     rw [frameAgree_get hfa hdwf.2 hduse]
     cases hl : AVM.memLoad s'.mem bytes isBool (AVM.frameGet s'.frame a) mask with
     | none => left; exact ⟨rfl, rfl⟩
@@ -848,12 +850,12 @@ private theorem step_len1_mem {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
       right; refine ⟨_, _, rfl, rfl, idx, hidx, k + 1, hk1, hb1, by dsimp only; omega,
         by dsimp only; rw [hpm1]; omega, hs_rc, hs'_rc, rfl, ?_, hstk⟩
       exact frameAgree_set_both hfa hrow1 hdwf.1 v fun u hu hr' hne =>
-        hlive1 u hu hr' (by rw [hdef_eq, hsem]; simp [descrDef, beq_false_of_ne hne])
+        hlive1 u hu hr' (by rw [hdef_eq, hsem]; dsimp only [descrDef]; exact beq_false_of_ne hne)
   | st bytes v a =>
     rw [hsem] at hdwf hduse
-    simp only [descrWf, Bool.and_eq_true, decide_eq_true_eq] at hdwf
-    simp only [descrUse, Bool.and_eq_true] at hduse
-    simp only [descrRemap, AVM.dstep, hmem]
+    dsimp only [descrWf] at hdwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hdwf
+    dsimp only [descrUse] at hduse; simp only [Bool.and_eq_true] at hduse
+    dsimp only [descrRemap, AVM.dstep]; rw [hmem]
     rw [frameAgree_get hfa hdwf.1 hduse.1, frameAgree_get hfa hdwf.2 hduse.2]
     cases hs : AVM.memStore s'.mem bytes (AVM.frameGet s'.frame a) (AVM.frameGet s'.frame v) with
     | none => left; exact ⟨rfl, rfl⟩
@@ -867,9 +869,9 @@ private theorem step_len1_mem {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
         hlive1 u hu hr' (by rw [hdef_eq, hsem]; rfl)
   | ldx bytes scale dst b i disp mask =>
     rw [hsem] at hdwf hduse
-    simp only [descrWf, Bool.and_eq_true, decide_eq_true_eq] at hdwf
-    simp only [descrUse, Bool.and_eq_true] at hduse
-    simp only [descrRemap, AVM.dstep, hmem]
+    dsimp only [descrWf] at hdwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hdwf
+    dsimp only [descrUse] at hduse; simp only [Bool.and_eq_true] at hduse
+    dsimp only [descrRemap, AVM.dstep]; rw [hmem]
     rw [frameAgree_get hfa hdwf.1.2 hduse.1, frameAgree_get hfa hdwf.2 hduse.2]
     cases hl : AVM.memLoad s'.mem bytes false
         (AVM.frameGet s'.frame b + (AVM.frameGet s'.frame i <<< scale) + disp) mask with
@@ -881,12 +883,12 @@ private theorem step_len1_mem {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
       right; refine ⟨_, _, rfl, rfl, idx, hidx, k + 1, hk1, hb1, by dsimp only; omega,
         by dsimp only; rw [hpm1]; omega, hs_rc, hs'_rc, rfl, ?_, hstk⟩
       exact frameAgree_set_both hfa hrow1 hdwf.1.1 v fun u hu hr' hne =>
-        hlive1 u hu hr' (by rw [hdef_eq, hsem]; simp [descrDef, beq_false_of_ne hne])
+        hlive1 u hu hr' (by rw [hdef_eq, hsem]; dsimp only [descrDef]; exact beq_false_of_ne hne)
   | stx bytes scale v b i disp =>
     rw [hsem] at hdwf hduse
-    simp only [descrWf, Bool.and_eq_true, decide_eq_true_eq] at hdwf
-    simp only [descrUse, Bool.and_eq_true] at hduse
-    simp only [descrRemap, AVM.dstep, hmem]
+    dsimp only [descrWf] at hdwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hdwf
+    dsimp only [descrUse] at hduse; simp only [Bool.and_eq_true] at hduse
+    dsimp only [descrRemap, AVM.dstep]; rw [hmem]
     rw [frameAgree_get hfa hdwf.1.1 hduse.1.1, frameAgree_get hfa hdwf.1.2 hduse.1.2,
       frameAgree_get hfa hdwf.2 hduse.2]
     cases hs : AVM.memStore s'.mem bytes
@@ -903,9 +905,9 @@ private theorem step_len1_mem {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
         hlive1 u hu hr' (by rw [hdef_eq, hsem]; rfl)
   | ldd bytes dst b disp mask =>
     rw [hsem] at hdwf hduse
-    simp only [descrWf, Bool.and_eq_true, decide_eq_true_eq] at hdwf
-    simp only [descrUse] at hduse
-    simp only [descrRemap, AVM.dstep, hmem]
+    dsimp only [descrWf] at hdwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hdwf
+    dsimp only [descrUse] at hduse
+    dsimp only [descrRemap, AVM.dstep]; rw [hmem]
     rw [frameAgree_get hfa hdwf.2 hduse]
     cases hl : AVM.memLoad s'.mem bytes false (AVM.frameGet s'.frame b + disp) mask with
     | none => left; exact ⟨rfl, rfl⟩
@@ -916,12 +918,12 @@ private theorem step_len1_mem {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
       right; refine ⟨_, _, rfl, rfl, idx, hidx, k + 1, hk1, hb1, by dsimp only; omega,
         by dsimp only; rw [hpm1]; omega, hs_rc, hs'_rc, rfl, ?_, hstk⟩
       exact frameAgree_set_both hfa hrow1 hdwf.1 v fun u hu hr' hne =>
-        hlive1 u hu hr' (by rw [hdef_eq, hsem]; simp [descrDef, beq_false_of_ne hne])
+        hlive1 u hu hr' (by rw [hdef_eq, hsem]; dsimp only [descrDef]; exact beq_false_of_ne hne)
   | std bytes v b disp =>
     rw [hsem] at hdwf hduse
-    simp only [descrWf, Bool.and_eq_true, decide_eq_true_eq] at hdwf
-    simp only [descrUse, Bool.and_eq_true] at hduse
-    simp only [descrRemap, AVM.dstep, hmem]
+    dsimp only [descrWf] at hdwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hdwf
+    dsimp only [descrUse] at hduse; simp only [Bool.and_eq_true] at hduse
+    dsimp only [descrRemap, AVM.dstep]; rw [hmem]
     rw [frameAgree_get hfa hdwf.1 hduse.1, frameAgree_get hfa hdwf.2 hduse.2]
     cases hs : AVM.memStore s'.mem bytes (AVM.frameGet s'.frame b + disp)
         (AVM.frameGet s'.frame v) with
@@ -934,7 +936,7 @@ private theorem step_len1_mem {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
         by dsimp only; rw [hpm1]; omega, hs_rc, hs'_rc, rfl, ?_, hstk⟩
       exact frameAgree_mono hfa hrow1 fun u hu hr' =>
         hlive1 u hu hr' (by rw [hdef_eq, hsem]; rfl)
-  | _ => simp [hsem, isMemDescr] at hmk
+  | _ => rw [hsem] at hmk; dsimp only [isMemDescr] at hmk; cases hmk
 
 private theorem step_len1_ctrl {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
     {idx : Nat} (hidx : idx < P.fns.size) {k : Nat}
@@ -991,8 +993,7 @@ private theorem step_len1_ctrl {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
         hlive_t u hu hr' (by rw [hdef_eq, hsem]; rfl)
     | some c =>
       rw [hsem] at hdwf hduse
-      simp only [descrWf, decide_eq_true_eq] at hdwf
-      simp only [descrUse] at hduse
+      dsimp only [descrWf, descrUse] at hdwf hduse; simp only [decide_eq_true_eq] at hdwf
       have hce := frameAgree_get hfa hdwf hduse
       by_cases hc : AVM.frameGet s'.frame c != 0
       · have hs1 : AVM.dstep P (Descr.br (some c) tgt) s = .next { s with pc := tgt.toNat } := by
@@ -1001,7 +1002,7 @@ private theorem step_len1_ctrl {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
             (ctx.fn' hidx).entry.toNat (Descr.br (some c) tgt)) s' =
             .next { s' with pc := (UInt32.ofNat ((ctx.fn' hidx).entry.toNat +
               (ctx.b hidx).pcMap.getD (tgt.toNat - P.fns[idx].entry.toNat) 0)).toNat } := by
-          simp [descrRemap, AVM.dstep, hc]
+          dsimp only [descrRemap]; simp [AVM.dstep, hc]
         exact Or.inr (Or.inr ⟨_, _, hs1, hs1',
           idx, hidx, tgt.toNat - P.fns[idx].entry.toNat, htoff, hboff, by dsimp only; omega, htgt32,
           hs_rc, hs'_rc, hmem, frameAgree_mono hfa hrow_t fun u hu hr' =>
@@ -1015,15 +1016,15 @@ private theorem step_len1_ctrl {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
         have hs1' : AVM.dstep ctx.P' (descrRemap (ctx.b hidx).pcMap P.fns[idx].entry.toNat
             (ctx.fn' hidx).entry.toNat (Descr.br (some c) tgt)) s' =
             .next { s' with pc := s'.pc + 1 } := by
-          simp [descrRemap, AVM.dstep, hcf]
+          dsimp only [descrRemap]; simp [AVM.dstep, hcf]
         exact Or.inr (Or.inr ⟨_, _, hs1, hs1', idx, hidx, k + 1, hk1, hb1,
           by dsimp only; omega, by dsimp only; rw [hpm1]; omega, hs_rc, hs'_rc, hmem,
           frameAgree_mono hfa hrow1 fun u hu hr' =>
             hlive1 u hu hr' (by rw [hdef_eq, hsem]; rfl), hstk⟩)
   | brc p a b tgt =>
     rw [hsem] at hdwf hduse
-    simp only [descrWf, Bool.and_eq_true, decide_eq_true_eq] at hdwf
-    simp only [descrUse, Bool.and_eq_true] at hduse
+    dsimp only [descrWf] at hdwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hdwf
+    dsimp only [descrUse] at hduse; simp only [Bool.and_eq_true] at hduse
     have hae := frameAgree_get hfa hdwf.1 hduse.1
     have hbe := frameAgree_get hfa hdwf.2 hduse.2
     obtain ⟨htge, htoff, hboff⟩ := htgt_ok tgt (by rw [hsem]; rfl)
@@ -1038,7 +1039,7 @@ private theorem step_len1_ctrl {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
           (ctx.fn' hidx).entry.toNat (Descr.brc p a b tgt)) s' =
           .next { s' with pc := (UInt32.ofNat ((ctx.fn' hidx).entry.toNat +
             (ctx.b hidx).pcMap.getD (tgt.toNat - P.fns[idx].entry.toNat) 0)).toNat } := by
-        simp [descrRemap, AVM.dstep, hp]
+        dsimp only [descrRemap]; simp [AVM.dstep, hp]
       exact Or.inr (Or.inr ⟨_, _, hs1, hs1',
         idx, hidx, tgt.toNat - P.fns[idx].entry.toNat, htoff, hboff, by dsimp only; omega, htgt32,
         hs_rc, hs'_rc, hmem, frameAgree_mono hfa hrow_t fun u hu hr' =>
@@ -1053,15 +1054,15 @@ private theorem step_len1_ctrl {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
       have hs1' : AVM.dstep ctx.P' (descrRemap (ctx.b hidx).pcMap P.fns[idx].entry.toNat
           (ctx.fn' hidx).entry.toNat (Descr.brc p a b tgt)) s' =
           .next { s' with pc := s'.pc + 1 } := by
-        simp [descrRemap, AVM.dstep, hpf]
+        dsimp only [descrRemap]; simp [AVM.dstep, hpf]
       exact Or.inr (Or.inr ⟨_, _, hs1, hs1',
         idx, hidx, k + 1, hk1, hb1, by dsimp only; omega, by dsimp only; rw [hpm1]; omega,
         hs_rc, hs'_rc, hmem, frameAgree_mono hfa hrow1 fun u hu hr' =>
           hlive1 u hu hr' (by rw [hdef_eq, hsem]; rfl), hstk⟩)
   | brcI p a imm tgt =>
     rw [hsem] at hdwf hduse
-    simp only [descrWf, decide_eq_true_eq] at hdwf
-    simp only [descrUse] at hduse
+    dsimp only [descrWf] at hdwf; rw [decide_eq_true_eq] at hdwf
+    dsimp only [descrUse] at hduse
     have hae := frameAgree_get hfa hdwf hduse
     obtain ⟨htge, htoff, hboff⟩ := htgt_ok tgt (by rw [hsem]; rfl)
     have hmem_t := descr_succ_tgt (entry := P.fns[idx].entry.toNat)
@@ -1075,7 +1076,7 @@ private theorem step_len1_ctrl {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
           (ctx.fn' hidx).entry.toNat (Descr.brcI p a imm tgt)) s' =
           .next { s' with pc := (UInt32.ofNat ((ctx.fn' hidx).entry.toNat +
             (ctx.b hidx).pcMap.getD (tgt.toNat - P.fns[idx].entry.toNat) 0)).toNat } := by
-        simp [descrRemap, AVM.dstep, hp]
+        dsimp only [descrRemap]; simp [AVM.dstep, hp]
       exact Or.inr (Or.inr ⟨_, _, hs1, hs1',
         idx, hidx, tgt.toNat - P.fns[idx].entry.toNat, htoff, hboff, by dsimp only; omega, htgt32,
         hs_rc, hs'_rc, hmem, frameAgree_mono hfa hrow_t fun u hu hr' =>
@@ -1089,18 +1090,18 @@ private theorem step_len1_ctrl {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
       have hs1' : AVM.dstep ctx.P' (descrRemap (ctx.b hidx).pcMap P.fns[idx].entry.toNat
           (ctx.fn' hidx).entry.toNat (Descr.brcI p a imm tgt)) s' =
           .next { s' with pc := s'.pc + 1 } := by
-        simp [descrRemap, AVM.dstep, hpf]
+        dsimp only [descrRemap]; simp [AVM.dstep, hpf]
       exact Or.inr (Or.inr ⟨_, _, hs1, hs1',
         idx, hidx, k + 1, hk1, hb1, by dsimp only; omega, by dsimp only; rw [hpm1]; omega,
         hs_rc, hs'_rc, hmem, frameAgree_mono hfa hrow1 fun u hu hr' =>
           hlive1 u hu hr' (by rw [hdef_eq, hsem]; rfl), hstk⟩)
   | brv p b i tgt =>
     rw [hsem] at hdwf hduse
-    simp only [descrWf, Bool.and_eq_true, decide_eq_true_eq] at hdwf
-    simp only [descrUse, Bool.and_eq_true] at hduse
+    dsimp only [descrWf] at hdwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hdwf
+    dsimp only [descrUse] at hduse; simp only [Bool.and_eq_true] at hduse
     have hbe := frameAgree_get hfa hdwf.1 hduse.1
     have hie := frameAgree_get hfa hdwf.2 hduse.2
-    simp only [descrRemap, AVM.dstep, hmem]
+    dsimp only [descrRemap, AVM.dstep]; rw [hmem]
     rw [hbe, hie]
     cases hl : AVM.memLoad s'.mem 1 false
         (AVM.frameGet s'.frame b + AVM.frameGet s'.frame i) 0xff with
@@ -1128,8 +1129,8 @@ private theorem step_len1_ctrl {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
             hlive1 u hu hr' (by rw [hdef_eq, hsem]; rfl), hstk⟩
   | incbr i lim tgt =>
     rw [hsem] at hdwf hduse
-    simp only [descrWf, Bool.and_eq_true, decide_eq_true_eq] at hdwf
-    simp only [descrUse, Bool.and_eq_true] at hduse
+    dsimp only [descrWf] at hdwf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hdwf
+    dsimp only [descrUse] at hduse; simp only [Bool.and_eq_true] at hduse
     have hi_eq := frameAgree_get hfa hdwf.1 hduse.1
     have hlim_eq : AVM.frameGet (AVM.frameSet s.frame i (AVM.frameGet s'.frame i + 1)) lim =
         AVM.frameGet (AVM.frameSet s'.frame i (AVM.frameGet s'.frame i + 1)) lim := by
@@ -1152,11 +1153,12 @@ private theorem step_len1_ctrl {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
       have hs1' : AVM.dstep ctx.P' (descrRemap (ctx.b hidx).pcMap P.fns[idx].entry.toNat
           (ctx.fn' hidx).entry.toNat (Descr.incbr i lim tgt)) s' =
           .next { s' with pc := tgtNew, frame := AVM.frameSet s'.frame i vi } := by
-        simp [descrRemap, AVM.dstep, vi, vlim, hlt, tgtNew]
+        dsimp only [descrRemap]; simp [AVM.dstep, vi, vlim, hlt, tgtNew]
       exact Or.inr (Or.inr ⟨_, _, hs1, hs1',
         idx, hidx, tgt.toNat - P.fns[idx].entry.toNat, htoff, hboff, by dsimp only; omega, htgt32,
         hs_rc, hs'_rc, hmem, frameAgree_set_both hfa hrow_t hdwf.1 vi fun u hu hr' hne =>
-          hlive_t u hu hr' (by rw [hdef_eq, hsem]; simp [descrDef, beq_false_of_ne hne]), hstk⟩)
+          hlive_t u hu hr' (by
+            rw [hdef_eq, hsem]; dsimp only [descrDef]; exact beq_false_of_ne hne), hstk⟩)
     · obtain ⟨hk1, hmem_s⟩ := hfall_ok (by rw [hsem]; rfl)
       obtain ⟨_, hrow1, hlive1⟩ := ctx.liveSucc_at hidx hk hmem_s
       obtain ⟨hb1, hpm1⟩ := hfall hk1
@@ -1166,15 +1168,15 @@ private theorem step_len1_ctrl {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
       have hs1' : AVM.dstep ctx.P' (descrRemap (ctx.b hidx).pcMap P.fns[idx].entry.toNat
           (ctx.fn' hidx).entry.toNat (Descr.incbr i lim tgt)) s' =
           .next { s' with pc := s'.pc + 1, frame := AVM.frameSet s'.frame i vi } := by
-        simp [descrRemap, AVM.dstep, vi, vlim, hlt]
+        dsimp only [descrRemap]; simp [AVM.dstep, vi, vlim, hlt]
       exact Or.inr (Or.inr ⟨_, _, hs1, hs1',
         idx, hidx, k + 1, hk1, hb1, by dsimp only; omega, by dsimp only; rw [hpm1]; omega,
         hs_rc, hs'_rc, hmem, frameAgree_set_both hfa hrow1 hdwf.1 vi fun u hu hr' hne =>
-          hlive1 u hu hr' (by rw [hdef_eq, hsem]; simp [descrDef, beq_false_of_ne hne]), hstk⟩)
+          hlive1 u hu hr' (by
+            rw [hdef_eq, hsem]; dsimp only [descrDef]; exact beq_false_of_ne hne), hstk⟩)
   | call fnIdx argBase retBase =>
     rw [hsem] at hdwf hduse
-    simp only [descrWf] at hdwf
-    simp only [descrUse] at hduse
+    dsimp only [descrWf, descrUse] at hdwf hduse
     cases hfn : P.fns[fnIdx.toNat]? with
     | none => rw [hfn] at hdwf; cases hdwf
     | some callee =>
@@ -1201,7 +1203,7 @@ private theorem step_len1_ctrl {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
       obtain ⟨hb1, hpm1⟩ := hfall hk1
       have hrc_c : (ctx.fn' hcidx).retCount.toNat = P.fns[fnIdx.toNat].retCount.toNat :=
         congrArg UInt16.toNat (ctx.fn'_retCount hcidx)
-      simp only [descrRemap, AVM.dstep, hfn, hfn']
+      dsimp only [descrRemap, AVM.dstep]; simp only [hfn, hfn']
       right; right
       refine ⟨_, _, rfl, rfl,
         fnIdx.toNat, hcidx, 0, hsl0, hb0, rfl, by dsimp only; rw [hpm0]; omega, rfl,
@@ -1217,7 +1219,7 @@ private theorem step_len1_ctrl {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
         dsimp only at hnot
         have hnd : isDefSlot P.fns ((ctx.b hidx).slice[k]'hk) v = false := by
           rw [hdef_eq, hsem]
-          simp only [descrDef, hfn, inRange]
+          dsimp only [descrDef]; rw [hfn]; dsimp only [inRange]
           rw [Bool.eq_false_iff]; intro h
           simp only [Bool.and_eq_true, decide_eq_true_eq] at h
           exact hnot h
@@ -1225,13 +1227,13 @@ private theorem step_len1_ctrl {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
         exact hfa.agree v hv hlive_k
   | ret resBase =>
     rw [hsem] at hdwf hduse
-    simp only [descrWf, decide_eq_true_eq] at hdwf
-    simp only [descrUse] at hduse
+    dsimp only [descrWf] at hdwf; rw [decide_eq_true_eq] at hdwf
+    dsimp only [descrUse] at hduse
     have hres : AVM.readSlice s.frame resBase.toNat s.retCount =
         AVM.readSlice s'.frame resBase.toNat s'.retCount := by
       rw [hs_rc, hs'_rc]
       exact frameAgree_readSlice hfa resBase.toNat P.fns[idx].retCount.toNat hdwf hduse
-    simp only [descrRemap, AVM.dstep, hmem, hres]
+    dsimp only [descrRemap, AVM.dstep]; simp only [hmem, hres]
     cases hsk : s.stk with
     | nil =>
       cases hsk' : s'.stk with
@@ -1272,7 +1274,7 @@ private theorem step_len1_ctrl {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
               exact hfa_c v hv hlive_ck (by rw [hrb_c]; exact hin)
           · rw [hrc_c]; exact hrest_c
   | trap => right; left; exact ⟨rfl, rfl⟩
-  | _ => simp [hsem, isCtrlDescr] at hct
+  | _ => rw [hsem] at hct; dsimp only [isCtrlDescr] at hct; cases hct
 
 public theorem step_len1_sim {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
     {idx : Nat} (hidx : idx < P.fns.size) {k : Nat}

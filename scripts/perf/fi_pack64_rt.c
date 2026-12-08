@@ -360,6 +360,45 @@ LEAN_EXPORT lean_object *lean_mk_array(lean_obj_arg n, lean_obj_arg v) {
   return r;
 }
 
+LEAN_EXPORT lean_obj_res l_Array_append___redArg(lean_obj_arg as, b_lean_obj_arg bs) {
+  size_t sz_b = lean_array_size(bs);
+  if (sz_b == 0u) return as;
+  size_t sz_a = lean_array_size(as);
+  size_t cap = lean_array_capacity(as);
+  lean_object **src_b = lean_array_cptr(bs);
+  if (lean_is_exclusive(as) && sz_a <= cap && sz_b <= cap - sz_a) {
+    lean_object **dst = lean_array_cptr(as) + sz_a;
+    for (size_t i = 0u; i < sz_b; i++) {
+      lean_object *el = src_b[i];
+      lean_inc(el);
+      dst[i] = el;
+    }
+    lean_to_array(as)->m_size = sz_a + sz_b;
+    return as;
+  }
+  if (sz_b > SIZE_MAX - sz_a) fi_oom();
+  size_t total = sz_a + sz_b;
+  size_t ncap = (cap == 0u) ? 4u : cap;
+  while (ncap < total) {
+    ncap = (ncap > SIZE_MAX / 2u) ? total : (ncap * 2u);
+  }
+  lean_obj_res r = lean_alloc_array(total, ncap);
+  lean_object **src_a = lean_array_cptr(as);
+  lean_object **dst = lean_array_cptr(r);
+  for (size_t i = 0u; i < sz_a; i++) {
+    lean_object *el = src_a[i];
+    lean_inc(el);
+    dst[i] = el;
+  }
+  for (size_t i = 0u; i < sz_b; i++) {
+    lean_object *el = src_b[i];
+    lean_inc(el);
+    dst[sz_a + i] = el;
+  }
+  lean_dec_ref(as);
+  return r;
+}
+
 LEAN_EXPORT lean_obj_res lean_byte_array_mk(lean_obj_arg a) {
   size_t sz = lean_array_size(a);
   lean_obj_res r = lean_alloc_sarray(1u, sz, sz);

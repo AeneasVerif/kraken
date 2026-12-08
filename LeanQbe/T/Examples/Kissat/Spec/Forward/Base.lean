@@ -133,7 +133,7 @@ structure DenseRoundtripOk (h : FullHdr) (vals : List (BitVec 8)) (lvl : List (B
 
 /-- Small-footprint `5`-array bounds for `kissat_forward_reconnect_irredundant` (`dense`). -/
 structure ReconnectIrredOk (h : FullHdr) (vals : List (BitVec 8))
-    (ar wvec wstk wsort : List (BitVec 32)) : Prop where
+    (fl ar wvec wstk wsort : List (BitVec 32)) : Prop where
   max_vars_lt : h.max_vars.toNat < 2 * dimacsBound
   arena_cap_lt : h.arena_cap.toNat < 2 * dimacsBound
   wcap_lt : h.wcap.toNat < 2 * dimacsBound
@@ -141,6 +141,7 @@ structure ReconnectIrredOk (h : FullHdr) (vals : List (BitVec 8))
   arena_len_le : h.arena_len.toNat ≤ h.arena_cap.toNat
   wlen_le : h.wlen.toNat ≤ h.wcap.toNat
   vals_len : vals.length = 2 * h.max_vars.toNat
+  fl_len : fl.length = h.max_vars.toNat
   ar_len : ar.length = h.arena_cap.toNat
   wvec_len : wvec.length = 4 * h.max_vars.toNat
   wstk_len : wstk.length = h.wcap.toNat

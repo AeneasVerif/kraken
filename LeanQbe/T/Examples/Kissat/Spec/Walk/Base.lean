@@ -70,9 +70,9 @@ open LeanQbe.T.Examples.Kissat.Spec.PropSearch
 @[expose] def walkSaveMinArrs : List ArrayFieldTag :=
   [.values, .flags, .phases, .walk_best, .wsort]
 
-/-- Exact `7`-array transitive footprint of `kissat_walk_enter_dense`. -/
+/-- Exact `8`-array transitive footprint of `kissat_walk_enter_dense`. -/
 @[expose] def walkEnterDenseArrs : List ArrayFieldTag :=
-  [.values, .lit_mark, .level, .watch_vec, .watch_stk, .wsort, .scratch_buf]
+  [.values, .lit_mark, .level, .watch_vec, .watch_stk, .wsort, .scratch_buf, .flags]
 
 /-- Exact `28`-array transitive footprint of `kissat_walk_run`. -/
 @[expose] def walkRunArrs : List ArrayFieldTag :=

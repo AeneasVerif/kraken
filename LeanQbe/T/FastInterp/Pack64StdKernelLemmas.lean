@@ -1674,7 +1674,8 @@ public theorem stepPackLimbStd_sound (P : Prog) (pp : PackedProg)
             rw [hfnEq]
             have hg : ProgLiveGate P :=
               ⟨hwf, hcl, (checkMeta_dirtyOk_sound hm hdirP).2.2⟩
-            have hexRowSz : (fnLiveRow P fnIdx d.exitOff).size = (P.fns[fnIdx]'hfn').numSlots.toNat :=
+            have hexRowSz :
+                (fnLiveRow P fnIdx d.exitOff).size = (P.fns[fnIdx]'hfn').numSlots.toNat :=
               hg.row_sz hfn' hexFn
             have hmemSz' : mem0.size = mem.size := execLimbAddHi_mem_size hsub
             refine packStepSpec_of_avm_liveRel hchk hp hdir h64Eq hwf hfn' hpcHdr hexFn hexCode
@@ -1703,7 +1704,8 @@ public theorem stepPackLimbStd_sound (P : Prog) (pp : PackedProg)
         · simp only [h64, Bool.false_eq_true, ↓reduceIte] at hrun; cases hrun
       | indirectScan d =>
         rw [hdesc] at hword' hrun; unfold execStdKernelHi at hrun; dsimp only at hrun
-        obtain ⟨_, hwf, _, hpcHdr, huniqHdr, hexits, hchkI⟩ := checkStdKernelWord_indirectScan hword'
+        obtain ⟨_, hwf, _, hpcHdr, huniqHdr, hexits, hchkI⟩ :=
+          checkStdKernelWord_indirectScan hword'
         rw [hfnEq]
         have hns := bankCfg_numSlots_le hm hp hdir hfn' huniqHdr
         obtain ⟨pcEnd, hiEnd, hpcEnd, hrel, hag⟩ :=

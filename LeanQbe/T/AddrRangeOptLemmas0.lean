@@ -124,19 +124,21 @@ private theorem toInt_add_one_of_ne_arIntMax {w : Nat} {c : BitVec w} (h : c ≠
 
 theorem toRangeBound_eval {w : Nat} (o : CmpOp) (c x : BitVec w) {b : RangeBound w}
     (h : toRangeBound o c = some b) : b.eval x = o.evalBits x c := by
-  cases o <;> simp only [toRangeBound] at h
+  cases o <;> dsimp only [toRangeBound] at h
   all_goals try cases h
   · rfl
   · split at h
     · injection h with h; subst h; rename_i hne
       have hadd := toNat_add_one_of_ne_allOnes (by simpa using hne)
-      simp only [RangeBound.eval, CmpOp.evalBits, BitVec.ult, BitVec.ule, hadd]
+      dsimp only [RangeBound.eval, CmpOp.evalBits]
+      simp only [BitVec.ult, BitVec.ule, hadd]
       apply Bool.eq_iff_iff.mpr; simp only [decide_eq_true_eq]; omega
     · cases h
   · split at h
     · injection h with h; subst h; rename_i hne
       have hadd := toNat_add_one_of_ne_allOnes (by simpa using hne)
-      simp only [RangeBound.eval, CmpOp.evalBits, BitVec.ult, BitVec.ule, hadd]
+      dsimp only [RangeBound.eval, CmpOp.evalBits]
+      simp only [BitVec.ult, BitVec.ule, hadd]
       apply Bool.eq_iff_iff.mpr; simp only [decide_eq_true_eq]; omega
     · cases h
   · rfl
@@ -144,13 +146,15 @@ theorem toRangeBound_eval {w : Nat} (o : CmpOp) (c x : BitVec w) {b : RangeBound
   · split at h
     · injection h with h; subst h; rename_i hne
       have hadd := toInt_add_one_of_ne_arIntMax (by simpa using hne)
-      simp only [RangeBound.eval, CmpOp.evalBits, BitVec.slt, BitVec.sle, hadd]
+      dsimp only [RangeBound.eval, CmpOp.evalBits]
+      simp only [BitVec.slt, BitVec.sle, hadd]
       apply Bool.eq_iff_iff.mpr; simp only [decide_eq_true_eq]; omega
     · cases h
   · split at h
     · injection h with h; subst h; rename_i hne
       have hadd := toInt_add_one_of_ne_arIntMax (by simpa using hne)
-      simp only [RangeBound.eval, CmpOp.evalBits, BitVec.slt, BitVec.sle, hadd]
+      dsimp only [RangeBound.eval, CmpOp.evalBits]
+      simp only [BitVec.slt, BitVec.sle, hadd]
       apply Bool.eq_iff_iff.mpr; simp only [decide_eq_true_eq]; omega
     · cases h
   · rfl
@@ -335,7 +339,7 @@ theorem ZextDefGood.updTup {ρ : FEnv} {b n : Nat} {zd : ZextDef Val n} {v : Bit
 
 theorem AddrDefGood.shiftDisp {n : Nat} {ad : AddrDef Val n} {v : BitVec n}
     (h : AddrDefGood ad v) (c : BitVec n) : AddrDefGood (ad.shiftDisp c) (v + c) := by
-  cases ad <;> simp only [AddrDef.shiftDisp, AddrDefGood] at h ⊢ <;>
+  cases ad <;> dsimp only [AddrDef.shiftDisp, AddrDefGood] at h ⊢ <;>
     rw [h, BitVec.add_assoc]
 
 /-- Semantic validity of `BitsProv Val n` for `v : BitVec n`. -/
@@ -418,11 +422,12 @@ theorem ARGood.freshARVals_only (ρ : FEnv) (d : Nat) :
   | [], (), _ => fun _ hp => nomatch hp
   | _ :: ts, (x, xs), b => by
     intro p hp
-    simp only [freshARVals, tupFreshWith, Tup.zip, fupdTup, List.length_cons] at hp ⊢
+    dsimp only [freshARVals, tupFreshWith, Tup.zip, fupdTup] at hp ⊢
+    simp only [List.length_cons] at hp ⊢
     cases hp with
     | head =>
-      refine ⟨rfl, ?_, by simp [ARVal.fresh, FKey.FLt], ARProvGood.none⟩
-      simp only [ARVal.fresh, FKey.fev]
+      refine ⟨rfl, ?_, by dsimp only [ARVal.fresh]; simp [FKey.FLt], ARProvGood.none⟩
+      dsimp only [ARVal.fresh, FKey.fev]
       rw [fupdTup_lt (fupd ρ b x) xs (Nat.lt_succ_self b), fupd_eq]
     | tail _ hp =>
       have ih := ARGood.freshARVals_only (fupd ρ b x) d xs (b + 1) p hp
@@ -512,39 +517,39 @@ private theorem recordAddProv_good {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b : Na
       · dsimp only at h; injection h with h; subst h; simp [AddrDefGood, hav, hbv]
       · cases ad2 with
         | addVC y dy d2 =>
-          have hy := hbp _ hpb; simp only [AddrDefGood] at hy
-          dsimp only at h; injection h with h; subst h; simp only [AddrDefGood]
+          have hy := hbp _ hpb; dsimp only [AddrDefGood] at hy
+          dsimp only at h; injection h with h; subst h; dsimp only [AddrDefGood]
           rw [← hav, hy, BitVec.add_assoc]
         | _ => dsimp only at h; injection h with h; subst h; simp [AddrDefGood, hav, hbv]
       · cases ad1 with
         | addVC x dx d1 =>
-          have hx := hap _ hpa; simp only [AddrDefGood] at hx
-          dsimp only at h; injection h with h; subst h; simp only [AddrDefGood]
+          have hx := hap _ hpa; dsimp only [AddrDefGood] at hx
+          dsimp only at h; injection h with h; subst h; dsimp only [AddrDefGood]
           rw [hx, ← hbv, BitVec.add_assoc, BitVec.add_comm _ b₁.arOut.val, BitVec.add_assoc]
         | _ => dsimp only at h; injection h with h; subst h; simp [AddrDefGood, hav, hbv]
       · cases ad1 with
         | addVC x dx d1 =>
-          have hx := hap _ hpa; simp only [AddrDefGood] at hx
+          have hx := hap _ hpa; dsimp only [AddrDefGood] at hx
           cases ad2 with
           | addVC y dy d2 =>
-            have hy := hbp _ hpb; simp only [AddrDefGood] at hy
-            dsimp only at h; injection h with h; subst h; simp only [AddrDefGood]
+            have hy := hbp _ hpb; dsimp only [AddrDefGood] at hy
+            dsimp only at h; injection h with h; subst h; dsimp only [AddrDefGood]
             rw [hx, hy, BitVec.add_assoc, BitVec.add_comm d1, BitVec.add_assoc,
               BitVec.add_assoc, BitVec.add_comm d2 d1]
           | _ =>
-            dsimp only at h; injection h with h; subst h; simp only [AddrDefGood]
+            dsimp only at h; injection h with h; subst h; dsimp only [AddrDefGood]
             rw [hx, ← hbv, BitVec.add_assoc, BitVec.add_comm _ b₁.arOut.val, BitVec.add_assoc]
         | shlVC x dx sh1 hsh1 d1 =>
           cases ad2 with
           | addVC y dy d2 =>
-            have hy := hbp _ hpb; simp only [AddrDefGood] at hy
-            dsimp only at h; injection h with h; subst h; simp only [AddrDefGood]
+            have hy := hbp _ hpb; dsimp only [AddrDefGood] at hy
+            dsimp only at h; injection h with h; subst h; dsimp only [AddrDefGood]
             rw [← hav, hy, BitVec.add_assoc]
           | shlVC y dy sh2 hsh2 d2 =>
             dsimp only at h; split at h
             · rename_i hsheq; have hsh : _ = _ := eq_of_beq hsheq; subst hsh
-              have hx := hap _ hpa; have hy := hbp _ hpb; simp only [AddrDefGood] at hx hy
-              injection h with h; subst h; simp only [AddrDefGood]
+              have hx := hap _ hpa; have hy := hbp _ hpb; dsimp only [AddrDefGood] at hx hy
+              injection h with h; subst h; dsimp only [AddrDefGood]
               rw [hx, hy, bv_shl_add, BitVec.add_assoc _ d1, BitVec.add_comm d1,
                 BitVec.add_assoc (y.val <<< _), BitVec.add_comm d1 d2, ← BitVec.add_assoc,
                 ← BitVec.add_assoc]
@@ -553,8 +558,8 @@ private theorem recordAddProv_good {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b : Na
         | _ =>
           cases ad2 with
           | addVC y dy d2 =>
-            have hy := hbp _ hpb; simp only [AddrDefGood] at hy
-            dsimp only at h; injection h with h; subst h; simp only [AddrDefGood]
+            have hy := hbp _ hpb; dsimp only [AddrDefGood] at hy
+            dsimp only at h; injection h with h; subst h; dsimp only [AddrDefGood]
             rw [← hav, hy, BitVec.add_assoc]
           | _ => dsimp only at h; injection h with h; subst h; simp [AddrDefGood, hav, hbv]
     · rename_i c
@@ -607,48 +612,48 @@ private theorem recordSubProv_good {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b : Na
       · dsimp only at h; injection h with h; subst h; simp [AddrDefGood, hav, hbv]
       · cases ad2 with
         | addVC y dy d2 =>
-          have hy := hbp _ hpb; simp only [AddrDefGood] at hy
-          dsimp only at h; injection h with h; subst h; simp only [AddrDefGood]
+          have hy := hbp _ hpb; dsimp only [AddrDefGood] at hy
+          dsimp only at h; injection h with h; subst h; dsimp only [AddrDefGood]
           rw [← hav, hy, bv_sub_r]
         | _ => dsimp only at h; injection h with h; subst h; simp [AddrDefGood, hav, hbv]
       · cases ad1 with
         | addVC x dx d1 =>
-          have hx := hap _ hpa; simp only [AddrDefGood] at hx
-          dsimp only at h; injection h with h; subst h; simp only [AddrDefGood]
+          have hx := hap _ hpa; dsimp only [AddrDefGood] at hx
+          dsimp only at h; injection h with h; subst h; dsimp only [AddrDefGood]
           rw [hx, ← hbv, BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg x.val,
             BitVec.add_assoc, BitVec.add_comm _ (-b₁.arOut.val), ← BitVec.add_assoc]
         | _ => dsimp only at h; injection h with h; subst h; simp [AddrDefGood, hav, hbv]
       · cases ad1 with
         | addVC x dx d1 =>
-          have hx := hap _ hpa; simp only [AddrDefGood] at hx
+          have hx := hap _ hpa; dsimp only [AddrDefGood] at hx
           cases ad2 with
           | addVC y dy d2 =>
-            have hy := hbp _ hpb; simp only [AddrDefGood] at hy
-            dsimp only at h; injection h with h; subst h; simp only [AddrDefGood]
+            have hy := hbp _ hpb; dsimp only [AddrDefGood] at hy
+            dsimp only at h; injection h with h; subst h; dsimp only [AddrDefGood]
             rw [hx, hy, bv_sub_pair]
           | _ =>
-            dsimp only at h; injection h with h; subst h; simp only [AddrDefGood]
+            dsimp only at h; injection h with h; subst h; dsimp only [AddrDefGood]
             rw [hx, ← hbv, BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg x.val,
               BitVec.add_assoc, BitVec.add_comm _ (-b₁.arOut.val), ← BitVec.add_assoc]
         | shlVC x dx sh1 hsh1 d1 =>
           cases ad2 with
           | addVC y dy d2 =>
-            have hy := hbp _ hpb; simp only [AddrDefGood] at hy
-            dsimp only at h; injection h with h; subst h; simp only [AddrDefGood]
+            have hy := hbp _ hpb; dsimp only [AddrDefGood] at hy
+            dsimp only at h; injection h with h; subst h; dsimp only [AddrDefGood]
             rw [← hav, hy, bv_sub_r]
           | shlVC y dy sh2 hsh2 d2 =>
             dsimp only at h; split at h
             · rename_i hsheq; have hsh : _ = _ := eq_of_beq hsheq; subst hsh
-              have hx := hap _ hpa; have hy := hbp _ hpb; simp only [AddrDefGood] at hx hy
-              injection h with h; subst h; simp only [AddrDefGood]
+              have hx := hap _ hpa; have hy := hbp _ hpb; dsimp only [AddrDefGood] at hx hy
+              injection h with h; subst h; dsimp only [AddrDefGood]
               rw [hx, hy, bv_sub_pair, ← bv_shl_sub]
             · injection h with h; subst h; simp [AddrDefGood, hav, hbv]
           | _ => dsimp only at h; injection h with h; subst h; simp [AddrDefGood, hav, hbv]
         | _ =>
           cases ad2 with
           | addVC y dy d2 =>
-            have hy := hbp _ hpb; simp only [AddrDefGood] at hy
-            dsimp only at h; injection h with h; subst h; simp only [AddrDefGood]
+            have hy := hbp _ hpb; dsimp only [AddrDefGood] at hy
+            dsimp only at h; injection h with h; subst h; dsimp only [AddrDefGood]
             rw [← hav, hy, bv_sub_r]
           | _ => dsimp only at h; injection h with h; subst h; simp [AddrDefGood, hav, hbv]
     · rename_i c
@@ -686,22 +691,22 @@ private theorem recordShlProv_good {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b : Na
           have had0 := hap _ hp
           cases ad0 <;> dsimp only
           · intro _ h; injection h with h; subst h
-            simp only [AddrDefGood] at had0 ⊢; rw [had0, hmod, bv_shl_add]
+            dsimp only [AddrDefGood] at had0 ⊢; rw [had0, hmod, bv_shl_add]
           · split
             · intro _ h; injection h with h; subst h
-              simp only [AddrDefGood] at had0 ⊢; rw [had0, hmod, bv_shl_add, bv_shl_shl_add]
+              dsimp only [AddrDefGood] at had0 ⊢; rw [had0, hmod, bv_shl_add, bv_shl_shl_add]
             · intro _ h; cases h
           · intro _ h; injection h with h; subst h
-            simp only [AddrDefGood] at had0 ⊢; rw [had0, hmod, bv_shl_add]
+            dsimp only [AddrDefGood] at had0 ⊢; rw [had0, hmod, bv_shl_add]
           · intro _ h; injection h with h; subst h
-            simp only [AddrDefGood] at had0 ⊢; rw [had0, hmod, bv_shl_add]
+            dsimp only [AddrDefGood] at had0 ⊢; rw [had0, hmod, bv_shl_add]
           · split
             · intro _ h; injection h with h; subst h
-              simp only [AddrDefGood] at had0 ⊢; rw [had0, hmod, bv_shl_add, bv_shl_shl_add]
+              dsimp only [AddrDefGood] at had0 ⊢; rw [had0, hmod, bv_shl_add, bv_shl_shl_add]
             · intro _ h; cases h
           · split
             · intro _ h; injection h with h; subst h
-              simp only [AddrDefGood] at had0 ⊢; rw [had0, hmod, bv_shl_add, bv_shl_shl_add]
+              dsimp only [AddrDefGood] at had0 ⊢; rw [had0, hmod, bv_shl_add, bv_shl_shl_add]
             · intro _ h; cases h
       · intro _ h; cases h
 
@@ -730,8 +735,8 @@ private theorem cmpOp_evalBits_setWidth_ar {m n : Nat} (hlt : m < n) (o : CmpOp)
   have hinj : (x.setWidth n = y.setWidth n) ↔ (x = y) :=
     ⟨fun h => BitVec.eq_of_toNat_eq (by rw [← hxn, ← hyn, h]), congrArg _⟩
   cases o <;>
-    simp [arCmpIsSigned, arCmpToUnsigned, CmpOp.evalBits, BitVec.ult, BitVec.ule,
-      BitVec.slt, BitVec.sle, hxn, hyn, hxi, hyi, hinj]
+    (dsimp only [arCmpIsSigned, arCmpToUnsigned, CmpOp.evalBits]
+     simp [BitVec.ult, BitVec.ule, BitVec.slt, BitVec.sle, hxn, hyn, hxi, hyi, hinj])
 
 private theorem recordZextProv_good {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b : Nat}
     (hG : ARGood ρ b G) (m n : Nat) {a₁ : Arg (ARVal Val) (.bits m)} {a₂ : Arg Val (.bits m)}
@@ -806,7 +811,8 @@ theorem wrapKept_good {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b outD : Nat}
     | bits n =>
       rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
       rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
-      simp only [OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, vals, lift2] at hw ⊢
+      dsimp only [vals] at hw ⊢
+      simp only [OpCode.wp_add, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2] at hw ⊢
       refine ⟨hw, (hG.upd _).cons ⟨rfl, fupd_eq ρ b _, Nat.lt_succ_self b,
         (addrOptGood_of (recordAddProv_good hG ha hb)).upd _⟩⟩
     | bool | float _ | pair _ _ =>
@@ -816,7 +822,8 @@ theorem wrapKept_good {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b outD : Nat}
     | bits n =>
       rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
       rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
-      simp only [OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, vals, lift2] at hw ⊢
+      dsimp only [vals] at hw ⊢
+      simp only [OpCode.wp_sub, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2] at hw ⊢
       refine ⟨hw, (hG.upd _).cons ⟨rfl, fupd_eq ρ b _, Nat.lt_succ_self b,
         (addrOptGood_of (recordSubProv_good hG ha hb)).upd _⟩⟩
     | bool | float _ | pair _ _ =>
@@ -826,7 +833,8 @@ theorem wrapKept_good {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b outD : Nat}
     | bits n =>
       rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
       rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
-      simp only [OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, vals, lift2] at hw ⊢
+      dsimp only [vals] at hw ⊢
+      simp only [OpCode.wp_shl, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, lift2] at hw ⊢
       refine ⟨hw, (hG.upd _).cons ⟨rfl, fupd_eq ρ b _, Nat.lt_succ_self b,
         (addrOptGood_of (recordShlProv_good hG ha hb)).upd _⟩⟩
     | bool | float _ | pair _ _ =>
@@ -834,7 +842,8 @@ theorem wrapKept_good {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b outD : Nat}
   | zext m n =>
     rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩
     rcases hargs with _ | ⟨ha, _⟩
-    simp only [OpCode.wp, vals] at hw ⊢
+    dsimp only [vals] at hw ⊢
+    simp only [OpCode.wp_zext] at hw ⊢
     refine ⟨hw.1, hw.2, (hG.upd _).cons ⟨rfl, fupd_eq ρ b _, Nat.lt_succ_self b,
       (recordZextProv_good hG m n ha).upd _⟩⟩
   | copy t =>
@@ -842,13 +851,15 @@ theorem wrapKept_good {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b outD : Nat}
     | bits _ =>
       rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩
       rcases hargs with _ | ⟨ha, _⟩
-      simp only [OpCode.wp, vals] at hw ⊢
+      dsimp only [vals] at hw ⊢
+      simp only [OpCode.wp_copy] at hw ⊢
       refine ⟨hw, (hG.upd _).cons ⟨rfl, fupd_eq ρ b _, Nat.lt_succ_self b,
         (ha.arProv_good hG).upd _⟩⟩
     | bool =>
       rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩
       rcases hargs with _ | ⟨ha, _⟩
-      simp only [OpCode.wp, vals] at hw ⊢
+      dsimp only [vals] at hw ⊢
+      simp only [OpCode.wp_copy] at hw ⊢
       refine ⟨hw, (hG.upd _).cons ⟨rfl, fupd_eq ρ b _, Nat.lt_succ_self b,
         (ha.arProv_good hG).upd _⟩⟩
     | float _ | pair _ _ =>
@@ -859,8 +870,9 @@ theorem wrapKept_good {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b outD : Nat}
       subst hm
       rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
       rcases hargs with _ | ⟨ha, _ | ⟨hb, _⟩⟩
-      simp only [OpCode.wp_cmp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, vals, cast_eq,
-        liftCmp] at hw ⊢
+      dsimp only [vals] at hw ⊢
+      simp only [OpCode.wp_cmp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte,
+        cast_eq, liftCmp] at hw ⊢
       refine ⟨hw, (hG.upd _).cons ⟨rfl, fupd_eq ρ b _, Nat.lt_succ_self b,
         (recordCmpImmProv_good hG o ha hb).upd _⟩⟩
     | bool | float _ | pair _ _ =>
@@ -870,7 +882,8 @@ theorem wrapKept_good {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b outD : Nat}
     | bool =>
       rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩
       rcases hargs with _ | ⟨ha, _⟩
-      simp only [OpCode.wp, vals, lift1] at hw ⊢
+      dsimp only [vals] at hw ⊢
+      simp only [OpCode.wp_not, lift1] at hw ⊢
       refine ⟨hw, ?_⟩
       dsimp only [wrapKept, fupdTup, Tup.zip, List.length_singleton, List.cons_append,
         List.nil_append]
@@ -919,7 +932,7 @@ theorem tryAddrReassocOne_sound {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b : Nat}
       | addVC _ _ _ | shlVC _ _ _ _ _ => cases hst
       | shlAddVV x dx y dy sh hsh disp =>
         dsimp only at hst
-        simp only [AddrDefGood] at had
+        dsimp only [AddrDefGood] at had
         split at hst
         · cases hst; refine ⟨hbv, ?_⟩
           simp only [Bool.false_eq_true, ↓reduceIte, hbv, had, bv_add_shl_add_disp]
@@ -930,14 +943,14 @@ theorem tryAddrReassocOne_sound {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b : Nat}
           · cases hst
       | shlSubVV x dx y dy sh hsh disp =>
         dsimp only at hst
-        simp only [AddrDefGood] at had
+        dsimp only [AddrDefGood] at had
         split at hst
         · cases hst; refine ⟨hbv, ?_⟩
           simp only [↓reduceIte, hbv, had, bv_add_shl_sub_disp]
         · cases hst
       | addVV x dx y dy disp =>
         dsimp only at hst
-        simp only [AddrDefGood] at had
+        dsimp only [AddrDefGood] at had
         split at hst
         · cases hst; refine ⟨hbv, ?_⟩
           simp only [Bool.false_eq_true, ↓reduceIte, hbv, had, bv_add_add_disp]
@@ -948,7 +961,7 @@ theorem tryAddrReassocOne_sound {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b : Nat}
           · cases hst
       | subVV x dx y dy disp =>
         dsimp only at hst
-        simp only [AddrDefGood] at had
+        dsimp only [AddrDefGood] at had
         split at hst
         · cases hst; refine ⟨hbv, ?_⟩
           simp only [↓reduceIte, hbv, had, bv_add_sub_disp]
@@ -990,11 +1003,12 @@ private theorem sameDisp_step_sound {n : Nat} {a₂ b₂ : Arg Val (.bits n)}
         rw [hlt] at hEq; simp only [Bool.false_eq_true, ↓reduceIte] at hEq; cases hEq
         have hd2' : d2 = 0#n := eq_of_beq hd2
         subst hd2'
-        simp only [SameDispPost, BitVec.add_zero]
+        dsimp only [SameDispPost]
+        simp only [BitVec.add_zero]
         rw [hbv, ← hbase]; grind
     | false =>
       rw [hd2] at hEq; simp only [Bool.false_eq_true, ↓reduceIte] at hEq; cases hEq
-      simp only [SameDispPost]
+      dsimp only [SameDispPost]
       rw [had, ← hbase]; grind
 
 theorem tryAddrSameDispOne_sound {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b n : Nat}
@@ -1007,7 +1021,8 @@ theorem tryAddrSameDispOne_sound {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b n : Na
     | .addrShlDisp _ base idx _ sh _ disp =>
       (base.val + (idx.val <<< sh)) + disp = a₂.val + b₂.val
     | _ => False := by
-  suffices h : SameDispPost a₂ b₂ st by cases st <;> simp [SameDispPost] at h ⊢ <;> exact h
+  suffices h : SameDispPost a₂ b₂ st by
+    cases st <;> dsimp only [SameDispPost] at h ⊢ <;> exact h
   dsimp only [tryAddrSameDispOne] at hst
   split at hst
   · cases hst
@@ -1023,7 +1038,7 @@ theorem tryAddrSameDispOne_sound {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b n : Na
       cases ad with
       | shlVC idx id sh hsh d2 =>
         dsimp only at hst
-        simp only [AddrDefGood] at had
+        dsimp only [AddrDefGood] at had
         split at hst
         · cases hpa : a₁.arProv.addr? with
           | none =>
@@ -1036,7 +1051,8 @@ theorem tryAddrSameDispOne_sound {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b n : Na
             cases ada with
             | addVC x dx d =>
               dsimp only at hst
-              have h0 : x.val + d = a₂.val := by simpa [AddrDefGood] using hada.symm
+              have h0 : x.val + d = a₂.val := by
+                dsimp only [AddrDefGood] at hada; exact hada.symm
               exact sameDisp_step_sound hsh h0 hbv had hst
             | shlVC _ _ _ _ _ | addVV _ _ _ _ _ | subVV _ _ _ _ _
             | shlAddVV _ _ _ _ _ _ _ | shlSubVV _ _ _ _ _ _ _ =>
@@ -1109,7 +1125,8 @@ theorem tryRangeStep_sound {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b outD : Nat}
                         (lhs1.val - lo).ult (hi - lo)
                       else false := by
                     rw [← hev1, ← hev2]
-                    cases rb1 <;> cases rb2 <;> simp only [matchAndBounds] at hm <;> try cases hm
+                    cases rb1 <;> cases rb2 <;>
+                      dsimp only [matchAndBounds] at hm <;> try cases hm
                     · split at hm
                       · injection hm with hm; rcases hm with ⟨rfl, rfl, rfl⟩
                         rename_i hse; have hse' : _ = _ := eq_of_beq hse; subst hse'
@@ -1143,8 +1160,9 @@ theorem tryRangeStep_sound {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b outD : Nat}
                       subst hlo0'
                       simp only [BitVec.sub_zero] at hcomb
                       cases hst
-                      simp only [Op.wp, op2, vals, OpCode.wp_cmp, Ty.hasFloat, Bool.false_eq_true,
-                        ↓reduceIte, cast_eq, liftCmp, CmpOp.evalBits, Arg.val_imm]
+                      dsimp only [Op.wp, op2, vals]
+                      simp only [OpCode.wp_cmp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte,
+                        cast_eq, liftCmp, CmpOp.evalBits, Arg.val_imm]
                       exact ⟨hcomb ▸ hw, hG.freshOne outD _⟩
                     | false =>
                       rw [hlo0] at hst; simp only [Bool.false_eq_true, ↓reduceIte] at hst
@@ -1162,7 +1180,8 @@ theorem tryRangeStep_sound {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b outD : Nat}
                         (hi - lo).ule (lhs1.val - lo)
                       else true := by
                     rw [← hev1, ← hev2]
-                    cases rb1 <;> cases rb2 <;> simp only [matchOrBounds] at hm <;> try cases hm
+                    cases rb1 <;> cases rb2 <;>
+                      dsimp only [matchOrBounds] at hm <;> try cases hm
                     · split at hm
                       · injection hm with hm; rcases hm with ⟨rfl, rfl, rfl⟩
                         rename_i hse; have hse' : _ = _ := eq_of_beq hse; subst hse'
@@ -1196,8 +1215,9 @@ theorem tryRangeStep_sound {G : Ctx (ARVal Val) Val} {ρ : FEnv} {b outD : Nat}
                       subst hlo0'
                       simp only [BitVec.sub_zero] at hcomb
                       cases hst
-                      simp only [Op.wp, op2, vals, OpCode.wp_cmp, Ty.hasFloat, Bool.false_eq_true,
-                        ↓reduceIte, cast_eq, liftCmp, CmpOp.evalBits, Arg.val_imm]
+                      dsimp only [Op.wp, op2, vals]
+                      simp only [OpCode.wp_cmp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte,
+                        cast_eq, liftCmp, CmpOp.evalBits, Arg.val_imm]
                       exact ⟨hcomb ▸ hw, hG.freshOne outD _⟩
                     | false =>
                       rw [hlo0] at hst; simp only [Bool.false_eq_true, ↓reduceIte] at hst

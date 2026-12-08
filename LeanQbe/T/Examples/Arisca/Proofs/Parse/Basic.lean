@@ -6,17 +6,10 @@ module
 
 public import LeanQbe.T.Examples.Arisca.Spec.Parse.Base
 public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_aalloc
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.SlabChain
 import LeanQbe.T.Logic.SlabLayout
-import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.FrameCalc.HeadCore
-import LeanQbe.T.Logic.C0StepAttr
-meta import LeanQbe.T.Logic.C0StepAttr
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 import Kraken.Separation
 
 /-!
@@ -38,8 +31,6 @@ namespace LeanQbe.T.Examples.Arisca.Proofs.Parse
 
 open Std Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0Step
-open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Arisca
@@ -91,29 +82,7 @@ public theorem getD_set_nat {α : Type} (d : α) (xs : List α) (j : Nat) (v : �
   · have hne : j ≠ idx := Ne.symm heq
     simp [heq, List.getElem?_set_ne hne]
 
-/-! ## 2. `bytes` Load Rules (Legacy Compatibility) -/
-
-@[c0_load] public theorem c0_load_bytes_bv64 {base i : BitVec 64} {bs : List UInt8}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (bytes base bs ⋆ R) m)
-    (hi : i.toNat < bs.length) (hlen : bs.length ≤ 2 ^ 64) :
-    loadVal m i8 (base + i) = some (BitVec.ofNat 8 (bs[i.toNat]'hi).toNat) := by
-  have heq : i = BitVec.ofNat 64 i.toNat := by apply BitVec.eq_of_toNat_eq; simp
-  conv => lhs; rw [heq]
-  exact load_bytes_at hi hlen hm
-
-@[c0_load] public theorem c0_load_bytes_ofNat {base : BitVec 64} {k : Nat} {bs : List UInt8}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (bytes base bs ⋆ R) m)
-    (hk : k < bs.length) (hlen : bs.length ≤ 2 ^ 64) :
-    loadVal m i8 (base + BitVec.ofNat 64 k) = some (BitVec.ofNat 8 (bs[k]'hk).toNat) :=
-  load_bytes_at hk hlen hm
-
-@[c0_load] public theorem c0_load_bytes_zero {base : BitVec 64} {bs : List UInt8}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (bytes base bs ⋆ R) m)
-    (hi : 0 < bs.length) (hlen : bs.length ≤ 2 ^ 64) :
-    loadVal m i8 base = some (BitVec.ofNat 8 (bs[0]'hi).toNat) := by
-  simpa using load_bytes_at (i := 0) hi hlen hm
-
-/-! ## 3. Slab Collapse, Allocator & Table-Pop Helpers -/
+/-! ## 2. Slab Collapse, Allocator & Table-Pop Helpers -/
 
 public theorem addr_add_ofNat (w : BitVec 64) (a b : Nat) :
     w + BitVec.ofNat 64 a + BitVec.ofNat 64 b = w + BitVec.ofNat 64 (a + b) := by

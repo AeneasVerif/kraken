@@ -25,17 +25,14 @@ public import LeanQbe.T.Examples.Cec.Seq.Aiger19
 public import LeanQbe.T.Examples.Cec.Seq.SelfComp
 
 /-!
-# Synthesizable Mini-RV32I Core & Constant-Time ALU Pipeline (`Quartz.Examples.Rv32iMini`)
+# Synthesizable Mini-RV32I Core (`Quartz.Examples.Rv32iMini`)
 
-Proves `<= std3` (`0` behavioral Verilog/SV semantics, `0` unsafe axioms):
-1. **Synthesizable Mini-RV32I Core (`rv32iMiniCore` : `QSeqModule`):** 32-bit RV32I decoding,
-   EX/WB forwarding bypass, 4×8 register file (`x0 == 0`), 10-op ALU, and 6-op branch execution,
-   verified end-to-end against a structural `DFF_ARST` + standard-cell netlist
-   (`rv32iMiniCore_traceEquiv_netlist`), unbounded `x0 == 0` safety (`rv32iMiniCore_x0_safe`),
-   and writeback control noninterference (`rv32iMiniCore_nonInterference`).
-2. **Constant-Time Secret-Operand RV32I ALU Pipeline (`rv32iCtAluPipe`):** verified `x0 == 0`
-   inductive safety (`rv32iCtAluPipe_x0_safe`) and 2-copy self-composition constant-time
-   noninterference (`rv32iCtAluPipe_nonInterference`).
+Proves `<= std3` (`0` behavioral Verilog/SV semantics, `0` unsafe axioms) for the synthesizable
+Mini-RV32I core (`rv32iMiniCore` : `QSeqModule`): 32-bit RV32I decoding, EX/WB forwarding bypass,
+4×8 register file (`x0 == 0`), 10-op ALU, and 6-op branch execution, verified end-to-end against a
+structural `DFF_ARST` + standard-cell netlist (`rv32iMiniCore_traceEquiv_netlist`), unbounded
+`x0 == 0` safety (`rv32iMiniCore_x0_safe`), and writeback control noninterference
+(`rv32iMiniCore_nonInterference`).
 -/
 
 set_option autoImplicit false
@@ -52,13 +49,13 @@ open LeanQbe.T.Examples.Cec.IndInv
 open LeanQbe.T.Examples.Cec.Netlist
 open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Backend
+open FraigDSL
 open LeanQbe.T.Examples.Quartz.Examples.Rv32iSpec
 open LeanQbe.T.Examples.Quartz.Examples.Rv32iAlu
 
-section MiniAndCtVerification
+section MiniCoreVerification
 
 set_option maxRecDepth 262144
-set_option maxHeartbeats 2000000
 
 @[expose] public section
 
@@ -79,7 +76,7 @@ def mO (y a b : Nat) : CombNetDriver := ⟨y, .or (.net a) (.net b)⟩
 def mX (y a b : Nat) : CombNetDriver := ⟨y, .xor (.net a) (.net b)⟩
 def mI (y s t f : Nat) : CombNetDriver := ⟨y, .ite (.net s) (.net t) (.net f)⟩
 
-def miniDrvs : List CombNetDriver := [
+def miniDrvs0 : List CombNetDriver := [
   mN 161 4, mN 162 5, mN 163 8, mA 164 2 3, mA 165 164 161, mA 166 165 162, mA 167 166 6
   , mA 168 167 7, mA 169 168 163, mN 170 4, mN 171 5, mN 172 7, mN 173 8, mA 174 2 3
   , mA 175 174 170, mA 176 175 171, mA 177 176 6, mA 178 177 172, mA 179 178 173, mN 180 4
@@ -104,7 +101,10 @@ def miniDrvs : List CombNetDriver := [
   , mI 290 256 248 282, mN 291 35, mN 292 36, mA 293 291 292, mN 294 293, mA 295 34 294
   , mN 296 18, mA 297 17 296, mN 298 17, mA 299 298 18, mI 300 299 61 53, mI 301 299 62 54
   , mI 302 299 63 55, mI 303 299 64 56, mI 304 299 65 57, mI 305 299 66 58, mI 306 299 67 59
-  , mI 307 299 68 60, mI 308 297 69 300, mI 309 297 70 301, mI 310 297 71 302, mI 311 297 72 303
+  , mI 307 299 68 60 ]
+
+def miniDrvs1 : List CombNetDriver := [
+  mI 308 297 69 300, mI 309 297 70 301, mI 310 297 71 302, mI 311 297 72 303
   , mI 312 297 73 304, mI 313 297 74 305, mI 314 297 75 306, mI 315 297 76 307, mX 316 17 35
   , mX 317 18 36, mO 318 316 317, mN 319 318, mA 320 295 319, mI 321 320 37 308
   , mI 322 320 38 309, mI 323 320 39 310, mI 324 320 40 311, mI 325 320 41 312
@@ -127,8 +127,10 @@ def miniDrvs : List CombNetDriver := [
   , mO 402 400 401, mX 403 334 386, mX 404 403 402, mA 405 334 386, mA 406 402 403
   , mO 407 405 406, mX 408 335 387, mX 409 408 407, mA 410 335 387, mA 411 407 408
   , mO 412 410 411, mX 413 336 388, mX 414 413 412, mA 415 336 388, mA 416 412 413
-  , mO 417 415 416, mX 418 337 389, mX 419 418 417, mA 420 337 389, mA 421 417 418
-  , mO 422 420 421, mX 423 338 390, mX 424 423 422, mA 425 338 390, mA 426 422 423
+  , mO 417 415 416, mX 418 337 389, mX 419 418 417, mA 420 337 389, mA 421 417 418 ]
+
+def miniDrvs2 : List CombNetDriver := [
+  mO 422 420 421, mX 423 338 390, mX 424 423 422, mA 425 338 390, mA 426 422 423
   , mO 427 425 426, mX 428 339 391, mX 429 428 427, mA 430 339 391, mA 431 427 428
   , mO 432 430 431, mN 433 384, mN 434 385, mN 435 386, mN 436 387, mN 437 388, mN 438 389
   , mN 439 390, mN 440 391, mT 441, mX 442 332 433, mX 443 442 441, mA 444 332 433
@@ -151,8 +153,10 @@ def miniDrvs : List CombNetDriver := [
   , mX 529 483 492, mX 530 529 528, mA 531 483 492, mA 532 528 529, mO 533 531 532, mN 534 533
   , mF 535, mF 536, mF 537, mF 538, mF 539, mF 540, mF 541, mF 542, mF 543, mF 544, mF 545
   , mF 546, mF 547, mF 548, mX 549 332 384, mX 550 333 385, mX 551 334 386, mX 552 335 387
-  , mX 553 336 388, mX 554 337 389, mX 555 338 390, mX 556 339 391, mO 557 332 384
-  , mO 558 333 385, mO 559 334 386, mO 560 335 387, mO 561 336 388, mO 562 337 389
+  , mX 553 336 388, mX 554 337 389, mX 555 338 390, mX 556 339 391, mO 557 332 384 ]
+
+def miniDrvs3 : List CombNetDriver := [
+  mO 558 333 385, mO 559 334 386, mO 560 335 387, mO 561 336 388, mO 562 337 389
   , mO 563 338 390, mO 564 339 391, mA 565 332 384, mA 566 333 385, mA 567 334 386
   , mA 568 335 387, mA 569 336 388, mA 570 337 389, mA 571 338 390, mA 572 339 391, mF 573
   , mF 574, mF 575, mF 576, mF 577, mF 578, mF 579, mF 580, mI 581 384 573 332
@@ -175,8 +179,10 @@ def miniDrvs : List CombNetDriver := [
   , mI 662 385 656 654, mI 663 385 657 655, mI 664 385 658 656, mI 665 385 659 657
   , mI 666 385 660 658, mI 667 385 652 659, mI 668 385 652 660, mI 669 386 665 661
   , mI 670 386 666 662, mI 671 386 667 663, mI 672 386 668 664, mI 673 386 652 665
-  , mI 674 386 652 666, mI 675 386 652 667, mI 676 386 652 668, mI 677 651 565 394
-  , mI 678 651 566 399, mI 679 651 567 404, mI 680 651 568 409, mI 681 651 569 414
+  , mI 674 386 652 666, mI 675 386 652 667, mI 676 386 652 668, mI 677 651 565 394 ]
+
+def miniDrvs4 : List CombNetDriver := [
+  mI 678 651 566 399, mI 679 651 567 404, mI 680 651 568 409, mI 681 651 569 414
   , mI 682 651 570 419, mI 683 651 571 424, mI 684 651 572 429, mI 685 647 557 677
   , mI 686 647 558 678, mI 687 647 559 679, mI 688 647 560 680, mI 689 647 561 681
   , mI 690 647 562 682, mI 691 647 563 683, mI 692 647 564 684, mO 693 638 642
@@ -199,8 +205,10 @@ def miniDrvs : List CombNetDriver := [
   , mN 765 383, mT 766, mX 767 332 758, mX 768 767 766, mA 769 332 758, mA 770 766 767
   , mO 771 769 770, mX 772 333 759, mX 773 772 771, mA 774 333 759, mA 775 771 772
   , mO 776 774 775, mX 777 334 760, mX 778 777 776, mA 779 334 760, mA 780 776 777
-  , mO 781 779 780, mX 782 335 761, mX 783 782 781, mA 784 335 761, mA 785 781 782
-  , mO 786 784 785, mX 787 336 762, mX 788 787 786, mA 789 336 762, mA 790 786 787
+  , mO 781 779 780, mX 782 335 761, mX 783 782 781, mA 784 335 761, mA 785 781 782 ]
+
+def miniDrvs5 : List CombNetDriver := [
+  mO 786 784 785, mX 787 336 762, mX 788 787 786, mA 789 336 762, mA 790 786 787
   , mO 791 789 790, mX 792 337 763, mX 793 792 791, mA 794 337 763, mA 795 791 792
   , mO 796 794 795, mX 797 338 764, mX 798 797 796, mA 799 338 764, mA 800 796 797
   , mO 801 799 800, mX 802 339 765, mX 803 802 801, mA 804 339 765, mA 805 801 802
@@ -223,8 +231,10 @@ def miniDrvs : List CombNetDriver := [
   , mO 899 897 898, mX 900 49 875, mX 901 900 899, mA 902 49 875, mA 903 899 900, mO 904 902 903
   , mX 905 50 876, mX 906 905 904, mA 907 50 876, mA 908 904 905, mO 909 907 908, mX 910 51 877
   , mX 911 910 909, mA 912 51 877, mA 913 909 910, mO 914 912 913, mX 915 52 878, mX 916 915 914
-  , mA 917 52 878, mA 918 914 915, mO 919 917 918, mF 920, mX 921 45 283, mX 922 921 920
-  , mA 923 45 283, mA 924 920 921, mO 925 923 924, mX 926 46 284, mX 927 926 925, mA 928 46 284
+  , mA 917 52 878, mA 918 914 915, mO 919 917 918, mF 920, mX 921 45 283, mX 922 921 920 ]
+
+def miniDrvs6 : List CombNetDriver := [
+  mA 923 45 283, mA 924 920 921, mO 925 923 924, mX 926 46 284, mX 927 926 925, mA 928 46 284
   , mA 929 925 926, mO 930 928 929, mX 931 47 285, mX 932 931 930, mA 933 47 285, mA 934 930 931
   , mO 935 933 934, mX 936 48 286, mX 937 936 935, mA 938 48 286, mA 939 935 936, mO 940 938 939
   , mX 941 49 287, mX 942 941 940, mA 943 49 287, mA 944 940 941, mO 945 943 944, mX 946 50 288
@@ -247,8 +257,10 @@ def miniDrvs : List CombNetDriver := [
   , mI 1025 212 952 1017, mI 1026 212 957 1018, mI 1027 257 881 734, mI 1028 257 886 735
   , mI 1029 257 891 736, mI 1030 257 896 737, mI 1031 257 901 738, mI 1032 257 906 739
   , mI 1033 257 911 740, mI 1034 257 916 741, mI 1035 205 922 1027, mI 1036 205 927 1028
-  , mI 1037 205 932 1029, mI 1038 205 937 1030, mI 1039 205 942 1031, mI 1040 205 947 1032
-  , mI 1041 205 952 1033, mI 1042 205 957 1034, mI 1043 196 283 1035, mI 1044 196 284 1036
+  , mI 1037 205 932 1029, mI 1038 205 937 1030, mI 1039 205 942 1031, mI 1040 205 947 1032 ]
+
+def miniDrvs7 : List CombNetDriver := [
+  mI 1041 205 952 1033, mI 1042 205 957 1034, mI 1043 196 283 1035, mI 1044 196 284 1036
   , mI 1045 196 285 1037, mI 1046 196 286 1038, mI 1047 196 287 1039, mI 1048 196 288 1040
   , mI 1049 196 289 1041, mI 1050 196 290 1042, mN 1051 10, mA 1052 9 1051, mA 1053 264 1052
   , mI 1054 1053 1043 69, mI 1055 1053 1044 70, mI 1056 1053 1045 71, mI 1057 1053 1046 72
@@ -269,6 +281,10 @@ def miniDrvs : List CombNetDriver := [
   , mB 143 1025, mB 144 1026, mB 145 1043, mB 146 1044, mB 147 1045, mB 148 1046, mB 149 1047
   , mB 150 1048, mB 151 1049, mB 152 1050, mB 153 734, mB 154 735, mB 155 736, mB 156 737
   , mB 157 738, mB 158 739, mB 159 740, mB 160 741 ]
+
+def miniDrvs : List CombNetDriver :=
+  ((miniDrvs0 ++ miniDrvs1) ++ (miniDrvs2 ++ miniDrvs3)) ++
+  ((miniDrvs4 ++ miniDrvs5) ++ (miniDrvs6 ++ miniDrvs7))
 
 /-- Structural standard-cell & `DFF_ARST` `ElabNetlist` (`998` gate drivers, `40` async-reset
 flip-flops) for the mini-RV32I core `rv32iMiniCore`. -/
@@ -493,125 +509,9 @@ end
 
 public section
 
-private def gRangeGo (cur : Nat) : Nat → List Nat
-  | 0 => [] | k + 1 => cur :: gRangeGo (cur + 1) k
-private def z (n : Nat) : List Nat := List.replicate n 0
-private def r (lo hi : Nat) : List Nat := if lo ≤ hi then gRangeGo lo (hi - lo + 1) else []
-private def fsS (c : Nat) (hs : List Nat) : FraigStep := .strash c hs
-private def fsE (t ref : Nat) (cs : List Nat) : FraigStep := .equivSat t (UInt32.ofNat ref) cs
-private def fsO (cs : List Nat) : FraigStep := .outputSat cs
-
-
-private def forceNat {β : Type} (n : Nat) (k : Nat → β) : β :=
-  match Nat.add n 0 with
-  | 0 => k 0
-  | Nat.succ m => k (Nat.succ m)
-
-private theorem forceNat_eq {β : Type} (n : Nat) (k : Nat → β) : forceNat n k = k n := by
-  unfold forceNat
-  split <;> rename_i h
-  · have : n = 0 := by omega
-    subst this; rfl
-  · rename_i m
-    have : n = Nat.succ m := by omega
-    rw [← this]
-
-private def fastShiftGates (a0 n0 : Nat) : List (UInt32 × UInt32) → List (UInt32 × UInt32)
-  | [] => []
-  | (g1, g2) :: gs => (shiftLit a0 n0 g1, shiftLit a0 n0 g2) :: fastShiftGates a0 n0 gs
-
-private theorem fastShiftGates_eq (a0 n0 : Nat) (gs : List (UInt32 × UInt32)) :
-    fastShiftGates a0 n0 gs =
-      gs.map fun gate => (shiftLit a0 n0 gate.1, shiftLit a0 n0 gate.2) := by
-  induction gs with
-  | nil => rfl
-  | cons g gs ih => cases g; simp only [fastShiftGates, List.map_cons, ih]
-
-private def fastCheckOutsBound (lim : Nat) : List UInt32 → Bool
-  | [] => true
-  | l :: ls => decide ((l >>> 1).toNat < lim) && fastCheckOutsBound lim ls
-
-private theorem fastCheckOutsBound_eq (lim : Nat) (os : List UInt32) :
-    fastCheckOutsBound lim os = os.all (fun l => decide ((l >>> 1).toNat < lim)) := by
-  induction os with
-  | nil => rfl
-  | cons l ls ih => simp only [fastCheckOutsBound, List.all_cons, ih]
-
-private def fastCheckMergePairWf (g0 : Aig) (outs0 : List UInt32)
-    (g1 : Aig) (outs1 : List UInt32) : Bool :=
-  forceNat g0.A fun a0 =>
-  forceNat g1.A fun a1 =>
-  let l0 := g0.nodes.toList
-  let l1 := g1.nodes.toList
-  forceNat l0.length fun n0 =>
-  forceNat l1.length fun n1 =>
-  forceNat outs0.length fun lo0 =>
-  forceNat outs1.length fun lo1 =>
-    checkAigWfList a0 0 l0 && checkAigWfList a1 0 l1 &&
-    (a0 == a1) &&
-    decide (a0 + 1 + n0 + n1 < cecMaxNodes) &&
-    decide (1 ≤ lo0) && decide (lo0 ≤ cecMaxOut) &&
-    (lo0 == lo1) &&
-    fastCheckOutsBound (a0 + 1 + n0) outs0 &&
-    fastCheckOutsBound (a1 + 1 + n1) outs1
-
-private theorem fastCheckMergePairWf_eq (g0 : Aig) (o0 : List UInt32)
-    (g1 : Aig) (o1 : List UInt32) :
-    fastCheckMergePairWf g0 o0 g1 o1 = checkMergePairWf g0 o0 g1 o1 := by
-  unfold fastCheckMergePairWf
-  rw [forceNat_eq, forceNat_eq]
-  dsimp only
-  rw [forceNat_eq, forceNat_eq, forceNat_eq, forceNat_eq]
-  simp only [fastCheckOutsBound_eq, checkMergePairWf, checkAigWf, Array.size]
-
-private def fastMergeMiter (g0 : Aig) (outs0 : List UInt32)
-    (g1 : Aig) (outs1 : List UInt32) : CecProb :=
-  forceNat g0.A fun a0 =>
-  let l0 := g0.nodes.toList
-  let l1 := g1.nodes.toList
-  forceNat l0.length fun n0 =>
-    { orig := { A := a0, nodes := ⟨l0 ++ fastShiftGates a0 n0 l1⟩ }
-    , outs := outs0.zip (outs1.map (shiftLit a0 n0)) }
-
-private theorem fastMergeMiter_eq {a0 : Aig} {o0 : List UInt32} {a1 : Aig} {o1 : List UInt32}
-    {lim : Nat} {steps : List FraigStep}
-    (h : verifyCecFraig lim (fastMergeMiter a0 o0 a1 o1) steps = true) :
-    verifyCecFraig lim (mergeMiterProb a0 o0 a1 o1) steps = true := by
-  have heq : fastMergeMiter a0 o0 a1 o1 = mergeMiterProb a0 o0 a1 o1 := by
-    rw [← fastMergeMiterProb_eq]
-    unfold fastMergeMiter
-    rw [forceNat_eq]
-    dsimp only
-    rw [forceNat_eq, fastShiftGates_eq]
-    rfl
-  rwa [← heq]
-
-private def runSeqCec (optGold : Option AigerSeq)
-    (resLow : Except String (Aig × Array UInt32 × Array UInt32))
-    (poSz flSz lim : Nat) (steps : List FraigStep) : Bool :=
-  match optGold, resLow with
-  | some gold, .ok (aig, nx, outs) =>
-    let o0 := gold.outs.toList ++ gold.latchNext.toList
-    let o1 := outs.toList ++ nx.toList
-    ((outs.size == poSz) && (nx.size == flSz)) &&
-    fastCheckMergePairWf gold.toAig o0 aig o1 &&
-    verifyCecFraig lim (fastMergeMiter gold.toAig o0 aig o1) steps
-  | _, _ => false
-
-private def runIndInvCec {In State Out : QType}
-    (m : QSeqModule In State Out) (inv : IndInv)
-    (lim : Nat) (steps : List FraigStep) : Bool :=
-  match fastCompileQSeqToAig19 m with
-  | none => false
-  | some g19 =>
-    checkIndInvWf g19.base.L inv &&
-    match indInvProb g19 inv with
-    | none => false
-    | some p => verifyCecFraig lim p steps
-
 theorem rv32iMiniCore_wf : rv32iMiniCore.Wf := by quartz_wf
 
-private def miniCecSteps : List FraigStep := [
+private def miniCecSteps0 : List FraigStep := [
   fsS 105 (
     z 6 ++ [86,87,88,89] ++ z 2 ++ [86,87,88] ++ z 3 ++ [86] ++ z 5 ++ [86,97,98,99] ++ z 2
     ++ [86,97] ++ z 4 ++ [86,97,98] ++ z 7 ++ [111] ++ z 12 ++ [111] ++ z 45)
@@ -692,7 +592,10 @@ private def miniCecSteps : List FraigStep := [
   , fsE 1517 0 (r 99 101 ++ [103,133] ++ r 166 168 ++ [182,1171]), fsS 3 (z 3)
   , fsE 1520 0 (r 99 101 ++ [103,133] ++ r 147 149 ++ [183,1173]), fsS 3 (z 3)
   , fsE 1523 0 (r 99 101 ++ [103,133] ++ r 150 152 ++ [184,1175]), fsS 3 (z 3)
-  , fsE 1526 0 (r 99 101 ++ [103,133] ++ r 153 155 ++ [185,1177]),
+  , fsE 1526 0 (r 99 101 ++ [103,133] ++ r 153 155 ++ [185,1177])
+]
+
+private def miniCecSteps1 : List FraigStep := [
   fsS 189 (
     z 127 ++ [86,87,88,89,90,91,86,87,88,89,92,93] ++ [86,87,88,94,95,96,86,97,98,99,100,101]
     ++ [86,97,98,99,102,103,86,97,104,105,106,107]
@@ -773,7 +676,10 @@ private def miniCecSteps : List FraigStep := [
     ++ [657,658,659,660,661,662,663,664,665,666,667,668]
     ++ [669,670,671,672,673,674,675,676,677,678,679,680]
     ++ [681,682,683,684,685,686,687,688,689,690,691,692] ++ [693,694,695,696,697,698,699,700,0])
-  , fsE 2427 235 [117,119,123,576,646,1329],
+  , fsE 2427 235 [117,119,123,576,646,1329]
+]
+
+private def miniCecSteps2 : List FraigStep := [
   fsS 150 (
     [701,702,703,704,705,706,707,708,709,710,711,712]
     ++ [713,714,715,716,717,718,719,720,721,722,723,724]
@@ -853,44 +759,51 @@ private def miniCecSteps : List FraigStep := [
   , fsO []
 ]
 
+private def miniCecSteps : List FraigStep :=
+  miniCecSteps0 ++ miniCecSteps1 ++ miniCecSteps2
+
+private def miniInvHints0 : List Nat :=
+  z 6 ++ [86,87,88,89] ++ z 2 ++ [86,87,88] ++ z 3 ++ [86] ++ z 5 ++ [86,97,98,99] ++ z 2
+  ++ [86,97] ++ z 4 ++ [86,97,98] ++ z 7 ++ [111] ++ z 12 ++ [111] ++ z 270 ++ [394] ++ z 6
+  ++ [397,400] ++ z 7 ++ [404,407] ++ z 7 ++ [411,414] ++ z 7 ++ [418,421] ++ z 7 ++ [425,428]
+  ++ z 7 ++ [432,435] ++ z 7 ++ [439,442] ++ z 4 ++ [446] ++ z 7 ++ [450,453] ++ z 7
+  ++ [457,460] ++ z 7 ++ [464,467] ++ z 7 ++ [471,474] ++ z 7 ++ [478,481] ++ z 7 ++ [485,488]
+  ++ z 7 ++ [492,495,0,446,447,448,446,449,450,451,452,453]
+  ++ [454,455,450,453,456,457,458,459,460,461,462,457]
+  ++ [460,463,464,465,466,467,468,469,464,467,470,471]
+  ++ [472,473,474,475,476,471,474,477,478,479,480,481]
+  ++ [482,483,478,481,484,485,486,487,488,489,490,485]
+  ++ [488,491,493,492,494,495,496,497,493,495,0,446]
+  ++ [447,448,446,449,450,451,452,453,454,455,450,453]
+  ++ [456,457,458,459,460,461,462,457,460,463,464,465]
+  ++ [466,467,468,469,464,467,470,471,472,473,474,475]
+  ++ [476,471,474,477,478,479,480,481,482,483,478,481]
+  ++ [484,485,486,487,488,489,490,485,488,491,492,493]
+  ++ [494,495,496,497,492,495,498,394,395,396,397,398]
+  ++ [399,404,405,406,411,412,413,418,419,420,425,426]
+  ++ [427,432,433,434,439,440,441,395,398,405,412,419]
+  ++ [426,433,440,394,397,404,411,418,425,432,439,446] ++ [394] ++ z 60
+
+private def miniInvHints1 : List Nat :=
+  [502,446,0,505,500,0,508,503,0,511,506,0] ++ [514,509,0,517,512] ++ z 2 ++ [515] ++ z 2
+  ++ [518] ++ z 22 ++ [588] ++ z 17 ++ [605] ++ z 2 ++ [605] ++ z 2 ++ [605] ++ z 5 ++ [556]
+  ++ z 8 ++ [614] ++ z 2 ++ [556,557,0,556,557,558,0,619] ++ z 2 ++ [622] ++ z 200 ++ [828]
+  ++ z 7 ++ [832,835] ++ z 7 ++ [839,842] ++ z 7 ++ [846,849] ++ z 7 ++ [853,856] ++ z 7
+  ++ [860,863] ++ z 7 ++ [867,870] ++ z 7 ++ [874,877,0,828,829,830,828,831,832,833,834,835]
+  ++ [836,837,832,835,838,839,840,841,842,843,844,839]
+  ++ [842,845,846,847,848,849,850,851,846,849,852,853]
+  ++ [854,855,856,857,858,853,856,859,860,861,862,863]
+  ++ [864,865,860,863,866,867,868,869,870,871,872,867]
+  ++ [870,873,875,874,876,877,878,879,875,877] ++ z 19 ++ [897] ++ z 3 ++ [900] ++ z 3
+  ++ [903] ++ z 3 ++ [906] ++ z 3 ++ [909] ++ z 3 ++ [912] ++ z 6 ++ [915,918] ++ z 7
+  ++ [922,925] ++ z 7 ++ [929,932] ++ z 7 ++ [936,939] ++ z 7 ++ [943,946] ++ z 7 ++ [950,953]
+  ++ z 7 ++ [957,960] ++ z 4 ++ [964] ++ z 6 ++ [967,970] ++ z 7 ++ [974,977] ++ z 7
+  ++ [981,984] ++ z 7 ++ [988,991] ++ z 7 ++ [995,998] ++ z 7 ++ [1002,1005] ++ z 7
+  ++ [1009,1012] ++ z 71 ++ [127] ++ z 200 ++ [1276,0,1277,0,1278,0,1279,0,1280,0,1281,0]
+  ++ [1282] ++ z 9
+
 private def miniInvSteps : List FraigStep := [
-  fsS 1593 (
-    z 6 ++ [86,87,88,89] ++ z 2 ++ [86,87,88] ++ z 3 ++ [86] ++ z 5 ++ [86,97,98,99] ++ z 2
-    ++ [86,97] ++ z 4 ++ [86,97,98] ++ z 7 ++ [111] ++ z 12 ++ [111] ++ z 270 ++ [394] ++ z 6
-    ++ [397,400] ++ z 7 ++ [404,407] ++ z 7 ++ [411,414] ++ z 7 ++ [418,421] ++ z 7 ++ [425,428]
-    ++ z 7 ++ [432,435] ++ z 7 ++ [439,442] ++ z 4 ++ [446] ++ z 7 ++ [450,453] ++ z 7
-    ++ [457,460] ++ z 7 ++ [464,467] ++ z 7 ++ [471,474] ++ z 7 ++ [478,481] ++ z 7 ++ [485,488]
-    ++ z 7 ++ [492,495,0,446,447,448,446,449,450,451,452,453]
-    ++ [454,455,450,453,456,457,458,459,460,461,462,457]
-    ++ [460,463,464,465,466,467,468,469,464,467,470,471]
-    ++ [472,473,474,475,476,471,474,477,478,479,480,481]
-    ++ [482,483,478,481,484,485,486,487,488,489,490,485]
-    ++ [488,491,493,492,494,495,496,497,493,495,0,446]
-    ++ [447,448,446,449,450,451,452,453,454,455,450,453]
-    ++ [456,457,458,459,460,461,462,457,460,463,464,465]
-    ++ [466,467,468,469,464,467,470,471,472,473,474,475]
-    ++ [476,471,474,477,478,479,480,481,482,483,478,481]
-    ++ [484,485,486,487,488,489,490,485,488,491,492,493]
-    ++ [494,495,496,497,492,495,498,394,395,396,397,398]
-    ++ [399,404,405,406,411,412,413,418,419,420,425,426]
-    ++ [427,432,433,434,439,440,441,395,398,405,412,419]
-    ++ [426,433,440,394,397,404,411,418,425,432,439,446] ++ [394] ++ z 60
-    ++ [502,446,0,505,500,0,508,503,0,511,506,0] ++ [514,509,0,517,512] ++ z 2 ++ [515] ++ z 2
-    ++ [518] ++ z 22 ++ [588] ++ z 17 ++ [605] ++ z 2 ++ [605] ++ z 2 ++ [605] ++ z 5 ++ [556]
-    ++ z 8 ++ [614] ++ z 2 ++ [556,557,0,556,557,558,0,619] ++ z 2 ++ [622] ++ z 200 ++ [828]
-    ++ z 7 ++ [832,835] ++ z 7 ++ [839,842] ++ z 7 ++ [846,849] ++ z 7 ++ [853,856] ++ z 7
-    ++ [860,863] ++ z 7 ++ [867,870] ++ z 7 ++ [874,877,0,828,829,830,828,831,832,833,834,835]
-    ++ [836,837,832,835,838,839,840,841,842,843,844,839]
-    ++ [842,845,846,847,848,849,850,851,846,849,852,853]
-    ++ [854,855,856,857,858,853,856,859,860,861,862,863]
-    ++ [864,865,860,863,866,867,868,869,870,871,872,867]
-    ++ [870,873,875,874,876,877,878,879,875,877] ++ z 19 ++ [897] ++ z 3 ++ [900] ++ z 3
-    ++ [903] ++ z 3 ++ [906] ++ z 3 ++ [909] ++ z 3 ++ [912] ++ z 6 ++ [915,918] ++ z 7
-    ++ [922,925] ++ z 7 ++ [929,932] ++ z 7 ++ [936,939] ++ z 7 ++ [943,946] ++ z 7 ++ [950,953]
-    ++ z 7 ++ [957,960] ++ z 4 ++ [964] ++ z 6 ++ [967,970] ++ z 7 ++ [974,977] ++ z 7
-    ++ [981,984] ++ z 7 ++ [988,991] ++ z 7 ++ [995,998] ++ z 7 ++ [1002,1005] ++ z 7
-    ++ [1009,1012] ++ z 71 ++ [127] ++ z 200 ++ [1276,0,1277,0,1278,0,1279,0,1280,0,1281,0]
-    ++ [1282] ++ z 9)
+  fsS 1593 (miniInvHints0 ++ miniInvHints1)
   , fsO (r 1158 1165 ++ r 1276 1297)
 ]
 
@@ -933,31 +846,19 @@ theorem rv32iMiniCore_traceEquiv_netlist :
         (Bits.cast mini_reg_sz.symm (qtypeToBits rv32iMiniStateTy s0))
         (fun t => Bits.cast mini_in_sz.symm (qtypeToBits rv32iMiniInTy (inputs t))) k).2) =
         rv32iMiniCore.outAt s0 inputs k) := by
-  have hcec := mini_cec_ok
-  unfold runSeqCec at hcec
-  cases hgold : fastCompileQSeqToAigSeq rv32iMiniCore with
-  | none => simp [hgold] at hcec
-  | some gold =>
-    cases hlow : fastLowerElabToAig rv32iMiniCoreElab with
-    | error _ => simp [hgold, hlow] at hcec
-    | ok lowT =>
-      have hlowEq : miniLowT = lowT := by simp [miniLowT, hlow]
-      rcases lowT with ⟨aig, nx, outs⟩
-      simp only [hgold, hlow, Bool.and_eq_true, beq_iff_eq] at hcec
-      rcases hcec with ⟨⟨⟨hOutSz, hNxSz⟩, hchkFast⟩, hfraigFast⟩
-      have hchk : checkMergePairWf gold.toAig (gold.outs.toList ++ gold.latchNext.toList)
-          aig (outs.toList ++ nx.toList) = true := by
-        rw [← fastCheckMergePairWf_eq]; exact hchkFast
-      rw [hlowEq]
-      exact quartzSeq_traceEquiv_netlist rv32iMiniCore rv32iMiniCore_wf
-        (fastCompileQSeqToAigSeq_eq _ hgold)
-        (fastCheckElabWf_sound mini_elab_wf)
-        (fastLowerElabToAig_eq (by decide) hlow)
-        mini_in_sz mini_reg_sz mini_out_sz hOutSz hNxSz hchk 32 miniCecSteps
-        (fastMergeMiter_eq hfraigFast)
+  obtain ⟨_, aig, nx, outs, hgold, hlow, hOutSz, hNxSz, hchk, hver⟩ := runSeqCec_sound mini_cec_ok
+  have hlowEq : miniLowT = (aig, nx, outs) := by simp [miniLowT, hlow]
+  rw [hlowEq]
+  exact quartzSeq_traceEquiv_netlist rv32iMiniCore rv32iMiniCore_wf
+    (fastCompileQSeqToAigSeq_eq _ hgold)
+    (fastCheckElabWf_sound mini_elab_wf)
+    (fastLowerElabToAig_eq (by decide) hlow)
+    mini_in_sz mini_reg_sz mini_out_sz hOutSz hNxSz hchk 32 miniCecSteps hver
 
 private theorem mini_inv_ok :
-    runIndInvCec rv32iMiniCore rv32iMiniInv 64 miniInvSteps = true := by decide +kernel
+    runIndInvCec (fastCompileQSeqToAig19 rv32iMiniCore)
+      checkIndInvWf indInvProb rv32iMiniInv 64 miniInvSteps = true := by
+  decide +kernel
 
 /-- Unbounded `<= std3` inductive safety (`PdrBridge`) for `rv32iMiniCore`: `x0 == 0` holds at
 all reachable cycles along all input traces from any valid reset state. -/
@@ -965,17 +866,9 @@ theorem rv32iMiniCore_x0_safe :
     (flattenQSeq rv32iMiniCore).Safe 0 ∧
     (∀ (k : Nat) (s0 : rv32iMiniStateTy.interp) (inputs : Nat → rv32iMiniInTy.interp),
       rv32iMiniCore.initState.matchesState s0 → rv32iMiniCore.badAt s0 inputs k = false) := by
-  have h := mini_inv_ok
-  unfold runIndInvCec at h
-  cases hg : fastCompileQSeqToAig19 rv32iMiniCore with
-  | none => simp [hg] at h
-  | some g19 =>
-    cases hp : indInvProb g19 rv32iMiniInv with
-    | none => simp [hg, hp] at h
-    | some p =>
-      simp only [hg, hp, Bool.and_eq_true] at h
-      exact quartzSeq_safe_of_indInv rv32iMiniCore rv32iMiniCore_wf rfl
-        (fastCompileQSeqToAig19_eq _ hg) rfl h.1 hp 64 miniInvSteps h.2
+  obtain ⟨g19, p, hg, hwf, hp, hver⟩ := runIndInvCec_sound mini_inv_ok
+  exact quartzSeq_safe_of_indInv rv32iMiniCore rv32iMiniCore_wf rfl
+    (fastCompileQSeqToAig19_eq _ hg) rfl hwf hp 64 miniInvSteps hver
 
 private theorem mini_pubPI_instr (a b : rv32iMiniInTy.interp)
     (h : AgreeOn rv32iMiniQp.pubPI (qtypeToBits rv32iMiniInTy a) (qtypeToBits rv32iMiniInTy b)) :
@@ -1065,6 +958,6 @@ theorem rv32iMiniCore_nonInterference :
 
 end
 
-end MiniAndCtVerification
+end MiniCoreVerification
 
 end LeanQbe.T.Examples.Quartz.Examples.Rv32iCore

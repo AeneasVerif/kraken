@@ -23,7 +23,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 
-/-- Small-footprint `5`-array contract for `kissat_flush_binary_watches_impl(h)`:
+/-- Small-footprint `6`-array contract for `kissat_flush_binary_watches_impl(h)`:
 flushes all large watches and deduplicates binary watches, yielding `BinOnlyWatchesInv`. -/
 @[expose] def flushBinaryWatchesImplSpec : Spec [i64] [] :=
   fun (hp, ()) m Q _ =>
@@ -34,9 +34,10 @@ flushes all large watches and deduplicates binary watches, yielding `BinOnlyWatc
       ModeWatchesInv F_cur h.cur_vars.toNat alen h.wlen.toNat h.dense_mode ar
         vs.watch_vec vs.watch_stk ∧
       (Eq (h.At hp) ⋆ ArrSet h collectFlushArrs vs ⋆ R) m ∧
-      ∀ (wvec' wstk' wsort' : List (BitVec 32)) (wlen' wu' nb' : BitVec 64) (m' : Mem 64),
+      ∀ (fl' wvec' wstk' wsort' : List (BitVec 32)) (wlen' wu' nb' : BitVec 64) (m' : Mem 64),
         let h' := collectFlushHdr h wlen' wu' nb'
-        let vs' := ((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
+        let vs' :=
+          (((vs.set .flags fl').set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
         WatchHdrBounds h' →
         ArrLensOk h' collectFlushArrs vs' →
         BinOnlyWatchesInv F_cur h'.cur_vars.toNat h'.wlen.toNat wvec' wstk' →

@@ -119,6 +119,18 @@ u64 kissat_vivify_simplify(FullHdr *h, u32 cref) {
   while (i < old_sz) {
     u32 lit = ar[(u64)cref + 3ULL + (u64)i];
     if (vals[lit] > (i8)0) {
+      if ((hdr & PH_RED) == 0u) {
+        u32 *fl_s = (u32 *)h->flags;
+        u64 cv_s = h->cur_vars;
+        u32 k_s = 0u;
+        while (k_s < old_sz) {
+          u32 vs = ar[(u64)cref + 3ULL + (u64)k_s] >> 1;
+          if ((u64)vs < cv_s && vals[(u64)vs << 1] == (i8)0) {
+            fl_s[vs] = fl_s[vs] | FL_ELIM_C;
+          }
+          k_s = k_s + 1u;
+        }
+      }
       ar[cref] = hdr | PH_GARB;
       h->arena_garbage = h->arena_garbage + 3ULL + (u64)old_sz;
       if ((hdr & PH_RED) != 0u) {
@@ -140,6 +152,14 @@ u64 kissat_vivify_simplify(FullHdr *h, u32 cref) {
   }
   if (nsz == 0u) { h->inconsistent = 1ULL; return 20ULL; }
   if (nsz == 1u) {
+    if ((hdr & PH_RED) == 0u) {
+      u32 *fl_s = (u32 *)h->flags;
+      u64 cv_s = h->cur_vars;
+      u32 v0 = ar[(u64)cref + 3ULL] >> 1;
+      if ((u64)v0 < cv_s && vals[(u64)v0 << 1] == (i8)0) {
+        fl_s[v0] = fl_s[v0] | FL_ELIM_C;
+      }
+    }
     ar[cref] = hdr | PH_GARB; h->arena_garbage = h->arena_garbage + 3ULL + (u64)old_sz;
     if ((hdr & PH_RED) != 0u) {
       if (h->num_redundant > 0ULL) { h->num_redundant = h->num_redundant - 1ULL; }
@@ -149,6 +169,18 @@ u64 kissat_vivify_simplify(FullHdr *h, u32 cref) {
     return kissat_assign_unit(h, ar[(u64)cref + 3ULL]) ? 1ULL : 20ULL;
   }
   if (nsz == 2u) {
+    if ((hdr & PH_RED) == 0u) {
+      u32 *fl_s = (u32 *)h->flags;
+      u64 cv_s = h->cur_vars;
+      u32 v0 = ar[(u64)cref + 3ULL] >> 1;
+      u32 v1 = ar[(u64)cref + 4ULL] >> 1;
+      if ((u64)v0 < cv_s && vals[(u64)v0 << 1] == (i8)0) {
+        fl_s[v0] = fl_s[v0] | FL_ELIM_C;
+      }
+      if ((u64)v1 < cv_s && vals[(u64)v1 << 1] == (i8)0) {
+        fl_s[v1] = fl_s[v1] | FL_ELIM_C;
+      }
+    }
     u64 br = kissat_new_binary_clause_impl(h, ar[(u64)cref + 3ULL], ar[(u64)cref + 4ULL]);
     ar[cref] = hdr | PH_GARB; h->arena_garbage = h->arena_garbage + 3ULL + (u64)old_sz;
     if ((hdr & PH_RED) != 0u) {

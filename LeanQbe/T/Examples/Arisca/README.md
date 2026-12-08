@@ -44,7 +44,7 @@ LeanQbe provides three ARiSCA implementations:
 | **2. Standalone C0 checker (`FastInterp` `Pack64VM`)** | `fastinterp_bench arisca` ([`BenchMain.lean`](../../FastInterp/BenchMain.lean)), [`stage_fi_8suite_static.py`](../../../../scripts/perf/stage_fi_8suite_static.py) | Pure-Lean `Pack64VM` (`46`-fn `arisca.p64`) | Fuel-free QBE-IR + VM soundness (`≤ std3`, `rc ∈ {0, 20}`), zero C/CPU-ISA assumptions on the checker binary |
 | **3. Wasm-sandboxed solver + C0 checker (`.so`, `VibeBV`, `bv_decide_qbe`, `CecHybrid`)** | [`build_wasm.py`](WasmGuestFull/build_wasm.py), [`run_arisca_full.sh`](../../../../test/binary_layout/run_arisca_full.sh), [`vibebv.py`](../../../../tools/vibebv/vibebv.py) `--mode arisca`, `bv_decide_qbe (arisca := true)` | Linux x86-64 / AArch64 (`libarisca_wasm_full.so`, `libarisca_qbe.so`, `libvibebv_qbe.so`) | Closed `47 + 310`-fn Assembly (`AriscaWasm`) & `584 + 310`-fn `CecHybridGuest` (`wm.auxBytes = 0`); guest-parametric `114`-fn `baCert`; closed `425`-fn QBE-IR/`.interp` `shippedAriscaWasmUnit` |
 | **4. Pure-Lean kernel ART v1 verifier** | `checkArt` / `checkArtB` via `decide +kernel` ([`Core/AriscaWitnesses.lean`](../../../Claims/Core/AriscaWitnesses.lean), [`AriscaTest.lean`](../../../../LeanQbeTest/T/AriscaTest.lean)) | Lean 4 kernel (zero C / ISA / compiler trust) | `checkArt_sound` / `checkArtB_sound` (`≤ std3`, `0` `sorry`) directly in Lean's kernel |
-| **5. Experimental `arisca_wasm_decide` tactics** | [`AriscaRunExec.lean`](../../../../bv_decide_qbe/BvDecideQbe/AriscaRunExec.lean) (and legacy [`WasmAriscaPilotTactic.lean`](../../../../LeanQbeTest/T/WasmAriscaPilotTactic.lean)), [`run_wasm_tactic_bench.py`](../../../../bench/arisca/run_wasm_tactic_bench.py) | `runExec` on `425`-fn `shippedAriscaWasmUnit` (or legacy `libarisca_wasm_full.so` helper) | **Experimental:** legacy pilot mints `_leanqbe.arisca_wasm.ax_*`; `AriscaRunExec` uses `runExec` (`.interpOnly` = verified `interpFlatCallBA`, `.kernelOnly` = `Cec.verifyBvpFraig` `≤ 256` gates `≤ std3`, `.auto` = `AriscaFFI` via trust-bearing `shippedAriscaInterpHook`) |
+| **5. Experimental `arisca_wasm_decide` tactics** | [`AriscaRunExec.lean`](../../../../bv_decide_qbe/BvDecideQbe/AriscaRunExec.lean) (and legacy [`WasmAriscaPilotTactic.lean`](../../../../LeanQbeTest/T/WasmAriscaPilotTactic.lean)), [`run_wasm_tactic_bench.py`](../../../../bench/arisca/run_wasm_tactic_bench.py) | `runExec` on `425`-fn `shippedAriscaWasmUnit` (or legacy `libarisca_wasm_full.so` helper) | **Experimental:** legacy pilot mints `_leanqbe.arisca_wasm.ax_*`; `AriscaRunExec` uses `runExec` (`.auto` = x86-64 `@[native_realization]` `shippedAriscaRealX64` `_native_obs` or pure verified `interpFlatCallBA` fallback, `.interpOnly` = verified `interpFlatCallBA` `_interp_obs`, `.kernelOnly` = `Cec.verifyBvpFraig` `≤ 256` gates `≤ std3`) |
 | **6. In-Lean `Claims/` audit & `.interp` tests** | [`scripts/build_bounded.sh`](../../../../scripts/build_bounded.sh), `audit_axioms`, [`NativeAriscaWasmShippedTest.lean`](../../../../LeanQbeTest/T/NativeAriscaWasmShippedTest.lean) | Lean 4 kernel (`Claims.{Core,X64,Arm64}.*`) | Kernel-checked `Claims/` theorems (`≤ std3`, `0` `sorry`, inline `#guard_msgs`) |
 
 ### 1 & 2. Standalone C0 Checker (Native `byteSem`, 8-Suite Bench, & `FastInterp`)
@@ -190,12 +190,12 @@ custom axioms).
   `python3`/`cc` on cold `.so` cache miss). Importing
   [`BvDecideQbe.AriscaRunExec`](../../../../bv_decide_qbe/BvDecideQbe/AriscaRunExec.lean) activates
   `runExec`-backed `arisca_wasm_decide` and `bv_decide_qbe (arisca := true)` over `425`-fn
-  `shippedAriscaWasmUnit`: `.interpOnly` runs pure verified `interpFlatCallBA` (`_interp_obs`),
-  `.kernelOnly` certifies miters `≤ 256` AIG gates via `Cec.verifyBvpFraig` (`≤ std3`, `0` extra
-  axioms), while default `.auto` accelerates via `libarisca_qbe.so` (`AriscaFFI`) and records
-  `_interp_obs` through `LeanQbe.Attest.setInterpHook` (`shippedAriscaInterpHook`) — trusting
-  `libarisca_qbe.so` + `AriscaFFI` inside `_interp_obs` because `shippedAriscaWasmUnit` has no
-  `@[native_realization]` yet.
+  `shippedAriscaWasmUnit`: `.auto` on x86-64 runs the closed `byteSem` `@[native_realization]`
+  [`shippedAriscaRealX64`](../../Amd64/Examples/NativeAriscaWasm.lean) natively (`≤ std3` +
+  `_native_obs`, zero `AriscaFFI`/hook TCB) and falls back to pure verified `interpFlatCallBA`
+  on hosts without a `@[native_realization]`; `.interpOnly` runs pure verified `interpFlatCallBA`
+  (`_interp_obs`); `.kernelOnly` certifies miters `≤ 256` AIG gates via `Cec.verifyBvpFraig`
+  (`≤ std3`, `0` extra axioms).
 - **Shared TCB:** `parseAig` (`aig M I 0 O A\n`, `L = 0`), `BVProg.parse` / `smt2_to_bvp1.py` /
   `SPEC_MITER` wire decoding, C0-to-IR elaboration, `Kraken.{X64,AArch64}` models, `XedSpec`/`ArmXmlSpec`,
   Lean's kernel, OS `mmap`/`mprotect`/W^X/loader, and (for `FastInterp` CLI/bundles) Lean's runtime + `fi_pack64_rt.c`.

@@ -51,18 +51,22 @@ private def instrTgtLt (codeLen : Nat) : Instr → Bool
     decide (t.toNat < codeLen)
   | _ => true
 
-set_option maxRecDepth 2048 in
 private theorem bnNatGcdCanon_tgts_lt :
     (bnNatGcdCanonFns.toList.all fun cf =>
       cf.code.toList.all (instrTgtLt cf.code.size)) = true := by
-  decide
+  simp only [bnNatGcdCanonFns, List.toList_toArray, List.all_cons, List.all_nil, Bool.and_true]
+  rw [bnNatGcdCanon0_size, bnNatGcdCanon4_size, bnNatGcdCanon0_all, bnNatGcdCanon4_all]
+  simp only [Bool.and_eq_true]
+  exact ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide⟩
 
-set_option maxRecDepth 2048 in
 private theorem bnNatGcdCanon_nonempty_closed :
     (bnNatGcdCanonFns.toList.all fun cf =>
       decide (0 < cf.code.size) &&
       !(instrCanFt (cf.code.getD (cf.code.size - 1) .trap))) = true := by
-  decide
+  simp only [bnNatGcdCanonFns, List.toList_toArray, List.all_cons, List.all_nil, Bool.and_true]
+  rw [bnNatGcdCanon0_last, bnNatGcdCanon4_last, bnNatGcdCanon0_size, bnNatGcdCanon4_size]
+  simp only [Bool.and_eq_true]
+  exact ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide⟩
 
 private theorem canon_size_pos {k : Nat} (hk : k < 7) :
     0 < (bnNatGcdCanonFns[k]'(by rw [bnNatGcdCanonFns_size]; exact hk)).code.size := by

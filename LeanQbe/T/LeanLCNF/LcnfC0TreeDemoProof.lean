@@ -231,8 +231,8 @@ private theorem wp_treeTagDispatch_leaf {Γ : Env} {Q : Post [i64]} {X : XPost} 
   c0_hstraight
   fjoin_state (proj := fun tag : BitVec 64 => (tag, ()))
     (inv := fun tag m' => tag = 0#64 ∧ m' = m)
-  · next tag m' h =>
-    obtain ⟨rfl, rfl⟩ := h
+  · next tag m' htag hm' =>
+    obtain rfl := htag; obtain rfl := hm'
     c0_hstraight
     rw [wp_jnz]
     refine ⟨fun _ => ?_, fun h => absurd h (by simp [Arg.val_var])⟩

@@ -145,6 +145,7 @@ open LeanQbe.T.LeanLCNF.Sem
   | ["Int64", op] => isPhase1Int64Prim op arity retTy
   | ["System", "Platform", "getNumBits"] => retTy.width == 64
   | ["getObjTagNat"] => (arity == 1 || arity == 2) && retTy.width == 64
+  | ["outOfBounds", "_redArg"] => arity == 1 && retTy.width == 64
   | [ty, op] =>
     match uintWidth? ty with
     | some w => isPhase1UintPrim w op arity retTy

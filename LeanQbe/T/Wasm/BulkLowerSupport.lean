@@ -153,8 +153,15 @@ theorem tflat_call_ss (lt : LegalTarget) {rs as bs : List Ty} (f : Sym)
 theorem supportsTy_bool {lt : LegalTarget} : lt.supportsTy .bool = true := by
   simp [LegalTarget.supportsTy]
 
+macro "tflat_tys_ss" hv:ident : tactic =>
+  `(tactic| simp only [List.all_cons, List.all_nil, Bool.and_eq_true,
+    (supportsTy_le64 $hv (by omega) : LegalTarget.supportsTy _ T.i8 = true),
+    (supportsTy_le64 $hv (by omega) : LegalTarget.supportsTy _ T.i32 = true),
+    (supportsTy_le64 $hv (by omega) : LegalTarget.supportsTy _ T.i64 = true), and_self])
+
 macro "tflat_op_ss" hv:ident : tactic => `(tactic| (
-  simp only [LegalTarget.supportsOpCode, Bool.and_eq_true]; repeat' constructor
+  dsimp only [LegalTarget.supportsOpCode]; try simp only [Bool.and_eq_true]
+  repeat' constructor
   all_goals first
     | assumption | exact supportsTy_le64 $hv (by omega) | exact supportsTy_bool | decide))
 
@@ -170,57 +177,29 @@ macro "tflat_step_ss" hv:ident : tactic => `(tactic| first
   | refine tflat_call_ss _ _ _ (wasmAbiParams_supportsTy $hv _) (wasmRetSig_supportsTy $hv _) ?_
   | exact tflat_ret_ss _ _ (wasmRetSig_supportsTy $hv _)
   | exact tflat_jump_ss _ _ _ (labelSig_supportsTy $hv _ _)
-  | exact labelSig_supportsTy_pair $hv _ _)
-
-macro "tflat_builder_ss!" hv:ident : tactic => `(tactic| repeat tflat_step_ss $hv)
-
-local macro "tflat_tys_ss" hv:ident : tactic =>
-  `(tactic| simp only [List.all_cons, List.all_nil, Bool.and_eq_true,
-    (supportsTy_le64 $hv (by omega) : LegalTarget.supportsTy _ T.i8 = true),
-    (supportsTy_le64 $hv (by omega) : LegalTarget.supportsTy _ T.i32 = true),
-    (supportsTy_le64 $hv (by omega) : LegalTarget.supportsTy _ T.i64 = true), and_self])
-
-local macro "tflat_bulk_op_ss" hv:ident : tactic => `(tactic| first
-  | exact (Bool.and_eq_true _ _).mpr
-      ⟨supportsTy_le64 $hv (by omega), supportsTy_le64 $hv (by omega)⟩
-  | exact supportsTy_le64 $hv (by omega)
-  | (simp only [LegalTarget.supportsOpCode]; exact supportsTy_bool)
-  | exact supportsTy_bool)
-
-local macro "tflat_bulk_step_ss" hv:ident : tactic => `(tactic| first
-  | assumption | (apply_assumption; done)
-  | exact mkTrapExpr_ss $hv _ _ _ _ _ | exact mkStatusTrapExpr_ss $hv _ _ _ _ _
-  | (refine tflat_let1_ss _ _ _ ?_ ?_; focus (tflat_bulk_op_ss $hv))
-  | (refine tflat_let2_ss _ _ _ _ ?_ ?_; focus (tflat_bulk_op_ss $hv))
-  | (refine tflat_let3_ss _ _ _ _ _ ?_ ?_; focus (tflat_bulk_op_ss $hv))
-  | refine tflat_load_ss _ _ _ (supportsTy_le64 $hv (by omega)) (by decide) ?_
-  | refine tflat_store_ss _ _ _ (supportsTy_le64 $hv (by omega)) (by decide) ?_
-  | refine tflat_jnz_ss _ _ ?_ ?_
-  | refine tflat_call_ss _ _ _ (wasmAbiParams_supportsTy $hv _) (wasmRetSig_supportsTy $hv _) ?_
-  | exact tflat_ret_ss _ _ (wasmRetSig_supportsTy $hv _)
-  | (refine tflat_jump_ss _ _ _ ?_; tflat_tys_ss $hv)
+  | (refine tflat_jump_ss _ _ _ ?_; tflat_tys_ss $hv; done)
   | exact labelSig_supportsTy $hv _ _
   | exact labelSig_supportsTy_pair $hv _ _)
 
-local macro "tflat_bulk_ss!" hv:ident : tactic =>
-  `(tactic| repeat (any_goals tflat_bulk_step_ss $hv))
+macro "tflat_builder_ss!" hv:ident : tactic =>
+  `(tactic| repeat (any_goals tflat_step_ss $hv))
 
 local macro "tflat_group_bulk_ss!" hv:ident : tactic =>
   `(tactic| (refine tflat_group1_ss _ _ _ _ ?_ ?_ ?_; · tflat_tys_ss $hv
              all_goals (try dsimp only)
-             tflat_bulk_ss! $hv))
+             tflat_builder_ss! $hv))
 
 theorem emitLoadMemLen_ss {lt : LegalTarget} (hv : lt.valid = true) {rs : List Ty}
     (vmCtx : Arg K T.i64) (k : Arg K T.i64 → Expr K KL rs)
     (hk : ∀ ml nv' nl', (toTFlat (k ml) nv' nl').supportsSource lt = true) :
     ∀ nv nl, (toTFlat (emitLoadMemLen vmCtx k) nv nl).supportsSource lt = true := fun _ _ => by
-  tflat_bulk_ss! hv
+  tflat_builder_ss! hv
 
 theorem emitLoadAuxBase_ss {lt : LegalTarget} (hv : lt.valid = true) {rs : List Ty}
     (vmCtx : Arg K T.i64) (k : Arg K T.i64 → Expr K KL rs)
     (hk : ∀ ab nv' nl', (toTFlat (k ab) nv' nl').supportsSource lt = true) :
     ∀ nv nl, (toTFlat (emitLoadAuxBase vmCtx k) nv nl).supportsSource lt = true := fun _ _ => by
-  tflat_bulk_ss! hv
+  tflat_builder_ss! hv
 
 theorem withAuxBase_ss {lt : LegalTarget} (hv : lt.valid = true) {rs : List Ty}
     (ctx : WLowerCtx) (vmCtx : Arg K T.i64) (k : Arg K T.i64 → Expr K KL rs)
@@ -236,14 +215,14 @@ theorem emitAuxBounds_ss {lt : LegalTarget} (hv : lt.valid = true) (retTys : Lis
     (k : Arg K T.i64 → Expr K KL (wasmRetSig retTys))
     (hk : ∀ p nv' nl', (toTFlat (k p) nv' nl').supportsSource lt = true) : ∀ nv nl,
     (toTFlat (emitAuxBounds retTys ab f auxBytes idx arg bytes k) nv nl).supportsSource lt = true :=
-  fun _ _ => by simp only [emitAuxBounds]; tflat_bulk_ss! hv
+  fun _ _ => by simp only [emitAuxBounds]; tflat_builder_ss! hv
 
 theorem emitMemAddrUnchecked_ss {lt : LegalTarget} (hv : lt.valid = true) {rs : List Ty}
     (mb : Arg K T.i64) (idx : Arg K T.i32) (arg : WMemArg)
     (k : Arg K T.i64 → Expr K KL rs)
     (hk : ∀ p nv' nl', (toTFlat (k p) nv' nl').supportsSource lt = true) : ∀ nv nl,
     (toTFlat (emitMemAddrUnchecked mb idx arg k) nv nl).supportsSource lt = true := fun _ _ => by
-  simp only [emitMemAddrUnchecked]; tflat_bulk_ss! hv
+  simp only [emitMemAddrUnchecked]; tflat_builder_ss! hv
 
 theorem emitMemBounds_ss {lt : LegalTarget} (hv : lt.valid = true) (retTys : List WValTy)
     (vmCtx mb ml0 f : Arg K T.i64) (idx : Arg K T.i32) (arg : WMemArg) (checkEnd : Nat)
@@ -251,14 +230,13 @@ theorem emitMemBounds_ss {lt : LegalTarget} (hv : lt.valid = true) (retTys : Lis
     (hk : ∀ p nv' nl', (toTFlat (k p) nv' nl').supportsSource lt = true) : ∀ nv nl,
     (toTFlat (emitMemBounds retTys vmCtx mb ml0 f idx arg checkEnd k) nv nl).supportsSource lt =
       true := fun _ _ => by
-  simp only [emitMemBounds]; tflat_bulk_ss! hv
-  refine tflat_group1_ss _ _ _ _ (by tflat_tys_ss hv) (by tflat_bulk_ss! hv) (by tflat_bulk_ss! hv)
+  simp only [emitMemBounds]; tflat_builder_ss! hv; tflat_group_bulk_ss! hv
 
 theorem emitMemSize_ss {lt : LegalTarget} (hv : lt.valid = true) {rs : List Ty}
     (vmCtx : Arg K T.i64) (k : Arg K T.i32 → Expr K KL rs)
     (hk : ∀ p nv' nl', (toTFlat (k p) nv' nl').supportsSource lt = true) :
     ∀ nv nl, (toTFlat (emitMemSize vmCtx k) nv nl).supportsSource lt = true := fun _ _ => by
-  tflat_bulk_ss! hv
+  tflat_builder_ss! hv
 
 theorem emitMemZeroPage_ss {lt : LegalTarget} (hv : lt.valid = true) {rs : List Ty}
     (pagePtr : Arg K T.i64) (kDone : Expr K KL rs)
@@ -271,8 +249,8 @@ theorem emitMemGrowLoop_ss {lt : LegalTarget} (hv : lt.valid = true) (retTys : L
     (fuel delta64 startPtr : Arg K T.i64) : ∀ nv nl,
     (toTFlat (emitMemGrowLoop retTys jDone pLen newLen oldPages32 fuel delta64 startPtr) nv
       nl).supportsSource lt = true := fun _ _ => by
-  simp only [emitMemGrowLoop]; tflat_bulk_ss! hv; tflat_group_bulk_ss! hv
-  exact emitMemZeroPage_ss hv _ _ (fun _ _ => by tflat_bulk_ss! hv) _ _
+  simp only [emitMemGrowLoop]; tflat_builder_ss! hv; tflat_group_bulk_ss! hv
+  exact emitMemZeroPage_ss hv _ _ (fun _ _ => by tflat_builder_ss! hv) _ _
 
 theorem emitMemGrow_ss {lt : LegalTarget} (hv : lt.valid = true) (retTys : List WValTy)
     (memMaxBytes : BitVec 64) (vmCtx mb f : Arg K T.i64) (delta32 : Arg K T.i32)
@@ -281,7 +259,7 @@ theorem emitMemGrow_ss {lt : LegalTarget} (hv : lt.valid = true) (retTys : List 
     (toTFlat (emitMemGrow retTys memMaxBytes vmCtx mb f delta32 k) nv nl).supportsSource lt =
       true := fun _ _ => by
   simp only [emitMemGrow, emitMemGrowLoop]; tflat_group_bulk_ss! hv; tflat_group_bulk_ss! hv
-  exact emitMemZeroPage_ss hv _ _ (fun _ _ => by tflat_bulk_ss! hv) _ _
+  exact emitMemZeroPage_ss hv _ _ (fun _ _ => by tflat_builder_ss! hv) _ _
 
 theorem emitMemFillTail_ss {lt : LegalTarget} (hv : lt.valid = true) (retTys : List WValTy)
     (jAfter : KL [T.i64]) (byteVal : Arg K T.i8) (f rem0 dstPtr0 : Arg K T.i64) : ∀ nv nl,
@@ -292,12 +270,8 @@ theorem emitMemFillLoop_ss {lt : LegalTarget} (hv : lt.valid = true) (retTys : L
     (jAfter : KL [T.i64]) (byteVal : Arg K T.i8) (f n64 dstPtr0 : Arg K T.i64) : ∀ nv nl,
     (toTFlat (emitMemFillLoop retTys jAfter byteVal f n64 dstPtr0) nv nl).supportsSource lt =
       true := fun _ _ => by
-  simp only [emitMemFillLoop]; tflat_bulk_ss! hv
-  refine tflat_group1_ss _ _ _ _ ?_ ?_ ?_
-  · tflat_tys_ss hv
-  · tflat_bulk_ss! hv
-    exact emitMemFillTail_ss hv _ _ _ _ _ _ _ _
-  · tflat_bulk_ss! hv
+  simp only [emitMemFillLoop]; tflat_builder_ss! hv; tflat_group_bulk_ss! hv
+  exact emitMemFillTail_ss hv _ _ _ _ _ _ _ _
 
 theorem emitMemFill_ss {lt : LegalTarget} (hv : lt.valid = true) (retTys : List WValTy)
     (vmCtx mb f : Arg K T.i64) (dst32 val32 n32 : Arg K T.i32)
@@ -305,30 +279,24 @@ theorem emitMemFill_ss {lt : LegalTarget} (hv : lt.valid = true) (retTys : List 
     (hk : ∀ f' nv' nl', (toTFlat (k f') nv' nl').supportsSource lt = true) : ∀ nv nl,
     (toTFlat (emitMemFill retTys vmCtx mb f dst32 val32 n32 k) nv nl).supportsSource lt = true :=
   emitLoadMemLen_ss hv vmCtx _ fun _ _ _ => by
-    tflat_bulk_ss! hv
-    refine tflat_group1_ss _ _ _ _ ?_ ?_ ?_
-    · tflat_tys_ss hv
-    · exact hk _ _ _
-    · exact emitMemFillLoop_ss hv _ _ _ _ _ _ _ _
+    tflat_builder_ss! hv
+    exact tflat_group1_ss _ _ _ _ (by tflat_tys_ss hv) (hk _ _ _)
+      (emitMemFillLoop_ss hv _ _ _ _ _ _ _ _)
 
 theorem emitMemCopyTail_ss {lt : LegalTarget} (hv : lt.valid = true) (fwd : Bool)
     (retTys : List WValTy) (jAfter : KL [T.i64]) (f rem0 dp0 sp0 : Arg K T.i64) : ∀ nv nl,
     (toTFlat (emitMemCopyTail fwd retTys jAfter f rem0 dp0 sp0) nv nl).supportsSource lt = true :=
   fun _ _ => by
     simp only [emitMemCopyTail]; tflat_group_bulk_ss! hv
-    cases fwd <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> tflat_bulk_ss! hv
+    cases fwd <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> tflat_builder_ss! hv
 
 theorem emitMemCopyLoop_ss {lt : LegalTarget} (hv : lt.valid = true) (fwd : Bool)
     (retTys : List WValTy) (jAfter : KL [T.i64]) (f n64 dp0 sp0 : Arg K T.i64) : ∀ nv nl,
     (toTFlat (emitMemCopyLoop fwd retTys jAfter f n64 dp0 sp0) nv nl).supportsSource lt = true :=
   fun _ _ => by
-    simp only [emitMemCopyLoop]
-    refine tflat_group1_ss _ _ _ _ ?_ ?_ ?_
-    · tflat_tys_ss hv
-    · tflat_bulk_ss! hv
-      · exact emitMemCopyTail_ss hv _ _ _ _ _ _ _ _ _
-      · dsimp only; cases fwd <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> tflat_bulk_ss! hv
-    · tflat_bulk_ss! hv
+    simp only [emitMemCopyLoop]; tflat_group_bulk_ss! hv
+    · exact emitMemCopyTail_ss hv _ _ _ _ _ _ _ _ _
+    · cases fwd <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> tflat_builder_ss! hv
 
 theorem emitMemCopy_ss {lt : LegalTarget} (hv : lt.valid = true) (retTys : List WValTy)
     (vmCtx mb f : Arg K T.i64) (dst32 src32 n32 : Arg K T.i32)
@@ -336,7 +304,7 @@ theorem emitMemCopy_ss {lt : LegalTarget} (hv : lt.valid = true) (retTys : List 
     (hk : ∀ f' nv' nl', (toTFlat (k f') nv' nl').supportsSource lt = true) : ∀ nv nl,
     (toTFlat (emitMemCopy retTys vmCtx mb f dst32 src32 n32 k) nv nl).supportsSource lt = true :=
   emitLoadMemLen_ss hv vmCtx _ fun _ _ _ => by
-    tflat_bulk_ss! hv; tflat_group_bulk_ss! hv <;> tflat_bulk_ss! hv <;>
+    tflat_builder_ss! hv; tflat_group_bulk_ss! hv <;> tflat_builder_ss! hv <;>
       exact emitMemCopyLoop_ss hv _ _ _ _ _ _ _ _ _
 
 end SupportsSourceHelpers

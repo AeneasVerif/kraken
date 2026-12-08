@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.IntCertProofs
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 
@@ -308,32 +309,14 @@ public theorem crp_int_check_wp (Γ : Env)
     · tactic => exact hQ 0#64 wb mem rfl hm (fun h => absurd h (by decide))
     · ftactic =>
         rename_i hcP hcC
-        have hcW := hc
-        have hmod8 : ∀ x : BitVec 64, (x &&& 7#64) = 0#64 → x.toNat % 8 = 0 := fun x hx => by
-          have h1 : (x &&& 7#64).toNat = 0 := by rw [hx]; rfl
-          rw [BitVec.toNat_and] at h1
-          change x.toNat &&& (2 ^ 3 - 1) = 0 at h1
-          rwa [Nat.and_two_pow_sub_one_eq_mod] at h1
-        have hp8 : pb.length = 8 * (pb.length / 8) := by have := hmod8 plen hcP; omega
-        have hc8 : cb.length = 8 * (cb.length / 8) := by have := hmod8 clen hcC; omega
-        have hw8 : wb.length = 8 * (wb.length / 8) := by have := hmod8 wlen hcW; omega
-        obtain ⟨ps, hpsL, hpsB⟩ := exists_words (pb.length / 8) pb hp8
-        obtain ⟨cs, hcsL, hcsB⟩ := exists_words (cb.length / 8) cb hc8
-        obtain ⟨ws, hwsL, hwsB⟩ := exists_words (wb.length / 8) wb hw8
-        have hmArr : (array64 prob ps ⋆ array64 cert cs ⋆ array64 work ws ⋆ R) mem := by
-          rw [array64_eq_bytes prob ps (by omega), array64_eq_bytes cert cs (by omega),
-            array64_eq_bytes work ws (by omega), hpsB, hcsB, hwsB]
-          exact hm
-        have hshr : ∀ x : BitVec 64, (x >>> (3 : Nat)).toNat = x.toNat / 8 := fun x => by
-          rw [BitVec.toNat_ushiftRight]; exact Nat.shiftRight_eq_div_pow x.toNat 3
-        have hpsEq : ps.length = (plen >>> (3 : Nat)).toNat := by rw [hshr, hpl, hpsL]
-        have hcsEq : cs.length = (clen >>> (3 : Nat)).toNat := by rw [hshr, hcl, hcsL]
-        have hwsEq : ws.length = (wlen >>> (3 : Nat)).toNat := by rw [hshr, hwl, hwsL]
+        obtain ⟨ps, cs, ws, hpsEq, hcsEq, hwsEq, hpsL, hcsL, hwsL, hpsB, hcsB, hwsB, hmArr⟩ :=
+          Common.bytes3_align8_unpack hm hpl hcl hwl hpb60 hcb60 hwb60 hcP hcC hc
       fcall hWords using hmArr
       rename_i r ws' m' hws'L hvalid
       fsteps_nogrp
       tactic =>
-        have hwb'L : (bytes64 ws').length = wb.length := by rw [bytes64_length, hws'L, hwsL]; omega
+        have hwb'L : (bytes64 ws').length = wb.length := by
+          rw [← hwsB, bytes64_length, bytes64_length, hws'L]
         have hmB : (bytes prob pb ⋆ bytes cert cb ⋆ bytes work (bytes64 ws') ⋆ R) m' := by
           rw [array64_eq_bytes prob ps (by omega), array64_eq_bytes cert cs (by omega),
             array64_eq_bytes work ws' (by omega), hpsB, hcsB] at hm

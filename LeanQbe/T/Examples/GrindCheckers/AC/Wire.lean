@@ -4,6 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import LeanQbe.T.Examples.GrindCheckers.Common.Wire32
+
 /-!
 # `GrindCheckers.AC.Wire`: the `AC01` binary wire format and kernel-fast `denoteAcK`
 
@@ -25,7 +27,9 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.GrindCheckers.AC
 
-open Lean.Grind.AC
+open Lean.Grind.AC LeanQbe.T.Examples.GrindCheckers.Common
+export Common (w32 drop32 stream32 slice32 stream32_lt stream32_append
+  w32_add_mul32 drop32_add_mul32 shiftRight_stream32_add w32_shiftRight_stream32)
 
 universe u
 
@@ -36,12 +40,6 @@ def acMagic : Nat := 0x31304341
 
 /-- Binary operator token in RPN streams (`0x80000000`). -/
 def acOpTok : Nat := 2147483648
-
-/-- Low 32-bit word of a `Nat` stream. -/
-abbrev w32 (s : Nat) : Nat := Nat.land s 4294967295
-
-/-- Advance a `Nat` stream by one 32-bit word. -/
-abbrev drop32 (s : Nat) : Nat := Nat.shiftRight s 32
 
 /-- Header word 0: magic (`0x31304341`). -/
 abbrev probMagicK (prob : Nat) : Nat := w32 prob
@@ -107,78 +105,6 @@ noncomputable def hypsLoopLastK {α : Type u} (ctx : Context α) (c : Nat) : Nat
 /-- Kernel-fast conjunction of all `probNHypsK prob` input equations in `prob`. -/
 noncomputable def hypsHoldK {α : Type u} (ctx : Context α) (prob : Nat) : Prop :=
   Nat.rec True (fun c _ => hypsLoopLastK ctx c (probHypsStartK prob)) (probNHypsK prob)
-
-/-! ## 2. 32-Bit Word Streams & Sentinel-Invariant Slicing -/
-
-/-- Little-endian `Nat` value of a list of 32-bit words. -/
-def stream32 : List (BitVec 32) → Nat
-  | [] => 0
-  | w :: ws => w.toNat + 4294967296 * stream32 ws
-
-private theorem pow32_succ (k : Nat) : 2 ^ (32 * (k + 1)) = 4294967296 * 2 ^ (32 * k) := by
-  rw [Nat.mul_add, Nat.pow_add, Nat.mul_comm]
-
-theorem stream32_lt (ws : List (BitVec 32)) : stream32 ws < 2 ^ (32 * ws.length) := by
-  induction ws with
-  | nil => simp [stream32]
-  | cons w rest ih =>
-    simp only [stream32, List.length_cons, pow32_succ]
-    have hw := w.isLt
-    omega
-
-theorem stream32_append (xs ys : List (BitVec 32)) :
-    stream32 (xs ++ ys) = stream32 xs + 2 ^ (32 * xs.length) * stream32 ys := by
-  induction xs with
-  | nil => simp [stream32]
-  | cons w rest ih =>
-    simp only [List.cons_append, stream32, List.length_cons, pow32_succ, ih]
-    rw [Nat.mul_add, ← Nat.mul_assoc, Nat.add_assoc]
-
-private theorem w32_add_mul32 (a b : Nat) (ha : a < 4294967296) :
-    w32 (a + 4294967296 * b) = a := by
-  change (a + 4294967296 * b) &&& (2 ^ 32 - 1) = a
-  rw [Nat.and_two_pow_sub_one_eq_mod]
-  omega
-
-private theorem drop32_add_mul32 (a b : Nat) (ha : a < 4294967296) :
-    drop32 (a + 4294967296 * b) = b := by
-  change (a + 4294967296 * b) >>> 32 = b
-  rw [Nat.shiftRight_eq_div_pow]
-  omega
-
-theorem shiftRight_stream32_add (ws : List (BitVec 32)) (extra k : Nat) (hk : k ≤ ws.length) :
-    Nat.shiftRight (stream32 ws + 2 ^ (32 * ws.length) * extra) (32 * k) =
-      stream32 (ws.drop k) + 2 ^ (32 * (ws.length - k)) * extra := by
-  induction k generalizing ws with
-  | zero => simp
-  | succ k ih =>
-    cases ws with
-    | nil => simp at hk
-    | cons w rest =>
-      have hk' : k ≤ rest.length := by simpa using hk
-      have hhead : stream32 (w :: rest) + 2 ^ (32 * (w :: rest).length) * extra =
-          w.toNat + 4294967296 * (stream32 rest + 2 ^ (32 * rest.length) * extra) := by
-        simp only [stream32, List.length_cons, pow32_succ]
-        rw [Nat.mul_add, Nat.mul_assoc, Nat.add_assoc]
-      have hsh : 32 * (k + 1) = 32 + 32 * k := by omega
-      change (stream32 (w :: rest) + 2 ^ (32 * (w :: rest).length) * extra) >>> (32 * (k + 1)) = _
-      rw [hhead, hsh, Nat.shiftRight_add]
-      change Nat.shiftRight (drop32 _) (32 * k) = _
-      rw [drop32_add_mul32 _ _ w.isLt, ih rest hk']
-      simp
-
-theorem w32_shiftRight_stream32 (ws : List (BitVec 32)) (extra idx : Nat) (hi : idx < ws.length) :
-    w32 (Nat.shiftRight (stream32 ws + 2 ^ (32 * ws.length) * extra) (32 * idx)) =
-      (ws[idx]).toNat := by
-  rw [shiftRight_stream32_add ws extra idx (Nat.le_of_lt hi)]
-  have hdrop := List.drop_eq_getElem_cons hi
-  rw [hdrop]
-  have hlen : ws.length - idx = ((ws.drop (idx + 1)).length + 1) := by
-    rw [List.length_drop]; omega
-  rw [hlen, pow32_succ]
-  simp only [stream32]
-  rw [Nat.mul_assoc, Nat.add_assoc, ← Nat.mul_add]
-  exact w32_add_mul32 _ _ ws[idx].isLt
 
 /-! ## 3. Sequence Denotation, RPN Flatten Soundness & Normalization Laws -/
 
@@ -625,18 +551,19 @@ theorem seqDenote_framed_congr {α : Type u} (ctx : Context α) [Std.Associative
 /-! ## 4. Direct Bridge to `Init.Grind.AC.Expr` -/
 
 /-- Encode an `Init.Grind.AC.Expr` (with variable indices `< 2^31`) into RPN `u32` tokens. -/
-def encodeAcExprRpn : Expr → List (BitVec 32)
+def encodeAcExprRpn : Lean.Grind.AC.Expr → List (BitVec 32)
   | .var x => [BitVec.ofNat 32 x]
   | .op a b => encodeAcExprRpn a ++ encodeAcExprRpn b ++ [0x80000000#32]
 
 /-- Bounded variable predicate on `Init.Grind.AC.Expr` (`x < 2^31`). -/
-def ExprVarsLt (e : Expr) : Prop :=
+def ExprVarsLt (e : Lean.Grind.AC.Expr) : Prop :=
   match e with
   | .var x => x < 2147483648
   | .op a b => ExprVarsLt a ∧ ExprVarsLt b
 
 private theorem rpnLoopK_encodeAcExpr {α : Type u} (ctx : Context α)
-    (e : Expr) (hv : ExprVarsLt e) (rest : List (BitVec 32)) (extra : Nat) (stk : List α) :
+    (e : Lean.Grind.AC.Expr) (hv : ExprVarsLt e) (rest : List (BitVec 32))
+    (extra : Nat) (stk : List α) :
     rpnLoopK ctx (encodeAcExprRpn e ++ rest).length
       (stream32 (encodeAcExprRpn e ++ rest) + 2 ^ (32 * (encodeAcExprRpn e ++ rest).length) * extra)
       stk =
@@ -676,7 +603,7 @@ private theorem rpnLoopK_encodeAcExpr {α : Type u} (ctx : Context α)
 
 /-- `denoteExprAtK` on an encoded `Init.Grind.AC.Expr` agrees with `Expr.denote`. -/
 theorem denoteExprAtK_encodeAcExpr {α : Type u} (ctx : Context α)
-    (e : Expr) (hv : ExprVarsLt e) (tail : List (BitVec 32)) (extra : Nat)
+    (e : Lean.Grind.AC.Expr) (hv : ExprVarsLt e) (tail : List (BitVec 32)) (extra : Nat)
     (hlenLt : (encodeAcExprRpn e).length < 4294967296) :
     let toks := encodeAcExprRpn e
     let lenW := BitVec.ofNat 32 toks.length
@@ -703,10 +630,6 @@ theorem denoteExprAtK_encodeAcExpr {α : Type u} (ctx : Context α)
   rfl
 
 /-! ## 5. Word-Indexed Expression & Mode 0 / Mode 1 Certificate Soundness -/
-
-/-- Slice `len` 32-bit words starting at word index `off`. -/
-def slice32 (ws : List (BitVec 32)) (off len : Nat) : List (BitVec 32) :=
-  (ws.drop off).take len
 
 /-- Word-offset expression flatten certificate: at `pos` in `ps`, `ps[pos]` is `n_toks`,
 `pos + 1 + n_toks ≤ ps.length`, and `rpnFlatRun` produces `vars`. -/

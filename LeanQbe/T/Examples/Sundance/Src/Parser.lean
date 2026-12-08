@@ -839,13 +839,20 @@ static expected<u32, FeErr> build_indexed(ParserCtx &p, u32 ik, u32 ex0, u32 ex1
     return arena_mk_binary(a, NodeOp::DT_TESTER, cr, x, a.sid_bool);
   }
   if (ik == IDX_DIVISIBLE) {
+    if (ex0 == 0u || a.sorts[a.nodes[x].sort_id].kind != static_cast<u32>(SortKind::INT)) {
+      return err_u(FeErr::TYPE_ERR);
+    }
     TRY(auto kt, arena_mk_int_u64(a, static_cast<u64>(ex0), false));
     TRY(auto zt, arena_mk_int_u64(a, 0ULL, false));
     TRY(auto mt, arena_mk_binary(a, NodeOp::INT_MOD, x, kt, a.sid_int));
     return arena_mk_eq(a, mt, zt);
   }
   if (ik == IDX_EXTRACT) {
-    if (ex0 < ex1) { return err_u(FeErr::TYPE_ERR); }
+    u32 xsid = a.nodes[x].sort_id;
+    if (a.sorts[xsid].kind != static_cast<u32>(SortKind::BV) ||
+        ex0 < ex1 || ex0 >= a.sorts[xsid].a) {
+      return err_u(FeErr::TYPE_ERR);
+    }
     TRY(auto os, arena_intern_sort(a, SortKind::BV, ex0 - ex1 + 1u, 0u));
     TRY(auto ht, arena_mk_int_u64(a, static_cast<u64>(ex0), false));
     TRY(auto lt, arena_mk_int_u64(a, static_cast<u64>(ex1), false));
@@ -853,6 +860,9 @@ static expected<u32, FeErr> build_indexed(ParserCtx &p, u32 ik, u32 ex0, u32 ex1
     return arena_mk_pooled(a, NodeOp::BVEXTRACT, span<const u32>(cs, 3ULL), os);
   }
   if (ik == IDX_INT2BV) {
+    if (ex0 == 0u || a.sorts[a.nodes[x].sort_id].kind != static_cast<u32>(SortKind::INT)) {
+      return err_u(FeErr::TYPE_ERR);
+    }
     TRY(auto os, arena_intern_sort(a, SortKind::BV, ex0, 0u));
     TRY(auto wt, arena_mk_int_u64(a, static_cast<u64>(ex0), false));
     return arena_mk_binary(a, NodeOp::INT_TO_BV, wt, x, os);
@@ -860,6 +870,7 @@ static expected<u32, FeErr> build_indexed(ParserCtx &p, u32 ik, u32 ex0, u32 ex1
   u32 xsid = a.nodes[x].sort_id;
   if (a.sorts[xsid].kind != static_cast<u32>(SortKind::BV)) { return err_u(FeErr::TYPE_ERR); }
   u32 xw = a.sorts[xsid].a;
+  if (ik == IDX_REPEAT && ex0 == 0u) { return err_u(FeErr::TYPE_ERR); }
   TRY(auto kt, arena_mk_int_u64(a, static_cast<u64>(ex0), false));
   if (ik == IDX_ZEXT || ik == IDX_SEXT) {
     TRY(auto os, arena_intern_sort(a, SortKind::BV, xw + ex0, 0u));

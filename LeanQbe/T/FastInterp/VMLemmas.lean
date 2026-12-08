@@ -1102,7 +1102,8 @@ public theorem stepSafe_eq_dstep {P : Prog} {a : AVM.State} {c : VM.State}
   have hhi := hfr.hi_lt_usize
   cases ins
   case jmp tgt =>
-    obtain ⟨hd, hrel'⟩ := sim_jmp hrel hfn hfr hr tgt (by simpa [Instr.wf] using hins_wf)
+    obtain ⟨hd, hrel'⟩ := sim_jmp hrel hfn hfr hr tgt
+      (by dsimp only [Instr.wf] at hins_wf; simpa using hins_wf)
     refine ⟨⟨hpc, hmem, hhi, h_uget ▸ trivial⟩, ?_⟩
     have hstep : VM.stepSafe P c ⟨hpc, hmem, hhi, h_uget ▸ trivial⟩ =
         .next ⟨tgt.toUSize, c.hi, c.mem, c.stk, c.retCount⟩ := by
@@ -1135,7 +1136,7 @@ public theorem stepSafe_eq_dstep {P : Prog} {a : AVM.State} {c : VM.State}
       rw [stepSafe_at h_uget]; unfold VM.stepSafeAux; dsimp only; try rfl
     rw [hstep, h_uget]; exact hmatch
   case trap =>
-    exact absurd (by simp [Instr.sem, AVM.dstep]) hnottrap'
+    exact absurd rfl hnottrap'
   case ld1 | ld2 | ld4 | ld8 | ldBool | st1 | st2 | st4 | st8 =>
     obtain ⟨hs, h_ug, a', c', hd, hstep, hrel'⟩ :=
       stepSafe_eq_dstep_mem hwf hrel hfn hfr hle hlt hr _ hget hins_wf hnottrap' trivial

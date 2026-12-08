@@ -250,13 +250,13 @@ private theorem wp_let_eq_b {a b : Arg Val (.bits n)} {va vb : BitVec n} {k} (ha
     (hb : b.val = vb) (hk : wp Γ Q X (k (va == vb, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.cmp .eq (.bits n)) (a, b, ())) k) m := by
   cases ha; cases hb
-  simpa only [wp, Op.wp, OpCode.wp, vals, liftCmp, evalBits_eq_beq, Ty.hasFloat,
+  simpa only [wp, Op.wp, OpCode.wp_cmp, cast_eq, vals, liftCmp, evalBits_eq_beq, Ty.hasFloat,
     Bool.false_eq_true, ite_false] using hk
 private theorem wp_let_ne_b {a b : Arg Val (.bits n)} {va vb : BitVec n} {k} (ha : a.val = va)
     (hb : b.val = vb) (hk : wp Γ Q X (k (va != vb, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.cmp .ne (.bits n)) (a, b, ())) k) m := by
   cases ha; cases hb
-  simpa only [wp, Op.wp, OpCode.wp, vals, liftCmp, evalBits_ne_bne, Ty.hasFloat,
+  simpa only [wp, Op.wp, OpCode.wp_cmp, cast_eq, vals, liftCmp, evalBits_ne_bne, Ty.hasFloat,
     Bool.false_eq_true, ite_false] using hk
 private theorem wp_let_ult_b {a b : Arg Val (.bits n)} {va vb : BitVec n} {k} (ha : a.val = va)
     (hb : b.val = vb) (hk : wp Γ Q X (k (va.ult vb, ())) m) :
@@ -295,7 +295,7 @@ private theorem wp_let_shl64_1 {a b : Arg Val i64} {va : BitVec 64} {k} (ha : a.
     (hb : b.val = 1#64) (hk : wp Γ Q X (k (va <<< (1 : Nat), ())) m) :
     wp Γ Q X (.let_ (Op.mk (.shl i64) (a, b, ())) k) m := by
   cases ha
-  simpa only [wp, Op.wp, OpCode.wp, vals, lift2, hb, BitVec.reduceToNat, Nat.reduceMod,
+  simpa only [wp, Op.wp, OpCode.wp_shl, vals, lift2, hb, BitVec.reduceToNat, Nat.reduceMod,
     Ty.hasFloat, Bool.false_eq_true, ite_false] using hk
 end FastLet
 
@@ -303,7 +303,8 @@ local macro "pp_head_let" : tactic =>
   `(tactic| (
     apply wp_let_head
     · intro P hP; try dsimp (config := { zeta := false }) only
-      simp only [OpCode.wp, OpCode.wp_cmp, OpCode.wp_select, OpCode.eq, OpCode.ne, OpCode.ult,
+      dsimp only [OpCode.wp]
+      simp only [OpCode.wp_cmp, OpCode.wp_select, OpCode.eq, OpCode.ne, OpCode.ult,
         OpCode.ule, OpCode.ugt, OpCode.uge, OpCode.slt, OpCode.sle, OpCode.sgt, OpCode.sge,
         vals_nil, vals_cons, Arg.val_var, Arg.val_imm, Ty.hasFloat_vec, Ty.hasFloat, Ty.isFloatTree,
         evalBits_eq_beq, evalBits_ne_bne, evalBits_ult_eq, evalBits_ule_eq, evalBits_ugt_eq,

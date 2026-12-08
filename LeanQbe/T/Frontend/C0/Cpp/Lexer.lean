@@ -61,7 +61,7 @@ def cppKeywords : Std.HashSet String :=
     [ -- Tier 1
       "namespace", "using", "class", "public", "private", "protected"
     , "auto", "this", "nullptr", "operator", "constexpr", "explicit"
-    , "static_cast", "reinterpret_cast", "delete", "TRY", "TRY_VOID"
+    , "static_cast", "reinterpret_cast", "alignof", "delete", "TRY", "TRY_VOID"
       -- Tier 2 / Tier 3 fail-closed keywords
     , "virtual", "override", "final", "throw", "try", "catch"
     , "template", "typename", "new", "const_cast", "dynamic_cast"

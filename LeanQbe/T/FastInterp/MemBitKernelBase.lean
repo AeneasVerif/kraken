@@ -1169,6 +1169,381 @@ theorem validateBitState_props {fn : FnInfo} {liveIn : Array (Array Bool)}
       exact h1.resolve_left hne
   all_goals cases hv
 
+/-! ## 1b. Equivalence Theorems for Zero-Alloc CPS Runtime Helpers -/
+
+theorem withComputeTripCount_eq {α : Type} (i0 limVal : UInt64)
+    (inclusive idx32 isRotated : Bool) (onFail : Unit → α) (onOk : UInt64 → UInt64 → α) :
+    withComputeTripCount i0 limVal inclusive idx32 isRotated onFail onOk =
+      match computeTripCount? i0 limVal inclusive idx32 isRotated with
+      | none => onFail ()
+      | some (nU64, iEnd) => onOk nU64 iEnd := by
+  unfold withComputeTripCount computeTripCount?
+  have hfn : ∀ (idx32 : Bool) (effLim : UInt64),
+      (if isRotated then
+        if (if idx32 then i0 < 0xffffffff else i0 < 0xffffffffffffffff) then
+          if i0 + 1 < effLim then onOk (effLim - i0) effLim else onOk 1 (i0 + 1)
+        else onFail ()
+      else
+        if i0 < effLim then onOk (effLim - i0) effLim else onOk 0 i0) =
+      match (if isRotated then
+        let canInc := if idx32 then i0 < 0xffffffff else i0 < 0xffffffffffffffff
+        if canInc then
+          let i1 := i0 + 1
+          if i1 < effLim then some (effLim - i0, effLim) else some (1, i1)
+        else none
+      else if i0 < effLim then some (effLim - i0, effLim) else some (0, i0)) with
+      | none => onFail ()
+      | some (nU64, iEnd) => onOk nU64 iEnd := fun idx32 effLim => by
+    cases isRotated <;> dsimp only
+    · by_cases hlt : i0 < effLim <;> simp only [hlt, Bool.false_eq_true, ↓reduceIte]
+    · by_cases hcan : (if idx32 then i0 < 0xffffffff else i0 < 0xffffffffffffffff)
+      · by_cases hlt : i0 + 1 < effLim <;> simp only [hcan, hlt, ↓reduceIte]
+      · simp only [hcan, ↓reduceIte]
+  cases idx32 <;> cases inclusive <;> dsimp only
+  · exact hfn false limVal
+  · by_cases h : limVal < 0xffffffffffffffff
+    · simp only [h, ↓reduceIte]; exact hfn false (limVal + 1)
+    · simp only [h, ↓reduceIte]; try rfl
+  · by_cases h : limVal ≤ 0xffffffff
+    · simp only [h, ↓reduceIte]; exact hfn true limVal
+    · simp only [h, ↓reduceIte]; try rfl
+  · by_cases h : limVal < 0xffffffff
+    · simp only [h, ↓reduceIte]; exact hfn true (limVal + 1)
+    · simp only [h, ↓reduceIte]; try rfl
+
+theorem withComputeTripCount_bind {α β : Type} (i0 limVal : UInt64)
+    (inclusive idx32 isRotated : Bool) (onFailA : Unit → α) (onFailB : Unit → β)
+    (map : α → β) (hfail : map (onFailA ()) = onFailB ())
+    (f : UInt64 → UInt64 → α) :
+    withComputeTripCount i0 limVal inclusive idx32 isRotated onFailB (fun n i => map (f n i)) =
+      map (withComputeTripCount i0 limVal inclusive idx32 isRotated onFailA f) := by
+  rw [withComputeTripCount_eq, withComputeTripCount_eq]
+  cases computeTripCount? i0 limVal inclusive idx32 isRotated with
+  | none => exact hfail.symm
+  | some p => rfl
+
+theorem withCheckAddrRangeU64_dite_eq {α : Type} (sz : UInt64) (w : MemWidth)
+    (idx0 nU64 base off disp : UInt64) (hasOff off32 : Bool) (onFail : Unit → α)
+    (f : (s : UInt64) →
+      checkAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 = some s → α) :
+    withCheckAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 onFail f =
+      match h : checkAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 with
+      | none => onFail ()
+      | some s => f s h := by
+  have hmNone : checkAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 = none →
+      (match h : checkAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 with
+       | none => onFail ()
+       | some s => f s h) = onFail () := fun h => by
+    split
+    · rfl
+    · rename_i s h'; rw [h] at h'; cases h'
+  have hmSome : ∀ v (hv : checkAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 = some v),
+      (match h : checkAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 with
+       | none => onFail ()
+       | some s => f s h) = f v hv := fun v hv => by
+    split
+    · rename_i h'; rw [hv] at h'; cases h'
+    · rename_i s h'; rw [hv] at h'; cases Option.some.inj h'; rfl
+  unfold withCheckAddrRangeU64
+  by_cases hhas : hasOff = true
+  · simp only [hhas, ↓reduceDIte]
+    by_cases hle1 : off ≤ 0xffffffffffffffff - idx0
+    · simp only [hle1, ↓reduceDIte]
+      by_cases hle2 : nU64 ≤ 0xffffffffffffffff - (off + idx0)
+      · simp only [hle2, ↓reduceDIte]
+        by_cases hoff32 : (!off32 || off + idx0 + nU64 ≤ 0x100000000) = true
+        · simp only [hoff32, ↓reduceDIte]
+          by_cases h1 : (base ≤ sz && disp ≤ sz - base) = true
+          · simp only [h1, ↓reduceDIte]
+            by_cases h2 :
+                off + idx0 + nU64 ≤ ((sz - (base + disp)) >>> w.shift.toUInt64)
+            · simp only [h2, ↓reduceDIte]
+              have hv : checkAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 =
+                  some (base + disp + ((off + idx0) <<< w.shift.toUInt64)) := by
+                unfold checkAddrRangeU64
+                simp only [hhas, hle1, hle2, hoff32, h1, h2, ↓reduceIte]
+              exact (hmSome _ hv).symm
+            · rw [dite_eq_right_of_eq_false (eq_false h2)]
+              exact (hmNone (by
+                unfold checkAddrRangeU64
+                simp only [hhas, hle1, hle2, hoff32, h1, h2, ↓reduceIte])).symm
+          · rw [dite_eq_right_of_eq_false (eq_false h1)]
+            exact (hmNone (by
+              unfold checkAddrRangeU64
+              simp only [hhas, hle1, hle2, hoff32, eq_false h1, ↓reduceIte])).symm
+        · rw [dite_eq_right_of_eq_false (eq_false hoff32)]
+          exact (hmNone (by
+            unfold checkAddrRangeU64
+            simp only [hhas, hle1, hle2, eq_false hoff32, ↓reduceIte])).symm
+      · rw [dite_eq_right_of_eq_false (eq_false hle2)]
+        exact (hmNone (by
+          unfold checkAddrRangeU64
+          simp only [hhas, hle1, hle2, ↓reduceIte])).symm
+    · rw [dite_eq_right_of_eq_false (eq_false hle1)]
+      exact (hmNone (by
+        unfold checkAddrRangeU64
+        simp only [hhas, hle1, ↓reduceIte])).symm
+  · simp only [hhas, Bool.false_eq_true, ↓reduceDIte]
+    by_cases hle2 : nU64 ≤ 0xffffffffffffffff - idx0
+    · simp only [hle2, ↓reduceDIte]
+      by_cases h1 : (base ≤ sz && disp ≤ sz - base) = true
+      · simp only [h1, ↓reduceDIte]
+        by_cases h2 : idx0 + nU64 ≤ ((sz - (base + disp)) >>> w.shift.toUInt64)
+        · simp only [h2, ↓reduceDIte]
+          have hv : checkAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 =
+              some (base + disp + (idx0 <<< w.shift.toUInt64)) := by
+            unfold checkAddrRangeU64
+            simp only [hhas, Bool.false_eq_true, hle2, h1, h2, ↓reduceIte]
+          exact (hmSome _ hv).symm
+        · rw [dite_eq_right_of_eq_false (eq_false h2)]
+          exact (hmNone (by
+            unfold checkAddrRangeU64
+            simp only [hhas, Bool.false_eq_true, hle2, h1, h2, ↓reduceIte])).symm
+      · rw [dite_eq_right_of_eq_false (eq_false h1)]
+        exact (hmNone (by
+          unfold checkAddrRangeU64
+          simp only [hhas, Bool.false_eq_true, hle2, eq_false h1, ↓reduceIte])).symm
+    · rw [dite_eq_right_of_eq_false (eq_false hle2)]
+      exact (hmNone (by
+        unfold checkAddrRangeU64
+        simp only [hhas, Bool.false_eq_true, hle2, ↓reduceIte])).symm
+
+theorem withCheckAddrRangeU64_bind {α β : Type} (sz : UInt64) (w : MemWidth)
+    (idx0 nU64 base off disp : UInt64) (hasOff off32 : Bool)
+    (onFailA : Unit → α) (onFailB : Unit → β) (map : α → β) (hfail : map (onFailA ()) = onFailB ())
+    (f : (s : UInt64) →
+      checkAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 = some s → α) :
+    withCheckAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 onFailB
+        (fun s hs => map (f s hs)) =
+      map (withCheckAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 onFailA f) := by
+  rw [withCheckAddrRangeU64_dite_eq, withCheckAddrRangeU64_dite_eq]
+  split
+  · exact hfail.symm
+  · rfl
+
+/-- Logical slot reader matching `execMemBitKernelHi`'s `Frame.get`. -/
+@[expose] def getSlotHiD (hi : ByteArray) (hhi : hi.size < USize.size) (s : Slot) : Option UInt64 :=
+  if hs : s.toNat * 8 + 7 < hi.size then some (Frame.get hi s hs hhi) else none
+
+theorem evalInvExpr_eq_hi (hi mem : ByteArray) (hhi : hi.size < USize.size)
+    (hsz : mem.size < USize.size) (e : InvExpr) :
+    evalInvExpr (getSlotHiD hi hhi) mem hsz e =
+      if evalInvExprOkHi hi mem hhi hsz e then some (evalInvExprValHi hi mem hhi hsz e)
+      else none := by
+  induction e with
+  | slot s =>
+    unfold evalInvExpr evalInvExprOkHi evalInvExprValHi getSlotHiD
+    by_cases hs : membitSlotByteOkU hi.usize s
+    · have hs' : s.toNat * 8 + 7 < hi.size := (membitSlotByteOkU_iff hhi s).mp hs
+      simp only [hs, hs', ↓reduceDIte, ↓reduceIte]
+    · have hs' : ¬ s.toNat * 8 + 7 < hi.size :=
+        fun h => hs ((membitSlotByteOkU_iff hhi s).mpr h)
+      simp only [eq_false hs, ↓reduceDIte, hs', ↓reduceIte]
+  | const c => simp only [evalInvExpr, evalInvExprOkHi, evalInvExprValHi, ↓reduceIte]
+  | mulI e imm mask ih =>
+    unfold evalInvExpr evalInvExprOkHi evalInvExprValHi; rw [ih]
+    cases evalInvExprOkHi hi mem hhi hsz e <;> simp only [Bool.false_eq_true, ↓reduceIte]
+  | subI e imm mask ih =>
+    unfold evalInvExpr evalInvExprOkHi evalInvExprValHi; rw [ih]
+    cases evalInvExprOkHi hi mem hhi hsz e <;> simp only [Bool.false_eq_true, ↓reduceIte]
+  | addI e imm mask ih =>
+    unfold evalInvExpr evalInvExprOkHi evalInvExprValHi; rw [ih]
+    cases evalInvExprOkHi hi mem hhi hsz e <;> simp only [Bool.false_eq_true, ↓reduceIte]
+  | load8 sPtr disp =>
+    unfold evalInvExpr evalInvExprOkHi evalInvExprValHi getSlotHiD
+    by_cases hs : membitSlotByteOkU hi.usize sPtr
+    · have hs' : sPtr.toNat * 8 + 7 < hi.size := (membitSlotByteOkU_iff hhi sPtr).mp hs
+      simp only [hs, hs', ↓reduceDIte, membitU64Size_eq hsz]
+      by_cases h1 :
+          (Frame.get hi sPtr hs' hhi ≤ mem.size.toUInt64 &&
+            disp ≤ mem.size.toUInt64 - Frame.get hi sPtr hs' hhi) = true
+      · simp only [h1, ↓reduceDIte, ↓reduceIte]
+        by_cases h2 : 8 ≤ mem.size.toUInt64 - (Frame.get hi sPtr hs' hhi + disp)
+        · simp only [h2, ↓reduceDIte, decide_eq_true_eq, ↓reduceIte]
+        · rw [dite_eq_right_of_eq_false (eq_false h2)]
+          simp only [decide_eq_false h2, Bool.false_eq_true, ↓reduceIte]
+      · simp only [eq_false h1, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte]
+    · have hs' : ¬ sPtr.toNat * 8 + 7 < hi.size :=
+        fun h => hs ((membitSlotByteOkU_iff hhi sPtr).mpr h)
+      simp only [eq_false hs, Bool.false_eq_true, ↓reduceDIte, hs', ↓reduceIte]
+
+theorem withEvalInvExprHi_eq {α : Type} (hi mem : ByteArray) (hhi : hi.size < USize.size)
+    (hsz : mem.size < USize.size) (e : InvExpr) (onNone : Unit → α) (onSome : UInt64 → α) :
+    withEvalInvExprHi hi mem hhi hsz e onNone onSome =
+      match evalInvExpr (getSlotHiD hi hhi) mem hsz e with
+      | none => onNone ()
+      | some v => onSome v := by
+  have harith : ∀ e',
+      withEvalInvExprHi hi mem hhi hsz e' onNone onSome =
+        (if evalInvExprOkHi hi mem hhi hsz e' then onSome (evalInvExprValHi hi mem hhi hsz e')
+          else onNone ()) →
+      withEvalInvExprHi hi mem hhi hsz e' onNone onSome =
+        match (if evalInvExprOkHi hi mem hhi hsz e' = true then
+            some (evalInvExprValHi hi mem hhi hsz e') else none) with
+        | none => onNone ()
+        | some v => onSome v := fun e' he => by
+    rw [he]
+    by_cases hok : evalInvExprOkHi hi mem hhi hsz e' = true
+    · simp only [hok, ↓reduceIte]
+    · simp only [hok, Bool.false_eq_true, ↓reduceIte]
+  rw [evalInvExpr_eq_hi hi mem hhi hsz e]
+  cases e with
+  | const c => simp only [withEvalInvExprHi, evalInvExprOkHi, evalInvExprValHi, ↓reduceIte]
+  | slot s =>
+    unfold withEvalInvExprHi evalInvExprOkHi evalInvExprValHi
+    by_cases hs : membitSlotByteOkU hi.usize s
+    · simp only [hs, ↓reduceDIte, ↓reduceIte]
+    · simp only [eq_false hs, ↓reduceDIte, ↓reduceIte]
+  | load8 sPtr disp =>
+    unfold withEvalInvExprHi evalInvExprOkHi evalInvExprValHi
+    by_cases hs : membitSlotByteOkU hi.usize sPtr
+    · simp only [hs, ↓reduceDIte]
+      by_cases h1 :
+          (Frame.get hi sPtr ((membitSlotByteOkU_iff hhi sPtr).mp hs) hhi ≤ membitU64Size mem &&
+            disp ≤ membitU64Size mem -
+              Frame.get hi sPtr ((membitSlotByteOkU_iff hhi sPtr).mp hs) hhi) = true
+      · simp only [h1, ↓reduceDIte, ↓reduceIte]
+        by_cases h2 :
+            8 ≤ membitU64Size mem -
+              (Frame.get hi sPtr ((membitSlotByteOkU_iff hhi sPtr).mp hs) hhi + disp)
+        · simp only [h2, ↓reduceDIte, decide_eq_true_eq, ↓reduceIte]
+        · rw [dite_eq_right_of_eq_false (eq_false h2)]
+          simp only [decide_eq_false h2, Bool.false_eq_true, ↓reduceIte]
+      · simp only [eq_false h1, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte]
+    · simp only [eq_false hs, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte]
+  | mulI _ _ _ => exact harith _ rfl
+  | subI _ _ _ => exact harith _ rfl
+  | addI _ _ _ => exact harith _ rfl
+
+theorem invExprDisjHi_eq (hi : ByteArray) (hhi : hi.size < USize.size)
+    (dstStart byteLen : UInt64) (e : InvExpr) :
+    invExprDisjHi hi hhi dstStart byteLen e =
+      invExprDisjRange (getSlotHiD hi hhi) dstStart byteLen e := by
+  induction e with
+  | slot _ | const _ => rfl
+  | mulI _ _ _ ih | subI _ _ _ ih | addI _ _ _ ih =>
+    unfold invExprDisjHi invExprDisjRange; exact ih
+  | load8 sPtr disp =>
+    unfold invExprDisjHi invExprDisjRange getSlotHiD
+    by_cases hs : membitSlotByteOkU hi.usize sPtr
+    · have hs' : sPtr.toNat * 8 + 7 < hi.size := (membitSlotByteOkU_iff hhi sPtr).mp hs
+      simp only [hs, hs', ↓reduceDIte]
+    · have hs' : ¬ sPtr.toNat * 8 + 7 < hi.size :=
+        fun h => hs ((membitSlotByteOkU_iff hhi sPtr).mpr h)
+      simp only [eq_false hs, ↓reduceDIte, hs']
+
+theorem bitAddrDisjHi_eq (hi : ByteArray) (hhi : hi.size < USize.size)
+    (dstStart byteLen : UInt64) (addr : BitAddrSpec) :
+    bitAddrDisjHi hi hhi dstStart byteLen addr =
+      bitAddrDisjRange (getSlotHiD hi hhi) dstStart byteLen addr := by
+  unfold bitAddrDisjHi bitAddrDisjRange
+  rw [invExprDisjHi_eq]
+  cases addr.off? <;> simp only [invExprDisjHi_eq]
+
+theorem withBitAddrSpecHi_eq {α : Type} (hi mem : ByteArray) (hhi : hi.size < USize.size)
+    (hsz : mem.size < USize.size) (spec : BitAddrSpec)
+    (onNone : Unit → α) (onSome : UInt64 → UInt64 → α) :
+    withBitAddrSpecHi hi mem hhi hsz spec onNone onSome =
+      match evalBitAddrSpec? (getSlotHiD hi hhi) mem hsz spec with
+      | none => onNone ()
+      | some (b, o) => onSome b o := by
+  unfold withBitAddrSpecHi evalBitAddrSpec?
+  rw [withEvalInvExprHi_eq]
+  cases evalInvExpr (getSlotHiD hi hhi) mem hsz spec.base with
+  | none => rfl
+  | some b =>
+    cases spec.off? with
+    | none => rfl
+    | some eOff =>
+      dsimp only; rw [withEvalInvExprHi_eq]
+      cases evalInvExpr (getSlotHiD hi hhi) mem hsz eOff <;> rfl
+
+theorem bit_scan_left_eq {w : MemWidth} {pred : BitScanPred} {arg i0 iEnd nU64 : UInt64}
+    {arrStart : UInt64} {mem : ByteArray} (hmem : mem.size < USize.size)
+    (hfitA : arrStart.toNat + nU64.toNat * w.bytes ≤ mem.size)
+    (hUszA : arrStart.toUSize.toNat = arrStart.toNat)
+    (hremU : nU64.toNat < USize.size ∧ nU64.toUSize.toNat = nU64.toNat) :
+    (let left := membitScanLoopUSize w pred arg arrStart.toUSize w.bytes.toUSize nU64.toUSize
+        mem hmem (memWidth_bytes_toUSize w) (by rw [hUszA, hremU.2]; exact hfitA)
+      if left == 0 then some (MemBitExit.done, iEnd, mem)
+      else some (.found, i0 + (nU64 - left.toUInt64), mem)) =
+      (match membitScanLoopCore w pred arg arrStart.toUSize 0 nU64.toNat mem hmem
+          (by rw [hUszA]; exact hfitA) with
+      | some k => some (MemBitExit.found, i0 + UInt64.ofNat k, mem)
+      | none => some (.done, iEnd, mem)) := by
+  dsimp only
+  unfold membitScanLoopCore
+  dsimp only
+  have hu32 : nU64.toNat < 2 ^ System.Platform.numBits := hremU.1
+  have hnu : nU64.toNat.toUSize = nU64.toUSize := by
+    apply USize.toNat.inj
+    rw [UInt64.toNat_toUSize, Nat.mod_eq_of_lt hu32]
+    change (USize.ofNat nU64.toNat).toNat = nU64.toNat
+    rw [USize.toNat_ofNat', Nat.mod_eq_of_lt hu32]
+  simp only [hnu]
+  by_cases hl :
+      (membitScanLoopUSize w pred arg arrStart.toUSize w.bytes.toUSize nU64.toUSize
+        mem hmem (memWidth_bytes_toUSize w) (by rw [hUszA, hremU.2]; exact hfitA) == 0) = true
+  · simp only [hl, ↓reduceIte]
+  · simp only [hl, Bool.false_eq_true, ↓reduceIte]
+    have hleU :
+        (membitScanLoopUSize w pred arg arrStart.toUSize w.bytes.toUSize nU64.toUSize
+          mem hmem (memWidth_bytes_toUSize w) (by rw [hUszA, hremU.2]; exact hfitA)).toNat ≤
+        nU64.toUSize.toNat := membitScanLoopUSize_le ..
+    have husz : USize.size ≤ 2 ^ 64 := USize.size_le
+    have hleNat :
+        (membitScanLoopUSize w pred arg arrStart.toUSize w.bytes.toUSize nU64.toUSize
+          mem hmem (memWidth_bytes_toUSize w) (by rw [hUszA, hremU.2]; exact hfitA)).toNat ≤
+        nU64.toNat := Nat.le_trans hleU (Nat.le_of_eq hremU.2)
+    have hle64 :
+        (membitScanLoopUSize w pred arg arrStart.toUSize w.bytes.toUSize nU64.toUSize
+          mem hmem (memWidth_bytes_toUSize w)
+          (by rw [hUszA, hremU.2]; exact hfitA)).toUInt64 ≤ nU64 :=
+      UInt64.le_iff_toNat_le.mpr (by rw [USize.toNat_toUInt64]; exact hleNat)
+    apply congrArg (fun x => some (MemBitExit.found, i0 + x, mem))
+    apply UInt64.toNat.inj
+    rw [UInt64.toNat_sub_of_le _ _ hle64, USize.toNat_toUInt64, Nat.zero_add,
+      UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by have := nU64.toNat_lt; omega)]
+
+theorem bit_cpy_eq (desc : MemBitKernelDesc) (i0 nU64 dstStart srcStart : UInt64)
+    {dstBase dstOff srcBase srcOff : UInt64} {dst src : BitAddrSpec}
+    (mem : ByteArray) (hmem : mem.size < USize.size)
+    (hdst : checkAddrRangeU64 (membitU64Size mem) desc.width i0 nU64 dstBase dstOff
+      dst.disp dst.off?.isSome dst.off32 = some dstStart)
+    (hsrc : checkAddrRangeU64 (membitU64Size mem) desc.width i0 nU64 srcBase srcOff
+      src.disp src.off?.isSome src.off32 = some srcStart)
+    (hno : checkNoOverlapU64 dstStart srcStart (nU64 <<< desc.width.shift.toUInt64) = true) :
+    (let hfitD : dstStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+        checkAddrRangeU64_fitU hmem hdst
+      let hfitS : srcStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+        checkAddrRangeU64_fitU hmem hsrc
+      let hremU := bit_rem_lt_usize hmem hfitD
+      let hUszD := bit_start_toUSize hmem hfitD
+      let hUszS := bit_start_toUSize hmem hfitS
+      if dstStart == srcStart then mem
+      else membitCpyLoopUSize desc.width dstStart.toUSize srcStart.toUSize
+        desc.width.bytes.toUSize nU64.toUSize mem hmem (memWidth_bytes_toUSize desc.width)
+        (hUszD ▸ hremU.2 ▸ hfitD) (hUszS ▸ hremU.2 ▸ hfitS)) =
+      runMemCpy desc.width dstStart srcStart nU64.toNat mem := by
+  dsimp only
+  have hfitD : dstStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+    checkAddrRangeU64_fitU hmem hdst
+  have hfitS : srcStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+    checkAddrRangeU64_fitU hmem hsrc
+  have hremU := bit_rem_lt_usize hmem hfitD
+  have hUszD := bit_start_toUSize hmem hfitD
+  have hUszS := bit_start_toUSize hmem hfitS
+  by_cases heq : (dstStart == srcStart) = true
+  · simp only [heq, ↓reduceIte]; unfold runMemCpy; simp only [heq, Bool.or_true, ↓reduceIte]
+  · simp only [heq, Bool.false_eq_true, ↓reduceIte]
+    have husz : USize.size ≤ 2 ^ 64 := USize.size_le
+    have hno' := hno
+    rw [u64_shl_width_eq desc.width nU64 (by omega)] at hno'
+    rw [runMemCpy_eq_seq desc.width dstStart srcStart nU64.toNat mem hmem hfitD hfitS hno']
+    rw [membitCpyLoopUSize_eq_seq desc.width nU64.toNat dstStart.toUSize srcStart.toUSize
+      desc.width.bytes.toUSize nU64.toUSize mem hmem (memWidth_bytes_toUSize desc.width) hremU.2]
+    congr 1
+
 end
 
 end LeanQbe.T.FastInterp

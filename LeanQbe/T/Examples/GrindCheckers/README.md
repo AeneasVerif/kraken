@@ -70,7 +70,7 @@ Two complementary paradigms are merged at `HEAD`:
 
 | Mode | Entrypoint / API / Script | Target / Runtime | Formal Guarantee |
 | :--- | :--- | :--- | :--- |
-| **1. In-Lean attested execution (`runExec` / `runAttested`)** | [`LeanQbeAttest.lean`](../../../../attest/LeanQbeAttest.lean) (`runExec`, `runExecBatch`, `runAttested`) on `lfkProc`, `orderProc`, `acProc`, `ccProc`, `lfkDirectProc`/`lfkDirectFlatProc` | `.kernelOnly` (kernel), `.interpOnly` (`Interp` / `Pack64` hook), `.auto`/`.nativeOnly` (Linux x86-64 `W^X` JIT) | `.kernelOnly`: `0` extra axioms (`≤ std3`); `.interpOnly`: `std3` + `1` `_interp_obs`; x86-64 JIT: `std3` + `1` `_native_obs` (`byteSem`) |
+| **1. In-Lean attested execution (`runExec` / `runAttested`)** | [`LeanQbeAttest.lean`](../../../../attest/LeanQbeAttest.lean) (`runExec`, `runExecBatch`, `runAttested`) on `lfkProc`, `orderProc`, `acProc`, `ccProc`, `lfkDirectProc`/`lfkDirectFlatProc` | `.kernelOnly` (kernel), `.interpOnly` (`interpFlatCallBA`), `.auto`/`.nativeOnly` (Linux x86-64 `W^X` JIT) | `.kernelOnly`: `0` extra axioms (`≤ std3`); `.interpOnly`: `std3` + `1` `_interp_obs`; x86-64 JIT: `std3` + `1` `_native_obs` (`byteSem`) |
 | **2. Zero-axiom probing (`probeExec*`)** | [`LeanQbeAttest.lean`](../../../../attest/LeanQbeAttest.lean) (`probeExec`, `probeExecBatch`) with `ProbeSlices` | Same native / `.interp` / `.kernelOnly` backends | **`0` axioms minted** (returns `ExecResult` only; unattested search/filtering) |
 | **3. Standalone pure-Lean `FastInterp` (`Pack64VM`)** | `lfk_unsat_sound_fastinterp`, `order_neg_cycle_sound_fastinterp`, `acVerified6`, `ccVerified6`, `lfkDirectVerified6` | Fuel-free `Pack64VM` (`SlotAlloc` + `Fuse` + `LimbKernel`) | Fuel-free total soundness (`≤ std3`, `0` custom axioms in Lean kernel; zero C/CPU-ISA TCB) |
 | **4. Paradigm-C Wasm guest rebuild & ASan/UBSan test** | [`build_wasm.py`](LinarithDirect/WasmGuest/build_wasm.py) (`--test-native`, `--verify-deterministic`) + [`WasmHost/`](WasmHost/) | Host `clang++` + `wasm-ld` → `GuestBytes.lean` | Untrusted guest build; SFI isolation & `lfk_check_bytes` soundness proved in kernel (`0` solver WP LOC) |
@@ -88,9 +88,9 @@ are available for every checker: `lfkReal` and `orderReal` in library module
 `acReal` ([`GrindCheckersACX64.lean`](../../../../LeanQbeTest/T/GrindCheckersACX64.lean)), `ccReal`
 ([`GrindDirectCCTest.lean`](../../../../LeanQbeTest/T/GrindDirectCCTest.lean)), and `lfkDirectReal`
 (realizing `lfkDirectFlatUnit`/`lfkDirectFlatProc` in [`GrindDirectLinarithTest.lean`](../../../../LeanQbeTest/T/GrindDirectLinarithTest.lean);
-`lfkDirectInterpReal` covers `lfkDirectUnit`/`lfkDirectProc`). Installing
-`AttestBridge.pack64InterpHook` ([`AttestBridge.lean`](../../FastInterp/AttestBridge.lean))
-accelerates single-call `.interpOnly` runs through verified `Pack64VM`.
+`lfkDirectInterpReal` covers `lfkDirectUnit`/`lfkDirectProc`). Outside `runExec`, direct
+`AttestBridge.pack64InterpHook` ([`AttestBridge.lean`](../../FastInterp/AttestBridge.lean)) runs
+single-call verification through verified `Pack64VM` with `0` extra axioms.
 
 ### 2. Building & Auditing All Checkers and `assert_std3` Test Suites
 
@@ -143,9 +143,8 @@ python3 -B bench/grind_checkers/run_4way_grind_bench.py --suite lrat        # At
 ## Proven Guarantees, TCB & Explicit Non-Claims
 
 Every theorem listed below is kernel-checked using only Lean's three standard axioms (`propext`,
-`Classical.choice`, `Quot.sound`, written `≤ std3`; `0` `sorry`, `0` custom axioms, `0` `unsafe`;
-[`WasmHost/HostProofs.lean:289`](WasmHost/HostProofs.lean#L289) uses `set_option maxHeartbeats 800000 in`,
-with `0` overrides elsewhere in `GrindCheckers/`). Note that `FastInterp` `Verified6` bundles are
+`Classical.choice`, `Quot.sound`, written `≤ std3`; `0` `sorry`, `0` custom axioms, `0` `unsafe`,
+and `0` `maxHeartbeats` / `maxRecDepth` overrides across `GrindCheckers/`). Note that `FastInterp` `Verified6` bundles are
 conditional on runtime compilation succeeding (`FastInterp.compile = .ok P`) and `hFit < USize.size`.
 
 ### 1. Proven Soundness Guarantees by Checker (`≤ std3`)
@@ -165,7 +164,7 @@ conditional on runtime compilation succeeding (`FastInterp.compile = .ok P`) and
 | :--- | :---: | :--- |
 | **`runExec` `.kernelOnly`** | **`0`** (`≤ std3`) | Lean 4 kernel + `QbeUnit`/`NativeProc`/`Func.wp`/`interpFlatCallKernel` + wire denotations (`hypsHoldK`, `orderHypsHoldK`, `denoteGoalLhsK`/`RhsK`). **Zero** Lean compiler/runtime, C, or CPU-ISA trust (fuel-bounded; practical for small inputs) |
 | **Standalone `FastInterp` (`runFastInterpPacked*`)** | **`0`** (`≤ std3`) | Lean 4 kernel (`0` custom axioms for all `*_fastinterp_*` theorems) + wire denotations; compiled execution trusts Lean compiler/runtime + `ByteArrayLE` (`4` `@[extern c inline]` polyfills, `26` C lines in [`ByteArrayLE.lean`](../../FastInterp/ByteArrayLE.lean)) + out-of-kernel `opt_pack64_c.py` C rewrite. **Zero** C loader or CPU-ISA trust |
-| **`runExec` `.interpOnly`** *(or `.auto` fallback)* | **`1`** (`_interp_obs`) | `std3` + `1` narrow `_interp_obs` axiom + [`LeanQbeAttest.lean`](../../../../attest/LeanQbeAttest.lean) (`150/150` code lines, `1` `.axiomDecl` site) + [`Std3GuardElab.lean`](../../Native/Std3GuardElab.lean) + pure `Native/` interpreter + Lean compiler/runtime. **Zero** C loader or CPU-ISA trust when no `InterpHook` is installed; note that `LeanQbe.Attest.setInterpHook` is **trust-bearing** (`LeanQbeAttest` trusts any installed hook's `(rc, outs)` verbatim without re-running `interpFlatCallBA`, so installing `pack64InterpHook` adds `Pack64VM` + `ByteArrayLE` to the `_interp_obs` TCB) |
+| **`runExec` `.interpOnly`** *(or `.auto` fallback)* | **`1`** (`_interp_obs`) | `std3` + `1` narrow `_interp_obs` axiom + [`LeanQbeAttest.lean`](../../../../attest/LeanQbeAttest.lean) (`137/150` code lines, `1` `.axiomDecl` site) + [`Std3GuardElab.lean`](../../Native/Std3GuardElab.lean) + pure `Native/` interpreter + Lean compiler/runtime (**zero** C loader, CPU-ISA, or hook trust; arbitrary `.interp` hooks are permanently sealed out of `LeanQbeAttest`) |
 | **`runExec` `.nativeOnly` / `.auto` (x86-64 JIT)** | **`1`** (`_native_obs`) | All `.interpOnly` attestation TCB (minus `Interp*`) **plus** [`LeanQbeNative.lean`](../../../../native/LeanQbeNative.lean) (`23/40` C lines, strict `W^X` `mmap`/`mprotect`), OS/physical x86-64 CPU, and pinned `Amd64.Native.byteSem` (`Kraken.X64` + Intel XED tables) |
 | **`probeExec` / `probeExecBatch`** | **`0`** | Same execution stack as `runExec`, but **never mints an axiom** (results cannot close Lean proof goals without a separate verified checker) |
 
@@ -217,7 +216,7 @@ branch):
 | **`Linarith` & `Order`** (`5cead70b3` / `32708d079`, [`run_4way_grind_bench.py`](../../../../bench/grind_checkers/run_4way_grind_bench.py) `--standalone lfk`) | `LFK1` + `ORD1` scaling | Kernel replay | Verified `Pack64` (+ `LimbKernel`) | Up to **`233×`** vs. `grind` *(headline in `5cead70b3`)* | `LimbKernel` auto-recognizes `bn_add` in `lfkUnit.mod`; `28` headlines `≤ std3` |
 | **`AC`** (`7166a2cab` / `edd4ea08f`, [`run_4way_grind_bench.py`](../../../../bench/grind_checkers/run_4way_grind_bench.py) `--standalone ac`) | `ACNorm_n` + `ACChain` | Kernel replay | Up to **`150.9×`** E2E vs. `grind` | Up to **`151.4×`** E2E vs. `grind` | `47×–151×` range (`7166a2cab`); pure `u32`/`u64`, `0` BigNum; `24/24 ≤ std3` |
 | **`CC`** (`430717746` / `b3191fdf0`, [`run_cc_bench.sh`](../../../../bench/grind_checkers/run_cc_bench.sh)) | `Diamond_10`; `EufChain_500`, `BinLadder_500`, `Diamond_50` | Kernel / Tac+K (`grind` fails on `500`/`50`) | Verified `Pack64` parity | **`4.5×`** E2E vs. `grind` K (**`6.5×`** Tac+K) on `Diamond_10`; **`<0.09 ms`** JIT on `500`/`50` | Empty `cert`; `18/18 ≤ std3` |
-| **`AttestBridge` `Pack64` hook** (`e9ec84936` / `05aa77604`, [`run_4way_grind_bench.py`](../../../../bench/grind_checkers/run_4way_grind_bench.py)) | `LratBytes` `16..192`c baseline | — | **`61×–82×`** vs. legacy `InterpVM` | — | Drop-in `.interp` speedup via `pack64InterpHook` |
+| **`AttestBridge` `Pack64` adapter** (`e9ec84936` / `05aa77604`, [`run_4way_grind_bench.py`](../../../../bench/grind_checkers/run_4way_grind_bench.py)) | `LratBytes` `16..192`c baseline | — | **`61×–82×`** vs. legacy `InterpVM` | — | Direct single-call `Pack64VM` execution via `pack64InterpHook` |
 
 - **Live artifact footprint at `HEAD`:** `44` pure-C0 functions (`10` `Lfk` + `4` `Order` + `15` `AC`
   + `14` `CC` + `1` `WasmHost`) + `7` reused `LcnfC0BigNum` functions + `96` normalized Wasm guest

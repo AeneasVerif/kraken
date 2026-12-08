@@ -31,6 +31,7 @@ open LeanQbe.T.LeanLCNF.Sem
 
 /-! ## 1. Pure CSE Keys & Evaluation -/
 
+@[expose] section
 /-- Canonical key for pure, deterministic `LcVal` expressions eligible for CSE. -/
 inductive CseKey where
   | litNat (n : Nat)
@@ -45,6 +46,7 @@ inductive CseKey where
   | unbox (ty : LcTy) (x : Nat)
   | prim (f : String) (args : List LcArg)
   deriving Repr, BEq, DecidableEq
+end
 
 /-- Extract a pure CSE key from a `(ty, LcVal)` binding, if eligible. -/
 @[expose] def CseKey.ofVal (ty : LcTy) : LcVal → Option CseKey

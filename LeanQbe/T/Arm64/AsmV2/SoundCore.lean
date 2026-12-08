@@ -681,7 +681,7 @@ public theorem readU64LE_emitPool_slot (vals : List UInt64) (bs : ByteArray)
 /-! ## 3b. Encoding Field & Immediate Helper Lemmas -/
 
 public theorem groupForOp_mem (op : ArmXmlOp) : groupForOp op ∈ armXmlGroups := by
-  cases op <;> simp [groupForOp, armXmlGroups]
+  cases op <;> (dsimp only [groupForOp]; simp [armXmlGroups])
 
 public theorem findRow_mem {op : ArmXmlOp} {w : RegWidth} {row : ArmXmlRow}
     (h : findRow op w = some row) : row ∈ armXmlTable := by
@@ -783,7 +783,7 @@ public theorem resolveTarget_sound {name : String} {bits pc : Nat}
   | int64 i =>
     have ⟨hlt, hd⟩ := checkWordOffset_sound hbits h
     exact ⟨hlt, hd⟩
-  | _ => simp [resolveTarget] at h
+  | _ => dsimp only [resolveTarget] at h; cases h
 
 public theorem resolveLitTarget_sound {pc : Nat}
     {resolveLabel : String → Except String Int} {resolvePool : ConstExpr → Except String Int}

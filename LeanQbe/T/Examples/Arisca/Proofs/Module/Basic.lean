@@ -8,24 +8,11 @@ public import LeanQbe.T.Examples.Arisca.Spec.Module.Base
 public import LeanQbe.T.LinkLfp
 import LeanQbe.T.Wasm.BulkSafety
 import LeanQbe.T.Examples.Arisca.WasmFull.Module
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem
-import LeanQbe.T.Frontend.C0.RecordBytesElab
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.BitVec
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.SlabChain
-import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
-meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
-import LeanQbe.T.Logic.C0StepAttr
-meta import LeanQbe.T.Logic.C0StepAttr
 import LeanQbe.T.Logic.Arith
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import Kraken.Separation
 
 /-!
@@ -33,7 +20,7 @@ import Kraken.Separation
 
 Arch-neutral helper lemmas shared across `Arisca.Proofs.Module.*` and compatibility shells:
 - Generic `Env.ofTable` append helpers & `ModuleOk` WP lift
-- `ArAigDesc` & `ArBytesDesc` `@[c0_load]`/`@[c0_store]` accessors and `region 32` conversions
+- `ArAigDesc` & `ArBytesDesc` `@[scoped framecalc]` bridges and `region 32` conversions
 - `BitVec 64` alignment/bound helpers, `WasmMemInv` indexed stores, & `region_split3`
 - Factored loop helpers (`zero_arctx_loop`, `full_copy_to_wasm_loops`, `full_copy_to_ctx_loops`)
 - Miter / bit-slice soundness lemmas (`ariscaCircuitProp_two_outs_unsat`, `outSlice_eq_of_lsb`)
@@ -44,19 +31,18 @@ Zero `Proof.*` imports, zero `WasmFull.Proof*` imports, zero `public section`,
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Module
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.C0Step
-open LeanQbe.T.ProofKit LeanQbe.T.ProofUtil LeanQbe.T.Wasm
-open LeanQbe.T.Frontend.C0
-open scoped LeanQbe.T.FC
+open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.Wasm
+open LeanQbe.T.Examples.Arisca.Proofs.Lib
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.C0Grind LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Module
-open LeanQbe.T.Examples.Arisca.Proofs.Lib
-
-c0_header_record_bytes! [ArAigDesc, ArBytesDesc] "arisca_full.h"
 
 /-! ## 1. Generic `Env` & `ModuleOk` Table Helpers -/
 
@@ -166,9 +152,9 @@ public theorem wp_with_mem {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {e : Expr Val Cont rs} {m : Mem 64} (P : Mem 64 → Prop)
     (hP : P m) (hk : P m → wp Γ Q X e m) : wp Γ Q X e m := hk hP
 
-/-! ## 2. `ArAigDesc` & `ArBytesDesc` Accessors, `BitVec`, & Region Helpers -/
+/-! ## 2. `ArAigDesc` & `ArBytesDesc` `@[scoped framecalc]` Bridges, `BitVec`, & Region Helpers -/
 
-@[local framecalc] private theorem arAigDescMem_eq_At
+@[scoped framecalc] public theorem arAigDescMem_eq_At
     (p aigPtr olitPtr : BitVec 64) (M I A O : BitVec 32) :
     arAigDescMem p aigPtr olitPtr M I A O =
       Eq (({ aig := aigPtr, olit := olitPtr, M := M, I := I, A := A, O := O
@@ -180,7 +166,7 @@ public theorem wp_with_mem {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   simp only [List.length_append, Int.toBytes_length, sep_assoc, BitVec.add_assoc]
   rfl
 
-@[local framecalc] private theorem arBytesDescMem_eq_At (p aigPtr aigLen spec : BitVec 64) :
+@[scoped framecalc] public theorem arBytesDescMem_eq_At (p aigPtr aigLen spec : BitVec 64) :
     arBytesDescMem p aigPtr aigLen spec =
       Eq (({ aig := aigPtr, aig_len := aigLen, spec := spec : ArBytesDesc }).At p) := by
   unfold arBytesDescMem ArBytesDesc.At ArBytesDesc.toBytes
@@ -194,58 +180,58 @@ private theorem load_cell_fc {t : Ty} {addr : BitVec 64} {v : Val t} {m : Mem 64
     (hb : t.bytes ≤ 2 ^ 64) (h : m =*> cell (t := t) addr v) : loadVal m t addr = some v :=
   loadVal_cell hb h.choose_spec
 
-@[c0_load] public theorem load_bdesc_aig {p a l s : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
+public theorem load_bdesc_aig {p a l s : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (arBytesDescMem p a l s ⋆ R) m) : loadVal m i64 p = some a :=
   load_cell_fc (by decide) (by framecalc)
 
-@[c0_load] public theorem load_bdesc_aig_off0 {p a l s : BitVec 64} {R : Mem 64 → Prop}
+public theorem load_bdesc_aig_off0 {p a l s : BitVec 64} {R : Mem 64 → Prop}
     {m : Mem 64} (hm : (arBytesDescMem p a l s ⋆ R) m) : loadVal m i64 (p + 0) = some a := by
   simpa using load_bdesc_aig hm
 
-@[c0_load] public theorem load_bdesc_len {p a l s : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
+public theorem load_bdesc_len {p a l s : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (arBytesDescMem p a l s ⋆ R) m) : loadVal m i64 (p + 8) = some l :=
   load_cell_fc (by decide) (by framecalc)
 
-@[c0_load] public theorem load_bdesc_spec {p a l s : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
+public theorem load_bdesc_spec {p a l s : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (arBytesDescMem p a l s ⋆ R) m) : loadVal m i64 (p + 16) = some s :=
   load_cell_fc (by decide) (by framecalc)
 
-@[c0_load] public theorem load_desc_aig {p a o : BitVec 64} {M I A O : BitVec 32}
+public theorem load_desc_aig {p a o : BitVec 64} {M I A O : BitVec 32}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (arAigDescMem p a o M I A O ⋆ R) m) :
     loadVal m i64 p = some a :=
   load_cell_fc (by decide) (by framecalc)
 
-@[c0_load] public theorem load_desc_aig_off0 {p a o : BitVec 64} {M I A O : BitVec 32}
+public theorem load_desc_aig_off0 {p a o : BitVec 64} {M I A O : BitVec 32}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (arAigDescMem p a o M I A O ⋆ R) m) :
     loadVal m i64 (p + 0) = some a := by
   simpa using load_desc_aig hm
 
-@[c0_load] public theorem load_desc_olit {p a o : BitVec 64} {M I A O : BitVec 32}
+public theorem load_desc_olit {p a o : BitVec 64} {M I A O : BitVec 32}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (arAigDescMem p a o M I A O ⋆ R) m) :
     loadVal m i64 (p + 8) = some o :=
   load_cell_fc (by decide) (by framecalc)
 
-@[c0_load] public theorem load_desc_M {p a o : BitVec 64} {M I A O : BitVec 32}
+public theorem load_desc_M {p a o : BitVec 64} {M I A O : BitVec 32}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (arAigDescMem p a o M I A O ⋆ R) m) :
     loadVal m i32 (p + 16) = some M :=
   load_cell_fc (by decide) (by framecalc)
 
-@[c0_load] public theorem load_desc_I {p a o : BitVec 64} {M I A O : BitVec 32}
+public theorem load_desc_I {p a o : BitVec 64} {M I A O : BitVec 32}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (arAigDescMem p a o M I A O ⋆ R) m) :
     loadVal m i32 (p + 20) = some I :=
   load_cell_fc (by decide) (by framecalc)
 
-@[c0_load] public theorem load_desc_A {p a o : BitVec 64} {M I A O : BitVec 32}
+public theorem load_desc_A {p a o : BitVec 64} {M I A O : BitVec 32}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (arAigDescMem p a o M I A O ⋆ R) m) :
     loadVal m i32 (p + 24) = some A :=
   load_cell_fc (by decide) (by framecalc)
 
-@[c0_load] public theorem load_desc_O {p a o : BitVec 64} {M I A O : BitVec 32}
+public theorem load_desc_O {p a o : BitVec 64} {M I A O : BitVec 32}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (arAigDescMem p a o M I A O ⋆ R) m) :
     loadVal m i32 (p + 28) = some O :=
   load_cell_fc (by decide) (by framecalc)
 
-@[c0_store] public theorem store_desc_aig {p a o : BitVec 64} {M I A O : BitVec 32}
+public theorem store_desc_aig {p a o : BitVec 64} {M I A O : BitVec 32}
     (v : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (arAigDescMem p a o M I A O ⋆ R) m) :
     storeOk m i64 p ∧
@@ -255,14 +241,14 @@ private theorem load_cell_fc {t : Ty} {addr : BitVec 64} {v : Val t} {m : Mem 64
     (.store (t := i64) (.var v) (.var p) (.ret (rs := []) ())) m
   sym => fsteps; fframe
 
-@[c0_store] public theorem store_desc_aig_off0 {p a o : BitVec 64} {M I A O : BitVec 32}
+public theorem store_desc_aig_off0 {p a o : BitVec 64} {M I A O : BitVec 32}
     (v : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (arAigDescMem p a o M I A O ⋆ R) m) :
     storeOk m i64 (p + 0) ∧
       (arAigDescMem p v o M I A O ⋆ R) (storeMem m i64 (p + 0) v) := by
   simpa using store_desc_aig v hm
 
-@[c0_store] public theorem store_desc_olit {p a o : BitVec 64} {M I A O : BitVec 32}
+public theorem store_desc_olit {p a o : BitVec 64} {M I A O : BitVec 32}
     (v : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (arAigDescMem p a o M I A O ⋆ R) m) :
     storeOk m i64 (p + 8) ∧
@@ -272,7 +258,7 @@ private theorem load_cell_fc {t : Ty} {addr : BitVec 64} {v : Val t} {m : Mem 64
     (.store (t := i64) (.var v) (.var (p + 8)) (.ret (rs := []) ())) m
   sym => fsteps; fframe
 
-@[c0_store] public theorem store_desc_M {p a o : BitVec 64} {M I A O : BitVec 32}
+public theorem store_desc_M {p a o : BitVec 64} {M I A O : BitVec 32}
     (v : BitVec 32) {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (arAigDescMem p a o M I A O ⋆ R) m) :
     storeOk m i32 (p + 16) ∧
@@ -282,7 +268,7 @@ private theorem load_cell_fc {t : Ty} {addr : BitVec 64} {v : Val t} {m : Mem 64
     (.store (t := i32) (.var v) (.var (p + 16)) (.ret (rs := []) ())) m
   sym => fsteps; fframe
 
-@[c0_store] public theorem store_desc_I {p a o : BitVec 64} {M I A O : BitVec 32}
+public theorem store_desc_I {p a o : BitVec 64} {M I A O : BitVec 32}
     (v : BitVec 32) {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (arAigDescMem p a o M I A O ⋆ R) m) :
     storeOk m i32 (p + 20) ∧
@@ -292,7 +278,7 @@ private theorem load_cell_fc {t : Ty} {addr : BitVec 64} {v : Val t} {m : Mem 64
     (.store (t := i32) (.var v) (.var (p + 20)) (.ret (rs := []) ())) m
   sym => fsteps; fframe
 
-@[c0_store] public theorem store_desc_A {p a o : BitVec 64} {M I A O : BitVec 32}
+public theorem store_desc_A {p a o : BitVec 64} {M I A O : BitVec 32}
     (v : BitVec 32) {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (arAigDescMem p a o M I A O ⋆ R) m) :
     storeOk m i32 (p + 24) ∧
@@ -302,7 +288,7 @@ private theorem load_cell_fc {t : Ty} {addr : BitVec 64} {v : Val t} {m : Mem 64
     (.store (t := i32) (.var v) (.var (p + 24)) (.ret (rs := []) ())) m
   sym => fsteps; fframe
 
-@[c0_store] public theorem store_desc_O {p a o : BitVec 64} {M I A O : BitVec 32}
+public theorem store_desc_O {p a o : BitVec 64} {M I A O : BitVec 32}
     (v : BitVec 32) {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (arAigDescMem p a o M I A O ⋆ R) m) :
     storeOk m i32 (p + 28) ∧
@@ -546,17 +532,16 @@ public theorem zero_arctx_loop {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XP
           Blocks.nil)
         (fun Jz => .jump Jz.1 (Arg.imm 0#64, ()))) m := by
   obtain ⟨zs0, hzs0, hm_arr⟩ := region776_to_array_u8 (a := workBase) (R := R) (m := m) hm
-  refine wp_while_state1 (fun st : BitVec 64 × List (BitVec 8) => st.1)
+  refine wp_while_record_mem (fun st : BitVec 64 × List (BitVec 8) => (st.1, ()))
     (fun st => 776 - st.1.toNat)
     (fun (zi, zs) mL => zi.toNat ≤ 776 ∧ zs.length = 776 ∧
       zs.take zi.toNat = (List.replicate 776 0#8).take zi.toNat ∧
       (array (t := i8) workBase zs ⋆ R) mL)
-    (fun J hJ => ?_) (fun J (zi, zs) mL ⟨hzi_le, hzs_len, hzs_take, hmL⟩ hrec => ?_)
-  · exact hJ (0#64, zs0) m ⟨Nat.zero_le _, hzs0, rfl, hm_arr⟩
-  · sym =>
+    (fun J hJ => hJ (0#64, zs0) m ⟨Nat.zero_le _, hzs0, rfl, hm_arr⟩)
+    (fun J (zi, zs) mL ⟨hzi_le, hzs_len, hzs_take, hmL⟩ hrec => ?_)
+  sym =>
     fsteps_nogrp
-    next =>
-      ftactic =>
+    · ftactic =>
         have hlt : zi.toNat < 776 := by bv_omega
         have hzi1 : (zi + 1#64).toNat = zi.toNat + 1 := by bv_omega
         have htake1 : (zs.set (zi.toNat / 1) 0#8).take (zi + 1#64).toNat =
@@ -566,9 +551,8 @@ public theorem zero_arctx_loop {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XP
             (by rw [List.length_replicate]; omega) hzs_take (List.getElem_replicate ..).symm
         refine hrec (zi + 1#64, zs.set (zi.toNat / 1) 0#8) _ (by bv_omega)
           ⟨by bv_omega, by simp only [List.length_set, hzs_len], htake1, ?_⟩
-      fframe
-    next =>
-      tactic =>
+        clear hm hm_arr hmL; framecalc
+    · ftactic =>
         have hzi_eq : zi.toNat = 776 := by bv_omega
         have hzs_rep : zs = List.replicate 776 0#8 := by
           rw [← List.take_of_length_le (Nat.le_of_eq hzs_len), ← hzi_eq, hzs_take, hzi_eq,
@@ -630,56 +614,57 @@ public theorem full_copy_to_wasm_loops {Γ : T.Env} {rs : List Ty} {Q : Post rs}
   have haigW_toNat : (BitVec.ofNat 64 aigW).toNat = aigW := by bv_omega
   sym =>
     fsteps_nogrp
-    tactic =>
-      refine wp_while_state1 (fun ki : BitVec 64 => ki) (fun ki => aigW - ki.toNat)
+    ftactic =>
+      refine wp_while_record_mem (fun ki : BitVec 64 => (ki, ())) (fun ki => aigW - ki.toNat)
         (fun ki mL => ki.toNat ≤ aigW ∧ WasmMemInv true vmCtx memBase memLen memCap
           (array64 hostAigPtr aig ⋆ array (t := i32) hostOlitPtr olit ⋆ R) mL)
         (fun J hJ => hJ 0#64 m ⟨Nat.zero_le _, hm⟩)
         (fun J ki mL ⟨hki_le, hmL⟩ hrec => ?_)
       sym =>
         fsteps_nogrp
-        · tactic =>
+        · ftactic =>
             have hki_lt : ki.toNat < M.toNat + 1 := by bv_omega
             have hmA : mL =*> array64 hostAigPtr aig := by have := hmL.2; framecalc
+          fsteps_nogrp
+          ftactic =>
+            have hea : (aigOffBv + ki * 8#64).toNat + 8 ≤ memCap.toNat := by bv_omega
+            have hdiv : (ki * 8#64).toNat / 8 = ki.toNat := by bv_omega
+            have hmL_st :=
+              wasmMemInv_store64_at hmL hea (aig[ki.toNat]'(by omega))
+            rw [← BitVec.add_assoc] at hmL_st
+            refine FC.C0Stepper.wp_store_of Γ Q X i64 _ _ _ _ hmL_st.1 ?_
             sym =>
-              fsteps_nogrp
-              tactic =>
-                have hea : (aigOffBv + ki * 8#64).toNat + 8 ≤ memCap.toNat := by bv_omega
-                have hdiv : (ki * 8#64).toNat / 8 = ki.toNat := by bv_omega
-                have hmL_st :=
-                  wasmMemInv_store64_at hmL hea (aig[(ki * 8#64).toNat / 8]'(by omega))
-                rw [← BitVec.add_assoc] at hmL_st
-                rw [wp_store_]
-                refine ⟨hmL_st.1, ?_⟩
-                simp only [Arg.val]; ar_hstraight
-                exact hrec (ki + 1#64) _ (by bv_omega) ⟨by bv_omega, hmL_st.2⟩
-        · tactic =>
-            refine wp_while_state1 (fun kj : BitVec 32 => kj) (fun kj => O.toNat - kj.toNat)
+              fsteps
+              · ftactic => bv_omega
+              · ftactic => exact ⟨by bv_omega, hmL_st.2⟩
+        · ftactic =>
+            refine wp_while_record_mem (fun kj : BitVec 32 => (kj, ()))
+              (fun kj => O.toNat - kj.toNat)
               (fun kj mL2 => kj.toNat ≤ O.toNat ∧ WasmMemInv true vmCtx memBase memLen memCap
                 (array64 hostAigPtr aig ⋆ array (t := i32) hostOlitPtr olit ⋆ R) mL2)
               (fun J2 hJ2 => hJ2 0#32 mL ⟨Nat.zero_le _, hmL⟩)
               (fun J2 kj mL2 ⟨hkj_le, hmL2⟩ hrec2 => ?_)
             sym =>
               fsteps_nogrp
-              · tactic =>
+              · ftactic =>
                   have hkj_lt : kj.toNat < O.toNat := by bv_omega
                   have hmO : mL2 =*> array (t := i32) hostOlitPtr olit := by
                     have := hmL2.2; framecalc
+                fsteps_nogrp
+                ftactic =>
+                  let off2 : BitVec 64 := olitOffBv + kj.setWidth 64 * 4#64
+                  have hea2 : off2.toNat + 4 ≤ memCap.toNat := by
+                    dsimp only [off2]; bv_omega
+                  have hmL2_st :=
+                    wasmMemInv_store32_at hmL2 (off := off2) hea2 (olit[kj.toNat]'(by omega))
+                  rw [show memBase + off2 = memBase + olitOffBv + kj.setWidth 64 * 4#64 by
+                    dsimp only [off2]; ac_rfl] at hmL2_st
+                  refine FC.C0Stepper.wp_store_of Γ Q X i32 _ _ _ _ hmL2_st.1 ?_
                   sym =>
-                    fsteps_nogrp
-                    tactic =>
-                      let off2 : BitVec 64 := olitOffBv + kj.setWidth 64 * 4#64
-                      have hea2 : off2.toNat + 4 ≤ memCap.toNat := by
-                        dsimp only [off2]; bv_omega
-                      have hmL2_st :=
-                        wasmMemInv_store32_at hmL2 (off := off2) hea2 (olit[kj.toNat]'(by omega))
-                      rw [show memBase + off2 = memBase + olitOffBv + kj.setWidth 64 * 4#64 by
-                        dsimp only [off2]; ac_rfl] at hmL2_st
-                      rw [wp_store_]
-                      refine ⟨hmL2_st.1, ?_⟩
-                      simp only [Arg.val]; ar_hstraight
-                      exact hrec2 (kj + 1#32) _ (by bv_omega) ⟨by bv_omega, hmL2_st.2⟩
-              · tactic => exact hk mL2 hmL2
+                    fsteps
+                    · ftactic => bv_omega
+                    · ftactic => exact ⟨by bv_omega, hmL2_st.2⟩
+              · ftactic => exact hk mL2 hmL2
 
 /-- Copy untouched host `aig` and `olit` into fresh `ArCtx` buffers `cx->aig` and `cx->olit`. -/
 public theorem full_copy_to_ctx_loops {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -735,41 +720,38 @@ public theorem full_copy_to_ctx_loops {Γ : T.Env} {rs : List Ty} {Q : Post rs} 
                 (fun Js2 => .jump Js2.1 (Arg.imm 0#32, ()))))
           Blocks.nil)
         (fun Js => .jump Js.1 (Arg.imm 0#64, ()))) m := by
+  have hlen_s : ArCtxLengthsOk s := by ar_ctx_lengths
   let aigW := M.toNat + 1
   have haigW_toNat : (BitVec.ofNat 64 aigW).toNat = aigW := by bv_omega
-  refine wp_while_state1 (fun st : BitVec 64 × List (BitVec 64) => st.1)
+  refine wp_while_record_mem (fun st : BitVec 64 × List (BitVec 64) => (st.1, ()))
     (fun st => aigW - st.1.toNat)
     (fun (ki, curA) mL => ki.toNat ≤ aigW ∧ curA.length = aigW ∧
       curA.take ki.toNat = aig.take ki.toNat ∧
       (arCtxMem cx s ⋆ array64 s.aig curA ⋆ array (t := i32) s.olit cxOlit ⋆
         array64 hostAigPtr aig ⋆ array (t := i32) hostOlitPtr olit ⋆ R) mL)
-    (fun J hJ => by exact hJ (0#64, cxAig) m ⟨Nat.zero_le _, hLenCA, rfl, hm⟩)
+    (fun J hJ => hJ (0#64, cxAig) m ⟨Nat.zero_le _, hLenCA, rfl, hm⟩)
     (fun J (ki, curA) mL ⟨hki_le, hlenCA, hpreA, hmL⟩ hrec => ?_)
   sym =>
     fsteps_nogrp
-    · tactic =>
+    · ftactic =>
         have hki_lt : ki.toNat < M.toNat + 1 := by bv_omega
-        simp only [sep_assoc] at hmL
-        refine wp_load_of (load_aig hmL) ?_
-        sym =>
-          fsteps_nogrp
-          tactic =>
-            have hki1 : (ki + 1#64).toNat = ki.toNat + 1 := by bv_omega
-            have hdiv : (ki * 8#64).toNat / 8 = ki.toNat := by bv_omega
-            let vSet := aig[(ki * 8#64).toNat / 8]'(by omega)
-            refine hrec (ki + 1#64, curA.set ((ki * 8#64).toNat / 8) vSet) _ (by bv_omega)
-              ⟨by bv_omega, by simp only [List.length_set, hlenCA], ?_, ?_⟩
-            · rw [hki1, ← hdiv]
-              exact take_set_succ (hlenCA.trans hLenA.symm) (by omega) (hdiv ▸ hpreA) rfl
-            · rw [← ‹_ = curA.set ((ki * 8#64).toNat / 8) vSet›]
-              framecalc
-    · tactic =>
+      fsteps
+      ftactic =>
+        have hki1 : (ki + 1#64).toNat = ki.toNat + 1 := by bv_omega
+        have hdiv : (ki * 8#64).toNat / 8 = ki.toNat := by bv_omega
+        let vSet := aig[(ki * 8#64).toNat / 8]'(by omega)
+        refine hrec (ki + 1#64, curA.set ((ki * 8#64).toNat / 8) vSet) _ (by bv_omega)
+          ⟨by bv_omega, by simp only [List.length_set, hlenCA], ?_, ?_⟩
+        · rw [hki1, ← hdiv]
+          exact take_set_succ (hlenCA.trans hLenA.symm) (by omega) (hdiv ▸ hpreA) rfl
+        · clear hm hmL; framecalc
+    · ftactic =>
         have hki_eq : ki.toNat = aigW := by bv_omega
         have hcur_eq : curA = aig := by
           rw [← List.take_of_length_le (Nat.le_of_eq hlenCA), ← hki_eq, hpreA, hki_eq,
             List.take_of_length_le (by omega)]
         rw [hcur_eq] at hmL
-        refine wp_while_state1 (fun st : BitVec 32 × List (BitVec 32) => st.1)
+        refine wp_while_record_mem (fun st : BitVec 32 × List (BitVec 32) => (st.1, ()))
           (fun st => O.toNat - st.1.toNat)
           (fun (kj, curO) mL2 => kj.toNat ≤ O.toNat ∧ curO.length = O.toNat ∧
             curO.take kj.toNat = olit.take kj.toNat ∧
@@ -779,22 +761,18 @@ public theorem full_copy_to_ctx_loops {Γ : T.Env} {rs : List Ty} {Q : Post rs} 
           (fun J2 (kj, curO) mL2 ⟨hkj_le, hlenCO', hpreO, hmL2⟩ hrec2 => ?_)
         sym =>
           fsteps_nogrp
-          · tactic =>
+          · ftactic =>
               have hkj_lt : kj.toNat < O.toNat := by bv_omega
-              simp only [sep_assoc] at hmL2
-              refine wp_load_of (load_olit hmL2) ?_
-              sym =>
-                fsteps_nogrp
-                tactic =>
-                  have hkj1 : (kj + 1#32).toNat = kj.toNat + 1 := by bv_omega
-                  let vSetO := olit[kj.toNat]'(by omega)
-                  refine hrec2 (kj + 1#32, curO.set kj.toNat vSetO) _ (by bv_omega)
-                    ⟨by bv_omega, by simp only [List.length_set, hlenCO'], ?_, ?_⟩
-                  · rw [hkj1]
-                    exact take_set_succ (hlenCO'.trans hLenO.symm) (by omega) hpreO rfl
-                  · rw [← ‹_ = curO.set kj.toNat vSetO›]
-                    framecalc
-          · tactic =>
+            fsteps
+            ftactic =>
+              have hkj1 : (kj + 1#32).toNat = kj.toNat + 1 := by bv_omega
+              let vSetO := olit[kj.toNat]'(by omega)
+              refine hrec2 (kj + 1#32, curO.set kj.toNat vSetO) _ (by bv_omega)
+                ⟨by bv_omega, by simp only [List.length_set, hlenCO'], ?_, ?_⟩
+              · rw [hkj1]
+                exact take_set_succ (hlenCO'.trans hLenO.symm) (by omega) hpreO rfl
+              · clear hm hmL hmL2; framecalc
+          · ftactic =>
               have hkj_eq : kj.toNat = O.toNat := by bv_omega
               have hcurO_eq : curO = olit := by
                 rw [← List.take_of_length_le (Nat.le_of_eq hlenCO'), ← hkj_eq, hpreO, hkj_eq,

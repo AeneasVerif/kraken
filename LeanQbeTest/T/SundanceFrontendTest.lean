@@ -10,6 +10,7 @@ import LeanQbe.T.Legal
 import LeanQbe.T.PrintC
 import LeanQbe.T.Native.InterpVM
 import LeanQbe.T.Examples.Cpc.Wire.Format
+import LeanQbe.T.Examples.Cpc.Wire.Decode
 import LeanQbe.T.Examples.Sundance.Src.Header
 import LeanQbe.T.Examples.Sundance.Src.Arena
 import LeanQbe.T.Examples.Sundance.Src.Parser
@@ -20,6 +21,7 @@ meta import LeanQbe.T.Legal
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.Native.InterpVM
 meta import LeanQbe.T.Examples.Cpc.Wire.Format
+meta import LeanQbe.T.Examples.Cpc.Wire.Decode
 meta import LeanQbe.T.Examples.Sundance.Src.Header
 meta import LeanQbe.T.Examples.Sundance.Src.Arena
 meta import LeanQbe.T.Examples.Sundance.Src.Parser
@@ -153,6 +155,20 @@ private def validateProbAndCertHeaders (prob cert : ByteArray) (s : SummaryView)
   if ph.nSorts != s.nSorts || ph.nSyms != s.nSyms || ph.nNodes != s.nNodes ||
      ph.nAsserts != s.nAsserts || ph.nDt != s.nDtWords then
     throw "PROB header counts do not match FrontendSummary"
+  let nodeOff := ph.layout.nodeOff
+  let litOff := ph.layout.litOff
+  for ni in [0:ph.nNodes.toNat] do
+    let opAr := readU32LE prob (nodeOff + ni * 16 + 8)
+    if (opAr &&& 0xFFFF) == 0x0013 then
+      let a0 := (readU32LE prob (nodeOff + ni * 16)).toNat
+      let a1 := (readU32LE prob (nodeOff + ni * 16 + 4)).toNat
+      if a0 + a1 > ph.nLit.toNat then throw s!"PROB realLit[{ni}] OOB"
+      let limbs := (List.range a1).map fun k =>
+        let lo := (readU32LE prob (litOff + (a0 + k) * 8)).toUInt64
+        let hi := (readU32LE prob (litOff + (a0 + k) * 8 + 4)).toUInt64
+        lo ||| (hi <<< 32)
+      if (limbsToRat? limbs).isNone then
+        throw s!"PROB realLit[{ni}] failed canonical Cpc.Wire.limbsToRat?: {limbs}"
   let cWords := (Array.range 16).map fun i => readU32LE cert (i * 4)
   let some ch := CertHeader.ofWords? cWords | throw "CertHeader.ofWords? failed"
   if !ch.headerValid then throw "CertHeader.headerValid == false"
@@ -160,9 +176,15 @@ private def validateProbAndCertHeaders (prob cert : ByteArray) (s : SummaryView)
     throw s!"CERT size mismatch: layout={ch.layout.totalBytes} buf={cert.size}"
   if ch.nNodesX != s.nNodesX || ch.nSteps != s.nCnfSteps then
     throw "CERT header counts do not match FrontendSummary"
-  if ch.auxBytes.toNat != (1 + s.nVars.toNat) * 4 then
+  if ch.auxBytes.toNat != s.nVars.toNat * 8 then
     throw s!"CERT AUX LitMap size mismatch: aux={ch.auxBytes} nVars={s.nVars}"
   let totNodes := ph.nNodes.toNat + ch.nNodesX.toNat
+  let auxOff := ch.layout.auxOff
+  for vi in [0:s.nVars.toNat] do
+    let varId := (readU32LE cert (auxOff + vi * 8)).toNat
+    let termId := (readU32LE cert (auxOff + vi * 8 + 4)).toNat
+    if varId != vi + 1 || termId ≥ totNodes then
+      throw s!"CERT AUX LitMap[{vi}] invalid: varId={varId} termId={termId} totNodes={totNodes}"
   let stepOff := ch.layout.stepOff
   let mut cur : Nat := 0
   for stepIdx in [0:ch.nSteps.toNat] do
@@ -392,6 +414,15 @@ private def runFrontendVM (fm : FlatModule) (inp : ByteArray) (outCap heapCap : 
     let _ ← checkCase "neg_bad_cpc1" badCpc1 ocap hcap false
     let _ ← checkCase "neg_small_heap" smtPropTseitin.toUTF8 ocap 4096 false
     let _ ← checkCase "neg_small_out" smtPropTseitin.toUTF8 96 hcap false
+    let _ ← checkCase "neg_extract_oob"
+      "(declare-const a (_ BitVec 8))\n(assert (= ((_ extract 8 0) a) (_ bv0 9)))".toUTF8
+      ocap hcap false
+    let _ ← checkCase "neg_repeat_zero"
+      "(declare-const a (_ BitVec 8))\n(assert (= ((_ repeat 0) a) a))".toUTF8
+      ocap hcap false
+    let _ ← checkCase "neg_divisible_zero"
+      "(declare-const x Int)\n(assert ((_ divisible 0) x))".toUTF8
+      ocap hcap false
 
     IO.println (s!"[ok] Sundance P1-1 Frontend: {sundanceFrontendMod.fns.length} fns, " ++
       "15 fixtures PrintC ASan+UBSan + InterpVM bit-exact PASS!")

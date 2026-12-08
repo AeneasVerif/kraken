@@ -55,6 +55,53 @@ meta def codeOfLeg (f : Fn) : List x64Isa.Directive :=
   | .ok c => c
   | .error _ => []
 
+/-- Loop-backed `ar_mcmp(...) == 0` compare-join fixture for x86-64 `jmp`/insn reduction check. -/
+def mcmpCnegX64Fn : Fn :=
+  ⟨"td_mcmp_cneg_x64", [i64, i64, i32, i64], [i64],
+    fun _ _ (pa, pb, len, acc, ()) =>
+      .group (sig := [[i32]])
+        (fun _ =>
+          .cons (fun (r, ()) =>
+            .let_ (op2 (.eq i32) (.var r) (.imm 0)) fun (isZ, ()) =>
+            .jnz (.var isZ)
+              (.let_ (op2 (.add i64) (.var acc) (.imm 11)) fun (t1, ()) =>
+               .let_ (op2 (.mul i64) (.var t1) (.imm 3)) fun (t2, ()) =>
+               .let_ (op2 (.xor i64) (.var t2) (.imm 5)) fun (t3, ()) =>
+               .let_ (op2 (.add i64) (.var t3) (.imm 7)) fun (t4, ()) =>
+               .ret (.var t4, ()))
+              (.ret (.var acc, ()))) .nil)
+        (fun (J, ()) =>
+          .load i32 (.var pa) fun la =>
+          .load i32 (.var pb) fun lb =>
+          .let_ (op2 (.ne i32) (.var la) (.var lb)) fun (ne0, ()) =>
+          .jnz (.var ne0)
+            (.let_ (op2 (.ult i32) (.var la) (.var lb)) fun (lt0, ()) =>
+             .let_ (op3 (.select i32) (.var lt0) (.imm (-1#32)) (.imm 1#32)) fun (s0, ()) =>
+             .jump J (.var s0, ()))
+            (loop1 (ts := [i32])
+              (fun lp (i, ()) =>
+                .let_ (op2 (.ule i32) (.var i) (.var len)) fun (ok, ()) =>
+                .jnz (.var ok)
+                  (.let_ (op1 (.zext 32 64) (.var i)) fun (i64v, ()) =>
+                   .let_ (op2 (.shl i64) (.var i64v) (.imm 2)) fun (off, ()) =>
+                   .let_ (op2 (.add i64) (.var pa) (.var off)) fun (pa_i, ()) =>
+                   .let_ (op2 (.add i64) (.var pb) (.var off)) fun (pb_i, ()) =>
+                   .load i32 (.var pa_i) fun ai =>
+                   .load i32 (.var pb_i) fun bi =>
+                   .let_ (op2 (.ne i32) (.var ai) (.var bi)) fun (nei, ()) =>
+                   .jnz (.var nei)
+                     (.let_ (op2 (.ult i32) (.var ai) (.var bi)) fun (lti, ()) =>
+                      .let_ (op3 (.select i32) (.var lti) (.imm (-1#32)) (.imm 1#32))
+                        fun (si, ()) =>
+                      .jump J (.var si, ()))
+                     (.let_ (op2 (.add i32) (.var i) (.imm 1)) fun (i', ()) =>
+                      .jump lp (.var i', ())))
+                  (.jump J (.imm 0#32, ())))
+              (fun lp => .jump lp (.imm 1#32, ()))))⟩
+
+#guard (codeOfLeg (mcmpCnegX64Fn.mid x64LegalTarget)).length <
+  (codeOfLeg (Fn.midWithCfg { tailDup := false } x64LegalTarget [] mcmpCnegX64Fn)).length
+
 /-! ## Synthetic Trampoline Fixtures -/
 
 abbrev loopLatchFn : Fn := tdLoopLatchFn "td_loop_latch_x64"

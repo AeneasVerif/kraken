@@ -45,13 +45,13 @@ open LeanQbe.T.Examples.Cec.Seq
 open LeanQbe.T.Examples.Cec.Netlist
 open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Backend
+open FraigDSL
 open LeanQbe.T.Examples.Quartz.Examples.Rv32iSpec
 open LeanQbe.T.Examples.Quartz.Examples.Rv32iAlu
 
 section GateSubsystems
 
 set_option maxRecDepth 262144
-set_option maxHeartbeats 2000000
 
 @[expose] public section
 
@@ -64,13 +64,7 @@ def gO (y a b : Nat) : CombNetDriver := ⟨y, .or (.net a) (.net b)⟩
 def gX (y a b : Nat) : CombNetDriver := ⟨y, .xor (.net a) (.net b)⟩
 def gI (y s t f : Nat) : CombNetDriver := ⟨y, .ite (.net s) (.net t) (.net f)⟩
 
-def optGet {α : Type} : (o : Option α) → o.isSome = true → α
-  | some a, _ => a
-
-def exceptGet {ε α : Type} : (r : Except ε α) → r.isOk = true → α
-  | .ok a, _ => a
-
-def decDrvs : List CombNetDriver := [
+def decDrvs0 : List CombNetDriver := [
   gN 93 2, gN 94 3, gN 95 6, gA 96 0 1, gA 97 96 93, gA 98 97 94, gA 99 98 4, gA 100 99 5
   , gA 101 100 95, gN 102 2, gN 103 3, gN 104 5, gN 105 6, gA 106 0 1, gA 107 106 102
   , gA 108 107 103, gA 109 108 4, gA 110 109 104, gA 111 110 105, gN 112 2, gN 113 3, gN 114 4
@@ -87,8 +81,10 @@ def decDrvs : List CombNetDriver := [
   , gI 186 161 13 170, gI 187 161 14 171, gI 188 161 165 172, gI 189 120 12 166
   , gI 190 120 13 167, gI 191 120 14 168, gN 192 7, gN 193 8, gN 194 9, gN 195 10, gN 196 11
   , gA 197 192 193, gA 198 197 194, gA 199 198 195, gA 200 199 196, gN 201 200, gO 202 128 137
-  , gO 203 144 152, gO 204 161 202, gO 205 204 203, gA 206 205 201, gF 207, gF 208
-  , gI 209 120 207 20, gI 210 120 8 21, gI 211 120 9 22, gI 212 120 10 23, gI 213 120 11 24
+  , gO 203 144 152, gO 204 161 202, gO 205 204 203, gA 206 205 201, gF 207, gF 208 ]
+
+def decDrvs1 : List CombNetDriver := [
+  gI 209 120 207 20, gI 210 120 8 21, gI 211 120 9 22, gI 212 120 10 23, gI 213 120 11 24
   , gI 214 120 25 25, gI 215 120 26 26, gI 216 120 27 27, gI 217 120 28 28, gI 218 120 29 29
   , gI 219 120 30 30, gI 220 120 7 31, gI 221 120 31 31, gI 222 120 31 31, gI 223 120 31 31
   , gI 224 120 31 31, gI 225 120 31 31, gI 226 120 31 31, gI 227 120 31 31, gI 228 120 31 31
@@ -102,7 +98,10 @@ def decDrvs : List CombNetDriver := [
   , gI 260 144 19 228, gI 261 144 31 229, gI 262 144 31 230, gI 263 144 31 231
   , gI 264 144 31 232, gI 265 144 31 233, gI 266 144 31 234, gI 267 144 31 235
   , gI 268 144 31 236, gI 269 144 31 237, gI 270 144 31 238, gI 271 144 31 239
-  , gI 272 144 31 240, gI 273 202 173 241, gI 274 202 174 242, gI 275 202 175 243
+  , gI 272 144 31 240 ]
+
+def decDrvs2 : List CombNetDriver := [
+  gI 273 202 173 241, gI 274 202 174 242, gI 275 202 175 243
   , gI 276 202 176 244, gI 277 202 177 245, gI 278 202 178 246, gI 279 202 179 247
   , gI 280 202 180 248, gI 281 202 181 249, gI 282 202 182 250, gI 283 202 183 251
   , gI 284 202 184 252, gI 285 202 12 253, gI 286 202 13 254, gI 287 202 14 255
@@ -119,8 +118,7 @@ def decDrvs : List CombNetDriver := [
   , gB 80 152, gB 81 144, gB 82 137, gB 83 128, gB 84 120, gB 85 111, gB 86 189, gB 87 190
   , gB 88 191, gB 89 185, gB 90 186, gB 91 187, gB 92 188 ]
 
-def gRangeGo (cur : Nat) : Nat → List Nat
-  | 0 => [] | k + 1 => cur :: gRangeGo (cur + 1) k
+def decDrvs : List CombNetDriver := decDrvs0 ++ decDrvs1 ++ decDrvs2
 
 def gCmpBit (base a nb cin : Nat) : List CombNetDriver :=
   [gX base a nb, gX (base + 1) base cin, gA (base + 2) a nb, gA (base + 3) cin base,
@@ -163,115 +161,7 @@ end
 
 public section
 
-private def z (n : Nat) : List Nat := List.replicate n 0
-private def r (lo hi : Nat) : List Nat := if lo ≤ hi then gRangeGo lo (hi - lo + 1) else []
-private def fsS (c : Nat) (hs : List Nat) : FraigStep := .strash c hs
-private def fsE (t ref : Nat) (cs : List Nat) : FraigStep := .equivSat t (UInt32.ofNat ref) cs
-private def fsO (cs : List Nat) : FraigStep := .outputSat cs
-
-private theorem optGet_eq {α : Type} :
-    ∀ (o : Option α) (h : o.isSome = true), o = some (optGet o h)
-  | some _, _ => rfl
-
-private theorem exceptGet_eq {ε α : Type} :
-    ∀ (r : Except ε α) (h : r.isOk = true), r = .ok (exceptGet r h)
-  | .ok _, _ => rfl
-
-
-private def forceNat {β : Type} (n : Nat) (k : Nat → β) : β :=
-  match Nat.add n 0 with
-  | 0 => k 0
-  | Nat.succ m => k (Nat.succ m)
-
-private theorem forceNat_eq {β : Type} (n : Nat) (k : Nat → β) : forceNat n k = k n := by
-  unfold forceNat
-  split <;> rename_i h
-  · have : n = 0 := by omega
-    subst this; rfl
-  · rename_i m
-    have : n = Nat.succ m := by omega
-    rw [← this]
-
-private def fastShiftGates (a0 n0 : Nat) : List (UInt32 × UInt32) → List (UInt32 × UInt32)
-  | [] => []
-  | (g1, g2) :: gs => (shiftLit a0 n0 g1, shiftLit a0 n0 g2) :: fastShiftGates a0 n0 gs
-
-private theorem fastShiftGates_eq (a0 n0 : Nat) (gs : List (UInt32 × UInt32)) :
-    fastShiftGates a0 n0 gs =
-      gs.map fun gate => (shiftLit a0 n0 gate.1, shiftLit a0 n0 gate.2) := by
-  induction gs with
-  | nil => rfl
-  | cons g gs ih => cases g; simp only [fastShiftGates, List.map_cons, ih]
-
-private def fastCheckOutsBound (lim : Nat) : List UInt32 → Bool
-  | [] => true
-  | l :: ls => decide ((l >>> 1).toNat < lim) && fastCheckOutsBound lim ls
-
-private theorem fastCheckOutsBound_eq (lim : Nat) (os : List UInt32) :
-    fastCheckOutsBound lim os = os.all (fun l => decide ((l >>> 1).toNat < lim)) := by
-  induction os with
-  | nil => rfl
-  | cons l ls ih => simp only [fastCheckOutsBound, List.all_cons, ih]
-
-private def fastCheckMergePairWf (g0 : Aig) (outs0 : List UInt32)
-    (g1 : Aig) (outs1 : List UInt32) : Bool :=
-  forceNat g0.A fun a0 =>
-  forceNat g1.A fun a1 =>
-  let l0 := g0.nodes.toList
-  let l1 := g1.nodes.toList
-  forceNat l0.length fun n0 =>
-  forceNat l1.length fun n1 =>
-  forceNat outs0.length fun lo0 =>
-  forceNat outs1.length fun lo1 =>
-    checkAigWfList a0 0 l0 && checkAigWfList a1 0 l1 &&
-    (a0 == a1) &&
-    decide (a0 + 1 + n0 + n1 < cecMaxNodes) &&
-    decide (1 ≤ lo0) && decide (lo0 ≤ cecMaxOut) &&
-    (lo0 == lo1) &&
-    fastCheckOutsBound (a0 + 1 + n0) outs0 &&
-    fastCheckOutsBound (a1 + 1 + n1) outs1
-
-private theorem fastCheckMergePairWf_eq (g0 : Aig) (o0 : List UInt32)
-    (g1 : Aig) (o1 : List UInt32) :
-    fastCheckMergePairWf g0 o0 g1 o1 = checkMergePairWf g0 o0 g1 o1 := by
-  unfold fastCheckMergePairWf
-  rw [forceNat_eq, forceNat_eq]
-  dsimp only
-  rw [forceNat_eq, forceNat_eq, forceNat_eq, forceNat_eq]
-  simp only [fastCheckOutsBound_eq, checkMergePairWf, checkAigWf, Array.size]
-
-private def fastMergeMiter (g0 : Aig) (outs0 : List UInt32)
-    (g1 : Aig) (outs1 : List UInt32) : CecProb :=
-  forceNat g0.A fun a0 =>
-  let l0 := g0.nodes.toList
-  let l1 := g1.nodes.toList
-  forceNat l0.length fun n0 =>
-    { orig := { A := a0, nodes := ⟨l0 ++ fastShiftGates a0 n0 l1⟩ }
-    , outs := outs0.zip (outs1.map (shiftLit a0 n0)) }
-
-private theorem fastMergeMiter_eq {a0 : Aig} {o0 : List UInt32} {a1 : Aig} {o1 : List UInt32}
-    {lim : Nat} {steps : List FraigStep}
-    (h : verifyCecFraig lim (fastMergeMiter a0 o0 a1 o1) steps = true) :
-    verifyCecFraig lim (mergeMiterProb a0 o0 a1 o1) steps = true := by
-  have heq : fastMergeMiter a0 o0 a1 o1 = mergeMiterProb a0 o0 a1 o1 := by
-    rw [← fastMergeMiterProb_eq]
-    unfold fastMergeMiter
-    rw [forceNat_eq]
-    dsimp only
-    rw [forceNat_eq, fastShiftGates_eq]
-    rfl
-  rwa [← heq]
-
-private def runCombCec (optGold : Option AigerSeq)
-    (resLow : Except String (Aig × Array UInt32 × Array UInt32))
-    (lim : Nat) (steps : List FraigStep) : Bool :=
-  match optGold, resLow with
-  | some gold, .ok (aig, _, outs) =>
-    fastCheckMergePairWf gold.toAig gold.outs.toList aig outs.toList &&
-    verifyCecFraig lim (fastMergeMiter gold.toAig gold.outs.toList aig outs.toList) steps
-  | _, _ => false
-
-private theorem runCombCec_sound {In Out : QType}
+private theorem quartzComb_eq_of_runCombCec {In Out : QType}
     (fs : ∀ var fn, QFns var fn In Out) (hwf : QFns.Wf fs)
     (nl : ElabNetlist) (hnlBd : nl.numNets < u32Bound)
     (hElabWf : fastCheckElabWf nl = true)
@@ -283,20 +173,10 @@ private theorem runCombCec_sound {In Out : QType}
     qtypeOfBits Out (Bits.cast hOut
       (evalNetlistOut nl (Bits.cast hIn.symm (qtypeToBits In x)) st)) =
       (fs QType.interp QType.interpFn).interp x := by
-  unfold runCombCec at hcec
-  cases hgold : fastCompileQFnsToAigSeq fs with
-  | none => simp [hgold] at hcec
-  | some gold =>
-    cases hlow : fastLowerElabToAig nl with
-    | error _ => simp [hgold, hlow] at hcec
-    | ok lowT =>
-      rcases lowT with ⟨aig, nx, outs⟩
-      simp only [hgold, hlow, Bool.and_eq_true] at hcec
-      have hchk : checkMergePairWf gold.toAig gold.outs.toList aig outs.toList = true := by
-        rw [← fastCheckMergePairWf_eq]; exact hcec.1
-      exact quartzComb_eq_netlist fs hwf (fastCompileQFnsToAigSeq_eq fs hgold)
-        (fastCheckElabWf_sound hElabWf) (fastLowerElabToAig_eq hnlBd hlow)
-        hIn hReg hOut hchk lim steps (fastMergeMiter_eq hcec.2) x st
+  obtain ⟨_, _, _, _, hgold, hlow, hchk, hver⟩ := runCombCec_sound hcec
+  exact quartzComb_eq_netlist fs hwf (fastCompileQFnsToAigSeq_eq fs hgold)
+    (fastCheckElabWf_sound hElabWf) (fastLowerElabToAig_eq hnlBd hlow)
+    hIn hReg hOut hchk lim steps hver x st
 
 private def decSteps : List FraigStep := [
   fsS 153 (
@@ -439,8 +319,8 @@ theorem rv32iDec_eq_netlist (x : (QType.bits 32).interp) (st : Bits rv32iDecElab
       (evalNetlistOut rv32iDecElab
         (Bits.cast dec_in_sz.symm (qtypeToBits (.bits 32) x)) st)) =
       (@rv32iDecodeFns QType.interp QType.interpFn).interp x :=
-  runCombCec_sound (fun _ _ => rv32iDecodeFns) rv32iDecodeFns_wf rv32iDecElab (by decide)
-    dec_elab_wf dec_in_sz rfl dec_out_sz 256 decSteps dec_cec_ok x st
+  quartzComb_eq_of_runCombCec (fun _ _ => rv32iDecodeFns) rv32iDecodeFns_wf rv32iDecElab
+    (by decide) dec_elab_wf dec_in_sz rfl dec_out_sz 256 decSteps dec_cec_ok x st
 
 private theorem br_elab_wf : fastCheckElabWf rv32iBrElab = true := by decide +kernel
 private theorem br_cec_ok :
@@ -457,8 +337,8 @@ theorem rv32iBr_eq_netlist (x : rv32iBranchInTy.interp) (st : Bits rv32iBrElab.f
       (evalNetlistOut rv32iBrElab
         (Bits.cast br_in_sz.symm (qtypeToBits rv32iBranchInTy x)) st)) =
       (@rv32iBranchFns QType.interp QType.interpFn).interp x :=
-  runCombCec_sound (fun _ _ => rv32iBranchFns) rv32iBranchFns_wf rv32iBrElab (by decide)
-    br_elab_wf br_in_sz rfl br_out_sz 256 brSteps br_cec_ok x st
+  quartzComb_eq_of_runCombCec (fun _ _ => rv32iBranchFns) rv32iBranchFns_wf rv32iBrElab
+    (by decide) br_elab_wf br_in_sz rfl br_out_sz 256 brSteps br_cec_ok x st
 
 theorem aluOpt_ok : aluOpt.isSome = true := by decide +kernel
 

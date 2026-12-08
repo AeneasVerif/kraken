@@ -1286,7 +1286,7 @@ public theorem wp_ult32_jnz {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} 
     (a b : BitVec 32) (tbr fbr : Expr Val Cont rs) (ht : a.toNat < b.toNat → wp Γ Q X tbr m)
     (hf : ¬(a.toNat < b.toNat) → wp Γ Q X fbr m) :
     wp Γ Q X (cwB (.cmp .ult i32) (.var a) (.var b) fun c => .jnz (.var c) tbr fbr) m := by
-  rw [wp_let]; simp only [Op.wp, vals, Arg.val, OpCode.wp, Ty.hasFloat, liftCmp,
+  rw [wp_let]; simp only [Op.wp, vals, Arg.val, OpCode.wp_cmp, Ty.hasFloat, liftCmp,
     CmpOp.evalBits, Bool.false_eq_true, ↓reduceIte, wp_jnz, BitVec.ult]
   exact ⟨fun h => ht (of_decide_eq_true h), fun h => hf (of_decide_eq_false h)⟩
 
@@ -1294,7 +1294,7 @@ public theorem wp_add32_jump {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {ts : List Ty} (a b : BitVec 32) (j : Cont ts)
     (k : Val i32 → Tup (Arg Val) ts) (hk : j (vals (k (a + b))) m) :
     wp Γ Q X (cwB (.add i32) (.var a) (.imm b) fun x => .jump j (k x)) m := by
-  rw [wp_let]; simpa [Op.wp, vals, Arg.val, OpCode.wp, Ty.hasFloat, lift2] using hk
+  rw [wp_let]; simpa [Op.wp, vals, Arg.val, OpCode.wp_add, Ty.hasFloat, lift2] using hk
 
 public theorem wp_hi_bit_jnz {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (x : BitVec 32) (tbr fbr : Expr Val Cont rs)
@@ -1302,8 +1302,8 @@ public theorem wp_hi_bit_jnz {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hf : x &&& 0x80000000#32 = 0#32 → wp Γ Q X fbr m) :
     wp Γ Q X (cwB (.and i32) (.var x) (.imm 0x80000000#32) fun msk =>
       cwB (.cmp .ne i32) (.var msk) (.imm 0#32) fun is_bin => .jnz (.var is_bin) tbr fbr) m := by
-  simp only [wp_let, Op.wp, vals, Arg.val, OpCode.wp, Ty.hasFloat, lift2, liftCmp,
-    CmpOp.evalBits, Bool.false_eq_true, ↓reduceIte, wp_jnz]
+  simp only [wp_let, Op.wp, vals, Arg.val, OpCode.wp_and, OpCode.wp_cmp, Ty.hasFloat, lift2,
+    liftCmp, CmpOp.evalBits, Bool.false_eq_true, ↓reduceIte, wp_jnz]
   exact ⟨fun h => ht (of_decide_eq_true h),
     fun h => hf (Classical.byContradiction fun hne => of_decide_eq_false h hne)⟩
 
@@ -1312,7 +1312,7 @@ public theorem phase2b_bin_prefix {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     (hk : wp Γ Q X (k (x &&& 0x7fffffff#32) (fvLit0 ^^^ 1#32)) m) :
     wp Γ Q X (cwB (.and i32) (.var x) (.imm 0x7fffffff#32) fun lit2 =>
       cwB (.xor i32) (.var fvLit0) (.imm 1#32) fun fv1 => k lit2 fv1) m := by
-  simp only [wp_let, Op.wp, vals, Arg.val, OpCode.wp, lift2]; exact hk
+  simp only [wp_let, Op.wp, vals, Arg.val, OpCode.wp_and, OpCode.wp_xor, lift2]; exact hk
 
 public theorem phase2b_oom_jnz {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (ncr : Val i64) (tbr fbr : Expr Val Cont rs)
@@ -1320,7 +1320,7 @@ public theorem phase2b_oom_jnz {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
     (hf : ncr ≠ 0xffffffff#64 → wp Γ Q X fbr m) :
     wp Γ Q X (cwB (.cmp .eq i64) (.var ncr) (.imm 0xffffffff#64) fun coom =>
       .jnz (.var coom) tbr fbr) m := by
-  rw [wp_let]; simp only [Op.wp, vals, Arg.val, OpCode.wp, Ty.hasFloat, liftCmp,
+  rw [wp_let]; simp only [Op.wp, vals, Arg.val, OpCode.wp_cmp, Ty.hasFloat, liftCmp,
     CmpOp.evalBits, Bool.false_eq_true, ↓reduceIte, wp_jnz]
   exact ⟨fun h => ht (of_decide_eq_true h), fun h => hf (of_decide_eq_false h)⟩
 

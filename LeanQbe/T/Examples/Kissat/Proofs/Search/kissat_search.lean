@@ -176,103 +176,122 @@ public theorem kissat_search_wp_framed (Γ : Env)
                   0xFFFFFFFFFFFFFFFF#64⟩ m5 ⟨hm65, hcomp5, hb5, hl5, hsp5, hm5⟩)
                 (fun _ ⟨hs, exts, vss, nr, rc, ls⟩ m'
                   ⟨hm6s, hcs, hbs, hls, hsps, hms⟩ ih => ?_)
+              have hms_pre := hms
               unfold SearchMem at hms
               sym =>
                 fsteps_nogrp
-                · ftactic =>
-                    exact mkPost 0#64 hs exts vss m' hm6s hcs hbs hls (.inl rfl)
-                      (fun h => absurd h (by decide)) (fun h => absurd h (by decide)) hms
-                · ftactic =>
-                    exact mkPost 0#64 hs exts vss m' hm6s hcs hbs hls (.inl rfl)
-                      (fun h => absurd h (by decide)) (fun h => absurd h (by decide)) hms
-                · ftactic =>
-                    obtain ⟨F_cur, hws⟩ := hsps
-                    refine wp_call_of_spec _ _ ?_
-                    dsimp only [vals, Arg.val]
-                    apply hProp
-                    refine ⟨F0, F_cur, hs, exts, vss, R, hm6s, hbs, hls, hws, hms,
-                      fun rp hp_p extp vsp mp hm6p hcep hbp hlp hwp hflp htep hrp h1p
-                        hmp => ?_⟩
-                    have hcomp_p := hcs.trans (.of_cfgEq hcep)
-                    have hspp : SearchSparseInv F0 hp_p vsp := ⟨F_cur, hwp⟩
-                    unfold SearchMem at hmp
+                ftactic =>
+                  refine wp_join0 (fun m'' => m'' = m') ?_ ?_
+                  · intro _ m'' hm_eq
+                    subst hm_eq
                     sym =>
                       fsteps_nogrp
+                      ftactic =>
+                        exact searchPostQ_set_stable hF hQ hm6s hcs hbs hls (.inl rfl)
+                          (fun h => absurd h (by decide)) (fun h => absurd h (by decide))
+                          (by framecalc)
+                  · intro _ _
+                    sym =>
+                      fsteps_nogrp
+                      · ftactic => rfl
+                      · ftactic => rfl
                       · ftactic =>
-                          exact mkPost 0#64 hp_p extp vsp mp hm6p hcomp_p hbp hlp (.inl rfl)
-                            (fun h => absurd h (by decide)) (fun h => absurd h (by decide)) hmp
-                      · ftactic =>
-                          refine wp_join_state
-                            (fun st : BitVec 64 × BitVec 64 × BitVec 64 =>
-                              (st.1, st.2.1, st.2.2, ()))
-                            (fun _ m'' => ∃ h' ext' vs',
-                              M6Geom hp ext' ∧ CompactCfgCompat h0 h' ∧ SearchHdrBounds h' ∧
-                              ArrLensOk h' searchArrs vs' ∧ SearchSparseInv F0 h' vs' ∧
-                              searchMeasure h' < searchMeasure hs ∧
-                              (SearchMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m'') ?_ ?_
-                          · intro _ ⟨nr', rc', ls'⟩ m''
-                              ⟨h', ext', vs', hm6', hcomp', hb', hl', hsp', hlt, hm''⟩
-                            exact ih ⟨h', ext', vs', nr', rc', ls'⟩ m'' hlt
-                              ⟨hm6', hcomp', hb', hl', hsp', hm''⟩
-                          · intro Jb hJb
-                            sym =>
-                              fsteps_nogrp
-                              · ftactic =>
-                                  have ⟨hfl_lt, hoom_p, hconfl⟩ := h1p (by assumption)
-                                  refine wp_call_of_spec _ _ ?_
-                                  dsimp only [vals, Arg.val]
-                                  apply hAnalyze
-                                  refine ⟨F0, F_cur, hp_p, extp, vsp, R, hm6p, hbp, hlp, hwp,
-                                    hoom_p, hconfl, hmp,
-                                      fun ra ha exta vsa ma hm6a hcea hba hla hra
-                                      hfla h20a h1a hma => ?_⟩
-                                  have hcomp_a := hcomp_p.trans (.of_cfgEq hcea)
-                                  unfold SearchMem at hma
+                          obtain ⟨F_cur, hws⟩ := hsps
+                          refine wp_call_of_spec _ _ ?_
+                          dsimp only [vals, Arg.val]
+                          apply hProp
+                          refine ⟨F0, F_cur, hs, exts, vss, R, hm6s, hbs, hls, hws, hms_pre,
+                            fun rp hp_p extp vsp mp hm6p hcep hbp hlp hwp hflp htep hrp h1p
+                              hmp => ?_⟩
+                          have hcomp_p := hcs.trans (.of_cfgEq hcep)
+                          have hspp : SearchSparseInv F0 hp_p vsp := ⟨F_cur, hwp⟩
+                          have hmp_pre := hmp
+                          unfold SearchMem at hmp
+                          sym =>
+                            fsteps_nogrp
+                            · ftactic =>
+                                exact searchPostQ_set_stable hF hQ hm6p hcomp_p hbp hlp (.inl rfl)
+                                  (fun h => absurd h (by decide)) (fun h => absurd h (by decide))
+                                  (by framecalc)
+                            · ftactic =>
+                                refine wp_join_state
+                                  (fun st : BitVec 64 × BitVec 64 × BitVec 64 =>
+                                    (st.1, st.2.1, st.2.2, ()))
+                                  (fun _ m'' => ∃ h' ext' vs',
+                                    M6Geom hp ext' ∧ CompactCfgCompat h0 h' ∧ SearchHdrBounds h' ∧
+                                    ArrLensOk h' searchArrs vs' ∧ SearchSparseInv F0 h' vs' ∧
+                                    searchMeasure h' < searchMeasure hs ∧
+                                    (SearchMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m'') ?_ ?_
+                                · intro _ ⟨nr', rc', ls'⟩ m''
+                                    ⟨h', ext', vs', hm6', hcomp', hb', hl', hsp', hlt, hm''⟩
+                                  exact ih ⟨h', ext', vs', nr', rc', ls'⟩ m'' hlt
+                                    ⟨hm6', hcomp', hb', hl', hsp', hm''⟩
+                                · intro Jb hJb
                                   sym =>
                                     fsteps_nogrp
                                     · ftactic =>
-                                        exact mkPost 20#64 ha exta vsa ma hm6a hcomp_a hba hla
-                                          (.inr (.inr rfl)) (fun _ => h20a (by assumption))
-                                          (fun h => absurd h (by decide)) hma
+                                        have ⟨hfl_lt, hoom_p, hconfl⟩ := h1p (by assumption)
+                                        refine wp_call_of_spec _ _ ?_
+                                        dsimp only [vals, Arg.val]
+                                        apply hAnalyze
+                                        refine ⟨F0, F_cur, hp_p, extp, vsp, R, hm6p, hbp, hlp, hwp,
+                                          hoom_p, hconfl, hmp_pre,
+                                            fun ra ha exta vsa ma hm6a hcea hba hla hra
+                                            hfla h20a h1a hma => ?_⟩
+                                        have hcomp_a := hcomp_p.trans (.of_cfgEq hcea)
+                                        have hma_pre := hma
+                                        unfold SearchMem at hma
+                                        sym =>
+                                          fsteps_nogrp
+                                          · ftactic =>
+                                              exact searchPostQ_set_stable hF hQ hm6a hcomp_a hba
+                                                hla
+                                                (.inr (.inr rfl)) (fun _ => h20a (by assumption))
+                                                (fun h => absurd h (by decide)) (by framecalc)
+                                          · ftactic =>
+                                              exact searchPostQ_set_stable hF hQ hm6a hcomp_a hba
+                                                hla
+                                                (.inl rfl) (fun h => absurd h (by decide))
+                                                (fun h => absurd h (by decide)) (by framecalc)
+                                          · ftactic =>
+                                              have hr1a : ra = 1#64 := by assumption
+                                              have hspa := h1a hr1a
+                                              have hm_lt : searchMeasure ha < searchMeasure hs :=
+                                                searchMeasure_lt_of_fuel
+                                                  (.of_cfgEq (FullHdr.CfgEq.trans hcep hcea))
+                                                  hba (Nat.lt_of_le_of_lt hfla hfl_lt)
+                                              exact hJb (nr, rc, ls) ma
+                                                ⟨ha, exta, vsa, hm6a, hcomp_a, hba, hla, hspa,
+                                                  hm_lt,
+                                                  hma_pre⟩
                                     · ftactic =>
-                                        exact mkPost 0#64 ha exta vsa ma hm6a hcomp_a hba hla
+                                        exact searchPostQ_set_stable hF hQ hm6p hcomp_p hbp hlp
+                                          (.inr (.inl rfl)) (fun h => absurd h (by decide))
+                                          (fun _ => hwp.extend_len_le) (by framecalc)
+                                    · ftactic =>
+                                        exact searchPostQ_set_stable hF hQ hm6p hcomp_p hbp hlp
                                           (.inl rfl) (fun h => absurd h (by decide))
-                                          (fun h => absurd h (by decide)) hma
+                                          (fun h => absurd h (by decide)) (by framecalc)
                                     · ftactic =>
-                                        have hr1a : ra = 1#64 := by assumption
-                                        have hspa := h1a hr1a
-                                        have hm_lt : searchMeasure ha < searchMeasure hs :=
-                                          searchMeasure_lt_of_fuel
-                                            (.of_cfgEq (FullHdr.CfgEq.trans hcep hcea))
-                                            hba (Nat.lt_of_le_of_lt hfla hfl_lt)
-                                        exact hJb (nr, rc, ls) ma
-                                          ⟨ha, exta, vsa, hm6a, hcomp_a, hba, hla, hspa, hm_lt,
-                                            hma⟩
-                              · ftactic =>
-                                  exact mkPost 10#64 hp_p extp vsp mp hm6p hcomp_p hbp hlp
-                                    (.inr (.inl rfl)) (fun h => absurd h (by decide))
-                                    (fun _ => hwp.extend_len_le) hmp
-                              · ftactic =>
-                                  exact mkPost 0#64 hp_p extp vsp mp hm6p hcomp_p hbp hlp
-                                    (.inl rfl) (fun h => absurd h (by decide))
-                                    (fun h => absurd h (by decide)) hmp
-                              · ftactic =>
-                                  have hflp0 : hp_p.fuel ≠ 0#64 := by assumption
-                                  have htep' : hs.cur_level = 0#64 ∨
-                                      hs.trail_end.toNat ≤ hp_p.trail_end.toNat := by
-                                    by_cases hcl0 : hs.cur_level = 0#64
-                                    · exact Or.inl hcl0
-                                    · exact Or.inr (htep hcl0)
-                                  exact search_post_prop_wp hF hDec hSimp hHasElim hRephase
-                                    hReorder hRestarting hRestart hSwitch hReduce hcs hm6p hcomp_p
-                                    hbp hlp hspp hflp0 hflp htep' hmp
-                                    (fun nr' rc' ls' h' ext' vs' m'' hm6' hcomp' hb' hl'
-                                        hsp' hlt hm'' =>
-                                      hJb (nr', rc', ls') m''
-                                        ⟨h', ext', vs', hm6', hcomp', hb', hl', hsp', hlt,
-                                          hm''⟩)
-                                    (fun r' h' ext' vs' m'' hm6' hcomp' hb' hl' hr h20 h10 hm'' =>
-                                      hQ r' h' ext' vs' m'' hm6' hcomp' hb' hl' hr h20 h10 hm'')
+                                        have hflp0 : hp_p.fuel ≠ 0#64 := by assumption
+                                        have htep' : hs.cur_level = 0#64 ∨
+                                            hs.trail_end.toNat ≤ hp_p.trail_end.toNat := by
+                                          by_cases hcl0 : hs.cur_level = 0#64
+                                          · exact Or.inl hcl0
+                                          · exact Or.inr (htep hcl0)
+                                        exact search_post_prop_wp hF hDec hSimp hHasElim hRephase
+                                          hReorder hRestarting hRestart hSwitch hReduce hcs hm6p
+                                          hcomp_p
+                                          hbp hlp hspp hflp0 hflp htep' hmp_pre
+                                          (fun nr' rc' ls' h' ext' vs' m'' hm6' hcomp' hb' hl'
+                                              hsp' hlt hm'' =>
+                                            hJb (nr', rc', ls') m''
+                                              ⟨h', ext', vs', hm6', hcomp', hb', hl', hsp', hlt,
+                                                hm''⟩)
+                                          (fun r' h' ext' vs' m'' hm6' hcomp' hb' hl' hr h20 h10
+                                              hm'' =>
+                                            hQ r' h' ext' vs' m'' hm6' hcomp' hb' hl' hr h20 h10
+                                              hm'')
       · intro Jf hJf
         sym =>
           fsteps_nogrp

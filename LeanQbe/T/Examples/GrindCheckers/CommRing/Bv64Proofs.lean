@@ -7,8 +7,11 @@ module
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.Bv64Prog
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.MonProofs
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.PolyLemmas
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.C0
+public import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # `GrindCheckers.CommRing.Bv64Proofs`: Profile A Polynomial Arithmetic WP Proofs
@@ -26,64 +29,34 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
 open Std Std.ExtHashMap Lean.Grind Lean.Grind.CommRing
-open LeanQbe.T LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Examples.GrindCheckers.Common
+open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 
 /-! ## 1. Workspace Pointer & Array Helpers -/
 
-public theorem bv64_mul8_div8 (x : BitVec 64) (hx : x.toNat < 2 ^ 60) :
-    (x * 8#64).toNat / 8 = x.toNat := by bv_omega
-
-public theorem bv64_add_toNat (a b : BitVec 64) (h : a.toNat + b.toNat < 2 ^ 64) :
-    (a + b).toNat = a.toNat + b.toNat := by
-  rw [BitVec.toNat_add, Nat.mod_eq_of_lt h]
-
-public theorem bv64_add1_toNat (a : BitVec 64) (h : a.toNat + 1 < 2 ^ 64) :
-    (a + 1).toNat = a.toNat + 1 := by bv_omega
+export Common (bv64_mul8_div8 bv64_add_toNat bv64_add1_toNat
+  bv64_add_mul8_div8 bv64_add3_mul8_div8)
 
 public theorem bv64_slot_idx (c k : Nat) (sp : BitVec 64) (hc : c < 2000)
     (hk : k ≤ sp.toNat) (hsp : sp.toNat ≤ 64) :
     ((BitVec.ofNat 64 c + sp - BitVec.ofNat 64 k) * 8#64).toNat / 8 = c + (sp.toNat - k) := by
   bv_omega
 
-public theorem bv64_add_mul8_div8 (a b : BitVec 64) (h : a.toNat + b.toNat < 2 ^ 60) :
-    ((a + b) * 8#64).toNat / 8 = a.toNat + b.toNat := by
-  rw [bv64_mul8_div8 (a + b) (by rw [bv64_add_toNat a b (by omega)]; omega),
-    bv64_add_toNat a b (by omega)]
-
-public theorem bv64_add3_mul8_div8 (a b c : BitVec 64) (h : a.toNat + b.toNat + c.toNat < 2 ^ 60) :
-    ((a + b + c) * 8#64).toNat / 8 = a.toNat + b.toNat + c.toNat := by
-  have hab : (a + b).toNat = a.toNat + b.toNat := bv64_add_toNat a b (by omega)
-  rw [bv64_add_mul8_div8 (a + b) c (by omega), hab]
-
 public theorem bv64_getElem_getD0 (l : List (BitVec 64)) {i j : Nat}
-    (hi : i < l.length) (hij : i = j) : l[i] = l.getD j 0#64 := by
-  subst hij; simp [List.getD_eq_getElem?_getD, hi]
+    (hi : i < l.length) (hij : i = j) : l[i] = l.getD j 0#64 :=
+  Common.getElem_eq_getD l 0#64 hi hij
 
 public theorem bv64_take_set_ge (l : List (BitVec 64)) (n i : Nat) (v : BitVec 64) (h : n ≤ i) :
-    (l.set i v).take n = l.take n := by
-  apply List.ext_getElem
-  · simp [List.length_take]
-  · intro k hk1 hk2
-    have hkn : k < n ∧ k < l.length := by
-      have : k < min n l.length := by simpa [List.length_take] using hk2
-      omega
-    simp only [List.getElem_take]
-    rw [List.getElem_set_ne (by omega)]
+    (l.set i v).take n = l.take n :=
+  Common.take_set_ge l n i v h
 
 public theorem bv64_getD_set_self (l : List (BitVec 64)) (i : Nat) (v : BitVec 64)
-    (hi : i < l.length) : (l.set i v).getD i 0#64 = v := by
-  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simp; exact hi),
-    Option.getD_some, List.getElem_set_self (by simp; exact hi)]
+    (hi : i < l.length) : (l.set i v).getD i 0#64 = v :=
+  Common.getD_set_self l i v 0#64 hi
 
 public theorem bv64_getD_set_ne (l : List (BitVec 64)) (i j : Nat) (v : BitVec 64)
-    (hne : i ≠ j) : (l.set i v).getD j 0#64 = l.getD j 0#64 := by
-  by_cases hj : j < l.length
-  · rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simp; exact hj),
-      Option.getD_some, List.getElem_set_ne hne,
-      List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hj, Option.getD_some]
-  · rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none (by simp; omega), Option.getD_none,
-      List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega), Option.getD_none]
+    (hne : i ≠ j) : (l.set i v).getD j 0#64 = l.getD j 0#64 :=
+  Common.getD_set_ne l i j v 0#64 hne.symm
 
 /-- Canonical C0 pointer expressions for Profile A's 8 workspace arrays. -/
 public abbrev bv64PtrPool (work : BitVec 64) : BitVec 64 := work + 2048 * 8

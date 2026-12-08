@@ -40,9 +40,9 @@ open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 /-! ## 1. Spatial Carvers & Scan Header Equivalence -/
 
-/-- `6`-array active footprint directly accessed inside `kissat_substitute_clauses` loops. -/
+/-- `8`-array active footprint directly accessed inside `kissat_substitute_clauses` loops. -/
 @[expose] public def raScanArrs : List ArrayFieldTag :=
-  [.arena, .repr, .lit_mark, .values, .work_stk1, .tarjan_mark]
+  [.arena, .repr, .lit_mark, .values, .work_stk1, .tarjan_mark, .flags, .scratch_buf]
 
 /-- Complement of `raScanArrs` inside `substClausesArrs`. -/
 @[expose] public def raScanRest : List ArrayFieldTag :=
@@ -80,15 +80,15 @@ public theorem raHdrEq_bounds {h_out h : FullHdr} (heq : RaHdrEq h_out h)
     (hb : SubstHdrBounds h_out) : SubstHdrBounds h :=
   substHdrBounds_of_denseFrame (raHdrEq_denseFrame heq) (by rw [heq]; exact { hb.dense with }) hb
 
-/-- `6`-array + `raScanRest` spatial predicate with `h0`-anchored pointers so every arena/repr/
-`lit_mark`/`values`/`work_stk1`/`tarjan_mark` access matches syntactically without pointer
-chasing. -/
+/-- `8`-array + `raScanRest` spatial predicate with `h0`-anchored pointers so every arena/repr/
+`lit_mark`/`values`/`work_stk1`/`tarjan_mark`/`flags`/`scratch_buf` access matches syntactically. -/
 public abbrev RaScanMem0 (F : SubstExtraFrame) (hp : BitVec 64) (h0 h_out h1 : FullHdr)
     (vs1 : ArrVals) (R : Mem 64 → Prop) : Mem 64 → Prop :=
   Eq (h1.At hp) ⋆ array (t := i32) h0.arena vs1.arena ⋆
   array (t := i32) h0.repr vs1.repr ⋆ array (t := i8) h0.lit_mark vs1.lit_mark ⋆
   array (t := i8) h0.values vs1.values ⋆ array (t := i32) h0.work_stk1 vs1.work_stk1 ⋆
   array (t := i32) h0.tarjan_mark vs1.tarjan_mark ⋆
+  array (t := i32) h0.flags vs1.flags ⋆ array (t := i32) h0.scratch_buf vs1.scratch_buf ⋆
   ArrSet h_out raScanRest vs1 ⋆ F hp h_out ⋆ R
 
 public theorem ra_open_mem0 {F : SubstExtraFrame} (hF : SubstExtraFrameOk F)
@@ -112,11 +112,15 @@ public theorem ra_open_mem0 {F : SubstExtraFrame} (hF : SubstExtraFrameOk F)
     (congrArg FullHdrCfg.work_stk1 hfr.cfg).trans (congrArg FullHdrCfg.work_stk1 hfr0.cfg)
   have h1t : h1.tarjan_mark = h0.tarjan_mark :=
     (congrArg FullHdrCfg.tarjan_mark hfr.cfg).trans (congrArg FullHdrCfg.tarjan_mark hfr0.cfg)
+  have h1f : h1.flags = h0.flags :=
+    (congrArg FullHdrCfg.flags hfr.cfg).trans (congrArg FullHdrCfg.flags hfr0.cfg)
+  have h1s : h1.scratch_buf = h0.scratch_buf :=
+    (congrArg FullHdrCfg.scratch_buf hfr.cfg).trans (congrArg FullHdrCfg.scratch_buf hfr0.cfg)
   have hr : ArrSet h1 (substClausesArrs.filter (· ∉ raScanArrs)) vs = ArrSet h_out raScanRest vs :=
     ArrSet.congr_hdr hfr.cfg.symm
   rw [hr] at hm1
   simp only [SubstMem, raScanArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc,
-    h1a, h1r, h1l, h1v, h1w, h1t] at hm1
+    h1a, h1r, h1l, h1v, h1w, h1t, h1f, h1s] at hm1
   unfold RaScanMem0; framecalc using hm1
 
 public theorem ra_close_mem0 {F : SubstExtraFrame} (hF : SubstExtraFrameOk F)
@@ -138,11 +142,15 @@ public theorem ra_close_mem0 {F : SubstExtraFrame} (hF : SubstExtraFrameOk F)
     (congrArg FullHdrCfg.work_stk1 hfr.cfg).trans (congrArg FullHdrCfg.work_stk1 hfr0.cfg)
   have h1t : h1.tarjan_mark = h0.tarjan_mark :=
     (congrArg FullHdrCfg.tarjan_mark hfr.cfg).trans (congrArg FullHdrCfg.tarjan_mark hfr0.cfg)
+  have h1f : h1.flags = h0.flags :=
+    (congrArg FullHdrCfg.flags hfr.cfg).trans (congrArg FullHdrCfg.flags hfr0.cfg)
+  have h1s : h1.scratch_buf = h0.scratch_buf :=
+    (congrArg FullHdrCfg.scratch_buf hfr.cfg).trans (congrArg FullHdrCfg.scratch_buf hfr0.cfg)
   have hr : ArrSet h_out raScanRest vs = ArrSet h1 (substClausesArrs.filter (· ∉ raScanArrs)) vs :=
     ArrSet.congr_hdr hfr.cfg
   have hm1 : (SubstMem hp h1 raScanArrs vs ⋆ ArrSet h_out raScanRest vs ⋆ (F hp h_out ⋆ R)) m := by
     simp only [SubstMem, raScanArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc,
-      h1a, h1r, h1l, h1v, h1w, h1t]
+      h1a, h1r, h1l, h1v, h1w, h1t, h1f, h1s]
     unfold RaScanMem0 at hm; framecalc using hm
   rw [hr] at hm1
   have hm2 := substMem_merge_sub substClausesArrs_nodup (sub := raScanArrs) (by decide) (by decide)
@@ -151,11 +159,12 @@ public theorem ra_close_mem0 {F : SubstExtraFrame} (hF : SubstExtraFrameOk F)
   rw [hvs] at hm2; framecalc using hm2
 
 public theorem ra_scanRest_eq {h_out : FullHdr} {vs : ArrVals}
-    {ar rp ws1 tmk : List (BitVec 32)} {lm va : List (BitVec 8)} :
+    {ar rp ws1 tmk fl sb : List (BitVec 32)} {lm va : List (BitVec 8)} :
     ArrSet h_out raScanRest
       { vs with
         arena := ar, repr := rp, lit_mark := lm,
-        values := va, work_stk1 := ws1, tarjan_mark := tmk } =
+        values := va, work_stk1 := ws1, tarjan_mark := tmk,
+        flags := fl, scratch_buf := sb } =
     ArrSet h_out raScanRest vs :=
   ArrSet.congr_vals fun a ha => by
     simp only [raScanRest, List.mem_filter, decide_eq_true_eq] at ha
@@ -430,6 +439,8 @@ public theorem ra_arenaBlockReplace_l0 {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hrp_eq : vs'.repr = vs_out.repr) (hva : vs'.values = vs_out.values)
     (hws1_len : vs'.work_stk1.length = 2 * h_out.max_vars.toNat)
     (htmk_len : vs'.tarjan_mark.length = 2 * h_out.max_vars.toNat)
+    (hfl_len : vs'.flags.length = h_out.max_vars.toNat)
+    (hsb_len : vs'.scratch_buf.length = h_out.scratch_cap.toNat)
     (href : cref ∈ arenaClauseRefs vs_out.arena h_out.arena_len.toNat)
     (har'_len : vs'.arena.length = h_out.arena_cap.toNat)
     (hlm'_len : vs'.lit_mark.length = 2 * h_out.max_vars.toNat)
@@ -485,10 +496,15 @@ public theorem ra_arenaBlockReplace_l0 {F0 : CNF Nat} {F_cur : List (List Nat)}
             · subst hws1; exact hws1_len
             · by_cases htmk : a = .tarjan_mark
               · subst htmk; exact htmk_len
-              · have hnot : a ∉ raScanArrs := by
-                  intro hm; simp only [raScanArrs, List.mem_cons, List.not_mem_nil, or_false] at hm
-                  rcases hm with rfl | rfl | rfl | rfl | rfl | rfl <;> contradiction
-                rw [hrest a ha' hnot]; exact hlen a ha'
+              · by_cases hfl : a = .flags
+                · subst hfl; exact hfl_len
+                · by_cases hsb : a = .scratch_buf
+                  · subst hsb; exact hsb_len
+                  · have hnot : a ∉ raScanArrs := by
+                      intro hm
+                      simp only [raScanArrs, List.mem_cons, List.not_mem_nil, or_false] at hm
+                      rcases hm with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> contradiction
+                    rw [hrest a ha' hnot]; exact hlen a ha'
   have hblk_eq : ∀ r ∈ arenaClauseRefs vs_out.arena h_out.arena_len.toNat, r ≠ cref →
       ∀ i, r ≤ i → i < arenaNextOff vs_out.arena h_out.arena_len.toNat r →
         vs'.arena[i]? = vs_out.arena[i]? := fun r hr hne i hi1 hi2 => by
@@ -639,6 +655,8 @@ public theorem ra_overwriteGarb_l0 {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hrp_eq : vs'.repr = vs_out.repr) (hva : vs'.values = vs_out.values)
     (hws1_len : vs'.work_stk1.length = 2 * h_out.max_vars.toNat)
     (htmk_len : vs'.tarjan_mark.length = 2 * h_out.max_vars.toNat)
+    (hfl_len : vs'.flags.length = h_out.max_vars.toNat)
+    (hsb_len : vs'.scratch_buf.length = h_out.scratch_cap.toNat)
     (href : cref ∈ arenaClauseRefs vs_out.arena h_out.arena_len.toNat)
     (har'_len : vs'.arena.length = h_out.arena_cap.toNat)
     (hlm'_len : vs'.lit_mark.length = 2 * h_out.max_vars.toNat)
@@ -657,7 +675,8 @@ public theorem ra_overwriteGarb_l0 {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hget_c : vs_out.arena[cref]? = some (arenaHdr vs_out.arena cref) := by
     have : cref < vs_out.arena.length := by have := hb.dense.arena_len_le; omega
     unfold arenaHdr; rw [List.getElem?_eq_getElem this, Option.getD_some]
-  refine ra_arenaBlockReplace_l0 hb hlen hinv heq hrest hrp_eq hva hws1_len htmk_len href har'_len
+  refine ra_arenaBlockReplace_l0 hb hlen hinv heq hrest hrp_eq hva hws1_len htmk_len
+    hfl_len hsb_len href har'_len
     hlm'_len hlm'_zero hout ?_ (by rw [hsz']; exact ⟨hwf.2.1, Nat.le_refl _⟩) ?_ ?_ ?_
   · have h1 : ¬ (cref + 3 > h_out.arena_len.toNat) := by omega
     have h2 : ¬ (cref + 3 + (vs_out.arena[cref + 2]?.getD 0#32).toNat > h_out.arena_len.toNat) := by
@@ -684,6 +703,8 @@ public theorem ra_inPlaceShrink_l0 {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hrp_eq : vs'.repr = vs_out.repr) (hva : vs'.values = vs_out.values)
     (hws1_len : vs'.work_stk1.length = 2 * h_out.max_vars.toNat)
     (htmk_len : vs'.tarjan_mark.length = 2 * h_out.max_vars.toNat)
+    (hfl_len : vs'.flags.length = h_out.max_vars.toNat)
+    (hsb_len : vs'.scratch_buf.length = h_out.scratch_cap.toNat)
     (hcref : cref ∈ arenaClauseRefs vs_out.arena h_out.arena_len.toNat)
     (hng : arenaClauseGarb vs_out.arena cref = false)
     (hnsz3 : 3 ≤ nsz) (hnsz_le : nsz ≤ arenaClauseSize vs_out.arena cref)
@@ -738,6 +759,7 @@ public theorem ra_inPlaceShrink_l0 {F0 : CNF Nat} {F_cur : List (List Nat)}
     intro heq; rw [heq] at hlt_v; simp at hlt_v; omega
   have ⟨_, _, hlen', hinv', hrefs', _⟩ :=
     ra_arenaBlockReplace_l0 hb hlen hinv (raHdrEq_refl h_out) hrest hrp_eq hva hws1_len htmk_len
+      hfl_len hsb_len
       hcref har'_len hlm'_len hlm'_zero hout ?_ (by rw [hsz_n]; exact ⟨hnsz3, hnsz_le⟩) ?_
       (fun _ => ⟨hsrch'.1, hsz_n.symm ▸ hsrch'.2⟩) ?_
   · exact ⟨hlen', hinv', hrefs'⟩
@@ -880,6 +902,39 @@ public structure RaClear3Pure (h_out : FullHdr) (vs_out vs2 vs3 : ArrVals)
   k3_le : k3 ≤ nsz
   lm : ∀ x < 2 * h_out.max_vars.toNat, vs3.lit_mark[x]?.getD 0#8 ≠ 0#8 →
     ∃ i, k3 ≤ i ∧ i < nsz ∧ (vs3.arena[p + 3 + i]?.getD 0#32).toNat = x
+
+public theorem ra_outer_set_scratch {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h0 h_out : FullHdr} {vs0 vs_out : ArrVals} {p un : Nat} {sb' : List (BitVec 32)}
+    (ho : RaOuterPure F0 F_cur h0 h_out vs0 vs_out p un)
+    (hsb' : sb'.length = vs_out.scratch_buf.length) :
+    RaOuterPure F0 F_cur h0 h_out vs0 { vs_out with scratch_buf := sb' } p un :=
+  ⟨ho.fr, ho.hb,
+   fun a ha => by
+     cases a with
+     | scratch_buf => exact hsb'.trans (ho.len .scratch_buf (by decide))
+     | _ => exact ho.len _ ha,
+   ⟨⟨{ ho.inv.core.witness with }, ho.inv.core.cur_level_zero, ho.inv.core.arena_nodup,
+     ho.inv.core.dense_zero⟩, ho.inv.lit_mark_zero⟩,
+   denseWatchLargeOk_set_oom_congr ho.wat rfl rfl rfl rfl rfl,
+   ho.nol, ho.fuel_eq, ho.alen_eq, ho.repr_eq, ho.refs_eq, ho.un_le, ho.ustk_ok,
+   ho.p_pos, ho.gu_eq⟩
+
+public theorem ra_clear3_set_flags {h_out : FullHdr} {vs_out vs2 vs3 : ArrVals}
+    {p nsz k3 : Nat} {fl' : List (BitVec 32)}
+    (hc : RaClear3Pure h_out vs_out vs2 vs3 p nsz k3)
+    (hfl' : fl'.length = vs3.flags.length) :
+    RaClear3Pure h_out vs_out vs2 { vs3 with flags := fl' } p nsz k3 :=
+  ⟨fun a ha => by
+     cases a with
+     | flags => exact hfl'.trans (hc.len .flags (by decide))
+     | _ => exact hc.len _ ha,
+   hc.repr_eq, hc.vals_eq, hc.ws1_eq, hc.ar_eq,
+   fun a ha hnot => by
+     have hne : a ≠ .flags := fun h => hnot (h ▸ by decide)
+     have heq : ({ vs3 with flags := fl' } : ArrVals) a = vs3 a := by
+       cases a <;> first | exact False.elim (hne rfl) | rfl
+     rw [heq]; exact hc.rest_eq a ha hnot,
+   hc.k3_le, hc.lm⟩
 
 /-- Per-clause completion postcondition (feeds outer loop step `p := np, un := un'`). -/
 public structure RaDonePure (F0 : CNF Nat) (F_cur : List (List Nat))
@@ -1187,7 +1242,8 @@ public theorem ra_garb_step {F0 : CNF Nat} {F_cur : List (List Nat)}
     rw [this]; exact hc3.rest_eq a ha hnot
   obtain ⟨hfr_o4, hb4, hlen4, hinv4, hrefs4, hal4⟩ :=
     ra_overwriteGarb_l0 ho.hb ho.len ho.inv heq4 hrest4 hc3.repr_eq hc3.vals_eq
-      (hc3.len .work_stk1 (by decide)) (hc3.len .tarjan_mark (by decide)) hp_ref
+      (hc3.len .work_stk1 (by decide)) (hc3.len .tarjan_mark (by decide))
+      (hc3.len .flags (by decide)) (hc3.len .scratch_buf (by decide)) hp_ref
       (by show (vs3.arena.set _ _).length = _; rw [List.length_set, harl3]) hlml3 hlm3_zero
       (by show (vs3.arena.set _ _)[p]? = _; rw [List.getElem?_set_self hp_lt3, hhdr_eq])
       (by show (vs3.arena.set _ _)[p + 2]? = _
@@ -1427,6 +1483,7 @@ public theorem ra_shrink_done {F0 : CNF Nat} {F_cur : List (List Nat)}
       rw [har4_eq _ (by omega) (by omega) (by omega) (fun _ => by omega)]
   obtain ⟨hlen4, hinv4, hrefs4⟩ := ra_inPlaceShrink_l0 (vs' := vs4) ho.hb ho.len ho.inv hrest4
     hc3.repr_eq hc3.vals_eq (hc3.len .work_stk1 (by decide)) (hc3.len .tarjan_mark (by decide))
+    (hc3.len .flags (by decide)) (hc3.len .scratch_buf (by decide))
     hp_ref hng hnsz3 (hsz_eq ▸ hnsz_le) har4_len hlml3 hlm3_zero hhdr4 hsrch4 hsz4
     (fun j hj1 hj2 => by
       rw [← hsz_eq] at hj2; show ar4[p + 3 + j]? = _

@@ -23,7 +23,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 
-/-- Small-footprint `5`-array contract for `kissat_flush_binary_watches_range(h, keep_before)`:
+/-- Small-footprint `6`-array contract for `kissat_flush_binary_watches_range(h, keep_before)`:
 removes garbage/duplicate binary watches and large watches with `cref ≥ keep_before`. -/
 @[expose] def flushBinaryWatchesRangeSpec : Spec [i64, i64] [] :=
   fun (hp, keep_before, ()) m Q _ =>
@@ -39,9 +39,10 @@ removes garbage/duplicate binary watches and large watches with `cref ≥ keep_b
           (Arena.arenaWatchLargePairs vs.watch_stk
             (watchOff vs.watch_vec l) (watchSize vs.watch_vec l))) ∧
       (Eq (h.At hp) ⋆ ArrSet h collectFlushArrs vs ⋆ R) m ∧
-      ∀ (wvec' wstk' wsort' : List (BitVec 32)) (wlen' wu' nb' : BitVec 64) (m' : Mem 64),
+      ∀ (fl' wvec' wstk' wsort' : List (BitVec 32)) (wlen' wu' nb' : BitVec 64) (m' : Mem 64),
         let h' := collectFlushHdr h wlen' wu' nb'
-        let vs' := ((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
+        let vs' :=
+          (((vs.set .flags fl').set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
         WatchHdrBounds h' →
         ArrLensOk h' collectFlushArrs vs' →
         WatchStackLayout h'.cur_vars.toNat h'.wlen.toNat wvec' wstk' →

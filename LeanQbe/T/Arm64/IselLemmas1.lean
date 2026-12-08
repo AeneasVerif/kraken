@@ -919,28 +919,8 @@ private theorem armSetupIdxDispAddrScr_scr_eq {scrA scrB : List (Reg × BitVec 6
         rw [beq_iff_eq] at hdisp0; subst hdisp0; simp [hamt] at hva
       | some amt => simp only [hamt] at h ⊢; cases h; simp
   · have hdisp0F : (disp == 0) = false := Bool.eq_false_iff.mpr hdisp0
-    simp only [hdisp0F, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at h ⊢
-    by_cases hfit : armFitsScaledOff scale disp = true
-    · simp only [hfit, ↓reduceIte] at h ⊢
-      split at h <;> rename_i heq <;> simp only [heq] <;> cases h <;> simp
-    · have hfitF : armFitsScaledOff scale disp = false := Bool.eq_false_iff.mpr hfit
-      simp only [hfitF, Bool.false_eq_true, ↓reduceIte] at h ⊢
-      have hboth : (armMemExtendAmount scale sc).isSome = true ∧
-          ((armImm12? disp.toBitVec).isSome = true ∨
-            (armImm12? (-disp.toBitVec)).isSome = true) := by
-        dsimp only [armAddrIdxValid] at hva
-        simpa [bne, hdisp0, hfitF, Bool.and_eq_true, Bool.or_eq_true] using hva
-      obtain ⟨amt, hamt⟩ := Option.isSome_iff_exists.mp hboth.1
-      have hadd : ∃ addIns,
-          armAddSubImmI? false .W64 .X16 rb disp.toBitVec = some addIns := by
-        dsimp only [armAddSubImmI?]
-        rcases hboth.2 with h1 | h2
-        · obtain ⟨ei, hei⟩ := Option.isSome_iff_exists.mp h1; simp [hei]
-        · obtain ⟨ei, hei⟩ := Option.isSome_iff_exists.mp h2
-          cases h1 : armImm12? disp.toBitVec <;> simp [hei]
-      obtain ⟨addIns, hadd⟩ := hadd
-      simp only [hamt, hadd] at h ⊢
-      split at h <;> rename_i heq <;> simp only [heq] <;> cases h <;> simp
+    dsimp only [armAddrIdxValid] at hva
+    simp [hdisp0F] at hva
 
 theorem armStoreAddrScr_spec {fn h k scr sa t pa a c clob scrOut saOut v s post}
     (hf : armGpr.storeAddrScr? = some fn)

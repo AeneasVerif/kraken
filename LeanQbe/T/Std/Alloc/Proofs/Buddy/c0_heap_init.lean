@@ -13,7 +13,6 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Loop
 import LeanQbe.T.Logic.FrameCalc.Std.Join
-meta import LeanQbe.T.Logic.C0Step
 import Kraken.Separation
 
 /-!
@@ -43,13 +42,6 @@ private theorem bv32_sw64_mul4_i (x : BitVec 32) :
   rw [BitVec.toNat_mul, bv32_setWidth64_toNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
   have hx := x.isLt
   rw [show (4 : Nat) % 2 ^ 64 = 4 from rfl, Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
-
-private theorem bv32_sw64_mul48_i (x : BitVec 32) :
-    BitVec.setWidth 64 x * 48#64 = BitVec.ofNat 64 (48 * x.toNat) := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_mul, bv32_setWidth64_toNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
-  have hx := x.isLt
-  rw [show (48 : Nat) % 2 ^ 64 = 48 from rfl, Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
 
 private theorem bv64_and15_toNat (x : BitVec 64) : (x &&& 15#64).toNat = x.toNat % 16 := by
   rw [BitVec.toNat_and, show (15#64 : BitVec 64).toNat = 2 ^ 4 - 1 from rfl,
@@ -660,7 +652,7 @@ public theorem c0_heap_init_wp (Γ : Env)
                                       · intro _L3 k m3 hk_le hm3 ih3
                                         dsimp only [Blocks.get] at hm3 ⊢
                                         by_cases hklt : k.toNat < np
-                                        · have hmul48 := bv32_sw64_mul48_i k
+                                        · have hmul48 := bv32_sw64_mul48 k
                                           rw [init_meta_region_pop (h + 272#64) hklt hnp_max] at hm3
                                           have hm3_reg :
                                               (region (h + 272#64 +

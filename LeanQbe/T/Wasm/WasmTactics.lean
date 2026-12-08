@@ -6,6 +6,7 @@ public import LeanQbe.T.Logic.FrameCalc.C0Stepper
 public import LeanQbe.T.Logic.FrameCalc.WnfTactics
 public import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 public import LeanQbe.T.Logic.C0Grind
+public import LeanQbe.T.Logic.PeelTactics
 public meta import Lean.Elab.Tactic
 public meta import Lean.Meta.Match.MatcherApp.Basic
 public meta import LeanQbe.T.Wasm.BulkLower

@@ -5,39 +5,33 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Arisca.Proofs.Driver.D2MainBase
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.Driver0Helpers
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem
-import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
-meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
-import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.FrameCalc
-import Kraken.Separation
 
 /-!
 # Apply & Flip Helpers for `n_main` Loop (`Arisca.Proofs.Driver.D2MainHelpers`)
 
-`ar_apply` dispatch (`main_even_apply`, `main_odd_flip_apply`), 1-net flip bundle invariant
-(`flip_cur_bundle`), and `array64` store step (`wp_store_arr64_abs`).
+`ar_apply` dispatch (`main_even_apply`, `main_odd_flip_apply`) and 1-net flip bundle invariant
+(`flip_cur_bundle`).
 -/
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Driver
 
 open Std Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0Step
-open LeanQbe.T.ProofKit
-open LeanQbe.T.ProofUtil
+open LeanQbe.T.Examples.Arisca.Proofs.Lib
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.C0Grind LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca
 open LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Header
 open LeanQbe.T.Examples.Arisca.Spec.Poly
-open LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca.Proofs.Poly
 
 public theorem main_even_apply (Γ : LeanQbe.T.Env)
@@ -406,18 +400,6 @@ public theorem flip_cur_bundle {nOut : Nat} {g : Aig} {bindArr : List (BitVec 32
     simp only [List.getD_eq_getElem?_getD] at hrm0 hrm1 hrp0 hrp1
     simp [hrm0, hrm1, hrp0, hrp1]
 
-public theorem wp_store_arr64_abs {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {v : Arg Val i64} {a : Arg Val i64} {val : BitVec 64}
-    {k : Expr Val Cont rs} {base : BitVec 64} {xs : List (BitVec 64)} {idx : BitVec 64}
-    {R : Mem 64 → Prop} (hv : v.val = val) (ha : a.val = base + idx * 8)
-    (hi : idx.toNat < xs.length) (hm : (array64 base xs ⋆ R) m)
-    (hk : ∀ m', (array64 base (xs.set idx.toNat val) ⋆ R) m' → wp Γ Q X k m') :
-    wp Γ Q X (.store v a k) m := by
-  have ha' : a.val = base + BitVec.ofNat 64 (8 * idx.toNat) := by
-    rw [ha]; congr 1; apply BitVec.eq_of_toNat_eq
-    simp [BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mul_comm idx.toNat 8]
-  exact FC.Head.head_wp_store hv ha' (store_array64 val hi hm) hk
-
 public theorem main_odd_flip_apply (Γ : LeanQbe.T.Env)
     (hApply : ∀ xs m Q X, arApplySpec xs m Q X → Γ "ar_apply" [i64, i32] [.bool] xs m Q X)
     {cx aig : Val i64} {v : BitVec 32} {nl nh : BitVec 64}
@@ -640,41 +622,32 @@ public theorem main_odd_flip_apply (Γ : LeanQbe.T.Env)
       exact main_fail_collapse hb htLen hs1_eq lfl hdB hsB_s1 hixB hmB_ar hFail)
     (fun sB dB mB hdB hsB hixB hrsM hrsL hrsH hrsP hrmB hrlB hrhB
       hrm2B hrl2B hrh2B hrpB hpcB htcB htnB hptB hSlB hSortB hSigB hTotB hEvB hmB => by
-      have hmB_fl : (arCtxMem cx sB ⋆ array (t := i8) sB.flipped flL ⋆
-          (array (t := i32) sB.partner t.partnerArr ⋆
-           array (t := i32) sB.cur_rm rmF ⋆ array64 sB.cur_rl rlF ⋆
-           array64 sB.cur_rh rhF ⋆ array (t := i32) sB.cur_rp rpF ⋆
-           tMem sB dB.tm0 dB.tm1 dB.ts0 dB.tl0 dB.th0 dB.ts1 dB.tl1 dB.th1
-             dB.pool0 dB.pool1 ⋆
-           qMem sB dB.qm dB.qs dB.ql dB.qh dB.ix dB.ix2 dB.bx dB.vqOff dB.vq
-             dB.vqSkip ⋆
-           Rflip0 ⋆ bytes s0.art artBytes ⋆ bytes aig aigBytes ⋆ R)) mB := by
-        dsimp only [RcurF] at hmB
-        rw [show sF.flipped = sB.flipped by rw [hsB]] at hmB
-        exact sep_cast hmB (by ac_rfl)
-      ar_hsteps_nogrp
-      let flB := flL.set (BitVec.setWidth 64 v).toNat 1#8
-      have lflB : flB.length = t.flippedArr.length := by simp [flB, lfl]
-      have hsB_s1 : sB = { s1 with
-          pos := sB.pos, rs_n := s2.rs_n, rs_ptop := s2.rs_ptop,
-          tc := sB.tc, tn := sB.tn, pc := sB.pc, ptop := sB.ptop, qn := sB.qn,
-          ix := sB.ix, ix2 := sB.ix2, cur_rm := sB.cur_rm, cur_rl := sB.cur_rl,
-          cur_rh := sB.cur_rh, cur_rp := sB.cur_rp, cur_nr := sB.cur_nr } := by
-        rw [hsB, hsF_s1]
-      have hmB_ar := cmArena_apply_r1_repack (cx := cx) (aig := aig) (s0 := s0) (top0 := top0)
-        (aigBytes := aigBytes) (artBytes := artBytes) (t := t)
-        (flL := flL) (flB := flB) (dF := dF) (dB := dB) (R := R)
-        hsF_1 hsB (lflB.trans lfl.symm)
-        hrsM hrsL hrsH hrsP hrmB hrlB hrhB hrm2B hrl2B hrh2B hrpB
-        (by
-          have hmB_next : (array (t := i8) sB.flipped
-              (flL.set (BitVec.setWidth 64 v).toNat 1#8) ⋆ _) _ := ‹_›
-          rw [hRflip0, show sB.flipped = sF.flipped by rw [hsB]] at hmB_next
-          dsimp only [dF, flB]
-          rw [lrmF, lrpF]
-          exact sep_cast hmB_next (by ac_rfl))
-      exact hkJ sB flB dB _ lflB hdB (hrsM.trans hrsm_eq) (hrsL.trans hrsl_eq)
-        (hrsH.trans hrsh_eq) (hrsP.trans hrsp_eq) hsB_s1 hixB hpcB htcB htnB hptB
-        (by rw [show sB.pos = sF.pos by rw [hsB]]) hSlB hSortB hSigB hTotB hEvB hmB_ar)
+      dsimp only [RcurF] at hmB
+      rw [show sF.flipped = sB.flipped by rw [hsB]] at hmB
+      sym =>
+        fsteps
+        ftactic =>
+          let flB := flL.set (BitVec.setWidth 64 v).toNat 1#8
+          have lflB : flB.length = t.flippedArr.length := by simp [flB, lfl]
+          have hsB_s1 : sB = { s1 with
+              pos := sB.pos, rs_n := s2.rs_n, rs_ptop := s2.rs_ptop,
+              tc := sB.tc, tn := sB.tn, pc := sB.pc, ptop := sB.ptop, qn := sB.qn,
+              ix := sB.ix, ix2 := sB.ix2, cur_rm := sB.cur_rm, cur_rl := sB.cur_rl,
+              cur_rh := sB.cur_rh, cur_rp := sB.cur_rp, cur_nr := sB.cur_nr } := by
+            rw [hsB, hsF_s1]
+          exact hkJ sB flB dB _ lflB hdB (hrsM.trans hrsm_eq) (hrsL.trans hrsl_eq)
+            (hrsH.trans hrsh_eq) (hrsP.trans hrsp_eq) hsB_s1 hixB hpcB htcB htnB hptB
+            (by rw [show sB.pos = sF.pos by rw [hsB]]) hSlB hSortB hSigB hTotB hEvB
+            (cmArena_apply_r1_repack (cx := cx) (aig := aig) (s0 := s0) (top0 := top0)
+              (aigBytes := aigBytes) (artBytes := artBytes) (t := t)
+              (flL := flL) (flB := flB) (dF := dF) (dB := dB) (R := R)
+              hsF_1 hsB (lflB.trans lfl.symm)
+              hrsM hrsL hrsH hrsP hrmB hrlB hrhB hrm2B hrl2B hrh2B hrpB
+              (by
+                rw [hRflip0] at *
+                have hfl_eq : sB.flipped = sF.flipped := by rw [hsB]
+                dsimp only [dF, flB]
+                rw [lrmF, lrpF]
+                framecalc [-LeanQbe.T.FC.region_open, -fc_arrayPad])))
 
 end LeanQbe.T.Examples.Arisca.Proofs.Driver

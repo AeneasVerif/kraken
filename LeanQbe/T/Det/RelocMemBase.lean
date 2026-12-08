@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Det.RelocValLemmas
+import LeanQbe.T.Det.DetTactics
 import LeanQbe.T.OpsLemmas
 
 /-!
@@ -34,78 +35,17 @@ theorem ValRel.symm {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
   | scal s =>
     rcases h with ⟨rfl, hs⟩
     refine ⟨rfl, ?_⟩
-    cases s with
-    | any | range _ _ _ => cases t <;> exact hs
-    | regCap r lo =>
-      cases t with
-      | bits n =>
-        by_cases hn : n = 64
-        · subst hn
-          rcases hs with ⟨hr, hlo, hhi⟩
-          exact ⟨hr, hlo, (hsz r hr) ▸ hhi⟩
-        · cases n with
-          | zero => trivial
-          | succ m =>
-            have : ScalRel cfg ρ₂ ρ₁ (.regCap r lo) (.bits (m + 1)) v₁ = True := by
-              unfold ScalRel; split <;> simp_all
-            rw [this]; trivial
-      | bool | float _ | pair _ _ => trivial
-    | totalCap lo =>
-      cases t with
-      | bits n =>
-        by_cases hn : n = 64
-        · subst hn
-          rcases hs with ⟨hlo, hhi, hf1, hf2⟩
-          exact ⟨hlo, (totalRegionSize_eq_of_sameSize hsz) ▸ hhi, hf2, hf1⟩
-        · cases n with
-          | zero => trivial
-          | succ m =>
-            have : ScalRel cfg ρ₂ ρ₁ (.totalCap lo) (.bits (m + 1)) v₁ = True := by
-              unfold ScalRel; split <;> simp_all
-            rw [this]; trivial
-      | bool | float _ | pair _ _ => trivial
-    | invTotalCap =>
-      cases t with
-      | bits n =>
-        by_cases hn : n = 64
-        · subst hn
-          rcases hs with ⟨x, hx, hv, hf1, hf2⟩
-          exact ⟨x, (totalRegionSize_eq_of_sameSize hsz) ▸ hx, hv, hf2, hf1⟩
-        · cases n with
-          | zero => trivial
-          | succ m =>
-            have : ScalRel cfg ρ₂ ρ₁ .invTotalCap (.bits (m + 1)) v₁ = True := by
-              unfold ScalRel; split <;> simp_all
-            rw [this]; trivial
-      | bool | float _ | pair _ _ => trivial
-    | baseCap r lo =>
-      cases t with
-      | bits n =>
-        by_cases hn : n = 64
-        · subst hn
-          rcases hs with ⟨hr, hlo, hhi, hf1, hf2⟩
-          exact ⟨hr, hlo, (totalRegionSize_eq_of_sameSize hsz) ▸ hhi, hf2, hf1⟩
-        · cases n with
-          | zero => trivial
-          | succ m =>
-            have : ScalRel cfg ρ₂ ρ₁ (.baseCap r lo) (.bits (m + 1)) v₁ = True := by
-              unfold ScalRel; split <;> simp_all
-            rw [this]; trivial
-      | bool | float _ | pair _ _ => trivial
-    | invBaseCap r =>
-      cases t with
-      | bits n =>
-        by_cases hn : n = 64
-        · subst hn
-          rcases hs with ⟨hr, x, hx, hv, hf1, hf2⟩
-          exact ⟨hr, x, (totalRegionSize_eq_of_sameSize hsz) ▸ hx, hv, hf2, hf1⟩
-        · cases n with
-          | zero => trivial
-          | succ m =>
-            have : ScalRel cfg ρ₂ ρ₁ (.invBaseCap r) (.bits (m + 1)) v₁ = True := by
-              unfold ScalRel; split <;> simp_all
-            rw [this]; trivial
-      | bool | float _ | pair _ _ => trivial
+    unfold ScalRel at hs ⊢
+    split <;> ((try dsimp only at hs); try exact True.intro)
+    · exact hs
+    · exact ⟨hs.1, hs.2.1, (hsz _ hs.1) ▸ hs.2.2⟩
+    · exact ⟨hs.1, (totalRegionSize_eq_of_sameSize hsz) ▸ hs.2.1, hs.2.2.2, hs.2.2.1⟩
+    · rcases hs with ⟨x, hx, hv, hf1, hf2⟩
+      exact ⟨x, (totalRegionSize_eq_of_sameSize hsz) ▸ hx, hv, hf2, hf1⟩
+    · rcases hs with ⟨hr, hlo, hhi, hf1, hf2⟩
+      exact ⟨hr, hlo, (totalRegionSize_eq_of_sameSize hsz) ▸ hhi, hf2, hf1⟩
+    · rcases hs with ⟨hr, x, hx, hv, hf1, hf2⟩
+      exact ⟨hr, x, (totalRegionSize_eq_of_sameSize hsz) ▸ hx, hv, hf2, hf1⟩
   | ptr r bnd =>
     have ht := valRel_bits64_of_nonScal rfl h; subst ht
     cases bnd with
@@ -151,89 +91,24 @@ theorem ValRel.trans {cfg : RelocCfg} {ρ₁ ρm ρ₂ : Placement}
     ValRel cfg ρ₁ ρ₂ k t v₁ v₂ := by
   cases k with
   | scal s =>
-    rcases h1 with ⟨rfl, hs1⟩
-    rcases h2 with ⟨rfl, hs2⟩
+    rcases h1 with ⟨rfl, hs1⟩; rcases h2 with ⟨rfl, hs2⟩
     refine ⟨rfl, ?_⟩
-    cases s with
-    | any | range _ _ _ => cases t <;> exact hs1
-    | regCap r lo =>
-      cases t with
-      | bits n =>
-        by_cases hn : n = 64
-        · subst hn; exact hs1
-        · cases n with
-          | zero => trivial
-          | succ m =>
-            have : ScalRel cfg ρ₁ ρ₂ (.regCap r lo) (.bits (m + 1)) v₁ = True := by
-              unfold ScalRel; split <;> simp_all
-            rw [this]; trivial
-      | bool | float _ | pair _ _ => trivial
-    | totalCap lo =>
-      cases t with
-      | bits n =>
-        by_cases hn : n = 64
-        · subst hn; exact ⟨hs1.1, hs1.2.1, hs1.2.2.1, hs2.2.2.2⟩
-        · cases n with
-          | zero => trivial
-          | succ m =>
-            have : ScalRel cfg ρ₁ ρ₂ (.totalCap lo) (.bits (m + 1)) v₁ = True := by
-              unfold ScalRel; split <;> simp_all
-            rw [this]; trivial
-      | bool | float _ | pair _ _ => trivial
-    | invTotalCap =>
-      cases t with
-      | bits n =>
-        by_cases hn : n = 64
-        · subst hn
-          rcases hs1 with ⟨x₁, hx1, hv1, hf1, _⟩
-          rcases hs2 with ⟨x₂, hx2, hv2, _, hf2⟩
-          have htot : totalRegionSize cfg ρm < relocMaxTotalSize := hVm.totalSize
-          have htot_eq : totalRegionSize cfg ρ₁ = totalRegionSize cfg ρm :=
-            totalRegionSize_eq_of_sameSize hsz1m
-          have hmax : relocMaxTotalSize < 2 ^ 64 := by decide
-          have hxeq : x₁ = x₂ := by omega
-          subst hxeq
-          exact ⟨x₁, hx1, hv1, hf1, hf2⟩
-        · cases n with
-          | zero => trivial
-          | succ m =>
-            have : ScalRel cfg ρ₁ ρ₂ .invTotalCap (.bits (m + 1)) v₁ = True := by
-              unfold ScalRel; split <;> simp_all
-            rw [this]; trivial
-      | bool | float _ | pair _ _ => trivial
-    | baseCap r lo =>
-      cases t with
-      | bits n =>
-        by_cases hn : n = 64
-        · subst hn; exact ⟨hs1.1, hs1.2.1, hs1.2.2.1, hs1.2.2.2.1, hs2.2.2.2.2⟩
-        · cases n with
-          | zero => trivial
-          | succ m =>
-            have : ScalRel cfg ρ₁ ρ₂ (.baseCap r lo) (.bits (m + 1)) v₁ = True := by
-              unfold ScalRel; split <;> simp_all
-            rw [this]; trivial
-      | bool | float _ | pair _ _ => trivial
-    | invBaseCap r =>
-      cases t with
-      | bits n =>
-        by_cases hn : n = 64
-        · subst hn
-          rcases hs1 with ⟨hr, x₁, hx1, hv1, hf1, _⟩
-          rcases hs2 with ⟨_, x₂, hx2, hv2, _, hf2⟩
-          have htot : totalRegionSize cfg ρm < relocMaxTotalSize := hVm.totalSize
-          have htot_eq : totalRegionSize cfg ρ₁ = totalRegionSize cfg ρm :=
-            totalRegionSize_eq_of_sameSize hsz1m
-          have hmax : relocMaxTotalSize < 2 ^ 64 := by decide
-          have hxeq : x₁ = x₂ := by omega
-          subst hxeq
-          exact ⟨hr, x₁, hx1, hv1, hf1, hf2⟩
-        · cases n with
-          | zero => trivial
-          | succ m =>
-            have : ScalRel cfg ρ₁ ρ₂ (.invBaseCap r) (.bits (m + 1)) v₁ = True := by
-              unfold ScalRel; split <;> simp_all
-            rw [this]; trivial
-      | bool | float _ | pair _ _ => trivial
+    have hmax : relocMaxTotalSize < 2 ^ 64 := by decide
+    have htot : totalRegionSize cfg ρm < relocMaxTotalSize := hVm.totalSize
+    have htot_eq : totalRegionSize cfg ρ₁ = totalRegionSize cfg ρm :=
+      totalRegionSize_eq_of_sameSize hsz1m
+    unfold ScalRel at hs1 hs2 ⊢
+    split <;> ((try dsimp only at hs1 hs2); try exact True.intro)
+    · exact hs1
+    · exact hs1
+    · exact ⟨hs1.1, hs1.2.1, hs1.2.2.1, hs2.2.2.2⟩
+    · rcases hs1 with ⟨x₁, hx1, hv1, hf1, _⟩; rcases hs2 with ⟨x₂, hx2, hv2, _, hf2⟩
+      obtain rfl : x₁ = x₂ := by omega
+      exact ⟨x₁, hx1, hv1, hf1, hf2⟩
+    · exact ⟨hs1.1, hs1.2.1, hs1.2.2.1, hs1.2.2.2.1, hs2.2.2.2.2⟩
+    · rcases hs1 with ⟨hr, x₁, hx1, hv1, hf1, _⟩; rcases hs2 with ⟨_, x₂, hx2, hv2, _, hf2⟩
+      obtain rfl : x₁ = x₂ := by omega
+      exact ⟨hr, x₁, hx1, hv1, hf1, hf2⟩
   | ptr r bnd =>
     have ht := valRel_bits64_of_nonScal rfl h1; subst ht
     cases bnd with
@@ -330,6 +205,20 @@ theorem MemRel.symm {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
   fieldRanges₁ := h.fieldRanges₂
   fieldRanges₂ := h.fieldRanges₁
 
+theorem loadBytes_mapped_isSome {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
+    {m₁ m₂ : Mem 64} (hm : MemRel cfg ρ₁ ρ₂ m₁ m₂)
+    {r : RegionId} (hr : r < cfg.numRegions) {off n : Nat} (hbd : off + n ≤ ρ₁.size r)
+    {bs₁ : List UInt8} (hbs₁ : m₁.loadBytes (ρ₁.base r + BitVec.ofNat 64 off) n = some bs₁) :
+    ∃ bs₂, m₂.loadBytes (ρ₂.base r + BitVec.ofNat 64 off) n = some bs₂ := by
+  obtain ⟨hlen, hget⟩ := loadBytes_eq_some_iff.mp hbs₁
+  apply Option.isSome_iff_exists.mp
+  rw [loadBytes_isSome_iff]
+  intro i hi
+  have h1i : (m₁.get? (ρ₁.base r + BitVec.ofNat 64 (off + i))).isSome := by
+    rw [BitVec.ofNat_add, ← BitVec.add_assoc, hget i hi, List.getElem?_eq_getElem (by omega)]; rfl
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+  exact (hm.mappedEq r hr (off + i) (by omega)).mp h1i
+
 theorem MemRel.trans {cfg : RelocCfg} {ρ₁ ρm ρ₂ : Placement}
     (hVm : ValidPlacement cfg ρm)
     (hsz1m : ∀ r < cfg.numRegions, ρ₁.size r = ρm.size r)
@@ -345,33 +234,14 @@ theorem MemRel.trans {cfg : RelocCfg} {ρ₁ ρm ρ₂ : Placement}
   ptrSlots := fun r hr sd hsd q hq v₁ v₂ hl₁ hl₂ => by
     have hq_bd := StructDesc.slotKind_ne_scal_bounds hq
     have hsd_le := hVm.structSize r hr sd hsd
-    have h1b := loadVal_some_loadBytes hl₁
-    rcases h1b with ⟨bs₁, hbs₁⟩
-    have hm_some : (mm.loadBytes (ρm.base r + BitVec.ofNat 64 (8 * q)) 8).isSome := by
-      rw [loadBytes_isSome_iff]
-      intro i hi
-      have h1i : (m₁.get? (ρ₁.base r + BitVec.ofNat 64 (8 * q + i))).isSome := by
-        obtain ⟨hbs1_len, hget⟩ := loadBytes_eq_some_iff.mp hbs₁
-        have hi64 : i64.bytes = 8 := rfl
-        have heq : ρ₁.base r + BitVec.ofNat 64 (8 * q) + BitVec.ofNat 64 i =
-            ρ₁.base r + BitVec.ofNat 64 (8 * q + i) := by
-          rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-        rw [← heq, hget i hi, List.getElem?_eq_getElem (by omega)]; rfl
-      have hmi := (h1.mappedEq r hr (8 * q + i) (by rw [hsz1m r hr]; omega)).mp h1i
-      have heq2 : ρm.base r + BitVec.ofNat 64 (8 * q) + BitVec.ofNat 64 i =
-          ρm.base r + BitVec.ofNat 64 (8 * q + i) := by
-        rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-      rw [heq2]; exact hmi
-    rcases Option.isSome_iff_exists.mp hm_some with ⟨bsm, hbsm⟩
+    obtain ⟨bs₁, hbs₁⟩ := loadVal_some_loadBytes hl₁
+    obtain ⟨bsm, hbsm⟩ := loadBytes_mapped_isSome h1 hr
+      (by simp [Ty.bytes, Ty.size]; rw [hsz1m r hr]; omega) hbs₁
     let vm := BitVec.ofInt 64 (Int.ofBytes bsm)
     have hlm : loadVal mm i64 (ρm.base r + BitVec.ofNat 64 (8 * q)) = some vm :=
       loadVal_i64_of_loadBytes hbsm
     have htr : (RKind.ofCellKind (sd.slotKind q)).isTransitive = true := by
-      cases sd.slotKind q with
-      | scal => rfl
-      | ptr _ b => cases b <;> rfl
-      | ptrSlack _ _ => rfl
-      | optPtr _ _ => rfl
+      cases sd.slotKind q <;> (try cases ‹Bool›) <;> rfl
     exact ValRel.trans hVm hsz1m htr
       (h1.ptrSlots r hr sd hsd q hq v₁ vm hl₁ hlm)
       (h2.ptrSlots r hr sd hsd q hq vm v₂ hlm hl₂)
@@ -390,92 +260,19 @@ theorem relocVal_rel {cfg : RelocCfg} {ρ₁ ρ₂ ρm : Placement}
   | scal s =>
     rcases h with ⟨rfl, hs⟩
     refine ⟨rfl, ?_⟩
-    cases s with
-    | any | range _ _ _ => cases t <;> exact hs
-    | regCap r lo =>
-      cases t with
-      | bits n =>
-        by_cases hn : n = 64
-        · subst hn; exact hs
-        · cases n with
-          | zero => trivial
-          | succ m =>
-            have : ScalRel cfg ρ₁ ρm (.regCap r lo) (.bits (m + 1)) v₁ = True := by
-              unfold ScalRel; split <;> simp_all
-            rw [this]; trivial
-      | bool | float _ | pair _ _ => trivial
-    | totalCap lo =>
-      cases t with
-      | bits n =>
-        by_cases hn : n = 64
-        · subst hn
-          rcases hs with ⟨hlo, hhi, hf1, _⟩
-          refine ⟨hlo, hhi, hf1, fun r hr => ?_⟩
-          have htm := hTotm r hr
-          rw [← totalRegionSize_eq_of_sameSize hsz1m] at htm
-          have h1 : 1 < relocSlack := by decide
-          omega
-        · cases n with
-          | zero => trivial
-          | succ m =>
-            have : ScalRel cfg ρ₁ ρm (.totalCap lo) (.bits (m + 1)) v₁ = True := by
-              unfold ScalRel; split <;> simp_all
-            rw [this]; trivial
-      | bool | float _ | pair _ _ => trivial
-    | invTotalCap =>
-      cases t with
-      | bits n =>
-        by_cases hn : n = 64
-        · subst hn
-          rcases hs with ⟨x, hx, hv, hf1, _⟩
-          refine ⟨x, hx, hv, hf1, fun r hr => ?_⟩
-          have htm := hTotm r hr
-          rw [← totalRegionSize_eq_of_sameSize hsz1m] at htm
-          have h1 : 1 < relocSlack := by decide
-          omega
-        · cases n with
-          | zero => trivial
-          | succ m =>
-            have : ScalRel cfg ρ₁ ρm .invTotalCap (.bits (m + 1)) v₁ = True := by
-              unfold ScalRel; split <;> simp_all
-            rw [this]; trivial
-      | bool | float _ | pair _ _ => trivial
-    | baseCap r lo =>
-      cases t with
-      | bits n =>
-        by_cases hn : n = 64
-        · subst hn
-          rcases hs with ⟨hr, hlo, hhi, hf1, _⟩
-          refine ⟨hr, hlo, hhi, hf1, ?_⟩
-          have htm := hTotm r hr
-          rw [← totalRegionSize_eq_of_sameSize hsz1m] at htm
-          have h1 : 1 < relocSlack := by decide
-          omega
-        · cases n with
-          | zero => trivial
-          | succ m =>
-            have : ScalRel cfg ρ₁ ρm (.baseCap r lo) (.bits (m + 1)) v₁ = True := by
-              unfold ScalRel; split <;> simp_all
-            rw [this]; trivial
-      | bool | float _ | pair _ _ => trivial
-    | invBaseCap r =>
-      cases t with
-      | bits n =>
-        by_cases hn : n = 64
-        · subst hn
-          rcases hs with ⟨hr, x, hx, hv, hf1, _⟩
-          refine ⟨hr, x, hx, hv, hf1, ?_⟩
-          have htm := hTotm r hr
-          rw [← totalRegionSize_eq_of_sameSize hsz1m] at htm
-          have h1 : 1 < relocSlack := by decide
-          omega
-        · cases n with
-          | zero => trivial
-          | succ m =>
-            have : ScalRel cfg ρ₁ ρm (.invBaseCap r) (.bits (m + 1)) v₁ = True := by
-              unfold ScalRel; split <;> simp_all
-            rw [this]; trivial
-      | bool | float _ | pair _ _ => trivial
+    have h1 : 1 < relocSlack := by decide
+    have hteq := totalRegionSize_eq_of_sameSize hsz1m
+    unfold ScalRel at hs ⊢
+    split <;> ((try dsimp only at hs); try exact True.intro)
+    · exact hs
+    · exact hs
+    · exact ⟨hs.1, hs.2.1, hs.2.2.1, fun r hr => by have := hs.2.1; have := hTotm r hr; omega⟩
+    · rcases hs with ⟨x, hx, hv, hf1, _⟩
+      exact ⟨x, hx, hv, hf1, fun r hr => by have := hTotm r hr; omega⟩
+    · rcases hs with ⟨hr, hlo, hhi, hf1, _⟩
+      exact ⟨hr, hlo, hhi, hf1, by have := hTotm _ hr; omega⟩
+    · rcases hs with ⟨hr, x, hx, hv, hf1, _⟩
+      exact ⟨hr, x, hx, hv, hf1, by have := hTotm _ hr; omega⟩
   | ptr r bnd =>
     have ht := valRel_bits64_of_nonScal rfl h; subst ht
     cases bnd with
@@ -828,22 +625,8 @@ theorem relocMem_rel {cfg : RelocCfg} {ρ₁ ρ₂ ρm : Placement}
       rw [BitVec.ofInt_ofBytes_toBytes 64 8 rfl _] at hlm'
       rw [hlm'] at hlm; cases hlm
       obtain ⟨bs₁, hbs₁⟩ := loadVal_some_loadBytes hl₁
-      have h2_some : (m₂.loadBytes (ρ₂.base r + BitVec.ofNat 64 (8 * q)) 8).isSome := by
-        rw [loadBytes_isSome_iff]
-        intro i hi
-        have h1i : (m₁.get? (ρ₁.base r + BitVec.ofNat 64 (8 * q + i))).isSome := by
-          obtain ⟨hbs1_len, hget1⟩ := loadBytes_eq_some_iff.mp hbs₁
-          have hi64 : i64.bytes = 8 := rfl
-          have heq : ρ₁.base r + BitVec.ofNat 64 (8 * q) + BitVec.ofNat 64 i =
-              ρ₁.base r + BitVec.ofNat 64 (8 * q + i) := by
-            rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-          rw [← heq, hget1 i hi, List.getElem?_eq_getElem (by omega)]; rfl
-        have heq2 : ρ₂.base r + BitVec.ofNat 64 (8 * q) + BitVec.ofNat 64 i =
-            ρ₂.base r + BitVec.ofNat 64 (8 * q + i) := by
-          rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-        rw [heq2]
-        exact (hm.mappedEq r hr (8 * q + i) (by omega)).mp h1i
-      rcases Option.isSome_iff_exists.mp h2_some with ⟨bs₂, hbs₂⟩
+      obtain ⟨bs₂, hbs₂⟩ := loadBytes_mapped_isSome hm hr
+        (by simp [Ty.bytes, Ty.size]; omega) hbs₁
       let v₂ := BitVec.ofInt 64 (Int.ofBytes bs₂)
       have hl₂ : loadVal m₂ i64 (ρ₂.base r + BitVec.ofNat 64 (8 * q)) = some v₂ :=
         loadVal_i64_of_loadBytes hbs₂

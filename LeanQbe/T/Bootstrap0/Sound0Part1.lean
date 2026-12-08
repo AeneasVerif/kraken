@@ -20,9 +20,6 @@ import LeanQbe.T.Amd64.PrintAsm0Lemmas
 # Bootstrap Stage B (`Sound0Part1`): `PrintAsm0` Envelope, `Bridge0`, `Legal0`, & `Isel0`
 
 Foundations for the verified semantic soundness of `leanqbe0Compile`, explicitly tracking:
-* **Bug A guard (`singleBlockGroups`)**: every `.group bodies k` has `bodies.length ≤ 1`
-  (while `PrePass0.preStepGroup0` / `preEnqueueGroup0` on `main` already match `Rega0` block order,
-  retaining this guard keeps downstream `PrePass0` invariants uniform; also verified in tests).
 * **Bug B guard (`noNegBool`)**: no `.let1 (.un .neg .bool) _ _` appears, matching
   `x64Gpr.supportsScalarOp` (now also rejected by `Compiler0.checkOpArith0`).
 
@@ -254,21 +251,6 @@ theorem canon64_of_gprHolds {rv : BitVec 64} {t : Ty0} {v : Val (ty0ToTy t)}
     exact h.2
 
 mutual
-/-- True iff `fn.body` contains no `.group` with `≥ 2` block bodies (Bug A guard). -/
-@[expose] def TFlat0.singleBlockGroups : TFlat0 → Bool
-  | .let1 _ _ k | .let2Umulw64 _ _ k | .load _ _ k | .store _ _ _ k | .call _ _ _ _ k =>
-    k.singleBlockGroups
-  | .jnz _ t e => t.singleBlockGroups && e.singleBlockGroups
-  | .group bodies k =>
-    decide (bodies.length ≤ 1) && blocksSingleBlockGroups bodies && k.singleBlockGroups
-  | _ => true
-
-@[expose] def blocksSingleBlockGroups : List (List Ty0 × TFlat0) → Bool
-  | [] => true
-  | (_, b) :: rest => b.singleBlockGroups && blocksSingleBlockGroups rest
-end
-
-mutual
 /-- True iff `fn.body` contains no `.let1 (.un .neg .bool) _ _` (Bug B guard). -/
 @[expose] def TFlat0.noNegBool : TFlat0 → Bool
   | .let1 (.un .neg .bool) _ _ => false
@@ -285,7 +267,7 @@ end
 
 /-- Combined Stage-A soundness guard predicate on a `TFlatFn0`. -/
 @[expose] def TFlatFn0.okGuards (fn : TFlatFn0) : Bool :=
-  fn.body.singleBlockGroups && fn.body.noNegBool
+  fn.body.noNegBool
 
 /-- Operand signature for `OpCode0`. -/
 @[expose] def op0ArgTys : OpCode0 → List Ty0

@@ -11,6 +11,7 @@ import LeanQbe.T.FastInterp.SlotAlloc
 import LeanQbe.T.FastInterp.Fuse
 import LeanQbe.T.FastInterp.IrPrepass
 import LeanQbe.T.FastInterp.MemKernel
+import LeanQbe.T.FastInterp.MemKernelLin
 import LeanQbe.T.FastInterp.MemKernelLemmas
 import LeanQbe.T.Examples.LratBytesProg
 import LeanQbe.T.Examples.UnionFindProg
@@ -24,6 +25,7 @@ meta import LeanQbe.T.FastInterp.SlotAlloc
 meta import LeanQbe.T.FastInterp.Fuse
 meta import LeanQbe.T.FastInterp.IrPrepass
 meta import LeanQbe.T.FastInterp.MemKernel
+meta import LeanQbe.T.FastInterp.MemKernelLin
 meta import LeanQbe.T.FastInterp.MemKernelLemmas
 meta import LeanQbe.T.Examples.LratBytesProg
 meta import LeanQbe.T.Examples.UnionFindProg

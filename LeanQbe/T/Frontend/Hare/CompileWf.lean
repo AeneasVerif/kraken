@@ -60,7 +60,7 @@ theorem ListRel.length_eq {α β : Type} {R : α → β → Prop} :
   | [], [], .nil => rfl
   | _ :: _, _ :: _, .cons _ h => congrArg Nat.succ h.length_eq
 
-theorem ListRel.imp {α β : Type} {R S : α → β → Prop} (h : ∀ a b, R a b → S a b) :
+private theorem ListRel.imp {α β : Type} {R S : α → β → Prop} (h : ∀ a b, R a b → S a b) :
     ∀ {xs : List α} {ys : List β}, ListRel R xs ys → ListRel S xs ys
   | [], [], .nil => .nil
   | _ :: _, _ :: _, .cons hr hrs => .cons (h _ _ hr) (hrs.imp h)
@@ -70,19 +70,19 @@ theorem ListRel.imp {α β : Type} {R S : α → β → Prop} (h : ∀ a b, R a 
 section ArgRelLemmas
 variable {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
 
-theorem ContWf.weaken {G G' : Ctx V₁ V₂} {D D' : Ctx L₁ L₂} {t : HareTy}
+private theorem ContWf.weaken {G G' : Ctx V₁ V₂} {D D' : Ctx L₁ L₂} {t : HareTy}
     {k₁ : HVar V₁ t → QExpr V₁ L₁ rs} {k₂ : HVar V₂ t → QExpr V₂ L₂ rs}
     (hk : ContWf G D t k₁ k₂)
     (hG : ∀ p ∈ G, p ∈ G') (hD : ∀ p ∈ D, p ∈ D') : ContWf G' D' t k₁ k₂ :=
   fun hG' hD' hx => hk (fun _ hp => hG' _ (hG _ hp)) (fun _ hp => hD' _ (hD _ hp)) hx
 
-theorem DeferWf.weaken {G G' : Ctx V₁ V₂} {D D' : Ctx L₁ L₂}
+private theorem DeferWf.weaken {G G' : Ctx V₁ V₂} {D D' : Ctx L₁ L₂}
     {d₁ : QExpr V₁ L₁ rs → QExpr V₁ L₁ rs} {d₂ : QExpr V₂ L₂ rs → QExpr V₂ L₂ rs}
     (hd : DeferWf G D d₁ d₂)
     (hG : ∀ p ∈ G, p ∈ G') (hD : ∀ p ∈ D, p ∈ D') : DeferWf G' D' d₁ d₂ :=
   fun hG' hD' he => hd (fun _ hp => hG' _ (hG _ hp)) (fun _ hp => hD' _ (hD _ hp)) he
 
-theorem deferWfList_weaken {G G' : Ctx V₁ V₂} {D D' : Ctx L₁ L₂}
+private theorem deferWfList_weaken {G G' : Ctx V₁ V₂} {D D' : Ctx L₁ L₂}
     {ds₁ : List (QExpr V₁ L₁ rs → QExpr V₁ L₁ rs)}
     {ds₂ : List (QExpr V₂ L₂ rs → QExpr V₂ L₂ rs)}
     (hds : ListRel (DeferWf G D) ds₁ ds₂)
@@ -90,13 +90,13 @@ theorem deferWfList_weaken {G G' : Ctx V₁ V₂} {D D' : Ctx L₁ L₂}
     ListRel (DeferWf G' D') ds₁ ds₂ :=
   hds.imp (fun _ _ hd => hd.weaken hG hD)
 
-theorem trel_tupAppend {α : Type} {f g : α → Type} {R : ∀ a, f a → g a → Prop} :
+private theorem trel_tupAppend {α : Type} {f g : α → Type} {R : ∀ a, f a → g a → Prop} :
     ∀ {as bs : List α} {x₁ : Tup f as} {x₂ : Tup g as} {y₁ : Tup f bs} {y₂ : Tup g bs},
       TRel R x₁ x₂ → TRel R y₁ y₂ → TRel R (tupAppend x₁ y₁) (tupAppend x₂ y₂)
   | [], _, (), (), _, _, .nil, hy => hy
   | _ :: _, _, (_, _), (_, _), _, _, .cons hx hxs, hy => .cons hx (trel_tupAppend hxs hy)
 
-theorem trel_tupSplit {α : Type} {f g : α → Type} {R : ∀ a, f a → g a → Prop} :
+private theorem trel_tupSplit {α : Type} {f g : α → Type} {R : ∀ a, f a → g a → Prop} :
     ∀ {as bs : List α} {z₁ : Tup f (as ++ bs)} {z₂ : Tup g (as ++ bs)},
       TRel R z₁ z₂ →
       TRel R (tupSplit (as := as) (bs := bs) z₁).1 (tupSplit (as := as) (bs := bs) z₂).1 ∧
@@ -106,7 +106,7 @@ theorem trel_tupSplit {α : Type} {f g : α → Type} {R : ∀ a, f a → g a �
       let ⟨h1, h2⟩ := trel_tupSplit hrest
       ⟨.cons hx h1, h2⟩
 
-theorem trel_tupVarsToArgs {G : Ctx V₁ V₂} :
+private theorem trel_tupVarsToArgs {G : Ctx V₁ V₂} :
     ∀ {ts : List Ty} (xs₁ : Tup V₁ ts) (xs₂ : Tup V₂ ts),
       TRel (ArgRel (Tup.zip xs₁ xs₂ ++ G)) (tupVarsToArgs xs₁) (tupVarsToArgs xs₂)
   | [], (), () => .nil
@@ -115,28 +115,28 @@ theorem trel_tupVarsToArgs {G : Ctx V₁ V₂} :
         (TRel.argRel_weaken (fun _ hp => List.mem_cons_of_mem _ hp)
           (trel_tupVarsToArgs xs₁ xs₂))
 
-theorem trel_tupValsToImms {G : Ctx V₁ V₂} :
+private theorem trel_tupValsToImms {G : Ctx V₁ V₂} :
     ∀ {ts : List Ty} (vs : Tup QVal ts),
       TRel (ArgRel G) (tupValsToImms (V := V₁) vs) (tupValsToImms (V := V₂) vs)
   | [], () => .nil
   | t :: _, (v, vs) => .cons (ArgRel.imm (t := t) v) (trel_tupValsToImms vs)
 
-theorem trel_defaultArgs {G : Ctx V₁ V₂} (ts : List Ty) :
+private theorem trel_defaultArgs {G : Ctx V₁ V₂} (ts : List Ty) :
     TRel (ArgRel G) (defaultArgs (V := V₁) ts) (defaultArgs (V := V₂) ts) :=
   trel_tupValsToImms (defaultVals ts)
 
-theorem trel_constArgs {G : Ctx V₁ V₂} (t : HareTy) (v : Val t) :
+private theorem trel_constArgs {G : Ctx V₁ V₂} (t : HareTy) (v : Val t) :
     TRel (ArgRel G) (constArgs (V := V₁) t v) (constArgs (V := V₂) t v) :=
   trel_tupValsToImms (encodeVal t v)
 
-theorem trel_joinArgTup {G : Ctx V₁ V₂} :
+private theorem trel_joinArgTup {G : Ctx V₁ V₂} :
     ∀ {as : List HareTy} {xs₁ : Tup (HVar V₁) as} {xs₂ : Tup (HVar V₂) as},
       TRel (fun _ a b => TRel (ArgRel G) a b) xs₁ xs₂ →
       TRel (ArgRel G) (joinArgTup xs₁) (joinArgTup xs₂)
   | [], (), (), .nil => .nil
   | _ :: _, (_, _), (_, _), .cons hx hxs => trel_tupAppend hx (trel_joinArgTup hxs)
 
-theorem trel_splitArgTup {G : Ctx V₁ V₂} :
+private theorem trel_splitArgTup {G : Ctx V₁ V₂} :
     ∀ (as : List HareTy) {xs₁ : Tup (Arg V₁) (HareTy.toQbeTysList as)}
       {xs₂ : Tup (Arg V₂) (HareTy.toQbeTysList as)},
       TRel (ArgRel G) xs₁ xs₂ →
@@ -146,7 +146,7 @@ theorem trel_splitArgTup {G : Ctx V₁ V₂} :
       let ⟨h1, h2⟩ := trel_tupSplit (as := hd.toQbeTys) (bs := HareTy.toQbeTysList tl) h
       .cons h1 (trel_splitArgTup tl h2)
 
-theorem trel_projTupleArgs {G : Ctx V₁ V₂} :
+private theorem trel_projTupleArgs {G : Ctx V₁ V₂} :
     ∀ {ts : List HareTy} {t : HareTy} (m : Member t ts)
       {xs₁ : Tup (Arg V₁) (HareTy.toQbeTysList ts)}
       {xs₂ : Tup (Arg V₂) (HareTy.toQbeTysList ts)},
@@ -157,7 +157,7 @@ theorem trel_projTupleArgs {G : Ctx V₁ V₂} :
   | hd :: tl, _, .there m, _, _, h =>
       trel_projTupleArgs m (trel_tupSplit (as := hd.toQbeTys) (bs := HareTy.toQbeTysList tl) h).2
 
-theorem trel_projStructArgs {G : Ctx V₁ V₂} :
+private theorem trel_projStructArgs {G : Ctx V₁ V₂} :
     ∀ {fs : StructFields} {nm : String} {t : HareTy} (m : Member (nm, t) fs)
       {xs₁ : Tup (Arg V₁) (HareTy.toQbeTysFields fs)}
       {xs₂ : Tup (Arg V₂) (HareTy.toQbeTysFields fs)},
@@ -168,7 +168,7 @@ theorem trel_projStructArgs {G : Ctx V₁ V₂} :
   | (_, hd) :: tl, _, _, .there m, _, _, h =>
       trel_projStructArgs m (trel_tupSplit (as := hd.toQbeTys) (bs := HareTy.toQbeTysFields tl) h).2
 
-theorem trel_injectTaggedArgs {G : Ctx V₁ V₂} :
+private theorem trel_injectTaggedArgs {G : Ctx V₁ V₂} :
     ∀ {ts : List HareTy} {t : HareTy} (m : Member t ts)
       {x₁ : HVar V₁ t} {x₂ : HVar V₂ t},
       TRel (ArgRel G) x₁ x₂ →
@@ -180,15 +180,6 @@ theorem trel_injectTaggedArgs {G : Ctx V₁ V₂} :
   | _ :: _ :: _, _, .there m, _, _, hx =>
       .cons (ArgRel.imm (t := .bool) false)
         (trel_tupAppend (trel_defaultArgs _) (trel_injectTaggedArgs m hx))
-
-theorem trel_zip_mem {α : Type} {f g : α → Type} {R : ∀ a, f a → g a → Prop} :
-    ∀ {as : List α} {xs : Tup f as} {ys : Tup g as},
-      TRel R xs ys → ∀ p ∈ Tup.zip xs ys, R p.1 p.2.1 p.2.2
-  | [], (), (), .nil, _, hp => nomatch hp
-  | _ :: _, (_, _), (_, _), .cons hx hxs, p, hp => by
-      cases hp with
-      | head => exact hx
-      | tail _ hp' => exact trel_zip_mem hxs p hp'
 
 private theorem trel_singleton_inv {α : Type} {f g : α → Type} {R : ∀ a, f a → g a → Prop}
     {a : α} {x : Tup f [a]} {y : Tup g [a]} (h : TRel R x y) : R a x.1 y.1 := by
@@ -204,7 +195,7 @@ private theorem trel_triple_inv {α : Type} {f g : α → Type} {R : ∀ a, f a 
 
 /-! ## 3. Helper Emitter `Wf` Proofs -/
 
-theorem withJoin_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {t : HareTy}
+private theorem withJoin_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {t : HareTy}
     {k₁ : HVar V₁ t → QExpr V₁ L₁ rs} {k₂ : HVar V₂ t → QExpr V₂ L₂ rs}
     {b₁ : (HVar V₁ t → QExpr V₁ L₁ rs) → QExpr V₁ L₁ rs}
     {b₂ : (HVar V₂ t → QExpr V₂ L₂ rs) → QExpr V₂ L₂ rs}
@@ -223,7 +214,7 @@ theorem withJoin_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {t : HareTy}
         .nil)
     (fun (j₁, ()) (j₂, ()) => hb j₁ j₂)
 
-theorem withJoinUnit_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
+private theorem withJoinUnit_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
     {n₁ : QExpr V₁ L₁ rs} {n₂ : QExpr V₂ L₂ rs}
     {b₁ : QExpr V₁ L₁ rs → QExpr V₁ L₁ rs} {b₂ : QExpr V₂ L₂ rs → QExpr V₂ L₂ rs}
     (hn : LeanQbe.T.Wf G D n₁ n₂)
@@ -234,7 +225,7 @@ theorem withJoinUnit_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
     (fun _ _ => .cons (fun () () => hn.weaken_D (fun _ hp => List.mem_cons_of_mem _ hp)) .nil)
     (fun (j₁, ()) (j₂, ()) => hb j₁ j₂)
 
-theorem withJoinBool2_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
+private theorem withJoinBool2_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
     {e₁ f₁ : QExpr V₁ L₁ rs} {e₂ f₂ : QExpr V₂ L₂ rs}
     {b₁ : QExpr V₁ L₁ rs → QExpr V₁ L₁ rs → QExpr V₁ L₁ rs}
     {b₂ : QExpr V₂ L₂ rs → QExpr V₂ L₂ rs → QExpr V₂ L₂ rs}
@@ -254,11 +245,11 @@ theorem withJoinBool2_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
           .nil))
     (fun (j₁, k₁, ()) (j₂, k₂, ()) => hb j₁ k₁ j₂ k₂)
 
-theorem emitAbort_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (reason : AbortReason) :
+private theorem emitAbort_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (reason : AbortReason) :
     LeanQbe.T.Wf (rs := rs) G D (emitAbort reason) (emitAbort reason) :=
   .exit hareAbortSym (.cons (ArgRel.imm (t := qi32) reason.code) .nil)
 
-theorem emitAddOff_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {b₁ : Arg V₁ qi64} {b₂ : Arg V₂ qi64}
+private theorem emitAddOff_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {b₁ : Arg V₁ qi64} {b₂ : Arg V₂ qi64}
     (hb : ArgRel G qi64 b₁ b₂) (off : Nat)
     {k₁ : Arg V₁ qi64 → QExpr V₁ L₁ rs} {k₂ : Arg V₂ qi64 → QExpr V₂ L₂ rs}
     (hk : ∀ {G' : Ctx V₁ V₂} {a₁ a₂}, (∀ p ∈ G, p ∈ G') → ArgRel G' qi64 a₁ a₂ →
@@ -270,7 +261,7 @@ theorem emitAddOff_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {b₁ : Arg V₁ q
   · exact .let_ (.mk _ (.cons hb (.cons (ArgRel.imm (t := qi64) _) .nil))) fun (_, ()) (_, ()) =>
       hk (fun _ hp => List.mem_cons_of_mem _ hp) (.var List.mem_cons_self)
 
-theorem emitIntWidthCast_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (signed : Bool) (m n : Nat)
+private theorem emitIntWidthCast_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (signed : Bool) (m n : Nat)
     {x₁ : Arg V₁ (.bits m)} {x₂ : Arg V₂ (.bits m)} (hx : ArgRel G (.bits m) x₁ x₂)
     {k₁ : Arg V₁ (.bits n) → QExpr V₁ L₁ rs} {k₂ : Arg V₂ (.bits n) → QExpr V₂ L₂ rs}
     (hk : ∀ {G' : Ctx V₁ V₂} {r₁ r₂}, (∀ p ∈ G, p ∈ G') → ArgRel G' (.bits n) r₁ r₂ →
@@ -285,7 +276,7 @@ theorem emitIntWidthCast_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (signed : Bo
     · exact .let_ (.mk _ (.cons hx .nil)) fun (_, ()) (_, ()) =>
         hk (fun _ hp => List.mem_cons_of_mem _ hp) (.var List.mem_cons_self)
 
-theorem emitShiftRaw_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (isLeft : Bool) (lt : IntTy)
+private theorem emitShiftRaw_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (isLeft : Bool) (lt : IntTy)
     {a₁ : Arg V₁ lt.toQbeTy} {a₂ : Arg V₂ lt.toQbeTy}
     {c₁ : Arg V₁ lt.toQbeTy} {c₂ : Arg V₂ lt.toQbeTy}
     (ha : ArgRel G lt.toQbeTy a₁ a₂) (hc : ArgRel G lt.toQbeTy c₁ c₂)
@@ -296,7 +287,7 @@ theorem emitShiftRaw_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (isLeft : Bool) 
   .let_ (.mk _ (.cons ha (.cons hc .nil))) fun (_, ()) (_, ()) =>
     hk (fun _ hp => List.mem_cons_of_mem _ hp) (.var List.mem_cons_self)
 
-theorem emitShift_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (isLeft : Bool) (lt rt : IntTy)
+private theorem emitShift_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (isLeft : Bool) (lt rt : IntTy)
     {a₁ : Arg V₁ lt.toQbeTy} {a₂ : Arg V₂ lt.toQbeTy}
     {b₁ : Arg V₁ rt.toQbeTy} {b₂ : Arg V₂ rt.toQbeTy}
     (ha : ArgRel G lt.toQbeTy a₁ a₂) (hb : ArgRel G rt.toQbeTy b₁ b₂)
@@ -323,7 +314,7 @@ theorem emitShift_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (isLeft : Bool) (lt
       emitShiftRaw_wf isLeft lt (ha.weaken hG) hc fun hG2 hr =>
         hk (fun _ hp => hG2 _ (hG _ hp)) (fun _ hp => hp) (.cons hr .nil)
 
-theorem emitUnOp_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {a b : HareTy} (op : UnOp a b)
+private theorem emitUnOp_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {a b : HareTy} (op : UnOp a b)
     {x₁ : HVar V₁ a} {x₂ : HVar V₂ a} (hx : TRel (ArgRel G) x₁ x₂)
     {k₁ : HVar V₁ b → QExpr V₁ L₁ rs} {k₂ : HVar V₂ b → QExpr V₂ L₂ rs}
     (hk : ContWf G D b k₁ k₂) :
@@ -334,7 +325,7 @@ theorem emitUnOp_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {a b : HareTy} (op :
         hk (fun _ hp => List.mem_cons_of_mem _ hp) (fun _ hp => hp)
           (.cons (.var List.mem_cons_self) .nil)
 
-theorem emitBinOp_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {a b c : HareTy} (op : BinOp a b c)
+private theorem emitBinOp_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {a b c : HareTy} (op : BinOp a b c)
     {x₁ : HVar V₁ a} {x₂ : HVar V₂ a} {y₁ : HVar V₁ b} {y₂ : HVar V₂ b}
     (hx : TRel (ArgRel G) x₁ x₂) (hy : TRel (ArgRel G) y₁ y₂)
     {k₁ : HVar V₁ c → QExpr V₁ L₁ rs} {k₂ : HVar V₂ c → QExpr V₂ L₂ rs}
@@ -359,7 +350,7 @@ theorem emitBinOp_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {a b c : HareTy} (o
         hk (fun _ hp => List.mem_cons_of_mem _ hp) (fun _ hp => hp)
           (.cons (.var List.mem_cons_self) .nil)
 
-theorem emitTaggedNarrow_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} :
+private theorem emitTaggedNarrow_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} :
     ∀ {ts : List HareTy} {t : HareTy} (m : Member t ts)
       {x₁ : Tup (Arg V₁) (HareTy.toQbeTysTagged ts)}
       {x₂ : Tup (Arg V₂) (HareTy.toQbeTysTagged ts)},
@@ -380,7 +371,7 @@ theorem emitTaggedNarrow_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} :
         (emitTaggedNarrow_wf m
           (trel_tupSplit (as := hd.toQbeTys) (bs := HareTy.toQbeTysTagged (u :: ms)) hr).2 hk)
 
-theorem emitCastOp_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {a b : HareTy} (op : CastOp a b)
+private theorem emitCastOp_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {a b : HareTy} (op : CastOp a b)
     {x₁ : HVar V₁ a} {x₂ : HVar V₂ a} (hx : TRel (ArgRel G) x₁ x₂)
     {k₁ : HVar V₁ b → QExpr V₁ L₁ rs} {k₂ : HVar V₂ b → QExpr V₂ L₂ rs}
     (hk : ContWf G D b k₁ k₂) :
@@ -405,7 +396,7 @@ theorem emitCastOp_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {a b : HareTy} (op
   | _ =>
       exact hk (fun _ hp => hp) (fun _ hp => hp) hx
 
-theorem emitIsType_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} :
+private theorem emitIsType_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} :
     ∀ {ts : List HareTy} {t : HareTy} (m : Member t ts)
       {x₁ : Tup (Arg V₁) (HareTy.toQbeTysTagged ts)}
       {x₂ : Tup (Arg V₂) (HareTy.toQbeTysTagged ts)},
@@ -427,7 +418,7 @@ theorem emitIsType_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} :
             (fun _ hD hr' => .jump (hD _ List.mem_cons_self) hr'))
 
 mutual
-  theorem emitEqBranch_wf :
+  private theorem emitEqBranch_wf :
       ∀ (t : HareTy) {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
         {x₁ : HVar V₁ t} {x₂ : HVar V₂ t} (pat : Val t)
         {e₁ n₁ : QExpr V₁ L₁ rs} {e₂ n₂ : QExpr V₂ L₂ rs},
@@ -489,7 +480,7 @@ mutual
     | .tagged ms, _, _, _, _, pat, _, _, _, _, hx, he, hn =>
         emitEqBranchTagged_wf ms pat hx he hn
 
-  theorem emitEqBranchTuple_wf :
+  private theorem emitEqBranchTuple_wf :
       ∀ (ts : List HareTy) {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
         {x₁ : Tup (Arg V₁) (HareTy.toQbeTysList ts)}
         {x₂ : Tup (Arg V₂) (HareTy.toQbeTysList ts)} (pat : ValTuple ts)
@@ -507,7 +498,7 @@ mutual
             (fun hG2 => hn (fun _ hp => hG2 _ (hG _ hp))))
           hn
 
-  theorem emitEqBranchStruct_wf :
+  private theorem emitEqBranchStruct_wf :
       ∀ (fs : StructFields) {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
         {x₁ : Tup (Arg V₁) (HareTy.toQbeTysFields fs)}
         {x₂ : Tup (Arg V₂) (HareTy.toQbeTysFields fs)} (pat : ValStruct fs)
@@ -525,7 +516,7 @@ mutual
             (fun hG2 => hn (fun _ hp => hG2 _ (hG _ hp))))
           hn
 
-  theorem emitEqBranchTagged_wf :
+  private theorem emitEqBranchTagged_wf :
       ∀ (ms : List HareTy) {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
         {x₁ : Tup (Arg V₁) (HareTy.toQbeTysTagged ms)}
         {x₂ : Tup (Arg V₂) (HareTy.toQbeTysTagged ms)} (pat : ValTagged ms)
@@ -552,7 +543,7 @@ mutual
 end
 
 mutual
-  theorem emitLoadHare_wf :
+  private theorem emitLoadHare_wf :
       ∀ (t : HareTy) {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
         {a₁ : Arg V₁ qi64} {a₂ : Arg V₂ qi64}
         {k₁ : HVar V₁ t → QExpr V₁ L₁ rs} {k₂ : HVar V₂ t → QExpr V₂ L₂ rs},
@@ -609,7 +600,7 @@ mutual
               (.var List.mem_cons_self)
               (fun _ hD hr => .jump (hD _ List.mem_cons_self) hr)
 
-  theorem emitLoadTuple_wf :
+  private theorem emitLoadTuple_wf :
       ∀ (cursor : Nat) (ts : List HareTy) {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
         {a₁ : Arg V₁ qi64} {a₂ : Arg V₂ qi64}
         {k₁ : Tup (Arg V₁) (HareTy.toQbeTysList ts) → QExpr V₁ L₁ rs}
@@ -626,7 +617,7 @@ mutual
                 hk (fun _ hp => hG3 _ (hG2 _ (hG1 _ hp))) (fun _ hp => hD3 _ (hD2 _ hp))
                   (trel_tupAppend (TRel.argRel_weaken hG3 hv) hvs))
 
-  theorem emitLoadStruct_wf :
+  private theorem emitLoadStruct_wf :
       ∀ (packed : Bool) (cursor : Nat) (fs : StructFields) {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
         {a₁ : Arg V₁ qi64} {a₂ : Arg V₂ qi64}
         {k₁ : Tup (Arg V₁) (HareTy.toQbeTysFields fs) → QExpr V₁ L₁ rs}
@@ -645,7 +636,7 @@ mutual
                 hk (fun _ hp => hG3 _ (hG2 _ (hG1 _ hp))) (fun _ hp => hD3 _ (hD2 _ hp))
                   (trel_tupAppend (TRel.argRel_weaken hG3 hv) hvs))
 
-  theorem emitLoadTagged_wf :
+  private theorem emitLoadTagged_wf :
       ∀ (ms : List HareTy) {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
         {a₁ : Arg V₁ qi64} {a₂ : Arg V₂ qi64} {t₁ : Arg V₁ qi32} {t₂ : Arg V₂ qi32}
         {k₁ : Tup (Arg V₁) (HareTy.toQbeTysTagged ms) → QExpr V₁ L₁ rs}
@@ -678,7 +669,7 @@ mutual
 end
 
 mutual
-  theorem emitStoreHare_wf :
+  private theorem emitStoreHare_wf :
       ∀ (t : HareTy) {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
         {a₁ : Arg V₁ qi64} {a₂ : Arg V₂ qi64} {v₁ : HVar V₁ t} {v₂ : HVar V₂ t}
         {k₁ : QExpr V₁ L₁ rs} {k₂ : QExpr V₂ L₂ rs},
@@ -719,7 +710,7 @@ mutual
         withJoinUnit_wf (hk (fun _ hp => hp) (fun _ hp => hp)) fun _ _ =>
           emitStoreTagged_wf ms ha hv (fun _ hD => .jump (hD _ List.mem_cons_self) .nil)
 
-  theorem emitStoreTuple_wf :
+  private theorem emitStoreTuple_wf :
       ∀ (cursor : Nat) (ts : List HareTy) {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
         {a₁ : Arg V₁ qi64} {a₂ : Arg V₂ qi64}
         {v₁ : Tup (Arg V₁) (HareTy.toQbeTysList ts)}
@@ -740,7 +731,7 @@ mutual
               (fun hG3 hD3 => hk (fun _ hp => hG3 _ (hG2 _ (hG1 _ hp)))
                 (fun _ hp => hD3 _ (hD2 _ hp)))
 
-  theorem emitStoreStruct_wf :
+  private theorem emitStoreStruct_wf :
       ∀ (packed : Bool) (cursor : Nat) (fs : StructFields) {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
         {a₁ : Arg V₁ qi64} {a₂ : Arg V₂ qi64}
         {v₁ : Tup (Arg V₁) (HareTy.toQbeTysFields fs)}
@@ -762,7 +753,7 @@ mutual
               (fun hG3 hD3 => hk (fun _ hp => hG3 _ (hG2 _ (hG1 _ hp)))
                 (fun _ hp => hD3 _ (hD2 _ hp)))
 
-  theorem emitStoreTagged_wf :
+  private theorem emitStoreTagged_wf :
       ∀ (ms : List HareTy) {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
         {a₁ : Arg V₁ qi64} {a₂ : Arg V₂ qi64}
         {v₁ : Tup (Arg V₁) (HareTy.toQbeTysTagged ms)}
@@ -897,7 +888,7 @@ private theorem subsliceBody_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {elemTy 
             (.cons (.var List.mem_cons_self) .nil))))
     (emitAbort_wf .sliceOob)
 
-theorem unwindT_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} :
+private theorem unwindT_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} :
     ∀ {n : Nat}
       {ds₁ : List (QExpr V₁ L₁ rs → QExpr V₁ L₁ rs)}
       {ds₂ : List (QExpr V₂ L₂ rs → QExpr V₂ L₂ rs)},
@@ -910,7 +901,7 @@ theorem unwindT_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} :
   | _ + 1, _ :: _, _ :: _, .cons hd hds, _, _, he =>
       hd (fun _ hp => hp) (fun _ hp => hp) (unwindT_wf hds he)
 
-theorem unwindIfNeverT_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (r : HareTy)
+private theorem unwindIfNeverT_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (r : HareTy)
     {ds₁ : List (QExpr V₁ L₁ rs → QExpr V₁ L₁ rs)}
     {ds₂ : List (QExpr V₂ L₂ rs → QExpr V₂ L₂ rs)}
     (hds : ListRel (DeferWf G D) ds₁ ds₂)
@@ -1290,7 +1281,7 @@ mutual
                   (trel_tupVarsToArgs xs₁ xs₂)))
           hret
 
-  theorem compileExprList_wf :
+  private theorem compileExprList_wf :
       {retTy : HareTy} → {ts : List HareTy} →
       {Gv : VarCtx (HVar V₁) (HVar V₂)} →
       {Gl : LblCtx (HLabel L₁) (HLabel L₂)} →
@@ -1328,7 +1319,7 @@ mutual
               (hret.weaken hG1 hD1))
           hret
 
-  theorem compileExprFields_wf :
+  private theorem compileExprFields_wf :
       {retTy : HareTy} → {fs : StructFields} →
       {Gv : VarCtx (HVar V₁) (HVar V₂)} →
       {Gl : LblCtx (HLabel L₁) (HLabel L₂)} →
@@ -1365,7 +1356,7 @@ mutual
               (hret.weaken hG1 hD1))
           hret
 
-  theorem compileMatchArms_wf :
+  private theorem compileMatchArms_wf :
       {retTy resTy : HareTy} → {ts : List HareTy} →
       {Gv : VarCtx (HVar V₁) (HVar V₂)} →
       {Gl : LblCtx (HLabel L₁) (HLabel L₂)} →
@@ -1412,7 +1403,7 @@ mutual
                 hGl hGf hcds hk hret)
               (compileMatchArms_wf hr hGv hGl hGf hcds h2 hk hret)
 
-  theorem compileSwitchCases_wf :
+  private theorem compileSwitchCases_wf :
       {retTy scrutTy resTy : HareTy} →
       {Gv : VarCtx (HVar V₁) (HVar V₂)} →
       {Gl : LblCtx (HLabel L₁) (HLabel L₂)} →
@@ -1471,12 +1462,45 @@ theorem Func.toFunc_wf {as : List HareTy} {r : HareTy} {f : Func as r} (hwf : f.
   rw [List.append_nil] at hargs
   exact compileFuncBody_wf
     (hwf (HVar V₁) (HVar V₂) (HLabel L₁) (HLabel L₂) HFn HFn _ _)
-    (trel_zip_mem hargs) (fun _ hp => nomatch hp)
+    (trel_zip_all hargs) (fun _ hp => nomatch hp)
 
 /-- Every well-formed Hare `Func` compiles to a well-formed `LeanQbe.T.Fn`. -/
 theorem Func.toFn_wf {as : List HareTy} {r : HareTy} {f : Func as r} (name : Sym) (hwf : f.Wf) :
     (f.toFn name).Wf :=
   Func.toFunc_wf hwf
+
+private theorem zip_self_eq {α : Type} {f : α → Type} :
+    ∀ {xs : List α} (v : Tup f xs), ∀ p ∈ Tup.zip v v, p.2.1 = p.2.2
+  | [], (), _, hp => nomatch hp
+  | _ :: _, (_, vs), p, hp => by
+      cases hp with
+      | head => rfl
+      | tail _ hp' => exact zip_self_eq vs p hp'
+
+private theorem fnBodies_fnBody_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} :
+    ∀ {sigs : List FnSig} {Gf : FnCtx HFn HFn}
+      {bs₁ : FnBodies (HVar V₁) (HLabel L₁) HFn sigs}
+      {bs₂ : FnBodies (HVar V₂) (HLabel L₂) HFn sigs},
+      FnBodies.Wf Gf bs₁ bs₂ →
+      (∀ p ∈ Gf, p.2.1 = p.2.2) →
+      ∀ (as : List HareTy) (r : HareTy)
+        (xs₁ : Tup V₁ (HareTy.toQbeTysList as)) (xs₂ : Tup V₂ (HareTy.toQbeTysList as))
+        (idx : Nat),
+        LeanQbe.T.Wf (Tup.zip xs₁ xs₂) ([] : Ctx L₁ L₂)
+          (FnBodies.fnBody as r xs₁ idx bs₁)
+          (FnBodies.fnBody as r xs₂ idx bs₂)
+  | [], _, _, _, .nil, _, _, _, _, _, _ => .hlt
+  | (_, _) :: _, _, _, _, .cons hb _, hGf, as, r, xs₁, xs₂, 0 => by
+      dsimp only [FnBodies.fnBody]
+      split
+      · next h =>
+          rcases h with ⟨rfl, rfl⟩
+          have hargs := trel_splitArgTup _ (trel_tupVarsToArgs (G := []) xs₁ xs₂)
+          rw [List.append_nil] at hargs
+          exact compileFuncBody_wf (hb _ _) (trel_zip_all hargs) hGf
+      · exact .hlt
+  | (_, _) :: _, _, _, _, .cons _ hrest, hGf, as, r, xs₁, xs₂, idx + 1 =>
+      fnBodies_fnBody_wf hrest hGf as r xs₁ xs₂ idx
 
 private theorem module_fnBody_wf {exports : List FnSig}
     {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} :
@@ -1500,11 +1524,21 @@ private theorem module_fnBody_wf {exports : List FnSig}
             rcases h with ⟨rfl, rfl⟩
             have hargs := trel_splitArgTup _ (trel_tupVarsToArgs (G := []) xs₁ xs₂)
             rw [List.append_nil] at hargs
-            exact compileFuncBody_wf (hb _ _) (trel_zip_mem hargs) hGf
+            exact compileFuncBody_wf (hb _ _) (trel_zip_all hargs) hGf
         · exact .hlt
       · exact module_fnBody_wf (hk _ _)
           (fun p hp => by cases hp with | head => rfl | tail _ hp' => exact hGf p hp')
           as r xs₁ xs₂ i (j + 1) _
+  | _, _, _, .letMutRec names hbs hk, hGf, as, r, xs₁, xs₂, i, j, seen => by
+      dsimp only [Module.fnBody]
+      let syms := (allocGroupSyms seen names).1
+      have hGf' : ∀ p ∈ (Tup.zip syms syms ++ _), p.2.1 = p.2.2 := fun p hp => by
+        rcases List.mem_append.mp hp with h1 | h2
+        · exact zip_self_eq syms p h1
+        · exact hGf p h2
+      split
+      · exact fnBodies_fnBody_wf (hbs syms syms) hGf' as r xs₁ xs₂ _
+      · exact module_fnBody_wf (hk syms syms) hGf' as r xs₁ xs₂ i _ _
 
 /-- Every compiled function in `M.toT` is well-formed (`LeanQbe.T.Fn.Wf`). -/
 theorem ClosedModule.toT_fns_wf {exports : List FnSig} {M : ClosedModule exports} (hwf : M.Wf) :

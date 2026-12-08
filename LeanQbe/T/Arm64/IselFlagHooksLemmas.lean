@@ -257,7 +257,8 @@ theorem armBinDirFlags_wp [Host] (k : ArmBinK) (hk : k = .add ∨ k = .sub ∨ k
       s'.status.z = (res == 0#w.bits)) (fun _ _ => False) s :=
   armDirFallsTo_wp fun {_} p next jmp Q hkQ => by
     rcases hk with rfl | rfl | rfl <;> cases w <;>
-      (simp only [armBinDirFlagsI, armIselInsI, t_step_simp, Int64.toInt_zero, Int.toNat_zero,
+      (dsimp only [armBinDirFlagsI, armIselInsI]
+       simp only [t_step_simp, Int64.toInt_zero, Int.toNat_zero,
          BitVec.shiftLeft_zero, RegWidth.bits, MemWidth.bits, BitVec.setWidth_eq,
          StatusFlags.adds, StatusFlags.subs, StatusFlags.from_result, BitVec.zero];
        exact hkQ _ ⟨rfl, rfl, rfl⟩)
@@ -325,7 +326,8 @@ theorem armLogicImmFlagsDir_wp [Host] {n : Nat} (hn : n = 32 ∨ n = 64)
       s'.regs = (wr s d (res.setWidth 64)).regs ∧
       s'.dmem = s.dmem ∧
       s'.status.z = (res == 0#n)) (fun _ _ => False) s := by
-  simp only [armLogicImmFlagsDirI, Option.some.injEq] at hdir; subst hdir
+  dsimp only [armLogicImmFlagsDirI] at hdir
+  simp only [Option.some.injEq] at hdir; subst hdir
   refine armDirFallsTo_wp fun {_} p next jmp Q hkQ => by
     rcases hn with rfl | rfl <;>
       (simp only [armIselInsI, armWidthOf, t_step_simp, ConstExpr.interp!,
@@ -851,7 +853,11 @@ theorem armAluZeroOut_spec {h : Host} {k : Nat} {sig : List Ty} {w : Nat}
         armMach.mem s' = armMach.mem s) post := by
   letI := h
   dsimp only [armGpr, armAluZeroOut?, armOp] at hfl hc0
-  split at hfl; · cases hfl
+  have hw : (w == 32 || w == 64) = true := by
+    cases hw : (w == 32 || w == 64)
+    · simp only [hw, Bool.not_false, ↓reduceIte] at hfl; cases hfl
+    · rfl
+  simp only [hw, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hfl
   cases pd with
   | vec v => exact v.elim
   | gpr r => cases r with
@@ -983,23 +989,33 @@ theorem armOpScr_binFlags_spec {h : Host} {k n : Nat} {scr : List (Reg × BitVec
             exact hz.1
         | lshr _ => exact absurd rfl hbk.2
         | _ =>
-          dsimp only [armZeroExtOp] at hz
-          exact beq_iff_eq.mp (by simpa using hz)
+          exact beq_iff_eq.mp hz
       subst hn32
       exact ⟨by decide, hg.2 rfl⟩
     · simpa [tupDstGprs] using hfr
 
 
+private theorem armKeepScr_singleton {sig rs : List Ty} {code : OpCode sig rs}
+    {pas : Tup (PArg Reg Empty ArmCond) sig} (hk : armKeepScr code pas = true) :
+    rs.length = 1 := by
+  cases code with
+  | addc _ | subb _ | umulw _ | smulw _ | unpair _ _ | prefetch _ =>
+    rw [show armKeepScr _ pas = false from rfl] at hk; cases hk
+  | _ => rfl
+
 private theorem armKeepScr_dsts {sig rs : List Ty} {code : OpCode sig rs}
     {pas : Tup (PArg Reg Empty ArmCond) sig} {dsts : Tup (PDst Reg Empty ArmCond) rs}
     (hk : armKeepScr code pas = true) :
     (∃ rd, tupDstGprs dsts = [rd]) ∨ tupDstGprs dsts = [] := by
-  cases code <;> simp only [armKeepScr] at hk <;> try contradiction
-  all_goals
-    rcases dsts with ⟨d, ⟨⟩⟩
-    first
-    | (rcases d with r | v | f; exact .inl ⟨r, rfl⟩; exact v.elim; exact .inr rfl)
-    | (rcases d with r | v; exact .inl ⟨r, rfl⟩; exact v.elim)
+  have hlen := armKeepScr_singleton hk
+  rcases rs with _ | ⟨t0, _ | _⟩
+  · cases hlen
+  · rcases dsts with ⟨d, ⟨⟩⟩
+    rcases d with r | v | f
+    · exact .inl ⟨r, rfl⟩
+    · exact v.elim
+    · exact .inr rfl
+  · cases hlen
 
 private theorem armOpAddrScr_fallback {h : Host} {k : Nat} {scr : List (Reg × BitVec 64)}
     {sa : Option (ScrAddr Reg)}
@@ -1055,7 +1071,7 @@ private theorem armOpAddrScr_fallback {h : Host} {k : Nat} {scr : List (Reg × B
       code = h1 ▸ h2 ▸ (.cmp co (.bits w) .bool rfl) → False := by
     intro co w h1 h2 he; subst h1; subst h2; subst he
     rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases dsts with ⟨dst, ⟨⟩⟩
-    simp [armOpAddrScrFast?] at hfast
+    dsimp only [armOpAddrScrFast?] at hfast; cases hfast
   by_cases hk : armKeepScr code pas = true
   · simp only [hk, ↓reduceIte]
     refine (armOpScr_keep_fallsTo hk hop hdsts hscr hrel hwp).conseq
@@ -1616,7 +1632,11 @@ theorem armOpAddrScr_aluZero_spec {fn} {h : Host} {k : Nat}
   letI := h
   cases hf
   dsimp only [armGpr, armAluZeroOut?] at hfl hc0
-  split at hfl; · cases hfl
+  have hw : (w == 32 || w == 64) = true := by
+    cases hw : (w == 32 || w == 64)
+    · simp only [hw, Bool.not_false, ↓reduceIte] at hfl; cases hfl
+    · rfl
+  simp only [hw, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hfl
   cases pd with
   | vec v => exact v.elim
   | gpr r => cases r with

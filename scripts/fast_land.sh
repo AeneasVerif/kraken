@@ -158,21 +158,19 @@ if [ "$MAIN_SHA" != "$TARGET_SHA" ]; then
   else
     run_cmd git merge --ff-only "$TARGET_SHA" || exit 1
   fi
-  if [ -f "$ROOT/scripts/prune_lake_stale.py" ] && [ -d "$ROOT/.lake/build" ]; then
-    if git diff --name-only --diff-filter=D "$MAIN_SHA" "$TARGET_SHA" -- '*.lean' | grep -q .; then
-      echo "== fast_land: pruning stale .lake/build artifacts for deleted .lean module(s)"
-      if [ "$DRY_RUN" -eq 1 ]; then
-        echo "[dry-run] python3 -B $ROOT/scripts/prune_lake_stale.py --root $ROOT --apply"
-      else
-        timeout 120 python3 -B "$ROOT/scripts/prune_lake_stale.py" --root "$ROOT" --apply || {
-          echo "fast_land: prune_lake_stale.py failed (rc=$?)" >&2
-          exit 1
-        }
-      fi
-    fi
-  fi
 else
   echo "== fast_land: $LAND_BRANCH already at $TARGET_SHA"
+fi
+if [ -f "$ROOT/scripts/prune_lake_stale.py" ] && [ -d "$ROOT/.lake/build" ]; then
+  echo "== fast_land: pruning stale .lake/build artifacts"
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "[dry-run] python3 -B $ROOT/scripts/prune_lake_stale.py --root $ROOT --apply"
+  else
+    timeout 120 python3 -B "$ROOT/scripts/prune_lake_stale.py" --root "$ROOT" --apply || {
+      echo "fast_land: prune_lake_stale.py failed (rc=$?)" >&2
+      exit 1
+    }
+  fi
 fi
 
 STAGING_TREE="$(git -C "$STAGING" rev-parse 'HEAD^{tree}' 2>/dev/null || true)"
@@ -205,7 +203,11 @@ else
 fi
 
 LAND_CHECK_SCOPE="${CHECK_SCOPE:-auto}"
-echo "== fast_land: running scripts/check.sh (CHECK_SCOPE=$LAND_CHECK_SCOPE, CHECK_BASE=$MAIN_SHA)"
+RESOLVED_LAND_SCOPE="$LAND_CHECK_SCOPE"
+if [ "$LAND_CHECK_SCOPE" = "auto" ] || [ "$LAND_CHECK_SCOPE" = "rdeps" ]; then
+  RESOLVED_LAND_SCOPE="$(CHECK_BASE="$MAIN_SHA" CHECK_SCOPE="$LAND_CHECK_SCOPE" ./scripts/check.sh --print-scope 2>/dev/null || echo "$LAND_CHECK_SCOPE")"
+fi
+echo "== fast_land: running scripts/check.sh (CHECK_SCOPE=$LAND_CHECK_SCOPE, resolved=$RESOLVED_LAND_SCOPE, CHECK_BASE=$MAIN_SHA)"
 if [ "$DRY_RUN" -eq 1 ]; then
   echo "[dry-run] CHECK_BASE=$MAIN_SHA CHECK_SCOPE=$LAND_CHECK_SCOPE timeout $CHECK_TIMEOUT ./scripts/check.sh"
 else
@@ -280,11 +282,70 @@ fi
 
 echo "== fast_land: running ${#cmds[@]} selected runtime suite(s) in parallel (logs in $LOG_DIR): ${cmds[*]}"
 
+suite_can_skip_build() {
+  local suite="$1"
+  [ "$suite" = "./test/kissat/run.sh" ] && return 0
+  case "$RESOLVED_LAND_SCOPE" in
+    full)
+      return 0
+      ;;
+    x64)
+      case "$suite" in
+        "./test/run.sh"|"./test/t_qbe/run.sh") return 0 ;;
+      esac
+      ;;
+    arm64)
+      case "$suite" in
+        "./test/arm64/run.sh"|"./test/t_qbe/run.sh") return 0 ;;
+      esac
+      ;;
+    rdeps)
+      case "$suite" in
+        "./test/run.sh")
+          [ -x "$ROOT/.lake/build/bin/leanqbe" ] && return 0 ;;
+        "./test/arm64/run.sh")
+          [ -x "$ROOT/.lake/build/bin/leanqbe-arm64" ] && return 0 ;;
+        "./test/t_qbe/run.sh")
+          [ -f "$ROOT/.lake/build/lib/lean/LeanQbe/T/Examples/Programs.olean" ] \
+            && [ -f "$ROOT/.lake/build/lib/lean/LeanQbe/T/PrintQbe.olean" ] && return 0 ;;
+        "./test/c/run.sh")
+          [ -x "$ROOT/.lake/build/bin/leanqbe" ] \
+            && [ -f "$ROOT/.lake/build/lib/lean/LeanQbe/T/PrintC.olean" ] \
+            && [ -f "$ROOT/.lake/build/lib/lean/LeanQbe/T/Driver.olean" ] \
+            && [ -f "$ROOT/.lake/build/lib/lean/LeanQbeTest/T/PrintCTest.olean" ] && return 0 ;;
+        "./test/c0/run.sh")
+          [ -f "$ROOT/.lake/build/lib/lean/LeanQbe/T/Frontend/C0.olean" ] \
+            && [ -f "$ROOT/.lake/build/lib/lean/LeanQbe/T/PrintC.olean" ] \
+            && [ -f "$ROOT/.lake/build/lib/lean/LeanQbeTest/T/C0Test.olean" ] && return 0 ;;
+        "./test/c0/run_fuzz_ubsan.sh")
+          [ -f "$ROOT/.lake/build/lib/lean/LeanQbe/T/PrintC.olean" ] \
+            && [ -f "$ROOT/.lake/build/lib/lean/LeanQbe/T/Frontend/C0.olean" ] \
+            && [ -f "$ROOT/.lake/build/lib/lean/LeanQbeTest/T/C0Test.olean" ] \
+            && [ -f "$ROOT/.lake/build/lib/lean/LeanQbeTest/T/PrintCTest.olean" ] \
+            && [ -f "$ROOT/.lake/build/lib/lean/LeanQbeTest/T/KissatC0Test.olean" ] \
+            && [ -f "$ROOT/.lake/build/lib/lean/LeanQbeTest/T/XedSpecD0Test.olean" ] \
+            && [ -f "$ROOT/.lake/build/lib/lean/LeanQbeTest/T/XedDbD1Test.olean" ] && return 0 ;;
+        "./test/cpp/run.sh")
+          [ -f "$ROOT/.lake/build/lib/lean/LeanQbe/T/PrintCpp.olean" ] \
+            && [ -f "$ROOT/.lake/build/lib/lean/LeanQbeTest/T/PrintCppTest.olean" ] && return 0 ;;
+        "./test/t_lrat/run.sh")
+          [ -f "$ROOT/.lake/build/lib/lean/LeanQbe/T/Examples/LratBytesLemmas.olean" ] \
+            && [ -f "$ROOT/.lake/build/lib/lean/LeanQbeTest/T/LratBytesTest.olean" ] && return 0 ;;
+        "./test/compiler/run.sh")
+          [ -f "$ROOT/.lake/build/lib/lean/LeanQbeTest/T/IRFuzzCli.olean" ] \
+            && [ -f "$ROOT/.lake/build/lib/lean/LeanQbeTest/T/IRFuzzX64Test.olean" ] \
+            && [ -f "$ROOT/.lake/build/lib/lean/LeanQbeTest/T/IRFuzzArm64Test.olean" ] && return 0 ;;
+      esac
+      ;;
+  esac
+  return 1
+}
+
 pids=()
 for i in "${!cmds[@]}"; do
   c="${cmds[$i]}"
   read -ra argv <<<"$c"
-  if [ "$LAND_CHECK_SCOPE" = "full" ]; then
+  if suite_can_skip_build "$c"; then
     SKIP_BUILD=1 timeout "$TEST_TIMEOUT" "${argv[@]}" >"$LOG_DIR/suite_${i}.log" 2>&1 &
   else
     timeout "$TEST_TIMEOUT" "${argv[@]}" >"$LOG_DIR/suite_${i}.log" 2>&1 &

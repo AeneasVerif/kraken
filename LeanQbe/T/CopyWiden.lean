@@ -62,8 +62,8 @@ structure CopyWidenConfig where
 
 namespace CopyWiden
 
-open TFlatShiftKit (shiftArgAbove tArgShift shiftTupAbove)
-open ZeroPeel (isTotalPureOp zpSize allIdxPairs)
+open TFlatShiftKit (shiftArgAbove tArgShift shiftTupAbove shiftTFlat)
+open ZeroPeel (isTotalPureOp zpSize zpJumps allIdxPairs letBindTup unshiftLabelsTFlat)
 
 /-! ## 1. Loop-IV Shape & Copy-Stream Specifications -/
 
@@ -723,7 +723,222 @@ at the single wide-entry leaf and entering the inner `.group`. -/
             (.jump (ts := ivSig w isTwo) 0 (shiftTupAbove 0 3 initArgs)))))
       (.jump (ts := ivSig w isTwo) 0 (shiftTupAbove 0 1 initArgs)))
 
-/-! ## 5. Single-Node Rule & Bottom-Up `TFlat` Pass -/
+/-! ## 5. Constant-Fill `v4i32` (`movups`) Vectorization (`widenFillVec16Single`) -/
+
+/-- Specification of a single-IV loop body performing `2 * halfN` (`halfN ≥ 2`) contiguous
+`i64` constant-fill stores followed by `i' = i + step; jump 0 i'`. -/
+structure FillVec16Spec where
+  w : Nat
+  hdrDepth : Nat
+  preDepth : Nat
+  ptrIdx : Nat
+  fill64 : BitVec 64
+  halfN : Nat
+  iIdx : Nat
+  step : BitVec w
+
+/-- Match `op` as `add i64 (.var targetIdx) (.imm targetOff)` (in either operand order). -/
+@[expose] def matchAddImm64 (targetIdx : Nat) (targetOff : BitVec 64) {ts : List Ty}
+    (op : Op K ts) : Bool :=
+  let ⟨code, args⟩ := op
+  match code, args with
+  | .add t, args =>
+    if h : t = i64 then
+      let (a, b, ()) := h ▸ args
+      match a, b with
+      | .var p, .imm off => p == targetIdx && off == targetOff
+      | .imm off, .var p => p == targetIdx && off == targetOff
+      | _, _ => false
+    else false
+  | _, _ => false
+
+/-- Match `let i' = add (.bits w) (.var iIdx) (.imm step); jump 0 (.var 0)` (either add order). -/
+@[expose] def matchStepTail (w : Nat) {rs : List Ty} : TFlat rs → Option (Nat × BitVec w)
+  | .let_ (ts := [t1]) op (.jump (ts := [t3]) 0 (a3, ())) =>
+    if t1 == .bits w && t3 == .bits w then
+      match a3 with
+      | .var 0 =>
+        let ⟨code, args⟩ := op
+        match code, args with
+        | .add t, args =>
+          if ht : t = .bits w then
+            let (a, b, ()) := ht ▸ args
+            match a, b with
+            | .var iIdx, .imm step => some (iIdx, step)
+            | .imm step, .var iIdx => some (iIdx, step)
+            | _, _ => none
+          else none
+        | _, _ => none
+      | _ => none
+    else none
+  | _ => none
+
+/-- Match `2 * halfN - 1` (`2 ≤ halfN ≤ 32`) contiguous `i64` constant stores at offsets
+`8, 16, ..., 8 * (2 * halfN - 1)` from `ptrIdx`, followed by `matchStepTail w`. -/
+@[expose] def matchContigI64Stores (w : Nat) (fill64 : BitVec 64) (ptrIdx : Nat) (k : Nat)
+    {rs : List Ty} : TFlat rs → Option (Nat × Nat × BitVec w)
+  | .let_ op (.store (t := t) v a rest) =>
+    if ht : t = i64 then
+      match ht ▸ v, a with
+      | .imm c, .var 0 =>
+        if k < 64 && matchAddImm64 (ptrIdx + (k - 1)) (BitVec.ofNat 64 (8 * k)) op &&
+            c == fill64 then
+          matchContigI64Stores w fill64 ptrIdx (k + 1) rest
+        else none
+      | _, _ => none
+    else none
+  | tf =>
+    if 4 ≤ k && k % 2 == 0 then
+      (matchStepTail w tf).map fun (iIdx, step) => (k / 2, iIdx, step)
+    else none
+
+/-- Match the pure prefix + contiguous `i64` fill store chain inside the loop's true arm. -/
+@[expose] def matchFillVec16Prefix (w hdrDepth preDepth : Nat) {rs : List Ty} :
+    TFlat rs → Option FillVec16Spec
+  | .let_ (ts := ts) op k =>
+    if isTotalPureOp op.code then matchFillVec16Prefix w hdrDepth (preDepth + ts.length) k
+    else none
+  | .store (t := t) v a rest =>
+    if ht : t = i64 then
+      match ht ▸ v, a with
+      | .imm fill64, .var ptrIdx =>
+        if ptrIdx < 1 + hdrDepth + preDepth then
+          match matchContigI64Stores w fill64 ptrIdx 1 rest with
+          | some (halfN, iIdx, step) =>
+            let nTemps := 2 * halfN - 1
+            if nTemps ≤ iIdx && iIdx < nTemps + preDepth + hdrDepth + 1 then
+              some { w, hdrDepth, preDepth, ptrIdx, fill64, halfN, iIdx, step }
+            else none
+          | none => none
+        else none
+      | _, _ => none
+    else none
+  | _ => none
+
+mutual
+/-- True iff `tf` contains no `.call` or `.exit` nodes. -/
+@[expose] def noCallsBool {rs : List Ty} : TFlat rs → Bool
+  | .let_ _ k | .load _ _ k | .store _ _ k => noCallsBool k
+  | .jnz _ t e => noCallsBool t && noCallsBool e
+  | .jump _ _ | .ret _ | .hlt => true
+  | .call .. | .exit .. => false
+  | .group bs k => noCallsBoolB bs && noCallsBool k
+
+/-- Block-list companion of `noCallsBool`. -/
+@[expose] def noCallsBoolB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Bool
+  | _, .nil => true
+  | _, .cons b bs => noCallsBool b && noCallsBoolB bs
+end
+
+/-- Match a single-IV (`w ∈ {32, 64}`) loop body consisting of pure header ops, a `.jnz` whose
+false arm has `zpJumps 0 e == 0` and `noCallsBool e`, and a `matchFillVec16Prefix` true arm. -/
+@[expose] def matchFillVec16Header (w hdrDepth : Nat) {rs : List Ty} :
+    TFlat rs → Option FillVec16Spec
+  | .let_ (ts := ts) op k =>
+    if isTotalPureOp op.code then matchFillVec16Header w (hdrDepth + ts.length) k
+    else none
+  | .jnz _ t e =>
+    if zpJumps 0 e == 0 && noCallsBool e then matchFillVec16Prefix w hdrDepth 0 t else none
+  | _ => none
+
+/-- Emit remaining `r` `v4i32` stores at offsets `16 * m, 16 * (m + 1), ...` from `ptr0`,
+reading the seeded `v4i32` constant from `vfill0 + m`, then continuing with `tail`. -/
+@[expose] def mkV4i32StoreChainGo {rs : List Ty} (vfill0 ptr0 : Nat) :
+    Nat → Nat → TFlat rs → TFlat rs
+  | _, 0, tail => tail
+  | m, r + 1, tail =>
+    .let_ (op2 (.add i64) (.var (ptr0 + (m - 1))) (.imm (BitVec.ofNat 64 (16 * m))))
+      (.store (t := v4i32) (.var (vfill0 + m)) (.var 0)
+        (mkV4i32StoreChainGo vfill0 ptr0 (m + 1) r tail))
+
+/-- Emit `halfN` contiguous `v4i32` stores from `vfill0` to `ptr0 + {0, 16, ...}`, then `tail`. -/
+@[expose] def mkV4i32StoreChain {rs : List Ty} (vfill0 ptr0 : Nat) :
+    Nat → TFlat rs → TFlat rs
+  | 0, _ => .hlt
+  | r + 1, tail =>
+    .store (t := v4i32) (.var vfill0) (.var ptr0) (mkV4i32StoreChainGo vfill0 ptr0 1 r tail)
+
+/-- Rewrite the true-arm prefix of a matched constant-fill loop body, shifting outer variables
+above `cut` by `extraDepth` and replacing the `2 * halfN` `i64` stores with `halfN` `v4i32`
+stores of `vfill` (at index `cut` right before the store chain). -/
+@[expose] def buildFillVec16Prefix (sp : FillVec16Spec) (extraDepth : Nat) {rs : List Ty} :
+    Nat → TFlat rs → TFlat rs
+  | cut, .let_ (ts := ts) op k =>
+    .let_ ⟨op.code, shiftTupAbove cut extraDepth op.args⟩
+      (buildFillVec16Prefix sp extraDepth (cut + ts.length) k)
+  | cut, _ =>
+    let tail : TFlat rs :=
+      .let_ (op2 (.add (.bits sp.w)) (.var (sp.iIdx - sp.halfN)) (.imm sp.step))
+        (.jump (ts := [.bits sp.w]) 0 (.var 0, ()))
+    mkV4i32StoreChain cut sp.ptrIdx sp.halfN tail
+
+/-- Rewrite a matched constant-fill loop body into its `v4i32`-store counterpart (`vfill` sits
+at index `1` at block entry, i.e., top of enclosing scope after the 16B seed). -/
+@[expose] def buildFillVec16Body (sp : FillVec16Spec) (extraDepth : Nat) {rs : List Ty} :
+    Nat → TFlat rs → TFlat rs
+  | cut, .let_ (ts := ts) op k =>
+    .let_ ⟨op.code, shiftTupAbove cut extraDepth op.args⟩
+      (buildFillVec16Body sp extraDepth (cut + ts.length) k)
+  | cut, .jnz c t e =>
+    .jnz (shiftArgAbove cut extraDepth c)
+      (buildFillVec16Prefix sp extraDepth cut t)
+      (shiftTFlat cut extraDepth e)
+  | _, _ => .hlt
+
+/-- Build the true arm of the 1st-iteration entry seed: runs the pure prefix, writes `fill64` to
+`ptr0` and `ptr0 + 8`, loads `vfill : v4i32` from `ptr0` (SSE2 `movups`), and enters the
+`v4i32` loop `.group`. -/
+@[expose] def buildFillVec16EntryPrefix {rs : List Ty} (sp : FillVec16Spec)
+    (initArg : Arg K (.bits sp.w)) (vecBody : TFlat rs) (extraDepth : Nat) :
+    TFlat rs → TFlat rs
+  | .let_ op k =>
+    .let_ op (buildFillVec16EntryPrefix sp initArg vecBody extraDepth k)
+  | _ =>
+    .store (t := i64) (.imm sp.fill64) (.var sp.ptrIdx)
+      (.let_ (op2 (.add i64) (.var sp.ptrIdx) (.imm 8#64))
+        (.store (t := i64) (.imm sp.fill64) (.var 0)
+          (.load v4i32 (.var (sp.ptrIdx + 1))
+            (.group (sig := [[.bits sp.w]]) (.cons vecBody .nil)
+              (.jump (ts := [.bits sp.w]) 0 (tArgShift extraDepth initArg, ()))))))
+
+/-- Build the peeled entry check + 16B `v4i32` seed + `v4i32` loop `.group` for a matched
+constant-fill loop. -/
+@[expose] def buildFillVec16Entry {rs : List Ty} (sp : FillVec16Spec)
+    (initArg : Arg K (.bits sp.w)) (vecBody : TFlat rs) (extraDepth : Nat) :
+    TFlat rs → TFlat rs
+  | .let_ op k => .let_ op (buildFillVec16Entry sp initArg vecBody extraDepth k)
+  | .jnz c t e =>
+    .jnz c (buildFillVec16EntryPrefix sp initArg vecBody extraDepth t) (unshiftLabelsTFlat 0 e)
+  | _ => .hlt
+
+/-- Upgrade a single-IV loop performing `2 * halfN` (`4 ≤ 2 * halfN ≤ 64`) contiguous `i64`
+constant-fill stores into `halfN` `v4i32` (`movups`) stores seeded from the first 16 written
+bytes, gated on `cfg.useVec16 = true`. -/
+@[expose] def widenFillVec16Single (cfg : CopyWidenConfig) {rs : List Ty} (ts0 : List Ty)
+    (body k : TFlat rs) : Option (TFlat rs) :=
+  if !cfg.useVec16 then none
+  else
+    match ts0, k with
+    | [.bits w], .jump (ts := [.bits w']) 0 (initArg, ()) =>
+      if h : (w == 32 || w == 64) && w' == w then
+        have hw : w' = w := beq_iff_eq.mp (Bool.and_eq_true _ _ |>.mp h |>.2)
+        let initArg' : Arg K (.bits w) := hw ▸ initArg
+        match matchFillVec16Header w 0 body with
+        | some sp =>
+          if hsp : sp.w = w then
+            let sp' : FillVec16Spec :=
+              { w := w, hdrDepth := sp.hdrDepth, preDepth := sp.preDepth, ptrIdx := sp.ptrIdx,
+                fill64 := sp.fill64, halfN := sp.halfN, iIdx := sp.iIdx, step := hsp ▸ sp.step }
+            let extraDepth := 1 + sp'.hdrDepth + sp'.preDepth + 2
+            let vecBody := buildFillVec16Body sp' extraDepth 1 body
+            some (letBindTup (ts := [.bits w]) (initArg', ()) 0
+              (buildFillVec16Entry sp' initArg' vecBody extraDepth body))
+          else none
+        | none => none
+      else none
+    | _, _ => none
+
+/-! ## 6. Single-Node Rule & Bottom-Up `TFlat` Pass -/
 
 /-- Attempt multi-IV counted copy-loop widening on a single-block group `(body, k)`. -/
 @[expose] def widenCopySingle (cfg : CopyWidenConfig) {rs : List Ty} (ts0 : List Ty)
@@ -764,7 +979,7 @@ at the single wide-entry leaf and entering the inner `.group`. -/
   | _, _ => none
 
 mutual
-/-- Bottom-up multi-IV counted copy-loop widening rewrite on `TFlat rs`. -/
+/-- Bottom-up multi-IV counted copy-loop widening & `v4i32` fill-loop vectorization on `TFlat`. -/
 @[expose] def copyWidenTF (cfg : CopyWidenConfig) {rs : List Ty} : TFlat rs → TFlat rs
   | .let_ op k => .let_ op (copyWidenTF cfg k)
   | .load t a k => .load t a (copyWidenTF cfg k)
@@ -782,7 +997,10 @@ mutual
     | [ts0], .cons body .nil =>
       match widenCopySingle cfg ts0 body k' with
       | some g => g
-      | none => .group (sig := [ts0]) (.cons body .nil) k'
+      | none =>
+        match widenFillVec16Single cfg ts0 body k' with
+        | some g => g
+        | none => .group (sig := [ts0]) (.cons body .nil) k'
     | _, _ => .group bs' k'
 
 /-- Block-list companion of `copyWidenTF`. -/

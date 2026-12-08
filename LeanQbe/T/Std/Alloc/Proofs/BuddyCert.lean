@@ -17,6 +17,7 @@ import LeanQbe.T.Std.Alloc.Proofs.Buddy.c0_heap_init
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Logic.MemLemmas
+meta import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
 
 /-!

@@ -811,12 +811,23 @@ public theorem primReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
 
 public theorem outOfBounds_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     (hvar : ∀ v ∈ rf.ctx.vars, VarInv v rf σ.objs)
+    (hwf_objs : ∀ o ∈ σ.objs, o.Wf)
     {as : List LcArg} {pvs : List PVal} {ws : List Word}
     (hwf : perceusPrimWf "outOfBounds._redArg" as.length = true)
     (hargswf : perceusPrimArgsWf rf.ctx "outOfBounds._redArg" as = true)
     (hlive : ∀ a ∈ as, a = .erased ∨ ∃ z v, a = .var z ∧ rf.ctx.get? z = some v ∧ v.isLive = true)
     (_hpvs : rf.envP.evalArgs as = some pvs) (hws : rf.envH.evalArgsOwn as = some ws)
-    {K : HPost} {X : HXPost} (hx : X panicOobCode σ) :
+    {K : HPost} {X : HXPost}
+    (hk : match ws with
+      | [w] =>
+        match w.toBV64? with
+        | some v =>
+          let objs' :=
+            if v = 0#64 ∨ (v &&& 1#64) ≠ 0#64 then σ.objs
+            else σ.objs.map fun o => if o.addr = v then o.withRc (incRcVal o.rc) else o
+          K w { σ with objs := objs' }
+        | none => False
+      | _ => False) :
     HPrim.wp rt "outOfBounds._redArg" ws K X σ := by
   have hlen : as.length = 1 := by
     have h := hwf; revert h; rcases as with _ | ⟨_, _ | _⟩ <;>
@@ -827,9 +838,12 @@ public theorem outOfBounds_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
   | none => simp [h1h] at hws
   | some wa =>
     simp only [h1h, Option.some.injEq] at hws; subst hws
-    have hbv : wa.toBV64?.isSome = true := by
+    have hobj : ∃ bv, wa = Word.i64 bv ∧
+        (bv = 0#64 ∨ (bv &&& 1#64) ≠ 0#64 ∨ ∃ o ∈ σ.objs, o.addr = bv ∧ o.Wf) := by
       cases a with
-      | erased => simp only [HValEnv.evalArgOwn] at h1h; cases h1h; rfl
+      | erased =>
+        simp only [HValEnv.evalArgOwn] at h1h; cases h1h
+        exact ⟨1#64, rfl, Or.inr (Or.inl (by decide))⟩
       | var z =>
         cases hgz : rf.ctx.get? z with
         | none => simp [perceusPrimArgsWf, splitDot, splitDot.go, uintWidth?, hgz] at hargswf
@@ -840,14 +854,21 @@ public theorem outOfBounds_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
             rcases hlive (.var z) List.mem_cons_self with h | ⟨z', v', hq, hg', hl'⟩
             · cases h
             · cases hq; rw [hgz] at hg'; cases hg'; exact hl'
-          obtain ⟨_, w', _, heh', hrep', _⟩ := hvar vz (RcCtx.get?_mem hgz).1 hzl
+          obtain ⟨pv, w', _, heh', hrep', _⟩ := hvar vz (RcCtx.get?_mem hgz).1 hzl
           rw [(RcCtx.get?_mem hgz).2] at heh'
           simp only [HValEnv.evalArgOwn, heh'] at h1h; cases h1h
           unfold ValRep at hrep'
           simp only [hnsf, Bool.false_eq_true, ↓reduceIte] at hrep'
-          rcases hrep' with ⟨bv, rfl, _⟩; rfl
+          rcases hrep' with ⟨bv, rfl, hobjRep, _⟩
+          refine ⟨bv, rfl, ?_⟩
+          by_cases hev : (bv &&& 1#64) = 0#64
+          · obtain ⟨o, ho, hoa⟩ := objRep_even_mem hobjRep hev
+            exact Or.inr (Or.inr ⟨o, ho, hoa, hwf_objs o ho⟩)
+          · exact Or.inr (Or.inl hev)
+    rcases hobj with ⟨bv, rfl, hbv_ok⟩
     have hsd : splitDot "outOfBounds._redArg" = ["outOfBounds", "_redArg"] := by decide
-    simp only [HPrim.wp, hsd, hbv, ↓reduceIte]; exact hx
+    simp only [HPrim.wp, hsd, Word.toBV64?] at hk ⊢
+    exact ⟨hbv_ok, hk⟩
 
 public theorem primP_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     (hvar : ∀ v ∈ rf.ctx.vars, VarInv v rf σ.objs)

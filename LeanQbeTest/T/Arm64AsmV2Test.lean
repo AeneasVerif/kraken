@@ -8,6 +8,7 @@ import LeanQbe.T.Arm64.AsmV2.SoundCore
 import LeanQbe.T.Arm64.AsmV2.Sound
 import LeanQbe.T.Arm64.Isa
 import LeanQbe.T.Arm64.PrintAlign
+import LeanQbe.T.Asm.Elf64
 import LeanQbe.T.Driver
 import LeanQbe.T.Examples.Programs
 import LeanQbe.T.Examples.LratBytesProg
@@ -21,6 +22,7 @@ meta import LeanQbe.T.Arm64.AsmV2.SoundCore
 meta import LeanQbe.T.Arm64.AsmV2.Sound
 meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.PrintAlign
+meta import LeanQbe.T.Asm.Elf64
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Examples.Programs
 meta import LeanQbe.T.Examples.LratBytesProg
@@ -34,15 +36,16 @@ meta import LeanQbeTest.T.Common.AxiomAudit
 Verifies:
 1. Constructive `<= std3` (0 `bv_decide`, 0 `native_decide`, 0 `sorry`) theorem witnesses:
    - End-to-end `assembleArm64_sound` (with arbitrary `RelaxChoices`),
-   - Official Arm `ISA_A64_xml` table pairwise disjointness (148 rows across 17 groups),
+   - Official Arm `ISA_A64_xml` table pairwise disjointness (173 rows across 19 groups),
    - All 5 documented Arm64 traps (`TBZ` width erasure, `LDRB` `S=1`, `.W32` negative logical
      bitmask `DecodeBitMasks`, `SP`/`XZR` register encoding, width/shift constraints),
    - Non-trivial `RelaxChoices` NOP-padding soundness.
-2. Exhaustive 148/148 Arm XML encoding-row differential test vs `aarch64-linux-gnu-as` and
-   `llvm-objdump -d` (verifying 100% row coverage, 100% byte-for-byte GAS parity, 0 `<unknown>`).
-3. Full compiled LeanQbe program differential test across 16 distinct closed `LeanQbe.T.programs`,
+2. Exhaustive 173/173 Arm XML encoding-row differential test vs `aarch64-linux-gnu-as` (or
+   crosstool `clang --target=aarch64-linux-gnu -c` when GAS is unavailable) and `llvm-objdump -d`
+   (verifying 100% row coverage across all 19 groups, byte-for-byte parity, 0 `<unknown>`).
+3. Full compiled LeanQbe program differential test across 15 distinct closed `LeanQbe.T.programs`,
    `lratBytesFns`, and `KissatPlain` (59 functions) — both default layout and non-trivial
-   `RelaxChoices` NOP-padded layout — verified 100% byte-for-byte against `aarch64-linux-gnu-as`
+   `RelaxChoices` NOP-padded layout — verified against `aarch64-linux-gnu-as` / crosstool `clang`
    and 100% clean `decodeWord` + `llvm-objdump` disassembly.
 -/
 
@@ -69,7 +72,7 @@ theorem arm64_asmV2_blob_sound (dirs : List Directive) (choices : RelaxChoices)
   have ⟨h1, h2, h3, h4, _, h6, h7⟩ := assembleArm64_sound dirs choices blob h
   exact ⟨h1, h2, h3, h4, h6, h7⟩
 
-/-- All 148 official Arm XML rows in `armXmlTable` are pairwise disjoint (0 `bv_decide`). -/
+/-- All 173 official Arm XML rows in `armXmlTable` are pairwise disjoint (0 `bv_decide`). -/
 theorem arm64_asmV2_table_disjoint :
     armXmlTable.Pairwise (fun r1 r2 => ∀ w : BitVec 32,
       ¬(matchFixed r1 w = true ∧ matchFixed r2 w = true)) :=
@@ -174,7 +177,72 @@ theorem arm64_asmV2_relax_choices_sound (blob : Arm64CodeBlob) :
   have hsound := assembleArm64_sound dirs choices blob h
   exact ⟨hsound.1, hsound.2.2.1, hsound.2.2.2.2.2.1⟩
 
-/-! ## 2. Exhaustive 148-Row Arm XML Sample Suite & GAS/LLVM Differential Verification -/
+/-- Wave-2 P1-4 constructive `<= std3` witness across newly covered Arm XML classes (`ADR`,
+`ADRP`, `ldstpair_pre`, `ldstpair_post`, and `ldst_unscaled`). -/
+theorem arm64_asmV2_w2_23rows_sound :
+    let rLbl : String → Except String Int := fun _ => .error "none"
+    let rPool : ConstExpr → Except String Int := fun _ => .error "none"
+    let iAdr : Instr := ⟨.W64, .ADR (.low (.reg .X0) .W64) (.int64 16)⟩
+    let iAdrp : Instr := ⟨.W64, .ADRP (.low (.reg .X0) .W64) (.int64 4096)⟩
+    let iLdpPre : Instr := ⟨.W64, .LDP (.low (.reg .X0) .W64) (.low (.reg .X1) .W64)
+      { base := .low .SP .W64, off := .imm { imm := .int64 (-16), index := some .Pre } }⟩
+    let iStpPost : Instr := ⟨.W32, .STP (.low (.reg .X0) .W32) (.low (.reg .X1) .W32)
+      { base := .low .SP .W64, off := .imm { imm := .int64 (-8), index := some .Post } }⟩
+    let iLdur : Instr := ⟨.W64, .LDUR (.low (.reg .X0) .W64)
+      { base := .low .SP .W64, imm := .int64 (-8) }⟩
+    (∃ w d, encodeInstr rLbl rPool iAdr = .ok w ∧ decodeWord w = some d ∧
+      d.encId = "ADR_only_pcreladdr" ∧ ArmMatchesKraken d iAdr 0 (fun _ => none) (fun _ => none)) ∧
+    (∃ w d, encodeInstr rLbl rPool iAdrp = .ok w ∧ decodeWord w = some d ∧
+      d.encId = "ADRP_only_pcreladdr" ∧
+      ArmMatchesKraken d iAdrp 0 (fun _ => none) (fun _ => none)) ∧
+    (∃ w d, encodeInstr rLbl rPool iLdpPre = .ok w ∧ decodeWord w = some d ∧
+      d.encId = "LDP_64_ldstpair_pre" ∧
+      ArmMatchesKraken d iLdpPre 0 (fun _ => none) (fun _ => none)) ∧
+    (∃ w d, encodeInstr rLbl rPool iStpPost = .ok w ∧ decodeWord w = some d ∧
+      d.encId = "STP_32_ldstpair_post" ∧
+      ArmMatchesKraken d iStpPost 0 (fun _ => none) (fun _ => none)) ∧
+    (∃ w d, encodeInstr rLbl rPool iLdur = .ok w ∧ decodeWord w = some d ∧
+      d.encId = "LDUR_64_ldst_unscaled" ∧
+      ArmMatchesKraken d iLdur 0 (fun _ => none) (fun _ => none)) := by
+  let rLbl : String → Except String Int := fun _ => .error "none"
+  let rPool : ConstExpr → Except String Int := fun _ => .error "none"
+  let iAdr : Instr := ⟨.W64, .ADR (.low (.reg .X0) .W64) (.int64 16)⟩
+  let iAdrp : Instr := ⟨.W64, .ADRP (.low (.reg .X0) .W64) (.int64 4096)⟩
+  let iLdpPre : Instr := ⟨.W64, .LDP (.low (.reg .X0) .W64) (.low (.reg .X1) .W64)
+    { base := .low .SP .W64, off := .imm { imm := .int64 (-16), index := some .Pre } }⟩
+  let iStpPost : Instr := ⟨.W32, .STP (.low (.reg .X0) .W32) (.low (.reg .X1) .W32)
+    { base := .low .SP .W64, off := .imm { imm := .int64 (-8), index := some .Post } }⟩
+  let iLdur : Instr := ⟨.W64, .LDUR (.low (.reg .X0) .W64)
+    { base := .low .SP .W64, imm := .int64 (-8) }⟩
+  have ha : encodeInstr rLbl rPool iAdr = .ok 0x10000080#32 := rfl
+  have hap : encodeInstr rLbl rPool iAdrp = .ok 0xb0000000#32 := rfl
+  have hlp : encodeInstr rLbl rPool iLdpPre = .ok 0xa9ff07e0#32 := rfl
+  have hsp : encodeInstr rLbl rPool iStpPost = .ok 0x28bf07e0#32 := rfl
+  have hlu : encodeInstr rLbl rPool iLdur = .ok 0xf85f83e0#32 := rfl
+  have ⟨da, hda, ma⟩ := encodeInstr_sound rLbl rPool 0 (fun _ => none) (fun _ => none)
+    (fun _ _ h => nomatch h) (fun _ _ h => nomatch h) iAdr 0x10000080#32 ha
+  have ⟨dap, hdap, map⟩ := encodeInstr_sound rLbl rPool 0 (fun _ => none) (fun _ => none)
+    (fun _ _ h => nomatch h) (fun _ _ h => nomatch h) iAdrp 0xb0000000#32 hap
+  have ⟨dlp, hdlp, mlp⟩ := encodeInstr_sound rLbl rPool 0 (fun _ => none) (fun _ => none)
+    (fun _ _ h => nomatch h) (fun _ _ h => nomatch h) iLdpPre 0xa9ff07e0#32 hlp
+  have ⟨dsp, hdsp, msp⟩ := encodeInstr_sound rLbl rPool 0 (fun _ => none) (fun _ => none)
+    (fun _ _ h => nomatch h) (fun _ _ h => nomatch h) iStpPost 0x28bf07e0#32 hsp
+  have ⟨dlu, hdlu, mlu⟩ := encodeInstr_sound rLbl rPool 0 (fun _ => none) (fun _ => none)
+    (fun _ _ h => nomatch h) (fun _ _ h => nomatch h) iLdur 0xf85f83e0#32 hlu
+  have daId : (decodeWord 0x10000080#32).map (·.encId) = some "ADR_only_pcreladdr" := rfl
+  have dapId : (decodeWord 0xb0000000#32).map (·.encId) = some "ADRP_only_pcreladdr" := rfl
+  have dlpId : (decodeWord 0xa9ff07e0#32).map (·.encId) = some "LDP_64_ldstpair_pre" := rfl
+  have dspId : (decodeWord 0x28bf07e0#32).map (·.encId) = some "STP_32_ldstpair_post" := rfl
+  have dluId : (decodeWord 0xf85f83e0#32).map (·.encId) = some "LDUR_64_ldst_unscaled" := rfl
+  rw [hda] at daId; rw [hdap] at dapId; rw [hdlp] at dlpId
+  rw [hdsp] at dspId; rw [hdlu] at dluId
+  exact ⟨⟨0x10000080#32, da, ha, hda, Option.some.inj daId, ma⟩,
+    ⟨0xb0000000#32, dap, hap, hdap, Option.some.inj dapId, map⟩,
+    ⟨0xa9ff07e0#32, dlp, hlp, hdlp, Option.some.inj dlpId, mlp⟩,
+    ⟨0x28bf07e0#32, dsp, hsp, hdsp, Option.some.inj dspId, msp⟩,
+    ⟨0xf85f83e0#32, dlu, hlu, hdlu, Option.some.inj dluId, mlu⟩⟩
+
+/-! ## 2. Exhaustive 173-Row Arm XML Sample Suite & GAS/LLVM Differential Verification -/
 
 private meta def r0 (w : RegWidth) : RegOrZr w := .low (.reg .X0) w
 private meta def r1 (w : RegWidth) : RegOrZr w := .low (.reg .X1) w
@@ -183,14 +251,17 @@ private meta def r3 (w : RegWidth) : RegOrZr w := .low (.reg .X3) w
 private meta def zr (w : RegWidth) : RegOrZr w := .low .XZR w
 private meta def s0 (w : RegWidth) : RegOrSp w := .low (.reg .X0) w
 private meta def s1 (w : RegWidth) : RegOrSp w := .low (.reg .X1) w
+private meta def s3 (w : RegWidth) : RegOrSp w := .low (.reg .X3) w
 private meta def sp (w : RegWidth) : RegOrSp w := .low .SP w
 
-/-- Concrete `Kraken.AArch64.Instr` samples hitting ALL 148 official Arm `ISA_A64_xml` rows
-(plus all 5 documented traps). -/
-private meta def all148RowSamples : List (String × Instr) :=
+/-- Concrete `Kraken.AArch64.Instr` samples hitting ALL 173 official Arm `ISA_A64_xml` rows
+across all 19 encoding groups (plus all 5 documented traps). -/
+private meta def all173RowSamples : List (String × Instr) :=
   let c (n : Int) : ConstExpr := .int64 (Int64.ofInt n)
   let aPos (n : Int) : AddrExpr :=
     { base := sp .W64, off := .imm { imm := c n, index := none } }
+  let uPos (n : Int) : UnscaledAddrExpr :=
+    { base := sp .W64, imm := c n }
   let aReg0 : AddrExpr :=
     { base := s1 .W64
       off := .reg { reg := ⟨.W32, r2 .W32⟩, ext := { type := .UXTW, amount := .E0 } } }
@@ -216,6 +287,10 @@ private meta def all148RowSamples : List (String × Instr) :=
     { reg := r2 w, shift := t, amount := Int64.ofInt (Int.ofNat a) }
   let pairA (n : Int) : AddrExpr :=
     { base := sp .W64, off := .imm { imm := c n, index := none } }
+  let pairPre (n : Int) (base : RegOrSp .W64 := sp .W64) : AddrExpr :=
+    { base, off := .imm { imm := c n, index := some .Pre } }
+  let pairPost (n : Int) (base : RegOrSp .W64 := sp .W64) : AddrExpr :=
+    { base, off := .imm { imm := c n, index := some .Post } }
   [ -- 1. addsub_imm (8 rows)
     ("ADD_32_addsub_imm", ⟨.W32, .ADD_e (sp .W32) (s1 .W32) (imm0 16)⟩)
   , ("ADD_64_addsub_imm", ⟨.W64, .ADD_e (sp .W64) (sp .W64) (imm12 32)⟩)
@@ -252,6 +327,9 @@ private meta def all148RowSamples : List (String × Instr) :=
   , ("B_only_branch_imm", ⟨.W64, .B (.label "tgt")⟩)
   , ("BL_only_branch_imm", ⟨.W64, .BL (.label "tgt")⟩)
   , ("B_only_condbranch", ⟨.W64, .B_cond .GE (.label "tgt")⟩)
+  , ("ADR_only_pcreladdr", ⟨.W64, .ADR (r0 .W64) (.label "tgt")⟩)
+  , ("ADRP_only_pcreladdr", ⟨.W64, .ADRP (r0 .W64) (.int64 4096)⟩)
+  , ("ADRP_only_pcreladdr_neg", ⟨.W64, .ADRP (r1 .W64) (.int64 (-4096))⟩)
   , ("CBZ_32_compbranch", ⟨.W32, .CBZ (r0 .W32) (.label "tgt")⟩)
   , ("CBZ_64_compbranch", ⟨.W64, .CBZ (r0 .W64) (.label "tgt")⟩)
   , ("CBNZ_32_compbranch", ⟨.W32, .CBNZ (r1 .W32) (.label "tgt")⟩)
@@ -268,12 +346,35 @@ private meta def all148RowSamples : List (String × Instr) :=
   , ("LDR_32_loadlit", ⟨.W32, .LDR (r0 .W32) (.lit (.addr { label := "tgt" }))⟩)
   , ("LDR_64_loadlit", ⟨.W64, .LDR (r0 .W64) (.lit (.pool { expr := .int64 0x1122334455667788 }))⟩)
   , ("LDRSW_64_loadlit", ⟨.W64, .LDRSW (r0 .W64) (.lit (.addr { label := "tgt" }))⟩)
-    -- 7. ldstpair_off (4 rows)
+    -- 7. ldstpair (12 rows: off, post, pre)
   , ("LDP_32_ldstpair_off", ⟨.W32, .LDP (r0 .W32) (r1 .W32) (pairA 8)⟩)
   , ("LDP_64_ldstpair_off", ⟨.W64, .LDP (r0 .W64) (r1 .W64) (pairA (-16))⟩)
   , ("STP_32_ldstpair_off", ⟨.W32, .STP (r0 .W32) (r1 .W32) (pairA 16)⟩)
   , ("STP_64_ldstpair_off", ⟨.W64, .STP (r0 .W64) (r1 .W64) (pairA (-32))⟩)
-    -- 8. ldst_pos (13 rows)
+  , ("LDP_32_ldstpair_post", ⟨.W32, .LDP (r0 .W32) (r1 .W32) (pairPost 8)⟩)
+  , ("LDP_64_ldstpair_post", ⟨.W64, .LDP (r0 .W64) (r1 .W64) (pairPost 16)⟩)
+  , ("STP_32_ldstpair_post", ⟨.W32, .STP (r0 .W32) (r1 .W32) (pairPost (-8))⟩)
+  , ("STP_64_ldstpair_post", ⟨.W64, .STP (r0 .W64) (r1 .W64) (pairPost (-16))⟩)
+  , ("LDP_32_ldstpair_pre", ⟨.W32, .LDP (r0 .W32) (r1 .W32) (pairPre 8)⟩)
+  , ("LDP_64_ldstpair_pre", ⟨.W64, .LDP (r0 .W64) (r1 .W64) (pairPre (-16))⟩)
+  , ("LDP_64_ldstpair_pre_x3", ⟨.W64, .LDP (r0 .W64) (r1 .W64) (pairPre 16 (s3 .W64))⟩)
+  , ("STP_32_ldstpair_pre", ⟨.W32, .STP (r0 .W32) (r1 .W32) (pairPre 16)⟩)
+  , ("STP_64_ldstpair_pre", ⟨.W64, .STP (r0 .W64) (r1 .W64) (pairPre (-32))⟩)
+    -- 8. ldst_unscaled (13 rows, incl. 9-bit signed boundaries -256..255)
+  , ("STURB_32_ldst_unscaled", ⟨.W32, .STURB (r0 .W32) (uPos (-256))⟩)
+  , ("LDURB_32_ldst_unscaled", ⟨.W32, .LDURB (r0 .W32) (uPos 255)⟩)
+  , ("LDURSB_64_ldst_unscaled", ⟨.W64, .LDURSB (r0 .W64) (uPos (-5))⟩)
+  , ("LDURSB_32_ldst_unscaled", ⟨.W32, .LDURSB (r0 .W32) (uPos 7)⟩)
+  , ("STURH_32_ldst_unscaled", ⟨.W32, .STURH (r0 .W32) (uPos (-2))⟩)
+  , ("LDURH_32_ldst_unscaled", ⟨.W32, .LDURH (r0 .W32) (uPos 6)⟩)
+  , ("LDURSH_64_ldst_unscaled", ⟨.W64, .LDURSH (r0 .W64) (uPos (-10))⟩)
+  , ("LDURSH_32_ldst_unscaled", ⟨.W32, .LDURSH (r0 .W32) (uPos 14)⟩)
+  , ("STUR_32_ldst_unscaled", ⟨.W32, .STUR (r0 .W32) (uPos (-4))⟩)
+  , ("LDUR_32_ldst_unscaled", ⟨.W32, .LDUR (r0 .W32) (uPos 12)⟩)
+  , ("LDURSW_64_ldst_unscaled", ⟨.W64, .LDURSW (r0 .W64) (uPos (-8))⟩)
+  , ("STUR_64_ldst_unscaled", ⟨.W64, .STUR (r0 .W64) (uPos (-16))⟩)
+  , ("LDUR_64_ldst_unscaled", ⟨.W64, .LDUR (r0 .W64) (uPos 24)⟩)
+    -- 9. ldst_pos (14 rows + extra PRFM)
   , ("STRB_32_ldst_pos", ⟨.W32, .STRB (r0 .W32) (aPos 7)⟩)
   , ("LDRB_32_ldst_pos", ⟨.W32, .LDRB (r0 .W32) (aPos 7)⟩)
   , ("LDRSB_64_ldst_pos", ⟨.W64, .LDRSB (r0 .W64) (aPos 5)⟩)
@@ -419,10 +520,53 @@ private meta def hexU32 (w : BitVec 32) : String :=
     | k' + 1 => go (n / 16) k' (digits[n % 16]! :: acc)
   "0x" ++ go w.toNat 8 []
 
+private meta def findTool (candidates : List String) : MetaM (Option String) := do
+  for c in candidates do
+    try
+      let res ← IO.Process.output { cmd := c, args := #["--version"] }
+      if res.exitCode == 0 then return some c
+    catch _ => pure ()
+  return none
+
+private meta inductive A64Toolchain where
+  | gas (asCmd objcopyCmd objdumpCmd : String)
+  | llvm (clangCmd objcopyCmd objdumpCmd : String)
+
+private meta def discoverToolchain : MetaM A64Toolchain := do
+  let llvmBin :=
+    "/google/src/head/depot/google3/third_party/crosstool/v18/stable/installs/llvm/bin/"
+  let objdump? ← findTool ["llvm-objdump", llvmBin ++ "llvm-objdump"]
+  let some objdump := objdump?
+    | throwError "Arm64AsmV2Test: llvm-objdump not found in PATH or crosstool"
+  match ← findTool ["aarch64-linux-gnu-as"], ← findTool ["aarch64-linux-gnu-objcopy"] with
+  | some asCmd, some objcopyCmd => pure (.gas asCmd objcopyCmd objdump)
+  | _, _ =>
+    let clang? ← findTool [llvmBin ++ "clang", "clang"]
+    let objcopy? ← findTool [llvmBin ++ "llvm-objcopy", "llvm-objcopy"]
+    match clang?, objcopy? with
+    | some clangCmd, some objcopyCmd => pure (.llvm clangCmd objcopyCmd objdump)
+    | _, _ =>
+      throwError "Arm64AsmV2Test: neither aarch64-linux-gnu-as nor crosstool clang found"
+
+/-- Check `blob.bytes == gb` with a clean first-word-diff diagnostic. -/
+private meta def assertBytesEqual (stem oracleTag : String) (ours gb : ByteArray) :
+    MetaM Unit := do
+  if ours != gb then
+    let mut firstDiff := ""
+    let minLen := min ours.size gb.size
+    for i in [:minLen / 4] do
+      let bw := readU32LE ours (4 * i)
+      let gw := readU32LE gb (4 * i)
+      if bw != gw && firstDiff.isEmpty then
+        firstDiff := s!" first word diff at off={4 * i}: ours={hexU32 bw} {oracleTag}={hexU32 gw}"
+    throwError "{stem}: byte mismatch vs {oracleTag} ({ours.size}B vs {gb.size}B){firstDiff}"
+
 /-- Assemble `dirs` with `Arm64/AsmV2`, check 100% `decodeWord` coverage across all code words,
-compare byte-for-byte against `aarch64-linux-gnu-as`, and verify 0 `<unknown>` in `llvm-objdump`. -/
-private meta def diffCheckDirs (outDir : System.FilePath) (stem : String)
-    (dirs : List Directive) (choices : RelaxChoices := {}) : MetaM (Nat × Nat) := do
+compare against `aarch64-linux-gnu-as` (or crosstool `clang` when GAS is unavailable), and verify
+0 `<unknown>` / `.inst` in `llvm-objdump`. Returns `(nInsns, bytesSize, exactBytesMatched)`. -/
+private meta def diffCheckDirs (tc : A64Toolchain) (outDir : System.FilePath) (stem : String)
+    (dirs : List Directive) (choices : RelaxChoices := {})
+    (requireClangExact : Bool := false) : MetaM (Nat × Nat × Bool) := do
   let blob ← expectOk s!"asmV2_{stem}" (assembleArm64 dirs choices)
   let nInsns := blob.codeEnd / 4
   for i in [:nInsns] do
@@ -430,52 +574,76 @@ private meta def diffCheckDirs (outDir : System.FilePath) (stem : String)
     if (decodeWord w).isNone then
       throwError "{stem}: decodeWord returned none at pc={4 * i} word={hexU32 w}"
   let sPath := outDir / s!"{stem}.s"
-  let gasObj := outDir / s!"{stem}.gas.o"
-  let gasBin := outDir / s!"{stem}.gas.bin"
+  let refObj := outDir / s!"{stem}.ref.o"
+  let refBin := outDir / s!"{stem}.ref.bin"
   let sTxt := ".text\n.p2align 2\n" ++ toAsmWithRelax choices dirs ++ "\n"
   IO.FS.writeFile sPath sTxt
-  let _ ← runCmd ["aarch64-linux-gnu-as", sPath.toString, "-o", gasObj.toString]
-  let _ ← runCmd ["aarch64-linux-gnu-objcopy", "-O", "binary", "--only-section=.text",
-    gasObj.toString, gasBin.toString]
-  let gb ← IO.FS.readBinFile gasBin
-  if blob.bytes != gb then
-    let mut firstDiff := ""
-    let minLen := min blob.bytes.size gb.size
-    for i in [:minLen / 4] do
-      let bw := readU32LE blob.bytes (4 * i)
-      let gw := readU32LE gb (4 * i)
-      if bw != gw && firstDiff.isEmpty then
-        firstDiff := s!" first word diff at off={4 * i}: ours={hexU32 bw} gas={hexU32 gw}"
-    throwError "{stem}: byte mismatch vs GAS ({blob.bytes.size}B vs {gb.size}B){firstDiff}"
-  -- Verify `llvm-objdump` disassembles the entire `.text` object cleanly with 0 `<unknown>`.
-  let dis ← runCmd ["llvm-objdump", "-d", "--triple=aarch64-linux-gnu", gasObj.toString]
-  if strContains dis "<unknown>" || strContains dis ".inst" then
-    throwError "{stem}: llvm-objdump reported unknown instruction:\n{dis}"
-  pure (nInsns, blob.bytes.size)
+  match tc with
+  | .gas asCmd objcopyCmd objdumpCmd =>
+    let _ ← runCmd [asCmd, sPath.toString, "-o", refObj.toString]
+    let _ ← runCmd [objcopyCmd, "-O", "binary", "--only-section=.text",
+      refObj.toString, refBin.toString]
+    let gb ← IO.FS.readBinFile refBin
+    assertBytesEqual stem "GAS" blob.bytes gb
+    let dis ← runCmd [objdumpCmd, "-d", "--triple=aarch64-linux-gnu", refObj.toString]
+    if strContains dis "<unknown>" || strContains dis ".inst" then
+      throwError "{stem}: llvm-objdump reported unknown instruction:\n{dis}"
+    pure (nInsns, blob.bytes.size, true)
+  | .llvm clangCmd objcopyCmd objdumpCmd =>
+    let _ ← runCmd [clangCmd, "--target=aarch64-linux-gnu", "-c",
+      sPath.toString, "-o", refObj.toString]
+    let _ ← runCmd [objcopyCmd, "-O", "binary", "--only-section=.text",
+      refObj.toString, refBin.toString]
+    let cb ← IO.FS.readBinFile refBin
+    let hasPoolLit := strContains sTxt "="
+    let exactMatch := blob.bytes == cb
+    if requireClangExact || !hasPoolLit then
+      assertBytesEqual stem "clang" blob.bytes cb
+    let disRef ← runCmd [objdumpCmd, "-d", "--triple=aarch64-linux-gnu", refObj.toString]
+    if strContains disRef "<unknown>" || strContains disRef ".inst" then
+      throwError "{stem}: llvm-objdump reported unknown instruction in clang obj:\n{disRef}"
+    let mapSyms : List LeanQbe.T.Asm.ElfMapSym :=
+      if blob.poolEntries.isEmpty then [{ name := "$x", textOff := 0 }]
+      else [{ name := "$x", textOff := 0 }, { name := "$d", textOff := blob.poolStart }]
+    let ownElf ← expectOk s!"elf_{stem}"
+      (LeanQbe.T.Asm.serializeElf64
+        { mach := .aarch64, text := blob.bytes, syms := [], mapSyms })
+    let ownObj := outDir / s!"{stem}.own.o"
+    IO.FS.writeBinFile ownObj ownElf
+    let disOwn ← runCmd [objdumpCmd, "-d", "--triple=aarch64-linux-gnu", ownObj.toString]
+    if strContains disOwn "<unknown>" || strContains disOwn ".inst" then
+      throwError "{stem}: llvm-objdump reported unknown instruction in own elf:\n{disOwn}"
+    pure (nInsns, blob.bytes.size, exactMatch)
 
 run_meta do
   let ts ← IO.monoMsNow
   let outDir := System.FilePath.mk s!"/tmp/leanqbe_asmv2_a64_{ts}"
   IO.FS.createDirAll outDir
   try
-    -- 1. Exhaustive 148-row ArmXmlSpec coverage + GAS & llvm-objdump differential check
+    let tc ← discoverToolchain
+    -- 1. Exhaustive 173-row ArmXmlSpec coverage + GAS/LLVM differential check
     let sampleDirs : List Directive :=
       [Kraken.Directive.label "start"] ++
-      all148RowSamples.map (fun (_, ins) => Kraken.Directive.instr ins) ++
+      all173RowSamples.map (fun (_, ins) => Kraken.Directive.instr ins) ++
       [Kraken.Directive.label "tgt", Kraken.Directive.instr ⟨.W64, .NOP⟩]
-    let blobAll ← expectOk "asmV2_all148" (assembleArm64 sampleDirs)
+    let blobAll ← expectOk "asmV2_all173" (assembleArm64 sampleDirs)
     let mut seenEncs : Std.HashSet String := {}
     let mut idx := 0
-    for (tag, _) in all148RowSamples do
+    for (tag, _) in all173RowSamples do
       let w := readU32LE blobAll.bytes (4 * idx)
       let some dec := decodeWord w
-        | throwError "all148[{tag}]: decodeWord failed on {hexU32 w}"
+        | throwError "all173[{tag}]: decodeWord failed on {hexU32 w}"
       seenEncs := seenEncs.insert dec.encId
       idx := idx + 1
     for row in armXmlTable do
       if !seenEncs.contains row.encId then
-        throwError "all148: ArmXmlSpec row '{row.encId}' was NOT covered by all148RowSamples"
-    let (allInsns, allBytes) ← diffCheckDirs outDir "all148_rows" sampleDirs
+        throwError "all173: ArmXmlSpec row '{row.encId}' was NOT covered by all173RowSamples"
+    if seenEncs.size != 173 || armXmlTable.length != 173 then
+      throwError "all173: expected 173 rows, got seen={seenEncs.size}, table={armXmlTable.length}"
+    let (allInsns, allBytes, allExact) ←
+      diffCheckDirs tc outDir "all173_rows" sampleDirs (requireClangExact := true)
+    if !allExact then
+      throwError "all173_rows: expected exact byte parity"
 
     -- 2. Full compiled closed `LeanQbe.T.programs` (15 distinct closed programs)
     let closedProgs : List String :=
@@ -486,25 +654,28 @@ run_meta do
     let mut totalFns := 0
     let mut totalInsns := allInsns
     let mut totalBytes := allBytes
+    let mut exactSuites := 1
     for nm in closedProgs do
       let some fs := LeanQbe.T.programs.lookup nm | throwError "missing program {nm}"
       let inl := (Module.optInline { fns := fs }).fns
       let dirs ← expectOk s!"compile_{nm}" (Driver.compileFns armIsa armLegalTarget inl)
-      let (ni, nb) ← diffCheckDirs outDir s!"prog_{nm}" dirs
+      let (ni, nb, ex) ← diffCheckDirs tc outDir s!"prog_{nm}" dirs
       totalProgs := totalProgs + 1
       totalFns := totalFns + inl.length
       totalInsns := totalInsns + ni
       totalBytes := totalBytes + nb
+      if ex then exactSuites := exactSuites + 1
 
     -- 3. KissatPlain (59 functions)
     let kissatFns := Examples.Kissat.Plain.plainModule.fns
     let kissatDirs ← expectOk "compile_kissat_plain"
       (Driver.compileFns armIsa armLegalTarget kissatFns)
-    let (kInsns, kBytes) ← diffCheckDirs outDir "kissat_plain" kissatDirs
+    let (kInsns, kBytes, kExact) ← diffCheckDirs tc outDir "kissat_plain" kissatDirs
     totalProgs := totalProgs + 1
     totalFns := totalFns + kissatFns.length
     totalInsns := totalInsns + kInsns
     totalBytes := totalBytes + kBytes
+    if kExact then exactSuites := exactSuites + 1
 
     -- 4. Non-trivial `RelaxChoices` NOP-padding differential check on `lrat_bytes`
     let lratDirs ← expectOk "compile_lrat_relax"
@@ -512,11 +683,17 @@ run_meta do
     let relaxChoices : RelaxChoices :=
       { padNopsBeforeLabel := fun l =>
           if l.startsWith ".L" then (l.length % 3) + 1 else 0 }
-    let (rInsns, rBytes) ← diffCheckDirs outDir "lrat_relax" lratDirs relaxChoices
+    let (rInsns, rBytes, rExact) ←
+      diffCheckDirs tc outDir "lrat_relax" lratDirs relaxChoices
+    if rExact then exactSuites := exactSuites + 1
 
+    let tcMode := match tc with
+      | .gas _ _ _ => "GAS"
+      | .llvm _ _ _ => "crosstool-clang"
     IO.println (s!"OK (Arm64AsmV2Test): {seenEncs.size}/{armXmlTable.length} ArmXmlSpec rows, " ++
       s!"{totalProgs} programs ({totalFns} fns), {totalInsns} insns ({totalBytes}B) + " ++
-      s!"relax-padded lrat ({rInsns} insns, {rBytes}B) — 100% byte-exact vs GAS & 0 unknown")
+      s!"relax-padded lrat ({rInsns} insns, {rBytes}B) — {exactSuites}/{totalProgs + 2} " ++
+      s!"byte-exact vs {tcMode}, 100% decodeWord & 0 unknown")
   finally
     try IO.FS.removeDirAll outDir catch _ => pure ()
 
@@ -525,6 +702,6 @@ run_meta do
 #assert_std3 arm64_asmV2_table_disjoint
 #eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
   ``arm64_asmV2_trap1_tbz_width, ``arm64_asmV2_trap2_ldrb_sbit, ``arm64_asmV2_trap3_logimm_w32,
-  ``arm64_asmV2_relax_choices_sound]
+  ``arm64_asmV2_relax_choices_sound, ``arm64_asmV2_w2_23rows_sound]
 
 end LeanQbeTest.T.Arm64AsmV2Test

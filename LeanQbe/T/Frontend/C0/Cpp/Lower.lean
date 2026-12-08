@@ -19,6 +19,7 @@ public import LeanQbe.T.Frontend.C0.Cpp.ClassRaii
 public import LeanQbe.T.Frontend.C0.Cpp.StdTypes
 public import LeanQbe.T.Frontend.C0.Cpp.OverloadStd
 public import LeanQbe.T.Frontend.C0.Cpp.Cxx17Sugar
+public import LeanQbe.T.Frontend.C0.Cpp.MonoTemplates
 public import LeanQbe.T.Frontend.C0.Cpp.BoringContainers
 public import LeanQbe.T.Frontend.C0.Cpp.MoveSem
 public import Std.Data.HashMap
@@ -171,6 +172,8 @@ private def resolveStdArgClassMethod? (chk : CheckExprFn) (ctx : CheckCtx) (recv
     if !recv.isLVal then
       throw s!"cannot call mutating method '{clsCanon}::{meth}' on rvalue"
     ctx.checkNotFrozenExpr recv.expr
+  if isArrow && recv.expr == .thisExpr && !winner.isConst && !winner.isStatic then
+    ctx.checkNotFrozenVar "this"
   let mut paddedArgs : List TypedExpr := targs
   for p in winner.params.drop targs.length do
     let some defE := p.defaultVal | throw "internal error: missing default method argument"
@@ -186,7 +189,9 @@ private def resolveStdArgClassMethod? (chk : CheckExprFn) (ctx : CheckCtx) (recv
       | .ref inner => some (fnParamRefAbiAt ctx.sym winner.mangledName fullIdx inner)
       | _ => none
     let ce ← checkStdOrBaseCompat ctx.sym p.ty a s!"argument to '{clsCanon}::{meth}'" abi?
-    if !p.ty.isRef then classHooks.checkCopyable ctx p.ty
+    if !p.ty.isAnyRef then
+      checkValueInitMoveCopy ctx.sym p.ty a s!"argument to '{clsCanon}::{meth}'"
+      classHooks.checkCopyable ctx p.ty
     finalExprs := finalExprs ++ [ce]
   if winner.isStatic then
     pure (some {
@@ -674,8 +679,12 @@ private def compileCpp0ToC0AtIdx (tuIdx : Nat) (src : String)
     (extraHooks : ResolveHooks := {}) : Except String TranslationUnit := do
   -- Pass 0: Lex + Parse
   let unit0 ← parseCpp0 src headers
-  -- Pass 0.5: C++17 ergonomics (`namespace { }`, nested `C::Sub`, `using Base::Base`, constexpr)
-  let (unit0b, ceFns) ← preprocessCxx17 src tuIdx unit0
+  -- Pass 0.5a: Anonymous namespaces -> per-TU internal static symbols
+  let unit0a := desugarAnonNamespaces (mkAnonNsName src tuIdx) unit0
+  -- Pass 0.6: User-defined template monomorphization & deferred dimension resolution
+  let unit0m ← monomorphizeTemplates unit0a
+  -- Pass 0.5b: Nested `C::Sub` flattening, single inheritance & early constexpr folding
+  let (unit0b, ceFns) ← preprocessCxx17PostMono unit0m
   -- Pass 1a: Preliminary namespaces, aliases, constexprs & struct layouts
   let (unit1a, sym1a) ← resolveNamespacesAndCollect unit0b
   -- Pass 1b: Prune `if constexpr` dead branches & check `static_assert`s before typechecking

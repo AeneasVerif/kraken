@@ -31,13 +31,7 @@ open Kraken.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.FC.Ext
-open scoped LeanQbe.T.FC
-
-@[local grind hom]
-private theorem hdrWords_length (c : WorkCfg) (pcur cur : BitVec 64) :
-    (c.hdrWords pcur cur).length = 10 := rfl
-
-attribute [local grind hom] length_assignBytes
+open scoped LeanQbe.T.FC LeanQbe.T.Examples.LratBytes
 
 @[local framecalc →]
 private theorem fc_word8Array_to_region (a : BitVec 64) (xs : List (BitVec 64))

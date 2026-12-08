@@ -572,4 +572,133 @@ public theorem runFastInterpPacked_qbeCallSpec_post {U : QbeUnit} {fnNm : Sym} {
   rw [heq]
   exact runFastInterp_qbeCallSpec_post hext hspec hc bs1 bs2 hdom hFit
 
+/-! ## 5. Zero-Output (`NativeAbi.buf2Work`) `Spec6At` & `Pack64` Bridges -/
+
+/-- Zero-output 3-buffer 6-argument `NativeAbi` (`(p1, len1, p2, len2, pw, wlen)`, `outs := #[]`),
+definitionally equal (`rfl`) to `LeanQbe.T.Exec.NativeAbi.buf2Work n`. -/
+@[expose] public def buf2WorkAbi (n : Nat) : NativeAbi :=
+  { args := #[.ptr 0, .len 0, .ptr 1, .len 1, .scratchPtr 0, .scratchLen 0]
+    scratch := #[n]
+    outs := #[] }
+
+private theorem nativeArgs_buf2Work (bs1 bs2 : List UInt8) (n : Nat) :
+    nativeArgs [(p1, bs1), (p2 bs1.length, bs2)] [(po bs1.length bs2.length, List.replicate n 0)]
+      (buf2WorkAbi n).args.toList =
+    canonArgs bs1.length bs2.length n := by
+  simp [buf2WorkAbi, nativeArgs, evalNativeArg, canonArgs, List.getD, p2]
+  rfl
+
+private theorem arenaReadsOuts_buf2Work {m' : Mem 64} {len1 len2 n : Nat} {outs : NativeOutputs}
+    (hreads : ArenaReadsOuts m' [(po len1 len2, List.replicate n 0)] (buf2WorkAbi n).outs outs) :
+    outs = #[] := by
+  have hsz : outs.size = 0 := hreads.1
+  exact Array.ext_iff.mpr ⟨hsz, fun _ hi1 _ => by omega⟩
+
+private theorem fn_eq_of_names_nodup_det :
+    ∀ {fns : List Fn} {f1 f2 : Fn},
+      (fns.map Fn.name).Nodup → f1 ∈ fns → f2 ∈ fns → f1.name = f2.name → f1 = f2
+  | [], _, _, _, h1, _, _ => by cases h1
+  | _ :: _, f1, f2, hnd, hf1, hf2, hnm => by
+    simp only [List.map_cons, List.nodup_cons, List.mem_map, not_exists, not_and] at hnd
+    rcases List.mem_cons.mp hf1 with rfl | hf1'
+    · rcases List.mem_cons.mp hf2 with rfl | hf2'
+      · rfl
+      · exact False.elim (hnd.1 f2 hf2' hnm.symm)
+    · rcases List.mem_cons.mp hf2 with rfl | hf2'
+      · exact False.elim (hnd.1 f1 hf1' hnm)
+      · exact fn_eq_of_names_nodup_det hnd.2 hf1' hf2' hnm
+
+/-- Lift any zero-output `NativeAbi.buf2Work n` (`buf2WorkAbi n`) `QbeCallSpec` directly into a
+`FastInterp` `Spec6At` without an intermediate `canon3BufAbi` proof (`<= std3`). -/
+public theorem Spec6At.ofNativeAbiBuf2Work {U : QbeUnit} {fnNm : Sym} {n : Nat}
+    {dom : NativeDom} {post : NativePost}
+    (hspec : QbeCallSpec U fnNm (buf2WorkAbi n) dom post) :
+    ∃ body : Func [i64, i64, i64, i64, i64, i64] [i64],
+      let fn : Fn := ⟨fnNm, [i64, i64, i64, i64, i64, i64], [i64], body⟩
+      fn ∈ U.mod.fns ∧
+      Spec6At U.env U.mod fn
+        (fun bs1 bs2 n' => n' = n ∧ dom #[bs1, bs2] = true)
+        (fun bs1 bs2 _ rc _ => post #[bs1, bs2] ⟨rc, #[]⟩) := by
+  rcases hspec with ⟨body, hmem, _, _, hwp⟩
+  change { name := fnNm, as := [i64, i64, i64, i64, i64, i64], rs := [i64], body := body } ∈
+    U.mod.fns at hmem
+  refine ⟨body, hmem, ⟨⟨rfl, rfl⟩, ?_⟩⟩
+  intro bs1 bs2 n' ⟨hn', hdom⟩ hfit
+  cases hn'
+  have hwp0 := hwp #[bs1, bs2] hdom [(p1, bs1), (p2 bs1.length, bs2)]
+    [(po bs1.length bs2.length, List.replicate n 0)]
+    (arenaMatchesInputs_two bs1 bs2)
+    (arenaMatchesScratch_one (po bs1.length bs2.length) n)
+    (arenaNoWrap_two bs1 bs2 n hfit)
+    (arenaNoWrap_one bs1.length bs2.length n hfit)
+    ((bs1 ++ bs2 ++ List.replicate n 0).At 0#64)
+    (arenaMem_base0 bs1 bs2 n hfit)
+  rw [nativeArgs_buf2Work] at hwp0
+  unfold Func.wp at hwp0
+  rcases List.mem_iff_append.mp hmem with ⟨pre, post', hsplit⟩
+  have ⟨hwf, hcalls, _⟩ :=
+    U.modOk.fnsOk pre ⟨fnNm, [i64, i64, i64, i64, i64, i64], [i64], body⟩ post' hsplit
+  have hwpMod : LeanQbe.T.wp (Env.ofModule U.mod U.env) (rs := [i64])
+      (fun (rets : Tup Val [i64]) (m' : Mem 64) => ∃ outs : NativeOutputs,
+        ArenaReadsOuts m' [(po bs1.length bs2.length, List.replicate n 0)]
+          (buf2WorkAbi n).outs outs ∧
+          post #[bs1, bs2] ⟨rets.1, outs⟩)
+      (fun _ _ _ _ => False)
+      (body Val Cont (canonArgs bs1.length bs2.length n))
+      ((bs1 ++ bs2 ++ List.replicate n 0).At 0#64) :=
+    wp_env_agree_of_callsOk
+      (hwf Val (fun _ => Unit) Cont (fun _ => Unit) (canonArgs bs1.length bs2.length n)
+        (Tup.units _))
+      hcalls (fun g as bs hmem_g xs m Q X hg => ⟨by
+        rcases List.mem_append.mp hmem_g with hp | he
+        · exact List.mem_append_left _ (by
+            rw [hsplit, List.map_append]; exact List.mem_append_left _ hp)
+        · exact List.mem_append_right _ he, hg⟩)
+      ((bs1 ++ bs2 ++ List.replicate n 0).At 0#64) hwp0
+  unfold Func.wp
+  exact wp_mono
+    (Q' := fun (r : Tup Val [i64]) (_ : Mem 64) => post #[bs1, bs2] ⟨r.1, #[]⟩)
+    (X' := fun _ _ _ _ => False)
+    (fun rets _ ⟨outs, hreads, hpost⟩ => by
+      have hout := arenaReadsOuts_buf2Work hreads
+      subst hout
+      exact hpost)
+    (fun _ _ _ _ h => h)
+    (body Val Cont (canonArgs bs1.length bs2.length n))
+    ((bs1 ++ bs2 ++ List.replicate n 0).At 0#64) hwpMod
+
+/-- Computable-entry `Spec6At` transport for `buf2WorkAbi n` (`NativeAbi.buf2Work n`) without
+`Classical.choose` (`<= std3`). -/
+public theorem Spec6At.ofNativeAbiBuf2WorkAtFn {U : QbeUnit} {fnNm : Sym} {n : Nat} {fn : Fn}
+    (hmemFn : fn ∈ U.mod.fns) (hnameFn : fn.name = fnNm)
+    {dom : NativeDom} {post : NativePost}
+    (hspec : QbeCallSpec U fnNm (buf2WorkAbi n) dom post) :
+    Spec6At U.env U.mod fn
+      (fun bs1 bs2 n' => n' = n ∧ dom #[bs1, bs2] = true)
+      (fun bs1 bs2 _ rc _ => post #[bs1, bs2] ⟨rc, #[]⟩) := by
+  obtain ⟨body, hmemEx, hspecEx⟩ := Spec6At.ofNativeAbiBuf2Work hspec
+  have heq : fn = ⟨fnNm, [i64, i64, i64, i64, i64, i64], [i64], body⟩ :=
+    fn_eq_of_names_nodup_det (List.nodup_append.mp U.modOk.nodup).1 hmemFn hmemEx hnameFn
+  cases heq
+  exact hspecEx
+
+/-- `Pack64` zero-output `QbeCallSpec` postcondition soundness for `runFastInterpPackedRc` over
+`buf2WorkAbi n` (`NativeAbi.buf2Work n`, `<= std3`). -/
+public theorem runFastInterpPackedRc_buf2Work_post {U : QbeUnit} {fnNm : Sym} {n : Nat}
+    {dom : NativeDom} {post : NativePost}
+    (hext : U.mod.externs = [])
+    (hspec : QbeCallSpec U fnNm (buf2WorkAbi n) dom post)
+    {P : Prog} (hc : compile U.mod = .ok P)
+    (bs1 bs2 : ByteArray)
+    (hdom : dom #[bs1.data.toList, bs2.data.toList] = true)
+    (hFit : bs1.size + bs2.size + n < USize.size) :
+    let h := Spec6At.ofNativeAbiBuf2Work hspec
+    let V := Verified6.ofSpec U.modOk hext h.choose_spec.1 h.choose_spec.2 hc
+    let rc := runFastInterpPackedRc V V.pack64 bs1 bs2 n ⟨rfl, hdom⟩ hFit
+    post #[bs1.data.toList, bs2.data.toList] ⟨rc.toBitVec, #[]⟩ := by
+  intro h V rc
+  obtain ⟨_, _, _, _, hpost⟩ :=
+    runFastInterpPackedRc_post V V.pack64 bs1 bs2 n ⟨rfl, hdom⟩ hFit
+  exact hpost
+
 end LeanQbe.T.FastInterp

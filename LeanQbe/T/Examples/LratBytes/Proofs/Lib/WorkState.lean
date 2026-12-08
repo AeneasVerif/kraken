@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.LratBytes.Spec.Prog.Base
 import Kraken.Mem
 import Kraken.Separation
 import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.SliceCarve
 
 /-!
 # Workspace Geometry, `WorkState`, and `wsFixed` Lemmas (`LratBytes.Proofs.Lib.WorkState`)
@@ -21,7 +22,7 @@ namespace LeanQbe.T.Examples.LratBytes
 open Std Std.ExtHashMap Std.Sat
 open Std.Tactic.BVDecide.LRAT.Internal
 open Kraken.Bedrock2.Test
-open LeanQbe.T
+open LeanQbe.T LeanQbe.T.FC.SliceCarve
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
 
@@ -169,10 +170,10 @@ public theorem loadl_hdr {c : WorkCfg} {pcur cur : BitVec 64} {R : Mem 64 → Pr
       some ((c.hdrWords pcur cur)[i]'(by simpa [WorkCfg.hdrWords] using hi)) := by
   subst ha; exact load_word8Array _ h
 
-@[local grind hom] private theorem hdrWords_length (c : WorkCfg) (pcur cur : BitVec 64) :
+@[scoped grind hom] public theorem hdrWords_length (c : WorkCfg) (pcur cur : BitVec 64) :
     (c.hdrWords pcur cur).length = 10 := rfl
 
-attribute [local grind hom] length_assignBytes
+attribute [scoped grind hom] length_assignBytes
 attribute [local framecalc] int4Array_nil
 
 @[local framecalc →] private theorem fc_word8Array_to_region (a : BitVec 64)
@@ -182,25 +183,6 @@ attribute [local framecalc] int4Array_nil
 @[local framecalc →] private theorem fc_byte1Array_to_region (a : BitVec 64)
     (xs : List (BitVec 64)) (hfit : xs.length ≤ 2 ^ 64) (m : Mem 64)
     (h : byte1Array a xs m) : region a xs.length m := byte1Array_to_region hfit h
-
-@[expose] public def regionSeq : List (BitVec 64 × Nat) → Mem 64 → Prop
-  | [] => emp
-  | (a, n) :: rs => region a n ⋆ regionSeq rs
-
-@[expose] public def Contig (a : BitVec 64) : List (BitVec 64 × Nat) → Prop
-  | [] => True
-  | (b, n) :: rs => b = a ∧ Contig (b + BitVec.ofNat 64 n) rs
-
-public theorem regionSeq_to_region (a : BitVec 64) (rs : List (BitVec 64 × Nat))
-    (hcon : Contig a rs) (hfit : (rs.map Prod.snd).sum ≤ 2 ^ 64) {m : Mem 64}
-    (h : regionSeq rs m) : region a (rs.map Prod.snd).sum m := by
-  induction rs generalizing a m with
-  | nil => rw [regionSeq, emp_iff] at h; exact ⟨[], rfl, by rw [list_At_nil_eq_empty, h]⟩
-  | cons p rs ih =>
-    rcases hcon with ⟨rfl, hc⟩
-    simp only [List.map_cons, List.sum_cons]
-    rw [← region_merge_eq rfl (by simpa using hfit)]
-    exact sep_mono_r (fun _ => ih _ hc (by simp at hfit; omega)) h
 
 private theorem bv_add_sub {p : BitVec 64} {k n : Nat} (hk : k ≤ n) :
     p + BitVec.ofNat 64 k + BitVec.ofNat 64 (n - k) = p + BitVec.ofNat 64 n := by
@@ -229,7 +211,7 @@ public theorem workCfg_regions_to_activeBytes (c : WorkCfg) {poolUsedInts poolRe
   have hcon : Contig c.hdr rs :=
     ⟨rfl, rfl, rfl, (bv_add_sub (by unfold WorkCfg.vBytes; omega)).symm,
      rfl, (bv_add_sub (by unfold WorkCfg.tBytes WorkCfg.tRaw; omega)).symm, rfl, rfl, trivial⟩
-  rw [← hsum']; refine regionSeq_to_region c.hdr rs hcon (by rw [hsum']; omega) ?_
+  rw [← regionSeq_eq_region hcon hsum' (by omega)]
   dsimp only [rs, regionSeq]; framecalc [-FC.region_open]
 
 public theorem wsFixed_to_region (c : WorkCfg) {pcur0 cur0 : BitVec 64}

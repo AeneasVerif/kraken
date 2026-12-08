@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Cpc.SmtLib2.Model
 public import LeanQbe.T.Examples.Cpc.SmtLib2.Ops
 public import LeanQbe.T.Examples.Cpc.Wire.Format
 public import LeanQbe.T.Examples.Cpc.Wire.Opcodes
+public import LeanQbe.T.Examples.Cpc.Wire.Decode
 public import LeanQbe.T.Examples.Sundance.Ref.Wire
 import Init.Omega
 import Init.Data.BitVec.Lemmas
@@ -247,12 +248,24 @@ structure DagTable where
 def probToDag (p : SundanceProb) : DagTable :=
   { sorts := p.sorts, syms := p.syms, nodes := p.nodes, pool := p.pool, lits := p.lits }
 
-/-- Extend `PROB`'s `DagTable` with `CERT.*X` sections
-(`SORTX`, `SYMX`, `NODEX`, `POOLX`, `LITX`). -/
+/-- Rebase a `CERT.SYMX` record's 0-based `CERT.POOLX` offset by `poolBase = p.pool.size`. -/
+def rebaseCertSym (poolBase : Nat) (sr : SymRec) : SymRec :=
+  { sr with argPoolOff := UInt32.ofNat (poolBase + sr.argPoolOff.toNat) }
+
+/-- Rebase a `CERT.NODEX` record's 0-based `CERT.POOLX` or `CERT.LITX` offset into the combined
+`PROB ‖ CERT` pool (`poolBase = p.pool.size`) and literal table (`litBase = p.lits.size`). -/
+def rebaseCertNode (poolBase litBase : Nat) (n : NodeRec) : NodeRec :=
+  match n.ar with
+  | .pooled | .symApp => { n with a0 := UInt32.ofNat (poolBase + n.a0.toNat) }
+  | .literal          => { n with a0 := UInt32.ofNat (litBase + n.a0.toNat) }
+  | _                 => n
+
+/-- Extend `PROB`'s `DagTable` with `CERT.*X` sections (`SORTX`, `SYMX`, `NODEX`, `POOLX`,
+`LITX`), rebasing 0-based `CERT.POOLX` / `CERT.LITX` offsets on `c.symsX` and `c.nodesX`. -/
 def extendDag (p : SundanceProb) (c : SundanceCert) : DagTable :=
   { sorts := p.sorts ++ c.sortsX
-    syms  := p.syms ++ c.symsX
-    nodes := p.nodes ++ c.nodesX
+    syms  := p.syms ++ c.symsX.map (rebaseCertSym p.pool.size)
+    nodes := p.nodes ++ c.nodesX.map (rebaseCertNode p.pool.size p.lits.size)
     pool  := p.pool ++ c.poolX
     lits  := p.lits ++ c.litX }
 
@@ -315,8 +328,9 @@ def dagToSig (dag : DagTable) : Sig :=
 def probToSig (p : SundanceProb) : Sig :=
   dagToSig (probToDag p)
 
-/-- Convert wire `PROB.DT` descriptors into semantic `List DtDecl`. -/
-def probToDtDecls (p : SundanceProb) : List DtDecl :=
+/-- Raw conversion of wire `PROB.DT` descriptors into semantic `List DtDecl` (prior to
+well-foundedness checking). -/
+def probToDtDeclsRaw (p : SundanceProb) : List DtDecl :=
   p.dts.toList.filterMap fun dw =>
     match resolveSort p.sorts dw.sortId.toNat with
     | some (.dt dtId) =>
@@ -328,6 +342,136 @@ def probToDtDecls (p : SundanceProb) : List DtDecl :=
       }
     | _ => none
 
+/-- True iff `xs` has no duplicate `Nat` elements. -/
+def natListNodupB : List Nat → Bool
+  | []      => true
+  | x :: xs => !(xs.contains x) && natListNodupB xs
+
+/-- True iff sort `σ` is constructively inhabited given declared datatype IDs `declaredDts` and
+currently known-inhabited datatype IDs `inhabDts` (SMT-LIB 2.6 §4.2.3). -/
+def sortInhabitedWith (declaredDts inhabDts : List Nat) : SmtSort → Bool
+  | .bool | .int | .real | .bv _ | .usort _ | .seq _ | .char | .regLan => true
+  | .array _ elem => sortInhabitedWith declaredDts inhabDts elem
+  | .dt d         => declaredDts.contains d && inhabDts.contains d
+
+/-- Validate one constructor's symbol & selector records and extract its argument `SmtSort` list. -/
+def validateDtCtorSorts? (p : SundanceProb) (dtSortId : SortId) (dtId : Nat)
+    (cw : DtCtorWire) : Option (List SmtSort) := do
+  let sr ← p.syms[cw.ctorSym.toNat]?
+  if decide (sr.kind ≠ .ctorSym) || sr.retSort != dtSortId ||
+      sr.arity.toNat != cw.selSyms.size ||
+      sr.argPoolOff.toNat + sr.arity.toNat > p.pool.size then
+    none
+  else do
+    let argSorts ← resolveSortList p.sorts p.pool sr.argPoolOff.toNat sr.arity.toNat
+    let rec checkSels (j : Nat) : List UInt32 → List SmtSort → Bool
+      | [], [] => true
+      | selId :: srest, argSort :: arest =>
+        match p.syms[selId.toNat]? with
+        | none => false
+        | some selSr =>
+          decide (selSr.kind = .selSym) &&
+          selSr.arity == 1 &&
+          selSr.argPoolOff.toNat + 1 ≤ p.pool.size &&
+          decide (resolveSortList p.sorts p.pool selSr.argPoolOff.toNat 1 = some [.dt dtId]) &&
+          decide (resolveSort p.sorts selSr.retSort.toNat = some argSort) &&
+          checkSels (j + 1) srest arest
+      | _, _ => false
+    if checkSels 0 cw.selSyms.toList argSorts then some argSorts else none
+
+/-- Extract `(dtId, List (List SmtSort))` for each datatype declaration in `p.dts`, failing closed
+if any declaration has 0 constructors, resolves to a non-`.dt` sort, or fails constructor/selector
+typing. -/
+def extractValidatedDts? (p : SundanceProb) : List DtDeclWire →
+    Option (List (Nat × List (List SmtSort)))
+  | [] => some []
+  | dw :: rest => do
+    if dw.ctors.isEmpty then none
+    else
+      match resolveSort p.sorts dw.sortId.toNat with
+      | some (.dt dtId) => do
+        let ctorArgLists ← dw.ctors.toList.mapM (validateDtCtorSorts? p dw.sortId dtId)
+        let tail ← extractValidatedDts? p rest
+        some ((dtId, ctorArgLists) :: tail)
+      | _ => none
+
+/-- Least fixed point computing constructively inhabited datatype IDs in `fuel` rounds. -/
+def computeInhabitedDts (declaredDts : List Nat)
+    (specs : List (Nat × List (List SmtSort))) : Nat → List Nat → List Nat
+  | 0, inhab => inhab
+  | fuel + 1, inhab =>
+    let newly := specs.filterMap fun (dtId, ctorArgLists) =>
+      if inhab.contains dtId then none
+      else if ctorArgLists.any (fun args => args.all (sortInhabitedWith declaredDts inhab)) then
+        some dtId
+      else none
+    if newly.isEmpty then inhab
+    else computeInhabitedDts declaredDts specs fuel (inhab ++ newly)
+
+/-- Computable SMT-LIB 2.6 §4.2.3 datatype declaration well-foundedness check:
+1. Every `.dt d` sort in `p.sorts` is declared in `p.dts`,
+2. Every `dw ∈ p.dts` resolves to a distinct `.dt dtId`, has `≥ 1` constructors, distinct
+   constructor/selector symbols, and well-typed `.ctorSym`/`.selSym` records in `p.syms`,
+3. Every declared datatype sort is constructively inhabited via well-founded base/inductive
+   constructors (rejecting both 0-constructor empty datatypes and unproductive cycles). -/
+def checkDtDeclsWf (p : SundanceProb) : Bool :=
+  match extractValidatedDts? p p.dts.toList with
+  | none => false
+  | some specs =>
+    let declaredDts := specs.map Prod.fst
+    let allCtorSyms := p.dts.toList.flatMap fun dw =>
+      dw.ctors.toList.map fun cw => cw.ctorSym.toNat
+    let allSelSyms := p.dts.toList.flatMap fun dw =>
+      dw.ctors.toList.flatMap fun cw => cw.selSyms.toList.map UInt32.toNat
+    let allDtSortsDeclared := p.sorts.toList.all fun sr =>
+      if decide (sr.kind = .dt) then declaredDts.contains sr.a.toNat else true
+    let inhab := computeInhabitedDts declaredDts specs specs.length []
+    allDtSortsDeclared &&
+    natListNodupB declaredDts &&
+    natListNodupB (allCtorSyms ++ allSelSyms) &&
+    declaredDts.all inhab.contains
+
+/-- Proposition asserting SMT-LIB 2.6 §4.2.3 well-foundedness of `p.dts`. -/
+def DtDeclsWf (p : SundanceProb) : Prop :=
+  checkDtDeclsWf p = true
+
+/-- Convert wire `PROB.DT` descriptors into semantic `List DtDecl` when `checkDtDeclsWf p` holds
+(returning `[]` on ill-founded `PROB.DT` tables so `evalProb` never collapses to vacuous UNSAT). -/
+def probToDtDecls (p : SundanceProb) : List DtDecl :=
+  if checkDtDeclsWf p then probToDtDeclsRaw p else []
+
+/-- Constant `FunVal` returning `M.defaultVal cod` for every argument tuple. -/
+noncomputable def defaultFunVal {sig : Sig} (M : Model sig) :
+    (dom : List SmtSort) → (cod : SmtSort) → FunVal M.R M.U M.D dom cod
+  | [],      cod => M.defaultVal cod
+  | _ :: ds, cod => fun _ => defaultFunVal M ds cod
+
+/-- Lift a problem model `M : Model (probToSig p)` to `Model (dagToSig (extendDag p c))`,
+preserving every original `p.syms` interpretation whose `FunSig` is unchanged and assigning
+`defaultFunVal` to `c.symsX` extension symbols. -/
+noncomputable def liftCertModel (p : SundanceProb) (c : SundanceCert)
+    (M : Model (probToSig p)) : Model (dagToSig (extendDag p c)) where
+  R := M.R
+  realField := M.realField
+  U := M.U
+  uNonempty := M.uNonempty
+  D := M.D
+  dNonempty := M.dNonempty
+  sym := fun i =>
+    let sigExt := dagToSig (extendDag p c)
+    let fExt := sigExt.funs.get i
+    if h : i.val < (probToSig p).funs.length then
+      let fOrig := (probToSig p).funs.get ⟨i.val, h⟩
+      if heq : fOrig = fExt then
+        castFunVal heq (M.sym ⟨i.val, h⟩)
+      else
+        defaultFunVal M fExt.args fExt.ret
+    else
+      defaultFunVal M fExt.args fExt.ret
+  divZ := M.divZ
+  modZ := M.modZ
+  divR := M.divR
+
 /-- Little-endian `u64` limb slice `lits[off .. off + count)` decoded to `Nat`. -/
 def decodeLimbsNat (lits : Array UInt64) (off : Nat) : Nat → Nat
   | 0 => 0
@@ -335,15 +479,27 @@ def decodeLimbsNat (lits : Array UInt64) (off : Nat) : Nat → Nat
     let lo := (lits.getD off 0).toNat
     lo + 2 ^ 64 * decodeLimbsNat lits (off + 1) k
 
-/-- Decode a `NodeOp.realLit` limb block into `R` (`lits[off] = signed i64 num`,
-`lits[off + 1] = u64 den` when `count = 2`; integer `num/1` when `count = 1`). -/
-def decodeRealLit {R : Type} [RealField R] (lits : Array UInt64) (off count : Nat) : R :=
-  if count == 2 then
-    let num := (lits.getD off 0).toBitVec.toInt
-    let den := (lits.getD (off + 1) 1).toNat
-    RealField.ofRat (mkRat num (if den == 0 then 1 else den))
+/-- Decode a canonical `CPC1` `NodeOp.realLit` limb slice `lits[off .. off + count)` into `R` via
+`Cpc.Wire.limbsToRat?` (failing closed to `none` on out-of-bounds slices, `den = 0`, non-reduced
+fractions, or malformed headers). -/
+def decodeRealLit? {R : Type} [RealField R] (lits : Array UInt64) (off count : Nat) :
+    Option R :=
+  if off + count ≤ lits.size then
+    let limbs := (lits.extract off (off + count)).toList
+    (limbsToRat? limbs).map RealField.ofRat
   else
-    RealField.ofInt (lits.getD off 0).toBitVec.toInt
+    none
+
+/-- Extract the non-negative `Nat` value of a canonical `NodeOp.intPos` literal node `tid` in
+`dag` (for indexed BitVec/arithmetic operators). -/
+def dagNatLitAt? (dag : DagTable) (tid : Nat) : Option Nat := do
+  let r ← dag.nodes[tid]?
+  if r.ar != .literal || NodeOp.ofUInt16? r.op != some .intPos then none
+  else if resolveSort dag.sorts r.sortId.toNat != some .int then none
+  else if r.a0.toNat + r.a1.toNat > dag.lits.size then none
+  else
+    let limbs := (dag.lits.extract r.a0.toNat (r.a0.toNat + r.a1.toNat)).toList
+    if nonZeroTopLimbB limbs then some (limbsToNat limbs) else none
 
 /-- Extract all child `TermId` indices referenced by `n` in `dag` (for topological `DagWf`). -/
 def dagNodeChildIds (dag : DagTable) (n : NodeRec) : List Nat :=
@@ -352,13 +508,7 @@ def dagNodeChildIds (dag : DagTable) (n : NodeRec) : List Nat :=
   | .inline1 => [n.a0.toNat]
   | .inline2 => [n.a0.toNat, n.a1.toNat]
   | .pooled  =>
-    match NodeOp.ofUInt16? n.op with
-    | some .forallOp | some .existsOp =>
-      if 0 < n.a1.toNat then
-        [(dag.pool.getD (n.a0.toNat + n.a1.toNat - 1) 0).toNat]
-      else []
-    | _ =>
-      (dag.pool.extract n.a0.toNat (n.a0.toNat + n.a1.toNat)).toList.map UInt32.toNat
+    (dag.pool.extract n.a0.toNat (n.a0.toNat + n.a1.toNat)).toList.map UInt32.toNat
   | .literal => []
   | .symRef  => []
   | .symApp  =>
@@ -377,11 +527,13 @@ def DagWf (dag : DagTable) : Prop :=
       n.sortId.toNat < dag.sorts.size ∧
       ∀ c ∈ dagNodeChildIds dag n, c < i)
 
-/-- Problem-level well-formedness: `DagWf` + all assertion/lemma `TermId`s in bounds. -/
+/-- Problem-level well-formedness: `DagWf` + all assertion/lemma `TermId`s in bounds +
+SMT-LIB 2.6 §4.2.3 datatype declaration well-foundedness `DtDeclsWf`. -/
 def ProbDagWf (p : SundanceProb) : Prop :=
   DagWf (probToDag p) ∧
   (∀ t ∈ p.asserts.toList, t.toNat < p.nodes.size) ∧
-  (∀ t ∈ p.lemmas.toList, t.toNat < p.nodes.size)
+  (∀ t ∈ p.lemmas.toList, t.toNat < p.nodes.size) ∧
+  DtDeclsWf p
 
 /-! ## 5. Non-Recursive Fuel-Free Topological DAG Evaluator (`evalDagNode`, `evalProb`) -/
 
@@ -425,43 +577,53 @@ noncomputable def evalUnaryOp {sig : Sig} (M : Model sig) (op : NodeOp)
   | .intPow2, ⟨.int, a⟩ => some ⟨.int, Ints.intPow2 a⟩
   | .intLog2, ⟨.int, a⟩ => some ⟨.int, Ints.intLog2 a⟩
   | .intIsPow2, ⟨.int, a⟩ => some ⟨.bool, Ints.intIsPow2 a⟩
+  | .intDivByZero, ⟨.int, a⟩ => some ⟨.int, M.divZ a⟩
+  | .modByZero, ⟨.int, a⟩ => some ⟨.int, M.modZ a⟩
   | .toReal, ⟨.int, a⟩ => some ⟨.real, Reals.toReal a⟩
   | .toInt, ⟨.real, x⟩ => some ⟨.int, Reals.toInt x⟩
   | .isInt, ⟨.real, x⟩ => some ⟨.bool, Reals.isInt x⟩
   | .realNegOp, ⟨.real, x⟩ => some ⟨.real, Reals.realNeg x⟩
   | .realAbs, ⟨.real, x⟩ => some ⟨.real, Reals.realAbs x⟩
+  | .realDivByZero, ⟨.real, x⟩ => some ⟨.real, M.divR x⟩
   | .bvnot, ⟨.bv w, x⟩ => some ⟨.bv w, Bv.bvnot x⟩
   | .bvneg, ⟨.bv w, x⟩ => some ⟨.bv w, Bv.bvneg x⟩
-  | .bvnego, ⟨.bv w, x⟩ => some ⟨.bool, Bv.bvnego x⟩
+  | .bvnego, ⟨.bv _, x⟩ => some ⟨.bool, Bv.bvnego x⟩
   | .ubvToInt, ⟨.bv _, x⟩ => some ⟨.int, Bv.ubvToInt x⟩
   | .sbvToInt, ⟨.bv _, x⟩ => some ⟨.int, Bv.sbvToInt x⟩
   | .bvSize, ⟨.bv _, x⟩ => some ⟨.int, Bv.bvsize x⟩
-  | .intToBv, ⟨.int, n⟩ =>
-    match resSort with
-    | .bv w => some ⟨.bv w, Bv.intToBv w n⟩
-    | _     => none
-  | .bvZeroExtend, ⟨.bv w, x⟩ =>
-    match resSort with
-    | .bv w' =>
-      if h : w ≤ w' then
-        some ⟨.bv w', (Bv.bvzeroExtend (w' - w) x).cast (by omega)⟩
-      else none
-    | _ => none
-  | .bvSignExtend, ⟨.bv w, x⟩ =>
-    match resSort with
-    | .bv w' =>
-      if h : w ≤ w' then
-        some ⟨.bv w', (Bv.bvsignExtend (w' - w) x).cast (by omega)⟩
-      else none
-    | _ => none
-  | .bvRotateLeft, ⟨.bv w, x⟩ => some ⟨.bv w, Bv.bvrotateLeft a1.toNat x⟩
-  | .bvRotateRight, ⟨.bv w, x⟩ => some ⟨.bv w, Bv.bvrotateRight a1.toNat x⟩
   | .arrayConst, ⟨e, v⟩ =>
     match resSort with
     | .array i e' =>
       if h : e = e' then some ⟨.array i e', Arrays.constArray (h ▸ v)⟩ else none
     | _ => none
   | .dtTester, ⟨.dt dtId, x⟩ => some ⟨.bool, isCtorVal M dtId a1.toNat x⟩
+  | _, _ => none
+
+/-- True iff `op` is a canonical `CPC1` `ArityCode.inline2` indexed operator whose first child
+`c0` is a static `NodeOp.intPos` numeral parameter (`dagNatLitAt?`). -/
+def isIndexedInline2Op : NodeOp → Bool
+  | .intToBv | .bvZeroExtend | .bvSignExtend | .bvRepeat
+  | .bvRotateLeft | .bvRotateRight => true
+  | _ => false
+
+/-- Evaluate a canonical `CPC1` `ArityCode.inline2` indexed operator (`[k_tid, x_tid]`). -/
+noncomputable def evalIndexedInline2Op {sig : Sig} (dag : DagTable) (M : Model sig)
+    (op : NodeOp) (resSort : SmtSort) (c0 : Nat) (v1 : Σ σ : SmtSort, M.Val σ) :
+    Option (Σ σ : SmtSort, M.Val σ) := do
+  let k ← dagNatLitAt? dag c0
+  match op, v1 with
+  | .intToBv, ⟨.int, n⟩ =>
+    if 0 < k && resSort == .bv k then some ⟨.bv k, Bv.intToBv k n⟩ else none
+  | .bvZeroExtend, ⟨.bv w, x⟩ =>
+    if resSort == .bv (w + k) then some ⟨.bv (w + k), Bv.bvzeroExtend k x⟩ else none
+  | .bvSignExtend, ⟨.bv w, x⟩ =>
+    if resSort == .bv (w + k) then some ⟨.bv (w + k), Bv.bvsignExtend k x⟩ else none
+  | .bvRepeat, ⟨.bv w, x⟩ =>
+    if 0 < k && resSort == .bv (w * k) then some ⟨.bv (w * k), Bv.bvrepeat k x⟩ else none
+  | .bvRotateLeft, ⟨.bv w, x⟩ =>
+    if resSort == .bv w then some ⟨.bv w, Bv.bvrotateLeft k x⟩ else none
+  | .bvRotateRight, ⟨.bv w, x⟩ =>
+    if resSort == .bv w then some ⟨.bv w, Bv.bvrotateRight k x⟩ else none
   | _, _ => none
 
 /-- Evaluate a binary DAG operator on evaluated children `(v0, v1)`. -/
@@ -573,9 +735,20 @@ noncomputable def evalBinaryOp {sig : Sig} (M : Model sig) (op : NodeOp)
     else none
   | _, _, _ => none
 
-/-- Evaluate variadic/pooled operators (`ite`, `and`, `or`, `xor`, `distinct`, `intAdd`,
-`realAdd`, `arrayStore`, `bvextract`, `bvRepeat`) on evaluated child values. -/
-noncomputable def evalPooledOp {sig : Sig} (M : Model sig) (op : NodeOp)
+/-- Helper: concatenate a nonempty list of dynamic `BitVec` values left-to-right. -/
+def evalBvConcatList? {sig : Sig} {M : Model sig} :
+    List (Option (Σ σ : SmtSort, M.Val σ)) → Option (Σ w : Nat, BitVec w)
+  | [some ⟨.bv w, x⟩] => some ⟨w, x⟩
+  | (some ⟨.bv w₁, x⟩) :: rest => do
+    let ⟨w₂, y⟩ ← evalBvConcatList? rest
+    some ⟨w₁ + w₂, Bv.bvconcat x y⟩
+  | _ => none
+
+/-- Evaluate variadic/pooled operators (`ite`, `arrayStore`, `bvextract`, `and`, `or`, `xor`,
+`implies`, `eq`, `distinct`, `intAdd`, `intMul`, `realAdd`, `realMul`, `bvand`, `bvor`, `bvxor`,
+`bvadd`, `bvmul`, `bvconcat`) on evaluated child values. -/
+noncomputable def evalPooledOp {sig : Sig} (dag : DagTable) (M : Model sig) (op : NodeOp)
+    (resSort : SmtSort) (rawIds : List Nat)
     (vals : List (Option (Σ σ : SmtSort, M.Val σ))) : Option (Σ σ : SmtSort, M.Val σ) :=
   letI : RealField M.R := M.realField
   match op, vals with
@@ -585,37 +758,75 @@ noncomputable def evalPooledOp {sig : Sig} (M : Model sig) (op : NodeOp)
     if h : i' = i ∧ e' = e then
       some ⟨.array i e, Arrays.store a (h.1 ▸ idx) (h.2 ▸ v)⟩
     else none
-  | .bvextract, [some ⟨.bv _, x⟩, some ⟨.int, hi⟩, some ⟨.int, lo⟩] =>
-    if 0 ≤ lo ∧ lo ≤ hi then
-      some ⟨.bv (hi.toNat - lo.toNat + 1), Bv.bvextract hi.toNat lo.toNat x⟩
-    else none
-  | .bvRepeat, [some ⟨.bv w, x⟩, some ⟨.int, k⟩] =>
-    if 0 < k then some ⟨.bv (w * k.toNat), Bv.bvrepeat k.toNat x⟩ else none
+  | .bvextract, [some _, some _, some ⟨.bv w, x⟩] =>
+    match rawIds with
+    | [cHi, cLo, _] => do
+      let hi ← dagNatLitAt? dag cHi
+      let lo ← dagNatLitAt? dag cLo
+      if lo ≤ hi && hi < w && resSort == .bv (hi - lo + 1) then
+        some ⟨.bv (hi - lo + 1), Bv.bvextract hi lo x⟩
+      else none
+    | _ => none
   | .and, vs =>
     (vs.mapM (castVal? .bool)).map fun ps => ⟨.bool, Core.smtAndN ps⟩
   | .or, vs =>
     (vs.mapM (castVal? .bool)).map fun ps => ⟨.bool, Core.smtOrN ps⟩
   | .xor, vs =>
     (vs.mapM (castVal? .bool)).map fun ps => ⟨.bool, Core.smtXorN ps⟩
+  | .implies, vs =>
+    if 2 ≤ vs.length then
+      (vs.mapM (castVal? .bool)).map fun ps => ⟨.bool, Core.smtImpN ps⟩
+    else none
+  | .eq, (some ⟨σ, x⟩) :: rest =>
+    if 1 ≤ rest.length then
+      (rest.mapM (castVal? σ)).map fun xs => ⟨.bool, Core.smtEqChain (x :: xs)⟩
+    else none
+  | .distinct, (some ⟨σ, x⟩) :: rest =>
+    if 1 ≤ rest.length then
+      (rest.mapM (castVal? σ)).map fun xs => ⟨.bool, Core.smtDistinct (x :: xs)⟩
+    else none
   | .intAdd, vs =>
     (vs.mapM (castVal? .int)).map fun xs => ⟨.int, Ints.intAddN xs⟩
+  | .intMul, vs =>
+    (vs.mapM (castVal? .int)).map fun xs => ⟨.int, Ints.intMulN xs⟩
   | .realAdd, vs =>
     (vs.mapM (castVal? .real)).map fun xs => ⟨.real, Reals.realAddN xs⟩
-  | .distinct, [] => some ⟨.bool, True⟩
-  | .distinct, (some ⟨σ, x⟩) :: rest =>
-    (rest.mapM (castVal? σ)).map fun xs => ⟨.bool, Core.smtDistinct (x :: xs)⟩
+  | .realMul, vs =>
+    (vs.mapM (castVal? .real)).map fun xs => ⟨.real, Reals.realMulN xs⟩
+  | .bvand, (some ⟨.bv w, x⟩) :: rest =>
+    (rest.mapM (castVal? (.bv w))).map fun xs => ⟨.bv w, xs.foldl Bv.bvand x⟩
+  | .bvor, (some ⟨.bv w, x⟩) :: rest =>
+    (rest.mapM (castVal? (.bv w))).map fun xs => ⟨.bv w, xs.foldl Bv.bvor x⟩
+  | .bvxor, (some ⟨.bv w, x⟩) :: rest =>
+    (rest.mapM (castVal? (.bv w))).map fun xs => ⟨.bv w, xs.foldl Bv.bvxor x⟩
+  | .bvadd, (some ⟨.bv w, x⟩) :: rest =>
+    (rest.mapM (castVal? (.bv w))).map fun xs => ⟨.bv w, xs.foldl Bv.bvadd x⟩
+  | .bvmul, (some ⟨.bv w, x⟩) :: rest =>
+    (rest.mapM (castVal? (.bv w))).map fun xs => ⟨.bv w, xs.foldl Bv.bvmul x⟩
+  | .bvconcat, vs =>
+    if 2 ≤ vs.length then
+      (evalBvConcatList? vs).map fun ⟨w, x⟩ => ⟨.bv w, x⟩
+    else none
   | _, _ => none
 
 /-- Decode bound `(varSymId, sort)` pairs for `forallOp`/`existsOp` from
-`dag.pool[off .. off + cnt)`. -/
+`dag.pool[off .. off + cnt)`, requiring each entry to be a canonical `ArityCode.symRef` node
+referencing a 0-ary `SymKind.varSym` symbol of matching sort (`CPC1` Ruling 2). -/
 def decodeBinderVars (dag : DagTable) (off : Nat) : Nat → Option (List (Nat × SmtSort))
   | 0 => some []
   | k + 1 => do
-    let vSym ← dag.pool[off]?
-    let sr ← dag.syms[vSym.toNat]?
-    let σ ← resolveSort dag.sorts sr.retSort.toNat
-    let rest ← decodeBinderVars dag (off + 1) k
-    some ((vSym.toNat, σ) :: rest)
+    let vTid ← dag.pool[off]?
+    let vn ← dag.nodes[vTid.toNat]?
+    if vn.ar != .symRef || NodeOp.ofUInt16? vn.op != some .symRef || vn.a1 != 0 then
+      none
+    else do
+      let sr ← dag.syms[vn.a0.toNat]?
+      if sr.kind != .varSym || sr.arity != 0 || sr.retSort != vn.sortId then
+        none
+      else do
+        let σ ← resolveSort dag.sorts sr.retSort.toNat
+        let rest ← decodeBinderVars dag (off + 1) k
+        some ((vn.a0.toNat, σ) :: rest)
 
 /-- Non-recursive fuel-free topological DAG evaluator (`termination_by i`).
 Every child lookup is guarded by `c < i`, which succeeds automatically under `DagWf dag`. -/
@@ -631,30 +842,30 @@ noncomputable def evalDagNode {sig : Sig} (dag : DagTable) (M : Model sig) (ρ :
     | some op, some resSort =>
       match n.ar with
       | .inline0 =>
-        match op with
-        | .boolTrue  => some ⟨.bool, Core.smtTrue⟩
-        | .boolFalse => some ⟨.bool, Core.smtFalse⟩
-        | .symRef =>
+        match op, resSort with
+        | .boolTrue,  .bool => if n.a0 == 0 && n.a1 == 0 then some ⟨.bool, Core.smtTrue⟩ else none
+        | .boolFalse, .bool => if n.a0 == 0 && n.a1 == 0 then some ⟨.bool, Core.smtFalse⟩ else none
+        | _, _ => none
+      | .symRef =>
+        if op != .symRef || n.a1 != 0 then none
+        else
           match dag.syms[n.a0.toNat]? with
           | some sr =>
-            if sr.kind == .varSym then some ⟨resSort, ρ n.a0.toNat resSort⟩
+            if sr.arity != 0 || sr.retSort != n.sortId then none
+            else if sr.kind == .varSym then some ⟨resSort, ρ n.a0.toNat resSort⟩
             else evalSymApply M n.a0.toNat []
           | none => none
-        | _ => none
-      | .symRef =>
-        match dag.syms[n.a0.toNat]? with
-        | some sr =>
-          if sr.kind == .varSym then some ⟨resSort, ρ n.a0.toNat resSort⟩
-          else evalSymApply M n.a0.toNat []
-        | none => none
       | .literal =>
-        let mag := decodeLimbsNat dag.lits n.a0.toNat n.a1.toNat
-        match op, resSort with
-        | .intPos,  .int  => some ⟨.int, (mag : Int)⟩
-        | .intNeg,  .int  => some ⟨.int, -(mag : Int)⟩
-        | .bvLit,   .bv w => some ⟨.bv w, BitVec.ofNat w mag⟩
-        | .realLit, .real => some ⟨.real, decodeRealLit dag.lits n.a0.toNat n.a1.toNat⟩
-        | _, _ => none
+        if n.a0.toNat + n.a1.toNat ≤ dag.lits.size then
+          let mag := decodeLimbsNat dag.lits n.a0.toNat n.a1.toNat
+          match op, resSort with
+          | .intPos,  .int  => some ⟨.int, (mag : Int)⟩
+          | .intNeg,  .int  => if 0 < mag then some ⟨.int, -(mag : Int)⟩ else none
+          | .bvLit,   .bv w => some ⟨.bv w, BitVec.ofNat w mag⟩
+          | .realLit, .real =>
+            (decodeRealLit? dag.lits n.a0.toNat n.a1.toNat).map fun r => ⟨.real, r⟩
+          | _, _ => none
+        else none
       | .inline1 =>
         if _ : n.a0.toNat < i then
           match evalDagNode dag M ρ n.a0.toNat with
@@ -664,48 +875,60 @@ noncomputable def evalDagNode {sig : Sig} (dag : DagTable) (M : Model sig) (ρ :
       | .inline2 =>
         if _ : n.a0.toNat < i then
           if _ : n.a1.toNat < i then
-            match evalDagNode dag M ρ n.a0.toNat, evalDagNode dag M ρ n.a1.toNat with
-            | some v0, some v1 => evalBinaryOp M op v0 v1
-            | _, _ => none
+            if isIndexedInline2Op op then
+              match evalDagNode dag M ρ n.a1.toNat with
+              | some v1 => evalIndexedInline2Op dag M op resSort n.a0.toNat v1
+              | none => none
+            else
+              match evalDagNode dag M ρ n.a0.toNat, evalDagNode dag M ρ n.a1.toNat with
+              | some v0, some v1 => evalBinaryOp M op v0 v1
+              | _, _ => none
           else none
         else none
       | .pooled =>
-        match op with
-        | .forallOp =>
-          if 0 < n.a1.toNat then
-            let nVars := n.a1.toNat - 1
-            let bodyId := (dag.pool[n.a0.toNat + nVars]?.getD 0).toNat
-            if _ : bodyId < i then
-              match decodeBinderVars dag n.a0.toNat nVars with
-              | some vs =>
-                some ⟨.bool, evalForall M vs (fun ρ' =>
-                  match evalDagNode dag M ρ' bodyId with
-                  | some ⟨.bool, p⟩ => p
-                  | _ => False) ρ⟩
-              | none => none
+        if n.a0.toNat + n.a1.toNat ≤ dag.pool.size then
+          match op with
+          | .forallOp =>
+            if 2 ≤ n.a1.toNat then
+              let nVars := n.a1.toNat - 1
+              let bodyId := (dag.pool[n.a0.toNat + nVars]?.getD 0).toNat
+              if _ : bodyId < i then
+                match decodeBinderVars dag n.a0.toNat nVars with
+                | some vs =>
+                  if resSort == .bool then
+                    some ⟨.bool, evalForall M vs (fun ρ' =>
+                      match evalDagNode dag M ρ' bodyId with
+                      | some ⟨.bool, p⟩ => p
+                      | _ => False) ρ⟩
+                  else none
+                | none => none
+              else none
             else none
-          else none
-        | .existsOp =>
-          if 0 < n.a1.toNat then
-            let nVars := n.a1.toNat - 1
-            let bodyId := (dag.pool[n.a0.toNat + nVars]?.getD 0).toNat
-            if _ : bodyId < i then
-              match decodeBinderVars dag n.a0.toNat nVars with
-              | some vs =>
-                some ⟨.bool, evalExists M vs (fun ρ' =>
-                  match evalDagNode dag M ρ' bodyId with
-                  | some ⟨.bool, p⟩ => p
-                  | _ => False) ρ⟩
-              | none => none
+          | .existsOp =>
+            if 2 ≤ n.a1.toNat then
+              let nVars := n.a1.toNat - 1
+              let bodyId := (dag.pool[n.a0.toNat + nVars]?.getD 0).toNat
+              if _ : bodyId < i then
+                match decodeBinderVars dag n.a0.toNat nVars with
+                | some vs =>
+                  if resSort == .bool then
+                    some ⟨.bool, evalExists M vs (fun ρ' =>
+                      match evalDagNode dag M ρ' bodyId with
+                      | some ⟨.bool, p⟩ => p
+                      | _ => False) ρ⟩
+                  else none
+                | none => none
+              else none
             else none
-          else none
-        | _ =>
-          let ids := (dag.pool.extract n.a0.toNat (n.a0.toNat + n.a1.toNat)).toList
-          let vals := ids.map fun cid =>
-            if _ : cid.toNat < i then evalDagNode dag M ρ cid.toNat else none
-          evalPooledOp M op vals
+          | _ =>
+            let ids := (dag.pool.extract n.a0.toNat (n.a0.toNat + n.a1.toNat)).toList
+            let rawIds := ids.map UInt32.toNat
+            let vals := ids.map fun cid =>
+              if _ : cid.toNat < i then evalDagNode dag M ρ cid.toNat else none
+            evalPooledOp dag M op resSort rawIds vals
+        else none
       | .symApp =>
-        if 1 ≤ n.a1.toNat then
+        if 1 ≤ n.a1.toNat && n.a0.toNat + n.a1.toNat ≤ dag.pool.size then
           let symId := (dag.pool.getD n.a0.toNat 0).toNat
           let argIds := (dag.pool.extract (n.a0.toNat + 1) (n.a0.toNat + n.a1.toNat)).toList
           let argVals := argIds.map fun cid =>
@@ -881,16 +1104,40 @@ theorem resolveSort_bool {sorts : Array SortRec} {id : Nat} {r : SortRec}
   conv => lhs; unfold resolveSort
   simp [hr, hk]
 
-/-- Unfolding lemma for `evalDagNode` on a `NodeOp.boolFalse` (`ArityCode.inline0`) node. -/
+/-- Unfolding lemma for `resolveSort` on a `SortKind.dt` record. -/
+theorem resolveSort_dt {sorts : Array SortRec} {id : Nat} {r : SortRec}
+    (hr : sorts[id]? = some r) (hk : r.kind = .dt) :
+    resolveSort sorts id = some (.dt r.a.toNat) := by
+  conv => lhs; unfold resolveSort
+  simp [hr, hk]
+
+/-- Unfolding lemma for `evalDagNode` on a canonical `NodeOp.boolTrue` (`ArityCode.inline0`,
+`a0 = 0`, `a1 = 0`) node. -/
+theorem evalDagNode_boolTrue {sig : Sig} (dag : DagTable) (M : Model sig) (ρ : VarEnv M)
+    {i : Nat} {n : NodeRec}
+    (hn : dag.nodes[i]? = some n)
+    (hop : NodeOp.ofUInt16? n.op = some .boolTrue)
+    (har : n.ar = .inline0)
+    (hs : resolveSort dag.sorts n.sortId.toNat = some .bool)
+    (ha0 : n.a0 = 0 := by decide)
+    (ha1 : n.a1 = 0 := by decide) :
+    evalDagNode dag M ρ i = some ⟨.bool, Core.smtTrue⟩ := by
+  conv => lhs; unfold evalDagNode
+  simp [hn, hop, har, hs, ha0, ha1]
+
+/-- Unfolding lemma for `evalDagNode` on a canonical `NodeOp.boolFalse` (`ArityCode.inline0`,
+`a0 = 0`, `a1 = 0`) node. -/
 theorem evalDagNode_boolFalse {sig : Sig} (dag : DagTable) (M : Model sig) (ρ : VarEnv M)
     {i : Nat} {n : NodeRec}
     (hn : dag.nodes[i]? = some n)
     (hop : NodeOp.ofUInt16? n.op = some .boolFalse)
     (har : n.ar = .inline0)
-    (hs : resolveSort dag.sorts n.sortId.toNat = some .bool) :
+    (hs : resolveSort dag.sorts n.sortId.toNat = some .bool)
+    (ha0 : n.a0 = 0 := by decide)
+    (ha1 : n.a1 = 0 := by decide) :
     evalDagNode dag M ρ i = some ⟨.bool, Core.smtFalse⟩ := by
   conv => lhs; unfold evalDagNode
-  simp [hn, hop, har, hs]
+  simp [hn, hop, har, hs, ha0, ha1]
 
 /-- Unfolding lemma for `evalDagNode` on an `ArityCode.inline1` node with `n.a0.toNat < i`. -/
 theorem evalDagNode_inline1 {sig : Sig} (dag : DagTable) (M : Model sig) (ρ : VarEnv M)
@@ -907,7 +1154,7 @@ theorem evalDagNode_inline1 {sig : Sig} (dag : DagTable) (M : Model sig) (ρ : V
   conv => lhs; unfold evalDagNode
   simp [hn, hop, hs, har, h0]
 
-/-- Unfolding lemma for `evalDagNode` on an `ArityCode.inline2` node with
+/-- Unfolding lemma for `evalDagNode` on a non-indexed `ArityCode.inline2` node with
 `n.a0.toNat < i` and `n.a1.toNat < i`. -/
 theorem evalDagNode_inline2 {sig : Sig} (dag : DagTable) (M : Model sig) (ρ : VarEnv M)
     {i : Nat} {n : NodeRec} {op : NodeOp} {resSort : SmtSort}
@@ -915,13 +1162,51 @@ theorem evalDagNode_inline2 {sig : Sig} (dag : DagTable) (M : Model sig) (ρ : V
     (hop : NodeOp.ofUInt16? n.op = some op)
     (hs : resolveSort dag.sorts n.sortId.toNat = some resSort)
     (har : n.ar = .inline2)
-    (h0 : n.a0.toNat < i) (h1 : n.a1.toNat < i) :
+    (h0 : n.a0.toNat < i) (h1 : n.a1.toNat < i)
+    (hnidx : isIndexedInline2Op op = false := by decide) :
     evalDagNode dag M ρ i =
       match evalDagNode dag M ρ n.a0.toNat, evalDagNode dag M ρ n.a1.toNat with
       | some v0, some v1 => evalBinaryOp M op v0 v1
       | _, _ => none := by
   conv => lhs; unfold evalDagNode
-  simp [hn, hop, hs, har, h0, h1]
+  simp [hn, hop, hs, har, h0, h1, hnidx]
+
+/-- Unfolding lemma for `resolveSort` on a `SortKind.bv` record with nonzero width. -/
+theorem resolveSort_bv {sorts : Array SortRec} {id : Nat} {r : SortRec}
+    (hr : sorts[id]? = some r) (hk : r.kind = .bv) (hw : 0 < r.a.toNat) :
+    resolveSort sorts id = some (.bv r.a.toNat) := by
+  conv => lhs; unfold resolveSort
+  simp [hr, hk, hw]
+
+/-- Unfolding lemma for `evalDagNode` on a 0-ary `funSym` `ArityCode.symRef` node. -/
+theorem evalDagNode_symRef_fun {sig : Sig} (dag : DagTable) (M : Model sig) (ρ : VarEnv M)
+    {i : Nat} {n : NodeRec} {resSort : SmtSort} {sr : SymRec}
+    (hn : dag.nodes[i]? = some n)
+    (hop : NodeOp.ofUInt16? n.op = some .symRef)
+    (hs : resolveSort dag.sorts n.sortId.toNat = some resSort)
+    (har : n.ar = .symRef)
+    (ha1 : n.a1 = 0)
+    (hsym : dag.syms[n.a0.toNat]? = some sr)
+    (harity : sr.arity = 0)
+    (hret : sr.retSort = n.sortId)
+    (hkind : (sr.kind == .varSym) = false) :
+    evalDagNode dag M ρ i = evalSymApply M n.a0.toNat [] := by
+  conv => lhs; unfold evalDagNode
+  have hne : (NodeOp.symRef != NodeOp.symRef) = false := by decide
+  simp [hn, hop, hs, har, ha1, hsym, harity, hret, hkind, hne]
+
+/-- Unfolding lemma for `evalDagNode` on a `NodeOp.bvLit` (`ArityCode.literal`) node. -/
+theorem evalDagNode_bvLit {sig : Sig} (dag : DagTable) (M : Model sig) (ρ : VarEnv M)
+    {i : Nat} {n : NodeRec} {w : Nat}
+    (hn : dag.nodes[i]? = some n)
+    (hop : NodeOp.ofUInt16? n.op = some .bvLit)
+    (hs : resolveSort dag.sorts n.sortId.toNat = some (.bv w))
+    (har : n.ar = .literal)
+    (hsz : n.a0.toNat + n.a1.toNat ≤ dag.lits.size) :
+    evalDagNode dag M ρ i =
+      some ⟨.bv w, BitVec.ofNat w (decodeLimbsNat dag.lits n.a0.toNat n.a1.toNat)⟩ := by
+  conv => lhs; unfold evalDagNode
+  simp [hn, hop, hs, har, hsz]
 
 end
 

@@ -50,11 +50,14 @@ structure ArchSpec where
   targets : List TargetSpec
 
 /-- Compile `fns` in parallel using `Driver.compileFnFlatWith` (`copyWiden := false` for
-`AsmV2` ELF compatibility when falling back past stale offline hints). -/
+`AsmV2` ELF compatibility when falling back past stale offline hints; retries single functions
+with `enableLate := false` if late passes hit a pre-existing lowering failure). -/
 def compileFnsParallel (I : Isa) (lt : LegalTarget) (fns : List Fn)
     (tag : String) : IO (List I.Directive) := do
   let cfg : OptConfig := { copyWiden := false }
-  let tasks := fns.map fun f => Task.spawn fun () => Driver.compileFnFlatWith cfg I lt f
+  let tasks := fns.map fun f => Task.spawn fun () =>
+    let r := Driver.compileFnFlatWith cfg I lt f
+    if r.isOk then r else Driver.compileFnFlatWith { cfg with enableLate := false } I lt f
   let mut out : Array I.Directive := #[]
   for t in tasks do
     match t.get with

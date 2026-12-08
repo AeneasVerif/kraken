@@ -161,9 +161,9 @@ kernel-checked using only Lean's three standard axioms (`propext`, `Classical.ch
 - **In-Lean execution & `FastInterp` runtime TCB:** `runExec` mints one observation axiom per
   accepting call (`attest/LeanQbeAttest.lean`); native JIT trusts the `23`-line `W^X` C loader
   ([`native/LeanQbeNative.lean`](../../../../native/LeanQbeNative.lean)) and OS `mmap`/`mprotect`/icache,
-  while `.interpOnly` without an installed hook trusts Lean's compiler/runtime (`interpFlatCallBA`).
-  Installing an `InterpHook` (such as `pack64InterpHook`) is trust-bearing for `_interp_obs`
-  because `LeanQbeAttest` trusts hook outputs verbatim without re-validating; compiled `Pack64VM`
+  while `.interpOnly` trusts Lean's compiler/runtime (`interpFlatCallBA`, with arbitrary `.interp`
+  hooks permanently sealed out of `LeanQbeAttest`; direct `pack64InterpHook` calls outside
+  `runExec` mint `0` axioms and depend on `Pack64VM` + `ByteArrayLE`). Compiled `Pack64VM`
   runs (`fastinterp_bench` / staged static bundles) also trust Lean's compiler/runtime,
   `ByteArrayLE`, out-of-kernel `opt_pack64_c.py` C rewrites, and `fi_pack64_rt.c`. `.kernelOnly`
   adds `0` extra axioms. Lean's kernel is trusted in all modes; C0 elaboration is **not** in

@@ -1,0 +1,9 @@
+# One per line: <module to import> <fully qualified constant>.
+# Intel XED database well-formedness & disjointness soundness theorems (<= std3).
+LeanQbe.T.Examples.Xed.Db.Semantics LeanQbe.T.Examples.Xed.Db.Semantics.checkFormsDisjoint_sound
+LeanQbe.T.Examples.Xed.Db.Semantics LeanQbe.T.Examples.Xed.Db.Semantics.XedDb.Wf.of_checks
+LeanQbe.T.Examples.Xed.Db.Semantics LeanQbe.T.Examples.Xed.Db.Semantics.checkDbWf_sound
+LeanQbeTest.T.XedDbD1KernelTest LeanQbeTest.T.XedDbD1KernelTest.shard1Db_wf
+LeanQbeTest.T.XedDbD1KernelTest LeanQbeTest.T.XedDbD1KernelTest.shard2Db_wf
+LeanQbeTest.T.XedDbD1KernelTest LeanQbeTest.T.XedDbD1KernelTest.shard3Db_wf
+LeanQbeTest.T.XedDbD1KernelTest LeanQbeTest.T.XedDbD1KernelTest.x64SubsetDb_wf

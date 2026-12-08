@@ -63,6 +63,100 @@ public theorem natDiv_usize_add8_toNat {off : USize} {k sz : Nat}
     exact Nat.mod_eq_of_lt h8lt
   rw [USize.toNat_add, h8, Nat.mod_eq_of_lt (by omega)]
 
+/-- Unboxed `UInt64` byte length `mem.usize.toUInt64` (`0` boxed `Nat`). -/
+@[expose, always_inline] public def natDivU64Size (mem : ByteArray) : UInt64 :=
+  mem.usize.toUInt64
+
+public theorem natDivU64Size_eq {mem : ByteArray} (hsz : mem.size < USize.size) :
+    natDivU64Size mem = mem.size.toUInt64 := by
+  have husz : USize.size ≤ 2 ^ 64 := USize.size_le
+  apply UInt64.toNat.inj
+  have hmu : mem.usize.toNat = mem.size := by
+    rw [ByteArray.usize, USize.toNat_ofNat', Nat.mod_eq_of_lt hsz]
+  rw [natDivU64Size, USize.toNat_toUInt64, hmu, Nat.toUInt64, UInt64.toNat_ofNat',
+    Nat.mod_eq_of_lt (by omega)]
+
+/-- Pure-`USize` frame-size check `48 ≤ hiSz` (`0` boxed `Nat`). -/
+@[expose, always_inline] public def natDivHiGe48U (hiSz : USize) : Bool :=
+  48 ≤ hiSz
+
+public theorem natDivHiGe48U_iff {hi : ByteArray} (hhi : hi.size < USize.size) :
+    natDivHiGe48U hi.usize = true ↔ 48 ≤ hi.size := by
+  have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
+  have hhi' : hi.size < 2 ^ System.Platform.numBits := hhi
+  have h48 : (48 : USize).toNat = 48 := by
+    change (USize.ofNat 48).toNat = 48; rw [USize.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+  have hhiu : hi.usize.toNat = hi.size := by
+    rw [ByteArray.usize, USize.toNat_ofNat', Nat.mod_eq_of_lt hhi]
+  unfold natDivHiGe48U
+  simp only [decide_eq_true_eq, USize.le_iff_toNat_le, h48, hhiu]
+
+/-- Pure-`USize` `Decidable` instance for `48 ≤ hi.size` given `hi.size < USize.size`. -/
+@[expose, always_inline] public def decHiGe48 (hi : ByteArray) (hhi : hi.size < USize.size) :
+    Decidable (48 ≤ hi.size) :=
+  if h : natDivHiGe48U hi.usize then
+    isTrue ((natDivHiGe48U_iff hhi).mp h)
+  else
+    isFalse fun hge => h ((natDivHiGe48U_iff hhi).mpr hge)
+
+private theorem natDiv_numBits_ge32 : 32 ≤ System.Platform.numBits := by
+  have h : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
+  exact (Nat.pow_le_pow_iff_right (by decide : 1 < 2)).mp h
+
+public theorem natDiv_usize_add8_toNatU {off n : USize} {sz : Nat}
+    (h0 : ¬ (n == 0) = true) (h : off.toNat + n.toNat * 8 ≤ sz) (hsz : sz < USize.size) :
+    (off + 8).toNat = off.toNat + 8 ∧ 1 ≤ n.toNat ∧ (n - 1).toNat = n.toNat - 1 := by
+  have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
+  have hsz' : sz < 2 ^ System.Platform.numBits := hsz
+  have hn0 : n.toNat ≠ 0 := fun hnz => by
+    have : n = 0 := USize.toNat.inj hnz
+    exact h0 (by subst this; decide)
+  have hn1 : 1 ≤ n.toNat := Nat.pos_of_ne_zero hn0
+  have h1 : (1 : USize).toNat = 1 := by
+    change (USize.ofNat 1).toNat = 1; rw [USize.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+  have hle1 : (1 : USize) ≤ n := USize.le_iff_toNat_le.mpr (by rw [h1]; exact hn1)
+  have hsub : (n - 1).toNat = n.toNat - 1 := by rw [USize.toNat_sub_of_le n 1 hle1, h1]
+  have h8 : (8 : USize).toNat = 8 := by
+    change (USize.ofNat 8).toNat = 8; rw [USize.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+  exact ⟨by rw [USize.toNat_add, h8, Nat.mod_eq_of_lt (by omega)], hn1, hsub⟩
+
+public theorem natDiv_usize_mid_props {n : USize}
+    (h0 : ¬ (n == 0) = true) (h1 : ¬ (n == 1) = true) :
+    (n >>> 1).toNat = n.toNat / 2 ∧ 1 ≤ (n >>> 1).toNat ∧ (n >>> 1).toNat < n.toNat ∧
+      (n - (n >>> 1)).toNat = n.toNat - (n >>> 1).toNat ∧ (n - (n >>> 1)).toNat < n.toNat := by
+  have hbits := natDiv_numBits_ge32
+  have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
+  have h1u : (1 : USize).toNat = 1 := by
+    change (USize.ofNat 1).toNat = 1; rw [USize.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+  have hn0 : n.toNat ≠ 0 := fun h => by
+    have : n = 0 := USize.toNat.inj h; exact h0 (by subst this; simp)
+  have hn1 : n.toNat ≠ 1 := fun h => by
+    have : n = 1 := USize.toNat.inj (by rw [h, h1u]); exact h1 (by subst this; simp)
+  have hn2 : 2 ≤ n.toNat := by omega
+  have hmid : (n >>> 1).toNat = n.toNat / 2 := by
+    rw [USize.toNat_shiftRight, h1u, Nat.mod_eq_of_lt (by omega), Nat.shiftRight_eq_div_pow]
+  have hle : n >>> 1 ≤ n := USize.le_iff_toNat_le.mpr (by omega)
+  have hsub : (n - (n >>> 1)).toNat = n.toNat - (n >>> 1).toNat :=
+    USize.toNat_sub_of_le n (n >>> 1) hle
+  omega
+
+public theorem natDiv_usize_add_mid_mul8 {off n : USize} {sz : Nat}
+    (h : off.toNat + n.toNat * 8 ≤ sz) (hsz : sz < USize.size)
+    (hmLe : (n >>> 1).toNat ≤ n.toNat) :
+    ((n >>> 1) <<< 3).toNat = (n >>> 1).toNat * 8 ∧
+      (off + ((n >>> 1) <<< 3)).toNat = off.toNat + (n >>> 1).toNat * 8 := by
+  have hbits := natDiv_numBits_ge32
+  have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
+  have hsz' : sz < 2 ^ System.Platform.numBits := hsz
+  have h3u : (3 : USize).toNat = 3 := by
+    change (USize.ofNat 3).toNat = 3; rw [USize.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+  have hm3 : (3 : USize).toNat % System.Platform.numBits = 3 := by
+    rw [h3u]; exact Nat.mod_eq_of_lt (by omega)
+  have hshl : ((n >>> 1) <<< 3).toNat = (n >>> 1).toNat * 8 := by
+    rw [USize.toNat_shiftLeft, hm3, Nat.shiftLeft_eq, show (2 : Nat) ^ 3 = 8 from rfl]
+    exact Nat.mod_eq_of_lt (by omega)
+  exact ⟨hshl, by rw [USize.toNat_add, hshl, Nat.mod_eq_of_lt (by omega)]⟩
+
 /-! ## 2. Balanced Shift-and-Or `decodeLimbsLE` & Hybrid `encodeLimbsLE` -/
 
 /-- Pure-Lean balanced divide-and-conquer shift-and-or little-endian decoder of `n` `UInt64` limbs
@@ -99,7 +193,7 @@ size-preserving subtype (erased at runtime) over `ByteArray.usetUInt64LE`. -/
     ⟨res.1, res.2.trans hsz1⟩
 
 /-- Tail-recursive zero-limb writer for `n` `UInt64` limbs starting at `off`. -/
-@[expose, inline] public def zeroLimbsLE (mem : ByteArray) (off : USize) (n : Nat)
+@[expose, always_inline] public def zeroLimbsLE (mem : ByteArray) (off : USize) (n : Nat)
     (h : off.toNat + n * 8 ≤ mem.size) (hsz : mem.size < USize.size) : ByteArray :=
   (zeroLimbsLEAux mem off n h hsz).1
 
@@ -147,10 +241,125 @@ splitting for `n > 64`. -/
     encodeLimbsLEAux sz hsz (n - mid) res1.1 res1.2 hiOff hi (by omega)
 termination_by n
 
+/-- Pure-`USize` balanced shift-and-or decoder matching `decodeLimbsLE` (`0` boxed `Nat` on
+limb counters and byte offsets). -/
+@[expose] public def decodeLimbsLEUSize (mem : ByteArray) (off n : USize)
+    (h : off.toNat + n.toNat * 8 ≤ mem.size) (hsz : mem.size < USize.size) : Nat :=
+  if h0 : n == 0 then
+    0
+  else if h1 : n == 1 then
+    have hu : (off + 8).toNat = off.toNat + 8 ∧ 1 ≤ n.toNat ∧ (n - 1).toNat = n.toNat - 1 :=
+      natDiv_usize_add8_toNatU h0 h hsz
+    (mem.ugetUInt64LE off (by omega)).toNat
+  else
+    have hm : (n >>> 1).toNat = n.toNat / 2 ∧ 1 ≤ (n >>> 1).toNat ∧ (n >>> 1).toNat < n.toNat ∧
+        (n - (n >>> 1)).toNat = n.toNat - (n >>> 1).toNat ∧ (n - (n >>> 1)).toNat < n.toNat :=
+      natDiv_usize_mid_props h0 h1
+    have hmul : ((n >>> 1) <<< 3).toNat = (n >>> 1).toNat * 8 ∧
+        (off + ((n >>> 1) <<< 3)).toNat = off.toNat + (n >>> 1).toNat * 8 :=
+      natDiv_usize_add_mid_mul8 h hsz (Nat.le_of_lt hm.2.2.1)
+    let mid := n >>> 1
+    have hloFit : off.toNat + mid.toNat * 8 ≤ mem.size := by dsimp only [mid]; omega
+    let lo := decodeLimbsLEUSize mem off mid hloFit hsz
+    let hiOff := off + (mid <<< 3)
+    have hhiFit : hiOff.toNat + (n - mid).toNat * 8 ≤ mem.size := by
+      dsimp only [hiOff, mid]; rw [hmul.2]; omega
+    let hi := decodeLimbsLEUSize mem hiOff (n - mid) hhiFit hsz
+    if hi == 0 then lo else lo ||| (hi <<< (mid.toNat * 64))
+termination_by n.toNat
+decreasing_by
+  · exact hm.2.2.1
+  · exact hm.2.2.2.2
+
+/-- Pure-`USize` tail-recursive zero-limb writer matching `zeroLimbsLEAux` (`0` boxed `Nat`). -/
+@[expose] public def zeroLimbsLEAuxUSize (mem : ByteArray) (off n : USize)
+    (h : off.toNat + n.toNat * 8 ≤ mem.size) (hsz : mem.size < USize.size) :
+    { out : ByteArray // out.size = mem.size } :=
+  if h0 : n == 0 then
+    ⟨mem, rfl⟩
+  else
+    have hu : (off + 8).toNat = off.toNat + 8 ∧ 1 ≤ n.toNat ∧ (n - 1).toNat = n.toNat - 1 :=
+      natDiv_usize_add8_toNatU h0 h hsz
+    let mem1 := mem.usetUInt64LE off 0 (by omega)
+    have hsz1 : mem1.size = mem.size := ByteArray.size_usetUInt64LE mem off 0 (by omega)
+    let off1 := off + 8
+    have hfit1 : off1.toNat + (n - 1).toNat * 8 ≤ mem1.size := by
+      dsimp only [off1]; rw [hsz1, hu.1, hu.2.2]; omega
+    let res := zeroLimbsLEAuxUSize mem1 off1 (n - 1) hfit1 (by rw [hsz1]; exact hsz)
+    ⟨res.1, res.2.trans hsz1⟩
+termination_by n.toNat
+decreasing_by exact by rw [hu.2.2]; omega
+
+/-- Pure-`USize`-counter iterative little-endian limb writer matching `encodeLimbsIterAux`. -/
+@[expose] public def encodeLimbsIterAuxUSize (mem : ByteArray) (off n : USize) (v : Nat)
+    (h : off.toNat + n.toNat * 8 ≤ mem.size) (hsz : mem.size < USize.size) :
+    { out : ByteArray // out.size = mem.size } :=
+  if h0 : n == 0 then
+    ⟨mem, rfl⟩
+  else if v == 0 then
+    zeroLimbsLEAuxUSize mem off n h hsz
+  else
+    have hu : (off + 8).toNat = off.toNat + 8 ∧ 1 ≤ n.toNat ∧ (n - 1).toNat = n.toNat - 1 :=
+      natDiv_usize_add8_toNatU h0 h hsz
+    let mem1 := mem.usetUInt64LE off (UInt64.ofNat v) (by omega)
+    have hsz1 : mem1.size = mem.size :=
+      ByteArray.size_usetUInt64LE mem off (UInt64.ofNat v) (by omega)
+    let off1 := off + 8
+    have hfit1 : off1.toNat + (n - 1).toNat * 8 ≤ mem1.size := by
+      dsimp only [off1]; rw [hsz1, hu.1, hu.2.2]; omega
+    let res := encodeLimbsIterAuxUSize mem1 off1 (n - 1) (v >>> 64) hfit1 (by rw [hsz1]; exact hsz)
+    ⟨res.1, res.2.trans hsz1⟩
+termination_by n.toNat
+decreasing_by exact by rw [hu.2.2]; omega
+
+/-- Pure-`USize`-counter hybrid little-endian limb encoder matching `encodeLimbsLEAux`. -/
+@[expose] public def encodeLimbsLEAuxUSize (sz : Nat) (hsz : sz < USize.size) (n : USize)
+    (mem : ByteArray) (hm : mem.size = sz) (off : USize) (v : Nat)
+    (h : off.toNat + n.toNat * 8 ≤ sz) : { out : ByteArray // out.size = sz } :=
+  if v == 0 then
+    let res := zeroLimbsLEAuxUSize mem off n (hm ▸ h) (hm ▸ hsz)
+    ⟨res.1, res.2.trans hm⟩
+  else if h64 : n ≤ 64 then
+    let res := encodeLimbsIterAuxUSize mem off n v (hm ▸ h) (hm ▸ hsz)
+    ⟨res.1, res.2.trans hm⟩
+  else
+    have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
+    have h64u : (64 : USize).toNat = 64 := by
+      change (USize.ofNat 64).toNat = 64; rw [USize.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+    have hnGt : 64 < n.toNat := by
+      have : ¬ n.toNat ≤ 64 := fun hn => h64 (USize.le_iff_toNat_le.mpr (by rw [h64u]; exact hn))
+      omega
+    have h0 : ¬ (n == 0) = true := fun hEq => by
+      have : n = 0 := beq_iff_eq.mp hEq; subst this; simp at hnGt
+    have h1 : ¬ (n == 1) = true := fun hEq => by
+      have : n = 1 := beq_iff_eq.mp hEq; subst this
+      have h1u : (1 : USize).toNat = 1 := by
+        change (USize.ofNat 1).toNat = 1; rw [USize.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+      omega
+    have hmP : (n >>> 1).toNat = n.toNat / 2 ∧ 1 ≤ (n >>> 1).toNat ∧ (n >>> 1).toNat < n.toNat ∧
+        (n - (n >>> 1)).toNat = n.toNat - (n >>> 1).toNat ∧ (n - (n >>> 1)).toNat < n.toNat :=
+      natDiv_usize_mid_props h0 h1
+    have hmul : ((n >>> 1) <<< 3).toNat = (n >>> 1).toNat * 8 ∧
+        (off + ((n >>> 1) <<< 3)).toNat = off.toNat + (n >>> 1).toNat * 8 :=
+      natDiv_usize_add_mid_mul8 h hsz (Nat.le_of_lt hmP.2.2.1)
+    let mid := n >>> 1
+    let sh := mid.toNat * 64
+    let hi := v >>> sh
+    let lo := v - (hi <<< sh)
+    have hloFit : off.toNat + mid.toNat * 8 ≤ sz := by dsimp only [mid]; omega
+    let res1 := encodeLimbsLEAuxUSize sz hsz mid mem hm off lo hloFit
+    let hiOff := off + (mid <<< 3)
+    have hhiFit : hiOff.toNat + (n - mid).toNat * 8 ≤ sz := by
+      dsimp only [hiOff, mid]; rw [hmul.2]; omega
+    encodeLimbsLEAuxUSize sz hsz (n - mid) res1.1 res1.2 hiOff hi hhiFit
+termination_by n.toNat
+decreasing_by all_goals first | exact hmP.2.2.1 | exact hmP.2.2.2.2
+
 /-- Pure-Lean little-endian encoder of `v % 2^(64 * n)` into `n` `UInt64` limbs starting at `off`
 over existing `ByteArray.usetUInt64LE`. -/
-@[expose, inline] public def encodeLimbsLE (mem : ByteArray) (off : USize) (n : Nat) (v : Nat)
-    (h : off.toNat + n * 8 ≤ mem.size) (hsz : mem.size < USize.size) : ByteArray :=
+@[expose, always_inline] public def encodeLimbsLE (mem : ByteArray) (off : USize)
+    (n : Nat) (v : Nat) (h : off.toNat + n * 8 ≤ mem.size)
+    (hsz : mem.size < USize.size) : ByteArray :=
   (encodeLimbsLEAux mem.size hsz n mem rfl off v h).1
 
 /-! ## 3. `O(1)` Safety & Profitability Guards -/
@@ -165,12 +374,12 @@ public abbrev natDivModMinNb : UInt64 := 2
 public abbrev natDivModMaxLimbs : UInt64 := 0x10000000
 
 /-- `O(1)` overflow-free check that byte range `[p, p + bytes)` lies within `[0, sz)`. -/
-@[expose, inline] public def rangeInBoundsU64 (sz p bytes : UInt64) : Bool :=
+@[expose, always_inline] public def rangeInBoundsU64 (sz p bytes : UInt64) : Bool :=
   p ≤ sz && bytes ≤ sz - p
 
 /-- `O(1)` check that two in-bounds byte intervals `[l1, l1 + len1)` and `[l2, l2 + len2)`
 are disjoint (`l1 + len1 ≤ l2 ∨ l2 + len2 ≤ l1`). -/
-@[expose, inline] public def rangesDisjointU64 (l1 len1 l2 len2 : UInt64) : Bool :=
+@[expose, always_inline] public def rangesDisjointU64 (l1 len1 l2 len2 : UInt64) : Bool :=
   l1 + len1 ≤ l2 || l2 + len2 ≤ l1
 
 /-- `O(1)` bounds, profitability, and pairwise-disjointness check for `bn_divmod(a,na,b,nb,q,r)`
@@ -179,7 +388,7 @@ against linear memory size `sz = mem.size.toUInt64`:
 * `[a, a + 8*na)`, `[b, b + 8*nb)`, `[q, q + 8*na)`, `[r, r + 8*nb)` all in `[0, sz)`
 * Outputs `q`, `r` disjoint from inputs `a`, `b` and from each other, and `a` disjoint from `b`
   (satisfying `bnDivModSpec`'s `array64 a ⋆ array64 b ⋆ array64 q ⋆ array64 r`). -/
-@[expose, inline] public def natDivModRangesOk (sz a na b nb q r : UInt64) : Bool :=
+@[expose, always_inline] public def natDivModRangesOk (sz a na b nb q r : UInt64) : Bool :=
   let aBytes := na <<< 3
   let bBytes := nb <<< 3
   natDivModMinNa ≤ na && na < natDivModMaxLimbs &&
@@ -194,6 +403,13 @@ against linear memory size `sz = mem.size.toUInt64`:
   rangesDisjointU64 r bBytes b bBytes &&
   rangesDisjointU64 q aBytes r bBytes &&
   rangesDisjointU64 a aBytes b bBytes
+
+/-- Exact `USize` limb-count conversion under `< natDivModMaxLimbs`. -/
+public theorem natDiv_u64_toUSize_of_lt_maxLimbs {n : UInt64} (hn : n < natDivModMaxLimbs) :
+    n.toUSize.toNat = n.toNat := by
+  have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
+  have hlt : n.toNat < 0x10000000 := hn
+  rw [UInt64.toNat_toUSize, Nat.mod_eq_of_lt (by omega)]
 
 private theorem u64_shl3_of_lt_2p28 {n : UInt64} (hn : n < natDivModMaxLimbs) :
     (n <<< 3).toNat = n.toNat * 8 := by
@@ -290,15 +506,16 @@ public theorem natDivMod_topLimb_lt {memSize : Nat} {a na b nb q r : UInt64}
 
 /-- Full `O(1)` runtime guard for `bn_divmod(a, na, b, nb, q, r)` including top-limb nonzero
 check on `b[nb - 1]`. -/
-@[expose, inline] public def natDivModGuardFast (mem : ByteArray) (hsz : mem.size < USize.size)
-    (a na b nb q r : UInt64) : Bool :=
+@[expose, always_inline] public def natDivModGuardFast (mem : ByteArray)
+    (hsz : mem.size < USize.size) (a na b nb q r : UInt64) : Bool :=
   if hcore : natDivModRangesOk mem.size.toUInt64 a na b nb q r = true then
     mem.ugetUInt64LE (b + ((nb - 1) <<< 3)).toUSize (natDivMod_topLimb_lt hsz hcore) != 0
   else
     false
 
 /-- Standalone `O(1)` runtime guard (also checking `mem.size < USize.size`). -/
-@[expose, inline] public def natDivModGuard (mem : ByteArray) (a na b nb q r : UInt64) : Bool :=
+@[expose, always_inline] public def natDivModGuard (mem : ByteArray)
+    (a na b nb q r : UInt64) : Bool :=
   if hsz : mem.size < USize.size then
     natDivModGuardFast mem hsz a na b nb q r
   else
@@ -309,7 +526,7 @@ check on `b[nb - 1]`. -/
 /-- Guarded pure-Lean `Nat` division-remainder kernel on linear memory `mem` (erased `hsz`).
 Returns `some mem'` with `q := a / b` and `r := a % b` on the fast path, or `none` to fall back
 to the original bytecode. -/
-@[expose] public def natDivModMemFast (mem : ByteArray) (hsz : mem.size < USize.size)
+@[expose, always_inline] public def natDivModMemFast (mem : ByteArray) (hsz : mem.size < USize.size)
     (a na b nb q r : UInt64) : Option ByteArray :=
   if hcore : natDivModRangesOk mem.size.toUInt64 a na b nb q r = true then
     let topOff := (b + ((nb - 1) <<< 3)).toUSize
@@ -328,10 +545,42 @@ to the original bytecode. -/
   else
     none
 
+/-- Pure-`USize` guarded `bn_divmod` kernel (equivalent to `natDivModMemFast` with `0` boxed
+`Nat` limb-count conversions or offset arithmetic). -/
+@[expose, always_inline] public def natDivModMemFastUSize (mem : ByteArray)
+    (hsz : mem.size < USize.size) (a na b nb q r : UInt64) : Option ByteArray :=
+  if hcore : natDivModRangesOk (natDivU64Size mem) a na b nb q r = true then
+    have hcore' : natDivModRangesOk mem.size.toUInt64 a na b nb q r = true := by
+      rw [← natDivU64Size_eq hsz]; exact hcore
+    let topOff := (b + ((nb - 1) <<< 3)).toUSize
+    if mem.ugetUInt64LE topOff (natDivMod_topLimb_lt hsz hcore') != 0 then
+      have hr : (na < natDivModMaxLimbs) ∧ (nb < natDivModMaxLimbs) := by
+        unfold natDivModRangesOk at hcore'
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hcore'
+        exact ⟨hcore'.1.1.1.1.1.1.1.1.1.1.1.1.2, hcore'.1.1.1.1.1.1.1.1.1.1.2⟩
+      have haU := natDiv_u64_toUSize_of_lt_maxLimbs hr.1
+      have hbU := natDiv_u64_toUSize_of_lt_maxLimbs hr.2
+      let aVal := decodeLimbsLEUSize mem a.toUSize na.toUSize
+        (haU ▸ natDivMod_a_lt hsz hcore') hsz
+      let bVal := decodeLimbsLEUSize mem b.toUSize nb.toUSize
+        (hbU ▸ natDivMod_b_lt hsz hcore') hsz
+      let qVal := aVal / bVal
+      let rVal := aVal - qVal * bVal
+      let res1 := encodeLimbsLEAuxUSize mem.size hsz na.toUSize mem rfl q.toUSize qVal
+        (haU ▸ natDivMod_q_lt hsz hcore')
+      let res2 := encodeLimbsLEAuxUSize mem.size hsz nb.toUSize res1.1 res1.2 r.toUSize rVal
+        (hbU ▸ natDivMod_r_lt hsz hcore')
+      some res2.1
+    else
+      none
+  else
+    none
+
 /-- Standalone guarded pure-Lean `Nat` division-remainder kernel on `mem : ByteArray`. -/
-@[expose] public def natDivModMem (mem : ByteArray) (a na b nb q r : UInt64) : Option ByteArray :=
+@[expose, always_inline] public def natDivModMem (mem : ByteArray) (a na b nb q r : UInt64) :
+    Option ByteArray :=
   if hsz : mem.size < USize.size then
-    natDivModMemFast mem hsz a na b nb q r
+    natDivModMemFastUSize mem hsz a na b nb q r
   else
     none
 
@@ -343,9 +592,9 @@ public theorem natDiv_slot_lt6_ok {hi : ByteArray} (h48 : 48 ≤ hi.size) (i : U
 Reads `(a, na, b, nb, q, r)` from slots `0..5` of `s.hi`, checks `s.retCount == 0` and
 `natDivModGuardFast`, updates linear memory via `Nat.div`/`Nat.mod`, and returns to caller
 (or `.done [] mem'` on empty stack). Returns `none` to fall through to original bytecode. -/
-@[expose] public def natDivModStep (s : VM.State)
+@[expose, always_inline] public def natDivModStep (s : VM.State)
     (hhi : s.hi.size < USize.size) (hmem : s.mem.size < USize.size) : Option VM.StepOut :=
-  if h48 : 48 ≤ s.hi.size then
+  @dite _ _ (decHiGe48 s.hi hhi) (fun h48 =>
     if s.retCount == 0 then
       let a  := Frame.get s.hi 0 (natDiv_slot_lt6_ok h48 0 (by decide)) hhi
       let na := Frame.get s.hi 1 (natDiv_slot_lt6_ok h48 1 (by decide)) hhi
@@ -353,7 +602,7 @@ Reads `(a, na, b, nb, q, r)` from slots `0..5` of `s.hi`, checks `s.retCount == 
       let nb := Frame.get s.hi 3 (natDiv_slot_lt6_ok h48 3 (by decide)) hhi
       let q  := Frame.get s.hi 4 (natDiv_slot_lt6_ok h48 4 (by decide)) hhi
       let r  := Frame.get s.hi 5 (natDiv_slot_lt6_ok h48 5 (by decide)) hhi
-      match natDivModMemFast s.mem hmem a na b nb q r with
+      match natDivModMemFastUSize s.mem hmem a na b nb q r with
       | none => none
       | some mem' =>
         match s.stk with
@@ -361,20 +610,19 @@ Reads `(a, na, b, nb, q, r)` from slots `0..5` of `s.hi`, checks `s.retCount == 
         | saved :: rest =>
           some (.next ⟨saved.pc, saved.hi, mem', rest, saved.retCount⟩)
     else
-      none
-  else
-    none
+      none)
+    (fun _ => none)
 
 /-- Whole-function guarded `bn_divmod` fast step over `CallBank` (`BankCfg` / `BankOut`), ready for
 Wave-2 dispatch as a standard BigNum library opcode in pure-bytecode `Pack64VM`. Returns `none`
 to fall through to the original bytecode. -/
-@[expose] public def natDivModBankStep (hi mem : ByteArray) (bank : CallBank)
+@[expose, always_inline] public def natDivModBankStep (hi mem : ByteArray) (bank : CallBank)
     (hhi : hi.size < USize.size) (hmem : mem.size < USize.size) (hbank : CallBankOk bank)
     (hstk : match bank.toStack with
       | [] => True
       | s :: _ => s.hi.size < USize.size ∧ Frame.SliceOk s.hi s.retBase bank.retCount) :
     Option BankOut :=
-  if h48 : 48 ≤ hi.size then
+  @dite _ _ (decHiGe48 hi hhi) (fun h48 =>
     if hrc : bank.retCount = 0 then
       let a  := Frame.get hi 0 (natDiv_slot_lt6_ok h48 0 (by decide)) hhi
       let na := Frame.get hi 1 (natDiv_slot_lt6_ok h48 1 (by decide)) hhi
@@ -390,9 +638,8 @@ to fall through to the original bytecode. -/
           exact ⟨by decide, fun i hi0 => by cases hi0⟩
         some (CallBank.execRet hi mem' bank 0 hhi hbank hres hstk)
     else
-      none
-  else
-    none
+      none)
+    (fun _ => none)
 
 /-! ## 5. Decidable Structural Validators (`Pack64` Side-Table Attachment) -/
 

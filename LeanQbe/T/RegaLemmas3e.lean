@@ -422,15 +422,15 @@ theorem tryAluMemVar_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa} {s : T.m
       T.mach.Frame T.gpr.condReads s s' (rd :: T.frame.scratch) [] clob →
       T.mach.Run host (k + c.length) s' post) :
     T.mach.Run host k s post := by
-  cases code <;> try (simp [tryAluMemVar] at h; done)
+  cases code <;> try cases h
   case add ty | sub ty | mul ty | and ty | or ty | xor ty =>
     cases ty with
-    | float _ | bool | pair _ _ => simp [tryAluMemVar] at h
+    | float _ | bool | pair _ _ => cases h
     | bits w =>
       rcases args with ⟨a, b, ⟨⟩⟩; rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩
       rcases dsts with ⟨d0, ⟨⟩⟩
       cases d0 with
-      | vec _ => simp [tryAluMemVar] at h
+      | vec _ => cases h
       | gpr rd =>
         cases hargs with | cons ha hb => cases hb with | cons hb _ =>
         exact tryAluMemSide_ok hA hI hM ha hb (by simpa [tupDstGprs] using hdg)
@@ -656,16 +656,16 @@ theorem trySlotOp_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa} {s : T.mach
             | var y =>
               cases hb with | var hmy =>
               exact cmpMemArm_ok hmy ha (CmpOp.swap_evalBits co _ _) h2
-      | _ => simp [trySlotOp] at h
-    | _ => simp [trySlotOp] at h
+      | _ => cases h
+    | _ => cases h
   | add ty | sub ty | mul ty | and ty | or ty | xor ty =>
     cases ty with
-    | float _ | bool | pair _ _ => simp [trySlotOp] at h
+    | float _ | bool | pair _ _ => cases h
     | bits w =>
       rcases args with ⟨a, b, ⟨⟩⟩; rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩
       rcases dsts with ⟨d0, ⟨⟩⟩
       cases d0 with
-      | vec _ => simp [trySlotOp] at h
+      | vec _ => cases h
       | gpr rd =>
         cases hargs with | cons ha hb => cases hb with | cons hb _ =>
         unfold trySlotOp at h; dsimp only at h
@@ -681,7 +681,7 @@ theorem trySlotOp_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa} {s : T.mach
           (fun hz h32 s' rv hPv hrd hms hfr => by
             subst h32
             exact fin32 hz rfl rfl s' rv hPv hrd (hA.flags_ok.kill hfr) hA.flags_lt.kill hms hfr)
-  | _ => simp [trySlotOp] at h
+  | _ => cases h
 
 
 private theorem cmpOpFlags_cmp (I : Isa) (st : SymState I) (co : CmpOp) (w nv : Nat)
@@ -827,6 +827,26 @@ private theorem zeroExtOpEff_bits_aluZeroOut_none (I : Isa) {sig : List Ty} {w :
     have h2 := ((Bool.and_eq_true _ _).mp h).2
     exact Option.isNone_iff_eq_none.mp (((Bool.or_eq_true _ _).mp h2).resolve_left (by simp [hw]))
 
+private theorem isCmpOp_blend {t m : Ty} (hm : m = t.mask) :
+    isCmpOp (.blend t m hm) = false := by
+  dsimp only [isCmpOp]; split
+  · next h _ => cases h
+  · rfl
+private theorem isCmpOp_bitcast {t u : Ty} (h : t.size = u.size) :
+    isCmpOp (.bitcast t u h) = false := by
+  dsimp only [isCmpOp]; split
+  · next h _ => cases h
+  · rfl
+private theorem opProducesZ32_cons2 (I : Isa) {sig : List Ty} {a b : Ty} {ts : List Ty}
+    (code : OpCode sig (a :: b :: ts)) pas dsts : opProducesZ32 I code pas dsts = false := by
+  dsimp only [opProducesZ32]; split
+  · next h _ _ => cases h
+  · rfl
+private theorem opProducesZ32_vec (I : Isa) {sig : List Ty} {n : Nat}
+    (code : OpCode sig [.bits n]) pas v :
+    opProducesZ32 I code pas (.vec v, ()) = false := by
+  dsimp only [opProducesZ32]; exact Bool.and_false _
+
 private theorem gprOp_with_flags {G : VCtx} {nv k : Nat} {vh : VariantHint}
     {st : SymState T.toIsa} {s : T.mach.MData} {σ : List (BitVec 64)}
     {sig ts : List Ty} {code : OpCode sig ts} {args₁ : Tup (Arg Val) sig}
@@ -890,19 +910,21 @@ private theorem gprOp_with_flags {G : VCtx} {nv k : Nat} {vh : VariantHint}
       · cases code with
         | cmp co ty mty hmty =>
           cases ty with
-          | float _ | bool | pair _ _ => simp [isCmpOp] at hcmp
+          | float _ | bool | pair _ _ => cases hcmp
           | bits w =>
             cases hmty
             exact ⟨fun r => P r ∧ r = (co.evalBits (vals args₁).1 (vals args₁).2.1, ()),
-              ⟨by simpa [OpCode.wp, liftCmp, Ty.hasFloat, vals] using hwp, rfl⟩,
+              ⟨by simpa [OpCode.wp_cmp, liftCmp, Ty.hasFloat, vals] using hwp, rfl⟩,
               fun _ hr => hr.1,
               fun h1 h2 hce r hr => by
                 cases h1; cases h2; cases hce
                 exact ⟨(vals args₁).1, (vals args₁).2.1, rfl, hr.2⟩⟩
-        | fcmp _ t _ => cases t <;> simp [isCmpOp] at hcmp
-        | _ => simp [isCmpOp] at hcmp
+        | fcmp _ t _ => cases t <;> cases hcmp
+        | blend _ _ _ => rw [isCmpOp_blend] at hcmp; cases hcmp
+        | bitcast _ _ => rw [isCmpOp_bitcast] at hcmp; cases hcmp
+        | _ => cases hcmp
       · refine ⟨P, hwp, fun _ h => h, fun h1 h2 hce => ?_⟩
-        cases h1; cases h2; subst hce; simp [isCmpOp] at hcmp
+        cases h1; cases h2; subst hce; exact absurd rfl hcmp
     · refine ⟨P, hwp, fun _ h => h, fun _ h2 => absurd h2 hts⟩
   refine lowerOpAddrScr_ok hA hpg hdg' hph hwpQ hop' hc fun s' ⟨⟨rvs, hQ, hdl, hzExt, _, hcmpFl,
     hboolFl, haluZ⟩, hm, hscr, hsa⟩ hfr => ?_
@@ -934,7 +956,7 @@ private theorem gprOp_with_flags {G : VCtx} {nv k : Nat} {vh : VariantHint}
       · cases code with
         | cmp co ty mty hmty =>
           cases ty with
-          | float _ | bool | pair _ _ => simp [isCmpOp] at hcmp
+          | float _ | bool | pair _ _ => cases hcmp
           | bits w =>
             rcases args with ⟨a, b, ⟨⟩⟩; rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩
             rcases pas with ⟨pa, pb, ⟨⟩⟩
@@ -955,8 +977,10 @@ private theorem gprOp_with_flags {G : VCtx} {nv k : Nat} {vh : VariantHint}
                   cases hph with | cons hpa hpb => cases hpb with | cons hpb _ =>
                   cases lf <;> simp [vals, CmpOp.swap_evalBits]
               · simp [hwb] at hcc
-        | fcmp _ t _ => cases t <;> simp [isCmpOp] at hcmp
-        | _ => simp [isCmpOp] at hcmp
+        | fcmp _ t _ => cases t <;> cases hcmp
+        | blend _ _ _ => rw [isCmpOp_blend] at hcmp; cases hcmp
+        | bitcast _ _ => rw [isCmpOp_bitcast] at hcmp; cases hcmp
+        | _ => cases hcmp
       · have hnc : isCmpOp code = false := Bool.eq_false_iff.mpr hcmp
         rw [cmpOpFlags_bool_other T.toIsa st code args pas pd nv clob hnc] at hcc
         cases pd with
@@ -999,7 +1023,7 @@ private theorem gprOp_with_flags {G : VCtx} {nv k : Nat} {vh : VariantHint}
             | cmp co ty mty hmty =>
               cases ty with
               | pair _ _ => dsimp only [Ty.mask] at hmty; cases hmty
-              | bool | float _ => simp [isCmpOp] at hcmp
+              | bool | float _ => cases hcmp
               | bits w =>
                 rcases args with ⟨a, b, ⟨⟩⟩; rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩
                 rcases pas with ⟨pa, pb, ⟨⟩⟩
@@ -1037,8 +1061,10 @@ private theorem gprOp_with_flags {G : VCtx} {nv k : Nat} {vh : VariantHint}
                           refine ⟨?_, ?_⟩ <;> cases lf <;> simp [haL, hbL]
                         exact (htr rvs hflG hflSc).1
                 · exact (htr rvs (hA.flags_ok.kill hfr) hA.flags_lt.kill).1
-            | fcmp _ t _ => cases t <;> simp [isCmpOp] at hcmp
-            | _ => simp [isCmpOp] at hcmp
+            | fcmp _ t _ => cases t <;> cases hcmp
+            | blend _ _ _ => rw [isCmpOp_blend] at hcmp; cases hcmp
+            | bitcast _ _ => rw [isCmpOp_bitcast] at hcmp; cases hcmp
+            | _ => cases hcmp
           · have hnc : isCmpOp code = false := Bool.eq_false_iff.mpr hcmp
             rw [congrArg Prod.fst (cmpOpFlags_bool_other T.toIsa st code args pas pd nv clob hnc)]
             exact (htr rvs (hA.flags_ok.kill hfr) hA.flags_lt.kill).1
@@ -1070,7 +1096,7 @@ private theorem gprOp_with_flags {G : VCtx} {nv k : Nat} {vh : VariantHint}
             | cmp co ty mty hmty =>
               cases ty with
               | pair _ _ => dsimp only [Ty.mask] at hmty; cases hmty
-              | bool | float _ => simp [isCmpOp] at hcmp
+              | bool | float _ => cases hcmp
               | bits w =>
                 rcases args with ⟨a, b, ⟨⟩⟩
                 rw [cmpOpFlags_cmp]; dsimp only
@@ -1093,8 +1119,10 @@ private theorem gprOp_with_flags {G : VCtx} {nv k : Nat} {vh : VariantHint}
                           refine ⟨?_, ?_⟩ <;> cases lf <;> simp [haL, hbL]
                         exact hflSc.mono (Nat.le_add_right _ _)
                 · exact (htr rvs (hA.flags_ok.kill hfr) hA.flags_lt.kill).2
-            | fcmp _ t _ => cases t <;> simp [isCmpOp] at hcmp
-            | _ => simp [isCmpOp] at hcmp
+            | fcmp _ t _ => cases t <;> cases hcmp
+            | blend _ _ _ => rw [isCmpOp_blend] at hcmp; cases hcmp
+            | bitcast _ _ => rw [isCmpOp_bitcast] at hcmp; cases hcmp
+            | _ => cases hcmp
           · have hnc : isCmpOp code = false := Bool.eq_false_iff.mpr hcmp
             rw [congrArg Prod.fst (cmpOpFlags_bool_other T.toIsa st code args pas pd nv clob hnc)]
             exact (htr rvs (hA.flags_ok.kill hfr) hA.flags_lt.kill).2
@@ -1195,19 +1223,20 @@ theorem lowerOpBody_pickPArgs_ok {zl : Bool}
     by_cases hz : opProducesZ32 T.toIsa codeN pas dsts = true
     · have hz_eq := hz
       cases ts with
-      | nil => simp [opProducesZ32] at hz
+      | nil => cases hz
       | cons t0 ts0 =>
         cases ts0 with
-        | cons _ _ => simp [opProducesZ32] at hz
+        | cons _ _ => rw [opProducesZ32_cons2] at hz; cases hz
         | nil =>
           cases t0 with
-          | bool | float _ | pair _ _ => simp [opProducesZ32] at hz
+          | bool | float _ | pair _ _ => cases hz
           | bits n0 =>
             rcases dsts with ⟨d0, ⟨⟩⟩
             cases d0 with
-            | vec _ => simp [opProducesZ32] at hz
+            | vec _ => rw [opProducesZ32_vec] at hz; cases hz
             | gpr rd =>
-              simp only [opProducesZ32, Bool.and_eq_true, Nat.beq_eq] at hz
+              dsimp only [opProducesZ32] at hz
+              simp only [Bool.and_eq_true, Nat.beq_eq] at hz
               obtain ⟨rfl, hzu, hplain⟩ := hz
               have hrd : rd ∉ T.frame.scratch := hdg' rd (by simp [tupDstGprs])
               have hrda : isAllocGpr T.toIsa hints.saved rd = true :=
@@ -1237,7 +1266,8 @@ theorem lowerOpBody_pickPArgs_ok {zl : Bool}
                   | some eqNe =>
                     have hcl : cl ≠ FlagMask.none := fun h => by subst h; simp at hflc
                     have hfc := haluZ (h1 := rfl) (by decide) hcl rfl halu
-                    simp only [hflc, Bool.true_and, Nat.ble]
+                    rw [hflc]
+                    simp only [Nat.ble]
                     refine ⟨⟨by decide, rv, 0#32, List.mem_cons_self .., fun v hv => ?_,
                       ⟨rfl, by simp⟩, ⟨rfl, by simp⟩, hfc⟩,
                       ⟨by simp [symArgScopeOk], rfl⟩⟩
@@ -1321,13 +1351,15 @@ theorem tryGpr_some_eq {I : Isa} {R : List (SymArg × RegLoc I.Reg I.VReg I.Cond
     (h : tryGpr I R (.var x) some = some rx) (hk : (k rx).isSome = true) :
     tryGpr I R (.var x) k = k rx := by
   induction R with
-  | nil => simp [tryGpr] at h
+  | nil => cases h
   | cons p ps ih =>
     rcases p with ⟨sa, rl⟩
     cases rl with
-    | vec _ | flag _ => simp only [tryGpr, List.findSome?_cons] at h ⊢; exact ih h
+    | vec _ | flag _ =>
+      dsimp only [tryGpr] at h ⊢; simp only [List.findSome?_cons] at h ⊢; exact ih h
     | gpr r | gprZ r =>
-      simp only [tryGpr, List.findSome?_cons] at h ⊢
+      dsimp only [tryGpr] at h ⊢
+      simp only [List.findSome?_cons] at h ⊢
       by_cases hc : (!I.frame.scratch.contains r && symArgMatchesGpr sa (.var x)) = true
       · simp only [hc, ↓reduceIte, Option.some.injEq] at h ⊢; subst h
         obtain ⟨res, hres⟩ := Option.isSome_iff_exists.mp hk

@@ -6,9 +6,10 @@ module
 
 public import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsFastLoad
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # Mode 0 Top-Level WP Proof: `lia_check_fast` (`GrindCheckers.Cutsat.ProofsFastCheck`)
@@ -27,6 +28,7 @@ open Std Std.ExtHashMap
 open Int.Internal.Linear (Context)
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
+open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC
 
 /-! ## 1. Pure Helpers for Workspace Splitting & `FastSemInv` Preservation -/
@@ -63,44 +65,6 @@ private theorem fast_sem_inv_append (ctx : Context) (ms ms' fs fs' bs : List (Bi
     (fun hAll => hsound fun i hi => by
       have := hAll i hi
       rwa [decodeFastFacts_getD _ _ _ _ i (by omega)] at this)
-
-private theorem array64_split5 (w : BitVec 64) (ws : List (BitVec 64))
-    (n0 n1 n2 n3 : Nat) (hsum : n0 + n1 + n2 + n3 ≤ ws.length) :
-    array64 w ws =
-      (array64 w (ws.take n0) ⋆
-        array64 (w + BitVec.ofNat 64 (8 * n0)) ((ws.drop n0).take n1) ⋆
-        array64 (w + BitVec.ofNat 64 (8 * (n0 + n1))) ((ws.drop (n0 + n1)).take n2) ⋆
-        array64 (w + BitVec.ofNat 64 (8 * (n0 + n1 + n2))) ((ws.drop (n0 + n1 + n2)).take n3) ⋆
-        array64 (w + BitVec.ofNat 64 (8 * (n0 + n1 + n2 + n3)))
-          (ws.drop (n0 + n1 + n2 + n3))) := by
-  have haddr : ∀ a b : Nat,
-      w + BitVec.ofNat 64 (8 * a) + BitVec.ofNat 64 (8 * b) =
-        w + BitVec.ofNat 64 (8 * (a + b)) := by
-    intro a b; rw [BitVec.add_assoc]; congr 1
-    apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-    rw [← Nat.add_mod, Nat.mul_add]
-  rw [array64_split_at w ws n0 (by omega)]
-  rw [array64_split_at (w + BitVec.ofNat 64 (8 * n0)) (ws.drop n0) n1 (by simp; omega)]
-  rw [haddr n0 n1, List.drop_drop]
-  rw [array64_split_at (w + BitVec.ofNat 64 (8 * (n0 + n1))) (ws.drop (n0 + n1)) n2
-    (by simp; omega)]
-  rw [haddr (n0 + n1) n2, List.drop_drop]
-  rw [array64_split_at (w + BitVec.ofNat 64 (8 * (n0 + n1 + n2))) (ws.drop (n0 + n1 + n2)) n3
-    (by simp; omega)]
-  rw [haddr (n0 + n1 + n2) n3, List.drop_drop]
-  simp only [sep_assoc]
-
-private theorem array64_join5 (w : BitVec 64) {n0 n1 n2 n3 : Nat}
-    (l0 l1 l2 l3 l4 : List (BitVec 64))
-    (h0 : l0.length = n0) (h1 : l1.length = n1) (h2 : l2.length = n2) (h3 : l3.length = n3) :
-    (array64 w l0 ⋆
-      array64 (w + BitVec.ofNat 64 (8 * n0)) l1 ⋆
-      array64 (w + BitVec.ofNat 64 (8 * (n0 + n1))) l2 ⋆
-      array64 (w + BitVec.ofNat 64 (8 * (n0 + n1 + n2))) l3 ⋆
-      array64 (w + BitVec.ofNat 64 (8 * (n0 + n1 + n2 + n3))) l4) =
-      array64 w (l0 ++ l1 ++ l2 ++ l3 ++ l4) := by
-  rw [array64_append, array64_append, array64_append, array64_append]
-  simp only [List.length_append, h0, h1, h2, h3, sep_assoc]
 
 /-! ## 2. Step-Dispatch Helper for `lia_check_fast` -/
 

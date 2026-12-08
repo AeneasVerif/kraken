@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.MonProg
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Examples.GrindCheckers.CommRing.Elab
+import LeanQbe.T.Examples.GrindCheckers.Common.Elab
 
 /-!
 # `GrindCheckers.CommRing.Bv64Prog`: Profile A (`BitVec 64` Native `u64`, Zero BigNum) C0 Checker
@@ -38,7 +38,7 @@ open Std.ExtHashMap
 
 @[expose] public section
 
-crp_c0! crpBv64Core "
+grind_c0! crpBv64Core "
 extern i64 crp_mon_cmp(u64 *pool, u64 a, u64 b);
 extern u64 crp_mon_mul(u64 *pool, u64 a, u64 b, u64 dst, u64 cap);
 extern void crp_sort_ix(u64 *pool, u64 *tmon, u64 *ix, u64 *ix2, u64 n);

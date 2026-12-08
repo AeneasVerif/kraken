@@ -14,6 +14,8 @@ import LeanQbe.T.LicmLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Asm.Elf64
 import LeanQbe.T.AsmV2.Elf64Sound
+meta import LeanQbe.T.Opt
+meta import LeanQbe.T.Asm.Elf64
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!

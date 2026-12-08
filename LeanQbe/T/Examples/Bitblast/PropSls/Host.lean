@@ -405,6 +405,10 @@ def topoSortFnsAux (fuel : Nat) (allowed : List SigEntry)
 def topoSortFns (fns : List Fn) : List Fn :=
   topoSortFnsAux (fns.length + 1) [] [] fns
 
+/-- Closed topological Wasm guest `Module` (`externs := []`, `exits := []`). -/
+def topoGuestMod (guestFns : List Fn) : LeanQbe.T.Module :=
+  { fns := topoSortFns guestFns, externs := [], exits := [] }
+
 /-- Closed `bvprop` `Module` linking lowered guest `guestFns` (callees-first) below host fns. -/
 def linkGuestWithHost (guestFns : List Fn) : LeanQbe.T.Module :=
   { fns := topoSortFns guestFns ++ Validate.fns ++ fns, externs := [], exits := [] }

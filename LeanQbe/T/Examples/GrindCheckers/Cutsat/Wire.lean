@@ -5,8 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import Init.Data.Int.Linear
-public import LeanQbe.T.Logic.Arith
-public import LeanQbe.T.Native.NatBytes
+public import LeanQbe.T.Examples.GrindCheckers.Common.Wire64
 
 /-!
 # `LIA1` Binary Wire Format & Linear Kernel Denotation (`GrindCheckers.Cutsat.Wire`)
@@ -31,8 +30,9 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.GrindCheckers.Cutsat
 
-open LeanQbe.T LeanQbe.T.Native
+open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Examples.GrindCheckers.Common
 open Int.Internal.Linear (Context Poly)
+export Common (mask64 coefK)
 
 /-! ## 1. Wire Constants -/
 
@@ -55,15 +55,7 @@ open Int.Internal.Linear (Context Poly)
 @[expose] public def OP_BRANCH : Nat := 5
 @[expose] public def OP_UNSAT : Nat := 6
 
-/-- Bitmask `2^64 - 1`. -/
-@[expose] public def mask64 : Nat := 18446744073709551615
-
 /-! ## 2. Kernel-Fast Linear Denotation (`denoteLiaK` / `probHypsImpK` / `probHypsHoldK`) -/
-
-/-- Two's-complement `i64` decoding of a 64-bit natural word `w < 2^64`. -/
-@[expose] public noncomputable def coefK (w : Nat) : Int :=
-  Bool.rec (Int.negSucc (Nat.sub 18446744073709551615 w)) (Int.ofNat w)
-    (Nat.blt w 9223372036854775808)
 
 /-- Continuation-passing linear evaluator of `nTerms` `(var, coeff)` 128-bit records plus constant
 `c` over `ctx : Int.Internal.Linear.Context`. Pure `Nat.rec`, zero `Prod`, matching
@@ -204,51 +196,27 @@ public theorem hypAtomK_iff (kind div : Nat) (val : Int) :
 
 /-! ## 4. Word-Array Stream Extraction Helpers (`limbsVal` ↔ `Nat.shiftRight` / `Nat.land`) -/
 
-public theorem land_mask64 (x : Nat) : Nat.land x mask64 = x % 2 ^ 64 := by
-  have hm : mask64 = 2 ^ 64 - 1 := by decide
-  rw [hm]
-  exact Nat.and_two_pow_sub_one_eq_mod x 64
+export Common (land_mask64)
 
-public theorem shiftRight_eq_div (x k : Nat) : Nat.shiftRight x k = x / 2 ^ k := by
-  exact Nat.shiftRight_eq_div_pow x k
+public theorem shiftRight_eq_div (x k : Nat) : Nat.shiftRight x k = x / 2 ^ k :=
+  Nat.shiftRight_eq_div_pow x k
 
 public theorem limbsVal_drop_shift (ws : List (BitVec 64)) (k : Nat) :
     Nat.shiftRight (limbsVal ws) (64 * k) = limbsVal (ws.drop k) := by
-  induction k generalizing ws with
-  | zero => simp [Nat.shiftRight]
-  | succ k ih =>
-    cases ws with
-    | nil =>
-      rw [shiftRight_eq_div]
-      simp [limbsVal]
-    | cons w rest =>
-      rw [shiftRight_eq_div]
-      have hpow : 2 ^ (64 * (k + 1)) = 2 ^ 64 * 2 ^ (64 * k) := by
-        rw [Nat.mul_add, Nat.pow_add, Nat.mul_comm]
-      rw [hpow, ← Nat.div_div_eq_div_mul]
-      have h1 : limbsVal (w :: rest) / 2 ^ 64 = limbsVal rest := by
-        change (w.toNat + 2 ^ 64 * limbsVal rest) / 2 ^ 64 = limbsVal rest
-        rw [Nat.add_mul_div_left _ _ (by decide), Nat.div_eq_of_lt w.isLt, Nat.zero_add]
-      rw [h1, ← shiftRight_eq_div, ih]
-      rfl
+  rw [Common.limbsVal_eq_streamOf, Common.limbsVal_eq_streamOf]
+  exact Common.shiftRight_streamOf_drop ws k
 
 public theorem limbsVal_head_land (w : BitVec 64) (rest : List (BitVec 64)) :
     Nat.land (limbsVal (w :: rest)) mask64 = w.toNat := by
-  rw [land_mask64]
-  change (w.toNat + 2 ^ 64 * limbsVal rest) % 2 ^ 64 = w.toNat
-  rw [Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt w.isLt]
+  rw [Common.limbsVal_eq_streamOf]; exact Common.land_mask64_streamOf_cons w rest
 
 public theorem limbsVal_word_at (ws : List (BitVec 64)) (i : Nat) (hi : i < ws.length) :
     Nat.land (Nat.shiftRight (limbsVal ws) (64 * i)) mask64 = (ws[i]'hi).toNat := by
-  rw [limbsVal_drop_shift]
-  have hcons : ws.drop i = (ws[i]'hi) :: ws.drop (i + 1) := List.drop_eq_getElem_cons hi
-  rw [hcons, limbsVal_head_land]
+  rw [Common.limbsVal_eq_streamOf]; exact Common.streamOf_getD_eq ws i hi
 
-/-- Drop `k` words from a `Nat` stream (`shiftRight` by `64 * k`). -/
 public theorem shiftRight_add (x a b : Nat) :
-    Nat.shiftRight (Nat.shiftRight x a) b = Nat.shiftRight x (a + b) := by
-  rw [shiftRight_eq_div, shiftRight_eq_div, shiftRight_eq_div, Nat.div_div_eq_div_mul,
-    ← Nat.pow_add]
+    Nat.shiftRight (Nat.shiftRight x a) b = Nat.shiftRight x (a + b) :=
+  Common.shiftRight_add_eq x a b
 
 /-- Parse `nTerms` `(var, coeff)` pairs from `ws` starting at word index `off`. -/
 @[expose] public def parseTermsW (ws : List (BitVec 64)) :

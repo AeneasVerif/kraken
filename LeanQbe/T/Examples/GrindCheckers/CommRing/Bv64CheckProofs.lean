@@ -6,8 +6,10 @@ module
 
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.Bv64EvalProofs
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # `GrindCheckers.CommRing.Bv64CheckProofs`: Profile A Top-Level Checker WP & `ModuleOk`
@@ -25,7 +27,7 @@ namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
 open Std Std.ExtHashMap Lean.Grind Lean.Grind.CommRing
 open LeanQbe.T LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 
 /-! ## 1. Workspace Slice / Rejoin / Init Helpers -/
 
@@ -46,37 +48,23 @@ private theorem bv64_pk4_full {hdr1 hdr0 : List (BitVec 64)} (hh1L : hdr1.length
       2 2#64 := by
   let base := ((hdr1.set 65 (hdr0.getD 64 0#64)).set 129 (hdr0.getD 128 0#64)).set 193 0#64
   have h1 : base.set 64 (hdr1.getD 64 0#64) = base := by
-    have hg : base.getD 64 0#64 = hdr1.getD 64 0#64 := by
-      dsimp only [base]; rw [bv64_getD_set_ne _ _ _ _ (by omega),
-        bv64_getD_set_ne _ _ _ _ (by omega), bv64_getD_set_ne _ _ _ _ (by omega)]
-    rw [← hg, bv64_hdr_set_noop base 64 (by simp [base, hh1L])]
+    rw [← show base.getD 64 0#64 = hdr1.getD 64 0#64 by c0_grind,
+      bv64_hdr_set_noop base 64 (by simp [base, hh1L])]
   have h2 : base.set 128 (hdr1.getD 128 0#64) = base := by
-    have hg : base.getD 128 0#64 = hdr1.getD 128 0#64 := by
-      dsimp only [base]; rw [bv64_getD_set_ne _ _ _ _ (by omega),
-        bv64_getD_set_ne _ _ _ _ (by omega), bv64_getD_set_ne _ _ _ _ (by omega)]
-    rw [← hg, bv64_hdr_set_noop base 128 (by simp [base, hh1L])]
+    rw [← show base.getD 128 0#64 = hdr1.getD 128 0#64 by c0_grind,
+      bv64_hdr_set_noop base 128 (by simp [base, hh1L])]
   have h3 : base.set 192 (hdr1.getD 192 0#64) = base := by
-    have hg : base.getD 192 0#64 = hdr1.getD 192 0#64 := by
-      dsimp only [base]; rw [bv64_getD_set_ne _ _ _ _ (by omega),
-        bv64_getD_set_ne _ _ _ _ (by omega), bv64_getD_set_ne _ _ _ _ (by omega)]
-    rw [← hg, bv64_hdr_set_noop base 192 (by simp [base, hh1L])]
+    rw [← show base.getD 192 0#64 = hdr1.getD 192 0#64 by c0_grind,
+      bv64_hdr_set_noop base 192 (by simp [base, hh1L])]
   change base.set 2 2#64 = (((base.set 64 _).set 128 _).set 192 _).set 2 2#64
   rw [h1, h2, h3]
 
 private theorem bv64_array64_split_add (p : BitVec 64) (ws : List (BitVec 64)) (a k : Nat)
-    (hk : k ≤ ws.length) (h : 8 * (a + ws.length) < 2 ^ 64) :
+    (hk : k ≤ ws.length) (_h : 8 * (a + ws.length) < 2 ^ 64) :
     array64 (p + BitVec.ofNat 64 (8 * a)) ws =
       (array64 (p + BitVec.ofNat 64 (8 * a)) (ws.take k) ⋆
-       array64 (p + BitVec.ofNat 64 (8 * (a + k))) (ws.drop k)) := by
-  have h1 := array64_split (p + BitVec.ofNat 64 (8 * a)) ws k hk (by omega)
-  have haddr : p + BitVec.ofNat 64 (8 * a) + BitVec.ofNat 64 (8 * k) =
-      p + BitVec.ofNat 64 (8 * (a + k)) := by
-    rw [BitVec.add_assoc]; congr 1
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega)]; omega
-  rwa [haddr] at h1
+       array64 (p + BitVec.ofNat 64 (8 * (a + k))) (ws.drop k)) :=
+  Common.array64_split_add p ws a k hk
 
 private theorem bv64_work_init_split {work : BitVec 64} {ws pk6 : List (BitVec 64)} {unit : Nat}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -1354,32 +1342,14 @@ public theorem crp_bv64_check_wp (Γ : Env)
     · tactic => exact hQ 0#64 wb mem rfl hm (fun h => absurd h (by decide))
     · ftactic =>
         rename_i hcP hcC
-        have hcW := hc
-        have hmod8 : ∀ x : BitVec 64, (x &&& 7#64) = 0#64 → x.toNat % 8 = 0 := fun x hx => by
-          have h1 : (x &&& 7#64).toNat = 0 := by rw [hx]; rfl
-          rw [BitVec.toNat_and] at h1
-          change x.toNat &&& (2 ^ 3 - 1) = 0 at h1
-          rwa [Nat.and_two_pow_sub_one_eq_mod] at h1
-        have hp8 : pb.length = 8 * (pb.length / 8) := by have := hmod8 plen hcP; omega
-        have hc8 : cb.length = 8 * (cb.length / 8) := by have := hmod8 clen hcC; omega
-        have hw8 : wb.length = 8 * (wb.length / 8) := by have := hmod8 wlen hcW; omega
-        obtain ⟨ps, hpsL, hpsB⟩ := exists_words (pb.length / 8) pb hp8
-        obtain ⟨cs, hcsL, hcsB⟩ := exists_words (cb.length / 8) cb hc8
-        obtain ⟨ws, hwsL, hwsB⟩ := exists_words (wb.length / 8) wb hw8
-        have hmArr : (array64 prob ps ⋆ array64 cert cs ⋆ array64 work ws ⋆ R) mem := by
-          rw [array64_eq_bytes prob ps (by omega), array64_eq_bytes cert cs (by omega),
-            array64_eq_bytes work ws (by omega), hpsB, hcsB, hwsB]
-          exact hm
-        have hshr : ∀ x : BitVec 64, (x >>> (3 : Nat)).toNat = x.toNat / 8 := fun x => by
-          rw [BitVec.toNat_ushiftRight]; exact Nat.shiftRight_eq_div_pow x.toNat 3
-        have hpsEq : ps.length = (plen >>> (3 : Nat)).toNat := by rw [hshr, hpl, hpsL]
-        have hcsEq : cs.length = (clen >>> (3 : Nat)).toNat := by rw [hshr, hcl, hcsL]
-        have hwsEq : ws.length = (wlen >>> (3 : Nat)).toNat := by rw [hshr, hwl, hwsL]
+        obtain ⟨ps, cs, ws, hpsEq, hcsEq, hwsEq, hpsL, hcsL, hwsL, hpsB, hcsB, hwsB, hmArr⟩ :=
+          Common.bytes3_align8_unpack hm hpl hcl hwl hpb60 hcb60 hwb60 hcP hcC hc
       fcall hWords using hmArr
       rename_i r ws' m' hws'L hvalid
       fsteps_nogrp
       tactic =>
-        have hwb'L : (bytes64 ws').length = wb.length := by rw [bytes64_length, hws'L, hwsL]; omega
+        have hwb'L : (bytes64 ws').length = wb.length := by
+          rw [← hwsB, bytes64_length, bytes64_length, hws'L]
         have hmB : (bytes prob pb ⋆ bytes cert cb ⋆ bytes work (bytes64 ws') ⋆ R) m' := by
           rw [array64_eq_bytes prob ps (by omega), array64_eq_bytes cert cs (by omega),
             array64_eq_bytes work ws' (by omega), hpsB, hcsB] at hm
