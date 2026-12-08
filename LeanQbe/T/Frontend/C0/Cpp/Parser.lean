@@ -84,38 +84,6 @@ private def isStdUtility (parts : List String) : Option String :=
 /-! ## Mutually Recursive Type, Expression, Statement, and Declaration Parsers -/
 
 mutual
-  private partial def isKnownTypeStart : ParserM Bool := do
-    let saved ← get
-    let _ ← parseCvQuals
-    let tok ← peekTok
-    let res ← match tok.kind with
-      | .kw "void" | .kw "bool" | .kw "_Bool" | .kw "char" | .kw "short" | .kw "int"
-      | .kw "long" | .kw "signed" | .kw "unsigned" | .kw "double" | .kw "f64"
-      | .kw "u8" | .kw "u16" | .kw "u32" | .kw "u64"
-      | .kw "i8" | .kw "i16" | .kw "i32" | .kw "i64"
-      | .kw "struct" | .kw "union" | .kw "enum" | .cppKw "auto" | .cppKw "typename" => pure true
-      | .ident "C0_RET2" | .ident "C0_RET3" | .ident "C0_RET4" => pure true
-      | .sym "::" | .ident _ =>
-        match ← tryBacktrack parseQualName with
-        | none => pure false
-        | some (_, parts) =>
-          let st ← get
-          let last := parts.getLast!
-          let head := parts.head!
-          let joined := String.intercalate "::" parts
-          let isKnown := (builtinScalarMap last).isSome ||
-            (isBuiltinTmplPath parts).isSome ||
-            st.activeTypeParams.contains head ||
-            st.activeTypeParams.contains last ||
-            st.knownTypes.contains last ||
-            st.knownTypes.contains joined ||
-            st.knownTemplateTypes.contains last ||
-            st.knownTemplateTypes.contains joined
-          pure isKnown
-      | _ => pure false
-    set saved
-    pure res
-
   private partial def parseArrayDims (baseTy : QualType) : ParserM QualType := do
     let mut dims : List (Option (Sum Nat CppExpr)) := []
     while ← matchSym "[" do
@@ -239,6 +207,10 @@ mutual
             pure (t2.kind == .sym "=" || t2.kind == .sym "(" ||
               t2.kind == .sym "[" || t2.kind == .sym "," ||
               (t2.kind == .sym ";" && !ty.isPtr && !ty.isRef) || ty.isConst)
+        | .sym "(" =>
+          if (← peekTok 1).kind == .sym "*" then
+            pure (← tryParseNamedFnPtrDecl ty).isSome
+          else pure false
         | _ => pure false
     set saved
     pure isDecl
@@ -264,20 +236,19 @@ mutual
           if !first then
             fty ← parsePtrRefChain { baseTy with ty := stripOuterPtrs baseTy.ty }
           first := false
-          let fnm ← expectIdent
-          fty ← parseArrayDims fty
-          let (bw?, bwE?) ← parseBitWidthOpt
-          fields := fields ++ [{
-            name := some fnm, ty := fty, bitWidth := bw?, bitWidthExpr := bwE?
-          }]
+          if let some (fpTy, fnm) ← tryParseNamedFnPtrDecl fty then
+            fields := fields ++ [{ name := some fnm, ty := fpTy }]
+          else
+            let fnm ← expectIdent
+            fty ← parseArrayDims fty
+            let (bw?, bwE?) ← parseBitWidthOpt
+            fields := fields ++ [{
+              name := some fnm, ty := fty, bitWidth := bw?, bitWidthExpr := bwE?
+            }]
           more ← matchSym ","
         expectSym ";"
     let _ := isUnion
     pure fields
-
-  private partial def stripOuterPtrs : CppType → CppType
-    | .ptr inner => stripOuterPtrs inner.ty
-    | t => t
 
   private partial def parseBaseQualType : ParserM QualType := do
     let westConst ← parseCvQuals
@@ -410,31 +381,88 @@ mutual
       | none => pure (.inplaceVectorExpr elem capExpr)
     | _ => failAt s!"unknown builtin template '{tmpl}'"
 
-  private partial def parsePtrRefChain (start : QualType) : ParserM QualType := do
+  /-- Parse function-pointer parameter types `()` / `(void)` / `(T1 [x1], T2 [x2], ...)`. -/
+  private partial def parseFnPtrParamTys : ParserM (List QualType) := do
+    expectSym "("
+    if ← matchSym ")" then return []
+    if (← peekTok).kind == .kw "void" && (← peekTok 1).kind == .sym ")" then
+      let _ ← nextTok; let _ ← nextTok
+      return []
+    let mut tys : List QualType := []
+    let mut more := true
+    while more do
+      if ← isEllipsisAt then
+        failAt "C-style variadic '...' function pointers are unsupported in C++0"
+      let base ← parseBaseQualType
+      let ty0 ← parsePtrRefChain base
+      let pty ←
+        if let some (fpTy, _) ← tryParseNamedFnPtrDecl ty0 then
+          pure fpTy
+        else do
+          let t ← parseTypeSuffix ty0
+          if let .ident _ := (← peekTok).kind then
+            let _ ← nextTok
+          if (← peekTok).kind == .sym "=" then
+            failAt "default arguments are not allowed in function-pointer parameter types"
+          if t.hasAuto then
+            failAt "'auto' is not allowed in function-pointer parameter types"
+          pure t
+      tys := tys ++ [pty]
+      more ← matchSym ","
+    expectSym ")"
+    pure tys
+
+  /-- Parse optional abstract function-pointer declarator suffix `(* [const])(Params...)`. -/
+  private partial def parseTypeSuffix (start : QualType) : ParserM QualType := do
     let mut cur := start
-    while true do
-      if ← matchSym "*" then
-        if cur.isAnyRef then
-          failAt "cannot form pointer to reference ('T & *' or 'T && *')"
-        let ptrConst ← parseCvQuals
-        cur := { ty := .ptr cur, isConst := ptrConst }
-      else if ← matchSym "&&" then
-        if cur.isAnyRef then
-          failAt "cannot form reference to reference ('T & &&' or 'T && &&')"
-        let _ ← parseCvQuals
-        cur := { ty := .rvalRef cur, isConst := false }
-      else if ← matchSym "&" then
-        if cur.isAnyRef then
-          failAt "cannot form reference to reference ('T & &' or 'T && &')"
-        let _ ← parseCvQuals
-        cur := { ty := .ref cur, isConst := false }
-      else
-        break
+    while (← peekTok).kind == .sym "(" && (← peekTok 1).kind == .sym "*" do
+      let absOpt ← tryBacktrack do
+        expectSym "("
+        expectSym "*"
+        let fpConst ← parseCvQuals
+        expectSym ")"
+        let ps ← parseFnPtrParamTys
+        parsePtrRefChain { ty := .fnPtr cur ps, isConst := fpConst }
+      match absOpt with
+      | some nextTy => cur := nextTy
+      | none => break
     pure cur
+
+  /-- Try to parse a named C/C++ function-pointer declarator `(* [const] nm [[N]...])(Params)`. -/
+  private partial def tryParseNamedFnPtrDecl (retTy : QualType) :
+      ParserM (Option (QualType × String)) := do
+    if (← peekTok).kind != .sym "(" || (← peekTok 1).kind != .sym "*" then
+      return none
+    tryBacktrack do
+      expectSym "("
+      expectSym "*"
+      let fpConst ← parseCvQuals
+      let nm ← expectIdent
+      let mut dims : List (Option (Sum Nat CppExpr)) := []
+      while ← matchSym "[" do
+        if ← matchSym "]" then dims := dims ++ [none]
+        else
+          let de ← withInTemplateArgExpr false parseExpr
+          expectSym "]"
+          match ← tryEvalParserConstNat de with
+          | some n => dims := dims ++ [some (.inl n)]
+          | none => dims := dims ++ [some (.inr de)]
+      expectSym ")"
+      let ps ← parseFnPtrParamTys
+      if retTy.hasAuto then
+        failAt "'auto' return type is not allowed in function-pointer declarators"
+      let mut fullTy : QualType := { ty := .fnPtr retTy ps, isConst := fpConst }
+      for d in dims.reverse do
+        match d with
+        | none => fullTy := QualType.plain (.array fullTy none)
+        | some (.inl n) => fullTy := QualType.plain (.array fullTy (some n))
+        | some (.inr e) => fullTy := QualType.plain (.arrayExpr fullTy e)
+      pure (fullTy, nm)
 
   private partial def parseType : ParserM QualType := do
     let base ← parseBaseQualType
-    parsePtrRefChain base
+    let ptrTy ← parsePtrRefChain base
+    parseTypeSuffix ptrTy
 
   private partial def parseArgList : ParserM (List CppExpr) := do
     expectSym "("
@@ -477,6 +505,10 @@ mutual
       let e ← parseExpr
       expectSym ")"
       pure (.reinterpretCast ty e)
+    | .sym "[" =>
+      if (← peekTok 1).kind == .sym "[" then
+        failAt "C++ attributes '[[...]]' are unsupported in C++0"
+      withInTemplateArgExpr false parseLambdaExpr
     | .sym "(" =>
       let _ ← nextTok
       withInTemplateArgExpr false do
@@ -666,6 +698,100 @@ mutual
       | some cap => pure (.ctorCall (QualType.plain (.inplaceVector elem cap)) args)
       | none => pure (.ctorCall (QualType.plain (.inplaceVectorExpr elem capExpr)) args)
     | _ => failAt s!"unknown builtin template '{tmpl}'"
+
+  private partial def parseLambdaCaptures :
+      ParserM (LambdaDefaultCap × List LambdaCapture) := do
+    expectSym "["
+    if ← matchSym "]" then
+      return (.none, [])
+    let mut defCap : LambdaDefaultCap := .none
+    let mut caps : List LambdaCapture := []
+    let mut seenThis := false
+    let mut seenNames : Std.HashSet String := {}
+    let mut parseMore := true
+    if (← peekTok).kind == .sym "=" &&
+       ((← peekTok 1).kind == .sym "]" || (← peekTok 1).kind == .sym ",") then
+      let _ ← nextTok
+      defCap := .byVal
+      parseMore ← matchSym ","
+    else if (← peekTok).kind == .sym "&" &&
+            ((← peekTok 1).kind == .sym "]" || (← peekTok 1).kind == .sym ",") then
+      let _ ← nextTok
+      defCap := .byRef
+      parseMore ← matchSym ","
+    while parseMore do
+      if ← isEllipsisAt then
+        failAt "variadic pack captures ('...') are not supported in CPP-LAM-1"
+      if (← peekTok).kind == .sym "=" then
+        failAt "capture-default '=' must appear first in lambda capture list"
+      if (← peekTok).kind == .sym "*" && (← peekTok 1).kind == .cppKw "this" then
+        failAt "'*this' by-value object capture is not supported in CPP-LAM-1 (use '[this]')"
+      if ← matchCppKw "this" then
+        if seenThis then
+          failAt "duplicate 'this' in lambda capture list"
+        seenThis := true
+        caps := caps ++ [.thisCap]
+      else if ← matchSym "&" then
+        if (← peekTok).kind == .sym "]" || (← peekTok).kind == .sym "," then
+          failAt "capture-default '&' must appear first in lambda capture list"
+        if (← peekTok).kind == .cppKw "this" then
+          failAt "'&this' is invalid in a lambda capture list (use '[this]')"
+        if ← isEllipsisAt then
+          failAt "variadic pack captures ('...') are not supported in CPP-LAM-1"
+        let nm ← expectIdent
+        if ← isEllipsisAt then
+          failAt "variadic pack captures ('...') are not supported in CPP-LAM-1"
+        if seenNames.contains nm then
+          failAt s!"duplicate capture '{nm}' in lambda capture list"
+        seenNames := seenNames.insert nm
+        if ← matchSym "=" then
+          let init ← parseExpr
+          caps := caps ++ [.initRef nm init]
+        else
+          if defCap == .byRef then
+            failAt s!"redundant by-reference capture '&{nm}' when capture-default is '&'"
+          caps := caps ++ [.byRef nm]
+      else
+        let nm ← expectIdent
+        if ← isEllipsisAt then
+          failAt "variadic pack captures ('...') are not supported in CPP-LAM-1"
+        if seenNames.contains nm then
+          failAt s!"duplicate capture '{nm}' in lambda capture list"
+        seenNames := seenNames.insert nm
+        if ← matchSym "=" then
+          let init ← parseExpr
+          caps := caps ++ [.initVal nm init]
+        else
+          if defCap == .byVal then
+            failAt s!"redundant by-value capture '{nm}' when capture-default is '='"
+          caps := caps ++ [.byVal nm]
+      parseMore ← matchSym ","
+    expectSym "]"
+    pure (defCap, caps)
+
+  private partial def parseLambdaExpr : ParserM CppExpr := do
+    let (defCap, caps) ← parseLambdaCaptures
+    let params ←
+      if (← peekTok).kind == .sym "(" then
+        let ps ← parseParams
+        for p in ps do
+          if p.ty.hasAuto then
+            failAt ("generic 'auto' lambda parameters are not supported in CPP-LAM-1 " ++
+              "(specify concrete parameter types)")
+        pure ps
+      else
+        pure []
+    let isMutable ← matchCppKw "mutable"
+    let retTy? ←
+      if ← matchSym "->" then
+        let rt ← parseType
+        if rt.hasAuto then
+          failAt "'auto' is not allowed in explicit '-> Ret' lambda return type (omit '-> auto')"
+        pure (some rt)
+      else
+        pure none
+    let body ← parseBlockStmts
+    pure (.lambda defCap caps params retTy? isMutable body)
 
   private partial def parsePostfix : ParserM CppExpr := do
     let mut e ← parsePrimary
@@ -908,20 +1034,6 @@ mutual
           registerKnownType shortNm
         pure (.symbolImport path isG)
 
-  private partial def parseCompoundAssignOp? : ParserM (Option (Option BinOp)) := do
-    if ← matchSym "=" then pure (some none)
-    else if ← matchSym "+=" then pure (some (some .add))
-    else if ← matchSym "-=" then pure (some (some .sub))
-    else if ← matchSym "*=" then pure (some (some .mul))
-    else if ← matchSym "/=" then pure (some (some .div))
-    else if ← matchSym "%=" then pure (some (some .mod))
-    else if ← matchSym "&=" then pure (some (some .bitand))
-    else if ← matchSym "|=" then pure (some (some .bitor))
-    else if ← matchSym "^=" then pure (some (some .bitxor))
-    else if ← matchSym "<<=" then pure (some (some .shl))
-    else if ← matchSym ">>=" then pure (some (some .shr))
-    else pure none
-
   private partial def parseSingleAction : ParserM CppStmt := do
     if ← matchSym "++" then
       let e ← parseUnary
@@ -1030,8 +1142,14 @@ mutual
     let mut more := true
     while more do
       let mut ty ← parsePtrRefChain base
-      let nm ← expectIdent
-      ty ← parseArrayDims ty
+      let nm ←
+        if let some (fpTy, fpNm) ← tryParseNamedFnPtrDecl ty then
+          ty := fpTy
+          pure fpNm
+        else do
+          let identNm ← expectIdent
+          ty ← parseArrayDims ty
+          pure identNm
       if (← peekTok).kind == .sym "(" then
         let args ← parseArgList
         stmts := stmts ++ [.ctorDecl ty nm args]
@@ -1325,11 +1443,20 @@ mutual
     let mut ps : List ParamDecl := []
     let mut more := true
     while more do
-      let ty ← parseType
-      let isPack ← matchEllipsis
-      let nm? ← match (← peekTok).kind with
-        | .ident s => let _ ← nextTok; pure (some s)
-        | _ => pure none
+      if ← isEllipsisAt then
+        failAt "C-style variadic '...' parameters are unsupported in C++0"
+      let base ← parseBaseQualType
+      let ty0 ← parsePtrRefChain base
+      let (ty, isPack, nm?) ←
+        if let some (fpTy, fpNm) ← tryParseNamedFnPtrDecl ty0 then
+          pure (fpTy, false, some fpNm)
+        else do
+          let t ← parseTypeSuffix ty0
+          let pk ← matchEllipsis
+          let n? ← match (← peekTok).kind with
+            | .ident s => let _ ← nextTok; pure (some s)
+            | _ => pure none
+          pure (t, pk, n?)
       let defVal? ← if ← matchSym "=" then pure (some (← parseExpr)) else pure none
       if isPack && defVal?.isSome then
         failAt "function parameter pack cannot have a default argument"
@@ -1665,6 +1792,20 @@ mutual
           }]
         }
         continue
+      if (← peekTok).kind == .sym "(" && (← peekTok 1).kind == .sym "*" then
+        if let some (fpTy, fpNm) ← tryParseNamedFnPtrDecl memberTy then
+          if isStatic then
+            failAt (s!"non-constexpr static data member '{clsName}::{fpNm}' is unsupported " ++
+              "in C++0 (use 'static constexpr' or pass explicit state via 'T&'/'T*')")
+          if ← matchSym "=" then
+            let defE ← parseExpr
+            cd := { cd with fieldDefaults := cd.fieldDefaults ++ [(fpNm, defE)] }
+          cd := {
+            cd with
+            fields := cd.fields ++ [{ name := some fpNm, ty := fpTy, access := curAccess }]
+          }
+          expectSym ";"
+          continue
       let nm ← expectIdent
       if (← peekTok).kind == .sym "(" then
         let params ← parseParams
@@ -1815,11 +1956,18 @@ mutual
         registerKnownType alias
         pure [.typedefDecl alias (QualType.plain (.enumTag path isG))]
     else
-      let ty ← parseType
-      let alias ← expectIdent
-      expectSym ";"
-      registerKnownType alias
-      pure [.typedefDecl alias ty]
+      let base ← parseBaseQualType
+      let ty0 ← parsePtrRefChain base
+      if let some (fpTy, alias) ← tryParseNamedFnPtrDecl ty0 then
+        expectSym ";"
+        registerKnownType alias
+        pure [.typedefDecl alias fpTy]
+      else
+        let ty ← parseTypeSuffix ty0
+        let alias ← expectIdent
+        expectSym ";"
+        registerKnownType alias
+        pure [.typedefDecl alias ty]
 
   private partial def parseConstTableTail (isStatic isInline isConst : Bool)
       (elemTy : QualType) (name : String) : ParserM (List CppDecl) := do
@@ -1913,6 +2061,32 @@ mutual
         op := op', retTy, params, body := body?
         isStatic := isStatic || isConstexpr, isInline := isInline || isConstexpr
       }]
+    -- C-style function returning a function pointer: `Ret (*fn(Params))(FpParams) { ... }`
+    if (← peekTok).kind == .sym "(" && (← peekTok 1).kind == .sym "*" then
+      if let some (fnPath, fnParams, fpParams) ← tryBacktrack (do
+          expectSym "("
+          expectSym "*"
+          let (_, np) ← parseQualName
+          let ps ← parseParams
+          expectSym ")"
+          let fps ← parseFnPtrParamTys
+          pure (np, ps, fps)) then
+        let (qualClass?, fnName) :=
+          if fnPath.length == 1 then (none, fnPath.head!)
+          else (some fnPath.dropLast, fnPath.getLast!)
+        let isConstMethod ← matchKw "const"
+        checkForbiddenKw (← peekTok) (allowDelete := true)
+        let pragmas := (← get).pendingPragmas
+        modify fun st => { st with pendingPragmas := [] }
+        let body? ← if ← matchSym ";" then pure none else pure (some (← parseBlockStmts))
+        let fullRetTy := QualType.plain (.fnPtr retTy fpParams)
+        let effInline := isInline || (isConstexpr && !isExternC)
+        let effStatic := isStatic || (isConstexpr && qualClass?.isNone && !isExternC)
+        return [.fnDecl {
+          name := fnName, qualClass := qualClass?, isStatic := effStatic, isInline := effInline
+          isExternC, isConstMethod, isConstexpr, isDeleted := false
+          retTy := fullRetTy, params := fnParams, body := body?, pragmas
+        }]
     let (_, namePath) ← parseQualName
     -- Out-of-line member operator `Ret Cls::operator@(Params) [const] { ... }` or `operator=`
     if (← peekTok).kind == .sym "::" && (← peekTok 1).kind == .cppKw "operator" then

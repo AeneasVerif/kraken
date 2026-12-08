@@ -76,6 +76,8 @@ partial def ppQualType (qt : QualType) : String :=
     | .templateApp p _ _ _ => s!"{String.intercalate "::" p}<...>"
     | .arrayExpr e _ => s!"{ppQualType e}[...]"
     | .inplaceVectorExpr e _ => s!"InplaceVector<{ppQualType e}, ...>"
+    | .fnPtr ret ps =>
+      s!"{ppQualType ret} (*)({String.intercalate ", " (ps.map ppQualType)})"
     | .auto => "auto"
     | .nullptrTy => "nullptr_t"
   if qt.isConst && !qt.isAnyRef then s!"const {base}" else base
@@ -450,8 +452,7 @@ partial def checkStdOrBaseCompat (sym : SymbolTable) (target : QualType) (src : 
   | _ =>
     if isNulloptExpr src.expr || isNulloptTy srcVal then
       throw s!"{ctxDesc}: cannot convert 'std::nullopt' to non-optional '{ppQualType target}'"
-    checkAssignCompat sym target src ctxDesc abiOverride?
-    pure src.expr
+    coerceAssignCompat sym target src ctxDesc abiOverride?
 
 /-- Rank how well `arg` matches parameter `paramTy`:
 * `some 0` = Exact match (modulo top-level value `const`, `T ↔ const T &` for value-ABI & SROA
@@ -527,6 +528,18 @@ partial def rankParamArg (sym : SymbolTable) (paramTy : QualType) (arg : TypedEx
     else none
   | .expected _ _ =>
     if canonTypeEq sym paramTy.ty srcVal.ty then some 0 else none
+  | .fnPtr ret ps =>
+    if srcVal.ty == .nullptrTy then some 1
+    else match srcVal.ty with
+      | .fnPtr sRet sPs =>
+        if fnPtrSigsMatch sym ret ps sRet sPs then some 0 else none
+      | _ =>
+        if (tryCoerceToFnPtr sym ret ps arg "").isOk then
+          match srcVal.ty with
+          | .named [tag, _] false => if tag == fnOvSetTag then some 0 else some 1
+          | .named [tag, _, _] false => if tag == methodOvSetTag then some 0 else some 1
+          | _ => some 1
+        else none
   | _ =>
     if isNulloptExpr arg.expr || isNulloptTy srcVal || srcVal.ty == .nullptrTy then
       none
@@ -603,6 +616,13 @@ def pickOverloadWinner (sym : SymbolTable) (callLabel : String) (cands : List Fn
       let cs := String.intercalate "; " (rank1'.map ppFnCandidate)
       throw s!"ambiguous overload for '{callLabel}' (multiple Rank-1 conversion matches): [{cs}]"
     | [] =>
+      if let [fi0] := cands then
+        for (p, a) in fi0.params.zip targs do
+          if let .fnPtr ret ps := p.ty.stripRef.ty then
+            if let some cls := canonTagName? sym a.ty.stripRef.ty then
+              if let some ci := sym.classes.get? cls then
+                if ci.isLambdaClosure then
+                  let _ ← tryCoerceToFnPtr sym ret ps a s!"argument to '{callLabel}'"
       let argStr := String.intercalate ", " (targs.map fun a => ppQualType a.ty)
       let cs := String.intercalate "; " (cands.map ppFnCandidate)
       throw (s!"no matching overload for '{callLabel}({argStr})'; " ++
@@ -651,7 +671,7 @@ private def classNameOfType? (sym : SymbolTable) (qt : QualType) : Option String
 private def checkMemberOpAccess (ctx : CheckCtx) (mi : MethodInfo) : Except String Unit := do
   if mi.access == .private_ then
     let curCls? := (activeEnclosingClass? ctx).map (·.1)
-    if curCls? != some mi.className then
+    if !hasClassAccess ctx.sym curCls? mi.className then
       throw (s!"cannot call private operator '{mi.className}::{mi.methodName}' " ++
         s!"outside class '{mi.className}'")
 

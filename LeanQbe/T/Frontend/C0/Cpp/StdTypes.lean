@@ -105,6 +105,7 @@ partial def canonTypeEq (sym : SymbolTable) (a b : CppType) : Bool :=
     | .expected o1 er1, .expected o2 er2 =>
       canonTypeEq sym o1.ty o2.ty && canonTypeEq sym er1.ty er2.ty
     | .span e1, .span e2 => e1.isConst == e2.isConst && canonTypeEq sym e1.ty e2.ty
+    | .fnPtr r1 ps1, .fnPtr r2 ps2 => fnPtrSigsMatch sym r1 ps1 r2 ps2
     | _, _ => a == b
 
 private def checkSroaScalarLeaf (sym : SymbolTable) (ctxDesc : String) (qt : QualType) :
@@ -119,7 +120,7 @@ private def checkSroaScalarLeaf (sym : SymbolTable) (ctxDesc : String) (qt : Qua
     throw s!"{ctxDesc}: fixed array cannot be stored by value inside optional/expected (use span)"
   | .tuple _ | .auto | .nullptrTy =>
     throw s!"{ctxDesc}: unsupported component type {repr qt.ty}"
-  | .bool | .int _ _ | .ptr _ | .enumTag _ _ =>
+  | .bool | .int _ _ | .ptr _ | .fnPtr _ _ | .enumTag _ _ =>
     pure { qt with isConst := false }
   | .structTag [nm] _ | .unionTag [nm] _ | .named [nm] _ =>
     if let some ci := sym.classes.get? nm then

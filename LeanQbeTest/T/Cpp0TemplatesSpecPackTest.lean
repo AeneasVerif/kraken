@@ -42,7 +42,7 @@ meta import LeanQbeTest.T.Common.AxiomAudit
 /-!
 # C++0 Specializations, Variadic Packs, Fold Expressions & Functor Stress Suite (`CPP-TMPL-2`)
 
-M6 private-import leaf test verifying every feature of `CPP-TMPL-2` (ZERO lambdas, <= std3):
+M6 private-import leaf test verifying every feature of `CPP-TMPL-2` (`<= std3`):
 1. Architecture-isolation guard (`0` X64/Arm64 imports).
 2. Explicit & partial class/function template specialization with skolemized partial ordering
    (`Hash<T>` / `Hash<u64>` / `Hash<u32>` / `Hash<T*>` / `Hash<const T*>`, `Trait<Box<T*>>`,
@@ -796,13 +796,21 @@ struct Lazy {
 template struct Lazy<Opaque>;
 ") "operator"
 
--- 2.25 Confirm ZERO lambdas in CPP-TMPL-2 (CPP-LAM-1..3 strictly held!)
-#guard errHas (compileCpp0ToC0 "
+-- 2.25 CPP-LAM-1 concrete lambdas succeed; generic `auto` / pack-capture lambdas remain gated
+#guard (compileCpp0ToC0 "
 u32 f() {
   auto g = [](u32 x) { return x + 1u; };
   return g(5u);
 }
-") "unexpected token"
+").isOk
+
+#guard errHas (compileCpp0ToC0 "
+template<typename... Ts>
+u32 f(Ts... xs) {
+  auto g = [xs...]() { return 0u; };
+  return g();
+}
+") "variadic pack captures"
 
 end NegativeSpecPackTests
 

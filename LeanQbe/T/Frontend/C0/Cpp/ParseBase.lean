@@ -361,7 +361,7 @@ def refineOpArity (op : OverloadOp) (isMember : Bool) (nParams : Nat) : Overload
   | .mul => if isUnary then .unaryDeref else .mul
   | other => other
 
-def exprToLVal? : CppExpr → Option CppLVal
+partial def exprToLVal? : CppExpr → Option CppLVal
   | .var nm => some (.var nm)
   | .unary .deref p => some (.deref p)
   | .arrow p fld => some (.arrow p fld)
@@ -371,6 +371,78 @@ def exprToLVal? : CppExpr → Option CppLVal
     | some lv => some (.dot lv fld)
     | none => some (.exprDot base fld)
   | _ => none
+
+partial def stripOuterPtrs : CppType → CppType
+  | .ptr inner => stripOuterPtrs inner.ty
+  | t => t
+
+def parsePtrRefChain (start : QualType) : ParserM QualType := do
+  let mut cur := start
+  while true do
+    if ← matchSym "*" then
+      if cur.isAnyRef then
+        failAt "cannot form pointer to reference ('T & *' or 'T && *')"
+      let ptrConst ← parseCvQuals
+      cur := { ty := .ptr cur, isConst := ptrConst }
+    else if ← matchSym "&&" then
+      if cur.isAnyRef then
+        failAt "cannot form reference to reference ('T & &&' or 'T && &&')"
+      let _ ← parseCvQuals
+      cur := { ty := .rvalRef cur, isConst := false }
+    else if ← matchSym "&" then
+      if cur.isAnyRef then
+        failAt "cannot form reference to reference ('T & &' or 'T && &')"
+      let _ ← parseCvQuals
+      cur := { ty := .ref cur, isConst := false }
+    else
+      break
+  pure cur
+
+def isKnownTypeStart : ParserM Bool := do
+  let saved ← get
+  let _ ← parseCvQuals
+  let tok ← peekTok
+  let res ← match tok.kind with
+    | .kw "void" | .kw "bool" | .kw "_Bool" | .kw "char" | .kw "short" | .kw "int"
+    | .kw "long" | .kw "signed" | .kw "unsigned" | .kw "double" | .kw "f64"
+    | .kw "u8" | .kw "u16" | .kw "u32" | .kw "u64"
+    | .kw "i8" | .kw "i16" | .kw "i32" | .kw "i64"
+    | .kw "struct" | .kw "union" | .kw "enum" | .cppKw "auto" | .cppKw "typename" => pure true
+    | .ident "C0_RET2" | .ident "C0_RET3" | .ident "C0_RET4" => pure true
+    | .sym "::" | .ident _ =>
+      match ← tryBacktrack parseQualName with
+      | none => pure false
+      | some (_, parts) =>
+        let st ← get
+        let last := parts.getLast!
+        let head := parts.head!
+        let joined := String.intercalate "::" parts
+        let isKnown := (builtinScalarMap last).isSome ||
+          (isBuiltinTmplPath parts).isSome ||
+          st.activeTypeParams.contains head ||
+          st.activeTypeParams.contains last ||
+          st.knownTypes.contains last ||
+          st.knownTypes.contains joined ||
+          st.knownTemplateTypes.contains last ||
+          st.knownTemplateTypes.contains joined
+        pure isKnown
+    | _ => pure false
+  set saved
+  pure res
+
+def parseCompoundAssignOp? : ParserM (Option (Option BinOp)) := do
+  if ← matchSym "=" then pure (some none)
+  else if ← matchSym "+=" then pure (some (some .add))
+  else if ← matchSym "-=" then pure (some (some .sub))
+  else if ← matchSym "*=" then pure (some (some .mul))
+  else if ← matchSym "/=" then pure (some (some .div))
+  else if ← matchSym "%=" then pure (some (some .mod))
+  else if ← matchSym "&=" then pure (some (some .bitand))
+  else if ← matchSym "|=" then pure (some (some .bitor))
+  else if ← matchSym "^=" then pure (some (some .bitxor))
+  else if ← matchSym "<<=" then pure (some (some .shl))
+  else if ← matchSym ">>=" then pure (some (some .shr))
+  else pure none
 
 /-! ## Early Compile-Time Evaluation (Delegating to `ConstEval`) -/
 
@@ -388,6 +460,15 @@ def tryEvalParserConstNat (e : CppExpr) : ParserM (Option Nat) := do
     else failAt "negative array/bitfield/container dimension"
   | .error _ =>
     pure none
+
+def evalParserConstNat (e : CppExpr) : ParserM Nat := do
+  let st ← get
+  match evalConstInt (earlyEvalEnv st) {} 512 e with
+  | .ok v =>
+    if v >= 0 then pure v.toNat
+    else failAt "negative array/bitfield/container dimension"
+  | .error err =>
+    failAt s!"dimension must be a compile-time non-negative constant ({err})"
 
 def tryRecordEarlyConst (nm : String) (e : CppExpr) : ParserM Unit := do
   let st ← get

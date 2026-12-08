@@ -569,6 +569,8 @@ mutual
       for a in args do
         cur ← checkMoveExpr ctx cur a
       pure cur
+    | .lambda _ _ _ _ _ _ =>
+      throw "internal error: unlowered lambda expression reached MoveSem"
     | .templateCall _ _ _ _ _ | .templateQualVar _ _ _ _ | .methodTemplateCall _ _ _ _ _
     | .sizeofPack _ | .packExpand _ | .foldExpr _ _ _ _ =>
       throw "internal error: uninstantiated template expression reached MoveSem"

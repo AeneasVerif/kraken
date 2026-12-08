@@ -67,6 +67,9 @@ partial def mangleTypeInj (qt : QualType) : String :=
   | .uniquePtr e => s!"uptr_{mangleTypeInj e}"
   | .boringArray e => s!"barr_{mangleTypeInj e}"
   | .inplaceVector e cap => s!"ivec_{cap}_{mangleTypeInj e}"
+  | .fnPtr ret ps =>
+    let psTag := if ps.isEmpty then "" else "_" ++ String.intercalate "_" (ps.map mangleTypeInj)
+    s!"fp{ps.length}_{mangleTypeInj ret}{psTag}"
   | .templateApp _ _ _ _ | .arrayExpr _ _ | .inplaceVectorExpr _ _ => "tmpl"
   | .auto => "auto"
   | .nullptrTy => "np"
@@ -92,6 +95,9 @@ partial def mangleType (qt : QualType) : String :=
   | .uniquePtr e => s!"uptr_{mangleType e}"
   | .boringArray e => s!"barr_{mangleType e}"
   | .inplaceVector e cap => s!"ivec_{cap}_{mangleType e}"
+  | .fnPtr ret ps =>
+    let psTag := if ps.isEmpty then "" else "_" ++ String.intercalate "_" (ps.map mangleType)
+    s!"fp_{ps.length}_{mangleType ret}{psTag}"
   | .templateApp _ _ _ _ | .arrayExpr _ _ | .inplaceVectorExpr _ _ => "tmpl"
   | .auto => "auto"
   | .nullptrTy => "np"
@@ -195,6 +201,8 @@ structure ClassInfo : Type where
   operators : List (OverloadOp × MethodInfo) := []
   consts : Std.HashMap String (QualType × Int) := {}
   typeAliases : Std.HashMap String QualType := {}
+  isLambdaClosure : Bool := false
+  friendOfClass : Option String := none
   deriving Inhabited
 
 /-- Resolved `enum` / `enum class` metadata. -/
@@ -249,6 +257,97 @@ structure SymbolTable : Type where
   fnEnclosingNs : Std.HashMap String (List String) := {}
   fnScopeUsings : Std.HashMap String ScopeUsings := {}
   deriving Inhabited
+
+/-- Check whether `enclosingCls?` (or the enclosing class of a synthesized `[this]` lambda closure)
+has private member access to `declCls`. -/
+def hasClassAccess (sym : SymbolTable) (enclosingCls? : Option String) (declCls : String) : Bool :=
+  match enclosingCls? with
+  | none => false
+  | some enc =>
+    enc == declCls || ((sym.classes.get? enc).bind (·.friendOfClass) == some declCls)
+
+/-- Enforce `public:` / `private:` member access from `enclosingCls?`. -/
+def checkMemberAccess (sym : SymbolTable) (enclosingCls? : Option String) (declCls : String)
+    (acc : Access) (desc : String) : Except String Unit :=
+  match acc with
+  | .public_ => pure ()
+  | .private_ =>
+    if hasClassAccess sym enclosingCls? declCls then pure ()
+    else throw s!"cannot access private {desc} outside class '{declCls}'"
+
+/-- Extract canonical class name if `t` refers to a registered class/struct in `sym`. -/
+def cppClassOfType? (sym : SymbolTable) (t : CppType) : Option String :=
+  match t with
+  | .structTag [nm] _ | .named [nm] _ =>
+    if sym.classes.contains nm then some nm else none
+  | _ => none
+
+/-! ## Function-Pointer Sentinels & Signature Compatibility Helpers -/
+
+def fnNullSentinelName : String := "__cpp0_fnnull__"
+def fnRefSentinelPfx : String := "__cpp0_fnref__:"
+def fnCallSentinelPfx : String := "__cpp0_fncall__:"
+def fnOvSetTag : String := "__cpp0_ov_fnset"
+def methodOvSetTag : String := "__cpp0_ov_methset"
+
+def normFnPtrParamTy (qt : QualType) : QualType :=
+  match qt.ty with
+  | .array elem _ => QualType.plain (.ptr elem)
+  | _ => if qt.isAnyRef then qt else { qt with isConst := false }
+
+def normFnPtrRetTy (qt : QualType) : QualType :=
+  if qt.isAnyRef then qt else { qt with isConst := false }
+
+def fnPtrSigKey (retTy : QualType) (paramTys : List QualType) : String :=
+  let nRet := normFnPtrRetTy retTy
+  let nPs := paramTys.map normFnPtrParamTy
+  let psTag := if nPs.isEmpty then "" else "_" ++ String.intercalate "_" (nPs.map mangleTypeInj)
+  s!"{mangleTypeInj nRet}__{nPs.length}{psTag}"
+
+def mkFnNullExpr : CppExpr :=
+  .call [fnNullSentinelName] true []
+
+def mkFnRefExpr (sigKey targetMangled : String) : CppExpr :=
+  .call [s!"{fnRefSentinelPfx}{sigKey}:{targetMangled}"] true []
+
+def mkFnCallExpr (sigKey : String) (callee : CppExpr) (args : List CppExpr) : CppExpr :=
+  .call [s!"{fnCallSentinelPfx}{sigKey}"] true (callee :: args)
+
+partial def fnPtrQualEq (sym : SymbolTable) (a b : QualType) : Bool :=
+  let canonTag? (t : CppType) : Option String :=
+    match t with
+    | .structTag [nm] false | .unionTag [nm] false | .enumTag [nm] false => some nm
+    | .named [nm] false =>
+      if sym.classes.contains nm || sym.enums.contains nm then some nm else none
+    | _ => none
+  a.isConst == b.isConst &&
+    (match canonTag? a.ty, canonTag? b.ty with
+     | some na, some nb => na == nb
+     | _, _ =>
+       match a.ty, b.ty with
+       | .ptr p1, .ptr p2 => fnPtrQualEq sym p1 p2
+       | .ref r1, .ref r2 => fnPtrQualEq sym r1 r2
+       | .rvalRef r1, .rvalRef r2 => fnPtrQualEq sym r1 r2
+       | .array e1 l1, .array e2 l2 => l1 == l2 && fnPtrQualEq sym e1 e2
+       | .tuple ts1, .tuple ts2 =>
+         ts1.length == ts2.length && (ts1.zip ts2).all fun (x, y) => fnPtrQualEq sym x y
+       | .optional e1, .optional e2 =>
+         fnPtrQualEq sym { e1 with isConst := false } { e2 with isConst := false }
+       | .expected o1 er1, .expected o2 er2 =>
+         fnPtrQualEq sym { o1 with isConst := false } { o2 with isConst := false } &&
+         fnPtrQualEq sym { er1 with isConst := false } { er2 with isConst := false }
+       | .span e1, .span e2 => fnPtrQualEq sym e1 e2
+       | .fnPtr rt1 ps1, .fnPtr rt2 ps2 =>
+         fnPtrQualEq sym (normFnPtrRetTy rt1) (normFnPtrRetTy rt2) &&
+         ps1.length == ps2.length &&
+         (ps1.zip ps2).all fun (x, y) => fnPtrQualEq sym (normFnPtrParamTy x) (normFnPtrParamTy y)
+       | t1, t2 => t1 == t2)
+
+def fnPtrSigsMatch (sym : SymbolTable) (r1 : QualType) (ps1 : List QualType)
+    (r2 : QualType) (ps2 : List QualType) : Bool :=
+  fnPtrQualEq sym (normFnPtrRetTy r1) (normFnPtrRetTy r2) &&
+  ps1.length == ps2.length &&
+  (ps1.zip ps2).all fun (a, b) => fnPtrQualEq sym (normFnPtrParamTy a) (normFnPtrParamTy b)
 
 /-! ## Scope & Using Helpers -/
 
@@ -380,6 +479,15 @@ partial def resolveTypeInScope (sym : SymbolTable) (curNs : List String) (usings
   | .inplaceVector e cap =>
     let e' ← resolveTypeInScope sym curNs usings e (fuel - 1)
     pure { ty := .inplaceVector e' cap, isConst := qt.isConst }
+  | .fnPtr ret ps =>
+    let ret0 ← resolveTypeInScope sym curNs usings ret (fuel - 1)
+    let ret' := if ret0.isAnyRef then ret0 else { ret0 with isConst := false }
+    let ps' ← ps.mapM fun p => do
+      let p0 ← resolveTypeInScope sym curNs usings p (fuel - 1)
+      match p0.ty with
+      | .array elem _ => pure (QualType.plain (.ptr elem))
+      | _ => pure (if p0.isAnyRef then p0 else { p0 with isConst := false })
+    pure { ty := .fnPtr ret' ps', isConst := qt.isConst }
   | .templateApp _ _ _ _ | .arrayExpr _ _ | .inplaceVectorExpr _ _ =>
     throw s!"internal error: uninstantiated template type reached Pass 1: {repr qt}"
   | .anonAggregate isU flds =>
@@ -570,6 +678,7 @@ partial def qualTypeToLayoutC0Type (sym : SymbolTable) (qt : QualType) : Except 
     let n := if cap == 0 then 1 else cap
     pure (.anonAggregate false [{ name := some "m_data", ty := .array et (some n) },
       { name := some "m_size", ty := .u64 }])
+  | .fnPtr _ _ => pure .u32
   | other => throw s!"cannot compute C0 layout for type {repr other}"
 
 /-- Build a `C0.LayoutEnv` from all structs/classes/unions registered so far in `sym`. -/
@@ -1129,6 +1238,7 @@ where
         fields := fieldInfos
         hasUserDtor := cd.dtor.isSome
         consts := clsConsts, typeAliases := clsAliases
+        isLambdaClosure := cd.isLambdaClosure, friendOfClass := cd.friendOfClass
       }
       let resAliases := cd.typeAliases.map fun (anm, aty) =>
         (anm, clsAliases.getD anm aty)
@@ -1182,9 +1292,9 @@ where
         let fd' := { fd with qualClass := some [clsCanon], retTy, params }
         modify fun st => { st with flatDecls := st.flatDecls ++ [.fnDecl fd'] }
         return
-      -- Free function
+      -- Free function (allow plain `auto` return type when body is present for Pass 1b.5 deduction)
       let retTy ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU fd.retTy)
-      if retTy.hasAuto then
+      if retTy.hasAuto && !(retTy.ty == .auto && !retTy.isConst && fd.body.isSome && !isExtC) then
         throw s!"C++0 does not allow 'auto' in return type of '{fd.name}'"
       let params ← fd.params.mapM fun p => do
         let pty ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs activeU p.ty)

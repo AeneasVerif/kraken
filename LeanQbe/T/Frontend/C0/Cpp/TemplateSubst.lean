@@ -108,6 +108,8 @@ mutual
     | .inplaceVectorExpr e capE => collectPacksQualType env e ++ collectPacksExpr env capE
     | .expected ok err => collectPacksQualType env ok ++ collectPacksQualType env err
     | .tuple ts => ts.foldl (fun acc t => acc ++ collectPacksQualType env t) []
+    | .fnPtr ret ps =>
+      ps.foldl (fun acc t => acc ++ collectPacksQualType env t) (collectPacksQualType env ret)
     | .anonAggregate _ flds =>
       flds.foldl (fun acc f =>
         acc ++ collectPacksQualType env f.ty ++
@@ -168,6 +170,17 @@ mutual
       (match ty? with | some t => collectPacksQualType env t | none => []) ++
         collectPacksExpr env p ++ collectPacksExpr env l
     | .tupleLit es => es.foldl (fun acc a => acc ++ collectPacksExpr env a) []
+    | .lambda _ caps ps rt? _ _ =>
+      let p1 := caps.foldl (fun acc c => match c with
+        | .initVal _ ie | .initRef _ ie => acc ++ collectPacksExpr env ie
+        | .byVal nm | .byRef nm =>
+          if env.exprPackMap.contains nm || env.valPackMap.contains nm then acc ++ [nm] else acc
+        | .thisCap => acc) []
+      let p2 := ps.foldl (fun acc p => acc ++ collectPacksQualType env p.ty ++
+        (match p.defaultVal with | some d => collectPacksExpr env d | none => [])) p1
+      match rt? with
+      | some r => p2 ++ collectPacksQualType env r
+      | none => p2
     | .templateCall _ _ targs _ args =>
       let p1 := targs.foldl (fun acc a => acc ++ collectPacksTemplateArg env a) []
       args.foldl (fun acc a => acc ++ collectPacksExpr env a) p1
@@ -256,6 +269,11 @@ mutual
     | .inplaceVectorExpr e capE =>
       pure {
         ty := .inplaceVectorExpr (← substQualType env e) (← substExpr env capE)
+        isConst := qt.isConst
+      }
+    | .fnPtr ret ps =>
+      pure {
+        ty := .fnPtr (← substQualType env ret) (← ps.mapM (substQualType env))
         isConst := qt.isConst
       }
     | .anonAggregate isU flds =>
@@ -542,6 +560,24 @@ mutual
     | .spanMake ty? p l =>
       pure (.spanMake (← ty?.mapM (substQualType env)) (← substExpr env p) (← substExpr env l))
     | .tupleLit es => pure (.tupleLit (← substExprList env es))
+    | .lambda defCap caps ps rt? isMut body =>
+      let caps' ← caps.mapM fun
+        | .initVal nm ie => do pure (.initVal nm (← substExpr env ie))
+        | .initRef nm ie => do pure (.initRef nm (← substExpr env ie))
+        | other => pure other
+      let ps' ← ps.mapM fun p => do
+        pure {
+          p with
+          ty := ← substQualType env p.ty
+          defaultVal := ← p.defaultVal.mapM (substExpr env)
+        }
+      let rt'? ← rt?.mapM (substQualType env)
+      let env1 := env.shadowParams ps'
+      let env2 := caps'.foldl (fun acc c => match c with
+        | .initVal nm _ | .initRef nm _ => acc.shadowVal nm
+        | _ => acc) env1
+      let (body', _) ← substStmtList env2 body
+      pure (.lambda defCap caps' ps' rt'? isMut body')
     | .templateCall path isG targs tail args =>
       let targs' ← substTemplateArgList env targs
       let args' ← substExprList env args
@@ -571,60 +607,58 @@ mutual
     | .index a i => pure (.index (← substExpr env a) (← substExpr env i))
     | .dot b fld => pure (.dot (← substLVal env b) fld)
     | .exprDot b fld => pure (.exprDot (← substExpr env b) fld)
-end
 
-private def expandCommaFoldStmt (env : SubstEnv) (kind : FoldKind)
-    (lhs : CppExpr) (rhs? : Option CppExpr) : Except String CppStmt := do
-  let exprs : List CppExpr ← match kind with
-    | .unaryLeft | .unaryRight =>
-      let packs := dedupStrings (collectPacksExpr env lhs)
-      if packs.isEmpty then
-        throw "fold expression does not contain an unexpanded parameter pack"
-      let n ← checkPackLengths env packs
-      let mut items : List CppExpr := []
-      for i in [:n] do
-        let ei ← envForPackIndex env packs i
-        items := items ++ [← substExpr ei lhs]
-      pure items
-    | .binary =>
-      let some rhs := rhs?
-        | throw "internal error: binary fold expression missing right operand"
-      let lhsPacks := dedupStrings (collectPacksExpr env lhs)
-      let rhsPacks := dedupStrings (collectPacksExpr env rhs)
-      if !lhsPacks.isEmpty && !rhsPacks.isEmpty then
-        throw "binary fold expression cannot contain unexpanded parameter packs on both sides"
-      if lhsPacks.isEmpty && rhsPacks.isEmpty then
-        throw "fold expression does not contain an unexpanded parameter pack"
-      if !lhsPacks.isEmpty then
-        let n ← checkPackLengths env lhsPacks
-        let initE ← substExpr env rhs
+  private partial def expandCommaFoldStmt (env : SubstEnv) (kind : FoldKind)
+      (lhs : CppExpr) (rhs? : Option CppExpr) : Except String CppStmt := do
+    let exprs : List CppExpr ← match kind with
+      | .unaryLeft | .unaryRight =>
+        let packs := dedupStrings (collectPacksExpr env lhs)
+        if packs.isEmpty then
+          throw "fold expression does not contain an unexpanded parameter pack"
+        let n ← checkPackLengths env packs
         let mut items : List CppExpr := []
         for i in [:n] do
-          let ei ← envForPackIndex env lhsPacks i
+          let ei ← envForPackIndex env packs i
           items := items ++ [← substExpr ei lhs]
-        pure (items ++ [initE])
-      else
-        let n ← checkPackLengths env rhsPacks
-        let initE ← substExpr env lhs
-        let mut items : List CppExpr := []
-        for i in [:n] do
-          let ei ← envForPackIndex env rhsPacks i
-          items := items ++ [← substExpr ei rhs]
-        pure (initE :: items)
-  match exprs with
-  | [] => pure .empty
-  | [single] => pure (.exprStmt single)
-  | many => pure (.block (many.map .exprStmt))
+        pure items
+      | .binary =>
+        let some rhs := rhs?
+          | throw "internal error: binary fold expression missing right operand"
+        let lhsPacks := dedupStrings (collectPacksExpr env lhs)
+        let rhsPacks := dedupStrings (collectPacksExpr env rhs)
+        if !lhsPacks.isEmpty && !rhsPacks.isEmpty then
+          throw "binary fold expression cannot contain unexpanded parameter packs on both sides"
+        if lhsPacks.isEmpty && rhsPacks.isEmpty then
+          throw "fold expression does not contain an unexpanded parameter pack"
+        if !lhsPacks.isEmpty then
+          let n ← checkPackLengths env lhsPacks
+          let initE ← substExpr env rhs
+          let mut items : List CppExpr := []
+          for i in [:n] do
+            let ei ← envForPackIndex env lhsPacks i
+            items := items ++ [← substExpr ei lhs]
+          pure (items ++ [initE])
+        else
+          let n ← checkPackLengths env rhsPacks
+          let initE ← substExpr env lhs
+          let mut items : List CppExpr := []
+          for i in [:n] do
+            let ei ← envForPackIndex env rhsPacks i
+            items := items ++ [← substExpr ei rhs]
+          pure (initE :: items)
+    match exprs with
+    | [] => pure .empty
+    | [single] => pure (.exprStmt single)
+    | many => pure (.block (many.map .exprStmt))
 
-private def substUsingDecl (env : SubstEnv) (u : UsingDecl) :
-    Except String (UsingDecl × SubstEnv) := do
-  match u with
-  | .typeAlias alias tgt =>
-    let tgt' ← substQualType env tgt
-    pure (.typeAlias alias tgt', env.shadowType alias)
-  | other => pure (other, env)
+  private partial def substUsingDecl (env : SubstEnv) (u : UsingDecl) :
+      Except String (UsingDecl × SubstEnv) := do
+    match u with
+    | .typeAlias alias tgt =>
+      let tgt' ← substQualType env tgt
+      pure (.typeAlias alias tgt', env.shadowType alias)
+    | other => pure (other, env)
 
-mutual
   /-- Capture-avoiding substitution through a lexical statement sequence, tracking shadowing. -/
   partial def substStmtList (env : SubstEnv) (stmts : List CppStmt) :
       Except String (List CppStmt × SubstEnv) := do

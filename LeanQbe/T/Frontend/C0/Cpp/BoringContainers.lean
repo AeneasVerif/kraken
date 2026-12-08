@@ -1267,6 +1267,10 @@ mutual
       }
     | .span e =>
       pure { ty := .span (← ensureBoringType curNs usings e), isConst := qt.isConst }
+    | .fnPtr ret ps =>
+      let ret' ← ensureBoringType curNs usings ret
+      let ps' ← ps.mapM (ensureBoringType curNs usings)
+      pure { ty := .fnPtr ret' ps', isConst := qt.isConst }
     | .uniquePtr elem0 =>
       let elem ← ensureBoringType curNs usings elem0
       let clsNm := uniquePtrClassName elem
@@ -1867,7 +1871,7 @@ private partial def resolveBoringSpecialStmt (reg : BoringRegistry) (ctx : Check
       let some subCi := ctx.sym.classes.get? subCls | return none
       let some fi := subCi.fields.find? (·.name == fld)
         | throw s!"field '{fld}' not found in '{subCls}'"
-      if fi.access == .private_ && ctx.enclosingClass != some subCls then
+      if fi.access == .private_ && !hasClassAccess ctx.sym ctx.enclosingClass subCls then
         throw s!"cannot access private field '{subCls}::{fld}' outside class '{subCls}'"
       if fi.ty.isConst then
         throw s!"cannot modify const field '{fld}'"
@@ -1956,7 +1960,7 @@ partial def buildBoringHooks (reg : BoringRegistry) : ResolveHooks := {
       | throw s!"unknown aggregate '{subCls}' in UniquePtr '->{fld}'"
     let some fi := subCi.fields.find? (·.name == fld)
       | throw s!"field '{fld}' not found in '{subCls}'"
-    if fi.access == .private_ && ctx.enclosingClass != some subCls then
+    if fi.access == .private_ && !hasClassAccess ctx.sym ctx.enclosingClass subCls then
       throw s!"cannot access private field '{subCls}::{fld}' outside class '{subCls}'"
     let fty := { fi.ty with isConst := elem.isConst || fi.ty.isConst }
     pure (some {
