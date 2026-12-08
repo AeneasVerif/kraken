@@ -168,7 +168,9 @@ private theorem switchMode_mem_unfold (h : FullHdr) (vs : ArrVals) :
       (array (t := i32) h.flags vs.flags ⋆ array (t := i32) h.heap vs.heap ⋆
         array (t := i32) h.pos vs.pos ⋆ array64 h.score vs.score ⋆
         array (t := i32) h.q_stamp vs.q_stamp ⋆ array (t := i32) h.glue_used vs.glue_used) := by
-  simp only [switchModeArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  dsimp only [switchModeArrs]
+  simp only [ArrSet.cons, ArrSet.nil, sep_emp, sep_assoc]
+  rfl
 
 private theorem switchMode_wm0_step {h : FullHdr} {vs : ArrVals}
     {ps : List (BitVec 32)} {v : BitVec 64}
@@ -192,8 +194,10 @@ private theorem cfgEq_set_heap_len {h h1 : FullHdr} (hc : h.CfgEq h1) (hl' : Bit
 
 private def swJmTarget (old_m new_m : BitVec 64) (Jm : Cont [i64, i64]) :
     Expr Val Cont [] → Expr Val Cont []
-  | @Expr.group _ _ _ [ [Ty.bits 64, Ty.bits 64] ] bodies _ =>
-    (bodies (Jm, ())).get .here (old_m, new_m, ())
+  | .group (sig := sig) bodies _ =>
+    if h : sig = [[i64, i64]] then
+      (h ▸ bodies <| (Jm, ())).get .here (old_m, new_m, ())
+    else .ret ()
   | _ => .ret ()
 
 private theorem switchMode_after_jm
@@ -226,7 +230,8 @@ private theorem switchMode_after_jm
     wp Γ Q X (swJmTarget old_m new_m Jm
       (kissat_switch_search_mode_body Val Cont (hp, ()))) m1 := by
   unfold kissat_switch_search_mode_body
-  rw [swJmTarget, Blocks.get_here]
+  dsimp only [swJmTarget]
+  rw [dite_eq_left rfl, Blocks.get_here]
   next =>
     obtain ⟨h2, hh2_eq⟩ : ∃ h2 : FullHdr,
         h2 = (h1.set_switched (h1.switched + 1#64)).set_mode_count (h1.mode_count + 1#64) :=

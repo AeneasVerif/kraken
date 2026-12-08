@@ -254,21 +254,16 @@ public theorem probeSpState_set_glueUsed {F0 : CNF Nat} {hp : BitVec 64} {h0 h :
     inv := by
       obtain ⟨F_cur, hw⟩ := hs.inv
       exact ⟨F_cur,
-        { witness := coreWitnessInv_congr_vals
-            (by simp [ArrVals.set]) (by simp [ArrVals.set]) (by simp [ArrVals.set])
-            (by simp [ArrVals.set]) (by simp [ArrVals.set]) (by simp [ArrVals.set])
-            (by simp [ArrVals.set]) (by simp [ArrVals.set]) (by simp [ArrVals.set]) hw.witness
-          watch_ok := fun hoom' => denseWatchLargeOk_congr (hw.watch_ok hoom') rfl rfl rfl rfl
-            (by simp [ArrVals.set]) (by simp [ArrVals.set]) (by simp [ArrVals.set])
+        { witness :=
+            coreWitnessInv_congr_vals (vs₁ := vs) rfl rfl rfl rfl rfl rfl rfl rfl rfl hw.witness
+          watch_ok := fun hoom' =>
+            denseWatchLargeOk_congr (hw.watch_ok hoom') rfl rfl rfl rfl rfl rfl rfl
           cur_level_zero := hw.cur_level_zero
-          marks_clear := ⟨fun v hv => by simp [ArrVals.set]; exact hw.marks_clear.1 v hv,
-            fun l hl => by simp [ArrVals.set]; exact hw.marks_clear.2 l hl⟩
-          arena_nodup := by simp [ArrVals.set]; exact hw.arena_nodup
-          last_learned := by simp [ArrVals.set]; exact hw.last_learned
+          marks_clear := hw.marks_clear
+          arena_nodup := hw.arena_nodup
+          last_learned := hw.last_learned
           dense_zero := hw.dense_zero
-          swp_sched_len_le := by
-            change (xs[23]?.getD 0#32).toNat ≤ h.max_vars.toNat + 1
-            exact hx }⟩
+          swp_sched_len_le := hx }⟩
     fuel := hs.fuel }
 
 public theorem probeSpState_set_glueUsed_elem {F0 : CNF Nat} {hp : BitVec 64} {h0 h : FullHdr}
@@ -507,7 +502,7 @@ public theorem arrLensOk_after_roundtrip {h : FullHdr} {oom' wlen' wusable' nb' 
   have hcfg : h.CfgEq
       ((((h.set_oom oom').set_wlen wlen').set_wusable wusable').set_num_binary nb') := rfl
   cases a <;> (
-    try simp only [ArrVals.get, ArrVals.set]
+    dsimp only [ArrVals.get, ArrVals.set]
     first
     | exact hdr'.lm_len
     | exact hdr'.wvec_len

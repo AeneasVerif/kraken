@@ -900,8 +900,9 @@ public theorem ae_gateLoop_done {maxA scr_cap cv : Nat} {F_cur : List (List Nat)
 public theorem ae_mem_eq_scan {h : FullHdr} {vs : ArrVals} {tmp mclr wsort scr : List (BitVec 32)}
     {lm : List (BitVec 8)} :
     ae_mem h vs tmp mclr wsort scr lm = ae_scan_mem h vs tmp mclr wsort scr lm := by
-  unfold ae_mem ae_scan_mem congExtractAndArrs ArrSet
-  simp only [List.map_cons, List.map_nil, ArrSet.sepL, arrAtom, ArrVals.set, sep_emp]
+  dsimp only [ae_mem, ae_scan_mem, congExtractAndArrs]
+  simp only [ArrSet.cons, ArrSet.nil, sep_emp]
+  dsimp only [arrAtom, ArrVals.set]
   ac_rfl
 
 public theorem ae_carve_sort {h : FullHdr} {vs : ArrVals} {tmp mclr wsort scr : List (BitVec 32)}
@@ -914,8 +915,9 @@ public theorem ae_carve_sort {h : FullHdr} {vs : ArrVals} {tmp mclr wsort scr : 
     (by decide) congExtractAndArrs_nodup (by decide)
   have hL : ArrSet h aeSortTags vs' =
       (array (t := i32) h.tmp_lits tmp ⋆ array (t := i32) h.min_clr mclr) := by
-    unfold aeSortTags ArrSet
-    simp only [List.map_cons, List.map_nil, ArrSet.sepL, arrAtom, vs', ArrVals.set, sep_emp]
+    dsimp only [aeSortTags]
+    simp only [ArrSet.cons, ArrSet.nil, sep_emp]
+    rfl
   have hR : ArrSet h (congExtractAndArrs.filter (· ∉ aeSortTags)) vs' =
       ArrSet h (congExtractAndArrs.filter (· ∉ aeSortTags))
         (((vs.set .lit_mark lm).set .wsort wsort).set .scratch_buf scr) :=
@@ -938,8 +940,9 @@ public theorem ae_carve_emit {h : FullHdr} {vs : ArrVals} {tmp : List (BitVec 32
     (by decide) congExtractAndArrs_nodup (by decide)
   have hL : ArrSet h aeEmitTags vs' =
       (array (t := i32) h.work_stk2 vs.work_stk2 ⋆ array (t := i32) h.scratch_buf scr) := by
-    unfold aeEmitTags ArrSet
-    simp only [List.map_cons, List.map_nil, ArrSet.sepL, arrAtom, vs', ArrVals.set, sep_emp]
+    dsimp only [aeEmitTags]
+    simp only [ArrSet.cons, ArrSet.nil, sep_emp]
+    rfl
   have hR : ArrSet h (congExtractAndArrs.filter (· ∉ aeEmitTags)) vs' =
       ArrSet h (congExtractAndArrs.filter (· ∉ aeEmitTags))
         ((((vs.set .tmp_lits tmp).set .lit_mark lm).set .min_clr mclr).set .wsort wsort) :=
@@ -961,8 +964,9 @@ public theorem ae_carve_clr {h : FullHdr} {vs : ArrVals} {tmp mclr wsort scr : L
     (by decide) congExtractAndArrs_nodup (by decide)
   have hL : ArrSet h aeClrTags vs' =
       (array (t := i32) h.work_stk2 vs.work_stk2 ⋆ array (t := i8) h.lit_mark lm) := by
-    unfold aeClrTags ArrSet
-    simp only [List.map_cons, List.map_nil, ArrSet.sepL, arrAtom, vs', ArrVals.set, sep_emp]
+    dsimp only [aeClrTags]
+    simp only [ArrSet.cons, ArrSet.nil, sep_emp]
+    rfl
   have hR : ArrSet h (congExtractAndArrs.filter (· ∉ aeClrTags)) vs' =
       ArrSet h (congExtractAndArrs.filter (· ∉ aeClrTags))
         ((((vs.set .tmp_lits tmp).set .min_clr mclr).set .wsort wsort).set .scratch_buf scr) :=
@@ -1001,7 +1005,7 @@ public theorem ae_arrLens_out {h : FullHdr} {vs : ArrVals} {rsz : BitVec 64}
   rw [expectedArrLen_congr_hdr hcfg a]
   simp only [congExtractAndArrs, List.mem_cons, List.not_mem_nil, or_false] at ha
   rcases ha with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    simp only [ArrVals.get, ArrVals.set]
+    dsimp only [ArrVals.get, ArrVals.set]
   · exact hscr
   · exact hlen .work_stk1 (by decide)
   · exact hlen .work_stk2 (by decide)

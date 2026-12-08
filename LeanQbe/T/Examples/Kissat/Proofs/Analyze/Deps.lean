@@ -92,8 +92,9 @@ public theorem failedLitMem_carve_backtrackRaw (hp : BitVec 64) (h : FullHdr)
   dsimp only [FailedLitMem]; rw [hc]
   simp only [failedLitBtRawRestTags]
   rw [sep_swap_23 (Eq (h.At hp)) (array64 (hp - 2304#64) ext)]
-  simp only [Spec.Backtrack.BacktrackRawMem, backtrackRawArrays, ArrSet.cons, ArrSet.nil, arrAtom,
-    sep_emp, sep_assoc]
+  dsimp only [Spec.Backtrack.BacktrackRawMem, backtrackRawArrays]
+  simp only [ArrSet.cons, ArrSet.nil, sep_emp, sep_assoc]
+  rfl
 
 /-- Pure `0`-array `M6HdrExt` W2a delay/rate contract (`kissat_delaying`,
 `kissat_decision_rate_allow`, `kissat_bump_delay`, `kissat_reduce_delay`). -/
@@ -823,7 +824,8 @@ public theorem restoreResetSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 6
   refine hQ mrk' m' hml hpres hcov ?_
   change (RestoreBumpMem hp h' ext vs' ⋆ F hp h' ⋆ R) m'
   rw [restoreBumpMem_carve_reset, hrest, ← hF hp h h' ⟨rfl, rfl, rfl⟩]
-  simpa only [h', vs', ArrVals.set, FullHdr.set_min_clr_len, sep_assoc] using hm'
+  dsimp only [h', vs', ArrVals.set, FullHdr.set_min_clr_len] at hm' ⊢
+  simpa only [sep_assoc] using hm'
 
 public theorem failedLitSpec_le_framed :
     Spec.Analyze.anaFailedLitSpec.Le (failedLitCallSpecWith analyzeEmpFrame) := by
@@ -858,7 +860,8 @@ public theorem flResetSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 →
   refine hQ mrk' m' hml hpres hcov ?_
   change (FailedLitMem hp h' ext vs' ⋆ F hp h' ⋆ R) m'
   rw [failedLitMem_carve_reset, hrest, ← hF hp h h' rfl rfl rfl]
-  simpa only [h', vs', ArrVals.set, FullHdr.set_min_clr_len, sep_assoc] using hm'
+  dsimp only [h', vs', ArrVals.set, FullHdr.set_min_clr_len] at hm' ⊢
+  simpa only [sep_assoc] using hm'
 
 public theorem flBumpSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 → Prop}
     (hF : ∀ hp h h', h.CfgEq h' → h'.cur_vars = h.cur_vars → h'.wlen = h.wlen → F hp h = F hp h') :
@@ -1145,7 +1148,8 @@ public theorem flBacktrack0SpecWith_of_rawSpec {F : BitVec 64 → FullHdr → Me
   refine hQ h' vs' m'
     ⟨hcfg', hlen', hunowned, hcore', hcl', hcv', hal', hwl', rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ ?_
   rw [failedLitMem_carve_backtrackRaw, hrest_eq, ← hF hp h h' hcfg' hcv' hwl']
-  simpa only [h', vs', ArrVals.set, sep_assoc] using hm'
+  dsimp only [h', vs', ArrVals.set]
+  simpa only [sep_assoc] using hm'
 
 public theorem flAssign0SpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 → Prop}
     (hF : ∀ hp h h', h.CfgEq h' → h'.cur_vars = h.cur_vars → h'.wlen = h.wlen → F hp h = F hp h') :
@@ -1189,7 +1193,8 @@ public theorem flAssign0SpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 �
     hfll hphl hqpl hqnl hhpl hpsl ?_
   change (FailedLitMem hp h' ext vs' ⋆ F hp h' ⋆ R) m'
   rw [failedLitMem_carve_assign0, hrest_eq, ← hF hp h h' rfl rfl rfl]
-  simpa only [h', vs', ArrVals.set, sep_assoc] using hm'
+  dsimp only [h', vs', ArrVals.set]
+  simpa only [sep_assoc] using hm'
 
 public theorem flHdrVoidSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 → Prop}
     {ea : List Ty}
