@@ -47,7 +47,7 @@ open LeanQbe.T.Examples.Kissat.Src.Internal
   ∀ hp hd0 hd1 w0 ext0 ext1 R0 R1 val m1 Q' X,
     Mid hp hd0 hd1 w0 ext0 ext1 R0 R1 →
     val = (if (100000#64).ult (hd0.num_binary + hd0.num_irred) &&
-        ((hd0.num_binary + hd0.num_irred) * 990#64).ule (hd0.num_binary * 1000#64)
+        ((hd0.num_binary + hd0.num_irred) * 99#64).ule (hd0.num_binary * 10000#64)
       then w0 ||| 2#64 else w0 &&& ~~~2#64) →
     (Eq (hd1.At hp) ⋆ array64 (hp - 2304#64) ext1 ⋆ R1) m1 →
     (∀ hd2 ext2 R2 m2, Done hp hd0 hd2 ext0 ext2 R0 R2 →
@@ -76,7 +76,7 @@ public theorem kissat_classify_wp_gen (Γ : Env)
     ftactic =>
       let bigbig : Bool :=
         (100000#64).ult (hd.num_binary + hd.num_irred) &&
-          ((hd.num_binary + hd.num_irred) * 990#64).ule (hd.num_binary * 1000#64)
+          ((hd.num_binary + hd.num_irred) * 99#64).ule (hd.num_binary * 10000#64)
       refine wp_join_group (ts := [.bool]) (fun (b, ()) mb => b = bigbig ∧ mb = m) ?_ ?_
       · rintro _ ⟨b, ⟨⟩⟩ m1 ⟨rfl, rfl⟩
         rw [Blocks.get_here]; dsimp only
@@ -125,7 +125,7 @@ public theorem kissat_classify_wp (Γ : Env)
       h1 = h0 ∧ e1 = e0 ∧ R1 = R0 ∧ M6Geom p' e0 ∧ w0 = wm4Read e0)
     (Done := fun _ h0 h2 e0 e2 R0 R2 =>
       let bb := (100000#64).ult (h0.num_binary + h0.num_irred) &&
-        ((h0.num_binary + h0.num_irred) * 990#64).ule (h0.num_binary * 1000#64)
+        ((h0.num_binary + h0.num_irred) * 99#64).ule (h0.num_binary * 10000#64)
       h2 = h0 ∧ R2 = R0 ∧
         e2 = wm4Write e0 (if bb then wm4Read e0 ||| 2#64 else wm4Read e0 &&& ~~~2#64))
     (by rintro p' hd' ext' R' m' Q' X' hgeom' hm' hk

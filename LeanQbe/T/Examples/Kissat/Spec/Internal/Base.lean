@@ -56,6 +56,20 @@ open LeanQbe.T.Examples.Kissat.Spec
 @[expose] def fullInitWp (avail_dyn : Nat) : Nat :=
   min (avail_dyn / 8 - fullInitAp avail_dyn - fullInitRp avail_dyn) 134217727
 
+/-- Upper bound on dynamic-table bytes (`delayed + extend + min(scratch, 8M)`) checked before
+rejecting a zero-scratch workspace (`rem ≥ 8192`) in `kissat_init_state_impl`. -/
+@[expose] def initMaxDynBytes (rem : Nat) : Nat :=
+  (if 524288 ≤ rem then 49152 else 96) + min (rem / 8) 16777216 + min (rem / 4) 33554432
+
+/-- Workspace size `avail` is rejected by `kissat_init_state_impl` for `(mv, nc)`:
+either too small for fixed tables + minimal arena/watch slack, or `rem ≥ 8192` with
+insufficient headroom for `delayed + extend + min(scratch, 8M)` without dropping scratch. -/
+@[expose] def initAvailInsufficient (avail mv nc : Nat) : Prop :=
+  avail < fullFixedBytes mv + nc * 40 + 136 ∨
+  ∃ max_v, mv ≤ max_v ∧ fullFixedBytes max_v + nc * 40 + 136 ≤ avail ∧
+    let rem := avail - fullFixedBytes max_v
+    8192 ≤ rem ∧ rem < initMaxDynBytes rem + nc * 40 + 136
+
 /-! ## 2. Pure `FullHdr` Initialization Updates -/
 
 /-- Pure effect of `kissat_init_ptrs(h, hdr_addr, max_v)` on `hd : FullHdr`. -/

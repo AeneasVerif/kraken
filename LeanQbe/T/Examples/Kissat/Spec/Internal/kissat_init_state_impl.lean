@@ -35,7 +35,7 @@ open LeanQbe.T.Examples.Kissat.Spec
       (bytes cnf_ptr cnfBytes ⋆ region hdr_addr avail.toNat ⋆ R) m ∧
       (∀ m', (bytes cnf_ptr cnfBytes ⋆ region hdr_addr avail.toNat ⋆ R) m' →
         (∀ mv nc rest, parseHeader cnfBytes = some (mv, nc, rest) →
-          avail.toNat < fullFixedBytes mv + nc * 40 + 136) →
+          initAvailInsufficient avail.toNat mv nc) →
         Q (false, ()) m') ∧
       (∀ (hd : FullHdr)
           (a : InitDynArrs hd.max_vars.toNat hd.arena_cap.toNat hd.wcap.toNat

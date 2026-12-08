@@ -27,7 +27,7 @@ public theorem transLessBool_irrefl (h : FullHdr) (fl : List (BitVec 32))
     (sc : List (BitVec 64)) (qs : List (BitVec 32)) (x : BitVec 32) :
     transLessBool h fl sc qs x x = false := by
   unfold transLessBool
-  by_cases hp : ((fl[x.toNat]?.getD 0#32 &&& 0x200#32) != 0#32) = true
+  by_cases hp : ((fl[x.toNat / 2]?.getD 0#32 &&& 0x200#32) != 0#32) = true
   · simp [hp]
   · simp only [hp, Bool.not_false, Bool.false_and, Bool.true_and, Bool.false_eq_true, ↓reduceIte]
     split
@@ -39,8 +39,8 @@ public theorem transLessBool_asymm {h : FullHdr} {fl : List (BitVec 32)}
     (hxy : transLessBool h fl sc qs x y = true) :
     transLessBool h fl sc qs y x = false := by
   unfold transLessBool at hxy ⊢
-  by_cases hx : ((fl[x.toNat]?.getD 0#32 &&& 0x200#32) != 0#32) = true <;>
-  by_cases hy : ((fl[y.toNat]?.getD 0#32 &&& 0x200#32) != 0#32) = true <;>
+  by_cases hx : ((fl[x.toNat / 2]?.getD 0#32 &&& 0x200#32) != 0#32) = true <;>
+  by_cases hy : ((fl[y.toNat / 2]?.getD 0#32 &&& 0x200#32) != 0#32) = true <;>
   by_cases hst : (h.stable != 0#64) = true <;>
   simp only [hx, hy, hst, Bool.not_true, Bool.not_false, Bool.false_and, Bool.true_and,
     Bool.false_eq_true, ↓reduceIte] at hxy ⊢ <;>
@@ -52,9 +52,9 @@ public theorem transLessBool_trans_le {h : FullHdr} {fl : List (BitVec 32)}
     (hzy : transLessBool h fl sc qs z y = false) :
     transLessBool h fl sc qs z x = false := by
   unfold transLessBool at hyx hzy ⊢
-  by_cases hx : ((fl[x.toNat]?.getD 0#32 &&& 0x200#32) != 0#32) = true <;>
-  by_cases hy : ((fl[y.toNat]?.getD 0#32 &&& 0x200#32) != 0#32) = true <;>
-  by_cases hz : ((fl[z.toNat]?.getD 0#32 &&& 0x200#32) != 0#32) = true <;>
+  by_cases hx : ((fl[x.toNat / 2]?.getD 0#32 &&& 0x200#32) != 0#32) = true <;>
+  by_cases hy : ((fl[y.toNat / 2]?.getD 0#32 &&& 0x200#32) != 0#32) = true <;>
+  by_cases hz : ((fl[z.toNat / 2]?.getD 0#32 &&& 0x200#32) != 0#32) = true <;>
   by_cases hst : (h.stable != 0#64) = true <;>
   simp only [hx, hy, hz, hst, Bool.not_true, Bool.not_false, Bool.false_and, Bool.true_and,
     Bool.false_eq_true, ↓reduceIte] at hyx hzy ⊢ <;>

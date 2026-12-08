@@ -86,7 +86,7 @@ structure InitWorkspaceHdrOk (h : FullHdr) (hp : BitVec 64) (availHdr : Nat)
       (∀ m', (bytes cnf_ptr cnfBytes ⋆ region work_base avail.toNat ⋆ R) m' →
         (avail.toNat < 3456 ∨
           ∀ mv nc rest, parseHeader cnfBytes = some (mv, nc, rest) →
-            avail.toNat - 2304 < fullFixedBytes mv + nc * 40 + 136) →
+            initAvailInsufficient (avail.toNat - 2304) mv nc) →
         Q (0#64, ()) m') ∧
       (∀ (h : FullHdr) (ext : List (BitVec 64)) (j : Nat) (rest : List UInt8) (m' : Mem 64),
         let hp := work_base + 2304#64

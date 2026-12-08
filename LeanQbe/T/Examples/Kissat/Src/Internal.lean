@@ -40,6 +40,8 @@ open LeanQbe.T.Examples.Kissat.Src
 
 kissat_c0! internal "#include \"kissat_internal.h\"
 
+extern u64 f64u_inv_u64(u64 k);
+extern u64 f64u_sub(u64 a, u64 b);
 extern u64 kissat_get_watermark4(FullHdr *h);
 extern void kissat_set_watermark4(FullHdr *h, u64 v);
 extern bool kissat_parse_header(u64 cnf_ptr, u64 cnf_end, KissatDimacs *d);
@@ -272,7 +274,10 @@ bool kissat_init_state_impl(u64 cnf_ptr, u64 cnf_end, u64 hdr_addr, u64 avail, u
       scr_cap = 8388608ULL;
       dyn = del_bytes + (ext_cap << 2) + (scr_cap << 2);
     }
-    if (rem < dyn + nc * 40ULL + 136ULL) { ext_cap = 0ULL; scr_cap = 0ULL; dyn = del_bytes; }
+    if (rem < dyn + nc * 40ULL + 136ULL) {
+      if (rem >= 8192ULL) { h->oom = 1ULL; return false; }
+      ext_cap = 0ULL; scr_cap = 0ULL; dyn = del_bytes;
+    }
   }
   h->delayed_cap = del_cap; h->extend_cap = ext_cap; h->scratch_cap = scr_cap;
   kissat_init_arenas(h, hdr_addr, max_v, rem - dyn);
@@ -312,7 +317,12 @@ void kissat_init_fresh_variable(FullHdr *h, u32 fv) {
   vals[(u64)fv << 1] = (i8)0; vals[((u64)fv << 1) | 1ULL] = (i8)0;
   mrk[fv] = (u8)0; ph[fv] = (i8)0;
   ptgt[fv] = (i8)0; pbst[fv] = (i8)0; wbst[fv] = (i8)1;
-  lvl[fv] = 0u; rsns[fv] = 0xFFFFFFFFu; ps[fv] = 0xFFFFFFFFu; sc[fv] = 0ULL;
+  lvl[fv] = 0u; rsns[fv] = 0xFFFFFFFFu; ps[fv] = 0xFFFFFFFFu;
+  u32 *gu = (u32 *)h->glue_used;
+  u32 k = gu[TUM_GU_ACTIVATED];
+  if (k < 0xFFFFFFFFu) { k = k + 1u; }
+  gu[TUM_GU_ACTIVATED] = k;
+  sc[fv] = f64u_sub(0x3FF0000000000000ULL, f64u_inv_u64((u64)k));
   fl[fv] = FL_ACTIVE | FL_SUBSUME | FL_ELIM_C | FL_SWEEP;
   kissat_mark_added_literal(h, fv << 1);
   u32 old_first = (u32)h->q_first;
@@ -327,9 +337,7 @@ void kissat_init_fresh_variable(FullHdr *h, u32 fv) {
 void kissat_classify(FullHdr *h) {
   u64 clauses = h->num_binary + h->num_irred;
   bool bigbig = false;
-  // -- local bugfix: (upstream classify.c:14-20 C14/UPBUG-1) uses 99.0% instead of upstream
-  // buggy 0.99% (bigbigfraction/1000.0); ablation: +2..+5 solves >100k, -124..-184s PAR-2.
-  if (clauses > 100000ULL && (h->num_binary * 1000ULL >= clauses * 990ULL)) {
+  if (clauses > 100000ULL && (h->num_binary * 10000ULL >= clauses * 99ULL)) {
     bigbig = true;
   }
   u64 wm4 = kissat_get_watermark4(h);
