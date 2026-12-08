@@ -4,8 +4,10 @@
 Executes the 3-Oracle Roundtrip Self-Diagnostic Engine (`PR-RT-0a..0d`):
   - Oracle 1 (LeanQbe Idempotence, x86-64 & AArch64):
       LeanQbe `.s` -> `Kraken.{X64,AArch64}.Parser.parse` -> `TFlat` -> LeanQbe `.s'`
-  - Oracle 2 (`clang -O3` 8-Suite C0 Corpus, x86-64 & AArch64):
+      across Baseline suites plus `Ed25519`, `X25519`, `P256Ecc`, `Sha512`, `Codecs`, `Hare`
+  - Oracle 2 (`clang -O3` 8-Suite C0 + 6 Expanded `PrintC` Corpora, x86-64 & AArch64):
       `Collatz`, `LRAT`, `UnionFind`, `BigNum`, `Arisca`, `Bitblast`, `Cec`, `Kissat`
+      plus `Ed25519`, `X25519`, `P256Ecc`, `Sha512`, `Codecs`, `Hare`
   - Oracle 3 (`fiat-amd64` / CryptOpt Hand-Tuned Crypto Kernels, x86-64):
       `fiat_poly1305_carry_mul`, `fiat_curve25519_solinas_mul`,
       `fiat_curve25519_carry_mul`, `fiat_p256_mul`, `fiat_secp256k1_dettman_mul`
@@ -56,6 +58,11 @@ DEFAULT_FIAT_DIR = (
     "ad74adeb-c945-4c68-8e5a-2fcbac9e36e8/scratch/fiat_crypto_study/refs/fiat_amd64"
 )
 SUITES_8 = ["Collatz", "LRAT", "UnionFind", "BigNum", "Arisca", "Bitblast", "Cec", "Kissat"]
+SUITES_NEW = ["Ed25519", "X25519", "P256Ecc", "Sha512", "Codecs", "Hare"]
+SUITES_ORACLE1_BASE = ["Litmus", "Collatz", "Curve25519", "UnionFind", "LratBytes", "LratTrim"]
+SUITES_ORACLE1 = [*SUITES_ORACLE1_BASE, *SUITES_NEW]
+SUITES_ORACLE2 = [*SUITES_8, *SUITES_NEW]
+X25519_UNIQUE_NAMES = {"fe_mul_a24", "fe_cswap2", "x25519_scalarmult", "x25519_bytes"}
 
 
 def geomean(xs: list[float]) -> float | None:
@@ -141,6 +148,13 @@ def run_oracle1(work_dir: pathlib.Path, llvm_bin: str, mem_max: str) -> dict[str
                 "arch": arch,
                 "raw_kraken_parsed": det.get("raw_kraken_parsed", False),
                 "lifted": det.get("lifted", False),
+                "wf_ok": det.get("wf_ok", False),
+                "no_hlt_ok": det.get("no_hlt_ok", False),
+                "elf_ok": det.get("elf_ok", False),
+                "arg_count": outer.get("arg_count", 0),
+                "ret_count": outer.get("ret_count", 0),
+                "multi_ret_truncated": outer.get("multi_ret_truncated", False),
+                "has_sub64_ty": outer.get("has_sub64_ty", False),
                 "error": det.get("error", ""),
                 "detail": det,
             }
@@ -217,8 +231,24 @@ def stage_clang_o3_8suite_asm(
         ("Bitblast", [c0_inc, str(ext_dir / "bitblast_c0.c")], None),
         ("Cec", [c0_inc, str(ext_dir / "cec_c0.c")], None),
     ]
+    printc_dir = work_dir / "printc_new"
+    printc_dir.mkdir(parents=True, exist_ok=True)
+    run_lean_driver("tools/roundtrip_audit/RoundtripX64.lean", ["dump_c", str(printc_dir)])
+    rt_inc = f"-I{ROOT / 'LeanQbe/T/Runtime'}"
+
     for ksrc in ks_srcs:
         suite_c_jobs.append(("Kissat", [c0_inc, f"-I{ks_dir}", str(ksrc)], None))
+
+    printc_jobs: list[tuple[str, str, set[str] | None]] = [
+        ("Ed25519", "ed25519.c", None),
+        ("X25519", "x25519.c", X25519_UNIQUE_NAMES),
+        ("P256Ecc", "p256_ecc.c", None),
+        ("Sha512", "sha512.c", None),
+        ("Codecs", "codecs.c", None),
+        ("Hare", "hare_pure.c", None),
+    ]
+    for suite, cname, allow_set in printc_jobs:
+        suite_c_jobs.append((suite, [rt_inc, str(printc_dir / cname)], allow_set))
 
     scratch_bin = pathlib.Path(DEFAULT_FIAT_DIR).parents[2] / "bin"
     env = dict(os.environ)
@@ -247,10 +277,11 @@ def stage_clang_o3_8suite_asm(
                     continue
                 per_suite[suite].append(sfn)
 
-        for suite in SUITES_8:
+        for suite in SUITES_ORACLE2:
             cands = per_suite.get(suite, [])
-            if len(cands) > max_suite_fns:
-                cands = sorted(cands, key=_tier0_priority_key)[:max_suite_fns]
+            suite_cap = max_suite_fns if suite in SUITES_8 else max(max_suite_fns, 64)
+            if len(cands) > suite_cap:
+                cands = sorted(cands, key=_tier0_priority_key)[:suite_cap]
             for sfn in cands:
                 out[arch].append((suite, sfn))
     return out
@@ -304,22 +335,19 @@ def run_oracle2(
         split_dir.mkdir(parents=True, exist_ok=True)
         rt_dir.mkdir(parents=True, exist_ok=True)
 
-        manifest_lines: list[str] = []
         meta_by_key: dict[str, tuple[str, SplitFunction, str]] = {}
-        for idx, (suite, sfn) in enumerate(staged[arch]):
+        seen_names: set[str] = set()
+        dedup_manifest: list[str] = []
+        for suite, sfn in staged[arch]:
+            if sfn.name in seen_names:
+                continue
+            seen_names.add(sfn.name)
+            idx = len(dedup_manifest)
             key = f"{suite}__{idx}_{re.sub(r'[^A-Za-z0-9_]', '_', sfn.name)}"
             raw_p = split_dir / f"{key}.s"
             raw_p.write_text(sfn.raw_asm, encoding="utf-8")
-            manifest_lines.append(f"{sfn.name}\t{raw_p}\t{raw_p}\tauto")
+            dedup_manifest.append(f"{sfn.name}\t{raw_p}\t{raw_p}\tauto")
             meta_by_key[sfn.name] = (suite, sfn, str(raw_p))
-
-        seen_names: set[str] = set()
-        dedup_manifest: list[str] = []
-        for row in manifest_lines:
-            nm = row.split("\t", 1)[0]
-            if nm not in seen_names:
-                seen_names.add(nm)
-                dedup_manifest.append(row)
 
         manifest_p = adir / "manifest.tsv"
         manifest_p.write_text("\n".join(dedup_manifest) + "\n", encoding="utf-8")
@@ -343,6 +371,7 @@ def run_oracle2(
                 "in_lines": sfn.insn_lines,
                 "raw_kraken_parsed": det.get("raw_kraken_parsed", False),
                 "lifted": det.get("lifted", False),
+                "elf_ok": det.get("elf_ok", False),
                 "compiled": det.get("compiled", det.get("lifted", False)),
                 "error": det.get("error", ""),
                 "detail": det,
@@ -494,21 +523,217 @@ def run_oracle3(
     return rows
 
 
+def run_gap_census(work_dir: pathlib.Path, mem_max: str) -> dict[str, list[dict[str, Any]]]:
+    """Run full-module parse/lift/ABI gap census across expanded corpora in parallel."""
+    specs = [
+        ("x86_64", "tools/roundtrip_audit/RoundtripX64.lean", "census_x64.jsonl"),
+        ("aarch64", "tools/roundtrip_audit/RoundtripArm64.lean", "census_arm64.jsonl"),
+    ]
+    per_worker_mem = "9G" if mem_max in ("18G", "20G") else mem_max
+
+    def _one_arch(spec: tuple[str, str, str]) -> tuple[str, list[dict[str, Any]]]:
+        arch, drv, fname = spec
+        cdir = work_dir / f"census_{arch}"
+        cdir.mkdir(parents=True, exist_ok=True)
+        run_lean_driver(drv, ["census", str(cdir)], mem_max=per_worker_mem)
+        rows = [
+            json.loads(ln)
+            for ln in (cdir / fname).read_text(encoding="utf-8").splitlines()
+            if ln.strip()
+        ]
+        return arch, rows
+
+    out: dict[str, list[dict[str, Any]]] = {}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        for arch, rows in pool.map(_one_arch, specs):
+            out[arch] = rows
+    return out
+
+
+def classify_gap_reason(err: str) -> str:
+    """Bucket a census/lift error string into a concise gap category."""
+    if not err:
+        return "ok"
+    if "hare_abort" in err:
+        return "hare_abort"
+    if "unsupported opcode: call" in err or "unsupported opcode: bl" in err:
+        return "call_bl"
+    if "parse_depth_limit" in err or "maxRecDepth" in err or "deep recursion" in err:
+        return "parse_depth_limit"
+    if err.startswith("parse:"):
+        return "parse_other"
+    return "lift_other"
+
+
+def summarize_oracle1_suites(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Aggregate per-suite pass rates, ELF64 status, ABI traits, and insn counts."""
+    by_suite: dict[str, list[dict[str, Any]]] = collections.defaultdict(list)
+    for r in rows:
+        by_suite[r["suite"]].append(r)
+
+    ordered = [s for s in SUITES_ORACLE1 if s in by_suite]
+    ordered.extend(s for s in sorted(by_suite) if s not in SUITES_ORACLE1)
+
+    summaries: list[dict[str, Any]] = []
+    for suite in ordered:
+        srows = by_suite[suite]
+        parsed = sum(1 for r in srows if r.get("raw_kraken_parsed"))
+        lifted = [r for r in srows if r.get("lifted") and r.get("cmp_o2")]
+        wf_ok = sum(1 for r in srows if r.get("wf_ok"))
+        no_hlt = sum(1 for r in srows if r.get("no_hlt_ok"))
+        elf_ok = sum(1 for r in srows if r.get("elf_ok"))
+        passed = sum(
+            1
+            for r in lifted
+            if r.get("wf_ok", True) and r.get("no_hlt_ok", True) and r.get("elf_ok", True)
+        )
+        mret = sum(1 for r in srows if r.get("multi_ret_truncated"))
+        sub64 = sum(1 for r in srows if r.get("has_sub64_ty"))
+        bi = sum(r["cmp_o2"]["before"]["static"]["active_insns"] for r in lifted)
+        ai = sum(r["cmp_o2"]["after"]["static"]["active_insns"] for r in lifted)
+        mnems: set[str] = set()
+        for r in lifted:
+            mnems.update(r["cmp_o2"]["before"]["static"].get("mnemonic_histogram", {}).keys())
+        summaries.append({
+            "suite": suite,
+            "is_new": suite in SUITES_NEW,
+            "total": len(srows),
+            "parsed": parsed,
+            "lifted": len(lifted),
+            "wf_ok": wf_ok,
+            "no_hlt_ok": no_hlt,
+            "elf_ok": elf_ok,
+            "passed": passed,
+            "pass_rate_pct": (100.0 * passed / len(srows)) if srows else 0.0,
+            "lifted_pass_rate_pct": (100.0 * passed / len(lifted)) if lifted else 0.0,
+            "multi_ret": mret,
+            "sub64": sub64,
+            "before_insns": bi,
+            "after_o2_insns": ai,
+            "unique_mnemonics": len(mnems),
+            "mnemonics": sorted(mnems),
+        })
+    return summaries
+
+
+def summarize_gap_census(
+    o1_rows: list[dict[str, Any]], census_rows: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Combine lifted Oracle 1 targets with census gap rows per expanded corpus suite."""
+    o1_by: dict[str, list[dict[str, Any]]] = collections.defaultdict(list)
+    for r in o1_rows:
+        if r["suite"] in SUITES_NEW:
+            o1_by[r["suite"]].append(r)
+
+    c_by: dict[str, list[dict[str, Any]]] = collections.defaultdict(list)
+    for r in census_rows:
+        c_by[r["suite"]].append(r)
+
+    out: list[dict[str, Any]] = []
+    for suite in [*SUITES_NEW, "HareRaw"]:
+        if suite == "HareRaw":
+            raw_rows = c_by.get("HareRaw", [])
+            if not raw_rows:
+                continue
+            reasons = collections.Counter(classify_gap_reason(r.get("error", "")) for r in raw_rows)
+            lifted_n = sum(1 for r in raw_rows if r.get("lifted"))
+            out.append({
+                "suite": "HareRaw",
+                "total": len(raw_rows),
+                "lifted": lifted_n,
+                "call_bl": reasons["call_bl"],
+                "hare_abort": reasons["hare_abort"],
+                "parse_depth_limit": reasons["parse_depth_limit"],
+                "other_err": reasons["parse_other"] + reasons["lift_other"],
+                "multi_ret": sum(1 for r in raw_rows if r.get("multi_ret_truncated")),
+                "sub64": sum(1 for r in raw_rows if r.get("has_sub64_ty")),
+            })
+            continue
+        ok_rows = o1_by.get(suite, [])
+        gap_rows = c_by.get(suite, [])
+        if not ok_rows and not gap_rows:
+            continue
+        reasons = collections.Counter(classify_gap_reason(r.get("error", "")) for r in gap_rows)
+        all_rows = [*ok_rows, *gap_rows]
+        out.append({
+            "suite": suite,
+            "total": len(all_rows),
+            "lifted": len([r for r in ok_rows if r.get("lifted")])
+            + sum(1 for r in gap_rows if r.get("lifted")),
+            "call_bl": reasons["call_bl"],
+            "hare_abort": reasons["hare_abort"],
+            "parse_depth_limit": reasons["parse_depth_limit"],
+            "other_err": reasons["parse_other"] + reasons["lift_other"],
+            "multi_ret": sum(1 for r in all_rows if r.get("multi_ret_truncated")),
+            "sub64": sum(1 for r in all_rows if r.get("has_sub64_ty")),
+        })
+    return out
+
+
+def summarize_mnemonic_coverage(o1: dict[str, Any], o2: dict[str, Any]) -> dict[str, Any]:
+    """Summarize exact active instruction and unique mnemonic coverage across both archs."""
+    cov: dict[str, Any] = {}
+    for arch in ("x86_64", "aarch64"):
+        o1_all_m: collections.Counter[str] = collections.Counter()
+        o1_new_m: collections.Counter[str] = collections.Counter()
+        o2_all_m: collections.Counter[str] = collections.Counter()
+        o2_new_m: collections.Counter[str] = collections.Counter()
+
+        for r in o1.get(arch, []):
+            c2 = r.get("cmp_o2")
+            if not c2:
+                continue
+            hist = c2["before"]["static"].get("mnemonic_histogram", {})
+            o1_all_m.update(hist)
+            if r.get("suite") in SUITES_NEW:
+                o1_new_m.update(hist)
+
+        for r in o2.get(arch, {}).get("rows", []):
+            c2 = r.get("cmp_o2")
+            if not c2:
+                continue
+            hist = c2["before"]["static"].get("mnemonic_histogram", {})
+            o2_all_m.update(hist)
+            if r.get("suite") in SUITES_NEW:
+                o2_new_m.update(hist)
+
+        comb_m = o1_all_m + o2_all_m
+        comb_new_m = o1_new_m + o2_new_m
+        cov[arch] = {
+            "o1_active_insns": sum(o1_all_m.values()),
+            "o1_new_active_insns": sum(o1_new_m.values()),
+            "o1_unique_mnemonics": len(o1_all_m),
+            "o1_new_unique_mnemonics": len(o1_new_m),
+            "o2_active_insns": sum(o2_all_m.values()),
+            "o2_new_active_insns": sum(o2_new_m.values()),
+            "o2_unique_mnemonics": len(o2_all_m),
+            "o2_new_unique_mnemonics": len(o2_new_m),
+            "combined_unique_mnemonics": len(comb_m),
+            "combined_new_unique_mnemonics": len(comb_new_m),
+            "o1_new_mnemonics_list": sorted(o1_new_m.keys()),
+            "combined_new_mnemonics_list": sorted(comb_new_m.keys()),
+            "top_new_mnemonics": comb_new_m.most_common(20),
+        }
+    return cov
+
+
 def render_markdown_scoreboard(data: dict[str, Any]) -> str:
-    """Render comprehensive 3-Oracle Roundtrip Baseline Scoreboard Markdown."""
+    """Render comprehensive 3-Oracle Roundtrip Audit Scoreboard Markdown."""
     o1 = data["oracle1"]
     o2 = data["oracle2"]
     o3 = data["oracle3"]
+    census = data.get("gap_census", {})
+    cov = data.get("coverage") or summarize_mnemonic_coverage(o1, o2)
     lines: list[str] = [
-        "# LeanQbe 3-Oracle Assembly Roundtrip Regret Scoreboard (`W3-RT-0A` Baseline #0)",
+        "# LeanQbe Dual-Arch 3-Oracle Assembly Roundtrip Regret & Expansion Audit (`ASM-ROUNDTRIP-EXPAND`)",
         "",
-        "- **Branch / Commit Base:** `feat/asm-roundtrip-0a-diagnostic-mvp` (off `4e2dd138f`, **0 compiler/Kraken/backend edits**)",
-        "- **Lifter Stack:** `Kraken.{X64,AArch64}.Parser.parse` -> `LeanQbeTest.T.AsmLift{Common,X64,Arm64}` -> `TFlatFn` (`wfCheck && noHlt`) -> `LeanQbe` (`Profile A: -O2` & `Profile B: -O0+dceP`)",
+        "- **Corpora Audited:** Baseline 6 Oracle-1 suites + 8 C0 Oracle-2 suites + 5 `fiat-amd64` Oracle-3 kernels + Expanded Crypto (`Ed25519`, `X25519`, `P256Ecc`, `Sha512`), `Codecs` (`CRC32C`, `LZ4`, `UTF-8`), and `Hare` compiled modules (`x86_64` & `aarch64`)",
+        "- **Lifter Stack:** `Kraken.{X64,AArch64}.Parser.parse` -> `LeanQbeTest.T.AsmLift{Common,X64,Arm64}` -> `TFlatFn` (`wfCheck && noHlt`) -> `LeanQbe` (`Profile A: -O2` & `Profile B: -O0+dceP` + `ElfLower`)",
         "- **Scorer Toolchain:** `tools/roundtrip_audit/score_roundtrip.py` (`clang -c`, `llvm-objdump -h/-d`, `llvm-mca` `-mcpu=znver5` & `-mcpu=neoverse-v2`)",
         "",
         "---",
         "",
-        "## Executive Summary Across All 3 Oracles",
+        "## Executive Summary Across All 3 Oracles & Expanded Corpora",
         "",
     ]
 
@@ -516,15 +741,24 @@ def render_markdown_scoreboard(data: dict[str, Any]) -> str:
     for arch in ("x86_64", "aarch64"):
         n_p1 = sum(1 for r in o1[arch] if r["raw_kraken_parsed"])
         lifted1 = [r for r in o1[arch] if r.get("cmp_o2")]
+        new1 = [r for r in o1[arch] if r.get("suite") in SUITES_NEW]
+        new1_pass = [
+            r for r in new1
+            if r.get("cmp_o2") and r.get("wf_ok", True) and r.get("no_hlt_ok", True) and r.get("elf_ok", True)
+        ]
         gm_i = geomean([r["cmp_o2"]["deltas"]["active_insns_ratio"] for r in lifted1])
         gm_b = geomean([r["cmp_o2"]["deltas"]["text_bytes_ratio"] for r in lifted1])
         cpu = mca_primary_cpu(arch)
         gm_m = geomean([r["cmp_o2"]["mca_deltas"][cpu]["iter100_cycles_ratio"] for r in lifted1])
         exact_idem = sum(1 for r in lifted1 if r["cmp_o2"]["deltas"]["active_insns_delta"] <= 0)
+        new_rate = 100.0 * len(new1_pass) / max(1, len(new1)) if new1 else 0.0
+        acov = cov.get(arch, {})
         lines.append(
             f"- **Oracle 1 (`{arch}` LeanQbe Idempotence):** `{n_p1}/{len(o1[arch])}` (`{100.0*n_p1/max(1,len(o1[arch])):.1f}%`) parsed by Kraken, "
-            f"`{len(lifted1)}/{len(o1[arch])}` Tier-0/1 call-free fns lifted & recompiled; **`{exact_idem}/{len(lifted1)}`** achieve `<= 1.000x` insns! "
-            f"Geomean (`-O2`): **`{fmt_gm(gm_i)}` insns**, **`{fmt_gm(gm_b)}` `.text` bytes**, **`{fmt_gm(gm_m)}` `{cpu}` mca cycles**."
+            f"`{len(lifted1)}/{len(o1[arch])}` Tier-0/1 call-free fns lifted & ELF64-compiled (**New Corpora: `{len(new1_pass)}/{len(new1)}` (`{new_rate:.1f}%`)**; "
+            f"`{exact_idem}/{len(lifted1)}` achieve `<= 1.000x` insns). "
+            f"Geomean (`-O2`): **`{fmt_gm(gm_i)}` insns**, **`{fmt_gm(gm_b)}` `.text` bytes**, **`{fmt_gm(gm_m)}` `{cpu}` mca cycles**; "
+            f"**{acov.get('o1_unique_mnemonics', 0)}** unique mnemonics ({acov.get('o1_active_insns', 0):,} active insns)."
         )
 
     for arch in ("x86_64", "aarch64"):
@@ -536,7 +770,7 @@ def render_markdown_scoreboard(data: dict[str, Any]) -> str:
         cpu = mca_primary_cpu(arch)
         gm_m = geomean([r["cmp_o2"]["mca_deltas"][cpu]["iter100_cycles_ratio"] for r in lifted2])
         lines.append(
-            f"- **Oracle 2 (`{arch}` `clang -O3` 8-Suite):** `{n_parsed}/{len(rows2)}` (`{100.0*n_parsed/max(1,len(rows2)):.1f}%`) raw-parsed by Kraken, "
+            f"- **Oracle 2 (`{arch}` `clang -O3` C0 + Expanded `PrintC`):** `{n_parsed}/{len(rows2)}` (`{100.0*n_parsed/max(1,len(rows2)):.1f}%`) raw-parsed by Kraken, "
             f"`{len(lifted2)}/{len(rows2)}` (`{100.0*len(lifted2)/max(1,len(rows2)):.1f}%`) Tier-0/1 fns lifted & recompiled; "
             f"Geomean (`-O2`): **`{fmt_gm(gm_i)}` insns**, **`{fmt_gm(gm_b)}` `.text` bytes**, **`{fmt_gm(gm_m)}` `{cpu}` mca cycles**."
         )
@@ -553,6 +787,25 @@ def render_markdown_scoreboard(data: dict[str, Any]) -> str:
         f"**`{fmt_gm(gm3_m_o2)}` / `{fmt_gm(gm3_m_o0)}` `znver5` mca cycles**."
     )
     lines.extend(["", "---", "", "## 1. Oracle 1 — LeanQbe Self-Idempotence (`compile(lift(compile(IR)))`)", ""])
+
+    lines.extend([
+        "### 1.0 Per-Suite Oracle 1 Pass-Rate & ISA Instruction Coverage (`x86_64` & `aarch64`)",
+        "",
+        "| Arch | Suite | Tier | Targets | Parsed | Lifted+WF+ELF64 | Pass Rate | Multi-Ret ABI | Sub-64 ABI | Insns (`A` -> `-O2`) | Ratio | Unique Mnemonics |",
+        "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ])
+    for arch in ("x86_64", "aarch64"):
+        for ss in summarize_oracle1_suites(o1[arch]):
+            tier = "Expanded" if ss["is_new"] else "Baseline"
+            lines.append(
+                f"| `{arch}` | {ss['suite']} | {tier} | {ss['total']} | {ss['parsed']} "
+                f"| {ss['passed']} | **{ss['pass_rate_pct']:.1f}%** "
+                f"| {ss['multi_ret']} | {ss['sub64']} "
+                f"| {ss['before_insns']} -> {ss['after_o2_insns']} "
+                f"| {ratio_str(ss['after_o2_insns'], ss['before_insns']) if ss['before_insns'] else 'n/a'} "
+                f"| {ss['unique_mnemonics']} |"
+            )
+    lines.append("")
 
     for arch in ("x86_64", "aarch64"):
         cpu = mca_primary_cpu(arch)
@@ -599,20 +852,20 @@ def render_markdown_scoreboard(data: dict[str, Any]) -> str:
             lines.append(f"- *Non-Tier-0 call-containing functions skipped cleanly ({len(skipped1)}):* {sk_desc}")
         lines.append("")
 
-    # Section 2: Oracle 2 (`clang -O3` 8-Suite)
-    lines.extend(["---", "", "## 2. Oracle 2 — `clang -O3` 8-Suite Coverage & Top-10 Regret Leaderboard", ""])
+    # Section 2: Oracle 2 (`clang -O3` C0 + Expanded `PrintC`)
+    lines.extend(["---", "", "## 2. Oracle 2 — `clang -O3` C0 + Expanded `PrintC` Coverage & Top-10 Regret Leaderboard", ""])
     for arch in ("x86_64", "aarch64"):
         cpu = mca_primary_cpu(arch)
         info = o2[arch]
         rows2 = info["rows"]
-        lines.append(f"### 2.{'1' if arch == 'x86_64' else '2'} `{arch}` `clang -O3` 8-Suite Census & Leaderboard (`-mcpu={cpu}`)")
+        lines.append(f"### 2.{'1' if arch == 'x86_64' else '2'} `{arch}` `clang -O3` Census & Leaderboard (`-mcpu={cpu}`)")
         lines.append("")
         lines.append("| Suite | Total Fns | Kraken Parsed | Tier-0/1 Lifted & Compiled | Aggregate Insns (`clang` -> `-O2` / `-O0`) | Suite Insn Ratio (`-O2`) | Suite `.text` Byte Ratio |")
         lines.append("|---|---:|---:|---:|---:|---:|---:|")
         by_suite: dict[str, list[dict[str, Any]]] = collections.defaultdict(list)
         for r in rows2:
             by_suite[r["suite"]].append(r)
-        for s in SUITES_8:
+        for s in SUITES_ORACLE2:
             srows = by_suite.get(s, [])
             if not srows:
                 continue
@@ -713,6 +966,50 @@ def render_markdown_scoreboard(data: dict[str, Any]) -> str:
         "4. **Profile A (`-O2`) vs Profile B (`-O0`) Mid-End Live-Range Inflation on 15-GPR DAGs:** Comparing `-O2` vs `-O0` proves that mid-end `gvn`/`fold` reassociation on ultra-dense 15-GPR crypto blocks (`fiat_curve25519_carry_mul` `543 -> 576` insns, `fiat_p256_mul` `591 -> 632`, `fiat_secp256k1_dettman_mul` `615 -> 679`) stretches live ranges across multiplier rows, whereas on 12-GPR `fiat_poly1305_carry_mul` (`peak_live_regs = 12 <= 13`), `-O2` *improves* output (`200 -> 185` insns)! This directly motivates `PR-RT-1f` (`ScheduleOpt` + portfolio best-of-`(-O2, -O0+LiftHints)`).",
         "5. **Oracle 1 & Oracle 2 AArch64 Takeaways (`PR-RT-1d` + `PR-RT-2c`):** On AArch64, straight-line & simple-loop LeanQbe functions achieve near-`1.000x` idempotence, while `clang -O3` roundtrip pinpoints unwired `IselBitfield` (`ubfx`/`bfi`/`sbfx`), unwired `IselExtOps` (`csinc`/`cset`/`bic`), `[UMULH; MADD]` fusion order (`A3`), and multi-block `TFlat.group` parameter-copy coalescing.",
         "",
+        "---",
+        "",
+        "## 4. Expanded Corpora Gap Census & Instruction Coverage (`Ed25519`, `X25519`, `P256Ecc`, `Sha512`, `Codecs`, `Hare`)",
+        "",
+    ])
+
+    for arch in ("x86_64", "aarch64"):
+        c_rows = census.get(arch, [])
+        gs = summarize_gap_census(o1[arch], c_rows)
+        acov = cov.get(arch, {})
+        lines.append(f"### 4.{'1' if arch == 'x86_64' else '2'} `{arch}` Full-Module Gap Census & ISA Mnemonic Coverage")
+        lines.append("")
+        if gs:
+            lines.extend([
+                "| Suite | Total Fns | Tier-0 Lifted | Gap: `call`/`bl` | Gap: `hare_abort` | Gap: `maxRecDepth` | Other Gap | Multi-Ret ABI (`>1`) | Sub-64 ABI |",
+                "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+            ])
+            for row in gs:
+                lines.append(
+                    f"| {row['suite']} | {row['total']} | {row['lifted']} | {row['call_bl']} "
+                    f"| {row['hare_abort']} | {row['parse_depth_limit']} | {row['other_err']} "
+                    f"| {row['multi_ret']} | {row['sub64']} |"
+                )
+            lines.append("")
+        o1_ms = acov.get("o1_new_mnemonics_list", [])
+        comb_ms = acov.get("combined_new_mnemonics_list", [])
+        lines.append(
+            f"- **Oracle 1 Expanded Instruction Coverage (`{arch}`):** `{acov.get('o1_new_active_insns', 0):,}` active insns across **`{len(o1_ms)}`** unique mnemonics (`{', '.join(o1_ms)}`)."
+        )
+        lines.append(
+            f"- **Combined Oracle 1 + Oracle 2 Expanded Coverage (`{arch}`):** `{acov.get('o1_new_active_insns', 0) + acov.get('o2_new_active_insns', 0):,}` active insns across **`{len(comb_ms)}`** unique mnemonics (`{', '.join(comb_ms)}`)."
+        )
+        lines.append("")
+
+    lines.extend([
+        "### 4.3 Verified Parser, Encoder, Lifter & ABI Gaps Identified",
+        "",
+        "1. **External `.exit` tail-jump `hare_abort` (`Hare` 10/27 modules, 10/30 fns post-inline):** `LeanQbe.T.Frontend.Hare` lowers runtime assertion/bounds failures to `.exit \"hare_abort\" [code]`, emitted as `jmp hare_abort` / `b hare_abort`. `AsmLift{X64,Arm64}` reject external jump labels not in the function-local CFG label map (`unknown {x86-64,AArch64} branch target label 'hare_abort'`).",
+        "2. **Non-Tier-0 intra-/inter-module `call` / `bl` instructions:** High-level crypto wrappers (`ed25519_scalarmult*`, `ed25519_encode_point`, `ed25519_point_decode`, `x25519_*`, `p256_scalarmult_bytes`, `sha512_hash*`, `hmac_sha512`, `hkdf_extract_sha512`, `sha512_fi_exec`) retain calls that `AsmLift{X64,Arm64}` reject (`unsupported opcode: call` / `bl`), while `Codecs` (`10/10`) and call/abort-free `Hare` (`20/20`) eliminate internal calls via `Module.optInline`.",
+        "3. **`Kraken.{X64,AArch64}.Parser.parse` `maxRecDepth` on mega-inlined ECC routines (`4` fns):** Fully inlined `ed25519_scalarmult`, `ed25519_scalarmult_base_raw`, `p256_point_add`, and `p256_scalarmult` exceed ~3,000+ instructions and hit Lean's parser recursion depth limit under interpreted `lake env lean --run`.",
+        "4. **Multi-return ABI truncation (`mk{X64,Arm}PositionalAbi` / `mk{X64,Arm}RetTerm`):** `AsmLift` only preserves 1 return register (`%rax` / `x0`), whereas Curve25519 `fe_*` kernels return 4 `i64` limbs and Hare error/div tuples (`checked_div`, `propagate_div`, `defer_try_prop`, `safe_read`, `read_and_log`) return 2–4 registers; DCE drops unused return-limb computations during recompile (e.g. `fe_inv` on x86-64 shrinks from `3,543` to `1,463` insns).",
+        "5. **Cross-block stack spill slot reload (`AsmLiftX64` on `Sha512.sha512_compress_w`):** `stackSlots` in `AsmLiftX64.liftCfgX64` are block-local; argument `%rdx` spilled to `16(%rsp)` in block 0 before `.Lsha512_compress_w.0` is not carried across the block boundary into the loop body.",
+        "6. **Oracle 2 `PrintC` + `clang -O3` parser/lifter constructs:** On `x86_64`, `clang -O3` emits `simd_xmm/ymm`, `btq`, `ud2` (`Hare.checked_div`), `(%rip)` GOT/rodata loads, and `%rsp` escapes (`ed25519_point_add`); on `aarch64`, it emits NEON `neon_fp_vec`/`movi`/`fmov`/`dup`/`ushr`, bitfield/cond aliases (`bfi`/`bfxil`/`cset`/`cinc`/`cneg`), and `escaping SP` (`ed25519.fe_sqr_n`).",
+        "",
     ])
     return "\n".join(lines)
 
@@ -729,14 +1026,23 @@ def main() -> None:
     args = ap.parse_args()
 
     def _run_in_dir(wdir: pathlib.Path) -> None:
-        print("[1/3] Running Oracle 1 (LeanQbe Idempotence: x86_64 + aarch64)...")
+        print("[1/4] Running Oracle 1 (LeanQbe Idempotence: x86_64 + aarch64)...")
         o1 = run_oracle1(wdir, args.llvm_bin, args.mem_max)
-        print("[2/3] Running Oracle 2 (clang -O3 8-Suite: x86_64 + aarch64)...")
+        print("[2/4] Running Full-Module Gap Census (Ed25519, X25519, P256Ecc, Sha512, Hare)...")
+        census = run_gap_census(wdir, args.mem_max)
+        print("[3/4] Running Oracle 2 (clang -O3 C0 + Expanded PrintC: x86_64 + aarch64)...")
         o2 = run_oracle2(wdir, args.llvm_bin, args.mem_max, max_suite_fns=args.max_suite_fns)
-        print("[3/3] Running Oracle 3 (fiat-amd64 5 kernels + 50,000-vector native diff test)...")
+        print("[4/4] Running Oracle 3 (fiat-amd64 5 kernels + 50,000-vector native diff test)...")
         o3 = run_oracle3(wdir, args.fiat_dir, args.llvm_bin, args.mem_max)
 
-        payload = {"oracle1": o1, "oracle2": o2, "oracle3": o3}
+        coverage = summarize_mnemonic_coverage(o1, o2)
+        payload = {
+            "oracle1": o1,
+            "oracle2": o2,
+            "oracle3": o3,
+            "gap_census": census,
+            "coverage": coverage,
+        }
         md = render_markdown_scoreboard(payload)
         os.makedirs(os.path.dirname(os.path.abspath(args.md_out)), exist_ok=True)
         with open(args.md_out, "w", encoding="utf-8") as fh:
