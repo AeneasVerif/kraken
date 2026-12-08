@@ -54,7 +54,8 @@ def main : IO Unit := do
     LeanQbe.T.Amd64.UnionFind.compiled.code
   IO.FS.writeFile "$TMP_DIR/uf_x64_aligned.s" (asmAligned ++ "\n")
 EOF
-timeout 60 "${RUN_SCOPE[@]}" lake env lean --run "$TMP_DIR/emit.lean"
+timeout 60 "${RUN_SCOPE[@]}" lake env lean --run "$TMP_DIR/emit.lean" >"$TMP_DIR/emit_x64.log" 2>&1 &
+pid_emit_x64=$!
 
 cat > "$TMP_DIR/emit_arm64.lean" <<EOF
 import LeanQbe.T.Driver
@@ -67,7 +68,8 @@ def main : IO Unit := do
     LeanQbe.T.Arm64.UnionFind.compiled.code
   IO.FS.writeFile "$TMP_DIR/uf_arm64.s" (asm ++ "\n")
 EOF
-timeout 60 "${RUN_SCOPE[@]}" lake env lean --run "$TMP_DIR/emit_arm64.lean"
+timeout 60 "${RUN_SCOPE[@]}" lake env lean --run "$TMP_DIR/emit_arm64.lean" >"$TMP_DIR/emit_arm64.log" 2>&1 &
+pid_emit_arm64=$!
 
 cat > "$TMP_DIR/emit_arisca.lean" <<EOF
 import LeanQbe.T.Driver
@@ -84,7 +86,19 @@ def main : IO Unit := do
     let asm := Driver.emitAsm (I := x64Isa) toATTAligned ariscaModule.fns dirs
     IO.FS.writeFile "$TMP_DIR/arisca_x64_aligned.s" (asm ++ "\n")
 EOF
-timeout 60 "${RUN_SCOPE[@]}" lake env lean --run "$TMP_DIR/emit_arisca.lean"
+timeout 60 "${RUN_SCOPE[@]}" lake env lean --run "$TMP_DIR/emit_arisca.lean" >"$TMP_DIR/emit_arisca.log" 2>&1 &
+pid_emit_arisca=$!
+
+emit_fail=0
+for ep in "$pid_emit_x64:$TMP_DIR/emit_x64.log" "$pid_emit_arm64:$TMP_DIR/emit_arm64.log" "$pid_emit_arisca:$TMP_DIR/emit_arisca.log"; do
+  epid="${ep%%:*}"
+  elog="${ep#*:}"
+  erc=0
+  wait "$epid" || erc=$?
+  [ -s "$elog" ] && cat "$elog"
+  [ "$erc" -eq 0 ] || emit_fail=1
+done
+[ "$emit_fail" -eq 0 ] || exit 1
 
 echo "[3/6] Assembling .o and linking C-FFI + LeanQbe .so binaries..."
 cat > "$TMP_DIR/shim_before.c" <<'EOF'
@@ -345,7 +359,8 @@ end
 
 #eval IO.println s!"x64 .so start={ufSoStart}, directives={ufSoSizes.size}, distinctInstrSizes={((ufSoSizes.toList.zip (ufProg.map LeanQbe.T.dirTag)).filterMap fun (sz, tag) => match tag with | .instr => some sz | _ => none).eraseDups}"
 EOF
-timeout 120 "${RUN_SCOPE[@]}" lake env lean "$TMP_DIR/verify_x64.lean"
+timeout 120 "${RUN_SCOPE[@]}" lake env lean "$TMP_DIR/verify_x64.lean" >"$TMP_DIR/verify_x64.log" 2>&1 &
+pid_vx64=$!
 
 cat > "$TMP_DIR/neg_no_interior.lean" <<EOF
 import LeanQbe.T.BinaryLayoutElab
@@ -355,10 +370,8 @@ import LeanQbe.T.Amd64.UnionFind
 private abbrev ufProg : _root_.Program := LeanQbe.T.Amd64.UnionFind.compiled.code
 binary_layout_x64! ufFail "$TMP_DIR/libuf_x64_aligned.so" for ufProg
 EOF
-if timeout 60 "${RUN_SCOPE[@]}" lake env lean "$TMP_DIR/neg_no_interior.lean" > "$TMP_DIR/neg1.out" 2>&1; then
-  echo "FAIL: expected interiorPadding := false to reject toATTAligned binary" >&2
-  exit 1
-fi
+timeout 60 "${RUN_SCOPE[@]}" lake env lean "$TMP_DIR/neg_no_interior.lean" > "$TMP_DIR/neg1.out" 2>&1 &
+pid_neg1=$!
 
 cat > "$TMP_DIR/neg_call_pad.lean" <<EOF
 import LeanQbe.T.BinaryLayoutElab
@@ -374,7 +387,116 @@ private def callPadProg : _root_.Program :=
 binary_layout_x64! badCall "$TMP_DIR/libcall_pad_neg.so" for callPadProg
   (absorbPadding := true) (interiorPadding := true)
 EOF
-if timeout 60 "${RUN_SCOPE[@]}" lake env lean "$TMP_DIR/neg_call_pad.lean" > "$TMP_DIR/neg2.out" 2>&1; then
+timeout 60 "${RUN_SCOPE[@]}" lake env lean "$TMP_DIR/neg_call_pad.lean" > "$TMP_DIR/neg2.out" 2>&1 &
+pid_neg2=$!
+
+pid_varm64=""
+HAS_AARCH64_GCC=0
+if command -v aarch64-linux-gnu-gcc >/dev/null 2>&1; then
+  HAS_AARCH64_GCC=1
+  aarch64-linux-gnu-gcc -shared -fPIC -o "$TMP_DIR/libuf_arm64.so" \
+    "$TMP_DIR/shim_before.c" "$TMP_DIR/uf_arm64.s" "$TMP_DIR/shim_after.c" 2>&1 | \
+    { grep -v -e 'SFrame' || true; } >"$TMP_DIR/arm64_link.log"
+  cat > "$TMP_DIR/verify_arm64.lean" <<EOF
+import LeanQbe.T.BinaryLayout
+import LeanQbe.T.BinaryLayoutElab
+import LeanQbe.T.Arm64.BinaryLayout
+import LeanQbe.T.Arm64.UnionFind
+
+set_option autoImplicit false
+
+private abbrev ufArmProg : _root_.Program :=
+  LeanQbe.T.Arm64.UnionFind.compiled.code
+
+binary_layout_arm64! ufArmSo "$TMP_DIR/libuf_arm64.so" for ufArmProg
+
+theorem uf_arm_so_vma_nonzero : ufArmSoStart ≠ 0 := by decide
+
+section
+attribute [local instance] ufArmSoLayout ufArmSoHost
+
+theorem uf_arm_so_find_correct
+    (p x : BitVec 64) (n : Nat) (rep : BitVec 64 → BitVec 64) (hx : x.toNat < n)
+    (s : _root_.MachineData) (ra : Int64) (R : _root_.Mem 64 → Prop)
+    (hx0 : (s.regs.getXReg XReg.X0).toBitVec = p)
+    (hx1 : (s.regs.getXReg XReg.X1).toBitVec = x)
+    (hx30 : s.regs.X30 = ra.toUInt64)
+    (hsp : s.regs.SP.toNat % 16 = 0)
+    (hmem : (LeanQbe.T.Examples.UnionFind.uf p n rep ⋆
+      LeanQbe.T.region
+        (s.regs.SP.toBitVec - BitVec.ofNat 64 (LeanQbe.T.Arm64.UnionFind.compiled.bound "find"))
+        (LeanQbe.T.Arm64.UnionFind.compiled.bound "find") ⋆ R) s.dmem) :
+    Eventually (_root_.step1 _root_.Host.exe)
+      (fun st => st.pc = ra ∧ (st.data.regs.getXReg XReg.X0).toBitVec = rep x ∧
+        (∀ r : XReg, r ∈ [XReg.X19, XReg.X20, XReg.X21, XReg.X22, XReg.X23, XReg.X24,
+          XReg.X25, XReg.X26, XReg.X27, XReg.X28, XReg.X29] →
+          st.data.regs.getXReg r = s.regs.getXReg r) ∧
+        st.data.regs.SP = s.regs.SP ∧
+        (LeanQbe.T.Examples.UnionFind.uf p n rep ⋆
+          LeanQbe.T.region
+            (s.regs.SP.toBitVec -
+              BitVec.ofNat 64 (LeanQbe.T.Arm64.UnionFind.compiled.bound "find"))
+            (LeanQbe.T.Arm64.UnionFind.compiled.bound "find") ⋆ R) st.data.dmem)
+      { data := s, pc := label "find" } :=
+  LeanQbe.T.Arm64.UnionFind.find_arm64_correct 0
+    (by simp [List.IsInfixAt, ufArmSoHost_prog])
+    ufArmSoHost_labelsUnique p x n rep hx s ra R hx0 hx1 hx30 hsp hmem
+
+theorem uf_arm_so_union_correct
+    (p x y : BitVec 64) (n : Nat) (rep : BitVec 64 → BitVec 64)
+    (hx : x.toNat < n) (hy : y.toNat < n)
+    (s : _root_.MachineData) (ra : Int64) (R : _root_.Mem 64 → Prop)
+    (hx0 : (s.regs.getXReg XReg.X0).toBitVec = p)
+    (hx1 : (s.regs.getXReg XReg.X1).toBitVec = x)
+    (hx2 : (s.regs.getXReg XReg.X2).toBitVec = y)
+    (hx30 : s.regs.X30 = ra.toUInt64)
+    (hsp : s.regs.SP.toNat % 16 = 0)
+    (hmem : (LeanQbe.T.Examples.UnionFind.uf p n rep ⋆
+      LeanQbe.T.region
+        (s.regs.SP.toBitVec - BitVec.ofNat 64 (LeanQbe.T.Arm64.UnionFind.compiled.bound "union"))
+        (LeanQbe.T.Arm64.UnionFind.compiled.bound "union") ⋆ R) s.dmem) :
+    Eventually (_root_.step1 _root_.Host.exe)
+      (fun st => st.pc = ra ∧
+        (∀ r : XReg, r ∈ [XReg.X19, XReg.X20, XReg.X21, XReg.X22, XReg.X23, XReg.X24,
+          XReg.X25, XReg.X26, XReg.X27, XReg.X28, XReg.X29] →
+          st.data.regs.getXReg r = s.regs.getXReg r) ∧
+        st.data.regs.SP = s.regs.SP ∧
+        (LeanQbe.T.Examples.UnionFind.uf p n (LeanQbe.T.Examples.UnionFind.merge rep x y) ⋆
+          LeanQbe.T.region
+            (s.regs.SP.toBitVec -
+              BitVec.ofNat 64 (LeanQbe.T.Arm64.UnionFind.compiled.bound "union"))
+            (LeanQbe.T.Arm64.UnionFind.compiled.bound "union") ⋆ R) st.data.dmem)
+      { data := s, pc := label "union" } :=
+  LeanQbe.T.Arm64.UnionFind.union_arm64_correct 0
+    (by simp [List.IsInfixAt, ufArmSoHost_prog])
+    ufArmSoHost_labelsUnique p x y n rep hx hy s ra R hx0 hx1 hx2 hx30 hsp hmem
+
+end
+
+/-- info: 'uf_arm_so_find_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms uf_arm_so_find_correct
+
+/-- info: 'uf_arm_so_union_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms uf_arm_so_union_correct
+
+#eval IO.println s!"arm64 .so start={ufArmSoStart}, directives={ufArmSoSizes.size}"
+EOF
+  timeout 120 "${RUN_SCOPE[@]}" lake env lean "$TMP_DIR/verify_arm64.lean" >"$TMP_DIR/verify_arm64.log" 2>&1 &
+  pid_varm64=$!
+fi
+
+rc_vx64=0; wait "$pid_vx64" || rc_vx64=$?
+[ -s "$TMP_DIR/verify_x64.log" ] && cat "$TMP_DIR/verify_x64.log"
+[ "$rc_vx64" -eq 0 ] || exit "$rc_vx64"
+
+if wait "$pid_neg1"; then
+  echo "FAIL: expected interiorPadding := false to reject toATTAligned binary" >&2
+  exit 1
+fi
+
+if wait "$pid_neg2"; then
   echo "FAIL: expected interiorPadding := true to reject call followed by padding" >&2
   exit 1
 fi
@@ -468,98 +590,12 @@ timeout 180 "${RUN_SCOPE[@]}" lake env lean "$TMP_DIR/verify_arisca_scale.lean"
 T_SCALE_END=$(date +%s%3N)
 echo "ariscaX64Cert.code live .so scale test elapsed: $((T_SCALE_END - T_SCALE_START)) ms"
 
-if command -v aarch64-linux-gnu-gcc >/dev/null 2>&1; then
+if [ "$HAS_AARCH64_GCC" -eq 1 ]; then
   echo "[6/6] Verifying AArch64 binary_layout_arm64! on real .so + UnionFind proofs..."
-  aarch64-linux-gnu-gcc -shared -fPIC -o "$TMP_DIR/libuf_arm64.so" \
-    "$TMP_DIR/shim_before.c" "$TMP_DIR/uf_arm64.s" "$TMP_DIR/shim_after.c" 2>&1 | \
-    { grep -v -e 'SFrame' || true; }
-  cat > "$TMP_DIR/verify_arm64.lean" <<EOF
-import LeanQbe.T.BinaryLayout
-import LeanQbe.T.BinaryLayoutElab
-import LeanQbe.T.Arm64.BinaryLayout
-import LeanQbe.T.Arm64.UnionFind
-
-set_option autoImplicit false
-
-private abbrev ufArmProg : _root_.Program :=
-  LeanQbe.T.Arm64.UnionFind.compiled.code
-
-binary_layout_arm64! ufArmSo "$TMP_DIR/libuf_arm64.so" for ufArmProg
-
-theorem uf_arm_so_vma_nonzero : ufArmSoStart ≠ 0 := by decide
-
-section
-attribute [local instance] ufArmSoLayout ufArmSoHost
-
-theorem uf_arm_so_find_correct
-    (p x : BitVec 64) (n : Nat) (rep : BitVec 64 → BitVec 64) (hx : x.toNat < n)
-    (s : _root_.MachineData) (ra : Int64) (R : _root_.Mem 64 → Prop)
-    (hx0 : (s.regs.getXReg XReg.X0).toBitVec = p)
-    (hx1 : (s.regs.getXReg XReg.X1).toBitVec = x)
-    (hx30 : s.regs.X30 = ra.toUInt64)
-    (hsp : s.regs.SP.toNat % 16 = 0)
-    (hmem : (LeanQbe.T.Examples.UnionFind.uf p n rep ⋆
-      LeanQbe.T.region
-        (s.regs.SP.toBitVec - BitVec.ofNat 64 (LeanQbe.T.Arm64.UnionFind.compiled.bound "find"))
-        (LeanQbe.T.Arm64.UnionFind.compiled.bound "find") ⋆ R) s.dmem) :
-    Eventually (_root_.step1 _root_.Host.exe)
-      (fun st => st.pc = ra ∧ (st.data.regs.getXReg XReg.X0).toBitVec = rep x ∧
-        (∀ r : XReg, r ∈ [XReg.X19, XReg.X20, XReg.X21, XReg.X22, XReg.X23, XReg.X24,
-          XReg.X25, XReg.X26, XReg.X27, XReg.X28, XReg.X29] →
-          st.data.regs.getXReg r = s.regs.getXReg r) ∧
-        st.data.regs.SP = s.regs.SP ∧
-        (LeanQbe.T.Examples.UnionFind.uf p n rep ⋆
-          LeanQbe.T.region
-            (s.regs.SP.toBitVec -
-              BitVec.ofNat 64 (LeanQbe.T.Arm64.UnionFind.compiled.bound "find"))
-            (LeanQbe.T.Arm64.UnionFind.compiled.bound "find") ⋆ R) st.data.dmem)
-      { data := s, pc := label "find" } :=
-  LeanQbe.T.Arm64.UnionFind.find_arm64_correct 0
-    (by simp [List.IsInfixAt, ufArmSoHost_prog])
-    ufArmSoHost_labelsUnique p x n rep hx s ra R hx0 hx1 hx30 hsp hmem
-
-theorem uf_arm_so_union_correct
-    (p x y : BitVec 64) (n : Nat) (rep : BitVec 64 → BitVec 64)
-    (hx : x.toNat < n) (hy : y.toNat < n)
-    (s : _root_.MachineData) (ra : Int64) (R : _root_.Mem 64 → Prop)
-    (hx0 : (s.regs.getXReg XReg.X0).toBitVec = p)
-    (hx1 : (s.regs.getXReg XReg.X1).toBitVec = x)
-    (hx2 : (s.regs.getXReg XReg.X2).toBitVec = y)
-    (hx30 : s.regs.X30 = ra.toUInt64)
-    (hsp : s.regs.SP.toNat % 16 = 0)
-    (hmem : (LeanQbe.T.Examples.UnionFind.uf p n rep ⋆
-      LeanQbe.T.region
-        (s.regs.SP.toBitVec - BitVec.ofNat 64 (LeanQbe.T.Arm64.UnionFind.compiled.bound "union"))
-        (LeanQbe.T.Arm64.UnionFind.compiled.bound "union") ⋆ R) s.dmem) :
-    Eventually (_root_.step1 _root_.Host.exe)
-      (fun st => st.pc = ra ∧
-        (∀ r : XReg, r ∈ [XReg.X19, XReg.X20, XReg.X21, XReg.X22, XReg.X23, XReg.X24,
-          XReg.X25, XReg.X26, XReg.X27, XReg.X28, XReg.X29] →
-          st.data.regs.getXReg r = s.regs.getXReg r) ∧
-        st.data.regs.SP = s.regs.SP ∧
-        (LeanQbe.T.Examples.UnionFind.uf p n (LeanQbe.T.Examples.UnionFind.merge rep x y) ⋆
-          LeanQbe.T.region
-            (s.regs.SP.toBitVec -
-              BitVec.ofNat 64 (LeanQbe.T.Arm64.UnionFind.compiled.bound "union"))
-            (LeanQbe.T.Arm64.UnionFind.compiled.bound "union") ⋆ R) st.data.dmem)
-      { data := s, pc := label "union" } :=
-  LeanQbe.T.Arm64.UnionFind.union_arm64_correct 0
-    (by simp [List.IsInfixAt, ufArmSoHost_prog])
-    ufArmSoHost_labelsUnique p x y n rep hx hy s ra R hx0 hx1 hx2 hx30 hsp hmem
-
-end
-
-/-- info: 'uf_arm_so_find_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms uf_arm_so_find_correct
-
-/-- info: 'uf_arm_so_union_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms uf_arm_so_union_correct
-
-#eval IO.println s!"arm64 .so start={ufArmSoStart}, directives={ufArmSoSizes.size}"
-EOF
-  timeout 120 "${RUN_SCOPE[@]}" lake env lean "$TMP_DIR/verify_arm64.lean"
+  [ -s "$TMP_DIR/arm64_link.log" ] && cat "$TMP_DIR/arm64_link.log"
+  rc_varm64=0; wait "$pid_varm64" || rc_varm64=$?
+  [ -s "$TMP_DIR/verify_arm64.log" ] && cat "$TMP_DIR/verify_arm64.log"
+  [ "$rc_varm64" -eq 0 ] || exit "$rc_varm64"
 else
   echo "[6/6] Skipping AArch64 cross-link check (aarch64-linux-gnu-gcc not present)."
 fi
