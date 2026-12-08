@@ -42,6 +42,11 @@
 - **Encapsulate complexity.** Unless necessary for automation, all definitions
   and theorems should encapsulate some data or proof complexity; do not add
   theorems with one-line rewrite proofs or similar.
+- **Scope helper lemmas.** Start helper lemmas as `private` in the same file as
+  the main lemma. When a general-purpose helper is needed across multiple files,
+  move it to `Kraken/ForLean.lean` (or `Kraken/Data/...` for a standalone
+  module) so review can ensure it is stated generally enough to eventually
+  upstream to Lean.
 - **Write resilient proofs.** Avoid scattering `have` statements across proofs,
   since they are brittle to changes in the theorem statement. In general, prefer
   backwards reasoning over forwards reasoning when it avoids spelling out

@@ -1,6 +1,6 @@
 # Kraken Assembly Test Suite
 
-This directory contains the assembly-level test suite used to validate Kraken’s x86 semantics. It compares Kraken's internal state transitions against native execution using the GNU Assembler (`as`).
+This directory contains the assembly-level test suite used to validate Kraken’s x86 semantics. It compares Kraken's internal state transitions against native execution and Intel SDE using GNU `binutils`, and checks AT&T-to-Intel printing via `att2intel`.
 
 ## Writing Tests
 
@@ -36,7 +36,7 @@ On hosts without AVX-512F, native execution is skipped and the test still runs u
 
 ## Running Tests
 
-Ensure you have `binutils` (specifically `as` and `ld`) installed. Currently, the test suite is verified on **Ubuntu (latest)**; other platforms may produce incompatible results.
+Ensure you have `binutils` (`as`, `ld`, `objcopy`, `objdump`) installed and the Lean binaries built (`lake build`). By default, `asm_tests.py` also runs each test under Intel SDE (`bash tool/get-sde.sh` and `sudo sysctl -w kernel.yama.ptrace_scope=0`); pass `--skip-sde` to run natively only. Currently, the test suite is verified on **Ubuntu (latest)**; other platforms may produce incompatible results.
 
 ### Execution Commands
 ```bash
