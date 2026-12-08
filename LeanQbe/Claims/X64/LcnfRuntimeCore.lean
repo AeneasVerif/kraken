@@ -16,7 +16,7 @@ public import LeanQbe.T.LeanLCNF.Sem.E2E
 
 ## Plain-English Claim
 1. **80-function C0 runtime (`rtC0CoreCert`):** `rtC0CoreCert_bounds_len` (`= 80`),
-   `rtC0CoreCert_bounds_le` (`≤ 272 B`); `rtC0Core_{all,alloc,nat_slow,nat_to_str}_fnSpec` hold on
+   `rtC0CoreCert_bounds_le` (`≤ 312 B`); `rtC0Core_{all,alloc,nat_slow,nat_to_str}_fnSpec` hold on
    ANY host containing `rtC0CoreCert.code` (unique labels, `lcnf_panic` defined, `nX = 64`).
 2. **Composed first-order E2E (`lean_fn_compiled_x64`):** `perceus_sound_idx` +
    `lowerModule_moduleOk_idx` + `LinkedCert.fnSpec`: any lowered first-order LCNF decl meets
@@ -102,8 +102,8 @@ end KeyDefinitions
 /-- All `80` core LCNF C0 runtime functions have recorded x86-64 stack bounds. -/
 theorem rtC0CoreCert_bounds_len : rtC0CoreCert.bounds.length = 80 :=
   LeanQbe.T.Amd64.rtC0CoreCert_bounds_len
-/-- Every function in `rtC0CoreCert` has stack bound `≤ 272` bytes. -/
-theorem rtC0CoreCert_bounds_le : rtC0CoreCert.bounds.all (fun p => Nat.ble p.2 272) = true :=
+/-- Every function in `rtC0CoreCert` has stack bound `≤ 312` bytes. -/
+theorem rtC0CoreCert_bounds_le : rtC0CoreCert.bounds.all (fun p => Nat.ble p.2 312) = true :=
   LeanQbe.T.Amd64.rtC0CoreCert_bounds_le
 section AnyHostRt
 variable [hh : Host] (k₀ : Nat) (hc : rtC0CoreCert.code.IsInfixAt Host.prog k₀)

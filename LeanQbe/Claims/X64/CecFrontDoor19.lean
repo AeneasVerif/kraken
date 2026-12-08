@@ -10,7 +10,7 @@ public import LeanQbe.T.Amd64.CecFrontDoor19Cert
 # Certified SysV x86-64 AIGER 1.9 Front-Door CEC Claims (`Claims.X64.CecFrontDoor19`)
 
 Audit entrypoint for LeanQBE's closed `584`-fn SysV x86-64 AIGER 1.9 front-door equivalence
-checker (`CecFrontDoor19`, `2168` B entry stack `≤ 4096` B across all `584` functions).
+checker (`CecFrontDoor19`, `2120` B entry stack `≤ 4096` B across all `584` functions).
 -/
 
 set_option autoImplicit false
@@ -85,9 +85,9 @@ theorem cecFd19_x64_legalSigAll : LegalSigAll x64LegalTarget FrontDoor19Linked.c
 theorem cecFd19_x64_bound_le :
     FrontDoor19Linked.cecFd19Cert.bound "cec_check_aiger19_pair" ≤ 4096 :=
   CecFrontDoor19Cert.cecFd19_x64_bound_le
-/-- Exact stack bound (`2168` B) for `"cec_check_aiger19_pair"` in `cecFd19Cert`. -/
+/-- Exact stack bound (`2120` B) for `"cec_check_aiger19_pair"` in `cecFd19Cert`. -/
 theorem cecFd19_x64_bound_eq :
-    FrontDoor19Linked.cecFd19Cert.bound "cec_check_aiger19_pair" = 2168 :=
+    FrontDoor19Linked.cecFd19Cert.bound "cec_check_aiger19_pair" = 2120 :=
   CecFrontDoor19Cert.cecFd19_x64_bound_eq
 /-- Whole-module stack bound check (`≤ 4096` B across all `584` functions). -/
 theorem cecFd19_x64_bounds_le :

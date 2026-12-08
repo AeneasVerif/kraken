@@ -3,7 +3,7 @@ module
 public import LeanQbe.T.Main
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
-public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS32
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS31
 
 set_option autoImplicit false
 
@@ -14,7 +14,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Transitive
 open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
 
 @[expose] def _regs : Array armIsa.Reg := #[
-  (XRegOrSp.reg (XReg.X10)), (XRegOrSp.reg (XReg.X2)), (XRegOrSp.reg (XReg.X23)),
+  (XRegOrSp.reg (XReg.X2)), (XRegOrSp.reg (XReg.X10)), (XRegOrSp.reg (XReg.X23)),
   (XRegOrSp.reg (XReg.X1)), (XRegOrSp.reg (XReg.X19)), (XRegOrSp.reg (XReg.X0)),
   (XRegOrSp.reg (XReg.X4)), (XRegOrSp.reg (XReg.X14)), (XRegOrSp.reg (XReg.X9)),
   (XRegOrSp.reg (XReg.X7)), (XRegOrSp.reg (XReg.X3)), (XRegOrSp.reg (XReg.X15)),
@@ -74,25 +74,25 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "8X8YGBb4XBYFCYNHY3X9cKPcNScDN21ASuWXX0200TQ7QUXU96V6X04X1X0X2I5IX3808X45X5L6LX6G4YGBb4",
   "XBYFCYNHY3X9cKPcNScDNcPME3Y8FY8X8S8SX73D1ATuYY030F34X15X5eSL032001A4X15X5eSLeTCS8SX7XU",
   "9G4Q7QU1DA2100AXU9Q7QUG44X15X5eSLeTCS8SX721DAX020774X15X5eSLeTCS8SX7fQ007200094X15X5eS",
-  "LeTCS8SX7fQ0XU9G41A92102B4X15X5eSLeTCS8SX7fQ0XU9G4fU12Y0l///////////VF1AB2108060010230",
-  "45X0E32633734135836937338A2C262273204285296237XH431B391J22C87230DZJG2D02B1262273204285",
+  "LeTCS8SX7fQ0XU9G41A92102B4X15X5eSLeTCS8SX7fQ0XU9G4fU12Y0l///////////VF1AB2108083400100",
+  "23045X0C32633735836937338A2C262273214285296237XH431B390J22C87230DZJG2D02B1262273214285",
   "296237ZT22A9YBI636461606C65636261656269616F6F686463636060616I64626X368656J64636364676Q",
   "636565626163606B67606960626H616369646465656C66646560676064646363656F6A646366666eWemXmW",
   "rgqmWWWWiWimaaWWWWWWWWWWdXWWiWZWWWXYeWgcWWZcuWWWcWWWWWWWWciWWWaWWWWaiWXeyiWuYWaidxxuYW",
   "ZXYaWWgcgqD0YYWWmXeWWWWaeeeWmWaWWYaYXXXWeWWWWWWWaWeeWWWWWWWWfWWWWWWWWWWaaYWeWWaWmWmWeo",
   "WWWWWWWWWWWWWWWWWWWWWWWeWWWWW00XWWeWqWWWXYaaaWeWYfWfYXWmmmbWWWWWWWYWaaWYWWoWWaWmWWaWWW",
-  "WaYYYXWaWWYmgmgaaffWeWWWWeWeqfWeWWWWWWWWmaWWWWX00mWWWWmXWWWaWWnWaWWWWWWWWWWZmWXaWWYWWW",
-  "YeWYcYWXYeWeWZWWWWWWWWYaWWWWWWWWWaZWuuaWeWWWaWWemmWXmWWWiYcWW00Z//z//d+Z///zvtpp/Wivj/",
+  "WaYYYXWaWWYmgmgaaffWeWWWWeWeqfWeWWWWWWWWmaWWWWX00mWWWWmXWWWaWWnaaWWWWWWWWWWZmWXaWWYWWn",
+  "YeWYcYWXoeWeWZWWWWWWWWYcWWWWWWWWaaZWuuaWeWWaaWWemmWXmWWWiYcWW00Z//z//d+Z///zvtpp/Wivj/",
   "jvy+kklr///////uZptux/+x//t+///td//ltxxvy/t//w/e/WZpjj/l////l/kXj/l//+l//t+/t////zV000",
   "AB4EFG2HIJKLM00"]
-  { h with crossData := CrossOracleS32.cd_arm_kissat_transitive_reduce_literal }
+  { h with crossData := CrossOracleS31.cd_arm_kissat_transitive_reduce_literal }
 @[expose] def ext_kissat_transitive_reduce_literal : List (SigEntry × Nat) :=
   [(("kissat_tiers_init", [i64], []), 0),
    (("kissat_assign_unit", [i64, i32], [.bool]), 224)]
 
 @[expose] def hint_kissat_transitive_less : armIsa.Hints := _decH #[
   "H4A37173A121A021110110E112A210E0G0E5001100100000000000000005506D41K2E70530023506D41033",
-  "0000cwbemWbwT0mWW00YmWWYWWWW00YeWWWWWW00/e/+/xzal/V0000000"]
+  "0000cwbemWbwT0mWW00YmWWYWWWW00YeWWWWaY00/e/+/xzal/V0000000"]
 @[expose] def ext_kissat_transitive_less : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_transitive_sort_candidates : armIsa.Hints :=
@@ -120,11 +120,11 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "WWWYzfmWXiXeWWbhonuWWWxXeWWXktZWWWjmqWWWthpiWWXsYmWWYzkiiulWK0XWWWYWeWWYXWaXWWWWWXWmme",
   "mWWYXYaaWWWWWWWWWXWWWWWWeWeWWeYWmWWWaeWeWWnWWWWWYWWWWWWmeWWWXWWWWWWeaWWWWaWWWWWXWmWWWW",
   "WWe00mWWXWbWWXWmWWWWWWWemeeagWWXWmYWWWWWaWWWWWqmWWWnWmqWWaWYWWWWYqWaXWWWWWWWWWgWWXWWWW",
-  "WWWWbWWWmWWWWWWWWqWWYWWWWWWWWWa10XYWmYWaWWWXWaWWXWaWWWWWWfWWWWWWWWXYWWWmieYeYWYWWWWmWW",
-  "WWWWWmWWaWWWWWWWmWWWWfWWWWWWWXWWWamWWWWWWXaWWWoWWWWWWWaalWW00+l/ty+n/tz+lfyl////k/hlrZ",
+  "WWWWbWWWmWWWWWWWWqWWYWWWWWWWWWa10XYWmYWaWWWXWaaYXWaWWWWWWfWWWWWWmeXYWWWmieYeYWYWWWWmWW",
+  "WWYXWmWWaWWWWaeWmWWWWfWWWWXWmXWWWamWWWWmeXaWWWoWWWWYXWaalWW00+l/ty+n/tz+lfyl////k/hlrZ",
   "/tz+qxn////t////+oeX/+zswd+/tqwd///wd/tzzal////zzZ/tzzdZ///++n/x++pn////xwd/lxwkd/////",
   "/tT000034EF00"]
-  { h with crossData := CrossOracleS32.cd_arm_kissat_transitive_sort_candidates }
+  { h with crossData := CrossOracleS31.cd_arm_kissat_transitive_sort_candidates }
 @[expose] def ext_kissat_transitive_sort_candidates : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_transitive_reduction : armIsa.Hints :=
@@ -135,17 +135,17 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "2CC4X1142010064X1IX8MHKBOX5CC146010064X1IX8MHKBOX5CC14601059CC4X1XN4IX8MHKBOX5XQ9XR91X",
   "A9a010E3CC4X1Z14030004040F3045R2315Y34151305I41513058X5666160696K67656meaYWXaWWWWWeWWW",
   "WWYevmWWZeWWiWsXgWYq10eWmWWWeWWWWWWXWWYaeWWemWmWWWWWW80YXWmeaaWeYqWbWWfaqWmmWXYaaWaeWf",
-  "WaWbeW40YWYWWWWWYWemWWWWWWaWYWWWWW00/xxz+/ltt/lwd/r//jsd++//zxtt/td/b/t/rl/N000274EFG2",
+  "WaWbeW40YWYWWWWWYeemWWWWWWaWoWWWWW00/xxz+/ltt/lwd/r//jsd++//zxtt/td/b/t/rl/N000274EFG2",
   "HI00"]
-  { h with crossData := CrossOracleS32.cd_arm_kissat_transitive_reduction }
+  { h with crossData := CrossOracleS31.cd_arm_kissat_transitive_reduction }
 @[expose] def ext_kissat_transitive_reduction : List (SigEntry × Nat) :=
   [(("kissat_backtrack", [i64, i64], []), 192),
    (("kissat_prioritize_binaries", [i64], [.bool]), 0),
    (("kissat_transitive_sort_candidates", [i64, i64], []), 32),
    (("kissat_transitive_reduce_literal", [i64, i32, .bool], [.bool]), 400),
-   (("kissat_search_propagate", [i64], [i64]), 944),
-   (("kissat_defrag_vectors_impl", [i64], []), 128),
-   (("kissat_flush_trail", [i64], [i64]), 960)]
+   (("kissat_search_propagate", [i64], [i64]), 928),
+   (("kissat_defrag_vectors_impl", [i64], []), 112),
+   (("kissat_flush_trail", [i64], [i64]), 944)]
 
 @[expose] def hints : List armIsa.Hints := [hint_kissat_transitive_reduce_literal,
     hint_kissat_transitive_less, hint_kissat_transitive_sort_candidates,
@@ -156,8 +156,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
    (("kissat_assign_unit", [i64, i32], [.bool]), 224),
    (("kissat_backtrack", [i64, i64], []), 192),
    (("kissat_prioritize_binaries", [i64], [.bool]), 0),
-   (("kissat_search_propagate", [i64], [i64]), 944),
-   (("kissat_defrag_vectors_impl", [i64], []), 128),
-   (("kissat_flush_trail", [i64], [i64]), 960)]
+   (("kissat_search_propagate", [i64], [i64]), 928),
+   (("kissat_defrag_vectors_impl", [i64], []), 112),
+   (("kissat_flush_trail", [i64], [i64]), 944)]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Transitive

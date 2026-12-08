@@ -3,7 +3,8 @@ module
 public import LeanQbe.T.Main
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
-public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS61
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS57
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS58
 
 set_option autoImplicit false
 
@@ -55,9 +56,9 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "C4J8B31F9hP110AC491H7J8F680B3D5A22Y01G2FBAl3237691H7F680D5A22A36XP230991H7F680D5A2C4J8",
   "B31B9hP1177F6Y73D5A291Y6A8007ZU000891Y6AH7F680Y73D5A2148dJ115AF6Y73D5A291Y6A802Y0maCG2",
   "Y01H2Y0ma8I1BAZU110PG67646566606A6764656A696764636A6764626563636362616XudWWWbuWWuWtWWX",
-  "mWuWtWWXWZWYyXg00XWaWWWeWmWWYWXWWmWWXWaWYWWWW00oYeWgaWfWXXaWoWfWXemYeXaWaW00+ZuWWWyWWe",
-  "WZmWWmWeWZmWWWWWWkWW00d////+fvl/hp/b/zyt+h/b/zklvlyt/t/V0000000"]
-  { h with crossData := CrossOracleS61.cd_arm_kissat_find_equivalence_gate_dir }
+  "mWuWtWWXWZWYyXg00XWaWWWeWmWWYWXWWmWWXWaWYWWWW00oYeWgaWfWXXaWoWfWXemYeXaWaW00Y+huXWayWW",
+  "iWpmWWmWeWpmWWWWmYkWW00d////+fvl/hp/b/zyt+h/b/zklvlyt/t/V0000000"]
+  { h with crossData := CrossOracleS57.cd_arm_kissat_find_equivalence_gate_dir }
 @[expose] def ext_kissat_find_equivalence_gate_dir : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_eliminate_variable_score : armIsa.Hints := _decH #[
@@ -66,7 +67,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "010136J4MA41B3410254MA4S1R06J2F65220336J4MXKB11301025XKBY70Y6A6J4M2F15020326J4M1420101",
   "1ZC41B1010604001023ZM201332013A23010221072023JB63696851052A5105216D63696851052A5105216",
   "C62636mWwZemWWWWYuWsXWgdeWWsWbmeYnw20aWWWWeWWWWmWWWWYWWWWaWWWW00YWXWWaWWmWegWWWXWWaWYY",
-  "mWW80eXWWWWWWmeaYWWccWWaYXWmWXnm00Ztt///x/zw/sd+n/lZ///zn/qlxu///F000122000"]
+  "mWW80eXWWWWWWoeaoWWccWWaoXamWXnm00Ztt///x/zw/sd+n/lZ///zn/qlxu///F000122000"]
 @[expose] def ext_kissat_eliminate_variable_score : List (SigEntry × Nat) :=
   [(("f64u_from_u64", [i64], [i64]), 16),
    (("f64s_add", [i64, i64], [i64]), 80)]
@@ -94,7 +95,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "uWxZXmYmuWWZWWzmXmecYmYmuWWZWZYm50eWWWWWWWWWWWWWeWWWWWWWWWWWWWWWaYWWWWWWWaWemWW00aWeeW",
   "eaWgWWeWWaWeeWeaWgWWWmWaWYXWmXWaWgYmaeWb00eWfXWqYWeWWYWWeWfXWqYWeWWXWWimWmWYWmYWeWWWYX",
   "WW00Z///t/ll/lmuZ//l//t/ll/lmuZ//+l/sdxz+/y/muZu/nl/nV0001620467800"]
-  { h with crossData := CrossOracleS61.cd_arm_kissat_elim_heap_push }
+  { h with crossData := CrossOracleS57.cd_arm_kissat_elim_heap_push }
 @[expose] def ext_kissat_elim_heap_push : List (SigEntry × Nat) :=
   [(("kissat_eliminate_variable_score", [i64, i32], [i64]), 112)]
 
@@ -103,7 +104,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "0C13030E0J0C0E0404041B0J0C40000000146QCBBO4M043003EX26X2SXHTQPX4UX80X8V6QXDOX61X6X0XCA",
   "XCX14M1JEcaC11BGX26X2SXHTQPX4UX80X8V6QXDOXJJX61X6X0XCAXCX14MXRF0GXiqC00604075023XPC309",
   "31332A33B34C35DX82230822E1942C42D5442A22B3F46C6768616D636A686A6765636D616eXWbmWWZmkYre",
-  "aeXWaoD0aWWWWWWWWeXWW00XWWeoWoYeXaYeXWWWWWWaWna00eWWWmWWXmcWWXWWWWWWC0Xy//kh+hvlytvlz/",
+  "aeXWaoD0aWWWWWWWWeXWW00XWWeoWoYeXaYeXWWWWWWaWna00eXWamWWXmcWWXWWWWWoC0Xy//kh+hvlytvlz/",
   "l////t+ztV000652046700"]
 @[expose] def ext_kissat_bve_elim_clause : List (SigEntry × Nat) :=
   [(("kissat_elim_heap_push", [i64, i64, i32], [i64]), 176)]
@@ -124,10 +125,10 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "2I2922J3XHO6764656865606D676562656466616264686P646E666766626A6968686764666463656563626",
   "16G676764636I676764636ZWYyXmYyWcWbuZWbuWZmWWXucWbuWZWXmXuYxmWWWdWWWZWXWWWWWYWfWWWhmWWW",
   "WeWuWtWjrg10XWYWWWWWXYWaWWWWWWWWWmeWWWaWWXWYWYWWWWWWXWWXWWWamenXXWWeWaWeWWXYWmXWWmWWWW",
-  "W00mXaWaWqWnWYeWeXeXWWWeaWWmYeWemXaXaWmWYYWnWWmmeYaaemmoWamYeamWmnWfWoWfWXWWW00XWWkWmW",
-  "iWYWWyXWWuWXyWWe+YWWyWXWWmWuWvuWWWZWWWXWWWWWWXmWXWaWXuaWWWWWWWZmWWW00+lyt/t+t+y/vl/lzl",
+  "W00mXaWaWqWnWYeWeXeXWWWeaWWmYeWemXaXaWmWYYWnWWmmeYaaemmoWamYeamWmnWfWoWfWXWWW00XmYkWuY",
+  "iWZWayXmauWbyWWi+ZWayWXmWmWuWvuWWWZWWWXmWWWWWXmWfWaWfuaWWWWWaWpmWWW10+lyt/t+t+y/vl/lzl",
   "z///dp/+/vl/klytyt+//xv+j/+kllvdtc++f/o/vdo/++y/b+h/b/z//+30005B204678GFLMN00"]
-  { h with crossData := CrossOracleS61.cd_arm_kissat_find_and_gate }
+  { h with crossData := CrossOracleS58.cd_arm_kissat_find_and_gate }
 @[expose] def ext_kissat_find_and_gate : List (SigEntry × Nat) :=
   [(("kissat_bve_elim_clause", [i64, i32, i32], []), 272)]
 
@@ -135,7 +136,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "XL612I0F00010K151500191H161A000A000L050I0I0990000K1D0X50E010C0E0E0E03020002010C010C010",
   "C010C5E0E0B070E0F0B093F5001B00100000000354B6FS67U545783G25Q57024B6F02200094B6FUAS67U54",
   "QHX5IX356783G219XM6X72M230AYD2210B7666A61626J6D6464646L6yyWWWWWWWWWWmyWWgogWR0YYYYWWaW",
-  "WWWWWWWW00XWaXXXXWbYgaWeeWaWm00kiWWWWWWWWWWWiYcWWeW00l///yWtyyyyurvZt/ld/t+dV0001000"]
+  "WWWWWWWW00XWaXXXXWbYgaWeeWaWm00kiWWWWWWWWWWWiYcWYeW00l///yWtyyyyurvZt/ld/t+dV0001000"]
 @[expose] def ext_kissat_bve_get_ternary_clause : List (SigEntry × Nat) :=
   [(("kissat_bve_elim_clause", [i64, i32, i32], []), 272)]
 
@@ -146,10 +147,10 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "RM9J7X36X6PQNX4B1BX1DR8X7MP5F5VFX24O386AFcmF300IRM9J7X36X6PQNX4B1BX1DR8X7MP5F5VFX2XPD4",
   "OX24XI773B826A0IccmF7Y12JRM9J7X36X6PQNX4B1BX1DR8X7MP5F5VFX2XPD4OX24XI7Y404826AJkcmF400",
   "JRM9J7X36X6PQNX4B1BX1DR8X7MP5F5VFX2XPD4OX24XI7Y40386AJkcmF30AGRMZ6TZ5S9J7X36X6PQNX4BX1",
-  "DR8X7MP5VFX24OZ4U0GbXP004IRMZDAZC69J7X36X6PQNX4B1BX1DR8X7MP5F5VFX24OZB80IwXP0080C00B0G",
-  "D0LA0F5051063I433134DYD630K31C32AC630K31C32AB22K0442532D4022A2222C1HC68616862656466616",
+  "DR8X7MP5VFX24OZ4U0GbXP004IRMZDAZC69J7X36X6PQNX4B1BX1DR8X7MP5F5VFX24OZB80IwXP0080E33100",
+  "B0GD0LA0F5051063I234DYD630K31C32AC630K31C32AB22K0442532D4022A2222C1HC68616862656466616",
   "2646S6E6F6D6B646kWXuWWWWeWWWYWfWWhmWXsL0YWWWmWXWWWmWWmWfaWXXWWeWaWWWWWW00XbWWeWWmYWeeW",
-  "eXanWmmoWamYemWYWW00cWWuWWWWWWWXmWXWaXuWmW00/ym//d/+lx/dl/dWsf+++f/o/vc//x//V0005B2046",
+  "eXanWmmoWamYemWYWW00cWWuWWWWWWWXmWfWafuWmW00/ym//d/+lx/dl/dWsf+++f/o/vc//x//V0005B2046",
   "78GFLMN00"]
 @[expose] def ext_kissat_match_ternary_clause : List (SigEntry × Nat) :=
   [(("kissat_bve_elim_clause", [i64, i32, i32], []), 272)]
@@ -164,9 +165,9 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "//E111KAJKVJSXFX34X6EX8XTXBHX9IXAXORXSX0XRTXQUDX2FOXEX7X8QX9X4GPY0M0Kv//E00A040M10F3EA",
   "32A33D3853913A3XK830131D35A365F42102D1A23DA322AD02373020C322237542D2293OH6651169616060",
   "60646M6X2606464646464646464636166686eWkWkWkWkWWWWWWWtWWWYyZmWWbuWW10emnWWWWWWWWWWWWWWW",
-  "WWWWWYeWWWWeWWWW00aeemWWWWWWWWWYYYaeWXWXWWaWaWoaWWqW00YdodododmWWWaeWZmWWWkWWeWmyWW00Z",
-  "/tdkk/////////uxxpi/z/z//t/t+xol+t/V000EB204678GFLMN00"]
-  { h with crossData := CrossOracleS61.cd_arm_kissat_find_ite_gate_side }
+  "WWWWWYeWWWWeWWWW00aeemWWWWWWWWWYYYaeWXWXWWaWaWoaWWqW00eZdpdpdpdmWWYaeWpmWWYkWWeWqyWW00",
+  "Z/tdkk/////////uxxpi/z/z//t/t+xol+t/V000EB204678GFLMN00"]
+  { h with crossData := CrossOracleS58.cd_arm_kissat_find_ite_gate_side }
 @[expose] def ext_kissat_find_ite_gate_side : List (SigEntry × Nat) :=
   [(("kissat_bve_get_ternary_clause", [i64, i32, i32, i32], [.bool]), 288),
    (("kissat_match_ternary_clause", [i64, i32, i32, i32, i32, i32], [i32]), 416)]

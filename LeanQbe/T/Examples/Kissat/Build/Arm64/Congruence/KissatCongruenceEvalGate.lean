@@ -22,18 +22,6 @@ namespace LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceEvalG
 open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Examples.Kissat.Build
 open scoped LeanQbe.T
 
-private meta instance : Lean.ToExpr ArmBrCond where
-  toTypeExpr := Lean.mkConst ``ArmBrCond
-  toExpr
-    | .cond c => Lean.mkApp (Lean.mkConst ``ArmBrCond.cond) (Lean.toExpr c)
-    | .cbz w r => Lean.mkApp2 (Lean.mkConst ``ArmBrCond.cbz) (Lean.toExpr w) (Lean.toExpr r)
-    | .cbnz w r => Lean.mkApp2 (Lean.mkConst ``ArmBrCond.cbnz) (Lean.toExpr w) (Lean.toExpr r)
-    | .tbz w r b =>
-      Lean.mkApp3 (Lean.mkConst ``ArmBrCond.tbz) (Lean.toExpr w) (Lean.toExpr r) (Lean.toExpr b)
-    | .tbnz w r b =>
-      Lean.mkApp3 (Lean.mkConst ``ArmBrCond.tbnz) (Lean.toExpr w) (Lean.toExpr r) (Lean.toExpr b)
-
-set_option maxRecDepth 2048 in
 fn_cert! cert armTarget armLayout armLegalTarget armLabelClean Inl.Congruence.inl.flat.f23
   (hints := Oracle.Arm64.Congruence.hint_kissat_congruence_eval_gate)
   (ext := Oracle.Arm64.Congruence.ext_kissat_congruence_eval_gate) (maxBound := 2048)

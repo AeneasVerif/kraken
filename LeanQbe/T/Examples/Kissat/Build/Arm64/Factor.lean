@@ -35,7 +35,6 @@ seg_cert! cert armTarget armLayout armLegalTarget armLabelClean
     "kissat_factor_filter_row",
     "kissat_factor_commit",
     "kissat_factor_try_literal",
-    "kissat_factor_update_literal",
     "kissat_factor"])
 
 end LeanQbe.T.Examples.Kissat.Build.Arm64.Factor

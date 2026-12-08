@@ -29,6 +29,6 @@ seg_cert! cert armTarget armLayout armLegalTarget armLabelClean
   (hints := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Learn.hints)
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Learn.ext) (chunkSize := 1) (maxDirs := 600)
   (maxBound := 2048) (pruneExt := true)
-  (exclude := ["kissat_eagerly_subsume_last_learned"])
+  (exclude := ["kissat_learn_clause"])
 
 end LeanQbe.T.Examples.Kissat.Build.Arm64.Learn

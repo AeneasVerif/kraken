@@ -75,7 +75,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Amd64.Minimize.KissatSortDeducedCl
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Minimize.KissatMinimizeLiteral
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Minimize.KissatShrinkAndMinimizeImpl
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Learn
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Learn.KissatEagerlySubsumeLastLearned
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Learn.KissatLearnClause
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Analyze
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Analyze.KissatAnalyzeFailedLiteral
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Analyze.KissatAnalyzeReasonSideLiterals
@@ -90,7 +90,6 @@ public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifySimplify
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyCommit
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyMarkGarbage
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatRecomputeAndPromote
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyDeduce
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyInstantiate
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyFinish
@@ -99,6 +98,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyClause
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyCollect
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifySortSift
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifySortSchedule
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyTier
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivify
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Backbone
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Backbone.KissatBackboneRound
@@ -147,8 +147,8 @@ public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenInit
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenAssign
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenAddClause
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenPropagate
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenAnalyzeClause
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenAnalyze
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenRecordInconsistentCid
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenComputeFailingCid
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenSaveCoreToTop
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenSolve
@@ -200,7 +200,6 @@ public import LeanQbe.T.Examples.Kissat.Build.Amd64.Factor.KissatFactorScanCandi
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Factor.KissatFactorFilterRow
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Factor.KissatFactorCommit
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Factor.KissatFactorTryLiteral
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Factor.KissatFactorUpdateLiteral
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Factor.KissatFactor
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Reorder
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Reorder.KissatReorderImpl
@@ -336,8 +335,7 @@ open LeanQbe.T LeanQbe.T.Amd64
   LeanQbe.T.Examples.Kissat.Build.Amd64.Minimize.cert.part1,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Minimize.KissatShrinkAndMinimizeImpl.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Learn.cert.part0,
-  LeanQbe.T.Examples.Kissat.Build.Amd64.Learn.KissatEagerlySubsumeLastLearned.cert,
-  LeanQbe.T.Examples.Kissat.Build.Amd64.Learn.cert.part1,
+  LeanQbe.T.Examples.Kissat.Build.Amd64.Learn.KissatLearnClause.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Analyze.KissatAnalyzeFailedLiteral.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Analyze.cert.part0,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Analyze.KissatAnalyzeReasonSideLiterals.cert,
@@ -355,7 +353,6 @@ open LeanQbe.T LeanQbe.T.Amd64
   LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyCommit.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyMarkGarbage.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.cert.part1,
-  LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatRecomputeAndPromote.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyDeduce.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.cert.part2,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyInstantiate.cert,
@@ -367,7 +364,7 @@ open LeanQbe.T LeanQbe.T.Amd64
   LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyCollect.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifySortSift.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifySortSchedule.cert,
-  LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.cert.part5,
+  LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyTier.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivify.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Backbone.cert.part0,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Backbone.KissatBackboneRound.cert,
@@ -432,9 +429,9 @@ open LeanQbe.T LeanQbe.T.Amd64
   LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenAddClause.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.cert.part2,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenPropagate.cert,
-  LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.cert.part3,
+  LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenAnalyzeClause.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenAnalyze.cert,
-  LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenRecordInconsistentCid.cert,
+  LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.cert.part3,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenComputeFailingCid.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenSaveCoreToTop.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenSolve.cert,
@@ -500,7 +497,7 @@ open LeanQbe.T LeanQbe.T.Amd64
   LeanQbe.T.Examples.Kissat.Build.Amd64.Factor.KissatFactorFilterRow.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Factor.KissatFactorCommit.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Factor.KissatFactorTryLiteral.cert,
-  LeanQbe.T.Examples.Kissat.Build.Amd64.Factor.KissatFactorUpdateLiteral.cert,
+  LeanQbe.T.Examples.Kissat.Build.Amd64.Factor.cert.part3,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Factor.KissatFactor.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Reorder.cert.part0,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Reorder.KissatReorderImpl.cert,

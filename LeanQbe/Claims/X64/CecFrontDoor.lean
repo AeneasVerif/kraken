@@ -14,7 +14,7 @@ equivalence checker (`CecFrontDoor`):
 
 * `section KeyDefinitions`: restates `x64Target.Defined`, `x64Target.FnSpec`, `TraceEquiv`,
   `AigerSeq.evalComb`, `MiterEquiv`, `MiterNonEquiv`, `bytesMem`, and `cecPairDescMem`.
-* Stack & code emission guarantees (`cecFd_x64_bound_eq = 2168` B `≤ 4096` B across all
+* Stack & code emission guarantees (`cecFd_x64_bound_eq = 2120` B `≤ 4096` B across all
   `576` functions, `cecFd_x64_emit_eq`, `cecFd_x64_obj_sound`).
 * Machine soundness (`cecFd_x64_sound_of_host`, `accept_sound`, `comb_sound`, `cex_sound`):
   returns `20 | 10 | 0`, `20#64 → TraceEquiv` under `(rm.toRegCorr g0.L g1.L hrm).Rel`,
@@ -112,8 +112,8 @@ theorem cecFd_x64_legalSigAll : LegalSigAll x64LegalTarget FrontDoorLinked.cecFd
 /-- Stack bound guarantee (`≤ 4096` B) for `"cec_check_aiger_pair"` in `cecFdCert`. -/
 theorem cecFd_x64_bound_le : FrontDoorLinked.cecFdCert.bound "cec_check_aiger_pair" ≤ 4096 :=
   CecFrontDoorCert.cecFd_x64_bound_le
-/-- Exact stack bound (`2168` B) for `"cec_check_aiger_pair"` in `cecFdCert`. -/
-theorem cecFd_x64_bound_eq : FrontDoorLinked.cecFdCert.bound "cec_check_aiger_pair" = 2168 :=
+/-- Exact stack bound (`2120` B) for `"cec_check_aiger_pair"` in `cecFdCert`. -/
+theorem cecFd_x64_bound_eq : FrontDoorLinked.cecFdCert.bound "cec_check_aiger_pair" = 2120 :=
   CecFrontDoorCert.cecFd_x64_bound_eq
 /-- Whole-module stack bound check (`≤ 4096` B across all `576` functions). -/
 theorem cecFd_x64_bounds_le :

@@ -38,7 +38,7 @@ open LeanQbe.T.Examples.Native.CecFrontDoorProc
 open scoped LeanQbe.T in
 linked_seg_cert! cecFdWrapCert
   x64Target x64Layout x64LegalTarget x64LabelClean cecFdWrapMod (hints := live)
-  (ext := [(("cec_check_aiger_pair", [i64, i64, i64], [i64]), 2168)])
+  (ext := [(("cec_check_aiger_pair", [i64, i64, i64], [i64]), 2120)])
   (maxBound := 4096) (chunkSize := 1)
 
 theorem h_cecFdNative_fns :

@@ -191,8 +191,7 @@ theorem fid_x64_hints_eq : FEmitData.hints = chunksHints Full.fullCert.chunks :=
     KissatFidelityObjS1.h_sub_Minimize ?_
   refine hints_append_allChunks (T := x64Target)
     (ss₁ :=
-      [Amd64.Learn.cert.part0, Amd64.Learn.KissatEagerlySubsumeLastLearned.cert,
-        Amd64.Learn.cert.part1])
+      [Amd64.Learn.cert.part0, Amd64.Learn.KissatLearnClause.cert])
     KissatFidelityObjS1.h_sub_Learn ?_
   refine hints_append_allChunks (T := x64Target)
     (ss₁ :=
@@ -216,14 +215,13 @@ theorem fid_x64_hints_eq : FEmitData.hints = chunksHints Full.fullCert.chunks :=
     (ss₁ :=
       [Amd64.Vivify.cert.part0, Amd64.Vivify.KissatVivifySimplify.cert,
         Amd64.Vivify.KissatVivifyCommit.cert, Amd64.Vivify.KissatVivifyMarkGarbage.cert,
-        Amd64.Vivify.cert.part1, Amd64.Vivify.KissatRecomputeAndPromote.cert,
-        Amd64.Vivify.KissatVivifyDeduce.cert, Amd64.Vivify.cert.part2,
-        Amd64.Vivify.KissatVivifyInstantiate.cert, Amd64.Vivify.KissatVivifyFinish.cert,
-        Amd64.Vivify.cert.part3, Amd64.Vivify.KissatVivifySortByCounts.cert,
-        Amd64.Vivify.KissatVivifyClause.cert, Amd64.Vivify.cert.part4,
-        Amd64.Vivify.KissatVivifyCollect.cert, Amd64.Vivify.KissatVivifySortSift.cert,
-        Amd64.Vivify.KissatVivifySortSchedule.cert, Amd64.Vivify.cert.part5,
-        Amd64.Vivify.KissatVivify.cert])
+        Amd64.Vivify.cert.part1, Amd64.Vivify.KissatVivifyDeduce.cert,
+        Amd64.Vivify.cert.part2, Amd64.Vivify.KissatVivifyInstantiate.cert,
+        Amd64.Vivify.KissatVivifyFinish.cert, Amd64.Vivify.cert.part3,
+        Amd64.Vivify.KissatVivifySortByCounts.cert, Amd64.Vivify.KissatVivifyClause.cert,
+        Amd64.Vivify.cert.part4, Amd64.Vivify.KissatVivifyCollect.cert,
+        Amd64.Vivify.KissatVivifySortSift.cert, Amd64.Vivify.KissatVivifySortSchedule.cert,
+        Amd64.Vivify.KissatVivifyTier.cert, Amd64.Vivify.KissatVivify.cert])
     KissatFidelityObjS2.h_sub_Vivify ?_
   refine hints_append_allChunks (T := x64Target)
     (ss₁ :=
@@ -281,10 +279,11 @@ theorem fid_x64_hints_eq : FEmitData.hints = chunksHints Full.fullCert.chunks :=
     (ss₁ :=
       [Amd64.Kitten.cert.part0, Amd64.Kitten.KittenInit.cert, Amd64.Kitten.cert.part1,
         Amd64.Kitten.KittenAssign.cert, Amd64.Kitten.KittenAddClause.cert,
-        Amd64.Kitten.cert.part2, Amd64.Kitten.KittenPropagate.cert, Amd64.Kitten.cert.part3,
-        Amd64.Kitten.KittenAnalyze.cert, Amd64.Kitten.KittenRecordInconsistentCid.cert,
-        Amd64.Kitten.KittenComputeFailingCid.cert, Amd64.Kitten.KittenSaveCoreToTop.cert,
-        Amd64.Kitten.KittenSolve.cert, Amd64.Kitten.KittenFlipLiteral.cert])
+        Amd64.Kitten.cert.part2, Amd64.Kitten.KittenPropagate.cert,
+        Amd64.Kitten.KittenAnalyzeClause.cert, Amd64.Kitten.KittenAnalyze.cert,
+        Amd64.Kitten.cert.part3, Amd64.Kitten.KittenComputeFailingCid.cert,
+        Amd64.Kitten.KittenSaveCoreToTop.cert, Amd64.Kitten.KittenSolve.cert,
+        Amd64.Kitten.KittenFlipLiteral.cert])
     KissatFidelityObjS4.h_sub_Kitten ?_
   refine hints_append_allChunks (T := x64Target)
     (ss₁ :=
@@ -342,7 +341,7 @@ theorem fid_x64_hints_eq : FEmitData.hints = chunksHints Full.fullCert.chunks :=
         Amd64.Factor.cert.part1, Amd64.Factor.KissatFactorScanCandidates.cert,
         Amd64.Factor.cert.part2, Amd64.Factor.KissatFactorFilterRow.cert,
         Amd64.Factor.KissatFactorCommit.cert, Amd64.Factor.KissatFactorTryLiteral.cert,
-        Amd64.Factor.KissatFactorUpdateLiteral.cert, Amd64.Factor.KissatFactor.cert])
+        Amd64.Factor.cert.part3, Amd64.Factor.KissatFactor.cert])
     KissatFidelityObjS7.h_sub_Factor ?_
   refine hints_append_allChunks (T := x64Target)
     (ss₁ :=

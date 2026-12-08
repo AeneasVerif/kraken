@@ -189,8 +189,7 @@ theorem fid_arm64_hints_eq : FEmitData.hints = chunksHints Full.fullCert.chunks 
     KissatFidelityObjS1.h_sub_Minimize ?_
   refine hints_append_allChunks (T := armTarget)
     (ss₁ :=
-      [Arm64.Learn.cert.part0, Arm64.Learn.KissatEagerlySubsumeLastLearned.cert,
-        Arm64.Learn.cert.part1])
+      [Arm64.Learn.cert.part0, Arm64.Learn.KissatLearnClause.cert])
     KissatFidelityObjS1.h_sub_Learn ?_
   refine hints_append_allChunks (T := armTarget)
     (ss₁ :=
@@ -214,14 +213,13 @@ theorem fid_arm64_hints_eq : FEmitData.hints = chunksHints Full.fullCert.chunks 
     (ss₁ :=
       [Arm64.Vivify.cert.part0, Arm64.Vivify.KissatVivifySimplify.cert,
         Arm64.Vivify.KissatVivifyCommit.cert, Arm64.Vivify.KissatVivifyMarkGarbage.cert,
-        Arm64.Vivify.cert.part1, Arm64.Vivify.KissatRecomputeAndPromote.cert,
-        Arm64.Vivify.KissatVivifyDeduce.cert, Arm64.Vivify.cert.part2,
-        Arm64.Vivify.KissatVivifyInstantiate.cert, Arm64.Vivify.KissatVivifyFinish.cert,
-        Arm64.Vivify.cert.part3, Arm64.Vivify.KissatVivifySortByCounts.cert,
-        Arm64.Vivify.KissatVivifyClause.cert, Arm64.Vivify.cert.part4,
-        Arm64.Vivify.KissatVivifyCollect.cert, Arm64.Vivify.KissatVivifySortSift.cert,
-        Arm64.Vivify.KissatVivifySortSchedule.cert, Arm64.Vivify.cert.part5,
-        Arm64.Vivify.KissatVivify.cert])
+        Arm64.Vivify.cert.part1, Arm64.Vivify.KissatVivifyDeduce.cert,
+        Arm64.Vivify.cert.part2, Arm64.Vivify.KissatVivifyInstantiate.cert,
+        Arm64.Vivify.KissatVivifyFinish.cert, Arm64.Vivify.cert.part3,
+        Arm64.Vivify.KissatVivifySortByCounts.cert, Arm64.Vivify.KissatVivifyClause.cert,
+        Arm64.Vivify.cert.part4, Arm64.Vivify.KissatVivifyCollect.cert,
+        Arm64.Vivify.KissatVivifySortSift.cert, Arm64.Vivify.KissatVivifySortSchedule.cert,
+        Arm64.Vivify.KissatVivifyTier.cert, Arm64.Vivify.KissatVivify.cert])
     KissatFidelityObjS2.h_sub_Vivify ?_
   refine hints_append_allChunks (T := armTarget)
     (ss₁ :=
@@ -279,10 +277,11 @@ theorem fid_arm64_hints_eq : FEmitData.hints = chunksHints Full.fullCert.chunks 
     (ss₁ :=
       [Arm64.Kitten.cert.part0, Arm64.Kitten.KittenInit.cert, Arm64.Kitten.cert.part1,
         Arm64.Kitten.KittenAssign.cert, Arm64.Kitten.KittenAddClause.cert,
-        Arm64.Kitten.cert.part2, Arm64.Kitten.KittenPropagate.cert, Arm64.Kitten.cert.part3,
-        Arm64.Kitten.KittenAnalyze.cert, Arm64.Kitten.KittenRecordInconsistentCid.cert,
-        Arm64.Kitten.KittenComputeFailingCid.cert, Arm64.Kitten.KittenSaveCoreToTop.cert,
-        Arm64.Kitten.KittenSolve.cert, Arm64.Kitten.KittenFlipLiteral.cert])
+        Arm64.Kitten.cert.part2, Arm64.Kitten.KittenPropagate.cert,
+        Arm64.Kitten.KittenAnalyzeClause.cert, Arm64.Kitten.KittenAnalyze.cert,
+        Arm64.Kitten.cert.part3, Arm64.Kitten.KittenComputeFailingCid.cert,
+        Arm64.Kitten.KittenSaveCoreToTop.cert, Arm64.Kitten.KittenSolve.cert,
+        Arm64.Kitten.KittenFlipLiteral.cert])
     KissatFidelityObjS4.h_sub_Kitten ?_
   refine hints_append_allChunks (T := armTarget)
     (ss₁ :=
@@ -340,7 +339,7 @@ theorem fid_arm64_hints_eq : FEmitData.hints = chunksHints Full.fullCert.chunks 
         Arm64.Factor.cert.part1, Arm64.Factor.KissatFactorScanCandidates.cert,
         Arm64.Factor.cert.part2, Arm64.Factor.KissatFactorFilterRow.cert,
         Arm64.Factor.KissatFactorCommit.cert, Arm64.Factor.KissatFactorTryLiteral.cert,
-        Arm64.Factor.KissatFactorUpdateLiteral.cert, Arm64.Factor.KissatFactor.cert])
+        Arm64.Factor.cert.part3, Arm64.Factor.KissatFactor.cert])
     KissatFidelityObjS7.h_sub_Factor ?_
   refine hints_append_allChunks (T := armTarget)
     (ss₁ :=

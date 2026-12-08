@@ -19,7 +19,7 @@ import LeanQbe.T.Examples.Vibesat.Link.LinkElab
 
 Reuses all frozen `Kissat` leaf `SegChunks` (`Float64..Walk`, `0` Kissat recompilation)
 plus the 4 compiled `Vibesat` tail slices (`Tail0..Tail3`), certifies linking with
-external guest bound `vibesatX64GuestBound = 1048` (`vibesat_solve_bytes` bound `1864 <= 2048`),
+external guest bound `vibesatX64GuestBound = 1048` (`vibesat_solve_bytes` bound `1816 <= 2048`),
 and discharges `vibesat_{x64_linked_*_fnSpec, x64_solve_bytes_unsat, x64_unsat_correct,
 x64_run_unsat}` strictly within standard axioms (`<= std3`).
 -/
@@ -38,6 +38,6 @@ def_vibesat_link_cert
   (legalTarget := x64LegalTarget) (labelClean := x64LabelClean)
   (kissatAbi := x64KissatAbi) (allSegChunks := Full.allSegChunks)
   (tail0 := Tail0.cert) (tail1 := Tail1.cert) (tail2 := Tail2.cert) (tail3 := Tail3.cert)
-  (guestBound := 1048) (solveBytesBound := 1864)
+  (guestBound := 1048) (solveBytesBound := 1816)
 
 end LeanQbe.T.Examples.Vibesat.Link.Amd64

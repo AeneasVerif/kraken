@@ -10,11 +10,11 @@ public import LeanQbe.T.Amd64.KissatFidelity
 
 ## Plain-English Claim
 `kissatModule` (`454` typed QBE IR functions, entry `kissat_solve_bytes`) is compiled and linked
-into a closed SysV x86-64 certificate `fullCert` (`entry stack bound = 1816 B`):
+into a closed SysV x86-64 certificate `fullCert` (`entry stack bound = 1768 B`):
 1. `entry_bound` & `module_fnspec`: All `454` functions satisfy `x64Target.Defined` and
    `x64Target.FnSpec` on any `[hh : Host]` containing `fullCert.code` with unique labels (`nX = 0`).
 2. `solve_bytes_unsat_x64` & `unsat_correct`: Calling `kissat_solve_bytes` with disjoint `cnfBytes`,
-   workspace, and `1816 B` stack returns to `ra` preserving callee-saved registers and heap framing
+   workspace, and `1768 B` stack returns to `ra` preserving callee-saved registers and heap framing
    with `%rax ∈ {0#64, 10#64, 20#64}`: `%rax = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧
    cnf.Unsat` AND `%rax = 10#64 → ∃ cnf α, parseDimacs cnfBytes = some cnf ∧ cnf.Sat α`.
 3. Concrete `fullCert.host` non-vacuity runs and ELF `.text` provenance live in
@@ -131,8 +131,8 @@ public theorem fullEnv_entry_of_solveBytesDualSpec {a : Tup Val [i64, i64, i64, 
   fullEnv_solve_bytes_dual_of h
 end KeyDefinitions
 
-/-- Exact entry stack bound (`1816` bytes) of `fullCert` for `"kissat_solve_bytes"`. -/
-theorem entry_bound : fullCert.bound "kissat_solve_bytes" = 1816 :=
+/-- Exact entry stack bound (`1768` bytes) of `fullCert` for `"kissat_solve_bytes"`. -/
+theorem entry_bound : fullCert.bound "kissat_solve_bytes" = 1768 :=
   LeanQbe.T.Amd64.KissatFidelity.entry_bound
 /-- Arbitrary-`Host` `FnSpec` for all `454` functions in `kissatModule` (`nX = 0`). -/
 theorem module_fnspec [hh : Host] (k₀ : Nat) (hc : fullCert.code.IsInfixAt Host.prog k₀)
@@ -141,7 +141,7 @@ theorem module_fnspec [hh : Host] (k₀ : Nat) (hc : fullCert.code.IsInfixAt Hos
       x64Target.FnSpec hh f.name (fullEnv f.name f.as f.rs) (fullCert.bound f.name) 0 :=
   LeanQbe.T.Amd64.KissatFidelity.module_fnspec k₀ hc hu hf
 
-/-- Arbitrary-`Host` SysV x86-64 dual SAT+UNSAT soundness + callee-saved/heap framing (`1816` B). -/
+/-- Arbitrary-`Host` SysV x86-64 dual SAT+UNSAT soundness + callee-saved/heap framing (`1768` B). -/
 theorem solve_bytes_unsat_x64 [hh : Host] (k₀ : Nat) (hc : fullCert.code.IsInfixAt Host.prog k₀)
     (hu : Host.LabelsUnique) (cnf_ptr work_ptr fuel : BitVec 64) (cnfBytes : List UInt8)
     (wlen : Nat) (hcfit : cnf_ptr.toNat + cnfBytes.length < 2 ^ 64)

@@ -40,7 +40,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Minimize.KissatMinimizeLiter
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Minimize.KissatShrinkAndMinimizeImpl
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Learn
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Learn
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Learn.KissatEagerlySubsumeLastLearned
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Learn.KissatLearnClause
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Analyze
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Analyze
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Analyze.KissatAnalyzeFailedLiteral
@@ -508,36 +508,28 @@ theorem h_sub_Minimize :
 
 private theorem h_Learn_0 :
     [Oracle.Arm64.Learn.hint_kissat_determine_new_level,
-      Oracle.Arm64.Learn.hint_kissat_one_literal_on_conflict_level] =
+      Oracle.Arm64.Learn.hint_kissat_one_literal_on_conflict_level,
+      Oracle.Arm64.Learn.hint_kissat_eagerly_subsume_last_learned] =
       chunksHints Arm64.Learn.cert.part0.chunks := by
   t_kernel_rfl
 
 private theorem h_Learn_1 :
-    [Oracle.Arm64.Learn.hint_kissat_eagerly_subsume_last_learned] =
-      chunksHints Arm64.Learn.KissatEagerlySubsumeLastLearned.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Learn_2 :
     [Oracle.Arm64.Learn.hint_kissat_learn_clause] =
-      chunksHints Arm64.Learn.cert.part1.chunks := by
+      chunksHints Arm64.Learn.KissatLearnClause.cert.chunks := by
   t_kernel_rfl
 
 theorem h_sub_Learn :
     Oracle.Arm64.Learn.hints =
       chunksHints (SegChunks.allChunks
-      [Arm64.Learn.cert.part0, Arm64.Learn.KissatEagerlySubsumeLastLearned.cert,
-        Arm64.Learn.cert.part1]) := by
+      [Arm64.Learn.cert.part0, Arm64.Learn.KissatLearnClause.cert]) := by
   change
     [Oracle.Arm64.Learn.hint_kissat_determine_new_level,
-      Oracle.Arm64.Learn.hint_kissat_one_literal_on_conflict_level] ++
-    ([Oracle.Arm64.Learn.hint_kissat_eagerly_subsume_last_learned] ++
-    [Oracle.Arm64.Learn.hint_kissat_learn_clause]
-    ) = _
+      Oracle.Arm64.Learn.hint_kissat_one_literal_on_conflict_level,
+      Oracle.Arm64.Learn.hint_kissat_eagerly_subsume_last_learned] ++
+    [Oracle.Arm64.Learn.hint_kissat_learn_clause] = _
   refine hints_cons_eq (T := armTarget) ?_ ?_
   · exact h_Learn_0
-  refine hints_cons_eq (T := armTarget) ?_ ?_
-  · exact h_Learn_1
-  exact hints_singleton_eq (T := armTarget) h_Learn_2
+  exact hints_singleton_eq (T := armTarget) h_Learn_1
 
 private theorem h_Analyze_0 :
     [Oracle.Arm64.Analyze.hint_kissat_analyze_failed_literal] =

@@ -14,26 +14,26 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
 
 @[expose] def _regs : Array armIsa.Reg := #[
   ((XRegOrSp.reg (XReg.X21))), ((XRegOrSp.reg (XReg.X2))), ((XRegOrSp.reg (XReg.X22))),
-  ((XRegOrSp.reg (XReg.X1))), ((XRegOrSp.reg (XReg.X20))), ((XRegOrSp.reg (XReg.X0))),
-  ((XRegOrSp.reg (XReg.X19))), ((XRegOrSp.reg (XReg.X23))), ((XRegOrSp.reg (XReg.X24))),
-  ((XRegOrSp.reg (XReg.X6))), ((XRegOrSp.reg (XReg.X3))), ((XRegOrSp.reg (XReg.X4))),
-  ((XRegOrSp.reg (XReg.X27))), ((XRegOrSp.reg (XReg.X5))), ((XRegOrSp.reg (XReg.X26))),
-  ((XRegOrSp.reg (XReg.X25))), ((XRegOrSp.reg (XReg.X7))), ((XRegOrSp.reg (XReg.X8)))]
+  ((XRegOrSp.reg (XReg.X1))), ((XRegOrSp.reg (XReg.X19))), ((XRegOrSp.reg (XReg.X0))),
+  ((XRegOrSp.reg (XReg.X20))), ((XRegOrSp.reg (XReg.X23))), ((XRegOrSp.reg (XReg.X24))),
+  ((XRegOrSp.reg (XReg.X3))), ((XRegOrSp.reg (XReg.X25))), ((XRegOrSp.reg (XReg.X6))),
+  ((XRegOrSp.reg (XReg.X27))), ((XRegOrSp.reg (XReg.X5))), ((XRegOrSp.reg (XReg.X4))),
+  ((XRegOrSp.reg (XReg.X26))), ((XRegOrSp.reg (XReg.X7)))]
 @[expose] def _vregs : Array armIsa.VReg := #[]
 @[expose] def _conds : Array armIsa.Cond := #[]
 @[expose] def _locs : Array (Loc armIsa.Reg armIsa.VReg armIsa.Cond) := #[
   (.flag (LeanQbe.T.Arm64.ArmCond.eq)), (.flag (LeanQbe.T.Arm64.ArmCond.cs)),
-  (.gpr ((XRegOrSp.reg (XReg.X21)))), (.flag (LeanQbe.T.Arm64.ArmCond.ne)),
-  (.gpr ((XRegOrSp.reg (XReg.X0)))), (.gpr ((XRegOrSp.reg (XReg.X2)))),
-  (.gpr ((XRegOrSp.reg (XReg.X3)))), (.gpr ((XRegOrSp.reg (XReg.X19)))),
-  (.flag (LeanQbe.T.Arm64.ArmCond.hi)), (.gpr ((XRegOrSp.reg (XReg.X22)))),
-  (.gpr ((XRegOrSp.reg (XReg.X20)))), (.gpr ((XRegOrSp.reg (XReg.X24)))),
-  (.gpr ((XRegOrSp.reg (XReg.X23)))), (.gpr ((XRegOrSp.reg (XReg.X5)))),
-  (.gpr ((XRegOrSp.reg (XReg.X4)))), (.gpr ((XRegOrSp.reg (XReg.X11)))),
-  (.gpr ((XRegOrSp.reg (XReg.X12)))), (.gpr ((XRegOrSp.reg (XReg.X13)))),
-  (.gpr ((XRegOrSp.reg (XReg.X8)))), (.gpr ((XRegOrSp.reg (XReg.X9)))),
-  (.gpr ((XRegOrSp.reg (XReg.X10)))), (.gpr ((XRegOrSp.reg (XReg.X1)))),
-  (.gpr ((XRegOrSp.reg (XReg.X7)))), (.gpr ((XRegOrSp.reg (XReg.X6)))),
+  (.gpr ((XRegOrSp.reg (XReg.X21)))), (.gpr ((XRegOrSp.reg (XReg.X0)))),
+  (.gpr ((XRegOrSp.reg (XReg.X2)))), (.gpr ((XRegOrSp.reg (XReg.X3)))),
+  (.gpr ((XRegOrSp.reg (XReg.X20)))), (.flag (LeanQbe.T.Arm64.ArmCond.hi)),
+  (.gpr ((XRegOrSp.reg (XReg.X22)))), (.gpr ((XRegOrSp.reg (XReg.X19)))),
+  (.gpr ((XRegOrSp.reg (XReg.X24)))), (.flag (LeanQbe.T.Arm64.ArmCond.ne)),
+  (.gpr ((XRegOrSp.reg (XReg.X23)))), (.gpr ((XRegOrSp.reg (XReg.X4)))),
+  (.gpr ((XRegOrSp.reg (XReg.X6)))), (.gpr ((XRegOrSp.reg (XReg.X5)))),
+  (.gpr ((XRegOrSp.reg (XReg.X11)))), (.gpr ((XRegOrSp.reg (XReg.X12)))),
+  (.gpr ((XRegOrSp.reg (XReg.X13)))), (.gpr ((XRegOrSp.reg (XReg.X7)))),
+  (.gpr ((XRegOrSp.reg (XReg.X8)))), (.gpr ((XRegOrSp.reg (XReg.X10)))),
+  (.gpr ((XRegOrSp.reg (XReg.X9)))), (.gpr ((XRegOrSp.reg (XReg.X1)))),
   (.flag (LeanQbe.T.Arm64.ArmCond.ls)), (.gpr ((XRegOrSp.reg (XReg.X25)))),
   (.flag (LeanQbe.T.Arm64.ArmCond.cc)), (.gpr ((XRegOrSp.reg (XReg.X26)))),
   (.gpr ((XRegOrSp.reg (XReg.X27))))]
@@ -42,49 +42,47 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   decHints _regs _vregs _conds _locs chunks
 
 @[expose] def hint_cec_art_read_pairs : armIsa.Hints := _decH #[
-  "D3001020324150101340601370820024200225392594A1731111060010230451X06XuWWaW00mWaWWo00eYW",
-  "amX50uWWWW00Z/dx/s/zH00004640200"]
+  "C30010223140101330501360730023200220000000439258491631111060010230451T6dWWWm00YWWmWY00",
+  "XWeWoW50ZWWWW00/y/l+x/H00004460200"]
 @[expose] def ext_cec_art_read_pairs : List (SigEntry × Nat) :=
   [(("cec_hint_u32", [i64], [.bool, i32]), 32)]
 
 @[expose] def hint_cec_art_map_cut : armIsa.Hints := _decH #[
-  "D3401121B0340050134033704082002470022144A5CCBA227942231040730452X2606dXuWWYH0aWWWXWW00",
-  "YWaYeXW40ZWuWWW00d/v/tulz/N0000664027800"]
+  "D3301121A0B400401340B3608073002360022000000014495CCAA226842231040730452X2606dXuWWYH0aW",
+  "WWXWW00YWaYeXW40ZWuWWW00l/v/tulz/N0000646027800"]
 @[expose] def ext_cec_art_map_cut : List (SigEntry × Nat) :=
   [(("cec_hint_u32", [i64], [.bool, i32]), 32),
    (("cec_clear_local", [i64, i32], []), 0)]
 
 @[expose] def hint_cec_art_build_cone : armIsa.Hints := _decH #[
-  "XD5606080301033D7E0601084E081F1G1E1H03563D032D0I0I0D0D0J3J0K3K00000J0I0J0K0D0K3J0K0K0J",
-  "2L0M0850024L0022147L44655N04500047L65445N1E4311047L65445N1E4311674465XBHX9E5NX7GX5F2LM",
-  "722310409303AA26E6F606B6T6I626D606XmdWWkkWuzubgWyWYrgpWW10XWWWWWWWWWWWWWeWeWWWWWY00mWW",
-  "WbWWWYWWmWaWbWWWWXf80noWWddeeeuWWWiWmWWZWW40Z/+l///r///x/+//p/m////yb70000000"]
+  "XC5D0D070B010E3D7F01074F071G1H1F1I0B5D3E0B2E0J0J0E0E0K3K0L3L00000K0J0K0L0E0L3K0L0L0K25",
+  "0M0760023500220000000147543645N04500047564435N1F4311257564435NEE1F5J11374364XAIX8F5NX6",
+  "HX4G25M72230A268636F6B6T6I626D606cWyWXvuZZtWreZmWrgquW10aWWWWWWWWWWWWXWXeWWWWo00YWWWWq",
+  "WWWeWYWWmWqWWWWf80YcfaWyzfXZWWWXmWWWWuW40//v///+t///l/x/+l+Z////b70000000"]
 @[expose] def ext_cec_art_build_cone : List (SigEntry × Nat) :=
   [(("cec_clear_local", [i64, i32], []), 0)]
 
 @[expose] def hint_cec_art_map_olit : armIsa.Hints := _decH #[
-  "K5N0603040E3E000E040E014E0D3D001D0E0D040820014001024A6659N5L14411103F6J626eyyWXu10XWWW",
-  "WWWWG0mYWWeaW80kaWWy00X+lx//lt/F0000000"]
+  "K5E050B030D3D000D030D014D0F3F001F0D0F03074001300100000000000000024A5649E5N13411103F6J6",
+  "26eyyWXu10XWWWWWWWG0mYWWeaW80XWkaXWy00d+lx//lt/F0000000"]
 @[expose] def ext_cec_art_map_olit : List (SigEntry × Nat) := []
 
 @[expose] def hint_cec_art_read_targets : armIsa.Hints := _decH #[
-  "B5223340O0401343E03170820014001005796B5C924A17511110802A0810730451T6akyWWD0YWWWWm00XXW",
-  "XaWG0YiWW00dyz/yd+V0000664027800"]
+  "B522B330O0301333D0B16074001300100000000000000005786A5C92491651111080290810730451T6akyW",
+  "WD0YWWWWm00XXWXaWG0YiWW00/yz/yd+V0000646027800"]
 @[expose] def ext_cec_art_read_targets : List (SigEntry × Nat) :=
   [(("cec_hint_u32", [i64], [.bool, i32]), 32)]
 
 @[expose] def hint_cec_art_commit : armIsa.Hints := _decH #[
-  "V5E03046D0104014D3N3N0D3N3D3D0D3N3D3D0D3N3D3D040D01184D3N3N04084000000014769E5L6514411",
-  "104769E5L6514411104769E5L651441110CH6B65676567656765606F656dkyWWzxnxtZtkdkyWZ+10aWWWnW",
-  "WWWWWWWWWWWXWW80YWWWemWWWWWWWWWWWemW40ZsiWekvmzpXxcZsiaXs00Xv///kl///////////c//N00000",
-  "00"]
+  "A5E0B036D014D3F3F03072000000014759E5N6413411102P656kzuZ+10eWWWWW80aWWWmW40diuXs00Zp//+",
+  "//N0000000"]
 @[expose] def ext_cec_art_commit : List (SigEntry × Nat) := []
 
 @[expose] def hint_cec_check_equiv_art_cut : armIsa.Hints := _decH #[
-  "XD30140060010A040L04050404040603041606010606060L050504040405140408140L0E0E0506A6361516",
-  "1E1D13100140010G0206554331323020434230384313210122A1322B3UA37A36135B333345523834238322",
-  "39502259442A72541221504230211D2232FM616163656260626060676160606N6YqoqmWWWWYYWWYWWWWW40",
-  "amWWWWWWWWfa00mWWWWWWWWWmWWmeWbWWH0ezsebmWWW00Z/+/////////+Z/+ZZ/n/+T000A26400"]
+  "XD301300600106030C0308030303020B031N0N0103030N040415050N0N140407120A0N04040N03A3331415",
+  "1D1F1B2001300100000000A060010A3045620632207322023XD63033153215233342333223450225444231",
+  "2B2GM61616365626062606067616060606N6bfbfWWWWWYYYWYWWWWW40fWWWWWWWWWfa00XWWWWWWWWWWmWWm",
+  "eWbWWH0XWezsebmWWW00l/z/////////+Z/+ZZ/n/+T00057460278A00"]
 @[expose] def ext_cec_check_equiv_art_cut : List (SigEntry × Nat) :=
   [(("cec_hint_u32", [i64], [.bool, i32]), 32),
    (("cec_art_read_pairs", [i64, i64, i32], [.bool, i32]), 80),
@@ -98,25 +96,25 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
    (("cec_art_commit", [i64, i64, i64, i32], []), 0)]
 
 @[expose] def hint_cec_art_read_aux : armIsa.Hints := _decH #[
-  "C43440O240O3A0L0L0A0706082002470022036C5B42279312320806A071083005420432O606kWW00aWWYX0",
-  "0YWWme10Zcea00dv/+/lT0000664027800"]
+  "C4B430O230O360N0N0609080730023900220000000036C5A422983123208049071083005420632O606kWW0",
+  "0aWWYX00YWWme10Zcea00lv/+/lT0000646027800"]
 @[expose] def ext_cec_art_read_aux : List (SigEntry × Nat) :=
   [(("cec_hint_u32", [i64], [.bool, i32]), 32)]
 
 @[expose] def hint_cec_art_read_aux_olits : armIsa.Hints := _decH #[
-  "P7P0A03360O0O0505370Q05034D0N3N00060O0E063N0D0N040Q400140010066CCA8972BP5R06E000889CA6",
-  "C729S4BBP5R178R1147R56CCA8972BP5R147T1110C0CD02B00A0710E30856E656L6165626kWkkWWkWW10XW",
-  "WWWWWaWWe00mWXWWaYWYW80cmdcWWcnW00+l+j//tv+h/F00009640278FEC00"]
+  "P7P060B330O0O0505390Q040B490N3F000N0O05053F090F030Q60013001000000000000000066CC68872BP",
+  "5R06E000888C66C729S4ABP5R198R1147R46CC68872BP5R137T1110C0CD02E0090710F30856E656L616562",
+  "6kWkkWWkWW10XWWWWWWaWWe00mWXWWaYWYW80XcmdcWWcnW00Z+l+j//tv+h/F00009460278AFC00"]
 @[expose] def ext_cec_art_read_aux_olits : List (SigEntry × Nat) :=
   [(("cec_hint_u32", [i64], [.bool, i32]), 32)]
 
 @[expose] def hint_cec_check_equiv_art_cut_aux : armIsa.Hints := _decH #[
-  "XO301400A001010E01050626040N060N0D1N0N0N0M030N1M0M010L0L0L04060D0D0504060604040D140408",
-  "1406050D0LC505251E15161E1D13100140010Q02065543713232231322303223332234322250122114236B",
-  "522D102293122G4622H782353OA3B33AD39138A375523C3423C3220D332315022514423B25712219042332",
-  "A4022B5722B662232MR6661616261636562606062626060676060606R60646bfaqeWWWWWaaWWWeXWiWWWWW",
-  "40ofa00XWWWWWWWWWWXWWWYXWWWfgWWWH0XWWWWWWWnqkvWtWiWWWWW00//z//////////yd//uil//bh//+T0",
-  "00D1600"]
+  "XO301300A001010F010603230C0302030A130303040B031N0N0105050N0303031D04040D0D0N0N13030713",
+  "0N0D0D0405C505221514151D1F1B2001300100000000I040A3045523010202322063220732200322083O22",
+  "10X2C30531932333D34E35102095240930E512369020E5363630930E5240D30E53202532095182502312G3",
+  "2B4NR666161626163656260606460606067606060606R60646gofemWWWWWaaWmWeXWiWWWWW40ofa00YWWWW",
+  "WWWWWWXWWWYXWWWfgWWWH0YWWWWWXWnwkvWtWiWWWWW00Z//x//////////yd//uil//bh//+T00077460278A",
+  "00"]
 @[expose] def ext_cec_check_equiv_art_cut_aux : List (SigEntry × Nat) :=
   [(("cec_hint_u32", [i64], [.bool, i32]), 32),
    (("cec_art_read_pairs", [i64, i64, i32], [.bool, i32]), 80),
@@ -131,16 +129,17 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
    (("cec_art_commit", [i64, i64, i64, i32], []), 0)]
 
 @[expose] def hint_cec_re_strash : armIsa.Hints := _decH #[
-  "K2Q132707031R1223350O05013L04040L0C30240820014001044APH24AFR194011404063045520F3G2063G",
-  "2085386Q6B6XmWkWWcqW40mWWWWeWWY00eaWWoWeXW90maaWWWWu00l/dt/+Z/lz/D00008640278FE00"]
+  "K2Q1B26060B1R122B330O03013804040808302A074001300100000000000000044APH249FR1A4111504063",
+  "045520A3G2063G207502015386Q6B6XmWkWWcqW40mWWWWeWWY00eaWWoWeXW90mbaWWWWu40X//dt/+Z/lz/D",
+  "00008460278AF00"]
 @[expose] def ext_cec_re_strash : List (SigEntry × Nat) :=
   [(("cec_hint_u32", [i64], [.bool, i32]), 32),
    (("cec_subst_lit", [i64, i32], [i32]), 0),
    (("cec_mk_and", [i64, i32, i32], [i32]), 64)]
 
 @[expose] def hint_cec_exec_hint_op_hybrid : armIsa.Hints := _decH #[
-  "A3403140314400000141L10014001090206594315323223030201312230922110432330502230022320qWW",
-  "eH0oW00XgWY4000///yZ/xN00031600"]
+  "A330B130B13400000161320013001000000006020459430531302063E223002315122310qWWeH0oW00XgWY",
+  "4000X///yZ/xN000224600"]
 @[expose] def ext_cec_exec_hint_op_hybrid : List (SigEntry × Nat) :=
   [(("cec_hint_u32", [i64], [.bool, i32]), 32),
    (("cec_exec_hint_op", [i64], [.bool]), 1856),
@@ -149,16 +148,16 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
    (("cec_check_equiv_art_cut", [i64, i64, i32], [.bool]), 30992)]
 
 @[expose] def hint_cec_run_ctx_hybrid : armIsa.Hints := _decH #[
-  "G341L00140325040Q140L0314031403043001400101147010000247521A20111040030651F6XYYWWY50eeW",
-  "00emaWeG000/tk/n/kV0000364000"]
+  "G331N00130B26040Q130N0B130B130B0340013001000000001149010000249521620111040030451F6XYYW",
+  "WY50eeW00emaWeG000X/tk/n/kV0000346000"]
 @[expose] def ext_cec_run_ctx_hybrid : List (SigEntry × Nat) :=
   [(("cec_exec_hint_op_hybrid", [i64, i64], [.bool]), 31056),
    (("cec_run_ctx", [i64], [i64]), 1888)]
 
 @[expose] def hint_cec_check_bytes_hybrid : armIsa.Hints := _decH #[
-  "560041L102L1001400104060G10930154430D31B322B1122D00be8000Y1000l/xT0002000"]
+  "560031N102N200130010000000030A04D0D90B10930154230E322E00be8000Y1000//xT00011400"]
 @[expose] def ext_cec_check_bytes_hybrid : List (SigEntry × Nat) :=
-  [(("cec_init_ctx", [i64, i64, i64, i64, i64, i64], [i64]), 128),
+  [(("cec_init_ctx", [i64, i64, i64, i64, i64, i64], [i64]), 272),
    (("cec_run_ctx_hybrid", [i64, i64], [i64]), 31088)]
 
 @[expose] def hints : List armIsa.Hints := [hint_cec_art_read_pairs, hint_cec_art_map_cut,
@@ -176,6 +175,6 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
    (("cec_mk_and", [i64, i32, i32], [i32]), 64),
    (("cec_exec_hint_op", [i64], [.bool]), 1856),
    (("cec_run_ctx", [i64], [i64]), 1888),
-   (("cec_init_ctx", [i64, i64, i64, i64, i64, i64], [i64]), 128)]
+   (("cec_init_ctx", [i64, i64, i64, i64, i64, i64], [i64]), 272)]
 
 end LeanQbe.T.Examples.Cec.Build.Oracle.Arm64.Art

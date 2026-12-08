@@ -43,7 +43,7 @@ theorem cecFd_x64_bound_le : cecFdCert.bound "cec_check_aiger_pair" ≤ 4096 :=
   cecFd_bound_le
 
 /-- Concrete entry stack frame size emitted for x86-64 `"cec_check_aiger_pair"`. -/
-theorem cecFd_x64_bound_eq : cecFdCert.bound "cec_check_aiger_pair" = 2168 :=
+theorem cecFd_x64_bound_eq : cecFdCert.bound "cec_check_aiger_pair" = 2120 :=
   cecFd_bound_eq
 
 /-- Every function's frame size fits within `4096 B`. -/

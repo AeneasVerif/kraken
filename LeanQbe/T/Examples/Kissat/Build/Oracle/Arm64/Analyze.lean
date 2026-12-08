@@ -3,8 +3,8 @@ module
 public import LeanQbe.T.Main
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS20
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS21
-public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS22
 
 set_option autoImplicit false
 
@@ -54,20 +54,20 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "110311031103140214020414021G100304000304000G0G0B0C030B0C0T0B040T0B04030B040G100H0C0K01",
   "020B040111011101N00110010000000000000006B4UK7X9DG560XDFX5BM8XBEO9X7C2G1B8203E4UK7X9DG5",
   "60XDFX5BM8XBEO9X7CY1IXTJ2Y01L31GKEaW8353F4UK7X9DG560XDFX5BM8XBEO9X7CY1IXTJY7K2Y01L1GFi",
-  "W8109D4UK7X9DG560XDFX5BM8XBEO9X7CZB4ZE41GDYW810454UK7X9DG5602NT5020014U01000054UK7X9DG",
-  "5601N50100B4UK7X9DG560XDFX5BM8XBEO9X7C4INLMB0401E4UK7X9DG560X5BX7CaFIXDFM8XBEO9aGNaIM2",
-  "LGE0220E4UK7X9DG560aFIXDFX5BM8XBEO9aGNaIMX7C1LE0105E4UK7X9DG560b0LX5BX7CaFIXDFM8b1GXBE",
-  "O92NMEYW0203E4Ub9Nb0LbAMK7X9DG560XDFX5BM8XBEO9X7C2ITE0200E4Ub9Nb0LbAMK7X9DG560XDFX5BM8",
-  "XBEO9X7C2I1E0204Ib9N4UK7X9DG560b0LbAMXDFX5BM8XBEO9X7CbQJb1GbVQ2Y01P2I1IXmW022K14U01000",
-  "044Ue4NK7X9D1E4010614U01000114U01000114U01000324Uf3102000102001X8XP6563626R6561616XI6J",
-  "616F6V6C646562676F6868606861606C6L6561686J6H656C6V6G60606X4646XYYWWWYWWWWYnWaenXWWeeWW",
-  "XsWpWWWWWWuWacWWWWXmWWXWZWWXuWgWeycWWWXWuWqWZWeiZWeiWWjmWyWZWWmuWWWqeurgqevwqXe50XWWWe",
-  "XWYWWeWWWWWWWWWWWXXWWWWeWYWYWaWWYWWWWWWWWemWWWWWWWWWWWWWWWWWWWWXWWWaaWWaWWWWWWWWWWWWW0",
-  "0aWnYaaWmXWeaqWaWeWWYWWWmmmnWWaWXYXaYeenaWnWmoWWagWqeWeWWWXXWWXXXabWWYWmWYYYYXYeXWYWWX",
-  "YYWXWYG0mWWWWWWWWWWWWWWoWXWWWWWWeWWYWWWWWmWWWWXWWWuiYWWkYWWWWYeWWWXWWaXWWaWWWWWiWXWWWe",
-  "WWcaWWWWWWWeWWW00l/////+WlWololt+zxtt+/z/dod/t/lt/xl/++++y//p/yxytvlkit+j+cx//th+tl/l/",
-  "//zz//zzydn//x+l/xxxxzxWqlx//zxx/z/wV00007023456700"]
-  { h with crossData := CrossOracleS21.cd_arm_kissat_analyze_failed_literal }
+  "W8109D4UK7X9DG560XDFX5BM8XBEO9X7CZB4ZE41GDYW810454UK7X9DG5602NT5820014U01000054UK7X9DG",
+  "5601N58100B4UK7X9DG560XDFX5BM8XBEO9X7C4INLMB8481E4UK7X9DG560X5BX7CaFIXDFM8XBEO9aGNaIM2",
+  "LGEeW8220E4UK7X9DG560aFIXDFX5BM8XBEO9aGNaIMX7C1LEaW8105E4UK7X9DG560b0LX5BX7CaFIXDFM8b1",
+  "GXBEO92NMEYW8223E4Ub9Nb0LbAMK7X9DG560XDFX5BM8XBEO9X7C2ITEY8200E4Ub9Nb0LbAMK7X9DG560XDF",
+  "X5BM8XBEO9X7C2I1EY8204Ib9N4UK7X9DG560b0LbAMXDFX5BM8XBEO9X7CbQJb1GbVQ2Y01P2I1IXmaG22K14",
+  "U01000044Ue4NK7X9D1E4010614U01000114U01000114U01000324Uf3102000102001X8XP6563626R65616",
+  "16XI6J616F6V6C646562676F6868606861606C6L6561686J6H656C6V6G60606X4646XYYWWWYWWWWYnWaenX",
+  "WWeeWWXsWpWWWWWWuWacWWWWXmWWXWZWWXuWgWeycWWWXWuWqWZWeiZWeiWWjmWyWZWWmuWWWqeurgqevwqXe5",
+  "0XWWWeXWYWWeWWWWWWWWWWWXXWWWWeWYWYWaWWYWWWWWWWWemWWWWWWWWWWWWWWWWWWWWXWWWaaWWaWWWWWWWW",
+  "WWWWW00aWnYaaWmXWeaqWaWeWWYWWWmmmnWWaWXYXaYeenaWnWmoWWagWqeWeWWWXXWWXXXabWWYWmWYYYYXYe",
+  "XWYWWXYYWXWYG0mWWWWWWWWWWWWWWoWXWWWWWWeWWYWWWWWmWWWWXWWWuiYWekYWWWWYeWWWXWWaXWWaWWWWWi",
+  "WXWWWeWWcaXWWWWWWeWWW00l/////+WlWololt+zxtt+/z/dod/t/lt/xl/++++y//p/yxytvlkit+j+cx//th",
+  "+tl/l///zz//zzydn//x+l/xxxxzxWqlx//zxx/z/wV00007023456700"]
+  { h with crossData := CrossOracleS20.cd_arm_kissat_analyze_failed_literal }
 @[expose] def ext_kissat_analyze_failed_literal : List (SigEntry × Nat) :=
   [(("kissat_reset_analyzed", [i64], []), 0),
    (("kissat_backtrack_without_updating_phases", [i64, i64], []), 160),
@@ -101,10 +101,10 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "8636XK6P63656664616X262686B6663666I66625126V6miXWWWWWWXWZWWWWWWWWWiWacWyWWWgWWuWeiWaZW",
   "iWiWWWXpXWWWWWWmcWWYWiWcWYWiWaWcXgrYH0XWaWWWXWWXWmaWWWWemnXYWWfXWmWWYYWmWWoYXWnWeWXWWW",
   "WWWWWYWeYWYWaYWeWmWWmeWeWmWWWWW00mYWeYmmWWmeYmWmWaeemnWWammeWeXXWeWWfXWmemaWemWamqWWeX",
-  "WaXYXWYnebWgWYeaWamfWaWWW40aWWWWaWWWWXWWWWWWWWWaWWYWiWWuYWWeWWaWWXWaWWWWWWvmaWWWWWWYWW",
+  "WaXYXWYnebWgWYeaWamfWaWWW40aWWWWaWWWWXWWWWWWWWWaWWYWiWWuYWWeWWaYaXWaWWWWWWvmaWWWWWWYWW",
   "WWaWYWWWaWWWYWWWW00X+dx/lw+/p+/lw/+//tlkky//s+/l/lyz/Z//jz+/k/t/kz/s+t/tlz/tzxz/wzlr/h",
   "/xlp/o/b/t//lN0001A02345679AB00"]
-  { h with crossData := CrossOracleS22.cd_arm_kissat_analyze_reason_side_literals }
+  { h with crossData := CrossOracleS21.cd_arm_kissat_analyze_reason_side_literals }
 @[expose] def ext_kissat_analyze_reason_side_literals : List (SigEntry × Nat) :=
   [(("kissat_tiers_init", [i64], []), 0),
    (("f64u_sub", [i64, i64], [i64]), 48),
@@ -121,14 +121,14 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "WWWWWWWWmWWWWWWWWWWWWWWWWWWWXWWWWWWW00aWmWeaWWYabXaWWWeYWgWammaWWWWWWWWWeXYaeerarWmWW0",
   "0XnWWWWWWWWWWWWWWWWWWWWWWXWWWWWWWWWWWWWWW00d/t+//lt//vtnzt+dtlx/h/s+/t/yW+Xa/a/lzxtlkX",
   "sX+///V0004302300"]
-  { h with crossData := CrossOracleS22.cd_arm_kissat_analyze_core }
+  { h with crossData := CrossOracleS21.cd_arm_kissat_analyze_core }
 @[expose] def ext_kissat_analyze_core : List (SigEntry × Nat) :=
-  [(("kissat_one_literal_on_conflict_level", [i64], [i64]), 352),
-   (("kissat_deduce_first_uip_clause", [i64], [i64]), 480),
+  [(("kissat_one_literal_on_conflict_level", [i64], [i64]), 336),
+   (("kissat_deduce_first_uip_clause", [i64], [i64]), 464),
    (("kissat_shrink_and_minimize_impl", [i64], [i64]), 368),
    (("kissat_analyze_reason_side_literals", [i64], []), 176),
    (("kissat_update_smooth", [i64, i64], []), 144),
-   (("kissat_learn_clause", [i64, i64], [i64]), 1184),
+   (("kissat_learn_clause", [i64, i64], [i64]), 1168),
    (("kissat_reset_analyzed", [i64], []), 0),
    (("kissat_bump_analyzed", [i64, .bool], []), 288),
    (("kissat_tiers_init", [i64], []), 0),
@@ -139,7 +139,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
 @[expose] def hint_kissat_analyze : armIsa.Hints := _decH #[
   "8240314033403240420011001000000001A23011M6naeWH080XWY4000l/z/xN0001000"]
 @[expose] def ext_kissat_analyze : List (SigEntry × Nat) :=
-  [(("kissat_analyze_core", [i64], [i64]), 1248),
+  [(("kissat_analyze_core", [i64], [i64]), 1232),
    (("kissat_decision_rate_update", [i64], []), 128)]
 
 @[expose] def hints : List armIsa.Hints := [hint_kissat_analyze_failed_literal,
@@ -155,10 +155,10 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
    (("kissat_tiers_init", [i64], []), 0),
    (("f64u_sub", [i64, i64], [i64]), 48),
    (("f64u_div", [i64, i64], [i64]), 80),
-   (("kissat_one_literal_on_conflict_level", [i64], [i64]), 352),
-   (("kissat_deduce_first_uip_clause", [i64], [i64]), 480),
+   (("kissat_one_literal_on_conflict_level", [i64], [i64]), 336),
+   (("kissat_deduce_first_uip_clause", [i64], [i64]), 464),
    (("kissat_shrink_and_minimize_impl", [i64], [i64]), 368),
-   (("kissat_learn_clause", [i64, i64], [i64]), 1184),
+   (("kissat_learn_clause", [i64, i64], [i64]), 1168),
    (("kissat_compute_tier_limits_mode", [i64, i64], []), 128),
    (("kissat_decision_rate_update", [i64], []), 128)]
 

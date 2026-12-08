@@ -23,7 +23,6 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Factor.KissatFactorScanCandi
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Factor.KissatFactorFilterRow
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Factor.KissatFactorCommit
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Factor.KissatFactorTryLiteral
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Factor.KissatFactorUpdateLiteral
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Factor.KissatFactor
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Reorder
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Reorder
@@ -259,7 +258,7 @@ private theorem h_Factor_7 :
 
 private theorem h_Factor_8 :
     [Oracle.Arm64.Factor.hint_kissat_factor_update_literal] =
-      chunksHints Arm64.Factor.KissatFactorUpdateLiteral.cert.chunks := by
+      chunksHints Arm64.Factor.cert.part3.chunks := by
   t_kernel_rfl
 
 private theorem h_Factor_9 :
@@ -274,7 +273,7 @@ theorem h_sub_Factor :
         Arm64.Factor.cert.part1, Arm64.Factor.KissatFactorScanCandidates.cert,
         Arm64.Factor.cert.part2, Arm64.Factor.KissatFactorFilterRow.cert,
         Arm64.Factor.KissatFactorCommit.cert, Arm64.Factor.KissatFactorTryLiteral.cert,
-        Arm64.Factor.KissatFactorUpdateLiteral.cert, Arm64.Factor.KissatFactor.cert]) := by
+        Arm64.Factor.cert.part3, Arm64.Factor.KissatFactor.cert]) := by
   change
     [Oracle.Arm64.Factor.hint_kissat_factor_steps_cap,
       Oracle.Arm64.Factor.hint_kissat_factor_clause_lines,

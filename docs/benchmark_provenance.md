@@ -5,6 +5,45 @@ Raw commit pins, methodology notes, and per-pair timings moved from
 
 ---
 
+## Dual-Arch DevRez #5 Post-Wave-7 Benchmark (`644fdcc59`, `2026-12-08`)
+
+- **Base Commit & Date:** `644fdcc59` + refreshed dual-arch certs (`2026-12-08`, post-Wave-6 &
+  Wave-7 native codegen merges)
+- **Architectures Tested:**
+  - **AMD EPYC Zen 5** (`x86_64`, `AMD EPYC 9B45`, `128` cores/socket, `clang 23.1.3 -O3`)
+  - **Arm Neoverse-V2** (`aarch64`, `Neoverse-V2`, `80` cores/socket, `aarch64-clang -O3`)
+- **Certified `.text` Containment & Verification (`FEmitData` + `AsmV2`, `418` fns, `relocs = []`):**
+  - `x86-64` `loopAlign=true` (`fid_x64_obj_sound_aligned`): `320,065 B`,
+    `sha256=fb5332c52a904aaf988a6b101d121442f469650f9858a3612fe2272647de26b7`
+  - `x86-64` `loopAlign=false` (`fid_x64_obj_sound`): `308,540 B`,
+    `sha256=9d869b20284b3307c0ac12f35cabde156174bf95bbc28d0e6ab0ef40cfc3cbd8`
+  - `AArch64` `loopAlign=true` (`fid_arm64_obj_sound_aligned`): `290,628 B`,
+    `sha256=ef1313eea39f0c34e006f01d0371544d8a7922a8e7475ee8bc53b779a33ed55f`
+  - `AArch64` `loopAlign=false` (`fid_arm64_obj_sound`): `277,592 B`,
+    `sha256=dcc9baeab49585f3cb4d6b1fb6c98b4b8b6b96705e5b2783ddc0e5d23c3d004e`
+- **Correctness & Parity:** `0` cross-solver or cross-ISA disagreements across all `1,120` Suite A
+  Reconciled CNFs and `107` landing CNFs, `100%` 36-key telemetry parity (`102/102` on both ISAs),
+  and `29/29` (`580/580` runs) 8-suite C0 parity on both ISAs.
+- **Survival Dataset & SVG:** Exported compact `.csv.xz` (`31,132 B`, `1,120` rows,
+  `sha256=4d5ea8eae073`) and generated
+  [kissat_dual_arch_survival.svg](../img/kissat_dual_arch_survival.svg) (`30,130 B < 40 KB`,
+  `8` curves, `318–321` vertices/curve) via
+  [plot_dual_arch_survival.py](../bench/kissat/plot_dual_arch_survival.py).
+
+| Suite (`8-Suite C0`, `5×` ABBA) | Workloads | x86-64 Ratio (Med) | x86-64 `.text` Ratio | AArch64 Ratio (Med) | AArch64 `.text` Ratio |
+|---|---:|---:|---:|---:|---:|
+| **Collatz** | 1 | `0.917×` | `0.958×` | `1.032×` | `1.098×` |
+| **LRAT** | 1 | `1.022×` | `1.061×` | `1.003×` | `0.909×` |
+| **UnionFind** | 2 | `1.021×` | `0.495×` | `0.917×` | `0.606×` |
+| **BigNum** | 4 | `0.732×` | `0.618×` | `0.839×` | `0.795×` |
+| **Arisca** | 1 | `1.024×` | `0.993×` | `1.142×` | `0.944×` |
+| **Bitblast** | 1 | `1.010×` | `0.849×` | `1.045×` | `1.018×` |
+| **Cec** | 1 | `0.990×` | `0.867×` | `1.061×` | `0.994×` |
+| **Kissat** | 18 | `1.006×` | `1.081×` | `1.037×` | `1.179×` |
+| **8-Suite Geomean** | **29** | **`0.960×`** | **`0.839×`** | **`1.006×`** | **`0.926×`** |
+
+---
+
 ## Kissat 4.0.4 B7 Dual-Arch DevRez Benchmark (`obj-certified` vs. `.s` & `C1`, `N = 1,207 @ 30.0 s`)
 
 - **Base Commit & Date:** `4f358198b0e6794fc3174a94d147a17e4bd3d731` (`2026-12-04`)

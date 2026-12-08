@@ -19,7 +19,7 @@ meta import LeanQbe.T.Examples.Cec.Build.Oracle.Amd64.Bmc
 # AIGER 1.9 BMC Segment Certificate (`Cec.Build.Amd64.Bmc`)
 
 Certifies all `24` C0 functions of `aigBmcModule` against `Oracle.Amd64.Bmc.ext`
-(sole extern `cec_check_bytes`, bound `2120` B) on SysV x86-64 (`maxBound = 4096`, `0`
+(sole extern `cec_check_bytes`, bound `2072` B) on SysV x86-64 (`maxBound = 4096`, `0`
 `Spill`/`Live` imports).
 -/
 

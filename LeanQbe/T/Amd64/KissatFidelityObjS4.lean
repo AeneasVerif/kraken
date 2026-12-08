@@ -12,8 +12,8 @@ public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenInit
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenAssign
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenAddClause
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenPropagate
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenAnalyzeClause
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenAnalyze
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenRecordInconsistentCid
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenComputeFailingCid
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenSaveCoreToTop
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenSolve
@@ -126,7 +126,7 @@ private theorem h_Kitten_6 :
 
 private theorem h_Kitten_7 :
     [Oracle.Amd64.Kitten.hint_kitten_analyze_clause] =
-      chunksHints Amd64.Kitten.cert.part3.chunks := by
+      chunksHints Amd64.Kitten.KittenAnalyzeClause.cert.chunks := by
   t_kernel_rfl
 
 private theorem h_Kitten_8 :
@@ -136,7 +136,7 @@ private theorem h_Kitten_8 :
 
 private theorem h_Kitten_9 :
     [Oracle.Amd64.Kitten.hint_kitten_record_inconsistent_cid] =
-      chunksHints Amd64.Kitten.KittenRecordInconsistentCid.cert.chunks := by
+      chunksHints Amd64.Kitten.cert.part3.chunks := by
   t_kernel_rfl
 
 private theorem h_Kitten_10 :
@@ -164,10 +164,11 @@ theorem h_sub_Kitten :
       chunksHints (SegChunks.allChunks
       [Amd64.Kitten.cert.part0, Amd64.Kitten.KittenInit.cert, Amd64.Kitten.cert.part1,
         Amd64.Kitten.KittenAssign.cert, Amd64.Kitten.KittenAddClause.cert,
-        Amd64.Kitten.cert.part2, Amd64.Kitten.KittenPropagate.cert, Amd64.Kitten.cert.part3,
-        Amd64.Kitten.KittenAnalyze.cert, Amd64.Kitten.KittenRecordInconsistentCid.cert,
-        Amd64.Kitten.KittenComputeFailingCid.cert, Amd64.Kitten.KittenSaveCoreToTop.cert,
-        Amd64.Kitten.KittenSolve.cert, Amd64.Kitten.KittenFlipLiteral.cert]) := by
+        Amd64.Kitten.cert.part2, Amd64.Kitten.KittenPropagate.cert,
+        Amd64.Kitten.KittenAnalyzeClause.cert, Amd64.Kitten.KittenAnalyze.cert,
+        Amd64.Kitten.cert.part3, Amd64.Kitten.KittenComputeFailingCid.cert,
+        Amd64.Kitten.KittenSaveCoreToTop.cert, Amd64.Kitten.KittenSolve.cert,
+        Amd64.Kitten.KittenFlipLiteral.cert]) := by
   change
     [Oracle.Amd64.Kitten.hint_kitten_max_vars, Oracle.Amd64.Kitten.hint_kitten_add_ticks] ++
     ([Oracle.Amd64.Kitten.hint_kitten_init] ++

@@ -30,7 +30,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
 
 @[expose] def hint_kissat_arena_next : armIsa.Hints := _decH #[
   "Q3011020304120512020304160307220613072206170203030303300130011319113101002917013201005",
-  "563646H6B51cWZWaYe50XWmWemWW00meeafWY00mYWXWWee00d+k/dltiYfV0000000"]
+  "563646H6B51cWZWaYe50XWmWemWW00meeafWY00mYWXWaee00d+k/dltiYfV0000000"]
 @[expose] def ext_kissat_arena_next : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_allocate_clause : armIsa.Hints := _decH #[

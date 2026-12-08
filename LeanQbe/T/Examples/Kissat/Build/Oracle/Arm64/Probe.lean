@@ -3,7 +3,7 @@ module
 public import LeanQbe.T.Main
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
-public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS78
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS73
 
 set_option autoImplicit false
 
@@ -78,27 +78,27 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "WeWWWamXaWWWnWWWWWWWWWWWWWWWWWWaWaXWWWWWWWWWWWWWWWWWWYWYWmWWWWWWaXWWWWmWWWWWWWWWWWWWWa",
   "mWWWWWWWWWWWWWWWWWWeWWWWWWWWWWWWWWWWaWYWWWWWWWWWWWWW00eaeeeWWeWWWmWmaWWWYeWoXWWeWWWYWq",
   "WWaWWeefXWWWYWYWnWWWWXWbWWXWWYYWoWXWXWeWWWWWWYemWaWfeWeWWaWeaWWWamYeaaoWWYWWeWaefXWWYW",
-  "aYfaWWaWWmWemfWXWYXXWWaWWWWWWWmaY40XmcWWYWWWWWWWWWWWWXWWWWWcWWWWWWWWWWdWWWWWWWeWWWWWaW",
-  "WWWWWWWWWWWWWWYYWWWWWWWWWWWXmcWWaWWWWWWWWXWWWWcWWWWWWWWWWWWWYWWWWYWWWWWWWYYWWWWdWWWWWW",
-  "00Z/////ltlll//k//+/+/p///xf+xz//l///x+ty/t//lljz///x/x+z////z/r/dz//xx+x/z/z/l//////v",
-  "kf/r/bl/k//t/lp///spxltsx//xy/l/tljz//x/txjt//tv+//k/j/z/xzyf/t//////+/txN0aWWWWWWWWWW",
-  "WWWWeWWWWWWWWWWWWWWWWWaWWWWWWWWmWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWXWWWW",
-  "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWmWmWWWWW005B0894ABCDEF200"]
-  { h with crossData := CrossOracleS78.cd_arm_kissat_probe }
+  "aYfaWWaWWmWemfWXWYXXWWaWWWWWWWmaY40oWWWWXmcWWYWWWWWWWWWWWWXWWWWWcWWWWWWWWWWdWWWWWWWeWW",
+  "WWWaWWWWWWWWWWWWWWWYoWmWWWWYeWWWXmcWWaWWWWWWWWXWWWWcWWWWWWWWWWWWWYWWWWYWWWWWWWYoWWWWdW",
+  "WWWWW00Z/////ltlll//k//+/+/p///xf+xz//l///x+ty/t//lljz///x/x+z////z/r/dz//xx+x/z/z/l//",
+  "////vkf/r/bl/k//t/lp///spxltsx//xy/l/tljz//x/txjt//tv+//k/j/z/xzyf/t//////+/txN0aWWWWW",
+  "WWWWWWWWWeWWWWWWWWWWWWWWWWWaWWWWWWWWmWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+  "XWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWmWmWWWWW005B0894ABCDEF200"]
+  { h with crossData := CrossOracleS73.cd_arm_kissat_probe }
 @[expose] def ext_kissat_probe : List (SigEntry × Nat) :=
-  [(("kissat_flush_trail", [i64], [i64]), 960),
+  [(("kissat_flush_trail", [i64], [i64]), 944),
    (("kissat_probe_delta_ticks", [i64, .bool], [i64]), 16),
    (("kissat_tiers_init", [i64], []), 0),
-   (("kissat_enter_dense_mode_opts", [i64, .bool, .bool], [.bool]), 1056),
+   (("kissat_enter_dense_mode_opts", [i64, .bool, .bool], [.bool]), 1040),
    (("kissat_set_watermark", [i64, i64, i64], []), 32),
-   (("kissat_congruence", [i64, i64], [i64]), 1072),
-   (("kissat_resume_sparse_nosort", [i64], [i64]), 976),
-   (("kissat_substitute", [i64], [i64]), 1200),
-   (("kissat_binary_clauses_backbone", [i64, i64], [i64]), 1056),
-   (("kissat_vivify", [i64], [i64]), 1104),
+   (("kissat_congruence", [i64, i64], [i64]), 1056),
+   (("kissat_resume_sparse_nosort", [i64], [i64]), 960),
+   (("kissat_substitute", [i64], [i64]), 1184),
+   (("kissat_binary_clauses_backbone", [i64, i64], [i64]), 1040),
+   (("kissat_vivify", [i64], [i64]), 1088),
    (("kissat_sweep", [i64, i64, i64], [i64]), 944),
-   (("kissat_transitive_reduction", [i64, i64], [i64]), 1040),
-   (("kissat_factor", [i64, i64], [i64]), 736),
+   (("kissat_transitive_reduction", [i64, i64], [i64]), 1024),
+   (("kissat_factor", [i64, i64], [i64]), 720),
    (("kissat_classify", [i64], []), 0),
    (("kissat_nlogpown", [i64, i64], [i64]), 128),
    (("f64u_mul", [i64, i64], [i64]), 80),
@@ -109,17 +109,17 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
 
 @[expose] def ext : List (SigEntry × Nat) :=
   [(("kissat_tiers_init", [i64], []), 0),
-   (("kissat_flush_trail", [i64], [i64]), 960),
-   (("kissat_enter_dense_mode_opts", [i64, .bool, .bool], [.bool]), 1056),
+   (("kissat_flush_trail", [i64], [i64]), 944),
+   (("kissat_enter_dense_mode_opts", [i64, .bool, .bool], [.bool]), 1040),
    (("kissat_set_watermark", [i64, i64, i64], []), 32),
-   (("kissat_congruence", [i64, i64], [i64]), 1072),
-   (("kissat_resume_sparse_nosort", [i64], [i64]), 976),
-   (("kissat_substitute", [i64], [i64]), 1200),
-   (("kissat_binary_clauses_backbone", [i64, i64], [i64]), 1056),
-   (("kissat_vivify", [i64], [i64]), 1104),
+   (("kissat_congruence", [i64, i64], [i64]), 1056),
+   (("kissat_resume_sparse_nosort", [i64], [i64]), 960),
+   (("kissat_substitute", [i64], [i64]), 1184),
+   (("kissat_binary_clauses_backbone", [i64, i64], [i64]), 1040),
+   (("kissat_vivify", [i64], [i64]), 1088),
    (("kissat_sweep", [i64, i64, i64], [i64]), 944),
-   (("kissat_transitive_reduction", [i64, i64], [i64]), 1040),
-   (("kissat_factor", [i64, i64], [i64]), 736),
+   (("kissat_transitive_reduction", [i64, i64], [i64]), 1024),
+   (("kissat_factor", [i64, i64], [i64]), 720),
    (("kissat_classify", [i64], []), 0),
    (("kissat_nlogpown", [i64, i64], [i64]), 128),
    (("f64u_mul", [i64, i64], [i64]), 80),

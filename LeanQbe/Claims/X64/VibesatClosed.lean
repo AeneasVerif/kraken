@@ -77,7 +77,7 @@ public theorem vibesat_x64_closed_linked_fnSpec {maxBG : Nat} {cfg : WNormConfig
   LeanQbe.T.Examples.Vibesat.Link.Amd64.vibesat_x64_closed_linked_fnSpec hdec haux hsub hacyc
     hext hexits hwf hnm hmem hty hfEntry guestCert hble hsmall hndG hokG hdisj
 
-/-- End-to-end SysV x86-64 UNSAT soundness + callee-saved/heap framing (`1864` B stack) over any
+/-- End-to-end SysV x86-64 UNSAT soundness + callee-saved/heap framing (`1816` B stack) over any
 disjoint DIMACS buffer, workspace, and validated acyclic Wasm `XorGauss` guest. -/
 public theorem vibesat_x64_solve_bytes_unsat {maxBG : Nat} {cfg : WNormConfig} {bs : ByteArray}
     {wm : WModule} {qm topoMod : Module}

@@ -1156,7 +1156,6 @@ public import LeanQbe.T.Examples.Kissat.Build.Amd64.Factor.KissatFactorConnectCl
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Factor.KissatFactorFilterRow
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Factor.KissatFactorScanCandidates
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Factor.KissatFactorTryLiteral
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Factor.KissatFactorUpdateLiteral
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Float64
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Float64.F64uDiv
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Float64.F64uInvU64
@@ -1181,16 +1180,16 @@ public import LeanQbe.T.Examples.Kissat.Build.Amd64.Internal.KissatZeroTablesPar
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenAddClause
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenAnalyze
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenAnalyzeClause
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenAssign
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenComputeFailingCid
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenFlipLiteral
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenInit
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenPropagate
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenRecordInconsistentCid
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenSaveCoreToTop
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenSolve
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Learn
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Learn.KissatEagerlySubsumeLastLearned
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Learn.KissatLearnClause
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Limits
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Limits.KissatModeStateInit
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Limits.KissatScaleDeltaProbe
@@ -1242,7 +1241,6 @@ public import LeanQbe.T.Examples.Kissat.Build.Amd64.Transitive
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Transitive.KissatTransitiveReduceLiteral
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Transitive.KissatTransitiveSortCandidates
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatRecomputeAndPromote
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivify
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyClause
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyCollect
@@ -1255,6 +1253,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifySimplify
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifySortByCounts
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifySortSchedule
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifySortSift
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyTier
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Walk
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Walk.KissatRephase
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Walk.KissatWalkCollectClauses
