@@ -523,15 +523,19 @@ def render_stage_emit_p64_lean(
     if "LRAT" in suites:
         imports += ["import LeanQbe.T.Examples.LratBytes.Spec.Lib.Module"]
     if "BigNum" in suites:
-        imports += ["import LeanQbe.T.LeanLCNF.LcnfC0Full"]
+        imports += ["import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass"]
     if "Arisca" in suites:
-        imports += ["import LeanQbe.T.Examples.FastInterp.AriscaFi"]
+        imports += [
+            "import LeanQbe.T.Examples.FastInterp.AriscaFi",
+            "import LeanQbe.T.Examples.FastInterp.SolverFiPrepass",
+        ]
     if "Bitblast" in suites:
         imports += [
             "import LeanQbe.T.Examples.Bitblast.Src.Full",
             "import LeanQbe.T.Examples.FastInterp.BvFi",
             "import LeanQbe.T.Examples.Kissat.Src.Full",
             "import LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan",
+            "import LeanQbe.T.Examples.FastInterp.SolverFiPrepass",
         ]
     if "Cec" in suites:
         imports += [
@@ -540,26 +544,11 @@ def render_stage_emit_p64_lean(
         ]
     if "Kissat" in suites:
         imports += [
-            "import LeanQbe.T.Examples.Kissat.Src.Full",
-            "import LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan",
             "import LeanQbe.T.Examples.FastInterp.KissatFi",
+            "import LeanQbe.T.Examples.FastInterp.KissatFiPrepass",
         ]
 
-    wrappers: list[str] = ["""
-def dedupPlanSyms : List Sym → List Sym → List Sym
-  | seen, [] => seen.reverse
-  | seen, x :: xs => if seen.contains x then dedupPlanSyms seen xs else dedupPlanSyms (x :: seen) xs
-
-def extraTargetsForSym (extra : InlPlan) (caller : Sym) : List Sym :=
-  extra.foldl (fun acc (k, cs) => if k == caller then acc ++ cs else acc) []
-
-def mergePlan (base extra : InlPlan) : InlPlan :=
-  let baseSyms := base.map Prod.fst
-  let mergedBase := base.map fun (caller, cs) =>
-    (caller, dedupPlanSyms [] (cs ++ extraTargetsForSym extra caller))
-  let newCallers := dedupPlanSyms [] ((extra.map Prod.fst).filter fun k => !baseSyms.contains k)
-  mergedBase ++ newCallers.map fun k => (k, dedupPlanSyms [] (extraTargetsForSym extra k))
-"""]
+    wrappers: list[str] = []
     emit_calls: list[str] = []
     bdir_esc = str(bytecode_dir).replace("\\", "\\\\").replace('"', '\\"')
     meta_esc = str(meta_json_path).replace("\\", "\\\\").replace('"', '\\"')
@@ -714,143 +703,18 @@ def stageUfMod : Module :=
         )
 
     if "BigNum" in suites:
-        wrappers.append("""
-def stageBignumFiFn : Fn :=
-  tqbe $bignum_fi(%p1:l, %len1:l, %p2:l, %len2:l, %po:l, %n:l) -> l {
-    %short =b cultl %len1, 16
-    jnz %short, { ret 0 }, {
-      %b1 =l sub %len1, 16
-      %m1 =l and %b1, 7
-      %bad1 =b cnel %m1, 0
-      jnz %bad1, { ret 0 }, {
-        %m2 =l and %len2, 7
-        %bad2 =b cnel %m2, 0
-        jnz %bad2, { ret 0 }, {
-          %po63 =l add %po, 63
-          %w =l and %po63, 18446744073709551552
-          %pad =l sub %w, %po
-          %badn =b cultl %n, %pad
-          jnz %badn, { ret 0 }, {
-            %avail =l sub %n, %pad
-            %cap =l shr %avail, 3
-            %na =l shr %b1, 3
-            %nb =l shr %len2, 3
-            %a =l add %p1, 16
-            %op =l load %p1
-            %isMul =b ceql %op, 0
-            jnz %isMul, {
-              %need =l add %na, %nb
-              %badOut =b cultl %cap, %need
-              jnz %badOut, { ret 0 }, {
-                %tn =l call $bn_mul(%a, %na, %p2, %nb, %w)
-                ret %tn
-              }
-            }, {
-              %isAdd =b ceql %op, 1
-              jnz %isAdd, {
-                %na1 =l add %na, 1
-                %badA =b cultl %cap, %na1
-                jnz %badA, { ret 0 }, {
-                  %nb1 =l add %nb, 1
-                  %badB =b cultl %cap, %nb1
-                  jnz %badB, { ret 0 }, {
-                    %tn =l call $bn_add(%a, %na, %p2, %nb, %w)
-                    ret %tn
-                  }
-                }
-              }, {
-                %isDiv =b ceql %op, 2
-                jnz %isDiv, {
-                  %za =b ceql %na, 0
-                  jnz %za, { ret 0 }, {
-                    %zb =b ceql %nb, 0
-                    jnz %zb, { ret 0 }, {
-                      %need =l add %na, %nb
-                      %badOut =b cultl %cap, %need
-                      jnz %badOut, { ret 0 }, {
-                        %nb1 =l sub %nb, 1
-                        %offB =l shl %nb1, 3
-                        %topPtr =l add %p2, %offB
-                        %topB =l load %topPtr
-                        %zeroTop =b ceql %topB, 0
-                        jnz %zeroTop, { ret 0 }, {
-                          %qOff =l shl %na, 3
-                          %rPtr =l add %w, %qOff
-                          call $bn_divmod(%a, %na, %p2, %nb, %w, %rPtr)
-                          ret 1
-                        }
-                      }
-                    }
-                  }
-                }, {
-                  ret 0
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-
-def stageBignumFiMod : Module :=
-  { fns := LeanQbe.T.LeanLCNF.rtC0CoreMod.fns ++ [stageBignumFiFn]
-    externs := []
-    exits := LeanQbe.T.LeanLCNF.rtC0CoreMod.exits }
-
-def stageBignumFiPlan : InlPlan :=
-  [ ("bn_nat_from_limbs", ["bn_trim", "bn_copy"])
-  , ("bn_int_from_limbs", ["bn_trim", "bn_copy"])
-  , ("bn_load_nat", ["bn_copy"])
-  , ("bn_load_int", ["bn_copy"])
-  , ("bn_cmp", ["bn_trim", "bn_cmp_fixed"])
-  , ("bn_add", ["bn_trim"])
-  , ("bn_add_one", ["bn_trim"])
-  , ("bn_sub", ["bn_trim"])
-  , ("bn_sub_one", ["bn_trim"])
-  , ("bn_mul", ["bn_zero", "bn_trim"])
-  , ("bn_bitwise", ["bn_trim"])
-  , ("bn_shl", ["bn_zero", "bn_copy", "bn_trim"])
-  , ("bn_shr", ["bn_copy", "bn_trim"])
-  , ("bn_divmod", ["bn_zero", "bn_cmp_fixed"])
-  , ("bn_nat_pow", ["bn_nat_len", "bn_copy"])
-  , ("bn_nat_gcd", ["bn_nat_len", "bn_require_scratch", "bn_copy", "bn_trim"])
-  , ("lcnf_nat_arith", ["bn_nat_len", "bn_require_scratch"])
-  , ("lcnf_nat_bits", ["bn_trim", "bn_nat_len", "bn_require_scratch"])
-  , ("lcnf_int_conv", ["bn_nat_len", "bn_require_scratch", "bn_int_len"])
-  , ("lcnf_int_addsub_cmp", ["bn_int_len", "bn_require_scratch"])
-  , ("lcnf_int_muldiv", ["bn_int_len", "bn_require_scratch", "bn_copy", "bn_trim"])
-  ]
-""")
         emit_calls.append(
             f'  rows := rows.push (← emitOne "bignum" '
-            f'(fiPrepassPar stageBignumFiPlan stageBignumFiMod) '
+            f'(fiPrepassPar LeanQbe.T.Examples.FastInterp.bignumFiPlan '
+            f'LeanQbe.T.Examples.FastInterp.bignumFiMod) '
             f'"bignum_fi" "{bdir_esc}/bignum.p64")'
         )
 
     if "Arisca" in suites:
-        wrappers.append("""
-def stageAriscaExtraPlan : InlPlan :=
-  [ ("ar_parse_art_header_and_tables", ["ar_next_word"])
-  , ("ar_sort_combine", ["ar_mcmp"])
-  , ("ar_gallop", ["ar_mcmp"])
-  , ("ar_merge_products", ["ar_gallop", "ar_mcmp"])
-  , ("ar_apply", ["ar_cmul", "ar_munion", "ar_mvanish"])
-  , ("ar_build_R", ["ar_mcmp"])
-  , ("ar_dmul", ["ar_dzero"])
-  , ("ar_dcanon", ["ar_mcmp"])
-  , ("ar_install_rule", ["ar_mvanish"])
-  , ("ar_do_gate", ["ar_next_word", "ar_dmul"])
-  , ("ar_do_cone", ["ar_next_word"])
-  , ("arisca_check_aig", ["ar_next_word"])
-  ]
-
-def stageAriscaMod : Module :=
-  let m0 := LeanQbe.T.Examples.FastInterp.ariscaFiMod
-  fiPrepassPar (mergePlan (policyToInlPlan (InlinePolicy.const 40) m0) stageAriscaExtraPlan) m0
-""")
         emit_calls.append(
-            f'  rows := rows.push (← emitOne "arisca" stageAriscaMod '
+            f'  rows := rows.push (← emitOne "arisca" '
+            f'(fiPrepassPar LeanQbe.T.Examples.FastInterp.ariscaFiPlan '
+            f'LeanQbe.T.Examples.FastInterp.ariscaFiMod) '
             f'"arisca_check_fi" "{bdir_esc}/arisca.p64")'
         )
 
@@ -865,7 +729,7 @@ def stageBvMod : Module :=
     exits := []
   }
   let m0 := LeanQbe.T.Examples.FastInterp.bvFiModOf kb
-  let plan := mergePlan (policyToInlPlan (InlinePolicy.const 40) m0)
+  let plan := LeanQbe.T.Examples.FastInterp.mergeInlPlan (policyToInlPlan (InlinePolicy.const 40) m0)
     [("bv_dimacs_write", ["bv_write_lit"])]
   fiPrepassPar plan m0
 """)
@@ -886,28 +750,10 @@ def stageCecMod : Module :=
         )
 
     if "Kissat" in suites:
-        wrappers.append("""
-def stageKissatExtraPlan : InlPlan :=
-  [ ("kitten_add_clause", ["kitten_watch_clause"])
-  , ("kitten_propagate", ["kitten_assign"])
-  , ("kitten_analyze", ["kitten_move_to_front", "kitten_analyze_clause"])
-  , ("kitten_solve", ["kitten_propagate", "kitten_analyze", "kitten_assign", "kitten_backtrack"])
-  , ("kissat_new_clause", ["kissat_push_watch"])
-  , ("kissat_parse_clause", ["kissat_next_lit"])
-  , ("kissat_minimize_literal", ["kissat_minimize_mark"])
-  , ("kissat_shrink_lower_literal", ["kissat_minimize_mark"])
-  , ("kissat_shrink_block", ["kissat_minimize_mark", "kissat_shrink_lower_literal"])
-  , ("kissat_shrink_and_minimize_impl", ["kissat_minimize_mark"])
-  ]
-
-def stageKissatMod : Module :=
-  let m0 := LeanQbe.T.Examples.FastInterp.kissatFiModOfMod
-    LeanQbe.T.Examples.Kissat.Src.Full.kissatModule
-  let plan := mergePlan LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan.fullPlan stageKissatExtraPlan
-  fiPrepassPar plan m0
-""")
         emit_calls.append(
-            f'  rows := rows.push (← emitOne "kissat" stageKissatMod '
+            f'  rows := rows.push (← emitOne "kissat" '
+            f'(fiPrepassPar LeanQbe.T.Examples.FastInterp.kissatFiPlan '
+            f'LeanQbe.T.Examples.FastInterp.kissatFiMod) '
             f'"kissat_solve_fi" "{bdir_esc}/kissat.p64")'
         )
 
@@ -1087,18 +933,21 @@ def ensure_fi_artifacts(root: pathlib.Path, arches: list[str], suites: list[str]
     if "UnionFind" in suites:
         need_mods += ["LeanQbe.T.Examples.UnionFindProg"]
     if "BigNum" in suites:
-        need_mods += ["LeanQbe.T.LeanLCNF.LcnfC0Full"]
+        need_mods += ["LeanQbe.T.LeanLCNF.LcnfC0Full", "LeanQbe.T.Examples.FastInterp.BigNumFiPrepass"]
     if "Arisca" in suites:
-        need_mods += ["LeanQbe.T.Examples.Arisca.Src.Module", "LeanQbe.T.Examples.FastInterp.AriscaFi"]
+        need_mods += ["LeanQbe.T.Examples.Arisca.Src.Module", "LeanQbe.T.Examples.FastInterp.AriscaFi",
+                      "LeanQbe.T.Examples.FastInterp.SolverFiPrepass"]
     if "Bitblast" in suites:
         need_mods += ["LeanQbe.T.Examples.Bitblast.Src.Full", "LeanQbe.T.Examples.FastInterp.BvFi",
-                      "LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan"]
+                      "LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan",
+                      "LeanQbe.T.Examples.FastInterp.SolverFiPrepass"]
     if "Cec" in suites:
         need_mods += ["LeanQbe.T.Examples.Cec.Src.Module", "LeanQbe.T.Examples.FastInterp.CecFi",
                       "LeanQbe.T.Examples.Cec.KissatLinkMod"]
     if "Kissat" in suites:
         need_mods += ["LeanQbe.T.Examples.Kissat.Src.Full", "LeanQbe.T.Examples.Kissat.Src.InlPolicy",
-                      "LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan"]
+                      "LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan",
+                      "LeanQbe.T.Examples.FastInterp.KissatFiPrepass"]
 
     unique_mods = list(dict.fromkeys(need_mods))
     subprocess.run(["bash", str(root / "scripts/beam_bounded.sh"), "stop"],
