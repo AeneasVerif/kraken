@@ -32,7 +32,7 @@ private theorem emitPopcnt_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
     (w : WValTy) (x : Arg Val w.toTy) (k : Arg Val w.toTy → Expr Val Cont rs)
     (hk : ∀ y, wp Γ Q X (k y) m) : wp Γ Q X (emitPopcnt w x k) m := by
   cases w <;> (
-    simp only [emitPopcnt, emitPopcntCore]
+    dsimp only [emitPopcnt, emitPopcntCore]
     repeat refine wp_let_bits2 (fun _ _ _ h => h _) fun _ => ?_
     exact hk _)
 
@@ -46,7 +46,7 @@ theorem emitUnOp_wp {Γ : Env} {X : XPost} {hasMem : Bool}
     (hk : ∀ y, wp Γ (WasmPost hasMem vmCtx memBase memLen0 memCap fuel0 retTys R) X (k y) mem) :
     wp Γ (WasmPost hasMem vmCtx memBase memLen0 memCap fuel0 retTys R) X
       (emitUnOp retTys fuel w op x k) mem := by
-  cases w <;> cases op <;> simp only [emitUnOp] <;> first
+  cases w <;> cases op <;> dsimp only [emitUnOp] <;> first
   | exact emitPopcnt_wp _ x k hk
   | exact wp_mkTrapExpr retTys 1#32 (Or.inr (Or.inl rfl)) hf hlen0 hm
   | ((repeat' wasm_wp_let); exact hk _)
@@ -97,13 +97,13 @@ theorem emitBinOp_wp {Γ : Env} {X : XPost} {hasMem : Bool}
     (hk : ∀ y, wp Γ (WasmPost hasMem vmCtx memBase memLen0 memCap fuel0 retTys R) X (k y) mem) :
     wp Γ (WasmPost hasMem vmCtx memBase memLen0 memCap fuel0 retTys R) X
       (emitBinOp retTys fuel w op a b k) mem := by
-  cases op <;> cases w <;> simp only [emitBinOp] <;> first
+  cases op <;> cases w <;> dsimp only [emitBinOp] <;> first
   | (wasm_wp_let; exact hk _)
   | exact emitDivRemCore_wp hf hlen0 hm _ _ _ false false _ (fun x y _ hz _ hQ => by
-      simp only [OpCode.wp]; exact ⟨by simpa [BitVec.toNat_eq] using of_decide_eq_false hz, hQ _⟩)
+      dsimp only [OpCode.wp]; exact ⟨by simpa [BitVec.toNat_eq] using of_decide_eq_false hz, hQ _⟩)
       a b k hk
   | exact emitDivRemCore_wp hf hlen0 hm _ _ _ true _ _ (fun x y _ hz hs hQ => by
-      simp only [OpCode.wp]; exact ⟨sdivDefined_of_guards rfl rfl hz (hs rfl), hQ _⟩) a b k hk
+      dsimp only [OpCode.wp]; exact ⟨sdivDefined_of_guards rfl rfl hz (hs rfl), hQ _⟩) a b k hk
 
 theorem emitLoadCast_wp {Γ : Env} {X : XPost} {hasMem : Bool}
     {vmCtx memBase memLen0 curLen memCap fuel0 : BitVec 64} {retTys : List WValTy}
@@ -116,7 +116,7 @@ theorem emitLoadCast_wp {Γ : Env} {X : XPost} {hasMem : Bool}
     wp Γ (WasmPost hasMem vmCtx memBase memLen0 memCap fuel0 retTys R) X
       (emitLoadCast (mkTrapExpr retTys 1#32 fuel) resTy width signed raw k) mem := by
   have htrap := wp_mkTrapExpr (Γ := Γ) (X := X) retTys 1#32 (Or.inr (Or.inl rfl)) hf hlen0 hm
-  cases resTy <;> cases width <;> cases signed <;> simp only [emitLoadCast] <;>
+  cases resTy <;> cases width <;> cases signed <;> dsimp only [emitLoadCast] <;>
     first | exact htrap | exact hk _ | (wasm_wp_let; exact hk _)
 
 theorem emitStoreCast_wp {Γ : Env} {X : XPost} {hasMem : Bool}
@@ -130,28 +130,28 @@ theorem emitStoreCast_wp {Γ : Env} {X : XPost} {hasMem : Bool}
     wp Γ (WasmPost hasMem vmCtx memBase memLen0 memCap fuel0 retTys R) X
       (emitStoreCast (mkTrapExpr retTys 1#32 fuel) srcTy width v k) mem := by
   have htrap := wp_mkTrapExpr (Γ := Γ) (X := X) retTys 1#32 (Or.inr (Or.inl rfl)) hf hlen0 hm
-  cases srcTy <;> cases width <;> simp only [emitStoreCast] <;>
+  cases srcTy <;> cases width <;> dsimp only [emitStoreCast] <;>
     first | exact htrap | exact hk _ | (wasm_wp_let; exact hk _)
 
 private theorem emitEqzFlag_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (w : WValTy) (x : Arg Val w.toTy) (k : Arg Val .bool → Expr Val Cont rs)
     (hk : ∀ y, wp Γ Q X (k y) m) : wp Γ Q X (emitEqzFlag w x k) m := by
-  cases w <;> simp only [emitEqzFlag] <;> (repeat' wasm_wp_let) <;> exact hk _
+  cases w <;> dsimp only [emitEqzFlag] <;> (repeat' wasm_wp_let) <;> exact hk _
 
 theorem emitEqz_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (w : WValTy) (x : Arg Val w.toTy) (k : Arg Val T.i32 → Expr Val Cont rs)
     (hk : ∀ y, wp Γ Q X (k y) m) : wp Γ Q X (emitEqz w x k) m := by
-  cases w <;> simp only [emitEqz] <;> (repeat' wasm_wp_let) <;> exact hk _
+  cases w <;> dsimp only [emitEqz] <;> (repeat' wasm_wp_let) <;> exact hk _
 
 private theorem emitRelOpFlag_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (w : WValTy) (op : WRelOp) (a b : Arg Val w.toTy) (k : Arg Val .bool → Expr Val Cont rs)
     (hk : ∀ y, wp Γ Q X (k y) m) : wp Γ Q X (emitRelOpFlag w op a b k) m := by
-  cases w <;> simp only [emitRelOpFlag] <;> (repeat' wasm_wp_let) <;> exact hk _
+  cases w <;> dsimp only [emitRelOpFlag] <;> (repeat' wasm_wp_let) <;> exact hk _
 
 theorem emitRelOp_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (w : WValTy) (op : WRelOp) (a b : Arg Val w.toTy) (k : Arg Val T.i32 → Expr Val Cont rs)
     (hk : ∀ y, wp Γ Q X (k y) m) : wp Γ Q X (emitRelOp w op a b k) m := by
-  cases w <;> simp only [emitRelOp] <;> (repeat' wasm_wp_let) <;> exact hk _
+  cases w <;> dsimp only [emitRelOp] <;> (repeat' wasm_wp_let) <;> exact hk _
 
 theorem orCmpFlag_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {trap : Expr Val Cont rs} (htrap : wp Γ Q X trap m) (stk : List (SVal Val))
@@ -165,7 +165,7 @@ theorem orCmpFlag_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Me
     cases s with
     | nil => cases w <;> cases hp
     | cons v tl =>
-      cases w <;> cases v <;> simp only [popExpectS] at hp
+      cases w <;> cases v <;> dsimp only [popExpectS] at hp
       · injection hp with hp'; cases hp'; exact List.mem_cons_of_mem _ hx
       · cases hp
       · cases hp
@@ -175,13 +175,13 @@ theorem orCmpFlag_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Me
     cases stk with
     | nil => cases w <;> exact htrap
     | cons x r =>
-      cases w <;> cases x <;> simp only [orCmpFlag]
+      cases w <;> cases x <;> dsimp only [orCmpFlag]
       · exact emitEqzFlag_wp _ _ _ fun b => hk b r (fun _ h => List.mem_cons_of_mem _ h)
       · exact htrap
       · exact htrap
       · exact emitEqzFlag_wp _ _ _ fun b => hk b r (fun _ h => List.mem_cons_of_mem _ h)
   | relop w op =>
-    simp only [orCmpFlag]
+    dsimp only [orCmpFlag]
     cases hp1 : popExpectS w stk with
     | none => exact htrap
     | some p1 =>
@@ -264,7 +264,7 @@ theorem StkOriginOk.of_popExpectS {locTys : List WValTy}
   cases s with
   | nil => cases t <;> cases hp
   | cons v tl =>
-    cases t <;> cases v <;> simp only [popExpectS] at hp
+    cases t <;> cases v <;> dsimp only [popExpectS] at hp
     · injection hp with hp'; cases hp'; exact h.sub fun _ hx => List.mem_cons_of_mem _ hx
     · cases hp
     · cases hp
@@ -275,7 +275,7 @@ theorem StkOriginOk.of_pop32 {locTys : List WValTy}
     {a : Arg Val T.i32} (hp : pop32 s = some (a, r)) (h : StkOriginOk locTys locs s) :
     StkOriginOk locTys locs r := by
   cases s with | nil => cases hp | cons v tl =>
-  cases v <;> simp only [pop32] at hp
+  cases v <;> dsimp only [pop32] at hp
   · cases hp; exact h.sub fun _ hx => List.mem_cons_of_mem _ hx
   · cases hp
 
@@ -284,7 +284,7 @@ theorem StkOriginOk.of_pop64 {locTys : List WValTy}
     {a : Arg Val T.i64} (hp : pop64 s = some (a, r)) (h : StkOriginOk locTys locs s) :
     StkOriginOk locTys locs r := by
   cases s with | nil => cases hp | cons v tl =>
-  cases v <;> simp only [pop64] at hp
+  cases v <;> dsimp only [pop64] at hp
   · cases hp
   · cases hp; exact h.sub fun _ hx => List.mem_cons_of_mem _ hx
 
@@ -297,7 +297,8 @@ theorem StkOriginOk.of_pop32WithOrigin {locTys : List WValTy}
   cases s with | nil => cases hp | cons v tl =>
   cases v with
   | i32 x o =>
-    simp only [pop32WithOrigin, Option.some.injEq, Prod.mk.injEq] at hp
+    dsimp only [pop32WithOrigin] at hp
+    simp only [Option.some.injEq, Prod.mk.injEq] at hp
     rcases hp with ⟨rfl, rfl, rfl⟩
     refine ⟨fun i hi => ?_, h.sub fun _ hx => List.mem_cons_of_mem _ hx⟩
     subst hi; exact h _ List.mem_cons_self
@@ -309,7 +310,7 @@ theorem StkOriginOk.of_popArgsAux {locTys : List WValTy}
       popArgsAux ts s = some (args, r) → StkOriginOk locTys locs s → StkOriginOk locTys locs r
   | [], _, _, _, hp, h => by cases hp; exact h
   | t :: ts, _, _, _, hp, h => by
-    simp only [popArgsAux] at hp
+    dsimp only [popArgsAux] at hp
     peel1 hp => p1 hp1; peel1 hp => p2 hp2
     simp only [Option.some.injEq, Prod.mk.injEq] at hp; rcases hp with ⟨_, rfl⟩
     exact StkOriginOk.of_popExpectS hp2 (StkOriginOk.of_popArgsAux ts hp1 h)
@@ -322,7 +323,7 @@ theorem getLocalWithOrigin_val_ok :
       | _ => True
   | [], (), _, _, _, h => by cases h
   | t :: _, (_, _), _, 0, _, h => by
-    cases t <;> simp only [getLocalWithOrigin, Option.some.injEq] at h <;> subst h
+    cases t <;> (dsimp only [getLocalWithOrigin] at h; simp only [Option.some.injEq] at h; subst h)
     · exact ⟨rfl, rfl⟩
     · exact trivial
   | _ :: ts, (_, as), orig, idx + 1, _, h => getLocalWithOrigin_val_ok ts as orig idx h
@@ -335,7 +336,7 @@ private theorem setLocal_getLocalVal32_ne :
   | [], (), _, _, _, _, h, _ => by cases h
   | _ :: _, (_, _), _, 0, 0, _, _, hne => absurd rfl hne
   | t :: _, (_, _), _, 0, _ + 1, v, h, _ => by
-    cases t <;> cases v <;> simp only [setLocal] at h <;> cases h <;> rfl
+    cases t <;> cases v <;> dsimp only [setLocal] at h <;> cases h <;> rfl
   | t :: ts, (_, as), _, idx + 1, 0, v, h, _ => by
     simp only [setLocal] at h; peel1 h => as' hs; rcases h with ⟨rfl⟩; cases t <;> rfl
   | _ :: ts, (_, as), _, idx + 1, j + 1, v, h, hne => by
@@ -555,7 +556,7 @@ private theorem scanFutureMaxEnd_bounds (locTys : List WValTy) (target : BndTarg
         scanFutureMaxEnd locTys target budget astk' rest cm' ≤ 2 ^ 32 + 8 :=
       let ⟨ha, hb⟩ := scanFutureMaxEnd_bounds locTys target budget astk' rest cm' h2
       ⟨Nat.le_trans h1 ha, hb⟩
-    cases instr <;> simp only [scanFutureMaxEnd] <;>
+    cases instr <;> dsimp only [scanFutureMaxEnd] <;>
       repeat' first
       | exact ⟨Nat.le_refl _, hle⟩
       | exact hstep (Nat.le_refl _) hle

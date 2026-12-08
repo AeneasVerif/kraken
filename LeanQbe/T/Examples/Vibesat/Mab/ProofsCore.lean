@@ -467,8 +467,9 @@ private theorem ucb1_phase2_wp {Γ : Env}
                   logBv.toNat (rews[k.toNat]'hk_rl / puls[k.toNat]'hk_pl).toNat sqNat expl.toNat
                   hlog_nat (by rw [BitVec.toNat_udiv, hrm_k, hpm_k])
                   (by rw [hpm_k]; exact hsq_eq) ‹_›
-                simp only [wp, Op.wp, OpCode.wp, liftCmp, lift1, lift2, vals, Arg.val,
-                  CmpOp.evalBits, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
+                dsimp only [wp, Op.wp, OpCode.wp, liftCmp, lift1, lift2, vals, Arg.val,
+                  CmpOp.evalBits, Ty.hasFloat]
+                simp only [Bool.false_eq_true, ↓reduceIte]
                 refine ⟨fun hgt => hJsc _ ?_, fun hle => hJsc _ ?_⟩
                 · simp only [BitVec.ult, decide_eq_true_eq] at hgt
                   exact ucb1_sat_hi hsc_def hgt

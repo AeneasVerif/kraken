@@ -257,7 +257,7 @@ private theorem ae_shell_sort_body_wp {Γ : Env} {hp : BitVec 64} {h : FullHdr} 
   have hs := ae_shell_sort_wp hwb husz_cv htl hmclrl hnc_pos hnc_le hca1 hm1 hk
   dsimp only [aeShellSortExpr, aeL2] at hs
   rw [wp_let_mk2] at hs
-  simp only [OpCode.wp, Arg.val] at hs
+  dsimp only [OpCode.wp, Arg.val] at hs
   exact hs.2
 
 private def aeCleanAndRetExpr {V : Ty → Type} {L : List Ty → Type}
