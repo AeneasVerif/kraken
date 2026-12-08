@@ -621,6 +621,7 @@ private def unrollLocalIVecsInUnit (sym : SymbolTable) (unit : CppUnit) :
 
 private structure MonoState where
   sym : SymbolTable
+  rawClasses : Std.HashMap String ClassDecl := {}
   reg : BoringRegistry := {}
   synthOrder : List String := []
   synthClasses : Std.HashMap String ClassDecl := {}
@@ -640,16 +641,121 @@ private def c0HeapArgExpr (sym : SymbolTable) (fnName : String) (voidPtrExpr : C
     else .reinterpretCast pty voidPtrExpr
   | none => voidPtrExpr
 
-private def elemHasDestroy? (sym : SymbolTable) (elem : QualType) : Option String :=
-  match classNameOfQualType? sym elem with
-  | some cls =>
-    match sym.classes.get? cls with
-    | some ci => if ci.hasUserDtor || ci.hasSubobjDtor then some cls else none
-    | none => none
+private def classNameInMono? (st : MonoState) (qt : QualType) : Option String :=
+  match qt.ty with
+  | .structTag [nm] _ | .unionTag [nm] _ | .named [nm] _ =>
+    if st.sym.classes.contains nm || st.synthClasses.contains nm || st.rawClasses.contains nm then
+      some nm
+    else none
+  | _ => none
+
+mutual
+  private partial def clsNeedsDestroyInMono (st : MonoState) (seen : List String)
+      (cls : String) : Bool :=
+    if seen.contains cls then false
+    else match st.reg.byClass.get? cls with
+      | some (.uniquePtr _) | some (.array _) => true
+      | some (.inplaceVec sub _) => typeNeedsDestroyInMono st (cls :: seen) sub
+      | none =>
+        match st.rawClasses.get? cls with
+        | some cd =>
+          cd.dtor.isSome ||
+          (!cd.isUnion && cd.fields.any fun f => typeNeedsDestroyInMono st (cls :: seen) f.ty)
+        | none =>
+          match st.sym.classes.get? cls with
+          | some ci => ci.hasUserDtor || ci.hasSubobjDtor
+          | none => false
+
+  private partial def typeNeedsDestroyInMono (st : MonoState) (seen : List String)
+      (qt : QualType) : Bool :=
+    match qt.ty with
+    | .uniquePtr _ | .boringArray _ => true
+    | .inplaceVector sub _ | .array sub _ => typeNeedsDestroyInMono st seen sub
+    | .structTag [nm] _ | .named [nm] _ =>
+      let resolved := match resolveTypeInScope st.sym [] {} qt with
+        | .ok rqt => match rqt.ty with
+          | .uniquePtr _ | .boringArray _ => none
+          | .structTag [rn] _ | .named [rn] _ => some rn
+          | _ => some nm
+        | .error _ => some nm
+      match resolved with
+      | some rn => clsNeedsDestroyInMono st seen rn
+      | none => true
+    | _ =>
+      match resolveTypeInScope st.sym [] {} qt with
+      | .ok rqt => if rqt.ty == qt.ty then false else typeNeedsDestroyInMono st seen rqt
+      | .error _ => false
+end
+
+mutual
+  private partial def clsNeedsInitInMono (st : MonoState) (seen : List String)
+      (cls : String) : Bool :=
+    if seen.contains cls then false
+    else if st.reg.byClass.contains cls then true
+    else match st.rawClasses.get? cls with
+      | some cd =>
+        let hasDefCtor := cd.ctors.isEmpty ||
+          cd.ctors.any (fun c => !c.isDeleted && c.params.all (·.defaultVal.isSome))
+        hasDefCtor && (
+          !cd.ctors.isEmpty || !cd.fieldDefaults.isEmpty || cd.dtor.isSome ||
+          (!cd.isUnion && cd.fields.any fun f => typeNeedsInitInMono st (cls :: seen) f.ty))
+      | none =>
+        match st.sym.classes.get? cls with
+        | some ci =>
+          let hasDefCtor := ci.ctors.isEmpty ||
+            ci.ctors.any (fun c => !c.isDeleted && c.params.all (·.defaultVal.isSome))
+          hasDefCtor && (!ci.ctors.isEmpty || ci.hasUserDtor || ci.hasSubobjDtor)
+        | none => false
+
+  private partial def typeNeedsInitInMono (st : MonoState) (seen : List String)
+      (qt : QualType) : Bool :=
+    match qt.ty with
+    | .uniquePtr _ | .boringArray _ | .inplaceVector _ _ => true
+    | .array sub _ => typeNeedsInitInMono st seen sub
+    | .structTag [nm] _ | .named [nm] _ =>
+      let resolved := match resolveTypeInScope st.sym [] {} qt with
+        | .ok rqt => match rqt.ty with
+          | .uniquePtr _ | .boringArray _ | .inplaceVector _ _ => none
+          | .structTag [rn] _ | .named [rn] _ => some rn
+          | _ => some nm
+        | .error _ => some nm
+      match resolved with
+      | some rn => clsNeedsInitInMono st seen rn
+      | none => true
+    | _ =>
+      match resolveTypeInScope st.sym [] {} qt with
+      | .ok rqt => if rqt.ty == qt.ty then false else typeNeedsInitInMono st seen rqt
+      | .error _ => false
+end
+
+private partial def clsIsNonCopyableInMono (st : MonoState) (seen : List String)
+    (cls : String) : Bool :=
+  if seen.contains cls then false
+  else if st.reg.byClass.contains cls || clsNeedsDestroyInMono st [] cls then true
+  else match st.rawClasses.get? cls with
+    | some cd =>
+      cd.ctors.any (fun c => c.isDeleted || c.params.any (·.ty.isRValRef)) ||
+      cd.assignOps.any (fun a => a.isDeleted || a.param.ty.isRValRef) ||
+      cd.fields.any fun f =>
+        match f.ty.ty with
+        | .uniquePtr _ | .boringArray _ => true
+        | .structTag [sub] _ | .named [sub] _ => clsIsNonCopyableInMono st (cls :: seen) sub
+        | _ => false
+    | none => false
+
+private def elemHasDestroy? (st : MonoState) (elem : QualType) : Option String :=
+  match classNameInMono? st elem with
+  | some cls => if clsNeedsDestroyInMono st [] cls then some cls else none
   | none => none
 
-private def synthesizeUniquePtrClass (sym : SymbolTable) (elem : QualType) :
+private def elemHasDefaultInit? (st : MonoState) (elem : QualType) : Option String :=
+  match classNameInMono? st elem with
+  | some cls => if clsNeedsInitInMono st [] cls then some cls else none
+  | none => none
+
+private def synthesizeUniquePtrClass (st : MonoState) (elem : QualType) :
     Except String ClassDecl := do
+  let sym := st.sym
   if elem.ty == .void then
     throw "UniquePtr<void> is unsupported in C++0 (use UniquePtr<u8> or typed pointer)"
   if elem.isAnyRef then
@@ -668,7 +774,7 @@ private def synthesizeUniquePtrClass (sym : SymbolTable) (elem : QualType) :
   let freeHeapArg := c0HeapArgExpr sym "c0_free" (.var "m_heap")
   let callocHeapArg := c0HeapArgExpr sym "c0_calloc" (.var "h")
   let elemDtorStmts : List CppStmt :=
-    match elemHasDestroy? sym rawElem with
+    match elemHasDestroy? st rawElem with
     | some subCls =>
       let mutPtr := if elem.isConst then CppExpr.reinterpretCast rawPtrTy (.var "m_ptr")
         else .var "m_ptr"
@@ -694,14 +800,8 @@ private def synthesizeUniquePtrClass (sym : SymbolTable) (elem : QualType) :
   ]
   -- `alloc_zero(void * h)` for 0-init `MakeUnique<T>(h)`
   let elemDefaultInit : List CppStmt :=
-    match classNameOfQualType? sym rawElem with
-    | some subCls =>
-      match sym.classes.get? subCls with
-      | some subCi =>
-        if !subCi.ctors.isEmpty || subCi.hasUserDtor || subCi.hasSubobjDtor then
-          [.exprStmt (.call [subCls, "init"] true [.var "__p"])]
-        else []
-      | none => []
+    match elemHasDefaultInit? st rawElem with
+    | some subCls => [.exprStmt (.call [subCls, "init"] true [.var "__p"])]
     | none => []
   let allocZeroBody : List CppStmt := [
     .ifStmt (.binary .eq (.var "h") .nullptr)
@@ -738,14 +838,14 @@ private def synthesizeUniquePtrClass (sym : SymbolTable) (elem : QualType) :
   ]
   -- Add `__alloc_val(void * h, T v)` when `T` is scalar or <=8B copyable type
   let canPassElemVal : Bool :=
-    match classNameOfQualType? sym rawElem with
+    match classNameInMono? st rawElem with
     | some subCls =>
-      match sym.classes.get? subCls with
-      | some subCi =>
-        (subCi.sizeBytes == 1 || subCi.sizeBytes == 2 ||
-         subCi.sizeBytes == 4 || subCi.sizeBytes == 8) &&
-        !subCi.hasUserDtor && !subCi.hasSubobjDtor
-      | none => false
+      if clsIsNonCopyableInMono st [] subCls then false
+      else match sym.classes.get? subCls with
+        | some subCi =>
+          (subCi.sizeBytes == 1 || subCi.sizeBytes == 2 ||
+           subCi.sizeBytes == 4 || subCi.sizeBytes == 8)
+        | none => false
     | none => !(rawElem.ty matches .array _ _ | .inplaceVector _ _ | .uniquePtr _ | .boringArray _)
   if canPassElemVal then
     staticAllocMethods := staticAllocMethods ++ [{
@@ -872,8 +972,9 @@ private def synthesizeUniquePtrClass (sym : SymbolTable) (elem : QualType) :
     ] ++ staticAllocMethods
   }
 
-private def synthesizeBoringArrayClass (sym : SymbolTable) (elem0 : QualType) :
+private def synthesizeBoringArrayClass (st : MonoState) (elem0 : QualType) :
     Except String ClassDecl := do
+  let sym := st.sym
   let elem := { elem0 with isConst := false }
   if elem.ty == .void then
     throw "Array<void> is invalid in C++0 (use Array<u8>)"
@@ -892,7 +993,7 @@ private def synthesizeBoringArrayClass (sym : SymbolTable) (elem0 : QualType) :
   let freeHeapArg := c0HeapArgExpr sym "c0_free" (.var "m_heap")
   let callocHeapArg := c0HeapArgExpr sym "c0_calloc" (.var "m_heap")
   let elemLoopDestroy : List CppStmt :=
-    match elemHasDestroy? sym elem with
+    match elemHasDestroy? st elem with
     | some subCls => [
         .decl u64Ty "__i" (.expr (.var "m_size")),
         .whileStmt (.binary .gt (.var "__i") (.intLit 0 .ull true)) (.block [
@@ -914,18 +1015,13 @@ private def synthesizeBoringArrayClass (sym : SymbolTable) (elem0 : QualType) :
     .assign (.var "m_size") none (.intLit 0 .ull true)
   ]
   let elemLoopInit : List CppStmt :=
-    match classNameOfQualType? sym elem with
+    match elemHasDefaultInit? st elem with
     | some subCls =>
-      match sym.classes.get? subCls with
-      | some subCi =>
-        if !subCi.ctors.isEmpty || subCi.hasUserDtor || subCi.hasSubobjDtor then
-          [ .forStmt (some (.decl u64Ty "__k" (.expr (.intLit 0 .ull true))))
-              (some (.binary .lt (.var "__k") (.var "n")))
-              (some (.incDec (.var "__k") true))
-              (.block [.exprStmt (.call [subCls, "init"] true
-                [.unary .addrOf (.index (.var "m_data") (.var "__k"))])]) ]
-        else []
-      | none => []
+      [ .forStmt (some (.decl u64Ty "__k" (.expr (.intLit 0 .ull true))))
+          (some (.binary .lt (.var "__k") (.var "n")))
+          (some (.incDec (.var "__k") true))
+          (.block [.exprStmt (.call [subCls, "init"] true
+            [.unary .addrOf (.index (.var "m_data") (.var "__k"))])]) ]
     | none => []
   let allocTailStmts : List CppStmt := [
     .ifStmt (.binary .eq (.var "n") (.intLit 0 .ull true))
@@ -1153,32 +1249,30 @@ private def synthesizeInplaceVecClass (elem0 : QualType) (cap : Nat) :
 mutual
   private partial def ensureBoringType (curNs : List String) (usings : ScopeUsings)
       (qt : QualType) : MonoM QualType := do
-    let st ← get
-    let rty ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs usings qt)
-    match rty.ty with
-    | .ptr e => pure { ty := .ptr (← ensureBoringType curNs usings e), isConst := rty.isConst }
+    match qt.ty with
+    | .ptr e => pure { ty := .ptr (← ensureBoringType curNs usings e), isConst := qt.isConst }
     | .ref e => pure { ty := .ref (← ensureBoringType curNs usings e), isConst := false }
     | .rvalRef e => pure { ty := .rvalRef (← ensureBoringType curNs usings e), isConst := false }
     | .array e len? =>
-      pure { ty := .array (← ensureBoringType curNs usings e) len?, isConst := rty.isConst }
+      pure { ty := .array (← ensureBoringType curNs usings e) len?, isConst := qt.isConst }
     | .tuple ts =>
-      pure { ty := .tuple (← ts.mapM (ensureBoringType curNs usings)), isConst := rty.isConst }
+      pure { ty := .tuple (← ts.mapM (ensureBoringType curNs usings)), isConst := qt.isConst }
     | .optional e =>
-      pure { ty := .optional (← ensureBoringType curNs usings e), isConst := rty.isConst }
+      pure { ty := .optional (← ensureBoringType curNs usings e), isConst := qt.isConst }
     | .expected ok err =>
       pure {
         ty := .expected (← ensureBoringType curNs usings ok)
           (← ensureBoringType curNs usings err)
-        isConst := rty.isConst
+        isConst := qt.isConst
       }
     | .span e =>
-      pure { ty := .span (← ensureBoringType curNs usings e), isConst := rty.isConst }
+      pure { ty := .span (← ensureBoringType curNs usings e), isConst := qt.isConst }
     | .uniquePtr elem0 =>
       let elem ← ensureBoringType curNs usings elem0
       let clsNm := uniquePtrClassName elem
       let stNow ← get
       if !stNow.synthClasses.contains clsNm then
-        let cd ← MonadExcept.ofExcept (synthesizeUniquePtrClass stNow.sym elem)
+        let cd ← MonadExcept.ofExcept (synthesizeUniquePtrClass stNow elem)
         modify fun s => {
           s with
           needsAllocExterns := true
@@ -1186,14 +1280,14 @@ mutual
           synthOrder := s.synthOrder ++ [clsNm]
           synthClasses := s.synthClasses.insert clsNm cd
         }
-      pure { ty := .structTag [clsNm] false, isConst := rty.isConst }
+      pure { ty := .structTag [clsNm] false, isConst := qt.isConst }
     | .boringArray elem0 =>
       let elem ← ensureBoringType curNs usings elem0
       let plainElem := { elem with isConst := false }
       let clsNm := boringArrayClassName plainElem
       let stNow ← get
       if !stNow.synthClasses.contains clsNm then
-        let cd ← MonadExcept.ofExcept (synthesizeBoringArrayClass stNow.sym plainElem)
+        let cd ← MonadExcept.ofExcept (synthesizeBoringArrayClass stNow plainElem)
         modify fun s => {
           s with
           needsAllocExterns := true
@@ -1201,7 +1295,7 @@ mutual
           synthOrder := s.synthOrder ++ [clsNm]
           synthClasses := s.synthClasses.insert clsNm cd
         }
-      pure { ty := .structTag [clsNm] false, isConst := rty.isConst }
+      pure { ty := .structTag [clsNm] false, isConst := qt.isConst }
     | .inplaceVector elem0 cap =>
       let elem ← ensureBoringType curNs usings elem0
       let plainElem := { elem with isConst := false }
@@ -1215,8 +1309,16 @@ mutual
           synthOrder := s.synthOrder ++ [clsNm]
           synthClasses := s.synthClasses.insert clsNm cd
         }
-      pure { ty := .structTag [clsNm] false, isConst := rty.isConst }
-    | _ => pure rty
+      pure { ty := .structTag [clsNm] false, isConst := qt.isConst }
+    | _ =>
+      let st ← get
+      match qt.ty with
+      | .structTag [nm] _ | .named [nm] _ =>
+        if st.synthClasses.contains nm then
+          return { ty := .structTag [nm] false, isConst := qt.isConst }
+      | _ => pure ()
+      let rty ← MonadExcept.ofExcept (resolveTypeInScope st.sym curNs usings qt)
+      if rty == qt then pure rty else ensureBoringType curNs usings rty
 
   private partial def monoExpr (curNs : List String) (usings : ScopeUsings) (e : CppExpr) :
       MonoM CppExpr := do
@@ -1456,6 +1558,10 @@ and memory-backed `InplaceVector<T, N>` occurrences into synthesized C++0 classe
 def lowerBoringContainers (sym : SymbolTable) (unit0 : CppUnit) :
     Except String (CppUnit × SymbolTable × BoringRegistry) := do
   let unit1 ← unrollLocalIVecsInUnit sym unit0
+  let rawClasses : Std.HashMap String ClassDecl := unit1.decls.foldl (fun m d =>
+    match d with
+    | .classDecl cd => if cd.isForwardDecl then m else m.insert cd.name cd
+    | _ => m) {}
   let runInterleaved : MonoM (List CppDecl) := do
     let mut emitted : Nat := 0
     let mut acc : List CppDecl := []
@@ -1468,7 +1574,7 @@ def lowerBoringContainers (sym : SymbolTable) (unit0 : CppUnit) :
         (stNow.synthClasses.get? nm).map CppDecl.classDecl
       acc := acc ++ freshSynth ++ [d']
     pure acc
-  let (interleavedDecls, st) ← runInterleaved.run { sym }
+  let (interleavedDecls, st) ← runInterleaved.run { sym, rawClasses }
   if st.synthOrder.isEmpty then
     return (unit1, sym, st.reg)
   let voidPtrTy := QualType.plain (.ptr (QualType.plain .void))
@@ -1704,6 +1810,23 @@ private partial def resolveBoringSpecialExpr (reg : BoringRegistry) (ctx : Check
       throw "MakeSpan/MakeConstSpan expects 1 (container) or 2 (ptr, len) arguments"
   | _ => pure none
 
+private def checkBoringAssignTarget (sym : SymbolTable) (dstTy : QualType) (op? : Option BinOp)
+    (tr : TypedExpr) (ctxDesc : String) : Except String Unit := do
+  if let some cls := classNameOfQualType? sym dstTy.stripRef then
+    if let some ci := sym.classes.get? cls then
+      if ci.isMoveOnly || ci.hasDeletedCopyAssign || ci.needsDtor || ci.hasMoveAssign then
+        if op?.isSome then
+          throw s!"{ctxDesc}: compound assignment is disallowed on '{cls}'"
+        if tr.isLVal then
+          if ci.isMoveOnly || ci.hasDeletedCopyAssign || ci.needsDtor then
+            throw (s!"{ctxDesc}: cannot copy-assign move-only type '{ppQualType dstTy}' " ++
+              "(copy assignment is deleted; use std::move(...))")
+        else
+          if (ci.isMoveOnly || ci.needsDtor) && tr.ty.stripRef.isConst then
+            throw s!"{ctxDesc}: cannot move-assign from const '{ppQualType tr.ty}'"
+          if (ci.isMoveOnly || ci.needsDtor) && !ci.hasMoveAssign then
+            throw s!"{ctxDesc}: move assignment is deleted or unavailable for '{cls}'"
+
 private partial def resolveBoringSpecialStmt (reg : BoringRegistry) (ctx : CheckCtx)
     (chk : CheckExprFn) (s : CppStmt) :
     Except String (Option (CppStmt × List LocalVarInfo)) := do
@@ -1716,6 +1839,7 @@ private partial def resolveBoringSpecialStmt (reg : BoringRegistry) (ctx : Check
       let some ci := ctx.sym.classes.get? clsNm | return none
       let some [derefMi] := ci.methods.get? "__deref_ptr" | return none
       let tr ← chk ctx rhs
+      checkBoringAssignTarget ctx.sym elem op? tr "UniquePtr dereference assignment"
       let re ← checkStdOrBaseCompat ctx.sym elem tr "UniquePtr dereference assignment"
       let ptrCall := CppExpr.methodCall tp.expr derefMi.mangledName []
       return some (.assign (.deref ptrCall) op? re, [])
@@ -1748,6 +1872,7 @@ private partial def resolveBoringSpecialStmt (reg : BoringRegistry) (ctx : Check
       if fi.ty.isConst then
         throw s!"cannot modify const field '{fld}'"
       let tr ← chk ctx rhs
+      checkBoringAssignTarget ctx.sym fi.ty op? tr s!"assignment to '->{fld}'"
       let re ← checkStdOrBaseCompat ctx.sym fi.ty tr s!"assignment to '->{fld}'"
       let ptrCall := CppExpr.methodCall tp.expr derefMi.mangledName []
       return some (.assign (.arrow ptrCall fld) op? re, [])
@@ -1786,6 +1911,7 @@ private partial def resolveBoringSpecialStmt (reg : BoringRegistry) (ctx : Check
     match bkind with
     | .array elem | .inplaceVec elem _ =>
       let some [atMi] := ci.methods.get? "__at_ptr" | return none
+      checkBoringAssignTarget ctx.sym elem op? tr "container element assignment"
       let re ← checkStdOrBaseCompat ctx.sym elem tr "container element assignment"
       let ptrCall := CppExpr.methodCall ta.expr atMi.mangledName [idxCast]
       return some (.assign (.deref ptrCall) op? re, [])
